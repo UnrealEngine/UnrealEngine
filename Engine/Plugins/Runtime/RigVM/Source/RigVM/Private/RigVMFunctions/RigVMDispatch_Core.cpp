@@ -6,7 +6,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_Core)
 
-FName FRigVMDispatch_CoreEquals::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const
+FName FRigVMDispatch_CoreEquals::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
 	static const FLazyName ArgumentNames[] = {
 		AName,
@@ -17,24 +17,23 @@ FName FRigVMDispatch_CoreEquals::GetArgumentNameForOperandIndex(int32 InOperandI
 	return ArgumentNames[InOperandIndex];
 }
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CoreEquals::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CoreEquals::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<FRigVMTemplateArgumentInfo> Infos;
-	if (Infos.IsEmpty())
+	if (CachedArgumentInfos.IsEmpty())
 	{
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> ValueCategories = {
 			FRigVMTemplateArgument::ETypeCategory_SingleAnyValue,
 			FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue
 		};
-		Infos.Emplace(AName, ERigVMPinDirection::Input, ValueCategories);
-		Infos.Emplace(BName, ERigVMPinDirection::Input, ValueCategories);
-		Infos.Emplace(ResultName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		CachedArgumentInfos.Emplace(AName, ERigVMPinDirection::Input, ValueCategories);
+		CachedArgumentInfos.Emplace(BName, ERigVMPinDirection::Input, ValueCategories);
+		CachedArgumentInfos.Emplace(ResultName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	}
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 FRigVMTemplateTypeMap FRigVMDispatch_CoreEquals::OnNewArgumentType(const FName& InArgumentName,
-	TRigVMTypeIndex InTypeIndex) const
+	TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	FRigVMTemplateTypeMap Types;
 	Types.Add(AName, InTypeIndex);
@@ -43,7 +42,7 @@ FRigVMTemplateTypeMap FRigVMDispatch_CoreEquals::OnNewArgumentType(const FName& 
 	return Types;
 }
 
-FRigVMFunctionPtr FRigVMDispatch_CoreEquals::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const
+FRigVMFunctionPtr FRigVMDispatch_CoreEquals::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
 	const TRigVMTypeIndex TypeIndex = InTypes.FindChecked(AName);
 	check(TypeIndex == InTypes.FindChecked(BName));
@@ -69,27 +68,27 @@ FRigVMFunctionPtr FRigVMDispatch_CoreEquals::GetDispatchFunctionImpl(const FRigV
 	{
 		return &FRigVMDispatch_CoreEquals::StringEquals;
 	}
-	if(TypeIndex == FRigVMRegistry_NoLock::GetForRead().GetTypeIndex_NoLock<FVector>())
+	if(TypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>())
 	{
 		return &FRigVMDispatch_CoreEquals::MathTypeEquals<FVector>;
 	}
-	if(TypeIndex == FRigVMRegistry_NoLock::GetForRead().GetTypeIndex_NoLock<FVector2D>())
+	if(TypeIndex == InRegistry->GetTypeIndex_NoLock<FVector2D>())
 	{
 		return &FRigVMDispatch_CoreEquals::MathTypeEquals<FVector2D>;
 	}
-	if(TypeIndex == FRigVMRegistry_NoLock::GetForRead().GetTypeIndex_NoLock<FRotator>())
+	if(TypeIndex == InRegistry->GetTypeIndex_NoLock<FRotator>())
 	{
 		return &FRigVMDispatch_CoreEquals::MathTypeEquals<FRotator>;
 	}
-	if(TypeIndex == FRigVMRegistry_NoLock::GetForRead().GetTypeIndex_NoLock<FQuat>())
+	if(TypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>())
 	{
 		return &FRigVMDispatch_CoreEquals::MathTypeEquals<FQuat>;
 	}
-	if(TypeIndex == FRigVMRegistry_NoLock::GetForRead().GetTypeIndex_NoLock<FTransform>())
+	if(TypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>())
 	{
 		return &FRigVMDispatch_CoreEquals::MathTypeEquals<FTransform>;
 	}
-	if(TypeIndex == FRigVMRegistry_NoLock::GetForRead().GetTypeIndex_NoLock<FLinearColor>())
+	if(TypeIndex == InRegistry->GetTypeIndex_NoLock<FLinearColor>())
 	{
 		return &FRigVMDispatch_CoreEquals::MathTypeEquals<FLinearColor>;
 	}
@@ -124,18 +123,17 @@ void FRigVMDispatch_CoreEquals::Execute(FRigVMExtendedExecuteContext& InContext,
 
 // duplicate the code here so that the FRigVMDispatch_CoreNotEquals has it's own static variables
 // to store the types are registration time.
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CoreNotEquals::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CoreNotEquals::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<FRigVMTemplateArgumentInfo> Infos;
-	if (Infos.IsEmpty())
+	if (CachedArgumentInfos.IsEmpty())
 	{
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> ValueCategories = {
 			FRigVMTemplateArgument::ETypeCategory_SingleAnyValue,
 			FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue
 		};
-		Infos.Emplace(AName, ERigVMPinDirection::Input, ValueCategories);
-		Infos.Emplace(BName, ERigVMPinDirection::Input, ValueCategories);
-		Infos.Emplace(ResultName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		CachedArgumentInfos.Emplace(AName, ERigVMPinDirection::Input, ValueCategories);
+		CachedArgumentInfos.Emplace(BName, ERigVMPinDirection::Input, ValueCategories);
+		CachedArgumentInfos.Emplace(ResultName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	}
-	return Infos;
+	return CachedArgumentInfos;
 }

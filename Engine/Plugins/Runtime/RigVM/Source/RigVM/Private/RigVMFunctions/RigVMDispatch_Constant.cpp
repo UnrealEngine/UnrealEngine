@@ -8,21 +8,21 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_Constant)
 #define LOCTEXT_NAMESPACE "RigVMDispatch_Constant"
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_Constant::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_Constant::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<FRigVMTemplateArgumentInfo> Infos;
-	if (Infos.IsEmpty())
+	if (CachedArgumentInfos.IsEmpty())
 	{
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> Categories = {
-			FRigVMTemplateArgument::ETypeCategory_SingleAnyValue
+			FRigVMTemplateArgument::ETypeCategory_SingleAnyValue,
+			FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue
 		};
 		
-		Infos.Emplace(FRigVMTemplateArgumentInfo(ValueName, ERigVMPinDirection::IO, Categories));
+		CachedArgumentInfos.Emplace(FRigVMTemplateArgumentInfo(ValueName, ERigVMPinDirection::IO, Categories));
 	}
-	return Infos;
+	return CachedArgumentInfos;
 }
 
-FRigVMTemplateTypeMap FRigVMDispatch_Constant::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FRigVMTemplateTypeMap FRigVMDispatch_Constant::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	return {
 		{ValueName, InTypeIndex},

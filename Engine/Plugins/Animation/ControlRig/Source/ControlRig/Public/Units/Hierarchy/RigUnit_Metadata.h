@@ -45,7 +45,7 @@ struct FRigDispatch_MetadataBase : public FRigDispatchFactory
 	UE_API virtual FString GetNodeTitle(const FRigVMTemplateTypeMap& InTypes) const override;;
 	virtual FString GetNodeTitlePrefix() const { return FString(); }
 #endif
-	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const override;
 	virtual bool IsSetMetadata() const { return false; }
 
 #if WITH_EDITOR
@@ -56,10 +56,8 @@ struct FRigDispatch_MetadataBase : public FRigDispatchFactory
 
 protected:
 
-	UE_API const TArray<TRigVMTypeIndex>& GetValueTypes() const;
+	UE_API const TArray<TRigVMTypeIndex>& GetValueTypes(const FRigVMRegistryHandle& InRegistry) const;
 
-	mutable TArray<FRigVMTemplateArgumentInfo> Infos;
-	
 	mutable int32 ItemArgIndex = INDEX_NONE;
 	mutable int32 NameArgIndex = INDEX_NONE;
 	mutable int32 NameSpaceArgIndex = INDEX_NONE;
@@ -68,6 +66,7 @@ protected:
 	mutable int32 ValueArgIndex = INDEX_NONE;
 	mutable int32 FoundArgIndex = INDEX_NONE;
 	mutable int32 SuccessArgIndex = INDEX_NONE;
+	mutable TArray<TRigVMTypeIndex> ValueTypes;
 
 	static inline const FLazyName ItemArgName = FLazyName(TEXT("Item"));
 	static inline const FLazyName NameArgName = FLazyName(TEXT("Name"));
@@ -189,12 +188,12 @@ struct FRigDispatch_GetMetadata : public FRigDispatch_MetadataBase
 {
 	GENERATED_BODY()
 
-	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const override;
 
 protected:
 
 	static UE_API FRigBaseMetadata* FindMetadata(const FRigVMExtendedExecuteContext& InContext, const FRigElementKey& InKey, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace, FCachedRigElement& Cache);
-	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
+	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override;
 
 #if WITH_EDITOR
 	template<typename ValueType>
@@ -253,14 +252,14 @@ struct FRigDispatch_SetMetadata : public FRigDispatch_MetadataBase
 {
 	GENERATED_BODY()
 
-	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const override;
 	UE_API virtual const TArray<FRigVMExecuteArgument>& GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const override;
 	virtual bool IsSetMetadata() const override { return true; }
 
 protected:
 
 	static UE_API FRigBaseMetadata* FindOrAddMetadata(const FControlRigExecuteContext& InContext, const FRigElementKey& InKey, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace, FCachedRigElement& Cache);
-	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
+	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override;
 
 #if WITH_EDITOR
 	template<typename ValueType>
@@ -875,7 +874,7 @@ struct FRigDispatch_GetModuleMetadata : public FRigDispatch_GetMetadata
 {
 	GENERATED_BODY()
 
-	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const override;
 #if WITH_EDITOR
 	virtual FString GetNodeTitlePrefix() const override { return TEXT("Module "); }
 #endif
@@ -883,7 +882,7 @@ struct FRigDispatch_GetModuleMetadata : public FRigDispatch_GetMetadata
 protected:
 
 	static UE_API FRigBaseMetadata* FindMetadata(const FRigVMExtendedExecuteContext& InContext, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace);
-	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
+	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override;
 
 #if WITH_EDITOR
 	template<typename ValueType>
@@ -938,7 +937,7 @@ struct FRigDispatch_SetModuleMetadata : public FRigDispatch_SetMetadata
 {
 	GENERATED_BODY()
 
-	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const override;
 #if WITH_EDITOR
 	virtual FString GetNodeTitlePrefix() const override { return TEXT("Module "); }
 #endif
@@ -946,7 +945,7 @@ struct FRigDispatch_SetModuleMetadata : public FRigDispatch_SetMetadata
 protected:
 
 	static UE_API FRigBaseMetadata* FindOrAddMetadata(const FControlRigExecuteContext& InContext, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace);
-	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
+	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override;
 
 #if WITH_EDITOR
 	template<typename ValueType>

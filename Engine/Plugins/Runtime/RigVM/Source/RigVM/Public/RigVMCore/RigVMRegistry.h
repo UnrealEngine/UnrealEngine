@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
+#include "RigVMRegistryHandle.h"
 #include "RigVMCore/RigVMTraits.h"
 #include "RigVMDispatchFactory.h"
 #include "RigVMFunction.h"
@@ -31,6 +32,8 @@ struct FRigVMDispatchFactory;
 struct FRigVMRegistry_RWLock;
 typedef FRigVMRegistry_RWLock FRigVMRegistry;
 
+extern UE_API TAutoConsoleVariable<bool> CVarRigVMEnableLocalizedRegistry;
+
 /**
  * The FRigVMRegistry is used to manage all known function pointers
  * for use in the RigVM. The Register method is called automatically
@@ -39,7 +42,7 @@ typedef FRigVMRegistry_RWLock FRigVMRegistry;
  * 
  * Inheriting from FGCObject to ensure that all type objects cannot be GCed
  */
-struct FRigVMRegistry_NoLock : public FGCObject
+struct FRigVMRegistry_NoLock : public FGCObject, public TSharedFromThis<FRigVMRegistry_NoLock>
 {
 public:
 
@@ -50,10 +53,15 @@ public:
 		LockType_Invalid
 	};
 
-	// Returns the singleton registry
-	static UE_API FRigVMRegistry_NoLock& Get(ELockType InLockType);
-	static const FRigVMRegistry_NoLock& GetForRead() { return Get(LockType_Read); }
-	static FRigVMRegistry_NoLock& GetForWrite() { return Get(LockType_Write); }
+	// returns true for the singleton global registry
+	UE_API bool IsGlobalRegistry() const { return bIsGlobalRegistry; }
+
+	// returns the handle referring to this hierarchy
+	UE_API const FRigVMRegistryHandle& GetHandle_NoLock() const;
+	UE_API FRigVMRegistryHandle& GetHandle_NoLock();
+
+	// Constructor for a localized, independent registry
+	UE_API static TSharedRef<FRigVMRegistry_NoLock> CreateLocalizedRegistry(); 
 
 	DECLARE_MULTICAST_DELEGATE(FOnRigVMRegistryChanged);
 
@@ -69,7 +77,7 @@ public:
 	UE_API virtual void Register_NoLock(const TCHAR* InName, FRigVMFunctionPtr InFunctionPtr, UScriptStruct* InStruct = nullptr, const TArray<FRigVMFunctionArgument>& InArguments = TArray<FRigVMFunctionArgument>());
 
 	// Registers a dispatch factory given its struct.
-	UE_API virtual const FRigVMDispatchFactory* RegisterFactory_NoLock(UScriptStruct* InFactoryStruct);
+	UE_API virtual const FRigVMDispatchFactory* RegisterFactory_NoLock(UScriptStruct* InFactoryStruct, const TArray<FRigVMTemplateArgumentInfo>& InArgumentInfos = {});
 
 	// Register a predicate contained in the input struct
 	UE_API virtual void RegisterPredicate_NoLock(UScriptStruct* InStruct, const TCHAR* InName, const TArray<FRigVMFunctionArgument>& InArguments);
@@ -119,6 +127,9 @@ public:
 
 	// Clear the registry
 	UE_API virtual void Reset_NoLock();
+
+	// Serializes the registry to an archive. This throws for the global registry.
+	UE_API void Serialize_NoLock(FArchive& Ar);
 
 	// Adds a type if it doesn't exist yet and returns its index.
 	// This function is thread-safe
@@ -320,7 +331,7 @@ public:
 protected:
 
 
-	UE_API FRigVMRegistry_NoLock();
+	UE_API FRigVMRegistry_NoLock(bool InIsGlobalRegistry);
 
 	// disable copy constructor
 	FRigVMRegistry_NoLock(const FRigVMRegistry_NoLock&) = delete;
@@ -343,12 +354,13 @@ protected:
 		TRigVMTypeIndex ArrayTypeIndex;
 		bool bIsArray;
 		bool bIsExecute;
-		uint32 Hash;
+		mutable uint32 Hash;
+
+		void Serialize_NoLock(FArchive& Ar);
 	};
 
 	// Initialize the base types
-	UE_API void Initialize_NoLock();
-	virtual void Initialize(bool bLockRegistry) = 0;
+	UE_API void InitializeBaseTypes_NoLock();
 
 	static EObjectFlags DisallowedFlags()
 	{
@@ -369,6 +381,12 @@ protected:
 	UE_API void RegisterTypeInCategory_NoLock(const FRigVMTemplateArgument::ETypeCategory InCategory, const TRigVMTypeIndex InTypeIndex);
 	UE_API void PropagateTypeAddedToCategory_NoLock(const FRigVMTemplateArgument::ETypeCategory InCategory, const TRigVMTypeIndex InTypeIndex);
 	UE_API void RemoveTypeInCategory_NoLock(FRigVMTemplateArgument::ETypeCategory InCategory, TRigVMTypeIndex InTypeIndex);
+
+	// the context storing this registry
+	mutable FRigVMRegistryHandle Context;
+	
+	// true if this registry is the globally shared registry 
+	bool bIsGlobalRegistry;
 
 	// memory for all (known) types
 	TArray<FTypeInfo> Types;
@@ -445,13 +463,13 @@ struct FRigVMRegistry_RWLock final : public FRigVMRegistry_NoLock
 	
 protected:
 
-	class FConditionalScopeLock
+	class FConditionalScopeLock : public FRigVMRegistryHandleLock
 	{
 	public:
 		UE_NODISCARD_CTOR explicit FConditionalScopeLock(const FRigVMRegistry_RWLock& InRegistry, ELockType InLockType, bool bInLockEnabled = true)
-		: Registry(const_cast<FRigVMRegistry_RWLock*>(&InRegistry))
+		: FRigVMRegistryHandleLock(&InRegistry, bInLockEnabled)
+		, Registry(const_cast<FRigVMRegistry_RWLock*>(&InRegistry))
 		, DesiredLockType(InLockType)
-		, bLockEnabled(bInLockEnabled)
 		{
 			if(bLockEnabled)
 			{
@@ -460,17 +478,13 @@ protected:
 				{
 					Registry->Lock.ReadLock();
 
-					// fetch_add returns the value preceding the modification
-					// so we have to add one manually to get the current value
-					CurrentLockCount = Registry->LockCount.fetch_add(1) + 1;
+					CurrentLockCount = ++Registry->LockCount;
 				}
 				else if(DesiredLockType == LockType_Write)
 				{
 					Registry->Lock.WriteLock();
 
-					// fetch_add returns the value preceding the modification
-					// so we have to add one manually to get the current value
-					CurrentLockCount = Registry->LockCount.fetch_add(1) + 1;
+					CurrentLockCount = ++Registry->LockCount;
 					ensure(CurrentLockCount == 1);
 				}
 
@@ -487,9 +501,7 @@ protected:
 			{
 				if(DesiredLockType == LockType_Read)
 				{
-					// fetch_sub returns the value preceding the modification
-					// so we have to subtract one manually to get the current value
-					const int32 CurrentLockCount = Registry->LockCount.fetch_sub(1) - 1;
+					const int32 CurrentLockCount = --Registry->LockCount;
 					ensure(CurrentLockCount >= 0);
 					if(CurrentLockCount == 0)
 					{
@@ -499,9 +511,7 @@ protected:
 				}
 				else if(DesiredLockType == LockType_Write)
 				{
-					// fetch_sub returns the value preceding the modification
-					// so we have to subtract one manually to get the current value
-					const int32 CurrentLockCount = Registry->LockCount.fetch_sub(1) - 1;
+					const int32 CurrentLockCount = --Registry->LockCount;
 					ensure(CurrentLockCount == 0);
 					Registry->LockType.store(LockType_Invalid);
 					Registry->Lock.WriteUnlock();
@@ -522,7 +532,6 @@ protected:
 	private:
 		FRigVMRegistry_RWLock* Registry;
 		ELockType DesiredLockType;
-		const bool bLockEnabled;
 
 		UE_NONCOPYABLE(FConditionalScopeLock);
 	};
@@ -569,35 +578,35 @@ public:
 	// for example "FMyStruct::MyVirtualMethod"
 	void Register(const TCHAR* InName, FRigVMFunctionPtr InFunctionPtr, UScriptStruct* InStruct = nullptr, const TArray<FRigVMFunctionArgument>& InArguments = TArray<FRigVMFunctionArgument>(), bool bLockRegistry = true)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		Super::Register_NoLock(InName, InFunctionPtr, InStruct, InArguments);
 	}
 
 	// Registers a dispatch factory given its struct.
-	const FRigVMDispatchFactory* RegisterFactory(UScriptStruct* InFactoryStruct, bool bLockRegistry = true)
+	const FRigVMDispatchFactory* RegisterFactory(UScriptStruct* InFactoryStruct)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::RegisterFactory_NoLock(InFactoryStruct);
 	}
 
 	// Register a predicate contained in the input struct
-	void RegisterPredicate(UScriptStruct* InStruct, const TCHAR* InName, const TArray<FRigVMFunctionArgument>& InArguments, bool bLockRegistry = true)
+	void RegisterPredicate(UScriptStruct* InStruct, const TCHAR* InName, const TArray<FRigVMFunctionArgument>& InArguments)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::RegisterPredicate_NoLock(InStruct, InName, InArguments);
 	}
 
 	// Register a set of allowed object types
-	void RegisterObjectTypes(TConstArrayView<TPair<UClass*, ERegisterObjectOperation>> InClasses, bool bLockRegistry = true)
+	void RegisterObjectTypes(TConstArrayView<TPair<UClass*, ERegisterObjectOperation>> InClasses)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		Super::RegisterObjectTypes_NoLock(InClasses);
 	}
 
 	// Register a set of allowed struct types
-	void RegisterStructTypes(TConstArrayView<UScriptStruct*> InStructs, bool bLockRegistry = true)
+	void RegisterStructTypes(TConstArrayView<UScriptStruct*> InStructs)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		Super::RegisterStructTypes_NoLock(InStructs);
 	}
 
@@ -611,9 +620,9 @@ public:
 
 	// Refreshes the list and finds the function pointers
 	// based on the names.
-	void RefreshEngineTypesIfRequired(bool bLockRegistry = true)
+	void RefreshEngineTypesIfRequired()
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		Super::RefreshEngineTypesIfRequired_NoLock();
 	}
 	
@@ -648,103 +657,103 @@ public:
 	FOnRigVMRegistryChanged& OnRigVMRegistryChanged() { return OnRigVMRegistryChangedDelegate; }
 	
 	// Clear the registry
-	void Reset(bool bLockRegistry = true)
+	void Reset()
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		Super::Reset_NoLock();
 	}
 
 	// Adds a type if it doesn't exist yet and returns its index.
 	// This function is thread-safe
-	TRigVMTypeIndex FindOrAddType(const FRigVMTemplateArgumentType& InType, bool bForce = false, bool bLockRegistry = true)
+	TRigVMTypeIndex FindOrAddType(const FRigVMTemplateArgumentType& InType, bool bForce = false)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::FindOrAddType_NoLock(InType, bForce);
 	}
 
 	// Removes a type from the registry, and updates all dependent templates
 	// which also creates invalid permutations in templates that we should ignore
-	bool RemoveType(const FSoftObjectPath& InObjectPath, const UClass* InObjectClass, bool bLockRegistry = true)
+	bool RemoveType(const FSoftObjectPath& InObjectPath, const UClass* InObjectClass)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::RemoveType_NoLock(InObjectPath, InObjectClass);
 	}
 
 	// Returns the type index given a type
-	TRigVMTypeIndex GetTypeIndex(const FRigVMTemplateArgumentType& InType, bool bLockRegistry = true) const
+	TRigVMTypeIndex GetTypeIndex(const FRigVMTemplateArgumentType& InType) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetTypeIndex_NoLock(InType);
 	}
 
 	// Returns the type index given a cpp type and a type object
-	TRigVMTypeIndex GetTypeIndex(const FName& InCPPType, UObject* InCPPTypeObject, bool bLockRegistry = true) const
+	TRigVMTypeIndex GetTypeIndex(const FName& InCPPType, UObject* InCPPTypeObject) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return GetTypeIndex(FRigVMTemplateArgumentType(InCPPType, InCPPTypeObject));
 	}
 
 	// Returns the type index given an enum, struct, or object
 	template <typename T>
-	TRigVMTypeIndex GetTypeIndex(bool bAsArray = false, bool bLockRegistry = true) const
+	TRigVMTypeIndex GetTypeIndex(bool bAsArray = false) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetTypeIndex_NoLock<T>(bAsArray);
 	}
 
 	// Returns the type given its index
-	const FRigVMTemplateArgumentType& GetType(TRigVMTypeIndex InTypeIndex, bool bLockRegistry = true) const
+	const FRigVMTemplateArgumentType& GetType(TRigVMTypeIndex InTypeIndex) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetType_NoLock(InTypeIndex);
 	}
 
 	// Returns the number of types
-	int32 NumTypes(bool bLockRegistry = true) const
+	int32 NumTypes() const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::NumTypes_NoLock();
 	}
 
 	// Returns the type given only its cpp type
-	const FRigVMTemplateArgumentType& FindTypeFromCPPType(const FString& InCPPType, bool bLockRegistry = true) const
+	const FRigVMTemplateArgumentType& FindTypeFromCPPType(const FString& InCPPType) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::FindTypeFromCPPType_NoLock(InCPPType);
 	}
 
 	// Returns the type index given only its cpp type
-	TRigVMTypeIndex GetTypeIndexFromCPPType(const FString& InCPPType, bool bLockRegistry = true) const
+	TRigVMTypeIndex GetTypeIndexFromCPPType(const FString& InCPPType) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetTypeIndexFromCPPType_NoLock(InCPPType);
 	}
 
 	// Returns true if the type is an array
-	bool IsArrayType(TRigVMTypeIndex InTypeIndex, bool bLockRegistry = true) const
+	bool IsArrayType(TRigVMTypeIndex InTypeIndex) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::IsArrayType_NoLock(InTypeIndex);
 	}
 
 	// Returns true if the type is an execute type
-	bool IsExecuteType(TRigVMTypeIndex InTypeIndex, bool bLockRegistry = true) const
+	bool IsExecuteType(TRigVMTypeIndex InTypeIndex) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::IsExecuteType_NoLock(InTypeIndex);
 	} 
 
 	// Converts the given execute context type to the base execute context type
-	bool ConvertExecuteContextToBaseType(TRigVMTypeIndex& InOutTypeIndex, bool bLockRegistry = true) const
+	bool ConvertExecuteContextToBaseType(TRigVMTypeIndex& InOutTypeIndex) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::ConvertExecuteContextToBaseType_NoLock(InOutTypeIndex);
 	} 
 
 	// Returns the dimensions of the array 
-	int32 GetArrayDimensionsForType(TRigVMTypeIndex InTypeIndex, bool bLockRegistry = true) const
+	int32 GetArrayDimensionsForType(TRigVMTypeIndex InTypeIndex) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetArrayDimensionsForType_NoLock(InTypeIndex);
 	} 
 
@@ -756,9 +765,9 @@ public:
 	} 
 
 	// Returns true if the types can be matched.
-	bool CanMatchTypes(TRigVMTypeIndex InTypeIndexA, TRigVMTypeIndex InTypeIndexB, bool bAllowFloatingPointCasts, bool bLockRegistry = true) const
+	bool CanMatchTypes(TRigVMTypeIndex InTypeIndexA, TRigVMTypeIndex InTypeIndexB, bool bAllowFloatingPointCasts) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::CanMatchTypes_NoLock(InTypeIndexA, InTypeIndexB, bAllowFloatingPointCasts);
 	}
 
@@ -770,58 +779,58 @@ public:
 	}
 
 	// Returns all compatible types given a category
-	const TArray<TRigVMTypeIndex>& GetTypesForCategory(FRigVMTemplateArgument::ETypeCategory InCategory, bool bLockRegistry = true) const
+	const TArray<TRigVMTypeIndex>& GetTypesForCategory(FRigVMTemplateArgument::ETypeCategory InCategory) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetTypesForCategory_NoLock(InCategory);
 	}
 
 	// Returns the type index of the array matching the given element type index
-	TRigVMTypeIndex GetArrayTypeFromBaseTypeIndex(TRigVMTypeIndex InTypeIndex, bool bLockRegistry = true) const
+	TRigVMTypeIndex GetArrayTypeFromBaseTypeIndex(TRigVMTypeIndex InTypeIndex) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetArrayTypeFromBaseTypeIndex_NoLock(InTypeIndex);
 	}
 
 	// Returns the type index of the element matching the given array type index
-	TRigVMTypeIndex GetBaseTypeFromArrayTypeIndex(TRigVMTypeIndex InTypeIndex, bool bLockRegistry = true) const
+	TRigVMTypeIndex GetBaseTypeFromArrayTypeIndex(TRigVMTypeIndex InTypeIndex) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetBaseTypeFromArrayTypeIndex_NoLock(InTypeIndex);
 	}
 
 	// Returns the function given its name (or nullptr)
-	const FRigVMFunction* FindFunction(const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InTypeResolver = FRigVMUserDefinedTypeResolver(), bool bLockRegistry = true) const
+	const FRigVMFunction* FindFunction(const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InTypeResolver = FRigVMUserDefinedTypeResolver()) const
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::FindFunction_NoLock(InName, InTypeResolver);
 	}
 
 	// Returns the function given its backing up struct and method name
-	const FRigVMFunction* FindFunction(UScriptStruct* InStruct, const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InResolvalInfo = FRigVMUserDefinedTypeResolver(), bool bLockRegistry = true) const
+	const FRigVMFunction* FindFunction(UScriptStruct* InStruct, const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InResolvalInfo = FRigVMUserDefinedTypeResolver()) const
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::FindFunction_NoLock(InStruct, InName, InResolvalInfo);
 	}
 
 	// Returns all current RigVM functions
-	const TChunkedArray<FRigVMFunction>& GetFunctions(bool bLockRegistry = true) const
+	const TChunkedArray<FRigVMFunction>& GetFunctions() const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetFunctions_NoLock();
 	}
 
 	// Returns a template pointer given its notation (or nullptr)
-	const FRigVMTemplate* FindTemplate(const FName& InNotation, bool bIncludeDeprecated = false, bool bLockRegistry = true) const
+	const FRigVMTemplate* FindTemplate(const FName& InNotation, bool bIncludeDeprecated = false) const
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::FindTemplate_NoLock(InNotation, bIncludeDeprecated);
 	}
 
 	// Returns all current RigVM functions
-	const TChunkedArray<FRigVMTemplate>& GetTemplates(bool bLockRegistry = true) const
+	const TChunkedArray<FRigVMTemplate>& GetTemplates() const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetTemplates_NoLock();
 	}
 
@@ -829,10 +838,9 @@ public:
 	const FRigVMTemplate* GetOrAddTemplateFromArguments(
 		const FName& InName,
 		const TArray<FRigVMTemplateArgumentInfo>& InInfos,
-		const FRigVMTemplateDelegates& InDelegates,
-		bool bLockRegistry = true)
+		const FRigVMTemplateDelegates& InDelegates)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::GetOrAddTemplateFromArguments_NoLock(InName, InInfos, InDelegates);
 	}
 
@@ -840,24 +848,23 @@ public:
 	const FRigVMTemplate* AddTemplateFromArguments(
 		const FName& InName,
 		const TArray<FRigVMTemplateArgumentInfo>& InInfos,
-		const FRigVMTemplateDelegates& InDelegates,
-		bool bLockRegistry = true)
+		const FRigVMTemplateDelegates& InDelegates)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::AddTemplateFromArguments_NoLock(InName, InInfos, InDelegates);
 	}
 
 	// Returns a dispatch factory given its name (or nullptr)
-	FRigVMDispatchFactory* FindDispatchFactory(const FName& InFactoryName, bool bLockRegistry = true) const
+	FRigVMDispatchFactory* FindDispatchFactory(const FName& InFactoryName) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::FindDispatchFactory_NoLock(InFactoryName);
 	}
 
 	// Returns a dispatch factory given its static struct (or nullptr)
-	FRigVMDispatchFactory* FindOrAddDispatchFactory(UScriptStruct* InFactoryStruct, bool bLockRegistry = true)
+	FRigVMDispatchFactory* FindOrAddDispatchFactory(UScriptStruct* InFactoryStruct)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::FindOrAddDispatchFactory_NoLock(InFactoryStruct);
 	}
 
@@ -866,16 +873,16 @@ public:
 		typename T,
 		typename TEnableIf<TModels_V<CRigVMUStruct, T>>::Type * = nullptr
 	>
-	FRigVMDispatchFactory* FindOrAddDispatchFactory(bool bLockRegistry = true)
+	FRigVMDispatchFactory* FindOrAddDispatchFactory()
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::FindOrAddDispatchFactory_NoLock<T>();
 	}
 
 	// Returns a dispatch factory's singleton function name if that exists
-	FString FindOrAddSingletonDispatchFunction(UScriptStruct* InFactoryStruct, bool bLockRegistry = true)
+	FString FindOrAddSingletonDispatchFunction(UScriptStruct* InFactoryStruct)
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::FindOrAddSingletonDispatchFunction_NoLock(InFactoryStruct);
 	}
 
@@ -884,60 +891,60 @@ public:
 		typename T,
 		typename TEnableIf<TModels_V<CRigVMUStruct, T>>::Type * = nullptr
 	>
-	FString FindOrAddSingletonDispatchFunction(bool bLockRegistry = true)
+	FString FindOrAddSingletonDispatchFunction()
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		return Super::FindOrAddSingletonDispatchFunction_NoLock<T>();
 	}
 
 	// Returns all dispatch factories
-	const TArray<FRigVMDispatchFactory*>& GetFactories(bool bLockRegistry = true) const
+	const TArray<FRigVMDispatchFactory*>& GetFactories() const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetFactories_NoLock();
 	}
 
 	// Given a struct name, return the predicates
-	const TArray<FRigVMFunction>* GetPredicatesForStruct(const FName& InStructName, bool bLockRegistry = true) const
+	const TArray<FRigVMFunction>* GetPredicatesForStruct(const FName& InStructName) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetPredicatesForStruct_NoLock(InStructName);
 	}
 
 	// Returns a unique hash per type index
-	uint32 GetHashForType(TRigVMTypeIndex InTypeIndex, bool bLockRegistry = true) const
+	uint32 GetHashForType(TRigVMTypeIndex InTypeIndex) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetHashForType_NoLock(InTypeIndex);
 	}
 	 
-	uint32 GetHashForScriptStruct(const UScriptStruct* InScriptStruct, bool bCheckTypeIndex = true, bool bLockRegistry = true) const
+	uint32 GetHashForScriptStruct(const UScriptStruct* InScriptStruct, bool bCheckTypeIndex = true) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetHashForScriptStruct_NoLock(InScriptStruct, bCheckTypeIndex);
 	}
 	 
-	uint32 GetHashForStruct(const UStruct* InStruct, bool bLockRegistry = true) const
+	uint32 GetHashForStruct(const UStruct* InStruct) const
 	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
+		FConditionalReadScopeLock _(*this);
 		return Super::GetHashForStruct_NoLock(InStruct);
 	}
 	 
-	uint32 GetHashForEnum(const UEnum* InEnum, bool bCheckTypeIndex = true, bool bLockRegistry = true) const
+	uint32 GetHashForEnum(const UEnum* InEnum, bool bCheckTypeIndex = true) const
 	{
-		const FConditionalReadScopeLock _(*this, bLockRegistry);
+		const FConditionalReadScopeLock _(*this);
 		return Super::GetHashForEnum_NoLock(InEnum, bCheckTypeIndex);
 	}
 	 
-	uint32 GetHashForProperty(const FProperty* InProperty, bool bLockRegistry = true) const
+	uint32 GetHashForProperty(const FProperty* InProperty) const
 	{
-		const FConditionalReadScopeLock _(*this, bLockRegistry);
+		const FConditionalReadScopeLock _(*this);
 		return Super::GetHashForProperty_NoLock(InProperty);
 	}
 
-	void RebuildRegistry(bool bLockRegistry = true)
+	void RebuildRegistry()
 	{
-		FConditionalWriteScopeLock _(*this, bLockRegistry);
+		FConditionalWriteScopeLock _(*this);
 		Super::RebuildRegistry_NoLock();
 	}
 
@@ -954,9 +961,9 @@ protected:
 
 	// Registers a dispatch factory given its struct.
 	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
-	virtual const FRigVMDispatchFactory* RegisterFactory_NoLock(UScriptStruct* InFactoryStruct) override
+	virtual const FRigVMDispatchFactory* RegisterFactory_NoLock(UScriptStruct* InFactoryStruct, const TArray<FRigVMTemplateArgumentInfo>& InArgumentInfos = {}) override
 	{
-		return Super::RegisterFactory_NoLock(InFactoryStruct);
+		return Super::RegisterFactory_NoLock(InFactoryStruct, InArgumentInfos);
 	}
 
 	// Register a predicate contained in the input struct
@@ -1295,12 +1302,12 @@ protected:
 
 private:
 
-	FRigVMRegistry_RWLock();
-
-	// Initialize the base types
-	virtual void Initialize(bool bLockRegistry) override;
+	FRigVMRegistry_RWLock(bool InIsGlobalRegistry);
 
 	static void EnsureLocked(ELockType InLockType);
+
+	UE_API void Initialize();
+	UE_API void Initialize_NoLock();
 
 	mutable FRWLock Lock;
 	mutable std::atomic<ELockType> LockType;
@@ -1317,7 +1324,7 @@ private:
 	friend struct FRigVMRegistry_NoLock;
 };
 
-typedef FRigVMRegistry_RWLock::FConditionalReadScopeLock FRigVMRegistryReadLock;
-typedef FRigVMRegistry_RWLock::FConditionalWriteScopeLock FRigVMRegistryWriteLock;
+using FRigVMRegistryReadLock = FRigVMRegistry_RWLock::FConditionalReadScopeLock;
+using FRigVMRegistryWriteLock = FRigVMRegistry_RWLock::FConditionalWriteScopeLock;
 
 #undef UE_API

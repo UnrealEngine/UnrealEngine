@@ -8,22 +8,21 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_MakeStruct)
 #define LOCTEXT_NAMESPACE "RigVMDispatch_MakeStruct"
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_MakeStruct::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_MakeStruct::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<FRigVMTemplateArgumentInfo> Infos;
-	if(Infos.IsEmpty())
+	if(CachedArgumentInfos.IsEmpty())
 	{
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> Categories = {
 			FRigVMTemplateArgument::ETypeCategory_SingleScriptStructValue
 		};
 		
-		Infos.Emplace(ElementsName, ERigVMPinDirection::Input, Categories);
-		Infos.Emplace(StructName, ERigVMPinDirection::Output, Categories);
+		CachedArgumentInfos.Emplace(ElementsName, ERigVMPinDirection::Input, Categories);
+		CachedArgumentInfos.Emplace(StructName, ERigVMPinDirection::Output, Categories);
 	}
-	return Infos;
+	return CachedArgumentInfos;
 }
 
-FRigVMTemplateTypeMap FRigVMDispatch_MakeStruct::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FRigVMTemplateTypeMap FRigVMDispatch_MakeStruct::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	return {
 		{ElementsName, InTypeIndex},
@@ -102,19 +101,18 @@ void FRigVMDispatch_MakeStruct::Execute(FRigVMExtendedExecuteContext& InContext,
 	URigVMMemoryStorage::CopyProperty(TargetProperty, TargetMemory, SourceProperty, SourceMemory);
 }
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_BreakStruct::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_BreakStruct::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<FRigVMTemplateArgumentInfo> Infos;
-	if(Infos.IsEmpty())
+	if(CachedArgumentInfos.IsEmpty())
 	{
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> Categories = {
 			FRigVMTemplateArgument::ETypeCategory_SingleScriptStructValue
 		};
 
-		Infos.Emplace(StructName, ERigVMPinDirection::Input, Categories);
-		Infos.Emplace(ElementsName, ERigVMPinDirection::Output, Categories);
+		CachedArgumentInfos.Emplace(StructName, ERigVMPinDirection::Input, Categories);
+		CachedArgumentInfos.Emplace(ElementsName, ERigVMPinDirection::Output, Categories);
 	}
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 #if WITH_EDITOR

@@ -9,6 +9,7 @@
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
+#include "RigVMCore/RigVMRegistryHandle.h"
 #include "RigVMCore/RigVMFunction.h"
 #include "RigVMCore/RigVMStructUpgradeInfo.h"
 #include "RigVMCore/RigVMTemplate.h"
@@ -34,8 +35,9 @@ struct FRigVMDispatchContext
 		: Instance()
 		, Subject(nullptr)
 		, StringRepresentation()
-	{}
-	
+	{
+	}
+
 	TSharedPtr<FStructOnScope> Instance;
 	const UObject* Subject;
 	FString StringRepresentation;
@@ -52,8 +54,10 @@ struct FRigVMDispatchFactory
 public:
 
 	FRigVMDispatchFactory()
-		: FactoryScriptStruct(nullptr)
+		: FactoryIndex(INDEX_NONE)
+		, FactoryScriptStruct(nullptr)
 		, CachedTemplate(nullptr)
+		, OwnerRegistry(nullptr)
 	{
 		ArgumentNamesMutex = new FCriticalSection();
 	}
@@ -66,8 +70,14 @@ public:
 	// returns the name of the factory template
 	RIGVM_API FName GetFactoryName() const;
 
+	// returns the index of this factory in its registry
+	RIGVM_API int32 GetFactoryIndex() const { return FactoryIndex; }
+
 	// returns the struct for this dispatch factory
 	UScriptStruct* GetScriptStruct() const { return FactoryScriptStruct; };
+
+	// returns the registry this factory belongs top
+	const FRigVMRegistry_NoLock* GetOwnerRegistry() const { return OwnerRegistry; }
 
 #if WITH_EDITOR
 	
@@ -121,7 +131,7 @@ public:
 	// Returns the name to use for the branch info / argument based on the operand index.
 	// operand index count may be different than the number of arguments, since fixed size array
 	// arguments get unrolled.
-	RIGVM_API virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const;
+	RIGVM_API virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const;
 
 	// returns true if the dispatch is a control flow dispatch
 	bool IsControlFlowDispatch(const FRigVMDispatchContext& InContext) const { return !GetControlFlowBlocks(InContext).IsEmpty(); }
@@ -141,23 +151,23 @@ public:
 	// registered needed types during registration of the factory.
 	// this is called within a NoLock code path - so make sure to access
 	// the FRigVMRegistry_NoLock within as needed.
-	virtual void RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const {}
+	virtual void RegisterDependencyTypes_NoLock(FRigVMRegistryHandle& InRegistry) const {}
 
 	// returns the arguments of the template
-	RIGVM_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const;
+	RIGVM_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const;
 
 	// returns the execute arguments of the template
-	RIGVM_API TArray<FRigVMExecuteArgument> GetExecuteArguments_NoLock(const FRigVMDispatchContext& InContext) const;
+	RIGVM_API TArray<FRigVMExecuteArgument> GetExecuteArguments_NoLock(const FRigVMDispatchContext& InContext, const FRigVMRegistryHandle& InRegistry) const;
 
 	// this function is deprecated, please use GetPermutationsFromArgumentType
 	// returns the new permutation argument types after a new type is defined for one argument
 	// this happens if types are being loaded later after this factory has already been deployed (like UUserDefinedStruct)
-	virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const { return FRigVMTemplateTypeMap(); }
+	virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const { return FRigVMTemplateTypeMap(); }
 
 	// returns the new permutations argument types after a new type is defined for one argument
-	virtual bool GetPermutationsFromArgumentType(const FName& InArgumentName, const TRigVMTypeIndex& InTypeIndex, TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& OutPermutations) const
+	virtual bool GetPermutationsFromArgumentType(const FName& InArgumentName, const TRigVMTypeIndex& InTypeIndex, TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& OutPermutations, FRigVMRegistryHandle& InRegistry) const
 	{
-		FRigVMTemplateTypeMap Permutation = OnNewArgumentType(InArgumentName, InTypeIndex);
+		FRigVMTemplateTypeMap Permutation = OnNewArgumentType(InArgumentName, InTypeIndex, InRegistry);
 		if (!Permutation.IsEmpty())
 		{
 			OutPermutations.Add(Permutation);
@@ -173,44 +183,43 @@ public:
 	RIGVM_API FRigVMFunctionPtr GetOrCreateDispatchFunction(const FRigVMTemplateTypeMap& InTypes) const;
 
 	// builds and returns the template
-	const FRigVMTemplate* GetTemplate() const
-	{
-		return GetTemplate_RWLock();
-	}
+	RIGVM_API const FRigVMTemplate* GetTemplate() const;
+
+	// builds and returns the template
+	RIGVM_API const FRigVMTemplate* GetTemplate_NoLock(FRigVMRegistryHandle& InRegistry) const;
 
 	// returns the name of the factory template
 	RIGVM_API FName GetTemplateNotation() const;
+	RIGVM_API FName GetTemplateNotation_NoLock(FRigVMRegistryHandle& InRegistry) const;
 
 	// returns the name of the permutation for a given set of types
-	RIGVM_API FString GetPermutationName(const FRigVMTemplateTypeMap& InTypes, const bool bLockRegistry = true) const;
+	RIGVM_API FString GetPermutationName(const FRigVMTemplateTypeMap& InTypes) const;
+	RIGVM_API FString GetPermutationName_NoLock(const FRigVMTemplateTypeMap& InTypes, FRigVMRegistryHandle& InRegistry) const;
 
 	// returns true if the dispatch uses the same function ptr for all permutations
-	virtual bool IsSingleton() const { return false; } 
+	virtual bool IsSingleton() const { return false; }
 
 protected:
 
+	// creates the template based on existing argument infos
+	RIGVM_API const FRigVMTemplate* CreateTemplateForArgumentInfos_NoLock(const TArray<FRigVMTemplateArgumentInfo>& InArguments, FRigVMRegistryHandle& InRegistry);
+
 	// returns the dispatch function for a given type set
-	RIGVM_API FRigVMFunctionPtr GetOrCreateDispatchFunction_NoLock(const FRigVMTemplateTypeMap& InTypes) const;
-
-	// builds and returns the template
-	RIGVM_API const FRigVMTemplate* GetTemplate_RWLock() const;
-
-	// builds and returns the template
-	RIGVM_API const FRigVMTemplate* GetTemplate_NoLock() const;
+	RIGVM_API FRigVMFunctionPtr GetOrCreateDispatchFunction_NoLock(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const;
 
 	// for each type defined in the primary argument, this function will call GetPermutationsFromArgumentType to construct an array of arguments with the appropiate permutations
-	RIGVM_API TArray<FRigVMTemplateArgumentInfo> BuildArgumentListFromPrimaryArgument(const TArray<FRigVMTemplateArgumentInfo>& InInfos, const FName& InPrimaryArgumentName) const;
+	RIGVM_API TArray<FRigVMTemplateArgumentInfo> BuildArgumentListFromPrimaryArgument(const TArray<FRigVMTemplateArgumentInfo>& InInfos, const FName& InPrimaryArgumentName, FRigVMRegistryHandle& InRegistry) const;
 
 	// returns the name of the permutation for a given set of types
-	RIGVM_API FString GetPermutationNameImpl(const FRigVMTemplateTypeMap& InTypes, const bool bLockRegistry = true) const;
+	RIGVM_API FString GetPermutationNameImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const;
 
-	FRigVMFunctionPtr CreateDispatchFunction_NoLock(const FRigVMTemplateTypeMap& InTypes) const;
+	FRigVMFunctionPtr CreateDispatchFunction_NoLock(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const;
 
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const { return nullptr; }
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const { return nullptr; }
 	
-	TArray<FRigVMFunction> CreateDispatchPredicates_NoLock(const FRigVMTemplateTypeMap& InTypes) const;
+	TArray<FRigVMFunction> CreateDispatchPredicates_NoLock(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const;
 	
-	virtual TArray<FRigVMFunction> GetDispatchPredicatesImpl(const FRigVMTemplateTypeMap& InTypes) const { return TArray<FRigVMFunction>(); }
+	virtual TArray<FRigVMFunction> GetDispatchPredicatesImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const { return TArray<FRigVMFunction>(); }
 
 	RIGVM_API virtual const TArray<FRigVMExecuteArgument>& GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const;
 
@@ -264,14 +273,17 @@ protected:
 	static const inline TCHAR* DispatchPrefix = TEXT("DISPATCH_");
 	static const inline TCHAR* TrueString = TEXT("True");
 
-	const TArray<FName>* UpdateArgumentNameCache(int32 InNumberOperands) const;
-	const TArray<FName>* UpdateArgumentNameCache_NoLock(int32 InNumberOperands) const;
+	const TArray<FName>* UpdateArgumentNameCache(int32 InNumberOperands, FRigVMRegistryHandle& InRegistry) const;
+	const TArray<FName>* UpdateArgumentNameCache_NoLock(int32 InNumberOperands, FRigVMRegistryHandle& InRegistry) const;
 
+	int32 FactoryIndex;
 	UScriptStruct* FactoryScriptStruct;
 	mutable const FRigVMTemplate* CachedTemplate;
+	const FRigVMRegistry_NoLock* OwnerRegistry;
 	static FCriticalSection GetTemplateMutex;
 	mutable TMap<int32, TSharedPtr<TArray<FName>>> ArgumentNamesMap;
 	FCriticalSection* ArgumentNamesMutex;
+	mutable TArray<FRigVMTemplateArgumentInfo> CachedArgumentInfos;
 	friend struct FRigVMTemplate;
 	friend struct FRigVMRegistry_NoLock;
 	friend struct FRigVMFunction;

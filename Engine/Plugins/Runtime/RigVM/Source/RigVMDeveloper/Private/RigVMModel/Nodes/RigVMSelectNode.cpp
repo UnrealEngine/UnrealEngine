@@ -43,26 +43,24 @@ const FRigVMTemplate* UDEPRECATED_RigVMSelectNode::GetTemplate() const
 		static const FLazyName ValueFName(ValueName);
 		static const FLazyName ResultFName(ResultName);
 
-		static TArray<FRigVMTemplateArgumentInfo> Infos;
-		if(Infos.IsEmpty())
-		{
-			static const TArray<FRigVMTemplateArgument::ETypeCategory> ValueTypeCategories = {
-				FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue,
-				FRigVMTemplateArgument::ETypeCategory_ArrayArrayAnyValue
-			};
-			static const TArray<FRigVMTemplateArgument::ETypeCategory> ResultTypeCategories = {
-				FRigVMTemplateArgument::ETypeCategory_SingleAnyValue,
-				FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue
-			};
-			Infos.Reserve(3);
-			Infos.Emplace(IndexFName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::Int32);
-			Infos.Emplace(ValueFName, ERigVMPinDirection::Input, ValueTypeCategories);
-			Infos.Emplace(ResultFName, ERigVMPinDirection::Output, ResultTypeCategories);
-		}
+		static const TArray<FRigVMTemplateArgument::ETypeCategory> ValueTypeCategories = {
+			FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue,
+			FRigVMTemplateArgument::ETypeCategory_ArrayArrayAnyValue
+		};
+		static const TArray<FRigVMTemplateArgument::ETypeCategory> ResultTypeCategories = {
+			FRigVMTemplateArgument::ETypeCategory_SingleAnyValue,
+			FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue
+		};
+		
+		TArray<FRigVMTemplateArgumentInfo> ArgumentInfos;
+		ArgumentInfos.Reserve(3);
+		ArgumentInfos.Emplace(IndexFName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::Int32);
+		ArgumentInfos.Emplace(ValueFName, ERigVMPinDirection::Input, ValueTypeCategories);
+		ArgumentInfos.Emplace(ResultFName, ERigVMPinDirection::Output, ResultTypeCategories);
 		
 		FRigVMTemplateDelegates Delegates;
 		Delegates.NewArgumentTypeDelegate = 
-			FRigVMTemplate_NewArgumentTypeDelegate::CreateLambda([](const FName& InArgumentName, int32 InTypeIndex)
+			FRigVMTemplate_NewArgumentTypeDelegate::CreateLambda([](const FName& InArgumentName, int32 InTypeIndex, const FRigVMRegistryHandle& InRegistry)
 			{
 				FRigVMTemplateTypeMap Types;
 
@@ -72,11 +70,11 @@ const FRigVMTemplate* UDEPRECATED_RigVMSelectNode::GetTemplate() const
 				if(InArgumentName == ValueFName)
 				{
 					ValueTypeIndex = InTypeIndex;
-					ResultTypeIndex = FRigVMRegistry_NoLock::GetForRead().GetBaseTypeFromArrayTypeIndex_NoLock(InTypeIndex);
+					ResultTypeIndex = FRigVMRegistry::Get().GetBaseTypeFromArrayTypeIndex(InTypeIndex);
 				}
 				else if(InArgumentName == ResultFName)
 				{
-					ValueTypeIndex = FRigVMRegistry_NoLock::GetForRead().GetArrayTypeFromBaseTypeIndex_NoLock(InTypeIndex);;
+					ValueTypeIndex = FRigVMRegistry::Get().GetArrayTypeFromBaseTypeIndex(InTypeIndex);;
 					ResultTypeIndex = InTypeIndex;
 				}
 				
@@ -90,7 +88,7 @@ const FRigVMTemplate* UDEPRECATED_RigVMSelectNode::GetTemplate() const
 				return Types;
 			});
 
-		SelectNodeTemplate = CachedTemplate = FRigVMRegistry::Get().GetOrAddTemplateFromArguments(SelectName, Infos, Delegates);
+		SelectNodeTemplate = CachedTemplate = FRigVMRegistry::Get().GetOrAddTemplateFromArguments(SelectName, ArgumentInfos, Delegates);
 	}
 	return CachedTemplate;
 }

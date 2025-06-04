@@ -7,7 +7,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_Select)
 
-FName FRigVMDispatch_SelectInt32::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const
+FName FRigVMDispatch_SelectInt32::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
 	if(InOperandIndex > 0 && InOperandIndex < InTotalOperands - 1)
 	{
@@ -18,10 +18,9 @@ FName FRigVMDispatch_SelectInt32::GetArgumentNameForOperandIndex(int32 InOperand
 }
 
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_SelectInt32::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_SelectInt32::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<FRigVMTemplateArgumentInfo> Infos;
-	if (Infos.IsEmpty())
+	if (CachedArgumentInfos.IsEmpty())
 	{
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> ArrayCategories = {
 			FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue,
@@ -32,27 +31,27 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_SelectInt32::GetArgumen
 			FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue
 		};
 		
-		Infos.Emplace(IndexName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::Int32);
-		Infos.Emplace(ValuesName, ERigVMPinDirection::Input, ArrayCategories);
-		Infos.Emplace(ResultName, ERigVMPinDirection::Output, SingleCategories);
+		CachedArgumentInfos.Emplace(IndexName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::Int32);
+		CachedArgumentInfos.Emplace(ValuesName, ERigVMPinDirection::Input, ArrayCategories);
+		CachedArgumentInfos.Emplace(ResultName, ERigVMPinDirection::Output, SingleCategories);
 	}
 
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 FRigVMTemplateTypeMap FRigVMDispatch_SelectInt32::OnNewArgumentType(const FName& InArgumentName,
-	TRigVMTypeIndex InTypeIndex) const
+	TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	FRigVMTemplateTypeMap Types;
 	Types.Add(IndexName, RigVMTypeUtils::TypeIndex::Int32);
 	if(InArgumentName == ValuesName)
 	{
 		Types.Add(ValuesName, InTypeIndex);
-		Types.Add(ResultName, FRigVMRegistry_NoLock::GetForRead().GetBaseTypeFromArrayTypeIndex_NoLock(InTypeIndex));
+		Types.Add(ResultName, InRegistry->GetBaseTypeFromArrayTypeIndex_NoLock(InTypeIndex));
 	}
 	else
 	{
-		Types.Add(ValuesName, FRigVMRegistry_NoLock::GetForRead().GetArrayTypeFromBaseTypeIndex_NoLock(InTypeIndex));
+		Types.Add(ValuesName, InRegistry->GetArrayTypeFromBaseTypeIndex_NoLock(InTypeIndex));
 		Types.Add(ResultName, InTypeIndex);
 	}
 	return Types;
@@ -103,7 +102,7 @@ FString FRigVMDispatch_SelectInt32::GetArgumentDefaultValue(const FName& InArgum
 #endif
 
 
-FRigVMFunctionPtr FRigVMDispatch_SelectInt32::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const
+FRigVMFunctionPtr FRigVMDispatch_SelectInt32::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
 	return &FRigVMDispatch_SelectInt32::Execute;
 }

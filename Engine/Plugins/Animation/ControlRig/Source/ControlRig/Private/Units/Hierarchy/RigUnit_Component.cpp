@@ -13,10 +13,9 @@
 // FRigDispatch_ComponentBase
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FRigDispatch_ComponentBase::IsTypeSupported(const TRigVMTypeIndex& InTypeIndex)
+bool FRigDispatch_ComponentBase::IsTypeSupported(const TRigVMTypeIndex& InTypeIndex, const FRigVMRegistryHandle& InRegistry)
 {
-	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
-	const FRigVMTemplateArgumentType& InType = Registry.GetType_NoLock(InTypeIndex);
+	const FRigVMTemplateArgumentType& InType = InRegistry->GetType_NoLock(InTypeIndex);
 
 	if (IsValid(InType.CPPTypeObject))
 	{
@@ -29,33 +28,30 @@ bool FRigDispatch_ComponentBase::IsTypeSupported(const TRigVMTypeIndex& InTypeIn
 	return false;
 }
 
-const TRigVMTypeIndex& FRigDispatch_ComponentBase::GetElementKeyType()
+const TRigVMTypeIndex& FRigDispatch_ComponentBase::GetElementKeyType(FRigVMRegistryHandle& InRegistry)
 {
-	static FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForWrite();
-	static TRigVMTypeIndex RigElementKeyType = Registry.FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigElementKey::StaticStruct()), false);
+	static TRigVMTypeIndex RigElementKeyType = InRegistry->FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigElementKey::StaticStruct()), false);
 	return RigElementKeyType;
 }
 
-const TRigVMTypeIndex& FRigDispatch_ComponentBase::GetComponentKeyType()
+const TRigVMTypeIndex& FRigDispatch_ComponentBase::GetComponentKeyType(FRigVMRegistryHandle& InRegistry)
 {
-	static FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForWrite();
-	static TRigVMTypeIndex RigComponentKeyType = Registry.FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigComponentKey::StaticStruct()), false);
+	static TRigVMTypeIndex RigComponentKeyType = InRegistry->FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigComponentKey::StaticStruct()), false);
 	return RigComponentKeyType;
 }
 
-void FRigDispatch_ComponentBase::RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const
+void FRigDispatch_ComponentBase::RegisterDependencyTypes_NoLock(FRigVMRegistryHandle& InRegistry) const
 {
 	Super::RegisterDependencyTypes_NoLock(InRegistry);
 
-	FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForWrite();
-	(void)Registry.FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigComponentKey::StaticStruct()), true);
+	(void)InRegistry->FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigComponentKey::StaticStruct()), true);
 	
 	for (TObjectIterator<UScriptStruct> ScriptStructIt; ScriptStructIt; ++ScriptStructIt)
 	{
 		UScriptStruct* ScriptStruct = *ScriptStructIt;
 		if(ScriptStruct != FRigBaseComponent::StaticStruct() && ScriptStruct->IsChildOf(FRigBaseComponent::StaticStruct()))
 		{
-			(void)Registry.FindOrAddType_NoLock(FRigVMTemplateArgumentType(ScriptStruct), true);
+			(void)InRegistry->FindOrAddType_NoLock(FRigVMTemplateArgumentType(ScriptStruct), true);
 		}
 	}
 }
@@ -118,18 +114,18 @@ FString FRigDispatch_ComponentBase::GetArgumentDefaultValue(const FName& InArgum
 // FRigDispatch_SpawnComponent
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_SpawnComponent::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_SpawnComponent::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	if (Infos.IsEmpty())
+	if (CachedArgumentInfos.IsEmpty())
 	{
-		ItemArgIndex = Infos.Emplace(ItemArgName, ERigVMPinDirection::Input, GetElementKeyType());
-		NameArgIndex = Infos.Emplace(NameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
-		ComponentArgIndex = Infos.Add(FRigVMTemplateArgumentInfo(ComponentArgName, ERigVMPinDirection::Input, {FRigVMTemplateArgument::ETypeCategory_SingleScriptStructValue}, &FRigDispatch_SpawnComponent::IsTypeSupported));
-		KeyArgIndex = Infos.Emplace(KeyArgName, ERigVMPinDirection::Output, GetComponentKeyType());
-		SuccessArgIndex = Infos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		ItemArgIndex = CachedArgumentInfos.Emplace(ItemArgName, ERigVMPinDirection::Input, GetElementKeyType(InRegistry));
+		NameArgIndex = CachedArgumentInfos.Emplace(NameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
+		ComponentArgIndex = CachedArgumentInfos.Add(FRigVMTemplateArgumentInfo(ComponentArgName, ERigVMPinDirection::Input, {FRigVMTemplateArgument::ETypeCategory_SingleScriptStructValue}, &FRigDispatch_SpawnComponent::IsTypeSupported));
+		KeyArgIndex = CachedArgumentInfos.Emplace(KeyArgName, ERigVMPinDirection::Output, GetComponentKeyType(InRegistry));
+		SuccessArgIndex = CachedArgumentInfos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	}
 	
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 #if WITH_EDITOR
@@ -194,16 +190,16 @@ void FRigDispatch_SpawnComponent::Execute(FRigVMExtendedExecuteContext& InContex
 // FRigDispatch_GetComponentContent
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_GetComponentContent::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_GetComponentContent::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	if (Infos.IsEmpty())
+	if (CachedArgumentInfos.IsEmpty())
 	{
-		KeyArgIndex = Infos.Emplace(KeyArgName, ERigVMPinDirection::Input, GetComponentKeyType());
-		ComponentArgIndex = Infos.Add(FRigVMTemplateArgumentInfo(ComponentArgName, ERigVMPinDirection::Output, {FRigVMTemplateArgument::ETypeCategory_SingleScriptStructValue}, &FRigDispatch_GetComponentContent::IsTypeSupported));
-		SuccessArgIndex = Infos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		KeyArgIndex = CachedArgumentInfos.Emplace(KeyArgName, ERigVMPinDirection::Input, GetComponentKeyType(InRegistry));
+		ComponentArgIndex = CachedArgumentInfos.Add(FRigVMTemplateArgumentInfo(ComponentArgName, ERigVMPinDirection::Output, {FRigVMTemplateArgument::ETypeCategory_SingleScriptStructValue}, &FRigDispatch_GetComponentContent::IsTypeSupported));
+		SuccessArgIndex = CachedArgumentInfos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	}
 	
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 void FRigDispatch_GetComponentContent::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray)
@@ -250,16 +246,16 @@ void FRigDispatch_GetComponentContent::Execute(FRigVMExtendedExecuteContext& InC
 // FRigDispatch_SetComponentContent
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_SetComponentContent::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_SetComponentContent::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	if (Infos.IsEmpty())
+	if (CachedArgumentInfos.IsEmpty())
 	{
-		KeyArgIndex = Infos.Emplace(KeyArgName, ERigVMPinDirection::Input, GetComponentKeyType());
-		ComponentArgIndex = Infos.Add(FRigVMTemplateArgumentInfo(ComponentArgName, ERigVMPinDirection::Input, {FRigVMTemplateArgument::ETypeCategory_SingleScriptStructValue}, &FRigDispatch_SetComponentContent::IsTypeSupported));
-		SuccessArgIndex = Infos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		KeyArgIndex = CachedArgumentInfos.Emplace(KeyArgName, ERigVMPinDirection::Input, GetComponentKeyType(InRegistry));
+		ComponentArgIndex = CachedArgumentInfos.Add(FRigVMTemplateArgumentInfo(ComponentArgName, ERigVMPinDirection::Input, {FRigVMTemplateArgument::ETypeCategory_SingleScriptStructValue}, &FRigDispatch_SetComponentContent::IsTypeSupported));
+		SuccessArgIndex = CachedArgumentInfos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	}
 	
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 void FRigDispatch_SetComponentContent::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray)

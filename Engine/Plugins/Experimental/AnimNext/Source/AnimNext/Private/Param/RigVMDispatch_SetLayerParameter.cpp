@@ -15,7 +15,7 @@ FRigVMDispatch_SetLayerParameter::FRigVMDispatch_SetLayerParameter()
 	FactoryScriptStruct = StaticStruct();
 }
 
-FName FRigVMDispatch_SetLayerParameter::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const
+FName FRigVMDispatch_SetLayerParameter::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
 	static const FName ArgumentNames[] = 
 	{
@@ -45,10 +45,9 @@ FString FRigVMDispatch_SetLayerParameter::GetArgumentMetaData(const FName& InArg
 }
 #endif
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_SetLayerParameter::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_SetLayerParameter::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<FRigVMTemplateArgumentInfo> Infos;
-	if(Infos.IsEmpty())
+	if(CachedArgumentInfos.IsEmpty())
 	{
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> ValueCategories =
 		{
@@ -56,13 +55,13 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_SetLayerParameter::GetA
 			FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue
 		};
 	
-		Infos.Emplace(ParameterName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
-		Infos.Emplace(ValueName, ERigVMPinDirection::Input, ValueCategories);
-		Infos.Emplace(ParameterIdName, ERigVMPinDirection::Hidden, RigVMTypeUtils::TypeIndex::UInt32);
-		Infos.Emplace(TypeHandleName, ERigVMPinDirection::Hidden, RigVMTypeUtils::TypeIndex::UInt32);
+		CachedArgumentInfos.Emplace(ParameterName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
+		CachedArgumentInfos.Emplace(ValueName, ERigVMPinDirection::Input, ValueCategories);
+		CachedArgumentInfos.Emplace(ParameterIdName, ERigVMPinDirection::Hidden, RigVMTypeUtils::TypeIndex::UInt32);
+		CachedArgumentInfos.Emplace(TypeHandleName, ERigVMPinDirection::Hidden, RigVMTypeUtils::TypeIndex::UInt32);
 	}
 
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 TArray<FRigVMExecuteArgument>& FRigVMDispatch_SetLayerParameter::GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const
@@ -71,7 +70,7 @@ TArray<FRigVMExecuteArgument>& FRigVMDispatch_SetLayerParameter::GetExecuteArgum
 	return Arguments;
 }
 
-FRigVMTemplateTypeMap FRigVMDispatch_SetLayerParameter::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FRigVMTemplateTypeMap FRigVMDispatch_SetLayerParameter::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	FRigVMTemplateTypeMap Types;
 	Types.Add(ParameterName, RigVMTypeUtils::TypeIndex::FName);

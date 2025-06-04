@@ -10,25 +10,26 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimAttribute)
 
-bool FRigDispatch_AnimAttributeBase::IsTypeSupported(const TRigVMTypeIndex& InTypeIndex)
+bool FRigDispatch_AnimAttributeBase::IsTypeSupported(const TRigVMTypeIndex& InTypeIndex, const FRigVMRegistryHandle& InRegistry) const
 {
-	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
-
-	static const TArray<TRigVMTypeIndex> SpecialTypes = {
-		RigVMTypeUtils::TypeIndex::Float,
-		RigVMTypeUtils::TypeIndex::Int32,
-		RigVMTypeUtils::TypeIndex::FString,
-		Registry.GetTypeIndex_NoLock<FTransform>(false),
-		Registry.GetTypeIndex_NoLock<FVector>(false),
-		Registry.GetTypeIndex_NoLock<FQuat>(false),
-	};
+	if(SpecialTypes.IsEmpty())
+	{
+		SpecialTypes = {
+			RigVMTypeUtils::TypeIndex::Float,
+			RigVMTypeUtils::TypeIndex::Int32,
+			RigVMTypeUtils::TypeIndex::FString,
+			InRegistry->GetTypeIndex_NoLock<FTransform>(false),
+			InRegistry->GetTypeIndex_NoLock<FVector>(false),
+			InRegistry->GetTypeIndex_NoLock<FQuat>(false),
+		};
+	}
 
 	if (SpecialTypes.Contains(InTypeIndex))
 	{
 		return true;
 	}
 
-	const FRigVMTemplateArgumentType& InType = Registry.GetType_NoLock(InTypeIndex);
+	const FRigVMTemplateArgumentType& InType = InRegistry->GetType_NoLock(InTypeIndex);
 
 	// cpp type object can become invalid because users can choose to delete
 	// user defined structs
@@ -262,11 +263,11 @@ void FRigDispatch_SetAnimAttribute::SetAnimAttributeDispatch(FRigVMExtendedExecu
 	}	
 }
 
-void FRigDispatch_AnimAttributeBase::RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const
+void FRigDispatch_AnimAttributeBase::RegisterDependencyTypes_NoLock(FRigVMRegistryHandle& InRegistry) const
 {
 	Super::RegisterDependencyTypes_NoLock(InRegistry);
 
-	InRegistry.FindOrAddType_NoLock(FRigVMTemplateArgumentType(), true);
+	InRegistry->FindOrAddType_NoLock(FRigVMTemplateArgumentType(), true);
 	
 	TArray<TWeakObjectPtr<const UScriptStruct>> AttributeTypes = UE::Anim::AttributeTypes::GetRegisteredTypes();
 	for (TWeakObjectPtr<const UScriptStruct> Type : AttributeTypes)
@@ -274,7 +275,7 @@ void FRigDispatch_AnimAttributeBase::RegisterDependencyTypes_NoLock(FRigVMRegist
 		UScriptStruct* TypePtr = const_cast<UScriptStruct*>(Type.Get());
 		if (TypePtr)
 		{
-			InRegistry.FindOrAddType_NoLock(FRigVMTemplateArgumentType(TypePtr));
+			InRegistry->FindOrAddType_NoLock(FRigVMTemplateArgumentType(TypePtr));
 		}
 	}
 }
@@ -308,18 +309,18 @@ FString FRigDispatch_AnimAttributeBase::GetNodeTitle(const FRigVMTemplateTypeMap
 }
 #endif
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_AnimAttributeBase::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_AnimAttributeBase::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	if (Infos.IsEmpty())
+	if (CachedArgumentInfos.IsEmpty())
 	{
-		NameArgIndex = Infos.Emplace(NameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
-		BoneNameArgIndex = Infos.Emplace(BoneNameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
+		NameArgIndex = CachedArgumentInfos.Emplace(NameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
+		BoneNameArgIndex = CachedArgumentInfos.Emplace(BoneNameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
 
-		CachedBoneNameArgIndex = Infos.Emplace(CachedBoneNameArgName, ERigVMPinDirection::Hidden, RigVMTypeUtils::TypeIndex::FName);
-		CachedBoneIndexArgIndex = Infos.Emplace(CachedBoneIndexArgName, ERigVMPinDirection::Hidden, RigVMTypeUtils::TypeIndex::Int32);
+		CachedBoneNameArgIndex = CachedArgumentInfos.Emplace(CachedBoneNameArgName, ERigVMPinDirection::Hidden, RigVMTypeUtils::TypeIndex::FName);
+		CachedBoneIndexArgIndex = CachedArgumentInfos.Emplace(CachedBoneIndexArgName, ERigVMPinDirection::Hidden, RigVMTypeUtils::TypeIndex::Int32);
 	}
 	
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 #if WITH_EDITOR
@@ -359,27 +360,27 @@ FText FRigDispatch_AnimAttributeBase::GetArgumentTooltip(const FName& InArgument
 
 
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_GetAnimAttribute::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_GetAnimAttribute::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	if (ValueArgIndex == INDEX_NONE)
+	if (CachedArgumentInfos.IsEmpty())
 	{
-		Infos = Super::GetArgumentInfos(); 
+		CachedArgumentInfos = Super::GetArgumentInfos(InRegistry); 
 
 		// Will be open to any category, but will filter the type through our IsTypeSupported callback
 		// If we reduce this to multiple (more targeted) categories, and any of those categories have common types, bUseCategories will not be true
 		// and the template will not receive notifications of newly added types
 		const TArray<FRigVMTemplateArgument::ETypeCategory> Categories = {FRigVMTemplateArgument::ETypeCategory_SingleAnyValue};
-		DefaultArgIndex = Infos.Emplace(DefaultArgName, ERigVMPinDirection::Input, Categories, [](const TRigVMTypeIndex& Type) { return FRigDispatch_AnimAttributeBase::IsTypeSupported(Type); });
-		ValueArgIndex = Infos.Emplace(ValueArgName, ERigVMPinDirection::Output, Categories, [](const TRigVMTypeIndex& Type) { return FRigDispatch_AnimAttributeBase::IsTypeSupported(Type); });
+		DefaultArgIndex = CachedArgumentInfos.Emplace(DefaultArgName, ERigVMPinDirection::Input, Categories, [this](const TRigVMTypeIndex& Type, const FRigVMRegistryHandle& InRegistry) { return IsTypeSupported(Type, InRegistry); });
+		ValueArgIndex = CachedArgumentInfos.Emplace(ValueArgName, ERigVMPinDirection::Output, Categories, [this](const TRigVMTypeIndex& Type, const FRigVMRegistryHandle& InRegistry) { return IsTypeSupported(Type, InRegistry); });
 		
-		FoundArgIndex = Infos.Emplace(FoundArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		FoundArgIndex = CachedArgumentInfos.Emplace(FoundArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	}
 
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 FRigVMTemplateTypeMap FRigDispatch_GetAnimAttribute::OnNewArgumentType(const FName& InArgumentName,
-	TRigVMTypeIndex InTypeIndex) const
+	TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	FRigVMTemplateTypeMap Types;
 
@@ -391,7 +392,7 @@ FRigVMTemplateTypeMap FRigDispatch_GetAnimAttribute::OnNewArgumentType(const FNa
 	
 	if (ensure(InArgumentName == DefaultArgName))
 	{
-		if (IsTypeSupported(InTypeIndex))
+		if (IsTypeSupported(InTypeIndex, InRegistry))
 		{
 			Types.Add(NameArgName, RigVMTypeUtils::TypeIndex::FName);
 			Types.Add(BoneNameArgName, RigVMTypeUtils::TypeIndex::FName);
@@ -405,9 +406,8 @@ FRigVMTemplateTypeMap FRigDispatch_GetAnimAttribute::OnNewArgumentType(const FNa
 	return Types;
 }
 
-FRigVMFunctionPtr FRigDispatch_GetAnimAttribute::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const
+FRigVMFunctionPtr FRigDispatch_GetAnimAttribute::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
-	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
 	const TRigVMTypeIndex& ValueTypeIndex = InTypes.FindChecked(TEXT("Value"));
 
 	if (ValueTypeIndex == RigVMTypeUtils::TypeIndex::Float)
@@ -422,20 +422,20 @@ FRigVMFunctionPtr FRigDispatch_GetAnimAttribute::GetDispatchFunctionImpl(const F
 	{
 		return &FRigDispatch_GetAnimAttribute::GetAnimAttributeDispatch<FString>;
 	}
-	if (ValueTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>(false))
+	if (ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>(false))
 	{
 		return &FRigDispatch_GetAnimAttribute::GetAnimAttributeDispatch<FTransform>;
 	}
-	if (ValueTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>(false))
+	if (ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>(false))
 	{
 		return &FRigDispatch_GetAnimAttribute::GetAnimAttributeDispatch<FQuat>;
 	}
-	if (ValueTypeIndex == Registry.GetTypeIndex_NoLock<FVector>(false))
+	if (ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>(false))
 	{
 		return &FRigDispatch_GetAnimAttribute::GetAnimAttributeDispatch<FVector>;
 	}
 	
-	const FRigVMTemplateArgumentType& ValueType = Registry.GetType_NoLock(ValueTypeIndex);
+	const FRigVMTemplateArgumentType& ValueType = InRegistry->GetType_NoLock(ValueTypeIndex);
 	
 	if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(ValueType.CPPTypeObject))
 	{
@@ -445,22 +445,22 @@ FRigVMFunctionPtr FRigDispatch_GetAnimAttribute::GetDispatchFunctionImpl(const F
 	return nullptr;
 }
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_SetAnimAttribute::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_SetAnimAttribute::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	if (ValueArgIndex == INDEX_NONE)
+	if (CachedArgumentInfos.IsEmpty())
 	{
-		Infos = Super::GetArgumentInfos();
+		CachedArgumentInfos = Super::GetArgumentInfos(InRegistry);
 
 		// Will be open to any category, but will filter the type through our IsTypeSupported callback
 		// If we reduce this to multiple (more targeted) categories, and any of those categories have common types, bUseCategories will not be true
 		// and the template will not receive notifications of newly added types
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> Categories = {FRigVMTemplateArgument::ETypeCategory_SingleAnyValue};
 		
-		ValueArgIndex = Infos.Emplace(ValueArgName, ERigVMPinDirection::Input, Categories, [](const TRigVMTypeIndex& Type) { return FRigDispatch_AnimAttributeBase::IsTypeSupported(Type); });		
-		SuccessArgIndex = Infos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		ValueArgIndex = CachedArgumentInfos.Emplace(ValueArgName, ERigVMPinDirection::Input, Categories, [this](const TRigVMTypeIndex& Type, const FRigVMRegistryHandle& InRegistry) { return IsTypeSupported(Type, InRegistry); });		
+		SuccessArgIndex = CachedArgumentInfos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	}
 	
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 const TArray<FRigVMExecuteArgument>& FRigDispatch_SetAnimAttribute::GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const
@@ -472,7 +472,8 @@ const TArray<FRigVMExecuteArgument>& FRigDispatch_SetAnimAttribute::GetExecuteAr
 }
 
 FRigVMTemplateTypeMap FRigDispatch_SetAnimAttribute::OnNewArgumentType(const FName& InArgumentName,
-                                                                       TRigVMTypeIndex InTypeIndex) const
+                                                                       TRigVMTypeIndex InTypeIndex,
+                                                                       FRigVMRegistryHandle& InRegistry) const
 {
 	FRigVMTemplateTypeMap Types;
 
@@ -480,7 +481,7 @@ FRigVMTemplateTypeMap FRigDispatch_SetAnimAttribute::OnNewArgumentType(const FNa
 	// likely not strictly needed for this node since it only has a single non-singleton argument
 	if (InArgumentName == ValueArgName)
 	{
-		if (IsTypeSupported(InTypeIndex))
+		if (IsTypeSupported(InTypeIndex, InRegistry))
 		{
 			Types.Add(NameArgName, RigVMTypeUtils::TypeIndex::FName);
 			Types.Add(BoneNameArgName, RigVMTypeUtils::TypeIndex::FName);
@@ -494,9 +495,8 @@ FRigVMTemplateTypeMap FRigDispatch_SetAnimAttribute::OnNewArgumentType(const FNa
 	return Types;	
 }
 
-FRigVMFunctionPtr FRigDispatch_SetAnimAttribute::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const
+FRigVMFunctionPtr FRigDispatch_SetAnimAttribute::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
-	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
 	const TRigVMTypeIndex& ValueTypeIndex = InTypes.FindChecked(TEXT("Value"));
 
 	if (ValueTypeIndex == RigVMTypeUtils::TypeIndex::Float)
@@ -511,22 +511,22 @@ FRigVMFunctionPtr FRigDispatch_SetAnimAttribute::GetDispatchFunctionImpl(const F
 	{
 		return &FRigDispatch_SetAnimAttribute::SetAnimAttributeDispatch<FString>;
 	}
-	if (ValueTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>(false))
+	if (ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>(false))
 	{
 		return &FRigDispatch_SetAnimAttribute::SetAnimAttributeDispatch<FTransform>;
 	}
-	if (ValueTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>(false))
+	if (ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>(false))
 	{
 		return &FRigDispatch_SetAnimAttribute::SetAnimAttributeDispatch<FQuat>;
 	}
-	if (ValueTypeIndex == Registry.GetTypeIndex_NoLock<FVector>(false))
+	if (ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>(false))
 	{
 		return &FRigDispatch_SetAnimAttribute::SetAnimAttributeDispatch<FVector>;
 	}
 	
-	const FRigVMTemplateArgumentType& ValueType = Registry.GetType_NoLock(ValueTypeIndex);
+	const FRigVMTemplateArgumentType& ValueType = InRegistry->GetType_NoLock(ValueTypeIndex);
 	
-	if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(ValueType.CPPTypeObject))
+	if (Cast<UScriptStruct>(ValueType.CPPTypeObject))
 	{
 		return &FRigDispatch_SetAnimAttribute::SetAnimAttributeDispatch;
 	}

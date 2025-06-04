@@ -5,31 +5,30 @@
 
 #define LOCTEXT_NAMESPACE "RigVMDispatch_CastObject"
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CastObject::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CastObject::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<FRigVMTemplateArgumentInfo> OutInfos;
-	if (OutInfos.IsEmpty())
+	if (CachedArgumentInfos.IsEmpty())
 	{
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> ElementCategories =
 		{
 			FRigVMTemplateArgument::ETypeCategory_SingleObjectValue
 		};
 		
-		static TArray<FRigVMTemplateArgumentInfo> Infos;
+		TArray<FRigVMTemplateArgumentInfo> Infos;
 		Infos.Emplace(ValueName, ERigVMPinDirection::Input, ElementCategories);
 		Infos.Emplace(ResultName, ERigVMPinDirection::Output, INDEX_NONE);
 		
-		OutInfos = BuildArgumentListFromPrimaryArgument(Infos, ValueName);
+		CachedArgumentInfos = BuildArgumentListFromPrimaryArgument(Infos, ValueName, InRegistry);
 	}
 
-	return OutInfos;
+	return CachedArgumentInfos;
 }
 
-bool FRigVMDispatch_CastObject::GetPermutationsFromArgumentType(const FName& InArgumentName, const TRigVMTypeIndex& InTypeIndex, TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& OutPermutations) const
+bool FRigVMDispatch_CastObject::GetPermutationsFromArgumentType(const FName& InArgumentName, const TRigVMTypeIndex& InTypeIndex, TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& OutPermutations, FRigVMRegistryHandle& InRegistry) const
 {
 	if (InArgumentName == ValueName)
 	{
-		const TArray<TRigVMTypeIndex>& ObjectTypes = FRigVMRegistry_NoLock::GetForRead().GetTypesForCategory_NoLock(FRigVMTemplateArgument::ETypeCategory_SingleObjectValue);
+		const TArray<TRigVMTypeIndex>& ObjectTypes = InRegistry->GetTypesForCategory_NoLock(FRigVMTemplateArgument::ETypeCategory_SingleObjectValue);
 		for (const TRigVMTypeIndex& Type : ObjectTypes)
 		{
 			OutPermutations.Add(
@@ -41,7 +40,7 @@ bool FRigVMDispatch_CastObject::GetPermutationsFromArgumentType(const FName& InA
 	}
 	else if (InArgumentName == ResultName)
 	{
-		const TArray<TRigVMTypeIndex>& ObjectTypes = FRigVMRegistry_NoLock::GetForRead().GetTypesForCategory_NoLock(FRigVMTemplateArgument::ETypeCategory_SingleObjectValue);
+		const TArray<TRigVMTypeIndex>& ObjectTypes = InRegistry->GetTypesForCategory_NoLock(FRigVMTemplateArgument::ETypeCategory_SingleObjectValue);
 		for (const TRigVMTypeIndex& Type : ObjectTypes)
 		{
 			OutPermutations.Add(

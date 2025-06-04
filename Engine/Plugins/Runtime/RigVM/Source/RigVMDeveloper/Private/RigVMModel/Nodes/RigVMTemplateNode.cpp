@@ -196,7 +196,7 @@ FText URigVMTemplateNode::GetToolTipTextForPin(const URigVMPin* InPin) const
 			{
 				FString Tooltip;
 				
-				if(Arg->GetNumTypes() > 100)
+				if(Arg->GetNumTypes(FRigVMRegistry::Get().GetHandle_NoLock()) > UE_RIGVM_MANYTYPES_LIMIT)
 				{
 					Tooltip = TEXT("Supports any type.");
 				}

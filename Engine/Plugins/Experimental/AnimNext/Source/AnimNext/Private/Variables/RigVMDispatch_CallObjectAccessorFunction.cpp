@@ -9,7 +9,7 @@ FRigVMDispatch_CallObjectAccessorFunctionBase::FRigVMDispatch_CallObjectAccessor
 	FactoryScriptStruct = StaticStruct();
 }
 
-FName FRigVMDispatch_CallObjectAccessorFunctionBase::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const
+FName FRigVMDispatch_CallObjectAccessorFunctionBase::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
 	static const FName ArgumentNames[] =
 	{
@@ -21,17 +21,17 @@ FName FRigVMDispatch_CallObjectAccessorFunctionBase::GetArgumentNameForOperandIn
 	return ArgumentNames[InOperandIndex];
 }
 
-void FRigVMDispatch_CallObjectAccessorFunctionBase::RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const
+void FRigVMDispatch_CallObjectAccessorFunctionBase::RegisterDependencyTypes_NoLock(FRigVMRegistryHandle& InRegistry) const
 {
 	static UScriptStruct* const AllowedStructTypes[] =
 	{
 		FAnimNextSoftFunctionPtr::StaticStruct(),
 	};
 
-	InRegistry.RegisterStructTypes_NoLock(AllowedStructTypes);
+	InRegistry->RegisterStructTypes_NoLock(AllowedStructTypes);
 	for(UScriptStruct* const ScriptStruct : AllowedStructTypes)
 	{
-		InRegistry.FindOrAddType_NoLock(FRigVMTemplateArgumentType(ScriptStruct));
+		InRegistry->FindOrAddType_NoLock(FRigVMTemplateArgumentType(ScriptStruct));
 	}
 
 	static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
@@ -39,18 +39,17 @@ void FRigVMDispatch_CallObjectAccessorFunctionBase::RegisterDependencyTypes_NoLo
 		{ UObject::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 	};
 
-	InRegistry.RegisterObjectTypes_NoLock(AllowedObjectTypes);
+	InRegistry->RegisterObjectTypes_NoLock(AllowedObjectTypes);
 
 	for(const TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation>& ObjectType : AllowedObjectTypes)
 	{
-		InRegistry.FindOrAddType_NoLock(FRigVMTemplateArgumentType(ObjectType.Key));
+		InRegistry->FindOrAddType_NoLock(FRigVMTemplateArgumentType(ObjectType.Key));
 	}
 }
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CallObjectAccessorFunctionBase::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CallObjectAccessorFunctionBase::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<FRigVMTemplateArgumentInfo> Infos;
-	if(Infos.IsEmpty())
+	if(CachedArgumentInfos.IsEmpty())
 	{
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> ValueCategories =
 		{
@@ -58,22 +57,19 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CallObjectAccessorFunct
 			FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue
 		};
 
-		const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
-		Infos.Emplace(ObjectName, ERigVMPinDirection::Input, Registry.GetTypeIndex_NoLock<UObject>());
-		Infos.Emplace(FunctionName, ERigVMPinDirection::Input, Registry.GetTypeIndex_NoLock<FAnimNextSoftFunctionPtr>());
-		Infos.Emplace(ValueName, ERigVMPinDirection::Output, ValueCategories);
+		CachedArgumentInfos.Emplace(ObjectName, ERigVMPinDirection::Input, InRegistry->GetTypeIndex_NoLock<UObject>());
+		CachedArgumentInfos.Emplace(FunctionName, ERigVMPinDirection::Input, InRegistry->GetTypeIndex_NoLock<FAnimNextSoftFunctionPtr>());
+		CachedArgumentInfos.Emplace(ValueName, ERigVMPinDirection::Output, ValueCategories);
 	}
 
-	return Infos;
+	return CachedArgumentInfos;
 }
 
-FRigVMTemplateTypeMap FRigVMDispatch_CallObjectAccessorFunctionBase::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FRigVMTemplateTypeMap FRigVMDispatch_CallObjectAccessorFunctionBase::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
-	
 	FRigVMTemplateTypeMap Types;
-	Types.Add(ObjectName, Registry.GetTypeIndex_NoLock<UObject>());
-	Types.Add(FunctionName, Registry.GetTypeIndex_NoLock<FAnimNextSoftFunctionPtr>());
+	Types.Add(ObjectName, InRegistry->GetTypeIndex_NoLock<UObject>());
+	Types.Add(FunctionName, InRegistry->GetTypeIndex_NoLock<FAnimNextSoftFunctionPtr>());
 	Types.Add(ValueName, InTypeIndex);
 	return Types;
 }

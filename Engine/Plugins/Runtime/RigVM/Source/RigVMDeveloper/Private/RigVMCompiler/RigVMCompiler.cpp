@@ -1547,6 +1547,12 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 		OutFunctionCompilationData->OperandToDebugRegisters = WorkData.VM->OperandToDebugRegisters;
 	}
 
+	// Localize all of the registry information
+	if(CurrentCompilationFunction == nullptr)
+	{
+		WorkData.VM->CreateLocalizedRegistryIfRequired();
+	}
+
 	// make sure all functions are known and resolved now.
 	WorkData.VM->ResolveFunctionsIfRequired();
 	

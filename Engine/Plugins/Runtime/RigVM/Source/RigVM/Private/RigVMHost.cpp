@@ -1197,11 +1197,22 @@ TArray<const UObject*> URigVMHost::GetUserDefinedDependencies(const TArray<const
 	const TArray<const FRigVMFunction*>& Functions = VM->GetFunctions();
 	for (const FRigVMFunction* Function : Functions)
 	{
-		const FRigVMRegistry_RWLock& Registry = FRigVMRegistry_RWLock::Get();
-		const TArray<TRigVMTypeIndex>& TypeIndices = Function->GetArgumentTypeIndices();
+		FRigVMRegistry_NoLock* Registry = VM->GetLocalizedRegistry();
+
+		// if the VM doesn't have a localized registry
+		// then access the global one and lock it for reading.
+		TUniquePtr<FRigVMRegistryReadLock> ReadLock;
+		if(Registry == nullptr)
+		{
+			FRigVMRegistry_RWLock& RegistryRef = FRigVMRegistry_RWLock::Get();
+			Registry = &RegistryRef;
+			ReadLock = MakeUnique<FRigVMRegistryReadLock>(RegistryRef);
+		}
+		
+		const TArray<TRigVMTypeIndex>& TypeIndices = Function->GetArgumentTypeIndices_NoLock(Registry->GetHandle_NoLock());
 		for (const TRigVMTypeIndex& TypeIndex : TypeIndices)
 		{
-			const FRigVMTemplateArgumentType& Type = Registry.GetType(TypeIndex);
+			const FRigVMTemplateArgumentType& Type = Registry->GetType_NoLock(TypeIndex);
 			if (Cast<UUserDefinedStruct>(Type.CPPTypeObject) ||
 				Cast<UUserDefinedEnum>(Type.CPPTypeObject))
 			{

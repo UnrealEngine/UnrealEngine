@@ -22,10 +22,10 @@ struct FRigVMDispatch_CallHoistedAccessorFunctionBase : public FRigVMDispatchFac
 
 private:
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
-	UE_API virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const override;
-	UE_API virtual void RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const override;
-	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
-	UE_API virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const override;
+	UE_API virtual void RegisterDependencyTypes_NoLock(FRigVMRegistryHandle& InRegistry) const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const override;
+	UE_API virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const override;
 	virtual bool IsSingleton() const override { return true; }
 };
 
@@ -38,7 +38,7 @@ struct FRigVMDispatch_CallHoistedAccessorFunctionNative : public FRigVMDispatch_
 	UE_API FRigVMDispatch_CallHoistedAccessorFunctionNative();
 
 private:
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override
 	{
 		return &FRigVMDispatch_CallHoistedAccessorFunctionNative::Execute;
 	}
@@ -54,7 +54,7 @@ struct FRigVMDispatch_CallHoistedAccessorFunctionScript : public FRigVMDispatch_
 	UE_API FRigVMDispatch_CallHoistedAccessorFunctionScript();
 
 private:
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override
 	{
 		return &FRigVMDispatch_CallHoistedAccessorFunctionScript::Execute;
 	}

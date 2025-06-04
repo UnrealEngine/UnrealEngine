@@ -1237,7 +1237,7 @@ void FRigVMCodeGenerator::ParseRequiredUProperties(const FRigVMExtendedExecuteCo
 				}
 
 				FRigVMDispatchContext DispatchContext;
-				if(URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(ByteCode.GetSubjectForInstruction(InstructionIndex)))
+				if(const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(ByteCode.GetSubjectForInstruction(InstructionIndex)))
 				{
 					DispatchContext = DispatchNode->GetDispatchContext();
 				}

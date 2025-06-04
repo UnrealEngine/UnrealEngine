@@ -56,17 +56,16 @@ FString FRigDispatch_MetadataBase::GetNodeTitle(const FRigVMTemplateTypeMap& InT
 
 #endif
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_MetadataBase::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_MetadataBase::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	if(Infos.IsEmpty())
+	if(CachedArgumentInfos.IsEmpty())
 	{
-		const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
-		ItemArgIndex = Infos.Emplace(ItemArgName, ERigVMPinDirection::Input, Registry.GetTypeIndex_NoLock<FRigElementKey>());
-		NameArgIndex = Infos.Emplace(NameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
-		NameSpaceArgIndex = Infos.Emplace(NameSpaceArgName, ERigVMPinDirection::Input, Registry.GetTypeIndex_NoLock<ERigMetaDataNameSpace>());
-		CacheArgIndex = Infos.Emplace(CacheArgName, ERigVMPinDirection::Hidden, Registry.GetTypeIndex_NoLock<FCachedRigElement>());
+		ItemArgIndex = CachedArgumentInfos.Emplace(ItemArgName, ERigVMPinDirection::Input, InRegistry->GetTypeIndex_NoLock<FRigElementKey>());
+		NameArgIndex = CachedArgumentInfos.Emplace(NameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
+		NameSpaceArgIndex = CachedArgumentInfos.Emplace(NameSpaceArgName, ERigVMPinDirection::Input, InRegistry->GetTypeIndex_NoLock<ERigMetaDataNameSpace>());
+		CacheArgIndex = CachedArgumentInfos.Emplace(CacheArgName, ERigVMPinDirection::Hidden, InRegistry->GetTypeIndex_NoLock<FCachedRigElement>());
 	};
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 #if WITH_EDITOR
@@ -129,50 +128,51 @@ FString FRigDispatch_MetadataBase::GetArgumentMetaData(const FName& InArgumentNa
 
 #endif
 
-const TArray<TRigVMTypeIndex>& FRigDispatch_MetadataBase::GetValueTypes() const
+const TArray<TRigVMTypeIndex>& FRigDispatch_MetadataBase::GetValueTypes(const FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<TRigVMTypeIndex> Types;
-	if(Types.IsEmpty())
+	if(ValueTypes.IsEmpty())
 	{
-		const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
-		Types = {
+		ValueTypes = {
 			RigVMTypeUtils::TypeIndex::Bool,
 			RigVMTypeUtils::TypeIndex::Float,
 			RigVMTypeUtils::TypeIndex::Int32,
 			RigVMTypeUtils::TypeIndex::FName,
-			Registry.GetTypeIndex_NoLock<FVector>(false),
-			Registry.GetTypeIndex_NoLock<FRotator>(false),
-			Registry.GetTypeIndex_NoLock<FQuat>(false),
-			Registry.GetTypeIndex_NoLock<FTransform>(false),
-			Registry.GetTypeIndex_NoLock<FLinearColor>(false),
-			Registry.GetTypeIndex_NoLock<FRigElementKey>(false),
+			InRegistry->GetTypeIndex_NoLock<FVector>(false),
+			InRegistry->GetTypeIndex_NoLock<FRotator>(false),
+			InRegistry->GetTypeIndex_NoLock<FQuat>(false),
+			InRegistry->GetTypeIndex_NoLock<FTransform>(false),
+			InRegistry->GetTypeIndex_NoLock<FLinearColor>(false),
+			InRegistry->GetTypeIndex_NoLock<FRigElementKey>(false),
 			RigVMTypeUtils::TypeIndex::BoolArray,
 			RigVMTypeUtils::TypeIndex::FloatArray,
 			RigVMTypeUtils::TypeIndex::Int32Array,
 			RigVMTypeUtils::TypeIndex::FNameArray,
-			Registry.GetTypeIndex_NoLock<FVector>(true),
-			Registry.GetTypeIndex_NoLock<FRotator>(true),
-			Registry.GetTypeIndex_NoLock<FQuat>(true),
-			Registry.GetTypeIndex_NoLock<FTransform>(true),
-			Registry.GetTypeIndex_NoLock<FLinearColor>(true),
-			Registry.GetTypeIndex_NoLock<FRigElementKey>(true)
+			InRegistry->GetTypeIndex_NoLock<FVector>(true),
+			InRegistry->GetTypeIndex_NoLock<FRotator>(true),
+			InRegistry->GetTypeIndex_NoLock<FQuat>(true),
+			InRegistry->GetTypeIndex_NoLock<FTransform>(true),
+			InRegistry->GetTypeIndex_NoLock<FLinearColor>(true),
+			InRegistry->GetTypeIndex_NoLock<FRigElementKey>(true)
 		};
+
+		// remove invalid indices
+		ValueTypes.Remove(TRigVMTypeIndex());
 	}
-	return Types;
+	return ValueTypes;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_GetMetadata::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_GetMetadata::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
 	if(ValueArgIndex == INDEX_NONE)
 	{
-		Infos = Super::GetArgumentInfos(); 
-		DefaultArgIndex = Infos.Emplace(DefaultArgName, ERigVMPinDirection::Input, GetValueTypes());
-		ValueArgIndex = Infos.Emplace(ValueArgName, ERigVMPinDirection::Output, GetValueTypes());
-		FoundArgIndex = Infos.Emplace(FoundArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		CachedArgumentInfos = Super::GetArgumentInfos(InRegistry); 
+		DefaultArgIndex = CachedArgumentInfos.Emplace(DefaultArgName, ERigVMPinDirection::Input, GetValueTypes(InRegistry));
+		ValueArgIndex = CachedArgumentInfos.Emplace(ValueArgName, ERigVMPinDirection::Output, GetValueTypes(InRegistry));
+		FoundArgIndex = CachedArgumentInfos.Emplace(FoundArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	};
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 FRigBaseMetadata* FRigDispatch_GetMetadata::FindMetadata(const FRigVMExtendedExecuteContext& InContext,
@@ -192,9 +192,8 @@ FRigBaseMetadata* FRigDispatch_GetMetadata::FindMetadata(const FRigVMExtendedExe
 	return nullptr;
 }
 
-FRigVMFunctionPtr FRigDispatch_GetMetadata::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const
+FRigVMFunctionPtr FRigDispatch_GetMetadata::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
-	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
 	const TRigVMTypeIndex& ValueTypeIndex = InTypes.FindChecked(TEXT("Value"));
 	
 	if(ValueTypeIndex == RigVMTypeUtils::TypeIndex::Bool)
@@ -213,27 +212,27 @@ FRigVMFunctionPtr FRigDispatch_GetMetadata::GetDispatchFunctionImpl(const FRigVM
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<FName, FRigNameMetadata, ERigMetadataType::Name>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FVector>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>(false))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<FVector, FRigVectorMetadata, ERigMetadataType::Vector>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRotator>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRotator>(false))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<FRotator, FRigRotatorMetadata, ERigMetadataType::Rotator>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>(false))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<FQuat, FRigQuatMetadata, ERigMetadataType::Quat>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>(false))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<FTransform, FRigTransformMetadata, ERigMetadataType::Transform>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FLinearColor>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FLinearColor>(false))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<FLinearColor, FRigLinearColorMetadata, ERigMetadataType::LinearColor>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRigElementKey>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRigElementKey>(false))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<FRigElementKey, FRigElementKeyMetadata, ERigMetadataType::RigElementKey>;
 	}
@@ -253,27 +252,27 @@ FRigVMFunctionPtr FRigDispatch_GetMetadata::GetDispatchFunctionImpl(const FRigVM
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<TArray<FName>, FRigNameArrayMetadata, ERigMetadataType::NameArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FVector>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>(true))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<TArray<FVector>, FRigVectorArrayMetadata, ERigMetadataType::VectorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRotator>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRotator>(true))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<TArray<FRotator>, FRigRotatorArrayMetadata, ERigMetadataType::RotatorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>(true))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<TArray<FQuat>, FRigQuatArrayMetadata, ERigMetadataType::QuatArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>(true))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<TArray<FTransform>, FRigTransformArrayMetadata, ERigMetadataType::TransformArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FLinearColor>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FLinearColor>(true))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<TArray<FLinearColor>, FRigLinearColorArrayMetadata, ERigMetadataType::LinearColorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRigElementKey>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRigElementKey>(true))
 	{
 		return &FRigDispatch_GetMetadata::GetMetadataDispatch<TArray<FRigElementKey>, FRigElementKeyArrayMetadata, ERigMetadataType::RigElementKeyArray>;
 	}
@@ -283,15 +282,15 @@ FRigVMFunctionPtr FRigDispatch_GetMetadata::GetDispatchFunctionImpl(const FRigVM
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_SetMetadata::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_SetMetadata::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
 	if(ValueArgIndex == INDEX_NONE)
 	{
-		Infos = Super::GetArgumentInfos(); 
-		ValueArgIndex = Infos.Emplace(ValueArgName, ERigVMPinDirection::Input, GetValueTypes());
-		SuccessArgIndex = Infos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		CachedArgumentInfos = Super::GetArgumentInfos(InRegistry); 
+		ValueArgIndex = CachedArgumentInfos.Emplace(ValueArgName, ERigVMPinDirection::Input, GetValueTypes(InRegistry));
+		SuccessArgIndex = CachedArgumentInfos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	};
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 const TArray<FRigVMExecuteArgument>& FRigDispatch_SetMetadata::GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const
@@ -318,9 +317,8 @@ FRigBaseMetadata* FRigDispatch_SetMetadata::FindOrAddMetadata(const FControlRigE
 	return nullptr;
 }
 
-FRigVMFunctionPtr FRigDispatch_SetMetadata::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const
+FRigVMFunctionPtr FRigDispatch_SetMetadata::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
-	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
 	const TRigVMTypeIndex& ValueTypeIndex = InTypes.FindChecked(TEXT("Value"));
 	
 	if(ValueTypeIndex == RigVMTypeUtils::TypeIndex::Bool)
@@ -339,27 +337,27 @@ FRigVMFunctionPtr FRigDispatch_SetMetadata::GetDispatchFunctionImpl(const FRigVM
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<FName, FRigNameMetadata, ERigMetadataType::Name>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FVector>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>(false))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<FVector, FRigVectorMetadata, ERigMetadataType::Vector>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRotator>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRotator>(false))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<FRotator, FRigRotatorMetadata, ERigMetadataType::Rotator>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>(false))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<FQuat, FRigQuatMetadata, ERigMetadataType::Quat>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>(false))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<FTransform, FRigTransformMetadata, ERigMetadataType::Transform>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FLinearColor>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FLinearColor>(false))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<FLinearColor, FRigLinearColorMetadata, ERigMetadataType::LinearColor>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRigElementKey>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRigElementKey>(false))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<FRigElementKey, FRigElementKeyMetadata, ERigMetadataType::RigElementKey>;
 	}
@@ -379,27 +377,27 @@ FRigVMFunctionPtr FRigDispatch_SetMetadata::GetDispatchFunctionImpl(const FRigVM
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<TArray<FName>, FRigNameArrayMetadata, ERigMetadataType::NameArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FVector>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>(true))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<TArray<FVector>, FRigVectorArrayMetadata, ERigMetadataType::VectorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRotator>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRotator>(true))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<TArray<FRotator>, FRigRotatorArrayMetadata, ERigMetadataType::RotatorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>(true))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<TArray<FQuat>, FRigQuatArrayMetadata, ERigMetadataType::QuatArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>(true))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<TArray<FTransform>, FRigTransformArrayMetadata, ERigMetadataType::TransformArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FLinearColor>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FLinearColor>(true))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<TArray<FLinearColor>, FRigLinearColorArrayMetadata, ERigMetadataType::LinearColorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRigElementKey>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRigElementKey>(true))
 	{
 		return &FRigDispatch_SetMetadata::SetMetadataDispatch<TArray<FRigElementKey>, FRigElementKeyArrayMetadata, ERigMetadataType::RigElementKeyArray>;
 	}
@@ -825,17 +823,17 @@ FRigUnit_FilterItemsByMetadataTags_Execute()
 	}
 }
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_GetModuleMetadata::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_GetModuleMetadata::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
 	if(ValueArgIndex == INDEX_NONE)
 	{
-		NameArgIndex = Infos.Emplace(NameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
-		NameSpaceArgIndex = Infos.Emplace(NameSpaceArgName, ERigVMPinDirection::Input, FRigVMRegistry_NoLock::GetForRead().GetTypeIndex_NoLock<ERigMetaDataNameSpace>());
-		DefaultArgIndex = Infos.Emplace(DefaultArgName, ERigVMPinDirection::Input, GetValueTypes());
-		ValueArgIndex = Infos.Emplace(ValueArgName, ERigVMPinDirection::Output, GetValueTypes());
-		FoundArgIndex = Infos.Emplace(FoundArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		NameArgIndex = CachedArgumentInfos.Emplace(NameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
+		NameSpaceArgIndex = CachedArgumentInfos.Emplace(NameSpaceArgName, ERigVMPinDirection::Input, InRegistry->GetTypeIndex_NoLock<ERigMetaDataNameSpace>());
+		DefaultArgIndex = CachedArgumentInfos.Emplace(DefaultArgName, ERigVMPinDirection::Input, GetValueTypes(InRegistry));
+		ValueArgIndex = CachedArgumentInfos.Emplace(ValueArgName, ERigVMPinDirection::Output, GetValueTypes(InRegistry));
+		FoundArgIndex = CachedArgumentInfos.Emplace(FoundArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	};
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 FRigBaseMetadata* FRigDispatch_GetModuleMetadata::FindMetadata(const FRigVMExtendedExecuteContext& InContext, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace)
@@ -865,9 +863,8 @@ FRigBaseMetadata* FRigDispatch_GetModuleMetadata::FindMetadata(const FRigVMExten
 	return nullptr;
 }
 
-FRigVMFunctionPtr FRigDispatch_GetModuleMetadata::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const
+FRigVMFunctionPtr FRigDispatch_GetModuleMetadata::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
-	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
 	const TRigVMTypeIndex& ValueTypeIndex = InTypes.FindChecked(TEXT("Value"));
 	
 	if(ValueTypeIndex == RigVMTypeUtils::TypeIndex::Bool)
@@ -886,27 +883,27 @@ FRigVMFunctionPtr FRigDispatch_GetModuleMetadata::GetDispatchFunctionImpl(const 
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<FName, FRigNameMetadata, ERigMetadataType::Name>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FVector>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>(false))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<FVector, FRigVectorMetadata, ERigMetadataType::Vector>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRotator>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRotator>(false))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<FRotator, FRigRotatorMetadata, ERigMetadataType::Rotator>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>(false))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<FQuat, FRigQuatMetadata, ERigMetadataType::Quat>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>(false))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<FTransform, FRigTransformMetadata, ERigMetadataType::Transform>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FLinearColor>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FLinearColor>(false))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<FLinearColor, FRigLinearColorMetadata, ERigMetadataType::LinearColor>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRigElementKey>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRigElementKey>(false))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<FRigElementKey, FRigElementKeyMetadata, ERigMetadataType::RigElementKey>;
 	}
@@ -926,27 +923,27 @@ FRigVMFunctionPtr FRigDispatch_GetModuleMetadata::GetDispatchFunctionImpl(const 
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<TArray<FName>, FRigNameArrayMetadata, ERigMetadataType::NameArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FVector>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>(true))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<TArray<FVector>, FRigVectorArrayMetadata, ERigMetadataType::VectorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRotator>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRotator>(true))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<TArray<FRotator>, FRigRotatorArrayMetadata, ERigMetadataType::RotatorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>(true))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<TArray<FQuat>, FRigQuatArrayMetadata, ERigMetadataType::QuatArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>(true))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<TArray<FTransform>, FRigTransformArrayMetadata, ERigMetadataType::TransformArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FLinearColor>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FLinearColor>(true))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<TArray<FLinearColor>, FRigLinearColorArrayMetadata, ERigMetadataType::LinearColorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRigElementKey>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRigElementKey>(true))
 	{
 		return &FRigDispatch_GetModuleMetadata::GetModuleMetadataDispatch<TArray<FRigElementKey>, FRigElementKeyArrayMetadata, ERigMetadataType::RigElementKeyArray>;
 	}
@@ -954,16 +951,16 @@ FRigVMFunctionPtr FRigDispatch_GetModuleMetadata::GetDispatchFunctionImpl(const 
 	return nullptr;
 }
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_SetModuleMetadata::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_SetModuleMetadata::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
 	if(ValueArgIndex == INDEX_NONE)
 	{
-		NameArgIndex = Infos.Emplace(NameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
-		NameSpaceArgIndex = Infos.Emplace(NameSpaceArgName, ERigVMPinDirection::Input, FRigVMRegistry_NoLock::GetForRead().GetTypeIndex_NoLock<ERigMetaDataNameSpace>());
-		ValueArgIndex = Infos.Emplace(ValueArgName, ERigVMPinDirection::Input, GetValueTypes());
-		SuccessArgIndex = Infos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
+		NameArgIndex = CachedArgumentInfos.Emplace(NameArgName, ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FName);
+		NameSpaceArgIndex = CachedArgumentInfos.Emplace(NameSpaceArgName, ERigVMPinDirection::Input, InRegistry->GetTypeIndex_NoLock<ERigMetaDataNameSpace>());
+		ValueArgIndex = CachedArgumentInfos.Emplace(ValueArgName, ERigVMPinDirection::Input, GetValueTypes(InRegistry));
+		SuccessArgIndex = CachedArgumentInfos.Emplace(SuccessArgName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 	};
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 FRigBaseMetadata* FRigDispatch_SetModuleMetadata::FindOrAddMetadata(const FControlRigExecuteContext& InContext, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace)
@@ -993,9 +990,8 @@ FRigBaseMetadata* FRigDispatch_SetModuleMetadata::FindOrAddMetadata(const FContr
 	return nullptr;
 }
 
-FRigVMFunctionPtr FRigDispatch_SetModuleMetadata::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const
+FRigVMFunctionPtr FRigDispatch_SetModuleMetadata::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
-	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
 	const TRigVMTypeIndex& ValueTypeIndex = InTypes.FindChecked(TEXT("Value"));
 	
 	if(ValueTypeIndex == RigVMTypeUtils::TypeIndex::Bool)
@@ -1014,27 +1010,27 @@ FRigVMFunctionPtr FRigDispatch_SetModuleMetadata::GetDispatchFunctionImpl(const 
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<FName, FRigNameMetadata, ERigMetadataType::Name>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FVector>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>(false))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<FVector, FRigVectorMetadata, ERigMetadataType::Vector>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRotator>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRotator>(false))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<FRotator, FRigRotatorMetadata, ERigMetadataType::Rotator>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>(false))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<FQuat, FRigQuatMetadata, ERigMetadataType::Quat>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>(false))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<FTransform, FRigTransformMetadata, ERigMetadataType::Transform>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FLinearColor>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FLinearColor>(false))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<FLinearColor, FRigLinearColorMetadata, ERigMetadataType::LinearColor>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRigElementKey>(false))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRigElementKey>(false))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<FRigElementKey, FRigElementKeyMetadata, ERigMetadataType::RigElementKey>;
 	}
@@ -1054,27 +1050,27 @@ FRigVMFunctionPtr FRigDispatch_SetModuleMetadata::GetDispatchFunctionImpl(const 
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<TArray<FName>, FRigNameArrayMetadata, ERigMetadataType::NameArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FVector>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FVector>(true))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<TArray<FVector>, FRigVectorArrayMetadata, ERigMetadataType::VectorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRotator>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRotator>(true))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<TArray<FRotator>, FRigRotatorArrayMetadata, ERigMetadataType::RotatorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FQuat>(true))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<TArray<FQuat>, FRigQuatArrayMetadata, ERigMetadataType::QuatArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FTransform>(true))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<TArray<FTransform>, FRigTransformArrayMetadata, ERigMetadataType::TransformArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FLinearColor>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FLinearColor>(true))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<TArray<FLinearColor>, FRigLinearColorArrayMetadata, ERigMetadataType::LinearColorArray>;
 	}
-	if(ValueTypeIndex == Registry.GetTypeIndex_NoLock<FRigElementKey>(true))
+	if(ValueTypeIndex == InRegistry->GetTypeIndex_NoLock<FRigElementKey>(true))
 	{
 		return &FRigDispatch_SetModuleMetadata::SetModuleMetadataDispatch<TArray<FRigElementKey>, FRigElementKeyArrayMetadata, ERigMetadataType::RigElementKeyArray>;
 	}

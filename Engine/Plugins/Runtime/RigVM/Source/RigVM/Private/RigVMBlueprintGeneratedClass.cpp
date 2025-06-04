@@ -74,8 +74,9 @@ void URigVMBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	{
 		if (const URigVMHost* CDO = Cast<URigVMHost>(GetDefaultObject(true)))
 		{
-			if (Ar.IsSaving() && CDO->VM)
+			if (Ar.IsSaving() && Ar.IsPersistent() && CDO->VM)
 			{
+				VM->CreateLocalizedRegistryIfRequired();
 				VM->CopyDataForSerialization(CDO->VM);
 			}
 		}

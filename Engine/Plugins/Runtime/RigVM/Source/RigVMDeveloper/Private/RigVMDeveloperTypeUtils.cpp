@@ -617,7 +617,7 @@ const TArray<TRigVMTypeIndex>& RigVMTypeUtils::GetAvailableCasts(const TRigVMTyp
 				}
 				Index++;
 				return true;
-			});
+			}, Registry.GetHandle_NoLock());
 
 			return AvailableCasts;
 		}

@@ -889,6 +889,17 @@ public:
 		return Statistics;
 	}
 
+	// Returns the localized registry this VM uses or nullptr
+	RIGVM_API FRigVMRegistry_NoLock* GetLocalizedRegistry() const;
+
+	// Creates a localized registry for this VM
+	RIGVM_API bool CreateLocalizedRegistryIfRequired(bool bForce = false);
+
+private:
+	//  The local registry to use by the VM
+	TSharedPtr<FRigVMRegistry_NoLock> LocalizedRegistry;
+
+public:
 
 #if WITH_EDITOR
 	UE_DEPRECATED(5.4, "Please use DumpByteCodeAsTextArray with ExtendedExecuteContext parameter.")
@@ -986,7 +997,18 @@ public:
 	RIGVM_API void InvalidateCachedMemory(FRigVMExtendedExecuteContext& Context);
 
 private:
-	RIGVM_API void InstructionOpEval(FRigVMExtendedExecuteContext& Context, int32 InstructionIndex, int32 InHandleBaseIndex, const TFunctionRef<void(FRigVMExtendedExecuteContext& Context, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg)>& InOpFunc);
+	RIGVM_API void InstructionOpEval(
+		FRigVMExtendedExecuteContext& Context,
+		FRigVMRegistryHandle& RegistryHandle,
+		int32 InstructionIndex,
+		int32 InHandleBaseIndex,
+		const TFunctionRef<void(
+			FRigVMExtendedExecuteContext& /*Context*/,
+			FRigVMRegistryHandle& /*RegistryHandle*/,
+			int32 /*InHandleIndex*/,
+			const FRigVMBranchInfoKey& /*InBranchInfoKey*/,
+			const FRigVMOperand& /*InArg*/
+		)>& InOpFunc);
 	RIGVM_API void PrepareMemoryForExecution(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void CacheMemoryHandlesIfRequired(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void RebuildByteCodeOnLoad();
@@ -1063,7 +1085,7 @@ private:
 	// debug watch register memory needs to be cleared for each execution
 	RIGVM_API void ClearDebugMemory(FRigVMExtendedExecuteContext& Context);
 
-	RIGVM_API void CacheSingleMemoryHandle(FRigVMExtendedExecuteContext& Context, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg, bool bForExecute = false);
+	RIGVM_API void CacheSingleMemoryHandle(FRigVMExtendedExecuteContext& Context, const FRigVMRegistryHandle& InRegistry, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg, bool bForExecute = false);
 
 	void CopyOperandForDebuggingIfNeeded(FRigVMExtendedExecuteContext& Context, const FRigVMOperand& InArg, const FRigVMMemoryHandle& InHandle)
 	{

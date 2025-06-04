@@ -56,7 +56,7 @@ FRigVMDispatch_EvaluateChooser::FRigVMDispatch_EvaluateChooser()
 	FactoryScriptStruct = StaticStruct();
 }
 
-FName FRigVMDispatch_EvaluateChooser::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const
+FName FRigVMDispatch_EvaluateChooser::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
 	static const FName ArgumentNames[] =
 	{
@@ -68,10 +68,9 @@ FName FRigVMDispatch_EvaluateChooser::GetArgumentNameForOperandIndex(int32 InOpe
 	return ArgumentNames[InOperandIndex];
 }
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_EvaluateChooser::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_EvaluateChooser::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
-	static TArray<FRigVMTemplateArgumentInfo> Infos;
-	if(Infos.IsEmpty())
+	if(CachedArgumentInfos.IsEmpty())
 	{
 		static const TArray<FRigVMTemplateArgument::ETypeCategory> ResultCategories =
 		{
@@ -79,15 +78,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_EvaluateChooser::GetArg
 			FRigVMTemplateArgument::ETypeCategory_ArrayObjectValue
 		};
 		
-		const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
-		const TRigVMTypeIndex ChooserTypeIndex = Registry.GetTypeIndex_NoLock<UChooserTable>();
-		const TRigVMTypeIndex ObjectTypeIndex = Registry.GetTypeIndex_NoLock<UObject>();
-		Infos.Emplace(ChooserName, ERigVMPinDirection::Input, ChooserTypeIndex);
-		Infos.Emplace(ContextObjectName, ERigVMPinDirection::Input, ObjectTypeIndex);
-		Infos.Emplace(ResultName, ERigVMPinDirection::Output, ResultCategories);
+		const TRigVMTypeIndex ChooserTypeIndex = InRegistry->GetTypeIndex_NoLock<UChooserTable>();
+		const TRigVMTypeIndex ObjectTypeIndex = InRegistry->GetTypeIndex_NoLock<UObject>();
+		CachedArgumentInfos.Emplace(ChooserName, ERigVMPinDirection::Input, ChooserTypeIndex);
+		CachedArgumentInfos.Emplace(ContextObjectName, ERigVMPinDirection::Input, ObjectTypeIndex);
+		CachedArgumentInfos.Emplace(ResultName, ERigVMPinDirection::Output, ResultCategories);
 	}
 
-	return Infos;
+	return CachedArgumentInfos;
 }
 
 void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)

@@ -69,6 +69,9 @@ struct FRigVMObjectVersion
 		// from RigVMCopyOp
 		ByteCodeCleanup,
 
+		// The VM stores a local snapshot registry to use in cooked environments instead of the shared global registry
+		LocalizedRegistry,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

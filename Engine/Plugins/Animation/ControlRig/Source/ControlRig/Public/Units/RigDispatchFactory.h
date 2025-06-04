@@ -20,11 +20,11 @@ struct FRigDispatchFactory : public FRigVMDispatchFactory
 		return FControlRigExecuteContext::StaticStruct();
 	}
 
-	virtual void RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const override
+	virtual void RegisterDependencyTypes_NoLock(FRigVMRegistryHandle& InRegistry) const override
 	{
-		InRegistry.FindOrAddType_NoLock(FControlRigExecuteContext::StaticStruct());
-		InRegistry.FindOrAddType_NoLock(FRigElementKey::StaticStruct());
-    	InRegistry.FindOrAddType_NoLock(FCachedRigElement::StaticStruct());
+		InRegistry->FindOrAddType_NoLock(FControlRigExecuteContext::StaticStruct());
+		InRegistry->FindOrAddType_NoLock(FRigElementKey::StaticStruct());
+    	InRegistry->FindOrAddType_NoLock(FCachedRigElement::StaticStruct());
 	}
 
 #if WITH_EDITOR

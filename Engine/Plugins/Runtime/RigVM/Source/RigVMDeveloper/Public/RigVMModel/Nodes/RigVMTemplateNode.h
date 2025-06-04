@@ -7,6 +7,7 @@
 #include "RigVMTemplateNode.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API
+#define UE_RIGVM_MANYTYPES_LIMIT 100
 
 USTRUCT()
 struct FRigVMTemplatePreferredType

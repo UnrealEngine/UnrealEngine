@@ -99,8 +99,9 @@ FRigVMStructUpgradeInfo FRigVMStructUpgradeInfo::MakeFromStructToFactory(UScript
 {
 	check(InRigVMStruct);
 	check(InFactoryStruct);
-	
-	const FRigVMDispatchFactory* Factory = FRigVMRegistry::Get().FindOrAddDispatchFactory(InFactoryStruct);
+
+	FRigVMRegistry& Registry = FRigVMRegistry::Get();
+	const FRigVMDispatchFactory* Factory = Registry.FindOrAddDispatchFactory(InFactoryStruct);
 	check(Factory);
 	const FRigVMTemplateTypeMap Types = GetTypeMapFromStruct(InRigVMStruct);
 	const FString PermutationName = Factory->GetPermutationName(Types);
