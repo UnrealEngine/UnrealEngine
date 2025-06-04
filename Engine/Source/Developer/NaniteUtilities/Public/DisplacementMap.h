@@ -61,8 +61,8 @@ private:
 	float       EWA( uint32 Level, FVector2f UV, FVector2f Axis0, FVector2f Axis1 ) const;
 
 	TArray64< uint8 >	SourceData;
-	TArray< FVector2f >	MipData[12];
-	TArray< float >     MipDataFiltered[12];
+	TArray< FVector2f >	MipData[13];
+	TArray< float >     MipDataFiltered[13];
 
 	void		Address( int32& x, int32& y ) const;
 };
