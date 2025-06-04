@@ -1357,13 +1357,6 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerStandardTextureRead(const MIR::FTextureRead* TextureRead)
 	{
-		bool bSamplerNeedsBrackets = false;
-		LowerSamplerType(TextureRead->SamplerType, bSamplerNeedsBrackets);
-		if (bSamplerNeedsBrackets)
-		{
-			Printer << TEXT("(");
-		}
-		
 		switch (TextureRead->TextureObject->Type->AsObject()->ObjectKind)
 		{
 			case MIR::ObjectKind_Texture2D: Printer << TEXT("Texture2D"); break;
@@ -1397,11 +1390,6 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 
 		Printer << EndArgs;
-
-		if (bSamplerNeedsBrackets)
-		{
-			Printer << TEXT(")");
-		}
 	}
 
 	void LowerVirtualTextureRead(const MIR::FTextureRead* TextureRead)
