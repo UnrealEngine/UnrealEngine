@@ -142,7 +142,7 @@ bool FJointStateBase::IsInSync(const FPBDJointConstraintHandle& Handle, const FF
 
 
 bool bCVarRewindDataOptimization = true;
-FAutoConsoleVariableRef CVarRewindDataOptimization(TEXT("p.Resim.RewindDataOptimization"), bCVarRewindDataOptimization, TEXT("Default value for RewinData optimization, note that this can be overridden at runtime by API calls. Effect: Only alter the minimum required properties during a resim for particles not marked for FullResim and only cache data during the PostPushData phase and lower memory allocation for the history cache to 1/3 of non-optimized flow."));
+FAutoConsoleVariableRef CVarRewindDataOptimization(TEXT("p.Resim.RewindDataOptimization"), bCVarRewindDataOptimization, TEXT("Default value for RewinData optimization, note that this can be overridden at runtime by API calls. Effect: Only alter the minimum required properties during a resim for particles not marked for FullResim and only cache data during the PrePushData phase and lower memory allocation for the history cache to 1/3 of non-optimized flow."));
 
 FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRewindDataOptimization, int32 InCurrentFrame)
 	: Managers(NumFrames + 1)	//give 1 extra for saving at head
@@ -155,6 +155,7 @@ FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRew
 	, bRewindDataOptimization(InRewindDataOptimization)
 	, LatestTargetFrame(0)
 {
+	RegisterEvolutionCallbacks();
 }
 
 FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCurrentFrame)
@@ -168,8 +169,31 @@ FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCu
 	, bRewindDataOptimization(bCVarRewindDataOptimization)
 	, LatestTargetFrame(0)
 {
+	RegisterEvolutionCallbacks();
 }
 
+void FRewindData::RegisterEvolutionCallbacks()
+{
+	if (!ensureMsgf(Solver, TEXT("FRewindData::RegisterEvolutionCallbacks No Solver")))
+	{
+		return;
+	}
+
+	if (!ensureMsgf(Solver->GetEvolution(), TEXT("FRewindData::RegisterEvolutionCallbacks No Evolution")))
+	{
+		return;
+	}
+
+	Solver->GetEvolution()->SetCaptureRewindKinematicTargetFunction([this](const TParticleView<TPBDRigidParticles<FReal, 3>>& ActiveKinematicParticles)
+		{
+			ProcessDirtyKinematicTargets(ActiveKinematicParticles);
+		});
+
+	Solver->GetEvolution()->SetCaptureRewindDataFunction([this](const TParticleView<TPBDRigidParticles<FReal, 3>>& ActiveParticles)
+		{
+			ProcessDirtyPTParticles(ActiveParticles);
+		});
+}
 
 void FRewindData::ApplyInputs(const int32 ApplyFrame, const bool bResetSolver)
 {
@@ -207,7 +231,7 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 	EnsureIsInPhysicsThreadContext();
 
 	//If property changed between Frame and CurFrame, record the latest value and rewind to old
-	FFrameAndPhase RewindFrameAndPhase{ Frame, FFrameAndPhase::PostPushData };
+	FFrameAndPhase RewindFrameAndPhase{ Frame, FFrameAndPhase::PrePushData };
 
 	auto RewindHelper = [RewindFrameAndPhase, this](auto Obj, bool bResimAsFollower, auto& Property, const auto& RewindFunc)
 	{
@@ -290,7 +314,7 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 const int32 FRewindData::CompareTargetsToLastFrame()
 {
 	int32 RewindFrame = INDEX_NONE;
-	const FFrameAndPhase FrameAndPhase{ CurrentFrame() - 1, FFrameAndPhase::PostPushData };
+	const FFrameAndPhase FrameAndPhase{ CurrentFrame() - 1, FFrameAndPhase::PrePushData };
 
 	if (LatestTargetFrame < FrameAndPhase.Frame)
 	{
@@ -414,7 +438,7 @@ bool FRewindData::RewindToFrame(int32 Frame)
 	}
 
 	//If property changed between Frame and CurFrame, record the latest value and rewind to old
-	FFrameAndPhase RewindFrameAndPhase{ Frame, FFrameAndPhase::PostPushData };
+	FFrameAndPhase RewindFrameAndPhase{ Frame, FFrameAndPhase::PrePushData };
 	FFrameAndPhase CurFrameAndPhase{ CurFrame, FFrameAndPhase::PrePushData };
 
 	BlockResimFrame = bResimAllowRewindToResimulatedFrames ? Frame : CurFrame;
@@ -454,43 +478,54 @@ bool FRewindData::RewindToFrame(int32 Frame)
 			
 	for(FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
-		FGeometryParticleHandle* PTParticle = DirtyParticleInfo.GetObjectPtr();
+		FGeometryParticleHandle* GeometryParticle = DirtyParticleInfo.GetObjectPtr();
+		FKinematicGeometryParticleHandle* KinematicParticle = GeometryParticle->CastToKinematicParticle();
+		FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle();
 
 		//rewind is about to start, all particles should be in sync at this point
-		ensure(PTParticle->SyncState() == ESyncState::InSync);
+		ensure(GeometryParticle->SyncState() == ESyncState::InSync);
 		
 		FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory(); //non-const in case we need to record what's at head for a rewind (CurFrame has already been increased to the next frame)
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		History.CachePreCorrectionState(*PTParticle); // Deprecated UE 5.6
+		History.CachePreCorrectionState(*GeometryParticle); // Deprecated UE 5.6
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		CachePreResimState(*PTParticle);
+		CachePreResimState(*GeometryParticle);
 
 		// Todo: This should be set by bubble resimulation so that Dynamic and Sleeping particles outside of relevancy of resim doesn't actually resimulate as dynamic particles.
-		DirtyParticleInfo.bResimAsFollower = PTParticle->ObjectState() != EObjectStateType::Dynamic && PTParticle->ObjectState() != EObjectStateType::Sleeping;
+		DirtyParticleInfo.bResimAsFollower = GeometryParticle->ObjectState() != EObjectStateType::Dynamic && GeometryParticle->ObjectState() != EObjectStateType::Sleeping;
 		const bool bResimAsFollower = DirtyParticleInfo.bResimAsFollower;
 
-		bool bAnyChange = RewindHelper(PTParticle, bResimAsFollower, History.ParticlePositionRotation, [](auto Particle, const auto& Data) {Particle->SetXR(Data); });
-		bAnyChange |= RewindHelper(PTParticle->CastToKinematicParticle(), bResimAsFollower, History.Velocities, [](auto Particle, const auto& Data) { Particle->SetV(Data.V()); Particle->SetW(Data.W()); });
-		bAnyChange |= RewindHelper(PTParticle, bResimAsFollower, History.NonFrequentData, [this](auto Particle, const auto& Data)
+		if (KinematicParticle)
+		{
+			// Always clear the kinematic target
+			static const FKinematicTarget DefaultKinematicTarget = FKinematicTarget();
+			KinematicParticle->SetKinematicTarget(DefaultKinematicTarget);
+		}
+
+		bool bAnyChange = RewindHelper(GeometryParticle, bResimAsFollower, History.ParticlePositionRotation, [](auto Particle, const auto& Data) {Particle->SetXR(Data); });
+		bAnyChange |= RewindHelper(KinematicParticle, bResimAsFollower, History.Velocities, [](auto Particle, const auto& Data) { Particle->SetV(Data.V()); Particle->SetW(Data.W()); });
+		bAnyChange |= RewindHelper(GeometryParticle, bResimAsFollower, History.NonFrequentData, [this](auto Particle, const auto& Data)
+		{
+			Solver->GetEvolution()->InvalidateParticle(Particle); // Clear collision/constraints before updating NonFrequentData
+			Particle->SetNonFrequentData(Data); 
+		});
+		bAnyChange |= RewindHelper(KinematicParticle, bResimAsFollower, History.KinematicTarget, [this](auto Particle, const auto& Data)
+		{
+			if (Data.GetMode() != EKinematicTargetMode::None)
 			{
-				Solver->GetEvolution()->InvalidateParticle(Particle); // Clear collision/constraints before updating NonFrequentData
-				Particle->SetNonFrequentData(Data); 
-			});
-		bAnyChange |= RewindHelper(PTParticle->CastToKinematicParticle(), bResimAsFollower, History.KinematicTarget, [](auto Particle, const auto& Data) { Particle->SetKinematicTarget(Data); });
-		bAnyChange |= RewindHelper(PTParticle->CastToRigidParticle(), bResimAsFollower, History.Dynamics, [](auto Particle, const auto& Data) {Particle->SetDynamics(Data); });
-		bAnyChange |= RewindHelper(PTParticle->CastToRigidParticle(), bResimAsFollower, History.DynamicsMisc, [this](auto Particle, const auto& Data) {Solver->SetParticleDynamicMisc(Particle, Data); });
-		bAnyChange |= RewindHelper(PTParticle->CastToRigidParticle(), bResimAsFollower, History.MassProps, [](auto Particle, const auto& Data) {Particle->SetMassProps(Data); });
+				Particle->SetKinematicTarget(Data);
+				Solver->GetEvolution()->GetParticles().MarkMovingKinematic(Particle->Handle());
+			}
+		});
+		bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.Dynamics, [](auto Particle, const auto& Data) {Particle->SetDynamics(Data); });
+		bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.DynamicsMisc, [this](auto Particle, const auto& Data) {Solver->SetParticleDynamicMisc(Particle, Data); });
+		bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.MassProps, [](auto Particle, const auto& Data) {Particle->SetMassProps(Data); });
 
 		// Todo: This should be set by bubble resimulation so that Dynamic and Sleeping particles outside of relevancy of resim doesn't actually resimulate as dynamic particles.
 		// Set this after rewinding, since ResimType gets overwritten if NonFrequentData is cached
-		PTParticle->SetResimType(bResimAsFollower ? EResimType::ResimAsFollower : EResimType::FullResim);
-
-		if (bAnyChange)
-		{
-			CVD_TRACE_PARTICLE(PTParticle);
-		}
+		GeometryParticle->SetResimType(bResimAsFollower ? EResimType::ResimAsFollower : EResimType::FullResim);
 
 		if (!bResimAsFollower)
 		{
@@ -506,14 +541,19 @@ bool FRewindData::RewindToFrame(int32 Frame)
 				//for now just mark anything that changed as enabled during resim. TODO: use bubble
 				DirtyParticleInfo.GetObjectPtr()->SetEnabledDuringResim(true);
 			}
+		}
 
-			if (DirtyParticleInfo.InitializedOnStep > Frame)
-			{
-				//hasn't initialized yet, so disable
-				//must do this after rewind because SetDynamicsMisc will re-enable
-				//(the disable is a temp way to ignore objects not spawned yet, they weren't really disabled which is why it gets re-enabled)
-				Solver->GetEvolution()->DisableParticle(DirtyParticleInfo.GetObjectPtr());
-			}
+		if (DirtyParticleInfo.InitializedOnStep > Frame)
+		{
+			//hasn't initialized yet, so disable
+			//must do this after rewind because SetDynamicsMisc will re-enable
+			//(the disable is a temp way to ignore objects not spawned yet, they weren't really disabled which is why it gets re-enabled)
+			Solver->GetEvolution()->DisableParticle(DirtyParticleInfo.GetObjectPtr());
+		}
+
+		if (bAnyChange)
+		{
+			CVD_TRACE_PARTICLE(GeometryParticle);
 		}
 	}
 
@@ -532,7 +572,7 @@ bool FRewindData::RewindToFrame(int32 Frame)
 
 void FRewindData::StepNonResimParticles(const int32 Frame)
 {
-	const FFrameAndPhase FrameAndPhase{ Frame, FFrameAndPhase::PostPushData };
+	const FFrameAndPhase FrameAndPhase{ Frame, FFrameAndPhase::PrePushData };
 	auto RewindHelper = [FrameAndPhase, this](auto Obj, auto& Property, const auto& RewindFunc) -> bool
 	{
 		if (auto Val = Property.Read(FrameAndPhase, PropertiesPool))
@@ -544,8 +584,11 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 
 	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
-		FGeometryParticleHandle* PTParticle = DirtyParticleInfo.GetObjectPtr();
-		if (PTParticle->ResimType() != EResimType::ResimAsFollower)
+		FGeometryParticleHandle* GeometryParticle = DirtyParticleInfo.GetObjectPtr();
+		FKinematicGeometryParticleHandle* KinematicParticle = GeometryParticle->CastToKinematicParticle();
+		FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle();
+
+		if (GeometryParticle->ResimType() != EResimType::ResimAsFollower)
 		{
 			continue;
 		}
@@ -553,41 +596,51 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 		bool bHasChanged = false;
 		const FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory();
 
+		if (KinematicParticle)
+		{
+			// Always clear the kinematic target
+			static const FKinematicTarget DefaultKinematicTarget = FKinematicTarget();
+			KinematicParticle->SetKinematicTarget(DefaultKinematicTarget);
+		}
+
 		//  Set Postion and Rotation
-		bHasChanged = RewindHelper(PTParticle, History.ParticlePositionRotation, [](auto Particle, const auto& Data) -> bool
+		bHasChanged = RewindHelper(GeometryParticle, History.ParticlePositionRotation, [](auto Particle, const auto& Data) -> bool
+		{
+			if (Particle->GetX() != Data.GetX() || Particle->GetR() != Data.GetR())
 			{
-				if (Particle->GetX() != Data.GetX() || Particle->GetR() != Data.GetR())
-				{
-					Particle->SetXR(Data);
-					return true; 
-				}
-				return false;
-			});
+				Particle->SetXR(Data);
+				return true; 
+			}
+			return false;
+		});
 
 		// Set Velocity and Angular Velocity
-		bHasChanged |= RewindHelper(PTParticle->CastToKinematicParticle(), History.Velocities, [](auto Particle, const auto& Data) -> bool
-			{
-				if (Particle->GetV() != Data.GetV() || Particle->GetW() != Data.GetW())
-				{
-					Particle->SetV(Data.GetV()); Particle->SetW(Data.GetW());
-					return true;
-				}
-				return false;
-			});
-
-		// If XRVW has not changed for the non-resim particle, continue to the next particle
-		if (!bHasChanged)
+		bHasChanged |= RewindHelper(KinematicParticle, History.Velocities, [](auto Particle, const auto& Data) -> bool
 		{
-			continue;
-		}
+			if (Particle->GetV() != Data.GetV() || Particle->GetW() != Data.GetW())
+			{
+				Particle->SetV(Data.GetV()); Particle->SetW(Data.GetW());
+				return true;
+			}
+			return false;
+		});
+
+		// Set kinematic target
+		bHasChanged |= RewindHelper(KinematicParticle, History.KinematicTarget, [this](auto Particle, const FKinematicTarget& Data) -> bool
+		{
+			if (Data.GetMode() != EKinematicTargetMode::None)
+			{
+				Particle->SetKinematicTarget(Data);
+				Solver->GetEvolution()->GetParticles().MarkMovingKinematic(Particle->Handle()); // Update SOA views with this particle as being moving kinematic
+				return true;
+			}
+			return false;
+		});
 
 		if (bRewindDataOptimization)
 		{
-			// Set kinematic target
-			RewindHelper(PTParticle->CastToKinematicParticle(), History.KinematicTarget, [](auto Particle, const auto& Data) -> bool { Particle->SetKinematicTarget(Data); return true; });
-
 			// Set disabled true/false and object state
-			bool bHasUpdatedSOAs = RewindHelper(PTParticle->CastToRigidParticle(), History.DynamicsMisc, [this](auto Particle, const auto& Data) -> bool
+			bool bHasUpdatedSOAs = RewindHelper(RigidParticle, History.DynamicsMisc, [this](auto Particle, const auto& Data) -> bool
 				{
 					if (Particle == nullptr)
 					{
@@ -618,11 +671,11 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 			// If not already done, update SOA views else particles might not get updated
 			if (!bHasUpdatedSOAs)
 			{
-				if (FPBDRigidParticleHandle* Rigid = PTParticle->CastToRigidParticle())
+				if (RigidParticle)
 				{
-					Solver->GetEvolution()->GetParticles().SetDynamicParticleSOA(Rigid->Handle());
+					Solver->GetEvolution()->GetParticles().SetDynamicParticleSOA(RigidParticle->Handle());
 				}
-				else if (FPBDRigidClusteredParticleHandle* Clustered = PTParticle->CastToClustered())
+				else if (FPBDRigidClusteredParticleHandle* Clustered = GeometryParticle->CastToClustered())
 				{
 					Solver->GetEvolution()->GetParticles().SetClusteredParticleSOA(Clustered->Handle());
 				}	
@@ -630,25 +683,30 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 		}
 		else
 		{
-			RewindHelper(PTParticle, History.NonFrequentData, [this](auto Particle, const auto& Data) -> bool
-				{
-					Solver->GetEvolution()->InvalidateParticle(Particle); // Clear collision/constraints before updating NonFrequentData
-					Particle->SetNonFrequentData(Data);
-					return true;
-				});
-			RewindHelper(PTParticle->CastToKinematicParticle(), History.KinematicTarget, [](auto Particle, const auto& Data) -> bool { Particle->SetKinematicTarget(Data); return true; });
-			RewindHelper(PTParticle->CastToRigidParticle(), History.Dynamics, [](auto Particle, const auto& Data) -> bool { Particle->SetDynamics(Data); return true; });
-			RewindHelper(PTParticle->CastToRigidParticle(), History.DynamicsMisc, [this](auto Particle, const auto& Data) -> bool { Solver->SetParticleDynamicMisc(Particle, Data); return true; });
-			RewindHelper(PTParticle->CastToRigidParticle(), History.MassProps, [](auto Particle, const auto& Data) -> bool { Particle->SetMassProps(Data); return true; });
+			// If XRVW has not changed, or we don't have an active KinematicTarget for the non-resim particle, continue to the next particle
+			if (!bHasChanged)
+			{
+				continue;
+			}
+
+			RewindHelper(GeometryParticle, History.NonFrequentData, [this](auto Particle, const auto& Data) -> bool
+			{
+				Solver->GetEvolution()->InvalidateParticle(Particle); // Clear collision/constraints before updating NonFrequentData
+				Particle->SetNonFrequentData(Data);
+				return true;
+			});
+			RewindHelper(RigidParticle, History.Dynamics, [](auto Particle, const auto& Data) -> bool { Particle->SetDynamics(Data); return true; });
+			RewindHelper(RigidParticle, History.DynamicsMisc, [this](auto Particle, const auto& Data) -> bool { Solver->SetParticleDynamicMisc(Particle, Data); return true; });
+			RewindHelper(RigidParticle, History.MassProps, [](auto Particle, const auto& Data) -> bool { Particle->SetMassProps(Data); return true; });
 		}
 
 		// If the particle is dynamic we must fix the collision anchors so that friction doesn't undo the movement
-		if (PTParticle->ObjectState() == EObjectStateType::Dynamic)
+		if (GeometryParticle->ObjectState() == EObjectStateType::Dynamic)
 		{
-			PTParticle->ParticleCollisions().VisitCollisions(
-				[this, PTParticle](FPBDCollisionConstraint& Collision)
+			GeometryParticle->ParticleCollisions().VisitCollisions(
+				[this, GeometryParticle](FPBDCollisionConstraint& Collision)
 				{
-					Collision.UpdateParticleTransform(PTParticle);
+					Collision.UpdateParticleTransform(GeometryParticle);
 					return ECollisionVisitorResult::Continue;
 				});
 		}
@@ -835,7 +893,8 @@ void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 				if (auto Rigid = Handle->CastToRigidParticle())
 				{
 					//sim callback is finished so record the dynamics before solve starts
-					FGeometryParticleStateBase& Latest = Info.AddFrame(CurFrame);
+					Info.MarkDirty(CurFrame);
+					FGeometryParticleStateBase& Latest = Info.GetHistory();
 					Latest.Dynamics.WriteAccessMonotonic(FrameAndPhase, PropertiesPool).CopyFrom(*Rigid);
 				}
 			}
@@ -894,7 +953,8 @@ void FRewindData::PushGTDirtyData(const FDirtyPropertiesManager& SrcManager,cons
 		}
 
 		auto& Info = FindOrAddDirtyObj(*Object, Proxy->IsInitialized() ? INDEX_NONE : CurFrame);
-		auto& Latest = Info.AddFrame(CurFrame);
+		Info.MarkDirty(CurFrame);
+		auto& Latest = Info.GetHistory();
 
 		//At this point all phases should be clean
 		ensure(Latest.IsClean(FFrameAndPhase{ CurFrame, FFrameAndPhase::PrePushData }));
@@ -941,9 +1001,17 @@ void FRewindData::PushGTDirtyData(const FDirtyPropertiesManager& SrcManager,cons
 
 		if (bRewindDataOptimization)
 		{
-			/** When using optimization, add and mark particle as dirty and then rely on FRewindData::CacheCurrentDirtyData() to cache PostPushData */
-			FDirtyParticleInfo& Info = FindOrAddDirtyObj(*PTParticle, Proxy->IsInitialized() ? INDEX_NONE : CurFrame);
-			Info.LastDirtyFrame = CurFrame;
+			/** When using optimization, if this is the first time the particle is dirtied, cache the particles current state and register as dirty */
+			if (FDirtyParticleInfo* DirtyParticleInfo = FindDirtyObj(*PTParticle))
+			{
+				DirtyParticleInfo->MarkDirty(CurFrame);
+			}
+			else // Not yet tracked as dirty
+			{
+				// Call FindOrAddDirtyObj here to set the InitializedOnFrame, if the proxy is not yet initialized
+				FindOrAddDirtyObj(*PTParticle, ParticleProxy->IsInitialized() ? INDEX_NONE : CurFrame);
+				CacheDirtyParticleData(PTParticle, FFrameAndPhase::PrePushData, /*bDirty*/true);				
+			}
 			break;
 		}
 
@@ -971,7 +1039,8 @@ void FRewindData::PushGTDirtyData(const FDirtyPropertiesManager& SrcManager,cons
 			if (auto NewData = Dirty.PropertyData.FindDynamics(SrcManager, SrcDataIdx))
 			{
 				FDirtyParticleInfo& Info = FindOrAddDirtyObj(*PTParticle, ParticleProxy->IsInitialized() ? INDEX_NONE : CurFrame);
-				FGeometryParticleStateBase& Latest = Info.AddFrame(CurFrame);
+				Info.MarkDirty(CurFrame);
+				FGeometryParticleStateBase& Latest = Info.GetHistory();
 				const FFrameAndPhase PostPushData{ CurFrame, FFrameAndPhase::PostPushData };
 				Latest.Dynamics.WriteAccessMonotonic(PostPushData, PropertiesPool) = *NewData;
 				Info.DirtyDynamics = CurFrame;	//Need to save the dirty dynamics into the next phase as well (it's possible a callback will stomp the dynamics value, so that's why it's pending)
@@ -996,9 +1065,17 @@ void FRewindData::PushGTDirtyData(const FDirtyPropertiesManager& SrcManager,cons
 
 		if (bRewindDataOptimization)
 		{
-			/** When using optimization, add and mark joint as dirty and then rely on FRewindData::CacheCurrentDirtyData() to cache PostPushData */
-			FDirtyJointInfo& Info = FindOrAddDirtyObj(*Joint, Proxy->IsInitialized() ? INDEX_NONE : CurFrame);
-			Info.LastDirtyFrame = CurFrame;
+			/** When using optimization, if this is the first time the joint is dirtied, cache the joints current state and register as dirty */
+			if (FDirtyJointInfo* DirtyJointInfo = FindDirtyObj(*Joint))
+			{
+				DirtyJointInfo->MarkDirty(CurFrame);
+			}
+			else // Not yet tracked as dirty
+			{
+				// Call FindOrAddDirtyObj here to set the InitializedOnFrame, if the proxy is not yet initialized
+				FindOrAddDirtyObj(*Joint, JointProxy->IsInitialized() ? INDEX_NONE : CurFrame);
+				CacheDirtyJointData(Joint, FFrameAndPhase::PrePushData, /*bDirty*/true);
+			}
 			break;
 		}
 
@@ -1182,13 +1259,27 @@ void FRewindData::BufferPhysicsResults(TMap<const IPhysicsProxyBase*, struct FDi
 
 void FRewindData::MarkDirtyFromPT(FGeometryParticleHandle& Handle)
 {
-	FDirtyParticleInfo& Info = FindOrAddDirtyObj(Handle);
+	if (bRewindDataOptimization)
+	{
+		/** When using optimization, if this is the first time the joint is dirtied, cache the joints current state and register as dirty */
+		if (FDirtyParticleInfo* DirtyParticleInfo = FindDirtyObj(Handle))
+		{
+			DirtyParticleInfo->MarkDirty(CurFrame);
+		}
+		else // Not yet tracked as dirty
+		{
+			CacheDirtyParticleData(&Handle, FFrameAndPhase::PrePushData, /*bDirty*/true);
+		}
+		return;
+	}
 
+	FDirtyParticleInfo& Info = FindOrAddDirtyObj(Handle);
 	Info.DirtyDynamics = CurFrame;
 
 	const bool bRecordingHistory = !IsResimAndInSync(Handle);
 
-	FGeometryParticleStateBase& Latest = Info.AddFrame(CurFrame);
+	Info.MarkDirty(CurFrame);
+	FGeometryParticleStateBase& Latest = Info.GetHistory();
 
 	//TODO: use property system
 	//For now we just dirty all PT properties that we typically use
@@ -1230,11 +1321,25 @@ void FRewindData::MarkDirtyFromPT(FGeometryParticleHandle& Handle)
 
 void FRewindData::MarkDirtyJointFromPT(FPBDJointConstraintHandle& Handle)
 {
-	FDirtyJointInfo& Info = FindOrAddDirtyObj(Handle);
+	if (bRewindDataOptimization)
+	{
+		/** When using optimization, if this is the first time the joint is dirtied, cache the joints current state and register as dirty */
+		if (FDirtyJointInfo* DirtyJointInfo = FindDirtyObj(Handle))
+		{
+			DirtyJointInfo->MarkDirty(CurFrame);
+		}
+		else // Not yet tracked as dirty
+		{
+			CacheDirtyJointData(&Handle, FFrameAndPhase::PrePushData, /*bDirty*/true);
+		}
+		return;
+	}
 
 	const bool bRecordingHistory = !IsResimAndInSync(Handle);
 
-	FJointStateBase& Latest = Info.AddFrame(CurFrame);
+	FDirtyJointInfo& Info = FindOrAddDirtyObj(Handle);
+	Info.MarkDirty(CurFrame);
+	FJointStateBase& Latest = Info.GetHistory();
 
 	//TODO: use property system
 
@@ -1386,7 +1491,7 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 
 	for (int32 CheckFrame = RequestedFrame; CheckFrame > EarliestFrame; CheckFrame--)
 	{
-		const FFrameAndPhase FrameAndPhase{ CheckFrame, FFrameAndPhase::PostPushData };
+		const FFrameAndPhase FrameAndPhase{ CheckFrame, FFrameAndPhase::PrePushData };
 		bHasTargetHistory = true;
 		bHasCustomDataHistory = true;
 		
@@ -1493,29 +1598,55 @@ void FRewindData::PushStateAtFrame(FGeometryParticleHandle& Handle, int32 Frame,
 	const bool bRecordingHistory = !IsResimAndInSync(Handle);
 
 	FDirtyParticleInfo& Info = FindOrAddDirtyObj(Handle);
-	FGeometryParticleStateBase& Latest = Info.GetHistory();
+	FGeometryParticleStateBase& History = Info.GetHistory();
 	const FFrameAndPhase FrameAndPhase{ Frame, Phase };
 	LatestTargetFrame = bRecordingHistory ? FMath::Max(LatestTargetFrame, Frame) : LatestTargetFrame;
 
-	if (bRecordingHistory || Latest.TargetPositions.IsClean(FrameAndPhase))
+	if (bRecordingHistory || History.TargetPositions.IsClean(FrameAndPhase))
 	{
-		FParticlePositionRotation& PositionRotation = Latest.TargetPositions.Insert(FrameAndPhase, PropertiesPool);
+		FParticlePositionRotation& PositionRotation = History.TargetPositions.Insert(FrameAndPhase, PropertiesPool);
 		PositionRotation.SetX(Position);
 		PositionRotation.SetR(Quaternion);
 	}
 
-	if (bRecordingHistory || Latest.TargetVelocities.IsClean(FrameAndPhase))
+	if (bRecordingHistory || History.TargetVelocities.IsClean(FrameAndPhase))
 	{
-		FParticleVelocities& PreVelocities = Latest.TargetVelocities.Insert(FrameAndPhase, PropertiesPool);
-		PreVelocities.SetV(LinVelocity);
-		PreVelocities.SetW(AngVelocity);
+		FParticleVelocities& Velocities = History.TargetVelocities.Insert(FrameAndPhase, PropertiesPool);
+		Velocities.SetV(LinVelocity);
+		Velocities.SetW(AngVelocity);
 	}
 
-	if (bRecordingHistory || Latest.TargetStates.IsClean(FrameAndPhase))
+	if (bRecordingHistory || History.TargetStates.IsClean(FrameAndPhase))
 	{
-		FParticleDynamicMisc& PreDynamicsMisc = Latest.TargetStates.Insert(FrameAndPhase, PropertiesPool);
-		PreDynamicsMisc.SetObjectState(bShouldSleep ? EObjectStateType::Sleeping : EObjectStateType::Dynamic);
-		PreDynamicsMisc.SetDisabled(false);
+		FParticleDynamicMisc& DynamicsMisc = History.TargetStates.Insert(FrameAndPhase, PropertiesPool);
+		DynamicsMisc.SetObjectState(bShouldSleep ? EObjectStateType::Sleeping : EObjectStateType::Dynamic);
+		DynamicsMisc.SetDisabled(false);
+	}
+}
+
+void FRewindData::ProcessDirtyKinematicTargets(const TParticleView<TPBDRigidParticles<FReal, 3>>& ActiveKinematicParticles)
+{
+	// Cache the kinematic target of moving kinematic objects
+	for (FTransientPBDRigidParticleHandle& ActiveKinematicParticle : ActiveKinematicParticles)
+	{
+		CacheKinematicTarget(*ActiveKinematicParticle.Handle());
+	}
+}
+
+void FRewindData::ProcessDirtyPTParticles(const TParticleView<TPBDRigidParticles<FReal, 3>>&  DirtyPTParticles)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (Solver)
+	{
+		Solver->FinalizeRewindData(DirtyPTParticles);
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Cache dirty particles from simulation
+	int32 DataIdx = 0;
+	for (TPBDRigidParticleHandleImp<FReal, 3, false>& DirtyPTParticle : DirtyPTParticles)
+	{
+		PushPTDirtyData(*DirtyPTParticle.Handle(), DataIdx++);
 	}
 }
 
@@ -1523,21 +1654,27 @@ void FRewindData::PushPTDirtyData(TPBDRigidParticleHandle<FReal, 3>& Handle, con
 {
 	if (bRewindDataOptimization)
 	{
-		/** When using optimization, mark particle as dirty and then rely on FRewindData::CacheCurrentDirtyData() to cache PostPushData 
-		* If this is a new entry in the dirty particles collection, cache it here since CacheCurrentDirtyData for PostPushData has already happened this frame */
+		/** When using optimization, mark particle as dirty and then rely on FRewindData::CacheCurrentDirtyData() to cache PrePushData 
+		* If this is a new entry in the dirty particles collection, cache now since CacheCurrentDirtyData for PrePushData has already happened this frame */
 
-		if (FDirtyParticleInfo* Info = FindDirtyObj(Handle))
+		FDirtyParticleInfo* Info = FindDirtyObj(Handle);
+		if (!Info || Info->InitializedOnStep == CurFrame)
+		{
+			CacheDirtyParticleData(&Handle, FFrameAndPhase::PostCallbacks, /*bDirty*/true);
+		}
+		else
 		{
 			// Mark particle as dirty so it doesn't get cleared from the dirty particles
-			Info->LastDirtyFrame = CurFrame;
-			return;
+			Info->MarkDirty(CurFrame);
 		}
+		return;
 	}
 
 	const bool bRecordingHistory = !IsResimAndInSync(Handle);
 
 	FDirtyParticleInfo& Info = FindOrAddDirtyObj(Handle);
-	FGeometryParticleStateBase& Latest = Info.AddFrame(CurFrame);
+	Info.MarkDirty(CurFrame);
+	FGeometryParticleStateBase& Latest = Info.GetHistory();
 
 	const FFrameAndPhase FrameAndPhase{ CurFrame, FFrameAndPhase::PostCallbacks };
 
@@ -1579,17 +1716,209 @@ void FRewindData::PushPTDirtyData(TPBDRigidParticleHandle<FReal, 3>& Handle, con
 	}
 }
 
-void FRewindData::CacheCurrentDirtyData(FFrameAndPhase::EParticleHistoryPhase CurrentPhase)
+void FRewindData::CacheKinematicTarget(TPBDRigidParticleHandle<FReal, 3>& Handle)
 {
-	if (bRewindDataOptimization && CurrentPhase != FFrameAndPhase::PostPushData)
+	if (!bRewindDataOptimization)
 	{
-		// Don't cache any other phase than PostPushData when using optimization
 		return;
 	}
 
-	const FFrameAndPhase FrameAndPhase { CurFrame, CurrentPhase };
+	FKinematicGeometryParticleHandle* Kinematic = Handle.CastToKinematicParticle();
+	if (!Kinematic || Kinematic->KinematicTarget().GetMode() == EKinematicTargetMode::None)
+	{
+		return;
+	}
 
-	auto DirtyPropHelper = [this, FrameAndPhase](auto& Property, const EChaosPropertyFlags PropName, const auto& Object)
+	const FFrameAndPhase FrameAndPhase{ CurFrame, FFrameAndPhase::PrePushData };
+
+	FDirtyParticleInfo& Info = FindOrAddDirtyObj(Handle);
+	Info.MarkDirty(CurFrame);
+
+	if (IsResim())
+	{
+		if (!Info.bResimAsFollower)
+		{
+			// Check if particle differ from the currently cached history for this frame, if so, clear the history and mark particle as desynced so it will cache data during resimulation
+			DesyncIfNecessary</*bSkipDynamics=*/false>(Info, FrameAndPhase);
+		}
+
+		if (Kinematic->SyncState() == ESyncState::InSync)
+		{
+			/* No need to cache data in history if the particle is still in sync during resimulation */
+			return;
+		}
+	}
+
+	FGeometryParticleStateBase& Latest = Info.GetHistory();
+
+	const bool bRecordingHistory = !IsResimAndInSync(Handle);
+	if (bRecordingHistory)
+	{
+		if (auto* Data = Latest.KinematicTarget.WriteAccessNonDecreasing(FrameAndPhase, PropertiesPool))
+		{
+			CopyDataFromObject(*Data, *Kinematic);
+		}
+	}
+}
+
+void FRewindData::CacheDirtyParticleData(FGeometryParticleHandle* Particle, const FFrameAndPhase::EParticleHistoryPhase& CurrentPhase, const bool& bDirty)
+{
+	FDirtyParticleInfo& DirtyParticleInfo = FindOrAddDirtyObj(*Particle);
+	if (bDirty)
+	{
+		DirtyParticleInfo.MarkDirty(CurFrame);
+	}
+
+	if (DirtyParticleInfo.InitializedOnStep > CurFrame)
+	{
+		// Don't cache data for uninitialized particle
+		return;
+	}
+	else if (DirtyParticleInfo.InitializedOnStep == CurFrame && CurrentPhase < FFrameAndPhase::PostCallbacks)
+	{
+		/** Don't cache data in the PrePushData or PostPushData phase on the frame the particle gets initialized
+		* Do cache the data in the PostCallbacks though, with optimization we will convert it from PostCallback state into PrePushData and store it there to have the initial state of the particle */
+		return;
+	}
+
+	// When using optimization we always cache data in the PrePushData phase
+	const FFrameAndPhase FrameAndPhase{ CurFrame, bRewindDataOptimization ? FFrameAndPhase::PrePushData : CurrentPhase };
+
+	if (IsResim())
+	{
+		if (!DirtyParticleInfo.bResimAsFollower)
+		{
+			// Check if particle differ from the currently cached history for this frame, if so, clear the history and mark particle as desynced so it will cache data during resimulation
+			DesyncIfNecessary</*bSkipDynamics=*/false>(DirtyParticleInfo, FrameAndPhase);
+		}
+
+		if (Particle->SyncState() == ESyncState::InSync)
+		{
+			/* No need to cache data in history if the particle is still in sync during resimulation */
+			return;
+		}
+	}
+
+	const bool bCachePreFromPost = bRewindDataOptimization && CurrentPhase == FFrameAndPhase::PostCallbacks;
+
+	auto DirtyPropHelper = [this, FrameAndPhase](auto& Property, const auto& Particle, const auto& CacheFunction)
+		{
+			const bool bRecordingHistory = !IsResimAndInSync(Particle);
+
+			if (bRecordingHistory || Property.IsClean(FrameAndPhase))
+			{
+				if (auto* Data = Property.WriteAccessNonDecreasing(FrameAndPhase, PropertiesPool))
+				{
+					CacheFunction(Particle, *Data);
+				}
+			}
+		};
+
+	FKinematicGeometryParticleHandle* KinematicParticle = Particle->CastToKinematicParticle();
+	FPBDRigidParticleHandle* RigidParticle = KinematicParticle ? KinematicParticle->CastToRigidParticle() : nullptr;;
+
+	FGeometryParticleStateBase& Latest = DirtyParticleInfo.GetHistory();
+
+	DirtyPropHelper(Latest.ParticlePositionRotation, *Particle, [this, &bCachePreFromPost, &RigidParticle](const auto& Particle, FParticlePositionRotation& Data)
+	{
+		if (bCachePreFromPost && RigidParticle && RigidParticle->IsMovingKinematic())
+		{
+			/** FFrameAndPhase::PostCallbacks is called at the end of the physics solve
+			* If this is a kinematic moving object then XR have been updated already in the integrate step via KinematicTarget and the velocity has been updated based on the XR change
+			* Get the pre-solve state by stepping XR back once via the velocities. */
+
+			Data.SetX(RigidParticle->GetX() - (RigidParticle->GetV() * Solver->GetLastDt()));
+			Data.SetR(Chaos::FRotation3::IntegrateRotationWithAngularVelocity(RigidParticle->GetR(), RigidParticle->GetWf(), -Solver->GetLastDt()));
+		}
+		else
+		{
+			// This works during PostCallback since XR is not yet updated from PQ even if it's actually called PostSolve instead of PostCallback
+			CopyDataFromObject(Data, Particle); 
+		}
+	});
+
+	DirtyPropHelper(Latest.NonFrequentData, *Particle, [this](const auto& Particle, FParticleNonFrequentData& Data)
+	{
+		CopyDataFromObject(Data, Particle);
+	});
+
+	if (KinematicParticle)
+	{
+		DirtyPropHelper(Latest.Velocities, *KinematicParticle, [this, &bCachePreFromPost, &RigidParticle](const auto& Particle, FParticleVelocities& Data)
+		{
+			if (bCachePreFromPost && RigidParticle)
+			{
+				Data.SetV(RigidParticle->GetPreV());
+				Data.SetW(RigidParticle->GetPreW());
+			}
+			else
+			{
+				CopyDataFromObject(Data, Particle);
+			}
+		});
+
+		if (!bRewindDataOptimization)
+		{
+			// Cache kinematic target here if not running with optimization, else it's cached in CacheKinematicTarget()
+			DirtyPropHelper(Latest.KinematicTarget, *KinematicParticle, [this](const auto& Particle, FKinematicTarget& Data)
+			{
+				CopyDataFromObject(Data, Particle);
+			});
+		}
+
+		if (RigidParticle)
+		{
+			if (FrameAndPhase.Phase != FFrameAndPhase::PrePushData)
+			{
+				// Don't cache dynamics for PrePushData, it's always zeroed out there. 
+				DirtyPropHelper(Latest.Dynamics, *RigidParticle, [this, &bCachePreFromPost](const auto& Particle, FParticleDynamics& Data)
+				{
+					CopyDataFromObject(Data, Particle); 
+				});
+			}
+
+			DirtyPropHelper(Latest.DynamicsMisc, *RigidParticle, [this, &bCachePreFromPost](const auto& Particle, FParticleDynamicMisc& Data)
+			{
+				CopyDataFromObject(Data, Particle);
+				if (bCachePreFromPost)
+				{
+					/** FFrameAndPhase::PostCallbacks is called at the end of the physics solve, get the object state from before the solve */
+					Data.SetObjectState(Particle.PreObjectState());
+				}
+			});
+
+			DirtyPropHelper(Latest.MassProps, *RigidParticle, [this](const auto& Particle, FParticleMassProps& Data)
+			{
+				CopyDataFromObject(Data, Particle);
+			});
+		}
+	}
+}
+
+void FRewindData::CacheDirtyJointData(FPBDJointConstraintHandle* Joint, const FFrameAndPhase::EParticleHistoryPhase& CurrentPhase, const bool& bDirty)
+{
+	FDirtyJointInfo& DirtyJointInfo = FindOrAddDirtyObj(*Joint);
+	if (bDirty)
+	{
+		DirtyJointInfo.MarkDirty(CurFrame);
+	}
+
+	if (DirtyJointInfo.InitializedOnStep > CurFrame)
+	{
+		// Don't cache data for uninitialized joint
+		return;
+	}
+	else if (DirtyJointInfo.InitializedOnStep == CurFrame && CurrentPhase < FFrameAndPhase::PostCallbacks)
+	{
+		/** Don't cache data in the PrePushData or PostPushData phase on the frame the joint gets initialized
+		* Do cache the data in the PostCallbacks though, with optimization we will convert it from PostCallback state into PrePushData and store it there to have the initial state of the particle */
+		return;
+	}
+
+	// When using optimization we always cache data in the PrePushData phase
+	const FFrameAndPhase FrameAndPhase{ CurFrame, bRewindDataOptimization ? FFrameAndPhase::PrePushData : CurrentPhase };
+
+	auto DirtyPropHelper = [this, FrameAndPhase](auto& Property, const auto& Object)
 		{
 			const bool bRecordingHistory = !IsResimAndInSync(Object);
 
@@ -1602,64 +1931,59 @@ void FRewindData::CacheCurrentDirtyData(FFrameAndPhase::EParticleHistoryPhase Cu
 			}
 		};
 
+	if (IsResim())
+	{
+		if (!DirtyJointInfo.bResimAsFollower)
+		{
+			// Check if joint differ from the currently cached history for this frame, if so, clear the history and mark joint as desynced so it will cache data during resimulation
+			DesyncIfNecessary</*bSkipDynamics=*/false>(DirtyJointInfo, FrameAndPhase);
+		}
+
+		if (Joint->SyncState() == ESyncState::InSync)
+		{
+			/* No need to cache data in history if the particle is still in sync during resimulation */
+			return;
+		}
+	}
+
+	FJointStateBase& Latest = DirtyJointInfo.GetHistory();
+
+	DirtyPropHelper(Latest.JointSettings, *Joint);
+}
+
+void FRewindData::CacheCurrentDirtyData(const FFrameAndPhase::EParticleHistoryPhase& CurrentPhase)
+{
+	if (!bRewindDataOptimization)
+	{
+		// The non optimized flow cache data in various other callbacks which will conflict with this
+		return;
+	}
+
 	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
 		if (FGeometryParticleHandle* Geometry = DirtyParticleInfo.GetObjectPtr())
 		{
-			if (IsResim())
-			{
-				if (!DirtyParticleInfo.bResimAsFollower)
-				{
-					// Check if particle differ from the currently cached history for this frame, if so, clear the history and mark particle as desynced so it will cache data during resimulation
-					DesyncIfNecessary</*bSkipDynamics=*/false>(DirtyParticleInfo, FrameAndPhase);
-				}
-
-				if (Geometry->SyncState() == ESyncState::InSync)
-				{
-					/* No need to cache data in history if the particle is still in sync during resimulation */
-					continue;
-				}
-			}
-
-			FGeometryParticleStateBase& Latest = DirtyParticleInfo.GetHistory();
-
-			DirtyPropHelper(Latest.ParticlePositionRotation, EChaosPropertyFlags::XR, *Geometry);
-			DirtyPropHelper(Latest.NonFrequentData, EChaosPropertyFlags::NonFrequentData, *Geometry);
-
-			if (auto Kinematic = Geometry->CastToKinematicParticle())
-			{
-				DirtyPropHelper(Latest.Velocities, EChaosPropertyFlags::Velocities, *Kinematic);
-				DirtyPropHelper(Latest.KinematicTarget, EChaosPropertyFlags::KinematicTarget, *Kinematic);
-
-				if (auto Rigid = Kinematic->CastToRigidParticle())
-				{
-					DirtyPropHelper(Latest.Dynamics, EChaosPropertyFlags::Dynamics, *Rigid);
-					DirtyPropHelper(Latest.DynamicsMisc, EChaosPropertyFlags::DynamicMisc, *Rigid);
-					DirtyPropHelper(Latest.MassProps, EChaosPropertyFlags::MassProps, *Rigid);
-				}
-			}
+			CacheDirtyParticleData(Geometry, CurrentPhase, /*bDirty*/false);
 		}
 	}
 
 	for (FDirtyJointInfo& DirtyJointInfo : DirtyJoints)
 	{
-		if (const FPBDJointConstraintHandle* Joint = DirtyJointInfo.GetObjectPtr())
+		if (FPBDJointConstraintHandle* Joint = DirtyJointInfo.GetObjectPtr())
 		{
-			FJointStateBase& Latest = DirtyJointInfo.GetHistory();
-
-			DirtyPropHelper(Latest.JointSettings, EChaosPropertyFlags::JointSettings, *Joint);
+			CacheDirtyJointData(Joint, CurrentPhase, /*bDirty*/false);
 		}
 	}
 }
 
 FGeometryParticleState FRewindData::GetPastStateAtFrame(const FGeometryParticleHandle& Handle, int32 Frame, FFrameAndPhase::EParticleHistoryPhase Phase) const
 {
-	return GetPastStateAtFrameImp<FGeometryParticleState>(DirtyParticles, Handle, Frame, Phase);
+	return GetPastStateAtFrameImp<FGeometryParticleState>(DirtyParticles, Handle, Frame, bRewindDataOptimization ? FFrameAndPhase::EParticleHistoryPhase::PrePushData : Phase);
 }
 
 FJointState FRewindData::GetPastJointStateAtFrame(const FPBDJointConstraintHandle& Handle, int32 Frame, FFrameAndPhase::EParticleHistoryPhase Phase) const
 {
-	return GetPastStateAtFrameImp<FJointState>(DirtyJoints, Handle, Frame, Phase);
+	return GetPastStateAtFrameImp<FJointState>(DirtyJoints, Handle, Frame, bRewindDataOptimization ? FFrameAndPhase::EParticleHistoryPhase::PrePushData : Phase);
 }
 
 CHAOS_API int32 bInterpolateTargetGaps = 5;
@@ -1671,17 +1995,17 @@ void FRewindData::SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const i
 	if (bInterpolateTargetGaps)
 	{
 		FDirtyParticleInfo& Info = FindOrAddDirtyObj(Handle);
-		FGeometryParticleStateBase& Latest = Info.GetHistory();
+		FGeometryParticleStateBase& History = Info.GetHistory();
 		FFrameAndPhase FrameAndPhase;
 
-		if (Latest.TargetPositions.GetHeadFrameAndPhase(FrameAndPhase))
+		if (History.TargetPositions.GetHeadFrameAndPhase(FrameAndPhase))
 		{
 			const int32 FrameDiff = Frame - FrameAndPhase.Frame;
 			if (FrameDiff > 1 && FrameDiff <= bInterpolateTargetGaps)
 			{
-				const FParticlePositionRotation* TargetXR = Latest.TargetPositions.Read(FrameAndPhase, PropertiesPool);
-				const FParticleVelocities* TargetVW = Latest.TargetVelocities.Read(FrameAndPhase, PropertiesPool);
-				const FParticleDynamicMisc* TargetDynamic = Latest.TargetStates.Read(FrameAndPhase, PropertiesPool);
+				const FParticlePositionRotation* TargetXR = History.TargetPositions.Read(FrameAndPhase, PropertiesPool);
+				const FParticleVelocities* TargetVW = History.TargetVelocities.Read(FrameAndPhase, PropertiesPool);
+				const FParticleDynamicMisc* TargetDynamic = History.TargetStates.Read(FrameAndPhase, PropertiesPool);
 				if (TargetXR && TargetVW && TargetDynamic)
 				{
 					for (int32 InterpFrame = 1; InterpFrame < FrameDiff; InterpFrame++)

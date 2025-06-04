@@ -183,6 +183,11 @@ namespace Chaos
 			Mode = Other.KinematicTarget().Mode;
 		}
 
+		static FKinematicTarget ZeroValue()
+		{
+			return FKinematicTarget();
+		}
+
 	private:
 		explicit FKinematicTarget(const FRigidTransform3& InTransform)
 			: Rotation(InTransform.GetRotation())

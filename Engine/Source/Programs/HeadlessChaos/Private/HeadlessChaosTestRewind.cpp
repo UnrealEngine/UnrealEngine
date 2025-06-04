@@ -31,16 +31,9 @@ namespace ChaosTest {
 		Solver->UpdateGameThreadStructures();
 	}
 
-	auto* CreateSolverHelper(int32 StepMode, int32 RewindHistorySize, int32 Optimization, FReal& OutSimDt)
+	template<typename T_SOLVER>
+	void EnableRewindCaptureHelper(T_SOLVER& Solver, const int32 RewindHistorySize, const int32& Optimization)
 	{
-		constexpr FReal FixedDt = 1;
-		constexpr FReal DtSizes[] = { FixedDt, FixedDt, FixedDt * 0.25, FixedDt * 4 };	//test fixed dt, sub-stepping, step collapsing
-
-		// Make a solver
-		FChaosSolversModule* Module = FChaosSolversModule::GetModule();
-		auto* Solver = Module->CreateSolver(nullptr,/*AsyncDt=*/-1);
-		InitSolverSettings(Solver);
-
 		/** int32 Optimization starts at 0 and iterate up to 2
 		* 0 = No optimizations
 		* 1 = CollisionResimCache
@@ -51,6 +44,20 @@ namespace ChaosTest {
 		{
 			RewindData->SetRewindDataOptimization(Optimization == 2); // Use optimized RewindData in as optimization 2
 		}
+	}
+
+	auto* CreateSolverHelper(int32 StepMode, int32 RewindHistorySize, int32 Optimization, FReal& OutSimDt)
+	{
+		constexpr FReal FixedDt = 1;
+		constexpr FReal DtSizes[] = { FixedDt, FixedDt, FixedDt * 0.25, FixedDt * 4 };	//test fixed dt, sub-stepping, step collapsing
+
+		// Make a solver
+		FChaosSolversModule* Module = FChaosSolversModule::GetModule();
+		auto* Solver = Module->CreateSolver(nullptr,/*AsyncDt=*/-1);
+		InitSolverSettings(Solver);
+
+		EnableRewindCaptureHelper(Solver, RewindHistorySize, Optimization);
+
 		Solver->SetThreadingMode_External(EThreadingModeTemp::SingleThread);
 		OutSimDt = DtSizes[StepMode];
 		if (StepMode > 0)
@@ -158,7 +165,9 @@ namespace ChaosTest {
 				const FReal TimeEnd = (SimStep + 1) * SimDt;
 				const FReal LastInputTime = SimDt <= 1 ? TimeStart : TimeEnd - 1;	//latest gt time associated with this interval
 
-				const auto ParticleState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), SimStep);
+				/** Grab the cached data from the beginning of the next frame. When the particle is set by GT data we cache the pre-GT state in the RewindData's PrePushData phase, 
+				* the dirty GT data is separately cached as marshaled PushData and the result of the GT being applied will be cached in the next frames PrePushData. */
+				const auto ParticleState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), SimStep + 1, Chaos::FFrameAndPhase::PrePushData);
 				EXPECT_EQ(ParticleState.GetX()[2], 100 - FMath::FloorToInt(LastInputTime));	//We teleported on GT so no interpolation
 
 				if (LastInputTime < 3)
@@ -475,19 +484,24 @@ namespace ChaosTest {
 
 						for (int32 Step = 0; Step < PhysicsStep; ++Step)
 						{
-							const FReal OldV = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step).GetV()[2];
+							const FReal OldV = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, Chaos::FFrameAndPhase::PrePushData).GetV()[2];
 							const FReal Time = Step * SimDt;
-							if (Time == 2)	//velocity was reset by gt
+
+							if (Time == 0)
 							{
-								EXPECT_NEAR(OldV, 0, 1e-2);
+								// First frame is not cached since the proxy is marked as Uninitialized at that point
 							}
-							else if (Time < 2)	//simple acceleration
+							else if (Time <= 2)	//simple acceleration
 							{
 								EXPECT_NEAR(OldV, -Time, 1e-2);
 							}
-						else if (Time <= 4)	//we set velocity at time = 4, so rewind data will not see it until frame 5
+							else if (Time <= 3)	//simple acceleration after GT reset the velocity on step 2
 							{
-							if (SimDt > 2)	//if SimDt is this large, the reset of zero at time 2 is swallowed by first step so we don't really know about it
+								EXPECT_NEAR(OldV, -(Time - 2), 1e-2);
+							}
+							else if (Time <= 4)	//we set velocity at time = 4, so rewind data will not see it until frame 5
+							{
+								if (SimDt > 2)	//if SimDt is this large, the reset of zero at time 2 is swallowed by first step so we don't really know about it
 								{
 									EXPECT_NEAR(OldV, -Time, 1e-2);
 								}
@@ -537,8 +551,8 @@ namespace ChaosTest {
 				FRewindCallbackTestHelper* Helper = RegisterCallbackHelper(Solver);
 				Helper->TriggerRewindFunc = [&Floor, &bHasResimmed](int32 PhysicsStep) -> int32
 				{
-					if(!bHasResimmed && Floor)
-				{
+					if (!bHasResimmed && Floor)
+					{
 						bHasResimmed = true;
 						return 0;
 					}
@@ -556,7 +570,6 @@ namespace ChaosTest {
 								RewindData->SpawnProxyIfNeeded(*Floor);
 							}
 						}
-
 
 						if (!bHasResimmed || Time < 4.5)
 						{
@@ -612,7 +625,6 @@ namespace ChaosTest {
 				FRewindCallbackTestHelper* Helper = RegisterCallbackHelper(Solver);
 				Helper->TriggerRewindFunc = [&SpawnedProxy, &SpawnedProxyNoCorrection, &bHasResimmed](int32 PhysicsStep) -> int32
 				{
-					
 					if(!bHasResimmed && SpawnedProxy)
 					{
 						bHasResimmed = true;
@@ -632,7 +644,6 @@ namespace ChaosTest {
 						{
 							RewindData->SpawnProxyIfNeeded(*SpawnedProxy);
 							SpawnedProxy->GetPhysicsThreadAPI()->SetX(FVec3(500, 0, 100.0));
-							
 						}
 					}
 
@@ -664,10 +675,8 @@ namespace ChaosTest {
 				{
 					TickSolverHelper(Solver);
 
-					//spawn floor way late to ensure no collision on first run
 					if (Step == 12)
 					{
-
 						// Make particles. E.g:
 						//	we just found out from the server these were spawned and these are the latest positions replicated from the server.
 						//	but actually these positions are the server positions from frame 10. Lets see if we can correct this.
@@ -694,8 +703,6 @@ namespace ChaosTest {
 							Solver->RegisterObject(SpawnedProxyNoCorrection);
 							ChaosTest::SetParticleSimDataToCollide({ SpawnedProxyNoCorrection->GetParticle_LowLevel() });
 						}
-						
-
 					}
 				}
 			});
@@ -1473,24 +1480,24 @@ namespace ChaosTest {
 
 						for (int32 Step = 0; Step < PhysicsStep; ++Step)
 						{
-							if (Optimization != 2) // Optimization 2 does not cache data in PrePushData so no need to check that phase
 							{
 								//Before push no force or torque at all
-								FGeometryParticleState PrePushState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, FFrameAndPhase::EParticleHistoryPhase::PrePushData);
+								FGeometryParticleState PrePushState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, Chaos::FFrameAndPhase::PrePushData);
 								EXPECT_EQ(PrePushState.Acceleration()[2], 0);
 								EXPECT_EQ(PrePushState.AngularAcceleration()[2], 0);
 							}
 
+							if (Optimization != 2) // Optimization 2 does not cache data in PostPushState so no need to check that phase
 							{
 								//After push (but before callback) only see GT force, and no torque
-								FGeometryParticleState PostPushState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, FFrameAndPhase::EParticleHistoryPhase::PostPushData);
+								FGeometryParticleState PostPushState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, Chaos::FFrameAndPhase::PostPushData);
 								EXPECT_EQ(PostPushState.Acceleration()[2], 1);	//GT always sets force of 1
 								EXPECT_EQ(PostPushState.AngularAcceleration()[2], 0);	//GT never sets torque
 							}
 
 							if (Optimization != 2) // Optimization 2 does not cache data in PostCallbacks so no need to check that phase
 							{
-							FGeometryParticleState State = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, FFrameAndPhase::EParticleHistoryPhase::PostCallbacks);
+							FGeometryParticleState State = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, Chaos::FFrameAndPhase::PostCallbacks);
 								if (Step == 3)
 								{
 									EXPECT_EQ(State.Acceleration()[2], 11);	//1 from GT + 10 from callback
@@ -1521,13 +1528,15 @@ namespace ChaosTest {
 	{
 		TRewindHelper::TestDynamicSphere([](auto* Solver, FReal SimDt, int32 Optimization, auto Proxy, auto Sphere)
 		{
-				auto& Particle = Proxy->GetGameThreadAPI();
+			auto& Particle = Proxy->GetGameThreadAPI();
+			Particle.SetGravityEnabled(false);
+
 			const int32 LastGameStep = 20;
 
 			for (int Step = 0; Step <= LastGameStep; ++Step)
 			{
 				//sim-writable property that changes every step
-					Particle.AddForce(FVec3(0, 0, Step + 1));
+				Particle.AddForce(FVec3(0, 0, Step + 1));
 				TickSolverHelper(Solver);
 			}
 
@@ -1535,10 +1544,15 @@ namespace ChaosTest {
 
 			//check state at every step except latest
 			const int32 LastSimStep = LastGameStep / SimDt;
+			FReal ExpectedX = 0;
+			FReal ExpectedVelocity = 0;
+			FReal PreviousForce = 0;
+
 			for (int Step = 0; Step < LastSimStep - 1; ++Step)
 			{
 				const auto ParticleState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step);
 				FReal ExpectedForce = Step + 1;
+
 				if (SimDt < 1)
 				{
 					//each sub-step gets a constant force applied
@@ -1550,7 +1564,23 @@ namespace ChaosTest {
 					//where step is game step: so really it's step * 4
 					ExpectedForce = Step * 4 + 2.5;
 				}
-				EXPECT_EQ(ParticleState.Acceleration()[2], ExpectedForce);
+
+				ExpectedVelocity += PreviousForce * SimDt;
+				ExpectedX += ExpectedVelocity * SimDt;
+
+				EXPECT_EQ(ParticleState.GetV()[2], ExpectedVelocity);
+				EXPECT_EQ(ParticleState.GetX()[2], ExpectedX);
+
+				/** With Optimization 2 we only cache PrePushData where Acceleration is always 0. Calling GetPastStateAtFrame for PostPushData will return next frames PrePushData since it's the next available data */
+				if (Optimization == 2)
+				{
+					EXPECT_EQ(ParticleState.Acceleration()[2], 0);
+				}
+				else
+				{
+					EXPECT_EQ(ParticleState.Acceleration()[2], ExpectedForce);
+				}
+				PreviousForce = ExpectedForce;
 			}
 		});
 	}
@@ -1559,7 +1589,8 @@ namespace ChaosTest {
 	{
 		TRewindHelper::TestDynamicSphere([](auto* Solver, FReal SimDt, int32 Optimization, auto Proxy, auto Sphere)
 		{
-				auto& Particle = Proxy->GetGameThreadAPI();
+			auto& Particle = Proxy->GetGameThreadAPI();
+			Particle.SetGravityEnabled(false);
 			const int32 LastGameStep = 20;
 
 			for (int Step = 0; Step <= LastGameStep; ++Step)
@@ -1567,39 +1598,54 @@ namespace ChaosTest {
 				//sim-writable property that changes infrequently and not at beginning
 				if (Step == 3)
 				{
-						Particle.AddForce(FVec3(0, 0, Step));
+					Particle.AddForce(FVec3(0, 0, Step));
 				}
 
 				if (Step == 5)
 				{
-						Particle.AddForce(FVec3(0, 0, Step));
+					Particle.AddForce(FVec3(0, 0, Step));
 				}
 
 				TickSolverHelper(Solver);
 			}
 
 			const FRewindData* RewindData = Solver->GetRewindData();
+			FReal ExpectedX = 0;
+			FReal ExpectedVelocity = 0;
+			FReal PreviousForce = 0;
 
 			//check state at every step except latest
 			const int32 LastSimStep = LastGameStep / SimDt;
 			for (int Step = 0; Step < LastSimStep - 1; ++Step)
 			{
-				const auto ParticleState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step);
+				const float SimTime = Step * SimDt;
 
+				const auto ParticleState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, (Optimization == 2 ? Chaos::FFrameAndPhase::PrePushData : Chaos::FFrameAndPhase::PostPushData));
+
+				FReal ExpectedForce = 0;
+
+				ExpectedVelocity += PreviousForce * SimDt;
+				ExpectedX += ExpectedVelocity * SimDt;
+
+				EXPECT_EQ(ParticleState.GetV()[2], ExpectedVelocity);
+				EXPECT_EQ(ParticleState.GetX()[2], ExpectedX);
+
+				/** With Optimization 2 we only cache PrePushData where Acceleration is always 0. */
 				if (SimDt <= 1)
 				{
-					const float SimTime = Step * SimDt;
 					if (SimTime >= 3 && SimTime < 4)
 					{
-						EXPECT_EQ(ParticleState.Acceleration()[2], 3);
+						ExpectedForce = 3;
+						EXPECT_EQ(ParticleState.Acceleration()[2], (Optimization == 2) ? 0.0f : ExpectedForce);
 					}
 					else if (SimTime >= 5 && SimTime < 6)
 					{
-						EXPECT_EQ(ParticleState.Acceleration()[2], 5);
+						ExpectedForce = 5;
+						EXPECT_EQ(ParticleState.Acceleration()[2], (Optimization == 2) ? 0.0f : ExpectedForce);
 					}
 					else
 					{
-						EXPECT_EQ(ParticleState.Acceleration()[2], 0);
+						EXPECT_EQ(ParticleState.Acceleration()[2], (Optimization == 2) ? 0.0f : ExpectedForce);
 					}
 				}
 				else
@@ -1607,18 +1653,20 @@ namespace ChaosTest {
 					//we get an average
 					if (Step == 0)
 					{
-						EXPECT_EQ(ParticleState.Acceleration()[2], 3 / 4.f);
+						ExpectedForce = 3 / 4.f;
+						EXPECT_EQ(ParticleState.Acceleration()[2], (Optimization == 2) ? 0.0f : ExpectedForce);
 					}
 					else if (Step == 1)
 					{
-						EXPECT_EQ(ParticleState.Acceleration()[2], 5 / 4.f);
+						ExpectedForce = 5 / 4.f;
+						EXPECT_EQ(ParticleState.Acceleration()[2], (Optimization == 2) ? 0.0f : ExpectedForce);
 					}
 					else
 					{
-						EXPECT_EQ(ParticleState.Acceleration()[2], 0);
+						EXPECT_EQ(ParticleState.Acceleration()[2], (Optimization == 2) ? 0.0f : ExpectedForce);
 					}
 				}
-
+				PreviousForce = ExpectedForce;
 			}
 		});
 	}
@@ -1660,7 +1708,9 @@ namespace ChaosTest {
 			const int32 LastSimStep = LastGameStep / SimDt;
 			for (int Step = 0; Step < LastSimStep - 1; ++Step)
 			{
-				const auto ParticleState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step);
+				/** Grab the cached data from the beginning of the next frame. When the particle is set by GT data we cache the pre-GT state in the RewindData's PrePushData phase,
+				* the dirty GT data is separately cached as marshaled PushData and the result of the GT being applied will be cached in the next frames PrePushData. */
+				const auto ParticleState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step + 1, Chaos::FFrameAndPhase::PrePushData);
 				if (SimDt <= 1)
 				{
 					const float SimTime = Step * SimDt;
@@ -1693,19 +1743,19 @@ namespace ChaosTest {
 	{
 		TRewindHelper::TestDynamicSphere([](auto* Solver, FReal SimDt, int32 Optimization, auto Proxy, auto Sphere)
 		{
-				auto& Particle = Proxy->GetGameThreadAPI();
-				Solver->GetEvolution()->GetGravityForces().SetAcceleration(FVec3(0, 0, -1), 0);
-				Particle.SetGravityEnabled(true);
-				Particle.SetX(FVec3(0, 0, 100));
+			auto& Particle = Proxy->GetGameThreadAPI();
+			Solver->GetEvolution()->GetGravityForces().SetAcceleration(FVec3(0, 0, -1), 0);
+			Particle.SetGravityEnabled(true);
+			Particle.SetX(FVec3(0, 0, 100));
 
 			const int32 LastGameStep = 20;
-				for (int Step = 0; Step <= LastGameStep; ++Step)
+			for (int Step = 0; Step <= LastGameStep; ++Step)
 			{
 				//teleport from GT
-					if (Step == 5)
+				if (Step == 5)
 				{
-						Particle.SetX(FVec3(0, 0, 10));
-						Particle.SetV(FVec3(0, 0, 0));
+					Particle.SetX(FVec3(0, 0, 10));
+					Particle.SetV(FVec3(0, 0, 0));
 				}
 
 				TickSolverHelper(Solver);
@@ -1720,19 +1770,37 @@ namespace ChaosTest {
 
 			for (int Step = 0; Step < LastSimStep - 1; ++Step)
 			{
-				const auto ParticleState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step);
+				const auto ParticleState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, (Optimization == 2 ? Chaos::FFrameAndPhase::PrePushData : Chaos::FFrameAndPhase::PostPushData));
 
 				const FReal SimStart = SimDt * Step;
 				const FReal SimEnd = SimDt * (Step + 1);
-					if (SimStart <= 5 && SimEnd > 5)
+
+				if (Optimization == 2)
 				{
-					ExpectedVZ = 0;
-					ExpectedXZ = 10;
+					/* Teleport was made on GT and is cached in PushData when Optimization 2 is enabled so we will have the first RewindData cached on the next physics frame after the teleport
+					* Track expected V and X from the next frame by adding SimDt to the teleport frame and then step the expected V and X once*/
+					if (SimStart <= (5 + SimDt) && SimEnd > (5 + SimDt))
+					{
+						ExpectedVZ = 0;
+						ExpectedXZ = 10;
+
+						ExpectedVZ -= SimDt;
+						ExpectedXZ += ExpectedVZ * SimDt;
+					}
+				}
+				else
+				{
+					if (SimStart <= 5 && SimEnd > 5)
+					{
+						ExpectedVZ = 0;
+						ExpectedXZ = 10;
+					}
 				}
 
 				EXPECT_NEAR(ParticleState.GetX()[2], ExpectedXZ, 1e-4);
 				EXPECT_NEAR(ParticleState.GetV()[2], ExpectedVZ, 1e-4);
 
+				// Step expected V and X once
 				ExpectedVZ -= SimDt;
 				ExpectedXZ += ExpectedVZ * SimDt;
 			}
@@ -2353,7 +2421,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, RewindTest_NumDirty)
 	{
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
@@ -2364,7 +2432,7 @@ namespace ChaosTest {
 			InitSolverSettings(Solver);
 
 			//note: this 5 is just a suggestion, there could be more frames saved than that
-			Solver->EnableRewindCapture(5, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 5, Optimization);
 
 			// Make particles
 			auto Proxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -2418,7 +2486,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, RewindTest_Resim)
 	{
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
@@ -2430,7 +2498,7 @@ namespace ChaosTest {
 
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(5, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 5, Optimization);
 
 			// Make particles
 			auto Proxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -2572,7 +2640,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, RewindTest_ResimDesyncAfterMissingTeleport)
 	{
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
@@ -2582,7 +2650,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(7, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 7, Optimization);
 
 			// Make particles
 			auto Proxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -2669,7 +2737,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, RewindTest_ResimDesyncAfterChangingMass)
 	{
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
@@ -2679,7 +2747,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(7, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 7, Optimization);
 
 			FReal CurMass = 1.0;
 			int32 LastStep = 11;
@@ -2760,7 +2828,7 @@ namespace ChaosTest {
 	{
 #if REWIND_DESYNC
 
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			//We want to detect when sim results change
 			//Detecting output of position and velocity is expensive and hard to track
@@ -2774,7 +2842,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(7, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 7, Optimization);
 
 			// Make particles
 
@@ -2862,7 +2930,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, DISABLED_RewindTest_ResimDesyncFromChangeForce)
 	{
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
@@ -2872,7 +2940,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(7, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 7, Optimization);
 
 			// Make particles
 			auto Proxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -2955,7 +3023,7 @@ namespace ChaosTest {
 	GTEST_TEST(AllTraits, RewindTest_ResimAsFollower)
 	{
 #if REWIND_DESYNC
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -100), FVec3(100, 100, 0)));
@@ -2966,7 +3034,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(7, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 7, Optimization);
 
 			// Make particles
 			auto DynamicProxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -3046,7 +3114,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, DISABLED_RewindTest_FullResimFallSeeCollisionCorrection)
 	{
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -100), FVec3(100, 100, 0)));
@@ -3057,7 +3125,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(100, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 100, Optimization);
 
 			// Make particles
 			auto DynamicProxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -3140,7 +3208,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, DISABLED_RewindTest_ResimAsFollowerFallIgnoreCollision)
 	{
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -100), FVec3(100, 100, 0)));
@@ -3151,7 +3219,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(100, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 100, Optimization);
 
 			// Make particles
 			auto DynamicProxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -3231,7 +3299,7 @@ namespace ChaosTest {
 	GTEST_TEST(AllTraits, RewindTest_ResimAsFollowerWithForces)
 	{
 #if REWIND_DESYNC
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-10, -10, -10), FVec3(10, 10, 10)));
 
@@ -3241,7 +3309,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(7, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 7, Optimization);
 
 			// Make particles
 			auto FullSimProxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -3311,7 +3379,7 @@ namespace ChaosTest {
 	GTEST_TEST(AllTraits, RewindTest_ResimAsFollowerWokenUp)
 	{
 #if REWIND_DESYNC
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-10, -10, -10), FVec3(10, 10, 10)));
 
@@ -3321,7 +3389,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(7, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 7, Optimization);
 
 			// Make particles
 			auto ImpulsedObjProxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -3401,7 +3469,7 @@ namespace ChaosTest {
 	GTEST_TEST(AllTraits, RewindTest_ResimAsFollowerWokenUpNoHistory)
 	{
 #if REWIND_DESYNC
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-10, -10, -10), FVec3(10, 10, 10)));
 
@@ -3411,7 +3479,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(7, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 7, Optimization);
 
 			// Make particles
 			auto ImpulsedObjProxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -3491,7 +3559,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, DISABLED_RewindTest_DesyncSimOutOfCollision)
 	{
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -100), FVec3(100, 100, 0)));
@@ -3502,7 +3570,7 @@ namespace ChaosTest {
 			auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
 			InitSolverSettings(Solver);
 
-			Solver->EnableRewindCapture(100, !!Optimization);
+			EnableRewindCaptureHelper(Solver, 100, Optimization);
 
 			// Make particles
 			auto DynamicProxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -3833,12 +3901,12 @@ namespace ChaosTest {
 	{
 		//TODO: disabled because at the moment GC particles are always marked as dirty - this messes up with transient dirty during rewind
 		//Should probably rethink why GC has its own dirty view
-		for (int Optimization = 0; Optimization < 2; ++Optimization)
+		for (int Optimization = 0; Optimization < 3; ++Optimization)
 		{
 			FGeometryCollectionWrapper* Collection = TNewSimulationObject<GeometryType::GeometryCollectionWithSingleRigid>::Init()->As<FGeometryCollectionWrapper>();
 
 			FFramework UnitTest;
-			UnitTest.Solver->EnableRewindCapture(100, !!Optimization);
+			EnableRewindCaptureHelper(UnitTest.Solver, 100, Optimization);
 			UnitTest.AddSimulationObject(Collection);
 			UnitTest.Initialize();
 

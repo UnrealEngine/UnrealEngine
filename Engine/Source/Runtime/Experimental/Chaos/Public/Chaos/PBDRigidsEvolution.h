@@ -275,6 +275,7 @@ public:
 	typedef TFunction<void(const TParticleView<FPBDRigidParticles>&, const FReal)> FUpdatePositionRule;
 	typedef TFunction<void(FPBDRigidParticles&, const FReal, const FReal, const int32)> FKinematicUpdateRule;
 	typedef TFunction<void(TParticleView<FPBDRigidParticles>&)> FCaptureRewindRule;
+	typedef TFunction<void(TParticleView<FPBDRigidParticles>&)> FCaptureRewindKinematicTargetRule;
 
 	CHAOS_API FPBDRigidsEvolutionBase(FPBDRigidsSOAs& InParticles, THandleArray<FChaosPhysicsMaterial>& InSolverPhysicsMaterials, bool InIsSingleThreaded = false);
 	CHAOS_API virtual ~FPBDRigidsEvolutionBase();
@@ -332,7 +333,8 @@ public:
 	void AddForceFunction(FForceRule ForceFunction) { ForceRules.Add(ForceFunction); }
 	void AddImpulseFunction(FForceRule ImpulseFunction) { ImpulseRules.Add(ImpulseFunction); }
 	void SetParticleUpdatePositionFunction(FUpdatePositionRule ParticleUpdate) { ParticleUpdatePosition = ParticleUpdate; }
-	void SetCaptureRewindDataFunction(FCaptureRewindRule Rule){ CaptureRewindData = Rule; }
+	void SetCaptureRewindDataFunction(FCaptureRewindRule Rule) { CaptureRewindData = Rule; }
+	void SetCaptureRewindKinematicTargetFunction(FCaptureRewindKinematicTargetRule Rule) { CaptureRewindKinematicTarget = Rule; }
 
 	TGeometryParticleHandles<FReal, 3>& GetParticleHandles() { return Particles.GetParticleHandles(); }
 	const TGeometryParticleHandles<FReal, 3>& GetParticleHandles() const { return Particles.GetParticleHandles(); }
@@ -914,6 +916,7 @@ protected:
 	FUpdatePositionRule ParticleUpdatePosition;
 	FKinematicUpdateRule KinematicUpdate;
 	FCaptureRewindRule CaptureRewindData;
+	FCaptureRewindKinematicTargetRule CaptureRewindKinematicTarget;
 	TArray<FPBDConstraintContainer*> ConstraintContainers;
 	Private::FPBDIslandManager IslandManager;
 	Private::FPBDIslandGroupManager IslandGroupManager;

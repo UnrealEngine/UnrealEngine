@@ -1219,15 +1219,10 @@ namespace Chaos
 		//todo: do we need this?
 		//MarshallingManager.Reset();
 
-		if (bUseCollisionResimCache)
+		if (GetRewindData())
 		{
-			EnableRewindCapture(true);
+			EnableRewindCapture(GetRewindData()->Capacity(), GetUseCollisionResimCache());
 		}
-
-		MEvolution->SetCaptureRewindDataFunction([this](const TParticleView<TPBDRigidParticles<FReal,3>>& ActiveParticles)
-		{
-			FinalizeRewindData(ActiveParticles);
-		});
 
 		FEventDefaults::RegisterSystemEvents(*GetEventManager());
 	}
@@ -1981,12 +1976,12 @@ namespace Chaos
 			}
 		}
 
-		ProcessSinglePushedData_Internal(PushData);
-
 		if (FRewindData* RewindData = GetRewindData())
 		{
-			RewindData->CacheCurrentDirtyData(FFrameAndPhase::PostPushData);
+			RewindData->CacheCurrentDirtyData(FFrameAndPhase::PrePushData);
 		}
+
+		ProcessSinglePushedData_Internal(PushData);
 
 		//run any commands passed in. These don't generate outputs and are a one off so just do them here
 		//note: commands run before sim callbacks. This is important for sub-stepping since we want each sub-step to have a consistent view
@@ -2875,24 +2870,6 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		
 		QueryMaterials_External = SimMaterials;
 		QueryMaterialMasks_External = SimMaterialMasks;
-	}
-
-
-	void FPBDRigidsSolver::FinalizeRewindData(const TParticleView<TPBDRigidParticles<FReal,3>>& DirtyParticles)
-	{
-		using namespace Chaos;
-
-		//Simulated objects must have their properties captured for rewind
-		if(MRewindData && DirtyParticles.Num())
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(RecordRewindData);
-			
-			int32 DataIdx = 0;
-			for(TPBDRigidParticleHandleImp<FReal,3,false>& DirtyParticle : DirtyParticles)
-			{
-				MRewindData->PushPTDirtyData(*DirtyParticle.Handle(), DataIdx++);
-			}
-		}
 	}
 
 	void FPBDRigidsSolver::UpdateExternalAccelerationStructure_External(ISpatialAccelerationCollection<FAccelerationStructureHandle,FReal,3>*& ExternalStructure)

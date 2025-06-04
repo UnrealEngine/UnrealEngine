@@ -441,11 +441,11 @@ struct FFrameAndPhase
 	{
 		//The particle state before PushData, server state update, or any sim callbacks are processed 
 		//This is the results of the previous frame before any GT modifications are made in this frame
+		//This is what the server state should be compared against
+		//This is what we rewind to before a resim
 		PrePushData = 0,
 
 		//The particle state after PushData is applied, but before any server state is applied
-		//This is what the server state should be compared against
-		//This is what we rewind to before a resim
 		PostPushData,
 
 		//The particle state after sim callbacks are applied.
@@ -1175,13 +1175,16 @@ struct FGeometryParticleStateBase
 		PreCorrectionXR.SetR(Particle.GetR());
 	}
 
+	/** Setting bNoEntryIsHead = false in TParticlePropertyBuffer allows us to not cache the data each frame and it will only return entries for a specific frame when fetched 
+	* For example, we don't need to cache a kinematic target that is set to None, instead we only cache when it's not set to None and if we don't have an entry for a specific frame we can expect it to be a None kinematic target.
+	* Note that bNoEntryIsHead = true (which is default) will return the latest cached entry closest to the requested frame and phase without returning an earlier entry. */
 	TParticlePropertyBuffer<FParticlePositionRotation,EChaosProperty::XR> ParticlePositionRotation;
 	TParticlePropertyBuffer<FParticleNonFrequentData,EChaosProperty::NonFrequentData> NonFrequentData;
 	TParticlePropertyBuffer<FParticleVelocities,EChaosProperty::Velocities> Velocities;
 	TParticlePropertyBuffer<FParticleDynamics,EChaosProperty::Dynamics, /*bNoEntryIsHead=*/false> Dynamics;
 	TParticlePropertyBuffer<FParticleDynamicMisc,EChaosProperty::DynamicMisc> DynamicsMisc;
 	TParticlePropertyBuffer<FParticleMassProps,EChaosProperty::MassProps> MassProps;
-	TParticlePropertyBuffer<FKinematicTarget, EChaosProperty::KinematicTarget> KinematicTarget;
+	TParticlePropertyBuffer<FKinematicTarget, EChaosProperty::KinematicTarget, /*bNoEntryIsHead=*/false> KinematicTarget;
 
 	TParticlePropertyBuffer<FParticlePositionRotation, EChaosProperty::XR, /*bNoEntryIsHead=*/false> TargetPositions;
 	TParticlePropertyBuffer<FParticleVelocities, EChaosProperty::Velocities, /*bNoEntryIsHead=*/false> TargetVelocities;
@@ -1540,6 +1543,8 @@ public:
 		bRewindDataOptimization = InRewindDataOptimization;
 		LatestTargetFrame = 0;
 		Managers = TCircularBuffer<FFrameManagerInfo>(NumFrames + 1);
+
+		RegisterEvolutionCallbacks();
 	}
 
 	void Init(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCurrentFrame)
@@ -1549,8 +1554,14 @@ public:
 		LatestFrame = InCurrentFrame;
 		LatestTargetFrame = 0;
 		Managers = TCircularBuffer<FFrameManagerInfo>(NumFrames + 1);
+
+		RegisterEvolutionCallbacks();
 	}
 
+private:
+	void RegisterEvolutionCallbacks();
+
+public: 
 	int32 Capacity() const { return Managers.Capacity(); }
 	int32 CurrentFrame() const { return CurFrame; }
 	int32 GetLatestFrame() const { return LatestFrame; }
@@ -1693,10 +1704,6 @@ public:
 	/** Call this to mark specific joint as dirty and cache its current data, expected to be called at the start of OnPreSimulate_Internal, it caches data in FFrameAndPhase::PostPushData */
 	void CHAOS_API MarkDirtyJointFromPT(FPBDJointConstraintHandle& Handle);
 
-	/** Caches data for all particles and joints marked dirty in RewindData 
-	* @param CurrentPhase Data gets cached under this phase for the current frame, be sure to call this from the corresponding phase during physics */
-	void CacheCurrentDirtyData(FFrameAndPhase::EParticleHistoryPhase CurrentPhase);
-
 	void CHAOS_API SpawnProxyIfNeeded(FSingleParticlePhysicsProxy& Proxy);
 
 	/** Add input history to the rewind data for future use while resimulating */
@@ -1814,6 +1821,27 @@ private:
 
 	void CHAOS_API AdvanceFrameImp(IResimCacheBase* ResimCache);
 
+	/** Called post-solve from the evolution with all particles that are dirty after solving physics. Note: Before PQ are applied to XR */
+	void ProcessDirtyPTParticles(const TParticleView<TPBDRigidParticles<FReal, 3>>& DirtyPTParticles);
+
+	/** Called during integration just before KinematicTargets are processed with all active kinematic particles */
+	void ProcessDirtyKinematicTargets(const TParticleView<TPBDRigidParticles<FReal, 3>>& ActiveKinematicParticles);
+
+	/** Called during integration just before KinematicTargets are processed */
+	void CacheKinematicTarget(TPBDRigidParticleHandle<FReal, 3>& Rigid);
+
+	/** Called to cache a particles current state into a specified phase of the current frame
+	* @param bDirty will mark the particle as dirty in the rewind history which will continue to cache it for FRewindData::Capacity() amount of frames */
+	void CacheDirtyParticleData(FGeometryParticleHandle* Geometry, const FFrameAndPhase::EParticleHistoryPhase& CurrentPhase, const bool& bDirty);
+
+	/** Called to cache a joints current state into a specified phase of the current frame
+	* @param bDirty will mark the joint as dirty in the rewind history which will continue to cache it for FRewindData::Capacity() amount of frames */
+	void CacheDirtyJointData(FPBDJointConstraintHandle* Joint, const FFrameAndPhase::EParticleHistoryPhase& CurrentPhase, const bool& bDirty);
+
+	/** Caches data for all particles and joints marked dirty in RewindData
+	* @param CurrentPhase Data gets cached under this phase for the current frame, be sure to call this from the corresponding phase during physics */
+	void CacheCurrentDirtyData(const FFrameAndPhase::EParticleHistoryPhase& CurrentPhase);
+
 	struct FFrameManagerInfo
 	{
 		TUniquePtr<IResimCacheBase> ExternalResimCache;
@@ -1871,6 +1899,7 @@ private:
 
 		TObj* GetObjectPtr() const { return ObjPtr; }
 
+		UE_DEPRECATED(5.7, "Deprecated, Use GetHistory() and MarkDirty() individually instead")
 		THistoryType& AddFrame(const int32 Frame)
 		{
 			LastDirtyFrame = Frame;
@@ -1882,7 +1911,7 @@ private:
 			History.ClearEntryAndFuture(FrameAndPhase);
 		}
 
-		const THistoryType& GetHistory() const	//For non-const access use AddFrame
+		const THistoryType& GetHistory() const
 		{
 			return History;
 		}
@@ -1890,6 +1919,11 @@ private:
 		THistoryType& GetHistory()
 		{
 			return History;
+		}
+
+		void MarkDirty(const int32 Frame)
+		{
+			LastDirtyFrame = Frame;
 		}
 	};
 

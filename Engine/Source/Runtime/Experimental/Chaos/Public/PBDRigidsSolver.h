@@ -296,7 +296,8 @@ namespace Chaos
 		UE_DEPRECATED(5.5, "Deprecated, use GetUseCollisionResimCache() instead")
 		bool RewindUsesCollisionResimCache() const { return GetUseCollisionResimCache(); }
 
-		CHAOS_API void FinalizeRewindData(const TParticleView<FPBDRigidParticles>& DirtyParticles);
+		UE_DEPRECATED(5.7, "Deprecated, This functionality is now handled by FRewindData::ProcessDirtyPTParticles")
+		CHAOS_API void FinalizeRewindData(const TParticleView<FPBDRigidParticles>& DirtyParticles) { };
 
 		FPerSolverFieldSystem& GetPerSolverField() { return *PerSolverField; }
 		const FPerSolverFieldSystem& GetPerSolverField() const { return *PerSolverField; }

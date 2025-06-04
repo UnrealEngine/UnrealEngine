@@ -537,6 +537,11 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 	}
 
 	{
+		if (CaptureRewindKinematicTarget)
+		{
+			CaptureRewindKinematicTarget(Particles.GetActiveMovingKinematicParticlesView());
+		}
+
 		SCOPE_CYCLE_COUNTER(STAT_Evolution_KinematicTargets);
 		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_KinematicTargets);
 		ApplyKinematicTargets(Dt, SubStepInfo.PseudoFraction);
@@ -746,7 +751,7 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 
 	Clustering.AdvanceClustering(Dt, GetCollisionConstraints());
 
-	if(CaptureRewindData)
+	if (CaptureRewindData)
 	{
 		CaptureRewindData(Particles.GetDirtyParticlesView());
 	}
