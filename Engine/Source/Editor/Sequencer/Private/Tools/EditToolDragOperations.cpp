@@ -291,13 +291,14 @@ void FResizeSection::OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMous
 	FFrameNumber DeltaTime = (VirtualTrackArea.PixelToFrame(LocalMousePos.X) - MouseDownTime).RoundToFrame();
 
 	// Snapping
+	const bool bSnapEnabled = (Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown());
 	const bool bSnapToInterval = Settings->GetForceWholeFrames();
-	const bool bSnapToLikeTypes = ((Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown()) && Settings->GetSnapSectionTimesToElements());
+	const bool bSnapToLikeTypes = bSnapEnabled && Settings->GetSnapSectionTimesToElements();
 	
 	SnapField.GetValue().SetSnapToInterval(bSnapToInterval);
 	SnapField.GetValue().SetSnapToLikeTypes(bSnapToLikeTypes);
 
-	if (bSnapToInterval || bSnapToLikeTypes)
+	if (bSnapEnabled || bSnapToInterval)
 	{
 		TArray<FFrameTime> SectionTimes;
 		for (UMovieSceneSection* Section : Sections)
@@ -621,13 +622,14 @@ void FManipulateSectionEasing::OnDrag(const FPointerEvent& MouseEvent, FVector2D
 	}
 
 	// Snapping
+	const bool bSnapEnabled = Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown();
 	const bool bSnapToInterval = Settings->GetForceWholeFrames();
-	const bool bSnapToLikeTypes = ((Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown()) && Settings->GetSnapSectionTimesToElements());
+	const bool bSnapToLikeTypes = bSnapEnabled && Settings->GetSnapSectionTimesToElements();
 
 	SnapField.GetValue().SetSnapToInterval(bSnapToInterval);
 	SnapField.GetValue().SetSnapToLikeTypes(bSnapToLikeTypes);
 
-	if (bSnapToInterval || bSnapToLikeTypes)
+	if (bSnapEnabled || bSnapToInterval)
 	{
 		TArray<FFrameTime> SnapTimes;
 		if (bEaseIn)
@@ -833,14 +835,15 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	TArray<FFrameTime> ValidSnapMarkers;
 
 	// If they have both keys and settings selected then we snap to the interval if either one of them is enabled, otherwise respect the individual setting.
-	const bool bSnapToInterval = Settings->GetForceWholeFrames() && (KeysAsArray.Num() > 0 || Sections.Num());
-	const bool bSnapToLikeTypes = (Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown()) && ( (KeysAsArray.Num() > 0 && Settings->GetSnapKeyTimesToElements()) || (Sections.Num() > 0 && Settings->GetSnapSectionTimesToElements()) );
+	const bool bSnapEnabled = (Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown());
+	const bool bSnapToInterval = (Settings->GetForceWholeFrames() && (KeysAsArray.Num() > 0 || Sections.Num()));
+	const bool bSnapToLikeTypes = bSnapEnabled && ((KeysAsArray.Num() > 0 && Settings->GetSnapKeyTimesToElements()) || (Sections.Num() > 0 && Settings->GetSnapSectionTimesToElements()));
 
 	SnapField.GetValue().SetSnapToInterval(bSnapToInterval);
 	SnapField.GetValue().SetSnapToLikeTypes(bSnapToLikeTypes);
 
 	// RelativeSnapOffsets contains both our sections and our keys, and we add them all as potential things that can snap to stuff.
-	if (bSnapToLikeTypes || bSnapToInterval)
+	if (bSnapEnabled || bSnapToInterval)
 	{
 		ValidSnapMarkers.SetNumUninitialized(RelativeSnapOffsets.Num());
 		for (int32 Index = 0; Index < RelativeSnapOffsets.Num(); ++Index)
@@ -852,7 +855,7 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	// Now we'll try and snap all of these points to the closest valid snap marker (which may be a section or interval)
 	TOptional<FSequencerSnapField::FSnapResult> SnappedTime;
 
-	if (bSnapToLikeTypes || bSnapToInterval)
+	if (bSnapEnabled || bSnapToInterval)
 	{
 		// This may or may not set the SnappedTime depending on if there are any sections within the threshold.
 		SnappedTime = SnapField->Snap(ValidSnapMarkers, SnapThreshold);

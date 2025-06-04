@@ -114,13 +114,10 @@ void FSequencerSnapField::Initialize(const FSequencer& InSequencer, UE::Sequence
 {
 	using namespace UE::Sequencer;
 
-	if (InSequencer.GetSequencerSettings()->GetIsSnapEnabled())
+	TViewModelPtr<IClockExtension> Extension = InSequencer.GetViewModel()->GetRootSequenceModel().ImplicitCast();
+	if (Extension.IsValid() && Extension->SupportsSnapping())
 	{
-		TViewModelPtr<IClockExtension> Extension = InSequencer.GetViewModel()->GetRootSequenceModel().ImplicitCast();
-		if (Extension.IsValid() && Extension->SupportsSnapping() && Extension->ShouldSnapFrameTime())
-		{
-			ClockExtension = Extension;
-		}
+		ClockExtension = Extension;
 	}
 
 	TSharedPtr<SOutlinerView> TreeView = StaticCastSharedRef<SSequencer>(InSequencer.GetSequencerWidget())->GetTreeView();
@@ -301,7 +298,7 @@ TOptional<FSequencerSnapField::FSnapResult> FSequencerSnapField::Snap(const TArr
 			ThisSnap = Snap(Time, FMath::Max(IntervalSnapThreshold, Threshold));
 		}
 
-		if (ClockExtension.IsValid())
+		if (ClockExtension.IsValid() && ClockExtension->ShouldSnapFrameTime())
 		{
 			FFrameNumber ClockSnapTime = ClockExtension->SnapFrameTime(Time).FrameNumber;
 			if (ClockSnapTime != Time)
