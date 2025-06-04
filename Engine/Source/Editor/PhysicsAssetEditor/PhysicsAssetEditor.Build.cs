@@ -41,9 +41,9 @@ public class PhysicsAssetEditor : ModuleRules
 				"ApplicationCore",
 				"EditorStyle",
 				"ToolWidgets",
-				"Chaos"
 			}
         );
+		SetupModulePhysicsSupport(Target);
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {

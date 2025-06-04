@@ -9,7 +9,6 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"Chaos",
 					"Core",
 					"CoreUObject",
 					"DataflowCore",
@@ -20,6 +19,7 @@ namespace UnrealBuildTool.Rules
 					"MeshUtilitiesCommon", // for FDisjointSet
 				}
 				);
+			SetupModulePhysicsSupport(Target);
 		}
 	}
 }

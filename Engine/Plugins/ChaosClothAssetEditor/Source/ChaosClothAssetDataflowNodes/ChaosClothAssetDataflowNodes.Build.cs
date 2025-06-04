@@ -15,11 +15,11 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 			}
 		);
 
+		SetupModulePhysicsSupport(Target);
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"AssetTools",
-				"Chaos",
 				"ChaosCaching",
 				"ChaosCloth",
 				"ChaosClothAsset",

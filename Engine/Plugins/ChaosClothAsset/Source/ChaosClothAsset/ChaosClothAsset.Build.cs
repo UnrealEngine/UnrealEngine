@@ -18,11 +18,6 @@ public class ChaosClothAsset : ModuleRules
 				"RenderCore"
 			}
 		);
-		PublicDependencyModuleNames.AddRange(
-			new string[]
-			{
-				"Chaos"
-			}
-		);
+		SetupModulePhysicsSupport(Target);
 	}
 }

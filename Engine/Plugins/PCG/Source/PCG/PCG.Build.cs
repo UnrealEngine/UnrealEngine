@@ -11,7 +11,6 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"Chaos",
 					"ComputeFramework",
 					"Core",
 					"CoreUObject",
@@ -24,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					"RenderCore",
 					"RHI",
 				});
+			SetupModulePhysicsSupport(Target);
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[]

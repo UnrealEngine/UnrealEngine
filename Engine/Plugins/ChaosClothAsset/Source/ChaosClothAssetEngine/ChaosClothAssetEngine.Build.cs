@@ -26,13 +26,13 @@ public class ChaosClothAssetEngine : ModuleRules
 				"CoreUObject",
 				"RenderCore",
 				"RHI",
-				"Chaos",
 				"ChaosClothAsset",
 				"ChaosCloth",
 				"ChaosCaching",
 				"ClothingSystemRuntimeInterface"
 			}
 		);
+		SetupModulePhysicsSupport(Target);
 
 		if (Target.bBuildEditor || Target.bCompileAgainstEditor)
 		{

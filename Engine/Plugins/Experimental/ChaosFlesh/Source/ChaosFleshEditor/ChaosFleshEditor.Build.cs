@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 				}
 				);
 
+			SetupModulePhysicsSupport(Target);
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -27,7 +28,6 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"AssetRegistry",
 					"AssetTools",
-					"Chaos",
 					"ChaosCaching",
 					"ChaosCachingUSD",
 					"ChaosFlesh",
