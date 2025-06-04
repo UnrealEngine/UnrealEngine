@@ -614,7 +614,10 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	/** Forcibly sets the number of instances of a given tag */
 	FORCEINLINE void SetTagMapCount(const FGameplayTag& Tag, int32 NewCount)
 	{
-		GameplayTagCountContainer.SetTagCount(Tag, NewCount);
+		if (GameplayTagCountContainer.SetTagCount(Tag, NewCount))
+		{
+			OnTagUpdated(Tag, NewCount > 0);
+		}
 	}
 
 	/** Update the number of instances of a given tag and calls callback */
