@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using EpicGames.Horde.Secrets;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace HordeServer.Secrets
@@ -24,19 +26,22 @@ namespace HordeServer.Secrets
 		}
 
 		/// <inheritdoc/>
+		public async Task<ISecretProperty?> ResolveAsync(string value, CancellationToken cancellationToken)
+		{
+			return await _secretCollectionInternal.ResolveAsync(value, _secretsConfig.Value, cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public async Task<ISecretProperty?> ResolveAsync(string value, object config, CancellationToken cancellationToken)
+		{
+			SecretsConfig secretsConfig = config as SecretsConfig ?? throw new InvalidCastException($"{nameof(config)} is not a SecretsConfig");
+			return await _secretCollectionInternal.ResolveAsync(value, secretsConfig, cancellationToken);
+		}
+
+		/// <inheritdoc/>
 		public async Task<ISecret?> GetAsync(SecretId secretId, CancellationToken cancellationToken)
 		{
-			SecretConfig? secretConfig;
-			if (!_secretsConfig.Value.TryGetSecret(secretId, out secretConfig))
-			{
-				return null;
-			}
-
-			// secret provider configs are optional
-			Dictionary<string, SecretProviderConfig>? secretProviderConfigs;
-			_secretsConfig.Value.TryGetSecretProviderConfigs(secretId, out secretProviderConfigs);
-
-			return await _secretCollectionInternal.GetAsync(secretConfig, secretProviderConfigs, cancellationToken);
+			return await _secretCollectionInternal.GetAsync(secretId, _secretsConfig.Value, cancellationToken);
 		}
 	}
 
@@ -57,14 +62,49 @@ namespace HordeServer.Secrets
 			}
 		}
 
+		class SecretProperty : ISecretProperty
+		{
+			public SecretId Id { get; }
+			public string Name { get; }
+			public string Value { get; }
+
+			public SecretProperty(SecretId id, string name, string value)
+			{
+				Id = id;
+				Name = name;
+				Value = value;
+			}
+		}
+
 		readonly Dictionary<string, ISecretProvider> _providers;
+		readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public SecretCollectionInternal(IEnumerable<ISecretProvider> providers)
+		public SecretCollectionInternal(IEnumerable<ISecretProvider> providers, ILogger<SecretCollectionInternal> logger)
 		{
 			_providers = providers.ToDictionary(x => x.Name, x => x);
+			_logger = logger;
+		}
+
+		/// <summary>
+		/// Resolve a secret to concrete values
+		/// </summary>
+		/// <param name="secretId">The secret to resolve</param>
+		/// <param name="secretsConfig">Configuration for the secret</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public async Task<ISecret?> GetAsync(SecretId secretId, SecretsConfig secretsConfig, CancellationToken cancellationToken)
+		{
+			if (!secretsConfig.TryGetSecret(secretId, out SecretConfig? secretConfig))
+			{
+				return null;
+			}
+
+			// secret provider configs are optional
+			secretsConfig.TryGetSecretProviderConfigs(secretId, out Dictionary<string, SecretProviderConfig>? secretProviderConfigs);
+
+			return await GetAsync(secretConfig, secretProviderConfigs, cancellationToken);
 		}
 
 		/// <summary>
@@ -123,6 +163,50 @@ namespace HordeServer.Secrets
 			}
 
 			return new Secret(config.Id, data);
+		}
+
+		/// <summary>
+		/// Resolves a string to a property of a secret
+		/// </summary>
+		/// <param name="value">A string that contains a secret ID and property name</param>
+		/// <param name="secretsConfig">Configuration for the secret</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public async Task<ISecretProperty?> ResolveAsync(string value, SecretsConfig secretsConfig, CancellationToken cancellationToken)
+		{
+			if (String.IsNullOrEmpty(value))
+			{
+				return null;
+			}
+
+			Match match = Regex.Match(value, @"^horde:secret:(?<SecretId>[^\.]+)\.(?<PropertyName>[^\.]+)?$");
+			if (!match.Success)
+			{
+				return null;
+			}
+
+			SecretId secretId = new(match.Groups["SecretId"].Value);
+			ISecret? secret = null;
+			try
+			{
+				secret = await GetAsync(secretId, secretsConfig, cancellationToken);
+			}
+			catch (Exception e)
+			{
+				_logger.LogError(e, "Unable to resolve the string '{Value}'. The string was not recognized as a valid secret. Check the configuration of the secrets config: '{Message}'", value, e.Message);
+			}
+			if (secret == null)
+			{
+				return null;
+			}
+
+			string propertyName = match.Groups["PropertyName"].Value;
+			if (!secret.Data.TryGetValue(propertyName, out string? propertyValue))
+			{
+				return null;
+			}
+
+			ISecretProperty secretProperty = new SecretProperty(secretId, propertyName, propertyValue);
+			return secretProperty;
 		}
 	}
 }

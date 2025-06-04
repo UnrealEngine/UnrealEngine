@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +20,18 @@ namespace EpicGames.Horde.Secrets
 				=> _response = response;
 		}
 
+		class SecretProperty : ISecretProperty
+		{
+			private readonly GetSecretPropertyResponse _response;
+
+			public SecretId Id => _response.Id;
+			public string Name => _response.Name;
+			public string Value => _response.Value;
+
+			public SecretProperty(GetSecretPropertyResponse response)
+				=> _response = response;
+		}
+
 		readonly IHordeClient _hordeClient;
 
 		/// <summary>
@@ -33,6 +46,20 @@ namespace EpicGames.Horde.Secrets
 			HordeHttpClient hordeHttpClient = _hordeClient.CreateHttpClient();
 			GetSecretResponse response = await hordeHttpClient.GetSecretAsync(secretId, cancellationToken);
 			return new Secret(response);
+		}
+
+		/// <inheritdoc/>
+		public async Task<ISecretProperty?> ResolveAsync(string value, CancellationToken cancellationToken = default)
+		{
+			HordeHttpClient hordeHttpClient = _hordeClient.CreateHttpClient();
+			GetSecretPropertyResponse response = await hordeHttpClient.ResolveSecretAsync(value, cancellationToken);
+			return new SecretProperty(response);
+		}
+
+		/// <inheritdoc/>
+		public Task<ISecretProperty?> ResolveAsync(string value, object config, CancellationToken cancellationToken = default)
+		{
+			throw new NotImplementedException();
 		}
 	}
 }

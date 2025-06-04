@@ -344,14 +344,26 @@ namespace EpicGames.Horde
 		}
 
 		/// <summary>
-		/// Retrieve information about a specific project
+		/// Retrieve information about a specific secret
 		/// </summary>
 		/// <param name="secretId">Id of the secret to retrieve</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>Information about the requested project</returns>
+		/// <returns>Information about the requested secret</returns>
 		public Task<GetSecretResponse> GetSecretAsync(SecretId secretId, CancellationToken cancellationToken = default)
 		{
 			return GetAsync<GetSecretResponse>(_httpClient, $"api/v1/secrets/{secretId}", cancellationToken);
+		}
+
+		/// <summary>
+		/// Retrieve information about a specific secret and property
+		/// </summary>
+		/// <param name="value">A string representation of a secret to retrieve.
+		/// A string that contains the "horde:secret:" prefix followed by secret id and property name e.g. 'horde:secret:my-secret.property' </param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Information about the requested secret</returns>
+		public Task<GetSecretPropertyResponse> ResolveSecretAsync(string value, CancellationToken cancellationToken = default)
+		{
+			return GetAsync<GetSecretPropertyResponse>(_httpClient, $"api/v1/secrets/resolve/{value}", cancellationToken);
 		}
 
 		#endregion

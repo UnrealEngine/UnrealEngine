@@ -70,5 +70,30 @@ namespace HordeServer.Secrets
 
 			return new GetSecretResponse(secret.Id, secret.Data.ToDictionary(x => x.Key, x => x.Value)).ApplyFilter(filter);
 		}
+
+		/// <summary>
+		/// Converts the string representation of a secret and property to a concrete value
+		/// The format of the string is 'horde:secret:secret-id.property-name'
+		/// </summary>
+		/// <param name="value">A string that contains a secret ID and property name</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Information about the requested secret</returns>
+		[HttpGet]
+		[Route("/api/v1/secrets/resolve/{value}")]
+		[ProducesResponseType(typeof(GetSecretPropertyResponse), 200)]
+		public async Task<ActionResult<object>> ResolveSecretAsync(string value, CancellationToken cancellationToken = default)
+		{
+			ISecretProperty? secret = await _secretCollection.ResolveAsync(value, cancellationToken);
+			if (secret == null)
+			{
+				return NotFound(value);
+			}
+			if (!_secretsConfig.Value.Authorize(secret.Id, SecretAclAction.ViewSecret, User))
+			{
+				return Forbid(SecretAclAction.ViewSecret, secret.Id);
+			}
+
+			return new GetSecretPropertyResponse(secret.Id, secret.Name, secret.Value);
+		}
 	}
 }

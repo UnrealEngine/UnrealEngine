@@ -48,4 +48,36 @@ namespace EpicGames.Horde.Secrets
 			Data = data;
 		}
 	}
+
+	/// <summary>
+	/// Gets data for a particular secret and property
+	/// </summary>
+	[DebuggerDisplay("{Id}")]
+	public class GetSecretPropertyResponse
+	{
+		/// <summary>
+		/// Id of the secret
+		/// </summary>
+		public SecretId Id { get; }
+
+		/// <summary>
+		/// Name of the property in the secret
+		/// </summary>
+		public string Name { get;  }
+
+		/// <summary>
+		/// Value of the property in the secret
+		/// </summary>
+		public string Value { get; }
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetSecretPropertyResponse(SecretId id, string name, string value)
+		{
+			Id = id;
+			Name = name;
+			Value = value;
+		}
+	}
 }
