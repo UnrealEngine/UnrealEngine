@@ -32,7 +32,7 @@
 
 namespace PCGTextureDataInterfaceConstants
 {
-	const TCHAR* EnableMultipleTextureObjectsPermutationName = TEXT("ENABLE_MULTIPLE_TEXTURE_OBJECTS");
+	const TCHAR* EnableMultipleTextureObjectsPermutationName = TEXT("PCG_ENABLE_MULTIPLE_TEXTURE_OBJECTS");
 }
 
 namespace PCGTextureDataInterfaceHelpers
