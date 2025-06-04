@@ -2,6 +2,7 @@
 
 #include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
 
+#include "PCGCommon.h"
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGModule.h"
@@ -699,6 +700,20 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 		// Fill remaining part of full buffer with 0s.
 		PackedDataCollection.SetNumZeroed(SizeBytes / PackedDataCollection.GetTypeSize());
 	}
+#if !UE_BUILD_SHIPPING
+	else if (PCGSystemSwitches::CVarFuzzGPUMemory.GetValueOnAnyThread())
+	{
+		// Allocate rest of buffer and initialize with random numbers below.
+		const int NumBefore = PackedDataCollection.Num();
+		PackedDataCollection.SetNumUninitialized(SizeBytes / PackedDataCollection.GetTypeSize());
+
+		FRandomStream Rand(GFrameCounter);
+		for (int Index = NumBefore; Index < PackedDataCollection.Num(); ++Index)
+		{
+			PackedDataCollection[Index] = Rand.GetUnsignedInt();
+		}
+	}
+#endif // !UE_BUILD_SHIPPING
 
 	GraphBuilder.QueueBufferUpload(Buffer, PackedDataCollection.GetData(), PackedDataCollection.Num() * PackedDataCollection.GetTypeSize(), ERDGInitialDataFlags::None);
 

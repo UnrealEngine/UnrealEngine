@@ -2,6 +2,7 @@
 
 #include "Compute/PCGDataForGPU.h"
 
+#include "PCGCommon.h"
 #include "PCGContext.h"
 #include "PCGData.h"
 #include "PCGEdge.h"
@@ -1086,6 +1087,17 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 
 	// Uninitialized is fine, all data is initialized explicitly.
 	OutPackedDataCollection.SetNumUninitialized(PackedDataCollectionSizeBytes >> 2);
+
+#if !UE_BUILD_SHIPPING
+	if (PCGSystemSwitches::CVarFuzzGPUMemory.GetValueOnAnyThread())
+	{
+		FRandomStream Rand(GFrameCounter);
+		for (uint32& Value : OutPackedDataCollection)
+		{
+			Value = Rand.GetUnsignedInt();
+		}
+	}
+#endif // !UE_BUILD_SHIPPING
 
 	// Data addresses are written to the header and will be used during packing below.
 	WriteHeader(OutPackedDataCollection);
