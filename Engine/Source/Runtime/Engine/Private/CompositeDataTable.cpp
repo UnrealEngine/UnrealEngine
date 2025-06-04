@@ -223,7 +223,10 @@ void UCompositeDataTable::Serialize(FArchive& Ar)
 	{
 		for (UDataTable* ParentTable : ParentTables)
 		{
-			ParentTable->ConditionalPreload();
+			if (ParentTable)
+			{
+				ParentTable->ConditionalPreload();
+			}
 		}
 
 		OnParentTablesUpdated();
