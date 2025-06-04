@@ -1589,7 +1589,7 @@ namespace UE::Audio::Insights
 
 						return PriorityValue >= VolumeWeightedMaxPriority 
 							? LOCTEXT("AudioDashboard_Sounds_Max", "MAX") 
-							: FText::AsNumber(PriorityValue, FSlateStyle::Get().GetAmpFloatFormat());
+							: FText::AsNumber(PriorityValue, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
 				}
 			},
@@ -1623,7 +1623,7 @@ namespace UE::Audio::Insights
 
 						return bDisplayAmpPeakInDb 
 							? AudioInsightsUtils::ConvertToDecibelsText(AmplitudeValue) 
-							: FText::AsNumber(AmplitudeValue, FSlateStyle::Get().GetAmpFloatFormat());
+							: FText::AsNumber(AmplitudeValue, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
 				}
 			},
@@ -1638,7 +1638,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.VolumeDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
+						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.VolumeDataPoints), FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
 				}
 			},

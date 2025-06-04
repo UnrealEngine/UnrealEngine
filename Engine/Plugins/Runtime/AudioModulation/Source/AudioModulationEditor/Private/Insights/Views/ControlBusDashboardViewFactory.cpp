@@ -148,7 +148,7 @@ namespace AudioModulationEditor
 					"Value",
 					{
 						LOCTEXT("ControlBus_ValueColumnDisplayName", "Value"),
-						[](const IDashboardDataViewEntry& InData) { return FText::AsNumber(ControlBusPrivate::CastEntry(InData).Value, FSlateStyle::Get().GetAmpFloatFormat()); },
+						[](const IDashboardDataViewEntry& InData) { return FText::AsNumber(ControlBusPrivate::CastEntry(InData).Value, FSlateStyle::Get().GetLinearVolumeFloatFormat()); },
 						false /* bDefaultHidden */,
 						0.07f /* FillWidth */
 					}

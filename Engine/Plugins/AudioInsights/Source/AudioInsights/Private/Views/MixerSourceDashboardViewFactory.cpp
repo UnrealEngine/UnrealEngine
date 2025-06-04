@@ -156,7 +156,7 @@ namespace UE::Audio::Insights
 
 							return bDisplayAmpPeakInDb 
 								? AudioInsightsUtils::ConvertToDecibelsText(Amplitude)
-								: FText::AsNumber(Amplitude, FSlateStyle::Get().GetAmpFloatFormat());
+								: FText::AsNumber(Amplitude, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 						},
 						false /* bDefaultHidden */,
 						0.12f /* FillWidth */
@@ -169,7 +169,7 @@ namespace UE::Audio::Insights
 						[](const IDashboardDataViewEntry& InData)
 						{
 							const ::Audio::TCircularAudioBuffer<FDataPoint>& VolumeDataPoints = MixerSourcePrivate::CastEntry(InData).VolumeDataPoints;
-							return FText::AsNumber(MixerSourcePrivate::GetLastEntryArrayValue(VolumeDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
+							return FText::AsNumber(MixerSourcePrivate::GetLastEntryArrayValue(VolumeDataPoints), FSlateStyle::Get().GetLinearVolumeFloatFormat());
 						},
 						false /* bDefaultHidden */,
 						0.07f /* FillWidth */
@@ -182,7 +182,7 @@ namespace UE::Audio::Insights
 						[](const IDashboardDataViewEntry& InData)
 						{
 							const ::Audio::TCircularAudioBuffer<FDataPoint>& DistanceAttenuationDataPoints = MixerSourcePrivate::CastEntry(InData).DistanceAttenuationDataPoints;
-							return FText::AsNumber(MixerSourcePrivate::GetLastEntryArrayValue(DistanceAttenuationDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
+							return FText::AsNumber(MixerSourcePrivate::GetLastEntryArrayValue(DistanceAttenuationDataPoints), FSlateStyle::Get().GetLinearVolumeFloatFormat());
 						},
 						true  /* bDefaultHidden */,
 						0.15f /* FillWidth */
@@ -690,14 +690,14 @@ namespace UE::Audio::Insights
 					{
 
 						[](const IDashboardDataViewEntry& InData) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return MixerSourcePrivate::CastEntry(InData).VolumeDataPoints; },
-						FSlateStyle::Get().GetAmpFloatFormat()
+						FSlateStyle::Get().GetLinearVolumeFloatFormat()
 					}
 				},
 				{
 					DistanceAttenuationColumnName,
 					{
 						[](const IDashboardDataViewEntry& InData) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return MixerSourcePrivate::CastEntry(InData).DistanceAttenuationDataPoints; },
-						FSlateStyle::Get().GetAmpFloatFormat()
+						FSlateStyle::Get().GetLinearVolumeFloatFormat()
 					}
 				},
 				{
@@ -836,6 +836,9 @@ namespace UE::Audio::Insights
 				.ViewRange_Lambda(GetViewRange)
 				.PixelSnappingMethod(EWidgetPixelSnapping::Disabled);
 			}
+
+			// Set the initial number format for the Amplitude plot
+			PlotWidgets[0]->SetYValueFormattingOptions(*FSlateStyle::Get().GetAmpFloatFormat());
 		}
 
 		// Create plot column combo box widgets  
@@ -844,7 +847,7 @@ namespace UE::Audio::Insights
 			return SNew(SComboBox<FName>)
 				.ToolTipText(MixerSourcePrivate::PlotColumnSelectDescription)
 				.OptionsSource(&ColumnNames)
-				.OnGenerateWidget_Lambda([this](const FName& ColumnName)
+				.OnGenerateWidget_Lambda([this, PlotWidgetIndex](const FName& ColumnName)
 				{
 					return SNew(STextBlock)
 					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))

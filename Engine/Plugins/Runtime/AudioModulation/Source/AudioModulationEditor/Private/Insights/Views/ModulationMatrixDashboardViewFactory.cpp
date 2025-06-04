@@ -274,7 +274,7 @@ namespace AudioModulationEditor
 
 					if (const float* FoundValuePtr = ModulationMatrixEntry.BusIdToValueMap.Find(BusId))
 					{
-						return FText::AsNumber(*FoundValuePtr, FSlateStyle::Get().GetAmpFloatFormat());
+						return FText::AsNumber(*FoundValuePtr, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
 
 					return FText::GetEmpty();
