@@ -562,6 +562,7 @@ public:
 	FValueRef BitShiftRight(FValueRef A, FValueRef B) { return Operator(BO_BitShiftRight, A, B); }
 	FValueRef Fmod(FValueRef A, FValueRef B) { return Operator(BO_Fmod, A, B); }
 	FValueRef Max(FValueRef A, FValueRef B) { return Operator(BO_Max, A, B); }
+	FValueRef Modulo(FValueRef A, FValueRef B) { return Operator(BO_Modulo, A, B); }
 	FValueRef Min(FValueRef A, FValueRef B) { return Operator(BO_Min, A, B); }
 	FValueRef Step(FValueRef A, FValueRef B) { return Operator(BO_Step, A, B); }
 	FValueRef Dot(FValueRef A, FValueRef B) { return Operator(BO_Dot, A, B); }

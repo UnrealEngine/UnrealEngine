@@ -759,7 +759,7 @@ const TCHAR* LexToString(EOperator Op)
 		case BO_LessThanOrEquals: return TEXT("LessThanOrEquals");
 		case BO_Max: return TEXT("Max");
 		case BO_Min: return TEXT("Min");
-		case BO_Modulo: return TEXT("Module");
+		case BO_Modulo: return TEXT("Modulo");
 		case BO_Multiply: return TEXT("Multiply");
 		case BO_NotEquals: return TEXT("NotEquals");
 		case BO_Or: return TEXT("Or");

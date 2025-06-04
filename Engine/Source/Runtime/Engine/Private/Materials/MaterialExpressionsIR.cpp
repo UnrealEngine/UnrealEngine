@@ -811,6 +811,11 @@ void UMaterialExpressionMin::Build(MIR::FEmitter& Em)
 	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Min, &A, ConstA, &B, ConstB);
 }
 
+void UMaterialExpressionModulo::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Operator(MIR::BO_Modulo, Em.Input(&A), Em.Input(&B)));
+}
+
 void UMaterialExpressionStep::Build(MIR::FEmitter& Em)
 {
 	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Step, &Y, ConstY, &X, ConstX);

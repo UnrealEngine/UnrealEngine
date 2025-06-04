@@ -1210,6 +1210,8 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 			case BO_ATan2: return FGenericPlatformMath::Atan2(A, B);
 			case BO_ATan2Fast: return FGenericPlatformMath::Atan2(A, B);
 			case BO_Fmod: return FGenericPlatformMath::Fmod(A, B);
+			// truncated division (A-B*(trunc(A/B))) where the result takes on the sign of operand 1 the dividend
+			case BO_Modulo: return A - B * FGenericPlatformMath::TruncToFloat(A / B);
 			case BO_Pow: return FGenericPlatformMath::Pow(A, B);
 			case TO_Lerp: return FMath::Lerp<T>(A, B, C);
 			case TO_Smoothstep: return FMath::SmoothStep<T>(A, B, C);
@@ -1616,7 +1618,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_Subtract] 					= BinaryArithmeticLWC;
 		S[BO_Multiply] 					= BinaryArithmeticLWC;
 		S[BO_Divide] 					= BinaryArithmeticLWC;
-		S[BO_Modulo] 					= BinaryInteger;
+		S[BO_Modulo] 					= BinaryFloat;
 		S[BO_BitwiseAnd]				= BinaryInteger;
 		S[BO_BitwiseOr]					= BinaryInteger;
 		S[BO_BitShiftLeft]				= BinaryInteger;
