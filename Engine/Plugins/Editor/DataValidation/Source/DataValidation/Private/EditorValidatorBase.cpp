@@ -35,6 +35,8 @@ EDataValidationResult UEditorValidatorBase::ValidateLoadedAsset(const FAssetData
 		EDataValidationResult K2Result = K2_ValidateLoadedAsset(Asset);
 		K2Result = CombineDataValidationResults(GetValidationResult(), K2Result);
 		ensureMsgf(K2Result != EDataValidationResult::NotValidated, TEXT("Validator %s did not return a validation result from BP validation path for asset %s"), *GetClass()->GetPathName(), *Asset->GetPathName());
+		
+		Result = CombineDataValidationResults(Result, K2Result);
 		bTriedToValidate = true;
 	}
 	
