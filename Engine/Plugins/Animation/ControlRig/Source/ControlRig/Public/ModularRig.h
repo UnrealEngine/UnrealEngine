@@ -57,6 +57,8 @@ public:
 	, RigPtr(nullptr)
 	, ParentModuleName(NAME_None)
 	, CachedParentModule(nullptr)
+	, ConstructionSpawnStartIndex(INDEX_NONE)
+	, PostConstructionSpawnStartIndex(INDEX_NONE)
 	{
 	}
 
@@ -82,6 +84,8 @@ public:
 	FRigModuleInstance* CachedParentModule;
 	TArray<FRigModuleInstance*> CachedChildren;
 	mutable FCachedRigElement PrimaryConnector;
+	int32 ConstructionSpawnStartIndex;
+	int32 PostConstructionSpawnStartIndex;
 
 	UE_API UControlRig* GetRig() const;
 	UE_API void SetRig(UControlRig* InRig);

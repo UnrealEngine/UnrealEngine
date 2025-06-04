@@ -50,7 +50,10 @@ public:
 
 	void OnConfigValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
 	bool OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, FRigModuleConnector InConnector);
-	
+
+	FText GetConstructionStartSpawnIndex() const;
+	FText GetPostConstructionStartSpawnIndex() const;
+
 	struct FPerModuleInfo
 	{
 		FPerModuleInfo()

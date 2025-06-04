@@ -127,6 +127,9 @@ struct FControlRigObjectVersion
 		// Previous name and parent maps serialized as FRigHierarchyKey
 		RigHierarchyPreviousNameAndParentMapUsingHierarchyKey,
 
+		// New setting for connectors to optionally specify their use only during post construction
+		RigHierarchyPostConstructionConnectors,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

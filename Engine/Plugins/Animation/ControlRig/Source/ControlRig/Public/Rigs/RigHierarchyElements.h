@@ -879,6 +879,9 @@ protected:
 	int32 CreatedAtInstructionIndex = INDEX_NONE;
 
 	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
+	int32 SpawnIndex = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	bool bSelected = false;
 
 	// used for constructing / destructing the memory. typically == 1
@@ -920,6 +923,7 @@ public:
 	int32 GetSubIndex() const { return SubIndex; }
 	bool IsSelected() const { return bSelected; }
 	int32 GetCreatedAtInstructionIndex() const { return CreatedAtInstructionIndex; }
+	int32 GetSpawnIndex() const { return SpawnIndex; }
 	bool IsProcedural() const { return CreatedAtInstructionIndex != INDEX_NONE; }
 	const URigHierarchy* GetOwner() const { return Owner; }
 	URigHierarchy* GetOwner() { return Owner; }
@@ -1960,6 +1964,9 @@ struct FRigConnectorSettings
 	bool bIsArray;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Connector)
+	bool bPostConstruction;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Connector)
 	TArray<FRigConnectionRuleStash> Rules;
 
 	UE_API bool operator == (const FRigConnectorSettings& InOther) const;
@@ -2033,6 +2040,7 @@ struct FRigConnectorElement final : public FRigBaseElement
 	bool IsSecondary() const { return Settings.Type == EConnectorType::Secondary; }
 	bool IsOptional() const { return IsSecondary() && Settings.bOptional; }
 	bool IsArrayConnector() const { return IsSecondary() && Settings.bIsArray; }
+	bool IsPostConstructionConnector() const { return IsSecondary() && Settings.bPostConstruction; }
 
 private:
 	explicit FRigConnectorElement(URigHierarchy* InOwner)

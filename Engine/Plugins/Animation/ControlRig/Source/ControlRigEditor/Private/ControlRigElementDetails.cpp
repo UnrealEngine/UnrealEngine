@@ -1112,6 +1112,21 @@ void FRigBaseElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		];
 	}
 
+	GeneralCategory.AddCustomRow(FText::FromString(TEXT("Spawn Index")), true /* advanced */)
+	.IsEnabled(!bIsProcedural)
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(FText::FromString(TEXT("Spawn Index")))
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+	]
+	.ValueContent()
+	[
+		SNew(STextBlock)
+		.Text(this, &FRigBaseElementDetails::GetSpawnIndex)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+	];
+
 	// if we are not a bone, control or null
 	if(!IsAnyElementOfType(ERigElementType::Bone) &&
 		!IsAnyElementOfType(ERigElementType::Control) &&
@@ -1239,6 +1254,15 @@ bool FRigBaseElementDetails::OnVerifyNameChanged(const FText& InText, FText& Out
 	}
 
 	return true;
+}
+
+FText FRigBaseElementDetails::GetSpawnIndex() const
+{
+	if(PerElementInfos.Num() > 1)
+	{
+		return ControlRigDetailsMultipleValues;
+	}
+	return FText::FromString(FString::FromInt(PerElementInfos[0].GetElement<FRigBaseElement>()->GetSpawnIndex()));
 }
 
 void FRigBaseElementDetails::OnStructContentsChanged(FProperty* InProperty, const TSharedRef<IPropertyUtilities> PropertyUtilities)
@@ -6302,6 +6326,20 @@ void FRigConnectorElementDetails::CustomizeSettings(IDetailLayoutBuilder& Detail
 		IsArrayPropertyRow.ToolTip(LOCTEXT("PrimaryConnectorsDontAllowArrayToolTip", "Primary Connectors don't support arrays. Add a secondary connector for that."));
 	}
 
+	IsPostConstructionHandle = SettingsHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FRigConnectorSettings, bPostConstruction));
+	IDetailPropertyRow& IsPostConstructionPropertyRow = SettingsCategory
+		.AddProperty(IsPostConstructionHandle)
+		.IsEnabled(IsArrayEnabled());
+
+	if(!IsArrayEnabled())
+	{
+		IsPostConstructionPropertyRow.ToolTip(LOCTEXT("PrimaryConnectorsDontAllowPostConstructionToolTip", "Primary Connectors cannot be used during post construction."));
+	}
+	else
+	{
+		IsPostConstructionPropertyRow.ToolTip(LOCTEXT("PostConstructionConnectorToolTip", "This connector will be available only during the Post Construction Event.\nYou can connect any element spawned during Construction from any module to it."));
+	}
+	
 	if(!bHideRules)
 	{
 		SettingsCategory

@@ -891,7 +891,7 @@ void SModularRigModel::HandleDeleteModules(const TArray<FName>& InModuleNames)
 	}
 }
 
-void SModularRigModel::HandleReparentModules(const TArray<FName>& InModuleNames, const FName& InParentModuleName)
+void SModularRigModel::HandleReparentModules(const TArray<FName>& InModuleNames, const FName& InParentModuleName, int32 NewModuleIndex)
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -903,6 +903,10 @@ void SModularRigModel::HandleReparentModules(const TArray<FName>& InModuleNames,
 		for (const FName& ModuleName : InModuleNames)
 		{
 			Controller->ReparentModule(ModuleName, InParentModuleName);
+			if(NewModuleIndex != INDEX_NONE)
+			{
+				Controller->ReorderModule(ModuleName, NewModuleIndex);
+			}
 		}
 	}
 }
@@ -1395,6 +1399,7 @@ void SModularRigModel::OnModularRigModified(EModularRigNotification InNotif, con
 		case EModularRigNotification::ModuleRenamed:
 		case EModularRigNotification::ModuleRemoved:
 		case EModularRigNotification::ModuleReparented:
+		case EModularRigNotification::ModuleReordered:
 		case EModularRigNotification::ConnectionChanged:
 		case EModularRigNotification::ModuleConfigValueChanged:
 		case EModularRigNotification::ModuleShortNameChanged:
@@ -1563,10 +1568,32 @@ TOptional<EItemDropZone> SModularRigModel::OnCanAcceptDrop(const FDragDropEvent&
 {
 	const TOptional<EItemDropZone> InvalidDropZone;
 	TOptional<EItemDropZone> ReturnDropZone = DropZone;
+	int32 NewModuleIndex = INDEX_NONE;
 
-	if(DropZone == EItemDropZone::BelowItem && !TargetItem.IsValid())
+	if(DropZone == EItemDropZone::BelowItem || DropZone == EItemDropZone::AboveItem)
 	{
 		DropZone = EItemDropZone::OntoItem;
+		
+		if(TargetItem.IsValid())
+		{
+			TSharedPtr<FModularRigTreeElement> ChildTargetItem;
+			Swap(TargetItem, ChildTargetItem);
+			
+			if(ControlRigBlueprint.IsValid())
+			{
+				FModularRigModel& Model = ControlRigBlueprint.Get()->ModularRigModel;
+				if(const FRigModuleReference* ChildModule = Model.FindModule(ChildTargetItem->ModuleName))
+				{
+					if(const FRigModuleReference* ParentModule = ChildModule->GetParentModule())
+					{
+						if(const TSharedPtr<FModularRigTreeElement> ParentItem = TreeView->FindElement(ParentModule->Name.ToString()))
+						{
+							TargetItem = ParentItem;
+						}
+					}
+				}
+			}
+		}
 	}
 	
 	if(DropZone != EItemDropZone::OntoItem)
@@ -1617,6 +1644,50 @@ TOptional<EItemDropZone> SModularRigModel::OnCanAcceptDrop(const FDragDropEvent&
 
 FReply SModularRigModel::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigTreeElement> TargetItem)
 {
+	int32 NewModuleIndex = INDEX_NONE;
+	
+	if(DropZone == EItemDropZone::BelowItem || DropZone == EItemDropZone::AboveItem)
+	{
+		if(TargetItem.IsValid())
+		{
+			TSharedPtr<FModularRigTreeElement> ChildTargetItem;
+			Swap(TargetItem, ChildTargetItem);
+			
+			if(ControlRigBlueprint.IsValid())
+			{
+				FModularRigModel& Model = ControlRigBlueprint.Get()->ModularRigModel;
+				if(const FRigModuleReference* ChildModule = Model.FindModule(ChildTargetItem->ModuleName))
+				{
+					TArray<FRigModuleReference*> Children;
+					if(const FRigModuleReference* ParentModule = ChildModule->GetParentModule())
+					{
+						Children = ParentModule->CachedChildren;
+						
+						if(const TSharedPtr<FModularRigTreeElement> ParentItem = TreeView->FindElement(ParentModule->Name.ToString()))
+						{
+							TargetItem = ParentItem;
+						}
+					}
+					else
+					{
+						Children = Model.RootModules;
+					}
+
+					for(int32 ChildIndex = 0; ChildIndex < Children.Num(); ChildIndex++)
+					{
+						if(Children[ChildIndex] == ChildModule)
+						{
+							NewModuleIndex = ChildIndex;
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		DropZone = EItemDropZone::OntoItem;
+	}
+
 	FName ParentModuleName = NAME_None;
 	if (TargetItem.IsValid())
 	{
@@ -1659,7 +1730,7 @@ FReply SModularRigModel::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItem
 	else if(ModuleDragDropOperation)
 	{
 		const TArray<FName> ModuleNames = ModuleDragDropOperation->GetModules();
-		HandleReparentModules(ModuleNames, ParentModuleName);
+		HandleReparentModules(ModuleNames, ParentModuleName, NewModuleIndex);
 	}
 	
 	return FReply::Unhandled();

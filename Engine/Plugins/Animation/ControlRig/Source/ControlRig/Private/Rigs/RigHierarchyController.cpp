@@ -2856,6 +2856,7 @@ int32 URigHierarchyController::AddElement(FRigBaseElement* InElementToAdd, FRigB
 
 	InElementToAdd->CachedNameString.Reset();
 	InElementToAdd->SubIndex = Hierarchy->Num(InElementToAdd->Key.Type);
+	InElementToAdd->SpawnIndex = Hierarchy->GetNextSpawnIndex();
 	InElementToAdd->Index = Hierarchy->Elements.Add(InElementToAdd);
 	Hierarchy->ElementsPerType[URigHierarchy::RigElementTypeToFlatIndex(InElementToAdd->GetKey().Type)].Add(InElementToAdd);
 	Hierarchy->ElementIndexLookup.Add(InElementToAdd->Key, InElementToAdd->Index);

@@ -339,34 +339,38 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 
 	// First disconnect before connecting to anything else. This might disconnect other secondary/optional connectors.
 	TMap<FRigElementKey, TArray<FRigElementKey>> PreviousConnections;
-	if (CurrentTarget.IsValid())
 	{
-		const TGuardValue<bool> DisableAutomaticReparenting(bAutomaticReparenting, false);
-		DisconnectConnector_Internal(InConnectorKey, false, &PreviousConnections, bSetupUndo);
-	}
-
-	Model->Connections.AddConnection(InConnectorKey, TargetKeys);
-
-	// restore previous connections if possible
-	for(const TPair<FRigElementKey, TArray<FRigElementKey>>& PreviousConnection : PreviousConnections)
-	{
-		if(!Model->Connections.HasConnection(PreviousConnection.Key))
+		TGuardValue<bool> NotificationsGuard(bSuspendNotifications, true);
+		
+		if (CurrentTarget.IsValid())
 		{
-			FText ErrorMessageForPreviousConnection;
-			if(CanConnectConnectorToElements(PreviousConnection.Key, PreviousConnection.Value, ErrorMessageForPreviousConnection))
+			const TGuardValue<bool> DisableAutomaticReparenting(bAutomaticReparenting, false);
+			DisconnectConnector_Internal(InConnectorKey, false, &PreviousConnections, bSetupUndo);
+		}
+
+		Model->Connections.AddConnection(InConnectorKey, TargetKeys);
+
+		// restore previous connections if possible
+		for(const TPair<FRigElementKey, TArray<FRigElementKey>>& PreviousConnection : PreviousConnections)
+		{
+			if(!Model->Connections.HasConnection(PreviousConnection.Key))
 			{
-				(void)ConnectConnectorToElements(PreviousConnection.Key, PreviousConnection.Value, bSetupUndo, false, false);
+				FText ErrorMessageForPreviousConnection;
+				if(CanConnectConnectorToElements(PreviousConnection.Key, PreviousConnection.Value, ErrorMessageForPreviousConnection))
+				{
+					(void)ConnectConnectorToElements(PreviousConnection.Key, PreviousConnection.Value, bSetupUndo, false, false);
+				}
 			}
 		}
 	}
-	
-	Notify(EModularRigNotification::ConnectionChanged, Module);
 
 #if WITH_EDITOR
 	if (UControlRig* RigCDO = Module->Class->GetDefaultObject<UControlRig>())
 	{
 		if (ModularRig)
 		{
+			TGuardValue<bool> NotificationsGuard(bSuspendNotifications, true);
+
 			if (URigHierarchy* Hierarchy = ModularRig->GetHierarchy())
 			{
 				bool bResolvedPrimaryConnector = false;
@@ -413,9 +417,11 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 		
 		if (TArray<FRigElementKey>* Previous = PreviousConnections.Find(InConnectorKey))
 		{
-			ConnectConnectorToElements(InConnectorKey, *Previous, bSetupUndo, bAutomaticReparenting, false);
+			return ConnectConnectorToElements(InConnectorKey, *Previous, bSetupUndo, bAutomaticReparenting, false);
 		}
 	}
+
+	Notify(EModularRigNotification::ConnectionChanged, Module);
 
 #if WITH_EDITOR
 	TransactionPtr.Reset();
@@ -615,6 +621,23 @@ TArray<FRigElementKey> UModularRigController::DisconnectCyclicConnectors(bool bS
 		const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connection.Connector);
 		if(const FRigModuleReference* ConnectorModule = Model->FindModule(ConnectorModuleName))
 		{
+			const FRigConnectorElement* ConnectorElement = Hierarchy->Find<FRigConnectorElement>(Connection.Connector, false);
+			if(ConnectorElement == nullptr)
+			{
+				continue;
+			}
+
+			const FRigModuleInstance* ConnectorModuleInstance = ModularRig->FindModule(ConnectorModuleName);
+			if(ConnectorModuleInstance == nullptr)
+			{
+				continue;
+			}
+
+			const int32& SpawnStartIndex =
+				ConnectorElement->IsPostConstructionConnector() ?
+				ConnectorModuleInstance->PostConstructionSpawnStartIndex :
+				ConnectorModuleInstance->ConstructionSpawnStartIndex;
+
 			for(const FRigElementKey& Target : Connection.Targets)
 			{
 				const FName TargetModuleName = Hierarchy->GetModuleFName(Target);
@@ -631,7 +654,18 @@ TArray<FRigElementKey> UModularRigController::DisconnectCyclicConnectors(bool bS
 					continue;
 				}
 
-				if(!Model->IsModuleParentedTo(ConnectorModule, TargetModule))
+				const int32 TargetSpawnIndex = Hierarchy->GetSpawnIndex(Target);
+				if(TargetSpawnIndex != INDEX_NONE)
+				{
+					if(TargetSpawnIndex >= SpawnStartIndex)
+					{
+						ConnectorsToDisconnect.Add(Connection.Connector);
+						break;
+					}
+				}
+
+				// alternatively if we don't have a valid spawn index relay back to module parenting rules
+				else if(!Model->IsModuleParentedTo(ConnectorModule, TargetModule))
 				{
 					ConnectorsToDisconnect.Add(Connection.Connector);
 					break;
@@ -1561,6 +1595,105 @@ bool UModularRigController::ReparentModule(const FName& InModuleName, const FNam
 
 #if WITH_EDITOR
  	TransactionPtr.Reset();
+#endif
+	
+	return true;
+}
+
+bool UModularRigController::ReorderModule(const FName& InModuleName, int32 InModuleIndex, bool bSetupUndo)
+{
+	FRigModuleReference* Module = FindModule(InModuleName);
+	if (!Module)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		return false;
+	}
+
+	TArray<FRigModuleReference*> ChildModules;
+	
+	const FRigModuleReference* ParentModule = Module->GetParentModule();
+	if(ParentModule)
+	{
+		ChildModules = ParentModule->CachedChildren;
+	}
+	else
+	{
+		ChildModules = Model->RootModules;
+	}
+
+	if(ChildModules.Num() == 1)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Cannot reorder sole module %s"), *InModuleName.ToString());
+		return false;
+	}
+
+	if(InModuleIndex < 0 || InModuleIndex >= ChildModules.Num())
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Cannot reorder module %s, index is out of range (0 to %d)"), *InModuleName.ToString(), ChildModules.Num() - 1);
+		return false;
+	}
+
+	int32 CurrentIndex = ChildModules.Find(Module);
+	if(CurrentIndex == InModuleIndex)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Cannot reorder module %s, module is already at desired index"), *InModuleName.ToString());
+		return false;
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if (bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("ModularRigController", "ReorderModuleTransaction", "Reorder Module"), !GIsTransacting);
+		if(UBlueprint* Blueprint = Cast<UBlueprint>(GetOuter()))
+		{
+			Blueprint->Modify();
+		}
+	}
+#endif
+
+	// create a flat list of module name
+	TArray<FName> AllModuleNames;
+	for(const FRigModuleReference& ModuleReference : Model->Modules)
+	{
+		AllModuleNames.Add(ModuleReference.Name);
+	}
+
+	// now create a list of child names
+	TArray<FName> ChildModuleNames;
+	for(const FRigModuleReference* ChildModule : ChildModules)
+	{
+		ChildModuleNames.Add(ChildModule->Name);
+	}
+
+	// move the module up
+	while(CurrentIndex > InModuleIndex)
+	{
+		ChildModuleNames.Swap(CurrentIndex, CurrentIndex-1);
+		AllModuleNames.Swap(AllModuleNames.Find(ChildModuleNames[CurrentIndex]), AllModuleNames.Find(ChildModuleNames[CurrentIndex-1]));
+		CurrentIndex--;
+	}
+
+	// move the module down
+	while(CurrentIndex < InModuleIndex)
+	{
+		ChildModuleNames.Swap(CurrentIndex, CurrentIndex+1);
+		AllModuleNames.Swap(AllModuleNames.Find(ChildModuleNames[CurrentIndex]), AllModuleNames.Find(ChildModuleNames[CurrentIndex+1]));
+		CurrentIndex++;
+	}
+
+	// Sort the modules by their new name order
+	Algo::SortBy(Model->Modules, [AllModuleNames](const FRigModuleReference& Module) -> int32
+	{
+		return AllModuleNames.IndexOfByKey(Module.Name);
+	});
+
+	Model->UpdateCachedChildren();
+
+	Notify(EModularRigNotification::ModuleReordered, Module);
+
+#if WITH_EDITOR
+	TransactionPtr.Reset();
 #endif
 	
 	return true;

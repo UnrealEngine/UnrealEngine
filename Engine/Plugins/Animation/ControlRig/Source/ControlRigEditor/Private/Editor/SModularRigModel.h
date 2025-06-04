@@ -76,7 +76,7 @@ private:
 	void HandleDeleteModules(const TArray<FName>& InModuleNames);
 
 	/** Reparent items */
-	void HandleReparentModules(const TArray<FName>& InModuleNames, const FName& InParentModuleName);
+	void HandleReparentModules(const TArray<FName>& InModuleNames, const FName& InParentModuleName, int32 NewModuleIndex);
 
 	/** Mirror items */
 	void HandleMirrorModules();

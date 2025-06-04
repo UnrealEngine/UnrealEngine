@@ -463,9 +463,18 @@ public:
 	/**
 	 * Returns the index of an element given its key
 	 * @param InKey The key of the element to retrieve the index for
+	 * @param bFollowRedirector false if we want to retrieve a connector itself
 	 * @return The index of the element or INDEX_NONE
 	 */
-	CONTROLRIG_API int32 GetIndex(const FRigElementKey& InKey) const;
+	CONTROLRIG_API int32 GetIndex(const FRigElementKey& InKey, bool bFollowRedirector = true) const;
+
+	/**
+	 * Returns the spawn index of an element / component given its key.
+	 * The spawn index indicates the spawning order of elements.
+	 * @param InKey The key of the element to retrieve the spawn index for
+	 * @return The spawn index of the element or INDEX_NONE
+	 */
+	CONTROLRIG_API int32 GetSpawnIndex(const FRigHierarchyKey& InKey) const;
 
 	/**
 	 * Returns the key and index pair of an element given its key
@@ -701,12 +710,13 @@ public:
 	 * This templated method also casts to the chosen
 	 * element type but does not guarantee a valid result.
 	 * @param InKey The key of the element to retrieve.
+	 * @param bFollowRedirector false if we want to retrieve a connector itself
 	 * @return The retrieved element or nullptr.
 	 */
 	template<typename T>
-	const T* Find(const FRigElementKey& InKey) const
+	const T* Find(const FRigElementKey& InKey, bool bFollowRedirector = true) const
 	{
-		return Get<T>(GetIndex(InKey));
+		return Get<T>(GetIndex(InKey, bFollowRedirector));
 	}
 
 	/**
@@ -877,6 +887,8 @@ public:
 
 	CONTROLRIG_API bool CanAddComponent(FRigElementKey InElementKey, const UScriptStruct* InComponentStruct, FString* OutFailureReason = nullptr) const;
 	CONTROLRIG_API bool CanAddComponent(FRigElementKey InElementKey, const FRigBaseComponent* InComponent, FString* OutFailureReason = nullptr) const;
+
+	CONTROLRIG_API int32 GetNextSpawnIndex() const;
 
 private:
 	/**

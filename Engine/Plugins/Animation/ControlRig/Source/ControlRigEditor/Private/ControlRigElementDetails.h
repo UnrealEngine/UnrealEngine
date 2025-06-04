@@ -240,6 +240,7 @@ public:
 	FText GetName() const;
 	void SetName(const FText& InNewText, ETextCommit::Type InCommitType);
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
+	FText GetSpawnIndex() const;
 
 	void OnStructContentsChanged(FProperty* InProperty, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 	bool IsConstructionModeEnabled() const;
@@ -897,6 +898,7 @@ private:
 
 	TSharedPtr<IPropertyHandle> ConnectorTypeHandle;
 	TSharedPtr<IPropertyHandle> IsArrayHandle;
+	TSharedPtr<IPropertyHandle> IsPostConstructionHandle;
 };
 
 class FRigSocketElementDetails : public FRigNullElementDetails

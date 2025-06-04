@@ -3,6 +3,7 @@
 #include "ModularRig.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InteractionExecution.h"
+#include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "ControlRigObjectBinding.h"
 #include "Rigs/RigHierarchyController.h"
 #include "ControlRigComponent.h"
@@ -535,6 +536,9 @@ void UModularRig::ExecuteQueue()
 #if WITH_EDITOR
 	TMap<FRigModuleInstance*, FFirstEntryEventGuard> FirstModuleEvent;
 #endif
+
+	int32 PostConstructionSpawnIndex = INDEX_NONE;
+	TArray<FRigModuleInstance*> ModulesWithPendingSpawnIndex;
 	
 	while(ExecutionQueue.IsValidIndex(ExecutionQueueFront))
 	{
@@ -543,6 +547,18 @@ void UModularRig::ExecuteQueue()
 		{
 			if (UControlRig* ModuleRig = ModuleInstance->GetRig())
 			{
+				// Let the module know of the spawn index the hierarchy is currently going through
+				if(ExecutionElement.EventName == FRigUnit_PrepareForExecution::EventName)
+				{
+					ModuleInstance->ConstructionSpawnStartIndex = PostConstructionSpawnIndex = Hierarchy->GetNextSpawnIndex();
+					ModulesWithPendingSpawnIndex.Add(ModuleInstance);
+				}
+				else if(ExecutionElement.EventName == FRigUnit_PostPrepareForExecution::EventName)
+				{
+					ModuleInstance->PostConstructionSpawnStartIndex = Hierarchy->GetNextSpawnIndex();
+					ModulesWithPendingSpawnIndex.Remove(ModuleInstance);
+				}
+
 				if (!ModuleRig->SupportsEvent(ExecutionElement.EventName))
 				{
 					ExecutionQueueFront++;
@@ -655,6 +671,11 @@ void UModularRig::ExecuteQueue()
 		}
 		
 		ExecutionQueueFront++;
+	}
+
+	for(FRigModuleInstance* Module : ModulesWithPendingSpawnIndex)
+	{
+		Module->PostConstructionSpawnStartIndex = Hierarchy->GetNextSpawnIndex();
 	}
 }
 

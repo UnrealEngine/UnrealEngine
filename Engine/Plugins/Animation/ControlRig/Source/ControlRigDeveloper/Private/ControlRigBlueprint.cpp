@@ -3094,6 +3094,7 @@ void UControlRigBlueprint::HandleRigModulesModified(EModularRigNotification InNo
 		}
 		case EModularRigNotification::ModuleRenamed:
 		case EModularRigNotification::ModuleReparented:
+		case EModularRigNotification::ModuleReordered:
 		{
 			if (InModule)
 			{

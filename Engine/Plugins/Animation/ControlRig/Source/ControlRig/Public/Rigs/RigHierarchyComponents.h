@@ -82,6 +82,7 @@ public:
 		IndexInElement = InOther.IndexInElement;
 		IndexInHierarchy = InOther.IndexInHierarchy;
 		CreatedAtInstructionIndex = InOther.CreatedAtInstructionIndex;
+		SpawnIndex = InOther.SpawnIndex;
 		bSelected = InOther.bSelected;
 		return *this;
 	}
@@ -126,6 +127,7 @@ protected:
 	int32 IndexInHierarchy = INDEX_NONE;
 	int32 IndexInElement = INDEX_NONE;
 	int32 CreatedAtInstructionIndex = INDEX_NONE;
+	int32 SpawnIndex = INDEX_NONE;
 	bool bSelected = false;
 
 	mutable FString CachedNameString;
@@ -156,6 +158,7 @@ public:
 	int32 GetIndexInHierarchy() const { return IndexInHierarchy; }
 	bool IsSelected() const { return bSelected; }
 	int32 GetCreatedAtInstructionIndex() const { return CreatedAtInstructionIndex; }
+	int32 GetSpawnIndex() const { return SpawnIndex; }
 	bool IsProcedural() const { return CreatedAtInstructionIndex != INDEX_NONE; }
 	const FRigElementKey& GetElementKey() const { return Key.ElementKey; }
 	const FRigBaseElement* GetElement() const { return Element; }

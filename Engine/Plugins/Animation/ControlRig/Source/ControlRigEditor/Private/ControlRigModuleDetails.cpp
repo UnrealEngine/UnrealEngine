@@ -164,6 +164,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 		return;
 	}
 
+	TWeakPtr<FRigModuleInstanceDetails> WeakThisPtr = SharedThis(this);
+
 	TArray<FName> OriginalCategoryNames;
 	DetailBuilder.GetCategoryNames(OriginalCategoryNames);
 
@@ -206,7 +208,35 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 			.Text(this, &FRigModuleInstanceDetails::GetRigClassPath)
 		];
 
-		TWeakPtr<FRigModuleInstanceDetails> WeakThisPtr = SharedThis(this);
+		GeneralCategory.AddCustomRow(FText::FromString(TEXT("Construction Start Spawn Index")), true /* advanced */)
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT("Construction Start Index")))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.ToolTipText(LOCTEXT("ConstructionStartSpawnIndexToolTip", "The construction spawn index up to which the module can read from,\nconnectors can connect to. This represents any elements that spawned\nduring construction prior to this module."))
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Text(this, &FRigModuleInstanceDetails::GetConstructionStartSpawnIndex)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
+
+		GeneralCategory.AddCustomRow(FText::FromString(TEXT("Post-Construction Start Spawn Index")), true /* advanced */)
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT("Post-Construction Start Index")))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.ToolTipText(LOCTEXT("PostConstructionStartSpawnIndexToolTip", "The post construction spawn index up to which the module can read from,\nconnectors can connect to. This represents any elements that spawned\nduring construction of any module - as well as during\npost-construction prior to this module."))
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Text(this, &FRigModuleInstanceDetails::GetPostConstructionStartSpawnIndex)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
 
 		GeneralCategory.AddCustomRow(FText::FromString(TEXT("Variant Tags")))
 		.NameContent()
@@ -346,9 +376,13 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				bool bIsArrayConnector = IsArrayConnector[ConnectorIndex].Get(false);
 
 				FRigTreeDelegates RigTreeDelegates;
-				RigTreeDelegates.OnGetHierarchy = FOnGetRigTreeHierarchy::CreateLambda([this]()
+				RigTreeDelegates.OnGetHierarchy = FOnGetRigTreeHierarchy::CreateLambda([WeakThisPtr]() -> const URigHierarchy*
 				{
-					return PerModuleInfos[0].GetModularRig()->GetHierarchy();
+					if (TSharedPtr<FRigModuleInstanceDetails> StrongThis = WeakThisPtr.Pin())
+					{
+						return StrongThis->PerModuleInfos[0].GetModularRig()->GetHierarchy();
+					}
+					return nullptr;
 				});
 
 				static const FSlateBrush* PrimaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorPrimary");
@@ -1069,6 +1103,34 @@ bool FRigModuleInstanceDetails::OnConnectorTargetChanged(TArray<FRigElementKey> 
 		}
 	}
 	return bResult;
+}
+
+FText FRigModuleInstanceDetails::GetConstructionStartSpawnIndex() const
+{
+	if(PerModuleInfos.Num() > 1)
+	{
+		return ControlRigModuleDetailsMultipleValues;
+	}
+	if(PerModuleInfos[0].GetModule()->ConstructionSpawnStartIndex == INDEX_NONE)
+	{
+		static const FText ConstructionWasNeverRun = LOCTEXT("ConstructionNeverRun", "Construction was never run.");
+		return ConstructionWasNeverRun;
+	}
+	return FText::FromString(FString::FromInt(PerModuleInfos[0].GetModule()->ConstructionSpawnStartIndex));
+}
+
+FText FRigModuleInstanceDetails::GetPostConstructionStartSpawnIndex() const
+{
+	if(PerModuleInfos.Num() > 1)
+	{
+		return ControlRigModuleDetailsMultipleValues;
+	}
+	if(PerModuleInfos[0].GetModule()->PostConstructionSpawnStartIndex == INDEX_NONE)
+	{
+		static const FText PostConstructionWasNeverRun = LOCTEXT("PostConstructionNeverRun", "Post-Construction was never run.");
+		return PostConstructionWasNeverRun;
+	}
+	return FText::FromString(FString::FromInt(PerModuleInfos[0].GetModule()->PostConstructionSpawnStartIndex));
 }
 
 const FRigModuleInstanceDetails::FPerModuleInfo& FRigModuleInstanceDetails::FindModule(const FName& InModuleName) const

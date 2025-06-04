@@ -26,6 +26,8 @@ enum class EModularRigNotification : uint8
 
 	ModuleReparented,
 
+	ModuleReordered,
+
 	ConnectionChanged,
 
 	ModuleConfigValueChanged,

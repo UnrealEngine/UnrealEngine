@@ -1749,9 +1749,9 @@ bool URigHierarchy::IsProcedural(const FRigHierarchyKey& InKey) const
 	return false;
 }
 
-int32 URigHierarchy::GetIndex(const FRigElementKey& InKey) const
+int32 URigHierarchy::GetIndex(const FRigElementKey& InKey, bool bFollowRedirector) const
 {
-	if(ElementKeyRedirector)
+	if(ElementKeyRedirector && bFollowRedirector)
 	{
 		if(FRigElementKeyRedirector::FCachedKeyArray* CachedRigElements = ElementKeyRedirector->Find(InKey))
 		{
@@ -1795,6 +1795,22 @@ int32 URigHierarchy::GetIndex(const FRigElementKey& InKey) const
 		}
 #endif
 		return GetIndex(PatchedKey);
+	}
+	return INDEX_NONE;
+}
+
+int32 URigHierarchy::GetSpawnIndex(const FRigHierarchyKey& InKey) const
+{
+	if(InKey.IsComponent())
+	{
+		if(const FRigBaseComponent* Component = FindComponent(InKey.GetComponent()))
+		{
+			return Component->GetSpawnIndex();
+		}
+	}
+	else if(const FRigBaseElement* Element = Find(InKey.GetElement()))
+	{
+		return Element->GetSpawnIndex();
 	}
 	return INDEX_NONE;
 }
@@ -2070,6 +2086,11 @@ bool URigHierarchy::CanAddComponent(FRigElementKey InElementKey, const FRigBaseC
 		return false;
 	}
 	return true;
+}
+
+int32 URigHierarchy::GetNextSpawnIndex() const
+{
+	return Num() + NumComponents();
 }
 
 TArray<FRigSocketState> URigHierarchy::GetSocketStates() const
@@ -6849,6 +6870,7 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 	check(InElement->GetOwner() == this);
 	
 	int32 ComponentIndex = INDEX_NONE;
+	const int32 SpawnIndex = GetNextSpawnIndex();
 	for(int32 ExistingIndex = 0; ExistingIndex < ElementComponents.Num(); ExistingIndex++)
 	{
 		if(!ElementComponents[ExistingIndex].IsValid())
@@ -6872,6 +6894,7 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 	Component->Key = FRigComponentKey(InElement->GetKey(), UniqueName.GetFName());
 	Component->Element = InElement;
 	Component->IndexInElement = InElement->ComponentIndices.Add(Component->IndexInHierarchy);
+	Component->SpawnIndex = SpawnIndex;
 
 	ComponentIndexLookup.Add(Component->GetKey(), Component->GetIndexInHierarchy());
 	
