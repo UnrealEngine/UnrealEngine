@@ -10,7 +10,6 @@
 FVulkanTransientHeap::FVulkanTransientHeap(const FInitializer& Initializer, FVulkanDevice* InDevice)
 	: FRHITransientHeap(Initializer)
 	, FDeviceChild(InDevice)
-	, VulkanBuffer(VK_NULL_HANDLE)
 {
 	EBufferUsageFlags UEBufferUsageFlags = BUF_UniformBuffer | BUF_VertexBuffer | BUF_IndexBuffer | BUF_DrawIndirect 
 		| BUF_UnorderedAccess | BUF_StructuredBuffer | BUF_ShaderResource | BUF_KeepCPUAccessible;
@@ -25,6 +24,10 @@ FVulkanTransientHeap::FVulkanTransientHeap(const FInitializer& Initializer, FVul
 	const bool bZeroSize = false;
 	const VkBufferUsageFlags BufferUsageFlags = FVulkanBuffer::UEToVKBufferUsageFlags(InDevice, UEBufferUsageFlags, bZeroSize);
 	VulkanBuffer = InDevice->CreateBuffer(Initializer.Size, BufferUsageFlags);
+	if (UseVulkanDescriptorCache())
+	{
+		HandleID = ++GVulkanBufferHandleIdCounter;
+	}
 
 	// Find the alignment that works for everyone
 	const uint32 MinBufferAlignment = FMath::Max<uint32>(Initializer.Alignment, VulkanRHI::FMemoryManager::CalculateBufferAlignment(*InDevice, UEBufferUsageFlags, bZeroSize));
@@ -38,6 +41,7 @@ FVulkanTransientHeap::~FVulkanTransientHeap()
 	Device->GetMemoryManager().FreeVulkanAllocation(InternalAllocation);
 	Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Buffer, VulkanBuffer);
 	VulkanBuffer = VK_NULL_HANDLE;
+	HandleID = 0;
 }
 
 VkDeviceMemory FVulkanTransientHeap::GetMemoryHandle()
@@ -53,6 +57,7 @@ VulkanRHI::FVulkanAllocation FVulkanTransientHeap::GetVulkanAllocation(const FRH
 	VulkanRHI::FVulkanAllocation TransientAlloc;
 	TransientAlloc.Reference(Heap->InternalAllocation);
 	TransientAlloc.VulkanHandle = (uint64)Heap->VulkanBuffer;
+	TransientAlloc.HandleId = Heap->HandleID;
 	TransientAlloc.Offset += HeapAllocation.Offset;
 	TransientAlloc.Size = HeapAllocation.Size;
 	check((TransientAlloc.Offset + TransientAlloc.Size) <= Heap->InternalAllocation.Size);

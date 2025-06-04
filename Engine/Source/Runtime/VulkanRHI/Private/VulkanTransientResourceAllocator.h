@@ -19,7 +19,8 @@ public:
 	static VulkanRHI::FVulkanAllocation GetVulkanAllocation(const FRHITransientHeapAllocation& TransientInitializer);
 
 private:
-	VkBuffer VulkanBuffer;
+	VkBuffer VulkanBuffer = VK_NULL_HANDLE;
+	uint32 HandleID = 0;
 	VkMemoryRequirements MemoryRequirements;
 	VulkanRHI::FVulkanAllocation InternalAllocation;
 };
