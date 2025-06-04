@@ -2,6 +2,7 @@
 
 #include "Elements/PCGHiGenGridSize.h"
 
+#include "PCGCommon.h"
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGGraph.h"
@@ -257,6 +258,11 @@ void FPCGHiGenGridSizeElement::GetDependenciesCrc(const FPCGGetDependenciesCrcPa
 	}
 
 	OutCrc = Crc;
+}
+
+bool FPCGHiGenGridSizeElement::SupportsGPUResidentData(FPCGContext* InContext) const
+{
+	return PCGSystemSwitches::CVarPassGPUDataThroughGridLinks.GetValueOnAnyThread();
 }
 
 #undef LOCTEXT_NAMESPACE

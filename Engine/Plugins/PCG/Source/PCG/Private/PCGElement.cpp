@@ -10,7 +10,6 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
-#include "Elements/PCGHiGenGridSize.h"
 #include "Graph/PCGGraphCache.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -398,8 +397,7 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 		return true;
 	}
 
-	// todo_pcg: Force-allow GPU resident data to tip-toe around ABI for hotfix. Add implementation of SupportsGPUResidentData to the hi-gen grid size node in 5.7.
-	if (!SupportsGPUResidentData(Context) && Context->GetInputSettings<UPCGHiGenGridSizeSettings>() == nullptr)
+	if (!SupportsGPUResidentData(Context))
 	{
 		bool bHasPendingReadbacks = false;
 

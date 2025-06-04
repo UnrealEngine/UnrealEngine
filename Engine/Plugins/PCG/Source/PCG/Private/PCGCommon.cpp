@@ -123,6 +123,11 @@ namespace PCGSystemSwitches
 		false,
 		TEXT("Initializes GPU buffers with random numbers which helps to reproduce undefined behaviour from unitialized memory."));
 #endif //!UE_BUILD_SHIPPING
+
+	TAutoConsoleVariable<bool> CVarPassGPUDataThroughGridLinks(
+		TEXT("pcg.Graph.GPU.PassGPUDataThroughGridLinks"),
+		true,
+		TEXT("Whether proxies for GPU data are cached in per pin output data and passed through grid links. If false data is read back to CPU."));
 }
 
 namespace PCGHiGenGrid

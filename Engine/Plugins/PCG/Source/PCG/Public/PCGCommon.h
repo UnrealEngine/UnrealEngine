@@ -285,6 +285,7 @@ namespace PCGSystemSwitches
 
 	extern PCG_API TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly;
 	extern PCG_API TAutoConsoleVariable<bool> CVarPCGDebugDrawGeneratedCells;
+	extern TAutoConsoleVariable<bool> CVarPassGPUDataThroughGridLinks;
 
 #if !UE_BUILD_SHIPPING
 	extern PCG_API TAutoConsoleVariable<bool> CVarFuzzGPUMemory;

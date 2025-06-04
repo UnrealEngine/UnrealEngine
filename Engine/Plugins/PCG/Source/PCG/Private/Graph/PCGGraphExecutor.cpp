@@ -91,11 +91,6 @@ namespace PCGGraphExecutor
 		true,
 		TEXT("Controls whether tasks are culled at execution time, for example in response to an deactivated dynamic branch pin"));
 
-	TAutoConsoleVariable<bool> CVarPassGPUDataThroughGridLinks(
-		TEXT("pcg.Graph.GPU.PassGPUDataThroughGridLinks"),
-		true,
-		TEXT("Whether proxies for GPU data are cached in per pin output data and passed through grid links. If false data is read back to CPU."));
-
 #if WITH_EDITOR
 	TAutoConsoleVariable<int> CVarCacheEditorCleanupBehavior(
 		TEXT("pcg.Cache.EditorCleanupLevel"),
@@ -3074,7 +3069,7 @@ namespace PCGGraphExecutor
 
 	bool FPCGGridLinkageElement::SupportsGPUResidentData(FPCGContext* InContext) const
 	{
-		return CVarPassGPUDataThroughGridLinks.GetValueOnAnyThread();
+		return PCGSystemSwitches::CVarPassGPUDataThroughGridLinks.GetValueOnAnyThread();
 	}
 
 	bool ExecuteGridLinkage(
