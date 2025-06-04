@@ -754,6 +754,7 @@ public:
 	}
 
 	DataType** GetData() { return MyData; }
+	DataType* const* GetData() const { return MyData; }
 	const FAudioBufferConfig& GetMaxConfig() const { return MaxConfig; }
 
 	FAudioBufferConfig GetValidConfig() const
