@@ -42,15 +42,15 @@ protected:
 	virtual bool QueryPersistentBundleInfo(FInstallBundleSourcePersistentBundleInfo& SourceBundleInfo) const = 0;
 
 	template<typename T>
-	inline void StatsBegin(FName BundleName, T State)
+	inline void StatsBegin(const InstallBundleUtil::FContentRequestStatsKey& Key, T State)
 	{
-		RequestStats->StatsBegin(BundleName, LexToString(State));
+		RequestStats->StatsBegin(Key, LexToString(State));
 	}
 	
 	template<typename T>
-	inline void StatsEnd(FName BundleName, T State, uint64 DataSize = 0)
+	inline void StatsEnd(const InstallBundleUtil::FContentRequestStatsKey& Key, T State, uint64 DataSize = 0)
 	{
-		RequestStats->StatsEnd(BundleName, LexToString(State), DataSize);
+		RequestStats->StatsEnd(Key, LexToString(State), DataSize);
 	}
 
 	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;

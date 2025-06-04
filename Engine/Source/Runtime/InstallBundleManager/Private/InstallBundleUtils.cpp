@@ -389,10 +389,10 @@ namespace InstallBundleUtil
 		}
 	}
 
-	void FContentRequestStatsMap::StatsBegin(FName BundleName)
+	void FContentRequestStatsMap::StatsBegin(const FContentRequestStatsKey& Key)
 	{
-		FContentRequestStats& Stats = StatsMap.FindOrAdd(BundleName);
-		if (false == ensureAlwaysMsgf(Stats.bOpen, TEXT("StatsBegin - Stat closed for %s"), *BundleName.ToString()))
+		FContentRequestStats& Stats = StatsMap.FindOrAdd(Key);
+		if (false == ensureAlwaysMsgf(Stats.bOpen, TEXT("StatsBegin - Stat closed for %s"), *Key.GetBundleName().ToString()))
 		{
 			Stats = FContentRequestStats();
 		}
@@ -400,48 +400,48 @@ namespace InstallBundleUtil
 		Stats.StartTime = FPlatformTime::Seconds();
 	}
 
-	void FContentRequestStatsMap::StatsEnd(FName BundleName)
+	void FContentRequestStatsMap::StatsEnd(const FContentRequestStatsKey& Key)
 	{
-		FContentRequestStats& Stats = StatsMap.FindOrAdd(BundleName);
+		FContentRequestStats& Stats = StatsMap.FindOrAdd(Key);
 
-		ensureAlwaysMsgf(Stats.bOpen && Stats.StartTime > 0, TEXT("StatsEnd - Stat closed for %s"), *BundleName.ToString());
+		ensureAlwaysMsgf(Stats.bOpen && Stats.StartTime > 0, TEXT("StatsEnd - Stat closed for %s"), *Key.GetBundleName().ToString());
 		if (Stats.bOpen)
 		{
 			ensureAlwaysMsgf(
 				Algo::AllOf(Stats.StateStats, 
 					[](const TPair<FString, FContentRequestStateStats>& Pair) { return !Pair.Value.bOpen; }),
-				TEXT("StatsEnd - StateStat open for %s"), *BundleName.ToString());
+				TEXT("StatsEnd - StateStat open for %s"), *Key.GetBundleName().ToString());
 
 			Stats.EndTime = FPlatformTime::Seconds();
 			Stats.bOpen = false;
 		}
 	}
 
-	void FContentRequestStatsMap::StatsReset(FName BundleName)
+	void FContentRequestStatsMap::StatsReset(const FContentRequestStatsKey& Key)
 	{
-		if (FContentRequestStats* Stats = StatsMap.Find(BundleName))
+		if (FContentRequestStats* Stats = StatsMap.Find(Key))
 		{
-			ensureAlwaysMsgf(!Stats->bOpen, TEXT("StatsReset - Stat open for %s"), *BundleName.ToString());
+			ensureAlwaysMsgf(!Stats->bOpen, TEXT("StatsReset - Stat open for %s"), *Key.GetBundleName().ToString());
 			ensureAlwaysMsgf(
 				Algo::AllOf(Stats->StateStats,
 					[](const TPair<FString, FContentRequestStateStats>& Pair) { return !Pair.Value.bOpen; }),
-				TEXT("StatsReset - StateStat open for %s"), *BundleName.ToString());
+				TEXT("StatsReset - StateStat open for %s"), *Key.GetBundleName().ToString());
 
-			StatsMap.Remove(BundleName);
+			StatsMap.Remove(Key);
 		}
 	}
 
-	void FContentRequestStatsMap::StatsBegin(FName BundleName, const TCHAR* State)
+	void FContentRequestStatsMap::StatsBegin(const FContentRequestStatsKey& Key, const TCHAR* State)
 	{
-		FContentRequestStats& Stats = StatsMap.FindOrAdd(BundleName);
-		if (false == ensureAlwaysMsgf(Stats.bOpen, TEXT("StatsBegin - Stat closed for %s - %s"), *BundleName.ToString(), State))
+		FContentRequestStats& Stats = StatsMap.FindOrAdd(Key);
+		if (false == ensureAlwaysMsgf(Stats.bOpen, TEXT("StatsBegin - Stat closed for %s - %s"), *Key.GetBundleName().ToString(), State))
 		{
 			Stats = FContentRequestStats();
 			Stats.StartTime = FPlatformTime::Seconds();
 		}
 
 		FContentRequestStateStats& StateStats = Stats.StateStats.FindOrAdd(State);
-		if (false == ensureAlwaysMsgf(StateStats.bOpen, TEXT("StatsBegin - StateStat closed for %s - %s"), *BundleName.ToString(), State))
+		if (false == ensureAlwaysMsgf(StateStats.bOpen, TEXT("StatsBegin - StateStat closed for %s - %s"), *Key.GetBundleName().ToString(), State))
 		{
 			StateStats = FContentRequestStateStats();
 		}
@@ -449,17 +449,17 @@ namespace InstallBundleUtil
 		StateStats.StartTime = FPlatformTime::Seconds();
 	}
 
-	void FContentRequestStatsMap::StatsEnd(FName BundleName, const TCHAR* State, uint64 DataSize /*= 0*/)
+	void FContentRequestStatsMap::StatsEnd(const FContentRequestStatsKey& Key, const TCHAR* State, uint64 DataSize /*= 0*/)
 	{
-		FContentRequestStats& Stats = StatsMap.FindOrAdd(BundleName);
-		if (false == ensureAlwaysMsgf(Stats.bOpen && Stats.StartTime > 0, TEXT("StatsEnd - Stat closed for %s - %s"), *BundleName.ToString(), State))
+		FContentRequestStats& Stats = StatsMap.FindOrAdd(Key);
+		if (false == ensureAlwaysMsgf(Stats.bOpen && Stats.StartTime > 0, TEXT("StatsEnd - Stat closed for %s - %s"), *Key.GetBundleName().ToString(), State))
 		{
 			Stats = FContentRequestStats();
 			Stats.StartTime = FPlatformTime::Seconds();
 		}
 
 		FContentRequestStateStats& StateStats = Stats.StateStats.FindOrAdd(State);
-		if (ensureAlwaysMsgf(StateStats.bOpen && StateStats.StartTime > 0, TEXT("StatsEnd - StateStat closed for %s - %s"), *BundleName.ToString(), State))
+		if (ensureAlwaysMsgf(StateStats.bOpen && StateStats.StartTime > 0, TEXT("StatsEnd - StateStat closed for %s - %s"), *Key.GetBundleName().ToString(), State))
 		{
 			StateStats.EndTime = FPlatformTime::Seconds();
 			StateStats.DataSize = DataSize;

@@ -83,6 +83,7 @@ public:
 		FInstallBundlePausedDelegate PausedCallback;
 		FInstallBundleCompleteDelegate CompleteCallback;
 		TSharedPtr<InstallBundleUtil::FContentRequestSharedContext> RequestSharedContext;
+		void* StatsCookie = nullptr;
 	};
 
 	// Updates content on disk if necessary

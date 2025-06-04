@@ -248,19 +248,66 @@ namespace InstallBundleUtil
 		}
 	};
 
+	class FContentRequestStatsKey
+	{
+	private:
+		FName BundleName;
+		void* Cookie = nullptr;
+
+	public:
+		FContentRequestStatsKey(FName InBundleName, void* InCookie)
+			: BundleName(InBundleName), Cookie(InCookie)
+		{}
+
+		FName GetBundleName() const { return BundleName; }
+		void* GetCookie() const { return Cookie; }
+
+		[[nodiscard]] bool operator==(const FContentRequestStatsKey& Other) const
+		{
+			return BundleName == Other.BundleName && Cookie == Other.Cookie;
+		}
+
+		[[nodiscard]] friend uint32 GetTypeHash(const FContentRequestStatsKey& Key)
+		{
+			return HashCombineFast(GetTypeHash(Key.GetBundleName()), GetTypeHash(Key.GetCookie()));
+		}
+	};
+
 	class FContentRequestStatsMap
 	{
 	private:
-		TMap<FName, InstallBundleUtil::FContentRequestStats> StatsMap;
+		TMap<FContentRequestStatsKey, FContentRequestStats> StatsMap;
 
 	public:
-		INSTALLBUNDLEMANAGER_API void StatsBegin(FName BundleName);
-		INSTALLBUNDLEMANAGER_API void StatsEnd(FName BundleName);
-		INSTALLBUNDLEMANAGER_API void StatsBegin(FName BundleName, const TCHAR* State);
-		INSTALLBUNDLEMANAGER_API void StatsEnd(FName BundleName, const TCHAR* State, uint64 DataSize = 0);
-		INSTALLBUNDLEMANAGER_API void StatsReset(FName BundleName);
+		INSTALLBUNDLEMANAGER_API void StatsBegin(const FContentRequestStatsKey& Key);
+		INSTALLBUNDLEMANAGER_API void StatsEnd(const FContentRequestStatsKey& Key);
+		INSTALLBUNDLEMANAGER_API void StatsBegin(const FContentRequestStatsKey& Key, const TCHAR* State);
+		INSTALLBUNDLEMANAGER_API void StatsEnd(const FContentRequestStatsKey& Key, const TCHAR* State, uint64 DataSize = 0);
+		INSTALLBUNDLEMANAGER_API void StatsReset(const FContentRequestStatsKey& Key);
 
-		const TMap<FName, InstallBundleUtil::FContentRequestStats>& GetMap() { return StatsMap; }
+		const FContentRequestStats* FindStats(const FContentRequestStatsKey& Key) const
+		{
+			return StatsMap.Find(Key);
+		}
+
+		const FContentRequestStats& FindStatsChecked(const FContentRequestStatsKey& Key) const
+		{
+			return StatsMap.FindChecked(Key);
+		}
+
+		UE_DEPRECATED(5.7, "Use FContentRequestStatsKey version")
+		void StatsBegin(FName BundleName) { StatsBegin(FContentRequestStatsKey(BundleName, nullptr)); }
+		UE_DEPRECATED(5.7, "Use FContentRequestStatsKey version")
+		void StatsEnd(FName BundleName) { StatsEnd(FContentRequestStatsKey(BundleName, nullptr)); }
+		UE_DEPRECATED(5.7, "Use FContentRequestStatsKey version")
+		void StatsBegin(FName BundleName, const TCHAR* State) { StatsBegin(FContentRequestStatsKey(BundleName, nullptr)); }
+		UE_DEPRECATED(5.7, "Use FContentRequestStatsKey version")
+		void StatsEnd(FName BundleName, const TCHAR* State, uint64 DataSize = 0) { StatsEnd(FContentRequestStatsKey(BundleName, nullptr)); }
+		UE_DEPRECATED(5.7, "Use FContentRequestStatsKey version")
+		void StatsReset(FName BundleName) { StatsReset(FContentRequestStatsKey(BundleName, nullptr)); }
+
+		UE_DEPRECATED(5.7, "Use FindStats and FindStatsChecked")
+		const TMap<FContentRequestStatsKey, FContentRequestStats>& GetMap() { return StatsMap; }
 	};
 
 	namespace PersistentStats
@@ -653,4 +700,4 @@ namespace InstallBundleUtil
 		TMap<FInstallBundleSourceType, TUniquePtr<IBundleSourceContentRequestSharedContext>> BundleSourceSharedContext;
 	};
 	using FContentRequestSharedContextPtr = TSharedPtr<FContentRequestSharedContext>;
-}
+} // InstallBundleUtil

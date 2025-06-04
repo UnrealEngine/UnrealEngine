@@ -64,7 +64,7 @@ namespace InstallBundleManagerUtil
 	};
 #undef JSON_MCI_VALUE
 
-	DEFAULTINSTALLBUNDLEMANAGER_API void LogBundleRequestStats(const TCHAR* BundleName, const InstallBundleUtil::FContentRequestStats& RequestStats, ELogVerbosity::Type LogVerbosityOverride);
+	DEFAULTINSTALLBUNDLEMANAGER_API void LogBundleRequestStats(const InstallBundleUtil::FContentRequestStatsKey& Key, const InstallBundleUtil::FContentRequestStats& RequestStats, ELogVerbosity::Type LogVerbosityOverride);
 
 	class FPersistentStatContainer : public InstallBundleUtil::PersistentStats::FPersistentStatContainerBase
 	{

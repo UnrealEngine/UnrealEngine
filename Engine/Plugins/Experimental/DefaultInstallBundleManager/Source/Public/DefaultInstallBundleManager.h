@@ -428,6 +428,9 @@ protected:
 		virtual FString GetEvictionRequestorName() const override { return BundleName.ToString(); }
 		virtual ECacheEvictionRequestorType GetEvictionRequestorType() const override { return ECacheEvictionRequestorType::ContentRequest; }
 		virtual ELogVerbosity::Type GetLogVerbosityOverride() const override { return LogVerbosityOverride;  }
+
+		void* GetStatsCookie() const { return const_cast<FContentRequest*>(this); }
+		InstallBundleUtil::FContentRequestStatsKey GetStatsKey() const { return InstallBundleUtil::FContentRequestStatsKey(BundleName, GetStatsCookie()); }
 	};
 	using FContentRequestRef = TSharedRef<FContentRequest>;
 	using FContentRequestPtr = TSharedPtr<FContentRequest>;
@@ -733,11 +736,12 @@ protected:
 	UE_API void AsyncInit_SetUpdateBundleInfoCallback();
 	UE_API void AsyncInit_CreateAnalyticsSession();
 	UE_API void AsyncInit_FireInitAnlaytic(bool bCanRetry);
-	UE_API void StatsBegin(FName BundleName);
-	UE_API void StatsEnd(FName BundleName);
-	UE_API void StatsBegin(FName BundleName, EContentRequestState State);
-	UE_API void StatsEnd(FName BundleName, EContentRequestState State, uint64 DataSize = 0);
-	UE_API void LogStats(FName BundleName, ELogVerbosity::Type LogVerbosityOverride);
+
+	UE_API void StatsBegin(const InstallBundleUtil::FContentRequestStatsKey& Key);
+	UE_API void StatsEnd(const InstallBundleUtil::FContentRequestStatsKey& Key);
+	UE_API void StatsBegin(const InstallBundleUtil::FContentRequestStatsKey& Key, EContentRequestState State);
+	UE_API void StatsEnd(const InstallBundleUtil::FContentRequestStatsKey& Key, EContentRequestState State, uint64 DataSize = 0);
+	UE_API void LogStats(const InstallBundleUtil::FContentRequestStatsKey& Key, ELogVerbosity::Type LogVerbosityOverride);
 
 protected:
 	FTSTicker::FDelegateHandle TickHandle;
