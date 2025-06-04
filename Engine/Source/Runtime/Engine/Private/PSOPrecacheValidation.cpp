@@ -365,6 +365,18 @@ void PSOCollectorStats::CheckFullPipelineStateInCache(
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	int32 PSOCollectorIndex)
 {
+	const FMaterial* Material = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialNoFallback(GMaxRHIFeatureLevel) : nullptr;
+	CheckFullPipelineStateInCache(Initializer, PSOPrecacheResult, Material, VFType, PrimitiveSceneProxy, PSOCollectorIndex);
+}
+
+void PSOCollectorStats::CheckFullPipelineStateInCache(
+	const FGraphicsPipelineStateInitializer& Initializer,
+	EPSOPrecacheResult PSOPrecacheResult,
+	const FMaterial* Material,
+	const FVertexFactoryType* VFType,
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+	int32 PSOCollectorIndex)
+{
 	bool bCheckMinimalPSOPrecached = true;
 	uint64 PrecacheStateHash = 0;
 	if (Initializer.StatePrecachePSOHash == 0)
@@ -387,7 +399,6 @@ void PSOCollectorStats::CheckFullPipelineStateInCache(
 		bool bMinimalPSOPrecached = bCheckMinimalPSOPrecached ? PSOCollectorStats::GetMinimalPSOPrecacheStatsCollector().IsPrecached(Initializer.StatePrecachePSOHash) : true;
 		if (bMinimalPSOPrecached)
 		{
-			const FMaterial* Material = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialNoFallback(GMaxRHIFeatureLevel) : nullptr;
 			LogPSOMissInfo(Initializer, EPSOPrecacheMissType::FullPSO, PSOPrecacheResult, Material, VFType, PrimitiveSceneProxy, EPSOPrecacheType::MeshPass, PSOCollectorIndex, 0);
 		}
 	}

@@ -1725,7 +1725,7 @@ void FInstanceCullingContext::SubmitDrawCommands(
 
 #if WANTS_DRAW_MESH_EVENTS
 			RHI_BREADCRUMB_EVENT_CONDITIONAL_F(RHICmdList, GShowMaterialDrawEvents != 0, "MaterialDrawEvent", "%s %s (%u instances)"
-				, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().MaterialRenderProxy->GetMaterialName()
+				, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().MaterialRenderProxyName
 				, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().ResourceName
 				, VisibleMeshDrawCommand.MeshDrawCommand->NumInstances * InstanceFactor
 			);

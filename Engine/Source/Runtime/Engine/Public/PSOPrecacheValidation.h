@@ -97,9 +97,20 @@ namespace PSOCollectorStats
 	extern ENGINE_API void CheckFullPipelineStateInCache(
 		const FGraphicsPipelineStateInitializer& Initializer, 
 		EPSOPrecacheResult PSOPrecacheResult, 
-		const FMaterialRenderProxy* Material, 
+		const FMaterialRenderProxy* MaterialRenderProxy,
 		const FVertexFactoryType* VFType, 
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy, 
+		int32 PSOCollectorIndex);
+
+	/**
+	 * Check if the full PSO is precached and if not output information on what state is missing
+	 */
+	extern ENGINE_API void CheckFullPipelineStateInCache(
+		const FGraphicsPipelineStateInitializer& Initializer,
+		EPSOPrecacheResult PSOPrecacheResult,
+		const FMaterial* Material,
+		const FVertexFactoryType* VFType,
+		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		int32 PSOCollectorIndex);
 
 	/**

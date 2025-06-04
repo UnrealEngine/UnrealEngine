@@ -809,9 +809,15 @@ struct FMeshDrawCommandDebugData
 	// sorted from larger to smaller to minimize padding
 	TShaderRef<FShader> VertexShader;
 	TShaderRef<FShader> PixelShader;
+	// Warning: the following members may not be valid if state buckets are being used (ie if GPUScene is enabled); they can point to invalid or even deleted resources
+	// This is because multiple proxies can share the same MDC. In the case of MaterialRenderProxies, it's rare for them to differ, but it can happen
 	const FPrimitiveSceneProxy* PrimitiveSceneProxyIfNotUsingStateBuckets;
+	const FMaterialRenderProxy* MaterialRenderProxyIfNotUsingStateBuckets;
+
+	// This could in theory be inaccurate when bucketing is active, but it should be correct the vast majority of the time (even if the Proxy ptr changes), so it's good enough for draw events
+	FString MaterialRenderProxyName;
+
 	const FMaterial* Material;
-	const FMaterialRenderProxy* MaterialRenderProxy;
 #if PSO_PRECACHING_VALIDATE
 	// so far these are only used for PSO precaching validation
 	const FVertexFactory* VertexFactory;
