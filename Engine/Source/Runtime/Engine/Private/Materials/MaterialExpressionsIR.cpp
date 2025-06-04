@@ -441,7 +441,7 @@ void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 {
-	bool bCondition = Em.ConstantBool(Em.InputDefaultBool(&Value, DefaultValue));
+	bool bCondition = Em.ToConstantBool(Em.InputDefaultBool(&Value, DefaultValue));
 	UE_MIR_CHECKPOINT(Em); // Make sure that evaluating bCondition didn't raise an error
 
 	Em.Output(0, Em.Input(bCondition ? &A : &B));
