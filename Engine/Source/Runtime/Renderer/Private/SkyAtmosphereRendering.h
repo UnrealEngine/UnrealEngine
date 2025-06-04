@@ -199,7 +199,6 @@ private:
 	FRDGTextureRef RealTimeReflectionCaptureSkyAtmosphereViewLutTexture = nullptr;
 	FRDGTextureRef RealTimeReflectionCaptureCamera360APLutTexture = nullptr;
 
-	bool bTransmittanceLutUpdated = false;
 	FRDGTextureRef TransmittanceLut = nullptr;
 
 	friend class FSceneRenderer;
