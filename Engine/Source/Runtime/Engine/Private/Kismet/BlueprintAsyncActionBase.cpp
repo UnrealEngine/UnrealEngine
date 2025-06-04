@@ -56,6 +56,7 @@ void UBlueprintAsyncActionBase::SetReadyToDestroy()
 	if (OldGameInstance)
 	{
 		OldGameInstance->UnregisterReferencedObject(this);
+		RegisteredWithGameInstance.Reset();
 	}
 }
 
