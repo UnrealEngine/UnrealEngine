@@ -260,6 +260,7 @@ namespace uba
 						continue;
 					keyGuard.Cancel();
 					conn.m_cryptoKey = key;
+					conn.m_cryptoUserData = entry.userData;
 					break;
 				}
 				if (conn.m_cryptoKey == InvalidCryptoKey)
@@ -504,6 +505,8 @@ namespace uba
 		Timer m_encryptTimer;
 		Timer m_decryptTimer;
 
+		u64 m_cryptoUserData = 0;
+
 		Connection(const Connection& o) = delete;
 		void operator=(const Connection& o) = delete;
 	};
@@ -530,6 +533,12 @@ namespace uba
 		UBA_ASSERT(false);
 		return false;
 		#endif
+	}
+
+	u64 ConnectionInfo::GetCryptoUserData() const
+	{
+		auto& conn = *(NetworkServer::Connection*)internalData;
+		return conn.m_cryptoUserData;
 	}
 
 	bool ConnectionInfo::ShouldDisconnect() const
@@ -806,13 +815,13 @@ namespace uba
 		m_workersEnabled = true;
 	}
 
-	bool NetworkServer::RegisterCryptoKey(const u8* cryptoKey128, u64 expirationTime)
+	bool NetworkServer::RegisterCryptoKey(const u8* cryptoKey128, u64 expirationTime, u64 cryptoUserData)
 	{
 		CryptoKey key = Crypto::CreateKey(m_logger, cryptoKey128);
 		if (key == InvalidCryptoKey)
 			return false;
 		SCOPED_FUTEX(m_cryptoKeysLock, lock);
-		m_cryptoKeys.push_back(CryptoEntry{key, expirationTime});
+		m_cryptoKeys.push_back(CryptoEntry{key, expirationTime, cryptoUserData});
 		return true;
 	}
 

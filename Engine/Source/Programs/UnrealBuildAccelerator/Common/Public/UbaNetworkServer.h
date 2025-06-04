@@ -22,6 +22,7 @@ namespace uba
 		const Guid& GetUid() const;
 		u32 GetId() const;
 		bool GetName(StringBufferBase& out) const;
+		u64 GetCryptoUserData() const;
 		bool ShouldDisconnect() const;
 		void* internalData = nullptr;
 	};
@@ -57,7 +58,7 @@ namespace uba
 		void DisallowNewClients();	// Disallow new clients to connect but old clients can still create more connections
 		void DisconnectClients();	// Disconnect all active connections
 
-		bool RegisterCryptoKey(const u8* cryptoKey128, u64 expirationTime = ~u64(0));
+		bool RegisterCryptoKey(const u8* cryptoKey128, u64 expirationTime = ~u64(0), u64 cryptoUserData = 0);
 		void SetClientsConfig(const Config& config);
 
 		bool AddClient(NetworkBackend& backend, const tchar* ip, u16 port = DefaultPort, const u8* cryptoKey128 = nullptr); // Adds a client that server will create one or more connections to (note this will return before we know if it was a success or not)
@@ -132,6 +133,7 @@ namespace uba
 		{
 			CryptoKey key;
 			u64 expirationTime;
+			u64 userData;
 		};
 		Futex m_cryptoKeysLock;
 		List<CryptoEntry> m_cryptoKeys;

@@ -489,6 +489,11 @@ namespace uba
 					arguments += TC("\"");
 				return true;
 			}
+
+			if (commandType == CommandType_None)
+			{
+				return parseOption(name, value);
+			}
 			if (commandType != CommandType_NotSet)
 			{
 				application = arg;
@@ -953,9 +958,9 @@ namespace uba
 		if (!ctorSuccess)
 			return false;
 
+		u8 crypto128Data[16];
 		if (!crypto.empty())
 		{
-			u8 crypto128Data[16];
 			if (!CryptoFromString(crypto128Data, 16, crypto.c_str()))
 				return logger.Error(TC("Failed to parse crypto key %s"), crypto.c_str());
 			networkServer.RegisterCryptoKey(crypto128Data);
@@ -1002,7 +1007,10 @@ namespace uba
 
 		auto CreateCacheClient = [&]()
 			{
-				auto nc = new NetworkClient(ctorSuccess, {logWriter});
+				NetworkClientCreateInfo nci(logWriter);
+				if (!crypto.empty())
+					nci.cryptoKey128 = crypto128Data;
+				auto nc = new NetworkClient(ctorSuccess, nci);
 				cacheClient = new CacheClient({logWriter, storageServer, *nc, sessionServer});
 			};
 

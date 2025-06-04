@@ -12,7 +12,7 @@ namespace uba
 	public:
 		HttpServer(LogWriter& logWriter, NetworkBackend& backend, const tchar* name = TC("UbaHttpServer"));
 
-		using CommandHandler = Function<const char*(const tchar* command, tchar* arguments)>;
+		using CommandHandler = Function<const char*(StringView command, StringBufferBase& arguments)>;
 		void AddCommandHandler(const CommandHandler& handler);
 
 		bool StartListen(u16 port);

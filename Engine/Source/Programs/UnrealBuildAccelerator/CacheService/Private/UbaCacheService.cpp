@@ -72,6 +72,7 @@ namespace uba
 #endif
 		logger.Info(TC(" Example of how to register crypto key to cache server (when -http=80 is provided)"));
 		logger.Info(TC("   curl http://localhost/addcrypto?3f58aa57466db9999213456789123445"));
+		logger.Info(TC("   curl http://localhost/addsession?crypto=3f58aa57466db9999213456789123445,readonly=true,expiration=60"));
 		logger.Info(TC(""));
 		return false;
 	}
@@ -508,37 +509,85 @@ namespace uba
 
 		if (httpPort)
 		{
-			httpServer.AddCommandHandler([&](const tchar* command, tchar* arguments)
+			httpServer.AddCommandHandler([&](StringView command, StringBufferBase& arguments)
 				{
-					if (!Equals(command, TC("addcrypto")))
-						return "Unknown command ('addcrypto' only available)";
-					u64 expirationSeconds = 60;
-					if (tchar* comma  = TStrchr(arguments, ','))
-					{
-						*comma = 0;
-						if (!Parse(expirationSeconds, comma+1, TStrlen(comma+1)))
-							return "Failed to parse expiration seconds";
-					}
-
 					u8 crypto128Data[16];
-					if (!CryptoFromString(crypto128Data, 16, arguments))
-						return "Failed to read crypto argument (Needs to be 32 characters long)";
-					u64 expirationTime = GetTime() + MsToTime(expirationSeconds*1000);
-
-					if (httpCryptos.empty())
-						networkServer.RegisterCryptoKey(crypto128Data, expirationTime);
-					else
-					{
-						for (auto& crypto : httpCryptos)
+					u64 expirationSeconds = 60;
+					u64 userData = 0;
+					auto registerCrypto = [&]()
 						{
-							u8 decryptedKey[16];
-							memcpy(decryptedKey, crypto128Data, 16);
-							if (!Crypto::Decrypt(logger, crypto, decryptedKey, 16))
-								return "Failed to decrypt key from http addcrypto";
-							networkServer.RegisterCryptoKey(decryptedKey, expirationTime);
+							u64 expirationTime = GetTime() + MsToTime(expirationSeconds*1000);
+							if (httpCryptos.empty())
+								networkServer.RegisterCryptoKey(crypto128Data, expirationTime, userData);
+							else
+							{
+								for (auto& crypto : httpCryptos)
+								{
+									u8 decryptedKey[16];
+									memcpy(decryptedKey, crypto128Data, 16);
+									if (!Crypto::Decrypt(logger, crypto, decryptedKey, 16))
+										return "Failed to decrypt key from http addcrypto";
+									networkServer.RegisterCryptoKey(decryptedKey, expirationTime, userData);
+								}
+							}
+							return (const char*)nullptr;
+						};
+
+
+					if (command.Equals(TCV("addcrypto")))
+					{
+						if (tchar* comma  = TStrchr(arguments.data, ','))
+						{
+							*comma = 0;
+							if (!Parse(expirationSeconds, comma+1, TStrlen(comma+1)))
+								return "Failed to parse expiration seconds";
 						}
+						if (!CryptoFromString(crypto128Data, 16, arguments.data))
+							return "Failed to read crypto argument (Needs to be 32 characters long)";
+						return registerCrypto();
 					}
-					return (const char*)nullptr;
+					if (command.Equals(TCV("addsession")))
+					{
+						tchar* argument = arguments.data;
+						while (true)
+						{
+							tchar* comma = TStrchr(argument, ',');
+							if (comma)
+								*comma = 0;
+
+							tchar* equalSign = TStrchr(argument, '=');
+							if (!equalSign)
+								return "Bad argument format";
+							*equalSign = 0;
+							tchar* value = equalSign + 1;
+
+							if (Equals(argument, TC("crypto")))
+							{
+								if (!CryptoFromString(crypto128Data, 16, value))
+									return "Failed to read crypto argument (Needs to be 32 characters long)";
+							}
+							else if (Equals(argument, TC("readonly")))
+							{
+								userData = (!Equals(value, TC("false")) && !Equals(value, TC("0"))) ? 1 : 0;
+							}
+							else if (Equals(argument, TC("expiration")))
+							{
+								if (!Parse(expirationSeconds, value, TStrlen(value+1)))
+									return "Failed to parse expiration seconds";
+							}
+							else
+							{
+								return "Unknown argument to addsession. (supports crypto,readonly and expiration)";
+							}
+
+							if (!comma)
+								break;
+							argument = comma + 1;
+						}
+						return registerCrypto();
+					}
+	
+					return "Unknown command (existing commands: addcrypto, addsession)";
 				});
 			httpServer.StartListen(httpPort);
 		}

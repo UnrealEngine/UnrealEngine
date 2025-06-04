@@ -63,10 +63,10 @@ namespace uba
 		if (argumentsEnd - request >= 256)
 			return sendFail("arguments too long");
 
-		StringBuffer<256> arguments;
+		StringBuffer<512> arguments;
 		arguments.Append(request, u32(argumentsEnd - request));
 
-		if (const char* result = c.server.m_handler(command.data, arguments.data))
+		if (const char* result = c.server.m_handler(command, arguments))
 			return sendFail(result);
 
 		snprintf(response, 1024, "HTTP/1.1 200 OK\r\n""Content-Type: text/plain\r\n""\r\n");
