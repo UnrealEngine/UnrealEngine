@@ -419,12 +419,16 @@ namespace HordeServer.Compute
 			Task<UbaComputeResource>? ubaCache = null;
 			if (arp.UseUbaCache ?? false)
 			{
-				if (clusterConfig.UbaCacheEndpoint == null)
+				if (clusterConfig.Uba?.CacheEndpoint == null || clusterConfig.Uba.CacheHttpEndpoint == null || clusterConfig.Uba.CacheHttpCrypto == null)
 				{
 					throw new ComputeServiceException($"No UBA cache server defined for compute cluster {arp.ClusterId}") { ShowToUser = true };
 				}
 				// Allocate UBA cache session key in the background, await the task later
-				ubaCache = AllocateUbaCacheServerAsync(_httpClient, clusterConfig.UbaCacheEndpoint, cancellationToken);
+				// Validate the config above as the method call below is not awaited and exceptions would not immediately be thrown
+				ubaCache = AllocateUbaCacheServerAsync(_httpClient,
+					clusterConfig.Uba.CacheEndpoint,
+					clusterConfig.Uba.CacheHttpEndpoint,
+					clusterConfig.Uba.CacheHttpCrypto, cancellationToken);
 			}
 
 			try
@@ -878,16 +882,19 @@ namespace HordeServer.Compute
 			return relayIps[0];
 		}
 		
-		internal static async Task<UbaComputeResource> AllocateUbaCacheServerAsync(HttpClient httpClient, string ubaCacheEndpoint, CancellationToken cancellationToken)
+		internal static async Task<UbaComputeResource> AllocateUbaCacheServerAsync(HttpClient httpClient,
+			string ubaCacheEndpoint, string ubaCacheHttpEndpoint, string ubaCacheHttpCrypto, CancellationToken cancellationToken)
 		{
 			try
 			{
 				using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-				timeoutCts.CancelAfter(TimeSpan.FromSeconds(3));
+				timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+				
+				_ = ubaCacheHttpCrypto;
 				
 				// Generate a session encryption key that we activate in the UBA cache server
 				string key = RandomNumberGenerator.GetHexString(32, true);
-				HttpResponseMessage res = await httpClient.GetAsync(new Uri($"http://{ubaCacheEndpoint}/addcrypto?{key}"), timeoutCts.Token);
+				HttpResponseMessage res = await httpClient.GetAsync(new Uri($"http://{ubaCacheHttpEndpoint}/addcrypto?{key}"), timeoutCts.Token);
 				res.EnsureSuccessStatusCode();
 				
 				return new UbaComputeResource(ubaCacheEndpoint, key);

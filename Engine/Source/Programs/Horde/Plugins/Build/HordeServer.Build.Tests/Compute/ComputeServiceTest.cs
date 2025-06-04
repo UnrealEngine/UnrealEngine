@@ -426,7 +426,8 @@ namespace HordeServer.Tests.Compute
 		[TestMethod]
 		public async Task Connection_UbaCache_CacheServerDefined_Async()
 		{
-			ComputeResource? cr = await AllocateWithAgentAsync(useUbaCache: true, ubaCacheEndpoint: "1.2.3.4:3333");
+			UbaComputeClusterConfig uccc = new() { CacheEndpoint = "1.2.3.4:3333", CacheHttpEndpoint = "1.2.3.4:4444", CacheHttpCrypto = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }; 
+			ComputeResource? cr = await AllocateWithAgentAsync(useUbaCache: true, ubaConfig: uccc);
 			Assert.AreEqual("1.2.3.4:3333", cr!.Uba!.CacheEndpoint);
 			Assert.IsTrue(Regex.IsMatch(cr.Uba!.CacheSessionKey, "^[0-9a-fA-F]{32}$"));
 		}
@@ -435,17 +436,21 @@ namespace HordeServer.Tests.Compute
 		[Ignore] // Uncomment to manually test allocation with a local UBA cache server
 		public async Task Connection_UbaCache_RealServer_Async()
 		{
-			const string Endpoint = "localhost:7010";
-			ComputeResource? cr = await AllocateWithAgentAsync(useUbaCache: true, ubaCacheEndpoint: Endpoint);
-			Assert.AreEqual(Endpoint, cr!.Uba!.CacheEndpoint);
+			UbaComputeClusterConfig uccc = new() { CacheEndpoint = "localhost:7009", CacheHttpEndpoint = "localhost:7010", CacheHttpCrypto = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
+			ComputeResource? cr = await AllocateWithAgentAsync(useUbaCache: true, ubaConfig: uccc);
+			Assert.AreEqual(uccc.CacheEndpoint, cr!.Uba!.CacheEndpoint);
 			Assert.IsTrue(Regex.IsMatch(cr.Uba!.CacheSessionKey, "^[0-9a-fA-F]{32}$"));
 		}
 		
 		[TestMethod]
 		public async Task Connection_UbaCache_CacheServerNotDefined_Async()
 		{
-			ComputeServiceException cse = await Assert.ThrowsExceptionAsync<ComputeServiceException>(() => AllocateWithAgentAsync(useUbaCache: true, ubaCacheEndpoint: null));
-			Assert.IsTrue(cse.Message.StartsWith("No UBA cache server defined for compute cluster", StringComparison.Ordinal));
+			ComputeServiceException cse1 = await Assert.ThrowsExceptionAsync<ComputeServiceException>(() => AllocateWithAgentAsync(useUbaCache: true, ubaConfig: null));
+			Assert.IsTrue(cse1.Message.StartsWith("No UBA cache server defined for compute cluster", StringComparison.Ordinal));
+			
+			UbaComputeClusterConfig uccc = new() { CacheEndpoint = "localhost:7009", CacheHttpEndpoint = null, CacheHttpCrypto = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
+			ComputeServiceException cse2 = await Assert.ThrowsExceptionAsync<ComputeServiceException>(() => AllocateWithAgentAsync(useUbaCache: true, ubaConfig: uccc));
+			Assert.IsTrue(cse2.Message.StartsWith("No UBA cache server defined for compute cluster", StringComparison.Ordinal));
 		}
 		
 		#endregion Connection
@@ -473,11 +478,11 @@ namespace HordeServer.Tests.Compute
 			string[]? relayIps = null,
 			string? tunnelAddress = null,
 			bool useUbaCache = false,
-			string? ubaCacheEndpoint = null,
+			UbaComputeClusterConfig? ubaConfig = null,
 			ComputeProtocol protocol = ComputeProtocol.Latest,
 			string pool = "myPool")
 		{
-			await using ComputeService cs = await CreateComputeServiceWithAgentAsync(tunnelAddress, pool, new ComputeClusterConfig { Id = _cluster1, UbaCacheEndpoint = ubaCacheEndpoint });
+			await using ComputeService cs = await CreateComputeServiceWithAgentAsync(tunnelAddress, pool, new ComputeClusterConfig { Id = _cluster1, Uba = ubaConfig });
 			AllocateResourceParams arp = new(_cluster1, protocol, new Requirements() { Pool = pool })
 			{
 				ConnectionMode = connectionMode,
