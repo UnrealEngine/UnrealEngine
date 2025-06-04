@@ -454,7 +454,6 @@ FPCGSetupSceneFunc IPCGSpatialDataVisualization::GetViewportSetupFunc(const UPCG
 		if (bInitializedBounds)
 		{
 			const FBoxSphereBounds Bounds = FBoxSphereBounds(FBox(BoundsMin, BoundsMax));
-			InOutParams.Scene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
 
 			InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
 

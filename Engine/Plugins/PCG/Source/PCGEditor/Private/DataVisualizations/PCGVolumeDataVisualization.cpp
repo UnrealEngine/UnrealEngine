@@ -99,7 +99,6 @@ FPCGSetupSceneFunc FPCGPrimitiveDataVisualization::GetViewportSetupFunc(const UP
 
 		if (bHasBounds)
 		{
-			InOutParams.Scene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
 			InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
 
 			if (Bounds.SphereRadius > 0.0f)

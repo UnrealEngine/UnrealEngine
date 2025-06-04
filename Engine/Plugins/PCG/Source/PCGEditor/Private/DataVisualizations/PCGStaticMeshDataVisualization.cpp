@@ -58,7 +58,6 @@ FPCGSetupSceneFunc IPCGStaticMeshDataVisualization::GetViewportSetupFunc(const U
 
 		// Bounds will be updated already by SetStaticMesh() call.
 		const FBoxSphereBounds Bounds = MeshComponent->Bounds;
-		InOutParams.Scene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
 
 		InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
 

@@ -63,7 +63,6 @@ FPCGSetupSceneFunc FPCGDynamicMeshDataVisualization::GetViewportSetupFunc(const 
 		InOutParams.Scene->AddComponent(DynamicMeshComponent, FTransform::Identity);
 
 		const FBoxSphereBounds Bounds = DynamicMeshComponent->CalcLocalBounds();
-		InOutParams.Scene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
 
 		InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
 
