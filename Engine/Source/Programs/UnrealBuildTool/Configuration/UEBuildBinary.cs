@@ -777,7 +777,7 @@ namespace UnrealBuildTool
 				if (Module.Binary == null || Module.Binary == this)
 				{
 					// Compile each module.
-					Logger.LogDebug("Compile module: {ModuleName}", Module.Name);
+					Logger.LogTrace("Compile module: {ModuleName}", Module.Name);
 					List<FileItem> LinkInputFiles = Module.Compile(Target, ToolChain, BinaryCompileEnvironment, WorkingSet, Graph, Logger);
 					InputObjects.UnionWith(LinkInputFiles.Where(x => x.HasExtension(".obj") || x.HasExtension(".o")));
 

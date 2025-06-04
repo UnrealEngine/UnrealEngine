@@ -3289,9 +3289,6 @@ namespace UnrealBuildTool
 
 			LinkAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
 
-			Logger.LogDebug("     Linking: {StatusDescription}", LinkAction.StatusDescription);
-			Logger.LogDebug("     Command: {CommandArguments}", LinkAction.CommandArguments);
-
 			return OutputFile;
 		}
 
