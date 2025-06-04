@@ -20,16 +20,24 @@ public class Text3D : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] 
 		{
 			"DeveloperSettings",
-			"FreeType2",
 			"GeometryAlgorithms",
 			"GeometryCore",
-			"HarfBuzz",
             "ICU",
             "MeshDescription",
             "Slate",
 			"SlateCore",
 			"StaticMeshDescription",
 		});
+
+		if (Target.Type != TargetType.Server)
+		{
+			if (Target.bCompileFreeType)
+			{
+				PrivateDependencyModuleNames.Add("FreeType2");
+			}
+
+			PrivateDependencyModuleNames.Add("HarfBuzz");
+		}
 
 		// Needed to reference underlying FreeType info
 		// @todo: Move font vector handling to new module ("FontCore") - don't expose FT directly?

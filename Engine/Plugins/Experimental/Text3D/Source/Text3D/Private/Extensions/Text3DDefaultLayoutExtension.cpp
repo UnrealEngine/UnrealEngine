@@ -8,16 +8,20 @@
 #include "Engine/Font.h"
 #include "Extensions/Text3DCharacterExtensionBase.h"
 #include "Extensions/Text3DGeometryExtensionBase.h"
-#include "Fonts/SlateTextShaper.h"
 #include "Framework/Text/PlainTextLayoutMarshaller.h"
 #include "LayoutBuilders/Text3DLayout.h"
 #include "LayoutBuilders/Text3DLayoutShaper.h"
 #include "LayoutBuilders/Text3DShapedGlyphText.h"
+#include "Logs/Text3DLogs.h"
 #include "Misc/EnumerateRange.h"
 #include "Styling/StyleDefaults.h"
 #include "Styling/SlateTypes.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
+
+#if WITH_FREETYPE
+#include "Fonts/SlateTextShaper.h"
+#endif
 
 FName UText3DDefaultLayoutExtension::GetUseMaxWidthPropertyName()
 {
@@ -235,7 +239,10 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 	ShapedText->GlyphIndexToFontFace.Reserve(CharacterCount);
 	ShapedText->Kernings.SetNum(CharacterCount);
 
+	UText3DGeometryExtensionBase* GeometryExtension = Text3DComponent->GetGeometryExtension();
 	uint16 CharacterIndex = 0;
+
+#if WITH_FREETYPE
 	FT_Face FontFace = nullptr;
 	for (TConstEnumerateRef<FShapedGlyphLine> ShapedLine : EnumerateRange(ShapedText->Lines))
 	{
@@ -270,7 +277,6 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 		}
 	}
 
-	UText3DGeometryExtensionBase* GeometryExtension = Text3DComponent->GetGeometryExtension();
 	if (EnumHasAnyFlags(Text3DComponent->GetUpdateFlags(), EText3DRendererFlags::Geometry))
 	{
 		FTypefaceFontData* TypefaceFontData = GeometryExtension->GetTypefaceFontData();
@@ -288,6 +294,10 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 			TypeFaceMetrics.FontDescender = FontFace->size->metrics.descender * UE::Text3D::Metrics::FontSizeInverse;
 		}
 	}
+#else
+	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
+	return EText3DExtensionResult::Failed;
+#endif
 
 	ShapedText->Tracking = Tracking;
 	ShapedText->WordSpacing = WordSpacing;

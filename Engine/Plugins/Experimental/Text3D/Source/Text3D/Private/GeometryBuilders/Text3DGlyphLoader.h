@@ -15,7 +15,9 @@ using UE::Geometry::FPolygon2f;
 class FText3DGlyphLoader final
 {
 public:
+#if WITH_FREETYPE
 	explicit FText3DGlyphLoader(const FT_GlyphSlot InGlyph);
+#endif
 
 	TText3DGlyphContourNodeShared GetContourList() const;
 
@@ -134,9 +136,10 @@ private:
 	// Path
 	TArray<int32> DividedContourIDs;
 
-
-
+#if WITH_FREETYPE
 	TSharedPtr<FPolygon2f> CreateContour(const FT_Outline Outline, const int32 ContourIndex);
+	TSharedPtr<FPolygon2f> ProcessFreetypeOutline(const FT_Outline Outline, const int32 ContourIndex);
+#endif
 
 	/**
 	 * Checks if ContourA is inside ContourB.
@@ -158,7 +161,6 @@ private:
 	 */
 	void FixParityAndDivide(const TText3DGlyphContourNodeShared Node, const bool bClockwiseIn);
 
-	TSharedPtr<FPolygon2f> ProcessFreetypeOutline(const FT_Outline Outline, const int32 ContourIndex);
 	TSharedPtr<FPolygon2f> RemoveBadPoints(const TSharedPtr<FPolygon2f> Contour) const;
 
 	bool IsBadNormal(const TSharedPtr<FPolygon2f> Contour, const int32 Point) const;

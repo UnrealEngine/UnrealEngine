@@ -5,7 +5,6 @@
 #include "Engine/Font.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
-#include "Fonts/FontCacheFreeType.h"
 #include "GeometryBuilders/Text3DGlyphContourNode.h"
 #include "GeometryBuilders/Text3DGlyphLoader.h"
 #include "GeometryBuilders/Text3DGlyphMeshBuilder.h"
@@ -13,6 +12,10 @@
 #include "Materials/Material.h"
 #include "Misc/FileHelper.h"
 #include "UObject/ConstructorHelpers.h"
+
+#if WITH_FREETYPE
+#include "Fonts/FontCacheFreeType.h"
+#endif
 
 FCachedFontMeshes::FCachedFontMeshes()
 {
@@ -187,20 +190,22 @@ FTypefaceFontData::FTypefaceFontData()
 	CacheCounter = MakeShared<int32>(0);
 }
 
+#if WITH_FREETYPE
 void FTypefaceFontData::SetTypeFace(FT_Face InTypeFace)
 {
 	TypeFace = InTypeFace;
-}
-
-TSharedPtr<const FFontFaceData> FTypefaceFontData::GetTypeFaceData() const
-{
-	return TypeFaceDataWeak.Pin();
 }
 
 void FTypefaceFontData::SetTypeFaceData(const TSharedPtr<const FFontFaceData>& InTypeFaceData)
 {
 	TypeFaceDataWeak = InTypeFaceData;
 }
+
+TSharedPtr<const FFontFaceData> FTypefaceFontData::GetTypeFaceData() const
+{
+	return TypeFaceDataWeak.Pin();
+}
+#endif
 
 FCachedFontData::FCachedFontData()
 {
@@ -241,7 +246,9 @@ void FCachedFontData::LoadFreeTypeFace(uint32 InTypefaceIndex)
 	FTypefaceFontData& TypefaceFontData = TypefaceFontDataMap.FindOrAdd(InTypefaceIndex);
 	TypefaceFontData.SetTypefaceName(Typeface.Name);
 	TypefaceFontData.SetTypefaceFontDataHash(HashCombine(0, GetTypeHash(Typeface.Font)));
+#if WITH_FREETYPE
 	TypefaceFontData.SetTypeFaceData(FaceData);
+#endif
 }
 
 uint32 FCachedFontData::GetTypefaceFontDataHash(int32 InTypefaceEntryIndex) const
@@ -311,7 +318,7 @@ FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGly
 	const FString StaticMeshName = FString::Printf(TEXT("Text3D_Char_%u_%u"), HashGroup, HashParameters);
 
 	const TText3DGlyphContourNodeShared Root = GetGlyphContours(InGlyphIndex, TypefaceIndex);
-	if (Root->Children.Num() == 0)
+	if (!Root || Root->Children.IsEmpty())
 	{
 		return nullptr;
 	}
@@ -336,6 +343,7 @@ FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGly
 	return &CachedMesh;
 }
 
+#if WITH_FREETYPE
 FT_Face FCachedFontData::GetFreeTypeFace(uint32 InTypefaceIndex)
 {
 	if (const FTypefaceFontData* TypeFaceFontData = TypefaceFontDataMap.Find(InTypefaceIndex))
@@ -345,6 +353,7 @@ FT_Face FCachedFontData::GetFreeTypeFace(uint32 InTypefaceIndex)
 
 	return nullptr;
 }
+#endif
 
 FString FCachedFontData::GetFontName() const
 {
@@ -358,6 +367,7 @@ FString FCachedFontData::GetFontName() const
 
 TText3DGlyphContourNodeShared FCachedFontData::GetGlyphContours(uint32 InGlyphIndex, int32 InTypefaceEntryIndex)
 {
+#if WITH_FREETYPE
 	FT_Face Face = GetFreeTypeFace(InTypefaceEntryIndex);
 	if (!Face)
 	{
@@ -373,6 +383,10 @@ TText3DGlyphContourNodeShared FCachedFontData::GetGlyphContours(uint32 InGlyphIn
 	TText3DGlyphContourNodeShared Root = GlyphLoader.GetContourList();
 
 	return Root;
+#else
+	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
+	return nullptr;
+#endif
 }
 
 void FCachedFontData::PrintCache() const

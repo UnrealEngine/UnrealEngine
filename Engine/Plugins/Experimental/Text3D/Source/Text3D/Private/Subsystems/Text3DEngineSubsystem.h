@@ -106,8 +106,13 @@ struct FTypefaceFontData
 		return Count;
 	}
 
+#if WITH_FREETYPE
 	FT_Face GetTypeFace() const { return TypeFace; }
 	void SetTypeFace(FT_Face InTypeFace);
+
+	TSharedPtr<const FFontFaceData> GetTypeFaceData() const;
+	void SetTypeFaceData(const TSharedPtr<const FFontFaceData>& InTypeFaceData);
+#endif
 
 	FName GetTypefaceName() const { return TypefaceName; }
 	void SetTypefaceName(FName InTypefaceName)
@@ -120,9 +125,6 @@ struct FTypefaceFontData
 	{
 		TypefaceFontDataHash = InDataHash;
 	}
-
-	TSharedPtr<const FFontFaceData> GetTypeFaceData() const;
-	void SetTypeFaceData(const TSharedPtr<const FFontFaceData>& InTypeFaceData);
 
 	TMap<uint32, FCachedFontMeshes>& GetMeshes() { return Meshes; }
 
@@ -140,8 +142,11 @@ private:
 	FName TypefaceName = NAME_None;
 	TSharedPtr<int32> CacheCounter;
 	uint32 TypefaceFontDataHash = 0;
-	FT_Face TypeFace = nullptr;
+
+#if WITH_FREETYPE
 	TWeakPtr<const FFontFaceData> TypeFaceDataWeak;
+	FT_Face TypeFace = nullptr;
+#endif
 };
 
 USTRUCT()
@@ -152,7 +157,9 @@ struct FCachedFontData
 	FCachedFontData();
 	~FCachedFontData();
 
+#if WITH_FREETYPE
 	FT_Face GetFreeTypeFace(uint32 InTypefaceIndex);
+#endif
 
 	FString GetFontName() const;
 

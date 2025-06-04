@@ -10,6 +10,7 @@
 
 using namespace UE::Geometry;
 
+#if WITH_FREETYPE
 FText3DGlyphLoader::FText3DGlyphLoader(const FT_GlyphSlot InGlyph)
 	: Root(MakeShared<FText3DGlyphContourNode>(nullptr, false, true))
 	, EndIndex(-1)
@@ -37,6 +38,7 @@ FText3DGlyphLoader::FText3DGlyphLoader(const FT_GlyphSlot InGlyph)
 
 	FixParityAndDivide(Root, false);
 }
+#endif
 
 TText3DGlyphContourNodeShared FText3DGlyphLoader::GetContourList() const
 {
@@ -288,11 +290,145 @@ FVector2D FText3DGlyphLoader::FCubicCurve::Tangent(const float T)
 	return Result.GetSafeNormal();
 }
 
+#if WITH_FREETYPE
 TSharedPtr<FPolygon2f> FText3DGlyphLoader::CreateContour(const FT_Outline Outline, const int32 ContourIndex)
 {
 	const TSharedPtr<FPolygon2f> Contour = ProcessFreetypeOutline(Outline, ContourIndex);
 	return Contour.IsValid() ? RemoveBadPoints(Contour) : Contour;
 }
+
+TSharedPtr<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outline Outline, const int32 ContourIndex)
+{
+	TSharedPtr<FPolygon2f> Contour;
+
+	const int32 StartIndex = EndIndex + 1;
+	EndIndex = Outline.contours[ContourIndex];
+	const int32 ContourLength = EndIndex - StartIndex + 1;
+
+	if (ContourLength < 3)
+	{
+		return Contour;
+	}
+
+	ProcessedContour.Empty();
+
+	const FT_Vector* const Points = Outline.points + StartIndex;
+	auto ToFVector2D = [Points](const int32 Index)
+	{
+		const FT_Vector Point = Points[Index];
+		return FVector2D(Point.x, Point.y);
+	};
+
+	FVector2D Prev;
+	FVector2D Current = ToFVector2D(ContourLength - 1);
+	FVector2D Next = ToFVector2D(0);
+	FVector2D NextNext = ToFVector2D(1);
+
+
+	const char* const Tags = Outline.tags + StartIndex;
+	auto Tag = [Tags](int32 Index)
+	{
+		return FT_CURVE_TAG(Tags[Index]);
+	};
+
+	int32 TagPrev = 0;
+	int32 TagCurrent = Tag(ContourLength - 1);
+	int32 TagNext = Tag(0);
+
+
+	FVector2D& FirstPositionLocal = FirstPosition;
+	TDoubleLinkedList<FVector2f>& ProcessedContourLocal = ProcessedContour;
+	auto ContourIsBad = [&FirstPositionLocal, &ProcessedContourLocal](const FVector2D Point)
+	{
+		if (ProcessedContourLocal.Num() == 0)
+		{
+			FirstPositionLocal = Point;
+			return false;
+		}
+
+		return (Point - FVector2D(ProcessedContourLocal.GetHead()->GetValue())).IsNearlyZero();
+	};
+
+	for (int32 Index = 0; Index < ContourLength; Index++)
+	{
+		const int32 NextIndex = (Index + 1) % ContourLength;
+
+		Prev = Current;
+		Current = Next;
+		Next = NextNext;
+		NextNext = ToFVector2D((NextIndex + 1) % ContourLength);
+
+		TagPrev = TagCurrent;
+		TagCurrent = TagNext;
+		TagNext = Tag(NextIndex);
+
+		if (TagCurrent == FT_Curve_Tag_On)
+		{
+			if (TagNext == FT_Curve_Tag_Cubic || TagNext == FT_Curve_Tag_Conic)
+			{
+				continue;
+			}
+
+			if (ContourIsBad(Current))
+			{
+				return Contour;
+			}
+
+			if (TagNext == FT_Curve_Tag_On && (Current - Next).IsNearlyZero())
+			{
+				continue;
+			}
+
+			FLine(Current).Add(this);
+		}
+		else if (TagCurrent == FT_Curve_Tag_Conic)
+		{
+			FVector2D A;
+
+			if (TagPrev == FT_Curve_Tag_On)
+			{
+				if (ContourIsBad(Prev))
+				{
+					return Contour;
+				}
+
+				A = Prev;
+			}
+			else
+			{
+				A = (Prev + Current) / 2.f;
+			}
+
+			FQuadraticCurve(A, Current, TagNext == FT_Curve_Tag_Conic ? (Current + Next) / 2.f : Next).Add(this);
+		}
+		else if (TagCurrent == FT_Curve_Tag_Cubic && TagNext == FT_Curve_Tag_Cubic)
+		{
+			if (ContourIsBad(Prev))
+			{
+				return Contour;
+			}
+
+			FCubicCurve(Prev, Current, Next, NextNext).Add(this);
+		}
+	}
+
+	if (ProcessedContour.Num() < 3)
+	{
+		return Contour;
+	}
+
+
+	Contour = MakeShared<FPolygon2f>();
+
+	for (const TDoubleLinkedList<FVector2f>::TDoubleLinkedListNode* Point = ProcessedContour.GetTail(); Point; Point =
+		 Point->GetPrevNode())
+	{
+		Contour->AppendVertex(Point->GetValue());
+	}
+
+	return Contour;
+}
+#endif
 
 bool FText3DGlyphLoader::IsInside(const TSharedPtr<const FPolygon2f> ContourA,
 							const TSharedPtr<const FPolygon2f> ContourB) const
@@ -432,138 +568,6 @@ void FText3DGlyphLoader::FixParityAndDivide(const TText3DGlyphContourNodeShared 
 		RemoveUnneededNodes(RootForDetaching);
 		MergeRootForDetaching(Child, RootForDetaching, Node);
 	}
-}
-
-TSharedPtr<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outline Outline, const int32 ContourIndex)
-{
-	TSharedPtr<FPolygon2f> Contour;
-
-	const int32 StartIndex = EndIndex + 1;
-	EndIndex = Outline.contours[ContourIndex];
-	const int32 ContourLength = EndIndex - StartIndex + 1;
-
-	if (ContourLength < 3)
-	{
-		return Contour;
-	}
-
-	ProcessedContour.Empty();
-
-	const FT_Vector* const Points = Outline.points + StartIndex;
-	auto ToFVector2D = [Points](const int32 Index)
-	{
-		const FT_Vector Point = Points[Index];
-		return FVector2D(Point.x, Point.y);
-	};
-
-	FVector2D Prev;
-	FVector2D Current = ToFVector2D(ContourLength - 1);
-	FVector2D Next = ToFVector2D(0);
-	FVector2D NextNext = ToFVector2D(1);
-
-
-	const char* const Tags = Outline.tags + StartIndex;
-	auto Tag = [Tags](int32 Index)
-	{
-		return FT_CURVE_TAG(Tags[Index]);
-	};
-
-	int32 TagPrev = 0;
-	int32 TagCurrent = Tag(ContourLength - 1);
-	int32 TagNext = Tag(0);
-
-
-	FVector2D& FirstPositionLocal = FirstPosition;
-	TDoubleLinkedList<FVector2f>& ProcessedContourLocal = ProcessedContour;
-	auto ContourIsBad = [&FirstPositionLocal, &ProcessedContourLocal](const FVector2D Point)
-	{
-		if (ProcessedContourLocal.Num() == 0)
-		{
-			FirstPositionLocal = Point;
-			return false;
-		}
-
-		return (Point - FVector2D(ProcessedContourLocal.GetHead()->GetValue())).IsNearlyZero();
-	};
-
-	for (int32 Index = 0; Index < ContourLength; Index++)
-	{
-		const int32 NextIndex = (Index + 1) % ContourLength;
-
-		Prev = Current;
-		Current = Next;
-		Next = NextNext;
-		NextNext = ToFVector2D((NextIndex + 1) % ContourLength);
-
-		TagPrev = TagCurrent;
-		TagCurrent = TagNext;
-		TagNext = Tag(NextIndex);
-
-		if (TagCurrent == FT_Curve_Tag_On)
-		{
-			if (TagNext == FT_Curve_Tag_Cubic || TagNext == FT_Curve_Tag_Conic)
-			{
-				continue;
-			}
-
-			if (ContourIsBad(Current))
-			{
-				return Contour;
-			}
-
-			if (TagNext == FT_Curve_Tag_On && (Current - Next).IsNearlyZero())
-			{
-				continue;
-			}
-
-			FLine(Current).Add(this);
-		}
-		else if (TagCurrent == FT_Curve_Tag_Conic)
-		{
-			FVector2D A;
-
-			if (TagPrev == FT_Curve_Tag_On)
-			{
-				if (ContourIsBad(Prev))
-				{
-					return Contour;
-				}
-
-				A = Prev;
-			}
-			else
-			{
-				A = (Prev + Current) / 2.f;
-			}
-
-			FQuadraticCurve(A, Current, TagNext == FT_Curve_Tag_Conic ? (Current + Next) / 2.f : Next).Add(this);
-		}
-		else if (TagCurrent == FT_Curve_Tag_Cubic && TagNext == FT_Curve_Tag_Cubic)
-		{
-			if (ContourIsBad(Prev))
-			{
-				return Contour;
-			}
-
-			FCubicCurve(Prev, Current, Next, NextNext).Add(this);
-		}
-	}
-
-	if (ProcessedContour.Num() < 3)
-	{
-		return Contour;
-	}
-
-
-	Contour = MakeShared<FPolygon2f>();
-
-	for (const TDoubleLinkedList<FVector2f>::TDoubleLinkedListNode* Point = ProcessedContour.GetTail(); Point; Point =
-		 Point->GetPrevNode())
-	{
-		Contour->AppendVertex(Point->GetValue());
-	}
-
-	return Contour;
 }
 
 bool FText3DGlyphLoader::IsBadNormal(const TSharedPtr<FPolygon2f> Contour, const int32 Point) const

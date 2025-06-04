@@ -5,13 +5,16 @@
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
 #include "Fonts/CompositeFont.h"
+#include "Logs/Text3DLogs.h"
 #include "Misc/Paths.h"
 #include "Text3DModule.h"
 
+#if WITH_FREETYPE
 THIRD_PARTY_INCLUDES_START
 #include "ft2build.h"
 #include FT_FREETYPE_H
 THIRD_PARTY_INCLUDES_END
+#endif
 
 bool UE::Text3D::Utilities::GetSanitizeFontName(const UFont* InFont, FString& OutFontName)
 {
@@ -81,6 +84,7 @@ void UE::Text3D::Utilities::SanitizeFontName(FString& InOutFontName)
 
 bool UE::Text3D::Utilities::GetFontStyle(const UFont* InFont, EText3DFontStyleFlags& OutFontStyleFlags)
 {
+#if WITH_FREETYPE
 	if (!IsValid(InFont))
 	{
 		return false;
@@ -146,12 +150,17 @@ bool UE::Text3D::Utilities::GetFontStyle(const UFont* InFont, EText3DFontStyleFl
 	}
 
 	return true;
+#else
+	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
+	return false;
+#endif
 }
 
 bool UE::Text3D::Utilities::GetFontStyle(const FText3DFontFamily& InFontFamily, EText3DFontStyleFlags& OutFontStyleFlags)
 {
 	OutFontStyleFlags = EText3DFontStyleFlags::None;
 
+#if WITH_FREETYPE
 	if (InFontFamily.FontFacePaths.IsEmpty())
 	{
 		return false;
@@ -187,6 +196,10 @@ bool UE::Text3D::Utilities::GetFontStyle(const FText3DFontFamily& InFontFamily, 
 	}
 
 	return true;
+#else
+	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
+	return false;
+#endif
 }
 
 bool UE::Text3D::Utilities::GetFontFaces(const UFont* InFont, TArray<UFontFace*>& OutFontFaces)

@@ -139,11 +139,14 @@ void UText3DDefaultGeometryExtension::PostEditChangeProperty(FPropertyChangedEve
 
 UStaticMesh* UText3DDefaultGeometryExtension::FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const
 {
-	const FText3DCachedMesh* GlyphMesh = CachedFontData->GetGlyphMesh(InCharacter->GetGlyphIndex(), GlyphMeshParameters);
-	checkf(GlyphMesh != nullptr, TEXT("Invalid glyph mesh returned"));
-	InCharacter->SetMeshBounds(GlyphMesh->MeshBounds);
-	InCharacter->SetMeshOffset(GlyphMesh->MeshOffset);
-	return GlyphMesh->Mesh;
+	if (const FText3DCachedMesh* GlyphMesh = CachedFontData->GetGlyphMesh(InCharacter->GetGlyphIndex(), GlyphMeshParameters))
+	{
+		InCharacter->SetMeshBounds(GlyphMesh->MeshBounds);
+		InCharacter->SetMeshOffset(GlyphMesh->MeshOffset);
+		return GlyphMesh->Mesh;
+	}
+
+	return nullptr;
 }
 
 EText3DHorizontalTextAlignment UText3DDefaultGeometryExtension::GetGlyphHAlignment() const

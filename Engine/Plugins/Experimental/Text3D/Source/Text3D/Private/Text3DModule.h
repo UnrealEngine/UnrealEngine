@@ -4,6 +4,8 @@
 
 #include "Modules/ModuleInterface.h"
 
+#if WITH_FREETYPE
+
 #if PLATFORM_COMPILER_HAS_GENERIC_KEYWORD
 #define generic __identifier(generic)
 #endif	//PLATFORM_COMPILER_HAS_GENERIC_KEYWORD
@@ -18,6 +20,8 @@ THIRD_PARTY_INCLUDES_END
 #undef generic
 #endif	//PLATFORM_COMPILER_HAS_GENERIC_KEYWORD
 
+#endif
+
 class FText3DModule final : public IModuleInterface
 {
 public:
@@ -28,8 +32,10 @@ public:
 	virtual void ShutdownModule() override;
 	//~ End IModuleInterface
 
+#if WITH_FREETYPE
 	static FT_Library GetFreeTypeLibrary();
 
 private:
 	FT_Library FreeTypeLib;
+#endif
 };
