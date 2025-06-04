@@ -139,6 +139,8 @@ namespace UnrealBuildTool
 			new("AnimGraph", "KismetCompiler"),
 			new("AnimGraph", "PropertyEditor"),
 			new("AnimGraph", "UnrealEd"),
+			new("ApplicationCore", "RenderCore"),
+			new("ApplicationCore", "RHI"),
 			new("AssetTools", "Kismet"),
 			new("AssetTools", "Landscape"),
 			new("AssetTools", "MaterialEditor"),
