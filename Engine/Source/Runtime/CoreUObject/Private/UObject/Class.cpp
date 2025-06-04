@@ -4980,10 +4980,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						while (FieldIt && (FieldIt->GetOuter() == this))
 						{
 							// If we've had cyclic dependencies between classes here, we might need to preload to ensure that we load the rest of the property chain
-							if (FieldIt->HasAnyFlags(RF_NeedLoad))
-							{
-								ClassLinker->Preload(FieldIt);
-							}
+							FieldIt->ConditionalPreload();
 							FieldIt = FieldIt->Next;
 						}
 					}

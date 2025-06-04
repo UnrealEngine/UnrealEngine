@@ -55,10 +55,7 @@ void USimpleConstructionScript::Serialize(FArchive& Ar)
 			if(RootNode_DEPRECATED != NULL)
 			{
 				// Ensure it's been loaded so that its properties are valid
-				if(RootNode_DEPRECATED->HasAnyFlags(RF_NeedLoad))
-				{
-					RootNode_DEPRECATED->GetLinker()->Preload(RootNode_DEPRECATED);
-				}
+				RootNode_DEPRECATED->ConditionalPreload();
 
 				// If the root node was not native
 				if(!RootNode_DEPRECATED->bIsNative_DEPRECATED)
@@ -74,10 +71,7 @@ void USimpleConstructionScript::Serialize(FArchive& Ar)
 						if(Node != NULL)
 						{
 							// Ensure it's been loaded (may not have been yet if we're preloading the SCS)
-							if(Node->HasAnyFlags(RF_NeedLoad))
-							{
-								Node->GetLinker()->Preload(Node);
-							}
+							Node->ConditionalPreload();
 
 							// We only care about non-native child nodes (non-native nodes could only be attached to the root node in the previous version, so we don't need to examine native child nodes)
 							if(!Node->bIsNative_DEPRECATED)
@@ -103,11 +97,7 @@ void USimpleConstructionScript::Serialize(FArchive& Ar)
 				if(Node != NULL)
 				{
 					// Ensure it's been loaded (may not have been yet if we're preloading the SCS)
-					if(Node->HasAnyFlags(RF_NeedLoad))
-					{
-						Node->GetLinker()->Preload(Node);
-					}
-
+					Node->ConditionalPreload();
 					if(!Node->bIsNative_DEPRECATED)
 					{
 						RootNodes.Add(Node);
@@ -124,7 +114,7 @@ void USimpleConstructionScript::Serialize(FArchive& Ar)
 
 void USimpleConstructionScript::PreloadChain()
 {
-	GetLinker()->Preload(this);
+	ConditionalPreload();
 
 	for (USCS_Node* Node : RootNodes)
 	{

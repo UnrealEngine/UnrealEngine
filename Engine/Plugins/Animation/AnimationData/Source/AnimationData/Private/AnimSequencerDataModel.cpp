@@ -200,18 +200,11 @@ void UAnimationSequencerDataModel::PostLoad()
 	{
 		// Pre/post load any dependencies (Sequencer objects)
 		TArray<UObject*> ObjectReferences;
-		FReferenceFinder(ObjectReferences, this, false, true, true, true).FindReferences(this);	
+		FReferenceFinder(ObjectReferences, this, false, true, true, true).FindReferences(this);
 		for (UObject* Dependency : ObjectReferences)
 		{
-			if (Dependency->HasAnyFlags(RF_NeedLoad))
-			{
-				Dependency->GetLinker()->Preload(Dependency);
-			}
-
-			if (Dependency->HasAnyFlags(RF_NeedPostLoad))
-			{
-				Dependency->ConditionalPostLoad();
-			}
+			Dependency->ConditionalPreload();
+			Dependency->ConditionalPostLoad();
 		}
 
 		if (const UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())

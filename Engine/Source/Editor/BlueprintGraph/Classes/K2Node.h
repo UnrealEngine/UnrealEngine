@@ -552,9 +552,9 @@ protected:
 	// Ensures the specified object is preloaded.  ReferencedObject can be NULL.
 	void PreloadObject(UObject* ReferencedObject)
 	{
-		if ((ReferencedObject != NULL) && ReferencedObject->HasAnyFlags(RF_NeedLoad))
+		if (ReferencedObject)
 		{
-			ReferencedObject->GetLinker()->Preload(ReferencedObject);
+			ReferencedObject->ConditionalPreload();
 		}
 	}
 

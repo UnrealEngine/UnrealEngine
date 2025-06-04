@@ -836,6 +836,8 @@ void FBlueprintEditorUtils::RefreshGraphNodes(const UEdGraph* Graph)
 
 void FBlueprintEditorUtils::PreloadMembers(UObject* InObject)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FBlueprintEditorUtils::PreloadMembers);
+
 	// Collect a list of all things this element owns
 	TArray<UObject*> BPMemberReferences;
 	FReferenceFinder ComponentCollector(BPMemberReferences, InObject, false, true, true, true);
@@ -845,15 +847,8 @@ void FBlueprintEditorUtils::PreloadMembers(UObject* InObject)
 	for( TArray<UObject*>::TIterator it(BPMemberReferences); it; ++it )
 	{
 		UObject* CurrentObject = *it;
-		if( CurrentObject->HasAnyFlags(RF_NeedLoad) )
-		{
-			FLinkerLoad* Linker = CurrentObject->GetLinker();
-			if (Linker)
-			{
-				Linker->Preload(CurrentObject);
-			}
-			PreloadMembers(CurrentObject);
-		}
+		CurrentObject->ConditionalPreload();
+		PreloadMembers(CurrentObject);
 	}
 }
 
@@ -1043,12 +1038,13 @@ struct FRegenerationHelper
 	static void PreloadAndLinkIfNecessary(UStruct* Struct)
 	{
 		bool bChanged = false;
-		if (Struct->HasAnyFlags(RF_NeedLoad))
+		if (Struct->HasAnyFlags(RF_NeedLoad) || Struct->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1))
 		{
 			if (FLinkerLoad* Linker = Struct->GetLinker())
 			{
+				UE::TUniqueLock LinkerLock(Linker->Mutex);
+				bChanged = Struct->HasAnyFlags(RF_NeedLoad);
 				Linker->Preload(Struct);
-				bChanged = true;
 			}
 		}
 
@@ -1113,13 +1109,8 @@ struct FRegenerationHelper
 		{
 			if (!BP->bHasBeenRegenerated)
 			{
-				if (BP->HasAnyFlags(RF_NeedLoad))
-				{
-					if (FLinkerLoad* Linker = BP->GetLinker())
-					{
-						Linker->Preload(BP);
-					}
-				}
+				BP->ConditionalPreload();
+
 				// at the point of blueprint regeneration (on load), we are guaranteed that blueprint dependencies (like this macro) have
 				// fully formed classes (meaning the blueprint class and all its direct dependencies have been loaded)... however, we do not 
 				// get the guarantee that all of that blueprint's graph dependencies are loaded (hence, why we have to force load 
@@ -1172,20 +1163,12 @@ struct FRegenerationHelper
 		{
 			if (UObject* TypeObject = NewVar.VarType.PinSubCategoryObject.Get())
 			{
-				FLinkerLoad* Linker = TypeObject->GetLinker();
-				if (Linker && TypeObject->HasAnyFlags(RF_NeedLoad))
-				{
-					Linker->Preload(TypeObject);
-				}
+				TypeObject->ConditionalPreload();
 			}
 
 			if (UClass* TypeClass = NewVar.VarType.PinSubCategoryMemberReference.GetMemberParentClass())
 			{
-				FLinkerLoad* Linker = TypeClass->GetLinker();
-				if (Linker && TypeClass->HasAnyFlags(RF_NeedLoad))
-				{
-					Linker->Preload(TypeClass);
-				}
+				TypeClass->ConditionalPreload();
 			}
 		}
 

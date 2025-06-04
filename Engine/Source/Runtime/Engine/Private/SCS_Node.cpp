@@ -341,31 +341,20 @@ bool USCS_Node::IsChildOf(USCS_Node* TestParent)
 
 void USCS_Node::PreloadChain()
 {
-	if( HasAnyFlags(RF_NeedLoad) )
-	{
-		GetLinker()->Preload(this);
-	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(USCS_Node::PreloadChain);
 
-	if (ComponentTemplate && ComponentTemplate->HasAnyFlags(RF_NeedLoad))
+	ConditionalPreload();
+
+	if (ComponentTemplate)
 	{
-		if (ensureMsgf(ComponentTemplate->GetLinker(), TEXT("Failed to find linker for %s, likely a circular dependency"), *ComponentTemplate->GetPathName()))
+		ComponentTemplate->ConditionalPreload();
+
+		TArray<UObject*> Children;
+		GetObjectsWithOuter(ComponentTemplate, Children, true);
+
+		for (UObject* Obj : Children)
 		{
-			ComponentTemplate->GetLinker()->Preload(ComponentTemplate);
-
-			TArray<UObject*> Children;
-			GetObjectsWithOuter(ComponentTemplate, Children, true, RF_LoadCompleted);
-			for (UObject* Obj : Children)
-			{
-				if (!Obj->HasAnyFlags(RF_WasLoaded))
-				{
-					continue;
-				}
-
-				if (FLinkerLoad* Linker = Obj->GetLinker())
-				{
-					Linker->Preload(Obj);
-				}
-			}
+			Obj->ConditionalPreload();
 		}
 	}
 

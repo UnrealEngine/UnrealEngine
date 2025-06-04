@@ -313,11 +313,7 @@ void UGameplayTagsManager::LoadGameplayTagTables(bool bAllowAsyncLoad)
 		// will not be initialized correctly.
 		if (TagTable)
 		{
-			FLinkerLoad* TagLinker = TagTable->GetLinker();
-			if (TagLinker)
-			{
-				TagTable->GetLinker()->Preload(TagTable);
-			}
+			TagTable->ConditionalPreload();
 		}
 		GameplayTagTables.Add(TagTable);
 	}

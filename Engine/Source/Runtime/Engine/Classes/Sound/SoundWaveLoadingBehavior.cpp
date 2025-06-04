@@ -107,14 +107,8 @@ private:
 		while (InClass->ParentClass && InClass->Properties.LoadingBehavior == ESoundWaveLoadingBehavior::Inherited)
 		{
 			InClass = InClass->ParentClass;
-			if (InClass->HasAnyFlags(RF_NeedLoad))
-			{
-				InClass->GetLinker()->Preload(InClass);
-			}
-			if (InClass->HasAnyFlags(RF_NeedPostLoad))
-			{
-				InClass->ConditionalPostLoad();
-			}
+			InClass->ConditionalPreload();
+			InClass->ConditionalPostLoad();
 			Behavior.BaseData = FClassData(InClass);
 			Behavior.ClassHierarchy.Add(FName(InClass->GetPackage()->GetFName()));
 		}

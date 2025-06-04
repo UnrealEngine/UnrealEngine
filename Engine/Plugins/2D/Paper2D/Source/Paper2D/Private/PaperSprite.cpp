@@ -1460,13 +1460,7 @@ UTexture2D* UPaperSprite::GetSourceTexture() const
 	// not safe to do in a game with EDL, but safe at editor time.
 	if (SourceTexturePtr)
 	{
-		if (SourceTexturePtr->HasAnyFlags(RF_NeedLoad))
-		{
-			if (FLinkerLoad* TextureLinker = SourceTexturePtr->GetLinker())
-			{
-				TextureLinker->Preload(SourceTexturePtr);
-			}
-		}
+		SourceTexturePtr->ConditionalPreload();
 		SourceTexturePtr->ConditionalPostLoad();
 	}
 

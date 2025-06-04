@@ -411,10 +411,7 @@ void UAnimStreamable::PostLoad()
 #if WITH_EDITOR
 	if (UAnimSequence* NonConstSeq = const_cast<UAnimSequence*>(ToRawPtr(SourceSequence)))
 	{
-		if (FLinkerLoad* Linker = NonConstSeq->GetLinker())
-		{
-			Linker->Preload(NonConstSeq);
-		}
+		NonConstSeq->ConditionalPreload();
 		NonConstSeq->ConditionalPostLoad();
 	}
 	

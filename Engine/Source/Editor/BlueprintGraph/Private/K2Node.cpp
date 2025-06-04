@@ -231,10 +231,7 @@ void UK2Node::FixupPinStringDataReferences(FArchive* SavingArchive)
 				if (Struct)
 				{
 					// While loading, our user struct may not have been linked yet
-					if (Struct->HasAnyFlags(RF_NeedLoad) && LinkerLoad)
-					{
-						LinkerLoad->Preload(Struct);
-					}
+					Struct->ConditionalPreload();
 					
 					FSoftObjectPathSerializationScope SetPackage(GetOutermost()->GetFName(), NAME_None, ESoftObjectPathCollectType::AlwaysCollect, ESoftObjectPathSerializeType::SkipSerializeIfArchiveHasSize);
 

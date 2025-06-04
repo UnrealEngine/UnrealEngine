@@ -97,10 +97,7 @@ void UK2Node_EvaluateChooser::PreloadRequiredAssets()
 {
 	if (Chooser)
 	{
-		if (FLinkerLoad* ObjLinker = GetLinker())
-		{
-			ObjLinker->Preload(Chooser);
-		}
+		Chooser->ConditionalPreload();
 	}
     		
 	Super::PreloadRequiredAssets();
@@ -387,10 +384,7 @@ void UK2Node_EvaluateChooser2::PreloadRequiredAssets()
 {
 	if (Chooser)
 	{
-		if (FLinkerLoad* ObjLinker = GetLinker())
-		{
-			ObjLinker->Preload(Chooser);
-		}
+		Chooser->ConditionalPreload();
 	}
     		
 	Super::PreloadRequiredAssets();

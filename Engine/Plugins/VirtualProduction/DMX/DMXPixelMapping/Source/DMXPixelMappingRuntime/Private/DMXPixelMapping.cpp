@@ -64,16 +64,13 @@ void UDMXPixelMapping::PostLoad()
 
 void UDMXPixelMapping::PreloadWithChildren()
 {
-	if (HasAnyFlags(RF_NeedLoad))
-	{
-		GetLinker()->Preload(this);
-	}
+	ConditionalPreload();
 
 	ForEachComponent([this](UDMXPixelMappingBaseComponent* InComponent)
 	{
-		if ((InComponent != nullptr) && InComponent->HasAnyFlags(RF_NeedLoad))
+		if (InComponent)
 		{
-			InComponent->GetLinker()->Preload(InComponent);
+			InComponent->ConditionalPreload();
 		}
 	});
 }

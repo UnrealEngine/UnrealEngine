@@ -476,27 +476,20 @@ FComponentKey UInheritableComponentHandler::FindKey(UActorComponent* ComponentTe
 
 void UInheritableComponentHandler::PreloadAllTemplates()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInheritableComponentHandler::PreloadAllTemplates);
+
 	for (const FComponentOverrideRecord& Record : Records)
 	{
-		if (Record.ComponentTemplate && Record.ComponentTemplate->HasAllFlags(RF_NeedLoad))
+		if (Record.ComponentTemplate)
 		{
-			if (FLinkerLoad* Linker = Record.ComponentTemplate->GetLinker())
-			{
-				Linker->Preload(Record.ComponentTemplate);
+			Record.ComponentTemplate->ConditionalPreload();
 
-				TArray<UObject*> ComponentTemplateSubobjects;
-				// Can't use ForEachObjectWithOuter here as Preloading may modify UObject hash tables (it will most likely create new objects)
-				GetObjectsWithOuter(Record.ComponentTemplate, ComponentTemplateSubobjects);
-				for (UObject* SubObj : ComponentTemplateSubobjects)
-				{
-					if (SubObj->HasAllFlags(RF_NeedLoad))
-					{
-						if (FLinkerLoad* SubObjLinker = SubObj->GetLinker())
-						{
-							SubObjLinker->Preload(SubObj);
-						}
-					}
-				}
+			TArray<UObject*> ComponentTemplateSubobjects;
+			// Can't use ForEachObjectWithOuter here as Preloading may modify UObject hash tables (it will most likely create new objects)
+			GetObjectsWithOuter(Record.ComponentTemplate, ComponentTemplateSubobjects);
+			for (UObject* SubObj : ComponentTemplateSubobjects)
+			{
+				SubObj->ConditionalPreload();
 			}
 		}
 	}
@@ -504,13 +497,8 @@ void UInheritableComponentHandler::PreloadAllTemplates()
 
 void UInheritableComponentHandler::PreloadAll()
 {
-	if (HasAllFlags(RF_NeedLoad))
-	{
-		if (FLinkerLoad* Linker = GetLinker())
-		{
-			Linker->Preload(this);
-		}
-	}
+	ConditionalPreload();
+	
 	PreloadAllTemplates();
 	// This will get component names up to date - since these component 
 	// templates are used by GetArchetypeFromRequiredInfo we want to have real

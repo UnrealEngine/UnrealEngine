@@ -60,13 +60,9 @@ void UCompositeCurveTable::Serialize(FArchive& Ar)
 	{
 		for (UCurveTable* ParentTable : ParentTables)
 		{
-			if (ParentTable && ParentTable->HasAnyFlags(RF_NeedLoad))
+			if (ParentTable)
 			{
-				FLinkerLoad* ParentTableLinker = ParentTable->GetLinker();
-				if (ParentTableLinker)
-				{
-					ParentTableLinker->Preload(ParentTable);
-				}
+				ParentTable->ConditionalPreload();
 			}
 		}
 

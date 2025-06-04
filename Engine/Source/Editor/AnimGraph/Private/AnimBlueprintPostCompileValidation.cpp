@@ -20,9 +20,9 @@ void UAnimBlueprintPostCompileValidation::DoPostCompileValidation(FAnimBPCompile
 // Ensures the specified object is preloaded.  ReferencedObject can be NULL.
 void UAnimBlueprintPostCompileValidation::PCV_PreloadObject(const UObject* const ReferencedObject)
 {
-	if ((ReferencedObject != nullptr) && ReferencedObject->HasAnyFlags(RF_NeedLoad))
+	if (ReferencedObject)
 	{
-		ReferencedObject->GetLinker()->Preload(const_cast<UObject*>(ReferencedObject));
+		const_cast<UObject*>(ReferencedObject)->ConditionalPreload();
 	}
 }
 

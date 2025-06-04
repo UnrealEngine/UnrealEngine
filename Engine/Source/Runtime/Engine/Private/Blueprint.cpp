@@ -453,9 +453,9 @@ void UBlueprint::Serialize(FArchive& Ar)
 		for (UClass* ClassIt = ParentClass; ClassIt && !ClassIt->HasAnyClassFlags(CLASS_Native); ClassIt = ClassIt->GetSuperClass())
 		{
 			// In some cases, a non-native parent class may not have an associated Blueprint asset - we consider that to be ok here since we're just preloading.
-			if (ClassIt->ClassGeneratedBy && ClassIt->ClassGeneratedBy->HasAnyFlags(RF_NeedLoad))
+			if (ClassIt->ClassGeneratedBy)
 			{
-				ClassIt->ClassGeneratedBy->GetLinker()->Preload(ClassIt->ClassGeneratedBy);
+				ClassIt->ClassGeneratedBy->ConditionalPreload();
 			}
 		}
 	}
@@ -1339,6 +1339,7 @@ bool UBlueprint::ForceLoad(UObject* Obj)
 	if (Linker && !Obj->HasAnyFlags(RF_LoadCompleted))
 	{
 		check(!GEventDrivenLoaderEnabled);
+		UE::TUniqueLock LinkerLock(Linker->Mutex);
 		Obj->SetFlags(RF_NeedLoad);
 		Linker->Preload(Obj);
 		return true;

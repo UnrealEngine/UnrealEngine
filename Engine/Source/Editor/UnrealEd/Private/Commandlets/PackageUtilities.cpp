@@ -1877,10 +1877,7 @@ struct CompressAnimationsFunctor
 				continue;
 			}
 
-			if (Skeleton->HasAnyFlags(RF_NeedLoad))
-			{
-				Skeleton->GetLinker()->Preload(Skeleton);
-			}
+			Skeleton->ConditionalPreload();
 
 			float HighestRatio = 0.f;
 #if 0 // @todoanim: not sure why we need this here

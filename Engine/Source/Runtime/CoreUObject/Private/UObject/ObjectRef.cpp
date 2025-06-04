@@ -156,10 +156,7 @@ UClass* FObjectRef::ResolveObjectRefClass(uint32 LoadFlags /*= LOAD_None*/) cons
 
 			if (ClassObject)
 			{
-				if (ClassObject->HasAnyFlags(RF_NeedLoad) && ClassPackage->GetLinker())
-				{
-					ClassPackage->GetLinker()->Preload(ClassObject);
-				}
+				ClassObject->ConditionalPreload();
 				ClassObject->GetDefaultObject(); // build the CDO if it isn't already built
 			}
 		}

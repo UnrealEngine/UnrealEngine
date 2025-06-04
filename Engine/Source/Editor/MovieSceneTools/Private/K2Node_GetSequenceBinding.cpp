@@ -36,19 +36,11 @@ void EnsureFullyPreloaded(UObject* Object)
 		return;
 	}
 
-	FLinkerLoad* Linker = Object->GetLinker();
-	if (Object->HasAnyFlags(RF_NeedLoad))
-	{
-		if (ensure(Linker))
-		{
-			Linker->Preload(Object);
-			check(!Object->HasAnyFlags(RF_NeedLoad));
-		}
-	}
+	Object->ConditionalPreload();
 
 	// We only want to ensure that _loaded_ objects have RF_LoadCompleted set.
 	// Some objects can be created during postload, so we don't need to verify RF_LoadCompleted in those cases.
-	if (Linker)
+	if (FLinkerLoad* Linker = Object->GetLinker())
 	{
 		check(Object->HasAnyFlags(RF_LoadCompleted));
 	}

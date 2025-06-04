@@ -315,10 +315,7 @@ void UAnimationAsset::PostLoad()
 	// skeleton is ready
 	if (Skeleton)
 	{
-		if (FLinkerLoad* SkeletonLinker = Skeleton->GetLinker())
-		{
-			SkeletonLinker->Preload(Skeleton);
-		}
+		Skeleton->ConditionalPreload();
 		Skeleton->ConditionalPostLoad();
 	}
 
@@ -326,10 +323,7 @@ void UAnimationAsset::PostLoad()
 	// Load Parent Asset, to make sure anything accessing from PostLoad has valid data to access
 	if (ParentAsset)
 	{
-		if (FLinkerLoad* ParentAssetLinker = ParentAsset->GetLinker())
-		{
-			ParentAssetLinker->Preload(ParentAsset);
-		}
+		ParentAsset->ConditionalPreload();
 		ParentAsset->ConditionalPostLoad();
 	}
 #endif
@@ -485,10 +479,7 @@ bool UAnimationAsset::ReplaceSkeleton(USkeleton* NewSkeleton, bool bConvertSpace
 		for (UAnimationAsset* AnimAsset : AnimAssetsToReplace)
 		{
 			//Make sure animation has finished loading before we start messing with it
-			if (FLinkerLoad* AnimLinker = AnimAsset->GetLinker())
-			{
-				AnimLinker->Preload(AnimAsset);
-			}
+			AnimAsset->ConditionalPreload();
 			AnimAsset->ConditionalPostLoad();
 
 			if (AnimAsset->GetSkeleton() != GetSkeleton())

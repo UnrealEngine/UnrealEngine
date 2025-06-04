@@ -280,13 +280,9 @@ void UDataTable::Serialize(FStructuredArchiveRecord Record)
 
 	Super::Serialize(Record); // When loading, this should load our RowStruct!	
 
-	if (RowStruct && RowStruct->HasAnyFlags(RF_NeedLoad))
+	if (RowStruct)
 	{
-		auto RowStructLinker = RowStruct->GetLinker();
-		if (RowStructLinker)
-		{
-			RowStructLinker->Preload(RowStruct);
-		}
+		RowStruct->ConditionalPreload();
 	}
 
 	if(BaseArchive.IsLoading())

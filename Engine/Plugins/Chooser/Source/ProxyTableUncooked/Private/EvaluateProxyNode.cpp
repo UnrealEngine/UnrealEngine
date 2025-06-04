@@ -98,10 +98,7 @@ void UK2Node_EvaluateProxy::PreloadRequiredAssets()
 {
 	if (Proxy)
 	{
-		if (FLinkerLoad* ObjLinker = GetLinker())
-		{
-			ObjLinker->Preload(Proxy);
-		}
+		Proxy->ConditionalPreload();
 	}
     		
 	Super::PreloadRequiredAssets();
@@ -365,10 +362,7 @@ void UK2Node_EvaluateProxy2::PreloadRequiredAssets()
 {
 	if (Proxy)
 	{
-		if (FLinkerLoad* ObjLinker = GetLinker())
-		{
-			ObjLinker->Preload(Proxy);
-		}
+		Proxy->ConditionalPreload();
 	}
     		
 	Super::PreloadRequiredAssets();

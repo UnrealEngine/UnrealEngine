@@ -1131,10 +1131,7 @@ bool UK2Node_FunctionEntry::ShouldUseConstRefParams() const
 				if (UK2Node_FunctionResult* ResultNode = Cast<UK2Node_FunctionResult>(Node))
 				{
 					// This might be called from the super's Serialize() method for older assets, so make sure the result node's pins have been loaded.
-					if (ResultNode->HasAnyFlags(RF_NeedLoad))
-					{
-						GetLinker()->Preload(ResultNode);
-					}
+					ResultNode->ConditionalPreload();
 
 					return ResultNode->UserDefinedPins.Num() == 0;
 				}

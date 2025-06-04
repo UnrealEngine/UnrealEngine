@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/CustomizableObjectEditorUtilities.h"
 
@@ -28,10 +28,6 @@ bool CompareNames(const TSharedPtr<FString>& sp1, const TSharedPtr<FString>& sp2
 
 void ConditionalPostLoadReference(UObject& Object)
 {
-	if (Object.HasAnyFlags(RF_NeedLoad))
-	{
-		Object.GetLinker()->Preload(&Object);
-	}
-
+	Object.ConditionalPreload();
 	Object.ConditionalPostLoad();
 }

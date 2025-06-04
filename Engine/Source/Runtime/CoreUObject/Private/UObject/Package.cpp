@@ -281,12 +281,9 @@ TArray<UPackage*> UPackage::GetExternalPackages() const
 FMetaData& UPackage::GetMetaData()
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (IsValid(DeprecatedMetaData) && DeprecatedMetaData->HasAllFlags(RF_NeedLoad))
+	if (IsValid(DeprecatedMetaData))
 	{
-		FLinkerLoad* MetaDataLinker = DeprecatedMetaData->GetLinker();
-		check(MetaDataLinker);
-
-		MetaDataLinker->Preload(DeprecatedMetaData);
+		DeprecatedMetaData->ConditionalPreload();
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

@@ -542,9 +542,10 @@ struct FPreloadMembersHelper
 			if (!CurrentObject->HasAnyFlags(RF_LoadCompleted))
 			{
 				check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
-				CurrentObject->SetFlags(RF_NeedLoad);
 				if (FLinkerLoad* Linker = CurrentObject->GetLinker())
 				{
+					UE::TUniqueLock LinkerLock(Linker->Mutex);
+					CurrentObject->SetFlags(RF_NeedLoad);
 					Linker->Preload(CurrentObject);
 					PreloadMembers(CurrentObject);
 				}
@@ -584,9 +585,10 @@ struct FPreloadMembersHelper
 		if (InObject && !InObject->HasAnyFlags(RF_LoadCompleted))
 		{
 			check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
-			InObject->SetFlags(RF_NeedLoad);
 			if (FLinkerLoad* Linker = InObject->GetLinker())
 			{
+				UE::TUniqueLock LinkerLock(Linker->Mutex);
+				InObject->SetFlags(RF_NeedLoad);
 				Linker->Preload(InObject);
 			}
 		}

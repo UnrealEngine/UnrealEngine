@@ -111,10 +111,7 @@ void UAnimSequenceBase::PostLoad()
 		{
 			if (USkeleton* MySkeleton = GetSkeleton())
 			{
-				if (FLinkerLoad* SkeletonLinker = MySkeleton->GetLinker())
-				{
-					SkeletonLinker->Preload(MySkeleton);
-				}
+				MySkeleton->ConditionalPreload();
 				MySkeleton->ConditionalPostLoad();
 			}
 		};
@@ -162,11 +159,8 @@ void UAnimSequenceBase::PostLoad()
 				// In case a data model has already been created populate the new one with its data
 				if (DataModel != nullptr)
 				{
-					if (FLinkerLoad* DataModelLinker = DataModel->GetLinker())
-					{
-						DataModelLinker->Preload(DataModel);
-					}					
-					DataModel->PostLoad();
+					DataModel->ConditionalPreload();
+					DataModel->ConditionalPostLoad();
 					DataModel->ConditionalPostLoadSubobjects();
 					PopulateWithExistingModel(DataModel.Get());
 

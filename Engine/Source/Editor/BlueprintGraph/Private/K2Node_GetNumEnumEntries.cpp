@@ -87,10 +87,7 @@ void UK2Node_GetNumEnumEntries::ExpandNode(class FKismetCompilerContext& Compile
 	}
 
 	// Force the enum to load its values if it hasn't already
-	if (Enum->HasAnyFlags(RF_NeedLoad))
-	{
-		Enum->GetLinker()->Preload(Enum);
-	}
+	Enum->ConditionalPreload();
 
 	//MAKE LITERAL
 	const FName FunctionName = GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, MakeLiteralInt);

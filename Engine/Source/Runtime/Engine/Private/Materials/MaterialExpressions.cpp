@@ -17205,10 +17205,7 @@ void UMaterialExpressionMaterialFunctionCall::PostLoad()
 {
 	if (MaterialFunction)
 	{
-		if (MaterialFunction->HasAnyFlags(RF_NeedLoad))
-		{
-			MaterialFunction->GetLinker()->Preload(MaterialFunction);
-		}
+		MaterialFunction->ConditionalPreload();
 		MaterialFunction->ConditionalPostLoad();
 	}
 

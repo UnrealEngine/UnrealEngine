@@ -1218,10 +1218,7 @@ template void FUECompressedAnimData::ByteSwapData(TArrayView<uint8> CompressedDa
 void ValidateUObjectLoaded(UObject* Obj, UObject* Source)
 {
 #if WITH_EDITOR
-	if (FLinkerLoad* ObjLinker = Obj->GetLinker())
-	{
-		ObjLinker->Preload(Obj);
-	}
+	Obj->ConditionalPreload();
 #endif
 	checkf(!Obj->HasAnyFlags(RF_NeedLoad), TEXT("Failed to load %s in %s"), *Obj->GetFullName(), *Source->GetFullName()); // in non editor should have been preloaded by GetPreloadDependencies
 }

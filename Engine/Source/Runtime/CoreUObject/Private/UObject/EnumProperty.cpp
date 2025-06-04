@@ -184,10 +184,7 @@ bool TryLoadEnumValueByName(FStructuredArchive::FSlot Slot, FArchive& Underlying
 	if (Enum)
 	{
 		// Make sure enum is properly populated
-		if (Enum->HasAnyFlags(RF_NeedLoad))
-		{
-			UnderlyingArchive.Preload(Enum);
-		}
+		Enum->ConditionalPreload();
 
 		if (Enum->HasAnyEnumFlags(EEnumFlags::Flags))
 		{
