@@ -22,7 +22,9 @@ namespace UE::Dataflow
 		// Needs to be fixed
 //		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertUObjectConvertibleTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertSelectionTypesDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertSelectionTypesToIndicesArrayDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertSelectionTypesToIndexArrayDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertIndexToSelectionTypesDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertIndexArrayToSelectionTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertVectorArrayTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertNumericArrayTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertStringArrayTypesDataflowNode);
@@ -313,14 +315,108 @@ void FConvertSelectionTypesDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 
 //-----------------------------------------------------------------------------------------------
 
-FConvertSelectionTypesToIndicesArrayDataflowNode::FConvertSelectionTypesToIndicesArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+namespace UE::Private::DataflowConvertNodesLocal
+{
+	template<typename DataflowSelectionType>
+	bool SetMatchingSelectionHelper(const TArray<int32>& SelectionArr,
+		const FManagedArrayCollection& InCollection, UE::Dataflow::FContext& Context,
+		const FDataflowOutput* Output, const FDataflowSelectionTypes* OutMemberPtr, const FDataflowNode* ThisNode)
+	{
+		if (Output && Output->IsType<DataflowSelectionType>())
+		{
+			DataflowSelectionType NewSelection;
+			NewSelection.InitFromArray(InCollection, SelectionArr);
+			ThisNode->SetValue(Context, MoveTemp(NewSelection), OutMemberPtr);
+			return true;
+		}
+		return false;
+	}
+
+	bool SetMatchingSelection(const TArray<int32>& SelectionArr,
+		const FManagedArrayCollection& InCollection, UE::Dataflow::FContext& Context,
+		const FDataflowOutput* Output, const FDataflowSelectionTypes* OutMemberPtr, const FDataflowNode* ThisNode)
+	{
+		return SetMatchingSelectionHelper<FDataflowTransformSelection>(SelectionArr, InCollection, Context, Output, OutMemberPtr, ThisNode)
+			|| SetMatchingSelectionHelper<FDataflowGeometrySelection>(SelectionArr, InCollection, Context, Output, OutMemberPtr, ThisNode)
+			|| SetMatchingSelectionHelper<FDataflowFaceSelection>(SelectionArr, InCollection, Context, Output, OutMemberPtr, ThisNode)
+			|| SetMatchingSelectionHelper<FDataflowVertexSelection>(SelectionArr, InCollection, Context, Output, OutMemberPtr, ThisNode);
+	}
+}
+
+FConvertIndexArrayToSelectionTypesDataflowNode::FConvertIndexArrayToSelectionTypesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&In);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&Out);
+}
+
+
+void FConvertIndexArrayToSelectionTypesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Output) const
+{
+	if (Output->IsA(&Out))
+	{
+		const bool bHasValidCollection = IsConnected(&Collection);
+		if (!bHasValidCollection)
+		{
+			Context.Warning(TEXT("Indices cannot be converted to a valid selection without a connected Collection"), this);
+		}
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		UE::Private::DataflowConvertNodesLocal::SetMatchingSelection(
+			bHasValidCollection ? GetValue(Context, &In) : TArray<int32>(), InCollection, Context, Output, &Out, this);
+	}
+	else if (Output->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+}
+
+FConvertIndexToSelectionTypesDataflowNode::FConvertIndexToSelectionTypesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&In);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&Out);
+}
+
+
+void FConvertIndexToSelectionTypesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Output) const
+{
+	if (Output->IsA(&Out))
+	{
+		TArray<int32> InValueArr;
+		const bool bHasValidCollection = IsConnected(&Collection);
+		if (bHasValidCollection)
+		{
+			int32 InValue = GetValue(Context, &In);
+			InValueArr.Add(InValue);
+		}
+		else
+		{
+			Context.Warning(TEXT("Index cannot be converted to a valid selection without a connected Collection"), this);
+		}
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		UE::Private::DataflowConvertNodesLocal::SetMatchingSelection(InValueArr, InCollection, Context, Output, &Out, this);
+	}
+	else if (Output->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+}
+
+
+//-----------------------------------------------------------------------------------------------
+
+FConvertSelectionTypesToIndexArrayDataflowNode::FConvertSelectionTypesToIndexArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&In);
 	RegisterOutputConnection(&Out);
 }
 
-void FConvertSelectionTypesToIndicesArrayDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Output) const
+void FConvertSelectionTypesToIndexArrayDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Output) const
 {
 	if (Output->IsA(&Out))
 	{

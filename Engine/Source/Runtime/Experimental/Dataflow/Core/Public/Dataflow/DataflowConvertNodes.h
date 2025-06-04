@@ -247,10 +247,10 @@ public:
 * Convert Selection to Index Array
 */
 USTRUCT()
-struct FConvertSelectionTypesToIndicesArrayDataflowNode : public FDataflowNode
+struct FConvertSelectionTypesToIndexArrayDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FConvertSelectionTypesToIndicesArrayDataflowNode, "ConvertSelectionToIndicesArray", DATAFLOW_CONVERT_NODES_CATEGORY, "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FConvertSelectionTypesToIndexArrayDataflowNode, "ConvertSelectionToIndexArray", DATAFLOW_CONVERT_NODES_CATEGORY, "")
 
 private:
 
@@ -267,8 +267,73 @@ private:
 	//~ End FDataflowNode interface
 
 public:
-	FConvertSelectionTypesToIndicesArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	FConvertSelectionTypesToIndexArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
+
+/**
+* Convert Index to Selection
+*/
+USTRUCT()
+struct FConvertIndexToSelectionTypesDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FConvertIndexToSelectionTypesDataflowNode, "ConvertIndexToSelection", DATAFLOW_CONVERT_NODES_CATEGORY, "")
+		DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
+
+public:
+	FConvertIndexToSelectionTypesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	
+private:
+
+	/** Collection for the selection */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Input value */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	int32 In;
+
+	/** Output value */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowSelectionTypes Out;
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+};
+
+/**
+* Convert Index Array to Selection
+*/
+USTRUCT()
+struct FConvertIndexArrayToSelectionTypesDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FConvertIndexArrayToSelectionTypesDataflowNode, "ConvertIndexArrayToSelection", DATAFLOW_CONVERT_NODES_CATEGORY, "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
+	
+public:
+	FConvertIndexArrayToSelectionTypesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	/** Collection for the selection */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Input value */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TArray<int32> In;
+
+	/** Output value */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowSelectionTypes Out;
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+};
+
 
 /**
 * Convert Vector array types
