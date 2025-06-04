@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/PerPlatformProperties.h"
@@ -76,12 +75,9 @@ struct FSoundConcurrencySettings
 {
 	GENERATED_BODY()
 
-	/** The max number of allowable concurrent active voices for voices playing in this concurrency group. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Concurrency, meta = (UIMin = "1", ClampMin = "1"))
-	int32 MaxCount = 16;
-
-	UPROPERTY()
-	FPerPlatformInt PlatformMaxCount;
+	/** The max number of allowable concurrent active voices for voices playing in this concurrency group (Deprecated in favor of PlatformMaxCount, but maintained to avoid breaking Blueprint). */
+	UPROPERTY(BlueprintReadWrite, meta = (DisplayName = "Max Count (Deprecated)", Category = Concurrency))
+	int32 MaxCount;
 
 	/* Whether or not to limit the concurrency to per sound owner (i.e. the actor that plays the sound). If the sound doesn't have an owner, it falls back to global concurrency. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Concurrency)
@@ -102,6 +98,9 @@ struct FSoundConcurrencySettings
 	float RetriggerTime = 0.0f;
 
 private:
+	UPROPERTY(EditAnywhere, Category = Concurrency, meta = (DisplayName = "Max Count", UIMin = "1", ClampMin = "1"))
+	FPerPlatformInt PlatformMaxCount;
+
 	/**
 	 * Ducking factor to apply per older voice instance (generation), which compounds based on scaling mode
 	 * and (optionally) revives them as they stop according to the provided attack/release times.
@@ -136,6 +135,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Stealing", meta = (UIMin = "0.0", ClampMin = "0.0", UIMax = "1.0", ClampMax="1000000.0"))
 	float VoiceStealReleaseTime = 0.0f;
 
+	FSoundConcurrencySettings();
+
 	/**
 	  * Returns the MaxCount as a per-platform integer value.
 	  */
@@ -147,7 +148,10 @@ public:
 	  */
 	ENGINE_API bool SetMaxCount(int32 InMaxCount, FName PlatformName = { });
 
-	FSoundConcurrencySettings();
+	/**
+	  * Sets the MaxCount as a per-platform integer value.
+	  */
+	ENGINE_API void SetMaxCount(FPerPlatformInt InMaxCount);
 
 	/**
 	 * Retrieves the volume scale
@@ -160,7 +164,7 @@ public:
 	  */
 	ENGINE_API bool IsEvictionSupported() const;
 
-	ENGINE_API void PostSerialize(const FArchive& Ar);
+	ENGINE_API bool Serialize(FArchive& Ar);
 };
 
 template<>
@@ -169,7 +173,7 @@ struct TStructOpsTypeTraits<FSoundConcurrencySettings>
 {
 	enum
 	{
-		WithPostSerialize = true
+		WithSerializer = true
 	};
 };
 
