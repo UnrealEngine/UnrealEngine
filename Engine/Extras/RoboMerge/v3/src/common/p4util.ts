@@ -6,10 +6,11 @@ import { Change, ClientSpec, PerforceContext, Workspace } from './perforce';
 
 
 export function makeRegexFromPerforcePath(path: string) {
+	path = path.replace('%%1', '*')
 	path = path.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&') // re.escape
-	path = path.replace('\\*', '[^/]*')
+	path = path.replace('\\*', '[^\/]*')
 	path = path.replace('\\.\\.\\.', '.*')
-	return new RegExp(path)
+	return new RegExp(`^${path}$`)
 }
 
 const USER_WORKSPACE_EXCLUDE_PATTERNS: (RegExp | string)[] = [
