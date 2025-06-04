@@ -840,6 +840,10 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bOverrideBaseProperties_DEPRECATED;
+
+	/** Array of enumeration objects for use by scalar parameter enumeration indices. */ 
+	UPROPERTY()
+	TArray<TSoftObjectPtr<UObject>> EnumerationObjects;
 #endif
 
 	UPROPERTY(EditAnywhere, Category=MaterialInstance)
@@ -1133,6 +1137,11 @@ public:
 	ENGINE_API virtual bool IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const override;
 	ENGINE_API virtual void GetDependentFunctions(TArray<class UMaterialFunctionInterface*>& DependentFunctions) const override;
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+	/** Get enumeration object by index. If nothing is found at the index we also look at parent chain until we find something. Returns a null pointer if nothing is found. */
+	ENGINE_API TSoftObjectPtr<UObject> GetEnumerationObject(int32 Index) const;
+#endif
 
 #if WITH_EDITOR
 	/** Add to the set any texture referenced by expressions, including nested functions, as well as any overrides from parameters. */

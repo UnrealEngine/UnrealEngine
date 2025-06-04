@@ -8692,6 +8692,56 @@ void UMaterialExpressionScalarParameter::GetCaption(TArray<FString>& OutCaptions
 	 OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString())); 
 }
 
+bool UMaterialExpressionScalarParameter::GetParameterValue(FMaterialParameterMetadata& OutMeta) const
+{
+	OutMeta.Value = DefaultValue;
+	OutMeta.PrimitiveDataIndex = INDEX_NONE;
+	OutMeta.ScalarMin = 0.f;
+	OutMeta.ScalarMin = 0.f;
+	OutMeta.ScalarEnumeration = nullptr;
+	OutMeta.ScalarEnumerationIndex = INDEX_NONE;
+
+	if (bUseCustomPrimitiveData)
+	{
+		OutMeta.PrimitiveDataIndex = PrimitiveDataIndex;
+	}
+	else
+	{
+		if (ControlType == EMaterialScalarParameterControlType::Numeric && SliderMax > SliderMin)
+		{
+			OutMeta.ScalarMin = SliderMin;
+			OutMeta.ScalarMax = SliderMax;
+		}
+		else if (ControlType == EMaterialScalarParameterControlType::Enumeration)
+		{
+			OutMeta.ScalarEnumeration = Enumeration;
+		}
+		else if (ControlType == EMaterialScalarParameterControlType::EnumerationIndex)
+		{
+			OutMeta.ScalarEnumerationIndex = EnumerationIndex;
+		}
+	}
+
+	return Super::GetParameterValue(OutMeta);
+}
+
+bool UMaterialExpressionScalarParameter::SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags)
+{
+	if (Meta.Value.Type == EMaterialParameterType::Scalar)
+	{
+		if (SetParameterValue(Name, Meta.Value.AsScalar(), Flags))
+		{
+			if (EnumHasAnyFlags(Flags, EMaterialExpressionSetParameterValueFlags::AssignGroupAndSortPriority))
+			{
+				Group = Meta.Group;
+				SortPriority = Meta.SortPriority;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
 bool UMaterialExpressionScalarParameter::SetParameterValue(FName InParameterName, float InValue, EMaterialExpressionSetParameterValueFlags Flags)
 {
 	if (InParameterName == ParameterName)

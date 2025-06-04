@@ -121,6 +121,8 @@ static UDEditorParameterValue* CreateParameter_Scalar(UObject* Owner, const FMat
 		Parameter->ParameterValue = Meta.Value.AsScalar();
 		Parameter->SliderMin = Meta.ScalarMin;
 		Parameter->SliderMax = Meta.ScalarMax;
+		Parameter->Enumeration = Meta.ScalarEnumeration;
+		Parameter->EnumerationIndex = Meta.ScalarEnumerationIndex;
 		Parameter->AtlasData.bIsUsedAsAtlasPosition = Meta.bUsedAsAtlasPosition;
 		Parameter->AtlasData.Atlas = Meta.ScalarAtlas;
 		Parameter->AtlasData.Curve = Meta.ScalarCurve;

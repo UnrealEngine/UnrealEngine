@@ -4586,6 +4586,19 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 	}
 }
 
+TSoftObjectPtr<UObject> UMaterialInstance::GetEnumerationObject(int32 Index) const
+{
+	if (EnumerationObjects.IsValidIndex(Index) && !EnumerationObjects[Index].IsNull())
+	{
+		return EnumerationObjects[Index];
+	}
+	if (UMaterialInstance* ParentInstance = Cast<UMaterialInstance>(Parent))
+	{
+		return ParentInstance->GetEnumerationObject(Index);
+	}
+	return TSoftObjectPtr<UObject>();
+}
+
 void UMaterialInstance::GetReferencedTexturesAndOverrides(TSet<const UTexture*>& InOutTextures) const
 {
 	for (UObject* UsedObject : GetCachedExpressionData().ReferencedTextures)

@@ -893,6 +893,19 @@ void UMaterialEditorInstanceConstant::ClearInvalidParameterOverrides()
 	}
 }
 
+TSoftObjectPtr<UObject> UMaterialEditorInstanceConstant::GetEnumerationObject(int32 Index) const
+{
+	if (EnumerationObjects.IsValidIndex(Index) && !EnumerationObjects[Index].IsNull())
+	{
+		return EnumerationObjects[Index];
+	}
+	if (UMaterialInstance* ParentInstance = Cast<UMaterialInstance>(Parent))
+	{
+		return ParentInstance->GetEnumerationObject(Index);
+	}
+	return TSoftObjectPtr<UObject>();
+}
+
 #endif
 
 void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStaticPermutationUpdate)
@@ -939,6 +952,7 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 		SourceInstance->PhysMaterial = PhysMaterial;
 		SourceInstance->NaniteOverrideMaterial.bEnableOverride = bNaniteOverride;
 		SourceInstance->NaniteOverrideMaterial.OverrideMaterialEditor = NaniteOverrideMaterial;
+		SourceInstance->EnumerationObjects = EnumerationObjects;
 
 		// Copy the Lightmass settings...
 		SourceInstance->SetOverrideCastShadowAsMasked(LightmassSettings.CastShadowAsMasked.bOverride);
@@ -1045,6 +1059,7 @@ void UMaterialEditorInstanceConstant::SetSourceInstance(UMaterialInstanceConstan
 	PhysMaterial = SourceInstance->PhysMaterial;
 	bNaniteOverride = SourceInstance->NaniteOverrideMaterial.bEnableOverride;
 	NaniteOverrideMaterial = SourceInstance->NaniteOverrideMaterial.OverrideMaterialEditor;
+	EnumerationObjects = SourceInstance->EnumerationObjects;
 
 	CopyBasePropertiesFromParent();
 

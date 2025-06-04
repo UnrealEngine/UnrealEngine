@@ -20,7 +20,7 @@ public:
 	virtual void ForEachEntry(TFunctionRef<void (FName Name, int32 Value)> Iterator) const = 0;
 
 	// Helper to get the value for a name, or return default if not found.
-	int32 GetValueOrDefault(FName EntryName, int32 DefaultValue = 0) const;
+	ENGINE_API int32 GetValueOrDefault(FName EntryName, int32 DefaultValue = 0) const;
 };
 
 UINTERFACE(MinimalAPI)

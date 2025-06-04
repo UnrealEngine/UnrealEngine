@@ -32,14 +32,16 @@ public:
 	UPROPERTY(EditAnywhere, Category=DEditorScalarParameterValue)
 	float ParameterValue;
 
-	float SliderMin=0.0f;
-	float SliderMax = 0.0f;
-
 	UPROPERTY(Transient)
 	FScalarParameterAtlasData AtlasData;
 
 	UPROPERTY(Transient)
-	bool bUseCustomPrimitiveData;
+	TSoftObjectPtr<UObject> Enumeration;
+
+	float SliderMin = 0.0f;
+	float SliderMax = 0.0f;
+	int32 EnumerationIndex = INDEX_NONE;
+	bool bUseCustomPrimitiveData = false;
 
 	virtual FName GetDefaultGroupName() const override { return TEXT("Scalar Parameter Values"); }
 

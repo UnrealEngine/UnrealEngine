@@ -476,6 +476,12 @@ struct FMaterialParameterMetadata
 	float ScalarMin = 0.0f;
 	float ScalarMax = 0.0f;
 
+	/** Enumeration object for scalar values to use in the UI */
+	TSoftObjectPtr<UObject> ScalarEnumeration;
+
+	/** Index into material instance enumeration objects for scalar values to use in the UI */
+	int32 ScalarEnumerationIndex = INDEX_NONE;
+
 	/** Used for sorting parameter within the group, in the UI */
 	int32 SortPriority = 0;
 

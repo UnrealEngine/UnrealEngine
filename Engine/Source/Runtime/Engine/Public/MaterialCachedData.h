@@ -154,6 +154,12 @@ struct FMaterialCachedExpressionEditorOnlyData
 	TArray<FVector2D> ScalarMinMaxValues;
 
 	UPROPERTY()
+	TArray<TSoftObjectPtr<UObject>> ScalarEnumerationValues;
+	
+	UPROPERTY()
+	TArray<int32> ScalarEnumerationIndexValues;
+
+	UPROPERTY()
 	TArray<TSoftObjectPtr<UCurveLinearColor>> ScalarCurveValues;
 
 	UPROPERTY()

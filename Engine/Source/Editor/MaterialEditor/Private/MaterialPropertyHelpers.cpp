@@ -11,6 +11,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SToolTip.h"
 #include "Styling/AppStyle.h"
+#include "Materials/MaterialEnumeration.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialEditor/DEditorFontParameterValue.h"
 #include "MaterialEditor/DEditorMaterialLayersParameterValue.h"
@@ -1007,6 +1008,82 @@ void FMaterialPropertyHelpers::ResetCurveToDefault(UDEditorParameterValue* Param
 	}
 }
 
+TSharedRef<SWidget> FMaterialPropertyHelpers::CreateScalarEnumerationParameterValueWidget(TSoftObjectPtr<UObject> const& SoftEnumeration, TSharedPtr<IPropertyHandle> ParameterValueProperty)
+{
+	// Load the enumeration object before use.
+	// We support two object types: UEnum and IMaterialEnumerationProvider.
+	UObject* Enumeration = SoftEnumeration.LoadSynchronous();
+	TWeakObjectPtr<UObject> WeakEnumeration(Enumeration);
+
+	FOnGetPropertyComboBoxStrings GetStrings = FOnGetPropertyComboBoxStrings::CreateLambda([WeakEnumeration](TArray<TSharedPtr<FString>>& OutStrings, TArray<TSharedPtr<SToolTip>>&, TArray<bool>&)
+	{
+		UObject* Enumeration = WeakEnumeration.Get();
+		if (UEnum* Enum = Cast<UEnum>(Enumeration))
+		{
+			for (int32 EnumIndex = 0; EnumIndex < Enum->NumEnums(); ++EnumIndex)
+			{
+				OutStrings.Emplace(MakeShared<FString>(Enum->GetDisplayNameTextByIndex(EnumIndex).ToString()));
+			}
+		}
+		else if (IMaterialEnumerationProvider* EnumProvider = Cast<IMaterialEnumerationProvider>(Enumeration))
+		{
+			EnumProvider->ForEachEntry([&OutStrings](FName InEntryName, int32 InEntryValue)
+			{
+				OutStrings.Emplace(MakeShared<FString>(InEntryName.ToString()));
+			});
+		}
+	});
+
+	FOnGetPropertyComboBoxValue GetValue = FOnGetPropertyComboBoxValue::CreateLambda([WeakEnumeration, ParameterValueProperty]()
+	{
+		FString EntryName = TEXT("None");
+
+		float Value = 0.f;
+		ParameterValueProperty->GetValue(Value);
+
+		UObject* Enumeration = WeakEnumeration.Get();
+		if (UEnum* Enum = Cast<UEnum>(Enumeration))
+		{
+			EntryName = Enum->GetDisplayNameTextByValue((int64)Value).ToString();
+		}
+		else if (IMaterialEnumerationProvider* EnumProvider = Cast<IMaterialEnumerationProvider>(Enumeration))
+		{
+			EnumProvider->ForEachEntry([Value, &EntryName](FName InEntryName, int32 InEntryValue)
+			{
+				if (InEntryValue == (int32)Value)
+				{
+					EntryName = InEntryName.ToString();
+				}
+			});
+		}
+		
+		return EntryName;
+	});
+
+	FOnPropertyComboBoxValueSelected SetValue = FOnPropertyComboBoxValueSelected::CreateLambda([WeakEnumeration, ParameterValueProperty](const FString& StringValue)
+	{
+		UObject* Enumeration = WeakEnumeration.Get();
+		if (UEnum* Enum = Cast<UEnum>(Enumeration))
+		{
+			for (int32 EnumIndex = 0; EnumIndex < Enum->NumEnums(); ++EnumIndex)
+			{
+				if (Enum->GetDisplayNameTextByIndex(EnumIndex).ToString() == StringValue)
+				{
+					const float Value = Enum->GetValueByIndex(EnumIndex);
+					ParameterValueProperty->SetValue(Value);
+					break;
+				}
+			}
+		}
+		else if (IMaterialEnumerationProvider* EnumProvider = Cast<IMaterialEnumerationProvider>(Enumeration))
+		{
+			const float Value = EnumProvider->GetValueOrDefault(*StringValue);
+			ParameterValueProperty->SetValue(Value);
+		}
+	});
+
+	return PropertyCustomizationHelpers::MakePropertyComboBox(ParameterValueProperty, GetStrings, GetValue, SetValue);
+}
 
 #undef LOCTEXT_NAMESPACE
 

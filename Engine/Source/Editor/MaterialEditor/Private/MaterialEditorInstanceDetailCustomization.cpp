@@ -363,6 +363,19 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 				// Append the nanite material override.
 				MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("NaniteOverrideMaterial"));
 			}
+
+			{
+				// Refresh UI when enumeration objects change.
+				IDetailPropertyRow& PropertyRow = DefaultCategory.AddProperty("EnumerationObjects");
+				TSharedPtr<IPropertyHandle> PropertyHandle = PropertyRow.GetPropertyHandle();
+				if (PropertyHandle->IsValidHandle())
+				{
+					// Needs to happen on property (add to array) and child (array entries).
+					auto ForceRefresh = FSimpleDelegate::CreateLambda([&DetailLayout]() { DetailLayout.ForceRefreshDetails(); });
+					PropertyHandle->SetOnPropertyValueChanged(ForceRefresh);
+					PropertyHandle->SetOnChildPropertyValueChanged(ForceRefresh);
+				}
+			}
 		}
 
 		// Add the preview mesh property directly from the material instance 
@@ -762,6 +775,33 @@ void FMaterialInstanceParameterDetails::CreateParameterValueWidget(UDEditorParam
 						})
 					];
 				}
+			}
+		}
+
+		// Scalar parameters can present an enumeration combo box.
+		if (UDEditorScalarParameterValue* ScalarParam = Cast<UDEditorScalarParameterValue>(Parameter))
+		{
+			TSoftObjectPtr<UObject> Enumeration;
+			if (!ScalarParam->Enumeration.IsNull())
+			{
+				Enumeration = ScalarParam->Enumeration;
+			}
+			else if (ScalarParam->EnumerationIndex >= 0)
+			{
+				Enumeration = MaterialEditorInstance->GetEnumerationObject(ScalarParam->EnumerationIndex);
+			}
+
+			if (!Enumeration.IsNull())
+			{
+				PropertyRow.CustomWidget()
+				.NameContent()
+				[
+					ParameterValueProperty->CreatePropertyNameWidget()
+				]
+				.ValueContent()
+				[
+					FMaterialPropertyHelpers::CreateScalarEnumerationParameterValueWidget(Enumeration, ParameterValueProperty)
+				];
 			}
 		}
 	}

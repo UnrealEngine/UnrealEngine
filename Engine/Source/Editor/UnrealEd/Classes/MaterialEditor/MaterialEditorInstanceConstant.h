@@ -373,6 +373,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant, meta = (editcondition = "bNaniteOverride"))
 	TObjectPtr<UMaterialInterface> NaniteOverrideMaterial;
 
+	/** Array of enumeration objects for use by scalar parameter enumeration indices. */
+	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant, meta = (DisplayThumbnail = "false", AllowedClasses = "/Script/CoreUObject.Enum, /Script/Engine.MaterialEnumerationProvider"))
+	TArray<TSoftObjectPtr<UObject>> EnumerationObjects;
+
+#if WITH_EDITOR
+	/** Get enumeration object by index. If nothing is found at the index we also look at parent chain until we find something. Returns a null pointer if nothing is found. */
+	UNREALED_API TSoftObjectPtr<UObject> GetEnumerationObject(int32 Index) const;
+#endif
+
 	/** Overrides specific to Post Process domain materials. */
 	UPROPERTY(EditAnywhere, Category = PostProcessOverrides)
 	FMaterialEditorPostProcessOverrides PostProcessOverrides;

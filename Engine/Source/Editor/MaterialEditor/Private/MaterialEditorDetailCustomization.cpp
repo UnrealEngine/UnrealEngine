@@ -116,7 +116,27 @@ void FMaterialExpressionParameterDetails::CustomizeDetails( IDetailLayoutBuilder
 		{
 			// Store these for OnSliderMinMaxEdited
 			ScalarParameterObjects.Emplace(WeakObjectPtr);
-			DefaultValueHandles.Emplace(DetailLayout.GetProperty("DefaultValue", UMaterialExpressionScalarParameter::StaticClass()));
+
+			TSharedPtr<IPropertyHandle> DefaultValueHandle = DetailLayout.GetProperty("DefaultValue", UMaterialExpressionScalarParameter::StaticClass());
+			DefaultValueHandles.Emplace(DefaultValueHandle);
+
+			if (DefaultValueHandle.IsValid() && DefaultValueHandle->IsValidHandle())
+			{
+				if (!ScalarParameter->bUseCustomPrimitiveData && ScalarParameter->ControlType == EMaterialScalarParameterControlType::Enumeration && !ScalarParameter->Enumeration.IsNull())
+				{
+					// Display enumeration widget for DefaultValue
+					IDetailPropertyRow& PropertyRow = *DetailLayout.EditDefaultProperty(DefaultValueHandle);
+					PropertyRow.CustomWidget()
+					.NameContent()
+					[
+						DefaultValueHandle->CreatePropertyNameWidget()
+					]
+					.ValueContent()
+					[
+						FMaterialPropertyHelpers::CreateScalarEnumerationParameterValueWidget(ScalarParameter->Enumeration, DefaultValueHandle)
+					];
+				}
+			}
 
 			TSharedPtr<IPropertyHandle> SliderMinHandle = DetailLayout.GetProperty("SliderMin", UMaterialExpressionScalarParameter::StaticClass());
 
@@ -137,14 +157,25 @@ void FMaterialExpressionParameterDetails::CustomizeDetails( IDetailLayoutBuilder
 
 			OnSliderMinMaxEdited();
 
-			TSharedPtr<IPropertyHandle> PropertyHandle = DetailLayout.GetProperty("bUseCustomPrimitiveData", UMaterialExpressionScalarParameter::StaticClass());
-			if (PropertyHandle.IsValid() && PropertyHandle->IsValidHandle())
+			// Some properties require a layout rebuild on edit.
+			auto ForceRefresh = FSimpleDelegate::CreateLambda([&DetailLayout]() { DetailLayout.ForceRefreshDetails(); });
+
+			TSharedPtr<IPropertyHandle> ControlTypeHandle = DetailLayout.GetProperty("ControlType", UMaterialExpressionScalarParameter::StaticClass());
+			if (ControlTypeHandle.IsValid() && ControlTypeHandle->IsValidHandle())
 			{
-				// Rebuild the layout when the bUseCustomPrimitiveData property changes
-				PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([&DetailLayout]()
-				{
-					DetailLayout.ForceRefreshDetails();
-				}));
+				ControlTypeHandle->SetOnPropertyValueChanged(ForceRefresh);
+			}
+
+			TSharedPtr<IPropertyHandle> EnumerationHandle = DetailLayout.GetProperty("Enumeration", UMaterialExpressionScalarParameter::StaticClass());
+			if (EnumerationHandle.IsValid() && EnumerationHandle->IsValidHandle())
+			{
+				EnumerationHandle->SetOnPropertyValueChanged(ForceRefresh);
+			}
+
+			TSharedPtr<IPropertyHandle> UseCustomPrimitiveDataPropertyHandle = DetailLayout.GetProperty("bUseCustomPrimitiveData", UMaterialExpressionScalarParameter::StaticClass());
+			if (UseCustomPrimitiveDataPropertyHandle.IsValid() && UseCustomPrimitiveDataPropertyHandle->IsValidHandle())
+			{
+				UseCustomPrimitiveDataPropertyHandle->SetOnPropertyValueChanged(ForceRefresh);
 			}
 
 			if (ScalarParameter->IsUsedAsAtlasPosition())
@@ -182,20 +213,19 @@ void FMaterialExpressionParameterDetails::CustomizeDetails( IDetailLayoutBuilder
 						TSharedPtr<IPropertyHandle> AtlasHandle = DetailLayout.GetProperty("Atlas", UMaterialExpressionCurveAtlasRowParameter::StaticClass());
 						if (AtlasHandle.IsValid() && AtlasHandle->IsValidHandle())
 						{
-							// Rebuild the layout when the bUseCustomPrimitiveData property changes
-							AtlasHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([&DetailLayout]()
-							{
-								DetailLayout.ForceRefreshDetails();
-							}));
+							AtlasHandle->SetOnPropertyValueChanged(ForceRefresh);
 						}
 
 				}
+
+				DetailLayout.HideCategory(NAME_UI);
+				DetailLayout.HideCategory(TEXT("CustomPrimitiveData"));
 			}
 
 			if (ScalarParameter->bUseCustomPrimitiveData)
 			{
-				DetailLayout.HideCategory(TEXT("MaterialExpressionScalarParameter"));
 				DetailLayout.HideCategory(MaterialExpressionCategory);
+				DetailLayout.HideCategory(NAME_UI);
 			}
 		}
 
@@ -477,6 +507,7 @@ void FMaterialExpressionParameterDetails::CustomizeDetails( IDetailLayoutBuilder
 				[
 					SAssignNew(NewEditBox, SEditableText)
 					.Text(this, &FMaterialExpressionParameterDetails::OnGetText)
+					.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
 					.OnTextCommitted(this, &FMaterialExpressionParameterDetails::OnTextCommitted)
 				]
 				.MenuContent()
