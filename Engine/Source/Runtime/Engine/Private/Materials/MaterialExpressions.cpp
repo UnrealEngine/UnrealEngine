@@ -17809,7 +17809,7 @@ bool UMaterialExpressionMaterialFunctionCall::DeepSearchQuery(const TCHAR* Searc
 	{
 		return true;
 	}
-	else if (SearchResult.IsValid())
+	else if (SearchResult.IsValid() && MaterialFunction)
 	{
 		for (UMaterialExpression* Expression : MaterialFunction->GetExpressions())
 		{
