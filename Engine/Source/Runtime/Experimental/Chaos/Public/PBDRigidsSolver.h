@@ -434,9 +434,16 @@ namespace Chaos
 			FUniqueIdx UniqueIdx;
 		};
 
+		template<typename ProxyType>
+		struct FPendingProxyDestroyInfo
+		{
+			ProxyType* Proxy;
+			int32 DestroyOnStep;
+		};
+
 		TArray<FPendingDestroyInfo> PendingDestroyPhysicsProxy;
-		TArray<FGeometryCollectionPhysicsProxy*> PendingDestroyGeometryCollectionPhysicsProxy;
-		TArray<FClusterUnionPhysicsProxy*> PendingDestroyClusterUnionProxy;
+		TArray<FPendingProxyDestroyInfo<FGeometryCollectionPhysicsProxy>> PendingDestroyGeometryCollectionPhysicsProxy;
+		TArray<FPendingProxyDestroyInfo<FClusterUnionPhysicsProxy>> PendingDestroyClusterUnionProxy;
 
 		CHAOS_API void ProcessSinglePushedData_Internal(FPushPhysicsData& PushData);
 		CHAOS_API virtual void ProcessPushedData_Internal(FPushPhysicsData& PushData) override;
