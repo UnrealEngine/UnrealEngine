@@ -1311,6 +1311,10 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return Emitter.Negate(A);
 			}
+			else if (A->Equals(B))
+			{
+				return Emitter.ConstantZero(A->Type->AsPrimitive()->ScalarKind);
+			}
 			break;
 
 		case BO_Multiply:
@@ -1328,6 +1332,10 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
 			{
 				return A;
+			}
+			else if (A->Equals(B))
+			{
+				return Emitter.ConstantOne(A->Type->AsPrimitive()->ScalarKind);
 			}
 			break;
 
@@ -1393,6 +1401,10 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 				B = {};
 				C = {};
 			}
+			else if (B->Equals(C))
+			{
+				return B;
+			}
 			break;
 
 		case TO_Lerp:
@@ -1404,6 +1416,10 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return B;
 			}
+			else if (A->Equals(B))
+			{
+				return A;
+			}
 			break;
 
 		case TO_Select:
@@ -1414,6 +1430,10 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			else if (A->AreAllFalse())
 			{
 				return C;
+			}
+			else if (B->Equals(C))
+			{
+				return B;
 			}
 			break;
 
