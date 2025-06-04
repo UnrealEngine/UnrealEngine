@@ -121,10 +121,7 @@ void UAvaDynamicMeshConverterModifier::OnModifierRemoved(EActorModifierCoreDisab
 {
 	Super::OnModifierRemoved(InReason);
 
-	if (InReason != EActorModifierCoreDisableReason::Destroyed)
-	{
-		RemoveDynamicMeshComponent();
-	}
+	RemoveDynamicMeshComponent();
 }
 
 bool UAvaDynamicMeshConverterModifier::IsModifierDirtyable() const
