@@ -1018,7 +1018,7 @@ public:
 	const FNiagaraVMExecutableDataId& GetComputedVMCompilationId() const
 	{
 #if WITH_EDITORONLY_DATA
-		if (!IsCooked)
+		if (!IsScriptCooked())
 		{
 			return GetLastGeneratedVMId();
 		}
@@ -1354,14 +1354,7 @@ public:
 	NIAGARA_API const FNiagaraScriptExecutionParameterStore* GetExecutionReadyParameterStore(ENiagaraSimTarget SimTarget);
 	void InvalidateExecutionReadyParameterStores();
 
-	bool IsScriptCooked() const
-	{
-#if WITH_EDITORONLY_DATA
-		return IsCooked;
-#else
-		return true;
-#endif
-	}
+	bool IsScriptCooked() const;
 
 private:
 	bool OwnerCanBeRunOnGpu() const;

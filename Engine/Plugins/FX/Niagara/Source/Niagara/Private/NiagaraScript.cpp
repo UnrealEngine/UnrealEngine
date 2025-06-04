@@ -1595,7 +1595,7 @@ bool UNiagaraScript::ContainsUsage(ENiagaraScriptUsage InUsage) const
 const FNiagaraScriptExecutionParameterStore* UNiagaraScript::GetExecutionReadyParameterStore(ENiagaraSimTarget SimTarget)
 {
 #if WITH_EDITORONLY_DATA
-	if (!IsCooked)
+	if (!IsScriptCooked())
 	{
 		if (SimTarget == ENiagaraSimTarget::CPUSim && IsReadyToRun(ENiagaraSimTarget::CPUSim))
 		{
@@ -2430,6 +2430,15 @@ void UNiagaraScript::SetPreviewFeatureLevel(ERHIFeatureLevel::Type InPreviewFeat
 	else
 	{
 		NiagaraScriptInternal::PreviewFeatureLevel = InPreviewFeatureLevel;
+	}
+
+	// We need to invalid IsCooked if we are changing preview level as the scripts can get out of sync
+	for (TObjectIterator<UNiagaraScript> It; It; ++It)
+	{
+		if (UNiagaraScript* Script = *It)
+		{
+			Script->IsCooked = false;
+		}
 	}
 
 	// Force scripts to recache that can run on the GPU and already have a script resource
@@ -3304,6 +3313,15 @@ void UNiagaraScript::InvalidateExecutionReadyParameterStores()
 	// Make sure that we regenerate any parameter stores, since they must be kept in sync with the layout from script compilation.
 	ScriptExecutionParamStoreCPU.Empty();
 	ScriptExecutionParamStoreGPU.Empty();
+#endif
+}
+
+bool UNiagaraScript::IsScriptCooked() const
+{
+#if WITH_EDITORONLY_DATA
+	return IsCooked;
+#else
+	return true;
 #endif
 }
 
