@@ -129,14 +129,10 @@ namespace Jupiter.Implementation
 			{
 				throw new RefNotFoundException(ns, bucket, name);
 			}
-
-			try
+			if (o.IsRequiredFieldIsMissing())
 			{
-				o.ThrowIfRequiredFieldIsMissing();
-			}
-			catch (Exception e)
-			{
-				_logger.LogWarning(e, "Partial object found {Namespace} {Bucket} {Name} ignoring object", ns, bucket, name);
+				_logger.LogWarning("Partial object found {Namespace} {Bucket} {Name} cleaning up stale data. Will be ignored.", ns, bucket, name);
+				await DeleteAsync(ns, bucket, name, cancellationToken);
 				throw new RefNotFoundException(ns, bucket, name);
 			}
 
@@ -809,32 +805,34 @@ namespace Jupiter.Implementation
 		[Cassandra.Mapping.Attributes.Column("last_access_time")]
 		public DateTime LastAccessTime { get; set; }
 
-		public void ThrowIfRequiredFieldIsMissing()
+		public bool IsRequiredFieldIsMissing()
 		{
 			if (string.IsNullOrEmpty(Namespace))
 			{
-				throw new InvalidOperationException("Namespace was not valid");
+				return true;
 			}
 
 			if (string.IsNullOrEmpty(Bucket))
 			{
-				throw new InvalidOperationException("Bucket was not valid");
+				return true;
 			}
 
 			if (string.IsNullOrEmpty(Name))
 			{
-				throw new InvalidOperationException("Name was not valid");
+				return true;
 			}
 
 			if (PayloadHash == null)
 			{
-				throw new ArgumentException("PayloadHash was not valid");
+				return true;
 			}
 
 			if (!IsFinalized.HasValue)
 			{
-				throw new ArgumentException("IsFinalized was not valid");
+				return true;
 			}
+
+			return false;
 		}
 	}
 

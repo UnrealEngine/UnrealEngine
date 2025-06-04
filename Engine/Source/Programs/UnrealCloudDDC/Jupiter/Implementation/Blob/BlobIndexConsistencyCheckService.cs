@@ -71,7 +71,7 @@ namespace Jupiter.Implementation
 			return true;
 		}
 
-		private async Task RunConsistencyCheckBlobReferencesAsync(CancellationToken cancellationToken)
+		public async Task RunConsistencyCheckBlobReferencesAsync(CancellationToken cancellationToken)
 		{
 			ulong countOfBlobsChecked = 0;
 			ulong countOfIncorrectBlobsFound = 0;
@@ -97,7 +97,23 @@ namespace Jupiter.Implementation
 
 					try
 					{
-						bool exists = await _blobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, cancellationToken: token);
+						bool exists = true;
+						try
+						{
+							BlobMetadata blobMetadata = await _blobService.GetObjectMetadataAsync(ns, blobIdentifier, cancellationToken);
+
+							DateTime cutoff = DateTime.Now.AddMinutes(-60);
+							if (blobMetadata.CreationTime > cutoff)
+							{
+								// skip considering any blobs to make sure they have had time to have their blobs uploaded ands refs to it created
+								return;
+							}
+						}
+						catch (BlobNotFoundException)
+						{
+							exists = false;
+						}
+
 						if (!exists)
 						{
 							Interlocked.Increment(ref countOfIncorrectBlobsFound);

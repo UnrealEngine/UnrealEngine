@@ -11,6 +11,7 @@ using Cassandra;
 using Cassandra.Mapping;
 using EpicGames.Horde.Storage;
 using Jupiter.Common;
+using Jupiter.Common.Utils;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
@@ -27,6 +28,8 @@ public class ScyllaBlobIndex : IBlobIndex
 	private readonly Mapper _mapper;
 	private readonly PreparedStatement? _getBucketStatsStatement;
 	private readonly PreparedStatement? _getBucketStatsRefsStatement;
+
+	private readonly PreparedStatement _getBlobReferenceStatement;
 
 	public ScyllaBlobIndex(IScyllaSessionManager scyllaSessionManager, IOptionsMonitor<JupiterSettings> jupiterSettings, IOptionsMonitor<ScyllaSettings> scyllaSettings, INamespacePolicyResolver namespacePolicyResolver, Tracer tracer)
 	{
@@ -87,6 +90,9 @@ public class ScyllaBlobIndex : IBlobIndex
 			);"
 			));
 		}
+
+		string cqlOptions = _scyllaSessionManager.IsScylla ? "BYPASS CACHE" : "";
+		_getBlobReferenceStatement = _session.Prepare($"SELECT namespace, blob_id, reference_id, reference_type, bucket_id FROM blob_incoming_references WHERE token(namespace, blob_id) >= ? AND token(namespace, blob_id) <= ?  {cqlOptions}");
 
 		if (scyllaSessionManager.IsScylla)
 		{
@@ -201,27 +207,34 @@ public class ScyllaBlobIndex : IBlobIndex
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_all_blob_references");
 
-		string cqlOptions = _scyllaSessionManager.IsScylla ? "BYPASS CACHE" : "";
+		// generate a list of all the primary key ranges that exist on the cluster
+		List<(long, long)> tableRanges = ScyllaUtils.GetTableRanges(_scyllaSettings.CurrentValue.CountOfNodes, _scyllaSettings.CurrentValue.CountOfCoresPerNode, 3).ToList();
 
-		foreach (ScyllaBlobIncomingReference incomingReference in await _mapper.FetchAsync<ScyllaBlobIncomingReference>(cqlOptions))
+		// randomly shuffle this list so that we do not scan them in the same order, means that we will eventually visit all ranges even if the process running this is restarted before we have finished
+		List<int> tableRangeIndices = Enumerable.Range(0, tableRanges.Count).ToList();
+		tableRangeIndices.Shuffle();
+
+		foreach (int index in tableRangeIndices)
 		{
-			NamespaceId ns = new NamespaceId(incomingReference.Namespace);
-			ScyllaBlobIncomingReference.BlobReferenceType referenceType = (ScyllaBlobIncomingReference.BlobReferenceType)incomingReference.ReferenceType;
-			if (referenceType == ScyllaBlobIncomingReference.BlobReferenceType.Ref)
+			(long, long) range = tableRanges[index];
+			RowSet rowSet = await _session.ExecuteAsync(_getBlobReferenceStatement.Bind(range.Item1, range.Item2));
+			foreach (Row row in rowSet)
 			{
-				if (incomingReference.BucketId == null)
+				string ns = row.GetValue<string>("namespace");
+				string bucketId = row.GetValue<string>("bucket_id");
+				short referenceTypeValue = row.GetValue<short>("reference_type");
+				byte[] blobId = row.GetValue<byte[]>("blob_id");
+				byte[] referenceId = row.GetValue<byte[]>("reference_id");
+
+				ScyllaBlobIncomingReference.BlobReferenceType referenceType = (ScyllaBlobIncomingReference.BlobReferenceType)referenceTypeValue;
+				if (referenceType == ScyllaBlobIncomingReference.BlobReferenceType.Ref)
 				{
-					continue;
+					yield return (new NamespaceId(ns), new RefBlobReference(new BlobId(blobId), new BucketId(bucketId), new RefId(StringUtils.FormatAsHexString(referenceId))));
 				}
-				yield return (ns, new RefBlobReference(new BlobId(incomingReference.BlobId), new BucketId(incomingReference.BucketId), new RefId(StringUtils.FormatAsHexString(incomingReference.ReferenceId))));
-			}
-			else if (referenceType == ScyllaBlobIncomingReference.BlobReferenceType.Blob)
-			{
-				yield return (ns, new BlobToBlobReference(new BlobId(incomingReference.BlobId), new BlobId(incomingReference.ReferenceId)));
-			}
-			else
-			{
-				throw new NotImplementedException("Unknown blob reference type");
+				else if (referenceType == ScyllaBlobIncomingReference.BlobReferenceType.Blob)
+				{
+					yield return (new NamespaceId(ns), new BlobToBlobReference(new BlobId(blobId), new BlobId(referenceId)));
+				}
 			}
 		}
 	}

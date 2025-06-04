@@ -113,9 +113,20 @@ public class MemoryBlobIndex : IBlobIndex
 		return blobInfo?.Regions.Contains(expectedRegion) ?? false;
 	}
 
-	public IAsyncEnumerable<(NamespaceId, BaseBlobReference)> GetAllBlobReferencesAsync(CancellationToken cancellationToken = default)
+	public async IAsyncEnumerable<(NamespaceId, BaseBlobReference)> GetAllBlobReferencesAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		throw new NotImplementedException();
+		await Task.CompletedTask;
+
+		foreach (KeyValuePair<NamespaceId, ConcurrentDictionary<BlobId, MemoryBlobInfo>> namespacePair in _index)
+		{
+			foreach (KeyValuePair<BlobId, MemoryBlobInfo> blobPair in namespacePair.Value)
+			{
+				foreach (BaseBlobReference reference in blobPair.Value.References)
+				{
+					yield return (namespacePair.Key, reference);
+				}
+			}
+		}
 	}
 
 	public async IAsyncEnumerable<BaseBlobReference> GetBlobReferencesAsync(NamespaceId ns, BlobId id, [EnumeratorCancellation] CancellationToken cancellationToken)

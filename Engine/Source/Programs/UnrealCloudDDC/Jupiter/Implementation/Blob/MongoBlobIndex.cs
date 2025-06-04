@@ -93,9 +93,37 @@ public class MongoBlobIndex : MongoStore, IBlobIndex
 		await collection.DeleteOneAsync(filter, cancellationToken);
 	}
 
-	public IAsyncEnumerable<(NamespaceId, BaseBlobReference)> GetAllBlobReferencesAsync(CancellationToken cancellationToken = default)
+	public async IAsyncEnumerable<(NamespaceId, BaseBlobReference)> GetAllBlobReferencesAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		throw new NotImplementedException();
+		IMongoCollection<MongoBlobIndexModelV0> collection = GetCollection<MongoBlobIndexModelV0>();
+		IAsyncCursor<MongoBlobIndexModelV0>? cursor = await collection.FindAsync(FilterDefinition<MongoBlobIndexModelV0>.Empty, cancellationToken: cancellationToken);
+
+		while (await cursor.MoveNextAsync(cancellationToken))
+		{
+			foreach (MongoBlobIndexModelV0 model in cursor.Current)
+			{
+				NamespaceId ns = new NamespaceId(model.Ns);
+				BlobId id = new BlobId(model.BlobId);
+				foreach (Dictionary<string, string> reference in model.References)
+				{
+					if (reference.ContainsKey("bucket"))
+					{
+						string bucket = reference["bucket"];
+						string key = reference["key"];
+						yield return (ns, new RefBlobReference(id, new BucketId(bucket), new RefId(key)));
+					}
+					else if (reference.ContainsKey("blob_id"))
+					{
+						string blobId = reference["blob_id"];
+						yield return (ns, new BlobToBlobReference(id, new BlobId(blobId)));
+					}
+					else
+					{
+						throw new NotImplementedException();
+					}
+				}
+			}
+		}
 	}
 
 	public async IAsyncEnumerable<BaseBlobReference> GetBlobReferencesAsync(NamespaceId ns, BlobId id, [EnumeratorCancellation] CancellationToken cancellationToken)
