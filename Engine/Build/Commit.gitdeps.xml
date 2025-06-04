@@ -80177,8 +80177,10 @@
     <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/AjaLib/AJA.vcxproj.user" Hash="f75316dc9ee719d300a59bcb8a0f92b26c66b6ba" />
     <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/AjaLib/ntv2lib-deploy/includes/ajantv2/includes/ntv2devicefeatures.hh" Hash="928537e5785e23e335f32e9c4d9c9dc866f568cf" />
     <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/AjaLib/ntv2lib-deploy/includes/ajantv2/includes/ntv2version.h.in" Hash="52b716e052d56aba9074c968ab6efc57d6d552f5" />
-    <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/AjaLib/ntv2lib-deploy/lib/libajantv2.lib" Hash="0690e74da6bc6623b570351b473b7678acd1f9ce" />
-    <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/AjaLib/ntv2lib-deploy/lib/libajantv2d.lib" Hash="d76d2bec23c90f84ecd4aa3ca8ae45fd404a27db" />
+    <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/AjaLib/ntv2lib-deploy/lib/arm64/libajantv2.lib" Hash="a940fa7642f2b355cb3f1f368dd581af3b4f6777" />
+    <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/AjaLib/ntv2lib-deploy/lib/arm64/libajantv2d.lib" Hash="bd7855aae259ef39f7e4f5e21d07b40966e54a9d" />
+    <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/AjaLib/ntv2lib-deploy/lib/x64/libajantv2.lib" Hash="0690e74da6bc6623b570351b473b7678acd1f9ce" />
+    <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/AjaLib/ntv2lib-deploy/lib/x64/libajantv2d.lib" Hash="d76d2bec23c90f84ecd4aa3ca8ae45fd404a27db" />
     <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/Programs/InterlacedCapture/x64/Release/InterlacedCapture.exe" Hash="181a94e76481a5bb7eb36b68a95425464b1f5bd2" IsExecutable="true" />
     <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/Programs/TimecodeBurner/x64/Release/TimecodeBurner.exe" Hash="abfcc71c99f0c717992522b88b8f01ed7e8d2028" IsExecutable="true" />
     <File Name="Engine/Plugins/Media/AjaMedia/Source/ThirdParty/Programs/TimecodeCapture/x64/Release/TimecodeCapture.exe" Hash="85edcb39db5eaa93039279d7666015accee2e1c8" IsExecutable="true" />
@@ -160528,6 +160530,7 @@
     <Blob Hash="a93dc86e4207e8c39d689e44e01129e4f4f15de2" Size="54" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1370342" />
     <Blob Hash="a93e0c73f4c98a9c04d41a7b77090e8eda680ec0" Size="16142" PackHash="b8b543dfe6bbc314ec72cfe78c8c5fbd5e1e2305" PackOffset="2044706" />
     <Blob Hash="a93f86d2fc97d67a7a478f10808737a97797b768" Size="493" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1897246" />
+    <Blob Hash="a940fa7642f2b355cb3f1f368dd581af3b4f6777" Size="26413850" PackHash="f493b9e47c6340eac7e34dcc59742cb4a8fdabda" PackOffset="8" />
     <Blob Hash="a94349fb80c1d4e668b4b2384163bdb22f87dada" Size="7222" PackHash="46fa19c9b4f5ab51c074c0eb372683e615c81fad" PackOffset="1277984" />
     <Blob Hash="a9447800f0906bbd5c0eeb0bb9e89103d2e7dc63" Size="344" PackHash="f9ef753e823feb16b2050195f44765bd8f7aeb07" PackOffset="512592" />
     <Blob Hash="a944a50de5947aea5b6bb25e1d9c3a248f006d6f" Size="85309" PackHash="1f42f759445d68b2710c242b445dc7e5e6faa23e" PackOffset="1709841" />
@@ -166221,6 +166224,7 @@
     <Blob Hash="bd750bb1618f8574eaf44aac43bd46281ab68e76" Size="156" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="402814" />
     <Blob Hash="bd7693b209f05478886ece488a5449cde2660b46" Size="21768" PackHash="9d1d9fab201a16d731f3da82ccbbe6b6756da3c7" PackOffset="1930048" />
     <Blob Hash="bd777d56cbb3cbe07e4463296adab22e55dd8d98" Size="285571" PackHash="149150e45d4f18af18f532acc52cbbeb45186598" PackOffset="1803448" />
+    <Blob Hash="bd7855aae259ef39f7e4f5e21d07b40966e54a9d" Size="90207268" PackHash="3ca853f1382490a4d85692f1cba955c962c737ec" PackOffset="8" />
     <Blob Hash="bd78dae8ae95706b9a528d6b0ffa720c4e3ff95d" Size="61192" PackHash="7cebb3427aef49eb41b68b158ca88b18a373b0bc" PackOffset="1785560" />
     <Blob Hash="bd7aac06fb498c2224c227204baa404fde76d222" Size="1207" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="1619800" />
     <Blob Hash="bd7aac48c2e88f124d55fcc155a19f707cfa6645" Size="88" PackHash="0ccd492cfbb896cad3c6f4a248652badfd7a1c7c" PackOffset="939132" />
@@ -187388,6 +187392,7 @@
     <Pack Hash="3c798b4c7d35f3698f0b0ece0b27d4f9c85748a4" Size="1583" CompressedSize="671" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="3c8fcaa3e34a3bb902ec9117b7e0b0b14248d0be" Size="2990776" CompressedSize="1257198" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="3ca2f6474208c46064190cdf55c2263f81511b7e" Size="3922464" CompressedSize="637420" RemotePath="UnrealEngine-42231744" />
+    <Pack Hash="3ca853f1382490a4d85692f1cba955c962c737ec" Size="90207276" CompressedSize="15609633" RemotePath="UnrealEngine-43219169" />
     <Pack Hash="3cb0a891c98c9e2614664e88ed9610cdb4fd4bf2" Size="2096438" CompressedSize="114856" RemotePath="UnrealEngine-40785305" />
     <Pack Hash="3cbd35bb25bf5fd168a21e4b31d705300af8117a" Size="770707" CompressedSize="633913" RemotePath="UnrealEngine-30938628" />
     <Pack Hash="3cc781472a3e21f5fc8fe600dbfcfcae605c4c10" Size="4345120" CompressedSize="1622804" RemotePath="UnrealEngine-33808901" />
@@ -194476,6 +194481,7 @@
     <Pack Hash="f47a3732477763cce2c468151b6a49d2484782c0" Size="1328921" CompressedSize="1047323" RemotePath="UnrealEngine-42001540" />
     <Pack Hash="f483b0d0b108229a13c520d4886ac1f9c718cec1" Size="2926424" CompressedSize="705231" RemotePath="UnrealEngine-42656818" />
     <Pack Hash="f493084734125873bb216262e0a5887ac8c6b017" Size="2094440" CompressedSize="1616725" RemotePath="UnrealEngine-42458359" />
+    <Pack Hash="f493b9e47c6340eac7e34dcc59742cb4a8fdabda" Size="26413858" CompressedSize="5570924" RemotePath="UnrealEngine-43219169" />
     <Pack Hash="f4ae4503a666ba1f7f58b46133638338edfe0de7" Size="20714099" CompressedSize="19966583" RemotePath="UnrealEngine-41788634" />
     <Pack Hash="f4b42a841e4b0c4cca976e58bf2a37550fd578e9" Size="19872818" CompressedSize="19133358" RemotePath="UnrealEngine-41788634" />
     <Pack Hash="f4b622ec5ba6eb82f19b6c97b154e2384368f5fd" Size="14498" CompressedSize="6949" RemotePath="UnrealEngine-25357016" />
