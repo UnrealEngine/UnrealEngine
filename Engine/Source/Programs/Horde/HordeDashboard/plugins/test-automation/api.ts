@@ -30,67 +30,6 @@ export type TestData = GetTestDataResponse & {
     data: object;
 }
 
-/// An event entry
-export type EventEntry = {
-
-    time: string;
-
-    id: number;
-
-    level: EventLevel;
-
-    message: string;
-
-    format: string;
-
-    properties?: Record<string, string | number | Record<string, string | number | undefined> | undefined>;
-}
-
-/// The event level
-export enum EventLevel {
-
-    Unspecified = "Unspecified",
-
-    Information = "Information",
-
-    Warning = "Warning",
-
-    Error = "Error",
-
-    Critical = "Critical"
-}
-
-/// Known property types
-export enum LogPropertyType {
-    ImageCompare = "Image Compare"
-}
-
-/// Image Compare detailed properties
-export type ImageCompare = {
-    "$type": LogPropertyType.ImageCompare;
-    "$text": string;
-
-    //** The path to the unapproved image from the artifacts */
-    unapproved: string;
-
-    //** The path to the unapproved metadata associated with */
-    //** the image from the artifacts */
-    unapproved_metadata?: string;
-
-    //** The path to the approved image from the artifacts */
-    approved?: string;
-
-    //** The path to the approved metadata associated with */
-    //** the image from the artifacts */
-    approved_metadata?: string;
-
-    //** The path to the delta image from the artifacts */
-    difference?: string;
-
-    //** The path to the json report associated with the image from the artifacts */
-    difference_report?: string;
-}
-
 /// A test name request
 export type GetTestsRequest = {
 
@@ -461,6 +400,21 @@ export type TestSessionDetailsResponse = {
     tags?: string[];
 }
 
+export type JobStepTestDataItem = {
+
+    /// The testdata id
+    testDataId: string,
+
+    /// The associated test key
+    testKey: string,
+
+    /// The associated test name
+    testName: string,
+
+    /// The associated test ref id
+    testNameRef: string
+}
+
 export async function getTestDataV2(id: string): Promise<TestData> {
     return new Promise<TestData>((resolve, reject) => {
         backend.fetch.get(`/api/v3/testdata/${id}`, {
@@ -579,6 +533,18 @@ export async function getTestPhaseSessionsV2(streamIds: string[], phaseIds?: str
     return new Promise<GetTestPhaseSessionResponse[]>((resolve, reject) => {
         backend.fetch.post(`/api/v3/testdata/session/phases`, request, { params: query }).then((value) => {
             resolve(value.data as GetTestPhaseSessionResponse[]);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export async function getJobStepTestDataV2(jobId: string, stepId: string): Promise<JobStepTestDataItem[]> {
+    return new Promise<JobStepTestDataItem[]>((resolve, reject) => {
+        backend.fetch.get(`/api/v3/testdata/`, {
+            params: {jobId: jobId, stepId: stepId}
+        }).then((value) => {
+            resolve(value.data as JobStepTestDataItem[]);
         }).catch((reason) => {
             reject(reason);
         });

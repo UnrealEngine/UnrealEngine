@@ -7,7 +7,7 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
 
 type SessionCallback = (session: TestSessionResult) => void;
@@ -240,20 +240,14 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
     const maskMetaString  = sessions.map(([meta,]) => meta).find(() => true)?.getCommonValues(metaKeyMask)?.join(" / ");
  
     sessions.forEach(([meta, session]) => {
-        const outcome = session.outcome;
         const metaName = meta.getValuesExcept(commonKeys).join(" / ") || (meta.getValues().findLast(() => true) ?? test.name);
     
-        const sessionTotalCount = session.phaseSucceededCount + session.phaseFailedCount + session.phaseUnspecifiedCount;
-        testUnspecified += session.phaseUnspecifiedCount;
-        testFailed += session.phaseFailedCount;
+        const sessionTotalCount = session.phasesSucceededCount + session.phasesFailedCount + session.phasesUnspecifiedCount;
+        testUnspecified += session.phasesUnspecifiedCount;
+        testFailed += session.phasesFailedCount;
         testTotal += sessionTotalCount;
     
-        let color = statusColors.get(StatusColor.Success);
-        if (outcome === TestOutcome.Failure) {
-            color = statusColors.get(StatusColor.Failure);
-        } else if (outcome === TestOutcome.Unspecified) {
-            color = statusColors.get(StatusColor.Unspecified);
-        }
+        const color = getTestSessionStatusColor(session);
     
         let dateString = "";
     

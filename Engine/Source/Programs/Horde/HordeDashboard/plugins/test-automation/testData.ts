@@ -1,8 +1,10 @@
 import { isNumber } from '@datadog/browser-core';
 import { action, makeObservable, observable, reaction, when } from 'mobx';
-import { EventEntry, TestOutcome, TestPhaseOutcome } from './api';
+import { JobStepTestDataItem, TestOutcome, TestPhaseOutcome } from './api';
 import { projectStore } from 'horde/backend/ProjectStore';
 import backend from 'horde/backend';
+import { GetArtifactResponse } from 'horde/backend/Api';
+import { EventEntry } from './testEventsModel';
 
 const defaultQueryWeeks = 2;
 const filterRefreshMS = 200;
@@ -31,6 +33,9 @@ export interface TestVersionFetcher {
 
     /// fetch test phase sessions and populate test status phase session
     fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKey: string, weeks: number): Promise<boolean>;
+
+    /// fetch test data information from job and step id
+    fetchJobStepTestData(jobId: string, stepId: string): Promise<JobStepTestDataItem[] | undefined>;
 
 }
 
@@ -94,9 +99,9 @@ export class TestSessionResult {
         this.streamId = streamId;
         this.outcome = outcome;
         this.testDataId = testDataId;
-        this.phaseSucceededCount = 0;
-        this.phaseFailedCount = 0;
-        this.phaseUnspecifiedCount = 0;
+        this.phasesSucceededCount = 0;
+        this.phasesFailedCount = 0;
+        this.phasesUnspecifiedCount = 0;
     }
 
     get artifacts(): ArtifactFactory | undefined {
@@ -115,9 +120,9 @@ export class TestSessionResult {
     metadataId: MetaId;
     streamId: StreamId
     outcome: TestOutcome;
-    phaseSucceededCount: number;
-    phaseFailedCount: number;
-    phaseUnspecifiedCount: number;
+    phasesSucceededCount: number;
+    phasesFailedCount: number;
+    phasesUnspecifiedCount: number;
     jobId?: string;
     stepId?: string;
     testDataId?: string;
@@ -273,6 +278,10 @@ export abstract class TestPhaseStatus {
         return this.phaseRef?.name ?? this._name;
     }
 
+    get commitId() {
+        return this._sessionDetails.commitId;
+    }
+
     get testSession() {
         return this._sessionDetails.session;
     }
@@ -342,6 +351,34 @@ export class TestSessionDetails {
         }
         return this._artifactFactory;
     }
+    
+    get phasesSucceededCount(): number {
+        return this.session?.phasesSucceededCount ?? this._phasesSucceededCount;
+    }
+    set phasesSucceededCount(value: number) {
+        this._phasesSucceededCount = value;
+    }
+
+    get phasesUnspecifiedCount(): number {
+        return this.session?.phasesUnspecifiedCount ?? this._phasesUnspecifiedCount;
+    }
+    set phasesUnspecifiedCount(value: number) {
+        this._phasesUnspecifiedCount = value;
+    }
+
+    get phasesFailedCount(): number {
+        return this.session?.phasesFailedCount ?? this._phasesFailedCount;
+    }
+    set phasesFailedCount(value: number) {
+        this._phasesFailedCount = value;
+    }
+
+    get outcome(): TestOutcome {
+        return this.session?.outcome ?? this._outcome;
+    }
+    set outcome(value: TestOutcome) {
+        this._outcome = value;
+    }
 
     key: string;
     name: string;
@@ -360,6 +397,10 @@ export class TestSessionDetails {
     private _start: Date;
     private _duration: number;
     private _artifactFactory?: ArtifactFactory;
+    private _phasesSucceededCount: number;
+    private _phasesUnspecifiedCount: number;
+    private _phasesFailedCount: number;
+    private _outcome: TestOutcome;
 }
 
 export class TestNameRef {
@@ -1227,6 +1268,21 @@ export class TestDataHandler {
         return this.testTestData.get(testDataId);
     }
 
+    async queryJobStepTestData(jobId: string, stepId: string): Promise<JobStepTestDataItem[] | undefined> {
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            console.debug(`Fetching from version ${fetcherVersion.version} job step test data`)
+            try {
+                const response = await fetcherVersion.fetchJobStepTestData(jobId, stepId);
+                if (response) {
+                    return response
+                }
+            }  catch(reason) {
+                /** ignore failed attempt to try with next version */
+                console.debug(`Failed to fetch from version ${fetcherVersion.version}: ${reason}`);
+            }
+        }
+    }
+
     async queryPhase(phase: TestPhaseStatus, streamId: StreamId, isSubQuery: boolean = false) {
 
         const phaseKey = phase.key;
@@ -1437,28 +1493,30 @@ export class ArtifactFactory {
         this.stepId = stepId;
     }
 
-    private async getArtifactId() {
-
-        if (this.artifactId) {
-            return;
+    async getJobStepSavedArtifacts(): Promise<GetArtifactResponse | undefined> {
+        if (this.artifactV2Response) {
+            return this.artifactV2Response;
         }
 
         const v = await backend.getJobArtifactsV2(undefined, [`job:${this.jobId}/step:${this.stepId}`]);
         const av2 = v?.artifacts.find(a => a.type === "step-saved")
-        if (av2?.id) {
-            this.artifactId = av2.id;
+        if (av2) {
+            this.artifactV2Response = av2;
+            if (av2.id) {
+                this.artifactId = av2.id;
+            }
         } else {
             console.error("Unable to get step-saved artifacts for test report");
         }
 
+        return this.artifactV2Response;
     }
 
     async getLink(referencePath: string): Promise<string> {
 
-        await this.getArtifactId();
-
+        await this.getJobStepSavedArtifacts();
+        
         return `${backend.serverUrl}/api/v2/artifacts/${this.artifactId}/file?path=${encodeURIComponent(referencePath)}&inline=true`;
-
     }
 
     async fetch(referencePath: string): Promise<any> {
@@ -1484,6 +1542,7 @@ export class ArtifactFactory {
 
     private jobId: string;
     private stepId: string;
+    private artifactV2Response?: GetArtifactResponse;
     private artifactId?: string;
 
     private static cache: Map<string, any> = new Map();

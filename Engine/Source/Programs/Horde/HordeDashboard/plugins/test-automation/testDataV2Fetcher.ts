@@ -1,5 +1,6 @@
-import { EventEntry, GetPhaseResponse, getStreamTestsV2, getTestDataV2, GetTestMetadataResponse, GetTestNameResponse, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, PhaseSessionDetailsResponse, TestData, TestSessionDetailsResponse } from "./api";
+import { getJobStepTestDataV2, GetPhaseResponse, getStreamTestsV2, getTestDataV2, GetTestMetadataResponse, GetTestNameResponse, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, JobStepTestDataItem, PhaseSessionDetailsResponse, TestData, TestOutcome, TestSessionDetailsResponse } from "./api";
 import { TestStreamRef, TestStatus, TestSessionResult, TestNameRef, MetadataRef, TestTagRef, PhaseSessionResult, TestPhaseRef, TestMetaStatus, TestSessionDetails, TestPhaseStatus, DeviceRef, TestVersionFetcher } from "./testData"
+import { EventEntry } from "./testEventsModel";
 
 const minuteInWeek = 10080;
 
@@ -87,6 +88,10 @@ export class TestDataV2 implements TestVersionFetcher {
 
     }
 
+    async fetchJobStepTestData(jobId: string, stepId: string): Promise<JobStepTestDataItem[] | undefined> {
+        return await getJobStepTestDataV2(jobId, stepId)
+    }
+
     async fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKey: string, weeks: number): Promise<boolean> {
 
         const streamId = streamRef.id;
@@ -165,9 +170,9 @@ export class TestDataV2 implements TestVersionFetcher {
     private createTestSession(test: GetTestSessionResponse): TestSessionResult {
         const start = new Date(test.startDateTime);
         const result = new TestSessionResult(test.id, start, test.duration, test.commitId, test.commitOrder, test.nameRef, test.metadataId, test.streamId, test.outcome, test.testDataId);
-        result.phaseSucceededCount = test.phasesSucceededCount;
-        result.phaseFailedCount = test.phasesFailedCount;
-        result.phaseUnspecifiedCount = test.phasesUndefinedCount;
+        result.phasesSucceededCount = test.phasesSucceededCount;
+        result.phasesFailedCount = test.phasesFailedCount;
+        result.phasesUnspecifiedCount = test.phasesUndefinedCount;
         result.jobId = test.jobId;
         result.stepId = test.stepId;
 
@@ -193,6 +198,15 @@ export class TestDataV2 implements TestVersionFetcher {
             result.devices.set(key, new DeviceRef(d.name, d.appInstanceLogPath, d.metadata, this.version));
         });
         result.phases.push(...testDetails.phases.map(p => this.createPhaseStatus(p, result.devices, result)));
+        result.phasesSucceededCount = testDetails.summary.phasesSucceededCount;
+        result.phasesFailedCount = testDetails.summary.phasesFailedCount;
+        result.phasesUnspecifiedCount = testDetails.summary.phasesUndefinedCount;
+        result.outcome = testDetails.summary.phasesFailedCount > 0 ?
+                            TestOutcome.Failure
+                            : testDetails.summary.phasesUndefinedCount > 0 ?
+                                TestOutcome.Unspecified
+                                : testDetails.summary.phasesTotalCount > 0 ?
+                                    TestOutcome.Success : TestOutcome.Skipped;
 
         // search for known metadata
         const metaFilter = new Map(Object.entries(testDetails.metadata).map(([key, value]) => [key, [value]]));

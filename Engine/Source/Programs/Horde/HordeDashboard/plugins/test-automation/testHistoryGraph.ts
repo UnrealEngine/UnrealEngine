@@ -270,7 +270,7 @@ export class TestHistoryGraph {
                 desc += `Commit ${closest.commitId} <br/>`;
                 desc += `Duration ${msecToElapsed(moment.duration(closest.duration).asMilliseconds(), true, true)} <br/>`;
                 desc += `${date} <br/>`;
-                if (closest.phaseSucceededCount + closest.phaseFailedCount + closest.phaseUnspecifiedCount > 1)
+                if (closest.phasesSucceededCount + closest.phasesFailedCount + closest.phasesUnspecifiedCount > 1)
                     desc += renderToString(SessionValues(closest, {fontSize: 9}));
 
                 const timeStamp = handler.commitIdDates.get(closest.commitId)!.getTime() / 1000;
@@ -382,9 +382,9 @@ const PieChart = (container: SVGGElement, data: ItemStack[], radius: number, inn
 
 const SessionPieChart = (container: SVGGElement, session: TestSessionResult, radius: number, innerRadius:number = 0, padAngle: number = 0) => {
 
-    const sessionTotalCount = session.phaseSucceededCount + session.phaseFailedCount + session.phaseUnspecifiedCount;
-    const metaFailedFactor = Math.ceil(session.phaseFailedCount / (sessionTotalCount || 1) * 10) / 10;
-    const metaUnspecifiedFactor = Math.ceil(session.phaseUnspecifiedCount / (sessionTotalCount || 1) * 10) / 10;
+    const sessionTotalCount = session.phasesSucceededCount + session.phasesFailedCount + session.phasesUnspecifiedCount;
+    const metaFailedFactor = Math.ceil(session.phasesFailedCount / (sessionTotalCount || 1) * 10) / 10;
+    const metaUnspecifiedFactor = Math.ceil(session.phasesUnspecifiedCount / (sessionTotalCount || 1) * 10) / 10;
 
     const statusColors = dashboard.getStatusColors();
 
@@ -429,9 +429,9 @@ const ConcentricCircle = (container: SVGGElement, data: ItemStack[], radius: num
 
 const SessionConcentricCircle = (container: SVGGElement, session: TestSessionResult, radius: number) => {
 
-    const sessionTotalCount = session.phaseSucceededCount + session.phaseFailedCount + session.phaseUnspecifiedCount;
-    const metaFailedFactor = Math.ceil(clampMin(session.phaseFailedCount / (sessionTotalCount || 1)) * 5) / 5;
-    const metaUnspecifiedFactor = Math.ceil(clampMin(session.phaseUnspecifiedCount / (sessionTotalCount || 1)) * 5) / 5;
+    const sessionTotalCount = session.phasesSucceededCount + session.phasesFailedCount + session.phasesUnspecifiedCount;
+    const metaFailedFactor = Math.ceil(clampMin(session.phasesFailedCount / (sessionTotalCount || 1)) * 5) / 5;
+    const metaUnspecifiedFactor = Math.ceil(clampMin(session.phasesUnspecifiedCount / (sessionTotalCount || 1)) * 5) / 5;
     let metaSuccessFactor = 1 - (metaFailedFactor + metaUnspecifiedFactor);
     metaSuccessFactor = metaSuccessFactor < 0? 0 : metaSuccessFactor
 

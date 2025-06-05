@@ -1,17 +1,19 @@
-import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, TagItemSuggestion, ITag, TagPicker, IPickerItemProps, PrimaryButton } from "@fluentui/react";
+import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, TagItemSuggestion, ITag, TagPicker, IPickerItemProps, PrimaryButton, Modal, IconButton, Link } from "@fluentui/react";
 import { Breadcrumbs } from "horde/components/Breadcrumbs";
 import { TopNav } from "horde/components/TopNav";
 import { getHordeStyling } from "horde/styles/Styles";
 import { observer } from "mobx-react-lite";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import React, { useEffect, useState, useCallback } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { TestDataHandler, TestDataVersionRegistrar } from "./testData";
+import { TestDataHandler, TestDataVersionRegistrar, TestSessionDetails } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
-import { MultiOptionChooser } from "./testAutomationCommon";
+import { getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar } from "./testAutomationCommon";
 import { TestPhasesView } from "./testAutomationPhaseView";
+import { JobStepTestDataItem } from "./api";
 
 import { TestDataV2 } from "./testDataV2Fetcher";
+import dashboard from "horde/backend/Dashboard";
 
 const handler = new TestDataHandler();
 
@@ -281,12 +283,90 @@ const TestAutomationPanel: React.FC = observer(() => {
 
 });
 
+const JobStepTestsSelectionModal: React.FC<{ jobId: string, stepId: string }> = ({ jobId, stepId }) => {
+    const navigate = useNavigate();
+    const [tests, setTests] = useState<(JobStepTestDataItem & {details?: TestSessionDetails})[]>();
+
+    const loadTestData = async (tests: JobStepTestDataItem[]) => {
+        const testWithDetails: (JobStepTestDataItem & {details?: TestSessionDetails})[] = [];
+        for (const test of tests) {
+            const sessionDetails = await handler.queryTestData(test.testDataId);
+            testWithDetails.push({...test, details: sessionDetails});
+        }
+
+        return testWithDetails;
+    }
+
+    useEffect(() => {
+        handler.queryJobStepTestData(jobId, stepId).then(tests => {
+            if (!!tests && tests.length === 1) {
+                // if only one item, redirect automatically
+                navigate(`?session=${tests[0].testDataId}`, {replace: true});
+            } else {
+                const selection = tests ?? [];
+                if (selection.length > 0) {
+                    loadTestData(selection).then(detailedList => setTests(detailedList));
+                } else {
+                    setTests(selection);
+                }
+            }
+        })
+    }, []);
+
+    const color = dashboard.darktheme ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.1)";
+
+    return <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 8, width: 1134, hasBeenOpened: false, top: "200px", position: "absolute" } }} onDismiss={() => navigate(-1)} >
+            <Stack grow>
+                <Stack horizontal verticalAlign="center">
+                    <Stack><Text style={{ paddingLeft: 8, fontSize: 16, fontWeight: 600 }}>Test Reports</Text></Stack>
+                    <Stack grow />
+                    <Stack style={{ paddingBottom: 4 }}>
+                        <IconButton
+                            iconProps={{ iconName: 'Cancel' }}
+                            ariaLabel="Close popup modal"
+                            onClick={() => navigate(-1)}
+                        />
+                    </Stack>
+                </Stack>
+                <Stack tokens={{ childrenGap: 9 }} style={{ padding: 24, overflow: "auto", maxHeight: 'calc(100vh - 300px)'}}>
+                    {!tests &&
+                        <Stack horizontalAlign='center' style={{ paddingTop: 24, width: "100%" }}>
+                            <Spinner size={SpinnerSize.large} />
+                        </Stack>
+                    }
+                    {!!tests && tests.length &&
+                        tests.map((test, i) =>  <Stack key={`${test.testKey}-${i}`} tokens={{childrenGap: 15}} horizontal verticalAlign="end"
+                                                styles={{root: {borderBottom: `1px solid ${color}`, padding: '8px 2px', cursor: 'pointer', selectors: {':hover': {backgroundColor: color}}}}}
+                                                onClick={() => navigate(`?session=${test.testDataId}`)}>
+                                                <Stack horizontal verticalAlign="center">
+                                                    {!!test.details &&
+                                                        <Stack style={{ paddingLeft: 0, paddingTop: 1, paddingRight: 4 }}>
+                                                            <FontIcon style={{ fontSize: 11, color: getTestSessionStatusColor(test.details) }} iconName="Square" />
+                                                        </Stack>
+                                                    }
+                                                    <Stack>
+                                                        <Text style={{ whiteSpace: 'nowrap' }} >{test.testName}{!!test.details?.meta && <span> - {test.details.meta.getValues().join(' / ')}</span>}</Text>                                                        
+                                                    </Stack>
+                                                </Stack>
+                                                <Stack>{!!test.details && SessionStatusBar(test.details, 200, 10)}</Stack>
+                                            </Stack>)
+                    }
+                    {!!tests && tests.length === 0 &&
+                        <Text>No report found</Text>
+                    }
+                </Stack>
+            </Stack>
+        </Modal>
+}
+
 export const TestAutomationView: React.FC = () => {
 
     const [searchParams, setSearchParams] = useSearchParams();
     const [initialized, setInitialized] = useState(false);
 
     const testDataId = searchParams.get('session');
+    const jobId = searchParams.get('job');
+    const stepId = searchParams.get('step');
 
     useEffect(() => {
         handler.initialize(searchParams.toString(), (search: string) => {setSearchParams(search)}).then(() => {setInitialized(true)});
@@ -306,8 +386,15 @@ export const TestAutomationView: React.FC = () => {
                 <TopNav />
                 <Breadcrumbs items={[{ text: 'Test Automation Hub' }]} />
                 <Stack grow style={{ padding: 12, backgroundColor: modeColors.background, height: 'calc(100vh - 148px)', overflow: 'auto' } } horizontalAlign='center'>
+                    {initialized && !!jobId && !!stepId &&
+                        <JobStepTestsSelectionModal jobId={jobId} stepId={stepId} />
+                    }
                     {initialized && !!testDataId &&
-                        <TestPhasesView testDataId={testDataId!} handler={handler} onDismiss={() => {handler.removeSearchParam('session'); handler.removeSearchParam('phase')}} />
+                        <TestPhasesView testDataId={testDataId!} handler={handler}
+                            onDismiss={() => {
+                                handler.removeSearchParam('session');
+                                handler.removeSearchParam('phase');
+                            }} />
                     }
                     {initialized && !testDataId && !!handler.availableStreams.length &&
                         <Stack horizontal grow>

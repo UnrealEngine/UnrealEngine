@@ -1,8 +1,57 @@
 import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType } from "@fluentui/react";
-import { TestPhaseStatus, TestSessionResult } from "./testData";
+import { MetadataRef, PhaseSessionResult, TestDataHandler, TestNameRef, TestPhaseStatus, TestSessionDetails, TestSessionResult } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { useEffect, useState } from "react";
-import { TestPhaseOutcome } from "./api";
+import { TestOutcome, TestPhaseOutcome } from "./api";
+import { PhaseHistoryGraph } from "./phaseHistoryGraph";
+
+export type PhaseSessionCallback = (session: PhaseSessionResult) => void;
+
+export const styles = {
+    labelSmall: {
+        fontSize: 12,
+        fontWeight: "bold"
+    },
+    textSmall: {
+        fontSize: 12
+    },
+    textLarge: {
+        fontSize: 24
+    },
+    defaultButton: {
+        backgroundColor: "#035ca1"
+    },
+    defaultFilter: {
+        backgroundColor: "#0078d4"
+    },
+    defaultCheckbox: {
+        root: {
+            height: 15
+        },
+        text: {
+            fontSize: 11,
+            marginLeft: 0,
+            lineHeight: 15
+        },
+        checkbox: {
+            height: 15,
+            width: 15
+        }
+    },
+    icon: {
+        cursor: "default",
+        height: 15,
+        paddingTop: 1
+    },
+}
+
+const barStyles = mergeStyleSets({
+
+    stripes: {
+        backgroundImage: 'repeating-linear-gradient(-45deg, rgba(255, 255, 255, .2) 25%, transparent 25%, transparent 50%, rgba(255, 255, 255, .2) 50%, rgba(255, 255, 255, .2) 75%, transparent 75%, transparent)',
+    }
+
+});
 
 export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void, placeholder?: string, style?: any, disabled?: boolean }> = ({ options, initialSelection, updateKeys, placeholder, style, disabled }) => {
     const [selection, setSelection] = useState<string[]>(initialSelection);
@@ -43,14 +92,6 @@ export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSe
         }} />
 };
 
-const styles = mergeStyleSets({
-
-    stripes: {
-        backgroundImage: 'repeating-linear-gradient(-45deg, rgba(255, 255, 255, .2) 25%, transparent 25%, transparent 50%, rgba(255, 255, 255, .2) 50%, rgba(255, 255, 255, .2) 75%, transparent 75%, transparent)',
-    }
-
-});
-
 export type StatusBarStack = {
     value: number,
     title?: string,
@@ -72,7 +113,7 @@ export const StatusBar = (stack: StatusBarStack[], width: number, height: number
         <div className={mergeStyles({ backgroundColor: basecolor, width: width, height: height, verticalAlign: 'middle', display: "flex" }, style)} title={mainTitle}>
             {stack.map((item) => <span key={item.title!}
                 onClick={item.onClick}
-                className={item.stripes ? styles.stripes : undefined}
+                className={item.stripes ? barStyles.stripes : undefined}
                 style={{
                 width: `${item.value}%`, height: '100%',
                 backgroundColor: item.color,
@@ -84,10 +125,10 @@ export const StatusBar = (stack: StatusBarStack[], width: number, height: number
     );
 }
 
-export const SessionStatusBar = (session: TestSessionResult, width: number, height: number): JSX.Element | undefined => {
-    const sessionTotalCount = session.phaseSucceededCount + session.phaseFailedCount + session.phaseUnspecifiedCount;
-    const metaFailedFactor = Math.ceil(session.phaseFailedCount / (sessionTotalCount || 1) * 50) / 50;
-    const metaUnspecifiedFactor = Math.ceil(session.phaseUnspecifiedCount / (sessionTotalCount || 1) * 50) / 50;
+export const SessionStatusBar = (session: TestSessionResult | TestSessionDetails, width: number, height: number): JSX.Element | undefined => {
+    const sessionTotalCount = session.phasesSucceededCount + session.phasesFailedCount + session.phasesUnspecifiedCount;
+    const metaFailedFactor = Math.ceil(session.phasesFailedCount / (sessionTotalCount || 1) * 50) / 50;
+    const metaUnspecifiedFactor = Math.ceil(session.phasesUnspecifiedCount / (sessionTotalCount || 1) * 50) / 50;
 
     const bDisplayBar = (metaFailedFactor + metaUnspecifiedFactor) > 0 && metaFailedFactor < 1 && metaUnspecifiedFactor < 1;
     if (!bDisplayBar) return undefined
@@ -98,14 +139,14 @@ export const SessionStatusBar = (session: TestSessionResult, width: number, heig
         {
             value: metaUnspecifiedFactor * 100,
             title: "Unspecified",
-            titleValue: `${ Math.ceil(session.phaseUnspecifiedCount / (sessionTotalCount || 1) * 100)}%`,
+            titleValue: `${ Math.ceil(session.phasesUnspecifiedCount / (sessionTotalCount || 1) * 100)}%`,
             color: statusColors.get(StatusColor.Unspecified)!,
             stripes: true
         },
         {
             value: metaFailedFactor * 100,
             title: "Failure",
-            titleValue: `${ Math.ceil(session.phaseFailedCount / (sessionTotalCount || 1) * 100)}%`,
+            titleValue: `${ Math.ceil(session.phasesFailedCount / (sessionTotalCount || 1) * 100)}%`,
             color: statusColors.get(StatusColor.Failure)!,
             stripes: true
         }
@@ -146,9 +187,9 @@ export const StatusPie = (stack: StatusBarStack[], radius: number, style?: any):
 }
 
 export const SessionStatusPie = (session: TestSessionResult, radius: number): JSX.Element | undefined => {
-    const sessionTotalCount = session.phaseSucceededCount + session.phaseFailedCount + session.phaseUnspecifiedCount;
-    const metaFailedFactor = Math.ceil(session.phaseFailedCount / (sessionTotalCount || 1) * 100) / 100;
-    const metaUnspecifiedFactor = Math.ceil(session.phaseUnspecifiedCount / (sessionTotalCount || 1) * 100) / 100;
+    const sessionTotalCount = session.phasesSucceededCount + session.phasesFailedCount + session.phasesUnspecifiedCount;
+    const metaFailedFactor = Math.ceil(session.phasesFailedCount / (sessionTotalCount || 1) * 100) / 100;
+    const metaUnspecifiedFactor = Math.ceil(session.phasesUnspecifiedCount / (sessionTotalCount || 1) * 100) / 100;
 
     const bDisplayBar = (metaFailedFactor + metaUnspecifiedFactor) > 0 && (metaFailedFactor + metaUnspecifiedFactor) < 1;
     if (!bDisplayBar) return;
@@ -178,8 +219,8 @@ export const SessionStatusPie = (session: TestSessionResult, radius: number): JS
 
 export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.Element | undefined => {
     let totalCount = phases.length || 1;
-    let phaseFailedCount = 0;
-    let phaseUnspecifiedCount = 0;
+    let phasesFailedCount = 0;
+    let phasesUnspecifiedCount = 0;
     phases.forEach(p => {
         switch (p.outcome) {
             case TestPhaseOutcome.Skipped:
@@ -187,17 +228,17 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
                 break;
             case TestPhaseOutcome.Failed:
             case TestPhaseOutcome.Interrupted:
-                ++phaseFailedCount;
+                ++phasesFailedCount;
                 break;
             case TestPhaseOutcome.Unknown:
             case TestPhaseOutcome.NotRun:
-                ++phaseUnspecifiedCount;
+                ++phasesUnspecifiedCount;
                 break;
         }
     });
 
-    const failedFactor = Math.ceil(phaseFailedCount / totalCount * 100) / 100;
-    const unspecifiedFactor = Math.ceil(phaseUnspecifiedCount / totalCount * 100) / 100;
+    const failedFactor = Math.ceil(phasesFailedCount / totalCount * 100) / 100;
+    const unspecifiedFactor = Math.ceil(phasesUnspecifiedCount / totalCount * 100) / 100;
 
     const statusColors = dashboard.getStatusColors();
 
@@ -225,8 +266,65 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
 export const SessionValues = (session: TestSessionResult, style?: any): JSX.Element => {
     const statusColors = dashboard.getStatusColors();
     return <Text style={style}>
-                {!!session.phaseUnspecifiedCount && <span style={{color: statusColors.get(StatusColor.Unspecified)}}> Unspecified: {session.phaseUnspecifiedCount}</span>}
-                {!!session.phaseFailedCount && <span style={{color: statusColors.get(StatusColor.Failure)}}> Failed: {session.phaseFailedCount}</span>}
-                {!!session.phaseSucceededCount && <span style={{color: statusColors.get(StatusColor.Success)}}> Success: {session.phaseSucceededCount}</span>}
+                {!!session.phasesUnspecifiedCount && <span style={{color: statusColors.get(StatusColor.Unspecified)}}> Unspecified: {session.phasesUnspecifiedCount}</span>}
+                {!!session.phasesFailedCount && <span style={{color: statusColors.get(StatusColor.Failure)}}> Failed: {session.phasesFailedCount}</span>}
+                {!!session.phasesSucceededCount && <span style={{color: statusColors.get(StatusColor.Success)}}> Success: {session.phasesSucceededCount}</span>}
             </Text>
+}
+
+export const getPhaseSessionStatusColor = (phase: PhaseSessionResult | TestPhaseStatus) => {
+    const statusColors = dashboard.getStatusColors();
+    let color = statusColors.get(StatusColor.Unspecified)!
+    switch(phase.outcome) {
+        case TestPhaseOutcome.Skipped:
+            color = statusColors.get(StatusColor.Skipped)!
+            break;
+        case TestPhaseOutcome.Failed:
+            color = statusColors.get(StatusColor.Failure)!
+            break;
+        case TestPhaseOutcome.Success:
+            color = statusColors.get(phase.hasWarning? StatusColor.Warnings : StatusColor.Success)!
+            break;
+    }
+
+    return color;
+}
+
+export const getTestSessionStatusColor = (test: TestSessionResult | TestSessionDetails) => {
+    const statusColors = dashboard.getStatusColors();
+    let color = statusColors.get(StatusColor.Success);
+    if (test.outcome === TestOutcome.Failure) {
+        color = statusColors.get(StatusColor.Failure);
+    } else if (test.outcome === TestOutcome.Unspecified) {
+        color = statusColors.get(StatusColor.Unspecified);
+    }
+
+    return color;
+}
+
+export const PhaseHistoryGraphWidget: React.FC<{test: TestNameRef, phaseKey: string, meta: MetadataRef, streamId: string, sessionId?: string, handler: TestDataHandler, onClick: PhaseSessionCallback, withoutHeader?: boolean}> = ({ test, phaseKey, meta, streamId, sessionId, handler, onClick, withoutHeader }) => {
+    const [container, setContainer] = useState<HTMLDivElement | null>(null);
+    const [state, setState] = useState<{ graph?: PhaseHistoryGraph }>({});
+
+    useEffect(() => {
+        const graph = new PhaseHistoryGraph(test, phaseKey, streamId, handler, onClick);
+        setState({ graph: graph });
+    }, [test, phaseKey, streamId, onClick]);
+
+    useEffect(() => {
+        // refresh on meta or sessionId update
+        try {
+            container && state.graph?.render(container, meta, sessionId, withoutHeader);
+        } catch (err) {
+            console.error(err);
+        }
+    }, [container, state, meta, sessionId])
+
+    if (!state.graph) {
+        return null;
+    }
+
+    const graph_container_id = `test_history_graph_container_${test!.id}_${meta.id}_${phaseKey}_${streamId}`;
+
+    return <div id={graph_container_id} style={{ userSelect: "none", position: "relative" }} ref={(ref: HTMLDivElement) => setContainer(ref)}/>
 }

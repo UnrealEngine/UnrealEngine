@@ -1,0 +1,261 @@
+import { Checkbox, DefaultButton, DirectionalHint, FontIcon, HoverCard, HoverCardType, Image, IPlainCardProps, mergeStyles, mergeStyleSets, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
+import { EventEntry, EventLevel, ImageCompare, LogPropertyType } from "./testEventsModel";
+import { TestPhaseOutcome } from "./api";
+import { memo, useCallback, useEffect, useState } from "react";
+import { ArtifactFactory, DeviceRef, TestPhaseStatus } from "./testData";
+import dashboard, { StatusColor } from "horde/backend/Dashboard";
+import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
+import { DashboardPreference } from "horde/backend/Api";
+import { isBright } from "horde/base/utilities/colors";
+import { styles } from "./testAutomationCommon";
+
+let eventStyles: any = undefined;
+export const getEventStyling = () => {
+    if (eventStyles) return eventStyles;
+
+    const colors = dashboard.getStatusColors();
+    const errorColorPref = dashboard.getPreference(DashboardPreference.ColorError);
+    const errorHighlight = errorColorPref ? isBright(errorColorPref) ? "brightness(0.9)" : "brightness(1.2)" : "";
+
+    const eventClass = mergeStyles({
+        fontSize: "12px",
+        fontFamily: "Horde Cousine Regular",
+        paddingBottom: 3,
+        paddingTop: 3,
+        paddingRight: 5,
+        paddingLeft: 3
+    });
+
+    eventStyles = mergeStyleSets({
+        event: eventClass,
+        eventWarning: [{
+            background: dashboard.darktheme ? "#1E1817" : "#FEF8E7",
+            borderLeftStyle: 'solid',
+            borderLeftColor: colors.get(StatusColor.Warnings)!
+        }, eventClass],
+        eventError: [{
+            background: dashboard.darktheme ? "#330606" : "#FEF6F6",
+            borderLeftStyle: 'solid',
+            borderLeftColor: colors.get(StatusColor.Failure)!
+        }, eventClass],
+        failureButton: {
+            backgroundColor: errorColorPref ? errorColorPref : dashboard.darktheme ? "#9D1410" : "#EC4C47",
+            borderStyle: "hidden",
+            color: "#FFFFFF",
+            selectors: {
+                ':active,:hover': {
+                    color: "#FFFFFF",
+                    backgroundColor: errorColorPref ? errorColorPref : "#DC3C37",
+                    filter: errorHighlight
+                }
+            }
+        },
+        failureButtonDisabled: {         
+            borderStyle: "hidden",
+            color: dashboard.darktheme ? "#909398" : "#616E85 !important",
+            backgroundColor: dashboard.darktheme ? "#1F2223" : "#f3f2f1"
+        },
+    });
+
+    return eventStyles;
+}
+
+/// Main event entry point
+const Event: React.FC<{ entry: EventEntry, phase: TestPhaseStatus }> = memo(({entry, phase}) => {
+    const eventStyles = getEventStyling();
+
+    const isError = entry.level === EventLevel.Error || entry.level === EventLevel.Critical;
+    const isWarning = entry.level === EventLevel.Warning;
+    const style = isError ? eventStyles.eventError : (isWarning ? eventStyles.eventWarning : eventStyles.event);
+
+    return <Stack className={style}>
+                {BasicEvent(entry)}
+                {!!entry.properties && Object.values(entry.properties).map(property => !!property && EventTypeChooser(property, phase))}
+            </Stack>
+});
+
+const EventTypeChooser = (property: string | number | Record<string, string | number | undefined>, phase: TestPhaseStatus): JSX.Element | undefined => {
+    switch (property["$type"]) {
+        case LogPropertyType.ImageCompare:
+            return <ImageComparer imageCompare={property as ImageCompare} phase={phase} />
+    }
+
+    return;
+}
+
+const BasicEvent = (entry: EventEntry): JSX.Element => {
+    return <pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>[{entry.time}] {entry.level}: {entry.message}</pre>
+}
+
+/// Event pane
+const OnDeviceCard = (device: DeviceRef): JSX.Element => {
+    const meta = device.metadata;
+    return <Stack style={{padding: 6}}>
+            { meta && <Stack horizontal tokens={{childrenGap: 4}}>
+                        <Stack tokens={{childrenGap: 4}}>
+                            {Object.keys(meta).map((key, i) => <Stack style={{fontWeight: "bold"}} key={`device-${device.name}-key-${i}`}>{key}: </Stack>)}
+                        </Stack>
+                        <Stack tokens={{childrenGap: 4}}>
+                            {Object.values(meta).map((value, i) => <Stack key={`device-${device.name}-value-${i}`}>{value}</Stack>)}
+                        </Stack>
+                </Stack>
+            }
+            { !meta && <Text>no metadata</Text> }
+        </Stack>;
+}
+
+const DeviceItem = (device: DeviceRef): JSX.Element => {
+    const deviceCardProps: IPlainCardProps = {
+        renderData: device,
+        onRenderPlainCard: OnDeviceCard,
+        directionalHint: DirectionalHint.topRightEdge,
+        gapSpace: 8,
+        calloutProps: { isBeakVisible: true }
+    };
+
+    return <HoverCard plainCardProps={deviceCardProps} type={HoverCardType.plain} cardOpenDelay={20} key={device.name}>
+                <Text style={{fontSize: 12, cursor: 'pointer' }}>{device.name}</Text>
+            </HoverCard>
+}
+
+export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?: () => void}> = ({phase, onEventsLoaded}) => {
+    const [events, setEvents] = useState<EventEntry[] | undefined>(undefined);
+    const [filterError, setFilterError] = useState<boolean>(true);
+    const [filterWarning, setFilterWarning] = useState<boolean>(true);
+    const [filterInfo, setFilterInfo] = useState<boolean>(false);
+
+    useEffect(() => {
+        // reset events and filtering
+        if (events !== undefined) setEvents(undefined);
+        if (!filterInfo && phase.outcome !== TestPhaseOutcome.Failed) {
+            setFilterInfo(true);
+        }
+        // fetch the events
+        phase.fetchEventStream().then((value) => {
+            setEvents(value ?? []);
+        }).catch((reason) => setEvents([{level: EventLevel.Error, message: `Could not retrieve test events: ${reason}`, format: "", time: "", id: 0}]));
+    }, [phase]);
+
+    useEffect(() => {
+        if (events) onEventsLoaded?.();
+    }, [events]);
+
+    const isEntryNeedDisplay = useCallback((event: EventEntry): boolean => {
+        const eventType = event.level;
+        if (filterError && eventType === EventLevel.Error) {
+            return true;
+        }
+        if (filterWarning && eventType === EventLevel.Warning) {
+            return true;
+        }
+        if (filterInfo && eventType === EventLevel.Information) {
+            return true;
+        }
+
+        return false;
+    }, [filterError, filterWarning, filterInfo]);
+
+    const borderColor = dashboard.darktheme ? "#4D4C4B" : "#6D6C6B";
+
+    return <Stack style={{borderWidth: 1, borderColor: borderColor, borderStyle: 'solid', padding: 4, overflow: 'hidden'}} grow>
+                {!events &&
+                    <Stack horizontalAlign='center' style={{ padding: 12}} grow>
+                        <Spinner size={SpinnerSize.medium} />
+                    </Stack>
+                }
+                {!!events &&
+                    <Stack style={{overflow: 'hidden'}} tokens={{childrenGap: 3}} grow>
+                        <Stack style={{borderWidth: '0px 0px 1px 0px', borderColor: borderColor, borderStyle: 'solid', paddingBottom: 2}} horizontal tokens={{childrenGap: 8}} disableShrink>
+                            <Text><span style={styles.labelSmall}>Run on: </span><span>{getShortNiceTime(phase.start, true, true, true)}</span></Text>
+                            <Text><span style={styles.labelSmall}> For: </span><span>{msecToElapsed(phase.duration * 1000, true, true)}</span></Text>
+                            {!!phase.devices.length &&
+                                <Stack horizontal tokens={{childrenGap: 4}} verticalAlign="end">
+                                    <Text style={styles.labelSmall}> Devices: </Text>
+                                    {phase.devices.map(d => DeviceItem(d))}
+                                </Stack>
+                            }
+                            <Stack verticalAlign="center" horizontal tokens={{ childrenGap: 5 }} style={{borderWidth: '0px 1px', paddingLeft: 9, paddingRight: 9, borderStyle: 'solid', borderColor: borderColor}}>
+                                <FontIcon iconName="PageListFilter" title="Events filtering" style={styles.icon} />
+                                <Checkbox styles={styles.defaultCheckbox} label="Error" checked={filterError} onChange={(_: any, checked?: boolean) => setFilterError(!!checked)} disabled={!events.length}/>
+                                <Checkbox styles={styles.defaultCheckbox} label="Warning" checked={filterWarning} onChange={(_: any, checked?: boolean) => setFilterWarning(!!checked)} disabled={!events.length}/>
+                                <Checkbox styles={styles.defaultCheckbox} label="Info" checked={filterInfo} onChange={(_: any, checked?: boolean) => setFilterInfo(!!checked)} disabled={!events.length}/>
+                            </Stack>
+                            <Stack horizontalAlign="end">
+                                <DefaultButton disabled={true} style={{ fontSize: 11, padding: 0, height: 18, backgroundColor: styles.defaultButton.backgroundColor, color: 'white' }}
+                                    onClick={(ev) => {
+                                        ev.stopPropagation();
+                                    }}>Artifacts</DefaultButton>
+                            </Stack>
+                        </Stack>
+                        <Stack style={{ overflowX: 'hidden', overflowY: 'auto' }}>
+                            { events.map((e, i) => isEntryNeedDisplay(e) && <Event key={`phase-${phase.key}-event-${i}`} entry={e} phase={phase}/>)}
+                            { !events.length && <Text style={styles.textSmall}>No events</Text>}
+                        </Stack>
+                    </Stack>
+                }
+            </Stack>
+}
+
+/// Image comparison widget
+const missingImage = "/images/missing-image.png";
+const MissingImageLabel = (): JSX.Element => { return <span style={{ fontWeight: 'bold' }}> [missing image]</span> }
+type ImageData = { link?: string, ref?: string }
+type ImageLinks = {
+    unapproved: ImageData;
+    approved?: ImageData;
+    difference?: ImageData;
+}
+
+const getImageLinks = async (imageCompare: ImageCompare, artifacts: ArtifactFactory): Promise<ImageLinks> => {
+    let url = await artifacts.getLink(imageCompare.unapproved);
+    const imageInfo: ImageLinks = {unapproved: { link: url, ref: imageCompare.unapproved }};
+    if (imageCompare.approved) {
+        url = await artifacts.getLink(imageCompare.approved);
+        imageInfo.approved = { link: url, ref: imageCompare.approved };
+    }
+    if (imageCompare.difference) {
+        url = await artifacts.getLink(imageCompare.difference);
+        imageInfo.difference = { link: url, ref: imageCompare.difference };
+    }
+
+    return imageInfo;
+}
+
+const ImageComparer: React.FC<{imageCompare: ImageCompare, phase: TestPhaseStatus}> = memo(({imageCompare, phase}) => {
+    const [imageInfo, setImageInfo] = useState<ImageLinks | undefined>(undefined);
+
+    useEffect(() => {
+        const phaseArtifacts = phase.artifacts;
+        !!phaseArtifacts && getImageLinks(imageCompare, phaseArtifacts).then(info => setImageInfo(info));
+    }, [imageCompare, phase])
+
+    return  <Stack styles={{ root: { paddingLeft: 16, width: '100%' } }}>
+                <Stack><Text variant="medium"><span style={{ fontWeight: "bold" }}>{imageCompare['$type']}: </span>{imageCompare['$text']}</Text></Stack>
+                {imageInfo &&
+                    <Stack horizontal>
+                        {imageInfo.approved &&
+                            <Stack styles={{ root: { padding: 5 } }}>
+                                <a href={imageInfo.approved.link}>
+                                    <Image width="100%" style={{ minWidth: 200, maxWidth: 400, minHeight: 120 }} src={imageInfo.approved.link || missingImage} alt={imageInfo.approved.ref} />
+                                </a>
+                                <Stack.Item align="center">Reference{!imageInfo.approved && MissingImageLabel()}</Stack.Item>
+                            </Stack>
+                        }
+                        {imageInfo.difference &&
+                            <Stack styles={{ root: { padding: 5 } }}>
+                                <a href={imageInfo.difference.link}>
+                                    <Image width="100%" style={{ minWidth: 200, maxWidth: 400, minHeight: 120 }} src={imageInfo.difference.link || missingImage} alt={imageInfo.difference.ref} />
+                                </a>
+                                <Stack.Item align="center">Difference{!imageInfo.difference && MissingImageLabel()}</Stack.Item>
+                            </Stack>
+                        }
+                        <Stack styles={{ root: { padding: 5 } }}>
+                            <a href={imageInfo.unapproved.link}>
+                                <Image width="100%" style={{ minWidth: 200, maxWidth: 400, minHeight: 120 }} src={imageInfo.unapproved.link || missingImage} alt={imageInfo.unapproved.ref} />
+                            </a>
+                            <Stack.Item align="center">Produced{!imageInfo.unapproved && MissingImageLabel()}</Stack.Item>
+                        </Stack>
+                    </Stack>
+                }
+            </Stack>
+});
