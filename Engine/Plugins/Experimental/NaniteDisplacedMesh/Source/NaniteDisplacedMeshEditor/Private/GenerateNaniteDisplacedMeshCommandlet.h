@@ -12,6 +12,8 @@
 
 #include "GenerateNaniteDisplacedMeshCommandlet.generated.h"
 
+class UPackage;
+
 struct FAssetData;
 struct FNaniteDisplacedMeshLinkParameters;
 
@@ -35,14 +37,19 @@ public:
 private:
 
 	UNaniteDisplacedMesh* OnLinkDisplacedMesh(UNaniteDisplacedMesh* ExistingDisplacedMesh, FValidatedNaniteDisplacedMeshParams&& InParameters, const FNaniteDisplacedMeshLinkParameters& InLinkParameters);
-
 	void LoadLevel(const FAssetData& AssetData);
-
+	void SavePackages();
+	void FreeMemoryIfNeeded();
+	bool ShouldFreeMemory() const;
 	static TSet<FString> GetPackagesInFolders(const TSet<FString>& Folders, const FString& NamePrefix);
 
 	TSet<FString> LinkedPackageNames;
 	TSet<FString> LinkedPackageFolders;
 	TSet<FString> AddedPackageNames;
+	TSet<FString> AddedOtherPackages;
+	bool bSaveModifiedActor = false;
+
+	TSet<UPackage*> PackagesToSave;
 
 	FARCompiledFilter PreCompiledActorsFilter;
 	 
@@ -52,23 +59,5 @@ private:
 	uint64 MemoryMinFreePhysical= 8192;
 	uint64 MemoryMaxUsedPhysical= 0;
 
-	struct FOnLinkDisplacedMeshArgs
-	{
-		TWeakObjectPtr<UNaniteDisplacedMesh> ExistingNaniteDisplacedMesh;
-		FValidatedNaniteDisplacedMeshParams Parameters;
-		FNaniteDisplacedMeshLinkParameters LinkParameters;
-		FString NaniteDisplacedMeshFolder;
-
-		FOnLinkDisplacedMeshArgs(UNaniteDisplacedMesh* InNaniteDisplacedMesh, FValidatedNaniteDisplacedMeshParams&& InParameters, const FNaniteDisplacedMeshLinkParameters& InLinkParameters)
-			: ExistingNaniteDisplacedMesh(InNaniteDisplacedMesh)
-			, Parameters(MoveTemp(InParameters))
-			, LinkParameters(InLinkParameters)
-			, NaniteDisplacedMeshFolder(InLinkParameters.DisplacedMeshFolder)
-		{
-			LinkParameters.DisplacedMeshFolder = MakeStringView(NaniteDisplacedMeshFolder);
-			LinkParameters.bOutCreatedNewMesh = nullptr;
-		}
-	};
-
-	TArray<FOnLinkDisplacedMeshArgs> QueuedLinkingRequest;
+	TSharedPtr<class FPathPermissionList> WritableFoldersPermission;
 };

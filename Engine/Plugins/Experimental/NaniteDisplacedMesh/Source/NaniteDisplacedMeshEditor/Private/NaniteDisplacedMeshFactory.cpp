@@ -14,7 +14,6 @@
 #include "Editor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
-#include "FileHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "Misc/PathViews.h"
@@ -266,16 +265,13 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 				NewDisplacedMeshPackage->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
 			}
 
-			if (UEditorLoadingAndSavingUtils::SavePackages({ NewDisplacedMeshPackage }, /*bOnlyDirty=*/ false))
+			if (InLinkParameters.bOutCreatedNewMesh)
 			{
-				if (InLinkParameters.bOutCreatedNewMesh)
-				{
-					*InLinkParameters.bOutCreatedNewMesh = true;
-				}
-
-				NewDisplacedMesh->PostEditChange();
-				return NewDisplacedMesh;
+				*InLinkParameters.bOutCreatedNewMesh = true;
 			}
+
+			NewDisplacedMesh->PostEditChange();
+			return NewDisplacedMesh;
 		}
 		else
 		{

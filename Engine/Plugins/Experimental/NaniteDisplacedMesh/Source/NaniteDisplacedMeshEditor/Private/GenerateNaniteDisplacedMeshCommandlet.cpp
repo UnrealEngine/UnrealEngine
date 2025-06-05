@@ -8,10 +8,13 @@
 #include "CollectionManagerModule.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "FileHelpers.h"
 #include "HAL/FileManager.h"
+#include "IAssetTools.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
 #include "NaniteDisplacedMeshEditorModule.h"
 #include "NaniteDisplacedMeshLog.h"
@@ -89,6 +92,12 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 	const uint64 StartTime = FPlatformTime::Cycles64();
 	bool bSuccess = true;
 
+	WritableFoldersPermission = IAssetTools::Get().GetWritableFolderPermissionList();
+	if (!WritableFoldersPermission->HasFiltering())
+	{
+		WritableFoldersPermission.Reset();
+	}
+
 	// Process the arguments
 	TArray<FString> Tokens, Switches;
 	TMap<FString, FString> Params;
@@ -97,6 +106,8 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 	const FString SubmitWithDescription = Params.FindRef(TEXT("GNDMSubmitWithDescription"));
 	const FString ActorClassPathFilterString = Params.FindRef(TEXT("GNDMActorClassPathFilter"));
 	const bool bDeleteUnused = Switches.Contains(TEXT("GNDMDeleteUnused"));
+	const FString MapsPackageFilter = Params.FindRef(TEXT("Map"));
+	bSaveModifiedActor = Switches.Contains(TEXT("GNDMSaveModifiedActors"));
 
 	FPackageSourceControlHelper SourceControlHelper;
 	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Revision control enabled: %s"), SourceControlHelper.UseSourceControl() ? TEXT("true") : TEXT("false"));
@@ -115,6 +126,18 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 		if (CollectionManager.TryParseCollectionPath(CollectionFilter, &CollectionContainer, &CollectionName, &ShareType))
 		{
 			CollectionContainer->GetObjectsInCollection(CollectionName, ShareType, Filter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren);
+		}
+	}
+
+	if (!MapsPackageFilter.IsEmpty())
+	{
+		TArray<FStringView> MapPackages;
+		UE::String::ParseTokens(FStringView(MapsPackageFilter), TEXT('+'), MapPackages, UE::String::EParseTokensOptions::SkipEmpty | UE::String::EParseTokensOptions::Trim);
+
+		Filter.PackageNames.Reserve(MapPackages.Num());
+		for (const FStringView& MapPackage : MapPackages)
+		{
+			Filter.PackageNames.Add(FName(MapPackage));
 		}
 	}
 
@@ -399,6 +422,14 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("No added meshes found"));
 		}
 
+		TArray<FString> OtherAddedPackagesAsArray = AddedOtherPackages.Array();
+		if (OtherAddedPackagesAsArray.Num())
+		{
+			// Might be redundant, but not sure if we can rely on the auto check out on save
+			SourceControlHelper.AddToSourceControl(OtherAddedPackagesAsArray);
+			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Modified %d Actor(s) or Level(s):\n\t%s"), OtherAddedPackagesAsArray.Num(), *FString::Join(OtherAddedPackagesAsArray, TEXT("\n\t")));
+		}
+
 		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("-------------------------------------------------------------------"));
 
 		if (UnusedPackageNames.Num() > 0)
@@ -479,52 +510,36 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 
 UNaniteDisplacedMesh* UGenerateNaniteDisplacedMeshCommandlet::OnLinkDisplacedMesh(UNaniteDisplacedMesh* ExistingDisplacedMesh, FValidatedNaniteDisplacedMeshParams&& InParameters, const FNaniteDisplacedMeshLinkParameters& InLinkParameters)
 {
-	if (!FUObjectThreadContext::Get().IsRoutingPostLoad)
+	FNaniteDisplacedMeshEditorModule& Module = FNaniteDisplacedMeshEditorModule::GetModule();
+	Module.OverrideNaniteDisplacedMeshLink.Unbind();
+
+	bool bCreatedNewAsset = false;
+	FNaniteDisplacedMeshLinkParameters ModifiedLinkParameter = InLinkParameters;
+	ModifiedLinkParameter.bOutCreatedNewMesh = &bCreatedNewAsset;
+	ModifiedLinkParameter.LinkDisplacedMeshAssetSetting = ELinkDisplacedMeshAssetSetting::LinkAgainstPersistentAsset;
+	UNaniteDisplacedMesh* NaniteDisplacedMesh = LinkDisplacedMeshAsset(ExistingDisplacedMesh, MoveTemp(InParameters), ModifiedLinkParameter);
+	if (InLinkParameters.bOutCreatedNewMesh)
 	{
-		FNaniteDisplacedMeshEditorModule& Module = FNaniteDisplacedMeshEditorModule::GetModule();
-		Module.OverrideNaniteDisplacedMeshLink.Unbind();
-
-		bool bCreatedNewAsset = false;
-		FNaniteDisplacedMeshLinkParameters ModifiedLinkParameter = InLinkParameters;
-		ModifiedLinkParameter.bOutCreatedNewMesh = &bCreatedNewAsset;
-		ModifiedLinkParameter.LinkDisplacedMeshAssetSetting = ELinkDisplacedMeshAssetSetting::LinkAgainstPersistentAsset;
-		UNaniteDisplacedMesh* NaniteDisplacedMesh = LinkDisplacedMeshAsset(ExistingDisplacedMesh, MoveTemp(InParameters), ModifiedLinkParameter);
-		if (InLinkParameters.bOutCreatedNewMesh)
-		{
-			*InLinkParameters.bOutCreatedNewMesh = bCreatedNewAsset;
-		}
-
-		if (NaniteDisplacedMesh != nullptr)
-		{
-			const FString PackageName = NaniteDisplacedMesh->GetPackage()->GetPathName();
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Linked mesh: %s"), *PackageName);
-
-			LinkedPackageNames.Add(PackageName);
-			LinkedPackageFolders.Emplace(InLinkParameters.DisplacedMeshFolder);
-
-			if (bCreatedNewAsset)
-			{
-				AddedPackageNames.Add(PackageName);
-			}
-		}
-
-		Module.OverrideNaniteDisplacedMeshLink.BindUObject(this, &UGenerateNaniteDisplacedMeshCommandlet::OnLinkDisplacedMesh);
-		return NaniteDisplacedMesh;
+		*InLinkParameters.bOutCreatedNewMesh = bCreatedNewAsset;
 	}
-	else
+
+	if (NaniteDisplacedMesh != nullptr)
 	{
-		FNaniteDisplacedMeshEditorModule& Module = FNaniteDisplacedMeshEditorModule::GetModule();
-		Module.OverrideNaniteDisplacedMeshLink.Unbind();
+		const FString PackageName = NaniteDisplacedMesh->GetPackage()->GetPathName();
+		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Linked mesh: %s"), *PackageName);
 
-		FValidatedNaniteDisplacedMeshParams ValidatedParameters = InParameters;
-		UNaniteDisplacedMesh* NaniteDisplacedMesh = LinkDisplacedMeshAsset(ExistingDisplacedMesh, MoveTemp(InParameters), InLinkParameters);
-		
-		// Capture the request but process it later to avoid some issues during the save of the assets
-		QueuedLinkingRequest.Emplace(ExistingDisplacedMesh, MoveTemp(ValidatedParameters), InLinkParameters);
+		LinkedPackageNames.Add(PackageName);
+		LinkedPackageFolders.Emplace(InLinkParameters.DisplacedMeshFolder);
 
-		Module.OverrideNaniteDisplacedMeshLink.BindUObject(this, &UGenerateNaniteDisplacedMeshCommandlet::OnLinkDisplacedMesh);
-		return NaniteDisplacedMesh;
+		if (bCreatedNewAsset)
+		{
+			AddedPackageNames.Add(PackageName);
+			PackagesToSave.Add(NaniteDisplacedMesh->GetPackage());
+		}
 	}
+
+	Module.OverrideNaniteDisplacedMeshLink.BindUObject(this, &UGenerateNaniteDisplacedMeshCommandlet::OnLinkDisplacedMesh);
+	return NaniteDisplacedMesh;
 }
 
 void UGenerateNaniteDisplacedMeshCommandlet::LoadLevel(const FAssetData& AssetData)
@@ -556,38 +571,6 @@ void UGenerateNaniteDisplacedMeshCommandlet::LoadLevel(const FAssetData& AssetDa
 
 	World->AddToRoot();
 
-	auto ShouldKickGC = [this]()
-		{
-			const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
-			if (MemoryMinFreeVirtual > 0 && MemoryStats.AvailableVirtual < MemoryMinFreeVirtual)
-			{
-				UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Low virtual memory available (%d MiB). kicking GC."), MemoryStats.AvailableVirtual / 1024 / 1024);
-				return true;
-			}
-
-			if (MemoryMinFreePhysical > 0 && MemoryStats.AvailablePhysical < MemoryMinFreePhysical)
-			{
-				UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Low physical memory available (%d MiB). kicking GC."), MemoryStats.AvailablePhysical / 1024 / 1024);
-				return true;
-			}
-
-			if (MemoryMaxUsedVirtual > 0 && MemoryStats.UsedVirtual > MemoryMaxUsedVirtual)
-			{
-				UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("High virtual memory usage (%d MiB). kicking GC."), MemoryStats.UsedVirtual / 1024 / 1024);
-				return true;
-			}
-
-			if (MemoryMaxUsedPhysical > 0 && MemoryStats.UsedPhysical > MemoryMaxUsedPhysical)
-			{
-				UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("High physical memory usage (% dMiB). kicking GC."), MemoryStats.UsedPhysical / 1024 / 1024);
-				return true;
-			}
-
-			return false;
-		};
-
-
-
 	// Load the external actors (we should look with the open world team to see if there is a better way to do this)
 	if (const ULevel* PersistantLevel = World->PersistentLevel)
 	{
@@ -607,41 +590,92 @@ void UGenerateNaniteDisplacedMeshCommandlet::LoadLevel(const FAssetData& AssetDa
 			AssetRegistry.CompileFilter(ActorsPathFilter, CompiledActorsPathFilter);
 
 			PreCompiledActorsFilter.PackagePaths = MoveTemp(CompiledActorsPathFilter.PackagePaths);
-			AssetRegistry.EnumerateAssets(PreCompiledActorsFilter, [this, &ShouldKickGC](const FAssetData& AssetData)
+			AssetRegistry.EnumerateAssets(PreCompiledActorsFilter, [this](const FAssetData& AssetData)
 				{
 					// This will load the actor and the commandlet will capture the emitted linking events.
-					AssetData.GetAsset();
+					UObject* Asset = AssetData.GetAsset();
 
-					while (!QueuedLinkingRequest.IsEmpty())
+					if (bSaveModifiedActor && Asset)
 					{
-						FOnLinkDisplacedMeshArgs LinkDisplacedMeshArgs = QueuedLinkingRequest.Pop(EAllowShrinking::No);
-						OnLinkDisplacedMesh(LinkDisplacedMeshArgs.ExistingNaniteDisplacedMesh.Get(), MoveTemp(LinkDisplacedMeshArgs.Parameters), LinkDisplacedMeshArgs.LinkParameters);
+						UPackage* AssetPackage = Asset->GetPackage();
+						if (AssetPackage && AssetPackage->IsDirty())
+						{
+							PackagesToSave.Add(AssetPackage);
+							AddedOtherPackages.Add(AssetPackage->GetPathName());
+						}
 					}
 
-					if (ShouldKickGC())
-					{
-						CollectGarbage(RF_NoFlags);
-					}
-
+					FreeMemoryIfNeeded();
 					return true;
 				});
 		}
 		else
 		{
-			// If the world don't use the external actors we still need to process the linking requests captured and kick the GC if needed
-			while (!QueuedLinkingRequest.IsEmpty())
+			if (bSaveModifiedActor)
 			{
-				FOnLinkDisplacedMeshArgs LinkDisplacedMeshArgs = QueuedLinkingRequest.Pop(EAllowShrinking::No);
-				OnLinkDisplacedMesh(LinkDisplacedMeshArgs.ExistingNaniteDisplacedMesh.Get(), MoveTemp(LinkDisplacedMeshArgs.Parameters), LinkDisplacedMeshArgs.LinkParameters);
+				if (UPackage* LevelPackage = PersistantLevel->GetPackage())
+				{
+					if (LevelPackage->IsDirty())
+					{
+						PackagesToSave.Add(LevelPackage);
+						AddedOtherPackages.Add(LevelPackage->GetPathName());
+					}
+				}
 			}
-			if (ShouldKickGC())
-			{
-				CollectGarbage(RF_NoFlags);
-			}
+
+			FreeMemoryIfNeeded();
 		}
 	}
 
+	SavePackages();
 	World->RemoveFromRoot();
+}
+
+void UGenerateNaniteDisplacedMeshCommandlet::SavePackages()
+{
+	TArray<UPackage*> PackagesToSaveAsArray = PackagesToSave.Array();
+	PackagesToSave.Reset();
+	UEditorLoadingAndSavingUtils::SavePackages(PackagesToSaveAsArray, /*bOnlyDirty=*/ false);
+}
+
+void UGenerateNaniteDisplacedMeshCommandlet::FreeMemoryIfNeeded()
+{
+	if (ShouldFreeMemory())
+	{
+		// Save package that need to be saved. Some then might be collected by the garbage collector
+		SavePackages();
+		CollectGarbage(RF_NoFlags);
+	}
+}
+
+bool UGenerateNaniteDisplacedMeshCommandlet::ShouldFreeMemory() const
+{
+	const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+	if (MemoryMinFreeVirtual > 0 && MemoryStats.AvailableVirtual < MemoryMinFreeVirtual)
+	{
+		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Low virtual memory available (%d MiB). kicking GC."), MemoryStats.AvailableVirtual / 1024 / 1024);
+		return true;
+	}
+
+	if (MemoryMinFreePhysical > 0 && MemoryStats.AvailablePhysical < MemoryMinFreePhysical)
+	{
+		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Low physical memory available (%d MiB). kicking GC."), MemoryStats.AvailablePhysical / 1024 / 1024);
+		return true;
+	}
+
+	if (MemoryMaxUsedVirtual > 0 && MemoryStats.UsedVirtual > MemoryMaxUsedVirtual)
+	{
+		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("High virtual memory usage (%d MiB). kicking GC."), MemoryStats.UsedVirtual / 1024 / 1024);
+		return true;
+	}
+
+	if (MemoryMaxUsedPhysical > 0 && MemoryStats.UsedPhysical > MemoryMaxUsedPhysical)
+	{
+		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("High physical memory usage (% dMiB). kicking GC."), MemoryStats.UsedPhysical / 1024 / 1024);
+		return true;
+	}
+
+	return false;
 }
 
 TSet<FString> UGenerateNaniteDisplacedMeshCommandlet::GetPackagesInFolders(const TSet<FString>& Folders, const FString& NamePrefix)
