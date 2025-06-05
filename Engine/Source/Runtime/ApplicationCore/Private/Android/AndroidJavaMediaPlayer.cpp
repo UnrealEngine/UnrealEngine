@@ -382,18 +382,40 @@ void FJavaAndroidMediaPlayer::SetAudioVolume(float Volume)
 	CallMethod<void>(SetAudioVolumeMethod, Volume);
 }
 
+bool ForceAndroidBitmapRendererLegacy = false;
+
 /** This function has to be called before calling any GetVideoLastXXXXXXX() functions */
 void FJavaAndroidMediaPlayer::SelectBitmapRenderer()
 {
 	if (BRSelection == BitmapRendererSelection::Unknown)
 	{
-		if (UsingVulkanRenderer && AndroidEnableMediaPlayerBRIR && FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded())
+		if (ForceAndroidBitmapRendererLegacy)
 		{
-			BRSelection = BitmapRendererSelection::ImageReader;
+			BRSelection = BitmapRendererSelection::Legacy;
+			ForceAndroidBitmapRendererLegacy = false;
+		}
+		else
+		if (UsingVulkanRenderer)
+		{
+			if (AndroidEnableMediaPlayerBRIR && FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded())
+			{
+				BRSelection = BitmapRendererSelection::ImageReader;
+			}
+			else
+			{
+				BRSelection = BitmapRendererSelection::Legacy;
+			}
 		}
 		else
 		{
-			BRSelection = BitmapRendererSelection::Legacy;
+			if (AndroidEnableMediaPlayerBRIR)
+			{
+				BRSelection = BitmapRendererSelection::ImageReader;
+			}
+			else
+			{
+				BRSelection = BitmapRendererSelection::Legacy;
+			}
 		}
 
 		JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
