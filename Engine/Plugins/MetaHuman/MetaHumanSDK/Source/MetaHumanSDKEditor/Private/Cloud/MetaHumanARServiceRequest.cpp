@@ -14,15 +14,12 @@
 #include "Misc/FileHelper.h"
 
 THIRD_PARTY_INCLUDES_START
-#pragma push_macro("verify")
-#undef verify
 #pragma warning(disable:4068)
 #pragma pvs(push)
 #pragma pvs(disable: 590)
 #pragma pvs(disable: 568)
 #include "Proto/metahuman_service_api.pb.cc.inc"
 #pragma pvs(pop)
-#pragma pop_macro("verify")
 THIRD_PARTY_INCLUDES_END
 
 DEFINE_LOG_CATEGORY_STATIC(LogAutorigServiceRequest, Log, All)
