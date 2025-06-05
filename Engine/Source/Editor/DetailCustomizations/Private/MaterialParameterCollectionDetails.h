@@ -14,6 +14,7 @@ struct FCollectionScalarParameter;
 struct FCollectionVectorParameter;
 struct FGuid;
 struct FLinearColor;
+struct FPropertyChangedEvent;
 
 //-----------------------------------------------------------------------------
 //   FMaterialParameterCollectionDetails
@@ -52,6 +53,10 @@ private:
 	void AddParameters(IDetailCategoryBuilder& DetailCategory, FName PropertyName, UMaterialParameterCollection* Collection, const TArray<FCollectionParameterType>& CollectionParameters, UMaterialParameterCollection* BaseCollection);
 
 	void CustomizeCollectionDetails(UMaterialParameterCollection* Collection);
+
+	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+
+	void UnbindDelegates();
 
 	IDetailLayoutBuilder* DetailLayout = nullptr;
 };

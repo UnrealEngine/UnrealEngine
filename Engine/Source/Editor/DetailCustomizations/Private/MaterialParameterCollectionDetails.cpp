@@ -17,7 +17,7 @@ TSharedRef<IDetailCustomization> FMaterialParameterCollectionDetails::MakeInstan
 
 FMaterialParameterCollectionDetails::~FMaterialParameterCollectionDetails()
 {
-	FEditorDelegates::PostUndoRedo.RemoveAll(DetailLayout);
+	UnbindDelegates();
 }
 
 class FMaterialParameterCollectionDetails::FBaseOverridesSelectorConst
@@ -260,10 +260,15 @@ void FMaterialParameterCollectionDetails::CustomizeCollectionDetails(UMaterialPa
 
 void FMaterialParameterCollectionDetails::CustomizeDetails(IDetailLayoutBuilder& InDetailLayout)
 {
+	UnbindDelegates();
+
 	DetailLayout = &InDetailLayout;
 
+	// Bind delegates for detecting undo/redo and property changes in other objects.
 	FEditorDelegates::PostUndoRedo.AddRaw(DetailLayout, &IDetailLayoutBuilder::ForceRefreshDetails);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FMaterialParameterCollectionDetails::OnObjectPropertyChanged);
 
+	// Customize the details of each collection being customized.
 	TArray<TWeakObjectPtr<UMaterialParameterCollection>> Collections = DetailLayout->GetObjectsOfTypeBeingCustomized<UMaterialParameterCollection>();
 	for (TWeakObjectPtr<UMaterialParameterCollection>& CollectionWeak : Collections)
 	{
@@ -271,6 +276,41 @@ void FMaterialParameterCollectionDetails::CustomizeDetails(IDetailLayoutBuilder&
 		{
 			CustomizeCollectionDetails(Collection);
 		}
+	}
+}
+
+void FMaterialParameterCollectionDetails::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (!DetailLayout || !Object->IsA<UMaterialParameterCollection>())
+	{
+		return;
+	}
+
+	// Refresh the layout details if the modified object is the base of any of the collections being customized.
+	TArray<TWeakObjectPtr<UMaterialParameterCollection>> Collections = DetailLayout->GetObjectsOfTypeBeingCustomized<UMaterialParameterCollection>();
+	for (TWeakObjectPtr<UMaterialParameterCollection>& CollectionWeak : Collections)
+	{
+		if (UMaterialParameterCollection* Collection = CollectionWeak.Get())
+		{
+			for (UMaterialParameterCollection* BaseCollection = Collection->Base; BaseCollection; BaseCollection = BaseCollection->Base)
+			{
+				if (BaseCollection == Object)
+				{
+					DetailLayout->ForceRefreshDetails();
+					return;
+				}
+			}
+		}
+	}
+}
+
+void FMaterialParameterCollectionDetails::UnbindDelegates()
+{
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+
+	if (DetailLayout)
+	{
+		FEditorDelegates::PostUndoRedo.RemoveAll(DetailLayout);
 	}
 }
 

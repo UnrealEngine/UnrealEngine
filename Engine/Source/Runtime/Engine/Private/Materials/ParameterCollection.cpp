@@ -345,6 +345,16 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 	}
 	else
 	{
+		// If this collection is the base of another collection, the other collection must be updated.
+		for (TObjectIterator<UMaterialParameterCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			UMaterialParameterCollection* Collection = *It;
+			if (Collection != this)
+			{
+				Collection->UpdateOverrides(this);
+			}
+		}
+
 		// We didn't need to recreate the uniform buffer, just update its contents
 		for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
@@ -367,13 +377,19 @@ TTuple<FString, int32> SplitParameterName(FName ParameterName)
 
 	int32 Number = 0;
 	int32 NumberStartIndex = NameString.FindLastCharByPredicate([](TCHAR Letter){ return !FChar::IsDigit(Letter); }) + 1;
-	if (NumberStartIndex < NameString.Len() - 1)
+	if (NumberStartIndex < NameString.Len())
 	{
 		ensure(TCString<TCHAR>::IsNumeric(&NameString[NumberStartIndex]));
 		TTypeFromString<int32>::FromString(Number, &NameString[NumberStartIndex]);
+		NameString.LeftInline(NumberStartIndex);
+	}
+
+	if (NameString.IsEmpty())
+	{
+		NameString = TEXT("Param");
 	}
 	
-	return { NameString.Left(NumberStartIndex), Number };
+	return { MoveTemp(NameString), Number };
 }
 
 template<typename FCollectionParameterType>
@@ -442,6 +458,10 @@ bool UMaterialParameterCollection::UpdateOverrides(UMaterialParameterCollection*
 		return false;
 	}
 
+	// Ensure the collection's parameter names account for the base.
+	SanitizeParameters(&UMaterialParameterCollection::ScalarParameters);
+	SanitizeParameters(&UMaterialParameterCollection::VectorParameters);
+
 	// If the BaseStateId is up-to-date, the base overrides should be as well.
 	if (BaseStateId == Base->StateId)
 	{
@@ -477,10 +497,6 @@ bool UMaterialParameterCollection::UpdateOverrides(UMaterialParameterCollection*
 			VectorParameterBaseOverrides.Add(Entry);
 		}
 	}
-
-	// Ensure the collection's parameter names account for the new base.
-	SanitizeParameters(&UMaterialParameterCollection::ScalarParameters);
-	SanitizeParameters(&UMaterialParameterCollection::VectorParameters);
 
 	// Indicate that this collection is based on the BaseCollection.
 	return true;
