@@ -142,19 +142,25 @@ bool USplineComponent::CanResetToDefault() const
 
 void USplineComponent::SetDefaultSpline()
 {
-	Spline.ResetToDefault();
+	const FVector StartPoint(0.0, 0.0, 0.0);
+	const FVector EndPoint(100.0, 0.0, 0.0);
+	constexpr float StartParam = 0.f;
+	constexpr float EndParam = 1.f;
 
+	Spline.Reset();
 	WarninglessSplineCurves().Position.Points.Reset(10);
     WarninglessSplineCurves().Rotation.Points.Reset(10);
     WarninglessSplineCurves().Scale.Points.Reset(10);
 
-    WarninglessSplineCurves().Position.Points.Emplace(0.0f, FVector(0, 0, 0), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-    WarninglessSplineCurves().Rotation.Points.Emplace(0.0f, FQuat::Identity, FQuat::Identity, FQuat::Identity, CIM_CurveAuto);
-    WarninglessSplineCurves().Scale.Points.Emplace(0.0f, FVector(1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
+	Spline.AddPoint(FSplinePoint(StartParam, StartPoint));
+    WarninglessSplineCurves().Position.Points.Emplace(StartParam, StartPoint, FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
+    WarninglessSplineCurves().Rotation.Points.Emplace(StartParam, FQuat::Identity, FQuat::Identity, FQuat::Identity, CIM_CurveAuto);
+    WarninglessSplineCurves().Scale.Points.Emplace(StartParam, FVector(1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
 
-    WarninglessSplineCurves().Position.Points.Emplace(1.0f, FVector(100, 0, 0), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-    WarninglessSplineCurves().Rotation.Points.Emplace(1.0f, FQuat::Identity, FQuat::Identity, FQuat::Identity, CIM_CurveAuto);
-    WarninglessSplineCurves().Scale.Points.Emplace(1.0f, FVector(1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
+	Spline.AddPoint(FSplinePoint(EndParam, EndPoint));
+    WarninglessSplineCurves().Position.Points.Emplace(EndParam, EndPoint, FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
+    WarninglessSplineCurves().Rotation.Points.Emplace(EndParam, FQuat::Identity, FQuat::Identity, FQuat::Identity, CIM_CurveAuto);
+    WarninglessSplineCurves().Scale.Points.Emplace(EndParam, FVector(1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
 }
 
 void USplineComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

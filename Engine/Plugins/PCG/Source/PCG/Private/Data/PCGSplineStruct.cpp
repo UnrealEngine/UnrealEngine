@@ -190,7 +190,16 @@ void FPCGSplineStruct::ApplyTo(USplineComponent* InSplineComponent) const
 	InSplineComponent->DefaultUpVector = DefaultUpVector;
 	InSplineComponent->ReparamStepsPerSegment = ReparamStepsPerSegment;
 
-	InSplineComponent->SetSpline(Spline);
+	// Not using a ternary so we are not doing any implicit conversions (SetSpline is overloaded)
+	if (ShouldUseSplineCurves())
+	{
+		InSplineComponent->SetSpline(WarninglessSplineCurves());
+	}
+	else
+	{
+		InSplineComponent->SetSpline(Spline);
+	}
+	
 	InSplineComponent->bStationaryEndpoints = false;
 	// TODO: metadata? might not be needed
 	InSplineComponent->SetClosedLoop(bClosedLoop);
@@ -246,14 +255,10 @@ FPCGSplineStruct& FPCGSplineStruct::operator=(FPCGSplineStruct&& Other)
 
 void FPCGSplineStruct::AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateSpline)
 {
-	const TArray<FInterpCurvePoint<FVector>>& SourcePoints = ShouldUseSplineCurves()
-		? WarninglessSplineCurves().Position.Points
-		: Spline.GetSplinePointsPosition().Points;
-	
-	const int32 Index = PCGSplineStruct::UpperBound(SourcePoints, InSplinePoint.InputKey);
-
 	Spline.AddPoint(InSplinePoint);
-
+ 
+	const int32 Index = PCGSplineStruct::UpperBound(WarninglessSplineCurves().Position.Points, InSplinePoint.InputKey);
+	
 	WarninglessSplineCurves().Position.Points.Insert(FInterpCurvePoint<FVector>(
 		InSplinePoint.InputKey,
 		InSplinePoint.Position,

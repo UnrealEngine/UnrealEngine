@@ -129,9 +129,6 @@ struct FSpline
 	
 	/** Reset the scale attribute channel to default values. */
 	ENGINE_API void ResetScale();
-	
-	/** Reset the spline to the default spline (2 points). */
-	ENGINE_API void ResetToDefault();
 
 	struct FUpdateSplineParams
 	{

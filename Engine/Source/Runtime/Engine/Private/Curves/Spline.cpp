@@ -162,7 +162,6 @@ public:
     virtual void SetClosedLoop(bool bInClosedLoop) override;
 
 	void Reset();
-	void ResetToDefault();
 	
 	void ResetRotation();
 	void ResetScale();
@@ -669,7 +668,7 @@ class FLegacySpline
 	
 public:
 
-	ENGINE_API FLegacySpline();
+	ENGINE_API FLegacySpline() = default;
 	ENGINE_API FLegacySpline(const FNewSpline& Other);
 	ENGINE_API FLegacySpline(const FSplineCurves& Other);
 	
@@ -756,9 +755,6 @@ public:
 	
 	/** Reset the scale attribute channel to default values. */
 	void ResetScale();
-	
-	/** Reset the spline to the default spline (2 points). */
-	void ResetToDefault();
 	
 	/** Update the spline's internal data according to the passed-in params. */
 	void UpdateSpline(const FSpline::FUpdateSplineParams& InParams);
@@ -1551,16 +1547,6 @@ void FSpline::ResetScale()
 	case 2: NewData->ResetScale(); break;
 	}
 }
-	
-void FSpline::ResetToDefault()
-{
-	switch (CurrentImplementation)
-	{
-	default: break;
-	case 1: LegacyData->ResetToDefault(); break;
-	case 2: NewData->ResetToDefault(); break;
-	}
-}
 
 void FSpline::UpdateSpline(const FUpdateSplineParams& InParams)
 {
@@ -1629,8 +1615,6 @@ FNewSpline::FNewSpline()
 	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
 	CreateAttributeChannel<TTangentBezierSpline<float>>(ParamToLengthAttrName);
 	CreateAttributeChannel<TTangentBezierSpline<float>>(NormalizedLengthToParamAttrName);
-    
-    ResetToDefault();
 	
 	ValidateRotScale();
 }
@@ -1846,17 +1830,6 @@ void FNewSpline::Reset()
 	PositionCurve.Reset();
 	RotationCurve.Reset();
 	ScaleCurve.Reset();
-}
-
-void FNewSpline::ResetToDefault()
-{
-    GetSpline().SetControlPoints( { FTangentBezierControlPoint(FVector(0.0, 0.0, 0.0)),
-    					FTangentBezierControlPoint(FVector(100.0, 0.0, 0.0)) } );
-
-	ResetRotation();
-	ResetScale();
-	
-    UpdateSpline();
 }
 
 void FNewSpline::ResetRotation()
@@ -2503,11 +2476,6 @@ void FNewSpline::ValidateRotScale() const
 
 /** FLegacySpline Implementation */
 
-FLegacySpline::FLegacySpline()
-{
-	ResetToDefault();
-}
-
 FLegacySpline::FLegacySpline(const FNewSpline& Other)
 	: FLegacySpline()
 {
@@ -2934,21 +2902,6 @@ void FLegacySpline::ResetScale()
 	{
 		ScaleCurve.Points.Emplace(static_cast<float>(Count), FVector(1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
 	}
-}
-
-void FLegacySpline::ResetToDefault()
-{
-	PositionCurve.Points.Reset(10);
-	RotationCurve.Points.Reset(10);
-	ScaleCurve.Points.Reset(10);
-
-	PositionCurve.Points.Emplace(0.0f, FVector(0, 0, 0), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-	RotationCurve.Points.Emplace(0.0f, FQuat::Identity, FQuat::Identity, FQuat::Identity, CIM_CurveAuto);
-	ScaleCurve.Points.Emplace(0.0f, FVector(1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-
-	PositionCurve.Points.Emplace(1.0f, FVector(100, 0, 0), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-	RotationCurve.Points.Emplace(1.0f, FQuat::Identity, FQuat::Identity, FQuat::Identity, CIM_CurveAuto);
-	ScaleCurve.Points.Emplace(1.0f, FVector(1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
 }
 
 void FLegacySpline::UpdateSpline(const FSpline::FUpdateSplineParams& InParams)
