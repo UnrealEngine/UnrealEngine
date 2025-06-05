@@ -4,6 +4,7 @@
 #include "RigVMStringUtils.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMController.h"
+#include "RigVMFunctions/RigVMDispatch_Constant.h"
 
 TAutoConsoleVariable<bool> CVarRigVMEnableNodeLayouts(TEXT("RigVM.EnableNodeLayouts"), false, TEXT("Set to true to turn on support for node layouts"));
 
@@ -473,6 +474,17 @@ bool URigVMSchema::CanSetNodeTitle(URigVMController* InController, const URigVMN
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
 
+	if(const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(InNode))
+	{
+		if(const FRigVMTemplate* Template = TemplateNode->GetTemplate())
+		{
+			if(const FRigVMDispatchFactory* Factory = Template->GetDispatchFactory())
+			{
+				return Factory->SupportsRenaming();
+			}
+		}
+	}
+	
 	return false;
 }
 

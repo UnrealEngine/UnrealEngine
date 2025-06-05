@@ -14,6 +14,15 @@ FString URigVMDispatchNode::GetNodeTitle() const
 	return Super::GetNodeTitle();
 }
 
+bool URigVMDispatchNode::SupportsRenaming() const
+{
+	if(const FRigVMDispatchFactory* Factory = GetFactory())
+	{
+		return Factory->SupportsRenaming();
+	}
+	return Super::SupportsRenaming();
+}
+
 FText URigVMDispatchNode::GetToolTipText() const
 {
 	if (const FRigVMDispatchFactory* Factory = GetFactory())

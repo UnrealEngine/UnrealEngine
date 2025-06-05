@@ -86,7 +86,7 @@ struct FRigVMFunction_MathDoubleBinaryAggregateOp : public FRigVMFunction_MathDo
 /**
  * A double constant
  */
-USTRUCT(meta=(DisplayName="Double", Keywords="Make,Construct,Constant"))
+USTRUCT(meta=(DisplayName="Double", Keywords="Make,Construct,Constant", Deprecated="5.7"))
 struct FRigVMFunction_MathDoubleMake : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
@@ -101,6 +101,9 @@ struct FRigVMFunction_MathDoubleMake : public FRigVMFunction_MathDoubleBase
 
 	UPROPERTY(meta=(Input, Output))
 	double Value;
+	
+	RIGVM_METHOD()
+	RIGVM_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**

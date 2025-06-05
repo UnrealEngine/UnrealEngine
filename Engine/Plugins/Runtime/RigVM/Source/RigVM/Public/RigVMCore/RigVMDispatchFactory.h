@@ -79,6 +79,9 @@ public:
 	// returns the registry this factory belongs top
 	const FRigVMRegistry_NoLock* GetOwnerRegistry() const { return OwnerRegistry; }
 
+	// returns true if nodes provided by this factory can be renamed
+	virtual bool SupportsRenaming() const { return false; }
+
 #if WITH_EDITOR
 	
 	// returns the title of the node for a given type set.

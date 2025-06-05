@@ -87,7 +87,7 @@ struct FRigVMFunction_MathFloatBinaryAggregateOp : public FRigVMFunction_MathFlo
 /**
  * A float constant
  */
-USTRUCT(meta=(DisplayName="Float", Keywords="Make,Construct,Constant"))
+USTRUCT(meta=(DisplayName="Float", Keywords="Make,Construct,Constant", Deprecated="5.7"))
 struct FRigVMFunction_MathFloatMake : public FRigVMFunction_MathFloatBase
 {
 	GENERATED_BODY()
@@ -102,6 +102,9 @@ struct FRigVMFunction_MathFloatMake : public FRigVMFunction_MathFloatBase
 
 	UPROPERTY(meta=(Input, Output))
 	float Value;
+
+	RIGVM_METHOD()
+	RIGVM_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**

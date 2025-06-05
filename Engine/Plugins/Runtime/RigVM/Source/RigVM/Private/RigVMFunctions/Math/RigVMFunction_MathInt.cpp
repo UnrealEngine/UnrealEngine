@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMFunctions/Math/RigVMFunction_MathInt.h"
+#include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "RigVMFunctions/RigVMDispatch_Core.h"
 #include "RigVMCore/RigVMStructTest.h"
 
@@ -10,6 +11,11 @@
 
 FRigVMFunction_MathIntMake_Execute()
 {
+}
+
+FRigVMStructUpgradeInfo FRigVMFunction_MathIntMake::GetUpgradeInfo() const
+{
+	return FRigVMStructUpgradeInfo::MakeFromStructToFactory(StaticStruct(), FRigVMDispatch_Constant::StaticStruct());
 }
 
 FRigVMFunction_MathIntAdd_Execute()

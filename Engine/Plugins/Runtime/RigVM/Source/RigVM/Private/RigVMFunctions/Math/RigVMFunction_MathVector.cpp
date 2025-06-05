@@ -2,6 +2,7 @@
 
 #include "RigVMFunctions/Math/RigVMFunction_MathVector.h"
 #include "RigVMFunctions/Math/RigVMFunction_MathTransform.h"
+#include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "RigVMFunctions/RigVMDispatch_Core.h"
 #include "Engine/Engine.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -11,6 +12,16 @@
 FRigVMFunction_MathVectorMake_Execute()
 {
 	Result = FVector(X, Y, Z);
+}
+
+FRigVMStructUpgradeInfo FRigVMFunction_MathVectorMake::GetUpgradeInfo() const
+{
+	FRigVMStructUpgradeInfo Info = FRigVMStructUpgradeInfo::MakeFromStructToFactory(StaticStruct(), FRigVMDispatch_Constant::StaticStruct());
+	Info.AddRemappedPin(TEXT("X"), TEXT("Value.X"));
+	Info.AddRemappedPin(TEXT("Y"), TEXT("Value.Y"));
+	Info.AddRemappedPin(TEXT("Z"), TEXT("Value.Z"));
+	Info.AddRemappedPin(TEXT("Result"), TEXT("Value"));
+	return Info;
 }
 
 FRigVMFunction_MathVectorFromFloat_Execute()

@@ -1371,6 +1371,23 @@ void FRigVMEditorBase::OnNodeTitleCommitted(const FText& NewText, ETextCommit::T
 			GetFocusedController()->SetCommentTextByName(CommentBeingChanged->GetFName(), NewText.ToString(), CommentBeingChanged->FontSize, CommentBeingChanged->bCommentBubbleVisible, CommentBeingChanged->bColorCommentBubble, true, true);
 		}
 	}
+	else if (const URigVMEdGraphNode* RigVMNodeBeingChanged = Cast<URigVMEdGraphNode>(NodeBeingChanged))
+	{
+		if(URigVMNode* ModelNode = RigVMNodeBeingChanged->GetModelNode())
+		{
+			if(URigVMController* Controller = GetFocusedController())
+			{
+				const FString NewNodeName = NewText.ToString();
+				if(!ModelNode->GetName().Equals(NewNodeName, ESearchCase::CaseSensitive))
+				{
+					if(Controller->RenameNode(ModelNode, *NewText.ToString(), true, true))
+					{
+						RigVMNodeBeingChanged->InvalidateNodeTitle();
+					}
+				}
+			}
+		}
+	}
 }
 
 void FRigVMEditorBase::FocusInspectorOnGraphSelection(const TSet<UObject*>& NewSelection, bool bForceRefresh)

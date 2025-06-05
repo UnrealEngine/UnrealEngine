@@ -57,6 +57,26 @@ FLinearColor URigVMRerouteNode::GetNodeColor() const
 	return FLinearColor::White;
 }
 
+FText URigVMRerouteNode::GetToolTipText() const
+{
+	for(const URigVMLink* Link : GetPins()[0]->GetLinks())
+	{
+		if(const URigVMPin* SourcePin = Link->GetSourcePin())
+		{
+			if(SourcePin->GetNode() != this)
+			{
+				if(const URigVMRerouteNode* SourceRerouteNode = Cast<URigVMRerouteNode>(SourcePin->GetNode()))
+				{
+					return SourceRerouteNode->GetToolTipText();
+				}
+				const FText Format = NSLOCTEXT("URigVMRerouteNode", "ToolTipFormat", "Points to: {0}\n\n{1}");
+				return FText::Format(Format, FText::FromString(SourcePin->GetPinPath()), SourcePin->GetNode()->GetToolTipText());
+			}
+		}
+	}
+	return Super::GetToolTipText();
+}
+
 bool URigVMRerouteNode::IsLiteral() const
 {
 	return GetPins()[0]->GetSourceLinks(true).IsEmpty();

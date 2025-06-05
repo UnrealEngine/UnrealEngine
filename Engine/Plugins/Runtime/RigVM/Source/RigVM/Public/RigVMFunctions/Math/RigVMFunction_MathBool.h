@@ -85,7 +85,7 @@ struct FRigVMFunction_MathBoolBinaryAggregateOp : public FRigVMFunction_MathBool
 /**
  * A boolean constant
  */
-USTRUCT(meta=(DisplayName="Bool", Keywords="Make,Construct,Constant"))
+USTRUCT(meta=(DisplayName="Bool", Keywords="Make,Construct,Constant", Deprecated="5.7"))
 struct FRigVMFunction_MathBoolMake : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
@@ -100,6 +100,9 @@ struct FRigVMFunction_MathBoolMake : public FRigVMFunction_MathBoolBase
 
 	UPROPERTY(meta=(Input, Output))
 	bool Value;
+
+	RIGVM_METHOD()
+	RIGVM_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**

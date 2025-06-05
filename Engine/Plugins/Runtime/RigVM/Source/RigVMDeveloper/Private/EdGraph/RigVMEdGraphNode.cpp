@@ -54,6 +54,7 @@ URigVMEdGraphNode::URigVMEdGraphNode()
 #endif
 , CachedTemplate(nullptr)
 , MicroSeconds(0)
+, bRenameIsPending(false)
 {
 	bHasCompilerMessage = false;
 	ErrorType = (int32)EMessageSeverity::Info + 1;
@@ -70,7 +71,12 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 		FString SubTitle;
 		if(URigVMNode* ModelNode = GetModelNode())
 		{
-			if (const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
+			if(bCanRenameNode)
+			{
+				NodeTitle = FText::FromString(ModelNode->GetName());
+			}
+
+			else if (const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
 			{
 				const UScriptStruct* ScriptStruct = UnitNode->GetScriptStruct();
 				if (ScriptStruct && ScriptStruct->IsChildOf(FRigVMStruct::StaticStruct()))
@@ -387,12 +393,20 @@ void URigVMEdGraphNode::PostReconstructNode()
 
 	bCanRenameNode = false;
 
+	if(URigVMController* Controller = GetController())
+	{
+		if(const URigVMSchema* Schema = Controller->GetSchema())
+		{
+			bCanRenameNode = Schema->CanSetNodeTitle(Controller, GetModelNode());
+		}
+	}
+
 	if(IsOutDated())
 	{
 		static const FLinearColor WarningColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
 		SetColorFromModel(WarningColor);
 	}
-	else if(URigVMNode* ModelNode = GetModelNode())
+	else if(const URigVMNode* ModelNode = GetModelNode())
 	{
 		SetColorFromModel(ModelNode->GetNodeColor());
 	}
@@ -2310,6 +2324,7 @@ void URigVMEdGraphNode::UpdateProfilingSettings()
 		}
 	}
 }
+
 #endif
 
 FString URigVMEdGraphNode::GetPinMetaData(FName InPinName, FName InKey)
@@ -2329,6 +2344,103 @@ FString URigVMEdGraphNode::GetPinMetaData(FName InPinName, FName InKey)
 	}
 
 	return Pin->GetMetaData(InKey);
+}
+
+TSharedPtr<INameValidatorInterface> URigVMEdGraphNode::MakeNameValidator() const
+{
+	const URigVMController* Controller = GetController();
+	check(Controller);
+	return MakeShareable(new FRigVMGraphNodeNameValidator(Controller));
+}
+
+void URigVMEdGraphNode::RequestRename(float InDelay)
+{
+	if(GetCanRenameNode())
+	{
+		if(RequestRenameDelegate.IsBound())
+		{
+			if(IsInGameThread())
+			{
+				RequestRenameDelegate.Execute();
+			}
+			else
+			{
+				TWeakObjectPtr<URigVMEdGraphNode> WeakThis = this;
+				auto RequestRenameLambda = [WeakThis]()
+				{
+					if(WeakThis.IsValid())
+					{
+						(void)WeakThis->RequestRenameDelegate.ExecuteIfBound();
+						WeakThis->bRenameIsPending = false;
+					}
+				};
+				
+				if(InDelay < SMALL_NUMBER)
+				{
+					FFunctionGraphTask::CreateAndDispatchWhenReady(RequestRenameLambda, TStatId(), NULL, ENamedThreads::GameThread);
+				}
+				else
+				{
+					FTimerHandle RequestRenameHandle;
+					GEditor->GetTimerManager()->SetTimer(RequestRenameHandle, FTimerDelegate::CreateLambda([RequestRenameLambda]()
+					{
+						RequestRenameLambda();
+					}), 1, false, InDelay);
+				}
+			}
+		}
+		else
+		{
+			bRenameIsPending = true;
+		}
+	}
+}
+
+FRigVMGraphNodeNameValidator::FRigVMGraphNodeNameValidator(const URigVMController* InController)
+: Controller(InController)
+{
+}
+
+EValidatorResult FRigVMGraphNodeNameValidator::IsValid(const FString& Name, bool bOriginal)
+{
+	if(Name.IsEmpty())
+	{
+		return EValidatorResult::EmptyName;
+	}
+	
+	const URigVMGraph* Graph = Controller->GetGraph();
+	check(Graph);
+
+	if(Graph->FindNode(Name))
+	{
+		return EValidatorResult::AlreadyInUse;
+	}
+
+	const URigVMSchema* Schema = Graph->GetSchema();
+	check(Schema);
+
+	const FString SanitizedName = Schema->GetValidNodeName(Controller->GetGraph(), Name);
+
+	if(SanitizedName.Len() < Name.Len())
+	{
+		return EValidatorResult::TooLong;
+	}
+	
+	if(!SanitizedName.Equals(Name, ESearchCase::CaseSensitive))
+	{
+		return EValidatorResult::ContainsInvalidCharacters;
+	}
+
+	return EValidatorResult::Ok;
+}
+
+EValidatorResult FRigVMGraphNodeNameValidator::IsValid(const FName& Name, bool bOriginal)
+{
+	if(Name.IsNone())
+	{
+		return EValidatorResult::EmptyName;
+	}
+	return IsValid(Name.ToString(), bOriginal);
 }
 
 #undef LOCTEXT_NAMESPACE

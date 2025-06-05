@@ -31,7 +31,7 @@ struct FRigUnit_Item : public FRigUnit
 /**
  * The Item Array node is used to share an array of items across the graph
  */
-USTRUCT(meta=(DisplayName="Item Array", Category="Hierarchy", NodeColor = "0.4627450108528137 1.0 0.3294120132923126", DocumentationPolicy = "Strict", Constant))
+USTRUCT(meta=(DisplayName="Item Array", Category="Hierarchy", NodeColor = "0.4627450108528137 1.0 0.3294120132923126", DocumentationPolicy = "Strict", Constant, Deprecated = "5.7"))
 struct FRigUnit_ItemArray : public FRigUnit
 {
 	GENERATED_BODY()
@@ -47,6 +47,9 @@ struct FRigUnit_ItemArray : public FRigUnit
 	 */
 	UPROPERTY(meta = (Input, Output, ExpandByDefault))
 	TArray<FRigElementKey> Items;
+
+	RIGVM_METHOD()
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**

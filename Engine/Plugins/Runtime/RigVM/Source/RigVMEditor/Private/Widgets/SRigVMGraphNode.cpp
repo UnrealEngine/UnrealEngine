@@ -128,6 +128,20 @@ void SRigVMGraphNode::Construct( const FArguments& InArgs )
 	EdGraphNode->OnNodeBeginRemoval().AddSP(this, &SRigVMGraphNode::HandleNodeBeginRemoval);
 
 	LastHighDetailSize = FVector2D::ZeroVector;
+	
+	EdGraphNode->RequestRenameDelegate.BindSP(this, &SRigVMGraphNode::RequestRename);
+
+	if(EdGraphNode->bRenameIsPending)
+	{
+		TWeakObjectPtr<URigVMEdGraphNode> WeakNode = EdGraphNode;
+		FFunctionGraphTask::CreateAndDispatchWhenReady([WeakNode]()
+		{
+			if(WeakNode.IsValid())
+			{
+				(void)WeakNode->RequestRename();
+			}
+		}, TStatId(), NULL, ENamedThreads::GameThread);
+	}
 }
 
 TSharedRef<SWidget> SRigVMGraphNode::CreateNodeContentArea()
@@ -1093,6 +1107,12 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 	}
 
 	return Widgets;
+}
+
+void SRigVMGraphNode::OnFocusLost(const FFocusEvent& InFocusEvent)
+{
+	SGraphNode::OnFocusLost(InFocusEvent);
+	CancelRename();
 }
 
 void SRigVMGraphNode::RefreshErrorInfo()

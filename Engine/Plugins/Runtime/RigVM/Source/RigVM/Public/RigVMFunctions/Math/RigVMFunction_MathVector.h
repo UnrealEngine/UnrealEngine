@@ -72,7 +72,7 @@ struct FRigVMFunction_MathVectorBinaryAggregateOp : public FRigVMFunction_MathVe
 /**
  * Makes a vector from its components
  */
-USTRUCT(meta=(DisplayName="Make Vector", Keywords="Make,Construct,Constant"))
+USTRUCT(meta=(DisplayName="Make Vector", Keywords="Make,Construct,Constant", Deprecated="5.7"))
 struct FRigVMFunction_MathVectorMake : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
@@ -96,6 +96,9 @@ struct FRigVMFunction_MathVectorMake : public FRigVMFunction_MathVectorBase
 
 	UPROPERTY(meta=(Output))
 	FVector Result;
+		
+	RIGVM_METHOD()
+	RIGVM_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**

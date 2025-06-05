@@ -25,7 +25,8 @@ public:
 	RIGVM_API virtual FText GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const override;
 #endif
 	virtual bool IsSingleton() const override { return true; }
-	
+	virtual bool SupportsRenaming() const override { return true; }
+
 protected:
 	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override { return &FRigVMDispatch_Constant::Execute; }
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches);
@@ -33,4 +34,5 @@ protected:
 	static inline const FLazyName ValueName = FLazyName(TEXT("Value"));
 
 	friend class URigVMController;
+	friend class FRigVMParserAST;
 };

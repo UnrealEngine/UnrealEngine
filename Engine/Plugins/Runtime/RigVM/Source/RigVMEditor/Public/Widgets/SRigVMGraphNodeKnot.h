@@ -20,6 +20,7 @@ class SRigVMGraphNodeKnot : public SGraphNodeKnot
 	UE_API virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 
 	UE_API void HandleNodeBeginRemoval();
+	UE_API void UpdateGraphNode() override;
 };
 
 #undef UE_API

@@ -80,7 +80,7 @@ struct FRigVMFunction_MathTransformBinaryAggregateOp : public FRigVMFunction_Mat
 /**
  * Makes a transform from its components
  */
-USTRUCT(meta=(DisplayName="Make Transform", Keywords="Make,Construct,Constant"))
+USTRUCT(meta=(DisplayName="Make Transform", Keywords="Make,Construct,Constant", Deprecated="5.7"))
 struct FRigVMFunction_MathTransformMake : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
@@ -106,6 +106,9 @@ struct FRigVMFunction_MathTransformMake : public FRigVMFunction_MathTransformBas
 
 	UPROPERTY(meta=(Output))
 	FTransform Result;
+
+	RIGVM_METHOD()
+	RIGVM_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**

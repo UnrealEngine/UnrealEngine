@@ -29,6 +29,8 @@ public:
 
 	UE_API virtual FLinearColor GetNodeColor() const override;
 
+	UE_API virtual FText GetToolTipText() const override;
+
 	// Has no source connections
 	UE_API bool IsLiteral() const;
 

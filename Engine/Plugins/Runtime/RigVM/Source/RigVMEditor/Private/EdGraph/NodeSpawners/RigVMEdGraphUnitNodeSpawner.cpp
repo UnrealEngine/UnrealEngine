@@ -358,6 +358,11 @@ URigVMEdGraphNode* URigVMEdGraphUnitNodeSpawner::SpawnNode(UEdGraph* ParentGraph
 #endif
 
 			Controller->CloseUndoBracket();
+
+			if(NewNode->GetCanRenameNode())
+			{
+				NewNode->RequestRename();
+			}
 		}
 		else
 		{

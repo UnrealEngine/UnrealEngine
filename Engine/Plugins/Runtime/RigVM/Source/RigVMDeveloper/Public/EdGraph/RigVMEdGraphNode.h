@@ -136,6 +136,8 @@ public:
 #endif
 #endif
 	UE_API virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
+	UE_API virtual TSharedPtr<class INameValidatorInterface> MakeNameValidator() const override;
+	UE_API void RequestRename(float InDelay = 0.f);
 
 	UE_API virtual bool IsDeprecated() const override;
 	UE_API bool IsOutDated() const;
@@ -316,6 +318,8 @@ private:
 	mutable TOptional<bool> DrawAsCompactNodeCache;
 	mutable double MicroSeconds;
 	mutable TArray<double> MicroSecondsFrames;
+	FSimpleDelegate RequestRenameDelegate;
+	mutable bool bRenameIsPending;
 
 	friend class SRigVMGraphNode;
 	friend class FRigVMFunctionArgumentLayout;
@@ -324,6 +328,21 @@ private:
 	friend class URigVMEdGraphArrayNodeSpawner;
 	friend class URigVMEdGraphIfNodeSpawner;
 	friend class URigVMEdGraphSelectNodeSpawner;
+};
+
+class FRigVMGraphNodeNameValidator : public INameValidatorInterface
+{
+public:
+	FRigVMGraphNodeNameValidator(const URigVMController* InController);
+
+	// Begin FNameValidatorInterface
+	virtual EValidatorResult IsValid(const FString& Name, bool bOriginal) override;
+	virtual EValidatorResult IsValid(const FName& Name, bool bOriginal) override;
+	// End FNameValidatorInterface
+
+private:
+
+	const URigVMController* Controller;
 };
 
 #undef UE_API

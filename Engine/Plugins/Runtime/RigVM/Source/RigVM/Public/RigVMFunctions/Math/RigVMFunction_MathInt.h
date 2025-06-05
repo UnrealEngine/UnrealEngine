@@ -71,7 +71,7 @@ struct FRigVMFunction_MathIntBinaryAggregateOp : public FRigVMFunction_MathIntBa
 /**
  * A integer constant
  */
-USTRUCT(meta=(DisplayName="Integer", Keywords="Make,Construct,Constant"))
+USTRUCT(meta=(DisplayName="Integer", Keywords="Make,Construct,Constant", Deprecated="5.7"))
 struct FRigVMFunction_MathIntMake : public FRigVMFunction_MathIntBase
 {
 	GENERATED_BODY()
@@ -86,6 +86,9 @@ struct FRigVMFunction_MathIntMake : public FRigVMFunction_MathIntBase
 
 	UPROPERTY(meta=(Input, Output))
 	int32 Value;
+
+	RIGVM_METHOD()
+	RIGVM_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**

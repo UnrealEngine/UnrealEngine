@@ -260,6 +260,9 @@ public:
 	/** Sets node into rename state if supported */
 	UE_API void ApplyRename();
 
+	/** Cancels the rename editing mode */
+	UE_API void CancelRename();
+
 	/** return rect of the title area */
 	UE_API virtual FSlateRect GetTitleRect() const;
 

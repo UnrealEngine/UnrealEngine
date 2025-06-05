@@ -54,7 +54,7 @@ struct FRigVMFunction_MathColorBinaryAggregateOp : public FRigVMFunction_MathCol
 /**
  * Makes a color from its components
  */
-USTRUCT(meta=(DisplayName="Make Color", Keywords="Make,Construct,Constant"))
+USTRUCT(meta=(DisplayName="Make Color", Keywords="Make,Construct,Constant", Deprecated="5.7"))
 struct FRigVMFunction_MathColorMake : public FRigVMFunction_MathColorBase
 {
 	GENERATED_BODY()
@@ -82,6 +82,9 @@ struct FRigVMFunction_MathColorMake : public FRigVMFunction_MathColorBase
 
 	UPROPERTY(meta=(Output))
 	FLinearColor Result;
+
+	RIGVM_METHOD()
+	RIGVM_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**

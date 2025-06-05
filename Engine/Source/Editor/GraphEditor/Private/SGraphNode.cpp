@@ -1580,6 +1580,17 @@ void SGraphNode::ApplyRename()
 	}
 }
 
+void SGraphNode::CancelRename()
+{
+	if (InlineEditableText.IsValid())
+	{
+		if(InlineEditableText->IsInEditMode())
+		{
+			InlineEditableText->ExitEditingMode();
+		}
+	}
+}
+
 FSlateRect SGraphNode::GetTitleRect() const
 {
 	const FVector2f NodePosition = GetPosition2f();

@@ -1068,6 +1068,23 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(IRigVMClientHost*
 	URigVMController* Controller = RigVMClientHost->GetRigVMClient()->GetController(Model);
 
 	FToolMenuSection& OrganizationSection = Menu->AddSection("RigVMEditorContextMenuOrganization", LOCTEXT("OrganizationHeader", "Organization"));
+
+	check(EdGraphNode);
+	check(ModelNode);
+
+	if(ModelNode->SupportsRenaming())
+	{
+		OrganizationSection.AddMenuEntry(
+			"Rename",
+			LOCTEXT("RenameNode", "Rename Node"),
+			LOCTEXT("RenameNode_Tooltip", "Constant nodes can be renamed"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([EdGraphNode]() {
+				const_cast<URigVMEdGraphNode*>(EdGraphNode)->RequestRename();
+			})
+		));
+	}
+	
 	OrganizationSection.AddMenuEntry(
 		"Collapse Nodes",
 		LOCTEXT("CollapseNodes", "Collapse Nodes"),
@@ -1105,7 +1122,7 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(IRigVMClientHost*
 		})
 	));
 
-	if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(EdGraphNode->GetModelNode()))
+	if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(ModelNode))
 	{
 		OrganizationSection.AddMenuEntry(
 			"Promote To Function",
@@ -1120,7 +1137,7 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(IRigVMClientHost*
 
 	if(RigVMBlueprint)
 	{
-		if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(EdGraphNode->GetModelNode()))
+		if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
 		{
 			TSoftObjectPtr<URigVMFunctionReferenceNode> RefPtr(FunctionReferenceNode);
 			if(RefPtr.GetLongPackageName() != FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetNodeSoftPath().GetLongPackageName())
@@ -1137,7 +1154,7 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(IRigVMClientHost*
 			}
 		}
 
-		if (URigVMFunctionReferenceNode* FunctionRefNode = Cast<URigVMFunctionReferenceNode>(EdGraphNode->GetModelNode()))
+		if (URigVMFunctionReferenceNode* FunctionRefNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
 		{
 			OrganizationSection.AddMenuEntry(
 				"Promote To Collapse Node",
@@ -1151,7 +1168,7 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(IRigVMClientHost*
 		}
 	}
 
-	if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(EdGraphNode->GetModelNode()))
+	if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(ModelNode))
 	{
 		OrganizationSection.AddMenuEntry(
 			"Expand Node",

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SRigVMGraphNodeKnot.h"
+#include "Widgets/SToolTip.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
+#include "IDocumentation.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -73,6 +75,17 @@ void SRigVMGraphNodeKnot::HandleNodeBeginRemoval()
 	OutputPins.Reset();
 	
 	InvalidateGraphData();
+}
+
+void SRigVMGraphNodeKnot::UpdateGraphNode()
+{
+	SGraphNodeKnot::UpdateGraphNode();
+
+	if (!SWidget::GetToolTip().IsValid())
+	{
+		TSharedRef<SToolTip> DefaultToolTip = IDocumentation::Get()->CreateToolTip( TAttribute< FText >( this, &SGraphNode::GetNodeTooltip ), NULL, GraphNode->GetDocumentationLink(), GraphNode->GetDocumentationExcerptName() );
+		SetToolTip(DefaultToolTip);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

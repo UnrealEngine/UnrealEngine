@@ -125,6 +125,7 @@
 #include "PropertyPath.h"
 #include "Editor/SRigVMDetailsInspector.h"
 #include "Overrides/OverrideStatusDetailsObjectFilter.h"
+#include "RigVMFunctions/RigVMDispatch_Constant.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -4721,6 +4722,7 @@ void FControlRigBaseEditor::HandleModularRigModified(EModularRigNotification InN
 			break;
 		}
 		case EModularRigNotification::ModuleReparented:
+		case EModularRigNotification::ModuleReordered:
 		case EModularRigNotification::ModuleRenamed:
 		{
 			break;
@@ -5318,24 +5320,40 @@ void FControlRigBaseEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 											{
 												Controller->OpenUndoBracket(TEXT("Create Item Array From Selection"));
 
-												if (URigVMNode* ItemsNode = Controller->AddUnitNode(FRigUnit_ItemArray::StaticStruct(), TEXT("Execute"), NodePosition))
+												const FRigVMDispatchFactory* ConstantFactory = FRigVMRegistry::Get().FindOrAddDispatchFactory(FRigVMDispatch_Constant::StaticStruct());
+												check(ConstantFactory);
+												
+												if (URigVMNode* ItemsNode = Controller->AddTemplateNode(ConstantFactory->GetTemplateNotation(), NodePosition, TEXT("ItemArray"), true, true))
 												{
-													if (URigVMPin* ItemsPin = ItemsNode->FindPin(TEXT("Items")))
+													if (URigVMPin* ItemsPin = ItemsNode->FindPin(TEXT("Value")))
 													{
+														const TRigVMTypeIndex RigElementKeyType = FRigVMRegistry::Get().FindOrAddType(FRigElementKey::StaticStruct());
+														const TRigVMTypeIndex RigElementKeyArrayType = FRigVMRegistry::Get().GetArrayTypeFromBaseTypeIndex(RigElementKeyType);
+														Controller->ResolveWildCardPin(ItemsPin->GetPinPath(), RigElementKeyArrayType, true, true);
 														Controller->SetArrayPinSize(ItemsPin->GetPinPath(), DraggedElements.Num());
 
 														TArray<URigVMPin*> ItemPins = ItemsPin->GetSubPins();
-														ensure(ItemPins.Num() == DraggedElements.Num());
-
-														for (int32 ItemIndex = 0; ItemIndex < DraggedElements.Num(); ItemIndex++)
+														if(ensure(ItemPins.Num() == DraggedElements.Num()))
 														{
-															FString DefaultValue;
-															FRigElementKey::StaticStruct()->ExportText(DefaultValue, &DraggedElements[ItemIndex], nullptr, nullptr, PPF_None, nullptr);
-															Controller->SetPinDefaultValue(ItemPins[ItemIndex]->GetPinPath(), DefaultValue, true, true, false, true);
-															Controller->SetPinExpansion(ItemPins[ItemIndex]->GetPinPath(), true, true, true);
+															for (int32 ItemIndex = 0; ItemIndex < DraggedElements.Num(); ItemIndex++)
+															{
+																FString DefaultValue;
+																FRigElementKey::StaticStruct()->ExportText(DefaultValue, &DraggedElements[ItemIndex], nullptr, nullptr, PPF_None, nullptr);
+																Controller->SetPinDefaultValue(ItemPins[ItemIndex]->GetPinPath(), DefaultValue, true, true, false, true);
+																Controller->SetPinExpansion(ItemPins[ItemIndex]->GetPinPath(), true, true, true);
+															}
+															Controller->SetPinExpansion(ItemsPin->GetPinPath(), true, true, true);
 														}
 
-														Controller->SetPinExpansion(ItemsPin->GetPinPath(), true, true, true);
+														Controller->SelectNodeByName(ItemsNode->GetFName());
+													}
+
+													if(URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(ControlRigEditor->GetControlRigBlueprint()->GetEdGraph(ItemsNode->GetGraph())))
+													{
+														if(URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(EdGraph->FindNodeForModelNodeName(ItemsNode->GetFName())))
+														{
+															EdGraphNode->RequestRename();
+														}
 													}
 												}
 

@@ -26,6 +26,7 @@ public:
 	RIGVM_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const override;
 	RIGVM_API virtual FString GetKeywords() const override;
 #endif
+	virtual bool SupportsRenaming() const override { return true; }
 
 protected:
 	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override { return &FRigVMDispatch_MakeStruct::Execute; }
@@ -36,6 +37,7 @@ protected:
 
 	friend struct FRigVMDispatch_BreakStruct;
 	friend class URigVMController;
+	friend class FRigVMParserAST;
 };
 
 USTRUCT(meta=(DisplayName = "Break", Keywords = "Decompose,Decomposition"))

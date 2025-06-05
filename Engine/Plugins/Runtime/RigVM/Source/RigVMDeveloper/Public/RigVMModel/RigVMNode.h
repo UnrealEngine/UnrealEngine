@@ -172,6 +172,9 @@ public:
 	// Warning : The raw title might be ignored by some nodes overrides to GetNodeTitle
 	UE_API const FString& GetNodeTitleRaw() const;
 
+	// Returns true if this node can be renamed by the user
+	UE_API virtual bool SupportsRenaming() const;
+
 	// Returns the 2d position of this node - used for UI.
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	UE_API FVector2D GetPosition() const;

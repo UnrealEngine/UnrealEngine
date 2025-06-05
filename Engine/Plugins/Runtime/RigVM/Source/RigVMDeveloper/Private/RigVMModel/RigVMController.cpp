@@ -2818,14 +2818,23 @@ TArray<URigVMNode*> URigVMController::UpgradeNodes(const TArray<URigVMNode*>& In
 		return TArray<URigVMNode*>();
 	}
 
+	FRestoreLinkedPathSettings Settings;
+
 	TArray<URigVMNode*> UpgradedNodes;
 	TMap<FString,FRigVMController_PinPathRemapDelegate> RemapPinDelegates;
 	for(URigVMNode* Node : InNodes)
 	{
+		const FName OriginalName = Node->GetFName();
 		FRigVMController_PinPathRemapDelegate RemapPinDelegate;
 		URigVMNode* UpgradedNode = UpgradeNode(Node, bSetupUndoRedo, &RemapPinDelegate);
 		if(UpgradedNode)
 		{
+			const FName NewName = UpgradedNode->GetFName();
+			if(NewName != OriginalName)
+			{
+				Settings.NodeNameMap.Add(OriginalName.ToString(), NewName.ToString());
+			}
+			
 			UpgradedNodes.Add(UpgradedNode);
 			if(RemapPinDelegate.IsBound())
 			{
@@ -2834,7 +2843,6 @@ TArray<URigVMNode*> URigVMController::UpgradeNodes(const TArray<URigVMNode*>& In
 		}
 	}
 
-	FRestoreLinkedPathSettings Settings;
 	Settings.RemapDelegates = RemapPinDelegates;
 	RestoreLinkedPaths(LinkedPaths, Settings, bSetupUndoRedo);
 
@@ -2868,6 +2876,7 @@ URigVMNode* URigVMController::UpgradeNode(URigVMNode* InNode, bool bSetupUndoRed
 	EjectAllInjectedNodes(InNode, bSetupUndoRedo);
 
 	const FString NodeName = InNode->GetName();
+	const FString NodeTitle = InNode->GetNodeTitle();
 	const FVector2D NodePosition = InNode->GetPosition();
 
 	FRigVMBaseAction Action(this);
@@ -2994,6 +3003,11 @@ URigVMNode* URigVMController::UpgradeNode(URigVMNode* InNode, bool bSetupUndoRed
 	check(UpgradedNode);
 
 	ApplyPinStates(UpgradedNode, PinStates, RedirectedPinPaths, bSetupUndoRedo);
+
+	if(!NodeTitle.IsEmpty() && UpgradedNode->SupportsRenaming())
+	{
+		(void)RenameNode(UpgradedNode, *NodeTitle, bSetupUndoRedo, false);
+	}
 
 	if(bSetupUndoRedo)
 	{

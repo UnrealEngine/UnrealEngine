@@ -37,6 +37,7 @@ public:
 
 	// Override node functions
 	UE_API virtual FString GetNodeTitle() const override;
+	UE_API virtual bool SupportsRenaming() const override;
 	UE_API virtual FText GetToolTipText() const override;
 	UE_API virtual FLinearColor GetNodeColor() const override;
 	UE_API virtual bool IsDefinedAsConstant() const override;

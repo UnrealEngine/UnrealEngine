@@ -168,7 +168,7 @@ UEdGraphNode* URigVMEdGraphTemplateNodeSpawner::Invoke(UEdGraph* ParentGraph, FB
 
 			TArray<FPinInfo> Pins;
 
-			static const FRigVMDispatchContext Context;
+			const FRigVMDispatchContext Context;
 			for (int32 Index = 0; Index < Template->NumExecuteArguments(Context); Index++)
 			{
 				const FRigVMExecuteArgument* Argument = Template->GetExecuteArgument(Index, Context);
@@ -234,6 +234,11 @@ URigVMEdGraphNode* URigVMEdGraphTemplateNodeSpawner::SpawnNode(UEdGraph* ParentG
 				Controller->SelectNode(ModelNode, true, true);
 
 				URigVMEdGraphUnitNodeSpawner::HookupMutableNode(ModelNode, RigBlueprint);
+
+				if(NewNode->GetCanRenameNode())
+				{
+					NewNode->RequestRename();
+				}
 			}
 
 			Controller->CloseUndoBracket();
