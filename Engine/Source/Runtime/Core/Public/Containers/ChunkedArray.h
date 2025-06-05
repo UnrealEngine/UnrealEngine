@@ -254,7 +254,6 @@ public:
 	template<typename OtherAllocator>
 	void CopyToLinearArray(TArray<ElementType, OtherAllocator>& DestinationArray)
 	{
-		static_assert(TIsPODType<ElementType>::Value, "CopyToLinearArray does not support a constructor / destructor on the element class.");
 		if (NumElements > 0)
 		{
 			int32 OriginalNumElements = DestinationArray.Num();
@@ -265,9 +264,30 @@ public:
 			{
 				const int32 NumElementsInCurrentChunk = FMath::Min<int32>(NumElements - ChunkIndex * NumElementsPerChunk, NumElementsPerChunk);
 				check(NumElementsInCurrentChunk > 0);
-				FMemory::Memcpy(CopyDestPtr, &Chunks[ChunkIndex].Elements[0], NumElementsInCurrentChunk * sizeof(ElementType)); //-V598
+				ConstructItems<ElementType>(CopyDestPtr, &Chunks[ChunkIndex].Elements[0], NumElementsInCurrentChunk);
 				CopyDestPtr += NumElementsInCurrentChunk;
 			}
+		}
+	}
+
+	template<typename OtherAllocator>
+	void MoveToLinearArray(TArray<ElementType, OtherAllocator>& DestinationArray)
+	{
+		if (NumElements > 0)
+		{
+			int32 OriginalNumElements = DestinationArray.Num();
+			DestinationArray.AddUninitialized(NumElements);
+			InElementType* CopyDestPtr = &DestinationArray[OriginalNumElements];
+
+			for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ChunkIndex++)
+			{
+				const int32 NumElementsInCurrentChunk = FMath::Min<int32>(NumElements - ChunkIndex * NumElementsPerChunk, NumElementsPerChunk);
+				check(NumElementsInCurrentChunk > 0);
+				MoveConstructItems<ElementType>(CopyDestPtr, &Chunks[ChunkIndex].Elements[0], NumElementsInCurrentChunk);
+				CopyDestPtr += NumElementsInCurrentChunk;
+			}
+
+			Empty();
 		}
 	}
 
