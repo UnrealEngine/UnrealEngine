@@ -43,7 +43,7 @@ public:
 	bool bRevLimitOnClutchEngaged = false;
 
 	//When rev limiting on clutch, the RPM at which the throttle will be re-enabled
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter|Clutch", Meta=(ClampMin="0.0", ClampMax="1.0", EditCondition="bRevLimitOnClutchEngaged", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter|Clutch", Meta=(ClampMin="0.0", ClampMax="1.0", EditCondition="bRevLimitOnClutchEngaged"))
 	float ClutchedRecoverRPM = 0.f;
 
 	//If enabled, rev limiter behavior will be triggered when in reverse

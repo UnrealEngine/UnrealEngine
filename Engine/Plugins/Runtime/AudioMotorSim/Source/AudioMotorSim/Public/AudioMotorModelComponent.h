@@ -89,7 +89,10 @@ public:
 		{
 			if(SimIt->Sim.GetObject())
 			{
-				return Cast<T>(SimIt->Sim.GetObject());		
+				if(TObjectPtr<T> CastedSimComponent = Cast<T>(SimIt->Sim.GetObject()))
+				{
+					return CastedSimComponent;
+				}
 			}
 		}
 		
