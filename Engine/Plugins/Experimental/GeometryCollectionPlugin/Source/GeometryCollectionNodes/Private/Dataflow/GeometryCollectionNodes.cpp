@@ -44,6 +44,7 @@
 #include "Dataflow/DataflowRenderingViewMode.h"
 #endif
 #include "Dataflow/GeometryCollectionUtils.h"
+#include "Dataflow/DataflowDebugDrawInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionNodes)
 
@@ -498,6 +499,16 @@ void FGetRootIndexFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& C
 	}
 }
 
+//-----------------------------------------------------------------------------------------------
+
+FGetCentroidsFromCollectionDataflowNode::FGetCentroidsFromCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid) 
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&TransformSelection);
+	RegisterOutputConnection(&Centroids);
+}
+
 void FGetCentroidsFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA(&Centroids))
@@ -532,10 +543,54 @@ void FGetCentroidsFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& C
 				}
 			}
 		}
+
 		SetValue(Context, MoveTemp(OutCentroids), &Centroids);
 	}
 }
 
+#if WITH_EDITOR
+bool FGetCentroidsFromCollectionDataflowNode::CanDebugDraw() const
+{
+	return true;
+}
+
+bool FGetCentroidsFromCollectionDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FGetCentroidsFromCollectionDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		if (IsConnected(&Collection))
+		{
+			const FDataflowOutput* CentroidsOutput = FindOutput(&Centroids);
+			if (CentroidsOutput)
+			{
+				const TArray<FVector> EmptyArray;
+				const TArray<FVector>& OutCentroids = CentroidsOutput->GetValue<TArray<FVector>>(Context, EmptyArray);
+
+				DataflowRenderingInterface.SetWireframe(true);
+				DataflowRenderingInterface.SetWorldPriority();
+				DataflowRenderingInterface.SetShaded(false);
+				DataflowRenderingInterface.SetColor(Color);
+				DataflowRenderingInterface.SetPointSize(PointSize);
+
+				if (OutCentroids.Num() > 0)
+				{
+					for (int32 Idx = 0; Idx < OutCentroids.Num(); ++Idx)
+					{
+						DataflowRenderingInterface.DrawPoint(FVector(OutCentroids[Idx]));
+					}
+				}
+			}
+		}
+	}
+}
+#endif
+
+//-----------------------------------------------------------------------------------------------
 
 void FTransformCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {

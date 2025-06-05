@@ -11,6 +11,7 @@
 #include "Dataflow/DataflowSelection.h"
 #include "Math/MathFwd.h"
 #include "DynamicMesh/DynamicMesh3.h"
+#include "Dataflow/DataflowDebugDraw.h"
 
 #include "GeometryCollectionNodes.generated.h"
 
@@ -67,7 +68,7 @@ struct FAppendCollectionAssetsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FAppendCollectionAssetsDataflowNode, "AppendCollections", "GeometryCollection", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection1")
 
 public:
 	typedef FManagedArrayCollection DataType;
@@ -82,7 +83,7 @@ public:
 	TArray<FString> GeometryGroupGuidsOut1;
 
 	UPROPERTY(meta = (DataflowOutput, DisplayName = "GeometryGroupIndicesOut2"))
-		TArray<FString> GeometryGroupGuidsOut2;
+	TArray<FString> GeometryGroupGuidsOut2;
 
 	FAppendCollectionAssetsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
@@ -630,7 +631,7 @@ struct FGetCentroidsFromCollectionDataflowNode : public FDataflowNode
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGetCentroidsFromCollectionDataflowNode, "GetCentroidsFromCollection", "GeometryCollection|Utilities", "")
 
-public:
+private:
 	/** Input Collection */
 	UPROPERTY(meta = (DataflowInput))
 	FManagedArrayCollection Collection;
@@ -639,19 +640,25 @@ public:
 	UPROPERTY(meta = (DataflowInput))
 	FDataflowTransformSelection TransformSelection;
 
+	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	FLinearColor Color = FLinearColor::Blue;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	float PointSize = 12.f;
+
 	/** Output centroids */
 	UPROPERTY(meta = (DataflowOutput, DisplayName = "Points"))
 	TArray<FVector> Centroids = TArray<FVector>();
 
-	FGetCentroidsFromCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-		RegisterInputConnection(&TransformSelection);
-		RegisterOutputConnection(&Centroids);
-	}
-
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+#if WITH_EDITOR
+	virtual bool CanDebugDraw() const override;
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
+public:
+	FGetCentroidsFromCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 };
 
