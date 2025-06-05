@@ -1,24 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.IO;
-using UnrealBuildBase;
 using UnrealBuildTool;
 
 public class PsdSDK : ModuleRules
 {
-	public virtual string LibName
-	{
-		get
-		{
-			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
-			{
-				return "Psd.lib";
-			}
-
-			return "Psd.a";
-		}
-	}
-
 	public PsdSDK(ReadOnlyTargetRules Target) : base(Target)
 	{
 		Type = ModuleType.External;
@@ -27,22 +13,25 @@ public class PsdSDK : ModuleRules
 
 		string ConfigName = bIsDebugConfig ? "Debug" : "Release";
 		
-		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Libraries", Target.Platform.ToString(), ConfigName, LibName));
 		PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "Includes"));
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Libraries", Target.Platform.ToString(), Target.Architecture.WindowsLibDir, ConfigName, "Psd.lib"));
 			PublicDefinitions.Add("WITH_PSD");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			// TODO : Add supported libraries for Mac
+			//PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Libraries", Target.Platform.ToString(), ConfigName, "Psd.a"));
 
 			PublicDefinitions.Add("WITH_PSD");
+
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
 			// TODO : Add supported libraries for Linux
+			//PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Libraries", Target.Platform.ToString(), ConfigName, "Psd.a"));
 
 			PublicDefinitions.Add("WITH_PSD");
 		}

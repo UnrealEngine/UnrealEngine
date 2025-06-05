@@ -76632,8 +76632,10 @@
     <File Name="Engine/Plugins/Experimental/PSDImporter/Content/PSDImporter/M_PSDImporter_Quad_Mask_Clipping.uasset" Hash="619fea06a98eed46355914e6a81d47ae188e185d" />
     <File Name="Engine/Plugins/Experimental/PSDImporter/Content/PSDImporter/M_PSDImporter_Quad_Mask_Clipping_ClippingMask.uasset" Hash="8f58cb049979c41381a2f24ffb751a43993482b6" />
     <File Name="Engine/Plugins/Experimental/PSDImporter/Content/PSDImporter/QuadMesh.uasset" Hash="ca3069a57160d76f32714222f3376c23feb55ea1" />
-    <File Name="Engine/Plugins/Experimental/PSDImporter/Source/ThirdParty/PsdSDK/Libraries/Win64/Debug/Psd.lib" Hash="5cd9b813d6bf2e371d8643a8b129c2da4ccc733a" />
-    <File Name="Engine/Plugins/Experimental/PSDImporter/Source/ThirdParty/PsdSDK/Libraries/Win64/Release/Psd.lib" Hash="19d9af7f08aca7e6ec261337bdecb88c8e2d4536" />
+    <File Name="Engine/Plugins/Experimental/PSDImporter/Source/ThirdParty/PsdSDK/Libraries/Win64/arm64/Debug/Psd.lib" Hash="f5071a9d7358042533b3b525ed0d6e01f8df906f" />
+    <File Name="Engine/Plugins/Experimental/PSDImporter/Source/ThirdParty/PsdSDK/Libraries/Win64/arm64/Release/Psd.lib" Hash="700dce4eada3a7b22719e0a8b3e25612469e0fb0" />
+    <File Name="Engine/Plugins/Experimental/PSDImporter/Source/ThirdParty/PsdSDK/Libraries/Win64/x64/Debug/Psd.lib" Hash="5cd9b813d6bf2e371d8643a8b129c2da4ccc733a" />
+    <File Name="Engine/Plugins/Experimental/PSDImporter/Source/ThirdParty/PsdSDK/Libraries/Win64/x64/Release/Psd.lib" Hash="19d9af7f08aca7e6ec261337bdecb88c8e2d4536" />
     <File Name="Engine/Plugins/Experimental/PSDImporterMaterialDesignerBridge/Content/PSDImporterMaterialDesignerBridge/MD_PSDImporter_Quad.uasset" Hash="d3473e33ddac78ff54f4073ca769d8ca33b03f53" />
     <File Name="Engine/Plugins/Experimental/PSDImporterMaterialDesignerBridge/Content/PSDImporterMaterialDesignerBridge/MD_PSDImporter_Quad_Mask_Crop.uasset" Hash="83879af0dfac4ab6f780d9be879316831554da82" />
     <File Name="Engine/Plugins/Experimental/PSDImporterMaterialDesignerBridge/Content/PSDImporterMaterialDesignerBridge/MD_PSDImporter_Quad_Mask_NoCrop.uasset" Hash="e3b7227bb0d7cf2b77a31bc06e65c4ed12c2ad15" />
@@ -144938,6 +144940,7 @@
     <Blob Hash="700b948509ae461dd9ed90941f0c2907542b81c9" Size="6830" PackHash="871e3bf0dd9f13211c7ba94cc1df9a7fcbd52dfe" PackOffset="1743209" />
     <Blob Hash="700c2c8bfa6644204d66c2cb87ff2f19231e2fca" Size="1255874" PackHash="9ef9717d11694780f920aaf0e58b895b3cb3daee" PackOffset="8" />
     <Blob Hash="700c45bee7318c6956b5f71bd43385cc2d8c30e9" Size="5435" PackHash="fbecf22e84e22af7ba4423fc1864c5e54b878f7d" PackOffset="1032350" />
+    <Blob Hash="700dce4eada3a7b22719e0a8b3e25612469e0fb0" Size="235892" PackHash="d5ea6e4f4c4eb89d38e964c9546c1350b86b8e6b" PackOffset="892630" />
     <Blob Hash="700de06b7031bfbd20738f5833c077eb760669ab" Size="274" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="1981080" />
     <Blob Hash="700e4b9c395b540bfce9abdc81e6b9b758893dc9" Size="254" PackHash="5de66bb7c2516ca89b472980b0a58ed9e0bfae1b" PackOffset="784237" />
     <Blob Hash="700ee030f3ba4d9c47ff99abb513415cd746b213" Size="394106" PackHash="dbd45ca363adb0a02b509107a47849cf42163dd7" PackOffset="8" />
@@ -182431,6 +182434,7 @@
     <Blob Hash="f50569c7bdd403c35edcaeba3e2b8d8e4252caa2" Size="1720" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="652026" />
     <Blob Hash="f50656d55c4499374fced0e033b6d196c207d5af" Size="1806848" PackHash="faff6307960f9b58a12336e40d6a9f7fc8b132a6" PackOffset="8" />
     <Blob Hash="f5068ee3e964d3399e23c1c8c3f064c9d21f1d59" Size="120" PackHash="3c0eb55cab21fb0de68d5d284f448a0f0bdc2805" PackOffset="1177800" />
+    <Blob Hash="f5071a9d7358042533b3b525ed0d6e01f8df906f" Size="892622" PackHash="d5ea6e4f4c4eb89d38e964c9546c1350b86b8e6b" PackOffset="8" />
     <Blob Hash="f5075af7231b28c05a8763bc450bbd6b019f2844" Size="111411" PackHash="d7531f2a9f44a9d265249e21f08f5728640436f9" PackOffset="242327" />
     <Blob Hash="f5078b8bc266d3b3e2576a6a7e25545f4b3f4daa" Size="31013" PackHash="82d529bf17c6afbe389c350881adaeea98e84086" PackOffset="266467" />
     <Blob Hash="f50ba4a97679a9f17708e05cd5c74456c12b0b4c" Size="42661" PackHash="82a91d0d11a81d21630a32e159a1509ec51ddfd3" PackOffset="1728699" />
@@ -193793,6 +193797,7 @@
     <Pack Hash="d5dfb24d5a47d24bc50945c315f7e7dd2a7560f6" Size="52106" CompressedSize="10752" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="d5e4fb87b8f95a378dc09dab60598cdaeda8d506" Size="29675" CompressedSize="5782" RemotePath="UnrealEngine-41378204" />
     <Pack Hash="d5e787119e91b67c289a9e50840e33f397ff6bd2" Size="7099812" CompressedSize="1155699" RemotePath="UnrealEngine-40998740" />
+    <Pack Hash="d5ea6e4f4c4eb89d38e964c9546c1350b86b8e6b" Size="1128522" CompressedSize="273713" RemotePath="UnrealEngine-43261677" />
     <Pack Hash="d5ec371ec3e25718425bafdf7c9eb1493aeb08d8" Size="14801083" CompressedSize="4716229" RemotePath="UnrealEngine-43254773" />
     <Pack Hash="d5efdd54ddc0cc8383069dc87e7476b16b3f3c22" Size="268174" CompressedSize="36429" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="d5f209a9460d77849cfd4d989bd744e7560da542" Size="1885" CompressedSize="683" RemotePath="UnrealEngine-25357016" />
