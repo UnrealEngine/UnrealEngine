@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "SceneStateInstance.h"
 #include "SceneStateMachineInstance.h"
+#include "SceneStatePropertyUtils.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "Transition/SceneStateTransitionInstance.h"
 #include "UObject/ObjectPtr.h"
@@ -24,6 +25,7 @@ struct FSceneStateConduit;
 struct FSceneStateEventHandler;
 struct FSceneStateMachine;
 struct FSceneStateMetadata;
+struct FSceneStatePropertyReference;
 struct FSceneStateTask;
 struct FSceneStateTransition;
 
@@ -88,7 +90,14 @@ struct FSceneStateExecutionContext
 	SCENESTATE_API void Reset();
 
 	/** Finds the data view that matches the given data handle */
-	FPropertyBindingDataView FindDataView(const FSceneStateBindingDataHandle& InDataHandle) const;
+	SCENESTATE_API FPropertyBindingDataView FindDataView(const FSceneStateBindingDataHandle& InDataHandle) const;
+
+	/** Returns the pointer to the property value address the given reference is mapped to */
+	template<typename T = void>
+	T* ResolveProperty(const FSceneStatePropertyReference& InPropertyReference) const
+	{
+		return UE::SceneState::ResolveProperty<T>(*this, InPropertyReference);
+	}
 
 	/** Invokes a given callable for each task in the given state */
 	void ForEachTask(const FSceneState& InState, TFunctionRef<UE::SceneState::EIterationResult(const FSceneStateTask&, FStructView)> InCallable) const;

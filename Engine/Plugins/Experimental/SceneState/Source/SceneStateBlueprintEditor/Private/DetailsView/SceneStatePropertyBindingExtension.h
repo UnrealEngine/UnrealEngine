@@ -13,6 +13,12 @@ public:
 	//~ Begin IDetailPropertyExtensionHandler
 	virtual void ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, const UClass* InObjectClass, TSharedPtr<IPropertyHandle> InPropertyHandle) override;
 	//~ End IDetailPropertyExtensionHandler
+
+	//~ Begin FPropertyBindingExtension
+	virtual TSharedPtr<UE::PropertyBinding::FCachedBindingData> CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner, const FPropertyBindingPath& InTargetPath, const TSharedPtr<IPropertyHandle>& InPropertyHandle, TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs) const override;
+	virtual bool GetPromotionToParameterOverrideInternal(const FProperty& InProperty, bool& bOutOverride) const override;
+	virtual bool CanBindToArrayElements() const override;
+	//~ End FPropertyBindingExtension
 };
 
 } // UE::SceneState::Editor

@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStateBindingCompiler.h"
+#include "Misc/EnumerateRange.h"
+#include "SceneStateBindingUtils.h"
 #include "SceneStateBlueprint.h"
 #include "SceneStateBlueprintCompilerContext.h"
 #include "SceneStateEventSchema.h"
 #include "SceneStateGeneratedClass.h"
+#include "SceneStatePropertyReference.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Tasks/SceneStateBlueprintableTask.h"
 #include "Tasks/SceneStateTaskBindingExtension.h"
@@ -14,6 +17,46 @@
 namespace UE::SceneState::Editor
 {
 
+namespace Private
+{
+
+/** Returns whether the given BindingDesc+Path is a struct property of the given struct type */
+bool IsStructPropertyOfType(const UStruct* InStruct, const FSceneStateBindingDesc& InBindingDesc, const FPropertyBindingPath& InBindingPath)
+{
+	TArray<FPropertyBindingPathIndirection> Indirections;
+	if (InBindingPath.ResolveIndirections(InBindingDesc.Struct, Indirections) && !Indirections.IsEmpty())
+	{
+		const FProperty* TargetProperty = Indirections.Last().GetProperty();
+		check(TargetProperty);
+		if (const FStructProperty* TargetStructProperty = CastField<FStructProperty>(TargetProperty))
+		{
+			return TargetStructProperty->Struct->IsChildOf(InStruct);
+		}
+	}
+	return false;
+}
+
+/**
+ * Returns the preferred batching type for a given binding
+ * @param InBindingCollection the collection containing the binding to check
+ * @param InBinding the binding to check
+ * @return the type of batching that should be performed for the given binding
+ */
+EDataAccessType GetBindingBatchingType(const FSceneStateBindingCollection& InBindingCollection, const FSceneStateBinding& InBinding)
+{
+	if (const FSceneStateBindingDesc* TargetDesc = InBindingCollection.FindBindingDesc(InBinding.TargetDataHandle))
+	{
+		if (IsStructPropertyOfType(FSceneStatePropertyReference::StaticStruct(), *TargetDesc, InBinding.GetTargetPath()))
+		{
+			return EDataAccessType::Reference;
+		}
+		return EDataAccessType::Copy;
+	}
+	return EDataAccessType::None;
+}
+
+} // UE::SceneState::Editor::Private
+	
 void FBindingCompiler::Compile()
 {
 	check(Blueprint && Class);
@@ -36,7 +79,15 @@ void FBindingCompiler::Compile()
 	RemoveInvalidBindings();
 
 	ResolveBindingDataHandles();
-	BatchCopies();
+
+	GroupBindings();
+	CompileCopies();
+	CompileReferences();
+}
+
+void FBindingCompiler::AddDataView(const FSceneStateBindingDataHandle& InDataHandle, FPropertyBindingDataView InDataView)
+{
+	TemplateDataViewMap.Add(InDataHandle, InDataView);
 }
 
 void FBindingCompiler::AddBindingDesc(FSceneStateBindingDesc&& InBindingDesc)
@@ -109,7 +160,7 @@ void FBindingCompiler::AddTaskBindingDescs()
 	{
 		const FSceneStateTask& Task = Class->Tasks[TaskIndex].Get<FSceneStateTask>();
 		const FSceneStateTaskMetadata& TaskMetadata = Class->TaskMetadata[TaskIndex];
-		const FConstStructView TaskInstance = Class->TaskInstances[TaskIndex];
+		const FStructView TaskInstance = Class->TaskInstances[TaskIndex];
 
 		// Task Instance Binding
 		{
@@ -119,6 +170,7 @@ void FBindingCompiler::AddTaskBindingDescs()
 			BindingDesc.Struct = TaskInstance.GetScriptStruct();
 			BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::Task, TaskIndex);
 
+			AddDataView(BindingDesc.DataHandle, TaskInstance);
 			AddBindingDesc(MoveTemp(BindingDesc));
 		}
 
@@ -239,24 +291,71 @@ void FBindingCompiler::RemoveInvalidBindings()
 	Class->BindingCollection.RemoveInvalidBindings(ValidBindingMap);
 }
 
-void FBindingCompiler::BatchCopies()
+void FBindingCompiler::GroupBindings()
 {
-	// To batch first sort the bindings so all the same target data handles are together
-	Class->BindingCollection.Bindings.StableSort(
-		[](const FSceneStateBinding& InLeft, const FSceneStateBinding& InRight)
+	FSceneStateBindingCollection& BindingCollection = Class->BindingCollection;
+
+	// Sort by Batching Type (Copy,Reference) then by the Target Data.
+	BindingCollection.Bindings.StableSort(
+		[&BindingCollection](const FSceneStateBinding& InLeft, const FSceneStateBinding& InRight)
 		{
+			const EDataAccessType LeftBatchingType = Private::GetBindingBatchingType(BindingCollection, InLeft);
+			const EDataAccessType RightBatchingType = Private::GetBindingBatchingType(BindingCollection, InRight);
+
+			if (LeftBatchingType != RightBatchingType)
+			{
+				return LeftBatchingType < RightBatchingType;
+			}
+
 			return InLeft.TargetDataHandle.AsNumber() < InRight.TargetDataHandle.AsNumber();
 		});
 
-	// Add 1 batch per group of bindings that all have the same target data handle
-	for (TArray<FSceneStateBinding>::TIterator BindingIter(Class->BindingCollection.Bindings); BindingIter;)
-	{
-		const FSceneStateBindingDataHandle TargetDataHandle = BindingIter->TargetDataHandle;
+	BatchRangeMap.Reset();
 
-		const FSceneStateBindingDesc* TargetDesc = Class->BindingCollection.FindBindingDesc(TargetDataHandle);
+	// Keeps track of the latest batching type to determine its range
+	TOptional<EDataAccessType> LatestBatchingType;
+
+	for (TConstEnumerateRef<FSceneStateBinding> Binding : EnumerateRange(BindingCollection.Bindings))
+	{
+		const EDataAccessType BatchingType = Private::GetBindingBatchingType(BindingCollection, *Binding);
+		if (LatestBatchingType.IsSet() && BatchingType == *LatestBatchingType)
+		{
+			// Increment the count for the latest batch range
+			++BatchRangeMap[*LatestBatchingType].Count;
+		}
+		else
+		{
+			LatestBatchingType = BatchingType;
+
+			// Batch Start Index Map must not contain batching types that have been previously added as the bindings were already sorted by batching types 
+			ensure(!BatchRangeMap.Contains(BatchingType));
+
+			FBatchRange& BatchRange = BatchRangeMap.Add(BatchingType);
+			BatchRange.Index = Binding.GetIndex();
+			BatchRange.Count = 1;
+		}
+	}
+}
+
+void FBindingCompiler::CompileCopies()
+{
+	const FBatchRange* CopyRange = BatchRangeMap.Find(EDataAccessType::Copy);
+	if (!CopyRange)
+	{
+		return;
+	}
+
+	TConstArrayView<FSceneStateBinding> CopyBindings = MakeArrayView(Class->BindingCollection.Bindings).Slice(CopyRange->Index, CopyRange->Count);
+
+	// Add 1 batch per group of bindings that all have the same target data handle
+	for (int32 BindingIndex = 0; BindingIndex < CopyBindings.Num();)
+	{
+		const FSceneStateBinding& CopyBinding = CopyBindings[BindingIndex];
+
+		const FSceneStateBindingDesc* TargetDesc = Class->BindingCollection.FindBindingDesc(CopyBinding.TargetDataHandle);
 		if (!ensure(TargetDesc))
 		{
-			++BindingIter;
+			++BindingIndex;
 			continue;
 		}
 
@@ -264,16 +363,69 @@ void FBindingCompiler::BatchCopies()
 
 		FPropertyBindingCopyInfoBatch& CopyBatch = Class->BindingCollection.AddCopyBatch();
 		CopyBatch.TargetStruct = TInstancedStruct<FSceneStateBindingDesc>::Make(*TargetDesc);
-		CopyBatch.BindingsBegin = FPropertyBindingIndex16(BindingIter.GetIndex());
+		CopyBatch.BindingsBegin = FPropertyBindingIndex16(BindingIndex);
 
 		// Get the last index that matches the current target data handle
-		for (; BindingIter && BindingIter->TargetDataHandle == TargetDataHandle; ++BindingIter)
+		for (; BindingIndex < CopyBindings.Num() && CopyBindings[BindingIndex].TargetDataHandle == CopyBinding.TargetDataHandle; ++BindingIndex)
 		{
 		}
 
 		// Binding end is one past the last binding.
-		CopyBatch.BindingsEnd = FPropertyBindingIndex16(BindingIter.GetIndex());
-		OnBindingsBatchCompiled(BatchBindings, TargetDataHandle);
+		CopyBatch.BindingsEnd = FPropertyBindingIndex16(BindingIndex);
+		OnBindingsBatchCompiled(BatchBindings, CopyBinding.TargetDataHandle);
+	}
+}
+
+void FBindingCompiler::CompileReferences()
+{
+	const FBatchRange* ReferenceRange = BatchRangeMap.Find(EDataAccessType::Reference);
+	if (!ReferenceRange)
+	{
+		return;
+	}
+
+	if (ReferenceRange->Count > FSceneStatePropertyReference::IndexCapacity)
+	{
+		const FText ErrorMessageFormat = FText::Format(LOCTEXT("MaxReferenceCountReached"
+			, "Reference range {0} has more entries than the allowed number {1}")
+			, FText::AsNumber(ReferenceRange->Count)
+			, FText::AsNumber(FSceneStatePropertyReference::IndexCapacity));
+
+		Context.MessageLog.Error(*ErrorMessageFormat.ToString());
+		return;
+	}
+
+	TConstArrayView<FSceneStateBinding> ReferenceBindings = MakeArrayView(Class->BindingCollection.Bindings).Slice(ReferenceRange->Index, ReferenceRange->Count);
+
+	Class->BindingCollection.References.Empty(ReferenceBindings.Num());
+
+	TArray<FPropertyBindingPathIndirection> TargetIndirections;
+	FString ErrorMessage;
+
+	for (const FSceneStateBinding& ReferenceBinding : ReferenceBindings)
+	{
+		const FPropertyBindingDataView TemplateDataView = TemplateDataViewMap[ReferenceBinding.TargetDataHandle];
+
+		TargetIndirections.Reset();
+		if (!ReferenceBinding.GetTargetPath().ResolveIndirectionsWithValue(TemplateDataView, TargetIndirections, &ErrorMessage))
+		{
+			const FText ErrorMessageFormat = FText::Format(LOCTEXT("FailedResolvingReferenceIndirection"
+				, "Error resolving path in {0} ({1}): {2}")
+				, FText::FromString(GetNameSafe(TemplateDataView.GetStruct()))
+				, FText::FromString(ReferenceBinding.ToString())
+				, FText::FromString(ErrorMessage));
+
+			Context.MessageLog.Error(*ErrorMessageFormat.ToString());
+			continue;
+		}
+
+		FSceneStatePropertyReference* PropertyReference = static_cast<FSceneStatePropertyReference*>(const_cast<void*>(TargetIndirections.Last().GetPropertyAddress()));
+		check(PropertyReference);
+		PropertyReference->ReferenceIndex = Class->BindingCollection.References.AddDefaulted();
+
+		FSceneStateBindingReference& Reference =  Class->BindingCollection.References[PropertyReference->ReferenceIndex];
+		Reference.SourcePropertyPath = ReferenceBinding.GetSourcePath();
+		Reference.SourceDataHandle = ReferenceBinding.SourceDataHandle;
 	}
 }
 

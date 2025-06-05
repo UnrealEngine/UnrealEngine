@@ -4,13 +4,13 @@
 
 #include "Misc/Guid.h"
 #include "PropertyBindingDataView.h"
+#include "SceneStateBindingDataHandle.h"
 #include "UObject/ObjectPtr.h"
 
 class USceneStateBlueprint;
 class USceneStateGeneratedClass;
 struct FPropertyBindingIndex16;
 struct FSceneStateBinding;
-struct FSceneStateBindingDataHandle;
 struct FSceneStateBindingDesc;
 
 namespace UE::SceneState::Editor
@@ -20,6 +20,14 @@ namespace UE::SceneState::Editor
 
 namespace UE::SceneState::Editor
 {
+
+/** Describes the types how a binding can be batched */
+enum class EDataAccessType : uint8
+{
+	None,
+	Copy,
+	Reference,
+};
 
 class FBindingCompiler
 {
@@ -34,6 +42,7 @@ public:
 	void Compile();
 
 private:
+	void AddDataView(const FSceneStateBindingDataHandle& InDataHandle, FPropertyBindingDataView InDataView);
 	void AddBindingDesc(FSceneStateBindingDesc&& InBindingDesc);
 
 	void AddRootBindingDesc();
@@ -46,7 +55,10 @@ private:
 
 	void ResolveBindingDataHandles();
 	void RemoveInvalidBindings();
-	void BatchCopies();
+
+	void GroupBindings();
+	void CompileCopies();
+	void CompileReferences();
 
 	void OnBindingsBatchCompiled(FPropertyBindingIndex16 InBindingsBatch, const FSceneStateBindingDataHandle& InTargetDataHandle);
 
@@ -63,6 +75,22 @@ private:
 
 	/** Map of struct ids to their binding data view */
 	TMap<FGuid, const FPropertyBindingDataView> ValidBindingMap;
+
+	/** Map of gathered binding data handle to the template data view */
+	TMap<FSceneStateBindingDataHandle, FPropertyBindingDataView> TemplateDataViewMap;
+
+	struct FBatchRange
+	{
+		/** Start index of the batch, inclusive */
+		int32 Index = INDEX_NONE;
+		/** Number of elements in the batch */
+		int32 Count = 0;
+	};
+	/**
+	 * Map of the batching type to the binding range index for that type
+	 * A map is not the best candidate to hold this information, and only used for readability.
+	 */
+	TMap<EDataAccessType, FBatchRange> BatchRangeMap;
 };
 
 } // UE::SceneState::Editor

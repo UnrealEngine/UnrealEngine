@@ -74,6 +74,14 @@ struct FSceneStateBindingDataHandle
 		return static_cast<uint64>(Type) << 32 | static_cast<uint64>(Index) << 16 | static_cast<uint64>(SubIndex);
 	}
 
+	friend uint32 GetTypeHash(const FSceneStateBindingDataHandle& InDataHandle)
+	{
+		uint32 Hash = GetTypeHash(InDataHandle.Type);
+		Hash = HashCombineFast(Hash, GetTypeHash(InDataHandle.Index));
+		Hash = HashCombineFast(Hash, GetTypeHash(InDataHandle.SubIndex));
+		return Hash;
+	}
+
 private:
 	static constexpr uint16 InvalidIndex = std::numeric_limits<uint16>::max();
 

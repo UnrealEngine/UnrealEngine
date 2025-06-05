@@ -3,6 +3,8 @@
 #include "SceneStatePropertyBindingExtension.h"
 #include "GameFramework/Actor.h"
 #include "SceneStateBlueprintEditorUtils.h"
+#include "SceneStateCachedBindingData.h"
+#include "SceneStatePropertyReference.h"
 
 namespace UE::SceneState::Editor
 {
@@ -19,4 +21,30 @@ void FBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, const IDe
 	FPropertyBindingExtension::ExtendWidgetRow(InWidgetRow, InDetailBuilder, InObjectClass, InPropertyHandle);
 }
 
+TSharedPtr<UE::PropertyBinding::FCachedBindingData> FBindingExtension::CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner
+	, const FPropertyBindingPath& InTargetPath
+	, const TSharedPtr<IPropertyHandle>& InPropertyHandle
+	, TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs) const
+{
+	return MakeShared<FSceneStateCachedBindingData>(InBindingsOwner, InTargetPath, InPropertyHandle, InAccessibleStructs);
+}
+
+bool FBindingExtension::GetPromotionToParameterOverrideInternal(const FProperty& InProperty, bool& bOutOverride) const
+{
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(&InProperty))
+	{
+		// Support Property Refs as even though these aren't bp types, the actual types that would be added are the ones in the meta-data RefType
+		if (StructProperty->Struct && StructProperty->Struct->IsChildOf<FSceneStatePropertyReference>())
+		{
+			bOutOverride = false;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FBindingExtension::CanBindToArrayElements() const
+{
+	return true;
+}
 } // UE::SceneState::Editor

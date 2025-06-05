@@ -23,5 +23,15 @@ public class SceneStateBinding : ModuleRules
                 "Engine",
             }
         );
+
+        if (Target.Type == TargetRules.TargetType.Editor)
+        {
+            PrivateDependencyModuleNames.AddRange(
+                new string[]
+                {
+                    "BlueprintGraph",
+                }
+            );
+        }
     }
 }

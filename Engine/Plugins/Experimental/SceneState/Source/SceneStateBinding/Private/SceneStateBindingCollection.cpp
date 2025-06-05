@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStateBindingCollection.h"
+#include "PropertyBindingDataView.h"
+#include "SceneStatePropertyReference.h"
+#include "SceneStatePropertyReferenceUtils.h"
 
 const FSceneStateBindingDesc* FSceneStateBindingCollection::FindBindingDesc(FSceneStateBindingDataHandle InDataHandle) const
 {
@@ -9,6 +12,30 @@ const FSceneStateBindingDesc* FSceneStateBindingCollection::FindBindingDesc(FSce
 		{
 			return InDesc.DataHandle == InDataHandle;
 		});
+}
+
+const FSceneStateBindingResolvedReference* FSceneStateBindingCollection::FindResolvedReference(const FSceneStatePropertyReference& InPropertyReference) const
+{
+	if (ResolvedReferences.IsValidIndex(InPropertyReference.ReferenceIndex))
+	{
+		return &ResolvedReferences[InPropertyReference.ReferenceIndex];
+	}
+	return nullptr;
+}
+
+uint8* FSceneStateBindingCollection::ResolveProperty(const FSceneStateBindingResolvedReference& InResolvedReference, FPropertyBindingDataView InDataView) const
+{
+	if (!InDataView.IsValid())
+	{
+		return nullptr;
+	}
+
+	if (!ensure(InDataView.GetStruct() == InResolvedReference.SourceStructType))
+	{
+		return nullptr;
+	}
+
+	return Super::GetAddress(InDataView, InResolvedReference.SourceIndirection, InResolvedReference.SourceLeafProperty);
 }
 
 #if WITH_EDITOR
@@ -112,4 +139,38 @@ void FSceneStateBindingCollection::VisitSourceStructDescriptorInternal(TFunction
 			break;
 		}
 	}
+}
+
+bool FSceneStateBindingCollection::OnResolvingPaths()
+{
+	// Base class handled common bindings, here we only need to handle Property references
+	bool bResult = true;
+
+	ResolvedReferences.Reset(References.Num());
+
+	for (const FSceneStateBindingReference& Reference : References)
+	{
+		// Always adds a defaulted reference even in the unexpected occasion binding desc is not found.
+		// This is so that reference indices are kept stable.
+		FSceneStateBindingResolvedReference& ResolvedReference = ResolvedReferences.AddDefaulted_GetRef();
+		ResolvedReference.SourceDataHandle = Reference.SourceDataHandle;
+
+		const FPropertyBindingBindableStructDescriptor* SourceDesc = FindBindingDesc(Reference.SourceDataHandle);
+		if (!ensure(SourceDesc))
+		{
+			continue;
+		}
+
+		ResolvedReference.SourceStructType = SourceDesc->Struct;
+
+		FPropertyBindingPathIndirection SourceLeafIndirection;
+		if (!Super::ResolvePath(SourceDesc->Struct, Reference.SourcePropertyPath, ResolvedReference.SourceIndirection, SourceLeafIndirection))
+		{
+			bResult = false;
+		}
+
+		ResolvedReference.SourceLeafProperty = SourceLeafIndirection.GetProperty();
+	}
+
+	return bResult;
 }
