@@ -26,13 +26,10 @@ void UGizmoElementGroupBase::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 
 		// Continue render even if not visible so all transforms will be cached 
 		// for subsequent line tracing.
-		for (UGizmoElementBase* Element : Elements)
+		ForEachElement([RenderAPI, &CurrentRenderState](UGizmoElementBase* Element)
 		{
-			if (Element)
-			{
-				Element->Render(RenderAPI, CurrentRenderState);
-			}
-		}
+			Element->Render(RenderAPI, CurrentRenderState);
+		});
 	}
 }
 
@@ -47,13 +44,10 @@ void UGizmoElementGroupBase::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Re
 
 		// Continue render even if not visible so all transforms will be cached
 		// for subsequent line tracing.
-		for (UGizmoElementBase* Element : Elements)
+		ForEachElement([Canvas, RenderAPI, &CurrentRenderState](UGizmoElementBase* Element)
 		{
-			if (Element)
-			{
-				Element->DrawHUD(Canvas, RenderAPI, CurrentRenderState);
-			}
-		}
+			Element->DrawHUD(Canvas, RenderAPI, CurrentRenderState);
+		});
 	}
 }
 
@@ -68,24 +62,42 @@ FInputRayHit UGizmoElementGroupBase::LineTrace(const UGizmoViewContext* ViewCont
 	{
 		ApplyUniformConstantScaleToTransform(CurrentLineTraceState.PixelToWorldScale, CurrentLineTraceState.LocalToWorldTransform);
 
-		for (UGizmoElementBase* Element : Elements)
+		ForEachElement([this, ViewContext, &CurrentLineTraceState, &RayOrigin, &RayDirection, &Hit](UGizmoElementBase* Element)
 		{
-			if (Element)
+			FInputRayHit NewHit = Element->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection);
+			if (!Hit.bHit || NewHit.HitDepth < Hit.HitDepth)
 			{
-				FInputRayHit NewHit = Element->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection);
-				if (!Hit.bHit || NewHit.HitDepth < Hit.HitDepth)
+				Hit = NewHit;
+				if (bHitOwner)
 				{
-					Hit = NewHit;
-					if (bHitOwner)
-					{
-						Hit.SetHitObject(this);
-						Hit.HitIdentifier = PartIdentifier;
-					}
+					Hit.SetHitObject(this);
+					Hit.HitIdentifier = PartIdentifier;
 				}
 			}
-		}
+		});
 	}
 	return Hit;
+}
+
+void UGizmoElementGroupBase::SetPartIdentifier(uint32 InPartId, const bool bInOverrideUnsetChildren, const bool bInOverrideSet)
+{
+	if (!bInOverrideUnsetChildren)
+	{
+		Super::SetPartIdentifier(InPartId, bInOverrideUnsetChildren);
+	}
+
+	// Only set if the part identifier is current Default (0), and bInOverrideSet is true 
+	if (bInOverrideSet || GetPartIdentifier() == 0)
+	{
+		Super::SetPartIdentifier(InPartId);
+	}
+
+	ForEachElement([InPartId, bInOverrideUnsetChildren](UGizmoElementBase* Element)
+	{
+		// By default, bOverrideChildIfSet is true, but we only want that for the root element
+		constexpr bool bOverrideChildIfSet = false;
+		Element->SetPartIdentifier(InPartId, bInOverrideUnsetChildren, bOverrideChildIfSet);
+	});
 }
 
 void UGizmoElementGroupBase::Add(UGizmoElementBase* InElement)
@@ -108,22 +120,43 @@ void UGizmoElementGroupBase::Remove(UGizmoElementBase* InElement)
 	}
 }
 
-bool UGizmoElementGroupBase::UpdatePartVisibleState(bool bVisible, uint32 InPartIdentifier)
+void UGizmoElementGroupBase::ForEachElement(const TFunctionRef<void(UGizmoElementBase*)>& InFunc)
 {
-	if (Super::UpdatePartVisibleState(bVisible, InPartIdentifier))
-	{
-		return true;
-	}
-
 	for (UGizmoElementBase* Element : Elements)
 	{
-		if (Element && Element->UpdatePartVisibleState(bVisible, InPartIdentifier))
+		if (Element)
+		{
+			InFunc(Element);
+		}
+	}
+}
+
+bool UGizmoElementGroupBase::UpdatePartVisibleState(bool bVisible, uint32 InPartIdentifier, bool bInAllowMultipleElements)
+{
+	bool bWasUpdated = false;
+
+	if (Super::UpdatePartVisibleState(bVisible, InPartIdentifier, bInAllowMultipleElements))
+	{
+		bWasUpdated = true;
+		if (bWasUpdated && !bInAllowMultipleElements)
 		{
 			return true;
 		}
 	}
 
-	return false;
+	for (UGizmoElementBase* Element : Elements)
+	{
+		if (Element)
+		{
+			bWasUpdated |= Element->UpdatePartVisibleState(bVisible, InPartIdentifier, bInAllowMultipleElements);
+			if (bWasUpdated && !bInAllowMultipleElements)
+			{
+				return true;
+			}
+		}
+	}
+
+	return bWasUpdated;
 }
 
 TOptional<bool> UGizmoElementGroupBase::GetPartVisibleState(uint32 InPartIdentifier) const
@@ -150,22 +183,32 @@ TOptional<bool> UGizmoElementGroupBase::GetPartVisibleState(uint32 InPartIdentif
 }
 
 
-bool UGizmoElementGroupBase::UpdatePartHittableState(bool bHittable, uint32 InPartIdentifier)
+bool UGizmoElementGroupBase::UpdatePartHittableState(bool bHittable, uint32 InPartIdentifier, bool bInAllowMultipleElements)
 {
-	if (Super::UpdatePartHittableState(bHittable, InPartIdentifier))
-	{
-		return true;
-	}
+	bool bWasUpdated = false;
 
-	for (UGizmoElementBase* Element : Elements)
+	if (Super::UpdatePartHittableState(bHittable, InPartIdentifier, bInAllowMultipleElements))
 	{
-		if (Element && Element->UpdatePartHittableState(bHittable, InPartIdentifier))
+		bWasUpdated = true;
+		if (bWasUpdated && !bInAllowMultipleElements)
 		{
 			return true;
 		}
 	}
 
-	return false;
+	for (UGizmoElementBase* Element : Elements)
+	{
+		if (Element)
+		{
+			bWasUpdated |= Element->UpdatePartHittableState(bHittable, InPartIdentifier, bInAllowMultipleElements);
+			if (bWasUpdated && !bInAllowMultipleElements)
+			{
+				return true;
+			}
+		}
+	}
+
+	return bWasUpdated;
 }
 
 TOptional<bool> UGizmoElementGroupBase::GetPartHittableState(uint32 InPartIdentifier) const
@@ -191,22 +234,32 @@ TOptional<bool> UGizmoElementGroupBase::GetPartHittableState(uint32 InPartIdenti
 	return TOptional<bool>();
 }
 
-bool UGizmoElementGroupBase::UpdatePartInteractionState(EGizmoElementInteractionState InInteractionState, uint32 InPartIdentifier)
+bool UGizmoElementGroupBase::UpdatePartInteractionState(EGizmoElementInteractionState InInteractionState, uint32 InPartIdentifier, bool bInAllowMultipleElements)
 {
-	if (Super::UpdatePartInteractionState(InInteractionState, InPartIdentifier))
-	{
-		return true;
-	}
+	bool bWasUpdated = false;
 
-	for (UGizmoElementBase* Element : Elements)
+	if (Super::UpdatePartInteractionState(InInteractionState, InPartIdentifier, bInAllowMultipleElements))
 	{
-		if (Element && Element->UpdatePartInteractionState(InInteractionState, InPartIdentifier))
+		bWasUpdated = true;
+		if (bWasUpdated && !bInAllowMultipleElements)
 		{
 			return true;
 		}
 	}
 
-	return false;
+	for (UGizmoElementBase* Element : Elements)
+	{
+		if (Element)
+		{
+			bWasUpdated |= Element->UpdatePartInteractionState(InInteractionState, InPartIdentifier, bInAllowMultipleElements);
+			if (bWasUpdated && !bInAllowMultipleElements)
+			{
+				return true;
+			}
+		}
+	}
+
+	return bWasUpdated;
 }
 
 

@@ -17,31 +17,41 @@ class UGizmoElementGroupBase : public UGizmoElementLineBase
 {
 	GENERATED_BODY()
 
+	friend class FGizmoElementTraverser;
+
 public:
 
 	//~ Begin UGizmoElementBase Interface.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void Render(IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState) override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState) override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection) override;
-	//~ End UGizmoElementBase Interface.
+
+	// Sets the part identifier for this element and all of its children whose current ID is 0/Default.
+	using UGizmoElementLineBase::SetPartIdentifier;
+
+	// Sets the part identifier for this element and all of its children whose current ID is 0/Default.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPartIdentifier(uint32 InPartId, const bool bInOverrideUnsetChildren, const bool bInOverrideSet = true) override;
 
 	// Update group and contained elements' visibility state for elements in specified gizmo parts, return true if part was found.
-	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartVisibleState(bool bVisible, uint32 InPartIdentifier);
+	// Setting bAllowMultipleElements to true will allow multiple elements with the same Part Id to be updated.
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartVisibleState(bool bVisible, uint32 InPartIdentifier, bool bInAllowMultipleElements = false) override;
 
 	// Get element's visible state for element associated with the specified gizmo part, if part was found.
-	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<bool> GetPartVisibleState(uint32 InPartIdentifier) const;
+	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<bool> GetPartVisibleState(uint32 InPartIdentifier) const override;
 
 	// Update group and contained elements' hittable state for elements in specified gizmo parts, return true if part was found.
-	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartHittableState(bool bHittable, uint32 InPartIdentifier);
+	// Setting bAllowMultipleElements to true will allow multiple elements with the same Part Id to be updated.
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartHittableState(bool bHittable, uint32 InPartIdentifier, bool bInAllowMultipleElements = false) override;
 
 	// Get element's hittable state for element associated with the specified gizmo part, if part was found.
-	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<bool> GetPartHittableState(uint32 InPartIdentifier) const;
+	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<bool> GetPartHittableState(uint32 InPartIdentifier) const override;
 
 	// Update group and contained elements' interaction state for elements in specified gizmo parts, return true if part was found.
-	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartInteractionState(EGizmoElementInteractionState InInteractionState, uint32 InPartIdentifier);
+	// Setting bAllowMultipleElements to true will allow multiple elements with the same Part Id to be updated.
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartInteractionState(EGizmoElementInteractionState InInteractionState, uint32 InPartIdentifier, bool bInAllowMultipleElements = false) override;
 
 	// Get element's interaction state for element associated with the specified gizmo part, if part was found.
-	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<EGizmoElementInteractionState> GetPartInteractionState(uint32 InPartIdentifiero) const;
+	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<EGizmoElementInteractionState> GetPartInteractionState(uint32 InPartIdentifier) const override;
 
 	// When true, maintains view-dependent constant scale for this gizmo object hierarchy
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetConstantScale(bool InConstantScale);
@@ -58,6 +68,9 @@ protected:
 
 	// Remove object from group, if it exists
 	INTERACTIVETOOLSFRAMEWORK_API virtual void Remove(UGizmoElementBase* InElement);
+
+	// Iterate over each element in the group
+	INTERACTIVETOOLSFRAMEWORK_API void ForEachElement(const TFunctionRef<void(UGizmoElementBase*)>& InFunc);
 
 protected:
 

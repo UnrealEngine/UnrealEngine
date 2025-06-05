@@ -423,6 +423,20 @@ uint32 UGizmoElementBase::GetPartIdentifier()
 	return PartIdentifier;
 }
 
+uint32 UGizmoElementBase::GetPartIdentifier() const
+{
+	return PartIdentifier;
+}
+
+void UGizmoElementBase::SetPartIdentifier(uint32 InPartId, const bool bInOverrideUnsetChildren, const bool bInOverrideSet)
+{
+	if (bInOverrideSet || GetPartIdentifier() == 0)
+	{
+		// The base implementation has no children, so we just call the default Setter
+		SetPartIdentifier(InPartId);	
+	}
+}
+
 void UGizmoElementBase::SetElementState(EGizmoElementState InElementState)
 {
 	ElementState = InElementState;
@@ -443,7 +457,13 @@ EGizmoElementInteractionState UGizmoElementBase::GetElementInteractionState() co
 	return ElementInteractionState;
 }
 
+
 bool UGizmoElementBase::UpdatePartHittableState(bool bHittable, uint32 InPartIdentifier)
+{
+	return UpdatePartHittableState(bHittable, InPartIdentifier, false);
+}
+
+bool UGizmoElementBase::UpdatePartHittableState(bool bHittable, uint32 InPartIdentifier, bool bInAllowMultipleElements)
 {
 	if (InPartIdentifier != PartIdentifier)
 	{
@@ -461,6 +481,11 @@ TOptional<bool> UGizmoElementBase::GetPartHittableState(uint32 InPartIdentifier)
 
 bool UGizmoElementBase::UpdatePartVisibleState(bool bVisible, uint32 InPartIdentifier)
 {
+	return UpdatePartVisibleState(bVisible, InPartIdentifier, false);
+}
+
+bool UGizmoElementBase::UpdatePartVisibleState(bool bVisible, uint32 InPartIdentifier, bool bInAllowMultipleElements)
+{
 	if (InPartIdentifier != PartIdentifier)
 	{
 		return false;
@@ -476,6 +501,11 @@ TOptional<bool> UGizmoElementBase::GetPartVisibleState(uint32 InPartIdentifier) 
 }
 
 bool UGizmoElementBase::UpdatePartInteractionState(EGizmoElementInteractionState InInteractionState, uint32 InPartIdentifier)
+{
+	return UpdatePartInteractionState(InInteractionState, InPartIdentifier, false);
+}
+
+bool UGizmoElementBase::UpdatePartInteractionState(EGizmoElementInteractionState InInteractionState, uint32 InPartIdentifier, bool bInAllowMultipleElements)
 {
 	if (InPartIdentifier != PartIdentifier)
 	{
@@ -691,6 +721,7 @@ FLinearColor UGizmoElementBase::GetVertexColor() const
 {
 	return MeshRenderAttributes.VertexColor.GetColor();
 }
+
 bool UGizmoElementBase::HasVertexColor() const
 {
 	return MeshRenderAttributes.VertexColor.bHasValue;
@@ -715,6 +746,7 @@ FLinearColor UGizmoElementBase::GetHoverVertexColor() const
 {
 	return MeshRenderAttributes.HoverVertexColor.GetColor();
 }
+
 bool UGizmoElementBase::HasHoverVertexColor() const
 {
 	return MeshRenderAttributes.HoverVertexColor.bHasValue;
@@ -739,6 +771,7 @@ FLinearColor UGizmoElementBase::GetInteractVertexColor() const
 {
 	return MeshRenderAttributes.InteractVertexColor.GetColor();
 }
+
 bool UGizmoElementBase::HasInteractVertexColor() const
 {
 	return MeshRenderAttributes.InteractVertexColor.bHasValue;

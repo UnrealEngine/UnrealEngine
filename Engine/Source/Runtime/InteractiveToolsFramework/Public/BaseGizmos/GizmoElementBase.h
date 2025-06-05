@@ -170,6 +170,11 @@ public:
 	// that do not correspond to any gizmo part, such as non-hittable decorative elements.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPartIdentifier(uint32 InPartId);
 	INTERACTIVETOOLSFRAMEWORK_API virtual uint32 GetPartIdentifier();
+	INTERACTIVETOOLSFRAMEWORK_API virtual uint32 GetPartIdentifier() const;
+
+	// Sets the part identifier for this element and all of its children whose current ID is 0/Default.
+	// If bInOverrideSet is true, the PartId will be set even if it's currently 0. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPartIdentifier(uint32 InPartId, const bool bInOverrideUnsetChildren, const bool bInOverrideSet = true);
 
 	// Object type bitmask indicating whether this object is visible or hittable or both
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetElementState(EGizmoElementState InElementState);
@@ -180,19 +185,34 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual EGizmoElementInteractionState GetElementInteractionState() const;
 
 	// Update element's visibility state if element is associated with the specified gizmo part, return true if part was found.
+	UE_DEPRECATED(5.7, "Use UpdatePartVisibleState with bInAllowMultipleElements instead.")
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartVisibleState(bool bVisible, uint32 InPartIdentifier);
+
+	// Update element's visibility state if element is associated with the specified gizmo part, return true if part was found.
+	// Setting bAllowMultipleElements to true will allow multiple elements with the same Part Id to be updated.
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartVisibleState(bool bVisible, uint32 InPartIdentifier, bool bInAllowMultipleElements);
 
 	// Get element's visible state for element associated with the specified gizmo part, if part id was found.
 	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<bool> GetPartVisibleState(uint32 InPartIdentifier) const;
 
 	// Update element's hittable state if element is associated with the specified gizmo part, return true if part id was found.
+	UE_DEPRECATED(5.7, "Use UpdatePartHittableState with bInAllowMultipleElements instead.")
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartHittableState(bool bHittable, uint32 InPartIdentifier);
+
+	// Update element's hittable state if element is associated with the specified gizmo part, return true if part id was found.
+	// Setting bAllowMultipleElements to true will allow multiple elements with the same Part Id to be updated.
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartHittableState(bool bHittable, uint32 InPartIdentifier, bool bInAllowMultipleElements);
 
 	// Get element's hittable state for element associated with the specified gizmo part, if part id was found.
 	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<bool> GetPartHittableState(uint32 InPartIdentifier) const;
 
 	// Update element's interaction state if element is associated with the specified gizmo part, return true if part id was found.
+	UE_DEPRECATED(5.7, "Use UpdatePartInteractionState with bInAllowMultipleElements instead.")
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartInteractionState(EGizmoElementInteractionState InInteractionState, uint32 InPartIdentifier);
+
+	// Update element's interaction state if element is associated with the specified gizmo part, return true if part id was found.
+	// Setting bAllowMultipleElements to true will allow multiple elements with the same Part Id to be updated.
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartInteractionState(EGizmoElementInteractionState InInteractionState, uint32 InPartIdentifier, bool bInAllowMultipleElements);
 
 	// Get element's interaction state for element associated with the specified gizmo part, if part id was found.
 	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<EGizmoElementInteractionState> GetPartInteractionState(uint32 InPartIdentifier) const;
