@@ -234,7 +234,7 @@ void FWorldPSCPool::Cleanup(UWorld* World)
 	// This is generally used on world cleanup to ensure all pooled components are cleaned up as they can not be returned back to the component pool.
 	if (World != nullptr)
 	{
-		if (AWorldSettings* WorldSettings = World->GetWorldSettings())
+		if (AWorldSettings* WorldSettings = World->GetWorldSettings(false, false))
 		{
 			TArray<UParticleSystemComponent*> ActiveComponents;
 			WorldSettings->GetComponents(ActiveComponents);
