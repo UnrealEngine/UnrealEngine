@@ -3316,15 +3316,6 @@ void UNiagaraScript::InvalidateExecutionReadyParameterStores()
 #endif
 }
 
-bool UNiagaraScript::IsScriptCooked() const
-{
-#if WITH_EDITORONLY_DATA
-	return IsCooked;
-#else
-	return true;
-#endif
-}
-
 void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompile)
 {
 	FVersionedNiagaraScriptData* ScriptData = GetScriptData(ScriptVersion);

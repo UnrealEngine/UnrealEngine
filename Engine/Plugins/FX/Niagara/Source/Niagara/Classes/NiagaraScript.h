@@ -1354,7 +1354,14 @@ public:
 	NIAGARA_API const FNiagaraScriptExecutionParameterStore* GetExecutionReadyParameterStore(ENiagaraSimTarget SimTarget);
 	void InvalidateExecutionReadyParameterStores();
 
-	bool IsScriptCooked() const;
+	bool IsScriptCooked() const
+	{
+	#if WITH_EDITORONLY_DATA
+		return IsCooked;
+	#else
+		return true;
+	#endif
+	}
 
 private:
 	bool OwnerCanBeRunOnGpu() const;
