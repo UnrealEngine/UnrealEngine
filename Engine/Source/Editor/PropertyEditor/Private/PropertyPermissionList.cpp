@@ -20,6 +20,12 @@ namespace PropertyEditorPermissionList
 		TEXT("PropertyEditor.PropertyEditorPermissionList.SupportAllowAllFunctions"),
 		bSupportAllowAllFunctions,
 		TEXT("Enable allowing all zero parameter call in editor functions when allowing all properties"));
+
+	static FString ClassToDebug;
+	static FAutoConsoleVariableRef CVarClassToDebug(
+		TEXT("PropertyEditor.PropertyEditorPermissionList.ClassToDebug"),
+		ClassToDebug,
+		TEXT("Debug when a class that contains this string is cached"));
 }
 
 bool operator==(const FPropertyPermissionList::FPermissionListUpdate& A, const FPropertyPermissionList::FPermissionListUpdate& B)
@@ -293,6 +299,18 @@ const FNamePermissionList& FPropertyPermissionList::GetCachedPermissionListForSt
 {
 	check(Struct);
 
+#if !UE_BUILD_SHIPPING
+	if (!PropertyEditorPermissionList::ClassToDebug.IsEmpty())
+	{
+		FNameBuilder StructPathName;
+		Struct->GetPathName(nullptr, StructPathName);
+		if (StructPathName.ToView().Contains(PropertyEditorPermissionList::ClassToDebug))
+		{
+			bool bSetBreakpointHere = true;
+		}
+	}
+#endif
+
 	auto IsAllowListAllProps = [](const FPropertyPermissionListEntry* InEntry)
 		{
 			return InEntry ? (InEntry->PermissionList.GetAllowList().Num() == 0 || InEntry->Rules == EPropertyPermissionListRules::AllowListAllProperties) : true;
@@ -433,4 +451,16 @@ bool FPropertyPermissionList::IsSpecificPropertyDenyListed(const UStruct* Object
 		return Entry->PermissionList.GetDenyList().Contains(PropertyName);
 	}
 	return false;
+}
+
+FPropertyEditorPermissionList& FPropertyEditorPermissionList::Get()
+{
+	static FPropertyEditorPermissionList PermissionList;
+	return PermissionList;
+}
+
+FHiddenPropertyPermissionList& FHiddenPropertyPermissionList::Get()
+{
+	static FHiddenPropertyPermissionList PermissionList;
+	return PermissionList;
 }

@@ -163,11 +163,7 @@ private:
 class FPropertyEditorPermissionList : public FPropertyPermissionList
 {
 public:
-	static FPropertyEditorPermissionList& Get()
-	{
-		static FPropertyEditorPermissionList PermissionList;
-		return PermissionList;
-	}
+	static UE_API FPropertyEditorPermissionList& Get();
 
 	/** Whether the Details View should show special menu entries to add/remove items in the PermissionList */
 	bool ShouldShowMenuEntries() const { return bShouldShowMenuEntries; }
@@ -185,11 +181,7 @@ private:
 class FHiddenPropertyPermissionList : public FPropertyPermissionList
 {
 public:
-	static FHiddenPropertyPermissionList& Get()
-	{
-		static FHiddenPropertyPermissionList PermissionList;
-		return PermissionList;
-	}
+	static UE_API FHiddenPropertyPermissionList& Get();
 private:
 	FHiddenPropertyPermissionList() = default;
 	~FHiddenPropertyPermissionList() = default;
