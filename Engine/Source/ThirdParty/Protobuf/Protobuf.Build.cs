@@ -28,10 +28,10 @@ public class Protobuf : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", "Release", "libprotobuf.a"));
-			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", "Release", "libupb.a"));
-			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", "Release", "libutf8_range.a"));
-			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", "Release", "libutf8_validity.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", "arm64", "Release", "libprotobuf.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", "arm64", "Release", "libupb.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", "arm64", "Release", "libutf8_range.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", "arm64", "Release", "libutf8_validity.a"));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
