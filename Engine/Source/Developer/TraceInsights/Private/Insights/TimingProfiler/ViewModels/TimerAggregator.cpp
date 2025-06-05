@@ -102,6 +102,7 @@ IStatsAggregationWorker* FTimerAggregator::CreateWorker(TSharedPtr<const TraceSe
 
 	Params.StartTime = GetIntervalStartTime();
 	Params.EndTime = GetIntervalEndTime();
+	Params.FrameType = GetFrameType();
 
 	TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
 	if (Wnd.IsValid())
