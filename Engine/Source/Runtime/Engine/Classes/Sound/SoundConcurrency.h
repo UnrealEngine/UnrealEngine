@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/PerPlatformProperties.h"
@@ -76,12 +75,18 @@ struct FSoundConcurrencySettings
 {
 	GENERATED_BODY()
 
-	/** The max number of allowable concurrent active voices for voices playing in this concurrency group. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Concurrency, meta = (UIMin = "1", ClampMin = "1"))
-	int32 MaxCount = 16;
-
-	UPROPERTY()
-	FPerPlatformInt PlatformMaxCount;
+	/**
+	 * The max number of allowable concurrent active voices for voices playing in this concurrency group.
+	 * Can be mutated at runtime via Blueprint or code (see "Enable MaxCount Platform Scaling" for disablement
+	 * of runtime manipulation, which in turn allows for platform scaling of the given value).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Concurrency, meta = (
+		DisplayName = "Max Count (Dynamic)",
+		DisplayAfter = "bEnableMaxCountPlatformScaling",
+		EditCondition = "!bEnableMaxCountPlatformScaling",
+		EditConditionHides,
+		UIMin = "1", ClampMin = "1"))
+	int32 MaxCount;
 
 	/* Whether or not to limit the concurrency to per sound owner (i.e. the actor that plays the sound). If the sound doesn't have an owner, it falls back to global concurrency. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Concurrency)
@@ -90,9 +95,15 @@ struct FSoundConcurrencySettings
 	/**
 	 * Whether or not volume scaling can recover volume ducking behavior when concurrency group sounds stop (default scale mode only).
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volume Scaling", meta = (DisplayName = "Can Recover", EditCondition = "VolumeScaleMode == EConcurrencyVolumeScaleMode::Default"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volume Scaling", meta = (DisplayName = "Can Recover", DisplayAfter = "VolumeScaleMode", EditCondition = "VolumeScaleMode == EConcurrencyVolumeScaleMode::Default", EditConditionHides))
 	uint8 bVolumeScaleCanRelease : 1 = 0;
 
+private:
+	/* If true, MaxCount supports platform scaling, but cannot be dynamically changed at runtime (ex. from Blueprint or Gameplay Code).  If false, MaxCount is dynamically assignable at runtime, but is not platform scalable. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Concurrency, meta = (AllowPrivateAccess))
+	uint8 bEnableMaxCountPlatformScaling : 1 = 0;
+
+public:
 	/** Which concurrency resolution policy to use if max voice count is reached. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Concurrency)
 	TEnumAsByte<EMaxConcurrentResolutionRule::Type> ResolutionRule = EMaxConcurrentResolutionRule::StopFarthestThenOldest;
@@ -102,6 +113,20 @@ struct FSoundConcurrencySettings
 	float RetriggerTime = 0.0f;
 
 private:
+	/**
+	 * The max number of allowable concurrent active voices for voices playing in this concurrency group.
+	 * Scalable per platform or platform group. Cannot be mutated at runtime (Disable "Enable MaxCount Platform
+	 * Scaling" for enablement of MaxCount runtime manipulation).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Concurrency, meta = (
+		DisplayName = "Max Count (Platform Scaled)",
+		DisplayAfter = "bEnableMaxCountPlatformScaling",
+		EditCondition = "bEnableMaxCountPlatformScaling",
+		EditConditionHides,
+		AllowPrivateAccess,
+		UIMin = "1", ClampMin = "1"))
+	FPerPlatformInt PlatformMaxCount;
+
 	/**
 	 * Ducking factor to apply per older voice instance (generation), which compounds based on scaling mode
 	 * and (optionally) revives them as they stop according to the provided attack/release times.
@@ -125,9 +150,17 @@ public:
 	float VolumeScaleAttackTime = 0.01f;
 
 	/**
-	 * Time taken to recover volume scalar duck.
+	 * Time taken to recover volume scalar duck (default scale mode only).
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volume Scaling", meta = (DisplayName = "Recover Time", EditCondition = "bVolumeScaleCanRelease && VolumeScaleMode == EConcurrencyVolumeScaleMode::Default", UIMin = "0.0", ClampMin = "0.0", UIMax = "10.0", ClampMax="1000000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volume Scaling", meta = (
+		DisplayName = "Recover Time",
+		DisplayAfter = "bVolumeScaleCanRelease",
+		EditCondition = "bVolumeScaleCanRelease && VolumeScaleMode == EConcurrencyVolumeScaleMode::Default",
+		EditConditionHides,
+		UIMin = "0.0",
+		ClampMin = "0.0",
+		UIMax = "10.0",
+		ClampMax = "1000000.0"))
 	float VolumeScaleReleaseTime = 0.5f;
 
 	/**
@@ -136,18 +169,35 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Stealing", meta = (UIMin = "0.0", ClampMin = "0.0", UIMax = "1.0", ClampMax="1000000.0"))
 	float VoiceStealReleaseTime = 0.0f;
 
+	FSoundConcurrencySettings();
+
 	/**
 	  * Returns the MaxCount as a per-platform integer value.
 	  */
 	ENGINE_API int32 GetMaxCount() const;
 
 	/**
-	  * Sets the MaxCount as a per-platform integer value.
-	  * (Optional) PlatformName - If set, applies the given max count for the platform of the given name (editor only). Otherwise, applies value to default.
+	  * Applies the given integer value as the group's MaxCount if passed valid MaxCount (greater than 0) and MaxCount platform scaling is enabled.
+	  * Returns true if successfully set, false if not.
 	  */
-	ENGINE_API bool SetMaxCount(int32 InMaxCount, FName PlatformName = { });
+	ENGINE_API bool SetMaxCount(int32 InMaxCount);
 
-	FSoundConcurrencySettings();
+#if WITH_EDITOR
+	/**
+	 * Enables or disables MaxCount platform scaling.
+	 */
+	ENGINE_API void SetEnableMaxCountPlatformScaling(bool bEnabled);
+
+	/**
+	 * Returns whether or not platform scaling is enabled for MaxCount.
+	 */
+	ENGINE_API bool IsMaxCountPlatformScalingEnabled() const;
+
+	/**
+	  * If MaxCount platform scaling is enabled, applying the given per-platform integer value as the MaxCount.
+	  */
+	ENGINE_API bool SetPlatformMaxCount(FPerPlatformInt InMaxCount);
+#endif // WITH_EDITOR
 
 	/**
 	 * Retrieves the volume scale
@@ -159,18 +209,6 @@ public:
 	  * prior to being removed from a concurrency group.
 	  */
 	ENGINE_API bool IsEvictionSupported() const;
-
-	ENGINE_API void PostSerialize(const FArchive& Ar);
-};
-
-template<>
-struct TStructOpsTypeTraits<FSoundConcurrencySettings>
-	: public TStructOpsTypeTraitsBase2<FSoundConcurrencySettings>
-{
-	enum
-	{
-		WithPostSerialize = true
-	};
 };
 
 
@@ -182,6 +220,13 @@ class USoundConcurrency : public UObject
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Settings, meta = (ShowOnlyInnerProperties))
 	FSoundConcurrencySettings Concurrency;
+
+	/**
+	  * Applies the given integer value as the group's MaxCount if passed valid MaxCount (greater than 0) and MaxCount platform scaling is enabled.
+	  * Returns true if successfully set, false if not.
+	  */
+	UFUNCTION(BlueprintCallable, Category = Concurrency)
+	UPARAM(DisplayName = "Success") bool SetMaxCount(UPARAM(DisplayName = "MaxCount") int32 InMaxCount);
 };
 
 /** How the concurrency request is handled by the concurrency manager */

@@ -2,6 +2,7 @@
 
 #include "Sound/SoundConcurrency.h"
 
+#include "Algo/AllOf.h"
 #include "AudioDevice.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundConcurrency)
@@ -24,8 +25,10 @@ FAutoConsoleVariableRef CVarConcurrencyMinDistanceDelta(
 	ECVF_Default);
 
 
-namespace SoundConcurrency
+namespace SoundConcurrencyPrivate
 {
+	static const int32 DefaultMaxCount = 16;
+
 	void SetSoundDataTarget(const FActiveSound& ActiveSound, FConcurrencySoundData& SoundData, float InTargetVolume, float InLerpTime)
 	{
 #if UE_BUILD_SHIPPING
@@ -48,7 +51,7 @@ namespace SoundConcurrency
 		}
 #endif // UE_BUILD_SHIPPING
 	}
-} // namespace SoundConcurrency
+} // namespace SoundConcurrencyPrivate
 
 
 USoundConcurrency::USoundConcurrency(const FObjectInitializer& ObjectInitializer)
@@ -56,55 +59,81 @@ USoundConcurrency::USoundConcurrency(const FObjectInitializer& ObjectInitializer
 {
 }
 
-FSoundConcurrencySettings::FSoundConcurrencySettings()
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	: MaxCount(0)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+bool USoundConcurrency::SetMaxCount(int32 InMaxCount)
 {
-	PlatformMaxCount = FPerPlatformInt(16);
+	return Concurrency.SetMaxCount(InMaxCount);
 }
 
+FSoundConcurrencySettings::FSoundConcurrencySettings()
+	: MaxCount(SoundConcurrencyPrivate::DefaultMaxCount)
+	, PlatformMaxCount(SoundConcurrencyPrivate::DefaultMaxCount)
+{
+}
 
 int32 FSoundConcurrencySettings::GetMaxCount() const
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (MaxCount > 0)
+	if (bEnableMaxCountPlatformScaling)
 	{
-		return MaxCount;
+		if (const int32 Count = PlatformMaxCount.GetValue(); Count > 0)
+		{
+			return Count;
+		}
 	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	else
+	{
+		if (MaxCount > 0)
+		{
+			return MaxCount;
+		}
+	}
 
-	return PlatformMaxCount.GetValue();
+	return SoundConcurrencyPrivate::DefaultMaxCount;
 }
 
-bool FSoundConcurrencySettings::SetMaxCount(int32 InMaxCount, FName PlatformName)
+bool FSoundConcurrencySettings::SetMaxCount(int32 InMaxCount)
 {
-	if (InMaxCount > 0)
+	if (InMaxCount <= 0 || bEnableMaxCountPlatformScaling)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		MaxCount = 0;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return false;
+	}
 
-		if (PlatformName.IsNone())
-		{
-			PlatformMaxCount.Default = InMaxCount;
-			return true;
-		}
+	MaxCount = InMaxCount;
+	return true;
+}
+
+#if WITH_EDITOR
+void FSoundConcurrencySettings::SetEnableMaxCountPlatformScaling(bool bEnabled)
+{
+	bEnableMaxCountPlatformScaling = bEnabled ? 1 : 0;
+}
+
+bool FSoundConcurrencySettings::IsMaxCountPlatformScalingEnabled() const
+{
+	return bEnableMaxCountPlatformScaling > 0;
+}
+
+bool FSoundConcurrencySettings::SetPlatformMaxCount(FPerPlatformInt InMaxCount)
+{
+	bool bIsMaxCountValid = InMaxCount.Default > 0;
+
 #if WITH_EDITORONLY_DATA
-		else
-		{
-			PlatformMaxCount.PerPlatform.FindOrAdd(PlatformName) = InMaxCount;
-			return true;
-		}
+	auto IsValidMaxCount = [](const TPair<FName, int32>& Pair) { return Pair.Value > 0; };
+	bIsMaxCountValid &= Algo::AllOf(InMaxCount.PerPlatform, IsValidMaxCount);
 #endif // WITH_EDITORONLY_DATA
+
+	if (bIsMaxCountValid)
+	{
+		PlatformMaxCount = MoveTemp(InMaxCount);
+		return true;
 	}
 
 	return false;
 }
+#endif // WITH_EDITOR
 
 float FSoundConcurrencySettings::GetVolumeScale() const
 {
-	return FMath::Clamp(VolumeScale, 0.0f, 1.0f);;
+	return FMath::Clamp(VolumeScale, 0.0f, 1.0f);
 }
 
 bool FSoundConcurrencySettings::IsEvictionSupported() const
@@ -129,10 +158,6 @@ bool FSoundConcurrencySettings::IsEvictionSupported() const
 			return true;
 		}
 	}
-}
-
-void FSoundConcurrencySettings::PostSerialize(const FArchive& Ar)
-{
 }
 
 FConcurrencyHandle::FConcurrencyHandle(const FSoundConcurrencySettings& InSettings)
@@ -277,7 +302,7 @@ void FConcurrencyGroup::AddActiveSound(FActiveSound& ActiveSound)
 	if (Settings.VolumeScaleMode == EConcurrencyVolumeScaleMode::Default)
 	{
 		SoundData.Generation = ActiveSounds.Num();
-		SoundConcurrency::SetSoundDataTarget(ActiveSound, SoundData, 1.0f, 0.0f);
+		SoundConcurrencyPrivate::SetSoundDataTarget(ActiveSound, SoundData, 1.0f, 0.0f);
 	}
 
 	ActiveSounds.Add(&ActiveSound);
@@ -314,7 +339,7 @@ void FConcurrencyGroup::RemoveActiveSound(FActiveSound& ActiveSound)
 		{
 			const float GenerationDelta = static_cast<float>(ActiveSounds.Num() - OtherSoundData.Generation) - 1.0f;
 			const float NewTargetVolume = FMath::Clamp(FMath::Pow(Settings.GetVolumeScale(), GenerationDelta), 0.0f, 1.0f);
-			SoundConcurrency::SetSoundDataTarget(*OtherSound, OtherSoundData, NewTargetVolume, Settings.VolumeScaleReleaseTime);
+			SoundConcurrencyPrivate::SetSoundDataTarget(*OtherSound, OtherSoundData, NewTargetVolume, Settings.VolumeScaleReleaseTime);
 		}
 	}
 }
@@ -393,7 +418,7 @@ void FConcurrencyGroup::UpdateGeneration(FActiveSound* NewActiveSound)
 
 			if (!FMath::IsNearlyEqual(AttackTime, SoundData->GetLerpTime()) || !FMath::IsNearlyEqual(SoundData->GetTargetVolume(), NewTargetVolume, ConcurrencyMinVolumeScaleCVar))
 			{
-				SoundConcurrency::SetSoundDataTarget(*ActiveSound, *SoundData, NewTargetVolume, AttackTime);
+				SoundConcurrencyPrivate::SetSoundDataTarget(*ActiveSound, *SoundData, NewTargetVolume, AttackTime);
 			}
 		}
 	}
@@ -911,7 +936,7 @@ FActiveSound* FSoundConcurrencyManager::CreateAndEvictActiveSounds(const FActive
 						continue;
 					}
 
-					SoundConcurrency::SetSoundDataTarget(*OtherSound, OtherSoundData, NewTargetVolume, Settings.VolumeScaleAttackTime);
+					SoundConcurrencyPrivate::SetSoundDataTarget(*OtherSound, OtherSoundData, NewTargetVolume, Settings.VolumeScaleAttackTime);
 				}
 			}
 		}
