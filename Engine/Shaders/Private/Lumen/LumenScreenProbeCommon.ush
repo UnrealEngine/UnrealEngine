@@ -226,7 +226,7 @@ float GetScreenTraceDepthThresholdScale(float2 ScreenUV)
 {
 	if (HasDistanceFieldRepresentation(ScreenUV))
 	{
-		return View.ProjectionDepthThicknessScale;
+		return 1.0f;
 	}
 	return ScreenTraceNoFallbackThicknessScale;
 }

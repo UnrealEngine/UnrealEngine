@@ -115,7 +115,7 @@ void ScreenSpaceShortRangeAOCS(
 						TranslatedWorldPosition, RayDirection,
 						/* WorldTMax = */ TraceDistance,
 						/* SceneDepth = */ SceneDepth,
-						/* SlopeCompareToleranceScale */ SlopeCompareToleranceScale * DepthThresholdScale * (float)NumSteps,
+						/* SlopeCompareToleranceScale */ SlopeCompareToleranceScale * DepthThresholdScale * (float)NumSteps * View.ProjectionDepthThicknessScale,
 						/* bExtendRayToScreenBorder = */ false,
 						/* out */ bRayWasClipped);
 
