@@ -23,11 +23,27 @@ void UGizmoLambdaHitTarget::UpdateHoverState(bool bHovering)
 	}
 }
 
-void UGizmoLambdaHitTarget::UpdateInteractingState(bool bHovering)
+void UGizmoLambdaHitTarget::UpdateInteractingState(bool bInteracting)
 {
 	if (UpdateInteractingFunction)
 	{
-		UpdateInteractingFunction(bHovering);
+		UpdateInteractingFunction(bInteracting);
+	}
+}
+
+void UGizmoLambdaHitTarget::UpdateSelectedState(bool bSelected)
+{
+	if (UpdateSelectedFunction)
+	{
+		UpdateSelectedFunction(bSelected);
+	}
+}
+
+void UGizmoLambdaHitTarget::UpdateSubdueState(bool bSubdued)
+{
+	if (UpdateSubdueFunction)
+	{
+		UpdateSubdueFunction(bSubdued);
 	}
 }
 
@@ -71,13 +87,26 @@ void UGizmoComponentHitTarget::UpdateInteractingState(bool bHovering)
 	}
 }
 
+void UGizmoComponentHitTarget::UpdateSelectedState(bool bSelected)
+{
+	if (UpdateSelectedFunction)
+	{
+		UpdateSelectedFunction(bSelected);
+	}
+}
+
+void UGizmoComponentHitTarget::UpdateSubdueState(bool bSubdued)
+{
+	if (UpdateSubduedFunction)
+	{
+		UpdateSubduedFunction(bSubdued);
+	}
+}
+
 UGizmoComponentHitTarget* UGizmoComponentHitTarget::Construct(UPrimitiveComponent* Component, UObject* Outer)
 {
 	UGizmoComponentHitTarget* NewHitTarget = NewObject<UGizmoComponentHitTarget>(Outer);
 	NewHitTarget->Component = Component;
 	return NewHitTarget;
 }
-
-
-
 

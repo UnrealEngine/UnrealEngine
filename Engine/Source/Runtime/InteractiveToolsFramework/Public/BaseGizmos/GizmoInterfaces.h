@@ -127,6 +127,20 @@ public:
 	 */
 	UFUNCTION()
 	virtual void UpdateInteractingState(bool bInteracting) = 0;
+
+	/*
+	 * Updates the selected state, indicating when the gizmo is currently selected,
+	 * typically upon the input device clicking the Standard gizmo. 
+	 */
+	UFUNCTION()
+	virtual void UpdateSelectedState(bool bSelected) = 0;
+
+	/*
+	 * Updates the subdued state, indicating when the element should have a subdued/background appearance, 
+	 * typically upon interacting with one of a set of gizmos representing 3 axis - the two not interacted with would be subdued. 
+	 */
+	UFUNCTION()
+	virtual void UpdateSubdueState(bool bSubdued) = 0;
 };
 
 UINTERFACE(MinimalAPI)
@@ -169,11 +183,24 @@ public:
 	virtual void UpdateInteractingState(bool bInteracting, uint32 InPartIdentifier) = 0;
 
 	/*
+	 * Updates the selected state of the specified gizmo part, indicating when the gizmo part is currently selected,
+	 * typically upon the input device clicking the Standard gizmo.
+	 */
+	UFUNCTION()
+	virtual void UpdateSelectedState(bool bSelected, uint32 InPartIdentifier) = 0;
+
+	/*
+	 * Updates the subdued state of the specified gizmo part, indicating when the element should have a subdued/background appearance, 
+	 * typically upon interacting with one of a set of gizmos representing 3 axis - the two not interacted with would be subdued.
+	 */
+	UFUNCTION()
+	virtual void UpdateSubdueState(bool bSubdued, uint32 InPartIdentifier) = 0;
+
+	/*
 	 * Updates the hittable state of the specified gizmo part. 
 	 */
 	UFUNCTION()
 	virtual void UpdateHittableState(bool bHittable, uint32 InPartIdentifier) = 0;
-
 };
 
 

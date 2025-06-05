@@ -8,6 +8,36 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementHitTargets)
 
+namespace UE::InteractiveToolsFramework::Private
+{
+	namespace GizmoElementHitTargetLocals
+	{
+		constexpr bool bAllowMultiElementParts = false;
+		
+		// Toggles between the provided state and "None" state for the given gizmo element.
+		void ToggleElementInteractionState(UGizmoElementBase* InGizmoElement, const EGizmoElementInteractionState InState, const bool bInStateEnable)
+		{
+			if (!InGizmoElement)
+			{
+				return;
+			}
+
+			InGizmoElement->SetElementInteractionState(bInStateEnable ? InState : EGizmoElementInteractionState::None);
+		}
+
+		// Toggles between the provided state and "None" state for the given gizmo element.
+		void ToggleElementPartInteractionState(UGizmoElementBase* InGizmoElement, const uint32 InPartId, const EGizmoElementInteractionState InState, const bool bInStateEnable, const bool bInAllowMultipleElements = false)
+		{
+			if (!InGizmoElement)
+			{
+				return;
+			}
+
+			InGizmoElement->UpdatePartInteractionState(bInStateEnable ? InState : EGizmoElementInteractionState::None, InPartId, bInAllowMultipleElements);
+		}
+	}
+}
+
 FInputRayHit UGizmoElementHitTarget::IsHit(const FInputDeviceRay& ClickPos) const
 {
 	if (GizmoElement && GizmoViewContext && GizmoTransformProxy && (!Condition || Condition(ClickPos)))
@@ -40,38 +70,23 @@ void UGizmoElementHitTarget::UpdateHoverState(bool bHovering)
 
 void UGizmoElementHitTarget::UpdateInteractingState(bool bInteracting)
 {
-	if (!GizmoElement)
-	{
-		return;
-	}
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
 
-	if (bInteracting)
-	{
-		GizmoElement->SetElementInteractionState(EGizmoElementInteractionState::Interacting);
-	}
-	else
-	{
-		GizmoElement->SetElementInteractionState(EGizmoElementInteractionState::None);
-	}
+	ToggleElementInteractionState(GizmoElement, EGizmoElementInteractionState::Interacting, bInteracting);
 }
 
-void UGizmoElementHitTarget::UpdateSelectedState(bool bSelected)
+void UGizmoElementHitTarget::UpdateSelectedState(bool bInSelected)
 {
-	if (!GizmoElement)
-	{
-		return;
-	}
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
 
-	if (bSelected)
-	{
-		GizmoElement->SetElementInteractionState(EGizmoElementInteractionState::Selected);
-	}
-	// If this element is interacting, do not update the select state. This is necessary because when transitioning
-	// from selected to interacting, the gizmo framework updates interacting to true before updating selected to false.
-	else if (GizmoElement->GetElementInteractionState() != EGizmoElementInteractionState::Interacting)
-	{
-		GizmoElement->SetElementInteractionState(EGizmoElementInteractionState::None);
-	}
+	ToggleElementInteractionState(GizmoElement, EGizmoElementInteractionState::Selected, bInSelected);
+}
+
+void UGizmoElementHitTarget::UpdateSubdueState(bool bSubdued)
+{
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
+
+	ToggleElementInteractionState(GizmoElement, EGizmoElementInteractionState::Subdued, bSubdued);
 }
 
 UGizmoElementHitTarget* UGizmoElementHitTarget::Construct(UGizmoElementBase* InGizmoElement, UGizmoViewContext* InGizmoViewContext, UObject* Outer)
@@ -93,9 +108,11 @@ FInputRayHit UGizmoElementHitMultiTarget::IsHit(const FInputDeviceRay& ClickPos)
 	return FInputRayHit();
 }
 
-void UGizmoElementHitMultiTarget::UpdateHoverState(bool bHovering, uint32 PartIdentifier)
+void UGizmoElementHitMultiTarget::UpdateHoverState(bool bInHovering, uint32 PartIdentifier)
 {
-	UpdateHoverState(bHovering, PartIdentifier, false);
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
+	
+	return UpdateHoverState(bInHovering, PartIdentifier, bAllowMultiElementParts);
 }
 
 void UGizmoElementHitMultiTarget::UpdateHoverState(bool bInHovering, uint32 PartIdentifier, bool bInAllowMultipleElements)
@@ -123,48 +140,53 @@ void UGizmoElementHitMultiTarget::UpdateHoverState(bool bInHovering, uint32 Part
 	}
 }
 
-void UGizmoElementHitMultiTarget::UpdateInteractingState(bool bInteracting, uint32 PartIdentifier)
+void UGizmoElementHitMultiTarget::UpdateInteractingState(bool bInInteracting, uint32 PartIdentifier)
 {
-	UpdateInteractingState(bInteracting, PartIdentifier, false);
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
+
+	UpdateInteractingState(bInInteracting, PartIdentifier, bAllowMultiElementParts);
 }
 
 void UGizmoElementHitMultiTarget::UpdateInteractingState(bool bInInteracting, uint32 PartIdentifier, bool bInAllowMultipleElements)
 {
-	if (!GizmoElement)
-	{
-		return;
-	}
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
 
-	if (bInInteracting)
-	{
-		GizmoElement->UpdatePartInteractionState(EGizmoElementInteractionState::Interacting, PartIdentifier, bInAllowMultipleElements);
-	}
-	else
-	{
-		GizmoElement->UpdatePartInteractionState(EGizmoElementInteractionState::None, PartIdentifier, bInAllowMultipleElements);
-	}
+	ToggleElementPartInteractionState(GizmoElement, PartIdentifier, EGizmoElementInteractionState::Interacting, bInInteracting, bInAllowMultipleElements);
 }
 
-void UGizmoElementHitMultiTarget::UpdateSelectedState(bool bSelected, uint32 PartIdentifier, bool bInAllowMultipleElements)
+void UGizmoElementHitMultiTarget::UpdateSelectedState(bool bInSelected, uint32 PartIdentifier)
 {
-	if (!GizmoElement)
-	{
-		return;
-	}
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
 
-	if (bSelected)
-	{
-		GizmoElement->UpdatePartInteractionState(EGizmoElementInteractionState::Selected, PartIdentifier, bInAllowMultipleElements);
-	}
-	else
-	{
-		GizmoElement->UpdatePartInteractionState(EGizmoElementInteractionState::None, PartIdentifier, bInAllowMultipleElements);
-	}
+	UpdateSelectedState(bInSelected, PartIdentifier, bAllowMultiElementParts);
+}
+
+void UGizmoElementHitMultiTarget::UpdateSelectedState(bool bInSelected, uint32 PartIdentifier, bool bInAllowMultipleElements)
+{
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
+
+	ToggleElementPartInteractionState(GizmoElement, PartIdentifier, EGizmoElementInteractionState::Selected, bInSelected, bInAllowMultipleElements);
+}
+
+void UGizmoElementHitMultiTarget::UpdateSubdueState(bool bInSubdued, uint32 PartIdentifier)
+{
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
+
+	UpdateSubdueState(bInSubdued, PartIdentifier, bAllowMultiElementParts);
+}
+
+void UGizmoElementHitMultiTarget::UpdateSubdueState(bool bInSubdued, uint32 PartIdentifier, bool bInAllowMultipleElements)
+{
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
+	
+	ToggleElementPartInteractionState(GizmoElement, PartIdentifier, EGizmoElementInteractionState::Subdued, bInSubdued, bInAllowMultipleElements);
 }
 
 void UGizmoElementHitMultiTarget::UpdateHittableState(bool bHittable, uint32 PartIdentifier)
 {
-	UpdateHittableState(bHittable, PartIdentifier, false);
+	using namespace UE::InteractiveToolsFramework::Private::GizmoElementHitTargetLocals;
+
+	UpdateHittableState(bHittable, PartIdentifier, bAllowMultiElementParts);
 }
 
 void UGizmoElementHitMultiTarget::UpdateHittableState(bool bHittable, uint32 PartIdentifier, bool bInAllowMultipleElements)

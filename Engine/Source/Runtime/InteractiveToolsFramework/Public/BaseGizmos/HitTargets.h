@@ -26,14 +26,23 @@ public:
 
 	/** This function is called to update interacting state of the target */
 	TFunction<void(bool)> UpdateInteractingFunction;
+	
+	/** This function is called to update selected state of the target */
+	TFunction<void(bool)> UpdateSelectedFunction;
 
+	/** This function is called to update subdued state of the target */
+	TFunction<void(bool)> UpdateSubdueFunction;
 
 public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit IsHit(const FInputDeviceRay& ClickPos) const;
 
-	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateHoverState(bool bHovering);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateHoverState(bool bHovering) override;
 
-	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateInteractingState(bool bHovering);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateInteractingState(bool bInteracting) override;
+
+	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateSelectedState(bool bSelected) override;
+
+	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateSubdueState(bool bSubdued) override;
 };
 
 
@@ -68,12 +77,22 @@ public:
 	/** This function is called to update interacting state of the target */
 	TFunction<void(bool)> UpdateInteractingFunction;
 
+	/** This function is called to update selected state of the target */
+	TFunction<void(bool)> UpdateSelectedFunction;
+
+	/** This function is called to update subdued state of the target */
+	TFunction<void(bool)> UpdateSubduedFunction;
+
 public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit IsHit(const FInputDeviceRay& ClickPos) const;
 
-	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateHoverState(bool bHovering);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateHoverState(bool bHovering) override;
 
-	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateInteractingState(bool bHovering);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateInteractingState(bool bHovering) override;
+
+	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateSelectedState(bool bSelected) override;
+
+	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateSubdueState(bool bSubdued) override;
 
 public:
 	static INTERACTIVETOOLSFRAMEWORK_API UGizmoComponentHitTarget* Construct(
