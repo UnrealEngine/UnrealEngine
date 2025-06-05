@@ -10,8 +10,10 @@
 #include "HitSet.h"
 #include "Utils.h"
 
+#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace AutoRTFM
 {
@@ -112,35 +114,140 @@ void FTransaction::AbortWithoutThrowing()
 {
 	AUTORTFM_VERBOSE("Aborting '%hs'!", GetContextStatusName(Context->GetStatus()));
 
-    AUTORTFM_ASSERT(Context->IsAborting());
+	AUTORTFM_ASSERT(Context->IsAborting());
 
-    Stats.Collect<EStatsKind::Abort>();
-    CollectStats();
+	Stats.Collect<EStatsKind::Abort>();
+	CollectStats();
 
 	// Ensure that we enter the done state before applying the commit, as this
 	// will ensure the open-memory validation is performed before the write log
 	// is cleared.
 	SetDone();
 
-    // Call the destructors of all the OnCommit functors before undoing the transactional memory and
-    // calling the OnAbort callbacks. This is important as the callback functions may have captured
-    // variables that are depending on the allocated memory.
-    CommitTasks.Reset();
+	const EMemoryValidationLevel MemoryValidationLevel = ForTheRuntime::GetMemoryValidationLevel();
 
-    Undo();
-	AbortTasks.RemoveEachBackward([&](TTask<void()>& Task)
-    { 
-        Task();
-    });
+	// Call the destructors of all the OnCommit functors before undoing the transactional memory and
+	// calling the OnAbort callbacks. This is important as the callback functions may have captured
+	// variables that are depending on the allocated memory.
+	if (AUTORTFM_LIKELY(MemoryValidationLevel == EMemoryValidationLevel::Disabled))
+	{
+		CommitTasks.Reset();
+	}
+	else
+	{
+		ResetCommitTasksWithValidation();
+	}
 
-    if (IsNested())
-    {
+	// Revert all memory in the write-log.
+	Undo();
+
+	// Call each of the on-abort handlers.
+	if (AUTORTFM_LIKELY(MemoryValidationLevel == EMemoryValidationLevel::Disabled))
+	{
+		AbortTasks.RemoveEachBackward([&](TTask<void()>& Task)
+		{ 
+			Task();
+		});
+	}
+	else
+	{
+		CallAbortTasksWithValidation();
+	}
+
+	if (IsNested())
+	{
 		AUTORTFM_ASSERT(Parent);
-    }
-    else
-    {
+	}
+	else
+	{
 		AUTORTFM_ASSERT(Context->IsAborting());
-    }
+	}
+}
+
+
+void FTransaction::ResetCommitTasksWithValidation()
+{
+	FOpenHashThrottler& OpenHashThrottler = Context->GetOpenHashThrottler();
+	const bool bThrottlingEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationThrottlingEnabled();
+	std::optional<FWriteHash> OldHash;
+	CommitTasks.RemoveEachBackward([&](TTask<void()>& Task)
+	{
+		void* const FunctionAddress = Task.FunctionAddress();
+
+		const bool bShouldHash = !bThrottlingEnabled || OpenHashThrottler.ShouldHashFor(FunctionAddress);
+		if (bShouldHash && !OldHash)
+		{
+			OldHash = CalculateNestedWriteHash(FunctionAddress);
+		}
+
+		Task.Reset();
+
+		if (bShouldHash)
+		{
+			const FWriteHash NewHash = CalculateNestedWriteHash(FunctionAddress);
+			if (OldHash != NewHash)
+			{
+				OnValidatorWriteHashMismatch(ForTheRuntime::GetMemoryValidationLevel(), 
+					"Memory modified in a transaction was also modified in the destructor of the on-commit handler: %s\n"
+					"This may lead to memory corruption if the transaction is aborted.",
+					GetFunctionDescription(FunctionAddress).c_str());
+				OldHash = NewHash;
+			}
+		}
+		else
+		{
+			// Task was reset without validation, so invalidate the snapshot hash.
+			OldHash = std::nullopt;
+		}
+	});
+}
+
+void FTransaction::CallAbortTasksWithValidation()
+{
+	FOpenHashThrottler& OpenHashThrottler = Context->GetOpenHashThrottler();
+	const bool bThrottlingEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationThrottlingEnabled();
+	std::optional<FWriteHash> OldHash;
+	auto MaybeValidate = [&](void* FunctionAddress, const char* Message, auto&& Fn)
+	{
+		const bool bShouldHash = !bThrottlingEnabled || OpenHashThrottler.ShouldHashFor(FunctionAddress);
+		if (bShouldHash && !OldHash)
+		{
+			OldHash = CalculateNestedWriteHash(FunctionAddress);
+		}
+		
+		Fn();
+
+		if (bShouldHash)
+		{
+			const FWriteHash NewHash = CalculateNestedWriteHash(FunctionAddress);
+			if (OldHash != NewHash)
+			{
+				OnValidatorWriteHashMismatch(ForTheRuntime::GetMemoryValidationLevel(), Message,
+					GetFunctionDescription(FunctionAddress).c_str());
+				OldHash = NewHash;
+			}
+		}
+		else
+		{
+			// Fn() was run without validation, so invalidate the snapshot hash.
+			OldHash = std::nullopt;
+		}
+	};
+
+	AbortTasks.RemoveEachBackward([&](TTask<void()>& Task)
+	{
+		void* const FunctionAddress = Task.FunctionAddress();
+
+		MaybeValidate(FunctionAddress,
+			"Memory modified in a transaction was also modified in the on-abort handler: %s\n"
+			"This may lead to memory corruption.",
+			[&]{ Task(); });
+
+		MaybeValidate(FunctionAddress,
+			"Memory modified in a transaction was also modified in the destructor of the on-abort handler: %s\n"
+			"This may lead to memory corruption if the transaction is aborted.",
+			[&]{ Task.Reset(); });
+	});
 }
 
 void FTransaction::AbortAndThrow()
@@ -441,7 +548,7 @@ void FTransaction::DebugBreakIfMemoryValidationFails()
 	if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
 	{
 		FWriteHash OldHash = RecordedWriteHash;
-		FWriteHash NewHash = CalculateNestedWriteHash();
+		FWriteHash NewHash = CalculateNestedWriteHash(CurrentOpenReturnAddress);
 		if (OldHash != NewHash)
 		{
 			AUTORTFM_WARN("DebugBreakIfInvalidMemoryHash() detected a change in hash");
@@ -453,53 +560,64 @@ void FTransaction::DebugBreakIfMemoryValidationFails()
 void FTransaction::RecordWriteHash()
 {
 	NumWriteLogsHashed = WriteLog.Num();
-	RecordedWriteHash = CalculateNestedWriteHash();
-	Context->GetOpenHashThrottler().Update();
+	RecordedWriteHash = CalculateNestedWriteHash(CurrentOpenReturnAddress);
 }
 
 void FTransaction::ValidateWriteHash() const
 {
-	FWriteHash OldHash = RecordedWriteHash;
-	FWriteHash NewHash = CalculateNestedWriteHash();
-	Context->GetOpenHashThrottler().Update();
+	const FWriteHash OldHash = RecordedWriteHash;
+	const FWriteHash NewHash = CalculateNestedWriteHash(CurrentOpenReturnAddress);
 
-	static constexpr const char Message[] =
-		"Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). "
-		"This may lead to memory corruption if the transaction is aborted.";
-	if (AUTORTFM_UNLIKELY(OldHash != NewHash))
+	if (OldHash != NewHash)
 	{
-		if (CurrentMemoryValidationLevel == EMemoryValidationLevel::Warn)
-		{
-			AUTORTFM_WARN(Message);
-		}
-		else
-		{
-			if (!ForTheRuntime::GetEnsureOnInternalAbort())
-			{
-				AUTORTFM_FATAL(Message);
-			}
-			else
-			{
-				AUTORTFM_ENSURE_MSG(OldHash == NewHash, Message);
-			}
-		}
+		OnValidatorWriteHashMismatch(CurrentMemoryValidationLevel,
+			"Memory modified in a transaction was also modified in an call to AutoRTFM::Open().\n"
+			"This may lead to memory corruption if the transaction is aborted.");
 	}
 }
 
-FTransaction::FWriteHash FTransaction::CalculateNestedWriteHash() const
+void FTransaction::OnValidatorWriteHashMismatch(EMemoryValidationLevel MemoryValidationLevel, const char* Message, ...) const
 {
-	return CalculateNestedWriteHashWithLimit(NumWriteLogsHashed, CurrentOpenReturnAddress);
+	va_list Args;
+	va_start(Args, Message);
+	switch (MemoryValidationLevel)
+	{
+		case EMemoryValidationLevel::Default:
+		case EMemoryValidationLevel::Disabled:
+			break;
+		case EMemoryValidationLevel::Warn:
+			AUTORTFM_WARN_V(Message, Args);
+			break;
+		case EMemoryValidationLevel::Error:
+			if (!ForTheRuntime::GetEnsureOnInternalAbort())
+			{
+				AUTORTFM_FATAL_V(Message, Args);
+			}
+			else
+			{
+				AUTORTFM_ENSURE_MSG_V(false, Message, Args);
+			}
+			break;
+	}
+	va_end(Args);
 }
 
-FTransaction::FWriteHash FTransaction::CalculateNestedWriteHashWithLimit(size_t NumWriteEntries, const void *OpenReturnAddress) const
+FTransaction::FWriteHash FTransaction::CalculateNestedWriteHash(const void *FunctionAddress) const
+{
+	const FWriteHash Hash = CalculateNestedWriteHashWithLimit(NumWriteLogsHashed, FunctionAddress);
+	Context->GetOpenHashThrottler().Update();
+	return Hash;
+}
+
+FTransaction::FWriteHash FTransaction::CalculateNestedWriteHashWithLimit(size_t NumWriteEntries, const void *FunctionAddress) const
 {
 	FWriteHash Hash = 0;
 	if (nullptr != Parent)
 	{
-		Hash = 31 * Parent->CalculateNestedWriteHashWithLimit(Parent->WriteLog.Num(), OpenReturnAddress);
+		Hash = 31 * Parent->CalculateNestedWriteHashWithLimit(Parent->WriteLog.Num(), FunctionAddress);
 	}
 	{
-		FOpenHashThrottler::FHashScope Profile(Context->GetOpenHashThrottler(), OpenReturnAddress, WriteLog);
+		FOpenHashThrottler::FHashScope Profile(Context->GetOpenHashThrottler(), FunctionAddress, WriteLog);
 		Hash ^= WriteLog.Hash(NumWriteEntries);
 	}
 	return Hash;

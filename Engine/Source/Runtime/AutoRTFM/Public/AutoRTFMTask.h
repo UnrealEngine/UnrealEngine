@@ -234,6 +234,12 @@ public:
 		return PayloadMethods != nullptr;
 	}
 
+	// Returns the address of the functor.
+	void* FunctionAddress() const
+	{
+		return reinterpret_cast<void*>(PayloadMethods->Call);
+	}
+
 private:
 	// mutable as the functor might be mutable.
 	alignas(InlineDataAlignment) mutable FPayload Payload;

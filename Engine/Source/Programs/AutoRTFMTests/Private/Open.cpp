@@ -442,8 +442,7 @@ TEST_CASE("Open.Collision")
             AutoRTFM::Open([&] { I = 24; });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, Transact(Open(Assign)))")
@@ -457,8 +456,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, Transact(Transact(Open(Assign))))")
@@ -478,8 +476,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Assign, Transact(Open(Assign))))")
@@ -499,8 +496,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Assign, Open(Assign, Transact())))")
@@ -515,8 +511,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Assign, Open(Transact(), Assign)))")
@@ -531,8 +526,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, CallOpen(Assign))")
@@ -543,8 +537,7 @@ TEST_CASE("Open.Collision")
             AssignIntPointer(&I, 24);
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, Transact(CallOpen(Assign)))")
@@ -558,8 +551,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, OpenNoValidation(Assign))")
@@ -608,8 +600,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
     
     SECTION("Transact(Assign, Open(Assign, Close(OpenNoValidation())))")
@@ -627,8 +618,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Open(RecordOpenWrite()), Open(Assign))")
@@ -646,8 +636,7 @@ TEST_CASE("Open.Collision")
         });
 
         REQUIRE(I == 42);
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign))")
@@ -668,8 +657,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Open(RecordOpenWriteNoMemoryValidation())), Open(RecordOpenWrite()), Open(Assign))")
@@ -693,8 +681,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign)) <large>")
@@ -716,7 +703,6 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 }

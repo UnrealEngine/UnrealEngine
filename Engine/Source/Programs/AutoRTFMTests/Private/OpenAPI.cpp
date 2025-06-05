@@ -41,8 +41,7 @@ TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 	REQUIRE(ValueB == 20);
 	REQUIRE(ValueC == 0);
 
-	REQUIRE_THAT(WarningContext.GetWarnings(),
-		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+	REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 }
 
 TEST_CASE("OpenAPI.CommitScopedFromOpen_Illegal", "[.]")
@@ -731,8 +730,7 @@ TEST_CASE("OpenAPI.Footgun1")
 	REQUIRE(ValueA == 10);
 	REQUIRE(ValueB == 0);
 
-	REQUIRE_THAT(WarningContext.GetWarnings(),
-		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+	REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 }
 
 TEST_CASE("OpenAPI.Footgun2")
@@ -769,8 +767,7 @@ TEST_CASE("OpenAPI.Footgun2")
 	REQUIRE(ValueB == 0);
 	REQUIRE(ValueC == 10);
 
-	REQUIRE_THAT(WarningContext.GetWarnings(),
-		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+	REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 }
 
 #if 0

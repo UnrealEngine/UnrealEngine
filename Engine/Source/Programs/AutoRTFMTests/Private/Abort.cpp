@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM.h"
 #include "AutoRTFMTesting.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
@@ -1007,5 +1008,74 @@ TEST_CASE("Abort.PushOnAbortOrdering")
 
 			AutoRTFM::AbortTransaction();
 		});
+	}
+}
+
+TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
+{
+	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	int Memory = 0;
+	
+	SECTION("Task")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			Memory = 10;
+			AutoRTFM::Testing::Abort([&]
+			{
+				AutoRTFM::OnAbort([&]
+				{
+					Memory = 20;
+				});
+				AutoRTFM::AbortTransaction();
+			});
+		});
+
+		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerWarning));
+	}
+
+	SECTION("Destructor")
+	{
+		struct IncrementOnDtor
+		{
+			~IncrementOnDtor() { (*Ptr)++; }
+			int* const Ptr;
+		};
+		
+		SECTION("OnAbort")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Memory = 10;
+				AutoRTFM::Testing::Abort([&]
+				{
+					AutoRTFM::OnAbort([Dtor = IncrementOnDtor{&Memory}]
+					{
+					});
+					AutoRTFM::AbortTransaction();
+				});
+			});
+
+			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerDtorWarning));
+		}
+
+		SECTION("OnCommit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Memory = 10;
+				AutoRTFM::Testing::Abort([&]
+				{
+					AutoRTFM::OnCommit([Dtor = IncrementOnDtor{&Memory}]
+					{
+					});
+					AutoRTFM::AbortTransaction();
+				});
+			});
+
+			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInCommitHandlerDtorWarning));
+		}
 	}
 }

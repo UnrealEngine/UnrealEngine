@@ -162,6 +162,9 @@ private:
 	void CommitNested();
 	bool AttemptToCommitOuterNest();
 
+	void ResetCommitTasksWithValidation();
+	void CallAbortTasksWithValidation();
+
 	// Calculates the hash of all the memory written during the transaction and stores it to
 	// RecordedWriteHash.
 	void RecordWriteHash();
@@ -171,15 +174,19 @@ private:
 	// See CalculateNestedWriteHash().
 	void ValidateWriteHash() const;
 
+	// Warns / errors when a validation hash mismatch is detected.
+	void OnValidatorWriteHashMismatch(EMemoryValidationLevel MemoryValidationLevel, const char* Message, ...) const;
+	
 	// Returns a hash of all the memory written during this transaction and all parent transactions.
 	// Can be used to ensure that no transaction written memory is modified during an open.
-	FWriteHash CalculateNestedWriteHash() const;
+	// FunctionAddress is the address of the function that triggered this hash.
+	FWriteHash CalculateNestedWriteHash(const void *FunctionAddress) const;
 	
 	// Returns a hash of all the memory written during this transaction and all parent transactions.
 	// Can be used to ensure that no transaction written memory is modified during an open.
 	// NumWriteEntries is the number of write entries to hash before stopping.
-	// OpenReturnAddress is the return address for the open that triggered this hash.
-	FWriteHash CalculateNestedWriteHashWithLimit(size_t NumWriteEntries, const void *OpenReturnAddress) const;
+	// FunctionAddress is the address of the function that triggered this hash.
+	FWriteHash CalculateNestedWriteHashWithLimit(size_t NumWriteEntries, const void *FunctionAddress) const;
 
 	void CollectStats() const;
 

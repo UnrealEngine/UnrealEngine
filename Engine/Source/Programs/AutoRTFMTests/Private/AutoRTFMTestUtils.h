@@ -3,8 +3,13 @@
 #pragma once
 
 #include "AutoRTFM.h"
+#include "AutoRTFMDefines.h"
+#include "Containers/StringConv.h"
+#include "HAL/Platform.h"
 #include "Misc/FeedbackContext.h"
 
+#include <algorithm>
+#include <string>
 #include <vector>
 
 namespace AutoRTFMTestUtils
@@ -34,11 +39,12 @@ public:
 	FCaptureWarningContext() : OldContext(GWarn) { GWarn = this; }
 	~FCaptureWarningContext() { GWarn = OldContext; }
 
+	UE_AUTORTFM_ALWAYS_OPEN
 	void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
 	{
 		if (Verbosity == ELogVerbosity::Warning)
 		{
-			Warnings.push_back(V);
+			Warnings.push_back(std::string(StringCast<ANSICHAR>(V).Get()));
 		}
 		else
 		{
@@ -46,11 +52,12 @@ public:
 		}
 	}
 
+	UE_AUTORTFM_ALWAYS_OPEN
 	void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time) override
 	{
 		if (Verbosity == ELogVerbosity::Warning)
 		{
-			Warnings.push_back(V);
+			Warnings.push_back(std::string(StringCast<ANSICHAR>(V).Get()));
 		}
 		else
 		{
@@ -58,9 +65,28 @@ public:
 		}
 	}
 
-	const std::vector<FString>& GetWarnings() const
+	UE_AUTORTFM_ALWAYS_OPEN
+	const std::vector<std::string>& GetWarnings() const
 	{
 		return Warnings;
+	}
+
+	UE_AUTORTFM_ALWAYS_OPEN
+	bool HasWarning(std::string_view Expected) const
+	{
+		return std::any_of(Warnings.begin(), Warnings.end(), [&](std::string_view Warning)
+		{
+			return Warning == Expected;
+		});
+	}
+
+	UE_AUTORTFM_ALWAYS_OPEN
+	bool HasWarningSubstring(std::string_view Substr) const
+	{
+		return std::any_of(Warnings.begin(), Warnings.end(), [&](std::string_view Warning)
+		{
+			return Warning.find(Substr) != std::string::npos;
+		});
 	}
 
 private:
@@ -68,7 +94,7 @@ private:
 	FCaptureWarningContext& operator = (const FCaptureWarningContext&) = delete;
 
 	FFeedbackContext* OldContext = nullptr;
-	std::vector<FString> Warnings;
+	std::vector<std::string> Warnings;
 };
 
 // A helper class that temporarily changes the memory validation level for the lifetime of the
@@ -103,10 +129,19 @@ private:
 		{AutoRTFM::EMemoryValidationLevel::Warn}; \
 	static_assert(true) /* require semicolon */
 
-static constexpr const TCHAR* kMemoryModifiedWarning =
-    TEXT("Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). ")
-    TEXT("This may lead to memory corruption if the transaction is aborted.");
+static constexpr const std::string_view kMemoryModifiedInOpenWarning =
+	"Memory modified in a transaction was also modified in an call to AutoRTFM::Open().\n"
+	"This may lead to memory corruption if the transaction is aborted.";
 
+static constexpr const std::string_view kMemoryModifiedInAbortHandlerWarning =
+	"Memory modified in a transaction was also modified in the on-abort handler:";
+
+static constexpr const std::string_view kMemoryModifiedInAbortHandlerDtorWarning =
+	"Memory modified in a transaction was also modified in the destructor of the on-abort handler:";
+
+static constexpr const std::string_view kMemoryModifiedInCommitHandlerDtorWarning =
+	"Memory modified in a transaction was also modified in the destructor of the on-commit handler:";
+	
 class FScopedEnsureOnInternalAbort final
 {
 public:
