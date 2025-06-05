@@ -76,9 +76,9 @@ if(BUILD_WITH_LIBCXX)
 endif()
 
 if(WIN32)
-	set(TOOL_EXT, ".exe")
+	set(TOOL_EXT ".exe")
 else()
-	set(TOOL_EXT, "")
+	set(TOOL_EXT "")
 endif()
 
 set(CMAKE_C_FLAGS           "${UE_FLAGS} ${UE_FLAGS_C}"   CACHE STRING "C Flags"           FORCE)
