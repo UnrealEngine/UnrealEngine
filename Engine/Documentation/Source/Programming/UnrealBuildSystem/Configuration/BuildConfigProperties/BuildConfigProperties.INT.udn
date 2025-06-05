@@ -147,6 +147,8 @@ $ bDeterministic : Set flags require for deterministic compiling and linking. En
 
 $ bUseVFS : Experimental work in progress: Set flags to use toolchain virtual file system support, to generate consistent pathing in outputs
 
+$ CacheSalt : Salt value to modify cache bucket calculation, can be used to invalidate cached actions outputs
+
 $ bChainPCHs : Whether PCHs should be chained when compiling with clang.
 
 $ bForceIncludePCHHeadersForGenCppFilesWhenPCHIsDisabled : Whether PCH headers should be force included for gen.cpp files when PCH is disabled.
