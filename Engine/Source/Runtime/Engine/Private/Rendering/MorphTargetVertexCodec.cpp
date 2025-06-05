@@ -388,7 +388,7 @@ bool IterativeDecode(
 	}
 	else
 	{
-		InOutNextItemToken = (static_cast<uint64>(DataOffset) << 32ull) | (HeaderIndex << BatchSizeBits) | ElementIndex;
+		InOutNextItemToken = (static_cast<uint64>(DataOffset) << 32) | (static_cast<uint64>(HeaderIndex) << BatchSizeBits) | ElementIndex;
 	}
 	
 	return true;	
