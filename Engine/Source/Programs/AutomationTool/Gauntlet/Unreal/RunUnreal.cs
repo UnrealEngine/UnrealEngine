@@ -167,6 +167,9 @@ namespace Gauntlet
 			// todo, pass this in as a BuildSource and remove the ContextOption params specific to finding builds
 			UnrealBuildSource BuildInfo = (UnrealBuildSource)Activator.CreateInstance(ContextOptions.BuildSourceType, new object[] { ContextOptions.Project, ContextOptions.ProjectPath, UnrealPath, ContextOptions.UsesSharedBuildType, ContextOptions.Build, ContextOptions.SearchPaths });
 
+			// Tag the the job with metadata about the build 
+			Horde.AddJobBuildMetaData(BuildInfo);
+
 			// Setup accounts
 			SetupAccounts();
 

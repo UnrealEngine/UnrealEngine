@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde;
+using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Secrets;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Net.Http;
@@ -70,6 +73,23 @@ namespace AutomationTool
 				throw new AutomationException("Secret '{secretId}' does not contain a value for '{propertyName}'");
 			}
 			return propertyValue;
+		}
+
+		public static async Task AddHordeJobMetadata(JobId id, IEnumerable<string>? jobMetaData = null, Dictionary<string, List<string>>? stepMetaData = null, CancellationToken cancellationToken = default)
+		{
+			IHordeClient hordeClient = ServiceProvider.GetRequiredService<IHordeClient>();
+
+			using HordeHttpClient hordeHttpClient = hordeClient.CreateHttpClient();
+
+			bool bConnected = hordeHttpClient.CheckConnectionAsync(cancellationToken).Result;
+
+			if (!bConnected)
+			{
+				Logger.LogWarning("No connection to the Horde Server when tagging job metadata");
+				return;
+			}
+
+			await hordeHttpClient.PutJobMetadataAsync(id, jobMetaData, stepMetaData, cancellationToken);			
 		}
 	}
 }

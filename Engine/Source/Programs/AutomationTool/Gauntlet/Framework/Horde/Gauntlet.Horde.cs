@@ -2,6 +2,7 @@
 
 using AutomationTool;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -41,6 +42,27 @@ namespace Gauntlet
 			public string name { get; set; }
 			public string placement { get; } = "Summary";
 			public string fileName { get; set; }
+		}
+
+		public static void AddJobBuildMetaData(IBuildSource buildSource)
+		{
+			try
+			{
+				if (!IsHordeJob)
+				{
+					return;
+				}
+
+				if (buildSource != null)
+				{
+					CommandUtils.AddHordeJobMetadata(EpicGames.Horde.Jobs.JobId.Parse(JobId), null, new Dictionary<string, List<string>> { { StepId, new List<string> { $"BuildName=${buildSource.BuildName}?display=true" } } }).Wait();
+				}
+
+			}
+			catch (Exception Ex)
+			{
+				Log.Info("Exception while tagging Horde job with build metadata\n{0}\n", Ex.Message);
+			}
 		}
 
 		public static void GenerateSummary(string ArtifactPath)

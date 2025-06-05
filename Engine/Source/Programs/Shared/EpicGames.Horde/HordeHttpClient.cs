@@ -511,6 +511,20 @@ namespace EpicGames.Horde
 		{
 			return GetAsync<GetJobResponse>(_httpClient, $"api/v1/jobs/{id}", cancellationToken);
 		}
+
+		/// <summary>
+		/// Apply metadata tags to jobs and steps
+		/// </summary>
+		/// <param name="id"></param>
+		/// <param name="jobMetaData"></param>
+		/// <param name="stepMetaData"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public Task PutJobMetadataAsync(JobId id, IEnumerable<string>? jobMetaData = null, Dictionary<string, List<string>>? stepMetaData = null, CancellationToken cancellationToken = default)
+		{
+			return PutAsync(_httpClient, $"api/v1/jobs/{id}/metadata", new PutJobMetadataRequest() {JobMetaData = jobMetaData?.ToList(), StepMetaData = stepMetaData}, cancellationToken);
+		}		
+
 		#endregion
 
 		#region Log
