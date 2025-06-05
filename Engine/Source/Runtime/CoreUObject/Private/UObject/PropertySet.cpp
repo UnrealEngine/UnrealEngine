@@ -1123,15 +1123,16 @@ bool FSetProperty::CanSerializeFromTypeName(UE::FPropertyTypeName Type) const
 
 EPropertyVisitorControlFlow FSetProperty::Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Conmtext*/)> InFunc) const
 {
+	FScriptSetHelper SetHelper(this, Context.Data.PropertyData);
+
 	// Indicate in the path that this property contains inner properties
-	Context.Path.Top().bContainsInnerProperties = true;
+	Context.Path.Top().bContainsInnerProperties = SetHelper.Num() > 0;
 
 	EPropertyVisitorControlFlow RetVal = Super::Visit(Context, InFunc);
 
 	if (RetVal == EPropertyVisitorControlFlow::StepInto)
 	{
 		checkf(ElementProp, TEXT("Expecting a valid inner property type"));
-		FScriptSetHelper SetHelper(this, Context.Data.PropertyData);
 
 		FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(ElementProp));
 		for (FScriptSetHelper::FIterator It(SetHelper); It; ++It)

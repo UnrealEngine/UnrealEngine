@@ -1426,19 +1426,20 @@ bool FArrayProperty::CanSerializeFromTypeName(UE::FPropertyTypeName Type) const
 
 EPropertyVisitorControlFlow FArrayProperty::Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Conmtext*/)> InFunc) const
 {
+	FScriptArrayHelper ArrayHelper(this, Context.Data.PropertyData);
+	const int32 ArrayNum = ArrayHelper.Num();
+
 	// Indicate in the path that this property contains inner properties
-	Context.Path.Top().bContainsInnerProperties = true;
+	Context.Path.Top().bContainsInnerProperties = ArrayNum > 0;
 
 	EPropertyVisitorControlFlow RetVal = Super::Visit(Context, InFunc);
 
 	if (RetVal == EPropertyVisitorControlFlow::StepInto)
 	{
 		checkf(Inner, TEXT("Expecting a valid inner property type"));
-		FScriptArrayHelper ArrayHelper(this, Context.Data.PropertyData);
 
 		FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(Inner));
 
-		const int32 ArrayNum = ArrayHelper.Num();
 		for (int32 ContainerIndex = 0; ContainerIndex < ArrayNum; ContainerIndex++)
 		{
 			Context.Path.Top().SetIndex(ContainerIndex, EPropertyVisitorInfoType::ContainerIndex);
