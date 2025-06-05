@@ -328,6 +328,7 @@ namespace HordeServer.Streams
 			response.AgentId = jobStepRef.AgentId?.ToString();
 			response.Outcome = jobStepRef.Outcome;
 			response.IssueIds = jobStepRef.IssueIds?.Select(id => id).ToList();
+			response.JobStartTime = jobStepRef.JobStartTimeUtc;
 			response.StartTime = jobStepRef.StartTimeUtc;
 			response.FinishTime = jobStepRef.FinishTimeUtc;
 			response.Metadata = jobStepRef.Metadata?.ToList();

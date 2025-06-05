@@ -1551,6 +1551,11 @@ namespace EpicGames.Horde.Jobs
 		public List<string>? Metadata { get; set; }
 
 		/// <summary>
+		/// Time at which the job started
+		/// </summary>
+		public DateTimeOffset JobStartTime { get; set; }
+
+		/// <summary>
 		/// Time at which the step started.
 		/// </summary>
 		public DateTimeOffset StartTime { get; set; }

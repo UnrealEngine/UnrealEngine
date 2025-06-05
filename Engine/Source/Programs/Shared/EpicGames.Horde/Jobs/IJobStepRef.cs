@@ -103,6 +103,11 @@ namespace HordeServer.Jobs
 		public float BatchInitTime { get; }
 
 		/// <summary>
+		/// Time at which the job started
+		/// </summary>
+		public DateTime JobStartTimeUtc { get; }
+
+		/// <summary>
 		/// Time at which the step started.
 		/// </summary>
 		public DateTime StartTimeUtc { get; }
