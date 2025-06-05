@@ -19,9 +19,12 @@ TDelegate<TOptional<TTuple<FName, FRemoteWorkPriority, bool, TFunction<void(void
 
 TMulticastDelegate<void(FRemoteTransactionId, FName)> OnTransactionQueuedDelegate;
 TMulticastDelegate<void(FRemoteTransactionId, FName)> OnTransactionStartingDelegate;
-TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionCompletedDelegate;
-TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionAbortedDelegate;
+TMulticastDelegate<void(FRemoteTransactionId, uint32)> OnTransactionCompletedDelegate;
+TMulticastDelegate<void(FRemoteTransactionId, uint32, const FString&)> OnTransactionAbortedDelegate;
 TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionReleasedDelegate;
+
+TDelegate<void(FName /*Text*/)> OnRegionBeginDelegate;
+TDelegate<void(const FString& /*Text*/)> OnRegionEndDelegate;
 }
 
 enum class ERemoteExecutorAbortReason : uint8
@@ -505,7 +508,7 @@ public:
 					{
 						bWorkTransactionAborted = true;
 
-						UE::RemoteExecutor::OnTransactionAbortedDelegate.Broadcast(RequestId);
+						UE::RemoteExecutor::OnTransactionAbortedDelegate.Broadcast(RequestId, ExecutingWork->ExecutionAttempts, AbortReasonDescription);
 
 						if (AbortReason == ERemoteExecutorAbortReason::RequiresDependencies) // -V547
 						{
@@ -538,7 +541,7 @@ public:
 							LocalIterationNumber,
 							*ExecutingWork->RequestId.ToString(),
 							ExecutingWork->ExecutionAttempts);
-						UE::RemoteExecutor::OnTransactionCompletedDelegate.Broadcast(RequestId);
+						UE::RemoteExecutor::OnTransactionCompletedDelegate.Broadcast(RequestId, ExecutingWork->ExecutionAttempts);
 
 						bWorkComplete = true;
 					}

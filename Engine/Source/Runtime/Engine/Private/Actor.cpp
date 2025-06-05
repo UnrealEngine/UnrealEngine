@@ -374,6 +374,14 @@ void FActorTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, 
 			FScopeCycleCounterUObject ActorScope(Target);
 			Target->TickActor(DeltaTime*Target->CustomTimeDilation, TickType, *this);
 		}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		UE_AUTORTFM_OPEN
+		{
+			CachedDiagnosticContext = DiagnosticContext(true);
+			CachedDiagnosticMessage = DiagnosticMessage();
+		};
+#endif
 	}
 }
 

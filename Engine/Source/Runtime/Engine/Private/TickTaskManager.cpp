@@ -338,8 +338,7 @@ public:
 
 			if (Target->bRunTransactionally)
 			{
-				static FName TransactionalWorkName(TEXT("FTickFunction"));
-				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, ExecuteTickWork);
+				UE::RemoteExecutor::ExecuteTransactional(Target->CachedDiagnosticContext, ExecuteTickWork);
 			}
 			else
 			{
@@ -430,8 +429,7 @@ public:
 
 				if (Target->bRunTransactionally)
 				{
-					static FName TransactionalWorkName(TEXT("FTickFunction"));
-					UE::RemoteExecutor::EnqueueTransactional(TransactionalWorkName, ExecuteTickWork);
+					UE::RemoteExecutor::EnqueueTransactional(Target->CachedDiagnosticContext, ExecuteTickWork);
 				}
 				else
 				{

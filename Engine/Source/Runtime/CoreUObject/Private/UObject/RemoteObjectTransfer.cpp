@@ -182,6 +182,11 @@ public:
 
 				if (!bObjectLocked)
 				{
+					FString ObjectName = Object->GetName();
+
+					static FName SendObjectRegionName(TEXT("ObjectTransferQueue_SendObject"));
+					UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(SendObjectRegionName);
+
 					// send the object
 					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TickObjectMigrations sending obj %s to %s %s"),
 						*HighestPriorityRequest->ObjectId.ToString(),
@@ -269,7 +274,9 @@ public:
 							}
 						}
 					}
-					
+
+					UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1}"), {*RootObject->GetName(), *CanonicalRootObjectId.ToString()}));
+
 					// all done, delete all requests for this object
 					PendingObjectMigrationRequests.RemoveAt(MigrationRequestsIndex, EAllowShrinking::No);
 					// do not increment MigrationRequestsIndex
@@ -792,6 +799,15 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 	using namespace UE::RemoteObject::Serialization;
 	using namespace UE::RemoteObject::Private;
 
+	uint32 ByteSize = 0;
+	for (const FRemoteObjectBytes& Chunk : ObjectData.Bytes)
+	{
+		ByteSize += Chunk.Bytes.Num();
+	}
+
+	static FName GetObjectRegionName(TEXT("ObjectTransferQueue_RecvObject"));
+	UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(GetObjectRegionName);
+
 	check(!AutoRTFM::IsClosed());
 
 	// Notify that object data has been migrated from a remote server
@@ -907,6 +923,8 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 			}
 		}
 	}
+
+	UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1} ({2} bytes)"), {*ReceivedObjects[0]->GetName(), *RootObjectRemoteId.ToString(), ByteSize}));
 
 	return ReceivedObjects[RequestedObjectIndex];
 } 

@@ -1593,6 +1593,14 @@ void FActorComponentTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick T
 	{
 		Target->TickComponent(DilatedTime, TickType, this);
 	});
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_AUTORTFM_OPEN
+	{
+		CachedDiagnosticContext = DiagnosticContext(true);
+		CachedDiagnosticMessage = DiagnosticMessage();
+	};
+#endif
 }
 
 FString FActorComponentTickFunction::DiagnosticMessage()

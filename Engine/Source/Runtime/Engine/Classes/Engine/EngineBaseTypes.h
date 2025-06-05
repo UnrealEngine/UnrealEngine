@@ -480,6 +480,11 @@ public:
 	 **/
 	virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) PURE_VIRTUAL(,);
 	
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FName CachedDiagnosticContext;
+	FString CachedDiagnosticMessage;
+#endif
+
 	/** Abstract function to describe this tick. Used to print messages about illegal cycles in the dependency graph **/
 	virtual FString DiagnosticMessage() PURE_VIRTUAL(, return TEXT("DiagnosticMessage() not implemented"););
 	
