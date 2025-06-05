@@ -3,6 +3,7 @@
 #include "Synchronization/LatencyQueue/DisplayClusterFrameQueueItem.h"
 
 #include "DisplayClusterConfigurationTypes.h"
+#include "DisplayClusterMediaHelpers.h"
 #include "DisplayClusterMediaLog.h"
 #include "DisplayClusterRootActor.h"
 
@@ -63,7 +64,22 @@ void FDisplayClusterFrameQueueItem::LoadView(FRHICommandListImmediate& RHICmdLis
 	const FDisplayClusterFrameQueueItemView* const View = Views.Find(ViewportId);
 	if (View && View->Texture.IsValid())
 	{
-		RHICmdList.CopyTexture(View->Texture.GetReference(), Texture, FRHICopyTextureInfo());
+		if (View->Texture->GetDesc().Extent != Texture->GetDesc().Extent 
+			||	View->Texture->GetFormat() != Texture->GetFormat())
+		{
+			DisplayClusterMediaHelpers::ResampleTexture_RenderThread
+			(
+				RHICmdList,
+				View->Texture.GetReference(),
+				Texture,
+				{ FIntPoint::ZeroValue, View->Texture->GetDesc().Extent },
+				{ FIntPoint::ZeroValue, Texture->GetDesc().Extent }
+			);
+		}
+		else
+		{
+			RHICmdList.CopyTexture(View->Texture.GetReference(), Texture, FRHICopyTextureInfo());
+		}
 	}
 }
 

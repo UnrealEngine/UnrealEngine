@@ -116,7 +116,7 @@ void FDisplayClusterFrameQueue::HandleProcessLatency_RenderThread(FRHICommandLis
 						{
 							// Get viewport texture
 							TArray<FRHITexture*> Textures;
-							ViewportProxyIt->GetResources_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource, Textures);
+							ViewportProxyIt->GetResources_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetEntireRectResource, Textures);
 
 							// Save current, and replace with an older
 							if (Textures.Num() > 0)
