@@ -144,11 +144,11 @@ std::vector<std::vector<int>> JointRig2<T>::GetJointsPerHierarchyLevel() const
 
 template <class T>
 void JointRig2<T>::SetSkinningWeights(const std::string& geometryName,
-                                      const std::map<std::string, InfluenceWeights<T>>& jointSkinningWeights,
-                                      int numVertices,
-                                      bool normalizeWeights,
-                                      bool allowNegativeWeights,
-                                      ErrorInfo* errorInfo)
+    const std::map<std::string, InfluenceWeights<T>>& jointSkinningWeights,
+    int numVertices,
+    bool normalizeWeights,
+    bool allowNegativeWeights,
+    ErrorInfo* errorInfo)
 {
     if (errorInfo)
     {
@@ -190,16 +190,13 @@ void JointRig2<T>::SetSkinningWeights(const std::string& geometryName,
             {
                 negativeWeightsVertices.insert(influenceWeights.indices[k]);
             }
-            totalVertexInfluence[influenceWeights.indices[k]] += allowNegativeWeights ? influenceWeights.weights[k] : std::max(T(
-                                                                                                                                   0),
-                                                                                                                               influenceWeights.weights[
-                                                                                                                                   k]);
+            totalVertexInfluence[influenceWeights.indices[k]] += allowNegativeWeights ? influenceWeights.weights[k] : std::max(T(0), influenceWeights.weights[k]);
         }
     }
 
     int numVerticesNotFullyInfluenced = 0;
     std::vector<int> verticesToConnectToRoot;
-	const T totalVertInfluenceTolerance = T(2e-3);
+    const T totalVertInfluenceTolerance = T(2e-3);
     for (int vID = 0; vID < static_cast<int>(totalVertexInfluence.size()); ++vID)
     {
         if (totalVertexInfluence[vID] == T(0))
@@ -211,7 +208,8 @@ void JointRig2<T>::SetSkinningWeights(const std::string& geometryName,
         {
             LOG_WARNING("Vertex {} is not fully influenced, total weight is {}.", vID, totalVertexInfluence[vID]);
             numVerticesNotFullyInfluenced++;
-            if (errorInfo) errorInfo->unnormalizedVertices.push_back(vID);
+            if (errorInfo)
+                errorInfo->unnormalizedVertices.push_back(vID);
         }
     }
     if (negativeWeightsVertices.size() > 0)
@@ -221,9 +219,9 @@ void JointRig2<T>::SetSkinningWeights(const std::string& geometryName,
     if (numVerticesNotFullyInfluenced > 0)
     {
         LOG_WARNING("Geometry \"{}\" has {} out of {} vertices where the total weights of all joints do not add up to 1.0",
-                    geometryName,
-                    numVerticesNotFullyInfluenced,
-                    numVertices);
+            geometryName,
+            numVerticesNotFullyInfluenced,
+            numVertices);
     }
     if (verticesToConnectToRoot.size() > 0)
     {
@@ -293,8 +291,10 @@ Eigen::VectorX<T> JointRig2<T>::GetSkinningWeights(const std::string& jointName,
     if (includingChildren)
     {
         Eigen::VectorX<T> weights = Eigen::VectorX<T>::Zero(skinningWeights.rows());
-        for (int i = 0; i < NumJoints(); ++i) {
-            if (i == jointIndex || IsChildOf(GetJointNames()[i], jointName)) {
+        for (int i = 0; i < NumJoints(); ++i)
+        {
+            if (i == jointIndex || IsChildOf(GetJointNames()[i], jointName))
+            {
                 weights += skinningWeights.col(i);
             }
         }

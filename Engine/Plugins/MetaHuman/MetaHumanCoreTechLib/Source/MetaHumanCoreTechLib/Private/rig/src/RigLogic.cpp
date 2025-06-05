@@ -296,7 +296,7 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
     }
     if ((m->numJoints > 0) && (m->totalControlCount != reader->getJointColumnCount()))
     {
-        if (reader->getJointColumnCount() == (m->rawControlCount + m->psdControlCount + m->mlControlCount +  m->rbfPoseControlCount))
+        if (reader->getJointColumnCount() == (m->rawControlCount + m->psdControlCount + m->mlControlCount + m->rbfPoseControlCount))
         {
             // ml rigs may only map to blendshapes and hence the joint column count matches the raw control and psd control count
         }

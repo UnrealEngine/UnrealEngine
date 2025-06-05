@@ -39,11 +39,12 @@ bool BodyLogic<T>::Init(const dna::Reader* reader)
 
     const int guiControlCount = reader->getGUIControlCount();
 
-         // this only works as our quaternion raw controls for rbf are at the end
+    // this only works as our quaternion raw controls for rbf are at the end
     std::uint16_t indexOfFirstQuaternionRawControl = reader->getRawControlCount();
-    for(std::uint16_t si = 0u; si < reader->getRBFSolverCount(); ++si)
+    for (std::uint16_t si = 0u; si < reader->getRBFSolverCount(); ++si)
     {
-        for (const auto ri : reader->getRBFSolverRawControlIndices(si)) {
+        for (const auto ri : reader->getRBFSolverRawControlIndices(si))
+        {
             indexOfFirstQuaternionRawControl = std::min(indexOfFirstQuaternionRawControl, ri);
         }
     }
@@ -51,22 +52,23 @@ bool BodyLogic<T>::Init(const dna::Reader* reader)
     const int rawControlCount = indexOfFirstQuaternionRawControl;
     const int psdControlCount = reader->getPSDCount();
     const std::uint16_t rbfPoseControlsOffset = static_cast<std::uint16_t>(
-        reader->getRawControlCount() +
-        reader->getPSDCount() +
-        reader->getMLControlCount());
+        reader->getRawControlCount() + reader->getPSDCount() + reader->getMLControlCount());
 
     // bodies should not have psd controls
-    if (psdControlCount > 0) {
+    if (psdControlCount > 0)
+    {
         CARBON_CRITICAL("body models should not have psd controls");
     }
 
     guiControlNames.clear();
-    for (int i = 0; i < guiControlCount; ++i) {
+    for (int i = 0; i < guiControlCount; ++i)
+    {
         guiControlNames.push_back(reader->getGUIControlName(std::uint16_t(i)).c_str());
     }
 
     rawControlNames.clear();
-    for (int i = 0; i < rawControlCount; ++i) {
+    for (int i = 0; i < rawControlCount; ++i)
+    {
         rawControlNames.push_back(reader->getRawControlName(std::uint16_t(i)).c_str());
     }
 
@@ -77,18 +79,22 @@ bool BodyLogic<T>::Init(const dna::Reader* reader)
     guiControlRanges.row(0).setConstant(1e6f);
     guiControlRanges.row(1).setConstant(-1e6f);
 
-    for (int i = 0; i < numGuiToRawAssignments; i++) {
+    for (int i = 0; i < numGuiToRawAssignments; i++)
+    {
         const int inputIndex = reader->getGUIToRawInputIndices()[i];
         const int outputIndex = reader->getGUIToRawOutputIndices()[i];
-        if (inputIndex < 0 || inputIndex >= guiControlCount) {
+        if (inputIndex < 0 || inputIndex >= guiControlCount)
+        {
             CARBON_CRITICAL("gui control input index is invalid");
         }
-        if (outputIndex < 0 || outputIndex >= rawControlCount) {
+        if (outputIndex < 0 || outputIndex >= rawControlCount)
+        {
             CARBON_CRITICAL("gui control output index is invalid");
         }
         T from = reader->getGUIToRawFromValues()[i];
         T to = reader->getGUIToRawToValues()[i];
-        if (from > to) std::swap(from, to);
+        if (from > to)
+            std::swap(from, to);
         guiToRawMapping[i].inputIndex = inputIndex;
         guiToRawMapping[i].outputIndex = outputIndex;
         guiToRawMapping[i].from = from;
@@ -104,39 +110,47 @@ bool BodyLogic<T>::Init(const dna::Reader* reader)
 
     // setup joints
     const int numJoints = reader->getJointCount();
-    if (reader->getJointCount() * 9 != reader->getJointRowCount()) {
+    if (reader->getJointCount() * 9 != reader->getJointRowCount())
+    {
         CARBON_CRITICAL("number of joints and joint rows not matching");
     }
 
-    //if (numJoints > 0 && rawControlCount != reader->getJointColumnCount()) {
-    //    CARBON_CRITICAL("number of total controls and joint columns not matching");
-    //}
+    // if (numJoints > 0 && rawControlCount != reader->getJointColumnCount()) {
+    //     CARBON_CRITICAL("number of total controls and joint columns not matching");
+    // }
 
     jointMatrix.resize(numLODs);
     rbfJointMatrix.resize(numLODs);
-    for (int lod = 0; lod < numLODs; lod++) {
+    for (int lod = 0; lod < numLODs; lod++)
+    {
         std::vector<Eigen::Triplet<T>> jointMatrixTriplets;
         std::vector<Eigen::Triplet<T>> rbfJointMatrixTriplets;
-        for (std::uint16_t i = 0; i < reader->getJointGroupCount(); i++) {
+        for (std::uint16_t i = 0; i < reader->getJointGroupCount(); i++)
+        {
             rl4::ConstArrayView<std::uint16_t> rowsPerLOD = reader->getJointGroupLODs(i);
             rl4::ConstArrayView<std::uint16_t> jointGroupInputIndices = reader->getJointGroupInputIndices(i);
             rl4::ConstArrayView<std::uint16_t> jointGroupOutputIndices = reader->getJointGroupOutputIndices(i);
             rl4::ConstArrayView<float> jointGroupValues = reader->getJointGroupValues(i);
-            for (int j = 0; j < rowsPerLOD[lod]; j++) {
+            for (int j = 0; j < rowsPerLOD[lod]; j++)
+            {
                 std::uint16_t jointIndexAndDof = jointGroupOutputIndices[j];
                 // const std::uint16_t jointIndex = jointIndexAndDof / 9;
                 const std::uint16_t dof = jointIndexAndDof % 9;
                 constexpr T deg2rad = T(CARBON_PI / 180.0);
                 const T scaling = (dof >= 3 && dof < 6) ? deg2rad : T(1);
-                for (int k = 0; k < int(jointGroupInputIndices.size()); k++) {
+                for (int k = 0; k < int(jointGroupInputIndices.size()); k++)
+                {
                     const int& parameterIndex = jointGroupInputIndices[k];
                     const int valueIndex = j * int(jointGroupInputIndices.size()) + k;
                     const T value = scaling * T(jointGroupValues[valueIndex]);
-                    if (fabs(value) > 1e-20) {
-                        if (parameterIndex < rbfPoseControlsOffset) {
+                    if (fabs(value) > 1e-20)
+                    {
+                        if (parameterIndex < rbfPoseControlsOffset)
+                        {
                             jointMatrixTriplets.push_back(Eigen::Triplet<T>(jointIndexAndDof, parameterIndex, value));
                         }
-                        else {
+                        else
+                        {
                             rbfJointMatrixTriplets.push_back(Eigen::Triplet<T>(jointIndexAndDof, parameterIndex - rbfPoseControlsOffset, value));
                         }
                     }
@@ -154,7 +168,8 @@ bool BodyLogic<T>::Init(const dna::Reader* reader)
 }
 
 template <class T>
-void BodyLogic<T>::SetNumLODs(const int l) {
+void BodyLogic<T>::SetNumLODs(const int l)
+{
     numLODs = l;
     jointMatrix.resize(l);
     rbfJointMatrix.resize(l);
@@ -162,16 +177,18 @@ void BodyLogic<T>::SetNumLODs(const int l) {
 
 
 template <class T>
-void BodyLogic<T>::SortGuiControlMapping() {
+void BodyLogic<T>::SortGuiControlMapping()
+{
     std::vector<int> order(guiToRawMapping.size());
     std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&](int a, int b) {
+    std::sort(order.begin(), order.end(), [&](int a, int b)
+        {
         if (guiToRawMapping[a].outputIndex < guiToRawMapping[b].outputIndex) return true;
         if (guiToRawMapping[a].outputIndex > guiToRawMapping[b].outputIndex) return false;
-        return (guiToRawMapping[a].inputIndex < guiToRawMapping[b].inputIndex);
-        });
+        return (guiToRawMapping[a].inputIndex < guiToRawMapping[b].inputIndex); });
     std::vector<GuiToRawInfo> newGuiToRawMapping = guiToRawMapping;
-    for (size_t i = 0; i < order.size(); ++i) {
+    for (size_t i = 0; i < order.size(); ++i)
+    {
         newGuiToRawMapping[i] = guiToRawMapping[order[i]];
     }
     guiToRawMapping = newGuiToRawMapping;
@@ -180,7 +197,8 @@ void BodyLogic<T>::SortGuiControlMapping() {
 template <class T>
 DiffData<T> BodyLogic<T>::EvaluateRawControls(const DiffData<T>& guiControls) const
 {
-    if (guiControls.Size() != NumGUIControls()) {
+    if (guiControls.Size() != NumGUIControls())
+    {
         CARBON_CRITICAL("BodyLogic::EvaluateRawControls(): guiControls control count incorrect: {} instead of {}", guiControls.Size(), NumGUIControls());
     }
 
@@ -188,7 +206,8 @@ DiffData<T> BodyLogic<T>::EvaluateRawControls(const DiffData<T>& guiControls) co
 
     // evaluate GUI controls
     const int numGuiToRawMappings = int(guiToRawMapping.size());
-    for (int i = 0; i < numGuiToRawMappings; i++) {
+    for (int i = 0; i < numGuiToRawMappings; i++)
+    {
         const int inputIndex = guiToRawMapping[i].inputIndex;
         const int outputIndex = guiToRawMapping[i].outputIndex;
         // const T from = guiToRawMapping[i].from;
@@ -202,12 +221,14 @@ DiffData<T> BodyLogic<T>::EvaluateRawControls(const DiffData<T>& guiControls) co
 
     JacobianConstPtr<T> Jacobian;
 
-    if (guiControls.HasJacobian()) {
+    if (guiControls.HasJacobian())
+    {
         // fill jacobian matrix directly as gui to raw mappings are ordered
         SparseMatrix<T> localJacobian(NumRawControls(), guiControls.Size());
         localJacobian.reserve(numGuiToRawMappings);
         int prevRowIndex = -1;
-        for (int i = 0; i < numGuiToRawMappings; i++) {
+        for (int i = 0; i < numGuiToRawMappings; i++)
+        {
             const int inputIndex = guiToRawMapping[i].inputIndex;
             const int outputIndex = guiToRawMapping[i].outputIndex;
             // const T from = guiToRawMapping[i].from;
@@ -218,7 +239,8 @@ DiffData<T> BodyLogic<T>::EvaluateRawControls(const DiffData<T>& guiControls) co
             // const T rangeEnd = guiControlRanges(1, inputIndex);
             // const bool belowRange = (from == rangeStart && value < from);
             // const bool aboveRange = (to == rangeEnd && value >= to);
-            while (prevRowIndex < outputIndex) {
+            while (prevRowIndex < outputIndex)
+            {
                 localJacobian.startVec(++prevRowIndex);
             }
             localJacobian.insertBackByOuterInner(outputIndex, inputIndex) = slope;
@@ -233,13 +255,15 @@ DiffData<T> BodyLogic<T>::EvaluateRawControls(const DiffData<T>& guiControls) co
 template <class T>
 DiffData<T> BodyLogic<T>::EvaluateJoints(const int lod, const DiffData<T>& rawControls) const
 {
-    if (rawControls.Size() != NumRawControls()) {
+    if (rawControls.Size() != NumRawControls())
+    {
         CARBON_CRITICAL("BodyLogic::EvaluateJoints(): psd control count incorrect");
     }
     Vector<T> output = jointMatrix[lod] * rawControls.Value();
 
     JacobianConstPtr<T> jacobian;
-    if (rawControls.HasJacobian()) {
+    if (rawControls.HasJacobian())
+    {
         jacobian = rawControls.Jacobian().Premultiply(jointMatrix[lod]);
     }
 
@@ -247,14 +271,17 @@ DiffData<T> BodyLogic<T>::EvaluateJoints(const int lod, const DiffData<T>& rawCo
 }
 
 template <class T>
-DiffData<T> BodyLogic<T>::EvaluateRbfJoints(const int lod, const DiffData<T>& rbfControls) const {
-    if (rbfControls.Size() != rbfJointMatrix[lod].cols()) {
+DiffData<T> BodyLogic<T>::EvaluateRbfJoints(const int lod, const DiffData<T>& rbfControls) const
+{
+    if (rbfControls.Size() != rbfJointMatrix[lod].cols())
+    {
         CARBON_CRITICAL("BodyLogic::EvaluateJoints(): rbf control count incorrect");
     }
     Vector<T> output = rbfJointMatrix[lod] * rbfControls.Value();
 
     JacobianConstPtr<T> jacobian;
-    if (rbfControls.HasJacobian()) {
+    if (rbfControls.HasJacobian())
+    {
         jacobian = rbfControls.Jacobian().Premultiply(rbfJointMatrix[lod]);
     }
 

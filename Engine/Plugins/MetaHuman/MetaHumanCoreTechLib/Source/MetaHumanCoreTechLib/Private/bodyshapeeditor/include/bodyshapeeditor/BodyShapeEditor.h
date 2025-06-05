@@ -41,20 +41,20 @@ public:
     void SetThreadPool(const std::shared_ptr<TaskThreadPool>& threadPool);
 
     void Init(const dna::Reader* reader,
-              dna::Reader* InCombinedBodyArchetypeDnaReader,
-              const std::vector<std::map<std::string, std::map<std::string, float>>>& JointSkinningWeightLodPropagationMap,
-              const std::vector<int>& maxSkinWeightsPerVertexForEachLod = { 12, 8, 8, 4},
-              std::shared_ptr<const LodGeneration<float>> combinedLodGenerationData = nullptr);
+        dna::Reader* InCombinedBodyArchetypeDnaReader,
+        const std::vector<std::map<std::string, std::map<std::string, float>>>& JointSkinningWeightLodPropagationMap,
+        const std::vector<int>& maxSkinWeightsPerVertexForEachLod = { 12, 8, 8, 4 },
+        std::shared_ptr<const LodGeneration<float>> combinedLodGenerationData = nullptr);
     void Init(std::shared_ptr<BodyLogic<float>> BodyLogic,
-              std::shared_ptr<BodyGeometry<float>> CombinedBodyArchetypeGeometry,
-              std::shared_ptr<RigLogic<float>> CombinedBodyRigLogic,
-              std::shared_ptr<BodyGeometry<float>> BodyGeometry,
-              av::ConstArrayView<BodyMeasurement> contours,
-              const std::vector<std::map<std::string, std::map<std::string, float>>>& JointSkinningWeightLodPropagationMap,
-              const std::vector<int>& maxSkinWeightsPerVertexForEachLod = { 12, 8, 8, 4 },
-              std::shared_ptr<const LodGeneration<float>> combinedLodGenerationData = nullptr,
-              const std::map<std::string, std::pair<int, int>>& helperJointMap = {},
-              const std::map<std::string, VertexWeights<float>>& partWeights = {});
+        std::shared_ptr<BodyGeometry<float>> CombinedBodyArchetypeGeometry,
+        std::shared_ptr<RigLogic<float>> CombinedBodyRigLogic,
+        std::shared_ptr<BodyGeometry<float>> BodyGeometry,
+        av::ConstArrayView<BodyMeasurement> contours,
+        const std::vector<std::map<std::string, std::map<std::string, float>>>& JointSkinningWeightLodPropagationMap,
+        const std::vector<int>& maxSkinWeightsPerVertexForEachLod = { 12, 8, 8, 4 },
+        std::shared_ptr<const LodGeneration<float>> combinedLodGenerationData = nullptr,
+        const std::map<std::string, std::pair<int, int>>& helperJointMap = {},
+        const std::map<std::string, VertexWeights<float>>& partWeights = {});
 
     void SetFittingVertexIDs(const std::vector<int>& vertexIds);
 
@@ -84,24 +84,25 @@ public:
 
     void Solve(State& State, float priorWeight = 1.0f, const int iterations = 2) const;
 
-    struct FitToTargetOptions {
-        float regularization{0.5};
-        bool optimizeEdges{false};
-        bool fitRigidAndScale{false};
-        bool fitSkeleton{true};
-        bool fitShape{true};
-        bool snapToFloor{false};
+    struct FitToTargetOptions
+    {
+        float regularization { 0.5 };
+        bool optimizeEdges { false };
+        bool fitRigidAndScale { false };
+        bool fitSkeleton { true };
+        bool fitShape { true };
+        bool snapToFloor { false };
     };
 
     //! Template2MH - @returns raw controls
     void SolveForTemplateMesh(Eigen::VectorXf& InOutResult,
-                              float& scale,
-                              Affine<float, 3, 3>& transform,
-                              Eigen::Vector3<float>& modelTranslation,
-                              const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-                              const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints,
-                              const FitToTargetOptions& fitToTargetOptions,
-                              const std::vector<int>& vertexMapping);
+        float& scale,
+        Affine<float, 3, 3>& transform,
+        Eigen::Vector3<float>& modelTranslation,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints,
+        const FitToTargetOptions& fitToTargetOptions,
+        const std::vector<int>& vertexMapping);
 
     //! Template2MH including - @returns guis controls
     Eigen::VectorXf SolveForTemplateMesh(av::ConstArrayView<int> indices, const Eigen::Matrix<float, 3, -1>& targets, float regularization, int iterations);
@@ -110,15 +111,15 @@ public:
 
     void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false) const;
 
-	int NumJoints() const;
-	void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
+    int NumJoints() const;
+    void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
 
     void SetCustomGeometryToState(State& state, std::shared_ptr<const BodyGeometry<float>> Geometry, bool Fit);
 
     void FitToTarget(State& state,
-                     const FitToTargetOptions& options,
-                     const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-                     const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints);
+        const FitToTargetOptions& options,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints);
 
     //! calculate the skinning weights for the supplied body state at each lod; the body must have a skin weights pca present for this to work
     void GetVertexInfluenceWeights(const State& state, std::vector<SparseMatrix<float>>& vertexInfluenceWeights) const;

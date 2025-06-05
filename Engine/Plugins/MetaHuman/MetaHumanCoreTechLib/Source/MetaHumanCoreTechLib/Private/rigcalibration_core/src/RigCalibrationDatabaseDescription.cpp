@@ -301,14 +301,14 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
     return true;
 }
 
-const std::string& RigCalibrationDatabaseDescription::GetRigDefinitionFilePath(bool rbf) const
+const std::string& RigCalibrationDatabaseDescription::GetRigDefinitionFilePath(bool withoutRbf) const
 {
-    return rbf ? m_rigDefinitionPath[1] : m_rigDefinitionPath[0];
+    return withoutRbf ? m_rigDefinitionPath[1] : m_rigDefinitionPath[0];
 }
 
-const std::string& RigCalibrationDatabaseDescription::GetArchetypeDnaFilePath(bool rbf) const
+const std::string& RigCalibrationDatabaseDescription::GetArchetypeDnaFilePath(bool withoutRbf) const
 {
-    return rbf ? m_archetypeDnaPath[1] : m_archetypeDnaPath[0];
+    return withoutRbf ? m_archetypeDnaPath[1] : m_archetypeDnaPath[0];
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

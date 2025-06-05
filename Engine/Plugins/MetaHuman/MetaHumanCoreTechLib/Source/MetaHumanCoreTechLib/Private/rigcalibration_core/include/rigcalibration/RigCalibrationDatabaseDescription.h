@@ -32,9 +32,9 @@ public:
 
     const std::string& GetModelVersionIdentifer() const { return m_modelVersionIdentifier; }
 
-    const std::string& GetRigDefinitionFilePath(bool rbf) const;
+    const std::string& GetRigDefinitionFilePath(bool withoutRbf) const;
 
-    const std::string& GetArchetypeDnaFilePath(bool rbf) const;
+    const std::string& GetArchetypeDnaFilePath(bool withoutRbf) const;
 
     const std::string& GetCalibrationConfigurationFile() const { return m_calibrationConfigurationFile; }
 

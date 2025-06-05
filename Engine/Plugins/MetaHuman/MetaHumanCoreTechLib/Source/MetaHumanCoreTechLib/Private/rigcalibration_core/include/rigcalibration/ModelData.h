@@ -33,15 +33,15 @@ public:
     ModelData& operator=(ModelData&& other) = delete;
     ModelData& operator=(const ModelData& other) = delete;
 
-    bool Load(const RigCalibrationDatabaseDescription &modelHandler, bool loadBlendshapes = true);
+    bool Load(const RigCalibrationDatabaseDescription& modelHandler, bool loadBlendshapes = true);
 
     void Set(const std::map<std::string, std::shared_ptr<IdentityBlendModel<float, -1>>>& models,
-             const std::string& neutralName,
-             const std::string& skinningName,
-             const std::map<std::string, std::pair<Eigen::VectorXf, Eigen::MatrixXf>>& geneCode,
-             const std::map<std::string, std::map<std::string, std::pair<int, int>>>& geneCodeExprRange,
-             const std::map<std::string, SkinningRegionData>& skinningModel,
-             const std::shared_ptr<IdentityBlendModel<float>>& stabilizationModel);
+        const std::string& neutralName,
+        const std::string& skinningName,
+        const std::map<std::string, std::pair<Eigen::VectorXf, Eigen::MatrixXf>>& geneCode,
+        const std::map<std::string, std::map<std::string, std::pair<int, int>>>& geneCodeExprRange,
+        const std::map<std::string, SkinningRegionData>& skinningModel,
+        const std::shared_ptr<IdentityBlendModel<float>>& stabilizationModel);
 
     int NumModels() const;
 

@@ -69,7 +69,7 @@ static std::map<std::string, std::vector<PhysicsVolumeDefinition>> LoadPhysicsVo
                 {
                     const std::string extentJointName = extentJoints["extent_joint"].String();
                     float extentJointScale = extentJoints["scale"].Get<float>();
-                    volumeDefinition.extentJointsAndScale.push_back({extentJointName, extentJointScale});
+                    volumeDefinition.extentJointsAndScale.push_back({ extentJointName, extentJointScale });
                 }
             }
 
@@ -79,25 +79,25 @@ static std::map<std::string, std::vector<PhysicsVolumeDefinition>> LoadPhysicsVo
 
     return physicsVolumeDefinitions;
 }
-    
+
 static std::vector<int> LoadRegionVertexIndices(const std::string& RegionLandmarksPath, dna::Reader* CombinedBodyArchetypeDnaReader)
 {
     std::vector<int> vertexIndices;
 
     if (std::filesystem::exists(RegionLandmarksPath))
     {
-		const int meshIndex = 0;
-		auto rigGeometry = std::make_shared<RigGeometry<float>>();
-		TITAN_CHECK_OR_RETURN(rigGeometry->Init(CombinedBodyArchetypeDnaReader, true), {}, "cannot load rig geometry");
-		const std::string meshName = rigGeometry->GetMeshName(meshIndex);
+        const int meshIndex = 0;
+        auto rigGeometry = std::make_shared<RigGeometry<float>>();
+        TITAN_CHECK_OR_RETURN(rigGeometry->Init(CombinedBodyArchetypeDnaReader, true), {}, "cannot load rig geometry");
+        const std::string meshName = rigGeometry->GetMeshName(meshIndex);
 
-		auto meshLandmarks = std::make_shared<MeshLandmarks<float>>();
-		meshLandmarks->Load(RegionLandmarksPath, rigGeometry->GetMesh(meshName), meshName);
+        auto meshLandmarks = std::make_shared<MeshLandmarks<float>>();
+        meshLandmarks->Load(RegionLandmarksPath, rigGeometry->GetMesh(meshName), meshName);
 
-		for (const auto& landmark : meshLandmarks->LandmarksBarycentricCoordinates())
-		{
-			vertexIndices.push_back(landmark.second.Index(0));
-		}
+        for (const auto& landmark : meshLandmarks->LandmarksBarycentricCoordinates())
+        {
+            vertexIndices.push_back(landmark.second.Index(0));
+        }
     }
 
     return vertexIndices;
@@ -117,7 +117,8 @@ bool LoadJsonMask(VertexWeights<float>& output, const std::string& filepath, con
 
 MetaHumanCreatorBodyAPI::MetaHumanCreatorBodyAPI()
     : m(new Private())
-{}
+{
+}
 
 MetaHumanCreatorBodyAPI::~MetaHumanCreatorBodyAPI()
 {
@@ -127,12 +128,13 @@ MetaHumanCreatorBodyAPI::~MetaHumanCreatorBodyAPI()
 struct MetaHumanCreatorBodyAPI::State::Private
 {
     std::shared_ptr<BodyShapeEditor::State> ptr;
-    int legacyBodyIndex{-1};
+    int legacyBodyIndex { -1 };
 };
 
 MetaHumanCreatorBodyAPI::State::State()
     : m(new Private())
-{}
+{
+}
 
 MetaHumanCreatorBodyAPI::State::~State()
 {
@@ -141,16 +143,17 @@ MetaHumanCreatorBodyAPI::State::~State()
 
 MetaHumanCreatorBodyAPI::State::State(const State& other)
     : m(new Private(*other.m))
-{}
+{
+}
 
 std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyApi(const dna::Reader* PCABodyModel,
-                                                                                   dna::Reader* InCombinedBodyArchetypeDnaReader,
-                                                                                   const std::string& CombinedSkinningWeightGenerationConfigPath,
-                                                                                   const std::string& CombinedLodGenerationConfigPath,
-                                                                                   const std::string& PhysicsBodiesConfigPath,
-                                                                                   const std::string& BodyMasksPath,
-                                                                                   const std::string& RegionLandmarksPath,
-                                                                                   int numThreads)
+    dna::Reader* InCombinedBodyArchetypeDnaReader,
+    const std::string& CombinedSkinningWeightGenerationConfigPath,
+    const std::string& CombinedLodGenerationConfigPath,
+    const std::string& PhysicsBodiesConfigPath,
+    const std::string& BodyMasksPath,
+    const std::string& RegionLandmarksPath,
+    int numThreads)
 {
     try
     {
@@ -196,7 +199,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         APIInstance->m->regionVertexIndices = LoadRegionVertexIndices(RegionLandmarksPath, InCombinedBodyArchetypeDnaReader);
 
         VertexWeights<float> weights;
-        if(!LoadJsonMask(weights, BodyMasksPath, "FitToTarget", InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))
+        if (!LoadJsonMask(weights, BodyMasksPath, "FitToTarget", InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))
         {
             weights = VertexWeights<float>(Eigen::VectorXf::Ones(InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)));
         }
@@ -206,7 +209,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         std::vector<std::vector<int>> neckSeamLoops;
         for (int i = 0; i < neckSeamLoopsCount; ++i)
         {
-            if(LoadJsonMask(weights, BodyMasksPath, "neck_seam_" + std::to_string(i), InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))
+            if (LoadJsonMask(weights, BodyMasksPath, "neck_seam_" + std::to_string(i), InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))
             {
                 neckSeamLoops.push_back(weights.NonzeroVertices());
             }
@@ -237,7 +240,7 @@ void MetaHumanCreatorBodyAPI::AddLegacyBody(const dna::Reader* LegacyBody, const
 {
     m->legacyBodiesNames.push_back(LegacyBodyName.c_str());
     std::shared_ptr<BodyGeometry<float>> body = std::make_shared<BodyGeometry<float>>(m->threadPool);
-    body->Init(LegacyBody, /*computeMeshNormals=*/ false);
+    body->Init(LegacyBody, /*computeMeshNormals=*/false);
     m->legacyBodies.push_back(body);
 }
 
@@ -294,7 +297,10 @@ bool MetaHumanCreatorBodyAPI::GetVertex(int lod, const float* InVertices, int DN
     {
         TITAN_RESET_ERROR;
         const std::vector<int>& BodyToCombinedMapping = m->ptr.GetBodyToCombinedMapping(lod);
-        if (BodyToCombinedMapping.size() == 0) { return false; }
+        if (BodyToCombinedMapping.size() == 0)
+        {
+            return false;
+        }
         int CombinedIndex = BodyToCombinedMapping[DNAVertexIndex];
         for (int k = 0; k < 3; ++k)
         {
@@ -360,12 +366,12 @@ int MetaHumanCreatorBodyAPI::NumLODs() const
     return m->ptr.NumLODs();
 }
 
-int MetaHumanCreatorBodyAPI::NumPhysicsBodyVolumes(const::std::string& JointName) const
+int MetaHumanCreatorBodyAPI::NumPhysicsBodyVolumes(const ::std::string& JointName) const
 {
     return static_cast<int>(m->physicsBodiesVolumes[JointName].size());
 }
 
-bool MetaHumanCreatorBodyAPI::GetPhysicsBodyBoundingBox(const State& State, const::std::string& JointName, int BodyVolumeIndex, Eigen::Vector3f& OutCenter, Eigen::Vector3f& OutExtents) const
+bool MetaHumanCreatorBodyAPI::GetPhysicsBodyBoundingBox(const State& State, const ::std::string& JointName, int BodyVolumeIndex, Eigen::Vector3f& OutCenter, Eigen::Vector3f& OutExtents) const
 {
     try
     {
@@ -388,7 +394,7 @@ bool MetaHumanCreatorBodyAPI::GetPhysicsBodyBoundingBox(const State& State, cons
             BodyVertexExtents.col(i) = jointTransform.inverse() * Vertices.col(VertexIndex);
         }
 
-        auto GetJointExtentLocalPos = [&State, &jointTransform] (const int extentJointIndex, const float scaleFactor)
+        auto GetJointExtentLocalPos = [&State, &jointTransform](const int extentJointIndex, const float scaleFactor)
         {
             const Eigen::Transform<float, 3, Eigen::Affine>& extentJointTransform = State.m->ptr->GetJointBindMatrices()[extentJointIndex];
             Eigen::Vector3f extentLocalPos = (jointTransform.inverse() * extentJointTransform.translation()) * scaleFactor;
@@ -418,12 +424,12 @@ bool MetaHumanCreatorBodyAPI::GetPhysicsBodyBoundingBox(const State& State, cons
 
 int MetaHumanCreatorBodyAPI::NumJoints() const
 {
-	return m->ptr.NumJoints();
+    return m->ptr.NumJoints();
 }
 
 void MetaHumanCreatorBodyAPI::GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const
 {
-	m->ptr.GetNeutralJointTransform(*State.m->ptr, JointIndex, OutJointTranslation, OutJointRotation);
+    m->ptr.GetNeutralJointTransform(*State.m->ptr, JointIndex, OutJointTranslation, OutJointRotation);
 }
 
 const std::string& MetaHumanCreatorBodyAPI::LegacyBodyName(int LegacyBodyIndex) const
@@ -477,7 +483,7 @@ bool MetaHumanCreatorBodyAPI::EvaluateGizmos(const State& State, float* OutGizmo
     try
     {
         TITAN_RESET_ERROR;
-        Eigen::Map<const Eigen::Matrix3Xf> vertices(State.GetMesh(0).data(), 3, State.GetMesh(0).size());    	
+        Eigen::Map<const Eigen::Matrix3Xf> vertices(State.GetMesh(0).data(), 3, State.GetMesh(0).size());
         Eigen::Map<Eigen::Matrix3Xf> outGizmos(OutGizmos, 3, NumGizmos());
         for (int gizmoIndex = 0; gizmoIndex < (int)m->regionVertexIndices.size(); ++gizmoIndex)
         {
@@ -550,7 +556,7 @@ bool MetaHumanCreatorBodyAPI::Blend(State& state, int RegionIndex, const std::ve
         std::vector<std::pair<float, const BodyShapeEditor::State*>> bodyStates;
         for (const auto& [alpha, s] : states)
         {
-            bodyStates.push_back({alpha, s->m->ptr.get()});
+            bodyStates.push_back({ alpha, s->m->ptr.get() });
         }
 
         if (m->ptr.Blend(*newState, RegionIndex, bodyStates, (BodyShapeEditor::BodyAttribute)Type))
@@ -602,7 +608,7 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         {
             newState->RemoveConstraintTarget(constraintIndex);
         }
-        
+
         state.m->ptr = newState;
         return true;
     }
@@ -628,7 +634,7 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
             joints = Eigen::Matrix3Xf::Zero(3, rigGeometry.GetJointRig().NumJoints());
             for (int i = 0; i < rigGeometry.GetJointRig().NumJoints(); ++i)
             {
-                joints.col(i) = Affine<float,3,3>(rigGeometry.GetBindMatrix(i)).Translation();
+                joints.col(i) = Affine<float, 3, 3>(rigGeometry.GetBindMatrix(i)).Translation();
             }
         }
 
@@ -678,7 +684,7 @@ av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetMeshNormals(int lod
 av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetBindPose() const
 {
     av::ConstArrayView<float> view((const float*)m->ptr->GetJointBindMatrices().data(),
-                                   sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) * m->ptr->GetJointBindMatrices().size());
+        sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) * m->ptr->GetJointBindMatrices().size());
     return view;
 }
 

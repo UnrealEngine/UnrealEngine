@@ -50,13 +50,13 @@ public:
     MetaHumanCreatorBodyAPI& operator=(const MetaHumanCreatorBodyAPI&) = delete;
 
     static std::shared_ptr<MetaHumanCreatorBodyAPI> TITAN_API CreateMHCBodyApi(const dna::Reader* PCABodyModel,
-                                                                               dna::Reader* InCombinedBodyArchetypeDnaReader,
-                                                                               const std::string& CombinedSkinningWeightGenerationConfigPath,
-                                                                               const std::string& CombinedLodGenerationConfigPath = {},
-                                                                               const std::string& PhysicsBodiesConfigPath = {},
-                                                                               const std::string& BodyMasksPath = {},
-                                                                               const std::string& RegionLandmarksPath = {},
-                                                                               int numThreads = -1);
+        dna::Reader* InCombinedBodyArchetypeDnaReader,
+        const std::string& CombinedSkinningWeightGenerationConfigPath,
+        const std::string& CombinedLodGenerationConfigPath = {},
+        const std::string& PhysicsBodiesConfigPath = {},
+        const std::string& BodyMasksPath = {},
+        const std::string& RegionLandmarksPath = {},
+        int numThreads = -1);
 
     void TITAN_API SetNumThreads(int numThreads);
     int TITAN_API GetNumThreads() const;
@@ -103,13 +103,13 @@ public:
     TITAN_API void GetVertexInfluenceWeights(const State& State, std::vector<TITAN_NAMESPACE::SparseMatrix<float>>& vertexInfluenceWeights) const;
 
     //! @returns the numbers of physics body volumes
-    TITAN_API int NumPhysicsBodyVolumes(const::std::string& JointName) const;
+    TITAN_API int NumPhysicsBodyVolumes(const ::std::string& JointName) const;
 
     //! Calculates the physics bounding box for the joint and volume index
-    TITAN_API bool GetPhysicsBodyBoundingBox(const State& State, const::std::string& JointName, int BodyVolumeIndex, Eigen::Vector3f& OutCenter, Eigen::Vector3f& OutExtents) const;
+    TITAN_API bool GetPhysicsBodyBoundingBox(const State& State, const ::std::string& JointName, int BodyVolumeIndex, Eigen::Vector3f& OutCenter, Eigen::Vector3f& OutExtents) const;
 
-	TITAN_API int NumJoints() const;
-	TITAN_API void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
+    TITAN_API int NumJoints() const;
+    TITAN_API void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
 
     //! @returns all number of gizmos used for region blending
     TITAN_API int NumGizmos() const;
@@ -132,24 +132,25 @@ public:
 
     TITAN_API bool SetVertexDeltaScale(State& state, float VertexDeltaScale) const;
 
-    struct FitToTargetOptions {
+    struct FitToTargetOptions
+    {
         //! whether to keep the skeleton fixed
-        bool fitSkeleton{false};
+        bool fitSkeleton { false };
         //! whether to fit the scale
-        bool fitRigidAndScale{false};
+        bool fitRigidAndScale { false };
         //! option to snap result to floor plane
-        bool snapToFloor{false};
+        bool snapToFloor { false };
     };
 
     TITAN_API bool FitToTarget(State& state,
-                               const FitToTargetOptions& options,
-                               const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-                               const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const;
+        const FitToTargetOptions& options,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const;
 
     TITAN_API bool FitToTarget(State& state,
-                               const FitToTargetOptions& options,
-                               bool fitFromJoints,
-                               const dna::Reader* InDnaReader) const;
+        const FitToTargetOptions& options,
+        bool fitFromJoints,
+        const dna::Reader* InDnaReader) const;
 
     //! Calculate measurements on the combined body vertices
     TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
@@ -161,7 +162,7 @@ private:
     MetaHumanCreatorBodyAPI();
 
     struct Private;
-    Private* m{};
+    Private* m {};
 };
 
 class TITAN_API MetaHumanCreatorBodyAPI::State
@@ -201,7 +202,7 @@ private:
     State(const State&);
 
     struct Private;
-    Private* m{};
+    Private* m {};
 
 private:
     friend class MetaHumanCreatorBodyAPI;

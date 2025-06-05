@@ -189,7 +189,11 @@ public:
         using base_type = typename std::remove_cv<typename std::remove_reference<T>::type>::type;
         if (!std::holds_alternative<T>(m_value))
         {
+#if defined(WITH_EDITOR)
+            CARBON_CRITICAL("parameter \"{}\" does not hold value of correct type", m_name);
+#else
             CARBON_CRITICAL("parameter \"{}\" does not hold value {} (instead it has {})", m_name, typeid(T).name(), AsString());
+#endif
         }
         return detail::Value<base_type>(m_value);
     }

@@ -296,13 +296,13 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
     }
     if ((m->numJoints > 0) && (m->totalControlCount != reader->getJointColumnCount()))
     {
-        if (reader->getJointColumnCount() == (m->rawControlCount + m->psdControlCount + m->mlControlCount +  m->rbfPoseControlCount))
+        if (reader->getJointColumnCount() == (m->rawControlCount + m->psdControlCount + m->mlControlCount + m->rbfPoseControlCount))
         {
             // ml rigs may only map to blendshapes and hence the joint column count matches the raw control and psd control count
         }
         else
         {
-            LOG_WARNING("number of total controls and joint columns not matching: {} vs {}", m->totalControlCount, reader->getJointColumnCount());
+            LOG_VERBOSE("number of total controls and joint columns not matching: {} vs {}", m->totalControlCount, reader->getJointColumnCount());
         }
     }
 
@@ -561,6 +561,12 @@ template <class T>
 const std::vector<std::string>& RigLogic<T>::RawControlNames() const
 {
     return m->rawControlNames;
+}
+
+template <class T>
+const std::set<std::uint16_t>& RigLogic<T>::GetRBFRawControls() const
+{
+    return m->rbfLogic.RBFRawControls();
 }
 
 template <class T>
