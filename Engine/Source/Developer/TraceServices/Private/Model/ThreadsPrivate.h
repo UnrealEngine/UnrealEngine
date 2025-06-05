@@ -19,10 +19,15 @@ public:
 	explicit FThreadProvider(IAnalysisSession& Session);
 	virtual ~FThreadProvider();
 
-	void AddGameThread(uint32 Id);
+	// IEditableThreadProvider
 	virtual void AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority) override;
+	virtual const IThreadProvider* GetReadProvider() const  override { return this; }
+
+	void AddGameThread(uint32 Id);
 	void SetThreadPriority(uint32 Id, EThreadPriority Priority);
 	void SetThreadGroup(uint32 Id, const TCHAR* GroupName);
+
+	// IThreadProvider
 	virtual uint64 GetModCount() const override { return ModCount; }
 	virtual void EnumerateThreads(TFunctionRef<void(const FThreadInfo&)> Callback) const override;
 	virtual const TCHAR* GetThreadName(uint32 ThreadId) const override;

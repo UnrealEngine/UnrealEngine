@@ -45,6 +45,12 @@ public:
 	* @param Priority	The system priority level of the thread, if available.
 	*/
 	virtual void AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority) = 0;
+
+	/*
+	* Gets the read provider.
+	* @returns The read only provider or nullptr if not available.
+	*/
+	virtual const IThreadProvider* GetReadProvider() const { return nullptr; }
 };
 
 TRACESERVICES_API FName GetThreadProviderName();
