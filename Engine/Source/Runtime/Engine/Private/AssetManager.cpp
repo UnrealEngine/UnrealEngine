@@ -4009,7 +4009,15 @@ bool UAssetManager::GetManagedPackageList(FPrimaryAssetId PrimaryAssetId, TArray
 	return bFoundAny;
 }
 
-bool UAssetManager::GetPackageManagers(FName PackageName, bool bRecurseToParents, TSet<FPrimaryAssetId>& ManagerSet) const
+bool UAssetManager::GetPackageCookRuleManagers(FName PackageName, bool bRecurseToParents,
+	TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty>& Managers) const
+{
+	return GetPackageManagersInternal(PackageName, true /* bUseCookRuleReferences */,
+		bRecurseToParents, Managers);
+}
+
+bool UAssetManager::GetPackageManagers(FName PackageName, bool bRecurseToParents,
+	TSet<FPrimaryAssetId>& ManagerSet) const
 {
 	TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty> Managers;
 	bool bFoundAny = GetPackageManagers(PackageName, bRecurseToParents, Managers);
@@ -4023,17 +4031,35 @@ bool UAssetManager::GetPackageManagers(FName PackageName, bool bRecurseToParents
 bool UAssetManager::GetPackageManagers(FName PackageName, bool bRecurseToParents,
 	TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty>& Managers) const
 {
+	return GetPackageManagersInternal(PackageName, false /* bUseCookRuleReferences */,
+		bRecurseToParents, Managers);
+}
+
+bool UAssetManager::GetPackageManagersInternal(FName PackageName,
+	bool bUseCookRuleReferences, bool bRecurseToParents,
+	TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty>& Managers) const
+{
 	IAssetRegistry& AssetRegistry = GetAssetRegistry();
 	auto UnionManageProperties = [](UE::AssetRegistry::EDependencyProperty A, UE::AssetRegistry::EDependencyProperty B)
 	{
 		return A | B;
 	};
 
+	// We have two ManagementParentMaps that are calculated using the two kinds of dependencies we track:
+	// CookRule or Chunking. Pick the corresponding map based on bUseCookRuleReferencess.
+	const TMap<FPrimaryAssetId, TArray<FPrimaryAssetId>>& UsedParentMap = bUseCookRuleReferences ?
+		CookRuleManagementParentMap : ManagementParentMap;
+	UE::AssetRegistry::EDependencyProperty RequiredProperties = bUseCookRuleReferences ?
+		UE::AssetRegistry::EDependencyProperty::CookRule : UE::AssetRegistry::EDependencyProperty::None;
+
 	bool bFoundAny = false;
 	TArray<FAssetDependency> ReferencingPrimaryAssets;
 	ReferencingPrimaryAssets.Reserve(128);
 
-	AssetRegistry.GetReferencers(PackageName, ReferencingPrimaryAssets, UE::AssetRegistry::EDependencyCategory::Manage);
+	UE::AssetRegistry::FDependencyQuery RequiredPropertiesQuery;
+	RequiredPropertiesQuery.Required = RequiredProperties;
+	AssetRegistry.GetReferencers(PackageName, ReferencingPrimaryAssets,
+		UE::AssetRegistry::EDependencyCategory::Manage, RequiredPropertiesQuery);
 
 	for (int32 IdentifierIndex = 0; IdentifierIndex < ReferencingPrimaryAssets.Num(); IdentifierIndex++)
 	{
@@ -4044,15 +4070,17 @@ bool UAssetManager::GetPackageManagers(FName PackageName, bool bRecurseToParents
 			continue;
 		}
 		bFoundAny = true;
-		UE::AssetRegistry::EDependencyProperty& ExistingProperties = Managers.FindOrAdd(PrimaryAssetId, UE::AssetRegistry::EDependencyProperty::None);
+		UE::AssetRegistry::EDependencyProperty& ExistingProperties = Managers.FindOrAdd(
+			PrimaryAssetId, UE::AssetRegistry::EDependencyProperty::None);
 		ExistingProperties = UnionManageProperties(ExistingProperties, AssetDependency.Properties);
 
 		if (bRecurseToParents)
 		{
-			const TArray<FPrimaryAssetId>* ManagementParents = ManagementParentMap.Find(PrimaryAssetId);
+			const TArray<FPrimaryAssetId>* ManagementParents = UsedParentMap.Find(PrimaryAssetId);
 			if (ManagementParents)
 			{
-				// AssetDependency can be invalidated because we are modifying the array it is in. Copy its data now before we modify the array.
+				// AssetDependency can be invalidated because we are modifying the array it is in.
+				// Copy its data now before we modify the array.
 				UE::AssetRegistry::EDependencyCategory IndirectCategory = AssetDependency.Category;
 				UE::AssetRegistry::EDependencyProperty IndirectProperties = AssetDependency.Properties;
 				EnumRemoveFlags(IndirectProperties, UE::AssetRegistry::EDependencyProperty::Direct);
@@ -4359,6 +4387,7 @@ void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFl
 	}
 	LLM_SCOPE_BYTAG(AssetManager);
 
+	CookRuleManagementParentMap.Reset();
 	ManagementParentMap.Reset();
 
 	// Make sure the asset labels are up to date 
@@ -4511,7 +4540,9 @@ void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFl
 			FPrimaryAssetId PrimaryAssetId(TypePair.Key, NamePair.Key);
 			const FSoftObjectPath& AssetRef = NameData.GetAssetPtr().ToSoftObjectPath();
 
-			TSet<FPrimaryAssetId> Managers;
+			// ChunkManagers are a superset of CookRuleManagers; we rely on that to avoid the need
+			// for querying CookRuleManagers when Managers is empty.
+			TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty> Managers;
 
 			if (AssetRef.IsValid())
 			{
@@ -4520,26 +4551,33 @@ void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFl
 				if (GetPackageManagers(PackageName, false, Managers) && Managers.Num() > 1)
 				{
 					// Find all managers that aren't this specific asset
-					for (const FPrimaryAssetId& Manager : Managers)
+					for (const TPair<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty>& ManagerPair : Managers)
 					{
-						if (Manager != PrimaryAssetId)
+						if (ManagerPair.Key != PrimaryAssetId)
 						{
 							// Update the cached version and the version in registry
-							ManagementParentMap.FindOrAdd(PrimaryAssetId).AddUnique(Manager);
+							if (EnumHasAnyFlags(ManagerPair.Value, UE::AssetRegistry::EDependencyProperty::CookRule))
+							{
+								CookRuleManagementParentMap.FindOrAdd(PrimaryAssetId).AddUnique(ManagerPair.Key);
+							}
+							ManagementParentMap.FindOrAdd(PrimaryAssetId).AddUnique(ManagerPair.Key);
 
-							PrimaryAssetIdManagementMap.Add(Manager, PrimaryAssetId);
+							PrimaryAssetIdManagementMap.Add(ManagerPair.Key, PrimaryAssetId);
 						}
 					}
 				}
 			}
 			else
 			{
-				Managers.Add(PrimaryAssetId);
+				Managers.Add(PrimaryAssetId, UE::AssetRegistry::EDependencyProperty::ManageMask);
 			}
 
-			// Compute chunk assignment and store those as manager references
+			// Compute chunk assignments for the PrimaryAsset and record them as manage references from a
+			// PrimaryAssetId we create for each chunk
 			ChunkList.Reset();
-			GetPrimaryAssetSetChunkIds(Managers, nullptr, ExistingChunkList, ChunkList);
+			TSet<FPrimaryAssetId> ManagersSet;
+			Managers.GetKeys(ManagersSet);
+			GetPrimaryAssetSetChunkIds(ManagersSet, nullptr, ExistingChunkList, ChunkList);
 
 			for (int32 ChunkId : ChunkList)
 			{
@@ -4799,7 +4837,7 @@ EPrimaryAssetCookRule UAssetManager::GetPackageCookRule(FName PackageName) const
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAssetManager::GetPackageCookRule);
 
 	TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty> Managers;
-	GetPackageManagers(PackageName, true, Managers);
+	GetPackageCookRuleManagers(PackageName, true, Managers);
 
 	TOptional<TTuple<FPrimaryAssetId, FPrimaryAssetId>> ConflictIds;
 	EPrimaryAssetCookRule CookRule = CalculateCookRuleUnion(Managers, &ConflictIds);
@@ -4994,12 +5032,12 @@ bool UAssetManager::VerifyCanCookPackage(UE::Cook::ICookInfo* CookInfo, FName Pa
 
 	if (!bRetVal && bLogError)
 	{
-		TSet<FPrimaryAssetId> Managers;
-		GetPackageManagers(PackageName, true, Managers);
+		TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty> Managers;
+		GetPackageCookRuleManagers(PackageName, true, Managers);
 		UE_LOG(LogAssetManager, Display, TEXT("Listing Managers... (Count:%d)"), Managers.Num());
-		for (const FPrimaryAssetId& PrimaryAssetId : Managers)
+		for (const TPair<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty>& PrimaryAssetPair : Managers)
 		{
-			UE_LOG(LogAssetManager, Display, TEXT("  %s"), *PrimaryAssetId.ToString());
+			UE_LOG(LogAssetManager, Display, TEXT("  %s"), *PrimaryAssetPair.Key.ToString());
 		}
 
 		TArray<FName> PackageReferencers;
@@ -5035,11 +5073,13 @@ bool UAssetManager::GetPackageChunkIds(FName PackageName, const ITargetPlatform*
 	}
 
 	// Add all chunk ids from the asset rules of managers. By default priority will not override other chunks
-	TSet<FPrimaryAssetId> Managers;
+	TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty> Managers;
 	Managers.Reserve(128);
 
 	GetPackageManagers(PackageName, true, Managers);
-	return GetPrimaryAssetSetChunkIds(Managers, TargetPlatform, ExistingChunkList, OutChunkList);
+	TSet<FPrimaryAssetId> ManagersSet;
+	Managers.GetKeys(ManagersSet);
+	return GetPrimaryAssetSetChunkIds(ManagersSet, TargetPlatform, ExistingChunkList, OutChunkList);
 }
 
 void UAssetManager::UpdateCachedChunkMapAfterCook(const TSet<FName>& AllCookedPackages, const TSet<FName>& StartupPackages)
@@ -5156,7 +5196,9 @@ TMap<int32, FAssetManagerChunkInfo> UAssetManager::BuildChunkMap(const TSet<FNam
 			if (AssetRef.IsValid())
 			{
 				FName PackageName = FName(*AssetRef.GetLongPackageName());
-				GetPackageManagers(PackageName, false, Managers);
+				TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty> ManagersMap;
+				GetPackageManagers(PackageName, false, ManagersMap);
+				ManagersMap.GetKeys(Managers);
 			}
 			else
 			{
@@ -5214,6 +5256,7 @@ void UAssetManager::ReinitializeFromConfig()
 		}
 	}
 	check(AssetPathMap.IsEmpty()); // Should have been emptied by the ResetAssets calls
+	CookRuleManagementParentMap.Reset();
 	ManagementParentMap.Reset();
 	CachedAssetBundles.Reset();
 	AlreadyScannedDirectories.Reset();

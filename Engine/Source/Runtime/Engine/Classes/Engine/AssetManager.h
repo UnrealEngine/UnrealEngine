@@ -667,12 +667,30 @@ public:
 	/** Returns list of asset packages managed by primary asset */
 	ENGINE_API virtual bool GetManagedPackageList(FPrimaryAssetId PrimaryAssetId, TArray<FName>& AssetPackageList) const;
 
-	/** Returns list of PrimaryAssetIds that manage a package. Will optionally recurse up the management chain */
-	ENGINE_API virtual bool GetPackageManagers(FName PackageName, bool bRecurseToParents, TSet<FPrimaryAssetId>& ManagerSet) const;
-	/** Returns PrimaryAssetIds that manage a package, with property describing the reference (direct or indirect). */
+	/**
+	 * Returns PrimaryAssetIds that manage whether a package is included in the cook, with property describing the
+	 * reference (direct or indirect).
+	 */
+	ENGINE_API virtual bool GetPackageCookRuleManagers(FName PackageName, bool bRecurseToParents,
+		TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty>& Managers) const;
+
+	/**
+	 * Returns PrimaryAssetIds that manage a package in any way, either chunk assignment or inclusion in the cook.
+	 * Chunk assignments are a superset of inclusion in the cook assignments, so this is a supserset of
+	 * GetPackageCookRuleManagers.
+	 * Includes property describing the reference (direct or indirect, and cookrule or not).
+	 */
 	ENGINE_API virtual bool GetPackageManagers(FName PackageName, bool bRecurseToParents,
 		TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty>& Managers) const;
 
+	/** Returns just the keys of the TMap returned from GetPackageManagers that takes a TMap&. */
+	ENGINE_API virtual bool GetPackageManagers(FName PackageName, bool bRecurseToParents, TSet<FPrimaryAssetId>& ManagerSet) const;
+
+protected:
+	ENGINE_API bool GetPackageManagersInternal(FName PackageName,
+		bool bUseCookRuleReferences, bool bRecurseToParents,
+		TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty>& Managers) const;
+public:
 
 	// GENERAL ASSET UTILITY FUNCTIONS
 
@@ -1105,8 +1123,10 @@ protected:
 	/** Overridden asset management data for specific types */
 	TMap<FPrimaryAssetId, FPrimaryAssetRulesExplicitOverride> AssetRuleOverrides;
 
-	/** Map from PrimaryAssetId to list of PrimaryAssetIds that are the parent of this one, for determining chunking/cooking */
+	/** Map from PrimaryAssetId to list of PrimaryAssetIds that are the parent of this one, for determining chunking */
 	TMap<FPrimaryAssetId, TArray<FPrimaryAssetId>> ManagementParentMap;
+	/** Map from PrimaryAssetId to list of PrimaryAssetIds that are the parent of this one, for determining what gets cooked */
+	TMap<FPrimaryAssetId, TArray<FPrimaryAssetId>> CookRuleManagementParentMap;
 
 	/** Cached map of asset bundles, global and per primary asset */
 	TMap<FPrimaryAssetId, TSharedPtr<FAssetBundleData, ESPMode::ThreadSafe>> CachedAssetBundles;
