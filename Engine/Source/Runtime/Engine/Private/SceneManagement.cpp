@@ -1245,7 +1245,7 @@ FViewUniformShaderParameters::FViewUniformShaderParameters()
 
 	GlobalDistanceFieldPageAtlasTexture = BlackVolume;
 	GlobalDistanceFieldCoverageAtlasTexture = BlackVolume;
-	GlobalDistanceFieldPageTableTexture = BlackVolume;
+	GlobalDistanceFieldPageTableTexture = BlackUintVolume;
 	GlobalDistanceFieldMipTexture = BlackVolume;
 
 	GlobalDistanceFieldPageAtlasTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();

@@ -710,7 +710,7 @@ static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, cons
 		{
 			const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 			FRDGBufferSRVRef DefaultBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, 4, 0u), PF_R32_UINT);
-			OutSubstrateUniformParameters.ClosureOffsetTexture = SystemTextures.Black;
+			OutSubstrateUniformParameters.ClosureOffsetTexture = GSystemTextures.GetZeroUIntDummy(GraphBuilder);
 			OutSubstrateUniformParameters.ClosureTileCountBuffer = DefaultBuffer;
 			OutSubstrateUniformParameters.ClosureTileBuffer = DefaultBuffer;
 		}
@@ -747,7 +747,7 @@ static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, cons
 		OutSubstrateUniformParameters.MaterialTextureArray = DefaultTextureArray;
 		OutSubstrateUniformParameters.TopLayerTexture = SystemTextures.DefaultNormal8Bit;
 		OutSubstrateUniformParameters.OpaqueRoughRefractionTexture = SystemTextures.Black;
-		OutSubstrateUniformParameters.ClosureOffsetTexture = SystemTextures.Black;
+		OutSubstrateUniformParameters.ClosureOffsetTexture = GSystemTextures.GetZeroUIntDummy(GraphBuilder);
 		OutSubstrateUniformParameters.ClosureTileCountBuffer = DefaultBuffer;
 		OutSubstrateUniformParameters.ClosureTileBuffer = DefaultBuffer;
 		OutSubstrateUniformParameters.SampledMaterialTexture = SystemTextures.Black;
