@@ -467,7 +467,6 @@ server={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
 [files]
 main=cl-filter.exe
 file01={VC_TOOLCHAIN_DIR}\c1.dll
-file01={VC_TOOLCHAIN_DIR}\c1ui.dll
 file02={VC_TOOLCHAIN_DIR}\c1xx.dll
 file03={VC_TOOLCHAIN_DIR}\c2.dll
 file04={VC_TOOLCHAIN_DIR}\mspdb140.dll
@@ -519,7 +518,6 @@ server={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
 [files]
 main={VC_TOOLCHAIN_DIR}\cl.exe
 file01={VC_TOOLCHAIN_DIR}\c1.dll
-file01={VC_TOOLCHAIN_DIR}\c1ui.dll
 file02={VC_TOOLCHAIN_DIR}\c1xx.dll
 file03={VC_TOOLCHAIN_DIR}\c2.dll
 file04={VC_TOOLCHAIN_DIR}\mspdb140.dll
