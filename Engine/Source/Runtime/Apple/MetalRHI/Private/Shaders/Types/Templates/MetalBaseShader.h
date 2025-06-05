@@ -528,30 +528,6 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 		}
 	}
 
-	if (Device.SupportsFeature(EMetalFeaturesIABs) && Bindings.ArgumentBuffers && ArgumentEncoders.Num() == 0)
-	{
-		uint32 ArgumentBuffers = Bindings.ArgumentBuffers;
-		while(ArgumentBuffers)
-		{
-			uint32 Index = __builtin_ctz(ArgumentBuffers);
-			ArgumentBuffers &= ~(1 << Index);
-
-			MTL::ArgumentEncoder* ArgumentEncoder = Function->newArgumentEncoder(Index);
-			ArgumentEncoders.Add(Index, ArgumentEncoder);
-
-			TBitArray<> Resources;
-			for (uint8 Id : Bindings.ArgumentBufferMasks[Index])
-			{
-				if (Id >= Resources.Num())
-				{
-					Resources.Add(false, (Id + 1) - Resources.Num());
-				}
-				Resources[Id] = true;
-			}
-			ArgumentBitmasks.Add(Index, Resources);
-		}
-	}
-
 	check(Func);
 	return Func;
 }

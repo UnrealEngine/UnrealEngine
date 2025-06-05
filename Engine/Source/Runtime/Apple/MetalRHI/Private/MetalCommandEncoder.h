@@ -598,9 +598,6 @@ public:
 	FMetalDevice& Device;
 	FMetalCommandList& CommandList;
 
-    // Cache Queue feature
-    bool bSupportsMetalFeaturesSetBytes;
-    
 	FMetalBufferBindings ShaderBuffers[int(MTL::FunctionTypeObject)+1];
 	
     MTL::StoreAction ColorStoreActions[MaxSimultaneousRenderTargets];

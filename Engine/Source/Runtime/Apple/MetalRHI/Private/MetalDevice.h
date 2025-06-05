@@ -28,10 +28,8 @@ enum class EMetalQueueType
  * Enumeration of features which are present only on some OS/device combinations.
  * These have to be checked at runtime as well as compile time to ensure backward compatibility.
  */
-typedef NS_OPTIONS(uint64, EMetalFeatures)
+typedef NS_OPTIONS(uint32, EMetalFeatures)
 {
-	/** Support for specifying an update to the buffer offset only */
-	EMetalFeaturesSetBufferOffset = 1 << 0,
 	/** Supports NSUInteger counting visibility queries */
 	EMetalFeaturesCountingQueries = 1 << 1,
 	/** Supports base vertex/instance for draw calls */
@@ -40,56 +38,34 @@ typedef NS_OPTIONS(uint64, EMetalFeatures)
 	EMetalFeaturesIndirectBuffer = 1 << 3,
 	/** Supports layered rendering */
 	EMetalFeaturesLayeredRendering = 1 << 4,
-	/** Support for specifying small buffers as byte arrays */
-	EMetalFeaturesSetBytes = 1 << 5,
-	/** Unused Reserved Bit */
-	EMetalFeaturesUnusedReservedBit6 = 1 << 6, // was EMetalFeaturesTessellation
 	/** Supports framework-level validation */
-	EMetalFeaturesValidation = 1 << 7,
-	/** Supports detailed statistics */
-	EMetalFeaturesStatistics = 1 << 8,
+	EMetalFeaturesValidation = 1 << 5,
 	/** Supports the explicit MTLHeap APIs */
-	EMetalFeaturesHeaps = 1 << 9,
+	EMetalFeaturesHeaps = 1 << 6,
 	/** Supports the explicit MTLFence APIs */
-	EMetalFeaturesFences = 1 << 10,
+	EMetalFeaturesFences = 1 << 7,
 	/** Supports MSAA Depth Resolves */
-	EMetalFeaturesMSAADepthResolve = 1 << 11,
+	EMetalFeaturesMSAADepthResolve = 1 << 8,
 	/** Supports Store & Resolve in a single store action */
-	EMetalFeaturesMSAAStoreAndResolve = 1 << 12,
+	EMetalFeaturesMSAAStoreAndResolve = 1 << 9,
 	/** Supports the use of cubemap arrays */
-	EMetalFeaturesCubemapArrays = 1 << 13,
+	EMetalFeaturesCubemapArrays = 1 << 10,
 	/** Supports the specification of multiple viewports and scissor rects */
-	EMetalFeaturesMultipleViewports = 1 << 14,
+	EMetalFeaturesMultipleViewports = 1 << 11,
 	/** Supports minimum on-glass duration for drawables */
-	EMetalFeaturesPresentMinDuration = 1llu << 15llu,
-	/** Supports programmatic frame capture API */
-	EMetalFeaturesGPUCaptureManager = 1llu << 16llu,
+	EMetalFeaturesPresentMinDuration = 1 << 12,
 	/** Supports efficient buffer-blits */
-	EMetalFeaturesEfficientBufferBlits = 1llu << 17llu,
+	EMetalFeaturesEfficientBufferBlits = 1 << 13,
 	/** Supports any kind of buffer sub-allocation */
-	EMetalFeaturesBufferSubAllocation = 1llu << 18llu,
+	EMetalFeaturesBufferSubAllocation = 1 << 14,
 	/** Supports private buffer sub-allocation */
-	EMetalFeaturesPrivateBufferSubAllocation = 1llu << 19llu,
-	/** Supports texture buffers */
-	EMetalFeaturesTextureBuffers = 1llu << 20llu,
-	/** Supports max. compute threads per threadgroup */
-	EMetalFeaturesMaxThreadsPerThreadgroup = 1llu << 21llu,
-	/** Supports parallel render encoders */
-	EMetalFeaturesParallelRenderEncoders = 1llu << 22llu,
-	/** Supports indirect argument buffers */
-	EMetalFeaturesIABs = 1llu << 23llu,
-	/** Supports specifying the mutability of buffers bound to PSOs */
-	EMetalFeaturesPipelineBufferMutability = 1llu << 24llu,
+	EMetalFeaturesPrivateBufferSubAllocation = 1 << 15,
 	/** Supports tile shaders */
-	EMetalFeaturesTileShaders = 1llu << 25llu,
-	/** Unused Reserved Bit */
-	EMetalFeaturesUnusedReservedBit27 = 1llu << 26llu, // was EMetalFeaturesSeparateTessellation
-	/** Supports indirect argument buffers Tier 2 */
-	EMetalFeaturesTier2IABs = 1llu << 27llu,
+	EMetalFeaturesTileShaders = 1 << 16,
 	/** Supports counter sampling on encoder stages */
-	EMetalFeaturesStageCounterSampling = 1llu << 28llu,
+	EMetalFeaturesStageCounterSampling = 1 << 17,
 	/** Supports counter sampling on the stage boundary */
-	EMetalFeaturesBoundaryCounterSampling = 1llu << 29llu,
+	EMetalFeaturesBoundaryCounterSampling = 1 << 18,
 };
 
 /**

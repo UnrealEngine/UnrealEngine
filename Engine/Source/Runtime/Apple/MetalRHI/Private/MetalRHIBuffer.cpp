@@ -75,11 +75,11 @@ static EMetalBufferUsage GetMetalBufferUsage(EBufferUsageFlags InUsage)
 bool FMetalRHIBuffer::UsePrivateMemory() const
 {
 	if(EnumHasAnyFlags(GetUsage(), BUF_KeepCPUAccessible) && FMetalCommandQueue::IsUMASystem())
+	{
 		return false;
+	}
 	
-	return Device.SupportsFeature(EMetalFeaturesEfficientBufferBlits)
-			|| (Device.SupportsFeature(EMetalFeaturesIABs) && EnumHasAnyFlags(GetUsage(), BUF_ShaderResource|BUF_UnorderedAccess))
-			&& !FMetalCommandQueue::IsUMASystem();
+	return Device.SupportsFeature(EMetalFeaturesEfficientBufferBlits);
 }
 
 FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, FResourceArrayUploadInterface* InResourceArray)
@@ -210,7 +210,7 @@ void FMetalRHIBuffer::AllocateBuffer()
 	
 	const EMetalBufferUsage MetalUsage = GetMetalBufferUsage(GetDesc().Usage);
 	
-	if (EnumHasAnyFlags(MetalUsage, EMetalBufferUsage::LinearTex) && !Device.SupportsFeature(EMetalFeaturesTextureBuffers))
+	if (EnumHasAnyFlags(MetalUsage, EMetalBufferUsage::LinearTex))
 	{
 		if (EnumHasAnyFlags(GetDesc().Usage, BUF_UnorderedAccess))
 		{

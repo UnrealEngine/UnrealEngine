@@ -101,11 +101,6 @@ public:
 			TargetSettings->EnableMathOptimisations = true;
 		}
 		
-		if (!GConfig->GetInt(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("IndirectArgumentTier"), TargetSettings->IndirectArgumentTier, GEngineIni))
-		{
-			TargetSettings->IndirectArgumentTier = 0;
-		}
-		
 		TargetSettings->AddToRoot();
         
         ProjectSettings = NewObject<UXcodeProjectSettings>(GetTransientPackage(), "XcodeProjectSettings", RF_Standalone);

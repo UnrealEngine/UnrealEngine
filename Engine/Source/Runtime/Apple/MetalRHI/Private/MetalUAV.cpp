@@ -217,8 +217,6 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
 		{
 		case FRHIViewDesc::EBufferType::Typed:
 			{
-				check(Device.SupportsFeature(EMetalFeaturesTextureBuffers));
-
 				MTL::PixelFormat Format = (MTL::PixelFormat)GMetalBufferFormats[Info.Format].LinearTextureFormat;
 				NS::UInteger Options = ((NS::UInteger)Buffer->Mode) << MTL::ResourceStorageModeShift;
 
@@ -444,8 +442,6 @@ void FMetalUnorderedAccessView::UpdateView(FMetalRHICommandContext* Context, con
 			{
 			case FRHIViewDesc::EBufferType::Typed:
 			{
-				check(Device.SupportsFeature(EMetalFeaturesTextureBuffers));
-
 				MTL::PixelFormat Format = (MTL::PixelFormat)GMetalBufferFormats[Info.Format].LinearTextureFormat;
                 NS::UInteger Options = ((NS::UInteger)Buffer->Mode) << MTL::ResourceStorageModeShift;
 

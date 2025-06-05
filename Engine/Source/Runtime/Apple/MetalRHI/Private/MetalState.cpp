@@ -278,12 +278,10 @@ static MTL::SamplerState* FindOrCreateSamplerState(FMetalDevice& Device, const F
 #if PLATFORM_MAC
 		Desc->setBorderColor(Initializer.BorderColor == 0 ? MTL::SamplerBorderColorTransparentBlack : MTL::SamplerBorderColorOpaqueWhite);
 #endif
-#if !METAL_USE_METAL_SHADER_CONVERTER
-		if (Device.SupportsFeature(EMetalFeaturesIABs))
+		
+#if METAL_USE_METAL_SHADER_CONVERTER
+		Desc->setSupportArgumentBuffers(true);
 #endif
-		{
-			Desc->setSupportArgumentBuffers(true);
-		}
 		
 		State = Device.GetDevice()->newSamplerState(Desc);
         Desc->release();

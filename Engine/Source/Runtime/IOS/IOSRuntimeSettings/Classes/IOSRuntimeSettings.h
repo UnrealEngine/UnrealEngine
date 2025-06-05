@@ -505,10 +505,6 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=Rendering, meta = (DisplayName = "Enable Fast-Math optimisations", ConfigRestartRequired = true))
 	bool EnableMathOptimisations;
 	
-	/** Whether to compile shaders using a tier Indirect Argument Buffers. */
-	UPROPERTY(config, EditAnywhere, Category = Rendering, Meta = (DisplayName = "Tier of Indirect Argument Buffers to use when compiling shaders", ConfigRestartRequired = true))
-	int32 IndirectArgumentTier;
-	
     /** Supports Apple A8 devices.
      * Disables 3d texture compression
      * Virtual Textures are not supported on A8 devices due to missing hardware features

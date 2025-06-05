@@ -69,7 +69,6 @@ FString FMetalCommandData::ToString() const
 FMetalCommandEncoder::FMetalCommandEncoder(FMetalDevice& MetalDevice, FMetalCommandList& CmdList)
 : Device(MetalDevice)
 , CommandList(CmdList)
-, bSupportsMetalFeaturesSetBytes(Device.SupportsFeature(EMetalFeaturesSetBytes))
 , RingBuffer(Device, EncoderRingBufferSize, BufferOffsetAlignment, FMetalCommandQueue::GetCompatibleResourceOptions((MTL::ResourceOptions)(MTL::ResourceHazardTrackingModeUntracked | BUFFER_RESOURCE_STORAGE_MANAGED)))
 , RenderPassDesc(nullptr)
 , EncoderFence(nullptr)
@@ -1210,8 +1209,7 @@ void FMetalCommandEncoder::SetShaderBuffer(MTL::FunctionType const FunctionType,
 	FenceResource(Buffer->GetMTLBuffer(), FunctionType);
 	check(index < ML_MaxBuffers);
     
-    if(Device.SupportsFeature(EMetalFeaturesSetBufferOffset) &&
-	   Buffer && (ShaderBuffers[uint32(FunctionType)].Bound & (1 << index)) &&
+    if(Buffer && (ShaderBuffers[uint32(FunctionType)].Bound & (1 << index)) &&
 	   ShaderBuffers[uint32(FunctionType)].Buffers[index] == Buffer)
     {
 		if(ShaderBuffers[uint32(FunctionType)].Offsets[index] != Offset ||
@@ -1280,45 +1278,37 @@ void FMetalCommandEncoder::SetShaderBytes(MTL::FunctionType const FunctionType, 
 	{
 		ShaderBuffers[uint32(FunctionType)].Bound |= (1 << Index);
 
-		if (bSupportsMetalFeaturesSetBytes)
+		switch (FunctionType)
 		{
-			switch (FunctionType)
-			{
-				case MTL::FunctionTypeVertex:
-					check(RenderCommandEncoder);
-					RenderCommandEncoder->setVertexBytes(Bytes, Length, Index);
-					break;
-				case MTL::FunctionTypeFragment:
-					check(RenderCommandEncoder);
-					RenderCommandEncoder->setFragmentBytes(Bytes, Length, Index);
-					break;
-				case MTL::FunctionTypeKernel:
-					check(ComputeCommandEncoder);
-					ComputeCommandEncoder->setBytes(Bytes, Length, Index);
-					break;
+			case MTL::FunctionTypeVertex:
+				check(RenderCommandEncoder);
+				RenderCommandEncoder->setVertexBytes(Bytes, Length, Index);
+				break;
+			case MTL::FunctionTypeFragment:
+				check(RenderCommandEncoder);
+				RenderCommandEncoder->setFragmentBytes(Bytes, Length, Index);
+				break;
+			case MTL::FunctionTypeKernel:
+				check(ComputeCommandEncoder);
+				ComputeCommandEncoder->setBytes(Bytes, Length, Index);
+				break;
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-				case MTL::FunctionTypeMesh:
-					check(RenderCommandEncoder);
-					RenderCommandEncoder->setMeshBytes(Bytes, Length, Index);
-					break;
-				case MTL::FunctionTypeObject:
-					check(RenderCommandEncoder);
-					RenderCommandEncoder->setObjectBytes(Bytes, Length, Index);
-                    break;
+			case MTL::FunctionTypeMesh:
+				check(RenderCommandEncoder);
+				RenderCommandEncoder->setMeshBytes(Bytes, Length, Index);
+				break;
+			case MTL::FunctionTypeObject:
+				check(RenderCommandEncoder);
+				RenderCommandEncoder->setObjectBytes(Bytes, Length, Index);
+				break;
 #endif
-				default:
-					check(false);
-					break;
-			}
-			
-			ShaderBuffers[uint32(FunctionType)].Buffers[Index] = nullptr;
+			default:
+				check(false);
+				break;
 		}
-		else
-		{
-			FMetalBufferPtr Buffer = RingBuffer.NewBuffer(Length, BufferOffsetAlignment);
-			FMemory::Memcpy(((uint8*)Buffer->Contents()), Bytes, Length);
-			ShaderBuffers[uint32(FunctionType)].Buffers[Index] = Buffer;
-		}
+		
+		ShaderBuffers[uint32(FunctionType)].Buffers[Index] = nullptr;
+
 #if METAL_RHI_RAYTRACING
 		ShaderBuffers[uint32(FunctionType)].AccelerationStructure[Index] = nullptr;
 #endif // METAL_RHI_RAYTRACING
@@ -1350,7 +1340,6 @@ void FMetalCommandEncoder::SetShaderBufferOffset(MTL::FunctionType FunctionType,
 {
 	check(index < ML_MaxBuffers);
     checkf(ShaderBuffers[uint32(FunctionType)].Buffers[index] && (ShaderBuffers[uint32(FunctionType)].Bound & (1 << index)), TEXT("Buffer must already be bound"));
-	check(Device.SupportsFeature(EMetalFeaturesSetBufferOffset));
 	ShaderBuffers[uint32(FunctionType)].Offsets[index] = Offset;
 	ShaderBuffers[uint32(FunctionType)].SetBufferMetaData(index, Length, GMetalBufferFormats[PF_Unknown].DataFormat, 0);
 	
@@ -1644,16 +1633,6 @@ void FMetalCommandEncoder::SetShaderBufferInternal(MTL::FunctionType Function, u
     NS::UInteger Offset = Binding.Offsets[Index];
 	
 	bool bBufferHasBytes = Binding.Bytes[Index] != nullptr;
-	if (!Binding.Buffers[Index] && bBufferHasBytes && !bSupportsMetalFeaturesSetBytes)
-	{
-		uint8 const* Bytes = (((uint8 const*)Binding.Bytes[Index]->Data) + Binding.Offsets[Index]);
-		uint32 Len = Binding.Bytes[Index]->Len - Binding.Offsets[Index];
-		
-		Offset = 0;
-		Binding.Buffers[Index] = RingBuffer.NewBuffer(Len, BufferOffsetAlignment);
-		
-		FMemory::Memcpy(((uint8*)Binding.Buffers[Index]->Contents()) + Offset, Bytes, Len);
-	}
 	
 	TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources = ShaderBuffers[uint32(Function)].ReferencedResources[Index];
 	switch (Function)
@@ -1783,7 +1762,7 @@ void FMetalCommandEncoder::SetShaderBufferInternal(MTL::FunctionType Function, u
 				break;
 		}
 	}
-	else if (bBufferHasBytes && bSupportsMetalFeaturesSetBytes)
+	else if (bBufferHasBytes)
 	{
 		uint8 const* Bytes = (((uint8 const*)Binding.Bytes[Index]->Data) + Binding.Offsets[Index]);
 		uint32 Len = Binding.Bytes[Index]->Len - Binding.Offsets[Index];

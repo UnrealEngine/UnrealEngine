@@ -58,32 +58,26 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 		Descriptor->setLabel(Func->name());
 		Descriptor->setComputeFunction(Func.get());
         
-		if (Device.SupportsFeature(EMetalFeaturesTextureBuffers))
+		Descriptor->setMaxTotalThreadsPerThreadgroup(NumThreadsX*NumThreadsY*NumThreadsZ);
+
+		MTL::PipelineBufferDescriptorArray* PipelineBuffers = Descriptor->buffers();
+
+		uint32 ImmutableBuffers = Bindings.ConstantBuffers | Bindings.ArgumentBuffers;
+		while(ImmutableBuffers)
 		{
-			Descriptor->setMaxTotalThreadsPerThreadgroup(NumThreadsX*NumThreadsY*NumThreadsZ);
-		}
+			uint32 Index = __builtin_ctz(ImmutableBuffers);
+			ImmutableBuffers &= ~(1 << Index);
 
-		if (Device.SupportsFeature(EMetalFeaturesPipelineBufferMutability))
-		{
-			MTL::PipelineBufferDescriptorArray* PipelineBuffers = Descriptor->buffers();
-
-			uint32 ImmutableBuffers = Bindings.ConstantBuffers | Bindings.ArgumentBuffers;
-			while(ImmutableBuffers)
+			if (Index < ML_MaxBuffers)
 			{
-				uint32 Index = __builtin_ctz(ImmutableBuffers);
-				ImmutableBuffers &= ~(1 << Index);
-
-				if (Index < ML_MaxBuffers)
-				{
-					MTL::PipelineBufferDescriptor* PipelineBuffer = PipelineBuffers->object(Index);
-					PipelineBuffer->setMutability(MTL::MutabilityImmutable);
-				}
-			}
-			if (SideTableBinding > 0)
-			{
-				MTL::PipelineBufferDescriptor* PipelineBuffer = PipelineBuffers->object(SideTableBinding);
+				MTL::PipelineBufferDescriptor* PipelineBuffer = PipelineBuffers->object(Index);
 				PipelineBuffer->setMutability(MTL::MutabilityImmutable);
 			}
+		}
+		if (SideTableBinding > 0)
+		{
+			MTL::PipelineBufferDescriptor* PipelineBuffer = PipelineBuffers->object(SideTableBinding);
+			PipelineBuffer->setMutability(MTL::MutabilityImmutable);
 		}
 
         MTLComputePipelineStatePtr Kernel;

@@ -769,40 +769,15 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 	}
 #endif
 	
-	if (Device.SupportsFeature(EMetalFeaturesPipelineBufferMutability))
+	if constexpr(bIsRenderPipelineDesc)
 	{
-		if constexpr(bIsRenderPipelineDesc)
-		{
-			FMetalVertexShader* VertexShader = (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI;
-			
-			MTL::PipelineBufferDescriptorArray* VertexPipelineBuffers = RenderPipelineDesc->vertexBuffers();
-			FMetalShaderBindings& VertexBindings = VertexShader->Bindings;
-			int8 VertexSideTable = VertexShader->SideTableBinding;
-			{
-				uint32 ImmutableBuffers = VertexBindings.ConstantBuffers | VertexBindings.ArgumentBuffers;
-				while(ImmutableBuffers)
-				{
-					uint32 Index = __builtin_ctz(ImmutableBuffers);
-					ImmutableBuffers &= ~(1 << Index);
-					
-					if (Index < ML_MaxBuffers)
-					{
-						MTL::PipelineBufferDescriptor* PipelineBuffer = VertexPipelineBuffers->object(Index);
-						PipelineBuffer->setMutability(MTL::MutabilityImmutable);
-					}
-				}
-				if (VertexSideTable > 0)
-				{
-					MTL::PipelineBufferDescriptor* PipelineBuffer = VertexPipelineBuffers->object(VertexSideTable);
-					PipelineBuffer->setMutability(MTL::MutabilityImmutable);
-				}
-			}
-		}
+		FMetalVertexShader* VertexShader = (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI;
 		
-		if (PixelShader)
+		MTL::PipelineBufferDescriptorArray* VertexPipelineBuffers = RenderPipelineDesc->vertexBuffers();
+		FMetalShaderBindings& VertexBindings = VertexShader->Bindings;
+		int8 VertexSideTable = VertexShader->SideTableBinding;
 		{
-            MTL::PipelineBufferDescriptorArray* FragmentPipelineBuffers = RenderPipelineDesc->fragmentBuffers();
-			uint32 ImmutableBuffers = PixelShader->Bindings.ConstantBuffers | PixelShader->Bindings.ArgumentBuffers;
+			uint32 ImmutableBuffers = VertexBindings.ConstantBuffers | VertexBindings.ArgumentBuffers;
 			while(ImmutableBuffers)
 			{
 				uint32 Index = __builtin_ctz(ImmutableBuffers);
@@ -810,15 +785,37 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 				
 				if (Index < ML_MaxBuffers)
 				{
-					MTL::PipelineBufferDescriptor* PipelineBuffer = FragmentPipelineBuffers->object(Index);
+					MTL::PipelineBufferDescriptor* PipelineBuffer = VertexPipelineBuffers->object(Index);
 					PipelineBuffer->setMutability(MTL::MutabilityImmutable);
 				}
 			}
-			if (PixelShader->SideTableBinding > 0)
+			if (VertexSideTable > 0)
 			{
-				MTL::PipelineBufferDescriptor* PipelineBuffer = FragmentPipelineBuffers->object(PixelShader->SideTableBinding);
+				MTL::PipelineBufferDescriptor* PipelineBuffer = VertexPipelineBuffers->object(VertexSideTable);
 				PipelineBuffer->setMutability(MTL::MutabilityImmutable);
 			}
+		}
+	}
+	
+	if (PixelShader)
+	{
+		MTL::PipelineBufferDescriptorArray* FragmentPipelineBuffers = RenderPipelineDesc->fragmentBuffers();
+		uint32 ImmutableBuffers = PixelShader->Bindings.ConstantBuffers | PixelShader->Bindings.ArgumentBuffers;
+		while(ImmutableBuffers)
+		{
+			uint32 Index = __builtin_ctz(ImmutableBuffers);
+			ImmutableBuffers &= ~(1 << Index);
+			
+			if (Index < ML_MaxBuffers)
+			{
+				MTL::PipelineBufferDescriptor* PipelineBuffer = FragmentPipelineBuffers->object(Index);
+				PipelineBuffer->setMutability(MTL::MutabilityImmutable);
+			}
+		}
+		if (PixelShader->SideTableBinding > 0)
+		{
+			MTL::PipelineBufferDescriptor* PipelineBuffer = FragmentPipelineBuffers->object(PixelShader->SideTableBinding);
+			PipelineBuffer->setMutability(MTL::MutabilityImmutable);
 		}
 	}
 	

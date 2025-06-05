@@ -37,7 +37,6 @@ FMetalCommandQueue::FMetalCommandQueue(FMetalDevice& MetalDevice, uint32 const M
 	: Device(MetalDevice)
 	, RuntimeDebuggingLevel(EMetalDebugLevelOff)
 {
-	int32 IndirectArgumentTier = 0;
     int32 MetalShaderVersion = 0;
 #if PLATFORM_MAC
 	const TCHAR* const Settings = TEXT("/Script/MacTargetPlatform.MacTargetSettings");
@@ -46,10 +45,6 @@ FMetalCommandQueue::FMetalCommandQueue(FMetalDevice& MetalDevice, uint32 const M
 #endif
     GConfig->GetInt(Settings, TEXT("MetalLanguageVersion"), MetalShaderVersion, GEngineIni);
 	
-    if(!GConfig->GetInt(Settings, TEXT("IndirectArgumentTier"), IndirectArgumentTier, GEngineIni))
-	{
-		IndirectArgumentTier = 0;
-	}
 	ValidateVersion(MetalShaderVersion);
 
 	if(MaxNumCommandBuffers == 0)

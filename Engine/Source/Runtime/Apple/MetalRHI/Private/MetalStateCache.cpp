@@ -1884,90 +1884,83 @@ void FMetalStateCache::SetResourcesFromTables(ShaderType Shader, CrossCompiler::
 	
 	EMetalShaderStages Frequency = TranslateShaderStage(ShaderStage);
 
-	if (!Device.SupportsFeature(EMetalFeaturesIABs))
+	struct FUniformResourceBinder
 	{
-		struct FUniformResourceBinder
+		FMetalStateCache& StateCache;
+		EMetalShaderStages Frequency;
+
+		void SetUAV(FRHIUnorderedAccessView* UAV, uint8 Index)
 		{
-			FMetalStateCache& StateCache;
-			EMetalShaderStages Frequency;
-
-			void SetUAV(FRHIUnorderedAccessView* UAV, uint8 Index)
-			{
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-				if(IsMetalBindlessEnabled())
-				{
-					StateCache.IRMakeUAVResident(Frequency, static_cast<FMetalUnorderedAccessView*>(UAV));
-				}
-				else
-#endif
-				{
-					StateCache.SetShaderUnorderedAccessView(Frequency, Index, static_cast<FMetalUnorderedAccessView*>(UAV));
-				}
-			}
-
-			void SetSRV(FRHIShaderResourceView* SRV, uint8 Index)
+			if(IsMetalBindlessEnabled())
 			{
+				StateCache.IRMakeUAVResident(Frequency, static_cast<FMetalUnorderedAccessView*>(UAV));
+			}
+			else
+#endif
+			{
+				StateCache.SetShaderUnorderedAccessView(Frequency, Index, static_cast<FMetalUnorderedAccessView*>(UAV));
+			}
+		}
+
+		void SetSRV(FRHIShaderResourceView* SRV, uint8 Index)
+		{
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-				if(IsMetalBindlessEnabled())
-				{
-					StateCache.IRMakeSRVResident(Frequency, static_cast<FMetalShaderResourceView*>(SRV));
-				}
-				else
-#endif
-				{
-					StateCache.SetShaderResourceView(Frequency, Index, static_cast<FMetalShaderResourceView*>(SRV));
-				}
-			}
-
-			void SetTexture(FRHITexture* Texture, uint8 Index)
+			if(IsMetalBindlessEnabled())
 			{
+				StateCache.IRMakeSRVResident(Frequency, static_cast<FMetalShaderResourceView*>(SRV));
+			}
+			else
+#endif
+			{
+				StateCache.SetShaderResourceView(Frequency, Index, static_cast<FMetalShaderResourceView*>(SRV));
+			}
+		}
+
+		void SetTexture(FRHITexture* Texture, uint8 Index)
+		{
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-				if(IsMetalBindlessEnabled())
-				{
-					StateCache.IRMakeTextureResident(Frequency, GetMetalSurfaceFromRHITexture(Texture)->Texture.get());
-				}
-				else
-#endif
-				{
-					
-					StateCache.SetShaderTexture(Frequency,
-												GetMetalSurfaceFromRHITexture(Texture)->Texture.get(),
-												Index,
-												MTL::ResourceUsage(MTL::ResourceUsageRead | MTL::ResourceUsageSample));
-				}
-			}
-
-			void SetSampler(FRHISamplerState* Sampler, uint8 Index)
+			if(IsMetalBindlessEnabled())
 			{
-				if(!IsMetalBindlessEnabled())
-				{
-					StateCache.SetShaderSamplerState(Frequency, static_cast<FMetalSamplerState*>(Sampler), Index);
-				}
+				StateCache.IRMakeTextureResident(Frequency, GetMetalSurfaceFromRHITexture(Texture)->Texture.get());
 			}
+			else
+#endif
+			{
+				
+				StateCache.SetShaderTexture(Frequency,
+											GetMetalSurfaceFromRHITexture(Texture)->Texture.get(),
+											Index,
+											MTL::ResourceUsage(MTL::ResourceUsageRead | MTL::ResourceUsageSample));
+			}
+		}
+
+		void SetSampler(FRHISamplerState* Sampler, uint8 Index)
+		{
+			if(!IsMetalBindlessEnabled())
+			{
+				StateCache.SetShaderSamplerState(Frequency, static_cast<FMetalSamplerState*>(Sampler), Index);
+			}
+		}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-			void SetResourceCollection(FRHIResourceCollection* ResourceCollection, uint32 Index)
-			{
-				FMetalResourceCollection* MetalResourceCollection = ResourceCast(ResourceCollection);
-				SetSRV(MetalResourceCollection->GetShaderResourceView(), Index);
-			}
+		void SetResourceCollection(FRHIResourceCollection* ResourceCollection, uint32 Index)
+		{
+			FMetalResourceCollection* MetalResourceCollection = ResourceCast(ResourceCollection);
+			SetSRV(MetalResourceCollection->GetShaderResourceView(), Index);
+		}
 #endif
-		};
+	};
 
-		UE::RHI::Private::SetUniformBufferResourcesFromTables(
-			  FUniformResourceBinder { *this, Frequency }
-			, *Shader
-			, DirtyUniformBuffers[Frequency]
-			, BoundUniformBuffers[Frequency]
+	UE::RHI::Private::SetUniformBufferResourcesFromTables(
+		  FUniformResourceBinder { *this, Frequency }
+		, *Shader
+		, DirtyUniformBuffers[Frequency]
+		, BoundUniformBuffers[Frequency]
 #if ENABLE_RHI_VALIDATION
-			, nullptr /*Tracker*/ // @todo: the current structure of the Metal RHI prevents easily passing the RHI validation layer tracker here
+		, nullptr /*Tracker*/ // @todo: the current structure of the Metal RHI prevents easily passing the RHI validation layer tracker here
 #endif
-		);
-	}
-	else
-	{
-		DirtyUniformBuffers[Frequency] = 0;
-	}
+	);
 }
 
 #if METAL_USE_METAL_SHADER_CONVERTER
