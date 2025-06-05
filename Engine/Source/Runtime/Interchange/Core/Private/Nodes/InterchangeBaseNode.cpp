@@ -652,7 +652,7 @@ FProperty* InterchangePrivateNodeBase::FindPropertyByPathChecked(TVariant<UObjec
 				}
 				else
 				{
-					DestObject = *Property->ContainerPtrToValuePtr<UObject*>(Container.Get<UObject*>());
+					DestObject = *Property->ContainerPtrToValuePtr<UObject*>(Container.Get<uint8*>());
 				}
 				Outer = DestObject->GetClass();
 				Container.Set<UObject*>(DestObject);
