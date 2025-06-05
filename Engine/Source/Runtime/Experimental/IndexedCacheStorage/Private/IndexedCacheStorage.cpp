@@ -58,7 +58,7 @@ public:
 #endif
 
 #if (HAS_CUSTOM_INDEXED_CACHE_STORAGE == 0)
-IIndexedCacheStorage& IIndexedCacheStorageModule::GetOrCreateIndexedCacheStorage()
+IIndexedCacheStorage& IIndexedCacheStorage::GetOrCreateIndexedCacheStorage()
 {
 	static FGenericIndexedCacheStorage Instance;
 	return Instance;
@@ -67,9 +67,9 @@ IIndexedCacheStorage& IIndexedCacheStorageModule::GetOrCreateIndexedCacheStorage
 
 IIndexedCacheStorage& IIndexedCacheStorage::Get()
 {
-	return IIndexedCacheStorageModule::Get().GetOrCreateIndexedCacheStorage();
+	return IIndexedCacheStorage::GetOrCreateIndexedCacheStorage();
+}
+
 }
 
 
-}
-IMPLEMENT_MODULE(Experimental::IIndexedCacheStorageModule, IndexedCacheStorage);

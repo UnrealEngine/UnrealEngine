@@ -12,16 +12,18 @@ DEFINE_LOG_CATEGORY(LogIndexedCacheStorageManager);
 namespace Experimental
 {
 
+static FIndexedCacheStorageManager* GIndexedCacheStorageManager = nullptr;
+
 FIndexedCacheStorageManager& FIndexedCacheStorageManager::Get()
 {
-	static FIndexedCacheStorageManager GIndexedCacheStorageManager;
+	static FIndexedCacheStorageManager Instance;
 	UE_CALL_ONCE([&]
 	{
-		GIndexedCacheStorageManager.Initialize();
+		GIndexedCacheStorageManager = &Instance;
 	}
 	);
 	
-	return GIndexedCacheStorageManager;
+	return Instance;
 }
 
 void FIndexedCacheStorageManager::Initialize()

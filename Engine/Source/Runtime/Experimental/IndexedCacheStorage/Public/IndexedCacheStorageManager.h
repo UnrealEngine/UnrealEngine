@@ -4,14 +4,23 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "HAL/CriticalSection.h"
-#include "Containers/UnrealString.h"
+#include "Modules/ModuleInterface.h"
 
 #define UE_API INDEXEDCACHESTORAGE_API
 
 namespace Experimental
 {
+
+class FIndexedCacheStorageModule : public IModuleInterface
+{
+public:
+	/** IModuleInterface implementation */
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
+};
 
 // Manager to handle ref-counting of ICS entries
 class FIndexedCacheStorageManager
@@ -53,6 +62,7 @@ public:
 	UE_API FString GetMountPath(int32 CacheIndex);
 
 private:
+	friend class FIndexedCacheStorageModule;
 
 	void Initialize();
 

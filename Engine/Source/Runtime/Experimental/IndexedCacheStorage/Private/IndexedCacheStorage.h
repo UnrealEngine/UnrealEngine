@@ -5,26 +5,10 @@
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 
-#include "Modules/ModuleInterface.h"
-#include "Modules/ModuleManager.h"
-
 namespace Experimental
 {
 
 class IIndexedCacheStorage;
-
-class IIndexedCacheStorageModule : public IModuleInterface
-{
-public:
-	static IIndexedCacheStorageModule& Get() 
-	{
-		return FModuleManager::Get().LoadModuleChecked<IIndexedCacheStorageModule>("IndexedCacheStorage");
-	}
-
-	IIndexedCacheStorage& GetOrCreateIndexedCacheStorage();
-
-};
-
 
 /**
   * Interface for managing cache storages: some platforms may store user data in different cache storages that may be created / destroyed
@@ -35,6 +19,8 @@ class IIndexedCacheStorage
 {
 public:
 	static IIndexedCacheStorage& Get();
+
+	static IIndexedCacheStorage& GetOrCreateIndexedCacheStorage();
 
 	/**
 	  * Check if indexed cache storage is available on the current platform.
