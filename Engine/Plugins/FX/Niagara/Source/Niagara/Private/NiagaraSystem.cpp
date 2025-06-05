@@ -200,7 +200,7 @@ static FAutoConsoleVariableRef CVarNiagaraOnDemandCompileEnabled(
 	ECVF_Default
 );
 
-static int GNiagaraObjectNeedsLoadMode = 1;
+static int GNiagaraObjectNeedsLoadMode = 0;
 static FAutoConsoleVariableRef CVarNiagaraObjectNeedsLoadMode(
 	TEXT("fx.Niagara.ObjectNeedsLoadMode"),
 	GNiagaraObjectNeedsLoadMode,
