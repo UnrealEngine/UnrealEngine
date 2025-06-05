@@ -7,6 +7,8 @@
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterAnalytics.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCharacterInstance.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
@@ -63,6 +65,95 @@ namespace MenuExtension_MetaHumanCharacter
 		}
 	}
 
+	static void ExecuteRemoveUnusedWardrobeItems(const UContentBrowserAssetContextMenuContext* InCBContext)
+	{
+		if (InCBContext)
+		{
+			const TArray<UMetaHumanCharacter*> Characters = InCBContext->LoadSelectedObjects<UMetaHumanCharacter>();
+
+			for (UMetaHumanCharacter* Character : Characters)
+			{
+				UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+
+				const bool bFocusIfOpened = false;
+				const bool bHasOpenedEditor = AssetEditorSubsystem->FindEditorForAsset(Character, bFocusIfOpened) != nullptr;
+
+				if (bHasOpenedEditor)
+				{
+					// Get confirmation from the user that its ok to proceed
+					const FText Title = FText::Format(LOCTEXT("RemoveUnusedWadrobeItems_CloseAssetTitle", "Remove unused wardrobe items from {0}"),
+													  FText::FromString(Character->GetName()));
+					const FText Message = FText::Format(LOCTEXT("RemoveUnusedWardrobeItems_CloseAssetMessage", "{0} has its asset editor opened. Removing unused wardrobe items requires the asset editor to be closed first. Would you like to proceed?"),
+														FText::FromString(Character->GetName()));
+					const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgCategory::Warning, EAppMsgType::YesNo, Message, Title);
+					if (Response == EAppReturnType::No)
+					{
+						UE_LOGFMT(LogMetaHumanCharacterEditor, Display, "Skipping removing unused wardrobe items for '{CharacterName}'", Character->GetName());
+						continue;
+					}
+				}
+
+				if (bHasOpenedEditor)
+				{
+					AssetEditorSubsystem->CloseAllEditorsForAsset(Character);
+				}
+
+				// TODO: Move this to the subsystem so it can be called from other places
+
+				Character->WardrobePaths.Empty();
+				Character->CharacterIndividualAssets.Empty();
+				Character->PipelinesPerClass.Empty();
+
+				// Remove items that are not selected from the collection
+				if (UMetaHumanCollection* Collection = Character->GetMutableInternalCollection())
+				{
+					TArray<FMetaHumanCharacterPaletteItem> ItemsToRemove;
+
+					for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
+					{
+						if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
+						{
+							continue;
+						}
+
+						TNotNull<const UMetaHumanCharacterInstance*> Instance = Collection->GetDefaultInstance();
+						const FMetaHumanPaletteItemKey PaletteItemKey = Item.GetItemKey();
+
+						const FMetaHumanPipelineSlotSelection SlotSelection{ Item.SlotName, PaletteItemKey };
+						if (!Instance->ContainsSlotSelection(SlotSelection))
+						{
+							ItemsToRemove.Add(Item);
+						}
+					}
+
+					for (const FMetaHumanCharacterPaletteItem& Item : ItemsToRemove)
+					{
+						const FMetaHumanPaletteItemKey ItemKeyToRemove = Item.GetItemKey();
+
+						if (Collection->TryRemoveItem(ItemKeyToRemove))
+						{
+							// Remove any external wardrobe items from WardrobeIndividualAssets since they are not being referenced
+							TSoftObjectPtr<UMetaHumanWardrobeItem> ExternalWardrobeItem;
+							if (ItemKeyToRemove.TryGetExternalWardrobeItem(ExternalWardrobeItem))
+							{
+								if (FMetaHumanCharacterWardrobeIndividualAssets* IndividualAssets = Character->WardrobeIndividualAssets.Find(Item.SlotName))
+								{
+									IndividualAssets->Items.Remove(ExternalWardrobeItem);
+								}
+							}
+						}
+						else
+						{
+							UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error removing {ItemKey} from {CharacterName}", ItemKeyToRemove.ToDebugString(), Character->GetName());
+						}
+					}
+				}
+
+				Character->MarkPackageDirty();
+			}
+		}
+	}
+
 	static void ExtendAssetActions()
 	{
 		FToolMenuOwnerScoped OwnderScoped(UE_MODULE_NAME);
@@ -78,13 +169,25 @@ namespace MenuExtension_MetaHumanCharacter
 							{
 								FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("GetAssetActions"));
 								{
-									const FText Label = LOCTEXT("MetaHumanCharacter_RemoveTexturesAndRigs", "Remove Textures and Rigs");
-									const FText Tooltip = LOCTEXT("MetaHumanCharacter_RemoveTexturesAndRigsTooltip", "Remove all textures and rigs from the character.");
-									const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
-									const FUIAction UIAction = FUIAction(
-										FExecuteAction::CreateStatic(&ExecuteRemoveTexturesAndRigs, Context)
-									);
-									Section.AddMenuEntry(TEXT("MetaHumanCharacter_MakePreset"), Label, Tooltip, Icon, UIAction);
+									{
+										const FText Label = LOCTEXT("MetaHumanCharacter_RemoveTexturesAndRigs", "Remove Textures and Rigs");
+										const FText Tooltip = LOCTEXT("MetaHumanCharacter_RemoveTexturesAndRigsTooltip", "Remove all textures and rigs from the character.");
+										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
+										const FUIAction UIAction = FUIAction(
+											FExecuteAction::CreateStatic(&ExecuteRemoveTexturesAndRigs, Context)
+										);
+										Section.AddMenuEntry(TEXT("MetaHumanCharacter_MakePreset"), Label, Tooltip, Icon, UIAction);
+									}
+									{
+										const FText Label = LOCTEXT("MetaHumanCharacter_RemoveUnusedWardrobeItems", "Remove Unused Wardrobe Items");
+										const FText Tooltip = LOCTEXT("MetaHumanCharacter_RemoveTexturesAndRigsTooltip", "Removes referecens to unused wardrobe items from this character."
+																														 "Useful to prevent invalid references when packaging the character for Fab");
+										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
+										const FUIAction UIAction = FUIAction(
+											FExecuteAction::CreateStatic(&ExecuteRemoveUnusedWardrobeItems, Context)
+										);
+										Section.AddMenuEntry(TEXT("MetaHumanCharacter_RemoveUnusedWardrobeItems"), Label, Tooltip, Icon, UIAction);
+									}
 								}
 							}
 						}

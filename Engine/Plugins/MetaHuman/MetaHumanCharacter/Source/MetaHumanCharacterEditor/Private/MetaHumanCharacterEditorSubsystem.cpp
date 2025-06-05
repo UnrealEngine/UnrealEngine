@@ -1061,34 +1061,10 @@ bool UMetaHumanCharacterEditorSubsystem::RemoveTexturesAndRigs(TNotNull<UMetaHum
 	// Remove all textures
 	InCharacter->RemoveAllTextures();
 
-	// Remove items that are not selected from the collection
-	if (UMetaHumanCollection* Collection = InCharacter->GetMutableInternalCollection())
+	if (!InCharacter->SkinSettings.bEnableTextureOverrides)
 	{
-		TArray<FMetaHumanPaletteItemKey> ItemKeysToRemove;
-
-		for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
-		{
-			if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character ||
-				Item.SlotName == NAME_None ||
-				Item.WardrobeItem == nullptr)
-			{
-				continue;
-			}		
-
-			TNotNull<const UMetaHumanCharacterInstance*> Instance = Collection->GetDefaultInstance();
-			const FMetaHumanPaletteItemKey PaletteItemKey = Item.GetItemKey();
-
-			const FMetaHumanPipelineSlotSelection SlotSelection{ Item.SlotName, PaletteItemKey };
-			if (!Instance->ContainsSlotSelection(SlotSelection))
-			{
-				ItemKeysToRemove.Add(PaletteItemKey);
-			}
-		}
-
-		for (const FMetaHumanPaletteItemKey& ItemKeyToRemove : ItemKeysToRemove)
-		{
-			verify(Collection->TryRemoveItem(ItemKeyToRemove));
-		}
+		InCharacter->SkinSettings.TextureOverrides.Face.Empty();
+		InCharacter->SkinSettings.TextureOverrides.Body.Empty();
 	}
 
 	InCharacter->MarkPackageDirty();
