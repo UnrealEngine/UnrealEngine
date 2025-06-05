@@ -10,6 +10,7 @@
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTransformColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Columns/TedsActorMobilityColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "GameFramework/Actor.h"
 
@@ -38,8 +39,8 @@ void UTedsActorCompatibilityFactory::RegisterTable(UE::Editor::DataStorage::ICor
 
 	StandardActorTable = DataStorage.RegisterTable(TTypedElementColumnTypeList<
 		FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FTypedElementClassTypeInfoColumn,
-		FTypedElementLabelColumn, FTypedElementLabelHashColumn, FNameColumn, FTypedElementActorTag,
-		FTypedElementSyncFromWorldTag>(),
+		FTypedElementLabelColumn, FTypedElementLabelHashColumn, FNameColumn, FTedsActorMobilityColumn,
+		FTypedElementActorTag, FTypedElementSyncFromWorldTag>(),
 		FName("Editor_StandardActorTable"));
 
 	StandardActorWithTransformTable = DataStorage.RegisterTable(StandardActorTable,

@@ -13,6 +13,7 @@
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "Columns/TedsActorMobilityColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Modules/ModuleManager.h"
@@ -126,6 +127,7 @@ UE::Editor::DataStorage::FQueryDescription FTedsOutlinerModule::GetLevelEditorTe
 					  FAlertColumn, 
 					  FChildAlertColumn,
 					  FNameColumn,
+					  FTedsActorMobilityColumn,
 					  FVisibleInEditorColumn>()
 		.Compile();
 
@@ -136,6 +138,7 @@ UE::Editor::DataStorage::FQueryDescription FTedsOutlinerModule::GetLevelEditorTe
 					  FTypedElementPackageReference, 
 					  FAlertColumn, 
 					  FNameColumn,
+					  FTedsActorMobilityColumn,
 					  FVisibleInEditorColumn>()
 		.Compile();
 
