@@ -71,6 +71,13 @@ protected:
 	/** Lap counter */
 	int32 CurrentLap = 0;
 
+	/** If true, the race has already started */
+	bool bRaceStarted = false;
+
+	/** Type of vehicle to automatically respawn when it's destroyed */
+	UPROPERTY(EditAnywhere, Category="Vehicle|Respawn")
+	TSubclassOf<ATP_VehicleAdvPawn> VehiclePawnClass;
+
 	/** Pointer to the controlled vehicle pawn */
 	TObjectPtr<ATP_VehicleAdvPawn> VehiclePawn;
 
@@ -104,4 +111,10 @@ public:
 
 	/** Sets the target track gate for this player */
 	void SetTargetGate(ATimeTrialTrackGate* Gate);
+
+protected:
+
+	/** Handles pawn destruction and respawning */
+	UFUNCTION()
+	void OnPawnDestroyed(AActor* DestroyedPawn);
 };

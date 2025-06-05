@@ -14,6 +14,8 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Blueprint/UserWidget.h"
 #include "TP_VehicleAdv.h"
+#include "Kismet/GameplayStatics.h"
+#include "GameFramework/PlayerStart.h"
 
 void ATimeTrialPlayerController::BeginPlay()
 {
@@ -106,8 +108,14 @@ void ATimeTrialPlayerController::OnPossess(APawn* InPawn)
 	// get a pointer to the controlled pawn
 	VehiclePawn = CastChecked<ATP_VehicleAdvPawn>(InPawn);
 
-	// disable input on the pawn
-	VehiclePawn->DisableInput(this);
+	// subscribe to the pawn's OnDestroyed delegate
+	VehiclePawn->OnDestroyed.AddDynamic(this, &ATimeTrialPlayerController::OnPawnDestroyed);
+
+	// disable input on the pawn if the race hasn't started yet
+	if (!bRaceStarted)
+	{
+		VehiclePawn->DisableInput(this);
+	}	
 }
 
 void ATimeTrialPlayerController::Tick(float Delta)
@@ -128,6 +136,9 @@ void ATimeTrialPlayerController::StartRace()
 	{
 		SetTargetGate(GM->GetFinishLine()->GetNextMarker());
 	}
+
+	// raise the race started flag so any respawned vehicles start with controls unlocked 
+	bRaceStarted = true;
 
 	// start the first lap
 	CurrentLap = 0;
@@ -154,4 +165,23 @@ ATimeTrialTrackGate* ATimeTrialPlayerController::GetTargetGate()
 void ATimeTrialPlayerController::SetTargetGate(ATimeTrialTrackGate* Gate)
 {
 	TargetGate = Gate;
+}
+
+void ATimeTrialPlayerController::OnPawnDestroyed(AActor* DestroyedPawn)
+{
+	// find the player start
+	TArray<AActor*> ActorList;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), APlayerStart::StaticClass(), ActorList);
+
+	if (ActorList.Num() > 0)
+	{
+		// spawn a vehicle at the player start
+		const FTransform SpawnTransform = ActorList[0]->GetActorTransform();
+
+		if (ATP_VehicleAdvPawn* RespawnedVehicle = GetWorld()->SpawnActor<ATP_VehicleAdvPawn>(VehiclePawnClass, SpawnTransform))
+		{
+			// possess the vehicle
+			Possess(RespawnedVehicle);
+		}
+	}
 }

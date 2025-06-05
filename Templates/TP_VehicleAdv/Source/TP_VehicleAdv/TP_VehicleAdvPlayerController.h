@@ -50,6 +50,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input|Steering Wheel Controls", meta = (EditCondition = "bUseSteeringWheelControls"))
 	UInputMappingContext* SteeringWheelInputMappingContext;
 
+	/** Type of vehicle to automatically respawn when it's destroyed */
+	UPROPERTY(EditAnywhere, Category="Vehicle|Respawn")
+	TSubclassOf<ATP_VehicleAdvPawn> VehiclePawnClass;
+
 	/** Pointer to the controlled vehicle pawn */
 	TObjectPtr<ATP_VehicleAdvPawn> VehiclePawn;
 
@@ -59,25 +63,26 @@ protected:
 
 	/** Pointer to the UI widget */
 	TObjectPtr<UTP_VehicleAdvUI> VehicleUI;
-
-	
-
-	// Begin Actor interface
+		
 protected:
 
+	/** Gameplay initialization */
 	virtual void BeginPlay() override;
+
+	/** Input setup */
 	virtual void SetupInputComponent() override;
 
 public:
 
+	/** Update vehicle UI on tick */
 	virtual void Tick(float Delta) override;
 
-	// End Actor interface
-
-	// Begin PlayerController interface
 protected:
 
+	/** Pawn setup */
 	virtual void OnPossess(APawn* InPawn) override;
 
-	// End PlayerController interface
+	/** Handles pawn destruction and respawning */
+	UFUNCTION()
+	void OnPawnDestroyed(AActor* DestroyedPawn);
 };

@@ -8,6 +8,8 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Blueprint/UserWidget.h"
 #include "TP_VehicleAdv.h"
+#include "Kismet/GameplayStatics.h"
+#include "GameFramework/PlayerStart.h"
 
 void ATP_VehicleAdvPlayerController::BeginPlay()
 {
@@ -93,4 +95,26 @@ void ATP_VehicleAdvPlayerController::OnPossess(APawn* InPawn)
 
 	// get a pointer to the controlled pawn
 	VehiclePawn = CastChecked<ATP_VehicleAdvPawn>(InPawn);
+
+	// subscribe to the pawn's OnDestroyed delegate
+	VehiclePawn->OnDestroyed.AddDynamic(this, &ATP_VehicleAdvPlayerController::OnPawnDestroyed);
+}
+
+void ATP_VehicleAdvPlayerController::OnPawnDestroyed(AActor* DestroyedPawn)
+{
+	// find the player start
+	TArray<AActor*> ActorList;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), APlayerStart::StaticClass(), ActorList);
+
+	if (ActorList.Num() > 0)
+	{
+		// spawn a vehicle at the player start
+		const FTransform SpawnTransform = ActorList[0]->GetActorTransform();
+
+		if (ATP_VehicleAdvPawn* RespawnedVehicle = GetWorld()->SpawnActor<ATP_VehicleAdvPawn>(VehiclePawnClass, SpawnTransform))
+		{
+			// possess the vehicle
+			Possess(RespawnedVehicle);
+		}
+	}
 }
