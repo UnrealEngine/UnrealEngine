@@ -1065,14 +1065,9 @@ protected:
 	TArray<FNiagaraDataSetAccessor<ENiagaraExecutionState>> EmitterExecutionStateAccessors;
 	TArray<TArray<FNiagaraDataSetAccessor<FNiagaraSpawnInfo>>> EmitterSpawnInfoAccessors;
 
-	FGraphEventRef ScriptOptimizationCompletionEvent;
 	FGraphEventRef PSOPrecacheCompletionEvent;
 
 public:
-	NIAGARA_API void AsyncOptimizeAllScripts();
-
-	NIAGARA_API FGraphEventRef GetScriptOptimizationCompletionEvent();
-
 	bool AllowCullingForLocalPlayers() const { return bAllowCullingForLocalPlayers; }
 
 	const FNiagaraSystemStaticBuffers* GetStaticBuffers() const { return StaticBuffers.Get(); }

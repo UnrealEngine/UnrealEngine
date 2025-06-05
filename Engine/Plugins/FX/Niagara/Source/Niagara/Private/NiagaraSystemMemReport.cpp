@@ -203,7 +203,7 @@ uint64 FNiagaraSystemMemReport::GatherResourceMemory(EReportType ReportType, UOb
 		{
 			{
 				const FNiagaraVMExecutableData& VMData = NiagaraScript->GetVMExecutableData();
-				Nodes.Emplace(NAME_ByteCode, Depth + 1, VMData.ByteCode.GetLength() + VMData.OptimizedByteCode.GetLength());
+				Nodes.Emplace(NAME_ByteCode, Depth + 1, VMData.ByteCode.GetLength());
 				Nodes[NodeIndex].ExclusiveSizeBytes -= Nodes.Last().ExclusiveSizeBytes;
 			}
 

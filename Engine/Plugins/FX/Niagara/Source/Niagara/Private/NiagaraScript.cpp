@@ -93,14 +93,6 @@ static FAutoConsoleVariableRef CVarNiagaraCompressScriptByteCode(
 	ECVF_Default
 );
 
-bool GNiagaraDelayScriptAsyncOptimization = true;
-static FAutoConsoleVariableRef CVarNiagaraDelayScriptAsyncOptimization(
-	TEXT("fx.Niagara.DelayScriptAsyncOptimization"),
-	GNiagaraDelayScriptAsyncOptimization,
-	TEXT("Should we delay the async optimization until the emitter is activated?"),
-	ECVF_Default
-);
-
 int32 UNiagaraScript::LogCompileStaticVars =0;
 static FAutoConsoleVariableRef CVarLogCompileStaticVars(
 	TEXT("fx.LogCompileStaticVars"),
@@ -375,20 +367,6 @@ bool FNiagaraVMExecutableData::IsValid() const
 void FNiagaraVMExecutableData::Reset()
 {
 	*this = FNiagaraVMExecutableData();
-}
-
-void FNiagaraVMExecutableData::ApplyFinishedOptimization(const FNiagaraVMExecutableDataId& CachedScriptVMId, const FNiagaraScriptAsyncOptimizeTaskStatePtr& Result)
-{
-	check(Result->bOptimizationComplete == true);
-	if ( CachedScriptVMId == Result->CachedScriptVMId )
-	{
-		ByteCode = MoveTemp(Result->SourceByteCode);
-		OptimizedByteCode = MoveTemp(Result->OptimizedByteCode);
-	}
-	else
-	{
- 		UE_LOG(LogNiagara, Warning, TEXT("Skipping ApplyFinishedOptimization as the ID is invalid"));
-	}
 }
 
 void FNiagaraVMExecutableData::SerializeData(FArchive& Ar, bool bDDCData)
@@ -1664,98 +1642,6 @@ TOptional<ENiagaraSimTarget> UNiagaraScript::GetSimTarget() const
 	return TOptional<ENiagaraSimTarget>();
 }
 
-void FNiagaraScriptAsyncOptimizeTaskState::OptimizeByteCode()
-{		
-	SourceByteCode.Uncompress();
-
-	bOptimizationComplete = true;
-}
-
-struct FNiagaraScriptAsyncOptimizeTask
-{
-	FNiagaraScriptAsyncOptimizeTask(FNiagaraScriptAsyncOptimizeTaskStatePtr InResults)
-		: Results(InResults)
-	{
-	}
-
-	FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FNiagaraScriptAsyncOptimizeTask, STATGROUP_TaskGraphTasks); }
-	ENamedThreads::Type GetDesiredThread() { return ENamedThreads::AnyThread; }
-	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
-
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		Results->OptimizeByteCode();
-	}
-	
-	FNiagaraScriptAsyncOptimizeTaskStatePtr Results;
-};
-
-bool UNiagaraScript::ShouldDecompressByteCode() const
-{
-#if VECTORVM_SUPPORTS_LEGACY
-	return CachedScriptVM.IsValid() && CachedScriptVM.ByteCode.IsCompressed();
-#else
-	return false;
-#endif
-}
-
-bool UNiagaraScript::ShouldOptimizeByteCode() const
-{
-	static const IConsoleVariable* CVarOptimizeVMCode = IConsoleManager::Get().FindConsoleVariable(TEXT("vm.OptimizeVMByteCode"));
-	if (!CVarOptimizeVMCode || CVarOptimizeVMCode->GetInt() == 0 )
-	{
-		return false;
-	}
-	
-	return CachedScriptVM.IsValid() && CachedScriptVM.ByteCode.HasByteCode() && !CachedScriptVM.OptimizedByteCode.HasByteCode();
-}
-
-bool UNiagaraScript::ShouldFreeUnoptimizedByteCode() const
-{
-	static const IConsoleVariable* CVarFreeUnoptimizedByteCode = IConsoleManager::Get().FindConsoleVariable(TEXT("vm.FreeUnoptimizedByteCode"));
-	return (FPlatformProperties::RequiresCookedData() || IsScriptCooked()) && CVarFreeUnoptimizedByteCode && CVarFreeUnoptimizedByteCode->GetInt() != 0;
-}
-
-FGraphEventRef UNiagaraScript::HandleByteCodeOptimization(bool bShouldForceNow)
-{
-	check(IsInGameThread());
-
-	const bool bHasOptimizationTask = CachedScriptVM.OptimizationTask.State.IsValid();
-	
-	if ((!ShouldDecompressByteCode() && !ShouldOptimizeByteCode()) || bHasOptimizationTask)
-	{
-		return nullptr;
-	}
-	
-	auto OptimizedByteCodeResults = MakeShared<FNiagaraScriptAsyncOptimizeTaskState, ESPMode::ThreadSafe>();
-	OptimizedByteCodeResults->CachedScriptVMId = CachedScriptVMId;
-	OptimizedByteCodeResults->SourceByteCode = CachedScriptVM.ByteCode;
-	OptimizedByteCodeResults->bShouldOptimizeByteCode = ShouldOptimizeByteCode();
-	OptimizedByteCodeResults->bShouldFreeSourceByteCodeOnCooked = ShouldFreeUnoptimizedByteCode();
-
-	// This has to be done game code side as we can not access anything in CachedScriptVM
-	OptimizedByteCodeResults->ExternalFunctionRegisterCounts.Reserve(CachedScriptVM.CalledVMExternalFunctions.Num());
-	for (const FVMExternalFunctionBindingInfo& FunctionBindingInfo : CachedScriptVM.CalledVMExternalFunctions)
-	{
-		ensure(FunctionBindingInfo.GetNumInputs() + FunctionBindingInfo.GetNumOutputs() <= TNumericLimits<uint8>::Max());
-		const uint8 RegisterCount = uint8(FunctionBindingInfo.GetNumInputs() + FunctionBindingInfo.GetNumOutputs());
-		OptimizedByteCodeResults->ExternalFunctionRegisterCounts.Add(RegisterCount);
-	}
-	
-	if (bShouldForceNow)
-	{		
-		OptimizedByteCodeResults->OptimizeByteCode();
-		CachedScriptVM.ApplyFinishedOptimization(CachedScriptVMId, OptimizedByteCodeResults);
-		return nullptr;
-	}
-	else
-	{
-		// Dispatch the async task to decompress/optimize the byte code
-		CachedScriptVM.OptimizationTask.State = OptimizedByteCodeResults;
-		return TGraphTask<FNiagaraScriptAsyncOptimizeTask>::CreateTask().ConstructAndDispatchWhenReady(OptimizedByteCodeResults);
-	}	
-}
-
 void UNiagaraScript::GenerateDefaultFunctionBindings()
 {
 	// generate the function bindings for those external functions where there's no user (per-instance) data required
@@ -2388,12 +2274,6 @@ void UNiagaraScript::PostLoad()
 	ProcessSerializedShaderMaps();
 
 	GenerateStatIDs();
-
-	// Optimize the VM script for runtime usage
-	if (!GNiagaraDelayScriptAsyncOptimization)
-	{		
-		HandleByteCodeOptimization(true);
-	}
 }
 
 bool UNiagaraScript::IsReadyToRun(ENiagaraSimTarget SimTarget) const
@@ -2994,7 +2874,6 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 {
 	CachedScriptVMId = InCompileId;
 	CachedScriptVM = InScriptVM;
-	CachedScriptVM.OptimizationTask.State = nullptr;
 	CachedParameterCollectionReferences.Empty();
 	// Proactively clear out the script resource, because it might be stale now.
 	ScriptResource->Invalidate();
@@ -3089,12 +2968,6 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 
 	InvalidateExecutionReadyParameterStores();
 
-	// If we don't have a root system force optimization now as it may never get called otherwise
-	if (FindRootSystem() == nullptr)
-	{
-		HandleByteCodeOptimization(true);
-	}
-	
 	OnVMScriptCompiled().Broadcast(this, InCompileId.ScriptVersionID);
 }
 
@@ -3322,7 +3195,6 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 	if (ScriptData && (!AreScriptAndSourceSynchronized(ScriptVersion) || bForceCompile))
 	{
 		check(IsInGameThread());
-		CachedScriptVM.OptimizationTask.State = nullptr;
 
 		FNiagaraVMExecutableDataId& LastGeneratedVMId = GetLastGeneratedVMId(ScriptVersion);
 		if (IsCompilable() == false)
@@ -4172,7 +4044,6 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 
 		CachedScriptVM = Script->CachedScriptVM;
 		CachedScriptVMId = Script->CachedScriptVMId;
-		CachedScriptVM.OptimizationTask.State = nullptr;
 		CachedParameterCollectionReferences = Script->CachedParameterCollectionReferences;
 		CachedDefaultUObjects = Script->CachedDefaultUObjects;
 		InvalidateAndEmptyDefaultDataInterfaces(Script->CachedDefaultDataInterfaces.Num(), EDataInterfaceInvalidationMode::ProcessInvaliation);
@@ -4218,7 +4089,6 @@ void UNiagaraScript::InvalidateCompileResults(const FString& Reason)
 	CachedDefaultUObjects.Reset();
 	InvalidateAndEmptyDefaultDataInterfaces(0, EDataInterfaceInvalidationMode::QueueInvaliation);
 	ResolvedDataInterfaces.Reset();
-	CachedScriptVM.OptimizationTask.State = nullptr;
 }
 
 FText UNiagaraScript::GetDescription(const FGuid& VersionGuid)

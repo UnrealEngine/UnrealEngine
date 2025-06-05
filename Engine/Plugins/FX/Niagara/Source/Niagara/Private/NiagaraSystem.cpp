@@ -3909,63 +3909,6 @@ void UNiagaraSystem::AddToInstanceCountStat(int32 NumInstances, bool bSolo)const
 #endif
 }
 
-void UNiagaraSystem::AsyncOptimizeAllScripts()
-{
-	check(IsInGameThread());
-
-	// Optimize is either in flight or done
-	if (bNeedsAsyncOptimize == false)
-	{
-		return;
-	}
-
-	if ( !IsReadyToRun() )
-	{
-		return;
-	}
-
-	FGraphEventArray Prereqs;
-	ForEachScript(
-		[&](UNiagaraScript* Script)
-		{
-			// Kick off the async optimize, which we'll wait on when the script is actually needed
-			if (Script != nullptr)
-			{
-				FGraphEventRef CompletionEvent = Script->HandleByteCodeOptimization(false);
-				if (CompletionEvent.IsValid())
-				{
-					Prereqs.Add(CompletionEvent);
-				}
-			}
-		}
-	);
-
-	if ( Prereqs.Num() > 0 )
-	{
-		DECLARE_CYCLE_STAT(TEXT("FNullGraphTask.NiagaraScriptOptimizationCompletion"), STAT_FNullGraphTask_NiagaraScriptOptimizationCompletion, STATGROUP_TaskGraphTasks);
-		ScriptOptimizationCompletionEvent = TGraphTask<FNullGraphTask>::CreateTask(&Prereqs, ENamedThreads::GameThread).ConstructAndDispatchWhenReady(GET_STATID(STAT_FNullGraphTask_NiagaraScriptOptimizationCompletion), ENamedThreads::AnyThread);
-
-		// Inject task to clear out the reference to the graph task
-		FGraphEventArray CompleteTaskPrereqs({ ScriptOptimizationCompletionEvent });
-		TGraphTask<FNiagaraSystemNullCompletionTask>::CreateTask(&CompleteTaskPrereqs, ENamedThreads::GameThread).ConstructAndDispatchWhenReady(this, &ScriptOptimizationCompletionEvent);
-	}
-
-	bNeedsAsyncOptimize = false;
-}
-
-FGraphEventRef UNiagaraSystem::GetScriptOptimizationCompletionEvent()
-{
-	if (ScriptOptimizationCompletionEvent.IsValid())
-	{
-		if (!ScriptOptimizationCompletionEvent->IsComplete())
-		{
-			return ScriptOptimizationCompletionEvent;
-		}
-		ScriptOptimizationCompletionEvent = nullptr;
-	}
-	return nullptr;
-}
-
 void UNiagaraSystem::UpdateStatID() const
 {
 #if STATS

@@ -394,24 +394,6 @@ struct TStructOpsTypeTraits<FNiagaraVMExecutableByteCode> : public TStructOpsTyp
 	};
 };
 
-// Carrier for uncompressed, and optimmized bytecode returned from optimization task
-struct FNiagaraScriptAsyncOptimizeTaskState
-{
-	FNiagaraVMExecutableDataId CachedScriptVMId;
-	FNiagaraVMExecutableByteCode SourceByteCode;
-	FNiagaraVMExecutableByteCode OptimizedByteCode;
-
-	TArray<uint8, TInlineAllocator<32>> ExternalFunctionRegisterCounts;
-	
-	bool bShouldOptimizeByteCode = false;
-	bool bShouldFreeSourceByteCodeOnCooked = false;
-	bool bOptimizationComplete = false;
-		
-	NIAGARA_API void OptimizeByteCode();
-};
-using FNiagaraScriptAsyncOptimizeTaskStatePtr = TSharedPtr<FNiagaraScriptAsyncOptimizeTaskState, ESPMode::ThreadSafe>;
-
-
 /** Struct containing all of the data needed to run a Niagara VM executable script.*/
 USTRUCT()
 struct FNiagaraVMExecutableData
@@ -423,23 +405,6 @@ public:
 	/** Byte code to execute for this system. */
 	UPROPERTY()
 	FNiagaraVMExecutableByteCode ByteCode;
-
-	/** Optimized version of the byte code to execute for this system */
-	UPROPERTY(Transient)
-	FNiagaraVMExecutableByteCode OptimizedByteCode;
-	// Container for the optimization task that doesn't copy the task over when the executable data is copied
-	struct FOptimizationTask
-	{
-		FOptimizationTask() { }
-		FOptimizationTask(const FOptimizationTask&) { }
-		FOptimizationTask& operator=(const FOptimizationTask&) { return *this; }
-
-		// Optimization task if one is pending, that should be applied before execution
-		FNiagaraScriptAsyncOptimizeTaskStatePtr State;
-
-		// Lock used to apply the optimization results
-		FCriticalSection Lock;
-	} OptimizationTask;
 
 	/** Number of temp registers used by this script. */
 	UPROPERTY()
@@ -581,8 +546,6 @@ public:
 
 	UPROPERTY()
 	uint32 bNeedsGPUContextInit : 1;
-
-	NIAGARA_API void ApplyFinishedOptimization(const FNiagaraVMExecutableDataId& CachedScriptVMId, const FNiagaraScriptAsyncOptimizeTaskStatePtr& Result);
 
 	NIAGARA_API void SerializeData(FArchive& Ar, bool bDDCData);
 	
@@ -1373,16 +1336,9 @@ private:
 	/** Return the expected SimTarget for this script. Only returns a valid target if there is valid data to run with. */
 	TOptional<ENiagaraSimTarget> GetSimTarget() const;
 
-	bool ShouldDecompressByteCode() const;
-	bool ShouldOptimizeByteCode() const;
-	bool ShouldFreeUnoptimizedByteCode() const;
-
 	void ProcessCompilationErrors(bool bCompileSucceeded, TConstArrayView<FShaderCompilerError> CompilationErrors, TArray<FString>& ProcessedErrors);
 
 public:
-	/** Kicks off an async job to convert the ByteCode into an optimized version for the platform we are running on. */
-	FGraphEventRef HandleByteCodeOptimization(bool bShouldForceNow = false);
-
 	static int32 NIAGARA_API LogCompileStaticVars;
 
 private:
