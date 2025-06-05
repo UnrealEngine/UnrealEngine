@@ -15,7 +15,8 @@ public class BlackmagicSDK : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			string LibPath = Path.Combine(ThirdPartyPath, "Win64");
-			PublicAdditionalLibraries.Add(Path.Combine(LibPath, LibraryName + ".lib"));
+			string ArchPath = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "";
+			PublicAdditionalLibraries.Add(Path.Combine(LibPath, ArchPath, LibraryName + ".lib"));
 
 			string IncludeDir = Path.Combine(ModuleDirectory, "..", "Build", "Include");
 			PublicSystemIncludePaths.Add(IncludeDir);

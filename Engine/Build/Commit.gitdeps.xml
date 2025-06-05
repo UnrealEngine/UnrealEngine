@@ -80208,6 +80208,7 @@
     <File Name="Engine/Plugins/Media/BinkMedia/Source/BinkMediaPlayerSDK/src/BinkSourceMac.7z" Hash="ea6700e4dbc98bc8beb2d1467140eef3c4cc20a3" />
     <File Name="Engine/Plugins/Media/BinkMedia/Source/BinkMediaPlayerSDK/src/BinkSourceWin.7z" Hash="7cb7590277d255e36e54bfcccd35c10faf8a0fcd" />
     <File Name="Engine/Plugins/Media/BlackmagicMedia/Binaries/ThirdParty/Linux/libBlackmagicLib.so" Hash="51ec257801d01c0a882e7d4f385735171c61c8f0" IsExecutable="true" />
+    <File Name="Engine/Plugins/Media/BlackmagicMedia/Binaries/ThirdParty/Win64/arm64/libBlackmagicLib.lib" Hash="571e7cb9bbc8135f05fd14dc21697b0eecca85cd" />
     <File Name="Engine/Plugins/Media/BlackmagicMedia/Binaries/ThirdParty/Win64/libBlackmagicLib.lib" Hash="404bb2f2d12d61b3624bc877da1ec1fd28b5e2aa" />
     <File Name="Engine/Plugins/Media/BlackmagicMedia/Content/Editor/Icons/BlackmagicMediaOutput_20x.png" Hash="983feff6ad028b6d3d973fd291072b55fba99389" />
     <File Name="Engine/Plugins/Media/BlackmagicMedia/Content/Editor/Icons/BlackmagicMediaOutput_64x.png" Hash="82254955b13ee9e4d0ca255dffa5f6d4b19dd675" />
@@ -137980,6 +137981,7 @@
     <Blob Hash="571ce585db9d3eccb1940187d2bd2920c1fa52c3" Size="1258376" PackHash="41b3e02e478a8281ce1931e62acdd97574623236" PackOffset="8" />
     <Blob Hash="571ddb9e500383d4647e6ecc28374a111436670b" Size="7168" PackHash="3141772b3bf2b4e22b2b6d22808fc2a5c97ad1ae" PackOffset="2078728" />
     <Blob Hash="571e5143f4a4fce0e0113d923749fa9c16966aa6" Size="7113" PackHash="242d288ffca7ff8b7dc9fced709a65c132904c1a" PackOffset="1397713" />
+    <Blob Hash="571e7cb9bbc8135f05fd14dc21697b0eecca85cd" Size="79792" PackHash="ada70d8b2822027e11e70b3037b5b5bd5d7d9d49" PackOffset="8" />
     <Blob Hash="5720790d14906de1e5d7253dc4e25e082251456b" Size="185376" PackHash="9353113fbf11c15b63afb4856a6bf6c3934dba22" PackOffset="1880599" />
     <Blob Hash="5720f2efb41501b9cb1053882d3f3f2a18f48941" Size="7980" PackHash="8761e739435c6e3cb47d80c8784b1e0e3501ce27" PackOffset="17189" />
     <Blob Hash="57248937266572ffbf97cabed2e2a5e578a454be" Size="194" PackHash="504ab066b887e1833a13ce2b751becbe3b93d2fb" PackOffset="2096688" />
@@ -192279,6 +192281,7 @@
     <Pack Hash="ad94c367c46cdd4e26dc39948bb7aba404ef9344" Size="3875220" CompressedSize="1485219" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="ad9be99a9c6ca5819310a4c3177ff0a60a25ad86" Size="1743908" CompressedSize="1403122" RemotePath="UnrealEngine-38407098" />
     <Pack Hash="ad9fab873b438abafa83730f84b8264950fe8f84" Size="2052300" CompressedSize="1039226" RemotePath="UnrealEngine-42642462" />
+    <Pack Hash="ada70d8b2822027e11e70b3037b5b5bd5d7d9d49" Size="79800" CompressedSize="23975" RemotePath="UnrealEngine-43258729" />
     <Pack Hash="ada7aa4b86a64c97c4e2cf20966b52548393e6c1" Size="2322994" CompressedSize="566263" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="adb12b0bbf1b28b06252217137d5f8fa6cfbbff1" Size="2881440" CompressedSize="1220181" RemotePath="UnrealEngine-43096210" />
     <Pack Hash="adb5d2cb56a19a012e4220188108a0cfb407a865" Size="1473544" CompressedSize="216738" RemotePath="UnrealEngine-25328963" />
