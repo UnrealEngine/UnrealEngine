@@ -394,6 +394,17 @@ struct FOnDemandGetInstallSizeArgs
 	TArray<FPackageId> PackageIds;
 	/** Options */
 	EOnDemandGetInstallSizeOptions Options = EOnDemandGetInstallSizeOptions::None;
+	/** Pin existing chunk(s) with the specified content handle and compute remaining bytes to download. */
+	FOnDemandContentHandle ContentHandle;
+};
+
+/** Holds information about an install size request. */ 
+struct FOnDemandInstallSizeResult
+{
+	/** The total size of the content. */
+	uint64	InstallSize = 0;
+	/** The total size to download. This value is set when pinning existing chunk(s). */
+	TOptional<uint64> DownloadSize = 0;
 };
 
 /** Options for controlling the behavior of the install size request. */
@@ -539,7 +550,7 @@ public:
 	 * Get the total space in bytes needed to install the specified content.
 	 * @param Args	Arguments for computing required install size.
 	 */
-	virtual TIoStatusOr<uint64> GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const = 0;
+	virtual TIoStatusOr<FOnDemandInstallSizeResult> GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const = 0;
 	/**
 	 * Get the total space in bytes needed to install the specified content.
 	 * @param Args	Arguments for computing required install size.

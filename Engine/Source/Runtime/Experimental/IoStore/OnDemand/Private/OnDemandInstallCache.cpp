@@ -8,6 +8,7 @@
 #include "Algo/Accumulate.h"
 #include "Algo/Find.h"
 #include "Async/Mutex.h"
+#include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
 #include "Async/AsyncFileHandle.h"
 #include "Containers/UnrealString.h"
@@ -1482,6 +1483,11 @@ public:
 
 	// IOnDemandInstallCache
 	virtual bool								IsChunkCached(const FIoHash& ChunkHash) override;
+	virtual bool								TryPinChunks(
+													const FSharedOnDemandContainer& Container,
+													TConstArrayView<int32> EntryIndices,
+													FOnDemandContentHandle ContentHandle,
+													TArray<int32>& OutMissing) override;
 	virtual FIoStatus							PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) override;
 	virtual FIoStatus							Purge(TSet<FIoHash>&& ChunksToInstall) override;
 	virtual FIoStatus							PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) override;
@@ -1520,7 +1526,8 @@ private:
 	FUniquePendingChunks		PendingChunks;
 	FSharedBackendContext		BackendContext;
 	FIoRequestList				CompletedRequests;
-	UE::FMutex					Mutex;
+	FMutex						Mutex;
+	FSharedMutex				PurgeDefragMutex;
 	uint64						MaxCacheSize{ 0 };
 	uint64						MaxJournalSize;
 
@@ -1978,6 +1985,37 @@ bool FOnDemandInstallCache::IsChunkCached(const FIoHash& ChunkHash)
 	return Loc.IsValid();
 }
 
+bool FOnDemandInstallCache::TryPinChunks(
+	const FSharedOnDemandContainer& Container,
+	TConstArrayView<int32> EntryIndices,
+	FOnDemandContentHandle ContentHandle,
+	TArray<int32>& OutMissing)
+{
+	// Currently we can only pin chunks if we are not purging/defragging the cache 
+	if (PurgeDefragMutex.TryLockShared() == false)
+	{
+		OutMissing = EntryIndices;
+		return false;
+	}
+
+	ON_SCOPE_EXIT { PurgeDefragMutex.UnlockShared(); };
+
+	for (int32 EntryIndex : EntryIndices)
+	{
+		const FOnDemandChunkEntry& ChunkEntry = Container->ChunkEntries[EntryIndex];
+		if (FCasLocation Loc = Cas.FindChunk(ChunkEntry.Hash); Loc.IsValid())
+		{
+			IoStore.AddReference(Container, EntryIndex, ContentHandle);
+		}
+		else
+		{
+			OutMissing.Add(EntryIndex);
+		}
+	}
+
+	return true;
+}
+
 FIoStatus FOnDemandInstallCache::PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash)
 {
 	if (PendingChunks.IsValid() == false)
@@ -2000,6 +2038,8 @@ FIoStatus FOnDemandInstallCache::PutChunk(FIoBuffer&& Chunk, const FIoHash& Chun
 
 FIoStatus FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
 {
+	TUniqueLock Lock(PurgeDefragMutex);
+
 	FCasBlockInfoMap	BlockInfo;
 	const uint64		TotalCachedBytes = Cas.GetBlockInfo(BlockInfo);
 
@@ -2090,6 +2130,8 @@ FIoStatus FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
 
 FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge /*= nullptr*/)
 {
+	TUniqueLock Lock(PurgeDefragMutex);
+
 	FCasBlockInfoMap	BlockInfo;
 	const uint64		TotalCachedBytes = Cas.GetBlockInfo(BlockInfo);
 
@@ -2157,6 +2199,8 @@ FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced(bool bDefrag, const uint64
 
 FIoStatus FOnDemandInstallCache::DefragAll(const uint64* BytesToFree /*= nullptr*/)
 {
+	TUniqueLock Lock(PurgeDefragMutex);
+
 	FCasBlockInfoMap	BlockInfo;
 	const uint64		TotalCachedBytes = Cas.GetBlockInfo(BlockInfo);
 

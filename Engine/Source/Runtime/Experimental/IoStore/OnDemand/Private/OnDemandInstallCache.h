@@ -11,9 +11,10 @@ struct FIoContainerHeader;
 namespace UE::IoStore
 {
 
+class FOnDemandContentHandle;
 class FOnDemandIoStore;
-struct FOnDemandContainer;
 struct FOnDemandInstallCacheUsage;
+using FSharedOnDemandContainer = TSharedPtr<struct FOnDemandContainer, ESPMode::ThreadSafe>;
 
 struct FOnDemandInstallCacheStorageUsage
 {
@@ -28,6 +29,11 @@ class IOnDemandInstallCache
 public:
 	virtual										~IOnDemandInstallCache() = default;
 	virtual bool								IsChunkCached(const FIoHash& ChunkHash) = 0;
+	virtual bool								TryPinChunks(
+													const FSharedOnDemandContainer& Container,
+													TConstArrayView<int32> EntryIndices,
+													FOnDemandContentHandle ContentHandle,
+													TArray<int32>& OutMissing) = 0;
 	virtual FIoStatus							PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) = 0;
 	virtual FIoStatus							Purge(TSet<FIoHash>&& ChunksToInstall) = 0;
 	virtual FIoStatus							PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;

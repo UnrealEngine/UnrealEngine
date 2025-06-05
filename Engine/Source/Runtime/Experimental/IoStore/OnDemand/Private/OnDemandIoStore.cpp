@@ -636,7 +636,7 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 	return EIoErrorCode::Ok;
 }
 
-TIoStatusOr<uint64> FOnDemandIoStore::GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const
+TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::GetInstallSize);
 
@@ -667,13 +667,61 @@ TIoStatusOr<uint64> FOnDemandIoStore::GetInstallSize(const FOnDemandGetInstallSi
 		bIncludeOptionalBulkData,
 		ResolvedChunks,
 		Missing);
+	
+	FOnDemandInstallSizeResult Result;
 
-	const uint64 InstallSize = Algo::TransformAccumulate(
-		ResolvedChunks,
-		[](const FResolvedContainerChunks& R) { return R.TotalSize; },
-		uint64(0));
+	const bool bPin = Args.ContentHandle.IsValid();
+	if (bPin == false)
+	{
+		Result.InstallSize = Algo::TransformAccumulate(
+			ResolvedChunks,
+			[](const FResolvedContainerChunks& R) { return R.TotalSize; },
+			uint64(0));
 
-	return InstallSize;
+		return Result;
+	}
+
+	TArray<int32>						Uncached;
+	TArray<int32, TInlineAllocator<64>> Unreferenced;
+
+	Result.DownloadSize.Emplace(0);
+	for (const FResolvedContainerChunks& Resolved : ResolvedChunks)
+	{
+		Result.InstallSize += Resolved.TotalSize;
+
+		Uncached.Reset();
+		Unreferenced.Reset();
+		{
+			TUniqueLock Lock(ContainerMutex);
+			FOnDemandChunkEntryReferences& Refs = Resolved.Container->FindOrAddChunkEntryReferences(*Args.ContentHandle.Handle);
+			for (int32 EntryIndex : Resolved.EntryIndices)
+			{
+				const bool bReferenced = Refs.Indices[EntryIndex];
+				if (bReferenced == false)
+				{
+					Unreferenced.Add(EntryIndex);
+				}
+			}
+		}
+
+		if (Unreferenced.IsEmpty() == false)
+		{
+			const bool bOk = InstallCache->TryPinChunks(
+					Resolved.Container.ToSharedRef(),
+					Unreferenced,
+					Args.ContentHandle,
+					Uncached);
+			UE_CLOG(!bOk, LogIoStoreOnDemand, Log, TEXT("Failed to pin install cache chunks due to purging/defragging"))
+
+			for (int32 EntryIndex : Uncached)
+			{
+				const FOnDemandChunkEntry& Entry = Resolved.Container->ChunkEntries[EntryIndex];
+				Result.DownloadSize.GetValue() += Entry.GetDiskSize(); 
+			}
+		}
+	}
+
+	return Result;
 }
 
 FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const
@@ -1713,6 +1761,13 @@ void FOnDemandIoStore::GetReferencedContentByHandle(TMap<FOnDemandWeakContentHan
 			});
 		}
 	}
+}
+
+void FOnDemandIoStore::AddReference(const FSharedOnDemandContainer& Container, int32 EntryIndex, FOnDemandContentHandle ContentHandle)
+{
+	UE::TUniqueLock Lock(ContainerMutex);
+	FOnDemandChunkEntryReferences& Refs = Container->FindOrAddChunkEntryReferences(*ContentHandle.Handle);
+	Refs.Indices[EntryIndex] = true;
 }
 
 void FOnDemandIoStore::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
