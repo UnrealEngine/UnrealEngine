@@ -153,6 +153,11 @@ TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePas
 
 static bool ShouldCompileDebugViewModeShaders(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
+	if (!SupportDebugViewModes())
+	{
+		return false;
+	}
+
 	EShaderPermutationFlags Flags = IsDebugViewShaderModeODSCOnly() ? EShaderPermutationFlags::IsODSCOnly : EShaderPermutationFlags::HasEditorOnlyData | EShaderPermutationFlags::IsODSCOnly;
 	return EnumHasAnyFlags(Parameters.Flags, Flags);
 }

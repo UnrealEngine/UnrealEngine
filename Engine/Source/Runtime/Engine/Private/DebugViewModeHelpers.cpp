@@ -67,8 +67,22 @@ bool IsDebugViewShaderModeODSCOnly()
 	return false;
 }
 
+bool SupportDebugViewModes()
+{
+	// Allow command line disable of debug view modes.
+	// This is intended only for a very specific commandlet case where we can demand debug view shaders through ODSC even when they are not actually needed.
+	// Setting this command line avoids _any_ potential overhead from debug shader compilation.
+	static const bool bForceDisableDebugViewModes = FParse::Param(FCommandLine::Get(), TEXT("forceDisableDebugViewModes"));
+	return !bForceDisableDebugViewModes;
+}
+
 bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform)
 {
+	if (!SupportDebugViewModes())
+	{
+		return false;
+	}
+
 	// Quad modes don't compile/work on Metal or Playstation. 
 	const bool bSupportQuadComplexityModes =
 		!FDataDrivenShaderPlatformInfo::GetIsLanguageSony(Platform) && 
