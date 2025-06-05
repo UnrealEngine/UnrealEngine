@@ -70,7 +70,7 @@ class Runnable(object):
 
     def __iter__(self):
         stdout = self.launch(stdout=True)
-        return (x.decode().rstrip() for x in iter(stdout.readline, b""))
+        return (x.decode().rstrip() for x in stdout)
 
     def get_exe_path(self):
         return self._exe

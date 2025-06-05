@@ -131,7 +131,7 @@ class _Impl(unrealcmd.Cmd):
         if self.args.style == 'nopak':
             uat_packaging_args = None
 
-        cook_flavor = platform.get_cook_flavor()
+        cook_flavor = platform.get_cook_flavor(target_type.name.lower())
 
         dot_uat_cmd = "_uat"
         dot_uat_args = (

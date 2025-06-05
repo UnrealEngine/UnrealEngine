@@ -4,7 +4,7 @@
 class Printer(object):
     def _thread(self):
         try:
-            for line in iter(self._stdout.readline, b""):
+            for line in self._stdout:
                 self._print(line.decode(errors="replace").rstrip())
         except (IOError, ValueError):
             pass
@@ -19,7 +19,6 @@ class Printer(object):
         self._stdout = runnable.launch(stdout=True)
 
         import threading
-        thread = threading.Thread(target=self._thread)
+        thread = threading.Thread(target=self._thread, daemon=True)
         thread.start()
         runnable.wait()
-        thread.join()

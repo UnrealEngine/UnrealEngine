@@ -5,6 +5,7 @@ import re
 import shutil
 import unreal
 import subprocess as sp
+import glob
 from pathlib import Path
 
 #-------------------------------------------------------------------------------
@@ -99,11 +100,38 @@ class PlatformBase(unreal.Platform):
         except ValueError:
             return
 
-    def _get_cook_form(self, target):
-        if target == "game":   return "Android_ASTC"
-        if target == "client": return "Android_ASTCClient"
+    def _get_cook_form(self, target=None):
+        flavor = self.get_cook_flavor(target)
 
-    def _get_cook_flavor(self):
+        if target == "client":
+            return f"Android_{flavor}Client"
+
+        return f"Android_{flavor}"
+
+    def _get_cook_flavor(self, target):
+        cook_dirs = glob.glob(str(self.get_unreal_context().get_project().get_dir() / "Saved/Cooked/Android_*"))
+
+        if target == "game":
+            cook_dirs = [os.path.basename(os.path.normpath(d)) for d in cook_dirs if not d.endswith("Client")]
+            if len(cook_dirs) == 0:
+                return "ASTC"
+
+            if len(cook_dirs) > 1:
+                print(f"Multiple flavors of cook found - using {cook_dirs[0]}")
+
+            return cook_dirs[0][len("Android_"):]
+
+        if target == "client":
+            cook_dirs = [os.path.basename(os.path.normpath(d)) for d in cook_dirs if d.endswith("Client")]
+
+            if len(cook_dirs) == 0:
+                return "ASTC"
+
+            if len(cook_dirs) > 1:
+                print(f"Multiple flavors of cook found - using {cook_dirs[0]}")
+
+            return cook_dirs[0][len("Android_"):-len("Client")]
+
         return "ASTC"
 
     def _get_stage_name(self, target):

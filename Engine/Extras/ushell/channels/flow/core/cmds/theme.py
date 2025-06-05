@@ -152,6 +152,10 @@ def _set_scheme(scheme):
     for i, swatch in enumerate(swatches):
         _send_osc(swatch, 4, i)
 
+    # Selection background
+    sel_bg = bg + (fg - bg).scaled(0.5)
+    _send_osc(sel_bg, 17)
+
 #-------------------------------------------------------------------------------
 def _showcase_scheme(name, scheme):
     import random

@@ -165,9 +165,9 @@ class Platform(object):
             return form
         raise ValueError(f"No known cook form for target '{target}'")
 
-    def get_cook_flavor(self):
+    def get_cook_flavor(self, target = None):
         if hasattr(self, "_get_cook_flavor"):
-            return self._get_cook_flavor()
+            return self._get_cook_flavor(target)
 
     @_optional_api
     def launch(self, exec_context, stage_dir, binary_path, args):
