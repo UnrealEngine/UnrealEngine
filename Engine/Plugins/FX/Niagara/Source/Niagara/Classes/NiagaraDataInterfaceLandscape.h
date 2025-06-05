@@ -86,6 +86,8 @@ public:
 	NIAGARA_API virtual bool PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
 	virtual bool HasPreSimulateTick() const override { return true; }
 
+	virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* PerInstanceData, FVMExternalFunction& OutFunc) override;
+
 protected:
 #if WITH_EDITORONLY_DATA
 	virtual void GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const override;
@@ -94,10 +96,7 @@ protected:
 	NIAGARA_API void ApplyLandscape(const FNiagaraSystemInstance& SystemInstance, FNDILandscapeData_GameThread& InstanceData) const;
 	NIAGARA_API ALandscape* GetLandscape(const FNiagaraSystemInstance& SystemInstance, FNDILandscapeData_GameThread& Hint) const;
 
-	static NIAGARA_API const FName GetBaseColorName;
-	static NIAGARA_API const FName GetHeightName;
-	static NIAGARA_API const FName GetWorldNormalName;
-	static NIAGARA_API const FName GetPhysicalMaterialIndexName;
+	void VMGenerateRvtFeedback(FVectorVMExternalFunctionContext& Context);
 };
 
 
