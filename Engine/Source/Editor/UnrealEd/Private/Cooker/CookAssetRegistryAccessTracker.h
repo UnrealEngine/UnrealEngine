@@ -16,8 +16,14 @@ namespace UE::CookAssetRegistryAccessTracker
 {
 	struct FRecord
 	{
-		const ITargetPlatform* Platform;
 		FARFilter Filter;
+		const ITargetPlatform* Platform;
+
+		/** 
+		 * If true, when the dependency for the asset registry query is created, it will also create a package dependency for each package
+		 * returned by the query.
+		*/
+		bool bAddPackageDependencies = false;
 
 		bool operator==(const FRecord& Other) const;
 		bool operator<(const FRecord& Other) const;

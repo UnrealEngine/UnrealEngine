@@ -5,6 +5,7 @@
 #include "Algo/Unique.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Cooker/CookAssetRegistryAccessTracker_AddPackageDep.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/PackageAccessTracking.h"
 
@@ -15,12 +16,13 @@ namespace UE::CookAssetRegistryAccessTracker
 		uint32 Hash = 0;
 		Hash = HashCombineFast(Hash, GetTypeHash(Data.Platform));
 		Hash = HashCombineFast(Hash, UE::AssetRegistry::GetTypeHash(Data.Filter));
+		Hash = HashCombineFast(Hash, ::GetTypeHash(Data.bAddPackageDependencies));
 		return Hash;
 	}
 
 	bool FRecord::operator==(const FRecord& Other) const
 	{
-		return Filter == Other.Filter && Platform == Other.Platform;
+		return Filter == Other.Filter && Platform == Other.Platform && bAddPackageDependencies == Other.bAddPackageDependencies;
 	}
 
 	bool FRecord::operator<(const FRecord& Other) const
@@ -42,6 +44,16 @@ namespace UE::CookAssetRegistryAccessTracker
 			}
 
 			return Platform->PlatformName() < Other.Platform->PlatformName();
+		}
+
+		if (bAddPackageDependencies != Other.bAddPackageDependencies)
+		{
+			if (!bAddPackageDependencies)
+			{
+				return true;
+			}
+
+			return false;
 		}
 
 		return false;
@@ -149,6 +161,7 @@ namespace UE::CookAssetRegistryAccessTracker
 			TSet<FRecord>& Records = AccessRecords.FindOrAdd(Referencer);
 			FRecord NewRecord;
 			NewRecord.Platform = AccumulatedScopeData->TargetPlatform;
+			NewRecord.bAddPackageDependencies = FAddPackageDependenciesScope::GetAddPackageDependenciesEnabled();
 			NewRecord.Filter = UE::AssetRegistry::ConvertToNonCompiledFilter(CompiledFilter);
 			NewRecord.Filter.SortForSaving();
 

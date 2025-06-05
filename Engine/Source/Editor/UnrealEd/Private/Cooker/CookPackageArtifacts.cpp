@@ -478,6 +478,22 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		for (const UE::CookAssetRegistryAccessTracker::FRecord& Record : Records)
 		{
 			DefaultResultDependencies.Add(FCookDependency::AssetRegistryQuery(Record.Filter));
+
+			if (Record.bAddPackageDependencies)
+			{
+				// Add as package dependency each package from the result of the query.
+				TSet<FName> ResultPackageNames;
+				AssetRegistry->EnumerateAssets(Record.Filter, [&ResultPackageNames](const FAssetData& AssetData)
+					{
+						ResultPackageNames.Add(AssetData.PackageName);
+						return true;
+					}, UE::AssetRegistry::EEnumerateAssetsFlags::None);
+
+				for (const FName& ResultPackageName : ResultPackageNames)
+				{
+					DefaultResultDependencies.Add(FCookDependency::Package(ResultPackageName));
+				}
+			}
 		}
 	}
 
