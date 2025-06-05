@@ -51,7 +51,7 @@ private:
 class FSocialInteraction_##InteractionName	\
 {	\
 public:	\
-	static FSocialInteractionHandle GetHandle()	\
+	static APIMacro FSocialInteractionHandle GetHandle()	\
 	{	\
 		static const TSocialInteractionWrapper<FSocialInteraction_##InteractionName> InteractionWrapper;	\
 		return InteractionWrapper.GetHandle();	\
