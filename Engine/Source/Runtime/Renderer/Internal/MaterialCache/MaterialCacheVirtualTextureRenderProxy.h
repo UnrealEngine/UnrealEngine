@@ -3,11 +3,10 @@
 #pragma once
 
 #include "MaterialCache/MaterialCacheVirtualTextureInterface.h"
+#include "MaterialCache/MaterialCacheStackProvider.h"
 #include "Templates/UniquePtr.h"
 #include "TextureResource.h"
 #include "Math/MathFwd.h"
-
-class FMaterialCacheStackProviderRenderProxy;
 
 class UMaterialCacheVirtualTextureRenderProxy : public FMaterialCacheVirtualTextureRenderProxyInterface
 {
