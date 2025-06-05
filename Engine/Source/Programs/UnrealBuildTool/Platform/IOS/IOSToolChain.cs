@@ -135,6 +135,11 @@ namespace UnrealBuildTool
 			return OutputFile.ChangeExtension(DebugExtension);
 		}
 
+		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules InTarget)
+		{
+			return InTarget.IOSPlatform;
+		}
+
 		/// <inheritdoc/>
 		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
@@ -1074,27 +1079,6 @@ namespace UnrealBuildTool
 			{
 				// base class AppleToolchain makes the shared postbuild sync object, so we are done
 				return OutputFiles;
-			}
-
-			// strip the debug info from the executable if needed. creates a dummy output file for the action graph to track that it's out of date.
-			if (Target.IOSPlatform.bStripSymbols || (Target.Configuration == UnrealTargetConfiguration.Shipping))
-			{
-				FileItem StripCompleteFile = FileItem.GetItemByFileReference(FileReference.Combine(BinaryLinkEnvironment.IntermediateDirectory!, Executable.Location.GetFileName() + ".stripped"));
-
-				// If building a framework we can only strip local symbols, need to leave global in place
-				string StripArguments = BinaryLinkEnvironment.bIsBuildingDLL ? "-x" : "";
-
-				Action StripAction = Graph.CreateAction(ActionType.CreateAppBundle);
-				StripAction.WorkingDirectory = GetMacDevSrcRoot();
-				StripAction.CommandPath = BuildHostPlatform.Current.Shell;
-				StripAction.CommandArguments = String.Format("-c \"\\\"{0}/strip\\\" {1} \\\"{2}\\\" && touch \\\"{3}\\\"\"", Settings.ToolchainDir, StripArguments, Executable.Location, StripCompleteFile);
-				StripAction.PrerequisiteItems.Add(Executable);
-				StripAction.PrerequisiteItems.UnionWith(OutputFiles);
-				StripAction.ProducedItems.Add(StripCompleteFile);
-				StripAction.StatusDescription = String.Format("Stripping symbols from {0}", Executable.AbsolutePath);
-				StripAction.bCanExecuteRemotely = false;
-
-				OutputFiles.Add(StripCompleteFile);
 			}
 
 			if (!AppleExports.UseModernXcode(Target.ProjectFile) && !BinaryLinkEnvironment.bIsBuildingDLL)

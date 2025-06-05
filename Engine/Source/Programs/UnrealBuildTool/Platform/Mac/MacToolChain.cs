@@ -125,6 +125,11 @@ namespace UnrealBuildTool
 			return null;
 		}
 
+		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules InTarget)
+		{
+			return InTarget.MacPlatform;
+		}
+
 		/// <inheritdoc/>
 		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{

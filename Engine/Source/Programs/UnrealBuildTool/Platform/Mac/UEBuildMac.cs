@@ -12,15 +12,8 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Mac-specific target settings
 	/// </summary>
-	public class MacTargetRules
+	public class MacTargetRules : AppleTargetRules
 	{
-		/// <summary>
-		/// Enables address sanitizer (ASan).
-		/// </summary>
-		[CommandLine("-EnableASan")]
-		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAddressSanitizer")]
-		public bool bEnableAddressSanitizer = false;
-
 		/// <summary>
 		/// Enables LibFuzzer.
 		/// </summary>
@@ -29,32 +22,11 @@ namespace UnrealBuildTool
 		public bool bEnableLibFuzzer = false;
 
 		/// <summary>
-		/// Enables thread sanitizer (TSan).
-		/// </summary>
-		[CommandLine("-EnableTSan")]
-		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableThreadSanitizer")]
-		public bool bEnableThreadSanitizer = false;
-
-		/// <summary>
-		/// Enables undefined behavior sanitizer (UBSan).
-		/// </summary>
-		[CommandLine("-EnableUBSan")]
-		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableUndefinedBehaviorSanitizer")]
-		public bool bEnableUndefinedBehaviorSanitizer = false;
-
-		/// <summary>
 		/// Enables the generation of .dsym files. This can be disabled to enable faster iteration times during development.
 		/// </summary>
 		[CommandLine("-EnableDSYM", Value = "true")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bUseDSYMFiles")]
 		public bool bUseDSYMFiles = false;
-
-		/// <summary>
-		/// Disables clang build verification checks on static libraries
-		/// </summary>
-		[CommandLine("-skipclangvalidation", Value = "true")]
-		[XmlConfigFile(Category = "BuildConfiguration", Name = "bSkipClangValidation")]
-		public bool bSkipClangValidation = false;
 
 		/// <summary>
 		/// Enables runtime ray tracing support.
@@ -90,18 +62,19 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Read-only wrapper for Mac-specific target settings
 	/// </summary>
-	public class ReadOnlyMacTargetRules
+	public class ReadOnlyMacTargetRules : ReadOnlyAppleTargetRules
 	{
 		/// <summary>
 		/// The private mutable settings object
 		/// </summary>
-		private MacTargetRules Inner;
+		private readonly MacTargetRules Inner;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="Inner">The settings object to wrap</param>
 		public ReadOnlyMacTargetRules(MacTargetRules Inner)
+			: base(Inner)
 		{
 			this.Inner = Inner;
 		}
@@ -112,15 +85,7 @@ namespace UnrealBuildTool
 		#region Read-only accessor properties 
 #pragma warning disable CS1591
 
-		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
-
 		public bool bEnableLibFuzzer => Inner.bEnableLibFuzzer;
-
-		public bool bEnableThreadSanitizer => Inner.bEnableThreadSanitizer;
-
-		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
-
-		public bool bSkipClangValidation => Inner.bSkipClangValidation;
 
 		public bool bEnableRayTracing => Inner.bEnableRayTracing;
 
@@ -128,10 +93,10 @@ namespace UnrealBuildTool
 		#endregion
 	}
 
-	class MacArchitectureConfig : UnrealArchitectureConfig
+	class MacArchitectureConfig : AppleArchitectureConfig
 	{
 		public MacArchitectureConfig()
-			: base(UnrealArchitectureMode.SingleTargetCompileSeparately, new[] { UnrealArch.X64, UnrealArch.Arm64 })
+			: base(new[] { UnrealArch.X64, UnrealArch.Arm64 })
 		{
 		}
 
@@ -293,33 +258,6 @@ namespace UnrealBuildTool
 		}
 	}
 
-	abstract class AppleBuildPlatform : UEBuildPlatform
-	{
-		public AppleBuildPlatform(UnrealTargetPlatform Platform, UEBuildPlatformSDK SDK, UnrealArchitectureConfig ArchitectureConfig, ILogger Logger)
-			: base(Platform, SDK, ArchitectureConfig, Logger)
-		{
-
-		}
-
-		public override void GetExternalBuildMetadata(FileReference? ProjectFile, StringBuilder Metadata)
-		{
-			base.GetExternalBuildMetadata(ProjectFile, Metadata);
-
-			Metadata.AppendLine("xcode-select: {0}", ApplePlatformSDK.DeveloperDir);
-		}
-
-		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
-		{
-			// shared stuff for all apple platforms
-			
-			CompileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
-
-			bool bUseSwiftUIMain;
-			AppleExports.GetSwiftIntegrationSettings(Target.ProjectFile, Target.Type, Platform, out bUseSwiftUIMain, out _);
-			CompileEnvironment.Definitions.Add("UE_USE_SWIFT_UI_MAIN=" + (bUseSwiftUIMain ? "1" : "0"));
-		}
-	}
-
 	class MacPlatform : AppleBuildPlatform
 	{
 		public MacPlatform(UEBuildPlatformSDK InSDK, ILogger InLogger)
@@ -327,46 +265,14 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public override bool CanUseFASTBuild()
-		{
-			return true;
-		}
-
-		public override void ResetTarget(TargetRules Target)
-		{
-		}
-
 		public override void ValidateTarget(TargetRules Target)
 		{
 			base.ValidateTarget(Target);
 
-			if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE")))
-			{
-				Target.StaticAnalyzer = StaticAnalyzer.Default;
-				Target.StaticAnalyzerOutputType = (Environment.GetEnvironmentVariable("CLANG_ANALYZER_OUTPUT")?.Contains("html", StringComparison.OrdinalIgnoreCase) == true) ? StaticAnalyzerOutputType.Html : StaticAnalyzerOutputType.Text;
-				Target.StaticAnalyzerMode = String.Equals(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE"), "shallow", StringComparison.OrdinalIgnoreCase) ? StaticAnalyzerMode.Shallow : StaticAnalyzerMode.Deep;
-			}
-			else if (Target.StaticAnalyzer == StaticAnalyzer.Clang)
-			{
-				Target.StaticAnalyzer = StaticAnalyzer.Default;
-			}
-
-			// Disable linking and ignore build outputs if we're using a static analyzer
-			if (Target.StaticAnalyzer == StaticAnalyzer.Default)
-			{
-				Target.bDisableLinking = true;
-				Target.bIgnoreBuildOutputs = true;
-
-				// Clang static analysis requires non unity builds
-				Target.bUseUnityBuild = false;
 				if (Target.bStaticAnalyzerIncludeGenerated)
 				{
 					Target.bAlwaysUseUnityForGeneratedFiles = false;
 				}
-
-				// Disable chaining PCHs for the moment because it is crashing clang
-				Target.bChainPCHs = false;
-			}
 
 			if (BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac)
 			{
@@ -381,24 +287,9 @@ namespace UnrealBuildTool
 				Target.DisablePlugins.AddRange(Array.Empty<string>());
 			}
 
-			if (Target.bCompileAgainstEngine)
-			{
-				Target.GlobalDefinitions.Add("HAS_METAL=1");
-				Target.ExtraModuleNames.Add("MetalRHI");
-			}
-			else
-			{
-				Target.GlobalDefinitions.Add("HAS_METAL=0");
-			}
-
 			if (Target.StaticAllocator == StaticAllocatorType.None)
 			{
 				Target.StaticAllocator = StaticAllocatorType.Binned3;
-			}
-			// Force using the ANSI allocator if ASan is enabled
-			if (Target.MacPlatform.bEnableAddressSanitizer)
-			{
-				Target.StaticAllocator = StaticAllocatorType.Ansi;
 			}
 
 			Target.GlobalDefinitions.Add("GL_SILENCE_DEPRECATION=1");
@@ -412,6 +303,16 @@ namespace UnrealBuildTool
 			Target.bCheckSystemHeadersForModification = BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac;
 		}
 
+		public override AppleTargetRules GetAppleTargetRules(TargetRules Target)
+		{
+			return Target.MacPlatform;
+		}
+
+		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules Target)
+		{
+			return Target.MacPlatform;
+		}
+
 		/// <summary>
 		/// Determines if the given name is a build product for a target.
 		/// </summary>
@@ -421,30 +322,9 @@ namespace UnrealBuildTool
 		/// <returns>True if the string matches the name of a build product, false otherwise</returns>
 		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
 		{
-			return IsBuildProductName(FileName, NamePrefixes, NameSuffixes, "")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".dsym")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".dylib")
+			return base.IsBuildProduct(FileName, NamePrefixes, NameSuffixes)
 				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".a")
 				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".app");
-		}
-
-		/// <summary>
-		/// Get the extension to use for the given binary type
-		/// </summary>
-		/// <param name="InBinaryType"> The binrary type being built</param>
-		/// <returns>string    The binary extenstion (ie 'exe' or 'dll')</returns>
-		public override string GetBinaryExtension(UEBuildBinaryType InBinaryType)
-		{
-			switch (InBinaryType)
-			{
-				case UEBuildBinaryType.DynamicLinkLibrary:
-					return ".dylib";
-				case UEBuildBinaryType.Executable:
-					return "";
-				case UEBuildBinaryType.StaticLibrary:
-					return ".a";
-			}
-			return base.GetBinaryExtension(InBinaryType);
 		}
 
 		/// <summary>
@@ -588,9 +468,6 @@ namespace UnrealBuildTool
 			{
 				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
 			}
-
-			CompileEnvironment.Definitions.Add("WITH_TTS=0");
-			CompileEnvironment.Definitions.Add("WITH_SPEECH_RECOGNITION=0");
 		}
 
 		/// <summary>
@@ -623,20 +500,7 @@ namespace UnrealBuildTool
 		/// <returns>New toolchain instance.</returns>
 		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
 		{
-			ClangToolChainOptions Options = ClangToolChainOptions.None;
-
-			if (Target.MacPlatform.bEnableAddressSanitizer)
-			{
-				Options |= ClangToolChainOptions.EnableAddressSanitizer;
-			}
-			if (Target.MacPlatform.bEnableThreadSanitizer)
-			{
-				Options |= ClangToolChainOptions.EnableThreadSanitizer;
-			}
-			if (Target.MacPlatform.bEnableUndefinedBehaviorSanitizer)
-			{
-				Options |= ClangToolChainOptions.EnableUndefinedBehaviorSanitizer;
-			}
+			ClangToolChainOptions Options = GetToolChainOptionsForSanitizers(Target);
 			if (Target.bShouldCompileAsDLL)
 			{
 				Options |= ClangToolChainOptions.OutputDylib;

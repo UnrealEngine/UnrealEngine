@@ -242,6 +242,7 @@ namespace UnrealBuildTool
 		
 		protected AppleToolChainSettings Settings => ToolChainSettings.Value;
 
+		public abstract ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules Target);
 
 		/// <summary>
 		/// The SDK version being used to compile with the toolchain
@@ -345,13 +346,17 @@ namespace UnrealBuildTool
 				File.Copy(SourceFile.FullName, TargetFile.FullName, true);
 			}
 
-			ProcessStartInfo StartInfo = new ProcessStartInfo();
-			StartInfo.FileName = Path.Combine(ToolchainDir.FullName, "strip");
-			StartInfo.Arguments = String.Format("\"{0}\" -S", TargetFile.FullName);
-			StartInfo.UseShellExecute = false;
-			StartInfo.CreateNoWindow = true;
+			ProcessStartInfo StartInfo = CreateStripSymbolsProcessInfo(TargetFile, ToolchainDir);
 			Utils.RunLocalProcessAndLogOutput(StartInfo, Logger);
 		}
+
+		protected static ProcessStartInfo CreateStripSymbolsProcessInfo(FileReference File, DirectoryReference ToolchainDir) => new()
+		{
+			FileName = Path.Combine(ToolchainDir.FullName, "strip"),
+			Arguments = $"\"{File.FullName}\" -S",
+			UseShellExecute = false,
+			CreateNoWindow = true
+		};
 
 		/// <summary>
 		/// Writes a versions.xcconfig file for xcode to pull in when making an app plist
@@ -784,6 +789,56 @@ namespace UnrealBuildTool
 				OutputFiles.AddRange(PostBuildAction.ProducedItems);
 
 				OutputFiles.Add(UpdateVersionFile(BinaryLinkEnvironment, FileItem.GetItemByFileReference(BinaryLinkEnvironment.OutputFilePath), Graph));
+			}
+			
+			ReadOnlyAppleTargetRules AppleTargetRules = GetAppleTargetRules(Target);
+			if (!BinaryLinkEnvironment.bIsBuildingLibrary && (AppleTargetRules.bStripSymbols || Target.Configuration == UnrealTargetConfiguration.Shipping))
+			{
+				// Generate the standard strip command. Should our default strip command ever change, we have a centralized place to update it.
+				ProcessStartInfo StripProcessInfo = CreateStripSymbolsProcessInfo(Executable.Location, Settings.ToolchainDir);
+
+				// If building a framework, we can only strip local symbols and we need to leave global in place (-x argument)
+				string AddedArguments = BinaryLinkEnvironment.bIsBuildingDLL ? " -x" : "";
+				// Determine all of the arguments we're passing to the strip command (the process info plus framework argument above)
+				string StripCommandArguments = $"{StripProcessInfo.Arguments}{AddedArguments}";
+
+				// Convert the process info to an action graph entry
+				Action StripAction = Graph.CreateAction(ActionType.CreateAppBundle);
+				StripAction.WorkingDirectory = GetMacDevSrcRoot();
+				StripAction.CommandPath = BuildHostPlatform.Current.Shell;
+				StripAction.PrerequisiteItems.Add(Executable);
+				StripAction.PrerequisiteItems.UnionWith(OutputFiles);
+				StripAction.StatusDescription = $"Stripping symbols from {Executable.AbsolutePath}";
+				StripAction.bCanExecuteRemotely = false;
+				
+				// Construct the strip command we want to execute
+				string Command = $"\"{StripProcessInfo.FileName}\" {StripCommandArguments}";
+				
+				// Determine if we are creating a strip flag file.
+				// This will essentially be the same location & file name, but with a ".stripped" extension.
+				if (AppleTargetRules.bCreateStripFlagFile)
+				{
+					// Determine the name & location of the strip flag file
+					FileItem StripCompleteFile = FileItem.GetItemByFileReference(FileReference.Combine(BinaryLinkEnvironment.IntermediateDirectory!, Executable.Location.GetFileName() + ".stripped"));
+					
+					// Create this strip flag file as part of the command we are executing
+					Command += $" && touch \"{StripCompleteFile.FullName}\"";
+					
+					// Ensure our action identifies this as a file it is producing and it's flagged as an output file from this process
+					StripAction.ProducedItems.Add(StripCompleteFile);
+					OutputFiles.Add(StripCompleteFile);
+				}
+				else
+				{
+					// If we're not creating a stripped flag file, we're stripping the actual
+					// target file, so we need to add that as an output from this process
+					OutputFiles.Add(Executable);
+				}
+				
+				// Additional escaping for backslashes and quotes since we are executing a shell and passing in our command as a quoted string
+				string ShellCommand = $"-c \"{Command.Replace(@"\", @"\\").Replace("\"", "\\\"")}\"";
+				// Finally, we assign the action our finished shell command before it executes
+				StripAction.CommandArguments = ShellCommand;
 			}
 
 			return OutputFiles;
