@@ -1723,7 +1723,7 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 			// Cast this argument to the first argument primitive type
 			ArgumentPrimitiveType = FirstArgumentPrimitiveType;
 			Arguments[i] = Emitter.Cast(Arguments[i], ArgumentPrimitiveType);
-			bValid &= Arguments[i];
+			bValid &= Arguments[i].IsValid();
 		}
 		else if (ArgumentPrimitiveType->ScalarKind == EScalarKind::ScalarKind_LWC && !(Filter & OPTF_LWCInput))
 		{
@@ -1737,7 +1737,7 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 			{
 				ArgumentPrimitiveType = ArgumentPrimitiveType->WithScalarKind(MIR::ScalarKind_Float);
 				Arguments[i] = Emitter.Cast(Arguments[i], ArgumentPrimitiveType);
-				bValid &= Arguments[i];
+				bValid &= Arguments[i].IsValid();
 			}
 		}
 		

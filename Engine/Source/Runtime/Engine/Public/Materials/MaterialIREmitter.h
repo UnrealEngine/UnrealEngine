@@ -81,7 +81,7 @@ struct FValueRef
 	// Constructs from a value pointer and its corresponding input source.
 	FValueRef(FValue* Value, const FExpressionInput* Input) : Value{ Value }, Input{ Input } {}
 
-	// Returns whether this reference is valid, that is it references to a non-null value.
+	// Returns whether this references a non-null value.
 	operator bool() const { return Value != nullptr; }
 
 	// Returns the referenced value, which must be non-null.
