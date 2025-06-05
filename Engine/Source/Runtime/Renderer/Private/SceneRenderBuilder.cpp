@@ -295,7 +295,7 @@ static void DestroySplitScreenDebugViewFamilies(TConstArrayView<const FSceneView
 
 //////////////////////////////////////////////////////////////////////////
 
-static int32 GSceneRenderCleanUpMode = 1;
+static int32 GSceneRenderCleanUpMode = 0;
 static FAutoConsoleVariableRef CVarSceneRenderCleanUpMode(
 	TEXT("r.SceneRender.CleanUpMode"),
 	GSceneRenderCleanUpMode,
