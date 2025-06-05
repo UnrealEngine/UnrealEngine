@@ -4,4 +4,4 @@
 
 #include "Unix/UnixPlatformManualResetEvent.h"
 
-namespace UE { using FPlatformManualResetEvent = UE::HAL::Private::FUnixPlatformManualResetEvent; }
+namespace UE { using FPlatformManualResetEvent = UE::HAL::Private::FUnixManualResetEvent; }

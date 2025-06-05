@@ -62,6 +62,11 @@ struct FUnixTime : public FGenericPlatformTime
 	 */
 	static CORE_API void PrintCalibrationLog();
 
+	UE_INTERNAL static int GetClockSource()
+	{
+		return ClockSource;
+	}
+
 private:
 
 	/** Clock source to use */
