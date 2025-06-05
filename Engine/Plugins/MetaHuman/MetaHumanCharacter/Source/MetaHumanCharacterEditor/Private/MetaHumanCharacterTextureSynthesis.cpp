@@ -138,6 +138,14 @@ namespace UE::MetaHuman
 		// Get Texture2DData
 		const int32 MipLevel = 0;
 		FTexture2DMipMap& Mip = InOutTexture2D->GetPlatformData()->Mips[MipLevel];
+
+		if (Mip.BulkData.IsLocked())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to update texture '{Texture}' because mip bulk data is locked", InOutTexture2D->GetName());
+			ensure(false);
+			return;
+		}
+
 		uint8* Texture2DData = (uint8*)Mip.BulkData.Lock(LOCK_READ_WRITE);
 		if (!Texture2DData
 			|| Mip.BulkData.GetBulkDataSize() != InSynthesizedRawData.Num())
