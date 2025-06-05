@@ -5,7 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"
 
-#include "TypedElementActorParentQueries.generated.h"
+#include "TedsActorParentQueries.generated.h"
 
 UCLASS()
 class UActorParentDataStorageFactory : public UEditorDataStorageFactory

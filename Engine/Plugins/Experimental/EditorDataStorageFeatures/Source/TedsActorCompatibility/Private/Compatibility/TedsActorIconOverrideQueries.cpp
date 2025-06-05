@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Compatibility/TypedElementActorIconOverrideQueries.h"
+#include "Compatibility/TedsActorIconOverrideQueries.h"
 
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementIconOverrideColumns.h"

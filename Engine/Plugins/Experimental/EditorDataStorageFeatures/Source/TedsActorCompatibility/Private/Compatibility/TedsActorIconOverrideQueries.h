@@ -5,7 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"
 
-#include "TypedElementActorIconOverrideQueries.generated.h"
+#include "TedsActorIconOverrideQueries.generated.h"
 
 UCLASS()
 class UActorIconOverrideDataStorageFactory : public UEditorDataStorageFactory

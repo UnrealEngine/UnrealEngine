@@ -5,7 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"
 
-#include "TypedElementActorTransformQueries.generated.h"
+#include "TedsActorTransformQueries.generated.h"
 
 UCLASS()
 class UActorTransformDataStorageFactory : public UEditorDataStorageFactory

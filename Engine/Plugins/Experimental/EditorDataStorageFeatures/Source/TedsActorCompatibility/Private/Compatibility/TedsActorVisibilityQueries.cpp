@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "Compatibility/TypedElementActorVisibilityQueries.h"
+#include "Compatibility/TedsActorVisibilityQueries.h"
 
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"

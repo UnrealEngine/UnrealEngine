@@ -16,6 +16,10 @@
 	"Installed": false,
 	"Modules": [
 		{
+			"Name": "TedsActorCompatibility",
+			"Type": "Editor"
+		},
+		{
 			"Name": "TedsAlerts",
 			"Type": "Editor"
 		},

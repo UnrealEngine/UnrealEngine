@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Compatibility/TypedElementActorViewportProcessors.h"
+#include "Compatibility/TedsActorViewportProcessors.h"
 
 #include "Components/PrimitiveComponent.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"

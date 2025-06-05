@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Compatibility/TypedElementActorLabelQueries.h"
+#include "Compatibility/TedsActorLabelQueries.h"
 
 #include "Editor/EditorEngine.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"

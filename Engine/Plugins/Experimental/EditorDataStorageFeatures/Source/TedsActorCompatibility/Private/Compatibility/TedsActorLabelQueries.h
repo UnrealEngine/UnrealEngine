@@ -5,7 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"
 
-#include "TypedElementActorLabelQueries.generated.h"
+#include "TedsActorLabelQueries.generated.h"
 
 
 UCLASS()

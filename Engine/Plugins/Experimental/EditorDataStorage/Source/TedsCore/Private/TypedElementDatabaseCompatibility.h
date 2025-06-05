@@ -132,12 +132,6 @@ private:
 
 	UE_API void OnPostGcUnreachableAnalysis();
 
-	UE_API void OnPostWorldInitialization(UWorld* World, const UWorld::InitializationValues InitializationValues);
-	UE_API void OnPreWorldFinishDestroy(UWorld* World);
-
-	UE_API void OnActorDestroyed(AActor* Actor);
-	UE_API void OnActorOuterChanged(AActor* Actor, UObject* Outer);
-
 	struct FPendingTypeInformationUpdate
 	{
 	public:
@@ -206,8 +200,6 @@ private:
 	TArray<TPair<UE::Editor::DataStorage::ObjectAddedCallback, FDelegateHandle>> ObjectAddedCallbackList;
 	TArray<TPair<UE::Editor::DataStorage::ObjectRemovedCallback, FDelegateHandle>> PreObjectRemovedCallbackList;
 
-	UE::Editor::DataStorage::TableHandle StandardActorTable{ UE::Editor::DataStorage::InvalidTableHandle };
-	UE::Editor::DataStorage::TableHandle StandardActorWithTransformTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle StandardUObjectTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle StandardExternalObjectTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::ICoreProvider* Storage{ nullptr };
@@ -231,15 +223,11 @@ private:
 	using ObjectsNeedingSyncTagsMap = TMap<ObjectsNeedingSyncTagsMapKey, ObjectsNeedingSyncTagsMapValue>;
 	ObjectsNeedingSyncTagsMap ObjectsNeedingSyncTags;
 
-	TMap<UWorld*, FDelegateHandle> ActorDestroyedDelegateHandles;
 	FDelegateHandle PreEditChangePropertyDelegateHandle;
 	FDelegateHandle PostEditChangePropertyDelegateHandle;
 	FDelegateHandle ObjectModifiedDelegateHandle;
-	FDelegateHandle PostWorldInitializationDelegateHandle;
-	FDelegateHandle PreWorldFinishDestroyDelegateHandle;
 	FDelegateHandle ObjectReinstancedDelegateHandle;
 	FDelegateHandle PostGcUnreachableAnalysisHandle;
-	FDelegateHandle ActorOuterChangedDelegateHandle;
 	
 	TSharedPtr<UE::Editor::DataStorage::FEnvironment> Environment;
 	UE::Editor::DataStorage::QueryHandle ClassTypeInfoQuery;

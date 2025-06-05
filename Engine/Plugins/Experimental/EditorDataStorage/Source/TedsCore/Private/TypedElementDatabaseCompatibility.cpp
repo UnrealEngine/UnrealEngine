@@ -85,11 +85,6 @@ void UEditorDataStorageCompatibility::Initialize(UEditorDataStorage* InStorage)
 	ObjectReinstancedDelegateHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddUObject(this, &UEditorDataStorageCompatibility::OnObjectReinstanced);
 	
 	PostGcUnreachableAnalysisHandle = FCoreUObjectDelegates::PostReachabilityAnalysis.AddUObject(this, &UEditorDataStorageCompatibility::OnPostGcUnreachableAnalysis);
-	// Used to get all the worlds and register the actor create/destroy handles on them.
-	PostWorldInitializationDelegateHandle = FWorldDelegates::OnPostWorldInitialization.AddUObject(this, &UEditorDataStorageCompatibility::OnPostWorldInitialization);
-	PreWorldFinishDestroyDelegateHandle = FWorldDelegates::OnPreWorldFinishDestroy.AddUObject(this, &UEditorDataStorageCompatibility::OnPreWorldFinishDestroy);
-
-	ActorOuterChangedDelegateHandle = GEngine->OnLevelActorOuterChanged().AddUObject(this, &UEditorDataStorageCompatibility::OnActorOuterChanged);
 }
 
 void UEditorDataStorageCompatibility::PostInitialize(UEditorDataStorage* InStorage)
@@ -102,15 +97,6 @@ void UEditorDataStorageCompatibility::Deinitialize()
 
 	FScopedExclusiveLock Lock(EGlobalLockScope::Public);
 	
-	for (TPair<UWorld*, FDelegateHandle>& It : ActorDestroyedDelegateHandles)
-	{
-		It.Key->RemoveOnActorDestroyedHandler(It.Value);
-	}
-
-	GEngine->OnLevelActorOuterChanged().RemoveAll(this);
-
-	FWorldDelegates::OnPreWorldFinishDestroy.Remove(PreWorldFinishDestroyDelegateHandle);
-	FWorldDelegates::OnPostWorldInitialization.Remove(PostWorldInitializationDelegateHandle);
 	FCoreUObjectDelegates::PostReachabilityAnalysis.Remove(PostGcUnreachableAnalysisHandle);
 
 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectReinstancedDelegateHandle);
@@ -357,16 +343,6 @@ void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 {
 	// Thread-safe as this is only called from a function that has an exclusive lock.
 	using namespace UE::Editor::DataStorage;
-	StandardActorTable = Storage->RegisterTable(TTypedElementColumnTypeList<
-			FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FTypedElementClassTypeInfoColumn,
-			FTypedElementLabelColumn, FTypedElementLabelHashColumn, FNameColumn, FTypedElementActorTag,
-			FTypedElementSyncFromWorldTag>(), 
-		FName("Editor_StandardActorTable"));
-
-	StandardActorWithTransformTable = Storage->RegisterTable(StandardActorTable,
-		TTypedElementColumnTypeList<FTypedElementLocalTransformColumn>(),
-		FName("Editor_StandardActorWithTransformTable"));
-
 	StandardUObjectTable = Storage->RegisterTable(TTypedElementColumnTypeList<
 			FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FTypedElementClassTypeInfoColumn,
 			FNameColumn, FTypedElementSyncFromWorldTag>(), 
@@ -377,7 +353,6 @@ void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 			FTypedElementSyncFromWorldTag>(), 
 		FName("Editor_StandardExternalObjectTable"));
 
-	RegisterTypeTableAssociation(AActor::StaticClass(), StandardActorTable);
 	RegisterTypeTableAssociation(UObject::StaticClass(), StandardUObjectTable);
 }
 
@@ -1167,49 +1142,6 @@ void UEditorDataStorageCompatibility::OnPostGcUnreachableAnalysis()
 				}
 			}
 		}
-	}
-}
-
-void UEditorDataStorageCompatibility::OnPostWorldInitialization(UWorld* World, const UWorld::InitializationValues InitializationValues)
-{
-	using namespace UE::Editor::DataStorage;
-
-	FScopedExclusiveLock Lock(EGlobalLockScope::Public);
-
-	FDelegateHandle Handle = World->AddOnActorDestroyedHandler(
-		FOnActorDestroyed::FDelegate::CreateUObject(this, &UEditorDataStorageCompatibility::OnActorDestroyed));
-	ActorDestroyedDelegateHandles.Add(World, Handle);
-}
-
-void UEditorDataStorageCompatibility::OnPreWorldFinishDestroy(UWorld* World)
-{
-	using namespace UE::Editor::DataStorage;
-
-	FScopedExclusiveLock Lock(EGlobalLockScope::Public);
-
-	FDelegateHandle Handle;
-	if (ActorDestroyedDelegateHandles.RemoveAndCopyValue(World, Handle))
-	{
-		World->RemoveOnActorDestroyedHandler(Handle);
-	}
-}
-
-void UEditorDataStorageCompatibility::OnActorDestroyed(AActor* Actor)
-{
-	// The only function called is already thread safe.
-	RemoveCompatibleObjectExplicit(Actor);
-}
-
-void UEditorDataStorageCompatibility::OnActorOuterChanged(AActor* Actor, UObject* Outer)
-{
-	// We only want to register actors outer'd to a level in TEDS - so if the outer changes we add/remove the object based on that status
-	if (Actor->GetLevel())
-	{
-		AddCompatibleObjectExplicit(Actor);
-	}
-	else
-	{
-		RemoveCompatibleObjectExplicit(Actor);
 	}
 }
 

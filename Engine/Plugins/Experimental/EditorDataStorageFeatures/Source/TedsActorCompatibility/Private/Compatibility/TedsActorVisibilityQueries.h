@@ -5,7 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"
 
-#include "TypedElementActorVisibilityQueries.generated.h"
+#include "TedsActorVisibilityQueries.generated.h"
 
 struct ISceneOutlinerTreeItem;
 

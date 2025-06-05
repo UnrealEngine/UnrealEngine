@@ -5,7 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"
 
-#include "TypedElementActorViewportProcessors.generated.h"
+#include "TedsActorViewportProcessors.generated.h"
 
 UCLASS()
 class UActorViewportDataStorageFactory : public UEditorDataStorageFactory
