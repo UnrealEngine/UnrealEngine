@@ -698,7 +698,7 @@ uint32 FThreadHeartBeat::CheckCheckpointHeartBeat(double& OutHangDuration)
 				{
 					if (HeartBeatInfo.HangDuration > 0.0)
 					{
-						UE_LOG(LogCore, Warning, TEXT("Failed to reach checkpoint within alotted time of %.2f. Triggering hang detector."), HeartBeatInfo.HangDuration);
+						UE_LOG(LogCore, Warning, TEXT("Failed to reach checkpoint: '%s' within alotted time of %.2f. Triggering hang detector."), *HeartBeatInfo.HeartBeatName.ToString(), HeartBeatInfo.HangDuration);
 
 						HeartBeatInfo.LastHangTime = CurrentTime;
 						OutHangDuration = HeartBeatInfo.HangDuration;
