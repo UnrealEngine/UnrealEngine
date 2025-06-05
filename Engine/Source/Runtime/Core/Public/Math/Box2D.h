@@ -323,8 +323,8 @@ public:
 	 */
 	void Init()
 	{
-		Min = Max = TVector2<T>::ZeroVector;
-		bIsValid = false;
+		// Zero padding for deterministic cooking with UPS serialize-as-zero for immutable/atomic noexport types
+		FMemory::Memset(this, 0, sizeof(TBox2));
 	}
 
 	/**

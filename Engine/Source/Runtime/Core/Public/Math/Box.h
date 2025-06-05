@@ -33,7 +33,6 @@ struct TBoxConstInit {};
 template<typename T>
 struct TBox
 {
-public:
 	using FReal = T;
 
 	/** Holds the box's minimum point. */
@@ -44,6 +43,9 @@ public:
 
 	/** Holds a flag indicating whether this box is valid. */
 	uint8 IsValid;
+
+private:
+	uint8 Pad[sizeof(T) - sizeof(IsValid)];
 
 public:
 
@@ -79,11 +81,12 @@ public:
 		: Min(0, TVectorConstInit{})
 		, Max(0, TVectorConstInit{})
 		, IsValid(0)
+		, Pad() // For deterministic cooking with UPS serialize-as-zero for immutable/atomic noexport types
 	{
 	}
 
 	[[nodiscard]] constexpr TBox(EForceInit, TBoxConstInit)
-		: Min(0, TVectorConstInit{}), Max(0, TVectorConstInit{}), IsValid(0)
+		: TBox(ForceInit)
 	{
 	}
 
