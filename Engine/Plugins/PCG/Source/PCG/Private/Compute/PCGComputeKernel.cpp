@@ -99,50 +99,18 @@ bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 #if WITH_EDITOR
 void UPCGComputeKernel::GatherAdditionalSources(TArray<TObjectPtr<UComputeSource>>& OutAdditionalSources) const
 {
-	auto GatherSources = [this, &OutAdditionalSources, &DefaultAdditionalSourcePaths=PCGComputeKernel::DefaultAdditionalSourcePaths]()
+	for (const FSoftObjectPath& AdditionalSourcePath : PCGComputeKernel::DefaultAdditionalSourcePaths)
 	{
-		check(IsInGameThread());
-
-		for (const FSoftObjectPath& AdditionalSourcePath : DefaultAdditionalSourcePaths)
+		UPCGComputeSource* AdditionalSource = Cast<UPCGComputeSource>(AdditionalSourcePath.ResolveObject());
+		
+		if (ensure(AdditionalSource))
 		{
-			TSoftObjectPtr<UPCGComputeSource> AdditionalSourcePtr(AdditionalSourcePath);
-			UPCGComputeSource* AdditionalSource = Cast<UPCGComputeSource>(AdditionalSourcePtr.LoadSynchronous());
-			
-			if (ensure(AdditionalSource))
-			{
-				OutAdditionalSources.Add(AdditionalSource);
-			}
-			else
-			{
-				UE_LOG(LogPCG, Error, TEXT("Default additional compute source '%s' could not be loaded for kernel '%s'."), *AdditionalSourcePath.ToString(), *GetName());
-			}
-		}
-	};
-
-	if (!IsInGameThread())
-	{
-		// Loads must happen on the game thread, so we launch and wait for an async game thread task if necessary.
-		if (FEvent* LoadEvent = FPlatformProcess::GetSynchEventFromPool(/*bIsManualReset=*/true))
-		{
-			AsyncTask(ENamedThreads::GameThread, [&GatherSources, LoadEvent]()
-			{
-				GatherSources();
-				LoadEvent->Trigger();
-			});
-
-			LoadEvent->Wait();
-
-			FPlatformProcess::ReturnSynchEventToPool(LoadEvent);
+			OutAdditionalSources.Add(AdditionalSource);
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Default additional compute sources could not be loaded for kernel '%s'."), *GetName());
+			UE_LOG(LogPCG, Error, TEXT("Default additional compute source '%s' could not be resolved for kernel '%s'."), *AdditionalSourcePath.ToString(), *GetName());
 		}
-	}
-	else
-	{
-		// If we're already on the game thread, just load the compute sources.
-		GatherSources();
 	}
 }
 #endif
