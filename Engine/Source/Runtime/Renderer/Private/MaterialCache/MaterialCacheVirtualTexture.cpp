@@ -19,12 +19,15 @@
 #include "MaterialCache/MaterialCacheSceneExtension.h"
 #include "MaterialCache/MaterialCacheVirtualFinalizer.h"
 #include "MaterialCache/MaterialCacheStackProvider.h"
+#include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
+#include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "VT/VirtualTextureBuildSettings.h"
 
 struct FMaterialCacheVirtualBaton
 {
 	FMaterialCacheSceneExtension* SceneExtension = nullptr;
+	IAllocatedVirtualTexture*     VirtualTexture = nullptr;
 	FPrimitiveComponentId         PrimitiveComponentId;
 };
 
@@ -64,7 +67,7 @@ public: /** IVirtualTexture */
 		}
 		
 #if WITH_EDITOR
-		auto& Extension = Scene->GetExtension<FMaterialCacheSceneExtension>();
+		FMaterialCacheSceneExtension& Extension = Scene->GetExtension<FMaterialCacheSceneExtension>();
 
 		// If any material is being cached, handle the request later
 		// (Or if the proxy isn't ready, for any reason)
@@ -75,9 +78,9 @@ public: /** IVirtualTexture */
 			return FVTRequestPageResult(EVTRequestPageStatus::Saturated, 0u);
 		}
 
-		// Check with the stack provider
+		// Make sure we have primitive data attached
 		FMaterialCachePrimitiveData* Data = Extension.GetPrimitiveData(PrimitiveComponentId);
-		if (Data->Provider.StackProvider.IsValid() && !Data->Provider.StackProvider->IsMaterialResourcesReady())
+		if (!Data)
 		{
 			return FVTRequestPageResult(EVTRequestPageStatus::Saturated, 0u);
 		}
@@ -236,7 +239,7 @@ private:
 	uint32    NumSourceMips  = 1;
 };
 
-UMaterialCacheVirtualTexture::UMaterialCacheVirtualTexture(const FObjectInitializer& ObjectInitializer) : UTexture(ObjectInitializer)
+UMaterialCacheVirtualTexture::UMaterialCacheVirtualTexture(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	VirtualTextureStreaming = false;
 
@@ -249,6 +252,63 @@ UMaterialCacheVirtualTexture::UMaterialCacheVirtualTexture(const FObjectInitiali
 UMaterialCacheVirtualTexture::~UMaterialCacheVirtualTexture()
 {
 	
+}
+
+void UMaterialCacheVirtualTexture::CreateSceneProxy()
+{
+	// Get the resource on the game thread
+	FVirtualTexture2DResource* VTResource = GetVirtualTexture2DResource();
+	if (!VTResource)
+	{
+		return;
+	}
+
+	// May not exist if headless
+	FScene* RenderScene = GetRenderScene();
+	if (!RenderScene)
+	{
+		return;
+	}
+
+	FPrimitiveComponentId PrimitiveComponentId = OwningComponent->GetSceneData().PrimitiveSceneId;
+	
+	ENQUEUE_RENDER_COMMAND(AcquireVT)([this, VTResource, RenderScene, PrimitiveComponentId](FRHICommandListImmediate&)
+	{
+		FMaterialCacheSceneExtension& SceneExtension = RenderScene->SceneExtensions.GetExtension<FMaterialCacheSceneExtension>();
+		
+		// Must exist
+		IAllocatedVirtualTexture* AllocatedVT = VTResource->GetAllocatedVT();
+		if (!ensure(AllocatedVT))
+		{
+			return;
+		}
+
+		// Register this virtual texture to the scene
+		FMaterialCacheProviderData ProviderData;
+		ProviderData.Texture = AllocatedVT;
+		SceneExtension.Register(PrimitiveComponentId, ProviderData);
+	});
+}
+
+FMaterialCacheVirtualTextureRenderProxyInterface* UMaterialCacheVirtualTexture::CreateRenderProxy(uint32 UVCoordinateIndex)
+{
+	UMaterialCacheVirtualTextureRenderProxy* Proxy = new UMaterialCacheVirtualTextureRenderProxy();
+	Proxy->TextureResource = GetResource();
+	Proxy->UVCoordinateIndex  = UVCoordinateIndex;
+
+	// Stack providers are optional
+	if (UMaterialCacheStackProvider* StackProvider = MaterialStackProvider.Get())
+	{
+		Proxy->StackProviderRenderProxy = TUniquePtr<FMaterialCacheStackProviderRenderProxy>(StackProvider->CreateRenderProxy());
+	}
+
+	// Render thread initialization
+	ENQUEUE_RENDER_COMMAND(GetBackbufferFormatCmd)([Proxy](FRHICommandListImmediate&)
+	{
+		Proxy->TextureDescriptor = PackMaterialCacheTextureDescriptor(Proxy->TextureResource, Proxy->UVCoordinateIndex);
+	});
+
+	return Proxy;
 }
 
 void UMaterialCacheVirtualTexture::Flush()
@@ -272,15 +332,8 @@ void UMaterialCacheVirtualTexture::Flush()
 
 void UMaterialCacheVirtualTexture::Unregister()
 {
-	// May not exist if the owning component isnt associated with a world
-	FSceneInterface* Scene = OwningComponent->GetScene();
-	if (!Scene)
-	{
-		return;
-	}
-
 	// May not exist if headless
-	FScene* RenderScene = Scene->GetRenderScene();
+	FScene* RenderScene = GetRenderScene();
 	if (!RenderScene)
 	{
 		return;
@@ -290,9 +343,9 @@ void UMaterialCacheVirtualTexture::Unregister()
 	
 	ENQUEUE_RENDER_COMMAND(ReleaseVT)([this, RenderScene, PrimitiveComponentId](FRHICommandListImmediate&)
 	{
-		auto& SceneExtension = RenderScene->SceneExtensions.GetExtension<FMaterialCacheSceneExtension>();
+		FMaterialCacheSceneExtension& SceneExtension = RenderScene->SceneExtensions.GetExtension<FMaterialCacheSceneExtension>();
 
-		// Register this virtual texture to the scene
+		// Unregister this virtual texture to the scene
 		SceneExtension.Unregister(PrimitiveComponentId);
 
 		// Remove pending Batons
@@ -321,61 +374,46 @@ void UMaterialCacheVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags
 		return;
 	}
 
-	// May not exist if the owning component isnt associated with a world
-	FSceneInterface* Scene = OwningComponent->GetScene();
-	if (!Scene)
-	{
-		return;
-	}
-
 	// May not exist if headless
-	FScene* RenderScene = Scene->GetRenderScene();
+	FScene* RenderScene = GetRenderScene();
 	if (!RenderScene)
 	{
 		return;
 	}
 
 	FPrimitiveComponentId PrimitiveComponentId = OwningComponent->GetSceneData().PrimitiveSceneId;
-
 	ENQUEUE_RENDER_COMMAND(AcquireVT)([this, VTResource, RenderScene, PrimitiveComponentId](FRHICommandListImmediate&)
 	{
-		auto& SceneExtension = RenderScene->SceneExtensions.GetExtension<FMaterialCacheSceneExtension>();
+		FMaterialCacheSceneExtension& SceneExtension = RenderScene->SceneExtensions.GetExtension<FMaterialCacheSceneExtension>();
+		SceneExtension.Unregister(PrimitiveComponentId);
 		
-		// If already allocated, ignore
-		if (VTResource->GetAllocatedVT())
-		{
-			return;
-		}
-
-		// Attempt to allocate
+		// Acquire or allocate
 		IAllocatedVirtualTexture* AllocatedVT = VTResource->AcquireAllocatedVT();
 		if (!ensure(AllocatedVT))
 		{
 			return;
 		}
 
-		// Register this virtual texture to the scene
-		FMaterialCacheProviderData PrimitiveData;
-		PrimitiveData.Texture = AllocatedVT;
-		PrimitiveData.StackProvider = MaterialStackProvider;
-		SceneExtension.Register(PrimitiveComponentId, PrimitiveData);
-
 		// Baton for destruction
 		DestructionBaton = new FMaterialCacheVirtualBaton();
-		DestructionBaton->SceneExtension = &SceneExtension;
+		DestructionBaton->SceneExtension       = &SceneExtension;
+		DestructionBaton->VirtualTexture       = AllocatedVT;
 		DestructionBaton->PrimitiveComponentId = PrimitiveComponentId;
 
 		GetRendererModule().AddVirtualTextureProducerDestroyedCallback(
 			AllocatedVT->GetProducerHandle(0),
 			[](const FVirtualTextureProducerHandle&, void* InBaton)
 			{
-				auto* Baton = static_cast<const FMaterialCacheVirtualBaton*>(InBaton);
-				Baton->SceneExtension->Unregister(Baton->PrimitiveComponentId);
+				const FMaterialCacheVirtualBaton* Baton = static_cast<const FMaterialCacheVirtualBaton*>(InBaton);
+				Baton->SceneExtension->Unregister(Baton->PrimitiveComponentId, Baton->VirtualTexture);
 				delete Baton;
 			},
 			DestructionBaton
 		);
 	});
+
+	// Setup the needed proxies
+	CreateSceneProxy();
 
 	// Recreate the owning components scene proxy to update the relevant descriptor
 	if (UPrimitiveComponent* PrimitiveComponent = OwningComponent.Get())
@@ -451,5 +489,22 @@ FVirtualTexture2DResource* UMaterialCacheVirtualTexture::GetVirtualTexture2DReso
 	}
 	
 	return Resource->GetVirtualTexture2DResource();
+}
+
+FScene* UMaterialCacheVirtualTexture::GetRenderScene()
+{
+	UPrimitiveComponent* Component = OwningComponent.Get();
+	if (!Component)
+	{
+		return nullptr;
+	}
+	
+	FSceneInterface* Scene = Component->GetScene();
+	if (!Scene)
+	{
+		return nullptr;
+	}
+
+	return Scene->GetRenderScene();
 }
 

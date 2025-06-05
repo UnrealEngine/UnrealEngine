@@ -41,4 +41,4 @@ void MaterialCacheEnqueuePages(
 );
 
 /** Process all enqueued pages */
-void MaterialCacheRenderPages(FRDGBuilder& GraphBuilder, FSceneRenderer* Renderer);
+void MaterialCacheRenderPages(FRDGBuilder& GraphBuilder);

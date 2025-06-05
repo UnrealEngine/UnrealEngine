@@ -1150,7 +1150,14 @@ public:
 	/** */
 	virtual FUintVector2 GetMeshPaintTextureDescriptor() const { return FUintVector2(0, 0); }
 
-	virtual FUintVector2 GetMaterialCacheTextureDescriptor() const { return FUintVector2(0, 0); }
+	/** Get the texture descriptor from the material cache render proxy, zero'd if invalid */
+	FUintVector2 GetMaterialCacheTextureDescriptor() const;
+
+	/**
+	 * Get the material cache render proxy.
+	 * @return Lifetime tied to the scene-proxy.
+	 */
+	virtual class FMaterialCacheVirtualTextureRenderProxyInterface* GetMaterialCacheRenderProxy() const { return nullptr; }
 
 	/** 
 	 * Get the custom primitive data for this scene proxy.

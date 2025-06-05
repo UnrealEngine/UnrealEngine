@@ -2170,12 +2170,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 	}
 
-	// Render all pending material cache pages
-	if (IsMaterialCacheEnabled(Scene->GetShaderPlatform()))
-	{
-		MaterialCacheRenderPages(GraphBuilder, this);
-	}
-
 	// Virtual texturing isn't needed for depth prepass
 	if (bUseVirtualTexturing && RendererOutput != ERendererOutput::DepthPrepassOnly)
 	{

@@ -102,11 +102,14 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, ABuffer0)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, ABuffer1)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, ABuffer2)
+		SHADER_PARAMETER(FUintVector4, TileParams)
+		SHADER_PARAMETER(FUintVector4, TileOrderingParams)
 	END_SHADER_PARAMETER_STRUCT()
 	
 	using FPermutationDomain = TShaderPermutationDomain<>;
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+	static void ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
 struct FNaniteMaterialCacheData

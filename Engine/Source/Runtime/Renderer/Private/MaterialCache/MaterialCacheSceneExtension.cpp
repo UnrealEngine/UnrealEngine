@@ -15,9 +15,9 @@ IMPLEMENT_SCENE_EXTENSION(FMaterialCacheSceneExtension);
 BEGIN_SHADER_PARAMETER_STRUCT(FMaterialCacheTextureParameters, RENDERER_API)
 	SHADER_PARAMETER_TEXTURE(Texture2D<uint4>, PageTableTexture)
 	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, PhysicalTexture0)
+	SHADER_PARAMETER(FUintVector4, PackedUniform)
 	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, PhysicalTexture1)
 	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, PhysicalTexture2)
-	SHADER_PARAMETER(FUintVector4, PackedUniform)
 END_SHADER_PARAMETER_STRUCT()
 
 DECLARE_SCENE_UB_STRUCT(FMaterialCacheTextureParameters, MaterialCache, RENDERER_API)
@@ -141,7 +141,7 @@ public:
 		{
 			if (FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy)
 			{
-				if (Proxy->SupportsMaterialCache() && Proxy->GetMaterialCacheTextureDescriptor() != FUintVector2::ZeroValue)
+				if (Proxy->SupportsMaterialCache() && Proxy->GetMaterialCacheRenderProxy())
 				{
 					Data.SceneProxyMap.Add(Proxy->GetPrimitiveComponentId(), Proxy);
 				}
@@ -197,25 +197,38 @@ void FMaterialCacheSceneExtension::Register(FPrimitiveComponentId PrimitiveCompo
 {
 	// Single producer
 	check(IsInRenderingThread());
-	
-	checkf(!Data->VirtualTextures.Contains(InProvider.Texture), TEXT("Virtual texture double registration"));
-	checkf(!Data->SceneDataMap.Contains(PrimitiveComponentId), TEXT("Scene data double registration"));
 
+	FMaterialCachePrimitiveData* PrimitiveData = Data->SceneDataMap.FindRef(PrimitiveComponentId);
+	if (!PrimitiveData)
+	{
+		PrimitiveData = Data->SceneDataMap.Add(PrimitiveComponentId, new FMaterialCachePrimitiveData());
+	}
+	
 	// Register scene texture set
 	Data->VirtualTextures.AddUnique(InProvider.Texture);
-
+	
 	// Assign stack provider
-	FMaterialCachePrimitiveData* PrimitiveData = Data->SceneDataMap.Add(PrimitiveComponentId, new FMaterialCachePrimitiveData());
 	PrimitiveData->Provider = InProvider;
 }
 
-void FMaterialCacheSceneExtension::Unregister(FPrimitiveComponentId PrimitiveComponentId)
+void FMaterialCacheSceneExtension::Unregister(FPrimitiveComponentId PrimitiveComponentId, IAllocatedVirtualTexture* VirtualTexture)
 {
 	// Single producer
 	check(IsInRenderingThread());
 
-	FMaterialCachePrimitiveData* SceneData = Data->SceneDataMap[PrimitiveComponentId];
-	ensureMsgf(Data->VirtualTextures.RemoveSingle(SceneData->Provider.Texture), TEXT("Virtual texture deregistration on missing entry"));
+	FMaterialCachePrimitiveData** SceneData = Data->SceneDataMap.Find(PrimitiveComponentId);
+	if (!SceneData)
+	{
+		return;
+	}
+
+	// May be re-registered with a new provider
+	if (VirtualTexture && (*SceneData)->Provider.Texture != VirtualTexture)
+	{
+		return;
+	}
+
+	ensureMsgf(Data->VirtualTextures.RemoveSingle((*SceneData)->Provider.Texture), TEXT("Virtual texture de-registration on missing entry"));
 
 	Data->SceneDataMap.Remove(PrimitiveComponentId);
 }

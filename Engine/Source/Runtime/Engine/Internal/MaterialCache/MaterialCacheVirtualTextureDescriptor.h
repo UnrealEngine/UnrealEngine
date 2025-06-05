@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Math/UnrealMath.h"
+#include "NaniteDefinitions.h"
 #include "TextureResource.h"
 #include "VirtualTexturing.h"
 
@@ -27,11 +28,13 @@ struct UMaterialCacheVirtualTextureDescriptor
 	uint32_t WidthInPages : 12;
 	uint32_t HeightInPages : 12;
 	uint32_t MaxLevel : 6;
-	uint32_t OptionalCoordinateIndex : 2;
+	uint32_t UVCoordinateIndex : 2;
 };
 
-inline UMaterialCacheVirtualTextureDescriptor PackMaterialCacheTextureDescriptor(FTextureResource* Resource) 
+inline UMaterialCacheVirtualTextureDescriptor PackMaterialCacheTextureDescriptor(FTextureResource* Resource, uint32_t UVCoordinateIndex) 
 {
+	checkf(UVCoordinateIndex <= 3 && UVCoordinateIndex < NANITE_MAX_UVS, TEXT("Out of bounds coordinate index, consider expanding bit-width of UVCoordinateIndex"));
+
 	UMaterialCacheVirtualTextureDescriptor Descriptor{};
 	if (!Resource)
 	{
@@ -50,14 +53,14 @@ inline UMaterialCacheVirtualTextureDescriptor PackMaterialCacheTextureDescriptor
 		return Descriptor;
 	}
 	
-	Descriptor.PageX                   = Allocation->GetVirtualPageX();
-	Descriptor.PageY                   = Allocation->GetVirtualPageY();
-	Descriptor.WidthInPages            = Allocation->GetWidthInTiles();
-	Descriptor.HeightInPages           = Allocation->GetHeightInTiles();
-	Descriptor.PageTableMipBias        = FMath::FloorLog2(Allocation->GetVirtualTileSize());
-	Descriptor.SpaceID                 = Allocation->GetSpaceID();
-	Descriptor.MaxLevel                = Allocation->GetMaxLevel();
-	Descriptor.OptionalCoordinateIndex = 0;
+	Descriptor.PageX             = Allocation->GetVirtualPageX();
+	Descriptor.PageY             = Allocation->GetVirtualPageY();
+	Descriptor.WidthInPages      = Allocation->GetWidthInTiles();
+	Descriptor.HeightInPages     = Allocation->GetHeightInTiles();
+	Descriptor.PageTableMipBias  = FMath::FloorLog2(Allocation->GetVirtualTileSize());
+	Descriptor.SpaceID           = Allocation->GetSpaceID();
+	Descriptor.MaxLevel          = Allocation->GetMaxLevel();
+	Descriptor.UVCoordinateIndex = UVCoordinateIndex;
 	return Descriptor;
 }
 

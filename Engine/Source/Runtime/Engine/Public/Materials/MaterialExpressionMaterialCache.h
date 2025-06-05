@@ -14,11 +14,8 @@ class UMaterialExpressionMaterialCache : public UMaterialExpressionCustomOutput
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(meta = (RequiredInput = "true"))
-	FExpressionInput Value;
-	
-	UPROPERTY(meta = (RequiredInput = "false"))
-	FExpressionInput UV;
+	UPROPERTY()
+	FMaterialAttributesInput Attributes;
 	
 	virtual FString GetFunctionName() const override { return TEXT("GetMaterialCache"); }
 	virtual FString GetDisplayName() const override { return TEXT("MaterialCache"); }
@@ -30,7 +27,14 @@ public:
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	virtual EShaderFrequency GetShaderFrequency(uint32 OutputIndex) override;
-	virtual int32 GetNumOutputs() const override { return 2u; }
-	virtual int32 GetMaxOutputs() const override { return 2u; }
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
+	virtual FExpressionInput* GetInput(int32 InputIndex) override;
+	virtual bool IsInputConnectionRequired(int32 InputIndex) const override;
+	virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
+	virtual FName GetInputName(int32 InputIndex) const override;
+	virtual uint32 GetInputType(int32 InputIndex) override;
+	virtual int32 GetNumOutputs() const override;
+	virtual int32 GetMaxOutputs() const override;
 #endif // WITH_EDITOR
 };

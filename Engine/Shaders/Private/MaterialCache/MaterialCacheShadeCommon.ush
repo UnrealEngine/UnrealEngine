@@ -1,0 +1,99 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/MaterialCache/MaterialCacheABuffer.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheABufferFixedBlend.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+
+#if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+
+void SetABufferFromCustomOutput(inout FMaterialCacheABuffer ABuffer, in FMaterialPixelParameters MaterialParameters)
+{
+#if USE_ANALYTIC_DERIVATIVES
+	FMaterialAttributes Attributes = GetMaterialCache0_Analytic(MaterialParameters);
+#else // USE_ANALYTIC_DERIVATIVES
+	FMaterialAttributes Attributes = GetMaterialCache0(MaterialParameters);
+#endif // USE_ANALYTIC_DERIVATIVES
+
+	ABuffer.BaseColor = Attributes.BaseColor;
+	ABuffer.Roughness = Attributes.Roughness;
+	ABuffer.Tangent = normalize(Attributes.Normal);
+	ABuffer.Specular = Attributes.Specular;
+#if MATERIALBLENDING_ANY_TRANSLUCENT
+	ABuffer.Opacity = Attributes.Opacity;
+#elif MATERIALBLENDING_MASKED // MATERIALBLENDING_ANY_TRANSLUCENT
+	ABuffer.Opacity = Attributes.Opacity);
+#else // MATERIALBLENDING_MASKED
+	ABuffer.Opacity = 1.0f;
+#endif // MATERIALBLENDING_MASKED
+	ABuffer.Metallic = Attributes.Metallic;
+}
+
+#else // // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+
+void SetABufferFromMaterialInputs(inout FMaterialCacheABuffer ABuffer, in FPixelMaterialInputs PixelMaterialInputs)
+{
+	ABuffer.BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
+	ABuffer.Roughness = GetMaterialRoughness(PixelMaterialInputs);
+	ABuffer.Tangent = normalize(GetMaterialNormalRaw(PixelMaterialInputs));
+	ABuffer.Specular = GetMaterialSpecular(PixelMaterialInputs);
+#if MATERIALBLENDING_ANY_TRANSLUCENT
+	ABuffer.Opacity = GetMaterialOpacity(PixelMaterialInputs);
+#elif MATERIALBLENDING_MASKED // MATERIALBLENDING_ANY_TRANSLUCENT
+	ABuffer.Opacity = GetMaterialMaskInputRaw(PixelMaterialInputs);
+#else // MATERIALBLENDING_MASKED
+	ABuffer.Opacity = 1.0f;
+#endif // MATERIALBLENDING_MASKED
+	ABuffer.Metallic = GetMaterialMetallic(PixelMaterialInputs);
+}
+
+#endif // // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+
+FMaterialCacheABuffer GetMaterialABuffer(in FMaterialPixelParameters MaterialParameters, in FPixelMaterialInputs PixelMaterialInputs)
+{
+	// Handle opacity
+#if MATERIALBLENDING_ANY_TRANSLUCENT
+	bool bClipped = GetMaterialOpacity(PixelMaterialInputs) - 1e-2f < 0.0f;
+#elif MATERIALBLENDING_MASKED // MATERIALBLENDING_ANY_TRANSLUCENT
+	bool bClipped = GetMaterialMask(PixelMaterialInputs) < 0.0f;
+#else // MATERIALBLENDING_MASKED
+	bool bClipped = false;
+#endif // MATERIALBLENDING_MASKED
+
+	// If clipped, assume black
+	FMaterialCacheABuffer ABuffer = (FMaterialCacheABuffer)0;
+	if (bClipped)
+	{
+		// TODO: Temporarily driving weight through opacity, will be removed once the material generation is set up
+		//ABuffer.Clipped = true;
+		//return ABuffer;
+	}
+
+#if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+	SetABufferFromCustomOutput(ABuffer, MaterialParameters);
+#else // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+	SetABufferFromMaterialInputs(ABuffer, PixelMaterialInputs);
+#endif // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+	
+	return ABuffer;
+}
+
+FMaterialCacheABuffer GetMaterialBottomABuffer(EMaterialCacheFlag Flags, uint3 ABufferPhysicalPosition, uint2 PagePixelPos)
+{
+	if (Flags & MatCache_DefaultBottomLayer)
+	{
+		return DefaultMaterialCacheABuffer();
+	}
+	else
+	{
+		return LoadMaterialCacheABufferPixel(ABufferPhysicalPosition, PagePixelPos);
+	}
+}
+
+void StoreMaterialABufferPixel(FMaterialCacheABuffer Top, EMaterialCacheFlag Flags, uint3 ABufferPhysicalPosition, uint2 PagePixelPos)
+{
+	FMaterialCacheABuffer Bottom = GetMaterialBottomABuffer(Flags, ABufferPhysicalPosition, PagePixelPos);
+	
+	Top = BlendMaterialCacheFixedFunctionLerp(Bottom, Top, Top.Opacity);
+
+	StoreMaterialCacheABufferPixel(Top, ABufferPhysicalPosition, PagePixelPos);
+}

@@ -6,4 +6,4 @@
 
 class UMaterialExpression;
 
-ENGINE_API bool MaterialCacheIsExpressionNonUVDerived(const UMaterialExpression* Expression);
+ENGINE_API bool MaterialCacheIsExpressionNonUVDerived(const UMaterialExpression* Expression, uint64& UVChannelsUsedMask);

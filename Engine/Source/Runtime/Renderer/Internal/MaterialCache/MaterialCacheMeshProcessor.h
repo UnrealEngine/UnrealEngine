@@ -61,7 +61,7 @@ extern bool IsMaterialCacheMaterialReady(ERHIFeatureLevel::Type FeatureLevel, co
 #endif // WITH_EDITOR
 
 /** Create a static mesh command with a layer material */
-void CreateMaterialCacheStaticLayerDrawCommand(
+bool CreateMaterialCacheStaticLayerDrawCommand(
 	FScene& Scene,
 	const FPrimitiveSceneProxy* Proxy,
 	const FMaterialRenderProxy* MaterialRenderProxy,

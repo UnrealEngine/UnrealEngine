@@ -6,6 +6,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "PrimitiveViewRelevance.h"
 #include "Rendering/NaniteResources.h"
+#include "Runtime/Engine/Internal/MaterialCache/MaterialCacheVirtualTextureInterface.h"
 #include "RayTracingInstance.h"
 #include "RayTracingGeometry.h"
 #include "LocalVertexFactory.h"
@@ -529,7 +530,7 @@ public:
 
 	virtual FUintVector2 GetMeshPaintTextureDescriptor() const override { return MeshPaintTextureDescriptor; }
 
-	virtual FUintVector2 GetMaterialCacheTextureDescriptor() const override { return MaterialCacheTextureDescriptor; }
+	virtual FMaterialCacheVirtualTextureRenderProxyInterface* GetMaterialCacheRenderProxy() const override { return MaterialCacheRenderProxy.Get(); }
 
 	const UStaticMesh* GetStaticMesh() const
 	{
@@ -583,8 +584,7 @@ protected:
 	FTextureResource* MeshPaintTextureResource = nullptr;
 	FUintVector2 MeshPaintTextureDescriptor = FUintVector2(0, 0);
 
-	FTextureResource* MaterialCacheTextureResource = nullptr;
-	FUintVector2 MaterialCacheTextureDescriptor = FUintVector2(0, 0);
+	TUniquePtr<FMaterialCacheVirtualTextureRenderProxyInterface> MaterialCacheRenderProxy;
 
 	uint32 MinDrawDistance = 0;
 	uint32 EndCullDistance = 0;

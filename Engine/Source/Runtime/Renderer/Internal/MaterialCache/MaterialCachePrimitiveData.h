@@ -6,13 +6,11 @@
 #include "PrimitiveComponentId.h"
 
 class FPrimitiveSceneProxy;
-class UMaterialCacheStackProvider;
 
 struct FMaterialCacheProviderData
 {
+	/** Virtual texture assigned to the primitive */
 	IAllocatedVirtualTexture* Texture = nullptr;
-	
-	TWeakObjectPtr<UMaterialCacheStackProvider> StackProvider;
 };
 
 struct FMaterialCachePrimitiveCachedLayerCommands

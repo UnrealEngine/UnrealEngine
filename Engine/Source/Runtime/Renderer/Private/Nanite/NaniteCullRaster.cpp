@@ -1717,6 +1717,14 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			}
 		}
 
+		if (PermutationVector.Get<FMaterialCacheDim>())
+		{
+			if (!Parameters.MaterialParameters.bSupportsMaterialCache && !Parameters.MaterialParameters.bIsDefaultMaterial)
+			{
+				return false;
+			}
+		}
+
 		return FNaniteMaterialShader::ShouldCompileComputePermutation(Parameters);
 	}
 
@@ -1898,6 +1906,14 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 		{
 			return false;
 		}
+		
+		if (PermutationVector.Get<FMaterialCacheDim>())
+		{
+			if (!Parameters.MaterialParameters.bSupportsMaterialCache && !Parameters.MaterialParameters.bIsDefaultMaterial)
+			{
+				return false;
+			}
+        }
 
 		return FNaniteMaterialShader::ShouldCompileVertexPermutation(Parameters);
 	}
@@ -2039,6 +2055,14 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 			))
 		{
 			return false;
+		}
+		
+		if (PermutationVector.Get<FMaterialCacheDim>())
+		{
+			if (!Parameters.MaterialParameters.bSupportsMaterialCache && !Parameters.MaterialParameters.bIsDefaultMaterial)
+			{
+				return false;
+			}
 		}
 
 		return FNaniteMaterialShader::ShouldCompileVertexPermutation(Parameters);
@@ -2209,6 +2233,14 @@ public:
 			))
 		{
 			return false;
+		}
+		
+		if (PermutationVector.Get<FMaterialCacheDim>())
+		{
+			if (!Parameters.MaterialParameters.bSupportsMaterialCache && !Parameters.MaterialParameters.bIsDefaultMaterial)
+			{
+				return false;
+			}
 		}
 
 		return FNaniteMaterialShader::ShouldCompilePixelPermutation(Parameters);
@@ -2522,6 +2554,7 @@ static void GetMaterialShaderTypes(
 	bool bVoxel,
 	bool bUseWorkGraphSW,
 	bool bUseWorkGraphHW,
+	bool bIsMaterialCache,
 	FHWRasterizeVS::FPermutationDomain& PermutationVectorVS,
 	FHWRasterizeMS::FPermutationDomain& PermutationVectorMS,
 	FHWRasterizePS::FPermutationDomain& PermutationVectorPS,
@@ -2551,6 +2584,7 @@ static void GetMaterialShaderTypes(
 		PermutationVectorMS.Set<FHWRasterizeMS::FPixelProgrammableDim>(bPixelProgrammable);
 		PermutationVectorMS.Set<FHWRasterizeMS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
 		PermutationVectorMS.Set<FHWRasterizeMS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
+		PermutationVectorMS.Set<FHWRasterizeMS::FMaterialCacheDim>(bIsMaterialCache);
 		if (bVertexProgrammableHW)
 		{
 			if (bUseWorkGraphHW)
@@ -2582,6 +2616,7 @@ static void GetMaterialShaderTypes(
 		PermutationVectorVS.Set<FHWRasterizeVS::FVertexProgrammableDim>(bVertexProgrammableHW);
 		PermutationVectorVS.Set<FHWRasterizeVS::FPixelProgrammableDim>(bPixelProgrammable);
 		PermutationVectorVS.Set<FHWRasterizeVS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
+		PermutationVectorVS.Set<FHWRasterizeVS::FMaterialCacheDim>(bIsMaterialCache);
 		if (bVertexProgrammableHW)
 		{
 			ProgrammableShaderTypes.AddShaderType<FHWRasterizeVS>(PermutationVectorVS.ToDimensionValueId());
@@ -2596,6 +2631,7 @@ static void GetMaterialShaderTypes(
 	PermutationVectorPS.Set<FHWRasterizePS::FVertexProgrammableDim>(bVertexProgrammableHW);
 	PermutationVectorPS.Set<FHWRasterizePS::FPixelProgrammableDim>(bPixelProgrammable);
 	PermutationVectorPS.Set<FHWRasterizePS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
+	PermutationVectorPS.Set<FHWRasterizePS::FMaterialCacheDim>(bIsMaterialCache);
 	if (bPixelProgrammable)
 	{
 		ProgrammableShaderTypes.AddShaderType<FHWRasterizePS>(PermutationVectorPS.ToDimensionValueId());
@@ -2615,6 +2651,7 @@ static void GetMaterialShaderTypes(
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(bVertexProgrammable);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(bPixelProgrammable);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
+	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FMaterialCacheDim>(bIsMaterialCache);
 
 	if (bVertexProgrammable || bPixelProgrammable)
 	{
@@ -2649,6 +2686,7 @@ static void GetMaterialShaderTypes(
 		PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(bVertexProgrammable);
 		PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(bPixelProgrammable);
 		PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
+		PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FMaterialCacheDim>(bIsMaterialCache);
 		PatchShaderTypes.AddShaderType<FMicropolyRasterizeCS>(PermutationVectorCS_Patch.ToDimensionValueId());
 	}
 }
@@ -2690,6 +2728,7 @@ void CollectRasterPSOInitializersForPermutation(
 		bVoxel,
 		false, /* bUseWorkGraphSW */
 		false, /* bUseWorkGraphHW */
+		false, /* bMaterialCache, TODO[MP]: Material cache PSO collection */
 		PermutationVectorVS,
 		PermutationVectorMS,
 		PermutationVectorPS,
@@ -4965,6 +5004,7 @@ void FRenderer::PrepareRasterizerPasses(
 				PermutationVectorMS.Set<FHWRasterizeMS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 				PermutationVectorMS.Set<FHWRasterizeMS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
 				PermutationVectorMS.Set<FHWRasterizeMS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
+				PermutationVectorMS.Set<FHWRasterizeMS::FMaterialCacheDim>(bIsMaterialCache);
 				
 				const EShaderFrequency ShaderFrequencyMS = RasterizerPass.bUseWorkGraphHW ? SF_WorkGraphComputeNode : SF_Mesh;
 				RasterizerPass.RasterMeshShader = GetHWRasterizeMeshShader(FixedMaterialShaderMap, PermutationVectorMS, ShaderFrequencyMS);
@@ -4977,6 +5017,7 @@ void FRenderer::PrepareRasterizerPasses(
 				PermutationVectorVS.Set<FHWRasterizeVS::FSplineDeformDim>(RasterizerPass.bSplineMesh);
 				PermutationVectorVS.Set<FHWRasterizeVS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 				PermutationVectorVS.Set<FHWRasterizeVS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
+				PermutationVectorVS.Set<FHWRasterizeVS::FMaterialCacheDim>(bIsMaterialCache);
 				RasterizerPass.RasterVertexShader = FixedMaterialShaderMap->GetShader<FHWRasterizeVS>(PermutationVectorVS);
 				check(!RasterizerPass.RasterVertexShader.IsNull());
 			}
@@ -4984,6 +5025,7 @@ void FRenderer::PrepareRasterizerPasses(
 			PermutationVectorPS.Set<FHWRasterizePS::FVertexProgrammableDim>(RasterizerPass.bVertexProgrammable);
 			PermutationVectorPS.Set<FHWRasterizePS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
 			PermutationVectorPS.Set<FHWRasterizePS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
+			PermutationVectorPS.Set<FHWRasterizePS::FMaterialCacheDim>(bIsMaterialCache);
 
 			RasterizerPass.RasterPixelShader = FixedMaterialShaderMap->GetShader<FHWRasterizePS>(PermutationVectorPS);
 			check(!RasterizerPass.RasterPixelShader.IsNull());
@@ -4996,6 +5038,7 @@ void FRenderer::PrepareRasterizerPasses(
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSplineDeformDim>(RasterizerPass.bSplineMesh);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
+			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FMaterialCacheDim>(bIsMaterialCache);
 			
 			const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
 			RasterizerPass.ClusterComputeShader = GetMicropolyRasterizeShader(FixedMaterialShaderMap, PermutationVectorCS_Cluster, ShaderFrequencyCS);
@@ -5080,6 +5123,7 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.RasterPipeline.bVoxel,
 					RasterizerPass.bUseWorkGraphSW,
 					RasterizerPass.bUseWorkGraphHW,
+					bIsMaterialCache,
 					PermutationVectorVS,
 					PermutationVectorMS,
 					PermutationVectorPS,
@@ -5370,6 +5414,7 @@ void FRenderer::PrepareRasterizerPasses(
 					PermutationVectorPS.Set<FHWRasterizePS::FVertexProgrammableDim>(RasterizerPass.bVertexProgrammable);
 					PermutationVectorPS.Set<FHWRasterizePS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
 					PermutationVectorPS.Set<FHWRasterizePS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
+					PermutationVectorPS.Set<FHWRasterizePS::FMaterialCacheDim>(bIsMaterialCache);
 
 					RasterizerPass.RasterPixelShader = PixelShaderMap->GetShader<FHWRasterizePS>(PermutationVectorPS);
 					check(!RasterizerPass.RasterPixelShader.IsNull());

@@ -55,7 +55,6 @@ bool FMaterialCacheNaniteShadeCS::ShouldCompilePermutation(const FMeshMaterialSh
 
 	return
 		IsMaterialCacheSupported(Parameters.Platform) &&
-		FDataDrivenShaderPlatformInfo::GetSupportsBindless(Parameters.Platform) &&
 		Parameters.VertexFactoryType->SupportsNaniteRendering() &&
 		Parameters.VertexFactoryType->SupportsComputeShading() &&
 		bSupportsMaterialCache;
@@ -95,8 +94,6 @@ bool FMaterialCacheShadeCS::ShouldCompilePermutation(const FMeshMaterialShaderPe
 
 	return
 		IsMaterialCacheSupported(Parameters.Platform) &&
-		FDataDrivenShaderPlatformInfo::GetSupportsBindless(Parameters.Platform) &&
-		Parameters.VertexFactoryType->SupportsNaniteRendering() &&
 		Parameters.VertexFactoryType->SupportsComputeShading() &&
 		bSupportsMaterialCache;
 }
@@ -133,6 +130,11 @@ void FMaterialCacheShadeCS::SetPassParameters(FRHIBatchedShaderParameters& Batch
 bool FMaterialCacheABufferWritePagesCS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 {
 	return IsMaterialCacheSupported(Parameters.Platform);
+}
+
+void FMaterialCacheABufferWritePagesCS::ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 }
 
 /** Instantiations **/

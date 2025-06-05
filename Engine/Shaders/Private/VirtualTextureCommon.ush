@@ -195,7 +195,7 @@ VTPageTableUniform VTPageTableUniform_Unpack(uint2 PackedPageTableUniform)
 	Result.YOffsetInPages = (PackedPageTableUniform.x >> 12) & 0xfff;
 	Result.vPageTableMipBias = (PackedPageTableUniform.x >> 24) & 0xf;
 	Result.MipBiasGroup = 0;
-	Result.MaxLevel = (PackedPageTableUniform.y >> 24) & 0xf;
+	Result.MaxLevel = (PackedPageTableUniform.y >> 24) & 0x3f;
 	Result.AdaptiveLevelBias = 0;
 	Result.ShiftedPageTableID = PackedPageTableUniform.x & 0xf0000000;
 	return Result;

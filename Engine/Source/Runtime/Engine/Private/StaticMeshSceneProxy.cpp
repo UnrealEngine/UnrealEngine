@@ -49,6 +49,7 @@
 #include "StaticMeshComponentHelper.h"
 #include "Rendering/NaniteResourcesHelper.h"
 #include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
+#include "MaterialCache/MaterialCacheVirtualTextureInterface.h"
 
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -468,8 +469,11 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 
 	MeshPaintTextureResource = InProxyDesc.GetMeshPaintTextureResource();
 	MeshPaintTextureCoordinateIndex = InProxyDesc.MeshPaintTextureCoordinateIndex;
-	
-	MaterialCacheTextureResource = InProxyDesc.GetMaterialCacheTextureResource();
+
+	if (InProxyDesc.ShouldCreateMaterialCacheProxy())
+	{
+		MaterialCacheRenderProxy.Reset(InProxyDesc.MaterialCacheTexture->CreateRenderProxy(InProxyDesc.MaterialCacheTextureCoordinateIndex));
+	}
 }
 
 void FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase& RHICmdList, bool bEvaluate)
@@ -945,8 +949,6 @@ void FStaticMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHI
 #endif
 
 	MeshPaintTextureDescriptor = MeshPaintVirtualTexture::GetTextureDescriptor(MeshPaintTextureResource, MeshPaintTextureCoordinateIndex);
-
-	MaterialCacheTextureDescriptor = PackMaterialCacheTextureDescriptor(MaterialCacheTextureResource);
 }
 
 void FStaticMeshSceneProxy::DestroyRenderThreadResources()
@@ -2777,14 +2779,9 @@ FTextureResource* FStaticMeshSceneProxyDesc::GetMeshPaintTextureResource() const
 	return nullptr;
 }
 
-FTextureResource* FStaticMeshSceneProxyDesc::GetMaterialCacheTextureResource() const
+bool FStaticMeshSceneProxyDesc::ShouldCreateMaterialCacheProxy() const
 {
-	if (MaterialCacheTexture && MaterialCacheTexture->IsCurrentlyVirtualTextured())
-	{
-		return MaterialCacheTexture->GetResource();
-	}
-	
-	return nullptr;
+	return MaterialCacheTexture && MaterialCacheTexture->IsCurrentlyVirtualTextured();
 }
 
 FStaticMeshSceneProxyDesc::FStaticMeshSceneProxyDesc(const UStaticMeshComponent* InComponent)

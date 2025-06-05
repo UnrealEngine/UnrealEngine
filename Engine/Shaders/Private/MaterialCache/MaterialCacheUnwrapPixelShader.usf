@@ -18,10 +18,16 @@ struct FMaterialCacheInterpolantsVSToPS
 
 };
 
+struct FMaterialCacheVSToPS
+{
+	float4 DualWorldPosition : DUAL_POSITION;
+};
+
 void Main(
 	FVertexFactoryInterpolantsVSToPS Interpolants,
 	FMaterialCacheInterpolantsVSToPS PassInterpolants,
-	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position
+	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position,
+	in FMaterialCacheVSToPS Input
 	OPTIONAL_IsFrontFace
 )
 {
@@ -30,17 +36,25 @@ void Main(
 	const EMaterialCacheFlag    Flags   = (EMaterialCacheFlag)GetRootConstant2();
 	const FMaterialCacheBinData BinData = GetMaterialCacheShadingData(PageIndex);
 	
-	const uint2 PagePixelPos = uint2(SvPosition.xy) & MaterialCachePass.SvPagePositionModMask;
+	const uint2 PagePixelPos = min(uint2(SvPosition.xy), MaterialCachePass.TileParams.ww);
 	
 	ResolvedView = ResolveView();
 	
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
 
 	const float4 ScreenPosition          = SvPositionToResolvedScreenPosition(SvPosition);
-	const float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(SvPosition);
+	const float3 TranslatedWorldPosition = MaterialParameters.WorldPosition_CamRelative;
 	
 	FPixelMaterialInputs PixelMaterialInputs;
-	CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
+	CalcMaterialParametersEx(
+		MaterialParameters,
+		PixelMaterialInputs,
+		SvPosition,
+		ScreenPosition,
+		bIsFrontFace,
+		Input.DualWorldPosition.xyz,
+		Input.DualWorldPosition.xyz
+	);
 
 	FMaterialCacheABuffer Top = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
 	clip(Top.Clipped ? -1 : 1);

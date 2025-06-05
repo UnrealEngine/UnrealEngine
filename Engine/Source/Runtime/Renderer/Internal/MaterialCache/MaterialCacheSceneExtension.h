@@ -3,20 +3,15 @@
 #pragma once
 
 #include "MaterialCacheMeshProcessor.h"
+#include "MaterialCacheSceneData.h"
 #include "SceneExtensions.h"
 #include "PrimitiveComponentId.h"
 
 class FPrimitiveSceneProxy;
 class IAllocatedVirtualTexture;
-class UMaterialCacheStackProvider;
 struct FMaterialCacheSceneExtensionData;
 struct FMaterialCachePrimitiveData;
 struct FMaterialCacheProviderData;
-
-struct FMaterialCacheRegistrationOwner
-{
-	virtual ~FMaterialCacheRegistrationOwner() { }
-};
 
 class FMaterialCacheSceneExtension : public ISceneExtension
 {
@@ -30,11 +25,17 @@ public:
 
 	/** Get the primitive data associated with a primitive id, nullptr if not found */
 	FMaterialCachePrimitiveData* GetPrimitiveData(FPrimitiveComponentId PrimitiveComponentId) const;
-	
-	/** Registration */
-	void Register(FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheProviderData& Data);
-	void Unregister(FPrimitiveComponentId PrimitiveComponentId);
 
+	/** Register a primitive component, overwrites any existing provider data */
+	void Register(FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheProviderData& Data);
+
+	/** Unregister a primitive component, if VirtualTexture is supplied, only de-registers with a matching texture */
+	void Unregister(FPrimitiveComponentId PrimitiveComponentId, IAllocatedVirtualTexture* VirtualTexture = nullptr);
+
+public:
+	/** All pending entries, lifetime tied to the scene's renderer */
+	TArray<FMaterialCachePendingEntry, SceneRenderingAllocator> PendingEntries;
+	
 public: /** ISceneExtension */
 	static bool ShouldCreateExtension(FScene& Scene);
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;

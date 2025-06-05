@@ -960,7 +960,10 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 	MeshPaintTextureResource = ProxyDesc.GetMeshPaintTextureResource();
 	MeshPaintTextureCoordinateIndex = ProxyDesc.MeshPaintTextureCoordinateIndex;
 
-	MaterialCacheTextureResource = ProxyDesc.GetMaterialCacheTextureResource();
+	if (ProxyDesc.ShouldCreateMaterialCacheProxy())
+	{
+		MaterialCacheRenderProxy.Reset(ProxyDesc.MaterialCacheTexture->CreateRenderProxy(ProxyDesc.MaterialCacheTextureCoordinateIndex));
+	}
 }
 
 FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FInstancedStaticMeshSceneProxyDesc& InProxyDesc)
@@ -1047,8 +1050,6 @@ void FSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 #endif
 
 	MeshPaintTextureDescriptor = MeshPaintVirtualTexture::GetTextureDescriptor(MeshPaintTextureResource, MeshPaintTextureCoordinateIndex);
-
-	MaterialCacheTextureDescriptor = PackMaterialCacheTextureDescriptor(MaterialCacheTextureResource);
 }
 
 void FSceneProxy::OnEvaluateWorldPositionOffsetChanged_RenderThread()

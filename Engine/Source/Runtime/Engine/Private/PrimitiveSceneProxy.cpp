@@ -29,6 +29,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "InstanceDataSceneProxy.h"
 #include "GameFramework/ActorPrimitiveColorHandler.h"
+#include "MaterialCache/MaterialCacheVirtualTextureInterface.h"
 
 #if WITH_EDITOR
 #include "FoliageHelper.h"
@@ -1375,6 +1376,16 @@ void FPrimitiveSceneProxy::FDebugMassData::DrawDebugMass(class FPrimitiveDrawInt
 	PDI->DrawLine(COMWorldPosition + ZAxis * Size, COMWorldPosition - Size * ZAxis, FColor(0, 0, 255), SDPG_World, ZThickness);
 }
 #endif
+
+FUintVector2 FPrimitiveSceneProxy::GetMaterialCacheTextureDescriptor() const
+{
+	if (FMaterialCacheVirtualTextureRenderProxyInterface* Proxy = GetMaterialCacheRenderProxy())
+	{
+		return Proxy->GetTextureDescriptor();
+	}
+
+	return FUintVector2::ZeroValue;
+}
 
 const FInstanceSceneDataBuffers *FPrimitiveSceneProxy::GetInstanceSceneDataBuffers(EInstanceBufferAccessFlags AccessFlags) const
 { 

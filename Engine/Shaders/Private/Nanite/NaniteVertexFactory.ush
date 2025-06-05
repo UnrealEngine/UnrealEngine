@@ -354,15 +354,12 @@ FNaniteVertTransforms WaveReadLaneAt(FNaniteVertTransforms In, uint SrcIndex)
 	return Result;
 }
 
-float4 GetNaniteClipPosition(in FNaniteView NaniteView, in FMaterialVertexParameters MaterialParameters, FNaniteVertTransforms Transforms, FNanitePostDeformVertex Vertex, float3 PointWorld)
+float4 GetNaniteClipPosition(in FNaniteView NaniteView, in FMaterialVertexParameters MaterialParameters, FPrimitiveSceneData PrimitiveData, FNaniteVertTransforms Transforms, FNanitePostDeformVertex Vertex, float3 PointWorld)
 {
 #if MATERIAL_CACHE
-#if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-	float2 MaterialCacheUV = GetMaterialCache1(MaterialParameters);
-#else // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-	float2 MaterialCacheUV = Vertex.RawAttributeData.TexCoords[0].xy;
-#endif // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-
+	const uint   TexCoordIndex   = min(NANITE_MAX_UVS - 1, GetMaterialCacheUVCoordinateIndex(PrimitiveData));
+	const float2 MaterialCacheUV = Vertex.RawAttributeData.TexCoords[TexCoordIndex].xy;
+	
 	return GetMaterialCacheUnwrapClipPosition(MaterialCacheUV, NaniteView.MaterialCacheUnwrapMinAndInvSize);
 #else // MATERIAL_CACHE
 	return mul(float4(PointWorld, 1), Transforms.TranslatedWorldToClip);
@@ -413,7 +410,7 @@ FNaniteTransformedTri TransformNaniteTriangle(in FNaniteView NaniteView, FPrimit
 			Tri.Verts[i].PrevPointPostDeform	= InVerts[i].Position + PrevLocalOffset;
 			Tri.Verts[i].PointWorld				= VertexParameters.WorldPosition + WorldPositionOffset;
 			Tri.Verts[i].PointWorld_NoOffset	= VertexParameters.WorldPosition;
-			Tri.Verts[i].PointClip				= GetNaniteClipPosition(NaniteView, VertexParameters, Transforms, InVerts[i], Tri.Verts[i].PointWorld);
+			Tri.Verts[i].PointClip				= GetNaniteClipPosition(NaniteView, VertexParameters, PrimitiveData, Transforms, InVerts[i], Tri.Verts[i].PointWorld);
 
 		#if NUM_TEX_COORD_INTERPOLATORS
 			GetMaterialCustomizedUVs(VertexParameters, Tri.Verts[i].CustomizedUVs);
@@ -443,7 +440,7 @@ FNaniteTransformedTri TransformNaniteTriangle(in FNaniteView NaniteView, FPrimit
 			Tri.Verts[i].PrevPointPostDeform	= InVerts[i].Position;
 			Tri.Verts[i].PointWorld				= mul(float4(Tri.Verts[i].PointPostDeform, 1), Transforms.LocalToTranslatedWorld).xyz;
 			Tri.Verts[i].PointWorld_NoOffset	= Tri.Verts[i].PointWorld;
-			Tri.Verts[i].PointClip				= GetNaniteClipPosition(NaniteView, VertexParameters, Transforms, InVerts[i], Tri.Verts[i].PointWorld);
+			Tri.Verts[i].PointClip				= GetNaniteClipPosition(NaniteView, VertexParameters, PrimitiveData, Transforms, InVerts[i], Tri.Verts[i].PointWorld);
 
 		#if NUM_TEX_COORD_INTERPOLATORS
 		#if ENABLE_NEW_HLSL_GENERATOR
@@ -922,7 +919,7 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(FNaniteView NaniteVi
 			// Calculate perspective correct barycentric coordinates with screen derivatives
 			const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
 
-		#if USES_DISPLACEMENT
+		#if USES_DISPLACEMENT && !MATERIAL_CACHE
 			float4x4 TranslatedWorldToLocal = DFFastToTranslatedWorld( InstanceData.WorldToLocal, NaniteView.PreViewTranslation );
 			float3 CameraLocal	= TranslatedWorldToLocal[3].xyz;
 

@@ -375,6 +375,9 @@ struct FMaterialCachedExpressionData
 	TArray<bool> QualityLevelsUsed;
 
 	UPROPERTY()
+	uint64 MaterialCacheUVCoordinatesUsedMask = 0x0;
+
+	UPROPERTY()
 	uint32 bHasMaterialLayers : 1;
 
 	UPROPERTY()

@@ -6,6 +6,26 @@
 #include "MaterialCacheStack.h"
 #include "MaterialCacheStackProvider.generated.h"
 
+class FMaterialCacheStackProviderRenderProxy
+{
+public:
+	virtual ~FMaterialCacheStackProviderRenderProxy() = default;
+	
+	/**
+	 * Evaluate the material stack.
+	 * Called on the render thread.
+	 */
+	virtual void Evaluate(const FMaterialCacheStack* OutStack) = 0;
+
+#if WITH_EDITOR
+	/**
+	 * Called prior to stack evaluation to check if all relevant resources are ready.
+	 * Called on the render thread.
+	 */
+	virtual bool IsMaterialResourcesReady() = 0;
+#endif // WITH_EDITOR
+};
+
 UCLASS(MinimalAPI, abstract)
 class UMaterialCacheStackProvider : public UObject
 {
@@ -13,22 +33,12 @@ class UMaterialCacheStackProvider : public UObject
 
 public:
 	/**
-	 * Evaluate the material stack of a given uv-range.
-	 * Called on the render thread.
+	 * Get the representing render proxy
+	 * Called on the game thread
 	 */
-	virtual void Evaluate(const FBox2f& UVRect, FMaterialCacheStack* OutStack)
+	virtual FMaterialCacheStackProviderRenderProxy* CreateRenderProxy()
 	{
 		checkNoEntry();
+		return nullptr;
 	}
-
-#if WITH_EDITOR
-	/**
-	 * Called prior to stack evaluation to check if all relevant resources are ready.
-	 * Called on the render thread.
-	 */
-	virtual bool IsMaterialResourcesReady()
-	{
-		return true;
-	}
-#endif // WITH_EDITOR
 };

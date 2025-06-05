@@ -26,6 +26,8 @@ struct FMaterialCacheVSToPS
 #endif // SUPPORTS_VIEWPORT_FROM_VS
 	
 	float4 Position : SV_POSITION;
+	
+	float4 DualWorldPosition : DUAL_POSITION;
 };
 
 void Main(FVertexFactoryInput Input, out FMaterialCacheVSToPS Output)
@@ -51,13 +53,14 @@ void Main(FVertexFactoryInput Input, out FMaterialCacheVSToPS Output)
 	Output.PageIndex = ABufferPageIndex;
 #endif // SUPPORTS_VIEWPORT_FROM_VS
 	
-#if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-	float2 MaterialCacheUV = GetMaterialCache1(VertexParameters);
-#elif NUM_MATERIAL_TEXCOORDS_VERTEX > 0 // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-	float2 MaterialCacheUV = VertexParameters.TexCoords[0].xy;
+#if NUM_MATERIAL_TEXCOORDS_VERTEX > 0
+	const uint   UVCoordinateIndex = GetRootConstant3();
+	const float2 MaterialCacheUV   = VertexParameters.TexCoords[UVCoordinateIndex].xy;
 #else // NUM_MATERIAL_TEXCOORDS_VERTEX > 0
 	float2 MaterialCacheUV = 0.0f;
 #endif // NUM_MATERIAL_TEXCOORDS_VERTEX > 0
 
 	Output.Position = GetMaterialCacheUnwrapClipPosition(MaterialCacheUV, BinData.UVMinAndInvSize);
+
+	Output.DualWorldPosition = VertexFactoryGetRasterizedWorldPosition(Input, VFIntermediates, WorldPosition);
 }

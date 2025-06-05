@@ -29,7 +29,7 @@ void FMaterialCacheVirtualFinalizer::AddTile(const FMaterialCacheTileEntry& InEn
 	Bucket.TilesToRender.Add(InEntry);
 }
 
-void FMaterialCacheVirtualFinalizer::Finalize(FRDGBuilder& GraphBuilder) 
+void FMaterialCacheVirtualFinalizer::RenderFinalize(FRDGBuilder& GraphBuilder, ISceneRenderer* SceneRenderingContext)
 {
 	// Append all pending buckets to the pass
 	for (auto&& [PhysicalRenderTarget, Bucket] : Buckets)
@@ -78,4 +78,12 @@ void FMaterialCacheVirtualFinalizer::Finalize(FRDGBuilder& GraphBuilder)
 
 	// Cleanup
 	Buckets.Empty();
+}
+
+void FMaterialCacheVirtualFinalizer::Finalize(FRDGBuilder& GraphBuilder) 
+{
+	// TODO[MP]: Couple of things:
+	//  1. Share the finalizer among all MCVT's
+	//  2. Consider just having a RenderPages entry point, the enqueueing may be kind of moot at this point
+	MaterialCacheRenderPages(GraphBuilder);
 }

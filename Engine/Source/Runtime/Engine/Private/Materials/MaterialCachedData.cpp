@@ -763,7 +763,7 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 	{
 		for (UMaterialExpression* MaterialExpression : Expressions)
 		{
-			if (MaterialExpression && MaterialCacheIsExpressionNonUVDerived(MaterialExpression))
+			if (MaterialExpression && MaterialCacheIsExpressionNonUVDerived(MaterialExpression, MaterialCacheUVCoordinatesUsedMask))
 			{
 				bMaterialCacheHasNonUVDerivedExpression = true;
 				break;

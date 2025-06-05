@@ -2117,12 +2117,7 @@ VSOut CommonRasterizerVS(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveDa
 #endif
 	
 #if MATERIAL_CACHE
-	#if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-		float2 MaterialCacheUV = GetMaterialCache1(MaterialShader.VertexParameters);
-	#else // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-		float2 MaterialCacheUV = InputVert.RawAttributeData.TexCoords[0];
-	#endif // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE
-		
+	float2 MaterialCacheUV = InputVert.RawAttributeData.TexCoords[min(NANITE_MAX_UVS - 1, GetMaterialCacheUVCoordinateIndex(PrimitiveData))];
 	PointClip = GetMaterialCacheUnwrapClipPosition(MaterialCacheUV, NaniteView.MaterialCacheUnwrapMinAndInvSize, NaniteView.MaterialCachePageAdvanceAndInvCount.xy);
 #endif // MATERIAL_CACHE
 

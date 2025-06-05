@@ -10,6 +10,7 @@
 #include "Materials/Material.h"
 #include "Engine/Engine.h"
 #include "StaticMeshComponentLODInfo.h"
+#include "Runtime/Engine/Internal/MaterialCache/MaterialCacheVirtualTextureInterface.h"
 #include "Rendering/NaniteResources.h"
 
 class UBodySetup;
@@ -114,7 +115,8 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	UTexture* MeshPaintTexture = nullptr;
 	int32 MeshPaintTextureCoordinateIndex = 0;
 
-	UTexture* MaterialCacheTexture = nullptr;
+	UMaterialCacheVirtualTextureInterface* MaterialCacheTexture = nullptr;
+	int32 MaterialCacheTextureCoordinateIndex = 0;
 
 	UStaticMesh* GetStaticMesh() const { return StaticMesh; }
 
@@ -165,7 +167,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	
 	FTextureResource* GetMeshPaintTextureResource() const;
 	
-	FTextureResource* GetMaterialCacheTextureResource() const;
+	bool ShouldCreateMaterialCacheProxy() const;
 
 	void SetCollisionResponseToChannels(const FCollisionResponseContainer& InContainer) 
 	{ 

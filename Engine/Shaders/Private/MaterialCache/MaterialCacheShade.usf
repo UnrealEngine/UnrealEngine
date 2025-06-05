@@ -32,10 +32,11 @@ FMaterialPixelParameters GetMaterialPixelParameters(in FMaterialCacheBinData Bin
 	Out.PrimitiveId = BinData.PrimitiveData.x;
 
 	// Scale the coordinate by the current thread
-	// TODO[MP]: Coordinate index
 #if NUM_TEX_COORD_INTERPOLATORS
+	const uint   UVCoordinateIndex    = GetRootConstant2();
 	const float2 CenterThreadPosition = ThreadIndex + 0.5f.xx;
-	Out.TexCoords[0] = BinData.UVMinAndThreadAdvance.xy + BinData.UVMinAndThreadAdvance.zw * CenterThreadPosition;
+	
+	Out.TexCoords[UVCoordinateIndex] = BinData.UVMinAndThreadAdvance.xy + BinData.UVMinAndThreadAdvance.zw * CenterThreadPosition;
 
 #if USE_ANALYTIC_DERIVATIVES
 	// TODO: Assume the gradients across the entire page
@@ -63,7 +64,8 @@ FMaterialCacheABuffer ShadeAttributes(in FMaterialCacheBinData BinData, uint2 Th
 	FPixelMaterialInputs PixelMaterialInputs;
 	CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, true, TranslatedWorldPosition, TranslatedWorldPosition);
 
-	return GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
+	FMaterialCacheABuffer ABuffer = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
+	return ABuffer;
 }
 
 [numthreads(64, 1, 1)]
@@ -74,9 +76,8 @@ void Main(uint3 DTid : SV_DispatchThreadID)
 	const EMaterialCacheFlag    Flags   = (EMaterialCacheFlag)GetRootConstant1();
 	const FMaterialCacheBinData BinData = GetMaterialCacheShadingData(PageIndex);
 	
-	// Tile width guaranteed to be power of two, Morton is fine
-	const uint2 PagePixelPos = MortonDecode(DTid.x);
-	
+	const uint2 PagePixelPos = GetMaterialCacheCSShadePixel(DTid, MaterialCachePass.TileParams, MaterialCachePass.TileOrderingParams);
+
 	// Shader against the current layer
 	FMaterialCacheABuffer Top = ShadeAttributes(BinData, PagePixelPos);
 	if (Top.Clipped)

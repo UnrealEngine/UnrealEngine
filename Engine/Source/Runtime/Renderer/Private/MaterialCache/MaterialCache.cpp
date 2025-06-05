@@ -34,7 +34,7 @@ static TAutoConsoleVariable CVarMaterialCacheTileWidth(
 
 static TAutoConsoleVariable CVarMaterialCacheTileBorderWidth(
 	TEXT("r.MaterialCache.TileBorderWidth"),
-	0,
+	4,
 	TEXT("Tile border width (per axis) of each tile"),
 	ECVF_ReadOnly
 );

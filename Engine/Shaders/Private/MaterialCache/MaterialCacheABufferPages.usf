@@ -3,7 +3,8 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Shared/MaterialCacheDefinitions.h"
 #include "/Engine/Private/GammaCorrectionCommon.ush"
-#include "/Engine/Private/MortonCode.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
+#include "/Engine/Public/RootConstants.ush"
 
 StructuredBuffer<FMaterialCachePageWriteData> PageWriteData;
 
@@ -15,13 +16,15 @@ Texture2DArray<float4> ABuffer0;
 Texture2DArray<float4> ABuffer1;
 Texture2DArray<float4> ABuffer2;
 
+uint4 TileParams;
+uint4 TileOrderingParams;
+
 [numthreads(64, 1, 1)]
 void WritePagesMain(uint3 DTid : SV_DispatchThreadID)
 {
 	const FMaterialCachePageWriteData Data = PageWriteData[DTid.y];
 
-	// Tile width guaranteed to be power of two, Morton is fine
-	const uint2 PagePixelPos = MortonDecode(DTid.x);
+	const uint2 PagePixelPos = GetMaterialCacheCSShadePixel(DTid, TileParams, TileOrderingParams);
 	
 	const uint3 ABufferPhysicalLocation = Data.ABufferPhysicalPosition + uint3(PagePixelPos, 0);
 	const uint2 VTPhysicalLocation      = Data.VTPhysicalPosition + PagePixelPos;

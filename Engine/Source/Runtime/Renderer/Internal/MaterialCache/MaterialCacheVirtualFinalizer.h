@@ -31,6 +31,7 @@ public:
 	void AddTile(const FMaterialCacheTileEntry& InEntry);
 
 public: /** IVirtualTextureFinalizer */
+	virtual void RenderFinalize(FRDGBuilder& GraphBuilder, ISceneRenderer* SceneRenderingContext) override;
 	virtual void Finalize(FRDGBuilder& GraphBuilder) override;
 
 protected:

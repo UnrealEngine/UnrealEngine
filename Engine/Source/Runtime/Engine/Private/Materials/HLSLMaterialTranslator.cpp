@@ -8161,6 +8161,7 @@ int32 FHLSLMaterialTranslator::SampleMaterialCache(int32 TexCoordIndexLiteral)
 {
 	int32 TexCoord = TextureCoordinate(TexCoordIndexLiteral, false, false);
 
+	// Sample each layer
 	int32 Layers[MaterialCacheMaxABuffers];
 	for (int32 i = 0; i < MaterialCacheMaxABuffers; i++)
 	{
@@ -8180,11 +8181,15 @@ int32 FHLSLMaterialTranslator::SampleMaterialCache(int32 TexCoordIndexLiteral)
 		);
 	}
 
-	int32 Attributes = AddCodeChunk(
-		MCT_MaterialAttributes,
-		TEXT("(FMaterialAttributes)0")
-	);
+	int32 Attributes = DefaultMaterialAttributes();
 
+	// Not supported elsewhere, for now
+	if (ShaderFrequency != SF_Pixel)
+	{
+		return Attributes;
+	}
+
+	// Assign all attributes
 	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float3, TEXT("GetMaterialCacheBaseColor(%s)"),          *GetParameterCode(Layers[0])), FMaterialAttributeDefinitionMap::GetID(MP_BaseColor));
 	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float, TEXT("GetMaterialCacheRoughness(%s)"),           *GetParameterCode(Layers[0])), FMaterialAttributeDefinitionMap::GetID(MP_Roughness));
 	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float3, TEXT("GetMaterialCacheWorldNormal(%s)"),        *GetParameterCode(Layers[1])), FMaterialAttributeDefinitionMap::GetID(MP_Normal));
@@ -12635,7 +12640,30 @@ int32 FHLSLMaterialTranslator::ShadingModel(EMaterialShadingModel InSelectedShad
 
 int32 FHLSLMaterialTranslator::DefaultMaterialAttributes()
 {
-	return AddInlinedCodeChunk(MCT_MaterialAttributes, TEXT("DefaultMaterialAttributes"));
+	// Zero-initialized attribute set
+	int32   Attributes    = AddCodeChunk(MCT_MaterialAttributes, TEXT("(FMaterialAttributes)0"));
+	FString AttributesStr = CoerceParameter(Attributes, MCT_MaterialAttributes);
+
+	// Default initialize attributes
+	for (FGuid AttributeGUID : FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList())
+	{
+		if (FMaterialAttributeDefinitionMap::GetValueType(AttributeGUID) == MCT_Substrate)
+		{
+			continue;
+		}
+		
+		FVector4f Default = FMaterialAttributeDefinitionMap::GetDefaultValue(AttributeGUID);
+		
+		AddCodeChunk(
+			MCT_VoidStatement, 
+			TEXT("%s.%s = float4(%f, %f, %f, %f);"),
+			 *AttributesStr,
+			 *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeGUID),
+			 Default.X, Default.Y, Default.Z, Default.W
+		 );
+	}
+
+	return Attributes;
 }
 
 int32 FHLSLMaterialTranslator::SetMaterialAttribute(int32 MaterialAttributes, int32 Value, const FGuid& AttributeID)
@@ -15892,7 +15920,7 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 	}
 
 	EMaterialValueType OutputType = GetParameterType(OutputCode);
-	if (!IsFloatNumericType(OutputType))
+	if (!IsFloatNumericType(OutputType) && OutputType != MCT_MaterialAttributes)
 	{
 		return Errorf(TEXT("Bad type %s for %s"), DescribeType(OutputType), *CustomOutputName);
 	}
@@ -15901,6 +15929,13 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 	FString Definitions;
 	FString Body;
 
+	// For now, only emit the analytic definition for the material cache
+	const bool bShouldEmitAnalyticDefinition = IsAnalyticDerivEnabled() && Material->SupportsMaterialCache();
+
+	// Analytic statements
+	FString DefinitionsAnalytic;
+	FString BodyAnalytic;
+	
 	// For now just grab the finite differences version, and use both for finite and analytic. Should fix later.
 	if ((*CurrentScopeChunks)[OutputCode].UniformExpression && !(*CurrentScopeChunks)[OutputCode].UniformExpression->IsConstant())
 	{
@@ -15909,9 +15944,21 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 	else
 	{
 		GetFixedParameterCode(OutputCode, *CurrentScopeChunks, Definitions, Body, CompiledPDV_FiniteDifferences);
+		
+		if (bShouldEmitAnalyticDefinition)
+		{
+			GetFixedParameterCode(OutputCode, *CurrentScopeChunks, DefinitionsAnalytic, BodyAnalytic, CompiledPDV_Analytic);
+		}
 	}
 
 	const FString FunctionNameBase = FString::Printf(TEXT("%s%d%s"), *FunctionName, OutputIndex, bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
+
+	const TCHAR* NonLWSTypeStr = HLSLTypeString(MakeNonLWCType(OutputType));
+	const TCHAR* LWSTypeStr    = HLSLTypeString(MakeLWCType(OutputType));
+
+	// Don't use 'inout' for Vertex parameters, to work around potential compiler bug with FXC
+	const TCHAR* ParameterQualifierStr = ShaderFrequency == SF_Vertex ? TEXT("const") : TEXT("inout");
+	const TCHAR* ShaderFrequencyStr    = ShaderFrequency == SF_Vertex ? TEXT("Vertex") : TEXT("Pixel");
 
 	// Primary function will have _LWC suffix if it returns an LWC type
 	// We also define a pre-processor symbol to indicate the custom output function is available so that
@@ -15921,8 +15968,8 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 		*OutputTypeString,
 		*FunctionNameBase,
 		IsLWCType(OutputType) ? TEXT("_LWC") : TEXT(""),
-		ShaderFrequency == SF_Vertex ? TEXT("const") : TEXT("inout"), // don't use 'inout' for Vertex parameters, to work around potential compiler bug with FXC
-		ShaderFrequency == SF_Vertex ? TEXT("Vertex") : TEXT("Pixel"),
+		ParameterQualifierStr,
+		ShaderFrequencyStr,
 		*Definitions,
 		*Body);
 	if (IsLWCType(OutputType))
@@ -15930,10 +15977,10 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 		// Add a wrapper with no suffix to return a non-LWC type
 		AddLWCFuncUsage(ELWCFunctionKind::Demote);
 		ImplementationCodeFinite += FString::Printf(TEXT("%s %s(%s FMaterial%sParameters Parameters) { return WSDemote(%s_LWC(Parameters)); }\n"),
-			HLSLTypeString(MakeNonLWCType(OutputType)),
+			NonLWSTypeStr,
 			*FunctionNameBase,
-			ShaderFrequency == SF_Vertex ? TEXT("const") : TEXT("inout"),
-			ShaderFrequency == SF_Vertex ? TEXT("Vertex") : TEXT("Pixel"),
+			ParameterQualifierStr,
+			ShaderFrequencyStr,
 			*FunctionNameBase);
 	}
 	else
@@ -15941,18 +15988,58 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 		// Add a wrapper with LWC suffix to return a LWC type
 		AddLWCFuncUsage(ELWCFunctionKind::Promote);
 		ImplementationCodeFinite += FString::Printf(TEXT("%s %s_LWC(%s FMaterial%sParameters Parameters) { return WSPromote(%s(Parameters)); }\n"),
-			HLSLTypeString(MakeLWCType(OutputType)),
+			LWSTypeStr,
 			*FunctionNameBase,
-			ShaderFrequency == SF_Vertex ? TEXT("const") : TEXT("inout"),
-			ShaderFrequency == SF_Vertex ? TEXT("Vertex") : TEXT("Pixel"),
+			ParameterQualifierStr,
+			ShaderFrequencyStr,
 			*FunctionNameBase);
 	}
 
 	DerivativeVariations[CompiledPDV_FiniteDifferences].CustomOutputImplementations.Add(ImplementationCodeFinite);
 
-	// FIXEM: for now just skipping these, as they create invalid code.
-	//FString ImplementationCodeAnalytic = FString::Printf(TEXT("%s %s%d_Analytic(FMaterial%sParameters Parameters)\n{\n%s return %s;\n}\n"), *OutputTypeString, *Custom->GetFunctionName(), OutputIndex, ShaderFrequency == SF_Vertex ? TEXT("Vertex") : TEXT("Pixel"), *Definitions, *Body);
-	//DerivativeVariations[CompiledPDV_Analytic].CustomOutputImplementations.Add(ImplementationCodeAnalytic);
+	if (bShouldEmitAnalyticDefinition)
+	{
+		// Partial-derivative/dual helpers
+		static const TCHAR* Header = TEXT("#define DERIV_BASE_VALUE(_X) _X.Value\n");
+		static const TCHAR* Footer = TEXT("#undef  DERIV_BASE_VALUE(_X)\n#define DERIV_BASE_VALUE(_X) _X\n");
+		
+		FString ImplementationCodeAnalytic = FString::Printf(
+			TEXT("%s%s %s%d_Analytic(%s FMaterial%sParameters Parameters)\n{\n%s return %s;\n}\n%s"),
+			Header,
+			*OutputTypeString, *FunctionName,
+			OutputIndex,
+			ParameterQualifierStr,
+			ShaderFrequencyStr,
+			*DefinitionsAnalytic, *BodyAnalytic,
+			Footer
+		);
+
+		// LWC handling
+		if (IsLWCType(OutputType))
+		{
+			// Add a wrapper with no suffix to return a non-LWC type
+			AddLWCFuncUsage(ELWCFunctionKind::Demote);
+			ImplementationCodeAnalytic += FString::Printf(TEXT("%s %s_Analytic(%s FMaterial%sParameters Parameters) { return WSDemote(%s_LWC_Analytic(Parameters)); }\n"),
+				NonLWSTypeStr, *FunctionNameBase,
+				ParameterQualifierStr,
+				ShaderFrequencyStr,
+				*FunctionNameBase
+			);
+		}
+		else
+		{
+			// Add a wrapper with LWC suffix to return a LWC type
+			AddLWCFuncUsage(ELWCFunctionKind::Promote);
+			ImplementationCodeAnalytic += FString::Printf(TEXT("%s %s_LWC_Analytic(%s FMaterial%sParameters Parameters) { return WSPromote(%s_Analytic(Parameters)); }\n"),
+				LWSTypeStr, *FunctionNameBase,
+				ParameterQualifierStr,
+				ShaderFrequencyStr,
+				*FunctionNameBase
+			);
+		}
+		
+		DerivativeVariations[CompiledPDV_Analytic].CustomOutputImplementations.Add(ImplementationCodeAnalytic);
+	}
 
 	// return value is not used
 	return INDEX_NONE;

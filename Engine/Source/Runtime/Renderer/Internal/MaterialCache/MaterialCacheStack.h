@@ -8,8 +8,8 @@ class FMaterialRenderProxy;
 
 struct FMaterialCacheStackEntry
 {
-	/** The material to be rendered on top of the proxy */
-	const FMaterialRenderProxy* Material = nullptr;
+	/** The material to be rendered on top of the proxy, one entry per section */
+	TArray<const FMaterialRenderProxy*, TInlineAllocator<4u>> SectionMaterials;
 };
 
 struct FMaterialCacheStack

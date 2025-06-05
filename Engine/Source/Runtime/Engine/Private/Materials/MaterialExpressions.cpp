@@ -20221,64 +20221,63 @@ UMaterialExpressionMaterialCache::UMaterialExpressionMaterialCache(const FObject
 #if WITH_EDITOR
 	bShowOutputNameOnPin = true;
 	bShowMaskColorsOnPin = false;
-	
+
+	// Reset the output mask for attribute connection
 	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("BaseColor"), 1, 1, 1, 1, 0));
-	Outputs.Add(FExpressionOutput(TEXT("Roughness"), 1, 1, 0, 0, 0));
-	Outputs.Add(FExpressionOutput(TEXT("Normal"), 1, 1, 1, 1, 0));
-	Outputs.Add(FExpressionOutput(TEXT("Specular"), 1, 1, 0, 0, 0));
-	Outputs.Add(FExpressionOutput(TEXT("Opacity"), 1, 1, 0, 0, 0));
-	Outputs.Add(FExpressionOutput(TEXT("Metallic"), 1, 1, 0, 0, 0));
-	//Outputs.Add(FExpressionOutput(TEXT("WorldPositionOffset"), 1, 1, 1, 1, 0));
+	Outputs.Add(FExpressionOutput(TEXT(""), 0, 0, 0, 0, 0));
 #endif // WITH_EDITOR
 }
 
 #if WITH_EDITOR
 int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	// If we're compiling the custom output, we emit the uv and output
-	// TODO: Remove the UV in/output and add support for attribute inputs
+	// TODO[MP]: Validate the sub-graph against the supported expression set
+	// It's fine if the output is used as is, but the input should be strictly validated.
+
+	// If we're compiling the output's graph, emit the input attributes
 	if (Compiler->GetTopCustomOutput() == this)
 	{
-		int32 ValueIndex;
-		if (Value.GetTracedInput().Expression)
+		if (!Attributes.GetTracedInput().Expression)
 		{
-			ValueIndex = Value.Compile(Compiler);
+			return Compiler->Errorf(TEXT("Missing input attributes"));
 		}
-		else
-		{
-			ValueIndex = Compiler->Constant4(0, 0, 0, 0);
-		}
-		
-		// Evaluate the UV, default to the base texture coordinate if not supplied
-		int32 MaterialUV;
-		if (UV.GetTracedInput().Expression)
-		{
-			MaterialUV = UV.Compile(Compiler);
-		}
-		else
-		{
-			MaterialUV = Compiler->TextureCoordinate(0, false, false);
-		}
-		
-		(void) Compiler->CustomOutput(this, 1, MaterialUV);
-		return Compiler->CustomOutput(this, 0, ValueIndex, EMaterialCustomOutputFlags::AllowAttributeConnection);
-	}
-	
-	int32 Attributes = Compiler->SampleMaterialCache(0);
 
-	switch (OutputIndex)
+		// Compile the full input tree, not per-attribute sub-graphs
+		Compiler->PushMaterialAttribute(FMaterialAttributeDefinitionMap::GetID(MP_MaterialAttributes));
+		int32 AttributeIndex = Attributes.Compile(Compiler);
+		Compiler->PopMaterialAttribute();
+
+		return Compiler->CustomOutput(this, 0, AttributeIndex, EMaterialCustomOutputFlags::AllowAttributeConnection);
+	}
+
+	// We're compiling sub-graphs now, get the current attribute
+	const FGuid AttributeID = Compiler->GetMaterialAttribute();
+
+	// Supported attribute?
+	EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeID);
+	switch (Property)
 	{
-		case 0: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_BaseColor));
-		case 1: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_Roughness));
-		case 2: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_Normal));
-		case 3: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_Specular));
-		case 4: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_Opacity));
-		case 5: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_Metallic));
-		//case 6: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_WorldPositionOffset));
+	default:
+		// Not supported, default it
+		return FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, AttributeID);
+	case MP_BaseColor:
+	case MP_Roughness:
+	case MP_Normal:
+	case MP_Specular:
+	case MP_Metallic:
+	case MP_Opacity:
+		break;
 	}
 
-	return INDEX_NONE;
+	// Otherwise, same the cached attributes
+	int32 AttributeIndex = Compiler->SampleMaterialCache(0);
+	if (!AttributeID.IsValid())
+	{
+		return AttributeIndex;
+	}
+
+	// Get the specific attribute
+	return Compiler->GetMaterialCacheAttribute(AttributeIndex, Compiler->GetMaterialAttribute());
 }
 
 void UMaterialExpressionMaterialCache::GetCaption(TArray<FString>& OutCaptions) const
@@ -20293,8 +20292,58 @@ void UMaterialExpressionMaterialCache::GetExpressionToolTip(TArray<FString>& Out
 
 EShaderFrequency UMaterialExpressionMaterialCache::GetShaderFrequency(uint32 OutputIndex)
 {
-	// UV is always compiled as vertex, Nanite barycentric reconstruction works with VS attributes
-	return OutputIndex ? SF_Vertex : SF_Pixel;
+	return SF_Pixel;
+}
+
+EMaterialValueType UMaterialExpressionMaterialCache::GetInputValueType(int32 InputIndex)
+{
+	return MCT_MaterialAttributes;
+}
+
+EMaterialValueType UMaterialExpressionMaterialCache::GetOutputValueType(int32 OutputIndex)
+{
+	return MCT_MaterialAttributes;
+}
+
+FExpressionInput* UMaterialExpressionMaterialCache::GetInput(int32 InputIndex)
+{
+	if (InputIndex == 0)
+	{
+		return &Attributes;
+	}
+
+	return nullptr;
+}
+
+bool UMaterialExpressionMaterialCache::IsInputConnectionRequired(int32 InputIndex) const
+{
+	return true;
+}
+
+bool UMaterialExpressionMaterialCache::IsResultMaterialAttributes(int32 OutputIndex)
+{
+	return true;
+}
+
+FName UMaterialExpressionMaterialCache::GetInputName(int32 InputIndex) const
+{
+	static FName Name = TEXT("Attributes");
+	return Name;
+}
+
+uint32 UMaterialExpressionMaterialCache::GetInputType(int32 InputIndex)
+{
+	return MCT_MaterialAttributes;
+}
+
+int32 UMaterialExpressionMaterialCache::GetMaxOutputs() const
+{
+	return 1u;
+}
+
+int32 UMaterialExpressionMaterialCache::GetNumOutputs() const
+{
+	return 1u;
 }
 #endif // WITH_EDITOR
 
