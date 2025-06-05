@@ -130,6 +130,12 @@ static TAutoConsoleVariable<int32> CVarRayTracingSkeletalMeshLODBias(
 	TEXT("Final LOD level to use in ray tracing is the sum of this global bias and the bias set on each skeletal mesh asset."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMemoryForSkeletalMeshAssetCompile(
+	TEXT("Memory.MemoryForSkeletalMeshAssetCompile"),
+	1024 * 4, // 4GiB
+	TEXT("Memory in MiB set aside for a SkeletalMeshAsset compile job\n"),
+	ECVF_Default);
+
 const TCHAR* GSkeletalMeshMinLodQualityLevelCVarName = TEXT("r.SkeletalMesh.MinLodQualityLevel");
 const TCHAR* GSkeletalMeshMinLodQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");
 int32 GSkeletalMeshMinLodQualityLevel = -1;
@@ -2244,8 +2250,11 @@ FEvent* USkeletalMesh::LockPropertiesUntil()
 	FQueuedThreadPool* SkeletalMeshThreadPool = FSkinnedAssetCompilingManager::Get().GetThreadPool();
 	EQueuedWorkPriority BasePriority = FSkinnedAssetCompilingManager::Get().GetBasePriority(this);
 	check(AsyncTask == nullptr);
+
+	int64 RequiredMemory = 1024 * 1024 * CVarMemoryForSkeletalMeshAssetCompile.GetValueOnAnyThread();
+
 	AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
-	AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait);
+	AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkeletalMeshAsset"));
 	FSkinnedAssetCompilingManager::Get().AddSkinnedAssets({ this });
 	return Event;
 }

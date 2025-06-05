@@ -36,6 +36,12 @@ static FAutoConsoleVariableRef CVarAnimSkinnedAssetISPCEnabled(TEXT("a.SkinnedAs
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkinnedAsset, Log, All);
 
+static TAutoConsoleVariable<int32> CVarMemoryForSkinnedAssetCompile (
+	TEXT("Memory.MemoryForSkinnedAssetCompile"),
+	1024 * 4, // 4GiB
+	TEXT("Memory in MiB set aside for a SkinnedAsset compile job\n"),
+	ECVF_Default);
+
 #if WITH_EDITORONLY_DATA
 static void AccumulateUVDensities(float* OutWeightedUVDensities, float* OutWeights, const FSkeletalMeshLODRenderData& LODData, const FSkelMeshRenderSection& Section)
 {
@@ -134,7 +140,7 @@ void USkinnedAsset::PostLoad()
 		EQueuedWorkPriority BasePriority = FSkinnedAssetCompilingManager::Get().GetBasePriority(this);
 
 		AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
-		int64 RequiredMemory = -1; // @todo RequiredMemory
+		int64 RequiredMemory = 1024 * 1024 * CVarMemoryForSkinnedAssetCompile.GetValueOnAnyThread();
 		AsyncTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkinnedAsset"));
 		FSkinnedAssetCompilingManager::Get().AddSkinnedAssets({ this });
 	}

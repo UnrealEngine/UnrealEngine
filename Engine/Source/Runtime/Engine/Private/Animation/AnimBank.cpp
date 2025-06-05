@@ -46,6 +46,12 @@ CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 DEFINE_LOG_CATEGORY(LogAnimBank);
 
+static TAutoConsoleVariable<int32> CVarMemoryForAnimBankAssetCompile(
+	TEXT("Memory.MemoryForAnimBankAssetCompile"),
+	512,
+	TEXT("Memory in MiB set aside for a AnimBank asset compile job\n"),
+	ECVF_Default);
+
 #if WITH_EDITOR
 
 UAnimBank::FOnDependenciesChanged UAnimBank::OnDependenciesChanged;
@@ -370,7 +376,7 @@ void FAnimBankBuildAsyncCacheTask::BeginCache(const FIoHash& InKeyHash)
 		FQueuedThreadPool* ThreadPool = FAnimBankCompilingManager::Get().GetThreadPool();
 		EQueuedWorkPriority BasePriority = FAnimBankCompilingManager::Get().GetBasePriority(Bank);
 
-		int64 RequiredMemory = -1; // @todo RequiredMemory - possibly follow FAnimationSequenceAsyncCacheTask::GetRequiredMemoryEstimate()
+		int64 RequiredMemory = 1024 * 1024 * CVarMemoryForAnimBankAssetCompile.GetValueOnAnyThread();
 
 		check(BuildTask == nullptr);
 		BuildTask = MakeUnique<FAnimBankAsyncBuildTask>(this, InKeyHash);

@@ -37,6 +37,12 @@ LLM_DECLARE_TAG(Groom);
 static int32 GHairStrandsDelayBindingDataRelease = 1;
 static FAutoConsoleVariableRef CVarHairStrandsDelayBindingDataRelease(TEXT("r.HairStrands.Binding.DelayBindingDataRelease"), GHairStrandsDelayBindingDataRelease, TEXT("Delay groom binding data release (Experimental)"));
 
+static TAutoConsoleVariable<int32> CVarMemoryForGroomBindingAssetCompile(
+	TEXT("Memory.MemoryForGroomBindingAssetCompile"),
+	512,
+	TEXT("Memory in MiB set aside for a GroomBindingAsset compile job\n"),
+	ECVF_Default);
+
 /////////////////////////////////////////////////////////////////////////////////////////
 
 bool IsHairStrandsDDCLogEnable();
@@ -1106,8 +1112,11 @@ void UGroomBindingAsset::BeginCacheDerivedDatas(
 		FQueuedThreadPool* ThreadPool = FGroomBindingCompilingManager::Get().GetThreadPool();
 		EQueuedWorkPriority BasePriority = FGroomBindingCompilingManager::Get().GetBasePriority(this);
 		check(AsyncTask == nullptr);
+
+		int64 RequiredMemory = 1024 * 1024 * CVarMemoryForGroomBindingAssetCompile.GetValueOnAnyThread();
+
 		AsyncTask = MakeUnique<FGroomBindingAsyncBuildTask>(this, MoveTemp(Context));
-		AsyncTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait);
+		AsyncTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("GroomBindingAsset"));
 		FGroomBindingCompilingManager::Get().AddGroomBindings({ this });
 	}
 	else

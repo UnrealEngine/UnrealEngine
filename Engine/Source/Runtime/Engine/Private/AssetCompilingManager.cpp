@@ -355,10 +355,6 @@ public:
 		int64 RequiredMemory = InQueuedWork->GetRequiredMemory();
 		const TCHAR * DebugName = InQueuedWork->GetDebugName();
 		
-		//these conditions should in fact both be true :
-		//check( DebugName != nullptr );
-		//check( RequiredMemory != 0 );
-
 		if ( DebugName == nullptr )
 		{
 			DebugName = TEXT("No DebugName");
@@ -367,8 +363,7 @@ public:
 		if ( RequiredMemory < 0 )
 		{
 			// log the types that are failing to set required memory
-			// @todo RequiredMemory : make this a Warning when possible
-			UE_LOG(LogAsyncCompilation, Verbose, TEXT("AddQueuedWork [%s] RequiredMemory unknown; fix me!"),DebugName);
+			UE_LOG(LogAsyncCompilation, Warning, TEXT("AddQueuedWork [%s] did not supply a RequiredMemory estimate. This is a bug, all asset types should provide an estimate. When no estimate is provided asset compilation is slowed as the queue has to operate very conservatively."),DebugName);
 		}
 		else
 		{
