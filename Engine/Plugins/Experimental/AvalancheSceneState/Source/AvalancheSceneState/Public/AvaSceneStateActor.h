@@ -40,6 +40,7 @@ protected:
 
 	void OnSceneStateRecompiled(UBlueprint* InCompiledBlueprint);
 
+	void OnWorldRenamed(UWorld* InNewWorld);
 	void OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
 #endif
 

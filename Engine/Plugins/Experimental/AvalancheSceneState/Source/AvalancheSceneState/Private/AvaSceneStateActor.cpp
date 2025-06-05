@@ -15,6 +15,7 @@ AAvaSceneStateActor::AAvaSceneStateActor(const FObjectInitializer& InObjectIniti
 {
 #if WITH_EDITOR
 	FWorldDelegates::OnWorldCleanup.AddUObject(this, &AAvaSceneStateActor::OnWorldCleanup);
+	FWorldDelegates::OnPostWorldRename.AddUObject(this, &AAvaSceneStateActor::OnWorldRenamed);
 #endif
 }
 
@@ -50,6 +51,7 @@ void AAvaSceneStateActor::BeginDestroy()
 {
 	Super::BeginDestroy();
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+	FWorldDelegates::OnPostWorldRename.RemoveAll(this);
 }
 
 void AAvaSceneStateActor::UpdateSceneStateClass()
@@ -83,6 +85,16 @@ void AAvaSceneStateActor::OnSceneStateRecompiled(UBlueprint* InCompiledBlueprint
 {
 	ensure(InCompiledBlueprint == SceneStateBlueprint);
 	UpdateSceneStateClass();
+}
+
+void AAvaSceneStateActor::OnWorldRenamed(UWorld* InNewWorld)
+{
+	// Rename Blueprints to the same Outer/Name so that the latest information is propagated to renaming the generated class
+	// Not doing this can result in the generated class properties to be bound to the old name
+	if (SceneStateBlueprint)
+	{
+		SceneStateBlueprint->Rename(*SceneStateBlueprint->GetName(), SceneStateBlueprint->GetOuter(), REN_DontCreateRedirectors);
+	}
 }
 
 void AAvaSceneStateActor::OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources)
