@@ -284,16 +284,13 @@ FbxNode* FFbxExporter::CreateMesh(const USkeletalMesh* SkelMesh, const TCHAR* Me
 					// Replicate the base mesh in the shape control points to set up the data.
 					for (int32 VertIndex = 0; VertIndex < VertexCount; ++VertIndex)
 					{
-						FVector Position = (FVector)Vertices[VertIndex].Position;
+						FVector Position = static_cast<FVector>(Vertices[VertIndex].Position);
 						ShapeControlPoints[VertIndex] = Converter.ConvertToFbxPos(Position);
 					}
 				
-					int32 NumberOfDeltas = 0;
-					const FMorphTargetDelta* MorphTargetDeltas = MorphTarget->GetMorphTargetDelta(LODIndex, NumberOfDeltas);
-					for (int32 MorphTargetDeltaIndex = 0; MorphTargetDeltaIndex < NumberOfDeltas; ++MorphTargetDeltaIndex)
+					for (const FMorphTargetDelta& CurrentDelta: MorphTarget->GetMorphTargetDeltas(LODIndex))
 					{
 						// Apply the morph target deltas to the control points.
-						const FMorphTargetDelta& CurrentDelta = MorphTargetDeltas[MorphTargetDeltaIndex];
 						uint32 RemappedSourceIndex = CurrentDelta.SourceIdx;
 
 						if (VertexIndexOffsetPairArray.Num() > 1)

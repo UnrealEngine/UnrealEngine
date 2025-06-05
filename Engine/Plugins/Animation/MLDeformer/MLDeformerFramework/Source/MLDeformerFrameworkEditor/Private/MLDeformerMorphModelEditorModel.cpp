@@ -219,15 +219,13 @@ namespace UE::MLDeformer
 			const float MaxWeight = !MinMaxMorphWeights.IsEmpty() ? FMath::Max(FMath::Abs(MinMaxMorphWeights[MorphIndex].Min), FMath::Abs(MinMaxMorphWeights[MorphIndex].Min)) : 1.0f;
 
 			// Get the array of deltas.
-			int32 NumDeltas = 0;
-			const FMorphTargetDelta* Deltas = MorphTarget->GetMorphTargetDelta(LOD, NumDeltas);
+			TConstArrayView<FMorphTargetDelta> Deltas = MorphTarget->GetMorphTargetDeltas(LOD);
 
 			// Build the array of position delta lengths.
-			DeltaLengths.Reset();
-			DeltaLengths.SetNumUninitialized(NumDeltas);
-			for (int32 DeltaIndex = 0; DeltaIndex < NumDeltas; ++DeltaIndex)
+			DeltaLengths.Reset(Deltas.Num());
+			for (const FMorphTargetDelta& VertexDelta: Deltas)
 			{
-				DeltaLengths[DeltaIndex] = Deltas[DeltaIndex].PositionDelta.Length() * MaxWeight;
+				DeltaLengths.Add(VertexDelta.PositionDelta.Length() * MaxWeight);
 			}
 
 			// Now calculate the standard deviation of those lengths.

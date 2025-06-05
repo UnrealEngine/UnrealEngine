@@ -643,5 +643,8 @@ FORTNITE_MAIN_VERSION(PerParticleFlagToAllowPartialIslandSleepInConnectedIsland,
 // Material Function Blend Deserialize Top/Bottom input nodes with clearer enum marker.
 FORTNITE_MAIN_VERSION(MaterialFunctionBlendTopBottomInputEnum, 210)
 
+// Cooked CPU-side morph target points are now stored internally in the same compressed format as the GPU morph data. 
+FORTNITE_MAIN_VERSION(MorphTargetCookedCPUDataCompressed, 211)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

@@ -561,12 +561,9 @@ struct FMorphTargetInfo
 	/** The index into the morph weight list */
 	int32						WeightIndex = INDEX_NONE;
 	
-	/** Index of next delta to try applying. This prevents us looking at every delta for every vertex. */
-	int32						NextDeltaIndex = INDEX_NONE;
-	/** Array of deltas to apply to mesh, sorted based on the index of the base mesh vert that they affect. */
-	const FMorphTargetDelta*	Deltas = nullptr;
-	/** How many deltas are in array */
-	int32						NumDeltas = 0;
+	/** An iterator into the list of morph target deltas, depending on build, this can either be the raw
+	 *  vertex deltas or the compressed ones, generated at cook time. */
+	FMorphTargetDeltaIterator	VertexDeltaIterator;
 };
 
 /**
@@ -594,8 +591,7 @@ static uint32 InitEvalInfos(const FMorphTargetWeightMap& InActiveMorphTargets, c
 		{
 			// start at the first vertex since they affect base mesh verts in ascending order
 			NewInfo.WeightIndex = WeightIndex;
-			NewInfo.NextDeltaIndex = 0;
-			NewInfo.Deltas = MorphTarget->GetMorphTargetDelta(LODIndex, NewInfo.NumDeltas);
+			NewInfo.VertexDeltaIterator = MorphTarget->GetDeltaIteratorForLOD(LODIndex);
 
 			NumValidMorphTargets++;
 		}
@@ -658,16 +654,11 @@ FORCEINLINE void UpdateMorphedVertex( VertexType& MorphedVertex, const VertexTyp
 	for( int32 MorphIdx=0; MorphIdx < EvalInfos.Num(); MorphIdx++ )
 	{
 		FMorphTargetInfo& Info = EvalInfos[MorphIdx];
-
-		// if the next delta to use matches the current vertex, apply it
-		if( Info.NextDeltaIndex != INDEX_NONE &&
-			Info.NextDeltaIndex < Info.NumDeltas &&
-			Info.Deltas[Info.NextDeltaIndex].SourceIdx == CurBaseVertIdx )
+		
+		if (!Info.VertexDeltaIterator.AtEnd() && Info.VertexDeltaIterator->SourceIdx == CurBaseVertIdx)
 		{
-			ApplyMorphBlend( MorphedVertex, Info.Deltas[Info.NextDeltaIndex], MorphWeights[Info.WeightIndex] );
-
-			// Update 'next delta to use'
-			Info.NextDeltaIndex += 1;
+			ApplyMorphBlend(MorphedVertex, *Info.VertexDeltaIterator, MorphWeights[MorphIdx]);
+			++Info.VertexDeltaIterator;
 		}
 	}
 
@@ -1145,13 +1136,11 @@ static void CalculateMorphTargetWeights(FFinalSkinVertex* DestVertex, FSkeletalM
 		ClearVert->TextureCoordinates[0].Y = 0.0f;
 	}
 
-	for (const UMorphTarget* Morphtarget : InMorphTargetOfInterest)
+	for (const UMorphTarget* MorphTarget : InMorphTargetOfInterest)
 	{
-		int32 NumDeltas;
-		const FMorphTargetDelta* MTLODVertices = Morphtarget->GetMorphTargetDelta(LODIndex, NumDeltas);
-		for (int32 MorphVertexIndex = 0; MorphVertexIndex < NumDeltas; ++MorphVertexIndex)
+		for (FMorphTargetDeltaIterator DeltaIt = MorphTarget->GetDeltaIteratorForLOD(LODIndex); !DeltaIt.AtEnd(); ++DeltaIt)
 		{
-			FFinalSkinVertex* SetVert = DestVertex + MTLODVertices[MorphVertexIndex].SourceIdx;
+			FFinalSkinVertex* SetVert = DestVertex + DeltaIt->SourceIdx;
 			SetVert->TextureCoordinates[0].X += 1.0f;
 			SetVert->TextureCoordinates[0].Y += 1.0f;
 		}

@@ -1723,21 +1723,12 @@ void FLODUtilities::SimplifySkeletalMeshLOD(
 			SkeletalMeshResource->InlineReductionCacheDatas[DesiredLOD].SetCacheGeometryInfo(SrcModel);
 
 			InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.Empty(SkeletalMesh->GetMorphTargets().Num());
-			for (UMorphTarget* MorphTarget : SkeletalMesh->GetMorphTargets())
+			for (const UMorphTarget* MorphTarget : SkeletalMesh->GetMorphTargets())
 			{
-				if (!MorphTarget->HasDataForLOD(DesiredLOD))
-				{
-					continue;
-				}
+				// Iterate each original morph target source index to fill the NewMorphTargetDeltas array with the TargetMatchData.
+				// If there's no morph data for the LOD, the returned array view is empty, and so nothing happens.
 				TArray<FMorphTargetDelta>& MorphDeltasArray = InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.FindOrAdd(MorphTarget->GetFullName());
-				const FMorphTargetLODModel& BaseMorphModel = MorphTarget->GetMorphLODModels()[DesiredLOD];
-				//Iterate each original morph target source index to fill the NewMorphTargetDeltas array with the TargetMatchData.
-				int32 NumDeltas = 0;
-				const FMorphTargetDelta* BaseDeltaArray = MorphTarget->GetMorphTargetDelta(DesiredLOD, NumDeltas);
-				for (int32 DeltaIndex = 0; DeltaIndex < NumDeltas; DeltaIndex++)
-				{
-					MorphDeltasArray.Add(BaseDeltaArray[DeltaIndex]);
-				}
+				MorphDeltasArray.Append(MorphTarget->GetMorphTargetDeltas(DesiredLOD));
 			}
 
 			// Copy the original SkeletalMesh LODModel

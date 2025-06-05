@@ -1,17 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	MorphTools.cpp: Morph target creation helper classes.
-=============================================================================*/ 
+#include "Animation/MorphTarget.h"
 
 #include "Engine/SkeletalMesh.h"
-#include "EngineLogs.h"
-#include "Rendering/SkeletalMeshLODModel.h"
+#include "EngineUtils.h"
 #include "Algo/AnyOf.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "UObject/EditorObjectVersion.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "Serialization/MemoryArchive.h"
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
+
+//////////////////////////////////////////////////////////////////////////
 
 FArchive& operator<<(FArchive& Ar, FMorphTargetLODModel& M)
 {
@@ -34,10 +33,11 @@ FArchive& operator<<(FArchive& Ar, FMorphTargetLODModel& M)
 		else
 		{
 			bool bVerticesAreStrippedForCookedBuilds = false;
+
 			if (Ar.IsPersistent() && (Ar.CustomVer(FUE5SpecialProjectStreamObjectVersion::GUID) >= FUE5SpecialProjectStreamObjectVersion::StripMorphTargetSourceDataForCookedBuilds))
 			{
-				// Strip source morph data for cooked build if targets don't include mobile. Mobile uses CPU morphing which needs the source morph data.
-				bVerticesAreStrippedForCookedBuilds = Ar.IsCooking() && (!Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MobileRendering));
+				// Strip raw vertex data for cooked builds, but only if we're cooking to disk. 
+				bVerticesAreStrippedForCookedBuilds = Ar.IsCooking();
 				Ar << bVerticesAreStrippedForCookedBuilds;
 			}
 
@@ -88,18 +88,245 @@ FArchive& operator<<(FArchive& Ar, FMorphTargetLODModel& M)
 	return Ar;
 }
 
-/** compare based on base mesh source vertex indices */
-struct FCompareMorphTargetDeltas
-{
-	FORCEINLINE bool operator()( const FMorphTargetDelta& A, const FMorphTargetDelta& B ) const
-	{
-		return ((int32)A.SourceIdx - (int32)B.SourceIdx) < 0 ? true : false;
-	}
-};
 
+//////////////////////////////////////////////////////////////////////////
+
+
+UMorphTarget::UMorphTarget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+
+void UMorphTarget::Serialize( FArchive& Ar )
+{
+	LLM_SCOPE(ELLMTag::Animation);
+	
+	Super::Serialize( Ar );
+	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	FStripDataFlags StripFlags( Ar );
+	if( StripFlags.IsAudioVisualDataStripped() )
+	{
+		return;
+	}
+
+	bool bCooked = Ar.IsCooking() && Ar.IsPersistent();
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MorphTargetCookedCPUDataCompressed)
+	{
+		bCooked = false;
+	}
+	else
+	{
+		Ar << bCooked;
+	}
+	
+	// We always store the morph models (save for the raw vertex data when cooking).  
+	Ar << MorphLODModels;
+	
+	if (bCooked)
+	{
+		// Only platforms that support ES31 rendering need compressed vertex data on the CPU side. Non-ES31 platforms operate on compressed GPU
+		// data which is cooked out elsewhere.
+		bool bStoreCompressedVertices = false;
+		
+#if WITH_EDITOR
+		bStoreCompressedVertices = Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MobileRendering);
+#endif
+
+		Ar << bStoreCompressedVertices;
+		
+		if (bStoreCompressedVertices)
+		{
+#if WITH_EDITOR
+			if (Ar.IsCooking() && Ar.IsPersistent())
+			{
+				int32 NumLODs = MorphLODModels.Num();
+
+				static const FSkeletalMeshLODInfo DefaultLODInfo{};
+				
+				float TangentPrecision = UE::MorphTargetVertexCodec::ComputeTangentPrecision();
+
+				// BaseSkelMesh is technically redundant, since it should just be the outer. To play it safe, we always use it first
+				// and just default to the outer when it is null (which can happen).
+				USkeletalMesh* SkeletalMesh = BaseSkelMesh;
+				if (!SkeletalMesh)
+				{
+					SkeletalMesh = Cast<USkeletalMesh>(GetOuter());
+				}
+
+				Ar << NumLODs;
+
+				for (int32 LODIndex = 0; LODIndex < NumLODs; LODIndex++)
+				{
+					const FMorphTargetLODModel& LODModel = MorphLODModels[LODIndex];
+					
+					TArray<UE::MorphTargetVertexCodec::FDeltaBatchHeader> PackedDeltaHeaders;
+					TArray<uint32> PackedDeltaData;
+					float PositionPrecision = UE::MorphTargetVertexCodec::ComputePositionPrecision(
+						SkeletalMesh ? SkeletalMesh->GetLODInfo(LODIndex)->MorphTargetPositionErrorTolerance : DefaultLODInfo.MorphTargetPositionErrorTolerance);
+
+					UE::MorphTargetVertexCodec::Encode(LODModel.Vertices, nullptr,
+						PositionPrecision, TangentPrecision, PackedDeltaHeaders, PackedDeltaData);
+
+					Ar << PackedDeltaHeaders;
+					Ar << PackedDeltaData;
+					Ar << PositionPrecision;
+					Ar << TangentPrecision;
+				}
+			}
+			else
+#endif
+			{
+				int32 NumLODs = 0;
+				Ar << NumLODs;
+
+#if !WITH_EDITOR
+				CompressedLODModels.Reset(NumLODs);
+#endif
+			
+				for (int32 LODIndex = 0; LODIndex < NumLODs; LODIndex++)
+				{
+					TArray<UE::MorphTargetVertexCodec::FDeltaBatchHeader> PackedDeltaHeaders;
+					TArray<uint32> PackedDeltaData;
+					float PositionPrecision = 0.0f;
+					float TangentPrecision = 0.0f;
+
+					Ar << PackedDeltaHeaders;
+					Ar << PackedDeltaData;
+					Ar << PositionPrecision;
+					Ar << TangentPrecision;
+
+#if WITH_EDITOR
+					FMorphTargetLODModel& MorphModel = MorphLODModels[LODIndex];
+					// Unpack the compressed data into the raw vertex data arrays.
+					UE::MorphTargetVertexCodec::Decode(PackedDeltaHeaders, PackedDeltaData, PositionPrecision, TangentPrecision, MorphModel.Vertices);
+#else
+					FMorphTargetCompressedLODModel& CompressedModel = CompressedLODModels.AddDefaulted_GetRef();
+					CompressedModel.PackedDeltaHeaders = MoveTemp(PackedDeltaHeaders);
+					CompressedModel.PackedDeltaData = MoveTemp(PackedDeltaData);
+					CompressedModel.PositionPrecision = PositionPrecision;
+					CompressedModel.TangentPrecision = TangentPrecision;
+#endif
+				}
+			}
+		}
+	}
+}
+
+#if WITH_EDITORONLY_DATA
+void UMorphTarget::DeclareCustomVersions(FArchive& Ar, const UClass* SpecificSubclass)
+{
+	Super::DeclareCustomVersions(Ar, SpecificSubclass);
+	FMorphTargetLODModel MorphLODModel;
+	Ar << MorphLODModel;
+}
+#endif
+
+namespace
+{
+	void SerializeMorphLODModels(FMemoryArchive& Ar, TArray<FMorphTargetLODModel>& MorphLODModels)
+	{
+		int32 MorphLODModelNumber = 0;
+		if (Ar.IsLoading())
+		{
+			Ar << MorphLODModelNumber;
+			MorphLODModels.Empty(MorphLODModelNumber);
+			MorphLODModels.AddDefaulted(MorphLODModelNumber);
+		}
+		else
+		{
+			MorphLODModelNumber = MorphLODModels.Num();
+			Ar << MorphLODModelNumber;
+		}
+
+		for (int32 MorphIndex = 0; MorphIndex < MorphLODModelNumber; ++MorphIndex)
+		{
+			Ar << MorphLODModels[MorphIndex];
+		}
+	}
+}
+
+void UMorphTarget::SerializeMemoryArchive(FMemoryArchive & Ar)
+{
+	FName MorphTargetName = GetFName();
+	Ar << MorphTargetName;
+	SerializeMorphLODModels(Ar, MorphLODModels);
+}
+
+#if WITH_EDITOR
+void FFinishBuildMorphTargetData::LoadFromMemoryArchive(FMemoryArchive & Ar)
+{
+	check(Ar.IsLoading());
+	
+	if (!ensureMsgf(!bApplyMorphTargetsData, TEXT("Error in FFinishBuildMorphTargetData::LoadFromMemoryArchive. The compilation context morph targets data was already set.")))
+	{
+		MorphLODModelsPerTargetName.Empty();
+		bApplyMorphTargetsData = false;
+	}
+	bApplyMorphTargetsData = true;
+	
+	int32 MorphTargetNumber = 0;
+	Ar << MorphTargetNumber;
+	MorphLODModelsPerTargetName.Reserve(MorphTargetNumber);
+	for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargetNumber; ++MorphTargetIndex)
+	{
+		FName MorphTargetName = NAME_None;
+		Ar << MorphTargetName;
+		TArray<FMorphTargetLODModel>&MorphLODModels = MorphLODModelsPerTargetName.FindOrAdd(MorphTargetName);
+		SerializeMorphLODModels(Ar, MorphLODModels);
+	}
+}
+#endif
+
+void UMorphTarget::PostLoad()
+{
+	Super::PostLoad();
+	
+#if WITH_EDITOR
+	if (GetLinkerCustomVersion(FEditorObjectVersion::GUID) < FEditorObjectVersion::AddedMorphTargetSectionIndices &&
+		BaseSkelMesh)
+	{
+		const int32 MaxLOD = FMath::Min(BaseSkelMesh->GetImportedModel()->LODModels.Num(), MorphLODModels.Num());
+		for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+		{
+			FMorphTargetLODModel& MorphLODModel = MorphLODModels[LODIndex];
+			MorphLODModel.SectionIndices.Empty();
+			const FSkeletalMeshLODModel& LODModel = BaseSkelMesh->GetImportedModel()->LODModels[LODIndex];
+			TArray<int32> BaseIndexes;
+			TArray<int32> LastIndexes;
+			for (int32 SectionIdx = 0; SectionIdx < LODModel.Sections.Num(); ++SectionIdx)
+			{
+				const int32 BaseVertexBufferIndex = LODModel.Sections[SectionIdx].GetVertexBufferIndex();
+				BaseIndexes.Add(BaseVertexBufferIndex);
+				LastIndexes.Add(BaseVertexBufferIndex + LODModel.Sections[SectionIdx].GetNumVertices());
+			}
+			// brute force
+			for (int32 VertIndex = 0; VertIndex < MorphLODModel.Vertices.Num() && MorphLODModel.SectionIndices.Num() < BaseIndexes.Num(); ++VertIndex)
+			{
+				int32 SourceVertexIdx = MorphLODModel.Vertices[VertIndex].SourceIdx;
+				for (int32 SectionIdx = 0; SectionIdx < BaseIndexes.Num(); ++SectionIdx)
+				{
+					if (!MorphLODModel.SectionIndices.Contains(SectionIdx))
+					{
+						if (BaseIndexes[SectionIdx] <= SourceVertexIdx && SourceVertexIdx < LastIndexes[SectionIdx])
+						{
+							MorphLODModel.SectionIndices.AddUnique(SectionIdx);
+							break;
+						}
+					}
+				}
+			}
+		}
+	}
+#endif //#if WITH_EDITOR
+}
+
+#if WITH_EDITOR
 const FMorphTargetDelta* UMorphTarget::GetMorphTargetDelta(int32 LODIndex, int32& OutNumDeltas) const
 {
-	if(LODIndex < MorphLODModels.Num())
+	if(GetMorphLODModels().IsValidIndex(LODIndex))
 	{
 		// Calling GetMorphLODModels to potentially get from subclasses
 		const FMorphTargetLODModel& MorphModel = GetMorphLODModels()[LODIndex];
@@ -108,18 +335,54 @@ const FMorphTargetDelta* UMorphTarget::GetMorphTargetDelta(int32 LODIndex, int32
 	}
 
 	OutNumDeltas = 0;
-	return NULL;
+	return nullptr;
+}
+
+TConstArrayView<FMorphTargetDelta> UMorphTarget::GetMorphTargetDeltas(int32 LODIndex) const
+{
+	if (GetMorphLODModels().IsValidIndex(LODIndex))
+	{
+		return GetMorphLODModels()[LODIndex].Vertices;
+	}
+
+	return {};
+}
+#endif
+
+
+FMorphTargetDeltaIterator UMorphTarget::GetDeltaIteratorForLOD(int32 LODIndex) const
+{
+	if (GetMorphLODModels().IsValidIndex(LODIndex))
+	{
+#if !WITH_EDITOR
+		if (CompressedLODModels.IsValidIndex(LODIndex))
+		{
+			return FMorphTargetDeltaIterator(CompressedLODModels[LODIndex]);
+		}
+#endif
+		return FMorphTargetDeltaIterator(GetMorphLODModels()[LODIndex].Vertices);
+	}
+
+	return {};
+}
+
+int32 UMorphTarget::GetNumDeltasForLOD(int32 LODIndex) const
+{
+	if (GetMorphLODModels().IsValidIndex(LODIndex))
+	{
+#if WITH_EDITOR
+		return GetMorphLODModels()[LODIndex].Vertices.Num();
+#else
+		return GetMorphLODModels()[LODIndex].NumVertices;
+#endif
+	}
+
+	return 0;
 }
 
 bool UMorphTarget::HasDataForLOD(int32 LODIndex) const
 {
-	// If we have an entry for this LOD, and it has verts
-#if WITH_EDITOR
-	return (MorphLODModels.IsValidIndex(LODIndex) && MorphLODModels[LODIndex].Vertices.Num() > 0);
-#else
-	// Morph target's vertices array could have been emptied after render data is created, so check NumVertices instead
-	return (MorphLODModels.IsValidIndex(LODIndex) && MorphLODModels[LODIndex].NumVertices > 0);
-#endif
+	return GetNumDeltasForLOD(LODIndex) != 0;
 }
 
 bool UMorphTarget::HasValidData() const
@@ -163,7 +426,7 @@ bool UMorphTarget::IsCustomImported(int32 LODIndex) const
 	return false;
 }
 
-FString UMorphTarget::GetCustomImportedSourceFilename(int32 LODIndex) const
+const FString& UMorphTarget::GetCustomImportedSourceFilename(int32 LODIndex) const
 {
 	if (LODIndex < MorphLODModels.Num())
 	{
@@ -171,7 +434,8 @@ FString UMorphTarget::GetCustomImportedSourceFilename(int32 LODIndex) const
 		const FMorphTargetLODModel& MorphModel = GetMorphLODModels()[LODIndex];
 		return MorphModel.SourceFilename;
 	}
-	return FString();
+	static const FString EmptyString;
+	return EmptyString;
 }
 
 void UMorphTarget::SetCustomImportedSourceFilename(int32 LODIndex, const FString& InSourceFilename)
@@ -210,17 +474,16 @@ void UMorphTarget::SetGeneratedByEngine(int32 LODIndex, bool bInGeneratedByEngin
 	}
 }
 
-void UMorphTarget::DiscardVertexData()
-{
-	for (FMorphTargetLODModel& Model : MorphLODModels)
-	{
-		Model.DiscardVertexData();
-	}
-}
-
 #if WITH_EDITOR
 
-void UMorphTarget::PopulateDeltas(const TArray<FMorphTargetDelta>& Deltas, const int32 LODIndex, const TArray<FSkelMeshSection>& Sections, const bool bCompareNormal, const bool bGeneratedByReductionSetting, const float PositionThreshold)
+void UMorphTarget::PopulateDeltas(
+	const TArray<FMorphTargetDelta>& Deltas,
+	const int32 LODIndex,
+	const TArray<FSkelMeshSection>& Sections,
+	const bool bCompareNormal,
+	const bool bGeneratedByReductionSetting,
+	const float InPositionThreshold
+	)
 {
 	// create the LOD entry if it doesn't already exist
 	if (LODIndex >= MorphLODModels.Num())
@@ -244,9 +507,10 @@ void UMorphTarget::PopulateDeltas(const TArray<FMorphTargetDelta>& Deltas, const
 	MorphModel.bGeneratedByEngine = bGeneratedByReductionSetting;
 
 	// Still keep this (could remove in long term due to incoming data)
+	const float PositionThresholdSquared = FMath::Square(InPositionThreshold);
 	for (const FMorphTargetDelta& Delta : Deltas)
 	{
-		if (Delta.PositionDelta.SizeSquared() > FMath::Square(PositionThreshold) ||
+		if (Delta.PositionDelta.SizeSquared() > PositionThresholdSquared ||
 			( bCompareNormal && Delta.TangentZDelta.SizeSquared() > 0.01f))
 		{
 			MorphModel.Vertices.Add(Delta);
@@ -256,8 +520,8 @@ void UMorphTarget::PopulateDeltas(const TArray<FMorphTargetDelta>& Deltas, const
 				{
 					continue;
 				}
-				const uint32 BaseVertexBufferIndex = (uint32)(Sections[SectionIdx].GetVertexBufferIndex());
-				const uint32 LastVertexBufferIndex = (uint32)(BaseVertexBufferIndex + Sections[SectionIdx].GetNumVertices());
+				const uint32 BaseVertexBufferIndex = static_cast<uint32>(Sections[SectionIdx].GetVertexBufferIndex());
+				const uint32 LastVertexBufferIndex = BaseVertexBufferIndex + Sections[SectionIdx].GetNumVertices();
 				if (BaseVertexBufferIndex <= Delta.SourceIdx && Delta.SourceIdx < LastVertexBufferIndex)
 				{
 					MorphModel.SectionIndices.AddUnique(SectionIdx);
@@ -270,7 +534,12 @@ void UMorphTarget::PopulateDeltas(const TArray<FMorphTargetDelta>& Deltas, const
 	// sort the array of vertices for this morph target based on the base mesh indices
 	// that each vertex is associated with. This allows us to sequentially traverse the list
 	// when applying the morph blends to each vertex.
-	MorphModel.Vertices.Sort(FCompareMorphTargetDeltas());
+	MorphModel.Vertices.Sort(
+		[](const FMorphTargetDelta& A, const FMorphTargetDelta& B)
+		{
+			return A.SourceIdx < B.SourceIdx;
+		}
+	);
 
 	// remove array slack
 	MorphModel.Vertices.Shrink();
@@ -283,7 +552,7 @@ void UMorphTarget::RemoveEmptyMorphTargets()
 	for (int32 CurIndex = MorphLODModels.Num() - 1; CurIndex > 0; --CurIndex)
 	{
 		//  if it's empty, no reason to keep
-		if (MorphLODModels[CurIndex].Vertices.Num() == 0)
+		if (MorphLODModels[CurIndex].Vertices.IsEmpty())
 		{
 			MorphLODModels.RemoveAt(CurIndex);
 		}
@@ -340,7 +609,6 @@ void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh * SkeletalMesh, 
 		ExistingMorphTargets.Add(MorphTarget->GetFName(), MorphTarget);
 	}
 	
-	int32 MorphTargetNumber = MorphLODModelsPerTargetName.Num();
 	TArray<UMorphTarget*> ToDeleteMorphTargets;
 	ToDeleteMorphTargets.Append(SkeletalMesh->GetMorphTargets());
 	SkeletalMesh->GetMorphTargets().Empty();
@@ -354,7 +622,7 @@ void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh * SkeletalMesh, 
 		UMorphTarget * MorphTarget = ExistingMorphTargets.FindRef(MorphTargetName);
 		if (!MorphTarget)
 		{
-			if (!Algo::AnyOf(MorphTargetLODModels, [](const FMorphTargetLODModel& Model) { return Model.Vertices.Num() > 0;}))
+			if (!Algo::AnyOf(MorphTargetLODModels, [](const FMorphTargetLODModel& Model) { return !Model.Vertices.IsEmpty();}))
 			{
 				//Skip this empty morphtarget
 				continue;
@@ -400,7 +668,7 @@ void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh * SkeletalMesh, 
 				}
 				else
 				{
-					UE_ASSET_LOG(LogSkeletalMesh, Error, SkeletalMesh, TEXT("Cannot cache a skeletalmesh during a serialize if some morph targets need to be created. The solution is to Pre cache the skeletalmesh before the serialization so no morph target get created."));
+					UE_ASSET_LOG(LogSkeletalMesh, Error, SkeletalMesh, TEXT("Cannot cache a skeletal mesh during a serialize if some morph targets need to be created. The solution is to Pre cache the skeletal mesh before the serialization so no morph target get created."));
 					continue;
 				}
 			}
@@ -424,7 +692,7 @@ void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh * SkeletalMesh, 
 	//Clear any async flags after the morphtargets have been set to the skeletalmesh
 	for (UMorphTarget* MorphTarget : SkeletalMesh->GetMorphTargets())
 	{
-		const EInternalObjectFlags AsyncFlags = EInternalObjectFlags::Async;
+		constexpr EInternalObjectFlags AsyncFlags = EInternalObjectFlags::Async;
 		MorphTarget->ClearInternalFlags(AsyncFlags);
 	}
 

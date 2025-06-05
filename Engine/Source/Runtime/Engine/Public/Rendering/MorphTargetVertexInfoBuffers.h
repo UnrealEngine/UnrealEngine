@@ -62,21 +62,19 @@ public:
 		return MinimumValuePerMorph[Index];
 	}
 
-	const float GetPositionPrecision() const
+	float GetPositionPrecision() const
 	{
 		return PositionPrecision;
+	}
+
+	float GetTangentZPrecision() const
+	{
+		return TangentZPrecision;
 	}
 
 	uint64 GetMorphDataSizeInBytes() const 
 	{ 
 		return MorphData.Num() * sizeof(uint32);
-	}
-
-	static ENGINE_API const float CalculatePositionPrecision(float TargetPositionErrorTolerance);
-
-	const float GetTangentZPrecision() const
-	{
-		return TangentZPrecision;
 	}
 
 	static ENGINE_API bool IsPlatformShaderSupported(EShaderPlatform ShaderPlatform);

@@ -1811,28 +1811,20 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 			const float MorphAbsWeight = FMath::Abs(MorphTargetWeight);
 			checkSlow(MorphAbsWeight >= MinMorphTargetBlendWeight && MorphAbsWeight <= MorphTargetMaxBlendWeight);
 
-			// Get deltas
-			int32 NumDeltas;
-			const FMorphTargetDelta* Deltas = MorphTarget->GetMorphTargetDelta(LODIndex, NumDeltas);
-
 			// iterate over the vertices that this lod model has changed
-			for (int32 MorphVertIdx = 0; MorphVertIdx < NumDeltas; MorphVertIdx++)
+			for (FMorphTargetDeltaIterator DeltaIt = MorphTarget->GetDeltaIteratorForLOD(LODIndex); !DeltaIt.AtEnd(); ++DeltaIt)
 			{
-				const FMorphTargetDelta& MorphVertex = Deltas[MorphVertIdx];
-
-				// @TODO FIXMELH : temp hack until we fix importing issue
-				if ((MorphVertex.SourceIdx < LodData.GetNumVertices()))
+				if (ensure(DeltaIt->SourceIdx < LodData.GetNumVertices()))
 				{
-					FMorphGPUSkinVertex& DestVertex = Buffer[MorphVertex.SourceIdx];
-
-					DestVertex.DeltaPosition += MorphVertex.PositionDelta * MorphTargetWeight;
+					FMorphGPUSkinVertex& DestVertex = Buffer[DeltaIt->SourceIdx];
+					DestVertex.DeltaPosition += DeltaIt->PositionDelta * MorphTargetWeight;
 
 					// todo: could be moved out of the inner loop to be more efficient
 					if (bBlendTangentsOnCPU)
 					{
-						DestVertex.DeltaTangentZ += MorphVertex.TangentZDelta * MorphTargetWeight;
+						DestVertex.DeltaTangentZ += DeltaIt->TangentZDelta * MorphTargetWeight;
 						// accumulate the weight so we can normalized it later
-						MorphAccumulatedWeightArray[MorphVertex.SourceIdx] += MorphAbsWeight;
+						MorphAccumulatedWeightArray[DeltaIt->SourceIdx] += MorphAbsWeight;
 					}
 				}
 			} // for all vertices

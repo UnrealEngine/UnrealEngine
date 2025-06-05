@@ -16,7 +16,6 @@
 #include "Serialization/MemoryReader.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "UObject/Package.h"
-#include "Stats/StatsTrace.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 #include "GPUSkinCache.h"
@@ -870,7 +869,7 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 
 #if DO_CHECK
 				const FSkeletalMeshLODInfo* SkeletalMeshLODInfo = Owner->GetLODInfo(LODIdx);
-				float PositionPrecision = FMorphTargetVertexInfoBuffers::CalculatePositionPrecision(SkeletalMeshLODInfo->MorphTargetPositionErrorTolerance);
+				float PositionPrecision = UE::MorphTargetVertexCodec::ComputePositionPrecision(SkeletalMeshLODInfo->MorphTargetPositionErrorTolerance);
 				checkf(PositionPrecision == MorphTargetVertexInfoBuffers.GetPositionPrecision(), TEXT("Morph target render data position tollerance for the skeleton %s does not match the expected tolerance in the LOD info."), *Owner->GetName());
 #endif
 			}

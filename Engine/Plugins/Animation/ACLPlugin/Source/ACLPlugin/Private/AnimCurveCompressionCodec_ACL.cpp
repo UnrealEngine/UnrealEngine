@@ -89,12 +89,9 @@ static TArray<float> GetMorphTargetMaxPositionDeltas(const FCompressibleAnimData
 		if (Target != nullptr)
 		{
 			// This curve drives a morph target, find the largest displacement it can have
-			const int32 LODIndex = 0;
-			int32 NumDeltas = 0;
-			const FMorphTargetDelta* Deltas = Target->GetMorphTargetDelta(LODIndex, NumDeltas);
-			for (int32 DeltaIndex = 0; DeltaIndex < NumDeltas; ++DeltaIndex)
+			constexpr int32 LODIndex = 0;
+			for (const FMorphTargetDelta& Delta: Target->GetMorphTargetDeltas(LODIndex))
 			{
-				const FMorphTargetDelta& Delta = Deltas[DeltaIndex];
 				MaxDeltaPosition = FMath::Max(MaxDeltaPosition, Delta.PositionDelta.Size());
 			}
 		}

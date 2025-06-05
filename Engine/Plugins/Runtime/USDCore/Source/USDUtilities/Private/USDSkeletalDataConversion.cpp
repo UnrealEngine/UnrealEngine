@@ -1029,14 +1029,13 @@ namespace UnrealToUsdImpl
 
 	// Converts UE morph target deltas from DeltaArray into offsets, pointIndices and normalOffsets attributes of BlendShape
 	bool ConvertMorphTargetDeltas(
-		const FMorphTargetDelta* DeltaArray,
-		int32 NumDeltas,
+		TConstArrayView<FMorphTargetDelta> DeltaArray,
 		TArray<int32> SourceToPackedVertexIndex,
 		pxr::UsdSkelBlendShape& BlendShape,
 		pxr::UsdTimeCode TimeCode
 	)
 	{
-		if (!DeltaArray || NumDeltas == 0 || !BlendShape)
+		if (DeltaArray.IsEmpty() || !BlendShape)
 		{
 			return false;
 		}
@@ -1048,14 +1047,12 @@ namespace UnrealToUsdImpl
 		pxr::VtArray<int> PointIndices;
 		pxr::VtArray<pxr::GfVec3f> Normals;
 
-		Offsets.reserve(NumDeltas);
-		PointIndices.reserve(NumDeltas);
-		Normals.reserve(NumDeltas);
+		Offsets.reserve(DeltaArray.Num());
+		PointIndices.reserve(DeltaArray.Num());
+		Normals.reserve(DeltaArray.Num());
 
-		for (int32 DeltaIndex = 0; DeltaIndex < NumDeltas; ++DeltaIndex)
+		for (const FMorphTargetDelta& Delta: DeltaArray)
 		{
-			const FMorphTargetDelta& Delta = DeltaArray[DeltaIndex];
-
 			int32 PackedIndex = SourceToPackedVertexIndex[Delta.SourceIdx];
 			if (PackedIndex == INDEX_NONE)
 			{
@@ -3823,9 +3820,8 @@ bool UnrealToUsd::ConvertSkeletalMesh(
 				continue;
 			}
 
-			int32 NumDeltas = 0;
-			const FMorphTargetDelta* DeltaArray = MorphTarget->GetMorphTargetDelta(LODIndex, NumDeltas);
-			if (!DeltaArray || NumDeltas == 0)
+			TConstArrayView<FMorphTargetDelta> DeltaArray = MorphTarget->GetMorphTargetDeltas(LODIndex);
+			if (DeltaArray.IsEmpty())
 			{
 				continue;
 			}
@@ -3840,7 +3836,6 @@ bool UnrealToUsd::ConvertSkeletalMesh(
 
 			bool bCreatedBlendShape = UnrealToUsdImpl::ConvertMorphTargetDeltas(
 				DeltaArray,
-				NumDeltas,
 				SourceToPackedVertexIndex,
 				BlendShape,
 				TimeCode
