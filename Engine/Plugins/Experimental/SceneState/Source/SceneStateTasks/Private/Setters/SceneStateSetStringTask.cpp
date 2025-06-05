@@ -12,6 +12,6 @@ const UScriptStruct* FSceneStateSetStringTask::OnGetTaskInstanceType() const
 
 void FSceneStateSetStringTask::OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
 {
-	UE::SceneState::SetValue(*this, InContext, InTaskInstance);
+	UE::SceneState::SetValue<FString>(*this, InContext, InTaskInstance);
 	Finish(InContext, InTaskInstance);
 }

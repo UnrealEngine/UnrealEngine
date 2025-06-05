@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStateCachedBindingData.h"
+#include "EdGraphSchema_K2.h"
 #include "IPropertyAccessEditor.h"
 #include "PropertyBindingDataView.h"
 #include "SceneStateBindingDesc.h"
@@ -59,29 +60,37 @@ void FSceneStateCachedBindingData::AddPropertyInfoOverride(const FProperty& InPr
 	// Add the PropertyRef property type with its RefType
 	if (StructProperty->Struct->IsChildOf<FSceneStatePropertyReference>())
 	{
-		FEdGraphPinType PinType = GetPropertyReferencePinType(&InProperty);
+		TArray<FEdGraphPinType, TInlineAllocator<1>> PinTypes = GetPropertyReferencePinTypes(&InProperty);
 
 		// If Property supports Arrays, add the Array version of these pin types
-		if (GetPropertyHandle()->HasMetaData(Metadata::CanRefToArray))
-		{
-			PinType.ContainerType = EPinContainerType::Array;
-		}
+		const bool bCanRefToArray = GetPropertyHandle()->HasMetaData(Metadata::CanRefToArray);
 
-		TSharedRef<UE::PropertyBinding::FPropertyInfoOverride> PropertyInfoOverride = MakeShared<UE::PropertyBinding::FPropertyInfoOverride>();
-		PropertyInfoOverride->PinType = PinType;
+		OutPropertyInfoOverrides.Reserve(OutPropertyInfoOverrides.Num() + PinTypes.Num());
 
-		FString TypeName;
-		if (UObject* SubCategoryObject = PinType.PinSubCategoryObject.Get())
+		for (FEdGraphPinType& PinType : PinTypes)
 		{
-			TypeName = SubCategoryObject->GetName();
-		}
-		else
-		{
-			TypeName = PinType.PinCategory.ToString() + TEXT(" ") + PinType.PinSubCategory.ToString();
-		}
+			if (bCanRefToArray)
+			{
+				PinType.ContainerType = EPinContainerType::Array;
+			}
 
-		PropertyInfoOverride->TypeNameText = FText::FromString(TypeName);
-		OutPropertyInfoOverrides.Emplace(MoveTemp(PropertyInfoOverride));
+
+			TSharedRef<UE::PropertyBinding::FPropertyInfoOverride> PropertyInfoOverride = MakeShared<UE::PropertyBinding::FPropertyInfoOverride>();
+			PropertyInfoOverride->PinType = PinType;
+
+			FString TypeName;
+			if (UObject* SubCategoryObject = PinType.PinSubCategoryObject.Get())
+			{
+				TypeName = SubCategoryObject->GetName();
+			}
+			else
+			{
+				TypeName = PinType.PinCategory.ToString() + TEXT(" ") + PinType.PinSubCategory.ToString();
+			}
+
+			PropertyInfoOverride->TypeNameText = FText::FromString(TypeName);
+			OutPropertyInfoOverrides.Emplace(MoveTemp(PropertyInfoOverride));
+		}
 	}
 }
 

@@ -12,6 +12,6 @@ const UScriptStruct* FSceneStateSetIntegerTask::OnGetTaskInstanceType() const
 
 void FSceneStateSetIntegerTask::OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
 {
-	UE::SceneState::SetValue(*this, InContext, InTaskInstance);
+	UE::SceneState::SetValue<int32>(*this, InContext, InTaskInstance);
 	Finish(InContext, InTaskInstance);
 }

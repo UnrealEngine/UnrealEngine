@@ -29,16 +29,27 @@ static const FLazyName TYPE_Name(TEXT("Name"));
 static const FLazyName TYPE_String(TEXT("String"));
 static const FLazyName TYPE_Text(TEXT("Text"));
 
+TArray<FString> GetPropertyRefTypes(const FProperty* InReferenceProperty)
+{
+	check(IsPropertyReference(InReferenceProperty));
+
+	FString RefType = InReferenceProperty->GetMetaData(Metadata::RefType);
+	RefType.RemoveSpacesInline();
+
+	TArray<FString> TargetTypes;
+	RefType.ParseIntoArray(TargetTypes, TEXT(","), /*bCullEmpty*/true);
+	return TargetTypes;
+}
+	
 bool ArePropertyReferenceCompatible(const FProperty* InTargetReferenceProperty, const FProperty* InSourceReferenceProperty)
 {
 	check(IsPropertyReference(InSourceReferenceProperty) && IsPropertyReference(InTargetReferenceProperty));
 
-	const FEdGraphPinType SourceRefPin = GetPropertyReferencePinType(InSourceReferenceProperty);
-	const FEdGraphPinType TargetRefPin = GetPropertyReferencePinType(InTargetReferenceProperty);
+	const TArray<FEdGraphPinType, TInlineAllocator<1>> SourceRefPins = GetPropertyReferencePinTypes(InSourceReferenceProperty);
+	const TArray<FEdGraphPinType, TInlineAllocator<1>> TargetRefPins = GetPropertyReferencePinTypes(InTargetReferenceProperty);
 
-	return SourceRefPin.PinCategory == TargetRefPin.PinCategory
-		&& SourceRefPin.ContainerType == TargetRefPin.ContainerType 
-		&& SourceRefPin.PinSubCategoryObject == TargetRefPin.PinSubCategoryObject;
+	// NOTE: For now be stringent, and return false for properties that have the same Ref types metadata but in different order.
+	return SourceRefPins == TargetRefPins;
 }
 
 bool IsPropertyCompatible(const FString& InTargetType, const FProperty* InTestProperty, bool bInIsTargetRefArray)
@@ -208,6 +219,20 @@ FEdGraphPinType GetTargetPinType(const FString& InTargetType, EPinContainerType 
 
 	return PinType;
 }
+
+/** Retrieves the Ed Graph Pin Type for a given target type (in string) and a desired container type */
+TArray<FEdGraphPinType, TInlineAllocator<1>> GetTargetPinTypes(const TArray<FString>& InTargetTypes, EPinContainerType InContainerType)
+{
+	TArray<FEdGraphPinType, TInlineAllocator<1>> PinTypes;
+	PinTypes.Reserve(InTargetTypes.Num());
+
+	for (const FString& TargetType : InTargetTypes)
+	{
+		PinTypes.Add(GetTargetPinType(TargetType, InContainerType));
+	}
+
+	return PinTypes;
+}
 #endif
 
 } // UE::SceneState::Private
@@ -250,15 +275,30 @@ bool IsPropertyReferenceCompatible(const FProperty* InReferenceProperty, const F
 		}
 	}
 
-	const FString TargetType = InReferenceProperty->GetMetaData(Metadata::RefType);
-	return Private::IsPropertyCompatible(TargetType, TestProperty, bIsTargetRefArray);
+	const TArray<FString> TargetTypes = Private::GetPropertyRefTypes(InReferenceProperty);
+	for (const FString& TargetType : TargetTypes)
+	{
+		if (Private::IsPropertyCompatible(TargetType, TestProperty, bIsTargetRefArray))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 FEdGraphPinType GetPropertyReferencePinType(const FProperty* InProperty)
 {
+	const TArray<FEdGraphPinType, TInlineAllocator<1>> PinTypes = GetPropertyReferencePinTypes(InProperty);
+	return !PinTypes.IsEmpty()
+		? PinTypes[0]
+		: FEdGraphPinType();
+}
+
+TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FProperty* InProperty)
+{
 	if (!ensure(InProperty))
 	{
-		return FEdGraphPinType();
+		return {};
 	}
 
 	ensure(IsPropertyReference(InProperty));
@@ -267,8 +307,7 @@ FEdGraphPinType GetPropertyReferencePinType(const FProperty* InProperty)
 		? EPinContainerType::Array
 		: EPinContainerType::None;
 
-	const FString TargetType = InProperty->GetMetaData(Metadata::RefType);
-	return Private::GetTargetPinType(TargetType, ContainerType);
+	return Private::GetTargetPinTypes(Private::GetPropertyRefTypes(InProperty), ContainerType);
 }
 #endif
 

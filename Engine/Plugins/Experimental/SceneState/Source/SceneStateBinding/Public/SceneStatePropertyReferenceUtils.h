@@ -18,8 +18,11 @@ namespace UE::SceneState
 	/** Returns whether a source property is compatible with the reference property */
 	SCENESTATEBINDING_API bool IsPropertyReferenceCompatible(const FProperty* InReferenceProperty, const FProperty* InSourceProperty);
 
-	/** Returns the graph pin types based on a given Property Reference property's meta-data */
+	/** Returns the first graph pin type based on a given Property Reference property's meta-data */
 	SCENESTATEBINDING_API FEdGraphPinType GetPropertyReferencePinType(const FProperty* InProperty);
+
+	/** Returns the graph pin types based on a given Property Reference property's meta-data */
+	SCENESTATEBINDING_API TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FProperty* InProperty);
 #endif
 
 	template<class InDataType>

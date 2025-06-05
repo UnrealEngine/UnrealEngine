@@ -12,6 +12,6 @@ const UScriptStruct* FSceneStateSetBoolTask::OnGetTaskInstanceType() const
 
 void FSceneStateSetBoolTask::OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
 {
-	UE::SceneState::SetValue(*this, InContext, InTaskInstance);
+	UE::SceneState::SetValue<bool>(*this, InContext, InTaskInstance);
 	Finish(InContext, InTaskInstance);
 }
