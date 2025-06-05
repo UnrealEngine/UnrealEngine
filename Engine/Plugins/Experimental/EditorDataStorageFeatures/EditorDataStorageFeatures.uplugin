@@ -58,6 +58,10 @@
 		{
 			"Name": "TedsTableViewer",
 			"Type": "Editor"
+		},
+		{
+			"Name": "TedsEverythingPicker",
+			"Type": "Editor"
 		}
 	],
 	"Plugins": [
