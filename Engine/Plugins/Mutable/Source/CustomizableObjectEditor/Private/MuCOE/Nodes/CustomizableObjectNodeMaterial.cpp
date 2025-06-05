@@ -895,7 +895,18 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::GetMaterialAssetPin() const
 	}
 	else
 	{
-		return FindPin(PinFriendlyName);
+		// Changing the locale can change the GetPinCategoryFriendlyName() result, leading to failing to find the MeatrialAsset pin.
+		// This is a provisional fix while incorrect FriendlyName usages are removed in UE-294583
+		Pin = FindPin(PinFriendlyName);
+
+		if (Pin)
+		{
+			return Pin;
+		}
+		else
+		{
+			return FindPin(FString("Material_Input_Pin"));
+		}
 	}
 }
 
