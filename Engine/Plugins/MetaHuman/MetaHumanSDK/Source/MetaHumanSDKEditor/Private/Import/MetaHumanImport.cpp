@@ -225,10 +225,14 @@ public:
 		TouchedAssets.Append(AssetOperations.Replace);
 		TouchedAssets.Append(AssetOperations.Add);
 
+		// Even though these files were skipped - if they would go to a new location then references need to be updated.
+		TArray<FAssetOperationPath> IncludedAssets(TouchedAssets);
+		IncludedAssets.Append(AssetOperations.Skip);
+
 		// If required, set up redirects
 		TArray<FCoreRedirect> Redirects;
 		const FString& AssetExtension = FPackageName::GetAssetPackageExtension();
-		for (const FAssetOperationPath& AssetFilePath : TouchedAssets)
+		for (const FAssetOperationPath& AssetFilePath : IncludedAssets)
 		{
 			if (AssetFilePath.SourceFile.EndsWith(AssetExtension))
 			{
