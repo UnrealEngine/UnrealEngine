@@ -15,6 +15,7 @@ public class SceneStateTasks : ModuleRules
                 "CoreUObject",
                 "Engine",
                 "SceneState",
+                "SceneStateBinding",
             }
         );
     }
