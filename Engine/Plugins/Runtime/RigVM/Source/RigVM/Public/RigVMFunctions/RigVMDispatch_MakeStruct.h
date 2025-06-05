@@ -56,5 +56,6 @@ public:
 	RIGVM_API virtual FText GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const override;
 	RIGVM_API virtual FString GetKeywords() const override;
 #endif
+	virtual bool SupportsRenaming() const override { return false; }
 };
 
