@@ -17,8 +17,12 @@ FCounter::FCounter(ILinearAllocator& Allocator, const TArray64<double>& InFrameS
 
 void FCounter::SetIsFloatingPoint(bool bInIsFloatingPoint)
 {
-	check(!ModCount);
 	bIsFloatingPoint = bInIsFloatingPoint;
+}
+
+void FCounter::SetIsResetEveryFrame(bool bInIsResetEveryFrame)
+{
+	bIsResetEveryFrame = bInIsResetEveryFrame;
 }
 
 template<typename CounterType, typename EnumerationType>
@@ -172,7 +176,6 @@ void FCounter::AddValue(double Time, int64 Value)
 	{
 		IntCounterData.InsertOp(Time, ECounterOpType::Add, Value);
 	}
-	++ModCount;
 }
 
 void FCounter::AddValue(double Time, double Value)
@@ -185,7 +188,6 @@ void FCounter::AddValue(double Time, double Value)
 	{
 		IntCounterData.InsertOp(Time, ECounterOpType::Add, int64(Value));
 	}
-	++ModCount;
 }
 
 void FCounter::SetValue(double Time, int64 Value)
@@ -198,7 +200,6 @@ void FCounter::SetValue(double Time, int64 Value)
 	{
 		IntCounterData.InsertOp(Time, ECounterOpType::Set, Value);
 	}
-	++ModCount;
 }
 
 void FCounter::SetValue(double Time, double Value)
@@ -211,7 +212,6 @@ void FCounter::SetValue(double Time, double Value)
 	{
 		IntCounterData.InsertOp(Time, ECounterOpType::Set, int64(Value));
 	}
-	++ModCount;
 }
 
 FCounterProvider::FCounterProvider(IAnalysisSession& InSession, IFrameProvider& InFrameProvider)

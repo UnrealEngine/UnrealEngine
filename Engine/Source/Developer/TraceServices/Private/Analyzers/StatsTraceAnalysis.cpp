@@ -48,6 +48,7 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 	{
 		case RouteId_Spec:
 		{
+			bool bIsAlreadyDeclared = false;
 			uint32 StatId = EventData.GetValue<uint32>("Id");
 			IEditableCounter* EditableCounter = EditableCountersMap.FindRef(StatId);
 			if (!EditableCounter)
@@ -55,6 +56,13 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 				EditableCounter = EditableCounterProvider.CreateEditableCounter();
 				EditableCountersMap.Add(StatId, EditableCounter);
 			}
+			else
+			{
+				bIsAlreadyDeclared = true;
+				UE_LOG(LogTraceServices, Warning, TEXT("Stats counter %u already declared."), StatId);
+			}
+
+			const ICounter* Counter = EditableCounterProvider.GetCounter(EditableCounter);
 
 			FString Name;
 			FString Description;
@@ -75,37 +83,79 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 				UE_LOG(LogTraceServices, Warning, TEXT("Invalid counter name for Stats counter %u."), StatId);
 				Name = FString::Printf(TEXT("<noname stats counter %u>"), StatId);
 			}
-			EditableCounter->SetName(Session.StoreString(*Name));
+			//if (!Name.IsEmpty())
+			{
+				if (!bIsAlreadyDeclared)
+				{
+					EditableCounter->SetName(Session.StoreString(*Name));
+				}
+				else if (Counter && FCString::Strcmp(*Name, Counter->GetName()) != 0)
+				{
+					UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different name."), StatId);
+				}
+			}
 
 			if (!Group.IsEmpty())
 			{
-				EditableCounter->SetGroup(Session.StoreString(*Group));
+				if (!bIsAlreadyDeclared)
+				{
+					EditableCounter->SetGroup(Session.StoreString(*Group));
+				}
+				else if (Counter && FCString::Strcmp(*Group, Counter->GetGroup()) != 0)
+				{
+					UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different group name."), StatId);
+				}
 			}
-			EditableCounter->SetDescription(Session.StoreString(*Description));
+
+			if (!Description.IsEmpty())
+			{
+				if (!bIsAlreadyDeclared)
+				{
+					EditableCounter->SetDescription(Session.StoreString(*Description));
+				}
+				else if (Counter && FCString::Strcmp(*Description, Counter->GetDescription()) != 0)
+				{
+					UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different description."), StatId);
+				}
+			}
 
 			bool bIsFloatingPoint = EventData.GetValue<bool>("IsFloatingPoint");
-			EditableCounter->SetIsFloatingPoint(bIsFloatingPoint);
-			
-			bool bIsResetEveryFrame = EventData.GetValue<bool>("ShouldClearEveryFrame");
-			EditableCounter->SetIsResetEveryFrame(bIsResetEveryFrame);
-			if (bIsResetEveryFrame)
+			if (!bIsAlreadyDeclared)
 			{
-				if (bIsFloatingPoint)
+				EditableCounter->SetIsFloatingPoint(bIsFloatingPoint);
+			}
+			else if (Counter && bIsFloatingPoint != Counter->IsFloatingPoint())
+			{
+				UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different IsFloatingPoint flag."), StatId);
+			}
+
+			bool bIsResetEveryFrame = EventData.GetValue<bool>("ShouldClearEveryFrame");
+			if (!bIsAlreadyDeclared)
+			{
+				EditableCounter->SetIsResetEveryFrame(bIsResetEveryFrame);
+				if (bIsResetEveryFrame)
 				{
-					IEditableCounter* ResetEveryFrameEditableCounter = FloatResetEveryFrameCountersMap.FindRef(StatId);
-					if (!ResetEveryFrameEditableCounter)
+					if (bIsFloatingPoint)
 					{
-						FloatResetEveryFrameCountersMap.Add(StatId, EditableCounter);
+						IEditableCounter* ResetEveryFrameEditableCounter = FloatResetEveryFrameCountersMap.FindRef(StatId);
+						if (!ResetEveryFrameEditableCounter)
+						{
+							FloatResetEveryFrameCountersMap.Add(StatId, EditableCounter);
+						}
+					}
+					else
+					{
+						IEditableCounter* ResetEveryFrameEditableCounter = Int64ResetEveryFrameCountersMap.FindRef(StatId);
+						if (!ResetEveryFrameEditableCounter)
+						{
+							Int64ResetEveryFrameCountersMap.Add(StatId, EditableCounter);
+						}
 					}
 				}
-				else
-				{
-					IEditableCounter* ResetEveryFrameEditableCounter = Int64ResetEveryFrameCountersMap.FindRef(StatId);
-					if (!ResetEveryFrameEditableCounter)
-					{
-						Int64ResetEveryFrameCountersMap.Add(StatId, EditableCounter);
-					}
-				}
+			}
+			else if (Counter && bIsResetEveryFrame != Counter->IsResetEveryFrame())
+			{
+				UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different IsResetEveryFrame flag."), StatId);
 			}
 
 			ECounterDisplayHint DisplayHint = CounterDisplayHint_None;
@@ -113,7 +163,14 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			{
 				DisplayHint = CounterDisplayHint_Memory;
 			}
-			EditableCounter->SetDisplayHint(DisplayHint);
+			if (!bIsAlreadyDeclared)
+			{
+				EditableCounter->SetDisplayHint(DisplayHint);
+			}
+			else if (Counter && DisplayHint != Counter->GetDisplayHint())
+			{
+				UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different display hint."), StatId);
+			}
 			break;
 		}
 

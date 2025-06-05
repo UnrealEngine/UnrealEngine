@@ -210,22 +210,26 @@ class FCounter
 {
 public:
 	FCounter(ILinearAllocator& Allocator, const TArray64<double>& FrameStartTimes);
+
+	// ICounter
 	virtual const TCHAR* GetName() const override { return Name; }
-	virtual void SetName(const TCHAR* InName) override { Name = InName; }
 	virtual const TCHAR* GetGroup() const override { return Group; }
-	virtual void SetGroup(const TCHAR* InGroup) override { Group = InGroup; }
 	virtual const TCHAR* GetDescription() const override { return Description; }
-	virtual void SetDescription(const TCHAR* InDescription) override { Description = InDescription; }
 	virtual bool IsFloatingPoint() const override { return bIsFloatingPoint; }
-	virtual void SetIsFloatingPoint(bool bInIsFloatingPoint) override;
 	virtual bool IsResetEveryFrame() const override { return bIsResetEveryFrame; }
-	virtual void SetIsResetEveryFrame(bool bInIsResetEveryFrame) override { bIsResetEveryFrame = bInIsResetEveryFrame; }
 	virtual ECounterDisplayHint GetDisplayHint() const { return DisplayHint; }
-	virtual void SetDisplayHint(ECounterDisplayHint InDisplayHint) override { DisplayHint = InDisplayHint; }
 	virtual void EnumerateValues(double IntervalStart, double IntervalEnd, bool bIncludeExternalBounds, TFunctionRef<void(double, int64)> Callback) const override;
 	virtual void EnumerateFloatValues(double IntervalStart, double IntervalEnd, bool bIncludeExternalBounds, TFunctionRef<void(double, double)> Callback) const override;
 	virtual void EnumerateOps(double IntervalStart, double IntervalEnd, bool bIncludeExternalBounds, TFunctionRef<void(double, ECounterOpType, int64)> Callback) const override;
 	virtual void EnumerateFloatOps(double IntervalStart, double IntervalEnd, bool bIncludeExternalBounds, TFunctionRef<void(double, ECounterOpType, double)> Callback) const override;
+
+	// IEditableCounter
+	virtual void SetName(const TCHAR* InName) override { Name = InName; }
+	virtual void SetGroup(const TCHAR* InGroup) override { Group = InGroup; }
+	virtual void SetDescription(const TCHAR* InDescription) override { Description = InDescription; }
+	virtual void SetIsFloatingPoint(bool bInIsFloatingPoint) override;
+	virtual void SetIsResetEveryFrame(bool bInIsResetEveryFrame) override;
+	virtual void SetDisplayHint(ECounterDisplayHint InDisplayHint) override { DisplayHint = InDisplayHint; }
 	virtual void AddValue(double Time, int64 Value) override;
 	virtual void AddValue(double Time, double Value) override;
 	virtual void SetValue(double Time, int64 Value) override;
@@ -238,7 +242,6 @@ private:
 	const TCHAR* Name = nullptr;
 	const TCHAR* Group = nullptr;
 	const TCHAR* Description = nullptr;
-	uint64 ModCount = 0;
 	ECounterDisplayHint DisplayHint = CounterDisplayHint_None;
 	bool bIsFloatingPoint = false;
 	bool bIsResetEveryFrame = false;
