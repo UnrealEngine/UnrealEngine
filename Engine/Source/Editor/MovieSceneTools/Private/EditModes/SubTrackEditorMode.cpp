@@ -20,6 +20,8 @@
 #include "Tracks/IMovieSceneTransformOrigin.h"
 #include "Tracks/MovieSceneSubTrack.h"
 
+#define LOCTEXT_NAMESPACE "FSubTrackEditorMode"
+
 FName FSubTrackEditorMode::ModeName("EditMode.SubTrackEditMode");
 
 FSubTrackEditorMode::FSubTrackEditorMode()
@@ -113,6 +115,7 @@ bool FSubTrackEditorMode::HandleBeginTransform()
 		{
 			PreviewLocation = GetAverageLocationOfBindingsInSubSection(SubSection);
 		}
+		GEditor->BeginTransaction(LOCTEXT("EditSubseqeunceTransformOriginTransaction", "Edit Subsequence Transform Origin"));
 		return true;
 	}
 
@@ -127,6 +130,7 @@ bool FSubTrackEditorMode::HandleEndTransform()
 		// Only reset the preview rotation. Resetting the preview location here could interfere with multiple rotation edits in a row.
 		// The location would otherwise change after the user let go of the mouse, and would have to move it to the new location to continue rotating.
 		PreviewCoordinateSpaceRotation.Reset();
+		GEditor->EndTransaction();
 		return true;
 	}
 
@@ -539,3 +543,5 @@ UMovieSceneSubSection* FSubTrackEditorMode::GetSectionToEdit() const
 
 	return nullptr;
 }
+
+#undef LOCTEXT_NAMESPACE
