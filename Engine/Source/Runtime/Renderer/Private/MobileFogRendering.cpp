@@ -22,19 +22,14 @@
 
 DECLARE_GPU_STAT(MobileFog);
 
-static TAutoConsoleVariable<int32> CVarPixelFogQuality(
-	TEXT("r.Mobile.PixelFogQuality"),
-	1,
-	TEXT("Exponentional height fog rendering quality.\n")
-	TEXT("0 - basic per-pixel fog")
-	TEXT("1 - all per-pixel fog features (second fog, directional inscattering, aerial perspective)"),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<int32> CVarPixelFogDepthTest(
 	TEXT("r.Mobile.PixelFogDepthTest"),
 	1,
 	TEXT("Whether to use depth and stencil tests for fog rendering"),
 	ECVF_RenderThreadSafe);
+
+
+extern bool PlatformUsesBasicFogFeatures(EShaderPlatform ShaderPlatform);
 
 class FMobileFogVS : public FGlobalShader
 {
@@ -148,9 +143,9 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 		return;
 	}
 
-	const int32 PixelFogQuality = CVarPixelFogQuality.GetValueOnRenderThread();
+	const bool bSimpleFog = PlatformUsesBasicFogFeatures(View.GetShaderPlatform());
 	const bool bUseHeightFog = Scene->ExponentialFogs.Num() > 0 && ShouldRenderFog(*View.Family);
-	const bool bUseAerialPerspective = PixelFogQuality > 0 && ShouldRenderSkyAtmosphere(Scene, View.Family->EngineShowFlags);
+	const bool bUseAerialPerspective = !bSimpleFog && ShouldRenderSkyAtmosphere(Scene, View.Family->EngineShowFlags);
 
 	if (!bUseAerialPerspective && !bUseHeightFog)
 	{
@@ -195,8 +190,8 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 
 	const bool bUseFogStartDistance = View.ExponentialFogParameters.W > 0;
 	const bool bUseFogInscatteringColorCubemap = View.FogInscatteringColorCubemap != nullptr;
-	const bool bUseFogSecondTerm = PixelFogQuality > 0 && (View.ExponentialFogParameters2.X > 0);
-	const bool bUseFogDirectionalInscatering = PixelFogQuality > 0 && !bUseFogInscatteringColorCubemap && (View.DirectionalInscatteringColor.GetLuminance() > 0 || View.bUseDirectionalInscattering);
+	const bool bUseFogSecondTerm = !bSimpleFog && (View.ExponentialFogParameters2.Z > 0); // Fog Density in Z
+	const bool bUseFogDirectionalInscatering = !bSimpleFog && !bUseFogInscatteringColorCubemap && (View.DirectionalInscatteringColor.GetLuminance() > 0 || View.bUseDirectionalInscattering);
 	
 	const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
 	bFogHasComposedLocalFogVolumes = bShouldRenderVolumetricFog && ShouldRenderLocalFogVolume(Scene, *View.Family) && ShouldRenderLocalFogVolumeInVolumetricFog(Scene, *View.Family, bShouldRenderVolumetricFog);

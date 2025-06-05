@@ -49,6 +49,20 @@ static TAutoConsoleVariable<bool> CVarOrthoFogHeightAdjustment(
 	TEXT("When enabled, uses the Ortho camera height to determine the fog cutoff height"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMobilePixelFogQuality(
+	TEXT("r.Mobile.PixelFogQuality"),
+	1,
+	TEXT("Exponentional height fog rendering quality.\n")
+	TEXT("0 - basic per-pixel fog")
+	TEXT("1 - all per-pixel fog features (second fog, directional inscattering, aerial perspective)"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+bool PlatformUsesBasicFogFeatures(EShaderPlatform ShaderPlatform)
+{
+	// Disables AP, "SecondFog" and "DirectionalLight Inscattering"
+	return IsMobilePlatform(ShaderPlatform) && CVarMobilePixelFogQuality.GetValueOnAnyThread() == 0;
+}
+
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FFogUniformParameters, "FogStruct");
 
 static void SetupDummyExponentialHeightFogUniformParameters(FFogUniformParameters& OutParameters)
@@ -222,6 +236,7 @@ void FSceneRenderer::InitFogConstants()
 				float CollapsedFogParameter[FExponentialHeightFogSceneInfo::NumFogs];
 				float MaxObserverHeightDifference = 65536.0f;
 				float MaxObserverHeight = FLT_MAX;
+				const bool bSimpleFog = PlatformUsesBasicFogFeatures(View.GetShaderPlatform());
 
 				const bool bUsingOrthoHeightAdjustment = !View.IsPerspectiveProjection() && CVarOrthoFogHeightAdjustment.GetValueOnRenderThread();				
 				if (bUsingOrthoHeightAdjustment)
@@ -254,7 +269,10 @@ void FSceneRenderer::InitFogConstants()
 				}
 
 				View.ExponentialFogParameters = FVector4f(CollapsedFogParameter[0], FogInfo.FogData[0].HeightFalloff, MaxObserverHeight, FogInfo.StartDistance);
-				View.ExponentialFogParameters2 = FVector4f(CollapsedFogParameter[1], FogInfo.FogData[1].HeightFalloff, FogInfo.FogData[1].Density, FogInfo.FogData[1].Height);
+				if (!bSimpleFog)
+				{
+					View.ExponentialFogParameters2 = FVector4f(CollapsedFogParameter[1], FogInfo.FogData[1].HeightFalloff, FogInfo.FogData[1].Density, FogInfo.FogData[1].Height);
+				}
 				View.ExponentialFogColor = FVector3f(FogInfo.FogColor.R, FogInfo.FogColor.G, FogInfo.FogColor.B);
 				View.FogMaxOpacity = FogInfo.FogMaxOpacity;
 				View.ExponentialFogParameters3 = FVector4f(FogInfo.FogData[0].Density, FogInfo.FogData[0].Height, FogInfo.InscatteringColorCubemap ? 1.0f : 0.0f, FogInfo.FogCutoffDistance);
@@ -282,7 +300,7 @@ void FSceneRenderer::InitFogConstants()
 					View.InscatteringLightDirection = -SunLight->Proxy->GetDirection();
 					View.DirectionalInscatteringColor = FogInfo.DirectionalInscatteringColor * SunLight->Proxy->GetColor().GetLuminance();
 				}
-				View.bUseDirectionalInscattering = SunLight != nullptr;
+				View.bUseDirectionalInscattering = !bSimpleFog && SunLight != nullptr;
 				View.bEnableVolumetricFog = FogInfo.bEnableVolumetricFog;
 				View.VolumetricFogStartDistance = FogInfo.VolumetricFogStartDistance;
 				View.VolumetricFogNearFadeInDistanceInv = FogInfo.VolumetricFogNearFadeInDistance > 0.0f ? (1.0f / FogInfo.VolumetricFogNearFadeInDistance) : 100000000.0f;

@@ -411,10 +411,10 @@ static auto GetSizeAndInvSize = [](int32 Width, int32 Height)
 	return FVector4f(FWidth, FHeight, 1.0f / FWidth, 1.0f / FHeight);
 };
 
-bool ShouldApplyAerialPerspective(EShaderPlatform ShaderPlatform)
+static bool ShouldApplyAerialPerspective(EShaderPlatform ShaderPlatform)
 {
-	static auto* MobilePixelFogQuality = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.PixelFogQuality"));
-	return !IsMobilePlatform(ShaderPlatform) || (MobilePixelFogQuality && (MobilePixelFogQuality->GetValueOnAnyThread() == 1));
+	extern bool PlatformUsesBasicFogFeatures(EShaderPlatform ShaderPlatform);
+	return PlatformUsesBasicFogFeatures(ShaderPlatform) == false;
 }
 
 void SetupSkyAtmosphereViewSharedUniformShaderParameters(const FViewInfo& View, const FSkyAtmosphereSceneProxy& SkyAtmosphereProxy, FSkyAtmosphereViewSharedUniformShaderParameters& OutParameters)
