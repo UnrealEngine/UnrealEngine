@@ -33,6 +33,13 @@ void UAnimGraphNode_ChooserPlayer::PostPlacedNewNode()
 	UpdateContextData();
 }
 
+void UAnimGraphNode_ChooserPlayer::PostPasteNode()
+{
+	Super::PostPasteNode();
+	Node.ChooserContextDefinition.Empty();
+	UpdateContextData();
+}
+
 FLinearColor UAnimGraphNode_ChooserPlayer::GetNodeTitleColor() const
 {
 	return FLinearColor(0.10f, 0.60f, 0.12f);
