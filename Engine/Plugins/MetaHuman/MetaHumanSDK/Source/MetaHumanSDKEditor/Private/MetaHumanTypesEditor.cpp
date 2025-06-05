@@ -255,8 +255,13 @@ FSourceMetaHuman::FSourceMetaHuman(FZipArchiveReader* Reader)
 
 	// Read manifest
 	Name = SourceDescription.Name.ToString();
-	CharacterPath = Name;
 	CommonPath = "Common";
+
+	EMetaHumanQualityLevel QualityLevel = SourceDescription.Details.PlatformsIncluded.Num() ? SourceDescription.Details.PlatformsIncluded[0] : EMetaHumanQualityLevel::Cinematic;
+
+	// slightly messy to avoid API changes for a hotfix.
+	// use "::" to denote an archive path and then convert the Quality Level enum into a tier value
+	CharacterPath = FString::Format(TEXT("::Tier{0}"), {3 - static_cast<int>(QualityLevel)});
 
 	const FString VersionFilePath = CharacterPath / TEXT("VersionInfo.txt");
 	Version = FMetaHumanVersion::ReadFromArchive(VersionFilePath, Reader);
@@ -265,6 +270,10 @@ FSourceMetaHuman::FSourceMetaHuman(FZipArchiveReader* Reader)
 
 const FString FSourceMetaHuman::GetSourceAssetsPath() const
 {
+	if (CharacterPath.StartsWith("::"))
+	{
+		return Name / TEXT("SourceAssets");
+	}
 	return CharacterPath / TEXT("SourceAssets");
 }
 
