@@ -126,6 +126,19 @@ UK2Node_VariableGet::UK2Node_VariableGet(const FObjectInitializer& ObjectInitial
 {
 }
 
+void UK2Node_VariableGet::SetPurity(bool bNewPurity)
+{
+	const UEdGraphSchema_K2* K2Schema = CastChecked<UEdGraphSchema_K2>(GetSchema());
+	const UEdGraphPin* ValuePin = GetValuePin();
+	const EGetNodeVariation SupportedVariation = K2Node_VariableGetImpl::GetNodeVariation(ValuePin->PinType);
+	const EGetNodeVariation DesiredVariation = bNewPurity ? EGetNodeVariation::Pure : SupportedVariation;
+
+	if (CurrentVariation != DesiredVariation)
+	{
+		TogglePurity(DesiredVariation);
+	}
+}
+
 void UK2Node_VariableGet::CreateImpurePins(TArray<UEdGraphPin*>* InOldPinsPtr)
 {
 	const UEdGraphSchema_K2* K2Schema = CastChecked<UEdGraphSchema_K2>(GetSchema());
