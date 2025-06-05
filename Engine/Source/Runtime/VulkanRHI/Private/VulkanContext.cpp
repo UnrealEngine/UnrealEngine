@@ -280,6 +280,8 @@ void FVulkanCommandListContext::RHIEndParallelRenderPass()
 				ParentPayload.QueryPools[QueryPoolTypeIndex].Append(MoveTemp(Payload->QueryPools[QueryPoolTypeIndex]));
 			}
 
+			ParentPayload.DescriptorPoolSetContainers.Append(MoveTemp(Payload->DescriptorPoolSetContainers));
+
 			for (FVulkanCommandBuffer* SecondaryCommandBuffer : Payload->CommandBuffers)
 			{
 				CommandBufferHandles.Add(SecondaryCommandBuffer->GetHandle());
