@@ -522,6 +522,7 @@ namespace HordeServer.Jobs.TestData
 				JobId = testData.JobId.ToString(),
 				StepId = testData.StepId.ToString(),
 				CommitId = testData.CommitId,
+				PreflightCommitId = testData.PreflightCommitId,
 				Key = testData.Key,
 				Data = BsonSerializer.Deserialize<Dictionary<string, object>>(testData.Data)
 			}, filter);

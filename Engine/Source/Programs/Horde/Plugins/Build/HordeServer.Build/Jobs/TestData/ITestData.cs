@@ -586,6 +586,11 @@ namespace HordeServer.Jobs.TestData
 		CommitIdWithOrder CommitId { get; }
 
 		/// <summary>
+		/// The preflight commit id if any
+		/// </summary>
+		CommitId? PreflightCommitId { get; }
+
+		/// <summary>
 		/// Key used to identify the particular data
 		/// </summary>
 		string Key { get; }

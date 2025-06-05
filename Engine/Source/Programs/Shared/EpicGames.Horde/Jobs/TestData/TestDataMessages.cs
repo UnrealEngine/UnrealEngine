@@ -190,6 +190,11 @@ namespace EpicGames.Horde.Jobs.TestData
 		CommitIdWithOrder? _commitId;
 
 		/// <summary>
+		/// The preflight commit id if any
+		/// </summary>
+		public CommitId? PreflightCommitId { get; set; }
+
+		/// <summary>
 		/// Key used to identify the particular data
 		/// </summary>
 		public string Key { get; set; } = String.Empty;

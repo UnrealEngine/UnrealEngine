@@ -360,6 +360,9 @@ namespace HordeServer.Jobs.TestData
 			[BsonElement("Change")]
 			public int CommitOrder { get; set; }
 
+			[BsonIgnore]
+			public CommitId? PreflightCommitId => null;
+
 			public string Key { get; set; }
 			public BsonDocument Data { get; set; }
 

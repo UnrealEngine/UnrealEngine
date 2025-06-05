@@ -383,6 +383,15 @@ namespace HordeServer.Jobs.TestData
 			[BsonElement("Change")]
 			public int CommitOrder { get; set; }
 
+			[BsonIgnore]
+			public CommitId? PreflightCommitId
+			{
+				get => PreflightCommitName != null ? new CommitId(PreflightCommitName) : null;
+				set => PreflightCommitName = value?.Name;
+			}
+
+			public string? PreflightCommitName { get; set; }
+
 			public string Key { get; set; }
 			public BsonDocument Data { get; set; }
 
@@ -400,6 +409,7 @@ namespace HordeServer.Jobs.TestData
 				JobId = job.Id;
 				StepId = jobStep.Id;
 				CommitId = job.CommitId;
+				PreflightCommitId = job.PreflightCommitId;
 				Key = key;
 				Data = value;
 			}
