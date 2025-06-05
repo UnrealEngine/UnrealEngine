@@ -14,7 +14,7 @@ namespace Metasound::Engine
 	template<typename ElementType>
 	const ElementType* FindPreferredPage_ThreadSafe(const TArray<ElementType>& InElements)
 	{
-		if (IsInGameThread())
+		if (IsInGameThread() || IsInAudioThread())
 		{
 			return Frontend::FindPreferredPage(InElements, UMetaSoundSettings::GetPageOrder());
 		}

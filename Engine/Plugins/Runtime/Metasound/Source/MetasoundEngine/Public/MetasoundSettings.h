@@ -228,9 +228,12 @@ private:
 	// Generates the page order for a given platform and desired target page ID
 	TArray<FGuid> GeneratePageOrderInternal(const FName& InPlatformName, const FGuid& InTargetPageID) const;
 
-	// Updates the cached page order with the latest settings.
+	std::atomic<bool> bIsPageOrderCached = false;	
 	TArray<FGuid> CachedPageOrder;
+#if WITH_EDITOR
+	// Updates the cached page order with the latest settings.
 	void UpdateCachedPageOrder();
+#endif
 
 public:
 	// Returns a cached global version of the PageOrder from the UMetaSoundSettings Default Object.

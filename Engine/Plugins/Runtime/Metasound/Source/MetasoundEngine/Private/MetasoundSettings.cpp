@@ -430,9 +430,25 @@ TArray<FGuid> UMetaSoundSettings::GeneratePageOrder() const
 
 TArrayView<const FGuid> UMetaSoundSettings::GetPageOrder()
 {
-	check(IsInGameThread());
+	// Thread access for the CachedPageOrder is a bit hairy due to the existence
+	// of the AudioThread. 
+	//
+	// For non-editor builds, the page order is cached during PostInitProperties
+	// and then never altered. For these builds it is safe to access as long as
+	// it has been initialized. 
+	//
+	// For editor builds, access to the cached paged order is allowed from the 
+	// game thread or the audio thread. The audio thread runs in a handful of 
+	// editor builds, primarily when running StandaloneGame. In these builds, 
+	// there is a codepath where the CachedPageOrder could be altered on the 
+	// game thread and read on the audio thread, but this is generally disallowed
+	// as StandaloneGame does not expose changes to the UMetaSoundSettings.
+#if WITH_EDITOR
+	check(IsInGameThread() || IsInAudioThread());
+#endif
 	if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
 	{
+		checkf(Settings->bIsPageOrderCached, TEXT("Attempt to get PageOrder before UMetaSoundSettings have finished initializing"));
 		return Settings->CachedPageOrder;
 	}
 	return {};
@@ -600,7 +616,9 @@ void UMetaSoundSettings::PostInitProperties()
 		}
 	}
 
-	UpdateCachedPageOrder();
+	// Initialize the cached page order
+	CachedPageOrder = GeneratePageOrder();
+	bIsPageOrderCached = true;
 }
 
 bool UMetaSoundSettings::SetTargetPage(FName PageName)
@@ -676,12 +694,15 @@ TArray<FName> UMetaSoundSettings::GetQualityNames()
 
 	return { };
 }
-#endif // WITH_EDITOR
 
-void UMetaSoundSettings::UpdateCachedPageOrder()
+void UMetaSoundSettings::UpdateCachedPageOrder() 
 {
+	// In editor builds, we should only be updating the CachedPageOrder on the 
+	// GameThread. 
+	check(IsInGameThread());
 	CachedPageOrder = GeneratePageOrder();
 }
+#endif // WITH_EDITOR
 
 TArray<FGuid> UMetaSoundSettings::GeneratePageOrderInternal(const FName& InPlatformName, const FGuid& InTargetPageID) const
 {
