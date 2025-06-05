@@ -5468,8 +5468,11 @@ void ALandscape::PostDuplicate(bool bDuplicateForPIE)
 		RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All);
 	}
 
-	// Ensure the first edit layer is selected after duplicating
-	SetSelectedEditLayerIndex(0);
+	// If edit layers are supported, ensure the first edit layer is selected after duplicating
+	if (CanHaveLayersContent())
+	{
+		SetSelectedEditLayerIndex(0);
+	}
 }
 #endif	//WITH_EDITOR
 
