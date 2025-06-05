@@ -76,6 +76,7 @@ namespace uba
 		logger.Info(TC("   -port=[<host>:]<port>   The ip/name and port (default: %u) of the machine we want to help"), DefaultPort);
 		logger.Info(TC("   -log                    Log all processes detouring information to file (only works with debug builds)"));
 		logger.Info(TC("   -quiet                  Does not output any logging in console except errors"));
+		logger.Info(TC("   -uniqueid               Makes sure to always create session dir with a unique name"));
 		logger.Info(TC("   -loop=<count>           Loop the commandline <count> number of times. Will exit when/if it fails"));
 		logger.Info(TC("   -workdir=<dir>          Working directory"));
 		logger.Info(TC("   -config=<file>          Config file that contains options for various systems"));
@@ -164,6 +165,7 @@ namespace uba
 		bool storeCompressed = true;
 		bool disableCustomAllocator = false;
 		bool quiet = false;
+		bool useUniqueId = false;
 		bool checkCas = false;
 		bool checkCas2 = false;
 		bool checkCloud = false;
@@ -300,6 +302,10 @@ namespace uba
 				else if (name.Equals(TCV("-quiet")))
 				{
 					quiet = true;
+				}
+				else if (name.Equals(TCV("-uniqueid")))
+				{
+					useUniqueId = true;
 				}
 				else if (name.Equals(TCV("-nocustomalloc")))
 				{
@@ -979,7 +985,7 @@ namespace uba
 		auto destroyStorage = MakeGuard([&]() { delete &storageServer; });
 
 		SessionServerCreateInfo info(storageServer, networkServer, logWriter);
-		info.useUniqueId = useScheduler;
+		info.useUniqueId = useUniqueId || useScheduler;
 		info.traceEnabled = cacheCommand.empty() || writeCacheSummary;
 		info.detailedTrace = detailedTrace;
 		info.traceChildProcesses = traceChildProcesses;
@@ -996,11 +1002,18 @@ namespace uba
 		#endif
 		//info.remoteTraceEnabled = true;
 
-		info.deleteSessionsOlderThanSeconds = 1;
+		info.deleteSessionsOlderThanSeconds = info.useUniqueId ? 0 : 1;
 		info.Apply(config);
 
 		SessionServer& sessionServer = *new SessionServer(info);
-		auto destroySession = MakeGuard([&]() { delete &sessionServer; });
+		auto destroySession = MakeGuard([&]()
+			{
+				#if !UBA_DEBUG
+				if (info.useUniqueId)
+					DeleteAllFiles(logger, sessionServer.GetSessionDir());
+				#endif
+				delete &sessionServer;
+			});
 
 		CacheClient* cacheClient = nullptr;
 		auto ccg = MakeGuard([&]() { if (!cacheClient) return; auto& nc = cacheClient->GetClient(); nc.Disconnect(); delete cacheClient; delete &nc; });
@@ -1108,11 +1121,14 @@ namespace uba
 				}
 			}
 
-
 			pinfo.logFile = logFile.data;
-			pinfo.logLineUserData = &logger;
 			if (enableStdOut)
-				pinfo.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type) { ((Logger*)userData)->Log(type, line, length); };
+				pinfo.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type)
+				{
+					auto s = type == LogEntryType_Error ? stderr : stdout;
+					TFputs(line, s);
+					TFputs(TC("\n"), s);
+				};
 			if (populateCache)
 				pinfo.trackInputs = true;
 			logger.Info(TC("Running %s %s"), app.c_str(), arg.c_str());

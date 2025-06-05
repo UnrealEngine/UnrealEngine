@@ -97,7 +97,7 @@ namespace uba
 	class DirectoryCache
 	{
 	public:
-		bool CreateDirectory(Logger& logger, const tchar* dir);
+		bool CreateDirectory(Logger& logger, const tchar* dir, bool* outAlreadyExists = nullptr);
 		void Clear();
 
 	private:

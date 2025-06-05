@@ -149,6 +149,7 @@ namespace uba
 	#define TStrcpy_s wcscpy_s
 	#define TStrcat_s wcscat_s
 	#define TStrdup _wcsdup
+	#define TFputs fputws
 	#define UBA_NOINLINE __declspec(noinline)
 	struct FileMappingHandle
 	{
@@ -173,6 +174,7 @@ namespace uba
 	#define TStrcpy_s(a, b, c) strcpy_s(a, b, c)
 	#define TStrcat_s(a, b, c) strcat_s(a, b, c)
 	#define TStrdup strdup
+	#define TFputs fputs
 	#define localtime_s(a,b) localtime_r(b,a)
 	void strcpy_s(tchar* dest, u64 destCapacity, const tchar* source);
 	void strcat_s(tchar* dest, u64 destCapacity, const tchar* source);

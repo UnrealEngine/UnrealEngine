@@ -1523,22 +1523,38 @@ namespace uba
 	,	m_writeFilesNoBufferingMin(u64(info.writeFilesNoBufferingMinMb)*1024*1024)
 	,	m_dependencyCrawler(m_logger, workManager)
 	{
+		UBA_ASSERTF(info.rootDir && *info.rootDir, TC("No root dir set when creating session"));
+		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
+		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
+
+		m_sessionDir.Append(m_rootDir).Append(TCV("sessions")).Append(PathSeparator);
 		if (info.useUniqueId)
 		{
-			time_t rawtime;
-			time(&rawtime);
-			tm ti;
-			localtime_s(&ti, &rawtime);
-			m_id.Appendf(TC("%02i%02i%02i_%02i%02i%02i"), ti.tm_year - 100,ti.tm_mon+1,ti.tm_mday, ti.tm_hour, ti.tm_min, ti.tm_sec);
+			u32 retryIndex = 0;
+			while (true)
+			{
+				time_t rawtime;
+				time(&rawtime);
+				tm ti;
+				localtime_s(&ti, &rawtime);
+				m_id.Appendf(TC("%02i%02i%02i_%02i%02i%02i"), ti.tm_year - 100,ti.tm_mon+1,ti.tm_mday, ti.tm_hour, ti.tm_min, ti.tm_sec);
+				if (retryIndex > 0)
+					m_id.Append('_').AppendValue(retryIndex);
+				m_sessionDir.Append(m_id);
+				bool alreadyExists;
+				if (m_storage.CreateDirectory(m_sessionDir.data, &alreadyExists) && !alreadyExists)
+					break;
+				m_sessionDir.Resize(m_sessionDir.count - m_id.count);
+				m_id.Clear();
+				++retryIndex;
+			}
 		}
 		else
 		{
 			m_id.Append(TCV("Debug"));
+			m_sessionDir.Append(m_id);
 		}
-
-		UBA_ASSERTF(info.rootDir && *info.rootDir, TC("No root dir set when creating session"));
-		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
-		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
+		m_sessionDir.Append(PathSeparator);
 
 		m_runningRemote = runningRemote;
 		m_disableCustomAllocator = info.disableCustomAllocator;
@@ -1590,7 +1606,6 @@ namespace uba
 				});
 		}
 
-		m_sessionDir.Append(m_rootDir).Append(TCV("sessions")).Append(PathSeparator).Append(m_id).Append(PathSeparator);
 		m_sessionBinDir.Append(m_sessionDir).Append(TCV("bin"));
 		m_sessionOutputDir.Append(m_sessionDir).Append(TCV("output"));
 		m_sessionLogDir.Append(m_sessionDir).Append(TCV("log"));
@@ -2170,6 +2185,11 @@ namespace uba
 	const tchar* Session::GetRootDir()
 	{
 		return m_rootDir.data;
+	}
+
+	const tchar* Session::GetSessionDir()
+	{
+		return m_sessionDir.data;
 	}
 
 	u32 Session::CreateProcessId()

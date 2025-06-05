@@ -34,7 +34,7 @@ namespace uba
 
 		virtual bool DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset) = 0;
 		virtual bool DecompressMemoryToMemory(const u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint) = 0;
-		virtual bool CreateDirectory(const tchar* dir) = 0;
+		virtual bool CreateDirectory(const tchar* dir, bool* outAlreadyExists = nullptr) = 0;
 		virtual bool DeleteCasForFile(const tchar* file) = 0;
 		virtual bool GetFileSize(u64& outSize, const CasKey& casKey, const tchar* hint) = 0;
 		virtual bool GetFileData(void* outData, const CasKey& casKey, const tchar* hint) = 0;
@@ -151,7 +151,7 @@ namespace uba
 		virtual void PrintSummary(Logger& logger) override;
 
 		virtual bool DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset) override;
-		virtual bool CreateDirectory(const tchar* dir) override;
+		virtual bool CreateDirectory(const tchar* dir, bool* outAlreadyExists = nullptr) override;
 		virtual bool DeleteCasForFile(const tchar* file) override;
 		virtual bool GetFileSize(u64& outSize, const CasKey& casKey, const tchar* hint) override;
 		virtual bool GetFileData(void* outData, const CasKey& casKey, const tchar* hint) override;

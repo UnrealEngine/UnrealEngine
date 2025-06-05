@@ -11,9 +11,7 @@
 #if PLATFORM_WINDOWS
 #include <io.h>
 #include <dbghelp.h>
-#define Fputs fputws
 #else
-#define Fputs fputs
 #define _vsnwprintf_s(buffer,capacity,count,format,args) vsnprintf(buffer, capacity, format, args) // TODO: This will overflow
 #define _vscwprintf(format, args) vsnprintf(0, 0, format, args)
 #endif
@@ -64,8 +62,8 @@ namespace uba
 			return;
 		}
 
-		Fputs(sb.data, stdout);
-		Fputs(TC("\n"), stdout);
+		TFputs(sb.data, stdout);
+		TFputs(TC("\n"), stdout);
 		fflush(stdout);
 
 #if PLATFORM_WINDOWS
@@ -311,8 +309,8 @@ namespace uba
 		{
 			if (prefixLen)
 			{
-				Fputs(prefix, stdout);
-				Fputs(TC(" - "), stdout);
+				TFputs(prefix, stdout);
+				TFputs(TC(" - "), stdout);
 			}
 			_putws(str);
 		}
@@ -344,11 +342,11 @@ namespace uba
 #else
 		if (prefixLen)
 		{
-			Fputs(prefix, stdout);
-			Fputs(TC(" - "), stdout);
+			TFputs(prefix, stdout);
+			TFputs(TC(" - "), stdout);
 		}
-		Fputs(str, stdout);
-		Fputs(TC("\n"), stdout);
+		TFputs(str, stdout);
+		TFputs(TC("\n"), stdout);
 #endif
 	}
 

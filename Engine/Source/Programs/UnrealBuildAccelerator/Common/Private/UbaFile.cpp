@@ -969,8 +969,11 @@ namespace uba
 #endif
 	}
 
-	bool DirectoryCache::CreateDirectory(Logger& logger, const tchar* dir)
+	bool DirectoryCache::CreateDirectory(Logger& logger, const tchar* dir, bool* outAlreadyExists)
 	{
+		bool throwaway;
+		bool& alreadyExists = outAlreadyExists ? *outAlreadyExists : throwaway;
+
 		u64 dirLen = TStrlen(dir);
 		if (dir[dirLen - 1] == PathSeparator)
 			--dirLen;
@@ -982,13 +985,22 @@ namespace uba
 		lock.Leave();
 		SCOPED_FUTEX(cd.lock, dirLock);
 		if (cd.handled)
+		{
+			alreadyExists = true;
 			return true;
+		}
 		cd.handled = true;
 		if (uba::CreateDirectoryW(dir))
+		{
+			alreadyExists = false;
 			return true;
+		}
 		u32 lastError = GetLastError();
 		if (lastError == ERROR_ALREADY_EXISTS)
+		{
+			alreadyExists = true;
 			return true;
+		}
 		if (lastError != ERROR_PATH_NOT_FOUND)
 			return logger.Error(TC("Failed to create directory %s (%s)"), dir, LastErrorToText(lastError).data);
 
@@ -1001,9 +1013,18 @@ namespace uba
 			return false;
 		if (!CreateDirectory(logger, temp))
 			return false;
-		if (!uba::CreateDirectoryW(dir))
-			return logger.Error(TC("Failed to create directory %s (%s)"), dir, LastErrorToText().data);
-		return true;
+		if (uba::CreateDirectoryW(dir))
+		{
+			alreadyExists = false;
+			return true;
+		}
+		lastError = GetLastError();
+		if (lastError == ERROR_ALREADY_EXISTS)
+		{
+			alreadyExists = true;
+			return true;
+		}
+		return logger.Error(TC("Failed to create directory %s (%s)"), dir, LastErrorToText(lastError).data);
 	}
 
 	void DirectoryCache::Clear()

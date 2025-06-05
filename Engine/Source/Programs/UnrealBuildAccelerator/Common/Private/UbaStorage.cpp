@@ -2441,9 +2441,9 @@ namespace uba
 		return w.DecompressFileToMemory(fileName, fileHandle, dest, decompressedSize, writeHint, fileStartOffset);
 	}
 
-	bool StorageImpl::CreateDirectory(const tchar* dir)
+	bool StorageImpl::CreateDirectory(const tchar* dir, bool* outAlreadyExists)
 	{
-		return m_dirCache.CreateDirectory(m_logger, dir);
+		return m_dirCache.CreateDirectory(m_logger, dir, outAlreadyExists);
 	}
 
 	bool StorageImpl::DeleteCasForFile(const tchar* file)
