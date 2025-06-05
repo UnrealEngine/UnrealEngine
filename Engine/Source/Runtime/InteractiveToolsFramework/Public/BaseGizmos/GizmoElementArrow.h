@@ -3,30 +3,25 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BaseGizmos/GizmoElementArrowHead.h"
 #include "BaseGizmos/GizmoElementBase.h"
+#include "GizmoElementGroup.h"
 #include "InputState.h"
 #include "UObject/ObjectMacros.h"
+
 #include "GizmoElementArrow.generated.h"
 
 class UGizmoElementBox;
 class UGizmoElementCone;
 class UGizmoElementCylinder;
+class UGizmoElementSphere;
 
 /**
  * Simple object intended to be used as part of 3D Gizmos.
  * Draws a 3D arrow based on parameters.
  */
-
-UENUM()
-enum class EGizmoElementArrowHeadType
-{
-	Cone,
-	Cube
-};
-
-
 UCLASS(Transient, MinimalAPI)
-class UGizmoElementArrow : public UGizmoElementBase
+class UGizmoElementArrow : public UGizmoElementGroupBase
 {
 	GENERATED_BODY()
 
@@ -110,13 +105,9 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UGizmoElementCylinder> CylinderElement;
 
-	// Arrow cone head
+	// Arrow head
 	UPROPERTY()
-	TObjectPtr<UGizmoElementCone> ConeElement;
-
-	// Arrow box head
-	UPROPERTY()
-	TObjectPtr<UGizmoElementBox> BoxElement;
+	TObjectPtr<UGizmoElementArrowHead> HeadElement;
 
 	// Location of center of arrow base circle.
 	UPROPERTY()
