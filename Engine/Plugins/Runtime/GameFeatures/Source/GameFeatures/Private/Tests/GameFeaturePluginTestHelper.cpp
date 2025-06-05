@@ -10,7 +10,7 @@
 
 FString GeneratePluginString(const TArray<FGameFeatureDependsProperties>& Depends)
 {
-	FString Out;
+	TStringBuilder<512> Out;
 	for (const FGameFeatureDependsProperties& Depend : Depends)
 	{
 		Out += FString::Printf(TEXT(R"(
@@ -18,13 +18,13 @@ FString GeneratePluginString(const TArray<FGameFeatureDependsProperties>& Depend
 			"Name": "%s",
 			"Enabled": true,
 			"Activate": %s,
-            "Optional": true
+			"Optional": true
 		},
 
 		)"), *Depend.PluginName, Depend.ShouldActivate == EShouldActivate::No ? TEXT("false") : TEXT("true"));
 	}
 
-	return Out;
+	return *Out;
 }
 
 bool CreateGameFeaturePlugin(FGameFeatureProperties Properties, FString& OutPluginURL)

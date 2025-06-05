@@ -401,7 +401,7 @@ bool FGameFeatureSubsystemTestCreatePlugin::RunTest(const FString& Parameters)
 	LatentTestPluginState(EGameFeatureTargetState::Registered, PluginCURL);
 	LatentTestPluginState(EGameFeatureTargetState::Registered, PluginDURL);
 
-	// activate A, and B which will pull in C, D to registered
+	// activate A, and B which will pull in C, D to active
 	LatentTestTransitionGFP(EGameFeatureTargetState::Active, PluginAURL);
 	LatentTestTransitionGFP(EGameFeatureTargetState::Active, PluginBURL);
 	LatentTestPluginState(EGameFeatureTargetState::Active, PluginCURL);
