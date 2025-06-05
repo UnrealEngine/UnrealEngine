@@ -4,6 +4,7 @@
 
 #include "IDetailCustomization.h"
 
+class FProperty;
 class IDetailGroup;
 class IDetailCategoryBuilder;
 class IDetailLayoutBuilder;
@@ -42,6 +43,9 @@ private:
 
 	static FBaseOverridesSelector GetBaseOverridesMap(UMaterialParameterCollection* OverrideCollection);
 	static FBaseOverridesSelectorConst GetBaseOverridesMap(const UMaterialParameterCollection* OverrideCollection);
+
+	static FProperty* GetBaseOverridesMapProperty(const FCollectionScalarParameter&);
+	static FProperty* GetBaseOverridesMapProperty(const FCollectionVectorParameter&);
 
 	template<class FCollectionParameterType>
 	static auto GetParameterValue(const UMaterialParameterCollection* Collection, const FCollectionParameterType& CollectionParameter, const UMaterialParameterCollection* BaseCollection = nullptr);
