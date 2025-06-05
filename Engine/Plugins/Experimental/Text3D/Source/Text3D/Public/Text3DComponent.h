@@ -422,7 +422,7 @@ protected:
 	/** Called when font options are changed */
 	void OnFontPropertiesChanged();
 
-	/** Plan update task on next tick */
+	/** Todo: Remove for 5.7. Kept here for ABI Compatibility */
 	void ScheduleTextUpdateNextTick();
 
 	/** The renderer class to use to create the text geometry */
@@ -495,8 +495,16 @@ private:
 	/** Planned update requested */
 	FTSTicker::FDelegateHandle TextUpdateHandle;
 
+	/** Todo: Remove for 5.7. Kept here for ABI Compatibility */
 	void RebuildInternal(bool bCleanCache = false);
 
+	/** Queues text rebuild for the next tick */
+	void QueueRebuild(EText3DRendererFlags InFlags);
+
+	/** Partially or fully rebuilds text depending on the given update flags */
+	void Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCache);
+
+	/** Todo: Remove for 5.7. Kept here for ABI Compatibility */
 	void ClearUpdateFlags();
 
 	bool IsTypefaceAvailable(FName InTypeface) const;
