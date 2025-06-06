@@ -87,10 +87,13 @@ namespace ProjectLauncher
 	TArray<TSharedPtr<FLaunchExtensionInstance>> FLaunchExtension::CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel )
 	{
 		// make sure the extensions for this profile haven't been created already
-		const TArray<TSharedPtr<FLaunchExtensionInstance>>* ExistingInstances = GExtensionInstances.Find(InProfile.ToSharedPtr());
-		if (ExistingInstances != nullptr)
 		{
-			return (*ExistingInstances);
+			FScopeLock Lock(&GExtensionsCS);
+			const TArray<TSharedPtr<FLaunchExtensionInstance>>* ExistingInstances = GExtensionInstances.Find(InProfile.ToSharedPtr());
+			if (ExistingInstances != nullptr)
+			{
+				return (*ExistingInstances);
+			}
 		}
 
 		// take a snapshot of the extension list
