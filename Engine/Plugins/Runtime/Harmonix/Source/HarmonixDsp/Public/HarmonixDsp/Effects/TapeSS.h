@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "HarmonixDSP/AudioBuffer.h"
-#include "HarmonixDSP/Ramper.h"
+#include "HarmonixDsp/AudioBuffer.h"
+#include "HarmonixDsp/Ramper.h"
 
 namespace Harmonix::Dsp::Effects
 {

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "HarmonixDSP/Effects/TapeSS.h"
-#include "HarmonixDSP/AudioBuffer.h"
+#include "HarmonixDsp/Effects/TapeSS.h"
+#include "HarmonixDsp/AudioBuffer.h"
 
 namespace Harmonix::Dsp::Effects
 {
