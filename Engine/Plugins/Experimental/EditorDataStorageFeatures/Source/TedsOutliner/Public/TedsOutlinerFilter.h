@@ -57,7 +57,7 @@ protected:
 	FName FilterName;
 	FText FilterDisplayName;
 
-	TSharedRef<FTedsOutlinerImpl> TedsOutlinerImpl;
+	TWeakPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 	const DataStorage::FQueryDescription FilterQuery;
 };
 } // namespace UE::Editor::Outliner
