@@ -61,6 +61,11 @@ namespace Audio
 		FName GetTypeName() const;
 		const FChannelTypeFamily& GetType() const { return *Type; }
 
+		/*
+		 * Zero the contents of the buffer.
+		 */
+		void Zero();
+
 		/**
 		 * For fast raw DSP access to the buffer.
 		 * @return View of entire multi-mono buffer.

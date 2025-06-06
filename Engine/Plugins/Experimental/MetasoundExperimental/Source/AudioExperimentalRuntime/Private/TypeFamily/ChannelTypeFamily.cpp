@@ -140,6 +140,55 @@ namespace Audio
 		UE_LOG(LogTemp, Display, TEXT("Unique=%s\tNumChannels=%d\tParent=%s\tFriendlyName=%s\tDefault=%s\tOrder=[%s]\tAbstract=%s"),
 			*InUniqueName.ToString(),  InOrder.Num(), *GetParentNameSafe(InParentType), *InFriendlyName, ToCStr(LexToString(bIsParentsDefault)), *ChannelTypeFamilyPrviate::MakePrettyString(Order), ToCStr(LexToString(bIsAbstract)));
 	}
+
+	static TArrayView<ESpeakerShortNames> GetUnrealOrder()
+	{
+		static ESpeakerShortNames Order[]
+		{
+			#define CSV(X) X,
+			FOREACH_ENUM_ESPEAKERSHORTNAMES(CSV)
+			#undef CSV
+		};
+		return Order;
+	}
+
+	static void TranslateGainMatrix(
+		const TArrayView<float>& InGainMatrix,
+		const int32 InNumInputChannels,
+		const int32 InNumOutputChannels,
+		const TArrayView<const ESpeakerShortNames>& InOldOrder,
+		const TArrayView<const ESpeakerShortNames>& InNewOrder,
+		TArray<float>& OutGains)
+	{
+		// Channels not found in new order will be zeroed.
+		OutGains.SetNumZeroed(InNumOutputChannels*InNumInputChannels);
+		
+		// Lookup (old->new).
+		int32 Lookup[static_cast<int32>(ESpeakerShortNames::NumChannels)] = { INDEX_NONE };
+		for (int32 i = 0; i < InOldOrder.Num(); ++i)
+		{
+			Lookup[static_cast<int32>(InOldOrder[i])] = InNewOrder.IndexOfByKey(InOldOrder[i]);
+		}
+		
+		// Translate.
+		for (int32 InputChannelIndex=0; InputChannelIndex < InNumInputChannels; ++InputChannelIndex)
+		{
+			// This input channel has a mapping in the new?
+			const ESpeakerShortNames OldIn = InOldOrder[InputChannelIndex];
+			if (const int32 NewIn = Lookup[static_cast<int32>(OldIn)]; NewIn != INDEX_NONE)
+			{
+				for (int32 OutputChannelIndex=0; OutputChannelIndex < InNumOutputChannels; ++OutputChannelIndex)
+				{
+					const ESpeakerShortNames OldOut = InOldOrder[OutputChannelIndex];
+					if (const int32 NewOut = Lookup[static_cast<int32>(OldOut)]; NewOut != INDEX_NONE)
+					{
+							OutGains[(NewIn				* InNumOutputChannels)		+ NewOut] =
+						InGainMatrix[(InputChannelIndex * InNumOutputChannels)		+ OutputChannelIndex];
+					}
+				}
+			}
+		}
+	}
 	
 	FChannelTypeFamily::FTranscoder FDiscreteChannelTypeFamily::GetTranscoder(
 	const FDiscreteChannelTypeFamily& InFromType, const FGetTranscoderParams& InParams) const
@@ -189,7 +238,9 @@ namespace Audio
 						.bIsCenterChannelOnly = InFromType.NumChannels() == 1 && InFromType.HasSpeaker(ESpeakerShortNames::FC)
 					}, Gains))
 				{
-					return [MixGains = MoveTemp(Gains)](TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames)
+					TArray<float> TranslatedGains;
+					TranslateGainMatrix(Gains, InFromType.NumChannels(), NumChannels(), GetUnrealOrder(), InFromType.GetSpeakerOrder(), TranslatedGains);
+					return [MixGains = MoveTemp(TranslatedGains)](TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames)
 					{
 						MultiMonoMixUpOrDown(InSrc, InDst, NumFrames, MixGains);
 					};
@@ -241,8 +292,8 @@ Registry.RegisterType(TEXT(UE_STRINGIZE(NAME)),UE_JOIN(__Type,NAME))
 	
 		// Mono		(UniqueName)		(Parent Name)			(Friendly Name)										(Channel membership/order.)				(is parents default).  (abstract)
 		REGISTER_CAT(Mono,				TEXT("Discrete"),TEXT("Mono"),							{},										false,					true);
-		REGISTER_CAT(Mono1Dot0,			TEXT("Mono"),	TEXT("Mono (1.0)"),					(TArray{FC}),							true,					false);
-		REGISTER_CAT(Mono1Dot1,			TEXT("Mono"),	TEXT("Mono (1.1)"),					(TArray{FC,LFE}),						false,					false);
+		REGISTER_CAT(Mono1Dot0,			TEXT("Mono"),	TEXT("Mono (1.0)"),					(TArray{FL}),							true,					false);
+		REGISTER_CAT(Mono1Dot1,			TEXT("Mono"),	TEXT("Mono (1.1)"),					(TArray{FL,LFE}),						false,					false);
 
 		// Stereo																								
 		REGISTER_CAT(Stereo,			TEXT("Discrete"), TEXT("Stereo"),						{},										false,					true);

@@ -2,31 +2,35 @@
 
 #pragma once
 
+#include "AudioMixer.h"
 #include "TypeFamily.h"
 #include "DSP/ChannelMap.h"
 #include "Templates/Function.h"
 #include "Misc/Optional.h"
+
 
 /**
  * A Comprehensive Short form Speaker enumeration
  */
 enum class ESpeakerShortNames : uint32
 {
-	FL,   // Front Left
-	FR,   // Front Right
-	FC,   // Front Center
-	LFE,  // Low-Frequency Effects (Subwoofer)
-	FLC,  // Front Left Center
-	FRC,  // Front Right Center
-	SL,   // Side Left
-	SR,   // Side Right
-	BL,   // Back Left
-	BR,   // Back Right
-	BC,   // Back Center
-	TFL,  // Top Front Left
-	TFR,  // Top Front Right
-	TBL,  // Top Back Left
-	TBR   // Top Back Right
+	FL = EAudioMixerChannel::FrontLeft,				// Front Left
+	FR = EAudioMixerChannel::FrontRight,			// Front Right
+	FC = EAudioMixerChannel::FrontCenter,			// Front Center
+	LFE = EAudioMixerChannel::LowFrequency,			// Low-Frequency Effects (Subwoofer)
+	FLC = EAudioMixerChannel::FrontLeftOfCenter,	// Front Left Center
+	FRC = EAudioMixerChannel::FrontRightOfCenter,	// Front Right Center
+	SL = EAudioMixerChannel::SideLeft,				// Side Left
+	SR = EAudioMixerChannel::SideRight,				// Side Right
+	BL = EAudioMixerChannel::BackLeft,				// Back Left
+	BR = EAudioMixerChannel::BackRight,				// Back Right
+	BC = EAudioMixerChannel::BackCenter,			// Back Center
+	TFL = EAudioMixerChannel::TopFrontLeft,			// Top Front Left
+	TFR = EAudioMixerChannel::TopFrontRight,		// Top Front Right
+	TBL = EAudioMixerChannel::TopBackLeft,			// Top Back Left
+	TBR = EAudioMixerChannel::TopBackRight,			// Top Back Right
+
+	NumChannels = EAudioMixerChannel::ChannelTypeCount,
 };
 
 // Pasted from UHT generated.h, but we can't use because of AudioUnitTests.
@@ -162,6 +166,19 @@ namespace Audio
 		};
 		virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const { return {}; }
 
+		template<typename T>
+		T* Cast()
+		{
+			if (T::GetFamilyTypeName() == GetFamilyName())
+			{
+				return static_cast<T*>(this);
+			}
+			return nullptr;
+		}
+
+		template<typename T>
+		const T* Cast() const { return const_cast<FChannelTypeFamily*>(this)->Cast<T>(); }
+
 	protected:
 		// Both are friends so we can hide the api.
 		friend class FDiscreteChannelTypeFamily;
@@ -222,6 +239,12 @@ namespace Audio
 		 */	
 
 		virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const override;
+
+		/**
+		 * Get the order of the speakers defined on this discrete format.
+		 * @return Array of speakers in order.
+		 */
+		const TArray<ESpeakerShortNames>& GetSpeakerOrder() const { return Order; }
 
 	protected:
 		// Visit "to" Type.

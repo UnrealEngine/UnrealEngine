@@ -8,10 +8,21 @@ public class AudioExperimentalRuntime : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// PLEASE DO NOT ADD AN ENGINE DEPENDENCY HERE!
+		// HORDE DOES NOT CATCH IT EITHER
+		// RUN (ushell): .build program AudioUnitTests OR build in VS
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
+			}
+		);
+		
+		// We want to use enum definitions in AudioMixer without an Engine dependency.
+		PublicIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"AudioMixer"
 			}
 		);
 		
@@ -22,6 +33,9 @@ public class AudioExperimentalRuntime : ModuleRules
 			PublicDependencyModuleNames.Add("CoreUObject");
 		}
 		
+		// PLEASE DO NOT ADD AN ENGINE DEPENDENCY HERE!
+		// HORDE DOES NOT CATCH IT EITHER
+		// RUN (ushell): .build program AudioUnitTests OR build in VS
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

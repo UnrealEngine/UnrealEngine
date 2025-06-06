@@ -47,4 +47,8 @@ namespace Audio
 		return Type->GetName();
 	}
 
+	void FChannelAgnosticType::Zero()
+	{
+		FMemory::Memzero(Buffer.GetView().GetData(), Buffer.GetView().NumBytes());
+	}
 }
