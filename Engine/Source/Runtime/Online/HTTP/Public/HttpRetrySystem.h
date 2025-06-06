@@ -80,8 +80,8 @@ namespace FHttpRetrySystem
 		/** Max back off seconds */
 		float MaxBackoffSeconds = 60.0f;
 
-		bool IsValid() const;
-		float Compute(uint32 RetryNumber) const;
+		HTTP_API bool IsValid() const;
+		HTTP_API float Compute(uint32 RetryNumber) const;
 	};
 
 	/**
