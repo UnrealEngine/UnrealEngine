@@ -7,6 +7,7 @@
 #include "SceneUniformBuffer.h"
 #include "ShaderParameterMacros.h"
 #include "HairStrandsInterface.h"
+#include "RenderCurveDefinitions.h"
 
 namespace RenderCurve
 {
@@ -14,7 +15,6 @@ namespace RenderCurve
 IMPLEMENT_SCENE_EXTENSION(FRenderCurveSceneExtension);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRenderCurveSceneParameters, RENDERER_API)
-	SHADER_PARAMETER(uint32, RenderCurveInstanceDataStride)
 	SHADER_PARAMETER(uint32, InstanceCount)
 	SHADER_PARAMETER(uint32, ClusterCount)
 	SHADER_PARAMETER(uint32, MaxClusterStrideInBytes)
@@ -218,10 +218,10 @@ void FRenderCurveSceneExtension::FinishBufferUpload(FRDGBuilder& GraphBuilder,	F
 
 	if (OutParameters != nullptr)
 	{
+		static_assert(RENDERCURVE_PRIMITIVE_DATA_STRIDE_IN_BYTES == sizeof(FPackedRenderCurveInstanceData));
+
 		OutParameters->InstanceCount = Datas.Num();
 		OutParameters->RenderCurveInstanceData = GraphBuilder.CreateSRV(RenderCurveInstanceDataBuffer);
-		OutParameters->RenderCurveInstanceDataStride = sizeof(FPackedRenderCurveInstanceData);
-
 		OutParameters->ClusterData = GraphBuilder.CreateSRV(ClusterDataBuffer);
 		OutParameters->ClusterCount = Header.TotalClusterCount;
 		OutParameters->MaxClusterStrideInBytes = Header.ClusterStideInBytes;
@@ -311,7 +311,6 @@ static void GetRenderCurveSceneParameters(FRDGBuilder& GraphBuilder, FRenderCurv
 	OutParameters.RenderCurveInstanceData = DefaultBuffer;
 	OutParameters.ClusterData = DefaultBuffer;
 	OutParameters.InstanceCount = InSceneData ? InSceneData->GetInstanceCount() : 0u;
-	OutParameters.RenderCurveInstanceDataStride = sizeof(FRenderCurveSceneExtension::FPackedRenderCurveInstanceData);
 }
 
 static void GetDefaultRenderCurveSceneParameters(FRenderCurveSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)

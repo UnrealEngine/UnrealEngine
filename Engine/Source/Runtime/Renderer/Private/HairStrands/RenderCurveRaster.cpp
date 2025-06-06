@@ -42,6 +42,20 @@ static TAutoConsoleVariable<int32> CVarRenderCurveNumRasterizers(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarRenderCurveSWRaster(
+	TEXT("r.RenderCurve.SWRaster"),
+	1,
+	TEXT("Enable curve software rasterizer."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarRenderCurveHWRaster(
+	TEXT("r.RenderCurve.HWRaster"),
+	0,
+	TEXT("Enable curve hardware rasterizer."),
+	ECVF_RenderThreadSafe
+);
+
 /////////////////////////////////////////////////////////////////////////////////////////
 // FPackedSegment
 
@@ -60,6 +74,7 @@ inline bool IsRenderCurveSupported(EShaderPlatform In)
 	return 
 		IsRenderCurveEnabled() &&
 		IsFeatureLevelSupported(In, ERHIFeatureLevel::SM6) && 
+		FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersTier1(In) && 
 		IsHairStrandsSupported(EHairStrandsShaderType::Strands, In) && 
 		!IsVulkanPlatform(In) && 
 		!IsMetalPlatform(In);
@@ -216,6 +231,34 @@ public:
 IMPLEMENT_GLOBAL_SHADER(FRenderCurveSceneTileDepthCS, "/Engine/Private/HairStrands/RenderCurveRaster.usf", "SceneTileDepthCS", SF_Compute);
 
 /////////////////////////////////////////////////////////////////////////////////////////
+// Indirect args for raster
+
+class FRenderCurveIndirectArgsCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FRenderCurveIndirectArgsCS);
+	SHADER_USE_PARAMETER_STRUCT(FRenderCurveIndirectArgsCS, FGlobalShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, 				InVisibleClusterArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, 			OutHWRasterIndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>,	OutVisibleClusterCount)
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	static uint32 GetGroupSize() { return 32u; }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsRenderCurveSupported(Parameters.Platform); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters &Parameters, FShaderCompilerEnvironment &OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FRenderCurveIndirectArgsCS, "/Engine/Private/HairStrands/RenderCurveRaster.usf", "IndirectArgsCS", SF_Compute);
+
+/////////////////////////////////////////////////////////////////////////////////////////
 // Bin segments
 
 class FRenderCurveBinningCS : public FGlobalShader
@@ -297,10 +340,10 @@ IMPLEMENT_GLOBAL_SHADER(FRenderCurveCompactionCS, "/Engine/Private/HairStrands/R
 /////////////////////////////////////////////////////////////////////////////////////////
 // Compact binned segments into contiguous list 
 
-class FRenderCurveRasterizerCS : public FGlobalShader
+class FRenderCurveSWRasterizerCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FRenderCurveRasterizerCS);
-	SHADER_USE_PARAMETER_STRUCT(FRenderCurveRasterizerCS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FRenderCurveSWRasterizerCS);
+	SHADER_USE_PARAMETER_STRUCT(FRenderCurveSWRasterizerCS, FGlobalShader);
 
 	class FDebug : SHADER_PERMUTATION_BOOL("PERMUTATION_DEBUG");
 	using FPermutationDomain = TShaderPermutationDomain<FDebug>;
@@ -331,7 +374,66 @@ public:
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FRenderCurveRasterizerCS, "/Engine/Private/HairStrands/RenderCurveRaster.usf", "RasterizerCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FRenderCurveSWRasterizerCS, "/Engine/Private/HairStrands/RenderCurveRaster.usf", "SWRasterizerCS", SF_Compute);
+
+/////////////////////////////////////////////////////////////////////////////////////////
+class FRenderCurveHWRasterizerMS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FRenderCurveHWRasterizerMS);
+	SHADER_USE_PARAMETER_STRUCT(FRenderCurveHWRasterizerMS, FGlobalShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FRenderCurveCommonParameters, CommonParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ViewMinMaxZ)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint2>, SceneTileDepthTexture)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, VisibleClusters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>,  VisibleClustersCount)
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	static uint32 GetGroupSize() { return 128u; }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsRenderCurveSupported(Parameters.Platform); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters &Parameters, FShaderCompilerEnvironment &OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FRenderCurveHWRasterizerMS, "/Engine/Private/HairStrands/RenderCurveRaster.usf", "HWRasterizerMS", SF_Mesh);
+
+/////////////////////////////////////////////////////////////////////////////////////////
+class FRenderCurveHWRasterizerPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FRenderCurveHWRasterizerPS);
+	SHADER_USE_PARAMETER_STRUCT(FRenderCurveHWRasterizerPS, FGlobalShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FRenderCurveCommonParameters, CommonParameters)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsRenderCurveSupported(Parameters.Platform); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters &Parameters, FShaderCompilerEnvironment &OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FRenderCurveHWRasterizerPS, "/Engine/Private/HairStrands/RenderCurveRaster.usf", "HWRasterizerPS", SF_Pixel);
+
+/////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SHADER_PARAMETER_STRUCT(FRenderCurveHWRasterizerParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FRenderCurveHWRasterizerMS::FParameters, MS)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FRenderCurveHWRasterizerPS::FParameters, PS)
+	RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+END_SHADER_PARAMETER_STRUCT()
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
@@ -340,7 +442,8 @@ class FRenderCurveDebugDrawingCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FRenderCurveDebugDrawingCS);
 	SHADER_USE_PARAMETER_STRUCT(FRenderCurveDebugDrawingCS, FGlobalShader);
 
-	using FPermutationDomain = TShaderPermutationDomain<>;
+	class FSWRaster : SHADER_PERMUTATION_BOOL("PERMUTATION_SWRASTER");
+	using FPermutationDomain = TShaderPermutationDomain<FSWRaster>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, TotalBufferMemoryInMBytes)
@@ -390,6 +493,10 @@ struct FRenderCurveTransientData
 	FRDGBufferSRVRef VisibleClustersSRV = nullptr;
 	FRDGBufferSRVRef VisibleClusterArgsSRV = nullptr;
 	FRDGBufferRef    VisibleClusterArgs = nullptr;
+
+	FRDGBufferRef 	 VisibleClusterCount = nullptr;
+	FRDGBufferSRVRef VisibleClusterCountSRV = nullptr;
+	FRDGBufferRef 	 HWRasterizerArgs = nullptr;
 
 	FRDGTextureRef   SceneTileDepth = nullptr;
 
@@ -478,6 +585,13 @@ void AddRenderCurveRasterPipeline(
 	}
 	
 	if (InstanceCount == 0) { return; }
+
+	const bool bSWRaster = CVarRenderCurveSWRaster.GetValueOnRenderThread() > 0;
+	const bool bHWRaster = CVarRenderCurveHWRaster.GetValueOnRenderThread() > 0;
+	if (!bSWRaster && !bHWRaster)
+	{
+		return;
+	}
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CLM_CurveRasterPipeline);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, CurveRasterPipeline, "CurveRasterPipeline");
@@ -651,13 +765,23 @@ void AddRenderCurveRasterPipeline(
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("RenderCurve::SceneTileDepth"), ComputeShaderRaster, Parameters, FIntVector(CommonParameters.BinTileRes.X, CommonParameters.BinTileRes.Y, 1));
 	}
 
-	// Binning
+	// Indirect args for HW rasterizer and visible cluster count
 	{
-		// TODO change cluster culling to output directly into a structure buffer as we don't use the indirect args?
-		FRDGBufferRef VisibleClusterCount = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("RenderCurve.Binning.VisibleClusterCount"));
-		AddCopyBufferPass(GraphBuilder, VisibleClusterCount, 0/*DstOffset*/, TransientData.VisibleClusterArgs, sizeof(uint32) * 3u, sizeof(uint32)); // Copy into a Structured buffer for scalar loading
-		MemoryTracker.Add(VisibleClusterCount);
+		TransientData.VisibleClusterCount = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("RenderCurve.Binning.VisibleClusterCount"));
+		TransientData.VisibleClusterCountSRV = GraphBuilder.CreateSRV(TransientData.VisibleClusterCount);
+		TransientData.HWRasterizerArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(IndirectArgsSizeInBytes, 1u), TEXT("RenderCurve.HWRasterizerArgs"));
+		
+		TShaderMapRef<FRenderCurveIndirectArgsCS> ComputeShader(ShaderMap);
+		FRenderCurveIndirectArgsCS::FParameters* Parameters = GraphBuilder.AllocParameters<FRenderCurveIndirectArgsCS::FParameters>();
+		Parameters->InVisibleClusterArgs = TransientData.VisibleClusterArgsSRV;
+		Parameters->OutHWRasterIndirectArgs = GraphBuilder.CreateUAV(TransientData.HWRasterizerArgs, PF_R32_UINT);
+		Parameters->OutVisibleClusterCount = GraphBuilder.CreateUAV(TransientData.VisibleClusterCount, PF_R32_UINT);
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("RenderCurve::IndirectArgs"), ComputeShader, Parameters, FIntVector(1, 1, 1));
+	}
 
+	// Binning
+	if (bSWRaster)
+	{
 		FRDGBufferRef VisibleClusterQueue = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("RenderCurve.Binning.VisibleClusterQueue"));
 		FRDGBufferUAVRef RWVisibleClusterQueue = GraphBuilder.CreateUAV(VisibleClusterQueue, PF_R32_UINT);
 		AddClearUAVPass(GraphBuilder, RWVisibleClusterQueue, 0u);
@@ -690,7 +814,7 @@ void AddRenderCurveRasterPipeline(
 		Parameters->ViewMinMaxZ = TransientData.MinMaxZ;
 		Parameters->SceneTileDepthTexture = TransientData.SceneTileDepth;
 		Parameters->VisibleClusters = TransientData.VisibleClustersSRV;
-		Parameters->VisibleClustersCount = GraphBuilder.CreateSRV(VisibleClusterCount, PF_R32_UINT);
+		Parameters->VisibleClustersCount = TransientData.VisibleClusterCountSRV;
 		Parameters->VisibleClustersQueue = RWVisibleClusterQueue;
 		Parameters->RWTileSegmentCount = RWTileSegmentCount;
 		Parameters->RWTileData = GraphBuilder.CreateUAV(TileData, PF_R32_UINT);
@@ -732,6 +856,7 @@ void AddRenderCurveRasterPipeline(
 	//   Offset           Offset   Offset
 	//
 	// * RasterWork - List of work passed to the rasterize. Contains ZBinOffset|ZBinCount|TileCoord.
+	if (bSWRaster)
 	{
 		FRDGBufferRef ZBinData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32)*2, CommonParameters.MaxZBinDataCount), TEXT("RenderCurve.Compaction.ZBinData"));
 		TransientData.ZBinData = GraphBuilder.CreateSRV(ZBinData);
@@ -784,13 +909,14 @@ void AddRenderCurveRasterPipeline(
 	}
 
 	// Rasterizer
+	if (bSWRaster)
 	{		
 		FRDGBufferRef RasterWorkQueue = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("RenderCurve.Rasterizer.WorkQueue"));
 		FRDGBufferUAVRef RWRasterWorkQueue = GraphBuilder.CreateUAV(RasterWorkQueue, PF_R32_UINT);
 		AddClearUAVPass(GraphBuilder, RWRasterWorkQueue, 0u);
 		MemoryTracker.Add(RasterWorkQueue);
 
-		FRenderCurveRasterizerCS::FParameters* Parameters = GraphBuilder.AllocParameters<FRenderCurveRasterizerCS::FParameters>();
+		FRenderCurveSWRasterizerCS::FParameters* Parameters = GraphBuilder.AllocParameters<FRenderCurveSWRasterizerCS::FParameters>();
 		Parameters->CommonParameters 			= CommonParameters;
 		Parameters->SceneTileDepthTexture		= TransientData.SceneTileDepth;
 		Parameters->SceneDepthTexture 			= SceneDepthTexture;
@@ -805,16 +931,63 @@ void AddRenderCurveRasterPipeline(
 		Parameters->RasterWorkQueue				= RWRasterWorkQueue;
 		Parameters->OutputTexture				= GraphBuilder.CreateUAV(SceneColorTexture);
 
-		FRenderCurveRasterizerCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FRenderCurveRasterizerCS::FDebug>(bDebug);
-		TShaderMapRef<FRenderCurveRasterizerCS> ComputeShader(ShaderMap, PermutationVector);
-		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("RenderCurve::Rasterizer"), ComputeShader, Parameters, FIntVector(CommonParameters.NumRasterizers, 1, 1));
+		FRenderCurveSWRasterizerCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FRenderCurveSWRasterizerCS::FDebug>(bDebug);
+		TShaderMapRef<FRenderCurveSWRasterizerCS> ComputeShader(ShaderMap, PermutationVector);
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("RenderCurve::SWRasterizer"), ComputeShader, Parameters, FIntVector(CommonParameters.NumRasterizers, 1, 1));
+	}
+
+	// Rasterizer
+	if (bHWRaster)
+	{	
+		FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(CommonParameters.Resolution, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable);
+		FRDGTextureRef Output = GraphBuilder.CreateTexture(Desc, TEXT("RenderCurve.HWRasterizerOutput"));
+		AddClearRenderTargetPass(GraphBuilder, Output, FLinearColor::Black);
+
+		FRenderCurveHWRasterizerParameters* Parameters = GraphBuilder.AllocParameters<FRenderCurveHWRasterizerParameters>();
+		Parameters->MS.CommonParameters = CommonParameters;
+		Parameters->MS.ViewMinMaxZ = TransientData.MinMaxZ;
+		Parameters->MS.SceneTileDepthTexture = TransientData.SceneTileDepth;
+		Parameters->MS.VisibleClusters = TransientData.VisibleClustersSRV;
+		Parameters->MS.VisibleClustersCount = TransientData.VisibleClusterCountSRV;
+		Parameters->PS.RenderTargets[0] = FRenderTargetBinding(Output, ERenderTargetLoadAction::ENoAction);
+		Parameters->IndirectArgs = TransientData.HWRasterizerArgs;
+
+		TShaderMapRef<FRenderCurveHWRasterizerMS> MeshShader(ShaderMap);
+		TShaderMapRef<FRenderCurveHWRasterizerPS> PixelShader(ShaderMap);
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("RenderCurve::HWRasterizer"),
+			Parameters,
+			ERDGPassFlags::Raster,
+			[Parameters, MeshShader, PixelShader](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			FGraphicsPipelineStateInitializer GraphicsPSOInit;
+			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+			GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero>::GetRHI();
+			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
+			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+			GraphicsPSOInit.BoundShaderState.SetMeshShader(MeshShader.GetMeshShader());
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+			SetShaderParameters(RHICmdList, MeshShader, MeshShader.GetMeshShader(), Parameters->MS);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), Parameters->PS);
+
+			RHICmdList.SetViewport(0, 0, 0.0f, Parameters->MS.CommonParameters.Resolution.X, Parameters->MS.CommonParameters.Resolution.Y, 1.0f); // MinRect?
+			//RHICmdList.DispatchMeshShader(64, 1, 1);			
+			RHICmdList.DispatchIndirectMeshShader(Parameters->IndirectArgs->GetIndirectRHICallBuffer(), 0);
+			
+			//FORCEINLINE_DEBUGGABLE void DispatchIndirectMeshShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
+		});
 	}
 
 	// Debug drawing
 	if (bDebug)
 	{
 		FRenderCurveDebugDrawingCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FRenderCurveDebugDrawingCS::FSWRaster>(bSWRaster);
 		TShaderMapRef<FRenderCurveDebugDrawingCS> ComputeShader(ShaderMap, PermutationVector);
 
 		FRenderCurveDebugDrawingCS::FParameters* Parameters = GraphBuilder.AllocParameters<FRenderCurveDebugDrawingCS::FParameters>();

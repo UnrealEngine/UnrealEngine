@@ -14,6 +14,7 @@
 #include "ShaderParameterStruct.h"
 #include "SceneView.h"
 #include "Math/MathFwd.h"
+#include "RenderCurveDefinitions.h"
 
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
@@ -57,7 +58,7 @@ FString FGroomBuilder::GetVersion()
 	FString Out = TEXT("v20_debug4");
 	if (IsRenderCurveEnabled())
 	{
-		Out += TEXT("_Curve3e");
+		Out += TEXT("_Curve4a");
 	}
 	return Out;
 }
@@ -4298,10 +4299,10 @@ struct FPackedCluster
 	{
 		// 16b
 		FVector3f Center = FVector3f::ZeroVector;
-		uint8 CurveCount = 0;
+		uint8 CurvePerCluster = 0;
 		uint8 PointPerCurve = 0;
+		uint8 CurveCount = 0;
 		uint8 Pad0 = 0;
-		uint8 Pad1 = 0;
 
 		// 16b 
 		FFloat16 MaxLength = 0;
@@ -4346,6 +4347,8 @@ void InternalBuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRend
 	const uint32 PointPerCurve = 16u; // TODO: Use histogram for picking correct value? Pixel metric needs to take that into account
 	const uint32 ClusterCount = FMath::DivideAndRoundUp(In.GetNumCurves(), CurvePerCluster);
 
+	static_assert(CurvePerCluster == RENDERCURVE_CURVE_PER_CLUSTER);
+
 	const FHairStrandsCurves& Curves = In.StrandsCurves;
 	const FHairStrandsPoints& Points = In.StrandsPoints;
 
@@ -4365,6 +4368,7 @@ void InternalBuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRend
 	{
 		uint32 PointPerCurve = 0;
 		uint32 CurvePerCluster = 0;
+		uint32 CurveCount = 0;
 		float MaxRadius = 0.f;
 		float MaxLength = 0.f;
 		FVector3f BoundCenter = FVector3f::ZeroVector;
@@ -4430,6 +4434,7 @@ void InternalBuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRend
 	{
 		FCluster& Cluster = Clusters[ClusterIndex];
 		Cluster.Curves.SetNum(CurvePerCluster);
+		Cluster.CurveCount   	= 0;
 		Cluster.PointPerCurve   = PointPerCurve;
 		Cluster.CurvePerCluster = CurvePerCluster;
 		Cluster.MaxRadius       = 0.f;
@@ -4451,6 +4456,9 @@ void InternalBuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRend
 				Curve.bValid.Init(false, PointPerCurve);
 				continue;
 			}
+
+			// Valid curve count
+			++Cluster.CurveCount;
 
 			const uint32 ClusterCurveIndex = FMath::Min(CurveIt, ClusterCurveCount-1);
 			const uint32 CurveIndex = ClusterCurveIndices[ClusterIndex][ClusterCurveIndex];
@@ -4536,7 +4544,8 @@ void InternalBuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRend
 		const FCluster& Cluster = Clusters[ClusterIndex];
 		FPackedCluster& PackedCluster = PackedClusters[ClusterIndex];
 		PackedCluster.Header.Center           = Cluster.Curves[0].Points[0]; // First point for now
-		PackedCluster.Header.CurveCount       = Cluster.CurvePerCluster;
+		PackedCluster.Header.CurveCount       = Cluster.CurveCount;
+		PackedCluster.Header.CurvePerCluster  = Cluster.CurvePerCluster;
 		PackedCluster.Header.PointPerCurve    = Cluster.PointPerCurve;
 		PackedCluster.Header.MaxLength        = Cluster.MaxLength;
 		PackedCluster.Header.MaxRadius        = Cluster.MaxRadius;
@@ -4554,7 +4563,7 @@ void InternalBuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRend
 		PackedCluster.Header.LocalBoundExtentY = FFloat16(Cluster.BoundExtent.Y);
 		PackedCluster.Header.LocalBoundExtentZ = FFloat16(Cluster.BoundExtent.Z);
 
-		PackedCluster.Data.PackedPoints.SetNum(PackedCluster.Header.CurveCount * PackedCluster.Header.PointPerCurve);
+		PackedCluster.Data.PackedPoints.SetNum(PackedCluster.Header.CurvePerCluster * PackedCluster.Header.PointPerCurve);
 		for (uint32 PointIt = 0; PointIt < Cluster.PointPerCurve; ++PointIt)
 		{
 			for (uint32 CurveIt = 0; CurveIt < Cluster.CurvePerCluster; ++CurveIt)

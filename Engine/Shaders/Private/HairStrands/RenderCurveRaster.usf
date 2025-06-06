@@ -5,6 +5,7 @@
 #include "/Engine/Public/Platform.ush"
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/SceneData.ush"
+#include "/Engine/Shared/RenderCurveDefinitions.h"
 #include "../Nanite/NaniteHZBCull.ush"
 #include "../ColorMap.ush"
 
@@ -22,14 +23,12 @@
 #define BIN_RASTER_INV_SIZE (1.f / float(RASTER_TILE_SIZE))
 #define RASTER_TILE_SIZE_DIV_AS_SHIFT 3
 
-// 
-#define NUM_CURVE_PER_CLUSTER 64
-#define RENDER_CURVE_PRIMITIVE_DATA_STRIDE_IN_BYTES 16
-
 #define FPackedSegmentType uint4
 
+#if COMPUTESHADER
 #ifndef THREADGROUP_SIZE
 #error THREADGROUP_SIZE needs to be defined
+#endif
 #endif
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -102,7 +101,7 @@ FRenderCurveInstanceData GetRenderCurveInstanceData(uint InPrimitiveIndex)
 	FRenderCurveInstanceData Out = (FRenderCurveInstanceData)0;
 	if (InPrimitiveIndex < Scene.RenderCurve.InstanceCount)
 	{
-		const uint4 Packed = Scene.RenderCurve.RenderCurveInstanceData.Load4(InPrimitiveIndex * RENDER_CURVE_PRIMITIVE_DATA_STRIDE_IN_BYTES);
+		const uint4 Packed = Scene.RenderCurve.RenderCurveInstanceData.Load4(InPrimitiveIndex * RENDERCURVE_PRIMITIVE_DATA_STRIDE_IN_BYTES);
 		Out.bIsValid = true;
 		Out.PersistentPrimitiveIndex = Packed.x;
 		Out.InstanceSceneDataOffset  = Packed.y;
@@ -126,6 +125,7 @@ struct FClusterHeader
 {
 	float3 Center;
 	uint CurveCount;
+	uint CurvePerCluster;
 	uint PointPerCurve;
 	float MaxLength;
 	float MaxRadius;
@@ -142,8 +142,9 @@ FClusterHeader GetClusterHeader(uint InClusterIndex)
 		const uint4 Packed1 = Scene.RenderCurve.ClusterData.Load4(InClusterIndex * Scene.RenderCurve.MaxClusterStrideInBytes + 16u);
 
 		Out.Center           = asfloat(Packed0.xyz);
-		Out.CurveCount       = BitFieldExtractU32(Packed0.w, 8, 0);
+		Out.CurvePerCluster  = BitFieldExtractU32(Packed0.w, 8, 0);
 		Out.PointPerCurve    = BitFieldExtractU32(Packed0.w, 8, 8);
+		Out.CurveCount		 = BitFieldExtractU32(Packed0.w, 8, 16);
 
 		Out.MaxLength        = f16tof32(BitFieldExtractU32(Packed1.x, 16,  0));
 		Out.MaxRadius        = f16tof32(BitFieldExtractU32(Packed1.x, 16, 16));
@@ -213,7 +214,7 @@ FCurvePoint GetClusterPoint(FClusterHeader Header, uint ClusterIndex, uint Curve
 {
 	const uint HeaderStride = 32u;
 	const uint PointStride  = 8u;
-	const uint PointOffsetInBytes = (Header.CurveCount * PointIndex + CurveIndex) * PointStride;
+	const uint PointOffsetInBytes = (Header.CurvePerCluster * PointIndex + CurveIndex) * PointStride;
 	const uint2 Packed = Scene.RenderCurve.ClusterData.Load2(ClusterIndex * Scene.RenderCurve.MaxClusterStrideInBytes + HeaderStride + PointOffsetInBytes);
 	return UnpackCurvePoint(Packed, Header.Center, Header.MaxRadius);
 }
@@ -1531,7 +1532,7 @@ void CompactionCS(uint DispatchThreadID : SV_DispatchThreadID, uint GroupThreadI
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#ifdef RasterizerCS
+#ifdef SWRasterizerCS
 
 #define MAX_THREAD_ITERATION_COUNT 4096
 #define RASTER_TILE_COUNT_2D (BIN_TILE_SIZE / RASTER_TILE_SIZE)           // = 4x4
@@ -1698,7 +1699,7 @@ FShaderPrintContext GetShaderPrintContextPerRasterThread(FCoord Coord)
 #endif
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void RasterizerCS(uint DispatchThreadID : SV_DispatchThreadID, uint GroupThread1D : SV_GroupIndex, uint GroupID : SV_GroupID)
+void SWRasterizerCS(uint DispatchThreadID : SV_DispatchThreadID, uint GroupThread1D : SV_GroupIndex, uint GroupID : SV_GroupID)
 {
 	ResolvedView = ResolveView();
 
@@ -2044,13 +2045,16 @@ void RasterizerCS(uint DispatchThreadID : SV_DispatchThreadID, uint GroupThread1
 			#endif
 
 			// Write out
-			OutputTexture[Coord.Out.PixelCoord] = float4(OutColor, 1.f);
+			//if (OutTransmittance < 1.f)
+			{
+				OutputTexture[Coord.Out.PixelCoord] = float4(OutColor, 1.f);
+			}
 
 		} // if (bValidWork)
 
 	} // while()
 }
-#endif // RasterizerCS
+#endif // SWRasterizerCS
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -2070,10 +2074,11 @@ Buffer<uint> VisibleClusterArgs;
 StructuredBuffer<uint2> VisibleClusters;
 
 Texture2D<uint2> SceneTileDepthTexture;
+StructuredBuffer<uint> ViewMinMaxZ;
 
+#if PERMUTATION_SWRASTER
 Texture2DArray<uint> TileSegmentCount;
 StructuredBuffer<uint> TileDataAllocatedCount;
-StructuredBuffer<uint> ViewMinMaxZ;
 
 StructuredBuffer<uint2> ZBinData;
 StructuredBuffer<uint2> RasterWork;
@@ -2081,6 +2086,7 @@ StructuredBuffer<uint> RasterWorkAllocatedCount;
 StructuredBuffer<FPackedSegmentType> ZBinSegmentData;
 StructuredBuffer<uint> ZBinSegmentAllocatedCount;
 StructuredBuffer<uint> ZBinDataAllocatedCount;
+#endif
 
 void PrintRatio(inout FShaderPrintContext Ctx, uint In, uint InMax, uint InDigit)
 {
@@ -2094,10 +2100,12 @@ void DebugDrawingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 	const uint VisibleInstanceCount = VisibleInstanceArgs[0];
 	const uint VisibleClusterCount = VisibleClusterArgs[3];
+	#if PERMUTATION_SWRASTER
 	const uint TileDataAllocCount = TileDataAllocatedCount[0];
 	const uint RasterWorkAllocCount = RasterWorkAllocatedCount[0];
 	const uint ZBinSegAllocatedCount = ZBinSegmentAllocatedCount[0];
 	const uint ZBinDatAllocatedCount = ZBinDataAllocatedCount[0];
+	#endif
 
 	const FMinMaxZ MinMaxZ = UnpackMinMaxZ(ViewMinMaxZ[0], ViewMinMaxZ[1]);
 
@@ -2120,6 +2128,7 @@ void DebugDrawingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		Print(Ctx, TEXT("MaxZ                : "), FontWhite); Print(Ctx, MinMaxZ.MaxZ, FontYellow); Newline(Ctx);
 		Newline(Ctx);
 
+		#if PERMUTATION_SWRASTER
 		Print(Ctx, TEXT("Segment & ZBin"), FontOrange); Newline(Ctx);
 		Print(Ctx, TEXT("MaxSegmentDataCount : "), FontWhite); Print(Ctx, MaxSegmentDataCount, FontYellow); Newline(Ctx);
 		Print(Ctx, TEXT("ZBin Data alloc.    : "), FontWhite); PrintRatio(Ctx, ZBinDatAllocatedCount, MaxZBinDataCount, 9); Newline(Ctx);
@@ -2140,6 +2149,7 @@ void DebugDrawingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		Print(Ctx, TEXT("Raster Work         : "), FontWhite); PrintRatio(Ctx, RasterWorkAllocCount, MaxRasterWorkCount, 6); Newline(Ctx);
 		Print(Ctx, TEXT("Raster Load         : "), FontWhite); Print(Ctx, RasterWorkAllocCount / float(NumRasterizers), FontYellow); Newline(Ctx);
 		Newline(Ctx);
+		#endif
 
 		Print(Ctx, TEXT("Memory"), FontOrange); Newline(Ctx);
 		Print(Ctx, TEXT("Buffer Memory(MB)   : "), FontWhite); Print(Ctx, TotalBufferMemoryInMBytes, FontYellow); Newline(Ctx);
@@ -2147,6 +2157,7 @@ void DebugDrawingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		Newline(Ctx);
 
 		// Cursor bin
+		#if PERMUTATION_SWRASTER
 		if (0)
 		{
 			const uint2 BinCoord = uint2(GetCursorPos()) >> BIN_TILE_SIZE_DIV_AS_SHIFT;
@@ -2158,10 +2169,11 @@ void DebugDrawingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 			AddQuadSS(Ctx, BinCoord * BIN_TILE_SIZE, (BinCoord + 1) * BIN_TILE_SIZE, ColorRed);
 			Print(Ctx, TEXT("SegmentCount        : "), FontWhite); Print(Ctx, SegmentCount, FontYellow); Newline(Ctx);
 		}
+		#endif
 	}
 
 	// Draw bining tiles
-	#if 0
+	#if PERMUTATION_SWRASTER
 	if (all(DispatchThreadId.xy < BinTileRes))
 	{
 		const uint2 BinCoord = DispatchThreadId.xy;
@@ -2189,7 +2201,7 @@ void DebugDrawingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	#endif
 
 	// Draw ZBin tiles
-	#if 1
+	#if PERMUTATION_SWRASTER
 	if (0)
 	//if (all(DispatchThreadId == 0))
 	{
@@ -2257,7 +2269,7 @@ void DebugDrawingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 		// Cluster curves
 		#if 0
-		for (uint CurveIt = 0; CurveIt < ClusterHeader.CurveCount; ++CurveIt)
+		for (uint CurveIt = 0; CurveIt < ClusterHeader.CurvePerCluster; ++CurveIt)
 		{
 			float3 PrevPoint = 0;
 			for (uint PointIt = 0; PointIt < ClusterHeader.PointPerCurve; ++PointIt)
@@ -2422,3 +2434,205 @@ void SegmentLUTCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint2 GroupThrea
 	#endif // PERMUTATION_DEBUG
 }
 #endif // SegmentLUTCS
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#ifdef IndirectArgsCS
+
+Buffer<uint>				InVisibleClusterArgs;
+RWBuffer<uint> 				OutHWRasterIndirectArgs;
+RWStructuredBuffer<uint>	OutVisibleClusterCount;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void IndirectArgsCS(uint GroupThread1D : SV_GroupIndex, uint GroupID : SV_GroupID)
+{
+	if (GroupThread1D == 0)
+	{
+		const uint VisibleClusterCount = InVisibleClusterArgs[3];
+		OutHWRasterIndirectArgs[0] = RENDERCURVE_CURVE_PER_CLUSTER;
+		OutHWRasterIndirectArgs[1] = VisibleClusterCount;
+		OutHWRasterIndirectArgs[2] = 1;
+
+		OutVisibleClusterCount[0] = VisibleClusterCount;
+	}
+}
+#endif // IndirectArgsCS
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#if defined(HWRasterizerMS) || defined(HWRasterizerPS)
+struct VSOut
+{
+	float4 Position	: SV_Position;
+	float CoordU : TEXCOORD1;
+};
+
+struct VSPrimiveOut
+{
+	// Use uint4 to prevent compiler from erroneously packing per-vertex and per-prim attributes together
+	nointerpolation uint PackedVisibleCurve : TEXCOORD2;
+};
+
+struct FVisibleCurve
+{
+	uint VisibleClusterIndex;	/* [0-65k] */
+	uint CurveIndex; 			/* [0-64]  */
+	uint PointIndex; 			/* [0-64]  */
+};
+
+uint PackCurveSegment(FVisibleCurve In)
+{
+	return (In.VisibleClusterIndex << 16u) | (In.CurveIndex << 8) | (In.PointIndex);
+}
+
+FVisibleCurve UnpackCurveSegment(uint In)
+{
+	FVisibleCurve Out;
+	Out.VisibleClusterIndex = BitFieldExtractU32(In, 16, 16);
+	Out.CurveIndex = BitFieldExtractU32(In, 8, 8);
+	Out.PointIndex = BitFieldExtractU32(In, 8, 0);
+	return Out;
+}
+#endif
+
+#ifdef HWRasterizerMS
+
+StructuredBuffer<uint>    ViewMinMaxZ;
+Texture2D<uint2>          SceneTileDepthTexture;
+StructuredBuffer<uint2>   VisibleClusters;
+StructuredBuffer<uint>    VisibleClustersCount;
+
+#ifndef MESHSHADER
+#error This shader requires mesh shader support
+#endif
+
+// Dispatch layout
+// ---------------
+// 1 group  -> 1 curve
+// 1 thread -> 1 point -> 2 vertices | 2 triangles
+// 1 cluster == 64 group
+
+MESH_SHADER_TRIANGLE_ATTRIBUTES(128)
+void HWRasterizerMS(
+	uint GroupThreadID : SV_GroupThreadID,
+	uint3 GroupID : SV_GroupID,
+	MESH_SHADER_VERTEX_EXPORT(VSOut, 128),
+	MESH_SHADER_TRIANGLE_EXPORT(126),
+	MESH_SHADER_PRIMITIVE_EXPORT(VSPrimiveOut, 126)
+)
+{
+	ResolvedView = ResolveView();
+
+	uint NumUniqueVerts = 0;
+	uint3 VertIndexes = 0;
+	
+	bool bValid = false;
+	float3 SP0 = 0;
+	float3 SP1 = 0;
+	
+	// 1. Load data
+	float4 ClipP0 = float4(INFINITE_FLOAT, INFINITE_FLOAT, INFINITE_FLOAT, INFINITE_FLOAT);
+	float4 ClipP1 = ClipP0;
+	float UCoord0 = 0;
+	uint PointCount = 0;
+	uint CurveCount = 0;
+	float SignT = 1;
+	const uint PointIt = GroupThreadID;
+	const uint CurveIt = GroupID.x;
+	const uint ClusterFetchIndex = GroupID.y; // TODO linearize .yz
+	if (ClusterFetchIndex < VisibleClustersCount[0])
+	{
+		const uint2 VisibleData = VisibleClusters[ClusterFetchIndex];
+		const uint PrimitiveIndex = VisibleData.x;
+		const uint ClusterIndex = VisibleData.y;
+		const FRenderCurveInstanceData RenderCurveInstanceData = GetRenderCurveInstanceData(PrimitiveIndex);
+		const FClusterHeader ClusterHeader = GetClusterHeader(ClusterIndex);
+		const float4x4 LocalToClip = mul(RenderCurveInstanceData.LocalToTranslatedWorld, ResolvedView.TranslatedWorldToClip);
+
+		const uint PointIt0 = GroupThreadID;
+		const uint PointIt1 = PointIt0 + 1 < ClusterHeader.PointPerCurve ? PointIt0 + 1 : PointIt0 - 1;
+		SignT = PointIt0 + 1 < ClusterHeader.PointPerCurve ? 1 : -1;
+
+		CurveCount = ClusterHeader.CurveCount;
+		PointCount = ClusterHeader.CurveCount > 0 && CurveIt < ClusterHeader.CurveCount ? ClusterHeader.PointPerCurve : 0u;
+		if (PointIt0 < PointCount && CurveIt < CurveCount)
+		{
+			const FCurvePoint Point0 = GetClusterPoint(ClusterHeader, ClusterIndex, CurveIt, PointIt0);
+			const FCurvePoint Point1 = GetClusterPoint(ClusterHeader, ClusterIndex, CurveIt, PointIt1);
+			if (Point0.bValid && Point1.bValid)
+			{
+				float4 ClipPosition0 = mul(float4(Point0.Position, 1), LocalToClip);
+				float4 ClipPosition1 = mul(float4(Point1.Position, 1), LocalToClip);
+				UCoord0 = Point0.UCoord;
+				ClipP0 = ClipPosition0;
+				ClipP1 = ClipPosition1;
+				bValid = true;
+			}
+		}
+	}
+
+	// 2. Write out VertexCount/TriangleCount for the whole batch
+	const uint VertexCount = 2 * PointCount;
+	const uint TriangleCount = PointCount > 0 ? 2 * (PointCount - 1) : 0u;
+	SetMeshOutputCounts(VertexCount, TriangleCount);
+
+	// 3. Write Vertex / Triangle
+	if (PointIt < PointCount && CurveIt < CurveCount)
+	{
+		const float2 CP0 = ClipP0.xy;
+		const float2 CP1 = ClipP1.xy;
+		const float2 CT  = normalize(CP1 - CP0) * SignT;
+		const float2 CR  = abs(CT.x) > 0.001f ? float2(CT.y, -CT.x) : float2(-CT.y, CT.x);
+
+		const float2 InvClipResolution = 2.f / Resolution;
+		const float  ClipPixelSize = max(InvClipResolution.x, InvClipResolution.y);
+
+		VSOut OutVL, OutVR;
+		OutVL.Position = bValid ? float4(ClipP0.xy - CR * ClipPixelSize * ClipP0.w, ClipP0.zw) : ClipP0;
+		OutVR.Position = bValid ? float4(ClipP0.xy + CR * ClipPixelSize * ClipP0.w, ClipP0.zw) : ClipP0;
+		OutVL.CoordU = UCoord0;
+		OutVR.CoordU = UCoord0;
+
+		// Vertices
+		{
+			const uint VertexIndex = PointIt*2;
+			MESH_SHADER_WRITE_VERTEX(VertexIndex + 0, OutVL);
+			MESH_SHADER_WRITE_VERTEX(VertexIndex + 1, OutVR);
+		}
+		
+		// Triangles
+		const uint TriangleIndex = PointIt*2;
+		if (TriangleIndex < TriangleCount)
+		{
+			// Triangle indices
+			const uint3 OutT0 = uint3(0, 1, 2) + TriangleIndex;
+			const uint3 OutT1 = uint3(1, 3, 2) + TriangleIndex;
+			MESH_SHADER_WRITE_TRIANGLE(TriangleIndex + 0, OutT0);
+			MESH_SHADER_WRITE_TRIANGLE(TriangleIndex + 1, OutT1);
+
+			// Attributes
+			FVisibleCurve VisibleCurve;
+			VisibleCurve.VisibleClusterIndex = ClusterFetchIndex;
+			VisibleCurve.CurveIndex = CurveIt;
+			VisibleCurve.PointIndex = PointIt;
+			VSPrimiveOut OutPrimAttributes;
+			OutPrimAttributes.PackedVisibleCurve = PackCurveSegment(VisibleCurve);
+			MESH_SHADER_WRITE_PRIMITIVE(TriangleIndex + 0, OutPrimAttributes);
+			MESH_SHADER_WRITE_PRIMITIVE(TriangleIndex + 1, OutPrimAttributes);
+		}
+	}
+}
+#endif // HWRasterizerMS
+
+#ifdef HWRasterizerPS
+
+void HWRasterizerPS(
+	in float4 SvPosition: SV_Position,
+	in float InCoordU : TEXCOORD1,
+	in uint InPackedAttribute : TEXCOORD2,
+	out float4 OutColor0 : SV_Target0)
+{
+	const FVisibleCurve Curve = UnpackCurveSegment(InPackedAttribute);
+	OutColor0 = float4(InCoordU, Curve.VisibleClusterIndex, Curve.CurveIndex, Curve.PointIndex);
+}
+#endif // HWRasterizerPS
