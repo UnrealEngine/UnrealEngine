@@ -10,6 +10,7 @@ public class MultiServerReplication : ModuleRules
 			new string[] {
                 "Core",
                 "CoreUObject",
+                "CoreOnline",
                 "Engine",
 				"NetCore",
 				"MultiServerConfiguration"
