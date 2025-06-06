@@ -129,6 +129,11 @@ typedef struct LppProjectPreferences
 		bool isEnabled;
 	} virtualDrive;
 
+	struct Vfs
+	{
+		const wchar_t* entries;
+	} vfs;
+
 	struct UnitySplitting
 	{
 		const char* fileExtensions;
@@ -185,6 +190,8 @@ LPP_API LppProjectPreferences LppCreateDefaultProjectPreferences(void)
 	prefs.virtualDrive.letterPlusColon = "";
 	prefs.virtualDrive.directory = L"";
 	prefs.virtualDrive.isEnabled = false;
+
+	prefs.vfs.entries = L"";
 
 	prefs.unitySplitting.fileExtensions = ".cpp;.c;.cc;.c++;.cp;.cxx";
 	prefs.unitySplitting.threshold = 3;

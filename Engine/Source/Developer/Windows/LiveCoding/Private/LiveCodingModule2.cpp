@@ -3,12 +3,11 @@
 #if LC_VERSION == 2
 
 #include "LiveCodingModule2.h"
-#include "Framework/Application/IInputProcessor.h"
-#include "Framework/Application/SlateApplication.h"
-#include "GenericPlatform/GenericApplication.h"
 #include "LiveCodingLog.h"
-
-#pragma optimize("", off)
+#include "BuildSettings.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "LPP_API_x64_CPP.h"
@@ -20,33 +19,48 @@ IMPLEMENT_MODULE(FLiveCodingModule, LiveCoding)
 
 LLM_DEFINE_TAG(LiveCoding);
 
-struct FLiveCodingModule::FKeyProcessor : public IInputProcessor
+void PrecompileHook(lpp::LppPrecompileHookId, const wchar_t* const recompiledModulePath, unsigned int filesToCompileCount) { UE_LOG(LogLiveCoding, Display, TEXT("Compiling...")); }
+LPP_PRECOMPILE_HOOK(PrecompileHook);
+
+void CompileSuccessHook(lpp::LppCompileSuccessHookId, const wchar_t* const recompiledModulePath, const wchar_t* const recompiledSourcePath) { UE_LOG(LogLiveCoding, Display, TEXT("Compile success!")); } 
+LPP_COMPILE_SUCCESS_HOOK(CompileSuccessHook);
+
+void CompileErrorHook(lpp::LppCompileErrorHookId, const wchar_t* const recompiledModulePath, const wchar_t* const recompiledSourcePath, const wchar_t* const compilerOutput)
 {
-	FKeyProcessor(FLiveCodingModule& M) : Module(M) {}
+	UE_LOG(LogLiveCoding, Display, TEXT("Compile error:")); 
+	UE_LOG(LogLiveCoding, Display, TEXT("%s"), WCHAR_TO_TCHAR(compilerOutput)); 
+}
+LPP_COMPILE_ERROR_HOOK(CompileErrorHook);
 
-	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
-	{
-	}
 
-    virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& KeyEvent) override
-	{
-		if (KeyEvent.GetKey() != EKeys::F11)
-		{
-			return false;
-		}
+void LinkStartHook(lpp::LppLinkStartHookId, const wchar_t* const recompiledModulePath) { UE_LOG(LogLiveCoding, Display, TEXT("Linking...")); }
+LPP_LINK_START_HOOK(LinkStartHook);
 
-		FModifierKeysState KeyState = SlateApp.GetModifierKeys();
-		if (!KeyState.IsLeftControlDown() || !KeyState.IsLeftAltDown())
-		{
-			return false;
-		}
+void LinkSuccessHook(lpp::LppLinkSuccessHookId, const wchar_t* const recompiledModulePath) { UE_LOG(LogLiveCoding, Display, TEXT("Link sucess!")); }
+LPP_LINK_SUCCESS_HOOK(LinkSuccessHook);
 
-		Module.StartLivePlusPlus(true);
-		return true;
-	}
+void LinkErrorHook(lpp::LppLinkErrorHookId, const wchar_t* const recompiledModulePath, const wchar_t* const linkerOutput)
+{
+	UE_LOG(LogLiveCoding, Display, TEXT("Link error:")); 
+	UE_LOG(LogLiveCoding, Display, TEXT("%s"), WCHAR_TO_TCHAR(linkerOutput)); 
+}
+LPP_LINK_ERROR_HOOK(LinkErrorHook);
 
-	FLiveCodingModule& Module;
-};
+//void PostcompileHook(lpp::LppPostcompileHookId, const wchar_t* const recompiledModulePath, unsigned int filesToCompileCount) { UE_LOG(LogLiveCoding, Display, TEXT("Compile done...")); } 
+//LPP_POSTCOMPILE_HOOK(PostcompileHook);
+
+void PrePatchHook(lpp::LppHotReloadPrepatchHookId, const wchar_t* const recompiledModulePath, const wchar_t* const* const modifiedFiles, unsigned int modifiedFilesCount, const wchar_t* const* const modifiedClassLayouts, unsigned int modifiedClassLayoutsCount)
+{
+	UE_LOG(LogLiveCoding, Display, TEXT("Patching..."));
+}
+LPP_HOTRELOAD_PREPATCH_HOOK(PrePatchHook);
+
+void PostPatchHook(lpp::LppHotReloadPostpatchHookId, const wchar_t* const recompiledModulePath, const wchar_t* const* const modifiedFiles, unsigned int modifiedFilesCount, const wchar_t* const* const modifiedClassLayouts, unsigned int modifiedClassLayoutsCount)
+{
+	UE_LOG(LogLiveCoding, Display, TEXT("Patching done!"));
+}
+LPP_HOTRELOAD_POSTPATCH_HOOK(PostPatchHook);
+
 
 FLiveCodingModule::FLiveCodingModule()
 {
@@ -56,30 +70,132 @@ FLiveCodingModule::~FLiveCodingModule()
 {
 }
 
+uint32 StartBroker()
+{
+	// Check if broker is running.. Let's do it every time for now.. don't think it takes long time
+	bool isBrokerRunning = false;
+	FPlatformProcess::FProcEnumerator ProcessEnumerator;
+	while (ProcessEnumerator.MoveNext())
+	{
+		const FString ProcessName = ProcessEnumerator.GetCurrent().GetName();
+		if (ProcessName == TEXT("LPP_Broker.exe"))
+		{
+			return ProcessEnumerator.GetCurrent().GetPID();
+		}
+	}
+
+	FString LivePlusPlusPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/") / FPlatformProcess::GetBinariesSubdirectory() / TEXT("LivePlusPlus"));
+
+	UE_LOG(LogLiveCoding, Display, TEXT("Starting LiveCoding Broker."));
+
+	FString BrokerExe = LivePlusPlusPath / TEXT("LPP_Broker.exe");
+	uint32 ProcessId;
+	if (FPlatformProcess::CreateProc(*BrokerExe, NULL, true, true, true, &ProcessId, 0, NULL, NULL, NULL).IsValid())
+	{
+		return ProcessId;
+	}
+	UE_LOG(LogLiveCoding, Error, TEXT("Failed to start broker '%s'."), *BrokerExe);
+	return 0;
+}
+
+LRESULT CALLBACK KeyboardHook(int nCode, WPARAM wParam, LPARAM lParam)
+{
+    if (nCode == HC_ACTION && wParam == WM_KEYDOWN)
+	{
+        KBDLLHOOKSTRUCT* p = (KBDLLHOOKSTRUCT*)lParam;
+        if (p->vkCode == VK_F11)
+		{
+            bool ctrlDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+            bool altDown  = (GetAsyncKeyState(VK_MENU)    & 0x8000) != 0;
+            if (ctrlDown && altDown)
+			{
+				PostThreadMessage(GetCurrentThreadId(), WM_USER, 0, 0);
+			}
+        }
+    }
+    return CallNextHookEx(NULL, nCode, wParam, lParam);
+}
+
+DWORD WINAPI HookThread(void* ModulePtr)
+{
+	FLiveCodingModule& Module = *(FLiveCodingModule*)ModulePtr;
+	HANDLE HotKeyMutex = CreateMutexW(NULL, 0, L"Global\\LiveCodingHotKeyMutex");
+	if (!HotKeyMutex)
+	{
+		UE_LOG(LogLiveCoding, Error, TEXT("CreateMutexW failed when setting up listener for hot key"));
+		return 0;
+	}
+	ON_SCOPE_EXIT{ CloseHandle(HotKeyMutex); HotKeyMutex = NULL; };
+
+    HHOOK KeyboardHookHandle = SetWindowsHookEx(WH_KEYBOARD_LL, KeyboardHook, NULL, 0);
+	if (!KeyboardHookHandle)
+	{
+		UE_LOG(LogLiveCoding, Error, TEXT("SetWindowsHookEx failed when setting up listener for hot key"));
+		return 0;
+	}
+	ON_SCOPE_EXIT{ UnhookWindowsHookEx(KeyboardHookHandle); };
+
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0))
+	{
+        TranslateMessage(&msg);
+        DispatchMessage(&msg);
+		if (msg.message != WM_USER)
+		{
+			continue;
+		}
+
+		DWORD waitResult = WaitForSingleObject(HotKeyMutex, INFINITE);
+		if (waitResult == WAIT_OBJECT_0)
+		{
+			uint32 BrokerPid = StartBroker();
+			ReleaseMutex(HotKeyMutex);
+			Module.OnHotKeyPressed(BrokerPid);
+		}
+		else if (waitResult == WAIT_ABANDONED)
+		{
+			UE_LOG(LogLiveCoding, Error, TEXT("HotKeyMutex was abandoned. Press hotkey again"));
+		}
+    }
+    return 0;
+}
+
+void FLiveCodingModule::OnHotKeyPressed(uint32 BrokerPid)
+{
+	LastSeenBrokerPid = BrokerPid;
+	HotReloadRequested = true;
+
+	if (!EndFrameDelegateHandle.IsValid())
+	{
+		EndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FLiveCodingModule::Tick);
+	}
+}
+
 void FLiveCodingModule::StartupModule()
 {
 	LLM_SCOPE_BYTAG(LiveCoding);
 
-	if (IsBrokerRunning())
-	{
-		StartLivePlusPlus(false);
-	}
-	else if (FSlateApplication::IsInitialized())
-    {
-		KeyProcessor = MakeShared<FKeyProcessor>(*this);
-        FSlateApplication::Get().RegisterInputPreProcessor(KeyProcessor);
-    }
-
-	EndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FLiveCodingModule::Tick);
+	ListenKeyPressThread = CreateThread(NULL, 0, HookThread, this, 0, NULL);
 }
 
 void FLiveCodingModule::ShutdownModule()
 {
-	if (KeyProcessor && FSlateApplication::IsInitialized())
+	if (ListenKeyPressThread)
 	{
-		FSlateApplication::Get().UnregisterInputPreProcessor(KeyProcessor);
+		PostThreadMessage(GetThreadId(ListenKeyPressThread), WM_QUIT, 0, 0);
+		WaitForSingleObject(ListenKeyPressThread, INFINITE);
+		CloseHandle(ListenKeyPressThread);
 	}
+
 	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
+	EndFrameDelegateHandle = {};
+
+	if (Agent)
+	{
+		lpp::LppDestroySynchronizedAgent(Agent);
+		delete Agent;
+		Agent = nullptr;
+	}
 }
 
 void FLiveCodingModule::EnableByDefault(bool bEnable)
@@ -147,6 +263,33 @@ bool FLiveCodingModule::IsCompiling() const
 
 void FLiveCodingModule::Tick()
 {
+	if (!CreateAgent())
+	{
+		FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
+		EndFrameDelegateHandle = {};
+		return;
+	}
+
+	if (HotReloadRequested && Agent->IsReady())
+	{
+		HotReloadRequested = false;
+		Agent->ScheduleReload();
+	}
+
+	// listen to hot-reload and hot-restart requests
+	if (Agent->WantsReload(lpp::LPP_RELOAD_OPTION_SYNCHRONIZE_WITH_RELOAD))
+	{
+		// client code can do whatever it wants here, e.g. synchronize across several threads, the network, etc.
+		// ...
+		Agent->Reload(lpp::LPP_RELOAD_BEHAVIOUR_WAIT_UNTIL_CHANGES_ARE_APPLIED);
+	}
+
+	if (Agent->WantsRestart())
+	{
+		// client code can do whatever it wants here, e.g. finish logging, abandon threads, etc.
+		// ...
+		Agent->Restart(lpp::LPP_RESTART_BEHAVIOUR_INSTANT_TERMINATION, 0u, nullptr);
+	}
 }
 
 ILiveCodingModule::FOnPatchCompleteDelegate& FLiveCodingModule::GetOnPatchCompleteDelegate()
@@ -154,57 +297,70 @@ ILiveCodingModule::FOnPatchCompleteDelegate& FLiveCodingModule::GetOnPatchComple
 	return OnPatchCompleteDelegate;
 }
 
-bool FLiveCodingModule::IsBrokerRunning()
+bool FLiveCodingModule::CreateAgent()
 {
-	FPlatformProcess::FProcEnumerator ProcessEnumerator;
-	while (ProcessEnumerator.MoveNext())
+	if (Agent)
 	{
-		const FString ProcessName = ProcessEnumerator.GetCurrent().GetName();
-		if (ProcessName == TEXT("LPP_Broker.exe"))
+		if (AgentBrokerPid == LastSeenBrokerPid)
+		{
 			return true;
-	}
-	return false;
-}
+		}
 
-void FLiveCodingModule::StartLivePlusPlus(bool StartBroker)
-{
-	if (KeyProcessor)
-	{
-		FSlateApplication::Get().UnregisterInputPreProcessor(KeyProcessor);
-		KeyProcessor = nullptr;
+		delete Agent;
+		Agent = nullptr;
 	}
+
+	AgentBrokerPid = LastSeenBrokerPid;
 
 	FString LivePlusPlusPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/") / FPlatformProcess::GetBinariesSubdirectory() / TEXT("LivePlusPlus"));
+	const TCHAR* VfsPaths = BuildSettings::GetVfsPathsWide();
 
-	if (StartBroker)
-	{
-		FString BrokerExe = LivePlusPlusPath / TEXT("LPP_Broker.exe");
-		uint32 ProcessId;
-		FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*BrokerExe, NULL, true, true, true, &ProcessId, 0, NULL, NULL, NULL);
-		if (!ProcessHandle.IsValid())
-		{
-			UE_LOG(LogLiveCoding, Error, TEXT("Failed to start broker '%s'."), *BrokerExe);
-			return;
-		}
-	}
+	UE_LOG(LogLiveCoding, Display, TEXT("Creating LiveCoding Agent."));
 
 	using namespace lpp;
-
 	LppLocalPreferences LocalPreferences = LppCreateDefaultLocalPreferences();
+
 	LppProjectPreferences ProjectPreferences = LppCreateDefaultProjectPreferences();
+	ProjectPreferences.hotReload.sourcePathFilters = ".gen.cpp";
+	ProjectPreferences.compiler.removeShowIncludes = true;
+	ProjectPreferences.compiler.removeSourceDependencies = true;
+	ProjectPreferences.compiler.captureEnvironment = false; // We have no vcvarsXx in our toolchain dir
+	ProjectPreferences.linker.captureEnvironment = false; // We have no vcvarsXx in our toolchain dir
+	ProjectPreferences.exceptionHandler.isEnabled = false;
+	ProjectPreferences.vfs.entries = VfsPaths;
 
-	LppSynchronizedAgent agent = LPP_DEFAULT_INIT(LPP_INVALID_MODULE);
+	Agent = new LppSynchronizedAgent(LppCreateSynchronizedAgentWithPreferences(&LocalPreferences, *LivePlusPlusPath, &ProjectPreferences));
 
-	//HMODULE lppModule = NULL;
-	//GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCTSTR)&GIsCompileActive, &lppModule);
+	if (!LppIsValidSynchronizedAgent(Agent))
+	{
+		delete Agent;
+		Agent = nullptr;
+		return false;
+	}
 
-	//FString AgentDllExe = LivePlusPlusPath / TEXT("LPP_Broker.exe");
-	LppSynchronizedAgent Agent = LppCreateSynchronizedAgent(&LocalPreferences, *LivePlusPlusPath);
-	//LppStartupDefaultAgent(&agent, &LocalPreferences, LPP_NULL, &ProjectPreferences);
+#if IS_MONOLITHIC
+	Agent->EnableModule(FPlatformProcess::ExecutablePath(), lpp::LPP_MODULES_OPTION_ALL_IMPORT_MODULES, nullptr, nullptr);
+#else
+	// Enable all prior modules.
+	TArray<FModuleStatus> ModuleStatuses;
+	TArray<const TCHAR*> ModuleNames;
 
-	//typedef void LppStartupFunction(LppDefaultAgent*, const LppLocalPreferences* const, const wchar_t* const, const LppProjectPreferences* const);
-	//LppStartupFunction* startup = LPP_REINTERPRET_CAST(LppStartupFunction*)(LppPlatformGetFunctionAddress(lppModule, "LppStartupDefaultAgent"));
-	//startup(&agent, &LocalPreferences, LPP_NULL, &ProjectPreferences);
+	FModuleManager::Get().QueryModules(ModuleStatuses);
+	ModuleNames.Reserve(ModuleStatuses.Num());
+
+	for (const FModuleStatus& ModuleStatus : ModuleStatuses)
+	{
+		if (ModuleStatus.bIsLoaded)
+		{
+			ModuleNames.Add(*ModuleStatus.FilePath);
+		}
+	}
+	
+	Agent->EnableModules(ModuleNames.GetData(), ModuleNames.Num(), lpp::LPP_MODULES_OPTION_ALL_IMPORT_MODULES, nullptr, nullptr);
+	Agent->EnableAutomaticHandlingOfDynamicallyLoadedModules(nullptr, nullptr);
+#endif
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

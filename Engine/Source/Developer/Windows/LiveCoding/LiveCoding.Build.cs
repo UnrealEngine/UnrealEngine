@@ -43,7 +43,6 @@ public class LiveCoding : ModuleRules
 		{
 			PrivateDefinitions.Add("LC_VERSION=2");
 			PrivateIncludePaths.Add("ThirdParty/LivePlusPlus");
-			PrivateDependencyModuleNames.Add("InputCore");
 		}
 		else
 		{

@@ -13,17 +13,8 @@
 #include "Async/TaskGraphFwd.h"
 #include <atomic>
 
-struct IConsoleCommand;
-class IConsoleVariable;
-class ISettingsSection;
-class ULiveCodingSettings;
-class FOutputDevice;
+namespace lpp { struct LppSynchronizedAgent; }
 
-#if WITH_EDITOR
-class FReload;
-#else
-class FNullReload;
-#endif
 
 class FLiveCodingModule final : public ILiveCodingModule
 {
@@ -51,14 +42,20 @@ public:
 	virtual void Tick() override;
 	virtual FOnPatchCompleteDelegate& GetOnPatchCompleteDelegate() override;
 
+	void OnHotKeyPressed(uint32 BrokerPid);
 private:
-	bool IsBrokerRunning();
-	void StartLivePlusPlus(bool StartBroker);
-	struct FKeyProcessor;
-	TSharedPtr<FKeyProcessor> KeyProcessor;
+	bool CreateAgent();
+
 	FText EnableErrorText;
 	FDelegateHandle EndFrameDelegateHandle;
 	FOnPatchCompleteDelegate OnPatchCompleteDelegate;
+	TAtomic<uint32> LastSeenBrokerPid = 0;
+	TAtomic<bool> HotReloadRequested = false;
+
+	uint32 AgentBrokerPid = 0;
+	lpp::LppSynchronizedAgent* Agent = nullptr;
+
+	void* ListenKeyPressThread = nullptr;
 };
 
 #endif // LC_VERSION == 2

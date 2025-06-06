@@ -57,6 +57,8 @@ typedef void LppDisableModuleFunction(const wchar_t* const relativeOrFullPath, L
 typedef void LppDisableModulesFunctionANSI(const char* const* const arrayOfRelativeOrFullPaths, size_t count, LppModulesOption options, void* callbackContext, LppFilterFunctionANSI* callback);
 typedef void LppDisableModulesFunction(const wchar_t* const* const arrayOfRelativeOrFullPaths, size_t count, LppModulesOption options, void* callbackContext, LppFilterFunction* callback);
 
+typedef bool LppIsReadyFunction(void);
+
 typedef bool LppWantsReloadFunction(LppReloadOption option);
 typedef void LppScheduleReloadFunction(void);
 typedef void LppReloadFunction(LppReloadBehaviour behaviour);
@@ -166,6 +168,9 @@ typedef struct LppSynchronizedAgent
 	// Disables several modules with the given options.
 	LppDisableModulesFunctionANSI* DisableModulesANSI;
 	LppDisableModulesFunction* DisableModules;
+
+	// Returns true when agent is ready to handle schedule reload
+	LppIsReadyFunction* IsReady;
 
 	// Returns whether Live++ wants to hot-reload modified files.
 	// Returns true once the shortcut has been pressed, or modified files have been detected when continuous compilation is enabled.
