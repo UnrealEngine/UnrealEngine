@@ -2,6 +2,7 @@
 
 #pragma once
 
+// NOTE: Keep these flags in sync with EVerseClassFlags in UnrealEngineTypes.cs
 enum EVerseClassFlags
 {
 	VCLASS_None = 0x00000000u,
