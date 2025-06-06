@@ -7,6 +7,9 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "GarbageCollectionTesting.generated.h"
 
 UCLASS(Transient)

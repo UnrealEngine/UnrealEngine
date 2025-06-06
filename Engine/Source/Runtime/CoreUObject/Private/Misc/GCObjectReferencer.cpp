@@ -267,12 +267,6 @@ void UGCObjectReferencer::AddInitialReferences(TArray<UObject**>& Out)
 	}
 }
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UGCObjectReferencer, UObject, 
-	{
-		Class->CppClassStaticFunctions = UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(UGCObjectReferencer);
-	}
-);
-
 UGCObjectReferencer* FGCObject::GGCObjectReferencer = nullptr;
 
 // This variable allows inline declaration of GetReferencerName(), which

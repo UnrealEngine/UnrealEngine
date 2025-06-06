@@ -5,6 +5,9 @@
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "CookedMetaData.generated.h"
 
 /**

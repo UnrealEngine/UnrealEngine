@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "OptionalPropertyTestObject.generated.h"
 
 #if WITH_TESTS

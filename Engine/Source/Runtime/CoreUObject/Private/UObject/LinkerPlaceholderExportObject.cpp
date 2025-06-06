@@ -9,12 +9,6 @@ ULinkerPlaceholderExportObject::ULinkerPlaceholderExportObject(const FObjectInit
 }
 
 //------------------------------------------------------------------------------
-IMPLEMENT_CORE_INTRINSIC_CLASS(ULinkerPlaceholderExportObject, UObject,
-	{
-	}
-);
-
-//------------------------------------------------------------------------------
 void ULinkerPlaceholderExportObject::BeginDestroy()
 {
 #if USE_DEFERRED_DEPENDENCY_CHECK_VERIFICATION_TESTS

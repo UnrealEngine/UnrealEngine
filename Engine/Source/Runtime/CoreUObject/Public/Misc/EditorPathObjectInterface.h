@@ -5,6 +5,9 @@
 #include "CoreFwd.h"
 #include "UObject/Interface.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "EditorPathObjectInterface.generated.h"
 
 UINTERFACE(BlueprintType, meta = (CannotImplementInterfaceInBlueprint), MinimalAPI)

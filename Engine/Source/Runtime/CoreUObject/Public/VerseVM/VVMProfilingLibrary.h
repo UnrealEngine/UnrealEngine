@@ -3,7 +3,9 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
+#include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
+#include "UObject/ScriptMacros.h"
 #include "VVMNativeString.h"
 
 #include "VVMProfilingLibrary.generated.h"

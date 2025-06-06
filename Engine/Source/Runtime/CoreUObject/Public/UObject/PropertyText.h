@@ -4,6 +4,9 @@
 #include "CoreMinimal.h"
 #include "UObject/NameTypes.h"
 #include "Internationalization/Text.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "PropertyText.generated.h"
 
 // Structs that support UPROPERTY(..., meta = (GetOptions = <function>)) on FName and FString

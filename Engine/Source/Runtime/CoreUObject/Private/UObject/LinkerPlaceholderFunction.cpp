@@ -8,8 +8,3 @@ ULinkerPlaceholderFunction::ULinkerPlaceholderFunction(const FObjectInitializer&
 {
 }
 
-//------------------------------------------------------------------------------
-IMPLEMENT_CORE_INTRINSIC_CLASS(ULinkerPlaceholderFunction, UFunction,
-	{
-	}
-);

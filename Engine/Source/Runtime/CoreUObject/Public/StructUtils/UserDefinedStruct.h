@@ -8,9 +8,12 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "Misc/Guid.h"
 #include "UObject/Class.h"
-#include "UObject/WeakObjectPtr.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/WeakObjectPtr.h"
 #include "Templates/SubclassOf.h"
+
 #include "UserDefinedStruct.generated.h"
 
 class UUserDefinedStruct;

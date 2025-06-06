@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "Logging/TokenizedMessage.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
 
 #include "DataValidation.generated.h"
 

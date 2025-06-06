@@ -13,6 +13,8 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "TextBuffer.generated.h"
+
 class FArchive;
 
 /**
@@ -20,13 +22,16 @@ class FArchive;
  *
  * The text is contiguous and, if of nonzero length, is terminated by a NULL at the very last position.
  */
+UCLASS(MinimalAPI)
 class UTextBuffer
 	: public UObject
 	, public FOutputDevice
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UTextBuffer, UObject, 0, TEXT("/Script/CoreUObject"), CASTCLASS_None, COREUOBJECT_API)
+	GENERATED_BODY()
 
 public:
+	/** Default constructor for UObject system */
+	COREUOBJECT_API UTextBuffer(const FObjectInitializer& ObjectInitializer);
 
 	/**
 	 * Creates and initializes a new text buffer.

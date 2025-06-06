@@ -3,6 +3,8 @@
 #pragma once
 
 #include "StructUtils.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
 
 #include "InstancedStruct.generated.h"
 

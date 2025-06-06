@@ -13,6 +13,8 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 
+#include "GCObject.generated.h"
+
 class FGCObject;
 
 /**
@@ -20,6 +22,7 @@ class FGCObject;
  * UObject classes and the UObject system. It handles forwarding all
  * calls of AddReferencedObjects() to objects/ classes that register with it.
  */
+UCLASS(Transient, MinimalAPI)
 class UGCObjectReferencer : public UObject
 {
 	struct FImpl;
@@ -31,7 +34,7 @@ class UGCObjectReferencer : public UObject
 	friend struct FReplaceReferenceHelper;
 
 public:
-	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API_NO_CTOR(UGCObjectReferencer, UObject, CLASS_Transient, TEXT("/Script/CoreUObject"), CASTCLASS_None, NO_API);
+	GENERATED_BODY()
 
 	COREUOBJECT_API UGCObjectReferencer(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	COREUOBJECT_API UGCObjectReferencer(FVTableHelper& Helper);

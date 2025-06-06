@@ -6,7 +6,9 @@
 #include "StructUtils/StructView.h"
 #include "Templates/ValueOrError.h"
 #include "Containers/StaticArray.h"
+#include "UObject/ScriptMacros.h"
 #include "UObject/ObjectMacros.h"
+
 #include "PropertyBag.generated.h"
 
 #define UE_API COREUOBJECT_API

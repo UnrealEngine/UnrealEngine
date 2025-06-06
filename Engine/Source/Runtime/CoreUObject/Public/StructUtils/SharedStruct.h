@@ -5,6 +5,8 @@
 #include "StructUtils.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructUtilsTypes.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
 
 #include "SharedStruct.generated.h"
 

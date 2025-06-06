@@ -7,6 +7,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
 
+#include "ARFilter.generated.h"
+
 class FCbField;
 class FCbWriter;
 struct FAssetData;
@@ -16,8 +18,11 @@ struct FAssetData;
  * Each component element is processed as an 'OR' operation while all the components are processed together as an 'AND' operation.
  * This type is mirrored in NoExportTypes.h 
  */
+USTRUCT(BlueprintType, meta = (HasNativeMake = "/Script/Engine.KismetSystemLibrary.MakeARFilter", HasNativeBreak = "/Script/Engine.KismetSystemLibrary.BreakARFilter"))
 struct FARFilter
 {
+	GENERATED_BODY()
+public:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Compilers can complain about deprecated members in compiler generated code
 	FARFilter() = default;
 	FARFilter(FARFilter&&) = default;
@@ -27,14 +32,17 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS // Compilers can complain about deprecated m
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** The filter component for package names */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
 	TArray<FName> PackageNames;
 
 	/** The filter component for package paths */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
 	TArray<FName> PackagePaths;
 
 #if WITH_EDITORONLY_DATA
 	/** The filter component containing specific object paths */
 	UE_DEPRECATED(5.1, "Asset path FNames have been deprecated, use FSoftObjectPath instead.")
+	UPROPERTY()
 	TArray<FName> ObjectPaths;
 #endif
 
@@ -43,13 +51,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Matches against FAssetData::ToSoftObjectPath().
 	 * This is a top level asset path for most assets and a subobject path for assets such as world partition external actors.
 	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
 	TArray<FSoftObjectPath> SoftObjectPaths;
 	
 	/** Deprecated. The filter component for class names. Instances of the specified classes, but not subclasses (by default), will be included. Derived classes will be included only if bRecursiveClasses is true. */
 	UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use ClassPaths.")
+	UPROPERTY(BlueprintReadWrite, Category = AssetRegistry, meta=(DeprecatedProperty, DeprecationMessage="Short asset class names must be converted to full asset pathnames. Use ClassPaths instead."))
 	TArray<FName> ClassNames;
 
 	/** The filter component for class path names. Instances of the specified classes, but not subclasses (by default), will be included. Derived classes will be included only if bRecursiveClasses is true. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
 	TArray<FTopLevelAssetPath> ClassPaths;
 
 	/** The filter component for properties marked with the AssetRegistrySearchable flag */
@@ -57,21 +68,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Deprecated. Only if bRecursiveClasses is true, the results will exclude classes (and subclasses) in this list */
 	UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use RecursiveClassPathsExclusionSet.")
+	UPROPERTY(BlueprintReadWrite, Category = AssetRegistry, meta=(DeprecatedProperty, DeprecationMessage="Short asset class names must be converted to full asset pathnames. Use RecursiveClassPathsExclusionSet instead."))
 	TSet<FName> RecursiveClassesExclusionSet;
 
 	/** Only if bRecursiveClasses is true, the results will exclude classes (and subclasses) in this list */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
 	TSet<FTopLevelAssetPath> RecursiveClassPathsExclusionSet;
 
 	/** If true, PackagePath components will be recursive */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
 	bool bRecursivePaths = false;
 
 	/** If true, subclasses of ClassPaths will also be included and RecursiveClassPathsExclusionSet will be excluded. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
 	bool bRecursiveClasses = false;
 
 	/**
 	 * If true, use only DiskGatheredData, do not calculate from UObjects. @see IAssetRegistry class header for
 	 * bIncludeOnlyOnDiskAssets.
 	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
 	bool bIncludeOnlyOnDiskAssets = false;
 
 	/** The exclusive filter component for package flags. Only assets without any of the specified flags will be returned. */

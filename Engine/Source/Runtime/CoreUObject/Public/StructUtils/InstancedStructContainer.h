@@ -3,6 +3,9 @@
 #pragma once
 
 #include "StructUtils/StructView.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "InstancedStructContainer.generated.h"
 
 #define UE_API COREUOBJECT_API

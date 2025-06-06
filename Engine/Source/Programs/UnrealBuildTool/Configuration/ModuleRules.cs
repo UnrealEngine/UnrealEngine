@@ -1156,6 +1156,11 @@ namespace UnrealBuildTool
 		/// If true, this module can contain UE types (i.e. UCLASS) in namespaces
 		/// </summary>
 		public bool bAllowUETypesInNamespaces = false;
+  
+		/// <summary>
+		/// If true, minimizes the amount of header files included in .generated.h files, which may require more headers from CoreUObject to be explicitly included.
+		/// </summary>
+		public bool bMinimizeGeneratedIncludes = false;
 		
 		/// <summary>
 		/// List of modules names (no path needed) with header files that our module's public headers needs access to, but we don't need to "import" or link against.

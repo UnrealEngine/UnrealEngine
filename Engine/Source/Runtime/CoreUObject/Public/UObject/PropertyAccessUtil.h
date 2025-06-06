@@ -13,6 +13,8 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/UnrealType.h"
 
+#include "PropertyAccessUtil.generated.h"
+
 class FOutputDevice;
 class FProperty;
 class UObject;
@@ -44,8 +46,8 @@ ENUM_CLASS_FLAGS(EPropertyAccessResultFlags);
 
 /**
  * Enum controlling when to emit property change notifications when setting a property value.
- * @note Mirrored in NoExportTypes.h for UHT.
  */
+UENUM(BlueprintType)
 enum class EPropertyAccessChangeNotifyMode : uint8
 {
 	/** Notify only when a value change has actually occurred */

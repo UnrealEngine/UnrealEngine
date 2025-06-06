@@ -8,15 +8,18 @@
 #include "UObject/Object.h"
 #include "UObject/LinkerPlaceholderBase.h"
 
+#include "LinkerPlaceholderExportObject.generated.h"
+
 /**  
  * A utility class for the deferred dependency loader, used to stub in temporary
  * export objects so we don't spawn any Blueprint class instances before the 
  * class is fully regenerated.
  */ 
+UCLASS(MinimalAPI)
 class ULinkerPlaceholderExportObject : public UObject, public FLinkerPlaceholderBase
 {
 public:
-	DECLARE_CASTED_CLASS_INTRINSIC_NO_CTOR(ULinkerPlaceholderExportObject, UObject, /*TStaticFlags =*/0, TEXT("/Script/CoreUObject"), CASTCLASS_None, NO_API)
+	GENERATED_BODY()
 
 	ULinkerPlaceholderExportObject(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 

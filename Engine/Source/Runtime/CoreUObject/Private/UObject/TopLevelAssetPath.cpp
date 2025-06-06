@@ -15,18 +15,6 @@
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectThreadContext.h"
 
-template<>
-struct TStructOpsTypeTraits<FTopLevelAssetPath> : public TStructOpsTypeTraitsBase2<FTopLevelAssetPath>
-{
-	enum
-	{
-		WithStructuredSerializeFromMismatchedTag = true,
-		WithExportTextItem = true,
-		WithImportTextItem = true,
-	};
-};
-UE_IMPLEMENT_STRUCT("/Script/CoreUObject", TopLevelAssetPath)
-
 void FTopLevelAssetPath::AppendString(FWideStringBuilderBase& Builder) const
 {
 	if (!IsNull())
@@ -557,16 +545,18 @@ bool LoadFromCompactBinary(FCbFieldView Field, FTopLevelAssetPath& OutPath)
 	return !Field.HasError();
 }
 
-#if WITH_DEV_AUTOMATION_TESTS 
+#if WITH_TESTS
 
-#include "Misc/AutomationTest.h"
+#include "Tests/TestHarnessAdapter.h"
 #include "Serialization/CompactBinaryValidation.h"
+
+#if WITH_LOW_LEVEL_TESTS
+#include "TestCommon/Expectations.h"
+#endif 
 
 // Combine import/export tests
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTopLevelAssetPathTest, "System.Core.Misc.TopLevelAssetPath", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
-
-bool FTopLevelAssetPathTest::RunTest(const FString& Parameters)
+TEST_CASE_NAMED(FTopLevelAssetPathTest, "System::Core::Misc::TopLevelAssetPath", "[ApplicationContextMask][EngineFilter]")
 {
 	FName PackageName("/Path/To/Package");
 	FName AssetName("Asset");
@@ -574,68 +564,70 @@ bool FTopLevelAssetPathTest::RunTest(const FString& Parameters)
 	FString AssetPathString(WriteToString<FName::StringBufferSize>(PackageName, '.', AssetName).ToView());
 
 	FTopLevelAssetPath EmptyPath;
-	TestEqual(TEXT("Empty path to string is empty string"), EmptyPath.ToString(), FString());
+	CHECK_MESSAGE(TEXT("Empty path to string is empty string"), EmptyPath.ToString().IsEmpty());
 
 	FTopLevelAssetPath PackagePath;
-	TestFalse(TEXT("TrySetPath(NAME_None, NAME_None) fails"), PackagePath.TrySetPath(NAME_None, NAME_None));
-	TestTrue(TEXT("TrySetPath(PackageName, NAME_None) succeeds"), PackagePath.TrySetPath(PackageName, NAME_None));
-	TestEqual(TEXT("PackagePath to string is PackageName"), PackagePath.ToString(), PackageName.ToString());
+	CHECK_FALSE_MESSAGE(TEXT("TrySetPath(NAME_None, NAME_None) fails"), PackagePath.TrySetPath(NAME_None, NAME_None));
+	CHECK_MESSAGE(TEXT("TrySetPath(PackageName, NAME_None) succeeds"), PackagePath.TrySetPath(PackageName, NAME_None));
+	CHECK_EQUALS(TEXT("PackagePath to string is PackageName"), PackagePath.ToString(), PackageName.ToString());
 
 	FTopLevelAssetPath AssetPath;
-	TestTrue(TEXT("TrySetPath(PackageName, AssetName) succeeds"), AssetPath.TrySetPath(PackageName, AssetName));
-	TestEqual(TEXT("AssetPath to string is PackageName.AssetName"), AssetPath.ToString(), AssetPathString);
+	CHECK_MESSAGE(TEXT("TrySetPath(PackageName, AssetName) succeeds"), AssetPath.TrySetPath(PackageName, AssetName));
+	CHECK_EQUALS(TEXT("AssetPath to string is PackageName.AssetName"), AssetPath.ToString(), AssetPathString);
 
 	FTopLevelAssetPath EmptyPathFromString;
-	TestFalse(TEXT("TrySetPath with empty string fails"), EmptyPathFromString.TrySetPath(TEXT("")));
-	TestEqual(TEXT("Empty path to string is empty string"), EmptyPathFromString.ToString(), FString());
+	CHECK_FALSE_MESSAGE(TEXT("TrySetPath with empty string fails"), EmptyPathFromString.TrySetPath(TEXT("")));
+	CHECK_EQUALS(TEXT("Empty path to string is empty string"), EmptyPathFromString.ToString(), FString());
 
 	FTopLevelAssetPath PackagePathFromString;
-	TestTrue(TEXT("TrySetPath(PackageName.ToString()) succeeds"), PackagePathFromString.TrySetPath(PackageName.ToString()));
-	TestEqual(TEXT("PackagePathFromString to string is PackageName"), PackagePathFromString.ToString(), PackageName.ToString());
+	CHECK_MESSAGE(TEXT("TrySetPath(PackageName.ToString()) succeeds"), PackagePathFromString.TrySetPath(PackageName.ToString()));
+	CHECK_EQUALS(TEXT("PackagePathFromString to string is PackageName"), PackagePathFromString.ToString(), PackageName.ToString());
 
 	FTopLevelAssetPath AssetPathFromString;
-	TestTrue(TEXT("TrySetPath(AssetPath) succeeds"), AssetPathFromString.TrySetPath(AssetPathString));
-	TestEqual(TEXT("AssetPathFromString to string is PackageName.AssetName"), AssetPathFromString.ToString(), AssetPathString);
+	CHECK_MESSAGE(TEXT("TrySetPath(AssetPath) succeeds"), AssetPathFromString.TrySetPath(AssetPathString));
+	CHECK_EQUALS(TEXT("AssetPathFromString to string is PackageName.AssetName"), AssetPathFromString.ToString(), AssetPathString);
 
 	FTopLevelAssetPath FailedPath;
-	//TestFalse(TEXT("TrySetPath with unrooted path string fails"), FailedPath.TrySetPath("UnrootedPackage/Subfolder")); // after ANY_PACKAGE removal this will assert
-	TestEqual(TEXT("Failed set to string is empty string"), FailedPath.ToString(), FString());
+	//CHECK_FALSE_MESSAGE(TEXT("TrySetPath with unrooted path string fails"), FailedPath.TrySetPath("UnrootedPackage/Subfolder")); // after ANY_PACKAGE removal this will assert
+	CHECK_EQUALS(TEXT("Failed set to string is empty string"), FailedPath.ToString(), FString());
 
 	FTopLevelAssetPath SubObjectPath;
-	TestFalse(TEXT("TrySetPath with subobject path string fails"), SubObjectPath.TrySetPath("/Path/To/Package.Asset:Subobject"));
-	TestEqual(TEXT("Failed set to string is empty string"), SubObjectPath.ToString(), FString());
+	CHECK_FALSE_MESSAGE(TEXT("TrySetPath with subobject path string fails"), SubObjectPath.TrySetPath("/Path/To/Package.Asset:Subobject"));
+	CHECK_EQUALS(TEXT("Failed set to string is empty string"), SubObjectPath.ToString(), FString());
 
 	FTopLevelAssetPath MalformedPath;
-	TestFalse(TEXT("TrySetPath with malformed path string fails"), MalformedPath.TrySetPath("/Path/To/Package.Asset.Malformed"));
-	TestEqual(TEXT("Failed set to string is empty string"), MalformedPath.ToString(), FString());
+	CHECK_FALSE_MESSAGE(TEXT("TrySetPath with malformed path string fails"), MalformedPath.TrySetPath("/Path/To/Package.Asset.Malformed"));
+	CHECK_EQUALS(TEXT("Failed set to string is empty string"), MalformedPath.ToString(), FString());
 
 	FTopLevelAssetPath FromStructuredText;
 	const TCHAR* StructuredTextBuffer = TEXT("(PackageName=\"/Path/To/Package\", AssetName=\"Asset\")");
-	TestTrue(TEXT("FromStructuredText ImportTextItem succeeds"), FromStructuredText.ImportTextItem(StructuredTextBuffer, PPF_None, nullptr, GLog->Get(), nullptr));
-	TestEqual(TEXT("FromStructuredText ImportTextItem advances buffer"), *StructuredTextBuffer, '\0');
-	TestEqual(TEXT("FromStructuredText imports correct path"), FromStructuredText.ToString(), TEXT("/Path/To/Package.Asset"));
+	CHECK_MESSAGE(TEXT("FromStructuredText ImportTextItem succeeds"), FromStructuredText.ImportTextItem(StructuredTextBuffer, PPF_None, nullptr, GLog->Get(), nullptr));
+	CHECK_EQUALS(TEXT("FromStructuredText ImportTextItem advances buffer"), *StructuredTextBuffer, '\0');
+	CHECK_EQUALS(TEXT("FromStructuredText imports correct path"), FromStructuredText.ToString(), TEXT("/Path/To/Package.Asset"));
 
 	FTopLevelAssetPath FromExportTextPath;
 	const TCHAR* ExportTextBuffer = TEXT("/Script/Module.ClassName'/Path/To/Package.Asset'");
-	TestTrue(TEXT("FromExportTextPath ImportTextItem succeeds"), FromExportTextPath.ImportTextItem(ExportTextBuffer, PPF_None, nullptr, GLog->Get()));
-	TestEqual(TEXT("FromExportTextPath ImportTextItem advances buffer"), *ExportTextBuffer, '\0');
-	TestEqual(TEXT("FromExportTextPath imports correct path"), FromExportTextPath.ToString(), TEXT("/Path/To/Package.Asset"));
+	CHECK_MESSAGE(TEXT("FromExportTextPath ImportTextItem succeeds"), FromExportTextPath.ImportTextItem(ExportTextBuffer, PPF_None, nullptr, GLog->Get()));
+	CHECK_EQUALS(TEXT("FromExportTextPath ImportTextItem advances buffer"), *ExportTextBuffer, '\0');
+	CHECK_EQUALS(TEXT("FromExportTextPath imports correct path"), FromExportTextPath.ToString(), TEXT("/Path/To/Package.Asset"));
 
 	FTopLevelAssetPath FromShortExportTextPath;
 	const TCHAR* ShortExportTextBuffer = TEXT("ClassName'/Path/To/Package.Asset'");
-	TestTrue(TEXT("FromShortExportTextPath ImportTextItem succeeds"), FromShortExportTextPath.ImportTextItem(ShortExportTextBuffer, PPF_None, nullptr, GLog->Get()));
-	TestEqual(TEXT("FromShortExportTextPath ImportTextItem advances buffer"), *ShortExportTextBuffer , '\0');
-	TestEqual(TEXT("FromShortExportTextPath  imports correct path"), FromShortExportTextPath.ToString(), TEXT("/Path/To/Package.Asset"));
+	CHECK_MESSAGE(TEXT("FromShortExportTextPath ImportTextItem succeeds"), FromShortExportTextPath.ImportTextItem(ShortExportTextBuffer, PPF_None, nullptr, GLog->Get()));
+	CHECK_EQUALS(TEXT("FromShortExportTextPath ImportTextItem advances buffer"), *ShortExportTextBuffer , '\0');
+	CHECK_EQUALS(TEXT("FromShortExportTextPath  imports correct path"), FromShortExportTextPath.ToString(), TEXT("/Path/To/Package.Asset"));
 
 	{
 		FCbWriter EmptyPathWriter;
 		EmptyPathWriter << FTopLevelAssetPath();
 		FCbFieldIterator EmptyPathField = EmptyPathWriter.Save();
-		if (TestEqual(TEXT("FCbWriter(TopLevelAssetPath) Validate"), ValidateCompactBinaryRange(EmptyPathField.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		ECbValidateError Result = ValidateCompactBinaryRange(EmptyPathField.GetOuterBuffer(), ECbValidateMode::All);
+		CHECK_EQUALS(TEXT("FCbWriter(TopLevelAssetPath) Validate"), Result, ECbValidateError::None);
+		if (Result == ECbValidateError::None)
 		{
 			FTopLevelAssetPath EmptyPathFromCompactBinary;
-			TestTrue(TEXT("EmptyPathFromCompactBinary LoadFromCompactBinary succeeds"), LoadFromCompactBinary(FCbFieldView(*EmptyPathField), EmptyPathFromCompactBinary));
-			TestEqual(TEXT("EmptyPathFromCompactBinary LoadFromCompactBinary correct path"), EmptyPathFromCompactBinary.ToString(), FString());
+			CHECK_MESSAGE(TEXT("EmptyPathFromCompactBinary LoadFromCompactBinary succeeds"), LoadFromCompactBinary(FCbFieldView(*EmptyPathField), EmptyPathFromCompactBinary));
+			CHECK_EQUALS(TEXT("EmptyPathFromCompactBinary LoadFromCompactBinary correct path"), EmptyPathFromCompactBinary.ToString(), FString());
 		}
 	}
 
@@ -643,11 +635,13 @@ bool FTopLevelAssetPathTest::RunTest(const FString& Parameters)
 		FCbWriter PackagePathWriter;
 		PackagePathWriter << FTopLevelAssetPath(PackagePath);
 		FCbFieldIterator PackagePathField = PackagePathWriter.Save();
-		if (TestEqual(TEXT("FCbWriter(TopLevelAssetPath) Validate"), ValidateCompactBinaryRange(PackagePathField.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		ECbValidateError Result = ValidateCompactBinaryRange(PackagePathField.GetOuterBuffer(), ECbValidateMode::All);
+		CHECK_EQUALS(TEXT("FCbWriter(TopLevelAssetPath) Validate"), Result, ECbValidateError::None);
+		if (Result == ECbValidateError::None)
 		{
 			FTopLevelAssetPath PackagePathFromCompactBinary;
-			TestTrue(TEXT("PackagePathFromCompactBinary LoadFromCompactBinary succeeds"), LoadFromCompactBinary(FCbFieldView(*PackagePathField), PackagePathFromCompactBinary));
-			TestEqual(TEXT("PackagePathFromCompactBinary LoadFromCompactBinary correct path"), PackagePathFromCompactBinary.ToString(), PackageName.ToString());
+			CHECK_MESSAGE(TEXT("PackagePathFromCompactBinary LoadFromCompactBinary succeeds"), LoadFromCompactBinary(FCbFieldView(*PackagePathField), PackagePathFromCompactBinary));
+			CHECK_EQUALS(TEXT("PackagePathFromCompactBinary LoadFromCompactBinary correct path"), PackagePathFromCompactBinary.ToString(), PackageName.ToString());
 		}
 	}
 
@@ -655,18 +649,18 @@ bool FTopLevelAssetPathTest::RunTest(const FString& Parameters)
 		FCbWriter AssetPathWriter;
 		AssetPathWriter << FTopLevelAssetPath(AssetPathString);
 		FCbFieldIterator AssetPathField = AssetPathWriter.Save();
-		if (TestEqual(TEXT("FCbWriter(TopLevelAssetPath) Validate"), ValidateCompactBinaryRange(AssetPathField.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		ECbValidateError Result = ValidateCompactBinaryRange(AssetPathField.GetOuterBuffer(), ECbValidateMode::All);
+		CHECK_EQUALS(TEXT("FCbWriter(TopLevelAssetPath) Validate"), Result, ECbValidateError::None);
+		if (Result == ECbValidateError::None)
 		{
 			FTopLevelAssetPath AssetPathFromCompactBinary;
-			TestTrue(TEXT("AssetPathFromCompactBinary LoadFromCompactBinary succeeds"), LoadFromCompactBinary(FCbFieldView(*AssetPathField), AssetPathFromCompactBinary));
-			TestEqual(TEXT("AssetPathFromCompactBinary LoadFromCompactBinary correct path"), AssetPathFromCompactBinary.ToString(), AssetPathString);
+			CHECK_MESSAGE(TEXT("AssetPathFromCompactBinary LoadFromCompactBinary succeeds"), LoadFromCompactBinary(FCbFieldView(*AssetPathField), AssetPathFromCompactBinary));
+			CHECK_EQUALS(TEXT("AssetPathFromCompactBinary LoadFromCompactBinary correct path"), AssetPathFromCompactBinary.ToString(), AssetPathString);
 		}
 	}
 
 	// Test ExportText path with and without root 
 	// Test starting with . 
-
-	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_TESTS

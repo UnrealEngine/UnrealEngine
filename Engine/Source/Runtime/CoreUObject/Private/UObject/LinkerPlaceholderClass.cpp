@@ -10,15 +10,6 @@ ULinkerPlaceholderClass::ULinkerPlaceholderClass(const FObjectInitializer& Objec
 }
 
 //------------------------------------------------------------------------------
-IMPLEMENT_CORE_INTRINSIC_CLASS(ULinkerPlaceholderClass, UClass, 
-	{
-	// @TODO: use the Class->Emit...() functions here to aid garbage 
-	//        collection, so it has information on what class variables 
-	//        hold onto UObject references
-	}
-);
-
-//------------------------------------------------------------------------------
 void ULinkerPlaceholderClass::BeginDestroy()
 {
 #if USE_DEFERRED_DEPENDENCY_CHECK_VERIFICATION_TESTS

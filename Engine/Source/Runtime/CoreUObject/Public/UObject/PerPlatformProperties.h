@@ -14,6 +14,8 @@ PerPlatformProperties.h: Property types that can be overridden on a per-platform
 #include "Serialization/MemoryLayout.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/FrameRate.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
 
 #include "PerPlatformProperties.generated.h"
 

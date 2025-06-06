@@ -9,6 +9,8 @@ public class CoreUObject : ModuleRules
 	{
 		// Autogenerate headers for our bytecode.
 		GenerateHeaderFuncs.Add(("VerseVMBytecode", VerseVMBytecodeGenerator.Generate));
+		// Include fewer headers in .generated.h files to reduce circular dependency issues within CoreUObject
+		bMinimizeGeneratedIncludes = true;
 
 		PrivatePCHHeaderFile = "Private/CoreUObjectPrivatePCH.h";
 

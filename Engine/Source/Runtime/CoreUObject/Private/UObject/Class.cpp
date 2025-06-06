@@ -7927,18 +7927,6 @@ UScriptStruct* TBaseStructure<FInt32Interval>::Get()
 	return ScriptStruct;
 }
 
-UScriptStruct* TBaseStructure<FSoftObjectPath>::Get()
-{
-	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("SoftObjectPath"));
-	return ScriptStruct;
-}
-
-UScriptStruct* TBaseStructure<FSoftClassPath>::Get()
-{
-	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("SoftClassPath"));
-	return ScriptStruct;
-}
-
 UScriptStruct* TBaseStructure<FPrimaryAssetType>::Get()
 {
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("PrimaryAssetType"));
@@ -7981,27 +7969,10 @@ UScriptStruct* TBaseStructure<FFrameRate>::Get()
 	return ScriptStruct;
 }
 
-UScriptStruct* TBaseStructure<FAssetBundleData>::Get()
-{
-	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("AssetBundleData"));
-	return ScriptStruct;
-}
 
 UScriptStruct* TBaseStructure<FTestUninitializedScriptStructMembersTest>::Get()
 {
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("TestUninitializedScriptStructMembersTest"));
-	return ScriptStruct;
-}
-
-UScriptStruct* TBaseStructure<FTestUndeclaredScriptStructObjectReferencesTest>::Get()
-{
-	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("TestUndeclaredScriptStructObjectReferencesTest"));
-	return ScriptStruct;
-}
-
-UScriptStruct* TBaseStructure<FTopLevelAssetPath>::Get()
-{
-	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("TopLevelAssetPath"));
 	return ScriptStruct;
 }
 

@@ -10,6 +10,9 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMEnumeration.h"
 #endif
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "VVMVerseEnum.generated.h"
 
 class UEnumCookedMetaData;

@@ -55,6 +55,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealNames.h"
 
+#include "AssetData.generated.h"
+
 struct FAssetBundleData;
 struct FCustomVersion;
 class FCbWriter;
@@ -155,8 +157,10 @@ enum class EResolveClass : uint8
  * A struct to hold important information about an assets found by the Asset Registry
  * This struct is transient and should never be serialized
  */
+USTRUCT(BlueprintType)
 struct FAssetData
 {
+	GENERATED_BODY()
 public:
 	/** The prefix used for collection entries inside TagsAndValues */
 	static const TCHAR* GetCollectionTagPrefix()
@@ -176,18 +180,24 @@ public:
 #if WITH_EDITORONLY_DATA
 	/** The object path for the asset in the form PackageName.ObjectName, or PackageName.ObjectName:SubObjectName. */
 	UE_DEPRECATED(5.1, "FName asset paths have been deprecated. Use GetSoftObjectPath to get the path this asset will use in memory when loaded or GetObjectPathString() if you were just doing ObjectPath.ToString()")
+	UPROPERTY()
 	FName ObjectPath;
 #endif
 	/** The name of the package in which the asset is found, this is the full long package name such as /Game/Path/Package */
+	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient)
 	FName PackageName;
 	/** The path to the package in which the asset is found, this is /Game/Path with the Package stripped off */
+	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient)
 	FName PackagePath;
 	/** The name of the asset without the package */
+	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient)
 	FName AssetName;
 	/** The name of the asset's class */
 	UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use AssetClassPath.")
+	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient, meta=(DeprecatedProperty, DeprecationMessage="Short asset class name must be converted to full asset pathname. Use AssetClassPath instead."))
 	FName AssetClass;
 	/** The path of the asset's class, e.g. /Script/Engine.StaticMesh */
+	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient)
 	FTopLevelAssetPath AssetClassPath;
 
 private:

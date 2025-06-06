@@ -27,6 +27,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include "CoreNet.generated.h"
+
 class FArchive;
 class FName;
 class FNetTraceCollector;
@@ -186,9 +188,11 @@ private:
 //
 // Maps objects and names to and from indices for network communication.
 //
+UCLASS(Transient, Abstract, MinimalAPI, Config=Engine)
 class UPackageMap : public UObject
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UPackageMap, UObject, CLASS_Transient | CLASS_Abstract | 0, TEXT("/Script/CoreUObject"), CASTCLASS_None, COREUOBJECT_API);
+	GENERATED_BODY()
+public:
 
 	virtual bool		WriteObject( FArchive & Ar, UObject* InOuter, FNetworkGUID NetGUID, FString ObjName ) { return false; }
 
@@ -240,6 +244,7 @@ class UPackageMap : public UObject
 	virtual const UE::Net::FNetTokenResolveContext* GetNetTokenResolveContext() const { return nullptr; }
 
 	COREUOBJECT_API UPackageMap();
+	COREUOBJECT_API UPackageMap(const FObjectInitializer& ObjectInitializer);
 	COREUOBJECT_API virtual ~UPackageMap();
 
 protected:

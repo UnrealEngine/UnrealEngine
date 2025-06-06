@@ -24,9 +24,12 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/StructOpsTypeTraits.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+
+#include "SoftObjectPath.generated.h"
 
 class FArchive;
 class FCbWriter;
@@ -48,8 +51,12 @@ constexpr inline auto FSoftObjectPath_DefaultPreFixupForPIEFunction = [](int32, 
  * This is stored internally as an FTopLevelAssetPath pointing to the top level asset (/package/path.assetname) and an optional string subobject path.
  * If the MetaClass metadata is applied to a FProperty with this the UI will restrict to that type of asset.
  */
+USTRUCT(BlueprintType, meta=(HasNativeMake="/Script/Engine.KismetSystemLibrary.MakeSoftObjectPath", HasNativeBreak="/Script/Engine.KismetSystemLibrary.BreakSoftObjectPath"))
 struct FSoftObjectPath
 {
+	GENERATED_BODY()
+public:
+
 	[[nodiscard]] FSoftObjectPath() = default;
 	[[nodiscard]] FSoftObjectPath(const FSoftObjectPath& Other) = default;
 	[[nodiscard]] FSoftObjectPath(FSoftObjectPath&& Other) = default;
@@ -462,9 +469,11 @@ struct FSoftObjectPath
 #endif
 private:
 	/** Asset path, patch to a top level object in a package. This is /package/path.assetname */
+	UPROPERTY()
 	FTopLevelAssetPath AssetPath;
 
 	/** Optional FString for subobject within an asset. This is the sub path after the : */
+	UPROPERTY()
 	FUtf8String SubPathString;
 
 	/** Package names currently being duplicated, needed by FixupForPIE */
@@ -475,6 +484,23 @@ private:
 	COREUOBJECT_API friend void SerializeForLog(FCbWriter& Writer, const FSoftObjectPath& Value);
 	friend struct Z_Construct_UScriptStruct_FSoftObjectPath_Statics;
 };
+
+template<>
+struct TStructOpsTypeTraits<FSoftObjectPath> : public TStructOpsTypeTraitsBase2<FSoftObjectPath>
+{
+	enum
+	{
+		WithZeroConstructor = true,
+		WithStructuredSerializer = true,
+		WithCopy = true,
+		WithIdenticalViaEquality = true,
+		WithExportTextItem = true,
+		WithImportTextItem = true,
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
+};
+
 
 /** Fast non-alphabetical order that is only stable during this process' lifetime. */
 struct FSoftObjectPathFastLess
@@ -508,8 +534,11 @@ inline FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, const
 /**
  * A struct that contains a string reference to a class, can be used to make soft references to classes
  */
+USTRUCT(BlueprintType, meta=(HasNativeMake="/Script/Engine.KismetSystemLibrary.MakeSoftClassPath", HasNativeBreak="/Script/Engine.KismetSystemLibrary.BreakSoftClassPath"))
 struct FSoftClassPath : public FSoftObjectPath
 {
+	GENERATED_BODY()
+public:
 	[[nodiscard]] FSoftClassPath() = default;
 	[[nodiscard]] FSoftClassPath(const FSoftClassPath& Other) = default;
 	[[nodiscard]] FSoftClassPath(FSoftClassPath&& Other) = default;
@@ -566,6 +595,22 @@ private:
 
 	/** Forbidden. This class is for UClass only. Use FSoftObjectPath instead. */
 	static COREUOBJECT_API FSoftObjectPath GetOrCreateIDForObject(const UObject *Object);
+};
+
+template<>
+struct TStructOpsTypeTraits<FSoftClassPath> : public TStructOpsTypeTraitsBase2<FSoftClassPath>
+{
+	enum
+	{
+		WithZeroConstructor = true,
+		WithSerializer = true,
+		WithCopy = true,
+		WithIdenticalViaEquality = true,
+		WithExportTextItem = true,
+		WithImportTextItem = true,
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
 };
 
 /** Options for how to set soft object path collection */

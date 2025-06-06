@@ -5,7 +5,9 @@
 #include "CoreMinimal.h"
 #include "Misc/NotNull.h"
 #include "UObject/Class.h"
+#include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
+#include "UObject/ScriptMacros.h"
 #include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -15,6 +17,7 @@
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMShape.h"
 #endif
+
 #include "VVMVerseClass.generated.h"
 
 class UClassCookedMetaData;

@@ -129,6 +129,7 @@ namespace EpicGames.Core
 			public bool AlwaysExportStructs { get; set; } = true;
 			public bool AlwaysExportEnums { get; set; } = true;
 			public bool AllowUETypesInNamespaces { get; set; } = false;
+			public bool MinimizeGeneratedIncludes { get; set; } = false;
 
 			public override string ToString()
 			{

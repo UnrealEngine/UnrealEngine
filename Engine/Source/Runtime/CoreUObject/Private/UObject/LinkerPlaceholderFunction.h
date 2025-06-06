@@ -7,11 +7,14 @@
 #include "UObject/Class.h"
 #include "UObject/LinkerPlaceholderBase.h"
 
+#include "LinkerPlaceholderFunction.generated.h"
+
 /**  */
+UCLASS(MinimalAPI)
 class ULinkerPlaceholderFunction : public UFunction, public TLinkerImportPlaceholder<UFunction>
 {
 public:
-	DECLARE_CASTED_CLASS_INTRINSIC_NO_CTOR(ULinkerPlaceholderFunction, UFunction, /*TStaticFlags =*/0, TEXT("/Script/CoreUObject"), CASTCLASS_None, NO_API)
+	GENERATED_BODY()
 
 	ULinkerPlaceholderFunction(const FObjectInitializer& ObjectInitializer);
 

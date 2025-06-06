@@ -1162,9 +1162,12 @@ void SerializeForLog(FCbWriter& Writer, const FSoftObjectPath& Value)
 	Writer.EndObject();
 }
 
-#if WITH_LOW_LEVEL_TESTS
+#if WITH_TESTS
 
-#include "TestHarness.h"
+#include "Tests/TestHarnessAdapter.h"
+
+#if WITH_LOW_LEVEL_TESTS
+#include "TestCommon/Expectations.h"
 
 std::ostream& operator<<(std::ostream& Stream, const FSoftObjectPath& Value)
 {
@@ -1172,13 +1175,9 @@ std::ostream& operator<<(std::ostream& Stream, const FSoftObjectPath& Value)
 	Builder << Value;
 	return Stream << Builder.ToView();
 }
+#endif 
 
-#endif
-
-#if WITH_DEV_AUTOMATION_TESTS
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSoftObjectPathImportTextTests, "System.CoreUObject.SoftObjectPath.ImportText", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
-bool FSoftObjectPathImportTextTests::RunTest(const FString& Parameters)
+TEST_CASE_NAMED(FSoftObjectPathImportTextTests,  "System::CoreUObject::SoftObjectPath::ImportText", "[ApplicationContextMask][EngineFilter]")
 {
 	const TCHAR* PackageName = TEXT("/Game/Environments/Sets/Arid/Materials/M_Arid");
 	const TCHAR* AssetName = TEXT("M_Arid");
@@ -1188,25 +1187,22 @@ bool FSoftObjectPathImportTextTests::RunTest(const FString& Parameters)
 	const FString UnquotedPath = String;
 
 	FSoftObjectPath Path(String);
-	TestEqual(TEXT("Correct package name"), Path.GetLongPackageName(), PackageName);
-	TestEqual(TEXT("Correct asset name"), Path.GetAssetName(), AssetName);
-	TestEqual(TEXT("Empty subpath"), Path.GetSubPathString(), TEXT(""));
+	CHECK_EQUALS(TEXT("Correct package name"), Path.GetLongPackageName(), PackageName);
+	CHECK_EQUALS(TEXT("Correct asset name"), Path.GetAssetName(), AssetName);
+	CHECK_EQUALS(TEXT("Empty subpath"), Path.GetSubPathString(), TEXT(""));
 
 	FSoftObjectPath ImportQuoted;
 	const TCHAR* QuotedBuffer = *QuotedPath;
-	TestTrue(TEXT("Quoted path imports successfully"), ImportQuoted.ImportTextItem(QuotedBuffer, PPF_None, nullptr, GLog->Get()));
-	TestEqual(TEXT("Quoted path imports correctly"), ImportQuoted, Path);
+	CHECK_MESSAGE(TEXT("Quoted path imports successfully"), ImportQuoted.ImportTextItem(QuotedBuffer, PPF_None, nullptr, GLog->Get()));
+	CHECK_EQUALS(TEXT("Quoted path imports correctly"), ImportQuoted, Path);
 
 	FSoftObjectPath ImportUnquoted;
 	const TCHAR* UnquotedBuffer = *UnquotedPath;
-	TestTrue(TEXT("Unquoted path imports successfully"), ImportUnquoted.ImportTextItem(UnquotedBuffer, PPF_None, nullptr, GLog->Get()));
-	TestEqual(TEXT("Unquoted path imports correctly"), ImportUnquoted, Path);
-
-	return true;
+	CHECK_MESSAGE(TEXT("Unquoted path imports successfully"), ImportUnquoted.ImportTextItem(UnquotedBuffer, PPF_None, nullptr, GLog->Get()));
+	CHECK_EQUALS(TEXT("Unquoted path imports correctly"), ImportUnquoted, Path);
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSoftObjectPathTrySetPathTests, "System.CoreUObject.SoftObjectPath.TrySetPath", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
-bool FSoftObjectPathTrySetPathTests::RunTest(const FString& Parameters)
+TEST_CASE_NAMED(FSoftObjectPathTrySetPathTests, "System::CoreUObject::SoftObjectPath::TrySetPath", "[ApplicationContextMask][EngineFilter]")
 {
 	FSoftObjectPath Path;
 
@@ -1215,127 +1211,124 @@ bool FSoftObjectPathTrySetPathTests::RunTest(const FString& Parameters)
 	const TCHAR* TopLevelPathWrongSeparator = TEXT("/Game/Maps/Arena:Arena");
 
 	Path.SetPath(PackageName);
-	if (TestTrue("Package name: Is valid", Path.IsValid()))
+	REQUIRE_MESSAGE("Package name: Is valid", Path.IsValid());
 	{
-		TestEqual("Package name: Round trips equal", Path.ToString(), PackageName);
-		TestEqual("Package name: Package name part", Path.GetLongPackageName(), PackageName);
-		TestEqual("Package name: Asset name part", Path.GetAssetName(), FString());
-		TestEqual("Package name: Subobject path part", Path.GetSubPathString(), FString());
+		CHECK_EQUALS("Package name: Round trips equal", Path.ToString(), PackageName);
+		CHECK_EQUALS("Package name: Package name part", Path.GetLongPackageName(), PackageName);
+		CHECK_EQUALS("Package name: Asset name part", Path.GetAssetName(), FString());
+		CHECK_EQUALS("Package name: Subobject path part", Path.GetSubPathString(), FString());
 	}
 
 	Path.SetPath(TopLevelPath);
-	if (TestTrue("Top level object path: Is valid", Path.IsValid()))
+	REQUIRE_MESSAGE("Top level object path: Is valid", Path.IsValid());
 	{
-		TestEqual("Top level object path: round trips equal", Path.ToString(), TopLevelPath);
+		CHECK_EQUALS("Top level object path: round trips equal", Path.ToString(), TopLevelPath);
 	}
 
 	const TCHAR* PathWithWideChars = TEXT("/Game/\u30ad\u30e3\u30e9\u30af\u30bf\u30fc/\u5c71\u672c.\u5c71\u672c");
 	Path.SetPath(PathWithWideChars);
-	if (TestTrue("Path with wide chars: Is valid", Path.IsValid()))
+	REQUIRE_MESSAGE("Path with wide chars: Is valid", Path.IsValid());
 	{
-		TestEqual("Path with wide chars: Round trips equal", Path.ToString(), PathWithWideChars);
-		TestEqual("Path with wide chars: Package name part", Path.GetLongPackageName(), TEXT("/Game/\u30ad\u30e3\u30e9\u30af\u30bf\u30fc/\u5c71\u672c"));
-		TestEqual("Path with wide chars: Asset name part", Path.GetAssetName(), TEXT("\u5c71\u672c"));
-		TestEqual("Path with wide chars: Subobject path part", Path.GetSubPathString(), FString());
+		CHECK_EQUALS("Path with wide chars: Round trips equal", Path.ToString(), PathWithWideChars);
+		CHECK_EQUALS("Path with wide chars: Package name part", Path.GetLongPackageName(), TEXT("/Game/\u30ad\u30e3\u30e9\u30af\u30bf\u30fc/\u5c71\u672c"));
+		CHECK_EQUALS("Path with wide chars: Asset name part", Path.GetAssetName(), TEXT("\u5c71\u672c"));
+		CHECK_EQUALS("Path with wide chars: Subobject path part", Path.GetSubPathString(), FString());
 	}
 
 	Path.SetPath(TopLevelPathWrongSeparator);
 	// Round tripping replaces dot with subobject separator for second separator 
-	if (TestTrue("Top level object path with incorrect separator: is valid", Path.IsValid())) 
+	REQUIRE_MESSAGE("Top level object path with incorrect separator: is valid", Path.IsValid());
 	{ 
-		TestEqual("Top level object path with incorrect separator: Round trips with normalized separator", Path.ToString(), TopLevelPath);
-		TestEqual("Top level object path with incorrect separator: Package name part", Path.GetLongPackageName(), TEXT("/Game/Maps/Arena"));
-		TestEqual("Top level object path with incorrect separator: Asset name part", Path.GetAssetName(), TEXT("Arena"));
-		TestEqual("Top level object path with incorrect separator: Subobject path part", Path.GetSubPathString(), FString());
+		CHECK_EQUALS("Top level object path with incorrect separator: Round trips with normalized separator", Path.ToString(), TopLevelPath);
+		CHECK_EQUALS("Top level object path with incorrect separator: Package name part", Path.GetLongPackageName(), TEXT("/Game/Maps/Arena"));
+		CHECK_EQUALS("Top level object path with incorrect separator: Asset name part", Path.GetAssetName(), TEXT("Arena"));
+		CHECK_EQUALS("Top level object path with incorrect separator: Subobject path part", Path.GetSubPathString(), FString());
 	}
 
 	const TCHAR* PackageNameTrailingDot = TEXT("/Game/Maps/Arena.");
 	Path.SetPath(PackageNameTrailingDot);
-	TestFalse("Package name trailing dot: is not valid", Path.IsValid());
+	CHECK_FALSE_MESSAGE("Package name trailing dot: is not valid", Path.IsValid());
 
 	const TCHAR* PackageNameTrailingSeparator = TEXT("/Game/Maps/Arena:");
 	Path.SetPath(PackageNameTrailingSeparator);
-	TestFalse("Package name trailing separator: is not valid", Path.IsValid());
+	CHECK_FALSE_MESSAGE("Package name trailing separator: is not valid", Path.IsValid());
 
 	const TCHAR* ObjectPathTrailingDot = TEXT("/Game/Maps/Arena.Arena.");
 	Path.SetPath(ObjectPathTrailingDot);
-	TestFalse("Object path trailing dot: is not valid", Path.IsValid());
+	CHECK_FALSE_MESSAGE("Object path trailing dot: is not valid", Path.IsValid());
 
 	const TCHAR* ObjectPathTrailingSeparator = TEXT("/Game/Maps/Arena.Arena:");
 	Path.SetPath(ObjectPathTrailingSeparator);
-	TestFalse("Object path trailing separator: is not valid", Path.IsValid());
+	CHECK_FALSE_MESSAGE("Object path trailing separator: is not valid", Path.IsValid());
 
 	const TCHAR* PackageNameWithoutLeadingSlash = TEXT("Game/Maps/Arena");
 	Path.SetPath(PackageNameWithoutLeadingSlash);
-	TestFalse("Package name without leading slash: is not valid", Path.IsValid());
+	CHECK_FALSE_MESSAGE("Package name without leading slash: is not valid", Path.IsValid());
 
 	const TCHAR* ObjectPathWithoutLeadingSlash = TEXT("Game/Maps/Arena.Arena");
 	Path.SetPath(ObjectPathWithoutLeadingSlash);
-	TestFalse("Object name without leading slash: is not valid", Path.IsValid());
+	CHECK_FALSE_MESSAGE("Object name without leading slash: is not valid", Path.IsValid());
 
 	const TCHAR* SubObjectPathWithSeparator = TEXT("/Game/Characters/Steve.Steve_C:Root");
 	Path.SetPath(SubObjectPathWithSeparator);
-	if (TestTrue("Subobject path with separator: is valid", Path.IsValid()))
+	REQUIRE_MESSAGE("Subobject path with separator: is valid", Path.IsValid());
 	{
-		TestEqual("Subobject path with separator: round trip", Path.ToString(), SubObjectPathWithSeparator);
-		TestEqual("Subobject path with separator: package name", Path.GetLongPackageName(), TEXT("/Game/Characters/Steve"));
-		TestEqual("Subobject path with separator: asset name", Path.GetAssetName(), TEXT("Steve_C"));
-		TestEqual("Subobject path with separator: subobject path", Path.GetSubPathString(), TEXT("Root"));
+		CHECK_EQUALS("Subobject path with separator: round trip", Path.ToString(), SubObjectPathWithSeparator);
+		CHECK_EQUALS("Subobject path with separator: package name", Path.GetLongPackageName(), TEXT("/Game/Characters/Steve"));
+		CHECK_EQUALS("Subobject path with separator: asset name", Path.GetAssetName(), TEXT("Steve_C"));
+		CHECK_EQUALS("Subobject path with separator: subobject path", Path.GetSubPathString(), TEXT("Root"));
 	}
 
 	const TCHAR* SubObjectPathWithTrailingDot = TEXT("/Game/Characters/Steve.Steve_C:Root.");
 	Path.SetPath(SubObjectPathWithTrailingDot);
-	TestFalse("Subobject path with trailing dot: is not valid", Path.IsValid());
+	CHECK_FALSE_MESSAGE("Subobject path with trailing dot: is not valid", Path.IsValid());
 
 	const TCHAR* SubObjectPathWithTrailingSeparator = TEXT("/Game/Characters/Steve.Steve_C:Root:");
 	Path.SetPath(SubObjectPathWithTrailingSeparator);
-	TestFalse("Subobject path with trailing separator: is not valid", Path.IsValid());
+	CHECK_FALSE_MESSAGE("Subobject path with trailing separator: is not valid", Path.IsValid());
 
 	const TCHAR* PathWithoutAssetName = TEXT("/Game/Characters/Steve.:Root");
 	Path.SetPath(PathWithoutAssetName );
-	TestFalse("Subobject path without asset name: is not valid", Path.IsValid());
+	CHECK_FALSE_MESSAGE("Subobject path without asset name: is not valid", Path.IsValid());
 
 	const TCHAR* SubObjectPathWithDot = TEXT("/Game/Characters/Steve.Steve_C:Root");
 	Path.SetPath(SubObjectPathWithDot);
-	if (TestTrue("Subobject path with dot: is valid", Path.IsValid()))
+	REQUIRE_MESSAGE("Subobject path with dot: is valid", Path.IsValid());
 	{
-		TestEqual("Subobject path with dot: round trips with normalized separator", Path.ToString(), SubObjectPathWithDot); // Round tripping replaces dot with subobject separator for second separator 
-		TestEqual("Subobject path with dot: package name", Path.GetLongPackageName(), TEXT("/Game/Characters/Steve"));
-		TestEqual("Subobject path with dot: asset name", Path.GetAssetName(), TEXT("Steve_C"));
-		TestEqual("Subobject path with dot: subobject path", Path.GetSubPathString(), TEXT("Root"));
+		CHECK_EQUALS("Subobject path with dot: round trips with normalized separator", Path.ToString(), SubObjectPathWithDot); // Round tripping replaces dot with subobject separator for second separator 
+		CHECK_EQUALS("Subobject path with dot: package name", Path.GetLongPackageName(), TEXT("/Game/Characters/Steve"));
+		CHECK_EQUALS("Subobject path with dot: asset name", Path.GetAssetName(), TEXT("Steve_C"));
+		CHECK_EQUALS("Subobject path with dot: subobject path", Path.GetSubPathString(), TEXT("Root"));
 	}
 
 	const TCHAR* LongPath = TEXT("/Game/Characters/Steve.Steve_C:Root.Inner.AnotherInner.FurtherInner");
 	Path.SetPath(LongPath);
-	if (TestTrue("Long path: is valid", Path.IsValid()))
+	REQUIRE_MESSAGE("Long path: is valid", Path.IsValid());
 	{
-		TestEqual("Long path: round trip", Path.ToString(), LongPath);
-		TestEqual("Long path: Package name part", Path.GetLongPackageName(), TEXT("/Game/Characters/Steve"));
-		TestEqual("Long path: Asset name part", Path.GetAssetName(), TEXT("Steve_C"));
-		TestEqual("Long path: Subobject path part", Path.GetSubPathString(), TEXT("Root.Inner.AnotherInner.FurtherInner"));
+		CHECK_EQUALS("Long path: round trip", Path.ToString(), LongPath);
+		CHECK_EQUALS("Long path: Package name part", Path.GetLongPackageName(), TEXT("/Game/Characters/Steve"));
+		CHECK_EQUALS("Long path: Asset name part", Path.GetAssetName(), TEXT("Steve_C"));
+		CHECK_EQUALS("Long path: Subobject path part", Path.GetSubPathString(), TEXT("Root.Inner.AnotherInner.FurtherInner"));
 	}
 
 	const TCHAR* LongPathWithSeparatorInWrongPlace = TEXT("/Game/Characters/Steve.Steve_C.Root.Inner.AnotherInner:FurtherInner");
 	Path.SetPath(LongPathWithSeparatorInWrongPlace);
-	if (TestTrue("Long path with separator in wrong place: is valid", Path.IsValid()))
+	REQUIRE_MESSAGE("Long path with separator in wrong place: is valid", Path.IsValid());
 	{
-		TestEqual("Long path with separator in wrong place: round trip with normalized separator", Path.ToString(), LongPath);
-		TestEqual("Long path with separator in wrong place: package name", Path.GetLongPackageName(), TEXT("/Game/Characters/Steve"));
-		TestEqual("Long path with separator in wrong place: asset name", Path.GetAssetName(), TEXT("Steve_C"));
-		TestEqual("Long path with separator in wrong place: subobject path", Path.GetSubPathString(), TEXT("Root.Inner.AnotherInner.FurtherInner"));
+		CHECK_EQUALS("Long path with separator in wrong place: round trip with normalized separator", Path.ToString(), LongPath);
+		CHECK_EQUALS("Long path with separator in wrong place: package name", Path.GetLongPackageName(), TEXT("/Game/Characters/Steve"));
+		CHECK_EQUALS("Long path with separator in wrong place: asset name", Path.GetAssetName(), TEXT("Steve_C"));
+		CHECK_EQUALS("Long path with separator in wrong place: subobject path", Path.GetSubPathString(), TEXT("Root.Inner.AnotherInner.FurtherInner"));
 	}
 
 	const TCHAR* LongPathWithConsecutiveDelimiters = TEXT("/Game/Characters/Steve.Steve_C:Root.Inner.AnotherInner..FurtherInner");
 	Path.SetPath(LongPathWithConsecutiveDelimiters );
-	TestFalse("Long path with consecutive delimiters: is not valid", Path.IsValid());
-
-	return true;
+	CHECK_FALSE_MESSAGE("Long path with consecutive delimiters: is not valid", Path.IsValid());
 }
 
 #if WITH_EDITOR
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSoftObjectPathFixupForPIETests, "System.CoreUObject.SoftObjectPath.FixupForPIE", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
-bool FSoftObjectPathFixupForPIETests::RunTest(const FString& Parameters)
+TEST_CASE_NAMED(FSoftObjectPathFixupForPIETests, "System::CoreUObject::SoftObjectPath::FixupForPIE", "[ApplicationContextMask][EngineFilter]")
 {
 	const TCHAR* TestOriginalPath = TEXT("/Game/Maps/Arena.Arena:PersistentLevel.Target");	
 	const int32 PieInstanceID = 7;
@@ -1343,10 +1336,8 @@ bool FSoftObjectPathFixupForPIETests::RunTest(const FString& Parameters)
 	
 	FSoftObjectPath SoftPath(TestOriginalPath);
 	SoftPath.FixupForPIE(PieInstanceID);	
-	TestEqual(TEXT("Fixed up path should be PIE package with correct id"), SoftPath.ToString(), ExpectedFinalPath);
-	return true;
+	CHECK_EQUALS(TEXT("Fixed up path should be PIE package with correct id"), SoftPath.ToString(), ExpectedFinalPath);
 }
 
-#endif 
-
-#endif
+#endif // WITH_EDITOR
+#endif // WITH_TESTS

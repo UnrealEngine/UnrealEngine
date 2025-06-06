@@ -3,6 +3,8 @@
 #pragma once
 
 #include "UObject/Class.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
 

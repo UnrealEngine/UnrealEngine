@@ -3,6 +3,8 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
 
 #include "OverriddenPropertySet.generated.h"
 

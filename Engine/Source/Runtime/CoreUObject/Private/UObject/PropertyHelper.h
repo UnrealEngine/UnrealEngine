@@ -9,6 +9,8 @@
 #include "UObject/ScriptDelegateFwd.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/WeakObjectPtrFwd.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
 
 #include "PropertyHelper.generated.h"
 

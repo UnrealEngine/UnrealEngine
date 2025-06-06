@@ -5,13 +5,16 @@
 #include "Containers/Utf8String.h"
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
+#include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
+#include "UObject/ScriptMacros.h"
 #include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/GarbageCollection.h"
 #include "VerseVM/VVMWriteBarrier.h"
 #endif
+
 #include "VVMVerseStruct.generated.h"
 
 class UStructCookedMetaData;

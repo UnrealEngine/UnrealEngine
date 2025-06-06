@@ -16,3 +16,4 @@
 #include "UObject/Utf8StrProperty.h"
 #include "UObject/TextProperty.h"
 #include "UObject/FieldPathProperty.h"
+#include "UObject/ScriptMacros.h"

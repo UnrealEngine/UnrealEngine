@@ -601,40 +601,6 @@ struct TStructOpsTypeTraits<FTimecode> : public TStructOpsTypeTraitsBase2<FTimec
 UE_IMPLEMENT_STRUCT("/Script/CoreUObject", Timecode);
 
 template<>
-struct TStructOpsTypeTraits<FSoftObjectPath> : public TStructOpsTypeTraitsBase2<FSoftObjectPath>
-{
-	enum
-	{
-		WithZeroConstructor = true,
-		WithStructuredSerializer = true,
-		WithCopy = true,
-		WithIdenticalViaEquality = true,
-		WithExportTextItem = true,
-		WithImportTextItem = true,
-		WithStructuredSerializeFromMismatchedTag = true,
-	};
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
-};
-UE_IMPLEMENT_STRUCT("/Script/CoreUObject", SoftObjectPath);
-
-template<>
-struct TStructOpsTypeTraits<FSoftClassPath> : public TStructOpsTypeTraitsBase2<FSoftClassPath>
-{
-	enum
-	{
-		WithZeroConstructor = true,
-		WithSerializer = true,
-		WithCopy = true,
-		WithIdenticalViaEquality = true,
-		WithExportTextItem = true,
-		WithImportTextItem = true,
-		WithStructuredSerializeFromMismatchedTag = true,
-	};
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
-};
-UE_IMPLEMENT_STRUCT("/Script/CoreUObject", SoftClassPath);
-
-template<>
 struct TStructOpsTypeTraits<FPrimaryAssetType> : public TStructOpsTypeTraitsBase2<FPrimaryAssetType>
 {
 	enum
@@ -663,17 +629,6 @@ struct TStructOpsTypeTraits<FPrimaryAssetId> : public TStructOpsTypeTraitsBase2<
 	};
 };
 UE_IMPLEMENT_STRUCT("/Script/CoreUObject", PrimaryAssetId);
-
-template<>
-struct TStructOpsTypeTraits<FTestUndeclaredScriptStructObjectReferencesTest> : public TStructOpsTypeTraitsBase2<FTestUndeclaredScriptStructObjectReferencesTest>
-{
-	enum 
-	{
-		WithSerializer = true,
-	};
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Strong | EPropertyObjectReferenceType::Weak | EPropertyObjectReferenceType::Soft;
-};
-UE_IMPLEMENT_STRUCT("/Script/CoreUObject", TestUndeclaredScriptStructObjectReferencesTest);
 
 
 template<>

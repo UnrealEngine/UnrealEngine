@@ -5,6 +5,9 @@
 #include "CoreTypes.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "PropertyStateTrackingTest.generated.h"
 
 #if WITH_TESTS

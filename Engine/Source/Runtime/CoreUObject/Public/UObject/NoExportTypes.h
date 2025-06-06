@@ -452,21 +452,6 @@ enum class EUnit : uint8
 };
 
 /**
- * Enum controlling when to emit property change notifications when setting a property value.
- * @note Mirrored from Engine/Source/Runtime/CoreUObject/Public/UObject/PropertyAccessUtil.h
- */
-UENUM(BlueprintType)
-enum class EPropertyAccessChangeNotifyMode : uint8
-{
-	/** Notify only when a value change has actually occurred */
-	Default,
-	/** Never notify that a value change has occurred */
-	Never,
-	/** Always notify that a value change has occurred, even if the value is unchanged */
-	Always,
-};
-
-/**
  * Enumerates supported message dialog category types.
  * @note Mirrored from Engine/Source/Runtime/Core/Public/GenericPlatform/GenericPlatformMisc.h
  */
@@ -2290,47 +2275,6 @@ struct FMusicalTime
 	int32 TicksPerBeat;
 };
 
-/**
- * A struct that can reference a top level asset such as '/Path/To/Package.AssetName'
- * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\TopLevelAssetPath.h
- */
-USTRUCT(noexport, BlueprintType, meta = (HasNativeMake = "/Script/Engine.KismetSystemLibrary.MakeTopLevelAssetPath", HasNativeBreak = "/Script/Engine.KismetSystemLibrary.BreakTopLevelAssetPath"))
-struct FTopLevelAssetPath
-{
-private:
-	/** Name of the package containing the asset e.g. /Path/To/Package */
-	UPROPERTY(EditAnywhere, SaveGame, BlueprintReadWrite, Category = TopLevelAssetPath, meta = (AllowPrivateAccess = "true"))
-	FName PackageName;
-	/** Name of the asset within the package e.g. 'AssetName' */
-	UPROPERTY(EditAnywhere, SaveGame, BlueprintReadWrite, Category = TopLevelAssetPath, meta = (AllowPrivateAccess = "true"))
-	FName AssetName;
-};
-
-/** 
- * A struct that contains a string reference to an object, either a top level asset or a subobject.
- * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\SoftObjectPath.h
- */
-USTRUCT(noexport, BlueprintType, IsAlwaysAccessible, HasDefaults, meta=(HasNativeMake="/Script/Engine.KismetSystemLibrary.MakeSoftObjectPath", HasNativeBreak="/Script/Engine.KismetSystemLibrary.BreakSoftObjectPath"))
-struct FSoftObjectPath
-{
-	/** Asset path, patch to a top level object in a package */
-	UPROPERTY()
-	FTopLevelAssetPath AssetPath;
-
-	/** Optional FString for subobject within an asset */
-	UPROPERTY()
-	FUtf8String SubPathString;
-};
-
-/** 
- * A struct that contains a string reference to a class, can be used to make soft references to classes.
- * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\SoftObjectPath.h
- */
-USTRUCT(noexport, BlueprintType, IsAlwaysAccessible, HasDefaults, meta=(HasNativeMake="/Script/Engine.KismetSystemLibrary.MakeSoftClassPath", HasNativeBreak="/Script/Engine.KismetSystemLibrary.BreakSoftClassPath"))
-struct FSoftClassPath : public FSoftObjectPath
-{
-};
-
 /** 
  * A type of primary asset, used by the Asset Manager system.
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\PrimaryAssetId.h
@@ -2848,143 +2792,6 @@ enum class EDataValidationResult : uint8
 	NotValidated
 };
 
-/**
- * A struct to serve as a filter for Asset Registry queries. (mirrored in Engine/Source/Runtime/CoreUObject/Public/AssetRegistry/ARFilter.h)
- */
-USTRUCT(noexport, BlueprintType, IsAlwaysAccessible, HasDefaults, meta = (HasNativeMake = "/Script/Engine.KismetSystemLibrary.MakeARFilter", HasNativeBreak = "/Script/Engine.KismetSystemLibrary.BreakARFilter"))
-struct FARFilter
-{
-	/** The filter component for package names */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
-	TArray<FName> PackageNames;
-
-	/** The filter component for package paths */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
-	TArray<FName> PackagePaths;
-
-#if WITH_EDITORONLY_DATA
-	/** The filter component containing specific object paths. Deprecated. */
-	UPROPERTY()
-	TArray<FName> ObjectPaths;
-#endif
-
-	/** The filter component containing specific object paths */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
-	TArray<FSoftObjectPath> SoftObjectPaths;
-
-	/** [DEPRECATED] - Class names are now represented by path names. Please use ClassPaths instead. */
-	UPROPERTY(BlueprintReadWrite, Category = AssetRegistry, meta=(DeprecatedProperty, DeprecationMessage="Short asset class names must be converted to full asset pathnames. Use ClassPaths instead."))
-	TArray<FName> ClassNames;
-
-	/** The filter component for class path names. Instances of the specified classes, but not subclasses (by default), will be included. Derived classes will be included only if bRecursiveClasses is true. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
-	TArray<FTopLevelAssetPath> ClassPaths;
-
-	/** The filter component for properties marked with the AssetRegistrySearchable flag */
-	TMultiMap<FName, TOptional<FString>> TagsAndValues;
-
-	/** [DEPRECATED] - Class names are now represented by path names. Please use RecursiveClassPathsExclusionSet instead. */
-	UPROPERTY(BlueprintReadWrite, Category = AssetRegistry, meta=(DeprecatedProperty, DeprecationMessage="Short asset class names must be converted to full asset pathnames. Use RecursiveClassPathsExclusionSet instead."))
-	TSet<FName> RecursiveClassesExclusionSet;
-
-	/** Only if bRecursiveClasses is true, the results will exclude classes (and subclasses) in this list */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
-	TSet<FTopLevelAssetPath> RecursiveClassPathsExclusionSet;
-
-	/** If true, PackagePath components will be recursive */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
-	bool bRecursivePaths = false;
-
-	/** If true, subclasses of ClassNames will also be included and RecursiveClassesExclusionSet will be excluded. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
-	bool bRecursiveClasses = false;
-
-	/** If true, only on-disk assets will be returned. Be warned that this is rarely what you want and should only be used for performance reasons */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = AssetRegistry)
-	bool bIncludeOnlyOnDiskAssets = false;
-
-	/** The exclusive filter component for package flags. Only assets without any of the specified flags will be returned. */
-	uint32 WithoutPackageFlags = 0;
-
-	/** The inclusive filter component for package flags. Only assets with all of the specified flags will be returned. */
-	uint32 WithPackageFlags = 0;
-};
-
-/**
- * @note Mirrored from Engine/Source/Runtime/CoreUObject/Public/AssetRegistry/AssetBundleData.h
- */
-USTRUCT(noexport)
-struct FAssetBundleEntry
-{
-	/** Specific name of this bundle */
-	UPROPERTY()
-	FName BundleName;
-
-#if WITH_EDITORONLY_DATA
-	/** List of string assets contained in this bundle */
-	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Asset bundles may only contain top level asset paths which are referenced through the AssetPaths property."))
-	TArray<FSoftObjectPath> BundleAssets;
-#endif
-
-	UPROPERTY()
-	TArray<FTopLevelAssetPath> AssetPaths;
-};
-
-/** 
- * A struct with a list of asset bundle entries. If one of these is inside a UObject it will get automatically exported as the asset registry tag AssetBundleData 
- * @note Mirrored from Engine/Source/Runtime/CoreUObject/Public/AssetRegistry/AssetBundleData.h
- */
-USTRUCT(noexport, IsAlwaysAccessible, HasDefaults)
-struct FAssetBundleData
-{
-	/** List of bundles defined */
-	UPROPERTY()
-	TArray<FAssetBundleEntry> Bundles;
-};
-
-/**
- * A struct to hold important information about an assets found by the Asset Registry
- * This struct is transient and should never be serialized
- * @note Mirrored from Engine/Source/Runtime/CoreUObject/Public/AssetRegistry/AssetBundleData.h
- */
-USTRUCT(noexport, BlueprintType, IsAlwaysAccessible, HasDefaults)
-struct FAssetData
-{
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	FName ObjectPath;
-#endif
-	/** The name of the package in which the asset is found, this is the full long package name such as /Game/Path/Package */
-	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient)
-	FName PackageName;
-	/** The path to the package in which the asset is found, this is /Game/Path with the Package stripped off */
-	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient)
-	FName PackagePath;
-	/** The name of the asset without the package */
-	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient)
-	FName AssetName;
-	/** The name of the asset's class */
-	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient, meta=(DeprecatedProperty, DeprecationMessage="Short asset class name must be converted to full asset pathname. Use AssetClassPath instead."))
-	FName AssetClass;
-	/** The path name of the asset's class */
-	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient)
-	FTopLevelAssetPath AssetClassPath;
-
-	/** Asset package flags */
-	uint32 PackageFlags = 0;
-	
-#if WITH_EDITORONLY_DATA
-	/** If the outer of this object is not PackageName, it is the object specified by this path. Not exposed to blueprints except through 'To Soft Object Path'. */
-	FName OptionalOuterPath;
-#endif
-
-	/** The map of values for properties that were marked AssetRegistrySearchable or added by GetAssetRegistryTags */
-	FAssetDataTagMapSharedView TagsAndValues;
-	TSharedPtr<FAssetBundleData, ESPMode::ThreadSafe> TaggedAssetBundles;
-	/** The IDs of the pakchunks this asset is located in for streaming install.  Empty if not assigned to a chunk */
-	TArray<int32, TInlineAllocator<2>> ChunkIDs;
-};
-
 /** 
  * @note Mirrored from Engine/Source/Runtime/CoreUObject/Public/UObject/Class.h
  */
@@ -2999,25 +2806,6 @@ struct FTestUninitializedScriptStructMembersTest
 
 	UPROPERTY(Transient)
 	float UnusedValue;
-};
-
-/** 
- * @note Mirrored from Engine/Source/Runtime/CoreUObject/Public/Serialization/TestUndeclaredScriptStructObjectReferences.h
- */
-USTRUCT(noexport, IsAlwaysAccessible, HasDefaults)
-struct FTestUndeclaredScriptStructObjectReferencesTest
-{
-	UPROPERTY(Transient)
-	TObjectPtr<UObject> StrongObjectPointer;
-
-	UPROPERTY(Transient)
-	TSoftObjectPtr<UObject> SoftObjectPointer;
-
-	UPROPERTY(Transient)
-	FSoftObjectPath SoftObjectPath;
-	
-	UPROPERTY(Transient)
-	TWeakObjectPtr<UObject> WeakObjectPointer;
 };
 
 /**
@@ -3103,18 +2891,6 @@ UCLASS(noexport, intrinsic, Config = Engine)
 class UPackage : public UObject
 {
 	GENERATED_BODY()
-};
-
-/**
- * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\CoreNet.h
- */
-
-UCLASS(noexport, intrinsic, abstract, transient, Config = Engine)
-class UPackageMap : public UObject
-{
-	GENERATED_BODY()
-public:
-	UPackageMap(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 };
 
 /**

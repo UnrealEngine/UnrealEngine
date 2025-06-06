@@ -288,6 +288,11 @@ void FClassNetCache::CountBytes(FArchive& Ar) const
 -----------------------------------------------------------------------------*/
 
 UPackageMap::UPackageMap() = default;
+UPackageMap::UPackageMap(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
 UPackageMap::~UPackageMap() = default;
 
 
@@ -356,11 +361,6 @@ bool UPackageMap::StaticSerializeName(FArchive& Ar, FName& InName)
 	}
 	return true;
 }
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UPackageMap, UObject,
-	{
-	}
-);
 
 void UPackageMap::Serialize(FArchive& Ar)
 {

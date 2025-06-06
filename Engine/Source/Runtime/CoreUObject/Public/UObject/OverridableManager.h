@@ -3,11 +3,14 @@
 #pragma once
 
 #include "UObject/Object.h"
-#include "UObject/UObjectAnnotation.h"
+#include "UObject/ObjectMacros.h"
 #include "UObject/OverriddenPropertySet.h"
+#include "UObject/ScriptMacros.h"
+#include "UObject/UObjectAnnotation.h"
 
 // TODO: Internal headers should not be included
 #include "Runtime/CoreUObject/Internal/UObject/PropertyBagRepository.h"
+
 
 #include "OverridableManager.generated.h"
 

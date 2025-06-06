@@ -9,6 +9,9 @@
 #include "Misc/Optional.h"
 #include "Templates/TypeHash.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "PropertyPathFunctionsTest.generated.h"
 
 #if WITH_TESTS

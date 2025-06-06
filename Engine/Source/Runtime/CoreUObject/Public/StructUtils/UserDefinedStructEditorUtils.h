@@ -4,6 +4,9 @@
 #if WITH_EDITOR
 #include "StructUtils/UserDefinedStruct.h"
 #endif // WITH_EDITOR
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "UserDefinedStructEditorUtils.generated.h"
 
 UCLASS(MinimalAPI, Abstract)

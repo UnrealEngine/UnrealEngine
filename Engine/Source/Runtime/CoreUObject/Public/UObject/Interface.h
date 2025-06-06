@@ -5,6 +5,7 @@
 #include "HAL/Platform.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "Interface.generated.h"

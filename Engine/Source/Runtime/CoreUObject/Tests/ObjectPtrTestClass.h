@@ -6,6 +6,8 @@
 
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
 #include "Templates/NonNullPointer.h"
 #include "Templates/SubclassOf.h"
 
