@@ -480,6 +480,12 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 
 bool FValidatorBase::AppliesToCL(const FString& InCLDescription, const TArray<FSourceControlStateRef>& FilesInCL, const TArray<const FTag*>& Tags, TArray<FSourceControlStateRef>& OutFilteredFiles, TArray<FSourceControlStateRef>& OutIncrementalSkips, bool InbAllowIncremental) const
 {
+	if ((Definition->TaskArea & ETaskArea::LocalFiles) == ETaskArea::None)
+	{
+		// For validators that do not work on files, we always apply
+		return true;
+	}
+
 	for(const FSourceControlStateRef& File : FilesInCL)
 	{
 		bool bIsIncrementalSkip;
