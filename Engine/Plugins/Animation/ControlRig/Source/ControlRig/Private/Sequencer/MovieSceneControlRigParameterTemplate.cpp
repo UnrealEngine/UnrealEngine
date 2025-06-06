@@ -1978,6 +1978,10 @@ void FMovieSceneControlRigParameterTemplate::Evaluate(const FMovieSceneEvaluatio
 			{
 				UWorld* GameWorld =  BoundObjects[0].Get()->GetWorld();
 				ControlRig = Section->GetControlRig(GameWorld);
+				if (ControlRig == nullptr)
+				{
+					return;
+				}
 			}
 		}
 
