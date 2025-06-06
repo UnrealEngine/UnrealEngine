@@ -448,7 +448,12 @@ public:
 
 protected:
 	/**
-	 * Checks for duplicate key names in the attribute array. Only implemented for debug and development builds.
+	 * Checks for duplicate key names in the same attribute array. Only implemented for debug and development builds.
+	 */
+	void ANALYTICS_API CheckForDuplicateAttributes(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes);
+
+	/**
+	 * Checks for duplicate key names between two different attribute arrays. Only implemented for debug and development builds.
 	 */
 	void ANALYTICS_API CheckForDuplicateAttributes(const FString& EventName, const TArray<FAnalyticsEventAttribute>& AttributesA, const TArray<FAnalyticsEventAttribute>& AttributesB);
 

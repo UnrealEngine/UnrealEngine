@@ -15,22 +15,22 @@ IMPLEMENT_APPLICATION(CSVToTelemetry, "CSVToTelemetry");
 
 static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 {
-	int32 Result = 1;
+	int32 Result = 0;
 
-	FString EventName;
-
-	if (FParse::Value(FCommandLine::Get(), TEXT("event="), EventName) == false)
+	if (FilePath.Len() > 0)
 	{
-		UE_LOG(LogCSVToTelemetry, Error, TEXT("Must provide a Event name with -event=[eventname]"));
-		return Result;
-	}
+		FString EventName;
 
-	FStudioTelemetry::Get().StartSession();
+		if (FParse::Value(FCommandLine::Get(), TEXT("event="), EventName) == false)
+		{
+			UE_LOG(LogCSVToTelemetry, Error, TEXT("Must provide a Event name with -event=[eventname]"));
+			return Result;
+		}
 
-	// Start the telemetry session and record each row as a single telemetry event 
-	if (FStudioTelemetry::Get().IsSessionRunning())
-	{
-		if (FilePath.Len() > 0)
+		FStudioTelemetry::Get().StartSession();
+
+		// Start the telemetry session and record each row as a single telemetry event 
+		if (FStudioTelemetry::Get().IsSessionRunning())
 		{
 			TArray<FString> Rows;
 
@@ -54,7 +54,7 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 				{
 					SchemaVersion = -1;
 				}
-				
+
 				if (FParse::Value(FCommandLine::Get(), TEXT("columns="), Columns) == true)
 				{
 					// We have specified the CSV columns on the command line 
@@ -93,7 +93,7 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 								// Add our schema version
 								Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
 							}
-							
+
 							// Add the Key/Value pair to the attribute list
 							for (int32 i = 0; i < ValueArray.Num(); ++i)
 							{
@@ -117,21 +117,21 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 					RowIndex++;
 				}
 
-				UE_LOG(LogCSVToTelemetry, Display, TEXT("Generated %d bytes of event data"), TotalUploadSize);
+				Result = 1;
 
-				Result = 0;
+				UE_LOG(LogCSVToTelemetry, Display, TEXT("Generated %d bytes of event data"), TotalUploadSize);
 			}
+			else
+			{
+				UE_LOG(LogCSVToTelemetry, Error, TEXT("Unable to read rows from CSV file %s"), *FilePath);
+			}
+
+			FStudioTelemetry::Get().EndSession();
 		}
 		else
 		{
-			UE_LOG(LogCSVToTelemetry, Error, TEXT("Unable to read rows from CSV file %s"), *FilePath);
+			UE_LOG(LogCSVToTelemetry, Error, TEXT("Unable to start a telemetry session"));
 		}
-
-		FStudioTelemetry::Get().EndSession();
-	}
-	else
-	{
-		UE_LOG(LogCSVToTelemetry, Error, TEXT("Unable to start a telemetry session"));
 	}
 
 	return Result;

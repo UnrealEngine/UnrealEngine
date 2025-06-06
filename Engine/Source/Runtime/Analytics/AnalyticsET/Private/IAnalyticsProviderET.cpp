@@ -620,7 +620,7 @@ void FAnalyticsProviderET::RecordEvent(FString&& EventName, const TArray<FAnalyt
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 
 	// Check for duplicate attributes against themselves
-	CheckForDuplicateAttributes(EventName, Attributes, Attributes);
+	CheckForDuplicateAttributes(EventName, Attributes);
 
 	// Check for duplicate attributes against the defaults
 	CheckForDuplicateAttributes(EventName, Attributes, GetDefaultEventAttributesSafe());
