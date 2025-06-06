@@ -57,7 +57,9 @@ protected:
 	TSharedPtr<FMediaViewerLibraryItem> Item;
 	TSharedPtr<FSlateBrush> ThumbnailBrush;
 
-	EVisibility GetHoverVisibility() const;
+	FLinearColor GetBorderColor() const;
+
+	FLinearColor GetFillColor() const;
 
 	bool IsActive(EMediaImageViewerPosition InPosition) const;
 
