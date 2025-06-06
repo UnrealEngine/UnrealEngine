@@ -769,6 +769,8 @@ namespace Gauntlet
 			HttpMethod MethodToUse = new HttpMethod(RpcEntry.Verb);
 			HttpRequestMessage RpcRequest = new HttpRequestMessage(MethodToUse, RpcUrl);
 			RpcRequest.Headers.Add("rpcname", RpcName);
+			RpcRequest.Headers.Connection.Add("keep-alive");
+			RpcRequest.Headers.Add("Keep-Alive", "600");
 			if (RpcEntry.Args != null && RpcEntry.Args.Count > 0)
 			{
 				foreach (RpcArgumentDesc ArgDesc in RpcEntry.Args)
@@ -903,9 +905,11 @@ namespace Gauntlet
             RpcUrl = String.Format($"{RpcUrl}?{UrlArgs}");
             HttpMethod MethodToUse = new HttpMethod(RpcEntry.Verb);
         	HttpRequestMessage RpcRequest = new HttpRequestMessage(MethodToUse, RpcUrl);
-            
-        	// We might timeout calling CallRpc on a client that's closing - we do not want this to be a fail;
-        	try
+			RpcRequest.Headers.Connection.Add("keep-alive");
+			RpcRequest.Headers.Add("Keep-Alive", "600");
+
+			// We might timeout calling CallRpc on a client that's closing - we do not want this to be a fail;
+			try
         	{
 				HttpResponseMessage RpcResponse = ExecutorClient.Send(RpcRequest);
         		return RpcResponse;

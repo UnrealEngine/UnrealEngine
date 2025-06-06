@@ -61,7 +61,8 @@ public partial class RpcExecutor
 		var MethodToUse = new HttpMethod(RpcEntry.Verb);
 
 		var RpcRequest = new HttpRequestMessage(MethodToUse, RpcUrl);
-
+		RpcRequest.Headers.Connection.Add("keep-alive");
+		RpcRequest.Headers.Add("Keep-Alive", "600");
 		RpcRequest.Headers.Add("rpcname", InRpcName);
 
 		if (InArgs.Count > 0)
