@@ -9,7 +9,8 @@ public class MultiServerConfiguration : ModuleRules
         PrivateDependencyModuleNames.AddRange(
 			new string[] {
                 "Core",
-                "CoreUObject"
+                "CoreUObject",
+                "CoreOnline"
             }
         );
     }
