@@ -160,7 +160,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 	RaytracingAccelerationStructure FarFieldTLAS,
 	FRayDesc Ray,
 	FRayTracedLightingContext Context,
-	RandomSequence RandSequence,
+	FRandomSequence RandSequence,
 	inout FLumenRayHitBookmark Bookmark)
 {
 	FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
@@ -204,7 +204,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 			FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
 			Payload.SetLumenPayload();
 			// Used for stochastic quantization when Substrate is enabled
-			Payload.SetRandom(RandomSequence_GenerateSample1D(RandSequence));
+			Payload.SetRandom(RandSequence.Get1D());
 
 			if (!IsPrimaryRay(SecondaryPathIndex))
 			{
@@ -297,7 +297,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				if (LumenMaterial.TopLayerRoughness > 0.0f && (bSampleReflection || (LumenMaterial.Ior > 1.0f && any(SecondaryPathThroughput > PathThroughputThreshold))))
 				{
 					float GGXSamplingBias = 0.1f;
-					float2 E = RandomSequence_GenerateSample2D(RandSequence);
+					float2 E = RandSequence.Get2D();
 					E.y *= 1.0f - GGXSamplingBias;
 
 					float3x3 TangentBasis = GetTangentBasis(Payload.GetWorldNormal());
@@ -335,7 +335,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 								float RefractionWeight = Luminance(SecondaryPathThroughput) * Fresnel;
 								float ReflectionWeight = Luminance(ReflectionPathThroughput) * (1.0f - Fresnel);
 								float RefractionThreshold = RefractionWeight / max(RefractionWeight + ReflectionWeight, 1e-5f);
-								float E = RandomSequence_GenerateSample1D(RandSequence);
+								float E = RandSequence.Get1D();
 								bPickRefractionRay = E < RefractionThreshold;
 							}
 
@@ -374,7 +374,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 								float RefractionWeight = Luminance(SecondaryPathThroughput);
 								float ReflectionWeight = Luminance(ReflectionPathThroughput);
 								float RefractionThreshold = RefractionWeight / max(RefractionWeight + ReflectionWeight, 1e-5f);
-								float E = RandomSequence_GenerateSample1D(RandSequence);
+								float E = RandSequence.Get1D();
 								bPickRefractionRay = E < RefractionThreshold;
 							}
 
@@ -591,8 +591,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(RayTracedTranslucencyHardwareRayTracing)
 		Context.HitLightingShadowTranslucencyMode = HitLightingShadowTranslucencyMode;
 		Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
 
-		RandomSequence RandSequence;
-		RandomSequence_Initialize(RandSequence, Context.LinearCoord, ReflectionsStateFrameIndex);
+		// TODO: Investigate improved stratification in image space by retrieving the actual pixel coordinate and sample index
+		FRandomSequence RandSequence = RandomSequenceCreate(Context.LinearCoord, ReflectionsStateFrameIndex);
 
 		Context.bUseBookmark = false;
 		FLumenRayHitBookmark Bookmark;

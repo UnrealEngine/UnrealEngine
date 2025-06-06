@@ -701,7 +701,7 @@ float3 CalculateDirectLighting(
 	in FRayDesc Ray,
 	in FRayTracedLightingContext Context,
 	inout FPackedMaterialClosestHitPayload Payload,
-	RandomSequence RandSequence,
+	FRandomSequence RandSequence,
 	float3 RayHitTranslatedWorldPosition,
 	float3 RayHitWorldNormal)
 {
@@ -836,7 +836,7 @@ float3 CalculateLightingAtHit(
 	RaytracingAccelerationStructure FarFieldTLAS,
 	FRayDesc Ray,
 	FRayTracedLightingContext Context,
-	RandomSequence RandSequence,
+	FRandomSequence RandSequence,
 	FLumenHitLightingMaterial LumenMaterial,
 	float NextReflectionRayAlpha,
 	inout FPackedMaterialClosestHitPayload Payload)
@@ -930,8 +930,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 	inout FLumenRayHitBookmark Bookmark
 )
 {
-	RandomSequence RandSequence;
-	RandomSequence_Initialize(RandSequence, Context.LinearCoord, View.StateFrameIndex);
+	FRandomSequence RandSequence = RandomSequenceCreate(Context.LinearCoord, View.StateFrameIndex);
 
 	FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
 	Result.bIsHit = false;
@@ -1080,7 +1079,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 					float3 ReflectedRayOrigin = Ray.Origin + Ray.Direction * Payload.HitT + 0.05f * Payload.GetGeometryNormal();
 				
 					float GGXSamplingBias = 0.1f;
-					float2 E = RandomSequence_GenerateSample2D(RandSequence);
+					float2 E = RandSequence.Get2D();
 					E.y *= 1.0f - GGXSamplingBias;
 
 					float3x3 TangentBasis = GetTangentBasis(Payload.GetWorldNormal());

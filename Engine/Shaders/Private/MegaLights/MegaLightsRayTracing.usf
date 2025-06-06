@@ -326,8 +326,8 @@ void SoftwareRayTraceLightSamplesCS(
 		#if HAIR_VOXEL_TRACES
 		{
 			// #ml_todo: replace with spatiotemporal blue noise
-			RandomSequence RandSequence;
-			RandomSequence_Initialize(RandSequence, SampleCoord, 0, MegaLightsStateFrameIndex, 1);
+			// #ml_todo: also check if DownsampledScreenCoord should be used instead to benefit from error-diffusion 
+			FRandomSequence RandSequence = RandomSequenceCreate(uint3(SampleCoord, MegaLightsStateFrameIndex), 0, 1);
 			SDFResult.HitTime = TraverseHair(ScreenCoord, RandSequence, TraceInput.TranslatedWorldRayStart, TraceInput.WorldRayDirection, SDFResult.HitTime, VirtualVoxel.Raytracing_ShadowOcclusionThreshold);
 		}
 		#endif
