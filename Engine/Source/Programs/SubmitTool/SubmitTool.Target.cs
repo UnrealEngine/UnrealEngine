@@ -40,9 +40,8 @@ public class SubmitToolTarget : TargetRules
 		WindowsPlatform.bMergeIdenticalCOMDATs = true;
 		WindowsPlatform.bUseBundledDbgHelp = false;
 		WindowsPlatform.bPixProfilingEnabled = false;
-		
+
 		GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
-		GlobalDefinitions.Add("UE_TRACE_AUTOSTART=1");
 		GlobalDefinitions.Add("EXCLUDE_NONPAK_UE_EXTENSIONS=0");
 
 		OptedInModulePlatforms = new UnrealTargetPlatform[] { UnrealTargetPlatform.Win64, UnrealTargetPlatform.Mac,

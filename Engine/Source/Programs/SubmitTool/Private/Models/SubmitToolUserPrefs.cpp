@@ -3,6 +3,7 @@
 
 #include "SubmitToolUserPrefs.h"
 #include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "HAL/FileManager.h"
 
 FString FSubmitToolUserPrefs::FilePath = FString();

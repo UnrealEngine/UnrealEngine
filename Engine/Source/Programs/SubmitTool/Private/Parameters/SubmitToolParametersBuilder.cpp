@@ -11,6 +11,7 @@
 #include "Logging/SubmitToolLog.h"
 #include "CommandLine/CmdLineParameters.h"
 #include "Misc/ConfigContext.h"
+#include "Misc/StringOutputDevice.h"
 
 FSubmitToolParametersBuilder::FSubmitToolParametersBuilder(const FString& InParametersXmlFile)
 {

@@ -10,7 +10,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Modules/ModuleManager.h"
-#include "ISlateReflectorModule.h"
 
 #define LOCTEXT_NAMESPACE "FSubmitToolCommandHandler"
 

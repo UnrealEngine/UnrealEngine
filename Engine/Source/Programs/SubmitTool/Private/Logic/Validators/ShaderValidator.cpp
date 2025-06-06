@@ -2,16 +2,20 @@
 
 #include "ShaderValidator.h"
 
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
-#include "ShaderCompilerCommon.h"
+// This is commented out for the moment due to this validator not being in used and having a 20MB cost in the package size due to requiring the RenderCore module as a dependency.
+// it should eventually be split off as a plugin
 
-#include "CommandLine/CmdLineParameters.h"
 
-#include "Configuration/Configuration.h"
-#include "Logging/SubmitToolLog.h"
-#include "Models/ModelInterface.h"
-#include "Models/SubmitToolUserPrefs.h"
+//#include "Misc/FileHelper.h"
+//#include "Misc/Paths.h"
+//#include "ShaderCompilerCommon.h"
+//
+//#include "CommandLine/CmdLineParameters.h"
+//
+//#include "Configuration/Configuration.h"
+//#include "Logging/SubmitToolLog.h"
+//#include "Models/ModelInterface.h"
+//#include "Models/SubmitToolUserPrefs.h"
 
 
 FShaderValidator::FShaderValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
@@ -21,7 +25,7 @@ FShaderValidator::FShaderValidator(const FName& InNameId, const FSubmitToolParam
 
 void FShaderValidator::StartAsyncWork(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
-	this->StartAsyncTask([this, InFilteredFilesInCL](const UE::Tasks::FCancellationToken& InCancellationToken) -> bool
+	/*this->StartAsyncTask([this, InFilteredFilesInCL](const UE::Tasks::FCancellationToken& InCancellationToken) -> bool
 	{
 		bool bValid = true;
 
@@ -56,5 +60,5 @@ void FShaderValidator::StartAsyncWork(const FString& InCLDescription, const TArr
 		}
 
 		return bValid;
-	});
+	});*/
 }
