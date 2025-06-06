@@ -1315,6 +1315,8 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, const FReplicationFla
 
 	if (RPCDoS != nullptr && bIsServer && RPCDoS->IsRPCDoSDetectionEnabled() && !Connection->IsReplay())
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RPCDosDetection);
+
 		ScopedTracker.RPCDoS = RPCDoS;
 
 		if (UNLIKELY(RPCDoS->ShouldMonitorReceivedRPC()))
@@ -1342,6 +1344,8 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, const FReplicationFla
 
 	if (bCanExecute)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(EvaluateCanExecute);
+
 		// Only delay if reliable and CVar is enabled
 		bool bCanDelayUnmapped = bCanDelayRPC && Function->FunctionFlags & FUNC_NetReliable;
 

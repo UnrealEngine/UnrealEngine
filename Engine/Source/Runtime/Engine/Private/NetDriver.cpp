@@ -216,6 +216,7 @@ namespace UE::Net::Private
 
 	TArray<UE::Net::Private::FAutoDestructProperty> CopyOutParametersToLocalParameters(UFunction* Function, FOutParmRec* OutParms, void* LocalParms, UObject* TargetObj)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CopyOutParametersToLocalParameters);
 		TArray<UE::Net::Private::FAutoDestructProperty> CopiedProperties;
 
 		// Look for CPF_OutParm's, we'll need to copy these into the local parameter memory manually

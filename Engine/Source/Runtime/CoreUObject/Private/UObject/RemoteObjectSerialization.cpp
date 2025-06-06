@@ -1214,6 +1214,7 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
+	TRACE_CPUPROFILER_EVENT_SCOPE(DeserializeObjectData);
 
 	int32 Version = 0;
 	FRemoteObjectId RequestedObjectId;
@@ -1273,13 +1274,17 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 		}
 
 		// Construct all objects first
-		FRemoteObjectConstructionOverrides ConstructionOverrides(ObjectHeaders);
-		OutObjectRemoteIds.Reserve(ObjectHeaders.Num());
-		OutObjects.Reserve(ObjectHeaders.Num());
-		for (int32 ObjectIndex = 0; ObjectIndex < ObjectHeaders.Num(); ++ObjectIndex)
 		{
-			OutObjectRemoteIds.Add(ObjectHeaders[ObjectIndex].RemoteId);
-			OutObjects.Add(ConstructRemoteObject(ObjectHeaders[ObjectIndex], &ConstructionOverrides, DeserializeFlags));
+			TRACE_CPUPROFILER_EVENT_SCOPE(ConstructRemoteObjects);
+
+			FRemoteObjectConstructionOverrides ConstructionOverrides(ObjectHeaders);
+			OutObjectRemoteIds.Reserve(ObjectHeaders.Num());
+			OutObjects.Reserve(ObjectHeaders.Num());
+			for (int32 ObjectIndex = 0; ObjectIndex < ObjectHeaders.Num(); ++ObjectIndex)
+			{
+				OutObjectRemoteIds.Add(ObjectHeaders[ObjectIndex].RemoteId);
+				OutObjects.Add(ConstructRemoteObject(ObjectHeaders[ObjectIndex], &ConstructionOverrides, DeserializeFlags));
+			}
 		}
 
 		UObject* RootObject = OutObjects.Num() ? OutObjects[0] : nullptr;
@@ -1308,27 +1313,33 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 		}
 
 		// Deserialize all objects
-		Ar.SetRootObject(OutObjects.Num() ? OutObjects[0] : nullptr);
-		for (int32 ObjectIndex = 0; ObjectIndex < OutObjects.Num(); ++ObjectIndex)
 		{
-			if (UObject* Object = OutObjects[ObjectIndex])
+			TRACE_CPUPROFILER_EVENT_SCOPE(DeserializeIntoCreatedObjects);
+
+			Ar.SetRootObject(OutObjects.Num() ? OutObjects[0] : nullptr);
+			for (int32 ObjectIndex = 0; ObjectIndex < OutObjects.Num(); ++ObjectIndex)
 			{
-				FRemoteObjectReaderScope Scope(Ar, Object);
-				Object->Serialize(Ar);
-				if (RequestedObjectIndex == -1 && RequestedObjectId == FRemoteObjectId(Object))
+				if (UObject* Object = OutObjects[ObjectIndex])
 				{
-					RequestedObjectIndex = ObjectIndex;
+					FRemoteObjectReaderScope Scope(Ar, Object);
+					Object->Serialize(Ar);
+					if (RequestedObjectIndex == -1 && RequestedObjectId == FRemoteObjectId(Object))
+					{
+						RequestedObjectIndex = ObjectIndex;
+					}
 				}
-			}
-			else
-			{
-				Ar.Seek(ObjectHeaders[ObjectIndex].NextOffset);
+				else
+				{
+					Ar.Seek(ObjectHeaders[ObjectIndex].NextOffset);
+				}
 			}
 		}
 
 		// Patch any unresolved remote references (skip if we're resetting an object to its CDO state)
 		if (!bResetting)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FArchiveRemoteReferencePatcher);
+
 			FArchiveRemoteReferencePatcher PatchAr(OutObjects);
 			for (UObject* Object : OutObjects)
 			{

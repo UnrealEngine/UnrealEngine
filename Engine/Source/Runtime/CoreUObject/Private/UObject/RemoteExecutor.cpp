@@ -123,6 +123,8 @@ public:
 
 		for (int32 LocalIterationNumber = 0; ; LocalIterationNumber++)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ResumeExecutePendingWork)
+
 			double Now = FPlatformTime::Seconds();
 			bool bPrintStall = false;
 
@@ -299,6 +301,8 @@ public:
 
 					ExecutingWork->ExecutionAttempts++;
 
+					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(ExecutingWork->Name)
+
 					FRemoteTransactionId RequestId = ExecutingWork->RequestId;
 					UE::RemoteExecutor::OnTransactionStartingDelegate.Broadcast(RequestId, ExecutingWork->Name);
 					AutoRTFM::ETransactionResult WorkTransactResult =
@@ -323,6 +327,8 @@ public:
 
 								if (ExecutingWork->bRequiresMultiServerCommit)
 								{
+									TRACE_CPUPROFILER_EVENT_SCOPE(MultiServerCommit)
+
 									// we're done with the work and about to commit - 
 									// first we need to send borrowed objects back
 									// to their owner and ask them if they are ready

@@ -822,6 +822,8 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 	checkf(ReceivedObjects.Num() > 0, TEXT("PeerId:%s unable to deserialize object data (%d bytes)"), *GetGlobalServerId().ToString(), ObjectData.GetNumBytes());
 	if (ReceivedObjects.Num() > 0)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CheckForNewOrRemovedSubObjects);
+
 		if (UE_LOG_ACTIVE(LogRemoteObject, VeryVerbose))
 		{
 			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("PeerId:%s deserialized object data (%d bytes)"), *GetGlobalServerId().ToString(), ObjectData.GetNumBytes());
@@ -883,9 +885,13 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 			MarkAsBorrowed(ReceivedObject);
 		}
 	}
-	for (UObject* ReceivedObject : ReceivedObjects)
 	{
-		ReceivedObject->PostMigrate(MigrationContext);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PostMigrateObjects);
+
+		for (UObject* ReceivedObject : ReceivedObjects)
+		{
+			ReceivedObject->PostMigrate(MigrationContext);
+		}
 	}
 #endif
 

@@ -1289,6 +1289,7 @@ bool UReplicationSystem::SendRPC(const UObject* RootObject, const UObject* SubOb
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
+	TRACE_CPUPROFILER_EVENT_SCOPE(SendRPC_SendMulticastRPC);
 
 	ENetObjectAttachmentSendPolicyFlags SendFlags = ENetObjectAttachmentSendPolicyFlags::None;
 	if (ReplicationSystemCVars::bAllowAttachmentSendPolicyFlags)
@@ -1308,6 +1309,8 @@ bool UReplicationSystem::SendRPC(const UObject* RootObject, const UObject* SubOb
 bool UReplicationSystem::SendRPC(uint32 ConnectionId, const UObject* RootObject, const UObject* SubObject, const UFunction* Function, const void* Parameters)
 {
 	using namespace UE::Net::Private;
+	TRACE_CPUPROFILER_EVENT_SCOPE(SendRPC_SendUnicastRPC);
+	
 	FNetBlobManager::FSendRPCContext RPCContext = { .RootObject = RootObject, .SubObject = SubObject, .Function = Function };
 	FNetBlobManager& NetBlobManager = Impl->ReplicationSystemInternal.GetNetBlobManager();
 	return NetBlobManager.SendUnicastRPC(ConnectionId, RPCContext, Parameters);
