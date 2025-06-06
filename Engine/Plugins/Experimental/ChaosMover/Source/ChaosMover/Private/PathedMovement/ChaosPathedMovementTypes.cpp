@@ -14,10 +14,10 @@ void FChaosMutablePathedMovementProperties::NetSerialize(FArchive& Ar)
 
 void FChaosMutablePathedMovementProperties::ToString(FAnsiStringBuilderBase& Out) const
 {
-	Out.Appendf("Wants to Play Path: %hs | \n", *LexToString(bWantsToPlay));
-	Out.Appendf("Wants Reverse Playback: %hs | \n", *LexToString(bWantsReversePlayback));
-	Out.Appendf("Wants Looping Playback: %hs | \n", *LexToString(bWantsLoopingPlayback));
-	Out.Appendf("Wants One Way Playback: %hs | \n", *LexToString(bWantsOneWayPlayback));
+	Out.Appendf("Wants to Play Path: %hs | ", *LexToString(bWantsToPlay));
+	Out.Appendf("Wants Reverse Playback: %hs | ", *LexToString(bWantsReversePlayback));
+	Out.Appendf("Wants Looping Playback: %hs | ", *LexToString(bWantsLoopingPlayback));
+	Out.Appendf("Wants One Way Playback: %hs\n", *LexToString(bWantsOneWayPlayback));
 }
 
 bool FChaosMutablePathedMovementProperties::operator==(const FChaosMutablePathedMovementProperties& Other) const
@@ -78,13 +78,15 @@ bool FChaosPathedMovementState::NetSerialize(FArchive& Ar, UPackageMap* Map, boo
 
 	static FChaosPathedMovementState Defaults;
 
-	bool HasCurrentPathProgress;
+	bool HasLastChangePathProgress;
 	bool HasLatestMovementStartFrame;
+	bool HasLastChangeFrame;
 
 	if (Ar.IsSaving())
 	{
-		HasCurrentPathProgress = CurrentPathProgress != Defaults.CurrentPathProgress;
+		HasLastChangePathProgress = LastChangePathProgress != Defaults.LastChangePathProgress;
 		HasLatestMovementStartFrame = LatestMovementStartFrame != Defaults.LatestMovementStartFrame;
+		HasLastChangeFrame = LastChangeFrame != Defaults.LastChangeFrame;
 	}
 	else
 	{
@@ -92,19 +94,24 @@ bool FChaosPathedMovementState::NetSerialize(FArchive& Ar, UPackageMap* Map, boo
 		*this = Defaults;
 	}
 
-	Ar.SerializeBits(&HasCurrentPathProgress, 1);
+	Ar.SerializeBits(&HasLastChangePathProgress, 1);
 	Ar.SerializeBits(&HasLatestMovementStartFrame, 1);
+	Ar.SerializeBits(&HasLastChangeFrame, 1);
 	Ar.SerializeBits(&bIsPathProgressionIncreasing, 1);
 	Ar.SerializeBits(&bHasFinished, 1);
 	PropertiesInEffect.NetSerialize(Ar);
 
-	if (HasCurrentPathProgress)
+	if (HasLastChangePathProgress)
 	{
-		Ar << CurrentPathProgress;
+		Ar << LastChangePathProgress;
 	}
 	if (HasLatestMovementStartFrame)
 	{
 		Ar << LatestMovementStartFrame;
+	}
+	if (HasLastChangeFrame)
+	{
+		Ar << LastChangeFrame;
 	}
 
 	return true;
@@ -114,7 +121,8 @@ void FChaosPathedMovementState::ToString(FAnsiStringBuilderBase& Out) const
 {
 	FMoverDataStructBase::ToString(Out);
 
-	Out.Appendf("Current Path Progress: %.2f | ", CurrentPathProgress);
+	Out.Appendf("Last Change Path Progress: %.5f | ", LastChangePathProgress);
+	Out.Appendf("Last Change Frame: %d | ", LastChangeFrame);
 	Out.Appendf("Latest Movement Start Frame: %d | ", LatestMovementStartFrame);
 	Out.Appendf("Is Path Progress Increasing: %s | ", bIsPathProgressionIncreasing ? TEXT("True") : TEXT("False"));
 	Out.Appendf("Has Finished: %s | ", bHasFinished ? TEXT("True") : TEXT("False"));
@@ -125,13 +133,14 @@ bool FChaosPathedMovementState::ShouldReconcile(const FMoverDataStructBase& Auth
 {
 	const FChaosPathedMovementState& TypedAuthority = static_cast<const FChaosPathedMovementState&>(AuthorityState);
 
-	static constexpr float PathProgressTolerance = 0.05f;
+	static constexpr float PathProgressTolerance = 1e-4f;
 
 	if (PropertiesInEffect != TypedAuthority.PropertiesInEffect
 		|| LatestMovementStartFrame != TypedAuthority.LatestMovementStartFrame
+		|| LastChangeFrame != TypedAuthority.LastChangeFrame
 		|| bIsPathProgressionIncreasing != TypedAuthority.bIsPathProgressionIncreasing
 		|| bHasFinished != TypedAuthority.bHasFinished
-		|| !FMath::IsNearlyEqual(CurrentPathProgress, TypedAuthority.CurrentPathProgress, PathProgressTolerance))
+		|| !FMath::IsNearlyEqual(LastChangePathProgress, TypedAuthority.LastChangePathProgress, PathProgressTolerance))
 	{
 		return true;
 	}
@@ -146,7 +155,8 @@ void FChaosPathedMovementState::Interpolate(const FMoverDataStructBase& From, co
 
 	PropertiesInEffect = (Pct < .5f) ? TypedFrom.PropertiesInEffect : TypedTo.PropertiesInEffect;
 	LatestMovementStartFrame = (Pct < .5f) ? TypedFrom.LatestMovementStartFrame : TypedTo.LatestMovementStartFrame;
-	CurrentPathProgress = FMath::Lerp(TypedFrom.CurrentPathProgress, TypedTo.CurrentPathProgress, Pct);
+	LastChangeFrame = (Pct < .5f) ? TypedFrom.LastChangeFrame : TypedTo.LastChangeFrame;
+	LastChangePathProgress = FMath::Lerp(TypedFrom.LastChangePathProgress, TypedTo.LastChangePathProgress, Pct);
 	bIsPathProgressionIncreasing = (Pct < .5f) ? TypedFrom.bIsPathProgressionIncreasing : TypedTo.bIsPathProgressionIncreasing;
 	bHasFinished = (Pct < .5f) ? TypedFrom.bHasFinished : TypedTo.bHasFinished;
 }

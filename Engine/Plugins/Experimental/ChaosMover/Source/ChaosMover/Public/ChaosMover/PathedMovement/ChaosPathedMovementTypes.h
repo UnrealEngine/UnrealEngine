@@ -92,12 +92,19 @@ struct FChaosPathedMovementState : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 
-	/** This is a value between 0 and 1 that can be directly used along the path to calculate
-	  * the current position on it, 0.0 being a the start of the progression along the path, 1.0 being at the end of that progression.
-	  * Note that this is not necessarily the start and end of that path as the start could be offseted relative to the path primitive (say, a spline)
+	/** A path progress is a value between 0 and 1 that can be directly used along the path to calculate
+	  * the position on it, 0.0 being a the start of the progression along the path, 1.0 being at the end of that progression.
+	  * Note that this is not necessarily the start and end of that path as the start could be offset relative to the path primitive (say, a spline)
+	  * LastChangePathProgress is the path progress we were at the last time an important change happened. We calculate the current
+	  * progress based on that LastChangePathProgress, the number of frames elapsed since that change, and the progression rate,
+	  * assuming all properties involved in updating that progress have not changed
 	  */
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
-	float CurrentPathProgress = 0.0f;
+	float LastChangePathProgress = 0.0f;
+
+	// The frame at which the last change in movement properties has occurred. @see LastChangePathProgress
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	int32 LastChangeFrame = INDEX_NONE;
 
 	/** The frame at which we last started playing, or INDEX_NONE if we were never playing */
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
@@ -107,7 +114,7 @@ struct FChaosPathedMovementState : public FMoverDataStructBase
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
 	bool bIsPathProgressionIncreasing = true;
 	
-	/** Whether the previous playback finished by reaching its end point.
+	/** Whether the previous playback finished by reaching the end of its overall progression (could be 0 or 1 depending on movement properties)
 	*/
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
 	bool bHasFinished = false;
@@ -158,10 +165,28 @@ struct FChaosPathedMovementModeDebugData : public FMoverDataStructBase
 	FChaosPathedMovementState PostSimMoveState;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FVector FinalWorldTranslation;
+	FVector PreviousRelativeTranslation;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FRotator FinalWorldRotation;
+	FRotator PreviousRelativeRotation;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	FVector PreviousWorldTranslation;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	FRotator PreviousWorldRotation;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	FVector NewRelativeTranslation;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	FRotator NewRelativeRotation;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	FVector NewWorldTranslation;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	FRotator NewWorldRotation;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
 	bool bPlaybackStartedThisFrame = false;
@@ -322,6 +347,8 @@ public:
 // 0 being at the beginning of the progression, 1 being at the end of that progression. A given progression should
 // always result in the same resulting transform, but the spatial trajectory resulting from the progression
 // varying from 0 to 1 may loop or revisit the same curves multiple times
+// Implementing this interface implies the usage of a path basis (centralized in the simulation, not in modes)
+// that the path is relative to
 UINTERFACE(MinimalAPI)
 class UChaosPathedMovementModeInterface : public UInterface
 {

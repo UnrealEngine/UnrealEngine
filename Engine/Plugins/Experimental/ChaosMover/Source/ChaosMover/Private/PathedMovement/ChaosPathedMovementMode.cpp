@@ -10,6 +10,7 @@
 #include "Framework/Threading.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Misc/DataValidation.h"
+#include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 
 #if WITH_EDITOR
 #include "Engine/SimpleConstructionScript.h"
@@ -58,9 +59,12 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 {
 	Chaos::EnsureIsInPhysicsThreadContext();
 
-#if !UE_BUILD_SHIPPING
-	DebugData.Advance();
-#endif // !UE_BUILD_SHIPPING
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	if (FChaosVisualDebuggerTrace::IsTracing())
+	{
+		DebugData.Advance();
+	}
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 
 	// We retrieve the previous properties so we can compare with the new. If there are none we default to FChaosPathedMovementState()
 	const FChaosPathedMovementState* FoundPreviousMoveState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FChaosPathedMovementState>();
@@ -75,6 +79,17 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 	// We initialize the output movement state from the previous movement state
 	OutputPathedMovemenState = PreviousMoveState;
 
+	// Compute the current path progress before we modify movement properties or update LastChangeFrame 
+	float CurrentPathProgress = PreviousMoveState.LastChangePathProgress;
+	if (PreviousProperties.bWantsToPlay && !PreviousMoveState.bHasFinished)
+	{
+		const float FrameDuration = Params.TimeStep.StepMs * 0.001f;
+		const int32 PreviousLastChangeFrame = (PreviousMoveState.LastChangeFrame != INDEX_NONE) ? PreviousMoveState.LastChangeFrame : 0;
+		const int32 FramesSinceLastChange = Params.TimeStep.ServerFrame - PreviousMoveState.LastChangeFrame;
+		const float PlaybackSpeed = (OneWayPlaybackDuration >= 0.0f) ? (1.0f / OneWayPlaybackDuration) : 0.0f;
+		const float PreviousDirection = PreviousMoveState.bIsPathProgressionIncreasing ? 1.0f : -1.0f;
+		CurrentPathProgress += FramesSinceLastChange * (PreviousDirection * FrameDuration * PlaybackSpeed);
+	}
 	
 	bool bReceivedNewStartRequest = false;
 
@@ -93,6 +108,12 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 
 		// ... then the input properties enter into effect
 		OutputPathedMovemenState.PropertiesInEffect = PathedMovementInputs->Props;
+
+		// Since we changed movement properties, we record the path progress and frame at which it changed
+		// This is all that should be needed to be able to compute path progress for future frames, until movement properties change again
+		// From now on all frame differences should be using these values and not the ones in PreviousMoveState
+		OutputPathedMovemenState.LastChangePathProgress = CurrentPathProgress;
+		OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
 	}
 
 	// PropertiesInEffect is const here, to indicate it is a bad idea to modify those, since they are used to detect external changes in mutable properties,
@@ -120,9 +141,9 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 		OutputPathedMovemenState.bIsPathProgressionIncreasing = !CurrentProperties.bWantsReversePlayback;
 		if (CurrentProperties.bWantsOneWayPlayback)
 		{
-			if (OutputPathedMovemenState.CurrentPathProgress == (OutputPathedMovemenState.bIsPathProgressionIncreasing ? 1.0f : 0.0f))
+			if (CurrentPathProgress == (OutputPathedMovemenState.bIsPathProgressionIncreasing ? 1.0f : 0.0f))
 			{
-				OutputPathedMovemenState.CurrentPathProgress = 1.0f - OutputPathedMovemenState.CurrentPathProgress;
+				CurrentPathProgress = 1.0f - CurrentPathProgress;
 			}
 		}
 	}
@@ -134,13 +155,14 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 		bJustRestarted = true;
 	}
 
+	float NewPathProgress = CurrentPathProgress;
 	if (CurrentProperties.bWantsToPlay && (!PreviousMoveState.bHasFinished || bReceivedNewStartRequest))
 	{
 		const float FrameDuration = Params.TimeStep.StepMs * 0.001f;
 		const float PlaybackSpeed = (OneWayPlaybackDuration >= 0.0f) ? (1.0f / OneWayPlaybackDuration) : 0.0f;
 		const float Direction = OutputPathedMovemenState.bIsPathProgressionIncreasing ? 1.0f : -1.0f;
-		const float DeltaPathProgress = Direction * PlaybackSpeed * FrameDuration;
-		const float NewPathProgress = OutputPathedMovemenState.CurrentPathProgress + DeltaPathProgress;
+		const int32 NumFramesSinceLastChange = (Params.TimeStep.ServerFrame - OutputPathedMovemenState.LastChangeFrame) + 1;
+		NewPathProgress = OutputPathedMovemenState.LastChangePathProgress + NumFramesSinceLastChange * (Direction * PlaybackSpeed * FrameDuration);
 
 		if (CurrentProperties.bWantsOneWayPlayback)
 		{
@@ -151,19 +173,19 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 				{
 					if (CurrentProperties.bWantsLoopingPlayback)
 					{
-						OutputPathedMovemenState.CurrentPathProgress = FMath::Fmod(NewPathProgress, 1.0f);
+						NewPathProgress = FMath::Fmod(NewPathProgress, 1.0f);
 						bJustRestarted = true;
+						OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
+						OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
 					}
 					else
 					{
-						OutputPathedMovemenState.CurrentPathProgress = 1.0f;
-						OutputPathedMovemenState.bHasFinished = true;
+						NewPathProgress = 1.0f;
 						bHasJustFinished = true;
+						OutputPathedMovemenState.bHasFinished = true;
+						OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
+						OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
 					}
-				}
-				else
-				{
-					OutputPathedMovemenState.CurrentPathProgress = NewPathProgress;
 				}
 			}
 			else // One way reverse playback
@@ -172,19 +194,19 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 				{
 					if (CurrentProperties.bWantsLoopingPlayback)
 					{
-						OutputPathedMovemenState.CurrentPathProgress = 1.0f - FMath::Fmod(-NewPathProgress, 1.0f);
+						NewPathProgress = 1.0f - FMath::Fmod(-NewPathProgress, 1.0f);
 						bJustRestarted = true;
+						OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
+						OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
 					}
 					else
 					{
-						OutputPathedMovemenState.CurrentPathProgress = 0.0f;
-						OutputPathedMovemenState.bHasFinished = true;
+						NewPathProgress = 0.0f;
 						bHasJustFinished = true;
+						OutputPathedMovemenState.bHasFinished = true;
+						OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
+						OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
 					}
-				}
-				else
-				{
-					OutputPathedMovemenState.CurrentPathProgress = NewPathProgress;
 				}
 			}
 		}
@@ -196,34 +218,38 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 				if (!CurrentProperties.bWantsReversePlayback || CurrentProperties.bWantsLoopingPlayback)
 				{
 					OutputPathedMovemenState.bIsPathProgressionIncreasing = false;
-					OutputPathedMovemenState.CurrentPathProgress = 1.0f - FMath::Fmod(NewPathProgress, 1.0f);
+					NewPathProgress = 1.0f - FMath::Fmod(NewPathProgress, 1.0f);
 					bHasJustBounced = true;
+					OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
+					OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
 				}
 				else
 				{
-					OutputPathedMovemenState.CurrentPathProgress = 1.0f;
-					OutputPathedMovemenState.bHasFinished = true;
+					NewPathProgress = 1.0f;
 					bHasJustFinished = true;
+					OutputPathedMovemenState.bHasFinished = true;
+					OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
+					OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
 				}
 			}
 			else if (!OutputPathedMovemenState.bIsPathProgressionIncreasing && NewPathProgress <= 0.0f)
 			{
 				if (CurrentProperties.bWantsReversePlayback || CurrentProperties.bWantsLoopingPlayback)
 				{
-					OutputPathedMovemenState.bIsPathProgressionIncreasing = true;
-					OutputPathedMovemenState.CurrentPathProgress = FMath::Fmod(-NewPathProgress, 1.0f);
+					NewPathProgress = FMath::Fmod(-NewPathProgress, 1.0f);
 					bHasJustBounced = true;
+					OutputPathedMovemenState.bIsPathProgressionIncreasing = true;
+					OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
+					OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
 				}
 				else
 				{
-					OutputPathedMovemenState.CurrentPathProgress = 0.0f;
-					OutputPathedMovemenState.bHasFinished = true;
+					NewPathProgress = 0.0f;
 					bHasJustFinished = true;
+					OutputPathedMovemenState.bHasFinished = true;
+					OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
+					OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
 				}
-			}
-			else
-			{
-				OutputPathedMovemenState.CurrentPathProgress = NewPathProgress;
 			}
 		}
 	}
@@ -258,7 +284,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 		OnPlaybackBounced(Params.TimeStep.BaseSimTimeMs);
 	}
 
-	const Chaos::FRigidTransform3 TargetRelativeTransform = CalcTargetRelativeTransform(OutputPathedMovemenState.CurrentPathProgress);
+	const Chaos::FRigidTransform3 TargetRelativeTransform = CalcTargetRelativeTransform(NewPathProgress);
 
 	FMoverDefaultSyncState& OutputDefaultSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	
@@ -269,14 +295,22 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 											  FVector::ZeroVector, // Fix this eventually to return the velocity tangential to the path, including due to a change in path basis since last update
 											  nullptr ); // no movement base
 
-#if !UE_BUILD_SHIPPING
-	DebugData.ServerFrame = Params.TimeStep.ServerFrame;
-	DebugData.PreSimMoveState = PreviousMoveState;
-	DebugData.PostSimMoveState = OutputPathedMovemenState;
-	DebugData.FinalWorldTranslation = WorldTranslation;
-	DebugData.FinalWorldRotation = WorldRotation;
-	// Record state for debugging
-	UE::ChaosMover::GetDebugSimData(Simulation).FindOrAddMutableDataByType<FChaosPathedMovementModeDebugData>() = DebugData;
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	if (FChaosVisualDebuggerTrace::IsTracing())
+	{
+		DebugData.ServerFrame = Params.TimeStep.ServerFrame;
+		DebugData.PreSimMoveState = PreviousMoveState;
+		DebugData.PostSimMoveState = OutputPathedMovemenState;
+		const FMoverDefaultSyncState* PreviousDefaultSyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+		DebugData.PreviousWorldTranslation = PreviousDefaultSyncState ? PreviousDefaultSyncState->GetTransform_WorldSpace().GetLocation() : FVector::ZeroVector;
+		DebugData.PreviousWorldRotation = PreviousDefaultSyncState ? FRotator(PreviousDefaultSyncState->GetTransform_WorldSpace().GetRotation()) : FRotator::ZeroRotator;
+		DebugData.NewRelativeTranslation = TargetRelativeTransform.GetTranslation();
+		DebugData.NewRelativeRotation = FRotator(TargetRelativeTransform.GetRotation());
+		DebugData.NewWorldTranslation = WorldTranslation;
+		DebugData.NewWorldRotation = WorldRotation;
+		// Record state for debugging
+		UE::ChaosMover::GetDebugSimData(Simulation).FindOrAddMutableDataByType<FChaosPathedMovementModeDebugData>() = DebugData;
+	}
 #endif
 }
 
@@ -287,9 +321,12 @@ void UChaosPathedMovementMode::OnPlaybackStarting(float BaseSimTimeMs)
 	{
 		Simulation->AddEvent(MakeShared<FPathedMovementStartedEventData>(BaseSimTimeMs));
 
-#if !UE_BUILD_SHIPPING
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	if (FChaosVisualDebuggerTrace::IsTracing())
+	{
 		DebugData.bPlaybackStartedThisFrame = true;
-#endif // !UE_BUILD_SHIPPING
+	}
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 	}
 }
 
@@ -300,10 +337,13 @@ void UChaosPathedMovementMode::OnPlaybackStopping(float BaseSimTimeMs, bool bRea
 	{
 		Simulation->AddEvent(MakeShared<FPathedMovementStoppedEventData>(BaseSimTimeMs, bReachedEndOfPlayback));
 
-#if !UE_BUILD_SHIPPING
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	if (FChaosVisualDebuggerTrace::IsTracing())
+	{
 		DebugData.bPlaybackStoppedThisFrame = true;
 		DebugData.bPlaybackReachedEndThisFrame = bReachedEndOfPlayback;
-#endif // !UE_BUILD_SHIPPING
+	}
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 	}
 }
 
@@ -314,9 +354,12 @@ void UChaosPathedMovementMode::OnPlaybackBounced(float BaseSimTimeMs)
 	{
 		Simulation->AddEvent(MakeShared<FPathedMovementBouncedEventData>(BaseSimTimeMs));
 
-#if !UE_BUILD_SHIPPING
-		DebugData.bPlaybackBouncedThisFrame = true;
-#endif // !UE_BUILD_SHIPPING
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		if (FChaosVisualDebuggerTrace::IsTracing())
+		{
+			DebugData.bPlaybackBouncedThisFrame = true;
+		}
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 	}
 }
 
@@ -327,9 +370,12 @@ void UChaosPathedMovementMode::OnInReverseChanging(float BaseSimTimeMs, bool bNe
 	{
 		Simulation->AddEvent(MakeShared<FPathedMovementInReverseChangedEventData>(BaseSimTimeMs, bNewInReverse));
 
-#if !UE_BUILD_SHIPPING
-		DebugData.bPlaybackReverseChangedThisFrame = true;
-#endif // !UE_BUILD_SHIPPING
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		if (FChaosVisualDebuggerTrace::IsTracing())
+		{
+			DebugData.bPlaybackReverseChangedThisFrame = true;
+		}
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 	}
 }
 
@@ -340,9 +386,12 @@ void UChaosPathedMovementMode::OnLoopingChanging(float BaseSimTimeMs, bool bNewL
 	{
 		Simulation->AddEvent(MakeShared<FPathedMovementLoopingChangedEventData>(BaseSimTimeMs, bNewLooping));
 
-#if !UE_BUILD_SHIPPING
-		DebugData.bPlaybackLoopingChangedThisFrame = true;
-#endif // !UE_BUILD_SHIPPING
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		if (FChaosVisualDebuggerTrace::IsTracing())
+		{
+			DebugData.bPlaybackLoopingChangedThisFrame = true;
+		}
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 	}
 }
 
@@ -353,9 +402,12 @@ void UChaosPathedMovementMode::OnOneWayChanging(float BaseSimTimeMs, bool bNewOn
 	{
 		Simulation->AddEvent(MakeShared<FPathedMovementOneWayChangedEventData>(BaseSimTimeMs, bNewOneWay));
 
-#if !UE_BUILD_SHIPPING
-		DebugData.bPlaybackOneWayChangedThisFrame = true;
-#endif // !UE_BUILD_SHIPPING
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		if (FChaosVisualDebuggerTrace::IsTracing())
+		{
+			DebugData.bPlaybackOneWayChangedThisFrame = true;
+		}
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 	}
 }
 

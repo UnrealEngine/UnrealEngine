@@ -68,7 +68,7 @@ float UChaosPathedMovementPatternBase::ConvertPathToPatternProgress(float Overal
 	const float PathProgressSinceStart = FMath::Min(EndAtPathProgress, OverallPathProgress) - StartAtPathProgress;
 	const float PathProgressPerPatternLoop = (EndAtPathProgress - StartAtPathProgress) / NumLoopsPerPath;
 	float CurLoopPathProgress = FMath::Fmod(PathProgressSinceStart, PathProgressPerPatternLoop);
-	if (CurLoopPathProgress == 0.f && PathProgressSinceStart > 0.f)
+	if (FMath::IsNearlyZero(CurLoopPathProgress) && PathProgressSinceStart > UE_SMALL_NUMBER)
 	{
 		// Treat path progress that matches the per-loop span exactly as 100%, not 0%
 		CurLoopPathProgress = PathProgressPerPatternLoop;
@@ -89,19 +89,31 @@ float UChaosPathedMovementPatternBase::ConvertPathToPatternProgress(float Overal
 
 	// Now convert from overall path progress to pattern progress
 	const float PatternProgress = CurLoopPathProgress / PathProgressPerPatternLoop;
-	const float OffsettedPatternProgress = FMath::Fmod(PatternProgress + LoopOffset, 1.0f);
+	const float OffsettedPatternProgress = PatternProgress + LoopOffset;
+	float FinalPatternProgress = FMath::Fmod(OffsettedPatternProgress, 1.0f);
+	if (FMath::IsNearlyZero(FinalPatternProgress) && OffsettedPatternProgress > UE_SMALL_NUMBER)
+	{
+		// Treat progress that matches one loop as 100%, not 0% ("modulo-inclusive Fmod") otherwise this Fmod could undo the fix above
+		FinalPatternProgress = 1.0f;
+	}
 
-	return OffsettedPatternProgress;
+	return FinalPatternProgress;
 }
 
-float UChaosPathedMovementPatternBase::ConvertPatternToPathProgress(float PatternProgress) const
+float UChaosPathedMovementPatternBase::ConvertPatternToPathProgress(float FinalPatternProgress) const
 {
 	if (NumLoopsPerPath <= 0 || StartAtPathProgress >= EndAtPathProgress)
 	{
 		return -1.0f;
 	}
 
-	const float OffsettedPatternProgress = FMath::Fmod(FMath::Clamp(PatternProgress, 0.0f, 1.0f) - LoopOffset, 1.0f);
+	const float PatternProgressOffsetRemoved = FMath::Clamp(FinalPatternProgress, 0.0f, 1.0f) - LoopOffset;
+	float PatternProgress = FMath::Fmod(PatternProgressOffsetRemoved, 1.0f);
+	if (FMath::IsNearlyZero(PatternProgress) && PatternProgressOffsetRemoved > UE_SMALL_NUMBER)
+	{
+		// Treat PatternProgress = 1.0f as 1.0f
+		PatternProgress = 1.0f;
+	}
 	const float PathProgressPerPatternLoop = (EndAtPathProgress - StartAtPathProgress) / NumLoopsPerPath;
 	float CurLoopPathProgress = PatternProgress * PathProgressPerPatternLoop;
 	if (!IsOneWay)
@@ -109,7 +121,7 @@ float UChaosPathedMovementPatternBase::ConvertPatternToPathProgress(float Patter
 		CurLoopPathProgress /= 2.f;
 	}
 
-	return StartAtPathProgress + (EndAtPathProgress - StartAtPathProgress) * CurLoopPathProgress;
+	return FMath::Clamp(StartAtPathProgress + (EndAtPathProgress - StartAtPathProgress) * CurLoopPathProgress, 0.0f, 1.0f);
 }
 
 FTransform UChaosPathedMovementPatternBase::CalcTargetRelativeTransform(float OverallPathProgress, const FTransform& CurTargetTransform) const

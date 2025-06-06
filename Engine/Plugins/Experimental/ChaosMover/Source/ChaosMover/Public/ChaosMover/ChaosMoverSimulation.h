@@ -61,6 +61,7 @@ public:
 		TWeakObjectPtr<UNullMovementMode> NullMovementMode = nullptr;
 		TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateModeTransition = nullptr;
 		TWeakObjectPtr<UMovementMixer> MovementMixer = nullptr;
+		FTransform TransformOnInit = FTransform::Identity;
 		Chaos::FCharacterGroundConstraintProxy* CharacterConstraintProxy = nullptr;
 		Chaos::FJointConstraintPhysicsProxy* ActuationConstraintProxy = nullptr;
 		Chaos::FSingleParticlePhysicsProxy* ActuationConstraintKinematicEndPointProxy = nullptr;

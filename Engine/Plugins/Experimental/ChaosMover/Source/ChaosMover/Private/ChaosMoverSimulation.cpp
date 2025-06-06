@@ -107,16 +107,8 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 
 	// Set the pathed movement basis to the initial location of the controlled particle
 	// We set this up before state machine init so the pathed movement modes have a pathed movement basis to work with on registration
-	if (PhysicsObject)
-	{
-		if (Chaos::FGeometryParticle* Particle = FPhysicsObjectExternalInterface::LockRead(PhysicsObject)->GetRigidParticle(PhysicsObject))
-		{
-			FTransform NewPathBasis;
-			NewPathBasis.SetTranslation(Particle->GetX());
-			NewPathBasis.SetRotation(Particle->GetR());
-			SetPathedMovementBasis(NewPathBasis);
-		}
-	}
+	FTransform NewPathBasis(InitParams.TransformOnInit.GetRotation(), InitParams.TransformOnInit.GetLocation());
+	SetPathedMovementBasis(NewPathBasis);
 
 	UE::ChaosMover::FMoverStateMachine::FInitParams StateMachineInitParams;
 	StateMachineInitParams.ImmediateMovementModeTransition = InitParams.ImmediateModeTransition;
@@ -665,6 +657,9 @@ void UChaosMoverSimulation::TraceMoverData(const UE::ChaosMover::FSimulationOutp
 		int32 SolverID = CVD_TRACE_GET_SOLVER_ID_FROM_WORLD(World);
 
 		UE::MoverUtils::FMoverCVDRuntimeTrace::TraceMoverData(SolverID, ParticleID, &OutputData.LastUsedInputCmd, &OutputData.SyncState, &LocalSimDataCollections);
+
+		// Clear debug sim data to avoid recording past debug data as current on the next frame
+		DebugSimData.Empty();
 	}
 #endif
 }
@@ -753,7 +748,7 @@ void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEven
 					IChaosPathedMovementModeInterface* NextPathedMovementMode = Cast<IChaosPathedMovementModeInterface>(NextMovementActuationInterface);
 					if (NextPathedMovementMode)
 					{	
-						const float PathProgress = PresimPathedMovementState ? PresimPathedMovementState->CurrentPathProgress : 0.0f;
+						const float PathProgress = PresimPathedMovementState ? PresimPathedMovementState->LastChangePathProgress : 0.0f;
 						// We resume the path at the reset progress
 						// (if not 0, CurrentPathProgress was either not reset properly when the movement mode changed, or deliberately set to a different value)
 						TargetLastFrame = NextPathedMovementMode->CalcTargetRelativeTransform(PathProgress);

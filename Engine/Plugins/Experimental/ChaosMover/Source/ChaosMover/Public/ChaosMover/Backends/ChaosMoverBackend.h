@@ -97,6 +97,8 @@ protected:
 	FConstraintInstance ActuationConstraintInstance;
 	FPhysicsUserData ActuationConstraintPhysicsUserData;
 
+	FTransform TransformOnInit;
+
 	bool bIsUsingAsyncPhysics = false;
 	bool bWantsDestroySim = false;
 	bool bWantsCreateSim = false;

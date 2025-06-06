@@ -138,7 +138,7 @@ private:
 	
 	friend class UChaosPathedMovementDebugDrawComponent;
 
-#if !UE_BUILD_SHIPPING
+#if WITH_CHAOS_VISUAL_DEBUGGER
 	FChaosPathedMovementModeDebugData DebugData;
 #endif // !UE_BUILD_SHIPPING
 };
