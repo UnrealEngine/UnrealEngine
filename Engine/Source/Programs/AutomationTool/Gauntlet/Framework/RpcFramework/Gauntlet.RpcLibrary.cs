@@ -655,6 +655,26 @@ namespace Gauntlet
 			return RpcTarget.AvailableRPCs.Any(R => Equals(RPCName, R.Name));
 		}
 
+		public static bool ChangeCVarValue(this RpcTarget RpcTarget, string CVar, string NewCVarValue)
+		{
+			var RequestArgs = new Dictionary<string, object>()
+			{
+				{ "cvarname", CVar},
+				{ "newcvarvalue", NewCVarValue},
+			};
+			const string RPCName = "ChangeCVar";
+			using (HttpResponseMessage RpcResponse = RpcExecutor.CallRpc(RpcTarget, RPCName, InArgs: RequestArgs))
+			{
+				RpcLibrary.SimpleResponse Response = RpcLibrary.GetSimpleResponse(RpcResponse);
+				if (!Response.Succeeded)
+				{
+					throw new TestException($"RPC '{RPCName}' failed: {Response.Value}");
+				}
+
+				return true;
+			}
+		}
+
 		public static bool AutomationControllerClearReports(this RpcTarget InTarget)
 		{
 			const string RPCName = "AutomationControllerClearReports";
