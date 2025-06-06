@@ -35,14 +35,13 @@ extern "C"
 		jboolean isCopy;
 		const char* Path = env->GetStringUTFChars(jpath, &isCopy);
 
-		jsize jargsCount = env->GetArrayLength(jargs);
+		const jsize jargsCount = env->GetArrayLength(jargs);
 
-		const char* Args[jargsCount + 1];
+		TUniquePtr<const char* []> Args = MakeUnique<const char* []>(jargsCount + 1);
 		if (Path != nullptr)
 		{
 			Args[0] = AndroidPath = Path;
 		}
-		env->ReleaseStringUTFChars(jpath, Path);
 
 		for (int i = 0; i < jargsCount; i++) {
 			jboolean isArgCopy;
@@ -57,7 +56,11 @@ extern "C"
 			env->ReleaseStringUTFChars(jarg, Arg);
 		}
 
-		return LowLevelTestsMain(jargsCount + 1, Args);
+		int MainReturn = LowLevelTestsMain(jargsCount + 1, Args.Get());
+
+		env->ReleaseStringUTFChars(jpath, Path);
+
+		return MainReturn;
 	}
 
 	JNIEXPORT jint JNI_OnLoad(JavaVM* InJavaVM, void* InReserved)

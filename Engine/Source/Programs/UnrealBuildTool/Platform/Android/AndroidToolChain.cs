@@ -788,6 +788,7 @@ namespace UnrealBuildTool
 			// make sure the DT_SONAME field is set properly (or we can a warning toast at startup on new Android)
 			Result += " -Wl,-soname,libUnreal.so";
 
+			if (!LinkEnvironment.AdditionalArguments.Contains("--version-script"))
 			{
 				string VersionScriptFile = GetVersionScriptFilename(LinkEnvironment);
 				using (StreamWriter Writer = File.CreateText(VersionScriptFile))
@@ -796,6 +797,10 @@ namespace UnrealBuildTool
 					Writer.WriteLine("{ global: _Znwm*; _Znam*; _ZdlPv*; _ZdaPv*; Java_*; ANativeActivity_onCreate; JNI_OnLoad; local: *; };");
 				}
 				Result += " -Wl,--version-script=\"" + VersionScriptFile + "\"";
+			}
+			else
+			{
+				Logger.LogInformation("Linker version script already passed through linker environment additional arguments.");
 			}
 
 			Result += " -Wl,--build-id=sha1";               // add build-id to make debugging easier
