@@ -2285,7 +2285,7 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bIdenticalCodeFolding
 		{
-			get => bIdenticalCodeFoldingPrivate ?? Configuration == UnrealTargetConfiguration.Shipping;
+			get => bIdenticalCodeFoldingPrivate ?? Configuration == UnrealTargetConfiguration.Test || Configuration == UnrealTargetConfiguration.Shipping;
 			set => bIdenticalCodeFoldingPrivate = value;
 		}
 		private bool? bIdenticalCodeFoldingPrivate;
