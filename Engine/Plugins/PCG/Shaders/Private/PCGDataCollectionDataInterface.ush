@@ -21,6 +21,10 @@ RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 // Multiplier that can be configured on output pins.
 uint {DataInterfaceName}_ElementCountMultiplier;
 
+StructuredBuffer<int> {DataInterfaceName}_GraphToBufferAttributeId;
+
+int {DataInterfaceName}_FirstRemappedAttributeId;
+
 // #################### HEADER READERS ##########################
 
 uint GetNumData_{DataInterfaceName}()
@@ -88,13 +92,28 @@ void StoreBufferInternal_{DataInterfaceName}(uint Address, uint Value)
 	{DataInterfaceName}_DataCollectionBuffer.Store(Address, Value);
 }
 
+int GetRemappedAttributeId_{DataInterfaceName}(int InGraphAttributeId)
+{
+	if (InGraphAttributeId >= {DataInterfaceName}_FirstRemappedAttributeId)
+	{
+		// Convert from current compute graph attribute ID present in buffer (required if buffer came from a different upstream compute graph).
+		return PCG_NUM_RESERVED_ATTRS + {DataInterfaceName}_GraphToBufferAttributeId[InGraphAttributeId - PCG_NUM_RESERVED_ATTRS];
+	}
+	else
+	{
+		return InGraphAttributeId;
+	}
+}
+
 uint GetFirstElementAddressInternal_{DataInterfaceName}(uint InDataIndex, int InAttributeId)
 {
+	const int AttributeId = GetRemappedAttributeId_{DataInterfaceName}(InAttributeId);
+
 	const uint ReadAddress =
 		PCG_DATA_COLLECTION_HEADER_SIZE_BYTES +
 		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4 + /*Attribute Count*/4 + /*Element Count*/4 +
-		InAttributeId * PCG_ATTRIBUTE_HEADER_SIZE_BYTES +
+		AttributeId * PCG_ATTRIBUTE_HEADER_SIZE_BYTES +
 		/*PackedAttributeIdAndStride*/4;
 
 	return {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
@@ -102,11 +121,13 @@ uint GetFirstElementAddressInternal_{DataInterfaceName}(uint InDataIndex, int In
 
 uint GetAttributeStrideInternal_{DataInterfaceName}(uint InDataIndex, int InAttributeId)
 {
+	const int AttributeId = GetRemappedAttributeId_{DataInterfaceName}(InAttributeId);
+
 	const uint ReadAddress =
 		PCG_DATA_COLLECTION_HEADER_SIZE_BYTES +
 		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4 + /*Attribute Count*/4 + /*Element Count*/4 +
-		InAttributeId * PCG_ATTRIBUTE_HEADER_SIZE_BYTES;
+		AttributeId * PCG_ATTRIBUTE_HEADER_SIZE_BYTES;
 
 	const uint PackedAttributeIdAndStride = {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
 	return PackedAttributeIdAndStride & (0xFFFFFFFF >> 24);

@@ -6,12 +6,12 @@
 #include "PCGData.h"
 #include "Compute/PCGComputeCommon.h"
 
+#include "RenderGraphResources.h"
 #include "RHIGPUReadback.h"
 #include "Misc/SpinLock.h"
 
 #include "PCGDataForGPU.generated.h"
 
-class FRDGPooledBuffer;
 class FReferenceCollector;
 class UPCGDataBinding;
 class UPCGMetadata;

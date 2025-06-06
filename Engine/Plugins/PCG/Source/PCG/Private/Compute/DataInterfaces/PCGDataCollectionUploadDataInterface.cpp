@@ -8,7 +8,6 @@
 #include "PCGNode.h"
 #include "PCGSettings.h"
 #include "PCGSubsystem.h"
-#include "PCGDataCollectionAdaptorCS.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
@@ -134,4 +133,19 @@ void FPCGDataProviderDataCollectionUploadProxy::AllocateResources(FRDGBuilder& G
 
 	Buffer = DataAdaptor->GetBuffer_RenderThread(GraphBuilder, ExportMode);
 	BufferUAV = GraphBuilder.CreateUAV(Buffer);
+
+	AttributeIdRemapSRV = GetAttributeIdRemapBufferSRV(GraphBuilder, FirstRemappedAttributeId);
+}
+
+FRDGBufferSRVRef FPCGDataProviderDataCollectionUploadProxy::GetAttributeIdRemapBufferSRV(FRDGBuilder& GraphBuilder, int32& OutFirstRemappedAttributeId) const
+{
+	if (!DataAdaptor || !DataAdaptor->UsesAttributeIdRemap())
+	{
+		// No remap required.
+		return FPCGDataCollectionDataProviderProxy::GetAttributeIdRemapBufferSRV(GraphBuilder, OutFirstRemappedAttributeId);
+	}
+	else
+	{
+		return DataAdaptor->GetAttributeRemapBufferSRV(GraphBuilder, OutFirstRemappedAttributeId);
+	}
 }

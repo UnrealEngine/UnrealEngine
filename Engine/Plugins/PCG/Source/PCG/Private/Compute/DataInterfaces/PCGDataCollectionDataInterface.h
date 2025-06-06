@@ -96,6 +96,9 @@ public:
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
+protected:
+	virtual FRDGBufferSRVRef GetAttributeIdRemapBufferSRV(FRDGBuilder& GraphBuilder, int32& OutFirstRemappedAttributeId) const;
+
 public:
 	/** Generation count of the data provider when the proxy was created. */
 	uint64 OriginatingGenerationCount = 0;
@@ -121,4 +124,10 @@ protected:
 
 	FName OutputPinLabel;
 	FName OutputPinLabelAlias;
+
+	FRDGBufferSRVRef AttributeIdRemapSRV = nullptr;
+
+	int32 FirstRemappedAttributeId = INDEX_NONE;
+
+	int32 LargestAttributeIndex = INDEX_NONE;
 };

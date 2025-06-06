@@ -61,7 +61,8 @@ void UPCGDataBinding::InitializeTables(FPCGContext* InContext)
 
 void UPCGDataBinding::ReleaseTransientResources()
 {
-	AttributeIdRemap.Reset();
+	SourceBufferAttributeToGraphAttributeIndex.Reset();
+	GraphAttributeToSourceBufferAttributeIndex.Reset();
 	OutputDataCollection.TaggedData.Reset();
 	InputDataCollection.TaggedData.Reset();
 	MeshSpawnersToPrimitives.Reset();
@@ -304,8 +305,10 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 	{
 		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data.Data))
 		{
+			TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionInfo = Proxy->GetGPUInfo();
+
 			FPCGDataDesc SourceDesc;
-			if (Proxy->GetDescription(SourceDesc))
+			if (DataCollectionInfo && Proxy->GetDescription(SourceDesc))
 			{
 				for (FPCGKernelAttributeDesc& SourceAttrDesc : SourceDesc.AttributeDescs)
 				{
@@ -317,11 +320,12 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 						continue;
 					}
 
-					const int32 ExistingAttributeIndex = AttributeTable.AddAttribute(SourceAttrDesc.AttributeKey.Identifier, SourceAttrDesc.AttributeKey.Type);
+					const int32 GraphAttributeIndex = AttributeTable.AddAttribute(SourceAttrDesc.AttributeKey.Identifier, SourceAttrDesc.AttributeKey.Type);
 
-					if (ExistingAttributeIndex != SourceAttributeTableIndex)
+					if (GraphAttributeIndex != SourceAttributeTableIndex)
 					{
-						AttributeIdRemap.Add(FSourceBufferAndAttributeIndex(Proxy->GetGPUInfo(), SourceAttributeTableIndex), ExistingAttributeIndex);
+						SourceBufferAttributeToGraphAttributeIndex.Add({ DataCollectionInfo, SourceAttributeTableIndex }, GraphAttributeIndex);
+						GraphAttributeToSourceBufferAttributeIndex.Add({ GraphAttributeIndex, DataCollectionInfo->GetBuffer() }, SourceAttributeTableIndex);
 					}
 				}
 			}
@@ -499,7 +503,6 @@ void UPCGDataBinding::DebugLogDataDescriptions() const
 			UE_LOG(LogPCG, Display, TEXT("\t%d: %s"), i, *StringTable[i]);
 		}
 
-		// @todo_pcg: We don't have explicit pin lists for kernels because we don't need them. Decide how to bring this back or pivot the feature.
 		UE_LOG(LogPCG, Display, TEXT("\n### INPUT PIN DATA DESCRIPTIONS ###"));
 		Graph->DebugLogDataDescriptions(this);
 	}

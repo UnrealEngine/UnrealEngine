@@ -20,13 +20,15 @@ public:
 	/** Do any preparation work such as data readbacks. Returns true when preparation is complete. */
 	bool PrepareData_GameThread();
 
-	FRDGBufferSRVRef GetAttributeRemapBufferSRV(FRDGBuilder& InGraphBuilder);
+	FRDGBufferSRVRef GetAttributeRemapBufferSRV(FRDGBuilder& InGraphBuilder, int32& OutFirstRemappedAttributeId);
 
 	/** Create buffer with the element counts of each data. Stored in a buffer because we do not constrain the max data count. */
 	FRDGBufferSRVRef GetDataElementCountsBufferSRV(FRDGBuilder& InGraphBuilder);
 
 	/** Gets the buffer that can then be used to read the data in kernels. */
 	FRDGBufferRef GetBuffer_RenderThread(FRDGBuilder& InGraphBuilder, EPCGExportMode InExportMode);
+
+	bool UsesAttributeIdRemap() const { return !!ExternalBufferForReuse; }
 
 	bool IsUploadingFromCPU() const { return !ExternalBufferForReuse; }
 
@@ -40,7 +42,8 @@ private:
 	/** If data cannot be reused from GPU, will be packed into this buffer prior to upload. */
 	TArray<uint32> PackedDataCollection;
 
-	TArray<FIntVector2> SourceToTargetAttributeId;
+	/** Map from (this) compute graph attribute ID to the attribute ID used in the upstream compute graph that produced this buffer. */
+	TArray<int32> GraphToSourceBufferAttributeIndex;
 
 	FName InputPinLabel;
 

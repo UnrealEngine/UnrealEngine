@@ -2,7 +2,6 @@
 
 #include "Compute/PCGDataUploadAdaptor.h"
 
-#include "PCGDataCollectionAdaptorCS.h"
 #include "PCGModule.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
@@ -13,17 +12,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
-
-namespace PCGDataUploadAdaptor
-{
-#if !UE_BUILD_SHIPPING
-	static int32 TriggerGPUCaptureDispatches = 0;
-	static FAutoConsoleVariableRef CVarTriggerGPUCapture(
-		TEXT("pcg.GPU.TriggerRenderCaptures.DataUploadAdaptor"),
-		TriggerGPUCaptureDispatches,
-		TEXT("Trigger GPU captures for this many of the subsequent data collection update dispatches."));
-#endif // !UE_BUILD_SHIPPING
-}
+#include "SystemTextures.h"
 
 FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const FPCGDataCollectionDesc* InTargetDataCollectionDesc, FName InInputPinLabel)
 {
@@ -105,6 +94,8 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 /** Do any preparation work such as data readbacks. Returns true when preparation is complete. */
 bool FPCGDataUploadAdaptor::PrepareData_GameThread()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataUploadAdaptor::PrepareData_GameThread);
+
 	UPCGDataBinding* Binding = DataBinding.Get();
 	if (!ensure(Binding))
 	{
@@ -115,25 +106,16 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread()
 
 	if (ExternalBufferForReuse)
 	{
-		ensureAlways(SourceToTargetAttributeId.IsEmpty());
+		ensureAlways(GraphToSourceBufferAttributeIndex.IsEmpty());
+		const int32 NumGraphAttributes = Binding->GetAttributeTableSize();
+		GraphToSourceBufferAttributeIndex.SetNumUninitialized(NumGraphAttributes);
 
-		SourceToTargetAttributeId.Reserve(Binding->GetAttributeIdRemap().Num());
-
-		for (const TPair<UPCGDataBinding::FSourceBufferAndAttributeIndex, int32>& Entry : Binding->GetAttributeIdRemap())
+		// Now compute the mapping for any metadata attributes.
+		for (int32 GraphAttributeIndex = 0; GraphAttributeIndex < NumGraphAttributes; ++GraphAttributeIndex)
 		{
-			const TSharedPtr<const FPCGProxyForGPUDataCollection>& SourceBuffer = Entry.Key.Key;
+			const int32* SourceBufferAttributeIndex = Binding->GetGraphAttributeToSourceBufferAttributeIndex().Find({ GraphAttributeIndex, ExternalBufferForReuse });
 
-			if (SourceBuffer && SourceBuffer->GetBuffer() == ExternalBufferForReuse)
-			{
-				const int32 GraphAttributeId = PCGComputeHelpers::GetAttributeIdFromMetadataAttributeIndex(Entry.Value);
-
-				const int32 SourceBufferAttributeId = PCGComputeHelpers::GetAttributeIdFromMetadataAttributeIndex(Entry.Key.Value);
-
-				ensure(GraphAttributeId >= PCGComputeConstants::NUM_RESERVED_ATTRS);
-				ensure(SourceBufferAttributeId >= PCGComputeConstants::NUM_RESERVED_ATTRS);
-
-				SourceToTargetAttributeId.Add(FIntVector2(SourceBufferAttributeId, GraphAttributeId));
-			}
+			GraphToSourceBufferAttributeIndex[GraphAttributeIndex] = SourceBufferAttributeIndex ? *SourceBufferAttributeIndex : GraphAttributeIndex;
 		}
 	}
 	else
@@ -180,25 +162,29 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread()
 	return true;
 }
 
-FRDGBufferSRVRef FPCGDataUploadAdaptor::GetAttributeRemapBufferSRV(FRDGBuilder& InGraphBuilder)
+FRDGBufferSRVRef FPCGDataUploadAdaptor::GetAttributeRemapBufferSRV(FRDGBuilder& InGraphBuilder, int32& OutFirstRemappedAttributeId)
 {
-	const FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FIntVector2), FMath::Max(SourceToTargetAttributeId.Num(), 1));
+	// Should only be called if UsesAttributeIdRemap() returns true and ExternalBufferForReuse is set.
+	check(ExternalBufferForReuse);
 
-	if (SourceToTargetAttributeId.IsEmpty())
+	// Mapping created for all non-system attributes (system attributes always have fixed IDs).
+	OutFirstRemappedAttributeId = PCGComputeConstants::NUM_RESERVED_ATTRS;
+
+	FRDGBufferRef Buffer = nullptr;
+
+	if (!GraphToSourceBufferAttributeIndex.IsEmpty())
 	{
-		FRDGBufferRef NullBuffer = InGraphBuilder.CreateBuffer(Desc, TEXT("EmptyRemap"));
-		InGraphBuilder.QueueBufferUpload(NullBuffer, &FUintVector2::ZeroValue, sizeof(FUintVector2::ZeroValue));
+		const FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(GraphToSourceBufferAttributeIndex.GetTypeSize(), GraphToSourceBufferAttributeIndex.Num());
+		Buffer = InGraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGDataUploadAdaptor_GraphToBufferAttributeId"));
 
-		return InGraphBuilder.CreateSRV(NullBuffer);
+		InGraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(GraphToSourceBufferAttributeIndex));
 	}
 	else
 	{
-		FRDGBufferRef Buffer = InGraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollectionUpload_AttributeRemap"));
-
-		InGraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(SourceToTargetAttributeId));
-
-		return InGraphBuilder.CreateSRV(Buffer);
+		Buffer = GSystemTextures.GetDefaultStructuredBuffer(InGraphBuilder, sizeof(uint32));
 	}
+
+	return InGraphBuilder.CreateSRV(Buffer);
 }
 
 /** Create buffer with the element counts of each data. Stored in a buffer because we do not constrain the max data count. */
@@ -255,48 +241,10 @@ FRDGBufferRef FPCGDataUploadAdaptor::GetBuffer_RenderThread(FRDGBuilder& InGraph
 
 		return Buffer;
 	}
-
-	ensure(PackedDataCollection.IsEmpty());
-
-	// Copy the external input buffer to a transient buffer, then run a CS to adapt it:
-	// - Update data counts
-	// - Remap attribute IDs
-
-#if !UE_BUILD_SHIPPING
-	RenderCaptureInterface::FScopedCapture RenderCapture(PCGDataUploadAdaptor::TriggerGPUCaptureDispatches > 0, InGraphBuilder, TEXT("FPCGDataUploadAdaptor"));
-	PCGDataUploadAdaptor::TriggerGPUCaptureDispatches = FMath::Max(PCGDataUploadAdaptor::TriggerGPUCaptureDispatches - 1, 0);
-#endif // !UE_BUILD_SHIPPING
-
-	FRDGBufferRef InputBuffer = InGraphBuilder.RegisterExternalBuffer(ExternalBufferForReuse);
-	const uint32 InputBufferSizeBytes = ExternalBufferSizeBytes;
-	const uint32 InputBufferSizeUints = InputBufferSizeBytes / sizeof(uint32);
-
-	const uint32 OutputSizeBytes = InputBufferSizeBytes;
-	FRDGBufferDesc OutputDesc = FRDGBufferDesc::CreateByteAddressDesc(OutputSizeBytes);
-	if (InExportMode != EPCGExportMode::NoExport)
+	else
 	{
-		// We don't know for sure whether buffer will be read back or not, so need to flag the possibility if the buffer will be passed downstream.
-		OutputDesc.Usage |= BUF_SourceCopy;
+		ensure(PackedDataCollection.IsEmpty());
+
+		return InGraphBuilder.RegisterExternalBuffer(ExternalBufferForReuse);
 	}
-
-	FRDGBufferRef OutputBuffer = InGraphBuilder.CreateBuffer(OutputDesc, TEXT("PCG_UDC_AttributesRemapped"));
-
-	// Populate using copy. We can't do everything in one pass trivially due to race conditions between groups.
-	AddCopyBufferPass(InGraphBuilder, OutputBuffer, InputBuffer);
-
-	FPCGDataCollectionAdaptorCS::FParameters* Parameters = InGraphBuilder.AllocParameters<FPCGDataCollectionAdaptorCS::FParameters>();
-	Parameters->InSourceToTargetAttributeId = GetAttributeRemapBufferSRV(InGraphBuilder);
-	Parameters->InDataElementCounts = GetDataElementCountsBufferSRV(InGraphBuilder);
-	Parameters->InDataCollection = InGraphBuilder.CreateSRV(InputBuffer);
-	Parameters->OutDataCollection = InGraphBuilder.CreateUAV(OutputBuffer);
-	Parameters->InNumData = TargetDataCollectionDesc.DataDescs.Num();
-	Parameters->InNumRemappedAttributes = SourceToTargetAttributeId.Num();
-
-	const uint32 NumUpdateTasks = Parameters->InNumData + Parameters->InNumRemappedAttributes * Parameters->InNumData;
-	const int GroupCount = FMath::DivideAndRoundUp(NumUpdateTasks, FPCGDataCollectionAdaptorCS::NumThreadsPerGroup);
-
-	TShaderMapRef<FPCGDataCollectionAdaptorCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-	FComputeShaderUtils::AddPass(InGraphBuilder, RDG_EVENT_NAME("PCGDataCollectionAdaptor"), ERDGPassFlags::Compute | ERDGPassFlags::NeverCull /*TODO*/, Shader, Parameters, FIntVector(GroupCount, 1, 1));
-
-	return OutputBuffer;
 }

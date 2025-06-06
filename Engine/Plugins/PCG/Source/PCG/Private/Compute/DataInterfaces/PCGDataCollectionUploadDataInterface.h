@@ -65,6 +65,9 @@ public:
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:
+	virtual FRDGBufferSRVRef GetAttributeIdRemapBufferSRV(FRDGBuilder& GraphBuilder, int32& OutFirstRemappedAttributeId) const override;
+
+protected:
 	TSharedPtr<FPCGDataUploadAdaptor> DataAdaptor;
 
 	TRefCountPtr<FRDGPooledBuffer> ExternalBufferForReuse;
