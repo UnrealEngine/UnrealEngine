@@ -244,6 +244,10 @@ public:
 	UMG_API bool GetEnableIntegratedKeyboard() const;
 	UMG_API void SetEnableIntegratedKeyboard(bool InEnableIntegratedKeyboard);
 
+	/* Function to spawn virtual keyboard on demand */
+	UFUNCTION(BlueprintCallable, Category = "VirtualKeyboard")
+	UMG_API void ToggleVirtualKeyboard(bool bShow); 
+
 public:
 	
 	//~ Begin UWidget Interface

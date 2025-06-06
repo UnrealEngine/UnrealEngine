@@ -700,3 +700,11 @@ TOptional<FText> SEditableText::GetDefaultAccessibleText(EAccessibleType Accessi
 	return GetHintText();
 }
 #endif
+
+void SEditableText::ToggleVirtualKeyboard(bool bShow, const int32 UserIndex)
+{
+	if (EditableTextLayout.IsValid())
+	{
+		EditableTextLayout->ToggleVirtualKeyboard(bShow, UserIndex);
+	}
+}

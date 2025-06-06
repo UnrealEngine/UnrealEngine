@@ -3,6 +3,8 @@
 #include "Components/EditableText.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/Font.h"
+#include "Engine/LocalPlayer.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Slate/SlateBrushAsset.h"
@@ -424,6 +426,18 @@ const FText UEditableText::GetPaletteCategory()
 }
 
 #endif
+
+void UEditableText::ToggleVirtualKeyboard(bool bShow)
+{
+	if (MyEditableText.IsValid())
+	{
+		if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+		{
+			const int32 UserIndex = FSlateApplication::Get().GetUserIndexForController(LocalPlayer->GetControllerId());
+			MyEditableText->ToggleVirtualKeyboard(bShow, UserIndex);
+		}
+	}
+}
 
 /////////////////////////////////////////////////////
 

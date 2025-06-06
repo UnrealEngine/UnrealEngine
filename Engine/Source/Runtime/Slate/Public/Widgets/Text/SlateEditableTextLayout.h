@@ -416,6 +416,9 @@ public:
 	 */
 	SLATE_API void GetTextLine(const int32 InLineIndex, FString& OutTextLine) const;
 
+	/* Function to spawn virtual keyboard on demand */
+	SLATE_API void ToggleVirtualKeyboard(bool bShow, const int32 UserIndex);
+
 private:
 	/** Insert the given text at the current cursor position, correctly taking into account new line characters */
 	SLATE_API void InsertTextAtCursorImpl(const FString& InString);

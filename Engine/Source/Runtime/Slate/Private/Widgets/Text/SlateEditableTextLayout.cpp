@@ -4185,3 +4185,11 @@ void FSlateEditableTextLayout::FTextInputMethodContext::EndComposition()
 		bIsComposing = false;
 	}
 }
+
+void FSlateEditableTextLayout::ToggleVirtualKeyboard(bool bShow, const int32 UserIndex)
+{
+	if (FSlateApplication::IsInitialized() && FPlatformApplicationMisc::RequiresVirtualKeyboard())
+	{
+		FSlateApplication::Get().ShowVirtualKeyboard(bShow, UserIndex, VirtualKeyboardEntry);
+	}
+}
