@@ -2,18 +2,7 @@
 
 #include "Tasks/SceneStateTaskInstance.h"
 
-namespace UE::SceneState::Private
+void FSceneStateTaskInstance::SetStatus(UE::SceneState::EExecutionStatus InStatus)
 {
-	
-uint16 GetNextInstanceId()
-{
-	static uint16 Id = 0;
-	return ++Id; // Starts with 1
-}
-
-} // UE::SceneState::Private
-
-FSceneStateTaskInstance::FSceneStateTaskInstance()
-	: InstanceId(UE::SceneState::Private::GetNextInstanceId())
-{
+	Status = InStatus;
 }

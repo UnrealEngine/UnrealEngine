@@ -17,7 +17,9 @@ const UScriptStruct* FSceneStateDelayTask::OnGetTaskInstanceType() const
 
 void FSceneStateDelayTask::OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
 {
-	const FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
+	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
+	Instance.ElapsedTime = 0.f;
+
 	if (Instance.Delay < UE_SMALL_NUMBER)
 	{
 		Finish(InContext, InTaskInstance);
@@ -26,7 +28,9 @@ void FSceneStateDelayTask::OnStart(const FSceneStateExecutionContext& InContext,
 
 void FSceneStateDelayTask::OnTick(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, float InDeltaSeconds) const
 {
-	const FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
+	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
+	Instance.ElapsedTime += InDeltaSeconds;
+
 	if (Instance.ElapsedTime >= Instance.Delay)
 	{
 		Finish(InContext, InTaskInstance);

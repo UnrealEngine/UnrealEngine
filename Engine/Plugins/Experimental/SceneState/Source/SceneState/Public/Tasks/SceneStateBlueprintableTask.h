@@ -51,13 +51,7 @@ public:
 	USceneStateEventStream* GetEventStream() const;
 
 	UFUNCTION(BlueprintCallable, Category="Task")
-	void FinishTask(ESceneStateTaskResult InTaskResult = ESceneStateTaskResult::Succeeded);
-
-	UFUNCTION(BlueprintPure, Category="Task")
-	float GetTaskElapsedTime() const;
-
-	UFUNCTION(BlueprintPure, Category="Task")
-	ESceneStateTaskResult GetTaskResult() const;
+	void FinishTask();
 
 	//~ Begin ISceneStateEventHandlerProvider
 	virtual bool FindEventHandlerId(const FSceneStateEventSchemaHandle& InEventSchemaHandle, FGuid& OutHandlerId) const;

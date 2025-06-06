@@ -22,20 +22,20 @@ FExecutionContextHandle GetContextHandle(const FSceneStateExecutionContext& InCo
 	return FExecutionContextHandle();
 }
 
-uint32 GetTaskInstanceId(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InContext)
+uint16 GetStateInstanceId(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InContext)
 {
-	if (FSceneStateTaskInstance* TaskInstance = InContext.FindTaskInstance(InTask.GetTaskIndex()).GetPtr<FSceneStateTaskInstance>())
+	if (FSceneStateInstance* StateInstance = InContext.FindStateInstance(InTask.GetParentStateIndex()))
 	{
-		return TaskInstance->GetInstanceId();
+		return StateInstance->GetInstanceId();
 	}
 	return 0;
 }
 
-bool IsMatchingInstanceId(FConstStructView InTaskInstanceView, uint32 InTaskInstanceId)
+bool IsMatchingInstanceId(const FSceneStateExecutionContext& InContext, uint16 InParentStateIndex, uint16 InStateInstanceId)
 {
-	if (const FSceneStateTaskInstance* TaskInstance = InTaskInstanceView.GetPtr<const FSceneStateTaskInstance>())
+	if (const FSceneStateInstance* StateInstance = InContext.FindStateInstance(InParentStateIndex))
 	{
-		return TaskInstance->GetInstanceId() == InTaskInstanceId;
+		return StateInstance->GetInstanceId() == InStateInstanceId;
 	}
 	return false;
 }
@@ -44,7 +44,8 @@ bool IsMatchingInstanceId(FConstStructView InTaskInstanceView, uint32 InTaskInst
 
 FTaskExecutionContext::FTaskExecutionContext()
 	: TaskIndex(FSceneStateRange::InvalidIndex)
-	, TaskInstanceId(0)
+	, StateIndex(FSceneStateRange::InvalidIndex)
+	, StateInstanceId(0)
 {
 }
 
@@ -52,7 +53,8 @@ FTaskExecutionContext::FTaskExecutionContext(const FSceneStateTask& InTask, cons
 	: ContextHandle(Private::GetContextHandle(InContext))
 	, ContextRegistryWeak(InContext.GetContextRegistry())
 	, TaskIndex(InTask.GetTaskIndex())
-	, TaskInstanceId(Private::GetTaskInstanceId(InTask, InContext))
+	, StateIndex(InTask.GetParentStateIndex())
+	, StateInstanceId(Private::GetStateInstanceId(InTask, InContext))
 {
 }
 
@@ -69,8 +71,8 @@ FConstStructView FTaskExecutionContext::GetTask() const
 {
 	if (const FSceneStateExecutionContext* ExecutionContext = GetExecutionContext())
 	{
-		// Ensure this Context is still valid
-		if (Private::IsMatchingInstanceId(ExecutionContext->FindTaskInstance(TaskIndex), TaskInstanceId))
+		// Ensure this Context is still valid, by ensuring the saved State Instance Id matches the current State Instance id of execution
+		if (Private::IsMatchingInstanceId(*ExecutionContext, StateIndex, StateInstanceId))
 		{
 			return ExecutionContext->FindTask(TaskIndex);
 		}
@@ -84,8 +86,8 @@ FStructView FTaskExecutionContext::GetTaskInstance() const
 	{
 		FStructView TaskInstance = ExecutionContext->FindTaskInstance(TaskIndex);
 
-		// Ensure this Context is still valid
-		if (Private::IsMatchingInstanceId(TaskInstance, TaskInstanceId))
+		// Ensure this Context is still valid, by ensuring the saved State Instance Id matches the current State Instance id of execution
+		if (Private::IsMatchingInstanceId(*ExecutionContext, StateIndex, StateInstanceId))
 		{
 			return TaskInstance;
 		}
@@ -126,7 +128,7 @@ void FTaskExecutionContext::FinishTask() const
 		return;
 	}
 
-	if (!Private::IsMatchingInstanceId(TaskInstance, TaskInstanceId))
+	if (!Private::IsMatchingInstanceId(*ExecutionContext, StateIndex, StateInstanceId))
 	{
 		UE_LOG(LogSceneState, Error, TEXT("[%s in Context '%s'] %s Task Context outdated!")
 			, *GetDebugString()
@@ -140,7 +142,7 @@ void FTaskExecutionContext::FinishTask() const
 
 FString FTaskExecutionContext::GetDebugString() const
 {
-	return FString::Printf(TEXT("Task Index: %d, State Instance Id: %u"), TaskIndex, TaskInstanceId);
+	return FString::Printf(TEXT("Task Index: %d, State Instance Id: %u"), TaskIndex, StateInstanceId);
 }
 
 } // UE::SceneState

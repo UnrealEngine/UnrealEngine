@@ -173,7 +173,7 @@ void FSceneState::UpdateActiveTasks(const FSceneStateExecutionContext& InContext
 		[&InContext, &InInstance, &FindTaskInstance](const FSceneStateTask& InTask, FStructView InTaskInstance)->EIterationResult
 		{
 			FSceneStateTaskInstance* TaskInstance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-			if (!TaskInstance || TaskInstance->Status != EExecutionStatus::NotStarted)
+			if (!TaskInstance || TaskInstance->GetStatus() != EExecutionStatus::NotStarted)
 			{
 				return EIterationResult::Continue;
 			}
@@ -182,7 +182,7 @@ void FSceneState::UpdateActiveTasks(const FSceneStateExecutionContext& InContext
 			for (uint16 Prerequisite : InContext.GetTaskPrerequisites(InTask))
 			{
 				FSceneStateTaskInstance* const PrerequisiteTaskInstance = FindTaskInstance(Prerequisite);
-				if (!PrerequisiteTaskInstance || PrerequisiteTaskInstance->Status != EExecutionStatus::Finished)
+				if (!PrerequisiteTaskInstance || PrerequisiteTaskInstance->GetStatus() != EExecutionStatus::Finished)
 				{
 					bPrerequisitesMet = false;
 					break;
@@ -225,7 +225,7 @@ bool FSceneState::HasPendingTasks(const FSceneStateExecutionContext& InContext) 
 		[StateInstance, &bHasPendingTask](const FSceneStateTask& InTask, FStructView InTaskInstance)->EIterationResult
 		{
 			FSceneStateTaskInstance* TaskInstance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-			if (TaskInstance && TaskInstance->Status != EExecutionStatus::Finished)
+			if (TaskInstance && TaskInstance->GetStatus() != EExecutionStatus::Finished)
 			{
 				bHasPendingTask = true;
 				return EIterationResult::Break;

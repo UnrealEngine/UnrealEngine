@@ -11,6 +11,9 @@ struct FSceneStateDelayTaskInstance : public FSceneStateTaskInstance
 {
 	GENERATED_BODY()
 
+	/** The amount of time elapsed */
+	float ElapsedTime = 0.f;
+
 	/** The amount to wait for, in seconds */
 	UPROPERTY(EditAnywhere, Category="Delay", meta=(ClampMin="0"))
 	float Delay = 0.5f;

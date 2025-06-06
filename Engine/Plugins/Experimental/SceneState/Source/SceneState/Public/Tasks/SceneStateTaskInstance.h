@@ -13,23 +13,16 @@ struct FSceneStateTaskInstance
 {
 	GENERATED_BODY()
 
-	SCENESTATE_API FSceneStateTaskInstance();
+	/** Sets the execution status of the Task */
+	void SetStatus(UE::SceneState::EExecutionStatus InStatus);
 
-	/** Elapsed Time */
-	float ElapsedTime = 0.f;
-
-	/** Current status of the Task */
-	UE::SceneState::EExecutionStatus Status = UE::SceneState::EExecutionStatus::NotStarted;
-
-	/** Result of the Task, when finished, otherwise undetermined */
-	ESceneStateTaskResult Result = ESceneStateTaskResult::Undetermined;
-
-	uint16 GetInstanceId() const
+	/** Gets the execution status of the task */
+	UE::SceneState::EExecutionStatus GetStatus() const
 	{
-		return InstanceId;
+		return Status;
 	}
 
 private:
-	/** The id for this instance. This is used to differentiate instances for the same task */
-	uint16 InstanceId;
+	/** Current status of the Task */
+	UE::SceneState::EExecutionStatus Status = UE::SceneState::EExecutionStatus::NotStarted;
 };

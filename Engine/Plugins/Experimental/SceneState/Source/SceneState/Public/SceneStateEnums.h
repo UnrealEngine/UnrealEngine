@@ -39,15 +39,6 @@ enum class ESceneStateTaskFlags : uint8
 };
 ENUM_CLASS_FLAGS(ESceneStateTaskFlags);
 
-/** Defines the possible outcomes of a task */
-UENUM(BlueprintType)
-enum class ESceneStateTaskResult : uint8
-{
-	Undetermined,
-	Succeeded,
-	Failed,
-};
-
 /** Defines the possible ways a state machine will run */
 UENUM()
 enum class ESceneStateMachineRunMode : uint8

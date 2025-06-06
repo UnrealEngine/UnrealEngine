@@ -201,17 +201,16 @@ void SStateMachineTaskNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArra
 		[&OutPopups, &ResultStatus, &StatusColors = StatusColors](const FSceneStateTaskInstance& InTaskInstance)
 		{
 			// Get the lowest status to show
-			if (InTaskInstance.Status <= ResultStatus.Get(EExecutionStatus::Finished))
+			if (InTaskInstance.GetStatus() <= ResultStatus.Get(EExecutionStatus::Finished))
 			{
-				ResultStatus = InTaskInstance.Status;
+				ResultStatus = InTaskInstance.GetStatus();
 			}
 
 			FText Message;
-			switch (InTaskInstance.Status)
+			switch (InTaskInstance.GetStatus())
 			{
 			case EExecutionStatus::Running:
-				Message = FText::Format(LOCTEXT("RunningStatusFormat", "Active for {0} s")
-					, FText::AsNumber(InTaskInstance.ElapsedTime, &FStateMachineEditorStyle::Get().GetDefaultNumberFormat()));
+				Message = LOCTEXT("RunningStatusFormat", "Running");
 				break;
 
 			case EExecutionStatus::Finished:
@@ -222,7 +221,7 @@ void SStateMachineTaskNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArra
 				return;
 			}
 
-			OutPopups.Emplace(nullptr, StatusColors[InTaskInstance.Status], Message.ToString());
+			OutPopups.Emplace(nullptr, StatusColors[InTaskInstance.GetStatus()], Message.ToString());
 		});
 
 	// If the result status was never gotten (i.e. no Task Instances), set to Not-Started

@@ -6,6 +6,7 @@
 #include "SceneStateExecutionContext.h"
 #include "SceneStateLog.h"
 #include "SceneStateObject.h"
+#include "Tasks/SceneStateBlueprintableTaskWrapper.h"
 #include "Tasks/SceneStateTask.h"
 #include "Tasks/SceneStateTaskInstance.h"
 
@@ -41,21 +42,9 @@ USceneStateEventStream* USceneStateBlueprintableTask::GetEventStream() const
 	return nullptr;
 }
 
-void USceneStateBlueprintableTask::FinishTask(ESceneStateTaskResult InTaskResult)
+void USceneStateBlueprintableTask::FinishTask()
 {
 	TaskExecutionContext.FinishTask();
-}
-
-float USceneStateBlueprintableTask::GetTaskElapsedTime() const
-{
-	FSceneStateTaskInstance* TaskInstance = TaskExecutionContext.GetTaskInstance().GetPtr<FSceneStateTaskInstance>();
-	return TaskInstance ? TaskInstance->ElapsedTime : 0.f;
-}
-
-ESceneStateTaskResult USceneStateBlueprintableTask::GetTaskResult() const
-{
-	FSceneStateTaskInstance* TaskInstance = TaskExecutionContext.GetTaskInstance().GetPtr<FSceneStateTaskInstance>();
-	return TaskInstance ? TaskInstance->Result : ESceneStateTaskResult::Undetermined;
 }
 
 bool USceneStateBlueprintableTask::FindEventHandlerId(const FSceneStateEventSchemaHandle& InEventSchemaHandle, FGuid& OutHandlerId) const

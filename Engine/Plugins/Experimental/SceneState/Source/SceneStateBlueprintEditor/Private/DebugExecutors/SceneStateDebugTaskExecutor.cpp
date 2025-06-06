@@ -96,7 +96,7 @@ void FDebugTaskExecutor::OnExit(const FSceneStateExecutionContext& InExecutionCo
 void FDebugTaskExecutor::ConditionallyExit(FStructView InTaskInstance)
 {
 	const FSceneStateTaskInstance* TaskInstance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-	if (TaskInstance && TaskInstance->Status == EExecutionStatus::Finished)
+	if (TaskInstance && TaskInstance->GetStatus() == EExecutionStatus::Finished)
 	{
 		Exit();
 	}

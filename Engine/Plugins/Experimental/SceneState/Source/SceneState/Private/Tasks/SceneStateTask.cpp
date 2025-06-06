@@ -69,7 +69,7 @@ void FSceneStateTask::Setup(const FSceneStateExecutionContext& InContext, FStruc
 		return;
 	}
 
-	Instance->Status = EExecutionStatus::NotStarted;
+	Instance->SetStatus(EExecutionStatus::NotStarted);
 	OnSetup(InContext, InTaskInstance);
 }
 
@@ -80,14 +80,12 @@ void FSceneStateTask::Start(const FSceneStateExecutionContext& InContext, FStruc
 	QUICK_SCOPE_CYCLE_COUNTER(SceneState_OnStart);
 
 	FSceneStateTaskInstance* Instance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-	if (!Instance || Instance->Status != EExecutionStatus::NotStarted)
+	if (!Instance || Instance->GetStatus() != EExecutionStatus::NotStarted)
 	{
 		return;
 	}
 
-	Instance->Status = EExecutionStatus::Running;
-	Instance->Result = ESceneStateTaskResult::Undetermined;
-	Instance->ElapsedTime = 0.f;
+	Instance->SetStatus(EExecutionStatus::Running);
 
 	ApplyBindings(InContext, InTaskInstance);
 
@@ -98,21 +96,21 @@ void FSceneStateTask::Tick(const FSceneStateExecutionContext& InContext, FStruct
 {
 	using namespace UE::SceneState;
 
-	QUICK_SCOPE_CYCLE_COUNTER(SceneState_OnTick);
-
-	FSceneStateTaskInstance* Instance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-	if (!Instance || Instance->Status != EExecutionStatus::Running)
+	// Skip task is not set to tick
+	if (!EnumHasAnyFlags(TaskFlags, ESceneStateTaskFlags::Ticks))
 	{
 		return;
 	}
 
-	// Even if Task doesn't tick the virtual/bp functions, keep elapsed time tracked
-	Instance->ElapsedTime += InDeltaSeconds;
+	QUICK_SCOPE_CYCLE_COUNTER(SceneState_OnTick);
 
-	if (EnumHasAllFlags(TaskFlags, ESceneStateTaskFlags::Ticks))
+	FSceneStateTaskInstance* Instance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
+	if (!Instance || Instance->GetStatus() != EExecutionStatus::Running)
 	{
-		OnTick(InContext, InTaskInstance, InDeltaSeconds);
+		return;
 	}
+
+	OnTick(InContext, InTaskInstance, InDeltaSeconds);
 }
 
 void FSceneStateTask::Stop(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, ESceneStateTaskStopReason InStopReason) const
@@ -127,13 +125,12 @@ void FSceneStateTask::Stop(const FSceneStateExecutionContext& InContext, FStruct
 		return;
 	}
 
-	if (Instance->Status == EExecutionStatus::Running)
+	if (Instance->GetStatus() == EExecutionStatus::Running)
 	{
 		OnStop(InContext, InTaskInstance, InStopReason);
 	}
 
-	Instance->ElapsedTime = 0.f;
-	Instance->Status = Private::GetTaskStatus(InStopReason);
+	Instance->SetStatus(Private::GetTaskStatus(InStopReason));
 }
 
 void FSceneStateTask::Finish(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const

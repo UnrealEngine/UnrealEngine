@@ -54,12 +54,15 @@ private:
 	/** Absolute index to the task */
 	uint16 TaskIndex;
 
+	/** Absolute index to the task's parent state */
+	uint16 StateIndex;
+
 	/**
-	 * Id assigned to the task instance to distinguish it from a different instance (within the same context) with the same task index.
+	 * Id assigned to the state instance to distinguish it from a different instance (within the same context) with the same state index.
 	 * This can happen if this context is held past its task instance (e.g. captured from a deferred lambda)
-	 * and there's an active new instance for the same task within the same context.
+	 * and there's an active new instance for the same state within the same context.
 	 */
-	uint32 TaskInstanceId;
+	uint16 StateInstanceId;
 };
 
 } // UE::SceneState
