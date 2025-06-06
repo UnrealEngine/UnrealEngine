@@ -102,6 +102,11 @@ public:
 	}
 	void WriteCache();
 
+	bool AreCacheOperationsAllowed() const
+	{
+		return bCacheOperationsAllowed;
+	}
+
 private:
 	void OnBulkDataListResults(FSharedBuffer Buffer);
 	void ReadCache(bool& bOutAbort);
@@ -128,6 +133,12 @@ private:
 	 * to the list when operations occur on the UPackage in the editor.
 	 */
 	bool bLoadInProgress = true;
+	/**
+	 * This value is false for FPendingPackages that were not able to query the cache (e.g. because
+	 * they were created too early in EngineStartup) and therefore are not allowed to write
+	 * the cache either.
+	 */
+	bool bCacheOperationsAllowed = true;
 };
 
 /** Data about a BulkData that has loaded its payload for TryGetMeta and should drop it after GetData or a timeout. */
@@ -229,7 +240,8 @@ public:
 	virtual TStatId GetStatId() const override { return TStatId(); }
 
 private:
-	void AddPendingPackageBulkData(FName PackageName, UE::Serialization::FEditorBulkData&& BulkData);
+	void AddPendingPackageBulkData(FName PackageName, UE::Serialization::FEditorBulkData&& BulkData,
+		bool& bOutCacheOperationsAllowed);
 	void PollPendingPackages(bool bWaitForCooldown);
 	void AddTempLoadedPayload(const FGuid& RegistryKey, uint64 PayloadSize);
 	void PruneTempLoadedPayloads();
