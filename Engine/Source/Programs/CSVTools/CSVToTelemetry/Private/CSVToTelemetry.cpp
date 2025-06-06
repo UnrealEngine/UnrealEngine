@@ -25,20 +25,20 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 		return Result;
 	}
 
-	if (FilePath.Len() > 0)
+	FStudioTelemetry::Get().StartSession();
+
+	// Start the telemetry session and record each row as a single telemetry event 
+	if (FStudioTelemetry::Get().IsSessionRunning())
 	{
-		TArray<FString> Rows;
-
-		// Load all the rows from the file into memory
-		if (FFileHelper::LoadFileToStringArray(Rows, *FilePath))
+		if (FilePath.Len() > 0)
 		{
-			UE_LOG(LogCSVToTelemetry, Display, TEXT("Imported %d rows from file"), Rows.Num());
+			TArray<FString> Rows;
 
-			FStudioTelemetry::Get().StartSession();
-
-			// Start the telemetry session and record each row as a single telemetry event 
-			if (FStudioTelemetry::Get().IsSessionRunning())
+			// Load all the rows from the file into memory
+			if (FFileHelper::LoadFileToStringArray(Rows, *FilePath))
 			{
+				UE_LOG(LogCSVToTelemetry, Display, TEXT("Imported %d rows from file"), Rows.Num());
+
 				uint32 TotalUploadSize = 0;
 				uint32 RowIndex = 0;
 				uint32 KeySize = 0;
@@ -50,16 +50,11 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 
 				int32 SchemaVersion(-1);
 
-				TSharedPtr<IAnalyticsProvider> Provider = FStudioTelemetry::Get().GetProvider().Pin();
-				TArray<FAnalyticsEventAttribute> DefaultAttributes = Provider->GetDefaultEventAttributesSafe();
-
-				if (FParse::Value(FCommandLine::Get(), TEXT("schema="), SchemaVersion) == true)
+				if (FParse::Value(FCommandLine::Get(), TEXT("schema="), SchemaVersion) == false)
 				{
-					DefaultAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+					SchemaVersion = -1;
 				}
-
-				Provider->SetDefaultEventAttributes(MoveTemp(DefaultAttributes));
-
+				
 				if (FParse::Value(FCommandLine::Get(), TEXT("columns="), Columns) == true)
 				{
 					// We have specified the CSV columns on the command line 
@@ -93,6 +88,12 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 
 							TArray<FAnalyticsEventAttribute> Attributes;
 
+							if (SchemaVersion != -1)
+							{
+								// Add our schema version
+								Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+							}
+							
 							// Add the Key/Value pair to the attribute list
 							for (int32 i = 0; i < ValueArray.Num(); ++i)
 							{
@@ -118,8 +119,6 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 
 				UE_LOG(LogCSVToTelemetry, Display, TEXT("Generated %d bytes of event data"), TotalUploadSize);
 
-				FStudioTelemetry::Get().EndSession();
-
 				Result = 0;
 			}
 		}
@@ -127,6 +126,12 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 		{
 			UE_LOG(LogCSVToTelemetry, Error, TEXT("Unable to read rows from CSV file %s"), *FilePath);
 		}
+
+		FStudioTelemetry::Get().EndSession();
+	}
+	else
+	{
+		UE_LOG(LogCSVToTelemetry, Error, TEXT("Unable to start a telemetry session"));
 	}
 
 	return Result;

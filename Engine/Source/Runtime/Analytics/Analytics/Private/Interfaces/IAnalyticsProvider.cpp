@@ -3,17 +3,19 @@
 #include "Interfaces/IAnalyticsProvider.h"
 #include "Analytics.h"
 
-void IAnalyticsProvider::CheckForDuplicateAttributes(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
+void IAnalyticsProvider::CheckForDuplicateAttributes(const FString& EventName, const TArray<FAnalyticsEventAttribute>& AttributesA, const TArray<FAnalyticsEventAttribute>& AttributesB)
 {
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
-	// Expose events that have duplicate attribute names. This is is not handled by the analytics backends in any reliable way.
-	for (int32 index0 = 0; index0 < Attributes.Num(); ++index0)
+	// Expose events that have duplicate attribute names. Not only does this provide ambiguous event data, in general this is not handled by all the analytics backends in any consistent manner.
+	for (int32 indexA = 0; indexA < AttributesA.Num(); ++indexA)
 	{
-		for (int32 index1 = index0 + 1; index1 < Attributes.Num(); ++index1)
+		const FString& AttributeName = AttributesA[indexA].GetName();
+
+		for (int32 indexB = indexA + 1; indexB < AttributesB.Num(); ++indexB)
 		{
-			if (Attributes[index0].GetName() == Attributes[index1].GetName())
+			if (AttributeName == AttributesB[indexB].GetName())
 			{
-				UE_LOG(LogAnalytics, Warning, TEXT("Duplicate Attributes Found For Event %s %s==%s"), *EventName, *Attributes[index0].GetName(), *Attributes[index1].GetName());
+				UE_LOG(LogAnalytics, Warning, TEXT("Duplicate Attributes %s Found For Event %s"), *AttributeName, *EventName);
 			}
 		}
 	}

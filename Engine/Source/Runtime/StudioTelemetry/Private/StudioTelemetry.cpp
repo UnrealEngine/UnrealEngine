@@ -186,7 +186,7 @@ void FStudioTelemetry::StartSession()
 
 		TArray<FAnalyticsEventAttribute> Attributes;
 		Attributes.Emplace(TEXT("SchemaVersion"), 1);
-		AnalyticsProvider->RecordEvent(TEXT("StudioTelemetry.SessionStart"), TArray<FAnalyticsEventAttribute>());
+		AnalyticsProvider->RecordEvent(TEXT("StudioTelemetry.SessionStart"), Attributes);
 
 		OnStartSession.Broadcast();
 
@@ -202,7 +202,9 @@ void FStudioTelemetry::EndSession()
 
 		OnEndSession.Broadcast();
 
-		AnalyticsProvider->RecordEvent(TEXT("StudioTelemetry.SessionEnd"), TArray<FAnalyticsEventAttribute>());
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Emplace(TEXT("SchemaVersion"), 1);
+		AnalyticsProvider->RecordEvent(TEXT("StudioTelemetry.SessionEnd"), Attributes);
 
 		// End session for the tracer and the provider
 		if (AnalyticsTracer.IsValid())
@@ -224,7 +226,7 @@ void FStudioTelemetry::EndSession()
 
 bool FStudioTelemetry::IsSessionRunning() const
 {
-	return AnalyticsProvider.IsValid();
+	return AnalyticsProvider.IsValid() && AnalyticsProvider->HasValidProviders();
 }
 
 void FStudioTelemetry::LoadConfiguration()

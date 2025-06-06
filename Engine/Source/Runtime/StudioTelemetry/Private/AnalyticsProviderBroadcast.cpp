@@ -261,8 +261,6 @@ void FAnalyticsProviderBroadcast::SetRecordEventCallback(OnRecordEvent Callback)
 
 void FAnalyticsProviderBroadcast::RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
-	CheckForDuplicateAttributes(EventName, Attributes);
-
 	for (TProviders::TConstIterator it(Providers); it; ++it)
 	{
 		(*it).Value->RecordEvent(EventName, Attributes);
