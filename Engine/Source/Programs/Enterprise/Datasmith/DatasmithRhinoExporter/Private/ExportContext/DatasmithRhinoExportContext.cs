@@ -39,7 +39,8 @@ namespace DatasmithRhino.ExportContext
 		public Dictionary<InstanceDefinition, DatasmithActorInfo> InstanceDefinitionHierarchyNodeDictionary = new Dictionary<InstanceDefinition, DatasmithActorInfo>();
 		public Dictionary<Guid, DatasmithActorInfo> ObjectIdToHierarchyActorNodeDictionary = new Dictionary<Guid, DatasmithActorInfo>();
 		public Dictionary<Guid, DatasmithMeshInfo> ObjectIdToMeshInfoDictionary = new Dictionary<Guid, DatasmithMeshInfo>();
-		public Dictionary<string, DatasmithCameraActorInfo> NamedViewNameToCameraInfo = new Dictionary<string, DatasmithCameraActorInfo>();
+		public Dictionary<string, DatasmithCameraActorInfo> ViewNameToCameraInfo = new Dictionary<string, DatasmithCameraActorInfo>();
+		public Dictionary<string, DatasmithCameraActorInfo> ViewportViewNameToCameraInfo = new Dictionary<string, DatasmithCameraActorInfo>();
 		public Dictionary<string, DatasmithMaterialInfo> MaterialHashToMaterialInfo = new Dictionary<string, DatasmithMaterialInfo>();
 		public Dictionary<string, DatasmithTextureInfo> TextureHashToTextureInfo = new Dictionary<string, DatasmithTextureInfo>();
 		public Dictionary<int, string> GroupIndexToName = new Dictionary<int, string>();
@@ -128,7 +129,7 @@ namespace DatasmithRhino.ExportContext
 			InstanceDefinitionHierarchyNodeDictionary = new Dictionary<InstanceDefinition, DatasmithActorInfo>();
 			ObjectIdToHierarchyActorNodeDictionary = new Dictionary<Guid, DatasmithActorInfo>();
 			ObjectIdToMeshInfoDictionary = new Dictionary<Guid, DatasmithMeshInfo>();
-			NamedViewNameToCameraInfo = new Dictionary<string, DatasmithCameraActorInfo>();
+			ViewNameToCameraInfo = new Dictionary<string, DatasmithCameraActorInfo>();
 			MaterialHashToMaterialInfo = new Dictionary<string, DatasmithMaterialInfo>();
 			TextureHashToTextureInfo = new Dictionary<string, DatasmithTextureInfo>();
 			GroupIndexToName = new Dictionary<int, string>();
@@ -1390,57 +1391,82 @@ namespace DatasmithRhino.ExportContext
 
 		public void ParseRhinoCameras()
 		{
-			HashSet<string> ViewsToRemove = new HashSet<string>(NamedViewNameToCameraInfo.Keys);
-			bool bHasChanged = false;
-
-			foreach (ViewInfo NamedView in RhinoDocument.NamedViews)
+			List<ViewInfo> AllViewInfos = new List<ViewInfo>();
+			
+			// Active viewport views are exported as Camera Actors
+			RhinoView[] ViewsList = RhinoDocument.Views.GetViewList(true, true);
+			foreach (var View in ViewsList)
 			{
-				string NamedViewHash = DatasmithRhinoUtilities.GetNamedViewHash(NamedView);
+				ViewInfo ViewportViewInfo = new ViewInfo(View.ActiveViewport);
+				// the name convention decided for viewport cameras is that they start with "Current_"
+				ViewportViewInfo.Name = "Current_" + ViewportViewInfo.Name;
+				AllViewInfos.Add(ViewportViewInfo);
+			}
+			
+			AllViewInfos.AddRange(RhinoDocument.NamedViews);
+
+			HashSet<string> ViewsToRemoveNames = new HashSet<string>(ViewNameToCameraInfo.Keys);
+			bool bHasChanged = false;
+			
+			foreach (ViewInfo View in AllViewInfos)
+			{
+				string ViewHash = DatasmithRhinoUtilities.GetViewHash(View);
 				
-				if (NamedViewNameToCameraInfo.TryGetValue(NamedView.Name, out DatasmithCameraActorInfo ExistingCameraInfo))
+				if (ViewNameToCameraInfo.TryGetValue(View.Name, out DatasmithCameraActorInfo ExistingCameraInfo))
 				{
-					// Named view exists in DatasmithScene, check if it has changed.
-					ViewsToRemove.Remove(NamedView.Name);
-					
-					if (NamedViewHash != ExistingCameraInfo.NamedViewHash)
+					// view exists in DatasmithScene, check if it has changed.
+					ViewsToRemoveNames.Remove(View.Name);
+
+					if (string.Equals(ViewHash, ExistingCameraInfo.ViewHash))
 					{
-						DatasmithCameraActorInfo DiffInfo = GenerateActorCameraInfo(NamedView, NamedViewHash);
-						ExistingCameraInfo.ApplyDiffs(DiffInfo);
-						bHasChanged = true;
+						continue;
 					}
+						
+					DatasmithCameraActorInfo DiffInfo = GenerateActorCameraInfo(View, ViewHash);
+					ExistingCameraInfo.ApplyDiffs(DiffInfo);
+					bHasChanged = true;
 				}
 				else
 				{
 					// Named view does not exists in DatasmithScene, create a new one and add it to scene root actor.
-					DatasmithCameraActorInfo CameraInfo = GenerateActorCameraInfo(NamedView, NamedViewHash);
-
-					NamedViewNameToCameraInfo.Add(NamedView.Name, CameraInfo);
+					DatasmithCameraActorInfo CameraInfo = GenerateActorCameraInfo(View, ViewHash);
+					ViewNameToCameraInfo.Add(View.Name, CameraInfo);
 					SceneRoot.AddChild(CameraInfo);
 					bHasChanged = true;
 				}
 			}
-
+			
 			// Mark for removal all the named views that were not
-			foreach (string ViewToRemoveName in ViewsToRemove)
+			foreach (string ViewToRemoveName in ViewsToRemoveNames)
 			{
-				if (NamedViewNameToCameraInfo.TryGetValue(ViewToRemoveName, out DatasmithCameraActorInfo ViewToRemove))
+				if (ViewNameToCameraInfo.TryGetValue(ViewToRemoveName, out DatasmithCameraActorInfo ViewToRemove))
 				{
 					ViewToRemove.ApplyDeletedStatus();
 				}
 				bHasChanged = true;
 			}
+			
+			// removing name prefix from viewport cameras, ortherwise they will stay
+			// renamed in Rhino, causing all sort of problems
+			foreach (var View in AllViewInfos)
+			{
+				if (View.Name.StartsWith("Current_"))
+				{
+					View.Name = View.Name.Remove(0, "Current_".Length);
+				}
+			}
 
 			bIsDirty |= bHasChanged;
 		}
 
-		private DatasmithCameraActorInfo GenerateActorCameraInfo(ViewInfo NamedView, string NamedViewHash)
+		private DatasmithCameraActorInfo GenerateActorCameraInfo(ViewInfo View, string ViewHash)
 		{
-			string BaseLabel = DatasmithRhinoUniqueNameGenerator.GetTargetName(NamedView);
+			string BaseLabel = DatasmithRhinoUniqueNameGenerator.GetTargetName(View);
 			string UniqueLabel = ActorLabelGenerator.GenerateUniqueNameFromBaseName(BaseLabel);
 			//We can't use the NamedView.Viewport.Id, as it may be unset.
 			string Name = UniqueLabel;
 
-			return new DatasmithCameraActorInfo(NamedView.Viewport, Name, UniqueLabel, BaseLabel, NamedViewHash);
+			return new DatasmithCameraActorInfo(View.Viewport, Name, UniqueLabel, BaseLabel, ViewHash);
 		}
 
 		private void ParseAllRhinoMeshes()

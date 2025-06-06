@@ -10,6 +10,7 @@ namespace DatasmithRhino.DirectLink
 	public class DatasmithRhinoDirectLinkManager
 	{
 		private const string UntitledSceneName = "Untitled";
+		private const double CameraUpdateInterval = 0.25;
 
 		public FDatasmithFacadeDirectLink DirectLink { get; private set; } = null;
 		public FDatasmithFacadeScene DatasmithScene { get; private set; } = null;
@@ -19,6 +20,8 @@ namespace DatasmithRhino.DirectLink
 		public bool bAutoSyncActive { get; private set; } = false;
 		// Slate UI is not available on Mac, we can't use the Connection UI and must provide this feature ourselves.
 		private string InternalCacheDirectory = Path.GetTempPath();
+		private double LastCameraUpdateTime = double.MinValue;
+		
 		public string CacheDirectory
 		{
 			get
@@ -163,6 +166,13 @@ namespace DatasmithRhino.DirectLink
 
 		private void OnRhinoIdle(object Sender, EventArgs e)
 		{
+			double ETA = DateTime.Now.TimeOfDay.TotalSeconds;
+			if (ETA - LastCameraUpdateTime > CameraUpdateInterval)
+			{
+				LastCameraUpdateTime = ETA;
+				ExportContext.ParseRhinoCameras();
+			}
+			
 			if (ExportContext.RhinoDocument != null && ExportContext.bIsDirty)
 			{
 				Synchronize(ExportContext.RhinoDocument);

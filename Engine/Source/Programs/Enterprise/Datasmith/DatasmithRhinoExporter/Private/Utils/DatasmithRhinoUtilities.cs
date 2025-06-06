@@ -15,7 +15,9 @@ namespace DatasmithRhino.Utils
 {
 	public static class DatasmithRhinoUtilities
 	{
-		public static string GetNamedViewHash(ViewInfo NamedView)
+		private const int PRECISION_DECIMALS = 7;
+		
+		public static string GetViewHash(ViewInfo NamedView)
 		{
 			return ComputeHashStringFromBytes(SerializeNamedView(NamedView));
 		}
@@ -68,11 +70,30 @@ namespace DatasmithRhino.Utils
 					Writer.Write(NamedView.Name);
 
 					ViewportInfo Viewport = NamedView.Viewport;
-					Writer.Write(Viewport.FrustumAspect);
-					SerializeVector3d(Writer, new Vector3d(Viewport.CameraLocation));
-					SerializeVector3d(Writer, Viewport.CameraDirection);
-					SerializeVector3d(Writer, Viewport.CameraUp);
-					Writer.Write(Viewport.Camera35mmLensLength);
+
+					// Some Views might be recalculated constantly (specially viewport views)
+					// leading to imprecision, hence we cut down a bit the precision here to avoid
+					// forcing unnecessary updates
+					double FrustumAspect = Math.Round(Viewport.FrustumAspect, PRECISION_DECIMALS);
+					double Camera35mmLensLength = Math.Round(Viewport.Camera35mmLensLength, PRECISION_DECIMALS);
+					Vector3d CameraLocation = new Vector3d(
+						Math.Round(Viewport.CameraLocation.X, PRECISION_DECIMALS), 
+						Math.Round(Viewport.CameraLocation.Y, PRECISION_DECIMALS),
+						Math.Round(Viewport.CameraLocation.Z, PRECISION_DECIMALS));
+					Vector3d CameraDirection = new Vector3d(
+						Math.Round(Viewport.CameraDirection.X, PRECISION_DECIMALS), 
+						Math.Round(Viewport.CameraDirection.Y, PRECISION_DECIMALS),
+						Math.Round(Viewport.CameraDirection.Z, PRECISION_DECIMALS));
+					Vector3d CameraUp = new Vector3d(
+						Math.Round(Viewport.CameraUp.X, PRECISION_DECIMALS), 
+						Math.Round(Viewport.CameraUp.Y, PRECISION_DECIMALS),
+						Math.Round(Viewport.CameraUp.Z, PRECISION_DECIMALS));
+					
+					Writer.Write(FrustumAspect);
+					Writer.Write(Camera35mmLensLength);
+					SerializeVector3d(Writer, CameraLocation);
+					SerializeVector3d(Writer, CameraDirection);
+					SerializeVector3d(Writer, CameraUp);
 				}
 				return Stream.ToArray();
 			}

@@ -27,12 +27,12 @@ namespace DatasmithRhino.ExportContext
 		/// We use this because Rhino does not provide an event for when the named view table is modified.
 		/// That means every time the document is modified we must check for named view changes, the hash allows us to avoid false-positives modifications.
 		/// </summary>
-		public String NamedViewHash { get; private set; }
+		public string ViewHash { get; private set; }
 
 		public DatasmithCameraActorInfo(ViewportInfo InViewportInfo, string InName, string InUniqueLabel, string InBaseLabel, string InHash)
 			: base(InViewportInfo, InName, InUniqueLabel, InBaseLabel)
 		{
-			NamedViewHash = InHash;
+			ViewHash = InHash;
 		}
 
 		public override void ApplyDiffs(DatasmithInfoBase OtherInfo)
@@ -41,7 +41,7 @@ namespace DatasmithRhino.ExportContext
 
 			if (OtherInfo is DatasmithCameraActorInfo OtherActorCameraInfo)
 			{
-				NamedViewHash = OtherActorCameraInfo.NamedViewHash;
+				ViewHash = OtherActorCameraInfo.ViewHash;
 			}
 			else
 			{
