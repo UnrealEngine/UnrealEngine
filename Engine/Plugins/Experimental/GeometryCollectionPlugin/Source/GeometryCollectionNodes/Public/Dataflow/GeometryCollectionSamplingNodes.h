@@ -16,6 +16,20 @@ namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 class FGeometryCollection;
 class UDynamicMesh;
 
+/** Flags to control which mesh point filtering method(s) are applied */
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EFilterPointSetWithMeshDataflowMethodFlags : uint8
+{
+	None = 0 UMETA(Hidden),
+	// Use the winding number to filter inside or outside of the mesh
+	Winding = 1 << 0,
+	// Filter away points below a minimum mesh distance
+	MinDistance = 1 << 1,
+	// Filter away points above a maximum mesh distance
+	MaxDistance = 1 << 2
+};
+ENUM_CLASS_FLAGS(EFilterPointSetWithMeshDataflowMethodFlags)
+
 /**
  *
  * Filter a point set to only the points inside or outside of a given mesh
@@ -33,13 +47,31 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	TObjectPtr<UDynamicMesh> TargetMesh;
 
-	/** Whether to keep the points inside or (if false) outside the mesh. */
-	UPROPERTY(EditAnywhere, Category=Options, meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category=Options, meta=(Bitmask, BitmaskEnum="/Script/GeometryCollectionNodes.EFilterPointSetWithMeshDataflowMethodFlags"))
+	uint8 FilterMethod = (uint8)EFilterPointSetWithMeshDataflowMethodFlags::Winding;
+
+	/** Whether to keep the points inside or (if false) outside the mesh, when filtering by Winding Number. */
+	UPROPERTY(EditAnywhere, Category = WindingNumber, meta = (DataflowInput, EditCondition = "FilterMethod & \"/Script/GeometryCollectionNodes.EFilterPointSetWithMeshDataflowMethodFlags::Winding\""))
 	bool bKeepInside = true;
 
-	/** The winding number threshold to use for determining whether a point is inside or outside of the mesh */
-	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	/** The winding number threshold to use for determining whether a point is inside or outside of the mesh, if corresponding Filter Method is set  */
+	UPROPERTY(EditAnywhere, Category = WindingNumber, meta = (DataflowInput))
 	float WindingThreshold = .5f;
+
+	/** The min distance to surface to keep, if corresponding Filter Method is set  */
+	UPROPERTY(EditAnywhere, Category = Distance, meta = (DataflowInput, EditCondition = "FilterMethod & \"/Script/GeometryCollectionNodes.EFilterPointSetWithMeshDataflowMethodFlags::MinDistance\""))
+	float MinDistance = 0.f;
+
+	/** The max distance to surface to keep, if corresponding Filter Method is set */
+	UPROPERTY(EditAnywhere, Category = Distance, meta = (DataflowInput, EditCondition = "FilterMethod & \"/Script/GeometryCollectionNodes.EFilterPointSetWithMeshDataflowMethodFlags::MaxDistance\""))
+	float MaxDistance = 1000.f;
+
+	/**
+	 * Whether to use signed distances for the Min and Max Distance thresholds. Otherwise, unsigned distance is used.
+	 * Note: Signs are computed via the Winding Number. The sign is negative if the point's Winding Number is below the Winding Threshold. 
+	 */
+	UPROPERTY(EditAnywhere, Category = Distance, meta = (DataflowInput))
+	bool bUseSignedDistance = false;
 
 	/** Points to filter */
 	UPROPERTY(meta = (DataflowInput, DataflowOutput))
