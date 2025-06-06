@@ -316,6 +316,29 @@ namespace UnrealBuildTool
 			string PlatformName = LinkEnvironment.Architecture == UnrealArch.IOSSimulator ? Settings.SimulatorPlatformDirName : Settings.PlatformDirName;
 			Arguments.Add($"-L{ApplePlatformSDK.GetToolchainDirectory()}/../lib/swift/{PlatformName}");
 
+			if (!LinkEnvironment.bIsBuildingLibrary && !LinkEnvironment.bIsBuildingDLL)
+			{
+				// We explicitly export our operators new/delete in binaries, so
+				// dynamic linker can correctly redirect those from libc++ and
+				// any other dynamic library we load.
+				
+				// _operator new(unsigned long)
+				Arguments.Add("-Wl,-exported_symbol,__Znwm");
+				// _operator new(unsigned long, std::nothrow_t const&)
+				Arguments.Add("-Wl,-exported_symbol,__ZnwmRKSt9nothrow_t");
+				// _operator delete(void*)
+				Arguments.Add("-Wl,-exported_symbol,__ZdlPv");
+				// _operator delete(void*, std::nothrow_t const&)
+				Arguments.Add("-Wl,-exported_symbol,__ZdlPvRKSt9nothrow_t");
+				// _operator new[](unsigned long)
+				Arguments.Add("-Wl,-exported_symbol,__Znam");
+				// _operator new[](unsigned long, std::nothrow_t const&)
+				Arguments.Add("-Wl,-exported_symbol,__ZnamRKSt9nothrow_t");
+				// _operator delete[](void*)
+				Arguments.Add("-Wl,-exported_symbol,__ZdaPv");
+				// _operator delete[](void*, std::nothrow_t const&)		
+				Arguments.Add("-Wl,-exported_symbol,__ZdaPvRKSt9nothrow_t");
+			}
 
 			Arguments.Add("-dead_strip");
 			Arguments.Add($"-target {Settings.GetTargetTuple(LinkEnvironment.Architecture, Target!.Platform, Target!.Type)}");
@@ -555,6 +578,7 @@ namespace UnrealBuildTool
 				// This is not a shipping build so no need to delete the output file since symbols will not have been stripped from it.
 				LinkAction.CommandArguments = String.Format("-c \"\\\"{0}\\\" {1}\"", LinkerPath, LinkCommandArguments);
 			}
+
 			return OutputFile;
 		}
 

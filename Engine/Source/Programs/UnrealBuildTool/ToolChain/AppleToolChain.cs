@@ -798,8 +798,10 @@ namespace UnrealBuildTool
 				ProcessStartInfo StripProcessInfo = CreateStripSymbolsProcessInfo(Executable.Location, Settings.ToolchainDir);
 
 				// If building a framework, we can only strip local symbols and we need to leave global in place (-x argument)
-				string AddedArguments = BinaryLinkEnvironment.bIsBuildingDLL ? " -x" : "";
-				// Determine all of the arguments we're passing to the strip command (the process info plus framework argument above)
+				// We also preserve global in binaries on IOS/TVOS as we expose operators new/delete.
+				bool bPreserveGlobalSymbols = BinaryLinkEnvironment.bIsBuildingDLL || (Target.Platform == UnrealTargetPlatform.IOS || Target.Platform == UnrealTargetPlatform.TVOS);
+				string AddedArguments = bPreserveGlobalSymbols ? " -x" : "";
+				// Determine all of the arguments we're passing to the strip command (the process info plus arguments above)
 				string StripCommandArguments = $"{StripProcessInfo.Arguments}{AddedArguments}";
 
 				// Convert the process info to an action graph entry
