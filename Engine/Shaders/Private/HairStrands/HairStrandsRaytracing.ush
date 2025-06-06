@@ -85,7 +85,7 @@ float TraverseHair(uint2 PixelCoord, float3 RayOrigin, float3 RayDirection, floa
 	return InternalTraverseHair(PixelCoord, RayOrigin, RayDirection, InMinT, InOcclusionThreshold, VoxelRandom, RayRandom);
 }
 
-float TraverseHair(uint2 PixelCoord, inout RandomSequence RandSequence, float3 RayOrigin, float3 RayDirection, float InMinT, float InOcclusionThreshold)
+float TraverseHair(uint2 PixelCoord, inout FRandomSequence RandSequence, float3 RayOrigin, float3 RayDirection, float InMinT, float InOcclusionThreshold)
 {
 	float HitT = InMinT;
 
@@ -94,7 +94,7 @@ float TraverseHair(uint2 PixelCoord, inout RandomSequence RandSequence, float3 R
 	float  RayRandom   = 1.0f;
 	if (VirtualVoxel.JitterMode == 1)
 	{
-		const float4 Rnd = RandomSequence_GenerateSample4D(RandSequence);
+		const float4 Rnd = RandSequence.Get4D();
 		VoxelRandom = Rnd.xyz;
 		RayRandom = Rnd.w;
 	}

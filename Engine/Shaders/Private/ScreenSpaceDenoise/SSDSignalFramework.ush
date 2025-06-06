@@ -685,11 +685,7 @@ float GetSamplePenumbra(FSSDSignalSample Sample)
 #if COMPILE_SIGNAL_COLOR_SH && COMPILE_SIGNAL_COLOR
 FSSDSphericalHarmonicRGB ComputeSampleColorSH(FSSDSampleSceneInfos SampleSceneMetadata, FSSDSignalSample Sample, uint2 NeighborPixelCoord)
 {
-	const uint SamplesPerPixel = 1;
-	RandomSequence RandSequence;
-	RandomSequence_Initialize(RandSequence, NeighborPixelCoord, /* SampleIndex */ 0,  FrameIndex, SamplesPerPixel);
-
-	float2 RandSample = RandomSequence_GenerateSample2D(RandSequence);
+	float2 RandSample = RandomSequenceCreate(uint3(NeighborPixelCoord, FrameIndex), 0, 1).Get2D();
 
 	float4 TangentDirection = CosineSampleHemisphere(RandSample);
 	float3 WorldDirection = TangentToWorld(TangentDirection.xyz, GetWorldNormal(SampleSceneMetadata));

@@ -47,15 +47,13 @@ void BuildEnergyTableCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	float2 Alpha; GetGGXBasis(Roughness, float3(0, 0, 1), Alpha);
 	float3 V = float3(sqrt(1 - NoV * NoV), 0, NoV);
 
-	RandomSequence RandSequence;
 	float2 Result = 0;
 	// use plenty of samples -- this is computed on startup once and at fairly low resolution
 	LOOP
 	for (int Sample = 0; Sample < NumSamples; Sample++)
 	{
 		// draw a random sample
-		RandomSequence_Initialize(RandSequence, DispatchThreadId.xy, Sample, DispatchThreadId.z, NumSamples);
-		float3 RandSample = RandomSequence_GenerateSample3D(RandSequence);
+		float3 RandSample = RandomSequenceCreate(DispatchThreadId, Sample, NumSamples).Get3D();
 
 		float2 Weight = 0;
 

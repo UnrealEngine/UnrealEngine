@@ -59,9 +59,7 @@ float4 VirtualShadowMapGetRandomSample(
 	}
 #else
 	{
-		RandomSequence RandSequence;
-		RandomSequence_Initialize(RandSequence, PixelPos, SampleIndex, TimeIndex, MaxSampleCount);
-		return RandomSequence_GenerateSample4D(RandSequence);
+		return RandomSequenceCreate(uint3(PixelPos, TimeIndex), SampleIndex, MaxSampleCount).Get4D();
 	}
 #endif
 }
