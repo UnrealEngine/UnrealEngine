@@ -849,12 +849,24 @@ public:
 		return bSuccess;
 	}
 
-	virtual bool RenameTagInINI(const FString& TagToRename, const FString& TagToRenameTo) override
+	virtual bool RenameTagInINI(const FString& TagToRename, const FString& TagToRenameTo, bool bRenameChildren) override
 	{
 		FName OldTagName = FName(*TagToRename);
 		FName NewTagName = FName(*TagToRenameTo);
 
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
+
+		if (bRenameChildren)
+		{
+			FGameplayTag ActualTag = Manager.RequestGameplayTag(OldTagName);
+			const FGameplayTagContainer Children = Manager.RequestGameplayTagDirectDescendantsInDictionary(ActualTag, EGameplayTagSelectionType::All);
+
+			for (const FGameplayTag& ChildTag : Children.GetGameplayTagArray())
+			{
+				FString NewTag = ChildTag.ToString().Replace(*(TagToRename + '.'), *(TagToRenameTo + '.'), ESearchCase::CaseSensitive);
+				RenameTagInINI(ChildTag.ToString(), NewTag, true);
+			}
+		}
 
 		FString OldComment, NewComment;
 		FName OldTagSourceName, NewTagSourceName;

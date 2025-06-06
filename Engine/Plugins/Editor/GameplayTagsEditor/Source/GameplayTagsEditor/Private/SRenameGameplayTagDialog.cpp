@@ -67,7 +67,7 @@ void SRenameGameplayTagDialog::Construct(const FArguments& InArgs)
 			[
 				SAssignNew(NewTagNameTextBox, SEditableTextBox)
 				.Font(FAppStyle::GetFontStyle( TEXT("PropertyWindow.NormalFont")))
-				.Text(FText::FromName(GameplayTagNode->GetCompleteTag().GetTagName()))
+				.Text(FText::FromName(GameplayTagNode->GetSimpleTagName()))
 				.OnTextCommitted(this, &SRenameGameplayTagDialog::OnRenameTextCommitted)
 			]
 
@@ -128,9 +128,9 @@ void SRenameGameplayTagDialog::RenameAndClose()
 	IGameplayTagsEditorModule& Module = IGameplayTagsEditorModule::Get();
 
 	const FString TagToRename = GameplayTagNode->GetCompleteTag().GetTagName().ToString();
-	const FString NewTagName = NewTagNameTextBox->GetText().ToString();
+	const FString NewTagName = GameplayTagNode->GetParentTagNode().IsValid() ? GameplayTagNode->GetParentTagNode()->GetCompleteTag().GetTagName().ToString() + '.' + NewTagNameTextBox->GetText().ToString() : NewTagNameTextBox->GetText().ToString();
 
-	if (Module.RenameTagInINI(TagToRename, NewTagName))
+	if (Module.RenameTagInINI(TagToRename, NewTagName, true))
 	{
 		OnGameplayTagRenamed.ExecuteIfBound(TagToRename, NewTagName);
 	}
