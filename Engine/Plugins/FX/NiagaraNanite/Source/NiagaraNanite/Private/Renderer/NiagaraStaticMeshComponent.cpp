@@ -7,9 +7,6 @@
 #include "PrimitiveSceneDesc.h"
 #include "SceneInterface.h"
 
-//-TODO: Can we replace with FInstancedStaticMeshSceneProxyDesc
-//-TODO: FInstancedStaticMeshSceneProxy needs bAlwaysHasVelocity as true
-
 namespace NiagaraStaticMeshComponentPrivate
 {
 	class FNaniteSceneProxy : public Nanite::FSceneProxy
@@ -75,8 +72,14 @@ FMatrix UNiagaraStaticMeshComponent::GetRenderMatrix() const
 
 FBoxSphereBounds UNiagaraStaticMeshComponent::CalcBounds(const FTransform& BoundTransform) const
 {
-	//-TODO:
-	const float DefaultBoundsExtent = 500.0f;
+	// Update directly from the outer, we are at the exact same spot so the results are exactly the same
+	if (USceneComponent* OuterComponent = GetTypedOuter<USceneComponent>())
+	{
+		return OuterComponent->Bounds;
+	}
+
+	// We should not enter this path
+	const float DefaultBoundsExtent = 10.0f;
 	const FBox LocalBounds = FBox(-FVector::OneVector * DefaultBoundsExtent, FVector::OneVector * DefaultBoundsExtent);
 	return LocalBounds.TransformBy(BoundTransform);
 }

@@ -25,9 +25,6 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 
-//-TODO: Convert from Proxy to FInstancedStaticMeshSceneProxy & FInstancedStaticMeshSceneProxyDesc
-//-TODO: LWC we need to move the component into the system tile space
-
 namespace NiagaraRendererNaniteLocal
 {
 	static bool GRendererEnabled = true;
