@@ -139,6 +139,7 @@ extern "C" UE_AUTORTFM_API void autortfm_memset(void* Dst, int Value, size_t Siz
 extern "C" UE_AUTORTFM_API void autortfm_unreachable(const char* Message) noexcept
 {
 	AUTORTFM_REPORT_ERROR("AutoRTFM Unreachable: %s", Message);
+	__builtin_unreachable();
 }
 
 extern "C" UE_AUTORTFM_API void autortfm_llvm_fail(const char* Message) noexcept
@@ -173,6 +174,10 @@ extern "C" UE_AUTORTFM_API void autortfm_called_no_autortfm() noexcept
 	AUTORTFM_FATAL("inlined UE_AUTORTFM_NOAUTORTFM function called from the closed");
 }
 
+extern "C" UE_AUTORTFM_API void autortfm_disable_called() noexcept
+{
+	AUTORTFM_FATAL("inlined AUTORTFM_DISABLE function called from the closed");
+}
 } // namespace AutoRTFM
 
 #endif // defined(__AUTORTFM) && __AUTORTFM

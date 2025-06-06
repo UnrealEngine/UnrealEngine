@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFMDefines.h"
 #include "AutoRTFMTask.h"
 #include "Catch2Includes.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "Templates/UnrealTemplate.h"
 #include <functional>
 
+AUTORTFM_DISABLE // Calls Task::operator() which is AUTORTFM_DISABLE'd
 TEST_CASE("TTask")
 {
 	SECTION("void()")

@@ -7,14 +7,22 @@
 #include "AutoRTFM.h"
 #include "ExternAPI.h"
 
-#include <algorithm>
 #include <cstdarg>
 #include <string>
 #include <type_traits>
-#include <utility>
 
 // If 0 then verbose logging is compiled-out.
 #define AUTORTFM_VERBOSE_ENABLED 0
+
+// AutoRTFM internal-runtime-only attribute that can be applied to classes, 
+// methods or functions to prevent AutoRTFM closed function(s) from being
+// generated. Applying the annotation to a class is equivalent to applying the
+// annotation to each method of the class.
+// When annotating a function, the attribute must be placed on a the function
+// declaration (usually in the header) and not a function implementation.
+// Annotated functions are callable from both the open and closed, without
+// trampolines or validation, and the function is always uninstrumented.
+#define AUTORTFM_CORE_API [[clang::autortfm_core_api]]
 
 namespace AutoRTFM
 {

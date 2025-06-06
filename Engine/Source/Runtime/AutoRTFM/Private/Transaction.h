@@ -12,13 +12,14 @@
 #include "StackRange.h"
 #include "Stats.h"
 #include "TaskArray.h"
+#include "Utils.h"
 #include "WriteLog.h"
 
 namespace AutoRTFM
 {
 class FContext;
 
-class FTransaction final
+class AUTORTFM_CORE_API FTransaction final
 {
 	friend class TIntrusivePool<FTransaction, 16>;
 

@@ -421,7 +421,10 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_check_abi(void* ptr, size_t size) AUTO
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API void autortfm_unreachable(const char* Message) AUTORTFM_NOEXCEPT;
+// Called when execution unexpectedly reaches a code path that was considered unreachable.
+// Either aborts execution of the program or aborts the current transaction, depending on the
+// current 'InternalAbortAction' state.
+[[noreturn]] UE_AUTORTFM_API void autortfm_unreachable(const char* Message) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_unreachable(const char* Message) AUTORTFM_NOEXCEPT
 {
@@ -1071,15 +1074,31 @@ template<typename Type> UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWriteNoMemory
 
 // Report that a unreachable codepath is being hit. Used to manually ban certain codepaths
 // from being transactionally safe.
-UE_AUTORTFM_CRITICAL_INLINE void Unreachable(const char* Message = nullptr)
+#if UE_AUTORTFM_ENABLED
+[[noreturn]] UE_AUTORTFM_CRITICAL_INLINE void Unreachable(const char* Message = nullptr)
 {
 	autortfm_unreachable(Message);
 }
+#else
+UE_AUTORTFM_CRITICAL_INLINE void Unreachable(const char* Message = nullptr)
+{
+	UE_AUTORTFM_UNUSED(Message);
+}
+#endif
 
 // If we are running within a transaction, call `AutoRTFM::Unreachable`.
 UE_AUTORTFM_CRITICAL_INLINE void UnreachableIfTransactional(const char* Message = nullptr)
 {
 	if (AutoRTFM::IsTransactional())
+	{
+		AutoRTFM::Unreachable(Message);
+	}
+}
+
+// If we are running within a closed transaction, call `AutoRTFM::Unreachable`.
+UE_AUTORTFM_CRITICAL_INLINE void UnreachableIfClosed(const char* Message = nullptr)
+{
+	if (AutoRTFM::IsClosed())
 	{
 		AutoRTFM::Unreachable(Message);
 	}

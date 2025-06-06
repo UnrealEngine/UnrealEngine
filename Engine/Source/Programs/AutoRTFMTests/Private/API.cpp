@@ -2,11 +2,10 @@
 
 #include "API.h"
 
+#include "AutoRTFM.h"
+#include "AutoRTFMTestUtils.h"
 #include "AutoRTFMTesting.h"
 #include "Catch2Includes.h"
-
-#include <memory>
-#include <thread>
 
 TEST_CASE("API.autortfm_is_transactional")
 {
@@ -331,6 +330,23 @@ TEST_CASE("API.autortfm_did_allocate")
     {
         REQUIRE(I == BumpAllocator[I]);
     }
+}
+
+TEST_CASE("API.autortfm_unreachable")
+{
+	AutoRTFMTestUtils::FScopedInternalAbortAction Scoped1(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort);
+	AutoRTFMTestUtils::FScopedEnsureOnInternalAbort Scoped2(false);
+
+	bool bTouched = false;
+
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		bTouched = true;
+		autortfm_unreachable("Oh noes!");
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+	REQUIRE(false == bTouched);
 }
 
 TEST_CASE("API.ETransactionResult")

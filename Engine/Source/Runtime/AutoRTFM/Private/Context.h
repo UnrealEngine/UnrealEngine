@@ -10,6 +10,7 @@
 #include "TaskArray.h"
 #include "ThreadID.h"
 #include "Transaction.h"
+#include "Utils.h"
 
 namespace AutoRTFM
 {
@@ -17,7 +18,7 @@ namespace AutoRTFM
 class FLineLock;
 class FCallNest;
 
-class FContext final
+class AUTORTFM_CORE_API FContext final
 {
 	using FTaskPool = typename TTaskArray<TTask<void()>>::FEntryPool;
 	using FTransactionPool = TIntrusivePool<FTransaction, 16>;
@@ -41,8 +42,8 @@ public:
 	ETransactionResult RollbackTransaction(EContextStatus NewStatus);
 
 	ETransactionResult CommitTransaction();
-	void AbortTransaction(EContextStatus NewStatus);
-	void AbortTransactionWithPostAbortCallback(EContextStatus NewStatus, TTask<void()>&& InCallback);
+	[[noreturn]] void AbortTransaction(EContextStatus NewStatus);
+	[[noreturn]] void AbortTransactionWithPostAbortCallback(EContextStatus NewStatus, TTask<void()>&& InCallback);
 	void ClearTransactionStatus();
 	bool IsAborting() const;
 	bool IsTransactional() const;

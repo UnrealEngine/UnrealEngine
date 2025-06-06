@@ -422,8 +422,6 @@ namespace AutoRTFM
 // This is the implementation of the AutoRTFM.h API. Ideally, functions here should just delegate to some internal API.
 // For now, I have these functions also perform some error checking.
 
-#define AUTORTFM_CORE_API [[clang::autortfm_core_api]]
-
 namespace AutoRTFM
 {
 
