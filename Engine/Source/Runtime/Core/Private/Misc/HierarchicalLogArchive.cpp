@@ -21,7 +21,16 @@ void FHierarchicalLogArchive::WriteLine(const FString& InLine, bool bIndent)
 			Builder << " |  ";
 		}
 
-		Builder << " |- ";
+		Builder << " |-";
+
+		if (bIndent)
+		{
+			Builder << "-";
+		}
+		else
+		{
+			Builder << " ";
+		}
 	}
 	
 	if (bIndent)

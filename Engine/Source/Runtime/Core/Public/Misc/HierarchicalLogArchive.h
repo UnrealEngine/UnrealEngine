@@ -17,8 +17,32 @@ public:
 
 	struct FIndentScope
 	{
-		FIndentScope(FHierarchicalLogArchive* InAr) : Ar(InAr) { Ar->Indentation++; }
-		~FIndentScope() { check(Ar->Indentation); Ar->Indentation--; }
+		explicit FIndentScope(FHierarchicalLogArchive* InAr = nullptr)
+			: Ar(InAr)
+		{
+			if (Ar)
+			{
+				Ar->Indentation++;
+			}
+		}
+
+		FIndentScope(const FIndentScope& InOther) = delete;
+
+		explicit FIndentScope(FIndentScope&& InOther)
+			: Ar(InOther.Ar)
+		{
+			InOther.Ar = nullptr;
+		}
+
+		~FIndentScope()
+		{
+			if (Ar)
+			{
+				check(Ar->Indentation);
+				Ar->Indentation--;
+			}
+		}
+
 		FHierarchicalLogArchive* Ar;
 	};
 
