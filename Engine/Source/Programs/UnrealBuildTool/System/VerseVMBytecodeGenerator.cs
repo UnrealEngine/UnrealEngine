@@ -1034,7 +1034,6 @@ namespace UnrealBuildTool
 
 			Inst("LoadFieldFromSuper")
 				.Arg("Dest", Role.UnifyDef)
-				// This is used to store `(super:)` and in the future, anything else that a generic lambda capture would encompass.
 				.Arg("Scope", Role.Use)
 				.Arg("Self", Role.Use)
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
@@ -1064,6 +1063,29 @@ namespace UnrealBuildTool
 			Inst("UnwrapNativeConstructorWrapper")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)
+				.Suspends();
+
+			Inst("NewScope")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Captures", Role.Use, Arity.Variadic)
+				.Suspends();
+
+			Inst("NewFunction")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Procedure", Role.Use)
+				.Arg("Self", Role.Use)
+				.Arg("ParentScope", Role.Use)
+				.Suspends();
+
+			Inst("LoadParentScope")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Scope", Role.Use)
+				.Suspends();
+
+			Inst("LoadCapture")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Scope", Role.Use)
+				.Const("Index", "uint32")
 				.Suspends();
 
 			string[] ComparisonOps =

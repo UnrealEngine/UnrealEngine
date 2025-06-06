@@ -2257,11 +2257,14 @@ class FInterpreter
 		// NOTE: (yiliang.siew) We need to allocate a new function here for now in order to support passing methods around
 		// as first-class values, since the method for each caller can't just be shared as the function from the
 		// shape/constructor.
-		VScope& Scope = ScopeOperand.StaticCast<VScope>();
-		V_DIE_UNLESS(Scope.SuperClass);
+		VScope& Scope = ScopeOperand.StaticCast<VScope>().GetRootScope();
+		V_DIE_UNLESS(Scope.NumCaptures == 1);
+		VValue SuperClassValue = Scope.Captures[0].Get();
+		REQUIRE_CONCRETE(SuperClassValue);
+		VClass& SuperClass = SuperClassValue.StaticCast<VClass>();
 
 		VFunction* FunctionWithSelf = nullptr;
-		VArchetype* CurrentArchetype = &Scope.SuperClass->GetArchetype();
+		VArchetype* CurrentArchetype = &SuperClass.GetArchetype();
 		while (CurrentArchetype && !FunctionWithSelf)
 		{
 			FunctionWithSelf = CurrentArchetype->LoadFunction(Context, FieldName, SelfOperand);
@@ -2270,6 +2273,57 @@ class FInterpreter
 		V_DIE_UNLESS(FunctionWithSelf);
 		DEF(Op.Dest, *FunctionWithSelf);
 
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult NewScopeImpl(OpType& Op)
+	{
+		VRestValue& ParentScopeValue = State.Registers[FRegisterIndex::SCOPE];
+		VScope* ParentScope = ParentScopeValue.IsRoot() ? nullptr : &ParentScopeValue.Get(Context).StaticCast<VScope>();
+		auto Captures = GetOperands(Op.Captures);
+		VScope& Scope = VScope::New(Context, ParentScope, Captures.Num());
+		auto J = Scope.Captures;
+		for (auto I = Captures.begin(), Last = Captures.end(); I != Last; ++I, ++J)
+		{
+			J->Set(Context, GetOperand(*I));
+		}
+		DEF(Op.Dest, Scope);
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult NewFunctionImpl(OpType& Op)
+	{
+		VValue ProcedureValue = GetOperand(Op.Procedure);
+		REQUIRE_CONCRETE(ProcedureValue);
+		VProcedure& Procedure = ProcedureValue.StaticCast<VProcedure>();
+		VValue ParentScopeValue = GetOperand(Op.ParentScope);
+		REQUIRE_CONCRETE(ParentScopeValue);
+		VScope& ParentScope = ParentScopeValue.StaticCast<VScope>();
+		VFunction& Function = VFunction::New(Context, Procedure, GetOperand(Op.Self), &ParentScope);
+		DEF(Op.Dest, Function);
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult LoadParentScopeImpl(OpType& Op)
+	{
+		VValue ScopeValue = GetOperand(Op.Scope);
+		REQUIRE_CONCRETE(ScopeValue);
+		VScope& Scope = ScopeValue.StaticCast<VScope>();
+		V_DIE_UNLESS(Scope.ParentScope);
+		DEF(Op.Dest, *Scope.ParentScope);
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult LoadCaptureImpl(OpType& Op)
+	{
+		VValue ScopeValue = GetOperand(Op.Scope);
+		REQUIRE_CONCRETE(ScopeValue);
+		VScope& Scope = ScopeValue.StaticCast<VScope>();
+		DEF(Op.Dest, Scope.Captures[Op.Index].Get());
 		return {FOpResult::Return};
 	}
 
@@ -2958,6 +3012,11 @@ class FInterpreter
 				OP_WITH_IMPL(LoadFieldICNativeFunction, LoadFieldImpl)
 				OP(LoadFieldFromSuper)
 
+				OP(NewScope)
+				OP(NewFunction)
+				OP(LoadParentScope)
+				OP(LoadCapture)
+
 				OP(BeginProfileBlock)
 				OP(EndProfileBlock)
 
@@ -3598,6 +3657,11 @@ class FInterpreter
 						OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl)
 						OP_WITH_IMPL(LoadFieldICNativeFunction, LoadFieldImpl)
 						OP(LoadFieldFromSuper)
+
+						OP(NewScope)
+						OP(NewFunction)
+						OP(LoadParentScope)
+						OP(LoadCapture)
 
 						// An indexed access (i.e. `B := A[10]`) is just the same as `Call(B, A, 10)`.
 						BEGIN_OP_CASE(Call)

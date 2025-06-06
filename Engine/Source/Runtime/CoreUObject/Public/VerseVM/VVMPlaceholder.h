@@ -53,6 +53,10 @@ struct VPlaceholder : public VCell
 	void Unify(FAccessContext Context, VPlaceholder& Other)
 	{
 		checkSlow(HasSuspension() && Other.HasSuspension());
+		if (this == &Other)
+		{
+			return;
+		}
 		if (!GetSuspension())
 		{
 			SetParent(Context, Other);
@@ -63,7 +67,6 @@ struct VPlaceholder : public VCell
 			Other.SetParent(Context, *this);
 			return;
 		}
-
 		GetSuspension()->Last().Next.Set(Context, Other.GetSuspension());
 		Other.SetParent(Context, *this);
 	}

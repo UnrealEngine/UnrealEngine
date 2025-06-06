@@ -33,17 +33,27 @@ CScope::~CScope()
 {
 }
 
-const CScope* CScope::GetScopeOfKind(EKind Kind) const
+template <typename T>
+T* CScope::GetScopeOfKind(T* This, EKind Kind)
 {
-    for (const CScope* Scope = this; Scope; Scope = Scope->_Parent)
+    for (T* Scope = This; Scope; Scope = Scope->_Parent)
     {
         if (Scope->_Kind == Kind)
         {
             return Scope;
         }
     }
-
     return nullptr;
+}
+
+CScope* CScope::GetScopeOfKind(EKind Kind)
+{
+    return GetScopeOfKind(this, Kind);
+}
+
+const CScope* CScope::GetScopeOfKind(EKind Kind) const
+{
+    return GetScopeOfKind(this, Kind);
 }
 
 CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) const
@@ -152,13 +162,11 @@ const CModule* CScope::GetModule() const
         {
             return static_cast<const CModule*>(Scope);
         }
-
         if (Scope->_Kind == EKind::ModulePart)
         {
             return static_cast<const CModulePart*>(Scope)->CModulePart::GetModule();
         }
     }
-
     return nullptr;
 }
 
@@ -202,6 +210,34 @@ CAstCompilationUnit* CScope::GetCompilationUnit() const
 const CSnippet* CScope::GetSnippet() const
 {
     return static_cast<const CSnippet*>(GetScopeOfKind(EKind::Snippet));
+}
+
+template <typename T>
+T* CScope::GetControlFunction(T* This)
+{
+    for (T* Scope = This; Scope; Scope = Scope->_Parent)
+    {
+        if (Scope->_Kind == EKind::ControlScope)
+        {
+            continue;
+        }
+        if (Scope->_Kind == EKind::Function)
+        {
+            return Scope;
+        }
+        return nullptr;
+    }
+    return nullptr;
+}
+
+CFunction* CScope::GetControlFunction()
+{
+    return static_cast<CFunction*>(GetControlFunction(this));
+}
+
+const CFunction* CScope::GetControlFunction() const
+{
+    return static_cast<const CFunction*>(GetControlFunction(this));
 }
 
 const TSPtr<CSymbolTable>& CScope::GetSymbols() const

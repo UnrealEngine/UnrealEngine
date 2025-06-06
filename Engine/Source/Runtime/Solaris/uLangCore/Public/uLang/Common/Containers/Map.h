@@ -37,10 +37,19 @@ public:
     ULANG_FORCEINLINE PairType& Insert(KeyType&& Key, const ValueType& Value) { return _HashTable.Insert({ Move(Key), Value }); }
     ULANG_FORCEINLINE PairType& Insert(const KeyType& Key, const ValueType& Value) { return _HashTable.Insert({ Key, ValueType(Value) }); }
     ULANG_FORCEINLINE PairType& Insert(KeyType&& Key, ValueType&& Value) { return _HashTable.Insert({ Move(Key), Move(Value) }); }
-    ULANG_FORCEINLINE PairType& FindOrInsert(KeyType&& Key)
+    
+    template <typename OtherKeyType, typename OtherValueType>
+    ULANG_FORCEINLINE PairType& FindOrInsert(OtherKeyType&& Key, OtherValueType&& Value)
     {
-        return _HashTable.FindOrInsert({ForwardArg<KeyType>(Key), ForwardArg<ValueType>(ValueType{})});
+        return _HashTable.FindOrInsert({ForwardArg<OtherKeyType>(Key), ForwardArg<OtherValueType>(Value)});
     }
+    
+    template <typename OtherKeyType>
+    ULANG_FORCEINLINE PairType& FindOrInsert(OtherKeyType&& Key)
+    {
+        return FindOrInsert(ForwardArg<OtherKeyType>(Key), ValueType{});
+    }
+
     ULANG_FORCEINLINE bool Remove(const KeyType& Key) { return _HashTable.Remove(Key); }
     ULANG_FORCEINLINE void Empty() { return _HashTable.Empty(); }
 

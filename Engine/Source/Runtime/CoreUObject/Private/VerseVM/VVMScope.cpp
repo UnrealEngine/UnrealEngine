@@ -14,20 +14,28 @@ TGlobalTrivialEmergentTypePtr<&VScope::StaticCppClassInfo> VScope::GlobalTrivial
 template <typename TVisitor>
 void VScope::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.Visit(SuperClass, TEXT("SuperClass"));
+	Visitor.Visit(ParentScope, TEXT("ParentScope"));
+	Visitor.Visit(Captures, Captures + NumCaptures, TEXT("Captures"));
 }
 
 void VScope::SerializeLayout(FAllocationContext Context, VScope*& This, FStructuredArchiveVisitor& Visitor)
 {
+	uint32 NumCaptures = 0;
+	if (!Visitor.IsLoading())
+	{
+		NumCaptures = This->NumCaptures;
+	}
+	Visitor.Visit(NumCaptures, TEXT("NumCaptures"));
 	if (Visitor.IsLoading())
 	{
-		This = &VScope::New(Context, nullptr);
+		This = &VScope::NewUninitialized(Context, NumCaptures);
 	}
 }
 
 void VScope::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
-	Visitor.Visit(SuperClass, TEXT("SuperClass"));
+	Visitor.Visit(ParentScope, TEXT("ParentScope"));
+	Visitor.Visit(Captures, Captures + NumCaptures, TEXT("Captures"));
 }
 } // namespace Verse
 

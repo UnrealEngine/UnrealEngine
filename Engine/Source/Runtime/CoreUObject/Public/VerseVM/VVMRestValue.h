@@ -55,16 +55,21 @@ struct VRestValue
 		Value.SetNonCellNorPlaceholderTransactionally(Context, NewValue);
 	}
 
-	bool CanDefQuickly() const
+	bool IsRoot() const
 	{
 		return Value.Get().IsRoot();
+	}
+
+	bool CanDefQuickly() const
+	{
+		return IsRoot();
 	}
 
 	VValue Get(FAllocationContext Context);
 	COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
 	VValue GetTransactionally(FAllocationContext Context);
 	COREUOBJECT_API VValue GetSlowTransactionally(FAllocationContext Context);
-	inline bool IsUninitialized() const
+	bool IsUninitialized() const
 	{
 		return Value.Get().IsUninitialized();
 	}

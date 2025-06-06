@@ -1207,7 +1207,7 @@ public:
                     CUTF8String("Duplicate access levels:%s. Only one access level may be used or omit for default access.", GetLevelsString().AsCString()));
             }
         }
-        else if ((ProtectedCount || PrivateCount) && _Context._Scope->GetKind() !=  Cases<CScope::EKind::Class, CScope::EKind::Interface>)
+        else if ((ProtectedCount || PrivateCount) && _Context._Scope->GetKind() != Cases<CScope::EKind::Class, CScope::EKind::Interface>)
         {
             // Allow `protected`/`private` only inside classes and interfaces
             AppendGlitch(
@@ -3643,6 +3643,7 @@ private:
     {
         ValidateTypeIsNative(Type->GetNormalType(), Context, DefineeAst);
     }
+
     void ValidateTypeIsNative(const CNormalType& Type, EValidateTypeIsNativeContext Context, const CExpressionBase& DefineeAst)
     {
         if (const CClass* DataClass = Type.AsNullable<CClass>())
@@ -8026,7 +8027,7 @@ private:
 
         const SEffectSet Effects = GetEffectsFromAttributes(*ElementAnalysis.InvocationAst, DefaultEffects);
 
-        if (_Context._Scope->IsControlScope())
+        if (!_Context._Scope->CanAccessEpicInternal() && _Context._Scope->IsControlScope())
         {
             AppendGlitch(
                 DefinitionAst,
@@ -8402,6 +8403,8 @@ private:
                 {
                     AppendGlitch(DefVst, EDiagnostic::ErrSemantic_UnexpectedAbstractFunction);
                 }
+
+                ValidateLocalAccessLevelAttributes(Function);
             });
 
         // Process `native` after function body analysis to make matching the body syntax simpler
@@ -8863,7 +8866,7 @@ private:
 
                 auto&& AddError = [&Errors, I, Arity, bSetters](EAccessorErrorType Type, const CUTF8String& Msg)
                 {
-                    auto& Error = Errors.FindOrInsert({I, bSetters})._Value;
+                    auto& Error = Errors.FindOrInsert(FAccessorErrorKey{I, bSetters})._Value;
                     Error.Type = Type;
                     Error.Arity = Arity;
                     Error.Messages.Add(Msg);
@@ -11119,6 +11122,16 @@ private:
             .Map(&CExprInvocation::SetResolvedCalleeType, &VarAccessFuncType);
     }
 
+    void MaybeAddCapture(const CDefinition& Definition)
+    {
+        CFunction* Function = _Context._Scope->GetControlFunction();
+        if (!Function)
+        {
+            return;
+        }
+        Function->MaybeAddCapture(Definition);
+    }
+
     //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> ResolveIdentifierToDefinition(
         CExprIdentifierUnresolved& Identifier,
@@ -11249,6 +11262,8 @@ private:
                 });
             }
 
+            MaybeAddCapture(*Function);
+
             TSRef<CExprIdentifierFunction> FunctionIdentifier = TSRef<CExprIdentifierFunction>::New(
                 *Function,
                 Move(InstFunction._InstantiatedTypeVariables),
@@ -11358,6 +11373,8 @@ private:
                     "You can fix this by either (1) changing the order of definitions in the same snippet, or (2) moving definitions from another snippet to this one, or (3) place the definitions in the other snippet into a submodule.");
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New(TURef<CUnknownType>::New(Identifier._Symbol, *_Context._Scope)));
             }
+
+            MaybeAddCapture(*DataDefinition);
 
             auto IdentifierContext = Context;
             TSRef<CExpressionBase> Result = ReplaceMapping(Identifier, TSRef<CExprIdentifierData>::New(
@@ -12175,7 +12192,7 @@ private:
             if (!_Context._Function 
                 && !_Context._ClassBlockClause 
                 // Needed for ValueWithCode<public>:int={(local:)Value:=1; (local:)Value+1}
-                && _Context._EnclosingDefinitions.Num()>0 && _Context._EnclosingDefinitions[_Context._EnclosingDefinitions.Num()-1]->GetKind() != CDefinition::EKind::Data
+                && _Context._EnclosingDefinitions.Num() > 0 && _Context._EnclosingDefinitions[_Context._EnclosingDefinitions.Num() - 1]->GetKind() != CDefinition::EKind::Data
                 )
             {
                 AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You can only use (%s:) in a function.", _LocalName.AsCString()));
@@ -13166,6 +13183,8 @@ private:
             }
 
             ValidateDefinitionUse(*Function, Invocation.GetMappedVstNode());
+
+            MaybeAddCapture(*Function);
 
             // If exactly one overload matched the provided arguments, replace the callee with the resolved function.
             if (Function->_ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::Function)
@@ -16342,13 +16361,13 @@ private:
                 if      (MacroName == _InnateMacros._array    ) { return AnalyzeMacroCall_Array(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._await    ) { return AnalyzeMacroCall_Await(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._block    ) { return AnalyzeMacroCall_Block(*MacroCallAst, ExprCtx); }
-                else if (MacroName == _InnateMacros._let      ) { return AnalyzeMacroCall_Let(*MacroCallAst, ExprCtx, ExprArgs); }
                 else if (MacroName == _InnateMacros._branch   ) { return AnalyzeMacroCall_Branch(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._case     ) { return AnalyzeMacroCall_Case(MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._defer    ) { return AnalyzeMacroCall_Defer(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._dictate  ) { return AnalyzeMacroCall_Dictate(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._external ) { return AnalyzeMacroCall_External(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._for      ) { return AnalyzeMacroCall_For(MacroCallAst, ExprCtx); }
+                else if (MacroName == _InnateMacros._let      ) { return AnalyzeMacroCall_Let(*MacroCallAst, ExprCtx, ExprArgs); }
                 else if (MacroName == _InnateMacros._loop     ) { return AnalyzeMacroCall_Loop(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._map      ) { return AnalyzeMacroCall_Map(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._module   ) { return AnalyzeMacroCall_Module(*MacroCallAst, ExprCtx, ExprArgs); }
@@ -17296,6 +17315,26 @@ private:
         }
     }
 
+    void ValidateLocalAccessLevelAttributes(TSRef<CDefinition> Definition)
+    {
+        // Disallow access level attributes on function local definitions.
+        if (Definition->HasAttributes() && _Context._Scope->GetKind() == CScope::EKind::ControlScope)
+        {
+            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Definition]
+            {
+                if (HasAccessLevelAttribute(*Definition))
+                {
+                    AppendGlitch(
+                        *Definition->GetAstNode(),
+                        EDiagnostic::ErrSemantic_AccessSpecifierNotAllowedOnLocal,
+                        CUTF8String(
+                            "Function-local definition '%s' is not allowed to use access level attributes (e.g. <public>, <internal>)",
+                            Definition->AsNameCString()));
+                }
+            });
+        }
+    }
+
     //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeDataDefinition(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& ExprCtx)
     {
@@ -17803,19 +17842,7 @@ private:
                 }
             }
 
-            // Disallow access level attributes on function local variables.
-            if (DataDefAst->_DataMember->HasAttributes() && _Context._Scope->GetKind() == CScope::EKind::ControlScope)
-            {
-                EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]()
-                    {
-                        if (DataDefAst->_DataMember.IsValid() && HasAccessLevelAttribute(*(DataDefAst->_DataMember)))
-                        {
-                            AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AccessSpecifierNotAllowedOnLocal, 
-                                CUTF8String("Function local data definition '%s' is not allowed to use access level attributes(e.g. <public>, <internal>)",
-                                    DataDefAst->_DataMember->AsNameCString()));
-                        }
-                    });
-            }
+            ValidateLocalAccessLevelAttributes(DataDefAst->_DataMember);
         });
 
         if (_Context._Scope->GetKind() == CScope::EKind::Class)

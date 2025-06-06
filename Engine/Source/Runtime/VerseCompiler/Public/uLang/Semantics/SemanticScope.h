@@ -102,7 +102,8 @@ public:
 
     ULANG_FORCEINLINE EKind GetKind() const { return _Kind; }
     ULANG_FORCEINLINE CScope* GetParentScope() const { return _Parent; }
-    UE_API const CScope* GetScopeOfKind(EKind Kind) const;
+    UE_API CScope* GetScopeOfKind(EKind);
+    UE_API const CScope* GetScopeOfKind(EKind) const;
     using EPathMode = uLang::EPathMode;
     UE_API CUTF8String GetScopePath(uLang::UTF8Char SeparatorChar = '.', EPathMode Mode = EPathMode::Default) const;
     UE_API const CModule* GetModule() const;
@@ -112,6 +113,8 @@ public:
     UE_API CAstPackage* GetPackage() const;
     UE_API CAstCompilationUnit* GetCompilationUnit() const;
     UE_API const CSnippet* GetSnippet() const;
+    UE_API CFunction* GetControlFunction();
+    UE_API const CFunction* GetControlFunction() const;
     UE_API const TSPtr<CSymbolTable>& GetSymbols() const;
     ULANG_FORCEINLINE CSemanticProgram& GetProgram() const { return _Program; }
 
@@ -219,6 +222,13 @@ protected:
 
     // Nested type scopes
     TSRefArray<CTypeScope> _NestedTypeScopes;
+
+private:
+    template <typename T>
+    static T* GetScopeOfKind(T* This, EKind Kind);
+
+    template <typename T>
+    static T* GetControlFunction(T* This);
 };
 
 /**

@@ -10,22 +10,31 @@
 namespace Verse
 {
 /// The lexical scope of a function.
-/// In the future when we support lambdas this will also contain the captures for them.
 struct VScope : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	// This is just a `VClass` because you can only refer to classes using `(super:)` currently.
-	TWriteBarrier<VClass> SuperClass;
+	TWriteBarrier<VScope> ParentScope;
 
-	static VScope& New(FAllocationContext Context, VClass* InSuperClass);
+	// Variables free in this scope but not free in `ParentScope`.
+	const uint32 NumCaptures;
+	TWriteBarrier<VValue> Captures[];
 
-	static void SerializeLayout(FAllocationContext Context, VScope*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	static VScope& New(FAllocationContext, VScope* ParentScope, uint32 NumCaptures);
+	static VScope& New(FAllocationContext, VClass* SuperClass);
+	static VScope& New(FAllocationContext Context);
+	static VScope& NewUninitialized(FAllocationContext, uint32 NumCaptures);
+
+	VScope& GetRootScope();
+
+	static void SerializeLayout(FAllocationContext, VScope*& This, FStructuredArchiveVisitor&);
+	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
 
 private:
-	VScope(FAllocationContext Context, VClass* InSuperClass);
+	static size_t NumBytes(uint32 NumCaptures);
+
+	VScope(FAllocationContext, VScope* ParentScope, uint32 NumCaptures);
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM
