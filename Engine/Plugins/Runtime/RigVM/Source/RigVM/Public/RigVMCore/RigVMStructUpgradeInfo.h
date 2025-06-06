@@ -34,7 +34,7 @@ public:
 		NewDispatchFunction = InNewDispatchFunction;
 	}
 
-	static UE_API FRigVMStructUpgradeInfo MakeFromStructToFactory(UScriptStruct* InRigVMStruct, UScriptStruct* InFactoryStruct);
+	static UE_API FRigVMStructUpgradeInfo MakeFromStructToFactory(UScriptStruct* InRigVMStruct, UScriptStruct* InFactoryStruct, const TMap<FName,FName>& InArgumentNameMap = TMap<FName,FName>());
 
 	// returns true if this upgrade info can be applied
 	UE_API bool IsValid() const;

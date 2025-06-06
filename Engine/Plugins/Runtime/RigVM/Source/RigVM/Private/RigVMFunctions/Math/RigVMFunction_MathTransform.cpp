@@ -14,11 +14,14 @@ FRigVMFunction_MathTransformMake_Execute()
 
 FRigVMStructUpgradeInfo FRigVMFunction_MathTransformMake::GetUpgradeInfo() const
 {
-	FRigVMStructUpgradeInfo Info = FRigVMStructUpgradeInfo::MakeFromStructToFactory(StaticStruct(), FRigVMDispatch_Constant::StaticStruct());
+	FRigVMStructUpgradeInfo Info = FRigVMStructUpgradeInfo::MakeFromStructToFactory(
+		StaticStruct(),
+		FRigVMDispatch_Constant::StaticStruct(),
+		{{TEXT("Result"), TEXT("Value")}}
+	);
 	Info.AddRemappedPin(TEXT("Translation"), TEXT("Value.Translation"));
 	Info.AddRemappedPin(TEXT("Rotation"), TEXT("Value.Rotation"));
 	Info.AddRemappedPin(TEXT("Scale"), TEXT("Value.Scale"));
-	Info.AddRemappedPin(TEXT("Result"), TEXT("Value"));
 	return Info;
 }
 

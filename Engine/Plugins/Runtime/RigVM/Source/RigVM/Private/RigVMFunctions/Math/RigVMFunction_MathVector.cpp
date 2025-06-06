@@ -16,11 +16,14 @@ FRigVMFunction_MathVectorMake_Execute()
 
 FRigVMStructUpgradeInfo FRigVMFunction_MathVectorMake::GetUpgradeInfo() const
 {
-	FRigVMStructUpgradeInfo Info = FRigVMStructUpgradeInfo::MakeFromStructToFactory(StaticStruct(), FRigVMDispatch_Constant::StaticStruct());
+	FRigVMStructUpgradeInfo Info = FRigVMStructUpgradeInfo::MakeFromStructToFactory(
+		StaticStruct(),
+		FRigVMDispatch_Constant::StaticStruct(),
+		{{TEXT("Result"), TEXT("Value")}}
+	);
 	Info.AddRemappedPin(TEXT("X"), TEXT("Value.X"));
 	Info.AddRemappedPin(TEXT("Y"), TEXT("Value.Y"));
 	Info.AddRemappedPin(TEXT("Z"), TEXT("Value.Z"));
-	Info.AddRemappedPin(TEXT("Result"), TEXT("Value"));
 	return Info;
 }
 

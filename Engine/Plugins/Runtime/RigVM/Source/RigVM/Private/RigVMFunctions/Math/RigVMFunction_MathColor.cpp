@@ -12,12 +12,15 @@ FRigVMFunction_MathColorMake_Execute()
 
 FRigVMStructUpgradeInfo FRigVMFunction_MathColorMake::GetUpgradeInfo() const
 {
-	FRigVMStructUpgradeInfo Info = FRigVMStructUpgradeInfo::MakeFromStructToFactory(StaticStruct(), FRigVMDispatch_Constant::StaticStruct());
+	FRigVMStructUpgradeInfo Info = FRigVMStructUpgradeInfo::MakeFromStructToFactory(
+		StaticStruct(),
+		FRigVMDispatch_Constant::StaticStruct(),
+		{{TEXT("Result"), TEXT("Value")}}
+	);
 	Info.AddRemappedPin(TEXT("R"), TEXT("Value.R"));
 	Info.AddRemappedPin(TEXT("G"), TEXT("Value.G"));
 	Info.AddRemappedPin(TEXT("B"), TEXT("Value.B"));
 	Info.AddRemappedPin(TEXT("A"), TEXT("Value.A"));
-	Info.AddRemappedPin(TEXT("Result"), TEXT("Value"));
 	return Info;
 }
 

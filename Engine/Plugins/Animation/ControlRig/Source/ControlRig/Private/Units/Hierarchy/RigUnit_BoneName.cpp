@@ -17,9 +17,10 @@ FRigUnit_ItemArray_Execute()
 
 FRigVMStructUpgradeInfo FRigUnit_ItemArray::GetUpgradeInfo() const
 {
-	FRigVMStructUpgradeInfo Info = FRigVMStructUpgradeInfo::MakeFromStructToFactory(StaticStruct(), FRigVMDispatch_Constant::StaticStruct());
-	Info.AddRemappedPin(TEXT("Items"), TEXT("Value"));
-	return Info;
+	return FRigVMStructUpgradeInfo::MakeFromStructToFactory(
+		StaticStruct(),
+		FRigVMDispatch_Constant::StaticStruct(),
+		{{TEXT("Items"), TEXT("Value")}});
 }
 
 FRigUnit_BoneName_Execute()
