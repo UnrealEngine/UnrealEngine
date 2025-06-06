@@ -5854,14 +5854,19 @@ void FEventLoadNode2::Fire(FAsyncLoadingThreadState2* ThreadState)
 	else if (GAllowMultithreadedLoading && Spec->ExecutionType == EExecutionType::Parallel && Package->CanRunNodeAsync(Spec))
 	{
 		// We need the GC lock to go wide, otherwise we just queue the task normally since a GC is imminent
-		TSharedPtr<FGCScopeTryGuard> WorkerGCGuard = MakeShared<FGCScopeTryGuard>();
-		if (WorkerGCGuard->LockSucceeded())
+
+		// Always take the async lock to avoid imbalance since we're releasing in a different thread
+		constexpr bool bShouldLock = true;
+
+		if (FGCCSyncObject::Get().TryLockAsync(bShouldLock))
 		{
 			UE::Tasks::Launch(
 				TEXT("ParallelLoadingWork"),
-				[this, WorkerGCGuard = MoveTemp(WorkerGCGuard)]()
+				[this]()
 				{
 					ParallelLoadingWork();
+
+					FGCCSyncObject::Get().UnlockAsync(bShouldLock);
 				}
 			);
 
