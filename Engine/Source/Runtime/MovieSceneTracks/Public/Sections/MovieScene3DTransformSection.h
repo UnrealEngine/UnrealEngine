@@ -122,7 +122,7 @@ struct FMovieScene3DTransformKeyStruct
 
 	/** The key's scale value. */
 	UPROPERTY(EditAnywhere, Category=Key, meta=(Spatial))
-	FVector3f Scale = FVector3f::OneVector;
+	FVector Scale = FVector::OneVector;
 
 	/** The key's time. */
 	UPROPERTY(EditAnywhere, Category=Key)
