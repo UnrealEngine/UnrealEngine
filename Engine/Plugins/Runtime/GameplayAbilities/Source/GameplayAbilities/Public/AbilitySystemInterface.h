@@ -11,7 +11,11 @@
 
 class UAbilitySystemComponent;
 
-/** Interface for actors that expose access to an ability system component */
+/** 
+ * Interface for native actors to expose access to an ability system component. 
+ * This is used by native actors to efficiently return a component and handle more complicated cases. This interface should never be called directly, 
+ * instead call GetAbilitySystemComponentFromActor or GetAbilitySystemComponent on the AbilitySystemBlueprintLibrary as that also handles looking up by component type.
+ */
 UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
 class UAbilitySystemInterface : public UInterface
 {
