@@ -52,7 +52,6 @@ void FTrail::GetColor(const FFrameNumber& CurrentTime, FColorState& State)
 		if (State.bFirstFrame == true)
 		{
 			State.bFirstFrame = false;
-			State.StartFrame = CurrentTime;
 		}
 
 		const int32 Index = (CurrentTime.Value - State.StartFrame.Value) / State.TicksPerFrame.Value;

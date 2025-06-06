@@ -38,6 +38,7 @@ void FColorState::Setup(FTrailHierarchy* TrailHierarchy)
 		FSequencerTrailHierarchy* SequencerTrailHierarchy = static_cast<FSequencerTrailHierarchy*>(TrailHierarchy);
 		SequencerTime = SequencerTrailHierarchy->GetLocalTime();
 		TicksPerFrame = SequencerTrailHierarchy->GetFramesPerFrame();
+		StartFrame = SequencerTrailHierarchy->GetCurrentFramesInfo() ? SequencerTrailHierarchy->GetCurrentFramesInfo()->CurrentFrameTimes.StartFrame : SequencerTrailHierarchy->GetViewFrameRange().GetLowerBoundValue();
 	}
 }
 

@@ -541,7 +541,7 @@ void FMovieSceneTransformTrail::GetColor(const FFrameNumber& CurrentTime, FColor
 void FMovieSceneTransformTrail::ReadyToDrawTrail(FColorState& ColorState, const FCurrentFramesInfo* InCurrentFramesInfo, bool bIsEvaluating, bool bIsPinned)
 {
 	ColorState.ReadyForTrail(bIsPinned, GetDrawInfo()->GetStyle());
-	bool bCalculateColor = (ColorState.GetStyle() == EMotionTrailTrailStyle::Time);
+	bool bCalculateColor = (ColorState.GetStyle() == EMotionTrailTrailStyle::Time || ColorState.GetStyle() == EMotionTrailTrailStyle::Dashed);
 	GetParentSpaceTransform();
 
 	if (InCurrentFramesInfo->CurrentFrames.Num() > 0)
