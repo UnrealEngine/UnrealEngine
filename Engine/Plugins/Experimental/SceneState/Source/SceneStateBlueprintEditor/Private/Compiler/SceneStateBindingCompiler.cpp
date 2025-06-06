@@ -56,7 +56,7 @@ EDataAccessType GetBindingBatchingType(const FSceneStateBindingCollection& InBin
 }
 
 } // UE::SceneState::Editor::Private
-	
+
 void FBindingCompiler::Compile()
 {
 	check(Blueprint && Class);

@@ -36,7 +36,11 @@ struct FSceneStateBindingCollection : public FPropertyBindingBindingCollection
 	/** Retrieves the resolved reference for the given property reference */
 	SCENESTATEBINDING_API const FSceneStateBindingResolvedReference* FindResolvedReference(const FSceneStatePropertyReference& InPropertyReference) const;
 
-	/** Resolves the property access for the given reference and data view */
+	/**
+	 * Resolves the property access for the given reference and data view
+	 * @note This does not deal with recursive resolution (for cases where the reference is to another reference).
+	 * Prefer using UE::SceneState::ResolveProperty instead.
+	 */
 	SCENESTATEBINDING_API uint8* ResolveProperty(const FSceneStateBindingResolvedReference& InResolvedReference, FPropertyBindingDataView InDataView) const;
 
 	//~ Begin FPropertyBindingBindingCollection

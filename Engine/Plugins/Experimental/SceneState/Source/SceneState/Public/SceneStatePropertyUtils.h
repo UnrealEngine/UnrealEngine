@@ -10,31 +10,31 @@ struct FSceneStatePropertyReference;
 
 namespace UE::SceneState
 {
+	struct FResolvePropertyResult
+	{
+		/** the resolved value address */
+		uint8* ValuePtr = nullptr;
+		/** the resolved property reference mapped to the value address (can differ from the resolved reference mapped to InPropertyReference in recursive scenarios) */
+		const FSceneStateBindingResolvedReference* ResolvedReference = nullptr;
+	};
 	/**
-	 * Finds the resolved reference for the given property reference
-	 * @param InContext the execution context containing the binding collection
-	 * @param InPropertyReference the property reference to resolve
-	 * @return the resolved reference if found, null otherwise
-	 */
-	SCENESTATE_API const FSceneStateBindingResolvedReference* FindResolvedReference(const FSceneStateExecutionContext& InContext, const FSceneStatePropertyReference& InPropertyReference);
-
-	/**
-	 * Resolves the given reference and execution context to the value address of the property
+	 * Resolves the given reference and execution context to the value address of the property, with recursion if the source is a property reference too.
 	 * @param InContext the execution context containing the binding collection and way to retrieve the data views
-	 * @param InResolvedReference the property reference to resolve access for
-	 * @return value address of the property if successful, null otherwise
+	 * @param InPropertyReference the property reference to resolve access for
+	 * @param OutResult if successful, a result containing a valid resolved reference and a valid value address.
+	 * @return whether the operation succeeded
 	 */
-	SCENESTATE_API uint8* ResolveProperty(const FSceneStateExecutionContext& InContext, const FSceneStateBindingResolvedReference& InResolvedReference);
+	SCENESTATE_API bool ResolveProperty(const FSceneStateExecutionContext& InContext, const FSceneStatePropertyReference& InPropertyReference, FResolvePropertyResult& OutResult);
 
 	template<class T>
 	T* ResolveProperty(const FSceneStateExecutionContext& InContext, const FSceneStatePropertyReference& InPropertyReference)
 	{
-		const FSceneStateBindingResolvedReference* ResolvedReference = FindResolvedReference(InContext, InPropertyReference);
-		if (ResolvedReference && ResolvedReference->SourceLeafProperty && TDataTypeHelper<T>::IsValid(ResolvedReference->SourceLeafProperty))
+		FResolvePropertyResult Result;
+		if (ResolveProperty(InContext, InPropertyReference, Result) && TDataTypeHelper<T>::IsValid(Result.ResolvedReference->SourceLeafProperty))
 		{
-			return reinterpret_cast<T*>(ResolveProperty(InContext, *ResolvedReference));
+			return reinterpret_cast<T*>(Result.ValuePtr);
 		}
-		return nullptr;
+		return false;
 	}
 
 } // UE::SceneState

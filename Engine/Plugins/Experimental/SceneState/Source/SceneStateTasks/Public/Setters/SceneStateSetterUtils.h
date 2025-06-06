@@ -66,19 +66,12 @@ namespace UE::SceneState
 	{
 		typename InTaskType::FInstanceDataType& Instance = InTaskInstance.Get<typename InTaskType::FInstanceDataType>();
 
-		const FSceneStateBindingResolvedReference* ResolvedReference = FindResolvedReference(InContext, Instance.Target);
-		if (!ResolvedReference || !ResolvedReference->SourceLeafProperty)
+		FResolvePropertyResult Result;
+		if (ResolveProperty(InContext, Instance.Target, Result))
 		{
-			return false;
+			return (SetValue<InTargetTypes>(Result.ValuePtr, *Result.ResolvedReference, Instance.Value) || ...);
 		}
-
-		uint8* const ValuePtr = ResolveProperty(InContext, *ResolvedReference);
-		if (!ValuePtr)
-		{
-			return false;
-		}
-
-		return (SetValue<InTargetTypes>(ValuePtr, *ResolvedReference, Instance.Value) || ...);
+		return false;
 	}
 
 } // UE::SceneState
