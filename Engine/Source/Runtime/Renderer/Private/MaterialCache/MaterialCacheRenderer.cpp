@@ -902,8 +902,8 @@ static FUintVector4 GetMaterialCacheTileOrderingParams()
 		/* Unaligned tile y-offset as SHL */
 		FMath::FloorLog2NonZero(UnalignedWidth),
 		
-		/* Unused */
-		0
+		/* Assumed border width, a bit out of place */
+		TileBorderWidth
 	);
 }
 

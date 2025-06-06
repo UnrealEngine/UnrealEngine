@@ -51,6 +51,43 @@ FMaterialCacheABuffer ShadeAttributes(in FPackedNaniteView PackedView, uint2 Vis
 	return GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
 }
 
+bool FindNearestInfillVisPixel(inout uint2 VisBufferPixelPos, out uint DepthInt, out uint VisibleClusterIndex, out uint VisTriIndex)
+{
+	static const uint TriangularIndices[] = { 0, 1, 1, 2, 2, 2, 3, 3, 3, 3 };
+	
+	const uint BorderWidth = min(MaterialCachePass.TileOrderingParams.w, 4);
+	const uint SampleCount = BorderWidth * (BorderWidth + 1) >> 1;
+
+	// A somewhat naive infilling, find the nearest vis-sample and repeat its shading. While not entirely accurate, it does avoid a second pass.
+	// TODO[MP]: Likely have to check against the page bounds, otherwise might pull in irrelevant triangles.
+	for (uint i = 0; i < SampleCount; i++)
+	{
+		const uint TriIndex       = TriangularIndices[i];
+		const uint TriSampleIndex = i - (TriIndex * (TriIndex + 1) >> 1);
+		const int2 TriSample      = int2(TriSampleIndex, TriIndex - TriSampleIndex);
+
+		const int2 OffsetSwizzles[] = {
+			int2( TriSample.x + 1,  TriSample.y    ),
+			int2( TriSample.x    , -TriSample.y - 1),
+			int2(-TriSample.x - 1, -TriSample.y - 1),
+			int2(-TriSample.x - 1,  TriSample.y    ),
+		};
+
+		UNROLL_N(4)
+		for (uint j = 0; j < 4; j++)
+		{
+			UnpackVisPixel(NaniteShading.VisBuffer64[VisBufferPixelPos + OffsetSwizzles[j]], DepthInt, VisibleClusterIndex, VisTriIndex);
+			if (VisibleClusterIndex != 0xFFFFFFFF)
+			{
+				VisBufferPixelPos += OffsetSwizzles[j];
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 [numthreads(64, 1, 1)]
 void Main(uint3 DTid : SV_DispatchThreadID)
 {
@@ -62,17 +99,21 @@ void Main(uint3 DTid : SV_DispatchThreadID)
 	const FPackedNaniteView     PackedView = NaniteShading.InViews[PageIndex];
 	const FMaterialCacheBinData BinData    = NaniteShading.ShadingBinData.Load<FMaterialCacheBinData>(sizeof(FMaterialCacheBinData) * PageIndex);
 	
-	const uint2 PagePixelPos      = GetMaterialCacheCSShadePixel(DTid, MaterialCachePass.TileParams, MaterialCachePass.TileOrderingParams);
-	const uint2 VisBufferPixelPos = PackedView.ViewRect.xy + PagePixelPos;
+	const uint2 PagePixelPos = GetMaterialCacheCSShadePixel(DTid, MaterialCachePass.TileParams, MaterialCachePass.TileOrderingParams);
+	uint2 VisBufferPixelPos  = PackedView.ViewRect.xy + PagePixelPos;
 	
 	uint DepthInt = 0;
 	uint VisibleClusterIndex = 0;
 	uint TriIndex = 0;
 	UnpackVisPixel(NaniteShading.VisBuffer64[VisBufferPixelPos], DepthInt, VisibleClusterIndex, TriIndex);
-	
+
+	// If we're at an empty pixel, try to find the nearest valid pixel for edge in-fill
 	if (VisibleClusterIndex == 0xFFFFFFFF)
 	{
-		return;
+		if (!FindNearestInfillVisPixel(VisBufferPixelPos, DepthInt, VisibleClusterIndex, TriIndex))
+		{
+			return;
+		}
 	}
 	
 	FVisibleCluster    VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
