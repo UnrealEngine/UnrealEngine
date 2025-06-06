@@ -146,11 +146,11 @@ struct TStateTreeStrongExecutionContext
 	bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const;
 
 	/**
-	 * Get the Instance Data of recorded node.
+	 * Get the Instance Data of recorded node. Only callable on lvalue because it would have lost the access track.
 	 * @return nullptr if the frame or state containing the node is no longer active.
 	 */
 	template<typename T>
-	std::conditional_t<bWithWriteAccess, T*, const T*> GetInstanceDataPtr() const
+	std::conditional_t<bWithWriteAccess, T*, const T*> GetInstanceDataPtr() const&
 	{
 		FStateTreeDataView DataView = GetInstanceDataPtrInternal();
 		if (DataView.IsValid() && ensure(DataView.GetStruct() == T::StaticStruct()))
@@ -160,6 +160,9 @@ struct TStateTreeStrongExecutionContext
 
 		return nullptr;
 	}
+
+	template<typename T>
+	std::conditional_t<bWithWriteAccess, T*, const T*> GetInstanceDataPtr() const&& = delete;
 
 	/**
 	 * Get the info of active frame, state and node this Context is based on
@@ -241,12 +244,12 @@ public:
 		return StateTree.Pin();
 	}
 
-	FStateTreeStrongReadOnlyExecutionContext MakeStrongReadOnlyExecutionContext() const
+	[[nodiscard]] FStateTreeStrongReadOnlyExecutionContext MakeStrongReadOnlyExecutionContext() const
 	{
 		return FStateTreeStrongReadOnlyExecutionContext(*this);
 	}
 
-	FStateTreeStrongExecutionContext MakeStrongExecutionContext() const
+	[[nodiscard]] FStateTreeStrongExecutionContext MakeStrongExecutionContext() const
 	{
 		return FStateTreeStrongExecutionContext(*this);
 	}
