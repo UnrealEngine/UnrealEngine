@@ -134,6 +134,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 	float LastRoughness = 0.0;
 	float HitDistance = 0.0f;
 
+	FRandomSequence RandSequence = RandomSequenceCreate(uint3(PixelCoord, View.StateFrameIndex), 0, 1);
 	for (uint RefractionRayIndex = 0; RefractionRayIndex < MaxRefractionRays; ++RefractionRayIndex)
 	{
 		const bool bIsCameraRay = !bHasScattered;
@@ -149,9 +150,6 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 		float3 PathVertexRadiance = float3(0, 0, 0);
 		float MaxTraceDistance = 100000.0f;
 
-		RandomSequence RandSequence;
-
-		RandomSequence_Initialize(RandSequence, PixelCoord, RefractionRayIndex, View.StateFrameIndex, MaxRefractionRays);
 
 		FMaterialClosestHitPayload Payload = TraceRayAndAccumulateResults(
 			Ray,
@@ -290,7 +288,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 		if (PayloadRoughness < TranslucencyMaxRoughness)
 		{
 			// Trace reflection ray 
-			float2 RandSample = RandomSequence_GenerateSample2D(RandSequence);
+			float2 RandSample = RandSequence.Get2D();
 
 			FRayDesc ReflectionRay;
 			ReflectionRay.TMin = 0.01;

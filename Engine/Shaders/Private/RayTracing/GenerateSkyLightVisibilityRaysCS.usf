@@ -26,11 +26,10 @@ void MainCS(
 
 	for (uint SampleIndex = 0; SampleIndex < SkyLight.SamplesPerPixel; ++SampleIndex)
 	{
-		RandomSequence RandSequence;
-		RandomSequence_Initialize(RandSequence, PixelCoord, SampleIndex, View.StateFrameIndex, SkyLight.SamplesPerPixel);
+		FRandomSequence RandSequence = RandomSequenceCreate(uint3(PixelCoord, View.StateFrameIndex), SampleIndex, SkyLight.SamplesPerPixel);
 
 		// Determine sky light or lambert ray
-		float2 RandSample = RandomSequence_GenerateSample2D(RandSequence);
+		float2 RandSample = RandSequence.Get2D();
 
 		float3 RayDirection;
 		float UniformPdf = 1.0 / (4 * PI);

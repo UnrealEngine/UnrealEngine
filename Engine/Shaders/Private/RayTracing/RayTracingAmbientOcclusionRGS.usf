@@ -35,7 +35,7 @@ void GenerateCosineNormalRay(
 	float3 TranslatedWorldPosition,
 	float3 WorldNormal,
 	float3 GeometricNormal,
-	inout RandomSequence RandSequence,
+	inout FRandomSequence RandSequence,
 	out float3 RayOrigin,
 	out float3 RayDirection,
 	out float RayTMin,
@@ -45,7 +45,7 @@ void GenerateCosineNormalRay(
 {
 	// Draw random variable
 	float2 BufferSize = View.BufferSizeAndInvSize.xy;
-	float2 RandSample = RandomSequence_GenerateSample2D(RandSequence);
+	float2 RandSample = RandSequence.Get2D();
 
 	// Perform cosine-hemispherical sampling and convert to world-space
 	float4 Direction_Tangent;
@@ -175,8 +175,7 @@ RAY_TRACING_ENTRY_RAYGEN(AmbientOcclusionRGS)
 		FRayDesc Ray;
 		float RayPDF;
 
-		RandomSequence RandSequence;
-		RandomSequence_Initialize(RandSequence, PixelCoord, SampleIndex, TimeSeed, SamplesPerPixelLocal);
+		FRandomSequence RandSequence = RandomSequenceCreate(uint3(PixelCoord, TimeSeed), SampleIndex, SamplesPerPixelLocal);
 
 		GenerateCosineNormalRay(PixelCoord, TranslatedWorldPosition, WorldNormal, GeometricNormal, RandSequence, Ray.Origin, Ray.Direction, Ray.TMin, Ray.TMax, RayPDF);
 		ApplyCameraRelativeDepthBias(Ray, PixelCoord, DeviceZ, WorldNormal, MaxNormalBias);

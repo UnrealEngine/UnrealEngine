@@ -149,7 +149,7 @@ float4 SampleAreaLightDirection(
 	in float3 TranslatedWorldPosition,
 	in float3 WorldNormal,
 	in uint LightType, 
-	inout RandomSequence RandSequence )
+	inout FRandomSequence RandSequence )
 {
 	float3 ShadowRayDirection = 0.0;
 
@@ -158,7 +158,7 @@ float4 SampleAreaLightDirection(
 	float RayTMax = 0;
 	float RayPdf = 0;
 
-	float2 RandSample = RandomSequence_GenerateSample2D(RandSequence);
+	float2 RandSample = RandSequence.Get2D();
 
 	FLightShaderParameters LightParameters;
 	LightParameters.TranslatedWorldPosition = LightData.TranslatedWorldPosition;
@@ -320,7 +320,7 @@ float3 ComputeDirectLighting(
 	in RaytracingAccelerationStructure TLAS,
 	in RaytracingAccelerationStructure FarFieldTLAS,
 	inout FPackedMaterialClosestHitPayload Payload,
-	inout RandomSequence RandSequence,
+	inout FRandomSequence RandSequence,
 	in uint ShadowsType,
 	in uint ShadowsTranslucencyType,
 	float ShadowMaxNormalBias,
@@ -487,7 +487,7 @@ void AccumulateResults(
 	in float3 ViewDirection,
 	in RaytracingAccelerationStructure TLAS,
 	in RaytracingAccelerationStructure FarFieldTLAS,
-	inout RandomSequence RandSequence,
+	inout FRandomSequence RandSequence,
 	in uint2 PixelCoord,
 	in float ShadowMaxNormalBias,
 	float MaxTraceDistance,
@@ -546,7 +546,7 @@ FMaterialClosestHitPayload TraceRayAndAccumulateResults(
 	in RaytracingAccelerationStructure FarFieldTLAS,
 	in uint RayFlags,
 	in uint InstanceInclusionMask,
-	inout RandomSequence RandSequence,
+	inout FRandomSequence RandSequence,
 	in uint2 PixelCoord,
 	in float ShadowMaxNormalBias,
 	float MaxTraceDistance,

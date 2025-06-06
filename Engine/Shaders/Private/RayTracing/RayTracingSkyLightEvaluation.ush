@@ -87,11 +87,10 @@ void SkyLightEvaluate(
 		}
 		else
 		{
-			RandomSequence RandSequence;
-			RandomSequence_Initialize(RandSequence, PixelCoord, SampleIndex, View.StateFrameIndex, SamplesPerPixel);
+			FRandomSequence RandSequence = RandomSequenceCreate(uint3(PixelCoord, View.StateFrameIndex), SampleIndex, SamplesPerPixel);
 
 			// Determine sky light or lambert ray
-			float2 RandSample = RandomSequence_GenerateSample2D(RandSequence);
+			float2 RandSample = RandSequence.Get2D();
 
 			// Generate a visibility ray for the current sample
 			float SkyLightPdf = 0;
@@ -174,9 +173,8 @@ void SkyLightEvaluate(
 		if (GBufferData.ShadingModelID != SHADINGMODELID_HAIR)
 		{
 			const float HairOcclusionThreshold = 1;
-			RandomSequence RandSequence;
 			uint LinearIndex = CalcLinearIndex(PixelCoord);
-			RandomSequence_Initialize(RandSequence, LinearIndex, View.StateFrameIndex);
+			FRandomSequence RandSequence = RandomSequenceCreate(LinearIndex, View.StateFrameIndex); // TODO: should include the SampleIndex here
 			MinimalPayload.HitT = TraverseHair(PixelCoord, RandSequence, Ray.Origin, Ray.Direction, MinimalPayload.HitT, VirtualVoxel.Raytracing_SkyOcclusionThreshold);
 		}
 		#endif
