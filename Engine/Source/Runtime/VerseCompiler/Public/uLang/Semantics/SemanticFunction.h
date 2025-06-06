@@ -198,6 +198,11 @@ public:
 
     UE_API bool CanBeCalledFromPredicts() const;
 
+    bool HasEmptyTransitiveCaptures() const
+    {
+        return _bEmptyTransitiveCaptures;
+    }
+
     uint32_t NumCaptures() const
     {
         return _Captures.Num();
@@ -245,6 +250,10 @@ private:
 
     /// Revision of the body
     SemanticRevision _BodyRevision;
+
+    /// `true` if this function or any enclosed function references definitions
+    /// free in this function, i.e. if this function needs a valid scope.
+    bool _bEmptyTransitiveCaptures{true};
 
     /// Definitions free in this function and not free in the enclosing
     /// function.

@@ -2300,8 +2300,8 @@ class FInterpreter
 		VProcedure& Procedure = ProcedureValue.StaticCast<VProcedure>();
 		VValue ParentScopeValue = GetOperand(Op.ParentScope);
 		REQUIRE_CONCRETE(ParentScopeValue);
-		VScope& ParentScope = ParentScopeValue.StaticCast<VScope>();
-		VFunction& Function = VFunction::New(Context, Procedure, GetOperand(Op.Self), &ParentScope);
+		VScope* ParentScope = ParentScopeValue.DynamicCast<VScope>();
+		VFunction& Function = VFunction::New(Context, Procedure, GetOperand(Op.Self), ParentScope);
 		DEF(Op.Dest, Function);
 		return {FOpResult::Return};
 	}

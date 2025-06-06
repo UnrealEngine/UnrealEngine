@@ -276,6 +276,7 @@ void CFunction::MaybeAddCapture(const CDefinition& Definition)
     {
         I = J;
         J = J->_EnclosingScope.GetControlFunction();
+        I->_bEmptyTransitiveCaptures = false;
         if (J == DefinitionEnclosingFunction)
         {
             break;
