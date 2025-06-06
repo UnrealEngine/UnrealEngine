@@ -469,10 +469,8 @@ void RenderLightingCacheWithLiveShadingCS(
 	if (IsOfflineRender())
 	{
 		float3 FilterWidth = 1.0;
-		RandomSequence RandSequence;
 		int LinearIndex = VoxelIndex.x * (GetLightingCacheResolution().y * GetLightingCacheResolution().z) + VoxelIndex.y * GetLightingCacheResolution().z + VoxelIndex.z;
-		RandomSequence_Initialize(RandSequence, LinearIndex, View.StateFrameIndex);
-		float Rand = RandomSequence_GenerateSample1D(RandSequence);
+		float Rand = RandomSequenceCreate(LinearIndex, View.StateFrameIndex).Get1D();
 		int StochasticFilteringMode = GetStochasticFilteringMode();
 		SampleContext = CreateVolumeSampleContext(LocalRayOrigin, WorldRayOrigin, FilterWidth, MipLevel, Rand, StochasticFilteringMode);
 	}
@@ -816,9 +814,7 @@ void RenderSingleScatteringWithLiveShading(
 			bApplyShadowTransmittance
 		);
 
-		RandomSequence RandSequence;
-		RandomSequence_Initialize(RandSequence, LinearIndex, View.StateFrameIndex);
-		RayMarchingContext.RandSequence = RandSequence;
+		RayMarchingContext.RandSequence = RandomSequenceCreate(LinearIndex, View.StateFrameIndex);
 
 		const FDeferredLightData LightData = InitDeferredLightFromUniforms(LightType, VolumetricScatteringIntensity);
 		uint StepCount = CalcStepCount(RayMarchingContext);

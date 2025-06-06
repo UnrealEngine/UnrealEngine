@@ -398,10 +398,8 @@ void RenderExistenceMaskWithLiveShadingCS(
 	if (IsOfflineRender())
 	{
 		float3 FilterWidth = 1.0;
-		RandomSequence RandSequence;
 		int LinearIndex = VoxelIndex.x * (VoxelResolution.y * VoxelResolution.z) + VoxelIndex.y * VoxelResolution.z + VoxelIndex.z;
-		RandomSequence_Initialize(RandSequence, LinearIndex, View.StateFrameIndex);
-		float Rand = RandomSequence_GenerateSample1D(RandSequence);
+		float Rand = RandomSequenceCreate(LinearIndex, View.StateFrameIndex).Get1D();
 		int StochasticFilteringMode = GetStochasticFilteringMode();
 		SampleContext = CreateVolumeSampleContext(LocalPosition, WorldPosition, FilterWidth, MipLevel, Rand, StochasticFilteringMode);
 	}

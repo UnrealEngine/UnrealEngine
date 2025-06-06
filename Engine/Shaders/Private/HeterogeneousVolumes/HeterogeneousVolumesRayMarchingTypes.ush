@@ -32,7 +32,7 @@ struct FRayMarchingContext
 	int bApplyShadowTransmittance;
 
 	// TEMPORARY STORAGE!!
-	RandomSequence RandSequence;
+	FRandomSequence RandSequence;
 	float LocalScatterT0;
 	float LocalScatterT1;
 	float3 Transmittance0;

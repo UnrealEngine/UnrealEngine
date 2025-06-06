@@ -429,7 +429,7 @@ void RayMarchSingleScattering(
 		if (IsOfflineRender())
 		{
 			float3 FilterWidth = 1.0;
-			float Rand = RandomSequence_GenerateSample1D(RayMarchingContext.RandSequence);
+			float Rand = RayMarchingContext.RandSequence.Get1D();
 			int StochasticFilteringMode = GetStochasticFilteringMode();
 			SampleContext = CreateVolumeSampleContext(LocalPosition, WorldPosition, FilterWidth, RayMarchingContext.MipLevel, Rand, StochasticFilteringMode);
 		}
