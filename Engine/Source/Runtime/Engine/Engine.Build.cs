@@ -509,5 +509,7 @@ public class Engine : ModuleRules
 		SetupIrisSupport(Target, bIrisAddAsPublicDependency);
 
 		PrivateDefinitions.Add("UE_DEPRECATE_LEGACY_MATH_CONSTANT_MACRO_NAMES=1");
+
+		bAllowUETypesInNamespaces = true;
 	}
 }

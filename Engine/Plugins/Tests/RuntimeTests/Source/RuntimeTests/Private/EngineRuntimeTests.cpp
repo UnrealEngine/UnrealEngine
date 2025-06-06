@@ -490,21 +490,21 @@ bool FTaskSyncTest::RunTest(const FString& Parameters)
 		FName TestSourceName("EngineTestSource");
 
 		FName TestTaskName("EngineTestTask");
-		FSyncPointDescription TestTaskDescription;
+		UE::Tick::FSyncPointDescription TestTaskDescription;
 		TestTaskDescription.RegisteredName = TestTaskName;
 		TestTaskDescription.SourceName = TestSourceName;
-		TestTaskDescription.EventType = ESyncPointEventType::GameThreadTask_HighPriority;
-		TestTaskDescription.ActivationRules = ESyncPointActivationRules::WaitForAllWork;
+		TestTaskDescription.EventType = UE::Tick::ESyncPointEventType::GameThreadTask_HighPriority;
+		TestTaskDescription.ActivationRules = UE::Tick::ESyncPointActivationRules::WaitForAllWork;
 		TestTaskDescription.FirstPossibleTickGroup = TG_PrePhysics;
 		TestTaskDescription.LastPossibleTickGroup = TG_PostPhysics;
 		ensure(SyncManager->RegisterNewSyncPoint(TestTaskDescription));
 
 		FName TestEventName("EngineTestEvent");
-		FSyncPointDescription TestEventDescription;
+		UE::Tick::FSyncPointDescription TestEventDescription;
 		TestEventDescription.RegisteredName = TestEventName;
 		TestEventDescription.SourceName = TestSourceName;
-		TestEventDescription.EventType = ESyncPointEventType::SimpleEvent;
-		TestEventDescription.ActivationRules = ESyncPointActivationRules::WaitForTrigger;
+		TestEventDescription.EventType = UE::Tick::ESyncPointEventType::SimpleEvent;
+		TestEventDescription.ActivationRules = UE::Tick::ESyncPointActivationRules::WaitForTrigger;
 		TestEventDescription.FirstPossibleTickGroup = TG_PrePhysics;
 		TestEventDescription.LastPossibleTickGroup = TG_LastDemotable;
 		ensure(SyncManager->RegisterNewSyncPoint(TestEventDescription));
@@ -987,11 +987,11 @@ bool FPerfTickTest::RunTest(const FString& Parameters)
 			FName TestSourceName("EngineTestSource");
 
 			FName TestTaskName("EngineTestTask");
-			FSyncPointDescription TestTaskDescription;
+			UE::Tick::FSyncPointDescription TestTaskDescription;
 			TestTaskDescription.RegisteredName = TestTaskName;
 			TestTaskDescription.SourceName = TestSourceName;
-			TestTaskDescription.EventType = ESyncPointEventType::GameThreadTask;
-			TestTaskDescription.ActivationRules = ESyncPointActivationRules::AlwaysActivate;
+			TestTaskDescription.EventType = UE::Tick::ESyncPointEventType::GameThreadTask;
+			TestTaskDescription.ActivationRules = UE::Tick::ESyncPointActivationRules::AlwaysActivate;
 			TestTaskDescription.FirstPossibleTickGroup = TG_PrePhysics;
 			TestTaskDescription.LastPossibleTickGroup = TG_PrePhysics;
 			ensure(SyncManager->RegisterNewSyncPoint(TestTaskDescription));

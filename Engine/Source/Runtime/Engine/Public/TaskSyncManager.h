@@ -12,6 +12,9 @@
 
 // NOTE: This header file is considered Experimental and will remain so until the release of 5.6. It will be split into multiple headers
 
+namespace UE::Tick
+{
+
 /** The type of event to execute at the sync point */
 UENUM()
 enum class ESyncPointEventType : uint8
@@ -117,9 +120,6 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Task Synchronization")
 	TArray<FSyncPointDescription> RegisteredSyncPoints;
 };
-
-namespace UE::Tick
-{
 
 /** Simple lambda type */
 typedef TUniqueFunction<void()> FWorkFunction;
