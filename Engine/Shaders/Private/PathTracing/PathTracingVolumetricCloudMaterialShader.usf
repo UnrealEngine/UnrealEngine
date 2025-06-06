@@ -97,7 +97,7 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 	// This comes at the cost of some duplication of the logic
 	// TODO: Can we use HLSL templates to merge some of the duplicated logic?
 
-	RandomSequence RandSeq = PackedPayload.GetVolumetricCallableShaderInputRandSequence();
+	FRandomSequence RandSeq = PackedPayload.GetVolumetricCallableShaderInputRandSequence();
 	FRayDesc Ray = PackedPayload.GetVolumetricCallableShaderInputRay();
 	float3 PathThroughput = PackedPayload.GetVolumetricCallableShaderInputThroughput();
 	float CloudDensity = PackedPayload.GetVolumetricCallableShaderInputCloudDensity();
@@ -124,7 +124,7 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 		{
 			/* take stochastic steps along the ray to estimate transmittance (null scattering) */
 			/* Sample the distance to the next interaction */										
-			float RandValue = RandomSequence_GenerateSample1D(RandSeq);						
+			float RandValue = RandSeq.Get1D();
 			TMin -= log(1 - RandValue) * InvSigmaBar;
 			if (TMin >= TMax)
 			{
@@ -154,7 +154,7 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 			{
 				MS = CloudMaterialGetMSParams();
 			}
-			FRISContext HitSample = InitRISContext(RandomSequence_GenerateSample1D(RandSeq));
+			FRISContext HitSample = InitRISContext(RandSeq.Get1D());
 			float3 FinalThroughput = 0;
 #endif
 
@@ -314,7 +314,7 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 			}
 
 			// Interval is only crossing atmo/clouds/fog
-			float RandValue = RandomSequence_GenerateSample1D(RandSeq);
+			float RandValue = RandSeq.Get1D();
 			float Distance = SampleSpectralTransmittance(RandValue, SigmaBar, PathThroughput);
 			if (Distance < 0.0)
 			{

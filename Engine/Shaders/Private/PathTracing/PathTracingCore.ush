@@ -3,6 +3,7 @@
 #pragma once
 
 #define RANDSEQ_UNROLL_SOBOL PATH_TRACER_USE_COMPACTION // unrolling sobol sampler is best when we can guarantee high occupancy
+#define RANDSEQ RANDSEQ_LATTICE
 
 #define USE_PATH_TRACING_LIGHT_GRID	1
 #define USE_RAY_TRACING_DECAL_GRID	1
@@ -102,7 +103,7 @@ Buffer<float> StartingExtinctionCoefficient;
 
 struct FPathState
 {                                   // packed size
-	RandomSequence RandSequence;    //  8 bytes
+	FRandomSequence RandSequence;   //  8 bytes
 	float3 Radiance;                // 12 bytes
 	float  Alpha;                   //  4 bytes
 	uint3 PackedAlbedoNormal;       //  6 bytes // half precision (Albedo)
@@ -492,7 +493,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 
 
 	const uint MissShaderIndex = 0;
-	float3 RISRandSample = RandomSequence_GenerateSample3D(PathState.RandSequence);
+	float3 RISRandSample = PathState.RandSequence.Get3D();
 	FRISContext HitSample = InitRISContext(RISRandSample.x);
 	FRISContext VolSample = InitRISContext(RISRandSample.y);
 
@@ -1031,7 +1032,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	return Payload;
 }
 
-float3 TraceTransparentVisibilityRay(FRayDesc Ray, float PathRoughness, float PreviousPathRoughness, uint MissShaderIndex, bool bCastShadows, bool bCloudCastShadows, float CloudFactor, inout RandomSequence RandSequence)
+float3 TraceTransparentVisibilityRay(FRayDesc Ray, float PathRoughness, float PreviousPathRoughness, uint MissShaderIndex, bool bCastShadows, bool bCloudCastShadows, float CloudFactor, inout FRandomSequence RandSequence)
 {
 	if (!bCastShadows && MissShaderIndex == 0)
 	{
@@ -1352,7 +1353,7 @@ float4 SampleDwivediPhaseFunction(float3 ColorChannelPdf, float3 DwivediScale, f
 	return Result;
 }
 
-bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3 PathThroughput, inout RandomSequence RandSequence, float3 RayDirection, bool SimplifySSS)
+bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3 PathThroughput, inout FRandomSequence RandSequence, float3 RayDirection, bool SimplifySSS)
 {
 	if (!Payload.IsSubsurfaceMaterial())
 	{
@@ -1374,7 +1375,7 @@ bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3
 	}
 	
 	// decide randomly to evaluate the SSS part of the material, or keep shading the current part
-	float3 RandSample = RandomSequence_GenerateSample3D(RandSequence);
+	float3 RandSample = RandSequence.Get3D();
 	if (RandSample.x < SSS.Prob)
 	{
 		// do random walk (and adjust throughput to remove energy reflected away by the specular lobe)
@@ -1499,7 +1500,7 @@ bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3
 
 		FProbeResult ProbeResult = TraceSSSProbeRay(Ray, InterfaceCounter);
 
-		RandSample = RandomSequence_GenerateSample3D(RandSequence);
+		RandSample = RandSequence.Get3D();
 		if (ProbeResult.IsMiss())
 		{
 			// we didn't hit anything, so scatter according to the scattering distribution in the volume and keep tracing
@@ -1633,25 +1634,25 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 	// initialize progressive sobol sequence based on current index for this pixel
 	// NOTE: Error diffusion sampler cannot be used in this mode
 	int SampleIndex = int(VarianceTexture[TextureIndex].z);
-	RandomSequence_Initialize(Output.RandSequence, LaunchIndex.x + LaunchIndex.y * 65536, TemporalSeed - Iteration + SampleIndex);
+	Output.RandSequence = RandomSequenceCreate(LaunchIndex.x + LaunchIndex.y * 65536, TemporalSeed - Iteration + SampleIndex);
 #else
 	// Initialize random sequence 
 	if (SamplerType == PATHTRACER_SAMPLER_ERROR_DIFFUSION)
 	{
 		// z-sampler init
-		RandomSequence_Initialize(Output.RandSequence, LaunchIndex, Iteration, TemporalSeed - Iteration, MaxSamples);
+		Output.RandSequence = RandomSequenceCreate(uint3(LaunchIndex, TemporalSeed - Iteration), Iteration, MaxSamples);
 	}
 	else
 	{
 		// random sobol init
-		RandomSequence_Initialize(Output.RandSequence, LaunchIndex.x + LaunchIndex.y * 65536, TemporalSeed);
+		Output.RandSequence = RandomSequenceCreate(LaunchIndex.x + LaunchIndex.y * 65536, TemporalSeed);
 	}
 #endif
 
 	// Initialize ray and payload
 	float2 ViewportUV;
 	{
-		float2 AAJitter = RandomSequence_GenerateSample2D(Output.RandSequence);
+		float2 AAJitter = Output.RandSequence.Get2D();
 #if 0
 		// Tent filter
 		float2 P = 2 * AAJitter - 0.99999994f;
@@ -1670,7 +1671,7 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 	if (CameraLensRadius.y > 0)
 	{
 	    // DOF enabled - apply simple thin-lens model
-		float2 LensSample = RandomSequence_GenerateSample2D(Output.RandSequence);
+		float2 LensSample = Output.RandSequence.Get2D();
 		float3 ViewX = View.ViewToTranslatedWorld[0].xyz;
 		float3 ViewY = View.ViewToTranslatedWorld[1].xyz;
 		float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
@@ -1758,7 +1759,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 		if (LightPickingCdfSum > 0.0)
 		{
 			// at least one light is overlapping with our ray, so we have a chance to sample it
-			float3 RandSample = RandomSequence_GenerateSample3D(PathState.RandSequence);
+			float3 RandSample = PathState.RandSequence.Get3D();
 			int LightSampleLightId = 0;
 			float LightPickPdf = 0.0;
 			SelectLight(RandSample.x * LightPickingCdfSum, NumLights, LightPickingCdf, LightSampleLightId, LightPickPdf);
@@ -1789,7 +1790,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 
 				// prepare a minimal payload that describes the hit we need to shade
 				FPathTracingPayload VolPayload = CreateMediumHitPayload(EquiAngularT, TranslatedWorldPos, Result);
-				float3 LightRandValue = RandomSequence_GenerateSample3D(PathState.RandSequence);
+				float3 LightRandValue = PathState.RandSequence.Get3D();
 
 				const bool bCastShadows = CastsVolumeShadow(LightSampleLightId);
 				const bool bCloudCastShadows = true; // volumes should get shadows from clouds
@@ -1887,7 +1888,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	}
 
 	// Choose a random number for both Light sampling and BxDF sampling
-	float4 RandSample = RandomSequence_GenerateSample4D(PathState.RandSequence);
+	float4 RandSample = PathState.RandSequence.Get4D();
 
 	const float2 DiffuseSpecularScale = PathState.GetDiffuseSpecularScale(bIsVolumeSample);
 

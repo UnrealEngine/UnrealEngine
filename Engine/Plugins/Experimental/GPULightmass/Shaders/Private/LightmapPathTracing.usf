@@ -57,7 +57,7 @@ RWTexture2D<float4> OutputTileAtlas;
 void GenerateCosineNormalRay(
 	float3 TranslatedWorldPosition,
 	float3 WorldNormal,
-	inout RandomSequence RandSequence,
+	inout FRandomSequence RandSequence,
 	out float3 RayOrigin,
 	out float3 RayDirection,
 	out float3 TangentDirection,
@@ -68,7 +68,7 @@ void GenerateCosineNormalRay(
 {
 	// Draw random variable
 	float2 BufferSize = View.BufferSizeAndInvSize.xy;
-	float2 RandSample = RandomSequence_GenerateSample2D(RandSequence);
+	float2 RandSample = RandSequence.Get2D();
 
 	// Perform cosine-hemispherical sampling and convert to world-space
 	float4 Direction_Tangent = CosineSampleHemisphere(RandSample);
@@ -224,7 +224,7 @@ FPathTracingPayload TraceTransparentRay(FRayDesc Ray, bool IsCameraRay, bool Las
 				{
 					// the acceptance probability is not 1.0
 					// generate a random number to see if we should accept this hit
-					float RandValue = RandomSequence_GenerateSample1D(RandSequence);
+					float RandValue = RandSequence.Get1D();
 					AcceptHit = RandValue * SelectionWeightSum < SelectionWeight;
 				}
 				else
@@ -515,7 +515,7 @@ void PathTracingKernel(
 		FLightLoopCount LightLoopCount = LightGridLookup(Payload.TranslatedWorldPos);
 
 		// Choose a random number for both Light sampling and BxDF sampling
-		float4 RandSample = RandomSequence_GenerateSample4D(RandSequence);
+		float4 RandSample = RandSequence.Get4D();
 
 		float LightPickingCdfSum = 0;
 
@@ -680,7 +680,6 @@ void PathTracingKernel(
 		{
 			// If there is some chance we should terminate the ray, draw an extra random value
 			float RussianRouletteRand = RandSample.w;
-			//RussianRouletteRand = RandomSequence_GenerateSample1D(RandSequence);
 			if (RussianRouletteRand >= ContinuationProb)
 			{
 				// stochastically terminate the path
@@ -905,8 +904,7 @@ void LightmapPathTracingMainRG()
 			UNROLL_N(2)
 			for (int HemisphereIndex = 0; HemisphereIndex < (bMaterialTwoSided ? 2 : 1); HemisphereIndex++)
 			{
-				RandomSequence RandSequence;
-				RandomSequence_Initialize(RandSequence, Seed, EffectiveRenderPassIndex);
+				FRandomSequence RandSequence = RandomSequenceCreate(Seed, EffectiveRenderPassIndex);
 				
 				uint SampleIndex = 2;
 
@@ -1269,8 +1267,7 @@ void VolumetricLightmapPathTracingMainRG()
 
 		if (bIsValidSample)
 		{
-			RandomSequence RandSequence;
-			RandomSequence_Initialize(RandSequence, Seed, EffectiveRenderPassIndex);	
+			RandomSequence RandSequence = RandomSequenceCreate(Seed, EffectiveRenderPassIndex);
 			uint SampleIndex = 4;
 		
 			PathTracingKernel(

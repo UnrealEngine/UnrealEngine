@@ -216,12 +216,12 @@ FVolumeTrackingResult ConcatenateVolumeTrackingResult(FVolumeTrackingResult lhs,
 	return Result;
 }
 
-FVolumeTrackingResult HeterogeneousVolumesDeltaTracking(float3 PathThroughput, float3 Origin, float3 Direction, float TMax, FMajorantData MajorantData, inout RandomSequence RandSequence)
+FVolumeTrackingResult HeterogeneousVolumesDeltaTracking(float3 PathThroughput, float3 Origin, float3 Direction, float TMax, FMajorantData MajorantData, inout FRandomSequence RandSequence)
 {
 	FVolumeTrackingResult Sample = CreateVolumeTrackingResult(0);
 	Sample.SigmaBar = max(MajorantData.Majorant, 0);
 
-	float RandValue = RandomSequence_GenerateSample1D(RandSequence);
+	float RandValue = RandSequence.Get1D();
 #define SAMPLE_ACHROMATIC 0
 #if SAMPLE_ACHROMATIC
 	float DeltaT = -log(1.0 - RandValue) / Sample.SigmaBar.x;
@@ -260,14 +260,14 @@ FVolumeTrackingResult HeterogeneousVolumesDeltaTracking(float3 PathThroughput, f
 	return Sample;
 }
 
-FVolumeTrackingResult HeterogeneousVolumesRatioTracking(float3 PathThroughput, float3 Origin, float3 Direction, float TMax, FMajorantData MajorantData, inout RandomSequence RandSequence)
+FVolumeTrackingResult HeterogeneousVolumesRatioTracking(float3 PathThroughput, float3 Origin, float3 Direction, float TMax, FMajorantData MajorantData, inout FRandomSequence RandSequence)
 {
 	FVolumeTrackingResult Sample = CreateVolumeTrackingResult(0);
 	Sample.SigmaBar = max(MajorantData.Majorant, 0);
 
 	while ((Sample.Distance < TMax))
 	{
-		float RandValue = RandomSequence_GenerateSample1D(RandSequence);
+		float RandValue = RandSequence.Get1D();
 #if SAMPLE_ACHROMATIC
 		float DeltaT = -log(1.0 - RandValue) / Sample.SigmaBar.x;
 #else
@@ -310,7 +310,7 @@ FVolumeTrackingResult HeterogeneousVolumesRatioTracking(float3 PathThroughput, f
 	return Sample;
 }
 
-FVolumeTrackingResult HeterogeneousVolumesMajorantBasedTracking(float3 PathThroughput, float3 WorldRayOrigin, float3 Direction, float TMin, float TMax, int bTransmittanceOnly, FMajorantData OverlappingMajorant, inout RandomSequence RandSequence)
+FVolumeTrackingResult HeterogeneousVolumesMajorantBasedTracking(float3 PathThroughput, float3 WorldRayOrigin, float3 Direction, float TMin, float TMax, int bTransmittanceOnly, FMajorantData OverlappingMajorant, inout FRandomSequence RandSequence)
 {
 	FVolumeTrackingResult Result = CreateVolumeTrackingResult(TMin);
 	Result.Throughput = PathThroughput;
@@ -431,14 +431,14 @@ FVolumeTrackingResult HeterogeneousVolumesMajorantBasedTracking(float3 PathThrou
 	return Result;
 }
 
-float3 HeterogeneousVolumesGetTransmittance(float3 PathThroughput, float3 Origin, float3 Direction, float TMin, float TMax, inout RandomSequence RandSequence)
+float3 HeterogeneousVolumesGetTransmittance(float3 PathThroughput, float3 Origin, float3 Direction, float TMin, float TMax, inout FRandomSequence RandSequence)
 {
 	bool bTransmittanceOnly = true;
 	FMajorantData EmptyOverlappingMajorant = CreateMajorantData(0.0f, 0.0f);
 	return HeterogeneousVolumesMajorantBasedTracking(PathThroughput, Origin, Direction, TMin, TMax, bTransmittanceOnly, EmptyOverlappingMajorant, RandSequence).Throughput;
 }
 
-FVolumeTrackingResult HeterogeneousVolumesSampleDistance(float3 PathThroughput, float3 Origin, float3 Direction, float TMin, float TMax, FMajorantData OverlappingMajorant, inout RandomSequence RandSequence)
+FVolumeTrackingResult HeterogeneousVolumesSampleDistance(float3 PathThroughput, float3 Origin, float3 Direction, float TMin, float TMax, FMajorantData OverlappingMajorant, inout FRandomSequence RandSequence)
 {
 	bool bTransmittanceOnly = false;
 	return HeterogeneousVolumesMajorantBasedTracking(PathThroughput, Origin, Direction, TMin, TMax, bTransmittanceOnly, OverlappingMajorant, RandSequence);

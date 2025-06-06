@@ -455,7 +455,7 @@ struct FPackedPathTracingPayload : FMinimalPayload
 
 #if PATH_TRACER_USE_CLOUD_SHADER
 	// Volumetric callable shaders
-	void SetVolumetricCallableShaderInput(float3 Origin, float3 Direction, float TMin, float TMax, RandomSequence RandSeq, uint Flags, float3 Throughput, float CloudDensity)
+	void SetVolumetricCallableShaderInput(float3 Origin, float3 Direction, float TMin, float TMax, FRandomSequence RandSeq, uint Flags, float3 Throughput, float CloudDensity)
 	{
 		HitT = TMin;
 		PackedData[0]  = asuint(TMax);
@@ -494,9 +494,9 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		return Ray;
 	}
 
-	RandomSequence GetVolumetricCallableShaderInputRandSequence()
+	FRandomSequence GetVolumetricCallableShaderInputRandSequence()
 	{
-		RandomSequence RandSeq;
+		FRandomSequence RandSeq;
 		RandSeq.SampleIndex = PackedData[7];
 		RandSeq.SampleSeed  = PackedData[8];
 		return RandSeq;
@@ -530,7 +530,7 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		return Context;
 	}
 
-	void SetVolumetricCallableShaderOutput(RandomSequence RandSeq, float3 Throughput, float3 Albedo)
+	void SetVolumetricCallableShaderOutput(FRandomSequence RandSeq, float3 Throughput, float3 Albedo)
 	{
 		PackedData[0] = RandSeq.SampleIndex;
 		PackedData[1] = RandSeq.SampleSeed;
@@ -540,7 +540,7 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		PackedData[4] = PackFloat2ToUInt(Albedo.yz);
 	}
 
-	void SetVolumetricCallableShaderOutput(RandomSequence RandSeq, float3 Throughput)
+	void SetVolumetricCallableShaderOutput(FRandomSequence RandSeq, float3 Throughput)
 	{
 		// Increased precision for Transmittance mode
 		PackedData[0] = RandSeq.SampleIndex;
@@ -574,9 +574,9 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		PackedData[12] |= f32tof16(Alpha);
 	}
 
-	RandomSequence GetVolumetricCallableShaderOutputRandSeq()
+	FRandomSequence GetVolumetricCallableShaderOutputRandSeq()
 	{
-		RandomSequence RandSeq;
+		FRandomSequence RandSeq;
 		RandSeq.SampleIndex = PackedData[0];
 		RandSeq.SampleSeed  = PackedData[1];
 		return RandSeq;

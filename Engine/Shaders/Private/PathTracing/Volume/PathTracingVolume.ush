@@ -91,7 +91,7 @@ FVolumeShadedResult VolumeGetDensity(float3 TranslatedWorldPos, uint VolumeMask,
 		/* take stochastic steps along the ray to estimate transmittance (null scattering) */		\
 		float3 ColorChannelPdf = Throughput;														\
 		/* Sample the distance to the next interaction */											\
-		float RandValue = RandomSequence_GenerateSample1D(RandSequence);							\
+		float RandValue = RandSequence.Get1D();														\
 		float DeltaT = SampleSpectralTransmittance(RandValue.x, SigmaBar, ColorChannelPdf);			\
 		if (DeltaT < 0.0)																			\
 		{																							\
@@ -146,7 +146,7 @@ FVolumeShadedResult VolumeGetDensity(float3 TranslatedWorldPos, uint VolumeMask,
 
 // The returned value factors in the initial throughput. This is used to avoid sampling too much if throughput reaches 0.
 // Return the transmittance along a ray segment
-float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Direction, FVolumeIntersectionInterval Interval, inout RandomSequence RandSequence)
+float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Direction, FVolumeIntersectionInterval Interval, inout FRandomSequence RandSequence)
 {
 	float3 Throughput = StartThroughput;
 	if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE)
@@ -188,7 +188,7 @@ float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Dire
 
 // Return the transmittance along a whole intersection list
 // Each volume type has its own range unlike the function above. This is used for shadow rays, so this version adds the CloudFactor for cloud shadows
-float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Direction, FVolumeIntersectionList IntersectionList, inout RandomSequence RandSequence, float CloudFactor)
+float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Direction, FVolumeIntersectionList IntersectionList, inout FRandomSequence RandSequence, float CloudFactor)
 {
 	float3 Throughput = StartThroughput;
 	if (IntersectionList.VolumeMask & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE)
@@ -240,7 +240,7 @@ float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Dire
 	return Throughput;
 }
 
-FVolumeShadedResult VolumeGetDensityAndTransmittance(float3 Origin, float3 Direction, FVolumeIntersectionInterval Interval, uint Bounce, inout RandomSequence RandSequence, inout float3 Throughput, inout float CloudFactor)
+FVolumeShadedResult VolumeGetDensityAndTransmittance(float3 Origin, float3 Direction, FVolumeIntersectionInterval Interval, uint Bounce, inout FRandomSequence RandSequence, inout float3 Throughput, inout float CloudFactor)
 {
 	FVolumeShadedResult Result = (FVolumeShadedResult) 0;
 #if PATH_TRACER_USE_CLOUD_SHADER
@@ -288,7 +288,7 @@ FVolumeShadedResult VolumeGetDensityAndTransmittance(float3 Origin, float3 Direc
 	return Result;
 }
 
-FVolumeTrackingResult VolumeSampleDistance(float3 PathThroughput, float3 Origin, float3 Direction, FVolumeIntersectionInterval Interval, bool bIsCameraRay, inout RandomSequence RandSequence)
+FVolumeTrackingResult VolumeSampleDistance(float3 PathThroughput, float3 Origin, float3 Direction, FVolumeIntersectionInterval Interval, bool bIsCameraRay, inout FRandomSequence RandSequence)
 {
 	FVolumeDensityBounds VolumeDensityBounds = VolumeGetDensityBounds(Origin, Direction, Interval);
 	float3 SigmaBar = VolumeDensityBounds.SigmaMax;
@@ -310,7 +310,7 @@ FVolumeTrackingResult VolumeSampleDistance(float3 PathThroughput, float3 Origin,
 	else
 	{
 		// Interval is only crossing atmo/clouds/fog
-		float RandValue = RandomSequence_GenerateSample1D(RandSequence);
+		float RandValue = RandSequence.Get1D();
 		TrackingResult.Distance = SampleSpectralTransmittance(RandValue, SigmaBar, PathThroughput);
 		if (TrackingResult.Distance < 0.0)
 		{
