@@ -436,6 +436,44 @@ void STagWidget::Construct(const FArguments& InArgs)
 					]					
 				]
 			];
+			
+		HorizontalBox->AddSlot()
+			.Padding(3, 0, 0, 0)
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.MaxDesiredWidth(35)
+				[
+					SNew(SButton)
+					.ContentPadding(-5)
+					.IsEnabled_Lambda([this]{ return FModelInterface::GetInputEnabled() && Tag->GetValues().Num() > 0; })
+					.IsFocusable(true)
+					.ToolTipText(FText::FromString(TEXT("Open in browser")))
+					.OnClicked_Lambda([this]()
+					{
+						for (const TSharedPtr<FPreflightData>& PFData : *PreflightListUI)
+						{
+							if (Tag->GetValues().ContainsByPredicate([&PFData](const FString& InTagValue) { return InTagValue.Contains(PFData->ID); }))
+							{
+								FPlatformProcess::LaunchURL(*FString::Printf(TEXT("%sjob/%s"), *ModelInterface->GetParameters().HordeParameters.HordeServerAddress, *PFData->ID), nullptr, nullptr);
+							}
+						}
+
+						return FReply::Handled();
+					})
+					[
+						SNew(SBox)
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Center)
+						.MaxDesiredHeight(12)
+						.MaxDesiredWidth(12)
+						[
+							SNew(SImage)
+							.Image(FSubmitToolStyle::Get().GetBrush("AppIcon.OpenExternal"))
+						]
+					]
+				]
+			];
 
 		Contents.Get()->AddSlot()
 			.AutoHeight()

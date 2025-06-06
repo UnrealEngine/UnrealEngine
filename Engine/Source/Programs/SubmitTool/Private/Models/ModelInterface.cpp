@@ -12,6 +12,7 @@
 #include "SourceControlOperations.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Async/Async.h"
+#include "Misc/StringOutputDevice.h"
 
 #include "Logic/Validators/PreflightValidator.h"
 #include "Logic/Validators/TagValidator.h"
@@ -339,7 +340,7 @@ bool FModelInterface::CanLaunchPreflight() const
 		if (Validator.IsValid())
 		{
 			const TSharedPtr<const FValidatorBase> Pinned = Validator.Pin();
-			if ((Pinned->Definition->TaskArea & ETaskArea::ShelveAndLocalFiles) != ETaskArea::None)
+			if (Pinned->Definition->bBlocksPreflightStart)
 			{
 				if ((Pinned->Definition->IsRequired && !Pinned->GetHasPassed()) || (!Pinned->Definition->IsRequired && Pinned->GetIsRunningOrQueued()))
 				{

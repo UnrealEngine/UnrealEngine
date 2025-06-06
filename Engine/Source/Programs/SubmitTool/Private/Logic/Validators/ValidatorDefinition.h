@@ -208,6 +208,9 @@ struct FValidatorDefinition
 	/// 
 	UPROPERTY()
 	ETaskArea TaskArea = ETaskArea::Everything;
+
+	UPROPERTY()
+	bool bBlocksPreflightStart = false;
 };
 
 USTRUCT()
