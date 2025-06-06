@@ -141,14 +141,13 @@ export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?:
     }, [events]);
 
     const isEntryNeedDisplay = useCallback((event: EventEntry): boolean => {
-        const eventType = event.level;
-        if (filterError && eventType === EventLevel.Error) {
+        if (filterError && (event.level === EventLevel.Error || event.level === EventLevel.Critical)) {
             return true;
         }
-        if (filterWarning && eventType === EventLevel.Warning) {
+        if (filterWarning && event.level === EventLevel.Warning) {
             return true;
         }
-        if (filterInfo && eventType === EventLevel.Information) {
+        if (filterInfo) {
             return true;
         }
 

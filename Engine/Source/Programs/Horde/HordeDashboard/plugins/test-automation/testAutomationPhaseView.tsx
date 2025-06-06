@@ -24,7 +24,7 @@ const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseK
                 <Stack style={{ marginLeft: 30, marginBottom: 18, width: 10, cursor: "default" }} title="History">
                     <FontIcon style={{ fontSize: 15 }} iconName={"History"} />
                 </Stack>
-                {!metaStatus || !sessionId && <Text style={{ marginLeft: 10,marginBottom: 21}}>No history available for this phase</Text>}
+                {(!metaStatus || !sessionId) && <Text style={{ marginLeft: 10,marginBottom: 21}}>No history available for this phase</Text>}
                 {!!metaStatus && !!sessionId && <PhaseHistoryGraphWidget
                     test={test}
                     streamId={streamId!}
