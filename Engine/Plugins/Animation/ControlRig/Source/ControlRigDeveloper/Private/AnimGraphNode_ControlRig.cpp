@@ -13,6 +13,7 @@
 #include "RigVMBlueprintGeneratedClass.h"
 #include "ControlRigBlueprint.h"
 #include "ControlRigObjectBinding.h"
+#include "ModularRig.h"
 #include "Misc/DefaultValueHelper.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ControlRig)
@@ -471,6 +472,24 @@ void UAnimGraphNode_ControlRig::PostReconstructNode()
 #endif // WITH_EDITOR
 
 	Super::PostReconstructNode();
+}
+
+void UAnimGraphNode_ControlRig::PreloadRequiredAssets()
+{
+	Super::PreloadRequiredAssets();
+
+	if (UObject* CDO = Node.ControlRigClass.GetDefaultObject())
+	{
+		PreloadObject(CDO);
+		if (UModularRig* ModularRig = Cast<UModularRig>(CDO))
+		{
+			ModularRig->ModularRigModel.ForEachModule([this](const FRigModuleReference* Module) -> bool
+			{
+				PreloadObject(Module->Class.Get());
+				return true;
+			});
+		}
+	}
 }
 
 void UAnimGraphNode_ControlRig::CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const
