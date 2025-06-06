@@ -77,10 +77,10 @@ public:
 	}
 
 	/** Attempt async Lock **/
-	bool TryLockAsync(bool bShouldLock = !IsInGameThread())
+	bool TryLockAsync()
 	{
 		bool bLocked = true;
-		if (bShouldLock)
+		if (!IsInGameThread())
 		{
 			bLocked = false;
 			if (GCCounter.GetValue() == 0)
@@ -98,9 +98,9 @@ public:
 	}
 
 	/** Release lock from non-game thread */
-	void UnlockAsync(bool bShouldUnlock = !IsInGameThread())
+	void UnlockAsync()
 	{
-		if (bShouldUnlock)
+		if (!IsInGameThread())
 		{
 			AsyncCounter.Decrement();
 		}
