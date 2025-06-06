@@ -53,7 +53,10 @@ if(CMAKE_C_COMPILER_ID MATCHES MSVC)
 else()
 	foreach(flagVar
 		CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
-		set(${flagVar} "${${flagVar}} -W -Wall -Werror -Wno-deprecated")
+		# UE Change Begin: Clang Support
+		# The Clang path generally isn't maintained with -Werr
+		set(${flagVar} "${${flagVar}} -W -Wall")
+		# UE Change End: Clang Support
 		if(NOT (ANDROID OR IOS))
 			set(${flagVar} "${${flagVar}} -msse2")
 		endif()

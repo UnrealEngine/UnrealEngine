@@ -32,7 +32,17 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${SC_BUILD_DIR}/Lib)
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${SC_BUILD_DIR}/Lib)
 
 if((CMAKE_C_COMPILER_ID MATCHES GNU) OR (CMAKE_C_COMPILER_ID MATCHES Clang))
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++1z")
+	# UE Change Begin: Clang Support
+	if (CMAKE_CXX_SIMULATE_ID MATCHES "MSVC")
+	    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /std:c++17 /MD -DTOOLSET_CLANG_CL=1")
+	    
+	    # PGO instrumentation/generation flags
+	    # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fprofile-generate=${CMAKE_CURRENT_SOURCE_DIR}/PGO/ClangCL")
+	    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fprofile-use=${CMAKE_CURRENT_SOURCE_DIR}/PGO/ClangCL/merged.profdata")
+	else()
+	    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++1z")
+    endif()
+	# UE Change End: Clang Support
 endif()
 if (CMAKE_C_COMPILER_ID MATCHES Clang)
     foreach(flagVar

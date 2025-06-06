@@ -30,7 +30,10 @@
 
 #include <functional>
 
-#if defined(__clang__)
+// UE Change Begin: Clang Support
+// ClangCL uses MSVC linkage
+#if defined(__clang__) && !defined(TOOLSET_CLANG_CL)
+// UE Change End: Clang Support
 #define SC_SYMBOL_EXPORT __attribute__((__visibility__("default")))
 #define SC_SYMBOL_IMPORT
 #elif defined(__GNUC__)
