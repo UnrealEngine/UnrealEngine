@@ -37,10 +37,9 @@ static FAutoConsoleVariableRef CVarBindlessUpdateDescriptorOnCompute(
 	ECVF_ReadOnly
 );
 
-FMetalDescriptorHeap::FMetalDescriptorHeap(FMetalDevice& MetalDevice, const ERHIDescriptorHeapType DescriptorType)
+FMetalDescriptorHeap::FMetalDescriptorHeap(FMetalDevice& MetalDevice, ERHIDescriptorTypeMask InTypeMask)
 	: Device(MetalDevice)
-	, ResourceHeap(nullptr)
-	, Type(DescriptorType)
+	, TypeMask(InTypeMask)
 {
 }
 
@@ -48,7 +47,7 @@ FMetalDescriptorHeap::~FMetalDescriptorHeap()
 {
 }
 
-void FMetalDescriptorHeap::Init(FRHICommandListBase& RHICmdList, const int32 HeapSize)
+void FMetalDescriptorHeap::Init(FRHICommandListBase& RHICmdList, int32 HeapSize)
 {
 	const FRHIBufferCreateDesc CreateDesc =
 		FRHIBufferCreateDesc::CreateStructured(TEXT("ResourceHeap"), HeapSize, 1)
@@ -90,10 +89,10 @@ uint32 FMetalDescriptorHeap::GetFreeResourceIndex()
 	return ResourceIndex;
 }
 
-FRHIDescriptorHandle FMetalDescriptorHeap::ReserveDescriptor()
+FRHIDescriptorHandle FMetalDescriptorHeap::ReserveDescriptor(ERHIDescriptorType DescriptorType)
 {
 	const uint32 ResourceIndex = GetFreeResourceIndex();
-	return FRHIDescriptorHandle(Type, ResourceIndex);
+	return FRHIDescriptorHandle(DescriptorType, ResourceIndex);
 }
 
 void FMetalDescriptorHeap::UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry DescriptorData)
@@ -104,7 +103,7 @@ void FMetalDescriptorHeap::UpdateDescriptor(FRHIDescriptorHandle DescriptorHandl
 	Descriptors[DescriptorIndex] = DescriptorData;
 }
 
-void FMetalDescriptorHeap::BindHeap(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, const uint32 BindIndex)
+void FMetalDescriptorHeap::BindHeap(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, uint32 BindIndex)
 {
 	uint32 DescriptorCount = PeakDescriptorCount.load();
 	const uint64 HeapSize = DescriptorCount * sizeof(IRDescriptorTableEntry);
@@ -115,8 +114,8 @@ void FMetalDescriptorHeap::BindHeap(FMetalCommandEncoder* Encoder, MTL::Function
 
 FMetalBindlessDescriptorManager::FMetalBindlessDescriptorManager(FMetalDevice& MetalDevice)
 	: Device(MetalDevice)
-	, StandardResources(Device, ERHIDescriptorHeapType::Standard)
-	, SamplerResources(Device, ERHIDescriptorHeapType::Sampler)
+	, StandardResources(Device, ERHIDescriptorTypeMask::Standard)
+	, SamplerResources(Device, ERHIDescriptorTypeMask::Sampler)
 {
 }
 
@@ -135,17 +134,17 @@ void FMetalBindlessDescriptorManager::Init()
 	bIsSupported = true;
 }
 
-FRHIDescriptorHandle FMetalBindlessDescriptorManager::ReserveDescriptor(ERHIDescriptorHeapType InType)
+FRHIDescriptorHandle FMetalBindlessDescriptorManager::ReserveDescriptor(ERHIDescriptorType DescriptorType)
 {
-	switch (InType)
+	if (StandardResources.HandlesAllocation(DescriptorType))
 	{
-	case ERHIDescriptorHeapType::Standard:
-		return StandardResources.ReserveDescriptor();
-	case ERHIDescriptorHeapType::Sampler:
-		return SamplerResources.ReserveDescriptor();
-	default:
-		checkNoEntry();
-	};
+		return StandardResources.ReserveDescriptor(DescriptorType);
+	}
+
+	if (SamplerResources.HandlesAllocation(DescriptorType))
+	{
+		return SamplerResources.ReserveDescriptor(DescriptorType);
+	}
 
 	return FRHIDescriptorHandle();
 }
@@ -153,17 +152,20 @@ FRHIDescriptorHandle FMetalBindlessDescriptorManager::ReserveDescriptor(ERHIDesc
 void FMetalBindlessDescriptorManager::FreeDescriptor(FRHIDescriptorHandle DescriptorHandle)
 {
 	check(DescriptorHandle.IsValid());
-	switch (DescriptorHandle.GetType())
+
+	const ERHIDescriptorType DescriptorType = DescriptorHandle.GetType();
+
+	if (StandardResources.HandlesAllocation(DescriptorType))
 	{
-	case ERHIDescriptorHeapType::Standard:
-		StandardResources.FreeDescriptor(DescriptorHandle);
-		break;
-	case ERHIDescriptorHeapType::Sampler:
-		SamplerResources.FreeDescriptor(DescriptorHandle);
-		break;
-	default:
-		checkNoEntry();
-	};
+		return StandardResources.FreeDescriptor(DescriptorHandle);
+	}
+
+	if (SamplerResources.HandlesAllocation(DescriptorType))
+	{
+		return SamplerResources.FreeDescriptor(DescriptorHandle);
+	}
+
+	checkNoEntry();
 }
 
 void FMetalDescriptorHeap::BindSampler(FRHIDescriptorHandle DescriptorHandle, MTL::SamplerState* Sampler)
@@ -306,7 +308,7 @@ void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCompute(FMetalRHIComm
 		return;
 	}
 
-	FMetalDescriptorHeap* Heap = new FMetalDescriptorHeap(Device, ERHIDescriptorHeapType::Standard);
+	FMetalDescriptorHeap* Heap = new FMetalDescriptorHeap(Device, ERHIDescriptorTypeMask::Standard);
 	
 	TRHICommandList_RecursiveHazardous<FMetalRHICommandContext> RHICmdList(Context);
 	Heap->Init(RHICmdList, 256);
@@ -324,13 +326,13 @@ void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCompute(FMetalRHIComm
 	FMemory::Memcpy(DescriptorIndiciesBuffer->Contents(), ComputeDescriptorIndicesCopy.GetResourceData(), ComputeDescriptorIndicesCopy.GetResourceDataSize());
 	
 	// Create descriptor handles and bind buffers to descriptor heap
-	FRHIDescriptorHandle DescriptorEntriesHandle = Heap->ReserveDescriptor();
+	FRHIDescriptorHandle DescriptorEntriesHandle = Heap->ReserveDescriptor(ERHIDescriptorType::BufferSRV);
 	Heap->BindBufferImmediate(DescriptorEntriesHandle, DescriptorEntriesBuffer);
 	
-	FRHIDescriptorHandle DescriptorIndicesHandle = Heap->ReserveDescriptor();
+	FRHIDescriptorHandle DescriptorIndicesHandle = Heap->ReserveDescriptor(ERHIDescriptorType::BufferSRV);
 	Heap->BindBufferImmediate(DescriptorIndicesHandle, DescriptorIndiciesBuffer);
 	
-	FRHIDescriptorHandle DestBufferHandle = Heap->ReserveDescriptor();
+	FRHIDescriptorHandle DestBufferHandle = Heap->ReserveDescriptor(ERHIDescriptorType::BufferUAV);
 	
 	FMetalRHIBuffer* DestBuffer = (FMetalRHIBuffer*)StandardResources.ResourceHeap.GetReference();
 	Heap->BindBufferImmediate(DestBufferHandle, DestBuffer->GetCurrentBuffer());

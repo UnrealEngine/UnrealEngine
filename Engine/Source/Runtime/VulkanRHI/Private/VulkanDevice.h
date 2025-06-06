@@ -219,10 +219,8 @@ namespace VulkanRHI
 		{
 			if (DescriptorHandle.IsValid())
 			{
-				const uint64 Type = (uint64)DescriptorHandle.GetRawType();
-				const uint64 Index = (uint64)DescriptorHandle.GetIndex();
-				const uint64 AsUInt64 = (Type << 32) | Index;
-				EnqueueResource(EType::BindlessHandle, AsUInt64);
+				static_assert(sizeof(FRHIDescriptorHandle) <= sizeof(uint64), "FRHIDescriptorHandle is too large");
+				EnqueueResource(EType::BindlessHandle, *reinterpret_cast<uint64*>(&DescriptorHandle));
 			}
 		}
 

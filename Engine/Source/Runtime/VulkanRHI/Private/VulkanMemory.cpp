@@ -4884,10 +4884,7 @@ namespace VulkanRHI
 			case EType::BindlessHandle:
 			{
 				check(Device->SupportsBindless());
-				uint32 BindlessType = (uint32)(Entry.Handle >> 32);
-				check(BindlessType < MAX_uint8);
-				uint32 BindlessIndex = (uint32)(Entry.Handle & 0xFFFFFFFF);
-				FRHIDescriptorHandle DescriptorHandle((uint8)BindlessType, BindlessIndex);
+				const FRHIDescriptorHandle& DescriptorHandle = reinterpret_cast<const FRHIDescriptorHandle&>(Entry.Handle);
 				Device->GetBindlessDescriptorManager()->Unregister(DescriptorHandle);
 				break;
 			}

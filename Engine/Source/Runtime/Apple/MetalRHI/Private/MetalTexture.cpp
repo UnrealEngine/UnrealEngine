@@ -756,7 +756,7 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 		check(BindlessDescriptorManager);
 
-		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorHeapType::Standard);
+		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::TextureSRV);
 	}
 #endif
 }
@@ -781,7 +781,7 @@ FMetalExternalSurface::FMetalExternalSurface(FMetalDevice& MetalDevice, MTLTextu
 		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 		check(BindlessDescriptorManager);
 
-		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorHeapType::Standard);
+		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::TextureSRV);
 	}
 #endif
 }
@@ -1304,7 +1304,7 @@ MTLTexturePtr FMetalSurface::GetDrawableTexture()
 			FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 			check(BindlessDescriptorManager);
 			
-			BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorHeapType::Standard);
+			BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::TextureSRV);
 
 			BindlessDescriptorManager->BindTexture(nullptr, BindlessHandle, Texture.get(), EDescriptorUpdateType_Immediate);
 		}

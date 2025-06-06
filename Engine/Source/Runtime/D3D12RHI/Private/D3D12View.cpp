@@ -220,7 +220,7 @@ inline bool ViewTypeSupportsBindless(ED3D12ViewType InViewType)
 }
 #endif
 
-FD3D12View::FD3D12View(FD3D12Device* InDevice, ED3D12ViewType InViewType, ERHIDescriptorHeapType InHeapType, FD3D12View* FirstLinkedObject)
+FD3D12View::FD3D12View(FD3D12Device* InDevice, ERHIDescriptorType InDescriptorType, ERHIDescriptorHeapType InHeapType, FD3D12View* FirstLinkedObject)
 	: FD3D12DeviceChild(InDevice)
 	, OfflineCpuHandle(InDevice->GetOfflineDescriptorManager(InHeapType).AllocateHeapSlot())
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -229,10 +229,10 @@ FD3D12View::FD3D12View(FD3D12Device* InDevice, ED3D12ViewType InViewType, ERHIDe
 	, HeapType(InHeapType)
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if (ViewTypeSupportsBindless(InViewType))
+	if (InDescriptorType != ERHIDescriptorType::Invalid)
 	{
 		// Bindless handle is shared across linked objects, so pull the handle from the first object if available, or allocate if we are the first
-		BindlessHandle = FirstLinkedObject ? FirstLinkedObject->BindlessHandle : InDevice->GetBindlessDescriptorAllocator().AllocateResourceHandle();
+		BindlessHandle = FirstLinkedObject ? FirstLinkedObject->BindlessHandle : InDevice->GetBindlessDescriptorAllocator().AllocateDescriptor(InDescriptorType);
 	}
 #endif
 }
@@ -276,7 +276,6 @@ void FD3D12View::UpdateBindlessSlot(FD3D12ContextArray const& Contexts)
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (BindlessHandle.IsValid())
 	{
-		check(BindlessHandle.GetType() == ERHIDescriptorHeapType::Standard);
 		GetParentDevice()->GetBindlessDescriptorManager().UpdateDescriptor(Contexts, BindlessHandle, this);
 	}
 #endif
@@ -339,7 +338,7 @@ void FD3D12View::UpdateView(FD3D12ContextArray const& Contexts, const FResourceI
 // -----------------------------------------------------------------------------------------------------
 
 FD3D12ConstantBufferView::FD3D12ConstantBufferView(FD3D12Device* InDevice, FD3D12ConstantBufferView* FirstLinkedObject)
-	: TD3D12View(InDevice, ED3D12ViewType::ConstantBuffer, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
+	: TD3D12View(InDevice, ERHIDescriptorType::CBV, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
 {
 }
 
@@ -376,7 +375,7 @@ void FD3D12ConstantBufferView::UpdateDescriptor()
 // -----------------------------------------------------------------------------------------------------
 
 FD3D12RenderTargetView::FD3D12RenderTargetView(FD3D12Device* InDevice, FD3D12RenderTargetView* FirstLinkedObject)
-	: TD3D12View(InDevice, ED3D12ViewType::RenderTarget, ERHIDescriptorHeapType::RenderTarget, FirstLinkedObject)
+	: TD3D12View(InDevice, ERHIDescriptorType::Invalid, ERHIDescriptorHeapType::RenderTarget, FirstLinkedObject)
 {
 }
 
@@ -400,7 +399,7 @@ void FD3D12RenderTargetView::UpdateDescriptor()
 // -----------------------------------------------------------------------------------------------------
 
 FD3D12DepthStencilView::FD3D12DepthStencilView(FD3D12Device* InDevice, FD3D12DepthStencilView* FirstLinkedObject)
-	: TD3D12View(InDevice, ED3D12ViewType::DepthStencil, ERHIDescriptorHeapType::DepthStencil, FirstLinkedObject)
+	: TD3D12View(InDevice, ERHIDescriptorType::Invalid, ERHIDescriptorHeapType::DepthStencil, FirstLinkedObject)
 {
 }
 

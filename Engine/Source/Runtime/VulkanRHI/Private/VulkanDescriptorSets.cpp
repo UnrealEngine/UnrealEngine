@@ -125,6 +125,43 @@ static constexpr uint8 GetIndexForDescriptorType(VkDescriptorType DescriptorType
 	return VulkanBindless::MaxNumSets;
 }
 
+static constexpr uint8 GetIndexForDescriptorType(ERHIDescriptorType DescriptorType)
+{
+	switch (DescriptorType)
+	{
+	case ERHIDescriptorType::Sampler:               return VulkanBindless::BindlessSamplerSet;
+	case ERHIDescriptorType::TextureSRV:            return VulkanBindless::BindlessSampledImageSet;
+	case ERHIDescriptorType::TextureUAV:            return VulkanBindless::BindlessStorageImageSet;
+	case ERHIDescriptorType::TypedBufferSRV:        return VulkanBindless::BindlessUniformTexelBufferSet;
+	case ERHIDescriptorType::TypedBufferUAV:        return VulkanBindless::BindlessStorageTexelBufferSet;
+	case ERHIDescriptorType::BufferUAV:             return VulkanBindless::BindlessStorageBufferSet;
+	case ERHIDescriptorType::BufferSRV:             return VulkanBindless::BindlessUniformBufferSet;
+	case ERHIDescriptorType::AccelerationStructure: return VulkanBindless::BindlessAccelerationStructureSet;
+	default: checkNoEntry();
+	}
+
+	return VulkanBindless::MaxNumSets;
+}
+
+
+static constexpr ERHIDescriptorType GetUEDescriptorTypeFromVkDescriptorType(VkDescriptorType DescriptorType)
+{
+	switch (DescriptorType)
+	{
+	case VK_DESCRIPTOR_TYPE_SAMPLER:                    return ERHIDescriptorType::Sampler;
+	case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:              return ERHIDescriptorType::TextureSRV;
+	case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:              return ERHIDescriptorType::TextureUAV;
+	case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:       return ERHIDescriptorType::TypedBufferSRV;
+	case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:       return ERHIDescriptorType::TypedBufferUAV;
+	case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:             return ERHIDescriptorType::BufferUAV;
+	case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:             return ERHIDescriptorType::BufferSRV;
+	case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: return ERHIDescriptorType::AccelerationStructure;
+	default: checkNoEntry();
+	}
+
+	return ERHIDescriptorType::Invalid;
+}
+
 
 extern TAutoConsoleVariable<int32> GCVarRobustBufferAccess;
 static inline uint32 GetDescriptorTypeSize(FVulkanDevice& Device, VkDescriptorType DescriptorType)
@@ -675,9 +712,11 @@ FRHIDescriptorHandle FVulkanBindlessDescriptorManager::ReserveDescriptor(VkDescr
 	if (bIsSupported)
 	{
 		const uint8 SetIndex = GetIndexForDescriptorType(DescriptorType);
+		const ERHIDescriptorType RHIType = GetUEDescriptorTypeFromVkDescriptorType(DescriptorType);
+
 		BindlessSetState& State = BindlessSetStates[SetIndex];
 		const uint32 ResourceIndex = GetFreeResourceIndex(State);
-		return FRHIDescriptorHandle(SetIndex, ResourceIndex);
+		return FRHIDescriptorHandle(RHIType, ResourceIndex);
 	}
 	return FRHIDescriptorHandle();
 }
@@ -686,8 +725,8 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(FRHIDescriptorHandle Des
 {
 	checkf(DescriptorHandle.IsValid(), TEXT("Attemping to update invalid descriptor handle!"));
 
-	const uint8 SetIndex = DescriptorHandle.GetRawType();
-	check(SetIndex == GetIndexForDescriptorType(DescriptorType));
+	const uint8 SetIndex = GetIndexForDescriptorType(DescriptorHandle.GetType());
+
 	BindlessSetState& State = BindlessSetStates[SetIndex];
 	const uint32 ByteOffset = DescriptorHandle.GetIndex() * State.DescriptorSize;
 	checkSlow(State.DescriptorTypes.Contains(DescriptorType));
@@ -879,7 +918,7 @@ void FVulkanBindlessDescriptorManager::Unregister(FRHIDescriptorHandle Descripto
 	{
 		checkf(bIsSupported, TEXT("Unregistering a valid handle but bindless is not supported!"));
 
-		const uint8 SetIndex = DescriptorHandle.GetRawType();
+		const uint8 SetIndex = GetIndexForDescriptorType(DescriptorHandle.GetType());
 		BindlessSetState& State = BindlessSetStates[SetIndex];
 
 		FScopeLock ScopeLock(&State.FreeListCS);

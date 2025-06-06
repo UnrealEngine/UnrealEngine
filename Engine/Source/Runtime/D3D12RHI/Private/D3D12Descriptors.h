@@ -28,6 +28,38 @@ inline D3D12_DESCRIPTOR_HEAP_TYPE Translate(ERHIDescriptorHeapType InHeapType)
 	}
 }
 
+inline D3D12_DESCRIPTOR_HEAP_TYPE Translate(ERHIDescriptorType InDescriptorType)
+{
+	const ERHIDescriptorTypeMask TypeMask = RHIDescriptorTypeMaskFromType(InDescriptorType);
+	if (EnumHasAnyFlags(TypeMask, ERHIDescriptorTypeMask::CBV | ERHIDescriptorTypeMask::SRV | ERHIDescriptorTypeMask::UAV))
+	{
+		return D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+	}
+
+	if (EnumHasAnyFlags(TypeMask, ERHIDescriptorTypeMask::Sampler))
+	{
+		return FD3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
+	}
+
+	checkNoEntry();
+	return D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+}
+
+inline ERHIDescriptorTypeMask D3D12DescriptorTypeMaskFromHeapType(ERHIDescriptorHeapType InHeapType)
+{
+	if (InHeapType == ERHIDescriptorHeapType::Standard)
+	{
+		return ERHIDescriptorTypeMask::CBV | ERHIDescriptorTypeMask::SRV | ERHIDescriptorTypeMask::UAV;
+	}
+
+	if (InHeapType == ERHIDescriptorHeapType::Sampler)
+	{
+		return ERHIDescriptorTypeMask::Sampler;
+	}
+
+	return ERHIDescriptorTypeMask::None;
+}
+
 enum class ED3D12DescriptorHeapFlags : uint8
 {
 	None       = 0,
@@ -72,22 +104,27 @@ public:
 
 	~FD3D12DescriptorHeap();
 
-	inline ID3D12DescriptorHeap*       GetHeap()  const { return Heap; }
-	inline ERHIDescriptorHeapType      GetType()  const { return Type; }
-	inline ED3D12DescriptorHeapFlags   GetFlags() const { return Flags; }
+	ID3D12DescriptorHeap*       GetHeap()  const { return Heap; }
+	ERHIDescriptorHeapType      GetType()  const { return Type; }
+	ED3D12DescriptorHeapFlags   GetFlags() const { return Flags; }
 
-	inline uint32 GetOffset()         const { return Offset; }
-	inline uint32 GetNumDescriptors() const { return NumDescriptors; }
-	inline uint32 GetDescriptorSize() const { return DescriptorSize; }
-	inline bool   IsGlobal()          const { return bIsGlobal; }
-	inline bool   IsSuballocation()   const { return bIsSuballocation; }
+	ERHIDescriptorTypeMask GetDescriptorTypeMask() const
+	{
+		return D3D12DescriptorTypeMaskFromHeapType(GetType());
+	}
 
-	inline uint32 GetMemorySize() const { return DescriptorSize * NumDescriptors; }
+	uint32 GetOffset()         const { return Offset; }
+	uint32 GetNumDescriptors() const { return NumDescriptors; }
+	uint32 GetDescriptorSize() const { return DescriptorSize; }
+	bool   IsGlobal()          const { return bIsGlobal; }
+	bool   IsSuballocation()   const { return bIsSuballocation; }
 
-	inline D3D12_CPU_DESCRIPTOR_HANDLE GetCPUSlotHandle(uint32 Slot) const { return CD3DX12_CPU_DESCRIPTOR_HANDLE(CpuBase, Slot, DescriptorSize); }
-	inline D3D12_GPU_DESCRIPTOR_HANDLE GetGPUSlotHandle(uint32 Slot) const { return CD3DX12_GPU_DESCRIPTOR_HANDLE(GpuBase, Slot, DescriptorSize); }
+	uint32 GetMemorySize() const { return DescriptorSize * NumDescriptors; }
 
-	inline bool CanBePooled() const { return EnumHasAnyFlags(GetFlags(), ED3D12DescriptorHeapFlags::Poolable); }
+	D3D12_CPU_DESCRIPTOR_HANDLE GetCPUSlotHandle(uint32 Slot) const { return CD3DX12_CPU_DESCRIPTOR_HANDLE(CpuBase, Slot, DescriptorSize); }
+	D3D12_GPU_DESCRIPTOR_HANDLE GetGPUSlotHandle(uint32 Slot) const { return CD3DX12_GPU_DESCRIPTOR_HANDLE(GpuBase, Slot, DescriptorSize); }
+
+	bool CanBePooled() const { return EnumHasAnyFlags(GetFlags(), ED3D12DescriptorHeapFlags::Poolable); }
 
 private:
 	TRefCountPtr<ID3D12DescriptorHeap> Heap;
@@ -126,10 +163,16 @@ public:
 	inline       FD3D12DescriptorHeap* GetHeap()       { return Heap.GetReference(); }
 	inline const FD3D12DescriptorHeap* GetHeap() const { return Heap.GetReference(); }
 
-	inline bool HandlesAllocationWithFlags(ERHIDescriptorHeapType InHeapType, ED3D12DescriptorHeapFlags InHeapFlags) const
+	bool HandlesHeapAllocationsWithFlags(ERHIDescriptorHeapType InHeapType, ED3D12DescriptorHeapFlags InHeapFlags) const
 	{
-		return HandlesAllocation(InHeapType) && Heap->GetFlags() == InHeapFlags;
+		return HandlesAllocations(D3D12DescriptorTypeMaskFromHeapType(InHeapType)) && Heap->GetFlags() == InHeapFlags;
 	}
+
+	bool HandlesAllocationWithFlags(ERHIDescriptorType InDescriptorType, ED3D12DescriptorHeapFlags InHeapFlags) const
+	{
+		return HandlesAllocation(InDescriptorType) && Heap->GetFlags() == InHeapFlags;
+	}
+
 
 	inline bool IsHeapAChild(const FD3D12DescriptorHeap* InHeap)
 	{

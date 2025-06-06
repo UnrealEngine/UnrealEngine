@@ -80,7 +80,7 @@ void FD3D12BindlessSamplerManager::CleanupResources()
 
 void FD3D12BindlessSamplerManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12SamplerState* SamplerState)
 {
-	check(DstHandle.GetType() == ERHIDescriptorHeapType::Sampler);
+	check(DstHandle.GetType() == ERHIDescriptorType::Sampler);
 
 	UE::D3D12Descriptors::CopyDescriptor(GetParentDevice(), GpuHeap, DstHandle, SamplerState->OfflineDescriptor);
 }
@@ -138,7 +138,7 @@ void FD3D12BindlessDescriptorAllocator::Init()
 		NumResourceDescriptors += GBindlessOnlineDescriptorHeapBlockSize;
 #endif
 
-		ResourceAllocator = new FRHIHeapDescriptorAllocator(ERHIDescriptorHeapType::Standard, NumResourceDescriptors, ResourceStats);
+		ResourceAllocator = new FRHIHeapDescriptorAllocator(D3D12DescriptorTypeMaskFromHeapType(ERHIDescriptorHeapType::Standard), NumResourceDescriptors, ResourceStats);
 
 		const TStatId SamplerStats[] =
 		{
@@ -156,33 +156,25 @@ void FD3D12BindlessDescriptorAllocator::Init()
 			NumSamplerDescriptors = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
 		}
 
-		SamplerAllocator = new FRHIHeapDescriptorAllocator(ERHIDescriptorHeapType::Sampler, NumSamplerDescriptors, SamplerStats);
+		SamplerAllocator = new FRHIHeapDescriptorAllocator(D3D12DescriptorTypeMaskFromHeapType(ERHIDescriptorHeapType::Sampler), NumSamplerDescriptors, SamplerStats);
 	}
 }
 
-FRHIDescriptorHandle FD3D12BindlessDescriptorAllocator::AllocateSamplerHandle()
+FRHIDescriptorHandle FD3D12BindlessDescriptorAllocator::AllocateDescriptor(ERHIDescriptorType DescriptorType)
 {
-	FRHIDescriptorHandle Result = SamplerAllocator->Allocate();
-	check(Result.IsValid());
-	return Result;
-}
-
-void FD3D12BindlessDescriptorAllocator::FreeSamplerHandle(FRHIDescriptorHandle InHandle)
-{
-	if (InHandle.IsValid())
+	if (DescriptorType == ERHIDescriptorType::Sampler)
 	{
-		SamplerAllocator->Free(InHandle);
+		FRHIDescriptorHandle Result = SamplerAllocator->Allocate(DescriptorType);
+		check(Result.IsValid());
+		return Result;
 	}
-}
 
-FRHIDescriptorHandle FD3D12BindlessDescriptorAllocator::AllocateResourceHandle()
-{
 	if (!AreResourcesBindless())
 	{
 		return FRHIDescriptorHandle();
 	}
 
-	FRHIDescriptorHandle Result = ResourceAllocator->Allocate();
+	FRHIDescriptorHandle Result = ResourceAllocator->Allocate(DescriptorType);
 
 #if D3D12RHI_BINDLESS_RESOURCE_MANAGER_SUPPORTS_RESIZING
 	if (!Result.IsValid())
@@ -200,7 +192,7 @@ FRHIDescriptorHandle FD3D12BindlessDescriptorAllocator::AllocateResourceHandle()
 			UE_LOG(LogD3D12RHI, Fatal, TEXT("Hit D3D12 device limits on descriptors when attempting to allocate a larger descriptor heap."));
 		}
 
-		Result = ResourceAllocator->ResizeGrowAndAllocate(NewNumDescriptors, ResourceAllocator->GetType());
+		Result = ResourceAllocator->ResizeGrowAndAllocate(NewNumDescriptors, DescriptorType);
 
 		// Grow the CPU heaps for all devices
 		for (FD3D12Device* ParentDevice : GetParentAdapter()->GetDevices())
@@ -217,11 +209,23 @@ FRHIDescriptorHandle FD3D12BindlessDescriptorAllocator::AllocateResourceHandle()
 	return Result;
 }
 
-void FD3D12BindlessDescriptorAllocator::FreeResourceHandle(FRHIDescriptorHandle InHandle)
+void FD3D12BindlessDescriptorAllocator::FreeDescriptor(FRHIDescriptorHandle Handle)
 {
-	if (InHandle.IsValid())
+	if (Handle.IsValid())
 	{
-		ResourceAllocator->Free(InHandle);
+		if (SamplerAllocator && SamplerAllocator->HandlesAllocation(Handle.GetType()))
+		{
+			SamplerAllocator->Free(Handle);
+		}
+		else if (ResourceAllocator && ResourceAllocator->HandlesAllocation(Handle.GetType()))
+		{
+			ResourceAllocator->Free(Handle);
+		}
+		else
+		{
+			// bad configuration?
+			checkNoEntry();
+		}
 	}
 }
 
@@ -760,20 +764,7 @@ void FD3D12BindlessDescriptorManager::Recycle(FD3D12DescriptorHeap* DescriptorHe
 
 void FD3D12BindlessDescriptorManager::ImmediateFree(FRHIDescriptorHandle InHandle)
 {
-	if (InHandle.GetType() == ERHIDescriptorHeapType::Standard && ResourceManager)
-	{
-		Allocator.FreeResourceHandle(InHandle);
-		return;
-	}
-
-	if (InHandle.GetType() == ERHIDescriptorHeapType::Sampler && SamplerManager)
-	{
-		Allocator.FreeSamplerHandle(InHandle);
-		return;
-	}
-
-	// Bad configuration?
-	checkNoEntry();
+	Allocator.FreeDescriptor(InHandle);
 }
 
 void FD3D12BindlessDescriptorManager::DeferredFreeFromDestructor(FRHIDescriptorHandle InHandle)
@@ -798,7 +789,7 @@ void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle 
 
 void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12View* View)
 {
-	if (DstHandle.GetType() == ERHIDescriptorHeapType::Standard && ResourceManager)
+	if (ResourceManager && ResourceManager->HandlesAllocation(DstHandle.GetType()))
 	{
 		ResourceManager->InitializeDescriptor(DstHandle, View);
 		return;

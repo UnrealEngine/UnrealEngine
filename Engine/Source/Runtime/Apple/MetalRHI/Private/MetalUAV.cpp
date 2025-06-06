@@ -90,7 +90,7 @@ FMetalShaderResourceView::FMetalShaderResourceView(FMetalDevice& InDevice, FRHIC
 
 	if(IsMetalBindlessEnabled())
 	{
-		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorHeapType::Standard);
+		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::TextureSRV);
 	}
 	
 	SurfaceOverride = nullptr;
@@ -388,7 +388,7 @@ FMetalUnorderedAccessView::FMetalUnorderedAccessView(FMetalDevice& InDevice, FRH
 
 	if(IsMetalBindlessEnabled())
 	{
-		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorHeapType::Standard);
+		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::TextureUAV);
 	}
 #endif
 

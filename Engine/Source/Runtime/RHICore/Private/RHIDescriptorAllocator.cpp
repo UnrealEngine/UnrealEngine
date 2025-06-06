@@ -33,7 +33,7 @@ void FRHIDescriptorAllocator::Shutdown()
 	Capacity = 0;
 }
 
-FRHIDescriptorHandle FRHIDescriptorAllocator::ResizeGrowAndAllocate(uint32 InNewNumDescriptors, ERHIDescriptorHeapType InType)
+FRHIDescriptorHandle FRHIDescriptorAllocator::ResizeGrowAndAllocate(uint32 InNewNumDescriptors, ERHIDescriptorType InType)
 {
 	check(Capacity < InNewNumDescriptors);
 	
@@ -65,7 +65,7 @@ FRHIDescriptorHandle FRHIDescriptorAllocator::ResizeGrowAndAllocate(uint32 InNew
 	return FRHIDescriptorHandle(InType, Index);
 }
 
-FRHIDescriptorHandle FRHIDescriptorAllocator::Allocate(ERHIDescriptorHeapType InType)
+FRHIDescriptorHandle FRHIDescriptorAllocator::Allocate(ERHIDescriptorType InType)
 {
 	uint32 Index{};
 	if (Allocate(1, Index))
@@ -267,22 +267,22 @@ bool FRHIDescriptorAllocator::GetAllocatedRange(FRHIDescriptorAllocatorRange& Ou
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FRHIHeapDescriptorAllocator
 
-FRHIHeapDescriptorAllocator::FRHIHeapDescriptorAllocator(ERHIDescriptorHeapType InType, uint32 InDescriptorCount, TConstArrayView<TStatId> InStats)
+FRHIHeapDescriptorAllocator::FRHIHeapDescriptorAllocator(ERHIDescriptorTypeMask InTypeMask, uint32 InDescriptorCount, TConstArrayView<TStatId> InStats)
 	: FRHIDescriptorAllocator(InDescriptorCount, InStats)
-	, Type(InType)
+	, TypeMask(InTypeMask)
 {
 }
 
-FRHIDescriptorHandle FRHIHeapDescriptorAllocator::Allocate()
+FRHIDescriptorHandle FRHIHeapDescriptorAllocator::Allocate(ERHIDescriptorType InType)
 {
-	return FRHIDescriptorAllocator::Allocate(Type);
+	return FRHIDescriptorAllocator::Allocate(InType);
 }
 
 void FRHIHeapDescriptorAllocator::Free(FRHIDescriptorHandle InHandle)
 {
 	if (InHandle.IsValid())
 	{
-		check(InHandle.GetType() == Type);
+		check(HandlesAllocation(InHandle.GetType()));
 		FRHIDescriptorAllocator::Free(InHandle);
 	}
 }
@@ -300,15 +300,15 @@ void FRHIHeapDescriptorAllocator::Free(uint32 Slot, uint32 NumDescriptors)
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FRHIOffsetHeapDescriptorAllocator
 
-FRHIOffsetHeapDescriptorAllocator::FRHIOffsetHeapDescriptorAllocator(ERHIDescriptorHeapType InType, uint32 InDescriptorCount, uint32 InHeapOffset, TConstArrayView<TStatId> InStats)
+FRHIOffsetHeapDescriptorAllocator::FRHIOffsetHeapDescriptorAllocator(ERHIDescriptorTypeMask InType, uint32 InDescriptorCount, uint32 InHeapOffset, TConstArrayView<TStatId> InStats)
 	: FRHIHeapDescriptorAllocator(InType, InDescriptorCount, InStats)
 	, HeapOffset(InHeapOffset)
 {
 }
 
-FRHIDescriptorHandle FRHIOffsetHeapDescriptorAllocator::Allocate()
+FRHIDescriptorHandle FRHIOffsetHeapDescriptorAllocator::Allocate(ERHIDescriptorType InType)
 {
-	const FRHIDescriptorHandle AlocatorHandle = FRHIHeapDescriptorAllocator::Allocate();
+	const FRHIDescriptorHandle AlocatorHandle = FRHIHeapDescriptorAllocator::Allocate(InType);
 	if (AlocatorHandle.IsValid())
 	{
 		return FRHIDescriptorHandle(AlocatorHandle.GetType(), AlocatorHandle.GetIndex() + HeapOffset);

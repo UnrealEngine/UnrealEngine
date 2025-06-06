@@ -41,11 +41,9 @@ public:
 	bool AreSamplersBindless() const { return SamplerAllocator != nullptr; }
 
 	// Bindless descriptor allocators are stored in the adapter, so descriptor handles can be allocated once and shared for multi-GPU objects
-	FRHIDescriptorHandle AllocateSamplerHandle();
-	FRHIDescriptorHandle AllocateResourceHandle();
+	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType);
 
-	void FreeSamplerHandle(FRHIDescriptorHandle Handle);
-	void FreeResourceHandle(FRHIDescriptorHandle Handle);
+	void FreeDescriptor(FRHIDescriptorHandle Handle);
 
 	FCriticalSection& GetResourceHeapsCS() { return ResourceHeapsCS; }
 
@@ -87,6 +85,16 @@ public:
 
 	FD3D12DescriptorHeap* GetHeap() const { return GpuHeap.GetReference(); }
 	ERHIBindlessConfiguration GetConfiguration() const { return Configuration; }
+
+	constexpr ERHIDescriptorTypeMask GetTypeMask() const
+	{
+		return ERHIDescriptorTypeMask::Sampler;
+	}
+
+	constexpr bool HandlesAllocation(ERHIDescriptorType InType) const
+	{
+		return EnumHasAnyFlags(GetTypeMask(), RHIDescriptorTypeMaskFromType(InType));
+	}
 
 private:
 	FD3D12DescriptorHeapPtr      GpuHeap;
@@ -187,6 +195,16 @@ public:
 
 	// Called from FD3D12Adapter::AllocateBindlessResourceHandle
 	void GrowCPUHeap(uint32 OriginalNumDescriptors, uint32 NewNumDescriptors);
+
+	constexpr ERHIDescriptorTypeMask GetTypeMask() const
+	{
+		return ERHIDescriptorTypeMask::CBV | ERHIDescriptorTypeMask::SRV | ERHIDescriptorTypeMask::UAV;
+	}
+
+	constexpr bool HandlesAllocation(ERHIDescriptorType InType) const
+	{
+		return EnumHasAnyFlags(GetTypeMask(), RHIDescriptorTypeMaskFromType(InType));
+	}
 
 private:
 	void CopyCpuHeap(FD3D12DescriptorHeap* DestinationHeap);

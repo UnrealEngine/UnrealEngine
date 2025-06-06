@@ -192,7 +192,7 @@ FD3D12DescriptorHeap::~FD3D12DescriptorHeap()
 
 FD3D12DescriptorManager::FD3D12DescriptorManager(FD3D12Device* Device, FD3D12DescriptorHeap* InHeap, TConstArrayView<TStatId> InStats)
 	: FD3D12DeviceChild(Device)
-	, FRHIHeapDescriptorAllocator(InHeap->GetType(), InHeap->GetNumDescriptors(), InStats)
+	, FRHIHeapDescriptorAllocator(InHeap->GetDescriptorTypeMask(), InHeap->GetNumDescriptors(), InStats)
 	, Heap(InHeap)
 {
 }
@@ -565,7 +565,7 @@ FD3D12DescriptorHeap* FD3D12DescriptorHeapManager::AllocateHeap(const TCHAR* InD
 {
 	for (FD3D12DescriptorManager& GlobalHeap : GlobalHeaps)
 	{
-		if (GlobalHeap.HandlesAllocationWithFlags(InHeapType, InHeapFlags))
+		if (GlobalHeap.HandlesHeapAllocationsWithFlags(InHeapType, InHeapFlags))
 		{
 			uint32 Offset = 0;
 			if (GlobalHeap.Allocate(InNumDescriptors, Offset))

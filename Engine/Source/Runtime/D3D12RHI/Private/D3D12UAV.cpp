@@ -3,14 +3,8 @@
 #include "D3D12RHIPrivate.h"
 #include "ClearReplacementShaders.h"
 
-// -----------------------------------------------------------------------------------------------------
-//
-//                                      FD3D12UnorderedAccessView                                       
-//
-// -----------------------------------------------------------------------------------------------------
-
-FD3D12UnorderedAccessView::FD3D12UnorderedAccessView(FD3D12Device* InDevice, FD3D12UnorderedAccessView* FirstLinkedObject)
-	: TD3D12View(InDevice, ED3D12ViewType::UnorderedAccess, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
+FD3D12UnorderedAccessView::FD3D12UnorderedAccessView(FD3D12Device* InDevice, FD3D12UnorderedAccessView* FirstLinkedObject, ERHIDescriptorType InDescriptorType)
+	: TD3D12View(InDevice, InDescriptorType, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
 {
 }
 
@@ -256,10 +250,9 @@ void FD3D12UnorderedAccessView_RHI::UpdateView(FD3D12ContextArray const& Context
 
 FD3D12UnorderedAccessView_RHI::FD3D12UnorderedAccessView_RHI(FD3D12Device* InDevice, FRHIViewableResource* InResource, FRHIViewDesc const& InViewDesc, FD3D12UnorderedAccessView_RHI* FirstLinkedObject)
 	: FRHIUnorderedAccessView(InResource, InViewDesc)
-	, FD3D12UnorderedAccessView(InDevice, FirstLinkedObject)
-{}
-
-
+	, FD3D12UnorderedAccessView(InDevice, FirstLinkedObject, RHIDescriptorTypeFromViewDesc(InViewDesc))
+{
+}
 
 // -----------------------------------------------------------------------------------------------------
 //
@@ -374,7 +367,8 @@ void FD3D12CommandContext::ClearUAV(TRHICommandList_RecursiveHazardous<FD3D12Com
 				}
 
 				// Scoped view will free the offline CPU handle once we return
-				FD3D12UnorderedAccessView UAV(ParentDevice, nullptr);			// Always single GPU object, so FirstLinkedObject is nullptr
+				// Always single GPU object, so FirstLinkedObject is nullptr
+				FD3D12UnorderedAccessView UAV(ParentDevice, nullptr, ERHIDescriptorType::BufferUAV);
 				UAV.CreateView(UnorderedAccessView->GetResourceLocation(), R32UAVDesc, FD3D12UnorderedAccessView::EFlags::None);
 
 				FD3D12OfflineDescriptor OfflineHandle = UAV.GetOfflineCpuHandle();

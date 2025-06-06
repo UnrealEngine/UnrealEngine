@@ -810,7 +810,7 @@ FD3D12SamplerState::FD3D12SamplerState(FD3D12Device* InParent, const D3D12_SAMPL
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (InParent->GetBindlessDescriptorAllocator().GetConfiguration() != ERHIBindlessConfiguration::Disabled)
 	{
-		BindlessHandle = FirstLinkedObject ? FirstLinkedObject->BindlessHandle : InParent->GetBindlessDescriptorAllocator().AllocateSamplerHandle();
+		BindlessHandle = FirstLinkedObject ? FirstLinkedObject->BindlessHandle : InParent->GetBindlessDescriptorAllocator().AllocateDescriptor(ERHIDescriptorType::Sampler);
 
 		InParent->GetBindlessDescriptorManager().InitializeDescriptor(BindlessHandle, this);
 	}

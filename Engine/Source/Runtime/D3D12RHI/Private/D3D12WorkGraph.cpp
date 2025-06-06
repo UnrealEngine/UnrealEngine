@@ -89,7 +89,8 @@ FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device,
 				const FString NodePathName = FString::Printf(TEXT("%s_%d"), *NodeName, NodeArrayIndex);
 
 				CD3DX12_DXIL_LIBRARY_SUBOBJECT* Lib = StateObjectDesc.CreateSubobject<CD3DX12_DXIL_LIBRARY_SUBOBJECT>();
-				CD3DX12_SHADER_BYTECODE LibCode(NodeShader->Code.GetData(), NodeShader->Code.Num());
+				D3D12_SHADER_BYTECODE LibCode = NodeShader->GetShaderBytecode();
+
 				Lib->SetDXILLibrary(&LibCode);
 				Lib->DefineExport(*NodePathName, *NodeShader->EntryPoint);
 
@@ -933,7 +934,9 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	SRVDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
 
 	TSharedPtr<FD3D12ShaderResourceView> RecordArgBufferSRV;
-	RecordArgBufferSRV = MakeShared<FD3D12ShaderResourceView>(GetParentDevice(), nullptr); // Always single GPU object, so FirstLinkedObject is nullptr
+
+	// Always single GPU object, so FirstLinkedObject is nullptr
+	RecordArgBufferSRV = MakeShared<FD3D12ShaderResourceView>(GetParentDevice(), nullptr, ERHIDescriptorType::BufferSRV);
 	RecordArgBufferSRV->CreateView(RecordArgBufferPtr, SRVDesc, FD3D12ShaderResourceView::EFlags::None);
 
 	uint32 RecordArgBufferBindlessHandle = 0;
@@ -1286,7 +1289,8 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	SRVDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
 
 	TSharedPtr<FD3D12ShaderResourceView> RecordArgBufferSRV;
-	RecordArgBufferSRV = MakeShared<FD3D12ShaderResourceView>(GetParentDevice(), nullptr); // Always single GPU object, so FirstLinkedObject is nullptr
+	// Always single GPU object, so FirstLinkedObject is nullptr
+	RecordArgBufferSRV = MakeShared<FD3D12ShaderResourceView>(GetParentDevice(), nullptr, ERHIDescriptorType::BufferSRV);
 	RecordArgBufferSRV->CreateView(RecordArgBufferPtr, SRVDesc, FD3D12ShaderResourceView::EFlags::None);
 
 	// Gather root arguments for shader bundle entry node.

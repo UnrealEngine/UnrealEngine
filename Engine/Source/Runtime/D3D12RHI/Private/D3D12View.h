@@ -13,6 +13,43 @@ class FD3D12Texture;
 class FD3D12RayTracingScene;
 struct FD3D12ResidencyHandle;
 
+inline ERHIDescriptorType RHIDescriptorTypeFromD3D12ViewDesc(const D3D12_SHADER_RESOURCE_VIEW_DESC& ViewDesc)
+{
+	if (ViewDesc.ViewDimension == D3D12_SRV_DIMENSION_UNKNOWN)
+	{
+		return ERHIDescriptorType::Invalid;
+	}
+
+	if (ViewDesc.ViewDimension == D3D12_SRV_DIMENSION_BUFFER)
+	{
+		return ERHIDescriptorType::BufferSRV;
+	}
+
+#if D3D12_RHI_RAYTRACING
+	if (ViewDesc.ViewDimension == D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE)
+	{
+		return ERHIDescriptorType::AccelerationStructure;
+	}
+#endif
+
+	return ERHIDescriptorType::TextureSRV;
+}
+
+inline ERHIDescriptorType RHIDescriptorTypeFromD3D12ViewDesc(const D3D12_UNORDERED_ACCESS_VIEW_DESC& ViewDesc)
+{
+	if (ViewDesc.ViewDimension == D3D12_UAV_DIMENSION_UNKNOWN)
+	{
+		return ERHIDescriptorType::Invalid;
+	}
+
+	if (ViewDesc.ViewDimension == D3D12_UAV_DIMENSION_BUFFER)
+	{
+		return ERHIDescriptorType::BufferUAV;
+	}
+
+	return ERHIDescriptorType::TextureUAV;
+}
+
 struct FD3D12DefaultViews
 {
 	FD3D12OfflineDescriptor NullSRV;
@@ -231,7 +268,7 @@ public:
 
 protected:
 	FD3D12View() = delete;
-	FD3D12View(FD3D12Device* InDevice, ED3D12ViewType InViewType, ERHIDescriptorHeapType InHeapType, FD3D12View* FirstLinkedObject);
+	FD3D12View(FD3D12Device* InDevice, ERHIDescriptorType InDescriptorType, ERHIDescriptorHeapType InHeapType, FD3D12View* FirstLinkedObject);
 	virtual ~FD3D12View();
 		
 	virtual void UpdateDescriptor() = 0;
@@ -265,8 +302,8 @@ class TD3D12View : public FD3D12View
 protected:
 	TDesc D3DViewDesc;
 
-	TD3D12View(FD3D12Device* InDevice, ED3D12ViewType InViewType, ERHIDescriptorHeapType InHeapType, TD3D12View* FirstLinkedObject)
-		: FD3D12View(InDevice, InViewType, InHeapType, FirstLinkedObject)
+	TD3D12View(FD3D12Device* InDevice, ERHIDescriptorType InDescriptorType, ERHIDescriptorHeapType InHeapType, TD3D12View* FirstLinkedObject)
+		: FD3D12View(InDevice, InDescriptorType, InHeapType, FirstLinkedObject)
 	{}
 
 	void CreateView(FResourceInfo const& InResource, TDesc const& InD3DViewDesc)
@@ -322,8 +359,7 @@ public:
 	};
 	FRIEND_ENUM_CLASS_FLAGS(EFlags)
 
-	FD3D12ShaderResourceView(FD3D12Device* InDevice, FD3D12ShaderResourceView* FirstLinkedObject);
-	FD3D12ShaderResourceView(FD3D12Device* InDevice, FD3D12ShaderResourceView* FirstLinkedObject, FD3D12RayTracingScene* InRayTracingScene);
+	FD3D12ShaderResourceView(FD3D12Device* InDevice, FD3D12ShaderResourceView* FirstLinkedObject, ERHIDescriptorType InDescriptorType, FD3D12RayTracingScene* InRayTracingScene = nullptr);
 	void CreateView(FResourceInfo const& InResource, D3D12_SHADER_RESOURCE_VIEW_DESC const& InD3DViewDesc, EFlags InFlags);
 	void UpdateView(FD3D12ContextArray const& Contexts, const FResourceInfo& InResource, const D3D12_SHADER_RESOURCE_VIEW_DESC& InD3DViewDesc, EFlags InFlags);
 
@@ -360,7 +396,7 @@ public:
 	};
 	FRIEND_ENUM_CLASS_FLAGS(EFlags)
 
-	FD3D12UnorderedAccessView(FD3D12Device* InDevice, FD3D12UnorderedAccessView* FirstLinkedObject);
+	FD3D12UnorderedAccessView(FD3D12Device* InDevice, FD3D12UnorderedAccessView* FirstLinkedObject, ERHIDescriptorType InDescriptorType);
 	void CreateView(FResourceInfo const& InResource, D3D12_UNORDERED_ACCESS_VIEW_DESC const& InD3DViewDesc, EFlags InFlags);
 	void UpdateView(FD3D12ContextArray const& Contexts, const FResourceInfo& InResource, const D3D12_UNORDERED_ACCESS_VIEW_DESC& InD3DViewDesc, EFlags InFlags);
 

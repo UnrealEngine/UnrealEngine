@@ -1331,29 +1331,87 @@ enum class ERHIDescriptorHeapType : uint8
 	Invalid = MAX_uint8
 };
 
+enum class ERHIDescriptorType : uint8
+{
+	BufferSRV,
+	BufferUAV,
+
+	TypedBufferSRV,
+	TypedBufferUAV,
+
+	TextureSRV,
+	TextureUAV,
+
+	CBV,
+	Sampler,
+
+	AccelerationStructure,
+
+	Invalid
+};
+
+enum class ERHIDescriptorTypeMask : uint16
+{
+	None = 0,
+
+	BufferSRV = (1 << static_cast<int32>(ERHIDescriptorType::BufferSRV)),
+	BufferUAV = (1 << static_cast<int32>(ERHIDescriptorType::BufferUAV)),
+
+	TypedBufferSRV = (1 << static_cast<int32>(ERHIDescriptorType::TypedBufferSRV)),
+	TypedBufferUAV = (1 << static_cast<int32>(ERHIDescriptorType::TypedBufferUAV)),
+
+	TextureSRV = (1 << static_cast<int32>(ERHIDescriptorType::TextureSRV)),
+	TextureUAV = (1 << static_cast<int32>(ERHIDescriptorType::TextureUAV)),
+
+	CBV = (1 << static_cast<int32>(ERHIDescriptorType::CBV)),
+	Sampler = (1 << static_cast<int32>(ERHIDescriptorType::Sampler)),
+
+	AccelerationStructure = (1 << static_cast<int32>(ERHIDescriptorType::AccelerationStructure)),
+
+	SRV = (BufferSRV | TypedBufferSRV | TextureSRV),
+	UAV = (BufferUAV | TypedBufferUAV | TextureUAV),
+
+	Standard = (SRV | UAV | CBV | AccelerationStructure),
+};
+ENUM_CLASS_FLAGS(ERHIDescriptorTypeMask);
+
+inline constexpr ERHIDescriptorTypeMask RHIDescriptorTypeMaskFromType(ERHIDescriptorType InType)
+{
+	if (InType == ERHIDescriptorType::Invalid)
+	{
+		return ERHIDescriptorTypeMask::None;
+	}
+	return static_cast<ERHIDescriptorTypeMask>(1 << static_cast<int32>(InType));
+}
+
 struct FRHIDescriptorHandle
 {
 	FRHIDescriptorHandle() = default;
-	FRHIDescriptorHandle(ERHIDescriptorHeapType InType, uint32 InIndex)
-		: Index(InIndex)
-		, Type((uint8)InType)
-	{
-	}
-	FRHIDescriptorHandle(uint8 InType, uint32 InIndex)
+
+	FRHIDescriptorHandle(ERHIDescriptorType InType, uint32 InIndex)
 		: Index(InIndex)
 		, Type(InType)
 	{
 	}
 
-	inline uint32                 GetIndex() const { return Index; }
-	inline ERHIDescriptorHeapType GetType() const { return (ERHIDescriptorHeapType)Type; }
-	inline uint8                  GetRawType() const { return Type; }
+	uint32 GetIndex() const
+	{
+		return Index;
+	}
 
-	inline bool IsValid() const { return Index != MAX_uint32 && Type != (uint8)ERHIDescriptorHeapType::Invalid; }
+	ERHIDescriptorType GetType() const
+	{
+		return Type;
+	}
+
+	bool IsValid() const
+	{
+		return Index != MAX_uint32 && Type != ERHIDescriptorType::Invalid;
+	}
 
 private:
-	uint32    Index{ MAX_uint32 };
-	uint8     Type{ (uint8)ERHIDescriptorHeapType::Invalid };
+	uint32             Index{ MAX_uint32 };
+	ERHIDescriptorType Type{ ERHIDescriptorType::Invalid };
 };
 
 // Configuration levels for Bindless. Each value should include more shaders than the previous.

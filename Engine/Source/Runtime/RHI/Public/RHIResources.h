@@ -3326,6 +3326,30 @@ public:
 	}
 };
 
+inline ERHIDescriptorType RHIDescriptorTypeFromViewType(FRHIViewDesc::EViewType ViewType)
+{
+	switch (ViewType)
+	{
+	default:
+	case FRHIViewDesc::EViewType::BufferSRV:
+		return ERHIDescriptorType::BufferSRV;
+
+	case FRHIViewDesc::EViewType::BufferUAV:
+		return ERHIDescriptorType::BufferUAV;
+
+	case FRHIViewDesc::EViewType::TextureSRV:
+		return ERHIDescriptorType::TextureSRV;
+
+	case FRHIViewDesc::EViewType::TextureUAV:
+		return ERHIDescriptorType::TextureUAV;
+	}
+}
+
+inline ERHIDescriptorType RHIDescriptorTypeFromViewDesc(const FRHIViewDesc& InViewDesc)
+{
+	return RHIDescriptorTypeFromViewType(InViewDesc.Common.ViewType);
+}
+
 //
 // Ray tracing resources
 //

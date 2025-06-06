@@ -3,10 +3,8 @@
 
 #include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
+#include "RHIDefinitions.h"
 #include "Stats/Stats.h"
-
-enum class ERHIDescriptorHeapType : uint8;
-struct FRHIDescriptorHandle;
 
 struct FRHIDescriptorAllocatorRange
 {
@@ -25,9 +23,9 @@ public:
 	RHICORE_API void Init(uint32 InNumDescriptors, TConstArrayView<TStatId> InStats);
 	RHICORE_API void Shutdown();
 
-	RHICORE_API FRHIDescriptorHandle ResizeGrowAndAllocate(uint32 InNewNumDescriptors, ERHIDescriptorHeapType InType);
+	RHICORE_API FRHIDescriptorHandle ResizeGrowAndAllocate(uint32 InNewNumDescriptors, ERHIDescriptorType InType);
 
-	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorHeapType InType);
+	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
 
 	RHICORE_API bool Allocate(uint32 NumDescriptors, uint32& OutSlot);
@@ -77,9 +75,9 @@ class FRHIHeapDescriptorAllocator : protected FRHIDescriptorAllocator
 {
 public:
 	FRHIHeapDescriptorAllocator() = delete;
-	RHICORE_API FRHIHeapDescriptorAllocator(ERHIDescriptorHeapType InType, uint32 InDescriptorCount, TConstArrayView<TStatId> InStats);
+	RHICORE_API FRHIHeapDescriptorAllocator(ERHIDescriptorTypeMask InTypeMask, uint32 InDescriptorCount, TConstArrayView<TStatId> InStats);
 
-	RHICORE_API FRHIDescriptorHandle Allocate();
+	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
 
 	RHICORE_API bool Allocate(uint32 NumDescriptors, uint32& OutSlot);
@@ -89,30 +87,41 @@ public:
 	using FRHIDescriptorAllocator::GetCapacity;
 	using FRHIDescriptorAllocator::ResizeGrowAndAllocate;
 
-	inline ERHIDescriptorHeapType GetType() const { return Type; }
+	ERHIDescriptorTypeMask GetTypeMask() const
+	{
+		return TypeMask;
+	}
 
-	inline bool HandlesAllocation(ERHIDescriptorHeapType InType) const { return GetType() == InType; }
+	bool HandlesAllocation(ERHIDescriptorType InType) const
+	{
+		return EnumHasAnyFlags(GetTypeMask(), RHIDescriptorTypeMaskFromType(InType));
+	}
+
+	bool HandlesAllocations(ERHIDescriptorTypeMask InTypeMask) const
+	{
+		return EnumHasAllFlags(GetTypeMask(), InTypeMask);
+	}
 
 private:
-	ERHIDescriptorHeapType Type;
+	const ERHIDescriptorTypeMask TypeMask;
 };
 
 class FRHIOffsetHeapDescriptorAllocator : protected FRHIHeapDescriptorAllocator
 {
 public:
 	FRHIOffsetHeapDescriptorAllocator() = delete;
-	RHICORE_API FRHIOffsetHeapDescriptorAllocator(ERHIDescriptorHeapType InType, uint32 InDescriptorCount, uint32 InHeapOffset, TConstArrayView<TStatId> InStats);
+	RHICORE_API FRHIOffsetHeapDescriptorAllocator(ERHIDescriptorTypeMask InTypeMask, uint32 InDescriptorCount, uint32 InHeapOffset, TConstArrayView<TStatId> InStats);
 
-	RHICORE_API FRHIDescriptorHandle Allocate();
+	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
 
 	using FRHIHeapDescriptorAllocator::GetCapacity;
-	using FRHIHeapDescriptorAllocator::GetType;
+	using FRHIHeapDescriptorAllocator::GetTypeMask;
 	using FRHIHeapDescriptorAllocator::HandlesAllocation;
 
 private:
 	// Offset from start of heap we belong to
-	uint32 HeapOffset;
+	const uint32 HeapOffset;
 };
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4

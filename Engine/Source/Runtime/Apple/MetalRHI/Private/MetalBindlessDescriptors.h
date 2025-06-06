@@ -13,6 +13,8 @@
 class FMetalCommandEncoder;
 class FMetalDevice;
 
+struct IRDescriptorTableEntry;
+
 enum EDescriptorUpdateType
 {
 	EDescriptorUpdateType_Immediate,
@@ -21,23 +23,33 @@ enum EDescriptorUpdateType
 
 struct FMetalDescriptorHeap
 {
-	FMetalDescriptorHeap(FMetalDevice& MetalDevice, const ERHIDescriptorHeapType DescriptorType);
+	FMetalDescriptorHeap(FMetalDevice& MetalDevice, ERHIDescriptorTypeMask InTypeMask);
 	~FMetalDescriptorHeap();
 	
-    void                    Init(FRHICommandListBase& RHICmdList, const int32 HeapSize);
+    void                    Init(FRHICommandListBase& RHICmdList, int32 HeapSize);
 
-    FRHIDescriptorHandle    ReserveDescriptor();
+    FRHIDescriptorHandle    ReserveDescriptor(ERHIDescriptorType DescriptorType);
     void                    FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
     uint32                  GetFreeResourceIndex();
 
     void                    UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, struct IRDescriptorTableEntry DescriptorData);
-    void                    BindHeap(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, const uint32 BindIndex);
+    void                    BindHeap(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, uint32 BindIndex);
     
 	void                   	BindSampler(FRHIDescriptorHandle DescriptorHandle, MTL::SamplerState* Sampler);
 	void                    BindBufferImmediate(FRHIDescriptorHandle DescriptorHandle, FMetalBufferPtr Resource);
 	void                    BindResource(FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource,
-												 FMetalRHICommandContext* Context, const EDescriptorUpdateType UpdateType = EDescriptorUpdateType_GPU);
+	                                     FMetalRHICommandContext* Context, const EDescriptorUpdateType UpdateType = EDescriptorUpdateType_GPU);
 	void                    BindTexture(FRHICommandListBase* RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, const EDescriptorUpdateType UpdateType);
+
+	constexpr ERHIDescriptorTypeMask GetTypeMask() const
+	{
+		return TypeMask;
+	}
+
+	constexpr bool HandlesAllocation(ERHIDescriptorType InType) const
+	{
+		return EnumHasAnyFlags(GetTypeMask(), RHIDescriptorTypeMaskFromType(InType));
+	}
 	
     //
 	FMetalDevice& 					Device;
@@ -46,11 +58,11 @@ struct FMetalDescriptorHeap
     TQueue<uint32>                  FreeList;
 
     std::atomic<uint32>             PeakDescriptorCount;
-    struct IRDescriptorTableEntry*  Descriptors;
+    IRDescriptorTableEntry*         Descriptors = nullptr;
     uint32_t                        ResourceHeapLength;
     FBufferRHIRef			        ResourceHeap;
     
-    const ERHIDescriptorHeapType    Type;
+    const ERHIDescriptorTypeMask    TypeMask;
 };
 
 class FMetalBindlessDescriptorManager
@@ -61,7 +73,7 @@ public:
 
     void                    Init();
 
-    FRHIDescriptorHandle    ReserveDescriptor(ERHIDescriptorHeapType InType);
+    FRHIDescriptorHandle    ReserveDescriptor(ERHIDescriptorType DescriptorType);
     void                    FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
 
     void                    BindSampler(FRHIDescriptorHandle DescriptorHandle, MTL::SamplerState* Sampler);

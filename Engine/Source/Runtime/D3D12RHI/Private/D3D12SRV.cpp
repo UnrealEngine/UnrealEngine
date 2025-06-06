@@ -3,19 +3,8 @@
 #include "D3D12RHIPrivate.h"
 #include "D3D12RayTracing.h"
 
-// -----------------------------------------------------------------------------------------------------
-//
-//                                       FD3D12ShaderResourceView                                       
-//
-// -----------------------------------------------------------------------------------------------------
-
-FD3D12ShaderResourceView::FD3D12ShaderResourceView(FD3D12Device* InDevice, FD3D12ShaderResourceView* FirstLinkedObject)
-	: TD3D12View(InDevice, ED3D12ViewType::ShaderResource, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
-{
-}
-
-FD3D12ShaderResourceView::FD3D12ShaderResourceView(FD3D12Device* InDevice, FD3D12ShaderResourceView* FirstLinkedObject, FD3D12RayTracingScene* InRayTracingScene)
-	: TD3D12View(InDevice, ED3D12ViewType::ShaderResource, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
+FD3D12ShaderResourceView::FD3D12ShaderResourceView(FD3D12Device* InDevice, FD3D12ShaderResourceView* FirstLinkedObject, ERHIDescriptorType InDescriptorType, FD3D12RayTracingScene* InRayTracingScene)
+	: TD3D12View(InDevice, InDescriptorType, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
 	, RayTracingScene(InRayTracingScene)
 {
 }
@@ -302,16 +291,23 @@ void FD3D12ShaderResourceView_RHI::UpdateView(FD3D12ContextArray const& Contexts
 	}
 }
 
+inline FD3D12RayTracingScene* GetRayTracingSceneFromViewDesc(const FRHIViewDesc& InViewDesc)
+{
+#if RHI_RAYTRACING
+	if (InViewDesc.Buffer.SRV.BufferType == FRHIViewDesc::EBufferType::AccelerationStructure)
+	{
+		return FD3D12DynamicRHI::ResourceCast(InViewDesc.Buffer.SRV.RayTracingScene);
+	}
+#endif
+
+	return nullptr;
+}
+
 FD3D12ShaderResourceView_RHI::FD3D12ShaderResourceView_RHI(FD3D12Device* InDevice, FRHIViewableResource* InResource, FRHIViewDesc const& InViewDesc, FD3D12ShaderResourceView_RHI* FirstLinkedObject)
 	: FRHIShaderResourceView(InResource, InViewDesc)
-#if RHI_RAYTRACING
-	, FD3D12ShaderResourceView(InDevice, FirstLinkedObject, InViewDesc.Buffer.SRV.BufferType == FRHIViewDesc::EBufferType::AccelerationStructure ? FD3D12DynamicRHI::ResourceCast(InViewDesc.Buffer.SRV.RayTracingScene) : nullptr)
-#else
-	, FD3D12ShaderResourceView(InDevice, FirstLinkedObject)
-#endif
-{}
-
-
+	, FD3D12ShaderResourceView(InDevice, FirstLinkedObject, RHIDescriptorTypeFromViewDesc(InViewDesc), GetRayTracingSceneFromViewDesc(InViewDesc))
+{
+}
 
 // -----------------------------------------------------------------------------------------------------
 //
