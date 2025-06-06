@@ -173,7 +173,7 @@ public:
 	bool IsSubmitBlocked() const													{ return SubmitToolState == ESubmitToolAppState::SubmitLocked; }
 	void DeleteShelvedFiles() const													{ ChangelistService->DeleteShelvedFiles(DeleteShelveCallback); }
 
-	void RequestPreflight();
+	void RequestPreflight(bool bForceStart = false);
 	bool IsPreflightRequestInProgress() const										{ return PreflightService->IsRequestInProgress(); }
 	bool IsPreflightQueued() const													{ return bPreflightQueued; }
 	void RefreshPreflightInformation() const										{ PreflightService->FetchPreflightInfo(); UE_LOG(LogSubmitTool, Log, TEXT("Requesting preflight information...")); }

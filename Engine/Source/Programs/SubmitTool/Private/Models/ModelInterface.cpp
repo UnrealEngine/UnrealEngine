@@ -424,10 +424,11 @@ bool FModelInterface::GetInputEnabled()
 	return SubmitToolState == ESubmitToolAppState::WaitingUserInput || SubmitToolState == ESubmitToolAppState::SubmitLocked;
 }
 
-void FModelInterface::RequestPreflight()
+void FModelInterface::RequestPreflight(bool bForceStart)
 {
-	if (CanLaunchPreflight())
+	if (bForceStart || CanLaunchPreflight())
 	{
+		bPreflightQueued = false;
 		PreflightService->RequestPreflight();
 	}
 	else
