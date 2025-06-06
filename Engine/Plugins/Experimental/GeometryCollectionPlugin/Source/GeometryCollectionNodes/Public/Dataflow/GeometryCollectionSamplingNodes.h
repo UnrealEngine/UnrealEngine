@@ -42,6 +42,9 @@ struct FFilterPointSetWithMeshDataflowNode : public FDataflowNode
 	DATAFLOW_NODE_DEFINE_INTERNAL(FFilterPointSetWithMeshDataflowNode, "FilterPointsWithMesh", "PointSampling", "")
 	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "SamplePoints")
 
+public:
+	FFilterPointSetWithMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
 private:
 	/** Mesh to use to filter point set */
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
@@ -79,9 +82,6 @@ private:
 
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-public:
-	FFilterPointSetWithMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 /**
