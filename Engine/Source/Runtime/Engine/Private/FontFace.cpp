@@ -97,7 +97,12 @@ void UFontFace::Serialize(FArchive& Ar)
 		}
 
 #if WITH_EDITORONLY_DATA
-		CacheSubFaces();
+		// This will be executed in Postload instead to avoid thread-safety issue
+		// when the serialization comes from the loader, which could run on any thread.
+		if (!HasAnyFlags(RF_NeedPostLoad))
+		{
+			CacheSubFaces();
+		}
 #endif // WITH_EDITORONLY_DATA
 	}
 	else
@@ -134,6 +139,10 @@ void UFontFace::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 void UFontFace::PostLoad()
 {
 	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	CacheSubFaces();
+#endif // WITH_EDITORONLY_DATA
 
 	UpdateDeviceRasterizationSettings();
 }
