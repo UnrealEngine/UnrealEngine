@@ -679,6 +679,7 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 				UpdateForLayerFunctions(Context, Layers);
 				if (UMaterialExpressionLayerStack* LayerStackExpression = Cast<UMaterialExpressionLayerStack>(LayersExpression))
 				{
+					LayerStackExpression->ResolveLayerInputs();
 					Layers.LayerStackCache = LayerStackExpression->GetSharedAvailableFunctionsCache();
 				}
 
