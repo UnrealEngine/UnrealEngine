@@ -19,7 +19,7 @@ namespace UE::AutoRTFM
 
 typedef UE::AutoRTFM::FAutomationTestRunner TestRunner;
 #else
-typedef FNullTestRunner TestRunner;
+#error Cannot run tests in a Shipping build! Use a Test build instead.
 #endif
 
 namespace AutoRTFM
