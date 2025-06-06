@@ -64,9 +64,7 @@ UClass* UK2Node_ConstructObjectFromClass::GetClassPinBaseClass() const
 
 bool UK2Node_ConstructObjectFromClass::UseWorldContext() const
 {
-	UBlueprint* BP = GetBlueprint();
-	const UClass* ParentClass = BP ? BP->ParentClass : nullptr;
-	return ParentClass ? ParentClass->HasMetaDataHierarchical(FBlueprintMetadata::MD_ShowWorldContextPin) != nullptr : false;
+	return FBlueprintEditorUtils::ShouldShowWorldContextPin(GetBlueprint());
 }
 
 void UK2Node_ConstructObjectFromClass::AllocateDefaultPins()
@@ -238,6 +236,10 @@ FString UK2Node_ConstructObjectFromClass::GetPinMetaData(FName InPinName, FName 
 		if (InPinName == FK2Node_ConstructObjectFromClassHelper::GetClassPinName() && InKey == FBlueprintMetadata::MD_AllowAbstractClasses)
 		{
 			MetaData = TEXT("false");
+		}
+		else if (InPinName == FK2Node_ConstructObjectFromClassHelper::GetWorldContextPinName() && InKey == FBlueprintMetadata::MD_HidePinAssetPicker)
+		{
+			MetaData = TEXT("true");
 		}
 	}
 

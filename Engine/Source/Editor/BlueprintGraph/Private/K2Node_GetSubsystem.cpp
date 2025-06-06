@@ -52,6 +52,8 @@ class UEdGraph;
 //    UK2Node_GetSubsystem
 // ************************************************************************************
 
+static FName SubsystemWorldContextPinName("WorldContext");
+
 void UK2Node_GetSubsystem::Serialize( FArchive& Ar )
 {
 	Super::Serialize( Ar );
@@ -73,9 +75,9 @@ void UK2Node_GetSubsystem::Initialize( UClass* NodeClass )
 void UK2Node_GetSubsystem::AllocateDefaultPins()
 {
 	// If required add the world context pin
-	if (GetBlueprint()->ParentClass->HasMetaDataHierarchical(FBlueprintMetadata::MD_ShowWorldContextPin))
+	if (FBlueprintEditorUtils::ShouldShowWorldContextPin(GetBlueprint()))
 	{
-		CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Object, UObject::StaticClass(), TEXT("WorldContext"));
+		CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Object, UObject::StaticClass(), SubsystemWorldContextPinName);
 	}
 
 	// Add blueprint pin
@@ -88,6 +90,21 @@ void UK2Node_GetSubsystem::AllocateDefaultPins()
 	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Object, (CustomClass ? (UClass*)CustomClass : USubsystem::StaticClass()), UEdGraphSchema_K2::PN_ReturnValue);
 
 	Super::AllocateDefaultPins();
+}
+
+FString UK2Node_GetSubsystem::GetPinMetaData(FName InPinName, FName InKey)
+{
+	FString MetaData = Super::GetPinMetaData(InPinName, InKey);
+
+	if (MetaData.IsEmpty())
+	{
+		if (InPinName == SubsystemWorldContextPinName && InKey == FBlueprintMetadata::MD_HidePinAssetPicker)
+		{
+			MetaData = TEXT("true");
+		}
+	}
+
+	return MetaData;
 }
 
 bool UK2Node_GetSubsystem::IsCompatibleWithGraph(const UEdGraph* TargetGraph) const
@@ -328,7 +345,7 @@ FText UK2Node_GetSubsystem::GetTooltipText() const
 
 UEdGraphPin* UK2Node_GetSubsystem::GetWorldContextPin() const
 {
-	UEdGraphPin* Pin = FindPin(TEXT("WorldContext"));
+	UEdGraphPin* Pin = FindPin(SubsystemWorldContextPinName);
 	check(Pin == NULL || Pin->Direction == EGPD_Input);
 	return Pin;
 }

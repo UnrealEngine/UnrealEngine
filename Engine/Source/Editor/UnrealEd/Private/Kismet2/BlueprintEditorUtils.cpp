@@ -4467,26 +4467,9 @@ void FBlueprintEditorUtils::GetHiddenPinsForFunction(UEdGraph const* Graph, UFun
 				const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
 				if(!K2Schema->IsStaticFunctionGraph(Graph))
 				{
-					bool bHasIntrinsicWorldContext = false;
-
-					UBlueprint const* CallingContext = FindBlueprintForGraph(Graph);
-					if (CallingContext && CallingContext->ParentClass)
-					{
-						UClass* NativeOwner = CallingContext->ParentClass;
-						while(NativeOwner && !NativeOwner->IsNative())
-						{
-							NativeOwner = NativeOwner->GetSuperClass();
-						}
-
-						if(NativeOwner)
-						{
-							bHasIntrinsicWorldContext = NativeOwner->GetDefaultObject()->ImplementsGetWorld();
-						}
-					}
-
 					// if the blueprint has world context that we can lookup with "self", 
 					// then we can hide this pin (and default it to self)
-					if (bHasIntrinsicWorldContext)
+					if (!ShouldShowWorldContextPin(FindBlueprintForGraph(Graph)))
 					{
 						HiddenPins.Add(*It.Value());
 					}
@@ -10148,6 +10131,25 @@ bool FBlueprintEditorUtils::ImplementsGetWorld(const UBlueprint* BP)
 		return NativeParent->GetDefaultObject()->ImplementsGetWorld();
 	}
 	return false;
+}
+
+bool FBlueprintEditorUtils::ShouldShowWorldContextPin(const UBlueprint* BP)
+{
+	const UClass* ParentClass = BP ? BP->ParentClass : nullptr;
+
+	if (ParentClass && ParentClass->HasMetaDataHierarchical(FBlueprintMetadata::MD_ShowWorldContextPin) != nullptr)
+	{
+		// Always show even if not needed
+		return true;
+	}
+
+	if (BP && BP->BlueprintType == BPTYPE_FunctionLibrary)
+	{
+		// NOTE: This was the old behavior, setting it to false would hide the pin which could break existing blueprints
+		return true;
+	}
+
+	return !ImplementsGetWorld(BP);
 }
 
 struct FComponentInstancingDataUtils

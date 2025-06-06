@@ -2304,26 +2304,29 @@ void UK2Node_CallFunction::ValidateNodeDuringCompilation(class FCompilerResultsL
 		// enforce WorldContext restrictions
 		const bool bInsideBpFuncLibrary = Blueprint && (BPTYPE_FunctionLibrary == Blueprint->BlueprintType);
 		
-		// go through all of the pins and verify if we have a visible world context or not.
-		bool bVisibleWorldContext = false;
-		for (const UEdGraphPin* Pin : Pins)
-		{
-			if (!Pin->bHidden && Pin->PinName.IsEqual(FName("WorldContextObject")))
-			{
-				bVisibleWorldContext = true;
-				break;
-			}
-		}
 		if (!bInsideBpFuncLibrary &&
 			Function->HasMetaData(FBlueprintMetadata::MD_WorldContext) && 
-			(!Function->HasMetaData(FBlueprintMetadata::MD_CallableWithoutWorldContext) && !bVisibleWorldContext))
+			(!Function->HasMetaData(FBlueprintMetadata::MD_CallableWithoutWorldContext)))
 		{
 			check(Blueprint);
 			UClass* ParentClass = Blueprint->ParentClass;
 			check(ParentClass);
-			if (ParentClass && !FBlueprintEditorUtils::ImplementsGetWorld(Blueprint) && !ParentClass->HasMetaDataHierarchical(FBlueprintMetadata::MD_ShowWorldContextPin))
+
+			// go through all of the pins and verify if we have a connected world context or not.
+			const FName ContextParam = FName(*Function->GetMetaData(FBlueprintMetadata::MD_WorldContext));
+			bool bConnectedWorldContext = false;
+			for (const UEdGraphPin* Pin : Pins)
 			{
-				MessageLog.Warning(*LOCTEXT("FunctionUnsafeInContext", "Function '@@' is unsafe to call from blueprints of class '@@'.").ToString(), this, ParentClass);
+				if (Pin->PinName.IsEqual(ContextParam) && Pin->LinkedTo.Num() > 0)
+				{
+					bConnectedWorldContext = true;
+					break;
+				}
+			}
+
+			if (!bConnectedWorldContext && ParentClass && !FBlueprintEditorUtils::ImplementsGetWorld(Blueprint) && !ParentClass->HasMetaDataHierarchical(FBlueprintMetadata::MD_ShowWorldContextPin))
+			{
+				MessageLog.Warning(*LOCTEXT("FunctionUnsafeInContext", "Function '@@' is unsafe to call from blueprints of class '@@' without connecting a World Context Object.").ToString(), this, ParentClass);
 			}
 		}
 
@@ -2588,7 +2591,9 @@ void UK2Node_CallFunction::ExpandNode(class FKismetCompilerContext& CompilerCont
 				}
 			};
 			FStructConnectHelper::Connect(DefaultToSelfMetaValue, this, BetterSelfPin, Schema, CompilerContext.MessageLog);
-			if (!Function->HasMetaData(FBlueprintMetadata::MD_CallableWithoutWorldContext))
+
+			// Attempt to connect, even if it's optional because of MD_CallableWithoutWorldContext
+			if (!WorldContextMetaValue.IsEmpty())
 			{
 				FStructConnectHelper::Connect(WorldContextMetaValue, this, BetterSelfPin, Schema, CompilerContext.MessageLog);
 			}

@@ -40,6 +40,7 @@ public:
 	UE_API void Initialize(UClass* NodeClass);
 	//~Begin UEdGraphNode interface.
 	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
 	UE_API virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
 	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;

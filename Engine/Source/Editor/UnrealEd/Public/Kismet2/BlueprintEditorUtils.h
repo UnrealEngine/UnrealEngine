@@ -1966,6 +1966,11 @@ public:
 	 */
 	static UNREALED_API bool ImplementsGetWorld(const UBlueprint* BP);
 
+	/**
+	 * Returns true if this BP needs to show world context pins, because it does not implement GetWorld or has ShowWorldContextPin set
+	 */
+	static UNREALED_API bool ShouldShowWorldContextPin(const UBlueprint* BP);
+
 	/*
 	 * Checks a function for 'blueprint thread safety'. Note this is not strict thread safety and does not perform any
 	 * analysis on the function, it only inspects the metadata. Analysis is performed by the compiler for BP functions
