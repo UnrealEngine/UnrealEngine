@@ -4,7 +4,6 @@ using System;
 using System.IO;
 using UnrealBuildBase;
 using UnrealBuildTool;
-using AutomationScripts;
 using EpicGames.Core;
 using System.Linq;
 using Microsoft.Extensions.Logging;
@@ -447,7 +446,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			string[] LocalGameServerAddresses = new string[NumTotalServers];
 
 			// This is optional to the multi-server process, these are in addition to the MultiServerNumPeers argument
-			string ServerCommonArgs = $" -server {AdditionalServerArguments} -NODEBUGOUTPUT -SuppressConsoleOutputVerboseLogging";
+			string ServerCommonArgs = $" -server {AdditionalServerArguments} -NODEBUGOUTPUT";
 			ServerCommonArgs += NoTimeouts ? " -notimeouts" : "";
 			ServerCommonArgs += IsAttachingDebugger(ProcessLaunchType.Server) ? " -WaitForDebuggerNoBreak" : "";
 			ServerCommonArgs += $" -MultiServerNumServers={NumTotalServers}";
