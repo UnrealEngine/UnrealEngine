@@ -225,7 +225,6 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 	TangentZPrecision = ComputeTangentPrecision();
 
 	MorphData.Empty();
-	NumTotalBatches = 0;
 
 	BatchStartOffsetPerMorph.Empty(MorphTargets.Num());
 	BatchesPerMorph.Empty(MorphTargets.Num());
@@ -253,7 +252,7 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 	TArray<uint32> BitstreamData;
 	for (int32 AnimIdx = 0; AnimIdx < MorphTargets.Num(); ++AnimIdx)
 	{
-		uint32 BatchStartOffset = NumTotalBatches;
+		uint32 BatchStartOffset = BatchHeaders.Num();
 
 		float MaximumValues[4] = { -FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX };
 		float MinimumValues[4] = { +FLT_MAX, +FLT_MAX, +FLT_MAX, +FLT_MAX };
@@ -297,16 +296,16 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 
 			// Encode the actual morph vertex info into the quantized bitstream.
 			Encode(MorphModel->Vertices, &VertexNeedsTangents, PositionPrecision, TangentZPrecision, BatchHeaders, BitstreamData);
-
-			NumTotalBatches += BatchHeaders.Num();
-
-			const uint32 MorphNumBatches = NumTotalBatches - BatchStartOffset;
-			BatchStartOffsetPerMorph.Add(BatchStartOffset);
-			BatchesPerMorph.Add(MorphNumBatches);
-			MaximumValuePerMorph.Add(FVector4f(MaximumValues[0], MaximumValues[1], MaximumValues[2], MaximumValues[3]));
-			MinimumValuePerMorph.Add(FVector4f(MinimumValues[0], MinimumValues[1], MinimumValues[2], MinimumValues[3]));
 		}
+		
+		const uint32 MorphNumBatches = BatchHeaders.Num() - BatchStartOffset;
+		BatchStartOffsetPerMorph.Add(BatchStartOffset);
+		BatchesPerMorph.Add(MorphNumBatches);
+		MaximumValuePerMorph.Add(FVector4f(MaximumValues[0], MaximumValues[1], MaximumValues[2], MaximumValues[3]));
+		MinimumValuePerMorph.Add(FVector4f(MinimumValues[0], MinimumValues[1], MinimumValues[2], MinimumValues[3]));
 	}
+
+	NumTotalBatches = BatchHeaders.Num();
 
 	// Write packed batch headers
 	for (const FDeltaBatchHeader& BatchHeader : BatchHeaders)
