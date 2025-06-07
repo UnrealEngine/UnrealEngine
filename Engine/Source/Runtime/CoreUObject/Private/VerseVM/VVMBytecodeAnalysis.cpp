@@ -9,6 +9,7 @@
 #include "VerseVM/Inline/VVMBytecodeInline.h"
 #include "VerseVM/VVMBytecodeDispatcher.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
+#include "VerseVM/VVMProcedure.h"
 
 namespace Verse
 {
@@ -445,6 +446,30 @@ struct FInterferenceGraph
 	}
 };
 
+TArray<FLiveRange> ComputeLiveRanges(VProcedure& Procedure, FLiveness& Liveness)
+{
+	FCFG& CFG = Liveness.CFG;
+
+	TArray<FLiveRange> Result;
+	Result.SetNum(Procedure.NumRegisters);
+
+	for (FBlockIndex BlockIndex = 0; BlockIndex < CFG.NumBlocks(); ++BlockIndex)
+	{
+		FBasicBlock* Block = CFG.Blocks[BlockIndex].Get();
+		FLiveness::FLocalCalc LocalCalc(&Liveness, Block, Procedure);
+		for (uint32 InstOffset : ReverseIterate(Block->Bytecodes))
+		{
+			FOp* Op = Procedure.GetPCForOffset(InstOffset);
+			LocalCalc.Step(Op);
+			LocalCalc.Live.ForEach([&](FRegisterIndex LiveRegister) {
+				Result[LiveRegister.Index].Update(InstOffset);
+			});
+		}
+	}
+
+	return Result;
+}
+
 struct FRegisterAllocator
 {
 	VProcedure& Procedure;
@@ -592,13 +617,24 @@ struct FRegisterAllocator
 			}
 		}
 
+		// Calculate live ranges of the original register set before we rewrite the program.
+		TArray<FLiveRange> LiveRanges = BytecodeAnalysis::ComputeLiveRanges(Procedure, *Liveness);
+
 		Procedure.NumRegisters = MaxRegister + 1;
 
+		FOp* LastOp = nullptr;
 		DispatchOps(Procedure, [&](FOp& Op) {
 			Op.ForEachReg(Procedure, [&](EOperandRole, FRegisterIndex& Register) {
 				Register = RegisterAssignments[Register.Index];
 			});
+			LastOp = &Op;
 		});
+
+		for (FRegisterName* RegisterName = Procedure.GetRegisterNamesBegin(); RegisterName != Procedure.GetRegisterNamesEnd(); ++RegisterName)
+		{
+			RegisterName->LiveRange = RegisterName->Index < PinnedEnd ? FLiveRange{0, Procedure.BytecodeOffset(*LastOp)} : LiveRanges[RegisterName->Index.Index];
+			RegisterName->Index = RegisterAssignments[RegisterName->Index.Index];
+		}
 	}
 };
 

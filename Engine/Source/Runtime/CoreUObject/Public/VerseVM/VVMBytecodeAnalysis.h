@@ -6,10 +6,12 @@
 
 #include "Containers/BitArray.h"
 #include "Templates/UniquePtr.h"
-#include "VerseVM/VVMProcedure.h"
+#include "VerseVM/VVMBytecode.h"
 
 namespace Verse
 {
+
+struct VProcedure;
 
 namespace BytecodeAnalysis
 {
@@ -156,8 +158,40 @@ struct FLiveness
 	TArray<FLiveSet> LiveIn;
 };
 
+struct FLiveRange
+{
+	bool IsDead() const
+	{
+		return Begin > End;
+	}
+
+	void Update(uint32 BytecodeOffset)
+	{
+		Begin = std::min(Begin, BytecodeOffset);
+		End = std::max(End, BytecodeOffset);
+	}
+
+	bool Contains(uint32 BytecodeOffset) const
+	{
+		return Begin <= BytecodeOffset && BytecodeOffset <= End;
+	}
+
+	template <typename TVisitor>
+	friend void Visit(TVisitor& Visitor, FLiveRange& Value)
+	{
+		Visitor.Visit(Value.Begin, TEXT("Begin"));
+		Visitor.Visit(Value.End, TEXT("End"));
+	}
+
+	// Range is inclusive, [Begin, End], as bytecode offsets. If you're a bytecode
+	// in this range, it means this register is live-in to that bytecode instruction.
+	uint32 Begin{std::numeric_limits<uint32>::max()};
+	uint32 End{0};
+};
+
 COREUOBJECT_API TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure&);
 COREUOBJECT_API TUniquePtr<FLiveness> ComputeBytecodeLiveness(FCFG&, VProcedure&);
+COREUOBJECT_API TArray<FLiveRange> ComputeLiveRanges(VProcedure& Procedure, FLiveness& Liveness);
 void AllocateRegisters(VProcedure&);
 
 } // namespace BytecodeAnalysis

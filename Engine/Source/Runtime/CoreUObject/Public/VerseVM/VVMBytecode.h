@@ -342,28 +342,6 @@ struct FOpLocation
 
 COREUOBJECT_API const FLocation* GetLocation(FOpLocation* First, FOpLocation* Last, uint32 OpOffset);
 
-// Mapping from register index to name. VProcedures hold an array of such mappings.
-struct FRegisterName
-{
-	FRegisterIndex Index;
-	TWriteBarrier<VUniqueString> Name;
-
-	FRegisterName() = default;
-
-	FRegisterName(FAccessContext InContext, FRegisterIndex InIndex, VUniqueString& InName)
-		: Index(InIndex)
-		, Name(InContext, InName)
-	{
-	}
-
-	template <typename TVisitor>
-	friend void Visit(TVisitor& Visitor, FRegisterName& Value)
-	{
-		Visitor.Visit(Value.Index, TEXT("Index"));
-		Visitor.Visit(Value.Name, TEXT("Name"));
-	}
-};
-
 struct FFailureContextId
 {
 private:

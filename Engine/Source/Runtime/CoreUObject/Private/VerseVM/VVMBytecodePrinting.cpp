@@ -100,6 +100,24 @@ struct FBytecodePrinter
 			}
 		}
 
+		{
+			TUniquePtr<BytecodeAnalysis::FCFG> CFG = BytecodeAnalysis::MakeBytecodeCFG(Procedure);
+			TUniquePtr<BytecodeAnalysis::FLiveness> Liveness = BytecodeAnalysis::ComputeBytecodeLiveness(*CFG, Procedure);
+			TArray<BytecodeAnalysis::FLiveRange> LiveRanges = BytecodeAnalysis::ComputeLiveRanges(Procedure, *Liveness);
+			String += TEXT("    LiveRanges:\n");
+			for (uint32 I = 0; I < LiveRanges.Num(); ++I)
+			{
+				if (LiveRanges[I].IsDead())
+				{
+					String += FString::Printf(TEXT("      r%u: [dead]\n"), I);
+				}
+				else
+				{
+					String += FString::Printf(TEXT("      r%u: [%u, %u]\n"), I, LiveRanges[I].Begin, LiveRanges[I].End);
+				}
+			}
+		}
+
 		// Print the procedure's ops.
 		if (CVarDumpBytecodeAsCFG.GetValueOnAnyThread())
 		{

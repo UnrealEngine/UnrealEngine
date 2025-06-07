@@ -111,6 +111,18 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 	{
 		BytecodeAnalysis::AllocateRegisters(Procedure);
 	}
+	else
+	{
+		TUniquePtr<BytecodeAnalysis::FCFG> CFG = BytecodeAnalysis::MakeBytecodeCFG(Procedure);
+		TUniquePtr<BytecodeAnalysis::FLiveness> Liveness = BytecodeAnalysis::ComputeBytecodeLiveness(*CFG, Procedure);
+		TArray<BytecodeAnalysis::FLiveRange> LiveRanges = BytecodeAnalysis::ComputeLiveRanges(Procedure, *Liveness);
+		FRegisterIndex PinnedEnd = FRegisterIndex{FRegisterIndex::PARAMETER_START + Procedure.NumPositionalParameters + Procedure.NumNamedParameters};
+		uint32 LastBytecodeOffset = Procedure.BytecodeOffset(BitCast<uint8*>(Procedure.GetOpsEnd()) - 1);
+		for (FRegisterName* RegisterName = Procedure.GetRegisterNamesBegin(); RegisterName != Procedure.GetRegisterNamesEnd(); ++RegisterName)
+		{
+			RegisterName->LiveRange = RegisterName->Index < PinnedEnd ? BytecodeAnalysis::FLiveRange{0, LastBytecodeOffset} : LiveRanges[RegisterName->Index.Index];
+		}
+	}
 
 	return Procedure;
 }

@@ -8,6 +8,7 @@
 #include "Templates/TypeCompatibleBytes.h"
 #include "VVMBytecode.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
+#include "VVMRegisterName.h"
 #include "VVMType.h"
 #include "VVMUniqueString.h"
 #include "VVMWriteBarrier.h"
