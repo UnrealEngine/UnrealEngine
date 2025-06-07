@@ -8,7 +8,11 @@
 namespace UE::SceneState
 {
 
-bool ResolveProperty(const FSceneStateExecutionContext& InContext, const FSceneStatePropertyReference& InPropertyReference, FResolvePropertyResult& OutResult)
+namespace Private
+{
+
+/** Resolves a property reference without recursing/iterating further if the source of that reference is another property reference */
+bool ResolvePropertyInternal(const FSceneStateExecutionContext& InContext, const FSceneStatePropertyReference& InPropertyReference, FResolvePropertyResult& OutResult)
 {
 	const FSceneStateBindingCollection* BindingCollection = InContext.GetBindingCollection();
 	if (!BindingCollection)
@@ -34,15 +38,34 @@ bool ResolveProperty(const FSceneStateExecutionContext& InContext, const FSceneS
 		return false;
 	}
 
-	// If the Source is a Property Reference, recursively resolve property
-	if (IsPropertyReference(ResolvedReference->SourceLeafProperty))
-	{
-		const FSceneStatePropertyReference& SourcePropertyReference = *reinterpret_cast<const FSceneStatePropertyReference*>(ValuePtr);
-		return ResolveProperty(InContext, SourcePropertyReference, OutResult);
-	}
-
 	OutResult.ValuePtr = ValuePtr;
 	OutResult.ResolvedReference = ResolvedReference;
+	return true;
+}
+
+} // UE::SceneState::Private
+	
+bool ResolveProperty(const FSceneStateExecutionContext& InContext, const FSceneStatePropertyReference& InPropertyReference, FResolvePropertyResult& OutResult)
+{
+	FResolvePropertyResult Result;
+	if (!Private::ResolvePropertyInternal(InContext, InPropertyReference, Result))
+	{
+		return false;
+	}
+
+	constexpr int32 MaxIterations = 100;
+	int32 IterationCount = 0;
+
+	// If the Source is a Property Reference, follow the reference chain until a non-property reference is found (or a safe max iteration limit is hit)
+	while (ensure(IterationCount++ < MaxIterations) && IsPropertyReference(Result.ResolvedReference->SourceLeafProperty))
+	{
+		if (!Private::ResolvePropertyInternal(InContext, InPropertyReference, Result))
+		{
+			return false;
+		}
+	}
+
+	OutResult = MoveTemp(Result);
 	return true;
 }
 

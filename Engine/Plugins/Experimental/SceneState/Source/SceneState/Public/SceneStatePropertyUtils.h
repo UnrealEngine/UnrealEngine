@@ -18,7 +18,7 @@ namespace UE::SceneState
 		const FSceneStateBindingResolvedReference* ResolvedReference = nullptr;
 	};
 	/**
-	 * Resolves the given reference and execution context to the value address of the property, with recursion if the source is a property reference too.
+	 * Resolves the given reference and execution context to the value address of the property, and keeps iterating if the source is a property reference too.
 	 * @param InContext the execution context containing the binding collection and way to retrieve the data views
 	 * @param InPropertyReference the property reference to resolve access for
 	 * @param OutResult if successful, a result containing a valid resolved reference and a valid value address.
@@ -34,7 +34,7 @@ namespace UE::SceneState
 		{
 			return reinterpret_cast<T*>(Result.ValuePtr);
 		}
-		return false;
+		return nullptr;
 	}
 
 } // UE::SceneState
