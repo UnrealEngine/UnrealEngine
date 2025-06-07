@@ -339,7 +339,7 @@ private:
 
 	// Controls all of the fields below.
 	COREUOBJECT_API static UE::FMutex Mutex;
-	static UE::FConditionVariable ConditionVariable;
+	COREUOBJECT_API static UE::FConditionVariable ConditionVariable;
 
 	// Invariant: RequestedCycleVersion >= CompletedCycleVersion
 	//

@@ -25,7 +25,18 @@ inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context
 		case EFieldType::FPropertyVar:
 			V_RETURN(VNativeRef::New(Context, Object, Field->UProperty));
 		case EFieldType::FVerseProperty:
-			V_RETURN(Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object)->Get(Context));
+		{
+			VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object);
+
+			if (LIKELY(Slot.CanDefQuickly()) && GUObjectArray.IsDisregardForGC(Object))
+			{
+				VValue Placeholder = Slot.Get(Context);
+				Placeholder.AsPlaceholder().AddRef(Context);
+				V_RETURN(Placeholder);
+			}
+
+			V_RETURN(Slot.Get(Context));
+		}
 		case EFieldType::Constant:
 		{
 			VValue FieldValue = Field->Value.Get();

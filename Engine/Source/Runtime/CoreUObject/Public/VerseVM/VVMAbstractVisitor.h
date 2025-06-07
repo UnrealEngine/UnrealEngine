@@ -49,9 +49,9 @@ struct FAbstractVisitor
 
 	// Canonical visit methods. Visitors should override these for the types they care about.
 
-	COREUOBJECT_API virtual void VisitNonNull(VCell* InCell, const TCHAR* ElementName);
-	COREUOBJECT_API virtual void VisitNonNull(UObject* InObject, const TCHAR* ElementName);
-	COREUOBJECT_API virtual void VisitAuxNonNull(void* InAux, const TCHAR* ElementName);
+	COREUOBJECT_API virtual void VisitNonNull(VCell* InCell, const TCHAR* ElementName) = 0;
+	COREUOBJECT_API virtual void VisitNonNull(UObject* InObject, const TCHAR* ElementName) = 0;
+	COREUOBJECT_API virtual void VisitAuxNonNull(void* InAux, const TCHAR* ElementName) = 0;
 
 	// Convenience methods. These forward to the canonical methods above.
 

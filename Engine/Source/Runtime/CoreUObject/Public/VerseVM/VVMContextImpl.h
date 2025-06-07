@@ -356,6 +356,7 @@ struct FContextImpl
 
 		V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate);
 		FHeap::WeakBarrierState = EWeakBarrierState::MarkOnRead;
+		FHeap::ConditionVariable.NotifyAll();
 		MarkFunc(Cell);
 		return Cell;
 	}

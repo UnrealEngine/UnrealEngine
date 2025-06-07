@@ -3359,6 +3359,11 @@ struct TVerseDebugReachabilityVisitor : public Verse::FAbstractVisitor
 		}
 	}
 
+	virtual void VisitAuxNonNull(void* InAux, const TCHAR* ElementName) override
+	{
+		MarkStack.MarkAuxNonNull(InAux);
+	}
+
 private:
 	FWorkerContext& Context;
 	const FPermanentObjectPoolExtents& PermanentPool;

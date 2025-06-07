@@ -8,18 +8,6 @@
 
 namespace Verse
 {
-void FAbstractVisitor::VisitNonNull(VCell* InCell, const TCHAR* ElementName)
-{
-}
-
-void FAbstractVisitor::VisitNonNull(UObject* InObject, const TCHAR* ElementName)
-{
-}
-
-void FAbstractVisitor::VisitAuxNonNull(void* InAux, const TCHAR* ElementName)
-{
-}
-
 void FAbstractVisitor::Visit(VCell* InCell, const TCHAR* ElementName)
 {
 	if (InCell != nullptr)

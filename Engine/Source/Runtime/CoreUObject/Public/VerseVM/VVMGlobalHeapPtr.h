@@ -26,7 +26,11 @@ struct TGlobalHeapPtrImpl : FGlobalHeapRoot
 	{
 	}
 
-	void Visit(FMarkStackVisitor& Visitor) override
+	void Visit(FMarkStackVisitor& Visitor) override { VisitImpl(Visitor); }
+	void Visit(FAbstractVisitor& Visitor) override { VisitImpl(Visitor); }
+
+	template <class VisitorType>
+	void VisitImpl(VisitorType& Visitor)
 	{
 		TWriteBarrier<T>& GlobalHeapPtr = *this;
 		Visitor.Visit(GlobalHeapPtr, TEXT("GlobalHeapPtr"));

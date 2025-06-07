@@ -432,6 +432,10 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 				Verse::VVar* DefaultVar = DefaultValue.DynamicCast<Verse::VVar>();
 				Value = InstanceValue(InstanceValue, true, Var->Get(Context), DefaultVar ? DefaultVar->Get(Context) : Verse::VValue());
 
+				if (GUObjectArray.IsDisregardForGC(Owner))
+				{
+					Var->AddRef(Context);
+				}
 				if (AutoRTFM::IsTransactional())
 				{
 					Var->Set(Context, Verse::VValue::Melt(Context, Value));
@@ -445,6 +449,10 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 			{
 				Value = InstanceValue(InstanceValue, false, Value, DefaultValue);
 
+				if (Value.IsCell() && GUObjectArray.IsDisregardForGC(Owner))
+				{
+					Value.AsCell().AddRef(Context);
+				}
 				if (AutoRTFM::IsTransactional())
 				{
 					Slot.SetTransactionally(Context, Value);

@@ -16,7 +16,18 @@ FStrongCellRegistry::~FStrongCellRegistry()
 	V_DIE_UNLESS(Registry.IsEmpty());
 }
 
-void FStrongCellRegistry::Visit(Verse::FMarkStackVisitor& Visitor)
+void FStrongCellRegistry::Visit(FMarkStackVisitor& Visitor)
+{
+	VisitImpl(Visitor);
+}
+
+void FStrongCellRegistry::Visit(FAbstractVisitor& Visitor)
+{
+	VisitImpl(Visitor);
+}
+
+template <class VisitorType>
+void FStrongCellRegistry::VisitImpl(VisitorType& Visitor)
 {
 	UE::TScopeLock Lock(Mutex);
 	for (auto It = Registry.CreateIterator(); It; ++It)

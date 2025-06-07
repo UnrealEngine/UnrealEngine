@@ -2432,8 +2432,20 @@ class FInterpreter
 					break;
 				}
 				case EFieldType::FVerseProperty:
-					bSucceeded = Def(*Field->UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject), ValueOperand);
+				{
+					VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject);
+
+					if (LIKELY(Slot.CanDefQuickly()) && ValueOperand.IsCell() && GUObjectArray.IsDisregardForGC(UEObject))
+					{
+						ValueOperand.AsCell().AddRef(Context);
+						Slot.Set(Context, ValueOperand);
+						bSucceeded = true;
+						break;
+					}
+
+					bSucceeded = Def(Slot, ValueOperand);
 					break;
+				}
 				case EFieldType::Constant:
 					bSucceeded = Def(Field->Value.Get(), ValueOperand);
 					break;

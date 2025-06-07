@@ -21,6 +21,7 @@ struct FGlobalHeapRoot
 	virtual ~FGlobalHeapRoot() = default;
 
 	virtual void Visit(FMarkStackVisitor& Visitor) = 0;
+	virtual void Visit(FAbstractVisitor& Visitor) = 0;
 };
 
 } // namespace Verse

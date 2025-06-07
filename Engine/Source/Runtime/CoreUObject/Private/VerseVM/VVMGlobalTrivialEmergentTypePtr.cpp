@@ -19,7 +19,11 @@ struct FGlobalTrivialEmergentTypePtrRoot : FGlobalHeapRoot
 	{
 	}
 
-	COREUOBJECT_API void Visit(FMarkStackVisitor& Visitor) override
+	void Visit(FMarkStackVisitor& Visitor) override { VisitImpl(Visitor); }
+	void Visit(FAbstractVisitor& Visitor) override { VisitImpl(Visitor); }
+
+	template <class VisitorType>
+	void VisitImpl(VisitorType& Visitor)
 	{
 		Visitor.Visit(EmergentType, TEXT("EmergentType"));
 	}

@@ -4934,8 +4934,12 @@ public:
 		AsyncLoadingThread = InAsyncLoadingThread;
 	}
 
-	// Called from the Verse GC thread when marking.
-	virtual void Visit(Verse::FMarkStackVisitor& Visitor) override
+	void Visit(Verse::FMarkStackVisitor& Visitor) override { VisitImpl(Visitor); }
+	void Visit(Verse::FAbstractVisitor& Visitor) override { VisitImpl(Visitor); }
+
+	// Called from the Verse GC thread or game thread when marking.
+	template <class VisitorType>
+	void VisitImpl(VisitorType& Visitor)
 	{
 		UE::TUniqueLock Lock(Mutex);
 		if (AsyncLoadingThread == nullptr)

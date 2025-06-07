@@ -21,6 +21,8 @@ template <typename Type>
 class VUniqueCreator : public FGlobalHeapRoot
 {
 private:
+	UE::FMutex Mutex;
+
 	// This should be a hash table
 	static constexpr uint32 MaxSize = 4 * 1024;
 	TWriteBarrier<Type> Items[MaxSize];
@@ -73,14 +75,15 @@ public:
 		return AddLocked(Context, Item);
 	}
 
-	void Visit(FMarkStackVisitor& Visitor) override
+	void Visit(FMarkStackVisitor& Visitor) override { VisitImpl(Visitor); }
+	void Visit(FAbstractVisitor& Visitor) override { VisitImpl(Visitor); }
+
+	template <class VisitorType>
+	void VisitImpl(VisitorType& Visitor)
 	{
 		UE::TUniqueLock Lock(Mutex);
 		Visitor.Visit(Items, ItemsEnd, TEXT("Items"));
 	}
-
-private:
-	UE::FMutex Mutex;
 };
 }; // namespace Verse
 

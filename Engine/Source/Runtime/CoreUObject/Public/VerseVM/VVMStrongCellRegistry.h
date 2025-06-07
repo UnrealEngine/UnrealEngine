@@ -52,7 +52,11 @@ struct FStrongCellRegistry : FGlobalHeapRoot
 	}
 
 private:
-	COREUOBJECT_API void Visit(Verse::FMarkStackVisitor& Visitor) override;
+	void Visit(FMarkStackVisitor& Visitor) override;
+	void Visit(FAbstractVisitor& Visitor) override;
+
+	template <class VisitorType>
+	void VisitImpl(VisitorType& Visitor);
 
 	COREUOBJECT_API void AddInternal(FAccessContext Context, VCell* Cell);
 	COREUOBJECT_API void RemoveInternal(FSetElementId Id);
