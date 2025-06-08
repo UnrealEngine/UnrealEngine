@@ -33,7 +33,7 @@ class TPointHashGrid3
 private:
 	TMultiMap<FVector3i, PointDataType> Hash;
 	FCriticalSection CriticalSection;
-	TScaleGridIndexer3<RealType> Indexer;
+	TWrapAroundGridIndexer3<RealType> Indexer;
 	PointDataType InvalidValue;
 
 public:
@@ -410,27 +410,17 @@ private:
 			SearchRadius = FMath::Sqrt(MinDistSq);
 		}
 
-		FVector3i min_idx = Indexer.ToGrid(QueryPoint - SearchRadius * TVector<RealType>::One());
-		FVector3i max_idx = Indexer.ToGrid(QueryPoint + SearchRadius * TVector<RealType>::One());
-
-		for (int zi = min_idx.Z; zi <= max_idx.Z; zi++)
+		Indexer.IterateAcrossBounds(
+			QueryPoint - SearchRadius * TVector<RealType>::One(),
+			QueryPoint + SearchRadius * TVector<RealType>::One(), [&CenterIdx, &SearchCell](const FVector3i& Idx)
 		{
-			for (int yi = min_idx.Y; yi <= max_idx.Y; yi++)
+			if (Idx == CenterIdx)
 			{
-				for (int xi = min_idx.X; xi <= max_idx.X; xi++)
-				{
-					FVector3i Idx(xi, yi, zi);
-					if (Idx != CenterIdx)
-					{
-						bool bFound = SearchCell(Idx);
-						if (bEarlyOut && bFound)
-						{
-							return TPair<PointDataType, RealType>(Nearest, MinDistSq);
-						}
-					}
-				}
+				return true; // continue
 			}
-		}
+			bool bFound = SearchCell(Idx);
+			return !(bEarlyOut && bFound);
+		});
 
 		if (Nearest == GetInvalidValue())
 		{
