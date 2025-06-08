@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Experimental/UnifiedError/UnifiedError.h"
+#include "Containers/AnsiString.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/Internationalization.h"
 #include "Logging/StructuredLog.h"
@@ -9,8 +10,6 @@
 
 namespace UE::UnifiedError
 {
-
-
 
 // FError functions
 
@@ -44,19 +43,63 @@ FText FError::GetFormatErrorText() const
 {
 	return ErrorDetails->GetErrorFormatString(*this);
 }
-/*
 
-
-UE::UnifiedError::FAnyString FError::GetErrorCodeString() const
+const FManditoryErrorDetails* FError::GetManditoryErrorDetails() const
 {
-	return ErrorDetails->GetErrorCodeString(*this);
+
+
+	TRefCountPtr<const IErrorDetails> CurrentIt = ErrorDetails;
+	while (CurrentIt != nullptr)
+	{
+		TRefCountPtr<const IErrorDetails> Next = CurrentIt->GetInnerErrorDetails();
+		if (Next == nullptr)
+		{
+			break;
+		}
+		CurrentIt = Next;
+	}
+
+	if (!ensure(CurrentIt.GetReference()))
+	{
+		return nullptr;
+	}
+	return (const FManditoryErrorDetails*)(CurrentIt.GetReference());
+
+
+	/*const TRefCountPtr<IErrorDetails> It = ErrorDetails;
+	while (const auto Next = It->GetInnerErrorDetails())
+	{
+		It = Next;
+	}
+
+	
+	if(!ensure(It.GetReference()))
+	{
+		return nullptr;
+	}
+	return (const FManditoryErrorDetails*)(It.GetReference());*/
 }
 
-UE::UnifiedError::FAnyString FError::GetModuleIdString() const
+FAnsiString FError::GetModuleIdAndErrorCodeString() const
 {
-	return ErrorDetails->GetModuleIdString(*this);
+	return FAnsiString::Printf("%s.%s", *GetModuleIdString(), *GetErrorCodeString());
 }
-*/
+
+
+FAnsiString FError::GetErrorCodeString() const
+{
+	const FManditoryErrorDetails* ManditoryErrorDetails = GetManditoryErrorDetails();
+	check(ManditoryErrorDetails);
+	return ManditoryErrorDetails->GetErrorCodeString(*this);
+}
+
+FAnsiString FError::GetModuleIdString() const
+{
+	const FManditoryErrorDetails* ManditoryErrorDetails = GetManditoryErrorDetails();
+	check(ManditoryErrorDetails);
+	return ManditoryErrorDetails->GetModuleIdString(*this);
+}
+
 
 
 #define USE_STRUCTURED_LOG_FOR_FERRORMESSAGE 1
@@ -278,6 +321,16 @@ void FError::AppendFormatString(FText&& InFormatString)
 	PushErrorDetails(NewErrorDetails);
 }
 
+
+FAnsiString FStaticErrorDetails::GetErrorCodeString(const FError& Error) const
+{
+	return FAnsiString(ErrorName);
+}
+
+FAnsiString FStaticErrorDetails::GetModuleIdString(const FError& Error) const
+{
+	return FAnsiString(ModuleName);
+}
 
 // Structured logging FError integration
 class FCbWriterErrorPropertyExtractor : public IErrorPropertyExtractor

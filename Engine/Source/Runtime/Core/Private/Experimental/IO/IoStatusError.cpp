@@ -2,23 +2,29 @@
 
 #include "Experimental/IO/IoStatusError.h"
 #include "IO/IoStatus.h"
+#include "Containers/AnsiString.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 
 
 namespace UE::UnifiedError::IoStore
 {
-	class FIoStoreErrorDetails : public UE::UnifiedError::FRefCountedErrorDetails
+	class FIoStoreErrorDetails : public UE::UnifiedError::FManditoryErrorDetails, public FRefCountBase
 	{
 	private:
 		FString ErrorMessage;
 		mutable FUtf8String CachedErrorName;
 		static const FText GenericErrorFormatString;
 	public:
+
 		FIoStoreErrorDetails(const FStringView& InErrorMessage)
 		{
 			ErrorMessage = InErrorMessage;
 		}
+
+		virtual FReturnedRefCountValue AddRef() const final { return FRefCountBase::AddRef(); }
+		virtual uint32 Release() const final { return FRefCountBase::Release(); }
+		virtual uint32 GetRefCount() const final { return FRefCountBase::GetRefCount(); }
 
 		const FUtf8String& GetErrorName(const FError& Error) const
 		{
@@ -27,6 +33,16 @@ namespace UE::UnifiedError::IoStore
 				CachedErrorName = TCHAR_TO_UTF8(GetIoErrorText(EIoErrorCode(Error.GetErrorCode())));
 			}
 			return CachedErrorName;
+		}
+
+		FAnsiString GetErrorCodeString(const UE::UnifiedError::FError& Error) const override
+		{
+			return TCHAR_TO_ANSI(GetIoErrorText(EIoErrorCode(Error.GetErrorCode())));
+		}
+
+		FAnsiString GetModuleIdString(const UE::UnifiedError::FError& Error) const override
+		{
+			return FAnsiString(UE::UnifiedError::IoStore::StaticModuleName);
 		}
 
 		/*
