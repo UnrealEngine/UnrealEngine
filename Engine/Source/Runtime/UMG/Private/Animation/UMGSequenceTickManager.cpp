@@ -72,6 +72,10 @@ void UUMGSequenceTickManager::AddWidget(UUserWidget* InWidget)
 	{
 		WidgetData->bIsTicking = true;
 	}
+	else if (bIsTicking)
+	{
+		PendingWeakUserWidgetData.Add(WeakWidget);
+	}
 	else
 	{
 		WeakUserWidgetData.Add(WeakWidget, FSequenceTickManagerWidgetData());
@@ -90,6 +94,10 @@ void UUMGSequenceTickManager::OnWidgetTicked(UUserWidget* InWidget)
 	if (FSequenceTickManagerWidgetData* WidgetData = WeakUserWidgetData.Find(InWidget))
 	{
 		WidgetData->bIsTicking = true;
+	}
+	else if (bIsTicking)
+	{
+		PendingWeakUserWidgetData.Add(InWidget);
 	}
 	else
 	{
@@ -219,6 +227,15 @@ void UUMGSequenceTickManager::TickWidgetAnimations(float DeltaSeconds)
 	}
 
 	ForceFlush();
+
+	if (PendingWeakUserWidgetData.Num() > 0)
+	{
+		for (TWeakObjectPtr<UUserWidget> WeakWidget : PendingWeakUserWidgetData)
+		{
+			WeakUserWidgetData.Add(WeakWidget, FSequenceTickManagerWidgetData());
+		}
+		PendingWeakUserWidgetData.Reset();
+	}
 
 	if (!Runner->IsCurrentlyEvaluating())
 	{

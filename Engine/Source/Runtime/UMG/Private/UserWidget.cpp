@@ -1919,11 +1919,13 @@ void UUserWidget::TickActionsAndAnimation(float InDeltaTime)
 		return;
 	}
 
-	// Update active movie scenes, none will be removed here, but new
-	// ones can be added during the tick, if a player ends and triggers
-	// starting another animation
-	for (FWidgetAnimationState& State : ActiveAnimations)
+	// Update active widget animations. None will be removed here, but new
+	// ones can be added during the tick, if one animation ends and triggers
+	// starting another animation. So iterate with indices always compared 
+	// to the new array size, and not an iterator.
+	for (int32 Index = 0; Index < ActiveAnimations.Num(); ++Index)
 	{
+		FWidgetAnimationState& State(ActiveAnimations[Index]);
 		State.Tick(InDeltaTime);
 	}
 }

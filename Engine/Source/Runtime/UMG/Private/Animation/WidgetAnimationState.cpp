@@ -186,6 +186,19 @@ void FWidgetAnimationState::Tick(float InDeltaSeconds)
 		return;
 	}
 
+	TSharedPtr<FMovieSceneEntitySystemRunner> EntitySystemRunner = SharedPlaybackState->GetRunner();
+	if (!EntitySystemRunner)
+	{
+#if !NO_LOGGING
+		if (UE::UMG::GVarAnimationDetailedLogging)
+		{
+			UE_LOG(LogUMG, Log, TEXT("Animation: Ticking '%s' [%d] aborted, shared playback state has no runner."),
+					*GetNameSafe(Animation), StateIndex);
+		}
+#endif
+		return;
+	}
+
 	const EMovieScenePlayerStatus::Type PreviousPlaybackStatus = PlaybackManager.GetPlaybackStatus();
 	if (PreviousPlaybackStatus == EMovieScenePlayerStatus::Playing)
 	{
@@ -204,7 +217,6 @@ void FWidgetAnimationState::Tick(float InDeltaSeconds)
 
 		// Queue up the evalutions as needed. If we finished playback, setup our OnStopped callback
 		// to tear things down.
-		TSharedPtr<FMovieSceneEntitySystemRunner> EntitySystemRunner = SharedPlaybackState->GetRunner();
 		for (int32 Index = 0; Index < TickContexts.Num(); ++Index)
 		{
 			FMovieSceneContext& TickContext(TickContexts[Index]);

@@ -67,6 +67,9 @@ private:
 	TMap<TWeakObjectPtr<UUserWidget>, FSequenceTickManagerWidgetData> WeakUserWidgetData;
 
 	UPROPERTY(transient)
+	TArray<TWeakObjectPtr<UUserWidget>> PendingWeakUserWidgetData;
+
+	UPROPERTY(transient)
 	TObjectPtr<UMovieSceneEntitySystemLinker> Linker;
 
 	TSharedPtr<FMovieSceneEntitySystemRunner> Runner;
