@@ -1157,6 +1157,11 @@ void UWorldPartitionRuntimeHashSet::PostLoad()
 	{
 		FixupHLODSetup(RuntimePartition);
 	}
+
+	if (!GetWorld()->IsGameWorld())
+	{
+		FlushStreamingContent();
+	}
 }
 
 void UWorldPartitionRuntimeHashSet::FixupHLODSetup(FRuntimePartitionDesc& RuntimePartition)
