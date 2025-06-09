@@ -394,6 +394,11 @@ static HRESULT CreateVideoMediaOutputStream(IMFMediaType** OutVideoMediaTypeOutp
 		Result = MFCreateMediaType(OutVideoMediaTypeOutput);
 	}
 
+	if (*OutVideoMediaTypeOutput == nullptr)
+	{
+		return Result;
+	}
+
 	// Set the major media type for the stream.
  	if (SUCCEEDED(Result))
 	{
@@ -506,6 +511,11 @@ static HRESULT CreateAudioMediaOutputStream(IMFMediaType** OutVideoMediaTypeOutp
 		Result = MFCreateMediaType(OutVideoMediaTypeOutput);
 	}
 
+	if (*OutVideoMediaTypeOutput == nullptr)
+	{
+		return Result;
+	}
+
 	if (SUCCEEDED(Result))
 	{
 		Result = (*OutVideoMediaTypeOutput)->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
@@ -552,6 +562,11 @@ static HRESULT CreateVideoMediaTypeIn(IMFMediaType** OutVideoMediaTypeIn, const 
 	if (SUCCEEDED(Result))
 	{
 		Result = MFCreateMediaType(OutVideoMediaTypeIn);
+	}
+
+	if (*OutVideoMediaTypeIn == nullptr)
+	{
+		return Result;
 	}
 
 	// Set the major media type for the stream.
@@ -622,6 +637,11 @@ static HRESULT CreateAudioMediaTypeIn(IMFMediaType** OutAudioMediaTypeIn, const 
 		Result = MFCreateMediaType(OutAudioMediaTypeIn);
 	}
 
+	if (*OutAudioMediaTypeIn == nullptr)
+	{
+		return Result;
+	}
+
 	if (SUCCEEDED(Result))
 	{
 		Result = (*OutAudioMediaTypeIn)->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
@@ -678,6 +698,11 @@ static HRESULT CreateAudioMediaTypeIn(IMFMediaType** OutAudioMediaTypeIn, const 
 static HRESULT GetVideoStreamEncoderAttributes(IMFAttributes** OutEncoderAttributes, const FMoviePipelineMP4EncoderOptions& InOptions)
 {
 	HRESULT Result = MFCreateAttributes(OutEncoderAttributes, 1);
+
+	if (*OutEncoderAttributes == nullptr)
+	{
+		return Result;
+	}
 
 	// These are set for H264 encoding and may be different for other formats in the future.
 	{

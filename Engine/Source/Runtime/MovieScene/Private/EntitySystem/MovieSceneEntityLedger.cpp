@@ -101,8 +101,12 @@ void FEntityLedger::UpdateOneShotEntities(UMovieSceneEntitySystemLinker* Linker,
 		}
 
 		Params.EntityID = Query.Entity.Key.EntityID;
-		Params.EntityMetaData = EntityField->FindMetaData(Query);
-		Params.SharedMetaData = EntityField->FindSharedMetaData(Query);
+
+		if (EntityField)
+		{
+			Params.EntityMetaData = EntityField->FindMetaData(Query);
+			Params.SharedMetaData = EntityField->FindSharedMetaData(Query);
+		}
 
 		if (ImportParams.bPreRoll && (Params.EntityMetaData == nullptr || Params.EntityMetaData->bEvaluateInSequencePreRoll == false))
 		{
@@ -161,8 +165,12 @@ void FEntityLedger::UpdateConditionalEntities(UMovieSceneEntitySystemLinker* Lin
 	for (const FMovieSceneEvaluationFieldEntityQuery& Query : ConditionalEntities)
 	{
 		Params.EntityID = Query.Entity.Key.EntityID;
-		Params.EntityMetaData = EntityField->FindMetaData(Query);
-		Params.SharedMetaData = EntityField->FindSharedMetaData(Query);
+
+		if (EntityField)
+		{
+			Params.EntityMetaData = EntityField->FindMetaData(Query);
+			Params.SharedMetaData = EntityField->FindSharedMetaData(Query);
+		}
 
 		// We cache all results here in the temp cache we've made so at least we won't re-run the same condition multiple times each tick
 		bool bConditionPassed = CanImportEntity(Linker, ImportParams, EntityField, Query, DummyEntitySet, ConditionResultCache, true);
@@ -250,7 +258,7 @@ void FEntityLedger::FindImportedEntities(TWeakObjectPtr<UObject> EntityOwner, TA
 bool FEntityLedger::CanImportEntity(UMovieSceneEntitySystemLinker* Linker, const FEntityImportSequenceParams& ImportParams, const FMovieSceneEntityComponentField* EntityField, const FMovieSceneEvaluationFieldEntityQuery& Query, FMovieSceneEvaluationFieldEntitySet& OutPerTickConditionalEntities, TMap<uint32, bool>& ConditionResultCache, bool bUpdatingPerTickEntities)
 {
 	// If we don't have a condition, just return true
-	const FMovieSceneEvaluationFieldEntityMetaData* EntityMetadata = EntityField->FindMetaData(Query);
+	const FMovieSceneEvaluationFieldEntityMetaData* EntityMetadata = EntityField ? EntityField->FindMetaData(Query) : nullptr;
 	if (!EntityMetadata || !EntityMetadata->Condition)
 	{
 		return true;
@@ -269,9 +277,12 @@ bool FEntityLedger::CanImportEntity(UMovieSceneEntitySystemLinker* Linker, const
 
 	FGuid BindingID;
 
-	if (const FMovieSceneEvaluationFieldSharedEntityMetaData* SharedMetadata = EntityField->FindSharedMetaData(Query))
+	if (EntityField)
 	{
-		BindingID = SharedMetadata->ObjectBindingID;
+		if (const FMovieSceneEvaluationFieldSharedEntityMetaData* SharedMetadata = EntityField->FindSharedMetaData(Query))
+		{
+			BindingID = SharedMetadata->ObjectBindingID;
+		}
 	}
 
 	// If we have a valid binding ID, and the condition depends on object binding, then we must ensure the object binding is resolved
@@ -323,8 +334,12 @@ void FEntityLedger::ImportEntity(UMovieSceneEntitySystemLinker* Linker, const FE
 	FEntityImportParams Params;
 	Params.Sequence = ImportParams;
 	Params.EntityID = Query.Entity.Key.EntityID;
-	Params.EntityMetaData = EntityField->FindMetaData(Query);
-	Params.SharedMetaData = EntityField->FindSharedMetaData(Query);
+	
+	if (EntityField)
+	{
+		Params.EntityMetaData = EntityField->FindMetaData(Query);
+		Params.SharedMetaData = EntityField->FindSharedMetaData(Query);
+	}
 
 	bool bUnsupportedPrePostRoll = false;
 	if (ImportParams.bPreRoll && (Params.EntityMetaData == nullptr || Params.EntityMetaData->bEvaluateInSequencePreRoll == false))

@@ -1279,10 +1279,12 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToPossessable(TSharedRef<ISe
 		return CreatedPossessable;
 	}
 
+	const FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences();
+
 	FMovieScenePossessable* ExistingPossessable = MovieScene->FindPossessable(BindingGuid);
-	if (ExistingPossessable)
+	if (ExistingPossessable && BindingReferences)
 	{
-		if (const FMovieSceneBindingReference* ExistingReference = Sequence->GetBindingReferences()->GetReference(BindingGuid, BindingIndex))
+		if (const FMovieSceneBindingReference* ExistingReference = BindingReferences->GetReference(BindingGuid, BindingIndex))
 		{
 			if (!ExistingReference->CustomBinding)
 			{
@@ -1359,7 +1361,7 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToPossessable(TSharedRef<ISe
 		}
 		else if (ExistingPossessable)
 		{
-			if (const FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
+			if (BindingReferences)
 			{
 				// If we don't have multiple bound objects, use the Possessable name instead of the template label
 				if (BindingReferences->GetReferences(BindingGuid).Num() == 1)
@@ -1392,8 +1394,8 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToPossessable(TSharedRef<ISe
 	// Create or replace the binding
 	FGuid NewPossessableGuid = CreateOrReplaceBinding(Sequencer, Sequence, PossessedObject, CreateBindingParams);
 
-	TArrayView<const FMovieSceneBindingReference> BindingReferences = Sequence->GetBindingReferences()->GetReferences(BindingGuid);
-	bool bAnySpawnablesLeft = Algo::AnyOf(BindingReferences, [](const FMovieSceneBindingReference& BindingReference) { return BindingReference.CustomBinding && BindingReference.CustomBinding->IsA<UMovieSceneSpawnableBindingBase>(); });
+	TArrayView<const FMovieSceneBindingReference> References = BindingReferences ? BindingReferences->GetReferences(BindingGuid) : TArrayView<const FMovieSceneBindingReference>();
+	bool bAnySpawnablesLeft = Algo::AnyOf(References, [](const FMovieSceneBindingReference& BindingReference) { return BindingReference.CustomBinding && BindingReference.CustomBinding->IsA<UMovieSceneSpawnableBindingBase>(); });
 
 	// If we're converting from a spawnable and none of the other bindings on the guid are spawnable, we'll need to remove the spawn track
 	if (bConvertFromSpawnable && !bAnySpawnablesLeft)
@@ -2701,7 +2703,7 @@ FGuid TryCreateCustomBinding(TSharedPtr<ISequencer> Sequencer, UObject* CustomBi
 
 	if (InParams.CustomBinding)
 	{
-		const FMovieSceneBindingReference* PreviousBindingReference = BindingReferences->GetReference(InParams.ReplacementGuid, InParams.BindingIndex);
+		const FMovieSceneBindingReference* PreviousBindingReference = BindingReferences ? BindingReferences->GetReference(InParams.ReplacementGuid, InParams.BindingIndex) : nullptr;
 		// We've been provided a custom binding pre-created. Ensure it supports the object given
 		if (CustomBindingObject == nullptr 
 			|| InParams.CustomBinding->SupportsBindingCreationFromObject(CustomBindingObject)
@@ -2789,7 +2791,10 @@ FGuid TryCreateCustomBinding(TSharedPtr<ISequencer> Sequencer, UObject* CustomBi
 		}
 
 		// Add the custom binding
-		BindingReferences->AddOrReplaceBinding(NewID, NewCustomBinding, InParams.BindingIndex);
+		if (BindingReferences)
+		{
+			BindingReferences->AddOrReplaceBinding(NewID, NewCustomBinding, InParams.BindingIndex);
+		}
 
 		UObject* SpawnedObject = nullptr;
 
@@ -3025,7 +3030,10 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 
 			if (InParams.ReplacementGuid.IsValid() && !ParentID.IsValid())
 			{
-				BindingReferences->AddOrReplaceBinding(NewID, MoveTemp(Locator), InParams.BindingIndex);
+				if (BindingReferences)
+				{
+					BindingReferences->AddOrReplaceBinding(NewID, MoveTemp(Locator), InParams.BindingIndex);
+				}
 				if (Sequencer)
 				{
 					Sequencer->GetEvaluationState()->Invalidate(NewID, Sequencer->GetFocusedTemplateID());
@@ -3033,7 +3041,10 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 			}
 			else
 			{
-				BindingReferences->AddBinding(NewID, MoveTemp(Locator));
+				if (BindingReferences)
+				{
+					BindingReferences->AddBinding(NewID, MoveTemp(Locator));
+				}
 			}
 		}
 
