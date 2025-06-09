@@ -195,29 +195,15 @@ bool UWorldPartitionRuntimeCellTransformerISM::CanAutoInstanceActor(AActor* InAc
 
 bool UWorldPartitionRuntimeCellTransformerISM::CanRemoveActor(AActor* InActor) const
 {
-	uint32 NumRuntimeComponents = 0;
 	for (UActorComponent* Component : InActor->GetComponents())
 	{
-		if (!Component->IsEditorOnly())
+		if (!Component->IsEditorOnly() && !CanIgnoreComponent(Component))
 		{
-			NumRuntimeComponents++;
+			return false;
 		}
 	}
 		
-	if (!NumRuntimeComponents)
-	{
-		return true;
-	}
-
-	if (NumRuntimeComponents == 1)
-	{
-		if (InActor->GetRootComponent() && ExactCast<USceneComponent>(InActor->GetRootComponent()))
-		{
-			return true;
-		}
-	}
-
-	return false;
+	return true;
 }
 #endif
 

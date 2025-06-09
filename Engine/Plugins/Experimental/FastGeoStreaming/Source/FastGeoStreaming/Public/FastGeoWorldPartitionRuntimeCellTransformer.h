@@ -54,6 +54,8 @@ public:
 public:
 	//~ Begin UWorldPartitionRuntimeCellTransformer Interface.
 	virtual void Transform(ULevel* InLevel) override final;
+	virtual void ForEachIgnoredComponentClass(TFunctionRef<bool(const TSubclassOf<UActorComponent>&)> Func) const override final;
+	virtual void ForEachIgnoredExactComponentClass(TFunctionRef<bool(const TSubclassOf<UActorComponent>&)> Func) const override final;
 	//~ End UWorldPartitionRuntimeCellTransformer Interface.
 
 	//~ Begin UObject Interface.

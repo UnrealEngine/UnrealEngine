@@ -353,6 +353,48 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 	}
 }
 
+void UFastGeoWorldPartitionRuntimeCellTransformer::ForEachIgnoredComponentClass(TFunctionRef<bool(const TSubclassOf<UActorComponent>&)> Func) const
+{
+	Super::ForEachIgnoredComponentClass(Func);
+
+	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : IgnoredRemainingComponentClasses)
+	{
+		if (!Func(IgnoredComponentClass))
+		{
+			return;
+		}
+	}
+
+	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : BuiltinIgnoredRemainingComponentClasses)
+	{
+		if (!Func(IgnoredComponentClass))
+		{
+			return;
+		}
+	}
+}
+
+void UFastGeoWorldPartitionRuntimeCellTransformer::ForEachIgnoredExactComponentClass(TFunctionRef<bool(const TSubclassOf<UActorComponent>&)> Func) const
+{
+	Super::ForEachIgnoredExactComponentClass(Func);
+
+	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : IgnoredRemainingExactComponentClasses)
+	{
+		if (!Func(IgnoredComponentClass))
+		{
+			return;
+		}
+	}
+
+	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : BuiltinIgnoredRemainingExactComponentClasses)
+	{
+		if (!Func(IgnoredComponentClass))
+		{
+			return;
+		}
+	}
+}
+
 TMap<AActor*, TArray<AActor*>> UFastGeoWorldPartitionRuntimeCellTransformer::BuildActorsReferencesMap(const TArray<AActor*>& InActors)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldPartitionRuntimeCellTransformer::BuildActorsReferencesMap);
@@ -927,37 +969,9 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		return { EFastGeoTransform::Discard, [InComponent] { return FString::Printf(TEXT("Component %s has no collision and is not visible"), *FastGeo::GetComponentShortName(InComponent)); } };
 	}
 
-	UClass* ComponentClass = InComponent->GetClass();
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : IgnoredRemainingComponentClasses)
+	if (CanIgnoreComponent(InComponent))
 	{
-		if (ComponentClass->IsChildOf(IgnoredComponentClass))
-		{
-			return { EFastGeoTransform::Discard };
-		}
-	}
-
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : BuiltinIgnoredRemainingComponentClasses)
-	{
-		if (ComponentClass->IsChildOf(IgnoredComponentClass))
-		{
-			return { EFastGeoTransform::Discard };
-		}
-	}
-
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : IgnoredRemainingExactComponentClasses)
-	{
-		if (ComponentClass == IgnoredComponentClass)
-		{
-			return { EFastGeoTransform::Discard };
-		}
-	}
-
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : BuiltinIgnoredRemainingExactComponentClasses)
-	{
-		if (ComponentClass == IgnoredComponentClass)
-		{
-			return { EFastGeoTransform::Discard };
-		}
+		return { EFastGeoTransform::Discard };
 	}
 
 	return EFastGeoTransform::Allow;
