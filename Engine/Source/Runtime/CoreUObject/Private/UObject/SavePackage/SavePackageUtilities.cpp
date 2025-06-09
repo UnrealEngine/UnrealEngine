@@ -641,6 +641,7 @@ bool CanStripEditorOnlyImportsAndExports()
 		FCanStripEditorOnlyExportsAndImports()
 			: bCanStripEditorOnlyObjects(true)
 		{
+			UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
 			GConfig->GetBool(TEXT("Core.System"), TEXT("CanStripEditorOnlyExportsAndImports"), bCanStripEditorOnlyObjects, GEngineIni);
 		}
 		FORCEINLINE operator bool() const { return bCanStripEditorOnlyObjects; }
@@ -1299,6 +1300,9 @@ FCanSkipEditorReferencedPackagesWhenCooking::FCanSkipEditorReferencedPackagesWhe
 	{
 		bWarned = true;
 		bool bResult = true;
+
+		UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
+
 		GConfig->GetBool(TEXT("Core.System"), TEXT("CanSkipEditorReferencedPackagesWhenCooking"), bResult, GEngineIni);
 		if (bResult)
 		{

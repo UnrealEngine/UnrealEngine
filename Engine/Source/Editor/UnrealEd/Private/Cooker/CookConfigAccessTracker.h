@@ -128,17 +128,4 @@ public:
 
 }
 
-#else // !UE_WITH_CONFIG_TRACKING
-
-namespace UE::ConfigAccessTracking
-{
-
-struct FIgnoreScope
-{
-	FIgnoreScope() {}
-	~FIgnoreScope() {}
-};
-
-} // namespace UE::ConfigAccessTracking
-
-#endif // else !UE_WITH_CONFIG_TRACKING
+#endif // #if UE_WITH_CONFIG_TRACKING

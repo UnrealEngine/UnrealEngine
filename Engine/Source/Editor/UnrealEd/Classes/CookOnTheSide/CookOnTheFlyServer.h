@@ -49,6 +49,7 @@ struct FGenericMemoryStats;
 struct FPropertyChangedEvent;
 struct FResourceSizeEx;
 
+namespace UE::Cook { void CalculateGlobalDependenciesHash(const ITargetPlatform* Platform, const UCookOnTheFlyServer& COTFS); }
 namespace UE::LinkerLoad { enum class EImportBehavior : uint8; }
 
 enum class ECookInitializationFlags
@@ -1016,6 +1017,10 @@ private:
 	FBeginCookContext CreateBeginCookByTheBookContext(const FCookByTheBookStartupOptions& StartupOptions);
 	/** Set the PlatformManager's session platforms and finish filling out the BeginContext for StartCookByTheBook */
 	void SelectSessionPlatforms(FBeginCookContext& BeginContext);
+
+	/** Calculate the global dependencies hashes for every platform being cooked. This needs to be called after SelectSessionPlatforms.*/
+	void CalculateGlobalDependenciesHashes();
+
 	/** CollectFilesToCook and add them as external requests. */
 	void GenerateInitialRequests(FBeginCookContext& BeginContext);
 	/** If cooking DLC, initialize cooked PackageDatas for all of the packages cooked by the base release. */
@@ -1741,4 +1746,6 @@ private:
 	friend UE::Cook::FSoftGCHistory;
 	friend UE::Cook::FWorkerRequestsLocal;
 	friend UE::Cook::FWorkerRequestsRemote;
+
+	friend void UE::Cook::CalculateGlobalDependenciesHash(const ITargetPlatform* Platform, const UCookOnTheFlyServer& COTFS);
 };

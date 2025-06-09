@@ -10,6 +10,7 @@
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookGlobalDependencies.h"
 #include "Cooker/PackageBuildDependencyTracker.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookPackageSplitter.h"
@@ -85,8 +86,11 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("EditorDomain is unavailable."));
 		return ECurrentKeyResult::Error;
 	}
+	
 	FBlake3 KeyBuilder;
-	KeyBuilder.Update(&CookIncrementalVersion, sizeof(CookIncrementalVersion));
+
+	FBlake3Hash GlobalDependencies = GetGlobalDependenciesHash(TargetPlatform);
+	KeyBuilder.Update(&GlobalDependencies, sizeof(GlobalDependencies));
 
 	ECurrentKeyResult Result = ECurrentKeyResult::Success;
 	FCookDependencyContext Context(&KeyBuilder,

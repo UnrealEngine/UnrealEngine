@@ -160,6 +160,8 @@ struct FSection;
 // Define FIgnoreScope even when !UE_WITH_CONFIG_TRACKING so we don't need to wrap its use in a macro.
 struct FIgnoreScope
 {
+	FIgnoreScope(){}
+	~FIgnoreScope(){}
 };
 
 } // namespace UE::ConfigAccessTracking

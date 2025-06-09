@@ -5,6 +5,7 @@
 #include "Serialization/UnversionedPropertySerializationTest.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/ConfigAccessTracking.h"
 #include "Misc/ScopeRWLock.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyOptional.h"
@@ -910,6 +911,8 @@ GUPSIniValueCache;
 
 bool CanUseUnversionedPropertySerialization(const ITargetPlatform* Target)
 {
+	UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
+
 	if (!Target)
 	{
 		// Use current platform settings

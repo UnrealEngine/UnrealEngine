@@ -317,6 +317,8 @@ void FSaveContext::SetupHarvestingRealms()
 	// Generate the automatic optional context inclusion asset list
 	static bool bAssetListGenerated = [](TArray<TSoftClassPtr<UObject>>& OutAssetList)
 		{
+			UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
+
 			TArray<FString> AssetList;
 			GConfig->GetArray(TEXT("CookSettings"), TEXT("AutomaticOptionalInclusionAssetType"), AssetList, GEditorIni);
 			for (const FString& AssetType : AssetList)
