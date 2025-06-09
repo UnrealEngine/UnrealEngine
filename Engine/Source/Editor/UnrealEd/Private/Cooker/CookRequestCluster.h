@@ -76,7 +76,7 @@ public:
 	/** PackageData container interface: remove the PackageData from this container. */
 	void RemovePackageData(FPackageData* PackageData);
 	void OnNewReachablePlatforms(FPackageData* PackageData);
-	void OnPlatformAddedToSession(const ITargetPlatform* TargetPlatform);
+	void OnBeforePlatformAddedToSession(const ITargetPlatform* TargetPlatform);
 	void OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatform);
 	void RemapTargetPlatforms(TMap<ITargetPlatform*, ITargetPlatform*>& Remap);
 

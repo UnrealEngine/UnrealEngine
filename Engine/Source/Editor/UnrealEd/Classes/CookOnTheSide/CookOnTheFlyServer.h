@@ -600,6 +600,7 @@ private:
 	 */
 	void OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatform, int32 RemovedIndex);
 	/** Update structures that have data per platfrom when COTF adds a new SessionPlatform. */
+	void OnBeforePlatformAddedToSession(const ITargetPlatform* TargetPlatform);
 	void OnPlatformAddedToSession(const ITargetPlatform* TargetPlatform);
 
 	void InitializePollables();

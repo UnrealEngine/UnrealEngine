@@ -637,32 +637,26 @@ void FRequestCluster::OnNewReachablePlatforms(FPackageData* PackageData)
 	}
 }
 
-void FRequestCluster::OnPlatformAddedToSession(const ITargetPlatform* TargetPlatform)
+void FRequestCluster::OnBeforePlatformAddedToSession(const ITargetPlatform* TargetPlatform)
 {
-	if (GraphSearch.IsStarted())
+	FCookerTimer CookerTimer(FCookerTimer::Forever);
+	bool bComplete;
+	while (Process(CookerTimer, bComplete), !bComplete)
 	{
-		FCookerTimer CookerTimer(FCookerTimer::Forever);
-		bool bComplete;
-		while (PumpExploration(CookerTimer, bComplete), !bComplete)
-		{
-			UE_LOG(LogCook, Display, TEXT("Waiting for RequestCluster to finish before adding platform to session."));
-			FPlatformProcess::Sleep(.001f);
-		}
+		UE_LOG(LogCook, Display, TEXT("Waiting for RequestCluster to finish before adding platform to session."));
+		FPlatformProcess::Sleep(.001f);
 	}
 }
 
 void FRequestCluster::OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatform)
 {
-	if (GraphSearch.IsStarted())
+	FCookerTimer CookerTimer(FCookerTimer::Forever);
+	bool bComplete;
+	while (Process(CookerTimer, bComplete), !bComplete)
 	{
-		FCookerTimer CookerTimer(FCookerTimer::Forever);
-		bool bComplete;
-		while (PumpExploration(CookerTimer, bComplete), !bComplete)
-		{
-			UE_LOG(LogCook, Display,
-				TEXT("Waiting for RequestCluster to finish before removing platform from session."));
-			FPlatformProcess::Sleep(.001f);
-		}
+		UE_LOG(LogCook, Display,
+			TEXT("Waiting for RequestCluster to finish before removing platform from session."));
+		FPlatformProcess::Sleep(.001f);
 	}
 }
 

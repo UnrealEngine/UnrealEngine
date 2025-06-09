@@ -151,18 +151,34 @@ void FPlatformManager::AddSessionPlatform(UCookOnTheFlyServer& COTFS, FPlatformI
 	checkf(IsSchedulerThread(), TEXT("Writing to SessionPlatforms is only allowed from the scheduler thread."));
 	CreatePlatformData(TargetPlatform);
 
-	FRWScopeLock ScopeLock(SessionLock, FRWScopeLockType::SLT_Write);
-	if (SessionPlatforms.Contains(TargetPlatform))
 	{
-		return;
+		FRWScopeLock ScopeLock(SessionLock, FRWScopeLockType::SLT_ReadOnly);
+		if (SessionPlatforms.Contains(TargetPlatform))
+		{
+			return;
+		}
 	}
-	SessionPlatforms.Add(TargetPlatform);
+
+	if (COTFS.bSessionRunning)
+	{
+		COTFS.OnBeforePlatformAddedToSession(TargetPlatform);
+	}
+
+	{
+		FRWScopeLock ScopeLock(SessionLock, FRWScopeLockType::SLT_Write);
+		if (SessionPlatforms.Contains(TargetPlatform))
+		{
+			return;
+		}
+		SessionPlatforms.Add(TargetPlatform);
+		COTFS.bSessionRunning = true;
+		bHasSelectedSessionPlatforms = true;
+	}
+
 	if (COTFS.bSessionRunning)
 	{
 		COTFS.OnPlatformAddedToSession(TargetPlatform);
 	}
-	COTFS.bSessionRunning = true;
-	bHasSelectedSessionPlatforms = true;
 }
 
 FPlatformData* FPlatformManager::GetPlatformData(FPlatformId Platform)

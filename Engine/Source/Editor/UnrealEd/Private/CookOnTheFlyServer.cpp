@@ -3497,6 +3497,16 @@ void UCookOnTheFlyServer::OnRemoveSessionPlatform(const ITargetPlatform* TargetP
 	WorkerRequests->OnRemoveSessionPlatform(TargetPlatform);
 }
 
+void UCookOnTheFlyServer::OnBeforePlatformAddedToSession(const ITargetPlatform* TargetPlatform)
+{
+	using namespace UE::Cook;
+
+	for (TUniquePtr<FRequestCluster>& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
+	{
+		Cluster->OnBeforePlatformAddedToSession(TargetPlatform);
+	}
+}
+
 void UCookOnTheFlyServer::OnPlatformAddedToSession(const ITargetPlatform* TargetPlatform)
 {
 	using namespace UE::Cook;
@@ -3504,10 +3514,6 @@ void UCookOnTheFlyServer::OnPlatformAddedToSession(const ITargetPlatform* Target
 	for (FDiscoveryQueueElement& Element : PackageDatas->GetRequestQueue().GetDiscoveryQueue())
 	{
 		Element.ReachablePlatforms.OnPlatformAddedToSession(TargetPlatform);
-	}
-	for (TUniquePtr<FRequestCluster>& Cluster : PackageDatas->GetRequestQueue().GetRequestClusters())
-	{
-		Cluster->OnPlatformAddedToSession(TargetPlatform);
 	}
 }
 
