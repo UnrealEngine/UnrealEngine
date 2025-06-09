@@ -1526,6 +1526,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void SetupVerse()
 		{
+			bAllowUETypesInNamespaces = true;
 			if (Target.bUseVerseVM)
 			{
 				PublicDependencyModuleNames.AddRange(
