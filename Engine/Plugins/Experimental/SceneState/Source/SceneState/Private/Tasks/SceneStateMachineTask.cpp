@@ -42,7 +42,7 @@ void FSceneStateMachineTask::OnStart(const FSceneStateExecutionContext& InContex
 		return;
 	}
 
-	Instance.ExecutionContext.Setup(InContext.GetRootState());
+	Instance.ExecutionContext.Setup(InContext);
 
 	StateMachine->Setup(Instance.ExecutionContext);
 

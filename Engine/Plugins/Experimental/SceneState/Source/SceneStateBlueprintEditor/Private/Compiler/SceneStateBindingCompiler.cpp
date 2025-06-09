@@ -191,9 +191,10 @@ void FBindingCompiler::AddTaskBindingDescs()
 				FSceneStateBindingDesc BindingDesc;
 				BindingDesc.ID = InBindingDesc.Id;
 				BindingDesc.Name = InBindingDesc.Name;
-				BindingDesc.Struct = InBindingDesc.Struct;
+				BindingDesc.Struct = InBindingDesc.DataView.GetStruct();
 				BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::TaskExtension, TaskIndex, InBindingDesc.DataIndex);
 
+				This->AddDataView(BindingDesc.DataHandle, InBindingDesc.DataView);
 				This->AddBindingDesc(MoveTemp(BindingDesc));
 			});
 	}
@@ -404,14 +405,22 @@ void FBindingCompiler::CompileReferences()
 
 	for (const FSceneStateBinding& ReferenceBinding : ReferenceBindings)
 	{
-		const FPropertyBindingDataView TemplateDataView = TemplateDataViewMap[ReferenceBinding.TargetDataHandle];
+		const FPropertyBindingDataView* TemplateDataView = TemplateDataViewMap.Find(ReferenceBinding.TargetDataHandle);
+		if (!TemplateDataView)
+		{
+			const FText ErrorMessageFormat = FText::Format(LOCTEXT("FailedResolvingTargetDataView", "Error finding target data view for binding {0}")
+				, FText::FromString(ReferenceBinding.ToString()));
+
+			Context.MessageLog.Error(*ErrorMessageFormat.ToString());
+			continue;
+		}
 
 		TargetIndirections.Reset();
-		if (!ReferenceBinding.GetTargetPath().ResolveIndirectionsWithValue(TemplateDataView, TargetIndirections, &ErrorMessage))
+		if (!ReferenceBinding.GetTargetPath().ResolveIndirectionsWithValue(*TemplateDataView, TargetIndirections, &ErrorMessage))
 		{
 			const FText ErrorMessageFormat = FText::Format(LOCTEXT("FailedResolvingReferenceIndirection"
 				, "Error resolving path in {0} ({1}): {2}")
-				, FText::FromString(GetNameSafe(TemplateDataView.GetStruct()))
+				, FText::FromString(GetNameSafe(TemplateDataView->GetStruct()))
 				, FText::FromString(ReferenceBinding.ToString())
 				, FText::FromString(ErrorMessage));
 

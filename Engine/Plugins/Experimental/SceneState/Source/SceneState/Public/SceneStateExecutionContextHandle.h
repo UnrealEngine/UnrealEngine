@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Templates/TypeHash.h"
 
 namespace UE::SceneState
 {
@@ -23,11 +24,11 @@ public:
 
 	friend uint32 GetTypeHash(FExecutionContextHandle InHandle)
 	{
-		return InHandle.Id;
+		return ::GetTypeHash(InHandle.Id);
 	}
 
 private:
-	uint32 Id = 0;
+	uint64 Id = 0;
 
 	friend class FExecutionContextRegistry;
 };

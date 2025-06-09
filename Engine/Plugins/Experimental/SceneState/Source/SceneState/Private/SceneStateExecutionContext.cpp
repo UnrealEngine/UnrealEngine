@@ -61,6 +61,15 @@ USceneStateEventStream* FSceneStateExecutionContext::GetEventStream() const
 	return nullptr;
 }
 
+void FSceneStateExecutionContext::Setup(const FSceneStateExecutionContext& InParentContext)
+{
+	Setup(InParentContext.GetRootState());
+	check(RootState);
+
+	const TSharedRef<UE::SceneState::FExecutionContextRegistry> ContextRegistry = RootState->GetContextRegistry();
+	ParentHandle = ContextRegistry->FindHandle(InParentContext);
+}
+
 void FSceneStateExecutionContext::Setup(USceneStateObject* InRootState)
 {
 	Reset();
@@ -152,6 +161,12 @@ FPropertyBindingDataView FSceneStateExecutionContext::FindDataView(const FSceneS
 			return StateMachineInstance->Parameters.GetMutableValue();
 		}
 		break;
+	}
+
+	// The data handle could be exclusively on the parent context, so call FindDataView on the parent too
+	if (const FSceneStateExecutionContext* ParentContext = FindParentContext())
+	{
+		return ParentContext->FindDataView(InDataHandle);
 	}
 
 	return FPropertyBindingDataView();
@@ -643,6 +658,15 @@ void FSceneStateExecutionContext::RemoveTransitionInstance(const FSceneStateTran
 	{
 		TransitionInstances.Remove(TransitionIndex);
 	}
+}
+
+const FSceneStateExecutionContext* FSceneStateExecutionContext::FindParentContext() const
+{
+	if (TSharedPtr<UE::SceneState::FExecutionContextRegistry> ContextRegistry = ContextRegistryWeak.Pin())
+	{
+		return ContextRegistry->FindContext(ParentHandle);
+	}
+	return nullptr;
 }
 
 bool FSceneStateExecutionContext::GetStateIndex(const FSceneState& InState, uint16& OutIndex) const

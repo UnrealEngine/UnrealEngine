@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "SceneStateExecutionContextHandle.h"
 #include "SceneStateInstance.h"
 #include "SceneStateMachineInstance.h"
 #include "SceneStatePropertyUtils.h"
@@ -78,6 +79,12 @@ struct FSceneStateExecutionContext
 
 	/** Gets the Event Stream from the Root State if available */
 	SCENESTATE_API USceneStateEventStream* GetEventStream() const;
+
+	/**
+	 * Initialization for a context with a parent context.
+	 * @param InParentContext the parent of this execution context
+	 */
+	SCENESTATE_API void Setup(const FSceneStateExecutionContext& InParentContext);
 
 	/**
 	 * Initialization for the Context.
@@ -201,6 +208,9 @@ struct FSceneStateExecutionContext
 	void RemoveTransitionInstance(const FSceneStateTransition& InTransition) const;
 
 private:
+	/** Retrieves the parent execution context if existing. Can be null */
+	const FSceneStateExecutionContext* FindParentContext() const;
+
 	/** Retrieves the Absolute Index of a State in the State array */
 	bool GetStateIndex(const FSceneState& InState, uint16& OutIndex) const;
 
@@ -245,6 +255,9 @@ private:
 	 */
 	UPROPERTY()
 	mutable TMap<uint16, FSceneStateTransitionInstance> TransitionInstances;
+
+	/** Context handle to the parent execution context. Can be invalid. */
+	UE::SceneState::FExecutionContextHandle ParentHandle;
 
 	/** Weak reference to the registry containing this context */
 	TWeakPtr<UE::SceneState::FExecutionContextRegistry> ContextRegistryWeak;

@@ -23,8 +23,8 @@ struct FTaskBindingDesc
 	/** Name of the struct (used for debugging, logging, cosmetic). */
 	FName Name;
 
-	/** The type of the struct or class. */
-	TObjectPtr<const UStruct> Struct = nullptr;
+	/** Template data view to the struct or class data  */
+	FPropertyBindingDataView DataView;
 
 	/** Unique Index for this Custom Desc to identify at Runtime */
 	uint16 DataIndex = FSceneStateRange::InvalidIndex;
@@ -45,7 +45,7 @@ struct FSceneStateTaskBindingExtension
 	 * @param InTaskInstance the task instance with binding structs
 	 * @param InFunctor the functor to execute for every available binding desc
 	 */
-	virtual void VisitBindingDescs(FConstStructView InTaskInstance, TFunctionRef<void(const UE::SceneState::FTaskBindingDesc&)> InFunctor) const
+	virtual void VisitBindingDescs(FStructView InTaskInstance, TFunctionRef<void(const UE::SceneState::FTaskBindingDesc&)> InFunctor) const
 	{
 	}
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStatePropertyReferenceUtils.h"
+#include "SceneStateBlueprintPropertyReference.h"
 #include "SceneStatePropertyReference.h"
 
 #if WITH_EDITOR
@@ -29,24 +30,68 @@ static const FLazyName TYPE_Name(TEXT("Name"));
 static const FLazyName TYPE_String(TEXT("String"));
 static const FLazyName TYPE_Text(TEXT("Text"));
 
-TArray<FString> GetPropertyRefTypes(const FProperty* InReferenceProperty)
+struct FReferenceTypeInfo
+{
+	TArray<FString> Types;
+	bool bIsRefToArray = false;
+	bool bCanRefToArray = false;
+};
+
+FReferenceTypeInfo GetReferenceTypeInfo(const FProperty* InReferenceProperty)
 {
 	check(IsPropertyReference(InReferenceProperty));
 
 	FString RefType = InReferenceProperty->GetMetaData(Metadata::RefType);
 	RefType.RemoveSpacesInline();
 
-	TArray<FString> TargetTypes;
-	RefType.ParseIntoArray(TargetTypes, TEXT(","), /*bCullEmpty*/true);
-	return TargetTypes;
+	FReferenceTypeInfo ReferenceTypeInfo;
+	RefType.ParseIntoArray(ReferenceTypeInfo.Types, TEXT(","), /*bCullEmpty*/true);
+	ReferenceTypeInfo.bIsRefToArray = InReferenceProperty->HasMetaData(Metadata::IsRefToArray);
+	ReferenceTypeInfo.bCanRefToArray = InReferenceProperty->HasMetaData(Metadata::CanRefToArray);
+	return ReferenceTypeInfo;
 }
-	
-bool ArePropertyReferenceCompatible(const FProperty* InTargetReferenceProperty, const FProperty* InSourceReferenceProperty)
+
+FReferenceTypeInfo GetReferenceTypeInfo(const FSceneStateBlueprintPropertyReference& InPropertyReference)
+{
+	const ESceneStatePropertyReferenceType ReferenceType = InPropertyReference.GetReferenceType();
+	if (ReferenceType == ESceneStatePropertyReferenceType::None)
+	{
+		return FReferenceTypeInfo();
+	}
+
+	UEnum* const ReferenceTypeEnum = StaticEnum<ESceneStatePropertyReferenceType>();
+	const int32 NameIndex = ReferenceTypeEnum->GetIndexByValue(static_cast<int64>(InPropertyReference.GetReferenceType()));
+
+	FString RefType;
+	if (ReferenceTypeEnum->HasMetaData(TEXT("ObjectRef"), NameIndex))
+	{
+		UObject* const TypeObject = InPropertyReference.GetTypeObject();
+		RefType = TypeObject ? TypeObject->GetPathName() : FString();
+		// todo: validation that the type object matches the ReferenceType (e.g. enums, etc)
+	}
+	else
+	{
+		RefType = ReferenceTypeEnum->GetMetaData(TEXT("RefType"), NameIndex);
+	}
+
+	if (RefType.IsEmpty())
+	{
+		return FReferenceTypeInfo();
+	}
+
+	FReferenceTypeInfo ReferenceTypeInfo;
+	ReferenceTypeInfo.Types.Add(MoveTemp(RefType));
+	ReferenceTypeInfo.bIsRefToArray = InPropertyReference.IsReferenceToArray();
+	ReferenceTypeInfo.bCanRefToArray = false; // No support at the moment for BP Property References to have more than 1 pin type
+	return ReferenceTypeInfo;
+}
+
+bool ArePropertyReferenceCompatible(const FProperty* InTargetReferenceProperty, const void* InTargetAddress, const FProperty* InSourceReferenceProperty, const void* InSourceAddress)
 {
 	check(IsPropertyReference(InSourceReferenceProperty) && IsPropertyReference(InTargetReferenceProperty));
 
-	const TArray<FEdGraphPinType, TInlineAllocator<1>> SourceRefPins = GetPropertyReferencePinTypes(InSourceReferenceProperty);
-	const TArray<FEdGraphPinType, TInlineAllocator<1>> TargetRefPins = GetPropertyReferencePinTypes(InTargetReferenceProperty);
+	const TArray<FEdGraphPinType, TInlineAllocator<1>> SourceRefPins = GetPropertyReferencePinTypes(InSourceReferenceProperty, InSourceAddress);
+	const TArray<FEdGraphPinType, TInlineAllocator<1>> TargetRefPins = GetPropertyReferencePinTypes(InTargetReferenceProperty, InTargetAddress);
 
 	// NOTE: For now be stringent, and return false for properties that have the same Ref types metadata but in different order.
 	return SourceRefPins == TargetRefPins;
@@ -221,14 +266,26 @@ FEdGraphPinType GetTargetPinType(const FString& InTargetType, EPinContainerType 
 }
 
 /** Retrieves the Ed Graph Pin Type for a given target type (in string) and a desired container type */
-TArray<FEdGraphPinType, TInlineAllocator<1>> GetTargetPinTypes(const TArray<FString>& InTargetTypes, EPinContainerType InContainerType)
+TArray<FEdGraphPinType, TInlineAllocator<1>> GetTargetPinTypes(const FReferenceTypeInfo& InReferenceTypeInfo)
 {
 	TArray<FEdGraphPinType, TInlineAllocator<1>> PinTypes;
-	PinTypes.Reserve(InTargetTypes.Num());
+	PinTypes.Reserve(InReferenceTypeInfo.Types.Num());
 
-	for (const FString& TargetType : InTargetTypes)
+	const EPinContainerType ContainerType = InReferenceTypeInfo.bIsRefToArray
+		? EPinContainerType::Array
+		: EPinContainerType::None;
+
+	for (const FString& TargetType : InReferenceTypeInfo.Types)
 	{
-		PinTypes.Add(GetTargetPinType(TargetType, InContainerType));
+		const FEdGraphPinType PinType = GetTargetPinType(TargetType, ContainerType);
+		PinTypes.Add(PinType);
+
+		// If Property Reference supports arrays, add the array counterpart too (if the pin type is not an array/container already)
+		if (!PinType.IsContainer() && InReferenceTypeInfo.bCanRefToArray)
+		{
+			FEdGraphPinType& ContainerPinType = PinTypes.Add_GetRef(PinType);
+			ContainerPinType.ContainerType = EPinContainerType::Array;
+		}
 	}
 
 	return PinTypes;
@@ -244,7 +301,7 @@ bool IsPropertyReference(const FProperty* InProperty)
 }
 
 #if WITH_EDITOR
-bool IsPropertyReferenceCompatible(const FProperty* InReferenceProperty, const FProperty* InSourceProperty)
+bool IsPropertyReferenceCompatible(const FProperty* InReferenceProperty, const void* InReferenceAddress, const FProperty* InSourceProperty, const void* InSourceAddress)
 {
 	check(InReferenceProperty && InSourceProperty);
 
@@ -255,30 +312,40 @@ bool IsPropertyReferenceCompatible(const FProperty* InReferenceProperty, const F
 
 	if (IsPropertyReference(InSourceProperty))
 	{
-		return Private::ArePropertyReferenceCompatible(InReferenceProperty, InSourceProperty);
+		return Private::ArePropertyReferenceCompatible(InReferenceProperty, InReferenceAddress, InSourceProperty, InSourceAddress);
+	}
+
+	const FStructProperty* ReferenceStructProperty = CastFieldChecked<FStructProperty>(InReferenceProperty);
+	check(ReferenceStructProperty->Struct);
+
+	Private::FReferenceTypeInfo ReferenceTypeInfo;
+
+	if (ReferenceStructProperty->Struct->IsChildOf<FSceneStateBlueprintPropertyReference>())
+	{
+		const FSceneStateBlueprintPropertyReference& PropertyReference = *static_cast<const FSceneStateBlueprintPropertyReference*>(InReferenceAddress);
+		ReferenceTypeInfo = Private::GetReferenceTypeInfo(PropertyReference);
+	}
+	else
+	{
+		ReferenceTypeInfo = Private::GetReferenceTypeInfo(InReferenceProperty);
 	}
 
 	const FProperty* TestProperty = InSourceProperty;
-
-	const bool bCanTargetRefArray = InReferenceProperty->HasMetaData(Metadata::CanRefToArray);
-	const bool bIsTargetRefArray = InReferenceProperty->HasMetaData(Metadata::IsRefToArray);
-
-	if (bIsTargetRefArray || bCanTargetRefArray)
+	if (ReferenceTypeInfo.bIsRefToArray || ReferenceTypeInfo.bCanRefToArray)
 	{
 		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(TestProperty))
 		{
 			TestProperty = ArrayProperty->Inner;
 		}
-		else if(!bCanTargetRefArray)
+		else if(!ReferenceTypeInfo.bCanRefToArray)
 		{
 			return false;
 		}
 	}
 
-	const TArray<FString> TargetTypes = Private::GetPropertyRefTypes(InReferenceProperty);
-	for (const FString& TargetType : TargetTypes)
+	for (const FString& TargetType : ReferenceTypeInfo.Types)
 	{
-		if (Private::IsPropertyCompatible(TargetType, TestProperty, bIsTargetRefArray))
+		if (Private::IsPropertyCompatible(TargetType, TestProperty, ReferenceTypeInfo.bIsRefToArray))
 		{
 			return true;
 		}
@@ -286,28 +353,36 @@ bool IsPropertyReferenceCompatible(const FProperty* InReferenceProperty, const F
 	return false;
 }
 
-FEdGraphPinType GetPropertyReferencePinType(const FProperty* InProperty)
+FEdGraphPinType GetPropertyReferencePinType(const FProperty* InProperty, const void* InReferenceAddress)
 {
-	const TArray<FEdGraphPinType, TInlineAllocator<1>> PinTypes = GetPropertyReferencePinTypes(InProperty);
-	return !PinTypes.IsEmpty()
-		? PinTypes[0]
+	const TArray<FEdGraphPinType, TInlineAllocator<1>> PropertyReferenceInfo = GetPropertyReferencePinTypes(InProperty, InReferenceAddress);
+	return !PropertyReferenceInfo.IsEmpty()
+		? PropertyReferenceInfo[0]
 		: FEdGraphPinType();
 }
 
-TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FProperty* InProperty)
+TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FSceneStateBlueprintPropertyReference& InPropertyReference)
 {
-	if (!ensure(InProperty))
+	return Private::GetTargetPinTypes(Private::GetReferenceTypeInfo(InPropertyReference));
+}
+
+TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FProperty* InProperty, const void* InReferenceAddress)
+{
+	if (!ensure(InProperty) || !ensure(IsPropertyReference(InProperty)))
 	{
 		return {};
 	}
 
-	ensure(IsPropertyReference(InProperty));
+	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(InProperty);
+	check(StructProperty->Struct);
 
-	const EPinContainerType ContainerType = InProperty->HasMetaData(Metadata::IsRefToArray)
-		? EPinContainerType::Array
-		: EPinContainerType::None;
+	if (StructProperty->Struct->IsChildOf<FSceneStateBlueprintPropertyReference>())
+	{
+		const FSceneStateBlueprintPropertyReference& BlueprintPropertyReference = *static_cast<const FSceneStateBlueprintPropertyReference*>(InReferenceAddress);
+		return GetPropertyReferencePinTypes(BlueprintPropertyReference);
+	}
 
-	return Private::GetTargetPinTypes(Private::GetPropertyRefTypes(InProperty), ContainerType);
+	return Private::GetTargetPinTypes(Private::GetReferenceTypeInfo(InProperty));
 }
 #endif
 

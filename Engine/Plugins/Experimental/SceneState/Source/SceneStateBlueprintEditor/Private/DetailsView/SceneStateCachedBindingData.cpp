@@ -5,6 +5,7 @@
 #include "IPropertyAccessEditor.h"
 #include "PropertyBindingDataView.h"
 #include "SceneStateBindingDesc.h"
+#include "SceneStateBlueprintPropertyReference.h"
 #include "SceneStatePropertyReference.h"
 #include "SceneStatePropertyReferenceMetadata.h"
 #include "SceneStatePropertyReferenceUtils.h"
@@ -35,9 +36,14 @@ void FSceneStateCachedBindingData::UpdatePropertyReferenceTooltip(const FPropert
 
 bool FSceneStateCachedBindingData::GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, FName& OutIconName) const
 {
-	if (UE::SceneState::IsPropertyReference(&InProperty))
+	if (UE::SceneState::IsPropertyReference(&InProperty) && InTargetDataView.IsValid())
 	{
-		OutPinType = GetPropertyReferencePinType(&InProperty);
+		// Use internal type to construct PinType if it's property of PropertyRef type.
+		TArray<FPropertyBindingPathIndirection> TargetIndirections;
+		if (ensure(GetTargetPath().ResolveIndirectionsWithValue(InTargetDataView, TargetIndirections)))
+		{
+			OutPinType = GetPropertyReferencePinType(&InProperty, TargetIndirections.Last().GetPropertyAddress());
+		}
 		OutIconName = TEXT("Kismet.Tabs.Variables");
 		return true;
 	}
@@ -60,21 +66,19 @@ void FSceneStateCachedBindingData::AddPropertyInfoOverride(const FProperty& InPr
 	// Add the PropertyRef property type with its RefType
 	if (StructProperty->Struct->IsChildOf<FSceneStatePropertyReference>())
 	{
-		TArray<FEdGraphPinType, TInlineAllocator<1>> PinTypes = GetPropertyReferencePinTypes(&InProperty);
+		void* PropertyRefAddress = nullptr;
 
-		// If Property supports Arrays, add the Array version of these pin types
-		const bool bCanRefToArray = GetPropertyHandle()->HasMetaData(Metadata::CanRefToArray);
-
-		OutPropertyInfoOverrides.Reserve(OutPropertyInfoOverrides.Num() + PinTypes.Num());
-
-		for (FEdGraphPinType& PinType : PinTypes)
+		// Passed in InProperty comes from GetPropertyHandle
+		if (const IPropertyHandle* PropertyRefHandle = GetPropertyHandle())
 		{
-			if (bCanRefToArray)
-			{
-				PinType.ContainerType = EPinContainerType::Array;
-			}
+			PropertyRefHandle->GetValueData(PropertyRefAddress);
+		}
 
+		TArray<FEdGraphPinType, TInlineAllocator<1>> PropertyReferenceInfo = GetPropertyReferencePinTypes(&InProperty, PropertyRefAddress);
+		OutPropertyInfoOverrides.Reserve(OutPropertyInfoOverrides.Num() + PropertyReferenceInfo.Num());
 
+		for (const FEdGraphPinType& PinType : PropertyReferenceInfo)
+		{
 			TSharedRef<UE::PropertyBinding::FPropertyInfoOverride> PropertyInfoOverride = MakeShared<UE::PropertyBinding::FPropertyInfoOverride>();
 			PropertyInfoOverride->PinType = PinType;
 
@@ -98,7 +102,7 @@ bool FSceneStateCachedBindingData::DeterminePropertiesCompatibilityInternal(cons
 {
 	if (UE::SceneState::IsPropertyReference(InTargetProperty))
 	{
-		bOutAreCompatible = UE::SceneState::IsPropertyReferenceCompatible(InTargetProperty, InSourceProperty);
+		bOutAreCompatible = UE::SceneState::IsPropertyReferenceCompatible(InTargetProperty, InTargetPropertyValue, InSourceProperty, InSourcePropertyValue);
 		return true;
 	}
 	return false;

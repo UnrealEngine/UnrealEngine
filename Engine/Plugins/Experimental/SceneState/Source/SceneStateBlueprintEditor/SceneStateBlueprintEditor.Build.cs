@@ -29,6 +29,7 @@ public class SceneStateBlueprintEditor : ModuleRules
                 "InputCore",
                 "Kismet",
                 "KismetCompiler",
+                "KismetWidgets",
                 "PropertyBindingUtils",
                 "PropertyBindingUtilsEditor",
                 "PropertyEditor",

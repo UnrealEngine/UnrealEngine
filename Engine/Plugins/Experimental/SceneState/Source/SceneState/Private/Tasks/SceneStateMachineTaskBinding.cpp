@@ -4,9 +4,9 @@
 #include "Tasks/SceneStateMachineTask.h"
 
 #if WITH_EDITOR
-void FSceneStateMachineTaskBinding::VisitBindingDescs(FConstStructView InTaskInstance, TFunctionRef<void(const UE::SceneState::FTaskBindingDesc&)> InFunctor) const
+void FSceneStateMachineTaskBinding::VisitBindingDescs(FStructView InTaskInstance, TFunctionRef<void(const UE::SceneState::FTaskBindingDesc&)> InFunctor) const
 {
-	const FInstanceDataType& Instance = InTaskInstance.Get<const FInstanceDataType>();
+	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
 
 	if (Instance.Parameters.IsValid())
 	{
@@ -14,7 +14,7 @@ void FSceneStateMachineTaskBinding::VisitBindingDescs(FConstStructView InTaskIns
 
 		BindingDesc.Id = Instance.ParametersId;
 		BindingDesc.Name = TEXT("State Machine Task Parameters");
-		BindingDesc.Struct = Instance.Parameters.GetPropertyBagStruct();
+		BindingDesc.DataView = Instance.Parameters.GetMutableValue();
 		BindingDesc.DataIndex = PARAMETERS_DATA_INDEX;
 
 		InFunctor(BindingDesc);

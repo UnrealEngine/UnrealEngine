@@ -4,6 +4,7 @@
 #include "AssetToolsModule.h"
 #include "BlueprintEditorModule.h"
 #include "Compiler/SceneStateBlueprintCompilerContext.h"
+#include "DetailsView/SceneStateBlueprintPropertyReferenceCustomization.h"
 #include "DetailsView/SceneStateBlueprintableTaskInstanceCustomization.h"
 #include "DetailsView/SceneStateMachineGraphCustomization.h"
 #include "DetailsView/SceneStateMachineTaskInstanceCustomization.h"
@@ -18,6 +19,7 @@
 #include "SceneStateBlueprint.h"
 #include "SceneStateBlueprintEditorCommands.h"
 #include "SceneStateBlueprintEditorLog.h"
+#include "SceneStateBlueprintPropertyReference.h"
 #include "SceneStateMachineGraph.h"
 #include "SceneStateMachineGraphSchema.h"
 #include "SceneStateObject.h"
@@ -166,6 +168,9 @@ void FBlueprintEditorModule::RegisterDetailCustomizations()
 
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(CustomizedTypes.Add_GetRef(FSceneStatePlayerTaskInstance::StaticStruct()->GetFName())
 		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPlayerTaskInstanceCustomization::MakeInstance));
+
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(CustomizedTypes.Add_GetRef(FSceneStateBlueprintPropertyReference::StaticStruct()->GetFName())
+		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FBlueprintPropertyReferenceCustomization::MakeInstance));
 
 	PropertyEditorModule.RegisterCustomClassLayout(CustomizedClasses.Add_GetRef(USceneStateMachineGraph::StaticClass()->GetFName())
 		, FOnGetDetailCustomizationInstance::CreateStatic(&FStateMachineGraphCustomization::MakeInstance));

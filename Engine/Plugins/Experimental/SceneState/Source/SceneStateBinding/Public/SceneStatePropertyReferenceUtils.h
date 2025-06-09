@@ -8,6 +8,7 @@
 #include "UObject/UnrealType.h"
 
 struct FEdGraphPinType;
+struct FSceneStateBlueprintPropertyReference;
 
 namespace UE::SceneState
 {
@@ -16,13 +17,16 @@ namespace UE::SceneState
 
 #if WITH_EDITOR
 	/** Returns whether a source property is compatible with the reference property */
-	SCENESTATEBINDING_API bool IsPropertyReferenceCompatible(const FProperty* InReferenceProperty, const FProperty* InSourceProperty);
+	SCENESTATEBINDING_API bool IsPropertyReferenceCompatible(const FProperty* InReferenceProperty, const void* InReferenceAddress, const FProperty* InSourceProperty, const void* InSourceAddress);
 
 	/** Returns the first graph pin type based on a given Property Reference property's meta-data */
-	SCENESTATEBINDING_API FEdGraphPinType GetPropertyReferencePinType(const FProperty* InProperty);
+	SCENESTATEBINDING_API FEdGraphPinType GetPropertyReferencePinType(const FProperty* InProperty, const void* InReferenceAddress);
+
+	/** Returns the graph pin type based on a given Property Reference */
+	SCENESTATEBINDING_API TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FSceneStateBlueprintPropertyReference& InPropertyReference);
 
 	/** Returns the graph pin types based on a given Property Reference property's meta-data */
-	SCENESTATEBINDING_API TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FProperty* InProperty);
+	SCENESTATEBINDING_API TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyReferencePinTypes(const FProperty* InProperty, const void* InReferenceAddress);
 #endif
 
 	template<class InDataType>

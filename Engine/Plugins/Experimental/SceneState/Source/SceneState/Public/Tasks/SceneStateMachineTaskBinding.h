@@ -20,7 +20,7 @@ struct FSceneStateMachineTaskBinding : public FSceneStateTaskBindingExtension
 protected:
 	//~ Begin FSceneStateTaskBindingExtension
 #if WITH_EDITOR
-	virtual void VisitBindingDescs(FConstStructView InTaskInstance, TFunctionRef<void(const UE::SceneState::FTaskBindingDesc&)> InFunctor) const override;
+	virtual void VisitBindingDescs(FStructView InTaskInstance, TFunctionRef<void(const UE::SceneState::FTaskBindingDesc&)> InFunctor) const override;
 	virtual void SetBindingBatch(uint16 InDataIndex, uint16 InBatchIndex) override;
 	virtual bool FindDataById(FStructView InTaskInstance, const FGuid& InStructId, FStructView& OutDataView, uint16& OutDataIndex) const override;
 #endif

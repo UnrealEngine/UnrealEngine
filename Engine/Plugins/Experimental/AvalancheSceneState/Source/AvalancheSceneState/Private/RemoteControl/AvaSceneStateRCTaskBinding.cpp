@@ -4,9 +4,9 @@
 #include "RemoteControl/AvaSceneStateRCTask.h"
 
 #if WITH_EDITOR
-void FAvaSceneStateRCTaskBinding::VisitBindingDescs(FConstStructView InTaskInstance, TFunctionRef<void(const UE::SceneState::FTaskBindingDesc&)> InFunctor) const
+void FAvaSceneStateRCTaskBinding::VisitBindingDescs(FStructView InTaskInstance, TFunctionRef<void(const UE::SceneState::FTaskBindingDesc&)> InFunctor) const
 {
-	const FInstanceDataType& Instance = InTaskInstance.Get<const FInstanceDataType>();
+	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
 
 	if (Instance.ControllerValues.IsValid())
 	{
@@ -14,7 +14,7 @@ void FAvaSceneStateRCTaskBinding::VisitBindingDescs(FConstStructView InTaskInsta
 
 		BindingDesc.Id = Instance.ControllerValuesId;
 		BindingDesc.Name = TEXT("ControllerValues");
-		BindingDesc.Struct = Instance.ControllerValues.GetPropertyBagStruct();
+		BindingDesc.DataView = Instance.ControllerValues.GetMutableValue();
 		BindingDesc.DataIndex = CONTROLLER_VALUES_DATA_INDEX;
 
 		InFunctor(BindingDesc);
