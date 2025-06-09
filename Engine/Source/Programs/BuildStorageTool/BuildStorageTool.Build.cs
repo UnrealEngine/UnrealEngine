@@ -15,6 +15,7 @@ public class BuildStorageTool : ModuleRules
 				"Core",
 				"DesktopPlatform",
 				"Json",
+				"PakFile",
 				"Projects",
 				"Slate",
 				"SlateCore",
@@ -34,5 +35,21 @@ public class BuildStorageTool : ModuleRules
 		}
 
 		PublicIncludePathModuleNames.Add("Launch");
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/zen.exe");
+			RuntimeDependencies.Add("$(EngineDir)/Binaries/DotNET/OidcToken/win-x64/OidcToken.exe");
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			RuntimeDependencies.Add("$(EngineDir)/Binaries/Linux/zen");
+			RuntimeDependencies.Add("$(EngineDir)/Binaries/DotNET/OidcToken/linux-x64/OidcToken");
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			RuntimeDependencies.Add("$(EngineDir)/Binaries/Mac/zen");
+			RuntimeDependencies.Add("$(EngineDir)/Binaries/DotNET/OidcToken/osx-x64/OidcToken");
+		}
 	}
 }
