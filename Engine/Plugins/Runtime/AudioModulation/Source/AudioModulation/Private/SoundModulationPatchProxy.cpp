@@ -127,7 +127,7 @@ namespace AudioModulation
 	}
 
 	FModulationPatchRefProxy::FModulationPatchRefProxy(FModulationPatchSettings&& InSettings, FAudioModulationSystem& OutModSystem)
-		: TModulatorProxyRefType(InSettings.GetName(), InSettings.GetId(), OutModSystem)
+		: TModulatorProxyRefType(InSettings.GetPath(), InSettings.GetId(), OutModSystem)
 		, FModulationPatchProxy(MoveTemp(InSettings), OutModSystem)
 	{
 	}

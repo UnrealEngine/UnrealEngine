@@ -29,5 +29,12 @@ namespace AudioModulationEditor
 		virtual TSharedRef<SWidget> MakeControlBusListWidget();
 		virtual TSharedRef<SWidget> MakeControlBusWatchWidget();
 
+		virtual TSharedPtr<SWidget> OnConstructContextMenu() override;
+		virtual FReply OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const override;
+
+	private:
+		void BindCommands();
+
+		TSharedPtr<FUICommandList> CommandList;
 	};
 } // namespace AudioModulationEditor

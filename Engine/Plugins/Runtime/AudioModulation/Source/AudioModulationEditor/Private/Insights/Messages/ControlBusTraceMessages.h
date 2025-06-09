@@ -68,10 +68,12 @@ namespace AudioModulationEditor
 		FControlBusDashboardEntry() = default;
 		virtual ~FControlBusDashboardEntry() = default;
 
+		FText GetDisplayNameAsFText() const { return FText::FromString(DisplayName); }
 		FText GetParamNameAsFText() const { return FText::FromString(ParamName); }
 
 		FBusId ControlBusId = INDEX_NONE;
 		float Value = 1.0f;
+		FString DisplayName;
 		FString ParamName;
 	};
 

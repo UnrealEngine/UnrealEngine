@@ -30,19 +30,19 @@ namespace AudioModulation
 		FModulationGeneratorSettings() = default;
 
 		FModulationGeneratorSettings(const USoundModulationGenerator& InGenerator)
-			: TModulatorBase<FGeneratorId>(InGenerator.GetFName(), InGenerator.GetUniqueID())
+			: TModulatorBase<FGeneratorId>(InGenerator.GetPathName(), InGenerator.GetUniqueID())
 			, Generator(InGenerator.CreateInstance())
 		{
 		}
 
 		FModulationGeneratorSettings(const FModulationGeneratorSettings& InSettings)
-			: TModulatorBase<FGeneratorId>(InSettings.GetName(), InSettings.GetId())
+			: TModulatorBase<FGeneratorId>(InSettings.GetPath(), InSettings.GetId())
 			, Generator(InSettings.Generator.IsValid() ? InSettings.Generator->Clone() : nullptr)
 		{
 		}
 
 		FModulationGeneratorSettings(FModulationGeneratorSettings&& InSettings)
-			: TModulatorBase<FGeneratorId>(InSettings.GetName(), InSettings.GetId())
+			: TModulatorBase<FGeneratorId>(InSettings.GetPath(), InSettings.GetId())
 			, Generator(MoveTemp(InSettings.Generator))
 		{
 		}

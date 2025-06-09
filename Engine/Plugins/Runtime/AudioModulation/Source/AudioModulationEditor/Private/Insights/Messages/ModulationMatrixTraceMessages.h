@@ -30,6 +30,7 @@ namespace AudioModulationEditor
 
 		FSourceId SourceId = INDEX_NONE;
 		EModulationMatrixEntryType EntryType = EModulationMatrixEntryType::None;
+		FString DisplayName;
 
 		TMap<FBusId, float> BusIdToValueMap;
 	};

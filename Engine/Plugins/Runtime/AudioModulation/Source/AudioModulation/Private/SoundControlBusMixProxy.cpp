@@ -21,7 +21,7 @@ namespace AudioModulation
 	const FBusMixId InvalidBusMixId = INDEX_NONE;
 
 	FModulatorBusMixStageSettings::FModulatorBusMixStageSettings(const FSoundControlBusMixStage& InStage)
-		: TModulatorBase<FBusId>(InStage.Bus->GetFName(), InStage.Bus->GetUniqueID())
+		: TModulatorBase<FBusId>(InStage.Bus->GetPathName(), InStage.Bus->GetUniqueID())
 		, Address(InStage.Bus->Address)
 		, ParamClassId(INDEX_NONE)
 		, ParamId(INDEX_NONE)
@@ -41,7 +41,7 @@ namespace AudioModulation
 	}
 
 	FModulatorBusMixStageProxy::FModulatorBusMixStageProxy(FModulatorBusMixStageSettings&& InSettings, FAudioModulationSystem& OutModSystem)
-		: TModulatorBase<FBusId>(InSettings.BusSettings.GetName(), InSettings.BusSettings.GetId())
+		: TModulatorBase<FBusId>(InSettings.BusSettings.GetPath(), InSettings.BusSettings.GetId())
 		, Address(MoveTemp(InSettings.Address))
 		, ParamClassId(InSettings.ParamClassId)
 		, ParamId(InSettings.ParamId)
@@ -51,7 +51,7 @@ namespace AudioModulation
 	}
 
 	FModulatorBusMixSettings::FModulatorBusMixSettings(const USoundControlBusMix& InBusMix)
-		: TModulatorBase<FBusMixId>(InBusMix.GetFName()
+		: TModulatorBase<FBusMixId>(InBusMix.GetPathName()
 		, InBusMix.GetUniqueID())
 		, Duration(InBusMix.Duration)
 		, bRetriggerOnActivation(InBusMix.bRetriggerOnActivation)
@@ -73,7 +73,7 @@ namespace AudioModulation
 	}
 
 	FModulatorBusMixSettings::FModulatorBusMixSettings(FModulatorBusMixSettings&& InBusMixSettings)
-		: TModulatorBase<FBusMixId>(InBusMixSettings.GetName(), InBusMixSettings.GetId())
+		: TModulatorBase<FBusMixId>(InBusMixSettings.GetPath(), InBusMixSettings.GetId())
 		, Stages(MoveTemp(InBusMixSettings.Stages))
 		, Duration(InBusMixSettings.Duration)
 		, bRetriggerOnActivation(InBusMixSettings.bRetriggerOnActivation)
@@ -81,7 +81,7 @@ namespace AudioModulation
 	}
 
 	FModulatorBusMixProxy::FModulatorBusMixProxy(FModulatorBusMixSettings&& InSettings, FAudioModulationSystem& OutModSystem)
-		: TModulatorProxyRefType(InSettings.GetName(), InSettings.GetId(), OutModSystem)
+		: TModulatorProxyRefType(InSettings.GetPath(), InSettings.GetId(), OutModSystem)
 		, Duration(InSettings.Duration)
 		, TimeRemaining(Duration)
 		, bRetriggerOnActivation(InSettings.bRetriggerOnActivation)

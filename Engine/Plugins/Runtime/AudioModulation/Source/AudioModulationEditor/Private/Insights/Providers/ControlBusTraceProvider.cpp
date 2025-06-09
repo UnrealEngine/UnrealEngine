@@ -38,6 +38,7 @@ namespace AudioModulationEditor
 			FControlBusDashboardEntry& EntryRef = *OutEntry->Get();
 			EntryRef.Name = *Msg.BusName;
 			EntryRef.ControlBusId = Msg.ControlBusId;
+			EntryRef.DisplayName = EntryRef.GetDisplayName().ToString();
 			EntryRef.ParamName = Msg.ParamName;
 		});
 
@@ -46,6 +47,7 @@ namespace AudioModulationEditor
 		{
 			FControlBusDashboardEntry& EntryRef = *OutEntry->Get();
 			EntryRef.Name = *Msg.BusName;
+			EntryRef.DisplayName = EntryRef.GetDisplayName().ToString();
 			EntryRef.ParamName = Msg.ParamName;
 			EntryRef.Value = Msg.Value;
 		});

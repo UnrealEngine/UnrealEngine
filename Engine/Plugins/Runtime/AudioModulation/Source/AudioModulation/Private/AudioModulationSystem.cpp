@@ -179,14 +179,14 @@ namespace AudioModulation
 					<< BusMixRegisterBus.SourceId(StageSetting.BusSettings.GetId())
 					<< BusMixRegisterBus.Timestamp(FPlatformTime::Cycles64())
 					<< BusMixRegisterBus.ModulatingSourceId(Settings.GetId())
-					<< BusMixRegisterBus.BusName(*(StageSetting.BusSettings.GetName().ToString()));
+					<< BusMixRegisterBus.BusName(*(StageSetting.BusSettings.GetPath().ToString()));
 			}
 
 			UE_TRACE_LOG(Audio, BusMixActivate, AudioChannel)
 				<< BusMixActivate.DeviceId(AudioDeviceId)
 				<< BusMixActivate.SourceId(Settings.GetId())
 				<< BusMixActivate.Timestamp(FPlatformTime::Cycles64())
-				<< BusMixActivate.Name(*Settings.GetName().ToString());
+				<< BusMixActivate.Name(*Settings.GetPath().ToString());
 #endif
 		});
 	}
@@ -655,7 +655,7 @@ namespace AudioModulation
 					<< ControlBusUpdate.DeviceId(static_cast<uint32>(AudioDeviceId))
 					<< ControlBusUpdate.ControlBusId(static_cast<uint32>(BusId))
 					<< ControlBusUpdate.Timestamp(FPlatformTime::Cycles64())
-					<< ControlBusUpdate.Name(*(ControlBusProxy.GetName().ToString()))
+					<< ControlBusUpdate.Name(*(ControlBusProxy.GetPath().ToString()))
 					<< ControlBusUpdate.ParamName(*(ControlBusProxy.GetParameterName().ToString()))
 					<< ControlBusUpdate.Value(ControlBusProxy.GetValue());
 
@@ -836,7 +836,7 @@ namespace AudioModulation
 					<< BusMixRegisterBus.SourceId(ControlBusProxy.GetId())
 					<< BusMixRegisterBus.Timestamp(FPlatformTime::Cycles64())
 					<< BusMixRegisterBus.ModulatingSourceId(BusId)
-					<< BusMixRegisterBus.BusName(*(ControlBusProxy.GetName().ToString()));
+					<< BusMixRegisterBus.BusName(*(ControlBusProxy.GetPath().ToString()));
 
 				ControlBusProxy.OnTraceStarted(*this);
 			}
@@ -847,7 +847,7 @@ namespace AudioModulation
 					<< BusMixActivate.DeviceId(AudioDeviceId)
 					<< BusMixActivate.SourceId(BusMixId)
 					<< BusMixActivate.Timestamp(FPlatformTime::Cycles64())
-					<< BusMixActivate.Name(*(ModulatorBusMixProxy.GetName().ToString()));
+					<< BusMixActivate.Name(*(ModulatorBusMixProxy.GetPath().ToString()));
 			}
 		});
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED

@@ -22,7 +22,7 @@ namespace AudioModulation
 	}
 
 	FModulatorGeneratorProxy::FModulatorGeneratorProxy(FModulationGeneratorSettings&& InSettings, FAudioModulationSystem& InModSystem)
-		: TModulatorProxyRefType(InSettings.GetName(), InSettings.GetId(), InModSystem)
+		: TModulatorProxyRefType(InSettings.GetPath(), InSettings.GetId(), InModSystem)
 		, Generator(MoveTemp(InSettings.Generator))
 	{
 		Generator->Init(InModSystem.GetAudioDeviceId());

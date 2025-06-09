@@ -127,11 +127,13 @@ namespace AudioModulationEditor
 			{
 				if (TMap<FBusId, FString>* FoundBusInfoPtr = ModulatingSourceIdToBusesInfoMap.Find(Msg.ModulatingSourceId))
 				{
-					FoundBusInfoPtr->FindOrAdd(Msg.SourceId, Msg.BusName);
+					FString AssetName = FSoftObjectPath(Msg.BusName).GetAssetName();
+					FoundBusInfoPtr->FindOrAdd(Msg.SourceId, AssetName.IsEmpty() ? Msg.BusName : MoveTemp(AssetName));
 				}
 				else
 				{
-					ModulatingSourceIdToBusesInfoMap.Emplace(Msg.ModulatingSourceId).Emplace(Msg.SourceId, Msg.BusName);
+					FString AssetName = FSoftObjectPath(Msg.BusName).GetAssetName();
+					ModulatingSourceIdToBusesInfoMap.Emplace(Msg.ModulatingSourceId).Emplace(Msg.SourceId, AssetName.IsEmpty() ? Msg.BusName : MoveTemp(AssetName));
 				}
 			});
 
@@ -140,6 +142,7 @@ namespace AudioModulationEditor
 			{
 				FModulationMatrixDashboardEntry& EntryRef = *OutEntry->Get();
 				EntryRef.Name = *Msg.Name;
+				EntryRef.DisplayName = EntryRef.GetDisplayName().ToString();
 				EntryRef.EntryType = EModulationMatrixEntryType::BusMix;
 
 				UpdateActiveModulatorSourceIds(Msg.DeviceId, EntryRef.SourceId);
@@ -150,6 +153,7 @@ namespace AudioModulationEditor
 			{
 				FModulationMatrixDashboardEntry& EntryRef = *OutEntry->Get();
 				EntryRef.Name = *Msg.Name;
+				EntryRef.DisplayName = EntryRef.GetDisplayName().ToString();
 				EntryRef.EntryType = EModulationMatrixEntryType::Generator;
 
 				UpdateActiveModulatorSourceIds(Msg.DeviceId, EntryRef.SourceId);
@@ -203,7 +207,8 @@ namespace AudioModulationEditor
 			if (EntryRef.Name.IsEmpty())
 			{
 				static const FString BusFinalValuesEntryName("Final Values: ");
-				EntryRef.Name      = BusFinalValuesEntryName;
+				EntryRef.Name = BusFinalValuesEntryName;
+				EntryRef.DisplayName = BusFinalValuesEntryName;
 				EntryRef.EntryType = EModulationMatrixEntryType::BusFinalValues;
 			}
 

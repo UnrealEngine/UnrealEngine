@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ControlBusDashboardViewFactory.h"
 
+#include "AudioModulationEditorCommands.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioDefines.h"
@@ -10,6 +11,7 @@
 #include "AudioInsightsTraceModule.h"
 #include "AudioInsightsTraceProviderBase.h"
 #include "Editor.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Internationalization/Text.h"
 #include "Insights/Providers/ControlBusTraceProvider.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -40,10 +42,15 @@ namespace AudioModulationEditor
 		{
 			StaticCastSharedPtr<UE::Audio::Insights::FTraceProviderBase>(ControlBusProvider)
 		};
+
+		FAudioModulationEditorCommands::Register();
+
+		BindCommands();
 	}
 
 	FControlBusDashboardViewFactory::~FControlBusDashboardViewFactory()
 	{
+		FAudioModulationEditorCommands::Unregister();
 	}
 
 	FName FControlBusDashboardViewFactory::GetName() const
@@ -64,7 +71,7 @@ namespace AudioModulationEditor
 		FTraceTableDashboardViewFactory::FilterEntries<FControlBusTraceProvider>([&FilterString](const IDashboardDataViewEntry& Entry)
 		{
 			const FControlBusDashboardEntry& ControlBusEntry = ControlBusPrivate::CastEntry(Entry);
-			if (ControlBusEntry.Name.Contains(FilterString))
+			if (ControlBusEntry.DisplayName.Contains(FilterString))
 			{
 				return false;
 			}
@@ -130,7 +137,7 @@ namespace AudioModulationEditor
 					"Name",
 					{
 						LOCTEXT("ControlBus_NameColumnDisplayName", "Name"),
-						[](const IDashboardDataViewEntry& InData) { return FText::FromString(ControlBusPrivate::CastEntry(InData).Name); },
+						[](const IDashboardDataViewEntry& InData) { return ControlBusPrivate::CastEntry(InData).GetDisplayNameAsFText(); },
 						false /* bDefaultHidden */,
 						0.75f /* FillWidth */
 					}
@@ -195,7 +202,7 @@ namespace AudioModulationEditor
 					const FControlBusDashboardEntry& AData = ControlBusPrivate::CastEntry(*A.Get());
 					const FControlBusDashboardEntry& BData = ControlBusPrivate::CastEntry(*B.Get());
 
-					return AData.Name.ToLower() < BData.Name.ToLower();
+					return AData.DisplayName.ToLower() < BData.DisplayName.ToLower();
 				});
 			}
 			else if (SortMode == EColumnSortMode::Descending)
@@ -205,7 +212,7 @@ namespace AudioModulationEditor
 					const FControlBusDashboardEntry& AData = ControlBusPrivate::CastEntry(*A.Get());
 					const FControlBusDashboardEntry& BData = ControlBusPrivate::CastEntry(*B.Get());
 
-					return BData.Name.ToLower() < AData.Name.ToLower();
+					return BData.DisplayName.ToLower() < AData.DisplayName.ToLower();
 				});
 			}
 		}
@@ -267,6 +274,38 @@ namespace AudioModulationEditor
 		return SNew(SBox);
 	}
 
+	TSharedPtr<SWidget> FControlBusDashboardViewFactory::OnConstructContextMenu()
+	{
+		const FAudioModulationEditorCommands& Commands = FAudioModulationEditorCommands::Get();
+
+		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
+		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
+
+		MenuBuilder.BeginSection("ControlBusDashboardActions", LOCTEXT("ControlBusActions_HeaderText", "Control Bus Options"));
+		{
+			MenuBuilder.AddMenuEntry(Commands.GetBrowseCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), UE::Audio::Insights::FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Browse"));
+			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), UE::Audio::Insights::FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Edit"));
+		}
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	FReply FControlBusDashboardViewFactory::OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const
+	{
+		return (CommandList && CommandList->ProcessCommandBindings(InKeyEvent)) ? FReply::Handled() : FReply::Unhandled();
+	}
+
+	void FControlBusDashboardViewFactory::BindCommands()
+	{
+		CommandList = MakeShared<FUICommandList>();
+
+		const FAudioModulationEditorCommands& Commands = FAudioModulationEditorCommands::Get();
+
+		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
+		CommandList->MapAction(Commands.GetEditCommand(), FExecuteAction::CreateLambda([this]() { OpenAsset(); }));
+	}
 } // namespace AudioModulationEditor
 
 #undef LOCTEXT_NAMESPACE

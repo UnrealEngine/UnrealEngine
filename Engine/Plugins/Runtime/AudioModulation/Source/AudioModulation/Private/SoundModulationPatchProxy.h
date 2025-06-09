@@ -83,7 +83,7 @@ namespace AudioModulation
 		FModulationPatchSettings(const FModulationPatchSettings& InPatchSettings) = default;
 
 		FModulationPatchSettings(const USoundModulationPatch& InPatch)
-			: TModulatorBase<FPatchId>(InPatch.GetFName(), InPatch.GetUniqueID())
+			: TModulatorBase<FPatchId>(InPatch.GetPathName(), InPatch.GetUniqueID())
 			, bBypass(InPatch.PatchSettings.bBypass)
 			, OutputParameter(InPatch.GetOutputParameter())
 		{

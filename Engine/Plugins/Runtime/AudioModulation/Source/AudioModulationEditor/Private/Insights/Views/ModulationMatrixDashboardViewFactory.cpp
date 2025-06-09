@@ -4,7 +4,9 @@
 #include "AudioDeviceManager.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTraceProviderBase.h"
+#include "AudioModulationEditorCommands.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Fonts/FontMeasure.h"
 #include "IAudioInsightsEditorModule.h"
 #include "Internationalization/Text.h"
@@ -42,6 +44,15 @@ namespace AudioModulationEditor
 		};
 
 		CreateDefaultColumnData();
+
+		FAudioModulationEditorCommands::Register();
+
+		BindCommands();
+	}
+
+	FModulationMatrixDashboardViewFactory::~FModulationMatrixDashboardViewFactory()
+	{
+		FAudioModulationEditorCommands::Unregister();
 	}
 
 	FName FModulationMatrixDashboardViewFactory::GetName() const
@@ -101,7 +112,7 @@ namespace AudioModulationEditor
 				ModulatingSourceColumnName,
 				{
 					LOCTEXT("ModulationMatrix_ModulatingSourceDisplayName", "Modulating Source"),
-					[](const IDashboardDataViewEntry& InData) { return FText::FromString(CastEntry(InData).Name); },
+					[](const IDashboardDataViewEntry& InData) { return FText::FromString(CastEntry(InData).DisplayName); },
 					false /* bDefaultHidden */,
 					0.4f /* FillWidth */
 				}
@@ -154,6 +165,16 @@ namespace AudioModulationEditor
 		{
 			OnDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddSP(this, &FModulationMatrixDashboardViewFactory::OnAudioDeviceDestroyed);
 		}
+	}
+
+	void FModulationMatrixDashboardViewFactory::BindCommands()
+	{
+		CommandList = MakeShared<FUICommandList>();
+
+		const FAudioModulationEditorCommands& Commands = FAudioModulationEditorCommands::Get();
+
+		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
+		CommandList->MapAction(Commands.GetEditCommand(), FExecuteAction::CreateLambda([this]() { OpenAsset(); }));
 	}
 
 	TSharedRef<SWidget> FModulationMatrixDashboardViewFactory::MakeModulatingSourceTypeFilterWidget()
@@ -247,6 +268,29 @@ namespace AudioModulationEditor
 		FilterByModulatingSourceType();
 	}
 
+	TSharedPtr<SWidget> FModulationMatrixDashboardViewFactory::OnConstructContextMenu()
+	{
+		const FAudioModulationEditorCommands& Commands = FAudioModulationEditorCommands::Get();
+
+		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
+		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
+
+		MenuBuilder.BeginSection("ControlBusDashboardActions", LOCTEXT("AudioInsights_ModulationMatrix_HeaderText", "Modulation Matrix Options"));
+		{
+			MenuBuilder.AddMenuEntry(Commands.GetBrowseCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), UE::Audio::Insights::FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Browse"));
+			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), UE::Audio::Insights::FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Edit"));
+		}
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	FReply FModulationMatrixDashboardViewFactory::OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const
+	{
+		return (CommandList && CommandList->ProcessCommandBindings(InKeyEvent)) ? FReply::Handled() : FReply::Unhandled();
+	}
+
 	void FModulationMatrixDashboardViewFactory::OnControlBusesAdded(const FModulationMatrixTraceProvider::BusIdToBusInfoMap& AddedControlBuses)
 	{
 		using namespace UE::Audio::Insights;
@@ -333,7 +377,7 @@ namespace AudioModulationEditor
 		{
 			const FModulationMatrixDashboardEntry& ModulationMatrixEntry = FModulationMatrixDashboardViewFactoryPrivate::CastEntry(Entry);
 
-			return !ModulationMatrixEntry.Name.Contains(FilterString) && ModulationMatrixEntry.EntryType != EModulationMatrixEntryType::BusFinalValues;
+			return !ModulationMatrixEntry.DisplayName.Contains(FilterString) && ModulationMatrixEntry.EntryType != EModulationMatrixEntryType::BusFinalValues;
 		});
 	}
 

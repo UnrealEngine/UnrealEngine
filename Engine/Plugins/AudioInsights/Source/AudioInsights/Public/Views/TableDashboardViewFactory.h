@@ -185,10 +185,7 @@ namespace UE::Audio::Insights
 	protected:
 #if WITH_EDITOR
 		UE_API virtual TSharedRef<SWidget> MakeAssetMenuBar() const;
-#endif // WITH_EDITOR
 
-	private:
-#if WITH_EDITOR
 		UE_API TArray<UObject*> GetSelectedEditableAssets() const;
 
 		UE_API bool OpenAsset() const;
