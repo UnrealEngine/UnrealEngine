@@ -144,6 +144,11 @@ void UCompositeLayerPlate::PostLoad()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
+		if (IsValid(Texture) && GetValidPreprocessingPassNum() > 0)
+		{
+			TextureProcessed = CreateTransientRenderTarget();
+		}
+
 		UpdateCompositeMeshes();
 	}
 }
@@ -264,28 +269,7 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 		{
 			if (IsValid(Texture) && !IsValid(TextureProcessed))
 			{
-				FIntPoint Resolution = GetTypedOuter<ACompositeActor>()->RenderResolution;
-
-#if 0 // Note: We may wish to expose options to retain the original texture resolution
-				if (const UMediaTexture* MediaTexture = Cast<UMediaTexture>(Texture))
-				{
-					Resolution = FIntPoint(MediaTexture->GetWidth(), MediaTexture->GetHeight());
-				}
-				else if (const UTexture2D* Texture2D = Cast<UTexture2D>(Texture))
-				{
-					Resolution = FIntPoint(Texture2D->GetSizeX(), Texture2D->GetSizeY());
-				}
-#endif
-
-				const FName UniqueName = MakeUniqueObjectName(this, UTextureRenderTarget2D::StaticClass(), FName("CompositeProcessedPlate"));
-				TextureProcessed = NewObject<UTextureRenderTarget2D>(this, UniqueName, RF_Transient);
-				TextureProcessed->SizeX = Resolution.X;
-				TextureProcessed->SizeY = Resolution.Y;
-				TextureProcessed->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA16f;
-				TextureProcessed->bForceLinearGamma = true;
-				TextureProcessed->bSupportsUAV = true;
-
-				TextureProcessed->UpdateResource();
+				TextureProcessed = CreateTransientRenderTarget();
 			}
 		}
 
@@ -542,6 +526,36 @@ int32 UCompositeLayerPlate::GetValidPreprocessingPassNum() const
 	}
 
 	return Count;
+}
+
+TObjectPtr<UTextureRenderTarget2D> UCompositeLayerPlate::CreateTransientRenderTarget()
+{
+	FIntPoint Resolution = GetTypedOuter<ACompositeActor>()->RenderResolution;
+
+#if 0 // Note: We may wish to expose options to retain the original texture resolution
+	if (const UMediaTexture* MediaTexture = Cast<UMediaTexture>(Texture))
+	{
+		Resolution = FIntPoint(MediaTexture->GetWidth(), MediaTexture->GetHeight());
+	}
+	else if (const UTexture2D* Texture2D = Cast<UTexture2D>(Texture))
+	{
+		Resolution = FIntPoint(Texture2D->GetSizeX(), Texture2D->GetSizeY());
+	}
+#endif
+
+	const FName UniqueName = MakeUniqueObjectName(this, UTextureRenderTarget2D::StaticClass(), FName("CompositeProcessedPlate"));
+	TObjectPtr<UTextureRenderTarget2D> RenderTarget = NewObject<UTextureRenderTarget2D>(this, UniqueName, RF_Transient);
+	RenderTarget->SizeX = Resolution.X;
+	RenderTarget->SizeY = Resolution.Y;
+	RenderTarget->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA16f;
+	RenderTarget->bForceLinearGamma = true;
+	RenderTarget->bSupportsUAV = true;
+	RenderTarget->AddressX = TA_Clamp;
+	RenderTarget->AddressY = TA_Clamp;
+
+	RenderTarget->UpdateResource();
+
+	return RenderTarget;
 }
 
 void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const

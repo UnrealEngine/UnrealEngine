@@ -1,0 +1,206 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+#include "/Engine/Private/ACES/ACESCommon.ush"
+#include "/Engine/Private/ColorSpace.ush"
+#include "/Engine/Private/GammaCorrectionCommon.ush"
+#include "/Engine/Private/ScreenPass.ush"
+#include "/Engine/Private/PostProcessCommon.ush"
+
+#include "CompositeCommon.ush"
+
+#ifndef TILE_SIZE
+    #error TILE_SIZE must be defined
+#endif
+
+#define DESPILL_METHOD_NONE 0
+#define DESPILL_METHOD_GREEN_AVG 1
+#define DESPILL_METHOD_BLUE_AVG 2
+#define DESPILL_METHOD_ALPHA_KEY 3
+
+Texture2D InputTexture;
+SamplerState InputSampler;
+
+Texture2D CleanPlateTexture;
+SamplerState CleanPlateSampler;
+
+RWTexture2D<float4> RWOutputTexture;
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+
+uint InputEncoding;
+uint CleanPlateEncoding;
+
+float3 KeyColor;
+float4 Params0;
+float4 Params1;
+uint bInvertAlpha;
+uint DespillMethod;
+
+// CIE 1931 D65 white point
+static const float3 XYZ_n = xyY_2_XYZ(float3(0.3127, 0.3290, 1.0));
+
+static const float DeltaE_JND = 1.0;
+static const float Lstar_CIELUV = 100.0;
+// Hand-picked scale factor used to adjust LUV color delta range
+static const float kDistanceScaleFactor_CIELUV = 5.0 * DeltaE_JND / Lstar_CIELUV;
+
+// Convert color from XYZ to CIE 1976 L*, u*, v* color space.
+// We use the latter for its improved perceptual uniformity, as a way to measure chromaticity distance for keying.
+float3 CIE_XYZ_to_LUV(float3 XYZ)
+{
+	const float Epsilon = 216.0f / 24389.0f; // (6/29)^3
+	const float Kappa = 24389.0f / 27.0f; // (29/3)^3
+
+	float L = select(XYZ[1] / XYZ_n[1] > Epsilon, 116 * pow(XYZ[1]/ XYZ_n[1], 1.0/3.0) - 16, Kappa * XYZ[1] / XYZ_n[1]);
+
+	if (L == 0.0f)
+	{
+		return float3(0.0f, 0.0f, 0.0f);
+	}
+	
+	float Denom = XYZ[0] + 15 * XYZ[1] + 3 * XYZ[2];
+	float Denom_n = XYZ_n[0] + 15 * XYZ_n[1] + 3 * XYZ_n[2];
+	
+	float up = select(Denom > 0.0f, 4 * XYZ[0] / Denom, 0.0f);
+	float vp = select(Denom > 0.0f, 9 * XYZ[1] / Denom, 0.0f);
+
+	float u_n = 4 * XYZ_n[0] / Denom_n;
+	float v_n = 9 * XYZ_n[1] / Denom_n;
+
+	float u = 13 * L * (up - u_n);
+	float v = 13 * L * (vp - v_n);
+
+	return float3(L, u, v);
+}
+
+float CalcColorDelta(float3 ColorA, float3 ColorB)
+{
+	float3 LUV_A = CIE_XYZ_to_LUV(LinearRGB_2_XYZ(ColorA));
+	float3 LUV_B = CIE_XYZ_to_LUV(LinearRGB_2_XYZ(ColorB));
+	
+	// We only calculate the distance in the (luminance-relative) chromaticity dimensions
+	float Delta = distance(LUV_A.yz, LUV_B.yz);
+
+	return kDistanceScaleFactor_CIELUV * Delta;
+}
+
+float CalculateAlpha(float Edge0, float Edge1, float Distance)
+{
+	// Colors within the specified tolerance are fully translucent, with a soft transition depending on the edge smoothness
+	float Alpha = smoothstep(Edge0, Edge1, Distance);
+
+	const float AlphaMin = Params0.z;
+	const float AlphaMax = Params0.w;
+	
+	// Apply alpha clip range (equivalent to saturate by default)
+	Alpha = select(Alpha < AlphaMin, 0.0f, Alpha);
+	Alpha = select(Alpha > AlphaMax, 1.0f, Alpha);
+
+	// Apply optional alpha inversion
+	Alpha = select(bInvertAlpha > 0, 1.0f - Alpha, Alpha);
+
+	return Alpha;
+}
+
+float3 AlphaKeyDespill(float3 Color, float AlphaMask)
+{
+	float Weight = AlphaMask * dot(Color.rgb, KeyColor) / dot(KeyColor, KeyColor);
+
+	return max(0.0f, Color.rgb - Weight * KeyColor.rgb);
+}
+
+float3 GreenDespillAvg(float3 Color)
+{
+	float Avg = 0.5f * (Color.r + Color.b);
+
+	return float3(
+		Color.r,
+		select(Color.g > Avg, Avg, Color.g),
+		Color.b
+	);
+}
+
+float3 BlueDespillAvg(float3 Color)
+{
+	float Avg = 0.5f * (Color.r + Color.g);
+
+	return float3(
+		Color.r,
+		Color.g,
+		select(Color.b > Avg, Avg, Color.b)
+	);
+}
+
+[numthreads(TILE_SIZE, TILE_SIZE, 1)]
+void MainCS(
+    uint2 GroupId : SV_GroupID,
+    uint2 GroupThreadId : SV_GroupThreadID,
+    uint GroupThreadIndex : SV_GroupIndex,
+    uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	float4 SvPosition = float4((float2)DispatchThreadId + Input_ViewportMin + 0.5f, 0.0f, 1.0f);
+	float2 UV = (SvPosition.xy) * Output_ExtentInverse;
+
+	if (IsComputeUVOutOfBounds(UV))
+	{
+		return;
+	}
+	
+	float4 Color = InputTexture.SampleLevel(InputSampler, UV, 0);
+	// Optionally linearize colors
+	Color.rgb = Decode(Color.rgb, InputEncoding);
+
+	// Apply keying
+	const float ColorTolerance = Params0.x;
+	const float EdgeSmoothness = Params0.y;
+
+#if USE_CLEAN_PLATE
+	float3 PlateColor = CleanPlateTexture.SampleLevel(CleanPlateSampler, UV, 0).rgb;
+	// Optionally linearize colors
+	PlateColor = Decode(PlateColor, CleanPlateEncoding);
+#else
+	float3 PlateColor = KeyColor;
+#endif
+
+	// Euclidean distance in (L)uv space as a measure of the color difference
+	const float Delta = CalcColorDelta(Color.rgb, PlateColor);
+	// Apply main delta key
+	Color.a = CalculateAlpha(ColorTolerance, ColorTolerance + EdgeSmoothness, Delta);
+
+	// Apply despill
+	if(DespillMethod > DESPILL_METHOD_NONE)
+	{
+		const float DespillStrength = Params1.x;
+		float3 Despilled;
+
+		if(DespillMethod == DESPILL_METHOD_GREEN_AVG)
+		{
+			Despilled = GreenDespillAvg(Color.rgb);
+		}
+		else if(DespillMethod == DESPILL_METHOD_BLUE_AVG)
+		{
+			Despilled = BlueDespillAvg(Color.rgb);
+		}
+		else if(DespillMethod == DESPILL_METHOD_ALPHA_KEY)
+		{
+			// Reduced delta such that the edge regions receive more despill (TODO: parametrize)
+			const float AdjustedDelta = 0.75 * Delta;
+			const float AlphaMask = 1.0 - CalculateAlpha(ColorTolerance, ColorTolerance + EdgeSmoothness, AdjustedDelta);
+			Despilled = AlphaKeyDespill(Color.rgb, AlphaMask);
+		}
+
+		// Re-insert luminance to prevent any darkening caused by despill
+		Despilled += Luminance(Color.rgb - Despilled);
+
+		Color.rgb = lerp(Color.rgb, Despilled, DespillStrength);
+	}
+
+	// Optionally re-encode colors
+	Color.rgb = Encode(Color.rgb, InputEncoding);
+	
+	uint2 PixelPos = DispatchThreadId + Output_ViewportMin;
+	RWOutputTexture[PixelPos] = Color;
+}

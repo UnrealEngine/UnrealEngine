@@ -114,7 +114,7 @@ FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBu
 	OutputDesc.Format	= FSceneTexturesConfig::Get().ColorFormat;
 	OutputDesc.NumMips	= 1;
 	OutputDesc.Depth	= 1;
-	OutputDesc.Flags	= TexCreate_RenderTargetable | TexCreate_ShaderResource; // TexCreate_UAV;
+	OutputDesc.Flags	= TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV;
 	OutputDesc.Extent	= OutputViewRect.Size();
 
 	return FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, InName), OutputViewRect, InView.GetOverwriteLoadAction());

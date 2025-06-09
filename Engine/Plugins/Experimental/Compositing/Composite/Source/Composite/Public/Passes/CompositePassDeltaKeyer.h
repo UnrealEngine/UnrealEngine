@@ -1,0 +1,73 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CompositePassBase.h"
+
+#include "CompositePassDeltaKeyer.generated.h"
+
+#define UE_API COMPOSITE_API
+
+UENUM(BlueprintType)
+enum class ECompositeDeltaKeyerDespillMethod : uint8
+{
+	None = 0,
+	GreenAverage = 1,
+	BlueAverage = 2,
+	Edge = 3,
+};
+
+/** Convenience pass to re-scale footage (with black bars) inside its container texture. */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Delta Keyer Pass"))
+class UCompositePassDeltaKeyer : public UCompositePassBase
+{
+	GENERATED_BODY()
+
+public:
+	/** Constructor */
+	UE_API UCompositePassDeltaKeyer(const FObjectInitializer& ObjectInitializer);
+	
+	/** Destructor */
+	UE_API ~UCompositePassDeltaKeyer();
+
+	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
+
+public:
+	/** Background key color. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (EditCondition = "CleanPlate == nullptr"))
+	FLinearColor KeyColor;
+
+	/**
+	 * Clean plate background for calculating color differences, replacing the static key color.
+	 * Resolution must match the composite actor render resolution.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	TObjectPtr<UTexture> CleanPlate;
+
+	/**  A threshold for how similar a pixel’s color must be to the Key Color before it is keyed out. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 2.0f))
+	float ColorTolerance;
+	
+	/** Controls how gradually the transition between keyed and non-keyed areas occurs at the edges. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 2.0f))
+	float EdgeSoftness;
+
+	/** Clips any alpha value outside the specified range to zero or one respectively. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
+	FVector2f AlphaClipRange;
+
+	/** Despill method, to remove/neutralize the residual key color spill on the subject. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	ECompositeDeltaKeyerDespillMethod DespillMethod;
+
+	/** Strength of the spill reduction, 0.0: none, 1.0: full. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
+	float DespillStrength;
+
+	/** Invert the alpha key. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	bool bInvertAlpha;
+};
+
+#undef UE_API
+

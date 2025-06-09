@@ -13,6 +13,7 @@
 class UCompositeCoreSubsystem;
 class UPrimitiveComponent;
 class UTexture;
+class UTextureRenderTarget2D;
 
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Plate"))
 class UCompositeLayerPlate : public UCompositeLayerBase, public FTickableGameObject
@@ -124,6 +125,9 @@ private:
 	/** Get number of valid pre-processing passes. */
 	int32 GetValidPreprocessingPassNum() const;
 
+	/** Convenience function to create a transient render target at the actor render resolution. */
+	TObjectPtr<UTextureRenderTarget2D> CreateTransientRenderTarget();
+
 private:
 #if WITH_EDITOR
 	/** Pre-edit list of registered composite meshes. */
@@ -132,7 +136,7 @@ private:
 
 	/** Processed texture render target. Note: Should be replaced by pool-managed RT. */
 	UPROPERTY(Transient)
-	TObjectPtr<class UTextureRenderTarget2D> TextureProcessed;
+	TObjectPtr<UTextureRenderTarget2D> TextureProcessed;
 };
 
 #undef UE_API
