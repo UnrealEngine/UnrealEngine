@@ -869,6 +869,7 @@ void FD3D12DescriptorCache::SetExplicitDescriptorCache(FD3D12ExplicitDescriptorC
 		bExplicitViewHeapIsBindless = bViewHeapIsBindless;
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		bLastSetHeapBeforeExplicitIsBindless = bLastSetHeapsBindless;
 		bLastSetHeapsBindless = bViewHeapIsBindless;
 #endif
 	}
@@ -878,7 +879,14 @@ void FD3D12DescriptorCache::UnsetExplicitDescriptorCache()
 {
 	if (bUsingExplicitCacheHeaps)
 	{
-		SetDescriptorHeaps(ED3D12SetDescriptorHeapsFlags::None);
+		ED3D12SetDescriptorHeapsFlags Flags = ED3D12SetDescriptorHeapsFlags::None;
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		if (bLastSetHeapBeforeExplicitIsBindless)
+		{
+			EnumAddFlags(Flags, ED3D12SetDescriptorHeapsFlags::Bindless);
+		}
+#endif
+		SetDescriptorHeaps(Flags);
 
 		bUsingExplicitCacheHeaps = false;
 		bExplicitViewHeapIsBindless = false;

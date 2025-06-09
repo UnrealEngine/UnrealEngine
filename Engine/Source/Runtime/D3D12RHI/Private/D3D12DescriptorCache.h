@@ -441,6 +441,7 @@ private:
 	bool bFullyBindless = false;
 
 	bool bLastSetHeapsBindless = false;
+	bool bLastSetHeapBeforeExplicitIsBindless = false;
 
 	FD3D12DescriptorHeapPtr BindlessResourcesHeap = nullptr;
 	FD3D12DescriptorHeapPtr BindlessSamplersHeap = nullptr;
