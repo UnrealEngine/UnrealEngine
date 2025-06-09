@@ -79,7 +79,7 @@ int ToolBuilderUtil::CountSelectedComponentsOfType(const FToolBuilderState& Inpu
 template<typename ComponentType>
 ComponentType* ToolBuilderUtil::FindFirstComponentOfType(const FToolBuilderState& InputState)
 {
-	return FindFirstComponent(InputState, [](UActorComponent* Component) { return Cast<ComponentType>(Component) != nullptr; });
+	return static_cast<ComponentType*>(FindFirstComponent(InputState, [](UActorComponent* Component) { return Cast<ComponentType>(Component) != nullptr; }));
 }
 
 template<typename ActorType>
