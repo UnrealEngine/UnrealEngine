@@ -213,6 +213,20 @@ public:
 	virtual bool UpdateStates() const override;
 };
 
+class FPerforceGetProjectWorkspacesWorker final : public IPerforceSourceControlWorker
+{
+public:
+	FPerforceGetProjectWorkspacesWorker(FPerforceSourceControlProvider& InSourceControlProvider)
+		: IPerforceSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPerforceGetProjectWorkspacesWorker() = default;
+
+	// IPerforceSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(FPerforceSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() const override;
+};
+
 class FPerforceGetPendingChangelistsWorker final : public IPerforceSourceControlWorker
 {
 public:

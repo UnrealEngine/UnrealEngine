@@ -64,6 +64,7 @@ void IPerforceSourceControlWorker::RegisterWorkers()
 	WorkersMap.Add("Sync", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceSyncWorker>));
 	WorkersMap.Add("CheckIn", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceCheckInWorker>));
 	WorkersMap.Add("GetWorkspaces", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceGetWorkspacesWorker>));
+	WorkersMap.Add("GetProjectWorkspaces", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceGetProjectWorkspacesWorker>));
 	WorkersMap.Add("Copy", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceCopyWorker>));
 	WorkersMap.Add("Resolve", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceResolveWorker>));
 	WorkersMap.Add("ChangeStatus", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceChangeStatusWorker>));
@@ -2228,12 +2229,12 @@ bool FPerforceGetWorkspacesWorker::Execute(FPerforceSourceControlCommand& InComm
 	if (!InCommand.IsCanceled() && ScopedConnection.IsValid())
 	{
 		FPerforceConnection& Connection = ScopedConnection.GetConnection();
-		TArray<FString> ClientSpecList;
-		InCommand.bCommandSuccessful = Connection.GetWorkspaceList(InCommand.ConnectionInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), ClientSpecList, InCommand.ResultInfo);
+		TArray<FScWorkspaceInfo> OutWorkspaces;
+		InCommand.bCommandSuccessful = Connection.GetWorkspaces(InCommand.ConnectionInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), OutWorkspaces, InCommand.ResultInfo);
 
 		check(InCommand.Operation->GetName() == GetName());
 		TSharedRef<FGetWorkspaces, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetWorkspaces>(InCommand.Operation);
-		Operation->Results = ClientSpecList;
+		Operation->Results = MoveTemp(OutWorkspaces);
 	}
 	return InCommand.bCommandSuccessful;
 }
@@ -2243,6 +2244,33 @@ bool FPerforceGetWorkspacesWorker::UpdateStates() const
 	return false;
 }
 
+FName FPerforceGetProjectWorkspacesWorker::GetName() const
+{
+	return "GetProjectWorkspaces";
+}
+
+bool FPerforceGetProjectWorkspacesWorker::Execute(FPerforceSourceControlCommand& InCommand)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceGetProjectWorkspacesWorker::Execute);
+
+	FScopedPerforceConnection ScopedConnection(InCommand);
+	if (!InCommand.IsCanceled() && ScopedConnection.IsValid())
+	{
+		FPerforceConnection& Connection = ScopedConnection.GetConnection();
+		TArray<FString> ClientSpecList;
+		InCommand.bCommandSuccessful = Connection.GetProjectWorkspaces(InCommand.ConnectionInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), ClientSpecList, InCommand.ResultInfo);
+
+		check(InCommand.Operation->GetName() == GetName());
+		TSharedRef<FGetProjectWorkspaces, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetProjectWorkspaces>(InCommand.Operation);
+		Operation->Results = ClientSpecList;
+	}
+	return InCommand.bCommandSuccessful;
+}
+
+bool FPerforceGetProjectWorkspacesWorker::UpdateStates() const
+{
+	return false;
+}
 
 FName FPerforceGetPendingChangelistsWorker::GetName() const
 {

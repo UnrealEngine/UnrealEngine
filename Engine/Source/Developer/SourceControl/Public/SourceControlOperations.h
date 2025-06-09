@@ -1472,6 +1472,30 @@ protected:
 	FString WorkspaceName;
 };
 
+/** Information on a source control workspace */
+struct FScWorkspaceInfo
+{
+	FString Name;
+	FString RootDir;
+};
+
+/**
+ * Operation used to get all workspaces for the current host if the source control system supports this functionality.
+ */
+class FGetWorkspaces : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "GetWorkspaces";
+	}
+
+public:
+	/** Output array of workspace info */
+	TArray<FScWorkspaceInfo> Results;
+};
+
 /**
  * This operation uses p4v print command to get file from specified depot by shelved changelist or file revision returns a package filename
  */

@@ -8,6 +8,7 @@
 #include "Memory/SharedBuffer.h"
 
 class FPerforceSourceControlProvider;
+struct FScWorkspaceInfo;
 
 /** A map containing result of running Perforce command */
 class FP4Record : public TMap<FString, FString>
@@ -94,14 +95,24 @@ public:
 										FPerforceConnectionInfo& OutSettings, ISourceControlProvider::FInitResult::FConnectionErrors& OutConnectionErrors);
 
 	/**
-	 * Get List of ClientSpecs
+	 * Get all Perforce workspaces for the current host
 	 * @param InConnectionInfo	Connection credentials
 	 * @param InOnIsCancelled	Delegate called to check for operation cancellation.
-	 * @param OutWorkspaceList	The workspace list output.
+	 * @param OutWorkspaceInfos	Workspace infos output.
 	 * @param OutErrorMessages	Any error messages output.
 	 * @return - True if successful
 	 */
-	bool GetWorkspaceList(const FPerforceConnectionInfo& InConnectionInfo, FOnIsCancelled InOnIsCancelled, TArray<FString>& OutWorkspaceList, FSourceControlResultInfo& OutResultInfo);
+	bool GetWorkspaces(const FPerforceConnectionInfo& InConnectionInfo, FOnIsCancelled InOnIsCancelled, TArray<FScWorkspaceInfo>& OutWorkspaceInfos, FSourceControlResultInfo& OutResultInfo);
+
+	/**
+	 * Get Perforce workspaces under which of the current project is located
+	 * @param InConnectionInfo	Connection credentials
+	 * @param InOnIsCancelled	Delegate called to check for operation cancellation.
+	 * @param OutWorkspaceNames	Workspace names output.
+	 * @param OutErrorMessages	Any error messages output.
+	 * @return - True if successful
+	 */
+	bool GetProjectWorkspaces(const FPerforceConnectionInfo& InConnectionInfo, FOnIsCancelled InOnIsCancelled, TArray<FString>& OutWorkspaceNames, FSourceControlResultInfo& OutResultInfo);
 
 	/** Returns true if connection is currently active */
 	bool IsValidConnection();

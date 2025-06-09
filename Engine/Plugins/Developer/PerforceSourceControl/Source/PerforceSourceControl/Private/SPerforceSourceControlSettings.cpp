@@ -305,7 +305,7 @@ void SPerforceSourceControlSettings::QueryWorkspaces()
 		CurrentWorkspace = FString();
 
 		// fire off the workspace query
-		GetWorkspacesOperation = ISourceControlOperation::Create<FGetWorkspaces>();
+		GetWorkspacesOperation = ISourceControlOperation::Create<FGetProjectWorkspaces>();
 		GetSCCProvider().Execute(GetWorkspacesOperation.ToSharedRef(), EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateSP(this, &SPerforceSourceControlSettings::OnSourceControlOperationComplete) );
 
 		State = ESourceControlOperationState::Querying;
@@ -316,8 +316,8 @@ void SPerforceSourceControlSettings::OnSourceControlOperationComplete(const FSou
 {
 	if(InResult == ECommandResult::Succeeded)
 	{
-		check(InOperation->GetName() == "GetWorkspaces");
-		check(GetWorkspacesOperation == StaticCastSharedRef<FGetWorkspaces>(InOperation));
+		check(InOperation->GetName() == "GetProjectWorkspaces");
+		check(GetWorkspacesOperation == StaticCastSharedRef<FGetProjectWorkspaces>(InOperation));
 
 		// refresh workspaces list from operation results
 		Workspaces.Empty();

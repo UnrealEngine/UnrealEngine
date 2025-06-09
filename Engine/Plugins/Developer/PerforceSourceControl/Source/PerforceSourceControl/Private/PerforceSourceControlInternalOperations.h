@@ -12,15 +12,16 @@
 // module itself.
 
 /**
- * Internal-only source control operation for retrieving available workspaces.
+ * Internal-only source control operation for retrieving available workspaces for the current project
  */
-class FGetWorkspaces : public FSourceControlOperationBase
+
+class FGetProjectWorkspaces : public FSourceControlOperationBase
 {
 public:
 	// ISourceControlOperation interface
 	virtual FName GetName() const override
 	{
-		return "GetWorkspaces";
+		return "GetProjectWorkspaces";
 	}
 
 public:

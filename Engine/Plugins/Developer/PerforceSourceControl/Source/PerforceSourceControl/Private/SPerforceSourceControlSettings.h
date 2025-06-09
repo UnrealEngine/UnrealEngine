@@ -16,7 +16,7 @@
 #include "SourceControlOperationBase.h"
 #include "ISourceControlProvider.h"
 
-class FGetWorkspaces;
+class FGetProjectWorkspaces;
 class FPerforceSourceControlProvider;
 
 class SButton;
@@ -141,7 +141,7 @@ private:
 	TSharedPtr<SComboButton> WorkspaceCombo;
 
 	/** The source control operation in progress */
-	TSharedPtr<FGetWorkspaces, ESPMode::ThreadSafe> GetWorkspacesOperation;
+	TSharedPtr<FGetProjectWorkspaces, ESPMode::ThreadSafe> GetWorkspacesOperation;
 
 	/** Pointer to the password text box widget */
 	static TWeakPtr<SEditableTextBox> PasswordTextBox;

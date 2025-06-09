@@ -15,6 +15,7 @@
 #include "PerforceSourceControlProvider.h"
 #include "PerforceSourceControlSettings.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "SourceControlOperations.h"
 
 #define LOCTEXT_NAMESPACE "PerforceConnection"
 
@@ -800,7 +801,7 @@ bool FPerforceConnection::AutoDetectWorkspace(const FPerforceConnectionInfo& InC
 	TArray<FString> ClientSpecList;
 	FSourceControlResultInfo ResultInfo;
 
-	Connection.GetWorkspaceList(InConnectionInfo, FOnIsCancelled(), ClientSpecList, ResultInfo);
+	Connection.GetProjectWorkspaces(InConnectionInfo, FOnIsCancelled(), ClientSpecList, ResultInfo);
 
 	OutErrorMessages = MoveTemp(ResultInfo.ErrorMessages);
 
@@ -1030,11 +1031,11 @@ bool FPerforceConnection::EnsureValidConnection(const FPerforceConnectionInfo& I
 	return bResult;
 }
 
-bool FPerforceConnection::GetWorkspaceList(const FPerforceConnectionInfo& InConnectionInfo, FOnIsCancelled InOnIsCanceled, TArray<FString>& OutWorkspaceList, FSourceControlResultInfo& OutResultInfo)
+bool FPerforceConnection::GetWorkspaces(const FPerforceConnectionInfo& InConnectionInfo, FOnIsCancelled InOnIsCancelled, TArray<FScWorkspaceInfo>& OutWorkspaceInfos, FSourceControlResultInfo& OutResultInfo)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceConnection::GetWorkspaceList)
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceConnection::GetWorkspaces)
 
-	if(bEstablishedConnection)
+	if (bEstablishedConnection)
 	{
 		TArray<FString> Params;
 		bool bAllowWildHosts = !GIsBuildMachine;
@@ -1043,14 +1044,12 @@ bool FPerforceConnection::GetWorkspaceList(const FPerforceConnectionInfo& InConn
 
 		FP4RecordSet Records;
 		bool bConnectionDropped = false;
-		bool bCommandOK = RunCommand(TEXT("clients"), Params, Records, OutResultInfo, InOnIsCanceled, bConnectionDropped);
+		bool bCommandOK = RunCommand(TEXT("clients"), Params, Records, OutResultInfo, InOnIsCancelled, bConnectionDropped);
 
 		if (bCommandOK)
 		{
-			FString ApplicationPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ISourceControlModule::Get().GetSourceControlProjectDir()).ToLower();
-
 			FString LocalHostName = InConnectionInfo.HostOverride;
-			if(LocalHostName.Len() == 0)
+			if (LocalHostName.Len() == 0)
 			{
 				// No host override, check environment variable
 				LocalHostName = FPlatformMisc::GetEnvironmentVariable(TEXT("P4HOST"));
@@ -1070,39 +1069,17 @@ bool FPerforceConnection::GetWorkspaceList(const FPerforceConnectionInfo& InConn
 			{
 				const FString& ClientName = ClientRecord(TEXT("client"));
 				const FString& HostName = ClientRecord(TEXT("Host"));
-				FString ClientRootPath = ClientRecord(TEXT("Root")).ToLower();
+				const FString& RootDir = ClientRecord(TEXT("Root"));
 
 				//this clientspec has to be meant for this machine ( "" hostnames mean any host can use ths clientspec in p4 land)
 				bool bHostNameMatches = (LocalHostName == HostName.ToLower());
 				bool bHostNameWild = (HostName.Len() == 0);
 
-				if( bHostNameMatches || (bHostNameWild && bAllowWildHosts) )
+				if (bHostNameMatches || (bHostNameWild && bAllowWildHosts))
 				{
-					// A workspace root could be "null" which allows the user to map depot locations to different drives.
-					// Allow these workspaces since we already allow workspaces mapped to drive letters.
-					const bool bIsNullClientRootPath = (ClientRootPath == TEXT("null"));
-
-					//make sure all slashes point the same way
-					ClientRootPath = ClientRootPath.Replace(TEXT("\\"), TEXT("/"));
-					ApplicationPath = ApplicationPath.Replace(TEXT("\\"), TEXT("/"));
-
-					if (!ClientRootPath.EndsWith(TEXT("/")))
-					{
-						ClientRootPath += TEXT("/");
-					}
-
-					// Only allow paths that are ACTUALLY legit for this application
-					if (bIsNullClientRootPath || FPathViews::IsParentPathOf(ClientRootPath, ApplicationPath))
-					{
-						OutWorkspaceList.Add(ClientName);
-					}
-					else
-					{
-						UE_LOG(LogSourceControl, Verbose, TEXT(" %s client specs rejected due to root directory mismatch (%s)"), *ClientName, *ClientRootPath);
-					}
-
-					//Other useful fields: Description, Owner, Host
-
+					FScWorkspaceInfo& WorkspaceInfo = OutWorkspaceInfos.Emplace_GetRef();
+					WorkspaceInfo.Name = ClientName;
+					WorkspaceInfo.RootDir = RootDir;
 				}
 				else
 				{
@@ -1114,6 +1091,43 @@ bool FPerforceConnection::GetWorkspaceList(const FPerforceConnectionInfo& InConn
 		return bCommandOK;
 	}
 
+	return false;
+}
+
+bool FPerforceConnection::GetProjectWorkspaces(const FPerforceConnectionInfo& InConnectionInfo, FOnIsCancelled InOnIsCancelled, TArray<FString>& OutWorkspaceNames, FSourceControlResultInfo& OutResultInfo)
+{
+	TArray<FScWorkspaceInfo> WorkspaceInfos;
+	if (GetWorkspaces(InConnectionInfo, MoveTemp(InOnIsCancelled), WorkspaceInfos, OutResultInfo))
+	{
+		FString ProjectDir = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ISourceControlModule::Get().GetSourceControlProjectDir()).ToLower();
+		ProjectDir = ProjectDir.Replace(TEXT("\\"), TEXT("/"), ESearchCase::CaseSensitive);
+
+		for (FScWorkspaceInfo& WorkspaceInfo : WorkspaceInfos)
+		{
+			WorkspaceInfo.RootDir.ReplaceInline(TEXT("\\"), TEXT("/"), ESearchCase::CaseSensitive);
+
+			// A workspace root could be "null" which allows the user to map depot locations to different drives.
+			// Allow these workspaces since we already allow workspaces mapped to drive letters.
+			const bool bIsNullClientRootPath = (WorkspaceInfo.RootDir == TEXT("null"));
+
+			if (!WorkspaceInfo.RootDir.EndsWith(TEXT("/")))
+			{
+				WorkspaceInfo.RootDir += TEXT("/");
+			}
+
+			// Only allow paths that are ACTUALLY legit for this application
+			if (bIsNullClientRootPath || FPathViews::IsParentPathOf(WorkspaceInfo.RootDir, ProjectDir))
+			{
+				OutWorkspaceNames.Emplace(MoveTemp(WorkspaceInfo.Name));
+			}
+			else
+			{
+				UE_LOG(LogSourceControl, Verbose, TEXT(" %s client specs rejected due to root directory mismatch (%s)"), *WorkspaceInfo.Name, *WorkspaceInfo.RootDir);
+			}
+		}
+
+		return true;
+	}
 	return false;
 }
 
