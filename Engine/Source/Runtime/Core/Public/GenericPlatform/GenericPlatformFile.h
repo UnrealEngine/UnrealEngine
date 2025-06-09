@@ -273,6 +273,7 @@ struct FFileJournalData
 	bool bIsValid : 1;
 	bool bIsDirectory : 1;
 	bool bIsReparsePoint : 1;
+	bool bIsReadOnly : 1;
 };
 
 /** Stores custom error messages from the engine along with an optional system error code that can provider more detailed information */
@@ -1042,6 +1043,7 @@ inline FFileJournalData::FFileJournalData()
 	: bIsValid(false)
 	, bIsDirectory(false)
 	, bIsReparsePoint(false)
+	, bIsReadOnly(false)
 {
 }
 

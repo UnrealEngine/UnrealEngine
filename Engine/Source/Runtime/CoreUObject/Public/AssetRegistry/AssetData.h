@@ -1017,6 +1017,10 @@ public:
 	bool HasVirtualizedPayloads() const { return (Flags & FLAG_HAS_VIRTUALIZED_PAYLOADS) != 0; }
 	void SetHasVirtualizedPayloads(bool bValue) { Flags = (Flags & ~FLAG_HAS_VIRTUALIZED_PAYLOADS) | (bValue ? FLAG_HAS_VIRTUALIZED_PAYLOADS : 0); }
 
+	/** Whether the package is readonly or not */
+	bool IsReadOnly() const { return (Flags & FLAG_PACKAGE_READ_ONLY) != 0; }
+	void SetIsReadOnly(bool bValue) { Flags = (Flags & ~FLAG_PACKAGE_READ_ONLY) | (bValue ? FLAG_PACKAGE_READ_ONLY : 0); }
+
 	/**
 	 * Serialize as part of the registry cache. This is not meant to be serialized as part of a package so it does not handle versions normally
 	 * To version this data change FAssetRegistryVersion
@@ -1068,6 +1072,7 @@ private:
 	{
 		FLAG_LICENSEE_VERSION						= 1u << 0,
 		FLAG_HAS_VIRTUALIZED_PAYLOADS				= 1u << 1,
+		FLAG_PACKAGE_READ_ONLY						= 1u << 2,
 
 		FLAG_PACKAGE_LOCATION_IODISPATCHER			= 1u << 30,
 		FLAG_PACKAGE_LOCATION_FILESYSTEM			= 1u << 31,

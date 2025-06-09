@@ -53,6 +53,7 @@ struct FCachedDirScanFile
 {
 	FString RelPath;
 	FDateTime ModificationTime;
+	bool bIsReadOnly = false;
 };
 FArchive& operator<<(FArchive& Ar, FCachedDirScanFile& Data);
 

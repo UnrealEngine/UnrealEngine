@@ -27,7 +27,7 @@ FArchive& operator<<(FArchive& Ar, FFileJournalFileHandle& H)
 
 namespace AssetDataGathererConstants
 {
-const FGuid DiscoveryCacheVersion(TEXT("4F4C364CC08C47B9BF18278136E1CB6E"));
+const FGuid DiscoveryCacheVersion(TEXT("415D05FD867949DCA49FFDE505005D49"));
 }
 
 namespace UE::AssetDataGather::Private
@@ -656,6 +656,7 @@ FArchive& operator<<(FArchive& Ar, FCachedDirScanFile& Data)
 {
 	Ar << Data.RelPath;
 	Ar << Data.ModificationTime;
+	Ar << Data.bIsReadOnly;
 	return Ar;
 }
 

@@ -2,14 +2,17 @@
 
 #include "Serialization/PackageStore.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "CoreGlobalsInternal.h"
 #include "HAL/Platform.h"
+#include "HAL/PlatformFileManager.h"
 #include "IO/PackageId.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/AssetRegistryInterface.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
@@ -20,13 +23,17 @@
 #include "Templates/Greater.h"
 
 
+DEFINE_LOG_CATEGORY_STATIC(LogPackageStore, Log, All);
+
+
 ///////////////////////////////////////
 // FLinkerLoadPackageStoreBackend
 ///////////////////////////////////////
 
 class FLinkerLoadPackageStoreBackend final : public IPackageStoreBackend
 {
-	EPackageLoader GetSupportedLoaders()
+public:
+	virtual EPackageLoader GetSupportedLoaders() override
 	{
 		return EPackageLoader::LinkerLoad;
 	}
@@ -43,7 +50,7 @@ class FLinkerLoadPackageStoreBackend final : public IPackageStoreBackend
 	{
 	}
 
-	virtual EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry) override
+	EPackageStoreEntryStatus GetPackageStoreEntryEx(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry, FPackagePath* OutPackagePath)
 	{
 		FPackageStoreEntry* Entry = PackageStoreCache.Find(PackageId);
 		if (Entry)
@@ -51,6 +58,11 @@ class FLinkerLoadPackageStoreBackend final : public IPackageStoreBackend
 			if (Entry->LoaderType == EPackageLoader::LinkerLoad)
 			{
 				OutPackageStoreEntry = *Entry;
+				if (OutPackagePath)
+				{
+					*OutPackagePath = FPackagePath::FromPackageNameUnchecked(PackageName);
+					OutPackagePath->SetHeaderExtension(OutPackageStoreEntry.PackageExtension);
+				}
 				return EPackageStoreEntryStatus::Ok;
 			}
 			return EPackageStoreEntryStatus::Missing;
@@ -68,17 +80,20 @@ class FLinkerLoadPackageStoreBackend final : public IPackageStoreBackend
 		constexpr bool bMatchCaseOnDisk = false;
 #endif
 
-		FPackagePath PackagePath = FPackagePath::FromPackageNameUnchecked(PackageName);
+		FPackagePath LocalPackagePath;
+		FPackagePath* PackagePath = OutPackagePath ? OutPackagePath : &LocalPackagePath;
+
+		*PackagePath = FPackagePath::FromPackageNameUnchecked(PackageName);
 		// now, check to see if the package exists in the local file system, and if it does, correct the case as needed
-		if (FPackageName::DoesPackageExistEx(PackagePath, FPackageName::EPackageLocationFilter::FileSystem,
-			bMatchCaseOnDisk, &PackagePath) != FPackageName::EPackageLocationFilter::None)
+		if (FPackageName::DoesPackageExistEx(*PackagePath, FPackageName::EPackageLocationFilter::FileSystem,
+			bMatchCaseOnDisk, PackagePath) != FPackageName::EPackageLocationFilter::None)
 		{
 			OutPackageStoreEntry.LoaderType = EPackageLoader::LinkerLoad;
-			OutPackageStoreEntry.PackageExtension = PackagePath.GetHeaderExtension();
+			OutPackageStoreEntry.PackageExtension = PackagePath->GetHeaderExtension();
 			check(OutPackageStoreEntry.PackageExtension != EPackageExtension::Unspecified);
 
 #if WITH_EDITORONLY_DATA
-			OutPackageStoreEntry.LinkerLoadCaseCorrectedPackageName = PackagePath.GetPackageFName();
+			OutPackageStoreEntry.LinkerLoadCaseCorrectedPackageName = PackagePath->GetPackageFName();
 #endif
 
 			PackageStoreCache.Add(PackageId, OutPackageStoreEntry);
@@ -87,6 +102,11 @@ class FLinkerLoadPackageStoreBackend final : public IPackageStoreBackend
 
 		PackageStoreCache.Add(PackageId, FPackageStoreEntry());
 		return EPackageStoreEntryStatus::Missing;
+	}
+
+	virtual EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry) override
+	{
+		return GetPackageStoreEntryEx(PackageId, PackageName, OutPackageStoreEntry, nullptr);
 	}
 
 	virtual bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId) override
@@ -142,17 +162,70 @@ bool FHybridPackageStoreBackend::GetPackageRedirectInfo(FPackageId PackageId, FN
 	return CookedPackageStore->GetPackageRedirectInfo(PackageId, OutSourcePackageName, OutRedirectedToPackageId);
 }
 
-
 EPackageStoreEntryStatus FHybridPackageStoreBackend::GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(HybridCookedEditor_GetPackageStoreEntry);
+
 	EPackageStoreEntryStatus InnerStatus = EPackageStoreEntryStatus::Missing;
 
-	if (!ForcedLoosePackages.Contains(PackageId))
+	bool bAllowZenLoad = true;
+	// check if we are forcing this package to load uncooked
+	if (ForcedLoosePackages.Contains(PackageId))
+	{
+		bAllowZenLoad = false;
+	}
+	else
+	{
+		// get the readonly flag (without slowly touching the disk for each package)
+		FAssetPackageData AssetPackageData;
+		UE::AssetRegistry::EExists Result = IAssetRegistryInterface::GetPtr()->TryGetAssetPackageData(PackageName, AssetPackageData);
+		
+		
+		// if we did find it in the AR, and it's writeable, assume user wants local changes, so load loose
+		//
+		// if we don't know the state yet, then instead of just assuming the worst and loading the loose version,
+		// use the process of querying the loose packagestore, but also get the path, and then we can check the 
+		// physical disk for readonly state, and use that to determine if we should load cooked or not (as if 
+		// we had found the ReadOnly state in the AR, as above)
+		//
+		// otherwise, (it's readonly, or doesn't exist locally), we want to load cooked
+		if (Result == UE::AssetRegistry::EExists::Exists && !AssetPackageData.IsReadOnly())
+		{
+			bAllowZenLoad = false;
+		}
+		if (Result == UE::AssetRegistry::EExists::Unknown)
+		{
+			FPackageStoreEntry TempLooseEntry;
+			FPackagePath TempPath;
+			TSharedPtr<FLinkerLoadPackageStoreBackend> LinkerLoadStore = StaticCastSharedPtr<FLinkerLoadPackageStoreBackend>(LoosePackageStore);
+			// check if we can find this package on disk, getting the store entry, while also getting the FPackagePath.
+			// this way, we can just return the PackageEntry directly
+			if (LinkerLoadStore->GetPackageStoreEntryEx(PackageId, PackageName, TempLooseEntry, &TempPath) == EPackageStoreEntryStatus::Ok)
+			{
+				// now that we have determined the local path to the file, check if it's read only
+				const bool bIsReadOnly = FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*TempPath.GetLocalFullPath());
+				if (!bIsReadOnly)
+				{
+					// if it's writeable, then we want to use the LinkerLoad version, so just return it
+					OutPackageStoreEntry = TempLooseEntry;
+
+					// we are done!
+					InnerStatus = EPackageStoreEntryStatus::Ok;
+					bAllowZenLoad = false;
+				}
+			}
+		}
+
+		UE_LOG(LogPackageStore, Verbose, TEXT("Hybrid Cooked Editor Discovery: Package: %s, AssetPackageData.Exists: %d, bAllowZen: %d"), 
+			*PackageName.ToString(), (int)Result, bAllowZenLoad);
+	}
+
+	if (bAllowZenLoad)
 	{
 		InnerStatus = CookedPackageStore->GetPackageStoreEntry(PackageId, PackageName, OutPackageStoreEntry);
 	}
 
-	if (InnerStatus == EPackageStoreEntryStatus::Missing && FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled)
+	if (InnerStatus == EPackageStoreEntryStatus::Missing)
 	{
 		// reset it in case the cooked store partially filled this out
 		OutPackageStoreEntry = {};
@@ -376,18 +449,33 @@ void FPackageStore::Mount(TSharedRef<IPackageStoreBackend> Backend, int32 Priori
 	// the loose package store
 	if (IsRunningHybridCookedEditor())
 	{
-		if (!HybridBackend && LinkerLoadBackend && !!(Backend->GetSupportedLoaders() & EPackageLoader::Zen))
+		if (!HybridBackend)
 		{
-			// remove the loose backend
-			Backends.RemoveAll([this](const FBackendAndPriority& Pair) { return Pair.Value == LinkerLoadBackend; });
+			// the order of mounting could be LinkerLoad,Zen or Zen,LinkerLoad, so check all combos
+			TSharedPtr<IPackageStoreBackend> LinkerLoad = LinkerLoadBackend;
+			if (!LinkerLoad && !!(Backend->GetSupportedLoaders() & EPackageLoader::LinkerLoad))
+			{
+				LinkerLoad = Backend;
+			}
+			TSharedPtr<IPackageStoreBackend> Zen = Backend;
+			if (!(Zen->GetSupportedLoaders() & EPackageLoader::Zen) && !!(Backends[0].Value->GetSupportedLoaders() & EPackageLoader::Zen))
+			{
+				Zen = Backends[0].Value;
+			}
 
-			// make a new hybrid backend which wraps the existing loose and the new backend 
-			HybridBackend = MakeShared<FHybridPackageStoreBackend>(LinkerLoadBackend, Backend);
-			Mount(HybridBackend.ToSharedRef(), Priority);
+			if (LinkerLoad.IsValid() && Zen.IsValid())
+			{
+				// remove the loose backend
+				Backends.RemoveAll([LinkerLoad, Zen](const FBackendAndPriority& Pair) { return Pair.Value == LinkerLoad || Pair.Value == Zen; });
 
-			// call callbacks 
-			Backend->OnMounted(BackendContext);
-			return;
+				// make a new hybrid backend which wraps the existing loose and the new backend 
+				HybridBackend = MakeShared<FHybridPackageStoreBackend>(LinkerLoad, Zen);
+				Mount(HybridBackend.ToSharedRef(), Priority);
+
+				// call callbacks 
+				Backend->OnMounted(BackendContext);
+				return;
+			}
 		}
 	}
 #endif

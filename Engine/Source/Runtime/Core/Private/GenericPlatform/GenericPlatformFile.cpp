@@ -1057,6 +1057,7 @@ FFileJournalData ToJournalData(const FFileStatData& StatData)
 	JournalData.JournalHandle = FileJournalFileHandleInvalid;
 	JournalData.bIsValid = StatData.bIsValid;
 	JournalData.bIsDirectory = StatData.bIsDirectory;
+	JournalData.bIsReadOnly = StatData.bIsReadOnly;
 	return JournalData;
 }
 

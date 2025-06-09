@@ -83,16 +83,18 @@ struct FDiscoveredPathData
 	FString RelPath;
 	/** If the path is a file, the modification timestamp of the package file (that it had when it was discovered). */
 	FDateTime PackageTimestamp;
+	/** If the file is readonly */
+	bool bIsReadOnly;
 	/** The type of file that was found */
 	EGatherableFileType Type = EGatherableFileType::Invalid;
 
 	FDiscoveredPathData() = default;
 	FDiscoveredPathData(FStringView InLocalAbsPath, FStringView InLongPackageName, FStringView InRelPath,
-		const FDateTime& InPackageTimestamp, EGatherableFileType InType);
+		const FDateTime& InPackageTimestamp, bool InIsReadonly, EGatherableFileType InType);
 	FDiscoveredPathData(FStringView InLocalAbsPath, FStringView InLongPackageName, FStringView InRelPath,
 		EGatherableFileType InType);
 	void Assign(FStringView InLocalAbsPath, FStringView InLongPackageName, FStringView InRelPath,
-		const FDateTime& InPackageTimestamp, EGatherableFileType InType);
+		const FDateTime& InPackageTimestamp, bool InIsReadOnly, EGatherableFileType InType);
 	void Assign(FStringView InLocalAbsPath, FStringView InLongPackageName, FStringView InRelPath,
 		EGatherableFileType InType);
 
@@ -109,16 +111,18 @@ struct FGatheredPathData
 	FString LongPackageName;
 	/** The modification timestamp of the package file (that it had when it was discovered) */
 	FDateTime PackageTimestamp;
+	/** If the file is readonly */
+	bool bIsReadOnly;
 	/** The type of file that was found */
 	EGatherableFileType Type = EGatherableFileType::Invalid;
 
 	FGatheredPathData() = default;
 	FGatheredPathData(FStringView InLocalAbsPath, FStringView InLongPackageName, const FDateTime& InPackageTimestamp,
-		EGatherableFileType InType);
+		bool InIsReadOnly, EGatherableFileType InType);
 	explicit FGatheredPathData(const FDiscoveredPathData& DiscoveredData);
 	explicit FGatheredPathData(FDiscoveredPathData&& DiscoveredData);
 	void Assign(FStringView InLocalAbsPath, FStringView InLongPackageName, const FDateTime& InPackageTimestamp,
-		EGatherableFileType InType);
+		bool InIsReadOnly, EGatherableFileType InType);
 	void Assign(const FDiscoveredPathData& DiscoveredData);
 
 	/**
@@ -252,6 +256,7 @@ struct FPathExistence
 	const FString& GetLocalAbsPath() const;
 	EType GetType();
 	FDateTime GetModificationTime();
+	bool IsReadOnly();
 
 	/** If the path is a directory or file, return the path. Otherwise return the parent directory, if it exists. */
 	FStringView GetLowestExistingPath();
@@ -265,6 +270,7 @@ private:
 	FString LocalAbsPath;
 	FDateTime ModificationTime;
 	EType PathType = EType::MissingParentDir;
+	bool bIsReadOnly = false;
 	bool bHasExistenceData = false;
 };
 

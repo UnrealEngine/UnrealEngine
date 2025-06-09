@@ -374,11 +374,12 @@ void AssignStringWithoutShrinking(FString& InOutResult, FStringView Value)
 }
 
 FDiscoveredPathData::FDiscoveredPathData(FStringView InLocalAbsPath, FStringView InLongPackageName,
-	FStringView InRelPath, const FDateTime& InPackageTimestamp, EGatherableFileType InType)
+	FStringView InRelPath, const FDateTime& InPackageTimestamp, bool InIsReadOnly, EGatherableFileType InType)
 	: LocalAbsPath(InLocalAbsPath)
 	, LongPackageName(InLongPackageName)
 	, RelPath(InRelPath)
 	, PackageTimestamp(InPackageTimestamp)
+	, bIsReadOnly(InIsReadOnly)
 	, Type(InType)
 {
 }
@@ -388,6 +389,7 @@ FDiscoveredPathData::FDiscoveredPathData(FStringView InLocalAbsPath, FStringView
 	: LocalAbsPath(InLocalAbsPath)
 	, LongPackageName(InLongPackageName)
 	, RelPath(InRelPath)
+	, bIsReadOnly(false)
 	, Type(InType)
 {
 }
@@ -402,10 +404,11 @@ void FDiscoveredPathData::Assign(FStringView InLocalAbsPath, FStringView InLongP
 }
 
 void FDiscoveredPathData::Assign(FStringView InLocalAbsPath, FStringView InLongPackageName, FStringView InRelPath,
-	const FDateTime& InPackageTimestamp, EGatherableFileType InType)
+	const FDateTime& InPackageTimestamp, bool InIsReadOnly, EGatherableFileType InType)
 {
 	Assign(InLocalAbsPath, InLongPackageName, InRelPath, InType);
 	PackageTimestamp = InPackageTimestamp;
+	bIsReadOnly = InIsReadOnly;
 }
 
 SIZE_T FDiscoveredPathData::GetAllocatedSize() const
@@ -414,17 +417,18 @@ SIZE_T FDiscoveredPathData::GetAllocatedSize() const
 }
 
 FGatheredPathData::FGatheredPathData(FStringView InLocalAbsPath, FStringView InLongPackageName,
-	const FDateTime& InPackageTimestamp, EGatherableFileType InType)
+	const FDateTime& InPackageTimestamp, bool InIsReadOnly, EGatherableFileType InType)
 	: LocalAbsPath(InLocalAbsPath)
 	, LongPackageName(InLongPackageName)
 	, PackageTimestamp(InPackageTimestamp)
+	, bIsReadOnly(InIsReadOnly)
 	, Type(InType)
 {
 }
 
 FGatheredPathData::FGatheredPathData(const FDiscoveredPathData& DiscoveredData)
 	: FGatheredPathData(DiscoveredData.LocalAbsPath, DiscoveredData.LongPackageName,
-		DiscoveredData.PackageTimestamp, DiscoveredData.Type)
+		DiscoveredData.PackageTimestamp, DiscoveredData.bIsReadOnly, DiscoveredData.Type)
 {
 }
 
@@ -432,23 +436,25 @@ FGatheredPathData::FGatheredPathData(FDiscoveredPathData&& DiscoveredData)
 	: LocalAbsPath(MoveTemp(DiscoveredData.LocalAbsPath))
 	, LongPackageName(MoveTemp(DiscoveredData.LongPackageName))
 	, PackageTimestamp(MoveTemp(DiscoveredData.PackageTimestamp))
+	, bIsReadOnly(DiscoveredData.bIsReadOnly)
 	, Type(DiscoveredData.Type)
 {
 }
 
 void FGatheredPathData::Assign(FStringView InLocalAbsPath, FStringView InLongPackageName,
-	const FDateTime& InPackageTimestamp, EGatherableFileType InType)
+	const FDateTime& InPackageTimestamp, bool InIsReadOnly, EGatherableFileType InType)
 {
 	AssignStringWithoutShrinking(LocalAbsPath, InLocalAbsPath);
 	AssignStringWithoutShrinking(LongPackageName, InLongPackageName);
 	PackageTimestamp = InPackageTimestamp;
+	bIsReadOnly = InIsReadOnly;
 	Type = InType;
 }
 
 void FGatheredPathData::Assign(const FDiscoveredPathData& DiscoveredData)
 {
 	Assign(DiscoveredData.LocalAbsPath, DiscoveredData.LongPackageName, DiscoveredData.PackageTimestamp,
-		DiscoveredData.Type);
+		DiscoveredData.bIsReadOnly, DiscoveredData.Type);
 }
 
 SIZE_T FGatheredPathData::GetAllocatedSize() const
@@ -2031,7 +2037,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 						FPathViews::AppendPath(Data.DirLongPackageName, BaseName);
 						FPathViews::AppendPath(Data.DirLocalAbsPath, RelPath);
 						Data.IteratedFiles[Data.NumIteratedFiles++].Assign(Data.DirLocalAbsPath, Data.DirLongPackageName, RelPath,
-							FileData.ModificationTime, FileType);
+							FileData.ModificationTime, !!FileData.bIsReadOnly, FileType);
 					}
 				}
 			}
@@ -2081,7 +2087,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 
 			FCachedDirScanDir CacheDataToAdd;
 			auto ProcessIterData = [this, &Data, &CacheDataToAdd]
-			(const TCHAR* IterFilename, bool bIsDirectory, const FDateTime& ModificationTime, FFileJournalFileHandle JournalHandle, bool bIsReparsePoint)
+			(const TCHAR* IterFilename, bool bIsDirectory, const FDateTime& ModificationTime, bool bIsReadOnly, FFileJournalFileHandle JournalHandle, bool bIsReparsePoint)
 			{
 				FStringView LocalAbsPath(IterFilename);
 				FStringView RelPath;
@@ -2142,6 +2148,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 						FCachedDirScanFile& FileData = CacheDataToAdd.Files.Emplace_GetRef();
 						FileData.RelPath = FString(RelPath);
 						FileData.ModificationTime = ModificationTime;
+						FileData.bIsReadOnly = bIsReadOnly;
 					}
 					EGatherableFileType FileType = GetFileType(RelPath);
 					// Don't record files that contain invalid packagepath characters (not counting their extension)
@@ -2158,7 +2165,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 							}
 							FPathViews::AppendPath(Data.DirLongPackageName, BaseName);
 							Data.IteratedFiles[Data.NumIteratedFiles++].Assign(LocalAbsPath, Data.DirLongPackageName, RelPath,
-								ModificationTime, FileType);
+								ModificationTime, bIsReadOnly, FileType);
 						}
 					}
 				}
@@ -2173,7 +2180,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 					[this, &Data, &CacheDataToAdd, &ProcessIterData]
 					(const TCHAR* IterFilename, const FFileJournalData& IterData)
 					{
-						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, IterData.JournalHandle, IterData.bIsReparsePoint);
+						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, IterData.bIsReadOnly, IterData.JournalHandle, IterData.bIsReparsePoint);
 					}))
 				{
 					bIteratedDirectory = true;
@@ -2213,7 +2220,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 					[this, &Data, &ProcessIterData]
 					(const TCHAR* IterFilename, const FFileStatData& IterData)
 					{
-						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, FFileJournalFileHandle(), false /* bIsReparsePoint */);
+						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, IterData.bIsReadOnly, FFileJournalFileHandle(), false /* bIsReparsePoint */);
 					});
 			}
 
@@ -2415,6 +2422,12 @@ FDateTime FPathExistence::GetModificationTime()
 	return ModificationTime;
 }
 
+bool FPathExistence::IsReadOnly()
+{
+	LoadExistenceData();
+	return bIsReadOnly;
+}
+
 void FPathExistence::LoadExistenceData()
 {
 	if (bHasExistenceData)
@@ -2437,6 +2450,7 @@ void FPathExistence::LoadExistenceData()
 		}
 
 		ModificationTime = StatData.ModificationTime;
+		bIsReadOnly = StatData.bIsReadOnly;
 		PathType = StatData.bIsDirectory ? EType::Directory : EType::File;
 	}
 	else
@@ -2465,6 +2479,7 @@ void FPathExistence::LoadExistenceData()
 		{
 			PathType = EType::MissingParentDir;
 		}
+		bIsReadOnly = false;
 	}
 
 	bHasExistenceData = true;
@@ -2651,7 +2666,7 @@ void FAssetDataDiscovery::SetPropertiesAndWait(TArrayView<FPathExistence> QueryP
 							FPathViews::AppendPath(LongPackageName, ScanDir->GetMountRelPath());
 							FPathViews::AppendPath(LongPackageName, FileRelPathNoExt);
 							AddDiscoveredFile(FDiscoveredPathData(QueryPath.GetLocalAbsPath(), LongPackageName,
-								RelPathFromParentDir, QueryPath.GetModificationTime(), FileType));
+								RelPathFromParentDir, QueryPath.GetModificationTime(), QueryPath.IsReadOnly(), FileType));
 							if (FPathViews::IsPathLeaf(RelPathFromControlDir) && !ScanDir->HasScanned())
 							{
 								SetIsIdle(false);
@@ -3128,7 +3143,7 @@ void FAssetDataDiscovery::OnFileCreated(const FString& LocalAbsPath)
 			LongPackageName << MountDir->GetLongPackageName();
 			FPathViews::AppendPath(LongPackageName, ScanDir->GetMountRelPath());
 			FPathViews::AppendPath(LongPackageName, FileRelPathNoExt);
-			AddDiscoveredFile(FDiscoveredPathData(LocalAbsPath, LongPackageName, RelPathFromParentDir, StatData.ModificationTime, FileType));
+			AddDiscoveredFile(FDiscoveredPathData(LocalAbsPath, LongPackageName, RelPathFromParentDir, StatData.ModificationTime, StatData.bIsReadOnly, FileType));
 			if (FPathViews::IsPathLeaf(FileRelPath))
 			{
 				ScanDir->MarkFileAlreadyScanned(FileRelPath);
@@ -4449,7 +4464,8 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			{
 				TargetAssetResults.Add(MakeUnique<FAssetData>(AssetData));
 			}
-			TargetDependencyResults.Add(DiskCachedAssetData->DependencyData);
+			FPackageDependencyData& DependencyData = TargetDependencyResults.Add_GetRef(DiskCachedAssetData->DependencyData);
+			DependencyData.PackageData.SetIsReadOnly(AssetFileData.bIsReadOnly);
 
 			AddToCache(PackageName, DiskCachedAssetData);
 		}
@@ -4581,7 +4597,8 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 
 				// Add the results from the package into our output results
 				TargetAssetResults.Append(MoveTemp(ReadContext.AssetDataFromFile));
-				TargetDependencyResults.Add(MoveTemp(ReadContext.DependencyData));
+				FPackageDependencyData& DependencyData = TargetDependencyResults.Add_GetRef(MoveTemp(ReadContext.DependencyData));
+				DependencyData.PackageData.SetIsReadOnly(ReadContext.AssetFileData.bIsReadOnly);
 			}
 		}
 		else if (ReadContext.bCanAttemptAssetRetry)
