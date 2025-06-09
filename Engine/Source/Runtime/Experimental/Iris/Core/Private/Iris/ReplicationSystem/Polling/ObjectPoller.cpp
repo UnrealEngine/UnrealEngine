@@ -15,6 +15,7 @@
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 
 #include "Iris/Core/IrisProfiler.h"
+#include "Iris/Core/IrisCsv.h"
 #include "Iris/Stats/NetStatsContext.h"
 
 #include "Net/Core/DirtyNetObjectTracker/GlobalDirtyNetObjectTracker.h"
@@ -96,6 +97,8 @@ namespace CVars
 		void DoTask() const
 		{
 			check(ReplicationSystemInternal->GetIsInParallelPhase());
+
+			IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationPollAndCopyTask);
 
 			IRIS_PROFILER_SCOPE_CONDITIONAL(PollAndCopyPushBased, PollTaskData.bUsePushModel);
 			IRIS_PROFILER_SCOPE_CONDITIONAL(ForcePollAndCopy, !PollTaskData.bUsePushModel);
