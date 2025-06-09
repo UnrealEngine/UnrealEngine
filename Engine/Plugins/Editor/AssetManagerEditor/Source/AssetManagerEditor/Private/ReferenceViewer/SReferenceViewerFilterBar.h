@@ -11,6 +11,9 @@ class SReferenceViewerFilterBar : public SFilterBar< FReferenceNodeInfo& >
 
 public:
 
+	/** Constructs this widget with InArgs */
+	void Construct( const FArguments& InArgs );
+
 	/** Saves any settings to config that should be persistent between editor sessions */
 	void SaveSettings() override;
 

@@ -263,3 +263,14 @@ void UReferenceViewerSettings::SetUserFilters(TArray<FilterState>& InFilters)
 	SaveConfig();
 }
 
+const TMap<FString, bool>& UReferenceViewerSettings::GetCustomFilters() const
+{
+	return CustomFilters;
+}
+
+void UReferenceViewerSettings::SetCustomFilters(const TMap<FString, bool>& InCustomFilters)
+{
+	CustomFilters = InCustomFilters;
+	SaveConfig();
+}
+

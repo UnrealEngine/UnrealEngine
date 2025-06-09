@@ -124,6 +124,9 @@ public:
 	const TArray<FilterState>& GetUserFilters() const;
 	void SetUserFilters(TArray<FilterState>& InFilters);
 
+	const TMap<FString, bool>& GetCustomFilters() const;
+	void SetCustomFilters(const TMap<FString, bool>& InCustomFilters);
+
 	bool GetFindPathEnabled() const;
 	void SetFindPathEnabled(bool bNewEnabled);
 
@@ -223,6 +226,10 @@ private:
 	/* The list of filters the user has built up */
 	UPROPERTY(config)
 	TArray<FilterState> UserFilters;
+
+	/* The list of reference viewer specific filters the user has built up */
+	UPROPERTY(config)
+	TMap<FString, bool> CustomFilters;
 
 	/* Enable the Find Path tool */
 	UPROPERTY(config)

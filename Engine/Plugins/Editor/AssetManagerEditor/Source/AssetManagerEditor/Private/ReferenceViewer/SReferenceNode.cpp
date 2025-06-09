@@ -119,6 +119,7 @@ void SReferenceNode::UpdateGraphNode()
 		ThumbnailConfig.bAllowFadeIn = RefGraphNode->UsesThumbnail();
 		ThumbnailConfig.bForceGenericThumbnail = !RefGraphNode->UsesThumbnail();
 		ThumbnailConfig.AssetTypeColorOverride = FLinearColor::Transparent;
+		ThumbnailConfig.AllowAssetStatusThumbnailOverlay = true;
 
 		MainNodeWidget =
 			SNew(SBox)
