@@ -1,9 +1,10 @@
-import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType } from "@fluentui/react";
+import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem } from "@fluentui/react";
 import { MetadataRef, PhaseSessionResult, TestDataHandler, TestNameRef, TestPhaseStatus, TestSessionDetails, TestSessionResult } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { useEffect, useState } from "react";
 import { TestOutcome, TestPhaseOutcome } from "./api";
 import { PhaseHistoryGraph } from "./phaseHistoryGraph";
+import { projectStore } from "horde/backend/ProjectStore";
 
 export type PhaseSessionCallback = (session: PhaseSessionResult) => void;
 
@@ -327,4 +328,67 @@ export const PhaseHistoryGraphWidget: React.FC<{test: TestNameRef, phaseKey: str
     const graph_container_id = `test_history_graph_container_${test!.id}_${meta.id}_${phaseKey}_${streamId}`;
 
     return <div id={graph_container_id} style={{ userSelect: "none", position: "relative" }} ref={(ref: HTMLDivElement) => setContainer(ref)}/>
+}
+
+export const getStreamOptions = (streams: string[], onClick: (stream: string) => void, selected?: string): IContextualMenuProps => {
+    const projectItems: Map<string, Map<string, IContextualMenuItem[]>> = new Map();
+
+    projectStore.projects.sort(
+        (a, b) => a.order - b.order
+    ).forEach(p => {
+        p.categories?.forEach(category => {
+            category.streams.forEach(a => {
+                if (!category.showOnNavMenu || !streams.includes(a)) return;
+
+                const projectName = p.name ?? 'Unknown';
+                if (!projectItems.has(projectName)) {
+                    projectItems.set(projectName, new Map());
+                }
+
+                const categoryItems = projectItems.get(projectName)!;
+                if (!categoryItems.has(category.name)) {
+                    categoryItems.set(category.name, []);
+                }
+
+                categoryItems.get(category.name)?.push({
+                    key: `streams_${projectStore.streamById(a)?.fullname}`,
+                    category: category?.name,
+                    text: projectStore.streamById(a)?.name ?? a,
+                    onClick: () => onClick(a),
+                    disabled: a === selected
+                });
+            });
+        });
+    });
+
+    const options: IContextualMenuItem[] = projectItems.entries().map(
+        ([name, categories]) => {
+            return {
+                key: `project_${name}`,
+                text: name,
+                subMenuProps: {
+                    shouldFocusOnMount: true,
+                    subMenuHoverDelay: 0,
+                    items: categories.entries().map(
+                        ([cat, items]) => {
+                            return {
+                                key: `category_${cat}`,
+                                text: cat,
+                                subMenuProps: {
+                                    shouldFocusOnMount: true,
+                                    subMenuHoverDelay: 0,
+                                    items: items
+                                }
+                            }
+                       }         
+                    ).toArray()
+                }
+            }
+    }).toArray();
+
+    return {
+            shouldFocusOnMount: true,
+            subMenuHoverDelay: 0,
+            items: options,
+        };
 }

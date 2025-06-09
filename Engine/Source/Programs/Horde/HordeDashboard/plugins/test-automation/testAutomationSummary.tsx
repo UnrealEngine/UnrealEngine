@@ -7,7 +7,7 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStreamOptions } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
 
 type SessionCallback = (session: TestSessionResult) => void;
@@ -50,21 +50,10 @@ const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, hand
 }
 
 const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = ({ streams, onClick, selected, disabled }) => {
-    const options: IContextualMenuItem[] = [];
-    streams.forEach(a => {
-        options.push({
-            key: `streams_${a}`,
-            text: projectStore.streamById(a)?.fullname ?? a,
-            onClick: () => onClick(a),
-            disabled: a === selected
-        });
-    });
 
-    const menuProps: IContextualMenuProps = {
-        shouldFocusOnMount: true,
-        subMenuHoverDelay: 0,
-        items: options,
-    };
+    const projectItems: Map<string, Map<string, IContextualMenuItem[]>> = new Map();
+
+    const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected);
 
     return <DefaultButton style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }} menuProps={menuProps} text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"} disabled={disabled}/>
 }

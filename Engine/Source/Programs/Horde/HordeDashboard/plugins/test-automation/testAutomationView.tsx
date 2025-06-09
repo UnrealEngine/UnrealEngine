@@ -1,4 +1,4 @@
-import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, TagItemSuggestion, ITag, TagPicker, IPickerItemProps, PrimaryButton, Modal, IconButton, Link } from "@fluentui/react";
+import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, ITag, TagPicker, IPickerItemProps, PrimaryButton, Modal, IconButton } from "@fluentui/react";
 import { Breadcrumbs } from "horde/components/Breadcrumbs";
 import { TopNav } from "horde/components/TopNav";
 import { getHordeStyling } from "horde/styles/Styles";
@@ -8,7 +8,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { TestDataHandler, TestDataVersionRegistrar, TestSessionDetails } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
-import { getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar } from "./testAutomationCommon";
+import { getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar } from "./testAutomationCommon";
 import { TestPhasesView } from "./testAutomationPhaseView";
 import { JobStepTestDataItem } from "./api";
 
@@ -26,21 +26,8 @@ const StreamChooser: React.FC = observer(() => {
 
     const stream = handler.filterState.stream;
 
-    const options: IContextualMenuItem[] = [];
-    handler.availableStreams.forEach(a => {
-        options.push({
-            key: `streams_${a}`,
-            text: projectStore.streamById(a)?.fullname ?? a,
-            onClick: () => handler.selectStream(a)
-        });
-    });
-
-    const menuProps: IContextualMenuProps = {
-        shouldFocusOnMount: true,
-        subMenuHoverDelay: 0,
-        items: options,
-    };
-
+    const menuProps: IContextualMenuProps = getStreamOptions(handler.availableStreams, (stream) => handler.selectStream(stream), stream);
+    
     return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
             <Label style={{ paddingTop: 5, paddingRight: 5 }}>Stream</Label>
             <DefaultButton style={{ width: 270, textAlign: "left", height: 30 }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname ?? stream : "Select"} />
