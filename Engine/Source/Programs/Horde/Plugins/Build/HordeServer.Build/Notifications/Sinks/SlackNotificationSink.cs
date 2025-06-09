@@ -1435,7 +1435,7 @@ namespace HordeServer.Notifications.Sinks
 			{
 				reactions |= ReactionFlags.AssignedButNotAcknowledged;
 			}
-			if (issue.OwnerId == null && suspects.Count == 0)
+			if (issue.OwnerId == null && (suspects.Count == 0 || suspects.Count > 5))
 			{
 				reactions |= ReactionFlags.NoSuspects;
 			}
