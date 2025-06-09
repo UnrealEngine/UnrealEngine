@@ -25,6 +25,10 @@ struct FOverlapResult
 		For SkeletalMeshComponents this is the Body index or INDEX_NONE for single body */
 	int32 ItemIndex;
 
+	UE_INTERNAL int32 GetItemIndexInternal() const;
+	ENGINE_API int32 GetItemIndex() const;
+	ENGINE_API void SetItemIndex(const int32 InItemIndex);
+
 	/** Utility to return the Actor that owns the Component that was hit */
 	AActor* GetActor() const;
 

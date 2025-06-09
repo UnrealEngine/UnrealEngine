@@ -21,17 +21,27 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 
+int32 GetItemIndex(const FOverlapResult& InResult)
+{
+	// This causes different behavior when enabled as we don't deduplicate hit results when `OwnerComponent->bMultiBodyOverlap` is false.
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	return InResult.GetItemIndexInternal();
+#else
+	return InResult.GetItemIndex();
+#endif
+}
+
 // Used to place overlaps into a TMap when deduplicating them
 struct FOverlapKey
 {
 	const Chaos::FPhysicsObjectHandle PhysicsObject;
-	const UPrimitiveComponent* Component;
+	TWeakObjectPtr<class UPrimitiveComponent> Component;
 	const int32 ComponentIndex;
 
 	FOverlapKey(const FOverlapResult& InResult)
 		: PhysicsObject(InResult.PhysicsObject)
-		, Component(InResult.GetComponent())
-		, ComponentIndex(InResult.ItemIndex)
+		, Component(InResult.Component)
+		, ComponentIndex(GetItemIndex(InResult))
 	{
 	}
 
@@ -678,13 +688,23 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 	else if (const FBodyInstance* BodyInst = GetUserData(Actor))
 	{
 		BodyInst = FPhysicsInterface::ShapeToOriginalBodyInstance(BodyInst, &Shape);
-		if (const UPrimitiveComponent* OwnerComponent = BodyInst->OwnerComponent.Get())
+		if (BodyInst->OwnerComponent.IsValid())
 		{
 			// Create a handle that needs to be resolved later when accessed in game thread,
 			// since resolving FActorInstanceHandle may require to access related UObjects (e.g. owner actor), which is not safe outside game thread.
 			OutOverlap.OverlapObjectHandle = FActorInstanceHandle::MakeActorHandleToResolve(BodyInst->OwnerComponent, BodyInst->InstanceBodyIndex);
 			OutOverlap.Component = BodyInst->OwnerComponent; // Copying weak pointer is faster than assigning raw pointer.
-			OutOverlap.ItemIndex = OwnerComponent->bMultiBodyOverlap ? BodyInst->InstanceBodyIndex : INDEX_NONE;
+			bool bUseBodyIndex = false;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			// To avoid migrations, we always set the body index and we defer bMultiBodyOverlap to the getter
+			bUseBodyIndex = true;
+#else
+			if (const UPrimitiveComponent* OwnerComponent = BodyInst->OwnerComponent.Get())
+			{
+				bUseBodyIndex = OwnerComponent->bMultiBodyOverlap;
+			}
+#endif
+			OutOverlap.SetItemIndex(bUseBodyIndex ? BodyInst->InstanceBodyIndex : INDEX_NONE);
 		}
 		OutOverlap.PhysicsObject = BodyInst->GetPhysicsActor() ? BodyInst->GetPhysicsActor()->GetPhysicsObject() : nullptr;
 
@@ -709,7 +729,7 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 			// since resolving FActorInstanceHandle may require to access related UObjects (e.g. owner actor), which is not safe outside game thread.
 			OutOverlap.OverlapObjectHandle = FActorInstanceHandle::MakeActorHandleToResolve(PossibleOwner, INDEX_NONE);
 			OutOverlap.Component = PossibleOwner;
-			OutOverlap.ItemIndex = INDEX_NONE;
+			OutOverlap.SetItemIndex(INDEX_NONE);
 
 			// If this is a geometry collection, we can do more to extract the properly ItemIndex.
 			if (const IPhysicsProxyBase* ActorProxy = Actor.GetProxy())
@@ -718,7 +738,7 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 				{
 					const FGeometryCollectionPhysicsProxy* ConcreteProxy = static_cast<const FGeometryCollectionPhysicsProxy*>(ActorProxy);
 					const FGeometryCollectionItemIndex ItemIndex = ConcreteProxy->GetItemIndexFromGTParticle_External(Actor.CastToRigidParticle());
-					OutOverlap.ItemIndex = ItemIndex.GetItemIndex();
+					OutOverlap.SetItemIndex(ItemIndex.GetItemIndex());
 				}
 			}
 
@@ -879,7 +899,7 @@ FHitResult ConvertOverlapToHitResult(const FOverlapResult& Overlap)
 {
 	FHitResult Hit;
 	Hit.bBlockingHit = Overlap.bBlockingHit;
-	Hit.Item = Overlap.ItemIndex;
+	Hit.Item = GetItemIndex(Overlap);
 	Hit.Component = Overlap.Component;
 	Hit.PhysicsObject = Overlap.PhysicsObject;
 	Hit.PhysicsObjectOwner = Overlap.PhysicsObjectOwner;

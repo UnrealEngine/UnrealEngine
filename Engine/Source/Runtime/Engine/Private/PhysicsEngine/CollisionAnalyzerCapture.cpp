@@ -30,7 +30,7 @@ void CaptureOverlap(const UWorld* World, const FPhysicsGeometryCollection& PGeom
 		NewResult.bBlockingHit = OverlapResult.bBlockingHit;
 		NewResult.HitObjectHandle = OverlapResult.OverlapObjectHandle;
 		NewResult.Component = OverlapResult.Component;
-		NewResult.Item = OverlapResult.ItemIndex;
+		NewResult.Item = OverlapResult.GetItemIndex();
 		HitResults.Add(NewResult);
 	}
 
@@ -61,7 +61,7 @@ void CaptureOverlap(const UWorld* World, const FCollisionShape& PGeom, const FTr
 		NewResult.bBlockingHit = OverlapResult.bBlockingHit;
 		NewResult.HitObjectHandle = OverlapResult.OverlapObjectHandle;
 		NewResult.Component = OverlapResult.Component;
-		NewResult.Item = OverlapResult.ItemIndex;
+		NewResult.Item = OverlapResult.GetItemIndex();
 		HitResults.Add(NewResult);
 	}
 
