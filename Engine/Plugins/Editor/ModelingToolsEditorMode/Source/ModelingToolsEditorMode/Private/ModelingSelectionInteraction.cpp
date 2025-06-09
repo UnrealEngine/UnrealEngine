@@ -59,7 +59,7 @@ void UModelingSelectionInteraction::Initialize(
 	TransformProxy = NewObject<UTransformProxy>(this);
 	TransformGizmo = UE::TransformGizmoUtil::CreateCustomRepositionableTransformGizmo( 
 		SelectionManager->GetToolsContext()->GizmoManager, ETransformGizmoSubElements::FullTranslateRotateScale,
-		this, TEXT("ModelingSelectionInteraction") );
+		this );
 	TransformGizmo->SetIsNonUniformScaleAllowedFunction([]() {return true;});
 	TransformGizmo->SetActiveTarget(TransformProxy, SelectionManager->GetToolsContext()->GizmoManager);
 	TransformGizmo->SetVisibility(false);
