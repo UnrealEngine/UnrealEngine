@@ -62,6 +62,11 @@ FPCGEditorViewportClient::FPCGEditorViewportClient(const TSharedRef<SPCGEditorVi
 	EngineShowFlags.DisableAdvancedFeatures();
 	EngineShowFlags.SetSnap(0);
 	EngineShowFlags.SetSeparateTranslucency(true);
+
+	FAdvancedPreviewScene* AdvancedPreviewScene = static_cast<FAdvancedPreviewScene*>(PreviewScene);
+	check(AdvancedPreviewScene);
+
+	AdvancedPreviewScene->SetFloorVisibility(false);
 	
 	Reset();
 }
