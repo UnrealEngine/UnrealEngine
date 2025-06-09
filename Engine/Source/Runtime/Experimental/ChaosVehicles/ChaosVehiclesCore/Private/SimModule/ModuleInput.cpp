@@ -555,7 +555,7 @@ void FModuleInputContainer::Initialize(TArray<FModuleInputSetup>& SetupData, FIn
 
 	for (FModuleInputSetup& Setup : SetupData)
 	{
-		int Index = AddInput(Setup.Type, Setup.InputModifierClass);
+		int Index = AddInput(Setup.Type);
 		InputValues[Index].SetApplyInputDecay(Setup.bApplyInputDecay);
 		NameMapOut.Add(Setup.Name, Index);
 	}
@@ -591,7 +591,7 @@ void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOut
 	return;
 }
 
-int FModuleInputContainer::AddInput(EModuleInputValueType Type, TSubclassOf<UDefaultModularVehicleInputModifier>& InputModifierClass)
+int FModuleInputContainer::AddInput(EModuleInputValueType Type)
 {
 	switch(Type)
 	{

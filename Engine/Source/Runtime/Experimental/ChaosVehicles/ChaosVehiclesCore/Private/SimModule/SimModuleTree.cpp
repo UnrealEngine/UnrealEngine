@@ -115,8 +115,6 @@ void FSimModuleTree::AppendTreeUpdates(const FSimTreeUpdates& TreeUpdates)
 		LocalIndex++;
 	}
 
-	TArray<int> ComponentIndices;
-
 	if (!SimulationModuleTree.IsEmpty())
 	{
 		for (const FPendingModuleDeletions& TreeUpdate : TreeUpdates.GetDeletedModules())
@@ -127,7 +125,6 @@ void FSimModuleTree::AppendTreeUpdates(const FSimTreeUpdates& TreeUpdates)
 				{
 					if (SimModule->GetGuid() == TreeUpdate.Guid)
 					{
-						ComponentIndices.AddUnique(SimModule->GetTransformIndex());
 						DeleteNode(Index);
 						break;
 					}

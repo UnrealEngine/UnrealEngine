@@ -128,39 +128,6 @@ void UModularVehicleBaseComponent::ProduceInput(int32 PhysicsStep, int32 NumStep
 	}
 }
 
-//void UModularVehicleBaseComponent::GenerateInputModifiers(const TArray<FModuleInputSetup>& CombinedInputConfiguration)
-//{
-//	for (const FModuleInputSetup& InputSetup : CombinedInputConfiguration)
-//	{
-//		if (InputSetup.InputModifierClass != nullptr)
-//		{
-//			UDefaultModularVehicleInputModifier* NewPtr = NewObject<UDefaultModularVehicleInputModifier>(this, InputSetup.InputModifierClass);
-//			InputModifiers.Add(NewPtr);
-//		}
-//		else
-//		{
-//			InputModifiers.Add(nullptr);
-//		}
-//	}
-//}
-
-//void UModularVehicleBaseComponent::ApplyInputModifiers(float DeltaTime, const FModuleInputContainer& RawValue)
-//{
-//	check(InputModifiers.Num() == InputsContainer.GetNumInputs());
-//	for (int I = 0; I < InputsContainer.GetNumInputs(); I++)
-//	{
-//		if (InputModifiers[I] != nullptr)
-//		{
-//			InputsContainer.SetValueAtIndex(I, InputModifiers[I]->InterpInputValue(DeltaTime, InputsContainer.GetValueAtIndex(I), RawValue.GetValueAtIndex(I)));
-//		}
-//		else
-//		{
-//			InputsContainer.SetValueAtIndex(I, RawValue.GetValueAtIndex(I));
-//		}
-//	}
-//}
-
-
 void UModularVehicleBaseComponent::OnCreatePhysicsState()
 {
 	Super::OnCreatePhysicsState();
@@ -705,7 +672,6 @@ void UModularVehicleBaseComponent::SetupInputConfiguration()
 	{
 		ReplicatedState.Container = InputsContainer;
 	}
-	// #TODO reinstate ? GenerateInputModifiers(CombinedInputConfiguration);
 
 	if (VehicleSimulationPT)
 	{
@@ -801,8 +767,6 @@ void UModularVehicleBaseComponent::UpdateState(float DeltaTime)
 	// Should we remove input instead of relying on replicated state in that case?
 	if (bProcessLocally && PVehicleOutput)
 	{
-		//ApplyInputModifiers(DeltaTime, RawInputsContainer); #TODO: If we put this back where does it go
-
 		if (!bUsingNetworkPhysicsPrediction)
 		{
 			// and send to server - (ServerUpdateState_Implementation below)

@@ -534,9 +534,6 @@ struct FModuleInputSetup
 	UPROPERTY(EditAnywhere, Category = VehicleInput)
 	EModuleInputValueType Type;
 
-	UPROPERTY(EditAnywhere, Category = VehicleInput)
-	TSubclassOf<UDefaultModularVehicleInputModifier> InputModifierClass;
-
 	/** During physics resimulation, apply decay for this input while it's being extrapolated */
 	UPROPERTY(EditAnywhere, Category = VehicleInput)
 	bool bApplyInputDecay;
@@ -628,7 +625,7 @@ public:
 
 	UE_API void Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, EModuleInputQuantizationType InInputQuantizationType);
 
-	UE_API int AddInput(EModuleInputValueType Type, TSubclassOf<UDefaultModularVehicleInputModifier>& InputModifierClass);
+	UE_API int AddInput(EModuleInputValueType Type);
 
 	UE_API void RemoveAllInputs();
 
