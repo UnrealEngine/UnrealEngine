@@ -19,6 +19,27 @@ void FSmallListSet::Resize(int32 NewSize)
 	}
 }
 
+void FSmallListSet::ResizeAndAllocateBlocks(int32 NewSize)
+{
+	Reset();
+	Resize(NewSize);
+	ListBlocks.Resize(NewSize * (BLOCK_LIST_OFFSET+1));
+	for (int32 i(0); i<NewSize; ++i)
+	{
+		int32 ListHead = i * (BLOCK_LIST_OFFSET+1);
+		ListHeads[i] = ListHead;
+		ListBlocks[ListHead] = 0;
+		ListBlocks[ListHead + BLOCK_LIST_OFFSET] = NullValue;
+	}
+
+	for (int32 i(0); i < NewSize; ++i)
+	{
+		checkSlow(ListBlocks[ListHeads[i]] == 0);
+		checkSlow(ListBlocks[ListHeads[i] + BLOCK_LIST_OFFSET] == NullValue);
+	}
+
+	AllocatedCount = NewSize;
+}
 
 void FSmallListSet::AllocateAt(int32 ListIndex)
 {

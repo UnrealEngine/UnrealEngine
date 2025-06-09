@@ -325,6 +325,14 @@ public:
 		UsedCount = 0;
 	}
 
+	// initialize and set all refcounts to given value
+	void InitDense(int Size, uint16 RefCountValue = 1)
+	{
+		FreeIndices.Clear();
+		RefCounts.Clear();
+		RefCounts.Resize(Size, RefCountValue);
+		UsedCount = Size;
+	}
 	//
 	// Iterators
 	//

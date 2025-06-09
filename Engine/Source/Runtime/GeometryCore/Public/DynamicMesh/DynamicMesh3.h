@@ -1502,7 +1502,7 @@ public:
 	 * Returns a debug string that contains mesh statistics and other information
 	 */
 	GEOMETRYCORE_API virtual FString MeshInfoString() const;
-
+	
 	GEOMETRYCORE_API SIZE_T GetByteCount() const;
 
 	/**
@@ -1525,7 +1525,7 @@ public:
 		float EpsilonFloat { TMathUtil<float>::Epsilon };
 
 		// comparisons check for smaller or equal than this value. used for 64-bit comparisons, such as on points.
-		double EpsilonDouble{ static_cast<double>(TMathUtil<float>::Epsilon) };
+		double EpsilonDouble { static_cast<double>(TMathUtil<float>::Epsilon) };
 	};
 
 	struct FMeshDifferenceInfo
@@ -1808,6 +1808,7 @@ private:
 		const FCollapseEdgeOptions& Options, FEdgeCollapseInfo* OutCollapseInfo) const;
 
 	friend class FDynamicMeshAttributeSet;
+	friend class FDynamicMeshBulkEdit;
 };
 
 

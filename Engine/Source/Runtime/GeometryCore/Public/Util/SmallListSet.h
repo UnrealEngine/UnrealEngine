@@ -82,6 +82,12 @@ public:
 	 */
 	GEOMETRYCORE_API void Resize(int32 NewSize);
 
+
+	/**
+	 * resize to a new number of lists and pre-allocate an initial empty block for each list.
+	 */
+	GEOMETRYCORE_API void ResizeAndAllocateBlocks(int32 NewSize);
+
 	/**
 	 * Reset to initial state
 	 */
