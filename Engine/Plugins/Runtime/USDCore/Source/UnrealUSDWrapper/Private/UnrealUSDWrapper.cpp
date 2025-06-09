@@ -1067,7 +1067,11 @@ public:
 		FString UsdPluginsPath = FPaths::Combine(TEXT(".."), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));
 		UsdPluginsPath = FPaths::ConvertRelativePathToFull(UsdPluginsPath);
 #if PLATFORM_WINDOWS
-		UsdPluginsPath /= FPaths::Combine(TEXT("Win64"), TEXT("plugins"));
+#if PLATFORM_CPU_ARM_FAMILY
+		UsdPluginsPath /= FPaths::Combine(TEXT("Win64"), TEXT("Arm64"), TEXT("plugins"));
+#else
+		UsdPluginsPath /= FPaths::Combine(TEXT("Win64"), TEXT("X64"), TEXT("plugins"));
+#endif
 #elif PLATFORM_LINUX
 		UsdPluginsPath /= FPaths::Combine(TEXT("Linux"), TEXT("plugins"));
 #elif PLATFORM_MAC
@@ -1083,7 +1087,13 @@ public:
 		);
 
 #if PLATFORM_WINDOWS
-		TargetDllFolder /= FPaths::Combine(TEXT("USD"), TEXT("bin"));
+		// VS2015 aligns with UnrealBuildTool's
+		// Target.WindowsPlatform.GetVisualStudioCompilerVersionName()
+#if PLATFORM_CPU_ARM_FAMILY
+		TargetDllFolder /= FPaths::Combine(TEXT("USD"), TEXT("VS2015"), TEXT("ARM64"), TEXT("bin"));
+#else
+		TargetDllFolder /= FPaths::Combine(TEXT("USD"), TEXT("VS2015"), TEXT("x64"), TEXT("bin"));
+#endif
 #elif PLATFORM_LINUX
 		TargetDllFolder /= FPaths::Combine(TEXT("Linux"), TEXT("bin"), TEXT("x86_64-unknown-linux-gnu"));
 #elif PLATFORM_MAC

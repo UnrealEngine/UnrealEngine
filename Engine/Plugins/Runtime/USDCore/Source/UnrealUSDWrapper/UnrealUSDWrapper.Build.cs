@@ -32,10 +32,13 @@ namespace UnrealBuildTool.Rules
 				PublicDefinitions.Add("USE_USD_SDK=1");
 				PublicDefinitions.Add("ENABLE_USD_DEBUG_PATH=0");
 
+				string ThirdPartyUSDDirectory = Path.Combine(ModuleDirectory, "..", "ThirdParty", "USD");
+				string USDIncludeDirectory = Path.Combine(ThirdPartyUSDDirectory, "include");
+
 				var EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
-				var PlatformDir = (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.Arm64) ? "WinArm64" : Target.Platform.ToString();
-				var PythonSourceTPSDir = Path.Combine(EngineDir, "Source", "ThirdParty", "Python3", PlatformDir);
-				var PythonBinaryTPSDir = Path.Combine(EngineDir, "Binaries", "ThirdParty", "Python3", PlatformDir);
+				var PythonPlatformName = (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.Arm64) ? "WinArm64" : Target.Platform.ToString();
+				var PythonSourceTPSDir = Path.Combine(EngineDir, "Source", "ThirdParty", "Python3", PythonPlatformName);
+				var PythonBinaryTPSDir = Path.Combine(EngineDir, "Binaries", "ThirdParty", "Python3", PythonPlatformName);
 
 				if (Target.Platform == UnrealTargetPlatform.Win64)
 				{
@@ -48,15 +51,22 @@ namespace UnrealBuildTool.Rules
 					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", ArchDir, "python311.dll"), Path.Combine(PythonBinaryTPSDir, "python311.dll"));
 
 					// USD
-					string USDLibsDir = Path.Combine(ModuleDirectory, "..", "ThirdParty", "USD", "lib", "Win64", Target.Architecture.WindowsLibDir);
-					PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "..", "ThirdParty", "USD", "include"));
-					PublicSystemLibraryPaths.Add(USDLibsDir);
-					foreach (string UsdLib in Directory.EnumerateFiles(USDLibsDir, "*.lib", SearchOption.AllDirectories))
+					PublicSystemIncludePaths.Add(USDIncludeDirectory);
+					string USDLibDir = Path.Combine(
+						ThirdPartyUSDDirectory,
+						"VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(),
+						Target.Architecture.WindowsLibDir,
+						"lib");
+					PublicSystemLibraryPaths.Add(USDLibDir);
+					foreach (string UsdLib in Directory.EnumerateFiles(USDLibDir, "*.lib", SearchOption.AllDirectories))
 					{
-
 						PublicAdditionalLibraries.Add(UsdLib);
 					}
-					var USDBinDir = Path.Combine(ModuleDirectory, "..", "ThirdParty", "USD", "bin", "Win64", Target.Architecture.WindowsLibDir);
+					string USDBinDir = Path.Combine(
+						ThirdPartyUSDDirectory,
+						"VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(),
+						Target.Architecture.WindowsLibDir,
+						"bin");
 					foreach (string UsdDll in Directory.EnumerateFiles(USDBinDir, "*.dll", SearchOption.AllDirectories))
 					{
 						// We can't delay-load the USD dlls as they contain data and vtables: They need to be next to the executable and implicitly linked
@@ -80,7 +90,7 @@ namespace UnrealBuildTool.Rules
 					RuntimeDependencies.Add(Path.Combine(PythonBinaryTPSDir, "bin", "python3.11"));
 
 					// USD
-					PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "..", "ThirdParty", "USD", "include"));
+					PublicSystemIncludePaths.Add(USDIncludeDirectory);
 					var USDBinDir = Path.Combine(ModuleDirectory, "..", "ThirdParty", "Linux", "bin", Target.Architecture.LinuxName);
 					PrivateRuntimeLibraryPaths.Add(USDBinDir);
 					foreach (string LibPath in Directory.EnumerateFiles(USDBinDir, "*.so", SearchOption.AllDirectories))
@@ -108,7 +118,7 @@ namespace UnrealBuildTool.Rules
 					RuntimeModulePaths.Add(Path.Combine(PythonBinaryTPSDir, "lib", "libpython3.11.dylib"));
 
 					// USD
-					PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "..", "ThirdParty", "USD", "include"));
+					PublicSystemIncludePaths.Add(USDIncludeDirectory);
 					var USDBinDir = Path.Combine(ModuleDirectory, "..", "ThirdParty", "Mac", "bin");
 					foreach (string LibPath in Directory.EnumerateFiles(USDBinDir, "*.dylib", SearchOption.AllDirectories))
 					{
