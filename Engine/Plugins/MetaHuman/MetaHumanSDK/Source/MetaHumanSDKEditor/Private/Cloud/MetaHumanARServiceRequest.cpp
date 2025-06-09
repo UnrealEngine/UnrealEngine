@@ -31,6 +31,13 @@ static TAutoConsoleVariable<bool> CVarSaveAutorigProtobuffers(
 	ECVF_Default
 );
 
+static TAutoConsoleVariable<bool> CVarAutorigUseDdc(
+	TEXT("MetaHuman.Cloud.Autorig.UseDdc"),
+	false,
+	TEXT("Enable or disable using DDC for autorig requests"),
+	ECVF_Default
+);
+
 namespace UE::MetaHuman
 {
 	/** Number of vertices of the face mesh on the LOD0. */
@@ -181,19 +188,25 @@ metahuman_service_api::Type * Name = new metahuman_service_api::Type
 			const FString PayloadSaveName = FPaths::ProjectDir() / (HashedPayloadStr + TEXT(".pb.bin"));
 			FFileHelper::SaveArrayToFile(RequestContext->ProtobufPayload, *PayloadSaveName);
 		}
-
+		
 #define AUTORIGSERVICE_DERIVEDDATA_VER TEXT("UEMHCAR_d9a8188cb4bc41508982c198aabee47d_")
 		FString CacheKey = AUTORIGSERVICE_DERIVEDDATA_VER + HashedPayloadStr;
-		FSharedBuffer DNABuffer = TryCacheFetch(CacheKey);
-		if (!DNABuffer.IsNull())
+		bool bFetchFromService = true;
+		if (CVarAutorigUseDdc.GetValueOnAnyThread())
 		{
-			TArray<uint8> TempBuffer;
-			TempBuffer.SetNumUninitialized(DNABuffer.GetSize());
-			FMemory::Memcpy(TempBuffer.GetData(), DNABuffer.GetData(), DNABuffer.GetSize());
-			MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(1.0f);
-			OnRequestCompleted(TempBuffer, RequestContext);
+			FSharedBuffer DNABuffer = TryCacheFetch(CacheKey);
+			if (!DNABuffer.IsNull())
+			{
+				TArray<uint8> TempBuffer;
+				TempBuffer.SetNumUninitialized(DNABuffer.GetSize());
+				FMemory::Memcpy(TempBuffer.GetData(), DNABuffer.GetData(), DNABuffer.GetSize());
+				MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(1.0f);
+				OnRequestCompleted(TempBuffer, RequestContext);
+				bFetchFromService = false;
+			}
 		}
-		else
+		
+		if(bFetchFromService)
 		{
 			// set the key so that the cache can be updated with the response
 			RequestContext->CacheKey = MoveTemp(CacheKey);
@@ -226,11 +239,14 @@ metahuman_service_api::Type * Name = new metahuman_service_api::Type
 		FAutorigResponse Response(Content);
 		if (Response.IsValid())
 		{
-			if (!RequestContext->CacheKey.IsEmpty())
+			if (CVarAutorigUseDdc.GetValueOnAnyThread())
 			{
-				const FSharedBuffer SharedBuffer = FSharedBuffer::Clone(Content.GetData(), Content.Num());
-				UpdateCacheAsync(RequestContext->CacheKey, FSharedString(TEXT("MetaHumanAutorigService")), SharedBuffer);
-			}			
+				if (!RequestContext->CacheKey.IsEmpty())
+				{
+					const FSharedBuffer SharedBuffer = FSharedBuffer::Clone(Content.GetData(), Content.Num());
+					UpdateCacheAsync(RequestContext->CacheKey, FSharedString(TEXT("MetaHumanAutorigService")), SharedBuffer);
+				}
+			}
 			AutorigRequestCompleteDelegate.ExecuteIfBound(Response);
 		}
 		else
