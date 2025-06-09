@@ -96,11 +96,6 @@ namespace EpicGames.UHT.Types
 		/// legacy generated body.  If this flag is set, generate the legacy instead of the GENERATED_BODY macros.
 		/// </summary>
 		UsesGeneratedBodyLegacy = 1 << 12,
-
-		/// <summary>
-		/// If true, this class is a verse module
-		/// </summary>
-		VerseModule = 1 << 13,
 	}
 
 	/// <summary>
@@ -164,6 +159,11 @@ namespace EpicGames.UHT.Types
 		/// Class is the native interface for a UINTERFACE
 		/// </summary>
 		NativeInterface,
+
+		/// <summary>
+		/// Class is an implementation detail for a Verse module
+		/// </summary>
+		VModule,
 	}
 
 	/// <summary>
@@ -473,6 +473,7 @@ namespace EpicGames.UHT.Types
 				switch (ClassType)
 				{
 					case UhtClassType.Class:
+					case UhtClassType.VModule:
 						return UhtEngineType.Class;
 					case UhtClassType.Interface:
 						return UhtEngineType.Interface;
@@ -505,6 +506,8 @@ namespace EpicGames.UHT.Types
 						return Session.GetSpecifierValidatorTable(UhtTableNames.Interface);
 					case UhtClassType.NativeInterface:
 						return Session.GetSpecifierValidatorTable(UhtTableNames.NativeInterface);
+					case UhtClassType.VModule:
+						return Session.GetSpecifierValidatorTable(UhtTableNames.VModule);
 					default:
 						throw new UhtIceException("Unknown class type");
 				}
@@ -562,6 +565,9 @@ namespace EpicGames.UHT.Types
 
 					case UhtClassType.NativeInterface:
 						return "I";
+
+					case UhtClassType.VModule:
+						return "";
 
 					default:
 						throw new NotImplementedException();
@@ -843,6 +849,10 @@ namespace EpicGames.UHT.Types
 							}
 							break;
 
+						case UhtClassType.VModule:
+							ClassWithin = superClass != null ? superClass.ClassWithin : Session.UObject;
+							break;
+
 						default:
 							throw new UhtIceException("Unexpected class type");
 					}
@@ -955,6 +965,9 @@ namespace EpicGames.UHT.Types
 									}
 								}
 							}
+							break;
+
+						case UhtClassType.VModule:
 							break;
 
 						default:
@@ -2167,6 +2180,7 @@ namespace EpicGames.UHT.Types
 				case UhtClassType.Interface:
 					break;
 				case UhtClassType.Class:
+				case UhtClassType.VModule:
 					collector.AddExportType(this);
 					break;
 			}

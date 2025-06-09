@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics.CodeAnalysis;
+using EpicGames.Core;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
@@ -23,15 +24,16 @@ namespace EpicGames.UHT.Parsers
 			return topScope.Module.Module.AllowUETypesInNamespaces ? ParseNamespace(topScope) : UhtParseResult.Unhandled;
 		}
 
-		private static UhtParseResult ParseNamespace(UhtParsingScope parentScope)
+		[UhtKeyword(Extends = UhtTableNames.Global)]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtParseResult VMODULEKeyword(UhtParsingScope topScope, UhtParsingScope actionScope, ref UhtToken token)
 		{
-			using UhtParsingScope topScope = new(parentScope, parentScope.ScopeType, parentScope.Session.GetKeywordTable(UhtTableNames.Global), UhtAccessSpecifier.Public);
-			const string ScopeName = "namespace";
-			using UhtMessageContext tokenContext = new(ScopeName);
+			return ParseVModule(topScope, ref token);
+		}
 
-			// Handle any attributes
-			topScope.TokenReader.OptionalAttributes(false);
-
+		private static int ParseNamespaceIdentifiers(UhtParsingScope topScope)
+		{
 			// Parse the namespace identifiers
 			int namespaceCount = 0;
 			if (topScope.TokenReader.TryOptionalIdentifier(out UhtToken token))
@@ -45,6 +47,20 @@ namespace EpicGames.UHT.Parsers
 					topScope.HeaderParser.PushNamespace(topScope.TokenReader.GetIdentifier());
 				}
 			}
+			return namespaceCount;
+		}
+
+		private static UhtParseResult ParseNamespace(UhtParsingScope parentScope)
+		{
+			using UhtParsingScope topScope = new(parentScope, parentScope.ScopeType, parentScope.Session.GetKeywordTable(UhtTableNames.Global), UhtAccessSpecifier.Public);
+			const string ScopeName = "namespace";
+			using UhtMessageContext tokenContext = new(ScopeName);
+
+			// Handle any attributes
+			topScope.TokenReader.OptionalAttributes(false);
+
+			// Parse the namespace identifiers
+			int namespaceCount = ParseNamespaceIdentifiers(topScope);
 
 			// if this is a namespace id = ... statement
 			if (topScope.TokenReader.TryOptional('='))
@@ -67,6 +83,72 @@ namespace EpicGames.UHT.Parsers
 				topScope.TokenReader.Optional(';');
 			}
 
+
+			// Remove the namespaces from the active namespace
+			topScope.HeaderParser.PopNamespaces(namespaceCount);
+			return UhtParseResult.Handled;
+		}
+
+		private static UhtParseResult ParseVModule(UhtParsingScope parentScope, ref UhtToken token)
+		{
+			UhtClass classObj = new(parentScope.HeaderFile, parentScope.HeaderParser.GetNamespace(), parentScope.ScopeType, token.InputLine);
+			classObj.ClassType = UhtClassType.VModule;
+
+			using UhtParsingScope topScope = new(parentScope, classObj, parentScope.Session.GetKeywordTable(UhtTableNames.VModule), UhtAccessSpecifier.Public);
+			const string scopeName = "VMODULE";
+			using UhtMessageContext tokenContext = new(scopeName);
+
+			// Parse the specifiers
+			UhtSpecifierContext specifierContext = new(topScope, topScope.TokenReader, classObj.MetaData);
+			UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(specifierContext, scopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Class));
+			specifiers.ParseSpecifiers();
+			classObj.GeneratedBodyLineNumber = classObj.LineNumber;
+			classObj.GeneratedBodyAccessSpecifier = UhtAccessSpecifier.Public;
+			classObj.PrologLineNumber = topScope.TokenReader.InputLine;
+			classObj.ClassFlags |= EClassFlags.Native;
+			classObj.SuperIdentifier = [new UhtToken(UhtTokenType.Identifier, token.UngetPos, token.UngetLine, token.InputStartPos, token.InputLine, "UObject")];
+
+			topScope.AddFormattedCommentsAsTooltipMetaData();
+
+			topScope.TokenReader.Require("namespace");
+
+			// Handle any attributes
+			topScope.TokenReader.OptionalAttributes(false);
+
+			// Parse the namespace identifiers
+			int namespaceCount = ParseNamespaceIdentifiers(topScope);
+
+			// Remap the namespace
+			classObj.Namespace = topScope.HeaderParser.GetNamespace();
+
+			// Use the namespace name as the source name
+			string moduleName = classObj.Namespace.SourceName;
+			classObj.SourceName = $"VMODULE_{classObj.Module.Module.Name}_{classObj.Namespace.SourceName}";
+			classObj.ClassFlags |= EClassFlags.EditInlineNew | EClassFlags.HasInstancedReference;
+
+			specifiers.ParseDeferred();
+
+			{
+				using BorrowStringBuilder borrowBuilder = new(StringBuilderCache.Small);
+				borrowBuilder.StringBuilder.AppendVerseUEVNIPackageName(classObj);
+				classObj.Outer = classObj.Module.CreatePackage(borrowBuilder.StringBuilder.ToString());
+			}
+
+			UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+			classObj.DefineScope |= compilerDirective.GetDefaultDefineScopes();
+			classObj.Outer?.AddChild(classObj);
+
+			topScope.HeaderParser.ParseStatements('{', '}', true);
+
+			// Mark all functions as static
+			foreach (UhtType child in classObj.Children)
+			{
+				if (child is UhtFunction functionObj)
+				{
+					functionObj.FunctionFlags |= EFunctionFlags.Static;
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.CppStatic;
+				}
+			}
 
 			// Remove the namespaces from the active namespace
 			topScope.HeaderParser.PopNamespaces(namespaceCount);

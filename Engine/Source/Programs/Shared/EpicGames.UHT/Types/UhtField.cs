@@ -123,7 +123,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Namespace where the field was defined
 		/// </summary>
-		public UhtNamespace Namespace { get; init; }
+		public UhtNamespace Namespace { get; set; }
 
 		/// <summary>
 		/// Construct a new field

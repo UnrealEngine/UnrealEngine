@@ -440,6 +440,7 @@ namespace EpicGames.UHT.Utils
 			{
 				case UhtClassType.Class:
 				case UhtClassType.NativeInterface:
+				case UhtClassType.VModule:
 					return builder.Append(classObj.SourceName);
 				case UhtClassType.Interface:
 					return builder.Append('I').Append(classObj.SourceName[1..]);
@@ -460,6 +461,7 @@ namespace EpicGames.UHT.Utils
 			switch (classObj.ClassType)
 			{
 				case UhtClassType.Class:
+				case UhtClassType.VModule:
 					return builder.Append(classObj.SourceName);
 				case UhtClassType.NativeInterface:
 					return builder.Append(classObj.SourceName).Append(UhtNames.VerseProxySuffix);

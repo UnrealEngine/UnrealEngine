@@ -738,6 +738,7 @@ struct FReferencerInformationList
 #define UENUM(...)
 #define UDELEGATE(...)
 #define RIGVM_METHOD(...)
+#define VMODULE(...)
 
 // Used to inline generated cpp files from UObject headers
 #define UE_INLINE_STRINGIFY(name) #name

@@ -102,6 +102,7 @@ void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FVerseClas
 
 		VerseClass->PackageRelativeVersePath = UTF8_TO_TCHAR(Params.PackageRelativeVersePath);
 		VerseClass->MangledPackageVersePath = FName(UTF8_TO_TCHAR(Params.MangledPackageVersePath));
+		VerseClass->SolClassFlags |= Params.VerseClassFlags;
 	});
 }
 

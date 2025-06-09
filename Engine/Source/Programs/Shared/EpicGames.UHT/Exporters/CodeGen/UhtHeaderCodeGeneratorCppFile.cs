@@ -177,6 +177,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				int generatedBodyStart = builder.Length;
 
+				// We need to emit the internal UClass needed for VMODULEs
+				foreach (UhtField field in HeaderFile.References.ExportTypes)
+				{
+					if (field is UhtClass classObj)
+					{
+						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
+						{
+							AppendClassDeclaration(builder, classObj);
+						}
+					}
+				}
+
 				Dictionary<UhtPackage, UhtRegistrations> packageRegistrations = new();
 				foreach (UhtField field in HeaderFile.References.ExportTypes)
 				{
@@ -1182,7 +1194,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("DEFINE_FUNCTION(").Append(classObj.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceName(classObj).Append("::").Append(function.UnMarshalAndCallName).Append(")\r\n");
 					builder.Append("{\r\n");
-					AppendFunctionThunk(builder, function);
+					AppendFunctionThunk(builder, classObj, function);
 					builder.Append("}\r\n");
 				}
 			}
@@ -1327,7 +1339,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, _getUObject(), CalleePath};\r\n");
 			}
-			else if (classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseModule))
+			else if (classObj.ClassType == UhtClassType.VModule)
 			{
 				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_STATIC_CONTEXT(\"").Append(classObj.VerseName).Append("\"), CalleePath};\r\n");
 			}
@@ -1363,22 +1375,22 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Write _exec_ wrapper that checks for native method implementation
 			if (isNoRollback)
 			{
-				builder.Append("V_DEFINE_EXEC_NOROLLBACK(").Append(classObj.SourceName).Append(", ").Append(function.VerseName).Append(")\r\n");
+				builder.Append($"V_DEFINE_EXEC_NOROLLBACK({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
 			}
 			else if (isCoroutine)
 			{
-				builder.Append("V_DEFINE_EXEC_SUSPENDS(").Append(classObj.SourceName).Append(", ").Append(function.VerseName).Append(")\r\n");
+				builder.Append($"V_DEFINE_EXEC_SUSPENDS({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
 			}
 			else
 			{
-				builder.Append("V_DEFINE_EXEC(").Append(classObj.SourceName).Append(", ").Append(function.VerseName).Append(")\r\n");
+				builder.Append($"V_DEFINE_EXEC({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
 			}
 
 			builder.Append("{\r\n");
-			builder.Append("\tV_CALL_IMPL_NO_PRED(").Append(function.VerseName).Append(");\r\n");
+			builder.Append($"\tV_CALL_IMPL_NO_PRED({function.VerseName});\r\n");
 			builder.Append("}\r\n");
 
-			builder.Append("V_DEFINE_IMPL_NO_PRED(").Append(classObj.SourceName).Append(", ").Append(function.VerseName).Append(")\r\n");
+			builder.Append($"V_DEFINE_IMPL_NO_PRED({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
 			builder.Append("{\r\n");
 			// The bodies must differ based on the VM
 			builder.Append("#if WITH_VERSE_VM\r\n");
@@ -1392,7 +1404,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private static StringBuilder AppendVerseCallableFunctionBody(StringBuilder builder, UhtClass classObj, UhtFunction function, UhtProperty? returnProperty, bool isVerseVM)
 		{
-			bool isModule = classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseModule);
+			bool isModule = classObj.ClassType == UhtClassType.VModule;
 			bool isDecides = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides);
 			bool isCoroutine = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
 			bool isExtensionMethod = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod);
@@ -1504,7 +1516,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (isModule)
 				{
-					builder.Append($"{classObj.SourceName}::");
+					builder.Append($"{classObj.Namespace.FullSourceName}");
 				}
 				else
 				{
@@ -1824,6 +1836,23 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\treturn Parms.ReturnValue;\r\n");
 			}
 			builder.Append("}\r\n");
+			return builder;
+		}
+
+		private StringBuilder AppendClassDeclaration(StringBuilder builder, UhtClass classObj)
+		{
+
+			// If we are a VMODULE, we need to emit the declaration
+			if (classObj.ClassType == UhtClassType.VModule)
+			{
+				classObj.Namespace.AppendMultipleLines(builder, (builder) =>
+				{
+					builder.Append($"class {classObj.SourceName} : public UObject\r\n");
+					builder.Append("{\r\n");
+					builder.Append('\t').AppendMacroName(this, classObj, GeneratedBodyMacroSuffix).Append("\r\n");
+					builder.Append("};\r\n");
+				});
+			}
 			return builder;
 		}
 
@@ -2265,8 +2294,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append('\t').AppendMetaDataParams(classObj, staticsName, MetaDataParamsName).Append("\r\n");
 				if (classObj.IsVerseField)
 				{
+					EVerseClassFlags verseClassFlags = classObj.ClassType == UhtClassType.VModule ? EVerseClassFlags.Module : EVerseClassFlags.None;
 					builder.Append("\t},\r\n");
-					if (classObj.ClassType == UhtClassType.Class)
+					if (classObj.ClassType == UhtClassType.Class || classObj.ClassType == UhtClassType.VModule)
 					{
 						builder.Append("\t\"").AppendVerseScopeAndName(classObj, UhtVerseNameMode.PackageRelative).Append("\",\r\n");
 					}
@@ -2274,7 +2304,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						builder.Append("\t\"\",\r\n");
 					}
-					builder.Append("\t\"").Append(VerseNameMangling.MangleCasedName(classObj.Module.Module.VersePath).Result).Append("\"\r\n");
+					builder.Append("\t\"").Append(VerseNameMangling.MangleCasedName(classObj.Module.Module.VersePath).Result).Append("\",\r\n");
+					builder.Append($"\t0x{(uint)verseClassFlags:X8}u,\r\n");
 				}
 				builder.Append("};\r\n");
 			}
@@ -2526,7 +2557,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private static StringBuilder AppendFunctionThunk(StringBuilder builder, UhtFunction function)
+		private static StringBuilder AppendFunctionThunk(StringBuilder builder, UhtClass classObj, UhtFunction function)
 		{
 
 			// TEMPORARY: Verse suspends methods can't be called but must exist.  So generate an error
@@ -2569,7 +2600,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Export the call to the C++ version
 			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic))
 			{
-				builder.Append(function.Outer?.SourceName).Append("::").Append(function.CppImplName).Append('(').AppendFunctionThunkParameterNames(function).Append(");\r\n");
+				if (classObj.ClassType == UhtClassType.VModule)
+				{
+					builder.Append($"{classObj.Namespace.FullSourceName}{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
+				}
+				else
+				{
+					builder.Append($"{classObj.SourceName}::{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
+				}
 			}
 			else
 			{

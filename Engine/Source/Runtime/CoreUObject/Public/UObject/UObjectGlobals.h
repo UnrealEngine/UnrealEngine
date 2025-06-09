@@ -4131,6 +4131,7 @@ namespace UECodeGen_Private
 	{
 		const char*									PackageRelativeVersePath;
 		const char*									MangledPackageVersePath;
+		uint32										VerseClassFlags;
 	};
 
 	COREUOBJECT_API void ConstructUFunction(UFunction** SingletonPtr, const FFunctionParams& Params);

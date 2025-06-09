@@ -18,120 +18,155 @@ namespace EpicGames.UHT.Parsers
 	[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 	public static class UhtFieldSpecifiers
 	{
-		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
-		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
-		[UhtSpecifier(Extends = UhtTableNames.Enum, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
-		[UhtSpecifier(Extends = UhtTableNames.Interface, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
-		[UhtSpecifier(Extends = UhtTableNames.NativeInterface, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
-		private static void VerseSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
+		private static bool VerseCommonFieldKeys(UhtField fieldObj, StringView key, StringView value)
 		{
-			UhtField fieldObj = (UhtField)specifierContext.Type;
+			if (key.Equals("name", StringComparison.OrdinalIgnoreCase))
+			{
+				fieldObj.VerseName = value.ToString();
+				return true;
+			}
+			else if (key.Equals("module", StringComparison.OrdinalIgnoreCase))
+			{
+				fieldObj.VerseModule = value.ToString();
+				return true;
+			}
+			else if (key.Equals("noalias", StringComparison.OrdinalIgnoreCase))
+			{
+				fieldObj.FieldExportFlags |= UhtFieldExportFlags.NoVerseAlias;
+				return true;
+			}
+			return false;
+		}
 
+		private static void VerseCommonSpecifier(UhtField fieldObj, string what, List<KeyValuePair<StringView, StringView>> values, Func<StringView, StringView, bool> keyAndValueFunc)
+		{
 			// Extract all the elements of the meta data
 			foreach (KeyValuePair<StringView, StringView> kvp in values)
 			{
-				ReadOnlySpan<char> key = kvp.Key.Span;
-				if (key.Equals("name", StringComparison.OrdinalIgnoreCase))
+				if (!keyAndValueFunc(kvp.Key, kvp.Value))
 				{
-					fieldObj.VerseName = kvp.Value.ToString();
-				}
-				else if (key.Equals("module", StringComparison.OrdinalIgnoreCase))
-				{
-					fieldObj.VerseModule = kvp.Value.ToString();
-				}
-				else if (key.Equals("noalias", StringComparison.OrdinalIgnoreCase))
-				{
-					fieldObj.FieldExportFlags |= UhtFieldExportFlags.NoVerseAlias;
-				}
-				else if (key.Equals("parametric", StringComparison.OrdinalIgnoreCase))
-				{
-					if (fieldObj is UhtScriptStruct scriptStruct)
-					{
-						scriptStruct.ScriptStructExportFlags |= UhtScriptStructExportFlags.IsVerseParametric;
-					}
-					else
-					{
-						fieldObj.LogError($"Verse specifier option '{key}' is only valid on USTRUCTs");
-					}
-				}
-				else if (key.Equals("experimental", StringComparison.OrdinalIgnoreCase))
-				{
-					if (fieldObj is UhtClass classObj)
-					{
-						classObj.MetaData.Add(classObj.Session.Config!.ValkyrieDevelopmentStatusKey, classObj.Session.Config!.ValkyrieDevelopmentStatusValueExperimental);
-					}
-					else
-					{
-						fieldObj.LogError($"Verse specifier option '{key}' is only valid on UCLASSes");
-					}
-				}
-				else if (key.Equals("deprecated", StringComparison.OrdinalIgnoreCase))
-				{
-					if (fieldObj is UhtClass classObj)
-					{
-						classObj.MetaData.Add(classObj.Session.Config!.ValkyrieDeprecationStatusKey, classObj.Session.Config!.ValkyrieDeprecationStatusValueDeprecated);
-					}
-					else
-					{
-						fieldObj.LogError($"Verse specifier option '{key}' is only valid on UCLASSes");
-					}
-				}
-				else
-				{
-					fieldObj.LogError($"Verse specifier option '{key}' is unknown");
+					fieldObj.LogError($"Verse specifier option '{kvp.Key}' is unknown or not valid on a {what}");
 				}
 			}
 
-			// If no name was specified, generate one using the following algorithm FVerseXxYyZz -> xx_yy_zz
 			if (String.IsNullOrEmpty(fieldObj.VerseName))
 			{
 				fieldObj.LogError($"A verse name must be specified containing the name of the verse type");
+				return;
 			}
 
-			// Final validation
-			if (!fieldObj.IsVerseField)
+			// Generate the engine name
+			if (String.IsNullOrEmpty(fieldObj.VerseModule))
 			{
-				fieldObj.LogError($"Verse specifier must include the name or the source name prefixed with EVerse, UVerse, AVerse, or FVerse depending on the type");
-			}
-			else if (fieldObj.Outer is not UhtPackage)
-			{
-				fieldObj.LogError($"Verse specifier can only appear on top level classes and structures");
+				fieldObj.EngineName = fieldObj.VerseName!;
 			}
 			else
 			{
-				if (String.IsNullOrEmpty(fieldObj.VerseModule))
-				{
-					fieldObj.EngineName = fieldObj.VerseName!;
-				}
-				else
-				{
-					fieldObj.EngineName = $"{fieldObj.VerseModule}_{fieldObj.VerseName!}";
-				}
-
-				using BorrowStringBuilder borrowBuilder = new(StringBuilderCache.Small);
-				borrowBuilder.StringBuilder.AppendVerseUEVNIPackageName(fieldObj);
-				fieldObj.Outer = fieldObj.Module.CreatePackage(borrowBuilder.StringBuilder.ToString());
+				fieldObj.EngineName = $"{fieldObj.VerseModule}_{fieldObj.VerseName!}";
 			}
+
+			using BorrowStringBuilder borrowBuilder = new(StringBuilderCache.Small);
+			borrowBuilder.StringBuilder.AppendVerseUEVNIPackageName(fieldObj);
+			fieldObj.Outer = fieldObj.Module.CreatePackage(borrowBuilder.StringBuilder.ToString());
 		}
 
-		private static ReadOnlySpan<char> StripVersePrefix(UhtField fieldObj)
+		[UhtSpecifier(Extends = UhtTableNames.Enum, Name = "Verse", ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
+		private static void VerseEnumSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
 		{
-			// For enums, enforce 
-			if (fieldObj is UhtEnum)
+			UhtEnum enumObj = (UhtEnum)specifierContext.Type;
+			VerseCommonSpecifier(enumObj, "enum", values, (key, value) =>
 			{
-				if (fieldObj.EngineName.StartsWith("EVerse", StringComparison.Ordinal))
+				if (VerseCommonFieldKeys(enumObj, key, value))
 				{
-					return fieldObj.EngineName.AsSpan(6);
+					return true;
 				}
-			}
-			else
+				return false;
+			});
+		}
+
+		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, Name = "Verse", ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
+		private static void VerseScriptStructSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
+		{
+			UhtScriptStruct scriptStructObj = (UhtScriptStruct)specifierContext.Type;
+			VerseCommonSpecifier(scriptStructObj, "script struct", values, (key, value) =>
 			{
-				if (fieldObj.EngineName.StartsWith("Verse", StringComparison.Ordinal))
+				if (VerseCommonFieldKeys(scriptStructObj, key, value))
 				{
-					return fieldObj.EngineName.AsSpan(5);
+					return true;
 				}
-			}
-			return new();
+				else if (key.Equals("parametric", StringComparison.OrdinalIgnoreCase))
+				{
+					scriptStructObj.ScriptStructExportFlags |= UhtScriptStructExportFlags.IsVerseParametric;
+					return true;
+				}
+				return false;
+			});
+		}
+
+		[UhtSpecifier(Extends = UhtTableNames.Class, Name = "Verse", ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
+		private static void VerseClassSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
+		{
+			UhtClass classObj = (UhtClass)specifierContext.Type;
+			VerseCommonSpecifier(classObj, "class", values, (key, value) =>
+			{
+				if (VerseCommonFieldKeys(classObj, key, value))
+				{
+					return true;
+				}
+				else if (key.Equals("experimental", StringComparison.OrdinalIgnoreCase))
+				{
+					classObj.MetaData.Add(classObj.Session.Config!.ValkyrieDevelopmentStatusKey, classObj.Session.Config!.ValkyrieDevelopmentStatusValueExperimental);
+					return true;
+				}
+				else if (key.Equals("deprecated", StringComparison.OrdinalIgnoreCase))
+				{
+					classObj.MetaData.Add(classObj.Session.Config!.ValkyrieDeprecationStatusKey, classObj.Session.Config!.ValkyrieDeprecationStatusValueDeprecated);
+					return true;
+				}
+				return false;
+			});
+		}
+
+		[UhtSpecifier(Extends = UhtTableNames.Interface, Name = "Verse", ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
+		private static void VerseInterfaceSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
+		{
+			UhtClass classObj = (UhtClass)specifierContext.Type;
+			VerseCommonSpecifier(classObj, "interface", values, (key, value) =>
+			{
+				if (VerseCommonFieldKeys(classObj, key, value))
+				{
+					return true;
+				}
+				return false;
+			});
+		}
+
+		[UhtSpecifier(Extends = UhtTableNames.NativeInterface, Name = "Verse", ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
+		private static void VerseNativeInterfaceSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
+		{
+			UhtClass classObj = (UhtClass)specifierContext.Type;
+			VerseCommonSpecifier(classObj, "native interface", values, (key, value) =>
+			{
+				if (VerseCommonFieldKeys(classObj, key, value))
+				{
+					return true;
+				}
+				return false;
+			});
+		}
+
+		[UhtSpecifier(Extends = UhtTableNames.VModule, Name = "Verse", ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
+		private static void VerseVModuleSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
+		{
+			UhtClass classObj = (UhtClass)specifierContext.Type;
+			VerseCommonSpecifier(classObj, "verse module", values, (key, value) =>
+			{
+				if (VerseCommonFieldKeys(classObj, key, value))
+				{
+					return true;
+				}
+				return false;
+			});
 		}
 	}
 }

@@ -87,6 +87,11 @@ namespace EpicGames.UHT.Utils
 		/// Table for all UStruct objects (structs, classes, and functions)
 		/// </summary>
 		public const string Struct = "Struct";
+
+		/// <summary>
+		/// Table for VModules
+		/// </summary>
+		public const string VModule = "VModule";
 	}
 
 	/// <summary>
@@ -381,6 +386,7 @@ namespace EpicGames.UHT.Utils
 			CreateTables(tables, UhtTableNames.NativeInterface, "IInterface", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.ClassBase, false);
 			CreateTables(tables, UhtTableNames.Function, "Function", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.Struct, false);
 			CreateTables(tables, UhtTableNames.ScriptStruct, "Struct", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.Struct, false);
+			CreateTables(tables, UhtTableNames.VModule, "VModule", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.Field, false);
 		}
 
 		/// <summary>
