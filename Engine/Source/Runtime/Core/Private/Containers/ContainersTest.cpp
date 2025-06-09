@@ -7,13 +7,14 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/SortedMap.h"
+#include "Containers/SortedSet.h"
 #include "Math/RandomStream.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Stats/StatsMisc.h"
 #include "Templates/UniquePtr.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if 1//WITH_DEV_AUTOMATION_TESTS
 
 #define MAX_TEST_OBJECTS      65
 #define MAX_TEST_OBJECTS_STEP 1
@@ -212,6 +213,20 @@ namespace
 		check(!CIter);
 	}
 
+	template <typename Container>
+	void CheckContainerSorted(Container& Cont)
+	{
+		using ElementType = typename Container::ElementType;
+
+		const ElementType* PrevElement = nullptr;
+		for (auto Iter = Cont.CreateConstIterator(); Iter; ++Iter)
+		{
+			const ElementType* CurrElement = &*Iter;
+			check(!PrevElement || *PrevElement < *CurrElement);
+			PrevElement = CurrElement;
+		}
+	}
+
 	template <typename KeyType>
 	KeyType GenerateTestKey(int32 Input)
 	{
@@ -382,7 +397,7 @@ namespace
 		}
 	}
 
-	template <typename SetType, typename KeyType>
+	template <typename SetType, typename KeyType, bool bSorted = false>
 	void RunSetTests()
 	{
 		SetType Set;
@@ -399,6 +414,10 @@ namespace
 			CheckContainerEnds(Set);
 			CheckContainerElements(Set);
 			CheckContainerSelfEquality(Set);
+			if constexpr (bSorted)
+			{
+				CheckContainerSorted(Set);
+			}
 		};
 
 		// Test Add and Remove
@@ -717,6 +736,10 @@ bool FContainersSmokeTest::RunTest( const FString& Parameters )
 	RunSetTests<TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<32>>, int32>();
 	RunSetTests<TSet<int32, DefaultKeyFuncs<int32>, TFixedSetAllocator<64>>, int32>();
 
+	RunSetTests<TSortedSet<int32>, int32, true>();
+	RunSetTests<TSortedSet<int32, TInlineAllocator<32>>, int32, true>();
+	RunSetTests<TSortedSet<int32, TFixedAllocator<64>>, int32, true>();
+
 	return true;
 }
 
@@ -745,6 +768,10 @@ bool FContainersFullTest::RunTest(const FString& Parameters)
 	RunSetTests<TSet<int32>, int32>();
 	RunSetTests<TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<32>>, int32>();
 	RunSetTests<TSet<int32, DefaultKeyFuncs<int32>, TFixedSetAllocator<64>>, int32>();
+
+	RunSetTests<TSortedSet<int32>, int32, true>();
+	RunSetTests<TSortedSet<int32, TInlineAllocator<32>>, int32, true>();
+	RunSetTests<TSortedSet<int32, TFixedAllocator<64>>, int32, true>();
 
 	// Verify use of FName index sorter with SortedMap
 
@@ -1453,6 +1480,99 @@ bool FContainersNatvisTest::RunTest(const FString& Parameters)
 		SetUniqueStrs.Add(MakeUnique<FString>("b3"));
 		SetUniqueStrs.Add(MakeUnique<FString>("e4"));
 		SetUniqueStrs.Add(MakeUnique<FString>("c5"));
+
+		PlaceBreakpointHere();
+	}
+
+	// TSortedSet
+	{
+		// Name        | Value | Type
+		// ------------+-------+------------------------------------------------------
+		// > EmptySSet | Empty | TSortedSet<int,TSizedDefaultAllocator<32>,TLess<int>>
+		TSortedSet<int32> EmptySSet;
+
+		// Name        | Value         | Type
+		// ------------+---------------+------------------------------------------------------
+		// > SlackSSet | Empty, Max=16 | TSortedSet<int,TSizedDefaultAllocator<32>,TLess<int>>
+		TSortedSet<int32> SlackSSet;
+		SlackSSet.Reserve(16);
+
+		// Name       | Value        | Type
+		// -----------+--------------+------------------------------------------------------
+		// > SSetVals | Num=5, Max=5 | TSortedSet<int,TSizedDefaultAllocator<32>,TLess<int>>
+		//     [0]    | 1            | int
+		//     [1]    | 2            | int
+		//     [2]    | 3            | int
+		//     [3]    | 4            | int
+		//     [4]    | 5            | int
+		TSortedSet<int32> SSetVals = { 4, 1, 2, 5, 3 };
+
+		// Name           | Value         | Type
+		// ---------------+---------------+------------------------------------------------------
+		// > SlackSetVals | Num=5, Max=16 | TSortedSet<int,TSizedDefaultAllocator<32>,TLess<int>>
+		//     [0]        | 1             | int
+		//     [1]        | 2             | int
+		//     [2]        | 3             | int
+		//     [3]        | 4             | int
+		//     [4]        | 5             | int
+		TSortedSet<int32> SlackSSetVals = { 4, 1, 2, 5, 3 };
+		SlackSSetVals.Reserve(16);
+
+		// Name             | Value        | Type
+		// -----------------+--------------+------------------------------------------------------
+		// > SparseSSetVals | Num=3, Max=5 | TSortedSet<int,TSizedDefaultAllocator<32>,TLess<int>>
+		//     [0]          | 2            | int
+		//     [1]          | 3            | int
+		//     [2]          | 4            | int
+		TSortedSet<int32> SparseSSetVals = { 4, 1, 2, 5, 3 };
+		SparseSSetVals.Remove(1);
+		SparseSSetVals.Remove(5);
+
+		// Name       | Value        | Type
+		// -----------+--------------+--------------------------------------------------------------
+		// > SSetStrs | Num=5, Max=5 | TSortedSet<FString,TSizedDefaultAllocator<32>,TLess<FString>>
+		//   > [0]    | L"a2"        | FString
+		//       [0]  | 97 'a'       | wchar_t
+		//       [1]  | 50 '2'       | wchar_t
+		//   > [1]    | L"b3"        | FString
+		//       [0]  | 98 'b'       | wchar_t
+		//       [1]  | 51 '3'       | wchar_t
+		//   > [2]    | L"c5"        | FString
+		//       [0]  | 99 'c'       | wchar_t
+		//       [1]  | 53 '5'       | wchar_t
+		//   > [3]    | L"d1"        | FString
+		//       [0]  | 100 'd'      | wchar_t
+		//       [1]  | 49 '1'       | wchar_t
+		//   > [4]    | L"e4"        | FString
+		//       [0]  | 101 'e'      | wchar_t
+		//       [1]  | 52 '4'       | wchar_t
+		TSortedSet<FString> SSetStrs = { "d1", "a2", "b3", "e4", "c5" };
+
+		// Name             | Value                | Type
+		// -----------------+----------------------+--------------------------------------------------------------------------------------------------------------------------------------
+		// > SSetUniqueStrs | Num=5, Max=5         | TSortedSet<TUniquePtr<FString,TDefaultDelete<FString>>,TSizedDefaultAllocator<32>,TLess<TUniquePtr<FString,TDefaultDelete<FString>>>>
+		//   > [0]          | Ptr=0x01234567 L"a2" | TUniquePtr<FString,TDefaultDelete<FString>>
+		//       [0]        | 97 'a'               | wchar_t
+		//       [1]        | 50 '2'               | wchar_t
+		//   > [1]          | Ptr=0x01234567 L"b3" | TUniquePtr<FString,TDefaultDelete<FString>>
+		//       [0]        | 98 'b'               | wchar_t
+		//       [1]        | 51 '3'               | wchar_t
+		//   > [2]          | Ptr=0x01234567 L"c5" | TUniquePtr<FString,TDefaultDelete<FString>>
+		//       [0]        | 99 'c'               | wchar_t
+		//       [1]        | 53 '5'               | wchar_t
+		//   > [3]          | Ptr=0x01234567 L"d1" | TUniquePtr<FString,TDefaultDelete<FString>>
+		//       [0]        | 100 'd'              | wchar_t
+		//       [1]        | 49 '1'               | wchar_t
+		//   > [4]          | Ptr=0x01234567 L"e4" | TUniquePtr<FString,TDefaultDelete<FString>>
+		//       [0]        | 101 'e'              | wchar_t
+		//       [1]        | 52 '4'               | wchar_t
+		TSortedSet<TUniquePtr<FString>> SSetUniqueStrs;
+		SSetUniqueStrs.Reserve(5);
+		SSetUniqueStrs.Add(MakeUnique<FString>("d1"));
+		SSetUniqueStrs.Add(MakeUnique<FString>("a2"));
+		SSetUniqueStrs.Add(MakeUnique<FString>("b3"));
+		SSetUniqueStrs.Add(MakeUnique<FString>("e4"));
+		SSetUniqueStrs.Add(MakeUnique<FString>("c5"));
 
 		PlaceBreakpointHere();
 	}
