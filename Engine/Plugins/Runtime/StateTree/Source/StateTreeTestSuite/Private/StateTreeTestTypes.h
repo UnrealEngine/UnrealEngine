@@ -42,9 +42,8 @@ struct FStateTreeTestLog
 
 struct FTestStateTreeExecutionContext : public FStateTreeExecutionContext
 {
-	
-	FTestStateTreeExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
-		: FStateTreeExecutionContext(InOwner, InStateTree, InInstanceData)
+	FTestStateTreeExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData, const FOnCollectStateTreeExternalData& CollectExternalDataCallback = {}, const EStateTreeRecordTransitions RecordTransitions = EStateTreeRecordTransitions::No)
+		: FStateTreeExecutionContext(InOwner, InStateTree, InInstanceData, CollectExternalDataCallback, RecordTransitions)
 	{
 		// Handle getting pointer to the test log.
 		FStateTreeDataView TestLogView(TBaseStructure<FStateTreeTestLog>::Get(), (uint8*)&Log);

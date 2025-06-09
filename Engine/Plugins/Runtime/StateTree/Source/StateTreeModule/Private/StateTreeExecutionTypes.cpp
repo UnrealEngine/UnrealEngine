@@ -369,7 +369,7 @@ void FStateTreeDelegateActiveListeners::BroadcastDelegate(const FStateTreeDelega
 					else
 					{
 						const int32 FoundStateIndex = ExectionFrame->ActiveStates.IndexOfReverse(ActiveListener.StateID);
-						if (FoundStateIndex != INDEX_NONE && FoundStateIndex < ExectionFrame->NumCurrentlyActiveStates)
+						if (FoundStateIndex != INDEX_NONE)
 						{
 							ActiveListener.Delegate.ExecuteIfBound();
 						}

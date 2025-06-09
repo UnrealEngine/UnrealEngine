@@ -441,33 +441,6 @@ struct FStateTreeActiveStates
 		return UE::StateTree::FActiveStateID::Invalid;
 	}
 
-	/** Returns true of the array contains specified state. */
-	bool Contains(const FStateTreeStateHandle StateHandle) const
-	{
-		for (const FStateTreeStateHandle& Handle : *this)
-		{
-			if (Handle == StateHandle)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** Returns true of the array contains specified state within MaxNumStatesToCheck states. */
-	bool Contains(const FStateTreeStateHandle StateHandle, const uint8 MaxNumStatesToCheck) const
-	{
-		const int32 Num = (int32)FMath::Min(NumStates, MaxNumStatesToCheck);
-		for (int32 Index = 0; Index < Num; Index++)
-		{
-			if (States[Index] == StateHandle)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
 	/** Returns index of a state, searching in reverse order. */
 	int32 IndexOfReverse(const FStateTreeStateHandle StateHandle) const
 	{
@@ -494,6 +467,33 @@ struct FStateTreeActiveStates
 		return INDEX_NONE;
 	}
 	
+	/** Returns true of the array contains specified state. */
+	bool Contains(const FStateTreeStateHandle StateHandle) const
+	{
+		for (int32 Index = 0; Index < NumStates; ++Index)
+		{
+			if (States[Index] == StateHandle)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Returns true of the array contains specified state within MaxNumStatesToCheck states. */
+	bool Contains(const FStateTreeStateHandle StateHandle, const uint8 MaxNumStatesToCheck) const
+	{
+		const int32 Num = (int32)FMath::Min(NumStates, MaxNumStatesToCheck);
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			if (States[Index] == StateHandle)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** Returns true if the state id is inside the container. */
 	bool Contains(const UE::StateTree::FActiveStateID StateId) const
 	{
@@ -903,6 +903,20 @@ private:
 	uint32 bContainsUnboundListeners : 1 = false;
 };
 
+namespace UE::StateTree
+{
+	/** Helper that identifies an execution frame with the root state handle and its tree asset. */
+	struct FExecutionFrameKey
+	{
+		FExecutionFrameKey(TNotNull<const UStateTree*> InStateTree, FStateTreeStateHandle InRootState)
+			: StateTree(InStateTree)
+			, RootState(InRootState)
+		{
+		}
+		TNotNull<const UStateTree*> StateTree;
+		FStateTreeStateHandle RootState;
+	};
+}
 
 /** Describes an active branch of a State Tree. */
 USTRUCT(BlueprintType)
@@ -914,13 +928,31 @@ struct FStateTreeExecutionFrame
 	UE_DEPRECATED(5.6, "The recorded frame doesn't have all the needed information to properly form an FStateTreeExecutionFrame.")
 	UE_API FStateTreeExecutionFrame(const FRecordedStateTreeExecutionFrame& RecordedExecutionFrame);
 
-	//@todo Refactor IsSameFrame to use FrameID
+	UE_DEPRECATED(5.7, "Use the other version of IsSameRoot.")
 	bool IsSameFrame(const FStateTreeExecutionFrame& OtherFrame) const
 	{
 		return StateTree == OtherFrame.StateTree && RootState == OtherFrame.RootState;
 	}
+
+	/** @return wherever the frame uses the state tree and root state. */
+	bool HasSameRoot(const FStateTreeExecutionFrame& OtherFrame) const
+	{
+		return StateTree == OtherFrame.StateTree && RootState == OtherFrame.RootState;
+	}
+
+	/** @return wherever the frame uses the state tree and root state. */
+	bool HasRoot(const UE::StateTree::FExecutionFrameKey& FrameKey) const
+	{
+		return StateTree == FrameKey.StateTree && RootState == FrameKey.RootState;
+	}
+
+	/** @return wherever the frame uses the state tree and root state. */
+	bool HasRoot(TNotNull<const UStateTree*> InStateTree, FStateTreeStateHandle InRootState) const
+	{
+		return StateTree == InStateTree && RootState == InRootState;
+	}
 	
-	/** The State Tree used for ticking this frame. */
+	/** The State Tree used by the frame. */
 	UPROPERTY()
 	TObjectPtr<const UStateTree> StateTree = nullptr;
 
@@ -965,13 +997,23 @@ struct FStateTreeExecutionFrame
 	/** Handle to the global parameter data, exists in ParentFrame. */
 	UPROPERTY()
 	FStateTreeDataHandle GlobalParameterDataHandle = FStateTreeDataHandle::Invalid;
-
-	/** Number of states in ActiveStates which have instance data. Used during state selection to decide which active state data is safe to access. */
-	uint8 NumCurrentlyActiveStates = 0;
 	
 	/** If true, the global tasks of the State Tree should be handle in this frame. */
 	UPROPERTY()
 	uint8 bIsGlobalFrame : 1 = false;
+
+	/**
+	 * If true, the global tasks/evaluator received the "EnterState".
+	 * Can be sustained or added via a linked state.
+	 * Only call StateEnter when the state didn't previously receive a state enter.
+	 */
+	UPROPERTY()
+	uint8 bHaveEntered : 1 = false;
+
+#if WITH_EDITORDATA_ONLY
+	UE_DEPRECATED(5.7, "States in ActiveStates are always valid.")
+	uint8 NumCurrentlyActiveStates = 0;
+#endif
 };
 
 /** Describes the execution state of the current State Tree instance. */
@@ -1147,7 +1189,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif //WITH_EDITORONLY_DATA
 };
 
-
+//@todo deprecate once ForceTransition is fixed
 /** Contains StateTree events used during State Selection for a single execution frame. */
 struct FStateTreeFrameStateSelectionEvents
 {
@@ -1180,10 +1222,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		*this = FStateTreeTransitionResult();
 	}
 
+	//@todo deprecate once ForceTransition is fixed
 	/** States selected as result of the transition. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	TArray<FStateTreeExecutionFrame> NextActiveFrames;
 
+	//@todo deprecate once ForceTransition is fixed
 	/** Events used in state selection. */
 	TArray<FStateTreeFrameStateSelectionEvents> NextActiveFrameEvents;
 
