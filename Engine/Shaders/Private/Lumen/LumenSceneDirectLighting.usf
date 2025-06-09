@@ -51,6 +51,48 @@ StructuredBuffer<uint2> LightTilesPerCardTile;
 
 float CachedLightingPreExposure;
 
+groupshared uint bSharedTileVisibleToLight;
+groupshared uint bSharedTileShadowed;
+
+bool TileHasUniformVisibilityToLight(FShadowMaskRay ShadowMaskRay, uint2 TexelCoordInTile, bool bValidTexel)
+{
+	bool bTexelVisibleToLight = bValidTexel ? IsVisibleToLight(ShadowMaskRay.ShadowFactor) : true;
+	bool bTexelShadowed = bValidTexel ? !bTexelVisibleToLight : true;
+
+	bool bTileVisibleToLight;
+	bool bTileShadowed;
+
+#if WAVE_OP_WAVE_SIZE == 64
+	bTileVisibleToLight = WaveActiveAllTrue(bTexelVisibleToLight);
+	bTileShadowed = WaveActiveAllTrue(bTexelShadowed);
+#else
+	if (all(TexelCoordInTile == 0))
+	{
+		bSharedTileVisibleToLight = 1;
+		bSharedTileShadowed = 1;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (!bTexelVisibleToLight)
+	{
+		bSharedTileVisibleToLight = 0;
+	}
+
+	if (!bTexelShadowed)
+	{
+		bSharedTileShadowed = 0;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	bTileVisibleToLight = bSharedTileVisibleToLight != 0;
+	bTileShadowed = bSharedTileShadowed != 0;
+#endif
+
+	return bTileVisibleToLight || bTileShadowed;
+}
+
 #if WAVE_OP_WAVE_SIZE > 0 && COMPILER_SUPPORTS_WAVE_SIZE
 WAVESIZE(WAVE_OP_WAVE_SIZE)
 #endif
@@ -78,15 +120,9 @@ void LumenCardBatchDirectLightingCS(
 	FLumenCardData Card = GetLumenCardData(CardPage.CardIndex);
 	FLumenSurfaceCacheData SurfaceCacheData = GetSurfaceCacheData(Card, CardUV, AtlasUV);
 
-	if (NumLightTiles == 0 || !SurfaceCacheData.bValid)
-	{
-		RWDirectLightingAtlas[AtlasCoord] = 0;
-		return;
-	}
-
+	bool bValidTexel = SurfaceCacheData.bValid;
 	float3 Irradiance = 0.0f;
-	uint4 TileShadowDownsampleFactorLow = 0;
-	uint4 TileShadowDownsampleFactorHigh = 0;
+	FTileShadowDownsampleFactor TileShadowDownsampleFactor = (FTileShadowDownsampleFactor)0;
 
 	for (uint CulledLightIndex = 0; CulledLightIndex < NumLightTiles; ++CulledLightIndex)
 	{
@@ -96,38 +132,33 @@ void LumenCardBatchDirectLightingCS(
 		ShadowMaskRay.bShadowFactorComplete = true;
 		ShadowMaskRay.ShadowFactor = 1.0f;
 
-		if (LightTile.ShadowMaskIndex != 0xffffffff)
+		if (bValidTexel)
 		{
-			ReadShadowMaskRay(LightTile.ShadowMaskIndex, TexelCoordInTile, ShadowMaskRay);
+			if (LightTile.ShadowMaskIndex != 0xffffffff)
+			{
+				ReadShadowMaskRay(LightTile.ShadowMaskIndex, TexelCoordInTile, ShadowMaskRay);
+			}
+
+			if (any(ShadowMaskRay.ShadowFactor > 0.0f))
+			{
+				uint ViewIndex = HAS_MULTIPLE_VIEWS ? LightTile.ViewIndex : 0;
+				const FDFVector3 PreViewTranslation = GetPreViewTranslation(ViewIndex);
+				Irradiance += GetIrradianceForLight(LightTile.LightIndex, SurfaceCacheData, DFHackToFloat(PreViewTranslation), ViewExposure[ViewIndex], ShadowMaskRay.ShadowFactor);
+
+				//Irradiance += bShadowFactorValid ? float3(0, 1, 0) : float3(0.2f, 0.0f, 0.0f);
+			}
 		}
 
-		if (any(ShadowMaskRay.ShadowFactor > 0.0f))
+		if (TileHasUniformVisibilityToLight(ShadowMaskRay, TexelCoordInTile, bValidTexel))
 		{
-			uint ViewIndex = HAS_MULTIPLE_VIEWS ? LightTile.ViewIndex : 0;
-			const FDFVector3 PreViewTranslation = GetPreViewTranslation(ViewIndex);
-			Irradiance += GetIrradianceForLight(LightTile.LightIndex, SurfaceCacheData, DFHackToFloat(PreViewTranslation), ViewExposure[ViewIndex], ShadowMaskRay.ShadowFactor);
-
-			//Irradiance += bShadowFactorValid ? float3(0, 1, 0) : float3(0.2f, 0.0f, 0.0f);
+			SetLumenCardTileShadowDownsampleFactorForLight(TileShadowDownsampleFactor, LightTile.LightIndex);
 		}
-
-	#if WAVE_OP_WAVE_SIZE == 64
-		if (WaveActiveAllTrue(!IsVisibleToLight(ShadowMaskRay.ShadowFactor)) || WaveActiveAllTrue(IsVisibleToLight(ShadowMaskRay.ShadowFactor)))
-		{
-			SetLumenCardTileShadowDownsampleFactorForLight(TileShadowDownsampleFactorLow, TileShadowDownsampleFactorHigh, LightTile.LightIndex);
-		}
-	#elif WAVE_OP_WAVE_SIZE == 32
-		// TODO: add wave32 support
-	#endif
 	}
 
-#if WAVE_OP_WAVE_SIZE == 64
-	if (WaveIsFirstLane())
-#elif WAVE_OP_WAVE_SIZE == 32
-	// TODO: add wave32 support
-#endif
+	if (all(TexelCoordInTile == 0))
 	{
-		WriteLumenCardTileShadowDownsampleFactor(TileShadowDownsampleFactorLow, TileShadowDownsampleFactorHigh, AtlasCoord / CARD_TILE_SIZE, LumenCardScene.PhysicalAtlasSize.x / CARD_TILE_SIZE);
+		WriteLumenCardTileShadowDownsampleFactor(TileShadowDownsampleFactor, AtlasCoord / CARD_TILE_SIZE, LumenCardScene.PhysicalAtlasSize.x / CARD_TILE_SIZE);
 	}
 
-	RWDirectLightingAtlas[AtlasCoord] = QuantizeForFloatRenderTarget(Irradiance * CachedLightingPreExposure, int3(AtlasCoord, View.StateFrameIndexMod8 + 1));
+	RWDirectLightingAtlas[AtlasCoord] = QuantizeForFloatRenderTarget(Irradiance * CachedLightingPreExposure, int3(AtlasCoord, CardPage.DirectLightingTemporalIndex));
 }

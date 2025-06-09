@@ -1665,11 +1665,43 @@ class FResampleLightingHistoryToCardCaptureAtlasCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, CardCaptureAtlasWidthInTiles)
 	END_SHADER_PARAMETER_STRUCT()
 
-	using FPermutationDomain = TShaderPermutationDomain<>;
+	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 32, 64);
+	using FPermutationDomain = TShaderPermutationDomain<FWaveOpWaveSize>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!UE::ShaderPermutationUtils::ShouldCompileWithWaveSize(Parameters, PermutationVector.Get<FWaveOpWaveSize>()))
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!UE::ShaderPermutationUtils::ShouldPrecacheWithWaveSize(Parameters, PermutationVector.Get<FWaveOpWaveSize>()))
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FWaveOpWaveSize>() > 0)
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+		}
 	}
 };
 
@@ -1862,7 +1894,25 @@ void ResampleLumenCards(
 		PassParameters->RectCoordBuffer = OutCardCaptureRectBufferSRV;
 		PassParameters->CardCaptureAtlasWidthInTiles = LumenSceneData.GetCardCaptureAtlasSize().X / Lumen::CardTileSize;
 
-		auto ComputeShader = View.ShaderMap->GetShader<FResampleLightingHistoryToCardCaptureAtlasCS>();
+		int32 WaveOpWaveSize = 0;
+
+		if (GRHISupportsWaveOperations && RHISupportsWaveOperations(View.GetShaderPlatform()))
+		{
+			// 64 wave size is preferred
+			if (GRHIMinimumWaveSize <= 64 && GRHIMaximumWaveSize >= 64)
+			{
+				WaveOpWaveSize = 64;
+			}
+			else if (GRHIMinimumWaveSize <= 32 && GRHIMaximumWaveSize >= 32)
+			{
+				WaveOpWaveSize = 32;
+			}
+		}
+
+		FResampleLightingHistoryToCardCaptureAtlasCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FResampleLightingHistoryToCardCaptureAtlasCS::FWaveOpWaveSize>(WaveOpWaveSize);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FResampleLightingHistoryToCardCaptureAtlasCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,

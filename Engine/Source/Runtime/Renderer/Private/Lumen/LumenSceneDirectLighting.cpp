@@ -639,7 +639,7 @@ class FLumenCardBatchDirectLightingCS : public FGlobalShader
 
 	class FMultiView : SHADER_PERMUTATION_BOOL("HAS_MULTIPLE_VIEWS");
 	class FHasRectLights : SHADER_PERMUTATION_BOOL("HAS_RECT_LIGHTS");
-	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 64); // TODO: wave32 support
+	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 64);
 	using FPermutationDomain = TShaderPermutationDomain<FMultiView, FHasRectLights, FWaveOpWaveSize>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1126,15 +1126,14 @@ static void RenderDirectLightIntoLumenCardsBatched(
 
 	if (GRHISupportsWaveOperations && RHISupportsWaveOperations(Views[0].GetShaderPlatform()))
 	{
-		// 64 wave size is preferred for FLumenCardBatchDirectLightingCS
+		// 64 wave size is preferred
 		if (GRHIMinimumWaveSize <= 64 && GRHIMaximumWaveSize >= 64)
 		{
 			WaveOpWaveSize = 64;
 		}
 		else if (GRHIMinimumWaveSize <= 32 && GRHIMaximumWaveSize >= 32)
 		{
-			// TODO: wave32 support
-			// WaveOpWaveSize = 32;
+			// Wave32 will just use the groupshared path
 		}
 	}
 

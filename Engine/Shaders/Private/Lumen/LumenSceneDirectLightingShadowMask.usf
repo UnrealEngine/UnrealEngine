@@ -26,7 +26,7 @@
 	#include "../VolumetricCloudCommon.ush"
 #endif
 
-#define SUPPORT_ADAPTIVE_SHADOW_TRACING (FEATURE_LEVEL >= FEATURE_LEVEL_SM6 || PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS)
+#define ADAPTIVE_SHADOW_TRACING_USE_WAVE_OP (FEATURE_LEVEL >= FEATURE_LEVEL_SM6 || PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS)
 
 RWStructuredBuffer<uint> RWShadowTraces;
 RWStructuredBuffer<uint> RWShadowTraceAllocator;
@@ -37,6 +37,45 @@ int bAdaptiveShadowTracing;
 groupshared uint SharedNumShadowTraces;
 groupshared uint SharedShadowTraces[THREADGROUP_SIZE_X * THREADGROUP_SIZE_Y];
 groupshared uint SharedGlobalShadowTraceOffset;
+
+groupshared uint bSharedAllTexelsInQuadWriteTrace[(THREADGROUP_SIZE_X / 2) * (THREADGROUP_SIZE_Y / 2)];
+
+uint ComputeTileTraceDownsampleLevel(uint2 GroupThreadId, bool bWriteTrace, bool bTileHasUniformlyVisibility)
+{
+	uint DownsampleLevel = 0;
+
+	if (bTileHasUniformlyVisibility)
+	{
+		const uint2 QuadId = GroupThreadId.xy / 2;
+		const uint QuadIndex = QuadId.y * (THREADGROUP_SIZE_X / 2) + QuadId.x;
+
+	#if ADAPTIVE_SHADOW_TRACING_USE_WAVE_OP
+		uint Ballot = ~((bWriteTrace ? 0u : 1u) << QuadIndex);
+		Ballot = WaveActiveBitAnd(Ballot);
+		DownsampleLevel = (Ballot & (1u << QuadIndex)) != 0 ? 1 : 0;
+	#else
+		uint GroupThreadIndex = GroupThreadId.y * THREADGROUP_SIZE_X + GroupThreadId.x;
+		
+		if (GroupThreadIndex < (THREADGROUP_SIZE_X / 2) * (THREADGROUP_SIZE_Y / 2))
+		{
+			bSharedAllTexelsInQuadWriteTrace[GroupThreadIndex] = 1;
+		}
+
+		GroupMemoryBarrierWithGroupSync();
+
+		if (!bWriteTrace)
+		{
+			bSharedAllTexelsInQuadWriteTrace[QuadIndex] = 0;
+		}
+
+		GroupMemoryBarrierWithGroupSync();
+
+		DownsampleLevel = bSharedAllTexelsInQuadWriteTrace[QuadIndex] != 0 ? 1 : 0;
+	#endif
+	}
+
+	return DownsampleLevel;
+}
 
 [numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
 void LumenSceneDirectLightingShadowMaskFromLightAttenuationCS( 
@@ -79,7 +118,6 @@ void LumenSceneDirectLightingShadowMaskFromLightAttenuationCS(
 
 	FLumenCardPageData CardPage = GetLumenCardPageData(LightTile.CardPageIndex + DummyZeroForFixingShaderCompilerBug);
 
-#if SUPPORT_ADAPTIVE_SHADOW_TRACING
 	bool bTileHasUniformlyVisibility = false;
 	if (bAdaptiveShadowTracing != 0)
 	{
@@ -87,7 +125,6 @@ void LumenSceneDirectLightingShadowMaskFromLightAttenuationCS(
 		uint PhysicalAtlasWidthInTiles = LumenCardScene.PhysicalAtlasSize.x / CARD_TILE_SIZE;
 		bTileHasUniformlyVisibility = LumenCardTileHasUniformVisibilityToLight(TilePhysicalAtlasCoord, PhysicalAtlasWidthInTiles, LightTile.LightIndex);
 	}
-#endif
 
 	uint2 CoordInCardTile = Unflatten2D(LinearGroupThreadId, uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y)) + uint2(0, ShadowMaskOffset ? 4 : 0);
 	uint2 TexelInCardPageCoord = LightTile.TileCoord * CARD_TILE_SIZE + CoordInCardTile;
@@ -202,17 +239,9 @@ void LumenSceneDirectLightingShadowMaskFromLightAttenuationCS(
 		bool bWriteTrace = !ShadowMaskRay.bShadowFactorComplete;
 		uint DownSampleLevel = 0;
 
-	#if SUPPORT_ADAPTIVE_SHADOW_TRACING
 		if (bAdaptiveShadowTracing != 0)
 		{
-			if (bTileHasUniformlyVisibility)
-			{
-				const uint2 QuadId = GroupThreadId.xy / 2;
-				const uint QuadIndex = QuadId.y * (THREADGROUP_SIZE_X / 2) + QuadId.x;
-				uint Ballot = ~((bWriteTrace ? 0u : 1u) << QuadIndex);
-				Ballot = WaveActiveBitAnd(Ballot);
-				DownSampleLevel = (Ballot & (1u << QuadIndex)) != 0 ? 1 : 0;
-			}
+			DownSampleLevel = ComputeTileTraceDownsampleLevel(GroupThreadId, bWriteTrace, bTileHasUniformlyVisibility);
 
 			if (DownSampleLevel > 0)
 			{
@@ -221,7 +250,6 @@ void LumenSceneDirectLightingShadowMaskFromLightAttenuationCS(
 				bWriteTrace = SubQuadIndex == CardPage.DirectLightingTemporalIndex % 4;
 			}
 		}
-	#endif
 
 		if (bWriteTrace)
 		{

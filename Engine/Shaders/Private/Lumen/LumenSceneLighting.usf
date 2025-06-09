@@ -533,8 +533,6 @@ void ClearLumenCardCapturePS(
 
 #ifdef ResampleLightingHistoryToCardCaptureAtlasCS
 
-#define RESAMPLE_TILE_SHADOW_DOWNSAMPLE_FACTOR (FEATURE_LEVEL >= FEATURE_LEVEL_SM6 || PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS)
-
 Buffer<uint> NewCardTileResampleData;
 Buffer<uint4> NewCardPageResampleData;
 Buffer<uint4> RectCoordBuffer;
@@ -546,6 +544,56 @@ RWTexture2D<UNORM float> RWRadiosityNumFramesAccumulatedCardCaptureAtlas;
 
 uint CardCaptureAtlasWidthInTiles;
 
+groupshared uint SharedShadowDownsampleFactorLow[CARD_TILE_SIZE * CARD_TILE_SIZE];
+groupshared uint SharedShadowDownsampleFactorHigh[CARD_TILE_SIZE * CARD_TILE_SIZE];
+
+FTileShadowDownsampleFactor CombineShadowDownsampleFactor(FTileShadowDownsampleFactor ShadowDownsampleFactor, uint GroupThreadIndex)
+{
+#if WAVE_OP_WAVE_SIZE > 0
+	ShadowDownsampleFactor.Data[0] = WaveActiveBitAnd(ShadowDownsampleFactor.Data[0]);
+	ShadowDownsampleFactor.Data[1] = WaveActiveBitAnd(ShadowDownsampleFactor.Data[1]);
+#endif
+
+#if WAVE_OP_WAVE_SIZE < 64
+	for (uint DwordIndex = 0; DwordIndex < 4; ++DwordIndex)
+	{
+		if (DwordIndex > 0)
+		{
+			GroupMemoryBarrierWithGroupSync();
+		}
+
+		const uint InitStride = (WAVE_OP_WAVE_SIZE == 32 ? 32 : 1);
+
+		if (GroupThreadIndex % InitStride == 0)
+		{
+			SharedShadowDownsampleFactorLow[GroupThreadIndex / InitStride] = ShadowDownsampleFactor.Data[0][DwordIndex];
+			SharedShadowDownsampleFactorHigh[GroupThreadIndex / InitStride] = ShadowDownsampleFactor.Data[1][DwordIndex];
+		}
+
+		for (uint Stride = (WAVE_OP_WAVE_SIZE == 32 ? 1 : 32); Stride >= 1; Stride /= 2)
+		{
+			GroupMemoryBarrierWithGroupSync();
+
+			if (GroupThreadIndex < Stride)
+			{
+				SharedShadowDownsampleFactorLow[GroupThreadIndex] = SharedShadowDownsampleFactorLow[GroupThreadIndex] & SharedShadowDownsampleFactorLow[GroupThreadIndex + Stride];
+				SharedShadowDownsampleFactorHigh[GroupThreadIndex] = SharedShadowDownsampleFactorHigh[GroupThreadIndex] & SharedShadowDownsampleFactorHigh[GroupThreadIndex + Stride];
+			}
+		}
+
+		GroupMemoryBarrierWithGroupSync();
+
+		ShadowDownsampleFactor.Data[0][DwordIndex] = SharedShadowDownsampleFactorLow[0];
+		ShadowDownsampleFactor.Data[1][DwordIndex] = SharedShadowDownsampleFactorHigh[0];
+	}
+#endif
+
+	return ShadowDownsampleFactor;
+}
+
+#if WAVE_OP_WAVE_SIZE > 0 && COMPILER_SUPPORTS_WAVE_SIZE
+WAVESIZE(WAVE_OP_WAVE_SIZE)
+#endif
 [numthreads(CARD_TILE_SIZE, CARD_TILE_SIZE, 1)]
 void ResampleLightingHistoryToCardCaptureAtlasCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadID, uint GroupThreadIndex : SV_GroupIndex)
 {
@@ -562,8 +610,7 @@ void ResampleLightingHistoryToCardCaptureAtlasCS(uint3 GroupId : SV_GroupID, uin
 	float3 OutDirectLightingCardCaptureAtlas = 0;
 	float3 OutRadiosityCardCaptureAtlas = 0;
 	float OutRadiosityNumFramesAccumulatedCardCaptureAtlas = 0;
-	uint4 ShadowDownsampleFactorLow = 0;
-	uint4 ShadowDownsampleFactorHigh = 0;
+	FTileShadowDownsampleFactor ShadowDownsampleFactor = (FTileShadowDownsampleFactor)0;
 
 	uint CardIndex = NewCardPageResampleData[RectIndex * 2 + 0].x;
 
@@ -585,12 +632,10 @@ void ResampleLightingHistoryToCardCaptureAtlasCS(uint3 GroupId : SV_GroupID, uin
 			OutDirectLightingCardCaptureAtlas = Texture2DSampleLevel(DirectLightingAtlas, GlobalBilinearClampedSampler, CardSample.PhysicalAtlasUV, 0.0f).xyz;
 			OutRadiosityCardCaptureAtlas = Texture2DSampleLevel(IndirectLightingAtlas, GlobalBilinearClampedSampler, CardSample.IndirectLightingPhysicalAtlasUV, 0.0f).xyz;
 			OutRadiosityNumFramesAccumulatedCardCaptureAtlas = Texture2DSampleLevel(RadiosityNumFramesAccumulatedAtlas, GlobalBilinearClampedSampler, CardSample.IndirectLightingPhysicalAtlasUV, 0.0f).x;
-			
-		#if RESAMPLE_TILE_SHADOW_DOWNSAMPLE_FACTOR
+
 			const uint2 TileCoord = CardSample.PhysicalAtlasUV * LumenCardScene.PhysicalAtlasSize / CARD_TILE_SIZE;
 			const uint PhysicalAtlasWidthInTiles = LumenCardScene.PhysicalAtlasSize.x / CARD_TILE_SIZE;
-			LoadLumenCardTileShadowDownsampleFactor(ShadowDownsampleFactorLow, ShadowDownsampleFactorHigh, TileCoord, PhysicalAtlasWidthInTiles);
-		#endif
+			ShadowDownsampleFactor = LoadLumenCardTileShadowDownsampleFactor(TileCoord, PhysicalAtlasWidthInTiles);
 		}
 	}
 
@@ -601,14 +646,11 @@ void ResampleLightingHistoryToCardCaptureAtlasCS(uint3 GroupId : SV_GroupID, uin
 	RWRadiosityCardCaptureAtlas[WriteTexelCoord] = float4(OutRadiosityCardCaptureAtlas, 0.f);
 	RWRadiosityNumFramesAccumulatedCardCaptureAtlas[WriteTexelCoord] = OutRadiosityNumFramesAccumulatedCardCaptureAtlas;
 
-#if RESAMPLE_TILE_SHADOW_DOWNSAMPLE_FACTOR
-	ShadowDownsampleFactorLow = WaveActiveBitAnd(ShadowDownsampleFactorLow);
-	ShadowDownsampleFactorHigh = WaveActiveBitAnd(ShadowDownsampleFactorHigh);
-#endif
+	ShadowDownsampleFactor = CombineShadowDownsampleFactor(ShadowDownsampleFactor, GroupThreadIndex);
 	
 	if (GroupThreadIndex == 0)
 	{
-		WriteLumenCardTileShadowDownsampleFactor(ShadowDownsampleFactorLow, ShadowDownsampleFactorHigh, WriteTileCoord, CardCaptureAtlasWidthInTiles);
+		WriteLumenCardTileShadowDownsampleFactor(ShadowDownsampleFactor, WriteTileCoord, CardCaptureAtlasWidthInTiles);
 	}
 }
 
@@ -638,8 +680,7 @@ void CopyCardCaptureLightingToAtlasPS(
 	float3 DirectLighting = 0.0f;
 	float3 IndirectLighting = 0.0f;
 	float RadiosityNumFramesAccumulated = 0.0f;
-	uint4 ShadowDownsampleFactorLow = 0;
-	uint4 ShadowDownsampleFactorHigh = 0;
+	FTileShadowDownsampleFactor ShadowDownsampleFactor = (FTileShadowDownsampleFactor)0;
 
 	#if RESAMPLE
 	{
@@ -650,7 +691,7 @@ void CopyCardCaptureLightingToAtlasPS(
 		RadiosityNumFramesAccumulated = Texture2DSampleLevel(RadiosityNumFramesAccumulatedCardCaptureAtlas, GlobalPointClampedSampler, AtlasUV, 0).x;
 
 		const uint2 TileCoord = AtlasUV * CardCaptureAtlasSizeInTiles;
-		LoadLumenCardTileShadowDownsampleFactor(ShadowDownsampleFactorLow, ShadowDownsampleFactorHigh, TileCoord, CardCaptureAtlasSizeInTiles.x);
+		ShadowDownsampleFactor = LoadLumenCardTileShadowDownsampleFactor(TileCoord, CardCaptureAtlasSizeInTiles.x);
 	}
 	#endif
 
@@ -664,5 +705,5 @@ void CopyCardCaptureLightingToAtlasPS(
 	}
 	#endif
 
-	WriteLumenCardTileShadowDownsampleFactor(ShadowDownsampleFactorLow, ShadowDownsampleFactorHigh, SvPosition.xy / CARD_TILE_SIZE, OutputAtlasWidthInTiles);
+	WriteLumenCardTileShadowDownsampleFactor(ShadowDownsampleFactor, SvPosition.xy / CARD_TILE_SIZE, OutputAtlasWidthInTiles);
 }
