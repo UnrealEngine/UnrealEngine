@@ -17,8 +17,11 @@ struct FGeometryCollectionToDynamicMeshes
 {
 	struct FMeshInfo
 	{
+		// Transform Index of the bone represented
 		int32 TransformIndex = -1;
+		// Mesh holding the geometry at (or under) a given bone, in a common coordinate space
 		TUniquePtr<FDynamicMesh3> Mesh;
+		// Stores the Transform that has *already* been applied to the Mesh vertices, which took it from local bone space to a common space
 		FTransform Transform = FTransform::Identity;
 	};
 
@@ -81,6 +84,7 @@ struct FGeometryCollectionToDynamicMeshes
 private:
 	
 	// private helper method with shared implementation for all Init* methods
+	// @param bTransformInComponentSpace If false, the Transforms array holds transforms that are relative to the corresponding bone parent. If true, the Transforms are all relative to a common coordinate space.
 	bool InitHelper(const FManagedArrayCollection& Collection, bool bTransformInComponentSpace, TConstArrayView<FTransform3f> Transforms, bool bAllTransforms, TConstArrayView<int32> TransformIndices, const FToMeshOptions& Options);
 	static TConstArrayView<FTransform3f> GetCollectionTransforms(const FManagedArrayCollection& Collection);
 

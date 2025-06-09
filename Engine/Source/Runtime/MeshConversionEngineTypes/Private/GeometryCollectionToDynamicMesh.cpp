@@ -281,12 +281,12 @@ bool FGeometryCollectionToDynamicMeshes::InitHelper(const FManagedArrayCollectio
 // Convert all geometry in the given Collection to dynamic meshes
 bool FGeometryCollectionToDynamicMeshes::Init(const FManagedArrayCollection& Collection, const FToMeshOptions& Options)
 {
-	return InitHelper(Collection, true, GetCollectionTransforms(Collection), true, TConstArrayView<int32>(), Options);
+	return InitHelper(Collection, false, GetCollectionTransforms(Collection), true, TConstArrayView<int32>(), Options);
 }
 // Convert geometry at selected transform indices in the given Collection to dynamic meshes
 bool FGeometryCollectionToDynamicMeshes::InitFromTransformSelection(const FManagedArrayCollection& Collection, TConstArrayView<int32> TransformIndices, const FToMeshOptions& Options)
 {
-	return InitHelper(Collection, true, GetCollectionTransforms(Collection), false, TransformIndices, Options);
+	return InitHelper(Collection, false, GetCollectionTransforms(Collection), false, TransformIndices, Options);
 }
 
 namespace
