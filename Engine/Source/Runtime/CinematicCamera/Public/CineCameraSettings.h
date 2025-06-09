@@ -283,6 +283,19 @@ struct FCameraFocusSettings
 	{}
 };
 
+/** Supported methods for exposure handling. */
+UENUM()
+enum class ECameraExposureMethod : uint8
+{
+	/** Don't override, ie. allow post process volume settings to persist. */
+	DoNotOverride,
+
+	/** Set exposure settings based on the current lens and filmback settings. */
+	Enabled,
+
+	MAX UMETA(Hidden)
+};
+
 UCLASS(config=Engine, defaultconfig, meta=(DisplayName="Cinematic Camera"), MinimalAPI)
 class UCineCameraSettings : public UDeveloperSettings
 {

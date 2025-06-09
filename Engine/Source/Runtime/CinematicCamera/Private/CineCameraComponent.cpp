@@ -56,6 +56,7 @@ UCineCameraComponent::UCineCameraComponent()
 	CurrentAperture = CineCameraSettings->DefaultLensFStop;
 	CurrentFocalLength = CineCameraSettings->DefaultLensFocalLength;
 
+	ExposureMethod = ECameraExposureMethod::Enabled;
 
 	RecalcDerivedData();
 
@@ -699,9 +700,18 @@ void UCineCameraComponent::UpdateDebugFocusPlane()
 
 void UCineCameraComponent::UpdateCameraLens(float DeltaTime, FMinimalViewInfo& DesiredView)
 {
-	// UE-192569: Given that aperture impacts exposure, we always override it.
-	DesiredView.PostProcessSettings.bOverride_DepthOfFieldFstop = true;
-	DesiredView.PostProcessSettings.DepthOfFieldFstop = CurrentAperture;
+	if (ExposureMethod == ECameraExposureMethod::DoNotOverride &&
+			FocusSettings.FocusMethod == ECameraFocusMethod::DoNotOverride)
+	{
+		// We want neither dynamic exposure nor focus effects.
+		DesiredView.PostProcessSettings.bOverride_DepthOfFieldFstop = false;
+	}
+	else
+	{
+		// We want dynamic exposure or focus effects, maybe both.
+		DesiredView.PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+		DesiredView.PostProcessSettings.DepthOfFieldFstop = CurrentAperture;
+	}
 
 	if (FocusSettings.FocusMethod == ECameraFocusMethod::DoNotOverride)
 	{

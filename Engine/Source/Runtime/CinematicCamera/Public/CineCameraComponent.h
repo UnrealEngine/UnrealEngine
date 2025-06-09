@@ -76,6 +76,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Current Camera Settings")
 	float CurrentFocusDistance;
 
+	/** Exposure method, for determining whether exposure-related post-process settings should be automatically set from camera parameters */
+	UPROPERTY(Interp, EditAnywhere, BlueprintReadWrite, Category = "Current Camera Settings")
+	ECameraExposureMethod ExposureMethod;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Current Camera Settings", meta = (InlineEditConditionToggle))
 	uint32 bOverride_CustomNearClippingPlane:1;
 
