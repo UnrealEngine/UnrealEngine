@@ -2,7 +2,7 @@
 
 #include "Modules/ModuleManager.h"
 
-namespace UE::Anim::STF
+namespace UE::Anim::SkelTemplates
 {
 	class FEditorModule : public IModuleInterface
 	{
@@ -17,4 +17,4 @@ namespace UE::Anim::STF
 	};
 }
 
-IMPLEMENT_MODULE(UE::Anim::STF::FEditorModule, SkeletonTemplateFrameworkEditor)
+IMPLEMENT_MODULE(UE::Anim::SkelTemplates::FEditorModule, SkeletonTemplateFrameworkEditor)

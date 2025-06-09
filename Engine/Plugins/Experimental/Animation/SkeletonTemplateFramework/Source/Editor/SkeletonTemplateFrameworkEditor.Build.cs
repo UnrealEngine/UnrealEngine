@@ -18,7 +18,11 @@ public class SkeletonTemplateFrameworkEditor : ModuleRules
 			"UnrealEd",
 			"SkeletonTemplateFrameworkRuntime",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"Persona",
+			"PropertyEditor",
+			"ToolWidgets",
+			"ToolMenus"
 		);
 	}
 }
