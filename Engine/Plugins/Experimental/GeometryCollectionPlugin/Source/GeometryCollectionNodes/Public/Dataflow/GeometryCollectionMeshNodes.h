@@ -401,7 +401,8 @@ public:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FManagedArrayCollection Collection;
 
-	UPROPERTY(EditAnywhere, Category = "General", meta = (DisplayName = "Center Pivot"));
+	/** Whether to translate the mesh geometry to be centered around its bounding box. */
+	UPROPERTY(EditAnywhere, Category = Options)
 	bool bCenterPivot = false;
 
 	/** Output DynamicMesh */
@@ -412,10 +413,25 @@ public:
 		: FDataflowNode(InParam, InGuid)
 	{
 		RegisterInputConnection(&Collection);
+		RegisterInputConnection(&TransformSelection);
 		RegisterOutputConnection(&Mesh);
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	
+private:
+	/** Geometry on or under selected bones will be appended to the output mesh. If not connected, all geometry will be processed. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowTransformSelection TransformSelection;
+
+	/** Whether the processed mesh will have edges at normal/UV/color seams welded so they are treated as one edge during processing. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	bool bWeldVertices = true;
+
+	/** Whether to preserve isolated vertices which aren't used by any triangles. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	bool bPreserveIsolatedVertices = true;
+
 
 };
 

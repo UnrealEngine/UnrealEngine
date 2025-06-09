@@ -35,6 +35,7 @@
 #include "FractureEngineSelection.h"
 #include "FractureEngineUtility.h"
 #include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/MeshTransforms.h"
 #include "UDynamicMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionMeshNodes)
@@ -227,52 +228,57 @@ void FMeshToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 
 void FCollectionToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-#if WITH_EDITORONLY_DATA
-	if (Out->IsA<TObjectPtr<UDynamicMesh>>(&Mesh))
+	if (Out->IsA(&Mesh))
 	{
-		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		
-		if (InCollection.NumElements(FGeometryCollection::TransformGroup) > 0)
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		FDataflowTransformSelection InTransformSelection = GetValue(Context, &TransformSelection);
+
+		//
+		// If not connected select everything by default
+		//
+		if (!IsConnected(&TransformSelection))
 		{
-			if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InCollection.NewCopy<FGeometryCollection>()))
+			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+
+			InTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), true);
+		}
+
+		if (InTransformSelection.AnySelected())
+		{
+			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+
+			TArray<int32> TransformSelectionArray = InTransformSelection.AsArray();
+
+			GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(InCollection);
+			Chaos::Facades::FCollectionHierarchyFacade HierarchyFacade(InCollection);
+			TArray<int32> LeafSelectionArray = TransformSelectionArray;
+			SelectionFacade.ConvertSelectionToRigidNodes(LeafSelectionArray);
+
+			UE::Geometry::FGeometryCollectionToDynamicMeshes CollectionToMeshes;
+			UE::Geometry::FGeometryCollectionToDynamicMeshes::FToMeshOptions ToMeshOptions;
+			ToMeshOptions.bWeldVertices = bWeldVertices;
+			ToMeshOptions.bSaveIsolatedVertices = bPreserveIsolatedVertices;
+			if (CollectionToMeshes.InitFromTransformSelection(InCollection, LeafSelectionArray, ToMeshOptions)
+				&& !CollectionToMeshes.Meshes.IsEmpty())
 			{
-				const TManagedArray<FTransform3f>& BoneTransforms = InCollection.GetAttribute<FTransform3f>("Transform", FGeometryCollection::TransformGroup);
-
-				TArray<int32> TransformIndices;
-				TransformIndices.AddUninitialized(BoneTransforms.Num());
-
-				int32 Idx = 0;
-				for (int32& TransformIdx : TransformIndices)
-				{
-					TransformIdx = Idx++;
-				}
-
-				FMeshDescription MeshDescription;
-				FStaticMeshAttributes Attributes(MeshDescription);
-				Attributes.Register();
-
-				FTransform TransformOut;
-
-				ConvertToMeshDescription(MeshDescription, TransformOut, bCenterPivot, *GeomCollection, BoneTransforms, TransformIndices);
-
-				TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
-				NewMesh->Reset();
-
-				UE::Geometry::FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
-				{
-					FMeshDescriptionToDynamicMesh ConverterToDynamicMesh;
-					ConverterToDynamicMesh.Convert(&MeshDescription, DynMesh);
-				}
-
-				SetValue(Context, NewMesh, &Mesh);
-
-				return;
+				NewMesh->EditMesh([this, &CollectionToMeshes](UE::Geometry::FDynamicMesh3& CombinedMesh)
+					{
+						CombinedMesh = MoveTemp(*CollectionToMeshes.Meshes[0].Mesh);
+						for (int32 MeshIdx = 1; MeshIdx < CollectionToMeshes.Meshes.Num(); ++MeshIdx)
+						{
+							CombinedMesh.AppendWithOffsets(*CollectionToMeshes.Meshes[MeshIdx].Mesh);
+						}
+						if (bCenterPivot)
+						{
+							MeshTransforms::Translate(CombinedMesh, -CombinedMesh.GetBounds().Center());
+						}
+					}
+				);
 			}
 		}
 
-		SetValue(Context, TObjectPtr<UDynamicMesh>(NewObject<UDynamicMesh>()), &Mesh);
+		SetValue(Context, NewMesh, &Mesh);
 	}
-#endif
 }
 
 
