@@ -240,27 +240,27 @@ namespace UE::Anim::SkelTemplates::Sets
 			{
 				const FReferenceSkeleton& RefSkeleton = SetBinding->GetSkeleton()->GetReferenceSkeleton();
 
-				using BoneFunctionType = TFunctionRef<TSharedPtr<FTreeItem>(const int32, TSharedPtr<FTreeItem>)>;
+				TFunction<TSharedPtr<FTreeItem>(int32, const TSharedPtr<FTreeItem>&)> AddBoneToTree;
 
-				const BoneFunctionType AddBoneToTree = [&, this](const int32 BoneIndex, TSharedPtr<FTreeItem> Parent) -> TSharedPtr<FTreeItem>
+				AddBoneToTree = [this, &RefSkeleton, &AddBoneToTree](const int32 BoneIndex, const TSharedPtr<FTreeItem>& Parent) -> TSharedPtr<FTreeItem>
+				{
+					TSharedPtr<FTreeItem> TreeItem = MakeShared<FTreeItem>();
+					TreeItem->BoneName = RefSkeleton.GetBoneName(BoneIndex);
+					TreeItem->BoundSet = SetBinding->GetBoneSet(TreeItem->BoneName);
+					TreeItem->Parent = Parent;
+
+					TArray<int32> Children;
+					RefSkeleton.GetDirectChildBones(BoneIndex, Children);
+
+					for (const int32 ChildBoneIndex : Children)
 					{
-						TSharedPtr<FTreeItem> TreeItem = MakeShared<FTreeItem>();
-						TreeItem->BoneName = RefSkeleton.GetBoneName(BoneIndex);
-						TreeItem->BoundSet = SetBinding->GetBoneSet(TreeItem->BoneName);
-						TreeItem->Parent = Parent;
+						TSharedPtr<FTreeItem> ChildTreeItem = AddBoneToTree(ChildBoneIndex, TreeItem);
+						TreeItem->Children.Add(ChildTreeItem);
+					}
 
-						TArray<int32> Children;
-						RefSkeleton.GetDirectChildBones(BoneIndex, Children);
-
-						for (const int32 ChildBoneIndex : Children)
-						{
-							TSharedPtr<FTreeItem> ChildTreeItem = AddBoneToTree(ChildBoneIndex, TreeItem);
-							TreeItem->Children.Add(ChildTreeItem);
-						}
-
-						return TreeItem;
-					};
-
+					return TreeItem;
+				};
+				
 				TSharedPtr<FTreeItem> RootBoneItem = AddBoneToTree(0, nullptr);
 
 				RootItems.Add(RootBoneItem);
