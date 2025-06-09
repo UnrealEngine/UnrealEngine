@@ -80,7 +80,7 @@ public:
 
 	/** Load this recording from a file. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
-	UE_API void LoadRecordingFromFile(const FFilePath& File);
+	UE_API void LoadRecordingFromFile(const FFilePath& File, const FFilePath& Schema);
 
 	/** Save this recording to a file. */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LearningAgents", meta = (RelativePath))
@@ -88,7 +88,7 @@ public:
 
 	/** Append to this recording from a file. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
-	UE_API void AppendRecordingFromFile(const FFilePath& File);
+	UE_API void AppendRecordingFromFile(const FFilePath& File, const FFilePath& Schema);
 
 	/** Loads this recording from the given recording asset */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
@@ -142,6 +142,10 @@ public:
 	/** A recording file. Used in combination with the "AppendRecording" button in the editor. */
 	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
 	FFilePath RecordingFile;
+
+	/** A schema file. Used in combination with the "AppendRecording" button in the editor. */
+	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
+	FFilePath SchemaFile;
 
 	/** Set of records. */
 	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")

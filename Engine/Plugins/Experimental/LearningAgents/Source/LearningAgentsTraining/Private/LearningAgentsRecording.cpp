@@ -6,6 +6,10 @@
 
 #include "UObject/Package.h"
 #include "Misc/FileHelper.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "Dom/JsonObject.h"
 
 ULearningAgentsRecording::ULearningAgentsRecording() = default;
 ULearningAgentsRecording::ULearningAgentsRecording(FVTableHelper& Helper) : Super(Helper) {}
@@ -25,11 +29,43 @@ void ULearningAgentsRecording::ResetRecording()
 
 void ULearningAgentsRecording::AppendRecording()
 {
-	AppendRecordingFromFile(RecordingFile);
+	AppendRecordingFromFile(RecordingFile, SchemaFile);
 }
 
-void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File)
+void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File, const FFilePath& Schema)
 {
+	// Load JSON
+	FString ObservationSchemaString;
+	FString ActionSchemaString;
+
+	FString FileString;
+	if (FFileHelper::LoadFileToString(FileString, *Schema.FilePath))
+	{
+		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(FileString);
+		TSharedPtr<FJsonObject> JsonObject;
+		if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
+		{
+			const TSharedPtr<FJsonObject>& ObservationJson = JsonObject->GetObjectField(TEXT("ObservationSchema"));
+			TSharedRef<TJsonWriter<>> ObservationWriter = TJsonWriterFactory<>::Create(&ObservationSchemaString);
+			FJsonSerializer::Serialize(ObservationJson.ToSharedRef(), ObservationWriter);
+
+			const TSharedPtr<FJsonObject>& ActionJson = JsonObject->GetObjectField(TEXT("ActionSchema"));
+			TSharedRef<TJsonWriter<>> ActionWriter = TJsonWriterFactory<>::Create(&ActionSchemaString);
+			FJsonSerializer::Serialize(ActionJson.ToSharedRef(), ActionWriter);
+		}
+		else
+		{
+			UE_LOG(LogLearning, Error, TEXT("%s: Failed to load schema. Failed to parse JSON from: \"%s\""), *GetName(), *Schema.FilePath);
+		}
+	}
+	else
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Failed to load schema. File not found: \"%s\""), *GetName(), *Schema.FilePath);
+		return;
+	}
+
+	// Write Record
+
 	TArray<uint8> RecordingData;
 
 	if (FFileHelper::LoadFileToArray(RecordingData, *File.FilePath))
@@ -74,6 +110,9 @@ void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File)
 			UE::Learning::DeserializeFromBytes(Offset, RecordingData, Records[RecordIdx].ActionCompatibilityHash);
 			UE::Learning::Array::DeserializeFromBytes32<2, float>(Offset, RecordingData, Records[RecordIdx].ObservationData);
 			UE::Learning::Array::DeserializeFromBytes32<2, float>(Offset, RecordingData, Records[RecordIdx].ActionData);
+			
+			Records[RecordIdx].ObservationSchemaJson = ObservationSchemaString;
+			Records[RecordIdx].ActionSchemaJson = ActionSchemaString;
 		}
 
 		check(Offset == RecordingData.Num());
@@ -133,10 +172,10 @@ void ULearningAgentsRecording::SaveRecordingToFile(const FFilePath& File) const
 	}
 }
 
-void ULearningAgentsRecording::AppendRecordingFromFile(const FFilePath& File)
+void ULearningAgentsRecording::AppendRecordingFromFile(const FFilePath& File, const FFilePath& Schema)
 {
 	ULearningAgentsRecording* TempRecording = NewObject<ULearningAgentsRecording>(this);
-	TempRecording->LoadRecordingFromFile(File);
+	TempRecording->LoadRecordingFromFile(File, Schema);
 
 	Records.Append(TempRecording->Records);
 	ForceMarkDirty();
