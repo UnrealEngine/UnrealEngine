@@ -338,7 +338,7 @@ const UFunction* UMVVMBlueprintViewCondition::GetDestinationSignature() const
 
 UEdGraph* UMVVMBlueprintViewCondition::CreateWrapperGraphInternal()
 {
-	if (GraphName.IsNone() || (!ConditionPath.IsValid() && !DestinationPath.IsValid() ) )
+	if (GraphName.IsNone() || !DestinationPath.IsValid())
 	{
 		return nullptr;
 	}
