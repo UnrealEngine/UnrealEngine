@@ -143,7 +143,7 @@ static FAutoConsoleVariableRef CVarMaxMustBeMappedHandleArray(
 	MaxMustBeMappedHandleArray,
 	TEXT("Maximum number of unresolved references that will be included with the QueuedBatch timeout error message."));
 
-static bool bGracefullyHandleReachingEndOfBitstream = true;
+static bool bGracefullyHandleReachingEndOfBitstream = false;
 static FAutoConsoleVariableRef CvarGracefullyHandleReachingEndOfBitstream(
 		TEXT("net.Iris.ReplicationReader.GracefullyHandleReachingEndOfBitstream"),
 		bGracefullyHandleReachingEndOfBitstream,
