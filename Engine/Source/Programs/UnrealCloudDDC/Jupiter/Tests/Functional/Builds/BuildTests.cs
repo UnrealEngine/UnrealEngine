@@ -1607,6 +1607,22 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(_searchBuild1Id, searchResult.Results[1].BuildId);
 				Assert.AreEqual(_searchBuild0Id, searchResult.Results[2].BuildId);
 			}
+
+			// Equals search for a build id
+			{
+				using StringContent content = new StringContent($"{{ \"query\": {{ \"buildId\": {{ \"$eq\": \"{_searchBuild5Id.ToString()}\" }}}}}}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+			}
 		}
 
 		
@@ -1826,6 +1842,38 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 				Assert.AreEqual(_searchBuild1Id, searchResult.Results[1].BuildId);
 				Assert.AreEqual(_searchBuild0Id, searchResult.Results[2].BuildId);
+			}
+
+			// Equals search for a build id
+			{
+				using StringContent content = new StringContent($"{{ \"bucketRegex\":\"{SearchBucketId}\", \"query\": {{ \"buildId\": {{ \"$eq\": \"{_searchBuild5Id.ToString()}\" }}}}}}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+			}
+
+			// Wildcard Equals search for a build id
+			{
+				using StringContent content = new StringContent($"{{ \"bucketRegex\":\".*\", \"query\": {{ \"buildId\": {{ \"$eq\": \"{_searchBuild5Id.ToString()}\" }}}}}}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 			}
 		}
 
@@ -2290,6 +2338,395 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 				Assert.AreEqual(_searchBuild1Id, searchResult.Results[1].BuildId);
 				Assert.AreEqual(_searchBuild0Id, searchResult.Results[2].BuildId);
+			}
+
+			// Equals search for a build id
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.BeginObject("query");
+				writer.BeginObject("buildId");
+				writer.WriteObjectId("$eq", _searchBuild5Id);
+				writer.EndObject(); // buildId
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+			}
+		}
+
+		
+		/// <summary>
+		/// given a couple of builds do searches for them with queries being compact binary
+		/// </summary>
+		/// <returns></returns>
+		[TestMethod]
+		public async Task SearchBuildNoBucketCompactBinaryAsync()
+		{
+			// Greater then search
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("changelist");
+				writer.WriteInteger("$gt", 40091040);
+				writer.EndObject(); // changelist
+				writer.EndObject(); // query
+				writer.EndObject();
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				byte[] b = await result.Content.ReadAsByteArrayAsync();
+				SearchResult searchResult = CbSerializer.Deserialize<SearchResult>(b);
+				Assert.AreEqual(4, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[3].BuildId);
+
+				CbObject searchResultObject = new CbObject(b);
+				CbField resultField = searchResultObject["results"];
+				Assert.AreNotEqual(CbField.Empty, resultField);
+				// check to see that we serialize this as a uniform array
+				Assert.IsTrue(resultField.IsArray());
+				Assert.IsTrue(CbFieldUtils.HasUniformFields(resultField.TypeWithFlags));
+			}
+
+			// Greater then search with max results
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("changelist");
+				writer.WriteInteger("$gt", 40091040);
+				writer.EndObject(); // changelist
+				writer.EndObject(); // query
+				writer.BeginObject("options");
+				writer.WriteInteger("limit", 1);
+				writer.EndObject(); // options
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+			}
+
+			
+			// Less then search
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("changelist");
+				writer.WriteInteger("$lt", 40091040);
+				writer.EndObject(); // changelist
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[0].BuildId);
+			}
+
+			// Less then or equal search
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("changelist");
+				writer.WriteInteger("$lte", 40091040);
+				writer.EndObject(); // changelist
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(2, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[1].BuildId);
+			}
+
+			// Equal search
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("platform");
+				writer.WriteString("$eq", "windows");
+				writer.EndObject(); // platform
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(5, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[3].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[4].BuildId);
+			}
+
+			// Not Equals search
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("platform");
+				writer.WriteString("$neq", "windows");
+				writer.EndObject(); // platform
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+			}
+
+			// In search
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("platform");
+				writer.BeginArray("$in");
+				writer.WriteStringValue("windows");
+				writer.WriteStringValue("linux");
+				writer.EndArray(); // in
+				writer.EndObject(); // platform
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(6, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[3].BuildId);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[4].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[5].BuildId);
+			}
+
+			// Not in search
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("platform");
+				writer.BeginArray("$nin");
+				writer.WriteStringValue("windows");
+				writer.EndArray(); // in
+				writer.EndObject(); // platform
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+			}
+
+			// Date Time search greater then
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("createdAt");
+				writer.WriteDateTime("$gt", _creationBaseline.AddHours(2));
+				writer.EndObject(); // createdAt
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(4, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[2].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[3].BuildId);
+
+			}
+
+			// Date Time search between
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("createdAt");
+				writer.WriteDateTime("$gt", _creationBaseline.AddHours(2));
+				writer.WriteDateTime("$lt", _creationBaseline.AddHours(4));
+				writer.EndObject(); // createdAt
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(2, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild3Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild2Id, searchResult.Results[1].BuildId);
+			}
+
+			// Or Search
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("$or");
+				writer.BeginObject("changelist");
+				writer.WriteInteger("$lte", 40091040);
+				writer.EndObject(); // changelist
+				writer.BeginObject("platform");
+				writer.WriteString("$eq", "linux");
+				writer.EndObject(); // platform
+				writer.EndObject(); // or
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(3, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[1].BuildId);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[2].BuildId);
+			}
+
+			// Equals search for a build id
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.WriteString($"bucketRegex", SearchBucketId.ToString());
+				writer.BeginObject("query");
+				writer.BeginObject("buildId");
+				writer.WriteObjectId("$eq", _searchBuild5Id);
+				writer.EndObject(); // buildId
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 			}
 		}
 

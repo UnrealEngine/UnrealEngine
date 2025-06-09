@@ -384,7 +384,7 @@ namespace Jupiter.Controllers
 				foreach (ISearchOp op in searchOps)
 				{
 					CbObject o = build.Metadata;
-					if (!op.Matches(o, _logger))
+					if (!op.Matches(build.BuildId, o, _logger))
 					{
 						match = false;
 						break;
@@ -420,8 +420,8 @@ namespace Jupiter.Controllers
 			Regex regex;
 			try
 			{
-#pragma warning disable CA3012 // regex is escaped and have a timeout so is okay to read from the body
-				regex = new Regex(Regex.Escape(searchBucketRequest.BucketRegex), RegexOptions.None, TimeSpan.FromSeconds(5));
+#pragma warning disable CA3012 // regex has a timeout so is okay to read from the body
+				regex = new Regex(searchBucketRequest.BucketRegex, RegexOptions.None, TimeSpan.FromSeconds(5));
 #pragma warning restore CA3012
 			}
 			catch (RegexParseException e)
@@ -518,7 +518,7 @@ namespace Jupiter.Controllers
 					foreach (ISearchOp op in searchOps)
 					{
 						CbObject o = build.Metadata;
-						if (!op.Matches(o, _logger))
+						if (!op.Matches(build.BuildId, o, _logger))
 						{
 							match = false;
 							break;
