@@ -211,7 +211,7 @@ EDrawMaterialAttributeTarget UTG_Expression_Material::GetRenderedAttributeId()
 	}
 	else
 	{
-		return EDrawMaterialAttributeTarget::Emissive;
+		return EDrawMaterialAttributeTarget::EmissiveColor;
 	}
 }
 

@@ -37,7 +37,7 @@ protected:
 	UMaterialInterface* CreateMaterialReference();
 	TObjectPtr<UMaterialInterface> ReferenceMaterial = nullptr;
 	virtual TObjectPtr<UMaterialInterface> GetMaterial() const { return ReferenceMaterial; }
-	virtual EDrawMaterialAttributeTarget GetRenderedAttributeId() { return EDrawMaterialAttributeTarget::Emissive; }
+	virtual EDrawMaterialAttributeTarget GetRenderedAttributeId() { return EDrawMaterialAttributeTarget::EmissiveColor; }
 
 private:
 	void SetMaterialFunctionInternal(UMaterialFunctionInterface* InMaterialFunction);

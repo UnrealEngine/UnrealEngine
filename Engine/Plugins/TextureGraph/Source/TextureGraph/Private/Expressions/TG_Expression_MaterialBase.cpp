@@ -23,7 +23,7 @@ EDrawMaterialAttributeTarget UTG_Expression_MaterialBase::ConvertEMaterialProper
 	switch (InMaterialProperty)
 	{
 		case MP_EmissiveColor:
-			return EDrawMaterialAttributeTarget::Emissive;
+			return EDrawMaterialAttributeTarget::EmissiveColor;
 		case MP_Opacity:
 			return EDrawMaterialAttributeTarget::Opacity;
 		case MP_OpacityMask:
@@ -114,11 +114,8 @@ void UTG_Expression_MaterialBase::GenerateMaterialAttributeOptions()
 				if (Attribute != EDrawMaterialAttributeTarget::Count)
 				{
 					AvailableMaterialAttributeIds.Add(Attribute);
-
-
+					// Use the attribute display name but NOT localized as the output pin names
 					FName AttributeName = FName(UEnum::GetDisplayValueAsText(Attribute).ToString());
-					AttributeName = FName(FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(EMaterialProperty(i), RefMaterial).ToString());
-
 					AvailableMaterialAttributeNames.Add(AttributeName);
 				}
 			}
