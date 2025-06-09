@@ -12,6 +12,9 @@ export type GetTestDataResponse = {
 	/// The commit id related to the job
 	commitId: {name: string, order: number};
 
+    /// The prefligth commit id if any
+    preflightCommitId: string;
+
 	/// The job id of this test data
 	jobId: string;
 

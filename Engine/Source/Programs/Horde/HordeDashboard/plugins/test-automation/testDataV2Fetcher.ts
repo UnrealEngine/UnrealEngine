@@ -190,7 +190,7 @@ export class TestDataV2 implements TestVersionFetcher {
         return result;
     }
 
-    private createSessionDetails(testData: TestData) {
+    private createSessionDetails(testData: TestData): TestSessionDetails {
         const testDetails = testData.data as TestSessionDetailsResponse;
         const start = new Date(testDetails.summary.dateTime);
         const result = new TestSessionDetails(testData.key, testDetails.summary.testName, start, testDetails.summary.timeElapseSec, testData.commitId.name, testData.commitId.order, testData.streamId, testData.jobId, testData.stepId);
@@ -207,6 +207,7 @@ export class TestDataV2 implements TestVersionFetcher {
                                 TestOutcome.Unspecified
                                 : testDetails.summary.phasesTotalCount > 0 ?
                                     TestOutcome.Success : TestOutcome.Skipped;
+        result.preflightCommitId = testData.preflightCommitId;
 
         // search for known metadata
         const metaFilter = new Map(Object.entries(testDetails.metadata).map(([key, value]) => [key, [value]]));

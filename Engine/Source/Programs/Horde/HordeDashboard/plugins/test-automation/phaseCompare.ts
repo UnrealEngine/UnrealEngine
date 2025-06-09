@@ -10,6 +10,7 @@ export const getJobParams = (fetchedSessionDetails: TestSessionDetails, handler:
             id: fetchedSessionDetails.jobId,
             streamId: fetchedSessionDetails.streamId,
             change: fetchedSessionDetails.commitOrder,
+            preflightChange: fetchedSessionDetails.preflightCommitId ? Number.parseInt(fetchedSessionDetails.preflightCommitId) || undefined : undefined
         },
         rangeCL: fetchedSessionDetails.session ?
             handler.getStatusStream(fetchedSessionDetails.streamId)?.getPreviousSession(fetchedSessionDetails.test!, fetchedSessionDetails.meta!, fetchedSessionDetails.session)?.commitOrder

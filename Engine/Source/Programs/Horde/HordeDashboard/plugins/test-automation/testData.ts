@@ -393,6 +393,7 @@ export class TestSessionDetails {
     test?: TestNameRef;
     meta?: MetadataRef;
     session?: TestSessionResult;
+    preflightCommitId?: string;
 
     private _start: Date;
     private _duration: number;
