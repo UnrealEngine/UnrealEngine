@@ -47,6 +47,11 @@ static const float Lstar_CIELUV = 100.0;
 // Hand-picked scale factor used to adjust LUV color delta range
 static const float kDistanceScaleFactor_CIELUV = 5.0 * DeltaE_JND / Lstar_CIELUV;
 
+float SafeRcp(float x)
+{
+    return x > 0.0 ? rcp(x) : 0.0;
+}
+
 // Convert color from XYZ to CIE 1976 L*, u*, v* color space.
 // We use the latter for its improved perceptual uniformity, as a way to measure chromaticity distance for keying.
 float3 CIE_XYZ_to_LUV(float3 XYZ)
@@ -107,7 +112,8 @@ float CalculateAlpha(float Edge0, float Edge1, float Distance)
 
 float3 AlphaKeyDespill(float3 Color, float AlphaMask)
 {
-	float Weight = AlphaMask * dot(Color.rgb, KeyColor) / dot(KeyColor, KeyColor);
+    float KeyColorRcp = SafeRcp(dot(KeyColor, KeyColor));
+    float Weight = AlphaMask * dot(Color.rgb, KeyColor) * KeyColorRcp;
 
 	return max(0.0f, Color.rgb - Weight * KeyColor.rgb);
 }

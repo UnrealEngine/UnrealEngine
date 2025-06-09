@@ -28,7 +28,7 @@ float3 Encode(float3 InColor, uint InEncoding)
     BRANCH
     if(InEncoding == ESourceEncoding_Gamma)
     {
-        return pow(InColor, 2.2);
+        return pow(InColor, 1.0 / 2.2);
     }
     else if(InEncoding == ESourceEncoding_sRGB)
     {

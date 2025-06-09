@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
-#include "/Engine/Private/TonemaCommon.ush"
+#include "/Engine/Private/TonemapCommon.ush"
 #include "/Engine/Private/ACES/ACESCommon.ush"
 
 static const float DefaultTemperature = 6500.0;
@@ -106,7 +106,7 @@ void MainPS(
     BRANCH
 	if( abs(WhiteTemp - DefaultTemperature) > Epsilon || abs(WhiteTint - DefaultTint) > Epsilon )
 	{
-		LinearColor = WhiteBalance(LinearColor, WhiteTemp, WhiteTint, bIsTemperatureWhiteBalance, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
+		LinearColor.rgb = WhiteBalance(LinearColor.rgb, WhiteTemp, WhiteTint, bIsTemperatureWhiteBalance, (float3x3) WorkingColorSpace.ToXYZ, (float3x3) WorkingColorSpace.FromXYZ);
 	}
 
     float4 ColorAP1 = mul(WorkingColorSpace.ToAP1, LinearColor);
