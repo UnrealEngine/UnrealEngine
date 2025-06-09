@@ -2318,6 +2318,7 @@ void FVersionedNiagaraEmitterData::OnPostCompile(const UNiagaraEmitter& InEmitte
 	RuntimeEstimation.AllocationEstimate = 0;
 	RuntimeEstimation.IsEstimationDirty = false;
 #if STATS
+	StatDatabase.Init();
 	StatDatabase.ClearStatCaptures();
 #endif
 }
