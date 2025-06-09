@@ -757,12 +757,15 @@ void LumenScene::AddCardCaptureDraws(
 			&& PrimitiveSceneInfo->Proxy->AffectsDynamicIndirectLighting()
 			&& WorldSpaceCardBox.Intersect(PrimitiveSceneInfo->Proxy->GetBounds().GetBox()))
 		{
+			FPrimitiveComponentId SourceLandscapeComponentId;
+
 			if (PrimitiveGroup.bHeightfield)
 			{
 				// Capture using the Nanite proxy if there is matching one
 				FPrimitiveSceneInfo const* const* Found = Scene->LandscapeToNaniteProxyMap.Find(PrimitiveSceneInfo->PrimitiveComponentId);
 				if (Found)
 				{
+					SourceLandscapeComponentId = PrimitiveSceneInfo->PrimitiveComponentId;
 					PrimitiveSceneInfo = *Found;
 				}
 			}
@@ -784,9 +787,23 @@ void LumenScene::AddCardCaptureDraws(
 					}
 				}
 
-				for (const FNaniteShadingBin& ShadingBin : PrimitiveSceneInfo->NaniteShadingBins[ENaniteMeshPass::LumenCardCapture])
+				if (PrimitiveGroup.bHeightfield)
 				{
-					CardPageRenderData.NaniteShadingBins.Add(ShadingBin);
+					// Nanite landscape mesh may be merged from multiple landscape components and each component becomes a material section.
+					// Here we find the source component material so we don't attempt to shade its cards using materials from other components.
+					const TConstArrayView<FPrimitiveComponentId> SourceComponentIds = PrimitiveSceneInfo->Proxy->GetSourceLandscapeComponentIds();
+					const TConstArrayView<FNaniteShadingBin> SourceComponentShadingBins = PrimitiveSceneInfo->NaniteShadingBins[ENaniteMeshPass::LumenCardCapture];
+					const int32 FoundIndex = SourceComponentIds.Find(SourceLandscapeComponentId);
+
+					check(SourceComponentIds.Num() == SourceComponentShadingBins.Num() && SourceLandscapeComponentId.IsValid() && FoundIndex >= 0);
+					CardPageRenderData.NaniteShadingBins.Add(SourceComponentShadingBins[FoundIndex]);
+				}
+				else
+				{
+					for (const FNaniteShadingBin& ShadingBin : PrimitiveSceneInfo->NaniteShadingBins[ENaniteMeshPass::LumenCardCapture])
+					{
+						CardPageRenderData.NaniteShadingBins.Add(ShadingBin);
+					}
 				}
 			}
 			else
