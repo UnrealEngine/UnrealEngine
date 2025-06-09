@@ -18,14 +18,14 @@ struct TTuple;
  **/
 struct FCrc
 {
-	/** lookup table with precalculated CRC values - slicing by 8 implementation */
+	/** Lookup table with precalculated CRC values - slicing by 8 implementation */
 	static CORE_API uint32 CRCTablesSB8[8][256];
 
-	/** initializes the CRC lookup table. Must be called before any of the
+	/** Initializes the CRC lookup table. Must be called before any of the
 		CRC functions are used. */
 	static CORE_API void Init();
 
-	/** generates CRC hash of the memory area */
+	/** Generates CRC hash of the memory area. Prefer Hash/xxhash.h for new code, CRCs are not very good and fairly slow. */
 	typedef uint32 (*MemCrc32Functor)( const void* Data, int32 Length, uint32 CRC );
 	static CORE_API MemCrc32Functor MemCrc32Func;
 	[[nodiscard]] static FORCEINLINE uint32 MemCrc32(const void* Data, int32 Length, uint32 CRC = 0)
@@ -33,14 +33,14 @@ struct FCrc
 		return MemCrc32Func(Data, Length, CRC);
 	}
 
-	/** generates CRC hash of the element */
+	/** Generates CRC hash of the element. Prefer Hash/xxhash.h for new code, CRCs are not very good and fairly slow. */
 	template <typename T>
 	[[nodiscard]] static uint32 TypeCrc32( const T& Data, uint32 CRC=0 )
 	{
 		return MemCrc32(&Data, sizeof(T), CRC);
 	}
 
-	/** String CRC. */
+	/** String CRC. Prefer Hash/Fnv.h for new code, CRCs are not very good and fairly slow. */
 	template <typename CharType>
 	[[nodiscard]] static uint32 StrCrc32(const CharType* Data, uint32 CRC = 0)
 	{
@@ -79,7 +79,7 @@ struct FCrc
 		}
 	}
 
-	/** String CRC. */
+	/** String CRC. Prefer Hash/Fnv.h for new code, CRCs are not very good and fairly slow. */
 	template <typename CharType>
 	[[nodiscard]] static uint32 StrCrc32Len(const CharType* Data, int32 Length, uint32 CRC = 0)
 	{

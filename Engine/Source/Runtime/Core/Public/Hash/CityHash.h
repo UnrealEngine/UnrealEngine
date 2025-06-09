@@ -72,18 +72,22 @@ struct Uint128_64
 };
 
 // Hash function for a byte array.
+// NOTE: provided for compatibility, newer code should prefer XXHash.
 CORE_API uint64 CityHash64(const char *buf, uint32 len);
 
 // Hash function for a byte array.  For convenience, a 64-bit seed is also
 // hashed into the result.
+// NOTE: provided for compatibility, newer code should prefer XXHash.
 CORE_API uint64 CityHash64WithSeed(const char *buf, uint32 len, uint64 seed);
 
 // Hash function for a byte array.  For convenience, two seeds are also
 // hashed into the result.
+// NOTE: provided for compatibility, newer code should prefer XXHash.
 CORE_API uint64 CityHash64WithSeeds(const char *buf, uint32 len,
 	uint64 seed0, uint64 seed1);
 
 // Hash function for a byte array.  Most useful in 32-bit binaries.
+// NOTE: provided for compatibility, newer code should prefer XXHash.
 CORE_API uint32 CityHash32(const char *buf, uint32 len);
 
 // Hash 128 input bits down to 64 bits of output.
