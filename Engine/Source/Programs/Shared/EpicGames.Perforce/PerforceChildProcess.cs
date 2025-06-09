@@ -15,7 +15,7 @@ namespace EpicGames.Perforce
 	/// <summary>
 	/// Wraps a call to a p4.exe child process, and allows reading data from it
 	/// </summary>
-	class PerforceChildProcess : IPerforceOutput, IDisposable
+	public class PerforceChildProcess : IPerforceOutput, IDisposable
 	{
 		/// <summary>
 		/// The process group
