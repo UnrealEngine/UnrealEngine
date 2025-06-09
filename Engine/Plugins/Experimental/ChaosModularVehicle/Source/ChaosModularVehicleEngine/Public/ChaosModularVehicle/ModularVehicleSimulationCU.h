@@ -37,7 +37,7 @@ namespace Chaos
 {
 	class FClusterUnionPhysicsProxy;
 	class FSingleParticlePhysicsProxy;
-	DECLARE_MULTICAST_DELEGATE_FiveParams(FModularVehicleSimulationCallback, float, FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
+	DECLARE_MULTICAST_DELEGATE_SixParams(FModularVehicleSimulationCallback, float, const FModularVehicleAsyncInput&, FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
 	
 }
 

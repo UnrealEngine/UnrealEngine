@@ -1706,6 +1706,12 @@ void UModularVehicleBaseComponent::BroadcastModuleRemovedEvent(const FName& SimT
 	}
 }
 
+void UModularVehicleBaseComponent::AddInput(FModuleInputSetup InputSetup)
+{
+	InputConfig.Add(InputSetup);
+}
+
+
 
 //-=====================================================
 // Networking Replication

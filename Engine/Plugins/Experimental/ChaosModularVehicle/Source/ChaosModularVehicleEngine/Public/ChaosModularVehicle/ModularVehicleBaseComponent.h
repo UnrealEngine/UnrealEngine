@@ -408,6 +408,8 @@ public:
 	UFUNCTION(reliable, server, WithValidation)
 	UE_API void ServerUpdateState(const FModuleInputContainer& InputsIn, bool KeepAwake);
 
+	UE_API void AddInput(FModuleInputSetup InputSetup);
+
 	UE_API void LogInputSetup();
 
 	UE_API int AddSimModule(Chaos::ISimulationModuleBase* NewModule, const FTransform& ComponentTransform, int ParentIndex, int TransformIndex);

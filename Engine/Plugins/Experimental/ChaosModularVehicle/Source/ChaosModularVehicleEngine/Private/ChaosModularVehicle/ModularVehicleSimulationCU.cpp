@@ -77,7 +77,10 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 	if (Proxy && SimModuleTree.IsValid())
 	{
 		int InitialNum = SimModuleTree->GetSimulationModuleTree().Num();
-
+		if (InitialNum == 0)
+		{
+			return;
+		}
 		//if (InWorld)
 		//{
 		//	WriteNetReport(InWorld->IsNetMode(NM_Client), FString::Printf(TEXT("X %s,  R %s,  V %s,  W %s")
@@ -124,13 +127,17 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 		SimInputData.StateInputs = &StateInterface;
 		SimInputData.bKeepVehicleAwake = InputData.PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake;
 
-		PerformAdditionalSimWork(InWorld, InputData, Proxy, SimInputData);
 
+		if(SimModuleTree->GetSimTreeProcessingOrder() != ESimTreeProcessingOrder::ManualOverride)
+		{
+			PerformAdditionalSimWork(InWorld, InputData, Proxy, SimInputData);
+		}
 		// run the dynamics simulation, engine, suspension, wheels, aerofoils etc.
 		SimModuleTree->Simulate(DeltaSeconds, SimInputData, Proxy, RootParticle);
+
 		if(SimModuleTree->GetSimTreeProcessingOrder() == ESimTreeProcessingOrder::ManualOverride)
 		{
-			VehicleSimulationCallback.Broadcast(DeltaSeconds, SimInputData, Proxy, RootParticle, SimModuleTree.Get());
+			VehicleSimulationCallback.Broadcast(DeltaSeconds, InputData, SimInputData, Proxy, RootParticle, SimModuleTree.Get());
 		}
 	}
 
