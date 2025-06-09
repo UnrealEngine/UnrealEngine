@@ -37,7 +37,9 @@ struct TLocation
 
 	inline friend uint32 GetTypeHash(const TLocation& CellLocation)
 	{
-		return uint32(CellLocation.Coord.X * 1150168907 + CellLocation.Coord.Y * 1235029793 + CellLocation.Coord.Z * 1282581571 + CellLocation.Level * 1264559321);
+		using UScalarType = std::make_unsigned_t<ScalarType>;
+
+		return uint32((UScalarType)CellLocation.Coord.X * 1150168907 + (UScalarType)CellLocation.Coord.Y * 1235029793 + (UScalarType)CellLocation.Coord.Z * 1282581571 + (UScalarType)CellLocation.Level * 1264559321);
 	}
 	
 	inline bool operator == (const TLocation& Other) const

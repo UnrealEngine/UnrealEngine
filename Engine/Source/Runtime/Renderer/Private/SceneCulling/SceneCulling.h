@@ -128,8 +128,10 @@ public:
 
 		FORCEINLINE uint32 GetHash() const
 		{
+			using UIntType = std::make_unsigned_t<FIntVector4::IntType>;
+
 			// TODO: Vectorize? Maybe convert to float vector & use dot product? Maybe not? (mul is easy, dot maybe not?)
-			return uint32(Data.X * 1150168907 + Data.Y * 1235029793 + Data.Z * 1282581571 + Data.W * 1264559321);
+			return uint32((UIntType)Data.X * 1150168907 + (UIntType)Data.Y * 1235029793 + (UIntType)Data.Z * 1282581571 + (UIntType)Data.W * 1264559321);
 		}
 
 		FIntVector4 Data;
