@@ -58,6 +58,11 @@ UText3DComponent::UText3DComponent()
 	LayoutExtension = CreateDefaultSubobject<UText3DLayoutExtensionBase, UText3DDefaultLayoutExtension>(TEXT("LayoutExtension"));
 	RenderingExtension = CreateDefaultSubobject<UText3DRenderingExtensionBase, UText3DDefaultRenderingExtension>(TEXT("RenderingExtension"));
 	CharacterExtension = CreateDefaultSubobject<UText3DCharacterExtensionBase, UText3DDefaultCharacterExtension>(TEXT("CharacterExtension"));
+
+	if (!IsTemplate())
+	{
+		TransformUpdated.AddUObject(this, &UText3DComponent::OnComponentTransformed);
+	}
 }
 
 void UText3DComponent::OnComponentCreated()
@@ -75,6 +80,8 @@ void UText3DComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 	{
 		TextRenderer->Destroy();
 	}
+
+	TransformUpdated.RemoveAll(this);
 }
 
 void UText3DComponent::PostLoad()
@@ -224,6 +231,31 @@ void UText3DComponent::UpdateStatistics()
 	}
 }
 
+void UText3DComponent::OnComponentTransformed(USceneComponent*, EUpdateTransformFlags, ETeleportType)
+{
+	static TMap<FObjectKey, bool> TextComponentScale;
+
+	/*
+	 * Find previous zero scaled status or initialize it to false
+	 * TransformUpdated gets broadcasted when component is registered first time so it will have the correct starting value (see UpdateComponentToWorld in UActorComponent::OnRegister)
+	 * Further calls affecting transform value, will have the proper zero scaled status
+	 */
+	bool& bZeroScaled = TextComponentScale.FindOrAdd(this, /** Default */false);
+	const bool bIsZeroScaled = FMath::IsNearlyZero(GetComponentScale().GetMin(), UE_KINDA_SMALL_NUMBER);
+
+	if (bIsZeroScaled)
+	{
+		bZeroScaled = true;
+	}
+
+	// Only update when scale was zero and is not anymore
+	if (bZeroScaled && !bIsZeroScaled)
+	{
+		RequestUpdate(EText3DRendererFlags::Layout);
+		bZeroScaled = false;
+	}
+}
+
 void UText3DComponent::OnRegister()
 {
 	Super::OnRegister();
@@ -232,8 +264,9 @@ void UText3DComponent::OnRegister()
 	{
 		TextRenderer->Create();
 	}
-	
-	RequestUpdate(EText3DRendererFlags::None);
+
+	constexpr bool bImmediate = true;
+	RequestUpdate(UpdateFlags, bImmediate);
 }
 
 void UText3DComponent::OnUnregister()
@@ -914,6 +947,11 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCa
 {
 	EnumAddFlags(UpdateFlags, InUpdateFlags);
 
+	if (UpdateFlags == EText3DRendererFlags::None)
+	{
+		return;
+	}
+
 	if (IsTemplate(RF_ClassDefaultObject))
 	{
 		return;
@@ -1049,7 +1087,8 @@ void UText3DComponent::OnTextRendererClassChanged()
 	if (IsRegistered())
 	{
 		TextRenderer->Create();
-		RequestUpdate(EText3DRendererFlags::All);
+		constexpr bool bImmediate = true;
+		RequestUpdate(EText3DRendererFlags::All, bImmediate);
 	}
 }
 

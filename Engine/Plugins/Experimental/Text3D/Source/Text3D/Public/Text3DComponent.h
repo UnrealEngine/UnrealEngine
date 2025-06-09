@@ -513,6 +513,8 @@ private:
 
 	void UpdateStatistics();
 
+	void OnComponentTransformed(USceneComponent*, EUpdateTransformFlags, ETeleportType);
+
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Use Material Extension instead")
 	UPROPERTY()

@@ -10,6 +10,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/MeshTransforms.h"
+#include "DynamicMeshes/AvaShape2DDynMeshBase.h"
 #include "Engine/StaticMesh.h"
 #include "Framework/AvaGizmoComponent.h"
 #include "GeometryScript/MeshAssetFunctions.h"
@@ -127,26 +128,22 @@ void UAvaShapeDynamicMeshBase::SetupMeshes()
 			// register other meshes
 			RegisterMeshes();
 
+			const bool bSetPrimaryMaterial = bUsePrimaryMaterialEverywhere;
+			const bool bIs2DShape = IsA<UAvaShape2DDynMeshBase>();
 			for (const int32& MeshIdx : GetMeshesIndexes())
 			{
 				FAvaShapeMeshData* MeshData = GetMeshData(MeshIdx);
 
-				if (MeshIdx != MESH_INDEX_PRIMARY)
-				{
-					MeshData->bUsesPrimaryMaterialParams = bUsePrimaryMaterialEverywhere;
-				}
-
 				// Enable translucency by default
-				MeshData->ParametricMaterial.SetTranslucency(EAvaShapeParametricMaterialTranslucency::Enabled);
-
-				OnMaterialTypeChanged(MeshIdx);
+				MeshData->ParametricMaterial.SetTranslucency(bIs2DShape ? EAvaShapeParametricMaterialTranslucency::Enabled : EAvaShapeParametricMaterialTranslucency::Auto);
+				OnMaterialChanged(MeshIdx);
 			}
+
+			bUsePrimaryMaterialEverywhere = bSetPrimaryMaterial;
 		}
-		else
-		{
-			// handle duplication and loading saved asset here
-			OnUsePrimaryMaterialEverywhereChanged();
-		}
+
+		// handle duplication and loading saved asset here
+		OnUsePrimaryMaterialEverywhereChanged();
 
 		// meshes setup done
 		OnRegisteredMeshes();
@@ -193,12 +190,13 @@ void UAvaShapeDynamicMeshBase::PostLoad()
 		return;
 	}
 
-	const UDynamicMeshComponent* ShapeComponent = GetShapeMeshComponent();
+	UDynamicMeshComponent* ShapeComponent = GetShapeMeshComponent();
 	if (!IsValid(ShapeComponent))
 	{
 		return;
 	}
 
+	const bool bSetPrimaryMaterial = bUsePrimaryMaterialEverywhere;
 	for (TPair<int32, FAvaShapeMeshData>& MeshData : MeshDatas)
 	{
 		if (MeshData.Value.MaterialType != EMaterialType::Parametric)
@@ -225,6 +223,9 @@ void UAvaShapeDynamicMeshBase::PostLoad()
 		// If the shape has no valid Material Designer Instance, create it from the parametric material struct and apply
 		SetMaterialDirect(MeshData.Key, MeshData.Value.ParametricMaterial.GetOrCreateMaterial(ShapeActor));
 	}
+
+	bUsePrimaryMaterialEverywhere = bSetPrimaryMaterial;
+	OnUsePrimaryMaterialEverywhereChanged();
 }
 
 void UAvaShapeDynamicMeshBase::OnComponentDestroyed(bool bDestroyingHierarchy)
@@ -546,12 +547,23 @@ void UAvaShapeDynamicMeshBase::OnUsePrimaryMaterialEverywhereChanged()
 
 void UAvaShapeDynamicMeshBase::OnMeshTransformChanged(USceneComponent* InComponent, EUpdateTransformFlags InTransformFlags, ETeleportType InTeleport)
 {
-	const bool bIsZeroScaled = InComponent->GetComponentScale().IsNearlyZero();
+	/*
+	 * TransformUpdated gets broadcasted when component is registered first time so it will have the correct starting value (see UpdateComponentToWorld in UActorComponent::OnRegister)
+	 * Further calls affecting transform value, will have the proper zero scaled status
+	 */
+	const bool bIsZeroScaled = FMath::IsNearlyZero(InComponent->GetComponentScale().GetMin(), UE_KINDA_SMALL_NUMBER);
+
+	if (bIsZeroScaled)
+	{
+		bZeroScaled = true;
+	}
+
+	// Only update when scale was zero and is not anymore
 	if (bZeroScaled && !bIsZeroScaled)
 	{
-		OnSizeChanged();
+		MarkAllMeshesDirty();
+		bZeroScaled = false;
 	}
-	bZeroScaled = bIsZeroScaled;
 }
 
 void UAvaShapeDynamicMeshBase::SetOverridePrimaryUVParams(int32 InMeshIndex, bool bInOverride)
@@ -1856,7 +1868,7 @@ void UAvaShapeDynamicMeshBase::SetShapeComponentMaterial(int32 InMaterialIndex, 
 
 void UAvaShapeDynamicMeshBase::ScaleVertices(const FVector& InScale)
 {
-	if (InScale.IsNearlyZero() || InScale.Equals(FVector::OneVector))
+	if (InScale.IsNearlyZero())
 	{
 		return;
 	}
@@ -2290,7 +2302,6 @@ void UAvaShapeDynamicMeshBase::InitializeDynamicMesh()
 		, /** Broadcast */false
 	);
 
-	bZeroScaled = MeshComponent->GetComponentScale().IsNearlyZero();
 	MeshComponent->TransformUpdated.AddUObject(this, &UAvaShapeDynamicMeshBase::OnMeshTransformChanged);
 }
 
