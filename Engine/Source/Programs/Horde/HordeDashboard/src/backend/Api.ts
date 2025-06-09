@@ -1585,6 +1585,8 @@ export interface GetJobStepRefResponse {
 	/**Outcome of the step, once complete. */
 	outcome?: JobStepOutcome;
 
+	jobStartTime: Date | string;
+
 	/**Time at which the step started. */
 	startTime: Date | string;
 
