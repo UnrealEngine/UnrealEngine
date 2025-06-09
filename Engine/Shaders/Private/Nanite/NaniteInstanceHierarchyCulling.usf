@@ -103,25 +103,6 @@ uint NumGroupIds;
 uint NumParentInfos;
 #endif
 
-
-/**
-* Fixed - added max(0.0f, ...) (clone of FBoxCull::DistanceConservative to limit the shader change reach for hot fixing purposes.
-*/
-void DistanceConservativeFixed(inout FBoxCull Cull, bool bDrawDistance, float MinDistanceSq, float MaxDistanceSq)
-{
-	BRANCH
-	if( Cull.bIsVisible )
-	{
-		FBoxCull::FDistanceCullSetup DistanceCullSetup = Cull.ViewDistanceInternal(Cull.bDistanceCull);
-
-		if ( Cull.bIsVisible && bDrawDistance && !Cull.bSkipDrawDistance )
-		{
-			const float InstanceDrawDist = length( DistanceCullSetup.CenterTranslatedWorld - Cull.NaniteView.CullingViewOriginTranslatedWorld);
-			Cull.bIsVisible = Square(InstanceDrawDist + DistanceCullSetup.Radius) >= MinDistanceSq && Square(max(0.0f, InstanceDrawDist - DistanceCullSetup.Radius)) <= MaxDistanceSq;
-		}
-	}
-}
-
 void ProcessChunk(uint ChunkId, uint ViewGroupId, uint InOccludedViewMask)
 {
 	FViewDrawGroup ViewDrawGroup = InViewDrawRanges[ViewGroupId];
@@ -196,8 +177,7 @@ void ProcessChunk(uint ChunkId, uint ViewGroupId, uint InOccludedViewMask)
 		}
 
 #if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
-		// TODO: Switch back to Cull.DistanceConservative & fix that
-		DistanceConservativeFixed(Cull, bHasDrawDistance, InstanceDrawDistanceMinMaxSquared.x, InstanceDrawDistanceMinMaxSquared.y);
+		Cull.DistanceConservative(bHasDrawDistance, InstanceDrawDistanceMinMaxSquared.x, InstanceDrawDistanceMinMaxSquared.y);
 		Cull.GlobalClipPlane();
 #endif
 		BRANCH

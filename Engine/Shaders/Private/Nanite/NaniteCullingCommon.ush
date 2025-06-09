@@ -306,7 +306,7 @@ struct FBoxCull
 			if ( bIsVisible && bDrawDistance && !bSkipDrawDistance )
 			{
 				const float InstanceDrawDist = length( DistanceCullSetup.CenterTranslatedWorld - NaniteView.CullingViewOriginTranslatedWorld);
-				bIsVisible = Square(InstanceDrawDist + DistanceCullSetup.Radius) >= MinDistanceSq && Square(InstanceDrawDist - DistanceCullSetup.Radius) <= MaxDistanceSq;
+				bIsVisible = Square(InstanceDrawDist + DistanceCullSetup.Radius) >= MinDistanceSq && Square(max(0.0f, InstanceDrawDist - DistanceCullSetup.Radius)) <= MaxDistanceSq;
 			}
 		}
 	}
