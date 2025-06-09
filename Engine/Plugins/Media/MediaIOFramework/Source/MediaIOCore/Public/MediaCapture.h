@@ -497,6 +497,9 @@ protected:
 	/** Should we call OnFrameCaptured_RenderingThread() with a RHI resource -or- readback the memory to CPU ram and call OnFrameCaptured_RenderingThread(). */
 	virtual bool ShouldCaptureRHIResource() const { return false; }
 
+	/** Allows capture implementaion to decide whether to discard a frame based on its base data. */ 
+	virtual bool ShouldCaptureThisFrame(const FCaptureBaseData& InBaseData) const { return true; }
+
 	/** Called at the beginning of the Capture_RenderThread call if output resource type is Texture */
 	virtual void BeforeFrameCaptured_RenderingThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, FTextureRHIRef InTexture) {}
 

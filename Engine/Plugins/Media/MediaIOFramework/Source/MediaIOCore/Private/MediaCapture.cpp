@@ -1005,7 +1005,7 @@ void UMediaCapture::WaitForPendingTasks()
 void UMediaCapture::ProcessCapture_GameThread()
 {
 	using namespace UE::MediaCaptureData;
-	
+
 	// Acquire a frame
 	TSharedPtr<FCaptureFrame> CapturingFrame;
 	if(GetState() != EMediaCaptureState::StopRequested)
@@ -1410,7 +1410,7 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 				Args.MediaCapture->CaptureRenderPipeline->InitializeResources_RenderThread(CapturingFrame, Args.GraphBuilder, Args.RDGResourceToCapture);
 			}
 
-			const bool bIsReadyToStartOutput = Args.MediaCapture->IsReadyToOutput();
+			bool bIsReadyToStartOutput = Args.MediaCapture->IsReadyToOutput();
 
 			if (!CapturingFrame->bPrerollFrame && !bIsReadyToStartOutput && !bLoggedOutputNotReady)
 			{
@@ -1420,35 +1420,48 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 
 			if (!CapturingFrame->bPrerollFrame && bIsReadyToStartOutput)
 			{
-				// Call the capture frame algo based on the specific type of resource we are using
-				if (DesiredOutputResourceType == EMediaCaptureResourceType::Texture)
+				UE_LOG(LogMediaIOCore, Verbose, TEXT("Capturing %s frame (%d)"), FApp::GetTimecode().Frames % 2 == 0 ? TEXT("Even") : TEXT("Odd"), FApp::GetTimecode().Frames);
+
+				if (Args.MediaCapture->ShouldCaptureThisFrame(CapturingFrame->CaptureBaseData))
 				{
-					if (ensure(CapturingFrame->IsTextureResource()))
+					// Call the capture frame algo based on the specific type of resource we are using
+					if (DesiredOutputResourceType == EMediaCaptureResourceType::Texture)
 					{
-						Args.MediaCapture->BeforeFrameCaptured_RenderingThread(CapturingFrame->CaptureBaseData, CapturingFrame->UserData, CapturingFrame->GetTextureResource());
+						if (ensure(CapturingFrame->IsTextureResource()))
+						{
+							Args.MediaCapture->BeforeFrameCaptured_RenderingThread(CapturingFrame->CaptureBaseData, CapturingFrame->UserData, CapturingFrame->GetTextureResource());
+						}
+						else
+						{
+							bBeforeCaptureSuccess = false;
+							UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. Capture frame was expected to use Texture resource but wasn't."), *Args.MediaCapture->MediaOutputName);
+						}
 					}
 					else
 					{
-						bBeforeCaptureSuccess = false;
-						UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. Capture frame was expected to use Texture resource but wasn't."), *Args.MediaCapture->MediaOutputName);
+						if (ensure(CapturingFrame->IsBufferResource()))
+						{
+							Args.MediaCapture->BeforeFrameCaptured_RenderingThread(CapturingFrame->CaptureBaseData, CapturingFrame->UserData, CapturingFrame->GetBufferResource());
+						}
+						else
+						{
+							bBeforeCaptureSuccess = false;
+							UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. Capture frame was expected to use Buffer resource but wasn't."), *Args.MediaCapture->MediaOutputName);
+						}
+					}
+
+					if (bBeforeCaptureSuccess)
+					{
+						bHasCaptureSuceeded = UE::MediaCaptureData::FMediaCaptureHelper::CaptureFrame(Args, CapturingFrame);
 					}
 				}
 				else
 				{
-					if (ensure(CapturingFrame->IsBufferResource()))
-					{
-						Args.MediaCapture->BeforeFrameCaptured_RenderingThread(CapturingFrame->CaptureBaseData, CapturingFrame->UserData, CapturingFrame->GetBufferResource());
-					}
-					else
-					{
-						bBeforeCaptureSuccess = false;
-						UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. Capture frame was expected to use Buffer resource but wasn't."), *Args.MediaCapture->MediaOutputName);
-					}
-				}
+					// Return the frame to the available pool if we're not gonna capture it.
+					bHasCaptureSuceeded = true;
+					FrameManager->MarkAvailable(*CapturingFrame);
 
-				if (bBeforeCaptureSuccess)
-				{
-					bHasCaptureSuceeded = UE::MediaCaptureData::FMediaCaptureHelper::CaptureFrame(Args, CapturingFrame);
+					UE_LOG(LogMediaIOCore, Verbose, TEXT("=============================================================== Skipping frame %d"), FApp::GetTimecode().Frames);
 				}
 			}
 			else
