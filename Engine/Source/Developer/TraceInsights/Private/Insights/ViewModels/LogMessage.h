@@ -33,6 +33,7 @@ public:
 
 	FText GetIndexAsText() const;
 	FText GetTimeAsText() const;
+	FText GetAbsoluteDateTime(double BaseDateTime) const;
 	FText GetVerbosityAsText() const;
 	FText GetCategoryAsText() const { return Category; }
 	FText GetMessageAsText() const { return Message; }

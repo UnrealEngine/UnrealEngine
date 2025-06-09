@@ -31,7 +31,8 @@ namespace UE::Insights
 namespace LogViewColumns
 {
 	static const FName IdColumnName(TEXT("Id"));
-	static const FName TimeColumnName(TEXT("Time"));
+	static const FName SessionTimeColumnName(TEXT("SessionTime"));
+	static const FName RealTimeColumnName(TEXT("RealTime"));
 	static const FName VerbosityColumnName(TEXT("Verbosity"));
 	static const FName CategoryColumnName(TEXT("Category"));
 	static const FName MessageColumnName(TEXT("Message"));
@@ -88,6 +89,8 @@ public:
 
 	TSharedPtr<TimingProfiler::STimingView> GetTimingView() const;
 
+	bool IsUsingRelativeTime() const { return bUseRelativeTime; }
+
 protected:
 	/** Generate a new list view row. */
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FLogMessage> InLogMessage, const TSharedRef<STableViewBase>& OwnerTable);
@@ -130,6 +133,10 @@ protected:
 
 	bool CanShowAllCategories() const;
 	void ShowAllCategories();
+	
+	bool CanToggleTimeFormat() const;
+	void ToggleTimeFormat();
+	FText GetTimeFormatColumnName() const;
 
 	void AppendFormatMessageDetailed(const FLogMessageRecord& Log, TStringBuilderBase<TCHAR>& InOutStringBuilder) const;
 	void AppendFormatMessageDelimitedHeader(TStringBuilderBase<TCHAR>& InOutStringBuilder, TCHAR Separator = TEXT('\t')) const;
@@ -214,6 +221,9 @@ protected:
 
 	/** List of trace log messages to show in list view. */
 	TArray<TSharedPtr<FLogMessage>> FilteredMessages;
+
+	/** Whether to use Session Relative or Real Time (Absolute) Timestamp for the Log "Time" Column. */
+	bool bUseRelativeTime;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

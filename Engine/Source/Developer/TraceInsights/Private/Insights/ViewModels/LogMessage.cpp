@@ -14,6 +14,8 @@
 // TraceInsights
 #include "Insights/Log.h"
 
+#define LOCTEXT_NAMESPACE "UE::Insights::SLogView"
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FLogMessageRecord
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -53,6 +55,26 @@ FText FLogMessageRecord::GetIndexAsText() const
 FText FLogMessageRecord::GetTimeAsText() const
 {
 	return FText::FromString(UE::Insights::FormatTimeHMS(Time, UE::Insights::FTimeValue::Microsecond));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText FLogMessageRecord::GetAbsoluteDateTime(double BaseDateTime) const
+{
+	if (BaseDateTime == 0)
+	{
+		return LOCTEXT("UnknownDateTime", "Unknown Date-Time");
+	}
+	
+	FDateTime DT = FDateTime::FromUnixTimestampDecimal(BaseDateTime + Time);
+	return FText::FromString(FString::Printf(TEXT("%04d.%02d.%02d-%02d.%02d.%02d:%03d"),
+		DT.GetYear(),
+		DT.GetMonth(),
+		DT.GetDay(),
+		DT.GetHour(),
+		DT.GetMinute(),
+		DT.GetSecond(),
+		DT.GetMillisecond()));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -170,3 +192,5 @@ TSharedPtr<FLogMessageRecord> FLogMessageCache::GetUncached(uint64 Index) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef LOCTEXT_NAMESPACE

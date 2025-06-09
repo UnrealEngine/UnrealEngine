@@ -300,6 +300,9 @@ public:
 
 		/** As AsSeconds(Cycles64) but absolute. */
 		UE_API double AsSecondsAbsolute(int64 DurationCycles64) const;
+
+		/** Returns the double timestamp in unix for when the trace started. */
+		UE_API double GetBaseDateTimestamp() const;
 	};
 
 	struct FOnEventContext

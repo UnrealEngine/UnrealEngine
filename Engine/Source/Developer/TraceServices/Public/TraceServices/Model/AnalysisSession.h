@@ -89,6 +89,14 @@ public:
 	 */
 	virtual void UpdateDurationSeconds(double Duration) = 0;
 
+	/**
+	 * Getter for the unix timestamp at the start of all analysis.
+	 * This function should be used as an offset for any relative (session) timestamps to calculate
+	 * real UTC timestamps.
+	 */
+	virtual double GetBaseDateTime() const = 0;
+	virtual void SetBaseDateTime(double InBaseDateTime) = 0;
+
 	virtual uint32 GetMetadataCount() const = 0;
 	virtual void EnumerateMetadata(TFunctionRef<void(const FTraceSessionMetadata& Metadata)> Callback) const = 0;
 	virtual void AddMetadata(FName InName, int64 InValue) = 0;

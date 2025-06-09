@@ -316,6 +316,7 @@ struct FTiming
 	uint64	TimestampHz = 0;
 	double	InvTimestampHz = 0.0;
 	uint64	EventTimestamp = 0;
+	double  BaseDateTimestamp = 0.0;
 };
 
 
@@ -355,6 +356,12 @@ double IAnalyzer::FEventTime::AsSecondsAbsolute(int64 DurationCycles64) const
 	return double(DurationCycles64) * Timing->InvTimestampHz;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+double IAnalyzer::FEventTime::GetBaseDateTimestamp() const
+{
+	const auto* Timing = (const FTiming*)this;
+	return Timing->BaseDateTimestamp;
+}
 
 
 // {{{1 dispatch ---------------------------------------------------------------
@@ -1964,10 +1971,12 @@ void FTraceAnalyzer::OnTiming(const FOnEventContext& Context)
 {
 	uint64 StartCycle = Context.EventData.GetValue<uint64>("StartCycle");
 	uint64 CycleFrequency = Context.EventData.GetValue<uint64>("CycleFrequency");
+	double StartDateTime = Context.EventData.GetValue<double>("StartDateTime");
 
 	State.Timing.BaseTimestamp = StartCycle;
 	State.Timing.TimestampHz = CycleFrequency;
 	State.Timing.InvTimestampHz = 1.0 / double(CycleFrequency);
+	State.Timing.BaseDateTimestamp = StartDateTime;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

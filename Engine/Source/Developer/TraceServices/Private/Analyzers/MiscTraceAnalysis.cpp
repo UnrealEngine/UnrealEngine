@@ -109,6 +109,12 @@ bool FMiscTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 	FAnalysisSessionEditScope _(Session);
 
 	const auto& EventData = Context.EventData;
+
+	if (Session.GetBaseDateTime() == 0.0)
+	{
+		Session.SetBaseDateTime(Context.EventTime.GetBaseDateTimestamp());
+	}
+
 	switch (RouteId)
 	{
 	case RouteId_BeginFrame:

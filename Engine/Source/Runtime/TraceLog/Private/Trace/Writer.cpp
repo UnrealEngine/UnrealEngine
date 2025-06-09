@@ -13,6 +13,7 @@
 #include "Trace/Trace.inl"
 #include "WriteBufferRedirect.h"
 
+#include <chrono>
 #include <limits.h>
 #include <stdlib.h>
 
@@ -78,6 +79,7 @@ UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, NewTrace, Important | NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, CycleFrequency)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint16, Endian)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint8, PointerSize)
+	UE_TRACE_MINIMAL_EVENT_FIELD(double, StartDateTime)
 UE_TRACE_MINIMAL_EVENT_END()
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -944,8 +946,11 @@ static void Writer_InternalInitializeImpl()
 		return;
 	}
 
+	double StartDateTime = std::chrono::duration_cast<std::chrono::duration<double>>
+	(std::chrono::system_clock::now().time_since_epoch()).count();
+	
 	GStartCycle = TimeGetTimestamp();
-
+	
 	Writer_InitializeSharedBuffers();
 	Writer_InitializePool();
 	Writer_InitializeControl();
@@ -956,7 +961,8 @@ static void Writer_InternalInitializeImpl()
 		<< NewTrace.StartCycle(GStartCycle)
 		<< NewTrace.CycleFrequency(TimeGetFrequency())
 		<< NewTrace.Endian(uint16(0x524d))
-		<< NewTrace.PointerSize(uint8(sizeof(void*)));
+		<< NewTrace.PointerSize(uint8(sizeof(void*)))
+		<< NewTrace.StartDateTime(StartDateTime);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

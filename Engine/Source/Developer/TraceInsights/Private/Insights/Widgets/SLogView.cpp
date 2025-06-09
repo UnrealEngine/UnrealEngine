@@ -88,6 +88,12 @@ public:
 			EUserInterfaceActionType::Button,
 			FInputChord());
 
+		UI_COMMAND(Command_ToggleTimeFormat,
+			"Toggle Time Format",
+			"Toggles between Relative and Real Time Formats.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
 		UI_COMMAND(Command_CopySelected,
 			"Copy",
 			"Copies the selected log (with all its properties) to clipboard.",
@@ -131,6 +137,7 @@ public:
 	TSharedPtr<FUICommandInfo> Command_HideSelectedCategory;
 	TSharedPtr<FUICommandInfo> Command_ShowOnlySelectedCategory;
 	TSharedPtr<FUICommandInfo> Command_ShowAllCategories;
+	TSharedPtr<FUICommandInfo> Command_ToggleTimeFormat;
 	TSharedPtr<FUICommandInfo> Command_CopySelected;
 	TSharedPtr<FUICommandInfo> Command_CopyMessage;
 	TSharedPtr<FUICommandInfo> Command_CopyRange;
@@ -189,7 +196,17 @@ public:
 					.Text(this, &SLogMessageRow::GetIndex)
 				];
 		}
-		else if (ColumnName == LogViewColumns::TimeColumnName)
+		else if (ColumnName == LogViewColumns::SessionTimeColumnName)
+		{
+			return SNew(SBox)
+				.Padding(FMargin(4.0, 0.0))
+				[
+					SNew(STextBlock)
+					.Text(this, &SLogMessageRow::GetTime)
+					.ColorAndOpacity(this, &SLogMessageRow::GetColorAndOpacity)
+				];
+		}
+		else if (ColumnName == LogViewColumns::RealTimeColumnName)
 		{
 			return SNew(SBox)
 				.Padding(FMargin(4.0, 0.0))
@@ -349,7 +366,8 @@ public:
 		if (ParentWidgetPin.IsValid() && LogMessagePin.IsValid())
 		{
 			FLogMessageRecord& CacheEntry = ParentWidgetPin->GetCache().Get(LogMessagePin->GetIndex());
-			return CacheEntry.GetTimeAsText();
+			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+			return ParentWidgetPin->IsUsingRelativeTime() ? CacheEntry.GetTimeAsText() : CacheEntry.GetAbsoluteDateTime(Session->GetBaseDateTime());
 		}
 		else
 		{
@@ -515,6 +533,7 @@ SLogView::SLogView()
 	, TotalNumMessages(0)
 	, TotalNumInserts(0)
 	, bIsDirty(false)
+	, bUseRelativeTime(true)
 {
 }
 
@@ -566,6 +585,8 @@ void SLogView::Reset()
 	Cache.Reset();
 
 	FilteredMessages.Reset();
+
+	bUseRelativeTime = true;
 
 	ListView->RebuildList();
 }
@@ -670,9 +691,9 @@ void SLogView::Construct(const FArguments& InArgs)
 						.ManualWidth(60.0f)
 						.DefaultLabel(LOCTEXT("IdColumn", "Index"))
 
-						+ SHeaderRow::Column(LogViewColumns::TimeColumnName)
-						.ManualWidth(94.0f)
-						.DefaultLabel(LOCTEXT("TimeColumn", "Time"))
+						+ SHeaderRow::Column(LogViewColumns::SessionTimeColumnName)
+						.ManualWidth(100.0f)
+						.DefaultLabel(GetTimeFormatColumnName())
 
 						+ SHeaderRow::Column(LogViewColumns::VerbosityColumnName)
 						.ManualWidth(80.0f)
@@ -727,6 +748,7 @@ void SLogView::InitCommandList()
 	CommandList->MapAction(FLogViewCommands::Get().Command_HideSelectedCategory, FExecuteAction::CreateSP(this, &SLogView::HideSelectedCategory), FCanExecuteAction::CreateSP(this, &SLogView::CanHideSelectedCategory));
 	CommandList->MapAction(FLogViewCommands::Get().Command_ShowOnlySelectedCategory, FExecuteAction::CreateSP(this, &SLogView::ShowOnlySelectedCategory), FCanExecuteAction::CreateSP(this, &SLogView::CanShowOnlySelectedCategory));
 	CommandList->MapAction(FLogViewCommands::Get().Command_ShowAllCategories, FExecuteAction::CreateSP(this, &SLogView::ShowAllCategories), FCanExecuteAction::CreateSP(this, &SLogView::CanShowAllCategories));
+	CommandList->MapAction(FLogViewCommands::Get().Command_ToggleTimeFormat, FExecuteAction::CreateSP(this, &SLogView::ToggleTimeFormat), FCanExecuteAction::CreateSP(this, &SLogView::CanToggleTimeFormat));
 	CommandList->MapAction(FLogViewCommands::Get().Command_CopySelected, FExecuteAction::CreateSP(this, &SLogView::CopySelected), FCanExecuteAction::CreateSP(this, &SLogView::CanCopySelected));
 	CommandList->MapAction(FLogViewCommands::Get().Command_CopyMessage, FExecuteAction::CreateSP(this, &SLogView::CopyMessage), FCanExecuteAction::CreateSP(this, &SLogView::CanCopyMessage));
 	CommandList->MapAction(FLogViewCommands::Get().Command_CopyRange, FExecuteAction::CreateSP(this, &SLogView::CopyRange), FCanExecuteAction::CreateSP(this, &SLogView::CanCopyRange));
@@ -1223,6 +1245,19 @@ TSharedPtr<SWidget> SLogView::ListView_GetContextMenu()
 			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Visible")
 		);
 
+		MenuBuilder.AddMenuEntry
+		(
+			FLogViewCommands::Get().Command_ToggleTimeFormat,
+			NAME_None,
+			bUseRelativeTime ?
+			LOCTEXT("SwitchToRealTime", "Switch to Real Time") :
+			LOCTEXT("SwitchToSessionTime", "Switch To Session Time"),
+			bUseRelativeTime ?
+			LOCTEXT("ToggleTimeFormatRealTime_Tooltip", "Changes the Time column to reflect real (UTC) timestamps.") :
+			LOCTEXT("ToggleTimeFormatSessionTime_Tooltip", "Changes the Time column to reflect session relative timestamps."),
+			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimersView")
+		);
+
 		MenuBuilder.AddSeparator();
 
 		MenuBuilder.AddMenuEntry
@@ -1646,6 +1681,35 @@ void SLogView::ShowAllCategories()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool SLogView::CanToggleTimeFormat() const
+{
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SLogView::ToggleTimeFormat()
+{
+	bUseRelativeTime = !bUseRelativeTime;
+	TSharedPtr<SHeaderRow> Row = ListView->GetHeaderRow();
+	
+	Row->RemoveColumn(Row->GetColumns()[1].ColumnId);
+	Row->InsertColumn(
+		SHeaderRow::Column(bUseRelativeTime ? LogViewColumns::SessionTimeColumnName : LogViewColumns::RealTimeColumnName)
+		.ManualWidth(bUseRelativeTime ? 100.0f : 155.0f)
+		.DefaultLabel(GetTimeFormatColumnName())
+		, 1);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SLogView::GetTimeFormatColumnName() const
+{
+	return bUseRelativeTime ? LOCTEXT("SessionTimeColumn", "Session Time") : LOCTEXT("RealTimeColumn", "Real Time");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FReply SLogView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	return CommandList->ProcessCommandBindings(InKeyEvent) == true ? FReply::Handled() : FReply::Unhandled();
@@ -1656,9 +1720,10 @@ FReply SLogView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEv
 void SLogView::AppendFormatMessageDetailed(const FLogMessageRecord& Log, TStringBuilderBase<TCHAR>& InOutStringBuilder) const
 {
 	using namespace UE::Insights;
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	InOutStringBuilder.Appendf(TEXT("Index=%d"), Log.GetIndex());
 	InOutStringBuilder.Append(TEXT("\nTime="));
-	InOutStringBuilder.Append(FormatTimeHMS(Log.GetTime(), FTimeValue::Microsecond));
+	InOutStringBuilder.Append(bUseRelativeTime ? FormatTimeHMS(Log.GetTime(), FTimeValue::Microsecond) : Log.GetAbsoluteDateTime(Session->GetBaseDateTime()).ToString());
 	InOutStringBuilder.Append(TEXT("\nVerbosity="));
 	InOutStringBuilder.Append(::ToString(Log.GetVerbosity()));
 	InOutStringBuilder.Append(TEXT("\nCategory="));
@@ -1693,9 +1758,10 @@ void SLogView::AppendFormatMessageDelimitedHeader(TStringBuilderBase<TCHAR>& InO
 
 void SLogView::AppendFormatMessageDelimited(const FLogMessageRecord& Log, TStringBuilderBase<TCHAR>& InOutStringBuilder, TCHAR Separator) const
 {
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	InOutStringBuilder.Appendf(TEXT("%d"), Log.GetIndex());
 	InOutStringBuilder.AppendChar(Separator);
-	InOutStringBuilder.Append(UE::Insights::FormatTimeHMS(Log.GetTime(), UE::Insights::FTimeValue::Microsecond));
+	InOutStringBuilder.Append(bUseRelativeTime ? FormatTimeHMS(Log.GetTime(), FTimeValue::Microsecond) : Log.GetAbsoluteDateTime(Session->GetBaseDateTime()).ToString());
 	InOutStringBuilder.AppendChar(Separator);
 	InOutStringBuilder.Append(::ToString(Log.GetVerbosity()));
 	InOutStringBuilder.AppendChar(Separator);
