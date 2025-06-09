@@ -30,6 +30,12 @@ struct FMeshComputeDispatchCommand
 	uint32 NumThreads;
 	uint32 NumCPUVertices;
 	FRWBuffer* TargetBuffer;
+
+#if WANTS_DRAW_MESH_EVENTS
+	FRayTracingGeometry* Geometry;	
+	uint32 MinVertexIndex;
+	bool bApplyWorldPositionOffset;
+#endif 
 };
 
 class FRayTracingDynamicGeometryUpdateManager

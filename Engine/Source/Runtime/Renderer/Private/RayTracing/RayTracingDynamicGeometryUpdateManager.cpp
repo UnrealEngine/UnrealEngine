@@ -10,6 +10,7 @@
 #include "PSOPrecacheMaterial.h"
 #include "PSOPrecacheValidation.h"
 #include "Rendering/RayTracingGeometryManager.h"
+#include "UnrealEngine.h"
 
 #if RHI_RAYTRACING
 
@@ -601,6 +602,12 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 					}
 				#endif
 
+#if WANTS_DRAW_MESH_EVENTS
+					DispatchCmd.Geometry = UpdateParams.Geometry;
+					DispatchCmd.MinVertexIndex = MinVertexIndex;
+					DispatchCmd.bApplyWorldPositionOffset = UpdateParams.bApplyWorldPositionOffset;
+#endif
+
 					GeometryBuildParams.DispatchCommands.Add(DispatchCmd);
 
 					break;
@@ -948,6 +955,16 @@ void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& R
 					// Reset binding state
 					ShaderBindingState = FShaderBindingState();
 				}
+
+#if WANTS_DRAW_MESH_EVENTS				
+				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, RayTracingDynamicGeometryDispatch, GShowMaterialDrawEvents != 0, 
+					TEXT("%s - NumVertices:%d MinVertexIndex:%d WPO:%d")
+					, Cmd.Geometry->Initializer.DebugName
+					, Cmd.NumCPUVertices
+					, Cmd.MinVertexIndex
+					, (Cmd.bApplyWorldPositionOffset ? 1 : 0)
+				);
+#endif
 
 				FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 
