@@ -119,7 +119,7 @@ public:
 	bool bLogDataDescriptions = false;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY()
+	UPROPERTY(Transient)
 	bool bBreakDebugger = false;
 #endif
 
