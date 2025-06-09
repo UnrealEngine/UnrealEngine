@@ -298,7 +298,6 @@ namespace UE::Net::Private
 		}
 
 		OutParams.bAllowParallelTasks = ReplicationSystemConfig.bAllowParallelTasks;
-		OutParams.bAllowTasksInForegroundThread  = ReplicationSystemConfig.bAllowTasksInForegroundThread;
 	}
 #endif // UE_WITH_IRIS
 

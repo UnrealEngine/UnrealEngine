@@ -93,7 +93,6 @@ public:
 			.MaxReplicationWriterObjectCount = Params.MaxReplicationWriterObjectCount,
 			.bUseRemoteObjectReferences = Params.bUseRemoteObjectReferences,
 			.bAllowParallelTasks = Params.bAllowParallelTasks,
-			.bAllowTasksInForegroundThread = Params.bAllowTasksInForegroundThread ,
 		}))
 	{
 		MetricNameTotalRootObjects = TEXT("TotalSubObjects");

@@ -39,7 +39,6 @@ struct FReplicationSystemInternalInitParams
 	uint32 MaxReplicationWriterObjectCount;
 	bool bUseRemoteObjectReferences;
 	bool bAllowParallelTasks;
-	bool bAllowTasksInForegroundThread;
 };
 
 class FReplicationSystemInternal
@@ -53,7 +52,6 @@ public:
 	, IrisObjectReferencePackageMap(nullptr)
 	, Id(Params.ReplicationSystemId)
 	, bAllowParallelTasks(Params.bAllowParallelTasks)
-	, bAllowTasksInForegroundThread(Params.bAllowTasksInForegroundThread)
 	{}
 
 	FReplicationProtocolManager& GetReplicationProtocolManager() { return ReplicationProtocolManager; }
@@ -140,8 +138,6 @@ public:
 
 	bool AreParallelTasksAllowed() const { return bAllowParallelTasks; }
 
-	bool ShouldAllowTasksInForegroundThread() const { return bAllowTasksInForegroundThread; }
-
 	/** Used by subsystems such as ObjectPoller to indicate when we're running tasks simultaneously and need to be thread-safe
 		Must be called in-order and exclusively. We currently do not support simultaneous parallel phases (e.g running Write tasks whilst Polling is running) */
 	void StartParallelPhase() 
@@ -204,9 +200,6 @@ public:
 
 	/** Is true whilst a phase is running parallel tasks. If bAllowParallelTasks is false, this can never be true. */
 	bool bIsInParallelPhase = false;
-
-	/** True means parallel tasks will run on Foreground, Background and Game threads. False means it will not run tasks on the ForegroundThread */
-	bool bAllowTasksInForegroundThread = true;
 };
 
 }

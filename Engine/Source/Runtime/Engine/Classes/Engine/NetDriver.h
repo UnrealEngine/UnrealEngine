@@ -683,10 +683,6 @@ struct FNetDriverReplicationSystemConfig
 	*/
 	UPROPERTY()
 	bool bAllowParallelTasks = false;	
-
-	/** When true, parallel tasks will run on Foreground, Background and Game threads. False means it will not run tasks on the ForegroundThread */
-	UPROPERTY()
-	bool bAllowTasksInForegroundThread = true;
 };
 
 //

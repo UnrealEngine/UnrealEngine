@@ -142,9 +142,6 @@ public:
 		*/
 		bool bAllowParallelTasks = false;
 
-		/** When true, parallel tasks will run on Foreground, Background and Game threads. False means it will not run tasks on the ForegroundThread*/
-		bool bAllowTasksInForegroundThread = true;
-
 		/** Delegate that receives every RPC executed locally. */
 		UE::Net::FForwardNetRPCCallDelegate ForwardNetRPCCallDelegate;
 

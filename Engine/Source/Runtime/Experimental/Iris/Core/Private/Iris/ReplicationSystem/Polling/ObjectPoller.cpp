@@ -22,6 +22,8 @@
 #include "Net/Core/Trace/NetDebugName.h"
 #include "HAL/IConsoleManager.h"
 
+#include "Tasks/Task.h"
+
 namespace UE::Net::Private
 {
 namespace CVars
@@ -76,7 +78,6 @@ namespace CVars
 		FObjectPoller* Poller = nullptr;
 		FReplicationPollTaskData& PollTaskData;
 		FReplicationSystemInternal* ReplicationSystemInternal = nullptr;
-		ENamedThreads::Type DesiredThreadType = ENamedThreads::Type::AnyNormalThreadNormalTask;
 
 	public:
 		
@@ -84,27 +85,15 @@ namespace CVars
 		FReplicationPollTask(
 			FObjectPoller* InPoller,
 			FReplicationPollTaskData& InPollTaskData,
-			FReplicationSystemInternal* InReplicationSystemInternal,
-			ENamedThreads::Type InDesiredThreadType
+			FReplicationSystemInternal* InReplicationSystemInternal
 		)
 			: Poller(InPoller)
 			, PollTaskData(InPollTaskData)
 			, ReplicationSystemInternal(InReplicationSystemInternal)
-			, DesiredThreadType(InDesiredThreadType)
 		{
 		}
 
-		ENamedThreads::Type GetDesiredThread() const
-		{
-			return DesiredThreadType;
-		}
-
-		ESubsequentsMode::Type GetSubsequentsMode() const
-		{
-			return ESubsequentsMode::FireAndForget;
-		}
-
-		void DoTask(const ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) const
+		void DoTask() const
 		{
 			check(ReplicationSystemInternal->GetIsInParallelPhase());
 
@@ -154,11 +143,6 @@ namespace CVars
 			}
 
 			PollTaskData.NetTypeStats->ReleaseChildNetStatsContext(ChildNetStatsContext);
-		}
-
-		TStatId GetStatId() const
-		{
-			RETURN_QUICK_DECLARE_CYCLE_STAT(ReplicationPollTask, STATGROUP_ThreadPoolAsyncTasks);
 		}
 	};
 
@@ -231,7 +215,7 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 	{
 		ReplicationSystemInternal->StartParallelPhase();
 
-		FGraphEventArray TasksToComplete;
+		TArray<UE::Tasks::TTask<void>> TasksToComplete;
 		TArray<FReplicationPollTaskData> TaskData;
 		TaskData.Init(FReplicationPollTaskData(ObjectsConsideredForPolling), NumPollingTasks);
 
@@ -245,17 +229,21 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 			Data.CurrentTaskIndex = CurrentTaskIndex;
 			Data.BitsPerChunk = BitsPerChunk;
 			Data.ChunkStride = NumPollingTasks * BitsPerChunk;//How many bits should the task skip to get to the next Chunk it owns?
-			
+
 			{
 				IRIS_PROFILER_SCOPE(UObjectPoller_DispatchTask); 
-				ENamedThreads::Type ThreadType = ReplicationSystemInternal->ShouldAllowTasksInForegroundThread() ? ENamedThreads::AnyNormalThreadNormalTask : ENamedThreads::AnyBackgroundThreadNormalTask;
-				FGraphEventRef TaskRef = TGraphTask<FReplicationPollTask>::CreateTask().ConstructAndDispatchWhenReady(this, Data, ReplicationSystemInternal, ThreadType);
-				TasksToComplete.Add(TaskRef);
+				
+				TasksToComplete.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &Data]()
+					{
+						FReplicationPollTask NewTask = FReplicationPollTask(this, Data, ReplicationSystemInternal);
+						NewTask.DoTask();
+					}
+				));
 			}
-			
 		}
 	
-		FTaskGraphInterface::Get().WaitUntilTasksComplete(TasksToComplete);
+		//This can also run some of the task list on the current thread (GameThread), but only ones from TaskToComplete
+		UE::Tasks::Wait(TasksToComplete);
 
 		ReplicationSystemInternal->StopParallelPhase();
 	
