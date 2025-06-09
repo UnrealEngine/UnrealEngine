@@ -418,6 +418,15 @@ namespace BlackmagicDesign
 			return false;
 		}
 
+		bool FDevice::ShouldCaptureThisFrame(const FChannelInfo& InChannelInfo, ::FTimecode Timecode, uint32 FrameNumber)
+		{
+			if (FOutputChannel* FoundChannel = FindChannel(InChannelInfo))
+			{
+				return FoundChannel->ShouldCaptureThisFrame(Timecode, FrameNumber);
+			}
+			return false;
+		}
+
 		bool FDevice::SendVideoFrameData(const FChannelInfo& InChannelInfo, FFrameDescriptor_GPUDMA& InFrame)
 		{
 			// SendVideoFrameData and FUnregisterOutputCommand can't happen at the same time.

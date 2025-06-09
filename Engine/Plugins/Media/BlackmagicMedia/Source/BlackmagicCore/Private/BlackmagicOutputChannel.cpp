@@ -5,9 +5,12 @@
 #include "Common.h"
 
 #include "BlackmagicHelper.h"
+#include "MediaIOCoreEncodeTime.h"
+#include "SSE2MemCpy.h"
+
 #include <iostream>
 #include <fstream>
-#include "SSE2MemCpy.h"
+
 
 #if PLATFORM_WINDOWS
 #include "GPUTextureTransfer.h"
@@ -103,6 +106,31 @@ namespace BlackmagicDesign
 				return 0;
 			}
 			return RefCount;
+		}
+
+		void EncodeTimecodeInTexel(BMDPixelFormat PixelFormat, BlackmagicDesign::FTimecode Timecode, void* Buffer, int32 Width, int32 Height)
+		{
+			switch (PixelFormat)
+			{
+			case bmdFormat8BitYUV:
+			{
+				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::CharUYVY, Buffer, Width * 4, Width * 2, Height);
+				EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
+				break;
+			}
+			case bmdFormat8BitBGRA:
+			{
+				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::CharBGRA, Buffer, Width * 4, Width, Height);
+				EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
+				break;
+			}
+			case bmdFormat10BitYUV:
+			{
+				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::YUVv210, Buffer, Width * 16, Width * 6, Height);
+				EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
+				break;
+			}
+			}
 		}
 
 		/* Frame implementation
@@ -599,6 +627,38 @@ namespace BlackmagicDesign
 			if (bOutputTimecode)
 			{
 				EmbedTimecodeInFrame(InFrame);
+			}
+
+			void* DestinationBuffer;
+			InFrame->BlackmagicFrame->GetBytes(&DestinationBuffer);
+
+			const int32_t VideoHeight = ChannelOptions.FormatInfo.Height;
+			const uint32_t Stride = InFrame->BlackmagicFrame->GetRowBytes();
+			const uint32_t VideoWidth = ChannelOptions.PixelFormat == EPixelFormat::pf_8Bits ? Stride / 4 : Stride / 16;
+			
+			if (ChannelOptions.FormatInfo.FieldDominance == EFieldDominance::Progressive)
+			{
+				if (ChannelOptions.bEncodeTimecodeInTexel)
+				{
+					EncodeTimecodeInTexel(PixelFormat, InFrame->Timecode, DestinationBuffer, VideoWidth, VideoHeight);
+				}
+			}
+			else
+			{
+				if (ChannelOptions.bEncodeTimecodeInTexel)
+				{
+					EncodeTimecodeInTexel(PixelFormat, InFrame->Timecode, DestinationBuffer, VideoWidth, VideoHeight);
+					EncodeTimecodeInTexel(PixelFormat, InFrame->Timecode, (void*)((uint8*)DestinationBuffer + 200 * 4), VideoWidth, VideoHeight);
+				}
+
+				if (InFrame->Timecode.Frames % 2 == 0)
+				{
+					UE_LOG(LogBlackmagicCore, VeryVerbose, TEXT("Scheduled frame starting with even timecode. (%d)"), InFrame->Timecode.Frames);
+				}
+				else
+				{
+					UE_LOG(LogBlackmagicCore, VeryVerbose, TEXT("Scheduled frame starting with odd timecode. (%d)"), InFrame->Timecode.Frames);
+				}
 			}
 
 			const BMDTimeValue Duration = ChannelOptions.FormatInfo.FrameRateDenominator;
@@ -1381,6 +1441,45 @@ namespace BlackmagicDesign
 #endif // PLATFORM_WINDOWS
 		}
 
+		bool FOutputChannel::ShouldCaptureThisFrame(::FTimecode Timecode, uint32 FrameNumber)
+		{
+			// In interlace, don't capture for an odd frame if we don't find an even frame for it.
+			if (ChannelOptions.IsInterlaced() && Timecode.Frames % 2 != 0 && ChannelOptions.bOutputInterlaceOnEvenFrames)
+			{
+				// Odd frame should always have a matching frame.
+				// Find a frame where the even frame is filled but not the odd frame and have the same timecode (only in interlaced)
+				for (FOutputFrame* Frame : FrameReadyToWrite)
+				{
+					if (Frame->FrameIdentifier != FOutputFrame::InvalidFrameIdentifier && Frame->FrameIdentifierF2 == FOutputFrame::InvalidFrameIdentifier)
+					{
+						if (Frame->FrameIdentifier + 1 == FrameNumber)
+						{
+							return true;
+						}
+					}
+				}
+
+				if (!FrameReadyToWrite.size())
+				{
+					UE_LOG(LogBlackmagicCore, Verbose, TEXT("Skipping output because no writable frame is available."));
+				}
+				else
+				{
+					for (FOutputFrame* Frame : FrameReadyToWrite)
+					{
+						UE_LOG(LogBlackmagicCore, VeryVerbose, TEXT("\t F1: %d, F2: %d"), Frame->FrameIdentifier, Frame->FrameIdentifierF2);
+					}
+				}
+
+				// Dont interlace starting with an odd frame.
+				return false;
+			}
+			else
+			{
+				return true;
+			}
+		}
+
 
 		bool FOutputChannel::SetAudioFrameData(const FAudioSamplesDescriptor& InSamples)
 		{
@@ -1486,6 +1585,7 @@ namespace BlackmagicDesign
 				else
 				{
 					Frame->FrameIdentifierF2 = InFrame.FrameIdentifier;
+					Frame->Timecode2 = InFrame.Timecode;
 				}
 
 				return Frame;
@@ -1533,17 +1633,22 @@ namespace BlackmagicDesign
 			// Find a new empty frames
 			if (!ChannelOptions.bOutputInterlacedFieldsTimecodeNeedToMatch)
 			{
-				if (!InFrame.bEvenFrame)
-				{
-					// If the incoming frame is interlaced and we didn't find the correspondent even field
-					// do not create a new field. Drop it.
-					++LostFrameCounter;
-					if (ChannelOptions.bLogDropFrames)
+				// We don't use this path when using bOutputInterlaceOnEvenFrames, since frames that land on an odd 
+				// frame counter in the render thread may actually be even timecode frames.
+				if (!ChannelOptions.bOutputInterlaceOnEvenFrames)
+				{ 
+					if (!InFrame.bEvenFrame)
 					{
-						UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not find frame. id %d, total flight %d, available %d"), InFrame.FrameIdentifier, InFlightFrames.load(), FrameReadyToWrite.size());
-					}
+						// If the incoming frame is interlaced and we didn't find the correspondent even field
+						// do not create a new field. Drop it.
+						++LostFrameCounter;
+						if (ChannelOptions.bLogDropFrames)
+						{
+							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not find frame. id %d, total flight %d, available %d"), InFrame.FrameIdentifier, InFlightFrames.load(), FrameReadyToWrite.size());
+						}
 
-					return nullptr;
+						return nullptr;
+					}
 				}
 			}
 

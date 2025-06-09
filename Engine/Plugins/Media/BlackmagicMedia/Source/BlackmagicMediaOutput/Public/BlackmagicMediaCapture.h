@@ -60,7 +60,7 @@ protected:
 	virtual bool SupportsAnyThreadCapture() const override;
 	virtual const FMatrix& GetRGBToYUVConversionMatrix() const override;
 	virtual void WaitForGPU(FRHITexture* InRHITexture) override;
-
+	virtual bool ShouldCaptureThisFrame(const FCaptureBaseData& InBaseData) const override;
 
 private:
 	struct FBlackmagicOutputCallback;
@@ -81,7 +81,6 @@ private:
 
 	/** Option from MediaOutput */
 	bool bWaitForSyncEvent;
-	bool bEncodeTimecodeInTexel;
 	bool bLogDropFrame;
 	
 	/** MediaOutput cached value */

@@ -139,6 +139,11 @@ namespace BlackmagicMediaCaptureHelpers
 			return BlackmagicDesign::SendAudioSamples(ChannelInfo, InAudioDescriptor);
 		}
 
+		bool ShouldCaptureThisFrame(FTimecode Timecode, uint32 FrameNumber) const
+		{
+			return BlackmagicDesign::ShouldCaptureThisFrame(ChannelInfo, Timecode, FrameNumber);
+		}
+
 	private:
 
 		virtual void AddRef() override
@@ -303,34 +308,6 @@ namespace BlackmagicMediaCaptureHelpers
 			return BlackmagicDesign::EAudioBitDepth::Signed_32Bits;
 		}
 	}
-
-	void EncodeTimecodeInTexel(EBlackmagicMediaOutputPixelFormat BlackmagicMediaOutputPixelFormat, EMediaCaptureConversionOperation ConversionOperation, BlackmagicDesign::FTimecode Timecode, void* Buffer, int32 Width, int32 Height)
-	{
-		switch (BlackmagicMediaOutputPixelFormat)
-		{
-			case EBlackmagicMediaOutputPixelFormat::PF_8BIT_YUV:
-			{
-				if (ConversionOperation == EMediaCaptureConversionOperation::RGBA8_TO_YUV_8BIT)
-				{
-					FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::CharUYVY, Buffer, Width * 4, Width * 2, Height);
-					EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
-					break;
-				}
-				else
-				{
-					FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::CharBGRA, Buffer, Width * 4, Width, Height);
-					EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
-					break;
-				}
-			}
-			case EBlackmagicMediaOutputPixelFormat::PF_10BIT_YUV:
-			{
-				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::YUVv210, Buffer, Width * 16, Width * 6, Height);
-				EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
-				break;
-			}
-		}
-	}
 }
 
 /* namespace BlackmagicMediaCaptureDevice
@@ -379,7 +356,6 @@ namespace BlackmagicMediaCaptureAnalytics
 //*****************************************************************************/
 UBlackmagicMediaCapture::UBlackmagicMediaCapture()
 	: bWaitForSyncEvent(false)
-	, bEncodeTimecodeInTexel(false)
 	, bLogDropFrame(false)
 	, BlackmagicMediaOutputPixelFormat(EBlackmagicMediaOutputPixelFormat::PF_8BIT_YUV)
 	, bSavedIgnoreTextureAlpha(false)
@@ -545,11 +521,6 @@ void UBlackmagicMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBa
 	{
 		BlackmagicDesign::FTimecode Timecode = BlackmagicMediaCaptureDevice::ConvertToBlackmagicTimecode(InBaseData.SourceFrameTimecode, InBaseData.SourceFrameTimecodeFramerate.AsDecimal(), FrameRate.AsDecimal());
 
-		if (bEncodeTimecodeInTexel)
-		{
-			BlackmagicMediaCaptureHelpers::EncodeTimecodeInTexel(BlackmagicMediaOutputPixelFormat, GetConversionOperation(), Timecode, InResourceData.Buffer, InResourceData.Width, InResourceData.Height);
-		}
-
 		BlackmagicDesign::FFrameDescriptor Frame;
 		Frame.VideoBuffer = reinterpret_cast<uint8_t*>(InResourceData.Buffer);
 		Frame.VideoWidth = InResourceData.Width;
@@ -643,6 +614,16 @@ void UBlackmagicMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 	}
 }
 
+bool UBlackmagicMediaCapture::ShouldCaptureThisFrame(const FCaptureBaseData& InBaseData) const
+{
+	if (EventCallback)
+	{
+		return EventCallback->ShouldCaptureThisFrame(InBaseData.SourceFrameTimecode, InBaseData.SourceFrameNumber);
+	}
+
+	return false;
+}
+
 bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagicMediaOutput)
 {
 	check(InBlackmagicMediaOutput);
@@ -656,7 +637,6 @@ bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagi
 
 	// Init general settings
 	bWaitForSyncEvent = InBlackmagicMediaOutput->bWaitForSyncEvent;
-	bEncodeTimecodeInTexel = InBlackmagicMediaOutput->bEncodeTimecodeInTexel;
 	bLogDropFrame = InBlackmagicMediaOutput->bLogDropFrame;
 	FrameRate = InBlackmagicMediaOutput->GetRequestedFrameRate();
 
@@ -693,10 +673,12 @@ bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagi
 	ChannelOptions.bOutputVideo = true;
 	ChannelOptions.bOutputInterlacedFieldsTimecodeNeedToMatch = InBlackmagicMediaOutput->bInterlacedFieldsTimecodeNeedToMatch && InBlackmagicMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.Standard == EMediaIOStandardType::Interlaced && InBlackmagicMediaOutput->TimecodeFormat != EMediaIOTimecodeFormat::None;
 	ChannelOptions.bOutputInterlaceAsProgressive = InBlackmagicMediaOutput->bOutputInterlaceAsProgressive;
+	ChannelOptions.bOutputInterlaceOnEvenFrames = InBlackmagicMediaOutput->bOutputInterlaceOnEvenFrames;
 	ChannelOptions.bLogDropFrames = bLogDropFrame;
 	ChannelOptions.bUseGPUDMA = ShouldCaptureRHIResource();
 	ChannelOptions.bScheduleInDifferentThread = InBlackmagicMediaOutput->bUseMultithreadedScheduling;
 	ChannelOptions.HDRMetadata = BlackmagicMediaCaptureHelpers::MakeBlackmagicHDRMetadata(InBlackmagicMediaOutput->HDROptions);
+	ChannelOptions.bEncodeTimecodeInTexel = InBlackmagicMediaOutput->bEncodeTimecodeInTexel;
 
 	AudioBitDepth = InBlackmagicMediaOutput->AudioBitDepth;
 	bOutputAudio = InBlackmagicMediaOutput->bOutputAudio;

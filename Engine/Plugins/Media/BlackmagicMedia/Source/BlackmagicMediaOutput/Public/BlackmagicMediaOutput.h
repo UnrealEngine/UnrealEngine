@@ -109,6 +109,13 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Output")
 	bool bOutputInterlaceAsProgressive = false;
+
+	/**
+	 * Whether to only schedule interlace frames if we land on an even timecode. Useful when you have an interlace input
+	 * and want to ensure that we interlace the original frames. (Experimental)
+	 */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Output")
+	bool bOutputInterlaceOnEvenFrames = false;
 	
 	/**
 	 * HDR Metadata of the video signal.

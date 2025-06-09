@@ -204,6 +204,10 @@ namespace BlackmagicDesign
 
 			bool SetVideoFrameData(const FFrameDescriptor& InFrame);
 			bool SetVideoFrameData(FFrameDescriptor_GPUDMA& InFrame);
+
+			// Return whether to capture or discard a frame based on its timecode and frame number.
+			bool ShouldCaptureThisFrame(::FTimecode Timecode, uint32 FrameNumber);
+
 			bool SetAudioFrameData(const FAudioSamplesDescriptor& InSamples);
 
 			void OnScheduledFrameCompleted(IDeckLinkVideoFrame* InCompletedFrame, BMDOutputFrameCompletionResult InResult);
@@ -313,6 +317,7 @@ namespace BlackmagicDesign
 				uint32_t NumAudioSamples;
 
 				FTimecode Timecode;
+				FTimecode Timecode2;
 
 				uint32_t CopiedVideoBufferSize;
 				uint32_t CopiedAudioBufferSize;

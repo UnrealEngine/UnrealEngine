@@ -111,9 +111,11 @@ namespace BlackmagicDesign
 		, bOutputAudio(false)
 		, bOutputInterlacedFieldsTimecodeNeedToMatch(false)
 		, bOutputInterlaceAsProgressive(false)
+		, bOutputInterlaceOnEvenFrames(false)
 		, bLogDropFrames(false)
 		, bUseGPUDMA(false)
 		, bScheduleInDifferentThread(false)
+		, bEncodeTimecodeInTexel(false)
 	{
 	}
 
@@ -292,6 +294,10 @@ namespace BlackmagicDesign
 #endif
 	}
 
+	bool ShouldCaptureThisFrame(const FChannelInfo& InChannelInfo, ::FTimecode Timecode, uint32 FrameNumber)
+	{
+		return Private::FDevice::GetDevice()->ShouldCaptureThisFrame(InChannelInfo, Timecode, FrameNumber);
+	}
 
 	bool SendAudioSamples(const FChannelInfo& InChannelInfo, const FAudioSamplesDescriptor& InSamples)
 	{

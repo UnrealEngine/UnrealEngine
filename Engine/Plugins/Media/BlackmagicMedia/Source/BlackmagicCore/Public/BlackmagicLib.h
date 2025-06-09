@@ -243,6 +243,11 @@ namespace BlackmagicDesign
 	{
 		FOutputChannelOptions();
 
+		bool IsInterlaced() const
+		{
+			return FormatInfo.FieldDominance == EFieldDominance::Interlaced;
+		}
+
 		FFormatInfo FormatInfo;
 		int32_t CallbackPriority;
 		EPixelFormat PixelFormat;
@@ -264,9 +269,11 @@ namespace BlackmagicDesign
 		bool bOutputAudio;
 		bool bOutputInterlacedFieldsTimecodeNeedToMatch;
 		bool bOutputInterlaceAsProgressive;
+		bool bOutputInterlaceOnEvenFrames;
 		bool bLogDropFrames;
 		bool bUseGPUDMA;
 		bool bScheduleInDifferentThread;
+		bool bEncodeTimecodeInTexel;
 	};
 
 	/* IInputEventCallback definition
@@ -490,5 +497,7 @@ namespace BlackmagicDesign
 	BLACKMAGICCORE_API void UnregisterOutputChannel(const FChannelInfo& InChannelInfo, FUniqueIdentifier InIdentifier, bool bCallCompleted);
 	BLACKMAGICCORE_API bool SendVideoFrameData(const FChannelInfo& InChannelInfo, const FFrameDescriptor& InFrame);
 	BLACKMAGICCORE_API bool SendVideoFrameData(const FChannelInfo& InChannelInfo, FFrameDescriptor_GPUDMA& InFrame);
+	// Return whether to capture or discard a frame based on its timecode and frame number.
+	BLACKMAGICCORE_API bool ShouldCaptureThisFrame(const FChannelInfo& InChannelInfo, ::FTimecode Timecode, uint32 FrameNumber);
 	BLACKMAGICCORE_API bool SendAudioSamples(const FChannelInfo& InChannelInfo, const FAudioSamplesDescriptor& InSamples);
 };

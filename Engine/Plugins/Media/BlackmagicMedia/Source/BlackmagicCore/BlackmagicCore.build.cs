@@ -10,6 +10,7 @@ public class BlackmagicCore : ModuleRules
 			new string[]
 			{
 				"BlackmagicSDK",
+				"MediaIOCore",
 				"GPUTextureTransfer"
 			});
 			
