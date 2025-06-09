@@ -23,7 +23,6 @@
 #include "HAL/MallocDoubleFreeFinder.h"
 #include "HAL/MallocFrameProfiler.h"
 #include "HAL/MallocStomp2.h"
-#include "Memory/LinearAllocator.h"
 
 #if MALLOC_GT_HOOKS
 
@@ -670,21 +669,6 @@ void* FUseSystemMallocForNew::operator new[](size_t Size)
 void FUseSystemMallocForNew::operator delete[](void* Ptr)
 {
 	FMemory::SystemFree(Ptr);
-}
-
-void* FMemory::MallocPersistentAuxiliary(SIZE_T InSize, uint32 InAlignment)
-{
-	return GetPersistentLinearAllocator().Allocate(InSize, InAlignment);
-}
-
-bool FMemory::IsPersistentAuxiliaryActive()
-{
-	return GPersistentLinearAllocatorExtends.Size != 0;
-}
-
-SIZE_T FMemory::GetUsedPersistentAuxiliary()
-{
-	return GetPersistentLinearAllocator().GetAllocatedMemorySize();
 }
 
 
