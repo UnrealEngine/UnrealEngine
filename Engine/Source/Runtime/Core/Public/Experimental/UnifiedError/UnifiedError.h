@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/AnsiString.h"
 #include "Containers/Utf8String.h"
 #include "Containers/StringView.h"
 #include "Internationalization/Internationalization.h"
@@ -679,14 +680,21 @@ namespace UE::UnifiedError
 		///  See also: FError::GetErrorDetails
 		/// </summary>
 		/// <returns></returns>
-		virtual FAnsiString GetErrorCodeString(const FError& Error) const override;
+		virtual FAnsiString GetErrorCodeString(const FError& Error) const override
+		{
+			return FAnsiString(ErrorName);
+		}
+
 
 		/// <summary>
 		/// GetModuleIdString; accessor for ModuleName.
 		///  Can be called directly on FStaticErrorDetails object
 		///  See also: FError::GetErrorDetails
 		/// </summary>
-		virtual FAnsiString GetModuleIdString(const FError& Error) const override;
+		virtual FAnsiString GetModuleIdString(const FError& Error) const override
+		{
+			return FAnsiString(ModuleName);
+		}
 
 		// IErrorDetails implementation
 

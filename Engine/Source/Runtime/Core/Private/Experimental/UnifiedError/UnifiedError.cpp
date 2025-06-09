@@ -322,16 +322,6 @@ void FError::AppendFormatString(FText&& InFormatString)
 }
 
 
-FAnsiString FStaticErrorDetails::GetErrorCodeString(const FError& Error) const
-{
-	return FAnsiString(ErrorName);
-}
-
-FAnsiString FStaticErrorDetails::GetModuleIdString(const FError& Error) const
-{
-	return FAnsiString(ModuleName);
-}
-
 // Structured logging FError integration
 class FCbWriterErrorPropertyExtractor : public IErrorPropertyExtractor
 {
@@ -484,7 +474,6 @@ void FDynamicErrorDetails::SetInnerErrorDetails(TRefCountPtr<const IErrorDetails
 FStaticErrorDetails::FStaticErrorDetails(const FAnsiStringView& InErrorName, const FAnsiStringView& InModuleName, const FText& InErrorFormatString) : ErrorName(InErrorName), ModuleName(InModuleName), ErrorFormatString(InErrorFormatString)
 {
 }
-
 
 
 /*
