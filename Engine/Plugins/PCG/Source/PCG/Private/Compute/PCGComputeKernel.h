@@ -190,3 +190,8 @@ protected:
 
 	mutable TObjectPtr<const UPCGSettings> ResolvedSettings = nullptr;
 };
+
+namespace PCGComputeKernel
+{
+	PCG_API TConstArrayView<FSoftObjectPath> GetDefaultAdditionalSourcePaths();
+}

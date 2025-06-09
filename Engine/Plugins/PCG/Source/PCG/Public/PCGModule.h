@@ -59,6 +59,11 @@ public:
 private:
 	bool Tick(float DeltaTime);
 	
+#if WITH_EDITOR
+	/** Load additional source assets used by all kernels in the PCG plugin, so that they are ready to be consumed during compilation. */
+	void LoadAdditionalKernelSources();
+#endif
+
 	FPCGGetDataFunctionRegistry GetDataFunctionRegistry;
 	FPCGAttributeAccessorFactory AttributeAccessorFactory;
 

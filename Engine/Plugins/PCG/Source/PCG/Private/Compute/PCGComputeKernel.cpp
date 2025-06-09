@@ -36,6 +36,11 @@ namespace PCGComputeKernel
 		// @todo_pcg: In the future quaternion compute source could be opt-in if the kernel does not manipulate point/attribute data.
 		FSoftObjectPath(TEXT("/Script/PCG.PCGComputeSource'/PCG/ComputeSources/PCGCS_Quaternion.PCGCS_Quaternion'"))
 	};
+
+	TConstArrayView<FSoftObjectPath> GetDefaultAdditionalSourcePaths()
+	{
+		return MakeArrayView(DefaultAdditionalSourcePaths);
+	}
 }
 
 #if WITH_EDITOR
