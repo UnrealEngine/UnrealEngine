@@ -71,6 +71,26 @@ public:
 		++ActiveCommandsCounter;
 	}
 
+	/**
+	 * Ordinary PushCommand calls try to reuse existing command instances (as stored in CommandInstances)
+	 * based on their type.
+	 * This command lets callers add a manually configured command instance, that 
+	 * might not be distinguishable from other commands based solely on its type.
+	 * For example, when you implement a command type that has member properties that 
+	 * control how the given command works or what exactly it does.
+	 */
+	void PushUniqueCommand(TUniquePtr<FMassBatchedCommand>&& CommandInstance)
+	{
+		COMMAND_PUSHING_CHECK();
+
+		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
+		UE::TScopeLock Lock(AppendingCommandsCS);
+		UE_MT_SCOPED_WRITE_ACCESS(PendingBatchCommandsDetector);
+		AppendedCommandInstances.Add(MoveTemp(CommandInstance));
+
+		++ActiveCommandsCounter;
+	}
+
 	template<typename T>
 	void AddFragment(FMassEntityHandle Entity)
 	{
@@ -108,6 +128,13 @@ public:
 	}
 
 	template<typename T>
+	void AddTag(TConstArrayView<FMassEntityHandle> Entities)
+	{
+		static_assert(UE::Mass::CTag<T>, "Given struct type is not a valid tag type.");
+		PushCommand<FMassCommandAddTagsInternal<EMassCommandCheckTime::CompileTimeCheck, T>>(Entities);
+	}
+
+	template<typename T>
 	void AddTag_RuntimeCheck(FMassEntityHandle Entity)
 	{
 		checkf(UE::Mass::IsA<FMassTag>(T::StaticStruct()), TEXT("Given struct type is not a valid tag type."));
@@ -120,6 +147,13 @@ public:
 	{
 		static_assert(UE::Mass::CTag<T>, "Given struct type is not a valid tag type.");
 		PushCommand<FMassCommandRemoveTagsInternal<EMassCommandCheckTime::CompileTimeCheck, T>>(Entity);
+	}
+
+	template<typename T>
+	void RemoveTag(TConstArrayView<FMassEntityHandle> Entities)
+	{
+		static_assert(UE::Mass::CTag<T>, "Given struct type is not a valid tag type.");
+		PushCommand<FMassCommandRemoveTagsInternal<EMassCommandCheckTime::CompileTimeCheck, T>>(Entities);
 	}
 
 	template<typename T>
@@ -154,6 +188,11 @@ public:
 	void DestroyEntities(TConstArrayView<FMassEntityHandle> InEntitiesToDestroy)
 	{
 		PushCommand<FMassCommandDestroyEntities>(InEntitiesToDestroy);
+	}
+
+	void DestroyEntities(TArray<FMassEntityHandle>&& InEntitiesToDestroy)
+	{
+		PushCommand<FMassCommandDestroyEntities>(MoveTemp(InEntitiesToDestroy));
 	}
 
 	MASSENTITY_API SIZE_T GetAllocatedSize() const;
