@@ -38,11 +38,14 @@ void FChaosVehicleManagerAsyncCallback::ProcessInputs_Internal(int32 PhysicsStep
 			continue;
 		}
 		bool bIsResimming = false;
-		if (FPhysScene* PhysScene = VehicleInput->Vehicle->GetWorld()->GetPhysicsScene())
+		if (UWorld* World = VehicleInput->Vehicle->GetWorld())
 		{
-			if (Chaos::FPhysicsSolver* LocalSolver = PhysScene->GetSolver())
+			if (FPhysScene* PhysScene = World->GetPhysicsScene())
 			{
-				bIsResimming = LocalSolver->GetEvolution()->IsResimming();
+				if (Chaos::FPhysicsSolver* LocalSolver = PhysScene->GetSolver())
+				{
+					bIsResimming = LocalSolver->GetEvolution()->IsResimming();
+				}
 			}
 		}
 
