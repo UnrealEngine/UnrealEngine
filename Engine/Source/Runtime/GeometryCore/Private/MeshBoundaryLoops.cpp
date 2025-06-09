@@ -303,7 +303,7 @@ bool FMeshBoundaryLoops::Compute()
 			}
 		}
 
-		if (bIsOpenSpan)
+		if (bIsOpenSpan || bOnlyComputeSpans)
 		{
 			bSawOpenSpans = true;
 			if (SpanBehavior == ESpanBehaviors::Compute)
@@ -735,3 +735,16 @@ int FMeshBoundaryLoops::FindLoopEdgesHint(const TSet<int>& HintEdges) const
 	return BestLoop;
 }
 
+
+int FMeshBoundaryLoops::FindSpanContainingEdge(int EdgeID) const
+{
+	const int32 NumSpans = Spans.Num();
+	for (int32 SpanIndex = 0; SpanIndex < NumSpans; ++SpanIndex)
+	{
+		if (Spans[SpanIndex].Edges.Contains(EdgeID))
+		{
+			return SpanIndex;
+		}
+	}
+	return -1;
+}

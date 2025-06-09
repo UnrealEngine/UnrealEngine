@@ -56,6 +56,8 @@ public:
 	/** If we encountered unrecoverable errors, it is generally due to bowtie vertices. The problematic bowties will be returned here so that the client can try repairing these vertices. */
 	TArray<int> FailureBowties;
 
+	/** After finding spans of connected edges, don't convert them to loops -- just leave them all as spans */
+	bool bOnlyComputeSpans = false;
 
 public:
 	FMeshBoundaryLoops() {}
@@ -129,6 +131,11 @@ public:
 	 * @return index of loop that best matches input edges, or -1 if not found
 	 */
 	GEOMETRYCORE_API int FindLoopEdgesHint(const TSet<int>& BorderHintEdges) const;
+
+	/**
+	 * @return index of span that contains edge, or -1 if not found
+	*/
+	GEOMETRYCORE_API int FindSpanContainingEdge(int EdgeID) const;
 
 
 protected:

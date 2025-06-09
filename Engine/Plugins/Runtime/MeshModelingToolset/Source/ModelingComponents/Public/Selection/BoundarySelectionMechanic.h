@@ -17,12 +17,20 @@ class UBoundarySelectionMechanic : public UMeshTopologySelectionMechanic
 
 public:
 
+	enum class EBoundarySelectionType : uint8
+	{
+		Loops,
+		Spans
+		// TODO: Both?
+	};
+
 	UE_API void Initialize(
 		const FDynamicMesh3* MeshIn,
 		FTransform3d TargetTransformIn,
 		UWorld* WorldIn,
 		const UE::Geometry::FMeshBoundaryLoops* BoundaryLoopsIn,
-		TFunction<FDynamicMeshAABBTree3* ()> GetSpatialSourceFuncIn);
+		TFunction<FDynamicMeshAABBTree3* ()> GetSpatialSourceFuncIn,
+		EBoundarySelectionType SelectionType = EBoundarySelectionType::Loops);
 
 	UE_API virtual bool UpdateHighlight(const FRay& WorldRay) override;
 
