@@ -42,8 +42,9 @@ public class LiveLinkVRPN : ModuleRules
 		// VRPN
 		string PathLib = Path.Combine(ThirdPartyPath, "VRPN/Lib");
 		string PathInc = Path.Combine(ThirdPartyPath, "VRPN/Include");
-		PublicAdditionalLibraries.Add(Path.Combine(PathLib, "vrpn.lib"));
-		PublicAdditionalLibraries.Add(Path.Combine(PathLib, "quat.lib"));
+		string ArchDir = Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ? Target.Architecture.WindowsLibDir : "";
+		PublicAdditionalLibraries.Add(Path.Combine(PathLib, Target.Platform.ToString(), ArchDir, "Release", "vrpn.lib"));
+		PublicAdditionalLibraries.Add(Path.Combine(PathLib, Target.Platform.ToString(), ArchDir, "Release", "quat.lib"));
 		PublicIncludePaths.Add(PathInc);
 	}
 }
