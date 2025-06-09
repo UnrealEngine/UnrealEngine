@@ -74,6 +74,11 @@ public:
 	virtual const FGuid& GetHistoryGroupId() const = 0;
 
 	/**
+	 * @returns The id of the snapshot group.
+	 */
+	virtual const FGuid& GetSnapshotsGroupId() const = 0;
+
+	/**
 	 * Return the list of groups.
 	 */
 	 virtual const TArray<TSharedRef<const FMediaViewerLibraryGroup>>& GetGroups() const = 0;

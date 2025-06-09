@@ -12,8 +12,9 @@
 
 namespace UE::MediaViewer::Private
 {
-	const FGuid DefaultGroupId = FGuid(0xD42C17B4, 0x47939576, 0x3BDB9594, 0x5101041A);
-	const FGuid HistoryGroupId = FGuid(0x35C7E8CA, 0x2B6D1A76, 0xA9EAFE80, 0xA2B12B41);
+	constexpr FGuid DefaultGroupId = FGuid(0xD42C17B4, 0x47939576, 0x3BDB9594, 0x5101041A);
+	constexpr FGuid HistoryGroupId = FGuid(0x35C7E8CA, 0x2B6D1A76, 0xA9EAFE80, 0xA2B12B41);
+	constexpr FGuid SnapshotGroupId = FGuid(0X11F83073, 0X7FF4BC41, 0XA4FFE792, 0XD073F41F);
 }
 
 namespace UE::MediaViewer::Private
@@ -27,6 +28,11 @@ const FGuid& FMediaViewerLibrary::GetDefaultGroupId() const
 const FGuid& FMediaViewerLibrary::GetHistoryGroupId() const
 {
 	return HistoryGroupId;
+}
+
+const FGuid& FMediaViewerLibrary::GetSnapshotsGroupId() const
+{
+	return SnapshotGroupId;
 }
 
 FMediaViewerLibrary::FMediaViewerLibrary(const FArgs& InArgs)
@@ -43,6 +49,13 @@ FMediaViewerLibrary::FMediaViewerLibrary(const FArgs& InArgs)
 		GetDefaultGroupId(),
 		DefaultTitle,
 		DefaultToolTip,
+		/* Dynamic */ false
+	));
+
+	Groups.Add(MakeShared<FMediaViewerLibraryGroup>(
+		GetSnapshotsGroupId(),
+		LOCTEXT("Snapshots", "Snapshots"),
+		LOCTEXT("SnapshotsTooltip", "Snapshots taken with the Media Viewer tool."),
 		/* Dynamic */ false
 	));
 
@@ -114,7 +127,7 @@ TSharedPtr<FMediaViewerLibraryGroup> FMediaViewerLibrary::GetGroup(const FGuid& 
 
 bool FMediaViewerLibrary::CanRemoveGroup(const FGuid& InGroupIdToRemove) const
 {
-	if (InGroupIdToRemove == GetDefaultGroupId() || InGroupIdToRemove == GetHistoryGroupId())
+	if (InGroupIdToRemove == GetDefaultGroupId() || InGroupIdToRemove == GetHistoryGroupId() || InGroupIdToRemove == GetSnapshotsGroupId())
 	{
 		return false;
 	}
@@ -190,7 +203,7 @@ TSharedPtr<FMediaViewerLibraryGroup> FMediaViewerLibrary::GetItemGroup(const FGu
 {
 	for (const TSharedRef<FMediaViewerLibraryGroup>& Group : Groups)
 	{
-		if (Group->GetId() == GetHistoryGroupId())
+		if (Group->GetId() == GetHistoryGroupId() || Group->GetId() == GetSnapshotsGroupId())
 		{
 			continue;
 		}

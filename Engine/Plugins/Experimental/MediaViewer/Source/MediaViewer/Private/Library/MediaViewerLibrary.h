@@ -36,6 +36,7 @@ public:
 	//~ Begin IMediaViewerLibrary
 	virtual const FGuid& GetDefaultGroupId() const override;
 	virtual const FGuid& GetHistoryGroupId() const override;
+	virtual const FGuid& GetSnapshotsGroupId() const override;
 	virtual const TArray<TSharedRef<const FMediaViewerLibraryGroup>>& GetGroups() const override;
 	virtual bool AddGroup(const TSharedRef<FMediaViewerLibraryGroup>& InNewGroup) override;
 	virtual TSharedPtr<FMediaViewerLibraryGroup> GetGroup(const FGuid& InGroupIdToRemove) const override;

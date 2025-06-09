@@ -16,6 +16,7 @@
 #include "IContentBrowserSingleton.h"
 #include "ImageViewer/MediaImageViewer.h"
 #include "ImageViewers/NullImageViewer.h"
+#include "ImageViewers/Texture2DImageViewer.h"
 #include "IMediaViewerModule.h"
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryGroup.h"
@@ -1157,6 +1158,17 @@ void SMediaViewer::TakeSnapshot()
 	Texture->Rename(*AssetName, Package, REN_DontCreateRedirectors | REN_DoNotDirty | REN_ForceNoResetLoaders | REN_NonTransactional);
 
 	FAssetRegistryModule::AssetCreated(Package);
+
+	// Add to snapshots group
+	TSharedRef<FMediaViewerLibraryItem> SnapshotItem = MakeShared<FTexture2DImageViewer::FItem>(
+		FText::FromString(AssetName),
+		LOCTEXT("SnapshotTooltip", "Snapshot from Media Viewer"),
+		/* Transient */ false,
+		TNotNull<UTexture2D*>(Texture)
+	);
+
+	TSharedRef<FMediaViewerLibrary> LibraryActual = GetLibrary();
+	LibraryActual->AddItemToGroup(SnapshotItem, LibraryActual->GetSnapshotsGroupId());
 
 	// Make a toast!
 	const FString HyperLinkText = FPaths::ConvertRelativePathToFull(SaveObjectPath);
