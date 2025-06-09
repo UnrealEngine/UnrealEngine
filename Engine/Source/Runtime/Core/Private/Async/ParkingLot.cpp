@@ -500,22 +500,16 @@ FThreadLocalData::~FThreadLocalData()
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FWaitState Wait(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext)
-{
-	return WaitUntil(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext, FMonotonicTimePoint::Infinity());
-}
-
-FWaitState WaitFor(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext, FMonotonicTimeSpan WaitTime)
-{
-	return WaitUntil(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext, FMonotonicTimePoint::Now() + WaitTime);
-}
-
-UE_AUTORTFM_NOAUTORTFM
-FWaitState WaitUntil(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext, FMonotonicTimePoint WaitTime)
+FWaitState Wait(
+	const void* Address,
+	bool (*CanWait)(void*),
+	void* CanWaitContext,
+	void (*BeforeWait)(void*),
+	void* BeforeWaitContext,
+	void (*WaitOnEvent)(FPlatformManualResetEvent&, void*),
+	void* WaitOnEventContext)
 {
 	using namespace Private;
-
-	check(!WaitTime.IsNaN());
 
 	TRefCountPtr<FThread> Self = FThreadLocalData::Get();
 
@@ -545,7 +539,7 @@ FWaitState WaitUntil(const void* Address, bool (*CanWait)(void*), void* CanWaitC
 	}
 
 	// Wait until the timeout or until the thread has been dequeued.
-	Self->Event.WaitUntil(WaitTime);
+	WaitOnEvent(Self->Event, WaitOnEventContext);
 
 	// WaitAddress is reset when the thread is dequeued.
 	if (!Self->WaitAddress.load(std::memory_order_relaxed))
@@ -584,6 +578,29 @@ FWaitState WaitUntil(const void* Address, bool (*CanWait)(void*), void* CanWaitC
 	}
 
 	return State;
+}
+
+UE_AUTORTFM_NOAUTORTFM
+FWaitState Wait(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext)
+{
+	return Wait(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext,
+		[](FPlatformManualResetEvent& Event, void*) { Event.Wait(); }, nullptr);
+}
+
+UE_AUTORTFM_NOAUTORTFM
+FWaitState WaitFor(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext, FMonotonicTimeSpan WaitTime)
+{
+	check(!WaitTime.IsNaN());
+	return Wait(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext,
+		[](FPlatformManualResetEvent& Event, void* Context) { Event.WaitFor(*(FMonotonicTimeSpan*)Context); }, &WaitTime);
+}
+
+UE_AUTORTFM_NOAUTORTFM
+FWaitState WaitUntil(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext, FMonotonicTimePoint WaitTime)
+{
+	check(!WaitTime.IsNaN());
+	return Wait(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext,
+		[](FPlatformManualResetEvent& Event, void* Context) { Event.WaitUntil(*(FMonotonicTimePoint*)Context); }, &WaitTime);
 }
 
 UE_AUTORTFM_NOAUTORTFM

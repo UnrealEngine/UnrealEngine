@@ -110,6 +110,22 @@ TEST_CASE("Core::Async::ParkingLot", "[Core][Async]")
 		CHECK(State.WakeToken == 0);
 	}
 
+	SECTION("WaitUntil with Timeout")
+	{
+		int32 Value = 0;
+		int32 CanWaitCount = 0;
+		int32 BeforeWaitCount = 0;
+		ParkingLot::FWaitState State = ParkingLot::WaitUntil(&Value,
+			[&CanWaitCount] { ++CanWaitCount; return true; },
+			[&BeforeWaitCount] { ++BeforeWaitCount; },
+			FMonotonicTimePoint::Now() + FMonotonicTimeSpan::FromMilliseconds(1.0));
+		CHECK(CanWaitCount == 1);
+		CHECK(BeforeWaitCount == 1);
+		CHECK(State.bDidWait);
+		CHECK_FALSE(State.bDidWake);
+		CHECK(State.WakeToken == 0);
+	}
+
 	SECTION("WaitFor in ParallelFor")
 	{
 		// This exercises the code that grows the parking lot hash table.
