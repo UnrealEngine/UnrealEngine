@@ -38,13 +38,18 @@
 #include "Stateless/Modules/NiagaraStatelessModule_SubUVAnimation.h"
 #include "Stateless/Modules/NiagaraStatelessModule_DynamicMaterialParameters.h"
 
+#include "UObject/AssetRegistryTagsContext.h"
+
 #if WITH_EDITOR
+#include "AssetRegistry/AssetData.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/Engine.h"
 #endif
 
-namespace NiagaraStatelessEmitterTemplateImpl
+namespace NiagaraStatelessEmitterTemplatePrivate
 {
+	static const FName NAME_ExposedToLibrary("bExposedToLibrary");
+
 	TArray<TWeakObjectPtr<UNiagaraStatelessEmitterTemplate>> ObjectsToDeferredInit;
 }
 
@@ -59,7 +64,7 @@ void UNiagaraStatelessEmitterTemplate::PostInitProperties()
 	{
 		if (FModuleManager::Get().IsModuleLoaded("Niagara") == false)
 		{
-			NiagaraStatelessEmitterTemplateImpl::ObjectsToDeferredInit.Add(this);
+			NiagaraStatelessEmitterTemplatePrivate::ObjectsToDeferredInit.Add(this);
 		}
 		else
 		{
@@ -75,9 +80,19 @@ void UNiagaraStatelessEmitterTemplate::PostLoad()
 	InitModulesAndAttributes();
 }
 
+void UNiagaraStatelessEmitterTemplate::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	using namespace NiagaraStatelessEmitterTemplatePrivate;
+
+	Super::GetAssetRegistryTags(Context);
+#if WITH_EDITORONLY_DATA
+	Context.AddTag(FAssetRegistryTag(NAME_ExposedToLibrary, LexToString(bExposedToLibrary), FAssetRegistryTag::TT_Hidden));
+#endif
+}
+
 void UNiagaraStatelessEmitterTemplate::InitCDOPropertiesAfterModuleStartup()
 {
-	for (TWeakObjectPtr<UNiagaraStatelessEmitterTemplate>& WeakObject : NiagaraStatelessEmitterTemplateImpl::ObjectsToDeferredInit)
+	for (TWeakObjectPtr<UNiagaraStatelessEmitterTemplate>& WeakObject : NiagaraStatelessEmitterTemplatePrivate::ObjectsToDeferredInit)
 	{
 		if (UNiagaraStatelessEmitterTemplate* EmitterObject = WeakObject.Get())
 		{
@@ -85,7 +100,7 @@ void UNiagaraStatelessEmitterTemplate::InitCDOPropertiesAfterModuleStartup()
 			checkf(EmitterObject->Modules.Num() != 0, TEXT("StatelessTemplate(%s) has no modules, this is likely a code error"), *GetNameSafe(EmitterObject));
 		}
 	}
-	NiagaraStatelessEmitterTemplateImpl::ObjectsToDeferredInit.Empty();
+	NiagaraStatelessEmitterTemplatePrivate::ObjectsToDeferredInit.Empty();
 }
 
 void UNiagaraStatelessEmitterTemplate::InitModulesAndAttributes()
@@ -142,8 +157,12 @@ void UNiagaraStatelessEmitterTemplate::ModifyTemplate(UNiagaraStatelessEmitterTe
 		}
 	}
 
-	// Copy and initialize the template
-	UEngine::CopyPropertiesForUnrelatedObjects(FromTemplate, this);
+	// Copy template over
+	UEngine::FCopyPropertiesForUnrelatedObjectsParams CopyParams;
+	CopyParams.bDoDelta = false;
+	UEngine::CopyPropertiesForUnrelatedObjects(FromTemplate, this, CopyParams);
+
+	// Initialize template
 	InitModulesAndAttributes();
 
 	for (UNiagaraStatelessEmitter* Emitter : EmittersToUpdate)
@@ -151,6 +170,15 @@ void UNiagaraStatelessEmitterTemplate::ModifyTemplate(UNiagaraStatelessEmitterTe
 		Emitter->PostTemplateChanged();
 		Emitter->CacheFromCompiledData();
 	}
+}
+
+bool UNiagaraStatelessEmitterTemplate::IsExposedToLibrary(const FAssetData& AssetData)
+{
+	using namespace NiagaraStatelessEmitterTemplatePrivate;
+
+	bool bExposedToLibrary = false;
+	AssetData.GetTagValue(NAME_ExposedToLibrary, bExposedToLibrary);
+	return bExposedToLibrary;
 }
 #endif
 

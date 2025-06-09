@@ -176,6 +176,11 @@ TSharedRef<SWidget> FNiagaraStatelessEmitterDetails::OnGetTemplateActions() cons
 
 		for (const FAssetData& AssetData : TemplateAssetDatas)
 		{
+			if (UNiagaraStatelessEmitterTemplate::IsExposedToLibrary(AssetData) == false)
+			{
+				continue;
+			}
+
 			const FSoftObjectPath ObjectPath = AssetData.GetSoftObjectPath();
 			const FText DisplayName = FText::FromString(ObjectPath.GetAssetName());
 			const FText AssetName = FText::FromString(ObjectPath.ToString());

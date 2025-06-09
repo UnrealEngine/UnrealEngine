@@ -10,6 +10,9 @@
 
 #include "NiagaraStatelessEmitterTemplate.generated.h"
 
+struct FAssetData;
+class FAssetRegistryTagsContext;
+
 UCLASS(MinimalAPI)
 class UNiagaraStatelessEmitterTemplate : public UObject
 {
@@ -19,12 +22,16 @@ public:
 	//~Begin: UObject Interface
 	NIAGARA_API virtual void PostInitProperties() override;
 	NIAGARA_API virtual void PostLoad() override;
+	NIAGARA_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	//~End: UObject Interface
 
 	static void InitCDOPropertiesAfterModuleStartup();
 	virtual void InitModulesAndAttributes();
 #if WITH_EDITOR
 	NIAGARA_API void ModifyTemplate(UNiagaraStatelessEmitterTemplate* FromTemplate);
+
+	NIAGARA_API static bool IsExposedToLibrary(const FAssetData& AssetData);
+	bool IsExposedToLibrary() const { return bExposedToLibrary; }
 #endif
 
 	TConstArrayView<TObjectPtr<UClass>> GetModules() const { return Modules; }
@@ -41,6 +48,9 @@ protected:
 	TArray<TObjectPtr<UClass>> Modules;
 
 #if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category="Modules")
+	bool bExposedToLibrary = true;
+
 	TArray<FNiagaraVariableBase> OutputComponents;
 #endif
 	TSharedPtr<FShaderParametersMetadata> ShaderParametersMetadata;
