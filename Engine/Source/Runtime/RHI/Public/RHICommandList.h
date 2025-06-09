@@ -4526,6 +4526,7 @@ public:
 
 		if (NumUniformBuffers)
 		{
+			checkSlow(UniformBuffers);
 			InlineBindings->UniformBuffers = (FRHIUniformBuffer**)Alloc(sizeof(FRHIUniformBuffer*) * NumUniformBuffers, alignof(FRHIUniformBuffer*));
 			for (uint32 Index = 0; Index < NumUniformBuffers; ++Index)
 			{

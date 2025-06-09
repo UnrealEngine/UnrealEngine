@@ -1521,10 +1521,15 @@ void SetPropertyPathForPin(const UBlueprint* Blueprint, const FMVVMBlueprintProp
 		}
 	}
 
-	UK2Node_FunctionEntry* ConversionFunctionEntry = ConversionNode ? Private::FindFunctionEntry(FunctionGraph) : nullptr;
-	UK2Node_FunctionResult* ConversionFunctionResult = ConversionNode ? Private::FindFunctionResult(FunctionGraph) : nullptr;
+	if (!FunctionGraph || !ConversionNode)
+	{
+		return;
+	}
 
-	if (!FunctionGraph || !ConversionNode || !ConversionFunctionEntry || !ConversionFunctionResult)
+	UK2Node_FunctionEntry* ConversionFunctionEntry = Private::FindFunctionEntry(FunctionGraph);
+	UK2Node_FunctionResult* ConversionFunctionResult = Private::FindFunctionResult(FunctionGraph);
+
+	if (!ConversionFunctionEntry || !ConversionFunctionResult)
 	{
 		return;
 	}

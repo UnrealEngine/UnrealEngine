@@ -2993,7 +2993,7 @@ void UParticleSystemComponent::SetTemplate(class UParticleSystem* NewTemplate)
 	if (PoolingMethod != EPSCPoolMethod::None)
 	{
 		UE_LOG(LogParticles, Warning, TEXT("Changing template on pooled PSC! This will cause a reinit of the system, eliminating the benefits of pooling! Please avoid doing this.\nPSC: %s\nOld Template: %s\nNew Template: %s")
-		, *GetFullName(), *Template->GetFullName(), *NewTemplate->GetFullName());
+		, *GetFullName(), *GetFullNameSafe(Template), *GetFullNameSafe(NewTemplate));
 	}
 
 	if( GIsAllowingParticles || GIsEditor ) 

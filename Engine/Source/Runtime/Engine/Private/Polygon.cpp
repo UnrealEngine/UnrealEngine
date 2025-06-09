@@ -215,7 +215,7 @@ int32 FPoly::SplitWithPlane
 	else
 	{
 		// Split.
-		if( FrontPoly==NULL )
+		if( FrontPoly == nullptr || BackPoly == nullptr )
 			return SP_Split; // Caller only wanted status.
 
 		*FrontPoly = *this; // Copy all info.

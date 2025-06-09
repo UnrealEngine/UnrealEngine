@@ -152,7 +152,7 @@ void FEntityLedger::UpdateOneShotEntities(UMovieSceneEntitySystemLinker* Linker,
 
 void FEntityLedger::UpdateConditionalEntities(UMovieSceneEntitySystemLinker* Linker, const FEntityImportSequenceParams& ImportParams, const FMovieSceneEntityComponentField* EntityField, const FMovieSceneEvaluationFieldEntitySet& ConditionalEntities)
 {
-	if (ConditionalEntities.Num() == 0)
+	if (ConditionalEntities.Num() == 0 || EntityField == nullptr)
 	{
 		return;
 	}

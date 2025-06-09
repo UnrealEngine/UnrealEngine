@@ -1596,7 +1596,7 @@ static void GetBuildSettingsPerFormat(
 			}
 
 			FTexturePlatformData::FTextureEncodeResultMetadata* OutResultMetadata = nullptr;
-			if (OutResultMetadataPerLayer)
+			if (OutResultMetadataPerLayer && SourceResultMetadata)
 			{
 				OutResultMetadata = &OutResultMetadataPerLayer->Add_GetRef(*SourceResultMetadata);			
 			}
@@ -3377,7 +3377,7 @@ void FTexturePlatformData::SerializeCooked(FArchive& Ar, UTexture* Owner, bool b
 			SizeY = Mips[0].SizeY;
 			
 			// SizeZ is not the same as NumSlices for texture arrays and cubemaps.
-			if (Owner && Owner->IsA(UVolumeTexture::StaticClass()))
+			if (Cast<UVolumeTexture>(Owner))
 			{
 				SetNumSlices(Mips[0].SizeZ);
 			}

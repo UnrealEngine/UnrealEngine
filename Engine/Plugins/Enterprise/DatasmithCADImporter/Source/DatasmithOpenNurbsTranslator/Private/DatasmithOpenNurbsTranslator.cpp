@@ -441,6 +441,7 @@ namespace DatasmithOpenNurbsTranslatorUtils
 
 			if (bHasFaceMaterialChannel)
 			{
+				checkSlow(FaceMaterialChannel);
 				PolyGroupId = MeshDescription.CreatePolygonGroup();
 				PolygonGroupImportedMaterialSlotNames[PolyGroupId] = DatasmithMeshHelper::DefaultSlotName(FaceMaterialChannel[MeshIndex]);
 			}

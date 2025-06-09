@@ -130,7 +130,7 @@ FPCGLandscapeCacheEntry* FPCGLandscapeCacheEntry::CreateCacheEntry(ULandscapeInf
 			if (CDI.GetWeightmapTextureData(LayerInfo, LayerCache, /*bUseEditingLayer=*/false, /*bRemoveSubsectionDuplicates=*/true))
 			{
 				Result->LayerDataNames.Add(Layer.LayerName);
-				Result->LayerData.Emplace(std::move(LayerCache));
+				Result->LayerData.Emplace(MoveTemp(LayerCache));
 			}
 
 			LayerCache.Reset();

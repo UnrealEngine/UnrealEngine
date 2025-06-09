@@ -84,8 +84,8 @@ APlayerCameraManager* UComposurePlayerCompositingTarget::SetPlayerCameraManager(
 	if (PlayerCameraManager)
 	{
 		// Stop rendering any component.
-		check(InPlayerCameraManager->PCOwner);
-		InPlayerCameraManager->PCOwner->bRenderPrimitiveComponents = false;
+		check(PlayerCameraManager->PCOwner);
+		PlayerCameraManager->PCOwner->bRenderPrimitiveComponents = false;
 
 		// Setup camera modifier to the camera manager.
 		check(!PlayerCameraModifier);

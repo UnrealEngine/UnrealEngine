@@ -176,7 +176,7 @@ bool FConvexDecomposition3::ConvexPartVsSphereOverlap(const FConvexDecomposition
 		}
 		if (bMustTransformConvex)
 		{
-			Plane.Transform(*TransformIntoSphereSpace);
+			Plane.Transform(*TransformIntoSphereSpace); //-V522
 		}
 		double PlaneDist = Plane.DistanceTo(Center);
 		MaxPlaneDist = FMath::Max(MaxPlaneDist, PlaneDist);

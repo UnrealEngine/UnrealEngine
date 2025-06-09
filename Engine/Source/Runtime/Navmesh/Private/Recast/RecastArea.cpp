@@ -382,10 +382,16 @@ bool rcErodeWalkableAndLowAreas(rcContext* ctx, int radius, unsigned int height,
 	ctx->startTimer(RC_TIMER_ERODE_AREA);
 
 	unsigned char* dist = (unsigned char*)rcAlloc(sizeof(unsigned char)*chf.spanCount, RC_ALLOC_TEMP);
-	unsigned char* seed = (unsigned char*)rcAlloc(sizeof(unsigned char)*chf.spanCount, RC_ALLOC_TEMP);
-	if (!dist || !seed)
+	if (!dist)
 	{
 		ctx->log(RC_LOG_ERROR, "erodeWalkableArea: Out of memory 'dist' (%d).", chf.spanCount);
+		return false;
+	}
+	unsigned char* seed = (unsigned char*)rcAlloc(sizeof(unsigned char)*chf.spanCount, RC_ALLOC_TEMP);
+	if (!seed)
+	{
+		rcFree(dist);
+		ctx->log(RC_LOG_ERROR, "erodeWalkableArea: Out of memory 'seed' (%d).", chf.spanCount);
 		return false;
 	}
 

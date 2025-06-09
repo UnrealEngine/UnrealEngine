@@ -318,12 +318,12 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 			}
 
 			// Operation to convert a node in place into something else, such as a different node.
-			const TArray<FPCGPreconfiguredInfo> ConversionInfo = Settings->GetConversionInfo();
+			TArray<FPCGPreconfiguredInfo> ConversionInfo = Settings->GetConversionInfo();
 			if (!ConversionInfo.IsEmpty())
 			{
 				const int32 NumConversions = ConversionInfo.Num();
 
-				auto AddEntries = [this, &Section, ConversionInfo = std::move(ConversionInfo)](UToolMenu* AlignmentMenu)
+				auto AddEntries = [this, &Section, ConversionInfo = MoveTemp(ConversionInfo)](UToolMenu* AlignmentMenu)
 				{
 					FToolMenuSection& SubSection = (ConversionInfo.Num() > 1) ? AlignmentMenu->AddSection("EdGraphSchemaConversion", ConversionHeaderLabel) : Section;
 

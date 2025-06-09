@@ -571,6 +571,7 @@ UMaterialExpression* FDatasmithMaterialExpressions::Lerp(UObject* UnrealMaterial
 	}
 	else
 	{
+		checkSlow(ToBeConnectedA && ToBeConnectedB);
 		ToBeConnectedB->ConnectExpression(LerpExpression->GetInput(1), 0);
 		ToBeConnectedA->ConnectExpression(LerpExpression->GetInput(0), 0);
 	}

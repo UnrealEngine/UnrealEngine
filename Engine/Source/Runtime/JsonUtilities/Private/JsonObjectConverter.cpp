@@ -842,7 +842,7 @@ namespace
 			if (JsonValue->Type == EJson::Object)
 			{
 				UObject* Outer = GetTransientPackage();
-				if (ContainerStruct->IsChildOf(UObject::StaticClass()))
+				if (ContainerStruct && ContainerStruct->IsChildOf(UObject::StaticClass()))
 				{
 					Outer = (UObject*)Container;
 				}

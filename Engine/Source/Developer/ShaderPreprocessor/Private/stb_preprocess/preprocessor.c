@@ -4732,7 +4732,7 @@ static void transition(int a, int b, int c)
 	else
 	{
 		if (b == DEFAULT)
-			memset(pp_transition_table[a], c, PP_CHAR_CLASS_count);
+			memset(pp_transition_table[a], c, PP_CHAR_CLASS_count); //-V557
 		else if (b == ANY_LETTER)
 		{
 			transition(a, PP_CHAR_CLASS_idtype, c);
@@ -4761,7 +4761,7 @@ static void initscan_transition(int a, int b, int c)
 	else
 	{
 		if (b == DEFAULT)
-			memset(pp_transition_initscan[a], c, PP_CHAR_CLASS_count);
+			memset(pp_transition_initscan[a], c, PP_CHAR_CLASS_count); //-V557
 		else if (b == ANY_LETTER)
 		{
 			initscan_transition(a, PP_CHAR_CLASS_idtype, c);

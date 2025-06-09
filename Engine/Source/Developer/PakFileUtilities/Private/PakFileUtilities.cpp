@@ -4103,6 +4103,7 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 					const FPakEntry& Entry = It.Info();
 					if (Entry.IsDeleteRecord())
 					{
+						checkSlow(OutDeletedEntries);
 						UE_LOG(LogPakFile, Display, TEXT("Found delete record for \"%s\"."), *EntryFileName);
 
 						FPakInputPair DeleteRecord;

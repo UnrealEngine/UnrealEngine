@@ -8462,11 +8462,11 @@ namespace Electra
 							case FMP4Box::kSample_tmcd:
 							{
 								UEMediaError Error = ParseTMCDSampleType(PlayerSession, Track.Get(), STSDFirstChildBox);
-								if (Error == UEMEDIA_ERROR_NOT_SUPPORTED)
+								if (Error == UEMEDIA_ERROR_NOT_SUPPORTED) //-V547
 								{
 									bIsSupported = false;
 								}
-								else if (Error != UEMEDIA_ERROR_OK)
+								else if (Error != UEMEDIA_ERROR_OK) //-V547
 								{
 									return Error;
 								}

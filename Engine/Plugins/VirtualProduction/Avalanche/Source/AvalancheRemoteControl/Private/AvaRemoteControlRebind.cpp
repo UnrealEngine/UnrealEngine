@@ -142,7 +142,7 @@ public:
 		}
 
 		BindFailureReason = FString::Printf(TEXT("Another binding is already bound to {Owner:%s, SubObject:%s}.\n"),
-			*InActor->GetPathName(), *InSubObject->GetPathName());
+			*GetPathNameSafe(InActor), *GetPathNameSafe(InSubObject));
 		return false;
 	}
 	

@@ -851,7 +851,7 @@ static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuild
 			PassParameters->TileMaskBufferOut = TileMaskBufferUAV;
 			if (bProduceFroxelData)
 			{
-				PassParameters->FroxelBuilder = OutFroxelViewData->GetBuilderParameters(GraphBuilder);
+				PassParameters->FroxelBuilder = OutFroxelViewData->GetBuilderParameters(GraphBuilder); //-V522
 			}
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
