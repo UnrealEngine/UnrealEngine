@@ -22,7 +22,7 @@ public class cares : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, "lib", "Mac", "arm64", "Release", "libcares.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, "lib", "Mac", "Release", "libcares.a"));
 		}
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{

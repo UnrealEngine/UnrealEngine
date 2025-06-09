@@ -21,6 +21,7 @@ zparseopts -D -E -K -                         \
 	-make-target:=LIB_MAKE_TARGET             \
 	-output-name:=LIB_OUTPUT_NAME             \
 	-cmake-args:=LIB_CMAKE_ARGS               \
+	-source-path:=LIB_SOURCE_PATH             \
 	|| exit 1
 
 LIB_CONFIGS=(${LIB_CONFIGS#--config})
@@ -31,6 +32,7 @@ LIB_DEPLOYMENT_TARGET=${LIB_DEPLOYMENT_TARGET[-1]#=}
 LIB_MAKE_TARGET=${LIB_MAKE_TARGET[-1]#=}
 LIB_OUTPUT_NAME=${LIB_OUTPUT_NAME[-1]#=}
 LIB_CMAKE_ARGS=${LIB_CMAKE_ARGS[-1]#=}
+LIB_SOURCE_PATH=${LIB_SOURCE_PATH[-1]#=}
 
 LIB_DIR=${0:a:h:h:h:h}/${LIB_NAME}/${LIB_VERSION}/lib/Mac
 BIN_DIR=${0:a:h:h:h:h}/${LIB_NAME}/${LIB_VERSION}/bin/Mac
@@ -39,7 +41,7 @@ ENGINE_ROOT=${0:a:h:h:h:h:h:h}
 for Config in ${LIB_CONFIGS}; do
 	for Arch in ${LIB_ARCHS}; do
 		echo "Building ${LIB_NAME}-${LIB_VERSION} for Mac ${Arch} in ${Config}..."
-		"${ENGINE_ROOT}/Build/BatchFiles/RunUAT.command" BuildCMakeLib -TargetPlatform=Mac -TargetArchitecture=${Arch} -TargetLib=${LIB_NAME} -TargetLibVersion=${LIB_VERSION} -TargetConfigs=${Config} -LibOutputPath=lib -BinOutputPath=bin -CMakeGenerator=Makefile -MakeTarget="${LIB_MAKE_TARGET}" -CMakeAdditionalArguments="-DCMAKE_OSX_DEPLOYMENT_TARGET=${LIB_DEPLOYMENT_TARGET} -DCMAKE_SYSTEM_PROCESSOR=${Arch} ${LIB_CMAKE_ARGS}" -SkipCreateChangelist
+		"${ENGINE_ROOT}/Build/BatchFiles/RunUAT.command" BuildCMakeLib -TargetPlatform=Mac -TargetArchitecture=${Arch} -TargetLib=${LIB_NAME} -TargetLibVersion=${LIB_VERSION} -TargetConfigs=${Config} -TargetLibSourcePath=${LIB_SOURCE_PATH} -LibOutputPath=lib -BinOutputPath=bin -CMakeGenerator=Makefile -MakeTarget="${LIB_MAKE_TARGET}" -CMakeAdditionalArguments="-DCMAKE_OSX_DEPLOYMENT_TARGET=${LIB_DEPLOYMENT_TARGET} -DCMAKE_SYSTEM_PROCESSOR=${Arch} ${LIB_CMAKE_ARGS}" -SkipCreateChangelist
 	done
 	if [ -d ${LIB_DIR}/${LIB_ARCHS[-1]}/${Config} ]; then
 		mkdir -p ${LIB_DIR}/${Config}

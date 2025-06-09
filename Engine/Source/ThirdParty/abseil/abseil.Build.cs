@@ -120,7 +120,7 @@ public class abseil : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			string Prefix = Path.Combine(LibraryPath, "Mac", "arm64", "Release");
+			string Prefix = Path.Combine(LibraryPath, "Mac", "Release");
 			foreach (string Lib in Libs)
 			{
 				PublicAdditionalLibraries.Add(Path.Combine(Prefix, "lib" + Lib + ".a"));
