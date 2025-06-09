@@ -8,8 +8,6 @@
 #include "VVMValue.h"
 #include "VVMWriteBarrier.h"
 
-class FReferenceCollector;
-
 namespace Verse
 {
 struct VFrame;
@@ -99,7 +97,7 @@ private:
 	friend struct VValue;
 	friend struct VValueObject;
 	friend struct FStructuredArchiveVisitor;
-	friend class FReferenceCollector;
+	friend FReferenceCollector;
 };
 } // namespace Verse
 
