@@ -7,6 +7,7 @@
 #include "SAssetEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
 
+class FAdvancedPreviewScene;
 class FPCGEditorViewportClient;
 
 class SPCGEditorViewport : public SAssetEditorViewport, public ICommonEditorViewportToolbarInfoProvider
@@ -15,6 +16,7 @@ public:
 	SLATE_BEGIN_ARGS(SPCGEditorViewport) {}
 	SLATE_END_ARGS()
 
+	SPCGEditorViewport();
 	virtual ~SPCGEditorViewport();
 
 	void Construct(const FArguments& InArgs);
@@ -28,19 +30,23 @@ public:
 	/** Rebuilds the scene using the provided resources and setup callback. */
 	void SetupScene(const TArray<UObject*>& InResources, const FPCGSetupSceneFunc& SetupFunc);
 	void ResetScene();
+	FAdvancedPreviewScene* GetAdvancedPreviewScene() { return AdvancedPreviewScene.Get(); }
 
-	/** Add UObject references for GC */
+	/** Add UObject references for GC. */
 	void AddReferencedObjects(FReferenceCollector& Collector);
+
 protected:
-	//~ Begin SAssetEditorViewport Interface
+	//~ Begin SEditorViewport Interface
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
-	//~ End SAssetEditorViewport Interface
+	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
+	//~ End SEditorViewport Interface
 
 	void ReleaseManagedResources();
 
 private:
-	TSharedPtr<class FPCGEditorViewportClient> EditorViewportClient = nullptr;
+	TSharedPtr<FPCGEditorViewportClient> EditorViewportClient = nullptr;
+	TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene = nullptr;
 
 	/** Objects used by the scene. Must be managed for GC. */
 	TArray<TObjectPtr<UObject>> ManagedResources;
