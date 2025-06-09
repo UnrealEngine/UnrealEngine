@@ -30,7 +30,7 @@ if(NOT EXISTS ${CMAKE_SYSROOT})
 	message(FATAL_ERROR "Target '${UE_LINUX_TARGET}' does not exist in '${LINUX_MULTIARCH_ROOT}'!")
 endif()
 
-SET(LIBCXX_PATH "${CMAKE_CURRENT_LIST_DIR}/../../../Unix/LibCxx")
+SET(LIBCXX_PATH "${CMAKE_SYSROOT}")
 
 string(CONCAT UE_FLAGS
 	" -fPIC"
@@ -66,9 +66,9 @@ if(BUILD_WITH_LIBCXX)
 	string(CONCAT LIBCXX_FLAGS
 		"${LIBCXX_FLAGS}"
 		" -stdlib=libc++"
-		" -L${LIBCXX_PATH}/lib/Unix/${UE_LINUX_TARGET}"
-		" ${LIBCXX_PATH}/lib/Unix/${UE_LINUX_TARGET}/libc++.a"
-		" ${LIBCXX_PATH}/lib/Unix/${UE_LINUX_TARGET}/libc++abi.a"
+		" -L${LIBCXX_PATH}/lib64"
+		" ${LIBCXX_PATH}/lib64/libc++.a"
+		" ${LIBCXX_PATH}/lib64/libc++abi.a"
 		)
 	set(CMAKE_MODULE_LINKER_FLAGS "${LIBCXX_FLAGS}")
 	set(CMAKE_EXE_LINKER_FLAGS "${LIBCXX_FLAGS}")
