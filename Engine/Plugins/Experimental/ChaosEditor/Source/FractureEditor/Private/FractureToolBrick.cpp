@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "Engine/Selection.h"
 #include "FractureEditorStyle.h"
+#include "FractureEngineFracturing.h"
 #include "GameFramework/Actor.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
@@ -153,154 +154,11 @@ namespace FractureToolBrickLocals
 
 void UFractureToolBrick::GenerateBrickTransforms(const FBox& Bounds)
 {
-	const FVector& Min = Bounds.Min;
-	const FVector& Max = Bounds.Max;
-	const FVector Extents(Bounds.Max - Bounds.Min);
-
-	// Determine brick dimensions (length, depth, height) and make sure we do not exceed the limit for the number of bricks.
-	// If we would simply use the input dimensions, we are prone to running out of memory and/or exceeding the storage capabilities of TArray, and crash.
-	const FVector BrickDimensions = FractureToolBrickLocals::GetBrickDimensions(BrickSettings.Get(), Extents);
-
-	// Early out if we have inputs we cannot deal with.
-	if (BrickDimensions == FVector::ZeroVector)
-	{
-		return;
-	}
-
-	// Reserve correct amount of memory to avoid re-allocations.
-	BrickTransforms.Reserve(FractureToolBrickLocals::CalculateNumBricks(BrickDimensions, Extents));
-
-	const FVector BrickHalfDimensions(BrickDimensions * 0.5);
-	const FQuat HeaderRotation(FVector::UpVector, 1.5708);
-
-	if (BrickSettings->Bond == EFractureBrickBond::Stretcher)
-	{
-		bool OddY = false;
-		for (float yy = 0.f; yy <= Extents.Y; yy += BrickDimensions.Y)
-		{
-			bool Oddline = false;
-			for (float zz = BrickHalfDimensions.Z; zz <= Extents.Z; zz += BrickDimensions.Z)
-			{
-				for (float xx = 0.f; xx <= Extents.X; xx += BrickDimensions.X)
-				{
-					FVector BrickPosition(Min + FVector(Oddline ^ OddY ? xx : xx + BrickHalfDimensions.X, yy, zz));
-					BrickTransforms.Emplace(FTransform(BrickPosition));
-				}
-				Oddline = !Oddline;
-			}
-			OddY = !OddY;
-		}
-	}
-	else if (BrickSettings->Bond == EFractureBrickBond::Stack)
-	{
-		bool OddY = false;
-		for (float yy = 0.f; yy <= Extents.Y; yy += BrickDimensions.Y)
-		{
-			for (float zz = BrickHalfDimensions.Z; zz <= Extents.Z; zz += BrickDimensions.Z)
-			{
-				for (float xx = 0.f; xx <= Extents.X; xx += BrickDimensions.X)
-				{
-					FVector BrickPosition(Min + FVector(OddY ? xx : xx + BrickHalfDimensions.X, yy, zz));
-					BrickTransforms.Emplace(FTransform(BrickPosition));
-				}
-			}
-			OddY = !OddY;
-		}
-	}
-	else if (BrickSettings->Bond == EFractureBrickBond::English)
-	{
-		float HalfLengthDepthDifference = BrickHalfDimensions.X - BrickHalfDimensions.Y - BrickHalfDimensions.Y;
-		bool OddY = false;
-		for (float yy = 0.f; yy <= Extents.Y; yy += BrickDimensions.Y)
-		{
-			bool Oddline = false;
-			for (float zz = BrickHalfDimensions.Z; zz <= Extents.Z; zz += BrickDimensions.Z)
-			{
-				if (Oddline && !OddY) // header row
-				{
-					for (float xx = 0.f; xx <= Extents.X; xx += BrickDimensions.Y)
-					{
-						FVector BrickPosition(Min + FVector(Oddline ^ OddY ? xx : xx + BrickHalfDimensions.Y, yy + BrickHalfDimensions.Y, zz));
-						BrickTransforms.Emplace(FTransform(HeaderRotation, BrickPosition));
-					}
-				}
-				else if(!Oddline) // stretchers
-				{
-					for (float xx = 0.f; xx <= Extents.X; xx += BrickDimensions.X)
-					{
-						FVector BrickPosition(Min + FVector(Oddline ^ OddY ? xx : xx + BrickHalfDimensions.X, OddY ? yy + HalfLengthDepthDifference : yy - HalfLengthDepthDifference , zz));
-						BrickTransforms.Emplace(FTransform(BrickPosition));
-					}
-				}
-				Oddline = !Oddline;
-			}
-			OddY = !OddY;
-		}
-	}
-	else if (BrickSettings->Bond == EFractureBrickBond::Header)
-	{
-		bool OddY = false;
-		for (float yy = 0.f; yy <= Extents.Y; yy += BrickDimensions.X)
-		{
-			bool Oddline = false;
-			for (float zz = BrickHalfDimensions.Z; zz <= Extents.Z; zz += BrickDimensions.Z)
-			{
-				for (float xx = 0.f; xx <= Extents.X; xx += BrickDimensions.Y)
-				{
-					FVector BrickPosition(Min + FVector(Oddline ^ OddY ? xx : xx + BrickHalfDimensions.Y, yy, zz));
-					BrickTransforms.Emplace(FTransform(HeaderRotation, BrickPosition));
-				}
-				Oddline = !Oddline;
-			}
-			OddY = !OddY;
-		}
-	}
-	else if (BrickSettings->Bond == EFractureBrickBond::Flemish)
-	{
-		float HalfLengthDepthDifference = BrickHalfDimensions.X - BrickDimensions.Y;
-		bool OddY = false;
-		int32 RowY = 0;
-		for (float yy = 0.f; yy <= Extents.Y; yy += BrickDimensions.Y)
-		{
-			bool OddZ = false;
-			for (float zz = BrickHalfDimensions.Z; zz <= Extents.Z; zz += BrickDimensions.Z)
-			{
-				bool OddX = OddZ;
-				for (float xx = 0.f; xx <= Extents.X; xx += BrickHalfDimensions.X + BrickHalfDimensions.Y)
-				{
-					FVector BrickPosition(Min + FVector(xx,yy,zz));
-					if (OddX)
-					{
-						if(OddY) // runner
-						{
-							BrickTransforms.Emplace(FTransform(BrickPosition + FVector(0, HalfLengthDepthDifference, 0))); // runner
-						}
-						else
-						{
-							BrickTransforms.Emplace(FTransform(BrickPosition - FVector(0, HalfLengthDepthDifference, 0))); // runner
-
-						}
-					}
-					else if (!OddY) // header
-					{
-						BrickTransforms.Emplace(FTransform(HeaderRotation, BrickPosition + FVector(0, BrickHalfDimensions.Y, 0))); // header
-					}
-					OddX = !OddX;
-				}
-				OddZ = !OddZ;
-			}
-			OddY = !OddY;
-			++RowY;
-		}
-	}
-
-	const FVector BrickMax(BrickHalfDimensions);
-	const FVector BrickMin(-BrickHalfDimensions);
-
-	for (const auto& Transform : BrickTransforms)
-	{
-		AddBoxEdges(Transform.TransformPosition(BrickMin), Transform.TransformPosition(BrickMax));
-	}
+	FFractureEngineFracturing::GenerateBrickTransforms(Bounds,
+		BrickTransforms,
+		static_cast<EFractureBrickBondEnum>(BrickSettings->Bond),
+		BrickSettings->BrickLength, BrickSettings->BrickHeight, BrickSettings->BrickDepth,
+		Edges);
 }
 
 void UFractureToolBrick::UpdateBrickTransforms()

@@ -846,13 +846,25 @@ void FFractureEngineFracturing::GenerateBrickTransforms(const FBox& InBounds,
 	const float InBrickDepth,
 	TArray<TTuple<FVector, FVector>>& InOutEdges)
 {
-	const FVector& Min = InBounds.Min;
-	const FVector& Max = InBounds.Max;
-	const FVector Extents(InBounds.Max - InBounds.Min);
-
 	// Determine brick dimensions (length, depth, height) and make sure we do not exceed the limit for the number of bricks.
 	// If we would simply use the input dimensions, we are prone to running out of memory and/or exceeding the storage capabilities of TArray, and crash.
-	const FVector BrickDimensions = FractureToolBrickLocals::GetBrickDimensions(InBrickLength, InBrickHeight, InBrickDepth, Extents);
+	const FVector BrickDimensions = FractureToolBrickLocals::GetBrickDimensions(InBrickLength, InBrickHeight, InBrickDepth, InBounds.Max - InBounds.Min);
+	const FVector BrickHalfDimensions(BrickDimensions * 0.5);
+
+	// make conservative version of dims to account for 90-degree brick rotation in some patterns
+	FVector ConservativeHalfBrick = BrickHalfDimensions;
+	if (InBond != EFractureBrickBondEnum::Dataflow_FractureBrickBond_Stretcher && InBond != EFractureBrickBondEnum::Dataflow_FractureBrickBond_Stack)
+	{
+		double MaxXY = FMath::Max(ConservativeHalfBrick.X, ConservativeHalfBrick.Y);
+		ConservativeHalfBrick.X = MaxXY;
+		ConservativeHalfBrick.Y = MaxXY;
+	}
+
+	const FVector Min = InBounds.Min;
+	// Bricks are tiled up to the point where their center is beyond Max in any dimension, so
+	// to cover InBounds, we need this Max to be at least a half-brick beyond the InBounds.Max
+	const FVector Max = InBounds.Max + ConservativeHalfBrick + FVector(UE_DOUBLE_KINDA_SMALL_NUMBER);
+	const FVector Extents(Max - Min);
 
 	// Early out if we have inputs we cannot deal with.
 	if (BrickDimensions == FVector::ZeroVector)
@@ -863,8 +875,7 @@ void FFractureEngineFracturing::GenerateBrickTransforms(const FBox& InBounds,
 	// Reserve correct amount of memory to avoid re-allocations.
 	InOutBrickTransforms.Reserve(FractureToolBrickLocals::CalculateNumBricks(BrickDimensions, Extents));
 
-	const FVector BrickHalfDimensions(BrickDimensions * 0.5);
-	const FQuat HeaderRotation(FVector::UpVector, 1.5708);
+	const FQuat HeaderRotation(FVector::UpVector, UE_DOUBLE_HALF_PI);
 
 	if (InBond == EFractureBrickBondEnum::Dataflow_FractureBrickBond_Stretcher)
 	{
@@ -1040,8 +1051,6 @@ int32 FFractureEngineFracturing::BrickCutter(FManagedArrayCollection& InOutColle
 		// and there are no further side effects.
 		const FVector BrickDimensions = FractureToolBrickLocals::GetBrickDimensions(InBrickLength, InBrickHeight, InBrickDepth, Bounds.Max - Bounds.Min);
 		const FVector BrickHalfDimensions(BrickDimensions * 0.5);
-
-		const FQuat HeaderRotation(FVector::UpVector, 1.5708);
 
 		TArray<FBox> BricksToCut;
 
