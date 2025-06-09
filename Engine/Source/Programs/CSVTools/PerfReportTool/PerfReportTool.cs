@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.249.0";
+        private static string VersionString = "4.250.0";
 
         public static string Get() { return VersionString; }
     };
@@ -1737,6 +1737,9 @@ namespace PerfReportTool
 							".catch(err => console.log(err));" +
 							"</script>";
 						htmlSection.WriteLine(script);
+
+						string expandedGraphUrl = graphUrl + "&tohtml=true";
+						htmlSection.WriteLine($"<a href=\"{expandedGraphUrl}\" style=\"text-decoration:none\">View <b>&#x26F6;</b></a>");
 					}
 					else
 					{
