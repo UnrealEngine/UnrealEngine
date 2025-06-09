@@ -52,5 +52,6 @@ namespace VerseFN
         inline bool ImprovedCheckForIncorrectUseOfLocalized(const uint32_t CurrentVersion)   { return CurrentVersion >= 3700; }
         inline bool EnableConcreteSubtype(const uint32_t CurrentVersion)                     { return CurrentVersion >= 3700; }
         inline bool EnableAwaitMacro(const uint32_t CurrentVersion)                          { return CurrentVersion >= 3700; }
+        inline bool EnforceCastableTag(const uint32_t CurrentVersion)                        { return CurrentVersion >= 3700; }
     }
 }

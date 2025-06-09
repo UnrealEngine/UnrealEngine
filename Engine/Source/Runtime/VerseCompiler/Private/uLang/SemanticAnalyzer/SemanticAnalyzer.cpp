@@ -4254,6 +4254,20 @@ private:
             [this, Class, DefAttributes, DefinitionAst, &MacroCallAst, ExprCtx, ExprArgs]() mutable
             {
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
+                
+                // @HACK: https://jira.it.epicgames.com/browse/SOL-8201 we have no way of adding effects like e.g. <castable> behind an upload FN version check,
+                // so this hack will have to do for now in order to make "tag" <castable> without breaking older projects.
+                if (!VerseFN::UploadedAtFNVersion::EnforceCastableTag(_Context._Package->_UploadedAtFNVersion))
+                {
+                    if (Class->GetScopePath('/', EPathMode::Default) == "Verse.org/Simulation/Tags/tag")
+                    {
+                        EnqueueDeferredTask(Deferred_PropagateAttributes,
+                            [this, Class]()
+                            {
+                                Class->_Definition->_EffectAttributable.RemoveAttributeClass(_Program->_castableClass, *_Program);
+                            });
+                    }
+                }
 
                 const CAttributable::EAttributableScope AttributedExprScope = GetAttributableClassScope(Class);
                 const EDeferredPri DeferredAttributePri = Class->IsClass(*_Program->_attributeClass) 
