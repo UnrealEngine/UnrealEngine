@@ -7,6 +7,15 @@
 #include "Containers/StringView.h"
 #include "HAL/IConsoleManager.h"
 
+#if !UE_BUILD_SHIPPING
+#include "IO/IoStoreOnDemand.h"
+#include "Internationalization/Regex.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
+#endif // !UE_BUILD_SHIPPING
+
 namespace UE::IoStore
 {
 
@@ -32,6 +41,58 @@ static bool ValidateUrl(FAnsiStringView Url, FString& Reason)
 	//TODO: Add better validation
 	return Url.StartsWith("http") || Url.StartsWith("https");
 }
+
+#if !UE_BUILD_SHIPPING
+
+static bool ShouldSkipUrl(const FString& Url)
+{
+	struct FDevCDNCheck
+	{
+		FDevCDNCheck()
+		{
+			if (FParse::Param(FCommandLine::Get(), TEXT("Ias.SkipDevCDNs")))
+			{
+				FString ConfigRegex;
+				GConfig->GetString(TEXT("Ias"), TEXT("DevelopmentCDNPattern"), ConfigRegex, GEngineIni);
+
+				if (!ConfigRegex.IsEmpty())
+				{
+					Pattern = MakeUnique<FRegexPattern>(MoveTemp(ConfigRegex));
+				}
+			}
+		}
+
+		bool IsDevCNDUrl(const FString& Url) const
+		{
+			if (Pattern == nullptr)
+			{
+				return false;
+			}
+			else
+			{
+				FRegexMatcher Regex = FRegexMatcher(*Pattern, Url);
+				return Regex.FindNext();
+			}
+		}
+	private:
+
+		TUniquePtr<FRegexPattern> Pattern;
+	} static DevCDNCheck;
+
+	return DevCDNCheck.IsDevCNDUrl(Url);
+}
+
+static bool ShouldSkipUrl(const FStringView& Url)
+{
+	return ShouldSkipUrl(FString(Url));
+}
+
+static bool ShouldSkipUrl(FAnsiStringView Url)
+{
+	return ShouldSkipUrl(FString(Url));
+}
+
+#endif // !UE_BUILD_SHIPPING
 
 } // namespace Private
 
@@ -152,13 +213,23 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FAnsi
 			return FIoStatus(EIoErrorCode::InvalidParameter, Reason);
 		}
 
+#if !UE_BUILD_SHIPPING
+		if (Private::ShouldSkipUrl(UrlView))
+		{
+			UE_LOGFMT(LogIas, Log, "Skipping development CDN '{Url}' when creating HostGroup", UrlView);
+			continue;
+		}
+#endif // !UE_BUILD_SHIPPING
+
 		FAnsiString AnsiUrl(Url);
 		if (Config::bForceInsecureHttp)
 		{
 			AnsiUrl.ReplaceInline("https", "http");
 		}
+
 		Impl->HostUrls.Add(MoveTemp(AnsiUrl));
 	}
+
 	Impl->PrimaryIndex = 0; 
 
 	return FOnDemandHostGroup(MoveTemp(Impl)); 
@@ -189,6 +260,14 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FStri
 		{
 			return FIoStatus(EIoErrorCode::InvalidParameter, Reason);
 		}
+
+#if !UE_BUILD_SHIPPING
+		if (Private::ShouldSkipUrl(UrlView))
+		{
+			UE_LOGFMT(LogIas, Log, "Skipping development CDN '{Url}' when creating HostGroup", UrlView);
+			continue;
+		}
+#endif // !UE_BUILD_SHIPPING
 
 		if (Config::bForceInsecureHttp)
 		{
