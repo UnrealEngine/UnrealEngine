@@ -315,6 +315,11 @@ public:
 
 	/** Utility to allow overrides of Modify to avoid doing work if this object cannot be safely modified */
 	COREUOBJECT_API bool CanModify() const;
+
+	/** Returns a list of additional objects that will need to be replaced with uncooked versions when this object is being replaced with uncooked. Defaults to no objects */
+	UE_INTERNAL
+	COREUOBJECT_API virtual void GetAdditionalObjectsToUncook(TArray<UObject*>& AdditionalObjects) const { }
+
 #else
 	FORCEINLINE bool Modify(bool bAlwaysMarkDirty = true) { return false; }
 	FORCEINLINE bool IsCapturingAsRootObjectForTransaction() const { return false; };

@@ -72,6 +72,9 @@
 #include "UnrealEdGlobals.h"
 #include "Algo/AnyOf.h"
 #include "Misc/WarnIfAssetsLoadedInScope.h"
+#include "CoreGlobalsInternal.h"
+#include "Serialization/PackageStore.h"
+
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
@@ -85,6 +88,11 @@ void FAssetFileContextMenu::MakeContextMenu(UToolMenu* InMenu, const TArray<FAss
 	if(Context && Context->bContainsUnsupportedAssets)
 	{
 		return;
+	}
+
+	if (Context)
+	{
+		OnRefreshView = Context->OnRefreshView;
 	}
 	
 	if (SelectedAssets.Num() > 0)
@@ -431,6 +439,22 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 				FCanExecuteAction::CreateSP(this, &FAssetFileContextMenu::CanExecuteReload)
 			)
 		);
+
+		if (IsRunningHybridCookedEditor())
+		{
+			// Reload
+			Section.AddMenuEntry(
+				"ReloadUncooked",
+				LOCTEXT("ReloadUncooked", "Reload Uncooked Version"),
+				LOCTEXT("ReloadTooltip", "Reload the selected assets from their uncooked file on disk."),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteReloadUncooked),
+					FCanExecuteAction::CreateSP(this, &FAssetFileContextMenu::CanExecuteReloadUncooked)
+				)
+			);
+		}
+
 
 		// Load
 		Section.AddMenuEntry(
@@ -1624,7 +1648,34 @@ bool FAssetFileContextMenu::CanExecuteReload() const
 	return SelectedAssets.Num() > 0;
 }
 
-void FAssetFileContextMenu::ExecuteReload()
+static void ProcessObjectForUncook(const UObject* Obj, TArray<UPackage*>& PackagesToReload)
+{
+	if (Obj == nullptr)
+	{
+		return;
+	}
+
+	// tell package stores to stop serving cooked packages
+	FHybridPackageStoreBackend::ForceLoadPackageAsLoose(Obj->GetPackage()->GetPackageId());
+
+	UPackage* Pkg = Obj->GetPackage();
+	if (Pkg->HasAnyPackageFlags(PKG_Cooked))
+	{
+		PackagesToReload.AddUnique(Pkg);
+	}
+
+	// now unload any additional packages for anything this object needs
+	TArray<UObject*> AdditionalObjects;
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
+	Obj->GetAdditionalObjectsToUncook(AdditionalObjects);
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
+	for (UObject* RelatedObj : AdditionalObjects)
+	{
+		ProcessObjectForUncook(RelatedObj, PackagesToReload);
+	}
+}
+
+static void ReloadPackages(TArray<FAssetData>& Assets, bool bUncookPackages)
 {
 	// Don't allow asset reload during PIE
 	if (GIsEditor)
@@ -1640,11 +1691,11 @@ void FAssetFileContextMenu::ExecuteReload()
 		}
 	}
 
-	if (SelectedAssets.Num() > 0)
+	if (Assets.Num() > 0)
 	{
 		TArray<UPackage*> PackagesToReload;
 
-		for (auto AssetIt = SelectedAssets.CreateConstIterator(); AssetIt; ++AssetIt)
+		for (auto AssetIt = Assets.CreateConstIterator(); AssetIt; ++AssetIt)
 		{
 			const FAssetData& AssetData = *AssetIt;
 
@@ -1670,7 +1721,24 @@ void FAssetFileContextMenu::ExecuteReload()
 				continue;
 			}
 
-			PackagesToReload.AddUnique(AssetData.GetPackage());
+			// simple case of just reloading
+			if (!bUncookPackages)
+			{
+				PackagesToReload.AddUnique(AssetData.GetPackage());
+			}
+			// complexity for uncooked a packages and it's dependencies
+			else
+			{
+				// if the object wasn't loaded, maybe it's because it was cooked, so reload the whole package uncooked,
+				// then we can try again for it's related objects
+				UObject* AssetObj = AssetData.FastGetAsset();
+				if (AssetObj == nullptr)
+				{
+					UPackageTools::ReloadPackages({ AssetData.GetPackage() } );
+				}
+
+				ProcessObjectForUncook(AssetData.FastGetAsset(), PackagesToReload);
+			}
 		}
 
 		if (PackagesToReload.Num() > 0)
@@ -1679,6 +1747,23 @@ void FAssetFileContextMenu::ExecuteReload()
 		}
 	}
 }
+
+void FAssetFileContextMenu::ExecuteReload()
+{
+	ReloadPackages(SelectedAssets, /*bUncook*/false);
+}
+
+bool FAssetFileContextMenu::CanExecuteReloadUncooked() const
+{
+	return SelectedAssets.Num() > 0;
+}
+
+void FAssetFileContextMenu::ExecuteReloadUncooked()
+{
+	ReloadPackages(SelectedAssets, /*bUncook*/true);
+	OnRefreshView.ExecuteIfBound();
+}
+
 
 void FAssetFileContextMenu::ExecuteConsolidate()
 {

@@ -16,6 +16,7 @@ class FAssetFileContextMenu : public TSharedFromThis<FAssetFileContextMenu>
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnShowAssetsInPathsView, const TArray<FAssetData>& /*AssetsToFind*/);
+	DECLARE_DELEGATE(FOnRefreshView);
 
 	/** Makes the context menu widget */
 	UE_API void MakeContextMenu(
@@ -76,6 +77,12 @@ private:
 
 	/** Handler for Reload */
 	UE_API void ExecuteReload();
+
+	/** Handler to check to see if a reload uncooked command is allowed */
+	bool CanExecuteReloadUncooked() const;
+
+	/** Handler for Reload Uncooked */
+	void ExecuteReloadUncooked();
 
 	/** Is allowed to modify files or folders under this path */
 	UE_API bool CanModifyPath(const FString& InPath) const;
@@ -244,6 +251,7 @@ private:
 	TWeakPtr<SWidget> ParentWidget;
 
 	FOnShowAssetsInPathsView OnShowAssetsInPathsView;
+	FOnRefreshView OnRefreshView;
 
 	/** Cached CanExecute vars */
 	bool bAtLeastOneNonRedirectorSelected = false;
