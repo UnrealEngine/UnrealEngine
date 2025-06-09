@@ -203,6 +203,13 @@ class FDynamicMesh3Policy
 		FDynamicMesh3::FEdgeSplitInfo EdgeSplitInfo;
 		const UE::Geometry::EMeshResult Result = Mesh.SplitEdge(EdgeID, EdgeSplitInfo, Weight);
 
+		UE::Geometry::FEdgeSplitInfo SplitInfoResult;
+		if (Result != UE::Geometry::EMeshResult::Ok)
+		{
+			SplitInfoResult.NewTriIndex[0] = IndexConstants::InvalidID;
+			return SplitInfoResult;
+		}
+
 		if (bHasEdgeConstraints)
 		{
 			// update the edge constraints, the constraints on the edge remain
@@ -210,10 +217,7 @@ class FDynamicMesh3Policy
 			// the other 2 edges are new and don't inherit any constraints.
 			Constraints.SetOrUpdateEdgeConstraint(EdgeSplitInfo.NewEdges[0], Constraints.GetEdgeConstraint(EdgeID));
 		}
-
-		check(Result == UE::Geometry::EMeshResult::Ok);
-
-		UE::Geometry::FEdgeSplitInfo SplitInfoResult;
+				
 		SplitInfoResult.OldTriIndex = EdgeSplitInfo.OriginalTriangles;
 		SplitInfoResult.NewTriIndex = EdgeSplitInfo.NewTriangles;
 		SplitInfoResult.NewVertIndex[0] = EdgeSplitInfo.NewVertex;
@@ -229,10 +233,16 @@ class FDynamicMesh3Policy
 		const FIndex3i Triangle = Mesh.GetTriangle(TriIndex);
 
 		FDynamicMesh3::FPokeTriangleInfo PokeTriangleInfo;
-		const UE::Geometry::EMeshResult Result = Mesh.PokeTriangle(TriIndex, FVector3d(Barycentrics), PokeTriangleInfo);
-		check(Result == UE::Geometry::EMeshResult::Ok);
 
 		UE::Geometry::FPokeInfo PokeInfoResult;
+
+		const UE::Geometry::EMeshResult Result = Mesh.PokeTriangle(TriIndex, FVector3d(Barycentrics), PokeTriangleInfo);
+		if (Result != UE::Geometry::EMeshResult::Ok)
+		{
+			PokeInfoResult.NewTriIndex[0] = IndexConstants::InvalidID;
+			return PokeInfoResult;
+		}
+				
 		PokeInfoResult.NewTriIndex = { TriIndex, PokeTriangleInfo.NewTriangles[0], PokeTriangleInfo.NewTriangles[1] };
 		PokeInfoResult.EdgeIndex = { 0, 0, 0 };
 
@@ -268,8 +278,15 @@ class FDynamicMesh3Policy
 
 		check(!bHasEdgeConstraints || Constraints.GetEdgeConstraint(EdgeID).CanFlip());
 
+		UE::Geometry::FFlipEdgeInfo FlipEdgeInfo;
+
 		const UE::Geometry::EMeshResult Result = Mesh.FlipEdge(EdgeID, DMEdgeFlipInfo);
-		check(Result == UE::Geometry::EMeshResult::Ok);
+
+		if (Result != UE::Geometry::EMeshResult::Ok)
+		{
+			FlipEdgeInfo.Triangles = FIndex2i(IndexConstants::InvalidID, IndexConstants::InvalidID);
+			return FlipEdgeInfo;
+		}
 
 		// remove constraints from flipped edge, it's a new edge that can't inherit in a meaningful way
 		// from the original edge. if there were split constraints, it would have implied also setting a flip constraint
@@ -283,7 +300,7 @@ class FDynamicMesh3Policy
 		check(FlippedEdge.Vert[0] == FMath::Min(DMEdgeFlipInfo.OpposingVerts[0], DMEdgeFlipInfo.OpposingVerts[1]));
 		check(FlippedEdge.Vert[1] == FMath::Max(DMEdgeFlipInfo.OpposingVerts[0], DMEdgeFlipInfo.OpposingVerts[1]));
 
-		UE::Geometry::FFlipEdgeInfo FlipEdgeInfo;
+		
 		FlipEdgeInfo.Triangles = DMEdgeFlipInfo.Triangles;
 
 		// FDynamicMesh3::FlipEdge always constructs the triangles with shared edges first.

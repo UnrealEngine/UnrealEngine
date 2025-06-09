@@ -29,22 +29,22 @@ struct FEdgeSplitInfo
 {
 	using FIndex2i = UE::Geometry::FIndex2i;
 	FIndex2i OldTriIndex;  //< triangle indices before split
-	FIndex2i NewTriIndex;  //< newly added triangles indices NewTriIndex[i] will be on the same side as OldTriIndex[i] for i=0,1
+	FIndex2i NewTriIndex;  //< newly added triangles indices NewTriIndex[i] will be on the same side as OldTriIndex[i] for i=0,1, or IndexConstants::InvalidID on failure
 	FIndex2i NewVertIndex; //< indices of newly introduced vertices (NewVertIndex[i] is the shared vertex of OldTriIndex[i] and NewTriIndex[i])
 };
 
 struct FPokeInfo
 {
 	using FIndex3i = UE::Geometry::FIndex3i;
-	FIndex3i NewTriIndex  { -1, -1, -1 };  //< indices of the newly created triangles
-	FIndex3i EdgeIndex    { -1, -1, -1 };  //< for each of the new triangles the edge index corresponding to the original triangle edge
-	int32    NewVertIndex { -1 };          //< index of newly created vertex
+	FIndex3i NewTriIndex;  //< indices of the newly created triangles, or IndexConstants::InvalidID on failure
+	FIndex3i EdgeIndex;    //< for each of the new triangles the edge index corresponding to the original triangle edge
+	int32    NewVertIndex; //< index of newly created vertex
 };
 
 struct FFlipEdgeInfo
 {
 	using FIndex2i = UE::Geometry::FIndex2i;
-	FIndex2i Triangles;    //< triangle indices corresponding to the newly flipped triangles
+	FIndex2i Triangles;    //< triangle indices corresponding to the newly flipped triangles, or IndexConstants::InvalidID on failure
 	FIndex2i SharedEdge;   //< local edge index [0..2] of the new shared edge, with respect to triangle indices above
 };
 
@@ -698,6 +698,11 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::SplitTriangle( uin
 
 			const FEdgeSplitInfo SplitInfo = Mesh.SplitEdge( TriIndex, EdgeIndex, Barycentrics[EdgeIndex] );
 
+			if (SplitInfo.NewTriIndex[0] == IndexConstants::InvalidID)
+			{
+				return;
+			}
+
 			int NumNewTris = 0;
 			// evaluate the displacement at the newly created vertices, possibly material seam
 			// requires to evaluate displacement twice
@@ -745,22 +750,26 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::SplitTriangle( uin
 	}
 
 	// regular interior point split (poke)
-	const VecType NewDisplacement = DisplacementPolicy.GetDisplacement( Barycentrics, TriIndex );
 	const FPokeInfo pokeInfo = Mesh.PokeTriangle(TriIndex, Barycentrics);
 
-	check(pokeInfo.NewTriIndex[0] == TriIndex);
-	
-	GrowTriRecords(FMath::Max(pokeInfo.NewTriIndex[1], pokeInfo.NewTriIndex[2])+1);
-	check(pokeInfo.NewTriIndex[1] < Mesh.MaxTriID());
-	check(pokeInfo.NewTriIndex[2] < Mesh.MaxTriID());
-
-	for( uint32 LocalTriIndex = 0; LocalTriIndex < 3; ++LocalTriIndex )
+	if (pokeInfo.NewTriIndex[0] != IndexConstants::InvalidID)
 	{
-		AddFindRequest( pokeInfo.NewTriIndex[LocalTriIndex] );
-		TryDelaunayFlip( pokeInfo.NewTriIndex[LocalTriIndex], pokeInfo.EdgeIndex[LocalTriIndex] );
+		const VecType NewDisplacement = DisplacementPolicy.GetDisplacement(Barycentrics, TriIndex);
+
+		check(pokeInfo.NewTriIndex[0] == TriIndex);
+
+		GrowTriRecords(FMath::Max(pokeInfo.NewTriIndex[1], pokeInfo.NewTriIndex[2]) + 1);
+		check(pokeInfo.NewTriIndex[1] < Mesh.MaxTriID());
+		check(pokeInfo.NewTriIndex[2] < Mesh.MaxTriID());
+
+		for (uint32 LocalTriIndex = 0; LocalTriIndex < 3; ++LocalTriIndex)
+		{
+			AddFindRequest(pokeInfo.NewTriIndex[LocalTriIndex]);
+			TryDelaunayFlip(pokeInfo.NewTriIndex[LocalTriIndex], pokeInfo.EdgeIndex[LocalTriIndex]);
+		}
+
+		SetDisplacementAt(pokeInfo.NewVertIndex, NewDisplacement);
 	}
-	
-	SetDisplacementAt(pokeInfo.NewVertIndex, NewDisplacement);
 }
 
 template <typename MeshT, typename DisplacementPolicyT>
@@ -867,22 +876,27 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::TryDelaunayFlip( i
 	const bool bFlipEdge = LaplacianWeight < RealType(-1e-6);
 	if( bFlipEdge )
 	{
-		const int32 AdjTriIndex     = OppositeEdge.Get<0>();
-		const int32 AdjTriEdgeIndex = OppositeEdge.Get<1>();
+		const FFlipEdgeInfo FlipEdgeInfo = Mesh.FlipEdge(TriIndex, TriEdgeIndex);
 
-		RemoveSplitRequest( TriIndex );
-		RemoveSplitRequest( AdjTriIndex );
+		if (FlipEdgeInfo.Triangles[0] != IndexConstants::InvalidID)
+		{
+			check(FlipEdgeInfo.Triangles[1] != IndexConstants::InvalidID);
 
-		AddFindRequest( TriIndex );
-		AddFindRequest( AdjTriIndex );
+			const int32 AdjTriIndex = OppositeEdge.Get<0>();
+			const int32 AdjTriEdgeIndex = OppositeEdge.Get<1>();
 
-		const auto FlipEdgeInfo = Mesh.FlipEdge(TriIndex, TriEdgeIndex);
+			RemoveSplitRequest(TriIndex);
+			RemoveSplitRequest(AdjTriIndex);
 
-		TryDelaunayFlip(FlipEdgeInfo.Triangles[0], NextEdge(FlipEdgeInfo.SharedEdge[0]));
-		TryDelaunayFlip(FlipEdgeInfo.Triangles[0], PrevEdge(FlipEdgeInfo.SharedEdge[0]));
+			AddFindRequest(TriIndex);
+			AddFindRequest(AdjTriIndex);
 
-		TryDelaunayFlip(FlipEdgeInfo.Triangles[1], PrevEdge(FlipEdgeInfo.SharedEdge[1]));
-		TryDelaunayFlip(FlipEdgeInfo.Triangles[1], NextEdge(FlipEdgeInfo.SharedEdge[1]));
+			TryDelaunayFlip(FlipEdgeInfo.Triangles[0], NextEdge(FlipEdgeInfo.SharedEdge[0]));
+			TryDelaunayFlip(FlipEdgeInfo.Triangles[0], PrevEdge(FlipEdgeInfo.SharedEdge[0]));
+
+			TryDelaunayFlip(FlipEdgeInfo.Triangles[1], PrevEdge(FlipEdgeInfo.SharedEdge[1]));
+			TryDelaunayFlip(FlipEdgeInfo.Triangles[1], NextEdge(FlipEdgeInfo.SharedEdge[1]));
+		}
 	}
 }
 
