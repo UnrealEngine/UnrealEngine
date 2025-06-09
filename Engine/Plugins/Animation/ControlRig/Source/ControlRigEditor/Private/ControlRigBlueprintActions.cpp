@@ -305,20 +305,9 @@ UControlRigBlueprint* FControlRigBlueprintActions::CreateControlRigFromSkeletalM
 
 USkeletalMesh* FControlRigBlueprintActions::GetSkeletalMeshFromControlRigBlueprint(const FAssetData& InAsset)
 {
-	// The asset could be a UControlRigBlueprint, or a UControlRigBlueprintGeneratedClass (in the case of a UEFN rig)
-	
-	if (InAsset.GetClass() != UControlRigBlueprint::StaticClass()
-		&& InAsset.GetClass() != UControlRigBlueprintGeneratedClass::StaticClass())
+	if (InAsset.GetClass() != UControlRigBlueprint::StaticClass())
 	{
 		return nullptr;
-	}
-
-	if (const UControlRigBlueprintGeneratedClass* Class = Cast<UControlRigBlueprintGeneratedClass>(InAsset.GetAsset()))
-	{
-		if(Class->PreviewMeshPath.IsValid())
-		{
-			return Cast<USkeletalMesh>(Class->PreviewMeshPath.TryLoad());
-		}
 	}
 	
 	if (const UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(InAsset.GetAsset()))

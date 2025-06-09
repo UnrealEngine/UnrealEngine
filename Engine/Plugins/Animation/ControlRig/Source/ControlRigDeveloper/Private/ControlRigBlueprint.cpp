@@ -84,11 +84,6 @@ UControlRigBlueprint::UControlRigBlueprint()
 UClass* UControlRigBlueprint::RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO)
 {
 	UClass* Result = Super::RegenerateClass(ClassToRegenerate, PreviousCDO);
-	if (UControlRigBlueprintGeneratedClass* Generated = Cast<UControlRigBlueprintGeneratedClass>(Result))
-	{
-		Generated->PreviewMeshPath = GetPreviewMesh();
-		Generated->bAllowMultipleInstances = bAllowMultipleInstances;
-	}
 	Hierarchy->CleanupInvalidCaches();
 	PropagateHierarchyFromBPToInstances();
 	return Result;
@@ -927,11 +922,6 @@ void UControlRigBlueprint::Serialize(FArchive& Ar)
 		ModularRigModel.UpdateCachedChildren();
 		ModularRigModel.Connections.UpdateFromConnectionList();
 	}
-}
-
-UClass* UControlRigBlueprint::GetBlueprintClass() const
-{
-	return UControlRigBlueprintGeneratedClass::StaticClass();
 }
 
 void UControlRigBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)

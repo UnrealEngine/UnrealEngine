@@ -100,7 +100,6 @@ public:
 #if WITH_EDITOR
 
 	// UBlueprint interface
-	CONTROLRIGDEVELOPER_API virtual UClass* GetBlueprintClass() const override;
 	CONTROLRIGDEVELOPER_API virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) override;
 	virtual bool SupportedByDefaultBlueprintFactory() const override { return false; }
 	virtual bool IsValidForBytecodeOnlyRecompile() const override { return false; }
