@@ -15,6 +15,11 @@ void UEnvQueryGenerator::UpdateNodeVersion()
 	VerNum = EnvQueryGeneratorVersion::Latest;
 }
 
+EEnvQueryResultNormalizationOption UEnvQueryGenerator::GetNormalizationOption() const
+{
+	return EnvQueryResultNormalizationOption;
+}
+
 void UEnvQueryGenerator::PostLoad()
 {
 	Super::PostLoad();

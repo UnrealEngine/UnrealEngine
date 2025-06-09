@@ -5,8 +5,9 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
-#include "EnvironmentQuery/Items/EnvQueryItemType.h"
 #include "EnvironmentQuery/EnvQueryNode.h"
+#include "EnvironmentQuery/EnvQueryTypes.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType.h"
 #include "EnvQueryGenerator.generated.h"
 
 namespace EnvQueryGeneratorVersion
@@ -36,6 +37,7 @@ class UEnvQueryGenerator : public UEnvQueryNode
 	virtual void GenerateItems(FEnvQueryInstance& QueryInstance) const { checkNoEntry(); }
 	virtual bool IsValidGenerator() const { return ItemType != nullptr; }
 	bool CanRunAsync() const { return bCanRunAsync; }
+	EEnvQueryResultNormalizationOption GetNormalizationOption() const;
 
 	AIMODULE_API virtual void PostLoad() override;
 	AIMODULE_API void UpdateNodeVersion() override;
@@ -44,4 +46,12 @@ protected:
 	/** To be overwritten by MassEnvQueryGenerators to indicate that they will run asynchronously. */
 	UPROPERTY(EditDefaultsOnly, Category = Option, AdvancedDisplay)
 	uint32 bCanRunAsync : 1;
+
+	/** Should the scores be normalized or not before returning the result. 
+	 *  If set to UEnvQueryResultNormalizationOption::Default, only runmode EEnvQueryRunMode::AllMatching is normalized and the other modes are not
+	 *  If set to UEnvQueryResultNormalizationOption::Normalized, all run modes will be normalized.
+	 *  If set to UEnvQueryResultNormalizationOption::Unaltered, all run modes will NOT be normalized.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = Option, AdvancedDisplay)
+	EEnvQueryResultNormalizationOption EnvQueryResultNormalizationOption = EEnvQueryResultNormalizationOption::Default;
 };

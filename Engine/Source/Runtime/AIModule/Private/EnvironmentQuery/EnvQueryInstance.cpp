@@ -799,18 +799,46 @@ void FEnvQueryInstance::FinalizeQuery()
 {
 	if (NumValidItems > 0)
 	{
+		EEnvQueryResultNormalizationOption NormalizationOption = EEnvQueryResultNormalizationOption::Default;
+		if (const UEnvQueryGenerator* Generator = Options[OptionIndex].Generator)
+		{
+			NormalizationOption = Generator->GetNormalizationOption();
+		}
+
 		if (Mode == EEnvQueryRunMode::SingleResult)
 		{
 			// if last test was not pure condition: sort and pick one of best items
 			if (bFoundSingleResult == false && bPassOnSingleResult == false)
 			{
 				SortScores();
+
+				switch (NormalizationOption)
+				{
+				case EEnvQueryResultNormalizationOption::Default: // falling through on purpose
+				case EEnvQueryResultNormalizationOption::Unaltered:
+					break;
+				case EEnvQueryResultNormalizationOption::Normalized:
+					NormalizeScores();
+					break;
+				}
+
 				PickSingleItem(0);
 			}
 		}
 		else if (Mode == EEnvQueryRunMode::RandomBest5Pct || Mode == EEnvQueryRunMode::RandomBest25Pct)
 		{
 			SortScores();
+
+			switch (NormalizationOption)
+			{
+			case EEnvQueryResultNormalizationOption::Default: // falling through on purpose
+			case EEnvQueryResultNormalizationOption::Unaltered:
+				break;
+			case EEnvQueryResultNormalizationOption::Normalized:
+				NormalizeScores();
+				break;
+			}
+
 			const float ScoreRangePct = (Mode == EEnvQueryRunMode::RandomBest5Pct) ? 0.95f : 0.75f;
 			PickRandomItemOfScoreAtLeast(Items[0].Score * ScoreRangePct);
 		}
@@ -827,7 +855,15 @@ void FEnvQueryInstance::FinalizeQuery()
 
 			// normalizing after scoring and reducing number of elements to not 
 			// do anything for discarded items
-			NormalizeScores();
+			switch (NormalizationOption)
+			{
+			case EEnvQueryResultNormalizationOption::Unaltered:
+				break;
+			case EEnvQueryResultNormalizationOption::Default: // falling through on purpose
+			case EEnvQueryResultNormalizationOption::Normalized:
+				NormalizeScores();
+				break;
+			}
 		}
 
 		MarkAsFinishedWithoutIssues();

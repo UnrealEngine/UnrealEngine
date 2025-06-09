@@ -195,6 +195,14 @@ namespace EEnvQueryRunMode
 }
 
 UENUM()
+enum class EEnvQueryResultNormalizationOption : uint8
+{
+	Default,
+	Normalized,
+	Unaltered
+};
+
+UENUM()
 namespace EEnvQueryParam
 {
 	enum Type : int
