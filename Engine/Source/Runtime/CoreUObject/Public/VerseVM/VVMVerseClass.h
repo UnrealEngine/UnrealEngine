@@ -259,13 +259,19 @@ public:
 	COREUOBJECT_API static const FName StructPaddingDummyName;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName);
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-
 	UPROPERTY()
 	Verse::TWriteBarrier<Verse::VClass> Class;
 
-	Verse::TWriteBarrier<Verse::VShape> Shape;
+	// The VShape representing this class's layout. This is a placeholder before linking.
+	Verse::VRestValue Shape{0};
+
+	// A pointer to the CDO. This is a placeholder before its Verse constructor has run.
+	Verse::VRestValue ConstructedDefaultObject{0};
+
+	void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
+
+	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName);
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #endif
 
 	/**

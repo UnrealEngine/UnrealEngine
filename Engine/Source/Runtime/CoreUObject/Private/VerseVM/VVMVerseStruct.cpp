@@ -68,9 +68,19 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
 
+	if (HasAnyFlags(RF_WasLoaded) && (VerseClassFlags & VCLASS_UHTNative) == 0)
+	{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+		SetShape(Context, Class->CreateShapeForExistingUStruct(Context));
+#endif
+	}
+
+#if WITH_VERSE_BPVM
 	// Only do this for classes we're loading from disk/file -- in-memory generated ones
-	// have these functions executed for them via Verse::FUObjectGenerator or FVerseVMAssembler
+	// do this in Verse::FUObjectGenerator
 	if (HasAnyFlags(RF_WasLoaded))
+#endif
 	{
 		// For native classes, we need to bind them explicitly here -- we need to do it
 		// after Super::Link() (so it can find named properties/functions), but before
@@ -182,6 +192,21 @@ void UVerseStruct::InvokeDefaultFactoryFunction(uint8* InStructData) const
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void UVerseStruct::ResetUHTNative()
+{
+	Shape.Reset(0);
+}
+
+void UVerseStruct::SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape)
+{
+	V_DIE_UNLESS(Shape.CanDefQuickly());
+	if (GUObjectArray.IsDisregardForGC(this))
+	{
+		InShape->AddRef(Context);
+	}
+	Shape.Set(Context, *InShape);
+}
+
 void UVerseStruct::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);

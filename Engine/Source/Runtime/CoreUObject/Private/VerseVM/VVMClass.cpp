@@ -178,7 +178,6 @@ TGlobalTrivialEmergentTypePtr<&VClass::StaticCppClassInfo> VClass::GlobalTrivial
 template <typename TVisitor>
 void VClass::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.Visit(ImportStruct, TEXT("ImportStruct"));
 	Visitor.Visit(Archetype, TEXT("Archetype"));
 	Visitor.Visit(Constructor, TEXT("Constructor"));
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
@@ -209,7 +208,6 @@ void VClass::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor
 	VNamedType::SerializeImpl(Context, Visitor);
 	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EKind>&>(Kind), TEXT("Kind"));
 	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EFlags>&>(Flags), TEXT("Flags"));
-	Visitor.Visit(ImportStruct, TEXT("ImportStruct"));
 	Visitor.Visit(Archetype, TEXT("Archetype"));
 	Visitor.Visit(Constructor, TEXT("Constructor"));
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
@@ -237,19 +235,13 @@ VClass::VClass(
 		InClassName,
 		InAttributeIndices,
 		InAttributes,
-		nullptr,
+		InImportStruct,
 		bInNativeBound)
 	, Kind(InKind)
 	, Flags(InFlags)
 	, NumInherited(InInherited.Num())
 {
 	checkSlow(!IsNativeBound() || IsNativeRepresentation());
-
-	if (InImportStruct != nullptr)
-	{
-		ImportStruct.Set(Context, InImportStruct);
-		Package->NotifyUsedImport(Context, this);
-	}
 
 	for (int32 Index = 0; Index < NumInherited; ++Index)
 	{
@@ -353,9 +345,10 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArche
 		// TODO: Do this for imported UClasses?
 		if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
 		{
+			VShape* Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
 			for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 			{
-				VShape::VEntry& Field = VerseClass->Shape->Fields[InArchetype.Entries[Index].Name];
+				VShape::VEntry& Field = Shape->Fields[InArchetype.Entries[Index].Name];
 				if (Field.IsProperty())
 				{
 					InstanceGraph.AddPropertyToSubobjectExclusionList(Field.UProperty);
@@ -517,7 +510,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 	VShape* Shape = nullptr;
 	if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
 	{
-		Shape = VerseStruct->Shape.Get();
+		Shape = &VerseStruct->Shape.Get(Context).StaticCast<VShape>();
 	}
 
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo);
@@ -531,84 +524,66 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 	return *NewEmergentType;
 }
 
-void VClass::CreateShapeForUStruct(
+VShape* VClass::CreateShapeForUStruct(
 	Verse::FAllocationContext Context,
 	TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
 	TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction)
 {
-	UStruct* UeClassOrStruct = GetUETypeChecked<UStruct>(); // will fail if not set, must be set
+	UStruct* Struct = GetUETypeChecked<UStruct>();
 
 	VShape* SuperShape = nullptr;
-	if (UClass* UeClass = Cast<UClass>(UeClassOrStruct))
+	if (UVerseClass* SuperClass = Cast<UVerseClass>(Struct->GetSuperStruct()))
 	{
-		if (UVerseClass* SuperVerseUClass = Cast<UVerseClass>(UeClass->GetSuperStruct()))
-		{
-			SuperShape = SuperVerseUClass->Shape.Get();
-		}
+		SuperShape = &SuperClass->Shape.Get(Context).StaticCast<VShape>();
 	}
 
 	VShape::FieldsMap ShapeFields;
 	ShapeFields.Reserve(Archetype->NumEntries);
 	WalkArchetypeFields(Context, *Archetype.Get(), 0, /*bConstructBases*/ true,
 		[this, Context, &CreateProperty, &CreateFunction, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index) {
+			if (ShapeFields.Contains({Context, *Entry.Name}))
+			{
+				return;
+			}
+
 			// UObjects store data fields as properties in the object, and methods in the function map.
 			if (!Entry.IsMethod())
 			{
-				const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*Entry.Name) : nullptr;
-				if (SuperEntry)
+				if (const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*Entry.Name) : nullptr)
 				{
 					// If the super shape has it, recycle the same property
 					V_DIE_UNLESS(SuperEntry->IsProperty());
-					ShapeFields.FindOrAdd({Context, *Entry.Name}, *SuperEntry);
+					ShapeFields.Add({Context, *Entry.Name}, *SuperEntry);
 				}
-				else if (!ShapeFields.Contains({Context, *Entry.Name}))
+				else
 				{
 					VValue FieldType = Entry.Type.Follow();
-					V_DIE_UNLESS(!FieldType.IsUninitialized() && !FieldType.IsPlaceholder());
+					V_DIE_IF(FieldType.IsUninitialized() || FieldType.IsPlaceholder());
 					FProperty* FieldProperty = CreateProperty(Entry, Index);
 					V_DIE_UNLESS(FieldProperty != nullptr);
 					if (FieldType.IsCellOfType<VPointerType>())
 					{
-						ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::PropertyVar(FieldProperty));
+						ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::PropertyVar(FieldProperty));
 					}
 					else
 					{
-						ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::Property(FieldProperty));
+						ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Property(FieldProperty));
 					}
 				}
 			}
 			else
 			{
-				if (!ShapeFields.Contains({Context, *Entry.Name}))
-				{
-					CreateFunction(Entry);
-				}
-				ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
+				CreateFunction(Entry);
+				ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
 			}
 		});
 
-	VShape* Shape = VShape::New(Context, MoveTemp(ShapeFields));
-	if (UVerseClass* UeClass = Cast<UVerseClass>(UeClassOrStruct))
-	{
-		UeClass->Shape.Set(Context, Shape);
-		if (GUObjectArray.IsDisregardForGC(UeClass))
-		{
-			UeClass->Shape->AddRef(Context);
-		}
-	}
-	else if (UVerseStruct* UeStruct = Cast<UVerseStruct>(UeClassOrStruct))
-	{
-		UeStruct->Shape.Set(Context, Shape);
-		if (GUObjectArray.IsDisregardForGC(UeStruct))
-		{
-			UeStruct->Shape->AddRef(Context);
-		}
-	}
+	return VShape::New(Context, MoveTemp(ShapeFields));
 }
 
-void VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
+VShape* VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
 {
-	UStruct* Struct = GetOrCreateUEType<UStruct>(Context);
+	UStruct* Struct = GetUETypeChecked<UStruct>();
 
 	auto CreateProperty = [this, Struct](VArchetype::VEntry& Entry, int32) {
 		FString Name = Entry.Name.Get()->AsString();
@@ -622,7 +597,7 @@ void VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
 	auto CreateFunction = [](VArchetype::VEntry&) {
 		return nullptr;
 	};
-	CreateShapeForUStruct(Context, CreateProperty, CreateFunction);
+	return CreateShapeForUStruct(Context, CreateProperty, CreateFunction);
 }
 
 namespace
@@ -696,10 +671,27 @@ UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Conte
 	return CalleeFunction;
 }
 
+void VClass::CommonPrepare(FAllocationContext Context, FInitOrValidateUStruct& InitOrValidate, UStruct* Type)
+{
+	// -----------------------------------------------------------------------------------------------------
+	// Keep the following code in sync with FSolClassGenerator::Prepare for structs, classes, and interfaces
+
+#if WITH_EDITOR
+	InitOrValidate.SetMetaData(true, TEXT("IsBlueprintBase"), TEXT("false"));
+#endif
+}
+
 void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& InitOrValidate, UVerseStruct* Type)
 {
 	// -----------------------------------------------------------------------------------------------------
 	// Keep the following code in sync with FSolClassGenerator::Prepare for structs, classes, and interfaces
+
+	CommonPrepare(Context, InitOrValidate, Type);
+
+	if (IsNativeBound() && InitOrValidate.IsInitializing())
+	{
+		Type->SetNativeBound();
+	}
 
 	TUtf8StringBuilder<Names::DefaultNameLength> QualifiedName;
 	AppendQualifiedName(QualifiedName);
@@ -713,6 +705,13 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 {
 	// -----------------------------------------------------------------------------------------------------
 	// Keep the following code in sync with FSolClassGenerator::Prepare for structs, classes, and interfaces
+
+	CommonPrepare(Context, InitOrValidate, Type);
+
+	if (IsNativeBound() && InitOrValidate.IsInitializing())
+	{
+		Type->SetNativeBound();
+	}
 
 	checkf(Type->GetDefaultObject(false) == nullptr || InitOrValidate.IsValidating(), TEXT("Class `%s` instantiated twice!"), *Type->GetName());
 
@@ -799,116 +798,123 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 	InitOrValidate.ValidateInterfaces();
 }
 
-template <typename UEType>
-void VClass::CommonPrepare(FAllocationContext Context, UEType* Type)
+UStruct* VClass::GetOrCreateNativeType(FRunningContext Context)
 {
-	// -----------------------------------------------------------------------------------------------------
-	// Keep the following code in sync with FSolClassGenerator::Prepare for structs, classes, and interfaces
-
-	Private::FVerseVMInitOrValidate<UEType> InitOrValidate(Type);
-
-#if WITH_EDITOR
-	InitOrValidate.SetMetaData(true, TEXT("IsBlueprintBase"), TEXT("false"));
-#endif
-
-	if (IsNativeBound() && InitOrValidate.IsInitializing())
+	if (NativeType)
 	{
-		Type->SetNativeBound();
+		return GetUETypeChecked<UStruct>();
 	}
 
-	Prepare(Context, InitOrValidate, Type);
-}
+	UPackage* UEPackage = Package->GetOrCreateUPackage(Context);
 
-UStruct* VClass::CreateUEType(FAllocationContext Context)
-{
-	ensure(!HasUEType()); // Caller must ensure that this is not already set
+	EVersePackageType PackageType;
+	Names::GetUPackagePath(Package->GetName().AsStringView(), &PackageType);
+	UTF8CHAR Separator = PackageType == EVersePackageType::VNI ? UTF8CHAR('_') : UTF8CHAR('-');
 
-	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
-	check(Environment);
+	TUtf8StringBuilder<Names::DefaultNameLength> UEName;
+	AppendMangledName(UEName, Separator);
 
-	// Imported types only need to do validation and create a shape.
-	UStruct* UeClassOrStruct = nullptr;
-	UVerseStruct* UeStruct = nullptr;
-	UVerseClass* UeClass = nullptr;
-	bool bIsInitializing = true;
-	if (UObject* Object = ImportStruct.Get().ExtractUObject())
-	{
-		bIsInitializing = false;
-		if (IsStruct())
-		{
-			UeClassOrStruct = UeStruct = Cast<UVerseStruct>(Object);
-			if (UeStruct == nullptr)
-			{
-				UScriptStruct* Struct = Cast<UScriptStruct>(Object);
-				check(Struct);
-				AssociatedUEType.Set(Context, Struct);
-				return Struct;
-			}
-			check(UeStruct->IsUHTNative());
-		}
-		else
-		{
-			UeClassOrStruct = UeClass = Cast<UVerseClass>(Object);
-			if (UeClass == nullptr)
-			{
-				UClass* Class = Cast<UClass>(Object);
-				check(Class);
-				AssociatedUEType.Set(Context, Class);
-				return Class;
-			}
-			check(UeClass->IsUHTNative());
-		}
-	}
-
-	AddRedirect(IsStruct() ? ECoreRedirectFlags::Type_Struct : ECoreRedirectFlags::Type_Class);
-
-	// If we don't have a type, create one
-	if (UeClassOrStruct == nullptr)
-	{
-		// Create package for the class/struct
-		UPackage* UePackage = Package->GetOrCreateUPackage(Context);
-
-		EVersePackageType PackageType;
-		Names::GetUPackagePath(Package->GetName().AsStringView(), &PackageType);
-		UTF8CHAR Separator = PackageType == EVersePackageType::VNI ? UTF8CHAR('_') : UTF8CHAR('-');
-
-		TUtf8StringBuilder<Names::DefaultNameLength> UeName;
-		AppendMangledName(UeName, Separator);
-
-		if (IsStruct())
-		{
-			UeClassOrStruct = UeStruct = NewObject<UVerseStruct>(UePackage, FName(UeName), RF_Public /* | RF_Transient*/);
-		}
-		else
-		{
-			UeClassOrStruct = UeClass = NewObject<UVerseClass>(UePackage, FName(UeName), RF_Public /* | RF_Transient*/);
-		}
-	}
-
-	// Associate the verse type with the UE type
+	UStruct* Struct = nullptr;
+	UVerseStruct* VerseStruct = nullptr;
+	UVerseClass* VerseClass = nullptr;
 	if (IsStruct())
 	{
-		UeStruct->Class.Set(Context, this);
+		Struct = VerseStruct = NewObject<UVerseStruct>(UEPackage, FName(UEName), RF_Public);
 	}
 	else
 	{
-		UeClass->Class.Set(Context, this);
+		Struct = VerseClass = NewObject<UVerseClass>(UEPackage, FName(UEName), RF_Public);
 	}
-	AssociatedUEType.Set(Context, UeClassOrStruct);
+	NativeType.Set(Context, Struct);
 
-	// Prepare the type definition
-	IsStruct() ? CommonPrepare(Context, UeStruct) : CommonPrepare(Context, UeClass);
+	// Construct non-native classes here, as they do not depend on other classes being linked.
+	// (Their superclass must also be non-native and thus can also be linked on-demand here.)
+	//
+	// Native classes will be constructed by the module top-level, where they can use leniency
+	// to wait for their super and field types to be linked first.
+	if (!IsNativeRepresentation())
+	{
+		VShape* Shape = BindNativeClass(Context, false);
+		if (IsStruct())
+		{
+			VerseStruct->SetShape(Context, Shape);
+		}
+		else
+		{
+			VerseClass->SetShape(Context, Shape);
+
+			VValue DefaultObject = ConstructNativeDefaultObject(Context);
+			V_DIE_UNLESS(VerseClass->ConstructedDefaultObject.CanDefQuickly());
+			VerseClass->ConstructedDefaultObject.Set(Context, DefaultObject);
+		}
+	}
+
+	return Struct;
+}
+
+VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
+{
+	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
+	check(Environment);
+
+	UStruct* NativeStruct = GetUETypeChecked<UStruct>();
+	UVerseStruct* VerseStruct = Cast<UVerseStruct>(NativeStruct);
+	UVerseClass* VerseClass = Cast<UVerseClass>(NativeStruct);
+	if (IsStruct())
+	{
+		if (bImported)
+		{
+			if (VerseStruct == nullptr)
+			{
+				// We don't currently validate imported non-Verse types.
+				CastChecked<UScriptStruct>(NativeStruct);
+				return;
+			}
+
+			check(VerseStruct->IsUHTNative());
+			Package->GetOrCreateUPackage(Context);
+		}
+
+		AddRedirect(ECoreRedirectFlags::Type_Struct);
+
+		VerseStruct->Class.Set(Context, this);
+
+		Private::FVerseVMInitOrValidate<UVerseStruct> InitOrValidate(VerseStruct);
+		Prepare(Context, InitOrValidate, VerseStruct);
+	}
+	else
+	{
+		if (bImported)
+		{
+			if (VerseClass == nullptr)
+			{
+				// We don't currently validate imported non-Verse types.
+				CastChecked<UClass>(NativeStruct);
+				return;
+			}
+
+			check(VerseClass->IsUHTNative());
+			Package->GetOrCreateUPackage(Context);
+		}
+
+		AddRedirect(ECoreRedirectFlags::Type_Class);
+
+		VerseClass->Class.Set(Context, this);
+
+		Private::FVerseVMInitOrValidate<UVerseClass> InitOrValidate(VerseClass);
+		Prepare(Context, InitOrValidate, VerseClass);
+	}
 
 	TArray<TPair<int32, FAttributeElement>> AttributeElements;
 	AttributeElements.Reserve(Archetype->NumEntries);
 
-	AttributeElements.Emplace(0, FAttributeElement(UeClassOrStruct));
+	AttributeElements.Emplace(0, FAttributeElement(NativeStruct));
 
 	// Populate shape and class members
+	VShape* Shape = nullptr;
 	{
-		FField::FLinkedListBuilder PropertyListBuilder(&UeClassOrStruct->ChildProperties);
-		auto CreateProperty = [this, Context, Environment, UeClassOrStruct, &AttributeElements, &PropertyListBuilder, bIsInitializing](VArchetype::VEntry& Entry, int32 Index) {
-			// Create the property
+		FField::FLinkedListBuilder PropertyListBuilder(&NativeStruct->ChildProperties);
+		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &AttributeElements, &PropertyListBuilder](VArchetype::VEntry& Entry, int32 Index) {
 			bool bHasAttributes = AttributeIndices
 							   && 1 + Index + 1 < AttributeIndices->Num()
 							   && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
@@ -916,12 +922,12 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 			FUtf8StringView CrcPropName = Entry.UseCRCName() ? Entry.Name.Get()->AsStringView() : PropName;
 
 			FProperty* FieldProperty = nullptr;
-			if (bIsInitializing)
+			if (!bImported)
 			{
 				FieldProperty = Environment->CreateProperty(
 					Context,
 					Package.Get(),
-					UeClassOrStruct,
+					NativeStruct,
 					PropName,
 					CrcPropName,
 					&Entry.Type.Follow().StaticCast<VType>(),
@@ -948,7 +954,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 				FString PropNameString(PropName);
 				FString CrcPropNameString(CrcPropName);
 				FName UEVerseName = Verse::Names::VersePropToUEFName(PropNameString, CrcPropNameString);
-				FieldProperty = UeClassOrStruct->FindPropertyByName(UEVerseName);
+				FieldProperty = NativeStruct->FindPropertyByName(UEVerseName);
 				if (FieldProperty != nullptr)
 				{
 					VType* PropertyType = Entry.Type.Get().Follow().DynamicCast<VType>();
@@ -965,126 +971,125 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 			return FieldProperty;
 		};
 
-		UField::FLinkedListBuilder ChildrenBuilder(ToRawPtr(MutableView(UeClassOrStruct->Children)));
-		auto CreateFunction = [this, Context, UeClass, &ChildrenBuilder](VArchetype::VEntry& Entry) {
+		UField::FLinkedListBuilder ChildrenBuilder(ToRawPtr(MutableView(NativeStruct->Children)));
+		auto CreateFunction = [this, Context, VerseClass, &ChildrenBuilder](VArchetype::VEntry& Entry) {
 			UFunction* Function = MaybeCreateUFunctionForCallee(Context, Entry.Value.Get());
 			if (Function != nullptr)
 			{
 				ChildrenBuilder.AppendNoTerminate(*Function);
-				UeClass->AddFunctionToFunctionMap(Function, Function->GetFName());
+				VerseClass->AddFunctionToFunctionMap(Function, Function->GetFName());
 
 				FName DisplayName(Names::RemoveQualifier(Entry.Name->AsStringView()));
-				UeClass->DisplayNameToUENameFunctionMap.Add(DisplayName, Function->GetFName());
+				VerseClass->DisplayNameToUENameFunctionMap.Add(DisplayName, Function->GetFName());
 			}
 			return Function;
 		};
-		CreateShapeForUStruct(Context, CreateProperty, CreateFunction);
 
-		if (UeClass != nullptr)
+		Shape = CreateShapeForUStruct(Context, CreateProperty, CreateFunction);
+
+		if (bImported && !IsStruct())
 		{
-			if (!bIsInitializing)
+			TUtf8StringBuilder<Names::DefaultNameLength> ScopeName;
+			AppendScopeName(ScopeName);
+			VerseClass->BindVerseCallableFunctions(Package.Get(), ScopeName);
+		}
+	}
+	if (bImported)
+	{
+		return Shape;
+	}
+
+	// UVerseClass and UVerseStruct also do native binding in Link.
+	NativeStruct->Bind();
+	NativeStruct->StaticLink(/*bRelinkExistingProperties =*/true);
+
+	if (Attributes)
+	{
+		TArray<FString> Errors;
+		V_DIE_UNLESS(Attributes->GetArrayType() == Verse::EArrayType::VValue || Attributes->GetArrayType() == Verse::EArrayType::None);
+		VValue* AttributeValues = Attributes->GetData<VValue>();
+		for (TPair<int32, FAttributeElement>& Element : AttributeElements)
+		{
+			int32 Begin = AttributeIndices->GetValue(Element.Key + 0).AsInt32();
+			int32 End = AttributeIndices->GetValue(Element.Key + 1).AsInt32();
+			for (VValue AttributeValue : TArrayView<VValue>(AttributeValues + Begin, End - Begin))
 			{
-				TUtf8StringBuilder<Names::DefaultNameLength> ScopeName;
-				AppendScopeName(ScopeName);
-				UeClass->BindVerseCallableFunctions(Package.Get(), ScopeName);
+				Element.Value.Apply(Context, AttributeValue.Follow(), Errors);
 			}
+		}
+		FStringBuilderBase ErrorMessages;
+		for (const FString& Error : Errors)
+		{
+			ErrorMessages.Append(Error);
+		}
+		V_DIE_UNLESS_MSG(Errors.IsEmpty(), "%s", ErrorMessages.ToString());
+	}
+
+	if (IsStruct())
+	{
+		VerseStruct->AssembleReferenceTokenStream(/*bForce=*/true);
+		if (!VerseStruct->ReferenceSchema.Get().IsEmpty())
+		{
+			EnumAddFlags(Flags, EFlags::NativeStructWithObjectReferences);
+		}
+	}
+	else
+	{
+		// Collect all UObjects referenced by FProperties and assemble the GC token stream
+
+		VerseClass->CollectBytecodeAndPropertyReferencedObjectsRecursively();
+		VerseClass->AssembleReferenceTokenStream(/*bForce=*/true);
+	}
+
+	return Shape;
+}
+
+VValue VClass::ConstructNativeDefaultObject(FRunningContext Context)
+{
+	V_DIE_IF(IsStruct());
+
+	UVerseClass* VerseClass = GetUETypeChecked<UVerseClass>();
+
+	UObject* CDO = VerseClass->GetDefaultObject();
+	V_DIE_UNLESS(CDO);
+
+	// VRestValue fields are initialized to root placeholders, but placeholders cannot be serialized.
+	// To support serializing the CDO, overwrite these fields with uninitialized VValues instead.
+	// TODO: This should iterate over the VArchetype, not ChildProperties, to support <override>
+	for (FField* Field = VerseClass->ChildProperties; Field != nullptr; Field = Field->Next)
+	{
+		if (FVRestValueProperty* Property = CastField<FVRestValueProperty>(Field))
+		{
+			Property->ContainerPtrToValuePtr<VRestValue>(CDO)->SetNonCellNorPlaceholder(VValue());
 		}
 	}
 
-	if (bIsInitializing)
+	// TODO(SOL-7928): Don't run default field initializers on CDOs. This is a hack for BPVM compatibility.
+	// Serialized instances of Verse classes use these subobjects as their archetypes.
 	{
-		// Finalize class/struct
-		UeClassOrStruct->Bind();
-		UeClassOrStruct->StaticLink(/*bRelinkExistingProperties =*/true);
-
-		// Bind the class if native.  This will adjust the offsets for all the properties to point
-		// to the actual location of the data in the native C++ class.
-		if (IsNativeBound())
-		{
-			Environment->TryBindVniType(Package.Get(), UeClassOrStruct);
-		}
-
-		if (Attributes)
-		{
-			TArray<FString> Errors;
-			V_DIE_UNLESS(Attributes->GetArrayType() == Verse::EArrayType::VValue || Attributes->GetArrayType() == Verse::EArrayType::None);
-			VValue* AttributeValues = Attributes->GetData<VValue>();
-			for (TPair<int32, FAttributeElement>& Element : AttributeElements)
-			{
-				int32 Begin = AttributeIndices->GetValue(Element.Key + 0).AsInt32();
-				int32 End = AttributeIndices->GetValue(Element.Key + 1).AsInt32();
-				for (VValue AttributeValue : TArrayView<VValue>(AttributeValues + Begin, End - Begin))
-				{
-					Element.Value.Apply(Context, AttributeValue.Follow(), Errors);
-				}
-			}
-			FStringBuilderBase ErrorMessages;
-			for (const FString& Error : Errors)
-			{
-				ErrorMessages.Append(Error);
-			}
-			V_DIE_UNLESS_MSG(Errors.IsEmpty(), "%s", ErrorMessages.ToString());
-		}
-
-		if (UeClass != nullptr)
-		{
-			// Collect all UObjects referenced by FProperties and assemble the GC token stream
-
-			UeClass->CollectBytecodeAndPropertyReferencedObjectsRecursively();
-			UeClass->AssembleReferenceTokenStream(/*bForce=*/true);
-
-			// Setup the CDO
-
-			UObject* CDO = UeClass->GetDefaultObject();
-			V_DIE_UNLESS(CDO);
-
-			// VRestValue fields are initialized to root placeholders, but placeholders cannot be serialized.
-			// To support serializing the CDO, overwrite these fields with uninitialized VValues instead.
-			for (FField* Field = UeClass->ChildProperties; Field != nullptr; Field = Field->Next)
-			{
-				if (FVRestValueProperty* Property = CastField<FVRestValueProperty>(Field))
-				{
-					Property->ContainerPtrToValuePtr<VRestValue>(CDO)->SetNonCellNorPlaceholder(VValue());
-				}
-			}
-
-			// TODO(SOL-7928): Don't run default field initializers on CDOs. This is a hack for BPVM compatibility.
-			// Serialized instances of Verse classes use these subobjects as their archetypes.
-			{
-				FRunningContext RunningContext = FRunningContextPromise{};
-
-				FInstantiationScope InitCtx(CDO, RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject);
-				VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(RunningContext, *CDO);
-				FOpResult InitResult = GetConstructor().InvokeWithSelf(RunningContext, VValue(Wrapper), {/*SkipSupers = */ GlobalTrue(), /*SkipBlocks = */ GlobalTrue()});
-				V_DIE_UNLESS(InitResult.IsReturn());
+		FInstantiationScope InitCtx(CDO, RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject);
+		VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *CDO);
+		FOpResult InitResult = GetConstructor().InvokeWithSelf(Context, VValue(Wrapper), {/*SkipSupers = */ GlobalTrue(), /*SkipBlocks = */ GlobalTrue()});
+		V_DIE_UNLESS(InitResult.IsReturn());
 
 #if WITH_EDITORONLY_DATA
-				for (auto It = UeClass->Shape->CreateFieldsIterator(); It; ++It)
-				{
-					if (It->Value.IsProperty() && Wrapper.IsFieldCreated(RunningContext, *It->Key))
-					{
-						UeClass->PropertiesWrittenByInitCDO.Add(It->Value.UProperty);
-					}
-				}
-				UeClass->TrackDefaultInitializedProperties(CDO);
+		VShape* Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
+		for (auto It = Shape->CreateFieldsIterator(); It; ++It)
+		{
+			if (It->Value.IsProperty() && Wrapper.IsFieldCreated(Context, *It->Key))
+			{
+				VerseClass->PropertiesWrittenByInitCDO.Add(It->Value.UProperty);
+			}
+		}
+		VerseClass->TrackDefaultInitializedProperties(CDO);
 #endif
 
-				FOverridableManager::Get().Disable(CDO, /*bPropagateToSubObjects*/ true);
+		FOverridableManager::Get().Disable(CDO, /*bPropagateToSubObjects*/ true);
 
-				UVerseClass::RenameDefaultSubobjects(CDO);
-			}
-		}
+		UVerseClass::RenameDefaultSubobjects(CDO);
 
-		if (UeStruct != nullptr)
-		{
-			UeStruct->AssembleReferenceTokenStream(/*bForce=*/true);
-			if (!UeStruct->ReferenceSchema.Get().IsEmpty())
-			{
-				EnumAddFlags(Flags, EFlags::NativeStructWithObjectReferences);
-			}
-		}
+		return InitResult.Value;
 	}
-	return UeClassOrStruct;
 }
 
 bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)

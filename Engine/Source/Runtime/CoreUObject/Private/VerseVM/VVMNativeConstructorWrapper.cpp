@@ -73,7 +73,8 @@ VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context,
 {
 	if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject.GetClass()))
 	{
-		FieldsCreated.Set(Context, &VMapBase::New<VMutableMap>(Context, GetNumProperties(*VerseClass->Shape)));
+		VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
+		FieldsCreated.Set(Context, &VMapBase::New<VMutableMap>(Context, GetNumProperties(Shape)));
 	}
 }
 } // namespace Verse

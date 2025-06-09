@@ -78,11 +78,11 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 		UObject* AttributeUObject = AttributeValue.AsUObject();
 		UVerseClass* AttributeUVerseClass = CastChecked<UVerseClass>(AttributeUObject->GetClass());
 		VClass* Class = AttributeUVerseClass->Class.Get();
-		VShape* Shape = AttributeUVerseClass->Shape.Get();
+		VShape& Shape = AttributeUVerseClass->Shape.Get(Context).StaticCast<VShape>();
 
 		TSharedPtr<CAttributeClassValue> ClassPayload = MakeShared<CAttributeClassValue>();
 		ClassPayload->ClassType = StaticCastSharedPtr<CAttributeTypeValue>(AttributeFromVValue(Context, *Class));
-		for (VShape::FieldsMap::TIterator I = Shape->CreateFieldsIterator(); I; ++I)
+		for (VShape::FieldsMap::TIterator I = Shape.CreateFieldsIterator(); I; ++I)
 		{
 			VUniqueString& Name = *I->Key;
 			FOpResult Result = UVerseClass::LoadField(Context, AttributeUObject, Name);

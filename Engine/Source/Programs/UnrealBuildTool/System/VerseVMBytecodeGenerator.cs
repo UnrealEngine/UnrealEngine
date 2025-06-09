@@ -998,6 +998,15 @@ namespace UnrealBuildTool
 
 			Inst("BindNativeClass")
 				.Arg("Class", Role.Use)
+				.Const("bImported", "bool")
+				.Suspends();
+			Inst("RequireConcreteDefaultField")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Object", Role.Use)
+				.Arg("FieldValue", Role.Use)
+				.Suspends();
+			Inst("ConstructNativeDefaultObject")
+				.Arg("Class", Role.Use)
 				.Suspends();
 
 			Inst("NewObject")

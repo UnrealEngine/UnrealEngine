@@ -1965,8 +1965,7 @@ class FInterpreter
 			return {FOpResult::Return};
 		}
 
-		TArray<VClass*> ClassesVisited;
-		FOpResult Result = RequireClassConcrete(Class, ClassesVisited);
+		FOpResult Result = RequireConcreteClassLayout(Class);
 		if (!Result.IsReturn())
 		{
 			return Result;
@@ -1982,23 +1981,52 @@ class FInterpreter
 			}
 		}
 
-		// TODO: Allow native functions to require a concrete UClass before being called.
-		Class.GetOrCreateUEType<UStruct>(Context);
+		// TODO: Native functions should require this shape (and by proxy the UClass) to be concrete before being called.
+		UStruct* Struct = Class.GetOrCreateNativeType(Context);
+		VShape* Shape = Class.BindNativeClass(Context, Op.bImported);
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
+		{
+			DEF(VerseClass->Shape, *Shape);
+			if (GUObjectArray.IsDisregardForGC(VerseClass))
+			{
+				// Placeholders between the field and the shape will not be traced- just bypass them now that the shape is concrete.
+				VerseClass->Shape.Set(Context, *Shape);
+				Shape->AddRef(Context);
+			}
+		}
+		else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
+		{
+			DEF(VerseStruct->Shape, *Shape);
+			if (GUObjectArray.IsDisregardForGC(VerseStruct))
+			{
+				// Placeholders between the field and the shape will not be traced- just bypass them now that the shape is concrete.
+				VerseStruct->Shape.Set(Context, *Shape);
+				Shape->AddRef(Context);
+			}
+		}
+
 		return {FOpResult::Return};
 	}
 
-	static FOpResult RequireClassConcrete(VClass& Class, TArray<VClass*>& ClassesVisited)
+	FOpResult RequireConcreteClassLayout(VClass& Class)
 	{
-		ClassesVisited.Add(&Class);
+		auto Inherited = Class.GetInherited();
+		if (Inherited.Num() > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
+		{
+			UStruct* Super = Inherited[0]->GetOrCreateNativeType(Context);
+			if (UVerseClass* VerseSuper = Cast<UVerseClass>(Super))
+			{
+				REQUIRE_CONCRETE(VerseSuper->Shape.Get(Context));
+			}
+		}
 
-		// Require concrete field types.
 		const uint32 NumArchetypeEntries = Class.GetArchetype().NumEntries;
 		for (uint32 Index = 0; Index < NumArchetypeEntries; ++Index)
 		{
 			VArchetype::VEntry& Entry = Class.GetArchetype().Entries[Index];
 			if (VValue FieldType = Entry.Type.Follow(); !FieldType.IsUninitialized())
 			{
-				FOpResult Result = RequireTypeConcrete(FieldType, ClassesVisited);
+				FOpResult Result = RequireConcreteFieldLayout(FieldType);
 				if (!Result.IsReturn())
 				{
 					return Result;
@@ -2009,36 +2037,40 @@ class FInterpreter
 		return {FOpResult::Return};
 	}
 
-	static FOpResult RequireTypeConcrete(VValue Type, TArray<VClass*>& ClassesVisited)
+	FOpResult RequireConcreteFieldLayout(VValue Type)
 	{
 		REQUIRE_CONCRETE(Type);
 		if (VTypeType* TypeType = Type.DynamicCast<VTypeType>())
 		{
-			return RequireTypeConcrete(TypeType->PositiveType.Follow(), ClassesVisited);
+			return RequireConcreteFieldLayout(TypeType->PositiveType.Follow());
 		}
 		else if (VClass* ClassType = Type.DynamicCast<VClass>())
 		{
-			if (!ClassesVisited.Contains(ClassType))
+			if (ClassType->IsStruct())
 			{
-				return RequireClassConcrete(*ClassType, ClassesVisited);
+				UStruct* Struct = ClassType->GetOrCreateNativeType(Context);
+				if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
+				{
+					REQUIRE_CONCRETE(VerseStruct->Shape.Get(Context));
+				}
 			}
 		}
 		else if (VArrayType* ArrayType = Type.DynamicCast<VArrayType>())
 		{
-			return RequireTypeConcrete(ArrayType->ElementType.Follow(), ClassesVisited);
+			return RequireConcreteFieldLayout(ArrayType->ElementType.Follow());
 		}
 		else if (VGeneratorType* GeneratorType = Type.DynamicCast<VGeneratorType>())
 		{
-			return RequireTypeConcrete(GeneratorType->ElementType.Follow(), ClassesVisited);
+			return RequireConcreteFieldLayout(GeneratorType->ElementType.Follow());
 		}
 		else if (VMapType* MapType = Type.DynamicCast<VMapType>())
 		{
-			FOpResult KeyResult = RequireTypeConcrete(MapType->KeyType.Follow(), ClassesVisited);
+			FOpResult KeyResult = RequireConcreteFieldLayout(MapType->KeyType.Follow());
 			if (!KeyResult.IsReturn())
 			{
 				return KeyResult;
 			}
-			FOpResult ValueResult = RequireTypeConcrete(MapType->ValueType.Follow(), ClassesVisited);
+			FOpResult ValueResult = RequireConcreteFieldLayout(MapType->ValueType.Follow());
 			if (!ValueResult.IsReturn())
 			{
 				return ValueResult;
@@ -2046,23 +2078,130 @@ class FInterpreter
 		}
 		else if (VPointerType* PointerType = Type.DynamicCast<VPointerType>())
 		{
-			return RequireTypeConcrete(PointerType->ValueType.Follow(), ClassesVisited);
+			return RequireConcreteFieldLayout(PointerType->ValueType.Follow());
 		}
 		else if (VOptionType* OptionType = Type.DynamicCast<VOptionType>())
 		{
-			return RequireTypeConcrete(OptionType->ValueType.Follow(), ClassesVisited);
+			return RequireConcreteFieldLayout(OptionType->ValueType.Follow());
 		}
 		else if (VTupleType* Tuple = Type.DynamicCast<VTupleType>())
 		{
 			for (TWriteBarrier<VValue>& Element : Tuple->GetElements())
 			{
-				FOpResult Result = RequireTypeConcrete(Element.Follow(), ClassesVisited);
+				FOpResult Result = RequireConcreteFieldLayout(Element.Follow());
 				if (!Result.IsReturn())
 				{
 					return Result;
 				}
 			}
 		}
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult RequireConcreteDefaultFieldImpl(OpType& Op)
+	{
+		VValue Object = GetOperand(Op.Object);
+		REQUIRE_CONCRETE(Object);
+		if (Object.IsUObject() && Object.AsUObject()->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			VValue FieldValue = GetOperand(Op.FieldValue);
+			FOpResult Result = RequireConcreteFieldValue(FieldValue);
+			if (!Result.IsReturn())
+			{
+				return Result;
+			}
+		}
+		DEF(Op.Dest, Object);
+		return {FOpResult::Return};
+	}
+
+	// Ensure FieldValue is sufficiently concrete for FVRestValueProperty::CopyValuesInternal and InstanceSubobjects
+	FOpResult RequireConcreteFieldValue(VValue FieldValue)
+	{
+		REQUIRE_CONCRETE(FieldValue);
+		V_DIE_IF(FieldValue.IsCellOfType<VVar>());
+		if (VObject* Struct = FieldValue.DynamicCast<VObject>())
+		{
+			V_DIE_UNLESS(Struct->IsStruct());
+			VEmergentType* EmergentType = Struct->GetEmergentType();
+			if (EmergentType->Shape)
+			{
+				for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+				{
+					FOpResult Result = Struct->LoadField(Context, *EmergentType, &It->Value);
+					V_DIE_UNLESS(Result.IsReturn());
+					FOpResult FieldResult = RequireConcreteFieldValue(Result.Value);
+					if (!FieldResult.IsReturn())
+					{
+						return FieldResult;
+					}
+				}
+			}
+		}
+		else if (VArrayBase* Array = FieldValue.DynamicCast<VArrayBase>())
+		{
+			for (uint32 Index = 0; Index < Array->Num(); ++Index)
+			{
+				FOpResult Result = RequireConcreteFieldValue(Array->GetValue(Index));
+				if (!Result.IsReturn())
+				{
+					return Result;
+				}
+			}
+		}
+		else if (VMapBase* Map = FieldValue.DynamicCast<VMapBase>())
+		{
+			for (TPair<VValue, VValue> Entry : *Map)
+			{
+				FOpResult KeyResult = RequireConcreteFieldValue(Entry.Key);
+				if (!KeyResult.IsReturn())
+				{
+					return KeyResult;
+				}
+				FOpResult ValueResult = RequireConcreteFieldValue(Entry.Value);
+				if (!ValueResult.IsReturn())
+				{
+					return ValueResult;
+				}
+			}
+		}
+		else if (VOption* Option = FieldValue.DynamicCast<VOption>())
+		{
+			FOpResult Result = RequireConcreteFieldValue(Option->GetValue());
+			if (!Result.IsReturn())
+			{
+				return Result;
+			}
+		}
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult ConstructNativeDefaultObjectImpl(OpType& Op)
+	{
+		VValue ClassValue = GetOperand(Op.Class);
+		REQUIRE_CONCRETE(ClassValue);
+
+		VClass& Class = ClassValue.StaticCast<VClass>();
+		if (!Class.IsNativeRepresentation())
+		{
+			return {FOpResult::Return};
+		}
+
+		UStruct* Struct = Class.GetOrCreateNativeType(Context);
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
+		{
+			REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
+			if (UVerseClass* Super = Cast<UVerseClass>(Struct->GetSuperStruct()))
+			{
+				REQUIRE_CONCRETE(Super->ConstructedDefaultObject.Get(Context));
+			}
+
+			VValue DefaultObject = Class.ConstructNativeDefaultObject(Context);
+			DEF(VerseClass->ConstructedDefaultObject, DefaultObject);
+		}
+
 		return {FOpResult::Return};
 	}
 
@@ -2103,10 +2242,24 @@ class FInterpreter
 		{
 			if (ObjectClass.IsStruct())
 			{
+				if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(ObjectClass.GetOrCreateNativeType(Context)))
+				{
+					REQUIRE_CONCRETE(VerseStruct->Shape.Get(Context));
+				}
+
 				NewObject = ObjectClass.NewNativeStruct(Context);
 			}
 			else
 			{
+				if (UVerseClass* VerseClass = Cast<UVerseClass>(ObjectClass.GetOrCreateNativeType(Context)))
+				{
+					REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
+					if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
+					{
+						REQUIRE_CONCRETE(VerseClass->ConstructedDefaultObject.Get(Context));
+					}
+				}
+
 				if (!verse::CanAllocateUObjects())
 				{
 					RAISE_RUNTIME_ERROR_FORMAT(Context, ERuntimeDiagnostic::ErrRuntime_MemoryLimitExceeded, TEXT("Ran out of memory for allocating `UObject`s while attempting to construct a Verse object of type %s!"), *ObjectClass.GetBaseName().AsString());
@@ -2410,9 +2563,8 @@ class FInterpreter
 		{
 			UObject* UEObject = UnwrappedObject.ExtractUObject();
 			UVerseClass* Class = CastChecked<UVerseClass>(UEObject->GetClass());
-			VShape* Shape = Class->Shape.Get();
-			V_DIE_UNLESS(Shape);
-			const VShape::VEntry* Field = Shape->GetField(FieldName);
+			VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
+			const VShape::VEntry* Field = Shape.GetField(FieldName);
 			V_DIE_UNLESS(Field);
 			switch (Field->Type)
 			{
@@ -3015,6 +3167,8 @@ class FInterpreter
 				OP(MapValue)
 				OP(NewClass)
 				OP(BindNativeClass)
+				OP(RequireConcreteDefaultField)
+				OP(ConstructNativeDefaultObject)
 				OP(UnifyField)
 
 				OP_WITH_IMPL(LoadField, LoadFieldImpl)
@@ -3615,6 +3769,7 @@ class FInterpreter
 #if WITH_EDITORONLY_DATA
 				FPackageScope PackageScope = Context.SetCurrentPackage(CurrentSuspension->CurrentPackage.Get());
 #endif
+				FInstantiationScope InitCtx(CurrentSuspension->CurrentOuter.Get().ExtractUObject(), CurrentSuspension->CurrentFlags);
 
 				if (VLambdaSuspension* LambdaSuspension = CurrentSuspension->DynamicCast<VLambdaSuspension>())
 				{
@@ -3661,6 +3816,8 @@ class FInterpreter
 						OP(MapValue)
 						OP(NewClass)
 						OP(BindNativeClass)
+						OP(RequireConcreteDefaultField)
+						OP(ConstructNativeDefaultObject)
 						OP(UnifyField)
 
 						OP_WITH_IMPL(LoadField, LoadFieldImpl)
@@ -4146,9 +4303,7 @@ public:
 
 FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, Args* NamedArgVals)
 {
-	FOpResult Result = FInterpreter::InvokeWithSelf(Context, *this, InSelf, MoveTemp(Arguments), NamedArgs, NamedArgVals);
-	check(!Result.IsReturn() || !Result.Value.IsPlaceholder());
-	return Result;
+	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, MoveTemp(Arguments), NamedArgs, NamedArgVals);
 }
 
 FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg)
@@ -4157,12 +4312,9 @@ FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VVal
 	{
 		TArray<TWriteBarrier<VUniqueString>> NamedArgs{*NamedArg};
 		Args NamedArgVals{Argument};
-		FOpResult Result = FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument}, &NamedArgs, &NamedArgVals);
-		return Result;
+		return FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument}, &NamedArgs, &NamedArgVals);
 	}
-	FOpResult Result = FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument}, nullptr, nullptr);
-	check(!Result.IsReturn() || !Result.Value.IsPlaceholder());
-	return Result;
+	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument}, nullptr, nullptr);
 }
 
 FOpResult VFunction::Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs /*= nullptr*/, Args* NamedArgVals /*= nullptr*/)

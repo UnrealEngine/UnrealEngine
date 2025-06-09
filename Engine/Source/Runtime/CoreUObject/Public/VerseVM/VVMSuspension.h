@@ -25,9 +25,14 @@ struct VSuspension : VCell
 	TWriteBarrier<VFailureContext> FailureContext;
 	TWriteBarrier<VTask> Task;
 	TWriteBarrier<VSuspension> Next;
+
+	// This field is only needed during cooking.
 #if WITH_EDITORONLY_DATA
 	TWriteBarrier<VPackage> CurrentPackage;
 #endif
+	// TODO: These fields are needed for CVarForceCompileFramework, but should otherwise be WITH_EDITORONLY_DATA.
+	TWriteBarrier<VValue> CurrentOuter;
+	EObjectFlags CurrentFlags;
 
 	VSuspension& Last()
 	{
@@ -40,15 +45,7 @@ struct VSuspension : VCell
 	}
 
 protected:
-	VSuspension(FAllocationContext Context, VEmergentType* EmergentType, VFailureContext* FailureContext, VTask* Task)
-		: VCell(Context, EmergentType)
-		, FailureContext(Context, FailureContext)
-		, Task(Context, Task)
-#if WITH_EDITORONLY_DATA
-		, CurrentPackage(Context, Context.GetCurrentPackage())
-#endif
-	{
-	}
+	VSuspension(FAllocationContext Context, VEmergentType* EmergentType, VFailureContext* FailureContext, VTask* Task);
 };
 
 struct VBytecodeSuspension : public VSuspension

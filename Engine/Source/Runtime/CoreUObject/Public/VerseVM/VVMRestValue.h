@@ -97,6 +97,12 @@ private:
 	friend struct VValue;
 	friend struct VValueObject;
 	friend struct FStructuredArchiveVisitor;
+	friend class FReferenceCollector;
 };
 } // namespace Verse
+
+inline void FReferenceCollector::AddReferencedVerseValue(Verse::VRestValue& InValue, const UObject* ReferencingObject, const FProperty* ReferencingProperty)
+{
+	AddReferencedVerseValue(InValue.Value, ReferencingObject, ReferencingProperty);
+}
 #endif // WITH_VERSE_VM

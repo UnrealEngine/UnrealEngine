@@ -114,7 +114,7 @@ UEnum* VEnumeration::CreateUEType(FAllocationContext Context)
 
 	// Create the UE enum
 	UVerseEnum* UeEnum = NewObject<UVerseEnum>(UePackage, FName(UeName), RF_Public /* | RF_Transient*/);
-	AssociatedUEType.Set(Context, UeEnum);
+	NativeType.Set(Context, UeEnum);
 	UeEnum->Enumeration.Set(Context, this);
 	if (IsNativeBound())
 	{

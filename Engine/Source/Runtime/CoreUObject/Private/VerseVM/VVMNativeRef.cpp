@@ -198,7 +198,7 @@ TOptional<VValue> VNativeRef::GetStruct(FAllocationContext Context, const void* 
 		}
 
 		Class = UeStruct->Class.Get();
-		Shape = UeStruct->Shape.Get();
+		Shape = &UeStruct->Shape.Get(Context).StaticCast<VShape>();
 	}
 	else
 	{

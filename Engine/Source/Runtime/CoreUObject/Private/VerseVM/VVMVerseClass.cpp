@@ -151,8 +151,6 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		Prop = NextProp;
 	}
 
-	// Only do this for classes we're loading from disk/file -- in-memory generated ones
-	// have these functions executed for them via Verse::FUObjectGenerator or FVerseVMAssembler
 	if (HasAnyFlags(RF_WasLoaded))
 	{
 #if WITH_VERSE_BPVM
@@ -171,9 +169,20 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
-		Class->CreateShapeForExistingUStruct(Context);
-#endif
 
+		SetShape(Context, Class->CreateShapeForExistingUStruct(Context));
+
+		V_DIE_UNLESS(ConstructedDefaultObject.CanDefQuickly());
+		ConstructedDefaultObject.Set(Context, GetDefaultObject());
+#endif
+	}
+
+#if WITH_VERSE_BPVM
+	// Only do this for classes we're loading from disk/file -- in-memory generated ones
+	// do this in Verse::FUObjectGenerator
+	if (HasAnyFlags(RF_WasLoaded))
+#endif
+	{
 		// For native classes, we need to bind them explicitly here -- we need to do it
 		// after Super::Link() (so it can find named properties/functions), but before
 		// CDO creation (since binding can affect property offsets and class size).
@@ -669,7 +678,8 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		Context.EnterVM([&] {
 			Verse::VNativeConstructorWrapper& WrappedObject = Verse::VNativeConstructorWrapper::New(Context, *InObj);
-			for (auto It = Shape->CreateFieldsIterator(); It; ++It)
+			Verse::VShape& ClassShape = Shape.Get(Context).StaticCast<Verse::VShape>();
+			for (auto It = ClassShape.CreateFieldsIterator(); It; ++It)
 			{
 				if (It->Value.IsProperty())
 				{
@@ -1086,11 +1096,22 @@ FVerseFunctionDescriptor UVerseClass::FindVerseFunctionByDisplayName(UObject* Ob
 #endif // WITH_VERSE_BPVM
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void UVerseClass::SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape)
+{
+	V_DIE_UNLESS(Shape.CanDefQuickly());
+	if (GUObjectArray.IsDisregardForGC(this))
+	{
+		InShape->AddRef(Context);
+	}
+	Shape.Set(Context, *InShape);
+}
+
 void UVerseClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);
 	UVerseClass* This = static_cast<UVerseClass*>(InThis);
 	Collector.AddReferencedVerseValue(This->Shape);
+	Collector.AddReferencedVerseValue(This->ConstructedDefaultObject);
 }
 #endif
 
@@ -1308,6 +1329,11 @@ void UVerseClass::DisableDynamicInstancedReferenceSupport()
 UVerseClass::FStaleClassInfo UVerseClass::ResetUHTNative()
 {
 	check(IsUHTNative());
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Shape.Reset(0);
+	ConstructedDefaultObject.Reset(0);
+#endif
 
 	FStaleClassInfo StaleState;
 	StaleState.SourceClass = this;

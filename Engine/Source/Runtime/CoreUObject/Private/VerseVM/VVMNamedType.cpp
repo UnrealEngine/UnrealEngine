@@ -22,7 +22,7 @@ void VNamedType::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(BaseName, TEXT("BaseName"));
 	Visitor.Visit(AttributeIndices, TEXT("AttributeIndices"));
 	Visitor.Visit(Attributes, TEXT("Attributes"));
-	Visitor.Visit(AssociatedUEType, TEXT("AssociatedUEType"));
+	Visitor.Visit(NativeType, TEXT("NativeType"));
 }
 
 void VNamedType::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
@@ -32,8 +32,8 @@ void VNamedType::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 	Visitor.Visit(BaseName, TEXT("BaseName"));
 	Visitor.Visit(AttributeIndices, TEXT("AttributeIndices"));
 	Visitor.Visit(Attributes, TEXT("Attributes"));
+	Visitor.Visit(NativeType, TEXT("NativeType"));
 	Visitor.Visit(bNativeBound, TEXT("bNativeBound"));
-	Visitor.Visit(AssociatedUEType, TEXT("AssociatedUEType"));
 }
 
 VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, bool bInNativeBound)
@@ -47,7 +47,7 @@ VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, 
 {
 	if (InImportType != nullptr)
 	{
-		AssociatedUEType.Set(Context, InImportType);
+		NativeType.Set(Context, InImportType);
 		Package->NotifyUsedImport(Context, this);
 	}
 }

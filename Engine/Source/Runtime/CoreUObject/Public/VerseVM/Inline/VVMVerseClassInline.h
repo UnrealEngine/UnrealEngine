@@ -15,8 +15,9 @@ inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context
 {
 	using namespace Verse;
 
-	const UVerseClass* Class = CastChecked<UVerseClass>(Object->GetClass());
-	const VShape::VEntry* Field = Class->Shape->GetField(FieldName);
+	UVerseClass* Class = CastChecked<UVerseClass>(Object->GetClass());
+	VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
+	const VShape::VEntry* Field = Shape.GetField(FieldName);
 
 	switch (Field->Type)
 	{

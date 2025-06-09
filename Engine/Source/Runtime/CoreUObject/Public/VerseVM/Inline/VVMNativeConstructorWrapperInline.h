@@ -32,7 +32,8 @@ inline void VNativeConstructorWrapper::InitializeField(FAllocationContext Contex
 	{
 		if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject->GetClass()))
 		{
-			const VShape::VEntry* Field = VerseClass->Shape.Get()->GetField(FieldName);
+			VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
+			const VShape::VEntry* Field = Shape.GetField(FieldName);
 			if (Field->IsProperty())
 			{
 				Field->UProperty->InitializeValue_InContainer(UEObject);

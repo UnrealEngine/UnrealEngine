@@ -12,6 +12,7 @@
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/GarbageCollection.h"
+#include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
 #endif
 
@@ -83,16 +84,19 @@ public:
 	EVerseEffectSet ConstructorEffects = EVerseEffectSet::None;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	static COREUOBJECT_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-	COREUOBJECT_API void AssembleReferenceTokenStream(bool bForce = false);
-
 	UPROPERTY()
 	Verse::TWriteBarrier<Verse::VClass> Class;
 
-	Verse::TWriteBarrier<Verse::VShape> Shape;
+	Verse::VRestValue Shape{0};
 
 	/** GC schema if needed, finalized in AssembleReferenceTokenStream */
 	UE::GC::FSchemaOwner ReferenceSchema;
+
+	COREUOBJECT_API void ResetUHTNative();
+	void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
+
+	static COREUOBJECT_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	COREUOBJECT_API void AssembleReferenceTokenStream(bool bForce = false);
 #endif
 
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;

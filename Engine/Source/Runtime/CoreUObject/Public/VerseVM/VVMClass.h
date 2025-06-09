@@ -179,10 +179,16 @@ struct VClass : VNamedType
 	/// Allocate a new `UObject`, wrapped in a data structure that tracks which fields have been initialized.
 	COREUOBJECT_API VNativeConstructorWrapper& NewUObject(FAllocationContext Context, VArchetype& InArchetype);
 
-	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
+	VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
 	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
-	template <class SubTypeOfUStruct>
-	SubTypeOfUStruct* GetOrCreateUEType(FAllocationContext Context);
+	COREUOBJECT_API UStruct* GetOrCreateNativeType(FRunningContext Context);
+
+	template <class StructType>
+	StructType* GetOrCreateUEType(FAllocationContext Context)
+	{
+		FRunningContext RunningContext = FRunningContextPromise{};
+		return CastChecked<StructType>(GetOrCreateNativeType(RunningContext));
+	}
 
 	/**
 	   Creates a new class.
@@ -248,28 +254,26 @@ private:
 		TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
-	COREUOBJECT_API UStruct* CreateUEType(FAllocationContext Context);
+	VShape* BindNativeClass(FAllocationContext Context, bool bImported);
 
+	void CommonPrepare(FAllocationContext Context, FInitOrValidateUStruct& InitOrValidate, UStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& InitOrValidate, UVerseStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type);
 
-	template <typename UEType>
-	void CommonPrepare(FAllocationContext Context, UEType* Type);
-
-	void CreateShapeForUStruct(
+	VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
 		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
-	COREUOBJECT_API void CreateShapeForExistingUStruct(FAllocationContext Context);
+	VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
+
+	VValue ConstructNativeDefaultObject(FRunningContext Context);
 
 	EKind Kind;
 	EFlags Flags;
 
 	// Super classes and interfaces. The single superclass is always first.
 	int32 NumInherited;
-
-	TWriteBarrier<VValue> ImportStruct;
 
 	/// Represents the fields in the class. May contain entries that point to other delegating archetypes (if this is a
 	/// subclass).
@@ -292,11 +296,5 @@ private:
 };
 
 ENUM_CLASS_FLAGS(VClass::EFlags)
-
-template <class SubTypeOfUStruct>
-inline SubTypeOfUStruct* VClass::GetOrCreateUEType(FAllocationContext Context)
-{
-	return HasUEType() ? GetUETypeChecked<SubTypeOfUStruct>() : CastChecked<SubTypeOfUStruct>(CreateUEType(Context));
-}
 } // namespace Verse
 #endif // WITH_VERSE_VM

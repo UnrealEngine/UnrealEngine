@@ -2723,6 +2723,15 @@ public:
 	 */
 	template<class VCellType>
 	void AddReferencedVerseValue(Verse::TWriteBarrier<VCellType>& Value, const UObject* ReferencingObject = nullptr, const FProperty* ReferencingProperty = nullptr);
+
+	/**
+	 * Adds Verse value reference. Defined in VVMRestValue.h.
+	 *
+	 * @param Value Referenced value.
+	 * @param ReferencingObject Referencing object (if available).
+	 * @param ReferencingProperty Referencing property (if available).
+	 */
+	void AddReferencedVerseValue(Verse::VRestValue& Value, const UObject* ReferencingObject = nullptr, const FProperty* ReferencingProperty = nullptr);
 #endif
 
 	/**
