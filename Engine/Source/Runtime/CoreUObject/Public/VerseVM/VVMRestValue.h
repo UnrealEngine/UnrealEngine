@@ -8,6 +8,8 @@
 #include "VVMValue.h"
 #include "VVMWriteBarrier.h"
 
+class FReferenceCollector;
+
 namespace Verse
 {
 struct VFrame;
