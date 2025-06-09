@@ -21,4 +21,42 @@ FText UAudioInsightsEditorSettings::GetSectionDescription() const
 	return LOCTEXT("AudioInsightsEditorSettings_SectionDesc", "Configure Audio Insights editor settings.");
 }
 
+void UAudioInsightsEditorSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	OnRequestReadSettingsHandle = FSoundDashboardSettings::OnRequestReadSettings.AddLambda([this]() { FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings); });
+	OnRequestWriteSettingsHandle = FSoundDashboardSettings::OnRequestWriteSettings.AddLambda([this]() { FSoundDashboardSettings::OnWriteSettings.Broadcast(SoundDashboardSettings); });
+}
+
+void UAudioInsightsEditorSettings::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	FSoundDashboardSettings::OnRequestReadSettings.Remove(OnRequestReadSettingsHandle);
+	FSoundDashboardSettings::OnRequestWriteSettings.Remove(OnRequestWriteSettingsHandle);
+}
+
+void UAudioInsightsEditorSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property == nullptr)
+	{
+		return;
+	}
+
+	const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* ActiveMemberNode = PropertyChangedEvent.PropertyChain.GetActiveMemberNode();
+
+	if (ActiveMemberNode == nullptr || ActiveMemberNode->GetValue() == nullptr)
+	{
+		return;
+	}
+
+	if (ActiveMemberNode->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, SoundDashboardSettings))
+	{
+		FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings);
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

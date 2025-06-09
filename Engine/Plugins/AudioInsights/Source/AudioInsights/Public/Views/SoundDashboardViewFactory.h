@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Settings/SoundDashboardSettings.h"
 #include "Views/TreeDashboardViewFactory.h"
 
 #include "Filters/GenericFilter.h"
@@ -132,24 +133,10 @@ namespace UE::Audio::Insights
 		virtual int32 GetDisplayedTreeDepth() const override { return static_cast<int32>(TreeViewingMode); }
 		UE_API virtual bool ShouldAutoExpand(const TSharedPtr<IDashboardDataTreeViewEntry>& Item) const override;
 
-		enum class ETreeViewingOptions : uint8
-		{
-			FullTree = 0,
-			ActiveSounds,
-			FlatList
-		};
-
-		UE_API void ChangeTreeViewingMode(const ETreeViewingOptions SelectedMode);
+		UE_API void ChangeTreeViewingMode(const ESoundDashboardTreeViewingOptions SelectedMode, const bool bUpdateEditorSettings = true);
 		UE_API void BuildViewOptionsMenuContent(FMenuBuilder& MenuBuilder);
 
-		enum class EAutoExpandOptions : uint8
-		{
-			Categories = 0,
-			Everything,
-			Nothing
-		};
-
-		UE_API void ChangeAutoExpandMode(const EAutoExpandOptions SelectedMode);
+		UE_API void ChangeAutoExpandMode(const ESoundDashboardAutoExpandOptions SelectedMode, const bool bUpdateEditorSettings = true);
 		UE_API void RefreshExpansionChecks(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 		UE_API void BuildAutoExpandMenuContent(FMenuBuilder& MenuBuilder);
 
@@ -160,7 +147,12 @@ namespace UE::Audio::Insights
 		UE_API TSharedRef<SWidget> OnGetSettingsMenuContent();
 		UE_API TSharedRef<SWidget> MakeSettingsButtonWidget();
 
+		void UpdateMaxStoppedSoundTimeout();
+
 #if WITH_EDITOR
+		void OnReadEditorSettings(const FSoundDashboardSettings& Settings);
+		void OnWriteEditorSettings(FSoundDashboardSettings& Settings);
+
 		UE_API TSharedRef<SWidget> MakeMuteSoloWidget();
 
 		UE_API TSharedRef<SWidget> CreateMuteSoloButton(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, 
@@ -212,9 +204,12 @@ namespace UE::Audio::Insights
 		TSharedPtr<SWidget> SoundsFilterBar;
 		TSharedPtr<SWidget> SoundsFilterBarButton;
 
-		ETreeViewingOptions TreeViewingMode = ETreeViewingOptions::FullTree;
-		EAutoExpandOptions AutoExpandMode = EAutoExpandOptions::Categories;
+		ESoundDashboardTreeViewingOptions TreeViewingMode = ESoundDashboardTreeViewingOptions::FullTree;
+		ESoundDashboardAutoExpandOptions AutoExpandMode = ESoundDashboardAutoExpandOptions::Categories;
 		ESoundDashboardFilterFlags SelectedFilterFlags = AllFilterFlags;
+
+		float RecentlyStoppedSoundTimeout = 3.0f;
+
 		bool bIsPinnedCategoryFilterEnabled = true;
 		bool bShowRecentlyStoppedSounds = false;
 		bool bTreeViewModeChanged = false;

@@ -22,7 +22,7 @@ namespace UE::Audio::Insights
 	{
 	public:
 		FSoundTraceProvider();
-		virtual ~FSoundTraceProvider() = default;
+		virtual ~FSoundTraceProvider();
 
 		static FName GetName_Static();
 
@@ -34,6 +34,8 @@ namespace UE::Audio::Insights
 
 		virtual bool ProcessMessages() override;
 		virtual bool ProcessManuallyUpdatedEntries() override;
+
+		void SetDashboardTimeoutTime(const double InTimeOutTime) { DashboardTimeoutTime = InTimeOutTime; }
 
 	private:
 		void GetOrCreateActiveSoundEntry(const FSoundStartMessage& Msg, TSharedPtr<FSoundDashboardEntry>& OutReturnedSoundEntry);
@@ -65,5 +67,11 @@ namespace UE::Audio::Insights
 		TMap<uint32, SoundEntryKeys> ActiveSoundToEntryKeysMap;
 		TArray<SoundMessageIDs> EntriesTimingOut;
 		TSet<uint32> SoundsStoppedBeforeStart;
+
+		double DashboardTimeoutTime = 3.0;
+
+#if WITH_EDITOR
+		FDelegateHandle OnReadSettingsHandle;
+#endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights

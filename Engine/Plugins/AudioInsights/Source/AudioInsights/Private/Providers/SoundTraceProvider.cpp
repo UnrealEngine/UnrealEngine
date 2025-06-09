@@ -3,6 +3,7 @@
 
 #include "AudioInsightsModule.h"
 #include "Messages/MixerSourceTraceMessages.h"
+#include "Settings/SoundDashboardSettings.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
@@ -165,6 +166,19 @@ namespace UE::Audio::Insights
 	FSoundTraceProvider::FSoundTraceProvider()
 		: TDeviceDataMapTraceProvider<ESoundDashboardEntryType, TSharedPtr<FSoundDashboardEntry>>(GetName_Static())
 	{
+#if WITH_EDITOR
+		OnReadSettingsHandle = FSoundDashboardSettings::OnReadSettings.AddLambda([this](const FSoundDashboardSettings& InSettings) 
+		{
+			DashboardTimeoutTime = static_cast<double>(InSettings.StoppedSoundTimeoutTime);
+		});
+#endif
+	}
+
+	FSoundTraceProvider::~FSoundTraceProvider()
+	{
+#if WITH_EDITOR
+		FSoundDashboardSettings::OnReadSettings.Remove(OnReadSettingsHandle);
+#endif
 	}
 
 	FName FSoundTraceProvider::GetName_Static()
@@ -545,7 +559,6 @@ namespace UE::Audio::Insights
 			{
 				if ((*OutActiveSoundEntry)->Timestamp < Msg.Timestamp)
 				{
-					static constexpr double DashboardTimeoutTime = 3.0;
 					const double TimeoutTimestamp = FPlatformTime::Seconds() + DashboardTimeoutTime;
 
 					(*OutActiveSoundEntry)->TimeoutTimestamp = TimeoutTimestamp;
