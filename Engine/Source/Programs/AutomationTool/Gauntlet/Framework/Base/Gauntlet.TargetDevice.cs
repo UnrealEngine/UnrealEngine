@@ -7,6 +7,7 @@ using AutomationTool;
 using UnrealBuildTool;
 using System.Threading;
 using System.Text.RegularExpressions;
+using System.Linq;
 
 namespace Gauntlet
 {
@@ -250,6 +251,29 @@ namespace Gauntlet
 		/// The target platform
 		/// </summary>
 		UnrealTargetPlatform? Platform { get; }
+	}
+
+	/// <summary>
+	/// Static helper class for querying platform specific target support
+	/// </summary>
+	public static class PlatformTargetSupport
+	{
+		public static IPlatformTargetSupport Get(UnrealTargetPlatform Platform)
+		{
+			if (PlatformSupportInstances == null || PlatformSupportInstances.Count == 0)
+			{
+				PlatformSupportInstances = Utils.InterfaceHelpers.FindImplementations<IPlatformTargetSupport>().ToList();
+			}
+
+			return PlatformSupportInstances
+				.Where(x => x.Platform == Platform)
+				.FirstOrDefault();
+		}
+
+		public static string GetHostMountedPath(UnrealTargetPlatform Platform, string Path) => Get(Platform).GetHostMountedPath(Path);
+		public static bool IsHostMountingSupported(UnrealTargetPlatform Platform) => Get(Platform).IsHostMountingSupported();
+
+		private static List<IPlatformTargetSupport> PlatformSupportInstances;
 	}
 
 	/// <summary>

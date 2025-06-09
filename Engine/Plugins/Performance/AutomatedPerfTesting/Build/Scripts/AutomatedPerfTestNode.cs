@@ -1147,12 +1147,6 @@ namespace AutomatedPerfTest
 			
 			Config.DataSourceName = Config.GetDataSourceName(Context.BuildInfo.ProjectName, ReplayDataSourceName);
 
-			// Since we do not have a device instance at this stage. These platform support
-			// instances would help if we would still like to know if the target platform has
-			// certain features or functionality we need to be aware of in order to pass the
-			// right configuration to Gauntlet.
-			IEnumerable<IPlatformTargetSupport> PlatformSupportInstances = Gauntlet.Utils.InterfaceHelpers.FindImplementations<IPlatformTargetSupport>();
-
 			IEnumerable<UnrealTestRole> ClientRoles = Config.GetRequiredRoles(UnrealTargetRole.Client);
 			// extend the role(s) that we initialized in the base class
 			if (ClientRoles.Any())
@@ -1163,10 +1157,6 @@ namespace AutomatedPerfTest
 					ClientRole.FilesToCopy.Clear();
 
 					UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
-					IPlatformTargetSupport MountablePlatform = PlatformSupportInstances
-						.Where(TargetSupport => TargetSupport.IsHostMountingSupported() && TargetSupport.Platform == Platform)
-						.FirstOrDefault();
-
 					List<string> ReplaysFromConfig = GetTestsFromConfig();
 
 					// Replay name not provided
@@ -1210,10 +1200,10 @@ namespace AutomatedPerfTest
 						throw new AutomationException($"Replay file '{Config.ReplayName}' not found");
 					}
 
-					if (MountablePlatform != null) 
+					if (PlatformTargetSupport.IsHostMountingSupported(Platform)) 
 					{
 						// If current device supports host mounting of files, update the path and use host mounting 
-						ReplayName = MountablePlatform.GetHostMountedPath(ReplayName);
+						ReplayName = PlatformTargetSupport.GetHostMountedPath(Platform, ReplayName);
 						Log.Info($"Host Mountable Platform Detected. Updated Replay File Path to: {ReplayName} ");
 					}
 					else
