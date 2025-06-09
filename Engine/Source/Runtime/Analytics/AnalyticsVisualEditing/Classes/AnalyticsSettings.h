@@ -24,11 +24,11 @@ class ANALYTICSVISUALEDITING_API UAnalyticsSettingsBase
 	FText SettingsTooltip;
 
 	/** Helpers so that subclasses don't need to hardcode the strings in case they change */
-	FORCEINLINE FString GetReleaseIniSection() const { return TEXT("Analytics"); }
-	FORCEINLINE FString GetDebugIniSection() const { return TEXT("AnalyticsDebug"); }
-	FORCEINLINE FString GetTestIniSection() const { return TEXT("AnalyticsTest"); }
-	FORCEINLINE FString GetDevelopmentIniSection() const { return TEXT("AnalyticsDevelopment"); }
-	FORCEINLINE FString GetIniName() const { return FString::Printf(TEXT("%sDefaultEngine.ini"), *FPaths::SourceConfigDir()); }
+	inline FString GetReleaseIniSection() const { return TEXT("Analytics"); }
+	inline FString GetDebugIniSection() const { return TEXT("AnalyticsDebug"); }
+	inline FString GetTestIniSection() const { return TEXT("AnalyticsTest"); }
+	inline FString GetDevelopmentIniSection() const { return TEXT("AnalyticsDevelopment"); }
+	inline FString GetIniName() const { return FString::Printf(TEXT("%sDefaultEngine.ini"), *FPaths::SourceConfigDir()); }
 
 private:
 /**
