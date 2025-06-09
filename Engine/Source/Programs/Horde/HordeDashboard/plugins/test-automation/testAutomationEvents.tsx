@@ -16,6 +16,8 @@ export const getEventStyling = () => {
     const colors = dashboard.getStatusColors();
     const errorColorPref = dashboard.getPreference(DashboardPreference.ColorError);
     const errorHighlight = errorColorPref ? isBright(errorColorPref) ? "brightness(0.9)" : "brightness(1.2)" : "";
+    const warningColorPref = dashboard.getPreference(DashboardPreference.ColorWarning);
+    const warningHighlight = warningColorPref ? isBright(warningColorPref) ? "brightness(0.9)" : "brightness(1.2)" : "";
 
     const eventClass = mergeStyles({
         fontSize: "12px",
@@ -38,6 +40,17 @@ export const getEventStyling = () => {
             borderLeftStyle: 'solid',
             borderLeftColor: colors.get(StatusColor.Failure)!
         }, eventClass],
+        warningButton: {
+            minWidth: 16,
+            backgroundColor: warningColorPref ? warningColorPref : dashboard.darktheme ? "#9D840E" : "#F7D154",
+            borderStyle: "hidden",
+            selectors: {
+                ':active,:hover': {
+                    backgroundColor: warningColorPref ? warningColorPref : "#E7C144",
+                    filter: warningHighlight
+                }
+            }
+        },
         failureButton: {
             backgroundColor: errorColorPref ? errorColorPref : dashboard.darktheme ? "#9D1410" : "#EC4C47",
             borderStyle: "hidden",
@@ -54,6 +67,17 @@ export const getEventStyling = () => {
             borderStyle: "hidden",
             color: dashboard.darktheme ? "#909398" : "#616E85 !important",
             backgroundColor: dashboard.darktheme ? "#1F2223" : "#f3f2f1"
+        },
+        defaultButton: {
+            borderStyle: 'solid', borderWidth: 1,
+            color: dashboard.darktheme ? "#909398" : "#616E85 !important",
+            backgroundColor: dashboard.darktheme ? "#1F2223" : "#f3f2f1",
+            borderColor: dashboard.darktheme ? "#4D4C4B" : "#6D6C6B",
+            selectors: {
+                ':active,:hover': {
+                    filter: errorHighlight
+                }
+            }
         },
     });
 
