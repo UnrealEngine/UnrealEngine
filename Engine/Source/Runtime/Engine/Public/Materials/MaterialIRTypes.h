@@ -157,8 +157,17 @@ struct FPrimitiveType : FType
 	// Returns the floating point 4D vector type.
 	static const FPrimitiveType* GetFloat4();
 
-	// Returns the LWC 3D vector type
+	// Returns the LWC scalar type.
+	static const FPrimitiveType* GetLWC();
+
+	// Returns the LWC 2D vector type.
+	static const FPrimitiveType* GetLWC2();
+
+	// Returns the LWC 3D vector type.
 	static const FPrimitiveType* GetLWC3();
+
+	// Returns the LWC 4D vector type.
+	static const FPrimitiveType* GetLWC4();
 
 	// Returns the scalar type with given kind.
 	static const FPrimitiveType* GetScalar(EScalarKind InScalarKind);

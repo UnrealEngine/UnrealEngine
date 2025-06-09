@@ -279,6 +279,9 @@ using TInteger = int64_t;
 // The floating point type used inside MIR.
 using TFloat = float;
 
+// The double precision / LWC floating point type used inside MIR.
+using TDouble = double;
+
 // A constant value.
 //
 // A constant represents a translation-time known scalar primitive value. Operations on
@@ -291,6 +294,7 @@ struct FConstant : TValue<VK_Constant>
 		bool  		Boolean;
 		TInteger	Integer;
 		TFloat 		Float;
+		TDouble		LWCValue;
 	};
 
 	// Returns whether this constant is a boolean.
@@ -301,6 +305,12 @@ struct FConstant : TValue<VK_Constant>
 
 	// Returns whether this constant is a float.
 	bool IsFloat() const;
+
+	// Returns whether this constant is LWC.
+	bool IsLWC() const;
+
+	// Returns whether this is an LWC type representable as regular float.
+	bool IsLWCRepresentableAsFloat() const;
 
 	// Returns the constant value of given type T. The type must be bool, integral or floating point.
 	template <typename T>

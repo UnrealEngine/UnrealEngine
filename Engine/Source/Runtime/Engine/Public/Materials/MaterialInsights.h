@@ -35,6 +35,7 @@ struct FMaterialInsights
 		CT_Unused,
 		CT_Int,
 		CT_Float,
+		CT_LWC,
 	};
 
 	/**

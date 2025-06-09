@@ -3,6 +3,7 @@
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialAggregate.h"
+#include "Misc/LargeWorldRenderPosition.h"
 #include "Engine/Texture.h"
 
 #if WITH_EDITOR
@@ -419,6 +420,21 @@ bool FConstant::IsInteger() const
 bool FConstant::IsFloat() const
 {
 	return Type == FPrimitiveType::GetFloat();
+}
+
+bool FConstant::IsLWC() const
+{
+	return Type == FPrimitiveType::GetLWC();
+}
+
+bool FConstant::IsLWCRepresentableAsFloat() const
+{
+	if (Type != FPrimitiveType::GetLWC())
+	{
+		return false;
+	}
+	FLargeWorldRenderScalar ConstantLWC(LWCValue);
+	return ConstantLWC.GetTile() == 0.0f;
 }
 
 const TCHAR* LexToString(EExternalInput Input)

@@ -319,7 +319,10 @@ public:
 
 	// Emits a constant float 4D column vector and returns it.
 	FValueRef ConstantFloat4(UE::Math::TVector4<TFloat> InValue);
-	
+
+	// Returns the given constant LWC scalar.
+	FValueRef ConstantLWC(TDouble InX);
+
 	/*--------------------- Other non-instruction values emission ---------------------*/
 
 	// Emits the poison value.

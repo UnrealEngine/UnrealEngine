@@ -8450,11 +8450,11 @@ UMaterialExpressionDoubleVectorParameter::UMaterialExpressionDoubleVectorParamet
 {
 #if WITH_EDITORONLY_DATA
 	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 1, 1, 1, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 1, 0, 0, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 1, 0, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 0, 1, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 0, 0, 1));
+	Outputs.Add(FExpressionOutput(TEXT("XYZ"), 1, 1, 1, 1, 0));
+	Outputs.Add(FExpressionOutput(TEXT("X"), 1, 1, 0, 0, 0));
+	Outputs.Add(FExpressionOutput(TEXT("Y"), 1, 0, 1, 0, 0));
+	Outputs.Add(FExpressionOutput(TEXT("Z"), 1, 0, 0, 1, 0));
+	Outputs.Add(FExpressionOutput(TEXT("W"), 1, 0, 0, 0, 1));
 #endif // WITH_EDITORONLY_DATA
 }
 

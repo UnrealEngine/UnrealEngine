@@ -535,6 +535,11 @@ FValueRef FEmitter::ConstantFromShaderValue(const UE::Shader::FValue& InValue)
 		case UE::Shader::EValueType::Int2: return ConstantInt2({ InValue.Component[0].Int, InValue.Component[1].Int });
 		case UE::Shader::EValueType::Int3: return ConstantInt3({ InValue.Component[0].Int, InValue.Component[1].Int, InValue.Component[2].Int });
 		case UE::Shader::EValueType::Int4: return ConstantInt4({ InValue.Component[0].Int, InValue.Component[1].Int, InValue.Component[2].Int, InValue.Component[3].Int });
+
+		case UE::Shader::EValueType::Double1: return ConstantLWC(InValue.Component[0].Double);
+		case UE::Shader::EValueType::Double2: return Vector2(ConstantLWC(InValue.Component[0].Double), ConstantLWC(InValue.Component[1].Double));
+		case UE::Shader::EValueType::Double3: return Vector3(ConstantLWC(InValue.Component[0].Double), ConstantLWC(InValue.Component[1].Double), ConstantLWC(InValue.Component[2].Double));
+		case UE::Shader::EValueType::Double4: return Vector4(ConstantLWC(InValue.Component[0].Double), ConstantLWC(InValue.Component[1].Double), ConstantLWC(InValue.Component[2].Double), ConstantLWC(InValue.Component[3].Double));
 	}
 
 	UE_MIR_UNREACHABLE();
@@ -577,7 +582,7 @@ FValueRef FEmitter::ConstantZero(EScalarKind Kind)
 		case ScalarKind_Bool: return ConstantFalse();
 		case ScalarKind_Int: return ConstantInt(0);
 		case ScalarKind_Float: return ConstantFloat(0.0f);
-		case ScalarKind_LWC: return CastToScalarKind(ConstantFloat(0.0f), ScalarKind_LWC);
+		case ScalarKind_LWC: return ConstantLWC(0.0);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -589,7 +594,7 @@ FValueRef FEmitter::ConstantOne(EScalarKind Kind)
 		case ScalarKind_Bool: return ConstantTrue();
 		case ScalarKind_Int: return ConstantInt(1);
 		case ScalarKind_Float: return ConstantFloat(1.0f);
-		case ScalarKind_LWC: return CastToScalarKind(ConstantFloat(1.0f), ScalarKind_LWC);
+		case ScalarKind_LWC: return ConstantLWC(1.0);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -601,7 +606,7 @@ FValueRef FEmitter::ConstantScalar(EScalarKind Kind, TFloat FromFloat)
 		case ScalarKind_Bool: return ConstantBool(FromFloat != 0.0f);
 		case ScalarKind_Int: return ConstantInt(TInteger(FromFloat));
 		case ScalarKind_Float: return ConstantFloat(FromFloat);
-		case ScalarKind_LWC: return CastToScalarKind(ConstantFloat(FromFloat), ScalarKind_LWC);
+		case ScalarKind_LWC: return ConstantLWC(FromFloat);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -707,6 +712,13 @@ FValueRef FEmitter::ConstantFloat4(UE::Math::TVector4<TFloat> InValue)
 	return Vector4(X, Y, Z, W);
 }
 
+FValueRef FEmitter::ConstantLWC(TDouble InX)
+{
+	FConstant Scalar = MakePrototype<FConstant>(FPrimitiveType::GetScalar(ScalarKind_LWC));
+	Scalar.LWCValue = InX;
+	return EmitPrototype(*this, Scalar);
+}
+
 /*--------------------- Other non-instruction values emission ---------------------*/
 
 FValueRef FEmitter::Poison()
@@ -799,6 +811,22 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 			}
 
 			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FPrimitiveType::GetFloat4());
+			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
+			return EmitPrototype(*this, Prototype);
+		}
+
+		case EMaterialParameterType::DoubleVector:
+		{
+			if (Metadata.PrimitiveDataIndex != INDEX_NONE)
+			{
+				MIR::FValue* X = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 0);
+				MIR::FValue* Y = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 1);
+				MIR::FValue* Z = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 2);
+				MIR::FValue* W = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 3);
+				return Vector4(X, Y, Z, W);
+			}
+
+			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FPrimitiveType::GetLWC4());
 			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
 			return EmitPrototype(*this, Prototype);
 		}
@@ -1485,6 +1513,10 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 				Result = FoldComparisonOperatorScalar<TFloat>(Op, AConstant->Float, BConstant->Float);
 				break;
 
+			case ScalarKind_LWC:
+				Result = FoldComparisonOperatorScalar<TDouble>(Op, AConstant->LWCValue, BConstant->LWCValue);
+				break;
+
 			default:
 				UE_MIR_UNREACHABLE();
 		}
@@ -1510,6 +1542,12 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 			{
 				TFloat Result = FoldScalarOperator<TFloat>(Emitter, Op, AConstant->Float, BConstant ? BConstant->Float : 0, CConstant ? CConstant->Float : 0);
 				return Emitter.ConstantFloat(Result);
+			}
+
+			case ScalarKind_LWC:
+			{
+				TDouble Result = FoldScalarOperator<TDouble>(Emitter, Op, AConstant->LWCValue, BConstant ? BConstant->LWCValue : 0, CConstant ? CConstant->LWCValue : 0);
+				return Emitter.ConstantLWC(Result);
 			}
 
 			default:
@@ -1727,7 +1765,7 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 		}
 		else if (ArgumentPrimitiveType->ScalarKind == EScalarKind::ScalarKind_LWC && !(Filter & OPTF_LWCInput))
 		{
-		// Handle automatic cast to float for operators that don't support LWC inputs
+			// Handle automatic cast to float for operators that don't support LWC inputs
 			ArgumentPrimitiveType = ArgumentPrimitiveType->WithScalarKind(EScalarKind::ScalarKind_Float);
 			Arguments[i] = Emitter.Cast(Arguments[i], ArgumentPrimitiveType);
 		}
@@ -2062,6 +2100,16 @@ static MIR::TFloat ConstantDotFloat(TArrayView<FConstant*> AComponents, TArrayVi
 	}
 	return Result;
 }
+static MIR::TDouble ConstantDotDouble(TArrayView<FConstant*> AComponents, TArrayView<FConstant*> BComponents, int32 NumComponents)
+{
+	double Result = 0.0;
+	for (int32 i = 0; i < NumComponents; ++i)
+	{
+		Result += AComponents[i]->LWCValue * BComponents[i]->LWCValue;
+	}
+	return Result;
+}
+
 
 /// Tries to fold the operator, that is to evaluate its result now at translation time if its arguments are constant.
 /// If the operator could not be folded in any way, it returns nullptr.
@@ -2086,6 +2134,11 @@ static FValue* TryFoldOperator(FEmitter& Emitter, EOperator Op, FValue* A, FValu
 				float Result = FMath::Sqrt(ConstantDotFloat(AComponents, AComponents, ANumComponents));
 				return Emitter.ConstantFloat(Result);
 			}
+			else if (ResultType->ScalarKind == ScalarKind_LWC)
+			{
+				double Result = FMath::Sqrt(ConstantDotDouble(AComponents, AComponents, ANumComponents));
+				return Emitter.ConstantLWC(Result);
+			}
 			else
 			{
 				UE_MIR_UNREACHABLE();
@@ -2102,6 +2155,11 @@ static FValue* TryFoldOperator(FEmitter& Emitter, EOperator Op, FValue* A, FValu
 				{
 					float Result = ConstantDotFloat(AComponents, BComponents, ANumComponents);
 					return Emitter.ConstantFloat(Result);
+				}
+				else if (ResultType->ScalarKind == ScalarKind_LWC)
+				{
+					double Result = ConstantDotDouble(AComponents, BComponents, ANumComponents);
+					return Emitter.ConstantLWC(Result);
 				}
 				else
 				{
@@ -2370,13 +2428,23 @@ static FValue* CastConstant(FEmitter& Emitter, FConstant* Constant, EScalarKind 
 	switch (ConstantScalarKind)
 	{
 		case ScalarKind_Bool:
+		{
+			switch (TargetKind)
+			{
+				case ScalarKind_Int: return Emitter.ConstantInt(Constant->Boolean ? 1 : 0);
+				case ScalarKind_Float: return Emitter.ConstantFloat(Constant->Boolean ? 1.0f : 0.0f);
+				case ScalarKind_LWC: return Emitter.ConstantLWC(Constant->Boolean ? 1.0 : 0.0);
+				default: UE_MIR_UNREACHABLE();
+			}
+		}
+
 		case ScalarKind_Int:
 		{
 			switch (TargetKind)
 			{
-				case ScalarKind_Bool: return {};
-				case ScalarKind_Int: return Emitter.ConstantInt(Constant->Integer);
+				case ScalarKind_Bool: return Emitter.ConstantBool(Constant->Integer != 0);
 				case ScalarKind_Float: return Emitter.ConstantFloat((TFloat)Constant->Integer);
+				case ScalarKind_LWC: return Emitter.ConstantLWC(Constant->Integer);
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
@@ -2385,8 +2453,20 @@ static FValue* CastConstant(FEmitter& Emitter, FConstant* Constant, EScalarKind 
 		{
 			switch (TargetKind)
 			{
-				case ScalarKind_Bool: return {};
+				case ScalarKind_Bool: return Emitter.ConstantBool(Constant->Float != 0.0f);
 				case ScalarKind_Int: return Emitter.ConstantInt((int32)Constant->Float);
+				case ScalarKind_LWC: return Emitter.ConstantLWC(Constant->Float);
+				default: UE_MIR_UNREACHABLE();
+			}
+		}
+
+		case ScalarKind_LWC:
+		{
+			switch (TargetKind)
+			{
+				case ScalarKind_Bool: return Emitter.ConstantBool(Constant->LWCValue != 0.0);
+				case ScalarKind_Int: return Emitter.ConstantInt((int32)Constant->LWCValue);
+				case ScalarKind_Float: return Emitter.ConstantFloat((float)Constant->LWCValue);
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
@@ -2419,9 +2499,8 @@ static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, cons
 		{
 			return Value;
 		}
-		// If value is a constant, we can cast the constant now.  LWC is not a supported constant type at the moment, so in that case,
-		// we go through the dynamic cast code path below.
-		else if (FConstant* ConstantInitializer = TargetPrimitiveType->ScalarKind != EScalarKind::ScalarKind_LWC ? As<FConstant>(Value) : nullptr)
+		// If value is a constant, we can cast the constant now.
+		else if (FConstant* ConstantInitializer = As<FConstant>(Value))
 		{
 			return CastConstant(Emitter, ConstantInitializer, ValuePrimitiveType->ScalarKind, TargetPrimitiveType->ScalarKind);
 		}
@@ -2860,11 +2939,14 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 	// Convenience local functions as multiplications and division operations are common in derivatives.
 	auto Zero = [&E, PrimType] () { return E.ConstantZero(PrimType->ScalarKind); };
 	auto One = [&E, PrimType] () { return E.ConstantOne(PrimType->ScalarKind); };
-	auto Constant = [&E, PrimType] (TFloat FromFloat) { return E.ConstantScalar(PrimType->ScalarKind, FromFloat); };
+	auto Constant = [&E, PrimType] (TDouble FromDouble)
+	{ 
+		return PrimType->ScalarKind == ScalarKind_LWC ? E.ConstantLWC(FromDouble) : E.ConstantScalar(PrimType->ScalarKind, (float)FromDouble);
+	};
 
 	// Some constants
-	constexpr TFloat Ln2 = 0.69314718055994530941723212145818;
-	constexpr TFloat Ln10 = 2.3025850929940456840179914546844;
+	constexpr TDouble Ln2 = 0.69314718055994530941723212145818;
+	constexpr TDouble Ln10 = 2.3025850929940456840179914546844;
 	
 	switch (Op->Op)
 	{

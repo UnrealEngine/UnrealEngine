@@ -15,6 +15,7 @@
 #include "MaterialDomain.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
+#include "Misc/LargeWorldRenderPosition.h"
 #include "RenderUtils.h"
 #include "Engine/Texture.h"
 
@@ -33,6 +34,8 @@ enum EEndArgs { EndArgs };
 enum EListSeparator { ListSeparator };
 
 #define TAB "    "
+
+static const char* GVector4SwizzleSubset[4] = { ".x", ".xy", ".xyz", "" };
 
 struct FHLSLPrinter
 {
@@ -466,7 +469,12 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				Printer << Constant->Float;
 				break;
 
-			case MIR::ScalarKind_LWC: UE_MIR_UNREACHABLE();
+			case MIR::ScalarKind_LWC:
+				{
+					FLargeWorldRenderScalar ConstantLWC(Constant->LWCValue);
+					Printer << "MakeLWCScalar(" << ConstantLWC.GetTile() << ", " << ConstantLWC.GetOffset() << ")";
+				}
+				break;
 		}
 	}
 
@@ -832,11 +840,6 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		check(PrimitiveType);
 		check(PrimitiveType->IsScalar() || PrimitiveType->IsVector()); // no matrices yet
 
-		if (PrimitiveType->ScalarKind == MIR::EScalarKind::ScalarKind_Int)
-		{
-			Printer << TEXT("asint(");
-		}
-
 		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
 		
 		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
@@ -848,24 +851,60 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		// Starting component of the float4 slot
 		uint32 BufferSlotOffset = GlobalComponentOffset % 4;
 
-		Printer << TEXT("Material.PreshaderBuffer[") << BufferSlotIndex << TEXT("]");
-
-		if (PrimitiveType->NumComponents() < 4)
+		if (PrimitiveType->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
 		{
-			Printer << TEXT(".");
-
-			static const TCHAR* Components = TEXT("xyzw");
-			for (int32 i = 0; i < PrimitiveType->NumComponents(); ++i)
+			// Currently preshaders store values as DF, but eventually it would be more efficient to store them as LWC to avoid conversion.
+			// LWC parameters are always four element vectors, so we assume the slot offset is zero.
+			check(BufferSlotOffset == 0);
+			Printer << "DFToWS(MakeDFVector4(Material.PreshaderBuffer[" << BufferSlotIndex << "], Material.PreshaderBuffer[" << BufferSlotIndex + 1 << "]))";
+		}
+		else
+		{
+			if (PrimitiveType->ScalarKind == MIR::EScalarKind::ScalarKind_Int)
 			{
-				check(BufferSlotOffset + i < sizeof(Components));
-				Printer.Buffer.AppendChar(Components[BufferSlotOffset + i]);
+				Printer << TEXT("asint(");
+			}
+
+			Printer << TEXT("Material.PreshaderBuffer[") << BufferSlotIndex << TEXT("]");
+
+			if (PrimitiveType->NumComponents() < 4)
+			{
+				Printer << TEXT(".");
+
+				static const TCHAR* Components = TEXT("xyzw");
+				for (int32 i = 0; i < PrimitiveType->NumComponents(); ++i)
+				{
+					check(BufferSlotOffset + i < sizeof(Components));
+					Printer.Buffer.AppendChar(Components[BufferSlotOffset + i]);
+				}
+			}
+
+			if (PrimitiveType->ScalarKind == MIR::EScalarKind::ScalarKind_Int)
+			{
+				Printer << ")"; // close the "asint(" bracket
 			}
 		}
+	}
 
-		if (PrimitiveType->ScalarKind != MIR::EScalarKind::ScalarKind_Float)
-		{
-			Printer << ")"; // close the "asint(" bracket
-		}
+	// Variation of LowerPrimitiveUniformParameter specific to LWC, to support fetching a subset of an LWC vector
+	void LowerPrimitiveUniformParameterLWC(const MIR::FUniformParameter* UniformParameter, int32 NumComponents)
+	{
+		check(NumComponents >= 2 && NumComponents <= 4);
+
+		const MIR::FPrimitiveType* PrimitiveType = UniformParameter->Type->AsPrimitive();
+		check(PrimitiveType->IsLWC());
+
+		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
+
+		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
+		uint32 GlobalComponentOffset = UniformExpressionSet.GetNumericParameterEvaluationOffset(UniformParameter->Analysis_UniformParameterIndex);
+
+		// Index of the float4 slot.  LWC parameters always have four elements, so there won't be an offset.
+		uint32 BufferSlotIndex = GlobalComponentOffset / 4;
+
+		Printer << "DFToWS(MakeDFVector" << NumComponents;
+		Printer << "(Material.PreshaderBuffer[" << BufferSlotIndex << "]" << GVector4SwizzleSubset[NumComponents - 1];
+		Printer << ", Material.PreshaderBuffer[" << BufferSlotIndex + 1 << "]" << GVector4SwizzleSubset[NumComponents - 1] << "))";
 	}
 
 	bool HasMatchingScalarComponentCastChain(MIR::FValue* FirstComponent, MIR::FValue* CurrentComponent, int32 Index, int32 NumComponents)
@@ -875,7 +914,21 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			if (((MIR::FSubscript*)FirstComponent)->Arg == ((MIR::FSubscript*)CurrentComponent)->Arg)
 			{
 				const MIR::FPrimitiveType* PrimitiveType = ((MIR::FSubscript*)FirstComponent)->Arg->Type->AsVector();
-				return PrimitiveType && PrimitiveType->NumRows == NumComponents && ((MIR::FSubscript*)FirstComponent)->Index == 0 && ((MIR::FSubscript*)CurrentComponent)->Index == Index;
+				if (PrimitiveType && ((MIR::FSubscript*)FirstComponent)->Index == 0 && ((MIR::FSubscript*)CurrentComponent)->Index == Index)
+				{
+					// Exact match?
+					if (PrimitiveType->NumRows == NumComponents)
+					{
+						return true;
+					}
+
+					// Subset of components?  See if we can generate a swizzled vector.
+					if (PrimitiveType->NumRows >= NumComponents)
+					{
+						// Allow swizzle for non-LWC values or uniform parameters (the latter having a special case for LWC)
+						return PrimitiveType->ScalarKind != MIR::ScalarKind_LWC || ((MIR::FSubscript*)FirstComponent)->Arg->Kind == MIR::VK_UniformParameter;
+					}
+				}
 			}
 		}
 		else if (FirstComponent->Kind == MIR::VK_Scalar && CurrentComponent->Kind == MIR::VK_Scalar)
@@ -962,9 +1015,44 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			// Finally reached the inner subscript, print its vector argument
 			check(FirstComponent->Kind == MIR::VK_Subscript);
-			Printer << LowerValue(((MIR::FSubscript*)FirstComponent)->Arg);
+			MIR::FValue* InnerArg = ((MIR::FSubscript*)FirstComponent)->Arg;
+			const MIR::FPrimitiveType* PrimitiveType = InnerArg->Type->AsVector();
+
+			if (PrimitiveType->IsLWC() && InnerArg->Kind == MIR::VK_UniformParameter)
+			{
+				// LWC types support special case swizzling logic for uniform parameters on initial fetch.  See HasMatchingScalarComponentCastChain above.
+				LowerPrimitiveUniformParameterLWC((const MIR::FUniformParameter*)InnerArg, NumComponents);
+			}
+			else
+			{
+				Printer << LowerValue(InnerArg);
+
+				if (PrimitiveType->NumRows > NumComponents)
+				{
+					Printer << GVector4SwizzleSubset[NumComponents - 1];
+				}
+			}
 		}
 		return NoOp;
+	}
+
+	// Check if we can tidy up casts from non-LWC scalar to LWC vectors (assuming we already know all components are the same and LWC)
+	bool IsScalarToLWCVectorCast(const MIR::FValue* FirstComponent)
+	{
+		if (FirstComponent->Kind == MIR::VK_Scalar)
+		{
+			// Check if this is a cast from an arithmetic non-LWC scalar type.  If so, we can cast the scalar to a float vector, and then to LWC.
+			const MIR::FScalar* Scalar = (const MIR::FScalar*)FirstComponent;
+			const MIR::EScalarKind ArgScalarKind = Scalar->Arg->Type->AsPrimitive()->ScalarKind;
+
+			return ArgScalarKind != MIR::ScalarKind_LWC && ArgScalarKind != MIR::ScalarKind_Bool;
+		}
+		else if (FirstComponent->Kind == MIR::VK_Constant)
+		{
+			// Check if this is a cast from a constant representable exactly as a non-LWC float
+			return ((const MIR::FConstant*)FirstComponent)->IsLWCRepresentableAsFloat();
+		}
+		return false;
 	}
 
 	void LowerComposite(const MIR::FComposite* Dimensional) 
@@ -979,26 +1067,86 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		// to call a function to convert types.
 		bool bSameComponents = true;
 
+		// Track if all components are part of a constant vector
+		bool bConstantVector = Components[0]->Kind == MIR::VK_Constant && ArithmeticType->IsVector();
+
 		// We can also generate tidier HLSL for cases where casts are done for whole vectors.  This is a frequent case for LWC, where casts happen
 		// in both directions (LWC to float and back), due to operations automatically casting their inputs or outputs.  For example, BO_Sub
 		// automatically downcasts LWC to float, but if you feed that into a BO_Add that has LWC for its other input, it will immediately cast it
 		// back to LWC -- two consecutive casts.  These then get expanded into individual scalar casts, which we would like to do as whole vector
 		// casts for readability.  We only need to consider this special case if the first component is a Scalar, and the type is a Vector.
-		bool bWholeVectorCast = Components[0]->Kind == MIR::VK_Scalar && ArithmeticType->IsVector();
+		bool bWholeVectorCast = ArithmeticType->IsVector() && (Components[0]->Kind == MIR::VK_Scalar || Components[0]->Kind == MIR::VK_Subscript);
 
-		for (int32 i = 1; bSameComponents && i < Components.Num(); ++i)
+		for (int32 i = 1; i < Components.Num(); ++i)
 		{
 			bSameComponents &= (Components[i] == Components[0]);
-			bWholeVectorCast &= HasMatchingScalarComponentCastChain(Components[0], Components[i], i, Components.Num());
+			bConstantVector &= Components[i]->Kind == MIR::VK_Constant;
+			bWholeVectorCast = bWholeVectorCast && HasMatchingScalarComponentCastChain(Components[0], Components[i], i, Components.Num());
 		}
 		
 		if (bSameComponents && ArithmeticType->ScalarKind != MIR::ScalarKind_LWC)
 		{
 			Printer << TEXT("(") << LowerType(ArithmeticType) << TEXT(")") << LowerValue(Components[0]);
 		}
+		else if (bSameComponents && ArithmeticType->IsVector() && IsScalarToLWCVectorCast(Components[0]))
+		{
+			// Cast scalar to float vector, then promote, for example:  "WSPromote((float3)1.0f)"
+			Printer << "WSPromote" << "((float" << ArithmeticType->NumRows << ")";
+			if (Components[0]->Kind == MIR::VK_Scalar)
+			{
+				// Print the inner non-LWC scalar value
+				const MIR::FScalar* Scalar = (const MIR::FScalar*)Components[0];
+				LowerValue(Scalar->Arg);
+			}
+			else
+			{
+				// Print the inner double constant in its non-LWC form
+				check(Components[0]->Kind == MIR::VK_Constant)
+				Printer << (float)((const MIR::FConstant*)Components[0])->LWCValue;
+			}
+			Printer << ")";
+		}
 		else if (bWholeVectorCast)
 		{
 			LowerVectorCastChain(Components[0], Components.Num());
+		}
+		else if (bConstantVector && ArithmeticType->ScalarKind == MIR::ScalarKind_LWC)
+		{
+			// Special case for LWC constant vectors
+			bool bAllTileValuesZero = true;
+			float TileValues[4];
+			float OffsetValues[4];
+			for (int32 Index = 0; Index < Components.Num(); Index++)
+			{
+				FLargeWorldRenderScalar ConstantLWC(((const MIR::FConstant*)Components[Index])->LWCValue);
+				TileValues[Index] = ConstantLWC.GetTile();
+				OffsetValues[Index] = ConstantLWC.GetOffset();
+				bAllTileValuesZero &= TileValues[Index] == 0.0f;
+			}
+
+			if (bAllTileValuesZero)
+			{
+				// Vector representable as regular floats (all tile values zero), call WSPromote on the offset vector
+				Printer << "WSPromote(";
+			}
+			else
+			{
+				// Vector needs tile values, call LWC constructor and generate tile vector, before generating offset vector below
+				Printer << "MakeLWCVector" << Components.Num() << "(float" << Components.Num() << BeginArgs;
+				for (int32 Index = 0; Index < Components.Num(); Index++)
+				{
+					Printer << ListSeparator << TileValues[Index];
+				}
+				Printer << EndArgs << ", ";
+			}
+
+			// Generate offset vector, plus extra parentheses to close WSPromote or MakeLWCVector call
+			Printer << "float" << Components.Num() << BeginArgs;
+			for (int32 Index = 0; Index < Components.Num(); Index++)
+			{
+				Printer << ListSeparator << OffsetValues[Index];
+			}
+			Printer << EndArgs << ")";
 		}
 		else
 		{

@@ -186,6 +186,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	{
 		case EMaterialParameterType::Scalar: DefaultValue = ParameterMetadata.Value.AsScalar(); break;
 		case EMaterialParameterType::Vector: DefaultValue = ParameterMetadata.Value.AsLinearColor(); break;
+		case EMaterialParameterType::DoubleVector: DefaultValue = ParameterMetadata.Value.AsVector4d(); break;
 		case EMaterialParameterType::Enumeration: DefaultValue = Cast<IMaterialEnumerationProvider>(ParameterMetadata.Enumeration)->GetValueOrDefault(ParameterMetadata.Value.EnumEntry, 0); break;
 		default: UE_MIR_TODO();
 	}
@@ -205,7 +206,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	const MIR::FPrimitiveType* ParameterType = Parameter->Type->AsPrimitive();
 
 	// Only int and float parameters supported for now (TODO)
-	check(ParameterType->ScalarKind == MIR::ScalarKind_Int || ParameterType->ScalarKind == MIR::ScalarKind_Float);
+	check(ParameterType->ScalarKind == MIR::ScalarKind_Int || ParameterType->ScalarKind == MIR::ScalarKind_Float || ParameterType->ScalarKind == MIR::ScalarKind_LWC);
 
 	// Following code calculates GlobalComponentOffset.
 	// GlobalComponentOffset is the i-th component in the array of float4s that make the uniform buffer.
@@ -245,7 +246,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	if (UsedNumComponents >= 4)
 	{
 		check(UsedNumComponents == 4); 
-		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(16) / 4;
+		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(ParameterType->ScalarKind == MIR::ScalarKind_LWC ? 32 : 16) / 4;
 	}
 
 	// Finally, check whether in the used slot there's any slack left, and if so, record it in the appropriate free-list.
@@ -272,6 +273,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 		{
 			case MIR::ScalarKind_Int: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Int; break;
 			case MIR::ScalarKind_Float: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Float; break;
+			case MIR::ScalarKind_LWC: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_LWC; break;
 			default: UE_MIR_UNREACHABLE();
 		}
 

@@ -348,6 +348,12 @@ void UMaterialExpressionConstant4Vector::Build(MIR::FEmitter& Em)
 	}
 }
 
+void UMaterialExpressionGenericConstant::Build(MIR::FEmitter& Em)
+{
+	FValueRef Value = Em.ConstantFromShaderValue(GetConstantValue());
+	Em.Output(0, Value);
+}
+
 void UMaterialExpressionConstantBiasScale::Build(MIR::FEmitter& Em)
 {
 	Em.Output(0, Em.Multiply(Em.Add(Em.ConstantFloat(Bias), Em.Input(&Input)), Em.ConstantFloat(Scale)));
@@ -379,6 +385,16 @@ void UMaterialExpressionVectorParameter::Build(MIR::FEmitter& Em)
 {
 	FValueRef Value = BuildMaterialExpressionParameter(Em, this);
 	Em.Output(0, Value);
+	Em.Output(1, Em.Subscript(Value, 0));
+	Em.Output(2, Em.Subscript(Value, 1));
+	Em.Output(3, Em.Subscript(Value, 2));
+	Em.Output(4, Em.Subscript(Value, 3));
+}
+
+void UMaterialExpressionDoubleVectorParameter::Build(MIR::FEmitter& Em)
+{
+	FValueRef Value = BuildMaterialExpressionParameter(Em, this);
+	Em.Output(0, Em.Cast(Value, MIR::FPrimitiveType::GetLWC3()));
 	Em.Output(1, Em.Subscript(Value, 0));
 	Em.Output(2, Em.Subscript(Value, 1));
 	Em.Output(3, Em.Subscript(Value, 2));
@@ -494,19 +510,19 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 	MIR::EScalarKind ResultKind = (AType->ScalarKind == MIR::ScalarKind_LWC || (BType && BType->ScalarKind == MIR::ScalarKind_LWC)) ? MIR::ScalarKind_LWC : MIR::ScalarKind_Float;
 	const MIR::FPrimitiveType* ResultType = MIR::FPrimitiveType::GetVector(ResultKind, Dimensions);
 
-	// Set up each output vector component 
+	// Set up each output vector component.  These need CastToScalarKind in case we are appending LWC and non-LWC.
 	FValueRef Components[4] = { nullptr, nullptr, nullptr, nullptr };
 	int ComponentIndex = 0;
 	for (int i = 0; i < AType->NumRows; ++i, ++ComponentIndex)
 	{
-		Components[ComponentIndex] = Em.Subscript(AVal, i);
+		Components[ComponentIndex] = Em.CastToScalarKind(Em.Subscript(AVal, i), ResultKind);
 	}
 
 	if (BType)
 	{
 		for (int i = 0; i < BType->NumRows; ++i, ++ComponentIndex)
 		{
-			Components[ComponentIndex] = Em.Subscript(BVal, i);
+			Components[ComponentIndex] = Em.CastToScalarKind(Em.Subscript(BVal, i), ResultKind);
 		}
 	}
 

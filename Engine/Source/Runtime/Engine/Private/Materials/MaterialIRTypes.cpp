@@ -359,9 +359,24 @@ const FPrimitiveType* FPrimitiveType::GetFloat4()
 	return GetVector(ScalarKind_Float, 4);
 }
 
+const FPrimitiveType* FPrimitiveType::GetLWC()
+{
+	return GetScalar(ScalarKind_LWC);
+}
+
+const FPrimitiveType* FPrimitiveType::GetLWC2()
+{
+	return GetVector(ScalarKind_LWC, 2);
+}
+
 const FPrimitiveType* FPrimitiveType::GetLWC3()
 {
 	return GetVector(ScalarKind_LWC, 3);
+}
+
+const FPrimitiveType* FPrimitiveType::GetLWC4()
+{
+	return GetVector(ScalarKind_LWC, 4);
 }
 
 const FPrimitiveType* FPrimitiveType::GetScalar(EScalarKind InScalarKind)
@@ -415,9 +430,9 @@ const FPrimitiveType* FPrimitiveType::Get(EScalarKind InScalarKind, int NumRows,
 		{ { TypeKind_Primitive }, { TEXT("int4x3") }, 	ScalarKind_Int, 4, 3 },
 		{ { TypeKind_Primitive }, { TEXT("int4x4") }, 	ScalarKind_Int, 4, 4 },
 		{ { TypeKind_Primitive }, { TEXT("float") }, 		ScalarKind_Float, 1, 1 },
-		{ { TypeKind_Primitive }, Invalid, 				ScalarKind_Float, 1, 2 },
-		{ { TypeKind_Primitive }, Invalid, 				ScalarKind_Float, 1, 3 },
-		{ { TypeKind_Primitive }, Invalid, 				ScalarKind_Float, 1, 4 },
+		{ { TypeKind_Primitive }, Invalid, 					ScalarKind_Float, 1, 2 },
+		{ { TypeKind_Primitive }, Invalid, 					ScalarKind_Float, 1, 3 },
+		{ { TypeKind_Primitive }, Invalid, 					ScalarKind_Float, 1, 4 },
 		{ { TypeKind_Primitive }, { TEXT("float2") },   	ScalarKind_Float, 2, 1 },
 		{ { TypeKind_Primitive }, { TEXT("float2x2") }, 	ScalarKind_Float, 2, 2 },
 		{ { TypeKind_Primitive }, { TEXT("float2x3") }, 	ScalarKind_Float, 2, 3 },

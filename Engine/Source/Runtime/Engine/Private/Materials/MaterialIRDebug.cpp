@@ -115,7 +115,8 @@ struct FDebugDumpIRUseGraphState
 			{
 				case ScalarKind_Bool:	Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
 				case ScalarKind_Int:	Out.Appendf(TEXT("%lld"), Constant->Integer); break;
-				case ScalarKind_Float: Out.Appendf(TEXT("%f"), Constant->Float); break;
+				case ScalarKind_Float:	Out.Appendf(TEXT("%f"), Constant->Float); break;
+				case ScalarKind_LWC:	Out.Appendf(TEXT("%f"), Constant->LWCValue); break;
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
@@ -366,6 +367,10 @@ struct FDebugDumpIRState
 			else if (Constant->IsFloat())
 			{
 				Out.Appendf(TEXT("%.5ff"), Constant->Float);
+			}
+			else if (Constant->IsLWC())
+			{
+				Out.Appendf(TEXT("%.8f"), Constant->LWCValue);
 			}
 			else
 			{
