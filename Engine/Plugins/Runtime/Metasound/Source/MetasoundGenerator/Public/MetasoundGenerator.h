@@ -96,7 +96,7 @@ namespace Metasound
 
 		METASOUNDGENERATOR_API friend bool operator<(const FOperatorPoolEntryID& InLHS, const FOperatorPoolEntryID& InRHS);
 		METASOUNDGENERATOR_API friend bool operator==(const FOperatorPoolEntryID& InLHS, const FOperatorPoolEntryID& InRHS);
-		friend FORCEINLINE uint32 GetTypeHash(const FOperatorPoolEntryID& InID)
+		friend inline uint32 GetTypeHash(const FOperatorPoolEntryID& InID)
 		{
 			return HashCombineFast(GetTypeHash(InID.OperatorID), GetTypeHash(InID.OperatorSettings));
 		}

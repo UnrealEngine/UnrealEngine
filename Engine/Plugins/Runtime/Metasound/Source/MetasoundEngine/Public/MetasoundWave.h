@@ -53,7 +53,7 @@ namespace Metasound
 			return SoundWaveProxy.Get();
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const Metasound::FWaveAsset& InWaveAsset)
+		friend inline uint32 GetTypeHash(const Metasound::FWaveAsset& InWaveAsset)
 		{
 			if (InWaveAsset.IsSoundWaveValid())
 			{

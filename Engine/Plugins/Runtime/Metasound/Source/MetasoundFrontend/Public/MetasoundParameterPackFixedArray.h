@@ -37,12 +37,12 @@ namespace Metasound
 			}
 		}
 
-		FORCEINLINE const ElementType* GetData() const
+		inline const ElementType* GetData() const
 		{
 			return (ElementType*)InlineData;
 		}
 
-		FORCEINLINE ElementType* GetData()
+		inline ElementType* GetData()
 		{
 			return (ElementType*)InlineData;
 		}

@@ -124,7 +124,7 @@ namespace Metasound::Frontend
 		// The datatype one would like to convert to.
 		FName ToDataType;
 
-		FORCEINLINE bool operator==(const FConverterNodeClassRegistryKey& Other) const
+		inline bool operator==(const FConverterNodeClassRegistryKey& Other) const
 		{
 			return FromDataType == Other.FromDataType && ToDataType == Other.ToDataType;
 		}
@@ -147,7 +147,7 @@ namespace Metasound::Frontend
 		// The key for this node in the node registry.
 		FNodeClassRegistryKey NodeKey;
 
-		FORCEINLINE bool operator==(const FConverterNodeClassInfo& Other) const
+		inline bool operator==(const FConverterNodeClassInfo& Other) const
 		{
 			return NodeKey == Other.NodeKey;
 		}

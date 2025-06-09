@@ -51,7 +51,7 @@ namespace Metasound
 			UE_API void SetSampleRate(FSampleRate InSampleRate);
 
 			/** Get the audio sample rate in Hz. */
-			FORCEINLINE float GetSampleRate() const
+			inline float GetSampleRate() const
 			{
 				return SampleRate;
 			}
@@ -81,7 +81,7 @@ namespace Metasound
 			 * enables the vast majority of Metasound IOperators to take 
 			 * advantage of SIMD hardware accelerations.
 			 */
-			FORCEINLINE int32 GetNumFramesPerBlock() const
+			inline int32 GetNumFramesPerBlock() const
 			{
 				return NumFramesPerBlock;
 			}
@@ -92,7 +92,7 @@ namespace Metasound
 			METASOUNDGRAPHCORE_API friend bool operator<(const FOperatorSettings& InLHS, const FOperatorSettings& InRHS);
 			METASOUNDGRAPHCORE_API friend bool operator==(const FOperatorSettings& InLHS, const FOperatorSettings& InRHS);
 
-			friend FORCEINLINE uint32 GetTypeHash(const FOperatorSettings& InSettings)
+			friend inline uint32 GetTypeHash(const FOperatorSettings& InSettings)
 			{
 				// Ignore TargetBlockRate in comparison because it is not used in any external calculations
 				// Ignore ActualBlockRate because it is derived from NumFramesPerBlock

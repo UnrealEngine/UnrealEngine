@@ -175,7 +175,7 @@ namespace Metasound
 		uint64 InstanceID = INDEX_NONE;
 	};
 
-	FORCEINLINE uint32 GetTypeHash(const Metasound::FTransmissionAddress& InAddress)
+	inline uint32 GetTypeHash(const Metasound::FTransmissionAddress& InAddress)
 	{
 		return InAddress.GetHash();
 	}

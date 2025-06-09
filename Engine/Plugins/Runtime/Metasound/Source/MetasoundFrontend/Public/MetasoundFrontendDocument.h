@@ -332,7 +332,7 @@ struct FMetasoundFrontendVersionNumber
 
 	UE_API FString ToString() const;
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMetasoundFrontendVersionNumber& InNumber)
+	friend inline uint32 GetTypeHash(const FMetasoundFrontendVersionNumber& InNumber)
 	{
 		return HashCombineFast(GetTypeHash(InNumber.Major), GetTypeHash(InNumber.Minor));
 	}
@@ -408,7 +408,7 @@ struct FMetasoundFrontendVersion
 		return InLHS == InRHS || InLHS < InRHS;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMetasoundFrontendVersion& InVersion)
+	friend inline uint32 GetTypeHash(const FMetasoundFrontendVersion& InVersion)
 	{
 		return HashCombineFast(GetTypeHash(InVersion.Name), GetTypeHash(InVersion.Number));
 	}
@@ -468,7 +468,7 @@ public:
 		return InLHS.NodeID != InRHS.NodeID || InLHS.VertexID != InRHS.VertexID;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMetasoundFrontendVertexHandle& InHandle)
+	friend inline uint32 GetTypeHash(const FMetasoundFrontendVertexHandle& InHandle)
 	{
 		return HashCombineFast(InHandle.NodeID.A, InHandle.VertexID.D);
 	}
@@ -716,7 +716,7 @@ struct FMetasoundFrontendEdge
 		return !(InLHS == InRHS);
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMetasoundFrontendEdge& InEdge)
+	friend inline uint32 GetTypeHash(const FMetasoundFrontendEdge& InEdge)
 	{
 		const int32 FromHash = HashCombineFast(InEdge.FromNodeID.A, InEdge.FromVertexID.B);
 		const int32 ToHash = HashCombineFast(InEdge.ToNodeID.C, InEdge.ToVertexID.D);
@@ -1289,7 +1289,7 @@ struct FMetasoundFrontendInterfaceVertexBinding
 		return FString::Format(TEXT("{0}->{1}"), { OutputName.ToString(), InputName.ToString() });
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMetasoundFrontendInterfaceVertexBinding& InBinding)
+	friend inline uint32 GetTypeHash(const FMetasoundFrontendInterfaceVertexBinding& InBinding)
 	{
 		return HashCombineFast(GetTypeHash(InBinding.OutputName), GetTypeHash(InBinding.InputName));
 	}
@@ -1434,18 +1434,18 @@ struct FMetasoundFrontendClassName
 	// Parses string into class name.  For deserialization and debug use only.
 	static UE_API bool Parse(const FString& InClassName, FMetasoundFrontendClassName& OutClassName);
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMetasoundFrontendClassName& ClassName)
+	friend inline uint32 GetTypeHash(const FMetasoundFrontendClassName& ClassName)
 	{
 		const int32 NameHash = HashCombineFast(GetTypeHash(ClassName.Namespace), GetTypeHash(ClassName.Name));
 		return HashCombineFast(NameHash, GetTypeHash(ClassName.Variant));
 	}
 
-	friend FORCEINLINE bool operator==(const FMetasoundFrontendClassName& InLHS, const FMetasoundFrontendClassName& InRHS)
+	friend inline bool operator==(const FMetasoundFrontendClassName& InLHS, const FMetasoundFrontendClassName& InRHS)
 	{
 		return (InLHS.Namespace == InRHS.Namespace) && (InLHS.Name == InRHS.Name) && (InLHS.Variant == InRHS.Variant);
 	}
 
-	friend FORCEINLINE bool operator<(const FMetasoundFrontendClassName& InLHS, const FMetasoundFrontendClassName& InRHS)
+	friend inline bool operator<(const FMetasoundFrontendClassName& InLHS, const FMetasoundFrontendClassName& InRHS)
 	{
 		if (InLHS.Namespace == InRHS.Namespace)
 		{

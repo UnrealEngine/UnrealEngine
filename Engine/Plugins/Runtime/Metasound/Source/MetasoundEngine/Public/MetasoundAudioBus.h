@@ -32,7 +32,7 @@ namespace Metasound
 			return AudioBusProxy;
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const Metasound::FAudioBusAsset& InAudioBusAsset)
+		friend inline uint32 GetTypeHash(const Metasound::FAudioBusAsset& InAudioBusAsset)
 		{
 			const FAudioBusProxyPtr& Proxy = InAudioBusAsset.GetAudioBusProxy();
 			if (Proxy.IsValid())

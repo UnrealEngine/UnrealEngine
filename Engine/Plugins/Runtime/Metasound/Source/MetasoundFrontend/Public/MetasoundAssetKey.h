@@ -31,12 +31,12 @@ struct FMetaSoundAssetKey
 	UE_API FMetaSoundAssetKey(const Metasound::Frontend::FNodeClassRegistryKey& RegKey);
 	UE_API FMetaSoundAssetKey(const FMetasoundFrontendClassMetadata& InMetadata);
 
-	FORCEINLINE friend bool operator==(const FMetaSoundAssetKey& InLHS, const FMetaSoundAssetKey& InRHS)
+	inline friend bool operator==(const FMetaSoundAssetKey& InLHS, const FMetaSoundAssetKey& InRHS)
 	{
 		return (InLHS.ClassName == InRHS.ClassName) && (InLHS.Version == InRHS.Version);
 	}
 
-	FORCEINLINE friend bool operator<(const FMetaSoundAssetKey& InLHS, const FMetaSoundAssetKey& InRHS)
+	inline friend bool operator<(const FMetaSoundAssetKey& InLHS, const FMetaSoundAssetKey& InRHS)
 	{
 		if (InLHS.ClassName == InRHS.ClassName)
 		{
@@ -46,7 +46,7 @@ struct FMetaSoundAssetKey
 		return InLHS.ClassName < InRHS.ClassName;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMetaSoundAssetKey& InKey)
+	friend inline uint32 GetTypeHash(const FMetaSoundAssetKey& InKey)
 	{
 		return HashCombineFast(GetTypeHash(InKey.ClassName), GetTypeHash(InKey.Version));
 	}

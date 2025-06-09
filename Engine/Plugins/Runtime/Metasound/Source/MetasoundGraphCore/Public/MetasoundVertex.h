@@ -50,7 +50,7 @@ namespace Metasound
 			{
 			}
 
-			FORCEINLINE bool operator()(const VertexType& InOther) const
+			inline bool operator()(const VertexType& InOther) const
 			{
 				return InOther.VertexName == NameRef;
 			}

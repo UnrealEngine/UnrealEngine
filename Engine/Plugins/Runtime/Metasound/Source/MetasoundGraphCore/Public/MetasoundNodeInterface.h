@@ -110,7 +110,7 @@ namespace Metasound
 		/** Invalid form of node class name (i.e. empty namespace, name, and variant)*/
 		static UE_API const FNodeClassName InvalidNodeClassName;
 
-		friend FORCEINLINE bool operator==(const FNodeClassName& InLHS, const FNodeClassName& InRHS)
+		friend inline bool operator==(const FNodeClassName& InLHS, const FNodeClassName& InRHS)
 		{
 			return (InLHS.Namespace == InRHS.Namespace) && (InLHS.Name == InRHS.Name) && (InLHS.Variant == InRHS.Variant);
 		}
@@ -317,12 +317,12 @@ namespace Metasound
 	typedef TMap<FNodeDataVertexKey, FInputDataDestination> FInputDataDestinationCollection;
 
 	/** Make a FNodeDataVertexKey from an FOutputDataSource. */
-	FORCEINLINE FNodeDataVertexKey MakeSourceDataVertexKey(const FOutputDataSource& InSource)
+	inline FNodeDataVertexKey MakeSourceDataVertexKey(const FOutputDataSource& InSource)
 	{
 		return FNodeDataVertexKey(InSource.Node, InSource.Vertex.VertexName);
 	}
 
-	FORCEINLINE FNodeDataVertexKey MakeDestinationDataVertexKey(const FInputDataDestination& InDestination)
+	inline FNodeDataVertexKey MakeDestinationDataVertexKey(const FInputDataDestination& InDestination)
 	{
 		return FNodeDataVertexKey(InDestination.Node, InDestination.Vertex.VertexName);
 	}

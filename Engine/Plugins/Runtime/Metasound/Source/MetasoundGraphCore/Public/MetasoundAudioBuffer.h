@@ -59,7 +59,7 @@ namespace Metasound
 			}
 
 			/** Return a pointer to the audio float data. */
-			FORCEINLINE const float* GetData() const
+			inline const float* GetData() const
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
 				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
@@ -68,7 +68,7 @@ namespace Metasound
 			}
 
 			/** Return a pointer to the audio float data. */
-			FORCEINLINE float* GetData()
+			inline float* GetData()
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
 				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
@@ -77,7 +77,7 @@ namespace Metasound
 			}
 
 			/** Return the number of samples in the audio buffer. */
-			FORCEINLINE int32 Num() const
+			inline int32 Num() const
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
 				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
@@ -86,7 +86,7 @@ namespace Metasound
 			}
 
 			/** Implicit conversion to Audio::FAlignedFloatBuffer */
-			FORCEINLINE operator const Audio::FAlignedFloatBuffer& () const
+			inline operator const Audio::FAlignedFloatBuffer& () const
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
 				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
@@ -98,7 +98,7 @@ return Buffer;
 			 *
 			 * WARNING: if the buffer is resized, it will cause errors.
 			 */
-			FORCEINLINE operator Audio::FAlignedFloatBuffer& ()
+			inline operator Audio::FAlignedFloatBuffer& ()
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
 				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
@@ -107,7 +107,7 @@ return Buffer;
 			}
 
 			/** Implicit conversion to Audio::FAlignedFloatBuffer */
-			FORCEINLINE operator TArrayView<const float> () const
+			inline operator TArrayView<const float> () const
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
 				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
@@ -119,7 +119,7 @@ return Buffer;
 			 *
 			 * WARNING: if the buffer is resized, it will cause errors.
 			 */
-			FORCEINLINE operator TArrayView<float> ()
+			inline operator TArrayView<float> ()
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
 				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
@@ -127,7 +127,7 @@ return Buffer;
 				return Buffer;
 			}
 
-			FORCEINLINE void Zero()
+			inline void Zero()
 			{
 				if (Buffer.Num() > 0)
 				{

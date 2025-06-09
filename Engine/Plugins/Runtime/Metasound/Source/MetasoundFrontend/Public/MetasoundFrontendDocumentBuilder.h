@@ -62,7 +62,7 @@ namespace Metasound::Frontend
 			return !(InLHS == InRHS);
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FNamedEdge& InBinding)
+		friend inline uint32 GetTypeHash(const FNamedEdge& InBinding)
 		{
 			const int32 NameHash = HashCombineFast(GetTypeHash(InBinding.OutputName), GetTypeHash(InBinding.InputName));
 			const int32 GuidHash = HashCombineFast(GetTypeHash(InBinding.OutputNodeID), GetTypeHash(InBinding.InputNodeID));

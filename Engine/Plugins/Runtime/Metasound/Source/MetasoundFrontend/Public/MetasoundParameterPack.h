@@ -509,7 +509,7 @@ public:
 		return ParameterStoragePtr.Get();
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMetasoundParameterStorageWrapper& InParameterStorageWrapper)
+	friend inline uint32 GetTypeHash(const FMetasoundParameterStorageWrapper& InParameterStorageWrapper)
 	{
 		if (InParameterStorageWrapper.IsPackValid())
 		{

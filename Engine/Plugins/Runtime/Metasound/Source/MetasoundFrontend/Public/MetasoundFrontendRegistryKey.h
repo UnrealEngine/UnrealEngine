@@ -78,12 +78,12 @@ namespace Metasound::Frontend
 		UE_API FNodeClassRegistryKey(const FNodeClassInfo& InClassInfo);
 		UE_API FNodeClassRegistryKey(const FMetaSoundAssetKey& AssetKey);
 
-		FORCEINLINE friend bool operator==(const FNodeClassRegistryKey& InLHS, const FNodeClassRegistryKey& InRHS)
+		inline friend bool operator==(const FNodeClassRegistryKey& InLHS, const FNodeClassRegistryKey& InRHS)
 		{
 			return (InLHS.Type == InRHS.Type) && (InLHS.ClassName == InRHS.ClassName) && (InLHS.Version == InRHS.Version);
 		}
 
-		FORCEINLINE friend bool operator<(const FNodeClassRegistryKey& InLHS, const FNodeClassRegistryKey& InRHS)
+		inline friend bool operator<(const FNodeClassRegistryKey& InLHS, const FNodeClassRegistryKey& InRHS)
 		{
 			if (static_cast<uint8>(InLHS.Type) == static_cast<uint8>(InRHS.Type))
 			{
@@ -98,7 +98,7 @@ namespace Metasound::Frontend
 			return static_cast<uint8>(InLHS.Type) < static_cast<uint8>(InRHS.Type);
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FNodeClassRegistryKey& InKey)
+		friend inline uint32 GetTypeHash(const FNodeClassRegistryKey& InKey)
 		{
 			const int32 Hash = HashCombineFast(static_cast<uint32>(InKey.Type), GetTypeHash(InKey.ClassName));
 			return HashCombineFast(Hash, GetTypeHash(InKey.Version));
@@ -137,12 +137,12 @@ namespace Metasound::Frontend
 
 		UE_API bool IsValid() const;
 
-		FORCEINLINE friend bool operator==(const FGraphClassRegistryKey& InLHS, const FGraphClassRegistryKey& InRHS)
+		inline friend bool operator==(const FGraphClassRegistryKey& InLHS, const FGraphClassRegistryKey& InRHS)
 		{
 			return (InLHS.NodeKey == InRHS.NodeKey) && (InLHS.AssetPath == InRHS.AssetPath);
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FGraphClassRegistryKey& InKey)
+		friend inline uint32 GetTypeHash(const FGraphClassRegistryKey& InKey)
 		{
 			const int32 Hash = HashCombineFast(GetTypeHash(InKey.NodeKey), GetTypeHash(InKey.AssetPath));
 			return Hash;

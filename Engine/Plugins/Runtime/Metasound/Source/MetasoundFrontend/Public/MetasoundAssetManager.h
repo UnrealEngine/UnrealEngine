@@ -207,12 +207,12 @@ namespace Metasound::Frontend
 			FMetaSoundAssetKey Key;
 			FTopLevelAssetPath Path;
 
-			FORCEINLINE friend bool operator==(const FAssetRef& InLHS, const FAssetRef& InRHS)
+			inline friend bool operator==(const FAssetRef& InLHS, const FAssetRef& InRHS)
 			{
 				return (InLHS.Key == InRHS.Key) && (InLHS.Path == InRHS.Path);
 			}
 
-			FORCEINLINE friend uint32 GetTypeHash(const FAssetRef& InInfo)
+			inline friend uint32 GetTypeHash(const FAssetRef& InInfo)
 			{
 				return HashCombineFast(GetTypeHash(InInfo.Key), GetTypeHash(InInfo.Path));
 			}
@@ -223,12 +223,12 @@ namespace Metasound::Frontend
 			FNodeRegistryKey RegistryKey;
 			FSoftObjectPath AssetPath;
 
-			FORCEINLINE friend bool operator==(const FAssetInfo& InLHS, const FAssetInfo& InRHS)
+			inline friend bool operator==(const FAssetInfo& InLHS, const FAssetInfo& InRHS)
 			{
 				return (InLHS.RegistryKey == InRHS.RegistryKey) && (InLHS.AssetPath == InRHS.AssetPath);
 			}
 
-			FORCEINLINE friend uint32 GetTypeHash(const FAssetInfo& InInfo)
+			inline friend uint32 GetTypeHash(const FAssetInfo& InInfo)
 			{
 				return HashCombineFast(GetTypeHash(InInfo.RegistryKey), GetTypeHash(InInfo.AssetPath));
 			}

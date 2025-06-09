@@ -171,74 +171,74 @@ namespace Metasound
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<>()
 		{
 			checkNoEntry();
 			return ELiteralType::None;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<bool>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<bool>()
 		{
 			return ELiteralType::Boolean;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<int32>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<int32>()
 		{
 			return ELiteralType::Integer;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<float>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<float>()
 		{
 			return ELiteralType::Float;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<FString>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<FString>()
 		{
 			return ELiteralType::String;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<TSharedPtr<Audio::IProxyData>>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<TSharedPtr<Audio::IProxyData>>()
 		{
 			return ELiteralType::UObjectProxy;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<TArray<FLiteral::FNone>>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<TArray<FLiteral::FNone>>()
 		{
 			return ELiteralType::NoneArray;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<TArray<bool>>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<TArray<bool>>()
 		{
 			return ELiteralType::BooleanArray;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<TArray<int32>>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<TArray<int32>>()
 		{
 			return ELiteralType::IntegerArray;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<TArray<float>>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<TArray<float>>()
 		{
 			return ELiteralType::FloatArray;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<TArray<FString>>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<TArray<FString>>()
 		{
 			return ELiteralType::StringArray;
 		}
 
 		template<>
-		FORCEINLINE ELiteralType GetLiteralArgTypeFromDecayed<TArray<TSharedPtr<Audio::IProxyData>>>()
+		inline ELiteralType GetLiteralArgTypeFromDecayed<TArray<TSharedPtr<Audio::IProxyData>>>()
 		{
 			return ELiteralType::UObjectProxyArray;
 		}

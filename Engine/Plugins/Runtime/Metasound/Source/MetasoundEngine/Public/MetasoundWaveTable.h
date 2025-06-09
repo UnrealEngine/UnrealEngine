@@ -77,7 +77,7 @@ namespace Metasound
 			return Proxy.Get();
 		}
 		
-		friend FORCEINLINE uint32 GetTypeHash(const Metasound::FWaveTableBankAsset& InWaveTableBankAsset)
+		friend inline uint32 GetTypeHash(const Metasound::FWaveTableBankAsset& InWaveTableBankAsset)
 		{
 			if (InWaveTableBankAsset.IsValid())
 			{

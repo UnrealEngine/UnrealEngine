@@ -30,7 +30,7 @@ namespace Metasound
 #if ENABLE_METASOUND_ACCESS_TYPE_COMPATIBILITY_TEST
 		void METASOUNDGRAPHCORE_API CheckAccessTypeCompatibility(const FDataVertex& InDataVertex, const FAnyDataReference& InDataReference);
 #else
-		FORCEINLINE void CheckAccessTypeCompatibility(const FDataVertex& InDataVertex, const FAnyDataReference& InDataReference) {}
+		inline void CheckAccessTypeCompatibility(const FDataVertex& InDataVertex, const FAnyDataReference& InDataReference) {}
 #endif // #if DO_CHECK
 
 		METASOUNDGRAPHCORE_API EVertexAccessType DataReferenceAccessTypeToVertexAccessType(EDataReferenceAccessType InReferenceAccessType);
@@ -162,7 +162,7 @@ namespace Metasound
 		struct TTriggerDeprecatedBindAPIWarning<const T>
 		{
 			UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
-			FORCEINLINE void Trigger() 
+			inline void Trigger() 
 			{
 			}
 		};

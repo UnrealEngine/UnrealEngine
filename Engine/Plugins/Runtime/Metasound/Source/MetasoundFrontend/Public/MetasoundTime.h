@@ -359,7 +359,7 @@ namespace Metasound
 				return FTime(static_cast<TimeType>(InMicroseconds * 1e-6));
 			}
 			
-			friend FORCEINLINE uint32 GetTypeHash(const FTime& InTime)
+			friend inline uint32 GetTypeHash(const FTime& InTime)
 			{
 				return ::GetTypeHash(InTime.Time);
 			}

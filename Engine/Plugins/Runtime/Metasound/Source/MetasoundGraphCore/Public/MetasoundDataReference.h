@@ -134,7 +134,7 @@ namespace Metasound
 	};
 
 	/** Return the ID of the data reference. */
-	FORCEINLINE FDataReferenceID GetDataReferenceID(const IDataReference& InDataReference)
+	inline FDataReferenceID GetDataReferenceID(const IDataReference& InDataReference)
 	{
 		return static_cast<FDataReferenceID>(InDataReference.GetRaw());
 	}
@@ -296,18 +296,18 @@ namespace Metasound
 		}
 
 		/** Const access to the underlying parameter object. */
-		FORCEINLINE const DataType& operator*() const
+		inline const DataType& operator*() const
 		{
 			return *TDataReference<DataType>::ObjectReference;
 		}
 
 		/** Const access to the underlying parameter object. */
-		FORCEINLINE const DataType* operator->() const
+		inline const DataType* operator->() const
 		{
 			return TDataReference<DataType>::ObjectReference.operator->();
 		}
 
-		FORCEINLINE const DataType* Get() const
+		inline const DataType* Get() const
 		{
 			return TDataReference<DataType>::ObjectReference.operator->();
 		}
@@ -398,19 +398,19 @@ namespace Metasound
 		}
 
 		/** Non-const access to the underlying parameter object. */
-		FORCEINLINE DataType& operator*() const
+		inline DataType& operator*() const
 		{
 			return *TDataReference<DataType>::ObjectReference;
 		}
 
 		/** Non-const access to the underlying parameter object. */
-		FORCEINLINE DataType* operator->() const
+		inline DataType* operator->() const
 		{
 			return TDataReference<DataType>::ObjectReference.operator->();
 		}
 
 		/** Non-const access to the underlying parameter object. */
-		FORCEINLINE DataType* Get() const
+		inline DataType* Get() const
 		{
 			return TDataReference<DataType>::ObjectReference.operator->();
 		}
@@ -493,19 +493,19 @@ namespace Metasound
 		TDataReadReference<DataType>& operator=(TDataReadReference<DataType>&& Other) = default;
 
 		/** Const access to the underlying parameter object. */
-		FORCEINLINE const DataType& operator*() const
+		inline const DataType& operator*() const
 		{
 			return *TDataReference<DataType>::ObjectReference;
 		}
 
 		/** Const access to the underlying parameter object. */
-		FORCEINLINE const DataType* operator->() const
+		inline const DataType* operator->() const
 		{
 			return TDataReference<DataType>::ObjectReference.operator->();
 		}
 
 		/** Non-const access to the underlying parameter object. */
-		FORCEINLINE const DataType* Get() const
+		inline const DataType* Get() const
 		{
 			return TDataReference<DataType>::ObjectReference.operator->();
 		}
