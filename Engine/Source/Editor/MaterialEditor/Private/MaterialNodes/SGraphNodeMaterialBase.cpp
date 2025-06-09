@@ -637,8 +637,7 @@ TSharedRef<SWidget> SGraphNodeMaterialBase::CreatePreviewWidget()
 {
 	PreviewViewport.Reset();
 
-	// if this node should currently show a preview
-	if (!MaterialNode->MaterialExpression->bHidePreviewWindow && !MaterialNode->MaterialExpression->bCollapsed)
+	if (MaterialNode->MaterialExpression->ShouldShowPreview())
 	{
 		const float ExpressionPreviewSize = 106.0f;
 		const float CentralPadding = 5.0f;
@@ -694,9 +693,7 @@ FText SGraphNodeMaterialBase::ExpressionPreviewOverlayText() const
 
 EVisibility SGraphNodeMaterialBase::ExpressionPreviewVisibility() const
 {
-	UMaterialExpression* MaterialExpression = MaterialNode->MaterialExpression;
-	const bool bShowPreview = !MaterialExpression->bHidePreviewWindow && !MaterialExpression->bCollapsed;
-	return bShowPreview ? EVisibility::Visible : EVisibility::Collapsed;
+	return MaterialNode->MaterialExpression->ShouldShowPreview() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FReply SGraphNodeMaterialBase::OnTogglePreviewClicked()

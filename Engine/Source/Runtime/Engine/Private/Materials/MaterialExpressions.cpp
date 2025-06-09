@@ -2163,6 +2163,12 @@ void UMaterialExpression::ValidateState()
 }
 
 #if WITH_EDITOR
+
+bool UMaterialExpression::ShouldShowPreview() const
+{
+	return !bHidePreviewWindow && !bCollapsed;
+}
+
 bool UMaterialExpression::GetAllInputExpressions(TArray<UMaterialExpression*>& InputExpressions)
 {
 	// Make sure we don't end up in a loop

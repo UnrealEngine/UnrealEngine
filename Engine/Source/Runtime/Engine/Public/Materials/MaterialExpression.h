@@ -529,6 +529,10 @@ class UMaterialExpression : public UObject
 	ENGINE_API void ValidateState();
 
 #if WITH_EDITOR
+
+	/** Returns whether or not this expression should show the preview widget */
+	ENGINE_API bool ShouldShowPreview() const;
+
 	/** Returns the keywords that should be used when searching for this expression */
 	virtual FText GetKeywords() const {return FText::GetEmpty();}
 
