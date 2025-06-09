@@ -286,8 +286,7 @@ void FMediaViewerCommands::RegisterCommands()
 		"Snapshot",
 		"Take a snapshot of the current viewer display.",
 		EUserInterfaceActionType::Button,
-		FInputChord(EKeys::S, EModifierKey::Control),
-		FInputChord(EKeys::S, EModifierKey::Command)
+		FInputChord(EKeys::S, EModifierKey::Alt)
 	);
 }
 
