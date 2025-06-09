@@ -4464,7 +4464,7 @@ bool SemanticTypeUtils::IsAttributeType(const CTypeBase* Type)
     }
 }
 
-void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFunction<void(const CDefinition&,const CSymbol&)>& Functor)
+void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFunction<void(const CDefinition&,const CSymbol&)>& Functor, const bool bIsAnalyzingParametricTypeArgs)
 {
     const CNormalType& NormalType = Type->GetNormalType();
     switch (NormalType.GetKind())
@@ -4509,19 +4509,21 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
     case ETypeKind::Class:
     {
         const CClass& Class = NormalType.AsChecked<CClass>();
+        // NOTE: (yiliang.siew) The functor passed in was never run previously on older parametric function type/return arguments, so need to gate this by the version that we introduced said checking.
+        if (bIsAnalyzingParametricTypeArgs && !VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(Class.GetPackage()->_UploadedAtFNVersion))
+        {
+            return;
+        }
         Functor(*Class.Definition(), Class.Definition()->GetName());
         if (&Class == Class._GeneralizedClass)
         {
             return;
         }
-        if (!VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(Class.GetPackage()->_UploadedAtFNVersion))
-        {
-            return;
-        }
+
         for (auto [TypeVariable, NegativeType, PositiveType] : Class._TypeVariableSubstitutions)
         {
-            VisitAllDefinitions(NegativeType, Functor);
-            VisitAllDefinitions(PositiveType, Functor);
+            VisitAllDefinitions(NegativeType, Functor, /*bIsAnalyzingParametricTypeArgs*/true);
+            VisitAllDefinitions(PositiveType, Functor, /*bIsAnalyzingParametricTypeArgs*/true);
         }
         return;
     }
