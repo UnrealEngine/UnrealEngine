@@ -1495,6 +1495,22 @@ public:
 	UPROPERTY(globalconfig)
 	FSoftObjectPath LightMapDensityTextureName;
 
+	/** SMAA Area Texture */
+	UPROPERTY()
+	TObjectPtr<class UTexture2D> SMAAAreaTexture;
+
+	/** Path of the SMAA Area Texture */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath SMAAAreaTextureName;
+
+	/** SMAA Search Texture */
+	UPROPERTY()
+	TObjectPtr<class UTexture2D> SMAASearchTexture;
+
+	/** Path of the SMAA Search Texture */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath SMAASearchTextureName;
+
 	// Variables.
 
 	/** Engine loop, used for callbacks from the engine module into launch. */
@@ -2029,6 +2045,11 @@ public:
 	* This texture is not going to be streamed to be available right away.
 	*/
 	ENGINE_API void LoadSimpleVolumeTextures();
+
+	/** Delay loading these textures until they are needed by the renderer.
+	* The textures are uncompressed and contains no mips so they can't be streamed.
+	*/
+	ENGINE_API void LoadSMAATextures();
 
 private:
 	#if WITH_DYNAMIC_RESOLUTION

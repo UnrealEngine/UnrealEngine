@@ -46,6 +46,7 @@
 #include "PostProcess/PostProcessFFTBloom.h"
 #include "PostProcess/PostProcessStreamingAccuracyLegend.h"
 #include "PostProcess/PostProcessSubsurface.h"
+#include "PostProcess/SubpixelMorphologicalAA.h"
 #include "PostProcess/VisualizeMotionVectors.h"
 #include "Rendering/MotionVectorSimulation.h"
 #include "ShaderPrint.h"
@@ -442,6 +443,7 @@ void AddPostProcessingPasses(
 		PostProcessMaterialBeforeBloom,
 		Tonemap,
 		FXAA,
+		SMAA,
 		PostProcessMaterialAfterTonemapping,
 		VisualizeLumenScene,
 		VisualizeDepthOfField,
@@ -487,6 +489,7 @@ void AddPostProcessingPasses(
 			case ISceneViewExtension::EPostProcessingPass::MotionBlur            : return EPass::MotionBlur;
 			case ISceneViewExtension::EPostProcessingPass::Tonemap               : return EPass::Tonemap;
 			case ISceneViewExtension::EPostProcessingPass::FXAA                  : return EPass::FXAA;
+			case ISceneViewExtension::EPostProcessingPass::SMAA                  : return EPass::SMAA;
 			case ISceneViewExtension::EPostProcessingPass::VisualizeDepthOfField : return EPass::VisualizeDepthOfField;
 
 			default:
@@ -501,6 +504,7 @@ void AddPostProcessingPasses(
 		TEXT("PostProcessMaterial (SceneColorBeforeBloom)"),
 		TEXT("Tonemap"),
 		TEXT("FXAA"),
+		TEXT("SMAA"),
 		TEXT("PostProcessMaterial (SceneColorAfterTonemapping)"),
 		TEXT("VisualizeLumenScene"),
 		TEXT("VisualizeDepthOfField"),
@@ -735,6 +739,7 @@ void AddPostProcessingPasses(
 		PassSequence.SetEnabled(EPass::PostProcessMaterialBeforeBloom, PostProcessMaterialBeforeBloomChain.Num() != 0);
 		PassSequence.SetEnabled(EPass::Tonemap, bTonemapEnabled);
 		PassSequence.SetEnabled(EPass::FXAA, AntiAliasingMethod == AAM_FXAA);
+		PassSequence.SetEnabled(EPass::SMAA, AntiAliasingMethod == AAM_SMAA);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0);
 		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, bVisualizeDepthOfField);
 		PassSequence.SetEnabled(EPass::VisualizeLocalExposure, EngineShowFlags.VisualizeLocalExposure);
@@ -1454,7 +1459,7 @@ void AddPostProcessingPasses(
 				PassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
 				PassInputs.EyeAdaptationBuffer = EyeAdaptationBuffer;
 				PassInputs.ColorGradingTexture = ColorGradingTexture;
-				PassInputs.bWriteAlphaChannel = AntiAliasingMethod == AAM_FXAA || bProcessSceneColorAlpha;
+				PassInputs.bWriteAlphaChannel = AntiAliasingMethod == AAM_FXAA || AntiAliasingMethod == AAM_SMAA || bProcessSceneColorAlpha;
 				PassInputs.bOutputInHDR = bTonemapOutputInHDR;
 
 				SceneColor = AddTonemapPass(GraphBuilder, View, PassInputs);
@@ -1475,11 +1480,24 @@ void AddPostProcessingPasses(
 			PassSequence.AcceptOverrideIfLastPass(EPass::FXAA, PassInputs.OverrideOutput);
 			PassInputs.SceneColor = SceneColor;
 			PassInputs.Quality = GetFXAAQuality();
-
+			
 			SceneColor = AddFXAAPass(GraphBuilder, View, PassInputs);
 		}
 
 		SceneColor = AddAfterPass(EPass::FXAA, SceneColor);
+
+		if (PassSequence.IsEnabled(EPass::SMAA))
+		{
+			FSMAAInputs PassInputs;
+			PassSequence.AcceptOverrideIfLastPass(EPass::SMAA, PassInputs.OverrideOutput);
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.Quality = GetSMAAQuality();
+			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
+
+			SceneColor = AddSMAAPasses(GraphBuilder, View, PassInputs);
+		}
+
+		SceneColor = AddAfterPass(EPass::SMAA, SceneColor);
 
 		// Post Process Material Chain - After Tonemapping
 		if (PassSequence.IsEnabled(EPass::PostProcessMaterialAfterTonemapping))
@@ -1525,6 +1543,7 @@ void AddPostProcessingPasses(
 		PassSequence.SetEnabled(EPass::PostProcessMaterialBeforeBloom, false);
 		PassSequence.SetEnabled(EPass::Tonemap, true);
 		PassSequence.SetEnabled(EPass::FXAA, false);
+		PassSequence.SetEnabled(EPass::SMAA, false);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, false);
 		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, false);
 		PassSequence.SetEnabled(EPass::VisualizeLocalExposure, false);
@@ -2386,6 +2405,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		TAA,
 		Tonemap,
 		FXAA,
+		SMAA,
 		PostProcessMaterialAfterTonemapping,
 		HighResolutionScreenshotMask,
 		VisualizeSkyLightIlluminanceMeter,
@@ -2410,6 +2430,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			case ISceneViewExtension::EPostProcessingPass::MotionBlur: return EPass::MAX;
 			case ISceneViewExtension::EPostProcessingPass::Tonemap: return EPass::Tonemap;
 			case ISceneViewExtension::EPostProcessingPass::FXAA: return EPass::FXAA;
+			case ISceneViewExtension::EPostProcessingPass::SMAA: return EPass::SMAA;
 			case ISceneViewExtension::EPostProcessingPass::VisualizeDepthOfField: return EPass::MAX;
 
 			default:
@@ -2429,6 +2450,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		TEXT("SunMerge"),
 		TEXT("SeparateTranslucency"),
 		TEXT("TAA"),
+		TEXT("SMAA"),
 		TEXT("Tonemap"),
 		TEXT("PostProcessMaterial (AfterTonemapping)"),
 		TEXT("FXAA"),
@@ -2627,6 +2649,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassSequence.SetEnabled(EPass::SeparateTranslucency, bUseSeparateTranslucency);
 		PassSequence.SetEnabled(EPass::TAA, bUseTAA);
 		PassSequence.SetEnabled(EPass::FXAA, View.AntiAliasingMethod == AAM_FXAA);
+		PassSequence.SetEnabled(EPass::SMAA, View.AntiAliasingMethod == AAM_SMAA);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0);
 
 		for (const TSharedRef<ISceneViewExtension>& ViewExtension : View.Family->ViewExtensions)
@@ -3063,11 +3086,14 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassSequence.SetEnabled(EPass::SeparateTranslucency, false);
 		PassSequence.SetEnabled(EPass::TAA, false);
 		PassSequence.SetEnabled(EPass::FXAA, false);
+		PassSequence.SetEnabled(EPass::SMAA, false);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, false);
 		PassSequence.Finalize();
 	}
 
 	AddPostProcessMaterialPass(BL_SceneColorBeforeBloom);
+
+	FScreenPassTextureSlice SceneColorBeforeTonemapSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
 	
 	if (PassSequence.IsEnabled(EPass::Tonemap))
 	{
@@ -3131,7 +3157,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			TonemapperInputs.Bloom = BloomOutput;
 			TonemapperInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
 			TonemapperInputs.ColorGradingTexture = ColorGradingTexture;
-			TonemapperInputs.bWriteAlphaChannel = View.AntiAliasingMethod == AAM_FXAA || IsPostProcessingWithAlphaChannelSupported() || bUseMobileDof || IsMobilePropagateAlphaEnabled(View.GetShaderPlatform());
+			TonemapperInputs.bWriteAlphaChannel = View.AntiAliasingMethod == AAM_FXAA || View.AntiAliasingMethod == AAM_SMAA || IsPostProcessingWithAlphaChannelSupported() || bUseMobileDof || IsMobilePropagateAlphaEnabled(View.GetShaderPlatform());
 			TonemapperInputs.bOutputInHDR = bHDRTonemapperOutput;
 			TonemapperInputs.bGammaOnly = bDoGammaOnly;
 			TonemapperInputs.bMetalMSAAHDRDecode = bMetalMSAAHDRDecode;
@@ -3154,11 +3180,24 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			PassSequence.AcceptOverrideIfLastPass(EPass::FXAA, PassInputs.OverrideOutput);
 			PassInputs.SceneColor = SceneColor;
 			PassInputs.Quality = GetFXAAQuality();
-
+			
 			SceneColor = AddFXAAPass(GraphBuilder, View, PassInputs);
 		}
 
 		SceneColor = AddAfterPass(EPass::FXAA, SceneColor);
+
+		if (PassSequence.IsEnabled(EPass::SMAA))
+		{
+			FSMAAInputs PassInputs;
+			PassSequence.AcceptOverrideIfLastPass(EPass::SMAA, PassInputs.OverrideOutput);
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.Quality = GetSMAAQuality();
+			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
+
+			SceneColor = AddSMAAPasses(GraphBuilder, View, PassInputs);
+		}
+
+		SceneColor = AddAfterPass(EPass::SMAA, SceneColor);
 
 		if (PassSequence.IsEnabled(EPass::PostProcessMaterialAfterTonemapping))
 		{

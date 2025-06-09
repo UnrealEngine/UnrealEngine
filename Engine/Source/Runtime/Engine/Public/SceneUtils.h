@@ -49,6 +49,7 @@ enum EAntiAliasingMethod : int
 	/** Only supported with forward shading.  MSAA sample count is controlled by r.MSAACount. */
 	AAM_MSAA UMETA(DisplayName = "Multisample Anti-Aliasing (MSAA)"),
 	AAM_TSR UMETA(DisplayName = "Temporal Super-Resolution (TSR)"),
+	AAM_SMAA UMETA(DisplayName = "Subpixel Morphological Anti-Aliasing (SMAA)"),
 	AAM_MAX,
 };
 

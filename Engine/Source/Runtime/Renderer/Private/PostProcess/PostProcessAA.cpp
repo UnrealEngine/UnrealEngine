@@ -4,6 +4,8 @@
 #include "PostProcess/PostProcessing.h"
 #include "PixelShaderUtils.h"
 
+DECLARE_GPU_STAT(FXAA);
+
 TAutoConsoleVariable<int32> CVarFXAAQuality(
 	TEXT("r.FXAA.Quality"), 4,
 	TEXT("Selects the quality permutation of FXAA.\n")
@@ -60,6 +62,9 @@ FScreenPassTexture AddFXAAPass(FRDGBuilder& GraphBuilder, const FSceneView& InSc
 
 	checkSlow(InSceneView.bIsViewInfo);
 	const FViewInfo& View = static_cast<const FViewInfo&>(InSceneView);
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, FXAA, "FXAA");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, FXAA);
 
 	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 	

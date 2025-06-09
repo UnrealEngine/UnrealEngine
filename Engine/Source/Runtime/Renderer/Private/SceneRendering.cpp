@@ -2736,6 +2736,11 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 			GEngine->LoadSimpleVolumeTextures();
 		}
 
+		if (InViewFamily->Views[ViewIndex]->AntiAliasingMethod == AAM_SMAA)
+		{
+			GEngine->LoadSMAATextures();
+		}
+
 		// Handle the FFT bloom kernel textire
 		if (ViewInfo->FinalPostProcessSettings.BloomMethod == EBloomMethod::BM_FFT && ViewInfo->ViewState != nullptr)
 		{

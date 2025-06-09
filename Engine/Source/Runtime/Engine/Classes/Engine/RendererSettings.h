@@ -192,6 +192,8 @@ namespace EMobileAntiAliasingMethod
 		TemporalAA = AAM_TemporalAA UMETA(DisplayName = "Temporal Anti-Aliasing (TAA)"),
 		/** Only supported with forward shading.  MSAA sample count is controlled by r.MSAACount. */
 		MSAA = AAM_MSAA UMETA(DisplayName = "Multisample Anti-Aliasing (MSAA)"),
+		TSR = AAM_TSR UMETA(DisplayName = "Temporal Super-Resolution (TSR)"),
+		SMAA = AAM_SMAA UMETA(DisplayName = "Subpixel Morphological Anti-Aliasing (SMAA)"),
 	};
 }
 

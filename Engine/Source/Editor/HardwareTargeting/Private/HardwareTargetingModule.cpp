@@ -130,6 +130,8 @@ FText FMetaSettingGatherer::ValueToString(EAntiAliasingMethod Value)
 		return LOCTEXT("AA_MSAA", "Multisample Anti-Aliasing (MSAA)");
 	case AAM_TSR:
 		return LOCTEXT("AAM_TSR", "Temporal Super-Resolution (TSR)");
+	case AAM_SMAA:
+		return LOCTEXT("AA_SMAA", "Subpixel Morphological Anti-Aliasing (SMAA)");
 	default:
 		return FText::AsNumber((int32)Value);
 	}

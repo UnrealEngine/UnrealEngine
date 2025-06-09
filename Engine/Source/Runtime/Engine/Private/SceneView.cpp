@@ -224,7 +224,8 @@ static TAutoConsoleVariable<int32> CVarDefaultAntiAliasing(
 	TEXT(" 1: Fast Approximate Anti-Aliasing (FXAA)\n")
 	TEXT(" 2: Temporal Anti-Aliasing (TAA)\n")
 	TEXT(" 3: Multisample Anti-Aliasing (MSAA, Only available on the desktop forward renderer)\n")
-	TEXT(" 4: Temporal Super-Resolution (TSR, Default)"),
+	TEXT(" 4: Temporal Super-Resolution (TSR, Default)\n")
+	TEXT(" 5: Subpixel Morphological Anti-Aliasing (SMAA)"),
 	ECVF_RenderThreadSafe);
 
 // see ELightUnits

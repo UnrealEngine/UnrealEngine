@@ -133,6 +133,10 @@ ENGINE_API EAntiAliasingMethod GetDefaultAntiAliasingMethod(const FStaticFeature
 			AntiAliasingMethod = AAM_TemporalAA;
 		}
 	}
+	else if (AntiAliasingMethod == EAntiAliasingMethod::AAM_SMAA)
+	{
+		// NOP
+	}
 	else
 	{
 		unimplemented();
@@ -162,6 +166,10 @@ ENGINE_API const TCHAR* GetShortAntiAliasingName(EAntiAliasingMethod AntiAliasin
 	else if (AntiAliasingMethod == AAM_TSR)
 	{
 		return TEXT("TSR");
+	}
+	else if (AntiAliasingMethod == AAM_SMAA)
+	{
+		return TEXT("SMAA");
 	}
 	else
 	{

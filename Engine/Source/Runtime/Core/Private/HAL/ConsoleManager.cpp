@@ -4458,7 +4458,9 @@ static TAutoConsoleVariable<int32> CVarMobileDefaultAntiAliasing(
 		 " 0: off (no anti-aliasing)\n"
 		 " 1: FXAA (default, faster than TemporalAA but much more shimmering for non static cases)\n"
 		 " 2: TemporalAA(it will fallback to FXAA if SupportsGen4TAA is disabled) \n"
-		 " 3: MSAA"),
+		 " 3: MSAA \n"
+		 " 4: TSR(it will fallback to TAA if SupportsGen5TAA is disabled) \n"
+		 " 5: SMAA"),
 	ECVF_RenderThreadSafe | ECVF_Preview);
 
 static TAutoConsoleVariable<int32> CVarMobileSupportsGen4TAA(

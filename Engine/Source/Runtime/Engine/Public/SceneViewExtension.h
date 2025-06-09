@@ -117,6 +117,7 @@ public:
 		MotionBlur,				// BL_SceneColorBeforeBloom
 		Tonemap,				// BL_SceneColorAfterTonemapping
 		FXAA,
+		SMAA,
 		VisualizeDepthOfField,
 
 		MAX

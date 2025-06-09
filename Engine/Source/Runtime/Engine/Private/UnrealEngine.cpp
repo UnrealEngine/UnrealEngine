@@ -3630,6 +3630,18 @@ void UEngine::LoadSimpleVolumeTextures()
 	}
 }
 
+void UEngine::LoadSMAATextures()
+{
+	if (SMAAAreaTexture == nullptr && SMAAAreaTextureName.IsValid())
+	{
+		LoadEngineTexture(SMAAAreaTexture, *SMAAAreaTextureName.ToString());
+	}
+	if (SMAASearchTexture == nullptr && SMAASearchTextureName.IsValid())
+	{
+		LoadEngineTexture(SMAASearchTexture, *SMAASearchTextureName.ToString());
+	}
+}
+
 void UEngine::InitializePortalServices()
 {
 	IMessagingRpcModule* MessagingRpcModule = nullptr;
