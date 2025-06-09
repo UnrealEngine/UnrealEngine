@@ -126,6 +126,11 @@ namespace Chaos
 								continue;
 							}
 
+							if (!ContactHandle->IsEnabled() || !ContactHandle->IsInConstraintGraph())
+							{
+								continue;
+							}
+
 							if (NumValidCollisions >= CollisionRule.NumConstraints())
 							{
 								break;
