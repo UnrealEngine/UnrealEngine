@@ -15,6 +15,32 @@ DEFINE_TYPEBITSET(FMassSharedFragmentBitSet);
 DEFINE_TYPEBITSET(FMassConstSharedFragmentBitSet);
 DEFINE_TYPEBITSET(FMassExternalSubsystemBitSet);
 
+
+FString LexToString(const EMassObservedOperationFlags Value)
+{
+	switch (Value)
+	{
+	case EMassObservedOperationFlags::None:
+		return ("None");
+	case EMassObservedOperationFlags::AddElement:
+		return ("AddElement");
+	case EMassObservedOperationFlags::RemoveElement:
+		return ("RemoveElement");
+	case EMassObservedOperationFlags::CreateEntity:
+		return ("CreateEntity");
+	case EMassObservedOperationFlags::DestroyEntity:
+		return ("DestroyEntity");
+	case EMassObservedOperationFlags::Add:
+		return ("AddElement | CreateEntity");
+	case EMassObservedOperationFlags::Remove:
+		return ("RemoveElement | DestroyEntity");
+	case EMassObservedOperationFlags::All:
+		return ("Add | Remove");
+	default:
+		return "UNDEFINED";
+	}
+}
+
 //-----------------------------------------------------------------------------
 // FMassArchetypeCompositionDescriptor
 //-----------------------------------------------------------------------------

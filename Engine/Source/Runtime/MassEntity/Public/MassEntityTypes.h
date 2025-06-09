@@ -548,6 +548,7 @@ enum class EMassObservedOperationFlags : uint8
 	All = Add | Remove,
 };
 ENUM_CLASS_FLAGS(EMassObservedOperationFlags);
+MASSENTITY_API FString LexToString(const EMassObservedOperationFlags Value);
 
 enum class EMassExecutionContextType : uint8
 {
