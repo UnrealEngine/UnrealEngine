@@ -1519,7 +1519,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// In search
 			{
-				using StringContent content = new StringContent("{ \"query\": { \"platform\": { \"$in\": [\"windows\", \"linux\"]} }}");
+				using StringContent content = new StringContent("{ \"query\": { \"platform\": { \"$in\": [\"Windows\", \"linux\"]} }}");
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
 				request.Content = content;
@@ -1755,7 +1755,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// In search
 			{
-				using StringContent content = new StringContent($"{{\"bucketRegex\":\"{SearchBucketId}\", \"query\": {{ \"platform\": {{ \"$in\": [\"windows\", \"linux\"]}} }}}}");
+				using StringContent content = new StringContent($"{{\"bucketRegex\":\"{SearchBucketId}\", \"query\": {{ \"platform\": {{ \"$in\": [\"Windows\", \"linux\"]}} }}}}");
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
 				request.Content = content;
@@ -2199,7 +2199,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.BeginObject("query");
 				writer.BeginObject("platform");
 				writer.BeginArray("$in");
-				writer.WriteStringValue("windows");
+				writer.WriteStringValue("Windows");
 				writer.WriteStringValue("linux");
 				writer.EndArray(); // in
 				writer.EndObject(); // platform
@@ -2215,7 +2215,7 @@ namespace Jupiter.FunctionalTests.Builds
 				result.EnsureSuccessStatusCode();
 
 				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
-				Assert.AreEqual(6, searchResult.Results.Count);
+					Assert.AreEqual(6, searchResult.Results.Count);
 
 				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
@@ -2558,7 +2558,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.BeginObject("query");
 				writer.BeginObject("platform");
 				writer.BeginArray("$in");
-				writer.WriteStringValue("windows");
+				writer.WriteStringValue("Windows");
 				writer.WriteStringValue("linux");
 				writer.EndArray(); // in
 				writer.EndObject(); // platform

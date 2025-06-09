@@ -199,6 +199,19 @@ namespace Jupiter.Implementation.Builds
 			throw new UnsupportedOperationException($"Field {field.Name} not convertible to a type that supports operation: {op} against type {expectedField.ValueKind}");
 		}
 
+		private static bool CbFieldEquals(CbField cbField, CbField field)
+		{
+			if (cbField.IsString() && field.IsString())
+			{
+				// special case handle string comparisons so that they are not case-sensitive
+				string a = cbField.AsString();
+				string b = field.AsString();
+				return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+			}
+
+			return cbField.ValueEquals(field);
+		}
+
 		private static bool FieldEquals(CbField field, JsonElement jsonElement, ILogger logger)
 		{
 			string jsonText = jsonElement.ToString();
@@ -391,7 +404,7 @@ namespace Jupiter.Implementation.Builds
 			{
 				// looks for expected value in the array
 				CbArray array = expectedField.AsArray();
-				bool isInArray = array.Any(cbField => cbField.ValueEquals(field));
+				bool isInArray = array.Any(cbField => CbFieldEquals(cbField, field));
 				
 				if (op == OpType.In)
 				{
@@ -405,7 +418,7 @@ namespace Jupiter.Implementation.Builds
 			}
 			else if (isEquatableOp)
 			{
-				bool isEqual = field.ValueEquals(expectedField);
+				bool isEqual = CbFieldEquals(field, expectedField);
 				if (op == OpType.Equals)
 				{
 					return isEqual;
