@@ -324,7 +324,7 @@ TSharedPtr<FStructOnScope> FMaterialInterfaceImageViewer::GetCustomSettingsOnSco
 	);
 }
 
-void FMaterialInterfaceImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
+void FMaterialInterfaceImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
 	if (MaterialSettings.bRealTime)
 	{

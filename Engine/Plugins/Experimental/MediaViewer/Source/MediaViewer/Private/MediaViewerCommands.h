@@ -58,6 +58,8 @@ public:
 	TSharedPtr<FUICommandInfo> AddToLibrary;
 
 	TSharedPtr<FUICommandInfo> SwapAB;
+
+	TSharedPtr<FUICommandInfo> Snapshot;
 };
 
 } // UE::MediaViewer::Private

@@ -22,6 +22,8 @@ public class MediaViewer : ModuleRules
 			{
 				"AppFramework",
 				"ApplicationCore",
+				"ContentBrowser",
+				"ContentBrowserData",
 				"EditorWidgets",
 				"Engine",
 				"ImageCore",

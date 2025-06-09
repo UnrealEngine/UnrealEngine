@@ -104,7 +104,7 @@ protected:
 	TOptional<FIntPoint> GetTextureSize() const;
 
 	//~ Begin FMediaImageViewer
-	virtual void PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry) override;
+	virtual void PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry) override;
 	//~ End FMediaImageViewer
 };
 

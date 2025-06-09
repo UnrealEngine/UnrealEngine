@@ -38,7 +38,7 @@ TSharedPtr<FMediaViewerLibraryItem> FNullImageViewer::CreateLibraryItem() const
 	return nullptr;
 }
 
-void FNullImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
+void FNullImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
 }
 

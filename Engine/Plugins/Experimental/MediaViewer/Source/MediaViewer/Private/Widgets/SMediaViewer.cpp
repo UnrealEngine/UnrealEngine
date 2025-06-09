@@ -2,30 +2,44 @@
 
 #include "Widgets/SMediaViewer.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateImageBrush.h"
+#include "CanvasTypes.h"
+#include "ContentBrowserModule.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "IContentBrowserSingleton.h"
 #include "ImageViewer/MediaImageViewer.h"
 #include "ImageViewers/NullImageViewer.h"
 #include "IMediaViewerModule.h"
 #include "Library/MediaViewerLibrary.h"
-#include "Library/MediaViewerLibraryIni.h"
 #include "Library/MediaViewerLibraryGroup.h"
+#include "Library/MediaViewerLibraryIni.h"
 #include "MediaViewerCommands.h"
+#include "MediaViewerUtils.h"
 #include "Misc/MessageDialog.h"
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
+#include "TextureResource.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/MediaViewerDelegates.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SMediaImageViewerOverlay.h"
 #include "Widgets/SMediaViewerLibrary.h"
 #include "Widgets/SMediaViewerLibraryPrivate.h"
 #include "Widgets/SMediaViewerToolbar.h"
+#include "UObject/StrongObjectPtr.h"
 
 #define LOCTEXT_NAMESPACE "SMediaViewer"
+
+extern ENGINE_API UEngine* GEngine;
 
 namespace UE::MediaViewer::Private
 {
@@ -217,6 +231,12 @@ void SMediaViewer::BindCommands()
 	);
 
 	CommandList->MapAction(Commands.ResetAllTransforms, FExecuteAction::CreateSP(this, &SMediaViewer::ResetTransformToAll));
+
+	CommandList->MapAction(
+		Commands.Snapshot,
+		FExecuteAction::CreateSP(this, &SMediaViewer::TakeSnapshot),
+		FCanExecuteAction::CreateSP(this, &SMediaViewer::CanTakeSnapshot)
+	);
 }
 
 bool SMediaViewer::IsShowingBothImageViewers() const
@@ -423,7 +443,7 @@ int32 SMediaViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllotte
 
 	FFloatRange UVRange = FFloatRange(0.f, 1.f);
 
-	FMediaImagePaintParams PaintParams = {
+	FMediaImageSlatePaintParams PaintParams = {
 		InArgs,
 		InAllottedGeometry,
 		InMyCullingRect,
@@ -1009,6 +1029,203 @@ void SMediaViewer::CheckLoadState()
 	}
 
 	LoadState(0);
+}
+
+bool SMediaViewer::CanTakeSnapshot() const
+{
+	switch (ActiveView)
+	{
+		case EMediaImageViewerActivePosition::Single:
+			return !IsImageViewerNull(EMediaImageViewerPosition::First);
+
+		case EMediaImageViewerActivePosition::Both:
+			return !IsImageViewerNull(EMediaImageViewerPosition::First)
+				|| !IsImageViewerNull(EMediaImageViewerPosition::Second);
+
+		default:
+			return false;
+	}
+}
+
+void SMediaViewer::TakeSnapshot()
+{
+	if (!ContentSlot)
+	{
+		return;
+	}
+
+	if (IsImageViewerNull(EMediaImageViewerPosition::First)
+		&& IsImageViewerNull(EMediaImageViewerPosition::Second))
+	{
+		return;
+	}
+
+	if (FMath::IsNearlyZero(ViewerSize.X) || FMath::IsNearlyZero(ViewerSize.Y))
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UTextureRenderTarget2D> RenderTarget = TStrongObjectPtr<UTextureRenderTarget2D>(FMediaViewerUtils::CreateRenderTarget(
+		FIntPoint(
+			FMath::RoundToInt(ViewerSize.X),
+			FMath::RoundToInt(ViewerSize.Y)
+		),
+		/* Transparent */ true
+	));
+
+	if (!RenderTarget)
+	{
+		return;
+	}
+
+	// Choose asset location
+	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+	const FContentBrowserItemPath CurrentPath = ContentBrowser.GetCurrentPath();
+	const FString PathStr = CurrentPath.HasInternalPath() ? CurrentPath.GetInternalPathString() : "/Game";
+
+	FSaveAssetDialogConfig SaveAssetDialogConfig;
+	SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("ExportMaterialTo", "Export Material To");
+	SaveAssetDialogConfig.DefaultPath = PathStr;
+	SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
+	SaveAssetDialogConfig.DefaultAssetName = LOCTEXT("MediaViewerSnapshot", "MediaViewerSnapshot").ToString();
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+
+	if (SaveObjectPath.IsEmpty())
+	{
+		return;
+	}
+
+	FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
+
+	UCanvas* Canvas = NewObject<UCanvas>(GetTransientPackage());
+
+	FCanvas RenderCanvas(
+		RenderTargetResource,
+		nullptr,
+		FGameTime::CreateUndilated(0, 0),
+		GEngine->GetDefaultWorldFeatureLevel()
+	);
+
+	Canvas->Init(RenderTarget->SizeX, RenderTarget->SizeY, nullptr, &RenderCanvas);
+
+	{
+		RHI_BREADCRUMB_EVENT_GAMETHREAD_F("CreateMediaViewerSnapshot", "CreateMediaViewerSnapshot: %s", RenderTarget->GetFName());
+
+		ENQUEUE_RENDER_COMMAND(FlushDeferredResourceUpdateCommand)(
+			[RenderTargetResource](FRHICommandListImmediate& RHICmdList)
+			{
+				RenderTargetResource->FlushDeferredResourceUpdate(RHICmdList);
+			});
+
+		DrawImageViewers(Canvas);
+
+		RenderCanvas.Flush_GameThread();
+		Canvas->Canvas = nullptr;
+
+		//UpdateResourceImmediate must be called here to ensure mips are generated.
+		RenderTarget->UpdateResourceImmediate(false);
+
+		ENQUEUE_RENDER_COMMAND(ResetSceneTextureExtentHistory)(
+			[RenderTargetResource](FRHICommandListImmediate& RHICmdList)
+			{
+				RenderTargetResource->ResetSceneTextureExtentsHistory();
+			});
+	}
+
+	const FString PackageName = FPaths::GetBaseFilename(*SaveObjectPath, false);
+	const FString AssetName = FPaths::GetBaseFilename(*SaveObjectPath, true);
+
+	UTexture2D* Texture = RenderTarget->ConstructTexture2D(GetTransientPackage(), AssetName, RF_Public | RF_Standalone);
+
+	if (!Texture)
+	{
+		return;
+	}
+
+	RenderTarget->ReleaseResource();
+
+	// Create package and save texture.
+	UPackage* Package = CreatePackage(*PackageName);
+
+	if (!Package)
+	{
+		return;
+	}
+
+	Texture->Rename(*AssetName, Package, REN_DontCreateRedirectors | REN_DoNotDirty | REN_ForceNoResetLoaders | REN_NonTransactional);
+
+	FAssetRegistryModule::AssetCreated(Package);
+
+	// Make a toast!
+	const FString HyperLinkText = FPaths::ConvertRelativePathToFull(SaveObjectPath);
+
+	FNotificationInfo Info(LOCTEXT("SnapshotCreated", "Snapshot created."));
+
+	Info.Hyperlink = FSimpleDelegate::CreateStatic([](FString SourceFilePath)
+		{
+			FPlatformProcess::ExploreFolder(*(FPaths::GetPath(SourceFilePath)));
+		}, HyperLinkText);
+
+	Info.HyperlinkText = FText::FromString(HyperLinkText);
+	Info.ExpireDuration = 3.0f;
+
+	FSlateNotificationManager::Get().AddNotification(Info);
+}
+
+void SMediaViewer::DrawImageViewers(UCanvas* InCanvas) const
+{
+	if (UTexture* BackgroundTexture = MediaViewerSettings.Texture.LoadSynchronous())
+	{
+		const float BackgroundWidth = BackgroundTexture->GetSurfaceWidth();
+		const float BackgroundHeight = BackgroundTexture->GetSurfaceHeight();
+
+		InCanvas->DrawTile(
+			BackgroundTexture,
+			/* X */ 0,
+			/* Y */ 0,
+			/* XL */ BackgroundWidth,
+			/* YL */ BackgroundHeight,
+			/* U */ 0,
+			/* V */ 0,
+			/* UL */ static_cast<float>(InCanvas->SizeX) / BackgroundWidth,
+			/* VL */ static_cast<float>(InCanvas->SizeY) / BackgroundHeight
+		);
+	}
+
+	FFloatRange UVRange = FFloatRange(0.f, 1.f);
+
+	FMediaImageCanvasPaintParams PaintParams = {
+		InCanvas,
+		UVRange,
+		MediaViewerSettings.ABOrientation,
+		1.f
+	};
+
+	const float ABSplitterLocation = MediaViewerSettings.ABSplitterLocation / 100.f;
+	const float SecondImageOpacity = MediaViewerSettings.SecondImageOpacity / 100.f;
+
+	switch (ActiveView)
+	{
+		case EMediaImageViewerActivePosition::Single:
+			GetImageViewer(EMediaImageViewerPosition::First)->Paint(PaintParams);
+			break;
+
+		case EMediaImageViewerActivePosition::Both:
+			UVRange.SetLowerBound(0.f);
+			UVRange.SetUpperBound(1.f);
+			GetImageViewer(EMediaImageViewerPosition::First)->Paint(PaintParams);
+
+			if (!FMath::IsNearlyZero(ABSplitterLocation - 1.f))
+			{
+				UVRange.SetLowerBound(ABSplitterLocation);
+				UVRange.SetUpperBound(1.f);
+				PaintParams.ImageOpacity = SecondImageOpacity;
+				GetImageViewer(EMediaImageViewerPosition::Second)->Paint(PaintParams);
+			}
+			break;
+	}
 }
 
 } // UE::MediaViewer::Private

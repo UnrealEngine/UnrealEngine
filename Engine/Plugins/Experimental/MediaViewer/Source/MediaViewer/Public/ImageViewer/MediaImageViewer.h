@@ -30,6 +30,7 @@ class FStructOnScope;
 class FUICommandList;
 class FWidgetStyle;
 class SWidget;
+class UCanvas;
 class UTexture;
 struct FFloatRange;
 struct FGeometry;
@@ -125,7 +126,7 @@ struct FMediaImageViewerInfo
 /**
  * Parameters used by the image viewers to paint their image.
  */
-struct FMediaImagePaintParams
+struct FMediaImageSlatePaintParams
 {
 	/** Slate paint args. */
 	const FPaintArgs& Args;
@@ -156,7 +157,7 @@ struct FMediaImagePaintParams
 };
 
 /** Geometry of the image within the panel. */
-struct FMediaImagePaintGeometry
+struct FMediaImageSlatePaintGeometry
 {
 	/** Position of the image within the painted area. */
 	const FVector2D Position;
@@ -164,6 +165,30 @@ struct FMediaImagePaintGeometry
 	const FVector2D Size;
 	/** Slate geometry of the image within the painted area. */
 	const FPaintGeometry Geometry;
+};
+
+/**
+ * Parameters used by the image viewers to paint their image.
+ */
+struct FMediaImageCanvasPaintParams
+{
+	/* The canvas to draw on. */
+	UCanvas* Canvas;
+	/** UV Range to draw the image on, either horizontally (L->R) and vertically (T->B). */
+	const FFloatRange& UVRange;
+	/** Orientation of the panel split. */
+	const EOrientation Orientation;
+	/** Opacity to draw the image with. 0-1. */
+	float ImageOpacity;
+};
+
+/** Geometry of the image within the panel. */
+struct FMediaImageCanvasPaintGeometry
+{
+	/** Position of the image within the painted area. */
+	const FVector2D Position;
+	/** Size of the image within the painted area. */
+	const FVector2D Size;
 };
 
 /**
@@ -208,7 +233,10 @@ public:
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const = 0;
 
 	/** Paint the panel and image on to the viewer. */
-	void Paint(FMediaImagePaintParams& InPaintParams);
+	void Paint(FMediaImageSlatePaintParams& InPaintParams);
+
+	/** Paint the panel and image to a canvas. */
+	void Paint(const FMediaImageCanvasPaintParams& InPaintParams);
 
 	/**
 	 * Extend the tool bar (top). @see MediaViewer.h
@@ -298,9 +326,13 @@ protected:
 	FSlateClippingZone CreateSlateClippingZone(const FSlateRect& InCullingRect, float InDPIScale, const FVector2D& InViewerPosition, 
 		EOrientation InOrientation, const FFloatRange& InUVRange) const;
 
-	MEDIAVIEWER_API virtual void PaintPanel(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry);
+	MEDIAVIEWER_API virtual void PaintPanel(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry);
 
-	MEDIAVIEWER_API virtual void PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry);
+	MEDIAVIEWER_API virtual void PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry);
+
+	MEDIAVIEWER_API virtual void PaintPanel(const FMediaImageCanvasPaintParams& InPaintParams, const FMediaImageCanvasPaintGeometry& InPaintGeometry);
+
+	MEDIAVIEWER_API virtual void PaintImage(const FMediaImageCanvasPaintParams& InPaintParams, const FMediaImageCanvasPaintGeometry& InPaintGeometry);
 };
 
 } // UE::MediaViewer

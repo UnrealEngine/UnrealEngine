@@ -319,7 +319,7 @@ TOptional<FIntPoint> FTexture2DImageViewer::GetTextureSize() const
 	return FIntPoint(TextureSettings.Texture->GetSurfaceWidth(), TextureSettings.Texture->GetSurfaceHeight());
 }
 
-void FTexture2DImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
+void FTexture2DImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
 	if (!bValidImageSize)
 	{

@@ -231,7 +231,7 @@ TSharedPtr<FMediaViewerLibraryItem> FLevelEditorViewportImageViewer::CreateLibra
 	return MakeShared<FItem>(ImageInfo.Id, StringValue);
 }
 
-void FLevelEditorViewportImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
+void FLevelEditorViewportImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
 	if (ViewportSettings.bRealTime && !ViewportWeak.IsValid())
 	{

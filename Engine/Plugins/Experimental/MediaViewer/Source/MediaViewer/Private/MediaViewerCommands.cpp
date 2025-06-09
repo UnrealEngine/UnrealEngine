@@ -280,6 +280,15 @@ void FMediaViewerCommands::RegisterCommands()
 		EUserInterfaceActionType::Button,
 		FInputChord(EKeys::Slash)
 	);
+
+	UI_COMMAND(
+		Snapshot,
+		"Snapshot",
+		"Take a snapshot of the current viewer display.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::S, EModifierKey::Control),
+		FInputChord(EKeys::S, EModifierKey::Command)
+	);
 }
 
 } // UE::MediaViewer::Private

@@ -2,6 +2,7 @@
 
 #include "ImageViewer/MediaImageViewer.h"
 
+#include "Engine/Canvas.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GameFramework/Actor.h"
@@ -125,13 +126,13 @@ FSlateClippingZone FMediaImageViewer::CreateSlateClippingZone(const FSlateRect& 
 	return ClippingZone;
 }
 
-void FMediaImageViewer::Paint(FMediaImagePaintParams& InPaintParams)
+void FMediaImageViewer::Paint(FMediaImageSlatePaintParams& InPaintParams)
 {
 	FVector2D PaintOffset = GetPaintOffset(InPaintParams.ViewerSize, InPaintParams.ViewerPosition);
 	FVector2D PaintSize = GetPaintSize();
 	FPaintGeometry PaintGeometry = InPaintParams.AllottedGeometry.ToPaintGeometry(PaintSize, FSlateLayoutTransform(PaintOffset));
 
-	const FMediaImagePaintGeometry Geometry = {
+	const FMediaImageSlatePaintGeometry Geometry = {
 		MoveTemp(PaintOffset),
 		MoveTemp(PaintSize),
 		MoveTemp(PaintGeometry)
@@ -153,7 +154,7 @@ void FMediaImageViewer::Paint(FMediaImagePaintParams& InPaintParams)
 	InPaintParams.DrawElements.PopClip();
 }
 
-void FMediaImageViewer::PaintPanel(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
+void FMediaImageViewer::PaintPanel(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
 	const FLinearColor AlphaTint = FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity);
 
@@ -186,7 +187,7 @@ void FMediaImageViewer::PaintPanel(FMediaImagePaintParams& InPaintParams, const 
 	}
 }
 
-void FMediaImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
+void FMediaImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
 	if (!Brush.IsValid())
 	{
@@ -203,6 +204,126 @@ void FMediaImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const 
 	);
 
 	++InPaintParams.LayerId;
+}
+
+void FMediaImageViewer::Paint(const FMediaImageCanvasPaintParams& InPaintParams)
+{
+	const FVector2D CanvasSize = {
+		static_cast<double>(InPaintParams.Canvas->SizeX),
+		static_cast<double>(InPaintParams.Canvas->SizeY)
+	};
+
+	const FMediaImageCanvasPaintGeometry PaintGeometry = {
+		GetPaintOffset(CanvasSize, FVector2D::ZeroVector),
+		GetPaintSize()
+	};
+
+	PaintPanel(InPaintParams, PaintGeometry);
+	PaintImage(InPaintParams, PaintGeometry);
+}
+
+void FMediaImageViewer::PaintPanel(const FMediaImageCanvasPaintParams& InPaintParams, const FMediaImageCanvasPaintGeometry& InPaintGeometry)
+{
+	const FLinearColor AlphaTint = FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity);
+
+	if (PanelSettings.BackgroundColor.IsSet())
+	{
+		static TSoftObjectPtr<UTexture> WhiteTexturePtr = TSoftObjectPtr<UTexture>(FSoftObjectPath(TEXT("/Script/Engine.Texture2D'/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture'")));
+		UTexture* WhiteTexture = WhiteTexturePtr.LoadSynchronous();
+
+		InPaintParams.Canvas->SetLinearDrawColor(PanelSettings.BackgroundColor.GetValue() * AlphaTint);
+		
+		InPaintParams.Canvas->DrawTile(
+			WhiteTexture,
+			InPaintGeometry.Position.X,
+			InPaintGeometry.Position.Y,
+			InPaintGeometry.Size.X,
+			InPaintGeometry.Size.Y,
+			0,
+			0,
+			WhiteTexture->GetSurfaceWidth(),
+			WhiteTexture->GetSurfaceHeight()
+		);
+
+		InPaintParams.Canvas->SetLinearDrawColor(FLinearColor::White);
+	}
+
+	if (UTexture* BackgroundTexture = Cast<UTexture>(BackgroundImageBrush.GetResourceObject()))
+	{
+		InPaintParams.Canvas->DrawTile(
+			BackgroundTexture,
+			InPaintGeometry.Position.X,
+			InPaintGeometry.Position.Y,
+			InPaintGeometry.Size.X,
+			InPaintGeometry.Size.Y,
+			0,
+			0,
+			BackgroundTexture->GetSurfaceWidth(),
+			BackgroundTexture->GetSurfaceHeight()
+		);
+	}
+}
+
+void FMediaImageViewer::PaintImage(const FMediaImageCanvasPaintParams& InPaintParams, const FMediaImageCanvasPaintGeometry& InPaintGeometry)
+{
+	if (!Brush.IsValid())
+	{
+		return;
+	}
+
+	UTexture* ForegroundTexture = Cast<UTexture>(Brush->GetResourceObject());
+
+	if (!ForegroundTexture)
+	{
+		return;
+	}
+
+	switch (InPaintParams.Orientation)
+	{
+		case EOrientation::Orient_Horizontal:
+		{
+			const float PositionX = InPaintGeometry.Position.X + (InPaintParams.UVRange.GetLowerBound().GetValue() * InPaintGeometry.Size.X);
+			const float SizeX = InPaintGeometry.Size.X * InPaintParams.UVRange.Size<float>();
+			const float U = InPaintParams.UVRange.GetLowerBound().GetValue() * ForegroundTexture->GetSurfaceWidth();
+			const float UL = ForegroundTexture->GetSurfaceWidth() * InPaintParams.UVRange.Size<float>();
+
+			InPaintParams.Canvas->DrawTile(
+				ForegroundTexture,
+				PositionX,
+				InPaintGeometry.Position.Y,
+				SizeX,
+				InPaintGeometry.Size.Y,
+				U,
+				0,
+				UL,
+				ForegroundTexture->GetSurfaceHeight()
+			);
+
+			break;
+		}
+
+		case EOrientation::Orient_Vertical:
+		{
+			const float PositionY = InPaintGeometry.Position.Y + (InPaintParams.UVRange.GetLowerBound().GetValue() * InPaintGeometry.Size.Y);
+			const float SizeY = InPaintGeometry.Size.Y * InPaintParams.UVRange.Size<float>();
+			const float V = InPaintParams.UVRange.GetLowerBound().GetValue() * ForegroundTexture->GetSurfaceHeight();
+			const float VL = ForegroundTexture->GetSurfaceHeight() * InPaintParams.UVRange.Size<float>();
+
+			InPaintParams.Canvas->DrawTile(
+				ForegroundTexture,
+				InPaintGeometry.Position.X,
+				PositionY,
+				InPaintGeometry.Size.X,
+				SizeY,
+				0,
+				V,
+				ForegroundTexture->GetSurfaceWidth(),
+				VL
+			);
+
+			break;
+		}
+	}
 }
 
 } // UE::MediaViewer

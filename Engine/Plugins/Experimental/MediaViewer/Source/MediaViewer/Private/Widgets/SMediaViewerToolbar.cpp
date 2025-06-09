@@ -255,9 +255,17 @@ TSharedRef<SWidget> SMediaViewerToolbar::MakeCenterToolbar()
 			);
 		}
 		ToolbarBuilder.EndBlockGroup();
-
+		
 		ToolbarBuilder.BeginBlockGroup();
 		{
+			ToolbarBuilder.AddToolBarButton(
+				Commands.Snapshot,
+				NAME_None,
+				FText::GetEmpty(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelViewport.HighResScreenshot")
+			);
+
 			ToolbarBuilder.AddComboButton(
 				FUIAction(),
 				FOnGetContent::CreateSP(this, &SMediaViewerToolbar::GetBackgroundTextureSettingsWidget),

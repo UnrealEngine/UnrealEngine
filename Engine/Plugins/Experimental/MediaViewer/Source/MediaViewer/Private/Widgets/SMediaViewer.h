@@ -16,6 +16,7 @@
 
 class FUICommandList;
 class SViewportToolBar;
+class UCanvas;
 
 namespace UE::MediaViewer
 {
@@ -237,6 +238,11 @@ protected:
 	void ToggleLockedTransform();
 
 	void CheckLoadState();
+
+	bool CanTakeSnapshot() const;
+	void TakeSnapshot();
+
+	void DrawImageViewers(UCanvas* InCanvas) const;
 };
 
 } // UE::MediaViewer::Private

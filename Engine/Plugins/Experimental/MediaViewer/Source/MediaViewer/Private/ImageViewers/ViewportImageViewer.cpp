@@ -75,7 +75,7 @@ TSharedPtr<FStructOnScope> FViewportImageViewer::GetCustomSettingsOnScope() cons
 	);
 }
 
-void FViewportImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
+void FViewportImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
 	if (RenderState == ERenderState::NotRendered || ViewportSettings.bRealTime)
 	{

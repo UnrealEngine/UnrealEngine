@@ -497,7 +497,7 @@ FString FMediaSourceImageViewer::GetReferencerName() const
 	return ReferencerName;
 }
 
-void FMediaSourceImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
+void FMediaSourceImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
 	if (TScriptInterface<IMediaStreamPlayer> Player = MediaStream->GetPlayer())
 	{
