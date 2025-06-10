@@ -3313,14 +3313,6 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 			TSharedPtr<FSlateRenderer> SlateRenderer = PreInitContext.SlateRenderer;
 			TSharedRef<FSlateRenderer> SlateRendererSharedRef = SlateRenderer.ToSharedRef();
 			
-			if (IsMoviePlayerEnabled())
-			{
-				SCOPED_BOOT_TIMING("GetMoviePlayer()->SetupLoadingScreenFromIni");
-				// allow the movie player to load a sequence from the .inis (a PreLoadingScreen module could have already initialized a sequence, in which case
-				// it wouldn't have anything in it's .ini file)
-				GetMoviePlayer()->SetupLoadingScreenFromIni();
-			}
-
 			{
 				SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)");
 				// Load up all modules that need to hook into the loading screen
@@ -3336,6 +3328,53 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 					&OnStartupContentMounted, bDumpEarlyConfigReads, bDumpEarlyPakFileReads, bWithConfigPatching, bForceQuitAfterEarlyReads);
 			}
 			// If not using the bundle manager, config will be reloaded after ESP, see below
+
+			//If the PreLoadScreen is active, then we don't want to initialise the MoviePlayer from the same data.
+			bool hasPreloadStartupMovie = false;
+			//If true then we want the splash screen to be handled defaultly
+			bool useDefaultSplash = true;
+
+			UE_SCOPED_ENGINE_ACTIVITY(TEXT("Play Preload Screen"));
+			SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen");
+
+			if (FPreLoadScreenManager::Get())
+			{
+				SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen - FPreLoadScreenManager::Get()->Initialize");
+				// initialize and play our first Early PreLoad Screen if one is setup
+				FPreLoadScreenManager::Get()->Initialize(SlateRendererSharedRef.Get());
+
+				//If either early/engine screen is present then the DefaultMoviePlayer should not be configured with the same data.
+				hasPreloadStartupMovie = 
+					FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EarlyStartupScreen) ||
+					FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EngineLoadingScreen);
+
+				if (FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EarlyStartupScreen))
+				{
+					// disable the splash before playing the early startup screen
+					FPreLoadScreenManager::Get()->IsResponsibleForRenderingDelegate.AddLambda(
+						[](bool bIsPreloadScreenManResponsibleForRendering)
+						{
+							FPlatformMisc::PlatformHandleSplashScreen(!bIsPreloadScreenManResponsibleForRendering);
+						}
+					);
+					FPreLoadScreenManager::Get()->PlayFirstPreLoadScreen(EPreLoadScreenTypes::EarlyStartupScreen);
+
+					useDefaultSplash = false;
+				}
+				else
+				{
+					useDefaultSplash = true;
+				}
+			}
+
+			//If a PreLoadScreenManager is present, then MoviePlayer should not read the same configurable data and rely on a different configuration setup.
+			if (IsMoviePlayerEnabled() && !hasPreloadStartupMovie)
+			{
+				SCOPED_BOOT_TIMING("GetMoviePlayer()->SetupLoadingScreenFromIni");
+				// allow the movie player to load a sequence from the .inis (a PreLoadingScreen module could have already initialized a sequence, in which case
+				// it wouldn't have anything in it's .ini file)
+				GetMoviePlayer()->SetupLoadingScreenFromIni();
+			}
 
 			if (IsMoviePlayerEnabled() && GetMoviePlayer()->HasEarlyStartupMovie())
 			{
@@ -3360,40 +3399,14 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 				}
 				UE_LOG(LogInit, Display, TEXT("\n%s"), *FileList);
 #endif
+
+				useDefaultSplash &= true;
 			}
-			else
+
+			if (useDefaultSplash)
 			{
-				UE_SCOPED_ENGINE_ACTIVITY(TEXT("Play Preload Screen"));
-				SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen");
-
-				if (FPreLoadScreenManager::Get())
-				{
-					SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen - FPreLoadScreenManager::Get()->Initialize");
-					// initialize and play our first Early PreLoad Screen if one is setup
-					FPreLoadScreenManager::Get()->Initialize(SlateRendererSharedRef.Get());
-
-					if (FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EarlyStartupScreen))
-					{
-						// disable the splash before playing the early startup screen
-						FPreLoadScreenManager::Get()->IsResponsibleForRenderingDelegate.AddLambda(
-							[](bool bIsPreloadScreenManResponsibleForRendering)
-							{
-								FPlatformMisc::PlatformHandleSplashScreen(!bIsPreloadScreenManResponsibleForRendering);
-							}
-						);
-						FPreLoadScreenManager::Get()->PlayFirstPreLoadScreen(EPreLoadScreenTypes::EarlyStartupScreen);
-					}
-					else
-					{
-						// no early startup screen, show the splash screen
-						FPlatformMisc::PlatformHandleSplashScreen(true);
-					}
-				}
-				else
-				{
-					// no preload manager, show the splash screen
-					FPlatformMisc::PlatformHandleSplashScreen(true);
-				}
+				// no early startup screen, show the splash screen
+				FPlatformMisc::PlatformHandleSplashScreen(true);
 			}
 		}
 		else if (IsRunningCommandlet())

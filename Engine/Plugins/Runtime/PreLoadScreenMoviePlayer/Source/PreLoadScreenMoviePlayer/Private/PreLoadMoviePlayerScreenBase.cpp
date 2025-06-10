@@ -170,6 +170,18 @@ void FPreLoadMoviePlayerScreenBase::CleanUp()
 
     MovieStreamer.Reset();
 	MoviePlayerContents.Reset();
+
+	if (MovieViewport.IsValid())
+	{
+		MovieViewport.Reset();
+	}
+
+	MovieStreamingIsDone.Set(1);
+
+	if (MovieAttributes.IsValid())
+	{
+		MovieAttributes = FPreLoadMovieAttributes();
+	}
 }
 
 void FPreLoadMoviePlayerScreenBase::Tick(float DeltaTime)
