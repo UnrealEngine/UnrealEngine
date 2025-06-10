@@ -39,14 +39,14 @@ struct FScopedVirtualMallocTimer
 	int32 PlatformTypeIndex;
 	uint64 Cycles;
 
-	FORCEINLINE FScopedVirtualMallocTimer(int32 InIndex = 0, int32 InPlatformTypeIndex = 0)
+	inline FScopedVirtualMallocTimer(int32 InIndex = 0, int32 InPlatformTypeIndex = 0)
 		: Index(InIndex)
 		, PlatformTypeIndex(InPlatformTypeIndex)
 		, Cycles(FPlatformTime::Cycles64())
 	{
 		FPlatformAtomics::InterlockedIncrement((volatile int64*)&GTotalCounts[InIndex][InPlatformTypeIndex]);
 	}
-	FORCEINLINE ~FScopedVirtualMallocTimer()
+	inline ~FScopedVirtualMallocTimer()
 	{
 		uint64 Add = uint64(FPlatformTime::Cycles64() - Cycles);
 		FPlatformAtomics::InterlockedAdd((volatile int64*)&GTotalCycles[Index][PlatformTypeIndex], Add);

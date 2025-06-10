@@ -400,7 +400,7 @@ private:
  * @see GetBytes
  */
 template<>
-FORCEINLINE TArray<uint8> FVariant::GetValue<TArray<uint8> >() const
+inline TArray<uint8> FVariant::GetValue<TArray<uint8> >() const
 {
 	check(Type == EVariantTypes::ByteArray);
 

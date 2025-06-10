@@ -145,7 +145,7 @@ struct FHistogram
 		return MaximalMeasurement;
 	}
 
-	FORCEINLINE FHistogram operator-(const FHistogram& Other) const
+	inline FHistogram operator-(const FHistogram& Other) const
 	{
 		// Logic below expects the bins to be of equal size
 		check(GetNumBins() == Other.GetNumBins());
@@ -158,7 +158,7 @@ struct FHistogram
 		return Tmp;
 	}
 
-	FORCEINLINE FHistogram operator+(const FHistogram& Other) const
+	inline FHistogram operator+(const FHistogram& Other) const
 	{
 		// Logic below expects the bins to be of equal size
 		check(GetNumBins() == Other.GetNumBins());
@@ -171,7 +171,7 @@ struct FHistogram
 		return Tmp;
 	}
 
-	FORCEINLINE FHistogram& operator+=(const FHistogram& Other)
+	inline FHistogram& operator+=(const FHistogram& Other)
 	{
 		// Logic below expects the bins to be of equal size
 		check(GetNumBins() == Other.GetNumBins());
@@ -245,7 +245,7 @@ protected:
 		{
 			return FBin(MinValue, UpperBound, Sum + Other.Sum, Count + Other.Count);
 		}
-		FORCEINLINE FBin& operator+=(const FBin& Other)
+		inline FBin& operator+=(const FBin& Other)
 		{
 			Sum += Other.Sum;
 			Count += Other.Count;

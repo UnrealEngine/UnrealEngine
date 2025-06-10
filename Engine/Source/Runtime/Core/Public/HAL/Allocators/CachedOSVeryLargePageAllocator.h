@@ -72,7 +72,7 @@ public:
 		return ImmediatelyFreeable + CachedOSPageAllocator.GetCachedImmediatelyFreeable();
 	}
 
-	FORCEINLINE bool IsSmallBlockAllocation(const void* Ptr) const
+	inline bool IsSmallBlockAllocation(const void* Ptr) const
 	{
 		if (((uintptr_t)Ptr - AddressSpaceReserved) < AddressSpaceToReserveForSmallPool)
 		{

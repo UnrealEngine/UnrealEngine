@@ -53,7 +53,7 @@ public:
 	/**
 	 * Removes this element from the list in constant time.
 	 */
-	FORCEINLINE void Remove()
+	inline void Remove()
 	{
 		static_cast<NodeType*>(Next)->Prev = Prev;
 		static_cast<NodeType*>(Prev)->Next = Next;
@@ -63,7 +63,7 @@ public:
 	/**
 	 * Insert this node after the specified node
 	 */
-	FORCEINLINE void InsertAfter(ElementType* NewPrev)
+	inline void InsertAfter(ElementType* NewPrev)
 	{
 		ElementType* NewNext = static_cast<NodeType*>(NewPrev)->Next;
 		Next = NewNext;
@@ -75,7 +75,7 @@ public:
 	/**
 	 * Insert this node before the specified node
 	 */
-	FORCEINLINE void InsertBefore(ElementType* NewNext)
+	inline void InsertBefore(ElementType* NewNext)
 	{
 		ElementType* NewPrev = static_cast<NodeType*>(NewNext)->Prev;
 		Next = NewNext;
@@ -110,28 +110,28 @@ public:
 	{
 	}
 
-	FORCEINLINE TIntrusiveDoubleLinkedListIterator& operator++()
+	inline TIntrusiveDoubleLinkedListIterator& operator++()
 	{
 		checkSlow(CurrentNode);
 		CurrentNode = CurrentNode->NodeType::Next;
 		return *this;
 	}
 
-	FORCEINLINE TIntrusiveDoubleLinkedListIterator operator++(int)
+	inline TIntrusiveDoubleLinkedListIterator operator++(int)
 	{
 		auto Tmp = *this;
 		++(*this);
 		return Tmp;
 	}
 
-	FORCEINLINE TIntrusiveDoubleLinkedListIterator& operator--()
+	inline TIntrusiveDoubleLinkedListIterator& operator--()
 	{
 		checkSlow(CurrentNode);
 		CurrentNode = CurrentNode->NodeType::Prev;
 		return *this;
 	}
 
-	FORCEINLINE TIntrusiveDoubleLinkedListIterator operator--(int)
+	inline TIntrusiveDoubleLinkedListIterator operator--(int)
 	{
 		auto Tmp = *this;
 		--(*this);
@@ -139,19 +139,19 @@ public:
 	}
 
 	// Accessors.
-	[[nodiscard]] FORCEINLINE ElementType& operator->() const
+	[[nodiscard]] inline ElementType& operator->() const
 	{
 		checkSlow(CurrentNode);
 		return *CurrentNode;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType& operator*() const
+	[[nodiscard]] inline ElementType& operator*() const
 	{
 		checkSlow(CurrentNode);
 		return *CurrentNode;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* GetNode() const
+	[[nodiscard]] inline ElementType* GetNode() const
 	{
 		checkSlow(CurrentNode);
 		return CurrentNode;
@@ -213,7 +213,7 @@ public:
 		static_cast<NodeType*>(Element)->InsertAfter(GetSentinel());
 	}
 
-	FORCEINLINE void AddHead(TIntrusiveDoubleLinkedList&& Other)
+	inline void AddHead(TIntrusiveDoubleLinkedList&& Other)
 	{
 		if (Other.IsFilled())
 		{
@@ -230,7 +230,7 @@ public:
 		static_cast<NodeType*>(Element)->InsertBefore(GetSentinel());
 	}
 
-	FORCEINLINE void AddTail(TIntrusiveDoubleLinkedList&& Other)
+	inline void AddTail(TIntrusiveDoubleLinkedList&& Other)
 	{
 		if (Other.IsFilled())
 		{
@@ -252,7 +252,7 @@ public:
 		return IsFilled() ? Sentinel.Prev : nullptr;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* PopHead()
+	[[nodiscard]] inline ElementType* PopHead()
 	{
 		if (IsEmpty())
 		{
@@ -264,7 +264,7 @@ public:
 		return Head;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* PopTail()
+	[[nodiscard]] inline ElementType* PopTail()
 	{
 		if (IsEmpty())
 		{

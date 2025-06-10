@@ -22,7 +22,7 @@ public:
 	FORCEINLINE uint64 GetWindowSize() const { return Count; }
 
 	/** Appends a byte to the start of the window and updates the hash. */
-	FORCEINLINE void Add(uint8 X)
+	inline void Add(uint8 X)
 	{
 		State = Rol32(State, 1) ^ Table[X];
 		Count++;
@@ -35,7 +35,7 @@ public:
 	}
 
 	/** Adds an array of bytes to the start of the window. */
-	FORCEINLINE void Add(const uint8* Data, uint64 Size)
+	inline void Add(const uint8* Data, uint64 Size)
 	{
 		for (uint64 Idx = 0; Idx < Size; ++Idx)
 		{
@@ -44,7 +44,7 @@ public:
 	}
 
 	/** Removes a byte from the back of the sliding window and updates the hash. */
-	FORCEINLINE void Sub(uint8 X)
+	inline void Sub(uint8 X)
 	{
 		State = State ^ Rol32(Table[X], uint32(Count - 1));
 		Count--;
@@ -56,7 +56,7 @@ private:
 	uint64 Count = 0;
 	uint32 State = 0;
 
-	static FORCEINLINE uint32 Rol32(uint32 V, uint32 N)
+	static inline uint32 Rol32(uint32 V, uint32 N)
 	{
 		N &= 31;
 		return ((V) << (N)) | ((V) >> (32 - N));

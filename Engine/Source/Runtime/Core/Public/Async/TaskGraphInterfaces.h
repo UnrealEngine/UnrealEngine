@@ -160,14 +160,14 @@ namespace ENamedThreads
 		return (ThreadAndIndex & TaskPriorityMask) >> TaskPriorityShift;
 	}
 
-	FORCEINLINE int32 GetThreadPriorityIndex(Type ThreadAndIndex)
+	inline int32 GetThreadPriorityIndex(Type ThreadAndIndex)
 	{
 		int32 Result = (ThreadAndIndex & ThreadPriorityMask) >> ThreadPriorityShift;
 		check(Result >= 0 && Result < NumThreadPriorities);
 		return Result;
 	}
 
-	FORCEINLINE Type SetPriorities(Type ThreadAndIndex, Type ThreadPriority, Type TaskPriority)
+	inline Type SetPriorities(Type ThreadAndIndex, Type ThreadPriority, Type TaskPriority)
 	{
 		check(
 			!(ThreadAndIndex & ~ThreadIndexMask) &&  // not a thread index
@@ -178,7 +178,7 @@ namespace ENamedThreads
 		return Type(ThreadAndIndex | ThreadPriority | TaskPriority);
 	}
 
-	FORCEINLINE Type SetPriorities(Type ThreadAndIndex, int32 PriorityIndex, bool bHiPri)
+	inline Type SetPriorities(Type ThreadAndIndex, int32 PriorityIndex, bool bHiPri)
 	{
 		check(
 			!(ThreadAndIndex & ~ThreadIndexMask) && // not a thread index
@@ -187,7 +187,7 @@ namespace ENamedThreads
 		return Type(ThreadAndIndex | (PriorityIndex << ThreadPriorityShift) | (bHiPri ? HighTaskPriority : NormalTaskPriority));
 	}
 
-	FORCEINLINE Type SetThreadPriority(Type ThreadAndIndex, Type ThreadPriority)
+	inline Type SetThreadPriority(Type ThreadAndIndex, Type ThreadPriority)
 	{
 		check(
 			!(ThreadAndIndex & ~ThreadIndexMask) &&  // not a thread index
@@ -197,7 +197,7 @@ namespace ENamedThreads
 		return Type(ThreadAndIndex | ThreadPriority);
 	}
 
-	FORCEINLINE Type SetTaskPriority(Type ThreadAndIndex, Type TaskPriority)
+	inline Type SetTaskPriority(Type ThreadAndIndex, Type TaskPriority)
 	{
 		check(
 			!(ThreadAndIndex & ~ThreadIndexMask) &&  // not a thread index
@@ -225,7 +225,7 @@ class FAutoConsoleTaskPriority
 public:
 	CORE_API FAutoConsoleTaskPriority(const TCHAR* Name, const TCHAR* Help, ENamedThreads::Type DefaultThreadPriority, ENamedThreads::Type DefaultTaskPriority, ENamedThreads::Type DefaultTaskPriorityIfForcedToNormalThreadPriority = ENamedThreads::UnusedAnchor);
 
-	FORCEINLINE ENamedThreads::Type Get(ENamedThreads::Type Thread = ENamedThreads::AnyThread)
+	inline ENamedThreads::Type Get(ENamedThreads::Type Thread = ENamedThreads::AnyThread)
 	{
 		// if we don't have the high priority thread that was asked for, or we are downgrading thread priority due to power saving
 		// then use a normal thread priority with the backup task priority
@@ -487,7 +487,7 @@ public:
 		FTaskBase::Init(InDebugName, InPriority, InExtendedPriority, InTaskFlags);
 	}
 
-	FORCEINLINE void Execute(TArray<FBaseGraphTask*>& NewTasks, ENamedThreads::Type CurrentThread, bool bDeleteOnCompletion)
+	inline void Execute(TArray<FBaseGraphTask*>& NewTasks, ENamedThreads::Type CurrentThread, bool bDeleteOnCompletion)
 	{	// only called for named thread tasks, normal tasks are executed using `FTaskBase` API directly (see `TGraphTask`)
 		checkSlow(NewTasks.Num() == 0);
 		checkSlow(bDeleteOnCompletion);
@@ -611,7 +611,7 @@ public:
 		 * Note! Generally speaking references will not pass through; use pointers
 		 */
 		template<typename...T>
-		FORCEINLINE_DEBUGGABLE FGraphEventRef ConstructAndDispatchWhenReady(T&&... Args)
+		inline FGraphEventRef ConstructAndDispatchWhenReady(T&&... Args)
 		{
 			FGraphEventRef Ref{ ConstructAndHoldImpl(Forward<T>(Args)...) };
 			Ref->TryLaunch(sizeof(TGraphTask));
@@ -623,7 +623,7 @@ public:
 		 * Note! Generally speaking references will not pass through; use pointers
 		 */
 		template<typename...T>
-		FORCEINLINE_DEBUGGABLE TGraphTask* ConstructAndHold(T&&... Args)
+		inline TGraphTask* ConstructAndHold(T&&... Args)
 		{
 			TGraphTask* Task = ConstructAndHoldImpl(Forward<T>(Args)...);
 			TaskTrace::Created(Task->GetTraceId(), sizeof(*Task));
@@ -637,7 +637,7 @@ public:
 
 	private:
 		template<typename...T>
-		FORCEINLINE_DEBUGGABLE TGraphTask* ConstructAndHoldImpl(T&&... Args)
+		inline TGraphTask* ConstructAndHoldImpl(T&&... Args)
 		{
 			TGraphTask* Task = new TGraphTask(Prerequisites);
 			TTask* TaskObject = new(&Task->TaskStorage) TTask(Forward<T>(Args)...);
@@ -828,7 +828,7 @@ public:
 	 *
 	 * @return Stat id.
 	 */
-	FORCEINLINE TStatId GetStatId() const
+	inline TStatId GetStatId() const
 	{
 #if STATS|| ENABLE_STATNAMEDEVENTS
 		return StatID;

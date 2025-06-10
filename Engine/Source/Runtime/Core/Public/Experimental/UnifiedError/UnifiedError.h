@@ -576,7 +576,7 @@ namespace UE::UnifiedError
 			return (ErrorCode != 0) && (ModuleId != 0);
 		}
 
-		FORCEINLINE void Invalidate()
+		inline void Invalidate()
 		{
 			ErrorCode = 0;
 			ModuleId = 0;
@@ -844,7 +844,7 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 #define DECLARE_ERROR_INTERNAL(ErrorName, ErrorCode, ModuleName, FormatString) \
 	namespace UE::UnifiedError { namespace ModuleName { namespace ErrorName {\
 			static constexpr FAnsiStringView StaticErrorName = ANSITEXTVIEW(#ErrorName);\
-			FORCEINLINE TRefCountPtr<const FStaticErrorDetails> GetStaticErrorDetails() \
+			inline TRefCountPtr<const FStaticErrorDetails> GetStaticErrorDetails() \
 			{\
 				static FStaticErrorDetails StaticErrorDetails(StaticErrorName, UE::UnifiedError::ModuleName::StaticModuleName, FormatString);\
 				return TRefCountPtr<const FStaticErrorDetails>(&StaticErrorDetails);\
@@ -861,7 +861,7 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 	DECLARE_ERROR_INTERNAL(ErrorName, ErrorCode, ModuleName, FormatString) \
 	namespace UE::UnifiedError { namespace ModuleName { namespace ErrorName {\
 			FORCEINLINE FError MakeError() { return FError(UE::UnifiedError::ModuleName::StaticModuleId, GetErrorCodeId(), TRefCountPtr<const UE::UnifiedError::FManditoryErrorDetails>(GetStaticErrorDetails().GetReference())); }\
-			FORCEINLINE const FError& GetStaticError() \
+			inline const FError& GetStaticError() \
 			{\
 				static FError StaticError = MakeError();\
 				return StaticError;\
@@ -894,14 +894,14 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 		PropertyExtractor.AddProperty(ANSITEXTVIEW(#ParamOneName), Context.ParamOneName);\
 	}\
 	namespace ErrorName { \
-			FORCEINLINE FError MakeError(ParamOneType ParamOneName = ParamOneDefault) \
+			inline FError MakeError(ParamOneType ParamOneName = ParamOneDefault) \
 			{ \
 				FError Error = FError(UE::UnifiedError::ModuleName::StaticModuleId, UE::UnifiedError::ModuleName::ErrorName::GetErrorCodeId(), UE::UnifiedError::ModuleName::ErrorName::GetStaticErrorDetails().GetReference()); \
 				F##ErrorName Context = {ParamOneName}; \
 				Error.PushErrorContext(MoveTemp(Context)); \
 				return Error; \
 			} \
-			FORCEINLINE const FError& GetStaticError() \
+			inline const FError& GetStaticError() \
 			{\
 				static FError StaticError = MakeError();\
 				return StaticError;\

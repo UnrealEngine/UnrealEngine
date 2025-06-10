@@ -23,24 +23,24 @@ namespace TextKeyUtil
 	}
 
 	/** Utility to produce a hash for a string (as used by FTextKey) */
-	FORCEINLINE uint32 HashString(const TCHAR* InStr)
+	inline uint32 HashString(const TCHAR* InStr)
 	{
 		FTCHARToUTF16 UTF16String(InStr);
 		return HashString(UTF16String);
 	}
-	FORCEINLINE uint32 HashString(const TCHAR* InStr, const uint32 InBaseHash)
+	inline uint32 HashString(const TCHAR* InStr, const uint32 InBaseHash)
 	{
 		FTCHARToUTF16 UTF16String(InStr);
 		return HashString(UTF16String, InBaseHash);
 	}
 
 	/** Utility to produce a hash for a string (as used by FTextKey) */
-	FORCEINLINE uint32 HashString(const TCHAR* InStr, const int32 InStrLen)
+	inline uint32 HashString(const TCHAR* InStr, const int32 InStrLen)
 	{
 		FTCHARToUTF16 UTF16String(InStr, InStrLen);
 		return HashString(UTF16String);
 	}
-	FORCEINLINE uint32 HashString(const TCHAR* InStr, const int32 InStrLen, const uint32 InBaseHash)
+	inline uint32 HashString(const TCHAR* InStr, const int32 InStrLen, const uint32 InBaseHash)
 	{
 		FTCHARToUTF16 UTF16String(InStr, InStrLen);
 		return HashString(UTF16String, InBaseHash);
@@ -130,7 +130,7 @@ public:
 	}
 
 	/** Reset this text key to be empty */
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		Index = INDEX_NONE;
 #if UE_TEXTKEY_STORE_EMBEDDED_HASH
@@ -255,7 +255,7 @@ public:
 	}
 
 	/** Reset this text identity to be empty */
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		Namespace.Reset();
 		Key.Reset();

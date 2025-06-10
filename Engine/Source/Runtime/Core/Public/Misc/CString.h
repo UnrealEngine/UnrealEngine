@@ -980,7 +980,7 @@ typename TCString<T>::CharType* TCString<T>::Strcpy(CharType* Dest, const CharTy
 	return FPlatformString::Strcpy(Dest, Src);
 }
 
-template <typename T> FORCEINLINE
+template <typename T> inline
 typename TCString<T>::CharType* TCString<T>::Strcpy(CharType* Dest, SIZE_T DestCount, const CharType* Src)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -988,7 +988,7 @@ typename TCString<T>::CharType* TCString<T>::Strcpy(CharType* Dest, SIZE_T DestC
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-template <typename T> FORCEINLINE
+template <typename T> inline
 typename TCString<T>::CharType* TCString<T>::Strncpy( CharType* Dest, const CharType* Src, SIZE_T MaxLen )
 {
 	FPlatformString::Strncpy(Dest, Src, MaxLen);
@@ -1001,7 +1001,7 @@ typename TCString<T>::CharType* TCString<T>::Strcat(CharType* Dest, const CharTy
 	return FPlatformString::Strcat(Dest, Src);
 }
 
-template <typename T> FORCEINLINE
+template <typename T> inline
 typename TCString<T>::CharType* TCString<T>::Strcat(CharType* Dest, SIZE_T DestCount, const CharType* Src)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1045,7 +1045,7 @@ namespace UE::Core::Private
 }
 
 template <typename T>
-UE_NODEBUG FORCEINLINE int32 TCString<T>::Strlen( const CharType* String ) 
+UE_NODEBUG inline int32 TCString<T>::Strlen( const CharType* String ) 
 {
 	if constexpr (std::is_same_v<T, UTF32CHAR>)
 	{
@@ -1105,7 +1105,7 @@ const typename TCString<T>::CharType* TCString<T>::Strrstr( const CharType* Stri
 	return Strrstr((CharType*)String, Find);
 }
 
-template <typename T> FORCEINLINE
+template <typename T> inline
 typename TCString<T>::CharType* TCString<T>::Strrstr( CharType* String, const CharType* Find )
 {
 	if (*Find == (CharType)0)
@@ -1127,7 +1127,7 @@ typename TCString<T>::CharType* TCString<T>::Strrstr( CharType* String, const Ch
 	}
 }
 
-template <typename T> FORCEINLINE
+template <typename T> inline
 int32 TCString<T>::Strspn( const CharType* String, const CharType* Mask )
 {
 	const CharType* StringIt = String;
@@ -1150,7 +1150,7 @@ int32 TCString<T>::Strspn( const CharType* String, const CharType* Mask )
 	return UE_PTRDIFF_TO_INT32(StringIt - String);
 }
 
-template <typename T> FORCEINLINE
+template <typename T> inline
 int32 TCString<T>::Strcspn( const CharType* String, const CharType* Mask )
 {
 	const CharType* StringIt = String;

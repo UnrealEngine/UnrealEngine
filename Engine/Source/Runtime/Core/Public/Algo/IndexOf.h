@@ -56,7 +56,7 @@ namespace Algo
 	 * @return The index of the first element found, or (SizeType)-1 if none was found (where SizeType = decltype(GetNum(Range)))
 	 */
 	template <typename RangeType, typename ValueType>
-	[[nodiscard]] FORCEINLINE auto IndexOf(const RangeType& Range, const ValueType& Value)
+	[[nodiscard]] inline auto IndexOf(const RangeType& Range, const ValueType& Value)
 	{
 		static_assert(TIsContiguousContainer<RangeType>::Value, "Must only be used with contiguous containers");
 		return AlgoImpl::IndexOfBy(Range, Value, FIdentityFunctor());
@@ -72,7 +72,7 @@ namespace Algo
 	 * @return The index of the first element found, or (SizeType)-1 if none was found (where SizeType = decltype(GetNum(Range)))
 	 */
 	template <typename RangeType, typename ValueType, typename ProjectionType>
-	[[nodiscard]] FORCEINLINE auto IndexOfBy(const RangeType& Range, const ValueType& Value, ProjectionType Proj)
+	[[nodiscard]] inline auto IndexOfBy(const RangeType& Range, const ValueType& Value, ProjectionType Proj)
 	{
 		static_assert(TIsContiguousContainer<RangeType>::Value, "Must only be used with contiguous containers");
 		return AlgoImpl::IndexOfBy(Range, Value, MoveTemp(Proj));
@@ -87,7 +87,7 @@ namespace Algo
 	 * @return The index of the first element found, or (SizeType)-1 if none was found (where SizeType = decltype(GetNum(Range)))
 	 */
 	template <typename RangeType, typename PredicateType>
-	[[nodiscard]] FORCEINLINE auto IndexOfByPredicate(const RangeType& Range, PredicateType Pred)
+	[[nodiscard]] inline auto IndexOfByPredicate(const RangeType& Range, PredicateType Pred)
 	{
 		static_assert(TIsContiguousContainer<RangeType>::Value, "Must only be used with contiguous containers");
 		return AlgoImpl::IndexOfByPredicate(Range, MoveTemp(Pred));

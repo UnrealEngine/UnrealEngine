@@ -149,7 +149,7 @@ struct FParse
 	//
 	// Parse a hex digit.
 	//
-	static FORCEINLINE int32 HexDigit(TCHAR c)
+	static inline int32 HexDigit(TCHAR c)
 	{
 		int32 Result = 0;
 

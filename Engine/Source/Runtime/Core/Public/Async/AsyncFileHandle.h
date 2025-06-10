@@ -44,7 +44,7 @@ protected:
 	const bool bUserSuppliedMemory;
 public:
 
-	FORCEINLINE IAsyncReadRequest(FAsyncFileCallBack* InCallback, bool bInSizeRequest, uint8* UserSuppliedMemory)
+	inline IAsyncReadRequest(FAsyncFileCallBack* InCallback, bool bInSizeRequest, uint8* UserSuppliedMemory)
 		: bDataIsReady(false)
 		, bCompleteAndCallbackCalled(false)
 		, bCompleteSync(false)
@@ -93,7 +93,7 @@ public:
 	* @param TimeLimitSeconds	Zero to wait forever, otherwise the maximum amount of time to wait.
 	* @return true if the request is complete
 	**/
-	FORCEINLINE bool WaitCompletion(float TimeLimitSeconds = 0.0f)
+	inline bool WaitCompletion(float TimeLimitSeconds = 0.0f)
 	{
 		if (PollCompletion())
 		{
@@ -117,7 +117,7 @@ public:
 	}
 
 	/** Cancel the request. This is a non-blocking async call and so does not ensure completion! **/
-	FORCEINLINE void Cancel()
+	inline void Cancel()
 	{
 		if (!bCanceled)
 		{
@@ -135,7 +135,7 @@ public:
 	* Return the size of a completed size request. Not legal to call unless the request is complete.
 	* @return Returned size of the file or -1 if the file was not found, the request was canceled or other error.
 	**/
-	FORCEINLINE int64 GetSizeResults()
+	inline int64 GetSizeResults()
 	{
 		check(bDataIsReady && bSizeRequest);
 		return bCanceled ? -1 : Size;
@@ -145,7 +145,7 @@ public:
 	* Return the bytes of a completed read request. Not legal to call unless the request is complete.
 	* @return Returned memory block which if non-null contains the bytes read. Caller owns the memory block and must call FMemory::Free on it when done. Can be null if the file was not found or could not be read or the request was cancelled, or the request had AIOP_FLAG_PRECACHE.
 	**/
-	FORCEINLINE uint8* GetReadResults()
+	inline uint8* GetReadResults()
 	{
 		check(bDataIsReady && !bSizeRequest);
 		uint8* Result = Memory;

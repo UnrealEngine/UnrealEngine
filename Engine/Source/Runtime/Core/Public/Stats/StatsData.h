@@ -148,7 +148,7 @@ struct EStatDisplayMode
 template< typename T >
 struct FStatNameComparer
 {
-	FORCEINLINE_STATS bool operator()( const T& A, const T& B ) const
+	inline bool operator()( const T& A, const T& B ) const
 	{
 		check(0);
 		return 0;
@@ -159,7 +159,7 @@ struct FStatNameComparer
 template< typename T >
 struct FStatDurationComparer
 {
-	FORCEINLINE_STATS bool operator()( const T& A, const T& B ) const
+	inline bool operator()( const T& A, const T& B ) const
 	{
 		check(0);
 		return 0;
@@ -170,7 +170,7 @@ struct FStatDurationComparer
 template< typename T >
 struct FStatCallCountComparer
 {
-	FORCEINLINE_STATS bool operator()( const T& A, const T& B ) const
+	inline bool operator()( const T& A, const T& B ) const
 	{
 		check(0);
 		return 0;
@@ -191,7 +191,7 @@ struct FStatNameComparer<FStatMessage>
 template<>
 struct FStatDurationComparer<FStatMessage>
 {
-	FORCEINLINE_STATS bool operator()( const FStatMessage& A, const FStatMessage& B ) const
+	inline bool operator()( const FStatMessage& A, const FStatMessage& B ) const
 	{
 		const uint32 DurationA = FromPackedCallCountDuration_Duration( A.GetValue_int64() );
 		const uint32 DurationB = FromPackedCallCountDuration_Duration( B.GetValue_int64() );
@@ -203,7 +203,7 @@ struct FStatDurationComparer<FStatMessage>
 template<>
 struct FStatCallCountComparer<FStatMessage>
 {
-	FORCEINLINE_STATS bool operator()( const FStatMessage& A, const FStatMessage& B ) const
+	inline bool operator()( const FStatMessage& A, const FStatMessage& B ) const
 	{
 		const uint32 CallCountA = FromPackedCallCountDuration_CallCount( A.GetValue_int64() );
 		const uint32 CallCountB = FromPackedCallCountDuration_CallCount( B.GetValue_int64() );
@@ -353,7 +353,7 @@ struct FStatNameComparer<FRawStatStackNode>
 template<>
 struct FStatDurationComparer<FRawStatStackNode>
 {
-	FORCEINLINE_STATS bool operator()( const FRawStatStackNode& A, const FRawStatStackNode& B ) const
+	inline bool operator()( const FRawStatStackNode& A, const FRawStatStackNode& B ) const
 	{
 		const uint32 DurationA = FromPackedCallCountDuration_Duration( A.Meta.GetValue_int64() );
 		const uint32 DurationB = FromPackedCallCountDuration_Duration( B.Meta.GetValue_int64() );
@@ -365,7 +365,7 @@ struct FStatDurationComparer<FRawStatStackNode>
 template<>
 struct FStatCallCountComparer<FRawStatStackNode>
 {
-	FORCEINLINE_STATS bool operator()( const FRawStatStackNode& A, const FRawStatStackNode& B ) const
+	inline bool operator()( const FRawStatStackNode& A, const FRawStatStackNode& B ) const
 	{
 		const uint32 CallCountA = FromPackedCallCountDuration_CallCount( A.Meta.GetValue_int64() );
 		const uint32 CallCountB = FromPackedCallCountDuration_CallCount( B.Meta.GetValue_int64() );

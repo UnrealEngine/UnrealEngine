@@ -222,7 +222,7 @@ public:
 	 * @return		Index to the new item
 	 */
 	template <typename... ArgsType>
-	FORCEINLINE int32 Emplace(ArgsType&&... Args)
+	inline int32 Emplace(ArgsType&&... Args)
 	{
 		FSparseArrayAllocationInfo Allocation = AddUninitialized();
 		new(Allocation) ElementType(Forward<ArgsType>(Args)...);
@@ -238,7 +238,7 @@ public:
 	 * @return								Index to the new item
 	 */
 	template <typename... ArgsType>
-	FORCEINLINE int32 EmplaceAtLowestFreeIndex(int32& LowestFreeIndexSearchStart, ArgsType&&... Args)
+	inline int32 EmplaceAtLowestFreeIndex(int32& LowestFreeIndexSearchStart, ArgsType&&... Args)
 	{
 		FSparseArrayAllocationInfo Allocation = AddUninitializedAtLowestFreeIndex(LowestFreeIndexSearchStart);
 		new(Allocation) ElementType(Forward<ArgsType>(Args)...);
@@ -253,7 +253,7 @@ public:
 	 * @return								Index to the new item
 	 */
 	template <typename... ArgsType>
-	FORCEINLINE int32 EmplaceAt(int32 Index, ArgsType&&... Args)
+	inline int32 EmplaceAt(int32 Index, ArgsType&&... Args)
 	{
 		FSparseArrayAllocationInfo Allocation;
 		if(!AllocationFlags.IsValidIndex(Index) || !AllocationFlags[Index])
@@ -870,7 +870,7 @@ public:
 
 private:
 	template <typename SparseArrayType>
-	FORCEINLINE static void Move(SparseArrayType& ToArray, SparseArrayType& FromArray)
+	inline static void Move(SparseArrayType& ToArray, SparseArrayType& FromArray)
 	{
 		// Destruct the allocated elements.
 		if constexpr (!std::is_trivially_destructible_v<ElementType>)
@@ -969,7 +969,7 @@ private:
 		{
 		}
 
-		FORCEINLINE TBaseIterator& operator++()
+		inline TBaseIterator& operator++()
 		{
 			// Iterate to the next set allocation flag.
 			++BitArrayIt;
@@ -1068,7 +1068,7 @@ public:
 			{
 			}
 
-			[[nodiscard]] FORCEINLINE bool operator!=(const TRangedForIterator& Rhs) const
+			[[nodiscard]] inline bool operator!=(const TRangedForIterator& Rhs) const
 			{
 				// We only need to do the check in this operator, because no other operator will be
 				// called until after this one returns.
@@ -1091,7 +1091,7 @@ public:
 			{
 			}
 
-			[[nodiscard]] FORCEINLINE bool operator!=(const TRangedForConstIterator& Rhs) const
+			[[nodiscard]] inline bool operator!=(const TRangedForConstIterator& Rhs) const
 			{
 				// We only need to do the check in this operator, because no other operator will be
 				// called until after this one returns.
@@ -1142,7 +1142,7 @@ public:
 			BitArrayIt(InArray.AllocationFlags,InBitArray)
 		{
 		}
-		FORCEINLINE TConstSubsetIterator& operator++()
+		inline TConstSubsetIterator& operator++()
 		{
 			// Iterate to the next element which is both allocated and has its bit set in the other bit array.
 			++BitArrayIt;

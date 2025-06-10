@@ -39,7 +39,7 @@ struct FAlignedAllocator
 	static constexpr bool UsesFMalloc       = true;
 	static constexpr uint32 MaxAlignment	= UE_MBC_MAX_SMALL_POOL_ALIGNMENT;
 
-	FORCEINLINE static void* Malloc(SIZE_T Size, uint32 Alignment)
+	inline static void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
 		if (UNLIKELY(!UE::Private::GMalloc))
 		{
@@ -75,7 +75,7 @@ class TBlockAllocationCache
 		}
 	};
 
-	FORCEINLINE static void* SwapBlock(void* NewBlock)
+	inline static void* SwapBlock(void* NewBlock)
 	{
 		static thread_local FTLSCleanup Tls;
 		void* Ret = Tls.Block;
@@ -88,7 +88,7 @@ public:
 	static constexpr bool UsesFMalloc       = Allocator::UsesFMalloc;
 	static constexpr uint32 MaxAlignment	= Allocator::MaxAlignment;
 
-	FORCEINLINE static void* Malloc(SIZE_T Size, uint32 Alignment)
+	inline static void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
 		if (Size == BlockSize)
 		{
@@ -101,7 +101,7 @@ public:
 		return Allocator::Malloc(Size, Alignment);
 	}
 
-	FORCEINLINE static void Free(void* Pointer, SIZE_T Size)
+	inline static void Free(void* Pointer, SIZE_T Size)
 	{
 		if (Size == BlockSize)
 		{
@@ -124,7 +124,7 @@ public:
 	static constexpr bool UsesFMalloc       = Allocator::UsesFMalloc;
 	static constexpr uint32 MaxAlignment	= Allocator::MaxAlignment;
 
-	FORCEINLINE static void* Malloc(SIZE_T Size, uint32 Alignment)
+	inline static void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
 		if (Size == BlockSize)
 		{
@@ -136,7 +136,7 @@ public:
 		}
 	}
 
-	FORCEINLINE static void Free(void* Pointer, SIZE_T Size)
+	inline static void Free(void* Pointer, SIZE_T Size)
 	{
 		if (Size == BlockSize)
 		{
@@ -199,7 +199,7 @@ class TLinearAllocatorBase
 	class FAllocationHeader
 	{
 	public:
-		FORCEINLINE FAllocationHeader(FBlockHeader* InBlockHeader, SIZE_T InAllocationSize) 
+		inline FAllocationHeader(FBlockHeader* InBlockHeader, SIZE_T InAllocationSize) 
 		{
 			uintptr_t Offset = uintptr_t(this) - uintptr_t(InBlockHeader);
 			checkSlow(Offset < UINT32_MAX);
@@ -224,7 +224,7 @@ class TLinearAllocatorBase
 		uint32 AllocationSize; //this is the size of the allocation following the AllocationHeader.
 	};
 
-	static FORCEINLINE FAllocationHeader* GetAllocationHeader(void* Pointer)
+	static inline FAllocationHeader* GetAllocationHeader(void* Pointer)
 	{
 		if (SupportsFastPath)
 		{
@@ -343,7 +343,7 @@ public:
 		return Malloc(sizeof(T), alignof(T));
 	}
 
-	static FORCEINLINE_DEBUGGABLE void* Malloc(SIZE_T Size, uint32 Alignment)
+	static inline void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
 		checkSlow(Alignment >= 1 && FMath::IsPowerOfTwo(Alignment));
 		if constexpr (!SupportsFastPath)
@@ -481,7 +481,7 @@ public:
 		goto AllocateNewBlock;
 	}
 
-	static FORCEINLINE_DEBUGGABLE void Free(void* Pointer)
+	static inline void Free(void* Pointer)
 	{
 		if(Pointer != nullptr)
 		{
@@ -522,7 +522,7 @@ public:
 		}
 	}
 
-	static FORCEINLINE_DEBUGGABLE SIZE_T GetAllocationSize(void* Pointer)
+	static inline SIZE_T GetAllocationSize(void* Pointer)
 	{
 		if (Pointer)
 		{
@@ -542,7 +542,7 @@ public:
 		return 0;
 	}
 
-	static FORCEINLINE_DEBUGGABLE void* Realloc(void* Old, SIZE_T Size, uint32 Alignment)
+	static inline void* Realloc(void* Old, SIZE_T Size, uint32 Alignment)
 	{
 		void* New = nullptr;
 		if(Size != 0)
@@ -569,33 +569,33 @@ template<typename ObjectType, typename BlockAllocationTag = FDefaultBlockAllocat
 class TConcurrentLinearObject
 {
 public:
-	FORCEINLINE_DEBUGGABLE static void* operator new(size_t Size)
+	inline static void* operator new(size_t Size)
 	{
 		static_assert(TIsDerivedFrom<ObjectType, TConcurrentLinearObject<ObjectType, BlockAllocationTag>>::Value, "TConcurrentLinearObject must be base of it's ObjectType (see CRTP)");
 		static_assert(alignof(ObjectType) <= BlockAllocationTag::Allocator::MaxAlignment);
 		return TConcurrentLinearAllocator<BlockAllocationTag>::template Malloc<alignof(ObjectType)>(Size);
 	}
 
-	FORCEINLINE_DEBUGGABLE static void* operator new(size_t Size, void* Object)
+	inline static void* operator new(size_t Size, void* Object)
 	{
 		static_assert(TIsDerivedFrom<ObjectType, TConcurrentLinearObject<ObjectType, BlockAllocationTag>>::Value, "TConcurrentLinearObject must be base of it's ObjectType (see CRTP)");
 		return Object;
 	}
 
-	FORCEINLINE_DEBUGGABLE static void* operator new[](size_t Size)
+	inline static void* operator new[](size_t Size)
 	{
 		static_assert(alignof(ObjectType) <= BlockAllocationTag::Allocator::MaxAlignment);
 		return TConcurrentLinearAllocator<BlockAllocationTag>::template Malloc<alignof(ObjectType)>(Size);
 	}
 
-	FORCEINLINE_DEBUGGABLE static void* operator new(size_t Size, std::align_val_t Align)
+	inline static void* operator new(size_t Size, std::align_val_t Align)
 	{
 		static_assert(alignof(ObjectType) <= BlockAllocationTag::Allocator::MaxAlignment);
 		checkSlow(size_t(Align) == alignof(ObjectType));
 		return TConcurrentLinearAllocator<BlockAllocationTag>::template Malloc<alignof(ObjectType)>(Size);
 	}
 
-	FORCEINLINE_DEBUGGABLE static void* operator new[](size_t Size, std::align_val_t Align)
+	inline static void* operator new[](size_t Size, std::align_val_t Align)
 	{
 		static_assert(alignof(ObjectType) <= BlockAllocationTag::Allocator::MaxAlignment);
 		checkSlow(size_t(Align)  == alignof(ObjectType));

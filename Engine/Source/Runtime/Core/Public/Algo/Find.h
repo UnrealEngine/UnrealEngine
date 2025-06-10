@@ -49,7 +49,7 @@ namespace Algo
 	 * @return A pointer to the first element found, or nullptr if none was found.
 	 */
 	template <typename RangeType, typename ValueType>
-	[[nodiscard]] FORCEINLINE auto Find(RangeType&& Range, const ValueType& Value)
+	[[nodiscard]] inline auto Find(RangeType&& Range, const ValueType& Value)
 		-> decltype(AlgoImpl::FindBy(Forward<RangeType>(Range), Value, FIdentityFunctor()))
 	{
 		return AlgoImpl::FindBy(Forward<RangeType>(Range), Value, FIdentityFunctor());
@@ -65,7 +65,7 @@ namespace Algo
 	 * @return A pointer to the first element found, or nullptr if none was found.
 	 */
 	template <typename RangeType, typename ValueType, typename ProjectionType>
-	[[nodiscard]] FORCEINLINE auto FindBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
+	[[nodiscard]] inline auto FindBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
 		-> decltype(AlgoImpl::FindBy(Forward<RangeType>(Range), Value, MoveTemp(Proj)))
 	{
 		return AlgoImpl::FindBy(Forward<RangeType>(Range), Value, MoveTemp(Proj));
@@ -80,7 +80,7 @@ namespace Algo
 	 * @return A pointer to the first element found, or nullptr if none was found.
 	 */
 	template <typename RangeType, typename PredicateType>
-	[[nodiscard]] FORCEINLINE auto FindByPredicate(RangeType&& Range, PredicateType Pred)
+	[[nodiscard]] inline auto FindByPredicate(RangeType&& Range, PredicateType Pred)
 		-> decltype(AlgoImpl::FindByPredicate(Forward<RangeType>(Range), MoveTemp(Pred)))
 	{
 		return AlgoImpl::FindByPredicate(Forward<RangeType>(Range), MoveTemp(Pred));

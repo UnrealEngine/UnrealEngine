@@ -22,7 +22,7 @@ namespace Internal
 		return (BYTESWAP_ORDER32_unsigned(Value));
 	}
 
-	static FORCEINLINE uint64 ByteSwapGeneric64(uint64 Value)
+	static inline uint64 ByteSwapGeneric64(uint64 Value)
 	{
 		Value = ((Value << 8) & 0xFF00FF00FF00FF00ULL ) | ((Value >> 8) & 0x00FF00FF00FF00FFULL);
 		Value = ((Value << 16) & 0xFFFF0000FFFF0000ULL ) | ((Value >> 16) & 0x0000FFFF0000FFFFULL);
@@ -47,7 +47,7 @@ namespace Internal
 	#endif
 #endif
 
-FORCEINLINE uint16 BYTESWAP_ORDER16(uint16 Val)
+inline uint16 BYTESWAP_ORDER16(uint16 Val)
 {
 #if defined(UE_BYTESWAP_INTRINSIC_PRIVATE_16)
 	return UE_BYTESWAP_INTRINSIC_PRIVATE_16(Val);
@@ -61,7 +61,7 @@ FORCEINLINE int16 BYTESWAP_ORDER16(int16 Val)
 	return static_cast<int16>(BYTESWAP_ORDER16(static_cast<uint16>(Val)));
 }
 
-FORCEINLINE uint32 BYTESWAP_ORDER32(uint32 Val)
+inline uint32 BYTESWAP_ORDER32(uint32 Val)
 {
 #if defined(UE_BYTESWAP_INTRINSIC_PRIVATE_32)
 	return UE_BYTESWAP_INTRINSIC_PRIVATE_32(Val);
@@ -75,7 +75,7 @@ FORCEINLINE int32 BYTESWAP_ORDER32(int32 val)
 	return static_cast<int32>(BYTESWAP_ORDER32(static_cast<uint32>(val)));
 }
 
-FORCEINLINE uint64 BYTESWAP_ORDER64(uint64 Value)
+inline uint64 BYTESWAP_ORDER64(uint64 Value)
 {
 #if defined(UE_BYTESWAP_INTRINSIC_PRIVATE_64)
 	return UE_BYTESWAP_INTRINSIC_PRIVATE_64(Value);
@@ -89,13 +89,13 @@ FORCEINLINE int64 BYTESWAP_ORDER64(int64 Value)
 	return static_cast<int64>(BYTESWAP_ORDER64(static_cast<uint64>(Value)));
 }
 
-FORCEINLINE float BYTESWAP_ORDERF(float val)
+inline float BYTESWAP_ORDERF(float val)
 {
 	uint32 uval = BYTESWAP_ORDER32(*reinterpret_cast<const uint32*>(&val));
 	return *reinterpret_cast<const float*>(&uval);
 }
 
-FORCEINLINE double BYTESWAP_ORDERD(double val)
+inline double BYTESWAP_ORDERD(double val)
 {
 	uint64 uval = BYTESWAP_ORDER64(*reinterpret_cast<const uint64*>(&val));
 	return *reinterpret_cast<const double*>(&uval);
@@ -112,7 +112,7 @@ FORCEINLINE void BYTESWAP_ORDER_TCHARARRAY(TCHAR* str)
 
 #else
 
-FORCEINLINE void BYTESWAP_ORDER_TCHARARRAY(TCHAR* str)
+inline void BYTESWAP_ORDER_TCHARARRAY(TCHAR* str)
 {
 	static_assert(sizeof(TCHAR) == sizeof(uint16), "Assuming TCHAR is 2 bytes wide.");
 	for (TCHAR* c = str; *c; ++c)

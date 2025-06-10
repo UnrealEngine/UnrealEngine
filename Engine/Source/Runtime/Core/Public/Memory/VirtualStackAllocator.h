@@ -106,7 +106,7 @@ private:
 
 	FVirtualStackAllocator();
 
-	FORCEINLINE void Free(void* RestorePointer)
+	inline void Free(void* RestorePointer)
 	{
 		check(RestorePointer <= NextAllocationStart);
 

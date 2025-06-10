@@ -85,7 +85,7 @@ public:
 	UE_API void operator << (FObjectPtr& Value);
 
 	template <typename T>
-	FORCEINLINE void operator<<(TEnumAsByte<T>& Value)
+	inline void operator<<(TEnumAsByte<T>& Value)
 	{
 		uint8 Tmp = (uint8)Value.GetValue();
 		*this << Tmp;
@@ -108,7 +108,7 @@ public:
 	}
 
 	template <typename T>
-	FORCEINLINE void operator<<(UE::StructuredArchive::Private::TOptionalNamedAttribute<T> Item)
+	inline void operator<<(UE::StructuredArchive::Private::TOptionalNamedAttribute<T> Item)
 	{
 		if (TOptional<FStructuredArchiveSlot> Attribute = TryEnterAttribute(Item.Name, Item.Value != Item.Default))
 		{
@@ -151,7 +151,7 @@ public:
 
 	UE_API TOptional<FStructuredArchiveSlot> TryEnterField(FArchiveFieldName Name, bool bEnterForSaving);
 
-	template<typename T> FORCEINLINE FStructuredArchiveRecord& operator<<(UE::StructuredArchive::Private::TNamedValue<T> Item)
+	template<typename T> inline FStructuredArchiveRecord& operator<<(UE::StructuredArchive::Private::TNamedValue<T> Item)
 	{
 		EnterField(Item.Name) << Item.Value;
 		return *this;
@@ -173,7 +173,7 @@ class FStructuredArchiveArray final : public UE::StructuredArchive::Private::FSl
 public:
 	UE_API FStructuredArchiveSlot EnterElement();
 
-	template<typename T> FORCEINLINE FStructuredArchiveArray& operator<<(T& Item)
+	template<typename T> inline FStructuredArchiveArray& operator<<(T& Item)
 	{
 		EnterElement() << Item;
 		return *this;
@@ -194,7 +194,7 @@ class FStructuredArchiveStream final : public UE::StructuredArchive::Private::FS
 public:
 	UE_API FStructuredArchiveSlot EnterElement();
 
-	template<typename T> FORCEINLINE FStructuredArchiveStream& operator<<(T& Item)
+	template<typename T> inline FStructuredArchiveStream& operator<<(T& Item)
 	{
 		EnterElement() << Item;
 		return *this;
@@ -224,7 +224,7 @@ private:
 };
 
 template <typename T>
-FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<T>& InArray)
+inline void operator<<(FStructuredArchiveSlot Slot, TArray<T>& InArray)
 {
 	int32 NumElements = InArray.Num();
 	FStructuredArchiveArray Array = Slot.EnterArray(NumElements);
@@ -254,7 +254,7 @@ FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8
 		return FStructuredArchiveRecord(FStructuredArchiveRecord::EPrivateToken{}, StructuredArchive);
 	}
 
-	FORCEINLINE FStructuredArchiveArray FStructuredArchiveSlot::EnterArray(int32& Num)
+	inline FStructuredArchiveArray FStructuredArchiveSlot::EnterArray(int32& Num)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).EnterArray(Num);
 		return FStructuredArchiveArray(FStructuredArchiveArray::EPrivateToken{}, StructuredArchive);
@@ -265,19 +265,19 @@ FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8
 		return FStructuredArchiveStream(FStructuredArchiveStream::EPrivateToken{}, StructuredArchive);
 	}
 
-	FORCEINLINE FStructuredArchiveMap FStructuredArchiveSlot::EnterMap(int32& Num)
+	inline FStructuredArchiveMap FStructuredArchiveSlot::EnterMap(int32& Num)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).EnterMap(Num);
 		return FStructuredArchiveMap(FStructuredArchiveMap::EPrivateToken{}, StructuredArchive);
 	}
 
-	FORCEINLINE FStructuredArchiveSlot FStructuredArchiveSlot::EnterAttribute(FArchiveFieldName FieldName)
+	inline FStructuredArchiveSlot FStructuredArchiveSlot::EnterAttribute(FArchiveFieldName FieldName)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).EnterAttribute(FieldName);
 		return FStructuredArchiveSlot(FStructuredArchiveSlot::EPrivateToken{}, StructuredArchive);
 	}
 
-	FORCEINLINE TOptional<FStructuredArchiveSlot> FStructuredArchiveSlot::TryEnterAttribute(FArchiveFieldName FieldName, bool bEnterWhenWriting)
+	inline TOptional<FStructuredArchiveSlot> FStructuredArchiveSlot::TryEnterAttribute(FArchiveFieldName FieldName, bool bEnterWhenWriting)
 	{
 		if (UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).TryEnterAttribute(FieldName, bEnterWhenWriting))
 		{
@@ -438,7 +438,7 @@ FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8
 		return EnterField(Name).EnterMap(Num);
 	}
 
-	FORCEINLINE TOptional<FStructuredArchiveSlot> FStructuredArchiveRecord::TryEnterField(FArchiveFieldName Name, bool bEnterWhenWriting)
+	inline TOptional<FStructuredArchiveSlot> FStructuredArchiveRecord::TryEnterField(FArchiveFieldName Name, bool bEnterWhenWriting)
 	{
 		if (UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).TryEnterField(Name, bEnterWhenWriting))
 		{
@@ -466,7 +466,7 @@ FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8
 
 	//////////// FStructuredArchiveMap ////////////
 
-	FORCEINLINE FStructuredArchiveSlot FStructuredArchiveMap::EnterElement(FString& Name)
+	inline FStructuredArchiveSlot FStructuredArchiveMap::EnterElement(FString& Name)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).EnterMapElement(Name);
 		return FStructuredArchiveSlot(FStructuredArchiveSlot::EPrivateToken{}, StructuredArchive);

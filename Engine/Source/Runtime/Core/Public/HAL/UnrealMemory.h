@@ -47,12 +47,12 @@ struct FScopedMallocTimer
 	int32 Index;
 	uint64 Cycles;
 
-	FORCEINLINE FScopedMallocTimer(int32 InIndex)
+	inline FScopedMallocTimer(int32 InIndex)
 		: Index(InIndex)
 		, Cycles(FPlatformTime::Cycles64())
 	{
 	}
-	FORCEINLINE ~FScopedMallocTimer()
+	inline ~FScopedMallocTimer()
 	{
 		uint64 Add = uint64(FPlatformTime::Cycles64() - Cycles);
 		FPlatformAtomics::InterlockedAdd((volatile int64*)&GTotalCycles[Index], Add);
@@ -122,7 +122,7 @@ struct FMemory
 	}
 
 	template< class T > 
-	static FORCEINLINE void Memset( T& Src, uint8 ValueToSet )
+	static inline void Memset( T& Src, uint8 ValueToSet )
 	{
 		static_assert( !TIsPointer<T>::Value, "For pointers use the three parameters function");
 		Memset( &Src, ValueToSet, sizeof( T ) );
@@ -134,7 +134,7 @@ struct FMemory
 	}
 
 	/** Returns true if memory is zeroes, false otherwise. */
-	static FORCEINLINE bool MemIsZero(const void* Ptr, SIZE_T Count)
+	static inline bool MemIsZero(const void* Ptr, SIZE_T Count)
 	{
 		// first pass implementation
 		uint8* Start = (uint8*)Ptr;
@@ -151,7 +151,7 @@ struct FMemory
 	}
 
 	template< class T > 
-	static FORCEINLINE void Memzero( T& Src )
+	static inline void Memzero( T& Src )
 	{
 		static_assert( !TIsPointer<T>::Value, "For pointers use the two parameters function");
 		Memzero( &Src, sizeof( T ) );
@@ -163,7 +163,7 @@ struct FMemory
 	}
 
 	template< class T > 
-	static FORCEINLINE void Memcpy( T& Dest, const T& Src )
+	static inline void Memcpy( T& Dest, const T& Src )
 	{
 		static_assert( !TIsPointer<T>::Value, "For pointers use the three parameters function");
 		Memcpy( &Dest, &Src, sizeof( T ) );
@@ -192,14 +192,14 @@ struct FMemory
 	//
 	// C style memory allocation stubs that fall back to C runtime
 	//
-	UE_ALLOCATION_FUNCTION(1) static FORCEINLINE void* SystemMalloc(SIZE_T Size)
+	UE_ALLOCATION_FUNCTION(1) static inline void* SystemMalloc(SIZE_T Size)
 	{
 		void* Ptr = ::malloc(Size);
 		MemoryTrace_Alloc(uint64(Ptr), Size, 0, EMemoryTraceRootHeap::SystemMemory);
 		return Ptr;
 	}
 
-	static FORCEINLINE void SystemFree(void* Ptr)
+	static inline void SystemFree(void* Ptr)
 	{
 		MemoryTrace_Free(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
 		::free(Ptr);

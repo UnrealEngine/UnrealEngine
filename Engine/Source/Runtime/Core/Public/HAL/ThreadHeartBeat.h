@@ -263,7 +263,7 @@ private:
 	bool bSuspendedAllThreads;
 	bool bSuspended;
 public:
-	FORCEINLINE FSlowHeartBeatScope(bool bAllThreads = false)
+	inline FSlowHeartBeatScope(bool bAllThreads = false)
 		: bSuspendedAllThreads(bAllThreads)
 		, bSuspended(false)
 	{
@@ -273,7 +273,7 @@ public:
 			HB->SuspendHeartBeat(bSuspendedAllThreads);
 		}
 	}
-	FORCEINLINE ~FSlowHeartBeatScope()
+	inline ~FSlowHeartBeatScope()
 	{
 		if (bSuspended)
 		{
@@ -291,7 +291,7 @@ struct FFunctionHeartBeatScope
 private:
 	bool bStartedMonitor;
 public:
-	FORCEINLINE FFunctionHeartBeatScope()
+	inline FFunctionHeartBeatScope()
 		: bStartedMonitor(false)
 	{
 		if (FThreadHeartBeat* HB = FThreadHeartBeat::GetNoInit())
@@ -300,7 +300,7 @@ public:
 			HB->MonitorFunctionStart();
 		}
 	}
-	FORCEINLINE ~FFunctionHeartBeatScope()
+	inline ~FFunctionHeartBeatScope()
 	{
 		if (bStartedMonitor)
 		{

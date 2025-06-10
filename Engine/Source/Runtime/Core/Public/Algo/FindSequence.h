@@ -43,7 +43,7 @@ namespace Algo
 	* @return A pointer to the first occurrence of the "What" sequence in "Where" sequence, or nullptr if not found.
 	*/
 	template<typename RangeWhereType, typename RangeWhatType>
-	[[nodiscard]] FORCEINLINE auto FindSequence(const RangeWhereType& Where, const RangeWhatType& What)
+	[[nodiscard]] inline auto FindSequence(const RangeWhereType& Where, const RangeWhatType& What)
 		-> decltype( AlgoImpl::FindSequence( GetData(Where), GetData(Where) + GetNum(Where), GetData(What), GetData(What) + GetNum(What)) )
 	{
 		if (GetNum(What) > GetNum(Where))

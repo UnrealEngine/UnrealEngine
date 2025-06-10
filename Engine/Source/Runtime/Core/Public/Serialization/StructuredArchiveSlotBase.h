@@ -52,7 +52,7 @@ namespace UE::StructuredArchive::Private
 		int32 Depth;
 		FElementId ElementId;
 
-		FORCEINLINE explicit FSlotPosition(int32 InDepth, FElementId InElementId)
+		inline explicit FSlotPosition(int32 InDepth, FElementId InElementId)
 			: Depth(InDepth)
 			, ElementId(InElementId)
 		{
@@ -74,7 +74,7 @@ namespace UE::StructuredArchive::Private
 
 	public:
 #if WITH_TEXT_ARCHIVE_SUPPORT
-		FORCEINLINE explicit FSlotBase(EPrivateToken, FStructuredArchive& InStructuredArchive, int32 InDepth, FElementId InElementId)
+		inline explicit FSlotBase(EPrivateToken, FStructuredArchive& InStructuredArchive, int32 InDepth, FElementId InElementId)
 			: FSlotPosition(InDepth, InElementId)
 			, StructuredArchive(InStructuredArchive)
 		{

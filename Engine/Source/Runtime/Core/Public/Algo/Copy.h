@@ -15,7 +15,7 @@ namespace Algo
 	 * @param  Predicate  Condition which returns true for elements that should be copied and false for elements that should be skipped
 	 */
 	template <typename InT, typename OutT, typename PredicateT>
-	FORCEINLINE void CopyIf(const InT& Input, OutT& Output, PredicateT Predicate)
+	inline void CopyIf(const InT& Input, OutT& Output, PredicateT Predicate)
 	{
 		for (const auto& Value : Input)
 		{
@@ -33,7 +33,7 @@ namespace Algo
 	 * @param  Output  Container to hold the output
 	 */
 	template <typename InT, typename OutT>
-	FORCEINLINE void Copy(const InT& Input, OutT& Output)
+	inline void Copy(const InT& Input, OutT& Output)
 	{
 		for (const auto& Value : Input)
 		{
@@ -49,7 +49,7 @@ namespace Algo
 	 * @param  Output  Container to hold the output
 	 */
 	template <typename InT, typename OutT>
-	FORCEINLINE void Copy(const InT& Input, OutT& Output, ENoRef NoRef)
+	inline void Copy(const InT& Input, OutT& Output, ENoRef NoRef)
 	{
 		for (const auto Value : Input)
 		{

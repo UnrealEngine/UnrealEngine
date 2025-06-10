@@ -8,7 +8,7 @@
 namespace AlgoImpl
 {
 	template <typename T>
-	FORCEINLINE void Reverse(T* Array, int32 ArraySize)
+	inline void Reverse(T* Array, int32 ArraySize)
 	{
 		for (int32 i = 0, i2 = ArraySize - 1; i < ArraySize / 2 /*rounding down*/; ++i, --i2)
 		{

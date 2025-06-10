@@ -721,7 +721,7 @@ private:
 	struct FStaticData;
 
 	template <typename... PathTypes>
-	FORCEINLINE static FString CombineImpl(UE::Core::Private::TToStringType_T<std::decay_t<PathTypes>>... InPaths)
+	inline static FString CombineImpl(UE::Core::Private::TToStringType_T<std::decay_t<PathTypes>>... InPaths)
 	{
 		const FStringView Paths[] = { FStringView(InPaths)... };
 		return CombineInternal(Paths, UE_ARRAY_COUNT(Paths));

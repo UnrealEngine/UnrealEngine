@@ -43,7 +43,7 @@ public:
 
 // Disable false positive buffer overrun warning during pgoprofile linking step
 PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
-	FORCEINLINE_DEBUGGABLE void SerializeBits( void* Dest, int64 LengthBits )
+	inline void SerializeBits( void* Dest, int64 LengthBits )
 	{
 		//@TODO: FLOATPRECISION: This function/class pretends it is 64-bit aware, e.g., in the type of LengthBits and the Pos member, but it is not as appBitsCpy is only 32 bits, the inner Buffer is a 32 bit TArray, etc...
 		if ( IsError() || Pos+LengthBits > Num)
@@ -78,7 +78,7 @@ CORE_API PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
 	virtual void SerializeBitsWithOffset( void* Dest, int32 DestBit, int64 LengthBits ) override;
 
 	// OutValue < ValueMax
-	FORCEINLINE_DEBUGGABLE void SerializeInt(uint32& OutValue, uint32 ValueMax)
+	inline void SerializeInt(uint32& OutValue, uint32 ValueMax)
 	{
 		if (!IsError())
 		{
@@ -109,7 +109,7 @@ CORE_API PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
 
 	CORE_API virtual void SerializeIntPacked(uint32& Value) override;
 
-	FORCEINLINE_DEBUGGABLE uint32 ReadInt(uint32 Max)
+	inline uint32 ReadInt(uint32 Max)
 	{
 		uint32 Value = 0;
 
@@ -118,7 +118,7 @@ CORE_API PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
 		return Value;
 	}
 
-	FORCEINLINE_DEBUGGABLE uint8 ReadBit()
+	inline uint8 ReadBit()
 	{
 		uint8 Bit=0;
 		//SerializeBits( &Bit, 1 );
@@ -160,7 +160,7 @@ CORE_API PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
 		return Buffer;
 	}
 
-	FORCEINLINE_DEBUGGABLE uint8* GetDataPosChecked()
+	inline uint8* GetDataPosChecked()
 	{
 		check(Pos % 8 == 0);
 		return &Buffer[(int32)(Pos >> 3)];
@@ -190,7 +190,7 @@ CORE_API PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
 	{
 		return Pos;
 	}
-	FORCEINLINE_DEBUGGABLE void EatByteAlign()
+	inline void EatByteAlign()
 	{
 		int64 PrePos = Pos;
 
@@ -203,7 +203,7 @@ CORE_API PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
 			SetOverflowed(Pos - PrePos);
 		}
 	}
-	FORCEINLINE_DEBUGGABLE void Skip(int32 BitCount)
+	inline void Skip(int32 BitCount)
 	{
 		if (Pos + BitCount > Num)
 		{

@@ -149,7 +149,7 @@ CORE_API int32 StaticClientOnlyCheck(); // Internal, use IsRunningClientOnly()
  * An editor build can be launched with -server to set this to true, but it will be false during single process PlayInEditor mode.
  * This function should not be used for gameplay or networking purposes, check for NM_DedicatedServer instead.
  */
-FORCEINLINE bool IsRunningDedicatedServer()
+inline bool IsRunningDedicatedServer()
 {
 	if (FPlatformProperties::IsServerOnly())
 	{
@@ -174,7 +174,7 @@ FORCEINLINE bool IsRunningDedicatedServer()
  * An editor build can be launched with -game to set this to true, but it will be false during single process PlayInEditor mode.
  * This function should not be used for gameplay or networking purposes, check the NetMode instead.
  */
-FORCEINLINE bool IsRunningGame()
+inline bool IsRunningGame()
 {
 	if (FPlatformProperties::IsGameOnly())
 	{
@@ -199,7 +199,7 @@ FORCEINLINE bool IsRunningGame()
  * An editor build can be launched with -clientonly to set this to true, but it will be false during single process PlayInEditor mode.
  * This function should not be used for gameplay or networking purposes, check for NM_Client instead.
  */
-FORCEINLINE bool IsRunningClientOnly()
+inline bool IsRunningClientOnly()
 {
 	if (FPlatformProperties::IsClientOnly())
 	{

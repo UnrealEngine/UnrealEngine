@@ -244,7 +244,7 @@ public:
 	 * @param InKey The key to remove associated values for.
 	 * @return The number of values that were associated with the key.
 	 */
-	FORCEINLINE int32 Remove(KeyConstPointerType InKey)
+	inline int32 Remove(KeyConstPointerType InKey)
 	{
 		int32 RemoveIndex = FindIndex(InKey);
 
@@ -282,7 +282,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return A pointer to the value associated with the specified key, or nullptr if the key isn't contained in this map.  The pointer (only valid until the next change to any key in the map).
 	 */
-	[[nodiscard]] FORCEINLINE ValueType* Find(KeyConstPointerType Key)
+	[[nodiscard]] inline ValueType* Find(KeyConstPointerType Key)
 	{
 		int32 FoundIndex = FindIndex(Key);
 
@@ -315,14 +315,14 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or triggers an assertion if the key does not exist.
 	 */
-	[[nodiscard]] FORCEINLINE ValueType& FindChecked(KeyConstPointerType Key)
+	[[nodiscard]] inline ValueType& FindChecked(KeyConstPointerType Key)
 	{
 		ValueType* Value = Find(Key);
 		check(Value != nullptr);
 		return *Value;
 	}
 
-	[[nodiscard]] FORCEINLINE const ValueType& FindChecked(KeyConstPointerType Key) const
+	[[nodiscard]] inline const ValueType& FindChecked(KeyConstPointerType Key) const
 	{
 		const ValueType* Value = Find(Key);
 		check(Value != nullptr);
@@ -335,7 +335,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or the default value for the ValueType if the key isn't contained in this map.
 	 */
-	[[nodiscard]] FORCEINLINE ValueType FindRef(KeyConstPointerType Key) const
+	[[nodiscard]] inline ValueType FindRef(KeyConstPointerType Key) const
 	{
 		if (const ValueType* Value = Find(Key))
 		{
@@ -352,7 +352,7 @@ public:
 	 * @param DefaultValue The fallback value if the key is not found.
 	 * @return The value associated with the specified key, or DefaultValue if the key isn't contained in this map.
 	 */
-	[[nodiscard]] FORCEINLINE ValueType FindRef(KeyConstPointerType Key, ValueType DefaultValue) const
+	[[nodiscard]] inline ValueType FindRef(KeyConstPointerType Key, ValueType DefaultValue) const
 	{
 		if (const ValueType* Value = Find(Key))
 		{
@@ -384,7 +384,7 @@ public:
 	 * @param Key The key to check for.
 	 * @return true if the map contains the key.
 	 */
-	[[nodiscard]] FORCEINLINE bool Contains(KeyConstPointerType Key) const
+	[[nodiscard]] inline bool Contains(KeyConstPointerType Key) const
 	{
 		if (Find(Key))
 		{
@@ -450,7 +450,7 @@ public:
 	 * @param OutRemovedValue If found, the value that was removed (not modified if the key was not found)
 	 * @return Whether or not the key was found
 	 */
-	FORCEINLINE bool RemoveAndCopyValue(KeyInitType Key, ValueType& OutRemovedValue)
+	inline bool RemoveAndCopyValue(KeyInitType Key, ValueType& OutRemovedValue)
 	{
 		int32 FoundIndex = FindIndex(Key);
 		if (FoundIndex == INDEX_NONE)
@@ -470,7 +470,7 @@ public:
 	 * @param Key The key to search for
 	 * @return Whether or not the key was found
 	 */
-	FORCEINLINE ValueType FindAndRemoveChecked(KeyConstPointerType Key)
+	inline ValueType FindAndRemoveChecked(KeyConstPointerType Key)
 	{
 		int32 FoundIndex = FindIndex(Key);
 		check(FoundIndex != INDEX_NONE);
@@ -556,7 +556,7 @@ private:
 
 	/** Implementation of find and add */
 	template <typename ArgType>
-	[[nodiscard]] FORCEINLINE ValueType& FindOrAddImpl(ArgType&& Key)
+	[[nodiscard]] inline ValueType& FindOrAddImpl(ArgType&& Key)
 	{
 		if (ValueType* Value = Find(Key))
 		{
@@ -574,7 +574,7 @@ private:
 
 	/** Allocates raw memory for emplacing */
 	template <typename InitKeyType>
-	FORCEINLINE ElementType* AllocateMemoryForEmplace(InitKeyType&& InKey)
+	inline ElementType* AllocateMemoryForEmplace(InitKeyType&& InKey)
 	{
 		int32 InsertIndex = Algo::LowerBoundBy(Pairs, InKey, FKeyForward(), SortPredicate());
 		check(InsertIndex >= 0 && InsertIndex <= Pairs.Num());
@@ -694,7 +694,7 @@ private:
 		}
 
 	public:
-		FORCEINLINE TBaseReverseIterator& operator++()
+		inline TBaseReverseIterator& operator++()
 		{
 			checkf(Index != static_cast<SizeType>(-1), TEXT("Incrementing an invalid iterator is illegal"));
 			--Index;
@@ -816,7 +816,7 @@ public:
 		using Super = TBaseIterator<true>;
 
 	public:
-		[[nodiscard]] FORCEINLINE TConstKeyIterator(const TSortedMap& InMap, KeyInitType InKey)
+		[[nodiscard]] inline TConstKeyIterator(const TSortedMap& InMap, KeyInitType InKey)
 			: Super(InMap.Pairs.CreateConstIterator())
 		{
 			int32 NewIndex = InMap.FindIndex(InKey);
@@ -831,7 +831,7 @@ public:
 			}
 		}
 
-		FORCEINLINE TConstKeyIterator& operator++()
+		inline TConstKeyIterator& operator++()
 		{
 			Super::PairIt.SetToEnd();
 			return *this;
@@ -844,7 +844,7 @@ public:
 		using Super = TBaseIterator<false>;
 
 	public:
-		[[nodiscard]] FORCEINLINE TKeyIterator(TSortedMap& InMap, KeyInitType InKey)
+		[[nodiscard]] inline TKeyIterator(TSortedMap& InMap, KeyInitType InKey)
 			: Super(InMap.Pairs.CreateIterator())
 		{
 			int32 NewIndex = InMap.FindIndex(InKey);
@@ -859,14 +859,14 @@ public:
 			}
 		}
 
-		FORCEINLINE TKeyIterator& operator++()
+		inline TKeyIterator& operator++()
 		{
 			Super::PairIt.SetToEnd();
 			return *this;
 		}
 
 		/** Removes the current key-value pair from the map. */
-		FORCEINLINE void RemoveCurrent()
+		inline void RemoveCurrent()
 		{
 			Super::PairIt.RemoveCurrent();
 			Super::PairIt.SetToEnd();
@@ -933,7 +933,7 @@ struct TSortedMapPrivateFriend
 
 /** Serializer. */
 template <typename KeyType, typename ValueType, typename ArrayAllocator, typename SortPredicate>
-FORCEINLINE FArchive& operator<<(FArchive& Ar, TSortedMap<KeyType, ValueType, ArrayAllocator, SortPredicate>& Map)
+inline FArchive& operator<<(FArchive& Ar, TSortedMap<KeyType, ValueType, ArrayAllocator, SortPredicate>& Map)
 {
 	TSortedMapPrivateFriend::Serialize(Ar, Map);
 	return Ar;

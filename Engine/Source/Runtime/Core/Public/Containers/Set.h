@@ -235,7 +235,7 @@ public:
 
 private:
 	template <typename SetType>
-	static FORCEINLINE void Move(SetType& ToSet, SetType& FromSet)
+	static inline void Move(SetType& ToSet, SetType& FromSet)
 	{
 		ToSet.Elements = (ElementArrayType&&)FromSet.Elements;
 
@@ -353,14 +353,14 @@ public:
 	}
 
 	/** Shrinks the set's element storage to avoid slack. */
-	FORCEINLINE void Shrink()
+	inline void Shrink()
 	{
 		Elements.Shrink();
 		Relax();
 	}
 
 	/** Compacts the allocated elements into a contiguous range. */
-	FORCEINLINE void Compact()
+	inline void Compact()
 	{
 		if (Elements.Compact())
 		{
@@ -370,7 +370,7 @@ public:
 	}
 
 	/** Compacts the allocated elements into a contiguous range. Does not change the iteration order of the elements. */
-	FORCEINLINE void CompactStable()
+	inline void CompactStable()
 	{
 		if (Elements.CompactStable())
 		{
@@ -380,7 +380,7 @@ public:
 	}
 
 	/** Preallocates enough memory to contain Number elements */
-	FORCEINLINE void Reserve(int32 Number)
+	inline void Reserve(int32 Number)
 	{
 		// makes sense only when Number > Elements.Num() since TSparseArray::Reserve 
 		// does any work only if that's the case
@@ -425,7 +425,7 @@ public:
 	}
 
 	/** Tracks the container's memory use through an archive. */
-	FORCEINLINE void CountBytes(FArchive& Ar) const
+	inline void CountBytes(FArchive& Ar) const
 	{
 		Elements.CountBytes(Ar);
 		Ar.CountBytes(HashSize * sizeof(int32),HashSize * sizeof(FSetElementId));
@@ -464,7 +464,7 @@ public:
 	 * @param Id - The element id to check.
 	 * @return true if the element identifier refers to a valid element in this set.
 	 */
-	[[nodiscard]] FORCEINLINE bool IsValidId(FSetElementId Id) const
+	[[nodiscard]] inline bool IsValidId(FSetElementId Id) const
 	{
 		SizeType Index = Id.AsInteger();
 		return Index != INDEX_NONE &&
@@ -608,7 +608,7 @@ private:
 		return bIsAlreadyInSet;
 	}
 
-	FORCEINLINE void RehashOrLink(uint32 KeyHash, SetElementType& Element, SizeType ElementIndex)
+	inline void RehashOrLink(uint32 KeyHash, SetElementType& Element, SizeType ElementIndex)
 	{
 		// Check if the hash needs to be resized.
 		if (!ConditionalRehash(Elements.Num(), EAllowShrinking::No))
@@ -841,7 +841,7 @@ public:
 	 * @param Key - The key to search for.
 	 * @return A pointer to an element with the given key.  If no element in the set has the given key, this will return NULL.
 	 */
-	[[nodiscard]] FORCEINLINE ElementType* Find(KeyInitType Key)
+	[[nodiscard]] inline ElementType* Find(KeyInitType Key)
 	{
 		SizeType ElementIndex = FindIndexByHash(KeyFuncs::GetKeyHash(Key), Key);
 		if (ElementIndex != INDEX_NONE)
@@ -891,7 +891,7 @@ public:
 
 private:
 	template<typename ComparableKey>
-	FORCEINLINE int32 RemoveImpl(uint32 KeyHash, const ComparableKey& Key)
+	inline int32 RemoveImpl(uint32 KeyHash, const ComparableKey& Key)
 	{
 		int32 NumRemovedElements = 0;
 
@@ -978,7 +978,7 @@ public:
 	 * @see	Class documentation section on ByHash() functions
 	 */
 	template<typename ComparableKey>
-	[[nodiscard]] FORCEINLINE bool ContainsByHash(uint32 KeyHash, const ComparableKey& Key) const
+	[[nodiscard]] inline bool ContainsByHash(uint32 KeyHash, const ComparableKey& Key) const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Disable deprecations warnings to stop warnings being thrown by our check macro.
@@ -1352,7 +1352,7 @@ private:
 	}
 
 	/** Links an added element to the hash chain. */
-	FORCEINLINE void LinkElement(SizeType ElementIndex, const SetElementType& Element, uint32 KeyHash) const
+	inline void LinkElement(SizeType ElementIndex, const SetElementType& Element, uint32 KeyHash) const
 	{
 		// Compute the hash bucket the element goes in.
 		Element.HashIndex = KeyHash & (HashSize - 1);
@@ -1530,7 +1530,7 @@ private:
 			>;
 
 		/** Initialization constructor. */
-		[[nodiscard]] FORCEINLINE TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
+		[[nodiscard]] inline TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
 			: Set  (InSet)
 			, Key  (InKey) //-V1041
 			, Index(INDEX_NONE)
@@ -1547,7 +1547,7 @@ private:
 		}
 
 		/** Advances the iterator to the next element. */
-		FORCEINLINE TBaseKeyIterator& operator++()
+		inline TBaseKeyIterator& operator++()
 		{
 			Index = NextIndex;
 
@@ -1618,7 +1618,7 @@ public:
 		friend class TSet;
 
 	public:
-		[[nodiscard]] FORCEINLINE TIterator(TSet& InSet)
+		[[nodiscard]] inline TIterator(TSet& InSet)
 			: TBaseIterator<false>(InSet.Elements.begin())
 			, Set                 (InSet)
 		{
@@ -1667,7 +1667,7 @@ public:
 		}
 
 		/** Removes the current element from the set. */
-		FORCEINLINE void RemoveCurrent()
+		inline void RemoveCurrent()
 		{
 			this->Set.RemoveByIndex(TBaseKeyIterator<false>::Index);
 			TBaseKeyIterator<false>::Index = INDEX_NONE;

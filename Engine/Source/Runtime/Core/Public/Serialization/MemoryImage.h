@@ -764,7 +764,7 @@ public:
 		typename CharType,
 		typename = typename TEnableIf<TIsCharType<CharType>::Value>::Type // This TEnableIf is to ensure we don't instantiate this constructor for non-char types, like id* in Obj-C
 	>
-		FORCEINLINE FMemoryImageString(const CharType* Src)
+		inline FMemoryImageString(const CharType* Src)
 	{
 		if (Src && *Src)
 		{

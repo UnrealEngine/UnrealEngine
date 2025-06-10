@@ -15,7 +15,7 @@
  * @return The value aligned up to the specified alignment.
  */
 template <typename T>
-FORCEINLINE constexpr T Align(T Val, uint64 Alignment)
+inline constexpr T Align(T Val, uint64 Alignment)
 {
 	static_assert(TIsIntegral<T>::Value || TIsPointer<T>::Value, "Align expects an integer or pointer type");
 
@@ -31,7 +31,7 @@ FORCEINLINE constexpr T Align(T Val, uint64 Alignment)
  * @return The value aligned down to the specified alignment.
  */
 template <typename T>
-FORCEINLINE constexpr T AlignDown(T Val, uint64 Alignment)
+inline constexpr T AlignDown(T Val, uint64 Alignment)
 {
 	static_assert(TIsIntegral<T>::Value || TIsPointer<T>::Value, "AlignDown expects an integer or pointer type");
 
@@ -47,7 +47,7 @@ FORCEINLINE constexpr T AlignDown(T Val, uint64 Alignment)
  * @return true if the pointer is aligned to the specified alignment, false otherwise.
  */
 template <typename T>
-FORCEINLINE constexpr bool IsAligned(T Val, uint64 Alignment)
+inline constexpr bool IsAligned(T Val, uint64 Alignment)
 {
 	static_assert(TIsIntegral<T>::Value || TIsPointer<T>::Value, "IsAligned expects an integer or pointer type");
 
@@ -63,7 +63,7 @@ FORCEINLINE constexpr bool IsAligned(T Val, uint64 Alignment)
  * @return The value aligned up to the specified alignment.
  */
 template <typename T>
-FORCEINLINE constexpr T AlignArbitrary(T Val, uint64 Alignment)
+inline constexpr T AlignArbitrary(T Val, uint64 Alignment)
 {
 	static_assert(TIsIntegral<T>::Value || TIsPointer<T>::Value, "AlignArbitrary expects an integer or pointer type");
 

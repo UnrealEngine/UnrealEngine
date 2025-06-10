@@ -20,7 +20,7 @@ class FMemoryUnfreezeContent;
 class FPointerTableBase;
 class FSHA1;
 
-FORCEINLINE uint32 MurmurFinalize32(uint32 Hash)
+inline uint32 MurmurFinalize32(uint32 Hash)
 {
 	Hash ^= Hash >> 16;
 	Hash *= 0x85ebca6b;
@@ -30,7 +30,7 @@ FORCEINLINE uint32 MurmurFinalize32(uint32 Hash)
 	return Hash;
 }
 
-FORCEINLINE uint64 MurmurFinalize64(uint64 Hash)
+inline uint64 MurmurFinalize64(uint64 Hash)
 {
 	Hash ^= Hash >> 33;
 	Hash *= 0xff51afd7ed558ccdull;
@@ -40,7 +40,7 @@ FORCEINLINE uint64 MurmurFinalize64(uint64 Hash)
 	return Hash;
 }
 
-FORCEINLINE uint32 Murmur32( std::initializer_list< uint32 > InitList )
+inline uint32 Murmur32( std::initializer_list< uint32 > InitList )
 {
 	uint32 Hash = 0;
 	for( auto Element : InitList )
@@ -57,7 +57,7 @@ FORCEINLINE uint32 Murmur32( std::initializer_list< uint32 > InitList )
 	return MurmurFinalize32( Hash );
 }
 
-FORCEINLINE uint64 Murmur64( std::initializer_list< uint64 > InitList )
+inline uint64 Murmur64( std::initializer_list< uint64 > InitList )
 {
 	uint64 Hash = 0;
 	for( auto Element : InitList )
@@ -113,7 +113,7 @@ protected:
 };
 
 template< uint16 HashSize, uint16 IndexSize >
-FORCEINLINE TStaticHashTable< HashSize, IndexSize >::TStaticHashTable()
+inline TStaticHashTable< HashSize, IndexSize >::TStaticHashTable()
 {
 	static_assert( ( HashSize & (HashSize - 1) ) == 0, "Hash size must be power of 2" );
 	static_assert( IndexSize - 1 < 0xffff, "Index 0xffff is reserved" );
@@ -121,7 +121,7 @@ FORCEINLINE TStaticHashTable< HashSize, IndexSize >::TStaticHashTable()
 }
 
 template< uint16 HashSize, uint16 IndexSize >
-FORCEINLINE TStaticHashTable< HashSize, IndexSize >::TStaticHashTable(ENoInit)
+inline TStaticHashTable< HashSize, IndexSize >::TStaticHashTable(ENoInit)
 {
 	static_assert((HashSize & (HashSize - 1)) == 0, "Hash size must be power of 2");
 	static_assert(IndexSize - 1 < 0xffff, "Index 0xffff is reserved");
@@ -135,7 +135,7 @@ FORCEINLINE void TStaticHashTable< HashSize, IndexSize >::Clear()
 
 // First in hash chain
 template< uint16 HashSize, uint16 IndexSize >
-FORCEINLINE uint16 TStaticHashTable< HashSize, IndexSize >::First( uint16 Key ) const
+inline uint16 TStaticHashTable< HashSize, IndexSize >::First( uint16 Key ) const
 {
 	Key &= HashSize - 1;
 	return Hash[ Key ];
@@ -143,7 +143,7 @@ FORCEINLINE uint16 TStaticHashTable< HashSize, IndexSize >::First( uint16 Key ) 
 
 // Next in hash chain
 template< uint16 HashSize, uint16 IndexSize >
-FORCEINLINE uint16 TStaticHashTable< HashSize, IndexSize >::Next( uint16 Index ) const
+inline uint16 TStaticHashTable< HashSize, IndexSize >::Next( uint16 Index ) const
 {
 	checkSlow( Index < IndexSize );
 	return NextIndex[ Index ];
@@ -156,7 +156,7 @@ FORCEINLINE bool TStaticHashTable< HashSize, IndexSize >::IsValid( uint16 Index 
 }
 
 template< uint16 HashSize, uint16 IndexSize >
-FORCEINLINE void TStaticHashTable< HashSize, IndexSize >::Add( uint16 Key, uint16 Index )
+inline void TStaticHashTable< HashSize, IndexSize >::Add( uint16 Key, uint16 Index )
 {
 	checkSlow( Index < IndexSize );
 
@@ -255,7 +255,7 @@ protected:
 };
 
 
-FORCEINLINE FHashTable::FHashTable( uint32 InHashSize, uint32 InIndexSize )
+inline FHashTable::FHashTable( uint32 InHashSize, uint32 InIndexSize )
 	: HashSize( InHashSize )
 	, HashMask( 0 )
 	, IndexSize( InIndexSize )
@@ -276,7 +276,7 @@ FORCEINLINE FHashTable::FHashTable( uint32 InHashSize, uint32 InIndexSize )
 	}
 }
 
-FORCEINLINE FHashTable::FHashTable( const FHashTable& Other )
+inline FHashTable::FHashTable( const FHashTable& Other )
 	: HashSize( Other.HashSize )
 	, HashMask( Other.HashMask )
 	, IndexSize( Other.IndexSize )
@@ -292,7 +292,7 @@ FORCEINLINE FHashTable::FHashTable( const FHashTable& Other )
 	}
 }
 
-FORCEINLINE FHashTable::FHashTable(FHashTable&& Other )
+inline FHashTable::FHashTable(FHashTable&& Other )
 	: HashSize( Other.HashSize )
 	, HashMask( Other.HashMask )
 	, IndexSize( Other.IndexSize )
@@ -306,7 +306,7 @@ FORCEINLINE FHashTable::FHashTable(FHashTable&& Other )
 	Other.NextIndex = nullptr;
 }
 
-FORCEINLINE FHashTable& FHashTable::operator=(const FHashTable& Other)
+inline FHashTable& FHashTable::operator=(const FHashTable& Other)
 {
 	Free();
 	HashSize = Other.HashSize;
@@ -324,7 +324,7 @@ FORCEINLINE FHashTable& FHashTable::operator=(const FHashTable& Other)
 	return *this;
 }
 
-FORCEINLINE FHashTable& FHashTable::operator=(FHashTable&& Other)
+inline FHashTable& FHashTable::operator=(FHashTable&& Other)
 {
 	Free();
 
@@ -347,7 +347,7 @@ FORCEINLINE FHashTable::~FHashTable()
 	Free();
 }
 
-FORCEINLINE void FHashTable::Clear()
+inline void FHashTable::Clear()
 {
 	if( IndexSize )
 	{
@@ -355,7 +355,7 @@ FORCEINLINE void FHashTable::Clear()
 	}
 }
 
-FORCEINLINE void FHashTable::Clear( uint32 InHashSize, uint32 InIndexSize )
+inline void FHashTable::Clear( uint32 InHashSize, uint32 InIndexSize )
 {
 	Free();
 
@@ -376,7 +376,7 @@ FORCEINLINE void FHashTable::Clear( uint32 InHashSize, uint32 InIndexSize )
 	}
 }
 
-FORCEINLINE void FHashTable::Free()
+inline void FHashTable::Free()
 {
 	if( IndexSize )
 	{
@@ -392,14 +392,14 @@ FORCEINLINE void FHashTable::Free()
 } 
 
 // First in hash chain
-FORCEINLINE uint32 FHashTable::First( uint32 Key ) const
+inline uint32 FHashTable::First( uint32 Key ) const
 {
 	Key &= HashMask;
 	return Hash[ Key ];
 }
 
 // Next in hash chain
-FORCEINLINE uint32 FHashTable::Next( uint32 Index ) const
+inline uint32 FHashTable::Next( uint32 Index ) const
 {
 	checkSlow( Index < IndexSize );
 	checkSlow( NextIndex[Index] != Index ); // check for corrupt tables
@@ -411,7 +411,7 @@ FORCEINLINE bool FHashTable::IsValid( uint32 Index ) const
 	return Index != ~0u;
 }
 
-FORCEINLINE void FHashTable::Add( uint32 Key, uint32 Index )
+inline void FHashTable::Add( uint32 Key, uint32 Index )
 {
 	if( Index >= IndexSize )
 	{
@@ -426,7 +426,7 @@ FORCEINLINE void FHashTable::Add( uint32 Key, uint32 Index )
 // Safe for many threads to add concurrently.
 // Not safe to search the table while other threads are adding.
 // Will not resize. Only use for presized tables.
-FORCEINLINE void FHashTable::Add_Concurrent( uint32 Key, uint32 Index )
+inline void FHashTable::Add_Concurrent( uint32 Key, uint32 Index )
 {
 	check( Index < IndexSize );
 
@@ -539,7 +539,7 @@ public:
 };
 
 template<typename InAllocator>
-FORCEINLINE THashTable<InAllocator>::THashTable(uint32 InHashSize, uint32 InIndexSize)
+inline THashTable<InAllocator>::THashTable(uint32 InHashSize, uint32 InIndexSize)
 	: HashMask(InHashSize - 1u)
 	, IndexSize(InIndexSize)
 {
@@ -573,7 +573,7 @@ THashTable<InAllocator>& THashTable<InAllocator>::MoveAssign(THashTable&& Other)
 }
 
 template<typename InAllocator>
-FORCEINLINE void THashTable<InAllocator>::Clear()
+inline void THashTable<InAllocator>::Clear()
 {
 	if (IndexSize)
 	{
@@ -583,7 +583,7 @@ FORCEINLINE void THashTable<InAllocator>::Clear()
 
 // First in hash chain
 template<typename InAllocator>
-FORCEINLINE uint32 THashTable<InAllocator>::First(uint16 Key) const
+inline uint32 THashTable<InAllocator>::First(uint16 Key) const
 {
 	Key &= HashMask;
 	return HashAt(Key);
@@ -591,7 +591,7 @@ FORCEINLINE uint32 THashTable<InAllocator>::First(uint16 Key) const
 
 // Next in hash chain
 template<typename InAllocator>
-FORCEINLINE uint32 THashTable<InAllocator>::Next(uint32 Index) const
+inline uint32 THashTable<InAllocator>::Next(uint32 Index) const
 {
 	checkSlow(Index < IndexSize);
 	const uint32 Next = NextIndexAt(Index);
@@ -606,7 +606,7 @@ FORCEINLINE bool THashTable<InAllocator>::IsValid(uint32 Index) const
 }
 
 template<typename InAllocator>
-FORCEINLINE void THashTable<InAllocator>::Add(uint16 Key, uint32 Index)
+inline void THashTable<InAllocator>::Add(uint16 Key, uint32 Index)
 {
 	if (Index >= IndexSize)
 	{

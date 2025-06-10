@@ -81,7 +81,7 @@ class TLruCache
 
 
 		/** Add this entry before the given one. */
-		FORCEINLINE void LinkBefore(FCacheEntry* Other)
+		inline void LinkBefore(FCacheEntry* Other)
 		{
 			LessRecent = Other;
 
@@ -92,7 +92,7 @@ class TLruCache
 		}
 
 		/** Remove this entry from the list. */
-		FORCEINLINE void Unlink()
+		inline void Unlink()
 		{
 			if (LessRecent != nullptr)
 			{
@@ -276,7 +276,7 @@ public:
 	 * @see Contains, FilterByPredicate, FindByPredicate, RemoveByPredicate
 	 */
 	template<typename Predicate>
-	[[nodiscard]] FORCEINLINE bool ContainsByPredicate(Predicate Pred) const
+	[[nodiscard]] inline bool ContainsByPredicate(Predicate Pred) const
 	{
 		for (const FCacheEntry* Entry : LookupSet)
 		{
@@ -339,7 +339,7 @@ public:
 	 * @return Pointer to the value, or nullptr if not found.
 	 * @see Add, Contains, Empty, FindAndTouch, GetKeys, Remove
 	 */
-	[[nodiscard]] FORCEINLINE const ValueType* Find(const KeyType& Key) const
+	[[nodiscard]] inline const ValueType* Find(const KeyType& Key) const
 	{
 		FCacheEntry*const * EntryPtr = LookupSet.Find(Key);
 
@@ -358,7 +358,7 @@ public:
 	 * @return Pointer to the value, or nullptr if not found.
 	 * @see Add, Contains, Empty, FindAndTouch, GetKeys, Remove
 	 */
-	[[nodiscard]] FORCEINLINE ValueType* Find(const KeyType& Key)
+	[[nodiscard]] inline ValueType* Find(const KeyType& Key)
 	{
 		FCacheEntry* const* EntryPtr = LookupSet.Find(Key);
 
@@ -376,7 +376,7 @@ public:
 	 * @param Key The key of the entry to get.
 	 * @return Reference to the value, or triggers an assertion if the key does not exist.
 	 */
-	[[nodiscard]] FORCEINLINE const ValueType& FindChecked(const KeyType& Key) const
+	[[nodiscard]] inline const ValueType& FindChecked(const KeyType& Key) const
 	{
 		FCacheEntry*const * EntryPtr = LookupSet.Find(Key);
 
@@ -391,7 +391,7 @@ public:
 	 * @param Key The key of the entry to get.
 	 * @return Reference to the value, or triggers an assertion if the key does not exist.
 	 */
-	[[nodiscard]] FORCEINLINE ValueType& FindChecked(const KeyType& Key)
+	[[nodiscard]] inline ValueType& FindChecked(const KeyType& Key)
 	{
 		FCacheEntry*const * EntryPtr = LookupSet.Find(Key);
 
@@ -406,7 +406,7 @@ public:
 	 * @param Key The key of the entry to get.
 	 * @return Copy of the value, or the default value for the ValueType if the key does not exist.
 	 */
-	[[nodiscard]] FORCEINLINE ValueType FindRef(const KeyType& Key) const
+	[[nodiscard]] inline ValueType FindRef(const KeyType& Key) const
 	{
 		FCacheEntry*const * EntryPtr = LookupSet.Find(Key);
 
@@ -603,7 +603,7 @@ public:
 	 *
 	 * @return Copy of removed value.
 	 */
-	FORCEINLINE ValueType RemoveLeastRecent()
+	inline ValueType RemoveLeastRecent()
 	{
 		check(LeastRecent);
 		ValueType LeastRecentElement = MoveTemp(LeastRecent->Value);
@@ -616,7 +616,7 @@ public:
 	 *
 	 * @return Copy of least recent key.
 	 */
-	[[nodiscard]] FORCEINLINE KeyType GetLeastRecentKey() const
+	[[nodiscard]] inline KeyType GetLeastRecentKey() const
 	{
 		check(LeastRecent);
 		return LeastRecent->Key;
@@ -646,7 +646,7 @@ public:
 
 	public:
 
-		FORCEINLINE TBaseIterator& operator++()
+		inline TBaseIterator& operator++()
 		{
 			Increment();
 			return *this;
@@ -686,13 +686,13 @@ public:
 
 	public:
 
-		[[nodiscard]] FORCEINLINE KeyType& Key() const
+		[[nodiscard]] inline KeyType& Key() const
 		{
 			check(CurrentEntry != nullptr);
 			return CurrentEntry->Key;
 		}
 
-		[[nodiscard]] FORCEINLINE ValueType& Value() const
+		[[nodiscard]] inline ValueType& Value() const
 		{
 			check(CurrentEntry != nullptr);
 			return CurrentEntry->Value;
@@ -745,20 +745,20 @@ public:
 	{
 	public:
 
-		[[nodiscard]] FORCEINLINE TIterator()
+		[[nodiscard]] inline TIterator()
 			: TBaseIterator<false>()
 			, Cache(nullptr)
 		{
 		}
 
-		[[nodiscard]] FORCEINLINE TIterator(TLruCache& InCache)
+		[[nodiscard]] inline TIterator(TLruCache& InCache)
 			: TBaseIterator<false>(InCache)
 			, Cache(&InCache)
 		{
 		}
 
 		/** Removes the current element from the cache and increments the iterator. */
-		FORCEINLINE void RemoveCurrentAndIncrement()
+		inline void RemoveCurrentAndIncrement()
 		{
 			check(Cache != nullptr);
 
@@ -779,7 +779,7 @@ protected:
 	 *
 	 * @param Entry The entry to mark.
 	 */
-	FORCEINLINE void MarkAsRecent(FCacheEntry& Entry)
+	inline void MarkAsRecent(FCacheEntry& Entry)
 	{
 		check(LeastRecent != nullptr);
 		check(MostRecent != nullptr);
@@ -804,7 +804,7 @@ protected:
 	 *
 	 * @param Entry The entry to remove.
 	 */
-	FORCEINLINE void Remove(FCacheEntry* Entry)
+	inline void Remove(FCacheEntry* Entry)
 	{
 		if (Entry == nullptr)
 		{

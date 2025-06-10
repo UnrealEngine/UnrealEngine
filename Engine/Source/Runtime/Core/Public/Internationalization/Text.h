@@ -671,7 +671,7 @@ public:
 	 * @return The formatted FText
 	 */
 	template <typename... ArgTypes>
-	[[nodiscard]] static FORCEINLINE FText Format(FTextFormat Fmt, ArgTypes... Args)
+	[[nodiscard]] static inline FText Format(FTextFormat Fmt, ArgTypes... Args)
 	{
 		static_assert((TIsConstructible<FFormatArgumentValue, ArgTypes>::Value && ...), "Invalid argument type passed to FText::Format");
 		static_assert(sizeof...(Args) > 0, "FText::Format expects at least one non-format argument"); // we do this to ensure that people don't call Format for no good reason
@@ -733,7 +733,7 @@ public:
 	 * @return The joined FText
 	 */
 	template <typename... ArgTypes>
-	[[nodiscard]] static FORCEINLINE FText Join(const FText& Delimiter, ArgTypes... Args)
+	[[nodiscard]] static inline FText Join(const FText& Delimiter, ArgTypes... Args)
 	{
 		static_assert((TIsConstructible<FFormatArgumentValue, ArgTypes>::Value && ...), "Invalid argument type passed to FText::Join");
 		static_assert(sizeof...(Args) > 0, "FText::Join expects at least one non-format argument"); // we do this to ensure that people don't call Join for no good reason
@@ -1003,37 +1003,37 @@ public:
 		return Type;
 	}
 
-	FORCEINLINE int64 GetIntValue() const
+	inline int64 GetIntValue() const
 	{
 		check(Type == EFormatArgumentType::Int);
 		return IntValue;
 	}
 
-	FORCEINLINE uint64 GetUIntValue() const
+	inline uint64 GetUIntValue() const
 	{
 		check(Type == EFormatArgumentType::UInt);
 		return UIntValue;
 	}
 
-	FORCEINLINE float GetFloatValue() const
+	inline float GetFloatValue() const
 	{
 		check(Type == EFormatArgumentType::Float);
 		return FloatValue;
 	}
 
-	FORCEINLINE double GetDoubleValue() const
+	inline double GetDoubleValue() const
 	{
 		check(Type == EFormatArgumentType::Double);
 		return DoubleValue;
 	}
 
-	FORCEINLINE const FText& GetTextValue() const
+	inline const FText& GetTextValue() const
 	{
 		check(Type == EFormatArgumentType::Text);
 		return TextValue.GetValue();
 	}
 
-	FORCEINLINE ETextGender GetGenderValue() const
+	inline ETextGender GetGenderValue() const
 	{
 		check(Type == EFormatArgumentType::Gender);
 		return (ETextGender)UIntValue;
@@ -1357,7 +1357,7 @@ public:
 	 * Append the given formatted text line to the builder, indented by the running indentation of the builder.
 	 */
 	template <typename... ArgTypes>
-	FORCEINLINE void AppendLineFormat(FTextFormat Pattern, ArgTypes... Args)
+	inline void AppendLineFormat(FTextFormat Pattern, ArgTypes... Args)
 	{
 		static_assert((TIsConstructible<FFormatArgumentValue, ArgTypes>::Value && ...), "Invalid argument type passed to FTextBuilder::AppendLineFormat");
 		static_assert(sizeof...(Args) > 0, "FTextBuilder::AppendLineFormat expects at least one non-format argument"); // we do this to ensure that people don't call AppendLineFormat for no good reason

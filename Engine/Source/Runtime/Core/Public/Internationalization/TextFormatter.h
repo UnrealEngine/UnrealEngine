@@ -31,7 +31,7 @@ public:
 	CORE_API const FTokenDefinitions& GetTextFormatDefinitions() const;
 
 	/** Is the given character one that an escape token may escape? */
-	FORCEINLINE bool IsValidEscapeChar(const TCHAR InChar) const
+	inline bool IsValidEscapeChar(const TCHAR InChar) const
 	{
 		return InChar == EscapeChar
 			|| InChar == ArgStartChar
@@ -40,7 +40,7 @@ public:
 	}
 
 	/** Is the given character one that should cause a literal string token to break parsing? */
-	FORCEINLINE bool IsLiteralBreakChar(const TCHAR InChar) const
+	inline bool IsLiteralBreakChar(const TCHAR InChar) const
 	{
 		return InChar == EscapeChar
 			|| InChar == ArgStartChar;

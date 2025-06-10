@@ -56,7 +56,7 @@ namespace AlgoImpl
 	 * @param	Predicate	A binary predicate object used to specify if one element should precede another.
 	 */
 	template <typename RangeValueType, typename IndexType, typename ProjectionType, typename PredicateType>
-	FORCEINLINE void HeapSiftDown(RangeValueType* Heap, IndexType Index, const IndexType Count, const ProjectionType& InProj, const PredicateType& Predicate)
+	inline void HeapSiftDown(RangeValueType* Heap, IndexType Index, const IndexType Count, const ProjectionType& InProj, const PredicateType& Predicate)
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
@@ -106,7 +106,7 @@ namespace AlgoImpl
 	 * @return	The new index of the node that was at NodeIndex
 	 */
 	template <class RangeValueType, typename IndexType, typename ProjectionType, class PredicateType>
-	FORCEINLINE IndexType HeapSiftUp(RangeValueType* Heap, IndexType RootIndex, IndexType NodeIndex, const ProjectionType& InProj, const PredicateType& Predicate)
+	inline IndexType HeapSiftUp(RangeValueType* Heap, IndexType RootIndex, IndexType NodeIndex, const ProjectionType& InProj, const PredicateType& Predicate)
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
@@ -144,7 +144,7 @@ namespace AlgoImpl
 	 * @param	Predicate	A binary predicate object used to specify if one element should precede another.
 	 */
 	template <typename RangeValueType, typename IndexType, typename ProjectionType, typename PredicateType>
-	FORCEINLINE void HeapifyInternal(RangeValueType* First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
+	inline void HeapifyInternal(RangeValueType* First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
 	{
 		if constexpr (std::is_signed_v<IndexType>)
 		{

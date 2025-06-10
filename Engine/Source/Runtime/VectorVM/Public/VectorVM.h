@@ -274,7 +274,7 @@ struct FDataSetMeta
 
 	FDataSetMeta() = default;
 
-	VM_FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		InputRegisters = FInputRegisterView();
 		OutputRegisters = FOutputRegisterView();
@@ -288,7 +288,7 @@ struct FDataSetMeta
 		IDAcquireTag = INDEX_NONE;
 	}
 
-	VM_FORCEINLINE void Init(FInputRegisterView InInputRegisters, FOutputRegisterView InOutputRegisters, int32 InInstanceOffset, TArray<int32>* InIDTable, TArray<int32>* InFreeIDTable, int32* InNumFreeIDs, int32 *InNumSpawnedIDs, int32* InMaxUsedID, int32 InIDAcquireTag, TArray<int32>* InSpawnedIDsTable)
+	inline void Init(FInputRegisterView InInputRegisters, FOutputRegisterView InOutputRegisters, int32 InInstanceOffset, TArray<int32>* InIDTable, TArray<int32>* InFreeIDTable, int32* InNumFreeIDs, int32 *InNumSpawnedIDs, int32* InMaxUsedID, int32 InIDAcquireTag, TArray<int32>* InSpawnedIDsTable)
 	{
 		InputRegisters = InInputRegisters;
 		OutputRegisters = InOutputRegisters;
@@ -335,7 +335,7 @@ public:
 
 	VM_FORCEINLINE int32                                  GetStartInstance() const { return StartInstance; }
 	VM_FORCEINLINE int32                                  GetNumInstances() const { return NumInstances; }
-	VM_FORCEINLINE int32* GetRandCounters()
+	inline int32* GetRandCounters()
 	{
 		if (!*RandCounters)
 		{
@@ -343,11 +343,11 @@ public:
 		}
 		return *RandCounters;
 	}
-	VM_FORCEINLINE FRandomStream& GetRandStream() { return *RandStream; }
-	VM_FORCEINLINE void* GetUserPtrTable(int32 UserPtrIdx) { check(UserPtrIdx < NumUserPtrs);  return UserPtrTable[UserPtrIdx]; }
-	template<uint32 InstancesPerOp> VM_FORCEINLINE int32  GetNumLoops() const { static_assert(InstancesPerOp == 4); return NumLoops; };
+	inline FRandomStream& GetRandStream() { return *RandStream; }
+	inline void* GetUserPtrTable(int32 UserPtrIdx) { check(UserPtrIdx < NumUserPtrs);  return UserPtrTable[UserPtrIdx]; }
+	template<uint32 InstancesPerOp> inline int32  GetNumLoops() const { static_assert(InstancesPerOp == 4); return NumLoops; };
 
-	VM_FORCEINLINE float* GetNextRegister(int32* OutAdvanceOffset)
+	inline float* GetNextRegister(int32* OutAdvanceOffset)
 	{
 		check(RegReadCount < NumRegisters);
 		*OutAdvanceOffset = RegInc[RegReadCount];
@@ -439,7 +439,7 @@ namespace VectorVM
 	public:
 		FExternalFuncInputHandler() = default;
 
-		VM_FORCEINLINE FExternalFuncInputHandler(FVectorVMExternalFunctionContext& Context)
+		inline FExternalFuncInputHandler(FVectorVMExternalFunctionContext& Context)
 		{
 			Init(Context);
 		}
@@ -452,20 +452,20 @@ namespace VectorVM
 			StartPtr = InputPtr;
 		}
 
-		VM_FORCEINLINE bool IsConstant() const { return !IsRegister(); }
-		VM_FORCEINLINE bool IsRegister() const { return AdvanceOffset > 0; }
-		VM_FORCEINLINE void Reset(){ InputPtr = StartPtr; }
+		inline bool IsConstant() const { return !IsRegister(); }
+		inline bool IsRegister() const { return AdvanceOffset > 0; }
+		inline void Reset(){ InputPtr = StartPtr; }
 
-		VM_FORCEINLINE const T Get() { return *InputPtr; }
-		VM_FORCEINLINE const T* GetDest() { return InputPtr; }
-		VM_FORCEINLINE void Advance(int32 Count=1) { InputPtr += AdvanceOffset * Count; }
-		VM_FORCEINLINE const T GetAndAdvance()
+		inline const T Get() { return *InputPtr; }
+		inline const T* GetDest() { return InputPtr; }
+		inline void Advance(int32 Count=1) { InputPtr += AdvanceOffset * Count; }
+		inline const T GetAndAdvance()
 		{
 			const T* Ret = InputPtr;
 			InputPtr += AdvanceOffset;
 			return *Ret;
 		}
-		VM_FORCEINLINE const T* GetDestAndAdvance()
+		inline const T* GetDestAndAdvance()
 		{
 			const T* Ret = InputPtr;
 			InputPtr += AdvanceOffset;
@@ -488,18 +488,18 @@ namespace VectorVM
 			Register += Context.PerInstanceFnInstanceIdx * AdvanceOffset;
 		}
 
-		VM_FORCEINLINE bool IsValid() const { return AdvanceOffset > 0; }
-		VM_FORCEINLINE const T Get() { return *Register; }
-		VM_FORCEINLINE T* GetDest() { return Register; }
-		VM_FORCEINLINE void Advance() { Register += AdvanceOffset; }
-		VM_FORCEINLINE void Advance(int32 Count) { Register += AdvanceOffset * Count; }
-		VM_FORCEINLINE const T GetAndAdvance()
+		inline bool IsValid() const { return AdvanceOffset > 0; }
+		inline const T Get() { return *Register; }
+		inline T* GetDest() { return Register; }
+		inline void Advance() { Register += AdvanceOffset; }
+		inline void Advance(int32 Count) { Register += AdvanceOffset * Count; }
+		inline const T GetAndAdvance()
 		{
 			T* Ret = Register;
 			Register += AdvanceOffset;
 			return *Ret;
 		}
-		VM_FORCEINLINE T* GetDestAndAdvance()
+		inline T* GetDestAndAdvance()
 		{
 			T* Ret = Register;
 			Register += AdvanceOffset;

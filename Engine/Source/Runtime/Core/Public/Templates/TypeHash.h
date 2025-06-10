@@ -14,7 +14,7 @@ namespace UE
 {
 	namespace Private
 	{
-		FORCEINLINE uint32 MurmurFinalize32(uint32 Hash)
+		inline uint32 MurmurFinalize32(uint32 Hash)
 		{
 			Hash ^= Hash >> 16;
 			Hash *= 0x85ebca6b;
@@ -54,7 +54,7 @@ template <
 	typename... Types
 	UE_REQUIRES((std::is_convertible_v<Types, uint32> && ...))
 >
-[[nodiscard]] FORCEINLINE constexpr uint32 HashCombine(uint32 A, Types... Vals)
+[[nodiscard]] inline constexpr uint32 HashCombine(uint32 A, Types... Vals)
 {
 	if constexpr (sizeof...(Types) > 0)
 	{
@@ -79,7 +79,7 @@ template <
 	typename... Types
 	UE_REQUIRES((std::is_convertible_v<Types, uint32> && ...))
 >
-[[nodiscard]] FORCEINLINE constexpr uint32 HashCombineFast(uint32 A, Types... Vals)
+[[nodiscard]] inline constexpr uint32 HashCombineFast(uint32 A, Types... Vals)
 {
 	if constexpr (sizeof...(Types) > 0)
 	{

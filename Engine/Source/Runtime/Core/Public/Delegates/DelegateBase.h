@@ -199,7 +199,7 @@ public:
 	/**
 	 * Unbinds this delegate
 	 */
-	FORCEINLINE void Unbind()
+	inline void Unbind()
 	{
 		FWriteAccessScope WriteScope = GetWriteAccessScope();
 
@@ -241,7 +241,7 @@ public:
 	 *
 	 * @return The object associated with this delegate if there is one.
 	 */
-	FORCEINLINE class UObject* GetUObject( ) const
+	inline class UObject* GetUObject( ) const
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
@@ -254,7 +254,7 @@ public:
 	 *
 	 * @return True if the user object is still valid and it's safe to execute the function call.
 	 */
-	FORCEINLINE bool IsBound( ) const
+	inline bool IsBound( ) const
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
@@ -267,7 +267,7 @@ public:
 	 *
 	 * @return A pointer to an object referenced by the delegate.
 	 */
-	FORCEINLINE const void* GetObjectForTimerManager() const
+	inline const void* GetObjectForTimerManager() const
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
@@ -296,7 +296,7 @@ public:
 	 *
 	 * @return True if this delegate is bound to InUserObject, false otherwise.
 	 */
-	FORCEINLINE bool IsBoundToObject(FDelegateUserObjectConst InUserObject) const
+	inline bool IsBoundToObject(FDelegateUserObjectConst InUserObject) const
 	{
 		if (!InUserObject)
 		{
@@ -315,7 +315,7 @@ public:
 	 *
 	 * @return True if the delegate is compatable, false otherwise.
 	 */
-	FORCEINLINE bool IsCompactable() const
+	inline bool IsCompactable() const
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
@@ -328,7 +328,7 @@ public:
 	 *
 	 * @return The delegate instance.
 	 */
-	FORCEINLINE FDelegateHandle GetHandle() const
+	inline FDelegateHandle GetHandle() const
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
@@ -386,7 +386,7 @@ private:
 	}
 
 private:
-	FORCEINLINE void UnbindUnchecked()
+	inline void UnbindUnchecked()
 	{
 		if (IDelegateInstance* Ptr = GetDelegateInstanceProtected())
 		{

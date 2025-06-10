@@ -249,7 +249,7 @@ namespace Freeze
 	// Any attempt to cleanup/destroy frozen data must take care to safely allow DestroyObject to be called multiple times on the same frozen object
 	// Generally speaking, it's *NOT* safe to invoke the built-in destructor multiple times
 	template<typename T>
-	FORCEINLINE void DestroyObject(T* Object, const FPointerTableBase* PtrTable, bool bIsFrozen)
+	inline void DestroyObject(T* Object, const FPointerTableBase* PtrTable, bool bIsFrozen)
 	{
 		// Only call destructor for non-frozen objects
 		if (!bIsFrozen)
@@ -267,7 +267,7 @@ namespace Freeze
 	}
 
 	template<typename T>
-	FORCEINLINE uint32 IntrinsicUnfrozenCopy(const FMemoryUnfreezeContent& Context, const T& Object, void* OutDst)
+	inline uint32 IntrinsicUnfrozenCopy(const FMemoryUnfreezeContent& Context, const T& Object, void* OutDst)
 	{
 		new(OutDst) T(Object);
 		return sizeof(T);

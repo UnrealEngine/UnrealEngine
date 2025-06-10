@@ -37,7 +37,7 @@ namespace Algo
 	 * @return A pointer to the minimum element, or nullptr if the range was empty.
 	 */
 	template <typename RangeType>
-	[[nodiscard]] FORCEINLINE auto MinElement(RangeType&& Range)
+	[[nodiscard]] inline auto MinElement(RangeType&& Range)
 		-> decltype(AlgoImpl::MinElementBy(Range, FIdentityFunctor(), TLess<>()))
 	{
 		return AlgoImpl::MinElementBy(Range, FIdentityFunctor(), TLess<>());
@@ -52,7 +52,7 @@ namespace Algo
 	 * @return A pointer to the minimum element, or nullptr if the range was empty.
 	 */
 	template <typename RangeType, typename ComparatorType>
-	[[nodiscard]] FORCEINLINE auto MinElement(RangeType&& Range, ComparatorType Comp)
+	[[nodiscard]] inline auto MinElement(RangeType&& Range, ComparatorType Comp)
 		-> decltype(AlgoImpl::MinElementBy(Range, FIdentityFunctor(), MoveTemp(Comp)))
 	{
 		return AlgoImpl::MinElementBy(Range, FIdentityFunctor(), MoveTemp(Comp));
@@ -67,7 +67,7 @@ namespace Algo
 	 * @return A pointer to the minimum element, or nullptr if the range was empty.
 	 */
 	template <typename RangeType, typename ProjectionType>
-	[[nodiscard]] FORCEINLINE auto MinElementBy(RangeType&& Range, ProjectionType Proj)
+	[[nodiscard]] inline auto MinElementBy(RangeType&& Range, ProjectionType Proj)
 		-> decltype(AlgoImpl::MinElementBy(Range, MoveTemp(Proj), TLess<>()))
 	{
 		return AlgoImpl::MinElementBy(Range, MoveTemp(Proj), TLess<>());
@@ -83,7 +83,7 @@ namespace Algo
 	 * @return A pointer to the minimum element, or nullptr if the range was empty.
 	 */
 	template <typename RangeType, typename ProjectionType, typename ComparatorType>
-	[[nodiscard]] FORCEINLINE auto MinElementBy(RangeType&& Range, ProjectionType Proj, ComparatorType Comp)
+	[[nodiscard]] inline auto MinElementBy(RangeType&& Range, ProjectionType Proj, ComparatorType Comp)
 		-> decltype(AlgoImpl::MinElementBy(Range, MoveTemp(Proj), MoveTemp(Comp)))
 	{
 		return AlgoImpl::MinElementBy(Range, MoveTemp(Proj), MoveTemp(Comp));

@@ -31,7 +31,7 @@ public:
 		typename CharType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<CharType, FromType>)
 	>
-	FORCEINLINE static void Convert(To* Dest, int32 DestLen, const CharType* Source, int32 SourceLen)
+	inline static void Convert(To* Dest, int32 DestLen, const CharType* Source, int32 SourceLen)
 	{
 		To* Result = FPlatformString::Convert(Dest, DestLen, (const FromType*)Source, SourceLen);
 		check(Result);
@@ -50,7 +50,7 @@ public:
 namespace StringConv
 {
 	/** Is the provided Codepoint within the range of valid codepoints? */
-	[[nodiscard]] FORCEINLINE bool IsValidCodepoint(const uint32 Codepoint)
+	[[nodiscard]] inline bool IsValidCodepoint(const uint32 Codepoint)
 	{
 		if ((Codepoint > 0x10FFFF) ||						// No Unicode codepoints above 10FFFFh, (for now!)
 			(Codepoint == 0xFFFE) || (Codepoint == 0xFFFF)) // illegal values.
@@ -77,7 +77,7 @@ namespace StringConv
 		return ((HighSurrogate - HIGH_SURROGATE_START_CODEPOINT) << 10) + (LowSurrogate - LOW_SURROGATE_START_CODEPOINT) + 0x10000;
 	}
 
-	FORCEINLINE void DecodeSurrogate(const uint32 Codepoint, uint16& OutHighSurrogate, uint16& OutLowSurrogate)
+	inline void DecodeSurrogate(const uint32 Codepoint, uint16& OutHighSurrogate, uint16& OutLowSurrogate)
 	{
 		const uint32 TmpCodepoint = Codepoint - 0x10000;
 		OutHighSurrogate = (uint16)((TmpCodepoint >> 10) + HIGH_SURROGATE_START_CODEPOINT);
@@ -92,7 +92,7 @@ namespace StringConv
 
 	/** Inline combine any UTF-16 surrogate pairs in the given null-terminated character buffer, returning the updated length */
 	template<typename CharType>
-	FORCEINLINE int32 InlineCombineSurrogates_Buffer(CharType* StrBuffer, int32 StrLen)
+	inline int32 InlineCombineSurrogates_Buffer(CharType* StrBuffer, int32 StrLen)
 	{
 		static_assert(sizeof(CharType) == 4, "CharType must be 4-bytes!");
 
@@ -151,7 +151,7 @@ namespace StringConv
 
 	/** Inline combine any UTF-16 surrogate pairs in the given null-terminated TCHAR array */
 	template<typename AllocatorType>
-	FORCEINLINE void InlineCombineSurrogates_Array(TArray<TCHAR, AllocatorType>& StrBuffer)
+	inline void InlineCombineSurrogates_Array(TArray<TCHAR, AllocatorType>& StrBuffer)
 	{
 #if PLATFORM_TCHAR_IS_4_BYTES
 		const int32 NewStrLen = InlineCombineSurrogates_Buffer(StrBuffer.GetData(), StrBuffer.Num() - 1);
@@ -310,7 +310,7 @@ namespace UE::Core::Private
 			typename SrcBufferType
 			UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 		>
-		static FORCEINLINE int32 Convert(IntendedToType* Dest, int32 DestLen, const SrcBufferType* Source, int32 SourceLen)
+		static inline int32 Convert(IntendedToType* Dest, int32 DestLen, const SrcBufferType* Source, int32 SourceLen)
 		{
 			IntendedToType* Result = FPlatformString::Convert(Dest, DestLen, (const FromType*)Source, SourceLen);
 			if (!Result)
@@ -502,7 +502,7 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	[[nodiscard]] static FORCEINLINE int32 ConvertedLength(const SrcBufferType* Source, int32 SourceLen)
+	[[nodiscard]] static inline int32 ConvertedLength(const SrcBufferType* Source, int32 SourceLen)
 	{
 		UE::Core::Private::FCountingOutputIterator Dest;
 		const int32 DestLen = SourceLen * 2;
@@ -1133,7 +1133,7 @@ typedef TStringPointer<wchar_t, TCHAR> FWCharToTCHAR;
  * @param Str The null-terminated source string to convert.
  */
 template <typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_SIZE, typename From>
-[[nodiscard]] FORCEINLINE auto StringCast(const From* Str)
+[[nodiscard]] inline auto StringCast(const From* Str)
 {
 	if constexpr (TIsCharEncodingCompatibleWith_V<From, To>)
 	{
@@ -1167,7 +1167,7 @@ template <typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_S
  * @param Len The number of From elements in Str.
  */
 template <typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_SIZE, typename From>
-[[nodiscard]] FORCEINLINE auto StringCast(const From* Str, int32 Len)
+[[nodiscard]] inline auto StringCast(const From* Str, int32 Len)
 {
 	if constexpr (TIsCharEncodingCompatibleWith_V<From, To>)
 	{
@@ -1204,7 +1204,7 @@ template <typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_S
  * @param Len The number of From elements in Str.  Must be non-negative.
  */
 template <typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_SIZE, typename From>
-[[nodiscard]] FORCEINLINE auto StrCast(const From* Str, int32 Len)
+[[nodiscard]] inline auto StrCast(const From* Str, int32 Len)
 {
 	if constexpr (TIsCharEncodingCompatibleWith_V<From, To>)
 	{
@@ -1224,7 +1224,7 @@ template <typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_S
  * @return The converted character.
  */
 template <typename To, typename From>
-[[nodiscard]] FORCEINLINE To CharCast(From Ch)
+[[nodiscard]] inline To CharCast(From Ch)
 {
 	To Result;
 	FPlatformString::Convert(&Result, 1, &Ch, 1);
@@ -1240,7 +1240,7 @@ class TStringPassthru : private TInlineAllocator<DefaultConversionSize>::templat
 	typedef typename TInlineAllocator<DefaultConversionSize>::template ForElementType<FromType> AllocatorType;
 
 public:
-	[[nodiscard]] FORCEINLINE TStringPassthru(ToType* InDest, int32 InDestLen, int32 InSrcLen)
+	[[nodiscard]] inline TStringPassthru(ToType* InDest, int32 InDestLen, int32 InSrcLen)
 		: Dest   (InDest)
 		, DestLen(InDestLen)
 		, SrcLen (InSrcLen)
@@ -1253,7 +1253,7 @@ public:
 		AllocatorType::MoveToEmpty(Other);
 	}
 
-	FORCEINLINE void Apply() const
+	inline void Apply() const
 	{
 		const FromType* Source = (const FromType*)AllocatorType::GetAllocation();
 		check(FPlatformString::ConvertedLength<ToType>(Source, SrcLen) <= DestLen);
@@ -1333,7 +1333,7 @@ private:
  * }
  */
 template <typename From, typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_SIZE>
-[[nodiscard]] FORCEINLINE auto StringMemoryPassthru(To* Buffer, int32 BufferSize, int32 SourceLength)
+[[nodiscard]] inline auto StringMemoryPassthru(To* Buffer, int32 BufferSize, int32 SourceLength)
 {
 	if constexpr (TIsCharEncodingCompatibleWith_V<From, To>)
 	{
@@ -1347,7 +1347,7 @@ template <typename From, typename To, int32 DefaultConversionSize = DEFAULT_STRI
 }
 
 template <typename ToType, typename FromType>
-[[nodiscard]] FORCEINLINE TArray<ToType> StringToArray(const FromType* Src, int32 SrcLen)
+[[nodiscard]] inline TArray<ToType> StringToArray(const FromType* Src, int32 SrcLen)
 {
 	int32 DestLen = FPlatformString::ConvertedLength<ToType>(Src, SrcLen);
 

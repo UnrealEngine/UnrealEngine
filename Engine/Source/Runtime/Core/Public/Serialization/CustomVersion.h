@@ -59,7 +59,7 @@ struct FCustomVersion
 	}
 
 	/** Helper constructor. */
-	FORCEINLINE FCustomVersion(FGuid InKey, int32 InVersion, FName InFriendlyName, CustomVersionValidatorFunc InValidatorFunc = nullptr)
+	inline FCustomVersion(FGuid InKey, int32 InVersion, FName InFriendlyName, CustomVersionValidatorFunc InValidatorFunc = nullptr)
 	: Key           (InKey)
 	, Version       (InVersion)
 	, ReferenceCount(1)

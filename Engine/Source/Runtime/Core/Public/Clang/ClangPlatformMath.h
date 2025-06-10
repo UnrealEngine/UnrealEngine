@@ -49,7 +49,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 *
 	 * @return the number of zeros before the first "on" bit
 	 */
-	static FORCEINLINE constexpr uint64 CountLeadingZeros64(uint64 Value)
+	static inline constexpr uint64 CountLeadingZeros64(uint64 Value)
 	{
 		if (Value == 0)
 		{
@@ -66,7 +66,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 *
 	 * @return the number of zeros after the last "on" bit
 	 */
-	static FORCEINLINE constexpr uint32 CountTrailingZeros(uint32 Value)
+	static inline constexpr uint32 CountTrailingZeros(uint32 Value)
 	{
 		if (Value == 0)
 		{
@@ -88,7 +88,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 *
 	 * @return the number of zeros after the last "on" bit
 	 */
-	static FORCEINLINE constexpr uint64 CountTrailingZeros64(uint64 Value)
+	static inline constexpr uint64 CountTrailingZeros64(uint64 Value)
 	{
 		if (Value == 0)
 		{

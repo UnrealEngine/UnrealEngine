@@ -1187,7 +1187,7 @@ struct IConsoleManager
 	virtual void RegisterThreadPropagation(uint32 ThreadId = 0, IConsoleThreadPropagation* InCallback = 0) = 0;
 
 	/** Returns the singleton for the console manager **/
-	FORCEINLINE static IConsoleManager& Get()
+	inline static IConsoleManager& Get()
 	{
 		if (!Singleton)
 		{
@@ -1349,13 +1349,13 @@ public:
 	static CORE_API TArray<const FAutoConsoleObject*>& AccessDesktopShaderChangeCvars();
 
 	/** returns the contained console object as an IConsoleVariable **/
-	FORCEINLINE IConsoleVariable* AsVariable()
+	inline IConsoleVariable* AsVariable()
 	{
 		checkSlow(Target->AsVariable());
 		return static_cast<IConsoleVariable*>(Target);
 	}
 	/** returns the contained console object as an IConsoleVariable **/
-	FORCEINLINE const IConsoleVariable* AsVariable() const
+	inline const IConsoleVariable* AsVariable() const
 	{
 		checkSlow(Target->AsVariable());
 		return static_cast<const IConsoleVariable*>(Target);

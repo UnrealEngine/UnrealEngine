@@ -32,7 +32,7 @@ namespace UE::Core::CompactHashTable::Private
 {
 	// Remove an element from the list and patch up any next index references, after this the spot is empty and needs to be filled
 	template<typename IndexType>
-	FORCEINLINE void RemoveInternal(const uint32 Index, const uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
+	inline void RemoveInternal(const uint32 Index, const uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
 	{
 		const uint32 HashIndex = Key & (HashCount - 1);
 
@@ -72,7 +72,7 @@ namespace UE::Core::CompactHashTable
 	}
 
 	/* Calculate the size of the hash table from the number of elements in the set */
-	[[nodiscard]] FORCEINLINE constexpr size_t GetHashCount(uint32 NumElements)
+	[[nodiscard]] inline constexpr size_t GetHashCount(uint32 NumElements)
 	{
 		if (!NumElements)
 		{
@@ -89,7 +89,7 @@ namespace UE::Core::CompactHashTable
 
 	/* Return the first index of a key from the hash table portion */
 	template<typename IndexType>
-	[[nodiscard]] FORCEINLINE uint32 GetFirst(uint32 Key, const IndexType* HashData, const uint32 HashCount)
+	[[nodiscard]] inline uint32 GetFirst(uint32 Key, const IndexType* HashData, const uint32 HashCount)
 	{
 		const uint32 HashIndex = Key & (HashCount - 1);
 		const IndexType FirstIndex = HashData[HashIndex];
@@ -101,7 +101,7 @@ namespace UE::Core::CompactHashTable
 
 	/* Return the first index of a key from the hash table portion */
 	template<typename IndexType>
-	[[nodiscard]] FORCEINLINE uint32 GetFirstByIndex(uint32 HashIndex, const IndexType* HashData, const uint32 HashCount)
+	[[nodiscard]] inline uint32 GetFirstByIndex(uint32 HashIndex, const IndexType* HashData, const uint32 HashCount)
 	{
 		checkSlow(HashIndex <= HashCount);
 		const IndexType FirstIndex = HashData[HashIndex];
@@ -113,7 +113,7 @@ namespace UE::Core::CompactHashTable
 
 	/* Given an existing index, return the next index in case there was a collision in the has table */
 	template<typename IndexType>
-	[[nodiscard]] FORCEINLINE uint32 GetNext(uint32 Index, const IndexType* NextIndexData, const uint32 NextIndexCount)
+	[[nodiscard]] inline uint32 GetNext(uint32 Index, const IndexType* NextIndexData, const uint32 NextIndexCount)
 	{
 		checkSlow(Index < NextIndexCount);
 		const IndexType NextIndex = NextIndexData[Index];
@@ -125,7 +125,7 @@ namespace UE::Core::CompactHashTable
 
 	/* Do a full search for an existing element in the table given a function to compare if a found element is what you're looking for */
 	template<typename IndexType, typename PredicateType>
-	[[nodiscard]] FORCEINLINE uint32 Find(uint32 Key, const IndexType* HashData, const uint32 HashCount, const IndexType* NextIndexData, const uint32 NextIndexCount, const PredicateType& Predicate)
+	[[nodiscard]] inline uint32 Find(uint32 Key, const IndexType* HashData, const uint32 HashCount, const IndexType* NextIndexData, const uint32 NextIndexCount, const PredicateType& Predicate)
 	{
 		for (IndexType ElementIndex = HashData[Key & (HashCount - 1)]; ElementIndex != (IndexType)INDEX_NONE; ElementIndex = NextIndexData[ElementIndex])
 		{
@@ -141,7 +141,7 @@ namespace UE::Core::CompactHashTable
 	
 	/* Insert new element into the hash table */
 	template<typename IndexType>
-	FORCEINLINE void Add(uint32 Index, uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
+	inline void Add(uint32 Index, uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
 	{
 		checkSlow(Index < NextIndexCount);
 
@@ -154,7 +154,7 @@ namespace UE::Core::CompactHashTable
 	 If the item to remove is the last element then the last element's key will be ignored (you can skip calculating it if it's expensive)
 	*/
 	template<typename IndexType>
-	FORCEINLINE void Remove(const uint32 Index, const uint32 Key, const uint32 LastIndex, uint32 OptLastKey, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
+	inline void Remove(const uint32 Index, const uint32 Key, const uint32 LastIndex, uint32 OptLastKey, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
 	{
 		checkSlow(LastIndex < NextIndexCount && Index <= LastIndex);
 
@@ -175,7 +175,7 @@ namespace UE::Core::CompactHashTable
 	 This is a very expensive operation so it should only be used if absolutely necessary (i.e. generally only for user facing data)
 	*/
 	template<typename IndexType>
-	FORCEINLINE void RemoveStable(const uint32 Index, const uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
+	inline void RemoveStable(const uint32 Index, const uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
 	{
 		checkSlow(Index < NextIndexCount);
 
@@ -249,20 +249,20 @@ public:
 		return UE::Core::CompactHashTable::GetFirstByIndex(HashIndex, HashData, HashCount);
 	}
 
-	[[nodiscard]] FORCEINLINE uint32 GetNext(uint32 Index, uint32 CurrentCount) const
+	[[nodiscard]] inline uint32 GetNext(uint32 Index, uint32 CurrentCount) const
 	{
 		checkSlow(CurrentCount <= ElementCount);
 		return UE::Core::CompactHashTable::GetNext(Index, NextIndexData, CurrentCount);
 	}
 
 	template<typename PredicateType>
-	[[nodiscard]] FORCEINLINE uint32 Find(uint32 Key, uint32 CurrentCount, const PredicateType& Predicate) const
+	[[nodiscard]] inline uint32 Find(uint32 Key, uint32 CurrentCount, const PredicateType& Predicate) const
 	{
 		checkSlow(CurrentCount <= ElementCount);
 		return UE::Core::CompactHashTable::Find(Key, HashData, HashCount, NextIndexData, CurrentCount, Predicate);
 	}
 	
-	FORCEINLINE void Add(uint32 CurrentCount, uint32 Key)
+	inline void Add(uint32 CurrentCount, uint32 Key)
 	{
 		checkSlow(CurrentCount < ElementCount);
 		UE::Core::CompactHashTable::Add(CurrentCount, Key, HashData, HashCount, NextIndexData, CurrentCount + 1);
@@ -284,7 +284,7 @@ class FConstCompactHashTableView
 public:
 	explicit FConstCompactHashTableView() = default;
 
-	FORCEINLINE explicit FConstCompactHashTableView(const uint8* Memory, uint32 InNextIndexCount, uint32 InHashCount, size_t MemorySize)
+	inline explicit FConstCompactHashTableView(const uint8* Memory, uint32 InNextIndexCount, uint32 InHashCount, size_t MemorySize)
 	: NextIndexData(Memory)
 	, HashData(Memory + (size_t(InNextIndexCount) << UE::Core::CompactHashTable::GetTypeShift(InNextIndexCount)))
 	, NextIndexCount(InNextIndexCount)
@@ -301,7 +301,7 @@ public:
 	}
 
 	// Functions used to search
-	[[nodiscard]] FORCEINLINE uint32 GetFirst(uint32 Key) const
+	[[nodiscard]] inline uint32 GetFirst(uint32 Key) const
 	{
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetFirst(Key, (const Type *)HashData, HashCount)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
@@ -310,7 +310,7 @@ public:
 	}
 
 	// Advanced used for manual inspection of the hash data
-	[[nodiscard]] FORCEINLINE uint32 GetFirstByIndex(uint32 HashIndex) const
+	[[nodiscard]] inline uint32 GetFirstByIndex(uint32 HashIndex) const
 	{
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::GetFirstByIndex(HashIndex, (const Type *)HashData, HashCount)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
@@ -318,7 +318,7 @@ public:
 		return INDEX_NONE;
 	}
 
-	[[nodiscard]] FORCEINLINE uint32 GetNext(uint32 Index, uint32 CurrentCount) const
+	[[nodiscard]] inline uint32 GetNext(uint32 Index, uint32 CurrentCount) const
 	{
 		checkSlow(CurrentCount <= NextIndexCount);
 	
@@ -329,7 +329,7 @@ public:
 	}
 
 	template<typename PredicateType>
-	[[nodiscard]] FORCEINLINE uint32 Find(uint32 Key, uint32 CurrentCount, const PredicateType& Predicate) const
+	[[nodiscard]] inline uint32 Find(uint32 Key, uint32 CurrentCount, const PredicateType& Predicate) const
 	{
 		checkSlow(CurrentCount <= NextIndexCount);
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::Find(Key, (const Type *)HashData, HashCount, (const Type *)NextIndexData, CurrentCount, Predicate)
@@ -354,7 +354,7 @@ public:
 	{
 	}
 
-	FORCEINLINE void Reset() const
+	inline void Reset() const
 	{
 		const uint32 TypeShift = UE::Core::CompactHashTable::GetTypeShift(NextIndexCount);
 
@@ -362,7 +362,7 @@ public:
 		FMemory::Memset(const_cast<uint8*>(HashData), 0xff, size_t(HashCount) << TypeShift);
 	}
 	
-	FORCEINLINE void Add(uint32 Index, uint32 Key) const
+	inline void Add(uint32 Index, uint32 Key) const
 	{
 		checkSlow(Index < NextIndexCount);
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) UE::Core::CompactHashTable::Add(Index, Key, (Type*)(HashData), HashCount, (Type*)(NextIndexData), NextIndexCount)

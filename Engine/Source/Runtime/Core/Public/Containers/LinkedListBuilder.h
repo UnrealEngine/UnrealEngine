@@ -40,7 +40,7 @@ public:
 	UE_NONCOPYABLE(TLinkedListBuilder);
 
 private:
-	FORCEINLINE void WriteEndPtr(InElementType* NewValue)
+	inline void WriteEndPtr(InElementType* NewValue)
 	{
 		// Do not overwrite the same value to avoid dirtying the cache and
 		// also prevent TSAN from thinking we are messing around with existing data.
@@ -72,20 +72,20 @@ public:
 	}
 
 	// Append element, don't touch next link
-	FORCEINLINE void AppendNoTerminate(ElementType& Element)
+	inline void AppendNoTerminate(ElementType& Element)
 	{
 		WriteEndPtr(&Element);
 		EndPtr = LinkAccessor::GetNextPtr(Element);
 	}
 
 	// Append element and mark it as last
-	FORCEINLINE void AppendTerminated(ElementType& Element)
+	inline void AppendTerminated(ElementType& Element)
 	{
 		AppendNoTerminate(Element);
 		NullTerminate();
 	}
 
-	FORCEINLINE void Remove(ElementType& Element)
+	inline void Remove(ElementType& Element)
 	{
 		ElementType** PrevIt = StartPtr;
 		for (ElementType* It = *StartPtr; It; It = GetNext(*It))
@@ -108,7 +108,7 @@ public:
 		WriteEndPtr(nullptr);
 	}
 
-	FORCEINLINE void MoveToEnd()
+	inline void MoveToEnd()
 	{
 		for (ElementType* It = *StartPtr; It; It = GetNext(*It))
 		{
@@ -116,7 +116,7 @@ public:
 		}
 	}
 
-	FORCEINLINE bool MoveToNext()
+	inline bool MoveToNext()
 	{
 		if (*EndPtr)
 		{

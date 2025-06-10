@@ -27,7 +27,7 @@ namespace UE::Stats
 			StatString = GHitchDetected ? nullptr : InStat;
 		}
 
-		FORCEINLINE ~FHitchTrackingStatScope()
+		inline ~FHitchTrackingStatScope()
 		{
 			if (GHitchDetected && StatString)
 			{

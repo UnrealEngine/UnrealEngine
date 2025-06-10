@@ -117,14 +117,14 @@ public:
 	FStringOutputDeviceCountLines(const FStringOutputDeviceCountLines&) = default;
 	FStringOutputDeviceCountLines& operator=(const FStringOutputDeviceCountLines&) = default;
 
-	FORCEINLINE FStringOutputDeviceCountLines(FStringOutputDeviceCountLines&& Other)
+	inline FStringOutputDeviceCountLines(FStringOutputDeviceCountLines&& Other)
 		: Super    ((Super&&)Other)
 		, LineCount(Other.LineCount)
 	{
 		Other.LineCount = 0;
 	}
 
-	FORCEINLINE FStringOutputDeviceCountLines& operator=(FStringOutputDeviceCountLines&& Other)
+	inline FStringOutputDeviceCountLines& operator=(FStringOutputDeviceCountLines&& Other)
 	{
 		if (this != &Other)
 		{

@@ -527,7 +527,7 @@ void RadixSort32( ValueType* RESTRICT Dst, ValueType* RESTRICT Src, CountType Nu
 // http://codercorner.com/RadixSortRevisited.htm
 struct FRadixSortKeyFloat
 {
-	FORCEINLINE uint32 operator()( float Value ) const
+	inline uint32 operator()( float Value ) const
 	{
 		union { float f; uint32 i; } v;
 		v.f = Value;

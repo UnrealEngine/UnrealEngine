@@ -212,7 +212,7 @@ protected:
 			AddressSpaceBase = AddressBase;
 		}
 
-		FORCEINLINE void GetHashBucketAndPoolIndices(const void* InPtr, uint32& OutBucketIndex, UPTRINT& OutBucketCollision, uint32& OutPoolIndex) const
+		inline void GetHashBucketAndPoolIndices(const void* InPtr, uint32& OutBucketIndex, UPTRINT& OutBucketCollision, uint32& OutPoolIndex) const
 		{
 			check((UPTRINT)InPtr >= AddressSpaceBase);
 			const UPTRINT Ptr = (UPTRINT)InPtr - AddressSpaceBase;
@@ -251,13 +251,13 @@ private:
 			Reset();
 		}
 
-		FORCEINLINE void Reset()
+		inline void Reset()
 		{
 			Head = nullptr;
 			Count = 0;
 		}
 
-		FORCEINLINE void PushHead(FBundleNode* Node)
+		inline void PushHead(FBundleNode* Node)
 		{
 			Node->NextNodeInCurrentBundle = Head;
 			Node->NextBundle = nullptr;
@@ -265,7 +265,7 @@ private:
 			Count++;
 		}
 
-		FORCEINLINE FBundleNode* PopHead()
+		inline FBundleNode* PopHead()
 		{
 			FBundleNode* Result = Head;
 
@@ -282,7 +282,7 @@ protected:
 	struct FFreeBlockList
 	{
 		// return true if we actually pushed it
-		FORCEINLINE bool PushToFront(void* InPtr, uint32 InPoolIndex, uint32 InBinSize)
+		inline bool PushToFront(void* InPtr, uint32 InPoolIndex, uint32 InBinSize)
 		{
 			checkSlow(InPtr);
 
@@ -304,7 +304,7 @@ protected:
 			return !((!!FullBundle.Head) & ((PartialBundle.Count >= (uint32)GMallocBinnedBundleCount) | (PartialBundle.Count * InBinSize >= (uint32)GMallocBinnedBundleSize)));
 		}
 
-		FORCEINLINE void* PopFromFront(uint32 InPoolIndex)
+		inline void* PopFromFront(uint32 InPoolIndex)
 		{
 			if ((!PartialBundle.Head) & (!!FullBundle.Head))
 			{
@@ -466,7 +466,7 @@ public:
 protected:
 	struct FPerThreadFreeBlockLists
 	{
-		FORCEINLINE static FPerThreadFreeBlockLists* Get() TSAN_SAFE
+		inline static FPerThreadFreeBlockLists* Get() TSAN_SAFE
 		{
 			FPerThreadFreeBlockLists* ThreadSingleton = FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot) ? (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot) : nullptr;
 			// If the current thread doesn't have the Lock, we can't return the TLS cache for being used on the current thread as we risk racing with another thread doing trimming.
@@ -798,7 +798,7 @@ protected:
 		FPerThreadFreeBlockLists::UnlockTLS();
 	}
 
-	FORCEINLINE SIZE_T QuantizeSizeCommon(SIZE_T Count, uint32 Alignment, const AllocType& Alloc) const
+	inline SIZE_T QuantizeSizeCommon(SIZE_T Count, uint32 Alignment, const AllocType& Alloc) const
 	{
 		static_assert(DEFAULT_ALIGNMENT <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "DEFAULT_ALIGNMENT is assumed to be zero"); // used below
 		checkSlow(FMath::IsPowerOfTwo(Alignment));
@@ -834,7 +834,7 @@ protected:
 		return SizeOut;
 	}
 
-	FORCEINLINE uint32 BoundSizeToPoolIndex(SIZE_T Size, const uint8(&MemSizeToPoolIndex)[1 + (MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)]) const
+	inline uint32 BoundSizeToPoolIndex(SIZE_T Size, const uint8(&MemSizeToPoolIndex)[1 + (MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)]) const
 	{
 		const auto Index = ((Size + UE_MBC_MIN_SMALL_POOL_ALIGNMENT - 1) >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT);
 		checkSlow(Index >= 0 && Index <= (MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)); // and it should be in the table

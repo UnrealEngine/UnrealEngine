@@ -35,7 +35,7 @@ public:
 	/**
 	 * Operator to set the bool value with thread safety
 	 */
-	FORCEINLINE bool operator=(bool bNewValue)
+	inline bool operator=(bool bNewValue)
 	{
 		Set(bNewValue ? 1 : 0);
 		return bNewValue;

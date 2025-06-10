@@ -24,7 +24,7 @@ public:
 	{
 		 return (Data & Mask) != 0;
 	}
-	FORCEINLINE void operator=(const bool NewValue)
+	inline void operator=(const bool NewValue)
 	{
 		if(NewValue)
 		{
@@ -97,7 +97,7 @@ public:
 	/**
 	 * Constructor to initialize to a single bit
 	 */
-	[[nodiscard]] FORCEINLINE TStaticBitArray(bool, uint32 InBitIndex)
+	[[nodiscard]] inline TStaticBitArray(bool, uint32 InBitIndex)
 	{
 		/***********************************************************************
 
@@ -148,7 +148,7 @@ public:
 		}
 	}
 
-	[[nodiscard]] FORCEINLINE bool HasAnyBitsSet() const
+	[[nodiscard]] inline bool HasAnyBitsSet() const
 	{
 		WordType And = 0;
 		for(int32 Index = 0; Index < NumWords; ++Index)
@@ -170,7 +170,7 @@ public:
 	{
 		return NumBits;
 	}
-	[[nodiscard]] FORCEINLINE TStaticBitReference<WordType> operator[](int32 Index)
+	[[nodiscard]] inline TStaticBitReference<WordType> operator[](int32 Index)
 	{
 		check(Index>=0 && Index<NumBits);
 		return TStaticBitReference<WordType>(
@@ -178,7 +178,7 @@ public:
 			(WordType)1 << (Index & (NumBitsPerWord - 1))
 			);
 	}
-	[[nodiscard]] FORCEINLINE const TConstStaticBitReference<WordType> operator[](int32 Index) const
+	[[nodiscard]] inline const TConstStaticBitReference<WordType> operator[](int32 Index) const
 	{
 		check(Index>=0 && Index<NumBits);
 		return TConstStaticBitReference<WordType>(
@@ -188,7 +188,7 @@ public:
 	}
 
 	// Modifiers.
-	FORCEINLINE TStaticBitArray& operator|=(const TStaticBitArray& Other)
+	inline TStaticBitArray& operator|=(const TStaticBitArray& Other)
 	{
 		for(int32 Index = 0; Index < NumWords; ++Index)
 		{
@@ -196,7 +196,7 @@ public:
 		}
 		return *this;
 	}
-	FORCEINLINE TStaticBitArray& operator&=(const TStaticBitArray& Other)
+	inline TStaticBitArray& operator&=(const TStaticBitArray& Other)
 	{
 		for(int32 Index = 0; Index < NumWords; ++Index)
 		{
@@ -204,7 +204,7 @@ public:
 		}
 		return *this;
 	}
-	FORCEINLINE TStaticBitArray& operator^=(const TStaticBitArray& Other )
+	inline TStaticBitArray& operator^=(const TStaticBitArray& Other )
 	{
 		for(int32 Index = 0; Index < NumWords; ++Index)
 		{
@@ -212,7 +212,7 @@ public:
 		}
 		return *this;
 	}
-	[[nodiscard]] friend FORCEINLINE TStaticBitArray<NumBits> operator~(const TStaticBitArray<NumBits>& A)
+	[[nodiscard]] friend inline TStaticBitArray<NumBits> operator~(const TStaticBitArray<NumBits>& A)
 	{
 		TStaticBitArray Result;
 		for(int32 Index = 0; Index < NumWords; ++Index)
@@ -222,7 +222,7 @@ public:
 		Result.Trim_();
 		return Result;
 	}
-	[[nodiscard]] friend FORCEINLINE TStaticBitArray<NumBits> operator|(const TStaticBitArray<NumBits>& A, const TStaticBitArray<NumBits>& B)
+	[[nodiscard]] friend inline TStaticBitArray<NumBits> operator|(const TStaticBitArray<NumBits>& A, const TStaticBitArray<NumBits>& B)
 	{
 		// is not calling |= because doing it in here has less LoadHitStores and is therefore faster.
 		TStaticBitArray Results(0);
@@ -237,7 +237,7 @@ public:
 
 		return Results;
 	}
-	[[nodiscard]] friend FORCEINLINE TStaticBitArray<NumBits> operator&(const TStaticBitArray<NumBits>& A, const TStaticBitArray<NumBits>& B)
+	[[nodiscard]] friend inline TStaticBitArray<NumBits> operator&(const TStaticBitArray<NumBits>& A, const TStaticBitArray<NumBits>& B)
 	{
 		// is not calling &= because doing it in here has less LoadHitStores and is therefore faster.
 		TStaticBitArray Results(0);
@@ -252,13 +252,13 @@ public:
 
 		return Results;
 	}
-	[[nodiscard]] friend FORCEINLINE TStaticBitArray<NumBits> operator^(const TStaticBitArray<NumBits>& A, const TStaticBitArray<NumBits>& B)
+	[[nodiscard]] friend inline TStaticBitArray<NumBits> operator^(const TStaticBitArray<NumBits>& A, const TStaticBitArray<NumBits>& B)
 	{
 		TStaticBitArray Results(A);
 		Results ^= B;
 		return Results;
 	}
-	[[nodiscard]] FORCEINLINE bool operator==(const TStaticBitArray<NumBits>& B) const
+	[[nodiscard]] inline bool operator==(const TStaticBitArray<NumBits>& B) const
 	{
 		for(int32 Index = 0; Index < NumWords; ++Index)
 		{
@@ -404,7 +404,7 @@ private:
 	/**
 	 * Resets the bit array to a 0 value
 	 */
-	FORCEINLINE void Clear_()
+	inline void Clear_()
 	{
 		for(int32 Index = 0; Index < NumWords; ++Index)
 		{

@@ -174,7 +174,7 @@ namespace TextFilterUtils
 			Init(Name.GetDisplayNameEntry(), Name.GetNumber());
 		}
 
-		FORCEINLINE void Init(const FNameEntry* const NameEntry, int32 NumberInternal)
+		inline void Init(const FNameEntry* const NameEntry, int32 NumberInternal)
 		{
 			if (NameEntry == nullptr)
 			{
@@ -212,13 +212,13 @@ namespace TextFilterUtils
 			return bIsWide;
 		}
 
-		FORCEINLINE ANSICHAR* GetAnsiNamePtr()
+		inline ANSICHAR* GetAnsiNamePtr()
 		{
 			checkSlow(!IsWide());
 			return AnsiName;
 		}
 
-		FORCEINLINE WIDECHAR* GetWideNamePtr()
+		inline WIDECHAR* GetWideNamePtr()
 		{
 			checkSlow(IsWide());
 			return WideName;

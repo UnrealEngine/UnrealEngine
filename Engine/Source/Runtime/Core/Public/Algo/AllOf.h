@@ -16,7 +16,7 @@ namespace Algo
 	 * @return  true if all the elements are truthy, false otherwise.
 	 */
 	template <typename RangeType>
-	[[nodiscard]] FORCEINLINE bool AllOf(const RangeType& Range)
+	[[nodiscard]] inline bool AllOf(const RangeType& Range)
 	{
 		for (const auto& Element : Range)
 		{
@@ -38,7 +38,7 @@ namespace Algo
 	 * @return  true if all the projections are truthy, false otherwise.
 	 */
 	template <typename RangeType, typename ProjectionType>
-	[[nodiscard]] FORCEINLINE bool AllOf(const RangeType& Range, ProjectionType Projection)
+	[[nodiscard]] inline bool AllOf(const RangeType& Range, ProjectionType Projection)
 	{
 		for (const auto& Element : Range)
 		{

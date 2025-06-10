@@ -294,7 +294,7 @@ struct FTextRange
 
 	}
 
-	FORCEINLINE bool operator==(const FTextRange& Other) const
+	inline bool operator==(const FTextRange& Other) const
 	{
 		return BeginIndex == Other.BeginIndex
 			&& EndIndex == Other.EndIndex;

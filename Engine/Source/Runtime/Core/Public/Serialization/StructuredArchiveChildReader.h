@@ -51,7 +51,7 @@ private:
 
 #if !WITH_TEXT_ARCHIVE_SUPPORT
 
-FORCEINLINE FStructuredArchiveChildReader::FStructuredArchiveChildReader(FStructuredArchiveSlot InSlot)
+inline FStructuredArchiveChildReader::FStructuredArchiveChildReader(FStructuredArchiveSlot InSlot)
 	: OwnedFormatter(nullptr)
 	, StructuredArchive(nullptr)
 {

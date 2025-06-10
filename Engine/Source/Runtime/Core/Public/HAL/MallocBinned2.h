@@ -116,7 +116,7 @@ private:
 	/** Information about a piece of free memory. */
 	struct FFreeBlock
 	{
-		FORCEINLINE FFreeBlock(uint32 InPageSize, uint16 InBinSize, uint8 InPoolIndex, EBlockCanary InCanary)
+		inline FFreeBlock(uint32 InPageSize, uint16 InBinSize, uint8 InPoolIndex, EBlockCanary InCanary)
 			: BinSize(InBinSize)
 			, PoolIndex(InPoolIndex)
 			, CanaryAndForkState(InCanary)
@@ -136,7 +136,7 @@ private:
 			return NumFreeBins;
 		}
 
-		FORCEINLINE void* AllocateBin()
+		inline void* AllocateBin()
 		{
 			--NumFreeBins;
 			// this is a pointer to a whole 64KB block
@@ -457,7 +457,7 @@ protected:
 	}
 
 public:
-	FORCEINLINE bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const
+	inline bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const
 	{
 		if (!IsOSAllocation(Ptr))
 		{
@@ -469,7 +469,7 @@ public:
 		return false;
 	}
 
-	FORCEINLINE virtual bool GetAllocationSize(void *Ptr, SIZE_T &SizeOut) override
+	inline virtual bool GetAllocationSize(void *Ptr, SIZE_T &SizeOut) override
 	{
 		if (GetSmallAllocationSize(Ptr, SizeOut))
 		{
@@ -506,7 +506,7 @@ public:
 	CORE_API void FreeExternal(void *Ptr);
 
 	CORE_API void CanaryFail(const FFreeBlock* Block) const;
-	FORCEINLINE void CanaryTest(const FFreeBlock* Block) const
+	inline void CanaryTest(const FFreeBlock* Block) const
 	{
 #if BINNED2_FORK_SUPPORT
 		// When we support forking there are two valid canary values.

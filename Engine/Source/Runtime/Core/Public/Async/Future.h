@@ -621,7 +621,7 @@ public:
 		UE_REQUIRES(!std::is_void_v<DummyResultType>)
 	>
 #endif
-	FORCEINLINE void SetValue(const SetType& Result)
+	inline void SetValue(const SetType& Result)
 #ifdef __cpp_concepts
 		requires(!std::is_void_v<ResultType>)
 #endif
@@ -634,7 +634,7 @@ public:
 		UE_REQUIRES(!std::is_void_v<DummyResultType> && !std::is_lvalue_reference_v<DummyResultType>)
 	>
 #endif
-	FORCEINLINE void SetValue(SetType&& Result)
+	inline void SetValue(SetType&& Result)
 #ifdef __cpp_concepts
 		requires(!std::is_void_v<ResultType> && !std::is_lvalue_reference_v<ResultType>)
 #endif
@@ -647,7 +647,7 @@ public:
 		UE_REQUIRES(std::is_void_v<DummyResultType>)
 	>
 #endif
-	FORCEINLINE void SetValue()
+	inline void SetValue()
 #ifdef __cpp_concepts
 		requires(std::is_void_v<ResultType>)
 #endif

@@ -407,7 +407,7 @@ public:
 	static CORE_API int32 GetCategoryIndex(const FString& Name);
 
 	template <typename FmtType, typename... Types>
-	FORCEINLINE static void RecordEventf(int32 CategoryIndex, const FmtType& Fmt, Types... Args)
+	inline static void RecordEventf(int32 CategoryIndex, const FmtType& Fmt, Types... Args)
 	{
 		UE_AUTORTFM_OPEN
 		{

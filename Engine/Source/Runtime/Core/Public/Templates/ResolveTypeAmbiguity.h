@@ -46,7 +46,7 @@
 			std::is_signed_v<Arg2> && std::is_integral_v<Arg2> \
 		) \
 	> \
-	static OptionalMarkup FORCEINLINE auto Func(Arg1 X, Arg2 Y) -> decltype(X * Y) \
+	static OptionalMarkup inline auto Func(Arg1 X, Arg2 Y) -> decltype(X * Y) \
 	{ \
 		using ArgType = decltype(X * Y); \
 		return Func((ArgType)X, (ArgType)Y); \
@@ -72,7 +72,7 @@
 			std::is_signed_v<Arg3> && std::is_integral_v<Arg3> \
 		) \
 	> \
-	static OptionalMarkup FORCEINLINE auto Func(Arg1 X, Arg2 Y, Arg3 Z) -> decltype(X * Y * Z) \
+	static OptionalMarkup inline auto Func(Arg1 X, Arg2 Y, Arg3 Z) -> decltype(X * Y * Z) \
 	{ \
 		using ArgType = decltype(X * Y * Z); \
 		return Func((ArgType)X, (ArgType)Y, (ArgType)Z); \
@@ -89,7 +89,7 @@
 		typename Arg2 \
 		UE_REQUIRES((std::is_floating_point_v<Arg1> || std::is_floating_point_v<Arg2>) && !std::is_same_v<Arg1, Arg2>) \
 	> \
-	static FORCEINLINE auto Func(Arg1 X, Arg2 Y) -> decltype(X * Y) \
+	static inline auto Func(Arg1 X, Arg2 Y) -> decltype(X * Y) \
 	{ \
 		using ArgType = decltype(X * Y); \
 		return Func((ArgType)X, (ArgType)Y); \
@@ -106,7 +106,7 @@
 			(!std::is_same_v<Arg1, Arg2> || !std::is_same_v<Arg2, Arg3> || !std::is_same_v<Arg1, Arg3>) \
 		) \
 	> \
-	static FORCEINLINE auto Func(Arg1 X, Arg2 Y, Arg3 Z) -> decltype(X * Y * Z) \
+	static inline auto Func(Arg1 X, Arg2 Y, Arg3 Z) -> decltype(X * Y * Z) \
 	{ \
 		using ArgType = decltype(X * Y * Z); \
 		return Func((ArgType)X, (ArgType)Y, (ArgType)Z); \
@@ -135,7 +135,7 @@
 			!std::is_same_v<Arg1, Arg2> \
 		) \
 	> \
-	static FORCEINLINE ReturnType Func(Arg1 X, Arg2 Y) \
+	static inline ReturnType Func(Arg1 X, Arg2 Y) \
 	{ \
 		using ArgType = decltype(X * Y); \
 		return Func((ArgType)X, (ArgType)Y); \
@@ -152,7 +152,7 @@
 			(!std::is_same_v<Arg1, Arg2> || !std::is_same_v<Arg1, Arg3> || !std::is_same_v<Arg2, Arg3>) \
 		) \
 	> \
-	static FORCEINLINE ReturnType Func(Arg1 X, Arg2 Y, Arg3 Z) \
+	static inline ReturnType Func(Arg1 X, Arg2 Y, Arg3 Z) \
 	{ \
 		using ArgType = decltype(X * Y * Z); \
 		return Func((ArgType)X, (ArgType)Y, (ArgType)Z); \

@@ -454,7 +454,7 @@ struct FPlatformUserId
 	}
 
 	/** Explicit function to create from an internal id */
-	FORCEINLINE static FPlatformUserId CreateFromInternalId(int32 InInternalId)
+	inline static FPlatformUserId CreateFromInternalId(int32 InInternalId)
 	{
 		FPlatformUserId IdToReturn;
 		IdToReturn.InternalId = InInternalId;
@@ -496,7 +496,7 @@ inline constexpr FPlatformUserId PLATFORMUSERID_NONE;
 struct FInputDeviceId
 {
 	/** Explicit function to create from an internal id */
-	FORCEINLINE static FInputDeviceId CreateFromInternalId(int32 InInternalId)
+	inline static FInputDeviceId CreateFromInternalId(int32 InInternalId)
 	{
 		FInputDeviceId IdToReturn;
 		IdToReturn.InternalId = InInternalId;

@@ -66,7 +66,7 @@ public:
 	/**
 	 * Returns a pointer to our internal buffer.
 	 */
-	FORCEINLINE uint8* GetData(void)
+	inline uint8* GetData(void)
 	{
 #if !UE_BUILD_SHIPPING
 		// If this happens, your code has insufficient IsError() checks.
@@ -76,7 +76,7 @@ public:
 		return Buffer.GetData();
 	}
 
-	FORCEINLINE const uint8* GetData(void) const
+	inline const uint8* GetData(void) const
 	{
 #if !UE_BUILD_SHIPPING
 		// If this happens, your code has insufficient IsError() checks.
@@ -86,7 +86,7 @@ public:
 		return Buffer.GetData();
 	}
 
-	FORCEINLINE const TArray<uint8>* GetBuffer(void) const
+	inline const TArray<uint8>* GetBuffer(void) const
 	{
 #if !UE_BUILD_SHIPPING
 		// If this happens, your code has insufficient IsError() checks.
@@ -101,7 +101,7 @@ public:
 	 * Must be not greater than max bits allowed
 	 * Useful when writing bytes to buffer manually via pointer from GetData()
 	 */
-	FORCEINLINE void SetNumBits(int64 NumBits)
+	inline void SetNumBits(int64 NumBits)
 	{
 		check(NumBits <= Max);
 		Num = NumBits;
@@ -146,7 +146,7 @@ public:
 		bAllowOverflow = bInAllow;
 	}
 
-	FORCEINLINE bool AllowAppend(int64 LengthBits)
+	inline bool AllowAppend(int64 LengthBits)
 	{
 		//@TODO: FLOATPRECISION: This class pretends it is 64-bit aware, e.g., in the type of LengthBits and the Num/Max members, but it is not as the inner Buffer is a 32 bit TArray, etc...
 
@@ -224,7 +224,7 @@ public:
 		return Num;
 	}
 
-	FORCEINLINE_DEBUGGABLE void Init( FBitWriter& Writer)
+	inline void Init( FBitWriter& Writer)
 	{
 		Num = Writer.Num;
 		Overflowed = Writer.IsError();

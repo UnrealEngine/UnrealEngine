@@ -49,7 +49,7 @@ public:
 public:
 
 
-	FORCEINLINE FTimeGuard(FTimerNameDelegate InNameDelegate, const float InTargetMS = 0.0)
+	inline FTimeGuard(FTimerNameDelegate InNameDelegate, const float InTargetMS = 0.0)
 		: Name(nullptr), ObjectName(NAME_None)
 	{
 		NameDelegate = (bEnabled && IsInGameThread()) ? InNameDelegate : nullptr;
@@ -61,7 +61,7 @@ public:
 		}
 	}
 
-	FORCEINLINE FTimeGuard(TCHAR const* InName, FName InObjectName = NAME_None, const float InTargetMS = 0.0)
+	inline FTimeGuard(TCHAR const* InName, FName InObjectName = NAME_None, const float InTargetMS = 0.0)
 		: Name(nullptr), ObjectName(NAME_None)
 	{
 		Name = (bEnabled && IsInGameThread()) ? InName : nullptr;
@@ -77,7 +77,7 @@ public:
 	/**
 	* Updates the stat with the time spent
 	*/
-	FORCEINLINE ~FTimeGuard()
+	inline ~FTimeGuard()
 	{
 		if (Name)
 		{

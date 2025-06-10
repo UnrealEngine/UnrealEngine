@@ -166,7 +166,7 @@ public:
 	}
 
 	/** Returns true if data larger than 1 byte should be swapped to deal with endian mismatches. */
-	FORCEINLINE bool IsByteSwapping()
+	inline bool IsByteSwapping()
 	{
 	#if PLATFORM_LITTLE_ENDIAN
 		bool SwapBytes = ArForceByteSwapping;
@@ -251,7 +251,7 @@ public:
 	}
 
 	/** Returns true if this archive is transacting, which is used to keep track of changes to objects for things like the editor undo system. */
-	FORCEINLINE bool IsTransacting() const
+	inline bool IsTransacting() const
 	{
 		if (FPlatformProperties::HasEditorOnlyData())
 		{
@@ -388,7 +388,7 @@ public:
 	}
 
 	/** Returns true if this archive contains data required to be gathered for localization. */
-	FORCEINLINE bool RequiresLocalizationGather() const
+	inline bool RequiresLocalizationGather() const
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return ArRequiresLocalizationGather;
@@ -489,7 +489,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Returns the editor-only debug serialization flags. */
-	FORCEINLINE uint32 GetDebugSerializationFlags() const
+	inline uint32 GetDebugSerializationFlags() const
 	{
 #if WITH_EDITOR
 		return ArDebugSerializationFlags;
@@ -811,7 +811,7 @@ public:
 		{
 			Reset();
 		}
-		FORCEINLINE void Reset()
+		inline void Reset()
 		{
 			StartFastPathLoadBuffer = nullptr;
 			EndFastPathLoadBuffer = nullptr;
@@ -1142,7 +1142,7 @@ public:
 	 *
 	 * @param InObject	The value to assign to the pointer
 	 */
-	FORCEINLINE TCheckedObjPtr& operator = (T* InObject)
+	inline TCheckedObjPtr& operator = (T* InObject)
 	{
 		Object = InObject;
 
@@ -1288,7 +1288,7 @@ public:
 	 * @param Value The value to serialize.
 	 * @return This instance.
 	 */
-	template<class T> FORCEINLINE FArchive& operator<<(TCheckedObjPtr<T>& Value)
+	template<class T> inline FArchive& operator<<(TCheckedObjPtr<T>& Value)
 	{
 		Value.bError = false;
 
@@ -1384,7 +1384,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, ANSICHAR& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, ANSICHAR& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1401,7 +1401,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, WIDECHAR& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, WIDECHAR& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1418,7 +1418,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, UTF32CHAR& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, UTF32CHAR& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1435,7 +1435,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, uint8& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, uint8& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1452,7 +1452,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, int8& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, int8& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1469,7 +1469,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, uint16& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, uint16& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1486,7 +1486,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, int16& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, int16& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1503,7 +1503,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, uint32& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, uint32& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1524,13 +1524,13 @@ public:
 protected:
 	CORE_API virtual void SerializeBool( bool& D );
 public:
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, bool& D)
+	inline friend FArchive& operator<<(FArchive& Ar, bool& D)
 	{
 		Ar.SerializeBool(D);
 		return Ar;
 	}
 #else
-	FORCEINLINE friend FArchive& operator<<( FArchive& Ar, bool& D )
+	inline friend FArchive& operator<<( FArchive& Ar, bool& D )
 	{
 		// Serialize bool as if it were UBOOL (legacy, 32 bit int).
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
@@ -1577,7 +1577,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, int32& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, int32& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1595,7 +1595,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, long& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, long& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1613,7 +1613,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<( FArchive& Ar, float& Value)
+	inline friend FArchive& operator<<( FArchive& Ar, float& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1631,7 +1631,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, double& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, double& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1649,7 +1649,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive &Ar, uint64& Value)
+	inline friend FArchive& operator<<(FArchive &Ar, uint64& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1666,7 +1666,7 @@ public:
 	 * @param Ar The archive to serialize from or to.
 	 * @param Value The value to serialize.
 	 */
-	/*FORCEINLINE*/friend FArchive& operator<<(FArchive& Ar, int64& Value)
+	/*inline*/friend FArchive& operator<<(FArchive& Ar, int64& Value)
 	{
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
@@ -1902,7 +1902,7 @@ public:
 	CORE_API void ByteSwap(void* V, int32 Length);
 
 	/** Serialize data of Length bytes, taking into account byte swapping if needed. */
-	FORCEINLINE FArchive& ByteOrderSerialize(void* V, int32 Length)
+	inline FArchive& ByteOrderSerialize(void* V, int32 Length)
 	{
 		if (!IsByteSwapping()) // Most likely case (hot path)
 		{
@@ -2103,7 +2103,7 @@ public:
 public:
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 	template<SIZE_T Size>
-	FORCEINLINE bool FastPathLoad(void* InDest)
+	inline bool FastPathLoad(void* InDest)
 	{
 		const uint8* RESTRICT Src = ActiveFPLB->StartFastPathLoadBuffer;
 		if (Src + Size <= ActiveFPLB->EndFastPathLoadBuffer)
@@ -2390,7 +2390,7 @@ template<class T> T Arctor(FArchive& Ar)
 * @param Value The value to serialize.
 */
 template<class TEnum>
-FORCEINLINE FArchive& operator<<(FArchive& Ar, TEnumAsByte<TEnum>& Value)
+inline FArchive& operator<<(FArchive& Ar, TEnumAsByte<TEnum>& Value)
 {
 #if DEVIRTUALIZE_FLinkerLoad_Serialize
 	if (!Ar.FastPathLoad<sizeof(Value)>(&Value))

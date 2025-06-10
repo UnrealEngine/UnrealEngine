@@ -57,7 +57,7 @@ namespace UE::Core::Private::Atomic
 	template <>           struct TIsVoidPointer<const volatile void*> { static constexpr bool Value = true; };
 
 	template <typename T>
-	FORCEINLINE T LoadRelaxed(const volatile T* Element)
+	inline T LoadRelaxed(const volatile T* Element)
 	{
 		#ifdef __clang__
 			TUnderlyingIntegerType_T<T> Result;
@@ -69,14 +69,14 @@ namespace UE::Core::Private::Atomic
 	}
 
 	template <typename T>
-	FORCEINLINE T Load(const volatile T* Element)
+	inline T Load(const volatile T* Element)
 	{
 		auto Result = FPlatformAtomics::AtomicRead((volatile TUnderlyingIntegerType_T<T>*)Element);
 		return *(const T*)&Result;
 	}
 
 	template <typename T>
-	FORCEINLINE void StoreRelaxed(const volatile T* Element, T Value)
+	inline void StoreRelaxed(const volatile T* Element, T Value)
 	{
 		#ifdef __clang__
 			__atomic_store((volatile TUnderlyingIntegerType_T<T>*)Element, (TUnderlyingIntegerType_T<T>*)&Value, __ATOMIC_RELAXED);
@@ -92,91 +92,91 @@ namespace UE::Core::Private::Atomic
 	}
 
 	template <typename T>
-	FORCEINLINE T Exchange(volatile T* Element, T Value)
+	inline T Exchange(volatile T* Element, T Value)
 	{
 		auto Result = FPlatformAtomics::InterlockedExchange((volatile TUnderlyingIntegerType_T<T>*)Element, *(const TUnderlyingIntegerType_T<T>*)&Value);
 		return *(const T*)&Result;
 	}
 
 	template <typename T>
-	FORCEINLINE T IncrementExchange(volatile T* Element)
+	inline T IncrementExchange(volatile T* Element)
 	{
 		auto Result = FPlatformAtomics::InterlockedIncrement((volatile TUnderlyingIntegerType_T<T>*)Element) - 1;
 		return *(const T*)&Result;
 	}
 
 	template <typename T>
-	FORCEINLINE T* IncrementExchange(T* volatile* Element)
+	inline T* IncrementExchange(T* volatile* Element)
 	{
 		auto Result = FPlatformAtomics::InterlockedAdd((volatile TUnderlyingIntegerType_T<T*>*)Element, sizeof(T));
 		return *(T* const*)&Result;
 	}
 
 	template <typename T, typename DiffType>
-	FORCEINLINE T AddExchange(volatile T* Element, DiffType Diff)
+	inline T AddExchange(volatile T* Element, DiffType Diff)
 	{
 		auto Result = FPlatformAtomics::InterlockedAdd((volatile TUnderlyingIntegerType_T<T>*)Element, (TUnderlyingIntegerType_T<T>)Diff);
 		return *(const T*)&Result;
 	}
 
 	template <typename T, typename DiffType>
-	FORCEINLINE T* AddExchange(T* volatile* Element, DiffType Diff)
+	inline T* AddExchange(T* volatile* Element, DiffType Diff)
 	{
 		auto Result = FPlatformAtomics::InterlockedAdd((volatile TUnderlyingIntegerType_T<T*>*)Element, (TUnderlyingIntegerType_T<T*>)(Diff * sizeof(T)));
 		return *(T* const*)&Result;
 	}
 
 	template <typename T>
-	FORCEINLINE T DecrementExchange(volatile T* Element)
+	inline T DecrementExchange(volatile T* Element)
 	{
 		auto Result = FPlatformAtomics::InterlockedDecrement((volatile TUnderlyingIntegerType_T<T>*)Element) + 1;
 		return *(const T*)&Result;
 	}
 
 	template <typename T>
-	FORCEINLINE T* DecrementExchange(T* volatile* Element)
+	inline T* DecrementExchange(T* volatile* Element)
 	{
 		auto Result = FPlatformAtomics::InterlockedAdd((volatile TUnderlyingIntegerType_T<T*>*)Element, -(TUnderlyingIntegerType_T<T*>)sizeof(T));
 		return *(T* const*)&Result;
 	}
 
 	template <typename T, typename DiffType>
-	FORCEINLINE T SubExchange(volatile T* Element, DiffType Diff)
+	inline T SubExchange(volatile T* Element, DiffType Diff)
 	{
 		auto Result = FPlatformAtomics::InterlockedAdd((volatile TUnderlyingIntegerType_T<T>*)Element, -(TUnderlyingIntegerType_T<T>)Diff);
 		return *(const T*)&Result;
 	}
 
 	template <typename T, typename DiffType>
-	FORCEINLINE T* SubExchange(T* volatile* Element, DiffType Diff)
+	inline T* SubExchange(T* volatile* Element, DiffType Diff)
 	{
 		auto Result = FPlatformAtomics::InterlockedAdd((volatile TUnderlyingIntegerType_T<T*>*)Element, -(TUnderlyingIntegerType_T<T*>)(Diff * sizeof(T)));
 		return *(T* const*)&Result;
 	}
 
 	template <typename T>
-	FORCEINLINE T CompareExchange(volatile T* Element, T ExpectedValue, T NewValue)
+	inline T CompareExchange(volatile T* Element, T ExpectedValue, T NewValue)
 	{
 		auto Result = FPlatformAtomics::InterlockedCompareExchange((volatile TUnderlyingIntegerType_T<T>*)Element, *(const TUnderlyingIntegerType_T<T>*)&NewValue, *(const TUnderlyingIntegerType_T<T>*)&ExpectedValue);
 		return *(const T*)&Result;
 	}
 
 	template <typename T>
-	FORCEINLINE T AndExchange(volatile T* Element, T AndValue)
+	inline T AndExchange(volatile T* Element, T AndValue)
 	{
 		auto Result = FPlatformAtomics::InterlockedAnd((volatile TUnderlyingIntegerType_T<T>*)Element, (TUnderlyingIntegerType_T<T>)AndValue);
 		return *(const T*)&Result;
 	}
 
 	template <typename T>
-	FORCEINLINE T OrExchange(volatile T* Element, T OrValue)
+	inline T OrExchange(volatile T* Element, T OrValue)
 	{
 		auto Result = FPlatformAtomics::InterlockedOr((volatile TUnderlyingIntegerType_T<T>*)Element, (TUnderlyingIntegerType_T<T>)OrValue);
 		return *(const T*)&Result;
 	}
 
 	template <typename T>
-	FORCEINLINE T XorExchange(volatile T* Element, T XorValue)
+	inline T XorExchange(volatile T* Element, T XorValue)
 	{
 		auto Result = FPlatformAtomics::InterlockedXor((volatile TUnderlyingIntegerType_T<T>*)Element, (TUnderlyingIntegerType_T<T>)XorValue);
 		return *(const T*)&Result;
@@ -575,7 +575,7 @@ public:
 	 *
 	 * @return A copy of Value.
 	 */
-	FORCEINLINE T operator=(T Value)
+	inline T operator=(T Value)
 	{
 		this->Exchange(Value);
 		return Value;

@@ -86,7 +86,7 @@ private:
 		{
 		}
 
-		[[nodiscard]] FORCEINLINE TBaseIterator(SetType& InSet, SizeType StartIndex)
+		[[nodiscard]] inline TBaseIterator(SetType& InSet, SizeType StartIndex)
 		: Set(InSet)
 		, Index(StartIndex)
 #if DO_CHECK
@@ -120,7 +120,7 @@ private:
 			return Set.IsValidId(this->GetId());
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator==(const TBaseIterator& Rhs) const
+		[[nodiscard]] inline bool operator==(const TBaseIterator& Rhs) const
 		{
 #if DO_CHECK
 			checkf(Set.Num() == InitialNum, TEXT("Sets/Maps should never be mutated during range-for iteration. Use CreateIterator form to allow more flexibility. InitialNum %d CurrentNum %d"), InitialNum, Set.Num());
@@ -165,7 +165,7 @@ private:
 		>;
 
 		/** Initialization constructor. */
-		[[nodiscard]] FORCEINLINE TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
+		[[nodiscard]] inline TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
 		: Set  (InSet)
 		, Key  (InKey)
 		, HashTable(InSet.Num() ? Set.GetConstHashTableView() : FConstCompactHashTableView())
@@ -178,7 +178,7 @@ private:
 		}
 
 		/** Advances the iterator to the next element. */
-		FORCEINLINE TBaseKeyIterator& operator++()
+		inline TBaseKeyIterator& operator++()
 		{
 			const int32 SetNum = Set.Num();
 
@@ -254,7 +254,7 @@ public:
 		using Super::Super;
 
 		/** Removes the current element from the set. */
-		FORCEINLINE void RemoveCurrent()
+		inline void RemoveCurrent()
 		{
 			this->Set.Remove(this->GetId());
 			--this->Index;
@@ -278,7 +278,7 @@ public:
 		using Super::Super;
 
 		/** Removes the current element from the set. */
-		FORCEINLINE void RemoveCurrent()
+		inline void RemoveCurrent()
 		{
 			this->Set.Remove(this->GetId());
 #if DO_CHECK
@@ -554,7 +554,7 @@ public:
 	}
 
 	/** Tracks the container's memory use through an archive. */
-	FORCEINLINE void CountBytes(FArchive& Ar) const
+	inline void CountBytes(FArchive& Ar) const
 	{
 		const FCompactSetLayout Layout = GetSetLayout();
 		Ar.CountBytes(Super::GetTotalMemoryRequiredInBytes(this->NumElements, Layout), Super::GetTotalMemoryRequiredInBytes(this->MaxElements, Layout));
@@ -607,7 +607,7 @@ public:
 		*
 		* @param Index Index to check.
 		*/
-	FORCEINLINE void RangeCheck(FSetElementId Id) const
+	inline void RangeCheck(FSetElementId Id) const
 	{
 		CheckInvariants();
 
@@ -619,28 +619,28 @@ public:
 	}
 
 	/** Accesses the identified element's value. Element must be valid (see @IsValidId). */
-	[[nodiscard]] FORCEINLINE ElementType & operator[](FSetElementId Id)
+	[[nodiscard]] inline ElementType & operator[](FSetElementId Id)
 	{
 		RangeCheck(Id);
 		return GetData()[Id.AsInteger()];
 	}
 
 	/** Accesses the identified element's value. Element must be valid (see @IsValidId). */
-	[[nodiscard]] FORCEINLINE const ElementType & operator[](FSetElementId Id) const
+	[[nodiscard]] inline const ElementType & operator[](FSetElementId Id) const
 	{
 		RangeCheck(Id);
 		return GetData()[Id.AsInteger()];
 	}
 
 	/** Accesses the identified element's value. Element must be valid (see @IsValidId). */
-	[[nodiscard]] FORCEINLINE ElementType& Get(FSetElementId Id)
+	[[nodiscard]] inline ElementType& Get(FSetElementId Id)
 	{
 		RangeCheck(Id);
 		return GetData()[Id.AsInteger()];
 	}
 
 	/** Accesses the identified element's value. Element must be valid (see @IsValidId). */
-	[[nodiscard]] FORCEINLINE const ElementType& Get(FSetElementId Id) const
+	[[nodiscard]] inline const ElementType& Get(FSetElementId Id) const
 	{
 		RangeCheck(Id);
 		return GetData()[Id.AsInteger()];
@@ -941,7 +941,7 @@ public:
 	 * @param Key - The key to search for.
 	 * @return A pointer to an element with the given key.  If no element in the set has the given key, this will return NULL.
 	 */
-	[[nodiscard]] FORCEINLINE ElementType* Find(KeyInitType Key)
+	[[nodiscard]] inline ElementType* Find(KeyInitType Key)
 	{
 		SizeType ElementIndex = FindIndexByHash(KeyFuncs::GetKeyHash(Key), Key);
 		if (ElementIndex != INDEX_NONE)
@@ -1073,7 +1073,7 @@ public:
 	 * @see	Class documentation section on ByHash() functions
 	 */
 	template<typename ComparableKey>
-	[[nodiscard]] FORCEINLINE bool ContainsByHash(uint32 KeyHash, const ComparableKey& Key) const
+	[[nodiscard]] inline bool ContainsByHash(uint32 KeyHash, const ComparableKey& Key) const
 	{
 		checkSlow(KeyHash == KeyFuncs::GetKeyHash(Key));
 		return FindIndexByHash(KeyHash, Key) != INDEX_NONE;

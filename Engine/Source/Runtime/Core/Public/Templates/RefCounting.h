@@ -485,7 +485,7 @@ public:
 		}
 	}
 
-	FORCEINLINE TRefCountPtr(TRefCountPtr&& Move)
+	inline TRefCountPtr(TRefCountPtr&& Move)
 	{
 		Reference = Move.Reference;
 		Move.Reference = nullptr;
@@ -575,7 +575,7 @@ public:
 		return Reference;
 	}
 
-	FORCEINLINE ReferencedType** GetInitReference()
+	inline ReferencedType** GetInitReference()
 	{
 		*this = nullptr;
 		return &Reference;
@@ -612,7 +612,7 @@ public:
 		return Result;
 	}
 
-	FORCEINLINE void Swap(TRefCountPtr& InPtr) // this does not change the reference count, and so is faster
+	inline void Swap(TRefCountPtr& InPtr) // this does not change the reference count, and so is faster
 	{
 		ReferencedType* OldReference = Reference;
 		Reference = InPtr.Reference;
@@ -676,7 +676,7 @@ template <
 	typename... TArgs
 	UE_REQUIRES(!std::is_array_v<T>)
 >
-[[nodiscard]] FORCEINLINE TRefCountPtr<T> MakeRefCount(TArgs&&... Args)
+[[nodiscard]] inline TRefCountPtr<T> MakeRefCount(TArgs&&... Args)
 {
 	T* NewUnwrappedObject = new T(Forward<TArgs>(Args)...);
 

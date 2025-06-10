@@ -86,7 +86,7 @@ public:
 	 * Acquires read access, will check if there are any writers
 	 * @return true if no errors were detected
 	 */
-	FORCEINLINE bool AcquireReadAccess() const
+	inline bool AcquireReadAccess() const
 	{
 		const bool ErrorDetected = (AtomicValue.fetch_add(1, std::memory_order_relaxed) & WriterBits) != 0;
 		checkf(!ErrorDetected || UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure, TEXT("Acquiring a read access while there is already a write access"));
@@ -97,7 +97,7 @@ public:
 	 * Releases read access, will check if there are any writers
 	 * @return true if no errors were detected
 	 */
-	FORCEINLINE bool ReleaseReadAccess() const
+	inline bool ReleaseReadAccess() const
 	{
 		const bool ErrorDetected = (AtomicValue.fetch_sub(1, std::memory_order_relaxed) & WriterBits) != 0;
 		checkf(!ErrorDetected || UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure, TEXT("Another thread asked to have a write access during this read access"));
@@ -108,7 +108,7 @@ public:
 	 * Acquires write access, will check if there are readers or other writers
 	 * @return true if no errors were detected
 	 */
-	FORCEINLINE bool AcquireWriteAccess() const
+	inline bool AcquireWriteAccess() const
 	{
 		const bool ErrorDetected = AtomicValue.fetch_add(WriterIncrementValue, std::memory_order_relaxed) != 0;
 		checkf(!ErrorDetected || UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure, TEXT("Acquiring a write access while there are ongoing read or write access"));
@@ -119,7 +119,7 @@ public:
 	 * Releases write access, will check if there are readers or other writers
 	 * @return true if no errors were detected
 	 */
-	FORCEINLINE bool ReleaseWriteAccess() const
+	inline bool ReleaseWriteAccess() const
 	{
 		const bool ErrorDetected = AtomicValue.fetch_sub(WriterIncrementValue, std::memory_order_relaxed) != WriterIncrementValue;
 		checkf(!ErrorDetected || UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure, TEXT("Another thread asked to have a read or write access during this write access"));
@@ -130,7 +130,7 @@ public:
 	 * Upgrades a previously taken `AcquireReadAccess` to `AcquireWriteAccess`, and will check if there are other readers or writers
 	 * @return true if no errors were detected
 	 */
-	FORCEINLINE bool UpgradeReadAccessToWriteAccess() const
+	inline bool UpgradeReadAccessToWriteAccess() const
 	{
 		const bool bErrorDetected = AtomicValue.fetch_add(WriterIncrementValue, std::memory_order_relaxed) != 1;
 
@@ -166,7 +166,7 @@ public:
 	 * Acquires write access, will check if there are readers or other writers
 	 * @return true if no errors were detected
 	 */
-	FORCEINLINE bool AcquireWriteAccess() const
+	inline bool AcquireWriteAccess() const
 	{
 		uint32 CurThreadID = FPlatformTLS::GetCurrentThreadId();
 
@@ -189,7 +189,7 @@ public:
 	 * Releases write access, will check if there are readers or other writers
 	 * @return true if no errors were detected
 	 */
-	FORCEINLINE bool ReleaseWriteAccess() const
+	inline bool ReleaseWriteAccess() const
 	{
 		uint32 CurThreadID = FPlatformTLS::GetCurrentThreadId();
 		if (WriterThreadID == CurThreadID)
@@ -227,7 +227,7 @@ public:
 	 * Acquires read access, will check if there are any writers
 	 * @return true if no errors were detected
 	 */
-	FORCEINLINE bool AcquireReadAccess() const
+	inline bool AcquireReadAccess() const
 	{
 		uint32 CurThreadID = FPlatformTLS::GetCurrentThreadId();
 		if (WriterThreadID == CurThreadID)
@@ -241,7 +241,7 @@ public:
 	 * Releases read access, will check if there are any writers
 	 * @return true if no errors were detected
 	 */
-	FORCEINLINE bool ReleaseReadAccess() const
+	inline bool ReleaseReadAccess() const
 	{
 		uint32 CurThreadID = FPlatformTLS::GetCurrentThreadId();
 		if (WriterThreadID == CurThreadID)
@@ -261,7 +261,7 @@ struct TScopedReaderAccessDetector : public FBaseScopedAccessDetector
 {
 public:
 
-	FORCEINLINE TScopedReaderAccessDetector(RWAccessDetector& InAccessDetector)
+	inline TScopedReaderAccessDetector(RWAccessDetector& InAccessDetector)
 	: AccessDetector(InAccessDetector)
 	{
 		AccessDetector.AcquireReadAccess();
@@ -285,7 +285,7 @@ template<typename RWAccessDetector>
 struct TScopedWriterDetector : public FBaseScopedAccessDetector
 {
 public:
-	FORCEINLINE TScopedWriterDetector(RWAccessDetector& InAccessDetector)
+	inline TScopedWriterDetector(RWAccessDetector& InAccessDetector)
 		: AccessDetector(InAccessDetector)
 	{
 		AccessDetector.AcquireWriteAccess();
@@ -369,13 +369,13 @@ private:
 		return FState(State.exchange(NewState.Value, std::memory_order_relaxed));
 	}
 
-	FORCEINLINE FState IncrementReaderNum() const
+	inline FState IncrementReaderNum() const
 	{
 		constexpr FState OneReader{ 1, 0, 0 };
 		return FState(State.fetch_add(OneReader.Value, std::memory_order_relaxed));
 	}
 
-	FORCEINLINE FState DecrementReaderNum() const
+	inline FState DecrementReaderNum() const
 	{
 		constexpr FState OneReader{ 1, 0, 0 };
 		return FState(State.fetch_sub(OneReader.Value, std::memory_order_relaxed));
@@ -386,7 +386,7 @@ private:
 		return L.Value == R.Value;
 	}
 
-	FORCEINLINE static bool CheckOtherThreadWriters(FState InState)
+	inline static bool CheckOtherThreadWriters(FState InState)
 	{
 		if (InState.WriterNum != 0)
 		{
@@ -507,7 +507,7 @@ public:
 		CheckOtherThreadWriters(Other.LoadState());
 	}
 
-	FORCEINLINE FMRSWRecursiveAccessDetector& operator=(const FMRSWRecursiveAccessDetector& Other)
+	inline FMRSWRecursiveAccessDetector& operator=(const FMRSWRecursiveAccessDetector& Other)
 		// do not alter the state, it can be accessed
 	{
 		CheckOtherThreadWriters(Other.LoadState());
@@ -516,7 +516,7 @@ public:
 
 	// use copy construction/assignment ^^ for move semantics too
 
-	FORCEINLINE ~FMRSWRecursiveAccessDetector()
+	inline ~FMRSWRecursiveAccessDetector()
 	{
 		// search for all destruction sentinels for this instance and remove them from the stack, while building an expected correct state of
 		// the access detector.
@@ -555,7 +555,7 @@ public:
 		}
 	}
 
-	FORCEINLINE bool AcquireReadAccess() const
+	inline bool AcquireReadAccess() const
 	{
 		FState PrevState = IncrementReaderNum();
 
@@ -579,7 +579,7 @@ public:
 
 	// an overload that handles access detector destruction from inside a read access, must be used along with the corresponding
 	// overload of `ReleaseReadAccess`
-	FORCEINLINE bool AcquireReadAccess(FDestructionSentinel& DestructionSentinel) const
+	inline bool AcquireReadAccess(FDestructionSentinel& DestructionSentinel) const
 	{
 		DestructionSentinel.Accessor = this;
 		GetDestructionSentinelStackTls().Add(&DestructionSentinel);
@@ -587,7 +587,7 @@ public:
 		return AcquireReadAccess();
 	}
 
-	FORCEINLINE bool ReleaseReadAccess() const
+	inline bool ReleaseReadAccess() const
 	{
 		RemoveReaderFromTls();
 		DecrementReaderNum();
@@ -597,7 +597,7 @@ public:
 
 	// an overload that handles access detector destruction from inside a read access, must be used along with the corresponding
 	// overload of `AcquireReadAccess`
-	FORCEINLINE bool ReleaseReadAccess(FDestructionSentinel& DestructionSentinel) const
+	inline bool ReleaseReadAccess(FDestructionSentinel& DestructionSentinel) const
 	{
 		bool bSuccess = ReleaseReadAccess();
 
@@ -610,7 +610,7 @@ public:
 		return bSuccess;
 	}
 
-	FORCEINLINE bool AcquireWriteAccess()
+	inline bool AcquireWriteAccess()
 	{
 		FState LocalState = LoadState();
 		bool bSuccess = true;
@@ -675,7 +675,7 @@ public:
 
 	// an overload that handles access detector destruction from inside a write access, must be used along with the corresponding
 	// overload of `ReleaseWriteAccess`
-	FORCEINLINE bool AcquireWriteAccess(FDestructionSentinel& DestructionSentinel)
+	inline bool AcquireWriteAccess(FDestructionSentinel& DestructionSentinel)
 	{
 		DestructionSentinel.Accessor = this;
 		GetDestructionSentinelStackTls().Add(&DestructionSentinel);
@@ -683,7 +683,7 @@ public:
 		return AcquireWriteAccess();
 	}
 
-	FORCEINLINE bool ReleaseWriteAccess()
+	inline bool ReleaseWriteAccess()
 	{
 		FState LocalState = LoadState();
 
@@ -710,7 +710,7 @@ public:
 
 	// an overload that handles access detector destruction from inside a write access, must be used along with the corresponding
 	// overload of `AcquireWriteAccess`
-	FORCEINLINE bool ReleaseWriteAccess(FDestructionSentinel& DestructionSentinel)
+	inline bool ReleaseWriteAccess(FDestructionSentinel& DestructionSentinel)
 	{
 		bool bSuccess = ReleaseWriteAccess();
 

@@ -28,7 +28,7 @@ public:
 	std::conditional_t<std::is_rvalue_reference_v<ValueInitType>, ValueInitType&, ValueInitType> Value;
 
 	/** Initialization constructor. */
-	[[nodiscard]] FORCEINLINE TPairInitializer(KeyInitType InKey, ValueInitType InValue)
+	[[nodiscard]] inline TPairInitializer(KeyInitType InKey, ValueInitType InValue)
 		: Key(InKey)
 		, Value(InValue)
 	{
@@ -36,7 +36,7 @@ public:
 
 	/** Implicit conversion to pair initializer. */
 	template <typename KeyType, typename ValueType>
-	[[nodiscard]] FORCEINLINE TPairInitializer(const TPair<KeyType, ValueType>& Pair)
+	[[nodiscard]] inline TPairInitializer(const TPair<KeyType, ValueType>& Pair)
 		: Key(Pair.Key)
 		, Value(Pair.Value)
 	{
@@ -496,7 +496,7 @@ public:
 	 * @param InKey The key to remove associated values for.
 	 * @return The number of values that were associated with the key.
 	 */
-	FORCEINLINE int32 Remove(KeyConstPointerType InKey)
+	inline int32 Remove(KeyConstPointerType InKey)
 	{
 		const int32 NumRemovedPairs = Pairs.Remove(InKey);
 		return NumRemovedPairs;
@@ -504,7 +504,7 @@ public:
 
 	/** See Remove() and class documentation section on ByHash() functions */
 	template<typename ComparableKey>
-	FORCEINLINE int32 RemoveByHash(uint32 KeyHash, const ComparableKey& Key)
+	inline int32 RemoveByHash(uint32 KeyHash, const ComparableKey& Key)
 	{
 		const int32 NumRemovedPairs = Pairs.RemoveByHash(KeyHash, Key);
 		return NumRemovedPairs;
@@ -570,7 +570,7 @@ public:
 	 * @return A pointer to the value associated with the specified key, or nullptr if the key isn't contained in this map.  The pointer
 	 *			is only valid until the next change to any key in the map.
 	 */
-	[[nodiscard]] FORCEINLINE ValueType* Find(KeyConstPointerType Key)
+	[[nodiscard]] inline ValueType* Find(KeyConstPointerType Key)
 	{
 		if (auto* Pair = Pairs.Find(Key))
 		{
@@ -586,7 +586,7 @@ public:
 
 	/** See Find() and class documentation section on ByHash() functions */
 	template<typename ComparableKey>
-	[[nodiscard]] FORCEINLINE ValueType* FindByHash(uint32 KeyHash, const ComparableKey& Key)
+	[[nodiscard]] inline ValueType* FindByHash(uint32 KeyHash, const ComparableKey& Key)
 	{
 		if (auto* Pair = Pairs.FindByHash(KeyHash, Key))
 		{
@@ -602,7 +602,7 @@ public:
 	}
 
 	template<typename ComparableKey>
-	[[nodiscard]] FORCEINLINE ValueType& FindByHashChecked(uint32 KeyHash, const ComparableKey& Key)
+	[[nodiscard]] inline ValueType& FindByHashChecked(uint32 KeyHash, const ComparableKey& Key)
 	{
 		auto* Pair = Pairs.FindByHash(KeyHash, Key);
 		check(Pair != nullptr);
@@ -716,7 +716,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or triggers an assertion if the key does not exist.
 	 */
-	[[nodiscard]] FORCEINLINE const ValueType& FindChecked(KeyConstPointerType Key) const
+	[[nodiscard]] inline const ValueType& FindChecked(KeyConstPointerType Key) const
 	{
 		const auto* Pair = Pairs.Find(Key);
 		check(Pair != nullptr);
@@ -729,7 +729,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or triggers an assertion if the key does not exist.
 	 */
-	[[nodiscard]] FORCEINLINE ValueType& FindChecked(KeyConstPointerType Key)
+	[[nodiscard]] inline ValueType& FindChecked(KeyConstPointerType Key)
 	{
 		auto* Pair = Pairs.Find(Key);
 		check(Pair != nullptr);
@@ -742,7 +742,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or the default value for the ValueType if the key isn't contained in this map.
 	 */
-	[[nodiscard]] FORCEINLINE ValueType FindRef(KeyConstPointerType Key) const
+	[[nodiscard]] inline ValueType FindRef(KeyConstPointerType Key) const
 	{
 		if (const auto* Pair = Pairs.Find(Key))
 		{
@@ -759,7 +759,7 @@ public:
 	 * @param DefaultValue The fallback value if the key is not found.
 	 * @return The value associated with the specified key, or DefaultValue if the key isn't contained in this map.
 	 */
-	[[nodiscard]] FORCEINLINE ValueType FindRef(KeyConstPointerType Key, ValueType DefaultValue) const
+	[[nodiscard]] inline ValueType FindRef(KeyConstPointerType Key, ValueType DefaultValue) const
 	{
 		if (const auto* Pair = Pairs.Find(Key))
 		{
@@ -1009,7 +1009,7 @@ public:
 	public:
 
 		/** Initialization constructor. */
-		[[nodiscard]] FORCEINLINE TIterator(TMapBase& InMap, bool bInRequiresRehashOnRemoval = false)
+		[[nodiscard]] inline TIterator(TMapBase& InMap, bool bInRequiresRehashOnRemoval = false)
 			: TBaseIterator<false>(InMap.Pairs.CreateIterator())
 			, Map(InMap)
 			, bElementsHaveBeenRemoved(false)
@@ -1018,7 +1018,7 @@ public:
 		}
 
 		/** Destructor. */
-		FORCEINLINE ~TIterator()
+		inline ~TIterator()
 		{
 			if (bElementsHaveBeenRemoved && bRequiresRehashOnRemoval)
 			{
@@ -1030,7 +1030,7 @@ public:
 		 * position. Increment before using the iterator again, but after that
 		 * it will point at the element that was after the removed element.
 		 */
-		FORCEINLINE void RemoveCurrent()
+		inline void RemoveCurrent()
 		{
 			TBaseIterator<false>::PairIt.RemoveCurrent();
 			bElementsHaveBeenRemoved = true;
@@ -1262,7 +1262,7 @@ private:
 		{
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator()(const typename Super::ElementType& A, const typename Super::ElementType& B) const
+		[[nodiscard]] inline bool operator()(const typename Super::ElementType& A, const typename Super::ElementType& B) const
 		{
 			return Predicate(A.Key, B.Key);
 		}
@@ -1281,7 +1281,7 @@ private:
 		{
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator()(const typename Super::ElementType& A, const typename Super::ElementType& B) const
+		[[nodiscard]] inline bool operator()(const typename Super::ElementType& A, const typename Super::ElementType& B) const
 		{
 			return Predicate(A.Value, B.Value);
 		}
@@ -1393,7 +1393,7 @@ public:
 	 * @param OutRemovedValue If found, the value that was removed (not modified if the key was not found)
 	 * @return whether or not the key was found
 	 */
-	FORCEINLINE bool RemoveAndCopyValue(KeyInitType Key, ValueType& OutRemovedValue)
+	inline bool RemoveAndCopyValue(KeyInitType Key, ValueType& OutRemovedValue)
 	{
 		const FSetElementId PairId = Super::Pairs.FindId(Key);
 		if (!PairId.IsValidId())
@@ -1408,7 +1408,7 @@ public:
 	
 	/** See RemoveAndCopyValue() and class documentation section on ByHash() functions */
 	template<typename ComparableKey>
-	FORCEINLINE bool RemoveAndCopyValueByHash(uint32 KeyHash, const ComparableKey& Key, ValueType& OutRemovedValue)
+	inline bool RemoveAndCopyValueByHash(uint32 KeyHash, const ComparableKey& Key, ValueType& OutRemovedValue)
 	{
 		const FSetElementId PairId = Super::Pairs.FindIdByHash(KeyHash, Key);
 		if (!PairId.IsValidId())
@@ -1429,7 +1429,7 @@ public:
 	 * @param Key the key to search for
 	 * @return whether or not the key was found
 	 */
-	FORCEINLINE ValueType FindAndRemoveChecked(KeyConstPointerType Key)
+	inline ValueType FindAndRemoveChecked(KeyConstPointerType Key)
 	{
 		const FSetElementId PairId = Super::Pairs.FindId(Key);
 		check(PairId.IsValidId());
@@ -2147,7 +2147,7 @@ public:
 struct TMapPrivateFriend
 {
 	template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-	FORCEINLINE static FArchive& Serialize(FArchive& Ar, TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& Map)
+	inline static FArchive& Serialize(FArchive& Ar, TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& Map)
 	{
 		Ar << Map.Pairs;
 		return Ar;

@@ -157,7 +157,7 @@ public:
 		std::atomic<int64> TotalAllocCount = 0;
 		std::atomic<int64> TotalFreeCount = 0;
 
-		FORCEINLINE void HeadEndAlloc(SIZE_T Size)
+		inline void HeadEndAlloc(SIZE_T Size)
 		{
 			check(Size >= 0 && Size <= BinSize);
 			TotalRequestedAllocSize.fetch_add(Size, std::memory_order_relaxed);
@@ -202,7 +202,7 @@ private:
 		}
 #	endif
 
-	FORCEINLINE uint64 PoolIndexFromPtr(const void* Ptr) const		// returns a uint64 for it can also be used to check if it is an OS allocation
+	inline uint64 PoolIndexFromPtr(const void* Ptr) const		// returns a uint64 for it can also be used to check if it is an OS allocation
 	{
 		if (PoolSearchDiv == 0)
 		{
@@ -254,7 +254,7 @@ private:
 	}
 #endif //~!BINNED3_USE_SEPARATE_VM_PER_POOL
 
-	FORCEINLINE uint32 PoolIndexFromPtrChecked(const void* Ptr) const
+	inline uint32 PoolIndexFromPtrChecked(const void* Ptr) const
 	{
 		const uint64 Result = PoolIndexFromPtr(Ptr);
 		check(Result < UE_MB3_SMALL_POOL_COUNT);
@@ -266,7 +266,7 @@ private:
 		return PoolIndexFromPtr(Ptr) >= UE_MB3_SMALL_POOL_COUNT;
 	}
 
-	FORCEINLINE void* BlockPointerFromContainedPtr(const void* Ptr, uint8 NumMemoryPagesPerBlock, uint32& OutBlockIndex) const
+	inline void* BlockPointerFromContainedPtr(const void* Ptr, uint8 NumMemoryPagesPerBlock, uint32& OutBlockIndex) const
 	{
 		const uint32 PoolIndex = PoolIndexFromPtrChecked(Ptr);
 		uint8* PoolStart = PoolBasePtr(PoolIndex);
@@ -279,7 +279,7 @@ private:
 		return Result;
 	}
 
-	FORCEINLINE uint8* BlockPointerFromIndecies(uint32 InPoolIndex, uint32 BlockIndex, uint32 BlockSize) const
+	inline uint8* BlockPointerFromIndecies(uint32 InPoolIndex, uint32 BlockIndex, uint32 BlockSize) const
 	{
 		uint8* PoolStart = PoolBasePtr(InPoolIndex);
 		uint8* Ptr = PoolStart + BlockIndex * uint64(BlockSize);
@@ -418,7 +418,7 @@ public:
 		FreeExternal(Ptr, PoolIndex);
 	}
 
-	FORCEINLINE bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const
+	inline bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const
 	{
 		const uint64 PoolIndex = PoolIndexFromPtr(Ptr);
 		if (PoolIndex < UE_MB3_SMALL_POOL_COUNT)
@@ -430,7 +430,7 @@ public:
 		return false;
 	}
 
-	FORCEINLINE virtual bool GetAllocationSize(void *Ptr, SIZE_T &SizeOut) override
+	inline virtual bool GetAllocationSize(void *Ptr, SIZE_T &SizeOut) override
 	{
 		if (GetSmallAllocationSize(Ptr, SizeOut))
 		{

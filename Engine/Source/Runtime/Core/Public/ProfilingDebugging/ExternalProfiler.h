@@ -206,7 +206,7 @@ class FExternalProfilerTrace
 {
 public:
 	/** Starts a scoped event specific to the profiler. */
-	FORCEINLINE static void StartScopedEvent(const struct FColor& Color, const TCHAR* Text)
+	inline static void StartScopedEvent(const struct FColor& Color, const TCHAR* Text)
 	{
 		if (FActiveExternalProfilerBase::IsActiveProfilerRecording())
 		{
@@ -218,7 +218,7 @@ public:
 	}
 
 	/** Starts a scoped event specific to the profiler. */
-	FORCEINLINE static void StartScopedEvent(const struct FColor& Color, const ANSICHAR* Text)
+	inline static void StartScopedEvent(const struct FColor& Color, const ANSICHAR* Text)
 	{
 		if (FActiveExternalProfilerBase::IsActiveProfilerRecording())
 		{
@@ -230,7 +230,7 @@ public:
 	}
 
 	/** Ends a scoped event specific to the profiler. */
-	FORCEINLINE static void EndScopedEvent()
+	inline static void EndScopedEvent()
 	{
 		if (FActiveExternalProfilerBase::IsActiveProfilerRecording())
 		{

@@ -24,7 +24,7 @@ public:
 
 	FORCEINLINE uint32 AddRef() const { return uint32(NumRefs.Increment()); }
 
-	FORCEINLINE uint32 Release() const
+	inline uint32 Release() const
 	{
 		const int32 Refs = NumRefs.Decrement();
 		if (Refs == 0)

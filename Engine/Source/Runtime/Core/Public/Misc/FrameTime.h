@@ -153,7 +153,7 @@ public:
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE FFrameTime& operator+=(FFrameTime& LHS, FFrameTime RHS)
+	friend inline FFrameTime& operator+=(FFrameTime& LHS, FFrameTime RHS)
 	{
 		float       NewSubFrame    = LHS.SubFrame + RHS.SubFrame;
 		const int64 NewFrameNumber = int64(LHS.FrameNumber.Value) + int64(RHS.FrameNumber.Value) + FMath::FloorToInt(NewSubFrame);
@@ -165,7 +165,7 @@ public:
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE FFrameTime operator+(FFrameTime A, FFrameTime B)
+	friend inline FFrameTime operator+(FFrameTime A, FFrameTime B)
 	{
 		const float        NewSubFrame    = A.SubFrame + B.SubFrame;
 		const int64        NewFrameNumber = int64(A.FrameNumber.Value) + int64(B.FrameNumber.Value) + FMath::FloorToInt(NewSubFrame);
@@ -174,7 +174,7 @@ public:
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE FFrameTime& operator-=(FFrameTime& LHS, FFrameTime RHS)
+	friend inline FFrameTime& operator-=(FFrameTime& LHS, FFrameTime RHS)
 	{
 		// Ensure SubFrame is always between 0 and 1
 		// Note that the difference between frame -1.5 and 1.5 is 2, not 3, since sub frame positions are always positive
@@ -189,7 +189,7 @@ public:
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE FFrameTime operator-(FFrameTime A, FFrameTime B)
+	friend inline FFrameTime operator-(FFrameTime A, FFrameTime B)
 	{
 		// Ensure SubFrame is always between 0 and 1
 		// Note that the difference between frame -1.5 and 1.5 is 2, not 3, since sub frame positions are always positive
@@ -201,7 +201,7 @@ public:
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE FFrameTime operator%(FFrameTime A, FFrameTime B)
+	friend inline FFrameTime operator%(FFrameTime A, FFrameTime B)
 	{
 		check(B.FrameNumber.Value != 0 || B.GetSubFrame() != 0.f);
 
@@ -221,7 +221,7 @@ public:
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE FFrameTime operator-(FFrameTime A)
+	friend inline FFrameTime operator-(FFrameTime A)
 	{
 		return A.GetSubFrame() == 0.f
 			? FFrameTime(-A.FrameNumber)
@@ -310,7 +310,7 @@ FORCEINLINE_DEBUGGABLE double FFrameTime::AsDecimal() const
 	return double(FrameNumber.Value) + SubFrame;
 }
 
-FORCEINLINE_DEBUGGABLE FFrameTime FFrameTime::FromDecimal(double InDecimalFrame)
+inline FFrameTime FFrameTime::FromDecimal(double InDecimalFrame)
 {
 	int32 NewFrame = static_cast<int32>(FMath::Clamp(FMath::FloorToDouble(InDecimalFrame), (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max()));
 

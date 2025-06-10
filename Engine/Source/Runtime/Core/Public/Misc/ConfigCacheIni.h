@@ -283,7 +283,7 @@ public:
 	}
 
 	// Returns the ini setting with any macros expanded out
-	FORCEINLINE FString GetValue() const
+	inline FString GetValue() const
 	{
 #if UE_WITH_CONFIG_TRACKING
 		UE::ConfigAccessTracking::Private::OnConfigValueRead(SectionAccess, ValueName, *this);
@@ -619,97 +619,97 @@ public:
 	// looks for a section by name, and creates an empty one if it can't be found
 	CORE_API const FConfigSection* FindOrAddConfigSection(const FString& Name);
 
-	FORCEINLINE const FConfigSection* FindSection(const FString& SectionName) const
+	inline const FConfigSection* FindSection(const FString& SectionName) const
 	{
 		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Find(SectionName);
 	}
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Num();
 	}
 
-	FORCEINLINE bool IsEmpty() const
+	inline bool IsEmpty() const
 	{
 		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::IsEmpty();
 	}
 
-	FORCEINLINE void Empty(int32 ExpectedNumElements = 0)
+	inline void Empty(int32 ExpectedNumElements = 0)
 	{
 		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		FConfigFileMap::Empty(ExpectedNumElements);
 	}
 
-	FORCEINLINE bool Contains(const FString& SectionName) const
+	inline bool Contains(const FString& SectionName) const
 	{
 		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Contains(SectionName);
 	}
 
-	FORCEINLINE int32 GetKeys(TArray<FString>& Keys) const
+	inline int32 GetKeys(TArray<FString>& Keys) const
 	{
 		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::GetKeys(Keys);
 	}
 
-	FORCEINLINE int32 GetKeys(TSet<FString>& Keys) const
+	inline int32 GetKeys(TSet<FString>& Keys) const
 	{
 		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::GetKeys(Keys);
 	}
 
-	FORCEINLINE int32 Remove(KeyConstPointerType InKey)
+	inline int32 Remove(KeyConstPointerType InKey)
 	{
 		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Remove(InKey);
 	}
 
-	FORCEINLINE ValueType& Add(const KeyType& InKey, const ValueType& InValue)
+	inline ValueType& Add(const KeyType& InKey, const ValueType& InValue)
 	{
 		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Add(InKey, InValue);
 	}
 
-	FORCEINLINE ValueType& Add(const KeyType&  InKey, ValueType&& InValue)
+	inline ValueType& Add(const KeyType&  InKey, ValueType&& InValue)
 	{
 		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Add(InKey, MoveTempIfPossible(InValue));
 	}
 
-	FORCEINLINE ValueType& Add(KeyType&& InKey, const ValueType&  InValue)
+	inline ValueType& Add(KeyType&& InKey, const ValueType&  InValue)
 	{
 		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Add(MoveTempIfPossible(InKey), InValue);
 	}
 
-	FORCEINLINE ValueType& Add(KeyType&& InKey,	ValueType&& InValue)
+	inline ValueType& Add(KeyType&& InKey,	ValueType&& InValue)
 	{
 		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Add(MoveTempIfPossible(InKey), MoveTempIfPossible(InValue));
 	}
 	
-	FORCEINLINE void Append(TMap<FString, FConfigSection> Other)
+	inline void Append(TMap<FString, FConfigSection> Other)
 	{
 		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		FConfigFileMap::Append(MoveTemp(Other));
 	}
 
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		FConfigFileMap::Reset();
 	}
 
-	FORCEINLINE TRangedForConstIterator begin() const
+	inline TRangedForConstIterator begin() const
 	{
 		UE::TReadScopeLock ScopeLock(ConfigFileMapLock); 
 		return TRangedForConstIterator(Pairs.begin());
 	}
 
-	FORCEINLINE TRangedForConstIterator end() const
+	inline TRangedForConstIterator end() const
 	{
 		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return TRangedForConstIterator(Pairs.end());
@@ -786,7 +786,7 @@ private:
 
 	FConfigSection* FindOrAddSectionInternal(const FString& SectionName);
 
-	FORCEINLINE FConfigSection* FindInternal(const FString& SectionName)
+	inline FConfigSection* FindInternal(const FString& SectionName)
 	{
 		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Find(SectionName);

@@ -49,7 +49,7 @@ inline bool XOR(bool A, bool B)
 
 /** This is used to provide type specific behavior for a copy which cannot change the value of B. */
 template<typename T>
-FORCEINLINE void Move(T& A,typename TMoveSupportTraits<T>::Copy B)
+inline void Move(T& A,typename TMoveSupportTraits<T>::Copy B)
 {
 	// Destruct the previous value of A.
 	A.~T();
@@ -60,7 +60,7 @@ FORCEINLINE void Move(T& A,typename TMoveSupportTraits<T>::Copy B)
 
 /** This is used to provide type specific behavior for a move which may change the value of B. */
 template<typename T>
-FORCEINLINE void Move(T& A,typename TMoveSupportTraits<T>::Move B)
+inline void Move(T& A,typename TMoveSupportTraits<T>::Move B)
 {
 	// Destruct the previous value of A.
 	A.~T();
@@ -709,7 +709,7 @@ template <
 	typename T
 	UE_REQUIRES(std::is_same_v<T, uint32>)
 >
-FORCEINLINE T ReverseBits( T Bits )
+inline T ReverseBits( T Bits )
 {
 	Bits = ( Bits << 16) | ( Bits >> 16);
 	Bits = ( (Bits & 0x00ff00ff) << 8 ) | ( (Bits & 0xff00ff00) >> 8 );
@@ -726,28 +726,28 @@ template <typename T>
 FORCEINLINE T BitMask( uint32 Count );
 
 template <>
-FORCEINLINE uint64 BitMask<uint64>( uint32 Count )
+inline uint64 BitMask<uint64>( uint32 Count )
 {
 	checkSlow(Count <= 64);
 	return (uint64(Count < 64) << Count) - 1;
 }
 
 template <>
-FORCEINLINE uint32 BitMask<uint32>( uint32 Count )
+inline uint32 BitMask<uint32>( uint32 Count )
 {
 	checkSlow(Count <= 32);
 	return uint32(uint64(1) << Count) - 1;
 }
 
 template <>
-FORCEINLINE uint16 BitMask<uint16>( uint32 Count )
+inline uint16 BitMask<uint16>( uint32 Count )
 {
 	checkSlow(Count <= 16);
 	return uint16((uint32(1) << Count) - 1);
 }
 
 template <>
-FORCEINLINE uint8 BitMask<uint8>( uint32 Count )
+inline uint8 BitMask<uint8>( uint32 Count )
 {
 	checkSlow(Count <= 8);
 	return uint8((uint32(1) << Count) - 1);

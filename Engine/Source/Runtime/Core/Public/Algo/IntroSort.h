@@ -170,7 +170,7 @@ namespace Algo
 	 * @param Proj			The projection to sort by when applied to the element.
 	 */
 	template <typename RangeType, typename ProjectionType>
-	FORCEINLINE void IntroSortBy(RangeType&& Range, ProjectionType Proj)
+	inline void IntroSortBy(RangeType&& Range, ProjectionType Proj)
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
@@ -188,7 +188,7 @@ namespace Algo
 	 * @param Predicate		A binary predicate object, applied to the projection, used to specify if one element should precede another.
 	 */
 	template <typename RangeType, typename ProjectionType, typename PredicateType>
-	FORCEINLINE void IntroSortBy(RangeType&& Range, ProjectionType Proj, PredicateType Predicate)
+	inline void IntroSortBy(RangeType&& Range, ProjectionType Proj, PredicateType Predicate)
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123

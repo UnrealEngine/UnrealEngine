@@ -23,7 +23,7 @@ namespace UE::Core::Private
 	struct FOptional
 	{
 		template<typename Derived>
-		[[nodiscard]] FORCEINLINE static constexpr bool IsSet(Derived* This)
+		[[nodiscard]] inline static constexpr bool IsSet(Derived* This)
 		{
 			if constexpr (Derived::bUsingIntrusiveUnsetState)
 			{

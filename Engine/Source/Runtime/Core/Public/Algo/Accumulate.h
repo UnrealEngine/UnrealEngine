@@ -33,7 +33,7 @@ namespace Algo
 	* @return the result of summing all the elements of Input
 	*/
 	template <typename T, typename A, typename OpT>
-	[[nodiscard]] FORCEINLINE T Accumulate(const A& Input, T Init, OpT Op)
+	[[nodiscard]] inline T Accumulate(const A& Input, T Init, OpT Op)
 	{
 		T Result = MoveTemp(Init);
 		for (const auto& InputElem : Input)
@@ -68,7 +68,7 @@ namespace Algo
 	* @return the result of mapping and then summing all the elements of Input
 	*/
 	template <typename T, typename A, typename MapT, typename OpT>
-	[[nodiscard]] FORCEINLINE T TransformAccumulate(const A& Input, MapT MapOp, T Init, OpT Op)
+	[[nodiscard]] inline T TransformAccumulate(const A& Input, MapT MapOp, T Init, OpT Op)
 	{
 		T Result = MoveTemp(Init);
 		for (const auto& InputElem : Input)

@@ -73,7 +73,7 @@ struct DefaultKeyFuncs : BaseKeyFuncs<ElementType,ElementType,bInAllowDuplicateK
 /** This is used to provide type specific behavior for a move which will destroy B. */
 /** Should be in UnrealTemplate but isn't for Clang build reasons - will move later */
 template<typename T>
-FORCEINLINE void MoveByRelocate(T& A, T& B)
+inline void MoveByRelocate(T& A, T& B)
 {
 	// Destruct the previous value of A.
 	A.~T();

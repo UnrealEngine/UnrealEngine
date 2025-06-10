@@ -48,7 +48,7 @@ public:
 	* @return Pointer to the allocated memory.
 	* @see Free
 	*/
-	FORCEINLINE void* Allocate()
+	inline void* Allocate()
 	{
 #if USE_NAIVE_TLockFreeFixedSizeAllocator_TLSCacheBase
 		return FMemory::Malloc(SIZE);
@@ -97,7 +97,7 @@ public:
 	* @param Item The item to free.
 	* @see Allocate
 	*/
-	FORCEINLINE void Free(void *Item)
+	inline void Free(void *Item)
 	{
 #if USE_NAIVE_TLockFreeFixedSizeAllocator_TLSCacheBase
 		return FMemory::Free(Item);

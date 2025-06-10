@@ -168,7 +168,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE explicit TSharedRef( OtherType* InObject )
+	inline explicit TSharedRef( OtherType* InObject )
 		: Object( InObject )
 		, SharedReferenceCount( SharedPointerInternals::NewDefaultReferenceController< Mode >( InObject ) )
 	{
@@ -186,7 +186,7 @@ public:
 		typename DeleterType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedRef( OtherType* InObject, DeleterType&& InDeleter )
+	inline TSharedRef( OtherType* InObject, DeleterType&& InDeleter )
 		: Object( InObject )
 		, SharedReferenceCount( SharedPointerInternals::NewCustomReferenceController< Mode >( InObject, Forward< DeleterType >( InDeleter ) ) )
 	{
@@ -217,7 +217,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedRef( SharedPointerInternals::TRawPtrProxy< OtherType > const& InRawPtrProxy )
+	inline TSharedRef( SharedPointerInternals::TRawPtrProxy< OtherType > const& InRawPtrProxy )
 		: Object( InRawPtrProxy.Object )
 		, SharedReferenceCount( SharedPointerInternals::NewDefaultReferenceController< Mode >( InRawPtrProxy.Object ) )
 	{
@@ -242,7 +242,7 @@ public:
 		typename DeleterType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedRef( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType > const& InRawPtrProxy )
+	inline TSharedRef( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType > const& InRawPtrProxy )
 		: Object( InRawPtrProxy.Object )
 		, SharedReferenceCount( SharedPointerInternals::NewCustomReferenceController< Mode >( InRawPtrProxy.Object, InRawPtrProxy.Deleter ) )
 	{
@@ -267,7 +267,7 @@ public:
 		typename DeleterType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedRef( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType >&& InRawPtrProxy )
+	inline TSharedRef( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType >&& InRawPtrProxy )
 		: Object( InRawPtrProxy.Object )
 		, SharedReferenceCount( SharedPointerInternals::NewCustomReferenceController< Mode >( InRawPtrProxy.Object, MoveTemp( InRawPtrProxy.Deleter ) ) )
 	{
@@ -290,7 +290,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedRef( TSharedRef< OtherType, Mode > const& InSharedRef )
+	inline TSharedRef( TSharedRef< OtherType, Mode > const& InSharedRef )
 		: Object( InSharedRef.Object )
 		, SharedReferenceCount( InSharedRef.SharedReferenceCount )
 	{
@@ -305,7 +305,7 @@ public:
 	 * @param  InSharedRef  The shared reference whose object we should create an additional reference to
 	 */
 	template <typename OtherType>
-	FORCEINLINE TSharedRef( TSharedRef< OtherType, Mode > const& InSharedRef, SharedPointerInternals::FStaticCastTag )
+	inline TSharedRef( TSharedRef< OtherType, Mode > const& InSharedRef, SharedPointerInternals::FStaticCastTag )
 		: Object( static_cast< ObjectType* >( InSharedRef.Object ) )
 		, SharedReferenceCount( InSharedRef.SharedReferenceCount )
 	{
@@ -320,7 +320,7 @@ public:
 	 * @param  InSharedRef  The shared reference whose object we should create an additional reference to
 	 */
 	template <typename OtherType>
-	FORCEINLINE TSharedRef( TSharedRef< OtherType, Mode > const& InSharedRef, SharedPointerInternals::FConstCastTag )
+	inline TSharedRef( TSharedRef< OtherType, Mode > const& InSharedRef, SharedPointerInternals::FConstCastTag )
 		: Object( const_cast< ObjectType* >( InSharedRef.Object ) )
 		, SharedReferenceCount( InSharedRef.SharedReferenceCount )
 	{
@@ -334,7 +334,7 @@ public:
 	 * @param  InObject  The object pointer to use (instead of the incoming shared pointer's object)
 	 */
 	template <typename OtherType>
-	FORCEINLINE TSharedRef( TSharedRef< OtherType, Mode > const& OtherSharedRef, ObjectType* InObject )
+	inline TSharedRef( TSharedRef< OtherType, Mode > const& OtherSharedRef, ObjectType* InObject )
 		: Object( InObject )
 		, SharedReferenceCount( OtherSharedRef.SharedReferenceCount )
 	{
@@ -343,12 +343,12 @@ public:
 		check( InObject != nullptr );
 	}
 
-	FORCEINLINE TSharedRef( TSharedRef const& InSharedRef )
+	inline TSharedRef( TSharedRef const& InSharedRef )
 		: Object( InSharedRef.Object )
 		, SharedReferenceCount( InSharedRef.SharedReferenceCount )
 	{ }
 
-	FORCEINLINE TSharedRef( TSharedRef&& InSharedRef )
+	inline TSharedRef( TSharedRef&& InSharedRef )
 		: Object( InSharedRef.Object )
 		, SharedReferenceCount( InSharedRef.SharedReferenceCount )
 	{
@@ -364,14 +364,14 @@ public:
 	 *
 	 * @param  InSharedRef  Shared reference to replace with
 	 */
-	FORCEINLINE TSharedRef& operator=( TSharedRef const& InSharedRef )
+	inline TSharedRef& operator=( TSharedRef const& InSharedRef )
 	{
 		TSharedRef Temp = InSharedRef;
 		::Swap(Temp, *this);
 		return *this;
 	}
 
-	FORCEINLINE TSharedRef& operator=( TSharedRef&& InSharedRef )
+	inline TSharedRef& operator=( TSharedRef&& InSharedRef )
 	{
 		::Swap(*this, InSharedRef);
 		return *this;
@@ -389,7 +389,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedRef& operator=( SharedPointerInternals::TRawPtrProxy< OtherType > const& InRawPtrProxy )
+	inline TSharedRef& operator=( SharedPointerInternals::TRawPtrProxy< OtherType > const& InRawPtrProxy )
 	{
 		// If the following assert goes off, it means a TSharedRef was initialized from a nullptr object pointer.
 		// Shared references must never be nullptr, so either pass a valid object or consider using TSharedPtr instead.
@@ -412,7 +412,7 @@ public:
 		typename DeleterType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedRef& operator=( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType > const& InRawPtrProxy )
+	inline TSharedRef& operator=( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType > const& InRawPtrProxy )
 	{
 		// If the following assert goes off, it means a TSharedRef was initialized from a nullptr object pointer.
 		// Shared references must never be nullptr, so either pass a valid object or consider using TSharedPtr instead.
@@ -435,7 +435,7 @@ public:
 		typename DeleterType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedRef& operator=( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType >&& InRawPtrProxy )
+	inline TSharedRef& operator=( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType >&& InRawPtrProxy )
 	{
 		// If the following assert goes off, it means a TSharedRef was initialized from a nullptr object pointer.
 		// Shared references must never be nullptr, so either pass a valid object or consider using TSharedPtr instead.
@@ -470,7 +470,7 @@ public:
 	 *
 	 * @return  The object owned by this shared reference
 	 */
-	[[nodiscard]] FORCEINLINE ObjectType& Get() const
+	[[nodiscard]] inline ObjectType& Get() const
 	{
 		// Should never be nullptr as TSharedRef is never nullable
 		checkSlow( IsValid() );
@@ -482,7 +482,7 @@ public:
 	 *
 	 * @return  Reference to the object
 	 */
-	[[nodiscard]] FORCEINLINE ObjectType& operator*() const
+	[[nodiscard]] inline ObjectType& operator*() const
 	{
 		// Should never be nullptr as TSharedRef is never nullable
 		checkSlow( IsValid() );
@@ -494,7 +494,7 @@ public:
 	 *
 	 * @return  Returns a pointer to the object referenced by this shared reference
 	 */
-	[[nodiscard]] FORCEINLINE ObjectType* operator->() const
+	[[nodiscard]] inline ObjectType* operator->() const
 	{
 		// Should never be nullptr as TSharedRef is never nullable
 		checkSlow( IsValid() );
@@ -569,7 +569,7 @@ private:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE explicit TSharedRef( TSharedPtr< OtherType, Mode > const& InSharedPtr )
+	inline explicit TSharedRef( TSharedPtr< OtherType, Mode > const& InSharedPtr )
 		: Object( InSharedPtr.Object )
 		, SharedReferenceCount( InSharedPtr.SharedReferenceCount )
 	{
@@ -582,7 +582,7 @@ private:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE explicit TSharedRef( TSharedPtr< OtherType, Mode >&& InSharedPtr )
+	inline explicit TSharedRef( TSharedPtr< OtherType, Mode >&& InSharedPtr )
 		: Object( InSharedPtr.Object )
 		, SharedReferenceCount( MoveTemp(InSharedPtr.SharedReferenceCount) )
 	{
@@ -632,7 +632,7 @@ private:
 		#pragma warning(pop)
 	#endif
 
-	FORCEINLINE explicit TSharedRef(ObjectType* InObject, SharedPointerInternals::TReferenceControllerBase<Mode>* InSharedReferenceCount)
+	inline explicit TSharedRef(ObjectType* InObject, SharedPointerInternals::TReferenceControllerBase<Mode>* InSharedReferenceCount)
 		: Object(InObject)
 		, SharedReferenceCount(InSharedReferenceCount)
 	{
@@ -671,7 +671,7 @@ public:
 	 * Constructs an empty shared pointer
 	 */
 	// NOTE: FNullTag parameter is an Unreal extension to standard shared_ptr behavior
-	FORCEINLINE TSharedPtr( SharedPointerInternals::FNullTag* = nullptr )
+	inline TSharedPtr( SharedPointerInternals::FNullTag* = nullptr )
 		: Object( nullptr )
 		, SharedReferenceCount()
 	{
@@ -687,7 +687,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE explicit TSharedPtr( OtherType* InObject )
+	inline explicit TSharedPtr( OtherType* InObject )
 		: Object( InObject )
 		, SharedReferenceCount( SharedPointerInternals::NewDefaultReferenceController< Mode >( InObject ) )
 	{
@@ -708,7 +708,7 @@ public:
 		typename DeleterType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedPtr( OtherType* InObject, DeleterType&& InDeleter )
+	inline TSharedPtr( OtherType* InObject, DeleterType&& InDeleter )
 		: Object( InObject )
 		, SharedReferenceCount( SharedPointerInternals::NewCustomReferenceController< Mode >( InObject, Forward< DeleterType >( InDeleter ) ) )
 	{
@@ -727,7 +727,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedPtr( SharedPointerInternals::TRawPtrProxy< OtherType > const& InRawPtrProxy )
+	inline TSharedPtr( SharedPointerInternals::TRawPtrProxy< OtherType > const& InRawPtrProxy )
 		: Object( InRawPtrProxy.Object )
 		, SharedReferenceCount( SharedPointerInternals::NewDefaultReferenceController< Mode >( InRawPtrProxy.Object ) )
 	{
@@ -747,7 +747,7 @@ public:
 		typename DeleterType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedPtr( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType > const& InRawPtrProxy )
+	inline TSharedPtr( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType > const& InRawPtrProxy )
 		: Object( InRawPtrProxy.Object )
 		, SharedReferenceCount( SharedPointerInternals::NewCustomReferenceController< Mode >( InRawPtrProxy.Object, InRawPtrProxy.Deleter ) )
 	{
@@ -767,7 +767,7 @@ public:
 		typename DeleterType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedPtr( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType >&& InRawPtrProxy )
+	inline TSharedPtr( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType >&& InRawPtrProxy )
 		: Object( InRawPtrProxy.Object )
 		, SharedReferenceCount( SharedPointerInternals::NewCustomReferenceController< Mode >( InRawPtrProxy.Object, MoveTemp( InRawPtrProxy.Deleter ) ) )
 	{
@@ -786,19 +786,19 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedPtr( TSharedPtr< OtherType, Mode > const& InSharedPtr )
+	inline TSharedPtr( TSharedPtr< OtherType, Mode > const& InSharedPtr )
 		: Object( InSharedPtr.Object )
 		, SharedReferenceCount( InSharedPtr.SharedReferenceCount )
 	{
 	}
 
-	FORCEINLINE TSharedPtr( TSharedPtr const& InSharedPtr )
+	inline TSharedPtr( TSharedPtr const& InSharedPtr )
 		: Object( InSharedPtr.Object )
 		, SharedReferenceCount( InSharedPtr.SharedReferenceCount )
 	{
 	}
 
-	FORCEINLINE TSharedPtr( TSharedPtr&& InSharedPtr )
+	inline TSharedPtr( TSharedPtr&& InSharedPtr )
 		: Object( InSharedPtr.Object )
 		, SharedReferenceCount( MoveTemp(InSharedPtr.SharedReferenceCount) )
 	{
@@ -816,7 +816,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedPtr( TSharedRef< OtherType, Mode > const& InSharedRef )
+	inline TSharedPtr( TSharedRef< OtherType, Mode > const& InSharedRef )
 		: Object( InSharedRef.Object )
 		, SharedReferenceCount( InSharedRef.SharedReferenceCount )
 	{
@@ -833,7 +833,7 @@ public:
 	 * @param  InSharedPtr  The shared pointer whose object we should create an additional reference to
 	 */
 	template <typename OtherType>
-	FORCEINLINE TSharedPtr( TSharedPtr< OtherType, Mode > const& InSharedPtr, SharedPointerInternals::FStaticCastTag )
+	inline TSharedPtr( TSharedPtr< OtherType, Mode > const& InSharedPtr, SharedPointerInternals::FStaticCastTag )
 		: Object( static_cast< ObjectType* >( InSharedPtr.Object ) )
 		, SharedReferenceCount( InSharedPtr.SharedReferenceCount )
 	{
@@ -848,7 +848,7 @@ public:
 	 * @param  InSharedPtr  The shared pointer whose object we should create an additional reference to
 	 */
 	template <typename OtherType>
-	FORCEINLINE TSharedPtr( TSharedPtr< OtherType, Mode > const& InSharedPtr, SharedPointerInternals::FConstCastTag )
+	inline TSharedPtr( TSharedPtr< OtherType, Mode > const& InSharedPtr, SharedPointerInternals::FConstCastTag )
 		: Object( const_cast< ObjectType* >( InSharedPtr.Object ) )
 		, SharedReferenceCount( InSharedPtr.SharedReferenceCount )
 	{
@@ -862,7 +862,7 @@ public:
 	 * @param  InObject  The object pointer to use (instead of the incoming shared pointer's object)
 	 */
 	template <typename OtherType>
-	FORCEINLINE TSharedPtr( TSharedPtr< OtherType, Mode > const& OtherSharedPtr, ObjectType* InObject )
+	inline TSharedPtr( TSharedPtr< OtherType, Mode > const& OtherSharedPtr, ObjectType* InObject )
 		: Object( InObject )
 		, SharedReferenceCount( OtherSharedPtr.SharedReferenceCount )
 	{
@@ -876,7 +876,7 @@ public:
 	 * @param  InObject  The object pointer to use (instead of the incoming shared pointer's object)
 	 */
 	template <typename OtherType>
-	FORCEINLINE TSharedPtr( TSharedPtr< OtherType, Mode >&& OtherSharedPtr, ObjectType* InObject )
+	inline TSharedPtr( TSharedPtr< OtherType, Mode >&& OtherSharedPtr, ObjectType* InObject )
 		: Object( InObject )
 		, SharedReferenceCount( MoveTemp(OtherSharedPtr.SharedReferenceCount) )
 	{
@@ -891,7 +891,7 @@ public:
 	 * @param  InObject  The object pointer to use (instead of the incoming shared pointer's object)
 	 */
 	template <typename OtherType>
-	FORCEINLINE TSharedPtr( TSharedRef< OtherType, Mode > const& OtherSharedRef, ObjectType* InObject )
+	inline TSharedPtr( TSharedRef< OtherType, Mode > const& OtherSharedRef, ObjectType* InObject )
 		: Object( InObject )
 		, SharedReferenceCount( OtherSharedRef.SharedReferenceCount )
 	{
@@ -902,7 +902,7 @@ public:
 	 * referenced and will be deleted if there are no other referencers.
 	 */
 	// NOTE: The following is an Unreal extension to standard shared_ptr behavior
-	FORCEINLINE TSharedPtr& operator=( SharedPointerInternals::FNullTag* )
+	inline TSharedPtr& operator=( SharedPointerInternals::FNullTag* )
 	{
 		Reset();
 		return *this;
@@ -915,14 +915,14 @@ public:
 	 *
 	 * @param  InSharedPtr  Shared pointer to replace with
 	 */
-	FORCEINLINE TSharedPtr& operator=( TSharedPtr const& InSharedPtr )
+	inline TSharedPtr& operator=( TSharedPtr const& InSharedPtr )
 	{
 		TSharedPtr Temp = InSharedPtr;
 		::Swap(Temp, *this);
 		return *this;
 	}
 
-	FORCEINLINE TSharedPtr& operator=( TSharedPtr&& InSharedPtr )
+	inline TSharedPtr& operator=( TSharedPtr&& InSharedPtr )
 	{
 		if (this != &InSharedPtr)
 		{
@@ -945,7 +945,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedPtr& operator=( SharedPointerInternals::TRawPtrProxy< OtherType > const& InRawPtrProxy )
+	inline TSharedPtr& operator=( SharedPointerInternals::TRawPtrProxy< OtherType > const& InRawPtrProxy )
 	{
 		*this = TSharedPtr< ObjectType, Mode >( InRawPtrProxy );
 		return *this;
@@ -964,7 +964,7 @@ public:
 		typename DeleterType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedPtr& operator=( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType > const& InRawPtrProxy )
+	inline TSharedPtr& operator=( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType > const& InRawPtrProxy )
 	{
 		*this = TSharedPtr< ObjectType, Mode >( InRawPtrProxy );
 		return *this;
@@ -983,7 +983,7 @@ public:
 		typename DeleterType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TSharedPtr& operator=( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType >&& InRawPtrProxy )
+	inline TSharedPtr& operator=( SharedPointerInternals::TRawPtrProxyWithDeleter< OtherType, DeleterType >&& InRawPtrProxy )
 	{
 		*this = TSharedPtr< ObjectType, Mode >( MoveTemp( InRawPtrProxy ) );
 		return *this;
@@ -995,7 +995,7 @@ public:
 	 * @return  Reference to the object
 	 */
 	// NOTE: The following is an Unreal extension to standard shared_ptr behavior
-	[[nodiscard]] FORCEINLINE TSharedRef< ObjectType, Mode > ToSharedRef() const&
+	[[nodiscard]] inline TSharedRef< ObjectType, Mode > ToSharedRef() const&
 	{
 		// If this assert goes off, it means a shared reference was created from a shared pointer that was nullptr.
 		// Shared references are never allowed to be null.  Consider using TSharedPtr instead.
@@ -1009,7 +1009,7 @@ public:
 	 * @return  Reference to the object
 	 */
 	 // NOTE: The following is an Unreal extension to standard shared_ptr behavior
-	[[nodiscard]] FORCEINLINE TSharedRef< ObjectType, Mode > ToSharedRef() &&
+	[[nodiscard]] inline TSharedRef< ObjectType, Mode > ToSharedRef() &&
 	{
 		// If this assert goes off, it means a shared reference was created from a shared pointer that was nullptr.
 		// Shared references are never allowed to be null.  Consider using TSharedPtr instead.
@@ -1066,7 +1066,7 @@ public:
 		typename DummyObjectType = ObjectType
 		UE_REQUIRES(UE_REQUIRES_EXPR(*(DummyObjectType*)nullptr)) // this construct means that operator* is only considered for overload resolution if T is dereferenceable
 	>
-	[[nodiscard]] FORCEINLINE DummyObjectType& operator*() const
+	[[nodiscard]] inline DummyObjectType& operator*() const
 	{
 		check( IsValid() );
 		return *Object;
@@ -1077,7 +1077,7 @@ public:
 	 *
 	 * @return  Returns a pointer to the object referenced by this shared pointer
 	 */
-	[[nodiscard]] FORCEINLINE ObjectType* operator->() const
+	[[nodiscard]] inline ObjectType* operator->() const
 	{
 		check( IsValid() );
 		return Object;
@@ -1147,7 +1147,7 @@ private:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE explicit TSharedPtr( TWeakPtr< OtherType, Mode > const& InWeakPtr )
+	inline explicit TSharedPtr( TWeakPtr< OtherType, Mode > const& InWeakPtr )
 		: Object( nullptr )
 		, SharedReferenceCount( InWeakPtr.WeakReferenceCount )
 	{
@@ -1172,7 +1172,7 @@ private:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE explicit TSharedPtr(TWeakPtr< OtherType, Mode >&& InWeakPtr)
+	inline explicit TSharedPtr(TWeakPtr< OtherType, Mode >&& InWeakPtr)
 		: Object(nullptr)
 		, SharedReferenceCount( MoveTemp( InWeakPtr.WeakReferenceCount ) )
 	{
@@ -1246,7 +1246,7 @@ public:
 
 	/** Constructs an empty TWeakPtr */
 	// NOTE: FNullTag parameter is an Unreal extension to standard shared_ptr behavior
-	FORCEINLINE TWeakPtr( SharedPointerInternals::FNullTag* = nullptr )
+	inline TWeakPtr( SharedPointerInternals::FNullTag* = nullptr )
 		: Object( nullptr )
 		, WeakReferenceCount()
 	{
@@ -1262,7 +1262,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TWeakPtr( TSharedRef< OtherType, Mode > const& InSharedRef )
+	inline TWeakPtr( TSharedRef< OtherType, Mode > const& InSharedRef )
 		: Object( InSharedRef.Object )
 		, WeakReferenceCount( InSharedRef.SharedReferenceCount )
 	{
@@ -1277,7 +1277,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TWeakPtr( TSharedPtr< OtherType, Mode > const& InSharedPtr )
+	inline TWeakPtr( TSharedPtr< OtherType, Mode > const& InSharedPtr )
 		: Object( InSharedPtr.Object )
 		, WeakReferenceCount( InSharedPtr.SharedReferenceCount )
 	{
@@ -1292,7 +1292,7 @@ public:
 	 * @param  InWeakPtr  The weak pointer whose object we should create an additional reference to
 	 */
 	template <typename OtherType>
-	FORCEINLINE TWeakPtr(TWeakPtr< OtherType, Mode > const& InWeakPtr, SharedPointerInternals::FStaticCastTag)
+	inline TWeakPtr(TWeakPtr< OtherType, Mode > const& InWeakPtr, SharedPointerInternals::FStaticCastTag)
 		: Object(static_cast<ObjectType*>(InWeakPtr.Object))
 		, WeakReferenceCount(InWeakPtr.WeakReferenceCount)
 	{
@@ -1307,7 +1307,7 @@ public:
 	 * @param  InWeakPtr  The weak pointer whose object we should create an additional reference to
 	 */
 	template <typename OtherType>
-	FORCEINLINE TWeakPtr(TWeakPtr< OtherType, Mode > const& InWeakPtr, SharedPointerInternals::FConstCastTag)
+	inline TWeakPtr(TWeakPtr< OtherType, Mode > const& InWeakPtr, SharedPointerInternals::FConstCastTag)
 		: Object(const_cast<ObjectType*>(InWeakPtr.Object))
 		, WeakReferenceCount(InWeakPtr.WeakReferenceCount)
 	{
@@ -1323,7 +1323,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TWeakPtr( TWeakPtr< OtherType, Mode > const& InWeakPtr )
+	inline TWeakPtr( TWeakPtr< OtherType, Mode > const& InWeakPtr )
 		: Object( InWeakPtr.Object )
 		, WeakReferenceCount( InWeakPtr.WeakReferenceCount )
 	{
@@ -1333,20 +1333,20 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TWeakPtr( TWeakPtr< OtherType, Mode >&& InWeakPtr )
+	inline TWeakPtr( TWeakPtr< OtherType, Mode >&& InWeakPtr )
 		: Object( InWeakPtr.Object )
 		, WeakReferenceCount( MoveTemp(InWeakPtr.WeakReferenceCount) )
 	{
 		InWeakPtr.Object = nullptr;
 	}
 
-	FORCEINLINE TWeakPtr( TWeakPtr const& InWeakPtr )
+	inline TWeakPtr( TWeakPtr const& InWeakPtr )
 		: Object( InWeakPtr.Object )
 		, WeakReferenceCount( InWeakPtr.WeakReferenceCount )
 	{
 	}
 
-	FORCEINLINE TWeakPtr( TWeakPtr&& InWeakPtr )
+	inline TWeakPtr( TWeakPtr&& InWeakPtr )
 		: Object( InWeakPtr.Object )
 		, WeakReferenceCount( MoveTemp(InWeakPtr.WeakReferenceCount) )
 	{
@@ -1357,7 +1357,7 @@ public:
 	 * Assignment to a nullptr pointer.  Clears this weak pointer's reference.
 	 */
 	// NOTE: The following is an Unreal extension to standard shared_ptr behavior
-	FORCEINLINE TWeakPtr& operator=( SharedPointerInternals::FNullTag* )
+	inline TWeakPtr& operator=( SharedPointerInternals::FNullTag* )
 	{
 		Reset();
 		return *this;
@@ -1368,14 +1368,14 @@ public:
 	 *
 	 * @param  InWeakPtr  The weak pointer for the object to assign
 	 */
-	FORCEINLINE TWeakPtr& operator=( TWeakPtr const& InWeakPtr )
+	inline TWeakPtr& operator=( TWeakPtr const& InWeakPtr )
 	{
 		TWeakPtr Temp = InWeakPtr;
 		::Swap(Temp, *this);
 		return *this;
 	}
 
-	FORCEINLINE TWeakPtr& operator=( TWeakPtr&& InWeakPtr )
+	inline TWeakPtr& operator=( TWeakPtr&& InWeakPtr )
 	{
 		if (this != &InWeakPtr)
 		{
@@ -1396,7 +1396,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TWeakPtr& operator=( TWeakPtr<OtherType, Mode> const& InWeakPtr )
+	inline TWeakPtr& operator=( TWeakPtr<OtherType, Mode> const& InWeakPtr )
 	{
 		Object = InWeakPtr.Pin().Get();
 		WeakReferenceCount = InWeakPtr.WeakReferenceCount;
@@ -1407,7 +1407,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TWeakPtr& operator=( TWeakPtr<OtherType, Mode>&& InWeakPtr )
+	inline TWeakPtr& operator=( TWeakPtr<OtherType, Mode>&& InWeakPtr )
 	{
 		Object             = InWeakPtr.Object;
 		InWeakPtr.Object   = nullptr;
@@ -1425,7 +1425,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TWeakPtr& operator=( TSharedRef< OtherType, Mode > const& InSharedRef )
+	inline TWeakPtr& operator=( TSharedRef< OtherType, Mode > const& InSharedRef )
 	{
 		Object = InSharedRef.Object;
 		WeakReferenceCount = InSharedRef.SharedReferenceCount;
@@ -1441,7 +1441,7 @@ public:
 		typename OtherType
 		UE_REQUIRES(std::is_convertible_v<OtherType*, ObjectType*>)
 	>
-	FORCEINLINE TWeakPtr& operator=( TSharedPtr< OtherType, Mode > const& InSharedPtr )
+	inline TWeakPtr& operator=( TSharedPtr< OtherType, Mode > const& InSharedPtr )
 	{
 		Object = InSharedPtr.Object;
 		WeakReferenceCount = InSharedPtr.SharedReferenceCount;
@@ -1735,7 +1735,7 @@ public:		// @todo: Ideally this would be private, but template sharing problems 
 	 * Note that until this function is called, calls to AsShared() will result in an empty pointer.
 	 */
 	template< class SharedPtrType, ESPMode SharedPtrMode, class OtherType >
-	FORCEINLINE void UpdateWeakReferenceInternal( TSharedPtr< SharedPtrType, SharedPtrMode > const* InSharedPtr, OtherType* InObject ) const
+	inline void UpdateWeakReferenceInternal( TSharedPtr< SharedPtrType, SharedPtrMode > const* InSharedPtr, OtherType* InObject ) const
 	{
 		static_assert(SharedPtrMode == Mode, "You cannot use a TSharedPtr of one mode with a type which inherits TSharedFromThis of another mode.");
 
@@ -1751,7 +1751,7 @@ public:		// @todo: Ideally this would be private, but template sharing problems 
 	 * Note that until this function is called, calls to AsShared() will result in an empty pointer.
 	 */
 	template< class SharedRefType, ESPMode SharedPtrMode, class OtherType >
-	FORCEINLINE void UpdateWeakReferenceInternal( TSharedRef< SharedRefType, SharedPtrMode > const* InSharedRef, OtherType* InObject ) const
+	inline void UpdateWeakReferenceInternal( TSharedRef< SharedRefType, SharedPtrMode > const* InSharedRef, OtherType* InObject ) const
 	{
 		static_assert(SharedPtrMode == Mode, "You cannot use a TSharedPtr of one mode with a type which inherits TSharedFromThis of another mode.");
 
@@ -2331,7 +2331,7 @@ template< class CastToType, class CastFromType, ESPMode Mode >
  */
 // NOTE: The following is an Unreal extension to standard shared_ptr behavior
 template< class ObjectType >
-[[nodiscard]] FORCEINLINE SharedPointerInternals::TRawPtrProxy< ObjectType > MakeShareable( ObjectType* InObject )
+[[nodiscard]] inline SharedPointerInternals::TRawPtrProxy< ObjectType > MakeShareable( ObjectType* InObject )
 {
 	///////////////////////////////////////////////////////////////////////////////////////////////
 	// If you get an 'ambiguous call' compile error in this function, it means you have multiple //
@@ -2355,7 +2355,7 @@ template< class ObjectType >
  */
 // NOTE: The following is an Unreal extension to standard shared_ptr behavior
 template< class ObjectType, class DeleterType >
-[[nodiscard]] FORCEINLINE SharedPointerInternals::TRawPtrProxyWithDeleter< ObjectType, DeleterType > MakeShareable( ObjectType* InObject, DeleterType&& InDeleter )
+[[nodiscard]] inline SharedPointerInternals::TRawPtrProxyWithDeleter< ObjectType, DeleterType > MakeShareable( ObjectType* InObject, DeleterType&& InDeleter )
 {
 	///////////////////////////////////////////////////////////////////////////////////////////////
 	// If you get an 'ambiguous call' compile error in this function, it means you have multiple //
@@ -2393,7 +2393,7 @@ template< class ObjectType, class DeleterType >
  *     TSharedPtr<FMyType> Val = MakeShared<FMyType>(FMyType::FPrivateToken{}, 5, 3.14f, TEXT("Banana"));
  */
 template <typename InObjectType, ESPMode InMode = ESPMode::ThreadSafe, typename... InArgTypes>
-[[nodiscard]] FORCEINLINE TSharedRef<InObjectType, InMode> MakeShared(InArgTypes&&... Args)
+[[nodiscard]] inline TSharedRef<InObjectType, InMode> MakeShared(InArgTypes&&... Args)
 {
 	SharedPointerInternals::TIntrusiveReferenceController<InObjectType, InMode>* Controller = SharedPointerInternals::NewIntrusiveReferenceController<InMode, InObjectType>(Forward<InArgTypes>(Args)...);
 	return UE::Core::Private::MakeSharedRef<InObjectType, InMode>(Controller->GetObjectPtr(), (SharedPointerInternals::TReferenceControllerBase<InMode>*)Controller);
@@ -2405,7 +2405,7 @@ template <typename InObjectType, ESPMode InMode = ESPMode::ThreadSafe, typename.
  * @param  PointerArray  The pointer array to prune invalid pointers out of
  */
 template <class Type>
-FORCEINLINE void CleanupPointerArray(TArray< TWeakPtr<Type> >& PointerArray)
+inline void CleanupPointerArray(TArray< TWeakPtr<Type> >& PointerArray)
 {
 	TArray< TWeakPtr<Type> > NewArray;
 	for (int32 i = 0; i < PointerArray.Num(); ++i)
@@ -2424,7 +2424,7 @@ FORCEINLINE void CleanupPointerArray(TArray< TWeakPtr<Type> >& PointerArray)
  * @param  PointerMap  The pointer map to prune invalid pointers out of
  */
 template <class KeyType, class ValueType>
-FORCEINLINE void CleanupPointerMap(TMap< TWeakPtr<KeyType>, ValueType >& PointerMap)
+inline void CleanupPointerMap(TMap< TWeakPtr<KeyType>, ValueType >& PointerMap)
 {
 	TMap< TWeakPtr<KeyType>, ValueType > NewMap;
 	for (typename TMap< TWeakPtr<KeyType>, ValueType >::TConstIterator Op(PointerMap); Op; ++Op)

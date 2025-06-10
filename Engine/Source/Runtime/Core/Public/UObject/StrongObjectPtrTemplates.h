@@ -54,7 +54,7 @@ public:
 		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "TStrongObjectPtr can only be constructed with UObject types");
 	}
 
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE explicit TStrongObjectPtr(ObjectType* InObject)
+	[[nodiscard]] inline explicit TStrongObjectPtr(ObjectType* InObject)
 	{
 		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "TStrongObjectPtr can only be constructed with UObject types");
 		Reset(InObject);
@@ -75,7 +75,7 @@ public:
 		Reset(InOther.Get());
 	}
 
-	FORCEINLINE_DEBUGGABLE TStrongObjectPtr& operator=(const TStrongObjectPtr& InOther)
+	inline TStrongObjectPtr& operator=(const TStrongObjectPtr& InOther)
 	{
 		Reset(InOther.Get());
 		return *this;
@@ -86,19 +86,19 @@ public:
 		typename OtherReferencerNameProvider
 		UE_REQUIRES(std::is_convertible_v<OtherObjectType*, ObjectType*>)
 	>
-	FORCEINLINE_DEBUGGABLE TStrongObjectPtr& operator=(const TStrongObjectPtr<OtherObjectType, OtherReferencerNameProvider>& InOther)
+	inline TStrongObjectPtr& operator=(const TStrongObjectPtr<OtherObjectType, OtherReferencerNameProvider>& InOther)
 	{
 		Reset(InOther.Get());
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE ObjectType& operator*() const
+	[[nodiscard]] inline ObjectType& operator*() const
 	{
 		check(IsValid());
 		return *(ObjectType*)Get();
 	}
 
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE ObjectType* operator->() const
+	[[nodiscard]] inline ObjectType* operator->() const
 	{
 		check(IsValid());
 		return (ObjectType*)Get();
@@ -119,7 +119,7 @@ public:
 		return (ObjectType*)Object;
 	}
 
-	FORCEINLINE_DEBUGGABLE void Reset()
+	inline void Reset()
 	{
 		if (Object)
 		{
@@ -134,14 +134,14 @@ private:
 	template<class T, class TWeakObjectPtrBase> friend struct TWeakObjectPtr;
 
 	// Attach an object without incrementing its ref-count.
-	FORCEINLINE_DEBUGGABLE void Attach(ObjectType* InNewObject)
+	inline void Attach(ObjectType* InNewObject)
 	{
 		Reset();
 		Object = InNewObject;
 	}
 
 	// Detach the current owned object without decrementing its ref-count.
-	FORCEINLINE_DEBUGGABLE ObjectType* Detach()
+	inline ObjectType* Detach()
 	{
 		ObjectType* DetachedObject = Get();
 		Object = nullptr;
@@ -149,7 +149,7 @@ private:
 	}
 
 public:
-	FORCEINLINE_DEBUGGABLE void Reset(ObjectType* InNewObject)
+	inline void Reset(ObjectType* InNewObject)
 	{
 		if (InNewObject)
 		{

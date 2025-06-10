@@ -154,7 +154,7 @@ public:
 		return &(RawPointer);
 	}
 
-	FORCEINLINE PointerType* operator->() const 
+	inline PointerType* operator->() const 
 	{
 		check(RawPointer != NULL);
 		return RawPointer;

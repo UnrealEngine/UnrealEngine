@@ -27,7 +27,7 @@ class IMappedFileRegion
 
 public:
 
-	FORCEINLINE IMappedFileRegion(const uint8* InMappedPtr, size_t InMappedSize, const FString& InDebugFilename, size_t InDebugOffsetRelativeToFile)
+	inline IMappedFileRegion(const uint8* InMappedPtr, size_t InMappedSize, const FString& InDebugFilename, size_t InDebugOffsetRelativeToFile)
 		: MappedPtr(InMappedPtr)
 		, MappedSize(InMappedSize)
 		, DebugFilename(InDebugFilename)
@@ -50,7 +50,7 @@ public:
 	* Return the pointer to the mapped region. 
 	* @return Returned size of the file or -1 if the file was not found, the request was canceled or other error.
 	**/
-	FORCEINLINE const uint8* GetMappedPtr()
+	inline const uint8* GetMappedPtr()
 	{
 		CheckInvariants();
 		return MappedPtr;
@@ -59,7 +59,7 @@ public:
 	/**
 	* Return the size of the mapped region.
 	**/
-	FORCEINLINE int64 GetMappedSize()
+	inline int64 GetMappedSize()
 	{
 		CheckInvariants();
 		return MappedSize;

@@ -34,7 +34,7 @@ CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogLockFreeList, Log, All);
 	CORE_API void DoTestCriticalStall();
 	extern CORE_API int32 GTestCriticalStalls;
 
-	FORCEINLINE void TestCriticalStall()
+	inline void TestCriticalStall()
 	{
 		if (GTestCriticalStalls)
 		{
@@ -73,7 +73,7 @@ public:
 		}
 	}
 
-	FORCEINLINE uint32 Alloc(uint32 Count = 1)
+	inline uint32 Alloc(uint32 Count = 1)
 	{
 		uint32 FirstItem = NextIndex.Add(Count);
 		if (FirstItem + Count > MaxTotalItems)
@@ -86,7 +86,7 @@ public:
 		}
 		return FirstItem;
 	}
-	[[nodiscard]] FORCEINLINE T* GetItem(uint32 Index)
+	[[nodiscard]] inline T* GetItem(uint32 Index)
 	{
 		if (!Index)
 		{
@@ -143,7 +143,7 @@ struct FIndexedPointer
 		static_assert(((MAX_LOCK_FREE_LINKS - 1) & MAX_LOCK_FREE_LINKS) == 0, "MAX_LOCK_FREE_LINKS must be a power of two");
 		Ptrs.store(0, std::memory_order_relaxed);
 	}
-	FORCEINLINE void SetAll(uint32 Ptr, uint64 CounterAndState)
+	inline void SetAll(uint32 Ptr, uint64 CounterAndState)
 	{
 		checkLockFreePointerList(Ptr < MAX_LOCK_FREE_LINKS && CounterAndState < (uint64(1) << (64 - MAX_LOCK_FREE_LINKS_AS_BITS)));
 		Ptrs.store(uint64(Ptr) | (CounterAndState << MAX_LOCK_FREE_LINKS_AS_BITS), std::memory_order_relaxed);
@@ -169,7 +169,7 @@ struct FIndexedPointer
 		SetAll(GetPtr(), To);
 	}
 
-	FORCEINLINE void AdvanceCounterAndState(const FIndexedPointer &From, uint64 TABAInc)
+	inline void AdvanceCounterAndState(const FIndexedPointer &From, uint64 TABAInc)
 	{
 		SetCounterAndState(From.GetCounterAndState() + TABAInc);
 		if (UNLIKELY(GetCounterAndState() < From.GetCounterAndState()))
@@ -186,20 +186,20 @@ struct FIndexedPointer
 	}
 
 	template<uint64 TABAInc>
-	FORCEINLINE void SetState(uint64 Value)
+	inline void SetState(uint64 Value)
 	{
 		checkLockFreePointerList(Value < TABAInc);
 		SetCounterAndState((GetCounterAndState() & ~(TABAInc - 1)) | Value);
 	}
 
-	FORCEINLINE void AtomicRead(const FIndexedPointer& Other)
+	inline void AtomicRead(const FIndexedPointer& Other)
 	{
 		checkLockFreePointerList(IsAligned(&Ptrs, 8) && IsAligned(&Other.Ptrs, 8));
 		Ptrs.store(Other.Ptrs.load(std::memory_order_acquire), std::memory_order_relaxed);
 		TestCriticalStall();
 	}
 
-	FORCEINLINE bool InterlockedCompareExchange(const FIndexedPointer& Exchange, const FIndexedPointer& Comparand)
+	inline bool InterlockedCompareExchange(const FIndexedPointer& Exchange, const FIndexedPointer& Comparand)
 	{
 		TestCriticalStall();
 		uint64 Expected = Comparand.Ptrs.load(std::memory_order_relaxed);
@@ -267,7 +267,7 @@ class FLockFreePointerListLIFORoot
 	typedef FLockFreeLinkPolicy::TLinkPtr TLinkPtr;
 
 public:
-	[[nodiscard]] FORCEINLINE FLockFreePointerListLIFORoot()
+	[[nodiscard]] inline FLockFreePointerListLIFORoot()
 	{
 		// We want to make sure we have quite a lot of extra counter values to avoid the ABA problem. This could probably be relaxed, but eventually it will be dangerous. 
 		// The question is "how many queue operations can a thread starve for".
@@ -399,7 +399,7 @@ public:
 		return !Head.GetPtr();
 	}
 
-	[[nodiscard]] FORCEINLINE uint64 GetState() const
+	[[nodiscard]] inline uint64 GetState() const
 	{
 		TDoublePtr LocalHead;
 		LocalHead.AtomicRead(Head);
@@ -549,7 +549,7 @@ class FLockFreePointerFIFOBase
 	typedef FLockFreeLinkPolicy::TLinkPtr TLinkPtr;
 public:
 
-	[[nodiscard]] FORCEINLINE FLockFreePointerFIFOBase()
+	[[nodiscard]] inline FLockFreePointerFIFOBase()
 	{
 		// We want to make sure we have quite a lot of extra counter values to avoid the ABA problem. This could probably be relaxed, but eventually it will be dangerous. 
 		// The question is "how many queue operations can a thread starve for".
@@ -669,7 +669,7 @@ public:
 	}
 
 
-	[[nodiscard]] FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] inline bool IsEmpty() const
 	{
 		TDoublePtr LocalHead;
 		LocalHead.AtomicRead(Head);

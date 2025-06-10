@@ -120,7 +120,7 @@ public:
 	/**
 	 * Default constructor - initializes the TUniquePtr to null.
 	 */
-	FORCEINLINE TUniquePtr()
+	inline TUniquePtr()
 		: Deleter()
 		, Ptr    (nullptr)
 	{
@@ -135,7 +135,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	explicit FORCEINLINE TUniquePtr(U* InPtr)
+	explicit inline TUniquePtr(U* InPtr)
 		: Deleter()
 		, Ptr    (InPtr)
 	{
@@ -150,7 +150,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	explicit FORCEINLINE TUniquePtr(U* InPtr, Deleter&& InDeleter)
+	explicit inline TUniquePtr(U* InPtr, Deleter&& InDeleter)
 		: Deleter(MoveTemp(InDeleter))
 		, Ptr    (InPtr)
 	{
@@ -165,7 +165,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	explicit FORCEINLINE TUniquePtr(U* InPtr, const Deleter& InDeleter)
+	explicit inline TUniquePtr(U* InPtr, const Deleter& InDeleter)
 		: Deleter(InDeleter)
 		, Ptr    (InPtr)
 	{
@@ -174,7 +174,7 @@ public:
 	/**
 	 * nullptr constructor - initializes the TUniquePtr to null.
 	 */
-	FORCEINLINE TUniquePtr(TYPE_OF_NULLPTR)
+	inline TUniquePtr(TYPE_OF_NULLPTR)
 		: Deleter()
 		, Ptr    (nullptr)
 	{
@@ -183,7 +183,7 @@ public:
 	/**
 	 * Move constructor
 	 */
-	FORCEINLINE TUniquePtr(TUniquePtr&& Other)
+	inline TUniquePtr(TUniquePtr&& Other)
 		: Deleter(MoveTemp(Other.GetDeleter()))
 		, Ptr    (Other.Ptr)
 	{
@@ -201,7 +201,7 @@ public:
 			std::is_convertible_v<OtherT*, T*>
 		)
 	>
-	FORCEINLINE TUniquePtr(TUniquePtr<OtherT, OtherDeleter>&& Other)
+	inline TUniquePtr(TUniquePtr<OtherT, OtherDeleter>&& Other)
 		: Deleter(MoveTemp(Other.GetDeleter()))
 		, Ptr    (Other.Ptr)
 	{
@@ -211,7 +211,7 @@ public:
 	/**
 	 * Move assignment operator
 	 */
-	FORCEINLINE TUniquePtr& operator=(TUniquePtr&& Other)
+	inline TUniquePtr& operator=(TUniquePtr&& Other)
 	{
 		if (this != &Other)
 		{
@@ -238,7 +238,7 @@ public:
 			std::is_convertible_v<OtherT*, T*>
 		)
 	>
-	FORCEINLINE TUniquePtr& operator=(TUniquePtr<OtherT, OtherDeleter>&& Other)
+	inline TUniquePtr& operator=(TUniquePtr<OtherT, OtherDeleter>&& Other)
 	{
 		// We delete last, because we don't want odd side effects if the destructor of T relies on the state of this or Other
 		T* OldPtr = Ptr;
@@ -254,7 +254,7 @@ public:
 	/**
 	 * Nullptr assignment operator
 	 */
-	FORCEINLINE TUniquePtr& operator=(TYPE_OF_NULLPTR)
+	inline TUniquePtr& operator=(TYPE_OF_NULLPTR)
 	{
 		// We delete last, because we don't want odd side effects if the destructor of T relies on the state of this
 		T* OldPtr = Ptr;
@@ -331,7 +331,7 @@ public:
 	 *
 	 * @return The pointer to the object that was owned by the TUniquePtr, or nullptr if no object was being owned.
 	 */
-	[[nodiscard]] FORCEINLINE T* Release()
+	[[nodiscard]] inline T* Release()
 	{
 		T* Result = Ptr;
 		Ptr = nullptr;
@@ -343,7 +343,7 @@ public:
 	 *
 	 * @param InPtr A pointer to the object to take ownership of.
 	 */
-	FORCEINLINE void Reset(T* InPtr = nullptr)
+	inline void Reset(T* InPtr = nullptr)
 	{
 		if (Ptr != InPtr)
 		{
@@ -511,7 +511,7 @@ public:
 	/**
 	 * Default constructor - initializes the TUniquePtr to null.
 	 */
-	FORCEINLINE TUniquePtr()
+	inline TUniquePtr()
 		: Deleter()
 		, Ptr    (nullptr)
 	{
@@ -526,7 +526,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
 	>
-	explicit FORCEINLINE TUniquePtr(U* InPtr)
+	explicit inline TUniquePtr(U* InPtr)
 		: Deleter()
 		, Ptr    (InPtr)
 	{
@@ -541,7 +541,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
 	>
-	explicit FORCEINLINE TUniquePtr(U* InPtr, Deleter&& InDeleter)
+	explicit inline TUniquePtr(U* InPtr, Deleter&& InDeleter)
 		: Deleter(MoveTemp(InDeleter))
 		, Ptr    (InPtr)
 	{
@@ -556,7 +556,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
 	>
-	explicit FORCEINLINE TUniquePtr(U* InPtr, const Deleter& InDeleter)
+	explicit inline TUniquePtr(U* InPtr, const Deleter& InDeleter)
 		: Deleter(InDeleter)
 		, Ptr    (InPtr)
 	{
@@ -565,7 +565,7 @@ public:
 	/**
 	 * nullptr constructor - initializes the TUniquePtr to null.
 	 */
-	FORCEINLINE TUniquePtr(TYPE_OF_NULLPTR)
+	inline TUniquePtr(TYPE_OF_NULLPTR)
 		: Deleter()
 		, Ptr    (nullptr)
 	{
@@ -574,7 +574,7 @@ public:
 	/**
 	 * Move constructor
 	 */
-	FORCEINLINE TUniquePtr(TUniquePtr&& Other)
+	inline TUniquePtr(TUniquePtr&& Other)
 		: Deleter(MoveTemp(Other.GetDeleter()))
 		, Ptr    (Other.Ptr)
 	{
@@ -589,7 +589,7 @@ public:
 		typename OtherDeleter
 		UE_REQUIRES(std::is_convertible_v<OtherT(*)[], T(*)[]>)
 	>
-	FORCEINLINE TUniquePtr(TUniquePtr<OtherT, OtherDeleter>&& Other)
+	inline TUniquePtr(TUniquePtr<OtherT, OtherDeleter>&& Other)
 		: Deleter(MoveTemp(Other.GetDeleter()))
 		, Ptr    (Other.Ptr)
 	{
@@ -599,7 +599,7 @@ public:
 	/**
 	 * Move assignment operator
 	 */
-	FORCEINLINE TUniquePtr& operator=(TUniquePtr&& Other)
+	inline TUniquePtr& operator=(TUniquePtr&& Other)
 	{
 		if (this != &Other)
 		{
@@ -623,7 +623,7 @@ public:
 		typename OtherDeleter
 		UE_REQUIRES(std::is_convertible_v<OtherT(*)[], T(*)[]>)
 	>
-	FORCEINLINE TUniquePtr& operator=(TUniquePtr<OtherT, OtherDeleter>&& Other)
+	inline TUniquePtr& operator=(TUniquePtr<OtherT, OtherDeleter>&& Other)
 	{
 		// We delete last, because we don't want odd side effects if the destructor of T relies on the state of this or Other
 		T* OldPtr = Ptr;
@@ -639,7 +639,7 @@ public:
 	/**
 	 * Nullptr assignment operator
 	 */
-	FORCEINLINE TUniquePtr& operator=(TYPE_OF_NULLPTR)
+	inline TUniquePtr& operator=(TYPE_OF_NULLPTR)
 	{
 		// We delete last, because we don't want odd side effects if the destructor of T relies on the state of this
 		T* OldPtr = Ptr;
@@ -702,7 +702,7 @@ public:
 	 *
 	 * @return The pointer to the array that was owned by the TUniquePtr, or nullptr if no array was being owned.
 	 */
-	[[nodiscard]] FORCEINLINE T* Release()
+	[[nodiscard]] inline T* Release()
 	{
 		T* Result = Ptr;
 		Ptr = nullptr;
@@ -718,7 +718,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
 	>
-	FORCEINLINE void Reset(U* InPtr)
+	inline void Reset(U* InPtr)
 	{
 		// We delete last, because we don't want odd side effects if the destructor of T relies on the state of this
 		T* OldPtr = Ptr;
@@ -726,7 +726,7 @@ public:
 		GetDeleter()(OldPtr);
 	}
 
-	FORCEINLINE void Reset(TYPE_OF_NULLPTR InPtr = nullptr)
+	inline void Reset(TYPE_OF_NULLPTR InPtr = nullptr)
 	{
 		// We delete last, because we don't want odd side effects if the destructor of T relies on the state of this
 		T* OldPtr = Ptr;
@@ -950,7 +950,7 @@ template <
 	typename T
 	UE_REQUIRES(TIsUnboundedArray<T>::Value)
 >
-[[nodiscard]] FORCEINLINE TUniquePtr<T> MakeUnique(SIZE_T Size)
+[[nodiscard]] inline TUniquePtr<T> MakeUnique(SIZE_T Size)
 {
 	using ElementType = std::remove_extent_t<T>;
 	return TUniquePtr<T>(new ElementType[Size]());
@@ -968,7 +968,7 @@ template <
 	typename T
 	UE_REQUIRES(TIsUnboundedArray<T>::Value)
 >
-[[nodiscard]] FORCEINLINE TUniquePtr<T> MakeUniqueForOverwrite(SIZE_T Size)
+[[nodiscard]] inline TUniquePtr<T> MakeUniqueForOverwrite(SIZE_T Size)
 {
 	using ElementType = std::remove_extent_t<T>;
 	return TUniquePtr<T>(new ElementType[Size]);

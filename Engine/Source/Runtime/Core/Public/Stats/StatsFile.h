@@ -368,7 +368,7 @@ protected:
 	CORE_API void WriteCondensedMessages( FArchive& Ar, int64 TargetFrame );
 
 	/** Sends an FName, and the string it represents if we have not sent that string before. **/
-	FORCEINLINE_STATS void WriteFName( FArchive& Ar, FStatNameAndInfo NameAndInfo )
+	inline void WriteFName( FArchive& Ar, FStatNameAndInfo NameAndInfo )
 	{
 		FName RawName = NameAndInfo.GetRawName();
 		bool bSendFName = !FNamesSent.Contains( RawName.GetComparisonIndex() );
@@ -391,7 +391,7 @@ protected:
 	}
 
 	/** Write a stat message. **/
-	FORCEINLINE_STATS void WriteMessage( FArchive& Ar, FStatMessage const& Item )
+	inline void WriteMessage( FArchive& Ar, FStatMessage const& Item )
 	{
 		WriteFName( Ar, Item.NameAndInfo );
 		switch (Item.NameAndInfo.GetField<EStatDataType>())
@@ -687,7 +687,7 @@ public:
 	}
 
 	/** Read and translate or create an FName. **/
-	FORCEINLINE_STATS FStatNameAndInfo ReadFName( FArchive& Ar, bool bHasFNameMap )
+	inline FStatNameAndInfo ReadFName( FArchive& Ar, bool bHasFNameMap )
 	{
 		// If we read the whole FNames translation map, we don't want to add the FName again.
 		// This is a bit tricky, even if we have the FName translation map, we still need to read the FString.
@@ -751,7 +751,7 @@ public:
 	}
 
 	/** Read a stat message. **/
-	FORCEINLINE_STATS FStatMessage ReadMessage( FArchive& Ar, bool bHasFNameMap = false )
+	inline FStatMessage ReadMessage( FArchive& Ar, bool bHasFNameMap = false )
 	{
 		FStatMessage Result( ReadFName( Ar, bHasFNameMap ) );
 		Result.Clear();

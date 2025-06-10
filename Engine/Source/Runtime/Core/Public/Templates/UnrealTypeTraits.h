@@ -82,7 +82,7 @@ template<typename T>
 struct TFormatSpecifier
 {
 	template <typename CharType = TCHAR>
-	FORCEINLINE static constexpr decltype(auto) GetFormatSpecifier()
+	inline static constexpr decltype(auto) GetFormatSpecifier()
 	{
 		// Force the template instantiation to be dependent upon T so the compiler cannot automatically decide that this template can never be instantiated.
 		// If the static_assert below were a constant 0 or something not dependent on T, compilers are free to detect this and fail to compile the template.
@@ -189,7 +189,7 @@ struct TIsWeakPointerType
 template<typename T> 
 struct TNameOf
 { 
-	FORCEINLINE static TCHAR const* GetName()
+	inline static TCHAR const* GetName()
 	{
 		check(0); // request for the name of a type we do not know about
 		return TEXT("Unknown");

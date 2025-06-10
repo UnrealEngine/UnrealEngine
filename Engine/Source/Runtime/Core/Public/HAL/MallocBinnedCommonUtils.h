@@ -15,7 +15,7 @@
 	class FNoAllocScopeCycleCounter
 	{
 	public:
-		FORCEINLINE FNoAllocScopeCycleCounter(const ANSICHAR* InStatString)
+		inline FNoAllocScopeCycleCounter(const ANSICHAR* InStatString)
 		{
 			if (FFrameProProfiler::IsThreadContextReady() && GCycleStatsShouldEmitNamedEvents)
 			{
@@ -24,7 +24,7 @@
 			}
 		}
 
-		FORCEINLINE ~FNoAllocScopeCycleCounter()
+		inline ~FNoAllocScopeCycleCounter()
 		{
 			if (StatString)
 			{

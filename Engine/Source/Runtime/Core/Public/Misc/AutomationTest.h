@@ -1899,7 +1899,7 @@ public:
 	/**
 	 * Enqueues a new latent command.
 	 */
-	FORCEINLINE void AddCommand(IAutomationLatentCommand* NewCommand)
+	inline void AddCommand(IAutomationLatentCommand* NewCommand)
 	{
 		TSharedRef<IAutomationLatentCommand> CommandPtr = MakeShareable(NewCommand);
 		FAutomationTestFramework::Get().EnqueueLatentCommand(CommandPtr);
@@ -1908,7 +1908,7 @@ public:
 	/**
 	 * Enqueues a new latent network command.
 	 */
-	FORCEINLINE void AddCommand(IAutomationNetworkCommand* NewCommand)
+	inline void AddCommand(IAutomationNetworkCommand* NewCommand)
 	{
 		TSharedRef<IAutomationNetworkCommand> CommandPtr = MakeShareable(NewCommand);
 		FAutomationTestFramework::Get().EnqueueNetworkCommand(CommandPtr);
@@ -2143,7 +2143,7 @@ public:
 	 * @see TestNotEqual
 	 */
 	template<typename ValueType> 
-	FORCEINLINE bool TestEqual(const TCHAR* What, const ValueType& Actual, const ValueType& Expected)
+	inline bool TestEqual(const TCHAR* What, const ValueType& Actual, const ValueType& Expected)
 	{
 		if (Actual != Expected)
 		{
@@ -2320,7 +2320,7 @@ public:
 	 * @see TestValid
 	 */
 	template<typename ValueType>
-	FORCEINLINE bool TestInvalid(const TCHAR* Description, const ValueType& Value)
+	inline bool TestInvalid(const TCHAR* Description, const ValueType& Value)
 	{
 		if (Value.IsValid())
 		{
@@ -2346,7 +2346,7 @@ public:
 	 * @see TestEqual
 	 */
 	template<typename ValueType>
-	FORCEINLINE bool TestNotEqual(const TCHAR* Description, const ValueType& Actual, const ValueType& Expected)
+	inline bool TestNotEqual(const TCHAR* Description, const ValueType& Actual, const ValueType& Expected)
 	{
 		if (Actual == Expected)
 		{
@@ -2383,7 +2383,7 @@ public:
 	 * @see TestNull
 	 */
 	template<typename ValueType>
-	FORCEINLINE bool TestNotNull(const TCHAR* What, const ValueType* Pointer)
+	inline bool TestNotNull(const TCHAR* What, const ValueType* Pointer)
 	{
 		if (Pointer == nullptr)
 		{
@@ -2408,7 +2408,7 @@ public:
 	 * @see TestSame, TestNotSamePtr
 	 */
 	template<typename ValueType>
-	FORCEINLINE bool TestNotSame(const TCHAR* Description, const ValueType& Actual, const ValueType& Expected)
+	inline bool TestNotSame(const TCHAR* Description, const ValueType& Actual, const ValueType& Expected)
 	{
 		if (&Actual == &Expected)
 		{
@@ -2433,7 +2433,7 @@ public:
 	 * @see TestNotSamePtr, TestSame
 	 */
 	template<typename ValueType>
-	FORCEINLINE bool TestNotSamePtr(const TCHAR* Description, const ValueType* Actual, const ValueType* Expected)
+	inline bool TestNotSamePtr(const TCHAR* Description, const ValueType* Actual, const ValueType* Expected)
 	{
 		if (nullptr == Actual)
 		{
@@ -2481,7 +2481,7 @@ public:
 	 * @see TestNotSame, TestSamePtr
 	 */
 	template<typename ValueType>
-	FORCEINLINE bool TestSame(const TCHAR* Description, const ValueType& Actual, const ValueType& Expected)
+	inline bool TestSame(const TCHAR* Description, const ValueType& Actual, const ValueType& Expected)
 	{
 		if (&Actual != &Expected)
 		{
@@ -2506,7 +2506,7 @@ public:
 	 * @see TestNotSamePtr, TestNotSame
 	 */
 	template<typename ValueType>
-	FORCEINLINE bool TestSamePtr(const TCHAR* Description, const ValueType* Actual, const ValueType* Expected)
+	inline bool TestSamePtr(const TCHAR* Description, const ValueType* Actual, const ValueType* Expected)
 	{
 		if (nullptr == Actual)
 		{
@@ -2556,7 +2556,7 @@ public:
 	 * @see TestInvalid
 	 */
 	template<typename ValueType>
-	FORCEINLINE bool TestValid(const TCHAR* Description, const ValueType& Value)
+	inline bool TestValid(const TCHAR* Description, const ValueType& Value)
 	{
 		if (!Value.IsValid())
 		{

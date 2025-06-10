@@ -17,19 +17,19 @@ public:
 	/**
 	 * Advances the iterator to the next element.
 	 */
-	FORCEINLINE void Next()
+	inline void Next()
 	{
 		checkSlow(CurrentLink);
 		CurrentLink = (ContainerType*)CurrentLink->GetNextLink();
 	}
 
-	FORCEINLINE TLinkedListIteratorBase& operator++()
+	inline TLinkedListIteratorBase& operator++()
 	{
 		Next();
 		return *this;
 	}
 
-	FORCEINLINE TLinkedListIteratorBase operator++(int)
+	inline TLinkedListIteratorBase operator++(int)
 	{
 		auto Tmp = *this;
 		Next();
@@ -61,13 +61,13 @@ public:
 	}
 
 	// Accessors.
-	FORCEINLINE ElementType& operator->() const
+	inline ElementType& operator->() const
 	{
 		checkSlow(this->CurrentLink);
 		return **(this->CurrentLink);
 	}
 
-	FORCEINLINE ElementType& operator*() const
+	inline ElementType& operator*() const
 	{
 		checkSlow(this->CurrentLink);
 		return **(this->CurrentLink);
@@ -86,13 +86,13 @@ public:
 	}
 
 	// Accessors.
-	FORCEINLINE ElementType& operator->() const
+	inline ElementType& operator->() const
 	{
 		checkSlow(this->CurrentLink);
 		return *(this->CurrentLink);
 	}
 
-	FORCEINLINE ElementType& operator*() const
+	inline ElementType& operator*() const
 	{
 		checkSlow(this->CurrentLink);
 		return *(this->CurrentLink);
@@ -128,7 +128,7 @@ public:
 	 *
 	 * This function is safe to call even if the element is not linked.
 	 */
-	FORCEINLINE void Unlink()
+	inline void Unlink()
 	{
 		if( NextLink )
 		{
@@ -149,7 +149,7 @@ public:
 	 *
 	 * @param Before	The link to insert this element before.
 	 */
-	FORCEINLINE void LinkBefore(ContainerType* Before)
+	inline void LinkBefore(ContainerType* Before)
 	{
 		checkSlow(Before != NULL);
 
@@ -169,7 +169,7 @@ public:
 	 *
 	 * @param After		The link to insert this element after.
 	 */
-	FORCEINLINE void LinkAfter(ContainerType* After)
+	inline void LinkAfter(ContainerType* After)
 	{
 		checkSlow(After != NULL);
 
@@ -189,7 +189,7 @@ public:
 	 *
 	 * @param Replace	Pointer to the element to be replaced
 	 */
-	FORCEINLINE void LinkReplace(ContainerType* Replace)
+	inline void LinkReplace(ContainerType* Replace)
 	{
 		checkSlow(Replace != NULL);
 
@@ -222,7 +222,7 @@ public:
 	 *
 	 * @param Head		Pointer to the head of the linked list - this pointer should be the main reference point for the linked list
 	 */
-	FORCEINLINE void LinkHead(ContainerType*& Head)
+	inline void LinkHead(ContainerType*& Head)
 	{
 		if (Head != NULL)
 		{

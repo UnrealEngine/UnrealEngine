@@ -147,14 +147,14 @@ protected:
 		return (const HashCountType*)(Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout));
 	}
 
-	[[nodiscard]] FORCEINLINE FCompactHashTableView GetHashTableView(const FCompactSetLayout Layout)
+	[[nodiscard]] inline FCompactHashTableView GetHashTableView(const FCompactSetLayout Layout)
 	{
 		checkSlow(MaxElements > 0);
 		const HashCountType* HashTable = GetHashTableMemory(Layout);
 		return FCompactHashTableView((uint8*)(HashTable + 1), MaxElements, *HashTable, UE::Core::CompactHashTable::GetMemoryRequiredInBytes(MaxElements, *HashTable));
 	}
 
-	[[nodiscard]] FORCEINLINE FConstCompactHashTableView GetConstHashTableView(const FCompactSetLayout Layout) const
+	[[nodiscard]] inline FConstCompactHashTableView GetConstHashTableView(const FCompactSetLayout Layout) const
 	{
 		checkSlow(MaxElements > 0);
 		const HashCountType* HashTable = GetHashTableMemory(Layout);

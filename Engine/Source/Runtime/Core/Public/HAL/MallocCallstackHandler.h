@@ -223,14 +223,14 @@ protected:
 	FCriticalSection CriticalSection;
 	uint32 DisabledTLS;
 
-	FORCEINLINE void IncDisabled()
+	inline void IncDisabled()
 	{
 		uint64_t DisabledCount = (uint64_t)FPlatformTLS::GetTlsValue(DisabledTLS);
 		++DisabledCount;
 		FPlatformTLS::SetTlsValue(DisabledTLS, (void*)DisabledCount);
 	}
 
-	FORCEINLINE void DecDisabled()
+	inline void DecDisabled()
 	{
 		uint64_t DisabledCount = (uint64_t)FPlatformTLS::GetTlsValue(DisabledTLS);
 		--DisabledCount;

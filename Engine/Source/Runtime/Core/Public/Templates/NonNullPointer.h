@@ -43,7 +43,7 @@ public:
 	/**
 	 * Constructs a non-null pointer from the provided pointer. Must not be nullptr.
 	 */
-	FORCEINLINE TNonNullPtr(ObjectType* InObject)
+	inline TNonNullPtr(ObjectType* InObject)
 		: Object(InObject)
 	{
 		ensureMsgf(InObject, TEXT("Tried to initialize TNonNullPtr with a null pointer!"));
@@ -78,7 +78,7 @@ public:
 	/**
 	 * Assignment operator taking a nullptr - not allowed.
 	 */
-	FORCEINLINE TNonNullPtr& operator=(TYPE_OF_NULLPTR)
+	inline TNonNullPtr& operator=(TYPE_OF_NULLPTR)
 	{
 		// Essentially static_assert(false), but this way prevents GCC/Clang from crying wolf by merely inspecting the function body
 		static_assert(sizeof(ObjectType) == 0, "Tried to assign a null pointer to a TNonNullPtr!");
@@ -88,7 +88,7 @@ public:
 	/**
 	 * Assignment operator taking a pointer
 	 */
-	FORCEINLINE TNonNullPtr& operator=(ObjectType* InObject)
+	inline TNonNullPtr& operator=(ObjectType* InObject)
 	{
 		ensureMsgf(InObject, TEXT("Tried to assign a null pointer to a TNonNullPtr!"));
 		Object = InObject;
@@ -103,7 +103,7 @@ public:
 		typename OtherObjectType
 		UE_REQUIRES(std::is_convertible_v<OtherObjectType, ObjectType*>)
 	>
-	FORCEINLINE TNonNullPtr& operator=(TNotNull<OtherObjectType> InObject)
+	inline TNonNullPtr& operator=(TNotNull<OtherObjectType> InObject)
 	{
 		Object = InObject;
 		return *this;
@@ -117,7 +117,7 @@ public:
 		typename OtherObjectType
 		UE_REQUIRES(std::is_convertible_v<OtherObjectType*, ObjectType*>)
 	>
-	FORCEINLINE TNonNullPtr& operator=(const TNonNullPtr<OtherObjectType>& Other)
+	inline TNonNullPtr& operator=(const TNonNullPtr<OtherObjectType>& Other)
 	{
 		Object = Other.Get();
 		return *this;
@@ -178,7 +178,7 @@ public:
 	/**
 	 * Returns the internal pointer
 	 */
-	FORCEINLINE operator ObjectType*() const
+	inline operator ObjectType*() const
 	{
 		ensureMsgf(Object, TEXT("Tried to access null pointer!"));
 		return Object;
@@ -187,7 +187,7 @@ public:
 	/**
 	 * Returns the internal pointer
 	 */
-	FORCEINLINE ObjectType* Get() const
+	inline ObjectType* Get() const
 	{
 		ensureMsgf(Object, TEXT("Tried to access null pointer!"));
 		return Object;
@@ -196,7 +196,7 @@ public:
 	/**
 	 * Dereference operator returns a reference to the object this pointer points to
 	 */
-	FORCEINLINE ObjectType& operator*() const
+	inline ObjectType& operator*() const
 	{
 		ensureMsgf(Object, TEXT("Tried to access null pointer!"));
 		return *Object;
@@ -205,7 +205,7 @@ public:
 	/**
 	 * Arrow operator returns a pointer to this pointer's object
 	 */
-	FORCEINLINE ObjectType* operator->() const
+	inline ObjectType* operator->() const
 	{
 		ensureMsgf(Object, TEXT("Tried to access null pointer!"));
 		return Object;

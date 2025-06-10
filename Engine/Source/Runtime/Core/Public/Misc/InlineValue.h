@@ -127,7 +127,7 @@ public:
 	 * Emplace a new type (deriving from BaseType) into this inline value
 	 */
 	template <typename T, typename... ArgsType>
-	FORCEINLINE void Emplace(ArgsType&&... Args)
+	inline void Emplace(ArgsType&&... Args)
 	{
 		static_assert(TPointerIsConvertibleFromTo<T, BaseType>::Value, "T must derive from BaseType.");
 		Reset();
@@ -146,7 +146,7 @@ public:
 	 * Access the wrapped object's base type
 	 * @return A reference to the object. Will assert where IsValid() is false.
 	 */
-	FORCEINLINE BaseType& GetValue() const
+	inline BaseType& GetValue() const
 	{
 		checkf(bIsValid, TEXT("It is an error to call GetValue() on an invalid TInlineValue. Please either check IsValid() or use Get(DefaultValue) instead."));
 		return bInline ? (BaseType&)Data : **((BaseType**)&Data);

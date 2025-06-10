@@ -109,7 +109,7 @@ namespace NEnumRangePrivate
 		{
 		}
 
-		FORCEINLINE TEnumContiguousIterator& operator++()
+		inline TEnumContiguousIterator& operator++()
 		{
 			++Value;
 			return *this;
@@ -137,7 +137,7 @@ namespace NEnumRangePrivate
 		{
 		}
 
-		FORCEINLINE TEnumValueArrayIterator& operator++()
+		inline TEnumValueArrayIterator& operator++()
 		{
 			++Ptr;
 			return *this;
@@ -162,7 +162,7 @@ namespace NEnumRangePrivate
 	{
 	    using IntType = typename TEnumContiguousIterator<EnumType>::IntType;
 
-		FORCEINLINE explicit TEnumRange_Impl()
+		inline explicit TEnumRange_Impl()
 			: BeginValue(TEnumRangeTraits<EnumType>::Begin)
 			, EndValue(TEnumRangeTraits<EnumType>::End)
 		{
@@ -172,7 +172,7 @@ namespace NEnumRangePrivate
 		 * Note that this is a closed range, so it's not currently possible (or valid) to iterate over zero elements.
 		 * By specifying the same first and last value, it will iterate over that single value.
 		 */
-		FORCEINLINE explicit TEnumRange_Impl(const EnumType InFirstValue, const EnumType InLastValue)
+		inline explicit TEnumRange_Impl(const EnumType InFirstValue, const EnumType InLastValue)
 			: BeginValue(static_cast<IntType>(InFirstValue))
 			, EndValue(static_cast<IntType>(InLastValue) + 1)
 		{
@@ -215,14 +215,14 @@ namespace UE::EnumFlags::Private
 		{
 		}
 
-		FORCEINLINE TIterator& operator++()
+		inline TIterator& operator++()
 		{
 			const IntType PoppedBit = Flags & (~Flags + 1);
 			Flags ^= PoppedBit;
 			return *this;
 		}
 
-		FORCEINLINE EnumType operator*() const
+		inline EnumType operator*() const
 		{
 			const IntType Result = Flags & (~Flags + 1); 
 			return (EnumType)Result;

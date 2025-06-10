@@ -25,7 +25,7 @@ public:
 	FPThreadsRecursiveMutex(const FPThreadsRecursiveMutex&) = delete;
 	FPThreadsRecursiveMutex& operator=(const FPThreadsRecursiveMutex&) = delete;
 
-	FORCEINLINE FPThreadsRecursiveMutex()
+	inline FPThreadsRecursiveMutex()
 	{
 		pthread_mutexattr_t MutexAttributes;
 		pthread_mutexattr_init(&MutexAttributes);

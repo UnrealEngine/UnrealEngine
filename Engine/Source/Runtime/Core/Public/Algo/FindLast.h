@@ -48,7 +48,7 @@ namespace Algo
 	 * @return A pointer to the last element found, or nullptr if none was found.
 	 */
 	template <typename RangeType, typename ValueType>
-	[[nodiscard]] FORCEINLINE auto FindLast(RangeType&& Range, const ValueType& Value)
+	[[nodiscard]] inline auto FindLast(RangeType&& Range, const ValueType& Value)
 		-> decltype(AlgoImpl::FindLastBy(GetData(Range), GetNum(Range), Value, FIdentityFunctor()))
 	{
 		return AlgoImpl::FindLastBy(GetData(Range), GetNum(Range), Value, FIdentityFunctor());
@@ -64,7 +64,7 @@ namespace Algo
 	 * @return A pointer to the last element found, or nullptr if none was found.
 	 */
 	template <typename RangeType, typename ValueType, typename ProjectionType>
-	[[nodiscard]] FORCEINLINE auto FindLastBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
+	[[nodiscard]] inline auto FindLastBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
 		-> decltype(AlgoImpl::FindLastBy(GetData(Range), GetNum(Range), Value, MoveTemp(Proj)))
 	{
 		return AlgoImpl::FindLastBy(GetData(Range), GetNum(Range), Value, MoveTemp(Proj));
@@ -79,7 +79,7 @@ namespace Algo
 	 * @return A pointer to the last element found, or nullptr if none was found.
 	 */
 	template <typename RangeType, typename PredicateType>
-	[[nodiscard]] FORCEINLINE auto FindLastByPredicate(RangeType&& Range, PredicateType Pred)
+	[[nodiscard]] inline auto FindLastByPredicate(RangeType&& Range, PredicateType Pred)
 		-> decltype(AlgoImpl::FindLastByPredicate(GetData(Range), GetNum(Range), MoveTemp(Pred)))
 	{
 		return AlgoImpl::FindLastByPredicate(GetData(Range), GetNum(Range), MoveTemp(Pred));

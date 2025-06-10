@@ -601,7 +601,7 @@ public:
 	 *
 	 * @see ExecuteIfBound
 	 */
-	FORCEINLINE RetValType Execute(ParamTypes... Params) const
+	inline RetValType Execute(ParamTypes... Params) const
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
