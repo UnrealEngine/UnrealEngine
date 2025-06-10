@@ -171,7 +171,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeSelectionSec
 			.Text(UEnum::GetDisplayValueAsText(EyeSelection));
 	}
 
-	return SNew(SMetaHumanCharacterEditorToolPanel)
+	return 
+		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("EyeSelectionLabel", "Eyes"))
 		.Content()
 		[
@@ -229,16 +230,16 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			.AutoHeight()
 			[
 				SNew(SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEyesIrisPattern>)
-					.OnGetSlateBrush(this, &SMetaHumanCharacterEditorEyesToolView::GetIrisSectionBrush)
-					.OnSelectionChanged(this, &SMetaHumanCharacterEditorEyesToolView::OnEnumPropertyValueChanged, IrisPatternProperty, (void*) IrisProperties)
-					.InitiallySelectedItem(IrisProperties->IrisPattern)
+				.OnGetSlateBrush(this, &SMetaHumanCharacterEditorEyesToolView::GetIrisSectionBrush)
+				.OnSelectionChanged(this, &SMetaHumanCharacterEditorEyesToolView::OnEnumPropertyValueChanged, IrisPatternProperty, (void*) IrisProperties)
+				.InitiallySelectedItem(IrisProperties->IrisPattern)
 			]
 
 			// Iris Rotation
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(IrisRotationProperty->GetDisplayNameText().ToString(), IrisRotationProperty, IrisProperties)
+				CreatePropertySpinBoxWidget(IrisRotationProperty->GetDisplayNameText(), IrisRotationProperty, IrisProperties)
 			]
 
 			// TODO: Replace with a UV color picker
@@ -259,21 +260,21 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(ColorBlendProperty->GetDisplayNameText().ToString(), ColorBlendProperty, IrisProperties)
+				CreatePropertySpinBoxWidget(ColorBlendProperty->GetDisplayNameText(), ColorBlendProperty, IrisProperties)
 			]
 
 			// BlendMethod combo box section
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyComboBoxWidget<EMetaHumanCharacterEyesBlendMethod>(BlendMethodProperty->GetDisplayNameText().ToString(), IrisProperties->BlendMethod, BlendMethodProperty, IrisProperties)
+				CreatePropertyComboBoxWidget<EMetaHumanCharacterEyesBlendMethod>(BlendMethodProperty->GetDisplayNameText(), IrisProperties->BlendMethod, BlendMethodProperty, IrisProperties)
 			]
 
 			// ShadowDetails spinbox section
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(ShadowDetailsProperty->GetDisplayNameText().ToString(), ShadowDetailsProperty, IrisProperties)
+				CreatePropertySpinBoxWidget(ShadowDetailsProperty->GetDisplayNameText(), ShadowDetailsProperty, IrisProperties)
 			]
 
 			// LimbalRingSize spinbox section
@@ -294,7 +295,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(LimbalRingColorProperty->GetDisplayNameText().ToString(), LimbalRingColorProperty, IrisProperties)
+				CreatePropertyColorPickerWidget(LimbalRingColorProperty->GetDisplayNameText(), LimbalRingColorProperty, IrisProperties)
 			]
 
 			// Global Saturation
@@ -308,7 +309,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(GlobalTintProperty->GetDisplayNameText().ToString(), GlobalTintProperty, IrisProperties)
+				CreatePropertyColorPickerWidget(GlobalTintProperty->GetDisplayNameText(), GlobalTintProperty, IrisProperties)
 			]
 		];
 
@@ -404,7 +405,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeCorneaViewSe
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(LimbusColorProperty->GetDisplayNameText().ToString(), LimbusColorProperty, CorneaProperties)
+				CreatePropertyColorPickerWidget(LimbusColorProperty->GetDisplayNameText(), LimbusColorProperty, CorneaProperties)
 			]
 		];
 
@@ -431,7 +432,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 	FProperty* VascularityInstensityProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeScleraProperties, VascularityIntensity));
 	FProperty* VascularityCoverageProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeScleraProperties, VascularityCoverage));
 
-
 	const TSharedRef<SWidget> ScleraSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("ScleraSectionLabel", "Sclera"))
@@ -445,7 +445,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(RotationProperty->GetDisplayNameText().ToString(), RotationProperty, ScleraProperties)
+				CreatePropertySpinBoxWidget(RotationProperty->GetDisplayNameText(), RotationProperty, ScleraProperties)
 			]
 
 			// Use Custom Sclera Tint
@@ -454,7 +454,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyCheckBoxWidget(UseCustomTintProperty->GetDisplayNameText().ToString(), UseCustomTintProperty, ScleraProperties)
+				CreatePropertyCheckBoxWidget(UseCustomTintProperty->GetDisplayNameText(), UseCustomTintProperty, ScleraProperties)
 			]
 
 			// Tint color picker
@@ -469,7 +469,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 									return UseCustomTintProperty->GetPropertyValue_InContainer(ScleraProperties);
 								  })
 				[
-					CreatePropertyColorPickerWidget(TintProperty->GetDisplayNameText().ToString(), TintProperty, ScleraProperties)
+					CreatePropertyColorPickerWidget(TintProperty->GetDisplayNameText(), TintProperty, ScleraProperties)
 				]
 			]
 
@@ -488,7 +488,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(TransmissionColorProperty->GetDisplayNameText().ToString(), TransmissionColorProperty, ScleraProperties)
+				CreatePropertyColorPickerWidget(TransmissionColorProperty->GetDisplayNameText(), TransmissionColorProperty, ScleraProperties)
 			]
 
 			// VascularityIntensity section

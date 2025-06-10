@@ -218,7 +218,7 @@ public:
 	void PerformParametricFit() const;
 
 	/** Blend shape, skeleton, or both */
-	UPROPERTY(EditAnywhere, Category = "BlendTool")
+	UPROPERTY(EditAnywhere, DisplayName = "Blend Type", Category = "BlendTool")
 	EBodyBlendOptions BlendOptions = EBodyBlendOptions::Both;
 };
 

@@ -50,17 +50,17 @@ protected:
 	TSharedRef<SWidget> CreatePropertyNumericEntryNormalized(FProperty* InProperty, void* InPropertyContainerPtr, float InMinValue, float InMaxValue, const FText& InLabelOverride = FText::GetEmpty());
 	
 	/** Creates a spin box widget for the given Numeric Property, if valid. */
-	TSharedRef<SWidget> CreatePropertySpinBoxWidget(const FString Label, FProperty* Property, void* PropertyContainerPtr, const int32 FractionalDigits = 2);
+	TSharedRef<SWidget> CreatePropertySpinBoxWidget(const FText LabelText, FProperty* Property, void* PropertyContainerPtr, const int32 FractionalDigits = 2);
 
 	/** Creates a spin box widget for the given Numeric Property showing the normalized value in the UI. When the value changes the value is converted to the range [InMinValue, InMaxValue] for storage */
 	TSharedRef<SWidget> CreatePropertySpinBoxWidgetNormalized(FProperty* InProperty, void* InPropertyContainerPtr, float InMinValue, float InMaxValue, const FText& InLabelOverride = FText::GetEmpty());
 
 	/** Creates a check box widget for the given Bool Property, if valid. */
-	TSharedRef<SWidget> CreatePropertyCheckBoxWidget(const FString Label, FProperty* Property, void* PropertyContainerPtr);
+	TSharedRef<SWidget> CreatePropertyCheckBoxWidget(const FText LabelText, FProperty* Property, void* PropertyContainerPtr);
 
 	/** Creates a combo box widget for the given Enum Property, if valid. */
 	template<typename TEnum>
-	TSharedRef<SWidget> CreatePropertyComboBoxWidget(const FString Label, TEnum SelectedItem, FProperty* Property, void* PropertyContainerPtr)
+	TSharedRef<SWidget> CreatePropertyComboBoxWidget(const FText LabelText, TEnum SelectedItem, FProperty* Property, void* PropertyContainerPtr)
 	{
 		if (!Property || !PropertyContainerPtr)
 		{
@@ -82,7 +82,7 @@ protected:
 				.Padding(10.f, 0.f)
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString(Label))
+					.Text(LabelText)
 					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 				]
 
@@ -107,7 +107,7 @@ protected:
 	}
 
 	/** Creates a color picker widget for the given Color Property, if valid. */
-	TSharedRef<SWidget> CreatePropertyColorPickerWidget(const FString Label, FProperty* Property, void* PropertyContainerPtr);
+	TSharedRef<SWidget> CreatePropertyColorPickerWidget(const FText LabelText, FProperty* Property, void* PropertyContainerPtr);
 	
 	/** Creates a color picker widget using the two properties that represent the UV values to sample a texture */
 	TSharedRef<SWidget> CreatePropertyUVColorPickerWidget(FProperty* InPropertyU,

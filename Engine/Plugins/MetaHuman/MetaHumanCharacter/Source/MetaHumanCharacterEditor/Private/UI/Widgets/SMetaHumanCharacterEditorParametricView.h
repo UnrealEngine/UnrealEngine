@@ -109,6 +109,8 @@ public:
 
 		SLATE_EVENT(FSimpleDelegate, OnBeginConstraintEditing)
 
+		SLATE_ATTRIBUTE(FText, Label)
+
 		SLATE_ATTRIBUTE(FText, ToolTip)
 
 		/** Called whenever constraint changes*/

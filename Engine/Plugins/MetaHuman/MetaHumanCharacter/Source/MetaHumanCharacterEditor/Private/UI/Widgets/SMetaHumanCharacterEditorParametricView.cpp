@@ -137,7 +137,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 			.Padding(10.f, 0.f)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromName(ConstraintName))
+				.Text(InArgs._Label)
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
@@ -149,16 +149,16 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 			.Padding(3.f, 0.f)
 			[
 				SNew(SMetaHumanCharacterEditorParametricSpinBox<float>)
-					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-					.MinValue(InArgs._MinValue)
-					.MaxValue(InArgs._MaxValue)
-					.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
-					.Value(this, &SMetaHumanCharacterEditorParametricConstraintView::GetParametricValue)
-					.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnBeginConstraintEditing)
-					.OnValueChanged(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
-					.OnEndSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
-					.OnGetDisplayValue(this, &SMetaHumanCharacterEditorParametricConstraintView::GetDisplayText)
-					.IsEnabled(InArgs._IsEnabled)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.MinValue(InArgs._MinValue)
+				.MaxValue(InArgs._MaxValue)
+				.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
+				.Value(this, &SMetaHumanCharacterEditorParametricConstraintView::GetParametricValue)
+				.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnBeginConstraintEditing)
+				.OnValueChanged(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
+				.OnEndSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
+				.OnGetDisplayValue(this, &SMetaHumanCharacterEditorParametricConstraintView::GetDisplayText)
+				.IsEnabled(InArgs._IsEnabled)
 			]
 		
 			+ SHorizontalBox::Slot()
@@ -265,6 +265,138 @@ void SMetaHumanCharacterEditorParametricConstraintsPanel::Construct(const FArgum
 			.IsChecked(this, &SMetaHumanCharacterEditorParametricConstraintsPanel::GetGroupPinCheckState)
 		]
 	];
+}
+
+static FText GetLabelForConstraintName(const FName& ConstraintName)
+{
+	FText LabelText;
+	if (ConstraintName == "Masculine/Feminine")
+	{
+		LabelText = LOCTEXT("Masculine/FeminineLabelText", "Masculine/Feminine");
+	}
+	else if (ConstraintName == "Muscularity")
+	{
+		LabelText = LOCTEXT("MuscularityLabelText", "Muscularity");
+	}
+	else if (ConstraintName == "Fat")
+	{
+		LabelText = LOCTEXT("FatLabelText", "Fat");
+	}
+	else if (ConstraintName == "Height")
+	{
+		LabelText = LOCTEXT("HeightLabelText", "Height");
+	}
+	else if (ConstraintName == "Across Shoulder")
+	{
+		LabelText = LOCTEXT("AcrossShoulderLabelText", "Across Shoulder");
+	}
+	else if (ConstraintName == "Shoulder to Apex")
+	{
+		LabelText = LOCTEXT("ShoulderToApexLabelText", "Shoulder to Apex");
+	}
+	else if (ConstraintName == "Front Interscye")
+	{
+		LabelText = LOCTEXT("FrontInterscyeLabelText", "Front Interscye");
+	}
+	else if (ConstraintName == "Chest")
+	{
+		LabelText = LOCTEXT("ChestLabelText", "Chest");
+	}
+	else if (ConstraintName == "Bust")
+	{
+		LabelText = LOCTEXT("BustLabelText", "Bust");
+	}
+	else if (ConstraintName == "Bust Span")
+	{
+		LabelText = LOCTEXT("BustSpanLabelText", "Bust Span");
+	}
+	else if (ConstraintName == "Underbust")
+	{
+		LabelText = LOCTEXT("UnderbustLabelText", "Underbust");
+	}
+	else if (ConstraintName == "Neck to Waist")
+	{
+		LabelText = LOCTEXT("NeckToWaistLabelText", "Neck to Waist");
+	}
+	else if (ConstraintName == "Waist")
+	{
+		LabelText = LOCTEXT("WaistLabelText", "Waist");
+	}
+	else if (ConstraintName == "High Hip")
+	{
+		LabelText = LOCTEXT("HighHipLabelText", "High Hip");
+	}
+	else if (ConstraintName == "Hip")
+	{
+		LabelText = LOCTEXT("HipLabelText", "Hip");
+	}
+	else if (ConstraintName == "Neck")
+	{
+		LabelText = LOCTEXT("NeckLabelText", "Neck");
+	}
+	else if (ConstraintName == "Neck Base")
+	{
+		LabelText = LOCTEXT("NeckBaseLabelText", "Neck Base");
+	}
+	else if (ConstraintName == "Neck Length")
+	{
+		LabelText = LOCTEXT("NeckLengthLabelText", "Neck Length");
+	}
+	else if (ConstraintName == "Upper Arm Length")
+	{
+		LabelText = LOCTEXT("UpperArmLengthLabelText", "Upper Arm Length");
+	}
+	else if (ConstraintName == "Lower Arm Length")
+	{
+		LabelText = LOCTEXT("LowerArmLengthLabelText", "Lower Arm Length");
+	}
+	else if (ConstraintName == "Forearm")
+	{
+		LabelText = LOCTEXT("ForearmLabelText", "Forearm");
+	}
+	else if (ConstraintName == "Bicep")
+	{
+		LabelText = LOCTEXT("BicepLabelText", "Bicep");
+	}
+	else if (ConstraintName == "Elbow")
+	{
+		LabelText = LOCTEXT("ElbowLabelText", "Elbow");
+	}
+	else if (ConstraintName == "Wrist")
+	{
+		LabelText = LOCTEXT("WristLabelText", "Wrist");
+	}
+	else if (ConstraintName == "Inseam")
+	{
+		LabelText = LOCTEXT("InseamLabelText", "Inseam");
+	}
+	else if (ConstraintName == "Thigh")
+	{
+		LabelText = LOCTEXT("ThighLabelText", "Thigh");
+	}
+	else if (ConstraintName == "Knee")
+	{
+		LabelText = LOCTEXT("KneeLabelText", "Knee");
+	}
+	else if (ConstraintName == "Calf")
+	{
+		LabelText = LOCTEXT("CalfLabelText", "Calf");
+	}
+	else if (ConstraintName == "Shoulder Height")
+	{
+		LabelText = LOCTEXT("ShoulderHeightLabelText", "Shoulder Height");
+	}
+	else if (ConstraintName == "Rise")
+	{
+		LabelText = LOCTEXT("RiseLabelText", "Rise");
+	}
+	else
+	{
+		// Default to constraint name
+		LabelText = FText::FromName(ConstraintName);
+	}
+
+	return LabelText;
 }
 
 static FText GetToolTipForConstraintName(const FName& ConstraintName)
@@ -419,7 +551,6 @@ public:
 		ConstraintItem = InArgs._ConstraintItem;
 		OnBeginConstraintEditingDelegate = InArgs._OnBeginConstraintEditing;
 		OnConstraintsChangedDelegate = InArgs._OnConstraintsChanged;
-
 		
 		if (ConstraintItem.IsValid())
 		{
@@ -430,34 +561,35 @@ public:
 			.Content()
 			[
 				SNew(SMetaHumanCharacterEditorParametricConstraintView)
-					.ConstraintName(ConstraintItem->Name)
-					.ToolTip(GetToolTipForConstraintName(ConstraintItem->Name))
-					.PinVisibility(InArgs._PinVisibility)
-					.IsEnabled(InArgs._IsEnabled)
-					.MinValue(ConstraintItem->MinMeasurement)
-					.MaxValue(ConstraintItem->MaxMeasurement)
-					.TargetMeasurement_Lambda([this]()
-					{
-						return ConstraintItem->TargetMeasurement;
-					})
-					.OnBeginConstraintEditing_Lambda([this]()
-					{
-						OnBeginConstraintEditingDelegate.ExecuteIfBound();
-					})
-					.OnParametricConstraintChanged_Lambda([this](float NewValue, bool bIsPinned, bool bCommit)
-					{
-						ConstraintItem->TargetMeasurement = NewValue;
-						ConstraintItem->bIsActive = bIsPinned;
-						OnConstraintsChangedDelegate.ExecuteIfBound(bCommit);
-					})
-					.ActualMeasurement_Lambda([this]()
-					{
-						return ConstraintItem->ActualMeasurement;
-					})
-					.IsPinned_Lambda([this]()
-					{
-						return ConstraintItem->bIsActive;
-					})
+				.ConstraintName(ConstraintItem->Name)
+				.Label(GetLabelForConstraintName(ConstraintItem->Name))
+				.ToolTip(GetToolTipForConstraintName(ConstraintItem->Name))
+				.PinVisibility(InArgs._PinVisibility)
+				.IsEnabled(InArgs._IsEnabled)
+				.MinValue(ConstraintItem->MinMeasurement)
+				.MaxValue(ConstraintItem->MaxMeasurement)
+				.TargetMeasurement_Lambda([this]()
+				{
+					return ConstraintItem->TargetMeasurement;
+				})
+				.OnBeginConstraintEditing_Lambda([this]()
+				{
+					OnBeginConstraintEditingDelegate.ExecuteIfBound();
+				})
+				.OnParametricConstraintChanged_Lambda([this](float NewValue, bool bIsPinned, bool bCommit)
+				{
+					ConstraintItem->TargetMeasurement = NewValue;
+					ConstraintItem->bIsActive = bIsPinned;
+					OnConstraintsChangedDelegate.ExecuteIfBound(bCommit);
+				})
+				.ActualMeasurement_Lambda([this]()
+				{
+					return ConstraintItem->ActualMeasurement;
+				})
+				.IsPinned_Lambda([this]()
+				{
+					return ConstraintItem->bIsActive;
+				})
 			], InOwnerTableView);
 		}
 	}
@@ -541,4 +673,5 @@ ECheckBoxState SMetaHumanCharacterEditorParametricConstraintsPanel::GetGroupPinC
 
 	return GroupPinState;
 }
+
 #undef LOCTEXT_NAMESPACE

@@ -231,7 +231,7 @@ class UMetaHumanCharacterEditorFaceBlendToolProperties : public UMetaHumanCharac
 
 public:
 	/** Blend facial features, proportions, or both */
-	UPROPERTY(EditAnywhere, Category = "BlendTool", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, DisplayName = "Blend Space", Category = "BlendTool", meta = (ShowOnlyInnerProperties))
 	EBlendOptions BlendOptions = EBlendOptions::Both;
 };
 

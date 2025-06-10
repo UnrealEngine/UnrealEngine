@@ -74,13 +74,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterSkinProperties Skin;
 
-	UPROPERTY(EditAnywhere, Category = "Skin");
+	UPROPERTY(EditAnywhere, DisplayName = "Use Texture Index Filters", Category = "Skin");
 	bool bIsSkinFilterEnabled;
 
 	UPROPERTY(EditAnywhere, Category = "Skin");
 	TArray<int32> SkinFilterValues;
 
-	UPROPERTY(EditAnywhere, Category = "Skin");
+	UPROPERTY(EditAnywhere, DisplayName = "Face Filter Index", Category = "Skin");
 	int32 SkinFilterIndex;
 
 	UPROPERTY(EditAnywhere, Category = "FaceEvaluation", meta = (ShowOnlyInnerProperties))

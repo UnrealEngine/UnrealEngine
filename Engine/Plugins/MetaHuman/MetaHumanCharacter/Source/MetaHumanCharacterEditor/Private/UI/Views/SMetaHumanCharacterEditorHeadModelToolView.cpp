@@ -51,7 +51,7 @@ void SMetaHumanCharacterEditorHeadModelToolView::MakeToolView()
 				.AutoHeight()
 				[
 					SAssignNew(TeethSubToolView, SVerticalBox)
-						.Visibility(this, &SMetaHumanCharacterEditorHeadModelToolView::GetTeethSubToolViewVisibility)
+					.Visibility(this, &SMetaHumanCharacterEditorHeadModelToolView::GetTeethSubToolViewVisibility)
 				]
 
 				+SVerticalBox::Slot()
@@ -231,7 +231,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateEyelashesS
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[				
-				CreatePropertyCheckBoxWidget(TEXT("Enable Grooms"), EnableGroomsProperty, EyelashesProperties)
+				CreatePropertyCheckBoxWidget(EnableGroomsProperty->GetDisplayNameText(), EnableGroomsProperty, EyelashesProperties)
 			]
 	];
 
@@ -321,14 +321,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 				.Thickness(1.f)
 			]
 
-
 			// Variation spin box section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(TEXT("Variation"), VariationProperty, TeethProperties)
+				CreatePropertySpinBoxWidget(VariationProperty->GetDisplayNameText(), VariationProperty, TeethProperties)
 			]
 
 			// JawOpen spin box section
@@ -337,7 +336,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(TEXT("Jaw Open"), JawOpenProperty, TeethProperties)
+				CreatePropertySpinBoxWidget(JawOpenProperty->GetDisplayNameText(), JawOpenProperty, TeethProperties)
 			]
 		];
 

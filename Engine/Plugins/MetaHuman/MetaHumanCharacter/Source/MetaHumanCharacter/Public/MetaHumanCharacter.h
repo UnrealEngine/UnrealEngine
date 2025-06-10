@@ -91,7 +91,7 @@ struct FMetaHumanCharacterFaceEvaluationSettings
 	UPROPERTY(EditAnywhere, Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float GlobalDelta = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, DisplayName = "Texture Position Offset", Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float HighFrequencyDelta = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Face", meta = (UIMin = "0.8", UIMax = "1.3", ClampMin = "0.8", ClampMax = "1.3"))

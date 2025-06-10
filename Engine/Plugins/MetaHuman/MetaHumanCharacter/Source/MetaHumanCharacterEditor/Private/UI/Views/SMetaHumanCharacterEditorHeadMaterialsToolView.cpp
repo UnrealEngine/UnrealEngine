@@ -196,7 +196,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateEyelas
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(TEXT("Dye Color"), DyeColorProperty, EyelashesProperties)
+				CreatePropertyColorPickerWidget(DyeColorProperty->GetDisplayNameText(), DyeColorProperty, EyelashesProperties)
 			]
 
 			// TODO: Replace Melanin and Redness with a color picker similar to the Skin Tone one
@@ -205,7 +205,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateEyelas
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(TEXT("Melanin"), MelaninProperty, EyelashesProperties)
+				CreatePropertySpinBoxWidget(MelaninProperty->GetDisplayNameText(), MelaninProperty, EyelashesProperties)
 			]
 
 			+ SVerticalBox::Slot()
@@ -213,7 +213,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateEyelas
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(TEXT("Redness"), RednessProperty, EyelashesProperties)
+				CreatePropertySpinBoxWidget(RednessProperty->GetDisplayNameText(), RednessProperty, EyelashesProperties)
 			]
 
 			// Roughness spin box section
@@ -222,7 +222,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateEyelas
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(TEXT("Roughness"), RoughnessProperty, EyelashesProperties)
+				CreatePropertySpinBoxWidget(RoughnessProperty->GetDisplayNameText(), RoughnessProperty, EyelashesProperties)
 			]
 
 			// TODO: Salt&Pepper and Lightness are only used in the Groom materials, not in the cards
@@ -278,7 +278,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateTeethS
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(TEXT("Teeth Color"), TeethColorProperty, TeethProperties)
+				CreatePropertyColorPickerWidget(TeethColorProperty->GetDisplayNameText(), TeethColorProperty, TeethProperties)
 			]
 
 			// Gum color section
@@ -287,7 +287,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateTeethS
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(TEXT("Gum Color"), GumColorProperty, TeethProperties)
+				CreatePropertyColorPickerWidget(GumColorProperty->GetDisplayNameText(), GumColorProperty, TeethProperties)
 			]
 
 			// Plaque color section
@@ -296,7 +296,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateTeethS
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(TEXT("Plaque Color"), PlaqueColorProperty, TeethProperties)
+				CreatePropertyColorPickerWidget(PlaqueColorProperty->GetDisplayNameText(), PlaqueColorProperty, TeethProperties)
 			]
 
 			// Plaque amount spin box section
@@ -305,7 +305,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateTeethS
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(TEXT("Plaque Amount"), PlaqueAmountProperty, TeethProperties)
+				CreatePropertySpinBoxWidget(PlaqueAmountProperty->GetDisplayNameText(), PlaqueAmountProperty, TeethProperties)
 			]
 
 			// JawOpen spin box section
@@ -314,7 +314,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateTeethS
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(TEXT("Jaw Open"), JawOpenProperty, TeethProperties)
+				CreatePropertySpinBoxWidget(JawOpenProperty->GetDisplayNameText(), JawOpenProperty, TeethProperties)
 			]
 		];
 

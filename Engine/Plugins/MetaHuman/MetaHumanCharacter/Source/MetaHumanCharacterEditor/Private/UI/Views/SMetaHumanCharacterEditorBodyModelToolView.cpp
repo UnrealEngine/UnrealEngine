@@ -121,7 +121,6 @@ UInteractiveToolPropertySet* SMetaHumanCharacterEditorBodyModelToolView::GetFixe
 	return FixedCompatibilityToolProperties;
 }
 
-
 void SMetaHumanCharacterEditorBodyModelToolView::MakeParametricSubToolView()
 {
 	if (ParametricSubToolView.IsValid())
@@ -249,6 +248,63 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 	UMetaHumanCharacterEditorBodyParameterProperties* BodyParameterProperties = BodyModelTool->BodyParameterProperties;
 	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyParameterProperties, GlobalDelta));
 
+	const TArray<FName> GlobalConstraintsNames =
+	{
+		TEXT("Masculine/Feminine"),
+		TEXT("Muscularity"),
+		TEXT("Fat"),
+		TEXT("Height")
+	};
+
+	const TArray<FName> UpperTorsoConstraintsNames =
+	{
+		TEXT("Across Shoulder"),
+		TEXT("Shoulder to Apex"),
+		TEXT("Front Interscye Length"),
+		TEXT("Chest"),
+		TEXT("Bust Span"),
+		TEXT("Underbust"),
+		TEXT("Neck to Waist")
+	};
+
+	const TArray<FName> LowerTorsoConstraintsNames =
+	{
+		TEXT("Waist"),
+		TEXT("High Hip"),
+		TEXT("Hip")
+	};
+
+	const TArray<FName> NeckConstraintsNames =
+	{
+		TEXT("Neck"),
+		TEXT("Neck Base"),
+		TEXT("Neck Length")
+	};
+
+	const TArray<FName> ArmsConstraintsNames =
+	{
+		TEXT("Upper Arm Length"),
+		TEXT("Lower Arm Length"),
+		TEXT("Forearm"),
+		TEXT("Bicep"),
+		TEXT("Elbow"),
+		TEXT("Wrist")
+	};
+
+	const TArray<FName> LegsConstraintsNames =
+	{
+		TEXT("Inseam"),
+		TEXT("Thigh"),
+		TEXT("Knee"),
+		TEXT("Calf")
+	};
+
+	const TArray<FName> DiagnosticsConstraintsNames =
+	{
+		TEXT("Shoulder Height"),
+		TEXT("Rise")
+	};
+
 	const TSharedRef<SWidget> ParametricConstraintsWidget =
 		SNew(SVerticalBox)
 
@@ -258,98 +314,63 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 		.Padding(4.f)
 		.AutoHeight()
 		[
-			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelGlobal", "Global"), {
-				FName(TEXT("Masculine/Feminine")),
-				FName(TEXT("Muscularity")),
-				FName(TEXT("Fat")),
-				FName(TEXT("Height"))
-			})
+			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelGlobal", "Global"), GlobalConstraintsNames)
 		]
 		
 		+ SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			.Padding(4.f)
-			.AutoHeight()
-			[
-				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelUpperTorso", "Upper Torso"), {
-					FName(TEXT("Across Shoulder")),
-					FName(TEXT("Shoulder to Apex")),
-					FName(TEXT("Front Interscye Length")),
-					FName(TEXT("Chest")),
-					FName(TEXT("Bust Span")),
-					FName(TEXT("Underbust")),
-					FName(TEXT("Neck to Waist"))
-				})
-			]
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		.Padding(4.f)
+		.AutoHeight()
+		[
+			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelUpperTorso", "Upper Torso"), UpperTorsoConstraintsNames)
+		]
 
 		+ SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			.Padding(4.f)
-			.AutoHeight()
-			[
-				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelLowerTorso", "Lower Torso"), {
-					FName(TEXT("Waist")),
-					FName(TEXT("High Hip")),
-					FName(TEXT("Hip"))
-				})
-			]
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		.Padding(4.f)
+		.AutoHeight()
+		[
+			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelLowerTorso", "Lower Torso"), LowerTorsoConstraintsNames)
+		]
 
 		+ SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			.Padding(4.f)
-			.AutoHeight()
-			[
-				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelNeck", "Neck"), {
-					FName(TEXT("Neck")),
-					FName(TEXT("Neck Base")),
-					FName(TEXT("Neck Length"))
-				})
-			]
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		.Padding(4.f)
+		.AutoHeight()
+		[
+			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelNeck", "Neck"), NeckConstraintsNames)
+		]
 
 		+ SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			.Padding(4.f)
-			.AutoHeight()
-			[
-				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelArms", "Arms"), {
-					FName(TEXT("Upper Arm Length")),
-					FName(TEXT("Lower Arm Length")),
-					FName(TEXT("Forearm")),
-					FName(TEXT("Bicep")),
-					FName(TEXT("Elbow")),
-					FName(TEXT("Wrist"))
-				})
-			]
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		.Padding(4.f)
+		.AutoHeight()
+		[
+			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelArms", "Arms"), ArmsConstraintsNames)
+		]
 
 		+ SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			.Padding(4.f)
-			.AutoHeight()
-			[
-				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelLegs", "Legs"), {
-					FName(TEXT("Inseam")),
-					FName(TEXT("Thigh")),
-					FName(TEXT("Knee")),
-					FName(TEXT("Calf"))
-				})
-			]
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		.Padding(4.f)
+		.AutoHeight()
+		[
+			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelLegs", "Legs"), LegsConstraintsNames)
+		]
+
 		+ SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			.Padding(4.f)
-			.AutoHeight()
-			[
-				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelDiagnostics", "Diagnostics"), {
-					FName(TEXT("Shoulder Height")),
-					FName(TEXT("Rise"))
-				},
-				true)
-			]
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		.Padding(4.f)
+		.AutoHeight()
+		[
+			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelDiagnostics", "Diagnostics"), DiagnosticsConstraintsNames, /* bDisagnosticsView */ true)
+		]
+
 		+ SVerticalBox::Slot()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Bottom)
@@ -357,37 +378,37 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 		.AutoHeight()
 		[
 			SNew(SMetaHumanCharacterEditorToolPanel)
-				.Label(LOCTEXT("ParametricBodyParameters", "Body Parameters"))
-				.Content()
+			.Label(LOCTEXT("ParametricBodyParameters", "Body Parameters"))
+			.Content()
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					[
-						CreatePropertyCheckBoxWidget(TEXT("Show Measurements"), ShowMeasurementsProperty, ParametricBodyProperties)
-					]
+					CreatePropertyCheckBoxWidget(ShowMeasurementsProperty->GetDisplayNameText(), ShowMeasurementsProperty, ParametricBodyProperties)
+				]
 
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						CreatePropertySpinBoxWidget(TEXT("Global Delta"), GlobalDeltaProperty, BodyParameterProperties)
-					]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(GlobalDeltaProperty->GetDisplayNameText(), GlobalDeltaProperty, BodyParameterProperties)
+				]
 
-					+ SVerticalBox::Slot()
-					.Padding(4.f)
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+					.ForegroundColor(FLinearColor::White)
+					.OnClicked(this, &SMetaHumanCharacterEditorBodyModelToolView::OnResetButtonClicked)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
 					[
-						SNew(SButton)
-						.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
-						.ForegroundColor(FLinearColor::White)
-						.OnClicked(this, &SMetaHumanCharacterEditorBodyModelToolView::OnResetButtonClicked)
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Text(LOCTEXT("ResetParametricBody", "Reset Body"))
-							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-						]
+						SNew(STextBlock)
+						.Text(LOCTEXT("ResetParametricBody", "Reset Body"))
+						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 					]
 				]
+			]
 		];
 
 
@@ -399,12 +420,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 	UMetaHumanCharacterParametricBodyProperties* ParametricBodyProperties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties());
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> Constraints = ParametricBodyProperties->GetConstraintItems(ConstraintNames);
 
-	return SNew(SMetaHumanCharacterEditorParametricConstraintsPanel)
-				.Label(Label)
-				.ListItemsSource(&Constraints)
-				.OnBeginConstraintEditing(this, &SMetaHumanCharacterEditorBodyModelToolView::OnBeginConstraintEditing)
-				.OnConstraintsChanged(this, &SMetaHumanCharacterEditorBodyModelToolView::OnParametricConstraintsChanged)
-				.DiagnosticsView(bDiagnosticsView);
+	return 
+		SNew(SMetaHumanCharacterEditorParametricConstraintsPanel)
+		.Label(Label)
+		.ListItemsSource(&Constraints)
+		.OnBeginConstraintEditing(this, &SMetaHumanCharacterEditorBodyModelToolView::OnBeginConstraintEditing)
+		.OnConstraintsChanged(this, &SMetaHumanCharacterEditorBodyModelToolView::OnParametricConstraintsChanged)
+		.DiagnosticsView(bDiagnosticsView);
 }
 
 void SMetaHumanCharacterEditorBodyModelToolView::OnBeginConstraintEditing()

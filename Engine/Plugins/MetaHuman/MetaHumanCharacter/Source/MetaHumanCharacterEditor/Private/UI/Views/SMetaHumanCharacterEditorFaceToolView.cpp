@@ -18,7 +18,6 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorFaceSculptingToolView"
 
-
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorFaceToolView::GetToolProperties() const
 {
 	const UMetaHumanCharacterEditorFaceTool* FaceTool = Cast<UMetaHumanCharacterEditorFaceTool>(Tool);
@@ -62,32 +61,32 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorFaceToolView::CreateManipulatorsVie
 		return SNullWidget::NullWidget;
 	}
 
-
 	FProperty* SizeProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, Size));
 	FProperty* SpeedProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, Speed));
 	FProperty* HideProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, bHideWhileDragging));
 	FProperty* SymmetricProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, bSymmetricModeling));
 
-	return SNew(SVerticalBox)
+	return 
+		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(LOCTEXT("Size", "Size").ToString(), SizeProperty, ManipulatorProperties)
+			CreatePropertySpinBoxWidget(SizeProperty->GetDisplayNameText(), SizeProperty, ManipulatorProperties)
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(LOCTEXT("InteractionSpeed", "Speed").ToString(), SpeedProperty, ManipulatorProperties)
+			CreatePropertySpinBoxWidget(SpeedProperty->GetDisplayNameText(), SpeedProperty, ManipulatorProperties)
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertyCheckBoxWidget(LOCTEXT("SymmetricManipulation", "Symmetric Manipulation").ToString(), SymmetricProperty, ManipulatorProperties)
+			CreatePropertyCheckBoxWidget(SymmetricProperty->GetDisplayNameText(), SymmetricProperty, ManipulatorProperties)
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertyCheckBoxWidget(LOCTEXT("HideWhileDragging", "Hide While Dragging").ToString(), HideProperty, ManipulatorProperties)
+			CreatePropertyCheckBoxWidget(HideProperty->GetDisplayNameText(), HideProperty, ManipulatorProperties)
 		];
 }
 
@@ -109,51 +108,53 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorFaceToolView::CreateHeadParametersV
 	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties, GlobalDelta));
 	FProperty* HeadScaleProperty = UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties, HeadScale));
 
-	return SNew(SVerticalBox)
+	return 
+		SNew(SVerticalBox)
 		// Global delta
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(TEXT("Global Delta"), GlobalDeltaProperty, HeadParameterProperties)
+			CreatePropertySpinBoxWidget(GlobalDeltaProperty->GetDisplayNameText(), GlobalDeltaProperty, HeadParameterProperties)
 		]
 
 		// Head size
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(TEXT("Head Scale"), HeadScaleProperty, HeadParameterProperties)
+			CreatePropertySpinBoxWidget(HeadScaleProperty->GetDisplayNameText(), HeadScaleProperty, HeadParameterProperties)
 		]
 		+ SVerticalBox::Slot()
 		.Padding(4.f)
 		[
 			SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
-				.ForegroundColor(FLinearColor::White)
-				.OnClicked(this, &SMetaHumanCharacterEditorFaceSculptToolView::OnResetButtonClicked)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.ToolTipText(LOCTEXT("ResetFaceToolTip", "Reverts the face back to default."))
-				[
-					SNew(STextBlock)
-						.Text(LOCTEXT("ResetFace", "Reset Head Parameters"))
-						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				]
+			.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+			.ForegroundColor(FLinearColor::White)
+			.OnClicked(this, &SMetaHumanCharacterEditorFaceSculptToolView::OnResetButtonClicked)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.ToolTipText(LOCTEXT("ResetFaceToolTip", "Reverts the face back to default."))
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("ResetFace", "Reset Head Parameters"))
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			]
 		]
+
 		+ SVerticalBox::Slot()
 		.Padding(4.f)
 		[
 			SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
-				.ForegroundColor(FLinearColor::White)
-				.OnClicked(this, &SMetaHumanCharacterEditorFaceSculptToolView::OnResetNeckButtonClicked)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.ToolTipText(LOCTEXT("ResetFaceNeckToolTip", "Reverts the neck region and aligns it to the body."))
-				[
-					SNew(STextBlock)
-						.Text(LOCTEXT("ResetFaceNeck", "Align Neck to Body"))
-						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				]
+			.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+			.ForegroundColor(FLinearColor::White)
+			.OnClicked(this, &SMetaHumanCharacterEditorFaceSculptToolView::OnResetNeckButtonClicked)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.ToolTipText(LOCTEXT("ResetFaceNeckToolTip", "Reverts the neck region and aligns it to the body."))
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("ResetFaceNeck", "Align Neck to Body"))
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			]
 		];
 }
 
@@ -170,32 +171,33 @@ void SMetaHumanCharacterEditorFaceSculptToolView::MakeToolView()
 			.VAlign(VAlign_Top)
 			[
 				SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Bottom)
-					.Padding(4.f)
-					.AutoHeight()
+
+				+ SVerticalBox::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Bottom)
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					SNew(SMetaHumanCharacterEditorToolPanel)
+					.Label(LOCTEXT("FaceSculptToolManipulator", "Manipulator"))
+					.Content()
 					[
-						SNew(SMetaHumanCharacterEditorToolPanel)
-							.Label(LOCTEXT("FaceSculptToolManipulator", "Manipulator"))
-							.Content()
-							[
-								CreateManipulatorsViewSection()
-							]
+						CreateManipulatorsViewSection()
 					]
-					+ SVerticalBox::Slot()
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Bottom)
-					.Padding(4.f)
-					.AutoHeight()
+				]
+				+ SVerticalBox::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Bottom)
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					SNew(SMetaHumanCharacterEditorToolPanel)
+					.Label(LOCTEXT("FaceSculptToolOptions", "Head Parameters"))
+					.Content()
 					[
-						SNew(SMetaHumanCharacterEditorToolPanel)
-							.Label(LOCTEXT("FaceSculptToolOptions", "Head Parameters"))
-							.Content()
-							[
-								CreateHeadParametersViewSection()
-							]
+						CreateHeadParametersViewSection()
 					]
+				]
 			];
 	}
 }
@@ -214,41 +216,41 @@ void SMetaHumanCharacterEditorFaceMoveToolView::MakeToolView()
 			[
 				SNew(SVerticalBox)
 
-					+ SVerticalBox::Slot()
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.Padding(4.f)
-					.AutoHeight()
-					[
-						CreateGizmoSelectionSection()
-					]
+				+ SVerticalBox::Slot()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateGizmoSelectionSection()
+				]
 
-					+ SVerticalBox::Slot()
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Bottom)
-					.Padding(4.f)
-					.AutoHeight()
+				+ SVerticalBox::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Bottom)
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					SNew(SMetaHumanCharacterEditorToolPanel)
+					.Label(LOCTEXT("FaceSculptToolManipulator", "Manipulator"))
+					.Content()
 					[
-						SNew(SMetaHumanCharacterEditorToolPanel)
-							.Label(LOCTEXT("FaceSculptToolManipulator", "Manipulator"))
-							.Content()
-							[
-								CreateManipulatorsViewSection()
-							]
+						CreateManipulatorsViewSection()
 					]
-					+ SVerticalBox::Slot()
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Bottom)
-					.Padding(4.f)
-					.AutoHeight()
+				]
+				+ SVerticalBox::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Bottom)
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					SNew(SMetaHumanCharacterEditorToolPanel)
+					.Label(LOCTEXT("FaceSculptToolOptions", "Head Parameters"))
+					.Content()
 					[
-						SNew(SMetaHumanCharacterEditorToolPanel)
-							.Label(LOCTEXT("FaceSculptToolOptions", "Head Parameters"))
-							.Content()
-							[
-								CreateHeadParametersViewSection()
-							]
+						CreateHeadParametersViewSection()
 					]
+				]
 			];
 	}
 }

@@ -104,10 +104,10 @@ public:
 
 private:
 	/** Gets the Enum name by the given index. */
-	FString GetEnumName(int64 EnumIndex) const
+	FText GetEnumNameText(int64 EnumIndex) const
 	{
 		const UEnum* EnumPtr = StaticEnum<TEnum>();
-		return EnumPtr ? EnumPtr->GetNameStringByValue(EnumIndex) : TEXT("");
+		return EnumPtr ? EnumPtr->GetDisplayNameTextByValue(EnumIndex) : FText::GetEmpty();
 	}
 
 	/** Gets the name of the currently selected Enum as text. */
@@ -117,8 +117,7 @@ private:
 		if (SelectedItem.IsValid())
 		{
 			const int64 ItemValue = static_cast<int64>(static_cast<FEnumType>(*SelectedItem.Get()));
-			const FString EnumName = GetEnumName(ItemValue);
-			return FText::FromString(EnumName);
+			return GetEnumNameText(ItemValue);
 		}
 
 		return FText::GetEmpty();
@@ -157,11 +156,11 @@ private:
 		check(InItem.IsValid());
 
 		const int64 ItemValue = static_cast<int64>(static_cast<FEnumType>(*InItem.Get()));
-		const FString EnumName = GetEnumName(ItemValue);
+		const FText EnumNameText = GetEnumNameText(ItemValue);
 			
 		return 
 			SNew(STextBlock)
-			.Text(FText::FromString(EnumName))
+			.Text(EnumNameText)
 			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")));
 	}
 

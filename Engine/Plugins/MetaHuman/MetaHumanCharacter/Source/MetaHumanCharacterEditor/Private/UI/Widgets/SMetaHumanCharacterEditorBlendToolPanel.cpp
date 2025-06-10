@@ -235,13 +235,15 @@ const FSlateBrush* SMetaHumanCharacterEditorBlendToolThumbnail::GetBorderBrush()
 
 FText SMetaHumanCharacterEditorBlendToolThumbnail::GetThumbnailNameAsText() const
 {
+	const FText InvalidNameText = LOCTEXT("BlendToolPanel_InvalidNameText", "None");
+
 	if (AssetThumbnail.IsValid())
 	{
 		const FAssetData& AssetData = AssetThumbnail->GetAssetData();
-		return IsValid(AssetData.GetAsset()) ? FText::FromName(AssetData.AssetName) : FText::FromString(TEXT("None"));
+		return IsValid(AssetData.GetAsset()) ? FText::FromName(AssetData.AssetName) : InvalidNameText;
 	}
 
-	return FText::FromString(TEXT("None"));
+	return InvalidNameText;
 }
 
 EVisibility SMetaHumanCharacterEditorBlendToolThumbnail::GetDeleteButtonVisibility() const

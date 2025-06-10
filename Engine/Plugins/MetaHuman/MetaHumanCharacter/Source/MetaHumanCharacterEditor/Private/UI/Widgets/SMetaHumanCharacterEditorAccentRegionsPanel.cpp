@@ -103,7 +103,7 @@ TArray<FMetaHumanCharacterEditorAccentRegionInfo> SMetaHumanCharacterEditorAccen
 	FMetaHumanCharacterEditorAccentRegionInfo ScalpRegionInfo;
 	ScalpRegionInfo.Type = EMetaHumanCharacterAccentRegion::Scalp;
 	ScalpRegionInfo.Name = TEXT("Scalp");
-	ScalpRegionInfo.Label = FText::Format(LOCTEXT("ScalpTooltip", "{0}"), FText::FromName(ScalpRegionInfo.Name));
+	ScalpRegionInfo.Label = LOCTEXT("ScalpTooltip", "Scalp");
 	ScalpRegionInfo.Position = FVector2D(100.f, 15.f);
 	ScalpRegionInfo.Size = FVector2D(120.f, 30.f);
 	AccentRegionsInfos.Add(ScalpRegionInfo);
@@ -112,7 +112,7 @@ TArray<FMetaHumanCharacterEditorAccentRegionInfo> SMetaHumanCharacterEditorAccen
 	FMetaHumanCharacterEditorAccentRegionInfo ForeheadRegionInfo;
 	ForeheadRegionInfo.Type = EMetaHumanCharacterAccentRegion::Forehead;
 	ForeheadRegionInfo.Name = TEXT("Forehead");
-	ForeheadRegionInfo.Label = FText::Format(LOCTEXT("ForeheadTooltip", "{0}"), FText::FromName(ForeheadRegionInfo.Name));
+	ForeheadRegionInfo.Label = LOCTEXT("ForeheadTooltip", "Forehead");
 	ForeheadRegionInfo.Position = FVector2D(100.f, 55.f);
 	ForeheadRegionInfo.Size = FVector2D(165.f, 59.f);
 	AccentRegionsInfos.Add(ForeheadRegionInfo);
@@ -121,7 +121,7 @@ TArray<FMetaHumanCharacterEditorAccentRegionInfo> SMetaHumanCharacterEditorAccen
 	FMetaHumanCharacterEditorAccentRegionInfo NoseRegionInfo;
 	NoseRegionInfo.Type = EMetaHumanCharacterAccentRegion::Nose;
 	NoseRegionInfo.Name = TEXT("Nose");
-	NoseRegionInfo.Label = FText::Format(LOCTEXT("NoseTooltip", "{0}"), FText::FromName(NoseRegionInfo.Name));
+	NoseRegionInfo.Label = LOCTEXT("NoseTooltip", "Nose");
 	NoseRegionInfo.Position = FVector2D(100.f, 140.f);
 	NoseRegionInfo.Size = FVector2D(50.f, 80.f);
 	AccentRegionsInfos.Add(NoseRegionInfo);
@@ -130,7 +130,7 @@ TArray<FMetaHumanCharacterEditorAccentRegionInfo> SMetaHumanCharacterEditorAccen
 	FMetaHumanCharacterEditorAccentRegionInfo UnderEyeLeftRegionInfo;
 	UnderEyeLeftRegionInfo.Type = EMetaHumanCharacterAccentRegion::UnderEye;
 	UnderEyeLeftRegionInfo.Name = TEXT("UnderEyeLeft");
-	UnderEyeLeftRegionInfo.Label = FText::Format(LOCTEXT("UnderEyeLeftTooltip", "{0}"), FText::FromName(UnderEyeLeftRegionInfo.Name));
+	UnderEyeLeftRegionInfo.Label = LOCTEXT("UnderEyeLeftTooltip", "Under Eye");
 	UnderEyeLeftRegionInfo.Position = FVector2D(52.f, 150.f);
 	UnderEyeLeftRegionInfo.Size = FVector2D(55, 40.f);
 	AccentRegionsInfos.Add(UnderEyeLeftRegionInfo);
@@ -138,7 +138,7 @@ TArray<FMetaHumanCharacterEditorAccentRegionInfo> SMetaHumanCharacterEditorAccen
 	FMetaHumanCharacterEditorAccentRegionInfo UnderEyeRightRegionInfo;
 	UnderEyeRightRegionInfo.Type = EMetaHumanCharacterAccentRegion::UnderEye;
 	UnderEyeRightRegionInfo.Name = TEXT("UnderEyeRight");
-	UnderEyeRightRegionInfo.Label = FText::Format(LOCTEXT("UnderEyeRightTooltip", "{0}"), FText::FromName(UnderEyeRightRegionInfo.Name));
+	UnderEyeRightRegionInfo.Label = LOCTEXT("UnderEyeRightTooltip", "Under Eye");
 	UnderEyeRightRegionInfo.Position = FVector2D(150.f, 150.f);
 	UnderEyeRightRegionInfo.Size = FVector2D(55, 40.f);
 	AccentRegionsInfos.Add(UnderEyeRightRegionInfo);
@@ -147,7 +147,7 @@ TArray<FMetaHumanCharacterEditorAccentRegionInfo> SMetaHumanCharacterEditorAccen
 	FMetaHumanCharacterEditorAccentRegionInfo EarLeftRegionInfo;
 	EarLeftRegionInfo.Type = EMetaHumanCharacterAccentRegion::Ears;
 	EarLeftRegionInfo.Name = TEXT("EarLeft");
-	EarLeftRegionInfo.Label = FText::Format(LOCTEXT("EarLeftTooltip", "{0}"), FText::FromName(EarLeftRegionInfo.Name));
+	EarLeftRegionInfo.Label = LOCTEXT("EarLeftTooltip", "Ear");
 	EarLeftRegionInfo.Position = FVector2D(10.f, 155.f);
 	EarLeftRegionInfo.Size = FVector2D(21.f, 70.f);
 	AccentRegionsInfos.Add(EarLeftRegionInfo);
@@ -155,7 +155,7 @@ TArray<FMetaHumanCharacterEditorAccentRegionInfo> SMetaHumanCharacterEditorAccen
 	FMetaHumanCharacterEditorAccentRegionInfo EarRightRegionInfo;
 	EarRightRegionInfo.Type = EMetaHumanCharacterAccentRegion::Ears;
 	EarRightRegionInfo.Name = TEXT("EarRight");
-	EarRightRegionInfo.Label = FText::Format(LOCTEXT("EarRightTooltip", "{0}"), FText::FromName(EarRightRegionInfo.Name));
+	EarRightRegionInfo.Label = LOCTEXT("EarRightTooltip", "Ear");
 	EarRightRegionInfo.Position = FVector2D(190.f, 155.f);
 	EarRightRegionInfo.Size = FVector2D(21.f, 70.f);
 	AccentRegionsInfos.Add(EarRightRegionInfo);
@@ -164,15 +164,15 @@ TArray<FMetaHumanCharacterEditorAccentRegionInfo> SMetaHumanCharacterEditorAccen
 	FMetaHumanCharacterEditorAccentRegionInfo CheekLeftRegionInfo;
 	CheekLeftRegionInfo.Type = EMetaHumanCharacterAccentRegion::Cheeks;
 	CheekLeftRegionInfo.Name = TEXT("CheekLeft");
-	CheekLeftRegionInfo.Label = FText::Format(LOCTEXT("CheekLeftTooltip", "{0}"), FText::FromName(CheekLeftRegionInfo.Name));
+	CheekLeftRegionInfo.Label = LOCTEXT("CheekLeftTooltip", "Cheek");
 	CheekLeftRegionInfo.Position = FVector2D(43.5f, 200.f);
 	CheekLeftRegionInfo.Size = FVector2D(44.f, 90.f);
 	AccentRegionsInfos.Add(CheekLeftRegionInfo);
 
 	FMetaHumanCharacterEditorAccentRegionInfo CheekRightRegionInfo;
-	CheekRightRegionInfo.Name = TEXT("CheekRight");
-	CheekRightRegionInfo.Label = FText::Format(LOCTEXT("CheekRightTooltip", "{0}"), FText::FromName(CheekRightRegionInfo.Name));
 	CheekRightRegionInfo.Type = EMetaHumanCharacterAccentRegion::Cheeks;
+	CheekRightRegionInfo.Name = TEXT("CheekRight");
+	CheekRightRegionInfo.Label = LOCTEXT("CheekRightTooltip", "Cheek");
 	CheekRightRegionInfo.Position = FVector2D(155.f, 200.f);
 	CheekRightRegionInfo.Size = FVector2D(44.f, 90.f);
 	AccentRegionsInfos.Add(CheekRightRegionInfo);
@@ -181,7 +181,7 @@ TArray<FMetaHumanCharacterEditorAccentRegionInfo> SMetaHumanCharacterEditorAccen
 	FMetaHumanCharacterEditorAccentRegionInfo LipsRegionInfo;
 	LipsRegionInfo.Type = EMetaHumanCharacterAccentRegion::Lips;
 	LipsRegionInfo.Name = TEXT("Lips");
-	LipsRegionInfo.Label = FText::Format(LOCTEXT("LipsTooltip", "{0}"), FText::FromName(LipsRegionInfo.Name));
+	LipsRegionInfo.Label = LOCTEXT("LipsTooltip", "Lips");
 	LipsRegionInfo.Position = FVector2D(100.f, 215.f);
 	LipsRegionInfo.Size = FVector2D(81.f, 46.f);
 	AccentRegionsInfos.Add( LipsRegionInfo);
@@ -189,10 +189,10 @@ TArray<FMetaHumanCharacterEditorAccentRegionInfo> SMetaHumanCharacterEditorAccen
 	// Chin region
 	FMetaHumanCharacterEditorAccentRegionInfo ChinRegionInfo;
 	ChinRegionInfo.Type = EMetaHumanCharacterAccentRegion::Chin;
-	ChinRegionInfo.Position = FVector2D(100.f, 250.f);
-	ChinRegionInfo.Size = FVector2D(81.f, 30.f);
 	ChinRegionInfo.Name = TEXT("Chin");
-	ChinRegionInfo.Label = FText::Format(LOCTEXT("ChinTooltip", "{0}"), FText::FromName(ChinRegionInfo.Name));
+	ChinRegionInfo.Label = LOCTEXT("ChinTooltip", "Chin");
+	ChinRegionInfo.Size = FVector2D(81.f, 30.f);
+	ChinRegionInfo.Position = FVector2D(100.f, 250.f);
 	AccentRegionsInfos.Add(ChinRegionInfo);
 
 	return AccentRegionsInfos;

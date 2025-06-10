@@ -75,7 +75,7 @@ public:
 	bool bHideWhileDragging = true;
 
 	/** Toggle whether modeling is applied symmetrically */
-	UPROPERTY(EditAnywhere, Category = "Manipulators")
+	UPROPERTY(EditAnywhere, DisplayName = "Symmetric Manipulation", Category = "Manipulators")
 	bool bSymmetricModeling = true;
 };
 

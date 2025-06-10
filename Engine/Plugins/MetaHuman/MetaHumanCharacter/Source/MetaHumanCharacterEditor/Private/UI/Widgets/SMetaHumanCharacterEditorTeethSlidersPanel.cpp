@@ -304,7 +304,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorTeethSlidersPanel::CreateTeethPrope
 
 	const TSharedRef<SWidget> TeethPropertySlider =
 		SNew(SMetaHumanCharacterEditorTeethSlider)
-		.ToolTipText(FText::FromString(Property->GetName()))
+		.ToolTipText(Property->GetDisplayNameText())
 		.Orientation(Orientation)
 		.MinValue(MinValue)
 		.MaxValue(MaxValue)
