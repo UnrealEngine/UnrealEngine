@@ -13,6 +13,7 @@
 
 struct FAssetData;
 class IDetailGroup;
+class IDetailPropertyRow;
 class IDetailLayoutBuilder;
 class IPropertyHandle;
 class UMaterialEditorInstanceConstant;
@@ -51,12 +52,16 @@ private:
 	/** Enable/Disable all parameter properties in a group */
 	static void EnableGroupParameters(struct FEditorParameterGroup& ParameterGroup, bool ShouldEnable);
 
+	/** This method generates a PropertyRow with all of the standard settings for any parameter. */
+	IDetailPropertyRow& CreateParameterPropertyRow(UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup, TOptional<FResetToDefaultOverride> ResetToDefaultOverride = TOptional<FResetToDefaultOverride>());
+
 	/** These methods generate the custom widgets for the various parameter types */
-	void CreateParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterProperty, IDetailGroup& DetailGroup);
-	void CreateMaskParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterProperty, IDetailGroup& DetailGroup);
-	void CreateVectorChannelMaskParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterProperty, IDetailGroup& DetailGroup);
-	void CreateScalarAtlasPositionParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterProperty, IDetailGroup& DetailGroup);
-	void CreateLabeledTextureParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterProperty, IDetailGroup& DetailGroup);
+	void CreateParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup);
+	void CreateMaskParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup);
+	void CreateVectorChannelMaskParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup);
+	void CreateScalarAtlasPositionParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup);
+	void CreateLabeledTextureParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup);
+	void CreateParameterCollectionParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup, class UMaterialParameterCollection* BaseParameterCollection, TArray<TSharedRef<IPropertyHandle>>&& AllPropertyHandles);
 
 	FString GetCurvePath(class UDEditorScalarParameterValue * Parameter) const;
 

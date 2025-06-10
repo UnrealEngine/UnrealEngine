@@ -368,6 +368,11 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
+FName UMaterialParameterCollection::GetBaseParameterCollectionMemberName()
+{
+	return GET_MEMBER_NAME_CHECKED(UMaterialParameterCollection, Base);
+}
+
 #endif // WITH_EDITOR
 
 TTuple<FString, int32> SplitParameterName(FName ParameterName)
@@ -606,6 +611,11 @@ FLinearColor UMaterialParameterCollection::GetVectorParameterDefaultValue(FName 
 
 	bParameterFound = false;
 	return FLinearColor::Black;
+}
+
+UMaterialParameterCollection* UMaterialParameterCollection::GetBaseParameterCollection() const
+{
+	return Base;
 }
 
 FName UMaterialParameterCollection::GetParameterName(const FGuid& Id) const

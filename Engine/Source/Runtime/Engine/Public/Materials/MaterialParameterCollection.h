@@ -137,6 +137,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material", meta=(Keywords="GetFloatParameterDefaultValue"))
 	ENGINE_API FLinearColor GetVectorParameterDefaultValue(FName ParameterName, bool& bParameterFound) const;
 	
+	/** Gets the base Material Parameter Collection for this one. Returns nullptr if not set. */
+	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
+	ENGINE_API UMaterialParameterCollection* GetBaseParameterCollection() const;
+
 	//~ Begin UObject Interface.
 #if WITH_EDITOR
 	using Super::PreEditChange;
@@ -190,6 +194,10 @@ public:
 
 	ENGINE_API bool IsInstanceOf(const FGuid& CollectionStateId) const;
 
+#if WITH_EDITOR
+	static ENGINE_API FName GetBaseParameterCollectionMemberName();
+#endif
+
 private:
 	virtual ENGINE_API void FinishDestroy() override;
 	virtual ENGINE_API bool IsReadyForFinishDestroy() override;
@@ -199,7 +207,7 @@ private:
 
 	bool UpdateOverrides(UMaterialParameterCollection* BaseCollection);
 
-	UPROPERTY(EditAnywhere, Category=Material)
+	UPROPERTY(EditAnywhere, Category=Material, AssetRegistrySearchable)
 	TObjectPtr<UMaterialParameterCollection> Base;
 
 	UPROPERTY()
