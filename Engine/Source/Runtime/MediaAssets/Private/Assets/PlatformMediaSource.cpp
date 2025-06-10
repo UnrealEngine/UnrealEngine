@@ -202,6 +202,24 @@ FString UPlatformMediaSource::GetDescriptionString() const
 	UMediaSource* PlatformMediaSource = GetMediaSource();
 	return (PlatformMediaSource != nullptr) ? PlatformMediaSource->GetDescriptionString() : FString();
 }
+
+void UPlatformMediaSource::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
+{
+	// Guard against reentrant calls.
+	static bool bIsGettingInfoElements = false;
+	if (bIsGettingInfoElements)
+	{
+		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::GetDetailsPanelInfoElements - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		return;
+	}
+	TGuardValue<bool> Guard(bIsGettingInfoElements, true);
+
+	UMediaSource* PlatformMediaSource = GetMediaSource();
+	if (PlatformMediaSource != nullptr)
+	{
+		PlatformMediaSource->GetDetailsPanelInfoElements(OutInfoElements);
+	}
+}
 #endif //WITH_EDITOR
 
 /* UPlatformMediaSource implementation

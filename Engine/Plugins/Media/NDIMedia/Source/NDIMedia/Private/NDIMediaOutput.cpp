@@ -67,6 +67,32 @@ FString UNDIMediaOutput::GetDescriptionString() const
 		FString::SanitizeFloat(FrameRate.AsDecimal()),
 		StaticEnum<ENDIMediaOutputPixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(DesiredPixelFormat)).ToString() });
 }
+
+void UNDIMediaOutput::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
+{
+#define LOCTEXT_NAMESPACE "NDIMediaOutput"
+	const FNumberFormattingOptions NumberFormat = FNumberFormattingOptions()
+		.DefaultNoGrouping();
+	
+	const FText ConfigHeader = LOCTEXT("MediaConfigurationHeader", "Media Configuration");
+	
+	const FIntPoint Size = GetRequestedSize();
+	const FText ResolutionText = FText::Format(LOCTEXT("ResolutionFormat", "{0}x{1}"), FText::AsNumber(Size.X, &NumberFormat), FText::AsNumber(Size.Y, &NumberFormat));
+	const FText FramerateText = FText::Format(LOCTEXT("FramerateFormat", "{0} fps"), FText::AsNumber(FrameRate.AsDecimal()));
+	const FText PixelFormatText = StaticEnum<ENDIMediaOutputPixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(DesiredPixelFormat));
+	
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), ResolutionText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), FramerateText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PixelFormatLabel", "Pixel Format"), PixelFormatText));
+
+	const FText AdditionalHeader = LOCTEXT("AdditionalSettingsHeader", "Additional Settings");
+	const FText DisabledText = LOCTEXT("Disabled", "Disabled");
+	const FText AudioText = FText::Format(LOCTEXT("AudioFormat", "{0} channels, {1} sample rate"),
+		FText::AsNumber(NumOutputAudioChannels), UEnum::GetDisplayValueAsText(AudioSampleRate));
+	
+	OutInfoElements.Add(FInfoElement(AdditionalHeader, LOCTEXT("AudioLabel", "Audio"), bOutputAudio ? AudioText : DisabledText));
+#undef LOCTEXT_NAMESPACE
+}
 #endif //WITH_EDITOR
 
 UMediaCapture* UNDIMediaOutput::CreateMediaCaptureImpl()

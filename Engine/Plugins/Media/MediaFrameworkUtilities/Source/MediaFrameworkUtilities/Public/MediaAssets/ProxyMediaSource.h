@@ -77,6 +77,7 @@ public:
 
 #if WITH_EDITOR
 	virtual FString GetDescriptionString() const override;
+	virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const override;
 #endif //WITH_EDITOR
 	
 public:
@@ -96,6 +97,7 @@ private:
 	mutable bool bUrlGuard;
 	mutable bool bValidateGuard;
 	mutable bool bConfigurationTextGuard;
+	mutable bool bGetInfoElementsGuard;
 	mutable bool bLeafMediaSource;
 	mutable bool bMediaOptionGuard;
 

@@ -293,6 +293,41 @@ FString UAjaMediaSource::GetDescriptionString() const
 
 	return Super::GetDescriptionString();
 }
+
+void UAjaMediaSource::GetDetailsPanelInfoElements(TArray<TTuple<FText, FText, FText>>& OutInfoElements) const
+{
+#define LOCTEXT_NAMESPACE "AjaMediaSource"
+	IMediaIOCoreDeviceProvider* DeviceProviderPtr = IMediaIOCoreModule::Get().GetDeviceProvider(FAjaDeviceProvider::GetProviderName());
+	if (!DeviceProviderPtr)
+	{
+		return;
+	}
+	
+	const FText ConfigHeader = LOCTEXT("MediaConfigurationHeader", "Media Configuration");
+
+	const FText SourceText = FText::Format(LOCTEXT("TransportFormat", "{0} {1}"),
+		DeviceProviderPtr->GetTransportName(MediaConfiguration.MediaConnection.TransportType, MediaConfiguration.MediaConnection.QuadTransportType),
+		FText::AsNumber(MediaConfiguration.MediaConnection.PortIdentifier));
+	
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("DeviceLabel", "Device"), FText::FromName(MediaConfiguration.MediaConnection.Device.DeviceName)));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("SourceLabel", "Source"), SourceText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), MediaConfiguration.MediaMode.GetModeName()));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StandardLabel", "Standard"), UEnum::GetDisplayValueAsText(MediaConfiguration.MediaMode.Standard)));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), MediaConfiguration.MediaMode.FrameRate.ToPrettyText()));
+
+	const FText AdditionalHeader = LOCTEXT("AdditionalSettingsHeader", "Additional Settings");
+	const FText DisabledText = LOCTEXT("Disabled", "Disabled");
+	const FText AncillaryBufferText = FText::Format(LOCTEXT("AncillaryBufferFormat", "{0} buffered frames"), FText::AsNumber(MaxNumAncillaryFrameBuffer));
+	const FText AudioText = FText::Format(LOCTEXT("AudioFormat", "{0}, {1} buffered frames"),
+		UEnum::GetDisplayValueAsText(AudioChannel), FText::AsNumber(MaxNumAudioFrameBuffer));
+	
+	OutInfoElements.Add(FInfoElement(AdditionalHeader, LOCTEXT("TimecodeFormatLabel", "Timecode Format"), UEnum::GetDisplayValueAsText(AutoDetectableTimecodeFormat)));
+	OutInfoElements.Add(FInfoElement(AdditionalHeader, LOCTEXT("AncillaryLabel", "Ancillary"), bCaptureAncillary ? AncillaryBufferText : DisabledText));
+	OutInfoElements.Add(FInfoElement(AdditionalHeader, LOCTEXT("AudioLabel", "Audio"), bCaptureAudio ? AudioText : DisabledText));
+	OutInfoElements.Add(FInfoElement(AdditionalHeader, LOCTEXT("ColorConversionLabel", "Color Conversion"), FText::FromString(ColorConversionSettings.ToString())));
+	
+#undef LOCTEXT_NAMESPACE
+}
 #endif //WITH_EDITOR
 
 #if WITH_EDITOR

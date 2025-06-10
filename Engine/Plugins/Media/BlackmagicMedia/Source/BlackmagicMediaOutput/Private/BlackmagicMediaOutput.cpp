@@ -149,6 +149,35 @@ FString UBlackmagicMediaOutput::GetDescriptionString() const
 
 	return Super::GetDescriptionString();
 }
+
+void UBlackmagicMediaOutput::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
+{
+	IMediaIOCoreDeviceProvider* DeviceProviderPtr = IMediaIOCoreModule::Get().GetDeviceProvider(FBlackmagicDeviceProvider::GetProviderName());
+	if (!DeviceProviderPtr)
+	{
+		return;
+	}
+	
+	const FText ConfigHeader = LOCTEXT("MediaConfigurationHeader", "Media Configuration");
+
+	const FText SourceText = FText::Format(LOCTEXT("TransportFormat", "{0} {1}"),
+		DeviceProviderPtr->GetTransportName(OutputConfiguration.MediaConfiguration.MediaConnection.TransportType, OutputConfiguration.MediaConfiguration.MediaConnection.QuadTransportType),
+		FText::AsNumber(OutputConfiguration.MediaConfiguration.MediaConnection.PortIdentifier));
+	
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("DeviceLabel", "Device"), FText::FromName(OutputConfiguration.MediaConfiguration.MediaConnection.Device.DeviceName)));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("SourceLabel", "Source"), SourceText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), OutputConfiguration.MediaConfiguration.MediaMode.GetModeName()));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StandardLabel", "Standard"), UEnum::GetDisplayValueAsText(OutputConfiguration.MediaConfiguration.MediaMode.Standard)));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), OutputConfiguration.MediaConfiguration.MediaMode.FrameRate.ToPrettyText()));
+
+	const FText AdditionalHeader = LOCTEXT("AdditionalSettingsHeader", "Additional Settings");
+	const FText DisabledText = LOCTEXT("Disabled", "Disabled");
+	const FText AudioText = FText::Format(LOCTEXT("AudioFormat", "{0} channels, {1} sample rate"),
+		UEnum::GetDisplayValueAsText(OutputChannelCount), UEnum::GetDisplayValueAsText(AudioSampleRate));
+	
+	OutInfoElements.Add(FInfoElement(AdditionalHeader, LOCTEXT("TimecodeFormatLabel", "Timecode Format"), UEnum::GetDisplayValueAsText(TimecodeFormat)));
+	OutInfoElements.Add(FInfoElement(AdditionalHeader, LOCTEXT("AudioLabel", "Audio"), bOutputAudio ? AudioText : DisabledText));
+}
 #endif //WITH_EDITOR
 
 UMediaCapture* UBlackmagicMediaOutput::CreateMediaCaptureImpl()

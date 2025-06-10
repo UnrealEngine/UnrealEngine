@@ -89,6 +89,9 @@ public:
 	MEDIAASSETS_API virtual FString GetUrl() const override;
 	MEDIAASSETS_API virtual bool Validate() const override;
 
+#if WITH_EDITOR
+	MEDIAASSETS_API virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const override;
+#endif
 public:
 
 	/** Name of the PrecacheFile media option. */

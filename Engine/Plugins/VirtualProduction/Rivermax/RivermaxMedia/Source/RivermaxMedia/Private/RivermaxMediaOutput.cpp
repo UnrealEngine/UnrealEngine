@@ -67,6 +67,34 @@ FString URivermaxMediaOutput::GetDescriptionString() const
 		FString::SanitizeFloat(VideoStream.FrameRate.AsDecimal()),
 		StaticEnum<ERivermaxMediaOutputPixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(VideoStream.PixelFormat)).ToString() });
 }
+
+void URivermaxMediaOutput::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
+{
+#define LOCTEXT_NAMESPACE "RivermaxMediaOutput"
+	const FNumberFormattingOptions NumberFormat = FNumberFormattingOptions()
+		.DefaultNoGrouping();
+	
+	const FText ConfigHeader = LOCTEXT("MediaConfigurationHeader", "Media Configuration");
+
+	const FIntPoint Size = GetRequestedSize();
+	const FText ResolutionText = FText::Format(LOCTEXT("ResolutionFormat", "{0}x{1}"), FText::AsNumber(Size.X, &NumberFormat), FText::AsNumber(Size.Y, &NumberFormat));
+	const FText FramerateText = FText::Format(LOCTEXT("FramerateFormat", "{0} fps"), FText::AsNumber(VideoStream.FrameRate.AsDecimal()));
+	const FText PixelFormatText = StaticEnum<ERivermaxMediaSourcePixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(VideoStream.PixelFormat));
+	
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), ResolutionText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), FramerateText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PixelFormatLabel", "Pixel Format"), PixelFormatText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StreamAddressLabel", "Stream Address"), FText::FromString(StreamAddress)));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PortLabel", "Port"), FText::AsNumber(Port, &NumberFormat)));
+
+	const FText VideoSettingsHeader = LOCTEXT("VideoSettingsHeader", "Video Settings");
+	const FText EnabledText = LOCTEXT("Enabled", "Enabled");
+	const FText DisabledText = LOCTEXT("Disabled", "Disabled");
+
+	OutInfoElements.Add(FInfoElement(VideoSettingsHeader, LOCTEXT("GPUDirectLabel", "GPUDirect"), VideoStream.bUseGPUDirect ? EnabledText : DisabledText));
+	
+#undef LOCTEXT_NAMESPACE
+}
 #endif //WITH_EDITOR
 
 void URivermaxMediaOutput::ExportSDP(const FString& InPath)

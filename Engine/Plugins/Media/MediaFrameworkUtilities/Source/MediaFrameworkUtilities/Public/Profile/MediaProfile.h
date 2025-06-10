@@ -47,6 +47,16 @@ protected:
 	UPROPERTY(EditAnywhere, Instanced, Category="Genlock", meta=(EditCondition="bOverrideCustomTimeStep"))
 	TObjectPtr<UEngineCustomTimeStep> CustomTimeStep;
 
+#if WITH_EDITORONLY_DATA
+	/** Stores user defined labels for the profile's media sources, so that users can organize and identify their media sources easier */
+	UPROPERTY()
+	TArray<FString> MediaSourceLabels;
+
+	/** Stores user defined labels for the profile's media outputs, so that users can organize and identify their media outputs easier */
+	UPROPERTY()
+	TArray<FString> MediaOutputLabels;
+#endif
+	
 public:
 #if WITH_EDITORONLY_DATA
 	/**
@@ -66,10 +76,24 @@ public:
 	UMediaSource* GetMediaSource(int32 Index) const;
 
 	/**
+	 * Sets the media source at the specified index in the profile's list of sources
+	 * @param Index The index of the source to set
+	 * @param InMediaSource The new media source to set
+	 */
+	void SetMediaSource(int32 Index, UMediaSource* InMediaSource);
+	
+	/**
 	 * Get the number of media source.
 	 */
 	int32 NumMediaSources() const;
 
+	/**
+	 * Gets the index of the specified media source if it was found in the media profile's list of sources
+	 * @param MediaSource The media source to get the index of
+	 * @return The index of the source in the profile's sources list, or INDEX_NONE if it was not found
+	 */
+	int32 FindMediaSourceIndex(UMediaSource* MediaSource) const;
+	
 	/**
 	 * Adds the specified media source to the profile's list of media sources
 	 * @param MediaSource The media source to add
@@ -90,6 +114,22 @@ public:
 	 * @return true if the move occurred, otherwise false
 	 */
 	bool MoveMediaSource(int32 CurrentIndex, int32 DestIndex);
+
+#if WITH_EDITOR
+	/**
+	 * Gets the label for a media source
+	 * @param Index The index of the media source
+	 * @return The label that has been set for the media source
+	 */
+	FString GetLabelForMediaSource(int32 Index);
+
+	/**
+	 * Sets the label for a media source
+	 * @param Index The index of the media source
+	 * @param NewLabel The label to set for the media source
+	 */
+	void SetLabelForMediaSource(int32 Index, const FString& NewLabel);
+#endif //WITH_EDITOR
 	
 	/**
 	 * Get the media output for the selected proxy.
@@ -99,10 +139,24 @@ public:
 	UMediaOutput* GetMediaOutput(int32 Index) const;
 
 	/**
+		 * Sets the media output at the specified index in the profile's list of outputs
+		 * @param Index The index of the output to set
+		 * @param InMediaOutput The new media output to set
+		 */
+	void SetMediaOutput(int32 Index, UMediaOutput* InMediaOutput);
+	
+	/**
 	 * Get the number of media output.
 	 */
 	int32 NumMediaOutputs() const;
 
+	/**
+	 * Gets the index of the specified media output if it was found in the media profile's list of outputs
+	 * @param MediaOutput The media output to get the index of
+	 * @return The index of the output in the profile's output list, or INDEX_NONE if it was not found
+	 */
+	int32 FindMediaOutputIndex(UMediaOutput* MediaOutput) const;
+	
 	/**
 	 * Adds the specified media output to the profile's list of media outputs
 	 * @param MediaOutput The media output to add
@@ -123,6 +177,22 @@ public:
 	 * @return true if the move occurred, otherwise false
 	 */
 	bool MoveMediaOutput(int32 CurrentIndex, int32 DestIndex);
+	
+#if WITH_EDITOR
+	/**
+	 * Gets the label for a media output
+	 * @param Index The index of the media output
+	 * @return The label that has been set for the media output
+	 */
+	FString GetLabelForMediaOutput(int32 Index);
+
+	/**
+	 * Sets the label for a media output
+	 * @param Index The index of the media output
+	 * @param NewLabel The label to set for the media output
+	 */
+	void SetLabelForMediaOutput(int32 Index, const FString& NewLabel);
+#endif //WITH_EDITOR
 	
 	/**
 	 * Get the timecode provider.

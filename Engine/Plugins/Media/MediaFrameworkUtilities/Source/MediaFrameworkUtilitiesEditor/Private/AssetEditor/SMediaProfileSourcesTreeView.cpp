@@ -10,6 +10,7 @@
 #include "SPositiveActionButton.h"
 #include "SSettingsEditorCheckoutNotice.h"
 #include "UnrealExporter.h"
+#include "CaptureTab/SMediaFrameworkCapture.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Exporters/Exporter.h"
 #include "Filters/GenericFilter.h"
@@ -261,7 +262,15 @@ private:
 
 		if (OnMoveMediaItem.IsBound())
 		{
-			const int32 DestIndex = InItemDropZone == EItemDropZone::AboveItem ? InTreeItem->Index: InTreeItem->Index + 1;
+			int32 DestIndex = InItemDropZone == EItemDropZone::AboveItem ? InTreeItem->Index: InTreeItem->Index + 1;
+
+			// If the destination is further down than the item being moved, we must subtract one from the destination index
+			// to account for the removal of the original item
+			if (InTreeItem->Index > DragDropOp->DraggedItem.Pin()->Index)
+			{
+				--DestIndex;
+			}
+			
 			OnMoveMediaItem.Execute(DragDropOp->DraggedItem.Pin(), DestIndex);
 			return FReply::Handled();
 		}
@@ -618,6 +627,7 @@ private:
 void SMediaProfileSourcesTreeView::Construct(const FArguments& InArgs, UMediaProfile* InMediaProfile)
 {
 	MediaProfile = InMediaProfile;
+	OnSelectedMediaItemsChanged = InArgs._OnSelectedMediaItemsChanged;
 
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
@@ -666,6 +676,7 @@ void SMediaProfileSourcesTreeView::Construct(const FArguments& InArgs, UMediaPro
 			.OnGetChildren(this, &SMediaProfileSourcesTreeView::GetTreeItemChildren)
 			.OnGenerateRow(this, &SMediaProfileSourcesTreeView::GenerateTreeItemRow)
 			.OnContextMenuOpening(this, &SMediaProfileSourcesTreeView::CreateContextMenu)
+			.OnSelectionChanged(this, &SMediaProfileSourcesTreeView::OnMediaTreeSelectionChanged)
 		]
 	];
 
@@ -1010,12 +1021,19 @@ void SMediaProfileSourcesTreeView::AddNewMediaOutput()
 
 void SMediaProfileSourcesTreeView::FillMediaTree()
 {
+	// In case a media object changed type, store the current selection through their indexes to re-select them correctly after
+	// the tree has been recreated
+	TArray<int32> SelectedMediaSources;
+	TArray<int32> SelectedMediaOutputs;
+	GetSelectedMediaIndexes(SelectedMediaSources, SelectedMediaOutputs, true);
+	
 	MediaTreeItems.Empty();
 
 	if (MediaProfile.IsValid())
 	{
 		FMediaTreeItemPtr MediaSourcesTreeItem = MakeShared<FMediaTreeItem>();
 		MediaSourcesTreeItem->Label = LOCTEXT("MediaSourcesTreeItemLabel", "Media Sources");
+		MediaSourcesTreeItem->BackingClass = UMediaSource::StaticClass();
 		
 		for (int32 Index = 0; Index < MediaProfile->NumMediaSources(); ++Index)
 		{
@@ -1035,7 +1053,7 @@ void SMediaProfileSourcesTreeView::FillMediaTree()
 
 			if (MediaSource)
 			{
-				MediaSourceTreeItem->Label = FText::FromString(MediaSource->GetName());
+				MediaSourceTreeItem->Label = FText::FromString(MediaProfile->GetLabelForMediaSource(Index));
 				MediaSourceTreeItem->Type = MediaSource->GetClass()->GetDisplayNameText();
 				MediaSourceTreeItem->Icon = FSlateIconFinder::FindIconForClass(MediaSource->GetClass()).GetIcon();
 				MediaSourceTreeItem->Configuration = FText::FromString(MediaSource->GetDescriptionString());
@@ -1055,6 +1073,7 @@ void SMediaProfileSourcesTreeView::FillMediaTree()
 		
 		FMediaTreeItemPtr MediaOutputsTreeItem = MakeShared<FMediaTreeItem>();
 		MediaOutputsTreeItem->Label = LOCTEXT("MediaOutputsTreeItemLabel", "Media Outputs");
+		MediaOutputsTreeItem->BackingClass = UMediaOutput::StaticClass();
 		
 		for (int32 Index = 0; Index < MediaProfile->NumMediaOutputs(); ++Index)
 		{
@@ -1074,7 +1093,7 @@ void SMediaProfileSourcesTreeView::FillMediaTree()
 
 			if (MediaOutput)
 			{
-				MediaOutputTreeItem->Label = FText::FromString(MediaOutput->GetName());
+				MediaOutputTreeItem->Label = FText::FromString(MediaProfile->GetLabelForMediaOutput(Index));
 				MediaOutputTreeItem->Type = MediaOutput->GetClass()->GetDisplayNameText();
 				MediaOutputTreeItem->Icon = FSlateIconFinder::FindIconForClass(MediaOutput->GetClass()).GetIcon();
 				MediaOutputTreeItem->Configuration = FText::FromString(MediaOutput->GetDescriptionString());
@@ -1100,6 +1119,65 @@ void SMediaProfileSourcesTreeView::FillMediaTree()
 		for (const FMediaTreeItemPtr& TreeItem : MediaTreeItems)
 		{
 			MediaTreeView->SetItemExpansion(TreeItem, true);
+		}
+
+		if (MediaTreeItems.Num() > 0)
+		{
+			for (int32 SourceIndex : SelectedMediaSources)
+			{
+				if (SourceIndex == INDEX_NONE)
+				{
+					MediaTreeView->SetItemSelection(MediaTreeItems[0], true);
+				}
+				else if (MediaTreeItems[0]->Children.IsValidIndex(SourceIndex))
+				{
+					MediaTreeView->SetItemSelection(MediaTreeItems[0]->Children[SourceIndex], true);
+				}
+			}
+
+			for (int32 OutputIndex : SelectedMediaOutputs)
+			{
+				if (OutputIndex == INDEX_NONE)
+				{
+					MediaTreeView->SetItemSelection(MediaTreeItems[1], true);
+				}
+				else if (MediaTreeItems[1]->Children.IsValidIndex(OutputIndex))
+				{
+					MediaTreeView->SetItemSelection(MediaTreeItems[1]->Children[OutputIndex], true);
+				}
+			}
+		}
+	}
+}
+
+void SMediaProfileSourcesTreeView::GetSelectedMediaIndexes(TArray<int32>& OutSelectedMediaSources, TArray<int32>& OutSelectedMediaOutputs, bool bIncludeGroupIndex)
+{
+	if (!MediaTreeView.IsValid())
+	{
+		return;
+	}
+
+	TArray<FMediaTreeItemPtr> SelectedItems = MediaTreeView->GetSelectedItems();
+
+	for (const FMediaTreeItemPtr& Item : SelectedItems)
+	{
+		if (!Item.IsValid())
+		{
+			continue;
+		}
+
+		if (!Item->IsLeaf() && !bIncludeGroupIndex)
+		{
+			continue;
+		}
+
+		if (Item->BackingClass->IsChildOf<UMediaSource>())
+		{
+			OutSelectedMediaSources.Add(Item->Index);
+		}
+		else if (Item->BackingClass->IsChildOf<UMediaOutput>())
+		{
+			OutSelectedMediaOutputs.Add(Item->Index);
 		}
 	}
 }
@@ -1146,9 +1224,25 @@ TSharedPtr<SWidget> SMediaProfileSourcesTreeView::CreateContextMenu()
 
 void SMediaProfileSourcesTreeView::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	if (!InObject || InObject != MediaProfile)
+	if (!MediaProfile.IsValid())
 	{
 		return;
+	}
+	
+	if (!InObject)
+	{
+		return;
+	}
+
+	if (MediaProfile != InObject)
+	{
+		// If the object isn't the media profile itself, check to see if it is one of the profile's sources or outputs,
+		// as we want to update the tree view if the sources or outputs change as well
+		if (MediaProfile->FindMediaSourceIndex(Cast<UMediaSource>(InObject)) == INDEX_NONE &&
+			MediaProfile->FindMediaOutputIndex(Cast<UMediaOutput>(InObject)) == INDEX_NONE)
+		{
+			return;
+		}
 	}
 	
 	FillMediaTree();
@@ -1187,17 +1281,41 @@ void SMediaProfileSourcesTreeView::OnMoveMediaItem(TSharedPtr<FMediaTreeItem> In
 	
 	FScopedTransaction MoveMediaItemTransaction(TransactionText);
 	MediaProfile->Modify();
-	
+
+	bool bSuccessful = false;
 	if (bIsMediaSource)
 	{
-		MediaProfile->MoveMediaSource(InTreeItem->Index, InIndex);
+		bSuccessful =MediaProfile->MoveMediaSource(InTreeItem->Index, InIndex);
 	}
 	else
 	{
-		MediaProfile->MoveMediaOutput(InTreeItem->Index, InIndex);
+		bSuccessful = MediaProfile->MoveMediaOutput(InTreeItem->Index, InIndex);
 	}
 
 	FillMediaTree();
+
+	// Update the selection to select the newly moved item
+	if (MediaTreeView.IsValid() && bSuccessful)
+	{
+		MediaTreeView->ClearSelection();
+		if (bIsMediaSource)
+		{
+			MediaTreeView->SetItemSelection(MediaTreeItems[0]->Children[InIndex], true);
+		}
+		else
+		{
+			MediaTreeView->SetItemSelection(MediaTreeItems[1]->Children[InIndex], true);
+		}
+	}
+}
+
+void SMediaProfileSourcesTreeView::OnMediaTreeSelectionChanged(TSharedPtr<FMediaTreeItem> SelectedItem, ESelectInfo::Type SelectionType)
+{
+	TArray<int32> SelectedMediaSources;
+	TArray<int32> SelectedMediaOutputs;
+	GetSelectedMediaIndexes(SelectedMediaSources, SelectedMediaOutputs);
+	
+	OnSelectedMediaItemsChanged.ExecuteIfBound(SelectedMediaSources, SelectedMediaOutputs);
 }
 
 #undef LOCTEXT_NAMESPACE

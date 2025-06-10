@@ -17,6 +17,9 @@ class UMediaProfile;
  */
 class SMediaProfileSourcesTreeView : public SCompoundWidget, public FEditorUndoClient
 {
+public:
+	DECLARE_DELEGATE_TwoParams(FOnSelectedMediaItemsChanged, const TArray<int32>& /* SelectedMediaSources */, const TArray<int32>& /* SelectedMediaOutputs */);
+	
 private:
 	/** Struct to store information for each element displayed in the tree view */
 	struct FMediaTreeItem
@@ -44,6 +47,7 @@ private:
 	
 public:
 	SLATE_BEGIN_ARGS(SMediaProfileSourcesTreeView) {}
+		SLATE_EVENT(FOnSelectedMediaItemsChanged, OnSelectedMediaItemsChanged)
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs, UMediaProfile* InMediaProfile);
@@ -83,6 +87,9 @@ private:
 	/** Recreates the tree view's source list from the current media profile's list of sources and outputs */
 	void FillMediaTree();
 
+	/** Converts the selected tree items to a list of indexes of the selected media sources and outputs in the media profile */
+	void GetSelectedMediaIndexes(TArray<int32>& OutSelectedMediaSources, TArray<int32>& OutSelectedMediaOutputs, bool bIncludeGroupIndex = false);
+	
 	// TreeView event handlers
 	void GetTreeItemChildren(FMediaTreeItemPtr InTreeItem, TArray<FMediaTreeItemPtr>& OutChildren) const;
 	TSharedRef<ITableRow> GenerateTreeItemRow(FMediaTreeItemPtr InTreeItem, const TSharedRef<STableViewBase>& InOwnerTableView);
@@ -97,6 +104,8 @@ private:
 	/** Raised when a media tree item is moved */
 	void OnMoveMediaItem(TSharedPtr<FMediaTreeItem> InTreeItem, int32 InIndex);
 	
+	void OnMediaTreeSelectionChanged(TSharedPtr<FMediaTreeItem> SelectedItem, ESelectInfo::Type SelectionType);
+	
 private:
 	TArray<FMediaTreeItemPtr> MediaTreeItems;
 	TSharedPtr<STreeView<FMediaTreeItemPtr>> MediaTreeView;
@@ -104,6 +113,8 @@ private:
 	TWeakObjectPtr<UMediaProfile> MediaProfile;
 
 	TSharedPtr<SMediaProfileSourcesToolbar> Toolbar;
+
+	FOnSelectedMediaItemsChanged OnSelectedMediaItemsChanged;
 	
 	friend class SMediaTreeItemRow;
 	friend class SMediaProfileSourcesToolbar;

@@ -158,3 +158,13 @@ bool UFileMediaSource::Validate() const
 	return FPaths::FileExists(ResolvedFullPath);
 }
 
+#if WITH_EDITOR
+void UFileMediaSource::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
+{
+	OutInfoElements.Add(FInfoElement(
+		NSLOCTEXT("FileMediaSource", "MediaConfigurationHeader", "Media Configuration"),
+		NSLOCTEXT("FileMediaSource", "FilePathLabel", "File Path"),
+		FText::FromString(GetFullPath())));
+}
+#endif
+

@@ -101,6 +101,23 @@ FString UProxyMediaOutput::GetDescriptionString() const
 	UMediaOutput* CurrentProxy = GetMediaOutput();
 	return (CurrentProxy != nullptr) ? CurrentProxy->GetDescriptionString() : FString();
 }
+
+void UProxyMediaOutput::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
+{
+	// Guard against reentrant calls.
+	if (bGetInfoElementsGuard)
+	{
+		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UProxyMediaOutput::GetDetailsPanelInfoElements - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		return;
+	}
+	TGuardValue<bool> Guard(bGetInfoElementsGuard, true);
+
+	UMediaOutput* CurrentProxy = GetMediaOutput();
+	if (CurrentProxy != nullptr)
+	{
+		CurrentProxy->GetDetailsPanelInfoElements(OutInfoElements);
+	}
+}
 #endif //WITH_EDITOR
 
 UMediaCapture* UProxyMediaOutput::CreateMediaCaptureImpl()

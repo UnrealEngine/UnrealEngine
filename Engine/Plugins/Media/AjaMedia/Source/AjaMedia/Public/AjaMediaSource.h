@@ -140,6 +140,7 @@ public:
 	
 #if WITH_EDITOR
 	virtual FString GetDescriptionString() const override;
+	virtual void GetDetailsPanelInfoElements(TArray<TTuple<FText, FText, FText>>& OutInfoElements) const override;
 #endif //WITH_EDITOR
 
 

@@ -79,6 +79,7 @@ public:
 
 #if WITH_EDITOR
 	virtual FString GetDescriptionString() const override;
+	virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const override;
 #endif //WITH_EDITOR
 	
 protected:
@@ -92,5 +93,6 @@ private:
 	mutable bool bRequestedSizeGuard;
 	mutable bool bRequestedPixelFormatGuard;
 	mutable bool bConfigurationTextGuard;
+	mutable bool bGetInfoElementsGuard;
 	mutable bool bCreateMediaCaptureImplGuard;
 };

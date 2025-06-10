@@ -52,15 +52,56 @@ UMediaSource* UMediaProfile::GetMediaSource(int32 Index) const
 	return nullptr;
 }
 
+void UMediaProfile::SetMediaSource(int32 Index, UMediaSource* InMediaSource)
+{
+	if (MediaSources.IsValidIndex(Index))
+	{
+		FString CurrentMediaSourceName = MediaSources[Index] ? MediaSources[Index]->GetName() : TEXT("");
+		MediaSources[Index] = InMediaSource;
+		
+#if WITH_EDITOR
+		FPropertyChangedEvent PropertyChangedEvent(StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMediaProfile, MediaSources)), EPropertyChangeType::ValueSet);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
+		
+		// If the original label for the media source was the source's object name (indicating the user has not changed it)
+		// update the label to the new source's object name
+		if (!MediaSourceLabels.IsValidIndex(Index) || GetLabelForMediaSource(Index) == CurrentMediaSourceName)
+		{
+			SetLabelForMediaSource(Index, InMediaSource->GetName());
+		}
+#endif
+	}
+}
 
 int32 UMediaProfile::NumMediaSources() const
 {
 	return MediaSources.Num();
 }
 
+int32 UMediaProfile::FindMediaSourceIndex(UMediaSource* MediaSource) const
+{
+	return MediaSources.Find(MediaSource);
+}
+
 void UMediaProfile::AddMediaSource(UMediaSource* MediaSource)
 {
 	MediaSources.Add(MediaSource);
+
+#if WITH_EDITOR
+	if (MediaSourceLabels.Num() < MediaSources.Num())
+	{
+		for (int32 Index = MediaSourceLabels.Num(); Index < MediaSources.Num(); ++Index)
+		{
+			FString Name = MediaSources[Index] ? MediaSources[Index]->GetName() : TEXT("");
+			MediaSourceLabels.Add(Name);
+		}
+	}
+	else
+	{
+		FString Name = MediaSource ? MediaSource->GetName() : TEXT("");
+		MediaSourceLabels.Add(Name);
+	}
+#endif
 }
 
 bool UMediaProfile::RemoveMediaSource(int32 Index)
@@ -71,6 +112,14 @@ bool UMediaProfile::RemoveMediaSource(int32 Index)
 	}
 	
 	MediaSources.RemoveAt(Index, EAllowShrinking::No);
+
+#if WITH_EDITOR
+	if (MediaSourceLabels.IsValidIndex(Index))
+	{
+		MediaSourceLabels.RemoveAt(Index, EAllowShrinking::No);
+	}
+#endif
+	
 	return true;
 }
 
@@ -84,9 +133,72 @@ bool UMediaProfile::MoveMediaSource(int32 CurrentIndex, int32 DestIndex)
 	TObjectPtr<UMediaSource> MediaSource = MediaSources[CurrentIndex];
 	MediaSources.RemoveAt(CurrentIndex, EAllowShrinking::No);
 	MediaSources.Insert(MediaSource, DestIndex);
+
+#if WITH_EDITOR
+	if (MediaSourceLabels.IsValidIndex(CurrentIndex))
+	{
+		FString Label = MediaSourceLabels[CurrentIndex];
+		MediaSourceLabels.RemoveAt(CurrentIndex, EAllowShrinking::No);
+		MediaSourceLabels.Insert(Label, DestIndex);
+	}
+#endif
 	
 	return true;
 }
+
+#if WITH_EDITOR
+FString UMediaProfile::GetLabelForMediaSource(int32 Index)
+{
+	if (!MediaSourceLabels.IsValidIndex(Index))
+	{
+		if (MediaSources.IsValidIndex(Index))
+		{
+			if (MediaSources[Index])
+			{
+				return MediaSources[Index]->GetName();
+			}
+			else
+			{
+				return TEXT("");
+			}
+		}
+		
+		return TEXT("");
+	}
+	
+	return MediaSourceLabels[Index];
+}
+
+void UMediaProfile::SetLabelForMediaSource(int32 Index, const FString& NewLabel)
+{
+	if (!MediaSourceLabels.IsValidIndex(Index))
+	{
+		if (!MediaSources.IsValidIndex(Index))
+		{
+			return;
+		}
+		
+		// In some cases, we may not have labels for all media sources yet (such as an older media profile being edited)
+		// In that case, add all the missing labels now
+		for (int32 MissingIdx = MediaSourceLabels.Num(); MissingIdx < MediaSources.Num(); ++MissingIdx)
+		{
+			if (MediaSources[MissingIdx])
+			{
+				MediaSourceLabels.Add(MediaSources[MissingIdx]->GetName());
+			}
+			else
+			{
+				MediaSourceLabels.Add(TEXT(""));
+			}
+		}
+	}
+	
+	MediaSourceLabels[Index] = NewLabel;
+	
+	FPropertyChangedEvent PropertyChangedEvent(StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMediaProfile, MediaSourceLabels)), EPropertyChangeType::ValueSet);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
+}
+#endif //WITH_EDITOR
 
 UMediaOutput* UMediaProfile::GetMediaOutput(int32 Index) const
 {
@@ -97,15 +209,56 @@ UMediaOutput* UMediaProfile::GetMediaOutput(int32 Index) const
 	return nullptr;
 }
 
+void UMediaProfile::SetMediaOutput(int32 Index, UMediaOutput* InMediaOutput)
+{
+	if (MediaOutputs.IsValidIndex(Index))
+	{
+		FString CurrentMediaOutputName = MediaOutputs[Index] ? MediaOutputs[Index]->GetName() : TEXT("");
+		MediaOutputs[Index] = InMediaOutput;
+		
+#if WITH_EDITOR
+		FPropertyChangedEvent PropertyChangedEvent(StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMediaProfile, MediaOutputs)), EPropertyChangeType::ValueSet);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
+		
+		// If the original label for the media output was the output's object name (indicating the user has not changed it)
+		// update the label to the new output's object name
+		if (!MediaOutputLabels.IsValidIndex(Index) ||GetLabelForMediaOutput(Index) == CurrentMediaOutputName)
+		{
+			SetLabelForMediaOutput(Index, InMediaOutput->GetName());
+		}
+#endif
+	}
+}
 
 int32 UMediaProfile::NumMediaOutputs() const
 {
 	return MediaOutputs.Num();
 }
 
+int32 UMediaProfile::FindMediaOutputIndex(UMediaOutput* MediaOutput) const
+{
+	return MediaOutputs.Find(MediaOutput);
+}
+
 void UMediaProfile::AddMediaOutput(UMediaOutput* MediaOutput)
 {
 	MediaOutputs.Add(MediaOutput);
+
+#if WITH_EDITOR
+	if (MediaOutputLabels.Num() < MediaOutputs.Num())
+	{
+		for (int32 Index = MediaOutputLabels.Num(); Index < MediaOutputs.Num(); ++Index)
+		{
+			FString Name = MediaOutputs[Index] ? MediaOutputs[Index]->GetName() : TEXT("");
+			MediaOutputLabels.Add(Name);
+		}
+	}
+	else
+	{
+		FString Name = MediaOutput ? MediaOutput->GetName() : TEXT("");
+		MediaOutputLabels.Add(Name);
+	}
+#endif
 }
 
 bool UMediaProfile::RemoveMediaOutput(int32 Index)
@@ -116,6 +269,14 @@ bool UMediaProfile::RemoveMediaOutput(int32 Index)
 	}
 
 	MediaOutputs.RemoveAt(Index, EAllowShrinking::No);
+
+#if WITH_EDITOR
+	if (MediaOutputLabels.IsValidIndex(Index))
+	{
+		MediaOutputLabels.RemoveAt(Index, EAllowShrinking::No);
+	}
+#endif
+	
 	return true;
 }
 
@@ -129,9 +290,72 @@ bool UMediaProfile::MoveMediaOutput(int32 CurrentIndex, int32 DestIndex)
 	TObjectPtr<UMediaOutput> MediaOutput = MediaOutputs[CurrentIndex];
 	MediaOutputs.RemoveAt(CurrentIndex, EAllowShrinking::No);
 	MediaOutputs.Insert(MediaOutput, DestIndex);
+
+#if WITH_EDITOR
+	if (MediaOutputLabels.IsValidIndex(CurrentIndex))
+	{
+		FString OutputLabel = MediaOutputLabels[CurrentIndex];
+		MediaOutputLabels.RemoveAt(CurrentIndex, EAllowShrinking::No);
+		MediaOutputLabels.Insert(OutputLabel, DestIndex);
+	}
+#endif
 	
 	return true;
 }
+
+#if WITH_EDITOR
+FString UMediaProfile::GetLabelForMediaOutput(int32 Index)
+{
+	if (!MediaOutputLabels.IsValidIndex(Index))
+	{
+		if (MediaOutputs.IsValidIndex(Index))
+		{
+			if (MediaOutputs[Index])
+			{
+				return MediaOutputs[Index]->GetName();
+			}
+			else
+			{
+				return TEXT("");
+			}
+		}
+		
+		return TEXT("");
+	}
+	
+	return MediaOutputLabels[Index];
+}
+
+void UMediaProfile::SetLabelForMediaOutput(int32 Index, const FString& NewLabel)
+{
+	if (!MediaOutputLabels.IsValidIndex(Index))
+	{
+		if (!MediaOutputs.IsValidIndex(Index))
+		{
+			return;
+		}
+		
+		// In some cases, we may not have labels for all media outputs yet (such as an older media profile being edited)
+		// In that case, add all the missing labels now
+		for (int32 MissingIdx = MediaOutputLabels.Num(); MissingIdx < MediaOutputs.Num(); ++MissingIdx)
+		{
+			if (MediaOutputs[MissingIdx])
+			{
+				MediaOutputLabels.Add(MediaOutputs[MissingIdx]->GetName());
+			}
+			else
+			{
+				MediaOutputLabels.Add(TEXT(""));
+			}
+		}
+	}
+	
+	MediaOutputLabels[Index] = NewLabel;
+
+	FPropertyChangedEvent PropertyChangedEvent(StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMediaProfile, MediaOutputLabels)), EPropertyChangeType::ValueSet);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
+}
+#endif //WITH_EDITOR
 
 UTimecodeProvider* UMediaProfile::GetTimecodeProvider() const
 {

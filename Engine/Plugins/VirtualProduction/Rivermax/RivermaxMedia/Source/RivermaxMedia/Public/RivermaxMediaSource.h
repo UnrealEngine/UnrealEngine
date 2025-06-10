@@ -130,6 +130,7 @@ public:
 
 #if WITH_EDITOR
 	virtual FString GetDescriptionString() const override;
+	virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const override;
 #endif //WITH_EDITOR
 	
 	//~ End UMediaSource interface

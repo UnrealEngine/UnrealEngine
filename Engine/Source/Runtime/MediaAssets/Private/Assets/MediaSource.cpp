@@ -39,6 +39,13 @@ void UMediaSource::GenerateThumbnail()
 	}
 }
 
+void UMediaSource::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
+{
+	OutInfoElements.Add(FInfoElement(
+		NSLOCTEXT("MediaSource", "MediaConfigurationHeader", "Media Configuration"),
+		NSLOCTEXT("MediaSource", "UrlLabel", "Url"),
+		FText::FromString(GetUrl())));
+}
 #endif // WITH_EDITOR
 
 void UMediaSource::RegisterSpawnFromFileExtension(const FString& Extension,

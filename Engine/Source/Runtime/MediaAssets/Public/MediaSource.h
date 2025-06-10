@@ -83,7 +83,14 @@ public:
 
 	/** Gets a string that sums up the media source's description for UI purposes */
 	virtual FString GetDescriptionString() const { return GetUrl(); }
+
+	typedef TTuple<FText, FText, FText> FInfoElement;
 	
+	/**
+	 * Gets a list of text containing the media source's configuration and description for UI purposes
+	 * @param OutInfoElements A list of elements, where an element is constructed from a group, a label, and a value
+	 */
+	MEDIAASSETS_API virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const;
 #endif // WITH_EDITOR
 
 	/**

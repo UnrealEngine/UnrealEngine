@@ -1,0 +1,59 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "MediaProfileEditor.h"
+#include "MediaSource.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SCompoundWidget.h"
+
+class SMediaObjectInfoPanel;
+class IDetailsView;
+class UMediaProfile;
+
+/** Details panel for the media profile's selected media sources and outputs */
+class SMediaProfileDetailsPanel : public SCompoundWidget
+{
+public:
+	DECLARE_DELEGATE(FOnDetailsChanged);
+	
+public:
+	SLATE_BEGIN_ARGS(SMediaProfileDetailsPanel) {}
+		SLATE_EVENT(FOnDetailsChanged, OnDetailsChanged)
+	SLATE_END_ARGS()
+	
+	void Construct(const FArguments& InArgs, const TSharedPtr<FMediaProfileEditor> InOwningEditor, UMediaProfile* InMediaProfile);
+
+	/**
+	 * Sets the media items in the media profile to display in the details panel
+	 * @param InSelectedMediaSourceIndices A list of indices of the media sources in the media profile to display
+	 * @param InSelectedMediaOutputIndices A list of indices of the media outputs in the media profile to display
+	 */
+	void SetSelectedMediaItems(const TArray<int32>& InSelectedMediaSourceIndices, const TArray<int32>& InSelectedMediaOutputIndices);
+
+private:
+	void RefreshDetailsView();
+	
+private:
+	/** The editor that owns this details panel */
+	TWeakPtr<FMediaProfileEditor> OwningEditor;
+	
+	/** The media profile being edited by this editor */
+	TWeakObjectPtr<UMediaProfile> MediaProfile;
+	
+	/** Details view to display the media source or output properties */
+	TSharedPtr<IDetailsView> DetailsView;
+
+	/** Panel to display info on the selected media objects */
+	TSharedPtr<SMediaObjectInfoPanel> InfoPanel;
+
+	/** Strong pointers for any dummy objects needed to represent null media entries in the media profile */
+	TArray<TStrongObjectPtr<UObject>> DummyMediaObjects;
+
+	/** Indices of the selected media sources within the media profile to display in the details panel */
+	TArray<int32> SelectedMediaSources;
+
+	/** Indices of the selected media outputs within the media profile to display in the details panel */
+	TArray<int32> SelectedMediaOutputs;
+};

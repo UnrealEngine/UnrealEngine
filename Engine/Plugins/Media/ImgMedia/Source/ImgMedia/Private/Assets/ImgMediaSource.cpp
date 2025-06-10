@@ -278,6 +278,13 @@ bool UImgMediaSource::Validate() const
 }
 
 #if WITH_EDITOR
+void UImgMediaSource::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
+{
+	OutInfoElements.Add(FInfoElement(
+		NSLOCTEXT("ImgMediaSource", "MediaConfigurationHeader", "Media Configuration"),
+		NSLOCTEXT("ImgMediaSource", "FilePathLabel", "File Path"),
+		FText::FromString(GetFullPath())));
+}
 
 void UImgMediaSource::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

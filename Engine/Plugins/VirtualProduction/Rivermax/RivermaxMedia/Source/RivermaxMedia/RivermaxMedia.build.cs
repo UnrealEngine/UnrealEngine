@@ -20,6 +20,7 @@ public class RivermaxMedia : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Engine",
+				"OpenColorIO",
 				"RenderCore",
 				"RHI",
 				"RivermaxRendering"

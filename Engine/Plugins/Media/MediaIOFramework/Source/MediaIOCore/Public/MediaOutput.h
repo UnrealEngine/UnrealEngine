@@ -91,6 +91,14 @@ public:
 #if WITH_EDITOR
 	/** Gets a string that sums up the media output's description for UI purposes */
 	virtual FString GetDescriptionString() const { return FString(); }
+
+	typedef TTuple<FText, FText, FText> FInfoElement;
+	
+	/**
+	 * Gets a list of text containing the media source's configuration and description for UI purposes
+	 * @param OutInfoElements A list of elements, where an element is constructed from a group, a label, and a value
+	 */
+	virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const { }
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnOutputModified, UMediaOutput*);
 	FOnOutputModified& OnOutputModified() { return OnOutputModifiedDelegate; }

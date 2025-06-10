@@ -1,0 +1,175 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SMediaProfileDetailsPanel.h"
+
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "DummyMediaObject.h"
+#include "IDetailsView.h"
+#include "MediaSource.h"
+#include "MediaOutput.h"
+#include "MediaProfileMediaItemDetailCustomization.h"
+#include "SMediaProfileDetailsInfoPanel.h"
+#include "CaptureTab/SMediaFrameworkCapture.h"
+#include "Modules/ModuleManager.h"
+#include "Profile/MediaProfile.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SSplitter.h"
+
+#define LOCTEXT_NAMESPACE "MediaProfileDetailsPanel"
+
+void SMediaProfileDetailsPanel::Construct(const FArguments& InArgs, const TSharedPtr<FMediaProfileEditor> InOwningEditor, UMediaProfile* InMediaProfile)
+{
+	OwningEditor = InOwningEditor;
+	MediaProfile = InMediaProfile;
+
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	FDetailsViewArgs DetailsArgs;
+	DetailsArgs.bLockable = true;
+	DetailsArgs.NameAreaSettings = FDetailsViewArgs::ObjectsUseNameArea | FDetailsViewArgs::ComponentsAndActorsUseNameArea;
+	DetailsArgs.bCustomNameAreaLocation = true;
+	DetailsArgs.bCustomFilterAreaLocation = true;
+	DetailsArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Hide;
+	DetailsArgs.bShowSectionSelector = true;
+	
+	DetailsView = PropertyModule.CreateDetailView(DetailsArgs);
+	DetailsView->RegisterInstancedCustomPropertyLayout(UMediaSource::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda([this]
+	{
+		return MakeShared<FMediaProfileMediaSourceDetailCustomization>(OwningEditor, MediaProfile.Get(), FSimpleDelegate::CreateSP(this, &SMediaProfileDetailsPanel::RefreshDetailsView));
+	}));
+	DetailsView->RegisterInstancedCustomPropertyLayout(UMediaOutput::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda([this]
+	{
+		return MakeShared<FMediaProfileMediaOutputDetailCustomization>(OwningEditor, MediaProfile.Get(), FSimpleDelegate::CreateSP(this, &SMediaProfileDetailsPanel::RefreshDetailsView));
+	}));
+	
+	ChildSlot
+	[
+		SNew(SVerticalBox)
+		+SVerticalBox::Slot()
+		.Padding(10.f, 4.f, 0.f, 0.f)
+		.AutoHeight()
+		[
+			DetailsView->GetNameAreaWidget().ToSharedRef()
+		]
+
+		+SVerticalBox::Slot()
+		.Padding(10.0f, 16.0f)
+		.AutoHeight()
+		[
+			SAssignNew(InfoPanel, SMediaObjectInfoPanel, OwningEditor, MediaProfile.Get())
+		]
+		
+		+SVerticalBox::Slot()
+		[
+			SNew(SSplitter)
+			.MinimumSlotHeight(80.0f)
+			.Orientation(Orient_Vertical)
+			.Style(FAppStyle::Get(), "SplitterDark")
+			.PhysicalSplitterHandleSize(2.0f)
+			+SSplitter::Slot()
+			[
+				SNew( SVerticalBox )
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					DetailsView->GetFilterAreaWidget().ToSharedRef()
+				]
+				+SVerticalBox::Slot()
+				[
+					DetailsView.ToSharedRef()
+				]
+			]
+		]
+	];
+}
+
+void SMediaProfileDetailsPanel::SetSelectedMediaItems(const TArray<int32>& InSelectedMediaSourceIndices, const TArray<int32>& InSelectedMediaOutputIndices)
+{
+	SelectedMediaSources.Empty(InSelectedMediaSourceIndices.Num());
+	SelectedMediaSources.Append(InSelectedMediaSourceIndices);
+	
+	SelectedMediaOutputs.Empty(InSelectedMediaOutputIndices.Num());
+	SelectedMediaOutputs.Append(InSelectedMediaOutputIndices);
+	
+	RefreshDetailsView();
+}
+
+void SMediaProfileDetailsPanel::RefreshDetailsView()
+{
+	DummyMediaObjects.Empty();
+	
+	if (!MediaProfile.IsValid())
+	{
+		DetailsView->SetObject(nullptr);
+		return;
+	}
+	
+	// Can't display details from sources and outputs at the same time, so clear and return
+	if (SelectedMediaSources.Num() > 0 && SelectedMediaOutputs.Num() > 0)
+	{
+		DetailsView->SetObject(nullptr);
+		InfoPanel->SetMediaObject(nullptr);
+		return;
+	}
+
+	TArray<UObject*> Objects;
+	if (SelectedMediaSources.Num() > 0)
+	{
+		Objects.Reserve(SelectedMediaSources.Num());
+		for (int Index = 0; Index < SelectedMediaSources.Num(); ++Index)
+		{
+			UMediaSource* MediaSource = MediaProfile->GetMediaSource(SelectedMediaSources[Index]);
+			if (!MediaSource)
+			{
+				UDummyMediaSource* DummyMediaSource = NewObject<UDummyMediaSource>();
+				DummyMediaObjects.Add(TStrongObjectPtr<UObject>(DummyMediaSource));
+				DummyMediaSource->MediaProfileIndex = SelectedMediaSources[Index];
+
+				MediaSource = DummyMediaSource;
+			}
+			
+			Objects.Add(MediaSource);
+		}
+	}
+	else if (SelectedMediaOutputs.Num() > 0)
+	{
+		Objects.Reserve(SelectedMediaOutputs.Num());
+		for (int Index = 0; Index < SelectedMediaOutputs.Num(); ++Index)
+		{
+			UMediaOutput* MediaOutput = MediaProfile->GetMediaOutput(SelectedMediaOutputs[Index]);
+			if (!MediaOutput)
+			{
+				UDummyMediaOutput* DummyMediaOutput = NewObject<UDummyMediaOutput>();
+				DummyMediaObjects.Add(TStrongObjectPtr<UObject>(DummyMediaOutput));
+				DummyMediaOutput->MediaProfileIndex = SelectedMediaOutputs[Index];
+
+				MediaOutput = DummyMediaOutput;
+			}
+			
+			Objects.Add(MediaOutput);
+		}
+	}
+
+	if (Objects.Num() > 0)
+	{
+		DetailsView->SetObjects(Objects);
+	}
+	else
+	{
+		DetailsView->SetObject(nullptr);
+	}
+	
+	if (Objects.Num() == 1 && !(Objects[0]->IsA<UDummyMediaSource>() || Objects[0]->IsA<UDummyMediaOutput>()))
+	{
+		InfoPanel->SetMediaObject(Objects[0]);
+	}
+	else
+	{
+		InfoPanel->SetMediaObject(nullptr);
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

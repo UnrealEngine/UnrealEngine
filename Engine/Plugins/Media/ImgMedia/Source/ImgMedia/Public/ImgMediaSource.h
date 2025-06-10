@@ -167,6 +167,8 @@ public:
 	UE_API virtual bool Validate() const override;
 
 #if WITH_EDITOR
+	virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const override;
+	
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 

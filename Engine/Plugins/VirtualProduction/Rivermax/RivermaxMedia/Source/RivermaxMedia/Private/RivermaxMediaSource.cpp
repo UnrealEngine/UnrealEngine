@@ -173,4 +173,32 @@ FString URivermaxMediaSource::GetDescriptionString() const
 		FString::SanitizeFloat(FrameRate.AsDecimal()),
 		StaticEnum<ERivermaxMediaSourcePixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(PixelFormat)).ToString() });
 }
+
+void URivermaxMediaSource::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
+{
+#define LOCTEXT_NAMESPACE "RivermaxMediaSource"
+	const FNumberFormattingOptions NumberFormat = FNumberFormattingOptions()
+		.DefaultNoGrouping();
+	
+	const FText ConfigHeader = LOCTEXT("MediaConfigurationHeader", "Media Configuration");
+
+	const FText ResolutionText = FText::Format(LOCTEXT("ResolutionFormat", "{0}x{1}"), FText::AsNumber(Resolution.X, &NumberFormat), FText::AsNumber(Resolution.Y, &NumberFormat));
+	const FText FramerateText = FText::Format(LOCTEXT("FramerateFormat", "{0} fps"), FText::AsNumber(FrameRate.AsDecimal()));
+	const FText PixelFormatText = StaticEnum<ERivermaxMediaSourcePixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(PixelFormat));
+	
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), ResolutionText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), FramerateText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PixelFormatLabel", "Pixel Format"), PixelFormatText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StreamAddressLabel", "Stream Address"), FText::FromString(StreamAddress)));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PortLabel", "Port"), FText::AsNumber(Port, &NumberFormat)));
+
+	const FText VideoSettingsHeader = LOCTEXT("VideoSettingsHeader", "Video Settings");
+	const FText EnabledText = LOCTEXT("Enabled", "Enabled");
+	const FText DisabledText = LOCTEXT("Disabled", "Disabled");
+
+	OutInfoElements.Add(FInfoElement(VideoSettingsHeader, LOCTEXT("GPUDirectLabel", "GPUDirect"), bUseGPUDirect ? EnabledText : DisabledText));
+	OutInfoElements.Add(FInfoElement(VideoSettingsHeader, LOCTEXT("ColorConversionLabel", "Color Conversion"), FText::FromString(ColorConversionSettings.ToString())));
+	
+#undef LOCTEXT_NAMESPACE
+}
 #endif //WITH_EDITOR

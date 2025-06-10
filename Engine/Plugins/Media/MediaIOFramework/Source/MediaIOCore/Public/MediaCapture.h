@@ -175,6 +175,9 @@ struct FMediaCaptureOptions
 public:
 	UE_API void PostSerialize(const FArchive& Ar);
 
+	/** Gets the string version of ColorConversionSettings */
+	UE_API FString GetColorConversionSettingsString() const { return ColorConversionSettings.ToString(); }
+
 	/** If source texture's size change, auto restart capture to follow source resolution if implementation supports it. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "MediaCapture")
 	bool bAutoRestartOnSourceSizeChange = false;
