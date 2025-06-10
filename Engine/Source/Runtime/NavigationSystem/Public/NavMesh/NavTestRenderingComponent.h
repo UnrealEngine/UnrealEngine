@@ -41,11 +41,11 @@ public:
 		uint32 bModified : 1;
 		uint32 bOffMeshLink : 1;
 
-		FORCEINLINE bool operator==(const FNodeDebugData& Other) const
+		inline bool operator==(const FNodeDebugData& Other) const
 		{
 			return PolyRef == Other.PolyRef;
 		}
-		FORCEINLINE friend uint32 GetTypeHash(const FNodeDebugData& Other)
+		inline friend uint32 GetTypeHash(const FNodeDebugData& Other)
 		{
 			return ::GetTypeHash(Other.PolyRef);
 		}
@@ -59,7 +59,7 @@ public:
 
 	void GatherPathStep();
 
-	FORCEINLINE static bool LocationInView(const FVector& Location, const FSceneView* View)
+	inline static bool LocationInView(const FVector& Location, const FSceneView* View)
 	{
 		return View->ViewFrustum.IntersectBox(Location, FVector::ZeroVector);
 	}

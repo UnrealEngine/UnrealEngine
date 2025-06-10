@@ -75,7 +75,7 @@ protected:
 			: SenseID(InSenseID), Source(SourceActor)
 		{}
 
-		FORCEINLINE bool operator==(const FPerceptionSourceRegistration& Other) const
+		inline bool operator==(const FPerceptionSourceRegistration& Other) const
 		{
 			return SenseID == Other.SenseID && Source == Other.Source;
 		}
@@ -84,7 +84,7 @@ protected:
 
 public:
 
-	FORCEINLINE bool IsSenseInstantiated(const FAISenseID& SenseID) const { return SenseID.IsValid() && Senses.IsValidIndex(SenseID) && Senses[SenseID] != nullptr; }
+	inline bool IsSenseInstantiated(const FAISenseID& SenseID) const { return SenseID.IsValid() && Senses.IsValidIndex(SenseID) && Senses[SenseID] != nullptr; }
 
 	/** Registers listener if not registered */
 	AIMODULE_API void UpdateListener(UAIPerceptionComponent& Listener);
@@ -199,7 +199,7 @@ protected:
 	AIMODULE_API bool AgeStimuli(const float Amount);
 
 	friend class UAISense;
-	FORCEINLINE AIPerception::FListenerMap& GetListenersMap() { return ListenerContainer; }
+	inline AIPerception::FListenerMap& GetListenersMap() { return ListenerContainer; }
 
 	friend class UAISystem;
 	AIMODULE_API virtual void OnNewPawn(APawn& Pawn);

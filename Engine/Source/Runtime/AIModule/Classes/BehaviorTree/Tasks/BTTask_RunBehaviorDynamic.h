@@ -64,17 +64,17 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE bool UBTTask_RunBehaviorDynamic::HasMatchingTag(const FGameplayTag& Tag) const
+inline bool UBTTask_RunBehaviorDynamic::HasMatchingTag(const FGameplayTag& Tag) const
 {
 	return InjectionTag == Tag;
 }
 
-FORCEINLINE UBehaviorTree* UBTTask_RunBehaviorDynamic::GetDefaultBehaviorAsset() const
+inline UBehaviorTree* UBTTask_RunBehaviorDynamic::GetDefaultBehaviorAsset() const
 {
 	return DefaultBehaviorAsset;
 }
 
-FORCEINLINE const FGameplayTag& UBTTask_RunBehaviorDynamic::GetInjectionTag() const
+inline const FGameplayTag& UBTTask_RunBehaviorDynamic::GetInjectionTag() const
 {
 	return InjectionTag;
 }

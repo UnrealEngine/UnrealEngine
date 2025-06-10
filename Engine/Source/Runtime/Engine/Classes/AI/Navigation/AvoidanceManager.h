@@ -70,12 +70,12 @@ struct FNavAvoidanceData
 		int32 InGroupMask = 1, int32 InGroupsToAvoid = 0xffffffff, int32 InGroupsToIgnore = 0,
 		float InTestRadius2D = 500.0f);
 
-	FORCEINLINE bool ShouldBeIgnored() const
+	inline bool ShouldBeIgnored() const
 	{
 		return (RemainingTimeToLive <= 0.0f);
 	}
 
-	FORCEINLINE bool ShouldIgnoreGroup(int32 OtherGroupMask) const
+	inline bool ShouldIgnoreGroup(int32 OtherGroupMask) const
 	{
 		return ((GroupsToAvoid& OtherGroupMask) == 0) || ((GroupsToIgnore & OtherGroupMask) != 0);
 	}

@@ -200,14 +200,14 @@ public:
 	typename TDataClass::FDataType GetValue(FBlackboard::FKey KeyID) const;
 
 	/** get pointer to raw data for given key */
-	FORCEINLINE uint8* GetKeyRawData(const FName& KeyName) { return GetKeyRawData(GetKeyID(KeyName)); }
-	FORCEINLINE uint8* GetKeyRawData(FBlackboard::FKey KeyID) { return ValueMemory.Num() && ValueOffsets.IsValidIndex(KeyID) ? (ValueMemory.GetData() + ValueOffsets[KeyID]) : NULL; }
+	inline uint8* GetKeyRawData(const FName& KeyName) { return GetKeyRawData(GetKeyID(KeyName)); }
+	inline uint8* GetKeyRawData(FBlackboard::FKey KeyID) { return ValueMemory.Num() && ValueOffsets.IsValidIndex(KeyID) ? (ValueMemory.GetData() + ValueOffsets[KeyID]) : NULL; }
 
-	FORCEINLINE const uint8* GetKeyRawData(const FName& KeyName) const { return GetKeyRawData(GetKeyID(KeyName)); }
-	FORCEINLINE const uint8* GetKeyRawData(FBlackboard::FKey KeyID) const { return ValueMemory.Num() && ValueOffsets.IsValidIndex(KeyID) ? (ValueMemory.GetData() + ValueOffsets[KeyID]) : NULL; }
+	inline const uint8* GetKeyRawData(const FName& KeyName) const { return GetKeyRawData(GetKeyID(KeyName)); }
+	inline const uint8* GetKeyRawData(FBlackboard::FKey KeyID) const { return ValueMemory.Num() && ValueOffsets.IsValidIndex(KeyID) ? (ValueMemory.GetData() + ValueOffsets[KeyID]) : NULL; }
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // re BlackboardAsset
-	FORCEINLINE bool IsValidKey(FBlackboard::FKey KeyID) const { check(BlackboardAsset); return BlackboardAsset->IsValidKey(KeyID); }
+	inline bool IsValidKey(FBlackboard::FKey KeyID) const { check(BlackboardAsset); return BlackboardAsset->IsValidKey(KeyID); }
 	AIMODULE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS // re BlackboardAsset
 
 	/** compares blackboard's values under specified keys */
@@ -312,7 +312,7 @@ protected:
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // re BlackboardAsset
 
-FORCEINLINE bool UBlackboardComponent::HasValidAsset() const
+inline bool UBlackboardComponent::HasValidAsset() const
 {
 	return BlackboardAsset && BlackboardAsset->IsValid();
 }
@@ -457,13 +457,13 @@ public:
 	}
 
 	template<typename T2>
-	FORCEINLINE bool SetValue(UBlackboardComponent& BBComponent, const T2 InValue)
+	inline bool SetValue(UBlackboardComponent& BBComponent, const T2 InValue)
 	{
 		return SetValue(BBComponent, FStoredType(InValue));
 	}
 
 	/** @return True is value has changed*/
-	FORCEINLINE bool SetValue(UBlackboardComponent& BBComponent, const FStoredType InValue)
+	inline bool SetValue(UBlackboardComponent& BBComponent, const FStoredType InValue)
 	{
 		ensure(BBKey != FBlackboard::InvalidKey);
 		if (InValue != CachedValue)
@@ -475,14 +475,14 @@ public:
 		return false;
 	}
 
-	FORCEINLINE const FStoredType& Get() const
+	inline const FStoredType& Get() const
 	{
 		ensure(BBKey != FBlackboard::InvalidKey);
 		return CachedValue;
 	}
 
 	template<typename T2>
-	FORCEINLINE T2 Get() const
+	inline T2 Get() const
 	{
 		ensure(BBKey != FBlackboard::InvalidKey);
 		return (T2)CachedValue;

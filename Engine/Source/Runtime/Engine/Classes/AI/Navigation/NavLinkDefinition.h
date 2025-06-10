@@ -218,7 +218,7 @@ struct FNavigationLink : public FNavigationLinkBase
 		: Left(InLeft), Right(InRight)
 	{}
 
-	FORCEINLINE FNavigationLink Transform(const FTransform& Transformation) const
+	inline FNavigationLink Transform(const FTransform& Transformation) const
 	{
 		FNavigationLink Result = *this;
 		Result.Left = Transformation.TransformPosition(Result.Left);
@@ -227,7 +227,7 @@ struct FNavigationLink : public FNavigationLinkBase
 		return Result;
 	}
 
-	FORCEINLINE FNavigationLink Translate(const FVector& Translation) const
+	inline FNavigationLink Translate(const FVector& Translation) const
 	{
 		FNavigationLink Result = *this;
 		Result.Left += Translation;
@@ -236,7 +236,7 @@ struct FNavigationLink : public FNavigationLinkBase
 		return Result;
 	}
 
-	FORCEINLINE FNavigationLink Rotate(const FRotator& Rotation) const
+	inline FNavigationLink Rotate(const FRotator& Rotation) const
 	{
 		FNavigationLink Result = *this;
 		
@@ -277,7 +277,7 @@ struct FNavigationSegmentLink : public FNavigationLinkBase
 		: LeftStart(InLeftStart), LeftEnd(InLeftEnd), RightStart(InRightStart), RightEnd(InRightEnd)
 	{}
 
-	FORCEINLINE FNavigationSegmentLink Transform(const FTransform& Transformation) const
+	inline FNavigationSegmentLink Transform(const FTransform& Transformation) const
 	{
 		FNavigationSegmentLink Result = *this;
 		Result.LeftStart = Transformation.TransformPosition(Result.LeftStart);
@@ -288,7 +288,7 @@ struct FNavigationSegmentLink : public FNavigationLinkBase
 		return Result;
 	}
 
-	FORCEINLINE FNavigationSegmentLink Translate(const FVector& Translation) const
+	inline FNavigationSegmentLink Translate(const FVector& Translation) const
 	{
 		FNavigationSegmentLink Result = *this;
 		Result.LeftStart += Translation;

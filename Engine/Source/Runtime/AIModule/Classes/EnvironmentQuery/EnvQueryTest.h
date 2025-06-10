@@ -151,9 +151,9 @@ class UEnvQueryTest : public UEnvQueryNode
 #endif
 
 	AIMODULE_API void SetWorkOnFloatValues(bool bWorkOnFloats);
-	FORCEINLINE bool GetWorkOnFloatValues() const { return bWorkOnFloatValues; }
+	inline bool GetWorkOnFloatValues() const { return bWorkOnFloatValues; }
 
-	FORCEINLINE bool CanRunAsFinalCondition() const 
+	inline bool CanRunAsFinalCondition() const 
 	{ 
 		return (TestPurpose != EEnvTestPurpose::Score)							// We are filtering and...
 				&& ((TestPurpose == EEnvTestPurpose::Filter)					// Either we are NOT scoring at ALL or...
@@ -181,7 +181,7 @@ public:
 	AIMODULE_API FVector GetItemLocation(FEnvQueryInstance& QueryInstance, int32 ItemIndex) const;
 
 	/** helper: get location of item */
-	FORCEINLINE FVector GetItemLocation(FEnvQueryInstance& QueryInstance, const FEnvQueryInstance::ItemIterator& Iterator) const
+	inline FVector GetItemLocation(FEnvQueryInstance& QueryInstance, const FEnvQueryInstance::ItemIterator& Iterator) const
 	{
 		return GetItemLocation(QueryInstance, Iterator.GetIndex());
 	}
@@ -190,7 +190,7 @@ public:
 	AIMODULE_API FRotator GetItemRotation(FEnvQueryInstance& QueryInstance, int32 ItemIndex) const;
 
 	/** helper: get location of item */
-	FORCEINLINE FRotator GetItemRotation(FEnvQueryInstance& QueryInstance, const FEnvQueryInstance::ItemIterator& Iterator) const
+	inline FRotator GetItemRotation(FEnvQueryInstance& QueryInstance, const FEnvQueryInstance::ItemIterator& Iterator) const
 	{
 		return GetItemRotation(QueryInstance, Iterator.GetIndex());
 	}
@@ -199,7 +199,7 @@ public:
 	AIMODULE_API AActor* GetItemActor(FEnvQueryInstance& QueryInstance, int32 ItemIndex) const;
 		
 	/** helper: get actor from item */
-	FORCEINLINE AActor* GetItemActor(FEnvQueryInstance& QueryInstance, const FEnvQueryInstance::ItemIterator& Iterator) const
+	inline AActor* GetItemActor(FEnvQueryInstance& QueryInstance, const FEnvQueryInstance::ItemIterator& Iterator) const
 	{
 		return GetItemActor(QueryInstance, Iterator.GetIndex());
 	}
@@ -207,8 +207,8 @@ public:
 	/** normalize scores in range */
 	AIMODULE_API void NormalizeItemScores(FEnvQueryInstance& QueryInstance);
 
-	FORCEINLINE bool IsScoring() const { return (TestPurpose != EEnvTestPurpose::Filter); } 
-	FORCEINLINE bool IsFiltering() const { return (TestPurpose != EEnvTestPurpose::Score); }
+	inline bool IsScoring() const { return (TestPurpose != EEnvTestPurpose::Filter); } 
+	inline bool IsFiltering() const { return (TestPurpose != EEnvTestPurpose::Score); }
 
 	AIMODULE_API FText DescribeFloatTestParams() const;
 	AIMODULE_API FText DescribeBoolTestParams(const FString& ConditionDesc) const;
@@ -229,7 +229,7 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE bool UEnvQueryTest::IsSupportedItem(TSubclassOf<UEnvQueryItemType> ItemType) const
+inline bool UEnvQueryTest::IsSupportedItem(TSubclassOf<UEnvQueryItemType> ItemType) const
 {
 	return ItemType && (ItemType == ValidItemType || ItemType->IsChildOf(ValidItemType));
 };

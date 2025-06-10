@@ -33,7 +33,7 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE FName UBTService_BlackboardBase::GetSelectedBlackboardKey() const
+inline FName UBTService_BlackboardBase::GetSelectedBlackboardKey() const
 {
 	return BlackboardKey.SelectedKeyName;
 }

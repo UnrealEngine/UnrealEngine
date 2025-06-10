@@ -89,27 +89,27 @@ struct FNavAvoidanceMask
 	};
 #endif
 
-	FORCEINLINE bool HasGroup(uint8 GroupID) const
+	inline bool HasGroup(uint8 GroupID) const
 	{
 		return (Packed & (1 << GroupID)) != 0;
 	}
 
-	FORCEINLINE void SetGroup(uint8 GroupID)
+	inline void SetGroup(uint8 GroupID)
 	{
 		Packed |= (1 << GroupID);
 	}
 
-	FORCEINLINE void ClearGroup(uint8 GroupID)
+	inline void ClearGroup(uint8 GroupID)
 	{
 		Packed &= ~(1 << GroupID);
 	}
 
-	FORCEINLINE void ClearAll()
+	inline void ClearAll()
 	{
 		Packed = 0;
 	}
 
-	FORCEINLINE void SetFlagsDirectly(uint32 NewFlagset)
+	inline void SetFlagsDirectly(uint32 NewFlagset)
 	{
 		Packed = NewFlagset;
 	}

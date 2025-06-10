@@ -314,7 +314,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI")
 	AIMODULE_API AActor* GetFocusActor() const;
 
-	FORCEINLINE AActor* GetFocusActorForPriority(EAIFocusPriority::Type InPriority) const { return FocusInformation.Priorities.IsValidIndex(InPriority) ? FocusInformation.Priorities[InPriority].Actor.Get() : nullptr; }
+	inline AActor* GetFocusActorForPriority(EAIFocusPriority::Type InPriority) const { return FocusInformation.Priorities.IsValidIndex(InPriority) ? FocusInformation.Priorities[InPriority].Actor.Get() : nullptr; }
 
 	/** Clears Focus, will also clear FocalPoint as a result */
 	UFUNCTION(BlueprintCallable, Category = "AI", meta = (DisplayName = "ClearFocus", ScriptName = "ClearFocus"))
@@ -411,7 +411,7 @@ public:
 	virtual AActor* GetGameplayTaskAvatar(const UGameplayTask* Task) const override { return GetPawn(); }
 	virtual uint8 GetGameplayTaskDefaultPriority() const { return FGameplayTasks::DefaultPriority - 1; }
 
-	FORCEINLINE UGameplayTasksComponent* GetGameplayTasksComponent() const { return CachedGameplayTasksComponent; }
+	inline UGameplayTasksComponent* GetGameplayTasksComponent() const { return CachedGameplayTasksComponent; }
 
 	// add empty overrides to fix linker errors if project implements a child class without adding GameplayTasks module dependency
 	virtual void OnGameplayTaskInitialized(UGameplayTask& Task) override {}
@@ -457,7 +457,7 @@ public:
 //----------------------------------------------------------------------//
 namespace FAISystem
 {
-	FORCEINLINE bool IsValidControllerAndHasValidPawn(const AController* Controller)
+	inline bool IsValidControllerAndHasValidPawn(const AController* Controller)
 	{
 		return Controller != nullptr && Controller->IsPendingKillPending() == false
 			&& Controller->GetPawn() != nullptr && Controller->GetPawn()->IsPendingKillPending() == false;

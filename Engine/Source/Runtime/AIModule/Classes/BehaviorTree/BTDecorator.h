@@ -154,12 +154,12 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE EBTFlowAbortMode::Type UBTDecorator::GetFlowAbortMode() const
+inline EBTFlowAbortMode::Type UBTDecorator::GetFlowAbortMode() const
 {
 	return FlowAbortMode;
 }
 
-FORCEINLINE bool UBTDecorator::IsInversed() const
+inline bool UBTDecorator::IsInversed() const
 {
 	return bInverseCondition;
 }

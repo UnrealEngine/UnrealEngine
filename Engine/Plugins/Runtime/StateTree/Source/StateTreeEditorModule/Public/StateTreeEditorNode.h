@@ -91,8 +91,8 @@ template <typename T>
 struct TStateTreeEditorNode : public FStateTreeEditorNode
 {
 	using NodeType = T;
-	FORCEINLINE T& GetNode() { return Node.template GetMutable<T>(); }
-	FORCEINLINE typename T::FInstanceDataType& GetInstanceData() { return Instance.template GetMutable<typename T::FInstanceDataType>(); }
+	inline T& GetNode() { return Node.template GetMutable<T>(); }
+	inline typename T::FInstanceDataType& GetInstanceData() { return Instance.template GetMutable<typename T::FInstanceDataType>(); }
 };
 
 #undef UE_API

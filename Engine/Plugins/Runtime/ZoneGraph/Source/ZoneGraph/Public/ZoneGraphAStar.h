@@ -22,7 +22,7 @@ struct FZoneGraphAStarWrapper
 	// FGraphAStar: TGraph
 	typedef int32/*lane index type*/ FNodeRef;
 
-	FORCEINLINE bool IsValidRef(const FNodeRef NodeRef) const
+	inline bool IsValidRef(const FNodeRef NodeRef) const
 	{
 		return NodeRef != INDEX_NONE;
 	}
@@ -41,7 +41,7 @@ struct FZoneGraphAStarNode : public FGraphAStarDefaultNode<FZoneGraphAStarWrappe
 	typedef FGraphAStarDefaultNode<FZoneGraphAStarWrapper> Super;
 	typedef int32/*lane index type*/ FNodeRef;
 
-	FORCEINLINE FZoneGraphAStarNode(const FNodeRef InNodeRef = INDEX_NONE, const FVector InPosition = FVector(TNumericLimits<FVector::FReal>::Max()))
+	inline FZoneGraphAStarNode(const FNodeRef InNodeRef = INDEX_NONE, const FVector InPosition = FVector(TNumericLimits<FVector::FReal>::Max()))
 		: Super(InNodeRef)
 		, Position(InPosition)
 	{}
@@ -71,7 +71,7 @@ struct FZoneGraphPathFilter
 	bool IsStart(const FZoneGraphAStarNode& Node) const { return Node.NodeRef == StartLocation.LaneHandle.Index; }
 	bool IsEnd(const FZoneGraphAStarNode& Node) const { return Node.NodeRef == EndLocation.LaneHandle.Index; }
 
-	FORCEINLINE FVector::FReal GetHeuristicScale() const { return 1.; }
+	inline FVector::FReal GetHeuristicScale() const { return 1.; }
 
 	FVector::FReal GetHeuristicCost(const FZoneGraphAStarNode& NeighbourNode, const FZoneGraphAStarNode& EndNode) const
 	{
@@ -167,14 +167,14 @@ struct FZoneGraphPathFilter
 		}
 	}
 
-	FORCEINLINE bool IsTraversalAllowed(const FNodeRef StartNodeRef, const FNodeRef& Neighbour) const
+	inline bool IsTraversalAllowed(const FNodeRef StartNodeRef, const FNodeRef& Neighbour) const
 	{
 		const FZoneGraphTagMask& LaneTagMask = ZoneStorage.Lanes[Neighbour].Tags;
 		return ZoneTagFilter.Pass(LaneTagMask);
 	}
 
-	FORCEINLINE bool WantsPartialSolution() const { return false; }
-	FORCEINLINE bool ShouldIncludeStartNodeInPath() const { return true; }
+	inline bool WantsPartialSolution() const { return false; }
+	inline bool ShouldIncludeStartNodeInPath() const { return true; }
 
 protected:
 	const FZoneGraphStorage& ZoneStorage;

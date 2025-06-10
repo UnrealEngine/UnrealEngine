@@ -260,49 +260,49 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE UBehaviorTree* UBTNode::GetTreeAsset() const
+inline UBehaviorTree* UBTNode::GetTreeAsset() const
 {
 	return TreeAsset;
 }
 
-FORCEINLINE UBTCompositeNode* UBTNode::GetParentNode() const
+inline UBTCompositeNode* UBTNode::GetParentNode() const
 {
 	return ParentNode;
 }
 
 #if USE_BEHAVIORTREE_DEBUGGER
-FORCEINLINE UBTNode* UBTNode::GetNextNode() const
+inline UBTNode* UBTNode::GetNextNode() const
 {
 	return NextExecutionNode;
 }
 #endif
 
-FORCEINLINE uint16 UBTNode::GetExecutionIndex() const
+inline uint16 UBTNode::GetExecutionIndex() const
 {
 	return ExecutionIndex;
 }
 
-FORCEINLINE uint16 UBTNode::GetMemoryOffset() const
+inline uint16 UBTNode::GetMemoryOffset() const
 {
 	return MemoryOffset;
 }
 
-FORCEINLINE uint8 UBTNode::GetTreeDepth() const
+inline uint8 UBTNode::GetTreeDepth() const
 {
 	return TreeDepth;
 }
 
-FORCEINLINE void UBTNode::MarkInjectedNode()
+inline void UBTNode::MarkInjectedNode()
 {
 	bIsInjected = true;
 }
 
-FORCEINLINE bool UBTNode::IsInjected() const
+inline bool UBTNode::IsInjected() const
 {
 	return bIsInjected;
 }
 
-FORCEINLINE void UBTNode::ForceInstancing(bool bEnable)
+inline void UBTNode::ForceInstancing(bool bEnable)
 {
 	// allow only in not initialized trees, side effect: root node always blocked
 	check(ParentNode == NULL);
@@ -310,12 +310,12 @@ FORCEINLINE void UBTNode::ForceInstancing(bool bEnable)
 	bCreateNodeInstance = bEnable;
 }
 
-FORCEINLINE bool UBTNode::HasInstance() const
+inline bool UBTNode::HasInstance() const
 {
 	return bCreateNodeInstance;
 }
 
-FORCEINLINE bool UBTNode::IsInstanced() const
+inline bool UBTNode::IsInstanced() const
 {
 	return bIsInstanced;
 }

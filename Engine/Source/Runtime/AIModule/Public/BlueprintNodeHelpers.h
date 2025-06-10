@@ -32,14 +32,14 @@ namespace BlueprintNodeHelpers
 
 	AIMODULE_API void AbortLatentActions(UActorComponent& OwnerOb, const UObject& Ob);
 
-	FORCEINLINE bool HasBlueprintFunction(FName FuncName, const UObject& Object, const UClass& StopAtClass)
+	inline bool HasBlueprintFunction(FName FuncName, const UObject& Object, const UClass& StopAtClass)
 	{
 		const UFunction* Function = Object.GetClass()->FindFunctionByName(FuncName);
 		ensure(Function);
 		return (Function != nullptr) && (Function->GetOuter() != &StopAtClass);
 	}
 
-	FORCEINLINE FString GetNodeName(const UObject& NodeObject)
+	inline FString GetNodeName(const UObject& NodeObject)
 	{
 		return NodeObject.GetClass()->GetName().LeftChop(2);
 	}

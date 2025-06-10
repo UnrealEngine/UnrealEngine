@@ -47,7 +47,7 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE FName UBTDecorator_BlackboardBase::GetSelectedBlackboardKey() const
+inline FName UBTDecorator_BlackboardBase::GetSelectedBlackboardKey() const
 {
 	return BlackboardKey.SelectedKeyName;
 }

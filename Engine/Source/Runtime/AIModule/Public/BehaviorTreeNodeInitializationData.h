@@ -28,7 +28,7 @@ struct FBehaviorTreeNodeInitializationData
 
 	struct FMemorySort
 	{
-		FORCEINLINE bool operator()(const FBehaviorTreeNodeInitializationData& A, const FBehaviorTreeNodeInitializationData& B) const
+		inline bool operator()(const FBehaviorTreeNodeInitializationData& A, const FBehaviorTreeNodeInitializationData& B) const
 		{
 			return A.DataSize > B.DataSize;
 		}

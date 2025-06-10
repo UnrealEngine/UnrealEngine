@@ -493,8 +493,8 @@ struct FEnvQueryItem
 	/** has this item been discarded? */
 	uint32 bIsDiscarded:1;
 
-	FORCEINLINE bool IsValid() const { return DataOffset >= 0 && !bIsDiscarded; }
-	FORCEINLINE void Discard() { bIsDiscarded = true; }
+	inline bool IsValid() const { return DataOffset >= 0 && !bIsDiscarded; }
+	inline void Discard() { bIsDiscarded = true; }
 
 	bool operator<(const FEnvQueryItem& Other) const
 	{
@@ -545,7 +545,7 @@ public:
 	/** instance owner. Mind that it doesn't have to be the query's "Querier". This is just the object that is responsible for this query instance. */
 	TWeakObjectPtr<UObject> Owner;
 
-	FORCEINLINE float GetItemScore(int32 Index) const { return Items.IsValidIndex(Index) ? Items[Index].Score : 0.0f; }
+	inline float GetItemScore(int32 Index) const { return Items.IsValidIndex(Index) ? Items[Index].Score : 0.0f; }
 
 	/** item accessors for basic types */
 	AIMODULE_API AActor* GetItemAsActor(int32 Index) const;
@@ -574,19 +574,19 @@ public:
 	FEnvQueryResult() : ItemType(NULL), Status(EEnvQueryStatus::Processing), OptionIndex(0), QueryID(0) {}
 	FEnvQueryResult(const EEnvQueryStatus::Type& InStatus) : ItemType(NULL), Status(InStatus), OptionIndex(0), QueryID(0) {}
 
-	FORCEINLINE bool IsFinished() const { return Status != EEnvQueryStatus::Processing; }
-	FORCEINLINE bool IsAborted() const { return Status == EEnvQueryStatus::Aborted; }
-	FORCEINLINE bool IsSuccessful() const { return Status == EEnvQueryStatus::Success; }
-	FORCEINLINE void MarkAsMissingParam() { Status = EEnvQueryStatus::MissingParam; }
-	FORCEINLINE void MarkAsAborted() { Status = EEnvQueryStatus::Aborted; }
-	FORCEINLINE void MarkAsFailed() { Status = EEnvQueryStatus::Failed; }
-	FORCEINLINE void MarkAsFinishedWithoutIssues() { Status = EEnvQueryStatus::Success; }
-	FORCEINLINE void MarkAsOwnerLost() { Status = EEnvQueryStatus::OwnerLost; }
+	inline bool IsFinished() const { return Status != EEnvQueryStatus::Processing; }
+	inline bool IsAborted() const { return Status == EEnvQueryStatus::Aborted; }
+	inline bool IsSuccessful() const { return Status == EEnvQueryStatus::Success; }
+	inline void MarkAsMissingParam() { Status = EEnvQueryStatus::MissingParam; }
+	inline void MarkAsAborted() { Status = EEnvQueryStatus::Aborted; }
+	inline void MarkAsFailed() { Status = EEnvQueryStatus::Failed; }
+	inline void MarkAsFinishedWithoutIssues() { Status = EEnvQueryStatus::Success; }
+	inline void MarkAsOwnerLost() { Status = EEnvQueryStatus::OwnerLost; }
 
-	FORCEINLINE EEnvQueryStatus::Type GetRawStatus() const { return Status; }
+	inline EEnvQueryStatus::Type GetRawStatus() const { return Status; }
 
 	UE_DEPRECATED(5.0, "FEnvQueryResult::IsSuccsessful is deprecated. Use FEnvQueryResult::IsSuccessful instead.")
-	FORCEINLINE bool IsSuccsessful() const { return IsSuccessful(); }
+	inline bool IsSuccsessful() const { return IsSuccessful(); }
 };
 
 
@@ -627,7 +627,7 @@ struct FEnvQueryItemDetails
 #endif
 	}
 
-	FORCEINLINE uint32 GetAllocatedSize() const
+	inline uint32 GetAllocatedSize() const
 	{
 		return sizeof(*this) +
 #if USE_EQS_DEBUGGER
@@ -652,7 +652,7 @@ struct FEnvQueryContextData
 		: NumValues(0)
 	{}
 
-	FORCEINLINE uint32 GetAllocatedSize() const { return sizeof(*this) + RawData.GetAllocatedSize(); }
+	inline uint32 GetAllocatedSize() const { return sizeof(*this) + RawData.GetAllocatedSize(); }
 };
 
 struct FEnvQueryOptionInstance
@@ -672,7 +672,7 @@ struct FEnvQueryOptionInstance
 	/** if set, items will be shuffled after tests */
 	uint32 bHasNavLocations : 1;
 
-	FORCEINLINE uint32 GetAllocatedSize() const { return sizeof(*this) + Tests.GetAllocatedSize(); }
+	inline uint32 GetAllocatedSize() const { return sizeof(*this) + Tests.GetAllocatedSize(); }
 };
 
 #if NO_LOGGING
@@ -961,13 +961,13 @@ public:
 	AIMODULE_API void StripRedundantData();
 
 #if STATS
-	FORCEINLINE void IncStats()
+	inline void IncStats()
 	{
 		INC_MEMORY_STAT_BY(STAT_AI_EQS_InstanceMemory, GetAllocatedSize());
 		INC_DWORD_STAT_BY(STAT_AI_EQS_NumItems, Items.Num());
 	}
 
-	FORCEINLINE void DecStats()
+	inline void DecStats()
 	{
 		DEC_MEMORY_STAT_BY(STAT_AI_EQS_InstanceMemory, GetAllocatedSize()); 
 		DEC_DWORD_STAT_BY(STAT_AI_EQS_NumItems, Items.Num());
@@ -976,10 +976,10 @@ public:
 	AIMODULE_API uint32 GetAllocatedSize() const;
 	AIMODULE_API uint32 GetContextAllocatedSize() const;
 #else
-	FORCEINLINE uint32 GetAllocatedSize() const { return 0; }
-	FORCEINLINE uint32 GetContextAllocatedSize() const { return 0; }
-	FORCEINLINE void IncStats() {}
-	FORCEINLINE void DecStats() {}
+	inline uint32 GetAllocatedSize() const { return 0; }
+	inline uint32 GetContextAllocatedSize() const { return 0; }
+	inline void IncStats() {}
+	inline void DecStats() {}
 #endif // STATS
 
 #if !NO_LOGGING
@@ -1037,7 +1037,7 @@ public:
 			return CurrentItem;
 		}
 
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{
 			return CurrentItem < Instance.Items.Num();
 		}
@@ -1186,7 +1186,7 @@ public:
 			return *this;
 		}
 
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{
 			return CurrentItem < Instance.Items.Num() && !Instance.bFoundSingleResult && (Deadline < 0 || FPlatformTime::Seconds() < Deadline);
 		}
@@ -1225,7 +1225,7 @@ public:
 		AIMODULE_API void HandleFailedTestResult();
 		AIMODULE_API void StoreTestResult();
 
-		FORCEINLINE void SetScoreInternal(float Score)
+		inline void SetScoreInternal(float Score)
 		{
 			switch (CachedScoreOp)
 			{
@@ -1253,7 +1253,7 @@ public:
 			}
 		}
 
-		FORCEINLINE void CheckItemPassed()
+		inline void CheckItemPassed()
 		{
 			if (!bForced)
 			{

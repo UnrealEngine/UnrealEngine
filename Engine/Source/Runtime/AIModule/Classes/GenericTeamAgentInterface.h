@@ -40,9 +40,9 @@ public:
 	FGenericTeamId(uint8 InTeamID = NoTeamId) : TeamID(InTeamID)
 	{}
 
-	FORCEINLINE operator uint8() const { return TeamID; }
+	inline operator uint8() const { return TeamID; }
 
-	FORCEINLINE uint8 GetId() const { return TeamID; }
+	inline uint8 GetId() const { return TeamID; }
 	//FORCEINLINE void SetId(uint8 NewId) { TeamID = NewId; }
 	
 	static AIMODULE_API FGenericTeamId GetTeamIdentifier(const AActor* TeamMember);
@@ -66,7 +66,7 @@ protected:
 public:
 	static AIMODULE_API const FGenericTeamId NoTeam;
 
-	friend FORCEINLINE uint32 GetTypeHash(const FGenericTeamId Value)
+	friend inline uint32 GetTypeHash(const FGenericTeamId Value)
 	{
 		return Value.GetId();
 	}

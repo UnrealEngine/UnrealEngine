@@ -68,11 +68,11 @@ struct FPathFindingResult
 	FPathFindingResult(ENavigationQueryResult::Type InResult = ENavigationQueryResult::Invalid) : Result(InResult)
 	{ }
 
-	FORCEINLINE bool IsSuccessful() const
+	inline bool IsSuccessful() const
 	{
 		return Result == ENavigationQueryResult::Success;
 	}
-	FORCEINLINE bool IsPartial() const;
+	inline bool IsPartial() const;
 };
 
 struct FNavigationRaycastAdditionalResults
@@ -97,23 +97,23 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 	FNavigationPath& operator=(const FNavigationPath& Other) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return bIsReady && PathPoints.Num() > 1 && bUpToDate;
 	}
-	FORCEINLINE bool IsUpToDate() const
+	inline bool IsUpToDate() const
 	{
 		return bUpToDate;
 	}
-	FORCEINLINE bool IsReady() const
+	inline bool IsReady() const
 	{
 		return bIsReady;
 	}
-	FORCEINLINE bool IsPartial() const
+	inline bool IsPartial() const
 	{
 		return bIsPartial;
 	}
-	FORCEINLINE bool DidSearchReachedLimit() const
+	inline bool DidSearchReachedLimit() const
 	{
 		return bReachedSearchLimit;
 	}
@@ -131,74 +131,74 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 	{
 		return bErrorEndLocationNonNavigable;
 	}
-	FORCEINLINE bool IsWaitingForRepath() const
+	inline bool IsWaitingForRepath() const
 	{
 		return bWaitingForRepath;
 	}
-	FORCEINLINE void SetManualRepathWaiting(const bool bInWaitingForRepath)
+	inline void SetManualRepathWaiting(const bool bInWaitingForRepath)
 	{
 		bWaitingForRepath = bInWaitingForRepath;
 	}
-	FORCEINLINE bool ShouldUpdateStartPointOnRepath() const
+	inline bool ShouldUpdateStartPointOnRepath() const
 	{
 		return bUpdateStartPointOnRepath;
 	}
-	FORCEINLINE bool ShouldUpdateEndPointOnRepath() const
+	inline bool ShouldUpdateEndPointOnRepath() const
 	{
 		return bUpdateEndPointOnRepath;
 	}
-	FORCEINLINE FVector GetDestinationLocation() const
+	inline FVector GetDestinationLocation() const
 	{
 		return IsValid() ? PathPoints.Last().Location : INVALID_NAVEXTENT;
 	}
-	FORCEINLINE FPathObserverDelegate& GetObserver()
+	inline FPathObserverDelegate& GetObserver()
 	{
 		return ObserverDelegate;
 	}
-	FORCEINLINE FDelegateHandle AddObserver(FPathObserverDelegate::FDelegate NewObserver)
+	inline FDelegateHandle AddObserver(FPathObserverDelegate::FDelegate NewObserver)
 	{
 		return ObserverDelegate.Add(NewObserver);
 	}
-	FORCEINLINE void RemoveObserver(FDelegateHandle HandleOfObserverToRemove)
+	inline void RemoveObserver(FDelegateHandle HandleOfObserverToRemove)
 	{
 		ObserverDelegate.Remove(HandleOfObserverToRemove);
 	}
 
-	FORCEINLINE void MarkReady()
+	inline void MarkReady()
 	{
 		bIsReady = true;
 	}
 
-	NAVIGATIONSYSTEM_API FORCEINLINE void SetNavigationDataUsed(const ANavigationData* const NewData);
+	NAVIGATIONSYSTEM_API inline void SetNavigationDataUsed(const ANavigationData* const NewData);
 
-	FORCEINLINE ANavigationData* GetNavigationDataUsed() const
+	inline ANavigationData* GetNavigationDataUsed() const
 	{
 		return NavigationDataUsed.Get();
 	}
-	FORCEINLINE void SetQuerier(const UObject* InQuerier)
+	inline void SetQuerier(const UObject* InQuerier)
 	{
 		PathFindingQueryData.Owner = InQuerier;
 	}
-	FORCEINLINE const UObject* GetQuerier() const
+	inline const UObject* GetQuerier() const
 	{
 		return PathFindingQueryData.Owner.Get();
 	}
-	FORCEINLINE void SetQueryData(const FPathFindingQueryData& QueryData)
+	inline void SetQueryData(const FPathFindingQueryData& QueryData)
 	{
 		PathFindingQueryData = QueryData;
 	}
-	FORCEINLINE FPathFindingQueryData GetQueryData() const
+	inline FPathFindingQueryData GetQueryData() const
 	{
 		// return copy of query data
 		return PathFindingQueryData;
 	}
 
 	//FORCEINLINE void SetObserver(const FPathObserverDelegate& Observer) { ObserverDelegate = Observer; }
-	FORCEINLINE void SetIsPartial(const bool bPartial)
+	inline void SetIsPartial(const bool bPartial)
 	{
 		bIsPartial = bPartial;
 	}
-	FORCEINLINE void SetSearchReachedLimit(const bool bLimited)
+	inline void SetSearchReachedLimit(const bool bLimited)
 	{
 		bReachedSearchLimit = bLimited;
 	}
@@ -210,16 +210,16 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 	{
 		bErrorEndLocationNonNavigable = bErrorNonNavigable;
 	}
-	FORCEINLINE void SetFilter(FSharedConstNavQueryFilter InFilter)
+	inline void SetFilter(FSharedConstNavQueryFilter InFilter)
 	{
 		PathFindingQueryData.QueryFilter = InFilter;
 		Filter = InFilter;
 	}
-	FORCEINLINE FSharedConstNavQueryFilter GetFilter() const
+	inline FSharedConstNavQueryFilter GetFilter() const
 	{
 		return PathFindingQueryData.QueryFilter;
 	}
-	FORCEINLINE AActor* GetBaseActor() const
+	inline AActor* GetBaseActor() const
 	{
 		return Base.Get();
 	}
@@ -233,7 +233,7 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 		return PathPoints.Num() > 0 ? PathPoints.Last().Location : FNavigationSystem::InvalidLocation;
 	}
 
-	FORCEINLINE void DoneUpdating(ENavPathUpdateType::Type UpdateType)
+	inline void DoneUpdating(ENavPathUpdateType::Type UpdateType)
 	{
 		static const ENavPathEvent::Type PathUpdateTypeToPathEvent[] = {
 			ENavPathEvent::UpdatedDueToGoalMoved // GoalMoved,
@@ -254,8 +254,8 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 		ObserverDelegate.Broadcast(this, PathUpdateTypeToPathEvent[uint8(UpdateType)]);
 	}
 
-	FORCEINLINE double GetTimeStamp() const { return LastUpdateTimeStamp; }
-	FORCEINLINE void SetTimeStamp(double TimeStamp) { LastUpdateTimeStamp = TimeStamp; }
+	inline double GetTimeStamp() const { return LastUpdateTimeStamp; }
+	inline void SetTimeStamp(double TimeStamp) { LastUpdateTimeStamp = TimeStamp; }
 
 	NAVIGATIONSYSTEM_API void Invalidate();
 	NAVIGATIONSYSTEM_API void RePathFailed();
@@ -298,7 +298,7 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 		return 0.;
 	}
 
-	FORCEINLINE FVector::FReal GetCost() const
+	inline FVector::FReal GetCost() const
 	{
 		return GetCostFromIndex(0);
 	}
@@ -306,7 +306,7 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 	/** calculates total length of segments from NextPathPoint to the end of path, plus distance from CurrentPosition to NextPathPoint */
 	NAVIGATIONSYSTEM_API virtual FVector::FReal GetLengthFromPosition(FVector SegmentStart, uint32 NextPathPointIndex) const;
 
-	FORCEINLINE FVector::FReal GetLength() const
+	inline FVector::FReal GetLength() const
 	{
 		return PathPoints.Num() ? GetLengthFromPosition(PathPoints[0].Location, 1) : 0.0f;
 	}
@@ -322,11 +322,11 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 		return false;
 	}
 
-	FORCEINLINE const TArray<FNavPathPoint>& GetPathPoints() const
+	inline const TArray<FNavPathPoint>& GetPathPoints() const
 	{
 		return PathPoints;
 	}
-	FORCEINLINE TArray<FNavPathPoint>& GetPathPoints()
+	inline TArray<FNavPathPoint>& GetPathPoints()
 	{
 		return PathPoints;
 	}
@@ -354,13 +354,13 @@ public:
 
 	/** type safe casts */
 	template<typename PathClass>
-	FORCEINLINE const PathClass* CastPath() const
+	inline const PathClass* CastPath() const
 	{
 		return PathType.IsA(PathClass::Type) ? static_cast<const PathClass*>(this) : NULL;
 	}
 
 	template<typename PathClass>
-	FORCEINLINE PathClass* CastPath()
+	inline PathClass* CastPath()
 	{
 		return PathType.IsA(PathClass::Type) ? static_cast<PathClass*>(this) : NULL;
 	}
@@ -624,11 +624,11 @@ private:
 public:
 	NAVIGATIONSYSTEM_API virtual void CleanUpAndMarkPendingKill();
 
-	FORCEINLINE bool IsRegistered() const { return bRegistered; }
+	inline bool IsRegistered() const { return bRegistered; }
 	NAVIGATIONSYSTEM_API virtual void OnRegistered();
 	NAVIGATIONSYSTEM_API void OnUnregistered();
 	
-	FORCEINLINE uint16 GetNavDataUniqueID() const { return NavDataUniqueID; }
+	inline uint16 GetNavDataUniqueID() const { return NavDataUniqueID; }
 
 	NAVIGATIONSYSTEM_API virtual void TickActor(float DeltaTime, enum ELevelTick TickType, FActorTickFunction& ThisTickFunction) override;
 
@@ -652,8 +652,8 @@ public:
 	// Generation & data access                                                      
 	//----------------------------------------------------------------------//
 public:
-	FORCEINLINE const FNavDataConfig& GetConfig() const { return NavDataConfig; }
-	FORCEINLINE ERuntimeGenerationType GetRuntimeGenerationMode() const { return RuntimeGeneration; }
+	inline const FNavDataConfig& GetConfig() const { return NavDataConfig; }
+	inline ERuntimeGenerationType GetRuntimeGenerationMode() const { return RuntimeGeneration; }
 	/** Populates NavDataConfig and sets NavAgentProperties with the Src config
 	 *  Should be used when initially configuring the navdata and not when updating
 	 *  values used in NavDataConfig */
@@ -788,7 +788,7 @@ public:
 	//----------------------------------------------------------------------//
 	NAVIGATIONSYSTEM_API void DrawDebugPath(FNavigationPath* Path, const FColor PathColor = FColor::White, class UCanvas* Canvas = nullptr, const bool bPersistent = true, const float LifeTime = -1.f, const uint32 NextPathPointIndex = 0) const;
 
-	FORCEINLINE bool IsDrawingEnabled() const { return bEnableDrawing; }
+	inline bool IsDrawingEnabled() const { return bEnableDrawing; }
 
 	/** @return Total mem counted, including super calls. */
 	NAVIGATIONSYSTEM_API virtual uint32 LogMemUsed() const;
@@ -806,9 +806,9 @@ public:
 	//----------------------------------------------------------------------//
 	// Querying                                                                
 	//----------------------------------------------------------------------//
-	FORCEINLINE FSharedConstNavQueryFilter GetDefaultQueryFilter() const { return DefaultQueryFilter; }
-	FORCEINLINE const class INavigationQueryFilterInterface* GetDefaultQueryFilterImpl() const { return DefaultQueryFilter->GetImplementation(); }	
-	FORCEINLINE FVector GetDefaultQueryExtent() const { return NavDataConfig.DefaultQueryExtent; }
+	inline FSharedConstNavQueryFilter GetDefaultQueryFilter() const { return DefaultQueryFilter; }
+	inline const class INavigationQueryFilterInterface* GetDefaultQueryFilterImpl() const { return DefaultQueryFilter->GetImplementation(); }	
+	inline FVector GetDefaultQueryExtent() const { return NavDataConfig.DefaultQueryExtent; }
 
 	/** 
 	 *	Synchronously looks for a path from @StartLocation to @EndLocation for agent with properties @AgentProperties. NavMesh actor appropriate for specified 
@@ -818,7 +818,7 @@ public:
 	 *
 	 *	@note don't make this function virtual! Look at implementation details and its comments for more info.
 	 */
-	FORCEINLINE FPathFindingResult FindPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query) const
+	inline FPathFindingResult FindPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query) const
 	{
 		check(FindPathImplementation);
 		// this awkward implementation avoids virtual call overhead - it's possible this function will be called a lot
@@ -833,7 +833,7 @@ public:
 	 *
 	 *	@note don't make this function virtual! Look at implementation details and its comments for more info.
 	 */
-	FORCEINLINE FPathFindingResult FindHierarchicalPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query) const
+	inline FPathFindingResult FindHierarchicalPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query) const
 	{
 		check(FindHierarchicalPathImplementation);
 		// this awkward implementation avoids virtual call overhead - it's possible this function will be called a lot
@@ -847,7 +847,7 @@ public:
 	 *
 	 *	@note don't make this function virtual! Look at implementation details and its comments for more info.
 	 */
-	FORCEINLINE bool TestPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query, int32* NumVisitedNodes) const
+	inline bool TestPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query, int32* NumVisitedNodes) const
 	{
 		check(TestPathImplementation);
 		// this awkward implementation avoids virtual call overhead - it's possible this function will be called a lot
@@ -861,7 +861,7 @@ public:
 	 *
 	 *	@note don't make this function virtual! Look at implementation details and its comments for more info.
 	 */
-	FORCEINLINE bool TestHierarchicalPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query, int32* NumVisitedNodes) const
+	inline bool TestHierarchicalPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query, int32* NumVisitedNodes) const
 	{
 		check(TestHierarchicalPathImplementation);
 		// this awkward implementation avoids virtual call overhead - it's possible this function will be called a lot
@@ -875,7 +875,7 @@ public:
 	 *
 	 *	@note don't make this function virtual! Look at implementation details and its comments for more info.
 	 */
-	FORCEINLINE bool Raycast(const FVector& RayStart, const FVector& RayEnd, FVector& HitLocation, FSharedConstNavQueryFilter QueryFilter, const UObject* Querier = NULL) const
+	inline bool Raycast(const FVector& RayStart, const FVector& RayEnd, FVector& HitLocation, FSharedConstNavQueryFilter QueryFilter, const UObject* Querier = NULL) const
 	{
 		return Raycast(RayStart, RayEnd, HitLocation, nullptr/*AdditionalResults*/, QueryFilter, Querier);
 	}
@@ -888,7 +888,7 @@ public:
 	 *
 	 *	@note don't make this function virtual! Look at implementation details and its comments for more info.
 	 */
-	FORCEINLINE bool Raycast(const FVector& RayStart, const FVector& RayEnd, FVector& HitLocation, FNavigationRaycastAdditionalResults* AdditionalResults, FSharedConstNavQueryFilter QueryFilter, const UObject* Querier = NULL) const
+	inline bool Raycast(const FVector& RayStart, const FVector& RayEnd, FVector& HitLocation, FNavigationRaycastAdditionalResults* AdditionalResults, FSharedConstNavQueryFilter QueryFilter, const UObject* Querier = NULL) const
 	{
 		check(RaycastImplementationWithAdditionalResults);
 		// this awkward implementation avoids virtual call overhead - it's possible this function will be called a lot
@@ -1155,7 +1155,7 @@ struct FAsyncPathFindingQuery : public FPathFindingQuery
 	FAsyncPathFindingQuery(const FPathFindingQuery& Query, const FNavPathQueryDelegate& Delegate, const EPathFindingMode::Type QueryMode);
 
 protected:
-	FORCEINLINE static uint32 GetUniqueID()
+	inline static uint32 GetUniqueID()
 	{
 		return ++LastPathFindingUniqueID;
 	}
@@ -1163,12 +1163,12 @@ protected:
 	static uint32 LastPathFindingUniqueID;
 };
 
-FORCEINLINE bool FPathFindingResult::IsPartial() const
+inline bool FPathFindingResult::IsPartial() const
 {
 	return (Result != ENavigationQueryResult::Error) && Path.IsValid() && Path->IsPartial();
 }
 
-FORCEINLINE void FNavigationPath::SetNavigationDataUsed(const ANavigationData* const NavData)
+inline void FNavigationPath::SetNavigationDataUsed(const ANavigationData* const NavData)
 {
 	NavigationDataUsed = MakeWeakObjectPtr(const_cast<ANavigationData*>(NavData));
 }

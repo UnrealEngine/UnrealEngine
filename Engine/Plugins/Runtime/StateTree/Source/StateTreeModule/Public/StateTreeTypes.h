@@ -238,7 +238,7 @@ struct FStateTreeStateHandle
 		return Index >= 0 && Index < (int32)MAX_uint16;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FStateTreeStateHandle& Handle)
+	friend inline uint32 GetTypeHash(const FStateTreeStateHandle& Handle)
 	{
 		return GetTypeHash(Handle.Index);
 	}
@@ -347,7 +347,7 @@ struct FStateTreeDataHandle
 		return Index >= 0 && Index < (int32)InvalidIndex;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FStateTreeDataHandle& Handle)
+	friend inline uint32 GetTypeHash(const FStateTreeDataHandle& Handle)
 	{
 		uint32 Hash = GetTypeHash(Handle.Index);
 		Hash = HashCombineFast(Hash, GetTypeHash(Handle.Source));

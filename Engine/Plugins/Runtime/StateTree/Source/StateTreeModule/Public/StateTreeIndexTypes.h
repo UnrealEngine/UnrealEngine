@@ -16,7 +16,7 @@ struct FStateTreeIndex16
 	static constexpr uint16 InvalidValue = MAX_uint16;
 	static UE_API const FStateTreeIndex16 Invalid;
 
-	friend FORCEINLINE uint32 GetTypeHash(const FStateTreeIndex16 Index)
+	friend inline uint32 GetTypeHash(const FStateTreeIndex16 Index)
 	{
 		return GetTypeHash(Index.Value);
 	}

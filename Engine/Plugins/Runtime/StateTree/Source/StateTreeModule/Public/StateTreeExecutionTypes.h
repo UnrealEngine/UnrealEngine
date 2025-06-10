@@ -532,14 +532,14 @@ struct FStateTreeActiveStates
 	}
 
 	/** Returns a specified state in the array. */
-	FORCEINLINE const FStateTreeStateHandle& operator[](const int32 Index) const
+	inline const FStateTreeStateHandle& operator[](const int32 Index) const
 	{
 		check(Index >= 0 && Index < (int32)NumStates);
 		return States[Index];
 	}
 
 	/** Returns mutable reference to a specified state in the array. */
-	FORCEINLINE FStateTreeStateHandle& operator[](const int32 Index)
+	inline FStateTreeStateHandle& operator[](const int32 Index)
 	{
 		check(Index >= 0 && Index < (int32)NumStates);
 		return States[Index];
@@ -567,10 +567,10 @@ struct FStateTreeActiveStates
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	FORCEINLINE FStateTreeStateHandle* begin() { return &States[0]; }
-	FORCEINLINE FStateTreeStateHandle* end  () { return &States[0] + Num(); }
-	FORCEINLINE const FStateTreeStateHandle* begin() const { return &States[0]; }
-	FORCEINLINE const FStateTreeStateHandle* end  () const { return &States[0] + Num(); }
+	inline FStateTreeStateHandle* begin() { return &States[0]; }
+	inline FStateTreeStateHandle* end  () { return &States[0] + Num(); }
+	inline const FStateTreeStateHandle* begin() const { return &States[0]; }
+	inline const FStateTreeStateHandle* end  () const { return &States[0] + Num(); }
 
 	UE::StateTree::FActiveStateID StateIDs[MaxStates];
 

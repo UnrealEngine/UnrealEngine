@@ -257,13 +257,13 @@ struct FRcTileBox
 		YMax = CalcMaxCoordExclusive((RcAreaBounds.Max.Z - RcNavMeshOrigin.Z) / TileSizeInWorldUnits, YMin);
 	}
 
-	FORCEINLINE bool Contains(const FIntPoint& Point) const
+	inline bool Contains(const FIntPoint& Point) const
 	{
 		return Point.X >= XMin && Point.X <= XMax
 			&& Point.Y >= YMin && Point.Y <= YMax;
 	}
 
-	static FORCEINLINE int32 ClampToInt32(const int64 Value)
+	static inline int32 ClampToInt32(const int64 Value)
 	{
 #if !NO_LOGGING
 		UE_CLOG(!IntFitsIn<int32>(Value), LogNavigation, Warning,
@@ -379,14 +379,14 @@ public:
 	/** Does the work involved with regenerating this tile */
 	NAVIGATIONSYSTEM_API bool DoWork();
 
-	FORCEINLINE int32 GetTileX() const { return TileX; }
-	FORCEINLINE int32 GetTileY() const { return TileY; }
-	FORCEINLINE const FBox& GetTileBB() const { return TileBB; }
+	inline int32 GetTileX() const { return TileX; }
+	inline int32 GetTileY() const { return TileY; }
+	inline const FBox& GetTileBB() const { return TileBB; }
 	/** Whether specified layer was updated */
-	FORCEINLINE bool IsLayerChanged(int32 LayerIdx) const { return DirtyLayers[LayerIdx]; }
-	FORCEINLINE const TBitArray<>& GetDirtyLayersMask() const { return DirtyLayers; }
+	inline bool IsLayerChanged(int32 LayerIdx) const { return DirtyLayers[LayerIdx]; }
+	inline const TBitArray<>& GetDirtyLayersMask() const { return DirtyLayers; }
 	/** Whether tile data was fully regenerated */
-	FORCEINLINE bool IsFullyRegenerated() const { return bRegenerateCompressedLayers; }
+	inline bool IsFullyRegenerated() const { return bRegenerateCompressedLayers; }
 	/** Whether tile task has anything to build */
 	NAVIGATIONSYSTEM_API bool HasDataToBuild() const;
 
@@ -655,7 +655,7 @@ struct FRecastTileGeneratorWrapper : public FNonAbandonableTask
 		TileGenerator->DoWork();
 	}
 
-	FORCEINLINE TStatId GetStatId() const
+	inline TStatId GetStatId() const
 	{
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FRecastTileGenerator, STATGROUP_ThreadPoolAsyncTasks);
 	}
@@ -823,7 +823,7 @@ public:
 	/** Checks if a given tile is being build or has just finished building */
 	NAVIGATIONSYSTEM_API bool IsTileChanged(const FNavTileRef InTileRef) const;
 		
-	FORCEINLINE uint32 GetVersion() const { return Version; }
+	inline uint32 GetVersion() const { return Version; }
 
 	const ARecastNavMesh* GetOwner() const { return DestNavMesh; }
 
@@ -832,7 +832,7 @@ public:
 	NAVIGATIONSYSTEM_API void OnAreaRemoved(const UClass* AreaClass);
 		
 	//--- accessors --- //
-	FORCEINLINE class UWorld* GetWorld() const { return DestNavMesh->GetWorld(); }
+	inline class UWorld* GetWorld() const { return DestNavMesh->GetWorld(); }
 
 	const FRecastBuildConfig& GetConfig() const { return Config; }
 

@@ -72,9 +72,9 @@ public:
 	{ 
 		return GetDefault<TSense>()->GetSenseID();
 	}
-	FORCEINLINE FAISenseID GetSenseID() const { return SenseID; }
+	inline FAISenseID GetSenseID() const { return SenseID; }
 
-	FORCEINLINE bool WantsUpdateOnlyOnPerceptionValueChange() const { return (NotifyType == EAISenseNotifyType::OnPerceptionChange); }
+	inline bool WantsUpdateOnlyOnPerceptionValueChange() const { return (NotifyType == EAISenseNotifyType::OnPerceptionChange); }
 
 	AIMODULE_API virtual void PostInitProperties() override;
 
@@ -106,9 +106,9 @@ public:
 	virtual void OnListenerForgetsActor(const FPerceptionListener& Listener, AActor& ActorToForget) {}
 	virtual void OnListenerForgetsAll(const FPerceptionListener& Listener) {}
 
-	FORCEINLINE void OnNewListener(const FPerceptionListener& NewListener) { OnNewListenerDelegate.ExecuteIfBound(NewListener); }
-	FORCEINLINE void OnListenerUpdate(const FPerceptionListener& UpdatedListener) { OnListenerUpdateDelegate.ExecuteIfBound(UpdatedListener); }
-	FORCEINLINE void OnListenerRemoved(const FPerceptionListener& RemovedListener) { OnListenerRemovedDelegate.ExecuteIfBound(RemovedListener); }
+	inline void OnNewListener(const FPerceptionListener& NewListener) { OnNewListenerDelegate.ExecuteIfBound(NewListener); }
+	inline void OnListenerUpdate(const FPerceptionListener& UpdatedListener) { OnListenerUpdateDelegate.ExecuteIfBound(UpdatedListener); }
+	inline void OnListenerRemoved(const FPerceptionListener& RemovedListener) { OnListenerRemovedDelegate.ExecuteIfBound(RemovedListener); }
 	virtual void OnListenerConfigUpdated(const FPerceptionListener& UpdatedListener) { OnListenerUpdate(UpdatedListener); }
 
 	bool WantsNewPawnNotification() const { return bWantsNewPawnNotification; }
@@ -128,12 +128,12 @@ protected:
 	virtual float Update() { return FLT_MAX; }
 
 	/** will result in updating as soon as possible */
-	FORCEINLINE void RequestImmediateUpdate() { TimeUntilNextUpdate = 0.f; }
+	inline void RequestImmediateUpdate() { TimeUntilNextUpdate = 0.f; }
 
 	/** will result in updating in specified number of seconds */
-	FORCEINLINE void RequestUpdateInSeconds(float UpdateInSeconds) { TimeUntilNextUpdate = UpdateInSeconds; }
+	inline void RequestUpdateInSeconds(float UpdateInSeconds) { TimeUntilNextUpdate = UpdateInSeconds; }
 
-	FORCEINLINE UAIPerceptionSystem* GetPerceptionSystem() { return PerceptionSystemInstance; }
+	inline UAIPerceptionSystem* GetPerceptionSystem() { return PerceptionSystemInstance; }
 
 	AIMODULE_API void SetSenseID(FAISenseID Index);
 

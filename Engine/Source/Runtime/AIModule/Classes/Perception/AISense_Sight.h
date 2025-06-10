@@ -63,13 +63,13 @@ struct FAISightTarget
 
 	AIMODULE_API FAISightTarget(AActor* InTarget = NULL, FGenericTeamId InTeamId = FGenericTeamId::NoTeam);
 
-	FORCEINLINE FVector GetLocationSimple() const
+	inline FVector GetLocationSimple() const
 	{
 		const AActor* TargetPtr = Target.Get();
 		return TargetPtr ? TargetPtr->GetActorLocation() : FVector::ZeroVector;
 	}
 
-	FORCEINLINE const AActor* GetTargetActor() const { return Target.Get(); }
+	inline const AActor* GetTargetActor() const { return Target.Get(); }
 };
 
 struct FAISightQuery

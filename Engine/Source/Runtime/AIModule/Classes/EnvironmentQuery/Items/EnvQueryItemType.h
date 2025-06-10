@@ -25,7 +25,7 @@ public:
 	AIMODULE_API UEnvQueryItemType(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	/** get ValueSize */
-	FORCEINLINE uint16 GetValueSize() const { return ValueSize; }
+	inline uint16 GetValueSize() const { return ValueSize; }
 
 	/** add filters for blackboard key selector */
 	AIMODULE_API virtual void AddBlackboardFilters(FBlackboardKeySelector& KeySelector, UObject* FilterOwner) const;

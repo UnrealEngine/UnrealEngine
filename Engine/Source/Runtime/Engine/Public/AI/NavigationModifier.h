@@ -20,7 +20,7 @@ template<typename InElementType> class TNavStatArray;
 struct FNavigationModifier
 {
 	FNavigationModifier() : bHasMetaAreas(false) {}
-	FORCEINLINE bool HasMetaAreas() const { return !!bHasMetaAreas; }
+	inline bool HasMetaAreas() const { return !!bHasMetaAreas; }
 
 protected:
 	/** set to true if any of areas used by this modifier is a meta nav area (UNavArea::IsMetaArea is true)*/
@@ -113,16 +113,16 @@ struct FAreaNavModifier : public FNavigationModifier
 	ENGINE_API void InitializePerInstanceConvex(const TNavStatArray<FVector>& Points, const int32 FirstIndex, const int32 LastIndex, const TSubclassOf<UNavAreaBase> AreaClass);
 	ENGINE_API void InitializeConvex(const TNavStatArray<FVector>& Points, const int32 FirstIndex, const int32 LastIndex, const FTransform& LocalToWorld, const TSubclassOf<UNavAreaBase> AreaClass);
 
-	FORCEINLINE const FBox& GetBounds() const { return Bounds; }
-	FORCEINLINE ENavigationShapeType::Type GetShapeType() const { return ShapeType; }
-	FORCEINLINE ENavigationAreaMode::Type GetApplyMode() const { return ApplyMode; }
-	FORCEINLINE bool IsLowAreaModifier() const { return bIsLowAreaModifier; }
-	FORCEINLINE bool ShouldExpandTopByCellHeight() const { return bExpandTopByCellHeight; }
-	FORCEINLINE bool ShouldIncludeAgentHeight() const { return bIncludeAgentHeight; }
-	FORCEINLINE void SetExpandTopByCellHeight(bool bExpand) { bExpandTopByCellHeight = bExpand; }
-	FORCEINLINE FAreaNavModifier& SetIncludeAgentHeight(bool bInclude) { bIncludeAgentHeight = bInclude; return *this; }
-	FORCEINLINE const TSubclassOf<UNavAreaBase> GetAreaClass() const { return TSubclassOf<UNavAreaBase>(AreaClassOb.Get()); }
-	FORCEINLINE const TSubclassOf<UNavAreaBase> GetAreaClassToReplace() const { return TSubclassOf<UNavAreaBase>(ReplaceAreaClassOb.Get()); }
+	inline const FBox& GetBounds() const { return Bounds; }
+	inline ENavigationShapeType::Type GetShapeType() const { return ShapeType; }
+	inline ENavigationAreaMode::Type GetApplyMode() const { return ApplyMode; }
+	inline bool IsLowAreaModifier() const { return bIsLowAreaModifier; }
+	inline bool ShouldExpandTopByCellHeight() const { return bExpandTopByCellHeight; }
+	inline bool ShouldIncludeAgentHeight() const { return bIncludeAgentHeight; }
+	inline void SetExpandTopByCellHeight(bool bExpand) { bExpandTopByCellHeight = bExpand; }
+	inline FAreaNavModifier& SetIncludeAgentHeight(bool bInclude) { bIncludeAgentHeight = bInclude; return *this; }
+	inline const TSubclassOf<UNavAreaBase> GetAreaClass() const { return TSubclassOf<UNavAreaBase>(AreaClassOb.Get()); }
+	inline const TSubclassOf<UNavAreaBase> GetAreaClassToReplace() const { return TSubclassOf<UNavAreaBase>(ReplaceAreaClassOb.Get()); }
 
 	/** navigation area applied by this modifier */
 	ENGINE_API void SetAreaClass(const TSubclassOf<UNavAreaBase> AreaClass);
@@ -242,7 +242,7 @@ struct FSimpleLinkNavModifier : public FNavigationModifier
 	FSimpleLinkNavModifier& operator=(FSimpleLinkNavModifier&& Other) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	FORCEINLINE bool HasFallDownLinks() const { return !!bHasFallDownLinks; }
+	inline bool HasFallDownLinks() const { return !!bHasFallDownLinks; }
 	ENGINE_API void SetLinks(const TArray<FNavigationLink>& InLinks);
 	ENGINE_API void SetSegmentLinks(const TArray<FNavigationSegmentLink>& InLinks);
 	ENGINE_API void AppendLinks(const TArray<FNavigationLink>& InLinks);
@@ -263,7 +263,7 @@ struct FCustomLinkNavModifier : public FNavigationModifier
 	FTransform LocalToWorld;
 
 	ENGINE_API void Set(TSubclassOf<UNavLinkDefinition> LinkDefinitionClass, const FTransform& InLocalToWorld);
-	FORCEINLINE const TSubclassOf<UNavLinkDefinition> GetNavLinkClass() const { return TSubclassOf<UNavLinkDefinition>(LinkDefinitionClassOb.Get()); }
+	inline const TSubclassOf<UNavLinkDefinition> GetNavLinkClass() const { return TSubclassOf<UNavLinkDefinition>(LinkDefinitionClassOb.Get()); }
 
 protected:
 	TWeakObjectPtr<UClass> LinkDefinitionClassOb;
@@ -288,7 +288,7 @@ struct FCompositeNavModifier : public FNavigationModifier
 	ENGINE_API void Reset();
 	ENGINE_API void Empty();
 
-	FORCEINLINE bool IsEmpty() const 
+	inline bool IsEmpty() const 
 	{ 
 		return (Areas.Num() == 0) && (SimpleLinks.Num() == 0) && (CustomLinks.Num() == 0) && 
 			!bFillCollisionUnderneathForNavmesh && 
@@ -297,7 +297,7 @@ struct FCompositeNavModifier : public FNavigationModifier
 			NavMeshResolution == ENavigationDataResolution::Invalid;
 	}
 
-	FORCEINLINE bool IsDynamic() const 
+	inline bool IsDynamic() const 
 	{
 		// Excluding bFillCollisionUnderneathForNavmesh, bMaskFillCollisionUnderneathForNavmesh and NavMeshResolution since they require full tile rebuild.
 		return !Areas.IsEmpty() || !SimpleLinks.IsEmpty() || !CustomLinks.IsEmpty();
@@ -343,25 +343,25 @@ struct FCompositeNavModifier : public FNavigationModifier
 	ENGINE_API void CreateAreaModifiers(const UPrimitiveComponent* PrimComp, const TSubclassOf<UNavAreaBase> AreaClass, const TSubclassOf<UNavAreaBase> AreaClassToReplace = {});
 	ENGINE_API void CreateAreaModifiers(const FCollisionShape& CollisionShape, const FTransform& LocalToWorld, const TSubclassOf<UNavAreaBase> AreaClass, const bool bIncludeAgentHeight = false);
 
-	FORCEINLINE const TArray<FAreaNavModifier>& GetAreas() const { return Areas; }
-	FORCEINLINE const TArray<FSimpleLinkNavModifier>& GetSimpleLinks() const { return SimpleLinks; }
-	FORCEINLINE const TArray<FCustomLinkNavModifier>& GetCustomLinks() const { return CustomLinks; }
+	inline const TArray<FAreaNavModifier>& GetAreas() const { return Areas; }
+	inline const TArray<FSimpleLinkNavModifier>& GetSimpleLinks() const { return SimpleLinks; }
+	inline const TArray<FCustomLinkNavModifier>& GetCustomLinks() const { return CustomLinks; }
 	
-	FORCEINLINE bool HasLinks() const { return (SimpleLinks.Num() > 0) || (CustomLinks.Num() > 0); }
-	FORCEINLINE bool HasPotentialLinks() const { return bHasPotentialLinks; }
-	FORCEINLINE bool HasAgentHeightAdjust() const { return bAdjustHeight; }
-	FORCEINLINE bool HasAreas() const { return Areas.Num() > 0; }
-	FORCEINLINE bool HasLowAreaModifiers() const { return bHasLowAreaModifiers; }
-	FORCEINLINE bool IsPerInstanceModifier() const { return bIsPerInstanceModifier; }
-	FORCEINLINE bool GetFillCollisionUnderneathForNavmesh() const { return bFillCollisionUnderneathForNavmesh; }
-	FORCEINLINE void SetFillCollisionUnderneathForNavmesh(bool bValue) { bFillCollisionUnderneathForNavmesh = bValue; }
-	FORCEINLINE bool GetMaskFillCollisionUnderneathForNavmesh() const { return bMaskFillCollisionUnderneathForNavmesh; }
-	FORCEINLINE void SetMaskFillCollisionUnderneathForNavmesh(bool bValue) { bMaskFillCollisionUnderneathForNavmesh = bValue; }
-	FORCEINLINE bool GetRasterizeAsFilledConvexVolume() const { return bRasterizeAsFilledConvexVolume; }
-	FORCEINLINE void SetRasterizeAsFilledConvexVolume(bool bValue) { bRasterizeAsFilledConvexVolume = bValue; }
-	FORCEINLINE ENavigationDataResolution GetNavMeshResolution() const { return bEnableNavMeshResolutions ? NavMeshResolution : ENavigationDataResolution::Invalid; }
-	FORCEINLINE void SetNavMeshResolution(ENavigationDataResolution Resolution) { NavMeshResolution = Resolution; }
-	FORCEINLINE void ReserveForAdditionalAreas(int32 AdditionalElementsCount) { Areas.Reserve(Areas.Num() + AdditionalElementsCount); }
+	inline bool HasLinks() const { return (SimpleLinks.Num() > 0) || (CustomLinks.Num() > 0); }
+	inline bool HasPotentialLinks() const { return bHasPotentialLinks; }
+	inline bool HasAgentHeightAdjust() const { return bAdjustHeight; }
+	inline bool HasAreas() const { return Areas.Num() > 0; }
+	inline bool HasLowAreaModifiers() const { return bHasLowAreaModifiers; }
+	inline bool IsPerInstanceModifier() const { return bIsPerInstanceModifier; }
+	inline bool GetFillCollisionUnderneathForNavmesh() const { return bFillCollisionUnderneathForNavmesh; }
+	inline void SetFillCollisionUnderneathForNavmesh(bool bValue) { bFillCollisionUnderneathForNavmesh = bValue; }
+	inline bool GetMaskFillCollisionUnderneathForNavmesh() const { return bMaskFillCollisionUnderneathForNavmesh; }
+	inline void SetMaskFillCollisionUnderneathForNavmesh(bool bValue) { bMaskFillCollisionUnderneathForNavmesh = bValue; }
+	inline bool GetRasterizeAsFilledConvexVolume() const { return bRasterizeAsFilledConvexVolume; }
+	inline void SetRasterizeAsFilledConvexVolume(bool bValue) { bRasterizeAsFilledConvexVolume = bValue; }
+	inline ENavigationDataResolution GetNavMeshResolution() const { return bEnableNavMeshResolutions ? NavMeshResolution : ENavigationDataResolution::Invalid; }
+	inline void SetNavMeshResolution(ENavigationDataResolution Resolution) { NavMeshResolution = Resolution; }
+	inline void ReserveForAdditionalAreas(int32 AdditionalElementsCount) { Areas.Reserve(Areas.Num() + AdditionalElementsCount); }
 
 	void MarkPotentialLinks() { bHasPotentialLinks = true; }
     void MarkAsPerInstanceModifier() { bIsPerInstanceModifier = true; }

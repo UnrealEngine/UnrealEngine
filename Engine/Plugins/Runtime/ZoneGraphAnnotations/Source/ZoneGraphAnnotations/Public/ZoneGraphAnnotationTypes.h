@@ -44,7 +44,7 @@ private:
 	uint64 Value = MAX_uint64;
 };
 
-FORCEINLINE uint32 GetTypeHash(const FMassLaneObstacleID& Obs)
+inline uint32 GetTypeHash(const FMassLaneObstacleID& Obs)
 {
 	return ::GetTypeHash(Obs.GetValue());
 }

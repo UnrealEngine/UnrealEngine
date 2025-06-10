@@ -47,20 +47,20 @@ struct FNavMeshPath : public FNavigationPath
 	NAVIGATIONSYSTEM_API FNavMeshPath& operator=(const FNavMeshPath& Other);
 	NAVIGATIONSYSTEM_API FNavMeshPath& operator=(FNavMeshPath&& Other);
 
-	FORCEINLINE void SetWantsStringPulling(const bool bNewWantsStringPulling) { bWantsStringPulling = bNewWantsStringPulling; }
-	FORCEINLINE bool WantsStringPulling() const { return bWantsStringPulling; }
-	FORCEINLINE bool IsStringPulled() const { return bStringPulled; }
+	inline void SetWantsStringPulling(const bool bNewWantsStringPulling) { bWantsStringPulling = bNewWantsStringPulling; }
+	inline bool WantsStringPulling() const { return bWantsStringPulling; }
+	inline bool IsStringPulled() const { return bStringPulled; }
 
 	/** find string pulled path from PathCorridor */
 	NAVIGATIONSYSTEM_API void PerformStringPulling(const FVector& StartLoc, const FVector& EndLoc);
 
-	FORCEINLINE void SetWantsPathCorridor(const bool bNewWantsPathCorridor) { bWantsPathCorridor = bNewWantsPathCorridor; }
-	FORCEINLINE bool WantsPathCorridor() const { return bWantsPathCorridor; }
+	inline void SetWantsPathCorridor(const bool bNewWantsPathCorridor) { bWantsPathCorridor = bNewWantsPathCorridor; }
+	inline bool WantsPathCorridor() const { return bWantsPathCorridor; }
 
-	FORCEINLINE const TArray<FNavigationPortalEdge>& GetPathCorridorEdges() const { return bCorridorEdgesGenerated ? PathCorridorEdges : GeneratePathCorridorEdges(); }
-	FORCEINLINE void SetPathCorridorEdges(const TArray<FNavigationPortalEdge>& InPathCorridorEdges) { PathCorridorEdges = InPathCorridorEdges; bCorridorEdgesGenerated = true; }
+	inline const TArray<FNavigationPortalEdge>& GetPathCorridorEdges() const { return bCorridorEdgesGenerated ? PathCorridorEdges : GeneratePathCorridorEdges(); }
+	inline void SetPathCorridorEdges(const TArray<FNavigationPortalEdge>& InPathCorridorEdges) { PathCorridorEdges = InPathCorridorEdges; bCorridorEdgesGenerated = true; }
 
-	FORCEINLINE void OnPathCorridorUpdated() { bCorridorEdgesGenerated = false; }
+	inline void OnPathCorridorUpdated() { bCorridorEdgesGenerated = false; }
 
 	NAVIGATIONSYSTEM_API virtual void DebugDraw(const ANavigationData* NavData, const FColor PathColor, UCanvas* Canvas, const bool bPersistent, const float LifeTime, const uint32 NextPathPointIndex = 0) const override;
 
@@ -91,12 +91,12 @@ struct FNavMeshPath : public FNavigationPath
 		return TotalCost;
 	}
 
-	FORCEINLINE_DEBUGGABLE FVector::FReal GetTotalPathLength() const
+	inline FVector::FReal GetTotalPathLength() const
 	{
 		return bStringPulled ? GetStringPulledLength(0) : GetPathCorridorLength(0);
 	}
 
-	FORCEINLINE int32 GetNodeRefIndex(const NavNodeRef NodeRef) const { return PathCorridor.Find(NodeRef); }
+	inline int32 GetNodeRefIndex(const NavNodeRef NodeRef) const { return PathCorridor.Find(NodeRef); }
 
 	/** check if path (all polys in corridor) contains given node */
 	virtual bool ContainsNode(NavNodeRef NodeRef) const override { return PathCorridor.Contains(NodeRef); }

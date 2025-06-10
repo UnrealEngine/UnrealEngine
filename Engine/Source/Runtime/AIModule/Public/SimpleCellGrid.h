@@ -118,33 +118,33 @@ public:
 		WorldBounds = FBox(Origin - FVector(0, 0, BoundsSize.Z / 2), Origin + FVector(BoundsSize.X, BoundsSize.Y, BoundsSize.Z / 2));
 	}
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return Cells.Num() && GridCellSize > 0;
 	}
 
-	FORCEINLINE bool IsValidIndex(const int32 CellIndex) const
+	inline bool IsValidIndex(const int32 CellIndex) const
 	{
 		return Cells.IsValidIndex(CellIndex);
 	}
 
-	FORCEINLINE bool IsValidCoord(int32 LocationX, int32 LocationY) const
+	inline bool IsValidCoord(int32 LocationX, int32 LocationY) const
 	{
 		return (LocationX >= 0) && (LocationX < (int32)GridSize.Width) && (LocationY >= 0) && (LocationY < (int32)GridSize.Height);
 	}
 
-	FORCEINLINE bool IsValidCoord(const FIntVector& CellCoords) const
+	inline bool IsValidCoord(const FIntVector& CellCoords) const
 	{
 		return IsValidCoord(CellCoords.X, CellCoords.Y);
 	}
 
-	FORCEINLINE uint32 GetAllocatedSize() const
+	inline uint32 GetAllocatedSize() const
 	{
 		return IntCastChecked<uint32>(Cells.GetAllocatedSize());
 	}
 
 	/** Convert world location to (X,Y) coords on grid, result can be outside grid */
-	FORCEINLINE FIntVector GetCellCoordsUnsafe(const FVector& WorldLocation) const
+	inline FIntVector GetCellCoordsUnsafe(const FVector& WorldLocation) const
 	{
 		return FIntVector(
 			IntCastChecked<int32>(FMath::TruncToInt((WorldLocation.X - Origin.X) / GridCellSize)),
@@ -160,19 +160,19 @@ public:
 	}
 
 	/** Convert cell index to coord X on grid, result can be invalid */
-	FORCEINLINE int32 GetCellCoordX(int32 CellIndex) const
+	inline int32 GetCellCoordX(int32 CellIndex) const
 	{
 		return CellIndex / GridSize.Height;
 	}
 
 	/** Convert cell index to coord Y on grid, result can be invalid */
-	FORCEINLINE int32 GetCellCoordY(int32 CellIndex) const
+	inline int32 GetCellCoordY(int32 CellIndex) const
 	{
 		return CellIndex % GridSize.Height;
 	}
 
 	/** Convert cell index to (X,Y) coords on grid */
-	FORCEINLINE FIntVector GetCellCoords(int32 CellIndex) const
+	inline FIntVector GetCellCoords(int32 CellIndex) const
 	{
 		return FIntVector(GetCellCoordX(CellIndex), GetCellCoordY(CellIndex), 0);
 	}
@@ -185,19 +185,19 @@ public:
 	}
 
 	/** Convert (X,Y) coords on grid to cell index, result can be invalid */
-	FORCEINLINE int32 GetCellIndexUnsafe(const FIntVector& CellCoords) const
+	inline int32 GetCellIndexUnsafe(const FIntVector& CellCoords) const
 	{
 		return GetCellIndexUnsafe(CellCoords.X, CellCoords.Y);
 	}
 
 	/** Convert (X,Y) coords on grid to cell index, result can be invalid */
-	FORCEINLINE int32 GetCellIndexUnsafe(int32 LocationX, int32 LocationY) const
+	inline int32 GetCellIndexUnsafe(int32 LocationX, int32 LocationY) const
 	{
 		return (LocationX * GridSize.Height) + LocationY;
 	}
 
 	/** Convert (X,Y) coords on grid to cell index, returns -1 for position outside grid */
-	FORCEINLINE int32 GetCellIndex(int32 LocationX, int32 LocationY) const
+	inline int32 GetCellIndex(int32 LocationX, int32 LocationY) const
 	{
 		return IsValidCoord(LocationX, LocationY) ? GetCellIndexUnsafe(LocationX, LocationY) : INDEX_NONE;
 	}
@@ -210,13 +210,13 @@ public:
 	}
 
 	/** Return the bounding box of a cell. */
-	FORCEINLINE FBox GetWorldCellBox(int32 CellIndex) const
+	inline FBox GetWorldCellBox(int32 CellIndex) const
 	{
 		return GetWorldCellBox(GetCellCoordX(CellIndex), GetCellCoordY(CellIndex));
 	}
 
 	/** Return the bounding box of a cell. */
-	FORCEINLINE FBox GetWorldCellBox(int32 LocationX, int32 LocationY) const
+	inline FBox GetWorldCellBox(int32 LocationX, int32 LocationY) const
 	{
 		return FBox(
 			Origin + FVector(LocationX * GridCellSize, LocationY * GridCellSize, -BoundsSize.Z * 0.5f), 
@@ -225,13 +225,13 @@ public:
 	}
 
 	/** Return the 2D bounding box of a cell. */
-	FORCEINLINE FBox2D GetWorldCellBox2D(int32 CellIndex) const
+	inline FBox2D GetWorldCellBox2D(int32 CellIndex) const
 	{
 		return GetWorldCellBox2D(GetCellCoordX(CellIndex), GetCellCoordY(CellIndex));
 	}
 
 	/** Return the 2D bounding box of a cell. */
-	FORCEINLINE FBox2D GetWorldCellBox2D(int32 LocationX, int32 LocationY) const
+	inline FBox2D GetWorldCellBox2D(int32 LocationX, int32 LocationY) const
 	{
 		return FBox2D(
 			FVector2D(Origin) + FVector2D(LocationX * GridCellSize, LocationY * GridCellSize), 
@@ -240,7 +240,7 @@ public:
 	}
 
 	/** Return the world bounding box of all cells included in the given rectangle. */
-	FORCEINLINE FBox GetWorldCellRectangleBox(const FIntRect& CellRect) const
+	inline FBox GetWorldCellRectangleBox(const FIntRect& CellRect) const
 	{
 		return FBox(
 			Origin + FVector(CellRect.Min.X * GridCellSize, CellRect.Min.Y * GridCellSize, -BoundsSize.Z * 0.5f), 
@@ -249,7 +249,7 @@ public:
 	}
 
 	/** Compute a rectangle of cells overlapping the given WorldBox. */
-	FORCEINLINE FIntRect GetCellRectangleFromBox(const FBox& WorldBox) const
+	inline FIntRect GetCellRectangleFromBox(const FBox& WorldBox) const
 	{
 		if (!WorldBox.IsValid)
 		{
@@ -262,17 +262,17 @@ public:
 	}
 
 	/** Return an IntRect that includes all the cells of the grid. Max is inclusive. */
-	FORCEINLINE FIntRect GetGridRectangle() const
+	inline FIntRect GetGridRectangle() const
 	{
 		return FIntRect(0, 0, GridSize.Width-1, GridSize.Height-1);
 	}
 
-	FORCEINLINE FVector GetWorldCellCenter(int32 CellIndex) const
+	inline FVector GetWorldCellCenter(int32 CellIndex) const
 	{
 		return GetWorldCellCenter(GetCellCoordX(CellIndex), GetCellCoordY(CellIndex));
 	}
 
-	FORCEINLINE FVector GetWorldCellCenter(int32 LocationX, int32 LocationY) const
+	inline FVector GetWorldCellCenter(int32 LocationX, int32 LocationY) const
 	{
 		return Origin + FVector((LocationX + 0.5f) * GridCellSize, (LocationY + 0.5f) * GridCellSize, 0);
 	}
@@ -290,21 +290,21 @@ public:
 		return (CellIndex == INDEX_NONE) ? InvalidCellInstance : Cells[CellIndex];
 	}
 
-	FORCEINLINE FCellType& operator[](int32 CellIndex) { return Cells[CellIndex]; }
-	FORCEINLINE const FCellType& operator[](int32 CellIndex) const { return Cells[CellIndex]; }
+	inline FCellType& operator[](int32 CellIndex) { return Cells[CellIndex]; }
+	inline const FCellType& operator[](int32 CellIndex) const { return Cells[CellIndex]; }
 
-	FORCEINLINE FCellType& GetCellAtIndexUnsafe(int32 CellIndex) { return Cells.GetData()[CellIndex]; }
-	FORCEINLINE const FCellType& GetCellAtIndexUnsafe(int32 CellIndex) const { return Cells.GetData()[CellIndex]; }
+	inline FCellType& GetCellAtIndexUnsafe(int32 CellIndex) { return Cells.GetData()[CellIndex]; }
+	inline const FCellType& GetCellAtIndexUnsafe(int32 CellIndex) const { return Cells.GetData()[CellIndex]; }
 
 	FCellType& GetCellAtCoordsUnsafe(int32 LocationX, int32 LocationY) { return GetCellAtIndexUnsafe(GetCellIndexUnsafe(LocationX, LocationY)); }
 	const FCellType& GetCellAtCoordsUnsafe(int32 LocationX, int32 LocationY) const { return GetCellAtIndexUnsafe(GetCellIndexUnsafe(LocationX, LocationY)); }
 
-	FORCEINLINE int32 GetCellsCount() const
+	inline int32 GetCellsCount() const
 	{
 		return Cells.Num();
 	}
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return Cells.Num();
 	}

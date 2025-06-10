@@ -221,7 +221,7 @@ protected:
 	UFUNCTION(BlueprintCallable, Category="AI|BehaviorTree")
 	AIMODULE_API bool IsDecoratorObserverActive() const;
 
-	FORCEINLINE bool GetNeedsTickForConditionChecking() const { return PerformConditionCheckImplementations != 0 && (bIsObservingBB == false || bCheckConditionOnlyBlackBoardChanges == false); }
+	inline bool GetNeedsTickForConditionChecking() const { return PerformConditionCheckImplementations != 0 && (bIsObservingBB == false || bCheckConditionOnlyBlackBoardChanges == false); }
 
 	/** Handle abort request calls from the specified abort type */
 	AIMODULE_API void RequestAbort(UBehaviorTreeComponent& OwnerComp, const EAbortType Type);

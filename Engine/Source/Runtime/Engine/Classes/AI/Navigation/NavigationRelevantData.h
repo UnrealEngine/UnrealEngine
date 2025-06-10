@@ -114,25 +114,25 @@ struct FNavigationRelevantData : public TSharedFromThis<FNavigationRelevantData,
 	ENGINE_API FNavigationRelevantData& operator=(FNavigationRelevantData&& Other);
 	ENGINE_API FNavigationRelevantData& operator=(const FNavigationRelevantData& Other);
 
-	FORCEINLINE bool HasGeometry() const { return VoxelData.Num() || CollisionData.Num(); }
-	FORCEINLINE bool HasModifiers() const { return !Modifiers.IsEmpty(); }
-	FORCEINLINE bool HasDynamicModifiers() const { return Modifiers.IsDynamic(); }
-	FORCEINLINE bool IsPendingLazyGeometryGathering() const { return bPendingLazyGeometryGathering; }
-	FORCEINLINE bool IsPendingLazyModifiersGathering() const { return bPendingLazyModifiersGathering; }
-	FORCEINLINE bool IsPendingChildLazyModifiersGathering() const { return bPendingChildLazyModifiersGathering; }
-	FORCEINLINE bool NeedAnyPendingLazyModifiersGathering() const { return bPendingLazyModifiersGathering || bPendingChildLazyModifiersGathering; }
-	FORCEINLINE bool SupportsGatheringGeometrySlices() const { return bSupportsGatheringGeometrySlices; }
+	inline bool HasGeometry() const { return VoxelData.Num() || CollisionData.Num(); }
+	inline bool HasModifiers() const { return !Modifiers.IsEmpty(); }
+	inline bool HasDynamicModifiers() const { return Modifiers.IsDynamic(); }
+	inline bool IsPendingLazyGeometryGathering() const { return bPendingLazyGeometryGathering; }
+	inline bool IsPendingLazyModifiersGathering() const { return bPendingLazyModifiersGathering; }
+	inline bool IsPendingChildLazyModifiersGathering() const { return bPendingChildLazyModifiersGathering; }
+	inline bool NeedAnyPendingLazyModifiersGathering() const { return bPendingLazyModifiersGathering || bPendingChildLazyModifiersGathering; }
+	inline bool SupportsGatheringGeometrySlices() const { return bSupportsGatheringGeometrySlices; }
 
 	/**
 	 * Indicates that this object will not dirty the navmesh when added or removed from the octree.
 	 * In this case we expect it to manually dirty areas (e.g. using OnObjectBoundsChanged).
 	 */
-	FORCEINLINE bool ShouldSkipDirtyAreaOnAddOrRemove() const { return bShouldSkipDirtyAreaOnAddOrRemove; }
+	inline bool ShouldSkipDirtyAreaOnAddOrRemove() const { return bShouldSkipDirtyAreaOnAddOrRemove; }
 
-	FORCEINLINE bool IsEmpty() const { return !HasGeometry() && !HasModifiers(); }
-	FORCEINLINE SIZE_T GetAllocatedSize() const { return CollisionData.GetAllocatedSize() + VoxelData.GetAllocatedSize() + Modifiers.GetAllocatedSize(); }
-	FORCEINLINE SIZE_T GetGeometryAllocatedSize() const { return CollisionData.GetAllocatedSize() + VoxelData.GetAllocatedSize(); }
-	FORCEINLINE ENavigationDirtyFlag GetDirtyFlag() const
+	inline bool IsEmpty() const { return !HasGeometry() && !HasModifiers(); }
+	inline SIZE_T GetAllocatedSize() const { return CollisionData.GetAllocatedSize() + VoxelData.GetAllocatedSize() + Modifiers.GetAllocatedSize(); }
+	inline SIZE_T GetGeometryAllocatedSize() const { return CollisionData.GetAllocatedSize() + VoxelData.GetAllocatedSize(); }
+	inline ENavigationDirtyFlag GetDirtyFlag() const
 	{
 		const bool bSetGeometryFlag = HasGeometry() || IsPendingLazyGeometryGathering() ||
 			Modifiers.GetFillCollisionUnderneathForNavmesh() || Modifiers.GetMaskFillCollisionUnderneathForNavmesh() ||

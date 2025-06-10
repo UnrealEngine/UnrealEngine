@@ -19,7 +19,7 @@ public:
 	
 	AIMODULE_API virtual FAISenseID GetSenseID() const override;
 
-	FORCEINLINE FAIDamageEvent GetDamageEvent()
+	inline FAIDamageEvent GetDamageEvent()
 	{
 		Event.Compile();
 		return Event;

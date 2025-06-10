@@ -266,7 +266,7 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	/** notify about finished movement */
 	AIMODULE_API virtual void OnPathFinished(const FPathFollowingResult& Result);
 
-	FORCEINLINE void OnPathFinished(EPathFollowingResult::Type ResultCode, uint16 ExtraResultFlags) { OnPathFinished(FPathFollowingResult(ResultCode, ExtraResultFlags)); }
+	inline void OnPathFinished(EPathFollowingResult::Type ResultCode, uint16 ExtraResultFlags) { OnPathFinished(FPathFollowingResult(ResultCode, ExtraResultFlags)); }
 
 	/** notify about finishing move along current path segment */
 	AIMODULE_API virtual void OnSegmentFinished();
@@ -319,10 +319,10 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	bool IsDecelerating() const { return bIsDecelerating; };
 
 	/** @returns state of movement stopping on finish */
-	FORCEINLINE bool IsStopMovementOnFinishActive() const { return bStopMovementOnFinish; }
+	inline bool IsStopMovementOnFinishActive() const { return bStopMovementOnFinish; }
 	
 	/** set whether movement is stopped on finish of move. */
-	FORCEINLINE void SetStopMovementOnFinish(bool bEnable) { bStopMovementOnFinish = bEnable; }
+	inline void SetStopMovementOnFinish(bool bEnable) { bStopMovementOnFinish = bEnable; }
 
 	/** set threshold for precise reach tests in intermediate goals (minimal test radius)  */
 	AIMODULE_API void SetPreciseReachThreshold(float AgentRadiusMultiplier, float AgentHalfHeightMultiplier);
@@ -337,31 +337,31 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	/** Returns current location on navigation data */
 	AIMODULE_API FNavLocation GetCurrentNavLocation() const;
 
-	FORCEINLINE EPathFollowingStatus::Type GetStatus() const
+	inline EPathFollowingStatus::Type GetStatus() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Status;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	FORCEINLINE float GetAcceptanceRadius() const { return AcceptanceRadius; }
-	FORCEINLINE float GetDefaultAcceptanceRadius() const { return MyDefaultAcceptanceRadius; }
+	inline float GetAcceptanceRadius() const { return AcceptanceRadius; }
+	inline float GetDefaultAcceptanceRadius() const { return MyDefaultAcceptanceRadius; }
 	AIMODULE_API void SetAcceptanceRadius(const float InAcceptanceRadius);
-	FORCEINLINE AActor* GetMoveGoal() const { return DestinationActor.Get(); }
-	FORCEINLINE bool HasPartialPath() const { return Path.IsValid() && Path->IsPartial(); }
-	FORCEINLINE bool DidMoveReachGoal() const
+	inline AActor* GetMoveGoal() const { return DestinationActor.Get(); }
+	inline bool HasPartialPath() const { return Path.IsValid() && Path->IsPartial(); }
+	inline bool DidMoveReachGoal() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return bLastMoveReachedGoal && (Status == EPathFollowingStatus::Idle);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	FORCEINLINE FAIRequestID GetCurrentRequestId() const { return CurrentRequestId; }
-	FORCEINLINE uint32 GetCurrentPathIndex() const { return MoveSegmentStartIndex; }
-	FORCEINLINE uint32 GetNextPathIndex() const { return MoveSegmentEndIndex; }
-	FORCEINLINE UObject* GetCurrentCustomLinkOb() const { return CurrentCustomLinkOb.Get(); }
-	FORCEINLINE FVector GetCurrentTargetLocation() const { return *CurrentDestination; }
-	FORCEINLINE FBasedPosition GetCurrentTargetLocationBased() const { return CurrentDestination; }
-	FORCEINLINE FVector GetMoveGoalLocationOffset() const { return MoveOffset; }
+	inline FAIRequestID GetCurrentRequestId() const { return CurrentRequestId; }
+	inline uint32 GetCurrentPathIndex() const { return MoveSegmentStartIndex; }
+	inline uint32 GetNextPathIndex() const { return MoveSegmentEndIndex; }
+	inline UObject* GetCurrentCustomLinkOb() const { return CurrentCustomLinkOb.Get(); }
+	inline FVector GetCurrentTargetLocation() const { return *CurrentDestination; }
+	inline FBasedPosition GetCurrentTargetLocationBased() const { return CurrentDestination; }
+	inline FVector GetMoveGoalLocationOffset() const { return MoveOffset; }
 	bool HasStartedNavLinkMove() const { return bWalkingNavLinkStart; }
 	AIMODULE_API bool IsCurrentSegmentNavigationLink() const;
 	AIMODULE_API FVector GetCurrentDirection() const;
@@ -369,10 +369,10 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	FVector GetCurrentMoveInput() const { return CurrentMoveInput; }
 
 	/** check if path following has authority over movement (e.g. not falling) and can update own state */
-	FORCEINLINE bool HasMovementAuthority() const { return (NavMovementInterface == nullptr) || NavMovementInterface->CanStopPathFollowing(); }
+	inline bool HasMovementAuthority() const { return (NavMovementInterface == nullptr) || NavMovementInterface->CanStopPathFollowing(); }
 
-	FORCEINLINE const FNavPathSharedPtr GetPath() const { return Path; }
-	FORCEINLINE bool HasValidPath() const { return Path.IsValid() && Path->IsValid(); }
+	inline const FNavPathSharedPtr GetPath() const { return Path; }
+	inline bool HasValidPath() const { return Path.IsValid() && Path->IsValid(); }
 	AIMODULE_API bool HasDirectPath() const;
 
 	/** readable name of current status */
@@ -663,12 +663,12 @@ protected:
 	AIMODULE_API bool IsBlocked() const;
 
 	/** switch to next segment on path */
-	FORCEINLINE void SetNextMoveSegment() { SetMoveSegment(GetNextPathIndex()); }
+	inline void SetNextMoveSegment() { SetMoveSegment(GetNextPathIndex()); }
 
 	/** assign new request Id */
-	FORCEINLINE void StoreRequestId() { CurrentRequestId = UPathFollowingComponent::GetNextRequestId(); }
+	inline void StoreRequestId() { CurrentRequestId = UPathFollowingComponent::GetNextRequestId(); }
 
-	FORCEINLINE static uint32 GetNextRequestId() { return NextRequestId++; }
+	inline static uint32 GetNextRequestId() { return NextRequestId++; }
 
 	/** Checks if this PathFollowingComponent is already on path, and
 	*	if so determines index of next path point

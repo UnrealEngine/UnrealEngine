@@ -33,24 +33,24 @@ namespace FAISystem
 	constexpr float InfiniteInterval = -FLT_MAX;
 	constexpr uint32 InvalidUnsignedID = uint32(INDEX_NONE);
 
-	FORCEINLINE bool IsValidLocation(const FVector& TestLocation)
+	inline bool IsValidLocation(const FVector& TestLocation)
 	{
 		return -InvalidLocation.X < TestLocation.X && TestLocation.X < InvalidLocation.X
 			&& -InvalidLocation.Y < TestLocation.Y && TestLocation.Y < InvalidLocation.Y
 			&& -InvalidLocation.Z < TestLocation.Z && TestLocation.Z < InvalidLocation.Z;
 	}
 
-	FORCEINLINE bool IsValidDirection(const FVector& TestVector)
+	inline bool IsValidDirection(const FVector& TestVector)
 	{
 		return IsValidLocation(TestVector) == true && TestVector.IsZero() == false;
 	}
 
-	FORCEINLINE bool IsValidRotation(const FRotator& TestRotation)
+	inline bool IsValidRotation(const FRotator& TestRotation)
 	{
 		return TestRotation != InvalidRotation;
 	}
 
-	FORCEINLINE bool IsValidOrientation(const FQuat& TestOrientation)
+	inline bool IsValidOrientation(const FQuat& TestOrientation)
 	{
 		return TestOrientation != InvalidOrientation;
 	}
@@ -81,12 +81,12 @@ enum class FAIDistanceType : uint8
 
 namespace FAISystem
 {
-	FORCEINLINE bool PickAIOption(EAIOptionFlag::Type Option, bool DefaultOption)
+	inline bool PickAIOption(EAIOptionFlag::Type Option, bool DefaultOption)
 	{
 		return Option == EAIOptionFlag::Default ? DefaultOption : (Option == EAIOptionFlag::Enable);
 	}
 
-	FORCEINLINE EAIOptionFlag::Type BoolToAIOption(bool Value)
+	inline EAIOptionFlag::Type BoolToAIOption(bool Value)
 	{
 		return Value ? EAIOptionFlag::Enable : EAIOptionFlag::Disable;
 	}
@@ -217,7 +217,7 @@ public:
 		return InvalidIDInstance;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FAINamedID& ID)
+	friend inline uint32 GetTypeHash(const FAINamedID& ID)
 	{
 		return GetTypeHash(ID.Index);
 	}
@@ -273,7 +273,7 @@ public:
 		return InvalidIDInstance;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FAIGenericID& ID)
+	friend inline uint32 GetTypeHash(const FAIGenericID& ID)
 	{
 		return GetTypeHash(ID.Index);
 	}
@@ -341,12 +341,12 @@ struct FAIResourceLock
 	/** force-clears all locks */
 	AIMODULE_API void ForceClearAllLocks();
 
-	FORCEINLINE bool IsLocked() const
+	inline bool IsLocked() const
 	{
 		return Locks != 0;
 	}
 
-	FORCEINLINE bool IsLockedBy(EAIRequestPriority::Type LockPriority) const
+	inline bool IsLockedBy(EAIRequestPriority::Type LockPriority) const
 	{
 		return (Locks & (1 << LockPriority)) != 0;
 	}
@@ -354,7 +354,7 @@ struct FAIResourceLock
 	/** Answers the question if given priority is allowed to use this resource.
 	 *	@Note that if resource is locked with priority LockPriority this function will
 	 *	return false as well */
-	FORCEINLINE bool IsAvailableFor(EAIRequestPriority::Type LockPriority) const
+	inline bool IsAvailableFor(EAIRequestPriority::Type LockPriority) const
 	{
 		for (int32 Priority = EAIRequestPriority::MAX - 1; Priority >= LockPriority; --Priority)
 		{
@@ -416,22 +416,22 @@ public:
 
 	/** returns true if given ID is identical to stored ID or any of considered
 	 *	IDs is FAIRequestID::AnyRequest*/
-	FORCEINLINE bool IsEquivalent(uint32 OtherID) const 
+	inline bool IsEquivalent(uint32 OtherID) const 
 	{
 		return OtherID != InvalidRequestID && this->IsValid() && (RequestID == OtherID || RequestID == AnyRequestID || OtherID == AnyRequestID);
 	}
 
-	FORCEINLINE bool IsEquivalent(FAIRequestID Other) const
+	inline bool IsEquivalent(FAIRequestID Other) const
 	{
 		return IsEquivalent(Other.RequestID);
 	}
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return RequestID != InvalidRequestID;
 	}
 
-	FORCEINLINE uint32 GetID() const { return RequestID; }
+	inline uint32 GetID() const { return RequestID; }
 
 	void operator=(uint32 OtherID)
 	{

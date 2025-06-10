@@ -294,7 +294,7 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE UBTNode* UBTCompositeNode::GetChildNode(int32 Index) const
+inline UBTNode* UBTCompositeNode::GetChildNode(int32 Index) const
 {
 	return Children.IsValidIndex(Index) ?
 		(Children[Index].ChildComposite ?
@@ -303,17 +303,17 @@ FORCEINLINE UBTNode* UBTCompositeNode::GetChildNode(int32 Index) const
 		nullptr;
 }
 
-FORCEINLINE int32 UBTCompositeNode::GetChildrenNum() const
+inline int32 UBTCompositeNode::GetChildrenNum() const
 {
 	return Children.Num();
 }
 
-FORCEINLINE uint16 UBTCompositeNode::GetLastExecutionIndex() const
+inline uint16 UBTCompositeNode::GetLastExecutionIndex() const
 {
 	return LastExecutionIndex;
 }
 
-FORCEINLINE bool UBTCompositeNode::IsApplyingDecoratorScope() const
+inline bool UBTCompositeNode::IsApplyingDecoratorScope() const
 {
 	return bApplyDecoratorScope;
 }

@@ -51,12 +51,12 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE UBehaviorTree* UBTTask_RunBehavior::GetSubtreeAsset() const
+inline UBehaviorTree* UBTTask_RunBehavior::GetSubtreeAsset() const
 {
 	return BehaviorAsset;
 }
 
-FORCEINLINE int32 UBTTask_RunBehavior::GetInjectedNodesCount() const
+inline int32 UBTTask_RunBehavior::GetInjectedNodesCount() const
 {
 	return BehaviorAsset ? BehaviorAsset->RootDecorators.Num() : 0;
 }

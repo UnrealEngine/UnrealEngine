@@ -99,7 +99,7 @@ struct THTNWorldStateOperation
 		return *this;
 	}
 
-	FORCEINLINE bool IsRHSAbsolute() const { return KeyRightHand == FHTNPolicy::InvalidWSKey; }
+	inline bool IsRHSAbsolute() const { return KeyRightHand == FHTNPolicy::InvalidWSKey; }
 
 	bool IsValid() const { return (Operation != FHTNPolicy::InvalidWSOperation); }
 };
@@ -184,11 +184,11 @@ struct HTNPLANNER_API FHTNDomain : public TSharedFromThis<FHTNDomain>
 	UE_NONCOPYABLE(FHTNDomain);
 
 	FHTNPolicy::FTaskID FindTaskID(const FName& TaskName) const;
-	FORCEINLINE bool IsPrimitiveTask(const FHTNPolicy::FTaskID TaskID) const
+	inline bool IsPrimitiveTask(const FHTNPolicy::FTaskID TaskID) const
 	{
 		return TaskID < FirstCompositeTaskID;
 	}
-	FORCEINLINE bool IsCompositeTask(const FHTNPolicy::FTaskID TaskID) const
+	inline bool IsCompositeTask(const FHTNPolicy::FTaskID TaskID) const
 	{
 		return !IsPrimitiveTask(TaskID);
 	}
@@ -236,7 +236,7 @@ struct HTNPLANNER_API FHTNWorldState
 	void Reinit(const uint32 NewWorldStateSize = 128);
 
 	bool CheckCondition(const FHTNCondition& Condition) const;
-	FORCEINLINE bool CheckConditions(const FHTNCondition* Conditions, const int32 ConditionsCount) const
+	inline bool CheckConditions(const FHTNCondition* Conditions, const int32 ConditionsCount) const
 	{
 		for (int32 ConditionIndex = 0; ConditionIndex < ConditionsCount; ++ConditionIndex)
 		{
@@ -249,7 +249,7 @@ struct HTNPLANNER_API FHTNWorldState
 	}
 
 	void ApplyEffect(const FHTNEffect& Effect);
-	FORCEINLINE void ApplyEffects(const FHTNEffect* Effects, const int32 EffectsCount)
+	inline void ApplyEffects(const FHTNEffect* Effects, const int32 EffectsCount)
 	{
 		for (int32 EffectIndex = 0; EffectIndex < EffectsCount; ++EffectIndex)
 		{

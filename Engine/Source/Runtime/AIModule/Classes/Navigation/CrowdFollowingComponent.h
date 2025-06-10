@@ -104,34 +104,34 @@ class UCrowdFollowingComponent : public UPathFollowingComponent, public ICrowdAg
 	AIMODULE_API void SetGroupsToAvoid(int32 GroupFlags, bool bUpdateAgent = true);
 	AIMODULE_API void SetGroupsToIgnore(int32 GroupFlags, bool bUpdateAgent = true);
 
-	FORCEINLINE bool IsCrowdSimulationEnabled() const { return SimulationState == ECrowdSimulationState::Enabled; }
-	FORCEINLINE bool IsCrowdSimulatioSuspended() const { return bSuspendCrowdSimulation; }
-	FORCEINLINE bool IsCrowdAnticipateTurnsEnabled() const { return bEnableAnticipateTurns; }
-	FORCEINLINE bool IsCrowdObstacleAvoidanceEnabled() const { return bEnableObstacleAvoidance; }
-	FORCEINLINE bool IsCrowdSeparationEnabled() const { return bEnableSeparation; }
-	FORCEINLINE bool IsCrowdOptimizeVisibilityEnabled() const { return bEnableOptimizeVisibility; /** don't check suspend here! */ }
-	FORCEINLINE bool IsCrowdOptimizeTopologyEnabled() const { return bEnableOptimizeTopology; }
-	FORCEINLINE bool IsCrowdPathOffsetEnabled() const { return bEnablePathOffset; }
-	FORCEINLINE bool IsCrowdSlowdownAtGoalEnabled() const { return bEnableSlowdownAtGoal; }
-	FORCEINLINE bool IsCrowdAffectFallingVelocityEnabled() const { return bAffectFallingVelocity; }
-	FORCEINLINE bool IsCrowdRotateToVelocityEnabled() const { return bRotateToVelocity; }
+	inline bool IsCrowdSimulationEnabled() const { return SimulationState == ECrowdSimulationState::Enabled; }
+	inline bool IsCrowdSimulatioSuspended() const { return bSuspendCrowdSimulation; }
+	inline bool IsCrowdAnticipateTurnsEnabled() const { return bEnableAnticipateTurns; }
+	inline bool IsCrowdObstacleAvoidanceEnabled() const { return bEnableObstacleAvoidance; }
+	inline bool IsCrowdSeparationEnabled() const { return bEnableSeparation; }
+	inline bool IsCrowdOptimizeVisibilityEnabled() const { return bEnableOptimizeVisibility; /** don't check suspend here! */ }
+	inline bool IsCrowdOptimizeTopologyEnabled() const { return bEnableOptimizeTopology; }
+	inline bool IsCrowdPathOffsetEnabled() const { return bEnablePathOffset; }
+	inline bool IsCrowdSlowdownAtGoalEnabled() const { return bEnableSlowdownAtGoal; }
+	inline bool IsCrowdAffectFallingVelocityEnabled() const { return bAffectFallingVelocity; }
+	inline bool IsCrowdRotateToVelocityEnabled() const { return bRotateToVelocity; }
 
-	FORCEINLINE ECrowdSimulationState GetCrowdSimulationState() const { return SimulationState; }
-	FORCEINLINE bool IsCrowdSimulationActive() const { return IsCrowdSimulationEnabled() && !IsCrowdSimulatioSuspended(); }
+	inline ECrowdSimulationState GetCrowdSimulationState() const { return SimulationState; }
+	inline bool IsCrowdSimulationActive() const { return IsCrowdSimulationEnabled() && !IsCrowdSimulatioSuspended(); }
 	/** checks if bEnableAnticipateTurns is set to true, and if crowd simulation is not suspended */
-	FORCEINLINE bool IsCrowdAnticipateTurnsActive() const { return IsCrowdAnticipateTurnsEnabled() && !IsCrowdSimulatioSuspended(); }
+	inline bool IsCrowdAnticipateTurnsActive() const { return IsCrowdAnticipateTurnsEnabled() && !IsCrowdSimulatioSuspended(); }
 	/** checks if bEnableObstacleAvoidance is set to true, and if crowd simulation is not suspended */
-	FORCEINLINE bool IsCrowdObstacleAvoidanceActive() const { return IsCrowdObstacleAvoidanceEnabled() && !IsCrowdSimulatioSuspended(); }
+	inline bool IsCrowdObstacleAvoidanceActive() const { return IsCrowdObstacleAvoidanceEnabled() && !IsCrowdSimulatioSuspended(); }
 	/** checks if bEnableSeparation is set to true, and if crowd simulation is not suspended */
-	FORCEINLINE bool IsCrowdSeparationActive() const { return IsCrowdSeparationEnabled() && !IsCrowdSimulatioSuspended(); }
+	inline bool IsCrowdSeparationActive() const { return IsCrowdSeparationEnabled() && !IsCrowdSimulatioSuspended(); }
 	/** checks if bEnableOptimizeTopology is set to true, and if crowd simulation is not suspended */
-	FORCEINLINE bool IsCrowdOptimizeTopologyActive() const { return IsCrowdOptimizeTopologyEnabled() && !IsCrowdSimulatioSuspended(); }
+	inline bool IsCrowdOptimizeTopologyActive() const { return IsCrowdOptimizeTopologyEnabled() && !IsCrowdSimulatioSuspended(); }
 
-	FORCEINLINE float GetCrowdSeparationWeight() const { return SeparationWeight; }
-	FORCEINLINE float GetCrowdCollisionQueryRange() const { return CollisionQueryRange; }
-	FORCEINLINE float GetCrowdPathOptimizationRange() const { return PathOptimizationRange; }
-	FORCEINLINE ECrowdAvoidanceQuality::Type GetCrowdAvoidanceQuality() const { return AvoidanceQuality; }
-	FORCEINLINE float GetCrowdAvoidanceRangeMultiplier() const { return AvoidanceRangeMultiplier; }
+	inline float GetCrowdSeparationWeight() const { return SeparationWeight; }
+	inline float GetCrowdCollisionQueryRange() const { return CollisionQueryRange; }
+	inline float GetCrowdPathOptimizationRange() const { return PathOptimizationRange; }
+	inline ECrowdAvoidanceQuality::Type GetCrowdAvoidanceQuality() const { return AvoidanceQuality; }
+	inline float GetCrowdAvoidanceRangeMultiplier() const { return AvoidanceRangeMultiplier; }
 	AIMODULE_API int32 GetAvoidanceGroup() const;
 	AIMODULE_API int32 GetGroupsToAvoid() const;
 	AIMODULE_API int32 GetGroupsToIgnore() const;

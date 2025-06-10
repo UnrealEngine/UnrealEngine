@@ -119,7 +119,7 @@ protected:
 	InitNotifyFlags(&NodeType::TickNode, &NodeType::OnBecomeRelevant, &NodeType::OnCeaseRelevant); \
 	} while (false)
 
-FORCEINLINE uint8 UBTAuxiliaryNode::GetChildIndex() const
+inline uint8 UBTAuxiliaryNode::GetChildIndex() const
 {
 	return ChildIndex;
 }

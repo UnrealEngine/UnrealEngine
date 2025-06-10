@@ -48,7 +48,7 @@ struct FGraphAStarDefaultNode
 	uint8 bIsOpened : 1;
 	uint8 bIsClosed : 1;
 
-	FORCEINLINE FGraphAStarDefaultNode(const FGraphNodeRef& InNodeRef)
+	inline FGraphAStarDefaultNode(const FGraphNodeRef& InNodeRef)
 		: NodeRef(InNodeRef)
 		, ParentRef(TIsPointer<FGraphNodeRef>::Value ? (FGraphNodeRef)0 : (FGraphNodeRef)INDEX_NONE)
 		, TraversalCost(TNumericLimits<FVector::FReal>::Max())
@@ -59,12 +59,12 @@ struct FGraphAStarDefaultNode
 		, bIsClosed(false)
 	{}
 
-	FORCEINLINE void MarkOpened() { bIsOpened = true; }
-	FORCEINLINE void MarkNotOpened() { bIsOpened = false; }
-	FORCEINLINE void MarkClosed() { bIsClosed = true; }
-	FORCEINLINE void MarkNotClosed() { bIsClosed = false; }
-	FORCEINLINE bool IsOpened() const { return bIsOpened; }
-	FORCEINLINE bool IsClosed() const { return bIsClosed; }
+	inline void MarkOpened() { bIsOpened = true; }
+	inline void MarkNotOpened() { bIsOpened = false; }
+	inline void MarkClosed() { bIsClosed = true; }
+	inline void MarkNotClosed() { bIsClosed = false; }
+	inline bool IsOpened() const { return bIsOpened; }
+	inline bool IsClosed() const { return bIsClosed; }
 };
 
 #define DECLARE_OPTIONALLY_IMPLEMENTED_TEMPLATE_CLASS_FUNCTION_IMPL( TemplateClass, TemplateClassParameter, ConditionalReturnType, ConditionalFunctionName, DefaultImpl ) \
@@ -73,7 +73,7 @@ struct CQuery##ConditionalFunctionName	\
 	template<typename TemplateClass> auto Requires(TemplateClassParameter& Obj) -> decltype(Obj.ConditionalFunctionName());	\
 };	\
 template <typename TemplateClass> \
-static FORCEINLINE decltype(auto) ConditionalFunctionName(TemplateClassParameter & Obj) \
+static inline decltype(auto) ConditionalFunctionName(TemplateClassParameter & Obj) \
 { \
 	if constexpr (TModels_V<CQuery##ConditionalFunctionName, TemplateClass>) \
 	{ \
@@ -93,7 +93,7 @@ struct CQuery##ConditionalFunctionName	\
 	template<typename TemplateClass> auto Requires(TemplateClassParameter& Obj, ConditionalParamType1 Param1) -> decltype(Obj.ConditionalFunctionName(Param1));	\
 };	\
 template <typename TemplateClass> \
-static FORCEINLINE decltype(auto) ConditionalFunctionName(TemplateClassParameter & Obj, ConditionalParamType1 Param1) \
+static inline decltype(auto) ConditionalFunctionName(TemplateClassParameter & Obj, ConditionalParamType1 Param1) \
 { \
 	if constexpr (TModels_V<CQuery##ConditionalFunctionName, TemplateClass>) \
 	{ \
@@ -113,7 +113,7 @@ struct CQuery##ConditionalFunctionName	\
 	template<typename TemplateClass> auto Requires(TemplateClassParameter& Obj, ConditionalParamType1 Param1, ConditionalParamType2 Param2) -> decltype(Obj.ConditionalFunctionName(Param1,Param2));	\
 };	\
 template <typename TemplateClass> \
-static FORCEINLINE decltype(auto) ConditionalFunctionName(TemplateClassParameter & Obj, ConditionalParamType1 Param1, ConditionalParamType2 Param2) \
+static inline decltype(auto) ConditionalFunctionName(TemplateClassParameter & Obj, ConditionalParamType1 Param1, ConditionalParamType2 Param2) \
 { \
 	if constexpr (TModels_V<CQuery##ConditionalFunctionName, TemplateClass>) \
 	{ \
@@ -133,7 +133,7 @@ struct CQuery##QueryFunctionName	\
 	template<typename TemplateClass> auto Requires(const TemplateClass& Obj) -> decltype(Obj.ConditionalFunctionName());	\
 };	\
 template <typename TemplateClass> \
-static FORCEINLINE QueryReturnType QueryFunctionName(const TemplateClass& Obj, QueryParam) \
+static inline QueryReturnType QueryFunctionName(const TemplateClass& Obj, QueryParam) \
 { \
 	if constexpr (TModels_V<CQuery##QueryFunctionName, TemplateClass>) \
 	{ \
@@ -205,7 +205,7 @@ struct FGraphAStar
 			: NodePool(InNodePool)
 		{}
 
-		FORCEINLINE bool operator()(const int32 A, const int32 B) const
+		inline bool operator()(const int32 A, const int32 B) const
 		{
 			return NodePool[A].TotalCost < NodePool[B].TotalCost;
 		}
@@ -222,7 +222,7 @@ struct FGraphAStar
 			NodeMap.Reserve(FMath::RoundUpToPowerOfTwo(Policy::NodePoolSize / 4));
 		}
 
-		FORCEINLINE FSearchNode& Add(const FSearchNode& SearchNode)
+		inline FSearchNode& Add(const FSearchNode& SearchNode)
 		{
 			FSearchNode& NewNode = Super::Emplace_GetRef(SearchNode);
 			NewNode.SearchNodeIndex = UE_PTRDIFF_TO_INT32(&NewNode - Super::GetData());
@@ -230,7 +230,7 @@ struct FGraphAStar
 			return NewNode;
 		}
 
-		FORCEINLINE_DEBUGGABLE FSearchNode& FindOrAdd(const FGraphNodeRef NodeRef)
+		inline FSearchNode& FindOrAdd(const FGraphNodeRef NodeRef)
 		{
 			// first find if node already exist in node map
 			const int32 NotInMapIndex = -1;
@@ -248,19 +248,19 @@ struct FGraphAStar
 			return NewNode;
 		}
 
-		FORCEINLINE FSearchNode* Find(const FGraphNodeRef NodeRef)
+		inline FSearchNode* Find(const FGraphNodeRef NodeRef)
 		{
 			const int32* IndexPtr = NodeMap.Find(NodeRef);
 			return IndexPtr ? &(*this)[*IndexPtr] : nullptr;
 		}
 
-		FORCEINLINE void Reset()
+		inline void Reset()
 		{
 			Super::Reset(Policy::NodePoolSize);
 			NodeMap.Reset();
 		}
 
-		FORCEINLINE void ReinitNodes()
+		inline void ReinitNodes()
 		{
 			for (FSearchNode& Node : *this)
 			{
@@ -311,7 +311,7 @@ struct FGraphAStar
 		}
 
 		UE_DEPRECATED(5.4, "PopIndex with a boolean bAllowShrinking has been deprecated - please use the version without parameter")
-		FORCEINLINE int32 PopIndex(bool bAllowShrinking)
+		inline int32 PopIndex(bool bAllowShrinking)
 		{
 			return PopIndex();
 		}
@@ -354,7 +354,7 @@ struct FGraphAStar
 	 */
 	template<typename TQueryFilter>
 	UE_DEPRECATED(5.1, "Please use ProcessSingleNode() taking FVector::FReal& OutBestNodeCost instead!")
-	FORCEINLINE_DEBUGGABLE bool ProcessSingleNode(const FSearchNode& EndNode, const bool bIsBound, const TQueryFilter& Filter, int32& OutBestNodeIndex, float& OutBestNodeCost)
+	inline bool ProcessSingleNode(const FSearchNode& EndNode, const bool bIsBound, const TQueryFilter& Filter, int32& OutBestNodeIndex, float& OutBestNodeCost)
 	{
 		double BestNodeCost;
 
@@ -368,7 +368,7 @@ struct FGraphAStar
 	 * returns true if loop should be continued
 	 */
 	template<typename TQueryFilter>
-	FORCEINLINE_DEBUGGABLE bool ProcessSingleNode(const FSearchNode& EndNode, const bool bIsBound, const TQueryFilter& Filter, int32& OutBestNodeIndex, FVector::FReal& OutBestNodeCost)
+	inline bool ProcessSingleNode(const FSearchNode& EndNode, const bool bIsBound, const TQueryFilter& Filter, int32& OutBestNodeIndex, FVector::FReal& OutBestNodeCost)
 	{
 		// Pop next best node and put it on closed list
 		const int32 ConsideredNodeIndex = OpenList.PopIndex();

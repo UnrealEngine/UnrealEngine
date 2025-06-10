@@ -38,13 +38,13 @@ struct FRecastNeighbour
 	friend FRecastGraphWrapper;
 	friend FRecastGraphAStarFilter;
 
-	FORCEINLINE operator dtPolyRef() const
+	inline operator dtPolyRef() const
 	{
 		return NodeRef;
 	}
 
 protected:
-	FORCEINLINE FRecastNeighbour(dtPolyRef InNodeRef, unsigned char InSide = 0)
+	inline FRecastNeighbour(dtPolyRef InNodeRef, unsigned char InSide = 0)
 		: NodeRef{ InNodeRef }
 		, Side{ InSide }
 	{}
@@ -87,22 +87,22 @@ public:
 	// FGraphAStar: TGraph
 	typedef dtPolyRef FNodeRef;
 
-	FORCEINLINE bool IsValidRef(const dtPolyRef& NodeRef) const
+	inline bool IsValidRef(const dtPolyRef& NodeRef) const
 	{
 		return NodeRef != INVALID_NAVNODEREF;
 	}
 	AIMODULE_API FRecastNeighbour GetNeighbour(const FRecastAStarSearchNode& Node, const int32 NeighbourIndex) const;
 	//////////////////////////////////////////////////////////////////////////
 
-	FORCEINLINE const dtNavMeshQuery& GetRecastQuery() const { return RecastQuery; }
+	inline const dtNavMeshQuery& GetRecastQuery() const { return RecastQuery; }
 
 protected:
 
 	friend FRecastGraphAStarFilter;
 	friend FRecastAStarSearchNode;
 
-	FORCEINLINE const ARecastNavMesh* GetRecastNavMeshActor() const { checkSlow(RecastNavMeshActor);  return RecastNavMeshActor; }
-	FORCEINLINE const dtNavMesh* GetDetourNavMesh() const { checkSlow(DetourNavMesh); return DetourNavMesh; }
+	inline const ARecastNavMesh* GetRecastNavMeshActor() const { checkSlow(RecastNavMeshActor);  return RecastNavMeshActor; }
+	inline const dtNavMesh* GetDetourNavMesh() const { checkSlow(DetourNavMesh); return DetourNavMesh; }
 	AIMODULE_API void BindFilter(FRecastGraphAStarFilter& AStarFilter);
 #endif // WITH_RECAST
 
@@ -124,7 +124,7 @@ struct FRecastAStarSearchNode : public FGraphAStarDefaultNode<FRecastGraphWrappe
 {
 	typedef FGraphAStarDefaultNode<FRecastGraphWrapper> Super;
 
-	FORCEINLINE FRecastAStarSearchNode(const dtPolyRef InNodeRef = INVALID_NAVNODEREF, FVector InPosition = FVector(TNumericLimits<FVector::FReal>::Max(), TNumericLimits<FVector::FReal>::Max(), TNumericLimits<FVector::FReal>::Max()) )
+	inline FRecastAStarSearchNode(const dtPolyRef InNodeRef = INVALID_NAVNODEREF, FVector InPosition = FVector(TNumericLimits<FVector::FReal>::Max(), TNumericLimits<FVector::FReal>::Max(), TNumericLimits<FVector::FReal>::Max()) )
 		: Super(InNodeRef)
 		, Tile{ nullptr }
 		, Poly{ nullptr }
@@ -138,22 +138,22 @@ struct FRecastAStarSearchNode : public FGraphAStarDefaultNode<FRecastGraphWrappe
 	mutable const dtPoly* Poly;
 	mutable FVector::FReal Position[3]; // Position in Recast World coordinate system
 
-	FORCEINLINE operator dtPolyRef() const
+	inline operator dtPolyRef() const
 	{
 		return NodeRef;
 	}
 
-	FORCEINLINE void Initialize(const FRecastGraphWrapper& RecastGraphWrapper) const
+	inline void Initialize(const FRecastGraphWrapper& RecastGraphWrapper) const
 	{
 		RecastGraphWrapper.GetDetourNavMesh()->getTileAndPolyByRefUnsafe(NodeRef, &Tile, &Poly);
 	}
 
-	FORCEINLINE bool HasValidCacheInfo() const
+	inline bool HasValidCacheInfo() const
 	{
 		return Tile != nullptr && Poly != nullptr && Position[0] != TNumericLimits<FVector::FReal>::Max() && Position[1] != TNumericLimits<FVector::FReal>::Max() && Position[2] != TNumericLimits<FVector::FReal>::Max();
 	}
 
-	FORCEINLINE void CacheInfo(const FRecastGraphWrapper& RecastGraphWrapper, const FRecastAStarSearchNode& FromNode) const
+	inline void CacheInfo(const FRecastGraphWrapper& RecastGraphWrapper, const FRecastAStarSearchNode& FromNode) const
 	{
 		checkSlow(FromNode.HasValidCacheInfo());
 		if (!HasValidCacheInfo())
@@ -176,16 +176,16 @@ struct FRecastGraphAStarFilter
 {
 	AIMODULE_API FRecastGraphAStarFilter(FRecastGraphWrapper& InRecastGraphWrapper, const FRecastQueryFilter& InFilter, uint32 InMaxSearchNodes, const FVector::FReal InCostLimit, const UObject* Owner);
 
-	FORCEINLINE bool WantsPartialSolution() const
+	inline bool WantsPartialSolution() const
 	{ 
 		return true; 
 	}
-	FORCEINLINE FVector::FReal GetHeuristicScale() const
+	inline FVector::FReal GetHeuristicScale() const
 	{ 
 		return Filter.getHeuristicScale();
 	}
 
-	FORCEINLINE FVector::FReal GetHeuristicCost(const FRecastAStarSearchNode& StartNode, const FRecastAStarSearchNode& EndNode) const
+	inline FVector::FReal GetHeuristicCost(const FRecastAStarSearchNode& StartNode, const FRecastAStarSearchNode& EndNode) const
 	{
 		check(EndNode.HasValidCacheInfo());
 
@@ -194,7 +194,7 @@ struct FRecastGraphAStarFilter
 		return Cost;
 	}
 
-	FORCEINLINE FVector::FReal GetTraversalCost(const FRecastAStarSearchNode& StartNode, const FRecastAStarSearchNode& EndNode) const
+	inline FVector::FReal GetTraversalCost(const FRecastAStarSearchNode& StartNode, const FRecastAStarSearchNode& EndNode) const
 	{
 		EndNode.CacheInfo(RecastGraphWrapper, StartNode);
 		const FVector::FReal Cost = Filter.getCost(
@@ -206,7 +206,7 @@ struct FRecastGraphAStarFilter
 		return Cost;
 	}
 
-	FORCEINLINE bool IsTraversalAllowed(const dtPolyRef& NodeA, const FRecastNeighbour& NodeB) const
+	inline bool IsTraversalAllowed(const dtPolyRef& NodeA, const FRecastNeighbour& NodeB) const
 	{
 		if (!Filter.isValidLinkSide(NodeB.Side))
 		{
@@ -218,22 +218,22 @@ struct FRecastGraphAStarFilter
 		return Filter.passFilter(NodeB.NodeRef, TileB, PolyB) && RecastGraphWrapper.GetRecastQuery().passLinkFilterByRef(TileB, NodeB.NodeRef);
 	}
 
-	FORCEINLINE bool ShouldIgnoreClosedNodes() const
+	inline bool ShouldIgnoreClosedNodes() const
 	{
 		return Filter.getShouldIgnoreClosedNodes();
 	}
 
-	FORCEINLINE bool ShouldIncludeStartNodeInPath() const
+	inline bool ShouldIncludeStartNodeInPath() const
 	{
 		return true;
 	}
 
-	FORCEINLINE uint32 GetMaxSearchNodes() const
+	inline uint32 GetMaxSearchNodes() const
 	{
 		return MaxSearchNodes;
 	}
 
-	FORCEINLINE FVector::FReal GetCostLimit() const
+	inline FVector::FReal GetCostLimit() const
 	{
 		return CostLimit;
 	}
@@ -242,8 +242,8 @@ protected:
 	friend FRecastAStarSearchNode;
 	friend FRecastGraphWrapper;
 
-	FORCEINLINE const FRecastQueryFilter& GetFilter() const { return Filter; }
-	FORCEINLINE FRecastSpeciaLinkFilter& GetLinkFilter() { return LinkFilter; }
+	inline const FRecastQueryFilter& GetFilter() const { return Filter; }
+	inline FRecastSpeciaLinkFilter& GetLinkFilter() { return LinkFilter; }
 
 private:
 	const FRecastQueryFilter& Filter;

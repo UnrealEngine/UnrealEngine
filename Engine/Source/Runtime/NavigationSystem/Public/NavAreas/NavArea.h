@@ -92,10 +92,10 @@ public:
 	NAVIGATIONSYSTEM_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
 #endif // WITH_EDITOR
 
-	FORCEINLINE uint16 GetAreaFlags() const { return AreaFlags; }
-	FORCEINLINE bool HasFlags(uint16 InFlags) const { return (InFlags & AreaFlags) != 0; }
+	inline uint16 GetAreaFlags() const { return AreaFlags; }
+	inline bool HasFlags(uint16 InFlags) const { return (InFlags & AreaFlags) != 0; }
 
-	FORCEINLINE bool IsSupportingAgent(int32 AgentIndex) const { return SupportedAgents.Contains(AgentIndex); }
+	inline bool IsSupportingAgent(int32 AgentIndex) const { return SupportedAgents.Contains(AgentIndex); }
 
 	/** called before adding to navigation system */
 	virtual void InitializeArea() {};

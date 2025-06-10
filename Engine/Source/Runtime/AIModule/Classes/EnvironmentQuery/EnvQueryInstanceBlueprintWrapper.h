@@ -84,7 +84,7 @@ public:
 	AIMODULE_API void SetInstigator(const UObject* Object);
 
 	/** Used in UMassEQSBlueprintLibrary::GetEnviromentQueryResultAsEntityInfo */
-	FORCEINLINE EEnvQueryRunMode::Type GetRunMode() const { return RunMode; };
+	inline EEnvQueryRunMode::Type GetRunMode() const { return RunMode; };
 
 	FEQSQueryDoneSignature& GetOnQueryFinishedEvent() { return OnQueryFinishedEvent; }
 

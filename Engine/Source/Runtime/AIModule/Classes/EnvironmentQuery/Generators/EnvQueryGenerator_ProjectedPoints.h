@@ -28,7 +28,7 @@ class UEnvQueryGenerator_ProjectedPoints : public UEnvQueryGenerator
 
 		FSortByHeight(const FVector& OriginalPt) : OriginalZ(OriginalPt.Z) {}
 
-		FORCEINLINE bool operator()(const FNavLocation& A, const FNavLocation& B) const
+		inline bool operator()(const FNavLocation& A, const FNavLocation& B) const
 		{
 			return FMath::Abs(A.Location.Z - OriginalZ) < FMath::Abs(B.Location.Z - OriginalZ);
 		}

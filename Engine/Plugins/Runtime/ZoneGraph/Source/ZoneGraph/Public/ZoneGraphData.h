@@ -32,10 +32,10 @@ public:
 #endif // WITH_EDITOR
 	//~ End UObject/AActor Interface
 
-	FORCEINLINE bool IsDrawingEnabled() const { return bEnableDrawing; }
+	inline bool IsDrawingEnabled() const { return bEnableDrawing; }
 	UE_API void UpdateDrawing() const;
 
-	FORCEINLINE bool IsRegistered() const { return bRegistered; }
+	inline bool IsRegistered() const { return bRegistered; }
 	UE_API void OnRegistered(const FZoneGraphDataHandle DataHandle);
 	UE_API void OnUnregistered();
 

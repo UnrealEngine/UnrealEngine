@@ -86,9 +86,9 @@ public:
 	AIMODULE_API void OnMessage(const FAIMessage& Message);
 	AIMODULE_API FString DescribeObservedMessage() const;
 	
-	FORCEINLINE FName GetObservedMessageType() const { return MessageType; }
-	FORCEINLINE FAIRequestID GetObservedMessageID() const { return MessageID; }
-	FORCEINLINE bool IsObservingMessageID() const { return bFilterByID; }
+	inline FName GetObservedMessageType() const { return MessageType; }
+	inline FAIRequestID GetObservedMessageID() const { return MessageID; }
+	inline bool IsObservingMessageID() const { return bFilterByID; }
 
 private:
 
@@ -197,7 +197,7 @@ public:
 	/** @return blackboard used with this component */
 	AIMODULE_API const UBlackboardComponent* GetBlackboardComponent() const;
 
-	FORCEINLINE AAIController* GetAIOwner() const { return AIOwner; }
+	inline AAIController* GetAIOwner() const { return AIOwner; }
 
 protected:
 
@@ -224,12 +224,12 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE UBlackboardComponent* UBrainComponent::GetBlackboardComponent()
+inline UBlackboardComponent* UBrainComponent::GetBlackboardComponent()
 {
 	return BlackboardComp;
 }
 
-FORCEINLINE const UBlackboardComponent* UBrainComponent::GetBlackboardComponent() const
+inline const UBlackboardComponent* UBrainComponent::GetBlackboardComponent() const
 {
 	return BlackboardComp;
 }

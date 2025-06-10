@@ -43,7 +43,7 @@ struct FStateTreeEvent
 	{
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FStateTreeEvent& Event)
+	friend inline uint32 GetTypeHash(const FStateTreeEvent& Event)
 	{
 		uint32 Hash = GetTypeHash(Event.Tag);
 		

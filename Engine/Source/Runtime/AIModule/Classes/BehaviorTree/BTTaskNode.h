@@ -141,7 +141,7 @@ protected:
 	InitNotifyFlags(&NodeType::TickTask, &NodeType::OnTaskFinished); \
 	} while (false)
 
-FORCEINLINE bool UBTTaskNode::ShouldIgnoreRestartSelf() const
+inline bool UBTTaskNode::ShouldIgnoreRestartSelf() const
 {
 	return bIgnoreRestartSelf;
 }

@@ -166,22 +166,22 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE uint16 UBlackboardKeyType::GetValueSize() const
+inline uint16 UBlackboardKeyType::GetValueSize() const
 {
 	return ValueSize;
 }
 
-FORCEINLINE EBlackboardKeyOperation::Type UBlackboardKeyType::GetTestOperation() const
+inline EBlackboardKeyOperation::Type UBlackboardKeyType::GetTestOperation() const
 {
 	return SupportedOp; 
 }
 
-FORCEINLINE bool UBlackboardKeyType::HasInstance() const
+inline bool UBlackboardKeyType::HasInstance() const
 {
 	return bCreateKeyInstance;
 }
 
-FORCEINLINE bool UBlackboardKeyType::IsInstanced() const
+inline bool UBlackboardKeyType::IsInstanced() const
 {
 	return bIsInstanced;
 }

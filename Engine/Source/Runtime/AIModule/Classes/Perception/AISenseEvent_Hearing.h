@@ -22,7 +22,7 @@ public:
 	AIMODULE_API UAISenseEvent_Hearing(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	AIMODULE_API virtual FAISenseID GetSenseID() const override;
 	
-	FORCEINLINE FAINoiseEvent GetNoiseEvent()
+	inline FAINoiseEvent GetNoiseEvent()
 	{
 		Event.Compile();
 		return Event;

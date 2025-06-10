@@ -58,18 +58,18 @@ struct FNavAgentSelector
 
 	ENGINE_API explicit FNavAgentSelector(const uint32 InBits = AllAgentsMask);
 
-	FORCEINLINE bool Contains(int32 AgentIndex) const
+	inline bool Contains(int32 AgentIndex) const
 	{
 		return (AgentIndex >= 0 && AgentIndex < 16) ? !!(PackedBits & (1 << AgentIndex)) : false;
 	}
 
-	FORCEINLINE bool ContainsAnyAgent() const
+	inline bool ContainsAnyAgent() const
 	{
 		return PackedBits & AllAgentsMask;
 	}
 
 
-	FORCEINLINE void Set(int32 AgentIndex)
+	inline void Set(int32 AgentIndex)
 	{
 		if (AgentIndex >= 0 && AgentIndex < 16)
 		{
@@ -77,17 +77,17 @@ struct FNavAgentSelector
 		}
 	}
 
-	FORCEINLINE bool IsInitialized() const
+	inline bool IsInitialized() const
 	{
 		return (PackedBits & InitializedBit) != 0;
 	}
 
-	FORCEINLINE void MarkInitialized()
+	inline void MarkInitialized()
 	{
 		PackedBits |= InitializedBit;
 	}
 
-	FORCEINLINE void Empty()
+	inline void Empty()
 	{
 		PackedBits = 0;
 	}

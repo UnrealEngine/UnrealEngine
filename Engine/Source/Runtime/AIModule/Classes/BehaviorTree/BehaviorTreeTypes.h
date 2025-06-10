@@ -260,7 +260,7 @@ struct FBehaviorTreeDebuggerInstance
 	/** runtime descriptions for each execution index */
 	TArray<FString> RuntimeDesc;
 
-	FORCEINLINE bool IsValid() const { return ActivePath.Num() != 0; }
+	inline bool IsValid() const { return ActivePath.Num() != 0; }
 };
 
 /** debugger data about current execution step */
@@ -361,9 +361,9 @@ struct FBehaviorTreeInstance
 	void DecMemoryStats() const;
 	uint32 GetAllocatedSize() const;
 #else
-	FORCEINLINE uint32 GetAllocatedSize() const { return 0; }
-	FORCEINLINE void IncMemoryStats() const {}
-	FORCEINLINE void DecMemoryStats() const {}
+	inline uint32 GetAllocatedSize() const { return 0; }
+	inline void IncMemoryStats() const {}
+	inline void DecMemoryStats() const {}
 #endif // STATS
 
 	/** initialize memory and create node instances */
@@ -462,11 +462,11 @@ struct FBTNodeIndex
 	bool TakesPriorityOver(const FBTNodeIndex& Other) const;
 	bool IsSet() const { return InstanceIndex < InvalidIndex; }
 
-	FORCEINLINE bool operator==(const FBTNodeIndex& Other) const { return Other.ExecutionIndex == ExecutionIndex && Other.InstanceIndex == InstanceIndex; }
-	FORCEINLINE bool operator!=(const FBTNodeIndex& Other) const { return !operator==(Other); }
-	FORCEINLINE friend uint32 GetTypeHash(const FBTNodeIndex& Other) { return Other.ExecutionIndex ^ Other.InstanceIndex; }
+	inline bool operator==(const FBTNodeIndex& Other) const { return Other.ExecutionIndex == ExecutionIndex && Other.InstanceIndex == InstanceIndex; }
+	inline bool operator!=(const FBTNodeIndex& Other) const { return !operator==(Other); }
+	inline friend uint32 GetTypeHash(const FBTNodeIndex& Other) { return Other.ExecutionIndex ^ Other.InstanceIndex; }
 
-	FORCEINLINE FString Describe() const { return FString::Printf(TEXT("[%d:%d]"), InstanceIndex, ExecutionIndex); }
+	inline FString Describe() const { return FString::Printf(TEXT("[%d:%d]"), InstanceIndex, ExecutionIndex); }
 };
 
 struct FBTNodeIndexRange
@@ -658,7 +658,7 @@ public:
 		
 	void AllowNoneAsValue(bool bAllow) { bNoneIsAllowedValue = bAllow; }
 
-	FORCEINLINE FBlackboard::FKey GetSelectedKeyID() const { return FBlackboard::FKey(IntCastChecked<uint16>(SelectedKeyID)); }
+	inline FBlackboard::FKey GetSelectedKeyID() const { return FBlackboard::FKey(IntCastChecked<uint16>(SelectedKeyID)); }
 
 	/** helper functions for setting basic filters */
 	AIMODULE_API void AddObjectFilter(UObject* Owner, FName PropertyName, TSubclassOf<UObject> AllowedClass);
@@ -680,10 +680,10 @@ public:
 		AddStructFilter(Owner, PropertyName, TBaseStructure<T>::Get());
 	}
 
-	FORCEINLINE bool IsNone() const { return bNoneIsAllowedValue && GetSelectedKeyID() == FBlackboard::InvalidKey; }
-	FORCEINLINE bool IsSet() const { return GetSelectedKeyID() != FBlackboard::InvalidKey; }
-	FORCEINLINE bool NeedsResolving() const { return GetSelectedKeyID() == FBlackboard::InvalidKey && SelectedKeyName.IsNone() == false; }
-	FORCEINLINE void InvalidateResolvedKey() { SelectedKeyID = FBlackboard::InvalidKey; }
+	inline bool IsNone() const { return bNoneIsAllowedValue && GetSelectedKeyID() == FBlackboard::InvalidKey; }
+	inline bool IsSet() const { return GetSelectedKeyID() != FBlackboard::InvalidKey; }
+	inline bool NeedsResolving() const { return GetSelectedKeyID() == FBlackboard::InvalidKey && SelectedKeyName.IsNone() == false; }
+	inline void InvalidateResolvedKey() { SelectedKeyID = FBlackboard::InvalidKey; }
 
 #if WITH_EDITOR
 	void PreSave(const UObject* Outer, const UBlackboardData& Blackboard, FName PropertyName);

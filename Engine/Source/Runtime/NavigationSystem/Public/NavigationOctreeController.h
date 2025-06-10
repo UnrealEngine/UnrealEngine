@@ -113,26 +113,26 @@ private:
 //----------------------------------------------------------------------//
 
 // deprecated
-FORCEINLINE uint32 FNavigationOctreeController::HashObject(const UObject& Object)
+inline uint32 FNavigationOctreeController::HashObject(const UObject& Object)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return FNavigationOctree::HashObject(Object);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-FORCEINLINE_DEBUGGABLE const FOctreeElementId2* FNavigationOctreeController::GetNavOctreeIdForElement(const FNavigationElementHandle Element) const
+inline const FOctreeElementId2* FNavigationOctreeController::GetNavOctreeIdForElement(const FNavigationElementHandle Element) const
 { 
 	return NavOctree.IsValid()
 		? NavOctree->ElementToOctreeId.Find(Element)
 		: nullptr;
 }
 
-FORCEINLINE_DEBUGGABLE bool FNavigationOctreeController::HasElementNavOctreeId(const FNavigationElementHandle Element) const
+inline bool FNavigationOctreeController::HasElementNavOctreeId(const FNavigationElementHandle Element) const
 {
 	return NavOctree.IsValid() && (NavOctree->ElementToOctreeId.Find(Element) != nullptr);
 }
 
-FORCEINLINE_DEBUGGABLE void FNavigationOctreeController::RemoveNode(const FOctreeElementId2 ElementId, const FNavigationElementHandle ElementHandle)
+inline void FNavigationOctreeController::RemoveNode(const FOctreeElementId2 ElementId, const FNavigationElementHandle ElementHandle)
 { 
 	if (NavOctree.IsValid())
 	{
@@ -141,32 +141,32 @@ FORCEINLINE_DEBUGGABLE void FNavigationOctreeController::RemoveNode(const FOctre
 	}
 }
 
-FORCEINLINE const FNavigationOctree* FNavigationOctreeController::GetOctree() const
+inline const FNavigationOctree* FNavigationOctreeController::GetOctree() const
 { 
 	return NavOctree.Get(); 
 }
 
-FORCEINLINE FNavigationOctree* FNavigationOctreeController::GetMutableOctree()
+inline FNavigationOctree* FNavigationOctreeController::GetMutableOctree()
 { 
 	return NavOctree.Get(); 
 }
 
-FORCEINLINE bool FNavigationOctreeController::IsNavigationOctreeLocked() const
+inline bool FNavigationOctreeController::IsNavigationOctreeLocked() const
 { 
 	return bNavOctreeLock; 
 }
 
-FORCEINLINE void FNavigationOctreeController::SetNavigationOctreeLock(bool bLock) 
+inline void FNavigationOctreeController::SetNavigationOctreeLock(bool bLock) 
 { 
 	bNavOctreeLock = bLock; 
 }
 
-FORCEINLINE bool FNavigationOctreeController::IsValidElement(const FOctreeElementId2* ElementId) const
+inline bool FNavigationOctreeController::IsValidElement(const FOctreeElementId2* ElementId) const
 {
 	return ElementId && IsValidElement(*ElementId);
 }
 
-FORCEINLINE bool FNavigationOctreeController::IsValidElement(const FOctreeElementId2& ElementId) const
+inline bool FNavigationOctreeController::IsValidElement(const FOctreeElementId2& ElementId) const
 {
 	return IsValid() && NavOctree->IsValidElementId(ElementId);
 }

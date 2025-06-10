@@ -39,7 +39,7 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE FName UBTTask_WaitBlackboardTime::GetSelectedBlackboardKey() const
+inline FName UBTTask_WaitBlackboardTime::GetSelectedBlackboardKey() const
 {
 	return BlackboardKey.SelectedKeyName;
 }

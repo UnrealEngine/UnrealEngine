@@ -139,7 +139,7 @@ struct FActorPerceptionInfo
 	*
 	* @return Location of the last sensed stimuli or FAISystem::InvalidLocation if given sense has never registered related Target actor or if last stimuli has expired.
 	*/
-	FORCEINLINE FVector GetStimulusLocation(const FAISenseID Sense) const
+	inline FVector GetStimulusLocation(const FAISenseID Sense) const
 	{
 		return LastSensedStimuli.IsValidIndex(Sense) && (LastSensedStimuli[Sense].IsValid() && (LastSensedStimuli[Sense].IsExpired() == false)) ? LastSensedStimuli[Sense].StimulusLocation : FAISystem::InvalidLocation;
 	}
@@ -149,7 +149,7 @@ struct FActorPerceptionInfo
 	*
 	* @return Location of the receiver for the last sensed stimuli or FAISystem::InvalidLocation if given sense has never registered related Target actor or last stimuli has expired.
 	*/
-	FORCEINLINE FVector GetReceiverLocation(const FAISenseID Sense) const
+	inline FVector GetReceiverLocation(const FAISenseID Sense) const
 	{
 		return LastSensedStimuli.IsValidIndex(Sense) && (LastSensedStimuli[Sense].IsValid() && (LastSensedStimuli[Sense].IsExpired() == false)) ? LastSensedStimuli[Sense].ReceiverLocation : FAISystem::InvalidLocation;
 	}
@@ -159,7 +159,7 @@ struct FActorPerceptionInfo
 	*
 	* @return True if a target has been registered (even if not currently sensed) for the given sense and the stimuli is not expired.
 	*/
-	FORCEINLINE bool HasKnownStimulusOfSense(const FAISenseID Sense) const
+	inline bool HasKnownStimulusOfSense(const FAISenseID Sense) const
 	{
 		return LastSensedStimuli.IsValidIndex(Sense) && (LastSensedStimuli[Sense].IsValid() && (LastSensedStimuli[Sense].IsExpired() == false));
 	}
@@ -169,7 +169,7 @@ struct FActorPerceptionInfo
 	*
 	* @return True if a target is still sensed for the given sense and the stimuli is not expired.
 	*/
-	FORCEINLINE bool IsSenseActive(const FAISenseID Sense) const
+	inline bool IsSenseActive(const FAISenseID Sense) const
 	{
 		return LastSensedStimuli.IsValidIndex(Sense) && LastSensedStimuli[Sense].IsActive();
 	}
@@ -275,15 +275,15 @@ public:
 	AIMODULE_API const AActor* GetBodyActor() const;
 	AIMODULE_API AActor* GetMutableBodyActor();
 
-	FORCEINLINE FPerceptionChannelAllowList GetPerceptionFilter() const { return PerceptionFilter; }
+	inline FPerceptionChannelAllowList GetPerceptionFilter() const { return PerceptionFilter; }
 
 	AIMODULE_API FGenericTeamId GetTeamIdentifier() const;
-	FORCEINLINE FPerceptionListenerID GetListenerId() const { return PerceptionListenerId; }
+	inline FPerceptionListenerID GetListenerId() const { return PerceptionListenerId; }
 
 	AIMODULE_API FVector GetActorLocation(const AActor& Actor) const;
-	FORCEINLINE const FActorPerceptionInfo* GetActorInfo(const AActor& Actor) const { return PerceptualData.Find(&Actor); }
-	FORCEINLINE FActorPerceptionContainer::TIterator GetPerceptualDataIterator() { return FActorPerceptionContainer::TIterator(PerceptualData); }
-	FORCEINLINE FActorPerceptionContainer::TConstIterator GetPerceptualDataConstIterator() const { return FActorPerceptionContainer::TConstIterator(PerceptualData); }
+	inline const FActorPerceptionInfo* GetActorInfo(const AActor& Actor) const { return PerceptualData.Find(&Actor); }
+	inline FActorPerceptionContainer::TIterator GetPerceptualDataIterator() { return FActorPerceptionContainer::TIterator(PerceptualData); }
+	inline FActorPerceptionContainer::TConstIterator GetPerceptualDataConstIterator() const { return FActorPerceptionContainer::TConstIterator(PerceptualData); }
 
 	AIMODULE_API virtual void GetHostileActors(TArray<AActor*>& OutActors) const;
 	
@@ -298,8 +298,8 @@ public:
 	AIMODULE_API const FActorPerceptionInfo* GetFreshestTrace(const FAISenseID Sense) const;
 	
 	AIMODULE_API void SetDominantSense(TSubclassOf<UAISense> InDominantSense);
-	FORCEINLINE FAISenseID GetDominantSenseID() const { return DominantSenseID; }
-	FORCEINLINE TSubclassOf<UAISense> GetDominantSense() const { return DominantSense; }
+	inline FAISenseID GetDominantSenseID() const { return DominantSenseID; }
+	inline TSubclassOf<UAISense> GetDominantSense() const { return DominantSense; }
 	AIMODULE_API UAISenseConfig* GetSenseConfig(const FAISenseID& SenseID);
 	AIMODULE_API const UAISenseConfig* GetSenseConfig(const FAISenseID& SenseID) const;
 

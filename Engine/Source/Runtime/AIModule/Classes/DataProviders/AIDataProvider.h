@@ -59,7 +59,7 @@ public:
 	/** bind data in provider and cache property for faster access */
 	AIMODULE_API void BindData(const UObject* Owner, int32 RequestId) const;
 
-	FORCEINLINE bool IsDynamic() const { return DataBinding != nullptr; }
+	inline bool IsDynamic() const { return DataBinding != nullptr; }
 
 	FAIDataProviderValue() :
 		CachedProperty(nullptr),

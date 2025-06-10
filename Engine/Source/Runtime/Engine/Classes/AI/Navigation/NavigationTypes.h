@@ -46,12 +46,12 @@ namespace FNavigationSystem
 
 	inline constexpr FVector InvalidLocation = FVector(TNumericLimits<FVector::FReal>::Max(), UE::Math::TVectorConstInit{});
 
-	FORCEINLINE bool IsValidLocation(const FVector& TestLocation)
+	inline bool IsValidLocation(const FVector& TestLocation)
 	{
 		return TestLocation != InvalidLocation;
 	}
 
-	FORCEINLINE bool BoxesAreSame(const FBox& A, const FBox& B)
+	inline bool BoxesAreSame(const FBox& A, const FBox& B)
 	{
 		return FVector::PointsAreSame(A.Min, B.Min) && FVector::PointsAreSame(A.Max, B.Max);
 	}
@@ -236,15 +236,15 @@ struct FNavigationPortalEdge
 		: Left(InLeft), Right(InRight), ToRef(InToRef)
 	{}
 
-	FORCEINLINE FVector GetPoint(const int32 Index) const
+	inline FVector GetPoint(const int32 Index) const
 	{
 		check(Index >= 0 && Index < 2);
 		return ((FVector*)&Left)[Index];
 	}
 
-	FORCEINLINE FVector::FReal GetLength() const { return FVector::Dist(Left, Right); }
+	inline FVector::FReal GetLength() const { return FVector::Dist(Left, Right); }
 
-	FORCEINLINE FVector GetMiddlePoint() const { return Left + (Right - Left) / 2; }
+	inline FVector GetMiddlePoint() const { return Left + (Right - Left) / 2; }
 };
 
 /** Describes a point in navigation data */
@@ -261,9 +261,9 @@ struct FNavLocation
 		: Location(InLocation), NodeRef(InNodeRef) {}
 
 	/** checks if location has associated navigation node ref */
-	FORCEINLINE bool HasNodeRef() const { return NodeRef != INVALID_NAVNODEREF; }
+	inline bool HasNodeRef() const { return NodeRef != INVALID_NAVNODEREF; }
 
-	FORCEINLINE operator FVector() const { return Location; }
+	inline operator FVector() const { return Location; }
 
 	bool operator==(const FNavLocation& Other) const
 	{
@@ -482,12 +482,12 @@ struct FNavAgentProperties : public FMovementProperties
 
 	ENGINE_API void UpdateWithCollisionComponent(class UShapeComponent* CollisionComponent);
 
-	FORCEINLINE bool IsValid() const { return AgentRadius >= 0.f && AgentHeight >= 0.f; }
-	FORCEINLINE bool HasStepHeightOverride() const { return AgentStepHeight >= 0.0f; }
+	inline bool IsValid() const { return AgentRadius >= 0.f && AgentHeight >= 0.f; }
+	inline bool HasStepHeightOverride() const { return AgentStepHeight >= 0.0f; }
 
 	ENGINE_API bool IsNavDataMatching(const FNavAgentProperties& Other) const;
 
-	FORCEINLINE bool IsEquivalent(const FNavAgentProperties& Other, float Precision = 5.f) const
+	inline bool IsEquivalent(const FNavAgentProperties& Other, float Precision = 5.f) const
 	{
 		return FGenericPlatformMath::Abs(AgentRadius - Other.AgentRadius) < Precision
 			&& FGenericPlatformMath::Abs(AgentHeight - Other.AgentHeight) < Precision
@@ -679,14 +679,14 @@ namespace NavMeshMemory
 				}
 			}
 
-			FORCEINLINE_DEBUGGABLE void ResizeAllocation(int32 PreviousNumElements, int32 NumElements, int32 NumBytesPerElement, uint32 AlignmentOfElement)
+			inline void ResizeAllocation(int32 PreviousNumElements, int32 NumElements, int32 NumBytesPerElement, uint32 AlignmentOfElement)
 			{
 				// Maintain existing behavior, call the default aligned version of this function.
 				// We currently rely on this as we are often storing actual structs into uint8's here.
 				ResizeAllocation(PreviousNumElements, NumElements, NumBytesPerElement);
 			}
 
-			FORCEINLINE_DEBUGGABLE void ResizeAllocation(SizeType PreviousNumElements, SizeType NumElements, SIZE_T NumBytesPerElement)
+			inline void ResizeAllocation(SizeType PreviousNumElements, SizeType NumElements, SIZE_T NumBytesPerElement)
 			{
 				const int64 NewSize = NumElements * NumBytesPerElement;
 				INC_DWORD_STAT_BY(STAT_NavigationMemory, NewSize - AllocatedSize);
@@ -746,5 +746,5 @@ struct FNavHeightfieldSamples
 	ENGINE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
 
 	ENGINE_API void Empty();
-	FORCEINLINE bool IsEmpty() const { return Heights.IsEmpty() && Holes.IsEmpty();  }
+	inline bool IsEmpty() const { return Heights.IsEmpty() && Holes.IsEmpty();  }
 };

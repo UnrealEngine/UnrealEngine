@@ -77,7 +77,7 @@ public:
 	void SetMaxSearchNodes(const uint32 MaxNodes) { MaxSearchNodes = MaxNodes; }
 
 	/** get node limit for A* loop */
-	FORCEINLINE uint32 GetMaxSearchNodes() const { return MaxSearchNodes; }
+	inline uint32 GetMaxSearchNodes() const { return MaxSearchNodes; }
 
 	/** get heuristic scaling factor */
 	float GetHeuristicScale() const { return QueryFilterImpl->GetHeuristicScale(); }
@@ -98,18 +98,18 @@ public:
 		QueryFilterImpl = MakeShareable(new FilterType());
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetFilterImplementation(const INavigationQueryFilterInterface* InQueryFilterImpl)
+	inline void SetFilterImplementation(const INavigationQueryFilterInterface* InQueryFilterImpl)
 	{
 		QueryFilterImpl = MakeShareable(InQueryFilterImpl->CreateCopy());
 	}
 
-	FORCEINLINE const INavigationQueryFilterInterface* GetImplementation() const { return QueryFilterImpl.Get(); }
-	FORCEINLINE INavigationQueryFilterInterface* GetImplementation() { return QueryFilterImpl.Get(); }
+	inline const INavigationQueryFilterInterface* GetImplementation() const { return QueryFilterImpl.Get(); }
+	inline INavigationQueryFilterInterface* GetImplementation() { return QueryFilterImpl.Get(); }
 	void Reset() { GetImplementation()->Reset(); }
 
 	ENGINE_API FSharedNavQueryFilter GetCopy() const;
 
-	FORCEINLINE bool operator==(const FNavigationQueryFilter& Other) const
+	inline bool operator==(const FNavigationQueryFilter& Other) const
 	{
 		const INavigationQueryFilterInterface* Impl0 = GetImplementation();
 		const INavigationQueryFilterInterface* Impl1 = Other.GetImplementation();

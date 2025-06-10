@@ -35,12 +35,12 @@ public:
 	FAITeamStimulusEvent() : Broadcaster(nullptr), Enemy(nullptr) {}
 	AIMODULE_API FAITeamStimulusEvent(AActor* InBroadcaster, AActor* InEnemy, const FVector& InLastKnowLocation, float EventRange, float PassedInfoAge = 0.f, float InStrength = 1.f);
 
-	FORCEINLINE void CacheBroadcastLocation()
+	inline void CacheBroadcastLocation()
 	{
 		BroadcastLocation = Broadcaster ? Broadcaster->GetActorLocation() : FAISystem::InvalidLocation;
 	}
 
-	FORCEINLINE const FVector& GetBroadcastLocation() const 
+	inline const FVector& GetBroadcastLocation() const 
 	{
 		return BroadcastLocation;
 	}

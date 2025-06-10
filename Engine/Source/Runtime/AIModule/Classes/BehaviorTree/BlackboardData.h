@@ -67,7 +67,7 @@ private:
 
 public:
 
-	FORCEINLINE bool HasSynchronizedKeys() const { return bHasSynchronizedKeys; }
+	inline bool HasSynchronizedKeys() const { return bHasSynchronizedKeys; }
 
 	/** @return true if the key is instance synced */
 	AIMODULE_API bool IsKeyInstanceSynced(FBlackboard::FKey KeyID) const;
@@ -84,7 +84,7 @@ public:
 	/** @return number of defined keys, including parent chain */
 	AIMODULE_API int32 GetNumKeys() const;
 
-	FORCEINLINE FBlackboard::FKey GetFirstKeyID() const { return FirstKeyID; }
+	inline FBlackboard::FKey GetFirstKeyID() const { return FirstKeyID; }
 
 	bool IsValidKey(FBlackboard::FKey KeyID) const { return KeyID != FBlackboard::InvalidKey && (int32)KeyID < GetNumKeys(); }
 

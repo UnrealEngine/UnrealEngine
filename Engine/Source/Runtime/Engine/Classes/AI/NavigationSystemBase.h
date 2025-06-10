@@ -112,13 +112,13 @@ namespace FNavigationSystem
 	ENGINE_API bool IsEditorRunMode(const FNavigationSystemRunMode Mode);
 	
 	template<typename TNavSys>
-	FORCEINLINE TNavSys* GetCurrent(UWorld* World)
+	inline TNavSys* GetCurrent(UWorld* World)
 	{
 		return World ? Cast<TNavSys>(World->GetNavigationSystem()) : (TNavSys*)nullptr;
 	}
 
 	template<typename TNavSys>
-	FORCEINLINE const TNavSys* GetCurrent(const UWorld* World)
+	inline const TNavSys* GetCurrent(const UWorld* World)
 	{
 		return World ? Cast<TNavSys>(World->GetNavigationSystem()) : (const TNavSys*)nullptr;
 	}

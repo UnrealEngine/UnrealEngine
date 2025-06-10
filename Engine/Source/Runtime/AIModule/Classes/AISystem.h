@@ -153,41 +153,41 @@ public:
 	// UAISystemBase end
 
 	/** Behavior tree manager getter */
-	FORCEINLINE UBehaviorTreeManager* GetBehaviorTreeManager() { return BehaviorTreeManager; }
+	inline UBehaviorTreeManager* GetBehaviorTreeManager() { return BehaviorTreeManager; }
 	/** Behavior tree manager const getter */
-	FORCEINLINE const UBehaviorTreeManager* GetBehaviorTreeManager() const { return BehaviorTreeManager; }
+	inline const UBehaviorTreeManager* GetBehaviorTreeManager() const { return BehaviorTreeManager; }
 
 	/** Environment Query manager getter */
-	FORCEINLINE UEnvQueryManager* GetEnvironmentQueryManager() { return EnvironmentQueryManager; }
+	inline UEnvQueryManager* GetEnvironmentQueryManager() { return EnvironmentQueryManager; }
 	/** Environment Query manager const getter */
-	FORCEINLINE const UEnvQueryManager* GetEnvironmentQueryManager() const { return EnvironmentQueryManager; }
+	inline const UEnvQueryManager* GetEnvironmentQueryManager() const { return EnvironmentQueryManager; }
 
-	FORCEINLINE UAIPerceptionSystem* GetPerceptionSystem() { return PerceptionSystem; }
-	FORCEINLINE const UAIPerceptionSystem* GetPerceptionSystem() const { return PerceptionSystem; }
+	inline UAIPerceptionSystem* GetPerceptionSystem() { return PerceptionSystem; }
+	inline const UAIPerceptionSystem* GetPerceptionSystem() const { return PerceptionSystem; }
 
-	FORCEINLINE UAIHotSpotManager* GetHotSpotManager() { return HotSpotManager; }
-	FORCEINLINE const UAIHotSpotManager* GetHotSpotManager() const { return HotSpotManager; }
+	inline UAIHotSpotManager* GetHotSpotManager() { return HotSpotManager; }
+	inline const UAIHotSpotManager* GetHotSpotManager() const { return HotSpotManager; }
 
-	FORCEINLINE UNavLocalGridManager* GetNavLocalGridManager() { return NavLocalGrids; }
-	FORCEINLINE const UNavLocalGridManager* GetNavLocalGridManager() const { return NavLocalGrids; }
+	inline UNavLocalGridManager* GetNavLocalGridManager() { return NavLocalGrids; }
+	inline const UNavLocalGridManager* GetNavLocalGridManager() const { return NavLocalGrids; }
 
-	FORCEINLINE static UAISystem* GetCurrentSafe(UWorld* World) 
+	inline static UAISystem* GetCurrentSafe(UWorld* World) 
 	{ 
 		return World != nullptr ? Cast<UAISystem>(World->GetAISystem()) : NULL;
 	}
 
-	FORCEINLINE static UAISystem* GetCurrent(UWorld& World)
+	inline static UAISystem* GetCurrent(UWorld& World)
 	{
 		return Cast<UAISystem>(World.GetAISystem());
 	}
 
-	FORCEINLINE UWorld* GetOuterWorld() const { return Cast<UWorld>(GetOuter()); }
+	inline UWorld* GetOuterWorld() const { return Cast<UWorld>(GetOuter()); }
 
 	virtual UWorld* GetWorld() const override { return GetOuterWorld(); }
 	
-	FORCEINLINE void AddReferenceFromProxyObject(UAIAsyncTaskBlueprintProxy* BlueprintProxy) { AllProxyObjects.AddUnique(BlueprintProxy); }
+	inline void AddReferenceFromProxyObject(UAIAsyncTaskBlueprintProxy* BlueprintProxy) { AllProxyObjects.AddUnique(BlueprintProxy); }
 
-	FORCEINLINE void RemoveReferenceToProxyObject(UAIAsyncTaskBlueprintProxy* BlueprintProxy) { AllProxyObjects.RemoveSwap(BlueprintProxy); }
+	inline void RemoveReferenceToProxyObject(UAIAsyncTaskBlueprintProxy* BlueprintProxy) { AllProxyObjects.RemoveSwap(BlueprintProxy); }
 
 	//----------------------------------------------------------------------//
 	// cheats
@@ -210,13 +210,13 @@ public:
 	public:
 		FBlackboardDataToComponentsIterator(FBlackboardDataToComponentsMap& BlackboardDataToComponentsMap, class UBlackboardData* BlackboardAsset);
 
-		FORCEINLINE FBlackboardDataToComponentsIterator& operator++()
+		inline FBlackboardDataToComponentsIterator& operator++()
 		{
 			++GetCurrentIteratorRef();
 			TryMoveIteratorToParentBlackboard();
 			return *this;
 		}
-		FORCEINLINE FBlackboardDataToComponentsIterator operator++(int)
+		inline FBlackboardDataToComponentsIterator operator++(int)
 		{
 			FBlackboardDataToComponentsIterator Tmp(*this);
 			++GetCurrentIteratorRef();
@@ -224,15 +224,15 @@ public:
 			return Tmp;
 		}
 
-		FORCEINLINE explicit operator bool() const { return CurrentIteratorIndex < Iterators.Num() && (bool)GetCurrentIteratorRef(); }
-		FORCEINLINE bool operator !() const { return !(bool)*this; }
+		inline explicit operator bool() const { return CurrentIteratorIndex < Iterators.Num() && (bool)GetCurrentIteratorRef(); }
+		inline bool operator !() const { return !(bool)*this; }
 
-		FORCEINLINE UBlackboardData* Key() const { return GetCurrentIteratorRef().Key().Get(); }
-		FORCEINLINE UBlackboardComponent* Value() const { return GetCurrentIteratorRef().Value().Get(); }
+		inline UBlackboardData* Key() const { return GetCurrentIteratorRef().Key().Get(); }
+		inline UBlackboardComponent* Value() const { return GetCurrentIteratorRef().Value().Get(); }
 
 	private:
-		FORCEINLINE const FBlackboardDataToComponentsMap::TConstKeyIterator& GetCurrentIteratorRef() const { return Iterators[CurrentIteratorIndex]; }
-		FORCEINLINE FBlackboardDataToComponentsMap::TConstKeyIterator& GetCurrentIteratorRef() { return Iterators[CurrentIteratorIndex]; }
+		inline const FBlackboardDataToComponentsMap::TConstKeyIterator& GetCurrentIteratorRef() const { return Iterators[CurrentIteratorIndex]; }
+		inline FBlackboardDataToComponentsMap::TConstKeyIterator& GetCurrentIteratorRef() { return Iterators[CurrentIteratorIndex]; }
 
 		void TryMoveIteratorToParentBlackboard()
 		{

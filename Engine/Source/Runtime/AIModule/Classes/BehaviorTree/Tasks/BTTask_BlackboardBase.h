@@ -34,7 +34,7 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
-FORCEINLINE FName UBTTask_BlackboardBase::GetSelectedBlackboardKey() const
+inline FName UBTTask_BlackboardBase::GetSelectedBlackboardKey() const
 {
 	return BlackboardKey.SelectedKeyName;
 }

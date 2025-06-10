@@ -52,30 +52,30 @@ struct FPerceptionChannelAllowList
 		return (AcceptedChannelsMask == 0);
 	}
 
-	FORCEINLINE FPerceptionChannelAllowList& FilterOutChannel(FAISenseID Channel)
+	inline FPerceptionChannelAllowList& FilterOutChannel(FAISenseID Channel)
 	{
 		AcceptedChannelsMask &= ~(1 << Channel);
 		return *this;
 	}
 
-	FORCEINLINE_DEBUGGABLE FPerceptionChannelAllowList& AcceptChannel(FAISenseID Channel)
+	inline FPerceptionChannelAllowList& AcceptChannel(FAISenseID Channel)
 	{
 		AcceptedChannelsMask |= (1 << Channel);
 		return *this;
 	}
 
-	FORCEINLINE bool ShouldRespondToChannel(FAISenseID Channel) const
+	inline bool ShouldRespondToChannel(FAISenseID Channel) const
 	{
 		return (AcceptedChannelsMask & (1 << Channel)) != 0;
 	}
 
-	FORCEINLINE FPerceptionChannelAllowList& MergeFilterIn(const FPerceptionChannelAllowList& OtherFilter)
+	inline FPerceptionChannelAllowList& MergeFilterIn(const FPerceptionChannelAllowList& OtherFilter)
 	{
 		AcceptedChannelsMask |= OtherFilter.AcceptedChannelsMask;
 		return *this;
 	}
 
-	FORCEINLINE FFlagsContainer GetAcceptedChannelsMask() const 
+	inline FFlagsContainer GetAcceptedChannelsMask() const 
 	{ 
 		return AcceptedChannelsMask;
 	}
@@ -96,7 +96,7 @@ struct FPerceptionChannelAllowList
 			FindNextAcceptedChannel();
 		}
 
-		FORCEINLINE void FindNextAcceptedChannel()
+		inline void FindNextAcceptedChannel()
 		{
 			const FFlagsContainer& Flags = AllowList.GetAcceptedChannelsMask();
 
@@ -106,17 +106,17 @@ struct FPerceptionChannelAllowList
 			}
 		}
 
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{
 			return (RemainingChannelsToTest & AllowList.GetAcceptedChannelsMask()) != 0;
 		}
 
-		FORCEINLINE int32 operator*() const
+		inline int32 operator*() const
 		{
 			return CurrentIndex;
 		}
 
-		FORCEINLINE void operator++()
+		inline void operator++()
 		{
 			// mark "old" index as already used
 			RemainingChannelsToTest &= ~(1 << CurrentIndex);
@@ -182,20 +182,20 @@ public:
 	FAIStimulus& SetStimulusAge(float StimulusAge) { Age = StimulusAge; return *this; }
 	FAIStimulus& SetWantsNotifyOnlyOnValueChange(bool InEnable) { bWantsToNotifyOnlyOnValueChange = InEnable; return *this; }
 	
-	FORCEINLINE float GetAge() const { return Strength > 0 ? Age : NeverHappenedAge; }
+	inline float GetAge() const { return Strength > 0 ? Age : NeverHappenedAge; }
 	/** @return false when this stimulus is no longer valid, when it is Expired */
-	FORCEINLINE bool AgeStimulus(float ConstPerceptionAgingRate) 
+	inline bool AgeStimulus(float ConstPerceptionAgingRate) 
 	{ 
 		Age += ConstPerceptionAgingRate; 
 		return Age < ExpirationAge;
 	}
-	FORCEINLINE bool WasSuccessfullySensed() const { return bSuccessfullySensed; }
-	FORCEINLINE bool IsExpired() const { return bExpired; }
-	FORCEINLINE void MarkNoLongerSensed() { bSuccessfullySensed = false; }
-	FORCEINLINE void MarkExpired() { bExpired = true; MarkNoLongerSensed(); }
-	FORCEINLINE bool IsActive() const { return WasSuccessfullySensed() == true && IsValid(); }
-	FORCEINLINE bool WantsToNotifyOnlyOnPerceptionChange() const { return bWantsToNotifyOnlyOnValueChange; }
-	FORCEINLINE bool IsValid() const { return Type != FAISenseID::InvalidID() && GetAge() < NeverHappenedAge; }
+	inline bool WasSuccessfullySensed() const { return bSuccessfullySensed; }
+	inline bool IsExpired() const { return bExpired; }
+	inline void MarkNoLongerSensed() { bSuccessfullySensed = false; }
+	inline void MarkExpired() { bExpired = true; MarkNoLongerSensed(); }
+	inline bool IsActive() const { return WasSuccessfullySensed() == true && IsValid(); }
+	inline bool WantsToNotifyOnlyOnPerceptionChange() const { return bWantsToNotifyOnlyOnValueChange; }
+	inline bool IsValid() const { return Type != FAISenseID::InvalidID() && GetAge() < NeverHappenedAge; }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	AIMODULE_API FString GetDebugDescription() const;
@@ -224,9 +224,9 @@ struct FAISenseAffiliationFilter
 	uint32 bDetectFriendlies : 1 = false;
 	
 	uint8 GetAsFlags() const { return IntCastChecked<uint8>((bDetectEnemies << ETeamAttitude::Hostile) | (bDetectNeutrals << ETeamAttitude::Neutral) | (bDetectFriendlies << ETeamAttitude::Friendly)); }
-	FORCEINLINE bool ShouldDetectAll() const { return (bDetectEnemies && bDetectNeutrals && bDetectFriendlies); }
+	inline bool ShouldDetectAll() const { return (bDetectEnemies && bDetectNeutrals && bDetectFriendlies); }
 
-	static FORCEINLINE uint8 DetectAllFlags() { return (1 << ETeamAttitude::Hostile) | (1 << ETeamAttitude::Neutral) | (1 << ETeamAttitude::Friendly); }
+	static inline uint8 DetectAllFlags() { return (1 << ETeamAttitude::Hostile) | (1 << ETeamAttitude::Neutral) | (1 << ETeamAttitude::Friendly); }
 
 	static bool ShouldSenseTeam(FGenericTeamId TeamA, FGenericTeamId TeamB, uint8 AffiliationFlags)
 	{
@@ -272,15 +272,15 @@ public:
 
 	AIMODULE_API void RegisterStimulus(AActor* Source, const FAIStimulus& Stimulus);
 
-	FORCEINLINE bool HasAnyNewStimuli() const { return bHasStimulusToProcess; }
+	inline bool HasAnyNewStimuli() const { return bHasStimulusToProcess; }
 	AIMODULE_API void ProcessStimuli();
 
-	FORCEINLINE bool HasSense(FAISenseID SenseID) const { return Filter.ShouldRespondToChannel(SenseID); }
+	inline bool HasSense(FAISenseID SenseID) const { return Filter.ShouldRespondToChannel(SenseID); }
 
 	// used to remove "dead" listeners
 	static AIMODULE_API const FPerceptionListener NullListener;
 
-	FORCEINLINE FPerceptionListenerID GetListenerID() const { return ListenerID; }
+	inline FPerceptionListenerID GetListenerID() const { return ListenerID; }
 
 	AIMODULE_API FName GetBodyActorName() const;
 	AIMODULE_API uint32 GetBodyActorUniqueID() const;
@@ -292,8 +292,8 @@ public:
 
 private:
 	friend class UAIPerceptionSystem;
-	FORCEINLINE void SetListenerID(FPerceptionListenerID InListenerID) { ListenerID = InListenerID; }
-	FORCEINLINE void MarkForStimulusProcessing() { bHasStimulusToProcess = true; }
+	inline void SetListenerID(FPerceptionListenerID InListenerID) { ListenerID = InListenerID; }
+	inline void MarkForStimulusProcessing() { bHasStimulusToProcess = true; }
 };
 
 struct FPerceptionStimuliSource

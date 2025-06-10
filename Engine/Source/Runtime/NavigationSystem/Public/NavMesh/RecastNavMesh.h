@@ -155,11 +155,11 @@ struct FRecastDebugPathfindingNode
 	FRecastDebugPathfindingNode() : PolyRef(0), ParentRef(0), NumVerts(0), bOpenSet(0), bOffMeshLink(0), bModified(0) {}
 	FRecastDebugPathfindingNode(NavNodeRef InPolyRef) : PolyRef(InPolyRef), ParentRef(0), NumVerts(0), bOpenSet(0), bOffMeshLink(0), bModified(0) {}
 
-	FORCEINLINE bool operator==(const NavNodeRef& OtherPolyRef) const { return PolyRef == OtherPolyRef; }
-	FORCEINLINE bool operator==(const FRecastDebugPathfindingNode& Other) const { return PolyRef == Other.PolyRef; }
-	FORCEINLINE friend uint32 GetTypeHash(const FRecastDebugPathfindingNode& Other) { return GetTypeHash(Other.PolyRef); }
+	inline bool operator==(const NavNodeRef& OtherPolyRef) const { return PolyRef == OtherPolyRef; }
+	inline bool operator==(const FRecastDebugPathfindingNode& Other) const { return PolyRef == Other.PolyRef; }
+	inline friend uint32 GetTypeHash(const FRecastDebugPathfindingNode& Other) { return GetTypeHash(Other.PolyRef); }
 
-	FORCEINLINE FVector::FReal GetHeuristicCost() const { return TotalCost - Cost; }
+	inline FVector::FReal GetHeuristicCost() const { return TotalCost - Cost; }
 };
 
 namespace ERecastDebugPathfindingFlags
@@ -285,7 +285,7 @@ struct FNavTileRef
 
 	bool IsValid() const { return TileRef != (uint64)FNavTileRef(); }
 
-	FORCEINLINE friend uint32 GetTypeHash(const FNavTileRef& NavTileRef) { return GetTypeHash(NavTileRef.TileRef); }
+	inline friend uint32 GetTypeHash(const FNavTileRef& NavTileRef) { return GetTypeHash(NavTileRef.TileRef); }
 
 	/** Those 2 functions are used for backward compatibility of the following deprecated functions in FRecastNavMeshGenerator and ARecastNavMesh:
 	*	  RemoveTileLayers
@@ -505,29 +505,29 @@ struct FNavMeshTileData
 	
 	explicit FNavMeshTileData(uint8* RawData, int32 RawDataSize, int32 LayerIdx = 0, FBox LayerBounds = FBox(ForceInit));
 		
-	FORCEINLINE uint8* GetData()
+	inline uint8* GetData()
 	{
 		check(NavData.IsValid());
 		return NavData->GetMutableRawNavData();
 	}
 
-	FORCEINLINE const uint8* GetData() const
+	inline const uint8* GetData() const
 	{
 		check(NavData.IsValid());
 		return NavData->GetRawNavData();
 	}
 
-	FORCEINLINE uint8* GetDataSafe()
+	inline uint8* GetDataSafe()
 	{
 		return NavData.IsValid() ? NavData->GetMutableRawNavData() : NULL;
 	}
 
-	FORCEINLINE bool operator==(const uint8* RawData) const
+	inline bool operator==(const uint8* RawData) const
 	{
 		return GetData() == RawData;
 	}
 
-	FORCEINLINE bool IsValid() const { return NavData.IsValid() && GetData() != nullptr && DataSize > 0; }
+	inline bool IsValid() const { return NavData.IsValid() && GetData() != nullptr && DataSize > 0; }
 
 	uint8* Release();
 
@@ -941,9 +941,9 @@ public:
 			FMemory::Memzero(CorridorCost);
 		}
 
-		FORCEINLINE int32 GetMaxCorridorSize() const { return MAX_PATH_CORRIDOR_POLYS; }
-		FORCEINLINE bool HasHit() const { return HitTime != TNumericLimits<FVector::FReal>::Max(); }
-		FORCEINLINE NavNodeRef GetLastNodeRef() const { return CorridorPolysCount > 0 ? CorridorPolys[CorridorPolysCount - 1] : INVALID_NAVNODEREF; }
+		inline int32 GetMaxCorridorSize() const { return MAX_PATH_CORRIDOR_POLYS; }
+		inline bool HasHit() const { return HitTime != TNumericLimits<FVector::FReal>::Max(); }
+		inline NavNodeRef GetLastNodeRef() const { return CorridorPolysCount > 0 ? CorridorPolys[CorridorPolysCount - 1] : INVALID_NAVNODEREF; }
 	};
 
 	//----------------------------------------------------------------------//
@@ -960,11 +960,11 @@ public:
 	/** broadcast for navmesh updates */
 	FOnNavMeshUpdate OnNavMeshUpdate;
 
-	FORCEINLINE static void SetDrawDistance(FVector::FReal NewDistance) { DrawDistanceSq = NewDistance * NewDistance; }
-	FORCEINLINE static FVector::FReal GetDrawDistanceSq() { return DrawDistanceSq; }
+	inline static void SetDrawDistance(FVector::FReal NewDistance) { DrawDistanceSq = NewDistance * NewDistance; }
+	inline static FVector::FReal GetDrawDistanceSq() { return DrawDistanceSq; }
 
-	FORCEINLINE static void SetMinimumSizeForChaosNavMeshInfluence(float NewSize) { MinimumSizeForChaosNavMeshInfluenceSq = NewSize * NewSize; }
-	FORCEINLINE static float GetMinimumSizeForChaosNavMeshInfluenceSq() { return MinimumSizeForChaosNavMeshInfluenceSq; }
+	inline static void SetMinimumSizeForChaosNavMeshInfluence(float NewSize) { MinimumSizeForChaosNavMeshInfluenceSq = NewSize * NewSize; }
+	inline static float GetMinimumSizeForChaosNavMeshInfluenceSq() { return MinimumSizeForChaosNavMeshInfluenceSq; }
 	
 
 	//////////////////////////////////////////////////////////////////////////
@@ -1183,7 +1183,7 @@ public:
 protected:
 	NAVIGATIONSYSTEM_API virtual void FillConfig(FNavDataConfig& Dest) override;
 
-	FORCEINLINE const FNavigationQueryFilter& GetRightFilterRef(FSharedConstNavQueryFilter Filter) const 
+	inline const FNavigationQueryFilter& GetRightFilterRef(FSharedConstNavQueryFilter Filter) const 
 	{
 		return *(Filter.IsValid() ? Filter.Get() : GetDefaultQueryFilter().Get());
 	}
@@ -1441,7 +1441,7 @@ public:
 	NAVIGATIONSYSTEM_API int32 DebugPathfinding(const FPathFindingQuery& Query, TArray<FRecastDebugPathfindingData>& Steps);
 
 	static NAVIGATIONSYSTEM_API const FRecastQueryFilter* GetNamedFilter(ERecastNamedFilter::Type FilterType);
-	FORCEINLINE static FNavPolyFlags GetNavLinkFlag() { return NavLinkFlag; }
+	inline static FNavPolyFlags GetNavLinkFlag() { return NavLinkFlag; }
 	
 	NAVIGATIONSYSTEM_API virtual bool NeedsRebuild() const override;
 	NAVIGATIONSYSTEM_API virtual bool SupportsRuntimeGeneration() const override;
@@ -1586,13 +1586,13 @@ public:
 };
 
 #if WITH_RECAST
-FORCEINLINE
+inline
 bool ARecastNavMesh::NavMeshRaycast(const ANavigationData* Self, const FVector& RayStart, const FVector& RayEnd, FVector& HitLocation, FSharedConstNavQueryFilter QueryFilter, const UObject* Querier)
 {
 	return NavMeshRaycast(Self, RayStart, RayEnd, HitLocation, nullptr, QueryFilter, Querier);
 }
 
-FORCEINLINE
+inline
 bool ARecastNavMesh::NavMeshRaycast(const ANavigationData* Self, const FVector& RayStart, const FVector& RayEnd, FVector& HitLocation, FNavigationRaycastAdditionalResults* AdditionalResults, FSharedConstNavQueryFilter QueryFilter, const UObject* Querier)
 {
 	FRaycastResult Result;
