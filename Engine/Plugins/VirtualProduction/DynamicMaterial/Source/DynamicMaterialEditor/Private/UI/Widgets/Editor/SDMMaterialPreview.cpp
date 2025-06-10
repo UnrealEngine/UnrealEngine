@@ -122,7 +122,16 @@ void SDMMaterialPreview::Construct(const FArguments& InArgs, const TSharedRef<SD
 	}
 }
 
-TSharedPtr<SWidget> SDMMaterialPreview::MakeViewportToolbar()
+void SDMMaterialPreview::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
+{
+	Overlay->AddSlot()
+		.VAlign(VAlign_Top)
+		[
+			MakeViewportToolbarOverlay()
+		];
+}
+
+TSharedRef<SWidget> SDMMaterialPreview::MakeViewportToolbarOverlay()
 {
 	if (!bShowMenu)
 	{

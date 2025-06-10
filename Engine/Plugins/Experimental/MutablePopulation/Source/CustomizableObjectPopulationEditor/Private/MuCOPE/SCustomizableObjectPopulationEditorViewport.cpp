@@ -112,12 +112,15 @@ void SCustomizableObjectPopulationEditorViewport::AddReferencedObjects(FReferenc
 	}
 }
 
-TSharedPtr<SWidget> SCustomizableObjectPopulationEditorViewport::MakeViewportToolbar()
+void SCustomizableObjectPopulationEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 {
-	return SNew(SCustomizableObjectPopulationEditorViewportToolBar,/* TabBodyPtr.Pin(),*/ SharedThis(this))
-		.Cursor(EMouseCursor::Default);
+	Overlay->AddSlot()
+		.VAlign(VAlign_Top)
+		[
+			SNew(SCustomizableObjectPopulationEditorViewportToolBar,/* TabBodyPtr.Pin(),*/ SharedThis(this))
+			.Cursor(EMouseCursor::Default)
+		];
 }
-
 
 int32 SCustomizableObjectPopulationEditorViewport::GetSelectedInstance() 
 { 

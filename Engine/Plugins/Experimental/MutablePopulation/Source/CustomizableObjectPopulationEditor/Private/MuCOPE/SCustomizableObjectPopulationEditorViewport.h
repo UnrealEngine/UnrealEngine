@@ -59,5 +59,5 @@ private:
 	/** Current Collider Components */
 	TArray<UCapsuleComponent*> PreviewCollisionComponents;
 
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 };

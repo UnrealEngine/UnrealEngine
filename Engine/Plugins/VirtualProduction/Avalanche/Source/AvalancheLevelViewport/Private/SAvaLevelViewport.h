@@ -60,7 +60,7 @@ public:
 
 	//~ Begin SEditorViewport
 	virtual void BindCommands() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	virtual FName RegisterViewportToolbar() const override;
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 	//~ End SEditorViewport
 
@@ -170,7 +170,6 @@ private:
 	TSharedPtr<SCanvas> GuideCanvas;
 	TArray<TSharedPtr<SAvaLevelViewportGuide>> Guides;
 	TSharedPtr<SAvaLevelViewportSnapIndicators> SnapIndicators;
-	FPanelExtensionFactory PanelExtensionFactory;
 	TSharedPtr<SWidget> BackgroundTextureSelector;
 	TSharedPtr<SWidget> PostProcessOpacitySlider;
 	TSharedPtr<FScopedTransaction> PostProcessInfoTransaction;
@@ -200,19 +199,14 @@ private:
 
 	void AddCameraZoomMenuEntries(UToolMenu* InMenu);
 
-	void AddVisualizerEntries(UToolMenu* InMenu);
+	static void AddVisualizerEntries(UToolMenu* InMenu);
 
 	void OnSettingsChanged(const UAvaViewportSettings* InSettings, FName InPropertyChanged);
 	void ApplySettings(const UAvaViewportSettings* InSettings);
 
 	void LoadVirtualSizeSettings();
 
-	void RegisterPanelExtension();
-	void UnregisterPanelExtension();
-	TSharedRef<SWidget> OnExtendLevelEditorViewportToolbarForChildActorLock(FWeakObjectPtr InExtensionContext);
-
 	bool IsChildActorLockEnabled() const;
-	FReply OnChildActorLockButtonClicked();
 
 	void BeginPostProcessInfoTransaction();
 	void EndPostProcessInfoTransaction();

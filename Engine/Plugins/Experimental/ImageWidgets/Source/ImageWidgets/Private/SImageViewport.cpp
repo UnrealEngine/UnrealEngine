@@ -248,7 +248,7 @@ namespace UE::ImageWidgets
 		return Client.ToSharedRef();
 	}
 
-	TSharedPtr<SWidget> SImageViewport::MakeViewportToolbar()
+	TSharedRef<SWidget> SImageViewport::MakeViewportToolbarOverlay()
 	{
 		auto HasImage = [this]
 		{
@@ -297,11 +297,17 @@ namespace UE::ImageWidgets
 
 		ToolbarExtender.Reset();
 
-		return ImageViewportToolbar;
+		return ImageViewportToolbar.ToSharedRef();
 	}
 
 	void SImageViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 	{
+		Overlay->AddSlot()
+			.VAlign(VAlign_Top)
+			[
+				MakeViewportToolbarOverlay()
+			];
+	
 		Overlay->AddSlot()
 		       .VAlign(VAlign_Bottom)
 		[

@@ -259,7 +259,7 @@ TSharedRef<FEditorViewportClient> SContextualAnimViewport::MakeEditorViewportCli
 	return ViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SContextualAnimViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> SContextualAnimViewport::BuildViewportToolbar()
 {
 	return SAssignNew(ViewportToolbar, SContextualAnimViewportToolBar, SharedThis(this));
 }

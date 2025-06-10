@@ -102,7 +102,7 @@ void SSingleTileEditorViewport::Construct(const FArguments& InArgs, TSharedPtr<c
 	];
 }
 
-TSharedPtr<SWidget> SSingleTileEditorViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> SSingleTileEditorViewport::BuildViewportToolbar()
 {
 	return SNew(STileSetEditorViewportToolbar, SharedThis(this));
 }

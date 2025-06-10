@@ -559,7 +559,7 @@ TSharedRef<FEditorViewportClient> SDataprepEditorViewport::MakeEditorViewportCli
 	return EditorViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SDataprepEditorViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> SDataprepEditorViewport::BuildViewportToolbar()
 {
 	return SNew(SDataprepEditorViewportToolbar, SharedThis(this));
 }

@@ -526,7 +526,9 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 					SNew(SBox)
 					.Visibility_Lambda([]
 					{
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						return UE::UnrealEd::ShowNewViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					})
 					[
 						ToolMenuWidget
@@ -538,7 +540,9 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 					SNew(SBox)
 					.Visibility_Lambda([]
 					{
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					})
 					[
 						MainBox

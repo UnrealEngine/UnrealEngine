@@ -2236,176 +2236,178 @@ TSharedRef<FEditorViewportClient> SLevelViewport::MakeEditorViewportClient()
 	return LevelViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
+FName SLevelViewport::RegisterViewportToolbar() const
 {
 	const FName ViewportToolbarName = "LevelEditor.ViewportToolbar";
-
-	// Register the viewport toolbar if another viewport hasn't already (it's shared).
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
 	{
-		if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
+		UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(
+			ViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
+		);
+
+		ViewportToolbarMenu->StyleName = "ViewportToolbar";
+		ViewportToolbarMenu->bSeparateSections = false;
+
+		// Add the left-aligned part of the viewport toolbar.
 		{
-			UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(
-				ViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
-			);
+			FToolMenuSection& LeftSection = ViewportToolbarMenu->AddSection("Left");
 
-			ViewportToolbarMenu->StyleName = "ViewportToolbar";
-			ViewportToolbarMenu->bSeparateSections = false;
+			LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
+			UE::LevelEditor::ExtendTransformSubmenu("LevelEditor.ViewportToolbar.Transform");
 
-			// Add the left-aligned part of the viewport toolbar.
+			LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
+			UE::LevelEditor::ExtendSnappingSubmenu("LevelEditor.ViewportToolbar.Snapping");
+		}
+
+		// Add the right-aligned part of the viewport toolbar.
+		{
+			FToolMenuSection& RightSection = ViewportToolbarMenu->AddSection("Right");
+			RightSection.Alignment = EToolMenuSectionAlign::Last;
+
+			// Add the "Camera" submenu.
 			{
-				FToolMenuSection& LeftSection = ViewportToolbarMenu->AddSection("Left");
+				// This matches the name used in SLevelViewportToolBar::GenerateCameraMenu for
+				// the old level editor viewport toolbar camera menu.
+				const FName ParentSubmenuName = "LevelEditor.LevelViewportToolBar.Camera";
 
-				LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
-				UE::LevelEditor::ExtendTransformSubmenu("LevelEditor.ViewportToolbar.Transform");
+				// Create our parent menu.
+				if (!UToolMenus::Get()->IsMenuRegistered(ParentSubmenuName))
+				{
+					UToolMenus::Get()->RegisterMenu(ParentSubmenuName);
+				}
 
-				LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
-				UE::LevelEditor::ExtendSnappingSubmenu("LevelEditor.ViewportToolbar.Snapping");
+				// Build the menu name our Camera menu will be using so we can extend it and set
+				// the old viewport toolbar camera menu as our parent.
+				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
+
+				// Register our submenu explicitly so we can set the old viewport toolbar's camera menu as our parent.
+				UToolMenus::Get()->RegisterMenu(SubmenuName, ParentSubmenuName);
+
+				// Extending using both Level Editor specific and UnrealEd generic entries
+				RightSection.AddEntry(UE::LevelEditor::CreateToolbarCameraSubmenu());
+				UE::LevelEditor::ExtendCameraSubmenu(SubmenuName);
 			}
 
-			// Add the right-aligned part of the viewport toolbar.
+			// Add the "View Modes" sub menu.
 			{
-				FToolMenuSection& RightSection = ViewportToolbarMenu->AddSection("Right");
-				RightSection.Alignment = EToolMenuSectionAlign::Last;
-
-				// Add the "Camera" submenu.
+				// Stay backward-compatible with the old viewport toolbar.
 				{
-					// This matches the name used in SLevelViewportToolBar::GenerateCameraMenu for
-					// the old level editor viewport toolbar camera menu.
-					const FName ParentSubmenuName = "LevelEditor.LevelViewportToolBar.Camera";
+					// Create our grandparent menu.
+					if (!UToolMenus::Get()->IsMenuRegistered("UnrealEd.ViewportToolbar.View"))
+					{
+						UToolMenus::Get()->RegisterMenu("UnrealEd.ViewportToolbar.View");
+					}
 
 					// Create our parent menu.
-					if (!UToolMenus::Get()->IsMenuRegistered(ParentSubmenuName))
+					if (!UToolMenus::Get()->IsMenuRegistered("LevelEditor.LevelViewportToolbar.View"))
 					{
-						UToolMenus::Get()->RegisterMenu(ParentSubmenuName);
-					}
-
-					// Build the menu name our Camera menu will be using so we can extend it and set
-					// the old viewport toolbar camera menu as our parent.
-					const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
-
-					// Register our submenu explicitly so we can set the old viewport toolbar's camera menu as our parent.
-					UToolMenus::Get()->RegisterMenu(SubmenuName, ParentSubmenuName);
-
-					// Extending using both Level Editor specific and UnrealEd generic entries
-					RightSection.AddEntry(UE::LevelEditor::CreateToolbarCameraSubmenu());
-					UE::LevelEditor::ExtendCameraSubmenu(SubmenuName);
-				}
-
-				// Add the "View Modes" sub menu.
-				{
-					// Stay backward-compatible with the old viewport toolbar.
-					{
-						// Create our grandparent menu.
-						if (!UToolMenus::Get()->IsMenuRegistered("UnrealEd.ViewportToolbar.View"))
-						{
-							UToolMenus::Get()->RegisterMenu("UnrealEd.ViewportToolbar.View");
-						}
-
-						// Create our parent menu.
-						if (!UToolMenus::Get()->IsMenuRegistered("LevelEditor.LevelViewportToolbar.View"))
-						{
-							UToolMenus::Get()->RegisterMenu(
-								"LevelEditor.LevelViewportToolbar.View", "UnrealEd.ViewportToolbar.View"
-							);
-						}
-
-						// Create our menu.
 						UToolMenus::Get()->RegisterMenu(
-							"LevelEditor.ViewportToolbar.ViewModes", "LevelEditor.LevelViewportToolbar.View"
+							"LevelEditor.LevelViewportToolbar.View", "UnrealEd.ViewportToolbar.View"
 						);
 					}
 
-					// Add the level editor specific entries.
-					UE::LevelEditor::ExtendViewModesSubmenu("LevelEditor.ViewportToolbar.ViewModes");
-
-					// Create and add the submenu entry to make the menu we just created and extended appear in the
-					// viewport toolbar itself.
-					RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+					// Create our menu.
+					UToolMenus::Get()->RegisterMenu(
+						"LevelEditor.ViewportToolbar.ViewModes", "LevelEditor.LevelViewportToolbar.View"
+					);
 				}
 
-				// Add the "Show" submenu.
-				{
-					// Stay backward-compatible with the old viewport toolbar.
-					{
-						if (!UToolMenus::Get()->IsMenuRegistered("LevelEditor.LevelViewportToolbar.Show"))
-						{
-							UToolMenus::Get()->RegisterMenu("LevelEditor.LevelViewportToolbar.Show");
-						}
-						UToolMenus::Get()->RegisterMenu(
-							"LevelEditor.ViewportToolbar.Show", "LevelEditor.LevelViewportToolbar.Show"
-						);
-					}
+				// Add the level editor specific entries.
+				UE::LevelEditor::ExtendViewModesSubmenu("LevelEditor.ViewportToolbar.ViewModes");
 
-					RightSection.AddEntry(UE::LevelEditor::CreateShowSubmenu());
-				}
-
-				RightSection.AddEntry(UE::LevelEditor::CreatePerformanceAndScalabilitySubmenu());
-				RightSection.AddEntry(UE::LevelEditor::CreateSettingsSubmenu());
+				// Create and add the submenu entry to make the menu we just created and extended appear in the
+				// viewport toolbar itself.
+				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
-			// Sections added for compatibility with old toolbar transform menu extensions
+			// Add the "Show" submenu.
 			{
-				// Existing code might add entries via FToolBarBuilder Extenders,
-				// These extenders are based off of toolbar section & extension names.
-				// The following sections names are used in STransformViewportToolBar::MakeTransformToolBar(...),
-				// This allows legacy extensions to be added directly to the toolbar.
-
-				ViewportToolbarMenu->AddSection("Transform").Alignment = EToolMenuSectionAlign::Last;
-				ViewportToolbarMenu->AddSection("LocationGridSnap").Alignment = EToolMenuSectionAlign::Last;
-				ViewportToolbarMenu->AddSection("RotationGridSnap").Alignment = EToolMenuSectionAlign::Last;
-				ViewportToolbarMenu->AddSection("Layer2DSnap").Alignment = EToolMenuSectionAlign::Last;
-				ViewportToolbarMenu->AddSection("ScaleGridSnap").Alignment = EToolMenuSectionAlign::Last;
-				ViewportToolbarMenu->AddSection("CameraSpeed").Alignment = EToolMenuSectionAlign::Last;
-				
-				// TODO: Remove these once the deprecation period is complete
-				FToolMenuSection& FallbackSection = ViewportToolbarMenu->AddSection("Fallback");
-				FallbackSection.Alignment = EToolMenuSectionAlign::Last;
-				
-				FallbackSection.AddDynamicEntry("FallbackExtensionPanels", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+				// Stay backward-compatible with the old viewport toolbar.
 				{
-					ULegacyLevelViewportToolbarContext* Context = Section.FindContext<ULegacyLevelViewportToolbarContext>();
-					if (!Context || !Context->LevelViewport.IsValid() || !Context->LevelViewportToolBarWidget.IsValid())
+					if (!UToolMenus::Get()->IsMenuRegistered("LevelEditor.LevelViewportToolbar.Show"))
 					{
-						return;
+						UToolMenus::Get()->RegisterMenu("LevelEditor.LevelViewportToolbar.Show");
 					}
-					
-					UViewportToolBarContext* ExtensionContext = NewObject<UViewportToolBarContext>();
-					ExtensionContext->Viewport = Context->LevelViewport;
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					ExtensionContext->ViewportToolBar = Context->LevelViewportToolBarWidget;
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
-					
-					auto MakeExtensionPanel = [ExtensionContext, &Section](FName ExtensionId)
-					{
-						FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitWidget(
-							ExtensionId,
-							SNew(SExtensionPanel)
-								.ExtensionPanelID(ExtensionId)
-								.ExtensionContext(ExtensionContext),
-							FText::GetEmpty(),
-							true, false, true
-						));
-						
-						Entry.ToolBarData.ResizeParams.VisibleInOverflow = false;
-					};
-					
-					MakeExtensionPanel("LevelViewportToolBar.LeftExtension");
-					MakeExtensionPanel("LevelViewportToolBar.MiddleExtension");
-					MakeExtensionPanel("LevelViewportToolBar.RightExtension");
-					MakeExtensionPanel("LevelViewportToolBar.RightmostExtension");
-				}));
+					UToolMenus::Get()->RegisterMenu(
+						"LevelEditor.ViewportToolbar.Show", "LevelEditor.LevelViewportToolbar.Show"
+					);
+				}
+
+				RightSection.AddEntry(UE::LevelEditor::CreateShowSubmenu());
 			}
+
+			RightSection.AddEntry(UE::LevelEditor::CreatePerformanceAndScalabilitySubmenu());
+			RightSection.AddEntry(UE::LevelEditor::CreateSettingsSubmenu());
+		}
+
+		// Sections added for compatibility with old toolbar transform menu extensions
+		{
+			// Existing code might add entries via FToolBarBuilder Extenders,
+			// These extenders are based off of toolbar section & extension names.
+			// The following sections names are used in STransformViewportToolBar::MakeTransformToolBar(...),
+			// This allows legacy extensions to be added directly to the toolbar.
+
+			ViewportToolbarMenu->AddSection("Transform").Alignment = EToolMenuSectionAlign::Last;
+			ViewportToolbarMenu->AddSection("LocationGridSnap").Alignment = EToolMenuSectionAlign::Last;
+			ViewportToolbarMenu->AddSection("RotationGridSnap").Alignment = EToolMenuSectionAlign::Last;
+			ViewportToolbarMenu->AddSection("Layer2DSnap").Alignment = EToolMenuSectionAlign::Last;
+			ViewportToolbarMenu->AddSection("ScaleGridSnap").Alignment = EToolMenuSectionAlign::Last;
+			ViewportToolbarMenu->AddSection("CameraSpeed").Alignment = EToolMenuSectionAlign::Last;
 			
+			// TODO: Remove these once the deprecation period is complete
+			FToolMenuSection& FallbackSection = ViewportToolbarMenu->AddSection("Fallback");
+			FallbackSection.Alignment = EToolMenuSectionAlign::Last;
+			
+			FallbackSection.AddDynamicEntry("FallbackExtensionPanels", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 			{
-				// The viewport sizing entries should _always_ be the last section.
-				// Doing otherwise breaks the customized behavior of the overflow menu.
-				FToolMenuSection& SizingSection = ViewportToolbarMenu->AddSection("ViewportSizing");
-				SizingSection.Alignment = EToolMenuSectionAlign::Last;
-				SizingSection.AddEntry(UE::LevelEditor::CreateViewportSizingSubmenu());
-			}
+				ULegacyLevelViewportToolbarContext* Context = Section.FindContext<ULegacyLevelViewportToolbarContext>();
+				if (!Context || !Context->LevelViewport.IsValid() || !Context->LevelViewportToolBarWidget.IsValid())
+				{
+					return;
+				}
+				
+				UViewportToolBarContext* ExtensionContext = NewObject<UViewportToolBarContext>();
+				ExtensionContext->Viewport = Context->LevelViewport;
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				ExtensionContext->ViewportToolBar = Context->LevelViewportToolBarWidget;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				
+				auto MakeExtensionPanel = [ExtensionContext, &Section](FName ExtensionId)
+				{
+					FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitWidget(
+						ExtensionId,
+						SNew(SExtensionPanel)
+							.ExtensionPanelID(ExtensionId)
+							.ExtensionContext(ExtensionContext),
+						FText::GetEmpty(),
+						true, false, true
+					));
+					
+					Entry.ToolBarData.ResizeParams.VisibleInOverflow = false;
+				};
+				
+				MakeExtensionPanel("LevelViewportToolBar.LeftExtension");
+				MakeExtensionPanel("LevelViewportToolBar.MiddleExtension");
+				MakeExtensionPanel("LevelViewportToolBar.RightExtension");
+				MakeExtensionPanel("LevelViewportToolBar.RightmostExtension");
+			}));
+		}
+		
+		{
+			// The viewport sizing entries should _always_ be the last section.
+			// Doing otherwise breaks the customized behavior of the overflow menu.
+			FToolMenuSection& SizingSection = ViewportToolbarMenu->AddSection("ViewportSizing");
+			SizingSection.Alignment = EToolMenuSectionAlign::Last;
+			SizingSection.AddEntry(UE::LevelEditor::CreateViewportSizingSubmenu());
 		}
 	}
+	
+	return ViewportToolbarName;	
+}
 
+TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
+{
 	FToolMenuContext ViewportToolbarContext;
 	{
 		ViewportToolbarContext.AppendCommandList(GetCommandList());
@@ -2494,7 +2496,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 	.Visibility(this, &SLevelViewport::GetToolBarVisibility)
 	+ SWidgetSwitcher::Slot()
 	[
-		UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext)
+		UToolMenus::Get()->GenerateWidget(RegisterViewportToolbar(), ViewportToolbarContext)
 	]
 	+ SWidgetSwitcher::Slot()
 	[

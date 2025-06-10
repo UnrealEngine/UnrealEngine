@@ -65,7 +65,7 @@ public:
 		UDynamicMaterialModelBase* InMaterialModelBase);
 
 	//~ Begin SEditorViewport
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 	//~ End SEditorViewport
 
 	//~ Begin FGCObject
@@ -85,6 +85,7 @@ protected:
 	TObjectPtr<UMaterialInterface> PreviewMaterial;
 	TObjectPtr<APostProcessVolume> PostProcessVolumeActor;
 
+	TSharedRef<SWidget> MakeViewportToolbarOverlay();
 	void RefreshViewport();
 
 	void SetPreviewType(EDMMaterialPreviewMesh InPrimitiveType);

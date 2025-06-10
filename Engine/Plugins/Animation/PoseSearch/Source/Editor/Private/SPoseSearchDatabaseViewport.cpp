@@ -135,7 +135,7 @@ namespace UE::PoseSearch
 		return ViewportClient.ToSharedRef();
 	}
 
-	TSharedPtr<SWidget> SDatabaseViewport::MakeViewportToolbar()
+	TSharedPtr<SWidget> SDatabaseViewport::BuildViewportToolbar()
 	{
 		return SAssignNew(ViewportToolbar, SPoseSearchDatabaseViewportToolBar, SharedThis(this));
 	}

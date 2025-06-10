@@ -39,9 +39,11 @@ enum EHidableViewModeMenuSections : uint8
 };
 
 /** The value of this function is controlled by the CVAR "ToolMenusViewportToolbars". */
+UE_DEPRECATED(5.7, "The legacy viewport toolbars are no longer supported and are no longer ever visible.")
 UNREALED_API bool ShowOldViewportToolbars();
 
 /** The value of this function is controlled by the CVAR "ToolMenusViewportToolbars". */
+UE_DEPRECATED(5.7, "The legacy viewport toolbars are no longer supported. The new toolbars are always visible.")
 UNREALED_API bool ShowNewViewportToolbars();
 
 UNREALED_API FSlateIcon GetIconFromCoordSystem(ECoordSystem InCoordSystem);

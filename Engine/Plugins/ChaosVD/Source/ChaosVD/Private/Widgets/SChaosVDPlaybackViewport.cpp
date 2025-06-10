@@ -469,7 +469,7 @@ TSharedRef<FEditorViewportClient> SChaosVDPlaybackViewport::MakeEditorViewportCl
 	return StaticCastSharedRef<FEditorViewportClient>(NewViewport.ToSharedRef());
 }
 
-TSharedPtr<SWidget> SChaosVDPlaybackViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> SChaosVDPlaybackViewport::BuildViewportToolbar()
 {
 	// Build our toolbar level toolbar
 	TSharedRef< SChaosVDViewportToolbar > ToolBar = SNew(SChaosVDViewportToolbar, SharedThis(this));

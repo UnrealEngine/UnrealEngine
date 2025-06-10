@@ -577,7 +577,7 @@ TSharedRef<FEditorViewportClient> SInteractionAssetViewport::MakeEditorViewportC
 	return ViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SInteractionAssetViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> SInteractionAssetViewport::BuildViewportToolbar()
 {
 	return SAssignNew(ViewportToolbar, SCommonEditorViewportToolbarBase, SharedThis(this));
 }

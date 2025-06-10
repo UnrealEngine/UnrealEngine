@@ -505,6 +505,11 @@ public:
 	UE_API bool IsViewportToolbarVisible() const; 
 
 protected:
+	/**
+	 * Registers the viewport toolbar UToolMenu and returns its name.
+	 */
+	UE_API virtual FName RegisterViewportToolbar() const;
+
 	/** SEditorViewport interface */
 	UE_API virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	UE_API virtual TSharedPtr<SWidget> BuildViewportToolbar() override;

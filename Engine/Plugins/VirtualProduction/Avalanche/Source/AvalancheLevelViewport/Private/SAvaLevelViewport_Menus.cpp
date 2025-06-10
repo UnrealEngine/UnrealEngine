@@ -21,6 +21,7 @@
 #include "SortHelper.h"
 #include "SViewportToolBar.h"
 #include "ToolMenus.h"
+#include "Editor/LevelEditor/Private/ViewportToolbar/LevelViewportContext.h"
 #include "ViewportClient/AvaLevelViewportClient.h"
 #include "Widgets/DataTypes/AvaUserInputDialogDataTypeText.h"
 #include "Widgets/Images/SImage.h"
@@ -64,61 +65,65 @@ namespace UE::AvaLevelViewport::Private
 	}
 }
 
-TSharedPtr<SWidget> SAvaLevelViewport::MakeViewportToolbar()
+FName SAvaLevelViewport::RegisterViewportToolbar() const
 {
-	const TSharedPtr<SWidget> ToolbarFrame = Super::MakeViewportToolbar();
-
-	if (ToolbarFrame.IsValid())
 	{
-		// Replace the Camera Menu with a custom one stripping off the View Entries (Perspective, Front, Left, etc...)
-		static const FName CameraMenuName = TEXT("EditorViewportToolBar.CameraMenu");
-		if (FSlotBase* const FoundSlot = UE::AvaLevelViewport::Private::FindChildSlotWithTag(CameraMenuName, ToolbarFrame.ToSharedRef()))
+		// Extend the settings menu with custom visualizer entries
+		const FName ParentSettingsName = "LevelEditor.ViewportToolbar.Settings";
+		const FName SettingsName = "Ava.ViewportToolbar.Settings";
+		
+		if (!UToolMenus::Get()->FindMenu(ParentSettingsName))
 		{
-			TSharedPtr<SViewportToolBar> ParentToolBar;
+			UToolMenus::Get()->ExtendMenu(ParentSettingsName);
+		}
+		
+		if (!UToolMenus::Get()->IsMenuRegistered(SettingsName))
+		{
+			AddVisualizerEntries(UToolMenus::Get()->RegisterMenu(SettingsName, ParentSettingsName));
+		}	
+	}
+	
+	const FName ViewportToolbarName = "Ava.ViewportToolbar";
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
+	{
+		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(ViewportToolbarName, Super::RegisterViewportToolbar(), EMultiBoxType::SlimHorizontalToolBar);
+		Menu->StyleName = "ViewportToolbar";
+		Menu->bSeparateSections = false;
+		
+		{
+			FToolMenuSection& LeftSection = Menu->AddSection("Left");
+			FToolMenuEntry& ChildActorLock = LeftSection.AddMenuEntry(FAvaLevelViewportCommands::GetInternal().ToggleChildActorLock);
+			ChildActorLock.InsertPosition.Position = EToolMenuInsertType::Last;
+			ChildActorLock.Icon = FSlateIcon(FAvaLevelViewportStyle::Get().GetStyleSetName(), "Button.PivotMode");
+			ChildActorLock.ToolBarData.LabelOverride = FText::GetEmpty();
+		}
+		
+		{
+			FToolMenuSection& RightSection = Menu->AddSection("Right");
+			RightSection.Alignment = EToolMenuSectionAlign::Last;
+		
+			// Override the "Camera" submenu
+			RightSection.AddDynamicEntry("DynamicCamera", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 			{
-				TSharedPtr<SEditorViewportToolbarMenu> CameraToolbarMenu = StaticCastSharedRef<SEditorViewportToolbarMenu>(FoundSlot->GetWidget());
-				ParentToolBar = CameraToolbarMenu->GetParentToolBar().Pin();
-			}
-
-			FoundSlot->AttachWidget(
-				SNew(SEditorViewportToolbarMenu)
-				.ParentToolBar(ParentToolBar)
-				.Label(LOCTEXT("CameraMenuLabel", "Camera"))
-				.LabelIcon(GetCameraIcon().GetIcon())
-				.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("EditorViewportToolBar.CameraMenu")))
-				.OnGetMenuContent(this, &SAvaLevelViewport::GenerateCameraMenu)
-			);
-		}
+				TSharedPtr<SAvaLevelViewport> Viewport = StaticCastSharedPtr<SAvaLevelViewport>(ULevelViewportContext::GetLevelViewport(Section));
+				if (!Viewport)
+				{
+					return;
+				}
+			
+				FToolMenuEntry& CameraMenu = Section.AddSubMenu(
+					"Camera",
+					LOCTEXT("CameraMenuLabel", "Camera"),
+					FText::GetEmpty(),
+					FOnGetContent::CreateSP(Viewport.Get(), &SAvaLevelViewport::GenerateCameraMenu)
+				);
+				CameraMenu.Icon.Bind(Viewport.Get(), &SAvaLevelViewport::GetCameraIcon);
+			}));
+		}	
 	}
-
-	static const FName OptionsMenuName("LevelEditor.LevelViewportToolBar.Options");
-
-	if (UToolMenus* const ToolMenus = UToolMenus::Get())
-	{
-		if (UToolMenu* const OptionsMenu = ToolMenus->ExtendMenu(OptionsMenuName))
-		{
-			AddVisualizerEntries(OptionsMenu);
-		}
-	}
-
-	return ToolbarFrame;
-}
-
-TSharedRef<SWidget> SAvaLevelViewport::OnExtendLevelEditorViewportToolbarForChildActorLock(FWeakObjectPtr InExtensionContext)
-{
-	const FAvaLevelViewportCommands& Commands = FAvaLevelViewportCommands::GetInternal();
-
-	return SNew(SEditorViewportToolBarButton)
-		.ButtonType(EUserInterfaceActionType::Check)
-		.IsChecked(this, &SAvaLevelViewport::IsChildActorLockEnabled)
-		.OnClicked(this, &SAvaLevelViewport::OnChildActorLockButtonClicked)
-		.ToolTipText(Commands.ToggleChildActorLock->GetDescription())
-		.Content()
-		[
-			SNew(SImage)
-			.DesiredSizeOverride(FVector2D(16, 16))
-			.Image(FAvaLevelViewportStyle::Get().GetBrush(TEXT("Button.PivotMode")))
-		];
+	
+	return ViewportToolbarName;
 }
 
 FSlateIcon SAvaLevelViewport::GetCameraIcon() const
@@ -770,12 +775,7 @@ void SAvaLevelViewport::AddCameraZoomMenuEntries(UToolMenu* InMenu)
 
 void SAvaLevelViewport::AddVisualizerEntries(UToolMenu* InMenu)
 {
-	FToolMenuSection* Section = InMenu->FindSection("LevelViewportViewportOptions2");
-
-	if (!Section)
-	{
-		return;
-	}
+	FToolMenuSection& Section = InMenu->FindOrAddSection("Settings");
 
 	TSharedRef<SWidget> IconSizeWidget = SNew(SBox)
 		.HAlign(HAlign_Right)
@@ -847,7 +847,7 @@ void SAvaLevelViewport::AddVisualizerEntries(UToolMenu* InMenu)
 			]
 		];
 
-	Section->AddEntry(FToolMenuEntry::InitWidget(
+	Section.AddEntry(FToolMenuEntry::InitWidget(
 		"IconSizeWidget",
 		IconSizeWidget,
 		LOCTEXT("VisualizerIconSize", "Visualizer Icon Size")
@@ -864,13 +864,6 @@ bool SAvaLevelViewport::IsChildActorLockEnabled() const
 	}
 
 	return ViewportClient->AreChildActorsLocked();
-}
-
-FReply SAvaLevelViewport::OnChildActorLockButtonClicked()
-{
-	ExecuteToggleChildActorLock();
-
-	return FReply::Handled();
 }
 
 void SAvaLevelViewport::OnVirtualSizeComponentSliderCommitted(int32 InNewDimension, ETextCommit::Type InCommitType, EAxis::Type InAxis)

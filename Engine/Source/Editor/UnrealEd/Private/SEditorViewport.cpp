@@ -136,24 +136,38 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 
 	// Set up viewport toolbars.
 	{
-		const TSharedPtr<SWidget> OldViewportToolbar = MakeViewportToolbar();
+		// Continue to support switching behavior through the deprecation period to aid licensees in their conversion process. 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		TSharedPtr<SWidget> OldViewportToolbar = MakeViewportToolbar();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TSharedPtr<SWidget> NewViewportToolbar = BuildViewportToolbar();
 		
 		// Allow programatically-migrated viewports (e.g. SCommonEditorViewportToolbarBase) to register themselves on construction as supporting either position
 		// This indirection is done to minimize API changes (e.g. using a specific toolbar interface). The goal is that clients do nothing and get upgrades.
-		if (!NewViewportToolbar && OldViewportToolbar)
+		// Overrides of SCommonEditorViewportToolbarBase can construct the full base toolbar and then overwrite the child slot with their own content.
+		// This check ensures that the automatic upgrade is only allowed if we end up with a widget containing the child that we expected to have
+		// when the upgrade was requested.
+		if (TSharedPtr<SWidget> ExpectedChild = AutoUpgradeWidgetChild.Pin())
 		{
-			// Overrides of SCommonEditorViewportToolbarBase can construct the full base toolbar and then overwrite the child slot with their own content.
-			// This check ensures that the automatic upgrade is only allowed if we end up with a widget containing the child that we expected to have
-			// when the upgrade was requested.
-			if (TSharedPtr<SWidget> ExpectedChild = AutoUpgradeWidgetChild.Pin())
+			if (!NewViewportToolbar && OldViewportToolbar)
 			{
+				// The auto-upgrade toolbar was created with the legacy function call.
 				if (OldViewportToolbar->GetChildren()->Num() == 1 && OldViewportToolbar->GetChildren()->GetChildAt(0) == ExpectedChild)
 				{
 					bLegacyToolbarIsAutomaticallyUpgradable = true;
 					NewViewportToolbar = OldViewportToolbar;
 				}
 			}
+			else if (NewViewportToolbar && !OldViewportToolbar)
+			{
+				// The auto-upgrade toolbar was created with BuildViewportToolbar()
+				// In this case, we still want to be able to swap back and forth.
+				if (NewViewportToolbar->GetChildren()->Num() == 1 && NewViewportToolbar->GetChildren()->GetChildAt(0) == ExpectedChild)
+				{
+					bLegacyToolbarIsAutomaticallyUpgradable = true;
+					OldViewportToolbar = NewViewportToolbar;
+				}
+			}			
 		}
 
 		if (OldViewportToolbar)
@@ -174,7 +188,9 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 								return EVisibility::Visible;
 							}
 							
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 					)
 					[
@@ -203,7 +219,9 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 							return EVisibility::Visible;
 						}
 						// In the case of the old toolbar being upgraded, don't show it twice
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						return (UE::UnrealEd::ShowNewViewportToolbars() && (!bHasLegacyUpgradedToolbar || !UE::UnrealEd::ShowOldViewportToolbars())) ? EVisibility::Visible: EVisibility::Collapsed;
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				)
 				[

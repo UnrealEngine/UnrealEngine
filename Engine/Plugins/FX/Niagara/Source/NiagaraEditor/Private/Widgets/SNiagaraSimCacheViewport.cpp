@@ -172,7 +172,7 @@ TSharedRef<FEditorViewportClient> SNiagaraSimCacheViewport::MakeEditorViewportCl
 	return SimCacheViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SNiagaraSimCacheViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> SNiagaraSimCacheViewport::BuildViewportToolbar()
 {
 	return SNew(SNiagaraSimCacheViewportToolbar, SharedThis(this));
 }

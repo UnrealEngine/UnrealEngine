@@ -656,6 +656,7 @@ float GetCamSpeedScalarSliderPosition(const TSharedRef<SEditorViewport>& InEdito
 
 } // namespace UE::UnrealEd::Private
 
+// The accessor functions are deprecated, but the functionality remains so that licensee implementers can swap back and forth easily while transitioning.
 static FAutoConsoleVariableRef CVarToolMenusViewportToolbars(
 	TEXT("ToolMenusViewportToolbars"),
 	UE::UnrealEd::Private::CVarToolMenusViewportToolbarsValue,

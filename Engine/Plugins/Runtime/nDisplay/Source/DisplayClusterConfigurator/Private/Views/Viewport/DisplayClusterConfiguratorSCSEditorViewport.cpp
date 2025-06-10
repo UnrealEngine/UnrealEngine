@@ -579,17 +579,17 @@ TSharedRef<FEditorViewportClient> SDisplayClusterConfiguratorSCSEditorViewport::
 	return ViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SDisplayClusterConfiguratorSCSEditorViewport::MakeViewportToolbar()
-{
-	return
-		SNew(SDisplayClusterConfiguratorSCSEditorViewportToolBar, ViewportClient)
-		.EditorViewport(SharedThis(this))
-		.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute());
-}
-
 void SDisplayClusterConfiguratorSCSEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 {
 	SEditorViewport::PopulateViewportOverlays(Overlay);
+
+	Overlay->AddSlot()
+		.VAlign(VAlign_Top)
+		[
+			SNew(SDisplayClusterConfiguratorSCSEditorViewportToolBar, ViewportClient)
+			.EditorViewport(SharedThis(this))
+			.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
+		];
 
 	// add the feature level display widget
 	Overlay->AddSlot()

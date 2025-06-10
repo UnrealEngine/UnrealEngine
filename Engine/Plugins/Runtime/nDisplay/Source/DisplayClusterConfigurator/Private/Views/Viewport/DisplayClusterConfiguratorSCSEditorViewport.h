@@ -44,7 +44,6 @@ class SDisplayClusterConfiguratorSCSEditorViewport : public SAssetEditorViewport
 protected:
 	/** SEditorViewport interface */
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 	virtual void BindCommands() override;
 	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;

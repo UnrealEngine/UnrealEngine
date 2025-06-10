@@ -169,7 +169,7 @@ TSharedRef<FEditorViewportClient> SLidarPointCloudEditorViewport::MakeEditorView
 	return EditorViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SLidarPointCloudEditorViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> SLidarPointCloudEditorViewport::BuildViewportToolbar()
 {
 	return SNew(SPointCloudEditorViewportToolbar, SharedThis(this));
 }

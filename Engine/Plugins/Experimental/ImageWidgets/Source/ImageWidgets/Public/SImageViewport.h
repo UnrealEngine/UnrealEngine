@@ -234,11 +234,12 @@ namespace UE::ImageWidgets
 		virtual bool IsVisible() const override { return true; } // Overriding this method avoids the 0.25 seconds update delay in SEditorViewport.
 	protected:
 		virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
-		virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 		virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 		// SEditorViewport overrides - end
 
 	private:
+		TSharedRef<SWidget> MakeViewportToolbarOverlay();
+	
 		/** Create the status bar widgets. */
 		TSharedRef<SWidget> MakeStatusBar(TSharedRef<SOverlay> Overlay);
 

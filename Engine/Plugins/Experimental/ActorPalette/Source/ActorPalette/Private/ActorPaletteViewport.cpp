@@ -260,7 +260,7 @@ void SActorPaletteViewport::Construct(const FArguments& InArgs, TSharedPtr<class
 	];
 }
 
-TSharedPtr<SWidget> SActorPaletteViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> SActorPaletteViewport::BuildViewportToolbar()
 {
 	return SNew(SActorPaletteViewportToolbar, SharedThis(this), FOnGetContent::CreateSP(this, &SActorPaletteViewport::GenerateMapMenu));
 }

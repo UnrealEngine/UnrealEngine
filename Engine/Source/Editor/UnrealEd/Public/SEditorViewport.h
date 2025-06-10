@@ -164,7 +164,8 @@ protected:
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() { return TSharedPtr<SWidget>(nullptr); }
 
 	// Implement this to add a viewport toolbar to the inside top of the viewport
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() { return TSharedPtr<SWidget>(nullptr); }
+	UE_DEPRECATED(5.7, "Please use BuildViewportToolbar() to create a toolbar that lives above the viewport instead. Alternatively, insert the toolbar in PopulateViewportOverlays()")
+	virtual TSharedPtr<SWidget> MakeViewportToolbar() final { return TSharedPtr<SWidget>(nullptr); }
 
 	// Implement this to add an arbitrary set of toolbars or other overlays to the inside of the viewport
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) { }

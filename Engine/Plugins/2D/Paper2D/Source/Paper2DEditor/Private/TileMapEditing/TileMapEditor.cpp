@@ -49,7 +49,7 @@ public:
 	// SEditorViewport interface
 	virtual void BindCommands() override;
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual EVisibility GetTransformToolbarVisibility() const override;
 	virtual void OnFocusViewportToSelection() override;
 	// End of SEditorViewport interface
@@ -132,7 +132,7 @@ TSharedRef<FEditorViewportClient> STileMapEditorViewport::MakeEditorViewportClie
 	return EditorViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> STileMapEditorViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> STileMapEditorViewport::BuildViewportToolbar()
 {
 	return SNew(STileMapEditorViewportToolbar, SharedThis(this));
 }

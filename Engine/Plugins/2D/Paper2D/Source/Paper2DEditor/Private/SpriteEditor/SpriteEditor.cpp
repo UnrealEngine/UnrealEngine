@@ -55,7 +55,7 @@ public:
 	// SEditorViewport interface
 	virtual void BindCommands() override;
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual EVisibility GetTransformToolbarVisibility() const override;
 	virtual void OnFocusViewportToSelection() override;
 	// End of SEditorViewport interface
@@ -201,7 +201,7 @@ TSharedRef<FEditorViewportClient> SSpriteEditorViewport::MakeEditorViewportClien
 	return EditorViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SSpriteEditorViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> SSpriteEditorViewport::BuildViewportToolbar()
 {
 	return SNew(SSpriteEditorViewportToolbar, SharedThis(this));
 }
