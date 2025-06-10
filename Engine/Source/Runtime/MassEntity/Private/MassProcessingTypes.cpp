@@ -259,6 +259,23 @@ UMassCompositeProcessor* FMassRuntimePipeline::FindTopLevelGroupByName(FName Gro
 	return nullptr;
 }
 
+void FMassRuntimePipeline::SortByExecutionPriority()
+{
+	if (Processors.IsEmpty())
+	{
+		return;
+	}
+
+	Processors.RemoveAllSwap([](const UMassProcessor* Processor)
+	{ 
+		return Processor == nullptr; 
+	});
+	Processors.Sort([](const UMassProcessor& ProcessorA, const UMassProcessor& ProcessorB)
+	{
+		return ProcessorA.GetExecutionPriority() > ProcessorB.GetExecutionPriority();
+	});
+}
+
 uint32 GetTypeHash(const FMassRuntimePipeline& Instance)
 { 
 	uint32 Hash = 0;

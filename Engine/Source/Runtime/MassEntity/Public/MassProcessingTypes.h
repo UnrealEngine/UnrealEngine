@@ -144,6 +144,12 @@ public:
 
 	UE_API friend uint32 GetTypeHash(const FMassRuntimePipeline& Instance);
 
+	/**
+	 * Sorts processors aggregates in Processors array so that the ones with higher ExecutionPriority are executed first
+	 * The function will also remove nullptrs, if any, before sorting.
+	 */
+	UE_API void SortByExecutionPriority();
+
 	//-----------------------------------------------------------------------------
 	// DEPRECATED
 	//-----------------------------------------------------------------------------

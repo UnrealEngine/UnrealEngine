@@ -73,6 +73,9 @@ class UMassObserverProcessor : public UMassProcessor
 public:
 	UE_API UMassObserverProcessor();
 
+	EMassObservedOperationFlags GetObservedOperations() const;
+	TNotNull<const UScriptStruct*> GetObservedTypeChecked() const;
+
 protected:
 	UE_API virtual void PostInitProperties() override;
 
@@ -95,5 +98,19 @@ protected:
 
 	EMassObservedOperationFlags ObservedOperations = EMassObservedOperationFlags::None;
 };
+
+
+//----------------------------------------------------------------------//
+// inlines
+//----------------------------------------------------------------------//
+inline EMassObservedOperationFlags UMassObserverProcessor::GetObservedOperations() const
+{
+	return ObservedOperations;
+}
+
+inline TNotNull<const UScriptStruct*> UMassObserverProcessor::GetObservedTypeChecked() const
+{
+	return ObservedType;
+}
 
 #undef UE_API
