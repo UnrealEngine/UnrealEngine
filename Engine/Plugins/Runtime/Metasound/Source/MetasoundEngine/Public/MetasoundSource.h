@@ -285,7 +285,7 @@ public:
 	UE_API virtual bool IsParameterValid(const FAudioParameter& InParameter) const override;
 	UE_API virtual bool IsLooping() const override;
 	UE_API virtual bool IsOneShot() const override;
-	virtual bool EnableSubmixSendsOnPreview() const override { return true; }
+	UE_DEPRECATED(5.7, "This is no longer used.") virtual bool EnableSubmixSendsOnPreview() const override { return true; }
 
 	/**
 	 * Attempt to get a generator for a given AudioComponentID.

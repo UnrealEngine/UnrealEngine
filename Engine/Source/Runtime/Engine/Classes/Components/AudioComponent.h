@@ -270,6 +270,11 @@ class UAudioComponent : public USceneComponent, public ISoundParameterController
 	/** Whether or not this sound is a preview sound */
 	uint8 bIsPreviewSound:1;
 
+#if WITH_EDITORONLY_DATA
+	/** Whether or not this sound uses submix sends if it is a preview sound */
+	uint8 bIsDryPreviewPlayback : 1;
+#endif //WITH_EDITORONLY_DATA
+
 	/** Whether or not this audio component has been paused */
 	uint8 bIsPaused:1;
 

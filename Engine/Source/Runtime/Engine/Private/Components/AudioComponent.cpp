@@ -99,6 +99,9 @@ UAudioComponent::UAudioComponent(const FObjectInitializer& ObjectInitializer)
 	bCanPlayMultipleInstances = false;
 	bDisableParameterUpdatesWhilePlaying = false;
 	bIsPreviewSound = false;
+#if WITH_EDITORONLY_DATA
+	bIsDryPreviewPlayback = false;
+#endif //WITH_EDITORONLY_DATA
 	bIsPaused = false;
 
 	Priority = 1.f;
@@ -771,6 +774,9 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 	NewActiveSound.bReverb = bReverb;
 	NewActiveSound.bCenterChannelOnly = bCenterChannelOnly;
 	NewActiveSound.bIsPreviewSound = bIsPreviewSound;
+#if WITH_EDITORONLY_DATA
+	NewActiveSound.bIsDryPreviewPlayback = bIsDryPreviewPlayback;
+#endif //WITH_EDITORONLY_DATA
 	NewActiveSound.bLocationDefined = !bPreviewComponent;
 	NewActiveSound.bIsPaused = bIsPaused;
 

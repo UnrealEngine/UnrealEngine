@@ -92,7 +92,11 @@ public:
 	/** Array of available audio platforms. */
 	UPROPERTY(config)
 	TArray<FAudioPlatform> AudioMixerPlatforms;
-	
+
+	/** Use the submix tree when playing preview sounds */
+	UPROPERTY(EditAnywhere, config, Category = EditorPlaybackOptions, DisplayName = "Use Submixes When Previewing Sounds")
+	bool bUseSubmixesForPreviewSound = true;
+
 	/** Set and apply, whether audio attenuation is used for non-game worlds*/
 	UE_API void SetUseAudioAttenuation(bool bInUseAudioAttenuation);
 

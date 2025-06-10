@@ -120,6 +120,10 @@ FActiveSound::FActiveSound()
 	, bReverb(false)
 	, bCenterChannelOnly(false)
 	, bIsPreviewSound(false)
+#if WITH_EDITORONLY_DATA
+	, bIsDryPreviewPlayback(false)
+#endif //WITH_EDITORONLY_DATA
+
 	, bGotInteriorSettings(false)
 	, bApplyInteriorVolumes(false)
 #if !(NO_LOGGING || UE_BUILD_SHIPPING || UE_BUILD_TEST)

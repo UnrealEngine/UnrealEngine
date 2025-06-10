@@ -507,6 +507,11 @@ public:
 	/** Whether or not this active sound is a preview sound */
 	uint8 bIsPreviewSound:1;
 
+#if WITH_EDITORONLY_DATA
+	/** Whether or not this sound uses submix sends if it is a preview sound */
+	uint8 bIsDryPreviewPlayback : 1;
+#endif //WITH_EDITORONLY_DATA
+
 	/** Whether we have queried for the interior settings at least once */
 	uint8 bGotInteriorSettings:1;
 

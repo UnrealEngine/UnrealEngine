@@ -77,6 +77,31 @@ enum class EVirtualizationMode : uint8
 };
 
 /**
+ * There is a editor setting to use submixes when previewing sounds. This gives the user
+ * the ability to override that locally for this specific asset.
+ */
+UENUM(BlueprintType)
+enum class EUseSubmixOnPreviewMode : uint8
+{
+	UseEditorPreference,
+	UseSubmixesOnPreview,
+	PlayPreviewsWithoutSubmixes
+};
+
+// This struct allows us to modify the transient editor properties and minimize impact on the properties
+USTRUCT()
+struct FSoundBaseEditorData
+{
+	GENERATED_BODY()
+
+public:
+	/** Override the Editor Preference to use submixes on preview playback */
+	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = Developer, meta = (DisplayName = "Use Submixes on preview"))
+	EUseSubmixOnPreviewMode OverrideUseSubmixesOnPreview = EUseSubmixOnPreviewMode::UseEditorPreference;
+};
+
+
+/**
  * The base class for a playable sound object
  */
 UCLASS(config=Engine, hidecategories=Object, abstract, editinlinenew, BlueprintType, MinimalAPI)
@@ -88,6 +113,12 @@ public:
 	/** Sound class this sound belongs to */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Sound, meta = (DisplayName = "Class"), AssetRegistrySearchable)
 	TObjectPtr<USoundClass> SoundClassObject;
+
+#if WITH_EDITORONLY_DATA
+	/** Supplement the USoundBase with a list of transient editor-only properties */
+	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = Developer, meta = (DisplayName = "Editor Data", ShowOnlyInnerProperties))
+	FSoundBaseEditorData EditorData;
+#endif //WITH_EDITORONLY_DATA
 
 	/** When "au.3dVisualize.Attenuation" has been specified, draw this sound's attenuation shape when the sound is audible. For debugging purposes only. */
 	UPROPERTY(EditAnywhere, Category = Developer, meta = (DisplayName = "Enable Attenuation Debug"))
@@ -367,7 +398,7 @@ public:
 	virtual bool GetAllDefaultParameters(TArray<FAudioParameter>& OutParameters) const { return false; }
 
 	/** Whether or not this sound allows submix sends on preview. */
-	virtual bool EnableSubmixSendsOnPreview() const { return false; }
+	UE_DEPRECATED(5.7, "This is no longer used.") virtual bool EnableSubmixSendsOnPreview() const { return false; }
 
 	/** Only used as an edit condition for AttenuationSettings member, as base classes may choose to provide an attenuation override implementation */
 	UFUNCTION()

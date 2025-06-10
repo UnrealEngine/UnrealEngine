@@ -3822,16 +3822,21 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 	}
 	else //if this is a preview sound, ignore Submix sends
 	{
+#if WITH_EDITORONLY_DATA
 		// Only allow submix sends if this is a metasound preview
-		if (EnableSubmixSendsOnPreview())
+		if (!WaveInstance->ActiveSound->bIsDryPreviewPlayback)
 		{
+#endif //WITH_EDITORONLY_DATA
 			WaveInstance->bEnableSubmixSends = ParseParams.bEnableSubmixSends;
 			WaveInstance->bEnableBaseSubmix = ParseParams.bEnableBaseSubmix;
+#if WITH_EDITORONLY_DATA
 		}
 		else
 		{
 			WaveInstance->bEnableBaseSubmix = true;
 		}
+#endif //WITH_EDITORONLY_DATA
+
 		WaveInstance->bEnableBusSends = ParseParams.bEnableBusSends;
 	}
 
