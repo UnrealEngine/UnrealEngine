@@ -235,6 +235,7 @@ private:
 	template<typename T>
 	T& CreateOrAddCommand()
 	{
+		static_assert(!UE::Mass::Command::TCommandTraits<T>::RequiresUniqueHandling, "This command type needs to be added via PushUniqueCommand");
 		const int32 Index = FMassBatchedCommand::GetCommandIndex<T>();
 
 		if (CommandInstances.IsValidIndex(Index) == false)

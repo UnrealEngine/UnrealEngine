@@ -75,6 +75,18 @@ namespace UE::Mass::Utils
 	}
 } // namespace UE::Mass::Utils
 
+namespace UE::Mass::Command
+{
+	template<typename T>
+	struct TCommandTraits final
+	{
+		enum
+		{
+			RequiresUniqueHandling = false
+		};
+	};
+};
+
 struct FMassBatchedCommand
 {
 	FMassBatchedCommand() = default;
@@ -387,6 +399,38 @@ protected:
 	mutable UE::Mass::TMultiArray<TOthers...> Fragments;
 	const FMassFragmentBitSet FragmentsAffected;
 };
+
+/**
+ * Command capable of adding any element type, be it a fragment or a tag.
+ * Note that this type of command can only be added via PushUniqueCommand
+ */
+struct FMassCommandAddElement : public FMassBatchedEntityCommand
+{
+	using Super = FMassBatchedEntityCommand;
+
+	FMassCommandAddElement(const TNotNull<const UScriptStruct*> InElementType)
+		: Super(EMassCommandOperationType::Add DEBUG_NAME("AddElement"))
+		, ElementType(InElementType)
+	{}
+
+protected:
+	virtual void Execute(FMassEntityManager& EntityManager) const override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddElement_Execute);
+		EntityManager.AddElementToEntities(TargetEntities, ElementType);
+	}
+
+	TNotNull<const UScriptStruct*> ElementType;
+};
+
+template<>
+struct UE::Mass::Command::TCommandTraits<FMassCommandAddElement> final
+{
+	enum
+	{
+		RequiresUniqueHandling = true
+	};
+};;
 
 template<typename... TOthers>
 struct FMassCommandBuildEntity : public FMassCommandAddFragmentInstances<TOthers...>
