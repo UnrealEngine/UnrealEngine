@@ -15374,8 +15374,19 @@ private:
         TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
         TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
 
-        ULANG_ASSERTF(Class != nullptr || InstantiationAst._bIsDynamicConcreteType, "Instantiating an archetype through an interface requires using concrete_subtype()");
+        if (!InstantiationAst._bIsDynamicConcreteType && Class == nullptr)
+        {
+            TSRef<CExpressionBase>& Expr = InstantiationAst._BodyAst.Exprs()[0];
+            AppendGlitch(
+                *Expr,
+                uLang::EDiagnostic::ErrSemantic_Unsupported,
+                uLang::CUTF8String("Instantiating an archetype through an interface requires using concrete_subtype()"));
+            Expr = ReplaceNodeWithError(Expr);
 
+            return;
+        }
+
+        // A concrete_subtype() instantiation cannot have arguments
         if (InstantiationAst._bIsDynamicConcreteType && InstantiationAst._BodyAst.Exprs().IsFilled())
         {
             TSRef<CExpressionBase>& Expr = InstantiationAst._BodyAst.Exprs()[0];
@@ -15389,113 +15400,119 @@ private:
         }
 
         const CTypeBase* ConstructorPositiveReturnType = nullptr;
-        // Analyze each expression in the body of the archetype.
-        for (TSRef<CExpressionBase>& Expr : InstantiationAst._BodyAst.Exprs())
+
+        // If we have a class type, then we should process the initialization arguments.
+        // A concrete_subtype() initialization shouldn't have arguments and should have glitched out above.
+        if (Class)
         {
-            // Check that the expression is a definition: i.e. id := ...
-            if (TSPtr<CExprDefinition> Definition = AsNullable<CExprDefinition>(Expr))
+            // Analyze each expression in the body of the archetype.
+            for (TSRef<CExpressionBase>& Expr : InstantiationAst._BodyAst.Exprs())
             {
-                AnalyzeArchetypeDefinitionArgument(
-                    InstantiationAst,
-                    *Class,
-                    DataMemberIndex,
-                    Definition.AsRef(),
-                    ExprCtx);
+                // Check that the expression is a definition: i.e. id := ...
+                if (TSPtr<CExprDefinition> Definition = AsNullable<CExprDefinition>(Expr))
+                {
+                    AnalyzeArchetypeDefinitionArgument(
+                        InstantiationAst,
+                        *Class,
+                        DataMemberIndex,
+                        Definition.AsRef(),
+                        ExprCtx);
 
-                if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
-                {
-                    if (auto InvokeType = AsNullable<CExprInvokeType>(Definition->Value()))
+                    if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
                     {
-                        MaybeAppendUnsupportedAttributeValueErrors(InvokeType->_Argument);
-                    }
-                }
-            }
-            else if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
-            {
-                AppendGlitch(
-                    *Expr,
-                    uLang::EDiagnostic::ErrAssembler_AttributeError,
-                    uLang::CUTF8String("Unsupported attribute value expression: %s", Expr->GetErrorDesc().AsCString()));
-                Expr = ReplaceNodeWithError(Expr);
-            }
-            else
-            {
-                SExprArgs ExprArgs;
-                ExprArgs.ArchetypeInstantiationContext = ArchetypeInstantiationArgument;
-                if (TSPtr<CExpressionBase> NewExpr = AnalyzeExpressionAst(
-                    Expr,
-                    ExprCtx.WithResultIsIgnored().With(ExprCtx.AllowedEffects.With(EEffect::suspends, false)),
-                    ExprArgs))
-                {
-                    Expr = NewExpr.AsRef();
-                }
-
-                if (Expr->GetNodeType() == Cases<EAstNodeType::Flow_CodeBlock, EAstNodeType::Flow_Let>)
-                {
-                    // Allow but do nothing
-                }
-                else if (const CExprIdentifierFunction* ConstructorIdentifier = GetConstructorInvocationCallee(*Expr))
-                {
-                    if (ConstructorPositiveReturnType)
-                    {
-                        AppendGlitch(*Expr, EDiagnostic::ErrSemantic_MultipleConstructorInvocations);
-                    }
-                    ConstructorPositiveReturnType = &static_cast<const CFunctionType*>(ConstructorIdentifier->GetResultType(*_Program))->GetReturnType();
-                    if (VerseFN::UploadedAtFNVersion::StrictConstructorFunctionInvocation(_Context._Package->_UploadedAtFNVersion))
-                    {
-                        if (!Constrain(Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
+                        if (auto InvokeType = AsNullable<CExprInvokeType>(Definition->Value()))
                         {
-                            AppendGlitch(
-                                *Expr,
-                                EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
-                                "Constructor invocation in archetype instantiation must be the same class or immediate superclass of the instantiated class.");
-                        }
-                        if (Class->_Superclass && !Constrain(ConstructorPositiveReturnType, Class->_Superclass->_NegativeClass))
-                        {
-                            AppendGlitch(
-                                *Expr,
-                                EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
-                                "Constructor invocation in archetype instantiation must be the same class or immediate superclass of the instantiated class.");
-                        }
-                    }
-                    else
-                    {
-                        if (!Constrain(Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
-                        {
-                            AppendGlitch(
-                                *Expr,
-                                EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
-                                "Constructor invocation in archetype instantiation must be the same class or superclass of the instantiated class.");
+                            MaybeAppendUnsupportedAttributeValueErrors(InvokeType->_Argument);
                         }
                     }
                 }
-                // NOTE: (yiliang.siew) This preserves the mistake we shipped in `28.20` where mixed use of separators in
-                // archetype instantiations wrapped the sub-expressions into an implicit `block`, but in other places, it
-                // did not.
-                else if (Expr->GetNodeType() == EAstNodeType::Invoke_MakeTuple
-                    && VerseFN::UploadedAtFNVersion::EnforceDontMixCommaAndSemicolonInBlocks(_Context._Package->_UploadedAtFNVersion))
-                {
-                    AppendGlitch(*Expr, EDiagnostic::WarnSemantic_StricterErrorCheck, "Mixing comma and semicolon/newline in an instantiation is incorrect. In a future version of Verse this will be an error, now the parts deliminated by comma will not be used when instaniating.");
-                    // Wrap the MakeTuple in a code block to mimic the old behavior and keep
-                    // the later compiler stages from asserting on the unexpected node type.
-                    TSPtr<CExprCodeBlock> Block = MakeCodeBlock();
-                    Block->SetNonReciprocalMappedVstNode(Expr->GetMappedVstNode());
-                    Block->SetSubExprs({ Move(Expr) });
-                    Expr = Move(Block);
-                }
-                else
+                else if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
                 {
                     AppendGlitch(
                         *Expr,
-                        EDiagnostic::ErrSemantic_Unsupported,
-                        "Unsupported argument to archetype instantiation.");
+                        uLang::EDiagnostic::ErrAssembler_AttributeError,
+                        uLang::CUTF8String("Unsupported attribute value expression: %s", Expr->GetErrorDesc().AsCString()));
                     Expr = ReplaceNodeWithError(Expr);
                 }
-            }
-            InstantiationAst.AppendArgument(Move(Expr));
-        }
+                else
+                {
+                    SExprArgs ExprArgs;
+                    ExprArgs.ArchetypeInstantiationContext = ArchetypeInstantiationArgument;
+                    if (TSPtr<CExpressionBase> NewExpr = AnalyzeExpressionAst(
+                        Expr,
+                        ExprCtx.WithResultIsIgnored().With(ExprCtx.AllowedEffects.With(EEffect::suspends, false)),
+                        ExprArgs))
+                    {
+                        Expr = NewExpr.AsRef();
+                    }
 
-        InstantiationAst._BodyAst.Exprs().Empty();
+                    if (Expr->GetNodeType() == Cases<EAstNodeType::Flow_CodeBlock, EAstNodeType::Flow_Let>)
+                    {
+                        // Allow but do nothing
+                    }
+                    else if (const CExprIdentifierFunction* ConstructorIdentifier = GetConstructorInvocationCallee(*Expr))
+                    {
+                        if (ConstructorPositiveReturnType)
+                        {
+                            AppendGlitch(*Expr, EDiagnostic::ErrSemantic_MultipleConstructorInvocations);
+                        }
+                        ConstructorPositiveReturnType = &static_cast<const CFunctionType*>(ConstructorIdentifier->GetResultType(*_Program))->GetReturnType();
+                        if (VerseFN::UploadedAtFNVersion::StrictConstructorFunctionInvocation(_Context._Package->_UploadedAtFNVersion))
+                        {
+                            if (!Constrain(Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
+                            {
+                                AppendGlitch(
+                                    *Expr,
+                                    EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
+                                    "Constructor invocation in archetype instantiation must be the same class or immediate superclass of the instantiated class.");
+                            }
+                            if (Class->_Superclass && !Constrain(ConstructorPositiveReturnType, Class->_Superclass->_NegativeClass))
+                            {
+                                AppendGlitch(
+                                    *Expr,
+                                    EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
+                                    "Constructor invocation in archetype instantiation must be the same class or immediate superclass of the instantiated class.");
+                            }
+                        }
+                        else
+                        {
+                            if (!Constrain(Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
+                            {
+                                AppendGlitch(
+                                    *Expr,
+                                    EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
+                                    "Constructor invocation in archetype instantiation must be the same class or superclass of the instantiated class.");
+                            }
+                        }
+                    }
+                    // NOTE: (yiliang.siew) This preserves the mistake we shipped in `28.20` where mixed use of separators in
+                    // archetype instantiations wrapped the sub-expressions into an implicit `block`, but in other places, it
+                    // did not.
+                    else if (Expr->GetNodeType() == EAstNodeType::Invoke_MakeTuple
+                        && VerseFN::UploadedAtFNVersion::EnforceDontMixCommaAndSemicolonInBlocks(_Context._Package->_UploadedAtFNVersion))
+                    {
+                        AppendGlitch(*Expr, EDiagnostic::WarnSemantic_StricterErrorCheck, "Mixing comma and semicolon/newline in an instantiation is incorrect. In a future version of Verse this will be an error, now the parts deliminated by comma will not be used when instaniating.");
+                        // Wrap the MakeTuple in a code block to mimic the old behavior and keep
+                        // the later compiler stages from asserting on the unexpected node type.
+                        TSPtr<CExprCodeBlock> Block = MakeCodeBlock();
+                        Block->SetNonReciprocalMappedVstNode(Expr->GetMappedVstNode());
+                        Block->SetSubExprs({ Move(Expr) });
+                        Expr = Move(Block);
+                    }
+                    else
+                    {
+                        AppendGlitch(
+                            *Expr,
+                            EDiagnostic::ErrSemantic_Unsupported,
+                            "Unsupported argument to archetype instantiation.");
+                        Expr = ReplaceNodeWithError(Expr);
+                    }
+                }
+                InstantiationAst.AppendArgument(Move(Expr));
+            }
+
+            InstantiationAst._BodyAst.Exprs().Empty();
+        }
 
         // Check for members that needed to be initialized but were not.
         for (SDataMemberInfo& MemberInfo : DataMemberIndex._DataMemberInfos)
