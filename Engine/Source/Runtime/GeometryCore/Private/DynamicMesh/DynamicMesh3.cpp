@@ -53,8 +53,8 @@ FDynamicMesh3::FDynamicMesh3(const FDynamicMesh3& Other)
 	Edges{ Other.Edges },
 	EdgeRefCounts{ Other.EdgeRefCounts }
 {
-	ShapeChangeStamp.store(Other.ShapeChangeStamp);
-	TopologyChangeStamp.store(Other.TopologyChangeStamp);
+	ChangeStampShape.Set(Other.ChangeStampShape.GetValue());
+	ChangeStampTopology.Set(Other.ChangeStampTopology.GetValue());
 
 	if (Other.HasAttributes())
 	{
@@ -83,8 +83,8 @@ FDynamicMesh3::FDynamicMesh3(FDynamicMesh3&& Other)
 
 	AttributeSet{ MoveTemp( Other.AttributeSet ) }
 {
-	ShapeChangeStamp.store(Other.ShapeChangeStamp);
-	TopologyChangeStamp.store(Other.TopologyChangeStamp);
+	ChangeStampShape.Set(Other.ChangeStampShape.GetValue());
+	ChangeStampTopology.Set(Other.ChangeStampTopology.GetValue());
 
 	if (AttributeSet)
 	{
@@ -124,8 +124,8 @@ const FDynamicMesh3 & FDynamicMesh3::operator=(FDynamicMesh3 && Other)
 		AttributeSet->Reparent(this);
 	}
 	
-	ShapeChangeStamp.store(Other.ShapeChangeStamp);
-	TopologyChangeStamp.store(Other.TopologyChangeStamp);
+	ChangeStampShape.Set(Other.ChangeStampShape.GetValue());
+	ChangeStampTopology.Set(Other.ChangeStampTopology.GetValue());
 
 	return *this;
 }
@@ -235,8 +235,8 @@ void FDynamicMesh3::Copy(const FDynamicMesh3& copy, bool bNormals, bool bColors,
 		DiscardAttributes();
 	}
 
-	ShapeChangeStamp.store(copy.ShapeChangeStamp);
-	TopologyChangeStamp.store(copy.TopologyChangeStamp);
+	ChangeStampShape.Set(copy.ChangeStampShape.GetValue());
+	ChangeStampTopology.Set(copy.ChangeStampTopology.GetValue());
 }
 
 void FDynamicMesh3::AppendWithOffsets(const FDynamicMesh3& ToAppend, FAppendInfo* OutAppendInfo)
@@ -425,8 +425,8 @@ void FDynamicMesh3::CompactCopy(const FDynamicMesh3& copy, bool bNormals, bool b
 		AttributeSet->CompactCopy(*CompactInfo, *copy.Attributes());
 	}
 
-	ShapeChangeStamp.store(copy.ShapeChangeStamp);
-	TopologyChangeStamp.store(copy.TopologyChangeStamp);
+	ChangeStampShape.Set(copy.ChangeStampShape.GetValue());
+	ChangeStampTopology.Set(copy.ChangeStampTopology.GetValue());
 }
 
 void FDynamicMesh3::Clear()
@@ -449,8 +449,8 @@ void FDynamicMesh3::Clear()
 
 	AttributeSet.Reset();
 
-	ShapeChangeStamp.store(1);
-	TopologyChangeStamp.store(1);
+	ChangeStampShape.Set(1);
+	ChangeStampTopology.Set(1);
 }
 
 

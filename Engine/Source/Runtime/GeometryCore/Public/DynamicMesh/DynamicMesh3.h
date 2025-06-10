@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "Async/TransactionallySafeMutex.h"
 #include "BoxTypes.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -193,15 +194,74 @@ protected:
 	/** Extended Attributes for the Mesh (UV layers, Hard Normals, additional Polygroup Layers, etc) */
 	TUniquePtr<FDynamicMeshAttributeSet> AttributeSet{};
 
-	/** 
-	 * Enable/Disable updating of ShapeChangeStamp. This can be problematic in multi-threaded contexts so it is disabled by default. 
-	 * In fact, it is not suggested that these be used at all (see commment for SetShapeChangeStampEnabled).
-	 */
+protected:
+	UE_DEPRECATED(5.7, "bEnableShapeChangeStamp is no longer used. Use SetShapeChangeStampEnabled and HasShapeChangeStampEnabled instead.") 
 	bool bEnableShapeChangeStamp = false;
-	/** If bEnableShapeChangeStamp=true, The shape change stamp is incremented any time a function that modifies the mesh shape or topology is called */
-	std::atomic<uint32> ShapeChangeStamp = 1;
-	/** The topology change stamp is incremented any time a function that modifies the mesh topology is called */
-	std::atomic<uint32> TopologyChangeStamp = 1;
+	
+	UE_DEPRECATED(5.7, "ShapeChangeStamp is no longer used. Use GetShapeChangeStamp or UpdateChangeStamps instead.") 
+	std::atomic<uint32> ShapeChangeStamp = 0;
+	UE_DEPRECATED(5.7, "TopologyChangeStamp is no longer used. Use GetTopologyChangeStamp or UpdateChangeStamps instead.") 
+	std::atomic<uint32> TopologyChangeStamp = 0;
+
+private:
+	struct ChangeStamp
+	{
+		/** Enable/disable this change stamp. */
+		bool bIsEnabled = false;
+
+		/** The change stamp is incremented when modifications occur, if `bIsEnabled` is set. It's guarded by Mutex. */
+		uint32 Value = 1;
+
+		/** Guards Value. */
+		FTransactionallySafeMutex& Mutex;
+
+		/** Updates the change stamp in an thread-safe, transactionally-safe way. Does nothing if `bIsEnabled` is not set. */
+		void IncrementIfEnabled()
+		{
+			if (bIsEnabled)
+			{
+				Mutex.Lock();
+				++Value;
+				Mutex.Unlock();
+			}
+		}
+
+		/** Overwrites the change stamp in an thread-safe, transactionally-safe way. Does nothing if `bIsEnabled` is not set. */
+		void Set(uint32 NewValue)
+		{
+			if (bIsEnabled)
+			{
+				Mutex.Lock();
+				Value = NewValue;
+				Mutex.Unlock();
+			}
+		}
+
+		/** Returns the current change value in a thread-safe, transactionally-safe way. Returns 1 if `bIsEnabled` is not set. */
+		uint32 GetValue() const
+		{
+			uint32 Result = 1; 
+
+			if (bIsEnabled)
+			{
+				Mutex.Lock();
+				Result = Value;
+				Mutex.Unlock();
+			}
+
+			return Result;
+		}
+	};
+
+	// We share this mutex across both change stamps since it's only held for a few cycles.
+	FTransactionallySafeMutex ChangeStampMutex;
+
+	// Shape change tracking can be problematic in multi-threaded contexts so they're disabled by default. 
+	// In fact, it is not suggested that these be used at all (see comment for SetShapeChangeStampEnabled.
+	ChangeStamp ChangeStampShape{.bIsEnabled = false, .Mutex = ChangeStampMutex};
+
+	// Topological change tracking is enabled by default.
+	ChangeStamp ChangeStampTopology{.bIsEnabled = true, .Mutex = ChangeStampMutex};
 
 public:
 	/** Default constructor */
@@ -416,48 +476,65 @@ public:
 	 */
 	void SetShapeChangeStampEnabled(bool bEnabled)
 	{
-		bEnableShapeChangeStamp = bEnabled;
+		ChangeStampShape.bIsEnabled = bEnabled;
 	}
 
-	/** @return true if Shape ChangeStamp is enabled (disabled by default) */
+	/** Enable/disable incrementing of the TopologyChangeStamp. */
+	void SetTopologyChangeStampEnabled(bool bEnabled)
+	{
+		ChangeStampTopology.bIsEnabled = bEnabled;
+	}
+
+	/** @return true if shape ChangeStamp is enabled (disabled by default) */
 	bool HasShapeChangeStampEnabled() const
 	{
-		return bEnableShapeChangeStamp;
+		return ChangeStampShape.bIsEnabled;
+	}
+
+	/** @return true if topology ChangeStamp is enabled (disabled by default) */
+	bool HasTopologyChangeStampEnabled() const
+	{
+		return ChangeStampTopology.bIsEnabled;
 	}
 
 	/** Increment the specified ChangeStamps, if they are enabled. Thread-safe. */
 	void UpdateChangeStamps(bool bShapeChange, bool bTopologyChange)
 	{
-		if (bEnableShapeChangeStamp && (bShapeChange || bTopologyChange))
+		if (bShapeChange || bTopologyChange)
 		{
-			ShapeChangeStamp++;		// atomic increment
+			ChangeStampShape.IncrementIfEnabled();
 		}
 		if (bTopologyChange)
 		{
-			TopologyChangeStamp++;	// atomic increment
+			ChangeStampTopology.IncrementIfEnabled();
 		}
 	}
 
-	/** ShapeChangeStamp is incremented any time a mesh vertex position is changed or the mesh topology is modified, if bEnableShapeChangeStamp=true */
+	/** 
+	 * Returns the current ShapeChangeStamp. This is incremented any time a mesh vertex position is changed _or_ the mesh topology is modified. 
+	 * Change stamps are disabled by default.
+	 */
 	inline uint32 GetShapeChangeStamp() const
 	{
-		ensureMsgf(bEnableShapeChangeStamp, TEXT("ShapeChange Tracking is not enabled on this mesh. Use SetShapeChangeStampEnabled() to enable, or use GetChangeStamp() to avoid this ensure."));
-		return ShapeChangeStamp;
+		ensureMsgf(ChangeStampShape.bIsEnabled, TEXT("Shape change tracking is not enabled on this mesh. Use SetShapeChangeStampEnabled() to enable."));
+		return ChangeStampShape.GetValue();
 	}
 
-	/** TopologyChangeStamp is incremented when the mesh topology is modified */
+	/** 
+	 * Returns the current TopologyChangeStamp. This is incremented when the mesh topology is modified. 
+	 * Change stamps are disabled by default. 
+	 */
 	inline uint32 GetTopologyChangeStamp() const
 	{
-		return TopologyChangeStamp;
+		ensureMsgf(ChangeStampTopology.bIsEnabled, TEXT("Topology change tracking is not enabled on this mesh. Use SetTopologyChangeStampEnabled() to enable."));
+		return ChangeStampTopology.GetValue();
 	}
 
-	/** ChangeStamp is a combination of the Shape and Topology ChangeStamps */
+	/** ChangeStamp is a combination of the Shape and Topology ChangeStamps. If neither flag is enabled, this value will never change. */
 	inline uint64 GetChangeStamp() const
 	{
-		return ShapeChangeStamp + TopologyChangeStamp;
+		return ChangeStampShape.GetValue() + ChangeStampTopology.GetValue();
 	}
-
-
 
 	//
 	// Mesh Element Iterators
