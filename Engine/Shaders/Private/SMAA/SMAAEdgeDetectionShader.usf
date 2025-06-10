@@ -35,7 +35,7 @@ struct FSMAAEdgeDetectionScreenVertexOutput
 
 	void MainPS(
 		FSMAAEdgeDetectionScreenVertexOutput Input,
-		out float4 OutColor : SV_Target0)
+		out float2 OutColor : SV_Target0)
 	{
 		OutColor.rg = SMAAColorEdgeDetectionPS(Input.UV, Input.Offset, Input_Texture);
 	}
