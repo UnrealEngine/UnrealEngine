@@ -161,6 +161,12 @@ public:
 		return Pairs.Num();
 	}
 
+	/** @return The number of elements the map can hold before reallocation. */
+	[[nodiscard]] FORCEINLINE int32 Max() const
+	{
+		return Pairs.Max();
+	}
+
 	/** 
 	 * Helper function to return the amount of memory allocated by this container.
 	 * Only returns the size of allocations made directly by the container, not the elements themselves.

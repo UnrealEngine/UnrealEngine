@@ -932,6 +932,12 @@ public:
 		return Data.Num() - NumFreeIndices;
 	}
 
+	/** @return The number of elements the array can hold before reallocation. */
+	[[nodiscard]] int32 Max() const
+	{
+		return Data.Max();
+	}
+
 	/**
 	 * Checks that the specified address is not part of an element within the container.  Used for implementations
 	 * to check that reference arguments aren't going to be invalidated by possible reallocation.
@@ -1432,6 +1438,12 @@ public:
 	[[nodiscard]] int32 Num() const
 	{
 		return Data.Num() - NumFreeIndices;
+	}
+
+	/** @return The number of elements the array can hold before reallocation. */
+	[[nodiscard]] int32 Max() const
+	{
+		return Data.Max();
 	}
 
 	[[nodiscard]] int32 NumUnchecked() const

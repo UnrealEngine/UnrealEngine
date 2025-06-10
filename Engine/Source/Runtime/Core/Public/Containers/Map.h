@@ -290,6 +290,12 @@ public:
 		return Pairs.Num();
 	}
 
+	/** @return The number of elements the map can hold before reallocation. */
+	[[nodiscard]] FORCEINLINE int32 Max() const
+	{
+		return Pairs.Max();
+	}
+
 	/** @return The max valid index of the elements in the sparse storage. */
 	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
 	{
@@ -1920,6 +1926,12 @@ public:
 	[[nodiscard]] int32 Num() const
 	{
 		return Pairs.Num();
+	}
+
+	/** @return The number of elements the map can hold before reallocation. */
+	[[nodiscard]] int32 Max() const
+	{
+		return Pairs.Max();
 	}
 
 	[[nodiscard]] int32 NumUnchecked() const

@@ -448,6 +448,12 @@ public:
 		return Elements.Num();
 	}
 
+	/** @return The number of elements the set can hold before reallocation. */
+	[[nodiscard]] FORCEINLINE int32 Max() const
+	{
+		return Elements.Max();
+	}
+
 	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
 	{
 		return Elements.GetMaxIndex();
@@ -1809,6 +1815,12 @@ public:
 	[[nodiscard]] int32 Num() const
 	{
 		return Elements.Num();
+	}
+
+	/** @return The number of elements the set can hold before reallocation. */
+	[[nodiscard]] int32 Max() const
+	{
+		return Elements.Max();
 	}
 
 	[[nodiscard]] int32 NumUnchecked() const

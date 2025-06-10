@@ -162,6 +162,12 @@ public:
 		return Elements.Num();
 	}
 
+	/** @return The number of elements the set can hold before reallocation. */
+	[[nodiscard]] FORCEINLINE int32 Max() const
+	{
+		return Elements.Max();
+	}
+
 	/** @return The max valid index of the elements in the inner array. */
 	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
 	{
