@@ -114,7 +114,7 @@ public:
 	bool bUseCapture = true;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
-	TArray<TSoftObjectPtr<ALandscape>> BottomContourLandscapeActors;
+	TArray<TSoftObjectPtr<AActor>> BottomContourLandscapeActors;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	TArray<TSoftObjectPtr<AActor>> BottomContourActors;
