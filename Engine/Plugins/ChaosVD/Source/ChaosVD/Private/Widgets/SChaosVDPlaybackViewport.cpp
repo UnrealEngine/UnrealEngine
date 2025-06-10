@@ -104,11 +104,18 @@ void SChaosVDPlaybackViewport::Construct(const FArguments& InArgs, TWeakPtr<FCha
 			CVDEdMode->SetWorld(ScenePtr->GetUnderlyingWorld());
 		}
 	}
-
+	
+	TSharedPtr<SWidget> ViewportToolbar = BuildViewportToolbar();
+	
 	ChildSlot
 	[
 		// 3D Viewport
 		SNew(SVerticalBox)
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			ViewportToolbar.IsValid() ? ViewportToolbar.ToSharedRef() : SNullWidget::NullWidget
+		]
 		+SVerticalBox::Slot()
 		.FillHeight(0.9f)
 		[
