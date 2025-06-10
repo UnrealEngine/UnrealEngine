@@ -8,6 +8,7 @@
 #include "StateTreeExecutionContext.h"
 #include "StructUtils/PropertyBag.h"
 #include "TraitCore/ExecutionContext.h"
+#include "AnimNextStateTreeContext.h"
 
 #if WITH_EDITOR
 #include "AnimNextStateTreeEditorOnlyTypes.h"
@@ -19,6 +20,9 @@
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeRigVMTaskBase"
+
+#include "AnimNextRigVMAsset.h"
+#include "UAFRigVMComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextStateTreeRigVMTaskBase)
 
@@ -36,51 +40,38 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecut
 	if (FAnimNextStateTreeRigVMTaskInstanceData* InstanceData = Context.GetInstanceDataPtr<FAnimNextStateTreeRigVMTaskInstanceData>(*this))
 	{
 		FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
-		const UE::AnimNext::FExecutionContext* AnimExecContext = ExecContext.GetAnimExecuteContext();
+		FAnimNextGraphInstance& GraphInstance = ExecContext.GetGraphInstance();
 
 		// Need const cast as VM execution isn't const.
-		if (UAnimNextDataInterface* RigVMInstance = const_cast<UAnimNextDataInterface*>(AnimExecContext->GetRootGraphInstance().GetDataInterface()))
+		if (UAnimNextRigVMAsset* RigVMAsset = const_cast<UAnimNextRigVMAsset*>(GraphInstance.GetAsset<UAnimNextRigVMAsset>()))
 		{
-			// @TODO: For now don't pass result name. Since we use fire and forget
-			// Cache RigVM variable indexes, which can vary as they are parent derived
-			if (!InstanceData->VariableIndexCache.IsIndexCacheInitialized() && !InstanceData->VariableIndexCache.TryPopulateIndexCache(InstanceData->ParamData, RigVMInstance, RigVMFunctionHeader.Name, NAME_None))
+#if WITH_EDITOR
+			if (!InstanceData->FunctionHandle.IsValidForVM(RigVMAsset->GetRigVM()->GetVMHash()))
+#else
+			if (!InstanceData->FunctionHandle.IsValid())
+#endif
+			{
+				InstanceData->FunctionHandle = RigVMAsset->GetFunctionHandle(InternalEventName);
+			}
+
+			if (!ensure(InstanceData->FunctionHandle.IsValid() && ResultIndex != INDEX_NONE))
 			{
 				return EStateTreeRunStatus::Failed;
 			}
 
-			// Prior to execution, copy over ST binding values to RigVM variables
-			FAnimNextGraphInstance& GraphInstance = AnimExecContext->GetRootGraphInstance();
-			TArrayView<const uint8> ArgumentIndexes = InstanceData->VariableIndexCache.GetVMArgumentIndexes();
-			TConstArrayView<FPropertyBagPropertyDesc> StateTreePropertyDescs = InstanceData->ParamData.GetPropertyBagStruct()->GetPropertyDescs();
-			TConstArrayView<FPropertyBagPropertyDesc> AnimNextGraphPropertyDescs = GraphInstance.GetVariables().GetPropertyBagStruct()->GetPropertyDescs();
-			FStructView StateTreeParamData = InstanceData->ParamData.GetMutableValue();
-
-			for (int32 Index = 0; Index < ArgumentIndexes.Num(); Index++)
-			{
-				uint8 RigVMExternalVariableIndex = ArgumentIndexes[Index];
-
-				const FPropertyBagPropertyDesc& StateTreePropertyDesc = StateTreePropertyDescs[Index];
-				void* SourceAddress = StateTreePropertyDesc.CachedProperty->ContainerPtrToValuePtr<void*>(StateTreeParamData.GetMemory());
-
-				const FPropertyBagPropertyDesc& AnimNextGraphDesc = AnimNextGraphPropertyDescs[RigVMExternalVariableIndex];
-				GraphInstance.GetMutableVariables().SetValue(AnimNextGraphDesc.Name, StateTreePropertyDesc.CachedProperty, StateTreeParamData.GetMemory());
-			}
-
-			FRigVMExtendedExecuteContext& ExtendedExecuteContext = GraphInstance.GetExtendedExecuteContext();
-			FAnimNextExecuteContext& AnimNextContext = GraphInstance.GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
+			FUAFRigVMComponent& RigVMComponent = GraphInstance.GetComponent<FUAFRigVMComponent>();
+			FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
+			FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
 
 			FAnimNextGraphContextData ContextData(GraphInstance.GetModuleInstance(), &GraphInstance);
 			UE::AnimNext::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 			// @TODO: Add option to execute per tick?
-			RigVMInstance->GetVM()->ExecuteVM(ExtendedExecuteContext, InternalEventName);
+			RigVMAsset->CallFunctionHandle(InstanceData->FunctionHandle, ExtendedExecuteContext, InstanceData->Parameters);
 
 			// @TODO: For now we use a fire & forget model. But in the future we might want users to be able to bind to the result value from a function
-			// This will require a special UI customization, & standalone execute is useful for modifying existing vars. So save for later effort.
-			//if (ensure(ExtendedExecuteContext.ExternalVariableRuntimeData.IsValidIndex(InstanceData->VariableIndexCache.GetVMResultIndex())))
-			//{
-			//	auto Result = *ExtendedExecuteContext.ExternalVariableRuntimeData[InstanceData->VariableIndexCache.GetVMResultIndex()].Memory;
-			//}
+			// This will require a special UI customization, & standalone execute is useful for modifying existing vars. So save for later effort.	
+			//return InstanceData->Parameters.GetValueBool(InstanceData->Parameters.GetPropertyBagStruct()->GetPropertyDescs()[ResultIndex]).GetValue();
 
 			return EStateTreeRunStatus::Running;
 		}
@@ -127,26 +118,28 @@ void FAnimNextStateTreeRigVMTaskBase::PostEditNodeChangeChainProperty(const FPro
 			};
 
 			RigVMFunctionHeader = GetRigVMFunctionHeader(TaskFunctionName);
-			InstanceData->ParamData = FRigVMMemoryStorageStruct();
+			InstanceData->Parameters.Reset();
+			ResultIndex = INDEX_NONE;
 
-			TArray<FRigVMPropertyDescription> RigVMPropertyDescriptions;
+			TArray<FPropertyBagPropertyDesc> PropertyDescs;
+			PropertyDescs.Reserve(RigVMFunctionHeader.Arguments.Num());
 			for (const FRigVMGraphFunctionArgument& Argument : RigVMFunctionHeader.Arguments)
 			{
-				if (Argument.Direction == ERigVMPinDirection::Input)
+				if (Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output)
 				{
 					FString CppTypeString = Argument.CPPType.ToString();
 					UObject* CppTypeObject = Argument.CPPTypeObject.Get();
-					FRigVMPropertyDescription RigVMPropertyDescription = FRigVMPropertyDescription(Argument.Name, CppTypeString, CppTypeObject, Argument.DefaultValue);
-					RigVMPropertyDescriptions.Add(RigVMPropertyDescription);
-				}
-				else if (Argument.Direction == ERigVMPinDirection::Output)
-				{
-					ensure(Argument.CPPType == RigVMTypeUtils::BoolTypeName);
-					ResultName = Argument.Name;
+					FPropertyBagPropertyDesc PropertyDesc = FRigVMMemoryStorageStruct::GeneratePropertyBagDescriptor(FRigVMPropertyDescription(Argument.Name, CppTypeString, CppTypeObject, Argument.DefaultValue));
+					if (Argument.Direction == ERigVMPinDirection::Output && Argument.CPPType == RigVMTypeUtils::BoolTypeName)
+					{
+						PropertyDesc.PropertyFlags &= ~CPF_Edit;	// Hide the result from the UI
+						ResultIndex = PropertyDescs.Num();
+					}
+					PropertyDescs.Add(PropertyDesc);
 				}
 			}
 		
-			InstanceData->ParamData.AddProperties(RigVMPropertyDescriptions);
+			InstanceData->Parameters.AddProperties(PropertyDescs);
 		}
 	}
 }
@@ -159,14 +152,11 @@ void FAnimNextStateTreeRigVMTaskBase::GetProgrammaticFunctionHeaders(FAnimNextSt
 	
 	StateName = State->Name;
 	NodeId = Desc.ID;
-	InternalResultName = FName(FUtils::MakeFunctionWrapperVariableName(RigVMFunctionHeader.Name, ResultName));
+	ResultIndex = INDEX_NONE;
 	InternalEventName = FName(FUtils::MakeFunctionWrapperEventName(RigVMFunctionHeader.Name));
 
 	FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
-	AnimNextFunctionHeader.Wrapped = RigVMFunctionHeader;
-	AnimNextFunctionHeader.bGenerateParamVariables = true;
-	// @TODO: For now don't gen return variables. Since we use fire and forget
-	AnimNextFunctionHeader.bGenerateReturnVariables = false;
+	AnimNextFunctionHeader.FunctionHeader = RigVMFunctionHeader;
 	OutCompileContext.GetMutableFunctionHeaders().Add(AnimNextFunctionHeader);
 }
 

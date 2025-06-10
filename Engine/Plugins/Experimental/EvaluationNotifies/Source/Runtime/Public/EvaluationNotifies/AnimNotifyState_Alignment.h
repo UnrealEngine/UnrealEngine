@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AnimNode_EvaluationNotifies.h"
+#include "Variables/AnimNextVariableReference.h"
 #include "AnimNotifyState_Alignment.generated.h"
 
 UENUM()
@@ -185,6 +186,9 @@ class UNotifyState_AlignToGround : public UNotifyState_AlignmentBase
 {
 	GENERATED_BODY()
 
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+
 	public:
 	
 	UPROPERTY(EditAnywhere, Category = "Trace Settings")
@@ -202,11 +206,17 @@ class UNotifyState_AlignToGround : public UNotifyState_AlignmentBase
 	
 	UPROPERTY(EditAnywhere, Category = "Trace Settings")
 	TEnumAsByte<ETraceTypeQuery> TraceChannel = TraceTypeQuery1;
-	
+
+#if WITH_EDITORONLY_DATA
 	// Variable to output playback rate modifier to
-	UPROPERTY(EditAnywhere, Category = PlaybackRate)
-	FName PlaybackRateOutputVariable;
-	
+	UPROPERTY()
+	FName PlaybackRateOutputVariable_DEPRECATED;
+#endif
+
+	// Variable to output playback rate modifier to
+	UPROPERTY(EditAnywhere, DisplayName = "Playback Rate Output Variable", Category = PlaybackRate)
+	FAnimNextVariableReference PlaybackRateOutputVariableReference;
+
 	UPROPERTY(EditAnywhere, Category = PlaybackRate)
 	float MinPlaybackRateModifier = 0.5;
 	UPROPERTY(EditAnywhere, Category = PlaybackRate)

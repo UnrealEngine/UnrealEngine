@@ -115,7 +115,7 @@ void FEvaluationNotify_AlignToGroundInstance::End(UE::AnimNext::FEvaluationNotif
 	FEvaluationNotify_AlignmentInstance::End(TraitInstanceData);
 	
 	const UNotifyState_AlignToGround* AlignToGroundNotify = CastChecked<UNotifyState_AlignToGround>(AnimNotify);
-	TraitInstanceData.DataInterface->SetVariable(AlignToGroundNotify->PlaybackRateOutputVariable, 1.0);
+	TraitInstanceData.Instance->SetVariable(AlignToGroundNotify->PlaybackRateOutputVariableReference, 1.0);
 }
 
 bool FEvaluationNotify_AlignToGroundInstance::GetTargetTransform(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData, FTransform& Transform)
@@ -171,7 +171,7 @@ bool FEvaluationNotify_AlignToGroundInstance::GetTargetTransform(UE::AnimNext::F
 			static const FBox UnitBox(FVector(-10, -10, -10), FVector(10, 10, 10));
 			UE_VLOG_OBOX(TraitInstanceData.HostObject, "AlignToGround", Display, UnitBox, Transform.ToMatrixWithScale(), FColor::Red, TEXT(""));
 
-			if (!AlignToGroundNotify->PlaybackRateOutputVariable.IsNone())
+			if (!AlignToGroundNotify->PlaybackRateOutputVariableReference.IsNone())
 			{
 				float AnimatedFallDistance = StartTransform.GetTranslation().Z - EndTransform.GetTranslation().Z;
 				
@@ -188,7 +188,7 @@ bool FEvaluationNotify_AlignToGroundInstance::GetTargetTransform(UE::AnimNext::F
 				
 					float PlaybackRate = FMath::Clamp(PredictionDelta / ModifiedTime, AlignToGroundNotify->MinPlaybackRateModifier, AlignToGroundNotify->MaxPlaybackRateModifier);
 				
-					TraitInstanceData.DataInterface->SetVariable(AlignToGroundNotify->PlaybackRateOutputVariable, (double)PlaybackRate);
+					TraitInstanceData.Instance->SetVariable(AlignToGroundNotify->PlaybackRateOutputVariableReference, (double)PlaybackRate);
 				}
 			}
 			
@@ -219,8 +219,10 @@ FTransform GetModelSpaceTransform(const UE::AnimNext::FLODPoseStack& Pose, FBone
 bool FEvaluationNotify_AlignmentInstance::GetTargetTransform(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData, FTransform& Transform)
 {
 	const UNotifyState_Alignment* AlignmentNotify = CastChecked<UNotifyState_Alignment>(AnimNotify);
-	
-	return TraitInstanceData.DataInterface->GetVariable(AlignmentNotify->TransformName, Transform) == EPropertyBagResult::Success;
+	// TODO: this should be a proper variable reference held on the notify, but currently this uses a 'named transform' system too. Needs resolving
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return TraitInstanceData.Instance->GetVariable(FAnimNextVariableReference(AlignmentNotify->TransformName), Transform) == EPropertyBagResult::Success;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FEvaluationNotify_AlignmentInstance::Update(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData, UE::AnimNext::FEvaluationVM& VM)
@@ -240,7 +242,9 @@ void FEvaluationNotify_AlignmentInstance::Update(UE::AnimNext::FEvaluationNotifi
 			
 			if (AlignmentNotify->Disable != NAME_None)
 			{
-				TraitInstanceData.DataInterface->GetVariable(AlignmentNotify->Disable, bDisabled);
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				TraitInstanceData.Instance->GetVariable(FAnimNextVariableReference(AlignmentNotify->Disable), bDisabled);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				
 				if (bDisabled)
 				{

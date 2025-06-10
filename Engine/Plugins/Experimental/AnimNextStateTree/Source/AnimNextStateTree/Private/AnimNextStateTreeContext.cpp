@@ -1,22 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextStateTreeContext.h"
-
-#include "AnimNextAnimGraphSettings.h"
+#include "Factory/AnimGraphFactory.h"
+#include "TraitCore/NodeInstance.h"
 #include "TraitCore/TraitStackBinding.h"
 #include "TraitInterfaces/IBlendStack.h"
-#include "TraitInterfaces/IGraphFactory.h"
-#include "TraitInterfaces/ISmoothBlend.h"
 #include "TraitInterfaces/ITimeline.h"
 
-bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject> InAsset, const FAlphaBlendArgs& InBlendArguments, FAnimNextDataInterfacePayload&& InPayload) const
+bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject> InAsset, const FAlphaBlendArgs& InBlendArguments, const FAnimNextFactoryParams& InFactoryParams) const
 {
 	using namespace UE::AnimNext;
-
-	if (Binding == nullptr || Context == nullptr)
-	{
-		return false;
-	}
 
 	TTraitBinding<IBlendStack> BlendStackBinding;
 	if(!Binding->GetStackInterface<IBlendStack>(BlendStackBinding))
@@ -24,8 +17,8 @@ bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject
 		return false;
 	}
 
-	// Get a graph to instantiate
-	const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(*Context, *Binding, InAsset, InPayload);
+	// Instantiate/get a graph from the params
+	const UAnimNextAnimationGraph* AnimationGraph = FAnimGraphFactory::GetOrBuildGraph(InAsset, InFactoryParams.GetBuilder());
 	if(AnimationGraph == nullptr)
 	{
 		return false;
@@ -35,7 +28,7 @@ bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject
 	NewGraphRequest.BlendArgs = InBlendArguments;
 	NewGraphRequest.FactoryObject = InAsset;
 	NewGraphRequest.AnimationGraph = AnimationGraph;
-	NewGraphRequest.GraphPayload = MoveTemp(InPayload);
+	NewGraphRequest.FactoryParams = InFactoryParams;
 
 	BlendStackBinding.PushGraph(*Context, MoveTemp(NewGraphRequest));
 
@@ -44,14 +37,16 @@ bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject
 
 float FAnimNextStateTreeTraitContext::QueryPlaybackRatio(TNonNullPtr<UObject> InAsset) const
 {
-	if (Binding && Context)
+	UE::AnimNext::TTraitBinding<UE::AnimNext::ITimeline> Timeline;
+	if (Binding->GetStackInterface<UE::AnimNext::ITimeline>(Timeline))
 	{
-		UE::AnimNext::TTraitBinding<UE::AnimNext::ITimeline> Timeline;
-		if (Binding->GetStackInterface<UE::AnimNext::ITimeline>(Timeline))
-		{
-			return Timeline.GetState(*Context).GetPositionRatio();
-		}
+		return Timeline.GetState(*Context).GetPositionRatio();
 	}
 
 	return 1.0f;
+}
+
+FAnimNextGraphInstance& FAnimNextStateTreeTraitContext::GetGraphInstance() const
+{
+	return Binding->GetTraitPtr().GetNodeInstance()->GetOwner();
 }

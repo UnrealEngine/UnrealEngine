@@ -4,18 +4,24 @@
 
 #include "Graph/AnimNextGraphInstance.h"
 #include "Graph/AnimNextAnimationGraph.h"
+#include "Module/AnimNextModuleInstance.h"
 
-TWeakPtr<FAnimNextGraphInstance> FAnimNextModuleAnimGraphComponent::AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextGraphInstance* InParentInstance, FName InEntryPoint)
+TWeakPtr<FAnimNextGraphInstance> FAnimNextModuleAnimGraphComponent::AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides)
 {
 	check(InAnimationGraph);
 
-	TSharedPtr<FAnimNextGraphInstance> NewInstance = InAnimationGraph->AllocateInstance(&GetModuleInstance(), nullptr, InParentInstance, InEntryPoint);
+	TSharedPtr<FAnimNextGraphInstance> NewInstance = InAnimationGraph->AllocateInstance(
+		{
+			.ModuleInstance = &GetModuleInstance(),
+			.Overrides = InOverrides
+		});
 	if(!NewInstance.IsValid())
 	{
 		return TWeakPtr<FAnimNextGraphInstance>();
 	}
 
-	GraphInstances.Add(NewInstance);
+	// Persist a strong reference to overrides here
+	GraphInstances.Add(NewInstance.ToSharedRef());
 	return NewInstance;
 }
 
@@ -34,7 +40,7 @@ void FAnimNextModuleAnimGraphComponent::AddStructReferencedObjects(class FRefere
 {
 	for (const TSharedPtr<FAnimNextGraphInstance>& GraphInstance : GraphInstances)
 	{
-		GraphInstance->AddStructReferencedObjects(Collector);
+		Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), GraphInstance.Get());
 	}
 }
 

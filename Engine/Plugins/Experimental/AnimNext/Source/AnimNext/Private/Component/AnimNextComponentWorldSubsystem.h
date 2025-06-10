@@ -84,8 +84,21 @@ class UAnimNextComponentWorldSubsystem : public UAnimNextWorldSubsystem
 	// @param	InDependency		The kind of dependency to remove
 	void RemoveModuleEventDependency(UAnimNextComponent* InComponent, FName InEventName, UAnimNextComponent* OtherComponent, FName OtherEventName, EDependency InDependency);
 
-#if WITH_EDITOR
-	// UAnimNextWorldSubsystem interface
-	virtual void OnModuleCompiled(UAnimNextModule* InModule) override;
-#endif
+	// Set the value of the specified variable
+	// @param	InComponent			The component whose variable we are setting
+	// @param	InVariable			The variable we want to set
+	// @param	InType				The type of the variable we want to set
+	// @param	InData				The data to set the variable with
+	// @return true if the variable was set successfully
+	EPropertyBagResult SetVariable(UAnimNextComponent* InComponent, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData);
+
+	// Accesses the variable of the specified name for writing.
+	// General read access is not provided via this API due to the current double-buffering strategy used to communicate variable writes to worker threads.
+	// This is intended to allow for copy-free writing of larger data structures & arrays, rather than read access. 
+	// @param	InComponent			The component whose variable we are setting
+	// @param	InVariable			The variable we want to access
+	// @param	InType				The type of the variable we want to access
+	// @param	InFunction			Function that will be called to allow modification of the variable
+	// @return true if the variable was accessed successfully
+	EPropertyBagResult WriteVariable(UAnimNextComponent* InComponent, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 };

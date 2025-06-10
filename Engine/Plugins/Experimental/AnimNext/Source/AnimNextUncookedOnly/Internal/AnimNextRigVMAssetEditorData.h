@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimNextControllerBase.h"
+#include "IAnimNextRigVMExportInterface.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "RigVMBlueprint.h"
@@ -10,6 +12,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Variables/AnimNextProgrammaticVariable.h"
+#include "Variables/AnimNextVariableReference.h"
 #include "AnimNextRigVMAssetEditorData.generated.h"
 
 #define UE_API ANIMNEXTUNCOOKEDONLY_API
@@ -17,7 +20,7 @@
 enum class ERigVMGraphNotifType : uint8;
 class UAnimNextRigVMAssetEditorData;
 class UAnimNextEdGraph;
-class UAnimNextDataInterfaceEntry;
+class UAnimNextSharedVariablesEntry;
 class UAnimNextWorkspaceEditorMode;
 struct FAnimNextRigVMAssetCompileContext;
 struct FAnimNextGetFunctionHeaderCompileContext;
@@ -123,10 +126,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimNext|Entries", meta=(ScriptMethod))
 	static ANIMNEXTUNCOOKEDONLY_API UAnimNextEventGraphEntry* AddEventGraph(UAnimNextRigVMAsset* InAsset, FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
-	/** Adds a data interface to an AnimNext asset */
+	/** Adds shared variables to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static ANIMNEXTUNCOOKEDONLY_API UAnimNextDataInterfaceEntry* AddDataInterface(UAnimNextRigVMAsset* InAsset, UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static ANIMNEXTUNCOOKEDONLY_API UAnimNextSharedVariablesEntry* AddSharedVariables(UAnimNextRigVMAsset* InAsset, UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
+	/** Adds shared variables struct to an AnimNext asset */
+	UFUNCTION(BlueprintCallable, Category = "AnimNext|Entries", meta=(ScriptMethod))
+	static ANIMNEXTUNCOOKEDONLY_API UAnimNextSharedVariablesEntry* AddSharedVariablesStruct(UAnimNextRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	
 	/** Adds a function to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static ANIMNEXTUNCOOKEDONLY_API URigVMLibraryNode* AddFunction(UAnimNextRigVMAsset* InAsset, FName InFunctionName, bool bInMutable, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
@@ -145,8 +152,11 @@ public:
 	/** Adds an event graph to this asset */
 	UE_API UAnimNextEventGraphEntry* AddEventGraph(FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
-	/** Adds a data interface to this asset */
-	UE_API UAnimNextDataInterfaceEntry* AddDataInterface(UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	/** Adds shared variables to this asset */
+	UE_API UAnimNextSharedVariablesEntry* AddSharedVariables(const UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	/** Adds shared variables struct to this asset */
+	UE_API UAnimNextSharedVariablesEntry* AddSharedVariablesStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds a function to this asset */
 	UE_API URigVMLibraryNode* AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
@@ -199,7 +209,7 @@ protected:
 	friend class UAnimNextModuleWorkspaceAssetUserData;
 	friend class UE::AnimNext::Editor::SAddVariablesDialog;
 	friend class UE::AnimNext::Editor::FVariableProxyCustomization;
-	friend class UAnimNextDataInterfaceEntry;
+	friend class UAnimNextSharedVariablesEntry;
 	friend struct UE::AnimNext::UncookedOnly::FPublicVariablesImpl;
 	friend UE::AnimNext::Editor::FAnimNextAnimGraphEditorModule;
 	friend class UE::AnimNext::Editor::FCallFunctionSharedDataDetails;
@@ -286,7 +296,7 @@ protected:
 	UE_API virtual TObjectPtr<URigVMGraph> CreateContainedGraphModel(URigVMCollapseNode* CollapseNode, const FName& Name) override;
 
 	// Override called during initialization to determine what RigVM controller class is used
-	virtual TSubclassOf<URigVMController> GetControllerClass() const { return URigVMController::StaticClass(); }
+	virtual TSubclassOf<URigVMController> GetControllerClass() const { return UAnimNextControllerBase::StaticClass(); }
 
 	// Override called during initialization to determine what RigVM execute struct is used
 	virtual UScriptStruct* GetExecuteContextStruct() const PURE_VIRTUAL(UAnimNextRigVMAssetEditorData::GetExecuteContextStruct, return nullptr;)
@@ -471,13 +481,35 @@ protected:
 	// Checks all entries to see if any are public variables
 	UE_API bool HasPublicVariables() const;
 
-	// Gets any public variables that this asset has. Variables have no specified order.
-	// May recurse into implemented data interfaces, so public variables returned by this function may not be directly owned by this asset.
-	UE_API void GetPublicVariables(TArray<UAnimNextVariableEntry*>& OutPublicVariables) const;
+	// Information about a variable returned from GetAllVariables
+	struct FVariableInfo
+	{
+		FName Name;
+		FAnimNextParamType Type;
+		const UObject* SourceObject = nullptr;
+		EAnimNextExportAccessSpecifier Access = EAnimNextExportAccessSpecifier::Private;
+		const FProperty* Property = nullptr;
+		TConstArrayView<uint8> DefaultValue;
+	};
 
-	// Gets any variables that this asset has. Variables have no specified order.
-	// May recurse into implemented data interfaces (for public variables only), so variables returned by this function may not be directly owned by this asset.
-	UE_API void GetAllVariables(TArray<UAnimNextVariableEntry*>& OutPublicVariables) const;
+	// How to recurse when getting variable info
+	enum class EVariableRecursion
+	{
+		SelfOnly,
+		IncludeShared,
+	};
+
+	// How to filter variables by access level when getting variable info
+	enum class EVariableAccessFilter
+	{
+		PublicOnly,
+		All,
+	};
+	
+	// Gets any variables that this asset has according to the pass-in params. Variables have no specified order.
+	// May recurse into shared variables, so variables returned by this function may not be directly owned by this asset. In this case the
+	// SourceObject will indicate where the variable came from.
+	UE_API void GetAllVariables(TArray<FVariableInfo>& OutVariables, EVariableRecursion InRecursion, EVariableAccessFilter InAccess) const;
 
 	// Refresh the 'external' models for the RigVM client to reference
 	UE_API void RefreshExternalModels();
@@ -512,6 +544,19 @@ protected:
 	// Check whether this asset should be recompiled
 	UE_API bool IsDirtyForRecompilation() const;
 
+	// Called during compilation to generate internal variables used for natively-callable RigVM functions
+	void BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext);
+
+	// Called during compilation to generate wrapper events for natively-callable RigVM functions
+	void BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings);
+
+	// Generates a combined property bag consisting of all variables both internal and shared
+	// NOTE: Uses compiled data from the hosting asset uses and thus can introduce circular dependency issues if misused!
+	UE_API FInstancedPropertyBag GenerateCombinedPropertyBag() const;
+
+	// Serialization/post-load fixup for old data
+	void UpgradeDataInterfaces();
+
 	/** All entries in this asset - not saved, discovered at load time and also contains InternalEntries */
 	UPROPERTY(transient)
 	TArray<TObjectPtr<UAnimNextRigVMAssetEntry>> Entries;
@@ -528,12 +573,13 @@ protected:
 
 	// The native C++ struct that is used to communicate with this asset
 	UE_DEPRECATED(5.6, "This property is deprecated. Please use NativeInterfaces instead")
-	UPROPERTY(meta = (ShowDisplayNames, MetaStruct = "/Script/AnimNext.AnimNextNativeDataInterface"))
+	UPROPERTY()
 	TObjectPtr<const UScriptStruct> NativeInterface_DEPRECATED;
 
 	// The list of native C++ structs that are used to communicate with this asset
-	UPROPERTY(EditAnywhere, Category = "Native", meta = (ShowDisplayNames, MetaStruct = "/Script/AnimNext.AnimNextNativeDataInterface"))
-	TArray<TObjectPtr<const UScriptStruct>> NativeInterfaces;
+	UE_DEPRECATED(5.6, "This property is deprecated. Please use NativeInterfaces instead")
+	UPROPERTY()
+	TArray<TObjectPtr<const UScriptStruct>> NativeInterfaces_DEPRECATED;
 
 	UPROPERTY(EditAnywhere, Category = "User Interface")
 	FRigVMEdGraphDisplaySettings RigGraphDisplaySettings;
@@ -561,6 +607,13 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "External Packages", AssetRegistrySearchable)
 	bool bUsesExternalPackages = true;
+
+	UPROPERTY()
+	FName DefaultInjectionSite_DEPRECATED;
+
+	// The injection site (AnimNext Graph) that will be used by default
+	UPROPERTY(EditAnywhere, DisplayName = "Default Injection Site", Category=Injection, meta=(AllowedType = FAnimNextAnimGraph))
+	FAnimNextVariableReference DefaultInjectionSiteReference;
 
 	FOnRigVMCompiledEvent RigVMCompiledEvent;
 
@@ -595,6 +648,8 @@ protected:
 	bool bSuspendPythonMessagesForRigVMClient = true;
 	bool bSuspendEditorDataNotifications = false;
 	bool bSuspendCompilationNotifications = false;
+	bool bSuspendCompilerReports = false;
+	bool bUpgradeDataInterfacesOnLoad = false;
 };
 
 #undef UE_API

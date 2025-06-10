@@ -16,10 +16,10 @@ FText UAssetDefinition_AnimNextEventGraphEntry::GetObjectDisplayNameText(UObject
 	return Variable->GetDisplayName();
 }
 
-FText UAssetDefinition_AnimNextDataInterfaceEntry::GetObjectDisplayNameText(UObject* Object) const
+FText UAssetDefinition_AnimNextSharedVariablesEntry::GetObjectDisplayNameText(UObject* Object) const
 {
-	UAnimNextDataInterfaceEntry* DataInterface = CastChecked<UAnimNextDataInterfaceEntry>(Object);
-	return DataInterface->GetDisplayName();
+	UAnimNextSharedVariablesEntry* SharedVariables = CastChecked<UAnimNextSharedVariablesEntry>(Object);
+	return SharedVariables->GetDisplayName();
 }
 
 #undef LOCTEXT_NAMESPACE

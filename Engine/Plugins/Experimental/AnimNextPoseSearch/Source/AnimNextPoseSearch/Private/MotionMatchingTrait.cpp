@@ -6,13 +6,13 @@
 #include "Animation/BlendSpace.h"
 #include "AnimNextAnimGraphSettings.h"
 #include "Component/AnimNextComponent.h"
-#include "DataInterface/DataInterfaceStructAdapter.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "Graph/AnimNextGraphInstance.h"
-#include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
-#include "GraphInterfaces/AnimNextNativeDataInterface_BlendSpacePlayer.h"
-#include "GraphInterfaces/AnimNextNativeDataInterface_SynchronizeUsingGroups.h"
+#include "Traits/SequencePlayerTraitData.h"
+#include "Traits/BlendSpacePlayerTraitData.h"
+#include "Traits/SynchronizeUsingGroupsTraitData.h"
 #include "IPoseHistory.h"
+#include "Factory/AnimGraphFactory.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "PoseSearch/MultiAnimAsset.h"
@@ -271,8 +271,8 @@ namespace UE::AnimNext
 #endif // ENABLE_ANIM_DEBUG
 
 				FChooserEvaluationContext EvaluationContext(const_cast<UObject*>(AnimContext));
-				const FAnimNextDataInterfaceInstance& Instance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-                EvaluationContext.AddStructViewParam(	FStructView::Make(const_cast<FAnimNextDataInterfaceInstance&>(Instance)));
+				const FUAFAssetInstance& Instance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+                EvaluationContext.AddStructViewParam(	FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)));
                 
 				UPoseSearchLibrary::UpdateMotionMatchingState(
 					&EvaluationContext,
@@ -315,72 +315,67 @@ namespace UE::AnimNext
 					if (ActiveGraphRequest && (ActiveGraphRequest->FactoryObject == AnimationAsset))
 					{
 						check(ActiveGraphRequest->AnimationGraph);
-						for (FStructView& Payload : ActiveGraphRequest->GraphPayload.Get())
+						FAnimNextGraphInstance* ActiveGraphInstance = nullptr;
+						BlendStackBinding.GetActiveGraphInstance(Context, ActiveGraphInstance);
+						check(ActiveGraphInstance);
+
+						ActiveGraphInstance->AccessVariablesStruct<FBlendSpacePlayerData>([&SharedData, &Binding, &bSkipBlend, &MotionMatchingState, DesiredPlayRate](FBlendSpacePlayerData& InBlendSpacePlayer)
 						{
-							if (FAnimNextNativeDataInterface_BlendSpacePlayer* BlendSpacePayload = Payload.GetPtr<FAnimNextNativeDataInterface_BlendSpacePlayer>())
+							const float MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces = SharedData->GetMaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces(Binding);
+							if (FMath::Abs(InBlendSpacePlayer.StartPosition - MotionMatchingState.SearchResult.SelectedTime) < MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces)
 							{
-								const float MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces = SharedData->GetMaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces(Binding);
-								if (FMath::Abs(BlendSpacePayload->StartPosition - MotionMatchingState.SearchResult.SelectedTime) < MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces)
-								{
-									// If we're still on the same blend space, and we're updating blend space inputs dynamically, then DON'T BLEND.
-									bSkipBlend = true;
+								// If we're still on the same blend space, and we're updating blend space inputs dynamically, then DON'T BLEND.
+								bSkipBlend = true;
 
-									BlendSpacePayload->PlayRate = DesiredPlayRate;
+								InBlendSpacePlayer.PlayRate = DesiredPlayRate;
 
-									BlendSpacePayload->XAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.X;
-									BlendSpacePayload->YAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.Y;
-								}
-								break;
+								InBlendSpacePlayer.XAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.X;
+								InBlendSpacePlayer.YAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.Y;
 							}
-						}
+						});
 					}
 				}
 
 				if (!bSkipBlend)
 				{
-					UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
-					NewGraphRequest.BlendArgs = SharedData->BlendArguments;
-
-					// Create a default 'native data interface' payload via which we expect to communicate with the graph 
-					FAnimNextDataInterfacePayload GraphPayload;
-					FInstancedStruct AssetPlayerPayload;
-					// @TODO: Support asset->playload mapping in a more data-driven way
+					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForClass(AnimationAsset->GetClass());
 					if (bIsBlendSpace)
 					{
+						FSynchronizeUsingGroupsData SynchronizeUsingGroups;
 						// Tell blendspace samples to synchronize among themselves, but not with anything else.
-						FInstancedStruct SyncGroupPayload;
-						auto& NativeInterface = SyncGroupPayload.InitializeAs<FAnimNextNativeDataInterface_SynchronizeUsingGroups>();
-						NativeInterface.GroupName = NAME_None;
-						NativeInterface.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
-						NativeInterface.SyncMode = SharedData->GetSyncMode(Binding);
-						NativeInterface.MatchSyncPoint = true;
-						GraphPayload.AddNative(MoveTemp(SyncGroupPayload));
+						SynchronizeUsingGroups.GroupName = NAME_None;
+						SynchronizeUsingGroups.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
+						SynchronizeUsingGroups.SyncMode = SharedData->GetSyncMode(Binding);
+						SynchronizeUsingGroups.bMatchSyncPoint = true;
+						FactoryParams.PushPublicTrait(SynchronizeUsingGroups);
 
-						FAnimNextNativeDataInterface_BlendSpacePlayer& NewNativeInterface = AssetPlayerPayload.InitializeAs<FAnimNextNativeDataInterface_BlendSpacePlayer>();
-						NewNativeInterface.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
+						FBlendSpacePlayerData BlendSpacePlayer;
+						BlendSpacePlayer.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
 
-						NewNativeInterface.XAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.X;
-						NewNativeInterface.YAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.Y;
+						BlendSpacePlayer.XAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.X;
+						BlendSpacePlayer.YAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.Y;
 
-						NewNativeInterface.PlayRate = DesiredPlayRate;
-						NewNativeInterface.StartPosition = MotionMatchingState.SearchResult.SelectedTime;
-						NewNativeInterface.Loop = MotionMatchingState.SearchResult.bLoop;
+						BlendSpacePlayer.PlayRate = DesiredPlayRate;
+						BlendSpacePlayer.StartPosition = MotionMatchingState.SearchResult.SelectedTime;
+						BlendSpacePlayer.bLoop = MotionMatchingState.SearchResult.bLoop;
+						FactoryParams.PushPublicTrait(BlendSpacePlayer);
 					}
 					else
 					{
-						FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = AssetPlayerPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-						NewNativeInterface.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
-						NewNativeInterface.PlayRate = DesiredPlayRate;
-						NewNativeInterface.StartPosition = MotionMatchingState.SearchResult.SelectedTime;
-						NewNativeInterface.Loop = MotionMatchingState.SearchResult.bLoop;
+						FSequencePlayerData AnimSequencePlayer;
+						AnimSequencePlayer.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
+						AnimSequencePlayer.PlayRate = DesiredPlayRate;
+						AnimSequencePlayer.StartPosition = MotionMatchingState.SearchResult.SelectedTime;
+						AnimSequencePlayer.bLoop = MotionMatchingState.SearchResult.bLoop;
+						FactoryParams.PushPublicTrait(AnimSequencePlayer);
 					}
 
-					GraphPayload.AddNative(MoveTemp(AssetPlayerPayload));
-
-					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, AnimationAsset, GraphPayload);
+					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AnimationAsset, FactoryParams);
 					if (AnimationGraph != nullptr)
 					{
-						NewGraphRequest.GraphPayload = MoveTemp(GraphPayload);
+						IBlendStack::FGraphRequest NewGraphRequest;
+						NewGraphRequest.FactoryParams = MoveTemp(FactoryParams);
+						NewGraphRequest.BlendArgs = SharedData->BlendArguments;
 						NewGraphRequest.AnimationGraph = AnimationGraph;
 						NewGraphRequest.FactoryObject = AnimationAsset;
 						BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
@@ -389,35 +384,28 @@ namespace UE::AnimNext
 			}
 		}
 
-		// @TODO: This should be automatic and not manually piped per asset type.
 		// Sync latest motion matching state to current graph
-		IBlendStack::FGraphRequestPtr ActiveGraphRequest;
-		BlendStackBinding.GetActiveGraph(Context, ActiveGraphRequest);
+		FAnimNextGraphInstance* ActiveGraphInstance = nullptr;
+		BlendStackBinding.GetActiveGraphInstance(Context, ActiveGraphInstance);
 
 		// Only override current graph's inputs if we have a valid search result.
-		if (ActiveGraphRequest && MotionMatchingState.SearchResult.SelectedAnim)
+		if (ActiveGraphInstance && MotionMatchingState.SearchResult.SelectedAnim)
 		{
-			check(ActiveGraphRequest->AnimationGraph);
-			for (FStructView& Payload : ActiveGraphRequest->GraphPayload.Get())
+			ActiveGraphInstance->AccessVariablesStruct<FSequencePlayerData>([DesiredPlayRate](FSequencePlayerData& InSequencePlayer)
 			{
-				if (FAnimNextNativeDataInterface_AnimSequencePlayer* PlayAnimPayload = Payload.GetPtr<FAnimNextNativeDataInterface_AnimSequencePlayer>())
+				InSequencePlayer.PlayRate = DesiredPlayRate;
+			});
+
+			ActiveGraphInstance->AccessVariablesStruct<FBlendSpacePlayerData>([&SharedData, &Binding, DesiredPlayRate](FBlendSpacePlayerData& InBlendSpacePlayer)
+			{
+				InBlendSpacePlayer.PlayRate = DesiredPlayRate;
+				// always updating the blend paramters if bUpdateBlendSpaceInputs
+				if (SharedData->GetbUpdateBlendSpaceInputs(Binding))
 				{
-					PlayAnimPayload->PlayRate = DesiredPlayRate;
-					break;
+					InBlendSpacePlayer.XAxisSamplePoint = SharedData->GetXAxisSamplePoint(Binding);
+					InBlendSpacePlayer.YAxisSamplePoint = SharedData->GetYAxisSamplePoint(Binding);
 				}
-				else if (FAnimNextNativeDataInterface_BlendSpacePlayer* BlendSpacePayload = Payload.GetPtr<FAnimNextNativeDataInterface_BlendSpacePlayer>())
-				{
-					BlendSpacePayload->PlayRate = DesiredPlayRate;
-					
-					// always updating the blend paramters if bUpdateBlendSpaceInputs
-					if (SharedData->GetbUpdateBlendSpaceInputs(Binding))
-					{
-						BlendSpacePayload->XAxisSamplePoint = SharedData->GetXAxisSamplePoint(Binding);
-						BlendSpacePayload->YAxisSamplePoint = SharedData->GetYAxisSamplePoint(Binding);
-					}
-					break;
-				}
-			}
+			});
 		}
 
 		PublishResults(Binding);
@@ -435,9 +423,11 @@ namespace UE::AnimNext
 
 					CalculateFullAlignedTransformsAtTime(MotionMatchingState.SearchResult, MultiAnimAsset->GetPlayLength(FVector::ZeroVector), SharedData->GetbWarpUsingRootBone(Binding), FullAlignedTransforms);
 					
-					FAnimNextDataInterfaceInstance& DataInterfaceInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+					FUAFAssetInstance& Instance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 					FName AlignmentTransformName = SharedData->GetAlignmentTransformVariableName(Binding);
-					DataInterfaceInstance.SetVariable(AlignmentTransformName, FullAlignedTransforms[CurrentResultRoleIndex]);
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					Instance.SetVariable(FAnimNextVariableReference(AlignmentTransformName), FullAlignedTransforms[CurrentResultRoleIndex]);
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
@@ -520,7 +510,9 @@ namespace UE::AnimNext
 									SearchResult.Role = Role;
 									SearchResult.ActorRootTransforms = ActorRootTransforms;
 									SearchResult.ActorRootBoneTransforms = ActorRootBoneTransforms;
-									OtherModuleInstance->SetVariable(ResultOutputVariableName, SearchResult);
+									PRAGMA_DISABLE_DEPRECATION_WARNINGS
+									OtherModuleInstance->SetVariable(FAnimNextVariableReference(ResultOutputVariableName), SearchResult);
+									PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								}
 							},
 							UE::AnimNext::ETaskRunLocation::Before);
@@ -529,7 +521,9 @@ namespace UE::AnimNext
 					{
 						FPoseSearchBlueprintResult SearchResultCopy = SearchResult;
 						SearchResultCopy.AnimContexts.Reset();
-						ModuleInstance->SetVariable(ResultOutputVariableName, SearchResultCopy);
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
+						ModuleInstance->SetVariable(FAnimNextVariableReference(ResultOutputVariableName), SearchResultCopy);
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
 			};

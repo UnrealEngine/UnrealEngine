@@ -5,6 +5,7 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "AHEasing/easing.h"
 #include "Animation/AnimSequenceHelpers.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNotifyState_Alignment)
@@ -356,3 +357,18 @@ void FAlignmentNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, f
 	}
 }
 
+void UNotifyState_AlignToGround::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+#if WITH_EDITORONLY_DATA
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PlaybackRateOutputVariableReference = FAnimNextVariableReference(PlaybackRateOutputVariable_DEPRECATED);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+#endif
+}

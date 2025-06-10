@@ -8,13 +8,6 @@
 #include "RigVMCore/RigVMTemplate.h"
 #include "UObject/TextProperty.h"
 
-FAnimNextParamType::FAnimNextParamType(EValueType InValueType, EContainerType InContainerType, const UObject* InValueTypeObject)
-	: ValueTypeObject(InValueTypeObject)
-	, ValueType(InValueType)
-	, ContainerType(InContainerType)
-{
-}
-
 FRigVMTemplateArgumentType FAnimNextParamType::ToRigVMTemplateArgument() const
 {
 	auto GetTypeInternal = [this]()
@@ -243,7 +236,7 @@ FAnimNextParamType FAnimNextParamType::FromProperty(const FProperty* InProperty)
 			if(Class == UClass::StaticClass())
 			{
 				Type.ValueType = EPropertyBagPropertyType::Class;
-				Type.ValueTypeObject = Class;
+				Type.ValueTypeObject = UObject::StaticClass();
 			}
 			else
 			{

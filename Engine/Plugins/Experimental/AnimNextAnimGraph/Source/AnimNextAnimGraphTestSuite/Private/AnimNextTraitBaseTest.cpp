@@ -3,6 +3,9 @@
 #include "AnimNextTraitBaseTest.h"
 #include "AnimNextRuntimeTest.h"
 #include "AnimNextTest.h"
+#include "Factory/AnimGraphBuilderContext.h"
+#include "Factory/AnimGraphFactory.h"
+#include "Factory/AnimNextSimpleAnimGraphBuilder.h"
 
 #include "Misc/AutomationTest.h"
 
@@ -1497,6 +1500,155 @@ bool FAnimationAnimNextRuntimeTest_TraitSerialization::RunTest(const FString& In
 	
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_SimpleGraphBuilder, "Animation.AnimNext.Runtime.SimpleGraphBuilder", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimationAnimNextRuntimeTest_SimpleGraphBuilder::RunTest(const FString& InParameters)
+{
+	using namespace UE::AnimNext;
+
+	{
+		FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistry;
+		FNodeTemplateRegistry& Registry = FNodeTemplateRegistry::Get();
+
+		AUTO_REGISTER_ANIM_TRAIT(FTraitSerialization_Base)
+		AUTO_REGISTER_ANIM_TRAIT(FTraitSerialization_Add)
+		AUTO_REGISTER_ANIM_TRAIT(FTraitNativeSerialization_Add)
+	
+		FTraitSerialization_Base::FSharedData TraitBaseRef0;
+		TraitBaseRef0.Integer = 1651;
+		TraitBaseRef0.IntegerArray[0] = 1071;
+		TraitBaseRef0.IntegerArray[1] = -158;
+		TraitBaseRef0.IntegerArray[2] = 88116;
+		TraitBaseRef0.IntegerArray[3] = 0x417;
+		TraitBaseRef0.IntegerTArray = { -8162, 88152, 0x8152f };
+		TraitBaseRef0.Vector = FVector(0.1917, 12435.1, -18200.1726);
+		TraitBaseRef0.VectorArray[0] = FVector(192.1716, -1927.115, 99176.12);
+		TraitBaseRef0.VectorArray[1] = FVector(961.811, -18956.117, 81673.44);
+		TraitBaseRef0.VectorTArray = { FVector(-1927.8771, 1826.9917, -123.1555), FVector(9177.011, -71.44, -917.88), FVector(123.91, 852.11, -81652.1) };
+		TraitBaseRef0.String = TEXT("sample string 123");
+		TraitBaseRef0.Name = FName(TEXT("sample name 999178"));
+
+		FTraitSerialization_Add::FSharedData TraitAddRef0;
+		TraitAddRef0.Integer = 16511;
+		TraitAddRef0.IntegerArray[0] = 10711;
+		TraitAddRef0.IntegerArray[1] = -1581;
+		TraitAddRef0.IntegerArray[2] = 881161;
+		TraitAddRef0.IntegerArray[3] = 0x4171;
+		TraitAddRef0.IntegerTArray = { -81621, 881521, 0x8152f1 };
+		TraitAddRef0.Vector = FVector(0.19171, 12435.11, -18200.17261);
+		TraitAddRef0.VectorArray[0] = FVector(192.17161, -1927.1151, 99176.121);
+		TraitAddRef0.VectorArray[1] = FVector(961.8111, -18956.1171, 81673.441);
+		TraitAddRef0.VectorTArray = { FVector(-1927.87711, 1826.99171, -123.15551), FVector(9177.0111, -71.441, -917.881), FVector(123.911, 852.111, -81652.11) };
+		TraitAddRef0.String = TEXT("sample string 1231");
+		TraitAddRef0.Name = FName(TEXT("sample name 9991781"));
+
+		FTraitNativeSerialization_Add::FSharedData TraitNativeRef0;
+		TraitNativeRef0.Integer = 16514;
+		TraitNativeRef0.IntegerArray[0] = 10714;
+		TraitNativeRef0.IntegerArray[1] = -1584;
+		TraitNativeRef0.IntegerArray[2] = 881164;
+		TraitNativeRef0.IntegerArray[3] = 0x4174;
+		TraitNativeRef0.IntegerTArray = { -81624, 881524, 0x8152f4 };
+		TraitNativeRef0.Vector = FVector(0.19174, 12435.14, -18200.17264);
+		TraitNativeRef0.VectorArray[0] = FVector(192.17164, -1927.1154, 99176.124);
+		TraitNativeRef0.VectorArray[1] = FVector(961.8114, -18956.1174, 81673.444);
+		TraitNativeRef0.VectorTArray = { FVector(-1927.87714, 1826.99174, -123.15554), FVector(9177.0114, -71.444, -917.884), FVector(123.914, 852.114, -81652.14) };
+		TraitNativeRef0.String = TEXT("sample string 1234");
+		TraitNativeRef0.Name = FName(TEXT("sample name 9991784"));
+		
+		{
+			FAnimGraphBuilderContext AnimGraphBuilderContext;
+			{
+				FAnimNextSimpleAnimGraphBuilder Builder;
+				Builder.PushTraitStructViewToStack(0, TraitBaseRef0);
+				Builder.PushTraitStructViewToStack(0, TraitAddRef0);
+				Builder.PushTraitStructViewToStack(0, TraitNativeRef0);
+
+				const bool bResult = Builder.Build(AnimGraphBuilderContext);
+				AddErrorIfFalse(bResult, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Builder failed");
+			}
+
+			// Clear out the node template registry to test registration on load
+			{
+				FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistryForLoad;
+
+				AddErrorIfFalse(Registry.GetNum() == 0, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Registry should contain 0 templates");
+
+				// Builder context loads from archive buffer
+				const UAnimNextAnimationGraph* AnimationGraph = AnimGraphBuilderContext.Build();
+				UE_RETURN_ON_ERROR(AnimationGraph != nullptr, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Failed to create animation graph");
+
+				TSharedPtr<FAnimNextGraphInstance> GraphInstance = AnimationGraph->AllocateInstance();
+
+				FExecutionContext Context(*GraphInstance.Get());
+
+				// Validate trait serialization
+				{
+					FTraitStackBinding StackNode;
+					AddErrorIfFalse(Context.GetStack(GraphInstance->GetGraphRootPtr(), StackNode), "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Failed to bind to trait stack");
+
+					// Validate shared data for base trait on node 0
+					{
+						TTraitBinding<IInterfaceA> BindingA0;
+						AddErrorIfFalse(StackNode.GetInterface(BindingA0), "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> InterfaceA not found");
+
+						const auto* SharedDataA0 = BindingA0.GetSharedData<FTraitSerialization_Base::FSharedData>();
+
+						AddErrorIfFalse(SharedDataA0->Integer == TraitBaseRef0.Integer, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(FMemory::Memcmp(SharedDataA0->IntegerArray, TraitBaseRef0.IntegerArray, sizeof(TraitBaseRef0.IntegerArray)) == 0, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataA0->IntegerTArray == TraitBaseRef0.IntegerTArray, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataA0->Vector == TraitBaseRef0.Vector, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(FMemory::Memcmp(SharedDataA0->VectorArray, TraitBaseRef0.VectorArray, sizeof(TraitBaseRef0.VectorArray)) == 0, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataA0->VectorTArray == TraitBaseRef0.VectorTArray, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataA0->String == TraitBaseRef0.String, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataA0->Name == TraitBaseRef0.Name, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+					}
+
+					// Validate shared data for additive trait on node 0
+					{
+						TTraitBinding<IInterfaceB> BindingB0;
+						AddErrorIfFalse(StackNode.GetInterface(BindingB0), "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> InterfaceB not found");
+
+						const auto* SharedDataB0 = BindingB0.GetSharedData<FTraitSerialization_Add::FSharedData>();
+
+						AddErrorIfFalse(SharedDataB0->Integer == TraitAddRef0.Integer, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(FMemory::Memcmp(SharedDataB0->IntegerArray, TraitAddRef0.IntegerArray, sizeof(TraitAddRef0.IntegerArray)) == 0, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataB0->IntegerTArray == TraitAddRef0.IntegerTArray, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataB0->Vector == TraitAddRef0.Vector, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(FMemory::Memcmp(SharedDataB0->VectorArray, TraitAddRef0.VectorArray, sizeof(TraitAddRef0.VectorArray)) == 0, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataB0->VectorTArray == TraitAddRef0.VectorTArray, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataB0->String == TraitAddRef0.String, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataB0->Name == TraitAddRef0.Name, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+					}
+
+					// Validate shared data for native trait on node 0
+					{
+						TTraitBinding<IInterfaceC> BindingC0;
+						AddErrorIfFalse(StackNode.GetInterface(BindingC0), "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> InterfaceC not found");
+
+						const auto* SharedDataC0 = BindingC0.GetSharedData<FTraitNativeSerialization_Add::FSharedData>();
+
+						AddErrorIfFalse(SharedDataC0->Integer == TraitNativeRef0.Integer, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(FMemory::Memcmp(SharedDataC0->IntegerArray, TraitNativeRef0.IntegerArray, sizeof(TraitNativeRef0.IntegerArray)) == 0, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataC0->IntegerTArray == TraitNativeRef0.IntegerTArray, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataC0->Vector == TraitNativeRef0.Vector, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(FMemory::Memcmp(SharedDataC0->VectorArray, TraitNativeRef0.VectorArray, sizeof(TraitNativeRef0.VectorArray)) == 0, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataC0->VectorTArray == TraitNativeRef0.VectorTArray, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataC0->String == TraitNativeRef0.String, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataC0->Name == TraitNativeRef0.Name, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+						AddErrorIfFalse(SharedDataC0->bSerializeCalled, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Unexpected serialized value");
+					}
+				}
+			}
+		}
+	}
+
+	Tests::FUtils::CleanupAfterTests();
+
+	return true;
+}
+
 
 #endif
 

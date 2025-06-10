@@ -5,7 +5,7 @@
 #include "TraitCore/TraitEventList.h"
 #include "TraitCore/TraitBinding.h"
 #include "TraitCore/TraitStackBinding.h"
-#include "Graph/GraphInstanceComponent.h"
+#include "Graph/UAFGraphInstanceComponent.h"
 
 namespace UE::AnimNext
 {
@@ -46,7 +46,7 @@ namespace UE::AnimNext
 		}
 	}
 
-	void RaiseTraitEvents(FExecutionContext& Context, FGraphInstanceComponent& Component, const FTraitEventList& EventList)
+	void RaiseTraitEvents(FExecutionContext& Context, FUAFGraphInstanceComponent& Component, const FTraitEventList& EventList)
 	{
 		// Event handlers can raise events and as such the list may change while we iterate
 		// However, if an event is added while we iterate, we will not visit it

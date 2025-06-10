@@ -461,6 +461,10 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 										break;
 									}
 								}
+
+								// Editing some properties can cause pin-regeneration (e.g. via traits GetProgrammaticPins) so repopulate the node
+								// TODO: We could probably constrain this with metadata in case this is too disruptive
+								EdGraphNode->GetController()->RepopulatePinsOnNode(EdGraphNode->GetModelNode());
 							}
 						}
 					}

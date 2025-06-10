@@ -8,7 +8,7 @@
 #include "UncookedOnlyUtils.h"
 #include "Module/AnimNextModule.h"
 #include "Entries/AnimNextEventGraphEntry.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "String/ParseTokens.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -38,7 +38,7 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextModule_EditorDat
 	{
 		UAnimNextEventGraphEntry::StaticClass(),
 		UAnimNextVariableEntry::StaticClass(),
-		UAnimNextDataInterfaceEntry::StaticClass(),
+		UAnimNextSharedVariablesEntry::StaticClass(),
 	};
 	
 	return Classes;

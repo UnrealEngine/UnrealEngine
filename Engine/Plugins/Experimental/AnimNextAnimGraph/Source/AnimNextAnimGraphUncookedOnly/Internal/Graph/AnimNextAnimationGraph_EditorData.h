@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AnimNextController.h"
-#include "DataInterface/AnimNextDataInterface_EditorData.h"
+#include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "AnimNextExecuteContext.h"
 
 #include "AnimNextAnimationGraph_EditorData.generated.h"
@@ -42,7 +42,7 @@ public:
 
 /** Editor data for AnimNext animation graphs */
 UCLASS(MinimalAPI)
-class UAnimNextAnimationGraph_EditorData : public UAnimNextDataInterface_EditorData
+class UAnimNextAnimationGraph_EditorData : public UAnimNextSharedVariables_EditorData
 {
 	GENERATED_BODY()
 
@@ -75,8 +75,6 @@ protected:
 	UE_API virtual void InitializeAssetUserData() override;
 	UE_API virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
 	UE_API virtual void OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) override;
-	UE_API virtual void OnPreCompileGetProgrammaticVariables(const FRigVMCompileSettings& InSettings, FAnimNextGetVariableCompileContext& OutCompileContext) override;
-	UE_API virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) override;
 	UE_API virtual void OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext) override;
 	UE_API virtual void OnPostCompileCleanup(const FRigVMCompileSettings& InSettings) override;
 

@@ -8,7 +8,7 @@
 #include "Module/ModuleHandle.h"
 #include "Module/ModuleTaskContext.h"
 #include "AnimNextDebugDraw.h"
-#include "Module/ModuleGuard.h"
+#include "Variables/AnimNextVariableReference.h"
 
 UAnimNextWorldSubsystem::UAnimNextWorldSubsystem()
 {
@@ -48,7 +48,7 @@ void UAnimNextWorldSubsystem::BeginDestroy()
 			for (FAnimNextModuleInstance& Instance : Instances)
 			{
 				Instance.RemoveAllTickDependencies();
-				Instance.Uninitialize();
+				Instance.ReleaseComponents();
 			}
 			Instances = UE::AnimNext::TPool<FAnimNextModuleInstance>(); // Force instances destruction
 		}
@@ -119,8 +119,6 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 			case FModulePendingAction::EType::ReleaseHandle:
 				if (IsValidHandle(PendingAction.Handle))
 				{
-					FAnimNextModuleInstance& Instance = Instances.Get(PendingAction.Handle);
-					Instance.Uninitialize();
 					Instances.Release(PendingAction.Handle);
 				}
 				break;
@@ -140,44 +138,6 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 				}
 #endif
 				break;
-
-			case FModulePendingAction::EType::AddPrerequisite:
-				{					
-					FAnimNextModuleInstance* SubsequentInstance = Instances.TryGet(PendingAction.Handle);
-					FAnimNextModuleInstance* PrerequisiteInstance = Instances.TryGet(PendingAction.Payload.Get<UE::AnimNext::FModuleHandle>());
-					if(PrerequisiteInstance != nullptr && SubsequentInstance != nullptr)
-					{
-						SubsequentInstance->AddPrerequisite(*PrerequisiteInstance);
-					}
-					else
-					{
-						UE_LOGFMT(LogAnimation, Warning, "FlushPendingActions: Invalid Module handle(s) provided for AddPrerequisite action SubsequentHandle: %i PrerequisiteInstance: %i", PendingAction.Handle.IsValid(), PendingAction.Payload.Get<UE::AnimNext::FModuleHandle>().IsValid());
-					}
-				
-					break;
-				}
-			case FModulePendingAction::EType::RemovePrerequisite:
-				{					
-					FAnimNextModuleInstance* SubsequentInstance = Instances.TryGet(PendingAction.Handle);
-					FAnimNextModuleInstance* PrerequisiteInstance = Instances.TryGet(PendingAction.Payload.Get<UE::AnimNext::FModuleHandle>());
-					if(PrerequisiteInstance != nullptr && SubsequentInstance != nullptr)
-					{
-						if (SubsequentInstance->IsPrerequisite(*PrerequisiteInstance))
-						{							
-							SubsequentInstance->RemovePrerequisite(*PrerequisiteInstance);
-						}
-						else
-						{
-							UE_LOGFMT(LogAnimation, Warning, "FlushPendingActions: Trying to remove prerequisite ModuleInstance which isn't actually a prerequisite");
-						}
-					}
-					else
-					{
-						UE_LOGFMT(LogAnimation, Warning, "FlushPendingActions: Invalid Module handle(s) provided for RemovePrerequisite action SubsequentHandle: %i PrerequisiteInstance: %i", PendingAction.Handle.IsValid(), PendingAction.Payload.Get<UE::AnimNext::FModuleHandle>().IsValid());
-					}
-				
-					break;
-				}		
 			default:
 				checkNoEntry();
 				break;
@@ -188,13 +148,13 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 	}
 }
 
-void UAnimNextWorldSubsystem::RegisterHandle(UE::AnimNext::FModuleHandle& InOutHandle, UAnimNextModule* InModule, UObject* InObject, IAnimNextVariableProxyHost* InProxyHost, EAnimNextModuleInitMethod InitMethod)
+void UAnimNextWorldSubsystem::RegisterHandle(UE::AnimNext::FModuleHandle& InOutHandle, UAnimNextModule* InModule, UObject* InObject, EAnimNextModuleInitMethod InitMethod)
 {
 	using namespace UE::AnimNext;
 	check(IsInGameThread());
 	FWriteScopeLock InstancesLockScope(InstancesLock);
 
-	InOutHandle = Instances.Emplace(InModule, InObject, &Instances, InProxyHost, InitMethod);
+	InOutHandle = Instances.Emplace(InModule, InObject, &Instances, InitMethod);
 	FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
 	Instance.Handle = InOutHandle;
 	Instance.Initialize();
@@ -217,12 +177,6 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::AnimNext::FModuleHandle& InOu
 
 		// Remove all tick dependencies immediately, as once the handle has been invalidated there is no way for external systems to remove their dependencies
 		Instance.RemoveAllTickDependencies();
-
-		// Remove this module as a dependency on all other modules that depend upon it before the handle is invalidated
-		for (const UE::AnimNext::FModuleHandle& SubsequentHandle : Instance.SubsequentRefs)
-		{
-			RemoveModuleDependencyHandle(InOutHandle, SubsequentHandle);
-		}
 
 		PendingActions.Emplace(InOutHandle, FModulePendingAction::EType::ReleaseHandle);
 		InOutHandle.Reset();
@@ -312,30 +266,6 @@ void UAnimNextWorldSubsystem::QueueInputTraitEventHandle(UE::AnimNext::FModuleHa
 	ETaskRunLocation::Before);
 }
 
-void UAnimNextWorldSubsystem::AddModuleDependencyHandle(UE::AnimNext::FModuleHandle InPrerequisiteHandle, UE::AnimNext::FModuleHandle InSubsequentHandle)
-{
-	using namespace UE::AnimNext;
-	check(IsInGameThread());
-	if (!IsValidHandle(InPrerequisiteHandle) || !IsValidHandle(InSubsequentHandle))
-	{
-		return;
-	}
-
-	PendingActions.Emplace(InSubsequentHandle, FModulePendingAction::EType::AddPrerequisite, InPrerequisiteHandle);
-}
-
-void UAnimNextWorldSubsystem::RemoveModuleDependencyHandle(UE::AnimNext::FModuleHandle InPrerequisiteHandle, UE::AnimNext::FModuleHandle InSubsequentHandle)
-{
-	using namespace UE::AnimNext;
-	check(IsInGameThread());
-	if (!IsValidHandle(InPrerequisiteHandle) || !IsValidHandle(InSubsequentHandle))
-	{
-		return;
-	}
-
-	PendingActions.Emplace(InSubsequentHandle, FModulePendingAction::EType::RemovePrerequisite, InPrerequisiteHandle);
-}
-
 const FTickFunction* UAnimNextWorldSubsystem::FindTickFunctionHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName) const
 {
 	using namespace UE::AnimNext;
@@ -346,7 +276,7 @@ const FTickFunction* UAnimNextWorldSubsystem::FindTickFunctionHandle(UE::AnimNex
 		const FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
 		if(TickFunction == nullptr)
 		{
-			UE_LOGFMT(LogAnimation, Warning, "FindTickFunctionHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetDataInterfaceName());
+			UE_LOGFMT(LogAnimation, Warning, "FindTickFunctionHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetAssetName());
 			return nullptr;
 		}
 		
@@ -355,7 +285,7 @@ const FTickFunction* UAnimNextWorldSubsystem::FindTickFunctionHandle(UE::AnimNex
 			return TickFunction;
 		}
 
-		UE_LOGFMT(LogAnimation, Warning, "FindTickFunctionHandle: Event '{EventName}' in module '{ModuleName}' is not a bUserEvent, therefore cannot be exposed", InEventName, Instance.GetDataInterfaceName());
+		UE_LOGFMT(LogAnimation, Warning, "FindTickFunctionHandle: Event '{EventName}' in module '{ModuleName}' is not a bUserEvent, therefore cannot be exposed", InEventName, Instance.GetAssetName());
 	}
 	return nullptr;
 }
@@ -370,7 +300,7 @@ void UAnimNextWorldSubsystem::AddDependencyHandle(UE::AnimNext::FModuleHandle In
 		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
 		if(TickFunction == nullptr)
 		{
-			UE_LOGFMT(LogAnimation, Warning, "AddDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetDataInterfaceName());
+			UE_LOGFMT(LogAnimation, Warning, "AddDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetAssetName());
 			return;
 		}
 
@@ -395,7 +325,7 @@ void UAnimNextWorldSubsystem::RemoveDependencyHandle(UE::AnimNext::FModuleHandle
 		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
 		if(TickFunction == nullptr)
 		{
-			UE_LOGFMT(LogAnimation, Warning, "RemoveDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetDataInterfaceName());
+			UE_LOGFMT(LogAnimation, Warning, "RemoveDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetAssetName());
 			return;
 		}
 
@@ -421,7 +351,7 @@ void UAnimNextWorldSubsystem::AddModuleEventDependencyHandle(UE::AnimNext::FModu
 		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(OtherEventName);
 		if(TickFunction == nullptr)
 		{
-			UE_LOGFMT(LogAnimation, Warning, "AddDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", OtherEventName, Instance.GetDataInterfaceName());
+			UE_LOGFMT(LogAnimation, Warning, "AddDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", OtherEventName, Instance.GetAssetName());
 			return;
 		}
 
@@ -440,10 +370,32 @@ void UAnimNextWorldSubsystem::RemoveModuleEventDependencyHandle(UE::AnimNext::FM
 		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
 		if(TickFunction == nullptr)
 		{
-			UE_LOGFMT(LogAnimation, Warning, "RemoveDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", OtherEventName, Instance.GetDataInterfaceName());
+			UE_LOGFMT(LogAnimation, Warning, "RemoveDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", OtherEventName, Instance.GetAssetName());
 			return;
 		}
 
 		RemoveDependencyHandle(InHandle, Instance.GetObject(), *TickFunction, InEventName, InDependency);
 	}
+}
+
+EPropertyBagResult UAnimNextWorldSubsystem::SetVariableHandle(UE::AnimNext::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData)
+{
+	using namespace UE::AnimNext;
+	if (IsValidHandle(InHandle))
+	{
+		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
+		return Instance.SetProxyVariable(InVariable, InType, InData);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
+EPropertyBagResult UAnimNextWorldSubsystem::WriteVariableHandle(UE::AnimNext::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
+{
+	using namespace UE::AnimNext;
+	if (IsValidHandle(InHandle))
+	{
+		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
+		return Instance.WriteProxyVariable(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
 }

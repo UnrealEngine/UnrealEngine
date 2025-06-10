@@ -10,16 +10,15 @@
 #include "AnimNextStats.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "SceneInterface.h"
+#include "UAFRigVMComponent.h"
 #include "Algo/TopologicalSort.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/EnumerateRange.h"
-#include "Module/ModuleGuard.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
-#include "Module/ProxyVariablesContext.h"
 #include "Module/ModuleTickFunction.h"
 #include "UObject/UObjectIterator.h"
-#include "Variables/IAnimNextVariableProxyHost.h"
 #include "RewindDebugger/AnimNextTrace.h"
+#include "Variables/AnimNextVariableReference.h"
 
 DEFINE_STAT(STAT_AnimNext_InitializeInstance);
 
@@ -29,11 +28,9 @@ FAnimNextModuleInstance::FAnimNextModuleInstance(
 		UAnimNextModule* InModule,
 		UObject* InObject,
 		UE::AnimNext::TPool<FAnimNextModuleInstance>* InPool,
-		IAnimNextVariableProxyHost* InProxyHost,
 		EAnimNextModuleInitMethod InInitMethod)
 	: Object(InObject)
 	, Pool(InPool)
-	, ProxyHost(InProxyHost)
 	, InitState(EInitState::NotInitialized)
 	, RunState(ERunState::NotInitialized)
 	, InitMethod(InInitMethod)
@@ -41,7 +38,7 @@ FAnimNextModuleInstance::FAnimNextModuleInstance(
 	check(InModule);
 	check(InObject);
 
-	DataInterface = InModule;
+	Asset = InModule;
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if(Object && Object->GetWorld())
@@ -60,7 +57,7 @@ FAnimNextModuleInstance::~FAnimNextModuleInstance()
 #endif
 
 	Object = nullptr;
-	DataInterface = nullptr;
+	Asset = nullptr;
 	Handle.Reset();
 }
 
@@ -174,12 +171,9 @@ void FAnimNextModuleInstance::Initialize()
 
 	check(IsInGameThread());
 
-	FModuleWriteGuard Guard(this);
-
 	check(Object)
 	const UAnimNextModule* Module = GetModule();
 	check(Module);
-	check(Handle.IsValid());
 
 	UWorld* World = Object->GetWorld();
 	if(World)
@@ -286,55 +280,28 @@ void FAnimNextModuleInstance::Initialize()
 		// TODO: code in EInitState::SetupVariables phase below can probably move to FModuleEventTickFunction::Initialize
 
 		// Initialize variables
-		const int32 NumVariables = Module->VariableDefaults.GetNumPropertiesInBag();
 #if WITH_EDITOR
 		if(bIsRecreatingOnCompile)
 		{
-			Variables.MigrateToNewBagInstance(Module->VariableDefaults);
+			MigrateVariables();
 		}
 		else
 #endif
 		{
-			Variables = Module->VariableDefaults;
+			InitializeVariables();
 		}
 
-		if(Module->GetPublicVariableDefaults().GetPropertyBagStruct())
-		{
-			PublicVariablesProxy.Data = Module->GetPublicVariableDefaults();
-			TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-			PublicVariablesProxy.DirtyFlags.SetNum(ProxyDescs.Num(), false);
-		}
-
-		// Initialize the RigVM context
-		ExtendedExecuteContext = Module->GetRigVMExtendedExecuteContext();
-
-		if(NumVariables > 0)
-		{
-			// Setup external variables memory ptrs manually as we dont follow the pattern of owning multiple URigVMHosts like control rig.
-			// InitializeVM() is called, but only sets up handles for the defaults in the module, not for an instance
-			TArray<FRigVMExternalVariableRuntimeData> ExternalVariableRuntimeData;
-			ExternalVariableRuntimeData.Reserve(NumVariables);
-			TConstArrayView<FPropertyBagPropertyDesc> Descs = Variables.GetPropertyBagStruct()->GetPropertyDescs();
-			uint8* BasePtr = Variables.GetMutableValue().GetMemory();
-			for(int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
-			{
-				ExternalVariableRuntimeData.Emplace(Descs[VariableIndex].CachedProperty->ContainerPtrToValuePtr<uint8>(BasePtr));
-			}
-			ExtendedExecuteContext.ExternalVariableRuntimeData = MoveTemp(ExternalVariableRuntimeData);
-		}
-
-		// Now initialize the 'instance', cache memory handles etc. in the context
-		VM->InitializeInstance(ExtendedExecuteContext);
+		ProxyVariables[0].Initialize(Variables);
+		ProxyVariables[1].Initialize(Variables);
 
 		// Allocate compiled-in module components
-		for(UScriptStruct* ComponentStruct : Module->RequiredComponents)
 		{
-			const FName ComponentName = ComponentStruct->GetFName();
-			const int32 ComponentNameHash = GetTypeHash(ComponentName);
-
-			TInstancedStruct<FAnimNextModuleInstanceComponent> Component(ComponentStruct);
-			Component.GetMutable<FAnimNextModuleInstanceComponent>().Initialize(*this);
-			AddComponentInternal(ComponentNameHash, ComponentName, MoveTemp(Component));
+			FUAFAssetInstanceComponent::FScopedConstructorHelper ConstructorHelper(*this);
+			for(const UScriptStruct* ComponentStruct : Module->RequiredComponents)
+			{
+				TInstancedStruct<FUAFModuleInstanceComponent> InstancedStruct(ComponentStruct);
+				ComponentMap.Add(ComponentStruct, MoveTemp(InstancedStruct));
+			}
 		}
 
 		TransitionToInitState(EInitState::PendingInitializeEvent);
@@ -359,14 +326,6 @@ void FAnimNextModuleInstance::Initialize()
 	}
 }
 
-void FAnimNextModuleInstance::Uninitialize()
-{
-	for(TPair<FName, TInstancedStruct<FAnimNextModuleInstanceComponent>>& ComponentPair : ComponentMap)
-	{
-		ComponentPair.Value.GetMutable<FAnimNextModuleInstanceComponent>().Uninitialize();
-	}
-}
-
 void FAnimNextModuleInstance::RemoveAllTickDependencies()
 {
 	using namespace UE::AnimNext;
@@ -377,19 +336,6 @@ void FAnimNextModuleInstance::RemoveAllTickDependencies()
 	{
 		TickFunction.RemoveAllExternalSubsequents();
 	}
-
-	if(Pool)
-	{
-		TArray<FPrerequisiteReference, TInlineAllocator<8>> PrerequisiteRefsCopy;
-		PrerequisiteRefsCopy.Append(PrerequisiteRefs);
-		for (const FPrerequisiteReference& PrerequisiteHandle : PrerequisiteRefsCopy)
-		{
-			if(FAnimNextModuleInstance* PrerequisiteInstance = Pool->TryGet(PrerequisiteHandle.Handle))
-			{
-				RemovePrerequisite(*PrerequisiteInstance);
-			}
-		}
-	}
 }
 
 void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
@@ -397,8 +343,6 @@ void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 	using namespace UE::AnimNext;
 
 	check(IsInGameThread());
-
-	FModuleWriteGuard Guard(this);
 
 	TransitionToInitState(EInitState::NotInitialized);
 	TransitionToRunState(ERunState::NotInitialized);
@@ -413,26 +357,22 @@ void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 			check(TickFunction.ExternalSubsequents.Num() == 0);
 			TickFunction.UnRegisterTickFunction();
 		}
-		
-		Variables.Reset();
+		ProxyVariables[0].Reset();
+		ProxyVariables[1].Reset();
 	}
 
 	TickFunctions.Reset();
 
-	ExtendedExecuteContext.Reset();
+	ReleaseComponents();
 }
 
 void FAnimNextModuleInstance::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
 {
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
 	InputEventList.Push(MoveTemp(Event));
 }
 
 void FAnimNextModuleInstance::QueueOutputTraitEvent(FAnimNextTraitEventPtr Event)
 {
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
 	OutputEventList.Push(MoveTemp(Event));
 }
 
@@ -451,8 +391,6 @@ void FAnimNextModuleInstance::Enable(bool bInEnabled)
 
 	check(IsInGameThread());
 
-	FModuleWriteGuard Guard(this);
-
 	if(RunState == ERunState::Paused || RunState == ERunState::Running)
 	{
 		for (FModuleEventTickFunction& TickFunction : TickFunctions)
@@ -466,8 +404,6 @@ void FAnimNextModuleInstance::Enable(bool bInEnabled)
 
 void FAnimNextModuleInstance::TransitionToInitState(EInitState InNewState)
 {
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
 	switch(InNewState)
 	{
 	case EInitState::NotInitialized:
@@ -500,8 +436,6 @@ void FAnimNextModuleInstance::TransitionToInitState(EInitState InNewState)
 
 void FAnimNextModuleInstance::TransitionToRunState(ERunState InNewState)
 {
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
 	switch(InNewState)
 	{
 	case ERunState::Running:
@@ -522,44 +456,17 @@ void FAnimNextModuleInstance::TransitionToRunState(ERunState InNewState)
 
 void FAnimNextModuleInstance::CopyProxyVariables()
 {
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
-	// TODO: we can avoid the copies here by adopting a scheme where we:
-	// - Hold double-buffered memory handles
-	// - Update the memory handle's ptr to the currently-written double-buffered public variable on write
-	// - Swap the memory handles in ExtendedExecuteContext here
-	// 
-//	if(IAnimNextVariableProxyHost* ProxyHost = Cast<IAnimNextVariableProxyHost>(Object))
-	if(ProxyHost)
+	int32 ProxyReadIndex = 0;
 	{
-		// Flip the proxy
-		ProxyHost->FlipPublicVariablesProxy(UE::AnimNext::FProxyVariablesContext(*this));
+		FWriteScopeLock WriteLock(ProxyLock);
 
-		if(PublicVariablesProxy.bIsDirty)
-		{
-			// Copy dirty properties
-			TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = Variables.GetPropertyBagStruct()->GetPropertyDescs();
-			TConstArrayView<FPropertyBagPropertyDesc> PublicProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-			const uint8* SourceContainerPtr = PublicVariablesProxy.Data.GetValue().GetMemory();
-			uint8* TargetContainerPtr = Variables.GetMutableValue().GetMemory();
-			for (TConstSetBitIterator<> It(PublicVariablesProxy.DirtyFlags); It; ++It)
-			{
-				const int32 Index = It.GetIndex();
-				const FProperty* SourceProperty = PublicProxyDescs[Index].CachedProperty;
-				const FProperty* TargetProperty = ProxyDescs[Index].CachedProperty;
-				checkSlow(SourceProperty->GetClass() == TargetProperty->GetClass());
-				ProxyDescs[Index].CachedProperty->CopyCompleteValue_InContainer(TargetContainerPtr, SourceContainerPtr);
-			}
-
-			// Reset dirty flags
-			PublicVariablesProxy.DirtyFlags.SetRange(0, PublicVariablesProxy.DirtyFlags.Num(), false);
-			PublicVariablesProxy.bIsDirty = false;
-		}
+		// Flip the write buffer index
+		ProxyReadIndex = ProxyWriteIndex;
+		ProxyWriteIndex = 1 - ProxyWriteIndex;
 	}
 
-#if ANIMNEXT_TRACE_ENABLED
-	bTracedThisFrame = false;
-#endif
+	FUAFInstanceVariableDataProxy& ProxyVariablesRead = ProxyVariables[ProxyReadIndex];
+	ProxyVariablesRead.CopyDirty();
 }
 
 #if ANIMNEXT_TRACE_ENABLED
@@ -575,7 +482,7 @@ void FAnimNextModuleInstance::Trace()
 
 const UAnimNextModule* FAnimNextModuleInstance::GetModule() const
 {
-	return CastChecked<UAnimNextModule>(DataInterface);
+	return CastChecked<UAnimNextModule>(Asset);
 }
 
 #if WITH_EDITOR
@@ -590,53 +497,14 @@ void FAnimNextModuleInstance::OnModuleCompiled()
 }
 #endif
 
-const FAnimNextModuleInstanceComponent* FAnimNextModuleInstance::TryGetComponent(int32 ComponentNameHash, FName ComponentName) const
-{
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
-	if (const TInstancedStruct<FAnimNextModuleInstanceComponent>* InstancedComponent = ComponentMap.FindByHash(ComponentNameHash, ComponentName))
-	{
-		return InstancedComponent->GetPtr();
-	}
-
-	return nullptr;
-}
-FAnimNextModuleInstanceComponent* FAnimNextModuleInstance::TryGetComponent(int32 ComponentNameHash, FName ComponentName) 
-{
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
-	if (TInstancedStruct<FAnimNextModuleInstanceComponent>* InstancedComponent = ComponentMap.FindByHash(ComponentNameHash, ComponentName))
-	{
-		return InstancedComponent->GetMutablePtr();
-	}
-
-	return nullptr;
-}
-
-FAnimNextModuleInstanceComponent& FAnimNextModuleInstance::AddComponentInternal(int32 ComponentNameHash, FName ComponentName, TInstancedStruct<FAnimNextModuleInstanceComponent>&& Component)
-{
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
-	TInstancedStruct<FAnimNextModuleInstanceComponent>& InstancedComponent = ComponentMap.AddByHash(ComponentNameHash, ComponentName, Component);
-	
-	FAnimNextModuleInstanceComponent* ModuleInstanceComponent = InstancedComponent.GetMutablePtr();
-	check(ModuleInstanceComponent != nullptr);
-
-	return *ModuleInstanceComponent;
-}
-
 #if UE_ENABLE_DEBUG_DRAWING
 FRigVMDrawInterface* FAnimNextModuleInstance::GetDebugDrawInterface()
 {
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
 	return DebugDraw ? &DebugDraw->DrawInterface : nullptr;
 }
 
 void FAnimNextModuleInstance::ShowDebugDrawing(bool bInShowDebugDrawing)
 {
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
 	if(DebugDraw)
 	{
 		DebugDraw->SetEnabled(bInShowDebugDrawing);
@@ -672,26 +540,30 @@ const UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickF
 
 void FAnimNextModuleInstance::EndExecution(float InDeltaTime)
 {
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
 	// Give the module a chance to handle events
 	RaiseTraitEvents(OutputEventList);
 
 	// Give each component a chance to finalize execution
 	for(auto It = ComponentMap.CreateIterator(); It; ++It)
 	{
-		FAnimNextModuleInstanceComponent& Component = It->Value.GetMutable<FAnimNextModuleInstanceComponent>();
-		Component.OnEndExecution(InDeltaTime);
+		FUAFModuleInstanceComponent* Component = It->Value.GetMutablePtr<FUAFModuleInstanceComponent>();
+		if (Component == nullptr)
+		{
+			continue;
+		}
+		Component->OnEndExecution(InDeltaTime);
 	}
 }
 
 void FAnimNextModuleInstance::RaiseTraitEvents(const UE::AnimNext::FTraitEventList& EventList)
 {
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
 	for(auto It = ComponentMap.CreateIterator(); It; ++It)
 	{
-		FAnimNextModuleInstanceComponent& Component = It->Value.GetMutable<FAnimNextModuleInstanceComponent>();
+		FUAFModuleInstanceComponent* Component = It->Value.GetMutablePtr<FUAFModuleInstanceComponent>();
+		if (Component == nullptr)
+		{
+			continue;
+		}
 
 		// Event handlers can raise events and as such the list may change while we iterate
 		// However, if an event is added while we iterate, we will not visit it
@@ -701,110 +573,34 @@ void FAnimNextModuleInstance::RaiseTraitEvents(const UE::AnimNext::FTraitEventLi
 			const FAnimNextTraitEventPtr Event = EventList[EventIndex];
 			if (Event->IsValid())
 			{
-				Component.OnTraitEvent(*Event);
+				Component->OnTraitEvent(*Event);
 			}
 		}
 	}
 }
 
-void FAnimNextModuleInstance::AddPrerequisite(FAnimNextModuleInstance& InPrerequisiteInstance)
+EPropertyBagResult FAnimNextModuleInstance::SetProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData)
 {
-	check(IsInGameThread());
-	check(&InPrerequisiteInstance != this);
-
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
-	FPrerequisiteReference* FoundReference = PrerequisiteRefs.FindByPredicate([&InPrerequisiteInstance](const FPrerequisiteReference& InPrerequisiteRef)
-	{
-		return InPrerequisiteRef.Handle == InPrerequisiteInstance.Handle;
-	});
-
-	if(FoundReference)
-	{
-		FoundReference->ReferenceCount++;
-	}
-	else
-	{
-		// Ensure all of our tick functions execute after the prerequisite's last tick function
-		TickFunctions.Last().AddPrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.TickFunctions.Last());
-		for(UE::AnimNext::FModuleEventTickFunction& TickFunction : TickFunctions)
-		{
-			TickFunction.AddPrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.TickFunctions.Last());
-		}
-
-		PrerequisiteRefs.Add({ InPrerequisiteInstance.Handle, 1});
-		InPrerequisiteInstance.SubsequentRefs.Add(GetHandle());
-	}
+	FWriteScopeLock WriteLock(ProxyLock);
+	FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
+	return Proxy.SetVariable(InVariable, InType, InData);
 }
 
-void FAnimNextModuleInstance::RemovePrerequisite(FAnimNextModuleInstance& InPrerequisiteInstance)
+EPropertyBagResult FAnimNextModuleInstance::WriteProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
-	check(IsInGameThread());
-	check(&InPrerequisiteInstance != this);
-
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
-	int32 FoundIndex = PrerequisiteRefs.IndexOfByPredicate([&InPrerequisiteInstance](const FPrerequisiteReference& InPrerequisiteRef)
+	FWriteScopeLock WriteLock(ProxyLock);
+	FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
+	TArrayView<uint8> Data;
+	EPropertyBagResult Result = Proxy.WriteVariable(InVariable, InType, Data);
+	if (Result == EPropertyBagResult::Success)
 	{
-		return InPrerequisiteRef.Handle == InPrerequisiteInstance.Handle;
-	});
-
-	ensureAlways(FoundIndex != INDEX_NONE);	// Shouldnt really be calling this if we dont have a prerequisite already
-	if(FoundIndex != INDEX_NONE)
-	{
-		FPrerequisiteReference& FoundReference = PrerequisiteRefs[FoundIndex]; 
-		FoundReference.ReferenceCount--;
-		if(FoundReference.ReferenceCount == 0)
-		{
-			// Remove dependency on the prerequisite's last tick function
-			TickFunctions.Last().RemovePrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.TickFunctions.Last());
-			for(UE::AnimNext::FModuleEventTickFunction& TickFunction : TickFunctions)
-			{
-				TickFunction.RemovePrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.TickFunctions.Last());
-			}
-
-			PrerequisiteRefs.RemoveAtSwap(FoundIndex, EAllowShrinking::No);
-
-			const int32 CountRemoved = InPrerequisiteInstance.SubsequentRefs.RemoveSwap(GetHandle(), EAllowShrinking::No);
-			check(CountRemoved == 1);
-		}
+		InFunction(Data);
 	}
-}
-
-bool FAnimNextModuleInstance::IsPrerequisite(const FAnimNextModuleInstance& InPrerequisiteInstance) const
-{
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-	return PrerequisiteRefs.ContainsByPredicate([&InPrerequisiteInstance](const FPrerequisiteReference& InPrerequisiteRef)
-	{
-		return InPrerequisiteRef.Handle == InPrerequisiteInstance.Handle;
-	});
-}
-
-void FAnimNextModuleInstance::ForEachPrerequisite(TFunctionRef<void(FAnimNextModuleInstance& InPrerequisiteInstance)> InFunction) const
-{
-	UE::AnimNext::FModuleWriteGuard Guard(this);
-
-	if(Pool == nullptr)
-	{
-		return;
-	}
-
-	for(const FPrerequisiteReference& PrerequisiteHandle : PrerequisiteRefs)
-	{
-		FAnimNextModuleInstance* PrerequisiteInstance = Pool->TryGet(PrerequisiteHandle.Handle);
-		if(PrerequisiteInstance == nullptr)
-		{
-			continue;
-		}
-
-		InFunction(*PrerequisiteInstance);
-	}
+	return Result;
 }
 
 void FAnimNextModuleInstance::RunRigVMEvent(FName InEventName, float InDeltaTime)
 {
-	UE::AnimNext::FModuleWriteGuard PrerequisiteGuard(this);
-
 	URigVM* VM = GetModule()->RigVM;
 	if(VM == nullptr)
 	{
@@ -816,6 +612,8 @@ void FAnimNextModuleInstance::RunRigVMEvent(FName InEventName, float InDeltaTime
 		return;
 	}
 
+	FUAFRigVMComponent& RigVMComponent = GetComponent<FUAFRigVMComponent>();
+	FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 	check(ExtendedExecuteContext.VMHash == VM->GetVMHash());
 
 	FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
@@ -839,15 +637,11 @@ void FAnimNextModuleInstance::RunRigVMEvent(FName InEventName, float InDeltaTime
 
 TArrayView<UE::AnimNext::FModuleEventTickFunction> FAnimNextModuleInstance::GetTickFunctions()
 {
-	UE::AnimNext::FModuleWriteGuard PrerequisiteGuard(this);
-
 	return TickFunctions;
 }
 
 UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindFirstUserTickFunction()
 {
-	UE::AnimNext::FModuleWriteGuard PrerequisiteGuard(this);
-
 	UE::AnimNext::FModuleEventTickFunction* FoundTickFunction = TickFunctions.FindByPredicate([](const UE::AnimNext::FModuleEventTickFunction& InTickFunction)
 	{
 		return InTickFunction.bFirstUserEvent;
@@ -902,7 +696,7 @@ void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(
 	}
 	else
 	{
-		UE_LOGFMT(LogAnimation, Warning, "QueueTask: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, GetDataInterfaceName());
+		UE_LOGFMT(LogAnimation, Warning, "QueueTask: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, GetAssetName());
 	}
 }
 

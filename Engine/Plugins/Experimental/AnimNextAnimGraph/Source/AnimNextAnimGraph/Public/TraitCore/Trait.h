@@ -46,16 +46,10 @@ struct FRigVMPinInfoArray;
 	virtual UE::AnimNext::ETraitStackPropagation OnTraitEvent(UE::AnimNext::FExecutionContext& Context, UE::AnimNext::FTraitBinding& Binding, FAnimNextTraitEvent& Event) const override; \
 	virtual TConstArrayView<UE::AnimNext::FTraitEventUID> GetTraitEvents() const override;
 
-#if WITH_EDITOR
 #define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_LATENT_PROPERTY_SUPPORT() \
 	virtual uint32 GetNumLatentTraitProperties() const override { return -FSharedData::GetLatentPropertyIndex(~(size_t)0); } \
 	virtual UE::AnimNext::FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const override; \
 	virtual bool IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const override;
-#else
-#define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_LATENT_PROPERTY_SUPPORT() \
-	virtual uint32 GetNumLatentTraitProperties() const override { return -FSharedData::GetLatentPropertyIndex(~(size_t)0); } \
-	virtual UE::AnimNext::FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const override;
-#endif
 
 // Helper macros
 // In the trait class declaration, this macro declares the Super alias and base functions we override
@@ -118,7 +112,6 @@ struct FRigVMPinInfoArray;
 		return GetLatentPropertyMemoryLayoutImpl(PropertyName, PropertyIndex, CachedLatentPropertyMemoryLayouts); \
 	}
 
-#if WITH_EDITOR
 #define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_IS_PROPERTY_LATENT(TraitName) \
 	bool TraitName::IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const \
 	{ \
@@ -127,9 +120,6 @@ struct FRigVMPinInfoArray;
 		check(Property != nullptr); \
 		return FSharedData::GetLatentPropertyIndex(Property->GetOffset_ForInternal()) > 0; \
 	}
-#else
-#define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_IS_PROPERTY_LATENT(TraitName)
-#endif
 
 // Helper that handles the GetTraitInterface() details for each interface specified by the generator macro
 #define ANIM_NEXT_IMPL_GET_INTERFACE_IMPL_FOR_INTERFACE(InterfaceName) \
@@ -454,9 +444,6 @@ namespace UE::AnimNext
 			bool bFilterEditorOnly,
 			const TFunction<uint16(FName PropertyName)>& GetTraitLatentPropertyIndex) const;
 
-		// Returns whether or not the specified property has been marked as latent
-		virtual bool IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const { return false; }
-
 		// Makes the Trait Editor only display this Trait in Advanced view
 		virtual bool IsHidden() const { return false; }
 
@@ -467,6 +454,17 @@ namespace UE::AnimNext
 		virtual void GetProgrammaticPins(FAnimNextTraitSharedData* InSharedData, URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const {}
 #endif
 
+		// Takes the trait shared data and the editor properties as authored in the graph and generates the latent property metadata using UE reflection.
+		// Returns the number of latent property metadatas added to OutLatentPropertyHandles
+		uint32 GetVariableMappedLatentPropertyHandles(
+			const FAnimNextTraitSharedData* InSharedData,
+			TArray<FLatentPropertyMetadata>& OutLatentPropertyHandles,
+			bool bFilterEditorOnly,
+			const TFunction<uint16(FName PropertyName)>& GetTraitLatentPropertyIndex) const;
+
+		// Returns whether or not the specified property has been marked as latent
+		virtual bool IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const { return false; }
+		
 	protected:
 		// Implements GetLatentPropertyMemoryLayout() by allowing a map to be provided for caching purposes to speed up repeated queries
 		UE_API FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayoutImpl(

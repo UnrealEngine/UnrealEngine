@@ -17,7 +17,7 @@
 #include "ToolMenus.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Module/AnimNextModule_EditorData.h"
@@ -255,38 +255,52 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 									SNew(SAddVariablesDialog, TArray<UAnimNextRigVMAssetEditorData*>({ UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(OutlinerData.GetAsset()) }));
 
 								TArray<FVariableToAdd> VariablesToAdd;
-								TArray<FDataInterfaceToAdd> DataInterfacesToAdd;
-								if(AddVariablesDialog->ShowModal(VariablesToAdd, DataInterfacesToAdd))
+								TArray<FSharedVariablesToAdd> AllSharedVariablesToAdd;
+								if(AddVariablesDialog->ShowModal(VariablesToAdd, AllSharedVariablesToAdd))
 								{
 									FScopedTransaction Transaction(LOCTEXT("AddVariables", "Add Variable(s)"));
 									for (const FVariableToAdd& VariableToAdd : VariablesToAdd)
 									{
 										EditorData->AddVariable(VariableToAdd.Name, VariableToAdd.Type);
 									}
-									for (const FDataInterfaceToAdd& DataInterfaceToAdd : DataInterfacesToAdd)
+									for (const FSharedVariablesToAdd& SharedVariablesToAdd : AllSharedVariablesToAdd)
 									{
-										EditorData->AddDataInterface(DataInterfaceToAdd.DataInterface);
+										if (SharedVariablesToAdd.SharedVariables.IsType<UAnimNextSharedVariables*>())
+										{
+											EditorData->AddSharedVariables(SharedVariablesToAdd.SharedVariables.Get<UAnimNextSharedVariables*>());
+										}
+										else
+										{
+											EditorData->AddSharedVariablesStruct(SharedVariablesToAdd.SharedVariables.Get<const UScriptStruct*>());
+										}
 									}
 								}
 							}
-							else if(SubEntryClass == UAnimNextDataInterfaceEntry::StaticClass())
+							else if(SubEntryClass == UAnimNextSharedVariablesEntry::StaticClass())
 							{
 								TSharedRef<SAddVariablesDialog> AddVariablesDialog =
 									SNew(SAddVariablesDialog, TArray<UAnimNextRigVMAssetEditorData*>({ UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(OutlinerData.GetAsset()) }))
 									.ShouldAddInitialVariable(false);
 
 								TArray<FVariableToAdd> VariablesToAdd;
-								TArray<FDataInterfaceToAdd> DataInterfacesToAdd;
-								if(AddVariablesDialog->ShowModal(VariablesToAdd, DataInterfacesToAdd))
+								TArray<FSharedVariablesToAdd> AllSharedVariablesToAdd;
+								if(AddVariablesDialog->ShowModal(VariablesToAdd, AllSharedVariablesToAdd))
 								{
 									FScopedTransaction Transaction(LOCTEXT("AddVariables", "Add Variable(s)"));
 									for (const FVariableToAdd& VariableToAdd : VariablesToAdd)
 									{
 										EditorData->AddVariable(VariableToAdd.Name, VariableToAdd.Type);
 									}
-									for (const FDataInterfaceToAdd& DataInterfaceToAdd : DataInterfacesToAdd)
+									for (const FSharedVariablesToAdd& SharedVariablesToAdd : AllSharedVariablesToAdd)
 									{
-										EditorData->AddDataInterface(DataInterfaceToAdd.DataInterface);
+										if (SharedVariablesToAdd.SharedVariables.IsType<UAnimNextSharedVariables*>())
+										{
+											EditorData->AddSharedVariables(SharedVariablesToAdd.SharedVariables.Get<UAnimNextSharedVariables*>());
+										}
+										else
+										{
+											EditorData->AddSharedVariablesStruct(SharedVariablesToAdd.SharedVariables.Get<const UScriptStruct*>());
+										}
 									}
 								}
 							}

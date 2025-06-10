@@ -7,6 +7,7 @@
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMPin.h"
+#include "Variables/AnimNextSharedVariables.h"
 
 namespace UE::AnimNext::UncookedOnly
 {
@@ -38,41 +39,30 @@ void FPublicVariablesImpl::GetProgrammaticPins(const FRigVMTrait_AnimNextPublicV
 		return;
 	}
 
-	TArray<UAnimNextVariableEntry*> PublicVariables;
-	EditorData->GetPublicVariables(PublicVariables);
-	if(PublicVariables.Num() == 0)
+	TArray<UAnimNextRigVMAssetEditorData::FVariableInfo> PublicVariablesInfoArray;
+	EditorData->GetAllVariables(PublicVariablesInfoArray, UAnimNextRigVMAssetEditorData::EVariableRecursion::SelfOnly, UAnimNextRigVMAssetEditorData::EVariableAccessFilter::PublicOnly);
+	if(PublicVariablesInfoArray.Num() == 0)
 	{
 		return;
 	}
 
 	TArray<FPropertyBagPropertyDesc> Descs;
-	Descs.Reserve(PublicVariables.Num());
+	Descs.Reserve(PublicVariablesInfoArray.Num());
 	TArray<TConstArrayView<uint8>> Values;
-	Values.Reserve(PublicVariables.Num());
+	Values.Reserve(PublicVariablesInfoArray.Num());
 
 	// Maintain trait sorted order
 	for (FName VariableName : InTrait.InternalVariableNames)
 	{
-		auto FindMatchingName = [&](const UAnimNextVariableEntry* InVariable)
+		auto FindMatchingName = [&VariableName](const UAnimNextRigVMAssetEditorData::FVariableInfo& InVariableInfo)
 		{
-			if (!InVariable)
-			{
-				return false;
-			}
-
-			return InVariable->GetEntryName() == VariableName;
+			return InVariableInfo.Name == VariableName;
 		};
 
-		if (UAnimNextVariableEntry** PublicVariableItr = PublicVariables.FindByPredicate(FindMatchingName))
+		if (UAnimNextRigVMAssetEditorData::FVariableInfo* PublicVariablePtr = PublicVariablesInfoArray.FindByPredicate(FindMatchingName))
 		{
-			if (UAnimNextVariableEntry* PublicVariable = *PublicVariableItr)
-			{
-				const FProperty* Property;
-				TConstArrayView<uint8> Value;
-				PublicVariable->GetDefaultValue(Property, Value);
-				Descs.Emplace(PublicVariable->GetEntryName(), Property);
-				Values.Emplace(Value);
-			}
+			Descs.Emplace(PublicVariablePtr->Name, PublicVariablePtr->Property);
+			Values.Emplace(PublicVariablePtr->DefaultValue);
 		}
 
 	}

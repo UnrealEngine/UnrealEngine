@@ -1,0 +1,398 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Variables/UAFInstanceVariableData.h"
+#include "AnimNextRigVMAsset.h"
+#include "UAFAssetInstance.h"
+#include "StructDataCache.h"
+#include "VariableOverrides.h"
+#include "Logging/StructuredLog.h"
+#include "Variables/AnimNextVariableReference.h"
+#include "Variables/AnimNextSharedVariables.h"
+#include "VariableOverridesCollection.h"
+#include "Variables/UAFInstanceVariableContainer.h"
+
+void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides)
+{
+	using namespace UE::AnimNext;
+
+	Reset();
+
+	auto AddAsset = [this, &InOverrides, &InInstance](const UAnimNextRigVMAsset* InAsset)
+	{
+		TSharedPtr<FUAFInstanceVariableContainer> NewVariables;
+
+		// First check to see we have an override
+		if(InOverrides.IsValid())
+		{
+			for (int32 OverrideIndex = 0; OverrideIndex < InOverrides->Collection.Num(); ++OverrideIndex)
+			{
+				const FVariableOverrides& Override = InOverrides->Collection[OverrideIndex];
+				if (Override.IsOverrideFor(InAsset))
+				{
+					NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InAsset, InOverrides, OverrideIndex);
+					OwnedVariableContainers.Add(NewVariables.ToSharedRef());
+					break;
+				}
+			}
+		}
+
+		// Check to see if this asset exists in our host chain. If so, we take a reference.
+		if (!NewVariables.IsValid())
+		{
+			const FUAFAssetInstance* CurrentHostInstance = InInstance.GetHost();
+			while (CurrentHostInstance)
+			{
+				if (const int32* SetIndexPtr = CurrentHostInstance->Variables.AllSharedVariableContainersMap.Find(InAsset))
+				{
+					NewVariables = CurrentHostInstance->Variables.AllSharedVariableContainers[*SetIndexPtr].Pin();
+					break;
+				}
+				CurrentHostInstance = CurrentHostInstance->GetHost();
+			}
+		}
+
+		// Otherwise, create a new instance that we own
+		if (!NewVariables.IsValid())
+		{
+			NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InAsset);
+			OwnedVariableContainers.Add(NewVariables.ToSharedRef());
+		}
+
+		const int32 ReferencedAssetIndex = AllSharedVariableContainers.Emplace(NewVariables);
+		InternalSharedVariableContainers.Add(NewVariables);
+		AllSharedVariableContainersMap.Add(InAsset, ReferencedAssetIndex);
+		NumAllVariables += NewVariables->NumVariables;
+		NumInternalVariables += NewVariables->NumVariables;
+	};
+
+	auto AddStruct = [this, &InOverrides, &InInstance](const UScriptStruct* InStruct)
+	{
+		TSharedPtr<FUAFInstanceVariableContainer> NewVariables;
+
+		// First check to see we have an override
+		if(InOverrides.IsValid())
+		{
+			for (int32 OverrideIndex = 0; OverrideIndex < InOverrides->Collection.Num(); ++OverrideIndex)
+			{
+				const FVariableOverrides& Override = InOverrides->Collection[OverrideIndex];
+				if (Override.IsOverrideFor(InStruct))
+				{
+					NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InStruct, InOverrides, OverrideIndex);
+					OwnedVariableContainers.Add(NewVariables.ToSharedRef());
+					break;
+				}
+			}
+		}
+
+		// Check to see if this asset exists in our host chain. If so, we take a reference.
+		if (!NewVariables.IsValid())
+		{
+			const FUAFAssetInstance* CurrentHostInstance = InInstance.GetHost();
+			while (CurrentHostInstance)
+			{
+				if (const int32* SetIndexPtr = CurrentHostInstance->Variables.AllSharedVariableContainersMap.Find(InStruct))
+				{
+					NewVariables = CurrentHostInstance->Variables.AllSharedVariableContainers[*SetIndexPtr].Pin();
+					break;
+				}
+				CurrentHostInstance = CurrentHostInstance->GetHost();
+			}
+		}
+
+		// Otherwise, create a new instance
+		if (!NewVariables.IsValid())
+		{
+			NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InStruct);
+			OwnedVariableContainers.Add(NewVariables.ToSharedRef());
+		}
+
+		const int32 ReferencedAssetIndex = AllSharedVariableContainers.Emplace(NewVariables);
+		InternalSharedVariableContainers.Add(NewVariables);
+		AllSharedVariableContainersMap.Add(InStruct, ReferencedAssetIndex);
+		NumAllVariables += NewVariables->NumVariables;
+		NumInternalVariables += NewVariables->NumVariables;
+	};
+
+	// Add the primary asset's variables
+	AddAsset(InInstance.GetAsset<UAnimNextRigVMAsset>());
+
+	// Add referenced asset variables
+	for (const UAnimNextRigVMAsset* ReferencedAsset : InInstance.GetAsset<UAnimNextRigVMAsset>()->GetReferencedVariableAssets())
+	{
+		AddAsset(ReferencedAsset);
+	}
+
+	// Add referenced struct variables
+	for (const UScriptStruct* Struct : InInstance.GetAsset<UAnimNextRigVMAsset>()->GetReferencedVariableStructs())
+	{
+		AddStruct(Struct);
+	}
+
+	// Now any overrides we havent already added
+	if (InOverrides.IsValid())
+	{
+		for (int32 OverrideIndex = 0; OverrideIndex < InOverrides->Collection.Num(); ++OverrideIndex)
+		{
+			const FVariableOverrides& Override = InOverrides->Collection[OverrideIndex];
+			if (Override.AssetOrStructData.IsType<FVariableOverrides::FStructType>())
+			{
+				const UScriptStruct* Struct = Override.AssetOrStructData.Get<FVariableOverrides::FStructType>();
+				if (AllSharedVariableContainersMap.Contains(Struct))
+				{
+					continue;
+				}
+
+				TSharedPtr<FUAFInstanceVariableContainer> NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, Struct, InOverrides, OverrideIndex);
+				OwnedVariableContainers.Add(NewVariables.ToSharedRef());
+				const int32 ReferencedAssetIndex = AllSharedVariableContainers.Emplace(NewVariables);
+				// NOTE: not adding to InternalSharedVariableContainers, as these arent needed for running the graph
+				AllSharedVariableContainersMap.Add(Struct, ReferencedAssetIndex);
+				NumAllVariables += NewVariables->NumVariables;
+			}
+			else if(Override.AssetOrStructData.IsType<FVariableOverrides::FAssetType>())
+			{
+				const UAnimNextRigVMAsset* Asset = Override.AssetOrStructData.Get<FVariableOverrides::FAssetType>();
+				if (AllSharedVariableContainersMap.Contains(Asset))
+				{
+					continue;
+				}
+
+				TSharedPtr<FUAFInstanceVariableContainer> NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, Asset, InOverrides, OverrideIndex);
+				OwnedVariableContainers.Add(NewVariables.ToSharedRef());
+				const int32 ReferencedAssetIndex = AllSharedVariableContainers.Emplace(NewVariables);
+				// NOTE: not adding to InternalSharedVariableContainers, as these arent needed for running the graph
+				AllSharedVariableContainersMap.Add(Asset, ReferencedAssetIndex);
+				NumAllVariables += NewVariables->NumVariables;
+			}
+		}
+	}
+	
+	// Setup name maps
+	const int32 NumSharedVariableSets = AllSharedVariableContainers.Num();
+	for (int32 SharedVariableSetIndex = 0; SharedVariableSetIndex < NumSharedVariableSets; ++SharedVariableSetIndex)
+	{
+		const TSharedRef<FUAFInstanceVariableContainer>& VariableSet = AllSharedVariableContainers[SharedVariableSetIndex].Pin().ToSharedRef();
+		switch (VariableSet->VariablesContainer.GetIndex())
+		{
+		case FUAFInstanceVariableContainer::FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
+			{
+				const UAnimNextRigVMAsset* Asset = VariableSet->AssetOrStructData.Get<FUAFInstanceVariableContainer::FAssetType>().Get();
+				const int32 NumVariablesInSet = VariableSet->NumVariables;
+				if (NumVariablesInSet > 0)
+				{
+					const FInstancedPropertyBag& PropertyBag = VariableSet->VariablesContainer.Get<FInstancedPropertyBag>();
+					TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
+					check(Descs.Num() == NumVariablesInSet);
+					for (int32 VariableIndex = 0; VariableIndex < NumVariablesInSet; ++VariableIndex)
+					{
+						FUAFInstanceVariableData::FVariableMapping Mapping(SharedVariableSetIndex, VariableIndex);
+						VariablesMap.Add(FAnimNextVariableReference(Descs[VariableIndex].Name, Asset), Mapping);
+						LegacyVariableNameMap.Add(Descs[VariableIndex].Name, Mapping);
+					}
+				}
+				break;
+			}
+		case FUAFInstanceVariableContainer::FVariablesContainerType::IndexOfType<FInstancedStruct>():
+			{
+				const int32 NumVariablesInSet = VariableSet->NumVariables;
+				if (NumVariablesInSet > 0)
+				{
+					const UScriptStruct* Struct = VariableSet->AssetOrStructData.Get<FUAFInstanceVariableContainer::FStructType>().Get();
+					TConstArrayView<FStructDataCache::FPropertyInfo> Properties = VariableSet->StructDataCache->GetProperties();
+					check(Properties.Num() == NumVariablesInSet);
+					for (int32 VariableIndex = 0; VariableIndex < NumVariablesInSet; ++VariableIndex)
+					{
+						FName Name = Properties[VariableIndex].Property->GetFName();
+						FUAFInstanceVariableData::FVariableMapping Mapping(SharedVariableSetIndex, VariableIndex);
+						VariablesMap.Add(FAnimNextVariableReference(Name, Struct), Mapping);
+						LegacyVariableNameMap.Add(Name, Mapping);
+					}
+				}
+				break;
+			}
+		default:
+			checkNoEntry();
+			break;
+		}
+	}
+
+	ResolveOverrides();
+}
+
+void FUAFInstanceVariableData::Reset()
+{
+	OwnedVariableContainers.Reset();
+	InternalSharedVariableContainers.Reset();
+	AllSharedVariableContainers.Reset();
+	AllSharedVariableContainersMap.Reset();
+	LegacyVariableNameMap.Reset();
+	VariablesMap.Reset();
+	NumAllVariables = 0;
+	NumInternalVariables = 0;
+}
+
+#if WITH_EDITOR
+void FUAFInstanceVariableData::Migrate()
+{
+	for (TSharedRef<FUAFInstanceVariableContainer>& SharedVariableSet : OwnedVariableContainers)
+	{
+		SharedVariableSet->Migrate();
+	}
+}
+#endif
+
+void FUAFInstanceVariableData::ResolveOverrides()
+{
+	for (TSharedRef<FUAFInstanceVariableContainer>& SharedVariableSet : OwnedVariableContainers)
+	{
+		SharedVariableSet->ResolveOverrides();
+	}
+}
+
+const FUAFInstanceVariableData::FVariableMapping* FUAFInstanceVariableData::FindMapping(const FAnimNextVariableReference& InVariable) const
+{
+	const FVariableMapping* FoundMapping = nullptr;
+	if (InVariable.GetObject() == nullptr)
+	{
+		// Legacy path, lookup by name only
+		FoundMapping = LegacyVariableNameMap.Find(InVariable.GetName());
+	}
+	else
+	{
+		FoundMapping = VariablesMap.Find(InVariable);
+	}
+	return FoundMapping;
+}
+
+EPropertyBagResult FUAFInstanceVariableData::GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
+{
+	using namespace UE::AnimNext;
+
+	const FVariableMapping* FoundMapping = FindMapping(InVariable);
+	if (FoundMapping == nullptr)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet = AllSharedVariableContainers[FoundMapping->AllSharedVariableContainersIndex];
+	TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
+	check(PinnedVariableSet.IsValid());
+	return PinnedVariableSet->GetVariable(FoundMapping->VariableIndex, InType, OutResult);
+}
+
+EPropertyBagResult FUAFInstanceVariableData::AccessVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8>& OutResult) const
+{
+	using namespace UE::AnimNext;
+
+	const FVariableMapping* FoundMapping = FindMapping(InVariable);
+	if (FoundMapping == nullptr)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet = AllSharedVariableContainers[FoundMapping->AllSharedVariableContainersIndex];
+	TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
+	check(PinnedVariableSet.IsValid());
+	return PinnedVariableSet->AccessVariable(FoundMapping->VariableIndex, InType, OutResult);
+}
+
+EPropertyBagResult FUAFInstanceVariableData::SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const
+{
+	using namespace UE::AnimNext;
+
+	const FVariableMapping* FoundMapping = FindMapping(InVariable);
+	if (FoundMapping == nullptr)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet = AllSharedVariableContainers[FoundMapping->AllSharedVariableContainersIndex];
+	TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
+	check(PinnedVariableSet.IsValid());
+	return PinnedVariableSet->SetVariable(FoundMapping->VariableIndex, InType, InNewValue);
+}
+
+bool FUAFInstanceVariableData::AccessVariablesStructInternal(const UScriptStruct* InStruct, TFunctionRef<void(FStructView)> InFunction) const
+{
+	const int32* FoundIndexPtr = AllSharedVariableContainersMap.Find(InStruct);
+	if (FoundIndexPtr == nullptr)
+	{
+		return false;
+	}
+
+	TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = AllSharedVariableContainers[*FoundIndexPtr].Pin();
+	check(PinnedVariableSet.IsValid());
+	if (!PinnedVariableSet->VariablesContainer.IsType<FInstancedStruct>())
+	{
+		// Not an instanced struct (can be a set of overrides), so cant return a view
+		return false;
+	}
+
+	InFunction(PinnedVariableSet->VariablesContainer.Get<FInstancedStruct>());
+	return true;
+}
+
+void FUAFInstanceVariableData::ForEachVariablesStructInternal(TFunctionRef<void(FStructView)> InFunction) const
+{
+	for (const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet : AllSharedVariableContainers)
+	{
+		TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
+		check(PinnedVariableSet.IsValid());
+		if (!PinnedVariableSet->VariablesContainer.IsType<FInstancedStruct>())
+		{
+			// Not an instanced struct (can be a set of overrides), so cant supply a view
+			continue;
+		}
+
+		InFunction(PinnedVariableSet->VariablesContainer.Get<FInstancedStruct>());
+	}
+}
+
+void FUAFInstanceVariableData::GetAllVariablesOfType(const FAnimNextParamType& InType, TArray<FAnimNextVariableReference>& OutVariables) const
+{
+	for (const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet : AllSharedVariableContainers)
+	{
+		TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
+		PinnedVariableSet->GetAllVariablesOfType(InType, OutVariables);
+	}
+}
+
+void FUAFInstanceVariableData::ForEachVariable(TFunctionRef<bool(FName, const FAnimNextParamType&, int32)> InFunction) const
+{
+	int32 VariableIndex = 0;
+	for (const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet : AllSharedVariableContainers)
+	{
+		TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
+		if (!PinnedVariableSet->ForEachVariable(InFunction, VariableIndex))
+		{
+			break;
+		}
+	}
+}
+
+void FUAFInstanceVariableData::AccessVariablePropertyByIndex(int32 InIndex, TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction)
+{
+	int32 VariableIndexOffset = 0;
+	for (const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet : AllSharedVariableContainers)
+	{
+		TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
+		const int32 BaseIndex = VariableIndexOffset;
+		VariableIndexOffset += PinnedVariableSet->NumVariables;
+		if (InIndex < VariableIndexOffset)
+		{
+			const FProperty* Property = nullptr;
+			TArrayView<uint8> Data;
+			PinnedVariableSet->AccessVariableUnchecked(InIndex - BaseIndex, Property, Data);
+			InFunction(Property, Data);
+			return;
+		}
+	}
+}
+
+void FUAFInstanceVariableData::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+	for (const TSharedRef<FUAFInstanceVariableContainer>& SharedVariableSet : OwnedVariableContainers)
+	{
+		Collector.AddPropertyReferencesWithStructARO(FUAFInstanceVariableContainer::StaticStruct(), &SharedVariableSet.Get());
+	}
+}

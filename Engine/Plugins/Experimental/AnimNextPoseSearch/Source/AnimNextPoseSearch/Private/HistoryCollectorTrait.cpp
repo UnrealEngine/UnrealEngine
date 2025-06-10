@@ -247,7 +247,9 @@ namespace UE::AnimNext
 			FAnimNextModuleInstance* ModuleInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetModuleInstance();
 			FPoseHistoryReference Reference;
 			Reference.PoseHistory = InstanceData->PoseHistoryPtr;
-			ModuleInstance->SetVariable(PoseHistoryReferenceVariableName, Reference);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			ModuleInstance->SetVariable(FAnimNextVariableReference(PoseHistoryReferenceVariableName), Reference);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		
 		check(InstanceData->PoseHistoryPtr.IsValid());

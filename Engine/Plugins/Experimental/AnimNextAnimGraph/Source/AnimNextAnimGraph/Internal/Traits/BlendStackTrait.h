@@ -26,6 +26,12 @@ struct FAnimNextBlendStackCoreTraitSharedData : public FAnimNextTraitSharedData
 	// This struct is empty but required so that we can give a nice display name to the trait
 };
 
+namespace UE::AnimNext
+{
+	// Namespaced alias
+	using FBlendStackCoreTraitData = FAnimNextBlendStackCoreTraitSharedData; 
+}
+
 USTRUCT(meta = (DisplayName = "Blend Stack"))
 struct FAnimNextBlendStackTraitSharedData : public FAnimNextBlendStackCoreTraitSharedData
 {
@@ -190,6 +196,7 @@ namespace UE::AnimNext
 		virtual int32 PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const override;
 		virtual int32 GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const override;
 		virtual IBlendStack::FGraphRequestPtr GetGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const override;
+		virtual FAnimNextGraphInstance* GetGraphInstance(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const override;
 
 		// ISmoothBlendPerBone impl
 		virtual TSharedPtr<const IBlendProfileInterface> GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const;

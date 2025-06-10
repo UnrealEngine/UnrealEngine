@@ -9,12 +9,11 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 
-
-void FAnimNextModuleInjectionComponent::OnInitialize()
+FAnimNextModuleInjectionComponent::FAnimNextModuleInjectionComponent()
 {
 	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
 	InjectionInfo = UE::AnimNext::FInjectionInfo(ModuleInstance);
-	
+
 	// Register re-injection for each (user) tick function
 	for(UE::AnimNext::FModuleEventTickFunction& TickFunction : ModuleInstance.GetTickFunctions())
 	{
@@ -47,59 +46,63 @@ void FAnimNextModuleInjectionComponent::OnInjectionEvent(UE::AnimNext::FInjectio
 	}
 
 	const FInjectionRequestArgs& RequestArgs = InEvent.Request->GetArgs();
-
-	FName FoundName = NAME_None;
-	TStructView<FAnimNextAnimGraph> InjectableGraph = InjectionInfo.FindInjectableGraphInstance(RequestArgs.Site, FoundName);
-	if(!InjectableGraph.IsValid())
+	
+	FAnimNextVariableReference FoundSite = InjectionInfo.FindInjectionSite(RequestArgs.Site);
+	if(FoundSite.IsNone())
 	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not find injection site {SiteName} for injection request", RequestArgs.Site.DesiredSiteName);
+		UE_LOGFMT(LogAnimation, Warning, "Could not find injection site '{SiteName}' for injection request", RequestArgs.Site.DesiredSite.GetName());
 		InEvent.MarkConsumed();
 		return;
 	}
 
-	// Correct the name found above as we may have targeted NAME_None (any)
-	if(RequestArgs.Site.DesiredSiteName != FoundName)
+	// Correct the name found above as we may have targeted None (any)
+	if(RequestArgs.Site.DesiredSite != FoundSite)
 	{
-		InEvent.Request->GetMutableArgs().Site = FInjectionSite(FoundName);
+		InEvent.Request->GetMutableArgs().Site = FInjectionSite(FoundSite);
 	}
 
 	// Mark as handled so any additional trait events dont get processed at the module level
 	InEvent.MarkHandled();
 
 	// Store request as it will need to be re-applied each frame to ensure that bindings do not override it
-	FInjectionRecord& InjectionRecord = CurrentRequests.FindOrAdd(InEvent.Request->GetArgs().Site.DesiredSiteName);
+	FInjectionRecord& InjectionRecord = CurrentRequests.FindOrAdd(InEvent.Request->GetArgs().Site.DesiredSite);
 
-	FAnimNextAnimGraph& Graph = InjectableGraph.Get<FAnimNextAnimGraph>();
-	switch(RequestArgs.Type)
+	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
+	EPropertyBagResult Result = ModuleInstance.AccessVariable<FAnimNextAnimGraph>(FoundSite, [this, &RequestArgs, &InEvent, &InjectionRecord](FAnimNextAnimGraph& InGraph)
 	{
-	case EAnimNextInjectionType::InjectObject:
-		// Bump serial number to identify this injection routing
-		ensureAlways(RequestArgs.Object != nullptr);
-		Graph.InjectionData.InjectionSerialNumber = IncrementSerialNumber();
-		InEvent.SerialNumber = Graph.InjectionData.InjectionSerialNumber;
-		InjectionRecord.SerialNumber = Graph.InjectionData.InjectionSerialNumber;
-		InjectionRecord.GraphRequest = InEvent.Request;
-
-		// Note we dont consume here, as we want the event to forward to the injection site trait
-		break;
-	case EAnimNextInjectionType::EvaluationModifier:
-		// We dont increment serial number when applying evaluation modifiers as we dont want to trigger a graph instantiation
-		ensureAlways(RequestArgs.EvaluationModifier != nullptr);
-		Graph.InjectionData.EvaluationModifier = RequestArgs.EvaluationModifier;
-		InjectionRecord.ModifierRequest = InEvent.Request;
-
-		// Update status
+		switch(RequestArgs.Type)
 		{
-			auto StatusUpdateEvent = MakeTraitEvent<FInjection_StatusUpdateEvent>();
-			StatusUpdateEvent->Request = InEvent.Request;
-			StatusUpdateEvent->Status = EInjectionStatus::Playing;
-			GetModuleInstance().QueueOutputTraitEvent(StatusUpdateEvent);
-		}
+		case EAnimNextInjectionType::InjectObject:
+			// Bump serial number to identify this injection routing
+			ensureAlways(RequestArgs.Object != nullptr);
+			InGraph.InjectionData.InjectionSerialNumber = IncrementSerialNumber();
+			InEvent.SerialNumber = InGraph.InjectionData.InjectionSerialNumber;
+			InjectionRecord.SerialNumber = InGraph.InjectionData.InjectionSerialNumber;
+			InjectionRecord.GraphRequest = InEvent.Request;
 
-		// Evaluation modifiers are consumed straight away
-		InEvent.MarkConsumed();
-		break;
-	}
+			// Note we dont consume here, as we want the event to forward to the injection site trait
+			break;
+		case EAnimNextInjectionType::EvaluationModifier:
+			// We dont increment serial number when applying evaluation modifiers as we dont want to trigger a graph instantiation
+			ensureAlways(RequestArgs.EvaluationModifier != nullptr);
+			InGraph.InjectionData.EvaluationModifier = RequestArgs.EvaluationModifier;
+			InjectionRecord.ModifierRequest = InEvent.Request;
+
+			// Update status
+			{
+				auto StatusUpdateEvent = MakeTraitEvent<FInjection_StatusUpdateEvent>();
+				StatusUpdateEvent->Request = InEvent.Request;
+				StatusUpdateEvent->Status = EInjectionStatus::Playing;
+				GetModuleInstance().QueueOutputTraitEvent(StatusUpdateEvent);
+			}
+
+			// Evaluation modifiers are consumed straight away
+			InEvent.MarkConsumed();
+			break;
+		}
+	});
+
+	ensureAlways(Result == EPropertyBagResult::Success);
 }
 
 void FAnimNextModuleInjectionComponent::OnUninjectionEvent(UE::AnimNext::FInjection_UninjectEvent& InEvent)
@@ -109,79 +112,80 @@ void FAnimNextModuleInjectionComponent::OnUninjectionEvent(UE::AnimNext::FInject
 	const FInjectionRequestArgs& RequestArgs = InEvent.Request->GetArgs();
 
 	// Injection modifiers can have private access to take over low-level tasks
-	FName FoundName = NAME_None;
-	TStructView<FAnimNextAnimGraph> InjectableGraph = InjectionInfo.FindInjectableGraphInstance(RequestArgs.Site, FoundName);
-	if(!InjectableGraph.IsValid())
+	FAnimNextVariableReference FoundSite = InjectionInfo.FindInjectionSite(RequestArgs.Site);
+	if(FoundSite.IsNone())
 	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not find injection site {SiteName} for un-injection request", RequestArgs.Site.DesiredSiteName);
+		UE_LOGFMT(LogAnimation, Warning, "Could not find injection site '{SiteName}' for injection request", RequestArgs.Site.DesiredSite.GetName());
 		InEvent.MarkConsumed();
 		return;
 	}
 
-	FInjectionRecord& InjectionRecord = CurrentRequests.FindOrAdd(FoundName);
+	FInjectionRecord& InjectionRecord = CurrentRequests.FindOrAdd(FoundSite);
 
 	// Update graph and bump serial number to identify this un-injection routing
-	FAnimNextAnimGraph& Graph = InjectableGraph.Get<FAnimNextAnimGraph>();
-	switch(RequestArgs.Type)
+	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
+	EPropertyBagResult Result = ModuleInstance.AccessVariable<FAnimNextAnimGraph>(FoundSite, [this, &RequestArgs, &InEvent, &InjectionRecord](FAnimNextAnimGraph& InGraph)
 	{
-	case EAnimNextInjectionType::InjectObject:
-		// Update graph and bump serial number to identify this injection routing
-		Graph.InjectionData.InjectionSerialNumber = IncrementSerialNumber();
-		InEvent.SerialNumber = Graph.InjectionData.InjectionSerialNumber;
-		InjectionRecord.GraphRequest.Reset();
-
-		// Note we dont consume here, as we want the event to forward to the injection site trait
-		break;
-	case EAnimNextInjectionType::EvaluationModifier:
-		// We dont increment serial number when applying evaluation modifiers as we dont want to trigger a graph instantiation
-		Graph.InjectionData.EvaluationModifier = nullptr;
-		InjectionRecord.ModifierRequest.Reset();
-
-		// Update status
+		switch(RequestArgs.Type)
 		{
-			auto StatusUpdateEvent = MakeTraitEvent<FInjection_StatusUpdateEvent>();
-			StatusUpdateEvent->Request = InEvent.Request;
-			StatusUpdateEvent->Status = EInjectionStatus::Completed;
-			GetModuleInstance().QueueOutputTraitEvent(StatusUpdateEvent);
+		case EAnimNextInjectionType::InjectObject:
+			// Update graph and bump serial number to identify this injection routing
+			InGraph.InjectionData.InjectionSerialNumber = IncrementSerialNumber();
+			InEvent.SerialNumber = InGraph.InjectionData.InjectionSerialNumber;
+			InjectionRecord.GraphRequest.Reset();
+
+			// Note we dont consume here, as we want the event to forward to the injection site trait
+			break;
+		case EAnimNextInjectionType::EvaluationModifier:
+			// We dont increment serial number when applying evaluation modifiers as we dont want to trigger a graph instantiation
+			InGraph.InjectionData.EvaluationModifier = nullptr;
+			InjectionRecord.ModifierRequest.Reset();
+
+			// Update status
+			{
+				auto StatusUpdateEvent = MakeTraitEvent<FInjection_StatusUpdateEvent>();
+				StatusUpdateEvent->Request = InEvent.Request;
+				StatusUpdateEvent->Status = EInjectionStatus::Completed;
+				GetModuleInstance().QueueOutputTraitEvent(StatusUpdateEvent);
+			}
+	
+			// Evaluation modifiers are consumed straight away
+			InEvent.MarkConsumed();
+			break;
 		}
-		
-		// Evaluation modifiers are consumed straight away
-		InEvent.MarkConsumed();
-		break;
-	}
+	});
+
+	ensureAlways(Result == EPropertyBagResult::Success);
 
 	if(!InjectionRecord.IsValid())
 	{
-		CurrentRequests.Remove(InEvent.Request->GetArgs().Site.DesiredSiteName);
+		CurrentRequests.Remove(InEvent.Request->GetArgs().Site.DesiredSite);
 	}
 }
 
 void FAnimNextModuleInjectionComponent::OnReapplyInjection(const UE::AnimNext::FModuleTaskContext& InContext)
 {
 	using namespace UE::AnimNext;
-
-	FAnimNextModuleInjectionComponent& Component = InContext.ModuleInstance->GetComponent<FAnimNextModuleInjectionComponent>();
 	
-	for(const TPair<FName, FInjectionRecord>& RequestPair : Component.CurrentRequests)
-	{
-		FName FoundName = NAME_None;
-		TStructView<FAnimNextAnimGraph> InjectableGraph = Component.InjectionInfo.FindInjectableGraphInstance(UE::AnimNext::FInjectionSite(RequestPair.Key), FoundName);
-		if(!InjectableGraph.IsValid())
-		{
-			continue;
-		}
+	FAnimNextModuleInjectionComponent& Component = InContext.ModuleInstance.GetComponent<FAnimNextModuleInjectionComponent>();
 
+	for(const TPair<FAnimNextVariableReference, FInjectionRecord>& RequestPair : Component.CurrentRequests)
+	{
 		// Re-apply this request, as it may have been overwritten by subsequent bindings/calculations
-		FAnimNextAnimGraph& Graph = InjectableGraph.Get<FAnimNextAnimGraph>();
-		if(RequestPair.Value.GraphRequest.IsValid())
+		EPropertyBagResult Result = InContext.ModuleInstance.AccessVariable<FAnimNextAnimGraph>(RequestPair.Key, [&RequestPair](FAnimNextAnimGraph& InGraph)
 		{
-			Graph.InjectionData.InjectionSerialNumber = RequestPair.Value.SerialNumber;
-		}
-		if(RequestPair.Value.ModifierRequest.IsValid())
-		{
-			const FInjectionRequestArgs& ModifierRequestArgs = RequestPair.Value.ModifierRequest->GetArgs();
-			Graph.InjectionData.EvaluationModifier = ModifierRequestArgs.EvaluationModifier;
-		}
+			if(RequestPair.Value.GraphRequest.IsValid())
+			{
+				InGraph.InjectionData.InjectionSerialNumber = RequestPair.Value.SerialNumber;
+			}
+			if(RequestPair.Value.ModifierRequest.IsValid())
+			{
+				const FInjectionRequestArgs& ModifierRequestArgs = RequestPair.Value.ModifierRequest->GetArgs();
+				InGraph.InjectionData.EvaluationModifier = ModifierRequestArgs.EvaluationModifier;
+			}
+		});
+
+		ensureAlways(Result == EPropertyBagResult::Success);
 	}
 }
 
@@ -197,7 +201,7 @@ uint32 FAnimNextModuleInjectionComponent::IncrementSerialNumber()
 
 void FAnimNextModuleInjectionComponent::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
-	for (TPair<FName, FInjectionRecord>& RequestPair : CurrentRequests)
+	for (TPair<FAnimNextVariableReference, FInjectionRecord>& RequestPair : CurrentRequests)
 	{
 		RequestPair.Value.AddReferencedObjects(Collector);
 	}

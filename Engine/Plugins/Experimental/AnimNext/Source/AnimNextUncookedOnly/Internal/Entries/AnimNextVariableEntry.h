@@ -14,9 +14,9 @@
 
 class UAnimNextRigVMAssetEditorData;
 class UAnimNextModule_EditorData;
-class UAnimNextDataInterface_EditorData;
+class UAnimNextSharedVariables_EditorData;
 class UAnimNextVariableBinding;
-class UAnimNextDataInterfaceEntry;
+class UAnimNextSharedVariablesEntry;
 class FAnimationAnimNextRuntimeTest_Variables;
 
 namespace UE::AnimNext::Editor
@@ -53,8 +53,8 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 
 	friend class UAnimNextRigVMAssetEditorData;
 	friend class UAnimNextModule_EditorData;
-	friend class UAnimNextDataInterface_EditorData;
-	friend class UAnimNextDataInterfaceEntry;
+	friend class UAnimNextSharedVariables_EditorData;
+	friend class UAnimNextSharedVariablesEntry;
 	friend class UAnimNextStateTreeTreeEditorData;
 	friend class UE::AnimNext::Tests::FEditor_Variables;
 	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;

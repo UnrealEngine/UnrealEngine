@@ -6,7 +6,6 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "AnimNextAnimGraphSettings.h"
 #include "Animation/AnimSequence.h"
-#include "DataInterface/DataInterfaceStructAdapter.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/ITimeline.h"

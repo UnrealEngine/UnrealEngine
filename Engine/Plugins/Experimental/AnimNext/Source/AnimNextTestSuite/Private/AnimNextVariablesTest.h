@@ -11,7 +11,7 @@
 
 class UAnimNextComponent;
 
-USTRUCT()
+USTRUCT(BlueprintInternalUseOnly)
 struct FAnimNextParamTypeTestStruct
 {
 	GENERATED_BODY()
@@ -19,6 +19,12 @@ struct FAnimNextParamTypeTestStruct
 	UPROPERTY()
 	bool bBool = false;
 
+	UPROPERTY()
+	uint8 bBitfield0 : 1 = false;
+
+	UPROPERTY()
+	uint8 bBitfield1 : 1 = false;
+	
 	UPROPERTY()
 	uint8 Uint8 = 0;
 
@@ -67,11 +73,12 @@ struct FAnimNextParamTypeTestStruct
 	UPROPERTY()
 	TSubclassOf<UObject> SubclassOf;
 
-	UPROPERTY()
-	TSoftObjectPtr<UObject> SoftObjectPtr;
+	// TODO: Soft obj/class ptrs not supported yet in RigVM
+//	UPROPERTY()
+//	TSoftObjectPtr<UObject> SoftObjectPtr;
 
-	UPROPERTY()
-	TSoftClassPtr<UObject> SoftClassPtr;
+//	UPROPERTY()
+//	TSoftClassPtr<UObject> SoftClassPtr;
 
 	UPROPERTY()
 	TArray<bool> BoolArray;
@@ -124,11 +131,12 @@ struct FAnimNextParamTypeTestStruct
 	UPROPERTY()
 	TArray<TSubclassOf<UObject>> SubclassOfArray;
 
-	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> SoftObjectPtrArray;
+	// TODO: Soft obj/class ptrs not supported yet in RigVM
+//	UPROPERTY()
+//	TArray<TSoftObjectPtr<UObject>> SoftObjectPtrArray;
 
-	UPROPERTY()
-	TArray<TSoftClassPtr<UObject>> SoftClassPtrArray;
+//	UPROPERTY()
+//	TArray<TSoftClassPtr<UObject>> SoftClassPtrArray;
 };
 
 USTRUCT(meta=(Hidden))

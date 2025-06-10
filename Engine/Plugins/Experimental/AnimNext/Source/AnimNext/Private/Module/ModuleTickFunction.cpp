@@ -9,12 +9,9 @@
 #include "Component/AnimNextWorldSubsystem.h"
 #include "Module/AnimNextModule.h"
 #include "Module/ModuleTaskContext.h"
-#include "Module/ProxyVariablesContext.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleEvents.h"
 #include "TraitCore/TraitEventList.h"
-#include "Module/ModuleGuard.h"
-
 
 namespace UE::AnimNext
 {
@@ -47,8 +44,6 @@ void FModuleEventTickFunction::ExecuteBindings_WT(float InDeltaTime)
 void FModuleEventTickFunction::EndTick(float DeltaTime)
 {
 	SCOPED_NAMED_EVENT(AnimNext_Module_EndTick, FColor::Orange);
-
-	FModuleWriteGuard Guard(ModuleInstance);
 
 	// Give module a chance to finish up processing
 	ModuleInstance->EndExecution(DeltaTime);
@@ -192,8 +187,6 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 {
 	SCOPED_NAMED_EVENT(AnimNext_Module_EventTick, FColor::Orange);
 
-	FModuleWriteGuard Guard(ModuleInstance);
-
 	while (!PreExecuteTasks.IsEmpty())
 	{
 		TOptional<TUniqueFunction<void(const FModuleTaskContext&)>> Function = PreExecuteTasks.Dequeue();
@@ -203,6 +196,10 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 	if (bFirstUserEvent)
 	{
+#if ANIMNEXT_TRACE_ENABLED
+		ModuleInstance->bTracedThisFrame = false;
+#endif
+
 		if (bRunBindingsEvent)
 		{
 			// Execute any WT bindings

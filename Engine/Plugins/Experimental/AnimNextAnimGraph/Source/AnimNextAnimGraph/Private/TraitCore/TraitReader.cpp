@@ -149,6 +149,7 @@ namespace UE::AnimNext
 				{
 					LatentHeader.bHasValidLatentProperties = false;
 					LatentHeader.bCanAllPropertiesFreeze = true;
+					LatentHeader.bAreAllPropertiesVariableAccesses = true;
 				}
 
 				if (NumLatentProperties == 0)
@@ -158,6 +159,7 @@ namespace UE::AnimNext
 
 				bool bHasValidLatentProperties = !!LatentHeader.bHasValidLatentProperties;
 				bool bCanAllPropertiesFreeze = !!LatentHeader.bCanAllPropertiesFreeze;
+				bool bAreAllPropertiesVariableAccesses = !!LatentHeader.bAreAllPropertiesVariableAccesses;
 
 				const FTraitRegistryHandle TraitHandle = TraitTemplate.GetRegistryHandle();
 				const FTrait* Trait = TraitRegistry.Find(TraitHandle);
@@ -189,6 +191,7 @@ namespace UE::AnimNext
 
 							bHasValidLatentProperties = true;
 							bCanAllPropertiesFreeze &= bCanFreeze;
+							bAreAllPropertiesVariableAccesses &= Metadata.bUsesVariableCopy;
 
 							// Consume the property size
 							LatentPropertyOffset += PropertyMemoryLayout.Size;
@@ -200,6 +203,7 @@ namespace UE::AnimNext
 
 				LatentHeader.bHasValidLatentProperties = bHasValidLatentProperties;
 				LatentHeader.bCanAllPropertiesFreeze = bCanAllPropertiesFreeze;
+				LatentHeader.bAreAllPropertiesVariableAccesses = bAreAllPropertiesVariableAccesses;
 			}
 
 			// Set our final node instance data size that factors in our latent properties

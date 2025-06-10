@@ -5,6 +5,9 @@
 #include "NodeFactory.h"
 #include "SGraphPinModuleEvent.h"
 #include "EdGraph/RigVMEdGraphNode.h"
+#include "Variables/SGraphPinVariableReference.h"
+#include "Variables/AnimNextVariableReference.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
 TSharedPtr<SGraphPin> FAnimNextGraphPanelPinFactory::CreatePin(UEdGraphPin* InPin) const
@@ -20,6 +23,15 @@ TSharedPtr<SGraphPin> FAnimNextGraphPanelPinFactory::CreatePin(UEdGraphPin* InPi
 			{
 				return SNew(UE::AnimNext::Editor::SGraphPinModuleEvent, InPin);
 			}
+		}
+	}
+
+	if (InPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
+	{
+		const UScriptStruct* Struct = Cast<UScriptStruct>(InPin->PinType.PinSubCategoryObject.Get());
+		if (Struct && (Struct->IsChildOf<FAnimNextSoftVariableReference>() || Struct->IsChildOf<FAnimNextVariableReference>()))
+		{
+			return SNew(UE::AnimNext::Editor::SGraphPinVariableReference, InPin);
 		}
 	}
 

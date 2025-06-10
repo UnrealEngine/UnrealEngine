@@ -8,39 +8,27 @@
 #include "TraitInterfaces/ITimelinePlayer.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Animation/AnimNotifyQueue.h"
-#include "Module/AnimNextModuleInstanceComponent.h"
-
+#include "Module/UAFModuleInstanceComponent.h"
+#include "Traits/NotifyDispatcherTraitData.h"
 #include "NotifyDispatcher.generated.h"
 
 struct FAnimNotifyEventReference;
 class USkeletalMeshComponent;
+struct FAnimNextModuleInstance;
 
 namespace UE::AnimNext
 {
 	struct FNotifyQueueDispatchEvent;
 }
 
-USTRUCT(meta = (DisplayName = "Notify Dispatcher"))
-struct FAnimNextNotifyDispatcherTraitSharedData : public FAnimNextTraitSharedData
-{
-	GENERATED_BODY()
-
-	// Latent pin support boilerplate
-	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro)
-
-	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextNotifyDispatcherTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
-	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
-};
-
 USTRUCT()
-struct FAnimNextNotifyDispatcherComponent : public FAnimNextModuleInstanceComponent
+struct FAnimNextNotifyDispatcherComponent : public FUAFModuleInstanceComponent
 {
 	GENERATED_BODY()
 
-	FAnimNextNotifyDispatcherComponent() = default;
+	FAnimNextNotifyDispatcherComponent();
 
-	// FAnimNextModuleInstanceComponent interface
-	virtual void OnInitialize() override;
+	// FUAFModuleInstanceComponent interface
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) override;
 	virtual void OnEndExecution(float InDeltaTime) override;
 

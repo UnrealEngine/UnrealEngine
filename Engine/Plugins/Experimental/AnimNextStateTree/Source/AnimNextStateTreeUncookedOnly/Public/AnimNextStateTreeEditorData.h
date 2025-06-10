@@ -18,14 +18,7 @@ class ANIMNEXTSTATETREEUNCOOKEDONLY_API UAnimNextStateTreeTreeEditorData : publi
 public:
 	//~ Begin UStateTreeEditorData overrides
 	virtual void PostLoad() override;
-	
-	virtual const FInstancedPropertyBag& GetRootParametersPropertyBag() const override
-	{
-		const UStateTree* OuterStateTree = CastChecked<UStateTree>(GetOuter());
-		const UAnimNextStateTree* OuterAnimNextStateTree = CastChecked<UAnimNextStateTree>(OuterStateTree->GetOuter());
-		return OuterAnimNextStateTree->VariableDefaults;
-	}
-
+	virtual const FInstancedPropertyBag& GetRootParametersPropertyBag() const override;
 	virtual void CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) override;
 	//~ End UStateTreeEditorData overrides
 

@@ -24,15 +24,15 @@ struct FAnimNextAnimSequenceKeyframeTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextAnimSequenceKeyframeTask)
 
-	static UE_API FAnimNextAnimSequenceKeyframeTask MakeFromSampleTime(TWeakObjectPtr<UAnimSequence> AnimSequence, double SampleTime, bool bInterpolate);
-	static UE_API FAnimNextAnimSequenceKeyframeTask MakeFromKeyframeIndex(TWeakObjectPtr<UAnimSequence> AnimSequence, uint32 KeyframeIndex);
+	static UE_API FAnimNextAnimSequenceKeyframeTask MakeFromSampleTime(TWeakObjectPtr<const UAnimSequence> AnimSequence, double SampleTime, bool bInterpolate);
+	static UE_API FAnimNextAnimSequenceKeyframeTask MakeFromKeyframeIndex(TWeakObjectPtr<const UAnimSequence> AnimSequence, uint32 KeyframeIndex);
 
 	// Task entry point
 	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// Anim Sequence to grab the keyframe from
 	UPROPERTY(VisibleAnywhere, Category = Properties)
-	TWeakObjectPtr<UAnimSequence> AnimSequence;
+	TWeakObjectPtr<const UAnimSequence> AnimSequence;
 
 	/** Delta time range required for root motion extraction **/
 	FDeltaTimeRecord DeltaTimeRecord;

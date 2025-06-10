@@ -12,10 +12,11 @@
 #include "Graph/AnimNextModuleAnimGraphComponent.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
 #include "Injection/GraphInstanceInjectionComponent.h"
-#include "Injection/InjectionDataInterfaceHostAdapter.h"
 #include "TraitCore/TraitEventList.h"
 #include "Injection/AnimNextModuleInjectionComponent.h"
 #include "TraceAnimNextGraphInstances.h"
+#include "UAFRigVMComponent.h"
+#include "Factory/AnimGraphFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v2)
 
@@ -50,7 +51,7 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	ensure(Result.LODPose.LODLevel == DesiredLOD);
 
 	// Get a host to run this graph
-	const UAnimNextAnimationGraph* HostGraph = Graph.HostGraph ? Graph.HostGraph.Get() : GetDefault<UAnimNextAnimGraphSettings>()->GetDefaultRunGraphHost();// GetHostGraphToRun(ExecuteContext);
+	const UAnimNextAnimationGraph* HostGraph = Graph.HostGraph ? Graph.HostGraph.Get() : FAnimGraphFactory::GetDefaultGraphHost();
 	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetComponent<FAnimNextModuleAnimGraphComponent>();
 	if(HostGraph == nullptr)
 	{
@@ -68,7 +69,17 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	// Lazily (re-)allocate graph instance if required
 	if(!WorkData.WeakHost.IsValid())
 	{
-		WorkData.WeakHost = AnimationGraphComponent.AllocateInstance(HostGraph);
+		// Reset our graph reference, we may be allocating a new graph
+		WorkData.InjectedGraphReference.Reset();
+
+		TSharedPtr<FAnimNextGraphInstance> NewGraphInstance = AnimationGraphComponent.AllocateInstance(HostGraph, Overrides.GetOverrides().Pin()).Pin();
+		if (NewGraphInstance.IsValid())
+		{
+			WorkData.WeakHost = NewGraphInstance;
+
+			FGraphInstanceInjectionComponent& HostInjectionComponent = NewGraphInstance->GetComponent<FGraphInstanceInjectionComponent>();
+			WorkData.InjectedGraphReference = HostInjectionComponent.GetInjectionInfo().GetDefaultInjectionSite();
+		}
 	}
 
 	if(!WorkData.WeakHost.IsValid())
@@ -80,51 +91,19 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	TSharedRef<FAnimNextGraphInstance> HostInstanceRef = WorkData.WeakHost.Pin().ToSharedRef();
 	FAnimNextGraphInstance& HostInstance = HostInstanceRef.Get();
 
-	// Apply bindings
-	if(HostInstance.RequiresPublicVariableBinding())
+	// Re-set the injected graph each time, as it may change per-update
+	if (!WorkData.InjectedGraphReference.IsNone())
 	{
-		TArray<FPublicVariablesTraitToDataInterfaceHostAdapter, TInlineAllocator<4>> Adapters;
-		Adapters.Reserve(ExecuteContext.GetTraits().Num());
-		TArray<IDataInterfaceHost*, TInlineAllocator<4>> Hosts;
-		Hosts.Reserve(ExecuteContext.GetTraits().Num() + 1);
-		FInjectionDataInterfaceHostAdapter InjectionAdapter;
-
-		// Bind any pin-overriden public variable traits we find
-		for(const FRigVMTraitScope& TraitScope : ExecuteContext.GetTraits())
-		{
-			const FRigVMTrait_AnimNextPublicVariables* VariablesTrait = TraitScope.GetTrait<FRigVMTrait_AnimNextPublicVariables>();
-			if(VariablesTrait == nullptr)
-			{
-				continue;
-			}
-
-			FPublicVariablesTraitToDataInterfaceHostAdapter& Adapter = Adapters.Emplace_GetRef(*VariablesTrait, TraitScope);
-			Hosts.Add(&Adapter);
-		}
-
-		// Inject the default graph if there is any (_after_ pin-exposed variables so they cant override it)
-		FGraphInstanceInjectionComponent& HostInjectionComponent = HostInstance.GetComponent<FGraphInstanceInjectionComponent>();
-		FName GraphName;
-		TStructView<FAnimNextAnimGraph> GraphInstanceView;
-		if(HostInjectionComponent.GetInjectionInfo().GetDefaultInjectableGraph(GraphName, GraphInstanceView))
-		{
-			WorkData.InjectedGraph = Graph;
-			GraphInstanceView = TStructView<FAnimNextAnimGraph>(WorkData.InjectedGraph);
-			InjectionAdapter = FInjectionDataInterfaceHostAdapter(HostInstance, GraphName, GraphInstanceView);
-			Hosts.Add(&InjectionAdapter);
-		}
-
-		HostInstance.BindPublicVariables(Hosts);
-	}
-	else
-	{
-		// Re-copy the graph into the injected work data, as it may have been updated by bindings/injection
-		WorkData.InjectedGraph = Graph;
+		HostInstance.SetVariable(WorkData.InjectedGraphReference, Graph);
 	}
 
-	// Propagate delta time
-	FAnimNextExecuteContext& AnimNextExecuteContext = HostInstance.GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
-	AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
+	if (HostInstance.GetAnimationGraph()->GetRigVM())
+	{
+		// Propagate delta time
+		FUAFRigVMComponent& RigVMComponent = HostInstance.GetComponent<FUAFRigVMComponent>();
+		FAnimNextExecuteContext& AnimNextExecuteContext = RigVMComponent.GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
+		AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
+	}
 
 	// Every graph in a schedule will see the same input events (if they were queued before the schedule started)
 	FUpdateGraphContext UpdateGraphContext(HostInstance, ExecuteContext.GetDeltaTime());

@@ -1,8 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextRigVMAsset.h"
+
+#if WITH_LIVE_CODING
+#include "ILiveCodingModule.h"
+#endif
+#include "AnimNextFunctionHandle.h"
+#include "AnimNextRigVMFunctionData.h"
 #include "RigVMRuntimeDataRegistry.h"
 #include "Graph/RigUnit_AnimNextBeginExecution.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
 UAnimNextRigVMAsset::UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer)
@@ -81,19 +88,20 @@ TArray<FRigVMExternalVariable> UAnimNextRigVMAsset::GetExternalVariablesImpl(boo
 {
 	TArray<FRigVMExternalVariable> ExternalVariables;
 
-	if(const UPropertyBag* PropertyBag = VariableDefaults.GetPropertyBagStruct())
+	if(const UPropertyBag* PropertyBag = CombinedPropertyBag.GetPropertyBagStruct())
 	{
 		TConstArrayView<FPropertyBagPropertyDesc> VariableDescs = PropertyBag->GetPropertyDescs();
-		if(VariableDescs.Num() > 0)
+		if(VariableDescs.Num() != 0)
 		{
-			ExternalVariables.Reserve(VariableDescs.Num());
+			uint8* Container = const_cast<uint8*>(CombinedPropertyBag.GetValue().GetMemory());
+			ExternalVariables.Reserve(ExternalVariables.Num() + VariableDescs.Num());
 			for(const FPropertyBagPropertyDesc& Desc : VariableDescs)
 			{
 				const FProperty* Property = Desc.CachedProperty;
-				FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Property, const_cast<uint8*>(VariableDefaults.GetValue().GetMemory()));
+				FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Property, Container);
 				if(!ExternalVariable.IsValid())
 				{
-					UE_LOG(LogRigVM, Warning, TEXT("%s: Property '%s' of type '%s' is not supported."), *GetClass()->GetName(), *Property->GetName(), *Property->GetCPPType());
+					UE_LOG(LogRigVM, Error, TEXT("%s: Property '%s' of type '%s' is not supported."), *GetName(), *Property->GetName(), *Property->GetCPPType());
 					continue;
 				}
 
@@ -103,4 +111,71 @@ TArray<FRigVMExternalVariable> UAnimNextRigVMAsset::GetExternalVariablesImpl(boo
 	}
 
 	return ExternalVariables;
+}
+
+
+void UAnimNextRigVMAsset::CallFunctionHandle(UE::AnimNext::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs)
+{
+#if WITH_EDITOR
+	check(InHandle.IsValidForVM(VM->GetVMHash()));
+#endif
+
+	const FAnimNextRigVMFunctionData& Function = FunctionData[InHandle.FunctionIndex];
+	const int32 NumArgs = Function.ArgIndices.Num();
+	check(InArgs.GetNumPropertiesInBag() == NumArgs);
+
+	const UPropertyBag* PropertyBag = InArgs.GetPropertyBagStruct();
+	if (PropertyBag)
+	{
+		// Copy-in args
+		void* ContainerPtr = InArgs.GetMutableValue().GetMemory();
+		TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag->GetPropertyDescs();
+		for (int32 ArgIndex = 0; ArgIndex < NumArgs; ++ArgIndex)
+		{
+			const FPropertyBagPropertyDesc& Desc = Descs[ArgIndex];
+			const int32 ExternalVariableIndex = Function.ArgIndices[ArgIndex];
+			check(VM->GetExternalVariableDefs()[ExternalVariableIndex].Property->GetClass() == Desc.CachedProperty->GetClass());
+			void* DestPtr = InContext.ExternalVariableRuntimeData[ExternalVariableIndex].Memory;
+			void* SrcPtr = Desc.CachedProperty->ContainerPtrToValuePtr<void>(ContainerPtr);
+			Desc.CachedProperty->CopyCompleteValue(DestPtr, SrcPtr);
+		}
+
+		// Run the function's wrapper event
+		VM->ExecuteVM(InContext, Function.EventName);
+
+		// Copy-out args
+		for (int32 ArgIndex = 0; ArgIndex < NumArgs; ++ArgIndex)
+		{
+			const FPropertyBagPropertyDesc& Desc = Descs[ArgIndex];
+			void* DestPtr = Desc.CachedProperty->ContainerPtrToValuePtr<void>(ContainerPtr);
+			void* SrcPtr = InContext.ExternalVariableRuntimeData[Function.ArgIndices[ArgIndex]].Memory;
+			Desc.CachedProperty->CopyCompleteValue(DestPtr, SrcPtr);
+		}
+	}
+	else
+	{
+		// No args - just run the function's wrapper event
+		VM->ExecuteVM(InContext, Function.EventName);
+	}
+}
+
+UE::AnimNext::FFunctionHandle UAnimNextRigVMAsset::GetFunctionHandle(FName InEventName) const
+{
+	using namespace UE::AnimNext;
+
+	for (int32 FunctionIndex = 0; FunctionIndex < FunctionData.Num(); ++FunctionIndex)
+	{
+		const FAnimNextRigVMFunctionData& Function = FunctionData[FunctionIndex];
+		if (Function.EventName == InEventName)
+		{
+			FFunctionHandle Handle;
+			Handle.FunctionIndex = FunctionIndex;
+#if WITH_EDITOR
+			Handle.VMHash = VM->GetVMHash();
+#endif
+			return Handle;
+		}
+	}
+
+	return FFunctionHandle();
 }

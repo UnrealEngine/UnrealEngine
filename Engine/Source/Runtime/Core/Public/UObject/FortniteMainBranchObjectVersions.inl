@@ -646,5 +646,8 @@ FORTNITE_MAIN_VERSION(MaterialFunctionBlendTopBottomInputEnum, 210)
 // Cooked CPU-side morph target points are now stored internally in the same compressed format as the GPU morph data. 
 FORTNITE_MAIN_VERSION(MorphTargetCookedCPUDataCompressed, 211)
 
+// AnimNext variables converted to references
+FORTNITE_MAIN_VERSION(AnimNextVariableReferences, 212)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

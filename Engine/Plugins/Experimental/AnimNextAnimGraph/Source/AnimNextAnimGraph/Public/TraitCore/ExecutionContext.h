@@ -15,7 +15,7 @@
 #include "TraitCore/LatentPropertyHandle.h"
 #include "TraitCore/NodeHandle.h"
 #include "Graph/AnimNextGraphInstance.h"
-#include "Graph/GraphInstanceComponent.h"
+#include "Graph/UAFGraphInstanceComponent.h"
 #include "EngineDefines.h"
 
 #include <type_traits>
@@ -176,8 +176,8 @@ namespace UE::AnimNext
 		template<class ComponentType>
 		ComponentType* TryGetComponent() const;
 
-		// Returns const iterators to the graph instance component container
-		UE_API GraphInstanceComponentMapType::TConstIterator GetComponentIterator() const;
+		// Iterates each of the graph instance components
+		UE_API void ForEachComponent(TFunctionRef<bool(FUAFGraphInstanceComponent&)> InFunction) const;
 
 
 
@@ -222,8 +222,6 @@ namespace UE::AnimNext
 		UE_API bool PopScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding);
 		UE_API bool GetScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, FTraitBinding& OutBinding) const;
 		UE_API void ForEachScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, TFunctionRef<bool(FTraitBinding& Binding)> InFunction) const;
-		UE_API FGraphInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
-		UE_API FGraphInstanceComponent& AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<FGraphInstanceComponent>&& Component) const;
 
 		UE_API const FNodeDescription& GetNodeDescription(const FAnimNextGraphInstance& GraphInstance, FNodeHandle NodeHandle) const;
 		UE_API const FNodeDescription& GetNodeDescription(const FNodeInstance& NodeInstance) const;
@@ -334,28 +332,17 @@ namespace UE::AnimNext
 	template<class ComponentType>
 	ComponentType& FExecutionContext::GetComponent() const
 	{
-		static_assert(std::is_base_of<FGraphInstanceComponent, ComponentType>::value, "ComponentType type must derive from FGraphInstanceComponent");
+		static_assert(std::is_base_of<FUAFGraphInstanceComponent, ComponentType>::value, "ComponentType type must derive from FGraphInstanceComponent");
 
-		const FName ComponentName = ComponentType::StaticComponentName();
-		const int32 ComponentNameHash = GetTypeHash(ComponentName);
-
-		if (FGraphInstanceComponent* Component = TryGetComponent(ComponentNameHash, ComponentName))
-		{
-			return *static_cast<ComponentType*>(Component);
-		}
-
-		return static_cast<ComponentType&>(AddComponent(ComponentNameHash, ComponentName, MakeShared<ComponentType>(*RootGraphInstance)));
+		return RootGraphInstance->GetComponent<ComponentType>();
 	}
 
 	template<class ComponentType>
 	ComponentType* FExecutionContext::TryGetComponent() const
 	{
-		static_assert(std::is_base_of<FGraphInstanceComponent, ComponentType>::value, "ComponentType type must derive from FGraphInstanceComponent");
+		static_assert(std::is_base_of<FUAFGraphInstanceComponent, ComponentType>::value, "ComponentType type must derive from FGraphInstanceComponent");
 
-		const FName ComponentName = ComponentType::StaticComponentName();
-		const int32 ComponentNameHash = GetTypeHash(ComponentName);
-
-		return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
+		return RootGraphInstance->TryGetComponent<ComponentType>();
 	}
 }
 

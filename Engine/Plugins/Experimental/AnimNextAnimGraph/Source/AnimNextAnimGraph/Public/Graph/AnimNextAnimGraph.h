@@ -42,6 +42,11 @@ namespace UE::AnimNext::Editor
 	class FAnimNextGraphDetails;
 }
 
+namespace UE::AnimNext::AnimGraph
+{
+	class FAnimNextAnimGraphModule;
+}
+
 // Injection data for an AnimNext Graph 
 USTRUCT(BlueprintType)
 struct FAnimNextGraphInjectionData
@@ -80,7 +85,7 @@ private:
 
 	// The asset to run as an animation graph
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Graph, meta=(GetAllowedClasses="/Script/AnimNextAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses", AllowPrivateAccess))
-	TObjectPtr<UObject> Asset;
+	TObjectPtr<const UObject> Asset;
 
 	// Injection data used to override the supplied graph
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=Graph, meta=(AllowPrivateAccess))
@@ -100,6 +105,7 @@ private:
 	friend FAnimNextModuleInjectionComponent;
 	friend UE::AnimNext::Editor::FAnimNextGraphDetails;
 	friend FRigUnit_GetPostProcessAnimation;
+	friend UE::AnimNext::AnimGraph::FAnimNextAnimGraphModule;
 };
 
 #undef UE_API

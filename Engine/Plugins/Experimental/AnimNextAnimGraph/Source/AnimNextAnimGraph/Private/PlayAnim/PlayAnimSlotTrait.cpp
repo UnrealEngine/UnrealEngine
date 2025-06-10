@@ -3,10 +3,8 @@
 #include "PlayAnim/PlayAnimSlotTrait.h"
 
 #include "AnimNextAnimGraphSettings.h"
-#include "AnimNextDataInterfacePayload.h"
 #include "Animation/AnimSequence.h"
-#include "DataInterface/AnimNextDataInterfaceHost.h"
-#include "DataInterface/DataInterfaceStructAdapter.h"
+#include "Factory/AnimGraphFactory.h"
 #include "TraitCore/ExecutionContext.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/ITimeline.h"
@@ -37,12 +35,11 @@ namespace UE::AnimNext
 	#undef TRAIT_INTERFACE_ENUMERATOR
 	#undef TRAIT_EVENT_ENUMERATOR
 
-	void FPlayAnimSlotTrait::FPlayAnimSlotRequest::Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload&& InPayload)
+	void FPlayAnimSlotTrait::FPlayAnimSlotRequest::Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph)
 	{
 		Request = InRequest;
 		BlendSettings = InBlendSettings;
 		AnimationGraph = InAnimationGraph;
-		Payload = MoveTemp(InPayload);
 
 		// If no input is provided, we'll use the source
 		State = InAnimationGraph != nullptr ? EPlayAnimRequestState::Active : EPlayAnimRequestState::ActiveSource;
@@ -83,14 +80,16 @@ namespace UE::AnimNext
 	ETraitStackPropagation FPlayAnimSlotTrait::OnInjectEvent(const FExecutionContext& Context, FTraitBinding& Binding, FInjection_InjectEvent& Event) const
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-		const FName SlotName = SharedData->GetSlotName(Binding);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const FAnimNextVariableReference InjectionSite(SharedData->GetSlotName(Binding));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const FAnimNextInjectionRequestArgs& RequestArgs = Event.Request->GetArgs();
-		if (SlotName == RequestArgs.Site.DesiredSiteName)
+		if (InjectionSite == RequestArgs.Site.DesiredSite)
 		{
 			FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-			ensureMsgf(!InstanceData->PendingRequest.IsValid(), TEXT("PlayAnim slot %s already contained a pending request, it will be overwritten"), *SlotName.ToString());
+			ensureMsgf(!InstanceData->PendingRequest.IsValid(), TEXT("PlayAnim slot %s already contained a pending request, it will be overwritten"), *InjectionSite.GetName().ToString());
 
 			// Overwrite any request we might have, we'll pick it up on the next update
 			InstanceData->PendingRequest.Reset();
@@ -105,10 +104,12 @@ namespace UE::AnimNext
 	ETraitStackPropagation FPlayAnimSlotTrait::OnUninjectEvent(const FExecutionContext& Context, FTraitBinding& Binding, FInjection_UninjectEvent& Event) const
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-		const FName SlotName = SharedData->GetSlotName(Binding);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const FAnimNextVariableReference InjectionSite(SharedData->GetSlotName(Binding));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const FAnimNextInjectionRequestArgs& RequestArgs = Event.Request->GetArgs();
-		if (SlotName == RequestArgs.Site.DesiredSiteName)
+		if (InjectionSite == RequestArgs.Site.DesiredSite)
 		{
 			FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -163,7 +164,6 @@ namespace UE::AnimNext
 
 			FInjectionBlendSettings BlendSettings;
 			const UAnimNextAnimationGraph* AnimationGraph = nullptr;
-			FAnimNextDataInterfacePayload Payload;
 
 			if (Request)
 			{
@@ -171,15 +171,8 @@ namespace UE::AnimNext
 				FAnimNextInjectionRequestArgs& RequestArgs = Request->GetMutableArgs();
 				if (RequestArgs.Object)
 				{
-					Payload = MoveTemp(RequestArgs.Payload);
-
-					AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, RequestArgs.Object, Payload);
-
-					if (AnimationGraph == nullptr)
-					{
-						Payload = FAnimNextDataInterfacePayload();
-					}
-					else
+					AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, RequestArgs.Object, RequestArgs.FactoryParams);
+					if (AnimationGraph != nullptr)
 					{
 						// Check for re-entrancy and early-out if we are linking back to the current instance or one of its parents
 						const FName EntryPoint = AnimationGraph->DefaultEntryPoint;
@@ -218,7 +211,7 @@ namespace UE::AnimNext
 			const int32 FreeRequestIndex = FindFreeRequestIndexOrAdd(*InstanceData);
 
 			FPlayAnimSlotRequest& SlotRequest = InstanceData->SlotRequests[FreeRequestIndex];
-			SlotRequest.Initialize(Request, BlendSettings, AnimationGraph, MoveTemp(Payload));
+			SlotRequest.Initialize(Request, BlendSettings, AnimationGraph);
 
 			const int32 OldChildIndex = InstanceData->CurrentlyActiveRequestIndex;
 			const int32 NewChildIndex = FreeRequestIndex;
@@ -307,7 +300,7 @@ namespace UE::AnimNext
 					const int32 FreeRequestIndex = FindFreeRequestIndexOrAdd(*InstanceData);
 
 					FPlayAnimSlotRequest& FreeSlotRequest = InstanceData->SlotRequests[FreeRequestIndex];
-					FreeSlotRequest.Initialize(FInjectionRequestPtr(), RequestArgs.BlendOutSettings, nullptr, FAnimNextDataInterfacePayload());
+					FreeSlotRequest.Initialize(FInjectionRequestPtr(), RequestArgs.BlendOutSettings, nullptr);
 
 					const int32 OldChildIndex = InstanceData->CurrentlyActiveRequestIndex;
 					const int32 NewChildIndex = FreeRequestIndex;
@@ -401,8 +394,13 @@ namespace UE::AnimNext
 			{
 				const FName EntryPoint = SlotRequest.AnimationGraph->DefaultEntryPoint;
 				FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-				SlotRequest.GraphInstance = SlotRequest.AnimationGraph->AllocateInstance(Owner.GetModuleInstance(), &Context, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), EntryPoint);
-				SlotRequest.GraphInstance->BindPublicVariables(SlotRequest.Payload.Get());
+				SlotRequest.GraphInstance = SlotRequest.AnimationGraph->AllocateInstance(
+					{
+						.ModuleInstance = Owner.GetModuleInstance(),
+						.ParentContext = &Context,
+						.ParentGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(),
+						.EntryPoint = EntryPoint
+					});
 
 				// TODO: Validate that our child implements the ITimeline interface
 

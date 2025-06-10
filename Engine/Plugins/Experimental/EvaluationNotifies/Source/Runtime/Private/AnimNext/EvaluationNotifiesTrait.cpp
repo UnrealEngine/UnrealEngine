@@ -119,8 +119,10 @@ namespace UE::AnimNext
 			InstanceData->OnExtractRootMotionAttribute = AttributeTrait.GetOnExtractRootMotionAttribute(Context);
 		}
 		
-		InstanceData->DataInterface = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-		InstanceData->DataInterface->GetVariable(RootBoneTransformName, InstanceData->RootBoneTransform);
+		InstanceData->Instance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		InstanceData->Instance->GetVariable(FAnimNextVariableReference(RootBoneTransformName), InstanceData->RootBoneTransform);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		Context.AppendTask(FAnimNextEvaluationNotifiesTask::Make(InstanceData, SharedData));
 	}

@@ -36,7 +36,7 @@ struct FAnimNextSequenceTraceInfo
 	}
 
 	UPROPERTY(VisibleAnywhere, Category = Properties)
-	TWeakObjectPtr<UAnimSequence> AnimSequence;
+	TWeakObjectPtr<const UAnimSequence> AnimSequence;
 
 	UPROPERTY(VisibleAnywhere, Category = Properties)
 	float DurationSeconds = 0.0f;

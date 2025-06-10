@@ -12,6 +12,7 @@
 #include "Misc/Guid.h"
 #include "ObjectTraceDefines.h"
 #include "Trace/Trace.h"
+#include "Templates/SharedPointer.h"
 
 #define ANIMNEXT_TRACE_ENABLED (OBJECT_TRACE_ENABLED && !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 
@@ -21,8 +22,9 @@ UE_TRACE_CHANNEL_EXTERN(AnimNextChannel, ANIMNEXT_API);
 
 class UObject;
 struct FAnimNextModuleInstance;
-struct FAnimNextDataInterfaceInstance;
+struct FUAFAssetInstance;
 struct FAnimNextGraphInstance;
+struct FUAFInstanceVariableContainer;
 
 namespace UE::AnimNext
 {
@@ -32,8 +34,11 @@ struct FAnimNextTrace
 	
 	ANIMNEXT_API static void Reset();
 	
-	ANIMNEXT_API static void OutputAnimNextInstance(const FAnimNextDataInterfaceInstance* DataInterface, const UObject* OuterObject);
-	ANIMNEXT_API static void OutputAnimNextVariables(const FAnimNextDataInterfaceInstance* DataInterface, const UObject* OuterObject);
+	ANIMNEXT_API static void OutputAnimNextInstance(const FUAFAssetInstance* DataInterface, const UObject* OuterObject);
+	ANIMNEXT_API static void OutputAnimNextVariables(const FUAFAssetInstance* DataInterface, const UObject* OuterObject);
+
+private:
+	ANIMNEXT_API static void OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVariableContainer>& VariableSet, uint64 InstanceId, const UObject* OuterObject);
 };
 
 }

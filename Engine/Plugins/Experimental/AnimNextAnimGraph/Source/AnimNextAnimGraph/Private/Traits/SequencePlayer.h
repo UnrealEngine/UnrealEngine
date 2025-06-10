@@ -12,40 +12,7 @@
 #include "TraitInterfaces/IUpdate.h"
 #include "Animation/AnimSequence.h"
 #include "TraitInterfaces/INotifySource.h"
-
-#include "SequencePlayer.generated.h"
-
-USTRUCT(meta = (DisplayName = "Sequence Player"))
-struct FAnimNextSequencePlayerTraitSharedData : public FAnimNextTraitSharedData
-{
-	GENERATED_BODY()
-
-	/** The sequence to play. */
-	UPROPERTY(EditAnywhere, Category = "Default", meta=(ExportAsReference="true"))
-	TObjectPtr<UAnimSequence> AnimSequence;
-
-	/** The play rate multiplier at which this sequence plays. */
-	UPROPERTY(EditAnywhere, Category = "Default")
-	float PlayRate = 1.0f;
-
-	/** The time at which we should start playing this sequence. */
-	UPROPERTY(EditAnywhere, Category = "Default")
-	float StartPosition = 0.0f;
-
-	/** Whether or not this sequence playback will loop. */
-	UPROPERTY(EditAnywhere, Category = "Default")
-	bool bLoop = false;
-
-	// Latent pin support boilerplate
-	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-		GeneratorMacro(AnimSequence) \
-		GeneratorMacro(PlayRate) \
-		GeneratorMacro(StartPosition) \
-		GeneratorMacro(bLoop) \
-
-	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextSequencePlayerTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
-	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
-};
+#include "Traits/SequencePlayerTraitData.h"
 
 namespace UE::AnimNext
 {
@@ -63,7 +30,7 @@ namespace UE::AnimNext
 		struct FInstanceData : FTrait::FInstanceData
 		{
 			// Cached value of the anim sequence we are playing
-			TObjectPtr<UAnimSequence> AnimSequence;
+			TObjectPtr<const UAnimSequence> AnimSequence;
 
 			/** Delta time range required for root motion extraction **/
 			FDeltaTimeRecord DeltaTimeRecord;

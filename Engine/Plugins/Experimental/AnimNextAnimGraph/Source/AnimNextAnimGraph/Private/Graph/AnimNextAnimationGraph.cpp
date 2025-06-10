@@ -35,11 +35,13 @@ UAnimNextAnimationGraph::UAnimNextAnimationGraph(const FObjectInitializer& Objec
 	ExtendedExecuteContext.SetContextPublicDataStruct(FAnimNextExecuteContext::StaticStruct());
 }
 
-TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(FAnimNextModuleInstance* InModuleInstance, UE::AnimNext::FExecutionContext* InParentContext, FAnimNextGraphInstance* InParentGraphInstance, FName InEntryPoint) const
+TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(const UE::AnimNext::FGraphAllocationParams& InParams) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_AllocateInstance);
 
-	const FName EntryPoint = (InEntryPoint == NAME_None) ? DefaultEntryPoint : InEntryPoint;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FName EntryPoint = (InParams.EntryPoint == NAME_None) ? DefaultEntryPoint : InParams.EntryPoint;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const FAnimNextTraitHandle ResolvedRootTraitHandle = ResolvedRootTraitHandles.FindRef(EntryPoint);
 	if (!ResolvedRootTraitHandle.IsValid())
 	{
@@ -47,51 +49,27 @@ TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(FAn
 	}
 
 	TSharedPtr<FAnimNextGraphInstance> InstanceImpl = MakeShared<FAnimNextGraphInstance>();
-	InstanceImpl->DataInterface = this;
-	InstanceImpl->ModuleInstance = InModuleInstance;
-	InstanceImpl->HostInstance = InParentGraphInstance != nullptr ? static_cast<FAnimNextDataInterfaceInstance*>(InParentGraphInstance) : static_cast<FAnimNextDataInterfaceInstance*>(InModuleInstance);
+	InstanceImpl->Asset = this;
+	InstanceImpl->ModuleInstance = InParams.ModuleInstance;
+	InstanceImpl->HostInstance = InParams.ParentGraphInstance != nullptr ? static_cast<FUAFAssetInstance*>(InParams.ParentGraphInstance) : static_cast<FUAFAssetInstance*>(InParams.ModuleInstance);
 	InstanceImpl->EntryPoint = EntryPoint;
 
 	// If we have a parent graph, use its root since we share the same root, otherwise if we have no parent, we are the root
-	InstanceImpl->RootGraphInstance = InParentGraphInstance != nullptr ? InParentGraphInstance->GetRootGraphInstance() : InstanceImpl.Get();
+	InstanceImpl->RootGraphInstance = InParams.ParentGraphInstance != nullptr ? InParams.ParentGraphInstance->GetRootGraphInstance() : InstanceImpl.Get();
 
-	InstanceImpl->Variables = VariableDefaults;
-	InstanceImpl->ExtendedExecuteContext = ExtendedExecuteContext;
-	if(VariableDefaults.GetPropertyBagStruct() != nullptr)
-	{
-		InstanceImpl->PublicVariablesState = FAnimNextGraphInstance::EPublicVariablesState::Unbound;
-
-		// Setup external variables memory ptrs manually as we dont follow the pattern of owning multiple URigVMHosts like control rig.
-		// InitializeVM() is called, but only sets up handles for the defaults in the module, not for an instance
-		const int32 NumVariables = InstanceImpl->Variables.GetNumPropertiesInBag();
-		TArray<FRigVMExternalVariableRuntimeData> ExternalVariableRuntimeData;
-		ExternalVariableRuntimeData.Reserve(NumVariables);
-		TConstArrayView<FPropertyBagPropertyDesc> Descs = InstanceImpl->Variables.GetPropertyBagStruct()->GetPropertyDescs();
-		uint8* BasePtr = InstanceImpl->Variables.GetMutableValue().GetMemory();
-		for(int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
-		{
-			ExternalVariableRuntimeData.Emplace(Descs[VariableIndex].CachedProperty->ContainerPtrToValuePtr<uint8>(BasePtr));
-		}
-		InstanceImpl->ExtendedExecuteContext.ExternalVariableRuntimeData = MoveTemp(ExternalVariableRuntimeData);
-	}
-	else
-	{
-		InstanceImpl->PublicVariablesState = FAnimNextGraphInstance::EPublicVariablesState::None;
-	}
-
-	// Now initialize the 'instance', cache memory handles etc. in the context
-	VM->InitializeInstance(InstanceImpl->ExtendedExecuteContext);
+	// Set up variable's data
+	InstanceImpl->InitializeVariables(InParams.Overrides);
 
 	{
 		UE::AnimNext::FExecutionContext Context(*InstanceImpl.Get());
 
-		if (InParentContext != nullptr)
+		if (InParams.ParentContext != nullptr)
 		{
-			Context.SetBindingObject(InParentContext->GetBindingObject());
+			Context.SetBindingObject(InParams.ParentContext->GetBindingObject());
 		}
-		else if (InModuleInstance != nullptr)
+		else if (InParams.ModuleInstance != nullptr)
 		{
-			const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = InModuleInstance->GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
+			const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = InParams.ModuleInstance->GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
 
 			UE::AnimNext::FDataHandle RefPoseHandle = UE::AnimNext::FDataRegistry::Get()->GetOrGenerateReferencePose(ComponentReference.GetComponent());
 			const UE::AnimNext::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::AnimNext::FReferencePose>();

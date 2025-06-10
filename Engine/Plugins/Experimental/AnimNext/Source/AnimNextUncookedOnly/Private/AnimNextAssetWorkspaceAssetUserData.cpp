@@ -3,7 +3,7 @@
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 
 #include "UncookedOnlyUtils.h"
-#include "DataInterface/AnimNextDataInterface.h"
+#include "Variables/AnimNextSharedVariables.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -22,11 +22,11 @@ void UAnimNextAssetWorkspaceAssetUserData::GetAssetRegistryTags(FAssetRegistryTa
 			{
 				FWorkspaceOutlinerItemExport& RootAssetExport = CachedExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(Asset->GetFName(), Asset));
 
-				if(UAnimNextModule* Module = Cast<UAnimNextModule>(Asset))
+				if(Asset->IsA<UAnimNextModule>())
 				{
 					RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextModuleOutlinerData::StaticStruct());
 				}
-				else if(UAnimNextDataInterface* DataInterface = Cast<UAnimNextDataInterface>(Asset))
+				else if(Asset->IsA<UAnimNextSharedVariables>())
 				{
 					RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextDataInterfaceOutlinerData::StaticStruct());
 				}

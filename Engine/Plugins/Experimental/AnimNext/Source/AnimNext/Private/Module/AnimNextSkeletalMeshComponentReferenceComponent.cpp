@@ -7,14 +7,10 @@
 FAnimNextSkeletalMeshComponentReferenceComponent::FAnimNextSkeletalMeshComponentReferenceComponent()
 {
 	ComponentType = USkeletalMeshComponent::StaticClass();
+	OnInitializeHelper(StaticStruct());
 }
 
 USkeletalMeshComponent* FAnimNextSkeletalMeshComponentReferenceComponent::GetComponent() const
 {
 	return Cast<USkeletalMeshComponent>(Component);
-}
-
-void FAnimNextSkeletalMeshComponentReferenceComponent::OnInitialize()
-{
-	OnInitializeHelper(StaticStruct());
 }

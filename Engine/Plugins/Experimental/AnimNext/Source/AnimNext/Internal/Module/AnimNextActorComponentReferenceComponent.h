@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Module/AnimNextModuleInstanceComponent.h"
+#include "Module/UAFModuleInstanceComponent.h"
 #include "Templates/SubclassOf.h"
 
 #include "AnimNextActorComponentReferenceComponent.generated.h"
@@ -13,9 +13,11 @@ class UActorComponent;
 // Note that this does not support dynamic component updates (e.g. if we have multiple, or changing components). It grabs a ptr to the component on
 // initialization and does not update it.
 USTRUCT()
-struct FAnimNextActorComponentReferenceComponent : public FAnimNextModuleInstanceComponent
+struct FAnimNextActorComponentReferenceComponent : public FUAFModuleInstanceComponent
 {
 	GENERATED_BODY()
+
+	FAnimNextActorComponentReferenceComponent() = default;
 
 protected:
 	// Helper function used by derived classes to initialize the component

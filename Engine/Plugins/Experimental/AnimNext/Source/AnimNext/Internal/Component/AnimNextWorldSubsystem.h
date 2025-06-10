@@ -35,8 +35,6 @@ struct FModulePendingAction
 		ReleaseHandle,			// Payload = FModulePayloadNone
 		EnableHandle,			// Payload = bool
 		EnableDebugDrawing,		// Payload = bool
-		AddPrerequisite,		// Payload = UE::AnimNext::FModuleHandle (to-be-added handle)
-		RemovePrerequisite,	    // Payload = UE::AnimNext::FModuleHandle (to-be-removed handle)
 	};
 
 	// Marker struct for an 'empty' payload
@@ -106,11 +104,11 @@ private:
 protected:
 #if WITH_EDITOR
 	// Refresh any entries that use the provided module as it has been recompiled.
-	UE_API virtual void OnModuleCompiled(UAnimNextModule* InModule);
+	UE_API void OnModuleCompiled(UAnimNextModule* InModule);
 #endif
-	
+
 	// Register a handle to the subsystem
-	UE_API void RegisterHandle(UE::AnimNext::FModuleHandle& InOutHandle, UAnimNextModule* InModule, UObject* InObject, IAnimNextVariableProxyHost* InProxyHost, EAnimNextModuleInitMethod InitMethod);
+	UE_API void RegisterHandle(UE::AnimNext::FModuleHandle& InOutHandle, UAnimNextModule* InModule, UObject* InObject, EAnimNextModuleInitMethod InitMethod);
 
 	// Unregister a handle from the subsystem
 	UE_API void UnregisterHandle(UE::AnimNext::FModuleHandle& InOutHandle);
@@ -138,16 +136,6 @@ protected:
 
 	// Queue an input trait event on the supplied handle
 	UE_API void QueueInputTraitEventHandle(UE::AnimNext::FModuleHandle InHandle, FAnimNextTraitEventPtr Event);
-
-	// Add a dependency between equivalent module events for the specified handles
-	// @param	InPrerequisiteHandle	The handle of the module that will be executed first
-	// @param	InSubsequentHandle		The handle of the module that will be executed second
-	UE_API void AddModuleDependencyHandle(UE::AnimNext::FModuleHandle InPrerequisiteHandle, UE::AnimNext::FModuleHandle InSubsequentHandle);
-
-	// Remove a dependency between equivalent module events for the specified handles
-	// @param	InPrerequisiteHandle	The handle of the module that would have been executed first
-	// @param	InSubsequentHandle		The handle of the module that would have been executed second
-	UE_API void RemoveModuleDependencyHandle(UE::AnimNext::FModuleHandle InPrerequisiteHandle, UE::AnimNext::FModuleHandle InSubsequentHandle);
 
 	// Find the const tick function for the specified event. Useful to analyze/log prerequisites. Use AddDependencyHandle, RemoveDependencyHandle to actually modify dependencies
 	// @param	InHandle			The handle of the module
@@ -185,6 +173,24 @@ protected:
 	// @param	OtherEventName		The other module's event to remove the dependency to/from
 	// @param	InDependency		The kind of dependency to remove
 	UE_API void RemoveModuleEventDependencyHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName, UE::AnimNext::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency);
+
+	// Set the value of the specified variable
+	// @param	InHandle			The handle of the module whose variable we are setting
+	// @param	InVariable			The variable we want to set
+	// @param	InType				The type of the variable we want to set
+	// @param	InData				The data to set the variable with
+	// @return true if the variable was set successfully
+	UE_API EPropertyBagResult SetVariableHandle(UE::AnimNext::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData);
+
+	// Accesses the variable of the specified name for writing.
+	// General read access is not provided via this API due to the current double-buffering strategy used to communicate variable writes to worker threads.
+	// This is intended to allow for copy-free writing of larger data structures & arrays, rather than read access. 
+	// @param	InHandle			The handle of the module whose variable we are setting
+	// @param	InVariable			The variable we want to access
+	// @param	InType				The type of the variable we want to access
+	// @param	InFunction			Function that will be called to allow modification of the variables
+	// @return true if the variable was accessed successfully
+	UE_API EPropertyBagResult WriteVariableHandle(UE::AnimNext::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
 protected:
 	friend struct FRigUnit_AnimNextInitializeEvent;

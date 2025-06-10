@@ -129,10 +129,10 @@ FReply SVariablesOutliner::HandleAddVariablesClicked()
 		SNew(SAddVariablesDialog, AssetsToAddTo);
 
 	TArray<FVariableToAdd> VariablesToAdd;
-	TArray<FDataInterfaceToAdd> DataInterfacesToAdd;
-	if(AddVariablesDialog->ShowModal(VariablesToAdd, DataInterfacesToAdd))
+	TArray<FSharedVariablesToAdd> AllSharedVariablesToAdd;
+	if(AddVariablesDialog->ShowModal(VariablesToAdd, AllSharedVariablesToAdd))
 	{
-		FScopedTransaction Transaction(FText::Format(LOCTEXT("AddVariablesFormat", "Add {0}|plural(one=variable, other=variables)"), (DataInterfacesToAdd.Num() + VariablesToAdd.Num()) * AssetsToAddTo.Num()));
+		FScopedTransaction Transaction(FText::Format(LOCTEXT("AddVariablesFormat", "Add {0}|plural(one=variable, other=variables)"), (AllSharedVariablesToAdd.Num() + VariablesToAdd.Num()) * AssetsToAddTo.Num()));
 		for(UAnimNextRigVMAssetEditorData* EditorData : AssetsToAddTo)
 		{
 			for (const FVariableToAdd& VariableToAdd : VariablesToAdd)
@@ -140,9 +140,16 @@ FReply SVariablesOutliner::HandleAddVariablesClicked()
 				EditorData->AddVariable(VariableToAdd.Name, VariableToAdd.Type);
 			}
 
-			for (const FDataInterfaceToAdd& DataInterfaceToAdd : DataInterfacesToAdd)
+			for (const FSharedVariablesToAdd& SharedVariablesToAdd : AllSharedVariablesToAdd)
 			{
-				EditorData->AddDataInterface(DataInterfaceToAdd.DataInterface);
+				if (SharedVariablesToAdd.SharedVariables.IsType<UAnimNextSharedVariables*>())
+				{
+					EditorData->AddSharedVariables(SharedVariablesToAdd.SharedVariables.Get<UAnimNextSharedVariables*>());
+				}
+				else
+				{
+					EditorData->AddSharedVariablesStruct(SharedVariablesToAdd.SharedVariables.Get<const UScriptStruct*>());
+				}
 			}
 		}
 	}

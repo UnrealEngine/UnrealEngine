@@ -25,8 +25,8 @@
 #include "Common/GraphEditorSchemaActions.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Variables/SVariablesView.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
-#include "Variables/AnimNextVariableEntryProxy.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
+#include "Variables/AnimNextSharedVariables.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerMode"
 
@@ -162,28 +162,14 @@ void FVariablesOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 			{
 				if(UAnimNextVariableEntry* VariableEntry = VariablesItem->WeakEntry.Get())
 				{
-					if(UAnimNextDataInterfaceEntry* DataInterfaceEntry = VariablesItem->WeakDataInterfaceEntry.Get())
-					{
-						// Create proxy object to display in the details panel
-						if(!VariablesItem->ProxyEntry.IsValid())
-						{
-							VariablesItem->ProxyEntry = TStrongObjectPtr(NewObject<UAnimNextVariableEntryProxy>(GetTransientPackage(), NAME_None, RF_Transient));
-						}
-						VariablesItem->ProxyEntry.Get()->VariableEntry = VariableEntry;
-						VariablesItem->ProxyEntry.Get()->DataInterfaceEntry = DataInterfaceEntry;
-						EntriesToShow.Add(VariablesItem->ProxyEntry.Get());
-					}
-					else
-					{
-						EntriesToShow.Add(VariableEntry);
-					}
+					EntriesToShow.Add(VariableEntry);
 				}
 			}
 			else if(const FVariablesOutlinerDataInterfaceItem* DataInterfaceItem = Item->CastTo<FVariablesOutlinerDataInterfaceItem>())
 			{
-				if(UAnimNextDataInterfaceEntry* DataInterfaceEntry = DataInterfaceItem->WeakEntry.Get())
+				if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = DataInterfaceItem->WeakEntry.Get())
 				{
-					EntriesToShow.Add(DataInterfaceEntry);
+					EntriesToShow.Add(SharedVariablesEntry);
 				}
 			}
 		}
@@ -280,8 +266,8 @@ void FVariablesOutlinerMode::Delete()
 		if (const FVariablesOutlinerEntryItem* VariablesItem = Item->CastTo<FVariablesOutlinerEntryItem>())
 		{
 			UAnimNextVariableEntry* VariableEntry = VariablesItem->WeakEntry.Get();
-			UAnimNextDataInterfaceEntry* DataInterfaceEntry = VariablesItem->WeakDataInterfaceEntry.Get();
-			if(VariableEntry == nullptr || DataInterfaceEntry != nullptr)	// Cant delete variables in other data interfaces
+			UAnimNextSharedVariablesEntry* SharedVariablesEntry = VariablesItem->WeakDataInterfaceEntry.Get();
+			if(VariableEntry == nullptr || SharedVariablesEntry != nullptr)	// Cant delete variables in other data interfaces
 			{
 				continue;
 			}
@@ -298,20 +284,20 @@ void FVariablesOutlinerMode::Delete()
 		}
 		else if (const FVariablesOutlinerDataInterfaceItem* DataInterfaceItem = Item->CastTo<FVariablesOutlinerDataInterfaceItem>())
 		{
-			UAnimNextDataInterfaceEntry* DataInterfaceEntry = DataInterfaceItem->WeakEntry.Get();
-			if(DataInterfaceEntry == nullptr)
+			UAnimNextSharedVariablesEntry* SharedVariablesEntry = DataInterfaceItem->WeakEntry.Get();
+			if(SharedVariablesEntry == nullptr)
 			{
 				continue;
 			}
 
-			UAnimNextRigVMAssetEditorData* EditorData = DataInterfaceEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+			UAnimNextRigVMAssetEditorData* EditorData = SharedVariablesEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
 			if(EditorData == nullptr)
 			{
 				continue;
 			}
 
 			TArray<UAnimNextRigVMAssetEntry*>& EntriesToDelete = EntriesToDeletePerAsset.FindOrAdd(EditorData);
-			EntriesToDelete.Add(DataInterfaceEntry);
+			EntriesToDelete.Add(SharedVariablesEntry);
 			NumEntries++;
 		}
 	}
@@ -343,21 +329,36 @@ TSharedPtr<FDragDropOperation> FVariablesOutlinerMode::CreateDragDropOperation(c
 	{
 		return nullptr;
 	}
-	
-	UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(VariableItem->WeakEntry.Get());
-	if(Entry == nullptr)
+
+	if(UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(VariableItem->WeakEntry.Get()))
 	{
-		return nullptr;
+		const UAnimNextSharedVariables* Asset = nullptr;
+		if (VariableItem->WeakDataInterfaceEntry.Get())
+		{
+			Asset = VariableItem->WeakDataInterfaceEntry->GetAsset();
+		}
+		else
+		{
+			Asset = Entry->GetTypedOuter<UAnimNextSharedVariables>();
+		}
+
+		if (Asset)
+		{
+			TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(Entry->GetVariableName(), Asset, Entry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Deferred);
+			return FVariableDragDropOp::New(Action);
+		}
+	}
+	else if (const FProperty* Property = VariableItem->PropertyPath.Get())
+	{
+		const UScriptStruct* Struct = Property->GetOwner<UScriptStruct>();
+		if (Struct)
+		{
+			TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(Property->GetFName(), Struct, FAnimNextParamType::FromProperty(Property), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Deferred);
+			return FVariableDragDropOp::New(Action);
+		}
 	}
 
-	URigVMHost* RigVMHost = VariableItem->WeakDataInterfaceEntry.IsValid() ? VariableItem->WeakDataInterfaceEntry.Get()->GetTypedOuter<URigVMHost>() : Entry->GetTypedOuter<URigVMHost>();
-	if(RigVMHost == nullptr)
-	{
-		return nullptr;
-	}
-
-	TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(Entry->GetVariableName(), Entry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Deferred);
-	return FVariableDragDropOp::New(Action);
+	return nullptr;
 }
 
 }

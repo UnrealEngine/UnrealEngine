@@ -6,7 +6,7 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 #include "AlphaBlend.h"
-#include "AnimNextDataInterfacePayload.h"
+#include "Factory/AnimNextFactoryParams.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Module/ModuleHandle.h"
 #include "Animation/BlendProfile.h"
@@ -49,9 +49,6 @@ namespace UE::AnimNext
 			 * Consider making dynamic payload if we want to implement a special blend framework.
 			 */
 
-			// Payload applied to the AnimationGraph's variables via its data interfaces.
-			FAnimNextDataInterfacePayload GraphPayload;
-
 			// Blend-in duration for this graph request 
 			FAlphaBlendArgs BlendArgs;
 
@@ -62,14 +59,13 @@ namespace UE::AnimNext
 			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
 
 			// The object that was used for factory generation of the graph.
-			// Used as a key to allow identification of this request without inspecting payloads.
 			TObjectPtr<const UObject> FactoryObject;
+
+			// The additional params used for factory generation of the graph.
+			FAnimNextFactoryParams FactoryParams;
 
 			// Child ptr when Type == Child
 			FTraitPtr ChildPtr;
-
-			// Additional module handle to use for data interface bindings
-			FModuleHandle BindingModuleHandle;
 
 			// The Blend mode to use
 			EBlendMode BlendMode = EBlendMode::Standard;
@@ -90,6 +86,15 @@ namespace UE::AnimNext
 
 		// Gets the graph request for the specified child index
 		UE_API virtual IBlendStack::FGraphRequestPtr GetGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const;
+
+		// Gets the graph instance for the specified child index.
+		// Instance's lifetime may not persist after this call, so do not store the returned ptr 
+		virtual FAnimNextGraphInstance* GetGraphInstance(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const;
+
+		// Gets the graph instance from the most recent PushGraph
+		// Note that if a child graph instance was passed, the instance returned will be the same as that of the hosting trait stack
+		// @return the child index of the active graph instance, or INDEX_NONE if no active graph instance was found
+		virtual int32 GetActiveGraphInstance(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, FAnimNextGraphInstance*& OutGraphInstance) const;
 
 #if WITH_EDITOR
 		UE_API virtual const FText& GetDisplayName() const override;
@@ -120,6 +125,18 @@ namespace UE::AnimNext
 		IBlendStack::FGraphRequestPtr GetGraph(FExecutionContext& Context, int32 InChildIndex) const
 		{
 			return GetInterface()->GetGraph(Context, *this, InChildIndex);
+		}
+
+		// @see IBlendStack::GetGraphInstance
+		virtual int32 GetActiveGraphInstance(FExecutionContext& Context, FAnimNextGraphInstance*& OutGraphInstance) const
+		{
+			return GetInterface()->GetActiveGraphInstance(Context, *this, OutGraphInstance);
+		}
+		
+		// @see IBlendStack::GetGraphInstance
+		virtual FAnimNextGraphInstance* GetGraphInstance(FExecutionContext& Context, int32 InChildIndex) const
+		{
+			return GetInterface()->GetGraphInstance(Context, *this, InChildIndex);
 		}
 
 	protected:

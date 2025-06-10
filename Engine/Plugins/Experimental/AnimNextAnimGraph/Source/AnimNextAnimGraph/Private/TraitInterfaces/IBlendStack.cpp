@@ -53,4 +53,27 @@ namespace UE::AnimNext
 
 		return nullptr;
 	}
+
+	FAnimNextGraphInstance* IBlendStack::GetGraphInstance(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const
+	{
+		TTraitBinding<IBlendStack> SuperBinding;
+		if (Binding.GetStackInterfaceSuper(SuperBinding))
+		{
+			return SuperBinding.GetGraphInstance(Context, InChildIndex);
+		}
+
+		return nullptr;
+	}
+
+	int32 IBlendStack::GetActiveGraphInstance(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, FAnimNextGraphInstance*& OutGraphInstance) const
+	{
+		TTraitBinding<IBlendStack> SuperBinding;
+		if (Binding.GetStackInterfaceSuper(SuperBinding))
+		{
+			return SuperBinding.GetActiveGraphInstance(Context, OutGraphInstance);
+		}
+
+		OutGraphInstance = nullptr;
+		return INDEX_NONE;
+	}
 }

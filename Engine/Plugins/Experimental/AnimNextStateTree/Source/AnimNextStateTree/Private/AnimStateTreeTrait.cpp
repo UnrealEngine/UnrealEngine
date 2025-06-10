@@ -5,6 +5,7 @@
 #include "AnimNextStateTreeContext.h"
 #include "AnimNextStateTreeSchema.h"
 #include "StateTreeExecutionContext.h"
+#include "UAFRigVMComponent.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "TraitCore/NodeInstance.h"
@@ -99,110 +100,98 @@ namespace UE::AnimNext
 
 			FStateTreeExecutionContext StateTreeExecutionContext(*Owner, *InstanceData->StateTree, InstanceData->InstanceData);
 
-			FAnimNextStateTreeTraitContext TraitContext(Context, &Binding);
+			FAnimNextStateTreeTraitContext TraitContext(Context, Binding);
 			StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext)));
 
-			FAnimNextGraphInstance* OwnerGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-			const bool bPropertyLayoutMatches = InstanceData->StateTree->GetDefaultParameters().GetPropertyBagStruct() == OwnerGraphInstance->GetVariables().GetPropertyBagStruct();
+			FAnimNextGraphInstance& OwnerGraphInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+#if DO_CHECK
+			check(OwnerGraphInstance.LayoutMatches(InstanceData->StateTree->GetDefaultParameters()));
+#endif
+			const FInstancedPropertyBag& StateTreeParameters = InstanceData->StateTree->GetDefaultParameters();
+			InstanceData->StateTreeExternalParameters.Reset();
+			
+			TArray<int32> StartPropertyOffsets;
+			FUAFRigVMComponent& RigVMComponent = OwnerGraphInstance.GetComponent<FUAFRigVMComponent>();
+			const FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 
-			if(OwnerGraphInstance && ensure(bPropertyLayoutMatches))
+			const int32 NumVariables = StateTreeParameters.GetNumPropertiesInBag();
+			for(int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
 			{
-				const FInstancedPropertyBag& StateTreeParameters = InstanceData->StateTree->GetDefaultParameters();
-				FStructView MutableVariables = OwnerGraphInstance->GetMutableVariables().GetMutableValue();
-				InstanceData->StateTreeExternalParameters.Reset();
-				
-				TArray<int32> StartPropertyOffsets;
-				const FRigVMExtendedExecuteContext& ExtendedExecuteContext = OwnerGraphInstance->GetExtendedExecuteContext();
+				check(ExtendedExecuteContext.ExternalVariableRuntimeData.IsValidIndex(VariableIndex));
+				const FPropertyBagPropertyDesc& Desc = StateTreeParameters.GetPropertyBagStruct()->GetPropertyDescs()[VariableIndex];
+				StartPropertyOffsets.Add(Desc.CachedProperty->GetOffset_ForInternal());
+			}
 
-				const int32 NumVariables = StateTreeParameters.GetNumPropertiesInBag();
-				for(int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
+			for (const FPropertyBindingCopyInfoBatch& Batch : InstanceData->StateTree->GetPropertyBindings().GetCopyBatches())
+			{
+				for (const FPropertyBindingCopyInfo& Copy : InstanceData->StateTree->GetPropertyBindings().Super::GetBatchCopies(Batch))
 				{
-					if (ExtendedExecuteContext.ExternalVariableRuntimeData.IsValidIndex(VariableIndex) && MutableVariables.GetMemory())
+					const FStateTreeDataHandle& Handle = Copy.SourceDataHandle.Get<FStateTreeDataHandle>();
+					if (Handle.GetSource() == EStateTreeDataSourceType::ExternalGlobalParameterData)
 					{
-						const FPropertyBagPropertyDesc& Desc = StateTreeParameters.GetPropertyBagStruct()->GetPropertyDescs()[VariableIndex];
-						StartPropertyOffsets.Add(Desc.CachedProperty->GetOffset_ForInternal());
-					}
-				}
 
-				for (const FPropertyBindingCopyInfoBatch& Batch : InstanceData->StateTree->GetPropertyBindings().GetCopyBatches())
-				{
-					for (const FPropertyBindingCopyInfo& Copy : InstanceData->StateTree->GetPropertyBindings().Super::GetBatchCopies(Batch))
-					{
-						const FStateTreeDataHandle& Handle = Copy.SourceDataHandle.Get<FStateTreeDataHandle>();
-						if (Handle.GetSource() == EStateTreeDataSourceType::ExternalGlobalParameterData)
+						const int32 RequiredOffset = [&Copy]()
 						{
-
-							const int32 RequiredOffset = [&Copy]()
+							if(Copy.SourceIndirection.Type == EPropertyBindingPropertyAccessType::Offset)
 							{
-								if(Copy.SourceIndirection.Type == EPropertyBindingPropertyAccessType::Offset)
-								{
-									return (int32)Copy.SourceIndirection.Offset;
-								}
-
-								checkf(false, TEXT("Only expecting offset indirections for remapping"));
-								return Copy.SourceLeafProperty->GetOffset_ForInternal();
-							}();
-
-							uint8* MemoryPtr = nullptr;
-							const int32 NumOffsets = StartPropertyOffsets.Num();
-							for (int32 Index = 0; Index < NumOffsets; ++Index)
-							{
-								const int32 NextOffset = (Index < (NumOffsets - 1)) ? StartPropertyOffsets[Index + 1] : INDEX_NONE;
-								if (RequiredOffset >= StartPropertyOffsets[Index] && (RequiredOffset < NextOffset || NextOffset == INDEX_NONE))
-								{
-									// Incorporate the UPropertyBag root-level property offset into the remapped memory-ptr itself, so that the property-access indirection works "as-normal"
-									MemoryPtr = (uint8*)ExtendedExecuteContext.ExternalVariableRuntimeData[Index].Memory - StartPropertyOffsets[Index];
-									break;
-								}
+								return (int32)Copy.SourceIndirection.Offset;
 							}
-							check(MemoryPtr != nullptr);
 
-							if (InstanceData->StateTreeExternalParameters.Add(Copy, MemoryPtr))
-							{
-#if ENABLE_ANIM_DEBUG 
-								UE_CLOG(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("Mapped: Source: %s\nTarget: %sSize: %i\nOffset: %i\nType: %s"), *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
-							}
-							else
-							{
-								UE_CLOG(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("Skipped: Source: %s\nTarget: %sSize: %i\nOffset: %i\nType: %s"), *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
-#endif // ENABLE_ANIM_DEBUG 
-					        }
-				        }
-					}
-				}
-				StateTreeExecutionContext.SetExternalGlobalParameters(&InstanceData->StateTreeExternalParameters);
-				
-				StateTreeExecutionContext.SetCollectExternalDataCallback(FOnCollectStateTreeExternalData::CreateLambda([this, &TraitContext]( const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> ExternalDataDescs, TArrayView<FStateTreeDataView> OutDataViews) -> bool
-				{
-					for (int32 Index = 0; Index < ExternalDataDescs.Num(); Index++)
-					{
-						const FStateTreeExternalDataDesc& ItemDesc = ExternalDataDescs[Index];
-						if (ItemDesc.Struct != nullptr)
+							checkf(false, TEXT("Only expecting offset indirections for remapping"));
+							return Copy.SourceLeafProperty->GetOffset_ForInternal();
+						}();
+
+						uint8* MemoryPtr = nullptr;
+						const int32 NumOffsets = StartPropertyOffsets.Num();
+						for (int32 Index = 0; Index < NumOffsets; ++Index)
 						{
-							if (ItemDesc.Struct->IsChildOf(FAnimNextStateTreeTraitContext::StaticStruct()))
+							const int32 NextOffset = (Index < (NumOffsets - 1)) ? StartPropertyOffsets[Index + 1] : INDEX_NONE;
+							if (RequiredOffset >= StartPropertyOffsets[Index] && (RequiredOffset < NextOffset || NextOffset == INDEX_NONE))
 							{
-								OutDataViews[Index] = FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext));
+								// Incorporate the UPropertyBag root-level property offset into the remapped memory-ptr itself, so that the property-access indirection works "as-normal"
+								MemoryPtr = (uint8*)ExtendedExecuteContext.ExternalVariableRuntimeData[Index].Memory - StartPropertyOffsets[Index];
+								break;
 							}
 						}
-					}
+						check(MemoryPtr != nullptr);
 
-					return true;
-				}));
-		
-				if (StateTreeExecutionContext.IsValid())
-				{
-					StateTreeExecutionContext.Start();
+						if (InstanceData->StateTreeExternalParameters.Add(Copy, MemoryPtr))
+						{
+#if ENABLE_ANIM_DEBUG 
+							UE_CLOG(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("Mapped: Source: %s\nTarget: %sSize: %i\nOffset: %i\nType: %s"), *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
+						}
+						else
+						{
+							UE_CLOG(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("Skipped: Source: %s\nTarget: %sSize: %i\nOffset: %i\nType: %s"), *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
+#endif // ENABLE_ANIM_DEBUG 
+						}
+					}
 				}
 			}
-			else
+			StateTreeExecutionContext.SetExternalGlobalParameters(&InstanceData->StateTreeExternalParameters);
+			
+			StateTreeExecutionContext.SetCollectExternalDataCallback(FOnCollectStateTreeExternalData::CreateLambda([this, &TraitContext]( const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> ExternalDataDescs, TArrayView<FStateTreeDataView> OutDataViews) -> bool
 			{
-				if (StateTreeExecutionContext.IsValid())
+				for (int32 Index = 0; Index < ExternalDataDescs.Num(); Index++)
 				{
-					UE_LOG(LogAnimation, Error, TEXT("Failed to start StateTree. PropertyLayoutMatch: %u"), bPropertyLayoutMatches);
-					StateTreeExecutionContext.Stop(EStateTreeRunStatus::Failed);
+					const FStateTreeExternalDataDesc& ItemDesc = ExternalDataDescs[Index];
+					if (ItemDesc.Struct != nullptr)
+					{
+						if (ItemDesc.Struct->IsChildOf(FAnimNextStateTreeTraitContext::StaticStruct()))
+						{
+							OutDataViews[Index] = FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext));
+						}
+					}
 				}
+
+				return true;
+			}));
+
+			if (StateTreeExecutionContext.IsValid())
+			{
+				StateTreeExecutionContext.Start();
 			}
-		}	
+		}
 	}
 
 	void FStateTreeTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
@@ -226,7 +215,7 @@ namespace UE::AnimNext
 			FAnimNextGraphInstance* OwnerGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 			if(OwnerGraphInstance && StateTreeExecutionContext.GetLastTickStatus() != EStateTreeRunStatus::Failed)
 			{
-				FAnimNextStateTreeTraitContext TraitContext(Context, &Binding);
+				FAnimNextStateTreeTraitContext TraitContext(Context, Binding);
 				StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext)));
 				StateTreeExecutionContext.SetExternalGlobalParameters(&InstanceData->StateTreeExternalParameters);
 

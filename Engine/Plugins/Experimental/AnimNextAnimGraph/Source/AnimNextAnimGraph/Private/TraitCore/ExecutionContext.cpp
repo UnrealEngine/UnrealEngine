@@ -512,22 +512,10 @@ namespace UE::AnimNext
 		}
 	}
 
-	FGraphInstanceComponent* FExecutionContext::TryGetComponent(int32 ComponentNameHash, FName ComponentName) const
+	void FExecutionContext::ForEachComponent(TFunctionRef<bool(FUAFGraphInstanceComponent&)> InFunction) const
 	{
 		check(IsBound());
-		return RootGraphInstance->TryGetComponent(ComponentNameHash, ComponentName);
-	}
-
-	FGraphInstanceComponent& FExecutionContext::AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<FGraphInstanceComponent>&& Component) const
-	{
-		check(IsBound());
-		return RootGraphInstance->AddComponent(ComponentNameHash, ComponentName, MoveTemp(Component));
-	}
-
-	GraphInstanceComponentMapType::TConstIterator FExecutionContext::GetComponentIterator() const
-	{
-		check(IsBound());
-		return RootGraphInstance->GetComponentIterator();
+		RootGraphInstance->ForEachComponent<FUAFGraphInstanceComponent>(InFunction);
 	}
 
 	void FExecutionContext::RaiseInputTraitEvent(FAnimNextTraitEventPtr Event)

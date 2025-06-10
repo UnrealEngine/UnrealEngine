@@ -5,6 +5,7 @@
 #include "AnimNextTest.h"
 #include "ScopedTransaction.h"
 #include "UncookedOnlyUtils.h"
+#include "Algo/Compare.h"
 #include "Misc/AutomationTest.h"
 #include "Param/ParamType.h"
 #include "Animation/AnimSequence.h"
@@ -142,8 +143,10 @@ bool FVariableTypesTest::RunTest(const FString& InParameters)
 	AddErrorIfFalse(FAnimNextParamType::GetType<TObjectPtr<UObject>>().IsValid(), TEXT("TObjectPtr<UObject> parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<UClass*>().IsValid(), TEXT("UClass parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<TSubclassOf<UObject>>().IsValid(), TEXT("TSubclassOf<UObject> parameter is invalid."));
-	AddErrorIfFalse(FAnimNextParamType::GetType<TSoftObjectPtr<UObject>>().IsValid(), TEXT("TSoftObjectPtr<UObject> parameter is invalid."));
-	AddErrorIfFalse(FAnimNextParamType::GetType<TSoftClassPtr<UObject>>().IsValid(), TEXT("TSoftClassPtr<UObject> parameter is invalid."));
+
+	// TODO: Soft obj/class ptrs not supported yet in RigVM
+//	AddErrorIfFalse(FAnimNextParamType::GetType<TSoftObjectPtr<UObject>>().IsValid(), TEXT("TSoftObjectPtr<UObject> parameter is invalid."));
+//	AddErrorIfFalse(FAnimNextParamType::GetType<TSoftClassPtr<UObject>>().IsValid(), TEXT("TSoftClassPtr<UObject> parameter is invalid."));
 
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<bool>>().IsValid(), TEXT("bool array parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<uint8>>().IsValid(), TEXT("uint8 array parameter is invalid."));
@@ -163,8 +166,10 @@ bool FVariableTypesTest::RunTest(const FString& InParameters)
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<TObjectPtr<UObject>>>().IsValid(), TEXT("TObjectPtr<UObject> array parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<UClass*>>().IsValid(), TEXT("UClass array parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<TSubclassOf<UObject>>>().IsValid(), TEXT("TSubclassOf<UObject> array parameter is invalid."));
-	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<TSoftObjectPtr<UObject>>>().IsValid(), TEXT("TSoftObjectPtr<UObject> array parameter is invalid."));
-	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<TSoftClassPtr<UObject>>>().IsValid(), TEXT("TSoftClassPtr<UObject> array parameter is invalid."));
+
+	// TODO: Soft obj/class ptrs not supported yet in RigVM
+//	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<TSoftObjectPtr<UObject>>>().IsValid(), TEXT("TSoftObjectPtr<UObject> array parameter is invalid."));
+//	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<TSoftClassPtr<UObject>>>().IsValid(), TEXT("TSoftClassPtr<UObject> array parameter is invalid."));
 
 	// Check type from property
 	#define TEST_ANIMNEXT_PROPERTY(Type, Property) AddErrorIfFalse(FAnimNextParamType::FromProperty(FAnimNextParamTypeTestStruct::StaticStruct()->FindPropertyByName(#Property)) == FAnimNextParamType::GetType<Type>(), #Type " param type is invalid")
@@ -186,8 +191,9 @@ bool FVariableTypesTest::RunTest(const FString& InParameters)
 	TEST_ANIMNEXT_PROPERTY(TObjectPtr<UObject>, Object);
 	TEST_ANIMNEXT_PROPERTY(TObjectPtr<UClass>, Class);
 	TEST_ANIMNEXT_PROPERTY(TSubclassOf<UObject>, SubclassOf);
-	TEST_ANIMNEXT_PROPERTY(TSoftObjectPtr<UObject>, SoftObjectPtr);
-	TEST_ANIMNEXT_PROPERTY(TSoftClassPtr<UObject>, SoftClassPtr);
+	// TODO: Soft obj/class ptrs not supported yet in RigVM
+//	TEST_ANIMNEXT_PROPERTY(TSoftObjectPtr<UObject>, SoftObjectPtr);
+//	TEST_ANIMNEXT_PROPERTY(TSoftClassPtr<UObject>, SoftClassPtr);
 
 	TEST_ANIMNEXT_PROPERTY_ARRAY(bool, Bool);
 	TEST_ANIMNEXT_PROPERTY_ARRAY(uint8, Uint8);
@@ -205,8 +211,9 @@ bool FVariableTypesTest::RunTest(const FString& InParameters)
 	TEST_ANIMNEXT_PROPERTY_ARRAY(TObjectPtr<UObject>, Object);
 	TEST_ANIMNEXT_PROPERTY_ARRAY(TObjectPtr<UClass>, Class);
 	TEST_ANIMNEXT_PROPERTY_ARRAY(TSubclassOf<UObject>, SubclassOf);
-	TEST_ANIMNEXT_PROPERTY_ARRAY(TSoftObjectPtr<UObject>, SoftObjectPtr);
-	TEST_ANIMNEXT_PROPERTY_ARRAY(TSoftClassPtr<UObject>, SoftClassPtr);
+	// TODO: Soft obj/class ptrs not supported yet in RigVM
+//	TEST_ANIMNEXT_PROPERTY_ARRAY(TSoftObjectPtr<UObject>, SoftObjectPtr);
+//	TEST_ANIMNEXT_PROPERTY_ARRAY(TSoftClassPtr<UObject>, SoftClassPtr);
 
 	#undef TEST_ANIMNEXT_PROPERTY
 	#undef TEST_ANIMNEXT_PROPERTY_ARRAY
@@ -405,7 +412,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	Asset->GetRigVMExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 	
 	FAnimNextExecuteContext& AnimNextContext = Asset->GetRigVMExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
-	FAnimNextModuleInstance Instance(Asset, NewObject<UAnimNextComponent>(), nullptr, nullptr, EAnimNextModuleInitMethod::None);
+	FAnimNextModuleInstance Instance(Asset, NewObject<UAnimNextComponent>(), nullptr, EAnimNextModuleInitMethod::None);
 	FAnimNextModuleContextData ContextData(&Instance);
 	FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
@@ -419,6 +426,163 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	UE_RETURN_ON_ERROR(Messages[0] == TEXT("Result = 23"), TEXT("unexpected result message"));
 	UE_RETURN_ON_ERROR(Messages[1] == TEXT("Result = 42"), TEXT("unexpected result message"));
 	UE_RETURN_ON_ERROR(Messages[2] == TEXT("Result = 12345"), TEXT("unexpected result message"));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVariables_Shared, "Animation.AnimNext.Variables.Shared", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+namespace Private
+{
+	struct FTestReadWrite
+	{
+		template<typename Type>
+		static bool Test(FAutomationTestBase& Test, FAnimNextModuleInstance& InInstance, const TCHAR* InMemberName, const Type& InValue)
+		{
+			const FAnimNextVariableReference Reference(FName(InMemberName), FAnimNextParamTypeTestStruct::StaticStruct());
+			Test.AddErrorIfFalse(Reference.IsValid(), *FString::Printf(TEXT("FVariables_Shared -> Variable reference to %s was invalid."), InMemberName));
+			EPropertyBagResult SetResult = InInstance.SetVariable<Type>(Reference, InValue);
+			Test.AddErrorIfFalse(SetResult == EPropertyBagResult::Success, *FString::Printf(TEXT("FVariables_Shared -> SetVariable call for %s failed."), InMemberName));
+			Type TestValue;
+			EPropertyBagResult GetResult = InInstance.GetVariable<Type>(Reference, TestValue);
+			Test.AddErrorIfFalse(GetResult == EPropertyBagResult::Success, *FString::Printf(TEXT("FVariables_Shared -> GetVariable call for %s failed."), InMemberName));
+
+			// Specialize comparisons for types that dont have operator==
+			if constexpr(std::is_same_v<Type, FText>)
+			{
+				Test.AddErrorIfFalse(TestValue.EqualTo(InValue), *FString::Printf(TEXT("FVariables_Shared -> Variable value did not match for %s."), InMemberName));
+			}
+			else if constexpr(std::is_same_v<Type, TArray<FText>>)
+			{
+				Test.AddErrorIfFalse(Algo::Compare(TestValue, InValue, [](const FText& A, const FText& B){ return A.EqualTo(B); }), *FString::Printf(TEXT("FVariables_Shared -> Variable value did not match for %s."), InMemberName));
+			}
+			else if constexpr(std::is_same_v<Type, FTransform>)
+			{
+				Test.AddErrorIfFalse(TestValue.Equals(InValue), *FString::Printf(TEXT("FVariables_Shared -> Variable value did not match for %s."), InMemberName));
+			}
+			else if constexpr(std::is_same_v<Type, TArray<FTransform>>)
+			{
+				Test.AddErrorIfFalse(Algo::Compare(TestValue, InValue, [](const FTransform& A, const FTransform& B){ return A.Equals(B); }), *FString::Printf(TEXT("FVariables_Shared -> Variable value did not match for %s."), InMemberName));
+			}
+			else
+			{
+				Test.AddErrorIfFalse(TestValue == InValue, *FString::Printf(TEXT("FVariables_Shared -> Variable value did not match for %s."), InMemberName));
+			}
+			return true;
+		}
+	};
+}
+
+bool FVariables_Shared::RunTest(const FString& InParameters)
+{
+	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UAnimNextModuleFactory::StaticClass());
+	UAnimNextModule* Asset = CastChecked<UAnimNextModule>(Factory->FactoryCreateNew(UAnimNextModule::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+	UE_RETURN_ON_ERROR(Asset != nullptr, "FVariables_Shared -> Failed to create asset");
+
+	UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	UE_RETURN_ON_ERROR(EditorData != nullptr, "FVariables_Shared -> Asset has no editor data.");
+
+	UAnimNextSharedVariablesEntry* Entry = EditorData->AddSharedVariablesStruct(FAnimNextParamTypeTestStruct::StaticStruct());
+	UE_RETURN_ON_ERROR(Entry != nullptr, "FVariables_Shared -> Could not add shared variables struct.");
+
+	FAnimNextModuleInstance Instance(Asset, NewObject<UAnimNextComponent>(), nullptr, EAnimNextModuleInitMethod::None);
+	Instance.Initialize();
+
+	Private::FTestReadWrite::Test<bool>(*this, Instance, TEXT("bBool"), true);
+	Private::FTestReadWrite::Test<bool>(*this, Instance, TEXT("bBitfield0"), true);
+	Private::FTestReadWrite::Test<bool>(*this, Instance, TEXT("bBitfield1"), true);
+	Private::FTestReadWrite::Test<uint8>(*this, Instance, TEXT("Uint8"), 78);
+	Private::FTestReadWrite::Test<int32>(*this, Instance, TEXT("Int32"), 4578990);
+	Private::FTestReadWrite::Test<int64>(*this, Instance, TEXT("Int64"), 5235987347);
+	Private::FTestReadWrite::Test<float>(*this, Instance, TEXT("Float"), 0.25f);
+	Private::FTestReadWrite::Test<double>(*this, Instance, TEXT("Double"), 8756498576.0);
+	Private::FTestReadWrite::Test<FName>(*this, Instance, TEXT("Name"), FName("TestName"));
+	Private::FTestReadWrite::Test<FString>(*this, Instance, TEXT("String"), TEXT("TestString"));
+	Private::FTestReadWrite::Test<FText>(*this, Instance, TEXT("Text"), NSLOCTEXT("AnimNextTests", "TestText", "TestText"));
+	Private::FTestReadWrite::Test<EPropertyBagContainerType>(*this, Instance, TEXT("Enum"), EPropertyBagContainerType::Set);
+	Private::FTestReadWrite::Test<FAnimNextParamType>(*this, Instance, TEXT("Struct"), FAnimNextParamType::GetType<FAnimNextParamType>());
+	Private::FTestReadWrite::Test<FVector>(*this, Instance, TEXT("Vector"), FVector(1.0f, 2.0f, 3.0f));
+	Private::FTestReadWrite::Test<FTransform>(*this, Instance, TEXT("Transform"), FTransform(FQuat::MakeFromRotator(FRotator(1.0f, 2.0f, 3.0f)), FVector(3.0f, 2.0f, 1.0f), FVector(1.0f, 2.0f, 3.0f)));
+	Private::FTestReadWrite::Test<TObjectPtr<UObject>>(*this, Instance, TEXT("Object"), UAnimNextRigVMAsset::StaticClass()->GetDefaultObject());
+	Private::FTestReadWrite::Test<TObjectPtr<UClass>>(*this, Instance, TEXT("Class"), UAnimNextRigVMAsset::StaticClass());
+	Private::FTestReadWrite::Test<TSubclassOf<UObject>>(*this, Instance, TEXT("SubclassOf"), UAnimNextRigVMAsset::StaticClass());
+	// TODO: Soft obj/class ptrs not supported yet in RigVM
+//	Private::FTestReadWrite::Test<TSoftObjectPtr<UObject>>(*this, Instance, TEXT("SoftObjectPtr"), UAnimNextRigVMAsset::StaticClass()->GetDefaultObject());
+//	Private::FTestReadWrite::Test<TSoftClassPtr<UObject>>(*this, Instance, TEXT("SoftClassPtr"), UAnimNextRigVMAsset::StaticClass());
+
+	Private::FTestReadWrite::Test<TArray<bool>>(*this, Instance, TEXT("BoolArray"), { true });
+	Private::FTestReadWrite::Test<TArray<uint8>>(*this, Instance, TEXT("Uint8Array"), { 78 });
+	Private::FTestReadWrite::Test<TArray<int32>>(*this, Instance, TEXT("Int32Array"), { 4578990 });
+	Private::FTestReadWrite::Test<TArray<int64>>(*this, Instance, TEXT("Int64Array"), { 5235987347 });
+	Private::FTestReadWrite::Test<TArray<float>>(*this, Instance, TEXT("FloatArray"), { 0.25f });
+	Private::FTestReadWrite::Test<TArray<double>>(*this, Instance, TEXT("DoubleArray"), { 8756498576.0 });
+	Private::FTestReadWrite::Test<TArray<FName>>(*this, Instance, TEXT("NameArray"), { FName("TestName") });
+	Private::FTestReadWrite::Test<TArray<FString>>(*this, Instance, TEXT("StringArray"), { TEXT("TestString") });
+	Private::FTestReadWrite::Test<TArray<FText>>(*this, Instance, TEXT("TextArray"), { NSLOCTEXT("AnimNextTests", "TestText", "TestText") });
+	Private::FTestReadWrite::Test<TArray<EPropertyBagContainerType>>(*this, Instance, TEXT("EnumArray"), { EPropertyBagContainerType::Set });
+	Private::FTestReadWrite::Test<TArray<FAnimNextParamType>>(*this, Instance, TEXT("StructArray"), { FAnimNextParamType::GetType<FAnimNextParamType>() });
+	Private::FTestReadWrite::Test<TArray<FVector>>(*this, Instance, TEXT("VectorArray"), { FVector(1.0f, 2.0f, 3.0f) });
+	Private::FTestReadWrite::Test<TArray<FTransform>>(*this, Instance, TEXT("TransformArray"), { FTransform(FQuat::MakeFromRotator(FRotator(1.0f, 2.0f, 3.0f)), FVector(3.0f, 2.0f, 1.0f), FVector(1.0f, 2.0f, 3.0f)) });
+	Private::FTestReadWrite::Test<TArray<TObjectPtr<UObject>>>(*this, Instance, TEXT("ObjectArray"), { UAnimNextRigVMAsset::StaticClass()->GetDefaultObject() });
+	Private::FTestReadWrite::Test<TArray<TObjectPtr<UClass>>>(*this, Instance, TEXT("ClassArray"), { UAnimNextRigVMAsset::StaticClass() });
+	Private::FTestReadWrite::Test<TArray<TSubclassOf<UObject>>>(*this, Instance, TEXT("SubclassOfArray"), { UAnimNextRigVMAsset::StaticClass() });
+	// TODO: Soft obj/class ptrs not supported yet in RigVM
+//	Private::FTestReadWrite::Test<TArray<TSoftObjectPtr<UObject>>>(*this, Instance, TEXT("SoftObjectPtrArray"), { UAnimNextRigVMAsset::StaticClass()->GetDefaultObject() });
+//	Private::FTestReadWrite::Test<TArray<TSoftClassPtr<UObject>>>(*this, Instance, TEXT("SoftClassPtrArray"), { UAnimNextRigVMAsset::StaticClass() });
+
+	bool bResult = Instance.AccessVariablesStruct<FAnimNextParamTypeTestStruct>([this](FAnimNextParamTypeTestStruct& InStruct)
+	{
+		auto TestValue = [this]<typename T0>(const TCHAR* InMemberName, const auto& InValue, const T0& InComparison)
+		{
+			// Specialize comparisons for types that dont have operator==
+			if constexpr(std::is_same_v<T0, FText>)
+			{
+				AddErrorIfFalse(InComparison.EqualTo(InValue), *FString::Printf(TEXT("FVariables_Shared -> Set value does not match for %s."), InMemberName));
+			}
+			else if constexpr(std::is_same_v<T0, TArray<FText>>)
+			{
+				AddErrorIfFalse(Algo::Compare(InComparison, InValue, [](const FText& A, const FText& B){ return A.EqualTo(B); }), *FString::Printf(TEXT("FVariables_Shared -> Set value does not match for %s."), InMemberName));
+			}
+			else if constexpr(std::is_same_v<T0, FTransform>)
+			{
+				AddErrorIfFalse(InComparison.Equals(InValue), *FString::Printf(TEXT("FVariables_Shared -> Set value does not match for %s."), InMemberName));
+			}
+			else if constexpr(std::is_same_v<T0, TArray<FTransform>>)
+			{
+				AddErrorIfFalse(Algo::Compare(InComparison, InValue, [](const FTransform& A, const FTransform& B){ return A.Equals(B); }), *FString::Printf(TEXT("FVariables_Shared -> Set value does not match for %s."), InMemberName));
+			}
+			else
+			{
+				AddErrorIfFalse(InValue == InComparison, *FString::Printf(TEXT("FVariables_Shared -> Set value does not match for %s."), InMemberName));
+			}
+		};
+
+		TestValue(TEXT("bBool"), InStruct.bBool, true);
+		TestValue(TEXT("bBitfield0"), InStruct.bBitfield0 != 0, true);
+		TestValue(TEXT("bBitfield1"), InStruct.bBitfield1 != 0, true);
+		TestValue(TEXT("Uint8"), InStruct.Uint8, 78);
+		TestValue(TEXT("Int32"), InStruct.Int32, 4578990);
+		TestValue(TEXT("Int64"), InStruct.Int64, 5235987347);
+		TestValue(TEXT("Float"), InStruct.Float, 0.25f);
+		TestValue(TEXT("Double"), InStruct.Double, 8756498576.0);
+		TestValue(TEXT("Name"), InStruct.Name, FName("TestName"));
+		TestValue(TEXT("String"), InStruct.String, FString("TestString"));
+		TestValue(TEXT("Text"), InStruct.Text, NSLOCTEXT("AnimNextTests", "TestText", "TestText"));
+		TestValue(TEXT("Enum"), InStruct.Enum, EPropertyBagContainerType::Set);
+		TestValue(TEXT("Struct"), InStruct.Struct, FAnimNextParamType::GetType<FAnimNextParamType>());
+		TestValue(TEXT("Vector"), InStruct.Vector, FVector(1.0f, 2.0f, 3.0f));
+		TestValue(TEXT("Transform"), InStruct.Transform, FTransform(FQuat::MakeFromRotator(FRotator(1.0f, 2.0f, 3.0f)), FVector(3.0f, 2.0f, 1.0f), FVector(1.0f, 2.0f, 3.0f)));
+		TestValue(TEXT("Object"), InStruct.Object, UAnimNextRigVMAsset::StaticClass()->GetDefaultObject());
+		TestValue(TEXT("Class"), InStruct.Class, UAnimNextRigVMAsset::StaticClass());
+		TestValue(TEXT("SubclassOf"), InStruct.SubclassOf, UAnimNextRigVMAsset::StaticClass());
+		// TODO: Soft obj/class ptrs not supported yet in RigVM
+	//	TestValue(TEXT("SoftObjectPtr"), InStruct.SoftObjectPtr, UAnimNextRigVMAsset::StaticClass()->GetDefaultObject());
+	//	TestValue(TEXT("SoftClassPtr"), InStruct.SoftClassPtr, UAnimNextRigVMAsset::StaticClass());
+	});
+
+	UE_RETURN_ON_ERROR(bResult, "FVariables_Shared -> Could not access variable struct on instance.");
 
 	return true;
 }

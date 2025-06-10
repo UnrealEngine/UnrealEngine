@@ -4,7 +4,7 @@
 
 #include "ISceneOutlinerTreeItem.h"
 
-class UAnimNextDataInterfaceEntry;
+class UAnimNextSharedVariablesEntry;
 
 namespace UE::AnimNext::Editor
 {
@@ -15,7 +15,7 @@ struct FVariablesOutlinerDataInterfaceItem : ISceneOutlinerTreeItem
 {
 	static const FSceneOutlinerTreeItemType Type;
 
-	FVariablesOutlinerDataInterfaceItem(UAnimNextDataInterfaceEntry* InEntry);
+	FVariablesOutlinerDataInterfaceItem(UAnimNextSharedVariablesEntry* InEntry);
 
 	// Begin ISceneOutlinerTreeItem overrides
 	virtual bool IsValid() const override;
@@ -27,7 +27,7 @@ struct FVariablesOutlinerDataInterfaceItem : ISceneOutlinerTreeItem
 	// End ISceneOutlinerTreeItem overrides
 
 	// Ptr to the underlying entry
-	TWeakObjectPtr<UAnimNextDataInterfaceEntry> WeakEntry;
+	TWeakObjectPtr<UAnimNextSharedVariablesEntry> WeakEntry;
 };
 
 }

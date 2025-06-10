@@ -4,16 +4,16 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
-#include "DataInterface/DataInterfaceStructAdapter.h"
 #include "Graph/AnimNextGraphInstance.h"
-#include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
-#include "GraphInterfaces/AnimNextNativeDataInterface_BlendSpacePlayer.h"
+#include "Traits/SequencePlayerTraitData.h"
+#include "Traits/BlendSpacePlayerTraitData.h"
 #include "PoseSearch/MultiAnimAsset.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "EvaluationVM/EvaluationVM.h"
-#include "GraphInterfaces/AnimNextNativeDataInterface_SynchronizeUsingGroups.h"
+#include "Factory/AnimGraphFactory.h"
+#include "Traits/SynchronizeUsingGroupsTraitData.h"
 
 namespace UE::AnimNext
 {
@@ -107,75 +107,66 @@ namespace UE::AnimNext
 								// If it's not a continuing pose search, then our search requested a new pose.
 								|| !Result.bIsContinuingPoseSearch;
 
-			if (bDoBlend)
+			if (bDoBlend && AnimationAsset)
 			{
-				UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
-				NewGraphRequest.BlendArgs = SharedData->GetBlendArguments(Binding);
-
-				// Create a default 'native data interface' payload via which we expect to communicate with the graph 
-				FAnimNextDataInterfacePayload GraphPayload;
-				FInstancedStruct AssetPlayerPayload;
+				FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForClass(AnimationAsset->GetClass());
 				if (bIsBlendSpace)
 				{
+					FBlendSpacePlayerData BlendSpacePlayer;
+					BlendSpacePlayer.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
+					BlendSpacePlayer.XAxisSamplePoint = XAxisSamplePoint;
+					BlendSpacePlayer.YAxisSamplePoint = YAxisSamplePoint;
+					BlendSpacePlayer.PlayRate = WantedPlayRate;
+					BlendSpacePlayer.StartPosition =  SelectedTime;
+					BlendSpacePlayer.bLoop = bLoop;
+					FactoryParams.PushPublicTrait(BlendSpacePlayer);
+
+					FSynchronizeUsingGroupsData SynchronizeUsingGroups;
 					// Tell blendspace samples to synchronize among themselves, but not with anything else.
-					FInstancedStruct SyncGroupPayload;
-					auto& NativeInterface = SyncGroupPayload.InitializeAs<FAnimNextNativeDataInterface_SynchronizeUsingGroups>();
-					NativeInterface.GroupName = NAME_None;
-					NativeInterface.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
-					NativeInterface.SyncMode = EAnimGroupSynchronizationMode::SynchronizeUsingUniqueGroupName;
-					NativeInterface.MatchSyncPoint = true;
-					GraphPayload.AddNative(MoveTemp(SyncGroupPayload));
-
-					FAnimNextNativeDataInterface_BlendSpacePlayer& NewNativeInterface = AssetPlayerPayload.InitializeAs<FAnimNextNativeDataInterface_BlendSpacePlayer>();
-					NewNativeInterface.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
-
-					NewNativeInterface.XAxisSamplePoint = XAxisSamplePoint;
-					NewNativeInterface.YAxisSamplePoint = YAxisSamplePoint;
-
-					NewNativeInterface.PlayRate = WantedPlayRate;
-					NewNativeInterface.StartPosition =  SelectedTime;
-					NewNativeInterface.Loop = bLoop;
+					SynchronizeUsingGroups.GroupName = NAME_None;
+					SynchronizeUsingGroups.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
+					SynchronizeUsingGroups.SyncMode = EAnimGroupSynchronizationMode::SynchronizeUsingUniqueGroupName;
+					SynchronizeUsingGroups.bMatchSyncPoint = true;
+					FactoryParams.PushPublicTrait(SynchronizeUsingGroups);
 				}
 				else
 				{
-					FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = AssetPlayerPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-					NewNativeInterface.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
-					NewNativeInterface.PlayRate = WantedPlayRate;
-					NewNativeInterface.StartPosition =  SelectedTime;
-					NewNativeInterface.Loop = bLoop;
+					FSequencePlayerData AnimSequencePlayer;
+					AnimSequencePlayer.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
+					AnimSequencePlayer.PlayRate = WantedPlayRate;
+					AnimSequencePlayer.StartPosition =  SelectedTime;
+					AnimSequencePlayer.bLoop = bLoop;
+					FactoryParams.PushPublicTrait(AnimSequencePlayer);
 				}
 
-				GraphPayload.AddNative(MoveTemp(AssetPlayerPayload));
-
-				const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, AnimationAsset, GraphPayload);
+				const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AnimationAsset, FactoryParams);
 				if (AnimationGraph != nullptr)
 				{
-					NewGraphRequest.GraphPayload = MoveTemp(GraphPayload);
+					IBlendStack::FGraphRequest NewGraphRequest;
+					NewGraphRequest.BlendArgs = SharedData->GetBlendArguments(Binding);
 					NewGraphRequest.AnimationGraph = AnimationGraph;
 					NewGraphRequest.FactoryObject = AnimationAsset;
+					NewGraphRequest.FactoryParams = MoveTemp(FactoryParams);
 					BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
 				}
 			}
-			
-			// HACK: Grab the active request again. It seems the previous active graph request can become invalid here.
-			BlendStackBinding.GetActiveGraph(Context, ActiveGraphRequest);
-			if (ActiveGraphRequest)
+
+			// Update the active graph instance according to continuing parameters
+			FAnimNextGraphInstance* ActiveGraphInstance = nullptr;
+			BlendStackBinding.GetActiveGraphInstance(Context, ActiveGraphInstance);
+			if (ActiveGraphInstance)
 			{
-				for (FStructView& Payload : ActiveGraphRequest->GraphPayload.Get())
+				ActiveGraphInstance->AccessVariablesStruct<FSequencePlayerData>([WantedPlayRate](FSequencePlayerData& InAnimSequencePlayer)
 				{
-					if (FAnimNextNativeDataInterface_AnimSequencePlayer* PlayAnimPayload = Payload.GetPtr<FAnimNextNativeDataInterface_AnimSequencePlayer>())
-					{
-						PlayAnimPayload->PlayRate = WantedPlayRate;
-						break;
-					}
-					else if (FAnimNextNativeDataInterface_BlendSpacePlayer* BlendSpacePayload = Payload.GetPtr<FAnimNextNativeDataInterface_BlendSpacePlayer>())
-					{
-						BlendSpacePayload->PlayRate = WantedPlayRate;
-						BlendSpacePayload->XAxisSamplePoint = XAxisSamplePoint;
-						BlendSpacePayload->YAxisSamplePoint = YAxisSamplePoint;
-						break;
-					}
-				}
+					InAnimSequencePlayer.PlayRate = WantedPlayRate;
+				});
+
+				ActiveGraphInstance->AccessVariablesStruct<FBlendSpacePlayerData>([XAxisSamplePoint, YAxisSamplePoint, WantedPlayRate](FBlendSpacePlayerData& InBlendSpacePlayer)
+				{
+					InBlendSpacePlayer.PlayRate = WantedPlayRate;
+					InBlendSpacePlayer.XAxisSamplePoint = XAxisSamplePoint;
+					InBlendSpacePlayer.YAxisSamplePoint = YAxisSamplePoint;
+				});
 			}
 		}
 

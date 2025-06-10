@@ -4,11 +4,8 @@
 
 #include "Animation/AnimSequence.h"
 #include "AnimNextAnimGraphSettings.h"
-#include "AnimNextDataInterfacePayload.h"
-#include "DataInterface/DataInterfaceStructAdapter.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
-#include "Injection/ModuleInjectionDataInterfaceAdapter.h"
 #include <limits>
 #include "Logging/StructuredLog.h"
 #include "TraitCore/NodeInstance.h"
@@ -16,6 +13,7 @@
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/IInertializerBlend.h"
 #include "HierarchyTableBlendProfile.h"
+#include "Factory/AnimGraphFactory.h"
 
 namespace UE::AnimNext
 {
@@ -111,14 +109,6 @@ namespace UE::AnimNext
 		{
 			// Track lifetime for each child graph
 			ChildGraph.Lifetime += TraitState.GetDeltaTime();
-#if WITH_EDITOR
-			if(ChildGraph.State == EGraphState::Active && ChildGraph.Instance.IsValid() && ChildGraph.Instance->RequiresPublicVariableBinding())
-			{
-				FModuleInjectionDataInterfaceAdapter ModuleAdapter(Context.GetRootGraphInstance().GetModuleInstance(), ChildGraph.Request.BindingModuleHandle);
-				IDataInterfaceHost* DataInterfaceHost = &ModuleAdapter;
-				ChildGraph.Instance->BindPublicVariables(ChildGraph.Request.GraphPayload.Get(), TConstArrayView<IDataInterfaceHost*>(&DataInterfaceHost, 1));
-			}
-#endif
 		}
 	}
 
@@ -217,13 +207,14 @@ namespace UE::AnimNext
 			{
 			case EGraphRequestType::Owned:
 				{
-					//@TODO: Remove or implement entry points once we decide if we still need them.
-					const FName EntryPoint = NAME_None;
 					FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-					Graph.Instance = Graph.Request.AnimationGraph->AllocateInstance(Owner.GetModuleInstance(), &Context, &Owner, EntryPoint);
-					FModuleInjectionDataInterfaceAdapter ModuleAdapter(Context.GetRootGraphInstance().GetModuleInstance(), Graph.Request.BindingModuleHandle);
-					IDataInterfaceHost* DataInterfaceHost = &ModuleAdapter;
-					Graph.Instance->BindPublicVariables(Graph.Request.GraphPayload.Get(), TConstArrayView<IDataInterfaceHost*>(&DataInterfaceHost, 1));
+					Graph.Instance = Graph.Request.AnimationGraph->AllocateInstance(
+						{
+							.ModuleInstance = Owner.GetModuleInstance(),
+							.ParentContext = &Context,
+							.ParentGraphInstance = &Owner,
+						});
+					Graph.Request.FactoryParams.InitializeInstance(*Graph.Instance.Get());
 					break;
 				}
 			case EGraphRequestType::Child:
@@ -332,30 +323,30 @@ namespace UE::AnimNext
 		TTraitBinding<IBlendStack> BlendStackTrait;
 		Binding.GetStackInterface(BlendStackTrait);
 
-		IBlendStack::FGraphRequestPtr ActiveGraphRequest;
-		BlendStackTrait.GetActiveGraph(Context, ActiveGraphRequest);
+		FAnimNextGraphInstance* ActiveGraphInstance = nullptr;
+		BlendStackTrait.GetActiveGraphInstance(Context, ActiveGraphInstance);
 
-		if (ActiveGraphRequest)
+		if (ActiveGraphInstance != nullptr)
 		{
-			for (const FInstancedStruct& Payload : ActiveGraphRequest->GraphPayload.GetNativePayloads())
+			// @TODO: Selecting the first active graph in a blend stack doesn't typically make sense, a wrapper trait is better.
+			// However this implementation is still useful for prototyping / debugging purposes. Still consider future removal.
+			const UAnimSequence* AnimSequence = nullptr;
+			ActiveGraphInstance->AccessVariablesStruct<FAnimNextNativeDataInterface_AnimSequencePlayer>([&AnimSequence](FAnimNextNativeDataInterface_AnimSequencePlayer& InAnimSequencePlayer)
 			{
-				if (const FAnimNextNativeDataInterface_AnimSequencePlayer* PlayAnimPayload = Payload.GetPtr<FAnimNextNativeDataInterface_AnimSequencePlayer>())
+				if (InAnimSequencePlayer.AnimSequence)
 				{
-					// @TODO: Selecting the first active payload in a blend stack doesn't typically make sense, a wrapper trait is better.
-					// However this implementation is still useful for prototyping / debugging purposes. Still consider future removal.
-					if (PlayAnimPayload->AnimSequence)
-					{
-						auto ExtractRootMotionAttribute = [AnimSequence = PlayAnimPayload->AnimSequence](float StartTime, float DeltaTime, bool bAllowLooping)
-						{
-							// We do not check for lifetimes, assume the sequence is alive during pose list execution.
-							check(AnimSequence->IsValidLowLevel());
-							return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping && AnimSequence->bLoop)); 
-						};
-
-						return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);
-					}
+					AnimSequence = InAnimSequencePlayer.AnimSequence;
 				}
-			}
+			});
+
+			auto ExtractRootMotionAttribute = [AnimSequence](float StartTime, float DeltaTime, bool bAllowLooping)
+			{
+				// We do not check for lifetimes, assume the sequence is alive during pose list execution.
+				check(AnimSequence->IsValidLowLevel());
+				return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping && AnimSequence->bLoop)); 
+			};
+				
+			return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);
 		}
 
 		return FOnExtractRootMotionAttribute();
@@ -485,6 +476,17 @@ namespace UE::AnimNext
 		return &InstanceData->ChildGraphs[InChildIndex].Request;
 	}
 
+	FAnimNextGraphInstance* FBlendStackCoreTrait::GetGraphInstance(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const
+	{
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		if(!InstanceData->ChildGraphs.IsValidIndex(InChildIndex))
+		{
+			return nullptr;
+		}
+
+		return InstanceData->ChildGraphs[InChildIndex].Instance.Get();
+	}
+
 	TSharedPtr<const IBlendProfileInterface> FBlendStackCoreTrait::GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
@@ -510,8 +512,8 @@ namespace UE::AnimNext
 		const UObject* DesiredObject = SharedData->GetObject(Binding);
 		if (DesiredObject != nullptr)
 		{
-			FAnimNextDataInterfacePayload GraphPayload;
-			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, DesiredObject, GraphPayload);
+			FAnimNextFactoryParams FactoryParams;
+			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, DesiredObject, FactoryParams);
 			if (AnimationGraph != nullptr)
 			{
 				const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
@@ -526,7 +528,7 @@ namespace UE::AnimNext
 					GraphRequest.FactoryObject = DesiredObject;
 					GraphRequest.AnimationGraph = AnimationGraph;
 					GraphRequest.BlendArgs.BlendTime = SharedData->GetBlendTime(Binding);
-					GraphRequest.GraphPayload = MoveTemp(GraphPayload);
+					GraphRequest.FactoryParams = MoveTemp(FactoryParams);
 
 					BlendStackTrait.PushGraph(Context, MoveTemp(GraphRequest));
 				}
@@ -543,8 +545,8 @@ namespace UE::AnimNext
 		const UObject* DesiredObject = SharedData->GetObject(Binding);
 		if (DesiredObject != nullptr)
 		{
-			FAnimNextDataInterfacePayload GraphPayload;
-			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, DesiredObject, GraphPayload);
+			FAnimNextFactoryParams FactoryParams;
+			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, DesiredObject, FactoryParams);
 			if (AnimationGraph != nullptr)
 			{
 				TTraitBinding<IBlendStack> BlendStackTrait;
@@ -559,7 +561,7 @@ namespace UE::AnimNext
 					GraphRequest.FactoryObject = DesiredObject;
 					GraphRequest.AnimationGraph = AnimationGraph;
 					GraphRequest.BlendArgs.BlendTime = SharedData->GetBlendTime(Binding);
-					GraphRequest.GraphPayload = MoveTemp(GraphPayload);
+					GraphRequest.FactoryParams = MoveTemp(FactoryParams);
 
 					BlendStackTrait.PushGraph(Context, MoveTemp(GraphRequest));
 				}

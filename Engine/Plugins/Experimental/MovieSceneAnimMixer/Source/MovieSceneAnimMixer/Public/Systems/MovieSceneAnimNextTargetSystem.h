@@ -37,15 +37,22 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovi
 {
 	GENERATED_BODY() 
 
-	// Site name to use for injection. If empty will use the default one found for the actor.
-	// TODO: Custom UI that finds injection sites from modules.
-	UPROPERTY(EditAnywhere, Category="Animation")
-	FName InjectionSiteName;
+	UPROPERTY()
+	FName InjectionSiteName_DEPRECATED;
+
+	// Site to use for injection. If empty will use the default one found for the actor.
+	UPROPERTY(EditAnywhere, Category="Animation", meta = (AllowedType = "FAnimNextAnimGraph"))
+	FAnimNextVariableReference InjectionSite;
 
 	FORCEINLINE friend uint32 GetTypeHash(const FMovieSceneAnimNextInjectionTarget& Target)
 	{
-		return HashCombine(GetTypeHash(FMovieSceneAnimNextInjectionTarget::StaticStruct()), GetTypeHash(Target.InjectionSiteName));
+		return HashCombine(GetTypeHash(FMovieSceneAnimNextInjectionTarget::StaticStruct()), GetTypeHash(Target.InjectionSite));
 	}
+
+#if WITH_EDITORONLY_DATA
+	bool Serialize(FArchive& Ar);
+	void PostSerialize(const FArchive& Ar);
+#endif
 };
 
 struct FMovieSceneAnimNextTargetData

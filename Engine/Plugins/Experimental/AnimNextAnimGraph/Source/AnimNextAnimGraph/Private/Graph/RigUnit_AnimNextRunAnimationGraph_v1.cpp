@@ -3,6 +3,7 @@
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v1.h"
 
 #include "AnimNextAnimGraphStats.h"
+#include "UAFRigVMComponent.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/AnimNextModuleAnimGraphComponent.h"
@@ -46,7 +47,7 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 	// Lazily (re-)allocate graph instance if required
 	if(!WorkData.WeakInstance.IsValid())
 	{
-		WorkData.WeakInstance = AnimationGraphComponent.AllocateInstance(Graph);
+		WorkData.WeakInstance = AnimationGraphComponent.AllocateInstance(Graph, Overrides.GetOverrides().Pin());
 	}
 
 	if(!WorkData.WeakInstance.IsValid())
@@ -57,31 +58,13 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 	// Take a strong reference to the host instance, we are going to run it
 	TSharedRef<FAnimNextGraphInstance> InstanceRef = WorkData.WeakInstance.Pin().ToSharedRef();
 
-	if(InstanceRef->RequiresPublicVariableBinding())
+	if (InstanceRef->GetAnimationGraph()->GetRigVM())
 	{
-		// Bind any public variables we find
-		TArray<FPublicVariablesTraitToDataInterfaceHostAdapter, TInlineAllocator<4>> Adapters;
-		Adapters.Reserve(ExecuteContext.GetTraits().Num());
-		TArray<IDataInterfaceHost*, TInlineAllocator<4>> Hosts;
-		Hosts.Reserve(ExecuteContext.GetTraits().Num());
-		for(const FRigVMTraitScope& TraitScope : ExecuteContext.GetTraits())
-		{
-			const FRigVMTrait_AnimNextPublicVariables* VariablesTrait = TraitScope.GetTrait<FRigVMTrait_AnimNextPublicVariables>();
-			if(VariablesTrait == nullptr)
-			{
-				continue;
-			}
-
-			FPublicVariablesTraitToDataInterfaceHostAdapter& Adapter = Adapters.Emplace_GetRef(*VariablesTrait, TraitScope);
-			Hosts.Add(&Adapter);
-		}
-
-		InstanceRef->BindPublicVariables(Hosts);
+		// Propagate delta time
+		FUAFRigVMComponent& RigVMComponent = InstanceRef->GetComponent<FUAFRigVMComponent>();
+		FAnimNextExecuteContext& AnimNextExecuteContext = RigVMComponent.GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
+		AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
 	}
-
-	// Propagate delta time
-	FAnimNextExecuteContext& AnimNextExecuteContext = InstanceRef->GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
-	AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
 
 	const UE::AnimNext::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::AnimNext::FReferencePose>();
 

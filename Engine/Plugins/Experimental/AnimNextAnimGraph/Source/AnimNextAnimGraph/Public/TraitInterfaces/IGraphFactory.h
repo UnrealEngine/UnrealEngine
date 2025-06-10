@@ -11,35 +11,28 @@
 
 class UAnimNextAnimationGraph;
 struct FAnimNextDataInterfacePayload;
+struct FAnimNextFactoryParams;
 
 namespace UE::AnimNext
 {
 	/**
 	 * IGraphFactory
 	 *
-	 * This interface translates an object and payload struct into a UAnimNextAnimationGraph and payload instance(s), ready for instantiation
+	 * This interface allows traits to participate in graph building via FAnimGraphFactory
 	 */
 	struct IGraphFactory : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IGraphFactory)
 
-		// Gets a graph and a set of native interfaces from an object
-		// @param	InObject				The object to manufacture a graph for (e.g. AnimSequence). If this is a UAnimNextAnimationGraph, it should be returned verbatim
-		// @param	InOutGraphPayload			Payload that can be used to communicate with a graph instance
-		// @return	The graph to be used.
-		UE_API virtual const UAnimNextAnimationGraph* GetGraphFromObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const;
+		// Called to modify/extend factory parameters for a generated graph.
+		// Object used to generate the base graph supplied for context.
+		// Fills in InOutParams with appropriately-initialized additive traits.
+		UE_API virtual void GetFactoryParams(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams) const;
 
-		// Creates data interface payload to bind when creating a graph for an object
-		// @param	InObject					The object (e.g. AnimSequence). If this is a UAnimNextAnimationGraph, it should be the same object as InGraph
-		// @param	InOutGraphPayload			Payload that can be used to communicate with a graph instance
-		UE_API virtual void CreatePayloadForObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const;
-
-		// Gets a graph and a set of native interfaces from an object
-		// Falls back to using user settings if no interface is found in the current stack, or if an interface was found but returns nullptr
-		// @param	InObject				The object to manufacture a graph for (e.g. AnimSequence). If this is a UAnimNextAnimationGraph, it should be returned verbatim
-		// @param	InOutGraphPayload			Payload that can be used to communicate with a graph instance
-		// @return	The graph to be used.
-		static UE_API const UAnimNextAnimationGraph* GetGraphFromObjectWithFallback(FExecutionContext& Context, const FTraitBinding& InBinding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload);
+		// If the supplied object is a UAnimNextAnimationGraph, returns it
+		// If not then uses the parameters (od the default parameters if they are not valid) combined with the current trait stack's collective calls
+		// to GetFactoryParams to build the graph procedurally
+		UE_API static const UAnimNextAnimationGraph* GetOrBuildGraph(FExecutionContext& Context, const FTraitBinding& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams);
 
 #if WITH_EDITOR
 		UE_API virtual const FText& GetDisplayName() const override;
@@ -53,16 +46,10 @@ namespace UE::AnimNext
 	template<>
 	struct TTraitBinding<IGraphFactory> : FTraitBinding
 	{
-		// @see IGraphFactory::GetGraphFromObject
-		const UAnimNextAnimationGraph* GetGraphFromObject(FExecutionContext& Context, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const
+		// @see IGraphFactory::GetFactoryParams
+		void GetFactoryParams(FExecutionContext& Context, const UObject* InObject, FAnimNextFactoryParams& InOutParams) const
 		{
-			return GetInterface()->GetGraphFromObject(Context, *this, InObject, InOutPayload);
-		}
-
-		// @see IGraphFactory::CreatePayloadForObject
-		void CreatePayloadForObject(FExecutionContext& Context, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const
-		{
-			GetInterface()->CreatePayloadForObject(Context, *this, InObject, InOutPayload);
+			GetInterface()->GetFactoryParams(Context, *this, InObject, InOutParams);
 		}
 
 	protected:

@@ -222,7 +222,13 @@ namespace UE::AnimNext
 			if (SubGraphEntry.State == ESlotState::ActiveWithGraph)
 			{
 				FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-				SubGraphEntry.GraphInstance = SubGraphEntry.AnimationGraph->AllocateInstance(Owner.GetModuleInstance(), &Context, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), SubGraphEntry.EntryPoint);
+				SubGraphEntry.GraphInstance = SubGraphEntry.AnimationGraph->AllocateInstance(
+					{
+						.ModuleInstance = Owner.GetModuleInstance(),
+						.ParentContext = &Context,
+						.ParentGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(),
+						.EntryPoint = SubGraphEntry.EntryPoint
+					});
 			}
 		}
 	}

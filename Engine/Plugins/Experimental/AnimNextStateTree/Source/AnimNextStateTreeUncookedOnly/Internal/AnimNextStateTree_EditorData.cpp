@@ -4,11 +4,12 @@
 
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextStateTree.h"
+#include "AnimNextStateTreeEditorData.h"
 #include "AnimNextStateTreeEditorOnlyTypes.h"
 #include "AnimNextStateTreeWorkspaceAssetUserData.h"
 #include "Conditions/AnimNextStateTreeRigVMConditionBase.h"
 #include "Compilation/AnimNextGetGraphCompileContext.h"
-#include "DataInterface/AnimNextDataInterface_EditorData.h"
+#include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "StateTree.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditingSubsystem.h"
@@ -26,7 +27,7 @@
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/Trait.h"
 #include "AnimStateTreeTrait.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Traits/BlendStackTrait.h"
 #include "Traits/BlendSmoother.h"
 
@@ -39,13 +40,20 @@ void UAnimNextStateTree_EditorData::RecompileVM()
 {
 	UAnimNextAnimationGraph_EditorData::RecompileVM();
 
+	// Refresh the 'dummy' property bag we have with all combined variables now we have compiled
+	RefreshCombinedVariablesPropertyBag();
+
+	// Skip further state tree compilation if we had errors in regular asset compilation. It can create spurious errors
+	if (bErrorsDuringCompilation)
+	{
+		return;
+	}
+
 	UAnimNextStateTree* AnimationStateTree = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
 
 	UStateTree* InnerStateTree = AnimationStateTree->StateTree;
 
-	UStateTreeEditorData* InnerEditorData = Cast<UStateTreeEditorData>(InnerStateTree->EditorData);
-
-	// Recompile ST as we just updated our variables propertybag. It may have changed from an external data interface update.
+	// Recompile ST as we just updated our variables propertybag. It may have changed from an external shared variables update.
 	FStateTreeCompilerLog Log;
 	bool bCompileSucceeded = UStateTreeEditingSubsystem::CompileStateTree(InnerStateTree, Log);
 	ensureMsgf(bCompileSucceeded, TEXT("Failed to compile state tree after data update: %s"), *InnerStateTree->GetFName().ToString());
@@ -57,7 +65,7 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextStateTree_Editor
 {
 		UAnimNextVariableEntry::StaticClass(),
 		UAnimNextAnimationGraphEntry::StaticClass(),
-		UAnimNextDataInterfaceEntry::StaticClass(),
+		UAnimNextSharedVariablesEntry::StaticClass(),
 	};
 
 	return Classes;
@@ -211,4 +219,9 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRig
 		// @TODO: This has to be the last graph or ST will not execute. Figure out why, graph order should not be implicitly required
 		OutCompileContext.GetMutableProgrammaticGraphs().Add(Graph);
 	}
+}
+
+void UAnimNextStateTree_EditorData::RefreshCombinedVariablesPropertyBag()
+{
+	CombinedVariablesPropertyBag = GenerateCombinedPropertyBag();
 }

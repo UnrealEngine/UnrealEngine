@@ -39,8 +39,8 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 		UAnimNextRigVMAsset* Asset = Variable->GetTypedOuter<UAnimNextRigVMAsset>();
 
-		// Disable access specifier switching specifically for data interfaces
-		if(UAnimNextDataInterface* DataInterface = ExactCast<UAnimNextDataInterface>(Asset))
+		// Disable access specifier switching specifically for shared variables
+		if(UAnimNextSharedVariables* DataInterface = ExactCast<UAnimNextSharedVariables>(Asset))
 		{
 			TSharedPtr<IPropertyHandle> AccessProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, Access));
 			AccessProperty->MarkHiddenByCustomization();

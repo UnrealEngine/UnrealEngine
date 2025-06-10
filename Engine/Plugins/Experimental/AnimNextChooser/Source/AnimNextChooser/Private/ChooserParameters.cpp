@@ -1,20 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChooserParameters.h"
-#include "DataInterface/AnimNextDataInterfaceInstance.h"
+#include "UAFAssetInstance.h"
 #include "StructUtils/PropertyBag.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 namespace UE::AnimNext::Private
 {
 
 // Helper function to find the first data interface instance in the context 
-FAnimNextDataInterfaceInstance* GetFirstDataInterfaceInstance(FChooserEvaluationContext& Context)
+FUAFAssetInstance* GetFirstDataInterfaceInstance(FChooserEvaluationContext& Context)
 {
 	for(const FStructView& Param : Context.Params)
 	{
-		if(Param.GetScriptStruct() == FAnimNextDataInterfaceInstance::StaticStruct())
+		if(Param.GetScriptStruct() == FUAFAssetInstance::StaticStruct())
 		{
-			return Param.GetPtr<FAnimNextDataInterfaceInstance>();
+			return Param.GetPtr<FUAFAssetInstance>();
 		}
 	}
 
@@ -25,25 +26,25 @@ FAnimNextDataInterfaceInstance* GetFirstDataInterfaceInstance(FChooserEvaluation
 
 bool FBoolAnimProperty::GetValue(FChooserEvaluationContext& Context, bool& OutResult) const
 {
-	if(FAnimNextDataInterfaceInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
 	{
-		return Instance->GetVariable(VariableName, OutResult) == EPropertyBagResult::Success;
+		return Instance->GetVariable(Variable, OutResult) == EPropertyBagResult::Success;
 	}
 	return false;
 }
 
 bool FBoolAnimProperty::SetValue(FChooserEvaluationContext& Context, bool InValue) const
 {
-	if(FAnimNextDataInterfaceInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
 	{
-		return Instance->SetVariable(VariableName, InValue) == EPropertyBagResult::Success;
+		return Instance->SetVariable(Variable, InValue) == EPropertyBagResult::Success;
 	}
 	return false;
 }
 
 void FBoolAnimProperty::GetDisplayName(FText& OutName) const
 {
-	FString DisplayName = VariableName.ToString();
+	FString DisplayName = Variable.GetName().ToString();
 	int Index = -1;
 	DisplayName.FindLastChar(':', Index);
 	if (Index>=0)
@@ -54,28 +55,45 @@ void FBoolAnimProperty::GetDisplayName(FText& OutName) const
 	OutName = FText::FromString(DisplayName);
 }
 
+#if WITH_EDITORONLY_DATA
+bool FBoolAnimProperty::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	return false;
+}
+
+void FBoolAnimProperty::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Variable = FAnimNextVariableReference(VariableName_DEPRECATED);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+#endif
 
 bool FFloatAnimProperty::GetValue(FChooserEvaluationContext& Context, double& OutResult) const
 {
-	if(FAnimNextDataInterfaceInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
 	{
-		return Instance->GetVariable(VariableName, OutResult) == EPropertyBagResult::Success;
+		return Instance->GetVariable(Variable, OutResult) == EPropertyBagResult::Success;
 	}
 	return false;
 }
 
 bool FFloatAnimProperty::SetValue(FChooserEvaluationContext& Context, double InValue) const
 {
-	if(FAnimNextDataInterfaceInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
  	{
- 		return Instance->SetVariable(VariableName, InValue) == EPropertyBagResult::Success;
+ 		return Instance->SetVariable(Variable, InValue) == EPropertyBagResult::Success;
  	}
  	return false;
 }
 
 void FFloatAnimProperty::GetDisplayName(FText& OutName) const
 {
-	FString DisplayName = VariableName.ToString();
+	FString DisplayName = Variable.GetName().ToString();
 	int Index = -1;
 	DisplayName.FindLastChar(':', Index);
 	if (Index>=0)
@@ -86,27 +104,45 @@ void FFloatAnimProperty::GetDisplayName(FText& OutName) const
 	OutName = FText::FromString(DisplayName);
 }
 
+#if WITH_EDITORONLY_DATA
+bool FFloatAnimProperty::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	return false;
+}
+
+void FFloatAnimProperty::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Variable = FAnimNextVariableReference(VariableName_DEPRECATED);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+#endif
+
 bool FEnumAnimProperty::GetValue(FChooserEvaluationContext& Context, uint8& OutResult) const
 {
-	if(FAnimNextDataInterfaceInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
 	{
-		return Instance->GetVariable(VariableName, OutResult) == EPropertyBagResult::Success;
+		return Instance->GetVariable(Variable, OutResult) == EPropertyBagResult::Success;
 	}
 	return false;
 }
 
 bool FEnumAnimProperty::SetValue(FChooserEvaluationContext& Context, uint8 InValue) const
 {
-	if(FAnimNextDataInterfaceInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::AnimNext::Private::GetFirstDataInterfaceInstance(Context))
 	{
-		return Instance->SetVariable(VariableName, InValue) == EPropertyBagResult::Success;
+		return Instance->SetVariable(Variable, InValue) == EPropertyBagResult::Success;
 	}
 	return false;
 }
 
 void FEnumAnimProperty::GetDisplayName(FText& OutName) const
 {
-	FString DisplayName = VariableName.ToString();
+	FString DisplayName = Variable.GetName().ToString();
 	int Index = -1;
 	DisplayName.FindLastChar(':', Index);
 	if (Index>=0)
@@ -116,3 +152,21 @@ void FEnumAnimProperty::GetDisplayName(FText& OutName) const
 	
 	OutName = FText::FromString(DisplayName);
 }
+
+#if WITH_EDITORONLY_DATA
+bool FEnumAnimProperty::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	return false;
+}
+
+void FEnumAnimProperty::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Variable = FAnimNextVariableReference(VariableName_DEPRECATED);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+#endif

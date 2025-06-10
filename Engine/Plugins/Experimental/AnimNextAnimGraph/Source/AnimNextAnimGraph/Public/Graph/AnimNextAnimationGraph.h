@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Graph/AnimNextGraphEntryPoint.h"
-#include "DataInterface/AnimNextDataInterface.h"
+#include "Variables/AnimNextSharedVariables.h"
 #include "RigVMCore/RigVM.h"
 #include "TraitCore/TraitPtr.h"
 #include "TraitCore/TraitHandle.h"
@@ -37,6 +37,10 @@ namespace UE::AnimNext
 	struct FParametersProxy;
 	struct FPlayAnimSlotTrait;
 	struct FBlendStackCoreTrait;
+	struct FVariableOverrides;
+	struct FAnimGraphFactory;
+	struct FAnimGraphBuilderContext;
+	struct FVariableOverridesCollection;
 }
 
 namespace UE::AnimNext::UncookedOnly
@@ -61,9 +65,27 @@ namespace UE::AnimNext::Graph
 	extern ANIMNEXTANIMGRAPH_API const FName ResultName;
 }
 
+namespace UE::AnimNext
+{
+	// Parameters to AllocateInstance
+	struct FGraphAllocationParams
+	{
+		// The module instance to use as our outermost host. Usually non-null except in special cases (e.g. unit tests)
+		FAnimNextModuleInstance* ModuleInstance = nullptr;
+		// The current execution context we are running in, if any
+		FExecutionContext* ParentContext = nullptr;
+		// The hosting/parent graph instance
+		FAnimNextGraphInstance* ParentGraphInstance = nullptr;
+		// The entry point to use (deprecated)
+		FName EntryPoint = NAME_None;
+		// Any variable overrides to apply to this graph
+		TSharedPtr<const UE::AnimNext::FVariableOverridesCollection> Overrides;
+	};
+}
+
 // A user-created collection of animation logic & data
 UCLASS(MinimalAPI, BlueprintType)
-class UAnimNextAnimationGraph : public UAnimNextDataInterface
+class UAnimNextAnimationGraph : public UAnimNextSharedVariables
 {
 	GENERATED_BODY()
 
@@ -76,12 +98,10 @@ public:
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #endif
 
-	// Allocates an instance of the graph with an optional module and/or parent graph instance
-	// @param	InModuleInstance			The module instance to use
-	// @param	InParentGraphInstance		The parent graph instance to use
-	// @param	InEntryPoint				The entry point to use. If this is NAME_None then the default entry point for this graph is used
+	// Allocates an instance of the graph according to the supplied parameters
+	// @param	InParams		Parameters to allocate the graph with
 	// @return the allocated instance. This can be invalid if the entry point was not found or the graph's root trait is invalid.
-	UE_API TSharedPtr<FAnimNextGraphInstance> AllocateInstance(FAnimNextModuleInstance* InModuleInstance = nullptr, UE::AnimNext::FExecutionContext* InParentContext = nullptr, FAnimNextGraphInstance* InParentGraphInstance = nullptr, FName InEntryPoint = NAME_None) const;
+	UE_API TSharedPtr<FAnimNextGraphInstance> AllocateInstance(const UE::AnimNext::FGraphAllocationParams& InParams = UE::AnimNext::FGraphAllocationParams()) const;
 
 private:
 	// Loads the graph data from the provided archive buffer and returns true on success, false otherwise
@@ -112,6 +132,7 @@ private:
 	friend struct UE::AnimNext::FPlayAnimSlotTrait;
 	friend struct UE::AnimNext::FBlendStackCoreTrait;
 	friend struct FAnimNextModuleAnimGraphComponent;
+	friend UE::AnimNext::FAnimGraphBuilderContext;
 
 protected:
 #if WITH_EDITORONLY_DATA

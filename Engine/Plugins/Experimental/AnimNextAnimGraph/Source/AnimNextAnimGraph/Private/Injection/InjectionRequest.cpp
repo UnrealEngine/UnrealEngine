@@ -35,8 +35,6 @@ namespace UE::AnimNext
 			return false;	// No world to play in
 		}
 
-		SetupBindingModuleDependencies(World, InHandle, InRequestArgs);
-
 		RequestArgs = MoveTemp(InRequestArgs);
 		LifetimeEvents = MoveTemp(InLifetimeEvents);
 		WeakHost = InHost;
@@ -91,9 +89,9 @@ namespace UE::AnimNext
 		switch(InRequestArgs.Type)
 		{
 		case EAnimNextInjectionType::InjectObject:
-			if(InRequestArgs.Site.DesiredSiteName == NAME_None)
+			if(InRequestArgs.Site.DesiredSite.IsNone())
 			{
-				UE_LOGFMT(LogAnimation, Warning, "FInjectionRequest::ValidateArgs: Missing injection site name");
+				UE_LOGFMT(LogAnimation, Warning, "FInjectionRequest::ValidateArgs: Missing injection site");
 				return false;
 			}
 			if(InRequestArgs.Object == nullptr)
@@ -112,32 +110,6 @@ namespace UE::AnimNext
 		}
 
 		return true;
-	}
-
-	void FInjectionRequest::SetupBindingModuleDependencies(UWorld* InWorld, FModuleHandle InHandle, const FInjectionRequestArgs& InRequestArgs)
-	{
-		check(IsInGameThread());
-		check(InWorld);
-
-		if(InRequestArgs.BindingModuleHandle.IsValid())
-		{
-			UAnimNextWorldSubsystem* Subsystem = InWorld->GetSubsystem<UAnimNextWorldSubsystem>();
-			check(Subsystem);
-			Subsystem->AddModuleDependencyHandle(InRequestArgs.BindingModuleHandle, InHandle);
-		}
-	}
-
-	void FInjectionRequest::RemoveBindingModuleDependencies(UWorld* InWorld, FModuleHandle InHandle, const FInjectionRequestArgs& InRequestArgs)
-	{
-		check(IsInGameThread());
-		check(InWorld);
-
-		if(InRequestArgs.BindingModuleHandle.IsValid())
-		{
-			UAnimNextWorldSubsystem* Subsystem = InWorld->GetSubsystem<UAnimNextWorldSubsystem>();
-			check(Subsystem);
-			Subsystem->RemoveModuleDependencyHandle(InRequestArgs.BindingModuleHandle, InHandle);
-		}
 	}
 
 	const FInjectionRequestArgs& FInjectionRequest::GetArgs() const
@@ -228,11 +200,6 @@ namespace UE::AnimNext
 			// Maintain our interrupted status if it was present
 			Status = EInjectionStatus::Completed | (Status & EInjectionStatus::Interrupted);
 			LifetimeEvents.OnCompleted.ExecuteIfBound(*this);
-			// Remove any dependencies we have set up
-			if (UWorld* World = WeakWorld.Get())
-			{
-				RemoveBindingModuleDependencies(World, Handle, RequestArgs);
-			}
 			break;
 		case EInjectionStatus::Expired:
 			ensureMsgf(Status == EInjectionStatus::Pending, TEXT("Expected Injection status to be pending, found: %u"), (uint32)Status);
@@ -259,5 +226,21 @@ namespace UE::AnimNext
 	void FInjectionRequest::AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		Collector.AddPropertyReferencesWithStructARO(FInjectionRequestArgs::StaticStruct(), &RequestArgs);
+	}
+
+	void FInjectionRequest::QueueTask(FUniqueInstanceTask&& InTask)
+	{
+		TaskQueue.Enqueue(MoveTemp(InTask));
+	}
+
+	void FInjectionRequest::FlushTasks(const FInstanceTaskContext& InContext)
+	{
+		// Flush any queued tasks
+		while (!TaskQueue.IsEmpty())
+		{
+			TOptional<FUniqueInstanceTask> Task = TaskQueue.Dequeue();
+			check(Task.IsSet());
+			Task.GetValue()(InContext);
+		}
 	}
 }

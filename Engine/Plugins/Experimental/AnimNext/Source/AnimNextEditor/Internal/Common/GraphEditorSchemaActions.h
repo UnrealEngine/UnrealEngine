@@ -95,7 +95,7 @@ struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 
 	FAnimNextSchemaAction_Variable() = default;
 
-	UE_API FAnimNextSchemaAction_Variable(FName InName, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice);
+	UE_API FAnimNextSchemaAction_Variable(FName InName, const UObject* InSourceObject, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice);
 
 	// FEdGraphSchemaAction Interface
 	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
@@ -107,7 +107,8 @@ struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 
 private:
 	FName Name;
-	FString ObjectPath;
+	FString TypeObjectPath;
+	FString SourceObjectPath;
 	FString TypeName;
 	EVariableAccessorChoice VariableAccessorChoice = EVariableAccessorChoice::Set;
 	FLinearColor VariableColor;

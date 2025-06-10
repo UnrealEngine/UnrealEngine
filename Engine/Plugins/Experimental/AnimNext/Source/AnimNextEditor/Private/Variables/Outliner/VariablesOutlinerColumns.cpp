@@ -15,14 +15,13 @@
 #include "SPinTypeSelector.h"
 #include "UncookedOnlyUtils.h"
 #include "VariablesOutlinerEntryItem.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Widgets/Images/SImage.h"
 #include "UObject/Package.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
-#include "Variables/SVariableOverride.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerColumns"
 
@@ -71,14 +70,28 @@ const TSharedRef<SWidget> FVariablesOutlinerTypeColumn::ConstructRowWidget(FScen
 		SNew(SBox)
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
-		.IsEnabled(!TreeItem->WeakDataInterfaceEntry.IsValid())
+		.IsEnabled(!TreeItem->WeakDataInterfaceEntry.IsValid() || !TreeItem->PropertyPath.IsPathToFieldEmpty())
 		[
 			SNew(SPinTypeSelector, FGetPinTypeTree::CreateStatic(&Editor::FUtils::GetFilteredVariableTypeTree))
-			.TargetPinType_Lambda([WeakEntry = TreeItem->WeakEntry]()
+			.TargetPinType_Lambda([WeakItem = TWeakPtr<ISceneOutlinerTreeItem>(Item)]()
 			{
-				if(const IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(WeakEntry.Get()))
+				TSharedPtr<ISceneOutlinerTreeItem> PinnedItem = WeakItem.Pin();
+				if (!PinnedItem->IsValid())
+				{
+					return FEdGraphPinType();
+				}
+
+				const FVariablesOutlinerEntryItem* VariablesItem = PinnedItem->CastTo<FVariablesOutlinerEntryItem>();
+				
+				if(const IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(VariablesItem->WeakEntry.Get()))
 				{
 					return UncookedOnly::FUtils::GetPinTypeFromParamType(Variable->GetType());
+				}
+				else if (const FProperty* Property = VariablesItem->PropertyPath.Get())
+				{
+					FEdGraphPinType PinType;
+					GetDefault<UEdGraphSchema_K2>()->ConvertPropertyToPinType(Property, PinType);
+					return PinType;
 				}
 
 				return FEdGraphPinType();
@@ -147,7 +160,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 				EditorData->ModifiedDelegate.AddSP(this, &SVariablesOutlinerValue::HandleModified);
 			}
 		}
-		if(UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(InTreeItem.WeakDataInterfaceEntry.Get()))
+		if(UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(InTreeItem.WeakDataInterfaceEntry.Get()))
 		{
 			if(UAnimNextRigVMAssetEditorData* EditorData = DataInterfaceEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 			{
@@ -178,57 +191,10 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 		}
 
 		TSharedPtr<SWidget> ValueWidget = SNullWidget::NullWidget;
-		const FName VariableName = VariableEntry->GetEntryName();
-		FInstancedPropertyBag* PropertyBag = nullptr;
-		FName ValueName;
-		bool bCanOverride = false;
-		UAnimNextDataInterfaceEntry* DataInterfaceEntry = TreeItem->WeakDataInterfaceEntry.Get();
-		if(DataInterfaceEntry != nullptr)
-		{
-			// Update for override status
-			bCanOverride = true;
-			OverrideStatus = DataInterfaceEntry->FindValueOverridePropertyBagRecursive(VariableName, PropertyBag);
-			switch(OverrideStatus)
-			{
-			case EAnimNextDataInterfaceValueOverrideStatus::NotOverridden:
-				{
-					// Use the internal property bag (copying from the source) and the default name
-					InternalPropertyBag = VariableEntry->GetPropertyBag();
-					PropertyBag = &InternalPropertyBag;
-					ValueName = IAnimNextRigVMVariableInterface::ValueName;
-					break;
-				}
-			case EAnimNextDataInterfaceValueOverrideStatus::OverriddenInThisAsset:
-				{
-					// Use the found property bag and the variable name
-					check(PropertyBag);
-					ValueName = VariableName;
-					break;
-				}
-			case EAnimNextDataInterfaceValueOverrideStatus::OverriddenInParentAsset:
-				{
-					// Use the internal property bag (copying just the value from the overriding asset's property bag) and the default name
-					check(PropertyBag);
-					const FPropertyBagPropertyDesc* Desc = PropertyBag->FindPropertyDescByName(VariableName);
-					check(Desc);
-					const uint8* DataPtr = Desc->CachedProperty->ContainerPtrToValuePtr<uint8>(PropertyBag->GetValue().GetMemory());
-					TConstArrayView<uint8> Value(DataPtr, Desc->CachedProperty->GetElementSize());
-					InternalPropertyBag.ReplaceAllPropertiesAndValues(TConstArrayView<FPropertyBagPropertyDesc>(Desc, 1), TConstArrayView<TConstArrayView<uint8>>(&Value, 1));
-					PropertyBag = &InternalPropertyBag;
-					ValueName = VariableName;
-					break;
-				}
-			}
-		}
-		else
-		{
-			// No data interface present, use the variable's internal property bag
-			bCanOverride = false;
-			PropertyBag = &VariableEntry->GetMutablePropertyBag();
-			ValueName = IAnimNextRigVMVariableInterface::ValueName;
-		}
+		FInstancedPropertyBag& PropertyBag = VariableEntry->GetMutablePropertyBag();
+		const FName ValueName = IAnimNextRigVMVariableInterface::ValueName;
 
-		const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag ? PropertyBag->FindPropertyDescByName(ValueName) : nullptr;
+		const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag.FindPropertyDescByName(ValueName);
 		if (PropertyDesc != nullptr)
 		{
 			if (PropertyDesc->ContainerTypes.IsEmpty()) // avoid trying to inline containers
@@ -240,7 +206,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 
 				FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 				
-				const TSharedPtr<ISinglePropertyView> SingleStructPropertyView = PropertyEditorModule.CreateSingleProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(*PropertyBag), ValueName, SinglePropertyArgs);
+				const TSharedPtr<ISinglePropertyView> SingleStructPropertyView = PropertyEditorModule.CreateSingleProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(PropertyBag), ValueName, SinglePropertyArgs);
 				if (SingleStructPropertyView.IsValid())
 				{
 					ValueWidget = SNew(SHorizontalBox)
@@ -252,15 +218,6 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 							[
 								SingleStructPropertyView.ToSharedRef()
 							]
-						]
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						.HAlign(HAlign_Center)
-						[
-							SNew(SVariableOverride, DataInterfaceEntry, VariableName)
-							.Visibility(bCanOverride ? EVisibility::Visible : EVisibility::Collapsed)
-							.OverrideStatus(OverrideStatus)
 						];
 				}
 			}
@@ -290,28 +247,8 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 			return;
 		}
 
-		UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(TreeItem->WeakDataInterfaceEntry.Get());
-		if(DataInterfaceEntry != nullptr)
-		{
-			const FName VariableName = VariableEntry->GetVariableName();
-			if(!TreeItem->WeakDataInterfaceEntry->HasValueOverride(VariableName))
-			{
-				// No value override yet, so we copy from the internal property bag
-				check(InternalPropertyBag.IsValid() && InternalPropertyBag.GetPropertyBagStruct()->GetPropertyDescs().Num() == 1);
-				const FProperty* Property = InternalPropertyBag.GetPropertyBagStruct()->GetPropertyDescs()[0].CachedProperty; 
-				const uint8* DataPtr = Property->ContainerPtrToValuePtr<uint8>(InternalPropertyBag.GetValue().GetMemory());
-				TreeItem->WeakDataInterfaceEntry->SetValueOverride(VariableName, VariableEntry->GetType(), TConstArrayView<uint8>(DataPtr, Property->GetElementSize()));
-				ensure(TreeItem->WeakDataInterfaceEntry->HasValueOverride(VariableName));
-			}
-
-			DataInterfaceEntry->MarkPackageDirty();
-			DataInterfaceEntry->BroadcastModified(EAnimNextEditorDataNotifType::VariableDefaultValueChanged);
-		}
-		else
-		{
-			VariableEntry->MarkPackageDirty();
-			VariableEntry->BroadcastModified(EAnimNextEditorDataNotifType::VariableDefaultValueChanged);
-		}
+		VariableEntry->MarkPackageDirty();
+		VariableEntry->BroadcastModified(EAnimNextEditorDataNotifType::VariableDefaultValueChanged);
 	}
 
 	void HandleModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
@@ -329,7 +266,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 		}
 
 		UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(TreeItem->WeakEntry.Get());
-		UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(TreeItem->WeakDataInterfaceEntry.Get());
+		UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(TreeItem->WeakDataInterfaceEntry.Get());
 		if(VariableEntry != InSubject && DataInterfaceEntry != InSubject)
 		{
 			return;
@@ -341,7 +278,6 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 	TWeakPtr<FVariablesOutlinerEntryItem> WeakTreeItem;
 	TSharedPtr<SBox> WidgetContainer;
 	FInstancedPropertyBag InternalPropertyBag;
-	EAnimNextDataInterfaceValueOverrideStatus OverrideStatus = EAnimNextDataInterfaceValueOverrideStatus::NotOverridden;
 };
 
 const TSharedRef<SWidget> FVariablesOutlinerValueColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef Item, const STableRow<FSceneOutlinerTreeItemPtr>& Row)

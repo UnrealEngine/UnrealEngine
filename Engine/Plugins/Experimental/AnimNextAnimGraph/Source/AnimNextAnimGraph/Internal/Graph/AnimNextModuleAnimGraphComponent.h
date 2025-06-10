@@ -2,22 +2,29 @@
 
 #pragma once
 
+#include "UAFAssetInstance.h"
 #include "Injection/InjectionInfo.h"
-#include "Module/AnimNextModuleInstanceComponent.h"
+#include "Module/UAFModuleInstanceComponent.h"
 #include "AnimNextModuleAnimGraphComponent.generated.h"
 
 struct FAnimNextGraphInstance;
 class UAnimNextAnimationGraph;
 
+namespace UE::AnimNext
+{
+	struct FVariableOverrides;
+	struct FGraphAllocationParams;
+}
+
 // Module component that owns/allocates/release all animation graph instances on a module
 USTRUCT()
-struct FAnimNextModuleAnimGraphComponent : public FAnimNextModuleInstanceComponent
+struct FAnimNextModuleAnimGraphComponent : public FUAFModuleInstanceComponent
 {
 	GENERATED_BODY()
 
 	FAnimNextModuleAnimGraphComponent() = default;
 
-	TWeakPtr<FAnimNextGraphInstance> AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextGraphInstance* InParentInstance = nullptr, FName InEntryPoint = NAME_None);
+	TWeakPtr<FAnimNextGraphInstance> AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides);
 
 	void ReleaseInstance(TWeakPtr<FAnimNextGraphInstance> InInstance);
 

@@ -6,7 +6,7 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Engine/World.h"
 #include "Module/ModuleTaskContext.h"
-#include "Module/ProxyVariablesContext.h"
+#include "Variables/AnimNextVariableReference.h"
 
 void UAnimNextComponent::OnRegister()
 {
@@ -20,7 +20,6 @@ void UAnimNextComponent::OnRegister()
 	{
 		check(!ModuleHandle.IsValid());
 
-		CreatePublicVariablesProxy();
 		Subsystem->Register(this);
 #if UE_ENABLE_DEBUG_DRAWING
 		Subsystem->ShowDebugDrawing(this, bShowDebugDrawing);
@@ -36,7 +35,6 @@ void UAnimNextComponent::OnUnregister()
 	{
 		Subsystem->Unregister(this);
 		Subsystem = nullptr;
-		DestroyPublicVariablesProxy();
 	}
 }
 
@@ -61,48 +59,12 @@ void UAnimNextComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	SetEnabled(false);
 }
 
-#if WITH_EDITOR
-void UAnimNextComponent::OnModuleCompiled()
-{
-	CreatePublicVariablesProxy();
-}
-#endif
-
-void UAnimNextComponent::CreatePublicVariablesProxy()
-{
-	PublicVariablesProxyMap.Reset();
-	PublicVariablesProxy.Reset();
-	if(Module && Module->GetPublicVariableDefaults().GetPropertyBagStruct())
-	{
-		PublicVariablesProxy.Data = Module->GetPublicVariableDefaults();
-		TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-		PublicVariablesProxyMap.Reserve(ProxyDescs.Num());
-		for(int32 DescIndex = 0; DescIndex < ProxyDescs.Num(); ++DescIndex)
-		{
-			PublicVariablesProxyMap.Add(ProxyDescs[DescIndex].Name, DescIndex);
-		}
-		PublicVariablesProxy.DirtyFlags.SetNum(ProxyDescs.Num(), false);
-	}
-}
-
-void UAnimNextComponent::DestroyPublicVariablesProxy()
-{
-	PublicVariablesProxyMap.Empty();
-	PublicVariablesProxy.Empty();
-}
-
-void UAnimNextComponent::FlipPublicVariablesProxy(const UE::AnimNext::FProxyVariablesContext& InContext)
-{
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-	Swap(InContext.GetPublicVariablesProxy(), PublicVariablesProxy);
-}
-
-void UAnimNextComponent::SetVariable(FName Name, int32 Value)
+void UAnimNextComponent::BlueprintSetVariable(FName Name, int32 Value)
 {
 	checkNoEntry();
 }
 
-DEFINE_FUNCTION(UAnimNextComponent::execSetVariable)
+DEFINE_FUNCTION(UAnimNextComponent::execBlueprintSetVariable)
 {
 	using namespace UE::AnimNext;
 
@@ -140,737 +102,175 @@ DEFINE_FUNCTION(UAnimNextComponent::execSetVariable)
 		return;
 	}
 
-	int32* IndexPtr = P_THIS->PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		FBlueprintExceptionInfo ExceptionInfo(
-			EBlueprintExceptionType::NonFatalError,
-			FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_SetVariableNotFoundWarning", "Unknown variable name '{0}' supplied to Set Variable"), FText::FromName(Name))
-		);
-
-		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
-		return;
-	}
-
-	bool bIsTypeMatching = false;
+	EPropertyBagResult Result = EPropertyBagResult::Success;
 
 	P_NATIVE_BEGIN;
 
 	{
-		FRWScopeLock Lock(P_THIS->PublicVariablesLock, SLT_Write);
-
-		TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = P_THIS->PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-		const FProperty* CachedProperty = ProxyDescs[*IndexPtr].CachedProperty;
-
-		bIsTypeMatching = CachedProperty->GetClass() == ValueProp->GetClass();
-
-		if (!bIsTypeMatching)
-		{
-			if (const FByteProperty* SourceByteProperty = CastField<FByteProperty>(ValueProp))
-			{
-				if (const FEnumProperty* TargetEnumProperty = CastField<FEnumProperty>(CachedProperty))
-				{
-					bIsTypeMatching = TargetEnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>() || SourceByteProperty->Enum == TargetEnumProperty->GetEnum();
-				}
-			}
-		}
-
-		if (bIsTypeMatching)
-		{
-			const void* ValuePtr = ValueProp->ContainerPtrToValuePtr<void>(ContainerPtr);
-			CachedProperty->SetValue_InContainer(P_THIS->PublicVariablesProxy.Data.GetMutableValue().GetMemory(), ValuePtr);
-			P_THIS->PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-			P_THIS->PublicVariablesProxy.bIsDirty = true;
-		}
+		FAnimNextParamType Type = FAnimNextParamType::FromProperty(ValueProp);
+		const uint8* ValuePtr = ValueProp->ContainerPtrToValuePtr<uint8>(ContainerPtr);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Result = P_THIS->SetVariableInternal(FAnimNextVariableReference(Name), Type, TConstArrayView<uint8>(ValuePtr, ValueProp->GetElementSize()));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	P_NATIVE_END;
 
-	if (!bIsTypeMatching)
+	switch (Result)
 	{
+	case EPropertyBagResult::Success:
+		break;
+	case EPropertyBagResult::TypeMismatch:
+		{
+			FBlueprintExceptionInfo ExceptionInfo(
+				EBlueprintExceptionType::NonFatalError,
+				FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_SetVariableTypeMismatch", "Incompatible type supplied for variable '{0}'"), FText::FromName(Name))
+			);
+
+			FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+			break;
+		}
+	case EPropertyBagResult::PropertyNotFound:
+		{
+			FBlueprintExceptionInfo ExceptionInfo(
+				EBlueprintExceptionType::NonFatalError,
+				FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_SetVariableNotFoundWarning", "Unknown variable name '{0}' supplied to Set Variable"), FText::FromName(Name))
+			);
+
+			FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+			break;
+		}
+	case EPropertyBagResult::OutOfBounds:
+	case EPropertyBagResult::DuplicatedValue:
+		{
+			FBlueprintExceptionInfo ExceptionInfo(
+				EBlueprintExceptionType::NonFatalError,
+				FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_SetVariableUnknownWarning", "Unexpected internal error when calling Set Variable for '{0}'"), FText::FromName(Name))
+			);
+
+			FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+			break;
+		}
+	}
+}
+
+void UAnimNextComponent::BlueprintSetVariableReference(const FAnimNextVariableReference& Variable, const int32& Value)
+{
+	checkNoEntry();
+}
+
+DEFINE_FUNCTION(UAnimNextComponent::execBlueprintSetVariableReference)
+{
+	using namespace UE::AnimNext;
+
+	P_GET_STRUCT_REF(FAnimNextVariableReference, Variable);
+
+	const FProperty* VariableProperty = Variable.ResolveProperty();
+	if (VariableProperty == nullptr)
+	{
+		P_FINISH;
+
 		FBlueprintExceptionInfo ExceptionInfo(
-			EBlueprintExceptionType::NonFatalError,
-			FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_SetVariableTypeMismatch", "Incompatible type supplied for variable '{0}'"), FText::FromName(Name))
+			EBlueprintExceptionType::AbortExecution,
+			FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_SetVariablePropertyError", "Failed to resolve the property {0} of variable reference"), FText::FromName(Variable.GetName()))
 		);
 
 		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
 		return;
 	}
+
+	if (Variable.GetName() == NAME_None || Variable.GetObject() == nullptr)
+	{
+		P_FINISH;
+
+		FBlueprintExceptionInfo ExceptionInfo(
+			EBlueprintExceptionType::NonFatalError,
+			NSLOCTEXT("UAFComponent", "UAFComponent_SetVariableInvalidWarning", "Invalid variable supplied to Set Variable")
+		);
+
+		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+		return;
+	}
+
+	// Read wildcard Value input.
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentPropertyContainer = nullptr;
+
+	EPropertyBagResult Result = EPropertyBagResult::Success;
+	{
+		uint8* TempStorage = (uint8*)FMemory_Alloca_Aligned(VariableProperty->GetElementSize(), VariableProperty->GetMinAlignment());
+		VariableProperty->InitializeValue(TempStorage);
+
+		Stack.StepCompiledIn(TempStorage, VariableProperty->GetClass());
+
+		P_FINISH;
+		
+		P_NATIVE_BEGIN;
+
+		{
+			FAnimNextParamType Type = FAnimNextParamType::FromProperty(VariableProperty);
+			Result = P_THIS->SetVariableInternal(Variable, Type, TConstArrayView<uint8>(TempStorage, VariableProperty->GetElementSize()));
+		}
+
+		P_NATIVE_END;
+
+		VariableProperty->DestroyValue(TempStorage);
+	}
+
+	switch (Result)
+	{
+	case EPropertyBagResult::Success:
+		break;
+	case EPropertyBagResult::TypeMismatch:
+		{
+			FBlueprintExceptionInfo ExceptionInfo(
+				EBlueprintExceptionType::NonFatalError,
+				FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_SetVariableTypeMismatch", "Incompatible type supplied for variable '{0}'"), FText::FromName(Variable.GetName()))
+			);
+
+			FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+			break;
+		}
+	case EPropertyBagResult::PropertyNotFound:
+		{
+			FBlueprintExceptionInfo ExceptionInfo(
+				EBlueprintExceptionType::NonFatalError,
+				FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_SetVariableNotFoundWarning", "Unknown variable name '{0}' supplied to Set Variable"), FText::FromName(Variable.GetName()))
+			);
+
+			FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+			break;
+		}
+	case EPropertyBagResult::OutOfBounds:
+	case EPropertyBagResult::DuplicatedValue:
+		{
+			FBlueprintExceptionInfo ExceptionInfo(
+				EBlueprintExceptionType::NonFatalError,
+				FText::Format(NSLOCTEXT("UAFComponent", "UAFComponent_SetVariableUnknownWarning", "Unexpected internal error when calling Set Variable for '{0}'"), FText::FromName(Variable.GetName()))
+			);
+
+			FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+			break;
+		}
+	}
 }
 
-TOptional<bool> UAnimNextComponent::GetVariableBool(const FName Name) const
+EPropertyBagResult UAnimNextComponent::SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
+	if (Subsystem)
 	{
-		return TOptional<bool>();
+		return Subsystem->SetVariable(this, InVariable, InType, InNewValue);
 	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<bool, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueBool(PropertyDesc);
-	return Result.HasValue() ? TOptional<bool>(Result.GetValue()) : TOptional<bool>();
+	return EPropertyBagResult::PropertyNotFound;
 }
 
-TOptional<uint8> UAnimNextComponent::GetVariableByte(const FName Name) const
+EPropertyBagResult UAnimNextComponent::WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
+	if (Subsystem)
 	{
-		return TOptional<uint8>();
+		return Subsystem->WriteVariable(this, InVariable, InType, InFunction);
 	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<uint8, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueByte(PropertyDesc);
-	return Result.HasValue() ? TOptional<uint8>(Result.GetValue()) : TOptional<uint8>();
-}
-
-TOptional<int32> UAnimNextComponent::GetVariableInt32(const FName Name) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<int32>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<int32, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueInt32(PropertyDesc);
-	return Result.HasValue() ? TOptional<int32>(Result.GetValue()) : TOptional<int32>();
-}
-
-TOptional<uint32> UAnimNextComponent::GetVariableUInt32(const FName Name) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<uint32>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<uint32, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueUInt32(PropertyDesc);
-	return Result.HasValue() ? TOptional<uint32>(Result.GetValue()) : TOptional<uint32>();
-}
-
-TOptional<int64> UAnimNextComponent::GetVariableInt64(const FName Name) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<int64>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<int64, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueInt64(PropertyDesc);
-	return Result.HasValue() ? TOptional<int64>(Result.GetValue()) : TOptional<int64>();
-}
-
-TOptional<uint64> UAnimNextComponent::GetVariableUInt64(const FName Name) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<uint64>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<uint64, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueUInt64(PropertyDesc);
-	return Result.HasValue() ? TOptional<uint64>(Result.GetValue()) : TOptional<uint64>();
-}
-
-TOptional<float> UAnimNextComponent::GetVariableFloat(const FName Name) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<float>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<float, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueFloat(PropertyDesc);
-	return Result.HasValue() ? TOptional<float>(Result.GetValue()) : TOptional<float>();
-}
-
-TOptional<double> UAnimNextComponent::GetVariableDouble(const FName Name) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<double>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<double, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueDouble(PropertyDesc);
-	return Result.HasValue() ? TOptional<double>(Result.GetValue()) : TOptional<double>();
-}
-
-TOptional<FName> UAnimNextComponent::GetVariableName(const FName Name) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<FName>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<FName, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueName(PropertyDesc);
-	return Result.HasValue() ? TOptional<FName>(Result.GetValue()) : TOptional<FName>();
-}
-
-TOptional<FString> UAnimNextComponent::GetVariableString(const FName Name) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<FString>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<FString, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueString(PropertyDesc);
-	return Result.HasValue() ? TOptional<FString>(Result.GetValue()) : TOptional<FString>();
-}
-
-TOptional<uint8> UAnimNextComponent::GetVariableEnum(const FName Name, const UEnum* RequestedEnum) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<uint8>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<uint8, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueEnum(PropertyDesc, RequestedEnum);
-	return Result.HasValue() ? TOptional<uint8>(Result.GetValue()) : TOptional<uint8>();
-}
-
-TOptional<FConstStructView> UAnimNextComponent::GetVariableStruct(const FName Name, const UScriptStruct* RequestedStruct) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<FConstStructView>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<FStructView, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueStruct(PropertyDesc, RequestedStruct);
-	return Result.HasValue() ? TOptional<FConstStructView>(Result.GetValue()) : TOptional<FConstStructView>();
-}
-
-TOptional<const UObject*> UAnimNextComponent::GetVariableObject(const FName Name, const UClass* RequestedClass) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<const UObject*>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<UObject*, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueObject(PropertyDesc, RequestedClass);
-	return Result.HasValue() ? TOptional<const UObject*>(Result.GetValue()) : TOptional<const UObject*>();
-}
-
-TOptional<const UClass*> UAnimNextComponent::GetVariableClass(const FName Name) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<const UClass*>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<UClass*, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueClass(PropertyDesc);
-	return Result.HasValue() ? TOptional<const UClass*>(Result.GetValue()) : TOptional<const UClass*>();
-}
-
-TOptional<FSoftObjectPath> UAnimNextComponent::GetVariableSoftPath(const FName Name) const
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return TOptional<FSoftObjectPath>();
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_ReadOnly);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<FSoftObjectPath, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueSoftPath(PropertyDesc);
-	return Result.HasValue() ? TOptional<FSoftObjectPath>(Result.GetValue()) : TOptional<FSoftObjectPath>();
-}
-
-bool UAnimNextComponent::SetVariableBool(const FName Name, const bool bInValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueBool(PropertyDesc, bInValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableByte(const FName Name, const uint8 InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueByte(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableInt32(const FName Name, const int32 InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueInt32(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableUInt32(const FName Name, const uint32 InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueUInt32(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableInt64(const FName Name, const int64 InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueInt64(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableUInt64(const FName Name, const uint64 InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueUInt64(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableFloat(const FName Name, const float InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueFloat(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableDouble(const FName Name, const double InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueDouble(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableName(const FName Name, const FName InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueName(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableString(const FName Name, const FString& InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueString(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableEnum(const FName Name, const uint8 InValue, const UEnum* Enum)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueEnum(PropertyDesc, InValue, Enum);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableStruct(const FName Name, FConstStructView InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueStruct(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableStructRef(const FName Name, TFunctionRef<void(FStructView)> InStructRefSetter, const UScriptStruct* RequestedStruct)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<FStructView, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueStruct(PropertyDesc, RequestedStruct);
-	if (Result.HasValue())
-	{
-		InStructRefSetter(Result.GetValue());
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-		return true;
-	}
-
-	return false;
-}
-
-bool UAnimNextComponent::SetVariableObject(const FName Name, UObject* InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueObject(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableObjectRef(const FName Name, TFunctionRef<void(UObject*)> InObjectRefSetter, const UClass* RequestedClass)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<UObject*, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetValueObject(PropertyDesc, RequestedClass);
-	if (Result.HasValue())
-	{
-		InObjectRefSetter(Result.GetValue());
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-		return true;
-	}
-
-	return false;
-}
-
-bool UAnimNextComponent::SetVariableClass(const FName Name, UClass* InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueClass(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableSoftPath(const FName Name, const FSoftObjectPath& InValue)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	EPropertyBagResult Result = PublicVariablesProxy.Data.SetValueSoftPath(PropertyDesc, InValue);
-	if (Result == EPropertyBagResult::Success)
-	{
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-	}
-
-	return Result == EPropertyBagResult::Success;
-}
-
-bool UAnimNextComponent::SetVariableArrayRef(const FName Name, TFunctionRef<void(FPropertyBagArrayRef&)> InArrayRefSetter)
-{
-	const int32* IndexPtr = PublicVariablesProxyMap.Find(Name);
-	if (IndexPtr == nullptr)
-	{
-		return false;
-	}
-
-	FRWScopeLock Lock(PublicVariablesLock, SLT_Write);
-
-	TConstArrayView<FPropertyBagPropertyDesc> ProxyDescs = PublicVariablesProxy.Data.GetPropertyBagStruct()->GetPropertyDescs();
-	const FPropertyBagPropertyDesc& PropertyDesc = ProxyDescs[*IndexPtr];
-
-	TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> Result = PublicVariablesProxy.Data.GetMutableArrayRef(PropertyDesc);
-	if (Result.HasValue())
-	{
-		InArrayRefSetter(Result.GetValue());
-		PublicVariablesProxy.DirtyFlags[*IndexPtr] = true;
-		PublicVariablesProxy.bIsDirty = true;
-		return true;
-	}
-
-	return false;
+	return EPropertyBagResult::PropertyNotFound;
 }
 
 bool UAnimNextComponent::IsEnabled() const

@@ -5,13 +5,13 @@
 #include "CoreMinimal.h"
 #include "AnimNextModule.h"
 #include "Module/ModuleHandle.h"
-#include "Component/AnimNextPublicVariablesProxy.h"
-#include "DataInterface/AnimNextDataInterfaceInstance.h"
+#include "Variables/UAFInstanceVariableDataProxy.h"
+#include "UAFAssetInstance.h"
 #include "Module/ModuleTickFunction.h"
 #include "TraitCore/TraitEvent.h"
 #include "TraitCore/TraitEventList.h"
 #include "Module/ModuleHandle.h"
-#include "Module/AnimNextModuleInstanceComponent.h"
+#include "Module/UAFModuleInstanceComponent.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/TaskRunLocation.h"
@@ -25,15 +25,11 @@ struct FRigUnit_AnimNextInitializeEvent;
 struct FRigUnit_CopyModuleProxyVariables;
 struct FAnimNextNotifyDispatcherComponent;
 struct FAnimNextGraphInstance;
-class IAnimNextVariableProxyHost;
 
 namespace UE::AnimNext
 {
-	struct FProxyVariablesContext;
 	struct FModuleEventTickFunction;
 	struct FModuleEndTickFunction;
-	struct FModuleInjectionDataInterfaceAdapter;
-	struct FModuleWriteGuard;
 }
 
 namespace UE::AnimNext::Debug
@@ -43,12 +39,17 @@ namespace UE::AnimNext::Debug
 
 namespace UE::AnimNext
 {
-	using ModuleInstanceComponentMapType = TMap<FName, TInstancedStruct<FAnimNextModuleInstanceComponent>>;
+	using ModuleInstanceComponentMapType = TMap<FName, TInstancedStruct<FUAFModuleInstanceComponent>>;
+}
+
+namespace UE::AnimNext::Tests
+{
+	class FVariables_Shared;
 }
 
 // Root memory owner of a parameterized schedule 
 USTRUCT()
-struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
+struct FAnimNextModuleInstance : public FUAFAssetInstance
 {
 	GENERATED_BODY()
 
@@ -57,7 +58,6 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 		UAnimNextModule* InModule,
 		UObject* InObject,
 		UE::AnimNext::TPool<FAnimNextModuleInstance>* InPool,
-		IAnimNextVariableProxyHost* InProxyHost,
 		EAnimNextModuleInitMethod InInitMethod);
 	ANIMNEXT_API ~FAnimNextModuleInstance();
 
@@ -80,22 +80,6 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 
 	// Get the module that this instance represents
 	ANIMNEXT_API const UAnimNextModule* GetModule() const;
-
-	// Returns a typed module instance component, creating it lazily the first time it is queried
-	template<class ComponentType>
-	ComponentType& GetComponent();
-
-	// Returns a typed module instance component pointer if found or nullptr otherwise
-	template<class ComponentType>
-	ComponentType* TryGetComponent();
-
-	// Returns a typed module instance component pointer if found or nullptr otherwise
-	template<class ComponentType>
-	const ComponentType* TryGetComponent() const;
-
-	// Returns a pointer to the specified component, or nullptr if not found
-	ANIMNEXT_API const FAnimNextModuleInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
-	ANIMNEXT_API FAnimNextModuleInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Get the debug draw interface
@@ -141,10 +125,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 
 private:
 	// Setup the entry
-	void Initialize();
-
-	// Tear-down the entry
-	void Uninitialize();
+	ANIMNEXT_API void Initialize();
 
 	// Clear data that binds the schedule to a runtime (e.g. tick functions) and any instance data
 	void ResetBindingsAndInstanceData();
@@ -172,17 +153,11 @@ private:
 	// Called in the module end tick function before any events are dispatched.
 	void RaiseTraitEvents(const UE::AnimNext::FTraitEventList& EventList);
 
-	// Add a prerequisite instance
-	void AddPrerequisite(FAnimNextModuleInstance& InPrerequisiteInstance);
+	// Set the value of the specified variable via the proxy double-buffer. Called from any thread.
+	EPropertyBagResult SetProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData);
 
-	// Remove a prerequisite instance
-	void RemovePrerequisite(FAnimNextModuleInstance& InPrerequisiteInstance);
-
-	// @return true if the instance is a prerequisite instance
-	ANIMNEXT_API bool IsPrerequisite(const FAnimNextModuleInstance& InPrerequisiteInstance) const;
-
-	// Call the supplied function for each prerequisite module
-	ANIMNEXT_API void ForEachPrerequisite(TFunctionRef<void(FAnimNextModuleInstance& InPrerequisiteInstance)>) const;
+	// Accesses value of the specified variable via the proxy double-buffer. Called from any thread.
+	EPropertyBagResult WriteProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
 private:
 	friend UE::AnimNext::FModuleEventTickFunction;
@@ -191,12 +166,10 @@ private:
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;
 	friend UAnimNextWorldSubsystem;
 	friend FRigUnit_AnimNextInitializeEvent;
-	friend UE::AnimNext::FProxyVariablesContext;
 	friend FRigUnit_CopyModuleProxyVariables;
-	friend UE::AnimNext::FModuleInjectionDataInterfaceAdapter;
-	friend UE::AnimNext::FModuleWriteGuard;
 	friend FAnimNextNotifyDispatcherComponent;
 	friend FAnimNextGraphInstance;
+	friend UE::AnimNext::Tests::FVariables_Shared;
 
 	// Object this entry is bound to
 	UPROPERTY(Transient)
@@ -205,28 +178,11 @@ private:
 	// The pool that this module instance exists in
 	UE::AnimNext::TPool<FAnimNextModuleInstance>* Pool = nullptr;
 
-	// Seperate proxy host ptr - TODO: this only exists because of UHT not parsing Verse native classes right now.
-	// SHould be removed and replaced with a cast of the Cast<IAnimNextVariableProxyHost>(Object) when VNI gets replaced.
-	IAnimNextVariableProxyHost* ProxyHost = nullptr;
-
 	// Copy of the handle that represents this entry to client systems
 	UE::AnimNext::FModuleHandle Handle;
 
 	// Pre-allocated graph of tick functions
 	TArray<UE::AnimNext::FModuleEventTickFunction> TickFunctions;
-
-	// Reference-counted prerequisites. Prerequisites can be requested/unrequested multiple times, so are only truly removed when references are zero
-	struct FPrerequisiteReference
-	{
-		UE::AnimNext::FModuleHandle Handle;
-		int32 ReferenceCount = 0;
-	};
-
-	// All pre-requisite references, only modified from the game thread
-	TArray<FPrerequisiteReference> PrerequisiteRefs;
-
-	// All subsequent references, only modified from the game thread
-	TArray<UE::AnimNext::FModuleHandle> SubsequentRefs;
 
 	// Input event list to be processed on the next update
 	UE::AnimNext::FTraitEventList InputEventList;
@@ -234,26 +190,24 @@ private:
 	// Output event list to be processed at the end of the schedule tick
 	UE::AnimNext::FTraitEventList OutputEventList;
 
-	// Access detector to ensure module prerequisite and general execution access is safe
-	// This protects all calls & tick functions and prevents prerequisites from running unrelated tick functions concurrently
-	UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(AccessDetector);
-
 	// Lock to ensure event list actions are thread safe
 	FRWLock EventListLock;
 
-	// Proxy public variables
+	// Lock to ensure proxy access is thread safe
+	FRWLock ProxyLock;
+
+	// Proxy public variables, double-buffered
 	UPROPERTY(Transient)
-	FAnimNextPublicVariablesProxy PublicVariablesProxy;
+	FUAFInstanceVariableDataProxy ProxyVariables[2];
+
+	// Index into current buffer to write the proxy variables
+	int32 ProxyWriteIndex = 0;
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Debug draw support
 	// TODO: Move this to a 'module component' once that code is checked in
 	TUniquePtr<UE::AnimNext::Debug::FDebugDraw> DebugDraw;
 #endif
-
-	// Components of this module
-	UPROPERTY()
-	TMap<FName, TInstancedStruct<FAnimNextModuleInstanceComponent>> ComponentMap;
 
 	enum class EInitState : uint8
 	{
@@ -305,9 +259,6 @@ private:
 #endif
 
 private:
-	// Adds the specified component and returns a reference to it
-	ANIMNEXT_API FAnimNextModuleInstanceComponent& AddComponentInternal(int32 ComponentNameHash, FName ComponentName, TInstancedStruct<FAnimNextModuleInstanceComponent>&& Component);
-
 #if ANIMNEXT_TRACE_ENABLED
 	bool bTracedThisFrame = false;
 #endif
@@ -321,40 +272,6 @@ struct TStructOpsTypeTraits<FAnimNextModuleInstance> : public TStructOpsTypeTrai
 		WithCopy = false
 	};
 };
-
-template<typename ComponentType>
-ComponentType& FAnimNextModuleInstance::GetComponent()
-{
-	const FName ComponentName = ComponentType::StaticStruct()->GetFName();
-	const int32 ComponentNameHash = GetTypeHash(ComponentName);
-
-	if (ComponentType* Component = static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName)))
-	{
-		return *Component;
-	}
-
-	TInstancedStruct<ComponentType> ComponentStruct = TInstancedStruct<ComponentType>::Make();
-	ComponentStruct.template GetMutable<ComponentType>().Initialize(*this);
-	return static_cast<ComponentType&>(AddComponentInternal(ComponentNameHash, ComponentName, MoveTemp(ComponentStruct)));
-}
-
-template<class ComponentType>
-ComponentType* FAnimNextModuleInstance::TryGetComponent()
-{
-	const FName ComponentName = ComponentType::StaticStruct()->GetFName();
-	const int32 ComponentNameHash = GetTypeHash(ComponentName);
-
-	return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
-}
-
-template<class ComponentType>
-const ComponentType* FAnimNextModuleInstance::TryGetComponent() const
-{
-	const FName ComponentName = ComponentType::StaticStruct()->GetFName();
-	const int32 ComponentNameHash = GetTypeHash(ComponentName);
-
-	return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
-}
 
 #if ANIMNEXT_TRACE_ENABLED
 #define TRACE_ANIMNEXT_MODULE(ModuleInstance) ModuleInstance.Trace();

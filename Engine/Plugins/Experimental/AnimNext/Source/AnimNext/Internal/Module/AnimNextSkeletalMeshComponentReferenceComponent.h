@@ -16,10 +16,6 @@ struct FAnimNextSkeletalMeshComponentReferenceComponent : public FAnimNextActorC
 
 	UE_API FAnimNextSkeletalMeshComponentReferenceComponent();
 	UE_API USkeletalMeshComponent* GetComponent() const;
-
-private:
-	// FAnimNextModuleInstanceComponent interface
-	UE_API virtual void OnInitialize() override;
 };
 
 #undef UE_API

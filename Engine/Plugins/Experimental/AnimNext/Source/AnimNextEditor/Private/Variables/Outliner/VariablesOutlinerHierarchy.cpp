@@ -10,11 +10,11 @@
 #include "VariablesOutlinerMode.h"
 #include "WorkspaceAssetRegistryInfo.h"
 #include "VariablesOutlinerEntryItem.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Variables/SVariablesView.h"
-#include "DataInterface/AnimNextDataInterface.h"
+#include "Variables/AnimNextSharedVariables.h"
 
 namespace UE::AnimNext::Editor
 {
@@ -55,35 +55,57 @@ void FVariablesOutlinerHierarchy::CreateItems(TArray<FSceneOutlinerTreeItemPtr>&
 			return true;
 		});
 
-		EditorData->ForEachEntryOfType<UAnimNextDataInterfaceEntry>([this, &OutItems](UAnimNextDataInterfaceEntry* InInterfaceEntry)
+		EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([this, &OutItems](UAnimNextSharedVariablesEntry* InInterfaceEntry)
 		{
-			if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerDataInterfaceItem>(CastChecked<UAnimNextDataInterfaceEntry>(InInterfaceEntry)))
+			if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerDataInterfaceItem>(CastChecked<UAnimNextSharedVariablesEntry>(InInterfaceEntry)))
 			{
 				OutItems.Add(Item);
 			}
 
-			auto AddDataInterface = [this, &OutItems](UAnimNextDataInterfaceEntry* InDataInterfaceEntry, UAnimNextDataInterfaceEntry* InRootDataInterfaceEntry, auto& InAddDataInterface) -> void
+			auto AddDataInterface = [this, &OutItems](UAnimNextSharedVariablesEntry* InDataInterfaceEntry, UAnimNextSharedVariablesEntry* InRootDataInterfaceEntry, auto& InAddDataInterface) -> void
 			{
-				UAnimNextRigVMAssetEditorData* InterfaceEditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InDataInterfaceEntry->DataInterface.Get());
-				InterfaceEditorData->ForEachEntryOfType<UAnimNextVariableEntry>([this, &OutItems, InRootDataInterfaceEntry](UAnimNextVariableEntry* InVariable)
+				switch (InDataInterfaceEntry->GetType())
 				{
-					if(InVariable->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+				case EAnimNextSharedVariablesType::Asset:
 					{
-						if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerEntryItem>(CastChecked<UAnimNextVariableEntry>(InVariable)))
+						UAnimNextRigVMAssetEditorData* InterfaceEditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InDataInterfaceEntry->GetAsset());
+						InterfaceEditorData->ForEachEntryOfType<UAnimNextVariableEntry>([this, &OutItems, InRootDataInterfaceEntry](UAnimNextVariableEntry* InVariable)
 						{
-							FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
-							EntryItem->WeakDataInterfaceEntry = InRootDataInterfaceEntry;
-							OutItems.Add(Item);
-						}
-					}
-					return true;
-				});
+							if(InVariable->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+							{
+								if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerEntryItem>(CastChecked<UAnimNextVariableEntry>(InVariable)))
+								{
+									FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
+									EntryItem->WeakDataInterfaceEntry = InRootDataInterfaceEntry;
+									OutItems.Add(Item);
+								}
+							}
+							return true;
+						});
 
-				InterfaceEditorData->ForEachEntryOfType<UAnimNextDataInterfaceEntry>([this, &OutItems, &InAddDataInterface, InRootDataInterfaceEntry](UAnimNextDataInterfaceEntry* InSubInterfaceEntry)
-				{
-					InAddDataInterface(InSubInterfaceEntry, InRootDataInterfaceEntry, InAddDataInterface);
-					return true;
-				});
+						InterfaceEditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([this, &OutItems, &InAddDataInterface, InRootDataInterfaceEntry](UAnimNextSharedVariablesEntry* InSubInterfaceEntry)
+						{
+							InAddDataInterface(InSubInterfaceEntry, InRootDataInterfaceEntry, InAddDataInterface);
+							return true;
+						});
+						break;
+					}
+				case EAnimNextSharedVariablesType::Struct:
+					{
+						const UScriptStruct* Struct = InDataInterfaceEntry->GetStruct();
+						for (TFieldIterator<FProperty> It(Struct); It; ++It)
+						{
+							const FProperty* Property = *It;
+							if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerEntryItem>(Property))
+							{
+								FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
+								EntryItem->WeakDataInterfaceEntry = InRootDataInterfaceEntry;
+								OutItems.Add(Item);
+							}
+						}
+						break;
+					}
+				}
 			};
 
 			AddDataInterface(InInterfaceEntry, InInterfaceEntry, AddDataInterface);
@@ -97,11 +119,11 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 {
 	if (const FVariablesOutlinerEntryItem* EntryItem = Item.CastTo<FVariablesOutlinerEntryItem>())
 	{
-		UAnimNextDataInterfaceEntry* DataInterfaceEntry = EntryItem->WeakDataInterfaceEntry.Get();
-		if(DataInterfaceEntry != nullptr)
+		UAnimNextSharedVariablesEntry* SharedVariablesEntry = EntryItem->WeakDataInterfaceEntry.Get();
+		if(SharedVariablesEntry != nullptr)
 		{
 			// Add as part of an imported data interface, so use that as parent
-			TSoftObjectPtr<UAnimNextRigVMAssetEntry> SoftObjectPtr(DataInterfaceEntry); 
+			TSoftObjectPtr<UAnimNextRigVMAssetEntry> SoftObjectPtr(SharedVariablesEntry); 
 			uint32 Hash = GetTypeHash(SoftObjectPtr);
 
 			if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(Hash))

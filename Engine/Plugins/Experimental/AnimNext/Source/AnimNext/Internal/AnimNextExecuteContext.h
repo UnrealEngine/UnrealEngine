@@ -7,7 +7,7 @@
 #include "Module/AnimNextModuleContextData.h"
 #include "AnimNextExecuteContext.generated.h"
 
-struct FAnimNextDataInterfaceInstance;
+struct FUAFAssetInstance;
 
 namespace UE::AnimNext
 {

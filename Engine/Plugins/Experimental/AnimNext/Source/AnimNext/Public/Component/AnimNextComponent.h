@@ -2,12 +2,10 @@
 
 #pragma once
 
-#include "AnimNextPublicVariablesProxy.h"
 #include "Components/ActorComponent.h"
 #include "Module/ModuleHandle.h"
 #include "Param/ParamType.h"
 #include "TraitCore/TraitEvent.h"
-#include "Variables/IAnimNextVariableProxyHost.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/TaskRunLocation.h"
@@ -17,11 +15,7 @@
 struct FAnimNextComponentInstanceData;
 class UAnimNextComponentWorldSubsystem;
 class UAnimNextModule;
-
-namespace UE::AnimNext
-{
-	struct FProxyVariablesContext;
-}
+struct AnimNextVariableReference;
 
 namespace UE::AnimNext::UncookedOnly
 {
@@ -29,7 +23,7 @@ namespace UE::AnimNext::UncookedOnly
 }
 
 UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
-class UAnimNextComponent : public UActorComponent, public IAnimNextVariableProxyHost
+class UAnimNextComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
@@ -39,148 +33,43 @@ class UAnimNextComponent : public UActorComponent, public IAnimNextVariableProxy
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	// IAnimNextVariableProxyHost interface
-	virtual void FlipPublicVariablesProxy(const UE::AnimNext::FProxyVariablesContext& InContext) override;
-
-#if WITH_EDITOR
-	// Called back to refresh any cached data on module compilation
-	void OnModuleCompiled();
-#endif
-
-	// (Re-)create the public variable proxy
-	void CreatePublicVariablesProxy();
-
-	// Destroy the public variable proxy
-	void DestroyPublicVariablesProxy();
-
 public:
 	// Sets a module variable's value.
 	// @param    Name     The name of the variable to set
 	// @param    Value    The value to set the variable to
-	UFUNCTION(BlueprintCallable, Category = "UAF", CustomThunk, meta = (CustomStructureParam = Value, UnsafeDuringActorConstruction))
-	ANIMNEXT_API void SetVariable(UPARAM(meta = (CustomWidget = "VariableName")) FName Name, int32 Value);
+	UE_DEPRECATED(5.6, "This function is no longer used, please use SetVariableReference (for Blueprint) or SetVariable that takes a FAnimNextVariableReference")
+	UFUNCTION(BlueprintCallable, Category = "UAF", DisplayName = "Set Variable", CustomThunk, meta = (CustomStructureParam = Value, UnsafeDuringActorConstruction, DeprecatedFunction, DeprecationMessage = "This function has been deprecated, please use Set Variable that takes a variable reference instead"))
+	ANIMNEXT_API void BlueprintSetVariable(FName Name, int32 Value);
 
-	/**
-	 * Module variable value getters.
-	 * Numeric types (bool, (u)int32, (u)int64, float, double) support type conversion.
-	 * Struct & Object types will be const, if you need to modify them use SetVariable[Struct, Object]Ref
-	 * @param    Name     The name of the variable to get
-	 * @return            The variable value on success, None otherwise
-	 */
-	ANIMNEXT_API TOptional<bool> GetVariableBool(const FName Name) const;
-	ANIMNEXT_API TOptional<uint8> GetVariableByte(const FName Name) const;
-	ANIMNEXT_API TOptional<int32> GetVariableInt32(const FName Name) const;
-	ANIMNEXT_API TOptional<uint32> GetVariableUInt32(const FName Name) const;
-	ANIMNEXT_API TOptional<int64> GetVariableInt64(const FName Name) const;
-	ANIMNEXT_API TOptional<uint64> GetVariableUInt64(const FName Name) const; 
-	ANIMNEXT_API TOptional<float> GetVariableFloat(const FName Name) const;
-	ANIMNEXT_API TOptional<double> GetVariableDouble(const FName Name) const;
-	ANIMNEXT_API TOptional<FName> GetVariableName(const FName Name) const;
-	ANIMNEXT_API TOptional<FString> GetVariableString(const FName Name) const;
-	ANIMNEXT_API TOptional<uint8> GetVariableEnum(const FName Name, const UEnum* RequestedEnum) const;
-	ANIMNEXT_API TOptional<FConstStructView> GetVariableStruct(const FName Name, const UScriptStruct* RequestedStruct = nullptr) const;
-	ANIMNEXT_API TOptional<const UObject*> GetVariableObject(const FName Name, const UClass* RequestedClass = nullptr) const;
-	ANIMNEXT_API TOptional<const UClass*> GetVariableClass(const FName Name) const;
-	ANIMNEXT_API TOptional<FSoftObjectPath> GetVariableSoftPath(const FName Name) const;
+	// Sets a module variable's value.
+	// @param    Name     The variable to set
+	// @param    Value    The value to set the variable to
+	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Set Variable", CustomThunk, meta = (CustomStructureParam = Value, AutoCreateRefTerm = "Variable, Value", UnsafeDuringActorConstruction))
+	ANIMNEXT_API void BlueprintSetVariableReference(const FAnimNextVariableReference& Variable, const int32& Value);
 
-	/** @return enum value of specified type. */
-	template <typename T>
-	TOptional<T> GetVariableEnum(const FName Name) const
+	// Set a variable.
+	// @param    InVariable         The variable to set
+	// @param    InValue            The value to set the variable to
+	// @return true if the variable was set correctly
+	template<typename ValueType>
+	bool SetVariable(const FAnimNextVariableReference& InVariable, const ValueType& InValue)
 	{
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
-
-		TOptional<uint8> Result = GetVariableEnum(Name, StaticEnum<T>());
-		if (!Result.IsSet())
-		{
-			return TOptional<T>();
-		}
-		return TOptional<T>(static_cast<T>(Result.GetValue()));
+		return SetVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&InValue), sizeof(ValueType))) == EPropertyBagResult::Success;
 	}
 
-	/** @return struct reference of specified type. */
-	template <typename T>
-	TOptional<const T*> GetVariableStruct(const FName Name) const
+	// Accesses a variable for writing.
+	// General read access is not provided via this API due to the current double-buffering strategy used to communicate variable writes to worker threads.
+	// This is intended to allow for copy-free writing of larger data structures & arrays, rather than read access. 
+	// @param    InVariable         The variable to set
+	// @param    InFunction         The function used to modify the variable, called back immediately on the game thread if the variable exists.
+	// @return true if the variable was accessed successfully
+	template<typename ValueType>
+	bool WriteVariable(const FAnimNextVariableReference& InVariable, TFunctionRef<void(ValueType&)> InFunction)
 	{
-		TOptional<FConstStructView> Result = GetVariableStruct(Name, TBaseStructure<T>::Get());
-		if (!Result.IsSet())
+		return WriteVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), [&InFunction](TArrayView<uint8> InData)
 		{
-			return TOptional<const T*>();
-		}
-		if (const T* ValuePtr = Result.GetValue().GetPtr<const T>())
-		{
-			return TOptional<const T*>(ValuePtr);
-		}
-		return TOptional<const T*>();
-	}
-
-	/** @return object pointer value of specified type. */
-	template <typename T>
-	TOptional<const T*> GetVariableObject(const FName Name) const
-	{
-		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
-
-		TOptional<const UObject*> Result = GetVariableObject(Name, T::StaticClass());
-		if (!Result.IsSet())
-		{
-			return TOptional<const T*>();
-		}
-		if (Result.GetValue() == nullptr)
-		{
-			return TOptional<const T*>(nullptr);
-		}
-		if (const T* Object = Cast<const T>(Result.GetValue()))
-		{
-			return TOptional<const T*>(Object);
-		}
-		return TOptional<const T*>();
-	}
-
-	/**
-	 * Module variable value setters.
-	 * @param    Name     The name of the variable to set
-	 * @param    Value    The value to set the variable to
-	 * @return            True on success, false otherwise
-	 */
-	ANIMNEXT_API bool SetVariableBool(const FName Name, const bool bInValue);
-	ANIMNEXT_API bool SetVariableByte(const FName Name, const uint8 InValue);
-	ANIMNEXT_API bool SetVariableInt32(const FName Name, const int32 InValue);
-	ANIMNEXT_API bool SetVariableUInt32(const FName Name, const uint32 InValue);
-	ANIMNEXT_API bool SetVariableInt64(const FName Name, const int64 InValue);
-	ANIMNEXT_API bool SetVariableUInt64(const FName Name, const uint64 InValue);
-	ANIMNEXT_API bool SetVariableFloat(const FName Name, const float InValue);
-	ANIMNEXT_API bool SetVariableDouble(const FName Name, const double InValue);
-	ANIMNEXT_API bool SetVariableName(const FName Name, const FName InValue);
-	ANIMNEXT_API bool SetVariableString(const FName Name, const FString& InValue);
-	ANIMNEXT_API bool SetVariableEnum(const FName Name, const uint8 InValue, const UEnum* Enum);
-	ANIMNEXT_API bool SetVariableStruct(const FName Name, FConstStructView InValue);
-	ANIMNEXT_API bool SetVariableStructRef(const FName Name, TFunctionRef<void(FStructView)> InStructRefSetter, const UScriptStruct* RequestedStruct = nullptr);
-	ANIMNEXT_API bool SetVariableObject(const FName Name, UObject* InValue);
-	ANIMNEXT_API bool SetVariableObjectRef(const FName Name, TFunctionRef<void(UObject*)> InObjectRefSetter, const UClass* RequestedClass = nullptr);
-	ANIMNEXT_API bool SetVariableClass(const FName Name, UClass* InValue);
-	ANIMNEXT_API bool SetVariableSoftPath(const FName Name, const FSoftObjectPath& InValue);
-	ANIMNEXT_API bool SetVariableArrayRef(const FName Name, TFunctionRef<void(FPropertyBagArrayRef&)> InArrayRefSetter);
-
-	/** Sets enum variable with specified type. */
-	template <typename T>
-	bool SetVariableEnum(const FName Name, const T InValue)
-	{
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
-		return SetVariableEnum(Name, static_cast<uint8>(InValue), StaticEnum<T>());
-	}
-
-	/** Sets struct variable with specified type. */
-	template <typename T>
-	bool SetVariableStruct(const FName Name, const T& InValue)
-	{
-		return SetVariableStruct(Name, FConstStructView::Make(InValue));
-	}
-
-	/** Sets object pointer variable with specified type. */
-	template <typename T>
-	bool SetVariableObject(const FName Name, T* InValue)
-	{
-		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
-		return SetVariableObject(Name, (UObject*)InValue);
+			InFunction(*reinterpret_cast<ValueType*>(InData.GetData()));
+		}) == EPropertyBagResult::Success;
 	}
 
 	// Whether this component is currently updating
@@ -291,7 +180,14 @@ public:
 	ANIMNEXT_API FAnimNextModuleHandle BlueprintGetModuleHandle() const;
 
 private:
-	DECLARE_FUNCTION(execSetVariable);
+	DECLARE_FUNCTION(execBlueprintSetVariable);
+	DECLARE_FUNCTION(execBlueprintSetVariableReference);
+
+	// Sets the value of the specified variable
+	ANIMNEXT_API EPropertyBagResult SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
+
+	// Accesses value of the specified variable for writing
+	ANIMNEXT_API EPropertyBagResult WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
 private:
 	friend struct UE::AnimNext::UncookedOnly::FUtils;
@@ -306,16 +202,6 @@ private:
 
 	// Handle to the registered module
 	UE::AnimNext::FModuleHandle ModuleHandle;
-
-	// Lock for public variables proxy
-	mutable FRWLock PublicVariablesLock;
-
-	// Proxy public variables
-	UPROPERTY()
-	FAnimNextPublicVariablesProxy PublicVariablesProxy;
-
-	// Map from name->proxy variable index
-	TMap<FName, int32> PublicVariablesProxyMap;
 
 	// How to initialize the module
 	UPROPERTY(EditAnywhere, Category="Module")

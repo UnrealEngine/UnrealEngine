@@ -19,9 +19,5 @@ struct FAnimNextGraphEntryPoint
 	// This is a handle to the root trait for a graph
 	UPROPERTY()
 	FAnimNextEntryPointHandle RootTraitHandle;
-
-	// Default state for this entry point
-	UPROPERTY()
-	FAnimNextGraphState DefaultState;
 };
 

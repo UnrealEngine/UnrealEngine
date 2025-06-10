@@ -4,23 +4,24 @@
 
 #include "AnimNextExecuteContext.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "Module/AnimNextModuleInstanceComponent.h"
+#include "Module/UAFModuleInstanceComponent.h"
 
 #include "RigUnit_GetActorTransform.generated.h"
 
+struct FAnimNextModuleInstance;
+
 // Module component used to marshal actor transform data for RigVM units to use
 USTRUCT()
-struct FAnimNextActorTransformComponent : public FAnimNextModuleInstanceComponent
+struct FAnimNextActorTransformComponent : public FUAFModuleInstanceComponent
 {
 	GENERATED_BODY()
 
+	FAnimNextActorTransformComponent();
+	
 	// Get the transform of the actor we are bound to
 	const FTransform& GetActorTransform() const { return ActorTransform; }
 
 private:
-	// FAnimNextModuleInstanceComponent interface
-	virtual void OnInitialize() override;
-
 	// Cached actor transform
 	FTransform ActorTransform = FTransform::Identity;
 };

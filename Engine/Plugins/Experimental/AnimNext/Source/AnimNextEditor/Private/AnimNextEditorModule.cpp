@@ -51,7 +51,7 @@
 #include "Framework/Docking/LayoutExtender.h"
 #include "Common/AnimNextAssetItemDetails.h"
 #include "Common/AnimNextRigVMAssetEditorDataCustomization.h"
-#include "DataInterface/AnimNextDataInterface.h"
+#include "Variables/AnimNextSharedVariables.h"
 #include "Editor/RigVMEditorStyle.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Entries/AnimNextEventGraphEntry.h"
@@ -60,7 +60,6 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Variables/SVariablesView.h"
 #include "Variables/VariableOverrideCommands.h"
-#include "Variables/VariableProxyCustomization.h"
 #include "Workspace/AnimNextWorkspaceEditorMode.h"
 #include "Workspace/AnimNextWorkspaceSchema.h"
 #include "ExternalPackageHelper.h"
@@ -76,6 +75,7 @@
 #include "RewindDebugger/RewindDebuggerAnimNext.h"
 #include "RewindDebugger/AnimNextModuleTrack.h"
 #include "RewindDebugger/AnimNextTraceModule.h"
+#include "Variables/VariableReferencePropertyCustomization.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -125,6 +125,14 @@ void FAnimNextEditorModule::StartupModule()
 		"AnimNextVariableBinding",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FVariableBindingPropertyCustomization>(); }));
 
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"AnimNextVariableReference",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FVariableReferencePropertyCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"AnimNextSoftVariableReference",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FSoftVariableReferencePropertyCustomization>(); }));
+	
 	ModuleEventPropertyTypeIdentifier = MakeShared<FModuleEventPropertyTypeIdentifier>();
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"NameProperty",
@@ -133,9 +141,6 @@ void FAnimNextEditorModule::StartupModule()
 
 	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntry", 
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableCustomization>(); }));
-
-	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntryProxy", 
-		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableProxyCustomization>(); }));
 
 	PropertyModule.RegisterCustomClassLayout("AnimNextRigVMAssetEditorData",
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextRigVMAssetEditorDataCustomization>(); }));
@@ -360,7 +365,7 @@ void FAnimNextEditorModule::StartupModule()
 	SupportedAssetClasses.Append(
 		{
 			UAnimNextModule::StaticClass()->GetClassPathName(),
-			UAnimNextDataInterface::StaticClass()->GetClassPathName()
+			UAnimNextSharedVariables::StaticClass()->GetClassPathName()
 		});
 
 	FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
@@ -382,9 +387,10 @@ void FAnimNextEditorModule::ShutdownModule()
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextParamType");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableReference");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextSoftVariableReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("NameProperty", ModuleEventPropertyTypeIdentifier);
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
-		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntryProxy");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextRigVMAssetEditorData");
 	}
 
@@ -628,12 +634,12 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 			}
 		}
 
-		TArray<UAnimNextVariableEntry*> Variables;
-		EditorData->GetAllVariables(Variables);
-		for (UAnimNextVariableEntry* VariableEntry : Variables)
+		TArray<UAnimNextRigVMAssetEditorData::FVariableInfo> VariableInfoArray;
+		EditorData->GetAllVariables(VariableInfoArray, UAnimNextRigVMAssetEditorData::EVariableRecursion::IncludeShared, UAnimNextRigVMAssetEditorData::EVariableAccessFilter::All);
+		for (const UAnimNextRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
 		{
-			InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableEntry->GetVariableName(), VariableEntry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
-			InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableEntry->GetVariableName(), VariableEntry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+			InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
+			InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
 		}
 
 		InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddComment>());

@@ -2,7 +2,9 @@
 
 #include "TraitInterfaces/IGraphFactory.h"
 
-#include "AnimNextAnimGraphSettings.h"
+#include "Factory/AnimGraphFactory.h"
+#include "Factory/AnimNextFactoryParams.h"
+#include "Graph/AnimNextAnimationGraph.h"
 #include "TraitCore/ExecutionContext.h"
 
 namespace UE::AnimNext
@@ -22,60 +24,42 @@ namespace UE::AnimNext
 	}
 #endif // WITH_EDITOR
 
-	const UAnimNextAnimationGraph* IGraphFactory::GetGraphFromObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const
+	void IGraphFactory::GetFactoryParams(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams) const
 	{
 		TTraitBinding<IGraphFactory> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
 		{
-			return SuperBinding.GetGraphFromObject(Context, InObject, InOutPayload);
+			SuperBinding.GetFactoryParams(Context, InObject, InOutParams);
+		}
+	}
+
+	const UAnimNextAnimationGraph* IGraphFactory::GetOrBuildGraph(FExecutionContext& Context, const FTraitBinding& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams)
+	{
+		// If a graph was provided directly, just use it
+		if (const UAnimNextAnimationGraph* AnimationGraph = Cast<UAnimNextAnimationGraph>(InObject))
+		{
+			return AnimationGraph;
+		}
+		else if (InObject != nullptr) // Otherwise attempt to build a graph procedurally from the supplied params
+		{
+			if (!InOutParams.IsValid())
+			{
+				InOutParams = FAnimGraphFactory::GetDefaultParamsForClass(InObject->GetClass());
+			}
+
+			// Apply default initializer (trait stacks can still alter this below)
+			FAnimGraphFactory::InitializeDefaultParamsForObject(InObject, InOutParams);
+
+			// Defer to the trait stack to gather any additional traits to instantiate
+			TTraitBinding<IGraphFactory> GraphBuilderBinding;
+			if (Binding.GetStackInterface(GraphBuilderBinding))
+			{
+				GraphBuilderBinding.GetFactoryParams(Context, InObject, InOutParams);
+			}
+
+			return FAnimGraphFactory::BuildGraph(InOutParams.GetBuilder());
 		}
 
 		return nullptr;
-	}
-
-	void IGraphFactory::CreatePayloadForObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const
-	{
-		TTraitBinding<IGraphFactory> SuperBinding;
-		if (Binding.GetStackInterfaceSuper(SuperBinding))
-		{
-			return SuperBinding.CreatePayloadForObject(Context, InObject, InOutPayload);
-		}
-	}
-
-	const UAnimNextAnimationGraph* IGraphFactory::GetGraphFromObjectWithFallback(FExecutionContext& Context, const FTraitBinding& InBinding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload)
-	{
-		// Graph creation works as follows:
-		//	- Caller needs to create and populate the native interface for the specified object (e.g. anim sequence)
-		//	  The caller knows the object it has and how to populate that native interface
-		//	- We then ask the trait stack to populate other native interfaces it knows about (e.g. sync group trait)
-		//	- Now we have everything we need to create the graph, ask the trait stack to do so
-		//		- If the trait stack fails to create a graph, create one using our user settings
-		//	- Now that we have a graph, create any remaining payloads that might be missing
-
-		const UAnimNextAnimationGraph* AnimationGraph = nullptr;
-
-		TTraitBinding<IGraphFactory> GraphFactoryBinding;
-		if (InBinding.GetStackInterface<IGraphFactory>(GraphFactoryBinding))
-		{
-			// Ask trait stack to create payloads it cares about
-			GraphFactoryBinding.CreatePayloadForObject(Context, InObject, InOutPayload);
-
-			// Ask trait stack to create a graph from our object/payload
-			AnimationGraph = GraphFactoryBinding.GetGraphFromObject(Context, InObject, InOutPayload);
-		}
-
-		// If we failed, fallback to our user settings
-		if (AnimationGraph == nullptr)
-		{
-			AnimationGraph = GetDefault<UAnimNextAnimGraphSettings>()->GetGraphFromObject(InObject, InOutPayload);
-		}
-
-		// Create missing payloads, if any
-		if (AnimationGraph != nullptr)
-		{
-			GetDefault<UAnimNextAnimGraphSettings>()->GetNativePayloadFromGraph(InObject, AnimationGraph, InOutPayload);
-		}
-
-		return AnimationGraph;
 	}
 }

@@ -6,7 +6,7 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/Views/STreeView.h"
 
-class UAnimNextDataInterface;
+class UAnimNextSharedVariables;
 class SWrapBox;
 class UAnimNextModule_EditorData;
 class UAnimNextRigVMAssetEditorData;
@@ -14,13 +14,19 @@ class UAnimNextRigVMAssetEditorData;
 namespace UE::AnimNext::Editor
 {
 
-struct FDataInterfaceToAdd
+struct FSharedVariablesToAdd
 {
-	FDataInterfaceToAdd(UAnimNextDataInterface* InDataInterface)
-		: DataInterface(InDataInterface)
-	{}
+	FSharedVariablesToAdd(UAnimNextSharedVariables* InSharedVariables)
+	{
+		SharedVariables.Set<UAnimNextSharedVariables*>(InSharedVariables);
+	}
 
-	UAnimNextDataInterface* DataInterface;
+	FSharedVariablesToAdd(const UScriptStruct* InSharedVariables)
+	{
+		SharedVariables.Set<const UScriptStruct*>(InSharedVariables);
+	}
+
+	TVariant<UAnimNextSharedVariables*, const UScriptStruct*> SharedVariables;
 };
 
 struct FVariableToAdd
@@ -70,12 +76,12 @@ public:
 
 	void Construct(const FArguments& InArgs, const TArray<UAnimNextRigVMAssetEditorData*>& InAssetEditorDatas);
 
-	bool ShowModal(TArray<FVariableToAdd>& OutVariables, TArray<FDataInterfaceToAdd>& OutDataInterfaces);
+	bool ShowModal(TArray<FVariableToAdd>& OutVariables, TArray<FSharedVariablesToAdd>& OutSharedVariables);
 
 	enum class EEntryType : uint8
 	{
 		Variable,
-		DataInterface,
+		SharedVariables,
 	};
 
 	struct FEntry
@@ -99,7 +105,9 @@ public:
 private:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
-	void AddDataInterface(UAnimNextDataInterface* InDataInterface);
+	void AddSharedVariables(UAnimNextSharedVariables* InSharedVariables);
+
+	void AddSharedVariablesStruct(const UScriptStruct* InStruct);
 
 	void AddEntry(const FAnimNextParamType& InParamType = FAnimNextParamType());
 
@@ -109,11 +117,17 @@ private:
 
 	void DeleteSelectedItems();
 
-	struct FDataInterfaceToAddEntry : FEntry, FDataInterfaceToAdd
+	struct FSharedVariablesToAddEntry : FEntry, FSharedVariablesToAdd
 	{
-		FDataInterfaceToAddEntry(UAnimNextDataInterface* InDataInterface, const TSharedRef<SAddVariablesDialog>& InDialog)
-			: FEntry(EEntryType::DataInterface, InDialog)
-			, FDataInterfaceToAdd(InDataInterface)
+		FSharedVariablesToAddEntry(UAnimNextSharedVariables* InSharedVariables, const TSharedRef<SAddVariablesDialog>& InDialog)
+			: FEntry(EEntryType::SharedVariables, InDialog)
+			, FSharedVariablesToAdd(InSharedVariables)
+		{
+		}
+
+		FSharedVariablesToAddEntry(const UScriptStruct* InSharedVariables, const TSharedRef<SAddVariablesDialog>& InDialog)
+			: FEntry(EEntryType::SharedVariables, InDialog)
+			, FSharedVariablesToAdd(InSharedVariables)
 		{
 		}
 

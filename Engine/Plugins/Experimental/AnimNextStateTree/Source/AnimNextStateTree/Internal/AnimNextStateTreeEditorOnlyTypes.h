@@ -7,7 +7,7 @@
 #include "CoreMinimal.h"
 #include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
 
-class UAnimNextDataInterface_EditorData;
+class UAnimNextSharedVariables_EditorData;
 class URigVMGraph;
 
 struct FRigVMCompileSettings;
@@ -18,7 +18,7 @@ struct FRigVMClient;
  */
 struct ANIMNEXTSTATETREE_API FAnimNextStateTreeProgrammaticFunctionHeaderParams
 {
-	FAnimNextStateTreeProgrammaticFunctionHeaderParams(UAnimNextDataInterface_EditorData* InEditorData, const FRigVMCompileSettings& InSettings, FRigVMClient& InRigVMClient, FAnimNextGetFunctionHeaderCompileContext& InOutCompileContext)
+	FAnimNextStateTreeProgrammaticFunctionHeaderParams(UAnimNextSharedVariables_EditorData* InEditorData, const FRigVMCompileSettings& InSettings, FRigVMClient& InRigVMClient, FAnimNextGetFunctionHeaderCompileContext& InOutCompileContext)
 		: EditorData(InEditorData)
 		, Settings(InSettings)
 		, RigVMClient(InRigVMClient)
@@ -26,7 +26,7 @@ struct ANIMNEXTSTATETREE_API FAnimNextStateTreeProgrammaticFunctionHeaderParams
 	{
 	}
 
-	UAnimNextDataInterface_EditorData* EditorData;
+	UAnimNextSharedVariables_EditorData* EditorData;
 	const FRigVMCompileSettings& Settings;
 	FRigVMClient& RigVMClient;
 	FAnimNextGetFunctionHeaderCompileContext& OutCompileContext;

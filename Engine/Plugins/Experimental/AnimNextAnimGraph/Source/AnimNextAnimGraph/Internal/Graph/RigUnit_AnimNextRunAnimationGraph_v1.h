@@ -6,6 +6,7 @@
 #include "Graph/AnimNextAnimGraph.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
+#include "Variables/AnimNextVariableOverridesCollection.h"
 
 #include "RigUnit_AnimNextRunAnimationGraph_v1.generated.h"
 
@@ -44,6 +45,10 @@ struct FRigUnit_AnimNextRunAnimationGraph_v1 : public FRigUnit_AnimNextBase
 	// Reference pose for the graph
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	FAnimNextGraphReferencePose ReferencePose;
+
+	// Variable overrides to be applied to subgraphs
+	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
+	FAnimNextVariableOverridesCollection Overrides;
 
 	// Pose result
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Output))

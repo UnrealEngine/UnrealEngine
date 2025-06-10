@@ -3,30 +3,24 @@
 #include "Module/ModuleTaskContext.h"
 
 #include "Module/AnimNextModuleInstance.h"
-#include "Module/ModuleGuard.h"
 
 namespace UE::AnimNext
 {
 
 FModuleTaskContext::FModuleTaskContext(FAnimNextModuleInstance& InModuleInstance)
-	: ModuleInstance(&InModuleInstance)
+	: FInstanceTaskContext(InModuleInstance)
+	, ModuleInstance(InModuleInstance)
 {
 }
 
 void FModuleTaskContext::QueueInputTraitEvent(FAnimNextTraitEventPtr Event) const
 {
-	FModuleWriteGuard Guard(ModuleInstance);
-
-	ModuleInstance->QueueInputTraitEvent(MoveTemp(Event));
+	ModuleInstance.QueueInputTraitEvent(MoveTemp(Event));
 }
 
-void FModuleTaskContext::TryAccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FAnimNextModuleInstanceComponent&)> InFunction) const
+void FModuleTaskContext::TryAccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FUAFModuleInstanceComponent&)> InFunction) const
 {
-	FModuleWriteGuard Guard(ModuleInstance);
-
-	FName ComponentName = InComponentType->GetFName();
-	uint32 ComponentNameHash = GetTypeHash(ComponentName);
-	FAnimNextModuleInstanceComponent* Component = ModuleInstance->TryGetComponent(ComponentNameHash, ComponentName);
+	FUAFModuleInstanceComponent* Component = static_cast<FUAFModuleInstanceComponent*>(ModuleInstance.TryGetComponent(InComponentType));
 	if(Component == nullptr)
 	{
 		return;
@@ -37,7 +31,7 @@ void FModuleTaskContext::TryAccessComponent(UScriptStruct* InComponentType, TFun
 
 FAnimNextModuleInstance* const FModuleTaskContext::GetModuleInstance() const
 {
-	return ModuleInstance;
+	return &ModuleInstance;
 }
 
 }

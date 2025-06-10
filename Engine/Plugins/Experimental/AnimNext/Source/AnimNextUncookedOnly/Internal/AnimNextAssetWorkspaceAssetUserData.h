@@ -8,7 +8,7 @@
 #include "IAnimNextRigVMGraphInterface.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "Module/AnimNextModule.h"
-#include "DataInterface/AnimNextDataInterface.h"
+#include "Variables/AnimNextSharedVariables.h"
 
 #include "AnimNextAssetWorkspaceAssetUserData.generated.h"
 
@@ -52,9 +52,9 @@ struct FAnimNextDataInterfaceOutlinerData : public FAnimNextRigVMAssetOutlinerDa
 
 	FAnimNextDataInterfaceOutlinerData() = default;
 
-	UAnimNextDataInterface* GetDataInterface() const
+	UAnimNextSharedVariables* GetDataInterface() const
 	{
-		return Cast<UAnimNextDataInterface>(GetAsset());
+		return Cast<UAnimNextSharedVariables>(GetAsset());
 	}
 };
 

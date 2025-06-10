@@ -167,7 +167,7 @@ namespace UE::AnimNext
 		InstanceData->AnimSequence = SharedData->GetAnimSequence(Binding);
 
 		float InternalTimeAccumulator = 0.0f;
-		if (UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
+		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
 		{
 			const float StartPosition = SharedData->GetStartPosition(Binding);
 			const float SequenceLength = AnimSeq->GetPlayLength();

@@ -66,3 +66,11 @@ void UAnimNextStateTreeTreeEditorData::HandleStateTreeAssetChanges(UAnimNextRigV
 		break;
 	}
 }
+
+const FInstancedPropertyBag& UAnimNextStateTreeTreeEditorData::GetRootParametersPropertyBag() const
+{
+	UStateTree* OuterStateTree = CastChecked<UStateTree>(GetOuter());
+	UAnimNextStateTree* OuterAnimNextStateTree = CastChecked<UAnimNextStateTree>(OuterStateTree->GetOuter());
+	UAnimNextStateTree_EditorData* AnimNextEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextStateTree_EditorData>(OuterAnimNextStateTree);
+	return AnimNextEditorData->CombinedVariablesPropertyBag;
+}

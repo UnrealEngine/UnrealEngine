@@ -3,7 +3,7 @@
 #include "TraitInterfaces/IUpdate.h"
 
 #include "TraitInterfaces/IHierarchy.h"
-#include "Graph/GraphInstanceComponent.h"
+#include "Graph/UAFGraphInstanceComponent.h"
 #include "AnimNextAnimGraphStats.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "TraitCore/TraitEventRaising.h"
@@ -519,13 +519,14 @@ namespace UE::AnimNext
 
 		// Before we start the traversal, we give the graph instance components the chance to do some work
 		TraversalContext.BindTo(GraphInstance);
-		for (auto It = TraversalContext.GetComponentIterator(); It; ++It)
+		TraversalContext.ForEachComponent([&TraversalContext](FUAFGraphInstanceComponent& InComponent)
 		{
-			RaiseTraitEvents(TraversalContext, *It.Value(), *TraversalContext.InputEventList);
+			RaiseTraitEvents(TraversalContext, InComponent, *TraversalContext.InputEventList);
 
-			It.Value()->PreUpdate(TraversalContext);
-		}
-		
+			InComponent.PreUpdate(TraversalContext);
+			return true;
+		});
+
 		// Add the graph root to start the update process
 		Private::FUpdateEntry RootEntry(GraphInstance.GetGraphRootPtr(), RootState);
 		TraversalContext.PushUpdateEntry(&RootEntry);
@@ -648,12 +649,13 @@ namespace UE::AnimNext
 		TraversalContext.ExecuteBookkeepingActions(*TraversalContext.RootParentBookkeepingEntryList);
 
 		// After we finish the traversal, we give the graph instance components the chance to do some work
-		for (auto It = TraversalContext.GetComponentIterator(); It; ++It)
+		TraversalContext.ForEachComponent([&TraversalContext](FUAFGraphInstanceComponent& InComponent)
 		{
-			RaiseTraitEvents(TraversalContext, *It.Value(),* TraversalContext.OutputEventList);
+			RaiseTraitEvents(TraversalContext, InComponent, *TraversalContext.OutputEventList);
 
-			It.Value()->PostUpdate(TraversalContext);
-		}
+			InComponent.PostUpdate(TraversalContext);
+			return true;
+		});
 
 		// At this point, we shouldn't have any remaining scoped interfaces
 		// If this fails, it means we failed to pop them due to a push/pop mismatch

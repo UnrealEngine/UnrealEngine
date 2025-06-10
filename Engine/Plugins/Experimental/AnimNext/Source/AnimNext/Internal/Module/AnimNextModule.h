@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DataInterface/AnimNextDataInterface.h"
+#include "Variables/AnimNextSharedVariables.h"
 #include "RigVMCore/RigVM.h"
 #include "RigVMHost.h"
 #include "Graph/AnimNextGraphState.h"
@@ -22,6 +22,7 @@ struct FAnimNextGraphInstance;
 struct FAnimNextScheduleGraphTask;
 struct FAnimNextEditorParam;
 struct FAnimNextParam;
+struct FAnimNextModuleInstance;
 
 namespace UE::AnimNext
 {
@@ -45,7 +46,7 @@ namespace UE::AnimNext::Editor
 
 // Root asset represented by a component when instantiated
 UCLASS(MinimalAPI, BlueprintType)
-class UAnimNextModule : public UAnimNextDataInterface
+class UAnimNextModule : public UAnimNextSharedVariables
 {
 	GENERATED_BODY()
 

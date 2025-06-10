@@ -24,7 +24,7 @@ struct FAnimNextGraphContextData : public FAnimNextModuleContextData
 	{
 	}
 
-	const FAnimNextGraphInstance& GetGraphInstance() const { return static_cast<const FAnimNextGraphInstance&>(GetDataInterfaceInstance()); }
+	const FAnimNextGraphInstance& GetGraphInstance() const { return static_cast<const FAnimNextGraphInstance&>(GetInstance()); }
 
 private:
 	friend struct FAnimNextGraphInstance;

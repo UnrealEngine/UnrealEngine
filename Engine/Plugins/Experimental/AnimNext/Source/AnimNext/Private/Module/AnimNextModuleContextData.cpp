@@ -5,13 +5,13 @@
 
 FAnimNextModuleContextData::FAnimNextModuleContextData(FAnimNextModuleInstance* InModuleInstance)
 	: ModuleInstance(InModuleInstance)
-	, DataInterfaceInstance(InModuleInstance)
+	, Instance(InModuleInstance)
 {
 }
 
-FAnimNextModuleContextData::FAnimNextModuleContextData(FAnimNextModuleInstance* InModuleInstance, const FAnimNextDataInterfaceInstance* InDataInterfaceInstance)
+FAnimNextModuleContextData::FAnimNextModuleContextData(FAnimNextModuleInstance* InModuleInstance, const FUAFAssetInstance* InInstance)
 	: ModuleInstance(InModuleInstance)
-	, DataInterfaceInstance(InDataInterfaceInstance)
+	, Instance(InInstance)
 {
 }
 

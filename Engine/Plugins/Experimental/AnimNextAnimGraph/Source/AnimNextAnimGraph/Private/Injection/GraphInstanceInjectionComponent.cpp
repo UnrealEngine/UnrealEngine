@@ -3,13 +3,9 @@
 #include "GraphInstanceInjectionComponent.h"
 #include "Graph/AnimNextGraphInstance.h"
 
-namespace UE::AnimNext
-{
-
-FGraphInstanceInjectionComponent::FGraphInstanceInjectionComponent(FAnimNextGraphInstance& InOwnerInstance)
-	: FGraphInstanceComponent(InOwnerInstance)
-	, InjectionInfo(InOwnerInstance)
+FGraphInstanceInjectionComponent::FGraphInstanceInjectionComponent()
+	: FUAFGraphInstanceComponent()
+	, InjectionInfo(GetGraphInstance())
 {
 }
 
-}

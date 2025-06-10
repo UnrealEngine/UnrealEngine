@@ -22,6 +22,7 @@
 #include "AnimNextTraitStackUnitNode.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "RigVMModel/RigVMClient.h"
+#include "Variables/AnimNextSharedVariables.h"
 
 #define LOCTEXT_NAMESPACE "FAnimationGraphMenuExtensions"
 
@@ -166,7 +167,7 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 					FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
 
 					FAssetPickerConfig AssetPickerConfig;
-					AssetPickerConfig.Filter.ClassPaths.Add(UAnimNextDataInterface::StaticClass()->GetClassPathName());
+					AssetPickerConfig.Filter.ClassPaths.Add(UAnimNextSharedVariables::StaticClass()->GetClassPathName());
 					AssetPickerConfig.Filter.bRecursiveClasses = true;
 					AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 					AssetPickerConfig.AssetShowWarningText = LOCTEXT("NoAssetsWithPublicVariablesMessage", "No animation graphs with public variables found");
@@ -177,14 +178,17 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 						FString DefaultValue;
 						FRigVMTrait_AnimNextPublicVariables DefaultTrait;
 						FRigVMTrait_AnimNextPublicVariables NewTrait;
-						UAnimNextDataInterface* Asset = CastChecked<UAnimNextDataInterface>(InAssetData.GetAsset());
+						UAnimNextSharedVariables* Asset = CastChecked<UAnimNextSharedVariables>(InAssetData.GetAsset());
 						NewTrait.InternalAsset = Asset;
-						const FInstancedPropertyBag& PublicVariableDefaults = Asset->GetPublicVariableDefaults();
-						TConstArrayView<FPropertyBagPropertyDesc> Descs = PublicVariableDefaults.GetPropertyBagStruct()->GetPropertyDescs();
+						const FInstancedPropertyBag& VariableDefaults = Asset->GetVariableDefaults();
+						TConstArrayView<FPropertyBagPropertyDesc> Descs = VariableDefaults.GetPropertyBagStruct()->GetPropertyDescs();
 						NewTrait.InternalVariableNames.Reserve(Descs.Num());
 						for(const FPropertyBagPropertyDesc& Desc : Descs)
 						{
-							NewTrait.InternalVariableNames.Add(Desc.Name);
+							if (Desc.CachedProperty->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic))
+							{
+								NewTrait.InternalVariableNames.Add(Desc.Name);
+							}
 						}
 						FRigVMTrait_AnimNextPublicVariables::StaticStruct()->ExportText(DefaultValue, &NewTrait, &DefaultTrait, nullptr, PPF_SerializedAsImportText, nullptr);
 

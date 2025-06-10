@@ -3,9 +3,8 @@
 #pragma once
 
 #include "InjectionInfo.h"
-#include "DataInterface/AnimNextDataInterfaceHost.h"
 #include "Injection/InjectionRequest.h"
-#include "Module/AnimNextModuleInstanceComponent.h"
+#include "Module/UAFModuleInstanceComponent.h"
 #include "UObject/GCObject.h"
 #include "AnimNextModuleInjectionComponent.generated.h"
 
@@ -18,11 +17,11 @@ namespace UE::AnimNext
 
 // Module component that holds info about injection sites and routes injection requests
 USTRUCT()
-struct FAnimNextModuleInjectionComponent : public FAnimNextModuleInstanceComponent
+struct FAnimNextModuleInjectionComponent : public FUAFModuleInstanceComponent
 {
 	GENERATED_BODY()
 
-	FAnimNextModuleInjectionComponent() = default;
+	FAnimNextModuleInjectionComponent();
 
 	// Get the cached injection info for our module 
 	const UE::AnimNext::FInjectionInfo& GetInjectionInfo() const { return InjectionInfo; }
@@ -30,8 +29,7 @@ struct FAnimNextModuleInjectionComponent : public FAnimNextModuleInstanceCompone
 	void AddStructReferencedObjects(class FReferenceCollector& Collector);
 
 private:
-	// FAnimNextModuleInstanceComponent interface
-	virtual void OnInitialize() override;
+	// FUAFModuleInstanceComponent interface
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) override;
 
 	void OnInjectionEvent(UE::AnimNext::FInjection_InjectEvent& InEvent);
@@ -60,7 +58,7 @@ private:
 	};
 	
 	// Currently-injected requests
-	TMap<FName, FInjectionRecord> CurrentRequests;
+	TMap<FAnimNextVariableReference, FInjectionRecord> CurrentRequests;
 
 	// Serial number used to identify forwarded requests
 	uint32 SerialNumber = 0;

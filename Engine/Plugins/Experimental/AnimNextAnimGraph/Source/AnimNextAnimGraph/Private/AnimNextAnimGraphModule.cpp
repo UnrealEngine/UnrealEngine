@@ -8,7 +8,9 @@
 #include "Modules/ModuleManager.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/BlendSpace.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Factory/AnimGraphFactory.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNext_LODPose.h"
@@ -18,6 +20,13 @@
 #include "TraitCore/TraitInterfaceRegistry.h"
 #include "TraitCore/TraitRegistry.h"
 #include "Traits/ModifyCurveTrait.h"
+#include "Traits/BlendSpacePlayerTraitData.h"
+#include "Traits/NotifyDispatcherTraitData.h"
+#include "Traits/SequencePlayer.h"
+#include "Factory/AnimNextFactoryParams.h"
+#include "Injection/InjectionSiteTrait.h"
+#include "Traits/BlendSmoother.h"
+#include "Traits/BlendStackTrait.h"
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS
 #include "HAL/IConsoleManager.h"
@@ -30,22 +39,6 @@
 
 namespace UE::AnimNext::AnimGraph
 {
-
-// Delay loading of default asset factory mappings in settings 
-static FDelayedAutoRegisterHelper AutoRegisterFactoryMappings(EDelayedRegisterRunPhase::EndOfEngineInit, []
-{
-	UAnimNextAnimGraphSettings* Settings = GetMutableDefault<UAnimNextAnimGraphSettings>();
-
-#if WITH_EDITOR
-	// Async load in the editor to avoid stalling startup
-	const bool bLoadAsync = true;
-#else
-	// Outside the editor, we assume we are behind a loading screen of sorts
-	const bool bLoadAsync = false;
-#endif
-
-	Settings->LoadAndRebuildMappings(bLoadAsync);
-});
 
 void FAnimNextAnimGraphModule::StartupModule()
 {
@@ -83,6 +76,61 @@ void FAnimNextAnimGraphModule::StartupModule()
 	FTraitRegistry::Init();
 	FTraitInterfaceRegistry::Init();
 	FNodeTemplateRegistry::Init();
+
+	// Register asset class -> graph factory mappings
+	{
+		// Register default graph host
+		FAnimNextFactoryParams Params;
+		Params.PushPublicTraitStruct<FBlendStackCoreTraitData>();
+		Params.PushPublicTraitStruct<FBlendSmootherCoreData>();
+		Params.PushPublicTraitStruct<FInjectionSiteTraitData>();
+
+		FAnimGraphFactory::RegisterDefaultParamsForClass(
+			UAnimNextAnimationGraph::StaticClass(),
+			MoveTemp(Params),
+			[](const FFactoryParamsInitializerContext& InContext)
+			{
+				ensure(InContext.AccessStruct<FInjectionSiteTraitData>([&InContext](FInjectionSiteTraitData& InStruct)
+				{
+					InStruct.Graph.Asset = CastChecked<UAnimNextAnimationGraph>(InContext.GetObject());
+				}));
+			});
+	}
+
+	{
+		// Register UAnimSequence 'player'
+		FAnimNextFactoryParams Params;
+		Params.PushPublicTraitStruct<FSequencePlayerData>();
+		Params.PushPublicTraitStruct<FNotifyDispatcherData>();
+		
+		FAnimGraphFactory::RegisterDefaultParamsForClass(
+			UAnimSequence::StaticClass(),
+			MoveTemp(Params),
+			[](const FFactoryParamsInitializerContext& InContext)
+			{
+				ensure(InContext.AccessStruct<FSequencePlayerData>([&InContext](FSequencePlayerData& InStruct)
+				{
+					InStruct.AnimSequence = CastChecked<UAnimSequence>(InContext.GetObject());
+				}));
+			});
+	}
+
+	{
+		// Register UBlendSpace 'player'
+		FAnimNextFactoryParams Params;
+		Params.PushPublicTraitStruct<FBlendSpacePlayerData>();
+		
+		FAnimGraphFactory::RegisterDefaultParamsForClass(
+			UBlendSpace::StaticClass(),
+			MoveTemp(Params),
+			[](const FFactoryParamsInitializerContext& InContext)
+			{
+				ensure(InContext.AccessStruct<FBlendSpacePlayerData>([&InContext](FBlendSpacePlayerData& InStruct)
+				{
+					InStruct.BlendSpace = CastChecked<UBlendSpace>(InContext.GetObject());
+				}));
+			});
+	}
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS
 	if (!IsRunningCommandlet())

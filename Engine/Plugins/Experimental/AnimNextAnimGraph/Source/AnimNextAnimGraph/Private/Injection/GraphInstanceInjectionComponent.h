@@ -4,26 +4,25 @@
 
 #include "CoreMinimal.h"
 #include "InjectionInfo.h"
-#include "Graph/GraphInstanceComponent.h"
+#include "Graph/UAFGraphInstanceComponent.h"
+#include "GraphInstanceInjectionComponent.generated.h"
 
-namespace UE::AnimNext
+/**
+ * FGraphInstanceInjectionComponent
+ * This component maintains injection info for a graph
+ */
+USTRUCT()
+struct FGraphInstanceInjectionComponent : public FUAFGraphInstanceComponent
 {
-	/**
-	 * FGraphInstanceInjectionComponent
-	 * This component maintains injection info for a graph
-	 */
-	struct FGraphInstanceInjectionComponent : public FGraphInstanceComponent
+	GENERATED_BODY()
+
+	FGraphInstanceInjectionComponent();
+
+	const UE::AnimNext::FInjectionInfo& GetInjectionInfo() const
 	{
-		DECLARE_ANIM_GRAPH_INSTANCE_COMPONENT(FGraphInstanceInjectionComponent)
+		return InjectionInfo;
+	}
 
-		explicit FGraphInstanceInjectionComponent(FAnimNextGraphInstance& InOwnerInstance);
-
-		const FInjectionInfo& GetInjectionInfo() const
-		{
-			return InjectionInfo;
-		}
-
-	private:
-		FInjectionInfo InjectionInfo;
-	};
-}
+private:
+	UE::AnimNext::FInjectionInfo InjectionInfo;
+};

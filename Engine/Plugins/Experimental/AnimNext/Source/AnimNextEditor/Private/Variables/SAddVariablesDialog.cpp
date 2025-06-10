@@ -22,10 +22,12 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "SSimpleButton.h"
 #include "SSimpleComboButton.h"
+#include "StructViewerFilter.h"
+#include "StructViewerModule.h"
 #include "ToolMenus.h"
-#include "DataInterface/AnimNextDataInterface.h"
-#include "DataInterface/AnimNextDataInterface_EditorData.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
+#include "Variables/AnimNextSharedVariables.h"
+#include "Variables/AnimNextSharedVariables_EditorData.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "String/ParseTokens.h"
@@ -87,7 +89,7 @@ bool SAddVariablesDialog::FVariableToAddEntry::IsValid(FText& OutReason) const
 					return false;
 				}
 				break;
-			case EEntryType::DataInterface:
+			case EEntryType::SharedVariables:
 				for(const TSharedRef<FEntry>& SubEntry : Entry->Children)
 				{
 					if(&SubEntry.Get() == this)
@@ -110,11 +112,12 @@ bool SAddVariablesDialog::FVariableToAddEntry::IsValid(FText& OutReason) const
 	return true; 
 }
 
-bool SAddVariablesDialog::FDataInterfaceToAddEntry::IsValid(FText& OutReason) const
+bool SAddVariablesDialog::FSharedVariablesToAddEntry::IsValid(FText& OutReason) const
 {
-	if(DataInterface == nullptr)
+	if( (SharedVariables.IsType<UAnimNextSharedVariables*>() && SharedVariables.Get<UAnimNextSharedVariables*>() == nullptr) ||
+		(SharedVariables.IsType<const UScriptStruct*>() && SharedVariables.Get<const UScriptStruct*>() == nullptr))
 	{
-		OutReason = LOCTEXT("InvalidDataInterface", "Invalid Data Interface");
+		OutReason = LOCTEXT("InvalidSharedVariables", "Invalid Shared Variables");
 		return false;
 	}
 
@@ -166,8 +169,8 @@ void SAddVariablesDialog::Construct(const FArguments& InArgs, const TArray<UAnim
 					[
 						SNew(SSimpleComboButton)
 						.Visibility(InArgs._AllowMultiple ? EVisibility::Visible : EVisibility::Collapsed)
-						.Text(LOCTEXT("AddDataInterfaceButton", "Add Data Interface"))
-						.ToolTipText(LOCTEXT("AddDataInterfaceButtonTooltip", "Select a new data interface for adding."))
+						.Text(LOCTEXT("AddSharedVariablesButton", "Add Shared Variables"))
+						.ToolTipText(LOCTEXT("AddSharedVariablesButtonTooltip", "Add a set of shared variables from another asset."))
 						.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 						.OnGetMenuContent_Lambda([this]()
 						{
@@ -175,14 +178,14 @@ void SAddVariablesDialog::Construct(const FArguments& InArgs, const TArray<UAnim
 
 							FAssetPickerConfig AssetPickerConfig;
 							AssetPickerConfig.Filter.bRecursiveClasses = true;
-							AssetPickerConfig.Filter.ClassPaths.Add(UAnimNextDataInterface::StaticClass()->GetClassPathName());
+							AssetPickerConfig.Filter.ClassPaths.Add(UAnimNextSharedVariables::StaticClass()->GetClassPathName());
 							AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 							AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda([this](const FAssetData& InAssetData)
 							{
 								FSlateApplication::Get().DismissAllMenus();
-								if(UAnimNextDataInterface* DataInterface = Cast<UAnimNextDataInterface>(InAssetData.GetAsset()))
+								if(UAnimNextSharedVariables* SharedVariables = Cast<UAnimNextSharedVariables>(InAssetData.GetAsset()))
 								{
-									AddDataInterface(DataInterface);
+									AddSharedVariables(SharedVariables);
 								}
 							});
 							AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([](const FAssetData& InAssetData)
@@ -201,6 +204,60 @@ void SAddVariablesDialog::Construct(const FArguments& InArgs, const TArray<UAnim
 								.HeightOverride(400.0f)
 								[
 									ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+								];
+						})
+					]
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(0.3f, 0.0f)
+					[
+						SNew(SSimpleComboButton)
+						.Visibility(InArgs._AllowMultiple ? EVisibility::Visible : EVisibility::Collapsed)
+						.Text(LOCTEXT("AddNativeSharedVariablesButton", "Add Native Shared Variables"))
+						.ToolTipText(LOCTEXT("AddNativeSharedVariablesButtonTooltip", "Add a set of shared variables from a native struct."))
+						.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
+						.OnGetMenuContent_Lambda([this]()
+						{
+							class FStructFilter : public IStructViewerFilter
+							{
+							public:
+								virtual bool IsStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs> InFilterFuncs) override
+								{
+									if (InStruct->IsA<UUserDefinedStruct>())
+									{
+										return false;
+									}
+
+									if (!InStruct->HasMetaData(TEXT("BlueprintType")) || InStruct->HasMetaData(TEXT("Hidden")))
+									{
+										return false;
+									}
+
+									return true;
+								}
+
+								virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs)
+								{
+									return false;
+								};
+							};
+							
+							FStructViewerModule& StructViewerModule = FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer");
+
+							FStructViewerInitializationOptions Options;
+							Options.Mode = EStructViewerMode::StructPicker;
+							Options.StructFilter = MakeShared<FStructFilter>();
+
+							return SNew(SBox)
+								.WidthOverride(300.0f)
+								.HeightOverride(400.0f)
+								[
+									StructViewerModule.CreateStructViewer(Options, FOnStructPicked::CreateLambda([this](const UScriptStruct* InStruct)
+									{
+										FSlateApplication::Get().DismissAllMenus();
+
+										AddSharedVariablesStruct(InStruct);
+									}))
 								];
 						})
 					]
@@ -361,11 +418,11 @@ void SAddVariablesDialog::GetPendingNamesRecursive(UAnimNextRigVMAssetEditorData
 				OutPendingNames.Add(Entry->GetEntryName());
 			}
 		}
-		else if(UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(Entry))
+		else if(UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 		{
-			if(DataInterfaceEntry->DataInterface)
+			if(DataInterfaceEntry->GetAsset())
 			{
-				UAnimNextDataInterface_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextDataInterface_EditorData>(DataInterfaceEntry->DataInterface.Get());
+				UAnimNextSharedVariables_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(DataInterfaceEntry->GetAsset());
 				GetPendingNamesRecursive(EditorData, OutPendingNames);
 			}
 		}
@@ -393,7 +450,7 @@ void SAddVariablesDialog::AddEntry(const FAnimNextParamType& InParamType)
 		case EEntryType::Variable:
 			PendingNames.Add(StaticCastSharedRef<FVariableToAddEntry>(QueuedAdd)->Name);
 			break;
-		case EEntryType::DataInterface:
+		case EEntryType::SharedVariables:
 			for(const TSharedRef<FEntry>& SubEntry : QueuedAdd->Children)
 			{
 				check(SubEntry->EntryType == EEntryType::Variable);
@@ -411,10 +468,9 @@ void SAddVariablesDialog::AddEntry(const FAnimNextParamType& InParamType)
 	RefreshEntries();
 }
 
-void SAddVariablesDialog::AddDataInterface(UAnimNextDataInterface* InDataInterface)
+void SAddVariablesDialog::AddSharedVariables(UAnimNextSharedVariables* InSharedVariables)
 {
-	
-	TSharedRef<FDataInterfaceToAddEntry> NewEntry = MakeShared<FDataInterfaceToAddEntry>(InDataInterface, SharedThis(this));
+	TSharedRef<FSharedVariablesToAddEntry> NewEntry = MakeShared<FSharedVariablesToAddEntry>(InSharedVariables, SharedThis(this));
 
 	auto AddVariable = [this, &NewEntry](UAnimNextVariableEntry* InVariableEntry)
 	{
@@ -427,28 +483,59 @@ void SAddVariablesDialog::AddDataInterface(UAnimNextDataInterface* InDataInterfa
 		}
 	};
 
-	auto AddDataInterfaceInternal = [this, &AddVariable](UAnimNextDataInterface* InDataInterfaceToAdd, auto& InAddDataInterfaceInternal) -> void
+	auto AddSharedVariablesInternal = [this, &AddVariable](const UAnimNextSharedVariables* InSharedVariablesToAdd, auto& InAddSharedVariablesInternal) -> void
 	{
 		// Add the child entries
-		UAnimNextDataInterface_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextDataInterface_EditorData>(InDataInterfaceToAdd);
+		UAnimNextSharedVariables_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(InSharedVariablesToAdd);
 		for(UAnimNextRigVMAssetEntry* AssetEntry : EditorData->Entries)
 		{
 			if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(AssetEntry))
 			{
 				AddVariable(VariableEntry);
 			}
-			else if(UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(AssetEntry))
+			else if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(AssetEntry))
 			{
-				if(DataInterfaceEntry->GetDataInterface())
+				if(SharedVariablesEntry->GetAsset())
 				{
-					InAddDataInterfaceInternal(DataInterfaceEntry->GetDataInterface(), InAddDataInterfaceInternal);
+					InAddSharedVariablesInternal(SharedVariablesEntry->GetAsset(), InAddSharedVariablesInternal);
 				}
 			}
 		}
 	};
 
-	// Add the selected data interface and its recursive dependents
-	AddDataInterfaceInternal(InDataInterface, AddDataInterfaceInternal);
+	// Add the selected shared variables and its recursive dependents
+	AddSharedVariablesInternal(InSharedVariables, AddSharedVariablesInternal);
+
+	if(NewEntry->Children.Num() > 0)
+	{
+		RootEntries.Add(NewEntry);
+		RefreshEntries();
+	}
+}
+
+void SAddVariablesDialog::AddSharedVariablesStruct(const UScriptStruct* InStruct)
+{
+	TSharedRef<FSharedVariablesToAddEntry> NewEntry = MakeShared<FSharedVariablesToAddEntry>(InStruct, SharedThis(this));
+
+	auto AddVariable = [this, &NewEntry](FProperty* InProperty)
+	{
+		TSharedRef<FVariableToAddEntry> NewSubEntry = MakeShared<FVariableToAddEntry>(FAnimNextParamType::FromProperty(InProperty), InProperty->GetFName(), SharedThis(this));
+		NewSubEntry->Parent = NewEntry;
+		NewSubEntry->bIsNew = false;
+		NewEntry->Children.Add(NewSubEntry);
+	};
+
+	auto AddSharedVariablesInternal = [this, &AddVariable](const UScriptStruct* InStruct, auto& InAddSharedVariablesInternal) -> void
+	{
+		// Add the child entries
+		for (TFieldIterator<FProperty> It(InStruct); It; ++It)
+		{
+			AddVariable(*It);
+		}
+	};
+
+	// Add the selected shared variables and its recursive dependents
+	AddSharedVariablesInternal(InStruct, AddSharedVariablesInternal);
 
 	if(NewEntry->Children.Num() > 0)
 	{
@@ -544,14 +631,25 @@ class SVariableToAdd : public SMultiColumnTableRow<TSharedRef<SAddVariablesDialo
 					WeakDialog.Pin()->RefreshCanCreate();
 				});
 			}
-			else if(Entry->EntryType == SAddVariablesDialog::EEntryType::DataInterface)
+			else if(Entry->EntryType == SAddVariablesDialog::EEntryType::SharedVariables)
 			{
 				SAssignNew(EntryWidget, STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFontBold())
 				.Text_Lambda([this]()
 				{
-					TSharedPtr<SAddVariablesDialog::FDataInterfaceToAddEntry> InterfaceEntry = StaticCastSharedPtr<SAddVariablesDialog::FDataInterfaceToAddEntry>(Entry);
-					FName Name = InterfaceEntry->DataInterface ? InterfaceEntry->DataInterface->GetFName() : NAME_None; 
+					TSharedPtr<SAddVariablesDialog::FSharedVariablesToAddEntry> SharedVariablesEntry = StaticCastSharedPtr<SAddVariablesDialog::FSharedVariablesToAddEntry>(Entry);
+					FName Name;
+					if (SharedVariablesEntry->SharedVariables.IsType<UAnimNextSharedVariables*>())
+					{
+						UAnimNextSharedVariables* SharedVariables = SharedVariablesEntry->SharedVariables.Get<UAnimNextSharedVariables*>();
+						Name = SharedVariables ? SharedVariables->GetFName() : NAME_None; 
+					}
+					else
+					{
+						const UScriptStruct* SharedVariables = SharedVariablesEntry->SharedVariables.Get<const UScriptStruct*>();
+						Name = SharedVariables ? SharedVariables->GetFName() : NAME_None; 
+					}
+
 					return FText::FromName(Name);
 				});
 				
@@ -727,7 +825,7 @@ void SAddVariablesDialog::HandleGetChildren(TSharedRef<FEntry> InEntry, TArray<T
 	OutChildren = InEntry->Children;
 }
 
-bool SAddVariablesDialog::ShowModal(TArray<FVariableToAdd>& OutVariables, TArray<FDataInterfaceToAdd>& OutDataInterfaces)
+bool SAddVariablesDialog::ShowModal(TArray<FVariableToAdd>& OutVariables, TArray<FSharedVariablesToAdd>& OutSharedVariables)
 {
 	FSlateApplication::Get().AddModalWindow(SharedThis(this), FGlobalTabmanager::Get()->GetRootWindow());
 
@@ -744,8 +842,8 @@ bool SAddVariablesDialog::ShowModal(TArray<FVariableToAdd>& OutVariables, TArray
 				case EEntryType::Variable:
 					OutVariables.Add(*StaticCastSharedRef<FVariableToAddEntry>(Entry));
 					break;
-				case EEntryType::DataInterface:
-					OutDataInterfaces.Add(*StaticCastSharedRef<FDataInterfaceToAddEntry>(Entry));
+				case EEntryType::SharedVariables:
+					OutSharedVariables.Add(*StaticCastSharedRef<FSharedVariablesToAddEntry>(Entry));
 					break;
 				}
 				bHasValid = true;

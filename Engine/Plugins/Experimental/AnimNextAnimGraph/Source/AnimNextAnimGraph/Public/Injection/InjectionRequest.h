@@ -5,12 +5,15 @@
 #include "CoreMinimal.h"
 
 #include "AlphaBlend.h"
-#include "AnimNextDataInterfacePayload.h"
+#include "Factory/AnimNextFactoryParams.h"
+#include "UAFAssetInstance.h"
+#include "InstanceTask.h"
 #include "TraitCore/TraitEvent.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "Injection/InjectionStatus.h"
 #include "Injection/InjectionSite.h"
 #include "Module/ModuleHandle.h"
+#include "Containers/SpscQueue.h"
 
 #include "InjectionRequest.generated.h"
 
@@ -22,6 +25,7 @@ class UWorld;
 
 namespace UE::AnimNext
 {
+	struct FInstanceTaskContext;
 	struct IEvaluationModifier;
 	struct FInjection_InjectEvent;
 	struct FInjection_StatusUpdateEvent;
@@ -126,9 +130,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UObject> Object;
 
-	// Module handle to use when injecting. This will supply the source binding for data interfaces when the graph is instantiated.
-	UE::AnimNext::FModuleHandle BindingModuleHandle;
-
 	// Evaluation modifier to apply at the injection site. Shared ownership, references can persist in worker threads until un-injected.
 	TSharedPtr<UE::AnimNext::IEvaluationModifier> EvaluationModifier;
 
@@ -143,9 +144,9 @@ private:
 	UPROPERTY()
 	bool bTrackTimelineProgress = false;
 
-	// Payload that will be applied to the animation graph's variables via its data interfaces.
+	// Set of assets & structs that describe the required variables for factory-generating injected graphs
 	UPROPERTY()
-	FAnimNextDataInterfacePayload Payload;
+	FAnimNextFactoryParams FactoryParams;
 };
 
 namespace UE::AnimNext
@@ -219,6 +220,44 @@ namespace UE::AnimNext
 
 		ANIMNEXTANIMGRAPH_API void ExternalAddReferencedObjects(FReferenceCollector& Collector);
 
+		// Set a variable on the running injected instance.
+		// @param    InVariable         The variable to set
+		// @param    InValue            The value to set the variable to
+		template<typename ValueType>
+		void SetVariable(const FAnimNextVariableReference& InVariable, const ValueType& InValue)
+		{
+			QueueTask([InVariable, InValue](const FInstanceTaskContext& InContext)
+			{
+				InContext.SetVariable(InVariable, InValue);
+			});
+		}
+
+		// Access a variable on the running injected instance for modification. Can avoid excess copies for larger structures/arrays.
+		// @param    InVariable         The variable to set
+		// @param    InFunction         The function used to modify the variable. Note: called back at some later time on a worker thread
+		template<typename ValueType>
+		void AccessVariable(const FAnimNextVariableReference& InVariable, TUniqueFunction<void(ValueType&)> InFunction)
+		{
+			QueueTask([InVariable, Function = MoveTemp(InFunction)](const FInstanceTaskContext& InContext)
+			{
+				InContext.AccessVariable(InVariable, Function);
+			});
+		}
+
+		// Access the memory of the shared variable struct directly on the running injected instance.
+		// @param	InFunction			Function called with a reference to the variable's struct. Note: called back at some later time on a worker thread
+		template<typename StructType>
+		void AccessVariablesStruct(TUniqueFunction<void(StructType&)> InFunction) const
+		{
+			QueueTask([Function = MoveTemp(InFunction)](const FInstanceTaskContext& InContext)
+			{
+				InContext.AccessVariablesStruct(Function);
+			});
+		}
+
+		// Queues a task to run on the injected instance prior to execution. Use this to set variables etc.
+		ANIMNEXTANIMGRAPH_API void QueueTask(FUniqueInstanceTask&& InTask);
+
 	private:
 		// Sends this request to the specified host and it will attempt to play with the requested arguments
 		bool Inject(FInjectionRequestArgs&& InRequestArgs, FInjectionLifetimeEvents&& InLifetimeEvents, UObject* InHost, FModuleHandle InHandle);
@@ -242,11 +281,8 @@ namespace UE::AnimNext
 		// Validate this set of args is set up correctly for injection
 		static bool ValidateArgs(const FInjectionRequestArgs& InRequestArgs);
 
-		// Setup dependencies between the module being injected into and any module used for data interface bindings
-		static void SetupBindingModuleDependencies(UWorld* InWorld, FModuleHandle InHandle, const FInjectionRequestArgs& InRequestArgs);
-
-		// Remove dependencies between the module being injected into and any module used for data interface bindings
-		static void RemoveBindingModuleDependencies(UWorld* InWorld, FModuleHandle InHandle, const FInjectionRequestArgs& InRequestArgs);
+		// Flush any pending tasks, with the initialize task on the request args getting run once first
+		void FlushTasks(const FInstanceTaskContext& InContext);
 
 		// The request arguments
 		FInjectionRequestArgs RequestArgs;
@@ -265,6 +301,9 @@ namespace UE::AnimNext
 
 		// The injection event if we have injected already
 		TWeakPtr<FAnimNextTraitEvent> InjectionEvent;
+
+		// Queue of tasks to be executed next time this injection updates
+		TSpscQueue<FUniqueInstanceTask> TaskQueue;
 
 		// The current request status
 		EInjectionStatus Status = EInjectionStatus::None;

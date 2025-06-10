@@ -41,16 +41,21 @@ public:
 	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true"))
 	static ANIMNEXTANIMGRAPH_API UInjectionCallbackProxy* CreateProxyObjectForInjection(
 		UAnimNextComponent* AnimNextComponent,
-		FName SiteName,
+		UPARAM(meta=(AllowedType=FAnimNextAnimGraph)) FAnimNextVariableReference Site,
 		UObject* Object,
-		UAnimNextComponent* BindingComponent,
-		FInstancedStruct Payload,
+		FAnimNextFactoryParams FactoryParams = FAnimNextFactoryParams(),
 		FAnimNextInjectionBlendSettings BlendInSettings = FAnimNextInjectionBlendSettings(),
 		FAnimNextInjectionBlendSettings BlendOutSettings = FAnimNextInjectionBlendSettings());
 
 	// Un-inject a previously injected object. Cancelling this async tasks will also un-inject.
 	UFUNCTION(BlueprintCallable, Category="Animation|AnimNext", meta=(ExpandEnumAsExecs = "ReturnValue"))
 	ANIMNEXTANIMGRAPH_API EUninjectionResult Uninject();
+
+	// Sets a variable's value.
+	// @param    Name     The variable to set
+	// @param    Value    The value to set the variable to
+	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "AnimNext", DisplayName = "Set Variable", CustomThunk, meta = (CustomStructureParam = Value, AutoCreateRefTerm = "Variable, Value", UnsafeDuringActorConstruction))
+	ANIMNEXTANIMGRAPH_API void SetVariable(const FAnimNextVariableReference& Variable, const int32& Value);
 
 	// UObject Interface
 	ANIMNEXTANIMGRAPH_API virtual void BeginDestroy() override;
@@ -66,15 +71,16 @@ protected:
 	// Attempts to play an object with the specified payload. Returns whether it started or not.
 	ANIMNEXTANIMGRAPH_API bool Inject(
 		UAnimNextComponent* AnimNextComponent,
-		FName SiteName,
+		FAnimNextVariableReference Site,
 		UObject* Object,
-		UAnimNextComponent* BindingComponent,
-		FInstancedStruct&& Payload,
+		FAnimNextFactoryParams&& FactoryParams,
 		const UE::AnimNext::FInjectionBlendSettings& BlendInSettings,
 		const UE::AnimNext::FInjectionBlendSettings& BlendOutSettings);
 
 private:
 	void Reset();
+
+	DECLARE_FUNCTION(execSetVariable);
 
 	UE::AnimNext::FInjectionRequestPtr PlayingRequest;
 	bool bWasInterrupted = false;

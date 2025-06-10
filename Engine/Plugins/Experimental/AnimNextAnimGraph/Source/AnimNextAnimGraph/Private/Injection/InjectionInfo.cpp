@@ -1,16 +1,16 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InjectionInfo.h"
-#include "Injection/InjectionSite.h"
 
-#include "DataInterface/AnimNextDataInterfaceInstance.h"
+#include "AnimNextRigVMAsset.h"
+#include "Injection/InjectionSite.h"
+#include "UAFAssetInstance.h"
 #include "Graph/AnimNextAnimGraph.h"
-#include "StructUtils/PropertyBag.h"
 
 namespace UE::AnimNext
 {
 
-FInjectionInfo::FInjectionInfo(const FAnimNextDataInterfaceInstance& InInstance)
+FInjectionInfo::FInjectionInfo(const FUAFAssetInstance& InInstance)
 	: Instance(&InInstance)
 {
 	CacheInfo();
@@ -19,92 +19,40 @@ FInjectionInfo::FInjectionInfo(const FAnimNextDataInterfaceInstance& InInstance)
 void FInjectionInfo::CacheInfo() const
 {
 	check(Instance);
-	check(Instance->GetDataInterface());
+	check(Instance->GetAsset<UAnimNextRigVMAsset>());
+	DefaultInjectionSite = Instance->GetAsset<UAnimNextRigVMAsset>()->DefaultInjectionSite;
 
-	DefaultInjectableGraphIndex = INDEX_NONE;
-	InjectableGraphs.Reset();
+	InjectionSites.Reset();
+	Instance->GetAllVariablesOfType<FAnimNextAnimGraph>(InjectionSites);
 
-	const UPropertyBag* Struct = Instance->Variables.GetPropertyBagStruct();
-	const uint8* Memory = Instance->Variables.GetValue().GetMemory();
-	if(Struct == nullptr || Memory == nullptr)
+	if(DefaultInjectionSite.IsNone() && InjectionSites.Num() > 0)
 	{
-		return;
+		DefaultInjectionSite = InjectionSites[0];
 	}
+}
 
-	// Find the default value in our set of variables
-	// Note we dont recurse here as the struct views we cache cannot be relocated (e.g. held in an array) due to them being referenced
-	// elsewhere via raw ptrs in RigVM memory handles
-	int32 VariableIndex = 0;
-	for (TPropertyValueIterator<FProperty> It(Struct, Memory, EPropertyValueIteratorFlags::NoRecursion); It; ++It, ++VariableIndex)
+FAnimNextVariableReference FInjectionInfo::FindInjectionSite(const FInjectionSite& InSite) const
+{
+	if(!InSite.DesiredSite.IsNone())
 	{
-		const FStructProperty* Property = CastField<FStructProperty>(It.Key());
-		if(Property == nullptr)
+		// Linear search all the injection sites
+		for(const FAnimNextVariableReference& InjectionSite : InjectionSites)
 		{
-			continue;
-		}
-
-		if(Property->Struct->IsChildOf(FAnimNextAnimGraph::StaticStruct()))
-		{
-			const FAnimNextAnimGraph* Value = static_cast<const FAnimNextAnimGraph*>(It.Value());
-			FName GraphName = Property->GetFName();
-			TStructView<FAnimNextAnimGraph> GraphStructView(const_cast<FAnimNextAnimGraph&>(*Value));
-
-			int32 GraphIndex = InjectableGraphs.Emplace(GraphName, GraphStructView);
-
-			if(VariableIndex == Instance->GetDataInterface()->DefaultInjectionSiteIndex)
+			if(InSite.DesiredSite == InjectionSite)
 			{
-				DefaultInjectableGraphIndex = GraphIndex;
+				return InjectionSite;
 			}
 		}
 	}
 
-	if(DefaultInjectableGraphIndex == INDEX_NONE && InjectableGraphs.Num() > 0)
+	// Not found - optionally use fallback
+	const bool bUseModuleDefault = InSite.DesiredSite.IsNone() || InSite.bUseModuleFallback;
+	if(bUseModuleDefault && !DefaultInjectionSite.IsNone())
 	{
-		DefaultInjectableGraphIndex = 0;
-	}
-}
-
-bool FInjectionInfo::GetDefaultInjectableGraph(FName& OutName, TStructView<FAnimNextAnimGraph>& OutGraph) const
-{
-	if(DefaultInjectableGraphIndex == INDEX_NONE || !InjectableGraphs.IsValidIndex(DefaultInjectableGraphIndex))
-	{
-		return false;
+		return DefaultInjectionSite;
 	}
 
-	const FInjectableGraphInfo& InjectableGraph = InjectableGraphs[DefaultInjectableGraphIndex];
-	OutName = InjectableGraph.Name;
-	OutGraph = InjectableGraph.StructView;
-
-	return OutName != NAME_None && OutGraph.IsValid();
-}
-
-TStructView<FAnimNextAnimGraph> FInjectionInfo::FindInjectableGraphInstance(const FInjectionSite& InSite, FName& OutRealName) const
-{
-	FName SiteName = InSite.DesiredSiteName;
-	if(SiteName != NAME_None)
-	{
-		// Linear search all the injectable graphs for the name
-		const int32 InjectableGraphNum = InjectableGraphs.Num();
-		for(int32 InjectableGraphIndex = 0; InjectableGraphIndex < InjectableGraphNum; ++InjectableGraphIndex)
-		{
-			const FInjectableGraphInfo& InjectableGraphInfo = InjectableGraphs[InjectableGraphIndex];
-			if(SiteName == InjectableGraphInfo.Name)
-			{
-				OutRealName = SiteName;
-				return InjectableGraphInfo.StructView;
-			}
-		}
-	}
-
-	const bool bUseModuleDefault = SiteName == NAME_None || InSite.bUseModuleFallback;
-	if(bUseModuleDefault && InjectableGraphs.IsValidIndex(DefaultInjectableGraphIndex))
-	{
-		const FInjectableGraphInfo& InjectableGraphInfo = InjectableGraphs[DefaultInjectableGraphIndex];
-		OutRealName = InjectableGraphInfo.Name;
-		return InjectableGraphInfo.StructView;
-	}
-
-	return TStructView<FAnimNextAnimGraph>();
+	return FAnimNextVariableReference();
 }
 
 }

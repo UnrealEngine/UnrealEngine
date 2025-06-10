@@ -7,8 +7,7 @@
 #include "EvaluationVM/Tasks/NormalizeRotations.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "AnimNextAnimGraphSettings.h"
-#include "AnimNextDataInterfacePayload.h"
-#include "DataInterface/DataInterfaceStructAdapter.h"
+#include "Factory/AnimGraphFactory.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "TraitCore/NodeInstance.h"
@@ -120,31 +119,32 @@ namespace UE::AnimNext
 				{
 					const UAnimSequence* CurSequence = BlendSamples[CurSampleIndex].Animation;
 
-					FAnimNextDataInterfacePayload GraphPayload;
+					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForClass(CurSequence->GetClass());
+					FactoryParams.PushPublicTrait(
+						FSequencePlayerData(
+						{
+							.AnimSequence = CurSequence,
+							// Assume start position is normalized.
+							.StartPosition = SharedData->GetStartPosition(Binding) * CurSequence->GetPlayLength(),
+							.bLoop = SharedData->GetbLoop(Binding)
+						}));
 
-					// Create a default 'native data interface' payload via which we expect to communicate with the graph 
-					FInstancedStruct NewPayload;
-					FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-					NewNativeInterface.AnimSequence = CurSequence;
-
-					// Assume start position is normalized.
-					NewNativeInterface.StartPosition = SharedData->GetStartPosition(Binding) * CurSequence->GetPlayLength();
-					NewNativeInterface.Loop = SharedData->GetbLoop(Binding);
-
-					GraphPayload.AddNative(MoveTemp(NewPayload));
-
-					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, CurSequence, GraphPayload);
+					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, CurSequence, FactoryParams);
 					if (AnimationGraph != nullptr)
 					{
 						FSampleGraphState& TargetGraphState = InstanceData->SampleGraphs[CurSampleIndex];
 
 						const FName EntryPoint = NAME_None;
 						FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-						TargetGraphState.Instance = AnimationGraph->AllocateInstance(Owner.GetModuleInstance(), &Context, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), EntryPoint);
+						TargetGraphState.Instance = AnimationGraph->AllocateInstance(
+							{
+								.ModuleInstance = Owner.GetModuleInstance(),
+								.ParentContext = &Context,
+								.ParentGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(),
+								.EntryPoint = EntryPoint
+							});
 						TargetGraphState.ChildPtr = TargetGraphState.Instance->GetGraphRootPtr();
-						TargetGraphState.GraphPayload = MoveTemp(GraphPayload);
-
-						TargetGraphState.Instance->BindPublicVariables(TargetGraphState.GraphPayload.Get());
+						FactoryParams.InitializeInstance(*TargetGraphState.Instance.Get());
 					}
 				}
 			}

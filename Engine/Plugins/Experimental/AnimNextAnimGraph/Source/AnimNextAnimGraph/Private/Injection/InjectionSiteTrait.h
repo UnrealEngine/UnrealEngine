@@ -50,6 +50,12 @@ struct FAnimNextInjectionSiteTraitSharedData : public FAnimNextTraitSharedData
 
 namespace UE::AnimNext
 {
+	// Namespaced alias
+	using FInjectionSiteTraitData = FAnimNextInjectionSiteTraitSharedData; 
+}
+
+namespace UE::AnimNext
+{
 	/**
 	 * FInjectionSiteTrait
 	 * 

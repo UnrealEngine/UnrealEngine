@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DataInterface/AnimNextDataInterfaceInstance.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "TraitCore/Trait.h"
 #include "TraitCore/TraitSharedData.h"
@@ -14,6 +13,7 @@
 #include "EvaluationNotifiesTrait.generated.h"
 
 struct FEvaluationNotify_BaseInstance;
+struct FUAFAssetInstance;
 
 /**
  * Data needed to execute steering
@@ -59,7 +59,7 @@ struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, 
 		/** the evaluation notifies extracted from the current anim sequence */
 		TArray<FInstancedStruct> EvaluationNotifies;
 
-		FAnimNextDataInterfaceInstance* DataInterface = nullptr;
+		FUAFAssetInstance* Instance = nullptr;
 
 		/** Owner object the trait instance is associated to */
 		const UObject* HostObject;

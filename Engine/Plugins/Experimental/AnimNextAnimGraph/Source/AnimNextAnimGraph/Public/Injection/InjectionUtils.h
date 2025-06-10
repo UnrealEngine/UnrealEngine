@@ -4,9 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "InjectionRequest.h"
+#include "Factory/AnimNextFactoryParams.h"
 #include "Injection/InjectionSite.h"
 
-struct FAnimNextDataInterfaceInstance;
+struct FUAFAssetInstance;
 class UAnimNextComponent;
 
 namespace UE::AnimNext
@@ -34,6 +35,7 @@ namespace UE::AnimNext
 	// Optional arguments to PlayAnim
 	struct FPlayAnimArgs
 	{
+		FAnimNextFactoryParams FactoryParams;
 		float PlayRate = 1.0f;
 		float StartPosition = 0.0f;
 		ELoopMode LoopMode = ELoopMode::Auto;
@@ -69,7 +71,7 @@ namespace UE::AnimNext
 			UAnimNextComponent* InComponent,
 			const FInjectionSite& InSite,
 			UAnimSequence* InAnimSequence,
-			const FPlayAnimArgs& InArgs = FPlayAnimArgs(),
+			FPlayAnimArgs&& InArgs = FPlayAnimArgs(),
 			const FInjectionBlendSettings& InBlendInSettings = FInjectionBlendSettings(),
 			const FInjectionBlendSettings& InBlendOutSettings = FInjectionBlendSettings(),
 			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());
@@ -80,7 +82,7 @@ namespace UE::AnimNext
 			FModuleHandle InModuleHandle,
 			const FInjectionSite& InSite,
 			UAnimSequence* InAnimSequence,
-			const FPlayAnimArgs& InArgs = FPlayAnimArgs(),
+			FPlayAnimArgs&& InArgs = FPlayAnimArgs(),
 			const FInjectionBlendSettings& InBlendInSettings = FInjectionBlendSettings(),
 			const FInjectionBlendSettings& InBlendOutSettings = FInjectionBlendSettings(),
 			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());
@@ -91,7 +93,7 @@ namespace UE::AnimNext
 		// @param InHandle             The module handle being injected into
 		// @param InSite               The injection site to 'play' the asset on
 		// @param InAsset              The asset to 'play'
-		// @param InPayload            The payload for the asset to use
+		// @param InFactoryParams      The params used to manufacture a graph to run the injected object 
 		// @param InBindingComponent   A component to use to supply additional data interface bindings at the injection site
 		// @param InBindingModuleHandle A module to use to supply additional data interface bindings at the injection site
 		// @param InBlendInSettings    The blend in settings
@@ -102,8 +104,7 @@ namespace UE::AnimNext
 			UAnimNextComponent* InComponent,
 			const FInjectionSite& InSite,
 			UObject* InAsset,
-			FAnimNextDataInterfacePayload&& InPayload = FAnimNextDataInterfacePayload(),
-			UAnimNextComponent* InBindingComponent = nullptr,
+			FAnimNextFactoryParams&& InFactoryParams = FAnimNextFactoryParams(),
 			const FInjectionBlendSettings& InBlendInSettings = FInjectionBlendSettings(),
 			const FInjectionBlendSettings& InBlendOutSettings = FInjectionBlendSettings(),
 			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());
@@ -114,8 +115,7 @@ namespace UE::AnimNext
 			FModuleHandle InModuleHandle,
 			const FInjectionSite& InSite,
 			UObject* InAsset,
-			FAnimNextDataInterfacePayload&& InPayload = FAnimNextDataInterfacePayload(),
-			FModuleHandle InBindingModuleHandle = FModuleHandle(),
+			FAnimNextFactoryParams&& InFactoryParams = FAnimNextFactoryParams(),
 			const FInjectionBlendSettings& InBlendInSettings = FInjectionBlendSettings(),
 			const FInjectionBlendSettings& InBlendOutSettings = FInjectionBlendSettings(),
 			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());

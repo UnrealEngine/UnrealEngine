@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Common/GraphEditorSchemaActions.h"
+
+#include "AnimNextControllerBase.h"
 #include "EditorUtils.h"
 #include "AnimNextEdGraph.h"
 #include "AnimNextEdGraphNode.h"
@@ -13,8 +15,9 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Application/SlateApplication.h"
 #include "AnimNextUnitNode.h"
+#include "AnimNextSharedVariableNode.h"
 #include "Editor/RigVMEditorStyle.h"
-
+#include "Variables/AnimNextSharedVariables.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextSchemaActions"
 
@@ -145,13 +148,16 @@ UEdGraphNode* FAnimNextSchemaAction_DispatchFactory::PerformAction(UEdGraph* Par
 
 // *** Variable ***
 
-FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice)
+FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, const UObject* InSourceObject, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice)
 	: Name(InName)
 	, VariableAccessorChoice(InVariableAccessorChoice)
 {
+	check(InSourceObject->IsA<UAnimNextSharedVariables>() || InSourceObject->IsA<UScriptStruct>());
+	SourceObjectPath = InSourceObject->GetPathName();
+
 	if(InType.IsObjectType())
 	{
-		ObjectPath = InType.GetValueTypeObject()->GetPathName();
+		TypeObjectPath = InType.GetValueTypeObject()->GetPathName();
 	}
 
 	TypeName = InType.ToRigVMTemplateArgument().GetBaseCPPType();
@@ -196,7 +202,7 @@ const FLinearColor& FAnimNextSchemaAction_Variable::GetIconColor() const
 
 UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
 {
-	const auto AddNodeLambda = [](UEdGraph* ParentGraph, FName InName, const FString& InTypeName, const FString& InObjectPath, const FVector2f& Location, const bool bIsGetter) -> URigVMEdGraphNode*
+	const auto AddNodeLambda = [](UEdGraph* ParentGraph, FName InName, const FString& InSourceObjectPath, const FString& InTypeName, const FString& InTypeObjectPath, const FVector2f& Location, const bool bIsGetter) -> URigVMEdGraphNode*
 	{
 		IRigVMClientHost* Host = ParentGraph->GetImplementingOuter<IRigVMClientHost>();
 		if(Host == nullptr)
@@ -214,10 +220,42 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 		FString NodeName;
 
-		URigVMController* Controller = Host->GetRigVMClient()->GetController(ParentGraph);
+		UAnimNextControllerBase* Controller = CastChecked<UAnimNextControllerBase>(Host->GetRigVMClient()->GetController(ParentGraph));
 		Controller->OpenUndoBracket(TEXT("Add Variable"));
 
-		if (URigVMNode* ModelNode = Controller->AddVariableNodeFromObjectPath(InName, InTypeName, InObjectPath, bIsGetter, FString(), FDeprecateSlateVector2D(Location), NodeName, true, true))
+		UObject* CPPTypeObject = nullptr;
+		if (!InTypeObjectPath.IsEmpty())
+		{
+			CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(InTypeObjectPath);
+			if (CPPTypeObject == nullptr)
+			{
+				return nullptr;
+			}
+		}
+
+		UObject* SourceObject = nullptr;
+		if (!InSourceObjectPath.IsEmpty())
+		{
+			SourceObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(InSourceObjectPath);
+			if (SourceObject == nullptr)
+			{
+				return nullptr;
+			}
+		}
+
+		URigVMNode* ModelNode = nullptr;
+
+		// If the variable is from 'this' asset, we just need a standard variable node
+		if (ParentGraph->GetTypedOuter<UAnimNextSharedVariables>() == SourceObject)
+		{
+			ModelNode = Controller->AddVariableNode(InName, InTypeName, CPPTypeObject, bIsGetter, FString(), FDeprecateSlateVector2D(Location), NodeName, true, true);
+		}
+		else
+		{
+			ModelNode = Controller->AddSharedVariableNode(InSourceObjectPath, InName, InTypeName, CPPTypeObject, bIsGetter, FString(), FDeprecateSlateVector2D(Location), NodeName, true, true);
+		}
+
+		if (ModelNode)
 		{
 			for (UEdGraphNode* Node : ParentGraph->Nodes)
 			{
@@ -258,9 +296,9 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 			FText::FromString(FString::Printf(TEXT("Adds a getter node for variable %s"), *Name.ToString())),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, Name = Name, TypeName = TypeName, ObjectPath = ObjectPath]
+				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, Name = Name, SourceObjectPath = SourceObjectPath, TypeName = TypeName, TypeObjectPath = TypeObjectPath]
 				{
-					AddNodeLambda(ParentGraph, Name, TypeName, ObjectPath, Location, true);
+					AddNodeLambda(ParentGraph, Name, SourceObjectPath, TypeName, TypeObjectPath, Location, true);
 				}),
 				FCanExecuteAction()
 			)
@@ -271,9 +309,9 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 			FText::FromString(FString::Printf(TEXT("Adds a setter node for variable %s"), *Name.ToString())),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, Name = Name, TypeName = TypeName, ObjectPath = ObjectPath]
+				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, Name = Name, SourceObjectPath = SourceObjectPath, TypeName = TypeName, ObjectPath = TypeObjectPath]
 				{
-					AddNodeLambda(ParentGraph, Name, TypeName, ObjectPath, Location, false);
+					AddNodeLambda(ParentGraph, Name, SourceObjectPath, TypeName, ObjectPath, Location, false);
 				}),
 				FCanExecuteAction()
 			)
@@ -294,7 +332,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 	else
 	{
 		const bool bIsGetter = VariableAccessorChoice == EVariableAccessorChoice::Get;
-		return AddNodeLambda(ParentGraph, Name, TypeName, ObjectPath, Location, bIsGetter);
+		return AddNodeLambda(ParentGraph, Name, SourceObjectPath, TypeName, TypeObjectPath, Location, bIsGetter);
 	}
 }
 

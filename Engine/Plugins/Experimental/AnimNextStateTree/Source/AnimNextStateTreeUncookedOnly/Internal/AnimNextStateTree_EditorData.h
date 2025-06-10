@@ -15,6 +15,7 @@ protected:
 	virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
 
 	friend class UAnimNextStateTreeFactory;
+	friend class UAnimNextStateTreeTreeEditorData;
 
 	// IRigVMClientHost interface
 	virtual void RecompileVM() override;
@@ -27,4 +28,11 @@ protected:
 
 	// Allows this asset to generate graphs to be injected at compilation time
 	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) override;
+
+	void RefreshCombinedVariablesPropertyBag();
+
+private:
+	// Property bag that forms the root parameters. Consists of all combined variables from shared variable assets/structs.
+	UPROPERTY()
+	FInstancedPropertyBag CombinedVariablesPropertyBag;
 };

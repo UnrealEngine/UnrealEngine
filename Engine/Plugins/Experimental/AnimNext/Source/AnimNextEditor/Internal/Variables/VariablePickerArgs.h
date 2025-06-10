@@ -1,0 +1,53 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Delegates/Delegate.h"
+#include "Variables/SAddVariablesDialog.h"
+
+struct FAnimNextVariableReference;
+struct FAnimNextSoftVariableReference;
+struct FAnimNextParamType;
+
+namespace UE::AnimNext::Editor
+{
+
+// Delegate called when a variable has been picked. Graph argument is invalid when an unbound variable is chosen.
+using FOnVariablePicked = TDelegate<void(const FAnimNextSoftVariableReference& /*InSoftVariableReference*/, const FAnimNextParamType& /*InType*/)>;
+
+// Delegate called to filter variables for display to the user
+using FOnFilterVariable = TDelegate<EFilterVariableResult(const FAnimNextSoftVariableReference& /*InSoftVariableReference*/)>;
+
+// Delegate called to determined context sensitivity
+using FOnIsContextSensitive = TDelegate<bool()>;
+
+// Delegate called when context sensitivity changes
+using FOnContextSensitivityChanged = TDelegate<void(bool)>;
+
+struct FVariablePickerArgs
+{
+	FVariablePickerArgs() = default;
+
+	// Delegate used to signal whether selection has changed
+	FSimpleDelegate OnSelectionChanged;
+
+	// Delegate called when a single variable has been picked
+	FOnVariablePicked OnVariablePicked;
+
+	// Delegate called to filter variables for display to the user
+	FOnFilterVariable OnFilterVariable;
+
+	// Delegate called to filter variables by type for display to the user
+	FOnFilterVariableType OnFilterVariableType;
+
+	// Delegate called to determined context sensitivity
+	FOnIsContextSensitive* OnIsContextSensitive = nullptr;
+
+	// Delegate called when context sensitivity changes
+	FOnContextSensitivityChanged OnContextSensitivityChanged;
+
+	// Whether the search box should be focussed on widget creation
+	bool bFocusSearchWidget = true;
+};
+
+}

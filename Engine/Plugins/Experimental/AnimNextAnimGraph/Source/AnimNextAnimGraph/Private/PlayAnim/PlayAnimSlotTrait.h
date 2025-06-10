@@ -94,9 +94,6 @@ namespace UE::AnimNext
 			// The module used by the graph instance, as selected by the chooser
 			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
 
-			// Payloads for the graph instance when instantiated
-			FAnimNextDataInterfacePayload Payload;
-
 			// The graph instance
 			TSharedPtr<FAnimNextGraphInstance> GraphInstance;
 
@@ -111,7 +108,7 @@ namespace UE::AnimNext
 			bool bWasRelevant = false;
 
 			// Initializes a request to begin playing
-			void Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload&& InPayload);
+			void Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph);
 
 			FWeakTraitPtr GetChildPtr() const
 			{

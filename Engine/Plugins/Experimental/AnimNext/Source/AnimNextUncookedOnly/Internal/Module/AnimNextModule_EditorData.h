@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "AnimNextEdGraph.h"
-#include "DataInterface/AnimNextDataInterface_EditorData.h"
+#include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "AnimNextExecuteContext.h"
 #include "Module/RigVMTrait_ModuleEventDependency.h"
 #include "AnimNextModule_EditorData.generated.h"
@@ -31,7 +31,7 @@ namespace UE::AnimNext::Editor
 
 /** Editor data for AnimNext modules */
 UCLASS(MinimalAPI)
-class UAnimNextModule_EditorData : public UAnimNextDataInterface_EditorData
+class UAnimNextModule_EditorData : public UAnimNextSharedVariables_EditorData
 {
 	GENERATED_BODY()
 

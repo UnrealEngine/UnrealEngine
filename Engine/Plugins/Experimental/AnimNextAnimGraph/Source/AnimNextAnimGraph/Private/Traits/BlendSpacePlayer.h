@@ -12,52 +12,7 @@
 #include "TraitInterfaces/IContinuousBlend.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
-#include "AnimNextDataInterfacePayload.h"
-
-#include "BlendSpacePlayer.generated.h"
-
-USTRUCT(meta = (DisplayName = "Blend Space Player"))
-struct FAnimNextBlendSpacePlayerTraitSharedData : public FAnimNextTraitSharedData
-{
-	GENERATED_BODY()
-
-	/** The blend space to play. */
-	UPROPERTY(EditAnywhere, Category = "Default", meta = (ExportAsReference = "true"))
-	TObjectPtr<UBlendSpace> BlendSpace;
-
-	/** The location on the x-axis to sample. */
-	UPROPERTY(EditAnywhere, Category = "Default")
-	float XAxisSamplePoint = 0.0f;
-
-	/** The location on the y-axis to sample. */
-	UPROPERTY(EditAnywhere, Category = "Default")
-	float YAxisSamplePoint = 0.0f;
-
-	/** The play rate multiplier at which this blend space plays. */
-	UPROPERTY(EditAnywhere, Category = "Default")
-	float PlayRate = 1.0f;
-
-	/** The time at which we should start playing this blend space. This is normalized in the [0,1] range. */
-	UPROPERTY(EditAnywhere, Category = "Default")
-	float StartPosition = 0.0f;
-
-	/** Whether to loop the animation */
-	UPROPERTY(EditAnywhere, Category = "Default")
-	bool bLoop = false;
-
-	// Latent pin support boilerplate
-	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-		GeneratorMacro(BlendSpace) \
-		GeneratorMacro(XAxisSamplePoint) \
-		GeneratorMacro(YAxisSamplePoint) \
-		GeneratorMacro(PlayRate) \
-		GeneratorMacro(StartPosition) \
-		GeneratorMacro(bLoop) \
-
-
-	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextBlendSpacePlayerTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
-	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
-};
+#include "Traits/BlendSpacePlayerTraitData.h"
 
 namespace UE::AnimNext
 {
@@ -74,8 +29,6 @@ namespace UE::AnimNext
 
 		struct FSampleGraphState
 		{
-			FAnimNextDataInterfacePayload GraphPayload;
-
 			// The graph instance
 			TSharedPtr<FAnimNextGraphInstance> Instance;
 
@@ -101,7 +54,7 @@ namespace UE::AnimNext
 			TArray<FSampleGraphState> SampleGraphs;
 
 			// Cached value of the blend space we are playing
-			TObjectPtr<UBlendSpace> BlendSpace;
+			TObjectPtr<const UBlendSpace> BlendSpace;
 
 			// Cached blend samples updated by task and used to interpolate between points over time
 			TArray<FBlendSampleData> BlendSamplesData;

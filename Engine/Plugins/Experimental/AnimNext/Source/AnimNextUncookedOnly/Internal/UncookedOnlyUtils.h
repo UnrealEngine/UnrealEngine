@@ -17,6 +17,9 @@
 
 #define UE_API ANIMNEXTUNCOOKEDONLY_API
 
+class UAnimNextSharedVariables;
+struct FAnimNextSoftVariableReference;
+struct FAnimNextVariableReference;
 struct FAnimNextGetVariableCompileContext;
 struct FAnimNextVariableBindingData;
 struct FEdGraphPinType;
@@ -75,16 +78,6 @@ struct FAnimNextAssetRegistryExportedVariable
 		, Flags((uint32)InFlags) 
 	{}
 
-	bool operator==(const FAnimNextAssetRegistryExportedVariable& Other) const
-	{
-		return Name == Other.Name;
-	}
-
-	friend uint32 GetTypeHash(const FAnimNextAssetRegistryExportedVariable& Entry)
-	{
-		return GetTypeHash(Entry.Name);
-	}
-
 	EAnimNextExportedVariableFlags GetFlags() const
 	{
 		return (EAnimNextExportedVariableFlags)Flags;
@@ -98,6 +91,36 @@ struct FAnimNextAssetRegistryExportedVariable
 
 	UPROPERTY()
 	uint32 Flags = (int32)EAnimNextExportedVariableFlags::NoFlags;
+};
+
+USTRUCT()
+struct FAnimNextAssetRegistryExportedSharedVariableAsset
+{
+	GENERATED_BODY()
+
+	FAnimNextAssetRegistryExportedSharedVariableAsset() = default;
+
+	FAnimNextAssetRegistryExportedSharedVariableAsset(const UAnimNextSharedVariables* InSharedVariables)
+		: SharedVariablesAsset(InSharedVariables)
+	{}
+
+	UPROPERTY()
+	TObjectPtr<const UAnimNextSharedVariables> SharedVariablesAsset;
+};
+
+USTRUCT()
+struct FAnimNextAssetRegistryExportedSharedVariableStruct
+{
+	GENERATED_BODY()
+
+	FAnimNextAssetRegistryExportedSharedVariableStruct() = default;
+
+	FAnimNextAssetRegistryExportedSharedVariableStruct(const UScriptStruct* InStruct)
+		: SharedVariablesStruct(InStruct)
+	{}
+
+	UPROPERTY()
+	TObjectPtr<const UScriptStruct> SharedVariablesStruct;
 };
 
 USTRUCT()
@@ -143,6 +166,12 @@ struct FAnimNextAssetRegistryExports
 
 	UPROPERTY()
 	TArray<FAnimNextAssetRegistryExportedVariable> Variables;
+
+	UPROPERTY()
+	TArray<FAnimNextAssetRegistryExportedSharedVariableAsset> SharedVariableAssets;
+
+	UPROPERTY()
+	TArray<FAnimNextAssetRegistryExportedSharedVariableStruct> SharedVariableStructs;
 
 	UPROPERTY()
 	TArray<FAnimNextAssetRegistryManifestNode> ManifestNodes;
@@ -216,7 +245,7 @@ struct FUtils
 
 	// Gets the exported variables that are used by a RigVM asset
 	static UE_API void GetAssetVariables(const UAnimNextRigVMAssetEditorData* EditorData, FAnimNextAssetRegistryExports& OutExports);
-	static UE_API void GetAssetVariables(const UAnimNextRigVMAssetEditorData* EditorData, TSet<FAnimNextAssetRegistryExportedVariable>& OutExports);
+	static UE_API void GetAssetVariables(const UAnimNextRigVMAssetEditorData* EditorData, TSet<FAnimNextAssetRegistryExportedVariable>& OutExports, TArray<FAnimNextAssetRegistryExportedSharedVariableAsset>& OutExportedSharedVariableAssets, TArray<FAnimNextAssetRegistryExportedSharedVariableStruct>& OutExportedSharedVariableStructs);
 
 	// Gets the exported public functions that are used by a RigVM asset
 	static UE_API void GetAssetFunctions(const UAnimNextRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
@@ -231,10 +260,11 @@ struct FUtils
 	static UE_API void CreateFunctionLibraryOutlinerItemsRecursive(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, FWorkspaceOutlinerItemExport& RootExport, int32 ParentExportIndex, const TArray<FRigVMGraphFunctionData>& PublicFunctions, const TArray<FRigVMGraphFunctionData>& PrivateFunctions);
 	static UE_API void CreateFunctionsOutlinerItemsRecursive(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, FWorkspaceOutlinerItemExport& RootExport, int32 ParentExportIndex, const TArray<FRigVMGraphFunctionData>& Functions, bool bPublicFunctions);
 
-	// Attempts to determine the type from a parameter name
+	// Attempts to determine the type from a variable name & asset/struct path
 	// If the name cannot be found, the returned type will be invalid
 	// Note that this is expensive and can query the asset registry
-	static UE_API FAnimNextParamType GetParameterTypeFromName(FName InName);
+	static UE_API FAnimNextParamType FindVariableType(const FAnimNextVariableReference& InVariableReference);
+	static UE_API FAnimNextParamType FindVariableType(const FAnimNextSoftVariableReference& InSoftVariableReference);
 
 	// Returns an user friendly name for the Function Library
 	static UE_API const FText& GetFunctionLibraryDisplayName();

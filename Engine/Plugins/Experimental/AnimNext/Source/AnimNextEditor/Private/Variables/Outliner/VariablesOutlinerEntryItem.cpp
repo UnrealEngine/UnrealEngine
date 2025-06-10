@@ -51,6 +51,7 @@ class SVariablesOutlinerEntrylabel : FSceneOutlinerCommonLabelData, public SComp
 			.Padding(0.0f, 2.0f)
 			[
 				SAssignNew(TextBlock, SInlineEditableTextBlock)
+				.IsReadOnly(this, &SVariablesOutlinerEntrylabel::CanRename)
 				.Text(this, &SVariablesOutlinerEntrylabel::GetDisplayText)
 				.HighlightText(SceneOutliner.GetFilterHighlightText())
 				.ColorAndOpacity(this, &SVariablesOutlinerEntrylabel::GetForegroundColor)
@@ -138,6 +139,15 @@ class SVariablesOutlinerEntrylabel : FSceneOutlinerCommonLabelData, public SComp
 		return false;
 	}
 
+	bool CanRename() const
+	{
+		if (const TSharedPtr<FVariablesOutlinerEntryItem> Item = TreeItem.Pin())
+		{
+			return Item->PropertyPath.IsPathToFieldEmpty() && Item->WeakEntry.Get() != nullptr;
+		}
+		return false;
+	}
+	
 	virtual FSlateColor GetForegroundColor() const override
 	{
 		const TOptional<FLinearColor> BaseColor = FSceneOutlinerCommonLabelData::GetForegroundColor(*TreeItem.Pin());
@@ -154,25 +164,41 @@ FVariablesOutlinerEntryItem::FVariablesOutlinerEntryItem(UAnimNextVariableEntry*
 {
 }
 
+FVariablesOutlinerEntryItem::FVariablesOutlinerEntryItem(const FProperty* InProperty)
+	: ISceneOutlinerTreeItem(FVariablesOutlinerEntryItem::Type)
+	, PropertyPath(InProperty)
+{
+}
+
 bool FVariablesOutlinerEntryItem::IsValid() const
 {
-	return WeakEntry.Get() != nullptr;
+	return WeakEntry.Get() != nullptr || PropertyPath.Get() != nullptr;
 }
 
 FSceneOutlinerTreeItemID FVariablesOutlinerEntryItem::GetID() const
 {
-	return HashCombine(GetTypeHash(WeakEntry.Get()), GetTypeHash(WeakDataInterfaceEntry.Get()));
+	if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
+	{
+		return HashCombine(GetTypeHash(Entry), GetTypeHash(WeakDataInterfaceEntry.Get()));
+	}
+	else
+	{
+		return HashCombine(GetTypeHash(PropertyPath), GetTypeHash(WeakDataInterfaceEntry.Get()));
+	}
 }
 
 FString FVariablesOutlinerEntryItem::GetDisplayString() const
 {
-	UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get();
-	if(Entry == nullptr)
+	if(UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get())
 	{
-		return FString();
+		return Entry->GetDisplayName().ToString();
+	}
+	else if (const FProperty* Property = PropertyPath.Get())
+	{
+		return Property->GetName();
 	}
 
-	return Entry->GetDisplayName().ToString();
+	return FString();
 }
 
 TSharedRef<SWidget> FVariablesOutlinerEntryItem::GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
@@ -184,25 +210,25 @@ TSharedRef<SWidget> FVariablesOutlinerEntryItem::GenerateLabelWidget(ISceneOutli
 
 FString FVariablesOutlinerEntryItem::GetPackageName() const
 {
-	UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get();
-	if(Entry == nullptr)
+	if(UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get())
 	{
-		return ISceneOutlinerTreeItem::GetPackageName();
+		return Entry->GetPackage()->GetName();
 	}
-
-	return Entry->GetPackage()->GetName();
+	else if (const FProperty* Property = PropertyPath.Get())
+	{
+		return Property->GetOwner<UScriptStruct>()->GetPackage()->GetName();
+	}
+	
+	return ISceneOutlinerTreeItem::GetPackageName();
 }
 
 void FVariablesOutlinerEntryItem::Rename(const FText& InNewName)
 {
-	UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get();
-	if(Entry == nullptr)
+	if(UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get())
 	{
-		return;
+		FScopedTransaction Transaction(LOCTEXT("RenameVariable", "Rename variable"));
+		Entry->SetEntryName(FName(*InNewName.ToString()));
 	}
-
-	FScopedTransaction Transaction(LOCTEXT("RenameVariable", "Rename variable"));
-	Entry->SetEntryName(FName(*InNewName.ToString()));
 }
 
 bool FVariablesOutlinerEntryItem::ValidateName(const FText& InNewName, FText& OutErrorMessage) const

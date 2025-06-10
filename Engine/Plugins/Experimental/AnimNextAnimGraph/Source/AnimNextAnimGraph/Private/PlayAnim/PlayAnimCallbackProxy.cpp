@@ -5,6 +5,7 @@
 #include "Component/AnimNextComponent.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "Injection/InjectionUtils.h"
+#include "Variables/AnimNextVariableReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayAnimCallbackProxy)
 
@@ -48,9 +49,10 @@ bool UPlayAnimCallbackProxy::Play(
 		LifetimeEvents.OnInterrupted.BindUObject(this, &UPlayAnimCallbackProxy::OnPlayAnimInterrupted);
 		LifetimeEvents.OnBlendingOut.BindUObject(this, &UPlayAnimCallbackProxy::OnPlayAnimBlendingOut);
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		PlayingRequest = UE::AnimNext::FInjectionUtils::PlayAnim(
 			AnimNextComponent,
-			UE::AnimNext::FInjectionSite(SiteName),
+			UE::AnimNext::FInjectionSite(FAnimNextVariableReference(SiteName)),
 			AnimSequence,
 			{ 
 				.PlayRate = PlayRate,
@@ -59,6 +61,7 @@ bool UPlayAnimCallbackProxy::Play(
 			BlendInSettings,
 			BlendOutSettings,
 			MoveTemp(LifetimeEvents));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bWasInterrupted = false;
 	}
 

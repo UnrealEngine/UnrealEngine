@@ -37,7 +37,7 @@
 #include "TraitInterfaces/IEvaluate.h"
 
 #include "PrimitiveSceneProxy.h"
-
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimNextTargetSystem)
 
@@ -66,7 +66,7 @@ namespace UE::MovieScene
 	/** Pre-animation traits for skeletal animations */
 	struct FPreAnimatedAnimNextMixedSkeletalAnimationTraits : FBoundObjectPreAnimatedStateTraits
 	{
-		using KeyType = TTuple<FObjectKey, FName>;
+		using KeyType = TTuple<FObjectKey, FAnimNextVariableReference>;
 		using StorageType = FPreAnimatedAnimNextState;
 
 		void RestorePreAnimatedValue(const KeyType& ObjectAndInjectionSite, StorageType& InOutCachedValue, const FRestoreStateParams& Params)
@@ -128,7 +128,7 @@ namespace UE::MovieScene
 	{
 		static TAutoRegisterPreAnimatedStorageID<FPreAnimatedAnimNextMixedSkeletalAnimationStorage> StorageID;
 
-		void BeginTrackingEntity(FMovieSceneEntityID EntityID, bool bWantsRestoreState, FRootInstanceHandle RootInstanceHandle, UAnimNextComponent* Component, FName InjectionSite)
+		void BeginTrackingEntity(FMovieSceneEntityID EntityID, bool bWantsRestoreState, FRootInstanceHandle RootInstanceHandle, UAnimNextComponent* Component, FAnimNextVariableReference InjectionSite)
 		{
 			if (!this->ParentExtension->IsCapturingGlobalState() && !bWantsRestoreState)
 			{
@@ -147,7 +147,7 @@ namespace UE::MovieScene
 		}
 
 		template<typename OnCacheValue /* StorageType(const KeyType&) */>
-		void CachePreAnimatedValue(UAnimNextComponent* Component, FName InjectionSite, OnCacheValue&& CacheCallback)
+		void CachePreAnimatedValue(UAnimNextComponent* Component, FAnimNextVariableReference InjectionSite, OnCacheValue&& CacheCallback)
 		{
 			EPreAnimatedCaptureSourceTracking TrackingMode = EPreAnimatedCaptureSourceTracking::CacheIfTracked;
 
@@ -244,15 +244,17 @@ namespace UE::MovieScene
 
 			if (AnimNextComponent)
 			{
-				UE::AnimNext::FInjectionSite InjectionSite(InjectionTarget->InjectionSiteName);
-				if (InjectionSite.DesiredSiteName == NAME_None)
+				UE::AnimNext::FInjectionSite InjectionSite(InjectionTarget->InjectionSite);
+				if (InjectionSite.DesiredSite.IsNone())
 				{
-					InjectionSite.DesiredSiteName = GSequencerDefaultAnimNextInjectionSite;
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					InjectionSite.DesiredSite = FAnimNextVariableReference(GSequencerDefaultAnimNextInjectionSite);
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					InjectionSite.bUseModuleFallback = true;
 				}
 
 				// If not currently injected, inject
-				FMovieSceneAnimNextTargetData* TargetData = System->CurrentTargets.FindByPredicate([AnimNextComponent, InjectionSite](const FMovieSceneAnimNextTargetData& Data) { return Data.AnimNextComponent == AnimNextComponent && Data.InjectionSite.DesiredSiteName == InjectionSite.DesiredSiteName;});
+				FMovieSceneAnimNextTargetData* TargetData = System->CurrentTargets.FindByPredicate([AnimNextComponent, InjectionSite](const FMovieSceneAnimNextTargetData& Data) { return Data.AnimNextComponent == AnimNextComponent && Data.InjectionSite.DesiredSite == InjectionSite.DesiredSite;});
 
 				if (!TargetData)
 				{
@@ -265,7 +267,7 @@ namespace UE::MovieScene
 					TargetData->InjectionRequestHandle = UE::AnimNext::FInjectionUtils::InjectEvaluationModifier(AnimNextComponent, TargetData->Modifier.ToSharedRef(), TargetData->InjectionSite);
 
 					// For now, we always restore state
-					PreAnimatedStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), AnimNextComponent, InjectionSite.DesiredSiteName);
+					PreAnimatedStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), AnimNextComponent, InjectionSite.DesiredSite);
 					PreAnimatedSkelMeshCompStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), SkeletalMeshComponent);
 
 					bool bAnimNextModuleEnabled = AnimNextComponent->IsEnabled();
@@ -279,7 +281,7 @@ namespace UE::MovieScene
 						return State;
 					};
 
-					PreAnimatedStorage->CachePreAnimatedValue(AnimNextComponent, InjectionSite.DesiredSiteName, OnCacheAnimatedState);
+					PreAnimatedStorage->CachePreAnimatedValue(AnimNextComponent, InjectionSite.DesiredSite, OnCacheAnimatedState);
 					PreAnimatedSkelMeshCompStorage->CachePreAnimatedValue(FCachePreAnimatedValueParams(), SkeletalMeshComponent);
 
 					// Force enable the anim next module if not currently enabled
@@ -307,6 +309,24 @@ void FMovieSceneAnimMixerEvaluationModifier::PostEvaluate(UE::AnimNext::FEvaluat
 		Context.AppendTaskPtr(TaskToInject);
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+bool FMovieSceneAnimNextInjectionTarget::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	return false;
+}
+
+void FMovieSceneAnimNextInjectionTarget::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		InjectionSite = FAnimNextVariableReference(InjectionSiteName_DEPRECATED);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+#endif
 
 UMovieSceneAnimNextTargetSystem::UMovieSceneAnimNextTargetSystem(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)

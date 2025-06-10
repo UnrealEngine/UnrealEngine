@@ -199,6 +199,83 @@ namespace UE::AnimNext
 	}
 #endif
 
+	uint32 FTrait::GetVariableMappedLatentPropertyHandles(
+		const FAnimNextTraitSharedData* InSharedData,
+		TArray<FLatentPropertyMetadata>& OutLatentPropertyHandles,
+		bool bFilterEditorOnly,
+		const TFunction<uint16(FName PropertyName)>& GetTraitVariableMappingIndex) const
+	{
+		uint32 NumHandlesAdded = 0;
+
+		const UStruct* BaseStruct = GetTraitSharedDataStruct();
+
+		// The property linked list on UScriptStruct iterates over the properties starting in the derived type
+		// but with latent properties, the base type should be the first to be visited.
+		// Gather our struct hierarchy from most derived to base
+		TArray<const UStruct*> StructHierarchy;
+
+		do
+		{
+			StructHierarchy.Add(BaseStruct);
+			BaseStruct = BaseStruct->GetSuperStruct();
+		}
+		while (BaseStruct != nullptr);
+
+		// Gather our latent properties from base to most derived
+		for (auto It = StructHierarchy.rbegin(); It != StructHierarchy.rend(); ++It)
+		{
+			const UStruct* SharedDataStruct = *It;
+			for (const FField* Field = SharedDataStruct->ChildProperties; Field != nullptr; Field = Field->Next)
+			{
+				const FProperty* Property = CastField<FProperty>(Field);
+
+				if (bFilterEditorOnly && Property->IsEditorOnlyProperty())
+				{
+					continue;	// Skip editor only properties if we don't need them
+				}
+
+				// By default, properties are latent
+				// However, there are exceptions:
+				//     - Properties of trait handle type are never lazy since they just encode graph connectivity
+				
+				bool bIsPotentiallyLatent = true;
+				const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+				if (StructProperty != nullptr && StructProperty->Struct == FAnimNextTraitHandle::StaticStruct())
+				{
+					bIsPotentiallyLatent = false;
+				}
+
+				if (!bIsPotentiallyLatent)
+				{
+					continue;	// Skip non-latent properties
+				}
+
+				if (!IsPropertyLatent(*InSharedData, Property->GetFName()))
+				{
+					// Skip properties not part of the latent macro enumerator
+					// This can occur if the property is missing from the enumerator by mistake
+					// in which case we'll warn during compilation
+					continue;
+				}
+
+				FLatentPropertyMetadata Metadata;
+				Metadata.Name = Property->GetFName();
+				Metadata.RigVMIndex = GetTraitVariableMappingIndex(Property->GetFName());
+
+				// Always false for now, we don't support freezing yet
+				Metadata.bCanFreeze = false;
+
+				// Always true for now when calling this function
+				Metadata.bUsesVariableCopy = true;
+
+				OutLatentPropertyHandles.Add(Metadata);
+				NumHandlesAdded++;
+			}
+		}
+
+		return NumHandlesAdded;
+	}
+
 	FTraitStaticInitHook::FTraitStaticInitHook(TraitConstructorFunc InTraitConstructor)
 		: TraitConstructor(InTraitConstructor)
 	{

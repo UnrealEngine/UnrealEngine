@@ -4,13 +4,15 @@
 
 #include "CoreMinimal.h"
 
-#if WITH_EDITOR
 #include "Serialization/MemoryWriter.h"
+#include "StructUtils/StructView.h"
 
 #include "TraitCore/LatentPropertyHandle.h"
 #include "TraitCore/NodeHandle.h"
 #include "TraitCore/NodeTemplateRegistryHandle.h"
 #include "UObject/SoftObjectPath.h"
+
+struct FAnimNextTraitSharedData;
 
 namespace UE::AnimNext
 {
@@ -47,6 +49,7 @@ namespace UE::AnimNext
 		// Called once node writing has terminated
 		ANIMNEXTANIMGRAPH_API void EndNodeWriting();
 
+#if WITH_EDITOR
 		// Writes out the provided node using the trait properties
 		// Nodes must be written in the same order they were registered in
 		ANIMNEXTANIMGRAPH_API void WriteNode(
@@ -54,6 +57,14 @@ namespace UE::AnimNext
 			const TFunction<FString(uint32 TraitIndex, FName PropertyName)>& GetTraitProperty,
 			const TFunction<uint16(uint32 TraitIndex, FName PropertyName)>& GetTraitLatentPropertyIndex
 			);
+#endif
+
+		// Writes out the provided node using the trait properties
+		// Nodes must be written in the same order they were registered in
+		void WriteNode(
+			const FNodeHandle NodeHandle,
+			TFunctionRef<uint16(uint32 TraitIndex, FName PropertyName)> GetTraitLatentPropertyIndex,
+			TFunctionRef<TConstStructView<FAnimNextTraitSharedData>(uint32 TraitIndex)> GetTraitData);
 
 		// Returns the error state
 		[[nodiscard]] ANIMNEXTANIMGRAPH_API EErrorState GetErrorState() const;
@@ -102,4 +113,4 @@ namespace UE::AnimNext
 		EErrorState ErrorState;
 	};
 }
-#endif
+

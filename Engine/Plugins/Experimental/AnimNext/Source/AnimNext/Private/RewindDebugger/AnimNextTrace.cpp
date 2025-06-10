@@ -4,7 +4,7 @@
 
 #include "ObjectTrace.h"
 #include "Chaos/ParticleDirtyFlags.h"
-#include "DataInterface/AnimNextDataInterfaceInstance.h"
+#include "UAFAssetInstance.h"
 #include "Misc/HashBuilder.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Serialization/MemoryWriter.h"
@@ -68,10 +68,10 @@ void FAnimNextTrace::Reset()
 	GTracedPropertyDescs.Empty();
 }
 
-void FAnimNextTrace::OutputAnimNextInstance(const FAnimNextDataInterfaceInstance* DataInterface, const UObject* OuterObject)
+void FAnimNextTrace::OutputAnimNextInstance(const FUAFAssetInstance* AnimNextInstance, const UObject* OuterObject)
 {
 	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AnimNextChannel);
-	if (!bChannelEnabled || DataInterface == nullptr)
+	if (!bChannelEnabled || AnimNextInstance == nullptr)
 	{
 		return;
 	}
@@ -81,7 +81,7 @@ void FAnimNextTrace::OutputAnimNextInstance(const FAnimNextDataInterfaceInstance
 		return;
 	}
 	
-	uint64 InstanceId = DataInterface->GetUniqueId();
+	uint64 InstanceId = AnimNextInstance->GetUniqueId();
 
 	bool bTrace = false;
 
@@ -100,21 +100,21 @@ void FAnimNextTrace::OutputAnimNextInstance(const FAnimNextDataInterfaceInstance
 
 	if (bTrace)
 	{
-		if (DataInterface->GetHost())
+		if (AnimNextInstance->GetHost())
 		{
-			OutputAnimNextInstance(DataInterface->GetHost(), OuterObject);
+			OutputAnimNextInstance(AnimNextInstance->GetHost(), OuterObject);
 		}
-		
+
 		TRACE_OBJECT(OuterObject);
-		TRACE_OBJECT(DataInterface->GetDataInterface());
+		TRACE_OBJECT(AnimNextInstance->GetAsset<UAnimNextRigVMAsset>());
 		
-		const FAnimNextDataInterfaceInstance* HostInstance = DataInterface->GetHost();
+		const FUAFAssetInstance* HostInstance = AnimNextInstance->GetHost();
 
 		UE_TRACE_LOG(AnimNext, Instance, AnimNextChannel)
 			<< Instance.InstanceId(InstanceId)
 			<< Instance.OuterObjectId(FObjectTrace::GetObjectId(OuterObject))
 			<< Instance.HostInstanceId(HostInstance ? HostInstance->GetUniqueId() : 0)
-			<< Instance.AssetId(FObjectTrace::GetObjectId(DataInterface->GetDataInterface()));
+			<< Instance.AssetId(FObjectTrace::GetObjectId(AnimNextInstance->GetAsset<UAnimNextRigVMAsset>()));
 	}
 }
 
@@ -134,7 +134,7 @@ uint32 GetPropertyDescHash(const TConstArrayView<FPropertyBagPropertyDesc>& Desc
 	return HashBuilder.GetHash();
 }
 
-void FAnimNextTrace::OutputAnimNextVariables(const FAnimNextDataInterfaceInstance* Instance, const UObject* OuterObject)
+void FAnimNextTrace::OutputAnimNextVariables(const FUAFAssetInstance* Instance, const UObject* OuterObject)
 {
 	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AnimNextChannel);
 	if (!bChannelEnabled || Instance == nullptr || OuterObject == nullptr)
@@ -150,65 +150,12 @@ void FAnimNextTrace::OutputAnimNextVariables(const FAnimNextDataInterfaceInstanc
 	}
 
 	OutputAnimNextInstance(Instance, OuterObject);
-	
-	FInstancedPropertyBag Variables = Instance->GetVariables();
-	if (Variables.GetPropertyBagStruct())
+
+	if (Instance->Variables.OwnedVariableContainers.Num() > 0)
 	{
-		TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = Variables.GetPropertyBagStruct()->GetPropertyDescs();
-		for(int i =0; i<PropertyDescs.Num(); i++)
+		for (const TSharedRef<FUAFInstanceVariableContainer>& OwnedVariableSet : Instance->Variables.OwnedVariableContainers)
 		{
-			uint8* ValueMemory = Instance->GetMemoryForVariable(i, PropertyDescs[i].Name, PropertyDescs[i].CachedProperty);
-			PropertyDescs[i].CachedProperty->CopySingleValue(const_cast<uint8*>(Variables.GetValue().GetMemory()) +  PropertyDescs[i].CachedProperty->GetOffset_ForInternal(), ValueMemory);
-		}
-		
-		uint32 PropertyDescHash = GetPropertyDescHash(PropertyDescs);
-		{
-			FRWScopeLock RWScopeLock(GTracedPropertiesRWLock, SLT_ReadOnly);
-			TArray<uint8> ArchiveData;
-			ArchiveData.Reserve(1024 * 10);
-			
-			if (!GTracedPropertyDescs.Contains(PropertyDescHash))
-			{
-				// Upgrade to write lock
-				RWScopeLock.ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION();
-
-				// Check in case someone just serialized before we aquired the write lock
-				if (!GTracedPropertyDescs.Contains(PropertyDescHash))
-				{
-					GTracedPropertyDescs.Add(PropertyDescHash, Variables.GetPropertyBagStruct());
-					
-					// Serialize prop descs
-					TArray<FPropertyBagPropertyDesc, TInlineAllocator<64>> PropertyDescriptions;
-					PropertyDescriptions.Reserve(PropertyDescs.Num());
-					PropertyDescriptions = PropertyDescs;	// need to copy since we can't serialize an array view
-
-					FMemoryWriter WriterArchive(ArchiveData);
-					FObjectAndNameAsStringProxyArchive Archive(WriterArchive, /*bInLoadIfFindFails*/true);
-					Archive.UsingCustomVersion(CustomVersionGUID);
-					Archive.UsingCustomVersion(FPropertyBagCustomVersion::GUID);
-					Archive << PropertyDescriptions;
-
-					UE_TRACE_LOG(AnimNext, InstanceVariableDescriptions, AnimNextChannel)
-						<< InstanceVariableDescriptions.VariableDescriptionHash(PropertyDescHash)
-						<< InstanceVariableDescriptions.VariableDescriptionData(ArchiveData.GetData(), ArchiveData.Num());
-				}
-			}
-
-			ArchiveData.SetNum(0, EAllowShrinking::No);
-			FMemoryWriter WriterArchive(ArchiveData);
-			FObjectAndNameAsStringProxyArchive Archive(WriterArchive, /*bInLoadIfFindFails*/true);
-			UPropertyBag* PropertyBag = const_cast<UPropertyBag*>(Variables.GetPropertyBagStruct());
-			if (PropertyBag != nullptr)
-			{
-				PropertyBag->SerializeItem(Archive, Variables.GetMutableValue().GetMemory(), nullptr);
-			}
-
-			UE_TRACE_LOG(AnimNext, InstanceVariables, AnimNextChannel)
-					<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
-					<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
-					<< InstanceVariables.InstanceId(InstanceId)
-					<< InstanceVariables.VariableDescriptionHash(PropertyDescHash)
-					<< InstanceVariables.VariableData(ArchiveData.GetData(), ArchiveData.Num());
+			OutputAnimNextVariableSet(OwnedVariableSet, InstanceId, OuterObject);
 		}
 	}
 	else
@@ -219,7 +166,79 @@ void FAnimNextTrace::OutputAnimNextVariables(const FAnimNextDataInterfaceInstanc
 				<< InstanceVariables.InstanceId(InstanceId);
 	}
 }
-	
+
+void FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVariableContainer>& InVariableSet, uint64 InstanceId, const UObject* OuterObject)
+{
+	switch (InVariableSet->VariablesContainer.GetIndex())
+	{
+	case FUAFInstanceVariableContainer::FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
+		{
+			// TODO: Accomodate overrides
+
+			FInstancedPropertyBag& InstancedPropertyBag = InVariableSet->VariablesContainer.Get<FInstancedPropertyBag>();
+			TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = InstancedPropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
+			uint32 PropertyDescHash = GetPropertyDescHash(PropertyDescs);
+			{
+				FRWScopeLock RWScopeLock(GTracedPropertiesRWLock, SLT_ReadOnly);
+				TArray<uint8> ArchiveData;
+				ArchiveData.Reserve(1024 * 10);
+				
+				if (!GTracedPropertyDescs.Contains(PropertyDescHash))
+				{
+					// Upgrade to write lock
+					RWScopeLock.ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION();
+
+					// Check in case someone just serialized before we aquired the write lock
+					if (!GTracedPropertyDescs.Contains(PropertyDescHash))
+					{
+						GTracedPropertyDescs.Add(PropertyDescHash, InstancedPropertyBag.GetPropertyBagStruct());
+						
+						// Serialize prop descs
+						TArray<FPropertyBagPropertyDesc, TInlineAllocator<64>> PropertyDescriptions;
+						PropertyDescriptions.Reserve(PropertyDescs.Num());
+						PropertyDescriptions = PropertyDescs;	// need to copy since we can't serialize an array view
+
+						FMemoryWriter WriterArchive(ArchiveData);
+						FObjectAndNameAsStringProxyArchive Archive(WriterArchive, /*bInLoadIfFindFails*/true);
+						Archive.UsingCustomVersion(CustomVersionGUID);
+						Archive.UsingCustomVersion(FPropertyBagCustomVersion::GUID);
+						Archive << PropertyDescriptions;
+
+						UE_TRACE_LOG(AnimNext, InstanceVariableDescriptions, AnimNextChannel)
+							<< InstanceVariableDescriptions.VariableDescriptionHash(PropertyDescHash)
+							<< InstanceVariableDescriptions.VariableDescriptionData(ArchiveData.GetData(), ArchiveData.Num());
+					}
+				}
+
+				ArchiveData.SetNum(0, EAllowShrinking::No);
+				FMemoryWriter WriterArchive(ArchiveData);
+				FObjectAndNameAsStringProxyArchive Archive(WriterArchive, /*bInLoadIfFindFails*/true);
+				UPropertyBag* PropertyBag = const_cast<UPropertyBag*>(InstancedPropertyBag.GetPropertyBagStruct());
+				if (PropertyBag != nullptr)
+				{
+					PropertyBag->SerializeItem(Archive, InstancedPropertyBag.GetMutableValue().GetMemory(), nullptr);
+				}
+
+				UE_TRACE_LOG(AnimNext, InstanceVariables, AnimNextChannel)
+						<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
+						<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
+						<< InstanceVariables.InstanceId(InstanceId)
+						<< InstanceVariables.VariableDescriptionHash(PropertyDescHash)
+						<< InstanceVariables.VariableData(ArchiveData.GetData(), ArchiveData.Num());
+			}
+			break;
+		}
+		case FUAFInstanceVariableContainer::FVariablesContainerType::IndexOfType<FInstancedStruct>():
+		{
+			// TODO: Trace native instanced structs
+			break;
+		}
+	default:
+		checkNoEntry();
+		break;
+	}
+}
+
 }
 
 #endif

@@ -6,7 +6,7 @@
 #include "ISceneOutlinerMode.h"
 
 class UAnimNextRigVMAssetEditorData;
-
+class FVariablesOutlinerMode;
 namespace UE::Workspace
 {
 	class IWorkspaceEditor;

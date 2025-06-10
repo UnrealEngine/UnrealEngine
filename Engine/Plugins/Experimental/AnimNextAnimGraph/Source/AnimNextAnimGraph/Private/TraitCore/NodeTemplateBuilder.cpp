@@ -18,7 +18,7 @@ namespace UE::AnimNext
 		return BuildNodeTemplate(TraitUIDs, NodeTemplateBuffer);
 	}
 
-	FNodeTemplate* FNodeTemplateBuilder::BuildNodeTemplate(const TArray<FTraitUID>& InTraitUIDs, TArray<uint8>& NodeTemplateBuffer)
+	FNodeTemplate* FNodeTemplateBuilder::BuildNodeTemplate(TConstArrayView<FTraitUID> InTraitUIDs, TArray<uint8>& NodeTemplateBuffer)
 	{
 		NodeTemplateBuffer.Reset();
 
@@ -46,7 +46,7 @@ namespace UE::AnimNext
 		TraitUIDs.Reset();
 	}
 
-	uint32 FNodeTemplateBuilder::GetNodeTemplateUID(const TArray<FTraitUID>& InTraitUIDs)
+	uint32 FNodeTemplateBuilder::GetNodeTemplateUID(TConstArrayView<FTraitUID> InTraitUIDs)
 	{
 		uint32 NodeTemplateUID = 0;
 
@@ -59,7 +59,7 @@ namespace UE::AnimNext
 	}
 
 	void FNodeTemplateBuilder::AppendTemplateTrait(
-		const TArray<FTraitUID>& InTraitUIDs, int32 TraitIndex,
+		TConstArrayView<FTraitUID> InTraitUIDs, int32 TraitIndex,
 		TArray<uint8>& NodeTemplateBuffer)
 	{
 		const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();

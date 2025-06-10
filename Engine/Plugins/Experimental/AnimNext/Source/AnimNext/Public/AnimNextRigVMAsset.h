@@ -5,18 +5,30 @@
 #include "CoreMinimal.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "RigVMHost.h"
+#include "Param/ParamType.h"
+#include "Variables/AnimNextVariableReference.h"
 #include "AnimNextRigVMAsset.generated.h"
 
 #define UE_API ANIMNEXT_API
 
+class UAnimNextRigVMAsset;
 class UAnimNextVariableEntry;
 class UAnimNextRigVMAssetEditorData;
-struct FAnimNextModuleInstance;
+class UAnimNextAnimGraphSettings;
+struct FUAFAssetInstance;
+struct FUAFInstanceVariableContainer;
+struct FUAFInstanceVariableData;
+struct FUAFInstanceVariableDataProxy;
+struct FAnimNextRigVMFunctionData;
+struct FUAFRigVMComponent;
 
 namespace UE::AnimNext
 {
-	struct FProxyVariablesContext;
+	struct FAnimGraphBuilderContext;
+	struct FFunctionHandle;
 	struct FModuleEventTickFunction;
+	struct FVariableOverrides;
+	struct FInjectionInfo;
 }
 
 namespace UE::AnimNext::UncookedOnly
@@ -33,10 +45,13 @@ class UAnimNextRigVMAsset : public URigVMHost
 protected:
 	friend class UAnimNextVariableEntry;
 	friend class UAnimNextRigVMAssetEditorData;
-	friend struct FAnimNextModuleInstance;
+	friend UAnimNextAnimGraphSettings;
+	friend FUAFRigVMComponent;
 	friend struct UE::AnimNext::FModuleEventTickFunction;
-	friend struct UE::AnimNext::FProxyVariablesContext;
 	friend struct UE::AnimNext::UncookedOnly::FUtils;
+	friend FUAFInstanceVariableData;
+	friend UE::AnimNext::FInjectionInfo;
+	friend UE::AnimNext::FAnimGraphBuilderContext;
 
 	UE_API UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer);
 
@@ -47,15 +62,27 @@ protected:
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 
 public:
-	// Get public variable defaults property bag
-	const FInstancedPropertyBag& GetPublicVariableDefaults() const { return PublicVariableDefaults; }
+	// Get variable defaults property bag
+	const FInstancedPropertyBag& GetVariableDefaults() const { return VariableDefaults; }
 
 	// Get the RigVM object we host
 	const URigVM* GetRigVM() const { return RigVM; }
 
+	// Call a function handle using a property bag as arguments.
+	UE_API void CallFunctionHandle(UE::AnimNext::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs);
+
+	// Get a function handle given its mangled event name
+	UE_API UE::AnimNext::FFunctionHandle GetFunctionHandle(FName InEventName) const;
+
 private:
 	// URigVMHost interface
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
+
+	// Get all the assets whose variables we will reference/instance at runtime
+	TConstArrayView<TObjectPtr<const UAnimNextRigVMAsset>> GetReferencedVariableAssets() const { return ReferencedVariableAssets; }
+
+	// Get all the native structs whose variables we will reference/instance at runtime
+	TConstArrayView<TObjectPtr<const UScriptStruct>> GetReferencedVariableStructs() const { return ReferencedVariableStructs; }
 
 protected:
 	// The ExtendedExecuteContext object holds the common work data used by the RigVM internals. It is populated during the initial VM initialization.
@@ -72,9 +99,26 @@ protected:
 	UPROPERTY()
 	FInstancedPropertyBag VariableDefaults;
 
-	// Public variables (for easy duplication)
+	// Variables property bag (including all variables from referenced assets, as external variables need stable property ptrs). 
+	// Default values are not valid, this is just stored here for FProperty stability
 	UPROPERTY()
-	FInstancedPropertyBag PublicVariableDefaults;
+	FInstancedPropertyBag CombinedPropertyBag;
+
+	// All the assets whose variables we will reference/instance at runtime
+	UPROPERTY()
+	TArray<TObjectPtr<const UAnimNextRigVMAsset>> ReferencedVariableAssets;
+
+	// All the native structs whose variables we will reference/instance at runtime
+	UPROPERTY()
+	TArray<TObjectPtr<const UScriptStruct>> ReferencedVariableStructs;
+
+	// All the natively-callable RigVM functions
+	UPROPERTY()
+	TArray<FAnimNextRigVMFunctionData> FunctionData;
+
+	// Reference to the default injection site
+	UPROPERTY()
+	FAnimNextVariableReference DefaultInjectionSite;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(VisibleAnywhere, Instanced, Category = "Editor Data", meta = (ShowInnerProperties))

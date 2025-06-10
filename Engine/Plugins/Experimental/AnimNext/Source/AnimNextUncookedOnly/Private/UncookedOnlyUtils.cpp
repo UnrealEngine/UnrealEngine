@@ -25,12 +25,13 @@
 #include "Variables/IVariableBindingType.h"
 #include "Variables/RigUnit_CopyModuleProxyVariables.h"
 #include "WorkspaceAssetRegistryInfo.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
-#include "DataInterface/AnimNextDataInterface.h"
-#include "DataInterface/AnimNextDataInterface_EditorData.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
+#include "Variables/AnimNextSharedVariables.h"
+#include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "Logging/MessageLog.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyUtils"
 
@@ -56,17 +57,10 @@ void FUtils::RecreateVM(UAnimNextRigVMAsset* InAsset)
 void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, FAnimNextGetVariableCompileContext& OutCompileContext)
 {
 	check(InAsset);
-
-	UAnimNextDataInterface* DataInterface = Cast<UAnimNextDataInterface>(InAsset);
-	if(DataInterface == nullptr)
-	{
-		// Currently only support data interface types (TODO: could make UAnimNextDataInterface the common base rather than UAnimNextRigVMAsset)
-		return;
-	}
-
+	
 	FMessageLog Log("AnimNextCompilerResults");
 
-	UAnimNextDataInterface_EditorData* EditorData = GetEditorData<UAnimNextDataInterface_EditorData>(DataInterface);
+	UAnimNextRigVMAssetEditorData* EditorData = GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset);
 
 	// Gather programmatic variables regenerated each compile
 	EditorData->OnPreCompileGetProgrammaticVariables(InSettings, OutCompileContext);
@@ -74,232 +68,134 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 
 	struct FStructEntryInfo
 	{
-		const UAnimNextDataInterface* FromDataInterface = nullptr;
-		const UScriptStruct* NativeInterface = nullptr;
 		FName Name;
 		FAnimNextParamType Type;
 		EAnimNextExportAccessSpecifier AccessSpecifier = EAnimNextExportAccessSpecifier::Private;
-		bool bAutoBindDataInterfaceToHost = false;
 		TConstArrayView<uint8> Value;
-		EPropertyFlags PropertyFlags = CPF_Edit;
+		EPropertyFlags PropertyFlags = CPF_NativeAccessSpecifierPrivate | CPF_Edit;
 	};
 
 	// Gather all variables in this asset.
-	// Variables are harvested from the valid entries and data interfaces.
-	// Data interface harvesting is performed recursively
-	// The topmost value for a data interface 'wins' if a value is to be supplied
 	TMap<FName, int32> EntryInfoIndexMap;
 	TArray<FStructEntryInfo> StructEntryInfos;
 	StructEntryInfos.Reserve(EditorData->Entries.Num() + ProgrammaticVariables.Num());
 	int32 NumPublicVariables = 0;
 
-	auto AddVariable = [&Log, &NumPublicVariables, &StructEntryInfos, &EntryInfoIndexMap](const UAnimNextVariableEntry* InVariable, const UAnimNextDataInterfaceEntry* InFromInterfaceEntry, const UAnimNextDataInterface* InFromInterface, bool bInAutoBindInterface)
+	TSet<const UAnimNextRigVMAsset*> SharedVariableAssets;
+	TSet<const UScriptStruct*> SharedVariableStructs;
+
+	auto AddVariable = [&Log, &NumPublicVariables, &StructEntryInfos, &EntryInfoIndexMap](FName InName, const FAnimNextParamType& InType, EAnimNextExportAccessSpecifier InAccess, TConstArrayView<uint8> InValue, EPropertyFlags InFlags)
 	{
-		const FName Name = InVariable->GetExportName();
-		const FAnimNextParamType& Type = InVariable->GetExportType();
-		if(!Type.IsValid())
+		if(!InType.IsValid())
 		{
-			Log.Error(FText::Format(LOCTEXT("InvalidVariableTypeFound", "Variable '{0}' with invalid type found"), FText::FromName(Name)));
+			Log.Error(FText::Format(LOCTEXT("InvalidVariableTypeFound", "Variable '{0}' with invalid type found"), FText::FromName(InName)));
 			return;
 		}
 
-		const EAnimNextExportAccessSpecifier AccessSpecifier = InVariable->GetExportAccessSpecifier();
-
-		// Check for type conflicts
-		int32* ExistingIndexPtr = EntryInfoIndexMap.Find(Name);
-		if(ExistingIndexPtr)
+		// Check for conflicts
+		if(EntryInfoIndexMap.Contains(InName))
 		{
-			const FStructEntryInfo& ExistingInfo = StructEntryInfos[*ExistingIndexPtr];
-			if(ExistingInfo.Type != Type)
+			Log.Error(FText::Format(LOCTEXT("DuplicateVariableFound", "Variable '{0}' with duplicate name found"), FText::FromName(InName)));
+			return;
+		}
+
+		if(InAccess == EAnimNextExportAccessSpecifier::Public)
+		{
+			NumPublicVariables++;
+		}
+
+		int32 Index = StructEntryInfos.Add(
 			{
-				Log.Error(FText::Format(LOCTEXT("ConflictingVariableTypeFound", "Variable '{0}' with conflicting type found ({1} vs {2})"), FText::FromName(Name), FText::FromString(ExistingInfo.Type.ToString()), FText::FromString(Type.ToString())));
-				return;
+				InName,
+				FAnimNextParamType(InType.GetValueType(), InType.GetContainerType(), InType.GetValueTypeObject()),
+				InAccess,
+				InValue,
+				InFlags
+			});
+
+		EntryInfoIndexMap.Add(InName, Index);
+	};
+
+	for(UAnimNextRigVMAssetEntry* Entry : EditorData->Entries)
+	{
+		if(const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
+		{
+			EPropertyFlags Flags = CPF_Edit;
+			if (VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Private)
+			{
+				Flags |= CPF_NativeAccessSpecifierPrivate;
 			}
-
-			if(ExistingInfo.AccessSpecifier != AccessSpecifier)
+			else
 			{
-				Log.Error(FText::Format(LOCTEXT("ConflictingVariableAccessFound", "Variable '{0}' with conflicting access specifier found ({1} vs {2})"), FText::FromName(Name), FText::FromString(UEnum::GetValueAsString(ExistingInfo.AccessSpecifier)), FText::FromString(UEnum::GetValueAsString(AccessSpecifier))));
-				return;
+				Flags |= CPF_NativeAccessSpecifierPublic;
 			}
+			
+			AddVariable(
+				VariableEntry->GetExportName(),
+				VariableEntry->GetType(),
+				VariableEntry->GetExportAccessSpecifier(),
+				TConstArrayView<uint8>(VariableEntry->GetValuePtr(), VariableEntry->GetType().GetSize()),
+				Flags);
 		}
-		else
+		else if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 		{
-			if(AccessSpecifier == EAnimNextExportAccessSpecifier::Public)
+			
+			switch (SharedVariablesEntry->GetType())
 			{
-				NumPublicVariables++;
-			}
-		}
-
-		// Check the overrides to see if this variable's default is overriden
-		const FProperty* OverrideProperty = nullptr;
-		TConstArrayView<uint8> OverrideValue;
-		if(InFromInterfaceEntry != nullptr)
-		{
-			InFromInterfaceEntry->FindValueOverrideRecursive(Name, OverrideProperty, OverrideValue);
-		}
-
-		TConstArrayView<uint8> Value;
-		if(!OverrideValue.IsEmpty())
-		{
-			Value = OverrideValue;
-		}
-		else
-		{
-			Value = TConstArrayView<uint8>(InVariable->GetValuePtr(), Type.GetSize());
-		}
-
-		if(ExistingIndexPtr)
-		{
-			// Found a variable of the same name/type, overwrite its value
-			StructEntryInfos[*ExistingIndexPtr].Value = Value;
-		}
-		else
-		{
-			// This is a new variable, check if it belongs to a native interface
-			const UAnimNextDataInterface_EditorData* FromInterfaceEditorData = GetEditorData<const UAnimNextDataInterface_EditorData>(InFromInterface);
-			check(FromInterfaceEditorData != nullptr);
-
-			bool bFound = false;
-			for (const UScriptStruct* NativeInterfaceStruct : FromInterfaceEditorData->NativeInterfaces)
-			{
-				if (NativeInterfaceStruct != nullptr && NativeInterfaceStruct->FindPropertyByName(Name) != nullptr)
+			case EAnimNextSharedVariablesType::Asset:
 				{
-					// Found it
-					int32 Index = StructEntryInfos.Add(
-						{
-							InFromInterface,
-							NativeInterfaceStruct,
-							Name,
-							FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), Type.GetValueTypeObject()),
-							AccessSpecifier,
-							bInAutoBindInterface,
-							Value,
-							CPF_Edit
-						});
+					const UAnimNextSharedVariables* SharedVariablesAsset = SharedVariablesEntry->GetAsset();
+					if (SharedVariablesAsset == nullptr)
+					{
+						Log.Error(FText::Format(LOCTEXT("InvalidSharedVariablesFound", "Invalid shared variables asset found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
+						continue;
+					}
 
-					EntryInfoIndexMap.Add(Name, Index);
-					bFound = true;
+					if (SharedVariableAssets.Contains(SharedVariablesAsset))
+					{
+						Log.Error(FText::Format(LOCTEXT("DuplicateSharedVariablesFound", "Duplicate shared variables asset found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
+						continue;
+					}
+
+					SharedVariableAssets.Add(SharedVariablesAsset);
+					break;
+				}
+			case EAnimNextSharedVariablesType::Struct:
+				{
+					const UScriptStruct* SharedVariablesStruct = SharedVariablesEntry->GetStruct();
+					if (SharedVariablesStruct == nullptr)
+					{
+						Log.Error(FText::Format(LOCTEXT("InvalidSharedVariablesFound", "Invalid shared variables struct found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
+						continue;
+					}
+
+					if (SharedVariableStructs.Contains(SharedVariablesStruct))
+					{
+						Log.Error(FText::Format(LOCTEXT("DuplicateSharedVariablesFound", "Duplicate shared variables struct found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
+						continue;
+					}
+
+					SharedVariableStructs.Add(SharedVariablesStruct);
 					break;
 				}
 			}
-
-			if (!bFound)
-			{
-				// Legacy codepath
-				int32 Index = StructEntryInfos.Add(
-					{
-						InFromInterface,
-						nullptr,
-						Name,
-						FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), Type.GetValueTypeObject()),
-						AccessSpecifier,
-						bInAutoBindInterface,
-						Value,
-						CPF_Edit
-					});
-
-				EntryInfoIndexMap.Add(Name, Index);
-			}
 		}
-	};
-
-	auto AddDataInterface = [&Log, &AddVariable, &DataInterface](const UAnimNextDataInterface* InDataInterface, const UAnimNextDataInterfaceEntry* InDataInterfaceEntry, bool bInPublicOnly, bool bInAutoBindInterface, auto& InAddDataInterface) -> void
-	{
-		const UAnimNextDataInterface_EditorData* DataInterfaceEditorData = GetEditorData<const UAnimNextDataInterface_EditorData>(InDataInterface);
-		check(DataInterfaceEditorData != nullptr);
-
-		for(UAnimNextRigVMAssetEntry* OtherEntry : DataInterfaceEditorData->Entries)
-		{
-			if(const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(OtherEntry))
-			{
-				if(!bInPublicOnly || VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
-				{
-					AddVariable(VariableEntry, InDataInterfaceEntry, InDataInterface, bInAutoBindInterface);
-				}
-			}
-			else if(const UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(OtherEntry))
-			{
-				UAnimNextDataInterface* SubDataInterface = DataInterfaceEntry->GetDataInterface();
-				if(SubDataInterface == nullptr)
-				{
-					Log.Error(FText::Format(LOCTEXT("MissingDataInterfaceWarning", "Invalid data interface found: {0}"), FText::FromString(DataInterfaceEntry->GetDataInterfacePath().ToString())));
-					return;
-				}
-				else if(DataInterface == SubDataInterface)
-				{
-					Log.Error(FText::Format(LOCTEXT("CircularDataInterfaceRefError", "Circular data interface reference found: {0}"), FText::FromString(DataInterfaceEntry->GetDataInterfacePath().ToString())));
-					return;
-				}
-				else
-				{
-					bool bAutoBindInterface = DataInterfaceEntry->AutomaticBinding == EAnimNextDataInterfaceAutomaticBindingMode::BindSharedInterfaces;
-					InAddDataInterface(SubDataInterface, DataInterfaceEntry, true, bAutoBindInterface, InAddDataInterface);
-				}
-			}
-		}
-	};
-
-	AddDataInterface(DataInterface, nullptr, false, true, AddDataInterface);
-
-	auto AddProgrammaticVariable = [&Log, &StructEntryInfos, &EntryInfoIndexMap](const FAnimNextProgrammaticVariable& ProgrammaticVariable)
-	{
-		const FName Name = ProgrammaticVariable.Name;
-		const FAnimNextParamType& Type = ProgrammaticVariable.Type;
-		if(!Type.IsValid())
-		{
-			Log.Error(FText::Format(LOCTEXT("InvalidProgrammaticVariableTypeFound", "Programmatic Variable '{0}' with invalid type found"), FText::FromName(Name)));
-			return;
-		}
-
-		// Check for type conflicts
-		int32* ExistingIndexPtr = EntryInfoIndexMap.Find(Name);
-		if(ExistingIndexPtr)
-		{
-			Log.Error(FText::Format(LOCTEXT("ConflictingProgrammaticVariableFound", "Programmatic Variable '{0}' already exists, should be created new each compile with no conflicts"), FText::FromName(Name)));
-			return;
-		}
-
-		TConstArrayView<uint8> Value = TConstArrayView<uint8>(ProgrammaticVariable.GetValuePtr(), Type.GetSize());
-
-		int32 Index = StructEntryInfos.Add(
-		{
-			nullptr,
-			nullptr,
-			Name,
-			FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), Type.GetValueTypeObject()),
-			EAnimNextExportAccessSpecifier::Private,
-			false,
-			Value,
-			CPF_AdvancedDisplay
-		});
-
-		EntryInfoIndexMap.Add(Name, Index);
-	};
-
-	for (const FAnimNextProgrammaticVariable& ProgrammaticVariable : ProgrammaticVariables)
-	{
-		AddProgrammaticVariable(ProgrammaticVariable);
 	}
 
-	// Sort public entries first, then by data interface & then by size, largest first, for better packing
-	static_assert(EAnimNextExportAccessSpecifier::Private < EAnimNextExportAccessSpecifier::Public, "Private must be less than Public as parameters are sorted internally according to this assumption");
+	for (const FAnimNextProgrammaticVariable& Variable : ProgrammaticVariables)
+	{
+		AddVariable(
+			Variable.Name,
+			Variable.Type,
+			EAnimNextExportAccessSpecifier::Private,
+			TConstArrayView<uint8>(Variable.GetValuePtr(), Variable.Type.GetSize()),
+			CPF_AdvancedDisplay | CPF_NativeAccessSpecifierPrivate);
+	}
+
+	// Sort by size, largest first, for better packing
 	StructEntryInfos.Sort([](const FStructEntryInfo& InLHS, const FStructEntryInfo& InRHS)
 	{
-		if(InLHS.AccessSpecifier != InRHS.AccessSpecifier)
-		{
-			return InLHS.AccessSpecifier > InRHS.AccessSpecifier;
-		}
-		else if(InLHS.FromDataInterface != InRHS.FromDataInterface)
-		{
-			// If we have a null (Ex: programmatic variables), compare ptrs so that those without interfaces are last
-			if (!InLHS.FromDataInterface || !InRHS.FromDataInterface)
-			{
-				return InLHS.FromDataInterface > InRHS.FromDataInterface;
-			}
-
-			return InLHS.FromDataInterface->GetFName().LexicalLess(InRHS.FromDataInterface->GetFName());
-		}
-		else if(InLHS.Type.GetSize() != InRHS.Type.GetSize())
+		if(InLHS.Type.GetSize() != InRHS.Type.GetSize())
 		{
 			return InLHS.Type.GetSize() > InRHS.Type.GetSize();
 		}
@@ -309,8 +205,25 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 		}
 	});
 
-	DataInterface->DefaultInjectionSiteIndex = INDEX_NONE;
+	// Set shared variable assets/structs before we setup variables as GetExternalVariablesImpl relies on these
+	if (SharedVariableAssets.Num() > 0)
+	{
+		InAsset->ReferencedVariableAssets = SharedVariableAssets.Array();
+	}
+	else
+	{
+		InAsset->ReferencedVariableAssets.Empty();
+	}
 
+	if (SharedVariableStructs.Num() > 0)
+	{
+		InAsset->ReferencedVariableStructs = SharedVariableStructs.Array();
+	}
+	else
+	{
+		InAsset->ReferencedVariableStructs.Empty();
+	}
+	
 	if(StructEntryInfos.Num() > 0)
 	{
 		// Build PropertyDescs and values to batch-create the property bag
@@ -319,81 +232,54 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 		TArray<TConstArrayView<uint8>> Values;
 		Values.Reserve(StructEntryInfos.Num());
 
-		DataInterface->ImplementedInterfaces.Empty();
-
-		for (TEnumerateRef<const FStructEntryInfo> StructEntryInfo : EnumerateRange(StructEntryInfos))
+		for (const FStructEntryInfo& StructEntryInfo : StructEntryInfos)
 		{
-			PropertyDescs.Emplace(StructEntryInfo->Name, StructEntryInfo->Type.ContainerType, StructEntryInfo->Type.ValueType, StructEntryInfo->Type.ValueTypeObject, StructEntryInfo->PropertyFlags);
-			Values.Add(StructEntryInfo->Value);
-
-			// Note: string comparison here because otherwise we would have a circular dependency
-			if( EditorData->DefaultInjectionSite == StructEntryInfo->Name &&
-				StructEntryInfo->Type.ValueTypeObject->GetPathName() == TEXT("/Script/AnimNextAnimGraph.AnimNextAnimGraph"))
-			{
-				DataInterface->DefaultInjectionSiteIndex = StructEntryInfo.GetIndex();
-			}
-			
-			if(StructEntryInfo->AccessSpecifier != EAnimNextExportAccessSpecifier::Public)
-			{
-				continue;
-			}
-
-			// Now process any data interfaces (sets of public variables) 
-			auto CheckForExistingDataInterface = [&StructEntryInfo](const FAnimNextImplementedDataInterface& InImplementedDataInterface)
-			{
-				return InImplementedDataInterface.DataInterface == StructEntryInfo->FromDataInterface;
-			};
-
-			FAnimNextImplementedDataInterface* ExistingImplementedDataInterface = DataInterface->ImplementedInterfaces.FindByPredicate(CheckForExistingDataInterface);
-			if(ExistingImplementedDataInterface == nullptr)
-			{
-				FAnimNextImplementedDataInterface& NewImplementedDataInterface = DataInterface->ImplementedInterfaces.AddDefaulted_GetRef();
-				NewImplementedDataInterface.DataInterface = StructEntryInfo->FromDataInterface;
-				NewImplementedDataInterface.NativeInterface = StructEntryInfo->NativeInterface;
-				NewImplementedDataInterface.VariableIndex = StructEntryInfo.GetIndex();
-				NewImplementedDataInterface.NumVariables = 1;
-				NewImplementedDataInterface.bAutoBindToHost = StructEntryInfo->bAutoBindDataInterfaceToHost; 
-			}
-			else
-			{
-				ExistingImplementedDataInterface->NumVariables++;
-			}
-		}
-
-		if(EditorData->DefaultInjectionSite != NAME_None && DataInterface->DefaultInjectionSiteIndex == INDEX_NONE)
-		{
-			Log.Error(FText::Format(LOCTEXT("MissingDefaultInjectionSiteWarning", "Could not find default injection site: {0}"), FText::FromName(EditorData->DefaultInjectionSite)));
+			PropertyDescs.Emplace(StructEntryInfo.Name, StructEntryInfo.Type.ContainerType, StructEntryInfo.Type.ValueType, StructEntryInfo.Type.ValueTypeObject, StructEntryInfo.PropertyFlags);
+			Values.Add(StructEntryInfo.Value);
 		}
 
 		// Create new property bags and migrate
-		EPropertyBagResult Result = DataInterface->VariableDefaults.ReplaceAllPropertiesAndValues(PropertyDescs, Values);
+		EPropertyBagResult Result = InAsset->VariableDefaults.ReplaceAllPropertiesAndValues(PropertyDescs, Values);
 		check(Result == EPropertyBagResult::Success);
-
-		if(NumPublicVariables > 0)
-		{
-			TConstArrayView<FPropertyBagPropertyDesc> PublicPropertyDescs(PropertyDescs.GetData(), NumPublicVariables);
-			TConstArrayView<TConstArrayView<uint8>> PublicValues(Values.GetData(), NumPublicVariables);
-			Result = DataInterface->PublicVariableDefaults.ReplaceAllPropertiesAndValues(PublicPropertyDescs, PublicValues);
-			check(Result == EPropertyBagResult::Success);
-		}
-		else
-		{
-			DataInterface->PublicVariableDefaults.Reset();
-		}
-
-		// Rebuild external variables
-		DataInterface->VM->SetExternalVariableDefs(DataInterface->GetExternalVariablesImpl(false));
 	}
 	else
 	{
-		DataInterface->ImplementedInterfaces.Empty();
-		DataInterface->VariableDefaults.Reset();
-		DataInterface->PublicVariableDefaults.Reset();
-		DataInterface->VM->ClearExternalVariables(DataInterface->ExtendedExecuteContext);
-		DataInterface->DefaultInjectionSiteIndex = INDEX_NONE;
+		InAsset->VariableDefaults.Reset();
 	}
 
+	// Now rebuild combined the combined property bag we used for stable properties 
+	InAsset->CombinedPropertyBag = EditorData->GenerateCombinedPropertyBag();
 
+	// Rebuild external variables
+	if (InAsset->CombinedPropertyBag.GetNumPropertiesInBag() > 0)
+	{
+		InAsset->VM->SetExternalVariableDefs(InAsset->GetExternalVariablesImpl(false));
+	}
+	else
+	{
+		InAsset->VM->ClearExternalVariables(InAsset->ExtendedExecuteContext);
+	}
+
+	// Validate injection site
+	InAsset->DefaultInjectionSite.Reset();
+
+	if(!EditorData->DefaultInjectionSiteReference.IsNone())
+	{
+		if (!InAsset->DefaultInjectionSite.IsValid())
+		{
+			Log.Error(FText::Format(LOCTEXT("MissingDefaultInjectionSiteError", "Could not find default injection site: {0}"), FText::FromName(EditorData->DefaultInjectionSiteReference.GetName())));
+		}
+		else
+		{
+			// Warn about using the deprecated name-based path
+			if (EditorData->DefaultInjectionSiteReference.GetObject() == nullptr)
+			{
+				Log.Warning(FText::Format(LOCTEXT("DeprecatedNamedInjectionSiteWarning", "Default injection site '{0}' uses a name-based reference. Please select a full reference to an asset's variable."), FText::FromName(EditorData->DefaultInjectionSiteReference.GetName())));
+			}
+
+			InAsset->DefaultInjectionSite = EditorData->DefaultInjectionSiteReference; 
+		}
+	}
 }
 
 void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs)
@@ -814,18 +700,79 @@ void FUtils::SetupEventGraph(URigVMController* InController, UScriptStruct* InEv
 	}
 }
 
-FAnimNextParamType FUtils::GetParameterTypeFromName(FName InName)
+FAnimNextParamType FUtils::FindVariableType(const FAnimNextVariableReference& InVariableReference)
 {
-	// Query the asset registry for other params
-	TMap<FAssetData, FAnimNextAssetRegistryExports> ExportMap;
-	GetExportedVariablesFromAssetRegistry(ExportMap);
-	for(const TPair<FAssetData, FAnimNextAssetRegistryExports>& ExportPair : ExportMap)
+	// If this is likely a struct variable, just resolve & search for the member
+	if (const UScriptStruct* Struct = Cast<UScriptStruct>(InVariableReference.GetObject()))
 	{
-		for(const FAnimNextAssetRegistryExportedVariable& Parameter : ExportPair.Value.Variables)
+		if (const FProperty* Property = Struct->FindPropertyByName(InVariableReference.GetName()))
 		{
-			if(Parameter.Name == InName)
+			return FAnimNextParamType::FromProperty(Property);
+		}
+	}
+	else if (const UAnimNextRigVMAsset* Asset =  Cast<UAnimNextRigVMAsset>(InVariableReference.GetObject()))
+	{
+		const UAnimNextRigVMAssetEditorData* EditorData = GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		FAnimNextAssetRegistryExports Exports;
+		GetAssetVariables(EditorData, Exports);
+		for(const FAnimNextAssetRegistryExportedVariable& Variable : Exports.Variables)
+		{
+			if(Variable.Name == InVariableReference.GetName())
 			{
-				return Parameter.Type;
+				return Variable.Type;
+			}
+		}
+	}
+
+	return FAnimNextParamType();
+}
+
+
+FAnimNextParamType FUtils::FindVariableType(const FAnimNextSoftVariableReference& InSoftVariableReference)
+{
+	// If this is likely a struct variable, just resolve & search for the member
+	if (InSoftVariableReference.GetSoftObjectPath().GetLongPackageName().StartsWith(TEXT("/Script/")))
+	{
+		if (const UScriptStruct* Struct = Cast<UScriptStruct>(InSoftVariableReference.GetSoftObjectPath().TryLoad()))
+		{
+			if (const FProperty* Property = Struct->FindPropertyByName(InSoftVariableReference.GetName()))
+			{
+				return FAnimNextParamType::FromProperty(Property);
+			}
+		}
+	}
+	else
+	{
+		// Query the asset registry for the asset
+		FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(InSoftVariableReference.GetSoftObjectPath());
+
+		// If the asset is loaded, just use it
+		if (const UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(AssetData.FastGetAsset(false)))
+		{
+			const UAnimNextRigVMAssetEditorData* EditorData = GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+			FAnimNextAssetRegistryExports Exports;
+			GetAssetVariables(EditorData, Exports);
+			for(const FAnimNextAssetRegistryExportedVariable& Variable : Exports.Variables)
+			{
+				if(Variable.Name == InSoftVariableReference.GetName())
+				{
+					return Variable.Type;
+				}
+			}
+		}
+		else
+		{
+			// Otherwise use AR data to find its exports
+			FAnimNextAssetRegistryExports Exports;
+			if (GetExportedVariablesForAsset(AssetData, Exports))
+			{
+				for(const FAnimNextAssetRegistryExportedVariable& Variable : Exports.Variables)
+				{
+					if(Variable.Name == InSoftVariableReference.GetName())
+					{
+						return Variable.Type;
+					}
+				}
 			}
 		}
 	}
@@ -910,33 +857,7 @@ bool FUtils::GetExportedFunctionsFromAssetRegistry(FName Tag, TMap<FAssetData, F
 	return OutExports.Num() > 0;
 }
 
-static void AddParamToSet(const FAnimNextAssetRegistryExportedVariable& InNewParam, TSet<FAnimNextAssetRegistryExportedVariable>& OutExports)
-{
-	if(FAnimNextAssetRegistryExportedVariable* ExistingEntry = OutExports.Find(InNewParam))
-	{
-		if(ExistingEntry->Type != InNewParam.Type)
-		{
-			UE_LOGFMT(LogAnimation, Warning, "Type mismatch between parameter {ParameterName}. {ParamType1} vs {ParamType1}", InNewParam.Name, InNewParam.Type.ToString(), ExistingEntry->Type.ToString());
-		}
-		ExistingEntry->Flags |= InNewParam.Flags;
-	}
-	else
-	{
-		OutExports.Add(InNewParam);
-	}
-}
-
-void FUtils::GetAssetVariables(const UAnimNextRigVMAssetEditorData* EditorData, FAnimNextAssetRegistryExports& OutExports)
-{
-	OutExports.Variables.Reset();
-	OutExports.Variables.Reserve(EditorData->Entries.Num());
-
-	TSet<FAnimNextAssetRegistryExportedVariable> ExportSet;
-	GetAssetVariables(EditorData, ExportSet);
-	OutExports.Variables = ExportSet.Array();
-}
-
-void FUtils::GetAssetVariables(const UAnimNextRigVMAssetEditorData* InEditorData, TSet<FAnimNextAssetRegistryExportedVariable>& OutExports)
+void FUtils::GetAssetVariables(const UAnimNextRigVMAssetEditorData* InEditorData, FAnimNextAssetRegistryExports& OutExports)
 {
 	for(const UAnimNextRigVMAssetEntry* Entry : InEditorData->Entries)
 	{
@@ -946,16 +867,19 @@ void FUtils::GetAssetVariables(const UAnimNextRigVMAssetEditorData* InEditorData
 			if(ExportInterface->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
 			{
 				Flags |= EAnimNextExportedVariableFlags::Public;
-				FAnimNextAssetRegistryExportedVariable NewParam(ExportInterface->GetExportName(), ExportInterface->GetExportType(), Flags);
-				AddParamToSet(NewParam, OutExports);
+				OutExports.Variables.Emplace(ExportInterface->GetExportName(), ExportInterface->GetExportType(), Flags);
 			}
 		}
-		else if(const UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(Entry))
+		else if(const UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 		{
-			if(DataInterfaceEntry->DataInterface)
+			switch(DataInterfaceEntry->Type)
 			{
-				UAnimNextDataInterface_EditorData* EditorData = GetEditorData<UAnimNextDataInterface_EditorData>(DataInterfaceEntry->DataInterface.Get());
-				GetAssetVariables(EditorData, OutExports);
+			case EAnimNextSharedVariablesType::Asset:
+				OutExports.SharedVariableAssets.Emplace(DataInterfaceEntry->GetAsset());
+				break;
+			case EAnimNextSharedVariablesType::Struct:
+				OutExports.SharedVariableStructs.Emplace(DataInterfaceEntry->GetStruct());
+				break;
 			}
 		}
 	}

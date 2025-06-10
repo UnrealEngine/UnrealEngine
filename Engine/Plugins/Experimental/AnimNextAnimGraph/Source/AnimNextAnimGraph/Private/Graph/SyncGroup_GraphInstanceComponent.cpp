@@ -2124,297 +2124,304 @@ namespace UE::AnimNext
 			return ModuleInstance != nullptr ? ModuleInstance->GetObject() : nullptr;
 		}
 	}
+}
 
-	FSyncGroupGraphInstanceComponent::FSyncGroupGraphInstanceComponent(FAnimNextGraphInstance& InOwnerInstance)
-		: FGraphInstanceComponent(InOwnerInstance)
+// Defaulted constructors/copy-operators in cpp so fwd decls of members can work
+FSyncGroupGraphInstanceComponent::FSyncGroupGraphInstanceComponent() = default;
+FSyncGroupGraphInstanceComponent::FSyncGroupGraphInstanceComponent(FSyncGroupGraphInstanceComponent&&) = default;
+FSyncGroupGraphInstanceComponent::FSyncGroupGraphInstanceComponent(const FSyncGroupGraphInstanceComponent&) = default;
+FSyncGroupGraphInstanceComponent& FSyncGroupGraphInstanceComponent::operator=(const FSyncGroupGraphInstanceComponent&) = default;
+FSyncGroupGraphInstanceComponent& FSyncGroupGraphInstanceComponent::operator=(FSyncGroupGraphInstanceComponent&&) = default;
+
+FSyncGroupGraphInstanceComponent::~FSyncGroupGraphInstanceComponent()
+{
+	using namespace UE::AnimNext;
+
+	// We should have released all used group names before we are destroyed
+	check(UsedUniqueGroupNames.IsEmpty());
+
+	Private::FSyncGroupUniqueName* Entry = FirstFreeUniqueGroupName;
+	while (Entry != nullptr)
 	{
+		Private::FSyncGroupUniqueName* NextEntry = Entry->NextFreeEntry;
+
+		delete Entry;
+
+		Entry = NextEntry;
 	}
 
-	FSyncGroupGraphInstanceComponent::~FSyncGroupGraphInstanceComponent()
+	FirstFreeUniqueGroupName = nullptr;
+}
+
+void FSyncGroupGraphInstanceComponent::RegisterWithGroup(const UE::AnimNext::FSyncGroupParameters& GroupParameters, const UE::AnimNext::FWeakTraitPtr& TraitPtr, const UE::AnimNext::FTraitUpdateState& TraitState)
+{
+	using namespace UE::AnimNext::Private;
+
+	if (!ensure(TraitPtr.IsValid()))
 	{
-		// We should have released all used group names before we are destroyed
-		check(UsedUniqueGroupNames.IsEmpty());
-
-		Private::FSyncGroupUniqueName* Entry = FirstFreeUniqueGroupName;
-		while (Entry != nullptr)
-		{
-			Private::FSyncGroupUniqueName* NextEntry = Entry->NextFreeEntry;
-
-			delete Entry;
-
-			Entry = NextEntry;
-		}
-
-		FirstFreeUniqueGroupName = nullptr;
+		return;
 	}
 
-	void FSyncGroupGraphInstanceComponent::RegisterWithGroup(const FSyncGroupParameters& GroupParameters, const FWeakTraitPtr& TraitPtr, const FTraitUpdateState& TraitState)
+	const int32 GroupIndex = SyncGroupMap.FindOrAdd(GroupParameters.GroupName, SyncGroups.Num());
+	FSyncGroupState& GroupState = GroupIndex == SyncGroups.Num() ? SyncGroups.AddDefaulted_GetRef() : SyncGroups[GroupIndex];
+	GroupState.GroupName = GroupParameters.GroupName;
+	GroupState.bIsActive = true;
+
+	bool bIsMemberNew = true;
+	for (FSyncGroupMember& GroupMember : GroupState.Members)
 	{
-		using namespace Private;
-
-		if (!ensure(TraitPtr.IsValid()))
+		if (GroupMember.TraitPtr == TraitPtr)
 		{
-			return;
+			bIsMemberNew = false;
+			check(!GroupMember.bIsActive);
+
+			GroupMember.TraitState = TraitState;
+			GroupMember.GroupParameters = GroupParameters;
+			GroupMember.bIsActive = true;
+			break;
 		}
+	}
 
-		const int32 GroupIndex = SyncGroupMap.FindOrAdd(GroupParameters.GroupName, SyncGroups.Num());
-		FSyncGroupState& GroupState = GroupIndex == SyncGroups.Num() ? SyncGroups.AddDefaulted_GetRef() : SyncGroups[GroupIndex];
-		GroupState.GroupName = GroupParameters.GroupName;
-		GroupState.bIsActive = true;
+	if (bIsMemberNew)
+	{
+		GroupState.Members.Add(FSyncGroupMember{ TraitState, UE::AnimNext::FTraitPtr(TraitPtr), GroupParameters, true, true });
 
-		bool bIsMemberNew = true;
+#if UE_DEBUG_SYNC_GROUPS
+		if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
+		{
+			UE_VLOG_UELOG(GetHostObject(TraitPtr), LogAnimMarkerSync, Verbose,
+				TEXT("[%s] [%p] %s"),
+				*GroupParameters.GroupName.ToString(),
+				TraitPtr.GetNodeInstance(),
+				GroupState.Members.Num() == 1 ? TEXT("Created") : TEXT("Joined"));
+		}
+#endif
+	}
+}
+
+FName FSyncGroupGraphInstanceComponent::CreateUniqueGroupName()
+{
+	using namespace UE::AnimNext;
+	
+	// We create a unique group name by incrementing a counter and using it to generate a new FName
+	// We also recycle them to keep the counter as low as possible because in some configurations
+	// FNames are 32-bit as the number is stored in the string table. Recycling the group names
+	// ensures we don't pollute the FName string table.
+	// The counter could be the same across multiple graph instances which is fine since we only
+	// synchronize using groups within a single graph instance.
+
+	Private::FSyncGroupUniqueName* Entry;
+
+	if (FirstFreeUniqueGroupName != nullptr)
+	{
+		// Recycle an old entry
+		Entry = FirstFreeUniqueGroupName;
+		FirstFreeUniqueGroupName = Entry->NextFreeEntry;
+	}
+	else
+	{
+		// Generate a new unique group name
+		FName UniqueGroupName = FName(Private::NAME_UniqueGroupNamePrefix, UniqueGroupNameCounter);
+		UniqueGroupNameCounter++;
+
+		Entry = new Private::FSyncGroupUniqueName();
+		Entry->GroupName = UniqueGroupName;
+	}
+
+	Entry->NextFreeEntry = nullptr;
+
+	UsedUniqueGroupNames.Add(Entry->GroupName, Entry);
+
+	return Entry->GroupName;
+}
+
+void FSyncGroupGraphInstanceComponent::ReleaseUniqueGroupName(FName GroupName)
+{
+	using namespace UE::AnimNext::Private;
+
+	FSyncGroupUniqueName* Entry = nullptr;
+	if (ensure(UsedUniqueGroupNames.RemoveAndCopyValue(GroupName, Entry)))
+	{
+		Entry->NextFreeEntry = FirstFreeUniqueGroupName;
+		FirstFreeUniqueGroupName = Entry;
+	}
+
+	if (const int32* GroupIndex = SyncGroupMap.Find(GroupName))
+	{
+		FSyncGroupState& GroupState = SyncGroups[*GroupIndex];
+
+#if UE_DEBUG_SYNC_GROUPS
+		if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
+		{
+			for (int32 GroupMemberIndex = GroupState.Members.Num() - 1; GroupMemberIndex >= 0; GroupMemberIndex--)
+			{
+				const FSyncGroupMember& GroupMember = GroupState.Members[GroupMemberIndex];
+
+				UE_VLOG_UELOG(GetHostObject(GroupMember.TraitPtr), LogAnimMarkerSync, Verbose,
+					TEXT("[%s] [%p] Left"),
+					*GroupState.GroupName.ToString(),
+					GroupMember.TraitPtr.GetNodeInstance());
+			}
+		}
+#endif
+
+		// We are releasing this group, clear any lingering member entries
+		// as we might re-use the group name this update
+		GroupState.Members.Reset();
+	}
+}
+
+void FSyncGroupGraphInstanceComponent::PreUpdate(UE::AnimNext::FExecutionContext& Context)
+{
+	using namespace UE::AnimNext::Private;
+
+	for (FSyncGroupState& GroupState : SyncGroups)
+	{
 		for (FSyncGroupMember& GroupMember : GroupState.Members)
 		{
-			if (GroupMember.TraitPtr == TraitPtr)
-			{
-				bIsMemberNew = false;
-				check(!GroupMember.bIsActive);
-
-				GroupMember.TraitState = TraitState;
-				GroupMember.GroupParameters = GroupParameters;
-				GroupMember.bIsActive = true;
-				break;
-			}
+			GroupMember.bIsActive = false;
+			GroupMember.bJustJoined = false;
 		}
 
-		if (bIsMemberNew)
-		{
-			GroupState.Members.Add(FSyncGroupMember{ TraitState, FTraitPtr(TraitPtr), GroupParameters, true, true });
-
-#if UE_DEBUG_SYNC_GROUPS
-			if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
-			{
-				UE_VLOG_UELOG(GetHostObject(TraitPtr), LogAnimMarkerSync, Verbose,
-					TEXT("[%s] [%p] %s"),
-					*GroupParameters.GroupName.ToString(),
-					TraitPtr.GetNodeInstance(),
-					GroupState.Members.Num() == 1 ? TEXT("Created") : TEXT("Joined"));
-			}
-#endif
-		}
+		GroupState.bIsActive = false;
+		GroupState.bJustFormed = GroupState.Members.IsEmpty();
 	}
+}
 
-	FName FSyncGroupGraphInstanceComponent::CreateUniqueGroupName()
+void FSyncGroupGraphInstanceComponent::PostUpdate(UE::AnimNext::FExecutionContext& Context)
+{
+	using namespace UE::AnimNext::Private;
+
+	// First purge stale entries and update our bookkeeping
+	int32 MaxNumMembers = 0;
 	{
-		// We create a unique group name by incrementing a counter and using it to generate a new FName
-		// We also recycle them to keep the counter as low as possible because in some configurations
-		// FNames are 32-bit as the number is stored in the string table. Recycling the group names
-		// ensures we don't pollute the FName string table.
-		// The counter could be the same across multiple graph instances which is fine since we only
-		// synchronize using groups within a single graph instance.
-
-		Private::FSyncGroupUniqueName* Entry;
-
-		if (FirstFreeUniqueGroupName != nullptr)
+		bool bRebuildGroupIndexMap = false;
+		for (int32 SyncGroupIndex = SyncGroups.Num() - 1; SyncGroupIndex >= 0; --SyncGroupIndex)
 		{
-			// Recycle an old entry
-			Entry = FirstFreeUniqueGroupName;
-			FirstFreeUniqueGroupName = Entry->NextFreeEntry;
-		}
-		else
-		{
-			// Generate a new unique group name
-			FName UniqueGroupName = FName(Private::NAME_UniqueGroupNamePrefix, UniqueGroupNameCounter);
-			UniqueGroupNameCounter++;
+			FSyncGroupState& GroupState = SyncGroups[SyncGroupIndex];
 
-			Entry = new Private::FSyncGroupUniqueName();
-			Entry->GroupName = UniqueGroupName;
-		}
-
-		Entry->NextFreeEntry = nullptr;
-
-		UsedUniqueGroupNames.Add(Entry->GroupName, Entry);
-
-		return Entry->GroupName;
-	}
-
-	void FSyncGroupGraphInstanceComponent::ReleaseUniqueGroupName(FName GroupName)
-	{
-		using namespace Private;
-
-		FSyncGroupUniqueName* Entry = nullptr;
-		if (ensure(UsedUniqueGroupNames.RemoveAndCopyValue(GroupName, Entry)))
-		{
-			Entry->NextFreeEntry = FirstFreeUniqueGroupName;
-			FirstFreeUniqueGroupName = Entry;
-		}
-
-		if (const int32* GroupIndex = SyncGroupMap.Find(GroupName))
-		{
-			FSyncGroupState& GroupState = SyncGroups[*GroupIndex];
-
-#if UE_DEBUG_SYNC_GROUPS
-			if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
+			if (GroupState.bIsActive)
 			{
+				// Whether or not we have an active member from a previous update
+				bool bHasOldActiveMember = false;
+
 				for (int32 GroupMemberIndex = GroupState.Members.Num() - 1; GroupMemberIndex >= 0; GroupMemberIndex--)
 				{
-					const FSyncGroupMember& GroupMember = GroupState.Members[GroupMemberIndex];
-
-					UE_VLOG_UELOG(GetHostObject(GroupMember.TraitPtr), LogAnimMarkerSync, Verbose,
-						TEXT("[%s] [%p] Left"),
-						*GroupState.GroupName.ToString(),
-						GroupMember.TraitPtr.GetNodeInstance());
-				}
-			}
-#endif
-
-			// We are releasing this group, clear any lingering member entries
-			// as we might re-use the group name this update
-			GroupState.Members.Reset();
-		}
-	}
-
-	void FSyncGroupGraphInstanceComponent::PreUpdate(FExecutionContext& Context)
-	{
-		using namespace Private;
-
-		for (FSyncGroupState& GroupState : SyncGroups)
-		{
-			for (FSyncGroupMember& GroupMember : GroupState.Members)
-			{
-				GroupMember.bIsActive = false;
-				GroupMember.bJustJoined = false;
-			}
-
-			GroupState.bIsActive = false;
-			GroupState.bJustFormed = GroupState.Members.IsEmpty();
-		}
-	}
-
-	void FSyncGroupGraphInstanceComponent::PostUpdate(FExecutionContext& Context)
-	{
-		using namespace Private;
-
-		// First purge stale entries and update our bookkeeping
-		int32 MaxNumMembers = 0;
-		{
-			bool bRebuildGroupIndexMap = false;
-			for (int32 SyncGroupIndex = SyncGroups.Num() - 1; SyncGroupIndex >= 0; --SyncGroupIndex)
-			{
-				FSyncGroupState& GroupState = SyncGroups[SyncGroupIndex];
-
-				if (GroupState.bIsActive)
-				{
-					// Whether or not we have an active member from a previous update
-					bool bHasOldActiveMember = false;
-
-					for (int32 GroupMemberIndex = GroupState.Members.Num() - 1; GroupMemberIndex >= 0; GroupMemberIndex--)
-					{
-						FSyncGroupMember& GroupMember = GroupState.Members[GroupMemberIndex];
-						if (!GroupMember.bIsActive)
-						{
-#if UE_DEBUG_SYNC_GROUPS
-							if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
-							{
-								UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-									TEXT("[%s] [%p] Left"),
-									*GroupState.GroupName.ToString(),
-									GroupMember.TraitPtr.GetNodeInstance());
-							}
-#endif
-
-							// This member is no longer active, remove it
-							GroupState.Members.RemoveAtSwap(GroupMemberIndex, EAllowShrinking::No);
-						}
-						else if (!GroupMember.bJustJoined)
-						{
-							bHasOldActiveMember = true;
-						}
-					}
-
-					// If we don't have any lingering members from a previous update, then we are considered
-					// as a fresh new group
-					if (!bHasOldActiveMember && !GroupState.Members.IsEmpty() && !GroupState.bJustFormed)
+					FSyncGroupMember& GroupMember = GroupState.Members[GroupMemberIndex];
+					if (!GroupMember.bIsActive)
 					{
 #if UE_DEBUG_SYNC_GROUPS
 						if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
 						{
 							UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-								TEXT("[%s] Refreshed"),
-								*GroupState.GroupName.ToString());
-						}
-#endif
-
-						GroupState.bJustFormed = true;
-					}
-
-					MaxNumMembers = FMath::Max<uint32>(MaxNumMembers, GroupState.Members.Num());
-				}
-				else
-				{
-#if UE_DEBUG_SYNC_GROUPS
-					if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
-					{
-						for (int32 GroupMemberIndex = GroupState.Members.Num() - 1; GroupMemberIndex >= 0; GroupMemberIndex--)
-						{
-							const FSyncGroupMember& GroupMember = GroupState.Members[GroupMemberIndex];
-
-							UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
 								TEXT("[%s] [%p] Left"),
 								*GroupState.GroupName.ToString(),
 								GroupMember.TraitPtr.GetNodeInstance());
 						}
+#endif
 
+						// This member is no longer active, remove it
+						GroupState.Members.RemoveAtSwap(GroupMemberIndex, EAllowShrinking::No);
+					}
+					else if (!GroupMember.bJustJoined)
+					{
+						bHasOldActiveMember = true;
+					}
+				}
+
+				// If we don't have any lingering members from a previous update, then we are considered
+				// as a fresh new group
+				if (!bHasOldActiveMember && !GroupState.Members.IsEmpty() && !GroupState.bJustFormed)
+				{
+#if UE_DEBUG_SYNC_GROUPS
+					if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
+					{
 						UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-							TEXT("[%s] Released"),
+							TEXT("[%s] Refreshed"),
 							*GroupState.GroupName.ToString());
 					}
 #endif
 
-					// This group is no longer active, remove it
-					SyncGroups.RemoveAtSwap(SyncGroupIndex, EAllowShrinking::No);
-					bRebuildGroupIndexMap = true;
+					GroupState.bJustFormed = true;
 				}
+
+				MaxNumMembers = FMath::Max<uint32>(MaxNumMembers, GroupState.Members.Num());
 			}
-
-			if (bRebuildGroupIndexMap)
+			else
 			{
-				// We purged one or more inactive groups, rebuild our map
-				SyncGroupMap.Reset();
-
-				const int32 NumSyncGroups = SyncGroups.Num();
-				for (int32 SyncGroupIndex = 0; SyncGroupIndex < NumSyncGroups; ++SyncGroupIndex)
+#if UE_DEBUG_SYNC_GROUPS
+				if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
 				{
-					const FSyncGroupState& GroupState = SyncGroups[SyncGroupIndex];
-					SyncGroupMap.Add(GroupState.GroupName, SyncGroupIndex);
+					for (int32 GroupMemberIndex = GroupState.Members.Num() - 1; GroupMemberIndex >= 0; GroupMemberIndex--)
+					{
+						const FSyncGroupMember& GroupMember = GroupState.Members[GroupMemberIndex];
+
+						UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+							TEXT("[%s] [%p] Left"),
+							*GroupState.GroupName.ToString(),
+							GroupMember.TraitPtr.GetNodeInstance());
+					}
+
+					UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+						TEXT("[%s] Released"),
+						*GroupState.GroupName.ToString());
 				}
+#endif
+
+				// This group is no longer active, remove it
+				SyncGroups.RemoveAtSwap(SyncGroupIndex, EAllowShrinking::No);
+				bRebuildGroupIndexMap = true;
 			}
 		}
 
-		TArray<FSyncGroupMemberContext, TMemStackAllocator<>> MemberContexts;
-		MemberContexts.AddDefaulted(MaxNumMembers);
-
-		FSyncGroupContext GroupContext;
-
-		// Now that we have discovered all groups and their memberships, we can perform synchronization
-		for (FSyncGroupState& GroupState : SyncGroups)
+		if (bRebuildGroupIndexMap)
 		{
-			// Initialize our context for this new group
-			InitGroup(GroupState, MemberContexts, GroupContext);
+			// We purged one or more inactive groups, rebuild our map
+			SyncGroupMap.Reset();
 
-			// Find our leader for this group
-			FindLeaderIndex(Context, GroupContext);
-
-			// If the leader has sync markers, collect and filter them
-			// We'll retain only markers common to all members
-			BuildGroupState(Context, GroupContext);
-
-			// Advance the leader position as it determines the position of its followers
-			AdvanceLeader(Context, GroupContext);
-
-			// Advance the follower positions based on their leader
-			AdvanceFollowers(Context, GroupContext);
-
-			// Retain the leader progress as we might need it if a new leader joins the group during the next update
-			GroupState.PreviousLeaderTimelineState = GroupContext.LeaderTimelineState;
-			GroupState.PreviousLeaderSyncMarkers = GroupContext.Members[GroupContext.LeaderIndex].SyncMarkers;
-			GroupState.PreviousLeaderPhasePosition = GroupContext.LeaderPhaseEnd;
-
-#if UE_DEBUG_SYNC_GROUPS
-			GroupState.PreviousLeaderIndex = GroupContext.LeaderIndex;
-#endif
+			const int32 NumSyncGroups = SyncGroups.Num();
+			for (int32 SyncGroupIndex = 0; SyncGroupIndex < NumSyncGroups; ++SyncGroupIndex)
+			{
+				const FSyncGroupState& GroupState = SyncGroups[SyncGroupIndex];
+				SyncGroupMap.Add(GroupState.GroupName, SyncGroupIndex);
+			}
 		}
 	}
+
+	TArray<FSyncGroupMemberContext, TMemStackAllocator<>> MemberContexts;
+	MemberContexts.AddDefaulted(MaxNumMembers);
+
+	FSyncGroupContext GroupContext;
+
+	// Now that we have discovered all groups and their memberships, we can perform synchronization
+	for (FSyncGroupState& GroupState : SyncGroups)
+	{
+		// Initialize our context for this new group
+		InitGroup(GroupState, MemberContexts, GroupContext);
+
+		// Find our leader for this group
+		FindLeaderIndex(Context, GroupContext);
+
+		// If the leader has sync markers, collect and filter them
+		// We'll retain only markers common to all members
+		BuildGroupState(Context, GroupContext);
+
+		// Advance the leader position as it determines the position of its followers
+		AdvanceLeader(Context, GroupContext);
+
+		// Advance the follower positions based on their leader
+		AdvanceFollowers(Context, GroupContext);
+
+		// Retain the leader progress as we might need it if a new leader joins the group during the next update
+		GroupState.PreviousLeaderTimelineState = GroupContext.LeaderTimelineState;
+		GroupState.PreviousLeaderSyncMarkers = GroupContext.Members[GroupContext.LeaderIndex].SyncMarkers;
+		GroupState.PreviousLeaderPhasePosition = GroupContext.LeaderPhaseEnd;
+
+#if UE_DEBUG_SYNC_GROUPS
+		GroupState.PreviousLeaderIndex = GroupContext.LeaderIndex;
+#endif
+	}
 }
+
 
 #undef UE_DEBUG_SYNC_GROUPS

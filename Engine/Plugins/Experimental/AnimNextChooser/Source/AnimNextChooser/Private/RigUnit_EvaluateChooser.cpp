@@ -2,7 +2,7 @@
 
 
 #include "RigUnit_EvaluateChooser.h"
-#include "DataInterface/AnimNextDataInterfaceInstance.h"
+#include "UAFAssetInstance.h"
 #include "ControlRig.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_EvaluateChooser)
@@ -43,8 +43,8 @@ FRigUnit_EvaluateChooser_AnimNext_Execute()
 {
 	Result = nullptr;
 
-	const FAnimNextDataInterfaceInstance& Instance = ExecuteContext.GetContextData<FAnimNextModuleContextData>().GetDataInterfaceInstance();
-	RunChooserHelper({ ContextObject }, FStructView::Make(const_cast<FAnimNextDataInterfaceInstance&>(Instance)), Chooser, Result);
+	const FUAFAssetInstance& Instance = ExecuteContext.GetContextData<FAnimNextModuleContextData>().GetInstance();
+	RunChooserHelper({ ContextObject }, FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)), Chooser, Result);
 }
 
 const FName FRigVMDispatch_EvaluateChooser::ResultName = TEXT("Result");
@@ -101,8 +101,8 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 	if (InContext.GetContextPublicDataStruct()->IsChildOf(FAnimNextExecuteContext::StaticStruct()))
 	{
 		FAnimNextExecuteContext& VMExecuteContext = InContext.GetPublicData<FAnimNextExecuteContext>();
-		const FAnimNextDataInterfaceInstance& Instance = VMExecuteContext.GetContextData<FAnimNextModuleContextData>().GetDataInterfaceInstance();
-		ChooserContext.AddStructViewParam(	FStructView::Make(const_cast<FAnimNextDataInterfaceInstance&>(Instance)));
+		const FUAFAssetInstance& Instance = VMExecuteContext.GetContextData<FAnimNextModuleContextData>().GetInstance();
+		ChooserContext.AddStructViewParam(	FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)));
 	}
 	else
 	{

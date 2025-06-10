@@ -12,7 +12,7 @@
 #include "ScopedTransaction.h"
 #include "RigVMModel/RigVMClient.h"
 #include "ToolMenus.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimationGraphItemDetails"

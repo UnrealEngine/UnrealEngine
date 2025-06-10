@@ -3,9 +3,8 @@
 #pragma once
 
 #include "ISceneOutlinerTreeItem.h"
-#include "Variables/AnimNextVariableEntryProxy.h"
 
-class UAnimNextDataInterfaceEntry;
+class UAnimNextSharedVariablesEntry;
 class UAnimNextVariableEntry;
 
 namespace UE::AnimNext::Editor
@@ -16,6 +15,7 @@ struct FVariablesOutlinerEntryItem : ISceneOutlinerTreeItem
 	static const FSceneOutlinerTreeItemType Type;
 
 	FVariablesOutlinerEntryItem(UAnimNextVariableEntry* InEntry);
+	FVariablesOutlinerEntryItem(const FProperty* InProperty);
 
 	// Begin ISceneOutlinerTreeItem overrides
 	virtual bool IsValid() const override;
@@ -32,14 +32,14 @@ struct FVariablesOutlinerEntryItem : ISceneOutlinerTreeItem
 	// Validates the new item name
 	bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const;
 
-	// Ptr to the underlying entry
+	// Ptr to the underlying entry if this variable came from an asset
 	TWeakObjectPtr<UAnimNextVariableEntry> WeakEntry;
 
 	// The data interface entry this entry is from, if any
-	TWeakObjectPtr<UAnimNextDataInterfaceEntry> WeakDataInterfaceEntry;
+	TWeakObjectPtr<UAnimNextSharedVariablesEntry> WeakDataInterfaceEntry;
 
-	// Proxy entry used for details panel editing of variables in implemented data interfaces
-	TStrongObjectPtr<UAnimNextVariableEntryProxy> ProxyEntry;
+	// Ptr to the property if this variable came from a struct
+	TFieldPath<const FProperty> PropertyPath;
 };
 
 }

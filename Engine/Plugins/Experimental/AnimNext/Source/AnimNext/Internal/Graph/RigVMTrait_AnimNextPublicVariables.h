@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "DataInterface/AnimNextDataInterfaceHost.h"
+#include "UAFAssetInstance.h"
 #include "RigVMCore/RigVMTrait.h"
 #include "RigVMTrait_AnimNextPublicVariables.generated.h"
 
@@ -10,7 +10,7 @@
 
 class UAnimNextRigVMAsset;
 class FRigVMTraitScope;
-class UAnimNextDataInterface;
+class UAnimNextSharedVariables;
 
 // Represents public variables of an asset via a trait 
 USTRUCT(BlueprintType)
@@ -18,9 +18,9 @@ struct FRigVMTrait_AnimNextPublicVariables : public FRigVMTrait
 {
 	GENERATED_BODY()
 
-	// The data interface that any programmatic pins will be derived from
+	// The asset that any programmatic pins will be derived from, if any
 	UPROPERTY(meta = (Hidden))
-	TObjectPtr<UAnimNextDataInterface> InternalAsset = nullptr;
+	TObjectPtr<UAnimNextSharedVariables> InternalAsset = nullptr;
 
 	// Variable names that are exposed
 	UPROPERTY(meta = (Hidden))
@@ -38,25 +38,5 @@ struct FRigVMTrait_AnimNextPublicVariables : public FRigVMTrait
 	static UE_API bool (*ShouldCreatePinForPropertyFunc)(const FRigVMTrait_AnimNextPublicVariables& InTrait, const FProperty* InProperty);
 #endif
 };
-
-namespace UE::AnimNext
-{
-
-struct FPublicVariablesTraitToDataInterfaceHostAdapter : public IDataInterfaceHost
-{
-	FPublicVariablesTraitToDataInterfaceHostAdapter(const FRigVMTrait_AnimNextPublicVariables& InTrait, const FRigVMTraitScope& InTraitScope)
-		: Trait(InTrait)
-		, TraitScope(InTraitScope)
-	{}
-
-	// IDataInterfaceHost interface
-	ANIMNEXT_API virtual const UAnimNextDataInterface* GetDataInterface() const override;
-	ANIMNEXT_API virtual uint8* GetMemoryForVariable(int32 InVariableIndex, FName InVariableName, const FProperty* InVariableProperty) const override;
-
-	const FRigVMTrait_AnimNextPublicVariables& Trait;
-	const FRigVMTraitScope& TraitScope;
-};
-
-}
 
 #undef UE_API

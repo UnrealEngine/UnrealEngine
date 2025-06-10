@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RigVMModel/RigVMController.h"
+#include "AnimNextControllerBase.h"
 #include "AnimNextController.generated.h"
 
 namespace UE::AnimNext
@@ -16,7 +16,7 @@ namespace UE::AnimNext
   * Implements AnimNext RigVM controller extensions
   */
 UCLASS(MinimalAPI)
-class UAnimNextController : public URigVMController
+class UAnimNextController : public UAnimNextControllerBase
 {
 	GENERATED_BODY()
 

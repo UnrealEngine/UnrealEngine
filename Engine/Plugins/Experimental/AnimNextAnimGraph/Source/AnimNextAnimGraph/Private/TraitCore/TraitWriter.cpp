@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TraitCore/TraitWriter.h"
-
-#if WITH_EDITOR
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/TraitTemplate.h"
 #include "TraitCore/NodeDescription.h"
 #include "TraitCore/NodeTemplate.h"
 #include "TraitCore/NodeTemplateRegistry.h"
 #include "Serialization/ArchiveUObject.h"
+#include "StructUtils/StructView.h"
 
 #include "TraitCore/TraitReader.h"
 
@@ -122,6 +121,7 @@ namespace UE::AnimNext
 		ensure(NumNodesWritten == NodeMappings.Num());
 	}
 
+#if WITH_EDITOR
 	void FTraitWriter::WriteNode(
 		const FNodeHandle NodeHandle,
 		const TFunction<FString (uint32 TraitIndex, FName PropertyName)>& GetTraitProperty,
@@ -216,6 +216,101 @@ namespace UE::AnimNext
 
 		NumNodesWritten++;
 	}
+#endif
+
+	void FTraitWriter::WriteNode(
+		const FNodeHandle NodeHandle,
+		TFunctionRef<uint16(uint32 TraitIndex, FName PropertyName)> GetTraitVariableMappingIndex,
+		TFunctionRef<TConstStructView<FAnimNextTraitSharedData>(uint32 TraitIndex)> GetTraitData)
+	{
+		ensure(bIsNodeWriting);
+
+		if (ErrorState != EErrorState::None)
+		{
+			// We encountered an error, do nothing
+			return;
+		}
+
+		const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
+		FNodeTemplateRegistry& NodeTemplateRegistry = FNodeTemplateRegistry::Get();
+
+		const FNodeMapping* NodeMapping = NodeMappings.FindByPredicate([NodeHandle](const FNodeMapping& It) { return It.NodeHandle == NodeHandle; });
+		if (NodeMapping == nullptr)
+		{
+			ErrorState = EErrorState::NodeHandleNotFound;
+			return;
+		}
+
+		const FNodeTemplate* NodeTemplate = NodeTemplateRegistry.Find(NodeMapping->NodeTemplateHandle);
+		if (NodeTemplate == nullptr)
+		{
+			ErrorState = EErrorState::NodeTemplateNotFound;
+			return;
+		}
+
+		// Populate our node description into a temporary buffer
+		alignas(16) uint8 Buffer[64 * 1024];	// Max node size
+
+		FNodeDescription* NodeDesc = new(Buffer) FNodeDescription(NodeMapping->NodeHandle.GetNodeID(), NodeMapping->NodeTemplateHandle);
+
+		// Populate our trait properties
+		const uint32 NumTraits = NodeTemplate->GetNumTraits();
+		const FTraitTemplate* TraitTemplates = NodeTemplate->GetTraits();
+		for (uint32 TraitIndex = 0; TraitIndex < NumTraits; ++TraitIndex)
+		{
+			const FTraitRegistryHandle TraitHandle = TraitTemplates[TraitIndex].GetRegistryHandle();
+			const FTrait* Trait = TraitRegistry.Find(TraitHandle);
+
+			FAnimNextTraitSharedData* SharedData = TraitTemplates[TraitIndex].GetTraitDescription(*NodeDesc);
+			const UScriptStruct* SharedDataStruct = Trait->GetTraitSharedDataStruct();
+
+			// Initialize our output struct
+			TConstStructView<FAnimNextTraitSharedData> SourceData = GetTraitData(TraitIndex);
+			check(SourceData.GetScriptStruct() == SharedDataStruct);
+			SharedDataStruct->InitializeDefaultValue((uint8*)SharedData);
+			SharedDataStruct->CopyScriptStruct(SharedData, SourceData.GetMemory());
+		}
+
+		// Append our node and trait shared data to our archive
+		NodeDesc->Serialize(*this);
+
+		// Append our trait latent property handles to our archive
+		// We only write out the properties that will be present at runtime
+		// This takes into account editor only latent properties which can be stripped in cooked builds
+		// Other forms of property stripping are not currently supported
+		// The latent property offsets will be computed at runtime on load to support property sizes/alignment
+		// changing between the editor and the runtime platform (e.g. 32 vs 64 bit pointers)
+		// To that end, we serialize the following property metadata:
+		//     * RigVM memory handle index
+		//     * Whether the property supports freezing or not
+		//     * The property name and index for us to look it up at runtime
+
+		for (uint32 TraitIndex = 0; TraitIndex < NumTraits; ++TraitIndex)
+		{
+			const FTraitRegistryHandle TraitHandle = TraitTemplates[TraitIndex].GetRegistryHandle();
+			const FTrait* Trait = TraitRegistry.Find(TraitHandle);
+
+			// Curry our lambda with the trait index
+			const auto GetTraitVariableMappingIndexAt = [&GetTraitVariableMappingIndex, TraitIndex](FName PropertyName)
+			{
+				return GetTraitVariableMappingIndex(TraitIndex, PropertyName);
+			};
+
+			TArray<FLatentPropertyMetadata> LatentProperties;
+			LatentProperties.Reserve(32);
+			FAnimNextTraitSharedData* SharedData = TraitTemplates[TraitIndex].GetTraitDescription(*NodeDesc);
+			uint32 NumLatentProperties = Trait->GetVariableMappedLatentPropertyHandles(SharedData, LatentProperties, IsFilterEditorOnly(), GetTraitVariableMappingIndexAt);
+
+			*this << NumLatentProperties;
+
+			for (FLatentPropertyMetadata& Metadata : LatentProperties)
+			{
+				*this << Metadata;
+			}
+		}
+
+		NumNodesWritten++;
+	}
 
 	FTraitWriter::EErrorState FTraitWriter::GetErrorState() const
 	{
@@ -280,4 +375,4 @@ namespace UE::AnimNext
 		return *this;
 	}
 }
-#endif
+

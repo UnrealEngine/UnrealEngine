@@ -2,7 +2,8 @@
 
 #include "Traits/SynchronizeUsingGroups.h"
 
-#include "AnimNextDataInterfacePayload.h"
+#include "InstanceTaskContext.h"
+#include "Factory/AnimNextFactoryParams.h"
 #include "Graph/SyncGroup_GraphInstanceComponent.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_SynchronizeUsingGroups.h"
 
@@ -160,26 +161,24 @@ namespace UE::AnimNext
 		ITimelinePlayer::AdvanceBy(Context, Binding, DeltaTime, bDispatchEvents);
 	}
 
-	void FSynchronizeUsingGroupsTrait::CreatePayloadForObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const
+	void FSynchronizeUsingGroupsTrait::GetFactoryParams(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams) const
 	{
-		IGraphFactory::CreatePayloadForObject(Context, Binding, InObject, InOutPayload);
+		IGraphFactory::GetFactoryParams(Context, Binding, InObject, InOutParams);
 
 		TTraitBinding<IGroupSynchronization> GroupSyncTrait;
 		Binding.GetStackInterface(GroupSyncTrait);
 
 		const FSyncGroupParameters GroupParameters = GroupSyncTrait.GetGroupParameters(Context);
 
-		// If synchronization is enabled, we populate the native interface
+		// If synchronization is enabled, request & populate the parameters
 		if (GroupParameters.SyncMode != EAnimGroupSynchronizationMode::NoSynchronization)
 		{
-			FInstancedStruct SyncGroupPayload;
-			auto& NativeInterface = SyncGroupPayload.InitializeAs<FAnimNextNativeDataInterface_SynchronizeUsingGroups>();
-			NativeInterface.GroupName = GroupParameters.GroupName;
-			NativeInterface.GroupRole = GroupParameters.GroupRole;
-			NativeInterface.SyncMode = GroupParameters.SyncMode;
-			NativeInterface.MatchSyncPoint = GroupParameters.bMatchSyncPoint;
-
-			InOutPayload.AddNative(MoveTemp(SyncGroupPayload));
+			FSynchronizeUsingGroupsData SynchronizeUsingGroups;
+			SynchronizeUsingGroups.GroupName = GroupParameters.GroupName;
+			SynchronizeUsingGroups.GroupRole = GroupParameters.GroupRole;
+			SynchronizeUsingGroups.SyncMode = GroupParameters.SyncMode;
+			SynchronizeUsingGroups.bMatchSyncPoint = GroupParameters.bMatchSyncPoint;
+			InOutParams.PushPublicTrait(SynchronizeUsingGroups);
 		}
 	}
 }

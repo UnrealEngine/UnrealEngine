@@ -25,6 +25,9 @@ namespace UE::AnimNext
 
 		// Whether or not the property supports freezing
 		bool bCanFreeze = false;
+
+		// Whether or not the property is a simple variable copy
+		bool bUsesVariableCopy = false;
 	};
 
 	// Serializes latent property metadata
@@ -33,6 +36,7 @@ namespace UE::AnimNext
 		Ar << Metadata.Name;
 		Ar << Metadata.RigVMIndex;
 		Ar << Metadata.bCanFreeze;
+		Ar << Metadata.bUsesVariableCopy;
 		return Ar;
 	}
 
@@ -45,10 +49,13 @@ namespace UE::AnimNext
 	struct alignas(uint16) FLatentPropertiesHeader final
 	{
 		// Whether or not this base trait has any bound latent properties that can evaluate
-		uint8 bHasValidLatentProperties = false;
+		uint8 bHasValidLatentProperties : 1 = false;
 
 		// Whether or not this base trait has all its latent properties support freezing
-		uint8 bCanAllPropertiesFreeze = false;
+		uint8 bCanAllPropertiesFreeze : 1 = false;
+
+		// Whether the latent properties for this trait are all simple variable accesses
+		uint8 bAreAllPropertiesVariableAccesses : 1 = false;
 	};
 
 	/**

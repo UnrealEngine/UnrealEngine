@@ -37,6 +37,11 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			if(Target.bWithLiveCoding)
+			{
+				PrivateDependencyModuleNames.Add("LiveCoding");
+			}
+			
 			if (Target.bBuildEditor)
 			{
 				PrivateDependencyModuleNames.AddRange(

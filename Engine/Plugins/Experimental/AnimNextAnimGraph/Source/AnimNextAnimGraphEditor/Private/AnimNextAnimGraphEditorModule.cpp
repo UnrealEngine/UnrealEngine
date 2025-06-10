@@ -40,7 +40,9 @@
 #include "RewindDebugger/EvaluationProgramTrack.h"
 #include "RewindDebugger/SequenceInfoTrack.h"
 #include "PersonaModule.h"
-#include "Developer/TraceServices/Public/TraceServices/ModuleService.h"
+#include "Factory/AnimNextFactoryParams.h"
+#include "TraceServices/ModuleService.h"
+#include "Factory/AnimNextFactoryParamsDetails.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimGraphEditorModule"
 
@@ -75,8 +77,12 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 					
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 							FAnimNextSequenceTraceInfo::StaticStruct()->GetFName(),
-							FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<AnimNextEditor::FAnimNextSequenceTraceInfoCustomization>(); }));					
-					
+							FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<AnimNextEditor::FAnimNextSequenceTraceInfoCustomization>(); }));
+
+		PropertyModule.RegisterCustomPropertyTypeLayout(
+			FAnimNextFactoryParams::StaticStruct()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextFactoryParamsDetails>(); }));
+
 		IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GAnimNextAnimGraphTraceModule);
 		IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GAnimNextModulesTrackCreator);
 		IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GSequenceInfoTrackCreator);
@@ -160,8 +166,10 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		if(FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 		{
 			FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-			PropertyModule.UnregisterCustomClassLayout("AnimNextCallFunctionSharedData");
-			PropertyModule.UnregisterCustomClassLayout("AnimNextAnimGraph");
+			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextCallFunctionSharedData");
+			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextAnimGraph");
+			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextFactoryParamsDetails");
+			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextSequenceTraceInfo");
 		}
 
 		IModularFeatures::Get().UnregisterModularFeature(ITraitStackEditor::ModularFeatureName, TraitStackEditor.Get());

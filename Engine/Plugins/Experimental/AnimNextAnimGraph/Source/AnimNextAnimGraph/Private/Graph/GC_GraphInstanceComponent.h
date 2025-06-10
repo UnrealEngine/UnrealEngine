@@ -4,35 +4,43 @@
 
 #include "CoreMinimal.h"
 #include "TraitCore/TraitPtr.h"
-#include "Graph/GraphInstanceComponent.h"
+#include "Graph/UAFGraphInstanceComponent.h"
+#include "GC_GraphInstanceComponent.generated.h"
 
 class FReferenceCollector;
 
-namespace UE::AnimNext
+/**
+ * FGCGraphInstanceComponent
+ *
+ * This component maintains the necessary state to garbage collection.
+ */
+USTRUCT()
+struct FGCGraphInstanceComponent : public FUAFGraphInstanceComponent
 {
-	/**
-	 * FGCGraphInstanceComponent
-	 *
-	 * This component maintains the necessary state to garbage collection.
-	 */
-	struct FGCGraphInstanceComponent : public FGraphInstanceComponent
+	GENERATED_BODY()
+
+	FGCGraphInstanceComponent() = default;
+
+	// Registers the provided trait with the GC system
+	// Once registered, IGarbageCollection::AddReferencedObjects will be called on it during GC
+	void Register(const UE::AnimNext::FWeakTraitPtr& InTraitPtr);
+
+	// Unregisters the provided trait from the GC system
+	void Unregister(const UE::AnimNext::FWeakTraitPtr& InTraitPtr);
+
+	// Called during garbage collection to collect strong object references
+	void AddStructReferencedObjects(FReferenceCollector& Collector);
+
+private:
+	// List of trait handles that contain UObject references and implement IGarbageCollection
+	TArray<UE::AnimNext::FWeakTraitPtr> TraitsWithReferences;
+};
+
+template<>
+struct TStructOpsTypeTraits<FGCGraphInstanceComponent> : public TStructOpsTypeTraitsBase2<FGCGraphInstanceComponent>
+{
+	enum
 	{
-		DECLARE_ANIM_GRAPH_INSTANCE_COMPONENT(FGCGraphInstanceComponent)
-
-		explicit FGCGraphInstanceComponent(FAnimNextGraphInstance& InOwnerInstance);
-
-		// Registers the provided trait with the GC system
-		// Once registered, IGarbageCollection::AddReferencedObjects will be called on it during GC
-		void Register(const FWeakTraitPtr& InTraitPtr);
-
-		// Unregisters the provided trait from the GC system
-		void Unregister(const FWeakTraitPtr& InTraitPtr);
-
-		// Called during garbage collection to collect strong object references
-		void AddReferencedObjects(FReferenceCollector& Collector) const;
-
-	private:
-		// List of trait handles that contain UObject references and implement IGarbageCollection
-		TArray<FWeakTraitPtr> TraitsWithReferences;
+		WithAddStructReferencedObjects = true,
 	};
-}
+};

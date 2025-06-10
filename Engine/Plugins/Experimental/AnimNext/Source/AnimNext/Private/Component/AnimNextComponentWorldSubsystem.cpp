@@ -14,7 +14,7 @@ void UAnimNextComponentWorldSubsystem::Register(UAnimNextComponent* InComponent)
 	using namespace UE::AnimNext;
 	check(IsInGameThread());
 	check(InComponent);
-	RegisterHandle(InComponent->ModuleHandle, InComponent->Module, InComponent, InComponent, InComponent->InitMethod);
+	RegisterHandle(InComponent->ModuleHandle, InComponent->Module, InComponent, InComponent->InitMethod);
 }
 
 void UAnimNextComponentWorldSubsystem::Unregister(UAnimNextComponent* InComponent)
@@ -107,20 +107,16 @@ void UAnimNextComponentWorldSubsystem::RemoveModuleEventDependency(UAnimNextComp
 	RemoveModuleEventDependencyHandle(InComponent->ModuleHandle, InEventName, OtherComponent->ModuleHandle, OtherEventName, InDependency);
 }
 
-#if WITH_EDITOR
-
-void UAnimNextComponentWorldSubsystem::OnModuleCompiled(UAnimNextModule* InModule)
+EPropertyBagResult UAnimNextComponentWorldSubsystem::SetVariable(UAnimNextComponent* InComponent, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData)
 {
-	Super::OnModuleCompiled(InModule);
-
-	for(FAnimNextModuleInstance& Instance : Instances)
-	{
-		if(Instance.GetModule() == InModule)
-		{
-			UAnimNextComponent* AnimNextComponent = CastChecked<UAnimNextComponent>(Instance.GetObject());
-			AnimNextComponent->OnModuleCompiled();
-		}
-	}
+	using namespace UE::AnimNext;
+	check(InComponent);
+	return SetVariableHandle(InComponent->ModuleHandle, InVariable, InType, InData);
 }
 
-#endif
+EPropertyBagResult UAnimNextComponentWorldSubsystem::WriteVariable(UAnimNextComponent* InComponent, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
+{
+	using namespace UE::AnimNext;
+	check(InComponent);
+	return WriteVariableHandle(InComponent->ModuleHandle, InVariable, InType, InFunction);
+}

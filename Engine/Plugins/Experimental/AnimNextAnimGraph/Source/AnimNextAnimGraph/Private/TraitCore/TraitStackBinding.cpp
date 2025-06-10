@@ -376,6 +376,14 @@ namespace UE::AnimNext
 		const uint32 NumLatentHandles = BaseTraitDesc->GetNumSubStackLatentPropreties();
 
 		FAnimNextGraphInstance& GraphInstance = NodeInstance->GetOwner();
-		GraphInstance.ExecuteLatentPins(TConstArrayView<FLatentPropertyHandle>(LatentHandles, NumLatentHandles), NodeInstance, bIsFrozen);
+
+		if (LatentHeader.bAreAllPropertiesVariableAccesses)
+		{
+			GraphInstance.CopyVariablesToLatentPins(TConstArrayView<FLatentPropertyHandle>(LatentHandles, NumLatentHandles), NodeInstance, bIsFrozen);
+		}
+		else
+		{
+			GraphInstance.ExecuteLatentPins(TConstArrayView<FLatentPropertyHandle>(LatentHandles, NumLatentHandles), NodeInstance, bIsFrozen);
+		}
 	}
 }

@@ -69,7 +69,12 @@ public:
 	FAnimNextParamType() = default;
 
 	/** Construct a parameter type from the passed in value, container and object type. */
-	UE_API FAnimNextParamType(EValueType InValueType, EContainerType InContainerType = EContainerType::None, const UObject* InValueTypeObject = nullptr);
+	FAnimNextParamType(EValueType InValueType, EContainerType InContainerType = EContainerType::None, const UObject* InValueTypeObject = nullptr)
+		: ValueTypeObject(InValueTypeObject)
+		, ValueType(InValueType)
+		, ContainerType(InContainerType)
+	{
+	}
 
 private:
 	/** Pointer to object that defines the Enum, Struct, or Class. */
@@ -87,113 +92,104 @@ private:
 private:
 	/** Helper function for GetType */
 	template<typename ParamType>
-	static constexpr void GetTypeInner(FAnimNextParamType& ParameterType)
+	static FAnimNextParamType GetTypeInner(EContainerType InContainerType)
 	{
 		using NonPtrParamType = std::remove_pointer_t<ParamType>;
 
 		if constexpr (std::is_same_v<ParamType, bool>)
 		{
-			ParameterType.ValueType = EValueType::Bool;
+			return FAnimNextParamType(EValueType::Bool, InContainerType);
 		}
 		else if constexpr (std::is_same_v<ParamType, uint8>)
 		{
-			ParameterType.ValueType = EValueType::Byte;
+			return FAnimNextParamType(EValueType::Byte, InContainerType);
 		}
 		else if constexpr (std::is_same_v<ParamType, int32> || std::is_same_v<ParamType, int>)
 		{
-			ParameterType.ValueType = EValueType::Int32;
+			return FAnimNextParamType(EValueType::Int32, InContainerType);
 		}
 		else if constexpr (std::is_same_v<ParamType, int64>)
 		{
-			ParameterType.ValueType = EValueType::Int64;
+			return FAnimNextParamType(EValueType::Int64, InContainerType);
 		}
 		else if constexpr (std::is_same_v<ParamType, float>)
 		{
-			ParameterType.ValueType = EValueType::Float;
+			return FAnimNextParamType(EValueType::Float, InContainerType);
 		}
 		else if constexpr (std::is_same_v<ParamType, double>)
 		{
-			ParameterType.ValueType = EValueType::Double;
+			return FAnimNextParamType(EValueType::Double, InContainerType);
 		}
 		else if constexpr (std::is_same_v<ParamType, FName>)
 		{
-			ParameterType.ValueType = EValueType::Name;
+			return FAnimNextParamType(EValueType::Name, InContainerType);
 		}
 		else if constexpr (std::is_same_v<ParamType, FString>)
 		{
-			ParameterType.ValueType = EValueType::String;
+			return FAnimNextParamType(EValueType::String, InContainerType);
 		}
 		else if constexpr (std::is_same_v<ParamType, FText>)
 		{
-			ParameterType.ValueType = EValueType::Text;
+			return FAnimNextParamType(EValueType::Text, InContainerType);
 		}
 		else if constexpr (TIsUEnumClass<ParamType>::Value)
 		{
-			ParameterType.ValueType = EValueType::Enum;
-			ParameterType.ValueTypeObject = StaticEnum<ParamType>();
+			return FAnimNextParamType(EValueType::Enum, InContainerType, StaticEnum<ParamType>());
 		}
 		else if constexpr (TModels<CStaticStructProvider, ParamType>::Value)
 		{
-			ParameterType.ValueType = EValueType::Struct;
-			ParameterType.ValueTypeObject = ParamType::StaticStruct();
+			return FAnimNextParamType(EValueType::Struct, InContainerType, ParamType::StaticStruct());
 		}
 		else if constexpr (TModels<CBaseStructureProvider, ParamType>::Value)
 		{
-			ParameterType.ValueType = EValueType::Struct;
-			ParameterType.ValueTypeObject = TBaseStructure<ParamType>::Get();
+			return FAnimNextParamType(EValueType::Struct, InContainerType, TBaseStructure<ParamType>::Get());
 		}
 		else if constexpr (TModels<CStaticClassProvider, NonPtrParamType>::Value)
 		{
 			if constexpr (std::is_same_v<NonPtrParamType, UClass>)
 			{
-				ParameterType.ValueType = EValueType::Class;
-				ParameterType.ValueTypeObject = NonPtrParamType::StaticClass();
+				return FAnimNextParamType(EValueType::Class, InContainerType, UObject::StaticClass());
 			}
 			else
 			{
-				ParameterType.ValueType = EValueType::Object;
-				ParameterType.ValueTypeObject = NonPtrParamType::StaticClass();
+				return FAnimNextParamType(EValueType::Object, InContainerType, NonPtrParamType::StaticClass());
 			}
 		}
 		else if constexpr (TIsTObjectPtr<ParamType>::Value)
 		{
 			if constexpr (std::is_same_v<ParamType, TObjectPtr<UClass>>)
 			{
-				ParameterType.ValueType = EValueType::Class;
-				ParameterType.ValueTypeObject = UObject::StaticClass();
+				return FAnimNextParamType(EValueType::Class, InContainerType, UObject::StaticClass());
 			}
 			else
 			{
-				ParameterType.ValueType = EValueType::Object;
-				ParameterType.ValueTypeObject = ParamType::ElementType::StaticClass();
+				return FAnimNextParamType(EValueType::Object, InContainerType, ParamType::ElementType::StaticClass());
 			}
 		}
 		else if constexpr (TIsTSubclassOf<ParamType>::Value)
 		{
-			ParameterType.ValueType = EValueType::Class;
-			ParameterType.ValueTypeObject = ParamType::ElementType::StaticClass();
+			return FAnimNextParamType(EValueType::Class, InContainerType, ParamType::ElementType::StaticClass());
 		}
 		else if constexpr (UE::AnimNext::Private::TIsSoftObjectPtr<ParamType>::Value)
 		{
-			ParameterType.ValueType = EValueType::SoftObject;
-			ParameterType.ValueTypeObject = ParamType::ElementType::StaticClass();
+			return FAnimNextParamType(EValueType::SoftObject, InContainerType, ParamType::ElementType::StaticClass());
 		}
 		else if constexpr (UE::AnimNext::Private::TIsSoftClassPtr<ParamType>::Value)
 		{
-			ParameterType.ValueType = EValueType::SoftClass;
-			ParameterType.ValueTypeObject = ParamType::ElementType::StaticClass();
+			return FAnimNextParamType(EValueType::SoftClass, InContainerType, ParamType::ElementType::StaticClass());
 		}
 		else if constexpr (std::is_same_v<ParamType, uint32>)
 		{
-			ParameterType.ValueType = EValueType::UInt32;
+			return FAnimNextParamType(EValueType::UInt32, InContainerType);
 		}
 		else if constexpr (std::is_same_v<ParamType, uint64>)
 		{
-			ParameterType.ValueType = EValueType::UInt64;
+			return FAnimNextParamType(EValueType::UInt64, InContainerType);
 		}
 		else
 		{
 			static_assert(sizeof(ParamType) == 0, "Type is not expressible as a FAnimNextParamType for available types.");
+			return FAnimNextParamType();
 		}
 	}
 
@@ -207,19 +203,14 @@ public:
 	{
 		using NonConstType = std::remove_const_t<ParamType>;
 
-		FAnimNextParamType ParameterType;
-
 		if constexpr (TIsTArray<NonConstType>::Value)
 		{
-			GetTypeInner<typename NonConstType::ElementType>(ParameterType);
-			ParameterType.ContainerType = EContainerType::Array;
+			return GetTypeInner<typename NonConstType::ElementType>(EContainerType::Array);
 		}
 		else
 		{
-			GetTypeInner<NonConstType>(ParameterType);
+			return GetTypeInner<NonConstType>(EContainerType::None);
 		}
-
-		return ParameterType;
 	}
 
 	/** Get the pointer to the object that defines the Enum, Struct, or Class. */
@@ -287,6 +278,13 @@ public:
 
 	/** Construct a parameter type from the passed in FProperty. */
 	static UE_API FAnimNextParamType FromProperty(const FProperty* InProperty);
+
+	/** Construct a parameter type from the passed in FProperty. */
+	static FAnimNextParamType FromPropertyBagPropertyDesc(const FPropertyBagPropertyDesc& InPropertyDesc)
+	{
+		check(InPropertyDesc.ContainerTypes.Num() <= 1);	// Cannot create a param type from a nested container descriptor
+		return FAnimNextParamType(InPropertyDesc.ValueType, InPropertyDesc.ContainerTypes.GetFirstContainerType(), InPropertyDesc.ValueTypeObject);
+	}
 
 	/** Equality operator */
 	friend bool operator==(const FAnimNextParamType& InLHS, const FAnimNextParamType& InRHS)

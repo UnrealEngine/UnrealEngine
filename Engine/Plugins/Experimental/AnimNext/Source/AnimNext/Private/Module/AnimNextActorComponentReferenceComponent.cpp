@@ -9,8 +9,13 @@ void FAnimNextActorComponentReferenceComponent::OnInitializeHelper(UScriptStruct
 {
 	check(InScriptStruct->IsChildOf(FAnimNextActorComponentReferenceComponent::StaticStruct()));
 
-	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
-	UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance.GetObject());
+	FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr();
+	if (ModuleInstance == nullptr)
+	{
+		return;
+	}
+
+	UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject());
 
 	FAnimNextModuleInstance::RunTaskOnGameThread(
 		[WeakAnimNextComponent = TWeakObjectPtr<UAnimNextComponent>(AnimNextComponent), ComponentType = ComponentType, InScriptStruct]()
@@ -30,7 +35,7 @@ void FAnimNextActorComponentReferenceComponent::OnInitializeHelper(UScriptStruct
 			UActorComponent* FoundComponent = Owner->FindComponentByClass(ComponentType);
 			PinnedAnimNextComponent->QueueTask(NAME_None, [FoundComponent, InScriptStruct](const UE::AnimNext::FModuleTaskContext& InContext)
 			{
-				InContext.TryAccessComponent(InScriptStruct, [FoundComponent](FAnimNextModuleInstanceComponent& InComponent)
+				InContext.TryAccessComponent(InScriptStruct, [FoundComponent](FUAFModuleInstanceComponent& InComponent)
 				{
 					static_cast<FAnimNextActorComponentReferenceComponent&>(InComponent).Component = FoundComponent;
 				});

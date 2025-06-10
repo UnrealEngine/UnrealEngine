@@ -9,8 +9,8 @@
 #include "SceneOutlinerStandaloneTypes.h"
 #include "AnimNextEditorModule.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "DataInterface/AnimNextDataInterface.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
+#include "Variables/AnimNextSharedVariables.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "UObject/Package.h"
@@ -40,9 +40,9 @@ class SVariablesOutlinerDataInterfaceLabel : FSceneOutlinerCommonLabelData, publ
 		TreeItem = StaticCastSharedRef<FVariablesOutlinerDataInterfaceItem>(InTreeItem.AsShared());
 
 		FText AssetName;
-		if(UAnimNextDataInterfaceEntry* AssetEntry = InTreeItem.WeakEntry.Get())
+		if(UAnimNextSharedVariablesEntry* AssetEntry = InTreeItem.WeakEntry.Get())
 		{
-			AssetName = FText::FromString(AssetEntry->GetDataInterfacePath().ToString());
+			AssetName = FText::FromString(AssetEntry->GetObjectPath().ToString());
 		}
 		else
 		{
@@ -52,7 +52,7 @@ class SVariablesOutlinerDataInterfaceLabel : FSceneOutlinerCommonLabelData, publ
 		ChildSlot
 		[
 			SNew(SHorizontalBox)
-			.ToolTipText(FText::Format(LOCTEXT("ImportedVariablesFormat", "Imported variables from '{0}'"), AssetName))
+			.ToolTipText(FText::Format(LOCTEXT("ImportedVariablesFormat", "Shared variables from '{0}'"), AssetName))
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -92,7 +92,7 @@ class SVariablesOutlinerDataInterfaceLabel : FSceneOutlinerCommonLabelData, publ
 			FTextBuilder TextBuilder;
 			TextBuilder.AppendLine(LOCTEXT("ModifiedTooltip", "Modified"));
 
-			if(UAnimNextDataInterfaceEntry* AssetEntry = Item->WeakEntry.Get())
+			if(UAnimNextSharedVariablesEntry* AssetEntry = Item->WeakEntry.Get())
 			{
 				const UPackage* ExternalPackage = AssetEntry->GetExternalPackage();
 				if(ExternalPackage && ExternalPackage->IsDirty())
@@ -110,7 +110,7 @@ class SVariablesOutlinerDataInterfaceLabel : FSceneOutlinerCommonLabelData, publ
 	{
 		if (const TSharedPtr<FVariablesOutlinerDataInterfaceItem> Item = TreeItem.Pin())
 		{
-			if(UAnimNextDataInterfaceEntry* AssetEntry = Item->WeakEntry.Get())
+			if(UAnimNextSharedVariablesEntry* AssetEntry = Item->WeakEntry.Get())
 			{
 				bool bIsDirty = false;
 				const UPackage* ExternalPackage = AssetEntry->GetExternalPackage();
@@ -129,7 +129,7 @@ class SVariablesOutlinerDataInterfaceLabel : FSceneOutlinerCommonLabelData, publ
 	{
 		if (const TSharedPtr<FVariablesOutlinerDataInterfaceItem> Item = TreeItem.Pin())
 		{
-			if(UAnimNextDataInterfaceEntry* AssetEntry = Item->WeakEntry.Get())
+			if(UAnimNextSharedVariablesEntry* AssetEntry = Item->WeakEntry.Get())
 			{
 				bool bIsDirty = false;
 				const UPackage* Package = AssetEntry->GetPackage();
@@ -164,7 +164,7 @@ class SVariablesOutlinerDataInterfaceLabel : FSceneOutlinerCommonLabelData, publ
 	TSharedPtr<SInlineEditableTextBlock> TextBlock;
 };
 
-FVariablesOutlinerDataInterfaceItem::FVariablesOutlinerDataInterfaceItem(UAnimNextDataInterfaceEntry* InEntry)
+FVariablesOutlinerDataInterfaceItem::FVariablesOutlinerDataInterfaceItem(UAnimNextSharedVariablesEntry* InEntry)
 	: ISceneOutlinerTreeItem(FVariablesOutlinerDataInterfaceItem::Type)
 	, WeakEntry(InEntry)
 {

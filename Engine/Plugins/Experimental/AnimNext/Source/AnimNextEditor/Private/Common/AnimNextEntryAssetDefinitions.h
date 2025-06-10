@@ -5,7 +5,7 @@
 #include "AssetDefinitionDefault.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "AnimNextEntryAssetDefinitions.generated.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextAssetDefinitions"
@@ -37,15 +37,15 @@ public:
 };
 
 UCLASS()
-class UAssetDefinition_AnimNextDataInterfaceEntry : public UAssetDefinitionDefault
+class UAssetDefinition_AnimNextSharedVariablesEntry : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 
 public:
 	// UAssetDefinition interface
-	virtual FText GetAssetDisplayName() const override { return LOCTEXT("UAFDataInterfaceEntry", "Data Interface"); }
+	virtual FText GetAssetDisplayName() const override { return LOCTEXT("UAFSharedVariablesEntry", "Shared Variables"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(128,64,64)); }
-	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UAnimNextDataInterfaceEntry::StaticClass(); }
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UAnimNextSharedVariablesEntry::StaticClass(); }
 	virtual FText GetObjectDisplayNameText(UObject* Object) const override;
 };
 

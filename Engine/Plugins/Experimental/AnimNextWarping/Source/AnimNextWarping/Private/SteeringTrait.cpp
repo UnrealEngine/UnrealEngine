@@ -6,7 +6,6 @@
 #include "AnimNextWarpingLog.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequenceBase.h"
-#include "DataInterface/DataInterfaceStructAdapter.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 #include "TraitInterfaces/IAttributeProvider.h"

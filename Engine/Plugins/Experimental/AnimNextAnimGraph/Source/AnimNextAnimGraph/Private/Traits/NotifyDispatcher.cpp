@@ -133,11 +133,16 @@ namespace UE::AnimNext
 	}
 }
 
-void FAnimNextNotifyDispatcherComponent::OnInitialize()
+FAnimNextNotifyDispatcherComponent::FAnimNextNotifyDispatcherComponent()
 {
 	// Default to the current host's skeletal mesh component, if any
-	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
-	const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
+	FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr();
+	if (ModuleInstance == nullptr)
+	{
+		return;
+	}
+
+	const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance->GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
 	SkeletalMeshComponent = ComponentReference.GetComponent();
 	NotifyQueue.PredictedLODLevel = SkeletalMeshComponent ? SkeletalMeshComponent->GetPredictedLODLevel() : 0;
 }
@@ -307,12 +312,6 @@ void FAnimNextNotifyDispatcherComponent::TriggerSingleAnimNotify(float InDeltaTi
 		{
 			// Named notifies can be handled by a custom module event on our worker thread, no need to queue
 			ModuleInstance.RunRigVMEvent(AnimNotifyEvent->NotifyName, InDeltaTime);
-
-			// Also dispatch to any prerequisite modules
-			ModuleInstance.ForEachPrerequisite([AnimNotifyEvent, InDeltaTime](FAnimNextModuleInstance& InPrerequisiteInstance)
-			{
-				InPrerequisiteInstance.RunRigVMEvent(AnimNotifyEvent->NotifyName, InDeltaTime);
-			});
 		}
 	}
 }

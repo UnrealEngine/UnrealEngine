@@ -2,8 +2,9 @@
 
 #include "Injection/InjectionSiteTrait.h"
 
-#include "AnimNextDataInterfacePayload.h"
 #include "AnimNextModuleInjectionComponent.h"
+#include "InstanceTaskContext.h"
+#include "Factory/AnimGraphFactory.h"
 #include "TraitCore/ExecutionContext.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/ITimeline.h"
@@ -94,7 +95,7 @@ namespace UE::AnimNext
 		if (Graph.InjectionData.InjectionSerialNumber == Event.SerialNumber)
 		{
 			const FAnimNextInjectionRequestArgs& RequestArgs = Event.Request->GetArgs();
-			ensureMsgf(!InstanceData->PendingRequest.IsValid(), TEXT("Injection site %s already contained a pending request, it will be overwritten"), *RequestArgs.Site.DesiredSiteName.ToString());
+			ensureMsgf(!InstanceData->PendingRequest.IsValid(), TEXT("Injection site %s already contained a pending request, it will be overwritten"), *RequestArgs.Site.DesiredSite.GetName().ToString());
 
 			// Overwrite any request we might have, we'll pick it up on the next update
 			InstanceData->PendingRequest.Reset();
@@ -167,23 +168,19 @@ namespace UE::AnimNext
 			const FInjectionRequestPtr Request = InstanceData->PendingRequest.Request;
 			InstanceData->PendingRequest.Reset();
 
+			bool bRequestValid = false;
 			IBlendStack::FGraphRequest BlendStackRequest;
 			EInjectionTrackerState State = EInjectionTrackerState::Inactive;
 			if (Request && Request->GetArgs().Object)
 			{
 				// Push request from an event
-				const FAnimNextInjectionRequestArgs& RequestArgs = Request->GetArgs();
 				State = EInjectionTrackerState::ActiveEvent;
 
-				BlendStackRequest.GraphPayload = MoveTemp(Request->GetMutableArgs().Payload);
-
+				FAnimNextInjectionRequestArgs& RequestArgs = Request->GetMutableArgs();
 				BlendStackRequest.Type = IBlendStack::EGraphRequestType::Owned;
-				BlendStackRequest.AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, RequestArgs.Object, BlendStackRequest.GraphPayload);
-				if (BlendStackRequest.AnimationGraph == nullptr)
-				{
-					BlendStackRequest.GraphPayload = FAnimNextDataInterfacePayload();
-				}
-				BlendStackRequest.BindingModuleHandle = RequestArgs.BindingModuleHandle;
+				BlendStackRequest.FactoryParams = MoveTemp(RequestArgs.FactoryParams);
+				BlendStackRequest.AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, RequestArgs.Object, BlendStackRequest.FactoryParams);
+				bRequestValid = BlendStackRequest.AnimationGraph != nullptr;
 				BlendStackRequest.BlendArgs = RequestArgs.BlendInSettings.Blend;
 				BlendStackRequest.BlendMode = TranslateBlendMode(RequestArgs.BlendInSettings.BlendMode);
 			}
@@ -193,12 +190,8 @@ namespace UE::AnimNext
 				State = EInjectionTrackerState::ActivePin;
 
 				BlendStackRequest.Type = IBlendStack::EGraphRequestType::Owned;
-				BlendStackRequest.AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, Graph.Asset, BlendStackRequest.GraphPayload);
-				if (BlendStackRequest.AnimationGraph == nullptr)
-				{
-					BlendStackRequest.GraphPayload = FAnimNextDataInterfacePayload();
-				}
-
+				BlendStackRequest.AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Graph.Asset, BlendStackRequest.FactoryParams);
+				bRequestValid = BlendStackRequest.AnimationGraph != nullptr;
 				const FAnimNextInjectionBlendSettings& DefaultBlendInSettings = SharedData->GetDefaultBlendInSettings(Binding);
 				BlendStackRequest.BlendArgs = DefaultBlendInSettings.Blend;
 				BlendStackRequest.BlendMode = TranslateBlendMode(DefaultBlendInSettings.BlendMode);
@@ -208,6 +201,7 @@ namespace UE::AnimNext
 				// No request, or invalid/unhandled, so push our source child
 				State = EInjectionTrackerState::ActiveSource;
 
+				bRequestValid = true;
 				BlendStackRequest.Type = IBlendStack::EGraphRequestType::Child;
 				BlendStackRequest.ChildPtr = Context.AllocateNodeInstance(Binding, SharedData->Source);
 
@@ -216,45 +210,47 @@ namespace UE::AnimNext
 				BlendStackRequest.BlendMode = TranslateBlendMode(DefaultBlendInSettings.BlendMode);
 			}
 
-			if (bHasActiveSubGraph)
+			if (bRequestValid)
 			{
-				ensure(InstanceData->InjectionTrackers.IsValidIndex(ActiveChildIndex));
-
-				// Queue our status update
-				const FInjectionTracker& ActiveInjectionTracker = InstanceData->InjectionTrackers[ActiveChildIndex];
-				if (ActiveInjectionTracker.State == EInjectionTrackerState::ActiveEvent)
+				if (bHasActiveSubGraph)
 				{
-					auto StatusUpdateEvent = MakeTraitEvent<FInjection_StatusUpdateEvent>();
-					StatusUpdateEvent->Request = ActiveInjectionTracker.Request;
-					StatusUpdateEvent->Status = EInjectionStatus::Playing | EInjectionStatus::Interrupted;
+					ensure(InstanceData->InjectionTrackers.IsValidIndex(ActiveChildIndex));
 
-					Context.RaiseOutputTraitEvent(StatusUpdateEvent);
+					// Queue our status update
+					const FInjectionTracker& ActiveInjectionTracker = InstanceData->InjectionTrackers[ActiveChildIndex];
+					if (ActiveInjectionTracker.State == EInjectionTrackerState::ActiveEvent)
+					{
+						auto StatusUpdateEvent = MakeTraitEvent<FInjection_StatusUpdateEvent>();
+						StatusUpdateEvent->Request = ActiveInjectionTracker.Request;
+						StatusUpdateEvent->Status = EInjectionStatus::Playing | EInjectionStatus::Interrupted;
+
+						Context.RaiseOutputTraitEvent(StatusUpdateEvent);
+					}
 				}
+				else
+				{
+					// No current active subgraph, so blend instantly so we either:
+					// - Ensure that source doesnt blend from refpose on first becoming relevant
+					// - Dont blend from source when we first become relevant with a valid request
+					BlendStackRequest.BlendArgs.BlendTime = 0.0f;
+				}
+
+				// Track a new request
+				InstanceData->PendingTracker.Initialize(Request, State);
+				ActiveChildIndex = BlendStackTrait.PushGraph(Context, MoveTemp(BlendStackRequest));
+
+				// Make sure we tracked it after blending
+				ensure(!InstanceData->PendingTracker.IsRequestValid());
+				ensure(InstanceData->InjectionTrackers.IsValidIndex(ActiveChildIndex) &&
+					InstanceData->InjectionTrackers[ActiveChildIndex].Request == Request && 
+					InstanceData->InjectionTrackers[ActiveChildIndex].State == State);
+
+				bJustTransitioned = true;
 			}
-			else
-			{
-				// No current active subgraph, so blend instantly so we either:
-				// - Ensure that source doesnt blend from refpose on first becoming relevant
-				// - Dont blend from source when we first become relevant with a valid request
-				BlendStackRequest.BlendArgs.BlendTime = 0.0f;
-			}
-
-			// Track a new request
-			InstanceData->PendingTracker.Initialize(Request, State);
-			ActiveChildIndex = BlendStackTrait.PushGraph(Context, MoveTemp(BlendStackRequest));
-
-			// Make sure we tracked it after blending
-			ensure(!InstanceData->PendingTracker.IsRequestValid());
-			ensure(InstanceData->InjectionTrackers.IsValidIndex(ActiveChildIndex) &&
-				InstanceData->InjectionTrackers[ActiveChildIndex].Request == Request && 
-				InstanceData->InjectionTrackers[ActiveChildIndex].State == State);
-
-			bJustTransitioned = true;
 		}
 
 		float CurrentRequestTimeLeft = FLT_MAX;
 
-		// Broadcast our timeline progress
 		const int32 NumInjectionTrackers = InstanceData->InjectionTrackers.Num();
 		for (int32 TrackerIndex = 0; TrackerIndex < NumInjectionTrackers; ++TrackerIndex)
 		{
@@ -264,6 +260,13 @@ namespace UE::AnimNext
 				continue;	// We don't care about this injection request
 			}
 
+			// Flush any pending tasks (allows variable sets etc. queued from GT)
+			FAnimNextGraphInstance* GraphInstance = BlendStackTrait.GetGraphInstance(Context, TrackerIndex);
+			check(GraphInstance != nullptr);
+			FInstanceTaskContext TaskContext(*GraphInstance);
+			InjectionTracker.Request->FlushTasks(TaskContext);
+
+			// Broadcast our timeline progress
 			TTraitBinding<ITimeline> TimelineTrait;
 			if (Binding.GetStackInterface(TimelineTrait))
 			{
@@ -326,28 +329,33 @@ namespace UE::AnimNext
 					}
 
 					// Blend to source child or do we still have an active pin input?
+					bool bBlendedToPin = false;
 					if(Graph.Asset != nullptr)
 					{
 						// Add a request to blend in our fallback graph using blend out time
+						bool bRequestValid = true;
 						IBlendStack::FGraphRequest BlendStackRequest;
 						BlendStackRequest.Type = IBlendStack::EGraphRequestType::Owned;
-						BlendStackRequest.AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, Graph.Asset, BlendStackRequest.GraphPayload);
-						if (BlendStackRequest.AnimationGraph == nullptr)
-						{
-							BlendStackRequest.GraphPayload = FAnimNextDataInterfacePayload();
-						}
+						BlendStackRequest.AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Graph.Asset, BlendStackRequest.FactoryParams);
+						bRequestValid = BlendStackRequest.AnimationGraph != nullptr;
 						BlendStackRequest.BlendArgs.BlendTime = BlendOutTime;
 						BlendStackRequest.BlendMode = TranslateBlendMode(RequestArgs.BlendOutSettings.BlendMode);
 
-						InstanceData->PendingTracker.Initialize(FInjectionRequestPtr(), EInjectionTrackerState::ActivePin);
-						ActiveChildIndex = BlendStackTrait.PushGraph(Context, MoveTemp(BlendStackRequest));
+						if (bRequestValid)
+						{
+							InstanceData->PendingTracker.Initialize(FInjectionRequestPtr(), EInjectionTrackerState::ActivePin);
+							ActiveChildIndex = BlendStackTrait.PushGraph(Context, MoveTemp(BlendStackRequest));
 
-						// Make sure we tracked it after blending
-						ensure(InstanceData->InjectionTrackers.IsValidIndex(ActiveChildIndex) &&
-							InstanceData->InjectionTrackers[ActiveChildIndex].Request == FInjectionRequestPtr() && 
-							InstanceData->InjectionTrackers[ActiveChildIndex].State == EInjectionTrackerState::ActivePin);
+							// Make sure we tracked it after blending
+							ensure(InstanceData->InjectionTrackers.IsValidIndex(ActiveChildIndex) &&
+								InstanceData->InjectionTrackers[ActiveChildIndex].Request == FInjectionRequestPtr() && 
+								InstanceData->InjectionTrackers[ActiveChildIndex].State == EInjectionTrackerState::ActivePin);
+
+							bBlendedToPin = true;
+						}
 					}
-					else
+
+					if (!bBlendedToPin)
 					{
 						// Add a request to blend in our source using blend out time
 						IBlendStack::FGraphRequest BlendStackRequest;

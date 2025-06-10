@@ -5,7 +5,7 @@
 #include "Component/AnimNextComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 
-void FAnimNextActorTransformComponent::OnInitialize()
+FAnimNextActorTransformComponent::FAnimNextActorTransformComponent()
 {
 	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
 	UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance.GetObject());

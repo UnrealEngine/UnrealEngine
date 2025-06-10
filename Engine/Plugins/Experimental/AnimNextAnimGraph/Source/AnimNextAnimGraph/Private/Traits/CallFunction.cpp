@@ -9,6 +9,7 @@
 #include "TraitCore/NodeInstance.h"
 #include "AnimNextAnimGraphStats.h"
 #include "AnimNextExecuteContext.h"
+#include "UAFRigVMComponent.h"
 
 DEFINE_STAT(STAT_AnimNext_CallFunction);
 
@@ -67,8 +68,9 @@ namespace UE::AnimNext
 			return;
 		}
 
-		FRigVMExtendedExecuteContext& ExtendedExecuteContext = GraphInstance.GetExtendedExecuteContext();
-		FAnimNextExecuteContext& AnimNextContext = GraphInstance.GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
+		FUAFRigVMComponent& RigVMComponent = GraphInstance.GetComponent<FUAFRigVMComponent>();
+		FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
+		FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
 
 		// Propagate delta time
 		AnimNextContext.SetDeltaTime(InTraitState.GetDeltaTime());

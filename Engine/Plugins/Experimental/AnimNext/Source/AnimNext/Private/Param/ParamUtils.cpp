@@ -26,6 +26,8 @@ FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLH
 	case EPropertyBagPropertyType::Byte:
 		switch (InLHS.GetValueType())
 		{
+		case EPropertyBagPropertyType::Bool:
+			return EParamCompatibility::Incompatible_DataLoss;
 		case EPropertyBagPropertyType::Byte:
 			return EParamCompatibility::Compatible_Equal;
 		case EPropertyBagPropertyType::Int32:
@@ -41,6 +43,8 @@ FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLH
 	case EPropertyBagPropertyType::Int32:
 		switch (InLHS.GetValueType())
 		{
+		case EPropertyBagPropertyType::Bool:
+			return EParamCompatibility::Incompatible_DataLoss;
 		case EPropertyBagPropertyType::Byte:
 			return EParamCompatibility::Incompatible_DataLoss;
 		case EPropertyBagPropertyType::Int32:
@@ -56,6 +60,8 @@ FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLH
 	case EPropertyBagPropertyType::Int64:
 		switch (InLHS.GetValueType())
 		{
+		case EPropertyBagPropertyType::Bool:
+			return EParamCompatibility::Incompatible_DataLoss;
 		case EPropertyBagPropertyType::Byte:
 			return EParamCompatibility::Incompatible_DataLoss;
 		case EPropertyBagPropertyType::Int32:
@@ -71,6 +77,8 @@ FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLH
 	case EPropertyBagPropertyType::Float:
 		switch (InLHS.GetValueType())
 		{
+		case EPropertyBagPropertyType::Bool:
+			return EParamCompatibility::Incompatible_DataLoss;
 		case EPropertyBagPropertyType::Byte:
 			return EParamCompatibility::Incompatible_DataLoss;
 		case EPropertyBagPropertyType::Int32:
@@ -86,6 +94,8 @@ FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLH
 	case EPropertyBagPropertyType::Double:
 		switch (InLHS.GetValueType())
 		{
+		case EPropertyBagPropertyType::Bool:
+			return EParamCompatibility::Incompatible_DataLoss;
 		case EPropertyBagPropertyType::Byte:
 			return EParamCompatibility::Incompatible_DataLoss;
 		case EPropertyBagPropertyType::Int32:

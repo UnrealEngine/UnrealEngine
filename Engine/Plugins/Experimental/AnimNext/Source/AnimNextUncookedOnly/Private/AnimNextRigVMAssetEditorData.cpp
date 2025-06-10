@@ -12,6 +12,7 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "AnimNextRigVMAssetSchema.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
+#include "AnimNextControllerBase.h"
 #include "AnimNextScopedCompilerResults.h"
 #include "RigVMPythonUtils.h"
 #include "ExternalPackageHelper.h"
@@ -22,8 +23,11 @@
 #include "UncookedOnlyUtils.h"
 #include "Animation/AnimCompressionTypes.h"
 #include "Animation/Skeleton.h"
-#include "DataInterface/AnimNextDataInterface_EditorData.h"
-#include "Entries/AnimNextDataInterfaceEntry.h"
+#include "AnimNext/Private/AnimNextRigVMFunctionData.h"
+#include "AnimNext/Private/Variables/StructDataCache.h"
+#include "DataInterface/AnimNextNativeDataInterface.h"
+#include "Variables/AnimNextSharedVariables_EditorData.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Graph/RigUnit_AnimNextBeginExecution.h"
@@ -35,10 +39,11 @@
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
 #include "UObject/AssetRegistryTagsContext.h"
-#include "DataInterface/AnimNextDataInterface_EditorData.h"
+#include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "Misc/UObjectToken.h"
 #include "UObject/SavePackage.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
 #include "FileHelpers.h"
@@ -96,6 +101,8 @@ void UAnimNextRigVMAssetEditorData::ReconstructAllNodes()
 
 void UAnimNextRigVMAssetEditorData::Serialize(FArchive& Ar)
 {
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
 	RigVMClient.SetDefaultSchemaClass(UAnimNextRigVMAssetSchema::StaticClass());
 	RigVMClient.SetOuterClientHost(this, GET_MEMBER_NAME_CHECKED(UAnimNextRigVMAssetEditorData, RigVMClient));
 
@@ -106,6 +113,23 @@ void UAnimNextRigVMAssetEditorData::Serialize(FArchive& Ar)
 	}
 
 	Super::Serialize(Ar);
+
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		DefaultInjectionSiteReference = FAnimNextVariableReference(DefaultInjectionSite_DEPRECATED);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (NativeInterface_DEPRECATED)
+		{
+			NativeInterfaces_DEPRECATED.Add(NativeInterface_DEPRECATED);
+			NativeInterface_DEPRECATED = nullptr;
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		bUpgradeDataInterfacesOnLoad = true;
+	}
 }
 
 void UAnimNextRigVMAssetEditorData::Initialize(bool bRecompileVM)
@@ -181,15 +205,6 @@ void UAnimNextRigVMAssetEditorData::InitializeAssetUserData()
 void UAnimNextRigVMAssetEditorData::PostLoad()
 {
 	Super::PostLoad();
-
-	// Handle deprecation
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (NativeInterface_DEPRECATED)
-	{
-		NativeInterfaces.Add(NativeInterface_DEPRECATED);
-		NativeInterface_DEPRECATED = nullptr;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	GraphModels.Reset();
 	
@@ -344,6 +359,11 @@ void UAnimNextRigVMAssetEditorData::HandlePackageDone()
 	ReconstructAllNodes(); // If this is not executed on a node for whatever reason, it will appear transparent in the editor
 
 	TGuardValue<bool> DisableCompilationNotifications(bSuspendCompilationNotifications, true);
+
+	if (bUpgradeDataInterfacesOnLoad)
+	{
+		UpgradeDataInterfaces();
+	}
 
 	RecompileVM();
 }
@@ -771,6 +791,191 @@ TObjectPtr<URigVMGraph> UAnimNextRigVMAssetEditorData::CreateContainedGraphModel
 	return Model;
 }
 
+void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext)
+{
+	using namespace UE::AnimNext::UncookedOnly;
+	
+	for (const FAnimNextProgrammaticFunctionHeader& ProgrammaticFunctionHeader : InContext.FunctionHeaders)
+	{
+		const FRigVMGraphFunctionHeader& FunctionHeader = ProgrammaticFunctionHeader.FunctionHeader;
+		for (const FRigVMGraphFunctionArgument& Argument : FunctionHeader.Arguments)
+		{
+			FRigVMGraphFunctionArgument InternallyNamedArgument = Argument;
+			InternallyNamedArgument.Name = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
+			InContext.ProgrammaticVariables.Add(FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument(InternallyNamedArgument));
+		}
+	}
+}
+
+void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings)
+{
+	using namespace UE::AnimNext::UncookedOnly;
+
+	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	Asset->FunctionData.Reset();
+
+	FRigVMClient* VMClient = GetRigVMClient();
+
+	// Create all shim events for our traits to call
+	const bool bSetupUndoRedo = false;
+	URigVMGraph* WrapperGraph = NewObject<URigVMGraph>(this, NAME_None, RF_Transient);
+	URigVMController* Controller = VMClient->GetOrCreateController(WrapperGraph);
+	FRigVMControllerNotifGuard NotifGuard(Controller);
+	bool bAddedWrapperEvent = true;
+	TArray<FRigVMExternalVariable> ExternalVariables = Asset->GetExternalVariables();
+
+	for(const FAnimNextProgrammaticFunctionHeader& AnimNextFunctionHeader : InContext.FunctionHeaders)
+	{
+		const FRigVMGraphFunctionHeader& FunctionHeader = AnimNextFunctionHeader.FunctionHeader;
+
+		URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(FunctionHeader.LibraryPointer.GetNodeSoftPath().TryLoad());
+		if(LibraryNode == nullptr)
+		{
+			InSettings.ReportError(FString::Printf(TEXT("Could not find function '%s'"), *FunctionHeader.Name.ToString()));
+			continue;
+		}
+
+		// Create user-defined entry point
+		FString WrapperEventName = FUtils::MakeFunctionWrapperEventName(FunctionHeader.Name);
+		URigVMUnitNode* EventNode = Controller->AddUnitNode(FRigVMFunction_UserDefinedEvent::StaticStruct(), TEXT("Execute"), FVector2D::ZeroVector, FunctionHeader.Name.ToString(), bSetupUndoRedo);
+		if(EventNode == nullptr)
+		{
+			InSettings.ReportError(FString::Printf(TEXT("Could not spawn event node for function '%s'"), *FunctionHeader.Name.ToString()));
+			continue;
+		}
+		URigVMPin* EventNamePin = EventNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_UserDefinedEvent, EventName));
+		if(EventNamePin == nullptr)
+		{
+			InSettings.ReportError(FString::Printf(TEXT("Could not find custom event name pin")));
+			continue;
+		}
+		Controller->SetPinDefaultValue(EventNamePin->GetPinPath(), WrapperEventName, true, bSetupUndoRedo);
+
+		// Call function
+		URigVMFunctionReferenceNode* FunctionNode = Controller->AddFunctionReferenceNode(LibraryNode, FVector2D::ZeroVector, FunctionHeader.Name.ToString(), bSetupUndoRedo);
+		if(FunctionNode == nullptr)
+		{
+			InSettings.ReportError(FString::Printf(TEXT("Could not spawn function node for function '%s'"), *FunctionHeader.Name.ToString()));
+			continue;
+		}
+
+		// Link up Execute nodes if needed, function may be pure & lack an input pin
+		URigVMPin* CurrentExecuteOutputPin = EventNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
+		URigVMPin* ExecuteInputPin = FunctionNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
+		if (ExecuteInputPin && !Controller->AddLink(CurrentExecuteOutputPin, ExecuteInputPin, bSetupUndoRedo))
+		{
+			InSettings.ReportError(FString::Printf(TEXT("Could not link execute pins for function '%s'"), *FunctionHeader.Name.ToString()));
+			continue;
+		}
+
+		// Update current execute pin, RigVM doesn't have a concept of input / output execute pins, just one execute content pin used for both
+		CurrentExecuteOutputPin = ExecuteInputPin ? ExecuteInputPin : CurrentExecuteOutputPin;
+
+			// Controller needs to notify the AST of variable changes to make new links
+		bool bSuspendNotificationForInternalVariables = false;
+		FRigVMControllerNotifGuard VarNotifGuard(Controller, bSuspendNotificationForInternalVariables);
+
+		// Generate & link input arguments, also generate result variable node but link later
+		TArray<int32> ArgIndices;
+		for (const FRigVMGraphFunctionArgument& Argument : FunctionHeader.Arguments)
+		{
+			// Execution context is captured as arg pins, skip those for internal variable gen
+			if (Argument.Direction == ERigVMPinDirection::IO)
+			{
+				continue;
+			}
+
+			bool bIsGetter = Argument.Direction == ERigVMPinDirection::Input;
+			FName InternalArgName = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
+			int32 VariableIndex = ExternalVariables.IndexOfByPredicate([&InternalArgName](const FRigVMExternalVariable& InVariable)
+			{
+				return InVariable.Name == InternalArgName;
+			});
+			check(VariableIndex != INDEX_NONE);
+			ArgIndices.Add(VariableIndex);
+
+			if (bIsGetter)
+			{
+				URigVMVariableNode* FunctionParamVariableNode = Controller->AddVariableNode(InternalArgName
+					, Argument.CPPType.ToString()
+					, Argument.CPPTypeObject.Get()
+					, bIsGetter
+					, Argument.DefaultValue
+					, FVector2D::ZeroVector
+					, InternalArgName.ToString()
+					, bSetupUndoRedo);
+
+				if (!FunctionParamVariableNode)
+				{
+					InSettings.ReportError(FString::Printf(TEXT("Failed to add internal variable node for param: %s, var: %s"), *FunctionHeader.Name.ToString(), *InternalArgName.ToString()));
+					return;
+				}
+
+				// Link Param Pins
+				URigVMPin* ParamValuePin = FunctionParamVariableNode->GetValuePin();
+				URigVMPin* FunctionArgumentPin = FunctionNode->FindPin(Argument.Name.ToString());
+				if (!Controller->AddLink(ParamValuePin, FunctionArgumentPin, bSetupUndoRedo))
+				{
+					InSettings.ReportError(FString::Printf(TEXT("Failed to link internal variable param node to function: %s -> %s"), *GetNameSafe(ParamValuePin), *GetNameSafe(FunctionArgumentPin)));
+					return;
+				}
+			}
+
+			if (!bIsGetter)
+			{
+				
+				URigVMVariableNode* FunctionResultVariableNode = Controller->AddVariableNode(InternalArgName
+					, Argument.CPPType.ToString()
+					, Argument.CPPTypeObject.Get()
+					, bIsGetter
+					, Argument.DefaultValue
+					, FVector2D::ZeroVector
+					, InternalArgName.ToString()
+					, bSetupUndoRedo);
+
+				if (!FunctionResultVariableNode)
+				{
+					InSettings.ReportError(FString::Printf(TEXT("Failed to add internal variable node for result: %s, var: %s"), *FunctionHeader.Name.ToString(), *InternalArgName.ToString()));
+					return;
+				}
+
+				// Link Result pins
+				URigVMPin* FunctionResultPin = FunctionNode->FindPin(Argument.Name.ToString());
+				URigVMPin* ResultValuePin = FunctionResultVariableNode->GetValuePin();
+				if (!Controller->AddLink(FunctionResultPin, ResultValuePin, bSetupUndoRedo))
+				{
+					InSettings.ReportError(FString::Printf(TEXT("Failed to link internal variable result node to function: %s -> %s"), *GetNameSafe(FunctionResultPin), *GetNameSafe(ResultValuePin)));
+					return;
+				}
+
+				// Link Result Execute pins
+				URigVMPin* ResultExecuteInputPin = FunctionResultVariableNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
+				if (!Controller->AddLink(CurrentExecuteOutputPin, ResultExecuteInputPin, bSetupUndoRedo))
+				{
+					InSettings.ReportError(FString::Printf(TEXT("Failed to link execute pins for variable result node: %s -> %s"), *GetNameSafe(CurrentExecuteOutputPin), *GetNameSafe(ResultExecuteInputPin)));
+					return;
+				}
+
+				// Update current execute pin, RigVM doesn't have a concept of input / output execute pins, just one execute content pin used for both
+				CurrentExecuteOutputPin = ResultExecuteInputPin;
+			}
+		}
+
+		bAddedWrapperEvent = true;
+
+		FAnimNextRigVMFunctionData FunctionData;
+		FunctionData.Name = FunctionHeader.Name;
+		FunctionData.EventName = FName(*WrapperEventName);
+		FunctionData.ArgIndices = MoveTemp(ArgIndices);
+		Asset->FunctionData.Add(MoveTemp(FunctionData));
+	}
+
+	if(bAddedWrapperEvent)
+	{
+		InContext.ProgrammaticGraphs.Add(WrapperGraph);
+	}
+}
+
 void UAnimNextRigVMAssetEditorData::RecompileVM()
 {
 	using namespace UE::AnimNext::UncookedOnly;
@@ -815,10 +1020,14 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 			OnPreCompileGetProgrammaticFunctionHeaders(Settings, GetFunctionHeaderCompileContext);
 		}
 
+		BuildFunctionWrapperEventVariables(CompileContext);
+
 		{
 			FAnimNextGetVariableCompileContext GetVariableCompileContext(CompileContext);
 			FUtils::CompileVariables(Settings, Asset, GetVariableCompileContext);
 		}
+
+		BuildFunctionWrapperEvents(CompileContext, Settings);
 
 		{
 			FAnimNextGetGraphCompileContext GetGraphCompileContext(CompileContext);
@@ -1015,11 +1224,11 @@ bool UAnimNextRigVMAssetEditorData::IsDirtyForRecompilation() const
 	}
 
 	bool bDependencyDirty = false;
-	ForEachEntryOfType<UAnimNextDataInterfaceEntry>([&bDependencyDirty](UAnimNextDataInterfaceEntry* InEntry)
+	ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&bDependencyDirty](UAnimNextSharedVariablesEntry* InEntry)
 	{
-		if(InEntry->DataInterface)
+		if(InEntry->Asset)
 		{
-			UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InEntry->DataInterface.Get());
+			UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InEntry->Asset.Get());
 			if(EditorData->IsDirtyForRecompilation())
 			{
 				bDependencyDirty = true;
@@ -1862,41 +2071,35 @@ UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InN
 	return NewEntry;
 }
 
-
-UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetLibrary::AddDataInterface(UAnimNextRigVMAsset* InAsset, UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetLibrary::AddSharedVariables(UAnimNextRigVMAsset* InAsset, UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
-	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->AddDataInterface(InDataInterface, bSetupUndoRedo, bPrintPythonCommand);
+	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->AddSharedVariables(InSharedVariables, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-URigVMLibraryNode* UAnimNextRigVMAssetLibrary::AddFunction(UAnimNextRigVMAsset* InAsset, FName InFunctionName, bool bInMutable, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables(const UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
-	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->AddFunction(InFunctionName, bInMutable, bSetupUndoRedo, bPrintPythonCommand);
-}
-
-UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetEditorData::AddDataInterface(UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo, bool bPrintPythonCommand)
-{
-	if(InDataInterface == nullptr)
+	if(InSharedVariables == nullptr)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddDataInterface: Invalid data interface supplied."));
+		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Invalid asset supplied."));
 		return nullptr;
 	}
 
-	if(!GetEntryClasses().Contains(UAnimNextDataInterfaceEntry::StaticClass()) || !CanAddNewEntry(UAnimNextDataInterfaceEntry::StaticClass()))
+	if(!GetEntryClasses().Contains(UAnimNextSharedVariablesEntry::StaticClass()) || !CanAddNewEntry(UAnimNextSharedVariablesEntry::StaticClass()))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddDataInterface: Cannot add a data interface to this asset - entry is not allowed."));
+		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Cannot add a shared variables to this asset - entry is not allowed."));
 		return nullptr;
 	}
 	
 	// Check if interface has any public members or if any of its parent interfaces do
-	UAnimNextDataInterface_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextDataInterface_EditorData>(InDataInterface);
+	UAnimNextSharedVariables_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(InSharedVariables);
 	if(EditorData == nullptr)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddDataInterface: Invalid data interface supplied - asset has no editor data."));
+		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Invalid asset supplied - asset has no editor data."));
 		return nullptr;
 	}
 
 	// Check for circularity
-	auto CheckForCircularity = [this](UAnimNextDataInterface_EditorData* InEditorData, auto& InCheckForCircularity)
+	auto CheckForCircularity = [this](UAnimNextSharedVariables_EditorData* InEditorData, auto& InCheckForCircularity)
 	{
 		if(InEditorData == this)
 		{
@@ -1905,10 +2108,10 @@ UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetEditorData::AddDataInterface(UAn
 
 		for(UAnimNextRigVMAssetEntry* Entry : InEditorData->Entries)
 		{
-			if(UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(Entry))
+			if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 			{
-				UAnimNextDataInterface* DataInterface = DataInterfaceEntry->GetDataInterface();
-				UAnimNextDataInterface_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextDataInterface_EditorData>(DataInterface);
+				const UAnimNextSharedVariables* SharedVariables = SharedVariablesEntry->GetAsset();
+				UAnimNextSharedVariables_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariables);
 				if(InCheckForCircularity(EditorData, InCheckForCircularity))
 				{
 					return true;
@@ -1921,11 +2124,11 @@ UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetEditorData::AddDataInterface(UAn
 
 	if(CheckForCircularity(EditorData, CheckForCircularity))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddDataInterface: Circular reference detected."));
+		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Circular reference detected."));
 		return nullptr;
 	}
 
-	auto CheckForPublicMembers = [](UAnimNextDataInterface_EditorData* InEditorData, auto& InCheckForPublicMembers)
+	auto CheckForPublicMembers = [](UAnimNextSharedVariables_EditorData* InEditorData, auto& InCheckForPublicMembers)
 	{
 		for(UAnimNextRigVMAssetEntry* Entry : InEditorData->Entries)
 		{
@@ -1936,10 +2139,10 @@ UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetEditorData::AddDataInterface(UAn
 					return true;
 				}
 			}
-			else if(UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(Entry))
+			else if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 			{
-				UAnimNextDataInterface* DataInterface = DataInterfaceEntry->GetDataInterface();
-				UAnimNextDataInterface_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextDataInterface_EditorData>(DataInterface);
+				const UAnimNextSharedVariables* SharedVariables = SharedVariablesEntry->GetAsset();
+				UAnimNextSharedVariables_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariables);
 				if(InCheckForPublicMembers(EditorData, InCheckForPublicMembers))
 				{
 					return true;
@@ -1952,28 +2155,28 @@ UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetEditorData::AddDataInterface(UAn
 
 	if(!CheckForPublicMembers(EditorData, CheckForPublicMembers))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddDataInterface: No public variables found."));
+		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: No public variables found."));
 		return nullptr;
 	}
 
-	// Check for duplicate interface
-	auto DuplicatePredicate = [InDataInterface](const UAnimNextRigVMAssetEntry* InEntry)
+	// Check for duplicate entry
+	auto DuplicatePredicate = [InSharedVariables](const UAnimNextRigVMAssetEntry* InEntry)
 	{
-		if(const UAnimNextDataInterfaceEntry* InterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(InEntry))
+		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(InEntry))
 		{
-			return InterfaceEntry->DataInterface == InDataInterface;
+			return SharedVariablesEntry->GetAsset() == InSharedVariables;
 		}
 		return false;
 	};
 
 	if(Entries.ContainsByPredicate(DuplicatePredicate))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddDataInterface: Data interface already implemented."));
+		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Shared variables already referenced."));
 		return nullptr;
 	}
 
-	UAnimNextDataInterfaceEntry* NewEntry = CreateNewSubEntry<UAnimNextDataInterfaceEntry>(this);
-	NewEntry->SetDataInterface(InDataInterface);
+	UAnimNextSharedVariablesEntry* NewEntry = CreateNewSubEntry<UAnimNextSharedVariablesEntry>(this);
+	NewEntry->SetAsset(InSharedVariables);
 	NewEntry->Initialize(this);
 
 	if(bSetupUndoRedo)
@@ -1991,12 +2194,78 @@ UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetEditorData::AddDataInterface(UAn
 	if (bPrintPythonCommand)
 	{
 		RigVMPythonUtils::Print(GetName(),
-				FString::Printf(TEXT("asset.add_data_interface(unreal.find_object(outer=None, name='%s'))"),
-				 *InDataInterface->GetPathName()));
+				FString::Printf(TEXT("asset.add_shared_variables(unreal.find_object(outer=None, name='%s'))"),
+				 *InSharedVariables->GetPathName()));
 	}
-	
 
 	return NewEntry;
+}
+
+
+UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetLibrary::AddSharedVariablesStruct(UAnimNextRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->AddSharedVariablesStruct(InStruct, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariablesStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if(InStruct == nullptr)
+	{
+		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariablesStruct: Invalid struct supplied."));
+		return nullptr;
+	}
+
+	if(!GetEntryClasses().Contains(UAnimNextSharedVariablesEntry::StaticClass()) || !CanAddNewEntry(UAnimNextSharedVariablesEntry::StaticClass()))
+	{
+		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariablesStruct: Cannot add a shared variables struct to this asset - entry is not allowed."));
+		return nullptr;
+	}
+
+	// Check for duplicate entry
+	auto DuplicatePredicate = [InStruct](const UAnimNextRigVMAssetEntry* InEntry)
+	{
+		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(InEntry))
+		{
+			return SharedVariablesEntry->GetStruct() == InStruct;
+		}
+		return false;
+	};
+
+	if(Entries.ContainsByPredicate(DuplicatePredicate))
+	{
+		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Shared variables struct already referenced."));
+		return nullptr;
+	}
+
+	UAnimNextSharedVariablesEntry* NewEntry = CreateNewSubEntry<UAnimNextSharedVariablesEntry>(this);
+	NewEntry->SetStruct(InStruct);
+	NewEntry->Initialize(this);
+
+	if(bSetupUndoRedo)
+	{
+		NewEntry->Modify();
+		Modify();
+	}
+
+	AddEntryInternal(NewEntry);
+
+	CustomizeNewAssetEntry(NewEntry);
+
+	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, NewEntry);
+
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(),
+				FString::Printf(TEXT("asset.add_shared_variables_struct(unreal.find_object(outer=None, name='%s'))"),
+				 *InStruct->GetPathName()));
+	}
+
+	return NewEntry;
+}
+
+URigVMLibraryNode* UAnimNextRigVMAssetLibrary::AddFunction(UAnimNextRigVMAsset* InAsset, FName InFunctionName, bool bInMutable, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->AddFunction(InFunctionName, bInMutable, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 URigVMLibraryNode* UAnimNextRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
@@ -2026,11 +2295,11 @@ bool UAnimNextRigVMAssetEditorData::HasPublicVariables() const
 				return true;
 			}
 		}
-		else if(UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(Entry))
+		else if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 		{
-			if(DataInterfaceEntry->DataInterface)
+			if(SharedVariablesEntry->GetAsset())
 			{
-				UAnimNextDataInterface_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextDataInterface_EditorData>(DataInterfaceEntry->DataInterface.Get());
+				UAnimNextSharedVariables_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariablesEntry->GetAsset());
 				return EditorData->HasPublicVariables();
 			}
 		}
@@ -2038,42 +2307,69 @@ bool UAnimNextRigVMAssetEditorData::HasPublicVariables() const
 	return false;
 }
 
-void UAnimNextRigVMAssetEditorData::GetPublicVariables(TArray<UAnimNextVariableEntry*>& OutPublicVariables) const
+void UAnimNextRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariables, EVariableRecursion InRecursion, EVariableAccessFilter InAccess) const
 {
 	for(UAnimNextRigVMAssetEntry* Entry : Entries)
 	{
 		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 		{
-			if(VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+			if (InAccess == EVariableAccessFilter::All ||
+				VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
 			{
-				OutPublicVariables.Add(VariableEntry);
-			}
-		}
-		else if(UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(Entry))
-		{
-			if(DataInterfaceEntry->DataInterface)
-			{
-				UAnimNextDataInterface_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextDataInterface_EditorData>(DataInterfaceEntry->DataInterface.Get());
-				EditorData->GetPublicVariables(OutPublicVariables);
-			}
-		}
-	}
-}
+				const UAnimNextRigVMAsset* Asset = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(this);
 
-void UAnimNextRigVMAssetEditorData::GetAllVariables(TArray<UAnimNextVariableEntry*>& OutPublicVariables) const
-{
-	for(UAnimNextRigVMAssetEntry* Entry : Entries)
-	{
-		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
-		{
-			OutPublicVariables.Add(VariableEntry);
+				const FProperty* Property;
+				TConstArrayView<uint8> Value;
+				VariableEntry->GetDefaultValue(Property, Value);
+				
+				OutVariables.Add(
+					{
+						VariableEntry->GetExportName(),
+						VariableEntry->GetType(),
+						Asset,
+						VariableEntry->GetExportAccessSpecifier(),
+						Property,
+						Value
+					});
+			}
 		}
-		else if(UAnimNextDataInterfaceEntry* DataInterfaceEntry = Cast<UAnimNextDataInterfaceEntry>(Entry))
+		else if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 		{
-			if(DataInterfaceEntry->DataInterface)
+			if (InRecursion == EVariableRecursion::SelfOnly)
 			{
-				UAnimNextDataInterface_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextDataInterface_EditorData>(DataInterfaceEntry->DataInterface.Get());
-				EditorData->GetPublicVariables(OutPublicVariables);
+				continue;
+			}
+
+			switch (SharedVariablesEntry->GetType())
+			{
+			case EAnimNextSharedVariablesType::Asset:
+				if(SharedVariablesEntry->GetAsset())
+				{
+					UAnimNextSharedVariables_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariablesEntry->GetAsset());
+					EditorData->GetAllVariables(OutVariables, InRecursion, EVariableAccessFilter::PublicOnly);
+				}
+				break;
+			case EAnimNextSharedVariablesType::Struct:
+				if(SharedVariablesEntry->GetStruct())
+				{
+					for (TFieldIterator<FProperty> It(SharedVariablesEntry->GetStruct()); It; ++It)
+					{
+						const FProperty* Property = *It;
+						if (InAccess == EVariableAccessFilter::All || Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic))
+						{
+							OutVariables.Add(
+								{
+									Property->GetFName(),
+									FAnimNextParamType::FromProperty(Property),
+									SharedVariablesEntry->GetStruct(),
+									EAnimNextExportAccessSpecifier::Public,
+									Property,
+									TConstArrayView<uint8>()
+								});
+						}
+					}
+				}
+				break;
 			}
 		}
 	}
@@ -2081,6 +2377,11 @@ void UAnimNextRigVMAssetEditorData::GetAllVariables(TArray<UAnimNextVariableEntr
 
 void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
 {
+	if (bSuspendCompilerReports)
+	{
+		return;
+	}
+
 	FCompilerResultsLog& Log = UE::AnimNext::UncookedOnly::FScopedCompilerResults::GetLog();
 
 	UObject* SubjectForMessage = InSubject;
@@ -2413,5 +2714,185 @@ void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextR
 }
 
 #endif
+
+FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag() const
+{
+	UAnimNextRigVMAsset* Asset = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+
+	FInstancedPropertyBag CombinedPropertyBag;
+	auto AddInstancedPropertyBag = [this, &CombinedPropertyBag](const FInstancedPropertyBag& InPropertyBag)
+	{
+		if(const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct())
+		{
+			TConstArrayView<FPropertyBagPropertyDesc> VariableDescs = PropertyBag->GetPropertyDescs();
+			if(VariableDescs.Num() != 0)
+			{
+				CombinedPropertyBag.AddProperties(VariableDescs);
+			}
+		}
+	};
+
+	// NOTE: Order of external variables is important here!
+	// It must match that of the variables FUAFInstanceVariableData::Initialize
+
+	// First add internal variables
+	AddInstancedPropertyBag(Asset->VariableDefaults);
+
+	// Next add shared variables
+	for (const UAnimNextRigVMAsset* ReferencedVariableAsset : Asset->ReferencedVariableAssets)
+	{
+		if (ReferencedVariableAsset == nullptr)
+		{
+			continue;
+		}
+
+		AddInstancedPropertyBag(ReferencedVariableAsset->GetVariableDefaults());
+	}
+
+	// Next add native structs
+	for (const UScriptStruct* ReferencedStruct : Asset->ReferencedVariableStructs)
+	{
+		TSharedRef<UE::AnimNext::FStructDataCache> StructData = UE::AnimNext::FStructDataCache::GetStructInfo(ReferencedStruct);
+		for (const UE::AnimNext::FStructDataCache::FPropertyInfo& PropertyInfo : StructData->GetProperties())
+		{
+			CombinedPropertyBag.AddProperty(PropertyInfo.Property->GetFName(), PropertyInfo.Property);
+		}
+	}
+
+	return CombinedPropertyBag;
+}
+
+void UAnimNextRigVMAssetEditorData::UpgradeDataInterfaces()
+{
+	TGuardValue<bool> DisableEditorDataNotifications(bSuspendEditorDataNotifications, true);
+	TGuardValue<bool> DisableAutoCompile(bAutoRecompileVM, false);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (NativeInterfaces_DEPRECATED.Num())
+	{
+		// Iterate over all the native interfaces and add shared variables for them
+		for (const UScriptStruct* Struct : NativeInterfaces_DEPRECATED)
+		{
+			// Translate 'native interface' into the trait data it has become
+			FInstancedStruct InstancedStruct(Struct);
+			const UScriptStruct* UpgradeStruct = InstancedStruct.Get<FAnimNextNativeDataInterface>().GetUpgradeTraitStruct();
+			if(UpgradeStruct)
+			{
+				AddSharedVariablesStruct(UpgradeStruct, false, false);
+
+				// Remove all old variables
+				for (TFieldIterator<FProperty> It(UpgradeStruct); It; ++It)
+				{
+					const FName VariableName = It->GetFName();
+
+					// Try to find a variable both with and without the 'b' prefix 
+					if (It->IsA<FBoolProperty>())
+					{
+						FString BoolName = VariableName.ToString();
+						if (BoolName.RemoveFromStart(TEXT("b")))
+						{
+							if (UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(FindEntry(*BoolName)))
+							{
+								RemoveEntry(VariableEntry, false, false);
+								continue;
+							}
+						}
+					}
+
+					if (UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(FindEntry(VariableName)))
+					{
+						RemoveEntry(VariableEntry, false, false);
+						continue;
+					}
+				}
+			}
+		}
+
+		NativeInterfaces_DEPRECATED.Empty();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	{
+		// Recompile to incorporate any new native interface variables (will create errors, so suppress them)
+		TGuardValue<bool> DisableCompilerReports(bSuspendCompilerReports, true);
+		RecompileVM();
+	}
+
+	// Now replace variable nodes with scoped ones in all graphs, if possible
+	for (URigVMGraph* Graph : GetRigVMClient()->GetAllModels(true, true))
+	{
+		UAnimNextControllerBase* Controller = CastChecked<UAnimNextControllerBase>(GetController(Graph));
+		TArray<URigVMNode*> Nodes = Graph->GetNodes();
+		for (URigVMNode* Node : Nodes)
+		{
+			if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
+			{
+				const FName OriginalVariableName = VariableNode->GetVariableName();
+				FName NewVariableName = OriginalVariableName;
+				TArray<FName> VariableNames;
+				VariableNames.Add(OriginalVariableName);
+				if (VariableNode->GetCPPType() == TEXT("bool"))
+				{
+					TStringBuilder<128> StringBuilder;
+					StringBuilder.Append(TEXT("b"));
+					OriginalVariableName.AppendString(StringBuilder);
+					VariableNames.Add(StringBuilder.ToString());
+				}
+
+				// See if the variable exists in our shared variable entries
+				for(UAnimNextRigVMAssetEntry* Entry : Entries)
+				{
+					const UObject* AssetOrStruct = nullptr;
+					if (UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+					{
+						for (FName VariableName : VariableNames)
+						{
+							switch (SharedVariablesEntry->GetType())
+							{
+							case EAnimNextSharedVariablesType::Asset:
+								{
+									if (const UAnimNextRigVMAsset* Asset = SharedVariablesEntry->GetAsset())
+									{
+										const FInstancedPropertyBag& Variables = Asset->GetVariableDefaults();
+										if (Variables.FindPropertyDescByName(VariableName) != nullptr)
+										{
+											AssetOrStruct = Asset;
+											NewVariableName = VariableName;
+										}
+									}
+									break;
+								}
+							case EAnimNextSharedVariablesType::Struct:
+								{
+									if (const UScriptStruct* Struct = SharedVariablesEntry->GetStruct())
+									{
+										if (Struct->FindPropertyByName(VariableName) != nullptr)
+										{
+											AssetOrStruct = Struct;
+											NewVariableName = VariableName;
+										}
+									}
+									break;
+								}
+							}
+
+							if (AssetOrStruct)
+							{
+								break;
+							}
+						}
+					}
+
+					if (AssetOrStruct)
+					{
+						Controller->ReplaceVariableNodeWithSharedVariableNode(VariableNode, NewVariableName, AssetOrStruct);
+						break;
+					}
+				}
+			}
+		}
+	}
+}
+
 
 #undef LOCTEXT_NAMESPACE

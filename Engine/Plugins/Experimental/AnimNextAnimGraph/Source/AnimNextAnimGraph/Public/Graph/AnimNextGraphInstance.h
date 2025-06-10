@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DataInterface/AnimNextDataInterfaceInstance.h"
+#include "UAFAssetInstance.h"
 #include "HAL/CriticalSection.h"
 #include "TraitCore/TraitEvent.h"
 #include "TraitCore/TraitEventList.h"
@@ -46,13 +46,11 @@ namespace UE::AnimNext
 	struct FBlendSpacePlayerTrait;
 }
 
-using GraphInstanceComponentMapType = TMap<FName, TSharedPtr<UE::AnimNext::FGraphInstanceComponent>>;
-
 // Represents an instance of an AnimNext graph
 // This struct uses UE reflection because we wish for the GC to keep the graph
 // alive while we own a reference to it. It is not intended to be serialized on disk with a live instance.
 USTRUCT()
-struct FAnimNextGraphInstance : public FAnimNextDataInterfaceInstance
+struct FAnimNextGraphInstance : public FUAFAssetInstance
 {
 	GENERATED_BODY()
 
@@ -98,44 +96,21 @@ struct FAnimNextGraphInstance : public FAnimNextDataInterfaceInstance
 	
 	// Returns whether or not this graph instance is the root graph instance or false otherwise
 	UE_API bool IsRoot() const;
-
-	// Adds strong/hard object references during GC
-	UE_API void AddStructReferencedObjects(class FReferenceCollector& Collector);
-
-	// Returns a typed graph instance component, creating it lazily the first time it is queried
-	template<class ComponentType>
-	ComponentType& GetComponent();
-
-	// Returns a typed graph instance component pointer if found or nullptr otherwise
-	template<class ComponentType>
-	ComponentType* TryGetComponent();
-
-	// Returns a typed graph instance component pointer if found or nullptr otherwise
-	template<class ComponentType>
-	const ComponentType* TryGetComponent() const;
-
-	// Returns const iterators to the graph instance component container
-	UE_API GraphInstanceComponentMapType::TConstIterator GetComponentIterator() const;
-
+	
 	// Returns whether or not this graph instance has updated at least once
 	UE_API bool HasUpdated() const;
 
 	// Called each time the graph updates to mark the instance as updated
 	UE_API void MarkAsUpdated();
 
-	// Get a reference to the internal public variables
-	const FInstancedPropertyBag& GetVariables() const { return Variables; }
-
 private:
-	// Returns a pointer to the specified component, or nullptr if not found
-	UE_API UE::AnimNext::FGraphInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
-
-	// Adds the specified component and returns a reference to it
-	UE_API UE::AnimNext::FGraphInstanceComponent& AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<UE::AnimNext::FGraphInstanceComponent>&& Component);
-
 	// Executes a list of latent RigVM pins and writes the result into the destination pointer (latent handle offsets are using the destination as base)
 	// When frozen, latent handles that can freeze are skipped, all others will execute
 	UE_API void ExecuteLatentPins(const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen);
+
+	// When a group of latent pins do not require RigVM to operate, this copies the values directly from variables rather than calling ExecuteLatentPins.
+	// When frozen, latent handles that can freeze are skipped, all others will execute
+	void CopyVariablesToLatentPins(const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen);
 
 #if WITH_EDITORONLY_DATA
 	// During graph compilation, if we have existing graph instances, we freeze them by releasing their memory before thawing them
@@ -149,28 +124,6 @@ private:
 	UE_API void OnModuleCompiled(UAnimNextModule* InModule);
 #endif
 
-	// Check if variable binding is required
-	bool RequiresPublicVariableBinding() const
-	{
-		return PublicVariablesState == EPublicVariablesState::Unbound;
-	}
-
-	// Helper function used to bind to cached bindings after they are built
-	UE_API bool BindToCachedBindings();
-
-	// Bind the variables in the supplied traits in scope to their respective public variables, represented by structs held on a host
-	// Note: struct views are mutable here as bindings allow writes!
-	UE_API void BindPublicVariables(TArrayView<FStructView> InHostStructs, TConstArrayView<UE::AnimNext::IDataInterfaceHost*> InHosts = TConstArrayView<UE::AnimNext::IDataInterfaceHost*>());
-
-	// Bind the variables in the supplied traits in scope to their respective public variables, so they point at host memory
-	UE_API void BindPublicVariables(TConstArrayView<UE::AnimNext::IDataInterfaceHost*> InHosts);
-
-	// Unbind any public variables that were pointing at host memory and re-point them at the internal defaults
-	UE_API void UnbindPublicVariables();
-
-	// Get a reference to the internal public variables
-	FInstancedPropertyBag& GetMutableVariables() { return Variables; }
-
 	// The entry point in Graph that this instance corresponds to 
 	FName EntryPoint;
 
@@ -182,63 +135,7 @@ private:
 
 	// The root graph instance that owns us and the components
 	FAnimNextGraphInstance* RootGraphInstance = nullptr;
-
-	struct FCachedDataInterfaceBinding
-	{
-		struct FVariable
-		{
-			FVariable() = default;
-
-			FVariable(const FName& InVariableName, int32 InInterfaceVariableIndex, const FProperty* InProperty, uint8* InMemory)
-				: VariableName(InVariableName)
-				, InterfaceVariableIndex(InInterfaceVariableIndex)
-				, Property(InProperty)
-				, Memory(InMemory)
-			{
-			}
-
-			// Name of the variable
-			FName VariableName;
-
-			// Index of the variable in the public variables property bag for DataInterface
-			int32 InterfaceVariableIndex = INDEX_NONE;
-
-			// Cached property of the variable, used for type validation
-			const FProperty* Property = nullptr;
-
-			// Memory of the variable, bound to the 'outermost' container's property bag that implements DataInterface
-			uint8* Memory = nullptr;
-		};
-
-		const UAnimNextDataInterface* DataInterface = nullptr;
-		TArray<FVariable> CachedBindings;
-	};
-
-	UE_API void UpdateCachedBindingsForHost();
-	UE_API void UpdateCachedBindingsForHost(const FAnimNextModuleInstance& InHost);
-	UE_API void UpdateCachedBindingsForHost(const UE::AnimNext::IDataInterfaceHost& InHost);
-
-	// Helper function used to cache a host's bindings, overriding any of the already cached bindings that are valid.
-	// Template to allow binding to both FAnimNextDataInterfaceInstance and IDataInterfaceHost without an abstraction between the two.
-	template<typename HostType>
-	void UpdateCachedBindingsForHostHelper(const HostType& InHost);
-
-	// Bindings we have to our outer host(s), per data interface
-	TArray<FCachedDataInterfaceBinding> CachedBindings;
-
-	// Graph instance components that persist from update to update
-	GraphInstanceComponentMapType Components;
-
-	// The current state of public variable bindings to the host
-	enum class EPublicVariablesState : uint8
-	{
-		None,		// No public variables present
-		Unbound,	// Present, but currently unbound
-		Bound		// Present and bound
-	};
-
-	EPublicVariablesState PublicVariablesState;
-
+	
 	// Whether or not this graph has updated once
 	bool bHasUpdatedOnce : 1 = false;
 
@@ -265,43 +162,8 @@ struct TStructOpsTypeTraits<FAnimNextGraphInstance> : public TStructOpsTypeTrait
 {
 	enum
 	{
-		WithAddStructReferencedObjects = true,
 		WithCopy = false,
 	};
 };
-
-//////////////////////////////////////////////////////////////////////////
-
-template<class ComponentType>
-ComponentType& FAnimNextGraphInstance::GetComponent()
-{
-	const FName ComponentName = ComponentType::StaticComponentName();
-	const int32 ComponentNameHash = GetTypeHash(ComponentName);
-
-	if (UE::AnimNext::FGraphInstanceComponent* Component = TryGetComponent(ComponentNameHash, ComponentName))
-	{
-		return *static_cast<ComponentType*>(Component);
-	}
-
-	return static_cast<ComponentType&>(AddComponent(ComponentNameHash, ComponentName, MakeShared<ComponentType>(*this)));
-}
-
-template<class ComponentType>
-ComponentType* FAnimNextGraphInstance::TryGetComponent()
-{
-	const FName ComponentName = ComponentType::StaticComponentName();
-	const int32 ComponentNameHash = GetTypeHash(ComponentName);
-
-	return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
-}
-
-template<class ComponentType>
-const ComponentType* FAnimNextGraphInstance::TryGetComponent() const
-{
-	const FName ComponentName = ComponentType::StaticComponentName();
-	const int32 ComponentNameHash = GetTypeHash(ComponentName);
-
-	return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
-}
 
 #undef UE_API
