@@ -10,6 +10,12 @@
 #include "VerseVM/VVMVerseStruct.h"
 #include <type_traits>
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "Logging/LogMacros.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogVerseValidation, Log, All);
+#endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 namespace Verse
 {
 struct FInitOrValidateUEnum;
@@ -280,6 +286,38 @@ struct FInitOrValidatorSelector<UVerseEnum>
 {
 	using Validator = FInitOrValidateUVerseEnum;
 };
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+namespace Private
+{
+// Wrapper class to implement the logging for the FInitOrValidate types
+template <typename UEType>
+struct FVerseVMInitOrValidate : FInitOrValidatorSelector<UEType>::Validator
+{
+	using Super = FInitOrValidatorSelector<UEType>::Validator;
+	FVerseVMInitOrValidate(UEType* Type)
+		: Super(Type, Type->IsUHTNative())
+	{
+	}
+
+	~FVerseVMInitOrValidate()
+	{
+		if (bGotError)
+		{
+			UE_LOG(LogVerseValidation, Fatal, TEXT("Type \"%s\" validation terminated due to mismatches with UHT type."), *Super::GetField()->GetName());
+		}
+	}
+
+	virtual void LogError(const FString& text) const override
+	{
+		UE_LOG(LogVerseValidation, Error, TEXT("Type \"%s\" %s"), *Super::GetField()->GetName(), *text);
+		bGotError = true;
+	}
+
+	mutable bool bGotError = false;
+};
+} // namespace Private
+#endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 } // namespace Verse
 

@@ -10,6 +10,7 @@
 namespace Verse
 {
 enum class EValueStringFormat;
+struct FInitOrValidateUVerseEnum;
 struct VEnumeration;
 struct VEnumerator;
 struct VUniqueString;
@@ -53,6 +54,8 @@ private:
 
 	/// Creates an associated UEnum for this VEnumeration
 	COREUOBJECT_API UEnum* CreateUEType(FAllocationContext Context);
+
+	void Prepare(const FInitOrValidateUVerseEnum& InitOrValidate);
 
 	TWriteBarrier<VEnumerator> Enumerators[];
 };

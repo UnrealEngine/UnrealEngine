@@ -3,7 +3,6 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMClass.h"
 #include "Async/ExternalMutex.h"
-#include "Logging/LogMacros.h"
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/GarbageCollectionSchema.h"
@@ -37,40 +36,8 @@
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseFunction.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogVerseValidation, Log, All);
-
 namespace Verse
 {
-
-namespace Private
-{
-// Wrapper class to implement the logging for the FInitOrValidate types
-template <typename UEType>
-struct FVerseVMInitOrValidate : FInitOrValidatorSelector<UEType>::Validator
-{
-	using Super = FInitOrValidatorSelector<UEType>::Validator;
-	FVerseVMInitOrValidate(UEType* Type)
-		: Super(Type, Type->IsUHTNative())
-	{
-	}
-
-	~FVerseVMInitOrValidate()
-	{
-		if (bGotError)
-		{
-			UE_LOG(LogVerseValidation, Fatal, TEXT("Type \"%s\" validation terminated due to mismatches with UHT type."), *Super::GetField()->GetName());
-		}
-	}
-
-	virtual void LogError(const FString& text) const override
-	{
-		UE_LOG(LogVerseValidation, Error, TEXT("Type \"%s\" %s"), *Super::GetField()->GetName(), *text);
-		bGotError = true;
-	}
-
-	mutable bool bGotError = false;
-};
-} // namespace Private
 
 template <typename TVisitor>
 void Visit(TVisitor& Visitor, VArchetype::VEntry& Entry)

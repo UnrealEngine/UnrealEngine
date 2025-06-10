@@ -4,6 +4,10 @@
 
 #include "VerseVM/VVMTypeInitOrValidate.h"
 
+#if WITH_VERSE_VM
+DEFINE_LOG_CATEGORY(LogVerseValidation);
+#endif
+
 namespace Verse
 {
 #if WITH_METADATA
