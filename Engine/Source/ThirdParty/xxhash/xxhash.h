@@ -4022,6 +4022,8 @@ XXH3_64bits_reset_withSeed(XXH3_state_t* statePtr, XXH64_hash_t seed)
     return XXH_OK;
 }
 
+// Disable false positive buffer overrun warning during pgo linking step
+PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
 /* Note : when XXH3_consumeStripes() is invoked,
  * there must be a guarantee that at least one more byte must be consumed from input
  * so that the function can blindly consume all stripes using the "normal" secret segment */
@@ -4048,6 +4050,7 @@ XXH3_consumeStripes(xxh_u64* XXH_RESTRICT acc,
         *nbStripesSoFarPtr += nbStripes;
     }
 }
+PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
 
 /*
  * Both XXH3_64bits_update and XXH3_128bits_update use this routine.
