@@ -2110,7 +2110,6 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 		if (MoviePlayerNumAssets >= 500)
 		{
 			MoviePlayerNumAssets = 0;
-			//UE_LOG(LogTemp, Warning, TEXT("pooo %d"), MoviePlayerNumAssets);
 			FMoviePlayerProxy::BlockingTick();
 		}
 
