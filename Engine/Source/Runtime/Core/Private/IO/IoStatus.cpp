@@ -22,10 +22,6 @@ extern const TCHAR* const* GetIoErrorText_ErrorCodeText;
 
 const TCHAR* GetIoErrorText(EIoErrorCode ErrorCode)
 {
-	if (ErrorCode >= EIoErrorCode::Last)
-	{
-		return GetIoErrorText_ErrorCodeText[static_cast<uint32>(EIoErrorCode::Unknown)];
-	}
 	return GetIoErrorText_ErrorCodeText[static_cast<uint32>(ErrorCode)];
 }
 

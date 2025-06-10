@@ -21,7 +21,6 @@
 #include "TransformStateStream.h"
 #include "TransformStateStreamImpl.h"
 #include "UnrealEngine.h"
-#include "Logging/StructuredLog.h"
 #include "Logging/MessageLog.h"
 #include "Net/UnrealNetwork.h"
 #include "ComponentUtils.h"

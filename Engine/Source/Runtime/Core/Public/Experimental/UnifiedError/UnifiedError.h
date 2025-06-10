@@ -239,7 +239,7 @@ namespace UE::UnifiedError
 		/// </summary>
 		/// <param name="Error"></param>
 		/// <param name="OutProperties"></param>
-		CORE_API virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const = 0;
+		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const = 0;
 
 		/// <summary>
 		/// GetInnerErrorDetails; Exposes inner error details to FError, if this ErrorDetails allows inner details
@@ -362,7 +362,7 @@ namespace UE::UnifiedError
 		/// <param name="Error"></param>
 		/// <param name="OutProperties"></param>
 		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const override
-	{
+		{
 			InnerErrorDetails->GetErrorProperties(Error, OutProperties);
 		}
 	};
@@ -438,7 +438,7 @@ namespace UE::UnifiedError
 	private:
 		T ErrorDetail;
 		bool bAppendContextToMessage = false;
-
+		
 	public:
 		const T& GetErrorContext() const
 		{
@@ -890,7 +890,7 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 	}\
 	namespace UE::UnifiedError { namespace ModuleName { \
 	inline void GatherPropertiesForError(const UE::UnifiedError::FError& Error, const UE::UnifiedError::ModuleName::F##ErrorName& Context, UE::UnifiedError::IErrorPropertyExtractor& PropertyExtractor) \
-			{ \
+	{ \
 		PropertyExtractor.AddProperty(ANSITEXTVIEW(#ParamOneName), Context.ParamOneName);\
 	}\
 	namespace ErrorName { \
