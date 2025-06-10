@@ -11,18 +11,17 @@ class RenderMaterial_BP;
 typedef std::shared_ptr<RenderMaterial_BP> RenderMaterial_BPPtr;
 
 
-// Describe the possible attributes extracted from a Material during a DrawMaterial call
+// Describe the possible attributes extracted from a MAterial during a DrawMaterial call
 // this is used as high level data.
 UENUM(BlueprintType)
 enum class EDrawMaterialAttributeTarget : uint8
 {
-	// DO NOT LOCALIZE THESE ENUM VALUES!
 	BaseColor = 0,
 	Metallic,
 	Specular,
 	Roughness,
 	Anisotropy,
-	EmissiveColor,
+	Emissive,
 	Opacity,
 	OpacityMask,
 	Normal,
@@ -107,7 +106,7 @@ protected:
 	virtual void CopyVarGeneric(const FTG_Argument& Arg, FTG_Var* InVar, bool CopyVarToArg);
 	virtual void SetMaterialInternal(UMaterialInterface* InMaterial);
 
-	virtual EDrawMaterialAttributeTarget GetRenderedAttributeId() { return EDrawMaterialAttributeTarget::EmissiveColor;}
+	virtual EDrawMaterialAttributeTarget GetRenderedAttributeId() { return EDrawMaterialAttributeTarget::Emissive;}
 	virtual TObjectPtr<UMaterialInterface> GetMaterial() const { return nullptr;}
 
 private:
