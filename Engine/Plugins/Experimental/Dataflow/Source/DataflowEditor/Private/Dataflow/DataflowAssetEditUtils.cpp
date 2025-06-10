@@ -285,6 +285,7 @@ namespace UE::Dataflow
 								const FName UniqueName = GenerateUniqueObjectName(&DataflowAsset, NewSubGraphName);
 								DataflowEdNode->Rename(*UniqueName.ToString(), &EdGraph);
 								CallNode->SetName(UniqueName);
+								CallNode->RefreshSubGraphName();
 							}
 						}
 					}

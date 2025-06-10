@@ -155,6 +155,8 @@ public:
 	DATAFLOWENGINE_API void SetSubGraphGuid(const FGuid& Guid);
 	const FGuid& GetSubGraphGuid() const { return SubGraphGuid; }
 
+	DATAFLOWENGINE_API void RefreshSubGraphName();
+
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	virtual void PostSerialize(const FArchive& Ar) override;
@@ -178,12 +180,13 @@ private:
 	void SyncInputsPropertyBagWithSubGraph();
 	void SyncOutputsPropertyBagWithSubGraph();
 
-	const FDataflowSubGraphOutputNode* GetSubGraphOutputNode() const;
-
 	bool IsValid() const;
 
 	UPROPERTY()
 	FGuid SubGraphGuid;
+
+	UPROPERTY(VisibleAnyWhere, Category = Subgraph)
+	FName SubGraphName;
 
 	UPROPERTY()
 	FDataflowDynamicConnections DynamicInputs;
