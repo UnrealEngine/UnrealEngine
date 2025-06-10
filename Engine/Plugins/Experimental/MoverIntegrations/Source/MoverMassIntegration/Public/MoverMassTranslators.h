@@ -1,9 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "MassCommonFragments.h"
 #include "MassTranslator.h"
+#include "MassEntityQuery.h"
 #include "MassObserverProcessor.h"
 #include "MoverMassTranslators.generated.h"
 

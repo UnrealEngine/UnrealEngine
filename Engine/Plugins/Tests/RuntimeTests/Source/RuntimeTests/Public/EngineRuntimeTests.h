@@ -6,7 +6,7 @@
 #include "Tests/AutomationCommon.h"
 #include "MassProcessor.h"
 #include "MassEntityTypes.h"
-
+#include "MassEntityQuery.h"
 #include "EngineRuntimeTests.generated.h"
 
 #define UE_API RUNTIMETESTS_API
