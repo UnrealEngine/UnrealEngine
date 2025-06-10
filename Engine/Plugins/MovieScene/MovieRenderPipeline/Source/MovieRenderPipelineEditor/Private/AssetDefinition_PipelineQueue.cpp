@@ -3,7 +3,9 @@
 #include "AssetDefinition_PipelineQueue.h"
 
 #include "Editor.h"
+#include "LevelEditor.h"
 #include "MoviePipelineQueueSubsystem.h"
+#include "MovieRenderPipelineEditorModule.h"
 
 EAssetCommandResult UAssetDefinition_PipelineQueue::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
@@ -12,7 +14,14 @@ EAssetCommandResult UAssetDefinition_PipelineQueue::OpenAssets(const FAssetOpenA
 		UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
 		check(Subsystem);
 
-		Subsystem->LoadQueue(ValidQueue);
+		if (Subsystem->LoadQueue(ValidQueue))
+		{
+			const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+			if (const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager())
+			{
+				LevelEditorTabManager->TryInvokeTab(FMovieRenderPipelineEditorModule::MoviePipelineQueueTabName);
+			}
+		}
 	}
 
 	return EAssetCommandResult::Handled;
