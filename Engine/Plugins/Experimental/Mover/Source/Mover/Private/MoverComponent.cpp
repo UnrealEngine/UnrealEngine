@@ -2251,6 +2251,9 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 	{
 		if (const FMoverSimulationEventData* Data = EventData.Get())
 		{
+			// This gives the event a callback when it is processed on the game thread
+			Data->OnEventProcessed();
+
 			// Process the simulation event at the mover component (or derived) level
 			ProcessSimulationEvent(*Data);
 
