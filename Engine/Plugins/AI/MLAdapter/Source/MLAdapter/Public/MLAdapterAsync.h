@@ -22,7 +22,7 @@ RetType CallOnGameThread(TFunction<RetType()> InFunction)
 
 // fire (InFunction to be called on the GameThread) and forget
 template<>
-FORCEINLINE void CallOnGameThread(TFunction<void()> InFunction)
+inline void CallOnGameThread(TFunction<void()> InFunction)
 {
 	AsyncTask(ENamedThreads::GameThread, InFunction);
 }

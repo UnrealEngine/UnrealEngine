@@ -138,10 +138,10 @@ public:
 	FOnGenericRPCServerDelegate& GetOnAddServerFunctions() { return OnAddServerFunctions; }
 
 	/** Get the current manager instance. */
-	FORCEINLINE static UMLAdapterManager& Get();
+	inline static UMLAdapterManager& Get();
 
 	/** Returns true if the manager instance exists. */
-	FORCEINLINE static bool IsReady();
+	inline static bool IsReady();
 
 	/** Get this manager's librarian. */
 	const FMLAdapterLibrarian& GetLibrarian() const { return Librarian; }

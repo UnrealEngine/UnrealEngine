@@ -58,7 +58,7 @@ protected:
 	virtual void DescribeSelfToGameplayDebugger(FGameplayDebuggerCategory& DebuggerCategory) const override;
 #endif // WITH_GAMEPLAY_DEBUGGER
 
-	FORCEINLINE float Sanify(const float DegreeAngles) const
+	inline float Sanify(const float DegreeAngles) const
 	{
 		return (DegreeAngles < -180.f) 
 			? (DegreeAngles + 360.f)
@@ -66,7 +66,7 @@ protected:
 				? (DegreeAngles - 360.f) 
 				: DegreeAngles;
 	}
-	FORCEINLINE FRotator Sanify(const FRotator Rotator) const
+	inline FRotator Sanify(const FRotator Rotator) const
 	{
 		ensureMsgf(Rotator.Roll == 0.f, TEXT("UMLAdapterSensor_AIPerception is expected to deal only with 0-roll rotators"));
 		return FRotator(Sanify(Rotator.Pitch), Sanify(Rotator.Yaw), 0.f);

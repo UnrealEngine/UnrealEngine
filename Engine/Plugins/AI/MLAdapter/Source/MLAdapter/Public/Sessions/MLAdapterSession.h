@@ -181,7 +181,7 @@ public:
 protected:
 	virtual void SetGameMode(AGameModeBase* GameModeBase);
 
-	FORCEINLINE static uint32 HashAvatar(const AActor& Avatar)
+	inline static uint32 HashAvatar(const AActor& Avatar)
 	{
 		return Avatar.GetUniqueID();
 	}
