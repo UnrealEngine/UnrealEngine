@@ -299,8 +299,10 @@ void FPlacementModeModule::StartupModule()
 			for (auto& Pair : Category->Items)
 			{
 				TSharedPtr<const FPlaceableItem> Item = Pair.Value;
+
+				// Use NativeName instead of AssetName to allow for multiple item to be registered otherwise can't have different item sharing same FAssetData
 				FToolMenuEntry& NewEntry = Section.AddEntry(
-					FToolMenuEntry::InitWidget(Item->AssetData.AssetName, SNew(SPlacementAssetMenuEntry, Item), FText(), true, true)
+					FToolMenuEntry::InitWidget(FName(Item->NativeName), SNew(SPlacementAssetMenuEntry, Item), FText(), true, true)
 				);
 
 				if (++count > MaxItems)
@@ -332,8 +334,9 @@ void FPlacementModeModule::StartupModule()
 						for (auto& Pair : Category->Items)
 						{
 							TSharedPtr<const FPlaceableItem> Item = Pair.Value;
+							// Use NativeName instead of AssetName to allow for multiple item to be registered otherwise can't have different item sharing same FAssetData
 							FToolMenuEntry& NewEntry = Section.AddEntry(
-								FToolMenuEntry::InitWidget(Item->AssetData.AssetName, SNew(SPlacementAssetMenuEntry, Item), FText(), true, true)
+								FToolMenuEntry::InitWidget(FName(Item->NativeName), SNew(SPlacementAssetMenuEntry, Item), FText(), true, true)
 							);
 						}
 					})
