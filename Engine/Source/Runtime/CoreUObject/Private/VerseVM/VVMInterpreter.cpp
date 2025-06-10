@@ -782,7 +782,7 @@ class FInterpreter
 		return Def(GetOperand(ResultSlot), Value);
 	}
 
-	static bool Def(FRunningContext Context, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	FORCEINLINE static bool Def(FRunningContext Context, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		// TODO: This needs to consider split depth eventually.
 		if (LIKELY(ResultSlot.CanDefQuickly()))
@@ -793,12 +793,12 @@ class FInterpreter
 		return Def(Context, ResultSlot.Get(Context), Value, SuspensionsToFire);
 	}
 
-	bool Def(VRestValue& ResultSlot, VValue Value)
+	FORCEINLINE bool Def(VRestValue& ResultSlot, VValue Value)
 	{
 		return Def(Context, ResultSlot, Value, UnblockedSuspensionQueue);
 	}
 
-	bool Def(FRegisterIndex ResultSlot, VValue Value)
+	FORCEINLINE bool Def(FRegisterIndex ResultSlot, VValue Value)
 	{
 		return Def(State.Frame->Registers[ResultSlot.Index], Value);
 	}
