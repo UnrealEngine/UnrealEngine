@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFMDefines.h"
 #include "Context.h"
 #include "ExternAPI.h"
 #include "Transaction.h"
@@ -429,12 +430,12 @@ namespace
 {
 
 // Internal closed-variant implementations.
-AUTORTFM_CORE_API bool RTFM_autortfm_is_transactional()
+AUTORTFM_INTERNAL bool RTFM_autortfm_is_transactional()
 {
 	return true;
 }
 
-AUTORTFM_CORE_API autortfm_result RTFM_autortfm_transact(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
+AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
 	FContext* Context = FContext::Get();
 	return static_cast<autortfm_result>(Context->Transact(UninstrumentedWork, InstrumentedWork, Arg));
@@ -449,46 +450,46 @@ UE_AUTORTFM_FORCEINLINE autortfm_result TransactThenOpenImpl(void (*Uninstrument
 		}));
 }
 
-AUTORTFM_CORE_API autortfm_result RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg, const void* ReturnAddress)
+AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg, const void* ReturnAddress)
 {
 	return TransactThenOpenImpl(UninstrumentedWork, Arg, ReturnAddress);
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_commit(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
+AUTORTFM_INTERNAL void RTFM_autortfm_commit(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
 	autortfm_result Result = autortfm_transact(UninstrumentedWork, InstrumentedWork, Arg);
 	AUTORTFM_FATAL_IF(Result != autortfm_committed, "Unexpected transaction result: %u", Result);
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_abort()
+AUTORTFM_INTERNAL void RTFM_autortfm_abort()
 {
 	FContext* Context = FContext::Get();
 	Context->AbortByRequestAndThrow();
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_start_transaction()
+AUTORTFM_INTERNAL void RTFM_autortfm_start_transaction()
 {
 	AUTORTFM_FATAL("The function `autortfm_start_transaction` was called from closed code");
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_commit_transaction()
+AUTORTFM_INTERNAL void RTFM_autortfm_commit_transaction()
 {
 	AUTORTFM_FATAL("The function `RTFM_autortfm_commit_transaction` was called from closed code");
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_abort_transaction()
+AUTORTFM_INTERNAL void RTFM_autortfm_abort_transaction()
 {
 	FContext* const Context = FContext::Get();
 	Context->AbortTransaction(EContextStatus::AbortedByRequest);
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_clear_transaction_status()
+AUTORTFM_INTERNAL void RTFM_autortfm_clear_transaction_status()
 {
 	AUTORTFM_FATAL("The function `autortfm_clear_transaction_status` was called from closed code");
 	AutoRTFM::InternalUnreachable();
 }
 
-AUTORTFM_CORE_API autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
+AUTORTFM_INTERNAL autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
 	FContext* const Context = FContext::Get();
 
@@ -544,7 +545,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_static_loca
 	}
 }
 
-extern "C" AUTORTFM_CORE_API UE_AUTORTFM_API void autortfm_open_from_closed_explicit_validation(autortfm_memory_validation_level MemoryValidationLevel, void (*Work)(void*), void* Arg, const void* ReturnAddress)
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed_explicit_validation(autortfm_memory_validation_level MemoryValidationLevel, void (*Work)(void*), void* Arg, const void* ReturnAddress)
 {
 	FTransaction* Transaction = FContext::Get()->GetCurrentTransaction();
 	if (Transaction)
@@ -570,7 +571,7 @@ extern "C" AUTORTFM_CORE_API UE_AUTORTFM_API void autortfm_open_from_closed_expl
 	}
 }
 
-extern "C" AUTORTFM_CORE_API UE_AUTORTFM_API void autortfm_open_from_closed(void (*Work)(void*), void* Arg, const void* ReturnAddress)
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed(void (*Work)(void*), void* Arg, const void* ReturnAddress)
 {
 	FTransaction* Transaction = FContext::Get()->GetCurrentTransaction();
 	if (Transaction)
@@ -592,116 +593,116 @@ extern "C" AUTORTFM_CORE_API UE_AUTORTFM_API void autortfm_open_from_closed(void
 	}
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_record_open_write_err(void*, size_t)
+AUTORTFM_INTERNAL void RTFM_autortfm_record_open_write_err(void*, size_t)
 {
 	AUTORTFM_FATAL("The function `autortfm_record_open_write` was called from closed code");
 }
 
-AUTORTFM_CORE_API void RTFM_CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort)
+AUTORTFM_INTERNAL void RTFM_CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort)
 {
 	FContext* const Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingAbort, std::move(RunAfterAbort));
 }
 
-AUTORTFM_CORE_API void RTFM_CascadingRetryTransactionInternal(TTask<void()> && RunAfterAbortBeforeRetryWork)
+AUTORTFM_INTERNAL void RTFM_CascadingRetryTransactionInternal(TTask<void()> && RunAfterAbortBeforeRetryWork)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, std::move(RunAfterAbortBeforeRetryWork));
 }
 
-AUTORTFM_CORE_API void RTFM_OnCommitInternal(TTask<void()> && Work)
+AUTORTFM_INTERNAL void RTFM_OnCommitInternal(TTask<void()> && Work)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->GetCurrentTransaction()->DeferUntilCommit(std::move(Work));
 }
 
-AUTORTFM_CORE_API void RTFM_OnAbortInternal(TTask<void()>&& Work)
+AUTORTFM_INTERNAL void RTFM_OnAbortInternal(TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->GetCurrentTransaction()->DeferUntilAbort(std::move(Work));
 }
 
-AUTORTFM_CORE_API void RTFM_PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work)
+AUTORTFM_INTERNAL void RTFM_PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->GetCurrentTransaction()->PushDeferUntilCommitHandler(Key, std::move(Work));
 }
 
-AUTORTFM_CORE_API void RTFM_PopOnCommitHandlerInternal(const void* Key)
+AUTORTFM_INTERNAL void RTFM_PopOnCommitHandlerInternal(const void* Key)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->GetCurrentTransaction()->PopDeferUntilCommitHandler(Key);
 }
 
-AUTORTFM_CORE_API void RTFM_PopAllOnCommitHandlersInternal(const void* Key)
+AUTORTFM_INTERNAL void RTFM_PopAllOnCommitHandlersInternal(const void* Key)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->GetCurrentTransaction()->PopAllDeferUntilCommitHandlers(Key);
 }
 
-AUTORTFM_CORE_API void RTFM_PushOnAbortHandlerInternal(const void* Key, TTask<void()>&& Work)
+AUTORTFM_INTERNAL void RTFM_PushOnAbortHandlerInternal(const void* Key, TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->GetCurrentTransaction()->PushDeferUntilAbortHandler(Key, std::move(Work));
 }
 
-AUTORTFM_CORE_API void RTFM_PopOnAbortHandlerInternal(const void* Key)
+AUTORTFM_INTERNAL void RTFM_PopOnAbortHandlerInternal(const void* Key)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->GetCurrentTransaction()->PopDeferUntilAbortHandler(Key);
 }
 
-AUTORTFM_CORE_API void RTFM_PopAllOnAbortHandlersInternal(const void* Key)
+AUTORTFM_INTERNAL void RTFM_PopAllOnAbortHandlersInternal(const void* Key)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 	Context->GetCurrentTransaction()->PopAllDeferUntilAbortHandlers(Key);
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_on_commit(void (*Work)(void*), void* Arg)
+AUTORTFM_INTERNAL void RTFM_autortfm_on_commit(void (*Work)(void*), void* Arg)
 {
 	RTFM_OnCommitInternal([Work, Arg] { Work(Arg); });
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_on_abort(void (*Work)(void*), void* Arg)
+AUTORTFM_INTERNAL void RTFM_autortfm_on_abort(void (*Work)(void*), void* Arg)
 {
 	RTFM_OnAbortInternal([Work, Arg] { Work(Arg); });
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_push_on_abort_handler(const void* Key, void (*Work)(void*), void* Arg)
+AUTORTFM_INTERNAL void RTFM_autortfm_push_on_abort_handler(const void* Key, void (*Work)(void*), void* Arg)
 {
 	RTFM_PushOnAbortHandlerInternal(Key, [Work, Arg] { Work(Arg); });
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_pop_on_abort_handler(const void* Key)
+AUTORTFM_INTERNAL void RTFM_autortfm_pop_on_abort_handler(const void* Key)
 {
 	RTFM_PopOnAbortHandlerInternal(Key);
 }
 
-AUTORTFM_CORE_API void* RTFM_autortfm_did_allocate(void* Ptr, size_t Size)
+AUTORTFM_INTERNAL void* RTFM_autortfm_did_allocate(void* Ptr, size_t Size)
 {
 	FContext* Context = FContext::Get();
 	Context->DidAllocate(Ptr, Size);
 	return Ptr;
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_did_free(void* Ptr)
+AUTORTFM_INTERNAL void RTFM_autortfm_did_free(void* Ptr)
 {
 	// We should never-ever-ever actually free memory from within closed code of
 	// a transaction.
 	AutoRTFM::InternalUnreachable();
 }
 
-AUTORTFM_CORE_API bool IsAutoRTFMInitialized()
+AUTORTFM_INTERNAL bool IsAutoRTFMInitialized()
 {
 	return FContext::Get() != nullptr;
 }
@@ -709,7 +710,7 @@ AUTORTFM_CORE_API bool IsAutoRTFMInitialized()
 // Consume the GPendingOpenToClosedRegistrations linked list to register the
 // open -> closed functions. This is done via a linked-list to avoid heap
 // allocations before AutoRTFM is initialized.
-AUTORTFM_CORE_API void ProcessAllPendingOpenToClosedRegistrations()
+AUTORTFM_INTERNAL void ProcessAllPendingOpenToClosedRegistrations()
 {
 	AUTORTFM_ASSERT(IsAutoRTFMInitialized());
 	FunctionMapAdd(GPendingOpenToClosedRegistrations);
@@ -722,6 +723,7 @@ AUTORTFM_CORE_API void ProcessAllPendingOpenToClosedRegistrations()
 
 extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexcept
 {
+	AutoRTFM::UnreachableIfClosed("TODO: Mark this as AUTORTFM_DISABLED and fixup callers");
 	AUTORTFM_ENSURE_MSG(!FContext::Get(), "AutoRTFM initialized twice");
 	AUTORTFM_ASSERT(ExternAPI);
 	AUTORTFM_ASSERT(ExternAPI->Allocate);
@@ -751,7 +753,7 @@ extern "C" bool autortfm_is_transactional() noexcept
 	return false;
 }
 
-extern "C" bool autortfm_is_committing_or_aborting() noexcept
+extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_committing_or_aborting() noexcept
 {
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
@@ -870,7 +872,7 @@ extern "C" void autortfm_clear_transaction_status() noexcept
 	FContext::Get()->ClearTransactionStatus();
 }
 
-extern "C" autortfm_status autortfm_get_context_status() noexcept
+extern "C" UE_AUTORTFM_ALWAYS_OPEN autortfm_status autortfm_get_context_status() noexcept
 {
 	return static_cast<autortfm_status>(FContext::Get()->GetStatus());
 }
@@ -1022,7 +1024,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_unregister_open_to_closed_functi
 	// then something will need to be done here.
 }
 
-extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr) noexcept
+extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_on_current_transaction_stack(void* Ptr) noexcept
 {
 	if (FContext* Context = FContext::Get())
 	{

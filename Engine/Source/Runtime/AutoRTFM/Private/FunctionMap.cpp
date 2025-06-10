@@ -251,7 +251,7 @@ inline void* FollowRelocation(void* Function)
 	return nullptr;
 }
 
-void* FunctionMapReportError(void* Open, const char* Where)
+AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Where)
 {
 	std::string FunctionDescription = GetFunctionDescription(Open);
 	if (Where)

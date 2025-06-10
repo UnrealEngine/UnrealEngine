@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "AutoRTFMDefines.h"
 #include "AutoRTFMConstants.h"
 #include "FunctionMap.h"
 #include "Utils.h"
@@ -11,7 +12,7 @@
 namespace AutoRTFM
 {
 
-UE_AUTORTFM_FORCEINLINE
+AUTORTFM_DISABLE UE_AUTORTFM_FORCEINLINE
 void* FunctionMapLookupUsingMagicPrefix(void* OpenFn)
 {
 	// We use prefix data in our custom LLVM pass to stuff some data just
@@ -42,7 +43,7 @@ void* FunctionMapLookupUsingMagicPrefix(void* OpenFn)
 	return nullptr;
 }
 
-inline void* FunctionMapLookup(void* OpenFn, const char* Where)
+AUTORTFM_DISABLE inline void* FunctionMapLookup(void* OpenFn, const char* Where)
 {
 	if (void* ClosedFn = FunctionMapLookupUsingMagicPrefix(OpenFn); AUTORTFM_LIKELY(ClosedFn))
 	{
@@ -53,7 +54,7 @@ inline void* FunctionMapLookup(void* OpenFn, const char* Where)
 }
 
 template<typename TReturnType, typename... TParameterTypes>
-auto FunctionMapLookup(TReturnType (*OpenFn)(TParameterTypes...), const char* Where) -> TReturnType (*)(TParameterTypes...)
+AUTORTFM_DISABLE auto FunctionMapLookup(TReturnType (*OpenFn)(TParameterTypes...), const char* Where) -> TReturnType (*)(TParameterTypes...)
 {
     return reinterpret_cast<TReturnType (*)(TParameterTypes...)>(FunctionMapLookup(reinterpret_cast<void*>(OpenFn), Where));
 }

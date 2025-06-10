@@ -64,7 +64,7 @@ namespace
 
 // A helper that opens a FILE to "/dev/null" on first call to Get()
 // and automatically closes the file on static destruction.
-class FNullFile
+class AUTORTFM_INTERNAL FNullFile
 {
 public:
     static FILE* Get()
@@ -79,7 +79,7 @@ private:
     FILE* const File;
 };
 
-void ThrowErrorFormatContainsPercentN()
+AUTORTFM_INTERNAL void ThrowErrorFormatContainsPercentN()
 {
     AUTORTFM_WARN("AutoRTFM does not support format strings containing '%%n'");
     FContext* Context = FContext::Get();
@@ -87,7 +87,7 @@ void ThrowErrorFormatContainsPercentN()
 }
 
 // Throws an error if the format string contains a '%n'.
-static void ThrowIfFormatContainsPercentN(const char* Format)
+AUTORTFM_INTERNAL static void ThrowIfFormatContainsPercentN(const char* Format)
 {
     for (const char* P = Format; *P != '\0'; ++P)
     {
@@ -106,7 +106,7 @@ static void ThrowIfFormatContainsPercentN(const char* Format)
 }
 
 // Throws an error if the format string contains a '%n'.
-static void ThrowIfFormatContainsPercentN(const wchar_t* Format)
+AUTORTFM_INTERNAL static void ThrowIfFormatContainsPercentN(const wchar_t* Format)
 {
     for (const wchar_t* P = Format; *P != L'\0'; ++P)
     {
@@ -127,7 +127,7 @@ static void ThrowIfFormatContainsPercentN(const wchar_t* Format)
 #if AUTORTFM_PLATFORM_WINDOWS
 // vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv AUTORTFM_PLATFORM_WINDOWS vvvvvvvvvvvvvvvvvvvvvvvvvvvvv
 template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**, _locale_t)>
-RETURN RTFM_StringToFloat(const CHAR* String, CHAR** EndPtr, _locale_t Locale)
+AUTORTFM_INTERNAL RETURN RTFM_StringToFloat(const CHAR* String, CHAR** EndPtr, _locale_t Locale)
 {
     if (nullptr != EndPtr)
     {
@@ -137,7 +137,7 @@ RETURN RTFM_StringToFloat(const CHAR* String, CHAR** EndPtr, _locale_t Locale)
 }
 
 template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**, int)>
-RETURN RTFM_StringToIntNoLocale(const CHAR* String, CHAR** EndPtr, int Radix)
+AUTORTFM_INTERNAL RETURN RTFM_StringToIntNoLocale(const CHAR* String, CHAR** EndPtr, int Radix)
 {
     if (nullptr != EndPtr)
     {
@@ -147,7 +147,7 @@ RETURN RTFM_StringToIntNoLocale(const CHAR* String, CHAR** EndPtr, int Radix)
 }
 
 template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**, int, _locale_t)>
-RETURN RTFM_StringToInt(const CHAR* String, CHAR** EndPtr, int Radix, _locale_t Locale)
+AUTORTFM_INTERNAL RETURN RTFM_StringToInt(const CHAR* String, CHAR** EndPtr, int Radix, _locale_t Locale)
 {
     if (nullptr != EndPtr)
     {
@@ -156,7 +156,7 @@ RETURN RTFM_StringToInt(const CHAR* String, CHAR** EndPtr, int Radix, _locale_t 
     return FN(String, EndPtr, Radix, Locale);
 }
 
-FILE* RTFM___acrt_iob_func(unsigned Index)
+AUTORTFM_INTERNAL FILE* RTFM___acrt_iob_func(unsigned Index)
 {
     switch (Index)
     {
@@ -174,7 +174,7 @@ FILE* RTFM___acrt_iob_func(unsigned Index)
 }
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM___stdio_common_vfprintf(
+AUTORTFM_INTERNAL int RTFM___stdio_common_vfprintf(
         unsigned __int64 Options,
         FILE*            Stream,
         char const*      Format,
@@ -187,7 +187,7 @@ int RTFM___stdio_common_vfprintf(
 }
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM___stdio_common_vsprintf(
+AUTORTFM_INTERNAL int RTFM___stdio_common_vsprintf(
         unsigned __int64 Options,
         char*            Buffer,
         size_t           BufferCount,
@@ -216,7 +216,7 @@ int RTFM___stdio_common_vsprintf(
 }
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM___stdio_common_vswprintf(
+AUTORTFM_INTERNAL int RTFM___stdio_common_vswprintf(
         unsigned __int64 Options,
         wchar_t*         Buffer,
         size_t           BufferCount,
@@ -245,7 +245,7 @@ int RTFM___stdio_common_vswprintf(
 }
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM___stdio_common_vfwprintf(
+AUTORTFM_INTERNAL int RTFM___stdio_common_vfwprintf(
         unsigned __int64 Options,
         FILE*            Stream,
         wchar_t const*   Format,
@@ -257,7 +257,7 @@ int RTFM___stdio_common_vfwprintf(
     return __stdio_common_vfwprintf(Options, Stream, Format, Locale, ArgList);
 }
 
-BOOL RTFM_TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)
+AUTORTFM_INTERNAL BOOL RTFM_TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)
 {
 	LPVOID OriginalValue = TlsGetValue(dwTlsIndex);
 
@@ -290,7 +290,7 @@ extern "C" size_t _ZNSt3__112__next_primeEm(size_t N) __attribute__((weak));
 
 #if AUTORTFM_PLATFORM_LINUX
 // vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv AUTORTFM_PLATFORM_LINUX vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
-int RTFM_stat(const char* Path, struct stat* StatBuf) throw()
+AUTORTFM_INTERNAL int RTFM_stat(const char* Path, struct stat* StatBuf) throw()
 {
 	FContext* Context = FContext::Get();
 	Context->RecordWrite(StatBuf, sizeof(*StatBuf));
@@ -298,7 +298,7 @@ int RTFM_stat(const char* Path, struct stat* StatBuf) throw()
 	return stat(Path, StatBuf);
 }
 
-int RTFM_fstat(int Fd, struct stat* StatBuf) throw()
+AUTORTFM_INTERNAL int RTFM_fstat(int Fd, struct stat* StatBuf) throw()
 {
 	FContext* Context = FContext::Get();
 	Context->RecordWrite(StatBuf, sizeof(*StatBuf));
@@ -306,7 +306,7 @@ int RTFM_fstat(int Fd, struct stat* StatBuf) throw()
 	return fstat(Fd, StatBuf);
 }
 
-int RTFM___xstat(int Ver, const char* Path, struct stat* StatBuf) throw()
+AUTORTFM_INTERNAL int RTFM___xstat(int Ver, const char* Path, struct stat* StatBuf) throw()
 {
 	FContext* Context = FContext::Get();
 	Context->RecordWrite(StatBuf, sizeof(*StatBuf));
@@ -314,7 +314,7 @@ int RTFM___xstat(int Ver, const char* Path, struct stat* StatBuf) throw()
 	return __xstat(Ver, Path, StatBuf);
 }
 
-int RTFM___fxstat(int Ver, int Fd, struct stat* StatBuf) throw()
+AUTORTFM_INTERNAL int RTFM___fxstat(int Ver, int Fd, struct stat* StatBuf) throw()
 {
 	FContext* Context = FContext::Get();
 	Context->RecordWrite(StatBuf, sizeof(*StatBuf));
@@ -324,22 +324,22 @@ int RTFM___fxstat(int Ver, int Fd, struct stat* StatBuf) throw()
 // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ AUTORTFM_PLATFORM_LINUX ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 #endif
 
-void* RTFM_memcpy(void* Dst, const void* Src, size_t Size) throw()
+AUTORTFM_INTERNAL void* RTFM_memcpy(void* Dst, const void* Src, size_t Size) throw()
 {
     return Memcpy(Dst, Src, Size, FContext::Get());
 }
 
-void* RTFM_memmove(void* Dst, const void* Src, size_t Size) throw()
+AUTORTFM_INTERNAL void* RTFM_memmove(void* Dst, const void* Src, size_t Size) throw()
 {
     return Memmove(Dst, Src, Size, FContext::Get());
 }
 
-void* RTFM_memset(void* Dst, int Value, size_t Size) throw()
+AUTORTFM_INTERNAL void* RTFM_memset(void* Dst, int Value, size_t Size) throw()
 {
     return Memset(Dst, Value, Size, FContext::Get());
 }
 
-void* RTFM_malloc(size_t Size) throw()
+AUTORTFM_INTERNAL void* RTFM_malloc(size_t Size) throw()
 {
     void* Result = malloc(Size);
 	FContext* Context = FContext::Get();
@@ -351,7 +351,7 @@ void* RTFM_malloc(size_t Size) throw()
     return Result;
 }
 
-void* RTFM_calloc(size_t Count, size_t Size) throw()
+AUTORTFM_INTERNAL void* RTFM_calloc(size_t Count, size_t Size) throw()
 {
     void* Result = calloc(Count, Size);
 	FContext* Context = FContext::Get();
@@ -363,7 +363,7 @@ void* RTFM_calloc(size_t Count, size_t Size) throw()
     return Result;
 }
 
-void RTFM_free(void* Ptr) throw()
+AUTORTFM_INTERNAL void RTFM_free(void* Ptr) throw()
 {
     if (Ptr)
     {
@@ -375,7 +375,7 @@ void RTFM_free(void* Ptr) throw()
     }
 }
 
-void* RTFM_realloc(void* Ptr, size_t Size) throw()
+AUTORTFM_INTERNAL void* RTFM_realloc(void* Ptr, size_t Size) throw()
 {
     void* NewObject = RTFM_malloc(Size);
     if (Ptr)
@@ -394,7 +394,7 @@ void* RTFM_realloc(void* Ptr, size_t Size) throw()
     return NewObject;
 }
 
-char* RTFM_strcpy(char* const Dst, const char* const Src) throw()
+AUTORTFM_INTERNAL char* RTFM_strcpy(char* const Dst, const char* const Src) throw()
 {
     const size_t SrcLen = strlen(Src);
 
@@ -403,14 +403,14 @@ char* RTFM_strcpy(char* const Dst, const char* const Src) throw()
     return strcpy(Dst, Src);
 }
 
-char* RTFM_strncpy(char* const Dst, const char* const Src, const size_t Num) throw()
+AUTORTFM_INTERNAL char* RTFM_strncpy(char* const Dst, const char* const Src, const size_t Num) throw()
 {
 	FContext* Context = FContext::Get();
     Context->RecordWrite(Dst, Num);
     return strncpy(Dst, Src, Num);
 }
 
-char* RTFM_strcat(char* const Dst, const char* const Src) throw()
+AUTORTFM_INTERNAL char* RTFM_strcat(char* const Dst, const char* const Src) throw()
 {
     const size_t DstLen = strlen(Dst);
     const size_t SrcLen = strlen(Src);
@@ -420,7 +420,7 @@ char* RTFM_strcat(char* const Dst, const char* const Src) throw()
     return strcat(Dst, Src);
 }
 
-char* RTFM_strncat(char* const Dst, const char* const Src, const size_t Num) throw()
+AUTORTFM_INTERNAL char* RTFM_strncat(char* const Dst, const char* const Src, const size_t Num) throw()
 {
     const size_t DstLen = strlen(Dst);
 
@@ -430,7 +430,7 @@ char* RTFM_strncat(char* const Dst, const char* const Src, const size_t Num) thr
 }
 
 template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**)>
-RETURN RTFM_StringToFloat(const CHAR* String, CHAR** EndPtr) throw()
+AUTORTFM_INTERNAL RETURN RTFM_StringToFloat(const CHAR* String, CHAR** EndPtr) throw()
 {
     if (nullptr != EndPtr)
     {
@@ -440,7 +440,7 @@ RETURN RTFM_StringToFloat(const CHAR* String, CHAR** EndPtr) throw()
 }
 
 template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**, int)>
-RETURN RTFM_StringToInt(const CHAR* String, CHAR** EndPtr, int Radix) throw()
+AUTORTFM_INTERNAL RETURN RTFM_StringToInt(const CHAR* String, CHAR** EndPtr, int Radix) throw()
 {
     if (nullptr != EndPtr)
     {
@@ -450,35 +450,35 @@ RETURN RTFM_StringToInt(const CHAR* String, CHAR** EndPtr, int Radix) throw()
 }
 
 template<typename T, std::to_chars_result FN(char*, char*, T)>
-std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value)
+AUTORTFM_INTERNAL std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value)
 {
     AutoRTFM::RecordOpenWrite(First, Last - First);
     return FN(First, Last, Value);
 }
 
 template<typename T, std::to_chars_result FN(char*, char*, T, int)>
-std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value, int Base)
+AUTORTFM_INTERNAL std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value, int Base)
 {
     AutoRTFM::RecordOpenWrite(First, Last - First);
     return FN(First, Last, Value, Base);
 }
 
 template<typename T, std::to_chars_result FN(char*, char*, T, std::chars_format)>
-std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value, std::chars_format Format)
+AUTORTFM_INTERNAL std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value, std::chars_format Format)
 {
     AutoRTFM::RecordOpenWrite(First, Last - First);
     return FN(First, Last, Value, Format);
 }
 
 template<typename T, std::to_chars_result FN(char*, char*, T, std::chars_format, int Precision)>
-std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value, std::chars_format Format, int Precision)
+AUTORTFM_INTERNAL std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value, std::chars_format Format, int Precision)
 {
     AutoRTFM::RecordOpenWrite(First, Last - First);
     return FN(First, Last, Value, Format, Precision);
 }
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM_vsnprintf(char* Str, size_t Size, const char* Format, va_list ArgList) throw()
+AUTORTFM_INTERNAL int RTFM_vsnprintf(char* Str, size_t Size, const char* Format, va_list ArgList) throw()
 {
     ThrowIfFormatContainsPercentN(Format);
 
@@ -502,7 +502,7 @@ int RTFM_vsnprintf(char* Str, size_t Size, const char* Format, va_list ArgList) 
 }
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM_vswprintf(wchar_t* Str, size_t Size, const wchar_t* Format, va_list ArgList)
+AUTORTFM_INTERNAL int RTFM_vswprintf(wchar_t* Str, size_t Size, const wchar_t* Format, va_list ArgList)
 {
     ThrowIfFormatContainsPercentN(Format);
 
@@ -533,7 +533,7 @@ int RTFM_vswprintf(wchar_t* Str, size_t Size, const wchar_t* Format, va_list Arg
 }
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM_swprintf(wchar_t* Buffer, size_t BufferCount, wchar_t const* Format, ...)
+AUTORTFM_INTERNAL int RTFM_swprintf(wchar_t* Buffer, size_t BufferCount, wchar_t const* Format, ...)
 {
     va_list ArgList;
 
@@ -545,7 +545,7 @@ int RTFM_swprintf(wchar_t* Buffer, size_t BufferCount, wchar_t const* Format, ..
 }
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM_snprintf(char* Str, size_t Size, const char* Format, ...) throw()
+AUTORTFM_INTERNAL int RTFM_snprintf(char* Str, size_t Size, const char* Format, ...) throw()
 {
     va_list ArgList;
 
@@ -557,7 +557,7 @@ int RTFM_snprintf(char* Str, size_t Size, const char* Format, ...) throw()
 }
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM_printf(const char* Format, ...)
+AUTORTFM_INTERNAL int RTFM_printf(const char* Format, ...)
 {
     ThrowIfFormatContainsPercentN(Format);
 
@@ -569,7 +569,7 @@ int RTFM_printf(const char* Format, ...)
 }
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM_wprintf(const wchar_t* Format, ...)
+AUTORTFM_INTERNAL int RTFM_wprintf(const wchar_t* Format, ...)
 {
     ThrowIfFormatContainsPercentN(Format);
 
@@ -580,7 +580,7 @@ int RTFM_wprintf(const wchar_t* Format, ...)
     return Result;
 }
 
-wchar_t* RTFM_wcscpy(wchar_t* Dst, const wchar_t* Src) throw()
+AUTORTFM_INTERNAL wchar_t* RTFM_wcscpy(wchar_t* Dst, const wchar_t* Src) throw()
 {
     const size_t SrcLen = wcslen(Src);
 
@@ -589,14 +589,14 @@ wchar_t* RTFM_wcscpy(wchar_t* Dst, const wchar_t* Src) throw()
     return wcscpy(Dst, Src);
 }
 
-wchar_t* RTFM_wcsncpy(wchar_t* Dst, const wchar_t* Src, size_t Count) throw()
+AUTORTFM_INTERNAL wchar_t* RTFM_wcsncpy(wchar_t* Dst, const wchar_t* Src, size_t Count) throw()
 {
 	FContext* Context = FContext::Get();
 	Context->RecordWrite(Dst, Count * sizeof(wchar_t));
 	return wcsncpy(Dst, Src, Count);
 }
 
-int RTFM_atexit(void(*Callback)(void)) throw()
+AUTORTFM_INTERNAL int RTFM_atexit(void(*Callback)(void)) throw()
 {
 	FContext* Context = FContext::Get();
 	Context->GetCurrentTransaction()->DeferUntilCommit([Callback]

@@ -88,17 +88,21 @@
 
 #if defined(_MSC_VER)
 #define UE_AUTORTFM_FORCEINLINE __forceinline
+#define UE_AUTORTFM_FORCEINLINE_ALWAYS __forceinline
 #define UE_AUTORTFM_FORCENOINLINE __declspec(noinline)
 #define UE_AUTORTFM_ASSUME(x) __assume(x)
 #elif defined(__clang__)
 #define UE_AUTORTFM_FORCEINLINE __attribute__((always_inline)) inline
+#define UE_AUTORTFM_FORCEINLINE_ALWAYS __attribute__((always_inline)) inline
 #define UE_AUTORTFM_FORCENOINLINE __attribute__((noinline))
 #define UE_AUTORTFM_ASSUME(x) __builtin_assume(x)
 #else
 #define UE_AUTORTFM_FORCEINLINE inline
+#define UE_AUTORTFM_FORCEINLINE_ALWAYS inline
 #define UE_AUTORTFM_FORCENOINLINE
 #define UE_AUTORTFM_ASSUME(x)
 #endif
+
 
 #if (defined(UE_BUILD_DEBUG) && UE_BUILD_DEBUG) || (defined(AUTORTFM_BUILD_DEBUG) && AUTORTFM_BUILD_DEBUG)
 // Force-inlining can make debugging glitchy. Disable this if we're running a debug build.
@@ -125,6 +129,8 @@
 // This is a trick to ensure that there will never be a non-inlined version of these functions that the linker can decide to use
 #ifndef UE_HEADER_UNITS
 #define UE_AUTORTFM_CRITICAL_INLINE static UE_AUTORTFM_FORCEINLINE
+#define UE_AUTORTFM_CRITICAL_INLINE_ALWAYS static UE_AUTORTFM_FORCEINLINE_ALWAYS
 #else
 #define UE_AUTORTFM_CRITICAL_INLINE UE_AUTORTFM_FORCEINLINE // TODO: This needs to be revisited. we don't want bloated executables when modules are enabled
+#define UE_AUTORTFM_CRITICAL_INLINE_ALWAYS UE_AUTORTFM_FORCEINLINE_ALWAYS // TODO: This needs to be revisited. we don't want bloated executables when modules are enabled
 #endif

@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "AutoRTFMDefines.h"
 #include "BlockAllocator.h"
 
 #include <cstddef>
@@ -13,7 +14,7 @@ namespace AutoRTFM
 {
 
 template<typename ItemType, size_t InlineCapacity>
-class TIntrusivePool final
+class AUTORTFM_DISABLE TIntrusivePool final
 {
 public:
 	using FItem = ItemType;

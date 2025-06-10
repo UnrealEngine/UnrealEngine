@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFMDefines.h"
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM.h"
@@ -22,7 +23,8 @@
 // declaration (usually in the header) and not a function implementation.
 // Annotated functions are callable from both the open and closed, without
 // trampolines or validation, and the function is always uninstrumented.
-#define AUTORTFM_CORE_API [[clang::autortfm_core_api]]
+// Note: This annotation will prevent inlining of annotated functions.
+#define AUTORTFM_INTERNAL [[clang::autortfm_core_api]]
 
 namespace AutoRTFM
 {
@@ -31,7 +33,7 @@ namespace AutoRTFM
 // based on ForTheRuntime::GetInternalAbortAction() and 
 // ForTheRuntime::GetEnsureOnInternalAbort().
 // If ProgramCounter is null, then the return address of the call will be used.
-__attribute__((__format__(__printf__, 4, 5)))
+AUTORTFM_DISABLE __attribute__((__format__(__printf__, 4, 5)))
 UE_AUTORTFM_API void ReportError(const char* File, int Line, void* ProgramCounter, const char* Format, ...);
 
 [[noreturn]] inline void InternalUnreachable(); //-V1082 Silence PVS [[noreturn]] false positive warning

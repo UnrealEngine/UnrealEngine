@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFMDefines.h"
 #include "AutoRTFMTesting.h"
 #include "Context.h"
 #include "ContextInlines.h"
 #include "Transaction.h"
 #include "Catch2Includes.h"
 #include "CrossCUTests.h"
+#include "Utils.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -306,6 +308,15 @@ TEST_CASE("Static.IsTransactional")
 // Test case for SOL-7360
 TEST_CASE("Static.Concurrent")
 {
+	// Helper for inspecting the current transaction's state without changing it.
+	struct FTransactionState
+	{
+		AUTORTFM_INTERNAL static AutoRTFM::FTransaction::EState Get()
+		{
+			return AutoRTFM::FContext::Get()->GetCurrentTransaction()->State();
+		}
+	};
+	
 	// A simple Signal() / Wait() event.
 	class FEvent
 	{
@@ -357,10 +368,11 @@ TEST_CASE("Static.Concurrent")
 	// A separate thread used to execute a static local initializer under a transaction.
 	std::thread TransactionalThread = std::thread([&]
 	{
+		AutoRTFM::UnreachableIfTransactional();
 		AutoRTFM::Transact([&]
 		{
-			AutoRTFM::FTransaction* Transaction = AutoRTFM::FContext::Get()->GetCurrentTransaction();
-			REQUIRE(Transaction->State() == AutoRTFM::FTransaction::EState::ClosedActive);
+			REQUIRE(FTransactionState::Get() == AutoRTFM::FTransaction::EState::ClosedActive);
+			
 			// Signal to the main thread that this thread is about to wait on
 			// UnblockTransactionThread. This attempts to keep the threads
 			// tightly synchronized.
@@ -378,7 +390,7 @@ TEST_CASE("Static.Concurrent")
 
 			// If SOL-7360 is not fixed, then the transaction state will be incorrect.
 			// (An assert would have likely been hit already too)
-			REQUIRE(Transaction->State() == AutoRTFM::FTransaction::EState::ClosedActive);
+			REQUIRE(FTransactionState::Get() == AutoRTFM::FTransaction::EState::ClosedActive);
 		});
 	});
 

@@ -4,6 +4,8 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "AutoRTFMDefines.h"
+
 #include <stdlib.h>
 
 namespace AutoRTFM
@@ -11,10 +13,10 @@ namespace AutoRTFM
 
 class FContext;
 
-void* MemcpyToNew(void* Dst, const void* Src, size_t Size, FContext* Context);
-void* Memcpy(void* Dst, const void* Src, size_t Size, FContext* Context);
-void* Memmove(void* Dst, const void* Src, size_t Size, FContext* Context);
-void* Memset(void* Dst, int Value, size_t Size, FContext* Context);
+AUTORTFM_DISABLE void* MemcpyToNew(void* Dst, const void* Src, size_t Size, FContext* Context);
+AUTORTFM_DISABLE void* Memcpy(void* Dst, const void* Src, size_t Size, FContext* Context);
+AUTORTFM_DISABLE void* Memmove(void* Dst, const void* Src, size_t Size, FContext* Context);
+AUTORTFM_DISABLE void* Memset(void* Dst, int Value, size_t Size, FContext* Context);
 
 } // namespace AutoRTFM
 

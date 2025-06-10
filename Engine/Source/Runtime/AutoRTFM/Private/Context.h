@@ -18,7 +18,7 @@ namespace AutoRTFM
 class FLineLock;
 class FCallNest;
 
-class AUTORTFM_CORE_API FContext final
+class AUTORTFM_DISABLE FContext final
 {
 	using FTaskPool = typename TTaskArray<TTask<void()>>::FEntryPool;
 	using FTransactionPool = TIntrusivePool<FTransaction, 16>;
@@ -98,7 +98,7 @@ public:
 
 	inline FOpenHashThrottler& GetOpenHashThrottler() { return OpenHashThrottler; }
 
-    void DumpState() const;
+	void DumpState() const;
 
 	inline void EnteringStaticLocalInitializer()
 	{

@@ -569,13 +569,13 @@ auto AutoRTFMLookupInstrumentedFunctorInvoker(const FunctorType& Functor) -> voi
 // Tells if we are currently running in a transaction. This will return true in an open nest
 // (see `Open`). This function is handled specially in the compiler and will be constant folded
 // as true in closed code, or preserved as a function call in open code.
-UE_AUTORTFM_CRITICAL_INLINE bool IsTransactional() { return autortfm_is_transactional(); }
+UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsTransactional() { return autortfm_is_transactional(); }
 
 // Tells if we are currently running in the closed nest of a transaction. By default,
 // transactional code is in a closed nest; the only way to be in an open nest is to request it
 // via `Open`. This function is handled specially in the compiler and will be constant folded
 // as true in closed code, and false in open code.
-UE_AUTORTFM_CRITICAL_INLINE bool IsClosed() { return autortfm_is_closed(); }
+UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsClosed() { return autortfm_is_closed(); }
 
 // Tells us if we are currently committing or aborting a transaction. This will return true
 // in an on-abort or on-commit.
@@ -1075,7 +1075,7 @@ template<typename Type> UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWriteNoMemory
 // Report that a unreachable codepath is being hit. Used to manually ban certain codepaths
 // from being transactionally safe.
 #if UE_AUTORTFM_ENABLED
-[[noreturn]] UE_AUTORTFM_CRITICAL_INLINE void Unreachable(const char* Message = nullptr)
+[[noreturn]] UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void Unreachable(const char* Message = nullptr)
 {
 	autortfm_unreachable(Message);
 }
@@ -1087,7 +1087,7 @@ UE_AUTORTFM_CRITICAL_INLINE void Unreachable(const char* Message = nullptr)
 #endif
 
 // If we are running within a transaction, call `AutoRTFM::Unreachable`.
-UE_AUTORTFM_CRITICAL_INLINE void UnreachableIfTransactional(const char* Message = nullptr)
+UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfTransactional(const char* Message = nullptr)
 {
 	if (AutoRTFM::IsTransactional())
 	{
@@ -1096,7 +1096,7 @@ UE_AUTORTFM_CRITICAL_INLINE void UnreachableIfTransactional(const char* Message 
 }
 
 // If we are running within a closed transaction, call `AutoRTFM::Unreachable`.
-UE_AUTORTFM_CRITICAL_INLINE void UnreachableIfClosed(const char* Message = nullptr)
+UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfClosed(const char* Message = nullptr)
 {
 	if (AutoRTFM::IsClosed())
 	{

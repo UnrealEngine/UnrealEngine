@@ -19,7 +19,7 @@ namespace AutoRTFM
 {
 class FContext;
 
-class AUTORTFM_CORE_API FTransaction final
+class AUTORTFM_DISABLE FTransaction final
 {
 	friend class TIntrusivePool<FTransaction, 16>;
 
