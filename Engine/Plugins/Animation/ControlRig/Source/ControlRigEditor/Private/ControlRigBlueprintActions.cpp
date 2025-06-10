@@ -51,6 +51,11 @@ UFactory* FControlRigBlueprintActions::GetFactoryForBlueprintType(UBlueprint* In
 
 void FControlRigBlueprintActions::OpenAssetEditor( const TArray<UObject*>& InObjects, TSharedPtr<IToolkitHost> EditWithinLevelEditor )
 {
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+	
 	EToolkitMode::Type Mode = EditWithinLevelEditor.IsValid() ? EToolkitMode::WorldCentric : EToolkitMode::Standalone;
 
 	for (auto ObjIt = InObjects.CreateConstIterator(); ObjIt; ++ObjIt)
