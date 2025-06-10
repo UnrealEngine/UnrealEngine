@@ -631,7 +631,7 @@ FBuildServiceInstance::AcquireAccessToken()
 	bool bWasInteractiveLogin = false;
 
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::TryGet();
-	if (DesktopPlatform && DesktopPlatform->GetOidcAccessToken(FPaths::RootDir(), {}, Settings.GetOAuthProviderIdentifier(), FApp::IsUnattended(), GWarn, AccessTokenString, TokenExpiresAt, bWasInteractiveLogin))
+	if (DesktopPlatform && DesktopPlatform->GetOidcAccessTokenWithRemoteConfig(FPaths::RootDir(), *WriteToString<64>(EffectiveDomain), FApp::IsUnattended(), GWarn, AccessTokenString, TokenExpiresAt, bWasInteractiveLogin))
 	{
 		if (bWasInteractiveLogin)
 		{
