@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassProcessor.h"
+#include "MassEntityQuery.h"
 #include "MassEntityTypes.h"
 #include "MassEntityManager.h"
 #include "AITestsCommon.h"
