@@ -572,7 +572,7 @@ void UDataHierarchyViewModelBase::ForceFullRefreshOnTimer()
 
 void UDataHierarchyViewModelBase::RequestFullRefreshNextFrame()
 {
-	if(!FullRefreshNextFrameHandle.IsValid() && GEditor != nullptr)
+	if(!FullRefreshNextFrameHandle.IsValid() && GEditor != nullptr && GEditor->IsTimerManagerValid())
 	{
 		FullRefreshNextFrameHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UDataHierarchyViewModelBase::ForceFullRefreshOnTimer));
 	}
