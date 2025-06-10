@@ -69,8 +69,12 @@ namespace GLTF
 		void GenerateLocalBindPosesPerSkinIndices() const; //Per node
 		void SetLocalBindPosesForJoints() const; //Per node
 
-		void BuildParentIndices(int32 ParentNodeIndex, int32 ParentJointIndex, int32 CurrentNodeIndex) const;
+		void BuildParentJointIndices() const;
+		void BuildParentIndices(int32 ParentNodeIndex, int32 DirectParentJointIndex, int32 CurrentNodeIndex) const;
 		int32 FindRootJointIndex(int32 CurrentNodeIndex) const;
+
+		//Sets the Node Types to Joint for Nodes that were not marked Joint in Skins, however they have descendant and ancestor both in Skins.
+		void FixNodeTypesForIndirectJoints() const;
 		void BuildRootJoints() const;
 
 		void ResolveConflictingTextures();

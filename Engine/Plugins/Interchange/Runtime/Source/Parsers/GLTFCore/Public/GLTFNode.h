@@ -73,13 +73,14 @@ namespace GLTF
 
 		int32 Index;		// index of FNode in GLTFAsset.Nodes array.
 		int32 ParentIndex;
-		int32 ParentJointIndex;
+		int32 ParentJointIndex; //glTF marks the Nodes in Skins.Joints as a joint, however there are certain indirections that still make a node into a joint. (such as skin.joints having gaps/skips in the node hierarchy)
+		int32 DirectParentJointIndex; //With this variable we are tracking the original Parent Joint Index. Joint index that was actually marked by the glTF file without any indirections, aka index is part of the Skin.Joints list.
 		int32 RootJointIndex; //only valid if node is of Joint Type
 
 		TArray<float> MorphTargetWeights; //for the instantiated mesh with morph targets.
 
-		TMap<int, FMatrix> SkinIndexToGlobalInverseBindMatrix; //Matrix in glTF space
-		TMap<int, FMatrix> SkinIndexToLocalBindMatrix;	//Matrix in glTF space
+		TMap<int, FMatrix> SkinIndexToGlobalInverseBindMatrix;
+		TMap<int, FTransform> SkinIndexToLocalBindTransform;
 														//bind pose would be CurrentNode.GlobalInverseBindTransform.Inverse() * ParentNode.GlobalInverseBindTransform
 		bool bHasLocalBindPose;
 		FTransform LocalBindPose;	// First Skin that's using the joint will fill the LocalBindPose.
@@ -99,6 +100,7 @@ namespace GLTF
 			, Index(INDEX_NONE)
 			, ParentIndex(INDEX_NONE)
 			, ParentJointIndex(INDEX_NONE)
+			, DirectParentJointIndex(INDEX_NONE)
 			, RootJointIndex(INDEX_NONE)
 			, bHasLocalBindPose(false)
 		{

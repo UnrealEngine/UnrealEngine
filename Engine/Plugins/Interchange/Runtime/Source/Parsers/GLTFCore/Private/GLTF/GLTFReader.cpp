@@ -1180,6 +1180,8 @@ namespace GLTF
 				}
 			}
 
+			FixNodeTypesForIndirectJoints();
+
 			BuildRootJoints();
 
 			GenerateInverseBindPosesPerSkinIndices();
@@ -1360,6 +1362,17 @@ namespace GLTF
 
 	void FFileReader::GenerateLocalBindPosesPerSkinIndices() const
 	{
+		auto GetTransform = [](const FMatrix& Matrix) -> FTransform
+			{
+				FTransform Transform;
+				Transform.SetFromMatrix(Matrix);
+				Transform.SetRotation(GLTF::ConvertQuat(Transform.GetRotation()));
+				Transform.SetTranslation(GLTF::ConvertVec3(Transform.GetTranslation()));
+				Transform.SetScale3D(GLTF::ConvertVec3(Transform.GetScale3D()));
+
+				return Transform;
+			};
+
 		for (size_t SkinIndex = 0; SkinIndex < Asset->Skins.Num(); SkinIndex++)
 		{
 			const FSkinInfo& Skin = Asset->Skins[SkinIndex];
@@ -1370,12 +1383,13 @@ namespace GLTF
 				{
 					FNode& CurrentNode = Asset->Nodes[Skin.Joints[JointCounter]];
 
-					if (CurrentNode.ParentJointIndex != INDEX_NONE &&
-						Asset->Nodes.IsValidIndex(CurrentNode.ParentJointIndex) &&
-						(Asset->Nodes[CurrentNode.ParentJointIndex].SkinIndexToGlobalInverseBindMatrix.Contains(SkinIndex) || Asset->Nodes[CurrentNode.ParentJointIndex].SkinIndexToGlobalInverseBindMatrix.Num() > 0)
+					
+					if (CurrentNode.DirectParentJointIndex != INDEX_NONE &&
+						Asset->Nodes.IsValidIndex(CurrentNode.DirectParentJointIndex) &&
+						(Asset->Nodes[CurrentNode.DirectParentJointIndex].SkinIndexToGlobalInverseBindMatrix.Contains(SkinIndex) || Asset->Nodes[CurrentNode.DirectParentJointIndex].SkinIndexToGlobalInverseBindMatrix.Num() > 0)
 						)
 					{
-						FNode& ParentNode = Asset->Nodes[CurrentNode.ParentJointIndex];
+						FNode& ParentNode = Asset->Nodes[CurrentNode.DirectParentJointIndex];
 
 						//LocalBindPose; //bind pose would be CurrentNode.GlobalInverseBindTransform.Inverse() * ParentNode.GlobalInverseBindTransform
 						FMatrix ParentGlobalInverseBindMatrix;
@@ -1390,14 +1404,40 @@ namespace GLTF
 							ParentGlobalInverseBindMatrix = ParentNode.SkinIndexToGlobalInverseBindMatrix.begin().Value();
 						}
 
-						FMatrix LocalBindMatrix = CurrentNode.SkinIndexToGlobalInverseBindMatrix[SkinIndex].Inverse() * ParentGlobalInverseBindMatrix;
+						FTransform LocalBindTransform = FTransform::Identity;
 
-						CurrentNode.SkinIndexToLocalBindMatrix.Add(SkinIndex, LocalBindMatrix);
+						FTransform ParentGlobalInverseBindTransform = GetTransform(ParentGlobalInverseBindMatrix);
+						FTransform GlobalBindTransform = GetTransform(CurrentNode.SkinIndexToGlobalInverseBindMatrix[SkinIndex].Inverse());
+
+						if (CurrentNode.DirectParentJointIndex != CurrentNode.ParentJointIndex
+							&& Asset->Nodes.IsValidIndex(CurrentNode.ParentJointIndex))
+						{
+							int32 ParentJointIndex = CurrentNode.ParentJointIndex;
+
+							TArray<FTransform> ParentTransformsToApply;
+
+							while (Asset->Nodes.IsValidIndex(ParentJointIndex)
+								&& Asset->Nodes[ParentJointIndex].bHasLocalBindPose) //this cycle meant to go through the "JointGaps". "JointGaps" have their LocalBindPose already set here (set @FixNodeTypesForIndirectJoints)
+							{
+								ParentTransformsToApply.Add(Asset->Nodes[ParentJointIndex].Transform);
+
+								ParentJointIndex = Asset->Nodes[ParentJointIndex].ParentJointIndex;
+							}
+
+							for (int32 MatrixToApplyIndex = ParentTransformsToApply.Num()-1; MatrixToApplyIndex >= 0; MatrixToApplyIndex--)
+							{
+								ParentGlobalInverseBindTransform = ParentGlobalInverseBindTransform * ParentTransformsToApply[MatrixToApplyIndex].Inverse();
+							}
+						}
+
+						LocalBindTransform = GlobalBindTransform * ParentGlobalInverseBindTransform;
+
+						CurrentNode.SkinIndexToLocalBindTransform.Add(SkinIndex, LocalBindTransform);
 					}
 					else
 					{
-							FMatrix LocalBindPose = CurrentNode.SkinIndexToGlobalInverseBindMatrix[SkinIndex].Inverse();
-							CurrentNode.SkinIndexToLocalBindMatrix.Add(SkinIndex, LocalBindPose);
+						FTransform LocalBindPose = GetTransform(CurrentNode.SkinIndexToGlobalInverseBindMatrix[SkinIndex].Inverse());
+						CurrentNode.SkinIndexToLocalBindTransform.Add(SkinIndex, LocalBindPose);
 					}
 				}
 			}
@@ -1411,8 +1451,8 @@ namespace GLTF
 
 		for (const FNode& CurrentNode : Asset->Nodes)
 		{
-			TMap<int, FMatrix>::TRangedForConstIterator Iter(CurrentNode.SkinIndexToLocalBindMatrix.begin());
-			FMatrix ToCompareAgainst = Iter ? Iter.Value() : FMatrix();
+			TMap<int, FTransform>::TRangedForConstIterator Iter(CurrentNode.SkinIndexToLocalBindTransform.begin());
+			FTransform ToCompareAgainst = Iter ? Iter.Value() : FTransform();
 			++Iter;
 			for (; Iter; ++Iter)
 			{
@@ -1454,24 +1494,39 @@ namespace GLTF
 					FNode& CurrentNode = Asset->Nodes[Skin.Joints[JointCounter]];
 
 					if (!CurrentNode.bHasLocalBindPose
-						&& CurrentNode.SkinIndexToLocalBindMatrix.Contains(SkinIndex))
+						&& CurrentNode.SkinIndexToLocalBindTransform.Contains(SkinIndex))
 					{
 						CurrentNode.bHasLocalBindPose = true;
-						
-						FTransform LocalBindPoseTransform;
-						LocalBindPoseTransform.SetFromMatrix(CurrentNode.SkinIndexToLocalBindMatrix[SkinIndex]);
-						LocalBindPoseTransform.SetRotation(GLTF::ConvertQuat(LocalBindPoseTransform.GetRotation()));
-						LocalBindPoseTransform.SetTranslation(GLTF::ConvertVec3(LocalBindPoseTransform.GetTranslation()));
-						LocalBindPoseTransform.SetScale3D(GLTF::ConvertVec3(LocalBindPoseTransform.GetScale3D()));
 
-						CurrentNode.LocalBindPose = LocalBindPoseTransform;
+						CurrentNode.LocalBindPose = CurrentNode.SkinIndexToLocalBindTransform[SkinIndex];
 					}
 				}
 			}
 		}
 	}
 
-	void FFileReader::BuildParentIndices(int32 ParentNodeIndex, int32 ParentJointIndex, int32 CurrentNodeIndex) const
+	void FFileReader::BuildParentJointIndices() const
+	{
+		for (size_t SkinIndex = 0; SkinIndex < Asset->Skins.Num(); SkinIndex++)
+		{
+			GLTF::FSkinInfo& Skin = Asset->Skins[SkinIndex];
+
+			for (int32 BoneIndex : Skin.Joints)
+			{
+				int32 CurrentIndex = BoneIndex;
+				while (Asset->Nodes.IsValidIndex(CurrentIndex)
+					&& Asset->Nodes.IsValidIndex(Asset->Nodes[CurrentIndex].ParentIndex)
+					&& Asset->Nodes[Asset->Nodes[CurrentIndex].ParentIndex].Type == GLTF::FNode::EType::Joint)
+				{
+					Asset->Nodes[CurrentIndex].ParentJointIndex = Asset->Nodes[CurrentIndex].ParentIndex;
+
+					CurrentIndex = Asset->Nodes[CurrentIndex].ParentJointIndex;
+				}
+			}
+		}
+	}
+
+	void FFileReader::BuildParentIndices(int32 ParentNodeIndex, int32 DirectParentJointIndex, int32 CurrentNodeIndex) const
 	{
 		if (!Asset->Nodes.IsValidIndex(CurrentNodeIndex))
 		{
@@ -1493,11 +1548,11 @@ namespace GLTF
 		//		However this way we are taking into account that different skins can have different Skeleton compositions.
 		//		We have to update the FNodes' to contain information as to which Skin are they Joint in.
 		//		Then root calculations should take into account the SkinIdx information and create Roots based on said information.
-		Node.ParentJointIndex = ParentJointIndex;
+		Node.DirectParentJointIndex = DirectParentJointIndex;
 
 		for (const int32 ChildNodeIndex : Node.Children)
 		{
-			BuildParentIndices(CurrentNodeIndex, Node.Type == GLTF::FNode::EType::Joint ? CurrentNodeIndex : ParentJointIndex, ChildNodeIndex);
+			BuildParentIndices(CurrentNodeIndex, Node.Type == GLTF::FNode::EType::Joint ? CurrentNodeIndex : DirectParentJointIndex, ChildNodeIndex);
 		}
 	}
 
@@ -1514,6 +1569,63 @@ namespace GLTF
 		}
 		return CurrentIndex;
 	}
+
+	void FFileReader::FixNodeTypesForIndirectJoints() const
+	{
+		for (size_t SkinIndex = 0; SkinIndex < Asset->Skins.Num(); SkinIndex++)
+		{
+			GLTF::FSkinInfo& Skin = Asset->Skins[SkinIndex];
+
+			TSet<int32> BoneIndices;
+			BoneIndices.Append(Skin.Joints);
+
+			for (int32 BoneIndex : Skin.Joints)
+			{
+				if (!Asset->Nodes.IsValidIndex(BoneIndex))
+				{
+					continue;
+				}
+
+				int32 ParentIndex = Asset->Nodes[BoneIndex].ParentIndex;
+
+				TArray<int32> NodeToUpdateToJointIndices;
+				bool bSkeletonGapFound = false;
+
+				while (Asset->Nodes.IsValidIndex(ParentIndex))
+				{
+					if (BoneIndices.Contains(ParentIndex))
+					{
+						if (NodeToUpdateToJointIndices.Num() > 0)
+						{
+							bSkeletonGapFound = true;
+						}
+						break;
+					}
+					NodeToUpdateToJointIndices.Add(ParentIndex);
+					ParentIndex = Asset->Nodes[ParentIndex].ParentIndex;
+				}
+
+				if (bSkeletonGapFound)
+				{
+					for (int32 NodeToUpdate : NodeToUpdateToJointIndices)
+					{
+						GLTF::FNode& Node = Asset->Nodes[NodeToUpdate];
+
+						ensure(Node.Type == FNode::EType::None
+							|| Node.Type == FNode::EType::Transform
+							|| Node.Type == FNode::EType::Joint);
+						Node.Type = FNode::EType::Joint;
+
+						Node.bHasLocalBindPose = true;
+						Node.LocalBindPose = Node.Transform;
+					}
+				}
+			}
+		}
+
+		BuildParentJointIndices();
+	}
+
 	void FFileReader::BuildRootJoints() const
 	{
 		//Fix Multi root problems (at least for the semi-trivial "same parent non-joint" scenario)
@@ -1639,7 +1751,7 @@ namespace GLTF
 						OriginalNode.Children.Reset();
 						OriginalNode.Children.Add(Node.Index);
 						Node.ParentIndex = OriginalNode.Index;
-						Node.ParentJointIndex = OriginalNode.ParentJointIndex;
+						Node.DirectParentJointIndex = OriginalNode.DirectParentJointIndex;
 
 						Node.Transform = OriginalNode.Transform;
 						Node.bHasLocalBindPose = true;
@@ -1659,6 +1771,7 @@ namespace GLTF
 						{
 							GLTF::FNode& JointNode = Asset->Nodes[Group.Value.Indices[RootJointIndex]];
 							JointNode.ParentIndex = Node.Index;
+							JointNode.ParentJointIndex = Node.Index;
 						}
 					}
 					else
@@ -1672,6 +1785,7 @@ namespace GLTF
 						{
 							GLTF::FNode& JointNode = Asset->Nodes[Group.Value.Indices[RootJointIndex]];
 							JointNode.ParentIndex = Node.Index;
+							JointNode.ParentJointIndex = Node.Index;
 							Node.Children.Add(JointNode.Index);
 						}
 
