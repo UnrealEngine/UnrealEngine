@@ -37,6 +37,18 @@ void FMovementModifierBase::EndModifier(UMoverComponent* MoverComp, const FMover
 	OnEnd(MoverComp, TimeStep, SyncState, AuxState);
 }
 
+void FMovementModifierBase::StartModifier_Async(const FMovementModifierParams_Async& Params)
+{
+	check(Params.TimeStep);
+	StartSimTimeMs = Params.TimeStep->BaseSimTimeMs;
+	OnStart_Async(Params);
+}
+
+void FMovementModifierBase::EndModifier_Async(const FMovementModifierParams_Async& Params)
+{
+	OnEnd_Async(Params);
+}
+
 bool FMovementModifierBase::IsFinished(float CurrentSimTimeMs) const
 {
 	const bool bHasStarted = (StartSimTimeMs >= 0.f);
@@ -133,6 +145,12 @@ void FMovementModifierGroup::CancelModifierFromHandle(const FMovementModifierHan
 TArray<TSharedPtr<FMovementModifierBase>> FMovementModifierGroup::GenerateActiveModifiers(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
 	FlushModifierArrays(MoverComp, TimeStep, SyncState, AuxState);
+	return ActiveModifiers;
+}
+
+TArray<TSharedPtr<FMovementModifierBase>> FMovementModifierGroup::GenerateActiveModifiers_Async(const FMovementModifierParams_Async& Params)
+{
+	FlushModifierArrays_Async(Params);
 	return ActiveModifiers;
 }
 
@@ -339,7 +357,7 @@ void FMovementModifierGroup::FlushModifierArrays(UMoverComponent* MoverComp, con
 	// Make any queued moves active
 	for (TSharedPtr<FMovementModifierBase>& QueuedModifier : QueuedModifiers)
 	{
-		bool bModidiferAlreadyActive = false;
+		bool bModifierAlreadyActive = false;
 		for (TSharedPtr<FMovementModifierBase>& ActiveModifier : ActiveModifiers)
 		{
 			// We don't really need to assign the QueuedModifier a start time but it would help if modifiers are compared based off of start time as well
@@ -349,15 +367,67 @@ void FMovementModifierGroup::FlushModifierArrays(UMoverComponent* MoverComp, con
 			if (QueuedModifier->Matches(ActiveModifier.Get()))
 			{
 				ActiveModifier->OverwriteHandleIfInvalid(QueuedModifier->GetHandle());
-				bModidiferAlreadyActive = true;
+				bModifierAlreadyActive = true;
 				break;
 			}
 		}
 
-		if (!bModidiferAlreadyActive)
+		if (!bModifierAlreadyActive)
 		{
 			ActiveModifiers.Add(QueuedModifier);
 			QueuedModifier->StartModifier(MoverComp, TimeStep, SyncState, AuxState);
+		}
+	}
+
+	QueuedModifiers.Empty();
+}
+
+void FMovementModifierGroup::FlushModifierArrays_Async(const FMovementModifierParams_Async& Params)
+{
+	check(Params.TimeStep);
+
+	// Remove any finished moves
+	ActiveModifiers.RemoveAll([Params, this]
+	(const TSharedPtr<FMovementModifierBase>& Modifier)
+		{
+			if (Modifier.IsValid())
+			{
+				if (Modifier->IsFinished(Params.TimeStep->BaseSimTimeMs))
+				{
+					Modifier->EndModifier_Async(Params);
+					return true;
+				}
+			}
+			else
+			{
+				return true;
+			}
+
+			return false;
+		});
+
+	// Make any queued moves active
+	for (TSharedPtr<FMovementModifierBase>& QueuedModifier : QueuedModifiers)
+	{
+		bool bModifierAlreadyActive = false;
+		for (TSharedPtr<FMovementModifierBase>& ActiveModifier : ActiveModifiers)
+		{
+			// We don't really need to assign the QueuedModifier a start time but it would help if modifiers are compared based off of start time as well
+			QueuedModifier->StartSimTimeMs = Params.TimeStep->BaseSimTimeMs;
+
+			// We only want to queue this queued modifier if it wasn't already added from state received from authority. If we already have the modifier just assign it a handle since it's already been activated.
+			if (QueuedModifier->Matches(ActiveModifier.Get()))
+			{
+				ActiveModifier->OverwriteHandleIfInvalid(QueuedModifier->GetHandle());
+				bModifierAlreadyActive = true;
+				break;
+			}
+		}
+
+		if (!bModifierAlreadyActive)
+		{
+			ActiveModifiers.Add(QueuedModifier);
+			QueuedModifier->StartModifier_Async(Params);
 		}
 	}
 
@@ -463,4 +533,3 @@ void FMovementModifierGroup::Reset()
 	QueuedModifiers.Empty();
 	ActiveModifiers.Empty();
 }
-

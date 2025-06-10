@@ -9,6 +9,7 @@
 #define UE_API MOVER_API
 
 class UMoverComponent;
+class UMoverSimulation;
 struct FMoverAuxStateContext;
 struct FMoverTimeStep;
 struct FMoverSyncState;
@@ -68,6 +69,27 @@ private:
 	MODIFIER_HANDLE_TYPE Handle;
 };
 
+struct FMovementModifierParams_Async
+{
+	FMovementModifierParams_Async(UMoverSimulation* InSimulation, const FMoverSyncState* InSyncState, const FMoverTimeStep* InTimeStep)
+		: Simulation(InSimulation)
+		, SyncState(InSyncState)
+		, TimeStep(InTimeStep)
+	{
+		ensureMsgf(IsValid(), TEXT("Invalid initialization data for FMovementModifierParams_Async"));
+	}
+	FMovementModifierParams_Async() = delete;
+
+	bool IsValid() const
+	{
+		return Simulation && SyncState && TimeStep;
+	}
+
+	UMoverSimulation* Simulation = nullptr;
+	const FMoverSyncState* SyncState = nullptr;
+	const FMoverTimeStep* TimeStep = nullptr;
+};
+
 /**
  * Movement Modifier: Used to apply changes that indirectly influence the movement simulation,
  * without proposing or executing any movement, but still in sync with the sim.
@@ -116,6 +138,23 @@ struct FMovementModifierBase
 	/** Runtime query whether this modifier is finished and can be destroyed. The default implementation is based on DurationMs. */
 	UE_API virtual bool IsFinished(float CurrentSimTimeMs) const;
 	
+
+	// Begin Async API
+	// The async API is used by the async friendly mover simulation class
+	// which is currently implemented in ChaosMover for async physics support.
+	// The standard Mover update does not currently require these async functions
+	// to be implemented
+	virtual void OnStart_Async(const FMovementModifierParams_Async& Params) {}
+	virtual void OnEnd_Async(const FMovementModifierParams_Async& Params) {}
+	virtual void OnPreMovement_Async(const FMovementModifierParams_Async& Params) {}
+	virtual void OnPostMovement_Async(const FMovementModifierParams_Async& Params) {}
+
+	UE_API void StartModifier_Async(const FMovementModifierParams_Async& Params);
+	UE_API void EndModifier_Async(const FMovementModifierParams_Async& Params);
+	// End Async API
+
+
+
 	// @return newly allocated copy of this FMovementModifier. Must be overridden by child classes
 	UE_API virtual FMovementModifierBase* Clone() const;
 
@@ -197,6 +236,8 @@ struct FMovementModifierGroup
 	// Generates active modifier list (by calling FlushModifierArrays) and returns the an array of all currently active modifiers
 	UE_API TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 	
+	UE_API TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers_Async(const FMovementModifierParams_Async& Params);
+
 	/** Copy operator - deep copy so it can be used for archiving/saving off moves */
 	UE_API FMovementModifierGroup& operator=(const FMovementModifierGroup& Other);
 
@@ -234,6 +275,8 @@ protected:
 	// Clears out any finished or invalid modifiers and adds any queued modifiers to the active modifiers
 	UE_API void FlushModifierArrays(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 	
+	UE_API void FlushModifierArrays_Async(const FMovementModifierParams_Async& Params);
+
 	/** Helper function for serializing array of movement modifiers */
 	static UE_API void NetSerializeMovementModifierArray(FArchive& Ar, TArray< TSharedPtr<FMovementModifierBase> >& ModifierArray, uint8 MaxNumModifiersToSerialize = MAX_uint8);
 	
