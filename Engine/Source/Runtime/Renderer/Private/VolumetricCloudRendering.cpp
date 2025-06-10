@@ -475,6 +475,14 @@ static int32 GetVolumetricCloudSkyAOResolution(const FSkyLightSceneProxy* SkyLig
 	return 32;
 }
 
+FRDGTextureDesc GetVolumetricCloudSkyAORDGTextureDesc(const FIntPoint& Size)
+{
+	return FRDGTextureDesc::Create2D(
+		Size,
+		PF_FloatR11G11B10,
+		FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable);
+}
+
 static float GetVolumetricCloudSkyAOExtentKm(const FSkyLightSceneProxy* SkyLight)
 {
 	if (SkyLight)
@@ -1388,13 +1396,13 @@ private:
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FVolumetricCloudShadowPS, TEXT("/Engine/Private/VolumetricCloud.usf"), TEXT("MainPS"), SF_Pixel);
 
-
+static const TCHAR* VolumetricCloudRenderShadowPassName = TEXT("VolumetricCloudRenderShadow");
 
 class FVolumetricCloudRenderShadowMeshProcessor : public FMeshPassProcessor
 {
 public:
 	FVolumetricCloudRenderShadowMeshProcessor(const FScene* Scene, ERHIFeatureLevel::Type FeatureLevel, const FViewInfo* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
-		: FMeshPassProcessor(EMeshPass::Num, Scene, FeatureLevel, InViewIfDynamicMeshCommand, InDrawListContext)
+		: FMeshPassProcessor(VolumetricCloudRenderShadowPassName, Scene, FeatureLevel, InViewIfDynamicMeshCommand, InDrawListContext)
 	{
 		PassDrawRenderState.SetBlendState(TStaticBlendState<>::GetRHI());
 		PassDrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
@@ -1480,10 +1488,61 @@ private:
 
 		return true;
 	}
+	
+	virtual void CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers) override
+	{
+		if (Material.GetMaterialDomain() != MD_Volume)
+		{
+			return;
+		}
+
+		const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(PreCacheParams);
+		ERasterizerFillMode MeshFillMode = FM_Solid;
+		ERasterizerCullMode MeshCullMode = CM_None;
+
+		TMeshProcessorShaders<
+			FRenderVolumetricCloudVS,
+		FVolumetricCloudShadowPS> PassShaders;
+		FMaterialShaderTypes ShaderTypes;
+		ShaderTypes.AddShaderType<FRenderVolumetricCloudVS>();
+		ShaderTypes.AddShaderType<FVolumetricCloudShadowPS>();
+				
+		FMaterialShaders Shaders;
+		if (!Material.TryGetShaders(ShaderTypes, VertexFactoryData.VertexFactoryType, Shaders))
+		{
+			return;
+		}
+		Shaders.TryGetVertexShader(PassShaders.VertexShader);
+		Shaders.TryGetPixelShader(PassShaders.PixelShader);
+
+		FRDGTextureDesc CloudSkyOARDGTextureDesc = GetVolumetricCloudSkyAORDGTextureDesc(FIntPoint(0));
+
+		FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
+		RenderTargetsInfo.NumSamples = 1;
+		AddRenderTargetInfo(CloudSkyOARDGTextureDesc.Format, CloudSkyOARDGTextureDesc.Flags, RenderTargetsInfo);
+		
+		AddGraphicsPipelineStateInitializer(
+			VertexFactoryData,
+			Material,
+			PassDrawRenderState,
+			RenderTargetsInfo,
+			PassShaders,
+			MeshFillMode,
+			MeshCullMode,
+			(EPrimitiveType)PreCacheParams.PrimitiveType,
+			EMeshPassFeatures::Default,
+			true /*bRequired*/,
+			PSOInitializers);
+	}
 
 	FMeshPassProcessorRenderState PassDrawRenderState;
 };
 
+IPSOCollector* CreatePSOCollectorVolumetricCloudRenderShadow(ERHIFeatureLevel::Type FeatureLevel)
+{
+	return new FVolumetricCloudRenderShadowMeshProcessor(nullptr, FeatureLevel, nullptr, nullptr);
+}
+FRegisterPSOCollectorCreateFunction RegisterPSOCollectorVolumetricCloudRenderShadow(&CreatePSOCollectorVolumetricCloudRenderShadow, EShadingPath::Deferred, VolumetricCloudRenderShadowPassName);
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -1988,9 +2047,8 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 					if (ShouldRenderCloudSkyAO(SkyLight))
 					{
 						const uint32 VolumetricCloudSkyAOResolution = GetVolumetricCloudSkyAOResolution(SkyLight);
-						FRDGTextureRef CloudSkyAOTexture = GraphBuilder.CreateTexture(
-							FRDGTextureDesc::Create2D(FIntPoint(VolumetricCloudSkyAOResolution, VolumetricCloudSkyAOResolution), PF_FloatR11G11B10,
-								FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Cloud.SkyAOTexture"));
+						const FRDGTextureDesc CloudSkyAOTextureDesc = GetVolumetricCloudSkyAORDGTextureDesc(FIntPoint(VolumetricCloudSkyAOResolution,VolumetricCloudSkyAOResolution));
+						FRDGTextureRef CloudSkyAOTexture = GraphBuilder.CreateTexture(CloudSkyAOTextureDesc, TEXT("Cloud.SkyAOTexture"));
 
 						// We need to make a copy of the parameters on CPU to morph them because the creation is deferred.
 						FRenderVolumetricCloudGlobalParameters& VolumetricCloudParamsAO = *GraphBuilder.AllocParameters<FRenderVolumetricCloudGlobalParameters>();

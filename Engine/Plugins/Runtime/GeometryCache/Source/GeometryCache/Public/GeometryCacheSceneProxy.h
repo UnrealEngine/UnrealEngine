@@ -138,7 +138,11 @@ class FGeomCacheVertexFactory : public FGeometryCacheVertexVertexFactory
 public:
 	UE_API FGeomCacheVertexFactory(ERHIFeatureLevel::Type InFeatureLevel);
 
+	UE_DEPRECATED(5.7, "Use InitComponentVF to setup the FDataType and then call SetData on the vertex factory with the command list")
 	UE_API void Init(FRHICommandListBase& RHICmdList, const FVertexBuffer* PositionBuffer, const FVertexBuffer* MotionBlurDataBuffer, const FVertexBuffer* TangentXBuffer, const FVertexBuffer* TangentZBuffer, const FVertexBuffer* TextureCoordinateBuffer, const FVertexBuffer* ColorBuffer);
+
+	UE_API static void InitDummyComponentVF(FGeometryCacheVertexVertexFactory::FDataType& OutData);	
+	UE_API static void InitComponentVF(const FVertexBuffer* PositionBuffer, const FVertexBuffer* MotionBlurDataBuffer, const FVertexBuffer* TangentXBuffer, const FVertexBuffer* TangentZBuffer, const FVertexBuffer* TextureCoordinateBuffer, const FVertexBuffer* ColorBuffer, FGeometryCacheVertexVertexFactory::FDataType& OutData);	
 };
 
 // Hacky base class to avoid 8 bytes of padding after the vtable

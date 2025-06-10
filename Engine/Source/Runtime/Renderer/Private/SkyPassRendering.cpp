@@ -247,6 +247,14 @@ void FSkyPassMeshProcessor::CollectPSOInitializersInternal(T& SkyPassShaders, co
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 	SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, true /*bSetupDepthStencil*/);
 
+	// Remove all but the SceneColor		
+	RenderTargetsInfo.RenderTargetsEnabled = 1;
+	for (uint32 i = 1; i < MaxSimultaneousRenderTargets; ++i)
+	{
+		RenderTargetsInfo.RenderTargetFormats[i] = 0;
+		RenderTargetsInfo.RenderTargetFlags[i] = ETextureCreateFlags::None;
+	}
+
 	FBasePassMeshProcessor::AddBasePassGraphicsPipelineStateInitializer(
 		FeatureLevel,
 		VertexFactoryData,

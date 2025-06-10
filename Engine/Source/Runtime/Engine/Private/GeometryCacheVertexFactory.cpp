@@ -179,13 +179,135 @@ public:
 };
 TGlobalResource<FDummyTangentBuffer> GDummyTangentBuffer;
 
+void FGeometryCacheVertexVertexFactory::GetVertexElements(
+	ERHIFeatureLevel::Type FeatureLevel, 
+	EVertexInputStreamType InputStreamType, 
+	FDataType& StreamComponentData, 
+	FVertexDeclarationElementList& OutElements, 
+	FVertexStreamList& InOutStreams, 
+	int32& OutPositionStreamIndex, 
+	int32& OutMotionBlurDataStreamIndex)
+{
+	check(InputStreamType == EVertexInputStreamType::Default);
+
+	if (StreamComponentData.PositionComponent.VertexBuffer != NULL)
+	{
+		OutElements.Add(AccessStreamComponent(StreamComponentData.PositionComponent, 0, InOutStreams));
+		OutPositionStreamIndex = OutElements.Last().StreamIndex;
+	}
+
+	// only tangent,normal are used by the stream. the binormal is derived in the shader
+	uint8 TangentBasisAttributes[2] = { 1, 2 };
+	for (int32 AxisIndex = 0; AxisIndex < 2; AxisIndex++)
+	{
+		if (StreamComponentData.TangentBasisComponents[AxisIndex].VertexBuffer != NULL)
+		{
+			OutElements.Add(AccessStreamComponent(StreamComponentData.TangentBasisComponents[AxisIndex], TangentBasisAttributes[AxisIndex], InOutStreams));
+		}
+	}
+
+	if (StreamComponentData.ColorComponent.VertexBuffer)
+	{
+		OutElements.Add(AccessStreamComponent(StreamComponentData.ColorComponent, 3, InOutStreams));
+	}
+	else
+	{
+		//If the mesh has no color component, set the null color buffer on a new stream with a stride of 0.
+		//This wastes 4 bytes of bandwidth per vertex, but prevents having to compile out twice the number of vertex factories.
+		FVertexStreamComponent NullColorComponent(&GNullColorVertexBuffer, 0, 0, VET_Color);
+		OutElements.Add(AccessStreamComponent(NullColorComponent, 3, InOutStreams));
+	}
+
+	if (StreamComponentData.MotionBlurDataComponent.VertexBuffer)
+	{
+		OutElements.Add(AccessStreamComponent(StreamComponentData.MotionBlurDataComponent, 4, InOutStreams));
+	}
+	else if (StreamComponentData.PositionComponent.VertexBuffer != NULL)
+	{
+		OutElements.Add(AccessStreamComponent(StreamComponentData.PositionComponent, 4, InOutStreams));
+	}
+	OutMotionBlurDataStreamIndex = OutElements.Last().StreamIndex;
+
+	if (StreamComponentData.TextureCoordinates.Num())
+	{
+		const int32 BaseTexCoordAttribute = 5;
+		for (int32 CoordinateIndex = 0; CoordinateIndex < StreamComponentData.TextureCoordinates.Num(); CoordinateIndex++)
+		{
+			OutElements.Add(AccessStreamComponent(
+				StreamComponentData.TextureCoordinates[CoordinateIndex],
+				BaseTexCoordAttribute + CoordinateIndex, 
+				InOutStreams
+			));
+		}
+
+		for (int32 CoordinateIndex = StreamComponentData.TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; CoordinateIndex++)
+		{
+			OutElements.Add(AccessStreamComponent(
+				StreamComponentData.TextureCoordinates[StreamComponentData.TextureCoordinates.Num() - 1],
+				BaseTexCoordAttribute + CoordinateIndex,
+				InOutStreams
+			));
+		}
+	}
+}
+
+void FGeometryCacheVertexVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& OutElements)
+{
+	OutElements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(float)*3u, false));
+	
+	if (VertexInputStreamType == EVertexInputStreamType::PositionAndNormalOnly)
+	{
+		// 2-axis TangentBasis components in a single buffer, hence *2u
+		OutElements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, sizeof(FPackedNormal)*2u, false));
+	}
+
+	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel) 
+		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	{
+		switch (VertexInputStreamType)
+		{
+			case EVertexInputStreamType::Default:
+			{
+				OutElements.Add(FVertexElement(1, 0, VET_UInt, 13, sizeof(uint32), true));
+				break;
+			}
+			case EVertexInputStreamType::PositionOnly:
+			{
+				OutElements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
+				break;
+			}
+			case EVertexInputStreamType::PositionAndNormalOnly:
+			{
+				OutElements.Add(FVertexElement(2, 0, VET_UInt, 2, sizeof(uint32), true));
+				break;
+			}
+			default:
+				checkNoEntry();
+		}
+	}
+}
+
+void FGeometryCacheVertexVertexFactory::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, FDataType& StreamComponentData, FVertexDeclarationElementList& OutElements)
+{
+	FVertexStreamList VertexStreams;
+	int32 PositionStreamIndex = -1;
+	int32 MotionBlurDataStreamIndex = -1;
+	GetVertexElements(FeatureLevel, InputStreamType, StreamComponentData, OutElements, VertexStreams, PositionStreamIndex, MotionBlurDataStreamIndex);
+
+	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel) 
+		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	{
+		OutElements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));
+	}
+}
+
 void FGeometryCacheVertexVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// Position needs to be separate from the rest (we just theck tangents here)
 	check(Data.PositionComponent.VertexBuffer != Data.TangentBasisComponents[0].VertexBuffer);
 	// Motion Blur data also needs to be separate from the rest
 	check(Data.MotionBlurDataComponent.VertexBuffer != Data.TangentBasisComponents[0].VertexBuffer);
-	check(Data.MotionBlurDataComponent.VertexBuffer != Data.PositionComponent.VertexBuffer);
+	check(Data.MotionBlurDataComponent.VertexBuffer != Data.PositionComponent.VertexBuffer);	
 
 	// If the vertex buffer containing position is not the same vertex buffer containing the rest of the data,
 	// then initialize PositionStream and PositionDeclaration.
@@ -208,64 +330,7 @@ void FGeometryCacheVertexVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	}
 
 	FVertexDeclarationElementList Elements;
-	if (Data.PositionComponent.VertexBuffer != NULL)
-	{
-		Elements.Add(AccessStreamComponent(Data.PositionComponent, 0));
-		PositionStreamIndex = Elements.Last().StreamIndex;
-	}
-
-	// only tangent,normal are used by the stream. the binormal is derived in the shader
-	uint8 TangentBasisAttributes[2] = { 1, 2 };
-	for (int32 AxisIndex = 0; AxisIndex < 2; AxisIndex++)
-	{
-		if (Data.TangentBasisComponents[AxisIndex].VertexBuffer != NULL)
-		{
-			Elements.Add(AccessStreamComponent(Data.TangentBasisComponents[AxisIndex], TangentBasisAttributes[AxisIndex]));
-		}
-	}
-
-	if (Data.ColorComponent.VertexBuffer)
-	{
-		Elements.Add(AccessStreamComponent(Data.ColorComponent, 3));
-	}
-	else
-	{
-		//If the mesh has no color component, set the null color buffer on a new stream with a stride of 0.
-		//This wastes 4 bytes of bandwidth per vertex, but prevents having to compile out twice the number of vertex factories.
-		FVertexStreamComponent NullColorComponent(&GNullColorVertexBuffer, 0, 0, VET_Color);
-		Elements.Add(AccessStreamComponent(NullColorComponent, 3));
-	}
-
-	if (Data.MotionBlurDataComponent.VertexBuffer)
-	{
-		Elements.Add(AccessStreamComponent(Data.MotionBlurDataComponent, 4));
-	}
-	else if (Data.PositionComponent.VertexBuffer != NULL)
-	{
-		Elements.Add(AccessStreamComponent(Data.PositionComponent, 4));
-	}
-	MotionBlurDataStreamIndex = Elements.Last().StreamIndex;
-
-	if (Data.TextureCoordinates.Num())
-	{
-		const int32 BaseTexCoordAttribute = 5;
-		for (int32 CoordinateIndex = 0; CoordinateIndex < Data.TextureCoordinates.Num(); CoordinateIndex++)
-		{
-			Elements.Add(AccessStreamComponent(
-				Data.TextureCoordinates[CoordinateIndex],
-				BaseTexCoordAttribute + CoordinateIndex
-			));
-		}
-
-		for (int32 CoordinateIndex = Data.TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; CoordinateIndex++)
-		{
-			Elements.Add(AccessStreamComponent(
-				Data.TextureCoordinates[Data.TextureCoordinates.Num() - 1],
-				BaseTexCoordAttribute + CoordinateIndex
-			));
-		}
-	}
-
+	GetVertexElements(GetFeatureLevel(), EVertexInputStreamType::Default, Data, Elements, Streams, PositionStreamIndex, MotionBlurDataStreamIndex);
 	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13, 13);
 
 	check(Streams.Num() > 0);
@@ -407,4 +472,5 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FGeometryCacheVertexVertexFactory, "/Engine/Privat
 	| EVertexFactoryFlags::SupportsPositionOnly
 	| EVertexFactoryFlags::SupportsRayTracing
 	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| EVertexFactoryFlags::SupportsPSOPrecaching
 );

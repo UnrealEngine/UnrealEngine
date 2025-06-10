@@ -12,6 +12,7 @@
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "SceneInterface.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "LocalVertexFactory.h"
 
 #if WITH_EDITOR
 #include "MaterialShared.h"
@@ -163,6 +164,12 @@ void UVolumetricCloudComponent::Serialize(FArchive& Ar)
 	}
 }
 
+void UVolumetricCloudComponent::PostLoad()
+{
+	Super::PostLoad();
+	PrecachePSOs();
+}
+
 void UVolumetricCloudComponent::OnRegister()
 {
 	Super::OnRegister();
@@ -172,6 +179,26 @@ void UVolumetricCloudComponent::OnRegister()
 	MaterialLifetimePtr = Material.LoadSynchronous();
 }
 
+void UVolumetricCloudComponent::PrecachePSOs()
+{
+#if UE_WITH_PSO_PRECACHING
+	if (!FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled())
+	{
+		return;
+	}
+
+	if (Material && !Material->HasAnyFlags(RF_NeedPostLoad))
+	{
+		FPSOPrecacheParams PSOPrecacheParams;		
+		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;		
+		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+		
+		// Immediately create at high priority and thus doesn't need boosting anymore
+		TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
+		Material->PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);		
+	}
+#endif
+}
 
 #define CLOUD_DECLARE_BLUEPRINT_SETFUNCTION(MemberType, MemberName) void UVolumetricCloudComponent::Set##MemberName(MemberType NewValue)\
 {\
@@ -203,6 +230,8 @@ void UVolumetricCloudComponent::SetMaterial(UMaterialInterface* NewValue)
 		Material = NewValue;
 		MaterialLifetimePtr = Material.LoadSynchronous();
 		MarkRenderStateDirty();
+
+		PrecachePSOs();
 	}
 }
 

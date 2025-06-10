@@ -3537,9 +3537,11 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 		if (bIsHairShader)
 		{
 			SetupLightForHairGraphicsPSOState(GraphicsPSOInit);
+			AddRenderTargetInfo(PF_FloatR11G11B10, ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource, RenderTargetsInfo);
 
-			// TODO: find out the render target info for hair first
-			return;
+			TShaderMapRef<FDeferredLightHairVS> VertexShader(GlobalShaderMap);
+			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
 		}
 		else
 		{
