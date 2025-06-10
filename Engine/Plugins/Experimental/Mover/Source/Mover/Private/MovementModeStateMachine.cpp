@@ -365,6 +365,8 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 					OutputState.MovementEndState.NextModeName = EvalResult.NextMode;
 					OutputState.MovementEndState.RemainingMs = WorkingSimTickParams.TimeStep.StepMs; 	// Pass all remaining time to next mode
 					TransitionToTrigger->Trigger(WorkingSimTickParams);
+
+					MoverComp->OnMovementTransitionTriggered.Broadcast(TransitionToTrigger);
 				}
 				else
 				{
