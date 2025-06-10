@@ -161,6 +161,14 @@
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
 		},
 		{
+			"Name": "WireInterface2026_0",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64"
+			]
+		},
+		{
 			"Name": "ParametricSurfaceExtension",
 			"Type": "Editor",
 			"LoadingPhase": "Default",

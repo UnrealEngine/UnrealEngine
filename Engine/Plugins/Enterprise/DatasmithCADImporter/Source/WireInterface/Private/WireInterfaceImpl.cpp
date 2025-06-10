@@ -91,6 +91,7 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 	static const FColor DefaultColor = FColor(200, 200, 200);
 
 	const uint64 LibAliasNext_Version = 0xffffffffffffffffull;
+	const uint64 LibAlias2026_0_0_Version = 9007199254741154;
 	const uint64 LibAlias2025_0_0_Version = 8725724278030572;
 	const uint64 LibAlias2024_1_0_Version = 8444253596292024;
 	const uint64 LibAlias2023_1_0_Version = 8162778619576619;
@@ -139,8 +140,12 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 	const FString AliasSdkVersion = TEXT("2024.1");
 #elif defined(OPEN_MODEL_2025_0)      
 	const uint64 LibAliasVersionMin = LibAlias2025_0_0_Version;
-	const uint64 LibAliasVersionMax = LibAliasNext_Version;
+	const uint64 LibAliasVersionMax = LibAlias2026_0_0_Version;
 	const FString AliasSdkVersion = TEXT("2025.0");
+#elif defined(OPEN_MODEL_2026_0)      
+	const uint64 LibAliasVersionMin = LibAlias2026_0_0_Version;
+	const uint64 LibAliasVersionMax = LibAliasNext_Version;
+	const FString AliasSdkVersion = TEXT("2026.0");
 #endif
 
 	// Alias material management (to allow sew of BReps of different materials):
@@ -348,9 +353,6 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 		{
 			return false;
 		}
-
-		AlRetrieveOptions options;
-		AlUniverse::retrieveOptions(options);
 
 		bSceneLoaded = true;
 
