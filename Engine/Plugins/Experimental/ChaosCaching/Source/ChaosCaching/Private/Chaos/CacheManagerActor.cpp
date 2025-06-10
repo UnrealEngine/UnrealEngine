@@ -327,6 +327,22 @@ void AChaosCacheManager::SelectComponent(int32 InIndex)
 #endif
 
 
+void AChaosCacheManager::Stop()
+{
+	EndEvaluate();
+}
+
+void AChaosCacheManager::Start(float InStartTime)
+{
+	if (CacheMode != ECacheMode::Record)
+	{
+		Stop();
+		StartTime = InStartTime;
+		OnStartFrameChanged(InStartTime);
+		BeginEvaluate();
+	}
+}
+
 void AChaosCacheManager::BeginPlay()
 {
 	using namespace Chaos;
