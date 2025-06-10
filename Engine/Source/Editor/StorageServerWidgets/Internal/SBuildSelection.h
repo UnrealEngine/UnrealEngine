@@ -67,6 +67,7 @@ private:
 	UE_API EBuildType GetSelectedBuildType() const;
 	UE_API void RebuildLists();
 	UE_API void RegenerateBuildGroups(UE::BuildSelection::Internal::FListBuildsState& ListBuildsState);
+	UE_API void ConditionalSortBuildGroups();
 	UE_API void RegenerateActivePlatformFilters();
 	UE_API void ValidateBuildGroupSelection();
 	UE_API TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
@@ -77,6 +78,9 @@ private:
 	UE_API TSharedRef<SWidget> GetBuildDestinationPanel();
 	UE_API TSharedRef<SWidget> GetGridPanel();
 	UE_API void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
+	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
+	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
+
 
 	UE_API FString& GetUserSelectedDestination();
 	UE_API FString GetUserSelectedDestination() const;
@@ -120,6 +124,8 @@ private:
 	TSharedPtr<FString> SelectedBuildType;
 
 	TSharedPtr<SListView<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>>> BuildGroupListView;
+	FName BuildGroupSortByColumn;
+	EColumnSortMode::Type BuildGroupSortMode;
 
 	std::atomic<uint32> BuildListRefreshesInProgress = 0;
 	std::atomic<uint32> BuildRefreshGeneration = 0;

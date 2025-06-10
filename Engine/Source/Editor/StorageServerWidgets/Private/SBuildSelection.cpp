@@ -65,9 +65,14 @@ namespace UE::BuildSelection::Internal
 
 void SBuildSelection::Construct(const FArguments& InArgs)
 {
+	using namespace UE::BuildSelection::Internal;
+
 	ZenServiceInstance = InArgs._ZenServiceInstance;
 	BuildServiceInstance = InArgs._BuildServiceInstance;
 	OnBuildTransferStarted = InArgs._OnBuildTransferStarted;
+
+	BuildGroupSortByColumn = FBuildGroupIds::ColCreated;
+	BuildGroupSortMode = EColumnSortMode::Descending;
 
 	FBuildVersion CurrentBuildVersion;
 	if (FBuildVersion::TryRead(FBuildVersion::GetDefaultFileName(), CurrentBuildVersion))
@@ -536,6 +541,85 @@ void SBuildSelection::RegenerateBuildGroups(UE::BuildSelection::Internal::FListB
 	}
 
 	KeyedGroups.GenerateValueArray(BuildGroups);
+	ConditionalSortBuildGroups();
+}
+
+void SBuildSelection::ConditionalSortBuildGroups()
+{
+	using namespace UE::BuildSelection::Internal;
+
+	if (BuildGroupSortMode == EColumnSortMode::None)
+	{
+		return;
+	}
+
+	// Sorting
+	if (BuildGroupSortMode == EColumnSortMode::Ascending)
+	{
+		if (BuildGroupSortByColumn == FBuildGroupIds::ColName)
+		{
+			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (A->DisplayName < B->DisplayName);
+			});
+		}
+		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCommit)
+		{
+			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (A->CommitIdentifier < B->CommitIdentifier);
+			});
+		}
+		else if (BuildGroupSortByColumn == FBuildGroupIds::ColSuffix)
+		{
+			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (A->Suffix < B->Suffix);
+			});
+		}
+		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCategory)
+		{
+			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (A->Category < B->Category);
+			});
+		}
+		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCreated)
+		{
+			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (A->CreatedAt < B->CreatedAt);
+			});
+		}
+	}
+	else
+	{
+		if (BuildGroupSortByColumn == FBuildGroupIds::ColName)
+		{
+			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (A->DisplayName >= B->DisplayName);
+			});
+		}
+		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCommit)
+		{
+			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (A->CommitIdentifier >= B->CommitIdentifier);
+			});
+		}
+		else if (BuildGroupSortByColumn == FBuildGroupIds::ColSuffix)
+		{
+			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (A->Suffix >= B->Suffix);
+			});
+		}
+		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCategory)
+		{
+			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (A->Category >= B->Category);
+			});
+		}
+		else if (BuildGroupSortByColumn == FBuildGroupIds::ColCreated)
+		{
+			BuildGroups.Sort([this](const TSharedPtr<FBuildGroup>& A, const TSharedPtr<FBuildGroup>& B) {
+				return (A->CreatedAt >= B->CreatedAt);
+			});
+		}
+	}
 }
 
 void SBuildSelection::RegenerateActivePlatformFilters()
@@ -789,6 +873,29 @@ void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr It
 			Row = 0;
 		}
 	}
+}
+
+EColumnSortMode::Type SBuildSelection::GetColumnSortMode(const FName ColumnId) const
+{
+	if (BuildGroupSortByColumn == ColumnId)
+	{
+		return BuildGroupSortMode;
+	}
+
+	return EColumnSortMode::None;
+}
+
+void SBuildSelection::OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode)
+{
+	BuildGroupSortByColumn = ColumnId;
+	BuildGroupSortMode = InSortMode;
+
+	ConditionalSortBuildGroups();
+	ExecuteOnGameThread(UE_SOURCE_LOCATION,
+		[this]
+		{
+			BuildGroupListView->RequestListRefresh();
+		});
 }
 
 FString& SBuildSelection::GetUserSelectedDestination()
@@ -1348,18 +1455,28 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 					SNew(SHeaderRow)
 					+ SHeaderRow::Column(FBuildGroupIds::ColName).DefaultLabel(LOCTEXT("BuildSelection_BuildGroupColName", "Name"))
 						.FillWidth(0.4f)
+						.SortMode(this, &SBuildSelection::GetColumnSortMode, FBuildGroupIds::ColName)
+						.OnSort(this, &SBuildSelection::OnColumnSortModeChanged)
 					+ SHeaderRow::Column(FBuildGroupIds::ColCommit).DefaultLabel(LOCTEXT("BuildSelection_BuildGroupColCommit", "Commit"))
 						.DefaultTooltip(LOCTEXT("BuildSelection_BuildGroupColCommitTooltip", "Commit/Changelist for the build"))
 						.FillWidth(0.10f).HAlignCell(HAlign_Center).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
+						.SortMode(this, &SBuildSelection::GetColumnSortMode, FBuildGroupIds::ColCommit)
+						.OnSort(this, &SBuildSelection::OnColumnSortModeChanged)
 					+ SHeaderRow::Column(FBuildGroupIds::ColSuffix).DefaultLabel(LOCTEXT("BuildSelection_BuildGroupColSuffix", "Suffix"))
 						.DefaultTooltip(LOCTEXT("BuildSelection_BuildGroupColSuffixTooltip", "Modifier on top of the commit/changelist for the build"))
 						.FillWidth(0.10f).HAlignCell(HAlign_Center).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
+						.SortMode(this, &SBuildSelection::GetColumnSortMode, FBuildGroupIds::ColSuffix)
+						.OnSort(this, &SBuildSelection::OnColumnSortModeChanged)
 					+ SHeaderRow::Column(FBuildGroupIds::ColCategory).DefaultLabel(LOCTEXT("BuildSelection_BuildGroupColCategory", "Category"))
 						.DefaultTooltip(LOCTEXT("BuildSelection_BuildGroupColCategoryTooltip", "Category for the build"))
+						.SortMode(this, &SBuildSelection::GetColumnSortMode, FBuildGroupIds::ColCategory)
+						.OnSort(this, &SBuildSelection::OnColumnSortModeChanged)
 						.FillWidth(0.25f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
 					+ SHeaderRow::Column(FBuildGroupIds::ColCreated).DefaultLabel(LOCTEXT("BuildSelection_BuildGroupColCreated", "Created"))
 						.DefaultTooltip(LOCTEXT("BuildSelection_BuildGroupColCreatedTooltip", "When the build was created"))
 						.FillWidth(0.15f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
+						.SortMode(this, &SBuildSelection::GetColumnSortMode, FBuildGroupIds::ColCreated)
+						.OnSort(this, &SBuildSelection::OnColumnSortModeChanged)
 				)
 		]
 	];
@@ -1552,6 +1669,8 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 								int BuildTypeIndex = (int)BuildType;
 								const bool bAppendBuildNameToDestination = bAppendBuildNameToDestinations[BuildTypeIndex];
 
+								FString TransferName = FString::Printf(TEXT("%s-%s"), *SelectedItems[0]->DisplayName, *DestinationPlatformName);
+
 								if (BuildType == EBuildType::Oplog)
 								{
 									FString ProjectFilePath = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
@@ -1562,7 +1681,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 										DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(SelectedItems[0]->DisplayName));
 									}
 									FBuildServiceInstance::FBuildTransfer BuildTransfer =
-										ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, DestinationProjectId, DestinationOplogId, ProjectFilePath, SelectedItems[0]->Namespace, Bucket, TargetPlatformName);
+										ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, TransferName, DestinationProjectId, DestinationOplogId, ProjectFilePath, SelectedItems[0]->Namespace, Bucket, TargetPlatformName);
 									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, PlatformForSelectedGroup);
 								}
 								else
@@ -1577,7 +1696,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 										DestinationFolder = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
 									}
 									FBuildServiceInstance::FBuildTransfer BuildTransfer =
-										ServiceInstance->StartBuildTransfer(BuildRecord->BuildId, DestinationFolder, SelectedItems[0]->Namespace, Bucket);
+										ServiceInstance->StartBuildTransfer(BuildRecord->BuildId, TransferName, DestinationFolder, SelectedItems[0]->Namespace, Bucket);
 									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, PlatformForSelectedGroup);
 								}
 							}
@@ -1609,6 +1728,7 @@ SBuildGroupTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 	{
 		return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.Padding(1.f,1.f)
 				[
 					SNew(STextBlock).Text(FText::FromString(BuildGroup->DisplayName))
 				];
@@ -1617,6 +1737,7 @@ SBuildGroupTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 	{
 		return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.Padding(1.f,1.f)
 				[
 					SNew(STextBlock).Text(FText::FromString(BuildGroup->CommitIdentifier))
 				];
@@ -1625,6 +1746,7 @@ SBuildGroupTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 	{
 		return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.Padding(1.f,1.f)
 				[
 					SNew(STextBlock).Text(FText::FromString(BuildGroup->Suffix))
 				];
@@ -1633,6 +1755,7 @@ SBuildGroupTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 	{
 		return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.Padding(1.f,1.f)
 				[
 					SNew(STextBlock).Text(FText::FromString(BuildGroup->Category))
 				];
@@ -1643,6 +1766,7 @@ SBuildGroupTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 		{
 			return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.Padding(1.f,1.f)
 				[
 					SNew(STextBlock).Text(FText::AsDateTime(BuildGroup->CreatedAt, EDateTimeStyle::Short))
 				];

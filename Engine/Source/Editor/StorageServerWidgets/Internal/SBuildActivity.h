@@ -53,7 +53,11 @@ private:
 
 	UE_API bool CanCancelBuildActivity() const;
 	UE_API void CancelBuildActivity() const;
-	UE_API void ClearCompleted();
+	UE_API bool CanClearBuildActivity() const;
+	UE_API void ClearBuildActivity();
+	UE_API bool CanViewLogForBuildActivity() const;
+	UE_API void ViewLogForBuildActivity() const;
+	UE_API void ClearAllCompleted();
 
 	TSharedPtr<SListView<TSharedPtr<SBuildActivity::FBuildActivity, ESPMode::ThreadSafe>>> BuildActivityListView;
 	TArray<TSharedPtr<SBuildActivity::FBuildActivity, ESPMode::ThreadSafe>> BuildActivities;

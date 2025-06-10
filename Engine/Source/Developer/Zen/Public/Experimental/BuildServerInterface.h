@@ -15,12 +15,14 @@
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include <atomic>
 
 #define UE_API ZEN_API
 
 namespace UE { class IHttpClient; }
 namespace UE::Zen::Build::Private { class FAccessToken; }
+namespace UE::Zen::Build::Private { struct FBuildTransferState; }
 
 namespace UE::Zen::Build
 {
@@ -53,35 +55,6 @@ public:
 		Succeeded
 	};
 
-private:
-	enum class EBuildTransferType
-	{
-		Files,
-		Oplog
-	};
-
-	struct FBuildTransferCommand : public TSharedFromThis<FBuildTransferCommand, ESPMode::ThreadSafe>
-	{
-		EBuildTransferType Type;
-		FCbObjectId BuildId;
-		FString Namespace;
-		FString Bucket;
-		FString Destination;
-		FString ProjectFilePath;
-		FName TargetPlatformName = NAME_None;
-
-		std::atomic<bool> bCancelRequested = false;
-
-		FRWLock Lock;
-		const uint32 RecentOutputLinesCapacity = 16;
-		TCircularBuffer<FString> RecentOutputLines = TCircularBuffer<FString>(RecentOutputLinesCapacity);
-		uint32 NextOutputLineIndex = 0;
-		FString Output;
-		EBuildTransferStatus Status = EBuildTransferStatus::Queued;
-		int ReturnCode;
-	};
-
-public:
 	enum class EConnectionState
 	{
 		NotStarted,
@@ -100,11 +73,16 @@ public:
 	{
 	public:
 		UE_API FString GetDescription() const;
+		UE_API FString GetRecentOutput() const;
 		UE_API EBuildTransferStatus GetStatus() const;
+		UE_API FString GetLogFilename() const;
+
+		UE_API bool GetCurrentProgress(FString& OutLabel, FString& OutDetail, float& OutPercent) const;
+		UE_API bool GetOverallProgress(FString& OutLabel, FString& OutDetail, float& OutPercent) const;
 
 		UE_API void RequestCancel();
 	private:
-		TSharedPtr<FBuildTransferCommand> BuildTransferCommand;
+		TSharedPtr<Private::FBuildTransferState> State;
 		friend class UE::Zen::Build::FBuildServiceInstance;
 	};
 
@@ -129,8 +107,8 @@ public:
 
 	UE_API void ListBuilds(FStringView Namespace, FStringView Bucket, FOnListBuildsComplete&& InOnListBuildsComplete);
 
-	UE_API FBuildTransfer StartBuildTransfer(const FCbObjectId& BuildId, FStringView DestinationFolder, FStringView Namespace, FStringView Bucket);
-	UE_API FBuildTransfer StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket, FName TargetPlatformName);
+	UE_API FBuildTransfer StartBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationFolder, FStringView Namespace, FStringView Bucket);
+	UE_API FBuildTransfer StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket, FName TargetPlatformName);
 private:
 	typedef TUniqueFunction<void(FString& CommandLineArgs)> FPreZenUtilityInvocation;
 	typedef TUniqueFunction<void(bool)> FOnZenUtilityInvocationComplete;
@@ -161,7 +139,7 @@ private:
 	FRWLock NamespacesAndBucketsLock;
 	TMultiMap<FString, FString> NamespacesAndBuckets;
 
-	TMpscQueue<TSharedRef<FBuildTransferCommand>> BuildTransferThreadCommands;
+	TMpscQueue<TSharedRef<Private::FBuildTransferState>> BuildTransferThreadStates;
 	FThread BuildTransferThread;
 	std::atomic<bool> bBuildTransferThreadStarting = false;
 	std::atomic<bool> bBuildTransferThreadStopping = false;

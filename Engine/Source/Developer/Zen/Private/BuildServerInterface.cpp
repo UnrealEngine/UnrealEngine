@@ -10,12 +10,15 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformOutputDevices.h"
 #include "Http/HttpClient.h"
 #include "Http/HttpHostBuilder.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MonitoredProcess.h"
+#include "Misc/OutputDeviceFile.h"
 #include "Misc/Paths.h"
+#include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
@@ -42,6 +45,46 @@ DEFINE_LOG_CATEGORY_STATIC(LogBuildServiceInstance, Log, All);
 
 namespace Private
 {
+
+enum class EBuildTransferType
+{
+	Files,
+	Oplog
+};
+
+struct FProgressState
+{
+	FString Label;
+	FString Detail;
+	float Percent = 0.0f;
+};
+
+struct FBuildTransferState : public TSharedFromThis<FBuildTransferState, ESPMode::ThreadSafe>
+{
+	EBuildTransferType Type;
+	FCbObjectId BuildId;
+	FString Name;
+	FString Namespace;
+	FString Bucket;
+	FString Destination;
+	FString ProjectFilePath;
+	FName TargetPlatformName = NAME_None;
+
+	std::atomic<bool> bCancelRequested = false;
+
+	mutable FRWLock Lock;
+	TArray<FProgressState> ProgressState;
+	const uint32 RecentOutputLinesCapacity = 16;
+	TCircularBuffer<FString> RecentOutputLines = TCircularBuffer<FString>(RecentOutputLinesCapacity);
+	uint32 NextOutputLineIndex = 0;
+	TUniquePtr<FArchive> OutputLogFile;
+	UE::Zen::Build::FBuildServiceInstance::EBuildTransferStatus Status = UE::Zen::Build::FBuildServiceInstance::EBuildTransferStatus::Queued;
+	int ReturnCode;
+
+	FString GetRecentOutput() const;
+	FString GetLogFilename() const;
+};
+
 class FAccessToken
 {
 public:
@@ -59,6 +102,42 @@ FAnsiStringBuilderBase& operator<<(FAnsiStringBuilderBase& Builder, const Privat
 {
 	FReadScopeLock ReadLock(Token.Lock);
 	return Builder.Append(Token.Header);
+}
+
+FString
+FBuildTransferState::GetRecentOutput() const
+{
+	TStringBuilder<256> StringBuilder;
+	if (NextOutputLineIndex == 0)
+	{
+		return FString();
+	}
+
+	uint32 StartIndex = 0;
+	if (NextOutputLineIndex > RecentOutputLinesCapacity)
+	{
+		StartIndex = NextOutputLineIndex - RecentOutputLinesCapacity + 1;
+	}
+
+	for (uint32 Index = StartIndex; Index < NextOutputLineIndex; ++Index)
+	{
+		StringBuilder.Append(RecentOutputLines[Index]);
+		if (Index < (NextOutputLineIndex - 1))
+		{
+			StringBuilder.Append(LINE_TERMINATOR);
+		}
+	}
+
+	return StringBuilder.ToString();
+}
+
+FString
+FBuildTransferState::GetLogFilename() const
+{
+	const FString LogDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(
+		*FPaths::GetPath(FPlatformOutputDevices::GetAbsoluteLogFilename())
+	);
+	return FPaths::Combine(LogDirectory, TEXT("Transfers"), Name) + TEXT(".log");
 }
 
 void FAccessToken::SetToken(const FStringView Scheme, const FStringView Token)
@@ -331,81 +410,165 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FOn
 }
 
 FBuildServiceInstance::FBuildTransfer
-FBuildServiceInstance::StartBuildTransfer(const FCbObjectId& BuildId, FStringView DestinationFolder, FStringView Namespace, FStringView Bucket)
+FBuildServiceInstance::StartBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationFolder, FStringView Namespace, FStringView Bucket)
 {
 	const FString ZenUtility = UE::Zen::GetLocalInstallUtilityPath();
-	TSharedPtr<FBuildTransferCommand> NewTransferCommand = MakeShared<FBuildTransferCommand>();
-	NewTransferCommand->Type = EBuildTransferType::Files;
-	NewTransferCommand->BuildId = BuildId;
-	NewTransferCommand->Namespace = Namespace;
-	NewTransferCommand->Bucket = Bucket;
-	NewTransferCommand->Destination = DestinationFolder;
-	BuildTransferThreadCommands.Enqueue(NewTransferCommand.ToSharedRef());
+	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
+	NewState->Type = Private::EBuildTransferType::Files;
+	NewState->BuildId = BuildId;
+	NewState->Name = Name;
+	NewState->Namespace = Namespace;
+	NewState->Bucket = Bucket;
+	NewState->Destination = DestinationFolder;
+	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
 	KickBuildTransferThread();
 
 	FBuildTransfer NewTransfer;
-	NewTransfer.BuildTransferCommand = NewTransferCommand;
+	NewTransfer.State = NewState;
 	return NewTransfer;
 }
 
 FBuildServiceInstance::FBuildTransfer
-FBuildServiceInstance::StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket, FName TargetPlatformName)
+FBuildServiceInstance::StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket, FName TargetPlatformName)
 {
 	const FString ZenUtility = UE::Zen::GetLocalInstallUtilityPath();
-	TSharedPtr<FBuildTransferCommand> NewTransferCommand = MakeShared<FBuildTransferCommand>();
-	NewTransferCommand->Type = EBuildTransferType::Oplog;
-	NewTransferCommand->BuildId = BuildId;
-	NewTransferCommand->Namespace = Namespace;
-	NewTransferCommand->Bucket = Bucket;
-	NewTransferCommand->Destination = *WriteToString<64>(DestinationProjectId, TEXT("/"), DestinationOplogId);
-	NewTransferCommand->ProjectFilePath = ProjectFilePath;
-	NewTransferCommand->TargetPlatformName = TargetPlatformName;
-	BuildTransferThreadCommands.Enqueue(NewTransferCommand.ToSharedRef());
+	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
+	NewState->Type = Private::EBuildTransferType::Oplog;
+	NewState->BuildId = BuildId;
+	NewState->Name = Name;
+	NewState->Namespace = Namespace;
+	NewState->Bucket = Bucket;
+	NewState->Destination = *WriteToString<64>(DestinationProjectId, TEXT("/"), DestinationOplogId);
+	NewState->ProjectFilePath = ProjectFilePath;
+	NewState->TargetPlatformName = TargetPlatformName;
+	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
 	KickBuildTransferThread();
 
 	FBuildTransfer NewTransfer;
-	NewTransfer.BuildTransferCommand = NewTransferCommand;
+	NewTransfer.State = NewState;
 	return NewTransfer;
 }
 
 FString
 FBuildServiceInstance::FBuildTransfer::GetDescription() const
 {
-	if (!BuildTransferCommand)
+	if (!State)
 	{
 		return TEXT("null");
 	}
 
-	FReadScopeLock _(BuildTransferCommand->Lock);
-	if (BuildTransferCommand->NextOutputLineIndex == 0)
+	FReadScopeLock _(State->Lock);
+	if (State->NextOutputLineIndex == 0)
 	{
 		return FString();
 	}
-	return BuildTransferCommand->RecentOutputLines[BuildTransferCommand->RecentOutputLines.GetPreviousIndex(BuildTransferCommand->NextOutputLineIndex)];
+	return State->RecentOutputLines[State->RecentOutputLines.GetPreviousIndex(State->NextOutputLineIndex)];
+}
+
+FString
+FBuildServiceInstance::FBuildTransfer::GetRecentOutput() const
+{
+	if (!State)
+	{
+		return TEXT("null");
+	}
+
+	FReadScopeLock _(State->Lock);
+	return State->GetRecentOutput();
 }
 
 FBuildServiceInstance::EBuildTransferStatus
 FBuildServiceInstance::FBuildTransfer::GetStatus() const
 {
-	if (!BuildTransferCommand)
+	if (!State)
 	{
 		return EBuildTransferStatus::Invalid;
 	}
 
-	FReadScopeLock _(BuildTransferCommand->Lock);
-	return BuildTransferCommand->Status;
+	FReadScopeLock _(State->Lock);
+	return State->Status;
+}
+
+FString
+FBuildServiceInstance::FBuildTransfer::GetLogFilename() const
+{
+	if (!State)
+	{
+		return FString();
+	}
+
+	FReadScopeLock _(State->Lock);
+	return State->GetLogFilename();
+}
+
+bool
+FBuildServiceInstance::FBuildTransfer::GetCurrentProgress(FString& OutLabel, FString& OutDetail, float& OutPercent) const
+{
+	if (!State)
+	{
+		return false;
+	}
+
+	FReadScopeLock _(State->Lock);
+	if (State->ProgressState.IsEmpty())
+	{
+		if (State->NextOutputLineIndex == 0)
+		{
+			OutLabel.Empty();
+		}
+		else
+		{
+			OutLabel = State->RecentOutputLines[State->RecentOutputLines.GetPreviousIndex(State->NextOutputLineIndex)];
+		}
+		OutDetail = State->GetRecentOutput();
+		OutPercent = 0.f;
+		return true;
+	}
+	OutLabel = State->ProgressState.Top().Label;
+	OutDetail = State->ProgressState.Top().Detail;
+	OutPercent = State->ProgressState.Top().Percent;
+	return true;
+}
+
+bool
+FBuildServiceInstance::FBuildTransfer::GetOverallProgress(FString& OutLabel, FString& OutDetail, float& OutPercent) const
+{
+	if (!State)
+	{
+		return false;
+	}
+
+	FReadScopeLock _(State->Lock);
+	if (State->ProgressState.IsEmpty())
+	{
+		if (State->NextOutputLineIndex == 0)
+		{
+			OutLabel.Empty();
+		}
+		else
+		{
+			OutLabel = State->RecentOutputLines[State->RecentOutputLines.GetPreviousIndex(State->NextOutputLineIndex)];
+		}
+		OutDetail = State->GetRecentOutput();
+		OutPercent = 0.f;
+		return true;
+	}
+	OutLabel = State->ProgressState[0].Label;
+	OutDetail = State->ProgressState[0].Detail;
+	OutPercent = State->ProgressState[0].Percent;
+	return true;
 }
 
 void
 FBuildServiceInstance::FBuildTransfer::RequestCancel()
 {
-	if (!BuildTransferCommand)
+	if (!State)
 	{
 		return;
 	}
-	BuildTransferCommand->bCancelRequested.store(true);
-	FWriteScopeLock _(BuildTransferCommand->Lock);
-	BuildTransferCommand->Status = EBuildTransferStatus::Canceled;
+	State->bCancelRequested.store(true);
+	FWriteScopeLock _(State->Lock);
+	State->Status = EBuildTransferStatus::Canceled;
 }
 
 FBuildServiceInstance::EConnectionState
@@ -660,39 +823,41 @@ FBuildServiceInstance::KickBuildTransferThread()
 void
 FBuildServiceInstance::BuildTransferThreadLoop()
 {
-	while (!BuildTransferThreadCommands.IsEmpty() || !bBuildTransferThreadStopping.load(std::memory_order_relaxed))
+	while (!BuildTransferThreadStates.IsEmpty() || !bBuildTransferThreadStopping.load(std::memory_order_relaxed))
 	{
-		TOptional<TSharedRef<FBuildTransferCommand>> OptionalCommand = BuildTransferThreadCommands.Dequeue();
-		if (!OptionalCommand)
+		TOptional<TSharedRef<Private::FBuildTransferState>> OptionalState = BuildTransferThreadStates.Dequeue();
+		if (!OptionalState)
 		{
 			FPlatformProcess::Sleep(0.2f);
 			continue;
 		}
-		TSharedRef<FBuildTransferCommand> TransferCommand(OptionalCommand.GetValue());
+		TSharedRef<Private::FBuildTransferState> State(OptionalState.GetValue());
 
-		if (TransferCommand->bCancelRequested.load(std::memory_order_relaxed))
+		if (State->bCancelRequested.load(std::memory_order_relaxed))
 		{
-			FWriteScopeLock _(TransferCommand->Lock);
-			TransferCommand->Status = EBuildTransferStatus::Canceled;
+			FWriteScopeLock _(State->Lock);
+			State->Status = EBuildTransferStatus::Canceled;
 			continue;
 		}
 
  		FString ZenUtilityPath = FPaths::ConvertRelativePathToFull(UE::Zen::GetLocalInstallUtilityPath());
  		FString OidcTokenExecutableFilename = FPaths::ConvertRelativePathToFull(FDesktopPlatformModule::TryGet()->GetOidcTokenExecutableFilename(FPaths::RootDir()));
 
+ 		FString DestinationDirectory;
 		FString CommandLineArgs;
-		switch (TransferCommand->Type)
+		switch (State->Type)
 		{
-		case EBuildTransferType::Files:
-			CommandLineArgs = FString::Printf(TEXT("builds download --host %s --local-path \"%s\" --namespace %s --bucket %s --build-id %s --oidctoken-exe-path \"%s\""),
-				*WriteToString<64>(EffectiveDomain), *FPaths::ConvertRelativePathToFull(TransferCommand->Destination), *TransferCommand->Namespace, *TransferCommand->Bucket,
-				*WriteToString<64>(TransferCommand->BuildId), *OidcTokenExecutableFilename);
+		case Private::EBuildTransferType::Files:
+			DestinationDirectory = FPaths::ConvertRelativePathToFull(State->Destination);
+			CommandLineArgs = FString::Printf(TEXT("builds download --log-progress --host %s --local-path \"%s\" --namespace %s --bucket %s --build-id %s --oidctoken-exe-path \"%s\""),
+				*WriteToString<64>(EffectiveDomain), *DestinationDirectory, *State->Namespace, *State->Bucket,
+				*WriteToString<64>(State->BuildId), *OidcTokenExecutableFilename);
 			break;
-		case EBuildTransferType::Oplog:
+		case Private::EBuildTransferType::Oplog:
 			{
 				FString DestinationProjectId, DestinationOplogId;
 				FString SplitDelim(TEXT("/"));
-				TransferCommand->Destination.Split(SplitDelim, &DestinationProjectId, &DestinationOplogId);
+				State->Destination.Split(SplitDelim, &DestinationProjectId, &DestinationOplogId);
 
 				UE::Zen::FZenLocalServiceRunContext RunContext;
 				uint16 LocalPort = 8558;
@@ -705,23 +870,25 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					}
 				}
 
-				if (!TransferCommand->ProjectFilePath.IsEmpty())
+				if (!State->ProjectFilePath.IsEmpty())
 				{
-					FString OplogLifetimeMarkerPath = FPaths::Combine(FPaths::GetPath(TransferCommand->ProjectFilePath),
+					DestinationDirectory = FPaths::Combine(FPaths::GetPath(State->ProjectFilePath),
 														TEXT("Saved"),
 														TEXT("Cooked"),
-														DestinationOplogId,
+														DestinationOplogId);
+
+					FString OplogLifetimeMarkerPath = FPaths::Combine(DestinationDirectory,
 														TEXT("ue.projectstore"));
 
 					Zen::FZenProjectStoreWriter ProjectStoreWriter(*OplogLifetimeMarkerPath);
-					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, true, DestinationProjectId, DestinationOplogId, TransferCommand->TargetPlatformName);
+					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, true, DestinationProjectId, DestinationOplogId, State->TargetPlatformName);
 
 					FString RootDir = FPaths::RootDir();
 					FString EngineDir = FPaths::EngineDir();
 					FPaths::NormalizeDirectoryName(EngineDir);
-					FString ProjectDir = FPaths::GetPath(TransferCommand->ProjectFilePath);
+					FString ProjectDir = FPaths::GetPath(State->ProjectFilePath);
 					FPaths::NormalizeDirectoryName(ProjectDir);
-					FString ProjectPath = TransferCommand->ProjectFilePath;
+					FString ProjectPath = State->ProjectFilePath;
 					FPaths::NormalizeFilename(ProjectPath);
 
 					IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -747,8 +914,8 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 
 				CommandLineArgs = FString::Printf(TEXT("oplog-import %s %s --clean --builds %s --namespace %s --bucket %s --builds-id %s --access-token \"%s\""),
 					*DestinationProjectId, *DestinationOplogId, *WriteToString<64>(EffectiveDomain),
-					*TransferCommand->Namespace, *TransferCommand->Bucket,
-					*WriteToString<64>(TransferCommand->BuildId), *GetAccessToken());
+					*State->Namespace, *State->Bucket,
+					*WriteToString<64>(State->BuildId), *GetAccessToken());
 
 
 			}
@@ -756,22 +923,70 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		}
 
 		FMonitoredProcess MonitoredUtilityProcess(ZenUtilityPath, *CommandLineArgs, FPaths::GetPath(ZenUtilityPath), true);
-		MonitoredUtilityProcess.OnOutput().BindSPLambda(TransferCommand, [TransferCommand](FString Output)
+		MonitoredUtilityProcess.OnOutput().BindSPLambda(State, [State](FString Output)
 		{
-			FWriteScopeLock _(TransferCommand->Lock);
-			TransferCommand->RecentOutputLines[TransferCommand->NextOutputLineIndex++] = MoveTemp(Output);
+			FReadScopeLock _(State->Lock);
+			if (Output.StartsWith(TEXT("@progress push")))
+			{
+				Output = Output.RightChop(15);
+				Private::FProgressState NewState;
+				NewState.Label = Output;
+				State->ProgressState.Push(MoveTemp(NewState));
+				return;
+			}
+			else if (Output.StartsWith(TEXT("@progress pop")))
+			{
+				State->ProgressState.Pop();
+				return;
+			}
+			else if (Output.StartsWith(TEXT("@progress")))
+			{
+				if (State->ProgressState.IsEmpty())
+				{
+					Private::FProgressState NewState;
+					State->ProgressState.Push(MoveTemp(NewState));
+				}
+				Private::FProgressState& CurrentState = State->ProgressState.Top();
+				Output = Output.RightChop(10);
+				if (Output.EndsWith(TEXT("%")))
+				{
+					FString PossiblePercentText = Output.LeftChop(1);
+					if (!PossiblePercentText.IsEmpty())
+					{
+						float Percent = FCString::Atof(*PossiblePercentText);
+						if ((Percent != 0.0f) || (PossiblePercentText.Len() == 1 && PossiblePercentText[0] == TCHAR('0')))
+						{
+							CurrentState.Percent = Percent;
+							return; // Do not print the percent progress alone
+						}
+					}
+				}
+				CurrentState.Detail = Output;
+				Output = FString::Printf(TEXT("[%s %d%%] %s"), *CurrentState.Label, (int32)CurrentState.Percent, *Output);
+				// Deliberate fall-through so that the text is printed;
+			}
+			if (State->OutputLogFile)
+			{
+				State->OutputLogFile->Logf(TEXT("%s"), *Output);
+				State->OutputLogFile->Flush();
+			}
+			State->RecentOutputLines[State->NextOutputLineIndex++] = MoveTemp(Output);
 		});
 
 		{
-			FWriteScopeLock _(TransferCommand->Lock);
-			TransferCommand->Status = EBuildTransferStatus::Active;
+			FWriteScopeLock _(State->Lock);
+			FString LogFilename = State->GetLogFilename();
+			FOutputDeviceFile::CreateBackupCopy(*LogFilename);
+			State->OutputLogFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*LogFilename, FILEWRITE_Silent | FILEWRITE_AllowRead));
+			State->Status = EBuildTransferStatus::Active;
 		}
 
 		if (!MonitoredUtilityProcess.Launch())
 		{
 			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to launch zen utility to download build: '%s'."), *ZenUtilityPath);
-			FWriteScopeLock _(TransferCommand->Lock);
-			TransferCommand->Status = EBuildTransferStatus::Failed;
+			FWriteScopeLock _(State->Lock);
+			State->Status = EBuildTransferStatus::Failed;
+			State->OutputLogFile.Reset();
 			continue;
 		}
 
@@ -783,7 +998,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				return;
 			}
 			double Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
-			if (bBuildTransferThreadStopping.load(std::memory_order_relaxed) || TransferCommand->bCancelRequested.load(std::memory_order_relaxed))
+			if (bBuildTransferThreadStopping.load(std::memory_order_relaxed) || State->bCancelRequested.load(std::memory_order_relaxed))
 			{
 				MonitoredUtilityProcess.Cancel(true);
 				UE_LOG(LogBuildServiceInstance, Display, TEXT("Canceled launch of zen utility for downloading build data: '%s'."), *ZenUtilityPath);
@@ -805,28 +1020,60 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				}
 
 				UE_LOG(LogBuildServiceInstance, Display, TEXT("Launch of zen utility for downloading build data: '%s' canceled."), *ZenUtilityPath);
-				FWriteScopeLock _(TransferCommand->Lock);
-				TransferCommand->Status = EBuildTransferStatus::Canceled;
+				FWriteScopeLock _(State->Lock);
+				State->Status = EBuildTransferStatus::Canceled;
+				State->OutputLogFile.Reset();
 				break;
 			}
 			FPlatformProcess::Sleep(0.1f);
 		}
 
-		if (!TransferCommand->bCancelRequested.load(std::memory_order_relaxed))
+		if (!State->bCancelRequested.load(std::memory_order_relaxed))
 		{
 			if (MonitoredUtilityProcess.GetReturnCode() == 0)
 			{
-				FWriteScopeLock _(TransferCommand->Lock);
-				TransferCommand->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
-				TransferCommand->Status = EBuildTransferStatus::Succeeded;
+				FWriteScopeLock _(State->Lock);
+				State->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
+				State->Status = EBuildTransferStatus::Succeeded;
+				State->OutputLogFile.Reset();
 			}
 			else
 			{
-				UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for downloading build data: '%s' (%d). Output: '%s'"), *ZenUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *TransferCommand->Output);
-				FWriteScopeLock _(TransferCommand->Lock);
-				TransferCommand->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
-				TransferCommand->Status = EBuildTransferStatus::Failed;
+				FWriteScopeLock _(State->Lock);
+				UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for downloading build data: '%s' (%d). Output: '%s'"), *ZenUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *State->GetRecentOutput());
+				State->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
+				State->Status = EBuildTransferStatus::Failed;
+				State->OutputLogFile.Reset();
 			}
+		}
+
+		bool bCleanDestination = false;
+		{
+			FReadScopeLock _(State->Lock);
+			bCleanDestination = (State->Status == EBuildTransferStatus::Succeeded) &&
+				(State->Type == Private::EBuildTransferType::Oplog) &&
+				!DestinationDirectory.IsEmpty();
+		}
+
+		if (bCleanDestination)
+		{
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			PlatformFile.IterateDirectory(*DestinationDirectory,
+				[&PlatformFile](const TCHAR* FoundFullPath, bool bDirectory)
+				{
+					if (bDirectory)
+					{
+						PlatformFile.DeleteDirectoryRecursively(FoundFullPath);
+					}
+					else
+					{
+						if (FPathViews::GetCleanFilename(FoundFullPath) != TEXT("ue.projectstore"))
+						{
+							PlatformFile.DeleteFile(FoundFullPath);
+						}
+					}
+					return true;
+				});
 		}
 	}
 }

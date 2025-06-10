@@ -11,6 +11,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SGridPanel.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
@@ -97,7 +98,7 @@ TSharedRef<SWidget> SBuildActivity::GetGridPanel()
 				+ SHeaderRow::Column(FBuildActivityIds::ColPlatform).DefaultLabel(LOCTEXT("BuildActivity_ActivityPlatform", "Platform"))
 					.FillWidth(0.1f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Left).VAlignCell(VAlign_Center)
 				+ SHeaderRow::Column(FBuildActivityIds::ColDescription).DefaultLabel(LOCTEXT("BuildActivity_ActivityDescription", "Description"))
-					.FillWidth(0.6f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
+					.FillWidth(0.6f).HAlignCell(HAlign_Fill).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
 			)
 	];
 
@@ -128,8 +129,20 @@ TSharedPtr<SWidget> SBuildActivity::OnGetBuildActivityContextMenuContent()
 		bRecursivelySearchable);
 
 	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildActivity_ViewLog", "View log"),
+		LOCTEXT("BuildActivity_ViewLogTooltip", "View log file for the activity"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &SBuildActivity::ViewLogForBuildActivity),
+			FCanExecuteAction::CreateRaw(this, &SBuildActivity::CanViewLogForBuildActivity)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+
+	MenuBuilder.AddMenuEntry(
 		LOCTEXT("BuildActivity_Cancel", "Cancel"),
-		LOCTEXT("BuildActivity_CancelTooltip", "Cancel the pending activity"),
+		LOCTEXT("BuildActivity_CancelTooltip", "Cancel the pending or in progress activity"),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateRaw(this, &SBuildActivity::CancelBuildActivity),
@@ -140,11 +153,23 @@ TSharedPtr<SWidget> SBuildActivity::OnGetBuildActivityContextMenuContent()
 	);
 
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("BuildActivity_ClearCompleted", "Clear completed"),
-		LOCTEXT("BuildActivity_ClearCompletedTooltip", "Clear all completed items"),
+		LOCTEXT("BuildActivity_Clear", "Clear"),
+		LOCTEXT("BuildActivity_ClearTooltip", "Clear this activity if it is completed"),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateRaw(this, &SBuildActivity::ClearCompleted)
+			FExecuteAction::CreateRaw(this, &SBuildActivity::ClearBuildActivity),
+			FCanExecuteAction::CreateRaw(this, &SBuildActivity::CanClearBuildActivity)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildActivity_ClearAllCompleted", "Clear all completed"),
+		LOCTEXT("BuildActivity_ClearAllCompletedTooltip", "Clear all completed items"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &SBuildActivity::ClearAllCompleted)
 		),
 		NAME_None,
 		EUserInterfaceActionType::Button
@@ -178,7 +203,61 @@ void SBuildActivity::CancelBuildActivity() const
 	SelectedItems[0]->Transfer.RequestCancel();
 }
 
-void SBuildActivity::ClearCompleted()
+bool SBuildActivity::CanClearBuildActivity() const
+{
+	using namespace UE::Zen::Build;
+
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return false;
+	}
+	FBuildServiceInstance::EBuildTransferStatus Status = SelectedItems[0]->Transfer.GetStatus();
+	return (Status != FBuildServiceInstance::EBuildTransferStatus::Queued) && (Status != FBuildServiceInstance::EBuildTransferStatus::Active);
+}
+
+void SBuildActivity::ClearBuildActivity()
+{
+	using namespace UE::Zen::Build;
+
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return;
+	}
+	BuildActivities.Remove(SelectedItems[0]);
+}
+
+bool SBuildActivity::CanViewLogForBuildActivity() const
+{
+	using namespace UE::Zen::Build;
+
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return false;
+	}
+	FString LogFilename = SelectedItems[0]->Transfer.GetLogFilename();
+	return !LogFilename.IsEmpty() && FPaths::FileExists(LogFilename);
+}
+
+void SBuildActivity::ViewLogForBuildActivity() const
+{
+	using namespace UE::Zen::Build;
+
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return;
+	}
+	FString LogFilename = SelectedItems[0]->Transfer.GetLogFilename();
+	if (!LogFilename.IsEmpty() && FPaths::FileExists(LogFilename))
+	{
+		FPlatformProcess::LaunchFileInDefaultExternalApplication(*LogFilename);
+	}
+}
+
+void SBuildActivity::ClearAllCompleted()
 {
 	using namespace UE::Zen::Build;
 
@@ -222,8 +301,11 @@ SBuildActivityTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 	{
 		return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.Padding(1.f,1.f)
 				[
-					SNew(STextBlock).Text_Lambda([this]()
+					SNew(STextBlock)
+					.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("SmallText")))
+					.Text_Lambda([this]()
 						{
 							FString Status;
 							if (BuildServiceInstance)
@@ -252,33 +334,81 @@ SBuildActivityTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 	{
 		return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.Padding(1.f,1.f)
 				[
-					SNew(STextBlock).Text(FText::FromString(BuildActivity->Name))
+					SNew(STextBlock)
+					.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("SmallText")))
+					.Text(FText::FromString(BuildActivity->Name))
 				];
 	}
 	else if (ColumnName == FBuildActivityIds::ColPlatform)
 	{
 		return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.Padding(1.f,1.f)
 				[
-					SNew(STextBlock).Text(FText::FromString(BuildActivity->Platform))
+					SNew(STextBlock)
+					.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("SmallText")))
+					.Text(FText::FromString(BuildActivity->Platform))
 				];
 	}
 	else if (ColumnName == FBuildActivityIds::ColDescription)
 	{
-		return SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				[
-					SNew(STextBlock).Text_Lambda([this]()
+		return SNew(SOverlay)
+					+ SOverlay::Slot()
+					.Padding(1.f,1.f)
+					[
+						SNew(SProgressBar)
+						.Visibility_Lambda([this]()
 						{
-							FString Description;
-							if (BuildServiceInstance)
-							{
-								Description = BuildActivity->Transfer.GetDescription();
-							}
-							return FText::FromString(Description);
+							return BuildActivity->Transfer.GetStatus() == FBuildServiceInstance::EBuildTransferStatus::Active ? EVisibility::Visible : EVisibility::Collapsed;
 						})
-				];
+						.Percent_Lambda([this]()
+						{
+							FString Label;
+							FString Detail;
+							float Percent;
+							if (BuildActivity->Transfer.GetCurrentProgress(Label, Detail, Percent))
+							{
+								return Percent/100.f;
+							}
+							return 0.f;
+						})
+					]
+					+ SOverlay::Slot()
+					.Padding(1.f,1.f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text_Lambda([this]()
+						{
+							FString Label;
+							FString Detail;
+							float Percent;
+							if (BuildActivity->Transfer.GetCurrentProgress(Label, Detail, Percent))
+							{
+								return FText::FromString(Label);
+							}
+							return FText::FromString(FString());
+						})
+						.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("SmallText")))
+						.Justification(ETextJustify::Type::Left)
+						.ToolTipText_Lambda([this]()
+						{
+							FString Label;
+							FString Detail;
+							float Percent;
+							if (BuildActivity->Transfer.GetCurrentProgress(Label, Detail, Percent))
+							{
+								return FText::FromString(Detail);
+							}
+							return FText::FromString(FString());
+						})
+						.Visibility_Lambda([this]()
+						{
+							return BuildActivity->Transfer.GetStatus() == FBuildServiceInstance::EBuildTransferStatus::Active ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+					];
 	}
 
 	return SNullWidget::NullWidget;
