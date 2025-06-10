@@ -519,6 +519,7 @@ FStreamableHandle::FStreamableHandle(FPrivateToken, UE::FSourceLocation&& InLoca
 #if WITH_EDITOR
 	, CookLoadType(ECookLoadType::Unspecified)
 #endif
+	, bLoadStarted(false)
 	, bLoadCompleted(false)
 	, bReleased(false)
 	, bCanceled(false)
@@ -903,7 +904,7 @@ void FStreamableHandle::CancelHandle()
 
 	// Remove from referenced list. If it is stalled then it won't have been registered with
 	// the manager yet
-	if (!bStalled && !DownloadContext)
+	if (bLoadStarted)
 	{
 		for (const FSoftObjectPath& AssetRef : RequestedAssets)
 		{
@@ -966,10 +967,13 @@ void FStreamableHandle::ReleaseHandle()
 
 		TSharedRef<FStreamableHandle> SharedThis = AsShared();
 
-		// Remove from referenced list
-		for (const FSoftObjectPath& AssetRef : RequestedAssets)
+		if (bLoadStarted)
 		{
-			OwningManager->RemoveReferencedAsset(AssetRef, SharedThis);
+			// Remove from referenced list
+			for (const FSoftObjectPath& AssetRef : RequestedAssets)
+			{
+				OwningManager->RemoveReferencedAsset(AssetRef, SharedThis);
+			}
 		}
 
 		// Remove from explicit list
@@ -1934,6 +1938,8 @@ void FStreamableManager::StartHandleRequests(TSharedRef<FStreamableHandle> Handl
 		// StartHandleRequests will be called again when the download completes
 		return;
 	}
+
+	Handle->bLoadStarted = true;
 
 	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("StreamableManager - %s"), *Handle->GetDebugName());
 

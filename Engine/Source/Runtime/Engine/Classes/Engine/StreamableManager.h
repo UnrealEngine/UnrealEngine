@@ -632,6 +632,9 @@ private:
 	ECookLoadType CookLoadType;
 #endif
 
+	/** True if this request ever started loading from disk. bLoadCompleted may be set without a load starting if cancels or errors occur during download. */
+	bool bLoadStarted;
+
 	/** True if this request has finished loading. It may still be active, or it may have been released */
 	bool bLoadCompleted;
 

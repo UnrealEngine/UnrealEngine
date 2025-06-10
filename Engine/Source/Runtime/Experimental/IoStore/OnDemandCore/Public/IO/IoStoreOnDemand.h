@@ -47,6 +47,8 @@ public:
 		None,
 		/** The request is pending. */
 		Pending,
+		/** The request is issuing callbacks. */
+		PendingCallbacks,
 		/** The request completed successfully. */
 		Ok,
 		/** The request was cancelled. */
@@ -62,6 +64,8 @@ public:
 	bool IsNone() const { return EStatus::None == GetStatus(); }
 	/** Returns true if the request is pending. */
 	bool IsPending() const { return EStatus::Pending == GetStatus(); }
+	/** Returns true if the request is issuing callbacks. */
+	bool IsPendingCallbacks() const { return EStatus::PendingCallbacks == GetStatus(); }
 	/** Returns true if the request was successful. */
 	bool IsOk() const { return EStatus::Ok == GetStatus(); }
 	/** Returns true if the request was cancelled. */

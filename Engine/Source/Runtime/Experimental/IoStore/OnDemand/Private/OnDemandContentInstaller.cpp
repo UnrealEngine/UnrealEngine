@@ -990,23 +990,23 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 
 	TryExecuteNextRequest();
 
-	FOnDemandInstallRequest::EStatus RequestStatus = FOnDemandInstallRequest::EStatus::None;
+	FOnDemandInstallRequest::EStatus FinalRequestStatus = FOnDemandInstallRequest::EStatus::None;
 	switch (InstallResult.Status.GetErrorCode())
 	{
 		case EIoErrorCode::Ok:
-			RequestStatus = FOnDemandInstallRequest::Ok;
+			FinalRequestStatus = FOnDemandInstallRequest::Ok;
 			break;
 		case EIoErrorCode::Cancelled:
-			RequestStatus = FOnDemandInstallRequest::Cancelled;
+			FinalRequestStatus = FOnDemandInstallRequest::Cancelled;
 			break;
 		default:
-			RequestStatus = FOnDemandInstallRequest::Error;
+			FinalRequestStatus = FOnDemandInstallRequest::Error;
 			break;
 	}
 
 	if (!InstallRequest.OnCompleted)
 	{
-		InstallRequest.Request->Status.store(RequestStatus);
+		InstallRequest.Request->Status.store(FinalRequestStatus);
 		{
 			UE::TUniqueLock Lock(Mutex);
 			RequestAllocator.Destroy(&Request);
@@ -1014,19 +1014,22 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 		return;
 	}
 
+	// Do this before the callback in case the callback triggers any further API calls
+	InstallRequest.Request->Status.store(FOnDemandInstallRequest::PendingCallbacks);
+
 	const bool bCallbackOnGameThread = EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::CallbackOnGameThread);
 	if (bCallbackOnGameThread)
 	{
 		ExecuteOnGameThread(
 			UE_SOURCE_LOCATION,
-			[this, &Request, InstallResult = MoveTemp(InstallResult), RequestStatus]() mutable
+			[this, &Request, InstallResult = MoveTemp(InstallResult), FinalRequestStatus]() mutable
 			{
 				FRequest::FInstall& InstallRequest		= Request.AsInstall();
 				FOnDemandInstallCompleted OnCompleted	= MoveTemp(InstallRequest.OnCompleted);
 
 				ensure(InstallRequest.bNotifyingProgressOnGameThread == false);
 				OnCompleted(MoveTemp(InstallResult));
-				InstallRequest.Request->Status.store(RequestStatus);
+				InstallRequest.Request->Status.store(FinalRequestStatus);
 				{
 					UE::TUniqueLock Lock(Mutex);
 					RequestAllocator.Destroy(&Request);
@@ -1037,7 +1040,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	{
 		FOnDemandInstallCompleted OnCompleted = MoveTemp(InstallRequest.OnCompleted);
 		OnCompleted(MoveTemp(InstallResult));
-		InstallRequest.Request->Status.store(RequestStatus);
+		InstallRequest.Request->Status.store(FinalRequestStatus);
 		{
 			UE::TUniqueLock Lock(Mutex);
 			RequestAllocator.Destroy(&Request);
