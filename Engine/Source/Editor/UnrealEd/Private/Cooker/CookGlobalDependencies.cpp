@@ -9,6 +9,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
+#include "Serialization/UnversionedPropertySerializationInternal.h"
 
 namespace UE::Cook
 {
@@ -38,11 +39,8 @@ namespace UE::Cook
 		}
 
 		{
-			bool bValue = false;
-			FConfigFile TargetIni;
-			FConfigCacheIni::LoadLocalIniFile(TargetIni, TEXT("Engine"), true, *Platform->IniPlatformName());
-			TargetIni.GetBool(TEXT("Core.System"), TEXT("CanUseUnversionedPropertySerialization"), bValue);
-			Hasher.Update(&bValue, sizeof(bValue));
+			bool bCanUseUnversionedPropertySerialization = CanUseUnversionedPropertySerialization(Platform);
+			Hasher.Update(&bCanUseUnversionedPropertySerialization, sizeof(bCanUseUnversionedPropertySerialization));
 		}
 
 		{
