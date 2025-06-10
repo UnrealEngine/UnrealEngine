@@ -206,28 +206,28 @@ public:
 };
 
 template<>
-FORCEINLINE TAABB<FVector2d, 2>::TAABB()
+inline TAABB<FVector2d, 2>::TAABB()
 	: MinCorner(FVectorUtil::FarawayPoint2D)
 	, MaxCorner(-FVectorUtil::FarawayPoint2D)
 {
 }
 
 template<>
-FORCEINLINE TAABB<FVector, 3>::TAABB()
+inline TAABB<FVector, 3>::TAABB()
 	: MinCorner(FVectorUtil::FarawayPoint3D)
 	, MaxCorner(-FVectorUtil::FarawayPoint3D)
 {
 }
 
 template<>
-FORCEINLINE void TAABB<FVector2d, 2>::Empty()
+inline void TAABB<FVector2d, 2>::Empty()
 {
 	MinCorner = FVectorUtil::FarawayPoint2D;
 	MaxCorner = -FVectorUtil::FarawayPoint2D;
 }
 
 template<>
-FORCEINLINE void TAABB<FVector, 3>::Empty()
+inline void TAABB<FVector, 3>::Empty()
 {
 	MinCorner = FVectorUtil::FarawayPoint3D;
 	MaxCorner = -FVectorUtil::FarawayPoint3D;

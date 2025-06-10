@@ -137,7 +137,7 @@ namespace UE::DatasmithImporter
 		FString Uri;
 	};
 
-	FORCEINLINE uint32 GetTypeHash(const FSourceUri& SourceUri)
+	inline uint32 GetTypeHash(const FSourceUri& SourceUri)
 	{
 		return GetTypeHash(SourceUri.ToString());
 	}
