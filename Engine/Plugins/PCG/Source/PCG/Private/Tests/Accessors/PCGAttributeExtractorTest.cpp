@@ -50,6 +50,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeSingleGetPropertyTest, FPCG
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeVectorPropertyExtractorTest, FPCGTestBaseClass, "Plugins.PCG.Accessor.Property.VectorExtractor", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeRotatorPropertyExtractorTest, FPCGTestBaseClass, "Plugins.PCG.Accessor.Property.RotatorExtractor", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeTransformPropertyExtractorTest, FPCGTestBaseClass, "Plugins.PCG.Accessor.Property.TransformExtractor", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeStringPropertyExtractorTest, FPCGTestBaseClass, "Plugins.PCG.Accessor.Property.StringExtractor", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeInvalidPropertyExtractorTest, FPCGTestBaseClass, "Plugins.PCG.Accessor.Property.InvalidExtractor", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertyMultipleDepthTest, FPCGTestBaseClass, "Plugins.PCG.Accessor.Property.MultipleDepth", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertyMultipleDepthRangeTest, FPCGTestBaseClass, "Plugins.PCG.Accessor.Property.MultipleDepthRange", PCGTestsCommon::TestFlags)
@@ -136,7 +137,7 @@ bool FPCGAttributeVectorPropertyExtractorTest::RunTest(const FString& Parameters
 		TUniquePtr<IPCGAttributeAccessor> ExtractorAccessor = PCGAttributeAccessorHelpers::CreateChainAccessor(std::move(Accessor), ExtractorName, bSuccess);
 		UTEST_TRUE(TEXT("Valid extractor accessor"), (bSuccess && ExtractorAccessor.IsValid()));
 		UTEST_TRUE(TEXT("Invalid accessor (ownership moved)"), !Accessor.IsValid());
-		UTEST_EQUAL(TEXT("Extractror accessor type"), PCG::Private::MetadataTypes<PropertyType>::Id, ExtractorAccessor->GetUnderlyingType());
+		UTEST_EQUAL(TEXT("Extractor accessor type"), PCG::Private::MetadataTypes<PropertyType>::Id, ExtractorAccessor->GetUnderlyingType());
 
 		FPCGAttributeAccessorKeysSingleObjectPtr ObjectKey(&Struct);
 
@@ -269,7 +270,7 @@ bool FPCGAttributeRotatorPropertyExtractorTest::RunTest(const FString & Paramete
 		TUniquePtr<IPCGAttributeAccessor> ExtractorAccessor = PCGAttributeAccessorHelpers::CreateChainAccessor(std::move(Accessor), ExtractorName, bSuccess);
 		UTEST_TRUE(TEXT("Valid extractor accessor"), (bSuccess && ExtractorAccessor.IsValid()));
 		UTEST_TRUE(TEXT("Invalid accessor (ownership moved)"), !Accessor.IsValid());
-		UTEST_EQUAL(TEXT("Extractror accessor type"), PCG::Private::MetadataTypes<ExpectedType>::Id, ExtractorAccessor->GetUnderlyingType());
+		UTEST_EQUAL(TEXT("Extractor accessor type"), PCG::Private::MetadataTypes<ExpectedType>::Id, ExtractorAccessor->GetUnderlyingType());
 
 		FPCGAttributeAccessorKeysSingleObjectPtr ObjectKey(&Struct);
 
@@ -347,6 +348,53 @@ bool FPCGAttributeTransformPropertyExtractorTest::RunTest(const FString & Parame
 	bTestPassed &= Verify(Struct.TransformValue.GetScale3D().Y, PCG_STRUCT_NAME_CHECK(TransformValue), { PCGAttributeExtractorConstants::TransformScale, PCGAttributeExtractorConstants::VectorY });
 
 	return true;
+}
+
+bool FPCGAttributeStringPropertyExtractorTest::RunTest(const FString & Parameters)
+{
+	UPCGAttributeExtractorTestObject* Object = NewObject<UPCGAttributeExtractorTestObject>();
+	FPCGMetadataTypesConstantStruct Struct = FPCGAttributeExtractorTestHelpers::CreateStruct(Object);
+
+	auto Verify = [this, &Struct]<typename T>(const T& ExpectedValue, const FName PropertyName, const TArray<FName>& ExtractorNames) -> bool
+	{
+		using PropertyType = std::decay_t<T>;
+
+		TUniquePtr<IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(PropertyName, FPCGMetadataTypesConstantStruct::StaticStruct());
+		UTEST_TRUE(FString::Printf(TEXT("Valid accessor for property %s"), *PropertyName.ToString()), Accessor.IsValid());
+
+		bool bSuccess = false;
+		TUniquePtr<IPCGAttributeAccessor> ExtractorAccessor = std::move(Accessor);
+		for (const FName ExtractorName : ExtractorNames)
+		{
+			ExtractorAccessor = PCGAttributeAccessorHelpers::CreateChainAccessor(std::move(ExtractorAccessor), ExtractorName, bSuccess);
+			UTEST_TRUE(FString::Printf(TEXT("Valid extractor accessor %s"), *ExtractorName.ToString()), (bSuccess && ExtractorAccessor.IsValid()));
+		}
+
+		UTEST_EQUAL("Extractor accessor type", PCG::Private::MetadataTypes<PropertyType>::Id, ExtractorAccessor->GetUnderlyingType());
+
+		FPCGAttributeAccessorKeysSingleObjectPtr ObjectKey(&Struct);
+
+		PropertyType Value{};
+		FString ExtractorStr = FString::JoinBy(ExtractorNames, TEXT("."), [](const FName& Name) -> FString { return Name.ToString(); });
+		UTEST_TRUE(FString::Printf(TEXT("Getting a value for property %s and extractor %s"), *PropertyName.ToString(), *ExtractorStr), ExtractorAccessor->Get<PropertyType>(Value, ObjectKey));
+		UTEST_EQUAL(FString::Printf(TEXT("Value for property %s and extractor %s is equal to expected"), *PropertyName.ToString(), *ExtractorStr), Value, ExpectedValue);
+
+		return true;
+	};
+
+	bool bTestPassed = true;
+
+	// "Foo" = 3 characters
+	bTestPassed &= Verify(3, PCG_STRUCT_NAME_CHECK(StringValue), {PCGAttributeExtractorConstants::StringLength});
+	// "Bar" = 3 characters
+	bTestPassed &= Verify(3, PCG_STRUCT_NAME_CHECK(NameValue), {PCGAttributeExtractorConstants::StringLength});
+	auto String = FSoftObjectPath(Object).ToString();
+	// "/Engine/Transient.PCGAttributeExtractorTestObject_1" = 51 characters
+	bTestPassed &= Verify(51, PCG_STRUCT_NAME_CHECK(SoftObjectPathValue), {PCGAttributeExtractorConstants::StringLength});
+	// "/Script/PCG.PCGMetadata" = 23 characters
+	bTestPassed &= Verify(23, PCG_STRUCT_NAME_CHECK(SoftClassPathValue), {PCGAttributeExtractorConstants::StringLength});
+
+	return bTestPassed;
 }
 
 bool FPCGAttributeInvalidPropertyExtractorTest::RunTest(const FString& Parameters)
