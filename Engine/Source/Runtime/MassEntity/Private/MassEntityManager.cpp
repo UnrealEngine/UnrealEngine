@@ -1857,6 +1857,14 @@ void FMassEntityManager::CheckIfEntityIsActive(FMassEntityHandle Entity) const
 	checkf(IsEntityBuilt(Entity), TEXT("Entity not yet created(ID: %d, SN:%d)"), Entity.Index, Entity.SerialNumber);
 }
 
+FMassEntityHandle FMassEntityManager::CreateEntityIndexHandle(const int32 EntityIndex) const
+{
+	return (GetEntityStorageInterface().IsValidIndex(EntityIndex)
+		&& GetEntityStorageInterface().GetEntityState(EntityIndex) == UE::Mass::IEntityStorageInterface::EEntityState::Created)
+		? FMassEntityHandle(EntityIndex, GetEntityStorageInterface().GetSerialNumber(EntityIndex))
+		: FMassEntityHandle();
+}
+
 void FMassEntityManager::GetMatchingArchetypes(const FMassFragmentRequirements& Requirements, TArray<FMassArchetypeHandle>& OutValidArchetypes, const uint32 FromArchetypeDataVersion) const
 {
 	for (int32 ArchetypeIndex = FromArchetypeDataVersion; ArchetypeIndex < AllArchetypes.Num(); ++ArchetypeIndex)
@@ -2120,10 +2128,7 @@ void FMassEntityManager::DebugGetArchetypeStrings(const FMassArchetypeHandle& Ar
 
 FMassEntityHandle FMassEntityManager::DebugGetEntityIndexHandle(const int32 EntityIndex) const
 {
-	return (GetEntityStorageInterface().IsValidIndex(EntityIndex)
-		&& GetEntityStorageInterface().GetEntityState(EntityIndex) == UE::Mass::IEntityStorageInterface::EEntityState::Created)
-		? FMassEntityHandle(EntityIndex, GetEntityStorageInterface().GetSerialNumber(EntityIndex))
-		: FMassEntityHandle();
+	return CreateEntityIndexHandle(EntityIndex);
 }
 
 const FString& FMassEntityManager::DebugGetName() const

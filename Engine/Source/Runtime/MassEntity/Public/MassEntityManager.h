@@ -520,6 +520,11 @@ public:
 	/** Asserts that IsEntityBuilt */
 	UE_API void CheckIfEntityIsActive(FMassEntityHandle EntityHandle) const;
 
+	/**
+	 * Generate valid, up-to-date entity handle for the entity at given index.
+	 */
+	UE_API FMassEntityHandle CreateEntityIndexHandle(const int32 EntityIndex) const;
+
 	template<typename FragmentType>
 	FragmentType& GetFragmentDataChecked(FMassEntityHandle EntityHandle) const
 	{
@@ -1023,6 +1028,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API void DebugRemoveAllEntities();
 	UE_API void DebugForceArchetypeDataVersionBump();
 	UE_API void DebugGetArchetypeStrings(const FMassArchetypeHandle& Archetype, TArray<FName>& OutFragmentNames, TArray<FName>& OutTagNames);
+	UE_DEPRECATED(5.7, "Using CreateEntityIndexHandle instead.")
 	UE_API FMassEntityHandle DebugGetEntityIndexHandle(const int32 EntityIndex) const;
 	UE_API const FString& DebugGetName() const;
 

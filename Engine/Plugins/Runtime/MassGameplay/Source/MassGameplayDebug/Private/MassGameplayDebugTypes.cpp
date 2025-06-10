@@ -38,7 +38,7 @@ void GetDebugEntitiesAndLocations(const FMassEntityManager& EntityManager, TArra
 
 FMassEntityHandle ConvertEntityIndexToHandle(const FMassEntityManager& EntityManager, const int32 EntityIndex)
 {
-	return EntityManager.DebugGetEntityIndexHandle(EntityIndex);
+	return EntityManager.CreateEntityIndexHandle(EntityIndex);
 }
 
 } // namespace UE::Mass::Debug

@@ -325,7 +325,7 @@ namespace UE::Mass::Debug
 		}
 
 		FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(*World);
-		FMassEntityHandle EntityToDestroy = EntityManager.DebugGetEntityIndexHandle(ID);
+		FMassEntityHandle EntityToDestroy = EntityManager.CreateEntityIndexHandle(ID);
 		if (!EntityToDestroy.IsSet())
 		{
 			UE_LOG(LogConsoleResponse, Display, TEXT("Error: cannot find entity for this index"));
@@ -357,7 +357,7 @@ namespace UE::Mass::Debug
 			SetDebugEntityRange(ID, ID);
 
 			FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(*World);
-			FMassEntityHandle EntityToDebug = EntityManager.DebugGetEntityIndexHandle(ID);
+			FMassEntityHandle EntityToDebug = EntityManager.CreateEntityIndexHandle(ID);
 			if (!EntityToDebug.IsSet() && ID != INDEX_NONE)
 			{
 				UE_LOG(LogConsoleResponse, Display, TEXT("Cannot find entity for this index, clearing current selection"));
