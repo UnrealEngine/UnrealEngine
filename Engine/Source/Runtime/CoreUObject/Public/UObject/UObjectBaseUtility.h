@@ -610,7 +610,11 @@ private:
 	}
 
 public:
-	/** Returns true if this object is of the specified type. */
+	/**
+	 * Returns true if this object is of the specified type.
+	 *
+	 * @param	SomeBase	The base class to check against, UClass* assignable. Cannot be null.
+	 */
 	template <typename OtherClassType>
 	FORCEINLINE bool IsA( OtherClassType SomeBase ) const
 	{
