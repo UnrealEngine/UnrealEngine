@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/NotNull.h"
+#include "MassEntityQuery.h"
 #include "MassExecutionContext.h"
 
 #define UE_API MASSENTITY_API

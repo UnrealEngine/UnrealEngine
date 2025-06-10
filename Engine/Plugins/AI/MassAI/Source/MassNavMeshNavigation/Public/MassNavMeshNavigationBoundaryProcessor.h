@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassProcessor.h"
+#include "MassEntityQuery.h"
 #include "MassNavMeshNavigationBoundaryProcessor.generated.h"
 
 #define UE_API MASSNAVMESHNAVIGATION_API

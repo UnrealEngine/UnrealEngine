@@ -4,6 +4,7 @@
 
 #include "MassProcessor.h"
 #include "MassRepresentationTypes.h"
+#include "MassEntityQuery.h"
 #include "InstancedActorsVisualizationSwitcherProcessor.generated.h"
 
 

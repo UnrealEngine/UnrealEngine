@@ -9,7 +9,9 @@
 #include "MassProcessingTypes.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "MassCommandBuffer.h"
+#include "MassRequirements.h"
 #include "MassProcessor.generated.h"
+
 
 #define UE_API MASSENTITY_API
 
@@ -18,6 +20,9 @@ class UMassCompositeProcessor;
 struct FMassDebugger;
 struct FMassEntityQuery;
 struct FMassEntityManager;
+struct FMassExecutionContext;
+struct FMassExecutionRequirements;
+struct FMassSubsystemRequirements;
 namespace UE::Mass
 {
 	struct FQueryExecutor;

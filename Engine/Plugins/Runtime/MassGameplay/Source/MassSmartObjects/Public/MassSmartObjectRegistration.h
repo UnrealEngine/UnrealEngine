@@ -5,6 +5,7 @@
 #include "MassObserverProcessor.h"
 #include "MassSignalProcessorBase.h"
 #include "SmartObjectTypes.h"
+#include "MassEntityQuery.h"
 #include "MassSmartObjectRegistration.generated.h"
 
 class USmartObjectDefinition;

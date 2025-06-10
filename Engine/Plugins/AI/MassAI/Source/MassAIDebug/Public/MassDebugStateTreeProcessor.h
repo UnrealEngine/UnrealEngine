@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassProcessor.h"
+#include "MassEntityQuery.h"
 #include "MassDebugStateTreeProcessor.generated.h"
 
 #define UE_API MASSAIDEBUG_API

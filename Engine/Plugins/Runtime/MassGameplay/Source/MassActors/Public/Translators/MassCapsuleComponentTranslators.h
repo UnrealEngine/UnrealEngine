@@ -4,6 +4,7 @@
 
 #include "MassCommonFragments.h"
 #include "MassTranslator.h"
+#include "MassEntityQuery.h"
 #include "MassCapsuleComponentTranslators.generated.h"
 
 #define UE_API MASSACTORS_API

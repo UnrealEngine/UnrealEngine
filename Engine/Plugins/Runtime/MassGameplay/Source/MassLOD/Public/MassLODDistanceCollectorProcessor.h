@@ -8,6 +8,7 @@
 #include "MassProcessor.h"
 #include "MassLODCollector.h"
 #include "MassLODLogic.h"
+#include "MassEntityQuery.h"
 #include "MassLODDistanceCollectorProcessor.generated.h"
 
 /*

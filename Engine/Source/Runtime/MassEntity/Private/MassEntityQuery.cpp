@@ -11,9 +11,8 @@
 #include "Containers/UnrealString.h"
 #include "MassProcessor.h"
 #include "MassEntityTrace.h"
-
-#if WITH_MASSENTITY_DEBUG
 #include "MassRequirementAccessDetector.h"
+#if WITH_MASSENTITY_DEBUG
 #include "MassDebugLogging.h"
 #endif // WITH_MASSENTITY_DEBUG
 

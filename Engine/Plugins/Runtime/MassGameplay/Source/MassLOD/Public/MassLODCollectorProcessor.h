@@ -7,6 +7,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassProcessor.h"
 #include "MassLODCollector.h"
+#include "MassEntityQuery.h"
 #include "MassLODCollectorProcessor.generated.h"
 
 

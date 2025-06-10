@@ -6,6 +6,7 @@
 #include "MassCommonFragments.h"
 #include "MassLODFragments.h"
 #include "MassLODTypes.h"
+#include "MassEntityQuery.h"
 #include "MassRepresentationFragments.h"
 
 UMassDistanceLODProcessor::UMassDistanceLODProcessor()

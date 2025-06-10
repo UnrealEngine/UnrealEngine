@@ -3,6 +3,7 @@
 #pragma once 
 
 #include "MassProcessor.h"
+#include "MassEntityQuery.h"
 #include "MassSpawnLocationProcessor.generated.h"
 
 #define UE_API MASSSPAWNER_API

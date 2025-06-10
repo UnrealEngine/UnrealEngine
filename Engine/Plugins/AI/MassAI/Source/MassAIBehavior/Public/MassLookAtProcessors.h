@@ -4,6 +4,7 @@
 
 #include "MassObserverProcessor.h"
 #include "MassProcessor.h"
+#include "MassEntityQuery.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassSignalProcessorBase.h"
 #include "MassCommonTypes.h"

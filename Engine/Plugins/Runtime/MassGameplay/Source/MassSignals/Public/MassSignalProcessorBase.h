@@ -7,6 +7,7 @@
 #include "MassSignalTypes.h"
 #include "Containers/StaticArray.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "MassEntityQuery.h"
 #include "MassSignalProcessorBase.generated.h"
 
 #define UE_API MASSSIGNALS_API

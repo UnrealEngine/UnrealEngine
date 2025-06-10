@@ -4,6 +4,7 @@
 
 #include "MassProcessor.h"
 #include "MassObserverProcessor.h"
+#include "MassEntityQuery.h"
 #include "MassZoneGraphNavigationProcessors.generated.h"
 
 #define UE_API MASSZONEGRAPHNAVIGATION_API

@@ -6,20 +6,27 @@
 #include "Containers/StaticArray.h"
 #include "MassEntityTypes.h"
 #include "MassProcessingTypes.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "MassEntityQuery.h"
+#endif
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructUtilsTypes.h"
 #endif
 #include "MassObserverManager.h"
 #include "Containers/MpscQueue.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "MassRequirementAccessDetector.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Templates/FunctionFwd.h"
 #include "MassEntityManagerStorage.h"
 #include "MassArchetypeGroup.h"
 
 #if WITH_MASSENTITY_DEBUG
 #include "Misc/EnumClassFlags.h"
+#include "MassRequirementAccessDetector.h"
+#else
+struct FMassRequirementAccessDetector;
 #endif
 
 #define UE_API MASSENTITY_API
@@ -32,6 +39,7 @@ struct FMassCommandBuffer;
 struct FMassArchetypeEntityCollection;
 class FOutputDevice;
 struct FMassDebugger;
+struct FMassFragmentRequirements;
 enum class EMassFragmentAccess : uint8;
 enum class EForkProcessRole : uint8;
 namespace UE::Mass
@@ -744,6 +752,9 @@ public:
 	}
 #endif
 
+	//-----------------------------------------------------------------------------
+	// Shared fragments
+	//-----------------------------------------------------------------------------
 	template<typename T, typename... TArgs>
 	UE_DEPRECATED(5.5, "This method will no longer be exposed. Use GetOrCreateSharedFragment instead.")
 	const FSharedStruct& GetOrCreateSharedFragmentByHash(const uint32 Hash, TArgs&&... InArgs)
@@ -1026,8 +1037,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template<UE::Mass::CConstSharedFragment T>
 	void ForEachConstSharedFragmentConditional(TFunctionRef< bool(const T& /*ConstSharedFragment*/) > ConditionFunction, TFunctionRef< void(const T& /*ConstSharedFragment*/) > ExecuteFunction);
 
+	//-----------------------------------------------------------------------------
+	// Entity Builder
+	//-----------------------------------------------------------------------------
 	[[nodiscard]] UE_API UE::Mass::FEntityBuilder MakeEntityBuilder();
 
+	//-----------------------------------------------------------------------------
+	// Sub-Managers
+	//-----------------------------------------------------------------------------
 	const UE::Mass::FTypeManager& GetTypeManager() const;
 	UE::Mass::FTypeManager& GetTypeManager();
 

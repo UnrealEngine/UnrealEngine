@@ -180,7 +180,8 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 		CommandBuffer = MakeShareable(new FMassCommandBuffer());
 	}
 
-	// if we get forked we need to update the command buffer's CurrentThreadID
+	// if we get forked we need to update the CurrentThreadID of things like command buffers
+	// and potentially active creation context
 	if (FForkProcessHelper::IsForkRequested())
 	{
 		OnPostForkHandle = FCoreDelegates::OnPostFork.AddSP(AsShared(), &FMassEntityManager::OnPostFork);
@@ -416,11 +417,8 @@ FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const TS
 {
 	checkSlow(SourceArchetype.IsValid());
 	const FMassArchetypeData& SourceArchetypeRef = *SourceArchetype.Get();
-	FMassArchetypeCompositionDescriptor NewComposition(SourceArchetypeRef.GetFragmentBitSet()
-		, OverrideTags
-		, SourceArchetypeRef.GetChunkFragmentBitSet()
-		, SourceArchetypeRef.GetSharedFragmentBitSet()
-		, SourceArchetypeRef.GetConstSharedFragmentBitSet());
+	FMassArchetypeCompositionDescriptor NewComposition(SourceArchetypeRef.GetCompositionDescriptor());
+	NewComposition.Tags = OverrideTags;
 
 	return InternalCreateSimilarArchetype(SourceArchetypeRef, MoveTemp(NewComposition), SourceArchetypeRef.GetGroups());
 }
@@ -429,11 +427,8 @@ FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const TS
 {
 	checkSlow(SourceArchetype.IsValid());
 	const FMassArchetypeData& SourceArchetypeRef = *SourceArchetype.Get();
-	FMassArchetypeCompositionDescriptor NewComposition(OverrideFragments
-		, SourceArchetypeRef.GetTagBitSet()
-		, SourceArchetypeRef.GetChunkFragmentBitSet()
-		, SourceArchetypeRef.GetSharedFragmentBitSet()
-		, SourceArchetypeRef.GetConstSharedFragmentBitSet());
+	FMassArchetypeCompositionDescriptor NewComposition(SourceArchetypeRef.GetCompositionDescriptor());
+	NewComposition.Fragments = OverrideFragments;
 
 	return InternalCreateSimilarArchetype(SourceArchetypeRef, MoveTemp(NewComposition), SourceArchetypeRef.GetGroups());
 }
@@ -2074,6 +2069,9 @@ UE::Mass::FEntityBuilder FMassEntityManager::MakeEntityBuilder()
 	return UE::Mass::FEntityBuilder(AsShared());
 }
 
+//-----------------------------------------------------------------------------
+// DEBUG stuff
+//-----------------------------------------------------------------------------
 bool FMassEntityManager::DebugDoCollectionsOverlapCreationContext(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections) const
 {
 	if (TSharedPtr<FMassObserverManager::FCreationContext> AsSharedPtr = ObserverManager.GetCreationContext())

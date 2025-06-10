@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassProcessor.h"
+#include "MassEntityQuery.h"
 #include "DebugVisLocationProcessor.generated.h"
 
 #define UE_API MASSGAMEPLAYDEBUG_API
