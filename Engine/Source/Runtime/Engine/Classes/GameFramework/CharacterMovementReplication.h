@@ -201,9 +201,9 @@ public:
 	//------------------------------------------------------------------------
 	// Basic movement data. NewMoveData is the most recent move, PendingMoveData is a move right before it (dual move). OldMoveData is an "important" move not yet acknowledged.
 
-	FORCEINLINE FCharacterNetworkMoveData* GetNewMoveData() const		{ return NewMoveData; }
-	FORCEINLINE FCharacterNetworkMoveData* GetPendingMoveData() const	{ return PendingMoveData; }
-	FORCEINLINE FCharacterNetworkMoveData* GetOldMoveData() const		{ return OldMoveData; }
+	inline FCharacterNetworkMoveData* GetNewMoveData() const		{ return NewMoveData; }
+	inline FCharacterNetworkMoveData* GetPendingMoveData() const	{ return PendingMoveData; }
+	inline FCharacterNetworkMoveData* GetOldMoveData() const		{ return OldMoveData; }
 
 	//------------------------------------------------------------------------
 	// Optional pending data used in "dual moves".

@@ -125,7 +125,7 @@ class UCheatManager : public UObject
 	static ENGINE_API bool bDebugCapsuleSweepPawn;
 
 	/** Return true if debug sweeps are enabled for pawns. */ 
-	static FORCEINLINE bool IsDebugCapsuleSweepPawnEnabled() { return bDebugCapsuleSweepPawn; }
+	static inline bool IsDebugCapsuleSweepPawnEnabled() { return bDebugCapsuleSweepPawn; }
 
 	/** How far debug trace should go out from player viewpoint */
 	float DebugTraceDistance;

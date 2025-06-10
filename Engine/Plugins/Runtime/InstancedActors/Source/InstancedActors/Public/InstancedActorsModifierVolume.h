@@ -21,7 +21,7 @@ public:
 
 	INSTANCEDACTORS_API AInstancedActorsModifierVolume(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	FORCEINLINE UInstancedActorsModifierVolumeComponent* GetModifierVolumeComponent() const
+	inline UInstancedActorsModifierVolumeComponent* GetModifierVolumeComponent() const
 	{
 		return ModifierVolumeComponent;
 	}

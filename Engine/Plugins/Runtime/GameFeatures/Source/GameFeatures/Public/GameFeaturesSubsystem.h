@@ -69,7 +69,7 @@ public:
 	UE_API bool ShouldApplyUsingOtherContext(const FGameFeatureStateChangeContext& OtherContext) const;
 
 	/** Check if this has the exact same state change application rules */
-	FORCEINLINE bool operator==(const FGameFeatureStateChangeContext& OtherContext) const
+	inline bool operator==(const FGameFeatureStateChangeContext& OtherContext) const
 	{
 		if (OtherContext.WorldContextHandle == WorldContextHandle)
 		{
@@ -80,7 +80,7 @@ public:
 	}
 
 	/** Allow this to be used as a map key */
-	FORCEINLINE friend uint32 GetTypeHash(const FGameFeatureStateChangeContext& OtherContext)
+	inline friend uint32 GetTypeHash(const FGameFeatureStateChangeContext& OtherContext)
 	{
 		return GetTypeHash(OtherContext.WorldContextHandle);
 	}
@@ -335,7 +335,7 @@ struct FGameFeaturePluginIdentifier
 	/** Get the Full PluginURL used to originally construct this identifier */
 	const FString& GetFullPluginURL() const { return PluginURL; }
 
-	friend FORCEINLINE uint32 GetTypeHash(const FGameFeaturePluginIdentifier& PluginIdentifier)
+	friend inline uint32 GetTypeHash(const FGameFeaturePluginIdentifier& PluginIdentifier)
 	{
 		return GetTypeHash(PluginIdentifier.IdentifyingURLSubset);
 	}

@@ -85,7 +85,7 @@ struct FMovieSceneGameplayCueChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to manipulate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<FMovieSceneGameplayCueKey> GetData()
+	inline TMovieSceneChannelData<FMovieSceneGameplayCueKey> GetData()
 	{
 		return TMovieSceneChannelData<FMovieSceneGameplayCueKey>(&KeyTimes, &KeyValues, this, &KeyHandles);
 	}
@@ -95,7 +95,7 @@ struct FMovieSceneGameplayCueChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to interrogate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<const FMovieSceneGameplayCueKey> GetData() const
+	inline TMovieSceneChannelData<const FMovieSceneGameplayCueKey> GetData() const
 	{
 		return TMovieSceneChannelData<const FMovieSceneGameplayCueKey>(&KeyTimes, &KeyValues);
 	}

@@ -7,7 +7,7 @@
 class IModularGameplayModule : public IModuleInterface
 {
 public:
-	static FORCEINLINE IModularGameplayModule& Get()
+	static inline IModularGameplayModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked<IModularGameplayModule>("ModularGameplay");
 	}

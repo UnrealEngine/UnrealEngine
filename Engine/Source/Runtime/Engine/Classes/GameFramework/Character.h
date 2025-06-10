@@ -138,7 +138,7 @@ namespace MovementBaseUtility
 	ENGINE_API bool IsSimulatedBase(const UPrimitiveComponent* MovementBase);
 
 	/** Determine if we should use relative positioning when based on a component (because it may move). */
-	FORCEINLINE bool UseRelativeLocation(const UPrimitiveComponent* MovementBase)
+	inline bool UseRelativeLocation(const UPrimitiveComponent* MovementBase)
 	{
 		return IsDynamicBase(MovementBase);
 	}
@@ -210,19 +210,19 @@ struct FBasedMovementInfo
 	FRotator Rotation = FRotator(0.f);
 
 	/** Is location relative? */
-	FORCEINLINE bool HasRelativeLocation() const
+	inline bool HasRelativeLocation() const
 	{
 		return MovementBaseUtility::UseRelativeLocation(MovementBase);
 	}
 
 	/** Is rotation relative or absolute? It can only be relative if location is also relative. */
-	FORCEINLINE bool HasRelativeRotation() const
+	inline bool HasRelativeRotation() const
 	{
 		return bRelativeRotation && HasRelativeLocation();
 	}
 
 	/** Return true if the client should have MovementBase, but it hasn't replicated (possibly component has not streamed in). */
-	FORCEINLINE bool IsBaseUnresolved() const
+	inline bool IsBaseUnresolved() const
 	{
 		return (MovementBase == nullptr) && bServerHasBaseComponent;
 	}
@@ -387,24 +387,24 @@ public:
 
 public:
 	/** Returns Mesh subobject **/
-	FORCEINLINE class USkeletalMeshComponent* GetMesh() const { return Mesh; }
+	inline class USkeletalMeshComponent* GetMesh() const { return Mesh; }
 
 	/** Name of the MeshComponent. Use this name if you want to prevent creation of the component (with ObjectInitializer.DoNotCreateDefaultSubobject). */
 	static ENGINE_API FName MeshComponentName;
 
 	/** Returns CharacterMovement subobject **/
 	template <class T>
-	FORCEINLINE_DEBUGGABLE T* GetCharacterMovement() const
+	inline T* GetCharacterMovement() const
 	{
 		return CastChecked<T>(CharacterMovement, ECastCheckedType::NullAllowed);
 	}
-	FORCEINLINE UCharacterMovementComponent* GetCharacterMovement() const { return CharacterMovement; }
+	inline UCharacterMovementComponent* GetCharacterMovement() const { return CharacterMovement; }
 
 	/** Name of the CharacterMovement component. Use this name if you want to use a different class (with ObjectInitializer.SetDefaultSubobjectClass). */
 	static ENGINE_API FName CharacterMovementComponentName;
 
 	/** Returns CapsuleComponent subobject **/
-	FORCEINLINE class UCapsuleComponent* GetCapsuleComponent() const { return CapsuleComponent; }
+	inline class UCapsuleComponent* GetCapsuleComponent() const { return CapsuleComponent; }
 
 	/** Name of the CapsuleComponent. */
 	static ENGINE_API FName CapsuleComponentName;
@@ -493,22 +493,22 @@ public:
 	ENGINE_API void OnRep_ReplayLastTransformUpdateTimeStamp();
 
 	/** This is the value of the CharacterMovement timestamp, and is replicated down to SimulatedProxies to assist with visual smoothing of the character. May not be updated every frame to reduce bandwidth. This is the Accessor for ReplicatedServerLastTransformUpdateTimeStamp. */
-	FORCEINLINE float GetReplicatedServerLastTransformUpdateTimeStamp() const { return ReplicatedServerLastTransformUpdateTimeStamp; }
+	inline float GetReplicatedServerLastTransformUpdateTimeStamp() const { return ReplicatedServerLastTransformUpdateTimeStamp; }
 
 	/** This is updated every frame to the latest timestamp, but only replicated to Replays, this is because we want to save positions to the replay replication connection each frame to ensure smooth movement. This is the Accessor for ReplayLastTransformUpdateTimeStamp. */
-	FORCEINLINE float GetReplayLastTransformUpdateTimeStamp() const { return ReplayLastTransformUpdateTimeStamp; }
+	inline float GetReplayLastTransformUpdateTimeStamp() const { return ReplayLastTransformUpdateTimeStamp; }
 
 	/** Accessor for BasedMovement */
-	FORCEINLINE const FBasedMovementInfo& GetBasedMovement() const { return BasedMovement; }
+	inline const FBasedMovementInfo& GetBasedMovement() const { return BasedMovement; }
 	
 	/** Accessor for ReplicatedBasedMovement */
-	FORCEINLINE const FBasedMovementInfo& GetReplicatedBasedMovement() const { return ReplicatedBasedMovement; }
+	inline const FBasedMovementInfo& GetReplicatedBasedMovement() const { return ReplicatedBasedMovement; }
 
 	/** Save a new relative location in BasedMovement and a new rotation with is either relative or absolute. */
 	ENGINE_API void SaveRelativeBasedMovement(const FVector& NewRelativeLocation, const FRotator& NewRotation, bool bRelativeRotation);
 
 	/** CharacterMovement MovementMode (and custom mode) replicated for simulated proxies. Use CharacterMovementComponent::UnpackNetworkMovementMode() to translate it. Returns ReplicatedMovementMode */
-	FORCEINLINE uint8 GetReplicatedMovementMode() const { return ReplicatedMovementMode; }
+	inline uint8 GetReplicatedMovementMode() const { return ReplicatedMovementMode; }
 
 	/** Get the saved translation offset of mesh. This is how much extra offset is applied from the center of the capsule. */
 	UFUNCTION(BlueprintCallable, Category=Character)
@@ -730,7 +730,7 @@ public:
 	ENGINE_API bool CanJump() const;
 
 	/** Indicates that this Character is currently under the force of a jump (if JumpMaxHoldTime is non-zero). IsJumpProvidingForce() handles this as well. This function returns bProxyIsJumpForceApplied */
-	FORCEINLINE bool GetProxyIsJumpForceApplied() const { return bProxyIsJumpForceApplied; }
+	inline bool GetProxyIsJumpForceApplied() const { return bProxyIsJumpForceApplied; }
 	/** Set to indicate that this Character is currently under the force of a jump (if JumpMaxHoldTime is non-zero). IsJumpProvidingForce() handles this as well. This function sets bProxyIsJumpForceApplied*/
 	ENGINE_API void SetProxyIsJumpForceApplied(const bool bInProxyIsJumpForceApplied);
 
@@ -1037,7 +1037,7 @@ public:
 	struct FRepRootMotionMontage RepRootMotion;
 
 	/** Replicated Root Motion montage. Returns RepRootMotion */
-	FORCEINLINE const FRepRootMotionMontage& GetRepRootMotion() const { return RepRootMotion; }
+	inline const FRepRootMotionMontage& GetRepRootMotion() const { return RepRootMotion; }
 
 	/** Replicated Root Motion montage. Returns non-const RepRootMotion*/
 	ENGINE_API FRepRootMotionMontage& GetRepRootMotion_Mutable();

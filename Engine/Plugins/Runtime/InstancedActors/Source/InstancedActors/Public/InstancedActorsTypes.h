@@ -208,7 +208,7 @@ struct FInstancedActorsVisualizationInfo
 	 * Once streaming completes, Desc, ISMComponents and MassStaticMeshDescIndex will be valid and this returns false.
 	 * Note: Until streaming completes, Desc, ISMComponents & MassStaticMeshDescIndex will all be defayult values / unset.
 	 */
-	FORCEINLINE bool IsAsyncLoading() const { return AssetLoadHandle.IsValid(); }
+	inline bool IsAsyncLoading() const { return AssetLoadHandle.IsValid(); }
 
 	/**
 	 * Cached specification for this visualization, defining ISMCs to create.
@@ -272,12 +272,12 @@ public:
 	FInstancedActorsManagerHandle() = default;
 	FInstancedActorsManagerHandle(const int32 InManagerID) : ManagerID(InManagerID) {}
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return ManagerID != INDEX_NONE;
 	}
 
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		ManagerID = INDEX_NONE;
 	}

@@ -50,7 +50,7 @@ struct FInstancedActorsInstanceIndex
 
 	int32 GetIndex() const { return Index; }
 
-	static constexpr FORCEINLINE int32 BuildCompositeIndex(const uint16 InstanceDataID, const int32 InstanceIndex)
+	static constexpr inline int32 BuildCompositeIndex(const uint16 InstanceDataID, const int32 InstanceIndex)
 	{
 		const uint32 HighBits = InstanceDataID;
 		const uint32 LowBits = InstanceIndex;
@@ -58,12 +58,12 @@ struct FInstancedActorsInstanceIndex
 		return static_cast<int32>((HighBits << InstanceIndexBits) | LowBits);
 	}
 
-	static constexpr FORCEINLINE int32 ExtractInstanceDataID(const int32 CompositeIndex)
+	static constexpr inline int32 ExtractInstanceDataID(const int32 CompositeIndex)
 	{
 		return CompositeIndex >> InstanceIndexBits;
 	}
 
-	static constexpr FORCEINLINE int32 ExtractInternalInstanceIndex(const int32 CompositeIndex)
+	static constexpr inline int32 ExtractInternalInstanceIndex(const int32 CompositeIndex)
 	{
 		return (CompositeIndex & InstanceIndexMask);
 	}

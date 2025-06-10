@@ -146,19 +146,19 @@ public:
 	UE_API bool UseAccelerationForPathFollowing() const;
 
 	/** Returns true if agent can crouch */
-	FORCEINLINE virtual bool CanEverCrouch() const { return GetNavAgentPropertiesRef().bCanCrouch; }
+	inline virtual bool CanEverCrouch() const { return GetNavAgentPropertiesRef().bCanCrouch; }
 
 	/** Returns true if agent can jump */
-	FORCEINLINE virtual bool CanEverJump() const { return GetNavAgentPropertiesRef().bCanJump; }
+	inline virtual bool CanEverJump() const { return GetNavAgentPropertiesRef().bCanJump; }
 
 	/** Returns true if agent can move along the ground (walk, drive, etc) */
-	FORCEINLINE virtual bool CanEverMoveOnGround() const { return GetNavAgentPropertiesRef().bCanWalk; }
+	inline virtual bool CanEverMoveOnGround() const { return GetNavAgentPropertiesRef().bCanWalk; }
 
 	/** Returns true if agent can swim */
-	FORCEINLINE virtual bool CanEverSwim() const { return GetNavAgentPropertiesRef().bCanSwim; }
+	inline virtual bool CanEverSwim() const { return GetNavAgentPropertiesRef().bCanSwim; }
 
 	/** Returns true if agent can fly */
-	FORCEINLINE virtual bool CanEverFly() const { return GetNavAgentPropertiesRef().bCanFly; }
+	inline virtual bool CanEverFly() const { return GetNavAgentPropertiesRef().bCanFly; }
 	// End: Functions to be implemented here for shared functionality
 };
 

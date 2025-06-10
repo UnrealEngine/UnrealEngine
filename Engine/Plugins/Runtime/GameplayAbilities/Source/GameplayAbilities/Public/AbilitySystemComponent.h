@@ -573,46 +573,46 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	//  Gameplay tag operations
 	//  Implements IGameplayTagAssetInterface using the TagCountContainer
 	// ----------------------------------------------------------------------------------------------------------------
-	FORCEINLINE bool HasMatchingGameplayTag(FGameplayTag TagToCheck) const override
+	inline bool HasMatchingGameplayTag(FGameplayTag TagToCheck) const override
 	{
 		return GameplayTagCountContainer.HasMatchingGameplayTag(TagToCheck);
 	}
 
-	FORCEINLINE bool HasAllMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const override
+	inline bool HasAllMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const override
 	{
 		return GameplayTagCountContainer.HasAllMatchingGameplayTags(TagContainer);
 	}
 
-	FORCEINLINE bool HasAnyMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const override
+	inline bool HasAnyMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const override
 	{
 		return GameplayTagCountContainer.HasAnyMatchingGameplayTags(TagContainer);
 	}
 
-	FORCEINLINE void GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) const override
+	inline void GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) const override
 	{
 		TagContainer.Reset();
 		TagContainer.AppendTags(GetOwnedGameplayTags());
 	}
 
-	[[nodiscard]] FORCEINLINE const FGameplayTagContainer& GetOwnedGameplayTags() const
+	[[nodiscard]] inline const FGameplayTagContainer& GetOwnedGameplayTags() const
 	{
 		return GameplayTagCountContainer.GetExplicitGameplayTags();
 	}
 
 	/** Checks whether the query matches the owned GameplayTags */
-	FORCEINLINE bool MatchesGameplayTagQuery(const FGameplayTagQuery& TagQuery) const
+	inline bool MatchesGameplayTagQuery(const FGameplayTagQuery& TagQuery) const
 	{
 		return TagQuery.Matches(GameplayTagCountContainer.GetExplicitGameplayTags());
 	}
 
 	/** Returns the number of instances of a given tag */
-	FORCEINLINE int32 GetTagCount(FGameplayTag TagToCheck) const
+	inline int32 GetTagCount(FGameplayTag TagToCheck) const
 	{
 		return GameplayTagCountContainer.GetTagCount(TagToCheck);
 	}
 
 	/** Forcibly sets the number of instances of a given tag */
-	FORCEINLINE void SetTagMapCount(const FGameplayTag& Tag, int32 NewCount)
+	inline void SetTagMapCount(const FGameplayTag& Tag, int32 NewCount)
 	{
 		if (GameplayTagCountContainer.SetTagCount(Tag, NewCount))
 		{
@@ -621,7 +621,7 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	}
 
 	/** Update the number of instances of a given tag and calls callback */
-	FORCEINLINE void UpdateTagMap(const FGameplayTag& BaseTag, int32 CountDelta)
+	inline void UpdateTagMap(const FGameplayTag& BaseTag, int32 CountDelta)
 	{
 		if (GameplayTagCountContainer.UpdateTagCount(BaseTag, CountDelta))
 		{
@@ -630,7 +630,7 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	}
 
 	/** Update the number of instances of a given tag and calls callback */
-	FORCEINLINE void UpdateTagMap(const FGameplayTagContainer& Container, int32 CountDelta)
+	inline void UpdateTagMap(const FGameplayTagContainer& Container, int32 CountDelta)
 	{
 		if (!Container.IsEmpty())
 		{
@@ -639,12 +639,12 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	}
 
 	/** Fills TagContainer with BlockedAbilityTags */
-	FORCEINLINE void GetBlockedAbilityTags(FGameplayTagContainer& TagContainer) const
+	inline void GetBlockedAbilityTags(FGameplayTagContainer& TagContainer) const
 	{
 		TagContainer.AppendTags(GetBlockedAbilityTags());
 	}
 
-	[[nodiscard]] FORCEINLINE const FGameplayTagContainer& GetBlockedAbilityTags() const
+	[[nodiscard]] inline const FGameplayTagContainer& GetBlockedAbilityTags() const
 	{
 		return BlockedAbilityTags.GetExplicitGameplayTags();
 	}
@@ -654,27 +654,27 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	 *	Tags added this way are not replicated! Use the 'Replicated' versions of these functions if replication is needed.
 	 *	It is up to the calling GameCode to make sure these tags are added on clients/server where necessary
 	 */
-	FORCEINLINE void AddLooseGameplayTag(const FGameplayTag& GameplayTag, int32 Count=1)
+	inline void AddLooseGameplayTag(const FGameplayTag& GameplayTag, int32 Count=1)
 	{
 		UpdateTagMap(GameplayTag, Count);
 	}
 
-	FORCEINLINE void AddLooseGameplayTags(const FGameplayTagContainer& GameplayTags, int32 Count = 1)
+	inline void AddLooseGameplayTags(const FGameplayTagContainer& GameplayTags, int32 Count = 1)
 	{
 		UpdateTagMap(GameplayTags, Count);
 	}
 
-	FORCEINLINE void RemoveLooseGameplayTag(const FGameplayTag& GameplayTag, int32 Count = 1)
+	inline void RemoveLooseGameplayTag(const FGameplayTag& GameplayTag, int32 Count = 1)
 	{
 		UpdateTagMap(GameplayTag, -Count);
 	}
 
-	FORCEINLINE void RemoveLooseGameplayTags(const FGameplayTagContainer& GameplayTags, int32 Count = 1)
+	inline void RemoveLooseGameplayTags(const FGameplayTagContainer& GameplayTags, int32 Count = 1)
 	{
 		UpdateTagMap(GameplayTags, -Count);
 	}
 
-	FORCEINLINE void SetLooseGameplayTagCount(const FGameplayTag& GameplayTag, int32 NewCount)
+	inline void SetLooseGameplayTagCount(const FGameplayTag& GameplayTag, int32 NewCount)
 	{
 		SetTagMapCount(GameplayTag, NewCount);
 	}
@@ -694,27 +694,27 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	 *  these functions will be replicated. Note that replicated loose tags will override any locally-set tag counts
 	 *  on simulated proxies.
 	 */
-	FORCEINLINE void AddReplicatedLooseGameplayTag(const FGameplayTag& GameplayTag)
+	inline void AddReplicatedLooseGameplayTag(const FGameplayTag& GameplayTag)
 	{
 		GetReplicatedLooseTags_Mutable().AddTag(GameplayTag);
 	}
 
-	FORCEINLINE void AddReplicatedLooseGameplayTags(const FGameplayTagContainer& GameplayTags)
+	inline void AddReplicatedLooseGameplayTags(const FGameplayTagContainer& GameplayTags)
 	{
 		GetReplicatedLooseTags_Mutable().AddTags(GameplayTags);
 	}
 
-	FORCEINLINE void RemoveReplicatedLooseGameplayTag(const FGameplayTag& GameplayTag)
+	inline void RemoveReplicatedLooseGameplayTag(const FGameplayTag& GameplayTag)
 	{
 		GetReplicatedLooseTags_Mutable().RemoveTag(GameplayTag);
 	}
 
-	FORCEINLINE void RemoveReplicatedLooseGameplayTags(const FGameplayTagContainer& GameplayTags)
+	inline void RemoveReplicatedLooseGameplayTags(const FGameplayTagContainer& GameplayTags)
 	{
 		GetReplicatedLooseTags_Mutable().RemoveTags(GameplayTags);
 	}
 
-	FORCEINLINE void SetReplicatedLooseGameplayTagCount(const FGameplayTag& GameplayTag, int32 NewCount)
+	inline void SetReplicatedLooseGameplayTagCount(const FGameplayTag& GameplayTag, int32 NewCount)
 	{
 		GetReplicatedLooseTags_Mutable().SetTagCount(GameplayTag, NewCount);
 	}
@@ -723,22 +723,22 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	 * Minimally replicated tags are replicated tags that come from GEs when in bMinimalReplication mode. 
 	 * (The GEs do not replicate, but the tags they grant do replicate via these functions)
 	 */
-	FORCEINLINE void AddMinimalReplicationGameplayTag(const FGameplayTag& GameplayTag)
+	inline void AddMinimalReplicationGameplayTag(const FGameplayTag& GameplayTag)
 	{
 		GetMinimalReplicationTags_Mutable().AddTag(GameplayTag);
 	}
 
-	FORCEINLINE void AddMinimalReplicationGameplayTags(const FGameplayTagContainer& GameplayTags)
+	inline void AddMinimalReplicationGameplayTags(const FGameplayTagContainer& GameplayTags)
 	{
 		GetMinimalReplicationTags_Mutable().AddTags(GameplayTags);
 	}
 
-	FORCEINLINE void RemoveMinimalReplicationGameplayTag(const FGameplayTag& GameplayTag)
+	inline void RemoveMinimalReplicationGameplayTag(const FGameplayTag& GameplayTag)
 	{
 		GetMinimalReplicationTags_Mutable().RemoveTag(GameplayTag);
 	}
 
-	FORCEINLINE void RemoveMinimalReplicationGameplayTags(const FGameplayTagContainer& GameplayTags)
+	inline void RemoveMinimalReplicationGameplayTags(const FGameplayTagContainer& GameplayTags)
 	{
 		GetMinimalReplicationTags_Mutable().RemoveTags(GameplayTags);
 	}

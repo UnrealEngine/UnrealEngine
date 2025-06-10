@@ -1054,7 +1054,7 @@ struct FGameplayTagCountContainer
 	 * 
 	 * @return True if the count container has a gameplay tag that matches, false if not
 	 */
-	FORCEINLINE bool HasMatchingGameplayTag(FGameplayTag TagToCheck) const
+	inline bool HasMatchingGameplayTag(FGameplayTag TagToCheck) const
 	{
 		return GameplayTagCountMap.FindRef(TagToCheck) > 0;
 	}
@@ -1066,7 +1066,7 @@ struct FGameplayTagCountContainer
 	 * 
 	 * @return True if the count container matches all of the gameplay tags
 	 */
-	FORCEINLINE bool HasAllMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const
+	inline bool HasAllMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const
 	{
 		// if the TagContainer count is 0 return bCountEmptyAsMatch;
 		if (TagContainer.Num() == 0)
@@ -1093,7 +1093,7 @@ struct FGameplayTagCountContainer
 	 * 
 	 * @return True if the count container matches any of the gameplay tags
 	 */
-	FORCEINLINE bool HasAnyMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const
+	inline bool HasAnyMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const
 	{
 		if (TagContainer.Num() == 0)
 		{
@@ -1118,7 +1118,7 @@ struct FGameplayTagCountContainer
 	 * @param Container		Container of tags to update
 	 * @param CountDelta	Delta of the tag count to apply
 	 */
-	FORCEINLINE void UpdateTagCount(const FGameplayTagContainer& Container, int32 CountDelta)
+	inline void UpdateTagCount(const FGameplayTagContainer& Container, int32 CountDelta)
 	{
 		if (CountDelta != 0)
 		{
@@ -1149,7 +1149,7 @@ struct FGameplayTagCountContainer
 	 * 
 	 * @return True if tag was *either* added or removed. (E.g., we had the tag and now dont. or didnt have the tag and now we do. We didn't just change the count (1 count -> 2 count would return false).
 	 */
-	FORCEINLINE bool UpdateTagCount(const FGameplayTag& Tag, int32 CountDelta)
+	inline bool UpdateTagCount(const FGameplayTag& Tag, int32 CountDelta)
 	{
 		if (Tag.IsValid() && CountDelta != 0)
 		{
@@ -1169,7 +1169,7 @@ struct FGameplayTagCountContainer
 	 * 
 	 * @return True if tag was *either* added or removed. (E.g., we had the tag and now dont. or didnt have the tag and now we do. We didn't just change the count (1 count -> 2 count would return false).
 	 */
-	FORCEINLINE bool UpdateTagCount_DeferredParentRemoval(const FGameplayTag& Tag, int32 CountDelta, TArray<FDeferredTagChangeDelegate>& DeferredTagChangeDelegates)
+	inline bool UpdateTagCount_DeferredParentRemoval(const FGameplayTag& Tag, int32 CountDelta, TArray<FDeferredTagChangeDelegate>& DeferredTagChangeDelegates)
 	{
 		if (CountDelta != 0)
 		{
@@ -1187,7 +1187,7 @@ struct FGameplayTagCountContainer
 	 * 
 	 * @return True if tag was *either* added or removed. (E.g., we had the tag and now dont. or didnt have the tag and now we do. We didn't just change the count (1 count -> 2 count would return false).
 	 */
-	FORCEINLINE bool SetTagCount(const FGameplayTag& Tag, int32 NewCount)
+	inline bool SetTagCount(const FGameplayTag& Tag, int32 NewCount)
 	{
 		if (!Tag.IsValid())
 		{
@@ -1217,7 +1217,7 @@ struct FGameplayTagCountContainer
 	*
 	* @return the count of the passed in tag
 	*/
-	FORCEINLINE int32 GetTagCount(const FGameplayTag& Tag) const
+	inline int32 GetTagCount(const FGameplayTag& Tag) const
 	{
 		if (const int32* Ptr = GameplayTagCountMap.Find(Tag))
 		{
@@ -1235,7 +1235,7 @@ struct FGameplayTagCountContainer
 	*
 	* @return the count of the passed in tag
 	*/
-	FORCEINLINE int32 GetExplicitTagCount(const FGameplayTag& Tag) const
+	inline int32 GetExplicitTagCount(const FGameplayTag& Tag) const
 	{
 		if (const int32* Ptr = ExplicitTagCountMap.Find(Tag))
 		{

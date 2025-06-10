@@ -1745,7 +1745,7 @@ struct FActiveGameplayEffectsContainer : public FFastArraySerializer
 	 *	NOTE this does include GameplayEffects that pending removal.
 	 *	Any pending remove gameplay effects are deleted at the end of their scope lock
 	 */
-	FORCEINLINE int32 GetNumGameplayEffects() const
+	inline int32 GetNumGameplayEffects() const
 	{
 		int32 NumPending = 0;
 		FActiveGameplayEffect* PendingGameplayEffect = PendingGameplayEffectHead;
@@ -1838,8 +1838,8 @@ struct FActiveGameplayEffectsContainer : public FFastArraySerializer
 	UE_API void IncrementLock();
 	UE_API void DecrementLock();
 	
-	FORCEINLINE ConstIterator CreateConstIterator() const { return ConstIterator(*this);	}
-	FORCEINLINE Iterator CreateIterator() { return Iterator(*this);	}
+	inline ConstIterator CreateConstIterator() const { return ConstIterator(*this);	}
+	inline Iterator CreateIterator() { return Iterator(*this);	}
 
 	/** Recomputes the start time for all active abilities */
 	UE_API void RecomputeStartWorldTimes(const float WorldTime, const float ServerWorldTime);
@@ -1856,12 +1856,12 @@ private:
 	 *	
 	 *	To iterate over all 'valid' gameplay effects, use the CreateConstIterator/CreateIterator or the stl style range iterator
 	 */
-	FORCEINLINE const FActiveGameplayEffect* GetActiveGameplayEffect(int32 idx) const
+	inline const FActiveGameplayEffect* GetActiveGameplayEffect(int32 idx) const
 	{
 		return const_cast<FActiveGameplayEffectsContainer*>(this)->GetActiveGameplayEffect(idx);
 	}
 
-	FORCEINLINE FActiveGameplayEffect* GetActiveGameplayEffect(int32 idx)
+	inline FActiveGameplayEffect* GetActiveGameplayEffect(int32 idx)
 	{
 		if (idx < GameplayEffects_Internal.Num())
 		{
@@ -1987,11 +1987,11 @@ private:
 	 * STL-like iterators to enable range-based for loop support.
 	 */
 
-	FORCEINLINE friend Iterator begin(FActiveGameplayEffectsContainer* Container) { return Container->CreateIterator(); }
-	FORCEINLINE friend Iterator end(FActiveGameplayEffectsContainer* Container) { return Iterator(*Container, -1); }
+	inline friend Iterator begin(FActiveGameplayEffectsContainer* Container) { return Container->CreateIterator(); }
+	inline friend Iterator end(FActiveGameplayEffectsContainer* Container) { return Iterator(*Container, -1); }
 
-	FORCEINLINE friend ConstIterator begin(const FActiveGameplayEffectsContainer* Container) { return Container->CreateConstIterator(); }
-	FORCEINLINE friend ConstIterator end(const FActiveGameplayEffectsContainer* Container) { return ConstIterator(*Container, -1); }
+	inline friend ConstIterator begin(const FActiveGameplayEffectsContainer* Container) { return Container->CreateConstIterator(); }
+	inline friend ConstIterator end(const FActiveGameplayEffectsContainer* Container) { return ConstIterator(*Container, -1); }
 };
 
 template<>

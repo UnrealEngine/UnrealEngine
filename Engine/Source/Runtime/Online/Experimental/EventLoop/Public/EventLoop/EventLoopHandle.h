@@ -49,7 +49,7 @@ struct TResourceHandle final
 		return ID != Other.ID;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const TResourceHandle& InHandle)
+	friend inline uint32 GetTypeHash(const TResourceHandle& InHandle)
 	{
 		return GetTypeHash(InHandle.ID);
 	}

@@ -144,7 +144,7 @@ public:
 
 	GAMEPLAYTASKS_API bool HasActiveTasks(UClass* TaskClass) const;
 
-	FORCEINLINE FGameplayResourceSet GetCurrentlyUsedResources() const { return CurrentlyClaimedResources; }
+	inline FGameplayResourceSet GetCurrentlyUsedResources() const { return CurrentlyClaimedResources; }
 
 	// BEGIN IGameplayTaskOwnerInterface
 	virtual UGameplayTasksComponent* GetGameplayTasksComponent(const UGameplayTask& Task) const { return const_cast<UGameplayTasksComponent*>(this); }
@@ -202,7 +202,7 @@ private:
 	GAMEPLAYTASKS_API void AddTaskToPriorityQueue(UGameplayTask& NewTask);
 	GAMEPLAYTASKS_API void RemoveTaskFromPriorityQueue(UGameplayTask& Task);
 
-	FORCEINLINE bool CanProcessEvents() const { return !bInEventProcessingInProgress && (EventLockCounter == 0); }
+	inline bool CanProcessEvents() const { return !bInEventProcessingInProgress && (EventLockCounter == 0); }
 
 	GAMEPLAYTASKS_API void SetSimulatedTasksNetDirty();
 

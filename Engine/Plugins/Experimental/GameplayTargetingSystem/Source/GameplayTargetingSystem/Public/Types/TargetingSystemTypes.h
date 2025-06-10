@@ -42,7 +42,7 @@ public:
 	uint32 Handle;
 
 	/** Checks handle validity */
-	FORCEINLINE bool IsValid() const { return (Handle != 0); }
+	inline bool IsValid() const { return (Handle != 0); }
 
 	/** Method to reset the handle */
 	TARGETINGSYSTEM_API void Reset();
@@ -55,8 +55,8 @@ public:
 	TARGETINGSYSTEM_API static FOnTargetingRequestHandleReleased& GetReleaseHandleDelegate();
 	
 	/** overloaded operators */
-	FORCEINLINE bool operator==(const FTargetingRequestHandle& InHandle) const { return Handle == InHandle.Handle; }
-	FORCEINLINE bool operator!=(const FTargetingRequestHandle& InHandle) const { return !this->operator==(InHandle); }
+	inline bool operator==(const FTargetingRequestHandle& InHandle) const { return Handle == InHandle.Handle; }
+	inline bool operator!=(const FTargetingRequestHandle& InHandle) const { return !this->operator==(InHandle); }
 	friend bool operator<(const FTargetingRequestHandle& Lhs, const FTargetingRequestHandle& Rhs)
 	{
 		return Lhs.Handle < Rhs.Handle;

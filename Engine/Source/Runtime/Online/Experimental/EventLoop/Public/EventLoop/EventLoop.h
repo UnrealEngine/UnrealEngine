@@ -20,42 +20,42 @@ namespace UE::EventLoop {
 
 struct FEventLoopTraitsBase
 {
-	static FORCEINLINE uint32 GetCurrentThreadId()
+	static inline uint32 GetCurrentThreadId()
 	{
 		return FPlatformTLS::GetCurrentThreadId();
 	}
 
-	static FORCEINLINE FTimespan GetCurrentTime()
+	static inline FTimespan GetCurrentTime()
 	{
 		return FTimespan(FPlatformTime::Seconds() * ETimespan::TicksPerSecond);
 	}
 
-	static FORCEINLINE bool IsEventLoopThread(uint32 EventLoopThreadId)
+	static inline bool IsEventLoopThread(uint32 EventLoopThreadId)
 	{
 		return EventLoopThreadId == GetCurrentThreadId();
 	}
 
-	static FORCEINLINE bool IsInitialized(uint32 EventLoopThreadId)
+	static inline bool IsInitialized(uint32 EventLoopThreadId)
 	{
 		return (EventLoopThreadId != 0);
 	}
 
-	static FORCEINLINE void CheckInitialized(uint32 EventLoopThreadId)
+	static inline void CheckInitialized(uint32 EventLoopThreadId)
 	{
 		check(IsInitialized(EventLoopThreadId));
 	}
 
-	static FORCEINLINE void CheckNotInitialized(uint32 EventLoopThreadId)
+	static inline void CheckNotInitialized(uint32 EventLoopThreadId)
 	{
 		check(!IsInitialized(EventLoopThreadId));
 	}
 
-	static FORCEINLINE void CheckIsEventLoopThread(uint32 EventLoopThreadId)
+	static inline void CheckIsEventLoopThread(uint32 EventLoopThreadId)
 	{
 		check(IsEventLoopThread(EventLoopThreadId));
 	}
 
-	static FORCEINLINE bool IsShutdownRequested(bool bShutdownRequested)
+	static inline bool IsShutdownRequested(bool bShutdownRequested)
 	{
 		return bShutdownRequested;
 	}

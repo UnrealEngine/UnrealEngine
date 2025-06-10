@@ -712,7 +712,7 @@ public:
 	FVector GetLastUpdateVelocity() const { return LastUpdateVelocity; }
 
 	/** Get the value of ServerLastTransformUpdateTimeStamp. */
-	FORCEINLINE float GetServerLastTransformUpdateTimeStamp() const { return ServerLastTransformUpdateTimeStamp;  }
+	inline float GetServerLastTransformUpdateTimeStamp() const { return ServerLastTransformUpdateTimeStamp;  }
 
 	/**
 	 * Compute remaining time step given remaining time and current iterations.
@@ -1900,7 +1900,7 @@ public:
 	ENGINE_API virtual bool IsWalkable(const FHitResult& Hit) const;
 
 	/** Get the max angle in degrees of a walkable surface for the character. */
-	FORCEINLINE float GetWalkableFloorAngle() const { return WalkableFloorAngle; }
+	inline float GetWalkableFloorAngle() const { return WalkableFloorAngle; }
 
 	/** Get the max angle in degrees of a walkable surface for the character. */
 	UFUNCTION(BlueprintCallable, Category="Pawn|Components|CharacterMovement", meta=(DisplayName = "GetWalkableFloorAngle", ScriptName = "GetWalkableFloorAngle"))
@@ -1911,7 +1911,7 @@ public:
 	ENGINE_API void SetWalkableFloorAngle(float InWalkableFloorAngle);
 
 	/** Get the Z component of the normal of the steepest walkable surface for the character. Any lower than this and it is not walkable. */
-	FORCEINLINE float GetWalkableFloorZ() const { return WalkableFloorZ; }
+	inline float GetWalkableFloorZ() const { return WalkableFloorZ; }
 
 	/** Get the Z component of the normal of the steepest walkable surface for the character. Any lower than this and it is not walkable. */
 	UFUNCTION(BlueprintCallable, Category="Pawn|Components|CharacterMovement", meta=(DisplayName = "GetWalkableFloorZ", ScriptName = "GetWalkableFloorZ"))
@@ -2867,17 +2867,17 @@ public:
 };
 
 
-FORCEINLINE ACharacter* UCharacterMovementComponent::GetCharacterOwner() const
+inline ACharacter* UCharacterMovementComponent::GetCharacterOwner() const
 {
 	return CharacterOwner;
 }
 
-FORCEINLINE_DEBUGGABLE bool UCharacterMovementComponent::IsWalking() const
+inline bool UCharacterMovementComponent::IsWalking() const
 {
 	return IsMovingOnGround();
 }
 
-FORCEINLINE uint32 UCharacterMovementComponent::PackYawAndPitchTo32(const float Yaw, const float Pitch)
+inline uint32 UCharacterMovementComponent::PackYawAndPitchTo32(const float Yaw, const float Pitch)
 {
 	const uint32 YawShort = FRotator::CompressAxisToShort(Yaw);
 	const uint32 PitchShort = FRotator::CompressAxisToShort(Pitch);

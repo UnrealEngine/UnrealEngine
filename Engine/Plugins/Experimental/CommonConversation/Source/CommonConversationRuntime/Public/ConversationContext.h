@@ -124,7 +124,7 @@ public:
 	 *
 	 * @param EForceInit Force init enum
 	 */
-	explicit FORCEINLINE FConversationTaskResult(EForceInit)
+	explicit inline FConversationTaskResult(EForceInit)
 		: Type(EConversationTaskResultType::Invalid)
 	{
 	}

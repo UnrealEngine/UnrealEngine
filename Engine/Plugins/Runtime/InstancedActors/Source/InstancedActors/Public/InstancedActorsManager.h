@@ -425,43 +425,43 @@ private:
 //-----------------------------------------------------------------------------
 // inlines
 //-----------------------------------------------------------------------------
-FORCEINLINE FInstancedActorsManagerHandle AInstancedActorsManager::GetManagerHandle() const
+inline FInstancedActorsManagerHandle AInstancedActorsManager::GetManagerHandle() const
 { 
 	return ManagerHandle; 
 }
 
-FORCEINLINE FBox AInstancedActorsManager::GetInstanceBounds() const
+inline FBox AInstancedActorsManager::GetInstanceBounds() const
 { 
 	return InstanceBounds; 
 }
 
-FORCEINLINE bool AInstancedActorsManager::HasSpawnedEntities() const
+inline bool AInstancedActorsManager::HasSpawnedEntities() const
 { 
 	return bHasSpawnedEntities; 
 }
 
-FORCEINLINE TConstArrayView<TObjectPtr<UInstancedActorsData>> AInstancedActorsManager::GetAllInstanceData() const
+inline TConstArrayView<TObjectPtr<UInstancedActorsData>> AInstancedActorsManager::GetAllInstanceData() const
 { 
 	return PerActorClassInstanceData; 
 }
 
-FORCEINLINE TSharedPtr<FMassEntityManager> AInstancedActorsManager::GetMassEntityManager() const 
+inline TSharedPtr<FMassEntityManager> AInstancedActorsManager::GetMassEntityManager() const 
 { 
 	return MassEntityManager; 
 }
 
-FORCEINLINE FMassEntityManager& AInstancedActorsManager::GetMassEntityManagerChecked() const
+inline FMassEntityManager& AInstancedActorsManager::GetMassEntityManagerChecked() const
 {
 	check(MassEntityManager.IsValid());
 	return *MassEntityManager;
 }
 
-FORCEINLINE UInstancedActorsSubsystem* AInstancedActorsManager::GetInstancedActorSubsystem() const 
+inline UInstancedActorsSubsystem* AInstancedActorsManager::GetInstancedActorSubsystem() const 
 { 
 	return InstancedActorSubsystem; 
 }
 
-FORCEINLINE UInstancedActorsSubsystem& AInstancedActorsManager::GetInstancedActorSubsystemChecked() const
+inline UInstancedActorsSubsystem& AInstancedActorsManager::GetInstancedActorSubsystemChecked() const
 {
 	check(InstancedActorSubsystem);
 	return *InstancedActorSubsystem;

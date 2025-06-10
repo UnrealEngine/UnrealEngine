@@ -174,7 +174,7 @@ public:
 	}
 
 	// Type sensitive debug stringify
-	FORCEINLINE FString ToString() const
+	inline FString ToString() const
 	{
 		switch (GetValueType())
 		{

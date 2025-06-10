@@ -111,12 +111,12 @@ struct FGameplayCueTranslatorNodeIndex
 
 	bool IsValid() const { return Index != INDEX_NONE; }
 
-	FORCEINLINE operator int32() const
+	inline operator int32() const
 	{
 		return Index;
 	}
 
-	FORCEINLINE bool operator==(const FGameplayCueTranslatorNodeIndex& Other) const
+	inline bool operator==(const FGameplayCueTranslatorNodeIndex& Other) const
 	{
 		return Other.Index == Index;
 	}

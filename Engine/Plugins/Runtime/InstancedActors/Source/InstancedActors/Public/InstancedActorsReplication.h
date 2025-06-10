@@ -28,7 +28,7 @@ struct FInstancedActorsDelta : public FFastArraySerializerItem
 	 * Returns true if this delta actually contains any non-default 
 	 * deltas / overrides to apply.
      */
-	FORCEINLINE bool HasAnyDeltas() const
+	inline bool HasAnyDeltas() const
 	{
 		return IsDestroyed() 
 			|| HasCurrentLifecyclePhase()

@@ -811,7 +811,7 @@ private:
 	ENGINE_API float DetermineAxisValue(const FInputAxisBinding& AxisBinding, const bool bGamePaused, TArray<FKey>& KeysToConsume, OUT bool& bHadAnyNonConsumedKeys) const;
 
 	/** Utility function to ensure the key mapping cache maps are built */
-	FORCEINLINE void ConditionalBuildKeyMappings() const
+	inline void ConditionalBuildKeyMappings() const
 	{
 		if (!bKeyMapsBuilt)
 		{

@@ -36,12 +36,12 @@ struct FSmartObjectOctreeSemantics
 
 	typedef TInlineAllocator<MaxElementsPerLeaf> ElementAllocator;
 
-	FORCEINLINE static const FBoxCenterAndExtent& GetBoundingBox(const FSmartObjectOctreeElement& Element)
+	inline static const FBoxCenterAndExtent& GetBoundingBox(const FSmartObjectOctreeElement& Element)
 	{
 		return Element.Bounds;
 	}
 
-	FORCEINLINE static bool AreElementsEqual(const FSmartObjectOctreeElement& A, const FSmartObjectOctreeElement& B)
+	inline static bool AreElementsEqual(const FSmartObjectOctreeElement& A, const FSmartObjectOctreeElement& B)
 	{
 		return A.SmartObjectHandle == B.SmartObjectHandle;
 	}

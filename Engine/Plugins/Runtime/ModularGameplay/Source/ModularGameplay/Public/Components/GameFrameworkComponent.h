@@ -64,40 +64,40 @@ public:
 		Advance();
 	}
 
-	FORCEINLINE void operator++()
+	inline void operator++()
 	{
 		Advance();
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return AllComponents.IsValidIndex(CompIndex);
 	}
 
-	FORCEINLINE bool operator!() const
+	inline bool operator!() const
 	{
 		return !(bool)*this;
 	}
 
-	FORCEINLINE T* operator*() const
+	inline T* operator*() const
 	{
 		return GetComponent();
 	}
 
-	FORCEINLINE T* operator->() const
+	inline T* operator->() const
 	{
 		return GetComponent();
 	}
 
 protected:
 	/** Gets the current component */
-	FORCEINLINE T* GetComponent() const
+	inline T* GetComponent() const
 	{
 		return AllComponents[CompIndex];
 	}
 
 	/** Moves the iterator to the next valid component */
-	FORCEINLINE bool Advance()
+	inline bool Advance()
 	{
 		while (++CompIndex < AllComponents.Num())
 		{
@@ -120,8 +120,8 @@ private:
 	/** Index of the current element in the componnet array */
 	int32 CompIndex;
 
-	FORCEINLINE bool operator==(const TComponentIterator& Other) const { return CompIndex == Other.CompIndex; }
-	FORCEINLINE bool operator!=(const TComponentIterator& Other) const { return CompIndex != Other.CompIndex; }
+	inline bool operator==(const TComponentIterator& Other) const { return CompIndex == Other.CompIndex; }
+	inline bool operator!=(const TComponentIterator& Other) const { return CompIndex != Other.CompIndex; }
 };
 
 /**
@@ -142,40 +142,40 @@ public:
 		Advance();
 	}
 
-	FORCEINLINE void operator++()
+	inline void operator++()
 	{
 		Advance();
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return AllComponents.IsValidIndex(CompIndex);
 	}
 
-	FORCEINLINE bool operator!() const
+	inline bool operator!() const
 	{
 		return !(bool)*this;
 	}
 
-	FORCEINLINE const T* operator*() const
+	inline const T* operator*() const
 	{
 		return GetComponent();
 	}
 
-	FORCEINLINE const T* operator->() const
+	inline const T* operator->() const
 	{
 		return GetComponent();
 	}
 
 protected:
 	/** Gets the current component */
-	FORCEINLINE const T* GetComponent() const
+	inline const T* GetComponent() const
 	{
 		return AllComponents[CompIndex];
 	}
 
 	/** Moves the iterator to the next valid component */
-	FORCEINLINE bool Advance()
+	inline bool Advance()
 	{
 		while (++CompIndex < AllComponents.Num())
 		{
@@ -198,8 +198,8 @@ private:
 	/** Index of the current element in the componnet array */
 	int32 CompIndex;
 
-	FORCEINLINE bool operator==(const TConstComponentIterator& Other) const { return CompIndex == Other.CompIndex; }
-	FORCEINLINE bool operator!=(const TConstComponentIterator& Other) const { return CompIndex != Other.CompIndex; }
+	inline bool operator==(const TConstComponentIterator& Other) const { return CompIndex == Other.CompIndex; }
+	inline bool operator!=(const TConstComponentIterator& Other) const { return CompIndex != Other.CompIndex; }
 };
 
 #undef UE_API

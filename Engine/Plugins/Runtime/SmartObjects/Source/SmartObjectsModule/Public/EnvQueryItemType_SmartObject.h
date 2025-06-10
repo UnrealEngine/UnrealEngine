@@ -21,7 +21,7 @@ struct FSmartObjectSlotEQSItem
 		: Location(InLocation), SmartObjectHandle(InSmartObjectHandle), SlotHandle(InSlotHandle)
 	{}
 
-	FORCEINLINE operator FVector() const { return Location; }
+	inline operator FVector() const { return Location; }
 
 	bool operator==(const FSmartObjectSlotEQSItem& Other) const
 	{

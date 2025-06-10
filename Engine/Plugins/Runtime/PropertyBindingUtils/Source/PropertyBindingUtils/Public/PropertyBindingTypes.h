@@ -48,7 +48,7 @@ struct FPropertyBindingIndex16
 	static constexpr uint16 InvalidValue = MAX_uint16;
 	static const FPropertyBindingIndex16 Invalid;
 
-	friend FORCEINLINE uint32 GetTypeHash(const FPropertyBindingIndex16 Index)
+	friend inline uint32 GetTypeHash(const FPropertyBindingIndex16 Index)
 	{
 		return GetTypeHash(Index.Value);
 	}

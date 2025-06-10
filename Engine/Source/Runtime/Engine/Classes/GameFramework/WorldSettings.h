@@ -897,8 +897,8 @@ public:
 	ENGINE_API const FWorldPartitionPerWorldSettings* GetDefaultWorldPartitionSettings() const;
 #endif // WITH EDITOR
 
-	FORCEINLINE class APlayerState* GetPauserPlayerState() const { return PauserPlayerState; }
-	FORCEINLINE virtual void SetPauserPlayerState(class APlayerState* PlayerState) { PauserPlayerState = PlayerState; }
+	inline class APlayerState* GetPauserPlayerState() const { return PauserPlayerState; }
+	inline virtual void SetPauserPlayerState(class APlayerState* PlayerState) { PauserPlayerState = PlayerState; }
 
 	ENGINE_API virtual void RewindForReplay() override;
 

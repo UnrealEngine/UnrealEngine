@@ -61,19 +61,19 @@ namespace UE
 		extern TTargetingDataStore<FTargetingRequestData> GTargetingRequestDataStore;
 
 		template<>
-		FORCEINLINE FTargetingRequestData& TTargetingDataStore<FTargetingRequestData>::FindOrAdd(FTargetingRequestHandle Handle)
+		inline FTargetingRequestData& TTargetingDataStore<FTargetingRequestData>::FindOrAdd(FTargetingRequestHandle Handle)
 		{
 			return GTargetingRequestDataStore.Items.FindOrAdd(Handle);
 		}
 
 		template<>
-		FORCEINLINE FTargetingRequestData* TTargetingDataStore<FTargetingRequestData>::Find(FTargetingRequestHandle Handle)
+		inline FTargetingRequestData* TTargetingDataStore<FTargetingRequestData>::Find(FTargetingRequestHandle Handle)
 		{
 			return GTargetingRequestDataStore.Items.Find(Handle);
 		}
 
 		template<>
-		FORCEINLINE void TTargetingDataStore<FTargetingRequestData>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
+		inline void TTargetingDataStore<FTargetingRequestData>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
 		{
 			GTargetingRequestDataStore.Items.Remove(Handle);
 		}
@@ -83,19 +83,19 @@ namespace UE
 		extern TTargetingDataStore<const FTargetingTaskSet*> GTargetingTaskSetDataStore;
 
 		template<>
-		FORCEINLINE const FTargetingTaskSet*& TTargetingDataStore<const FTargetingTaskSet*>::FindOrAdd(FTargetingRequestHandle Handle)
+		inline const FTargetingTaskSet*& TTargetingDataStore<const FTargetingTaskSet*>::FindOrAdd(FTargetingRequestHandle Handle)
 		{
 			return GTargetingTaskSetDataStore.Items.FindOrAdd(Handle);
 		}
 
 		template<>
-		FORCEINLINE const FTargetingTaskSet** TTargetingDataStore<const FTargetingTaskSet*>::Find(FTargetingRequestHandle Handle)
+		inline const FTargetingTaskSet** TTargetingDataStore<const FTargetingTaskSet*>::Find(FTargetingRequestHandle Handle)
 		{
 			return GTargetingTaskSetDataStore.Items.Find(Handle);
 		}
 
 		template<>
-		FORCEINLINE void TTargetingDataStore<const FTargetingTaskSet*>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
+		inline void TTargetingDataStore<const FTargetingTaskSet*>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
 		{
 			GTargetingTaskSetDataStore.Items.Remove(Handle);
 		}
@@ -105,19 +105,19 @@ namespace UE
 		extern TTargetingDataStore<FTargetingSourceContext> GTargetingSourceDataStore;
 
 		template<>
-		FORCEINLINE FTargetingSourceContext& TTargetingDataStore<FTargetingSourceContext>::FindOrAdd(FTargetingRequestHandle Handle)
+		inline FTargetingSourceContext& TTargetingDataStore<FTargetingSourceContext>::FindOrAdd(FTargetingRequestHandle Handle)
 		{
 			return GTargetingSourceDataStore.Items.FindOrAdd(Handle);
 		}
 
 		template<>
-		FORCEINLINE FTargetingSourceContext* TTargetingDataStore<FTargetingSourceContext>::Find(FTargetingRequestHandle Handle)
+		inline FTargetingSourceContext* TTargetingDataStore<FTargetingSourceContext>::Find(FTargetingRequestHandle Handle)
 		{
 			return GTargetingSourceDataStore.Items.Find(Handle);
 		}
 
 		template<>
-		FORCEINLINE void TTargetingDataStore<FTargetingSourceContext>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
+		inline void TTargetingDataStore<FTargetingSourceContext>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
 		{
 			GTargetingSourceDataStore.Items.Remove(Handle);
 		}
@@ -127,19 +127,19 @@ namespace UE
 		extern TTargetingDataStore<FTargetingDefaultResultsSet> GTargetingResultsDataStore;
 
 		template<>
-		FORCEINLINE FTargetingDefaultResultsSet& TTargetingDataStore<FTargetingDefaultResultsSet>::FindOrAdd(FTargetingRequestHandle Handle)
+		inline FTargetingDefaultResultsSet& TTargetingDataStore<FTargetingDefaultResultsSet>::FindOrAdd(FTargetingRequestHandle Handle)
 		{
 			return GTargetingResultsDataStore.Items.FindOrAdd(Handle);
 		}
 
 		template<>
-		FORCEINLINE FTargetingDefaultResultsSet* TTargetingDataStore<FTargetingDefaultResultsSet>::Find(FTargetingRequestHandle Handle)
+		inline FTargetingDefaultResultsSet* TTargetingDataStore<FTargetingDefaultResultsSet>::Find(FTargetingRequestHandle Handle)
 		{
 			return GTargetingResultsDataStore.Items.Find(Handle);
 		}
 
 		template<>
-		FORCEINLINE void TTargetingDataStore<FTargetingDefaultResultsSet>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
+		inline void TTargetingDataStore<FTargetingDefaultResultsSet>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
 		{
 			GTargetingResultsDataStore.Items.Remove(Handle);
 		}
@@ -149,19 +149,19 @@ namespace UE
 		extern TTargetingDataStore<FTargetingAsyncTaskData> GTargetingAsyncTaskDataStore;
 
 		template<>
-		FORCEINLINE FTargetingAsyncTaskData& TTargetingDataStore<FTargetingAsyncTaskData>::FindOrAdd(FTargetingRequestHandle Handle)
+		inline FTargetingAsyncTaskData& TTargetingDataStore<FTargetingAsyncTaskData>::FindOrAdd(FTargetingRequestHandle Handle)
 		{
 			return GTargetingAsyncTaskDataStore.Items.FindOrAdd(Handle);
 		}
 
 		template<>
-		FORCEINLINE FTargetingAsyncTaskData* TTargetingDataStore<FTargetingAsyncTaskData>::Find(FTargetingRequestHandle Handle)
+		inline FTargetingAsyncTaskData* TTargetingDataStore<FTargetingAsyncTaskData>::Find(FTargetingRequestHandle Handle)
 		{
 			return GTargetingAsyncTaskDataStore.Items.Find(Handle);
 		}
 
 		template<>
-		FORCEINLINE void TTargetingDataStore<FTargetingAsyncTaskData>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
+		inline void TTargetingDataStore<FTargetingAsyncTaskData>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
 		{
 			GTargetingAsyncTaskDataStore.Items.Remove(Handle);
 		}
@@ -170,19 +170,19 @@ namespace UE
 		extern TTargetingDataStore<FTargetingImmediateTaskData> GTargetingImmediateTaskDataStore;
 
 		template<>
-		FORCEINLINE FTargetingImmediateTaskData& TTargetingDataStore<FTargetingImmediateTaskData>::FindOrAdd(FTargetingRequestHandle Handle)
+		inline FTargetingImmediateTaskData& TTargetingDataStore<FTargetingImmediateTaskData>::FindOrAdd(FTargetingRequestHandle Handle)
 		{
 			return GTargetingImmediateTaskDataStore.Items.FindOrAdd(Handle);
 		}
 
 		template<>
-		FORCEINLINE FTargetingImmediateTaskData* TTargetingDataStore<FTargetingImmediateTaskData>::Find(FTargetingRequestHandle Handle)
+		inline FTargetingImmediateTaskData* TTargetingDataStore<FTargetingImmediateTaskData>::Find(FTargetingRequestHandle Handle)
 		{
 			return GTargetingImmediateTaskDataStore.Items.Find(Handle);
 		}
 
 		template<>
-		FORCEINLINE void TTargetingDataStore<FTargetingImmediateTaskData>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
+		inline void TTargetingDataStore<FTargetingImmediateTaskData>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
 		{
 			GTargetingImmediateTaskDataStore.Items.Remove(Handle);
 		}
@@ -193,19 +193,19 @@ namespace UE
 		extern TTargetingDataStore<FTargetingDebugData> GTargetingDebugDataStore;
 
 		template<>
-		FORCEINLINE FTargetingDebugData& TTargetingDataStore<FTargetingDebugData>::FindOrAdd(FTargetingRequestHandle Handle)
+		inline FTargetingDebugData& TTargetingDataStore<FTargetingDebugData>::FindOrAdd(FTargetingRequestHandle Handle)
 		{
 			return GTargetingDebugDataStore.Items.FindOrAdd(Handle);
 		}
 
 		template<>
-		FORCEINLINE FTargetingDebugData* TTargetingDataStore<FTargetingDebugData>::Find(FTargetingRequestHandle Handle)
+		inline FTargetingDebugData* TTargetingDataStore<FTargetingDebugData>::Find(FTargetingRequestHandle Handle)
 		{
 			return GTargetingDebugDataStore.Items.Find(Handle);
 		}
 
 		template<>
-		FORCEINLINE void TTargetingDataStore<FTargetingDebugData>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
+		inline void TTargetingDataStore<FTargetingDebugData>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)
 		{
 			GTargetingDebugDataStore.Items.Remove(Handle);
 		}
@@ -243,19 +243,19 @@ namespace UE
 		extern TTargetingDataStore<DataType> GTargetingDataStore##DataType;													\
 																															\
 		template<>																											\
-		FORCEINLINE DataType& TTargetingDataStore<DataType>::FindOrAdd(FTargetingRequestHandle Handle)						\
+		inline DataType& TTargetingDataStore<DataType>::FindOrAdd(FTargetingRequestHandle Handle)						\
 		{																													\
 			return GTargetingDataStore##DataType.Items.FindOrAdd(Handle);													\
 		}																													\
 																															\
 		template<>																											\
-		FORCEINLINE DataType* TTargetingDataStore<DataType>::Find(FTargetingRequestHandle Handle)							\
+		inline DataType* TTargetingDataStore<DataType>::Find(FTargetingRequestHandle Handle)							\
 		{																													\
 			return GTargetingDataStore##DataType.Items.Find(Handle);														\
 		}																													\
 																															\
 		template<>																											\
-		FORCEINLINE void TTargetingDataStore<DataType>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)	\
+		inline void TTargetingDataStore<DataType>::OnTargetingRequestHandleReleased(FTargetingRequestHandle Handle)	\
 		{																													\
 			GTargetingDataStore##DataType.Items.Remove(Handle);																\
 		}																													\

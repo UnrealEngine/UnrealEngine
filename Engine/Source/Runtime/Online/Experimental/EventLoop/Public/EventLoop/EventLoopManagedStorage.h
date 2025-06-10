@@ -23,22 +23,22 @@ struct FManagedStorageDefaultExternalHandleTraits
 
 struct FManagedStorageTraitsBase
 {
-	static FORCEINLINE uint32 GetCurrentThreadId()
+	static inline uint32 GetCurrentThreadId()
 	{
 		return FPlatformTLS::GetCurrentThreadId();
 	}
 
-	static FORCEINLINE bool IsManagerThread(uint32 ManagerThreadId)
+	static inline bool IsManagerThread(uint32 ManagerThreadId)
 	{
 		return ManagerThreadId == GetCurrentThreadId();
 	}
 
-	static FORCEINLINE void CheckNotInitialized(uint32 ManagerThreadId)
+	static inline void CheckNotInitialized(uint32 ManagerThreadId)
 	{
 		check(ManagerThreadId == 0);
 	}
 
-	static FORCEINLINE void CheckIsManagerThread(uint32 ManagerThreadId)
+	static inline void CheckIsManagerThread(uint32 ManagerThreadId)
 	{
 		check(IsManagerThread(ManagerThreadId));
 	}
@@ -128,7 +128,7 @@ public:
 			return ExternalHandle != Other.ExternalHandle;
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const TManagedStorageInternalHandle& InHandle)
+		friend inline uint32 GetTypeHash(const TManagedStorageInternalHandle& InHandle)
 		{
 			return GetTypeHash(InHandle.ExternalHandle);
 		}
@@ -211,7 +211,7 @@ public:
 	/**
 	 * External access for checking whether the current thread is the manager thread.
 	 */
-	FORCEINLINE bool IsManagerThread() const
+	inline bool IsManagerThread() const
 	{
 		return Traits::IsManagerThread(ManagerThreadId);
 	}
@@ -337,19 +337,19 @@ public:
 	 * NOT thread safe.
 	 */
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		CheckThreadForStorageAccess();
 		return Storage.Num();
 	}
 
-	FORCEINLINE bool IsEmpty() const
+	inline bool IsEmpty() const
 	{
 		CheckThreadForStorageAccess();
 		return Storage.IsEmpty();
 	}
 
-	FORCEINLINE ElementType* Find(FExternalHandle Handle)
+	inline ElementType* Find(FExternalHandle Handle)
 	{
 		CheckThreadForStorageAccess();
 
@@ -363,12 +363,12 @@ public:
 		return nullptr;
 	}
 
-	FORCEINLINE const ElementType* Find(FExternalHandle Handle) const
+	inline const ElementType* Find(FExternalHandle Handle) const
 	{
 		return const_cast<TManagedStorage*>(this)->Find(Handle);
 	}
 
-	FORCEINLINE ElementType* Find(FInternalHandle Handle)
+	inline ElementType* Find(FInternalHandle Handle)
 	{
 		CheckThreadForStorageAccess();
 
@@ -385,7 +385,7 @@ public:
 		return nullptr;
 	}
 
-	FORCEINLINE const ElementType* Find(FInternalHandle Handle) const
+	inline const ElementType* Find(FInternalHandle Handle) const
 	{
 		return const_cast<TManagedStorage*>(this)->Find(Handle);
 	}
@@ -415,7 +415,7 @@ public:
 			}
 		}
 
-		FORCEINLINE TBaseRangeForIterator& operator++()
+		inline TBaseRangeForIterator& operator++()
 		{
 			++StorageIterator;
 			if (StorageIterator)
@@ -425,23 +425,23 @@ public:
 			return *this;
 		}
 
-		FORCEINLINE bool operator==(const TBaseRangeForIterator& Rhs) const { return StorageIterator == Rhs.StorageIterator; }
-		FORCEINLINE bool operator!=(const TBaseRangeForIterator& Rhs) const { return StorageIterator != Rhs.StorageIterator; }
+		inline bool operator==(const TBaseRangeForIterator& Rhs) const { return StorageIterator == Rhs.StorageIterator; }
+		inline bool operator!=(const TBaseRangeForIterator& Rhs) const { return StorageIterator != Rhs.StorageIterator; }
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{
 			return !!StorageIterator;
 		}
 
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const
+		inline bool operator !() const
 		{
 			return !(bool)*this;
 		}
 
-		FORCEINLINE ItElementType& operator*() const { return *ElementAccess; }
-		FORCEINLINE ItElementType* operator->() const { return &*ElementAccess; }
+		inline ItElementType& operator*() const { return *ElementAccess; }
+		inline ItElementType* operator->() const { return &*ElementAccess; }
 
 	private:
 		StorageIteratorType StorageIterator;
@@ -451,32 +451,32 @@ public:
 	using TRangedForIterator = TBaseRangeForIterator<false>;
 	using TRangedForConstIterator = TBaseRangeForIterator<true>;
 
-	FORCEINLINE TRangedForIterator begin()
+	inline TRangedForIterator begin()
 	{
 		CheckThreadForStorageAccess();
 		return TRangedForIterator(Storage.begin());
 	}
 
-	FORCEINLINE TRangedForConstIterator begin() const
+	inline TRangedForConstIterator begin() const
 	{
 		CheckThreadForStorageAccess();
 		return TRangedForConstIterator(Storage.begin());
 	}
 
-	FORCEINLINE TRangedForIterator end()
+	inline TRangedForIterator end()
 	{
 		CheckThreadForStorageAccess();
 		return TRangedForIterator(Storage.end());
 	}
 
-	FORCEINLINE TRangedForConstIterator end() const
+	inline TRangedForConstIterator end() const
 	{
 		CheckThreadForStorageAccess();
 		return TRangedForConstIterator(Storage.end());
 	}
 
 private:
-	FORCEINLINE void CheckThreadForStorageAccess() const
+	inline void CheckThreadForStorageAccess() const
 	{
 		if constexpr (Traits::bStorageAccessThreadChecksEnabled)
 		{

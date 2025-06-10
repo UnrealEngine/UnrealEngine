@@ -118,7 +118,7 @@ struct UE_DEPRECATED(5.3, "Look at FGCNotifyActorKey constructor notes for upgra
 	FObjectKey	OptionalSourceObject;
 	FObjectKey	CueClass;
 
-	FORCEINLINE bool operator==(const FGCNotifyActorKey& Other) const
+	inline bool operator==(const FGCNotifyActorKey& Other) const
 	{
 		return TargetActor == Other.TargetActor && CueClass == Other.CueClass &&
 				OptionalInstigatorActor == Other.OptionalInstigatorActor && OptionalSourceObject == Other.OptionalSourceObject;
@@ -126,7 +126,7 @@ struct UE_DEPRECATED(5.3, "Look at FGCNotifyActorKey constructor notes for upgra
 };
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FORCEINLINE uint32 GetTypeHash(const FGCNotifyActorKey& Key)
+inline uint32 GetTypeHash(const FGCNotifyActorKey& Key)
 {
 	return GetTypeHash(Key.TargetActor)	^
 			GetTypeHash(Key.OptionalInstigatorActor) ^

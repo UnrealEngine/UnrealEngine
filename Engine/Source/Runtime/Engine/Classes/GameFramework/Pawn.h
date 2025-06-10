@@ -213,7 +213,7 @@ public:
 	ENGINE_API virtual void PawnStartFire(uint8 FireModeNum = 0);
 
 	/** Replicated pitch value so we can see where remote clients are looking. */
-	FORCEINLINE uint16 GetRemoteViewPitch() const { return RemoteViewPitch16; }
+	inline uint16 GetRemoteViewPitch() const { return RemoteViewPitch16; }
 
 	/**
 	 * Set Pawn ViewPitch, so we can see where remote clients are looking.
@@ -596,7 +596,7 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // Pawn inlines
 
-FORCEINLINE AController* APawn::GetController() const
+inline AController* APawn::GetController() const
 {
 	return Controller;
 }

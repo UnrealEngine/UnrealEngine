@@ -351,9 +351,9 @@ public:
 	// Called when persistent data has been applied / restored
 	UE_API void OnPersistentDataRestored();
 
-	FORCEINLINE FInstancedActorsDeltaList& GetMutableInstanceDeltaList() { return InstanceDeltas; }
+	inline FInstancedActorsDeltaList& GetMutableInstanceDeltaList() { return InstanceDeltas; }
 
-	FORCEINLINE const FInstancedActorsDeltaList& GetInstanceDeltaList() const { return InstanceDeltas; }
+	inline const FInstancedActorsDeltaList& GetInstanceDeltaList() const { return InstanceDeltas; }
 
 	// Called by FInstancedActorsDeltaList::PostReplicatedAdd and PostReplicatedChanged on InstanceDelta replication
 	UE_API void OnRep_InstanceDeltas(TConstArrayView<int32> UpdatedInstanceDeltaIndices);

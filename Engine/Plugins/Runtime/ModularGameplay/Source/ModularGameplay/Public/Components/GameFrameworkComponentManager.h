@@ -200,7 +200,7 @@ private:
 			return Class == Other.Class;
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FComponentRequestInfo& Request)
+		friend inline uint32 GetTypeHash(const FComponentRequestInfo& Request)
 		{
 			return GetTypeHash(Request.Class);
 		}
@@ -262,7 +262,7 @@ private:
 			return Path == Other.Path;
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FComponentRequestReceiverClassPath& Request)
+		friend inline uint32 GetTypeHash(const FComponentRequestReceiverClassPath& Request)
 		{
 			uint32 ReturnHash = 0;
 			for (const FName& PathElement : Request.Path)
@@ -284,7 +284,7 @@ private:
 			return ReceiverClassPath == Other.ReceiverClassPath && ComponentClass == Other.ComponentClass;
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FComponentRequest& Request)
+		friend inline uint32 GetTypeHash(const FComponentRequest& Request)
 		{
 			return GetTypeHash(Request.ReceiverClassPath) ^ GetTypeHash(Request.ComponentClass);
 		}

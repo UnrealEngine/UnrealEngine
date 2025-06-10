@@ -9,7 +9,7 @@
 
 struct FCompareNodeXLocation
 {
-	FORCEINLINE bool operator()(const UEdGraphPin& A, const UEdGraphPin& B) const
+	inline bool operator()(const UEdGraphPin& A, const UEdGraphPin& B) const
 	{
 		const UEdGraphNode* NodeA = A.GetOwningNode();
 		const UEdGraphNode* NodeB = B.GetOwningNode();

@@ -96,21 +96,21 @@ public:
 	virtual void StopMovementImmediately() override;
 
 	ENGINE_API void SetUpdateNavAgentWithOwnersCollisions(bool bUpdateWithOwner);
-	FORCEINLINE bool ShouldUpdateNavAgentWithOwnersCollision() const { return NavMovementProperties.bUpdateNavAgentWithOwnersCollision != 0; }
+	inline bool ShouldUpdateNavAgentWithOwnersCollision() const { return NavMovementProperties.bUpdateNavAgentWithOwnersCollision != 0; }
 
 	/** Returns location of controlled actor - meaning center of collision bounding box */
-	FORCEINLINE FVector GetActorLocation() const { return UpdatedComponent ? UpdatedComponent->GetComponentLocation() : FVector(FLT_MAX); }
+	inline FVector GetActorLocation() const { return UpdatedComponent ? UpdatedComponent->GetComponentLocation() : FVector(FLT_MAX); }
 	/** Returns location of controlled actor's "feet" meaning center of bottom of collision bounding box */
 	virtual FVector GetActorFeetLocation() const { return UpdatedComponent ? (UpdatedComponent->GetComponentLocation() - FVector(0,0,UpdatedComponent->Bounds.BoxExtent.Z)) : FNavigationSystem::InvalidLocation; }
 	/** Returns based location of controlled actor */
 	ENGINE_API virtual FBasedPosition GetActorFeetLocationBased() const;
 	/** Returns navigation location of controlled actor */
-	FORCEINLINE FVector GetActorNavLocation() const { INavAgentInterface* MyOwner = Cast<INavAgentInterface>(GetOwner()); return MyOwner ? MyOwner->GetNavAgentLocation() : FNavigationSystem::InvalidLocation; }
+	inline FVector GetActorNavLocation() const { INavAgentInterface* MyOwner = Cast<INavAgentInterface>(GetOwner()); return MyOwner ? MyOwner->GetNavAgentLocation() : FNavigationSystem::InvalidLocation; }
 	/** Returns the full world-coordinates transform of the associated scene component (the UpdatedComponent) */
-	FORCEINLINE FTransform GetActorTransform() const { return UpdatedComponent ? UpdatedComponent->GetComponentTransform() : FTransform(); }
+	inline FTransform GetActorTransform() const { return UpdatedComponent ? UpdatedComponent->GetComponentTransform() : FTransform(); }
 
 	/** Returns location of controlled actor - meaning center of collision bounding box */
-	FORCEINLINE virtual FVector GetLocation() const override { return GetActorLocation(); }
+	inline virtual FVector GetLocation() const override { return GetActorLocation(); }
 	/** Returns location of controlled actor's "feet" meaning center of bottom of collision bounding box */
 	virtual FVector GetFeetLocation() const override { return GetActorFeetLocation(); }
 	/** Returns based location of controlled actor */
@@ -148,9 +148,9 @@ public:
 	virtual const IPathFollowingAgentInterface* GetPathFollowingAgent() const override { return Cast<const IPathFollowingAgentInterface>(PathFollowingComp); }
 
 	/** Returns the NavAgentProps(const) */
-	FORCEINLINE const FNavAgentProperties& GetNavAgentPropertiesRef() const  override { return NavAgentProps; }
+	inline const FNavAgentProperties& GetNavAgentPropertiesRef() const  override { return NavAgentProps; }
 	/** Returns the NavAgentProps */
-	FORCEINLINE FNavAgentProperties& GetNavAgentPropertiesRef()  override { return NavAgentProps; }
+	inline FNavAgentProperties& GetNavAgentPropertiesRef()  override { return NavAgentProps; }
 
 	/** Resets runtime movement state to character's movement capabilities */
 	virtual void ResetMoveState() override { MovementState = NavAgentProps; }
@@ -159,10 +159,10 @@ public:
 	virtual bool CanStartPathFollowing() const override { return true; }
 
 	/** Returns true if component is allowed to jump */
-	FORCEINLINE bool IsJumpAllowed() const { return CanEverJump() && MovementState.bCanJump; }
+	inline bool IsJumpAllowed() const { return CanEverJump() && MovementState.bCanJump; }
 
 	/** Sets whether this component is allowed to jump */
-	FORCEINLINE void SetJumpAllowed(bool bAllowed) { MovementState.bCanJump = bAllowed; }
+	inline void SetJumpAllowed(bool bAllowed) { MovementState.bCanJump = bAllowed; }
 
 	/** Returns true if currently crouching */ 
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")

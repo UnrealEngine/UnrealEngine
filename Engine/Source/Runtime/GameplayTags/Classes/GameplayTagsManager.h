@@ -158,7 +158,7 @@ struct FGameplayTagSearchPathInfo
 	/** True if the tags in sources have been added to the current tree */
 	bool bWasAddedToTree = false;
 
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		SourcesInPath.Reset();
 		TagIniList.Reset();
@@ -166,7 +166,7 @@ struct FGameplayTagSearchPathInfo
 		bWasAddedToTree = false;
 	}
 
-	FORCEINLINE bool IsValid()
+	inline bool IsValid()
 	{
 		return bWasSearched && bWasAddedToTree;
 	}
@@ -183,57 +183,57 @@ struct FGameplayTagNode
 	FGameplayTagNode(FName InTag, FName InFullTag, TSharedPtr<FGameplayTagNode> InParentNode, bool InIsExplicitTag, bool InIsRestrictedTag, bool InAllowNonRestrictedChildren);
 
 	/** Returns a correctly constructed container with only this tag, useful for doing container queries */
-	FORCEINLINE const FGameplayTagContainer& GetSingleTagContainer() const { return CompleteTagWithParents; }
+	inline const FGameplayTagContainer& GetSingleTagContainer() const { return CompleteTagWithParents; }
 
 	/**
 	 * Get the complete tag for the node, including all parent tags, delimited by periods
 	 * 
 	 * @return Complete tag for the node
 	 */
-	FORCEINLINE const FGameplayTag& GetCompleteTag() const { return CompleteTagWithParents.Num() > 0 ? CompleteTagWithParents.GameplayTags[0] : FGameplayTag::EmptyTag; }
-	FORCEINLINE FName GetCompleteTagName() const { return GetCompleteTag().GetTagName(); }
-	FORCEINLINE FString GetCompleteTagString() const { return GetCompleteTag().ToString(); }
+	inline const FGameplayTag& GetCompleteTag() const { return CompleteTagWithParents.Num() > 0 ? CompleteTagWithParents.GameplayTags[0] : FGameplayTag::EmptyTag; }
+	inline FName GetCompleteTagName() const { return GetCompleteTag().GetTagName(); }
+	inline FString GetCompleteTagString() const { return GetCompleteTag().ToString(); }
 
 	/**
 	 * Get the simple tag for the node (doesn't include any parent tags)
 	 * 
 	 * @return Simple tag for the node
 	 */
-	FORCEINLINE FName GetSimpleTagName() const { return Tag; }
+	inline FName GetSimpleTagName() const { return Tag; }
 
 	/**
 	 * Get the children nodes of this node
 	 * 
 	 * @return Reference to the array of the children nodes of this node
 	 */
-	FORCEINLINE TArray< TSharedPtr<FGameplayTagNode> >& GetChildTagNodes() { return ChildTags; }
+	inline TArray< TSharedPtr<FGameplayTagNode> >& GetChildTagNodes() { return ChildTags; }
 
 	/**
 	 * Get the children nodes of this node
 	 * 
 	 * @return Reference to the array of the children nodes of this node
 	 */
-	FORCEINLINE const TArray< TSharedPtr<FGameplayTagNode> >& GetChildTagNodes() const { return ChildTags; }
+	inline const TArray< TSharedPtr<FGameplayTagNode> >& GetChildTagNodes() const { return ChildTags; }
 
 	/**
 	 * Get the parent tag node of this node
 	 * 
 	 * @return The parent tag node of this node
 	 */
-	FORCEINLINE TSharedPtr<FGameplayTagNode> GetParentTagNode() const { return ParentNode; }
+	inline TSharedPtr<FGameplayTagNode> GetParentTagNode() const { return ParentNode; }
 
 	/**
 	* Get the net index of this node
 	*
 	* @return The net index of this node
 	*/
-	FORCEINLINE FGameplayTagNetIndex GetNetIndex() const { check(NetIndex != INVALID_TAGNETINDEX); return NetIndex; }
+	inline FGameplayTagNetIndex GetNetIndex() const { check(NetIndex != INVALID_TAGNETINDEX); return NetIndex; }
 
 	/** Reset the node of all of its values */
 	GAMEPLAYTAGS_API void ResetNode();
 
 	/** Returns true if the tag was explicitly specified in code or data */
-	FORCEINLINE bool IsExplicitTag() const {
+	inline bool IsExplicitTag() const {
 #if WITH_EDITORONLY_DATA
 		return bIsExplicitTag;
 #else
@@ -242,7 +242,7 @@ struct FGameplayTagNode
 	}
 
 	/** Returns true if the tag is a restricted tag and allows non-restricted children */
-	FORCEINLINE bool GetAllowNonRestrictedChildren() const { 
+	inline bool GetAllowNonRestrictedChildren() const { 
 #if WITH_EDITORONLY_DATA
 		return bAllowNonRestrictedChildren;  
 #else
@@ -251,7 +251,7 @@ struct FGameplayTagNode
 	}
 
 	/** Returns true if the tag is a restricted tag */
-	FORCEINLINE bool IsRestrictedGameplayTag() const {
+	inline bool IsRestrictedGameplayTag() const {
 #if WITH_EDITORONLY_DATA
 		return bIsRestrictedTag;
 #else
@@ -334,7 +334,7 @@ class UGameplayTagsManager : public UObject
 	GAMEPLAYTAGS_API ~UGameplayTagsManager();
 
 	/** Returns the global UGameplayTagsManager manager */
-	FORCEINLINE static UGameplayTagsManager& Get()
+	inline static UGameplayTagsManager& Get()
 	{
 		if (SingletonManager == nullptr)
 		{
@@ -345,7 +345,7 @@ class UGameplayTagsManager : public UObject
 	}
 
 	/** Returns possibly nullptr to the manager. Needed for some shutdown cases to avoid reallocating. */
-	FORCEINLINE static UGameplayTagsManager* GetIfAllocated() { return SingletonManager; }
+	inline static UGameplayTagsManager* GetIfAllocated() { return SingletonManager; }
 
 	/**
 	* Adds the gameplay tags corresponding to the strings in the array TagStrings to OutTagsContainer
@@ -450,7 +450,7 @@ public:
 	GAMEPLAYTAGS_API FGameplayTag RequestGameplayTagDirectParent(const FGameplayTag& GameplayTag) const;
 
 	UE_DEPRECATED(5.4, "This function is not threadsafe, use FindTagNode or FGameplayTag::GetSingleTagContainer")
-	FORCEINLINE_DEBUGGABLE const FGameplayTagContainer* GetSingleTagContainer(const FGameplayTag& GameplayTag) const
+	inline const FGameplayTagContainer* GetSingleTagContainer(const FGameplayTag& GameplayTag) const
 	{
 		return GetSingleTagContainerPtr(GameplayTag);
 	}
@@ -462,7 +462,7 @@ public:
 	 *
 	 * @return A shared pointer to the FGameplayTagNode found, or NULL if not found.
 	 */
-	FORCEINLINE_DEBUGGABLE TSharedPtr<FGameplayTagNode> FindTagNode(const FGameplayTag& GameplayTag) const
+	inline TSharedPtr<FGameplayTagNode> FindTagNode(const FGameplayTag& GameplayTag) const
 	{
 		UE::TScopeLock Lock(GameplayTagMapCritical);
 
@@ -498,7 +498,7 @@ public:
 	 *
 	 * @return A shared pointer to the FGameplayTagNode found, or NULL if not found.
 	 */
-	FORCEINLINE_DEBUGGABLE TSharedPtr<FGameplayTagNode> FindTagNode(FName TagName) const
+	inline TSharedPtr<FGameplayTagNode> FindTagNode(FName TagName) const
 	{
 		FGameplayTag PossibleTag(TagName);
 		return FindTagNode(PossibleTag);
@@ -823,7 +823,7 @@ private:
 	 * @param GameplayTag		Tag to get single container of
 	 * @return					Pointer to container with this tag
 	 */
-	FORCEINLINE_DEBUGGABLE const FGameplayTagContainer* GetSingleTagContainerPtr(const FGameplayTag& GameplayTag) const
+	inline const FGameplayTagContainer* GetSingleTagContainerPtr(const FGameplayTag& GameplayTag) const
 	{
 		// Doing this with pointers to avoid a shared ptr reference count change
 		const TSharedPtr<FGameplayTagNode>* Node = GameplayTagNodeMap.Find(GameplayTag);

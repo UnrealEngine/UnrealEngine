@@ -162,28 +162,28 @@ struct FKeyDetails
 	INPUTCORE_API FKeyDetails(const FKey InKey, const TAttribute<FText>& InLongDisplayName, const uint32 InKeyFlags = 0, const FName InMenuCategory = NAME_None, const TAttribute<FText>& InShortDisplayName = TAttribute<FText>() );
 	INPUTCORE_API FKeyDetails(const FKey InKey, const TAttribute<FText>& InLongDisplayName, const TAttribute<FText>& InShortDisplayName, const uint32 InKeyFlags = 0, const FName InMenuCategory = NAME_None);
 
-	FORCEINLINE bool IsModifierKey() const { return bIsModifierKey != 0; }
-	FORCEINLINE bool IsGamepadKey() const { return bIsGamepadKey != 0; }
-	FORCEINLINE bool IsTouch() const { return bIsTouch != 0; }
-	FORCEINLINE bool IsMouseButton() const { return bIsMouseButton != 0; }
-	FORCEINLINE bool IsAxis1D() const { return AxisType == EInputAxisType::Axis1D; }
-	FORCEINLINE bool IsAxis2D() const { return AxisType == EInputAxisType::Axis2D; }
-	FORCEINLINE bool IsAxis3D() const { return AxisType == EInputAxisType::Axis3D; }
-	FORCEINLINE bool IsButtonAxis() const { return AxisType == EInputAxisType::Button; }	// Analog 1D axis emulating a digital button press.
-	FORCEINLINE bool IsAnalog() const { return IsAxis1D() || IsAxis2D() || IsAxis3D(); }
-	FORCEINLINE bool IsDigital() const { return !IsAnalog(); }
-	FORCEINLINE bool IsBindableInBlueprints() const { return bIsBindableInBlueprints != 0; }
-	FORCEINLINE bool ShouldUpdateAxisWithoutSamples() const { return bShouldUpdateAxisWithoutSamples != 0; }
-	FORCEINLINE bool IsBindableToActions() const { return bIsBindableToActions != 0; }
-	FORCEINLINE bool IsGesture() const { return bIsGesture != 0; }
-	FORCEINLINE bool IsDeprecated() const { return bIsDeprecated != 0; }
-	FORCEINLINE FName GetMenuCategory() const { return MenuCategory; }
+	inline bool IsModifierKey() const { return bIsModifierKey != 0; }
+	inline bool IsGamepadKey() const { return bIsGamepadKey != 0; }
+	inline bool IsTouch() const { return bIsTouch != 0; }
+	inline bool IsMouseButton() const { return bIsMouseButton != 0; }
+	inline bool IsAxis1D() const { return AxisType == EInputAxisType::Axis1D; }
+	inline bool IsAxis2D() const { return AxisType == EInputAxisType::Axis2D; }
+	inline bool IsAxis3D() const { return AxisType == EInputAxisType::Axis3D; }
+	inline bool IsButtonAxis() const { return AxisType == EInputAxisType::Button; }	// Analog 1D axis emulating a digital button press.
+	inline bool IsAnalog() const { return IsAxis1D() || IsAxis2D() || IsAxis3D(); }
+	inline bool IsDigital() const { return !IsAnalog(); }
+	inline bool IsBindableInBlueprints() const { return bIsBindableInBlueprints != 0; }
+	inline bool ShouldUpdateAxisWithoutSamples() const { return bShouldUpdateAxisWithoutSamples != 0; }
+	inline bool IsBindableToActions() const { return bIsBindableToActions != 0; }
+	inline bool IsGesture() const { return bIsGesture != 0; }
+	inline bool IsDeprecated() const { return bIsDeprecated != 0; }
+	inline FName GetMenuCategory() const { return MenuCategory; }
 	INPUTCORE_API FText GetDisplayName(const bool bLongDisplayName = true) const;
-	FORCEINLINE const FKey& GetKey() const { return Key; }
+	inline const FKey& GetKey() const { return Key; }
 
 	// Key pairing
-	FORCEINLINE EPairedAxis GetPairedAxis() const { return PairedAxis; }
-	FORCEINLINE const FKey& GetPairedAxisKey() const { return PairedAxisKey; }
+	inline EPairedAxis GetPairedAxis() const { return PairedAxis; }
+	inline const FKey& GetPairedAxisKey() const { return PairedAxisKey; }
 
 private:
 	friend struct EKeys;

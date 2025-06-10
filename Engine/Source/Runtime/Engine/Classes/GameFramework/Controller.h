@@ -227,7 +227,7 @@ public:
 	//~ End AActor Interface
 
 	/** Getter for Pawn */
-	FORCEINLINE TObjectPtr<APawn> GetPawn() const { return Pawn; }
+	inline TObjectPtr<APawn> GetPawn() const { return Pawn; }
 
 	/** Templated version of GetPawn, will return nullptr if cast fails */
 	template<class T>
@@ -237,7 +237,7 @@ public:
 	}
 
 	/** Getter for Character */
-	FORCEINLINE ACharacter* GetCharacter() const { return Character; }
+	inline ACharacter* GetCharacter() const { return Character; }
 
 	/** Setter for Pawn. Normally should only be used internally when possessing/unpossessing a Pawn. */
 	ENGINE_API virtual void SetPawn(APawn* InPawn);
@@ -409,12 +409,12 @@ private:
 
 // INLINES
 
-FORCEINLINE_DEBUGGABLE bool AController::IsPlayerController() const
+inline bool AController::IsPlayerController() const
 {
 	return bIsPlayerController;
 }
 
-FORCEINLINE_DEBUGGABLE bool AController::IsLocalPlayerController() const
+inline bool AController::IsLocalPlayerController() const
 {
 	return IsPlayerController() && IsLocalController();
 }

@@ -435,13 +435,13 @@ private:
 	}
 
 #define GAMEPLAYATTRIBUTE_VALUE_GETTER(PropertyName) \
-	FORCEINLINE float Get##PropertyName() const \
+	inline float Get##PropertyName() const \
 	{ \
 		return PropertyName.GetCurrentValue(); \
 	}
 
 #define GAMEPLAYATTRIBUTE_VALUE_SETTER(PropertyName) \
-	FORCEINLINE void Set##PropertyName(float NewVal) \
+	inline void Set##PropertyName(float NewVal) \
 	{ \
 		UAbilitySystemComponent* AbilityComp = GetOwningAbilitySystemComponent(); \
 		if (ensure(AbilityComp)) \
@@ -451,7 +451,7 @@ private:
 	}
 
 #define GAMEPLAYATTRIBUTE_VALUE_INITTER(PropertyName) \
-	FORCEINLINE void Init##PropertyName(float NewVal) \
+	inline void Init##PropertyName(float NewVal) \
 	{ \
 		PropertyName.SetBaseValue(NewVal); \
 		PropertyName.SetCurrentValue(NewVal); \

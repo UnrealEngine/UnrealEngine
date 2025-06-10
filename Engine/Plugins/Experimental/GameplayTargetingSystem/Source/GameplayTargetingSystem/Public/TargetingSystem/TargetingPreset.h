@@ -32,8 +32,8 @@ public:
 	UE_API UTargetingPreset(const FObjectInitializer& ObjectInitializer);
 
 	/** Get the set of tasks defined for this targeting preset */
-	FORCEINLINE const FTargetingTaskSet* GetTargetingTaskSet() const { return &TargetingTaskSet; }
-	FORCEINLINE FTargetingTaskSet& GetMutableTargetingTaskSet() { return TargetingTaskSet; }
+	inline const FTargetingTaskSet* GetTargetingTaskSet() const { return &TargetingTaskSet; }
+	inline FTargetingTaskSet& GetMutableTargetingTaskSet() { return TargetingTaskSet; }
 
 	/** The tasks that make up this targeting preset */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Targeting", meta = (ShowOnlyInnerProperties))

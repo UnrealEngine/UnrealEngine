@@ -84,7 +84,7 @@ struct FTimerData
 
 struct FTimerManagerTraitsBase
 {
-	static FORCEINLINE void CheckIsManagerThread(bool bIsManagerThread)
+	static inline void CheckIsManagerThread(bool bIsManagerThread)
 	{
 		check(bIsManagerThread);
 	}
@@ -165,7 +165,7 @@ public:
 	 * @param OutTimeout Time amount of time relative to TimerManagers' internal time until the next valid timer will run.
 	 * @return true if a valid timer is currently set.
 	 */
-	FORCEINLINE bool GetNextTimeout(FTimespan& OutTimeout) const
+	inline bool GetNextTimeout(FTimespan& OutTimeout) const
 	{
 		if (!ActiveTimerHeap.IsEmpty())
 		{
@@ -185,7 +185,7 @@ public:
 	 * 
 	 * @return the total number of timers.
 	 */
-	FORCEINLINE uint32 GetNumTimers() const
+	inline uint32 GetNumTimers() const
 	{
 		return Storage.Num();
 	}
@@ -202,7 +202,7 @@ public:
 	 * @param InFirstDelay The time for the first iteration of a looping timer.
 	 * @return handle to the registered timer.
 	 */
-	FORCEINLINE FTimerHandle SetTimer(FTimerCallback&& Callback, FTimespan InRate, bool InbRepeat = false, TOptional<FTimespan> InFirstDelay = TOptional<FTimespan>())
+	inline FTimerHandle SetTimer(FTimerCallback&& Callback, FTimespan InRate, bool InbRepeat = false, TOptional<FTimespan> InFirstDelay = TOptional<FTimespan>())
 	{
 		// Callback must be set.
 		const bool bValidCallback = Callback.operator bool();
@@ -231,7 +231,7 @@ public:
 	*                       be fired within the Tick method which may be a different thread from
 	*                       which the timer clear was requested.
 	*/
-	FORCEINLINE void ClearTimer(FTimerHandle& InHandle, FOnTimerCleared&& OnTimerCleared = FOnTimerCleared())
+	inline void ClearTimer(FTimerHandle& InHandle, FOnTimerCleared&& OnTimerCleared = FOnTimerCleared())
 	{
 		// If ClearTimer is run from the manager thread and the timer manager is currently ticking,
 		// mark the timer as pending removal so that it will not be run.
@@ -257,7 +257,7 @@ public:
 	 * 
 	 * @return true if a valid timer is waiting to be rescheduled.
 	 */
-	FORCEINLINE bool HasPendingRepeatTimer() const
+	inline bool HasPendingRepeatTimer() const
 	{
 		return !PendingRepeatTimers.IsEmpty();
 	}

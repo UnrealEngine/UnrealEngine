@@ -193,13 +193,13 @@ public:
 
 	/** Helper function for instantiating and initializing a new task */
 	template <class T>
-	FORCEINLINE static T* NewTask(UObject* WorldContextObject, FName InstanceName = FName())
+	inline static T* NewTask(UObject* WorldContextObject, FName InstanceName = FName())
 	{
 		return WorldContextObject != nullptr ? NewTask<T>(*WorldContextObject, InstanceName) : nullptr;
 	}
 
 	template <class T>
-	FORCEINLINE static T* NewTask(TScriptInterface<IGameplayTaskOwnerInterface> TaskOwner, FName InstanceName = FName())
+	inline static T* NewTask(TScriptInterface<IGameplayTaskOwnerInterface> TaskOwner, FName InstanceName = FName())
 	{
 		return TaskOwner.GetInterface() != nullptr ? NewTask<T>(*TaskOwner, InstanceName) : nullptr;
 	}
@@ -213,7 +213,7 @@ public:
 	/** Added for consistency with NewTask, but to indicate that a task requires manual call to InitTask 
 	 *	This path is used to manually configure some aspects of the task, like Priority */
 	template <class T>
-	FORCEINLINE static T* NewTaskUninitialized()
+	inline static T* NewTaskUninitialized()
 	{
 		return NewObject<T>();
 	}
@@ -230,21 +230,21 @@ public:
 	
 	virtual bool IsSupportedForNetworking() const override { return bSimulatedTask; }
 
-	FORCEINLINE FName GetInstanceName() const { return InstanceName; }
-	FORCEINLINE bool IsTickingTask() const { return (bTickingTask != 0); }
-	FORCEINLINE bool IsSimulatedTask() const { return (bSimulatedTask != 0); }
-	FORCEINLINE bool IsSimulating() const { return (bIsSimulating != 0); }
-	FORCEINLINE bool IsPausable() const { return (bIsPausable != 0); }
-	FORCEINLINE bool HasOwnerFinished() const {	return (bOwnerFinished != 0); }
-	FORCEINLINE uint8 GetPriority() const { return Priority; }
-	FORCEINLINE bool RequiresPriorityOrResourceManagement() const { return bCaresAboutPriority == true || RequiredResources.IsEmpty() == false || ClaimedResources.IsEmpty() == false; }
-	FORCEINLINE FGameplayResourceSet GetRequiredResources() const { return RequiredResources; }
-	FORCEINLINE FGameplayResourceSet GetClaimedResources() const { return ClaimedResources; }
+	inline FName GetInstanceName() const { return InstanceName; }
+	inline bool IsTickingTask() const { return (bTickingTask != 0); }
+	inline bool IsSimulatedTask() const { return (bSimulatedTask != 0); }
+	inline bool IsSimulating() const { return (bIsSimulating != 0); }
+	inline bool IsPausable() const { return (bIsPausable != 0); }
+	inline bool HasOwnerFinished() const {	return (bOwnerFinished != 0); }
+	inline uint8 GetPriority() const { return Priority; }
+	inline bool RequiresPriorityOrResourceManagement() const { return bCaresAboutPriority == true || RequiredResources.IsEmpty() == false || ClaimedResources.IsEmpty() == false; }
+	inline FGameplayResourceSet GetRequiredResources() const { return RequiredResources; }
+	inline FGameplayResourceSet GetClaimedResources() const { return ClaimedResources; }
 	
-	FORCEINLINE EGameplayTaskState GetState() const { return TaskState; }
-	FORCEINLINE bool IsActive() const { return (TaskState == EGameplayTaskState::Active); }
-	FORCEINLINE bool IsPaused() const { return (TaskState == EGameplayTaskState::Paused); }
-	FORCEINLINE bool IsFinished() const { return (TaskState == EGameplayTaskState::Finished); }
+	inline EGameplayTaskState GetState() const { return TaskState; }
+	inline bool IsActive() const { return (TaskState == EGameplayTaskState::Active); }
+	inline bool IsPaused() const { return (TaskState == EGameplayTaskState::Paused); }
+	inline bool IsFinished() const { return (TaskState == EGameplayTaskState::Finished); }
 	
 	UGameplayTask* GetChildTask() const { return ChildTask; }
 	IGameplayTaskOwnerInterface* GetTaskOwner() const { return TaskOwner.IsValid() ? &(*TaskOwner) : nullptr; }

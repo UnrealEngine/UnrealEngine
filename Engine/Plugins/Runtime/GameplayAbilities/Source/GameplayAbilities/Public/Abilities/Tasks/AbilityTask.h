@@ -148,7 +148,7 @@ class UAbilityTask : public UGameplayTask
 
 	// this function has been added to make sure AbilityTasks don't use this method
 	template <class T>
-	FORCEINLINE static T* NewTask(UObject* WorldContextObject, FName InstanceName = FName())
+	inline static T* NewTask(UObject* WorldContextObject, FName InstanceName = FName())
 	{
 		static_assert(DelayedFalse<T>(), "UAbilityTask::NewTask should never be used. Use NewAbilityTask instead");
 		return nullptr;

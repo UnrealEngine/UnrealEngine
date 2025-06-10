@@ -267,17 +267,17 @@ struct FGameplayDebuggerDataPackHeader
 
 	FGameplayDebuggerDataPackHeader() : DataVersion(0), SyncCounter(0), DataSize(0), DataOffset(0), bIsCompressed(false) {}
 
-	FORCEINLINE bool Equals(const FGameplayDebuggerDataPackHeader& Other) const
+	inline bool Equals(const FGameplayDebuggerDataPackHeader& Other) const
 	{
 		return (DataVersion == Other.DataVersion) && (DataSize == Other.DataSize) && (DataOffset == Other.DataOffset);
 	}
 
-	FORCEINLINE bool operator==(const FGameplayDebuggerDataPackHeader& Other) const
+	inline bool operator==(const FGameplayDebuggerDataPackHeader& Other) const
 	{
 		return Equals(Other);
 	}
 
-	FORCEINLINE bool operator!=(const FGameplayDebuggerDataPackHeader& Other) const
+	inline bool operator!=(const FGameplayDebuggerDataPackHeader& Other) const
 	{
 		return !Equals(Other);
 	}
@@ -331,13 +331,13 @@ struct FGameplayDebuggerDataPack
 	GAMEPLAYDEBUGGER_API void OnPacketRequest(int16 DataVersion, int32 DataOffset);
 
 	/** get replication progress in (0..1) range */
-	FORCEINLINE float GetProgress() const
+	inline float GetProgress() const
 	{
 		return (Header.DataOffset != Header.DataSize) ? (static_cast<float>(Header.DataOffset) / static_cast<float>(Header.DataSize)) : 1.0f;
 	}
 
 	/** is replication in progress? */
-	FORCEINLINE bool IsInProgress() const
+	inline bool IsInProgress() const
 	{
 		return (Header.DataSize > 0) && (Header.DataOffset < Header.DataSize);
 	}

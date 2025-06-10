@@ -11,18 +11,18 @@ class FString;
 struct FGenericPlatformInput
 {
 public:
-	FORCEINLINE static uint32 GetKeyMap( uint32* KeyCodes, FString* KeyNames, uint32 MaxMappings )
+	inline static uint32 GetKeyMap( uint32* KeyCodes, FString* KeyNames, uint32 MaxMappings )
 	{
 		return 0;
 	}
 
-	FORCEINLINE static uint32 GetCharKeyMap(uint32* KeyCodes, FString* KeyNames, uint32 MaxMappings)
+	inline static uint32 GetCharKeyMap(uint32* KeyCodes, FString* KeyNames, uint32 MaxMappings)
 	{
 		return 0;
 	}
 
 	/** Remap a given key to something else if necessary. */
-	FORCEINLINE static FKey RemapKey(FKey Key) { return Key; }
+	inline static FKey RemapKey(FKey Key) { return Key; }
 
 	static FKey GetGamepadAcceptKey()
 	{
