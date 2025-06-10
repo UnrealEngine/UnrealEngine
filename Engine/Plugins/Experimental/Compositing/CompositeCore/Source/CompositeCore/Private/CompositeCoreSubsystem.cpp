@@ -105,19 +105,19 @@ void UCompositeCoreSubsystem::UnregisterPrimitives(const TArray<UPrimitiveCompon
 	}
 }
 
-void UCompositeCoreSubsystem::SetPostRenderWork(UE::CompositeCore::FPostRenderWork&& InWork)
+void UCompositeCoreSubsystem::SetRenderWork(UE::CompositeCore::FRenderWork&& InWork)
 {
 	if (CompositeCoreViewExtension.IsValid())
 	{
-		CompositeCoreViewExtension->SetPostRenderWork_GameThread(MoveTemp(InWork));
+		CompositeCoreViewExtension->SetRenderWork_GameThread(MoveTemp(InWork));
 	}
 }
 
-void UCompositeCoreSubsystem::ResetPostRenderWork()
+void UCompositeCoreSubsystem::ResetRenderWork()
 {
 	if (CompositeCoreViewExtension.IsValid())
 	{
-		CompositeCoreViewExtension->ResetPostRenderWork_GameThread();
+		CompositeCoreViewExtension->ResetRenderWork_GameThread();
 	}
 }
 

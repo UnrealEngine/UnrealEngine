@@ -17,7 +17,7 @@ class UPrimitiveComponent;
 namespace UE::CompositeCore
 {
 	struct FBuiltInRenderPassOptions;
-	struct FPostRenderWork;
+	struct FRenderWork;
 }
 
 /**
@@ -57,11 +57,11 @@ public:
 	/* Unregister multiple primitives from compositing. */
 	UE_API void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
-	/* Set post-processing frame render work. */
-	UE_API void SetPostRenderWork(UE::CompositeCore::FPostRenderWork&& InWork);
+	/* Set scene view extension frame render work. */
+	UE_API void SetRenderWork(UE::CompositeCore::FRenderWork&& InWork);
 
-	/* Reset post-processing frame render work. */
-	UE_API void ResetPostRenderWork();
+	/* Reset scene view extension frame render work. */
+	UE_API void ResetRenderWork();
 
 	/* Set built-in composite render pass options. */
 	UE_API void SetBuiltInRenderPassOptions(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions);

@@ -34,11 +34,11 @@ namespace UE
 		{
 		}
 
-		const FPostRenderWork& FPostRenderWork::GetDefault()
+		const FRenderWork& FRenderWork::GetDefault()
 		{
-			static FPostRenderWork DefaultRenderWork = []() -> FPostRenderWork
+			static FRenderWork DefaultRenderWork = []() -> FRenderWork
 				{
-					FPostRenderWork RenderWork;
+					FRenderWork RenderWork;
 					TArray<const FCompositeCorePassProxy*>& SSRInputWork = RenderWork.FramePasses.Add(ISceneViewExtension::EPostProcessingPass::SSRInput);
 					TArray<const FCompositeCorePassProxy*>& AfterTonemapWork = RenderWork.FramePasses.Add(ISceneViewExtension::EPostProcessingPass::Tonemap);
 
@@ -61,14 +61,14 @@ namespace UE
 			return DefaultRenderWork;
 		}
 
-		FPostRenderWork::FPostRenderWork()
+		FRenderWork::FRenderWork()
 			: ExternalInputs{}
 			, PreprocessingPasses{}
 			, FramePasses{}
 			, FrameAllocator{new FSceneRenderingBulkObjectAllocator}
 		{ }
 
-		bool FPostRenderWork::IsEmpty() const
+		bool FRenderWork::IsEmpty() const
 		{
 			bool bIsEmpty = true;
 

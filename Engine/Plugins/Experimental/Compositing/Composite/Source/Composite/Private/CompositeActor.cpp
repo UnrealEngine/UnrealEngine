@@ -104,15 +104,15 @@ namespace UE
 				}
 			}
 
-			/* Get post-processing render work (per frame) given the current composite actor properties. */
-			UE::CompositeCore::FPostRenderWork GetPostRenderWork(const ACompositeActor& InCompositeActor)
+			/* Gather render work (per frame) given the current composite actor properties. */
+			UE::CompositeCore::FRenderWork GatherFrameRenderWork(const ACompositeActor& InCompositeActor)
 			{
 				if (InCompositeActor.CompositeLayers.IsEmpty())
 				{
 					return {};
 				}
 
-				UE::CompositeCore::FPostRenderWork RenderWork;
+				UE::CompositeCore::FRenderWork RenderWork;
 				TArray<TObjectPtr<UCompositeLayerBase>> Layers;
 
 				TObjectPtr<UCompositeLayerBase> SoloLayer = FindSoloLayer(InCompositeActor.CompositeLayers);
@@ -248,7 +248,7 @@ void ACompositeActor::Tick(float DeltaTime)
 	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
 	if (IsValid(Subsystem))
 	{
-		Subsystem->SetPostRenderWork(UE::Composite::Private::GetPostRenderWork(*this));
+		Subsystem->SetRenderWork(UE::Composite::Private::GatherFrameRenderWork(*this));
 
 		UE::CompositeCore::FBuiltInRenderPassOptions Options;
 		if (bOverridesViewUserFlags)
@@ -572,7 +572,7 @@ void ACompositeActor::RemoveAllState()
 	
 	if (IsValid(Subsystem))
 	{
-		Subsystem->ResetPostRenderWork();
+		Subsystem->ResetRenderWork();
 		Subsystem->ResetBuiltInRenderPassOptions();
 	}
 

@@ -45,11 +45,11 @@ public:
 	/** Unregister primitives for compositing. */
 	void UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
-	/** Set post-processing render work to be enqueued on the render thread. */
-	void SetPostRenderWork_GameThread(UE::CompositeCore::FPostRenderWork&& InWork);
+	/** Set frame render work to be enqueued on the render thread. */
+	void SetRenderWork_GameThread(UE::CompositeCore::FRenderWork&& InWork);
 
-	/** Reset post-processing render work. */
-	void ResetPostRenderWork_GameThread();
+	/** Reset frame render work. */
+	void ResetRenderWork_GameThread();
 
 	/** Set options for built-in composite custom render pass. */
 	void SetBuiltInRenderPassOptions_GameThread(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions);
@@ -82,7 +82,7 @@ private:
 	using FExternalTextureMap = TSortedMap<int32, UE::CompositeCore::FPassInput>;
 
 	/** Getter for the frame render work, either from the actor or default. */
-	const UE::CompositeCore::FPostRenderWork& GetRenderWork() const;
+	const UE::CompositeCore::FRenderWork& GetRenderWork() const;
 
 	/** Active check to avoid work in post-processing. */
 	bool IsActiveForView(const FSceneView& InView) const;
@@ -129,7 +129,7 @@ private:
 	TMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
 
 	/** Custom render work. */
-	TOptional<UE::CompositeCore::FPostRenderWork> PostRenderWork_RenderThread;
+	TOptional<UE::CompositeCore::FRenderWork> RenderWork_RenderThread;
 
 	/** Built-in composite render pass options.*/
 	TOptional<UE::CompositeCore::FBuiltInRenderPassOptions> BuiltInRenderPassOptions;

@@ -44,7 +44,7 @@ namespace UE
 		static constexpr ResourceId BUILT_IN_CRP_ID = 1;
 		/** Built-in empty/black identifier. */
 		static constexpr ResourceId BUILT_IN_EMPTY_ID = 2;
-		/** First identifier of the external texture inputs, see ExternalInputs on FPostRenderWork. */
+		/** First identifier of the external texture inputs, see ExternalInputs on FRenderWork. */
 		static constexpr ResourceId EXTERNAL_RANGE_START_ID = 100;
 
 		/** Texture resource metadata. */
@@ -222,14 +222,14 @@ namespace UE
 			bool bOpacifyOutput;
 		};
 
-		/** Render-thread struct for render post-processing work per frame. */
-		struct FPostRenderWork final
+		/** Render-thread struct for scene view extension render work per frame. */
+		struct FRenderWork final
 		{
 			/** Default frame work. */
-			static UE_API const FPostRenderWork& GetDefault();
+			static UE_API const FRenderWork& GetDefault();
 
 			/** Constructor. */
-			UE_API FPostRenderWork();
+			UE_API FRenderWork();
 
 			/** Returns true if there are no active work passes. */
 			bool IsEmpty() const;

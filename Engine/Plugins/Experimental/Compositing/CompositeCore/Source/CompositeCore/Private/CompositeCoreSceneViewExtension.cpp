@@ -123,7 +123,7 @@ void FCompositeCoreSceneViewExtension::UnregisterPrimitives_GameThread(const TAr
 	}
 }
 
-void FCompositeCoreSceneViewExtension::SetPostRenderWork_GameThread(UE::CompositeCore::FPostRenderWork&& InWork)
+void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCore::FRenderWork&& InWork)
 {
 	bHasCustomRenderWork = !InWork.IsEmpty();
 
@@ -153,12 +153,12 @@ void FCompositeCoreSceneViewExtension::SetPostRenderWork_GameThread(UE::Composit
 					}
 				}
 
-				SVE->PostRenderWork_RenderThread = MoveTemp(InWork);
+				SVE->RenderWork_RenderThread = MoveTemp(InWork);
 			}
 		});
 }
 
-void FCompositeCoreSceneViewExtension::ResetPostRenderWork_GameThread()
+void FCompositeCoreSceneViewExtension::ResetRenderWork_GameThread()
 {
 	bHasCustomRenderWork = false;
 
@@ -168,7 +168,7 @@ void FCompositeCoreSceneViewExtension::ResetPostRenderWork_GameThread()
 			TSharedPtr<FCompositeCoreSceneViewExtension> SVE = StaticCastSharedPtr<FCompositeCoreSceneViewExtension>(WeakThis.Pin());
 			if (SVE.IsValid())
 			{
-				SVE->PostRenderWork_RenderThread.Reset();
+				SVE->RenderWork_RenderThread.Reset();
 				SVE->ExternalInputs_RenderThread.Reset();
 			}
 		});
@@ -208,15 +208,15 @@ int32 FCompositeCoreSceneViewExtension::GetPriority() const
 	return GetDefault<UCompositeCorePluginSettings>()->SceneViewExtensionPriority;
 }
 
-const UE::CompositeCore::FPostRenderWork& FCompositeCoreSceneViewExtension::GetRenderWork() const
+const UE::CompositeCore::FRenderWork& FCompositeCoreSceneViewExtension::GetRenderWork() const
 {
-	if (PostRenderWork_RenderThread.IsSet())
+	if (RenderWork_RenderThread.IsSet())
 	{
-		return PostRenderWork_RenderThread.GetValue();
+		return RenderWork_RenderThread.GetValue();
 	}
 	else
 	{
-		return UE::CompositeCore::FPostRenderWork::GetDefault();
+		return UE::CompositeCore::FRenderWork::GetDefault();
 	}
 }
 
