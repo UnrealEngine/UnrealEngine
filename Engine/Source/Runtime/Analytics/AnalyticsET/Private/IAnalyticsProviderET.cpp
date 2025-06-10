@@ -622,9 +622,6 @@ void FAnalyticsProviderET::RecordEvent(FString&& EventName, const TArray<FAnalyt
 	// Check for duplicate attributes against themselves
 	CheckForDuplicateAttributes(EventName, Attributes);
 
-	// Check for duplicate attributes against the defaults
-	CheckForDuplicateAttributes(EventName, Attributes, GetDefaultEventAttributesSafe());
-
 	// let higher level code filter the decision of whether to send the event
 	if (ShouldRecordEvent(EventName))
 	{
