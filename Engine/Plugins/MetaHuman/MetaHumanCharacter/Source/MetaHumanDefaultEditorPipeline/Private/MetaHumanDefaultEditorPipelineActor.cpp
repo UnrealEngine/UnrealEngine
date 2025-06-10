@@ -10,8 +10,9 @@
 
 #include "Algo/Find.h"
 #include "ChaosClothAsset/ClothComponent.h"
-#include "GroomComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "GroomComponent.h"
+#include "Logging/StructuredLog.h"
 
 namespace UE::MetaHuman::Private
 {
