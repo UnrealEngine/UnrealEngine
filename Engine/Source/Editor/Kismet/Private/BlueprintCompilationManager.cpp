@@ -3270,8 +3270,6 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 	// we may want to search the entire graph some day, but that would be expensive:
 	for (TObjectIterator<UObjectRedirector> Itr; Itr; ++Itr)
 	{
-		Itr->ConditionalPreload();
-
 		if (Itr->DestinationObject && 
 			Itr->DestinationObject->HasAnyFlags(RF_ClassDefaultObject|RF_ArchetypeObject))
 		{
