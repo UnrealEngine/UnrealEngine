@@ -8,6 +8,7 @@
 #include "Engine/Blueprint.h"
 #include "JsonObjectGraph/Stringify.h"
 #include "Stats/StatsMisc.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/Package.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"

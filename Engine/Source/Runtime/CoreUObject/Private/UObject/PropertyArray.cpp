@@ -5,6 +5,7 @@
 #include "Misc/ScopeExit.h"
 #include "Templates/Greater.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/UnrealTypePrivate.h"

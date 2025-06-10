@@ -13,6 +13,7 @@
 #include "IOptimusGeneratedClassDefiner.h"
 #include "OptimusHelpers.h"
 #include "Exporters/Exporter.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UnrealExporter.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/EngineVersion.h"

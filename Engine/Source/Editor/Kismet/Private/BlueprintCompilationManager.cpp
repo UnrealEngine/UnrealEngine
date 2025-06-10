@@ -44,6 +44,7 @@
 #include "Trace/Trace.inl"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/MetaData.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/UObjectHash.h"
 #include "Kismet2/KismetDebugUtilities.h"

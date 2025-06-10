@@ -8,6 +8,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"

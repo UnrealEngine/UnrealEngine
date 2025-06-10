@@ -8,6 +8,7 @@
 #include "Misc/CoreMisc.h"
 #include "Misc/Paths.h"
 #include "Misc/FeedbackContext.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/Class.h"

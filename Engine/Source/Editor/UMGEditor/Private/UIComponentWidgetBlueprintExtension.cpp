@@ -9,6 +9,7 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "WidgetBlueprintEditor.h"
 
 #define LOCTEXT_NAMESPACE "UIComponentWidgetBlueprintExtension"

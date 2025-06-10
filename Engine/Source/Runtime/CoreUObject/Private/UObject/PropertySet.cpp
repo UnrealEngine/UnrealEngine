@@ -3,6 +3,7 @@
 #include "UObject/UnrealType.h"
 
 #include "Misc/ScopeExit.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/UnrealTypePrivate.h"
 #include "UObject/UObjectThreadContext.h"

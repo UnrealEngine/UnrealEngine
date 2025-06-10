@@ -35,6 +35,7 @@
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/FastReferenceCollector.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/UObjectIterator.h"

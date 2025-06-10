@@ -4,6 +4,7 @@
 
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "UObject/LinkerPlaceholderFunction.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/PropertyTypeName.h"
 #include "UObject/UnrealTypePrivate.h"

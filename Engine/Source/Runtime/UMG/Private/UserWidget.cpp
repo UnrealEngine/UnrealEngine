@@ -8,6 +8,7 @@
 #include "Sound/SlateSound.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Trace/SlateMemoryTags.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 #include "Components/NamedSlot.h"

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "HAL/IConsoleManager.h"
 #include "UObject/NonNullPropertyUtils.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/Casts.h"
 #include "UObject/Interface.h"

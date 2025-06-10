@@ -7,6 +7,7 @@
 #include "String/LexFromString.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/PropertyTypeName.h"
 

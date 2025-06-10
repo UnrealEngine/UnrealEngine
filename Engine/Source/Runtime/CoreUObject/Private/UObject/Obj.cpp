@@ -41,6 +41,7 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/UnrealType.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectAnnotation.h"
