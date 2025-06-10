@@ -91,9 +91,13 @@ namespace UnrealBuildTool.Rules
 
 					// USD
 					PublicSystemIncludePaths.Add(USDIncludeDirectory);
-					var USDBinDir = Path.Combine(ModuleDirectory, "..", "ThirdParty", "Linux", "bin", Target.Architecture.LinuxName);
-					PrivateRuntimeLibraryPaths.Add(USDBinDir);
-					foreach (string LibPath in Directory.EnumerateFiles(USDBinDir, "*.so", SearchOption.AllDirectories))
+					string USDLibDir = Path.Combine(
+						ThirdPartyUSDDirectory,
+						"Unix",
+						Target.Architecture.LinuxName,
+						"lib");
+					PrivateRuntimeLibraryPaths.Add(USDLibDir);
+					foreach (string LibPath in Directory.EnumerateFiles(USDLibDir, "*.so", SearchOption.AllDirectories))
 					{
 						PublicAdditionalLibraries.Add(LibPath);
 						RuntimeDependencies.Add(LibPath);

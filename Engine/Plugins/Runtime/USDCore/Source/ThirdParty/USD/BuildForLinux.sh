@@ -5,26 +5,59 @@ set -e
 LIBRARY_NAME=OpenUSD
 REPOSITORY_NAME=OpenUSD
 
+# Informational, for the usage message.
+CURRENT_LIBRARY_VERSION=25.05
+
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
-BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
+BUILD_SCRIPT_LOCATION=`cd $(dirname "$BASH_SOURCE"); pwd`
 
-LIBRARY_VERSION=25.05
+UsageAndExit()
+{
+    echo "Build $LIBRARY_NAME for use with Unreal Engine on Linux"
+    echo
+    echo "Usage:"
+    echo
+    echo "    $BUILD_SCRIPT_NAME <$LIBRARY_NAME Version>"
+    echo
+    echo "Usage examples:"
+    echo
+    echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION"
+    echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION."
+    echo
+    exit 1
+}
 
-# This path may be adjusted to point to wherever the OpenUSD source is located.
-# It is typically obtained by either downloading a zip/tarball of the source
-# code, or more commonly by cloning the GitHub repository, e.g. for the
-# current engine OpenUSD version:
-#     git clone --branch v25.05 https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
+# Get version from arguments.
+LIBRARY_VERSION=$1
+if [ -z "$LIBRARY_VERSION" ]
+then
+    UsageAndExit
+fi
+
+# OpenUSD is not currently supported on aarch64 Linux due to missing
+# Python support.
+ARCH_NAME=x86_64-unknown-linux-gnu
+
+# This path may be adjusted to point to wherever the OpenUSD source is
+# located. It is typically obtained by either downloading a zip/tarball of
+# the source code, or more commonly by cloning the GitHub repository, e.g.:
+#     git clone --branch <version tag> https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
 # Then from inside the cloned OpenUSD_src directory, apply all patches sitting
 # next to this build script:
-#     git apply <build script dir>/OpenUSD_v2505_*.patch
+#     git apply <build script location>/OpenUSD_*.patch
 # Note also that this path may be emitted as part of OpenUSD error messages, so
 # it is suggested that it not reveal any sensitive information.
 OPENUSD_SOURCE_LOCATION="/tmp/${REPOSITORY_NAME}_src"
 
-ARCH_NAME=x86_64-unknown-linux-gnu
+PLATFORM_NAME=Linux
 
-UE_ENGINE_LOCATION=`cd $BUILD_SCRIPT_DIR/../../../../../..; pwd`
+UE_ENGINE_LOCATION=`cd $BUILD_SCRIPT_LOCATION/../../../../../..; pwd`
+
+# Architecture-dependent strings and paths.
+ARCH_STRING=X64
+PYTHON_PLATFORM_NAME=$PLATFORM_NAME
+ENGINE_BINARIES_LOCATION="$UE_ENGINE_LOCATION/Binaries/$PYTHON_PLATFORM_NAME"
+PYTHON_NATIVE_PLATFORM_NAME=$PLATFORM_NAME
 
 UE_SOURCE_THIRD_PARTY_LOCATION="$UE_ENGINE_LOCATION/Source/ThirdParty"
 TBB_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Intel/TBB/Deploy/oneTBB-2021.13.0"
@@ -43,13 +76,12 @@ MATERIALX_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/MaterialX/Deploy/MaterialX-1
 MATERIALX_LIB_LOCATION="$MATERIALX_LOCATION/Unix/$ARCH_NAME/lib"
 MATERIALX_CMAKE_LOCATION="$MATERIALX_LIB_LOCATION/cmake/MaterialX"
 
-PYTHON_BINARIES_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/Python3/Linux"
-PYTHON_EXECUTABLE_LOCATION="$PYTHON_BINARIES_LOCATION/bin/python3"
-PYTHON_SOURCE_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Python3/Linux"
+PYTHON_EXECUTABLE_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/Python3/$PYTHON_NATIVE_PLATFORM_NAME/bin/python3"
+PYTHON_SOURCE_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Python3/$PLATFORM_NAME"
 PYTHON_INCLUDE_LOCATION="$PYTHON_SOURCE_LOCATION/include"
-PYTHON_LIBRARY_LOCATION="$PYTHON_BINARIES_LOCATION/lib/libpython3.11.so"
+PYTHON_LIBRARY_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/Python3/$PLATFORM_NAME/lib/libpython3.11.so"
 
-UE_MODULE_USD_LOCATION=$BUILD_SCRIPT_DIR
+UE_MODULE_USD_LOCATION=$BUILD_SCRIPT_LOCATION
 
 BUILD_LOCATION="$UE_MODULE_USD_LOCATION/Intermediate"
 
@@ -118,17 +150,23 @@ cmake --install .
 
 popd > /dev/null
 
-INSTALL_BIN_LOCATION="$INSTALL_LOCATION/bin"
-INSTALL_LIB_LOCATION="$INSTALL_LOCATION/lib"
+BUILD_BIN_LOCATION="$INSTALL_LOCATION/bin"
+BUILD_LIB_LOCATION="$INSTALL_LOCATION/lib"
+
+INSTALL_LIB_LOCATION="$INSTALL_LOCATION/Unix/$ARCH_NAME/lib"
 
 echo Removing command-line tools...
-rm -rf "$INSTALL_BIN_LOCATION"
+rm -rf "$BUILD_BIN_LOCATION"
+
+echo Moving shared libraries to lib directory...
+mkdir -p $INSTALL_LIB_LOCATION
+mv $BUILD_LIB_LOCATION/*.so $INSTALL_LIB_LOCATION
 
 echo Moving built-in $LIBRARY_NAME plugins to UsdResources plugins directory...
-INSTALL_RESOURCES_LOCATION="$INSTALL_LOCATION/Resources/UsdResources/Linux"
+INSTALL_RESOURCES_LOCATION="$INSTALL_LOCATION/Resources/UsdResources/$PLATFORM_NAME/$ARCH_STRING"
 INSTALL_RESOURCES_PLUGINS_LOCATION="$INSTALL_RESOURCES_LOCATION/plugins"
 mkdir -p $INSTALL_RESOURCES_LOCATION
-mv "$INSTALL_LIB_LOCATION/usd" "$INSTALL_RESOURCES_PLUGINS_LOCATION"
+mv "$BUILD_LIB_LOCATION/usd" "$INSTALL_RESOURCES_PLUGINS_LOCATION"
 
 echo Moving $LIBRARY_NAME plugin shared libraries to lib directory...
 INSTALL_PLUGIN_LOCATION="$INSTALL_LOCATION/plugin"
@@ -155,16 +193,15 @@ echo Removing Python .pyc files...
 find "$INSTALL_LOCATION" -name "*.pyc" -delete
 
 echo Removing pxr.Tf.testenv Python module...
-rm -rf "$INSTALL_LOCATION/lib/python/pxr/Tf/testenv"
+rm -rf "$BUILD_LIB_LOCATION/python/pxr/Tf/testenv"
 
 echo Moving Python modules to Content...
-INSTALL_CONTENT_LOCATION="$INSTALL_LOCATION/Content/Python/Lib/Linux/site-packages"
+INSTALL_CONTENT_LOCATION="$INSTALL_LOCATION/Content/Python/Lib/$PLATFORM_NAME/$ARCH_STRING/site-packages"
 mkdir -p "$INSTALL_CONTENT_LOCATION"
-mv "$INSTALL_LOCATION/lib/python/pxr" "$INSTALL_CONTENT_LOCATION"
-rmdir "$INSTALL_LOCATION/lib/python"
+mv "$BUILD_LIB_LOCATION/python/pxr" "$INSTALL_CONTENT_LOCATION"
+rmdir "$BUILD_LIB_LOCATION/python"
 
-echo Removing share directory...
-rm -rf "$INSTALL_LOCATION/share"
+rmdir "$BUILD_LIB_LOCATION"
 
 # The locations of the shared libraries where they will live when ultimately
 # deployed are used to generate relative paths for use as rpaths and as
@@ -172,24 +209,23 @@ rm -rf "$INSTALL_LOCATION/share"
 # The OpenUSD Python module shared libraries and OpenUSD plugins all exist at
 # the same directory level, so any of them can be used to generate a relative
 # path.
-USD_PLUGIN_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Resources/UsdResources/Linux/plugins/usd"
-USD_PYTHON_MODULE_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Content/Python/Lib/Linux/site-packages/pxr/Usd"
-USD_LIBS_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Source/ThirdParty/Linux/bin/$ARCH_NAME"
+USD_PLUGIN_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Resources/UsdResources/$PLATFORM_NAME/$ARCH_STRING/plugins/usd"
+USD_PYTHON_MODULE_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Content/Python/Lib/$PLATFORM_NAME/$ARCH_STRING/site-packages/pxr/Usd"
+USD_LIBS_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Source/ThirdParty/USD/Unix/$ARCH_NAME/lib"
 
 echo Adjusting plugInfo.json LibraryPath fields...
-USD_PLUGIN_TO_USD_LIBS_REL_PATH=`python -c "import os.path; print(os.path.relpath('$USD_LIBS_LOCATION', '$USD_PLUGIN_LOCATION'))"`
+USD_PLUGIN_TO_USD_LIBS_REL_PATH=`$PYTHON_EXECUTABLE_LOCATION -c "import os.path; print(os.path.relpath('$USD_LIBS_LOCATION', '$USD_PLUGIN_LOCATION'))"`
 
 for PLUG_INFO_FILE in `find $INSTALL_RESOURCES_LOCATION -name plugInfo.json | xargs grep LibraryPath -l`
 do
-    sed -i "s|\"LibraryPath\": \"[\./]\+\(.*\)\"|\"LibraryPath\": \"$USD_PLUGIN_TO_USD_LIBS_REL_PATH/\1\"|" $PLUG_INFO_FILE
+    $PYTHON_EXECUTABLE_LOCATION $BUILD_SCRIPT_LOCATION/modify_plugInfo_file.py $PLUG_INFO_FILE $USD_PLUGIN_TO_USD_LIBS_REL_PATH
 done
 
 echo Cleaning @rpath entries for shared libraries...
 # The OpenUSD Python modules link first against the OpenUSD libraries within
 # the plugin directory followed by libraries in the engine binaries.
-ENGINE_BINARIES_LOCATION="$UE_ENGINE_LOCATION/Binaries/Linux"
-PYTHON_TO_USD_LIBS_REL_PATH=`python -c "import os.path; print(os.path.relpath('$USD_LIBS_LOCATION', '$USD_PYTHON_MODULE_LOCATION'))"`
-PYTHON_TO_ENGINE_BINARIES_REL_PATH=`python -c "import os.path; print(os.path.relpath('$ENGINE_BINARIES_LOCATION', '$USD_PYTHON_MODULE_LOCATION'))"`
+PYTHON_TO_USD_LIBS_REL_PATH=`$PYTHON_EXECUTABLE_LOCATION -c "import os.path; print(os.path.relpath('$USD_LIBS_LOCATION', '$USD_PYTHON_MODULE_LOCATION'))"`
+PYTHON_TO_ENGINE_BINARIES_REL_PATH=`$PYTHON_EXECUTABLE_LOCATION -c "import os.path; print(os.path.relpath('$ENGINE_BINARIES_LOCATION', '$USD_PYTHON_MODULE_LOCATION'))"`
 
 for PY_SHARED_LIB in `find $INSTALL_CONTENT_LOCATION -name '*.so'`
 do
@@ -198,7 +234,7 @@ done
 
 # The OpenUSD libraries link first against sibling libraries in the same
 # directory followed by libraries in the engine binaries.
-USD_LIBS_TO_ENGINE_BINARIES_REL_PATH=`python -c "import os.path; print(os.path.relpath('$ENGINE_BINARIES_LOCATION', '$USD_LIBS_LOCATION'))"`
+USD_LIBS_TO_ENGINE_BINARIES_REL_PATH=`$PYTHON_EXECUTABLE_LOCATION -c "import os.path; print(os.path.relpath('$ENGINE_BINARIES_LOCATION', '$USD_LIBS_LOCATION'))"`
 
 for USD_SHARED_LIB in `find $INSTALL_LIB_LOCATION -name '*.so'`
 do

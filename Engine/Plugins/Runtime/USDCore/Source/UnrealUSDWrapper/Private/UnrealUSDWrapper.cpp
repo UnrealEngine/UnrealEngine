@@ -1073,7 +1073,11 @@ public:
 		UsdPluginsPath /= FPaths::Combine(TEXT("Win64"), TEXT("X64"), TEXT("plugins"));
 #endif
 #elif PLATFORM_LINUX
-		UsdPluginsPath /= FPaths::Combine(TEXT("Linux"), TEXT("plugins"));
+#if PLATFORM_CPU_ARM_FAMILY
+		UsdPluginsPath /= FPaths::Combine(TEXT("Linux"), TEXT("Arm64"), TEXT("plugins"));
+#else
+		UsdPluginsPath /= FPaths::Combine(TEXT("Linux"), TEXT("X64"), TEXT("plugins"));
+#endif
 #elif PLATFORM_MAC
 		UsdPluginsPath /= FPaths::Combine(TEXT("Mac"), TEXT("plugins"));
 #endif	  // PLATFORM_WINDOWS
@@ -1095,7 +1099,11 @@ public:
 		TargetDllFolder /= FPaths::Combine(TEXT("USD"), TEXT("VS2015"), TEXT("x64"), TEXT("bin"));
 #endif
 #elif PLATFORM_LINUX
-		TargetDllFolder /= FPaths::Combine(TEXT("Linux"), TEXT("bin"), TEXT("x86_64-unknown-linux-gnu"));
+#if PLATFORM_CPU_ARM_FAMILY
+		TargetDllFolder /= FPaths::Combine(TEXT("USD"), TEXT("Unix"), TEXT("aarch64-unknown-linux-gnueabi"), TEXT("lib"));
+#else
+		TargetDllFolder /= FPaths::Combine(TEXT("USD"), TEXT("Unix"), TEXT("x86_64-unknown-linux-gnu"), TEXT("lib"));
+#endif
 #elif PLATFORM_MAC
 		TargetDllFolder /= FPaths::Combine(TEXT("Mac"), TEXT("bin"));
 #endif	  // PLATFORM_WINDOWS
