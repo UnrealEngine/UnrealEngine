@@ -1819,7 +1819,7 @@ bool FUnixPlatformProcess::GetPerFrameProcessorUsage(uint32 ProcessId, float& Pr
 
 	if (ProcStatFile == nullptr)
 	{
-		UE_CLOG(bProcStatPrintHasHappened, LogUtilization, Verbose, TEXT("Failed to open /proc/stat."));
+		UE_CLOG(!bProcStatPrintHasHappened, LogUtilization, Verbose, TEXT("Failed to open /proc/stat."));
 		bProcStatPrintHasHappened = true;
 		return false;
 	}
@@ -1827,7 +1827,7 @@ bool FUnixPlatformProcess::GetPerFrameProcessorUsage(uint32 ProcessId, float& Pr
 	// First line of the file is the total CPU usage so no need to tally everything together
 	if (fgets(Buffer, sizeof(Buffer), ProcStatFile) == nullptr)
 	{
-		UE_CLOG(bProcStatParsePrintHappened, LogUtilization, Verbose, TEXT("Failed to parse the first line of /proc/stat."));
+		UE_CLOG(!bProcStatParsePrintHappened, LogUtilization, Verbose, TEXT("Failed to parse the first line of /proc/stat."));
 		bProcStatParsePrintHappened = true;
 		fclose(ProcStatFile);
 		return false;
@@ -1850,14 +1850,14 @@ bool FUnixPlatformProcess::GetPerFrameProcessorUsage(uint32 ProcessId, float& Pr
 
 	if (ProcPIDStatFile == nullptr)
 	{
-		UE_CLOG(bProcPIDPrintHappened, LogUtilization, Verbose, TEXT("Could not open /proc/%d/stat to read PID usage."), ProcessId);
+		UE_CLOG(!bProcPIDPrintHappened, LogUtilization, Verbose, TEXT("Could not open /proc/%d/stat to read PID usage."), ProcessId);
 		bProcPIDPrintHappened = true;
 		return false;
 	}
 	
 	if (fgets(Buffer, sizeof(Buffer), ProcPIDStatFile) == nullptr)
 	{
-		UE_CLOG(bProcPIDParsePrintHappened, LogUtilization, Verbose, TEXT("Could not get the first line of the PID stats file."));
+		UE_CLOG(!bProcPIDParsePrintHappened, LogUtilization, Verbose, TEXT("Could not get the first line of the PID stats file."));
 		bProcPIDParsePrintHappened = true;
 		fclose(ProcPIDStatFile);
 		return false;

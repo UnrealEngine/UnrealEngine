@@ -1344,12 +1344,6 @@ static void UpdateCoreCsvStats_BeginFrame()
 		    float ProcessUsagePercent = 0.f, IdleUsagePercent = 0.f;
 			if (FPlatformProcess::GetPerFrameProcessorUsage(ProcessId, ProcessUsagePercent, IdleUsagePercent))
 			{
-				// This occasionally happens on Linux and I am not entirely sure why.
-				// If we have zero idle time and zero utilization assume we have full idle time
-				if (ProcessUsagePercent == 0.0f && IdleUsagePercent == 0.0f)
-				{
-					IdleUsagePercent = 1.0f;
-				}
 				CSV_CUSTOM_STAT_GLOBAL(CPUUsage_Process, ProcessUsagePercent, ECsvCustomStatOp::Set);
 				CSV_CUSTOM_STAT_GLOBAL(CPUUsage_Idle, IdleUsagePercent, ECsvCustomStatOp::Set);
 			}
