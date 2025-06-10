@@ -62,7 +62,7 @@ if [[ -z "${PLATFORMS_VERSION}" ]]; then
     PLATFORMS_VERSION="android-34"
 fi
 if [[ -z "${BUILDTOOLS_VERSION}" ]]; then
-    BUILDTOOLS_VERSION="34.0.0"
+    BUILDTOOLS_VERSION="35.0.1"
 fi
 if [[ -z "${CMAKE_VERSION}" ]]; then
     CMAKE_VERSION="3.22.1"
