@@ -73,7 +73,11 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 		{
 			if(bCanRenameNode)
 			{
-				NodeTitle = FText::FromString(ModelNode->GetName());
+				FString NodeName = ModelNode->GetName();
+				NodeName.RemoveFromStart(TEXT("DISPATCH_"));
+				NodeName.RemoveFromStart(TEXT("RigVMFunction_"));
+				NodeName.RemoveFromStart(TEXT("RigVMDispatch_"));
+				NodeTitle = FText::FromString(NodeName);
 			}
 
 			else if (const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
