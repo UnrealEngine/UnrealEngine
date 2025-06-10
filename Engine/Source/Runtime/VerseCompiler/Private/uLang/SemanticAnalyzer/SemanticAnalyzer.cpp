@@ -1051,9 +1051,14 @@ public:
     {
         if (DefinitionType && Definition.DerivedAccessLevel()._Kind == Cases<SAccessLevel::EKind::Public, SAccessLevel::EKind::Protected>)
         {
-            SemanticTypeUtils::VisitAllDefinitions(DefinitionType, [this, &Definition, VstNode](const CDefinition& Dependency, const CSymbol& /*DependencyName*/)
+            TSet<const CDefinition*> VisitedDependencies;
+            SemanticTypeUtils::VisitAllDefinitions(DefinitionType, Definition._EnclosingScope.GetPackage(), [this, &Definition, VstNode, &VisitedDependencies](const CDefinition& Dependency, const CSymbol& /*DependencyName*/)
             {
-                DetectInaccessibleDependency(Definition, Dependency, VstNode);
+                if (!VisitedDependencies.Contains(&Dependency))
+                {
+                    DetectInaccessibleDependency(Definition, Dependency, VstNode);
+                    VisitedDependencies.Insert(&Dependency);
+                }
             });
         }
     }

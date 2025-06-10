@@ -4464,7 +4464,7 @@ bool SemanticTypeUtils::IsAttributeType(const CTypeBase* Type)
     }
 }
 
-void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFunction<void(const CDefinition&,const CSymbol&)>& Functor, const bool bIsAnalyzingParametricTypeArgs)
+void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const CAstPackage* VisitorPackage, const TFunction<void(const CDefinition&,const CSymbol&)>& Functor)
 {
     const CNormalType& NormalType = Type->GetNormalType();
     switch (NormalType.GetKind())
@@ -4494,14 +4494,14 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
         {
             return;
         }
-        if (!VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(Interface.GetPackage()->_UploadedAtFNVersion))
+        if (VisitorPackage && !VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(VisitorPackage->_UploadedAtFNVersion))
         {
             return;
         }
         for (auto [TypeVariable, NegativeType, PositiveType] : Interface._TypeVariableSubstitutions)
         {
-            VisitAllDefinitions(NegativeType, Functor);
-            VisitAllDefinitions(PositiveType, Functor);
+            VisitAllDefinitions(NegativeType, VisitorPackage, Functor);
+            VisitAllDefinitions(PositiveType, VisitorPackage, Functor);
         }
         return;
     }
@@ -4509,21 +4509,19 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
     case ETypeKind::Class:
     {
         const CClass& Class = NormalType.AsChecked<CClass>();
-        // NOTE: (yiliang.siew) The functor passed in was never run previously on older parametric function type/return arguments, so need to gate this by the version that we introduced said checking.
-        if (bIsAnalyzingParametricTypeArgs && !VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(Class.GetPackage()->_UploadedAtFNVersion))
-        {
-            return;
-        }
         Functor(*Class.Definition(), Class.Definition()->GetName());
         if (&Class == Class._GeneralizedClass)
         {
             return;
         }
-
+        if (VisitorPackage && !VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(VisitorPackage->_UploadedAtFNVersion))
+        {
+            return;
+        }
         for (auto [TypeVariable, NegativeType, PositiveType] : Class._TypeVariableSubstitutions)
         {
-            VisitAllDefinitions(NegativeType, Functor, /*bIsAnalyzingParametricTypeArgs*/true);
-            VisitAllDefinitions(PositiveType, Functor, /*bIsAnalyzingParametricTypeArgs*/true);
+            VisitAllDefinitions(NegativeType, VisitorPackage, Functor);
+            VisitAllDefinitions(PositiveType, VisitorPackage, Functor);
         }
         return;
     }
@@ -4531,7 +4529,7 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
     case ETypeKind::Variable:
     {
         const CTypeVariable& TypeVariable = NormalType.AsChecked<CTypeVariable>();
-        if (!VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(TypeVariable._EnclosingScope.GetPackage()->_UploadedAtFNVersion))
+        if (VisitorPackage && !VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(VisitorPackage->_UploadedAtFNVersion))
         {
             return;
         }
@@ -4539,7 +4537,7 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
         {
             return;
         }
-        VisitAllDefinitions(TypeVariable.GetPositiveType(), Functor);
+        VisitAllDefinitions(TypeVariable.GetPositiveType(), VisitorPackage, Functor);
         return;
     }
 
@@ -4552,39 +4550,39 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
     }
 
     case ETypeKind::Array:
-        VisitAllDefinitions(NormalType.AsChecked<CArrayType>().GetElementType(), Functor);
+        VisitAllDefinitions(NormalType.AsChecked<CArrayType>().GetElementType(), VisitorPackage, Functor);
         return;
 
     case ETypeKind::Generator:
-        VisitAllDefinitions(NormalType.AsChecked<CGeneratorType>().GetElementType(), Functor);
+        VisitAllDefinitions(NormalType.AsChecked<CGeneratorType>().GetElementType(), VisitorPackage, Functor);
         return;
 
     case ETypeKind::Map:
     {
         const CMapType& MapType = NormalType.AsChecked<CMapType>();
-        VisitAllDefinitions(MapType.GetKeyType(), Functor);
-        VisitAllDefinitions(MapType.GetValueType(), Functor);
+        VisitAllDefinitions(MapType.GetKeyType(), VisitorPackage, Functor);
+        VisitAllDefinitions(MapType.GetValueType(), VisitorPackage, Functor);
         return;
     }
 
     case ETypeKind::Pointer:
     {
         const CPointerType& PointerType = NormalType.AsChecked<CPointerType>();
-        VisitAllDefinitions(PointerType.NegativeValueType(), Functor);
-        VisitAllDefinitions(PointerType.PositiveValueType(), Functor);
+        VisitAllDefinitions(PointerType.NegativeValueType(), VisitorPackage, Functor);
+        VisitAllDefinitions(PointerType.PositiveValueType(), VisitorPackage, Functor);
         return;
     }
 
     case ETypeKind::Reference:
     {
         const CReferenceType& ReferenceType = NormalType.AsChecked<CReferenceType>();
-        VisitAllDefinitions(ReferenceType.NegativeValueType(), Functor);
-        VisitAllDefinitions(ReferenceType.PositiveValueType(), Functor);
+        VisitAllDefinitions(ReferenceType.NegativeValueType(), VisitorPackage, Functor);
+        VisitAllDefinitions(ReferenceType.PositiveValueType(), VisitorPackage, Functor);
         return;
     }
 
     case ETypeKind::Option:
-        VisitAllDefinitions(NormalType.AsChecked<COptionType>().GetValueType(), Functor);
+        VisitAllDefinitions(NormalType.AsChecked<COptionType>().GetValueType(), VisitorPackage, Functor);
         return;
 
     case ETypeKind::Type:
@@ -4593,23 +4591,23 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
         if (TypeType.PositiveType() == &TypeType.GetProgram()._anyType)
         {
             // If `supertype`, visit the negative type.
-            VisitAllDefinitions(TypeType.NegativeType(), Functor);
+            VisitAllDefinitions(TypeType.NegativeType(), VisitorPackage, Functor);
         }
         else
         {
             // Otherwise, assume either the negative type is `false` or the
             // negative equivalent of `PositiveType`.
-            VisitAllDefinitions(TypeType.PositiveType(), Functor);
+            VisitAllDefinitions(TypeType.PositiveType(), VisitorPackage, Functor);
         }
         return;
     }
 
     case ETypeKind::Castable:
-        VisitAllDefinitions(&NormalType.AsChecked<CCastableType>().SuperType(), Functor);
+        VisitAllDefinitions(&NormalType.AsChecked<CCastableType>().SuperType(), VisitorPackage, Functor);
         return;
 
     case ETypeKind::Concrete:
-        VisitAllDefinitions(&NormalType.AsChecked<CConcreteType>().SuperType(), Functor);
+        VisitAllDefinitions(&NormalType.AsChecked<CConcreteType>().SuperType(), VisitorPackage, Functor);
         return;
 
     case ETypeKind::Tuple:
@@ -4617,7 +4615,7 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
         const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
         for (const CTypeBase* ElementType : TupleType.GetElements())
         {
-            VisitAllDefinitions(ElementType, Functor);
+            VisitAllDefinitions(ElementType, VisitorPackage, Functor);
         }
         return;
     }
@@ -4625,15 +4623,15 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
     case ETypeKind::Function:
     {
         const CFunctionType& FunctionType = NormalType.AsChecked<CFunctionType>();
-        VisitAllDefinitions(&FunctionType.GetParamsType(), Functor);
-        VisitAllDefinitions(&FunctionType.GetReturnType(), Functor);
+        VisitAllDefinitions(&FunctionType.GetParamsType(), VisitorPackage, Functor);
+        VisitAllDefinitions(&FunctionType.GetReturnType(), VisitorPackage, Functor);
         for (const CTypeVariable* TypeVariable : FunctionType.GetTypeVariables())
         {
-            if (!VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(TypeVariable->_EnclosingScope.GetPackage()->_UploadedAtFNVersion))
+            if (VisitorPackage && !VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(VisitorPackage->_UploadedAtFNVersion))
             {
                 continue;
             }
-            VisitAllDefinitions(TypeVariable, Functor);
+            VisitAllDefinitions(TypeVariable, VisitorPackage, Functor);
         }
         return;
     }
@@ -4641,7 +4639,7 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
     case ETypeKind::Named:
     {
         const CNamedType& NamedType = NormalType.AsChecked<CNamedType>();
-        VisitAllDefinitions(NamedType.GetValueType(), Functor);
+        VisitAllDefinitions(NamedType.GetValueType(), VisitorPackage, Functor);
         return;
     }
 
