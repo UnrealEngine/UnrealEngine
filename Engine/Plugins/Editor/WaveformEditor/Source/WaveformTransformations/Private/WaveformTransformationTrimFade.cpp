@@ -140,6 +140,15 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 	}
 }
 
+void UWaveformTransformationTrimFade::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const float MaxDuration = EndTime - StartTime;
+	EndFadeTime = FMath::Min(EndFadeTime, MaxDuration);
+	StartFadeTime = FMath::Min(StartFadeTime, MaxDuration);
+}
+
 Audio::FTransformationPtr UWaveformTransformationTrimFade::CreateTransformation() const
 {
 	return MakeUnique<FWaveTransformationTrimFade>(StartTime, EndTime, StartFadeTime, StartFadeCurve, StartSCurveSharpness, EndFadeTime, EndFadeCurve, EndSCurveSharpness);
