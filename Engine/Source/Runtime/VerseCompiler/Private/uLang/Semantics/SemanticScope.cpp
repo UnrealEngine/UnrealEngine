@@ -212,10 +212,10 @@ const CSnippet* CScope::GetSnippet() const
     return static_cast<const CSnippet*>(GetScopeOfKind(EKind::Snippet));
 }
 
-template <typename T>
-T* CScope::GetControlFunction(T* This)
+template <typename T, typename U>
+T* CScope::GetCaptureScope(U* This)
 {
-    for (T* Scope = This; Scope; Scope = Scope->_Parent)
+    for (U* Scope = This; Scope; Scope = Scope->_Parent)
     {
         if (Scope->_Kind == EKind::ControlScope)
         {
@@ -223,21 +223,21 @@ T* CScope::GetControlFunction(T* This)
         }
         if (Scope->_Kind == EKind::Function)
         {
-            return Scope;
+            return static_cast<std::conditional_t<std::is_const_v<T>, const CFunction, CFunction>*>(Scope);
         }
         return nullptr;
     }
     return nullptr;
 }
 
-CFunction* CScope::GetControlFunction()
+CCaptureScope* CScope::GetCaptureScope()
 {
-    return static_cast<CFunction*>(GetControlFunction(this));
+    return GetCaptureScope<CCaptureScope>(this);
 }
 
-const CFunction* CScope::GetControlFunction() const
+const CCaptureScope* CScope::GetCaptureScope() const
 {
-    return static_cast<const CFunction*>(GetControlFunction(this));
+    return GetCaptureScope<const CCaptureScope>(this);
 }
 
 const TSPtr<CSymbolTable>& CScope::GetSymbols() const
@@ -536,9 +536,9 @@ SResolvedDefinitionArray CScope::ResolveDefinition(const CSymbol& Name, const SQ
     return Result;
 }
 
-TSRef<CControlScope> CScope::CreateNestedControlScope(CSymbol Name)
+TSRef<CControlScope> CScope::CreateNestedControlScope()
 {
-    _NestedControlScopes.AddNew(this, _Program, Name);
+    _NestedControlScopes.AddNew(this, _Program);
     return _NestedControlScopes.Last();
 }
 

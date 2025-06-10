@@ -109,16 +109,19 @@ public:
         ULANG_ASSERT(IsVar());
         _VarAccessLevel = Move(AccessLevel);
     }
+
     void SetIsVar()
     {
         ULANG_ASSERT(GetPrototypeDefinition() == this);
         _bIsVar = true;
     }
+
     const TOptional<SAccessLevel>& SelfVarAccessLevel() const
     {
         ULANG_ASSERT(IsVar());
         return GetPrototypeDefinition()->_VarAccessLevel;
     }
+
     bool IsVar() const
     {
         return GetPrototypeDefinition()->_bIsVar;
@@ -151,12 +154,13 @@ public:
 
     // Used for default value of data definitions in interfaces.
     TSPtr<CExpressionBase> DefaultValue;
+
 private:
     TOptional<SAccessLevel> _VarAccessLevel;
     const CTypeBase* _Type{nullptr};
     mutable bool _bPersistenceCompatConstraint{false};
     bool _bIsVar{false};
-    bool _bHasInitializer{ false };
+    bool _bHasInitializer{false};
 };
 
 }  // namespace uLang

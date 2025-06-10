@@ -1299,7 +1299,7 @@ namespace uLang
         }
 
         //-------------------------------------------------------------------------------------------------
-        result_t PrefixToken(const snippet& Snippet, mode Mode, text Symbol, const block_t& RightBlock, bool bLift, const syntaxes_t& Specifiers = { }) const
+        result_t PrefixToken(const snippet& Snippet, mode Mode, text Symbol, const block_t& RightBlock, bool bLift, const syntaxes_t& Specifiers = {}) const
         {
             const CUTF8String SymbolStr(AsStringView(Symbol));
             const SLocus      Whence = AsLocus(Snippet);
@@ -1318,7 +1318,6 @@ namespace uLang
                         *SymbolStr));
                 return TSRef<Placeholder>::New(Whence);
             }
-
 
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // First check prefix tokens that allow for no RightBlock

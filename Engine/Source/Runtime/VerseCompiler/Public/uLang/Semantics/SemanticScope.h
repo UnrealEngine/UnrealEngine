@@ -8,6 +8,7 @@
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Text/UTF8String.h"
+#include "uLang/Semantics/CaptureScope.h"
 #include "uLang/Semantics/FilteredDefinitionRange.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/Revision.h"
@@ -31,11 +32,11 @@ class CEnumeration;
 class CEnumerator;
 class CFunction;
 class CInterface;
+class CLogicalScope;
 class CModule;
 class CModulePart;
 class CModuleAlias;
 class CSnippet;
-class CLogicalScope;
 class CSemanticAnalyzerImpl;
 class CSemanticProgram;
 class CScopedAccessLevelDefinition;
@@ -113,8 +114,8 @@ public:
     UE_API CAstPackage* GetPackage() const;
     UE_API CAstCompilationUnit* GetCompilationUnit() const;
     UE_API const CSnippet* GetSnippet() const;
-    UE_API CFunction* GetControlFunction();
-    UE_API const CFunction* GetControlFunction() const;
+    UE_API CCaptureScope* GetCaptureScope();
+    UE_API const CCaptureScope* GetCaptureScope() const;
     UE_API const TSPtr<CSymbolTable>& GetSymbols() const;
     ULANG_FORCEINLINE CSemanticProgram& GetProgram() const { return _Program; }
 
@@ -138,13 +139,13 @@ public:
     UE_API bool IsSameOrChildOf(const CScope* Other) const;
 
     // Determines if this is either a function body or a nested scope within a function body
-    bool IsControlScope() const { return _Kind == Cases<EKind::ControlScope, EKind::Function>; }
+    bool IsControlScope() const { return _Kind == Cases<EKind::Function, EKind::ControlScope>; }
 
     // Determines if inside a type scope, ignoring control scope
     UE_API bool IsInsideTypeScope() const;
 
     // Determines if this is a module or snippet scope.
-    bool IsModuleOrSnippet() const { return GetKind() == EKind::Module || GetKind() == EKind::ModulePart || GetKind() == EKind::Snippet; }
+    bool IsModuleOrSnippet() const { return GetKind() == Cases<EKind::Module, EKind::ModulePart, EKind::Snippet>; }
 
     // Determines if the definitions in this scope are built-in.
     UE_API bool IsBuiltInScope() const;
@@ -177,7 +178,7 @@ public:
     /// Look for a definition in this scope and all parent scopes and aliases
     UE_API SResolvedDefinitionArray ResolveDefinition(const CSymbol& Name, const SQualifier& Qualifier = SQualifier::Unknown(), const CAstPackage* ContextPackage = nullptr) const;
 
-    UE_API TSRef<CControlScope> CreateNestedControlScope(CSymbol Name = CSymbol());
+    UE_API TSRef<CControlScope> CreateNestedControlScope();
 
     const TSRefArray<CControlScope>& GetNestedControlScopes() const { return _NestedControlScopes; }
 
@@ -227,8 +228,8 @@ private:
     template <typename T>
     static T* GetScopeOfKind(T* This, EKind Kind);
 
-    template <typename T>
-    static T* GetControlFunction(T* This);
+    template <typename T, typename U>
+    static T* GetCaptureScope(U* This);
 };
 
 /**

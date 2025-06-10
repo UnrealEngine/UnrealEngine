@@ -883,7 +883,6 @@ const CTypeBase* CExprPointerToReference::GetResultType(const CSemanticProgram& 
     return Result;
 }
 
-
 //=======================================================================================
 // CExprSet Methods
 //=======================================================================================
@@ -896,7 +895,7 @@ bool CExprSet::operator==(const CExpressionBase& Other) const
         return false;
     }
     const CExprSet& OtherSet = static_cast<const CExprSet&>(Other);
-    if (IsSubExprEqual(Operand(), OtherSet.Operand()))
+    if (!IsSubExprEqual(Operand(), OtherSet.Operand()))
     {
         return false;
     }
@@ -1842,7 +1841,7 @@ bool CExprVar::operator==(const CExpressionBase& Other) const
         return false;
     }
     const CExprVar& OtherVar = static_cast<const CExprVar&>(Other);
-    if (IsSubExprEqual(Operand(), OtherVar.Operand()))
+    if (!IsSubExprEqual(Operand(), OtherVar.Operand()))
     {
         return false;
     }

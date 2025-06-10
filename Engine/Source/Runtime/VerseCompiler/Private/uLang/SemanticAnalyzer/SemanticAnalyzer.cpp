@@ -11143,12 +11143,12 @@ private:
 
     void MaybeAddCapture(const CDefinition& Definition)
     {
-        CFunction* Function = _Context._Scope->GetControlFunction();
-        if (!Function)
+        CCaptureScope* CaptureScope = _Context._Scope->GetCaptureScope();
+        if (!CaptureScope)
         {
             return;
         }
-        Function->MaybeAddCapture(Definition);
+        CaptureScope->MaybeAddCapture(Definition);
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -14291,7 +14291,7 @@ private:
                 CUTF8String("The %s cannot have zero arguments - it expects iterator mapping such as %s(Value:Iterable).", MacroName, ScopeName.AsCString()));
         }
 
-        Iteration->_AssociatedScope = _Context._Scope->CreateNestedControlScope(ScopeName);
+        Iteration->_AssociatedScope = _Context._Scope->CreateNestedControlScope();
         TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Iteration->_AssociatedScope);
 
         for (int32_t Index = 0, Last = OfClause.Exprs().Num(); Index < Last; ++Index)
@@ -18660,9 +18660,6 @@ private:
         return Block;
     }
 
-    template <typename>
-    static constexpr bool TAnalyzeInPlaceBadArgs = false;
-
     template <typename TValue, typename TAnalyze, typename... TArgs>
     TSPtr<CExpressionBase> AnalyzeInPlace(TSPtr<TValue> Expr, TAnalyze Analyze, TArgs&&... Args)
     {
@@ -18674,18 +18671,14 @@ private:
     {
         if constexpr (std::is_invocable_v<TAnalyze, CSemanticAnalyzerImpl*, TSRef<TValue>, TArgs...>)
         {
-            auto R = (this->*Analyze)(Expr, std::forward<TArgs>(Args)...);
-            return R ? R : Expr;
-        }
-        else if constexpr (std::is_invocable_v<TAnalyze, CSemanticAnalyzerImpl*, TValue&, TArgs...>)
-        {
-            auto R = (this->*Analyze)(*Expr, std::forward<TArgs>(Args)...);
-            return R ? R : Expr;
+            auto Replacement = (this->*Analyze)(Expr, std::forward<TArgs>(Args)...);
+            return Replacement ? Replacement : Expr;
         }
         else
         {
-            static_assert(TAnalyzeInPlaceBadArgs<TAnalyze>, "AnalyzeInPlace called with invalid analysis function/args.");
-            ULANG_UNREACHABLE();
+            static_assert(std::is_invocable_v<TAnalyze, CSemanticAnalyzerImpl*, TValue&, TArgs...>);
+            auto Replacement = (this->*Analyze)(*Expr, std::forward<TArgs>(Args)...);
+            return Replacement ? Replacement : Expr;
         }
     }
   
@@ -18807,9 +18800,9 @@ private:
                 ExprCtx.WithOuterIsAssignmentLhs(true),
                 SExprArgs{}));
 
-        if (TSPtr<CExpressionBase> R = TryAnalyzePropertyInterfaceVarAssignment(Assignment, ExprCtx))
+        if (TSPtr<CExpressionBase> Replacement = TryAnalyzePropertyInterfaceVarAssignment(Assignment, ExprCtx))
         {
-            return R;
+            return Replacement;
         }
 
         return AnalyzeAssignment_Internal(*Assignment, ExprCtx);

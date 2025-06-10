@@ -20,9 +20,11 @@ namespace uLang
 {
 
 // Forward declarations
-class CEnumeration;
 class CAstNode;
 class CAstCompilationUnit;
+class CControlScope;
+class CEnumeration;
+class CEnumerator;
 class CExpressionBase;
 class CExprCodeBlock;
 class CExprIdentifierBase;
@@ -31,10 +33,10 @@ class CSnippet;
 class CModule;
 class CModulePart;
 class CModuleAlias;
-class CControlScope;
+class CSemanticProgram;
+class CSnippet;
 class CTypeAlias;
 class CTypeVariable;
-class CEnumerator;
 
 // NOTE: (YiLiangSiew) Currently, Visual Verse relies on the numerical values of these enumerations. If you
 // change this, be sure to update `BaseVisualVerseSettings.ini` as well.
@@ -1627,7 +1629,6 @@ VERSECOMPILER_API bool IsClassMemberAccess(const CExprIdentifierData* Expr /* ca
 class CExprUnaryOp : public CExpressionBase
 {
 public:
-
     explicit CExprUnaryOp(TSPtr<CExpressionBase>&& Operand, EVstMappingType VstMappingType = EVstMappingType::Ast)
         : CExpressionBase(VstMappingType)
     {
@@ -2635,16 +2636,16 @@ public:
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return this; }
 };
 
-class CExprLive : public CExpressionBase
+class CExprBinaryAwaitOp : public CExpressionBase
 {
 public:
-    CExprLive(TSRefArray<CExpressionBase> DomainExprs, TSRefArray<CExpressionBase> RangeExprs)
+    CExprBinaryAwaitOp(TSRefArray<CExpressionBase> DomainExprs, TSRefArray<CExpressionBase> RangeExprs)
         : _DomainExprs(Move(DomainExprs))
         , _RangeExprs(Move(RangeExprs))
     {
     }
 
-    CExprLive(int32_t NumReservedDomainExprs, int32_t NumReservedRangeExprs)
+    CExprBinaryAwaitOp(int32_t NumReservedDomainExprs, int32_t NumReservedRangeExprs)
     {
         _DomainExprs.Reserve(NumReservedDomainExprs);
         _RangeExprs.Reserve(NumReservedRangeExprs);
@@ -2660,8 +2661,8 @@ public:
     {
         return
             Other.GetNodeType() == GetNodeType() &&
-            AreSubExprsEqual(_DomainExprs, static_cast<const CExprLive&>(Other)._DomainExprs) &&
-            AreSubExprsEqual(_RangeExprs, static_cast<const CExprLive&>(Other)._RangeExprs);
+            AreSubExprsEqual(_DomainExprs, static_cast<const CExprBinaryAwaitOp&>(Other)._DomainExprs) &&
+            AreSubExprsEqual(_RangeExprs, static_cast<const CExprBinaryAwaitOp&>(Other)._RangeExprs);
     }
 
     const TSRefArray<CExpressionBase>& GetDomainExprs() const
@@ -2689,20 +2690,20 @@ private:
     TSRefArray<CExpressionBase> _RangeExprs;
 };
 
-class CExprUpon : public CExprLive
+class CExprUpon : public CExprBinaryAwaitOp
 {
 public:
-    using CExprLive::CExprLive;
+    using CExprBinaryAwaitOp::CExprBinaryAwaitOp;
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Concurrent_Upon; }
 
     virtual CUTF8String  GetErrorDesc() const override { return "upon"; }
 };
 
-class CExprWhen : public CExprLive
+class CExprWhen : public CExprBinaryAwaitOp
 {
 public:
-    using CExprLive::CExprLive;
+    using CExprBinaryAwaitOp::CExprBinaryAwaitOp;
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Concurrent_When; }
 

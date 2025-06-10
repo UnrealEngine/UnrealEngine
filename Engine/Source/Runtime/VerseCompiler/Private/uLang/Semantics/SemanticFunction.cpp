@@ -258,30 +258,4 @@ bool CFunction::CanBeCalledFromPredicts() const
 
     return false;
 }
-
-void CFunction::MaybeAddCapture(const CDefinition& Definition)
-{
-    const CFunction* DefinitionEnclosingFunction = Definition._EnclosingScope.GetControlFunction();
-    if (!DefinitionEnclosingFunction)
-    {
-        return;
-    }
-    if (this == DefinitionEnclosingFunction)
-    {
-        return;
-    }
-    auto J = this;
-    CFunction* I;
-    for (;;)
-    {
-        I = J;
-        J = J->_EnclosingScope.GetControlFunction();
-        I->_bEmptyTransitiveCaptures = false;
-        if (J == DefinitionEnclosingFunction)
-        {
-            break;
-        }
-    }
-    I->AddCapture(Definition);
-}
 }  // namespace uLang
