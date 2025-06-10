@@ -2532,7 +2532,11 @@ bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FRDGBuilder& GraphBuilder, FC
 			FRWBuffer* PositionBuffer = FGPUSkinCache::GetPositionBuffer(GraphBuilder, SkinCacheEntry, SectionIndex);
 			if (!PositionBuffer || !PositionBuffer->SRV)
 			{
-				return false;
+				// Skip section which are not valid, but continue to fill in other section.
+				// A section might be invalid because it is disabled/deactivated for instance, but the rest of the sections are still valid
+				CachedSection = FCachedGeometry::Section();
+				CachedSection.SectionIndex = SectionIndex;
+				continue;
 			}
 			FRWBuffer* PreviousPositionBuffer = FGPUSkinCache::GetPreviousPositionBuffer(GraphBuilder, SkinCacheEntry, SectionIndex);
 
