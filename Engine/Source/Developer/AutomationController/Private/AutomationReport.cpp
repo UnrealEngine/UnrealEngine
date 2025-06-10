@@ -3,9 +3,6 @@
 #include "AutomationReport.h"
 #include "AutomationTestExcludelist.h"
 #include "Misc/FilterCollection.h"
-#include "HAL/FileManager.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 
 FAutomationReport::FAutomationReport(FAutomationTestInfo& InTestInfo, bool InIsParent)
 	: bEnabled( false )
@@ -20,12 +17,19 @@ FAutomationReport::FAutomationReport(FAutomationTestInfo& InTestInfo, bool InIsP
 	{
 		bEnabled = true;
 	}
-	// Get exclude test info from Config/DefaultEngine.ini
-	if (auto Entry = UAutomationTestExcludelist::Get()->GetExcludeTestEntry(TestInfo.GetFullTestPath()))
+
+	// Get exclude test info from config for every supported platform. We want to avoid querying when TestInfo is empty
+	// (e.g. this is the empty root node in FAutomationControllerManager and we don't actually need to load config yet).
+	// This saves ~340ms when opening the editor.
+	const FString& TestPath = TestInfo.GetFullTestPath();
+	if (!TestPath.IsEmpty())
 	{
-		ExcludeTestInfo = *Entry;
-		ExcludeTestInfo.SetPropagation(TestInfo.GetFullTestPath());
-		bNeedToSkip = true;
+		if (auto Entry = UAutomationTestExcludelist::Get()->GetExcludeTestEntry(TestPath))
+		{
+			ExcludeTestInfo = *Entry;
+			ExcludeTestInfo.SetPropagation(TestPath);
+			bNeedToSkip = true;
+		}
 	}
 }
 
