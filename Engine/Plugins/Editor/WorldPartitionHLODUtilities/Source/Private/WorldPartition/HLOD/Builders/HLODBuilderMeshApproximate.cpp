@@ -47,7 +47,7 @@ uint32 UHLODBuilderMeshApproximateSettings::GetCRC() const
 	FArchiveCrc32 Ar;
 
 	// Base key, changing this will force a rebuild of all HLODs from this builder
-	FString HLODBaseKey = "4293829EF930455CA00E56A0B3F4E67F";
+	FString HLODBaseKey = "4E9BB187B38645A08B424895C5268B8A";
 	Ar << HLODBaseKey;
 
 	Ar << This.MeshApproximationSettings;
