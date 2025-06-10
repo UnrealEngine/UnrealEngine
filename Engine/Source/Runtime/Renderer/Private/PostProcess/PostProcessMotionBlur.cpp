@@ -1312,11 +1312,19 @@ FScreenPassTextureSlice AddVisualizeMotionBlurPass(FRDGBuilder& GraphBuilder, co
 
 	if (bOverrideMissingSRFlag)
 	{
+		const FIntPoint ViewSize = Output.ViewRect.Size();
+		const FIntPoint ViewMin = Output.ViewRect.Min;
+
 		/**
 		 * The OverrideOutput texture did not support SRVs, so we created one that did, but we still need to resolve the output image back
 		 * to the OverrideOutput texture too.
 		 */
-		AddCopyTexturePass(GraphBuilder, Output.Texture, Inputs.OverrideOutput.Texture, FRHICopyTextureInfo());
+		FRHICopyTextureInfo CopyInfo = {
+			.Size = FIntVector(ViewSize.X, ViewSize.Y, 1),
+			.SourcePosition = FIntVector(ViewMin.X, ViewMin.Y, 0),
+			.DestPosition = FIntVector(ViewMin.X, ViewMin.Y, 0)
+		};
+		AddCopyTexturePass(GraphBuilder, Output.Texture, Inputs.OverrideOutput.Texture, CopyInfo);
 	}
 
 	return FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Output);
