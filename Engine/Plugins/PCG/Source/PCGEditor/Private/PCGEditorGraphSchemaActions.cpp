@@ -29,6 +29,21 @@
 
 #define LOCTEXT_NAMESPACE "PCGEditorGraphSchemaActions"
 
+FText FPCGEditorGraphSchemaActionBase::GetMenuDescriptionOverride() const
+{
+	return GetMenuDescription();
+}
+
+FSlateBrush const* FPCGEditorGraphSchemaActionBase::GetPaletteIcon() const
+{
+	return PaletteIcon.Get();
+}
+
+void FPCGEditorGraphSchemaActionBase::SetPaletteIcon(TSharedPtr<FSlateBrush>& InPaletteIcon)
+{
+	PaletteIcon = InPaletteIcon;
+}
+
 UEdGraphNode* FPCGEditorGraphSchemaAction_NewNativeElement::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
@@ -163,6 +178,21 @@ void FPCGEditorGraphSchemaAction_NewGetParameterElement::PostCreation(UPCGNode* 
 	NewNode->SetSettingsInterface(Settings);
 }
 
+FText FPCGEditorGraphSchemaAction_NewSettingsElement::GetMenuDescriptionOverride() const
+{
+	switch (Behavior)
+	{
+		case EPCGEditorNewSettingsBehavior::ForceCopy:
+			return FText::Format(LOCTEXT("AssetMenuDescriptionCopyQualifierFormat", "{0} (copy)"), GetMenuDescription());
+		case EPCGEditorNewSettingsBehavior::ForceInstance:
+			return FText::Format(LOCTEXT("AssetMenuDescriptionInstanceQualifierFormat", "{0} (instance)"), GetMenuDescription());
+		case EPCGEditorNewSettingsBehavior::Normal:
+			break;
+	}
+
+	return Super::GetMenuDescriptionOverride();
+}
+
 UEdGraphNode* FPCGEditorGraphSchemaAction_NewSettingsElement::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
@@ -205,6 +235,22 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewSettingsElement::PerformAction(UEdG
 	}
 
 	return MakeSettingsNode(EditorGraph, FromPin, Settings, FDeprecateSlateVector2D(Location), bSelectNewNode, bCreateInstance);
+}
+
+FSlateBrush const* FPCGEditorGraphSchemaAction_NewSettingsElement::GetPaletteIcon() const
+{
+	// @todo_pcg: Enable when icons exist for these types.
+	// switch (Behavior)
+	// {
+	// 	case EPCGEditorNewSettingsBehavior::ForceCopy:
+	// 		return FAppStyle::GetBrush("");
+	// 	case EPCGEditorNewSettingsBehavior::ForceInstance:
+	// 		return FAppStyle::GetBrush("");
+	// 	case EPCGEditorNewSettingsBehavior::Normal:
+	// 		break;
+	// }
+
+	return nullptr;
 }
 
 void FPCGEditorGraphSchemaAction_NewSettingsElement::MakeSettingsNodesOrContextualMenu(const TSharedRef<class SWidget>& InPanel, const FVector2D& InScreenPosition, UEdGraph* InGraph, const TArray<FSoftObjectPath>& InSettingsPaths, const TArray<FVector2D>& InLocations, bool bInSelectNewNodes)
@@ -446,6 +492,11 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewBlueprintElement::PerformAction(UEd
 	}
 
 	return NewNode;
+}
+
+FSlateBrush const* FPCGEditorGraphSchemaAction_NewBlueprintElement::GetPaletteIcon() const
+{
+	return FAppStyle::GetBrush("Icons.Blueprint");
 }
 
 UEdGraphNode* FPCGEditorGraphSchemaAction_NewSubgraphElement::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)

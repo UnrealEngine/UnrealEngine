@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "Schema/PCGEditorGraphSchemaActions.h"
+
 #include "SGraphActionMenu.h"
 #include "EdGraph/EdGraphSchema.h"
+#include "Templates/SharedPointer.h"
 #include "Widgets/Images/SLayeredImage.h"
 
 class SPCGGraphActionWidget : public SCompoundWidget
@@ -31,16 +34,17 @@ class SPCGGraphActionWidget : public SCompoundWidget
 			.Image(PrimaryIcon);
 		}
 
+		const TSharedPtr<FPCGEditorGraphSchemaActionBase> PCGAction = StaticCastSharedPtr<FPCGEditorGraphSchemaActionBase>(InCreateData->Action);
 		TSharedRef<SWidget> NameSlotWidget =
 			InArgs._NameWidget
 				? InArgs._NameWidget.ToSharedRef()
 				: SNew(STextBlock)
-				.Text(InCreateData->Action->GetMenuDescription());
+				.Text(PCGAction->GetMenuDescriptionOverride());
 
 		this->ChildSlot
 		[
 			SNew(SHorizontalBox)
-			.ToolTipText(InCreateData->Action->GetMenuDescription())
+			.ToolTipText(InCreateData->Action->GetTooltipDescription())
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			[

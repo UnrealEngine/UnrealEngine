@@ -34,12 +34,28 @@ enum class EPCGEditorNewPCGGraphBehavior : uint8
 };
 
 USTRUCT(MinimalAPI)
-struct FPCGEditorGraphSchemaAction_NewNativeElement : public FEdGraphSchemaAction
+struct FPCGEditorGraphSchemaActionBase : public FEdGraphSchemaAction
+{
+	GENERATED_BODY()
+
+	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+
+	virtual FText GetMenuDescriptionOverride() const;
+
+	virtual FSlateBrush const* GetPaletteIcon() const override;
+	void SetPaletteIcon(TSharedPtr<FSlateBrush>& InPaletteIcon);
+
+protected:
+	mutable TSharedPtr<FSlateBrush> PaletteIcon = nullptr;
+};
+
+USTRUCT(MinimalAPI)
+struct FPCGEditorGraphSchemaAction_NewNativeElement : public FPCGEditorGraphSchemaActionBase
 {
 	GENERATED_BODY()
 
 	// Inherit the base class's constructors
-	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+	using FPCGEditorGraphSchemaActionBase::FPCGEditorGraphSchemaActionBase;
 
 	// Simple type info
 	static FName StaticGetTypeId()
@@ -58,15 +74,11 @@ struct FPCGEditorGraphSchemaAction_NewNativeElement : public FEdGraphSchemaActio
 	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
-	//~ End FEdGraphSchemaAction Interface
-
 	virtual FSlateBrush const* GetPaletteIcon() const override;
+	//~ End FEdGraphSchemaAction Interface
 
 protected:
 	virtual void PostCreation(UPCGNode* NewNode) {}
-
-private:
-	mutable TSharedPtr<FSlateBrush> PaletteIcon = nullptr;
 };
 
 USTRUCT()
@@ -84,19 +96,16 @@ struct FPCGEditorGraphSchemaAction_NewGetParameterElement : public FPCGEditorGra
 
 protected:
 	virtual void PostCreation(UPCGNode* NewNode) override;
-
-private:
-	mutable TSharedPtr<FSlateBrush> PaletteIcon = nullptr;
 };
 
 USTRUCT()
-struct FPCGEditorGraphSchemaAction_NewSettingsElement : public FEdGraphSchemaAction
+struct FPCGEditorGraphSchemaAction_NewSettingsElement : public FPCGEditorGraphSchemaActionBase
 {
 	GENERATED_BODY()
 
 	// Inherit the base class's constructors
-	using FEdGraphSchemaAction::FEdGraphSchemaAction;
-	
+	using FPCGEditorGraphSchemaActionBase::FPCGEditorGraphSchemaActionBase;
+
 	// Simple type info
 	static FName StaticGetTypeId()
 	{
@@ -110,10 +119,15 @@ struct FPCGEditorGraphSchemaAction_NewSettingsElement : public FEdGraphSchemaAct
 	UPROPERTY()
 	EPCGEditorNewSettingsBehavior Behavior = EPCGEditorNewSettingsBehavior::Normal;
 
+	//~ Begin FPCGEditorGraphSchemaActionBase Interface
+	virtual FText GetMenuDescriptionOverride() const override;
+	//~ End FPCGEditorGraphSchemaActionBase Interface
+
 	//~ Begin FEdGraphSchemaAction Interface
 	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	virtual FSlateBrush const* GetPaletteIcon() const override;
 	//~ End FEdGraphSchemaAction Interface
 
 	static void MakeSettingsNodesOrContextualMenu(const TSharedRef<class SWidget>& InPanel, const FVector2D& InScreenPosition, UEdGraph* InGraph, const TArray<FSoftObjectPath>& InSettingsPaths, const TArray<FVector2D>& InLocations, bool bInSelectNewNodes);
@@ -122,12 +136,12 @@ struct FPCGEditorGraphSchemaAction_NewSettingsElement : public FEdGraphSchemaAct
 };
 
 USTRUCT()
-struct FPCGEditorGraphSchemaAction_NewBlueprintElement : public FEdGraphSchemaAction
+struct FPCGEditorGraphSchemaAction_NewBlueprintElement : public FPCGEditorGraphSchemaActionBase
 {
 	GENERATED_BODY()
 
 	// Inherit the base class's constructors
-	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+	using FPCGEditorGraphSchemaActionBase::FPCGEditorGraphSchemaActionBase;
 	
 	// Simple type info
 	static FName StaticGetTypeId()
@@ -146,16 +160,17 @@ struct FPCGEditorGraphSchemaAction_NewBlueprintElement : public FEdGraphSchemaAc
 	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	virtual FSlateBrush const* GetPaletteIcon() const override;
 	//~ End FEdGraphSchemaAction Interface
 };
 
 USTRUCT()
-struct FPCGEditorGraphSchemaAction_NewLoadAssetElement : public FEdGraphSchemaAction
+struct FPCGEditorGraphSchemaAction_NewLoadAssetElement : public FPCGEditorGraphSchemaActionBase
 {
 	GENERATED_BODY()
 
 	// Inherit the base class's constructors
-	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+	using FPCGEditorGraphSchemaActionBase::FPCGEditorGraphSchemaActionBase;
 
 	// Simple type info
 	static FName StaticGetTypeId()
@@ -179,12 +194,12 @@ struct FPCGEditorGraphSchemaAction_NewLoadAssetElement : public FEdGraphSchemaAc
 
 /** Creates a new subgraph element and allows choosing whether it can be a subgraph node or a loop node. */
 USTRUCT()
-struct FPCGEditorGraphSchemaAction_NewSubgraphElement : public FEdGraphSchemaAction
+struct FPCGEditorGraphSchemaAction_NewSubgraphElement : public FPCGEditorGraphSchemaActionBase
 {
 	GENERATED_BODY()
 
 	// Inherit the base class's constructors
-	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+	using FPCGEditorGraphSchemaActionBase::FPCGEditorGraphSchemaActionBase;
 
 	// Simple type info
 	static FName StaticGetTypeId()
@@ -212,12 +227,12 @@ struct FPCGEditorGraphSchemaAction_NewSubgraphElement : public FEdGraphSchemaAct
 
 /** Action to add a 'comment' node to the graph */
 USTRUCT()
-struct FPCGEditorGraphSchemaAction_NewComment : public FEdGraphSchemaAction
+struct FPCGEditorGraphSchemaAction_NewComment : public FPCGEditorGraphSchemaActionBase
 {
 	GENERATED_BODY()
 
 	// Inherit the base class's constructors
-	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+	using FPCGEditorGraphSchemaActionBase::FPCGEditorGraphSchemaActionBase;
 
 	// Simple type info
 	static FName StaticGetTypeId()
@@ -234,12 +249,12 @@ struct FPCGEditorGraphSchemaAction_NewComment : public FEdGraphSchemaAction
 };
 
 USTRUCT()
-struct FPCGEditorGraphSchemaAction_NewReroute : public FEdGraphSchemaAction
+struct FPCGEditorGraphSchemaAction_NewReroute : public FPCGEditorGraphSchemaActionBase
 {
 	GENERATED_BODY()
 
 	// Inherit the base class's constructors
-	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+	using FPCGEditorGraphSchemaActionBase::FPCGEditorGraphSchemaActionBase;
 
 	// Simple type info
 	static FName StaticGetTypeId()
@@ -256,12 +271,12 @@ struct FPCGEditorGraphSchemaAction_NewReroute : public FEdGraphSchemaAction
 };
 
 USTRUCT()
-struct FPCGEditorGraphSchemaAction_NewNamedRerouteUsage : public FEdGraphSchemaAction
+struct FPCGEditorGraphSchemaAction_NewNamedRerouteUsage : public FPCGEditorGraphSchemaActionBase
 {
 	GENERATED_BODY()
 
 	// Inherit the base class's constructors
-	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+	using FPCGEditorGraphSchemaActionBase::FPCGEditorGraphSchemaActionBase;
 
 	// Declaration that we want to add an usage of
 	UPROPERTY()
@@ -282,12 +297,12 @@ struct FPCGEditorGraphSchemaAction_NewNamedRerouteUsage : public FEdGraphSchemaA
 };
 
 USTRUCT()
-struct FPCGEditorGraphSchemaAction_NewNamedRerouteDeclaration : public FEdGraphSchemaAction
+struct FPCGEditorGraphSchemaAction_NewNamedRerouteDeclaration : public FPCGEditorGraphSchemaActionBase
 {
 	GENERATED_BODY()
 
 	// Inherit the base class's constructors
-	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+	using FPCGEditorGraphSchemaActionBase::FPCGEditorGraphSchemaActionBase;
 
 	// Simple type info
 	static FName StaticGetTypeId()
