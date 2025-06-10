@@ -123,4 +123,12 @@ bool FCEFBrowserApp::TickMessagePump(float DeltaTime, bool bForce)
 	return false;
 }
 
+#if CEF_VERSION_MAJOR >= 128
+bool FCEFBrowserApp::OnAlreadyRunningAppRelaunch(CefRefPtr<CefCommandLine> CommandLine, const CefString& CurrentDirectory)
+{
+	// nothing to do, except report the relaunch as handled to prevent the default handler from opening a new browser window
+	return true;
+}
+#endif
+
 #endif

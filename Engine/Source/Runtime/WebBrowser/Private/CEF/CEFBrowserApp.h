@@ -37,6 +37,7 @@ private:
 	virtual void OnScheduleMessagePumpWork(int64 delay_ms) override;
 #else
 	virtual void OnScheduleMessagePumpWork(int64_t delay_ms) override;
+	virtual bool OnAlreadyRunningAppRelaunch(CefRefPtr<CefCommandLine> CommandLine, const CefString& CurrentDirectory) override;
 #endif
 
 	// Include the default reference counting implementation.
