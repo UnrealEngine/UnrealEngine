@@ -1249,8 +1249,11 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 			}
 
 			Payload.SetHoldout();
+			// zero-out the material contribution (including base-color and specular since UNLIT is used for volumetric lighting modes - see above)
 			Payload.ShadingModelID = SHADINGMODELID_UNLIT;
 			Payload.Radiance = 0;
+			Payload.Anisotropy = 0;
+			Payload.SetBaseColor(0.0);
 		}
 	}
 #endif
