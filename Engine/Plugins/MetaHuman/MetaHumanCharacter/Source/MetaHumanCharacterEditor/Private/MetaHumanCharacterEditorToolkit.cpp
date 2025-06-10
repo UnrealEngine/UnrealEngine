@@ -218,11 +218,6 @@ FMetaHumanCharacterEditorToolkit::~FMetaHumanCharacterEditorToolkit()
 
 	AActor* Actor = CastChecked<AActor>(PreviewActor.GetObject());
 	Actor->Destroy();
-
-	if (UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit())
-	{
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->RemoveObjectToEdit(MetaHumanCharacter);
-	}
 }
 
 FName FMetaHumanCharacterEditorToolkit::GetToolkitFName() const
@@ -273,6 +268,15 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 {
 	// Close any color picker opened during an edit session
 	DestroyColorPicker();
+
+	if (UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit())
+	{
+		// OnClose is called twice for the same character, so only remove if currently editing it
+		if (UMetaHumanCharacterEditorSubsystem::Get()->IsObjectAddedForEditing(MetaHumanCharacter))
+		{
+			UMetaHumanCharacterEditorSubsystem::Get()->RemoveObjectToEdit(MetaHumanCharacter);
+		}
+	}
 }
 
 void FMetaHumanCharacterEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
