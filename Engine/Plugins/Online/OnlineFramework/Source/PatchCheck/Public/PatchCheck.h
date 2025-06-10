@@ -72,6 +72,7 @@ public:
 	UE_API void RemoveEnvironmentWantsPatchCheckBackCompatDelegate(FName Tag);
 
 	FOnPatchCheckComplete& GetOnComplete() { return OnComplete; }
+	TOptional<EPatchCheckResult> GetLastPatchCheckResult() const { return LastPatchCheckResult; }
 
 	UE_API void RegisterStatsCollector(const TSharedPtr<IPatchCheckStatsCollector>& InStats);
 
@@ -113,6 +114,7 @@ protected:
 	TWeakPtr<IPatchCheckStatsCollector> Stats;
 	TOptional<FPreviousSuccessInfo> PreviousPlatformSuccess;
 	TOptional<FPreviousSuccessInfo> PreviousOnlineServiceSuccess;
+	TOptional<EPatchCheckResult> LastPatchCheckResult;
 
 	FOnPatchCheckComplete OnComplete;
 

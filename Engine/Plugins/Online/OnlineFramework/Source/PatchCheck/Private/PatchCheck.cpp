@@ -437,6 +437,7 @@ void FPatchCheck::PatchCheckComplete(EPatchCheckResult PatchResult)
 		StrongStats->OnPatchCheckComplete(PatchResult);
 	}
 
+	LastPatchCheckResult = PatchResult;
 	OnComplete.Broadcast(PatchResult);
 	bIsCheckInProgress = false;
 }
