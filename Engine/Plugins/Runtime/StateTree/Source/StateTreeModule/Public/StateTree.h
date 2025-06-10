@@ -243,12 +243,6 @@ public:
 		return bScheduledTickAllowed;
 	}
 
-	/** @return the rules used by the execution context for selecting states. */
-	EStateTreeStateSelectionRules GetStateSelectionRules() const
-	{
-		return StateSelectionRules;
-	}
-
 #if WITH_EDITOR
 	/** Resets the compiled data to empty. */
 	UE_API void ResetCompiled();
@@ -426,9 +420,6 @@ private:
 	/** Number of global tasks. */
 	UPROPERTY()
 	uint16 GlobalTasksNum = 0;
-
-	/** The cached value of UStateTreeSchema::GetStateSelectionRules */
-	EStateTreeStateSelectionRules StateSelectionRules = EStateTreeStateSelectionRules::Default;
 
 	/** How the global tasks control the completion of the frame. */
 	UPROPERTY()

@@ -38,19 +38,6 @@ namespace UE::StateTree::ExecutionContext
 	UE_API EStateTreeRunStatus CastToRunStatus(EStateTreeFinishTaskType FinishTask);
 	UE_API UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeRunStatus InStatus);
 	UE_API EStateTreeRunStatus CastToRunStatus(UE::StateTree::ETaskCompletionStatus InStatus);
-
-	/** Helper that combines the state handle and its tree asset. */
-	struct FStateHandleContext
-	{
-		FStateHandleContext() = default;
-		FStateHandleContext(TNotNull<const UStateTree*> InStateTree, FStateTreeStateHandle InStateHandle)
-			: StateTree(InStateTree)
-			, StateHandle(InStateHandle)
-		{
-		}
-		const UStateTree* StateTree = nullptr;
-		FStateTreeStateHandle StateHandle;
-	};
 }
 
 /**
@@ -722,7 +709,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return UE::StateTree::InstanceData::GetDataView(InstanceDataStorage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
 	}
 
-	//@todo deprecate in favor of a find with frameID
 	/** Looks for a frame in provided list of frames. */
 	static UE_API const FStateTreeExecutionFrame* FindFrame(const UStateTree* StateTree, FStateTreeStateHandle RootState, TConstArrayView<FStateTreeExecutionFrame> Frames, const FStateTreeExecutionFrame*& OutParentFrame);
 
@@ -741,55 +727,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API EStateTreeRunStatus ForceTransition(const FRecordedStateTreeTransitionResult& Transition);
 
 	/** Returns the recorded transitions for this context. */
-	TConstArrayView<FRecordedStateTreeTransitionResult> GetRecordedTransitions() const
-	{
-		return RecordedTransitions;
-	}
+	TConstArrayView<FRecordedStateTreeTransitionResult> GetRecordedTransitions() const { return RecordedTransitions; }
 
 protected:
-
-	/** Event used during state selection. Identified by the ID of the active state that consumed it. */
-	struct FSelectionEventWithID
-	{
-		UE::StateTree::FActiveState State;
-		FStateTreeSharedEvent Event;
-	};
-
-	/** Describes a result of States Selection. */
-	struct FSelectStateResult
-	{
-		FSelectStateResult() = default;
-		FSelectStateResult(const FSelectStateResult&) = delete;
-		FSelectStateResult(FSelectStateResult&&) = default;
-		FSelectStateResult& operator=(const FSelectStateResult&) = delete;
-		FSelectStateResult& operator=(FSelectStateResult&&) = default;
-
-		/** The active states selected. They are in order from the root to the leaf. */
-		TArray<UE::StateTree::FActiveState> SelectedStates;
-
-		/** The selected frame ID. The frame can be in the current active list or in the TemporaryFrames list. */
-		TArray<UE::StateTree::FActiveFrameID, TInlineAllocator<4>> SelectedFrames;
-
-		/**
-		 * New execution frame created during the state selection.
-		 * The active state list is empty and will be filled during EnterState()
-		 */
-		TArray<FStateTreeExecutionFrame, TInlineAllocator<2>> TemporaryFrames;
-
-		/** Events used during the state selection. */
-		TArray<FSelectionEventWithID, TInlineAllocator<2>> SelectionEvents;
-
-		/** The requested target of the selection. */
-		UE::StateTree::FActiveState TargetState;
-
-		/** @return a new temporary frame */
-		UE_API FStateTreeExecutionFrame& MakeAndAddTemporaryFrame(UE::StateTree::FActiveFrameID FrameID, const UE::StateTree::FExecutionFrameKey& FrameKey, bool bIsGlobalFrame);
-		UE_API FStateTreeExecutionFrame& MakeAndAddTemporaryFrameWithNewRoot(UE::StateTree::FActiveFrameID FrameID, const UE::StateTree::FExecutionFrameKey& FrameKey, FStateTreeExecutionFrame& OtherFrame);
-	};
-
-	struct
-	UE_DEPRECATED(5.7, "The selection result changed to include the state ID and frame ID")
-	FStateSelectionResult
+	/**
+	 * Describes a result of States Selection.
+	 */
+	struct FStateSelectionResult
 	{
 		/** Max number of execution frames handled during state selection. */
 		static constexpr int32 MaxExecutionFrames = 8;
@@ -848,14 +792,6 @@ protected:
 		TArray<FStateTreeFrameStateSelectionEvents, TFixedAllocator<MaxExecutionFrames>> FramesStateSelectionEvents;
 	};
 
-	/** The result of the RequestTransition function. */
-	struct FRequestTransitionResult
-	{
-		FSelectStateResult Selection;
-		FStateTreeTransitionResult Transition;
-		FStateTreeTransitionSource Source;
-	};
-
 	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
 	UE_DEPRECATED(5.6, "Use FStateTreeExecutionExtension::GetInstanceDescription instead")
 	UE_API virtual FString GetInstanceDescription() const final;
@@ -863,32 +799,22 @@ protected:
 	/** Callback when delayed transition is triggered. Contexts that are event based can use this to trigger a future event. */
 	virtual void BeginDelayedTransition(const FStateTreeTransitionDelayedState& DelayedState) {};
 
-	UE_DEPRECATED(5.7, "Use the UpdateInstanceData with the FSelectStateResult argument.")
 	UE_API void UpdateInstanceData(TConstArrayView<FStateTreeExecutionFrame> CurrentActiveFrames, TArrayView<FStateTreeExecutionFrame> NextActiveFrames);
-
-	/** Allocate the instance data. Fixup the TemporarySelectedFrame with the correct data. */
-	UE_API void UpdateInstanceData(FSelectStateResult& SelectStateResult);
-
-	UE_DEPRECATED(5.7, "Use the EnterState with the FSelectStateResult argument.")
-	UE_API EStateTreeRunStatus EnterState(FStateTreeTransitionResult& Transition);
 
 	/**
 	 * Handles logic for entering State. EnterState is called on new active Evaluators and Tasks that are part of the re-planned tree.
 	 * Re-planned tree is from the transition target up to the leaf state. States that are parent to the transition target state
 	 * and still active after the transition will remain intact.
-	 * @return run status returned by the tasks.
+	 * @return Run status returned by the tasks.
 	 */
-	UE_API EStateTreeRunStatus EnterState(FSelectStateResult& SelectStateResult, const FStateTreeTransitionResult& Transition);
-
-	UE_DEPRECATED(5.7, "Use the ExitState with the FSelectStateResult argument.")
-	UE_API void ExitState(const FStateTreeTransitionResult& Transition);
+	UE_API EStateTreeRunStatus EnterState(FStateTreeTransitionResult& Transition);
 
 	/**
 	 * Handles logic for exiting State. ExitState is called on current active Evaluators and Tasks that are part of the re-planned tree.
 	 * Re-planned tree is from the transition target up to the leaf state. States that are parent to the transition target state
 	 * and still active after the transition will remain intact.
 	 */
-	UE_API void ExitState(const FSelectStateResult& SelectStateResult, const FStateTreeTransitionResult& Transition);
+	UE_API void ExitState(const FStateTreeTransitionResult& Transition);
 
 	/**
 	 * Removes all delegate listeners.
@@ -1076,7 +1002,9 @@ protected:
 	 */
 	UE_API void EvaluatePropertyFunctionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum);
 
-	UE_DEPRECATED(5.7, "Use the RequestTransitionInternal with the active state ID")
+	/**
+	 * Requests transition to a specified state with specified priority.
+	 */
 	UE_API bool RequestTransition(
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeStateHandle NextState,
@@ -1084,39 +1012,22 @@ protected:
 		const FStateTreeSharedEvent* TransitionEvent = nullptr,
 		const EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
 
-	/** Requests transition to a specified state with specified priority. */
-	UE_API bool RequestTransitionInternal(
-		const FStateTreeExecutionFrame& SourceFrame,
-		UE::StateTree::FActiveStateID SourceStateID,
-		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-		EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal,
-		FStateTreeSharedEvent TransitionEvent = FStateTreeSharedEvent(),
-		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
-
-	UE_DEPRECATED(5.7, "Use the SetupNextTransition with the active state ID")
+	/**
+	 * Sets up NextTransition based on the provided parameters and the current execution status. 
+	 */
 	UE_API void SetupNextTransition(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, const EStateTreeTransitionPriority Priority);
 
-	/** Sets up NextTransition based on the provided parameters and the current execution status. */
-	UE_API void SetupNextTransition(
-		const FStateTreeExecutionFrame& SourceFrame,
-		UE::StateTree::FActiveStateID SourceStateID,
-		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-		EStateTreeTransitionPriority Priority);
-
-	/** Sets up NextTransition based on the provided parameters and the current execution status. */
-	UE_API void SetupNextTransition(
-		const FStateTreeExecutionFrame& SourceFrame,
-		UE::StateTree::FActiveStateID SourceStateID,
-		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-		EStateTreeTransitionPriority Priority,
-		FStateTreeTransitionResult& OutTransitionResult);
-
-	/** Tick the states transitions. */
+	/**
+	 * Triggers transitions based on current run status. CurrentStatus is used to select which transitions events are triggered.
+	 * If CurrentStatus is "Running", "Conditional" transitions pass, "Completed/Failed" will trigger "OnCompleted/OnSucceeded/OnFailed" transitions.
+	 * Transition target state can point to a selector state. For that reason the result contains both the target state, as well ass
+	 * the actual next state returned by the selector.
+	 * @return Transition result describing the source state, state transitioned to, and next selected state.
+	 */
 	UE_API bool TriggerTransitions();
 
 	/** Create a new transition result from a recorded transition result. It will fail if the recorded transition is malformed. */
 	UE_API TOptional<FStateTreeTransitionResult> MakeTransitionResult(const FRecordedStateTreeTransitionResult& Transition) const;
-
 	/** Create a new recorded transition from a transition result. */
 	UE_API FRecordedStateTreeTransitionResult MakeRecordedTransitionResult(const FStateTreeTransitionResult& Transition) const;
 
@@ -1147,144 +1058,44 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** In the list of completed states, returns the run status when it's completed by a global task. */
 	UE_API EStateTreeRunStatus GetGlobalTasksCompletedStatesStatus() const;
 
-	UE_DEPRECATED(5.7, "Use the SelectState with the FSelectStateArguments argument.")
-	UE_API bool SelectState(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, FSelectStateResult& OutSelectionResult, const FStateTreeSharedEvent* TransitionEvent = nullptr, const EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
-
-	/** The different type of selections. */
-	enum class ESelectStateBehavior : uint8
-	{
-		/** From a state transition. Normal rules apply. */
-		StateTransition,
-		/**
-		 * From a force transition.
-		 * The state's selection behavior and condition will not be respected.
-		 * The target is the final state.
-		 */
-		Forced,
-	};
-	struct FSelectStateArguments
-	{
-		/** The current list of active states. */
-		TArrayView<const UE::StateTree::FActiveState> ActiveStates;
-		/** The state that requested the transition. */
-		UE::StateTree::FActiveState SourceState;
-		/** The state that we want to select. Depending on the state's selection behavior, another state can be selected. */
-		UE::StateTree::ExecutionContext::FStateHandleContext TargetState;
-		/** Transition event used by transition to trigger the state selection. */
-		FStateTreeSharedEvent TransitionEvent;
-		/** Fallback selection behavior to execute if it fails to select the desired state. */
-		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
-		/** The type of selection. */
-		ESelectStateBehavior Behavior = ESelectStateBehavior::StateTransition;
-	};
-
 	/**
-	 * Starting at the specified state, walking towards the leaf states.
-	 * @param SelectStateArgs the arguments for SelectState.
-	 * @param OutSelectionResult the result of the selection.
+	 * Runs state selection logic starting at the specified state, walking towards the leaf states.
+	 * If a state cannot be selected, false is returned. 
+	 * If NextState is a selector state, SelectStateInternal is called recursively (depth-first) to all child states (where NextState will be one of child states).
+	 * If NextState is a leaf state, the active states leading from root to the leaf are returned.
+	 * @param CurrentFrame The frame where the NextState is valid. 
+	 * @param NextState The state which we try to select next.
+	 * @param OutSelectionResult The result of selection.
+	 * @param TransitionEvent Event used by transition to trigger the state selection.
+	 * @param Fallback selection behavior to execute if it fails to select the desired state
 	 * @return True if succeeded to select new active states.
 	 */
-	UE_API bool SelectState(const FSelectStateArguments& SelectStateArgs, FSelectStateResult& OutSelectionResult);
+	UE_API bool SelectState(
+		const FStateTreeExecutionFrame& CurrentFrame,
+		const FStateTreeStateHandle NextState,
+		FStateSelectionResult& OutSelectionResult,
+		const FStateTreeSharedEvent* TransitionEvent = nullptr,
+		const EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
 
-	UE_DEPRECATED(5.7, "Use the SelectStateInternal with FSelectStateArguments argument.")
+	/**
+	 * Used internally to do the recursive part of the SelectState().
+	 */
 	UE_API bool SelectStateInternal(
 		const FStateTreeExecutionFrame* CurrentParentFrame,
 		FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeExecutionFrame* CurrentFrameInActiveFrames,
 		TConstArrayView<FStateTreeStateHandle> PathToNextState,
-		FSelectStateResult& OutSelectionResult,
+		FStateSelectionResult& OutSelectionResult,
 		const FStateTreeSharedEvent* TransitionEvent = nullptr);
 
-	struct FSelectStateInternalArguments
-	{
-		TArrayView<const UE::StateTree::FActiveState> MissingActiveStates;
-		UE::StateTree::FActiveFrameID MissingSourceFrameID;
-		TArrayView<const UE::StateTree::FActiveState> MissingSourceStates;
-		TArrayView<const UE::StateTree::ExecutionContext::FStateHandleContext> MissingStatesToReachTarget;
-	};
-
-	/** Used internally to do the recursive part of the SelectState(). */
-	UE_API bool SelectStateInternal(
-		const FSelectStateArguments& Args,
-		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult);
-
-	/** Used internally to select state until we reach the transition source or the transition target. */
-	UE_API TOptional<bool> SelectStateFromSourceInternal(
-		const FSelectStateArguments& Args,
-		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
-		const FStateTreeExecutionFrame& NextFrame,
-		const FCompactStateTreeState& NextState,
-		FStateTreeStateHandle NextStateHandle,
-		bool bNewFrameCreated);
-
-	UE_API bool SelectStateInternal_Linked(
-		const FSelectStateArguments& Args,
-		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
-		TNotNull<const UStateTree*> NextStateTree,
-		const FCompactStateTreeState& NextState,
-		bool bShouldCreateNewState
-		);
-
-	UE_API bool SelectStateInternal_LinkedAsset(
-		const FSelectStateArguments& Args,
-		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
-		TNotNull<const UStateTree*> NextStateTree,
-		const FCompactStateTreeState& NextState,
-		const UStateTree* NextLinkedStateAsset,
-		bool bShouldCreateNewState);
-
-	UE_API bool SelectStateInternal_TrySelectChildrenInOrder(
-		const FSelectStateArguments& Args,
-		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
-		TNotNull<const UStateTree*> NextStateTree,
-		const FCompactStateTreeState& TargetState,
-		const FStateTreeStateHandle TargetStateHandle);
-		
-	UE_API bool SelectStateInternal_TrySelectChildrenAtRandom(
-		const FSelectStateArguments& Args,
-		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
-		TNotNull<const UStateTree*> NextStateTree,
-		const FCompactStateTreeState& TargetState,
-		const FStateTreeStateHandle TargetStateHandle);
-
-	UE_API bool SelectStateInternal_TrySelectChildrenWithHighestUtility(
-		const FSelectStateArguments& Args,
-		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
-		TNotNull<const UStateTree*> NextStateTree,
-		const FCompactStateTreeState& TargetState,
-		const FStateTreeStateHandle TargetStateHandle);
-
-	UE_API bool SelectStateInternal_TrySelectChildrenAtRandomWeightedByUtility(
-		const FSelectStateArguments& Args,
-		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
-		TNotNull<const UStateTree*> NextStateTree,
-		const FCompactStateTreeState& TargetState,
-		const FStateTreeStateHandle TargetStateHandle);
-
-	UE_API bool SelectStateInternal_TryFollowTransitions(
-		const FSelectStateArguments& Args,
-		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
-		TNotNull<const UStateTree*> NextStateTree,
-		const FCompactStateTreeState& TargetState,
-		const FStateTreeStateHandle TargetStateHandle);
-
 	/** @return StateTree execution state from the instance storage. */
-	[[nodiscard]] FStateTreeExecutionState& GetExecState()
+	FStateTreeExecutionState& GetExecState()
 	{
 		return Storage.GetMutableExecutionState();
 	}
 
 	/** @return const StateTree execution state from the instance storage. */
-	[[nodiscard]] const FStateTreeExecutionState& GetExecState() const
+	const FStateTreeExecutionState& GetExecState() const
 	{
 		return Storage.GetExecutionState();
 	}
@@ -1293,40 +1104,37 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API void SetUpdatePhaseInExecutionState(FStateTreeExecutionState& ExecutionState, EStateTreeUpdatePhase UpdatePhase) const;
 
 	/** @return String describing state status for logging and debug. */
-	[[nodiscard]] UE_API FString GetStateStatusString(const FStateTreeExecutionState& ExecState) const;
+	UE_API FString GetStateStatusString(const FStateTreeExecutionState& ExecState) const;
 
 	/** @return String describing state name for logging and debug. */
-	[[nodiscard]] UE_API FString GetSafeStateName(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle State) const;
-
-	/** @return String describing state name for logging and debug. */
-	[[nodiscard]] UE_API FString GetSafeStateName(const UStateTree* StateTree, const FStateTreeStateHandle State) const;
+	UE_API FString GetSafeStateName(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle State) const;
 
 	/** @return String describing full path of an activate state for logging and debug. */
-	[[nodiscard]] UE_API FString DebugGetStatePath(TConstArrayView<FStateTreeExecutionFrame> ActiveFrames, const FStateTreeExecutionFrame* CurrentFrame = nullptr, const int32 ActiveStateIndex = INDEX_NONE) const;
+	UE_API FString DebugGetStatePath(TConstArrayView<FStateTreeExecutionFrame> ActiveFrames, const FStateTreeExecutionFrame* CurrentFrame = nullptr, const int32 ActiveStateIndex = INDEX_NONE) const;
 
 	/** @return String describing all events that are currently being processed  for logging and debug. */
-	[[nodiscard]] UE_API FString DebugGetEventsAsString() const;
+	UE_API FString DebugGetEventsAsString() const;
 
 	/** @return data view of the specified handle relative to given frame. */
-	[[nodiscard]] UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
-	[[nodiscard]] UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
+	UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
+	UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
 
 	/** @return true if handle source is valid cified handle relative to given frame. */
-	[[nodiscard]] UE_API bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle) const;
-	[[nodiscard]] UE_API bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo) const;
+	UE_API bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle) const;
+	UE_API bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo) const;
 
 	/** @return data view of the specified handle relative to the given frame, or tries to find a matching temporary instance. */
-	[[nodiscard]] UE_API FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
-	[[nodiscard]] UE_API FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
+	UE_API FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
+	UE_API FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
 
 	/** @return data view of the specified handle from temporary instance. */
-	[[nodiscard]] UE_API FStateTreeDataView GetTemporaryDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
+	UE_API FStateTreeDataView GetTemporaryDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
 
 	/**
 	 * Adds a temporary instance that can be located using frame and data handle later.
 	 * @returns view to the newly added instance. If NewInstanceData is Object wrapper, the new object is returned.
 	 */
-	[[nodiscard]] UE_API FStateTreeDataView AddTemporaryInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData);
+	UE_API FStateTreeDataView AddTemporaryInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData);
 
 	enum class ECopyBindings : uint8
 	{
@@ -1372,13 +1180,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	UE_API bool SetGlobalParameters(const FInstancedPropertyBag& Parameters);
 
-	UE_DEPRECATED(5.7, "Use the CaptureNewStateEvents with the FSelectStateResult argument.")
-	void CaptureNewStateEvents(TConstArrayView<FStateTreeExecutionFrame> PrevFrames, TConstArrayView<FStateTreeExecutionFrame> NewFrames, TArrayView<FStateTreeFrameStateSelectionEvents> FramesStateSelectionEvents);
-
 	/**
 	 * Captures StateTree events used during the state selection.
 	 */
-	UE_API void CaptureNewStateEvents(FSelectStateResult& Args);
+	UE_API void CaptureNewStateEvents(TConstArrayView<FStateTreeExecutionFrame> PrevFrames, TConstArrayView<FStateTreeExecutionFrame> NewFrames, TArrayView<FStateTreeFrameStateSelectionEvents> FramesStateSelectionEvents);
 
 	/** @return a weak reference for a task that can be stored for later uses. */
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1419,21 +1224,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bActiveExternalDataCollected = false;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.6, "CompletedStateRunStatus is not used.")
 	/** Run status set in FinishTask and that used after the task ticks. */
+	UE_DEPRECATED(5.6, "CompletedStateRunStatus is not used.")
 	TOptional<EStateTreeRunStatus> CompletedStateRunStatus;
+#endif
 
-	UE_DEPRECATED(5.7, "Use RequestedTransition instead.")
 	/** Next transition, used by RequestTransition(). */
 	FStateTreeTransitionResult NextTransition;
 
-	UE_DEPRECATED(5.7, "Use RequestedTransition instead.")
 	/** Structure describing the origin of the state transition that caused the state change. */
 	FStateTreeTransitionSource NextTransitionSource;
-#endif 
-
-	/** Current selected transition. */
-	TUniquePtr<FRequestTransitionResult> RequestedTransition;
 
 	/** When set, start the transitions loop from TriggerTransitionsFromFrameIndex. */
 	TOptional<int32> TriggerTransitionsFromFrameIndex;
@@ -1461,13 +1261,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FStateTreeExecutionFrame* SavedParentFrame = nullptr;
 	};
 
-#if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.7, "The selection is now identified by the state ID.")
 	/** Current state selection result when performing recursive state selection, or nullptr if not applicable. */
 	const FStateSelectionResult* CurrentSelectionResult = nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
 
 	/** Current state we're processing, or invalid if not applicable. */
 	FStateTreeStateHandle CurrentlyProcessedState;
@@ -1491,6 +1286,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	private:
 		FStateTreeExecutionContext& Context;
 		FStateTreeStateHandle SavedState = FStateTreeStateHandle::Invalid;
+		bool bChanged = false;
 	};
 
 	/** Current event we're processing in transition, or invalid if not applicable. */
@@ -1515,17 +1311,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FStateTreeExecutionContext& Context;
 	};
 
-	/** Current select state result we're processing during the state selection, or invalid if not applicable. */
-	FSelectStateResult* CurrentlyProcessedStateSelectionResult = nullptr;
-
-#if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.7, "FStateTreeFrameStateSelectionEvents is now unused. Use CurrentlyProcessedStateSelectionResult")
+	/** Current frames events we're processing during the state selection, or invalid if not applicable. */
 	FStateTreeFrameStateSelectionEvents* CurrentlyProcessedStateSelectionEvents = nullptr;
 
-	struct
-	UE_DEPRECATED(5.7, "FStateTreeFrameStateSelectionEvents is now unused. Use CurrentlyProcessedStateSelectionResult")
-	FCurrentFrameStateSelectionEventsScope
+	/** Helper struct to track currently processed state selection events. */
+	struct FCurrentFrameStateSelectionEventsScope
 	{
 		FCurrentFrameStateSelectionEventsScope(FStateTreeExecutionContext& InContext, FStateTreeFrameStateSelectionEvents& InCurrentlyProcessedStateSelectionEvents)
 			: Context(InContext)
@@ -1543,8 +1333,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FStateTreeExecutionContext& Context;
 		FStateTreeFrameStateSelectionEvents* SavedStateSelectionEvents = nullptr;
 	};
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
 
 	/** True if transitions are allowed to be requested directly instead of buffering. */
 	bool bAllowDirectTransitions = false;

@@ -796,7 +796,6 @@ void UStateTree::UpdateRuntimeFlags()
 	}
 
 	bScheduledTickAllowed = Schema ? Schema->IsScheduledTickAllowed() : false;
-	StateSelectionRules = Schema ? Schema->GetStateSelectionRules() : EStateTreeStateSelectionRules::Default;
 }
 
 bool UStateTree::PatchBindings()

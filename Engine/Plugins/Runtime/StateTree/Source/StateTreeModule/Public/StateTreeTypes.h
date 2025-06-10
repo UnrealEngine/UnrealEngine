@@ -90,28 +90,6 @@ enum class EStateTreeTransitionType : uint8
 	NotSet UE_DEPRECATED(all, "Use None instead."),
 };
 
-/** The rules used by the execution context for selecting states. */
-UENUM()
-enum class EStateTreeStateSelectionRules : uint32
-{
-	/** Previous (UE 5.6) rules */
-	None = 0,
-	/**
-	 * If the transition source state or the transition target state (or any child states of the source or target) is completed, then the completed states are new (recreated if needed).
-	 * When a new state is created, all the following states in the selection path are also new (recreated if needed).
-	 * Without this rule, the state will remain active even if it's completed. The state might never trigger a complete transition.
-	 */
-	CompletedTransitionStatesCreateNewStates = 1 << 0,
-	/**
-	 * The transition will fail if there is a completed state before the transition source state.
-	 * Without this rule, a transition that triggers on completion might take an extra tick to execute.
-	 */
-	CompletedStateBeforeTransitionSourceFailsTransition = 1 << 1,
-
-	Default = CompletedTransitionStatesCreateNewStates | CompletedStateBeforeTransitionSourceFailsTransition,
-};
-ENUM_CLASS_FLAGS(EStateTreeStateSelectionRules);
-
 /** Operand in an expression */
 UENUM()
 enum class EStateTreeExpressionOperand : uint8
