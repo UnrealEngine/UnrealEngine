@@ -2506,6 +2506,8 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 
 	QueueTaskCount = FMath::Clamp(QueueTaskCount + 1, 0, MAX_int32);
 
+	AsyncHelper->TaskExecuteStarted = FPlatformTime::Seconds();
+
 	StartQueuedTasks();
 
 	PreReturn();
@@ -2727,6 +2729,8 @@ TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchang
 
 	AsyncHelper->bRuntimeOrPIE = GetEditorUtilities() ? GetEditorUtilities()->IsRuntimeOrPIE() : false;
 
+	AsyncHelper->TaskExecuteStarted = FPlatformTime::Seconds();
+
 	return AsyncHelper;
 }
 
@@ -2737,10 +2741,13 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 	check(AsyncHelper.IsValid());
 	
 	constexpr bool bLogWarningsAndErrors = false;
-
+	
+	double ImportTimeDelta;
 	bool bSucceeded = false;
 	{
 		TSharedPtr<FImportAsyncHelper> AsyncHelperPtr = AsyncHelper.Pin();
+
+		ImportTimeDelta = FPlatformTime::Seconds() - AsyncHelperPtr->TaskExecuteStarted;
 
 		//Free the lock to allow the next import to happen
 		if (AsyncHelperPtr->Translators.IsValidIndex(0))
@@ -2815,6 +2822,9 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 			{
 				if(bSucceeded)
 				{
+					FString ImportDoneText = TEXT("Import Done in ") + FString::SanitizeFloat(ImportTimeDelta) + TEXT(" seconds.");
+					UE_LOG(LogInterchangeEngine, Display, TEXT("%s"), *ImportDoneText);
+					
 					TitleText = NSLOCTEXT("Interchange", "Asynchronous_import_end", "Import Done");
 				}
 				else

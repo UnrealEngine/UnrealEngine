@@ -326,6 +326,8 @@ namespace UE
 
 			void CleanUp();
 
+			double TaskExecuteStarted;
+
 		private:
 			FCriticalSection ClassPermissionLock;
 			// Set of classes whose creation has been denied.

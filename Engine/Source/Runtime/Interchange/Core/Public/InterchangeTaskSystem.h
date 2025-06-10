@@ -223,7 +223,7 @@ namespace UE::Interchange
 
 		//When a task is done, we add it here and release the task. Prerequisite are search in the list and here.
 		//A clean up is done when the TaskPerIdMap is empty.
-		TArray<uint64> ReleaseAndDoneTasks;
+		TSet<uint64> ReleaseAndDoneTasks;
 
 		//The priority value is a counter that is increment for each task added to the system to create the task id
 		//The lower task id are execute earlier if possible.

@@ -254,7 +254,7 @@ void UE::Interchange::FInterchangeTaskSystem::Tick()
 
 	TArray<uint64> WaitingGameThreadTick;
 	TArray<uint64> WaitingTaskGraph;
-	TArray<uint64> DoneTasks;
+	TSet<uint64> DoneTasks;
 	for (TPair<uint64, TSharedPtr<FInterchangeTaskBase, ESPMode::ThreadSafe>>& TaskInfo : TaskPerIdMap)
 	{
 		TSharedPtr<FInterchangeTaskBase, ESPMode::ThreadSafe> Task = TaskInfo.Value;
@@ -361,9 +361,9 @@ void UE::Interchange::FInterchangeTaskSystem::Tick()
 	UpdateWaitingTask(WaitingTaskGraph, bTimeLimitFalse);
 
 	//Release Done task
+	ReleaseAndDoneTasks.Append(DoneTasks);
 	for (uint64 TaskId : DoneTasks)
 	{
 		TaskPerIdMap.Remove(TaskId);
-		ReleaseAndDoneTasks.Add(TaskId);
 	}
 }
