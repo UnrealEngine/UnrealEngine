@@ -428,7 +428,7 @@ namespace HordeServer.Compute
 				ubaCache = AllocateUbaCacheServerAsync(_httpClient,
 					clusterConfig.Uba.CacheEndpoint,
 					clusterConfig.Uba.CacheHttpEndpoint,
-					clusterConfig.Uba.CacheHttpCrypto, true, 120, cancellationToken);
+					clusterConfig.Uba.CacheHttpCrypto, false, 120, cancellationToken);
 			}
 
 			try
