@@ -1921,7 +1921,15 @@ namespace UnrealBuildTool
 					// If we are building without unity files the multithread part balances out with the start/exit of all the actions
 					if (!CompileEnvironment.bUseUnity)
 					{
-						BaseCompileAction.Weight = 1.0f + (BaseCompileAction.Weight - 1.0f) * 0.5f;
+						// This is a very lightweight build. no pch or debug info. I/O is also low. Set weight to 1.0f
+						if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.None && !CompileEnvironment.bCreateDebugInfo)
+						{
+							BaseCompileAction.Weight = 1.0f;
+						}
+						else
+						{
+							BaseCompileAction.Weight = 1.0f + (BaseCompileAction.Weight - 1.0f) * 0.5f;
+						}
 					}
 				}
 			}
