@@ -8,6 +8,7 @@
 #include "MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterSkelMeshUtils.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterActorInterface.h"
@@ -1127,6 +1128,25 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 							}
 
 							Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
+
+							// Figure out the quality level being exported to add the MHExportQuality metadata tag in the blueprint
+							// TODO: This information should come from the assembly tool but the FMetaHumanCharacterEditorBuildParameters is public and its layout can't be changed
+							EMetaHumanQualityLevel QualityLevel = EMetaHumanQualityLevel::Cinematic;
+							const UMetaHumanCharacterPaletteProjectSettings* BuildSettings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
+							for (const TPair<EMetaHumanQualityLevel, TSoftClassPtr<UMetaHumanCollectionPipeline>>& LegacyPipelinePair : BuildSettings->DefaultCharacterLegacyPipelines)
+							{
+								const TSoftClassPtr<UMetaHumanCollectionPipeline> LegacyPipeline = LegacyPipelinePair.Value;
+								if (InParams.PipelineOverride->GetClass() == LegacyPipeline.Get())
+								{
+									QualityLevel = LegacyPipelinePair.Key;
+									break;
+								}
+							}
+
+							const FString QualityLevelStr = StaticEnum<EMetaHumanQualityLevel>()->GetAuthoredNameStringByValue((int64) QualityLevel);
+							TNotNull<UPackage*> BlueprintPackage = GeneratedBlueprint->GetPackage();
+							FMetaData& BlueprintMetadata = BlueprintPackage->GetMetaData();
+							BlueprintMetadata.SetValue(GeneratedBlueprint, TEXT("MHExportQuality"), *QualityLevelStr);
 
 							// Recompile the BP since some of its references were updated to point to the common assets
 							const FBPCompileRequest Request(GeneratedBlueprint, EBlueprintCompileOptions::SkipGarbageCollection, nullptr);
