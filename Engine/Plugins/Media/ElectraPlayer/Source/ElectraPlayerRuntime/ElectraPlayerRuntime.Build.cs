@@ -18,8 +18,13 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
+                    "RHI",
+					"RenderCore",
 					"Json",
+					"MediaUtils",
+                    "Media",
 					"ElectraBase",
+					"ElectraSamples",
 					"ElectraCodecFactory",
 					"ElectraDecoders",
 					"ElectraHTTPStream",
@@ -74,10 +79,10 @@ namespace UnrealBuildTool.Rules
 
 				PublicIncludePaths.Add("$(ModuleDir)/Public/Windows");
 				PrivateIncludePaths.Add("ElectraPlayerRuntime/Private/Runtime/Decoder/Windows");
-				PrivateIncludePaths.Add("ElectraPlayerRuntime/Private/Windows");
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple))
 			{
+				PrivateDependencyModuleNames.Add("MetalRHI");
 				PublicFrameworks.AddRange(
 				new string[] {
 								"CoreMedia",

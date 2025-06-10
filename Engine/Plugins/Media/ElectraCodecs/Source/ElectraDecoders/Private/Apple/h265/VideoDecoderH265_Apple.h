@@ -3,7 +3,6 @@
 #pragma once
 
 #include "IElectraDecoder.h"
-#include "IElectraDecoderResourceDelegate.h"
 
 #ifdef ELECTRA_DECODERS_ENABLE_APPLE
 
@@ -28,7 +27,7 @@ public:
 	static void PlatformGetSupportedConfigurations(TArray<FSupportedConfiguration>& OutSupportedConfigurations);
 
 	static void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions);
-	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate);
+	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const TMap<FString, FVariant>& InOptions);
 
 	virtual ~IElectraVideoDecoderH265_Apple() = default;
 };

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IElectraDecoderResourceDelegateBase.h"
+#include "ElectraDecodersPlatformResources.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
@@ -55,7 +55,7 @@ class FElectraDecoderOutputSync final
 {
 public:
 	FElectraDecoderOutputSync() : SyncValue(0), CopyDoneSyncValue(0) {}
-	FElectraDecoderOutputSync(TRefCountPtr<IUnknown> InSync, uint64 InSyncValue, TRefCountPtr<IMFSample> InMFSample = nullptr, TSharedPtr<IElectraDecoderResourceDelegateBase::IAsyncConsecutiveTaskSync> InTaskSync = nullptr)
+	FElectraDecoderOutputSync(TRefCountPtr<IUnknown> InSync, uint64 InSyncValue, TRefCountPtr<IMFSample> InMFSample = nullptr, TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> InTaskSync = nullptr)
 		: Sync(InSync), SyncValue(InSyncValue), TaskSync(InTaskSync), MFSample(InMFSample)
 	{}
 	FElectraDecoderOutputSync(TRefCountPtr<IUnknown> InSync, uint64 InSyncValue, TRefCountPtr<ID3D12Fence> InCopyDoneSync, uint64 InCopyDoneSyncValue)
@@ -64,7 +64,7 @@ public:
 
 	TRefCountPtr<IUnknown>		Sync;														// Optional IUnknown based sync primitive (fence, or DX12 specific WMF object)
 	uint64						SyncValue;													// Optionally needed sync value
-	TSharedPtr<IElectraDecoderResourceDelegateBase::IAsyncConsecutiveTaskSync> TaskSync;	// Optional Sync/Perquisite object to use to run code async after the decoder data arrives
+	TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> TaskSync;	// Optional Sync/Perquisite object to use to run code async after the decoder data arrives
 
 	TRefCountPtr<ID3D12Fence>	CopyDoneSync;												// Optional fence to signal end of copy from this buffer back to decoder
 	uint64						CopyDoneSyncValue;											// Value to be used with CopyDoneSync fence

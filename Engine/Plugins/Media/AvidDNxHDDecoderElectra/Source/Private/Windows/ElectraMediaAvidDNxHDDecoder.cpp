@@ -16,9 +16,10 @@
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputVideo.h"
-#include "IElectraDecoderResourceDelegate.h"
 #include "ElectraDecodersUtils.h"
 #include "Utils/ElectraBitstreamProcessorDefault.h"
+
+#include "ElectraDecodersPlatformResources.h"
 #include COMPILED_PLATFORM_HEADER(ElectraDecoderGPUBufferHelpers.h)
 
 #include "AvidDNxCodec.h"
@@ -33,15 +34,6 @@
 /*********************************************************************************************************************/
 
 class FVideoDecoderAvidDNxHDElectra;
-
-
-class FDecoderDefaultVideoOutputFormatAvidDNxHDElectra : public IElectraDecoderDefaultVideoOutputFormat
-{
-public:
-	virtual ~FDecoderDefaultVideoOutputFormatAvidDNxHDElectra()
-	{ }
-
-};
 
 
 class FVideoDecoderOutputAvidDNxHDElectra : public IElectraDecoderVideoOutput, public IElectraDecoderVideoOutputImageBuffers
@@ -115,10 +107,6 @@ public:
 		{
 			return static_cast<IElectraDecoderVideoOutputImageBuffers*>(const_cast<FVideoDecoderOutputAvidDNxHDElectra*>(this));
 		}
-		return nullptr;
-	}
-	IElectraDecoderVideoOutputTransferHandle* GetTransferHandle() const override
-	{
 		return nullptr;
 	}
 	IElectraDecoderVideoOutput::EImageCopyResult CopyPlatformImage(IElectraDecoderVideoOutputCopyResources* InCopyResources) const override
@@ -213,7 +201,7 @@ public:
 	EElectraDecoderPlatformPixelEncoding BufferEncoding = EElectraDecoderPlatformPixelEncoding::Native;
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 	FElectraMediaDecoderOutputBufferPool_DX12::FOutputData GPUBuffer;
-	TSharedPtr<IElectraDecoderResourceDelegateBase::IAsyncConsecutiveTaskSync> GPUBuffer_TaskSync;
+	TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> GPUBuffer_TaskSync;
 #endif
 };
 
@@ -228,7 +216,7 @@ public:
 		OutOptions.Emplace(IElectraDecoderFeature::IsAdaptive, FVariant(true));
 	}
 
-	FVideoDecoderAvidDNxHDElectra(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate);
+	FVideoDecoderAvidDNxHDElectra(const TMap<FString, FVariant>& InOptions);
 
 	virtual ~FVideoDecoderAvidDNxHDElectra();
 
@@ -244,8 +232,6 @@ public:
 	void Close() override;
 	IElectraDecoder::ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 	bool ResetToCleanStart() override;
-
-	TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 
 	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) override;
 	EDecoderError SendEndOfData() override;
@@ -297,12 +283,10 @@ private:
 	TSharedPtr<FVideoDecoderOutputAvidDNxHDElectra, ESPMode::ThreadSafe> CurrentOutput;
 	bool bFlushPending = false;
 
-	TWeakPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ResourceDelegate;
-
 	uint32 MaxOutputBuffers;
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 	mutable TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12> D3D12ResourcePool;
-	mutable TSharedPtr<IElectraDecoderResourceDelegateBase::IAsyncConsecutiveTaskSync> TaskSync;
+	mutable TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> TaskSync;
 #endif
 };
 
@@ -354,9 +338,9 @@ public:
 		FVideoDecoderAvidDNxHDElectra::GetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
 	{
-		return MakeShared<FVideoDecoderAvidDNxHDElectra, ESPMode::ThreadSafe>(InOptions, InResourceDelegate);
+		return MakeShared<FVideoDecoderAvidDNxHDElectra, ESPMode::ThreadSafe>(InOptions);
 	}
 
 	static TSharedPtr<FAvidDNxHDVideoDecoderElectraFactory, ESPMode::ThreadSafe> Self;
@@ -437,10 +421,8 @@ void FElectraMediaAvidDNxHDDecoder::Shutdown()
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-FVideoDecoderAvidDNxHDElectra::FVideoDecoderAvidDNxHDElectra(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+FVideoDecoderAvidDNxHDElectra::FVideoDecoderAvidDNxHDElectra(const TMap<FString, FVariant>& InOptions)
 {
-	ResourceDelegate = InResourceDelegate;
-
 	DisplayWidth = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("width"), 0);
 	DisplayHeight = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("height"), 0);
 
@@ -506,11 +488,6 @@ bool FVideoDecoderAvidDNxHDElectra::ResetToCleanStart()
 	return true;
 }
 
-TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> FVideoDecoderAvidDNxHDElectra::GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
-{
-	return nullptr;
-}
-
 static void CopyData(TRefCountPtr<ID3D12Resource> BufferResource, uint32 BufferPitch, const uint8* TempBuffer, uint32 TempBufferPitch, uint32 Height)
 {
 	uint8* ResourceAddr = nullptr;
@@ -566,13 +543,9 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 		void* PlatformDevice = nullptr;
 		int32 PlatformDeviceVersion = 0;
 		bool bUseGPUBuffers = false;
-		auto PinnedResourceDelegate = ResourceDelegate.Pin();
 #if ELECTRA_MEDIAGPUBUFFER_DX12
-		if (PinnedResourceDelegate.IsValid())
-		{
-			PinnedResourceDelegate->GetD3DDevice(&PlatformDevice, &PlatformDeviceVersion);
-			bUseGPUBuffers = (PlatformDevice && PlatformDeviceVersion >= 12000);
-		}
+		FElectraDecodersPlatformResources::GetD3DDeviceAndVersion(&PlatformDevice, &PlatformDeviceVersion);
+		bUseGPUBuffers = (PlatformDevice && PlatformDeviceVersion >= 12000);
 #endif
 
 		TSharedPtr<FVideoDecoderOutputAvidDNxHDElectra, ESPMode::ThreadSafe> NewOutput = MakeShared<FVideoDecoderOutputAvidDNxHDElectra>();
@@ -750,7 +723,7 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 			// Create a tasksync instance so we can have our own async jobs run in consecutive order
 			if (!TaskSync.IsValid())
 			{
-				TaskSync = PinnedResourceDelegate->CreateAsyncConsecutiveTaskSync();
+				TaskSync = FElectraDecodersPlatformResources::CreateAsyncConsecutiveTaskSync();
 			}
 
 			// Request resource and fence...
@@ -799,11 +772,11 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 				// If we have a temp buffer, we need to copy the data first...
 				if (!TempBuffer.IsEmpty())
 				{
-					if (PinnedResourceDelegate->RunCodeAsync([BufferResource = NewOutput->GPUBuffer.Resource, Width = NewOutput->Width, Height = NewOutput->Height, ResourcePitch, BPP, TempBuffer, BufferFence = NewOutput->GPUBuffer.Fence, BufferFenceValue = NewOutput->GPUBuffer.FenceValue]()
+					if (FElectraDecodersPlatformResources::RunCodeAsync([BufferResource = NewOutput->GPUBuffer.Resource, Width = NewOutput->Width, Height = NewOutput->Height, ResourcePitch, BPP, TempBuffer, BufferFence = NewOutput->GPUBuffer.Fence, BufferFenceValue = NewOutput->GPUBuffer.FenceValue]()
 						{
 							CopyData(BufferResource, ResourcePitch, TempBuffer.GetData(), Width * BPP, Height);
 							BufferFence->Signal(BufferFenceValue);
-						}, TaskSync.Get()))
+						}, TaskSync))
 					{
 						NewOutput->GPUBuffer_TaskSync = TaskSync;
 					}

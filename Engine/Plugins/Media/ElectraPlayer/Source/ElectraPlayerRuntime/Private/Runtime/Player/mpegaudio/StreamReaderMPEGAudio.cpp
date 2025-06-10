@@ -404,7 +404,6 @@ void FStreamReaderMPEGAudio::HandleRequest()
 		HTTP->ReceiveBuffer = ReceiveBuffer;
 		HTTP->ProgressListener = ProgressListener;
 		HTTP->ResponseCache = PlayerSessionServices->GetHTTPResponseCache();
-		HTTP->ExternalDataReader = PlayerSessionServices->GetExternalDataReader();
 		PlayerSessionServices->GetHTTPManager()->AddRequest(HTTP, false);
 	}
 	else

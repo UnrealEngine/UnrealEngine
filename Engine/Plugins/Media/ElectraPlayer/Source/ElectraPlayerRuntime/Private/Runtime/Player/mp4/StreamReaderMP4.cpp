@@ -387,7 +387,6 @@ void FStreamReaderMP4::HandleRequest()
 	HTTP->ReceiveBuffer = ReadBuffer.ReceiveBuffer;
 	HTTP->ProgressListener = ProgressListener;
 	HTTP->ResponseCache = PlayerSessionServices->GetHTTPResponseCache();
-	HTTP->ExternalDataReader = PlayerSessionServices->GetExternalDataReader();
 	PlayerSessionServices->GetHTTPManager()->AddRequest(HTTP, false);
 
 

@@ -5,7 +5,6 @@
 #ifdef ELECTRA_DECODERS_ENABLE_DX
 
 #include "IElectraDecoder.h"
-#include "IElectraDecoderResourceDelegate.h"
 
 class IElectraVideoDecoderH264_DX : public IElectraDecoder
 {
@@ -40,11 +39,11 @@ public:
 		virtual void* GetDXDeviceContext() const = 0;
 		virtual bool IsSoftware() const = 0;
 	};
-	static FError PlatformCreateMFDecoderTransform(IPlatformHandle** OutPlatformHandle, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate, const TMap<FString, FVariant>& InOptions);
+	static FError PlatformCreateMFDecoderTransform(IPlatformHandle** OutPlatformHandle, const TMap<FString, FVariant>& InOptions);
 	static void PlatformReleaseMFDecoderTransform(IPlatformHandle** OutPlatformHandle);
 
 	
-	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate);
+	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const TMap<FString, FVariant>& InOptions);
 
 	virtual ~IElectraVideoDecoderH264_DX() = default;
 };

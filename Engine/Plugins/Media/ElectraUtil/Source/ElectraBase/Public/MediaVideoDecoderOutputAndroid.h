@@ -13,12 +13,9 @@ public:
 	enum class EOutputType
 	{
 		Unknown = 0,
-		DirectToSurfaceAsView,	//!< Output surface is assumed to be GUI element
 		DirectToSurfaceAsQueue,	//!< Output surface is assumed to be queue for texture output
 	};
 
 	virtual EOutputType GetOutputType() const = 0;
-
-	virtual void ReleaseToSurface() const = 0;
 };
 

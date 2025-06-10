@@ -15,7 +15,7 @@
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputVideo.h"
 #include "IElectraDecoderOutputAudio.h"
-#include "IElectraPlayerPluginModule.h"
+#include "IElectraPlayerRuntimeModule.h"
 #include "ElectraDecodersUtils.h"
 
 #include "MediaSamples.h"
@@ -1132,7 +1132,6 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DestroyDecoder()
 		FElectraPlayerDecoderResourceManager::GetDelegate()->ReleasePlatformResource(this, PlatformResource);
 		PlatformResource = nullptr;
 	}
-	VideoResourceDelegate.Reset();
 }
 
 
@@ -1153,9 +1152,8 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 	IElectraCodecFactoryModule* FactoryModule = static_cast<IElectraCodecFactoryModule*>(FModuleManager::Get().GetModule(TEXT("ElectraCodecFactory")));
 	check(FactoryModule);
 	// And since we piggyback on the Electra Player decoder output handling and conversion we need the plugin as well.
-	IElectraPlayerPluginModule* PluginModule = static_cast<IElectraPlayerPluginModule*>(FModuleManager::Get().GetModule(TEXT("ElectraPlayerPlugin")));
+	IElectraPlayerRuntimeModule* PluginModule = static_cast<IElectraPlayerRuntimeModule*>(FModuleManager::Get().GetModule(TEXT("ElectraPlayerRuntime")));
 	check(PluginModule && PluginModule->IsInitialized());
-
 
 	CurrentCodecSpecificData.Empty();
 	CurrentColorimetry.Reset();
@@ -1191,9 +1189,6 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 			DecoderCfgParams.Add(TEXT("fps_n"), FVariant((int64)0));
 			DecoderCfgParams.Add(TEXT("fps_d"), FVariant((uint32)1));
 		}
-		VideoResourceDelegate = PluginModule->CreatePlatformVideoDecoderResourceDelegate();
-		// Set the video resource delegate with the decoder configuration options as a plain pointer.
-		DecoderCfgParams.Emplace(TEXT("VideoResourceDelegate"), FVariant((uint64)VideoResourceDelegate.Get()));
 	}
 	else if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio))
 	{
@@ -1246,7 +1241,7 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 	//DecoderCreateCfg.Emplace(TEXT("platformresource"), FVariant((uint64)PlatformResource));
 
 	// Try to create the decoder now.
-	DecoderInstance = DecoderFactory->CreateDecoderForFormat(DecoderFormat, DecoderCfgParams, ElectraDecoderResourceDelegate);
+	DecoderInstance = DecoderFactory->CreateDecoderForFormat(DecoderFormat, DecoderCfgParams);
 	if (!DecoderInstance.IsValid())
 	{
 		ElectraDecoderResourceDelegate->ReleasePlatformResource(this, PlatformResource);

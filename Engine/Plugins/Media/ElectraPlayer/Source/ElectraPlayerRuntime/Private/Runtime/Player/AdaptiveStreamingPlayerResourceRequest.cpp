@@ -122,8 +122,6 @@ void FHTTPResourceRequest::StartGet(IPlayerSessionServices* InPlayerSessionServi
 	}
 	else
 	{
-		// Is an external reader to be used?
-		Request->ExternalDataReader = PlayerSessionServices->GetExternalDataReader();
 		bWasAdded = true;
 		TSharedPtrTS<IElectraHttpManager> PinnedHTTPManager = HTTPManager.Pin();
 		if (PinnedHTTPManager.IsValid())
@@ -159,11 +157,6 @@ void FHTTPResourceRequest::StaticDataReady()
 		if (!bStaticDataReady)
 		{
 			// Do the actual HTTP request now.
-			// Is an external reader to be used?
-			if (!Req->ExternalDataReader.IsValid())
-			{
-				Req->ExternalDataReader = PlayerSessionServices->GetExternalDataReader();
-			}
 			bWasAdded = true;
 			TSharedPtrTS<IElectraHttpManager> PinnedHTTPManager = HTTPManager.Pin();
 			if (PinnedHTTPManager.IsValid())

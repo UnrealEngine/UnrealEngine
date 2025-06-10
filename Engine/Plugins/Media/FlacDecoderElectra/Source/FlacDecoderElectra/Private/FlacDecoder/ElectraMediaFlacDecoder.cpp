@@ -12,7 +12,6 @@
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputAudio.h"
-#include "IElectraDecoderResourceDelegate.h"
 #include "ElectraDecodersUtils.h"
 #include "Utils/MPEG/ElectraUtilsMP4.h"		// for parsing the 'dfLa' box
 #include "Utils/ElectraBitstreamProcessorDefault.h"
@@ -29,31 +28,6 @@
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
-
-class FElectraDecoderDefaultAudioOutputFormatFlac_Common : public IElectraDecoderDefaultAudioOutputFormat
-{
-public:
-	virtual ~FElectraDecoderDefaultAudioOutputFormatFlac_Common()
-	{ }
-
-	int32 GetNumChannels() const override
-	{
-		return NumChannels;
-	}
-	int32 GetSampleRate() const override
-	{
-		return SampleRate;
-	}
-	int32 GetNumFrames() const override
-	{
-		return NumFrames;
-	}
-
-	int32 NumChannels = 0;
-	int32 SampleRate = 0;
-	int32 NumFrames = 0;
-};
-
 
 class FElectraAudioDecoderOutputFlac_Common : public IElectraDecoderAudioOutput
 {
@@ -127,7 +101,7 @@ public:
 	{
 	}
 
-	FElectraFlacDecoder(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate);
+	FElectraFlacDecoder(const TMap<FString, FVariant>& InOptions);
 
 	virtual ~FElectraFlacDecoder();
 
@@ -143,8 +117,6 @@ public:
 	void Close() override;
 	IElectraDecoder::ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 	bool ResetToCleanStart() override;
-
-	TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 
 	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) override;
 	EDecoderError SendEndOfData() override;
@@ -271,9 +243,9 @@ public:
 		FElectraFlacDecoder::GetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
 	{
-		return MakeShared<FElectraFlacDecoder, ESPMode::ThreadSafe>(InOptions, InResourceDelegate);
+		return MakeShared<FElectraFlacDecoder, ESPMode::ThreadSafe>(InOptions);
 	}
 
 	static TSharedPtr<FElectraCommonAudioFlacDecoderFactory, ESPMode::ThreadSafe> Self;
@@ -315,7 +287,7 @@ TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FElectraMediaFlacDecoder::
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-FElectraFlacDecoder::FElectraFlacDecoder(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+FElectraFlacDecoder::FElectraFlacDecoder(const TMap<FString, FVariant>& InOptions)
 {
 	Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
 }
@@ -495,11 +467,6 @@ bool FElectraFlacDecoder::ResetToCleanStart()
 	OutputChannelMap.Empty();
 	InternalDecoderDestroy();
 	return true;
-}
-
-TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> FElectraFlacDecoder::GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
-{
-	return nullptr;
 }
 
 bool FElectraFlacDecoder::SetupChannelMap()

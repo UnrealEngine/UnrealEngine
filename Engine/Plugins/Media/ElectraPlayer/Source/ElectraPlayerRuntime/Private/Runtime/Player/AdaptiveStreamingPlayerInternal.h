@@ -17,7 +17,6 @@
 #include "Decoder/VideoDecoder.h"
 
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
-#include "Player/ExternalDataReader.h"
 #include "Player/PlayerStreamReader.h"
 #include "Player/PlaylistReader.h"
 #include "Player/PlayerStreamFilter.h"
@@ -269,6 +268,7 @@ struct FPlaybackState
 	bool									bPlayrangeHasChanged;
 	bool									bLoopStateHasChanged;
 	bool									bShouldPlayOnLiveEdge;
+	TUniquePtr<IAdaptiveStreamingPlayer::FLoopParam>	PendingLoopParams;
 	TArray<FTrackMetadata>					VideoTracks;
 	TArray<FTrackMetadata>					AudioTracks;
 	TArray<FTrackMetadata>					SubtitleTracks;
@@ -482,6 +482,12 @@ struct FPlaybackState
 	{
 		FScopeLock lock(&Lock);
 		OutLoopState = LoopState;
+		// If there is a pending loop change request we return the requested state
+		// until we have handled the request.
+		if (PendingLoopParams.IsValid())
+		{
+			OutLoopState.bIsEnabled = PendingLoopParams->bEnableLooping;
+		}
 	}
 	void SetLoopStateEnable(bool bEnable)
 	{
@@ -586,6 +592,16 @@ struct FPlaybackState
 	}
 
 
+	void RequestLooping(const IAdaptiveStreamingPlayer::FLoopParam& InLoopParams)
+	{
+		FScopeLock lock(&Lock);
+		PendingLoopParams.Reset(new IAdaptiveStreamingPlayer::FLoopParam(InLoopParams));
+	}
+	TUniquePtr<IAdaptiveStreamingPlayer::FLoopParam> GetPendingLoopRequest()
+	{
+		FScopeLock lock(&Lock);
+		return MoveTemp(PendingLoopParams);
+	}
 	void SetLoopStateHasChanged(bool bWasChanged)
 	{
 		FScopeLock lock(&Lock);
@@ -1092,8 +1108,6 @@ public:
 	virtual ~FAdaptiveStreamingPlayer();
 
 	void SetStaticResourceProviderCallback(const TSharedPtr<IAdaptiveStreamingPlayerResourceProvider, ESPMode::ThreadSafe>& InStaticResourceProvider) override;
-	void SetVideoDecoderResourceDelegate(const TSharedPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe>& ResourceDelegate) override;
-	void SetPlayerDataCache(const TSharedPtr<IElectraPlayerDataCache, ESPMode::ThreadSafe>& InPlayerDataCache) override;
 
 	void AddMetricsReceiver(IAdaptiveStreamingPlayerMetrics* InMetricsReceiver) override;
 	void RemoveMetricsReceiver(IAdaptiveStreamingPlayerMetrics* InMetricsReceiver) override;
@@ -1184,7 +1198,6 @@ private:
 	ISynchronizedUTCTime* GetSynchronizedUTCTime() override;
 	TSharedPtr<IAdaptiveStreamingPlayerResourceProvider, ESPMode::ThreadSafe> GetStaticResourceProvider() override;
 	TSharedPtrTS<IElectraHttpManager> GetHTTPManager() override;
-	TSharedPtrTS<IExternalDataReader> GetExternalDataReader() override;
 	TSharedPtrTS<IAdaptiveStreamSelector> GetStreamSelector() override;
 	IPlayerStreamFilter* GetStreamFilter() override;
 	const FCodecSelectionPriorities& GetCodecSelectionPriorities(EStreamType ForStream) override;
@@ -1561,7 +1574,6 @@ private:
 				LoadBlob,
 				Pause,
 				Resume,
-				Loop,
 				Close,
 				ChangeBitrate,
 				LimitResolution,
@@ -1705,14 +1717,6 @@ private:
 		{
 			FMessage Msg;
 			Msg.Type = FMessage::EType::Resume;
-			TriggerSharedWorkerThread(MoveTemp(Msg));
-		}
-		void SendLoopMessage(const FLoopParam& InLoopParams)
-		{
-			FMessage::FLoop loop { InLoopParams };
-			FMessage Msg;
-			Msg.Type = FMessage::EType::Loop;
-			Msg.Data.Emplace<FMessage::FLoop>(MoveTemp(loop));
 			TriggerSharedWorkerThread(MoveTemp(Msg));
 		}
 		void SendCloseMessage(FMediaEvent* InEventSignal)
@@ -2246,7 +2250,7 @@ private:
 	void InternalRebuffer();
 	void InternalStop(bool bHoldCurrentFrame);
 	void InternalClose();
-	void InternalSetLoop(const FLoopParam& LoopParam);
+	void InternalHandlePendingLoopRequest();
 	void InternalSetPlaybackEnded();
 	void InternalDeselectStream(EStreamType StreamType);
 
@@ -2266,8 +2270,6 @@ private:
 	FGuid																ExternalPlayerGUID;
 
 	TWeakPtr<IAdaptiveStreamingPlayerResourceProvider, ESPMode::ThreadSafe> StaticResourceProvider;
-	TWeakPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe>		VideoDecoderResourceDelegate;
-	TSharedPtr<IElectraPlayerDataCache, ESPMode::ThreadSafe>			ExternalCache;
 
 	TSharedPtrTS<FAdaptiveStreamingPlayerEventHandler>					EventDispatcher;
 	TSharedPtrTS<FAdaptiveStreamingPlayerWorkerThread>					SharedWorkerThread;
@@ -2284,7 +2286,6 @@ private:
 	TSharedPtrTS<IElectraHttpManager>									HttpManager;
 	TSharedPtrTS<IPlayerEntityCache>									EntityCache;
 	TSharedPtrTS<IHTTPResponseCache>									HttpResponseCache;
-	TSharedPtrTS<IExternalDataReader>									ExternalDataReader;
 
 	TSharedPtrTS<FDRMManager>											DrmManager;
 

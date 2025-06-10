@@ -63,9 +63,9 @@ public:
 		IElectraVideoDecoderH264_Android::GetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
 	{
-		return IElectraVideoDecoderH264_Android::Create(InOptions, InResourceDelegate);
+		return IElectraVideoDecoderH264_Android::Create(InOptions);
 	}
 
 };
@@ -75,4 +75,3 @@ TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FH264VideoDecoderAndroid::
 {
 	return MakeShared<FH264VideoDecoderFactoryAndroid, ESPMode::ThreadSafe>();
 }
-

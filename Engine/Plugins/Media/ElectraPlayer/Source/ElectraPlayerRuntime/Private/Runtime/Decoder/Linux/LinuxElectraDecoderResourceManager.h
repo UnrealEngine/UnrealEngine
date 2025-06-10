@@ -11,7 +11,6 @@
 #include "Renderer/RendererBase.h"
 
 class IElectraDecoderVideoOutput;
-struct FDecoderTimeStamp;
 
 namespace Electra
 {
@@ -19,14 +18,11 @@ namespace Electra
 class FElectraDecoderResourceManagerLinux : public IElectraDecoderResourceDelegateLinux
 {
 public:
-
-	static bool Startup();
-	static void Shutdown();
 	static TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> GetDelegate();
 
 	static bool SetupRenderBufferFromDecoderOutput(FString& OutErrorMessage, IMediaRenderer::IBuffer* InOutBufferToSetup, TSharedPtr<FParamDict, ESPMode::ThreadSafe> InOutBufferPropertes, TSharedPtr<IElectraDecoderVideoOutput, ESPMode::ThreadSafe> InDecoderOutput, IDecoderPlatformResource* InPlatformSpecificResource);
 
-	virtual ~FElectraDecoderResourceManagerLinux();
+	virtual ~FElectraDecoderResourceManagerLinux() = default;
 };
 
 using FPlatformElectraDecoderResourceManager = FElectraDecoderResourceManagerLinux;

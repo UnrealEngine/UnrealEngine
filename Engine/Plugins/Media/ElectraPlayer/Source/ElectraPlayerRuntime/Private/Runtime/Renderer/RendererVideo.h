@@ -21,14 +21,6 @@ public:
 class FElectraRendererVideo : public Electra::IMediaRenderer, public TSharedFromThis<FElectraRendererVideo, ESPMode::ThreadSafe>
 {
 public:
-	struct SystemConfiguration
-	{
-		SystemConfiguration();
-	};
-
-	static bool Startup(const SystemConfiguration& Configuration);
-	static void Shutdown(void);
-
 	FElectraRendererVideo(TSharedPtr<FElectraPlayer, ESPMode::ThreadSafe> InPlayer);
 	virtual ~FElectraRendererVideo();
 
@@ -52,7 +44,6 @@ public:
 	//-------------------------------------------------------------------------
 	// Methods for UE interface
 	//
-	void TickInput(FTimespan DeltaTime, FTimespan Timecode);
 	void DetachPlayer();
 
 

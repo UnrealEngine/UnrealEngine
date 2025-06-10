@@ -17,15 +17,6 @@
 namespace Electra
 {
 
-bool FElectraDecoderResourceManagerLinux::Startup()
-{
-	return true;
-}
-
-void FElectraDecoderResourceManagerLinux::Shutdown()
-{
-}
-
 TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> FElectraDecoderResourceManagerLinux::GetDelegate()
 {
 	static TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> Self = MakeShared<FElectraDecoderResourceManagerLinux, ESPMode::ThreadSafe>();
@@ -33,9 +24,6 @@ TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> FElectraDecoder
 }
 
 
-FElectraDecoderResourceManagerLinux::~FElectraDecoderResourceManagerLinux()
-{
-}
 
 #if WITH_LIBAV
 namespace LibavcodecConversion

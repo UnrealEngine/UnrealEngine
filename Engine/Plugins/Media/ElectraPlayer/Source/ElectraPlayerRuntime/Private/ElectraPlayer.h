@@ -2,20 +2,41 @@
 
 #pragma once
 
+#include "IElectraPlayerInterface.h"
 
 #include "Containers/UnrealString.h"
 #include "Containers/Queue.h"
 #include "Containers/SortedMap.h"
-#include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Greater.h"
+#include "Logging/LogMacros.h"
+#include "Misc/Optional.h"
+#include "Misc/Guid.h"
+#include "Math/Range.h"
+
+#include "IMediaPlayer.h"
+#include "IMediaCache.h"
+#include "IMediaView.h"
+#include "IMediaControls.h"
+#include "IMediaTracks.h"
+#include "IMediaEventSink.h"
+#include "IMediaPlayerLifecycleManager.h"
+#include "MediaSamples.h"
+#include "MediaSampleQueue.h"
+
 #include "IAnalyticsProviderET.h"
 
-#include "IElectraPlayerInterface.h"
+#include "ElectraTextureSample.h"
+#include "ElectraPlayerAudioSample.h"
 
 #include "Player/AdaptiveStreamingPlayer.h"
 #include "MediaStreamMetadata.h"
 #include "PlayerRuntimeGlobal.h"
+#include "StreamTypes.h"
+
+#include <atomic>
+
+
 
 class FVideoDecoderOutput;
 using FVideoDecoderOutputPtr = TSharedPtr<FVideoDecoderOutput, ESPMode::ThreadSafe>;
@@ -26,117 +47,209 @@ using IMetaDataDecoderOutputPtr = TSharedPtr<IMetaDataDecoderOutput, ESPMode::Th
 class ISubtitleDecoderOutput;
 using ISubtitleDecoderOutputPtr = TSharedPtr<ISubtitleDecoderOutput, ESPMode::ThreadSafe>;
 
-namespace Electra
-{
-class IVideoDecoderResourceDelegate;
-}
-
 class FElectraRendererVideo;
 class FElectraRendererAudio;
 
 using namespace Electra;
 
-DECLARE_MULTICAST_DELEGATE_TwoParams(FElectraPlayerSendAnalyticMetricsDelegate, const TSharedPtr<IAnalyticsProviderET>& /*AnalyticsProvider*/, const FGuid& /*PlayerGuid*/);
-DECLARE_MULTICAST_DELEGATE_OneParam(FElectraPlayerSendAnalyticMetricsPerMinuteDelegate, const TSharedPtr<IAnalyticsProviderET>& /*AnalyticsProvider*/);
-DECLARE_MULTICAST_DELEGATE_TwoParams(FElectraPlayerReportVideoStreamingErrorDelegate, const FGuid& /*PlayerGuid*/, const FString& /*LastError*/);
-DECLARE_MULTICAST_DELEGATE_FourParams(FElectraPlayerReportSubtitlesMetricsDelegate, const FGuid& /*PlayerGuid*/, const FString& /*URL*/, double /*ResponseTime*/, const FString& /*LastError*/);
 
 class FElectraPlayer
-	: public IElectraPlayerInterface
+	: public IMediaPlayer
+	, public IMediaCache
+	, public IMediaControls
+	, public IMediaTracks
+	, public IMediaView
 	, public IAdaptiveStreamingPlayerMetrics
+	, public TSharedFromThis<FElectraPlayer, ESPMode::ThreadSafe>
 {
 public:
-	FElectraPlayer(const TSharedPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe>& AdapterDelegate,
+	FElectraPlayer(IMediaEventSink& InEventSink,
 			  FElectraPlayerSendAnalyticMetricsDelegate& InSendAnalyticMetricsDelegate,
 			  FElectraPlayerSendAnalyticMetricsPerMinuteDelegate& InSendAnalyticMetricsPerMinuteDelegate,
 			  FElectraPlayerReportVideoStreamingErrorDelegate& InReportVideoStreamingErrorDelegate,
 			  FElectraPlayerReportSubtitlesMetricsDelegate& InReportSubtitlesFileMetricsDelegate);
-	~FElectraPlayer();
+	virtual ~FElectraPlayer();
 
-	void OnVideoDecoded(const FVideoDecoderOutputPtr& DecoderOutput, bool bDoNotRender);
-	void OnVideoFlush();
-	void OnAudioDecoded(const IAudioDecoderOutputPtr& DecoderOutput);
-	void OnAudioFlush();
-	void OnSubtitleDecoded(ISubtitleDecoderOutputPtr DecoderOutput);
-	void OnSubtitleFlush();
+	//-------------------------------------------------------------------------
+	// Methods from IMediaPlayer
+	//
+	void Close() override;
+	IMediaCache& GetCache() override
+	{ return *this; }
+	IMediaControls& GetControls() override
+	{ return *this; }
+	FString GetInfo() const override;
+	FGuid GetPlayerPluginGUID() const override;
+	IMediaSamples& GetSamples() override;
+	FString GetStats() const override;
+	IMediaTracks& GetTracks() override
+	{ return *this; }
+	FString GetUrl() const override;
+	IMediaView& GetView() override
+	{ return *this; }
+	bool Open(const FString& InUrl, const IMediaOptions* InOptions) override;
+	bool Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& InArchive, const FString& InOriginalUrl, const IMediaOptions* InOptions) override;
+	bool Open(const FString& InUrl, const IMediaOptions* InOptions, const FMediaPlayerOptions* InPlayerOptions) override;
+	FVariant GetMediaInfo(FName InInfoName) const override;
+	TSharedPtr<TMap<FString, TArray<TUniquePtr<IMediaMetadataItem>>>, ESPMode::ThreadSafe> GetMediaMetadata() const override;
+	void SetGuid(const FGuid& InGuid) override;
+	void TickInput(FTimespan InDeltaTime, FTimespan InTimecode) override;
+	bool FlushOnSeekStarted() const override;
+	bool FlushOnSeekCompleted() const override;
+	bool GetPlayerFeatureFlag(EFeatureFlag InFlag) const override;
+	bool SetAsyncResourceReleaseNotification(IAsyncResourceReleaseNotificationRef InAsyncDestructNotification) override;
+	uint32 GetNewResourcesOnOpen() const override;
 
-	void SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider, const FGuid& InPlayerGuid);
-	void SendAnalyticMetricsPerMinute(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider);
-	void SendPendingAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider);
-	void ReportVideoStreamingError(const FGuid& InPlayerGuid, const FString& LastError);
-	void ReportSubtitlesMetrics(const FGuid& InPlayerGuid, const FString& URL, double ResponseTime, const FString& LastError);
+	//-------------------------------------------------------------------------
+	// Methods from IMediaCache
+	//
+	bool QueryCacheState(EMediaCacheState InState, TRangeSet<FTimespan>& OutTimeRanges) const override;
 
-	void DropOldFramesFromPresentationQueue();
-
-	bool CanPresentVideoFrames(uint64 NumFrames);
-	bool CanPresentAudioFrames(uint64 NumFrames);
-
-	FString GetUrl() const override
-	{
-		return MediaUrl;
-	}
-
-	void SetGuid(const FGuid& Guid) override
-	{
-		PlayerGuid = Guid;
-	}
-
-	void SetAsyncResourceReleaseNotification(IAsyncResourceReleaseNotifyContainer* AsyncResourceReleaseNotification) override;
-
-	// -------- PlayerAdapter (Plugin/Native) API
-
-	bool OpenInternal(const FString& Url, const FParamDict& PlayerOptions, const FPlaystartOptions& InPlaystartOptions, EOpenType InOpenType) override;
-	void CloseInternal(bool bKillAfterClose) override;
-
-	void Tick(FTimespan DeltaTime, FTimespan Timecode) override;
-
-	bool IsKillAfterCloseAllowed() const override { return bAllowKillAfterCloseEvent;  }
-
-	EPlayerState GetState() const override;
-	EPlayerStatus GetStatus() const override;
-
-	bool IsLooping() const override;
-	bool SetLooping(bool bLooping) override;
-	int32 GetLoopCount() const override;
-
-	FTimespan GetTime() const override;
+	//-------------------------------------------------------------------------
+	// Methods from IMediaControls
+	//
+	bool CanControl(EMediaControl InControl) const override;
 	FTimespan GetDuration() const override;
-
-	bool IsLive() const override;
-	FTimespan GetSeekableDuration() const override;
-
-	void SetPlaybackRange(const FPlaybackRange& InPlaybackRange) override;
-	void GetPlaybackRange(FPlaybackRange& OutPlaybackRange) const override;
-	TRange<FTimespan> GetPlaybackRange(ETimeRangeType InRangeToGet) const override;
-
-	TRangeSet<float> GetSupportedRates(EPlayRateType InPlayRateType) const override;
 	float GetRate() const override;
-	bool SetRate(float Rate) override;
+	EMediaState GetState() const override;
+	EMediaStatus GetStatus() const override;
+	TRangeSet<float> GetSupportedRates(EMediaRateThinning InThinning) const override;
+	FTimespan GetTime() const override;
+	bool IsLooping() const override;
+	bool Seek(const FTimespan& InTime) override
+	{ check(!"You have to call the override with additional options!"); return false; }
+	bool SetLooping(bool bInLooping) override;
+	bool SetRate(float InRate) override;
+	bool Seek(const FTimespan& InNewTime, const FMediaSeekParams& InAdditionalParams) override;
+	TRange<FTimespan> GetPlaybackTimeRange(EMediaTimeRangeType InRangeToGet) const override;
+	bool SetPlaybackTimeRange(const TRange<FTimespan>& InTimeRange) override;
 
-	bool Seek(const FTimespan& Time, const FSeekParam& Param) override;
-	void SetFrameAccurateSeekMode(bool bEnableFrameAccuracy) override;
+	//-------------------------------------------------------------------------
+	// Methods from IMediaTracks
+	//
+	bool GetAudioTrackFormat(int32 InTrackIndex, int32 InFormatIndex, FMediaAudioTrackFormat& OutFormat) const override;
+	int32 GetNumTracks(EMediaTrackType InTrackType) const override;
+	int32 GetNumTrackFormats(EMediaTrackType InTrackType, int32 InTrackIndex) const override;
+	int32 GetSelectedTrack(EMediaTrackType InTrackType) const override;
+	FText GetTrackDisplayName(EMediaTrackType InTrackType, int32 InTrackIndex) const override;
+	int32 GetTrackFormat(EMediaTrackType InTrackType, int32 InTrackIndex) const override;
+	FString GetTrackLanguage(EMediaTrackType InTrackType, int32 InTrackIndex) const override;
+	FString GetTrackName(EMediaTrackType InTrackType, int32 InTrackIndex) const override;
+	bool GetVideoTrackFormat(int32 InTrackIndex, int32 InFormatIndex, FMediaVideoTrackFormat& OutFormat) const override;
+	bool SelectTrack(EMediaTrackType InTrackType, int32 InTrackIndex) override;
+	bool SetTrackFormat(EMediaTrackType InTrackType, int32 InTrackIndex, int32 InFormatIndex) override;
+	bool SetVideoTrackFrameRate(int32 InTrackIndex, int32 InFormatIndex, float InFrameRate) override;
 
-	bool GetAudioTrackFormat(int32 TrackIndex, int32 FormatIndex, FAudioTrackFormat& OutFormat) const override;
-	bool GetVideoTrackFormat(int32 TrackIndex, int32 FormatIndex, FVideoTrackFormat& OutFormat) const override;
+	//-------------------------------------------------------------------------
+	// Methods from IAdaptiveStreamingPlayerMetrics
+	//
+	void ReportOpenSource(const FString& InURL) override;
+	void ReportReceivedMainPlaylist(const FString& InEffectiveURL) override;
+	void ReportReceivedPlaylists() override;
+	void ReportTracksChanged() override;
+	void ReportPlaylistDownload(const Metrics::FPlaylistDownloadStats& InPlaylistDownloadStats) override;
+	void ReportCleanStart() override;
+	void ReportBufferingStart(Metrics::EBufferingReason InBufferingReason) override;
+	void ReportBufferingEnd(Metrics::EBufferingReason InBufferingReason) override;
+	void ReportBandwidth(int64 InEffectiveBps, int64 InThroughputBps, double InLatencyInSeconds) override;
+	void ReportBufferUtilization(const Metrics::FBufferStats& InBufferStats) override;
+	void ReportSegmentDownload(const Metrics::FSegmentDownloadStats& InSegmentDownloadStats) override;
+	void ReportLicenseKey(const Metrics::FLicenseKeyStats& InLicenseKeyStats) override;
+	void ReportDataAvailabilityChange(const Metrics::FDataAvailabilityChange& InDataAvailability) override;
+	void ReportVideoQualityChange(int32 InNewBitrate, int32 InPreviousBitrate, bool bInIsDrasticDownswitch) override;
+	void ReportAudioQualityChange(int32 InNewBitrate, int32 InPreviousBitrate, bool bInIsDrasticDownswitch) override;
+	void ReportDecodingFormatChange(const FStreamCodecInformation& InNewDecodingFormat) override;
+	void ReportPrerollStart() override;
+	void ReportPrerollEnd() override;
+	void ReportPlaybackStart() override;
+	void ReportPlaybackPaused() override;
+	void ReportPlaybackResumed() override;
+	void ReportPlaybackEnded() override;
+	void ReportJumpInPlayPosition(const FTimeValue& InToNewTime, const FTimeValue& InFromTime, Metrics::ETimeJumpReason InTimejumpReason) override;
+	void ReportPlaybackStopped() override;
+	void ReportSeekCompleted() override;
+	void ReportMediaMetadataChanged(TSharedPtrTS<Electra::UtilsMP4::FMetadataParser> InMetadata) override;
+	void ReportError(const FString& InErrorReason) override;
+	void ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds) override;
+	void ReportDroppedVideoFrame() override;
+	void ReportDroppedAudioFrame() override;
 
-	int32 GetNumTracks(EPlayerTrackType TrackType) const override;
-	int32 GetNumTrackFormats(EPlayerTrackType TrackType, int32 TrackIndex) const override;
-	int32 GetSelectedTrack(EPlayerTrackType TrackType) const override;
-	FText GetTrackDisplayName(EPlayerTrackType TrackType, int32 TrackIndex) const override;
-	int32 GetTrackFormat(EPlayerTrackType TrackType, int32 TrackIndex) const override;
-	FString GetTrackLanguage(EPlayerTrackType TrackType, int32 TrackIndex) const override;
-	FString GetTrackName(EPlayerTrackType TrackType, int32 TrackIndex) const override;
-	bool SelectTrack(EPlayerTrackType TrackType, int32 TrackIndex) override;
 
-	int32 GetNumVideoStreams(int32 TrackIndex) const override;
-	bool GetVideoStreamFormat(FVideoStreamFormat& OutFormat, int32 InTrackIndex, int32 InStreamIndex) const override;
-	bool GetActiveVideoStreamFormat(FVideoStreamFormat& OutFormat) const override;
-	Electra::FVariantValue GetMediaInfo(FName InInfoName) const override;
-	TSharedPtr<TMap<FString, TArray<TSharedPtr<Electra::IMediaStreamMetadata::IItem, ESPMode::ThreadSafe>>>, ESPMode::ThreadSafe> GetMediaMetadata() const override;
+	//-------------------------------------------------------------------------
+	// Implementation methods
+	//
+	void OnVideoDecoded(const FVideoDecoderOutputPtr& InDecoderOutput, bool bInDoNotRender);
+	void OnVideoFlush();
+	void OnAudioDecoded(const IAudioDecoderOutputPtr& InDecoderOutput);
+	void OnAudioFlush();
+	void OnSubtitleDecoded(ISubtitleDecoderOutputPtr InDecoderOutput);
+	void OnSubtitleFlush();
+	bool CanPresentVideoFrames(uint64 InNumFrames);
+	bool CanPresentAudioFrames(uint64 InNumFrames);
+	void PlatformSuspendOrResumeDecoders(bool bInSuspend, const Electra::FParamDict& InOptions);
 
-	bool GetStreamBufferInformation(FStreamBufferInfo& OutBufferInformation, EPlayerTrackType InTrackType) const override;
+	void SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider, const FGuid& InPlayerGuid);
+	void SendAnalyticMetricsPerMinute(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider);
+	void SendPendingAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider);
+	void ReportVideoStreamingError(const FGuid& InPlayerGuid, const FString& InLastError);
+	void ReportSubtitlesMetrics(const FGuid& InPlayerGuid, const FString& InURL, double InResponseTime, const FString& InLastError);
 
-	void SuspendOrResumeDecoders(bool bSuspend, const Electra::FParamDict& InOptions) override;
+private:
+	struct FAnalyticsEvent;
+	void ClearToDefaultState();
+	void SendMediaSinkEvent(EMediaEvent InEventToSend);
+	bool OpenInternal(const FString& InUrl, const IMediaOptions* InOptions, const FMediaPlayerOptions* InPlayerOptions);
+	void CloseInternal();
+	void TickInternal(FTimespan InDeltaTime, FTimespan InTimecode);
+	void TriggerFirstSeekIfNecessary();
+	void CalculateTargetSeekTime(FTimespan& OutTargetTime, const FTimespan& InTime);
+	bool IsLive();
+	TSharedPtr<FTrackMetadata, ESPMode::ThreadSafe> GetTrackStreamMetadata(EMediaTrackType InTrackType, int32 InTrackIndex) const;
+	void AddCommonAnalyticsAttributes(TArray<FAnalyticsEventAttribute>& InOutParamArray);
+	TSharedPtr<FAnalyticsEvent> CreateAnalyticsEvent(FString InEventName);
+	void EnqueueAnalyticsEvent(TSharedPtr<FAnalyticsEvent> InAnalyticEvent);
+	void UpdateAnalyticsCustomValues();
+	void UpdatePlayEndStatistics();
+	void LogStatistics();
+	void OnMediaPlayerEventReceived(TSharedPtr<IAdaptiveStreamingPlayerAEMSEvent, ESPMode::ThreadSafe> InEvent, IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode InDispatchMode);
+	void HandleDeferredPlayerEvents();
+	void HandlePlayerEventOpenSource(const FString& InURL);
+	void HandlePlayerEventReceivedMainPlaylist(const FString& InEffectiveURL);
+	void HandlePlayerEventReceivedPlaylists();
+	void HandlePlayerEventTracksChanged();
+	void HandlePlayerEventPlaylistDownload(const Metrics::FPlaylistDownloadStats& InPlaylistDownloadStats);
+	void HandlePlayerEventBufferingStart(Metrics::EBufferingReason InBufferingReason);
+	void HandlePlayerEventBufferingEnd(Metrics::EBufferingReason InBufferingReason);
+	void HandlePlayerEventBandwidth(int64 InEffectiveBps, int64 InThroughputBps, double InLatencyInSeconds);
+	void HandlePlayerEventBufferUtilization(const Metrics::FBufferStats& InBufferStats);
+	void HandlePlayerEventSegmentDownload(const Metrics::FSegmentDownloadStats& InSegmentDownloadStats);
+	void HandlePlayerEventLicenseKey(const Metrics::FLicenseKeyStats& InLicenseKeyStats);
+	void HandlePlayerEventDataAvailabilityChange(const Metrics::FDataAvailabilityChange& InDataAvailability);
+	void HandlePlayerEventVideoQualityChange(int32 InNewBitrate, int32 InPreviousBitrate, bool bInIsDrasticDownswitch);
+	void HandlePlayerEventAudioQualityChange(int32 InNewBitrate, int32 InPreviousBitrate, bool bInIsDrasticDownswitch);
+	void HandlePlayerEventCodecFormatChange(const Electra::FStreamCodecInformation& InNewDecodingFormat);
+	void HandlePlayerEventPrerollStart();
+	void HandlePlayerEventPrerollEnd();
+	void HandlePlayerEventPlaybackStart();
+	void HandlePlayerEventPlaybackPaused();
+	void HandlePlayerEventPlaybackResumed();
+	void HandlePlayerEventPlaybackEnded();
+	void HandlePlayerEventJumpInPlayPosition(const FTimeValue& InToNewTime, const FTimeValue& InFromTime, Metrics::ETimeJumpReason InTimejumpReason);
+	void HandlePlayerEventPlaybackStopped();
+	void HandlePlayerEventSeekCompleted();
+	void HandlePlayerMediaMetadataChanged(const TSharedPtrTS<Electra::UtilsMP4::FMetadataParser>& InMetadata);
+	void HandlePlayerEventError(const FString& InErrorReason);
+	void HandlePlayerEventLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds);
+	void HandlePlayerEventDroppedVideoFrame();
+	void HandlePlayerEventDroppedAudioFrame();
+	void MediaStateOnPreparingFinished();
+	bool MediaStateOnPlay();
+	bool MediaStateOnPause();
+	void MediaStateOnEndReached();
+	void MediaStateOnSeekFinished();
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 private:
 	DECLARE_DELEGATE_TwoParams(FOnMediaPlayerEventReceivedDelegate, TSharedPtrTS<IAdaptiveStreamingPlayerAEMSEvent> /*InEvent*/, IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode /*InDispatchMode*/);
@@ -171,6 +284,90 @@ private:
 		FOnMediaPlayerSubtitleFlushDelegate SubtitleFlushDelegate;
 	};
 
+	class FAdaptiveStreamingPlayerResourceProvider : public IAdaptiveStreamingPlayerResourceProvider
+	{
+	public:
+		FAdaptiveStreamingPlayerResourceProvider(TWeakPtr<IElectraSafeMediaOptionInterface, ESPMode::ThreadSafe> InOptionInterface)
+		{ OptionInterface = MoveTemp(InOptionInterface); }
+		virtual ~FAdaptiveStreamingPlayerResourceProvider() = default;
+
+		virtual void ProvideStaticPlaybackDataForURL(TSharedPtr<IAdaptiveStreamingPlayerResourceRequest, ESPMode::ThreadSafe> InOutRequest) override;
+
+		void ProcessPendingStaticResourceRequests();
+		void ClearPendingRequests();
+	private:
+		TWeakPtr<IElectraSafeMediaOptionInterface, ESPMode::ThreadSafe> OptionInterface;
+		/** Requests for static resource fetches we want to perform on the main thread **/
+		TQueue<TSharedPtr<IAdaptiveStreamingPlayerResourceRequest, ESPMode::ThreadSafe>, EQueueMode::Mpsc> PendingStaticResourceRequests;
+	};
+
+	class FInternalPlayerImpl
+	{
+	public:
+		/** The media player itself **/
+		TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> AdaptivePlayer;
+
+		/** Renderers to use **/
+		TSharedPtr<FElectraRendererVideo, ESPMode::ThreadSafe> RendererVideo;
+		TSharedPtr<FElectraRendererAudio, ESPMode::ThreadSafe> RendererAudio;
+
+		/** Media samples to delete when closing */
+		TUniquePtr<FMediaSamples> MediaSamplesToDelete;
+
+		static void DoCloseAsync(TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe>&& InPlayer, uint32 InPlayerID, TSharedPtr<IAsyncResourceReleaseNotification, ESPMode::ThreadSafe> InAsyncResourceReleaseNotification);
+	};
+
+	struct FPlaystartOptions
+	{
+		void Reset()
+		{
+			TimeOffset.Reset();
+			InitialVideoTrackAttributes.Reset();
+			InitialAudioTrackAttributes.Reset();
+			InitialSubtitleTrackAttributes.Reset();
+			MaxVerticalStreamResolution.Reset();
+			MaxBandwidthForStreaming.Reset();
+			bDoNotPreload = false;
+		}
+		TOptional<FTimespan>		TimeOffset;
+		FStreamSelectionAttributes	InitialVideoTrackAttributes;
+		FStreamSelectionAttributes	InitialAudioTrackAttributes;
+		FStreamSelectionAttributes	InitialSubtitleTrackAttributes;
+		TOptional<int32>			MaxVerticalStreamResolution;
+		TOptional<int32>			MaxBandwidthForStreaming;
+		bool						bDoNotPreload = false;
+	};
+
+	struct FVideoStreamFormat
+	{
+		FIntPoint Resolution {};
+		double FrameRate = 0.0;
+		int32 Bitrate = 0;
+	};
+
+	struct FPlayerState
+	{
+		FPlayerState()
+		{ Reset(); }
+		TOptional<float> IntendedPlayRate;
+		float CurrentPlayRate;
+		EMediaState State;
+		EMediaStatus Status;
+
+		void Reset()
+		{
+			IntendedPlayRate.Reset();
+			CurrentPlayRate = 0.0f;
+			State = EMediaState::Closed;
+			Status = EMediaStatus::None;
+		}
+
+		float GetRate() const;
+		EMediaState GetState() const;
+		EMediaStatus GetStatus() const;
+		void SetIntendedPlayRate(float InIntendedRate);
+		void SetPlayRateFromPlayer(float InCurrentPlayerPlayRate);
+	};
 
 
 	struct FPlayerMetricEventBase
@@ -309,240 +506,12 @@ private:
 	};
 
 
-	void CalculateTargetSeekTime(FTimespan& OutTargetTime, const FTimespan& InTime);
-
-	bool PresentVideoFrame(const FVideoDecoderOutputPtr& InVideoFrame);
-	bool PresentAudioFrame(const IAudioDecoderOutputPtr& DecoderOutput);
-	bool PresentSubtitle(const ISubtitleDecoderOutputPtr& DecoderOutput);
-
-	void PlatformSuspendOrResumeDecoders(bool bSuspend, const Electra::FParamDict& InOptions);
-
-	void OnMediaPlayerEventReceived(TSharedPtrTS<IAdaptiveStreamingPlayerAEMSEvent> InEvent, IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode InDispatchMode);
-
-	// Methods from IAdaptiveStreamingPlayerMetrics
-	virtual void ReportOpenSource(const FString& URL) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_OpenSource>(URL)); }
-	virtual void ReportReceivedMainPlaylist(const FString& EffectiveURL) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_ReceivedMainPlaylist>(EffectiveURL)); }
-	virtual void ReportReceivedPlaylists() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::ReceivedPlaylists)); }
-	virtual void ReportTracksChanged() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::TracksChanged)); }
-	virtual void ReportPlaylistDownload(const Metrics::FPlaylistDownloadStats& PlaylistDownloadStats) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_PlaylistDownload>(PlaylistDownloadStats)); }
-	virtual void ReportCleanStart() override
-	{ /*DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::CleanStart));*/
-		bDiscardOutputUntilCleanStart = false;
-	}
-	virtual void ReportBufferingStart(Metrics::EBufferingReason BufferingReason) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_BufferingStart>(BufferingReason)); }
-	virtual void ReportBufferingEnd(Metrics::EBufferingReason BufferingReason) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_BufferingEnd>(BufferingReason)); }
-	virtual void ReportBandwidth(int64 EffectiveBps, int64 ThroughputBps, double LatencyInSeconds) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_Bandwidth>(EffectiveBps, ThroughputBps, LatencyInSeconds)); }
-	virtual void ReportBufferUtilization(const Metrics::FBufferStats& BufferStats) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_BufferUtilization>(BufferStats)); }
-	virtual void ReportSegmentDownload(const Metrics::FSegmentDownloadStats& SegmentDownloadStats) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_SegmentDownload>(SegmentDownloadStats)); }
-	virtual void ReportLicenseKey(const Metrics::FLicenseKeyStats& LicenseKeyStats) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_LicenseKey>(LicenseKeyStats)); }
-	virtual void ReportDataAvailabilityChange(const Metrics::FDataAvailabilityChange& DataAvailability) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_DataAvailabilityChange>(DataAvailability)); }
-	virtual void ReportVideoQualityChange(int32 NewBitrate, int32 PreviousBitrate, bool bIsDrasticDownswitch) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_VideoQualityChange>(NewBitrate, PreviousBitrate, bIsDrasticDownswitch)); }
-	virtual void ReportAudioQualityChange(int32 NewBitrate, int32 PreviousBitrate, bool bIsDrasticDownswitch) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_AudioQualityChange>(NewBitrate, PreviousBitrate, bIsDrasticDownswitch)); }
-	virtual void ReportDecodingFormatChange(const FStreamCodecInformation& NewDecodingFormat) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_CodecFormatChange>(NewDecodingFormat)); }
-	virtual void ReportPrerollStart() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::PrerollStart)); }
-	virtual void ReportPrerollEnd() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::PrerollEnd)); }
-	virtual void ReportPlaybackStart() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::PlaybackStart)); }
-	virtual void ReportPlaybackPaused() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::PlaybackPaused)); }
-	virtual void ReportPlaybackResumed() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::PlaybackResumed)); }
-	virtual void ReportPlaybackEnded() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::PlaybackEnded)); }
-	virtual void ReportJumpInPlayPosition(const FTimeValue& ToNewTime, const FTimeValue& FromTime, Metrics::ETimeJumpReason TimejumpReason) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_JumpInPlayPosition>(ToNewTime, FromTime, TimejumpReason)); }
-	virtual void ReportPlaybackStopped() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::PlaybackStopped)); }
-	virtual void ReportSeekCompleted() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::SeekCompleted)); }
-	virtual void ReportMediaMetadataChanged(TSharedPtrTS<Electra::UtilsMP4::FMetadataParser> Metadata) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_MediaMetadataChange>(Metadata)); }
-	virtual void ReportError(const FString& ErrorReason) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_Error>(ErrorReason)); }
-	virtual void ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_LogMessage>(InLogLevel, InLogMessage, InPlayerWallclockMilliseconds)); }
-	virtual void ReportDroppedVideoFrame() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::DroppedVideoFrame)); }
-	virtual void ReportDroppedAudioFrame() override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::DroppedAudioFrame)); }
-
-	void LogPresentationFramesQueues(FTimespan DeltaTime);
-
-	void ClearToDefaultState();
-
-	void MediaStateOnPreparingFinished();
-	bool MediaStateOnPlay();
-	bool MediaStateOnPause();
-	void MediaStateOnEndReached();
-	void MediaStateOnSeekFinished();
-	void TriggerFirstSeekIfNecessary();
-
-	TSharedPtr<FTrackMetadata, ESPMode::ThreadSafe> GetTrackStreamMetadata(EPlayerTrackType TrackType, int32 TrackIndex) const;
-
-	// Delegate to talk back to adapter host
-	TWeakPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe>	AdapterDelegate;
-
-	// Contains number of audio tracks available to expose it later.
-	int32											NumTracksAudio;
-	int32											NumTracksVideo;
-	int32											NumTracksSubtitle;
-	int32											SelectedQuality;
-	mutable int32									SelectedVideoTrackIndex;
-	mutable int32									SelectedAudioTrackIndex;
-	mutable int32									SelectedSubtitleTrackIndex;
-	mutable bool									bVideoTrackIndexDirty;
-	mutable bool									bAudioTrackIndexDirty;
-	mutable bool									bSubtitleTrackIndexDirty;
-
-	bool											bInitialSeekPerformed;
-	bool											bDiscardOutputUntilCleanStart;
-	bool											bIsFirstBuffering;
-
-	FPlaybackRange									CurrentPlaybackRange;
-	TOptional<bool>									bFrameAccurateSeeking;
-	TOptional<bool>									bEnableLooping;
-
-	TSharedPtr<TMap<FString, TArray<TSharedPtr<Electra::IMediaStreamMetadata::IItem, ESPMode::ThreadSafe>>>, ESPMode::ThreadSafe> CurrentStreamMetadata;
-
-	TOptional<FVideoStreamFormat>					CurrentlyActiveVideoStreamFormat;
-
-	FIntPoint										LastPresentedFrameDimension;
-
-
-	struct FPlayerState
+	/** Analytics event */
+	struct FAnalyticsEvent
 	{
-		TOptional<float>		IntendedPlayRate;
-		float					CurrentPlayRate = 0.0f;
-
-		TAtomic<EPlayerState>	State;
-		TAtomic<EPlayerStatus>	Status;
-
-		bool					bUseInternal = false;
-
-		void Reset()
-		{
-			IntendedPlayRate.Reset();
-			CurrentPlayRate = 0.0f;
-			State = EPlayerState::Closed;
-			Status = EPlayerStatus::None;
-		}
-
-		float GetRate() const;
-		EPlayerState GetState() const;
-		EPlayerStatus GetStatus() const;
-
-		void SetIntendedPlayRate(float InIntendedRate);
-		void SetPlayRateFromPlayer(float InCurrentPlayerPlayRate);
+		FString EventName;
+		TArray<FAnalyticsEventAttribute> ParamArray;
 	};
-
-
-	/** Media player Guid */
-	FGuid											PlayerGuid;
-	/** Metric delegates */
-	FElectraPlayerSendAnalyticMetricsDelegate&			SendAnalyticMetricsDelegate;
-	FElectraPlayerSendAnalyticMetricsPerMinuteDelegate&	SendAnalyticMetricsPerMinuteDelegate;
-	FElectraPlayerReportVideoStreamingErrorDelegate&	ReportVideoStreamingErrorDelegate;
-	FElectraPlayerReportSubtitlesMetricsDelegate&		ReportSubtitlesMetricsDelegate;
-
-	/** Option interface **/
-	FPlaystartOptions								PlaystartOptions;
-
-	FPlayerState									PlayerState;
-
-	TAtomic<bool>									bPlayerHasClosed;
-	TAtomic<bool>									bHasPendingError;
-
-	bool											bAllowKillAfterCloseEvent;
-
-	/** Queued events */
-	TQueue<IElectraPlayerAdapterDelegate::EPlayerEvent>	DeferredEvents;
-	TQueue<TSharedPtrTS<FPlayerMetricEventBase>>	DeferredPlayerEvents;
-	TSharedPtrTS<FAEMSEventReceiver>				MediaPlayerEventReceiver;
-	TSharedPtrTS<FSubtitleEventReceiver>			MediaPlayerSubtitleReceiver;
-
-
-	/** The URL of the currently opened media. */
-	FString											MediaUrl;
-
-	class FInternalPlayerImpl
-	{
-	public:
-		/** The media player itself **/
-		TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe>	AdaptivePlayer;
-
-		/** Renderers to use **/
-		TSharedPtr<FElectraRendererVideo, ESPMode::ThreadSafe>		RendererVideo;
-		TSharedPtr<FElectraRendererAudio, ESPMode::ThreadSafe>		RendererAudio;
-
-		/** */
-		static void DoCloseAsync(TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe>&& Player, uint32 PlayerID, TSharedPtr<IAsyncResourceReleaseNotifyContainer, ESPMode::ThreadSafe> AsyncDestructNotification);
-	};
-
-	mutable FCriticalSection										PlayerLock;
-	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe>			CurrentPlayer;
-	FEvent*															WaitForPlayerDestroyedEvent;
-	TSharedPtr<Electra::FApplicationTerminationHandler, ESPMode::ThreadSafe> AppTerminationHandler;
-
-	TSharedPtr<IAsyncResourceReleaseNotifyContainer, ESPMode::ThreadSafe> AsyncResourceReleaseNotification;
-
-	class FAdaptiveStreamingPlayerResourceProvider : public IAdaptiveStreamingPlayerResourceProvider
-	{
-	public:
-		FAdaptiveStreamingPlayerResourceProvider(const TWeakPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe>& AdapterDelegate);
-		virtual ~FAdaptiveStreamingPlayerResourceProvider();
-
-		virtual void ProvideStaticPlaybackDataForURL(TSharedPtr<IAdaptiveStreamingPlayerResourceRequest, ESPMode::ThreadSafe> InOutRequest) override;
-
-		void SetExternalDataReader(TWeakPtr<IElectraPlayerExternalDataReader, ESPMode::ThreadSafe> InExternalDataReader);
-		void ProcessPendingStaticResourceRequests();
-		void ClearPendingRequests();
-
-	private:
-		/** Requests for static resource fetches we want to perform on the main thread **/
-		TQueue<TSharedPtr<IAdaptiveStreamingPlayerResourceRequest, ESPMode::ThreadSafe>, EQueueMode::Mpsc> PendingStaticResourceRequests;
-
-		// Player adapter delegate
-		TWeakPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe> AdapterDelegate;
-		// External data reader
-		TWeakPtr<IElectraPlayerExternalDataReader, ESPMode::ThreadSafe> ExternalDataReader;
-		IElectraPlayerExternalDataReader::FElectraPlayerExternalDataReaderOnRequestCompleted ExternalDataCompletedDelegate;
-		static void OnExternalDataReadCompleted(IElectraPlayerExternalDataReader::FResponseDataPtr InResponseData, int64 InTotalFileSize, const IElectraPlayerExternalDataReader::FReadParam& InFromRequestParams);
-	};
-
-	TSharedPtr<FAdaptiveStreamingPlayerResourceProvider, ESPMode::ThreadSafe> StaticResourceProvider;
-	TSharedPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> VideoDecoderResourceDelegate;
-
-	class FBlobRequest
-	{
-	public:
-		FBlobRequest() : Request(MakeShared<Electra::FHTTPResourceRequest, ESPMode::ThreadSafe>())
-		{ }
-		void OnBlobRequestComplete(TSharedPtrTS<Electra::FHTTPResourceRequest> InRequest)
-		{
-			bIsComplete = true;
-		}
-		TSharedPtr<Electra::FHTTPResourceRequest, ESPMode::ThreadSafe> Request;
-		bool bIsComplete = false;
-		bool bDispatched = false;
-	};
-	TSharedPtr<FBlobRequest, ESPMode::ThreadSafe> PendingBlobRequest;
 
 
 	class FAverageValue
@@ -748,72 +717,92 @@ private:
 		uint32					NumErrOther;
 	};
 
-	struct FAnalyticsEvent
-	{
-		FString EventName;
-		TArray<FAnalyticsEventAttribute> ParamArray;
-	};
 
-	void UpdatePlayEndStatistics();
-	void LogStatistics();
-	void AddCommonAnalyticsAttributes(TArray<FAnalyticsEventAttribute>& InOutParamArray);
-	TSharedPtr<FAnalyticsEvent> CreateAnalyticsEvent(FString InEventName);
-	void EnqueueAnalyticsEvent(TSharedPtr<FAnalyticsEvent> InAnalyticEvent);
-	void UpdateAnalyticsCustomValues();
+	/** Critical section protecting some members used by both the game and worker threads. */
+	FCriticalSection ParentObjectLock;
 
-	FCriticalSection						StatisticsLock;
-	FStatistics								Statistics;
+	/** Media event sink */
+	IMediaEventSink* EventSink = nullptr;
 
-	TQueue<TSharedPtr<FAnalyticsEvent>>		QueuedAnalyticEvents;
-	int32									NumQueuedAnalyticEvents = 0;
-	FString									AnalyticsOSVersion;
-	FString									AnalyticsGPUType;
+	/** Metric delegates */
+	FElectraPlayerSendAnalyticMetricsDelegate& SendAnalyticMetricsDelegate;
+	FElectraPlayerSendAnalyticMetricsPerMinuteDelegate&	SendAnalyticMetricsPerMinuteDelegate;
+	FElectraPlayerReportVideoStreamingErrorDelegate& ReportVideoStreamingErrorDelegate;
+	FElectraPlayerReportSubtitlesMetricsDelegate& ReportSubtitlesMetricsDelegate;
 
-	/** Unique player instance GUID sent with each analytics event. This allows finding all events of a particular playback session. **/
-	FString									AnalyticsInstanceGuid;
-	/** Sequential analytics event number. Helps sorting events. **/
-	uint32									AnalyticsInstanceEventCount;
+	/** Media sample queues */
+	mutable FCriticalSection MediaSamplesLock;
+	TUniquePtr<FMediaSamples> EmptyMediaSamples;
+	TUniquePtr<FMediaSamples> MediaSamples;
 
-	/** Custom analytics constants. **/
-	FString									AnalyticsCustomValues[8];
+	/** Option interface */
+	TWeakPtr<IElectraSafeMediaOptionInterface, ESPMode::ThreadSafe> OptionInterface;
 
+	/** Current player stream metadata */
+	mutable TSharedPtr<TMap<FString, TArray<TUniquePtr<IMediaMetadataItem>>>, ESPMode::ThreadSafe> CurrentMetadata;
+	mutable bool bMetadataChanged = false;
 
-	/** Unique instance ID */
-	uint32 InstanceID = 0;
+	/** Output sample pools */
+	TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> OutputTexturePool;
+	int64 OutputTexturePoolDecoderID = 0;
+	FElectraPlayerAudioSamplePool OutputAudioPool;
 
-	void HandleBlobDownload();
+	/** Application system event handler */
+	TSharedPtr<Electra::FApplicationTerminationHandler, ESPMode::ThreadSafe> AppTerminationHandler;
 
-	void HandleDeferredPlayerEvents();
-	void HandlePlayerEventOpenSource(const FString& URL);
-	void HandlePlayerEventReceivedMainPlaylist(const FString& EffectiveURL);
-	void HandlePlayerEventReceivedPlaylists();
-	void HandlePlayerEventTracksChanged();
-	void HandlePlayerEventPlaylistDownload(const Metrics::FPlaylistDownloadStats& PlaylistDownloadStats);
-	void HandlePlayerEventBufferingStart(Metrics::EBufferingReason BufferingReason);
-	void HandlePlayerEventBufferingEnd(Metrics::EBufferingReason BufferingReason);
-	void HandlePlayerEventBandwidth(int64 EffectiveBps, int64 ThroughputBps, double LatencyInSeconds);
-	void HandlePlayerEventBufferUtilization(const Metrics::FBufferStats& BufferStats);
-	void HandlePlayerEventSegmentDownload(const Metrics::FSegmentDownloadStats& SegmentDownloadStats);
-	void HandlePlayerEventLicenseKey(const Metrics::FLicenseKeyStats& LicenseKeyStats);
-	void HandlePlayerEventDataAvailabilityChange(const Metrics::FDataAvailabilityChange& DataAvailability);
-	void HandlePlayerEventVideoQualityChange(int32 NewBitrate, int32 PreviousBitrate, bool bIsDrasticDownswitch);
-	void HandlePlayerEventAudioQualityChange(int32 NewBitrate, int32 PreviousBitrate, bool bIsDrasticDownswitch);
-	void HandlePlayerEventCodecFormatChange(const Electra::FStreamCodecInformation& NewDecodingFormat);
-	void HandlePlayerEventPrerollStart();
-	void HandlePlayerEventPrerollEnd();
-	void HandlePlayerEventPlaybackStart();
-	void HandlePlayerEventPlaybackPaused();
-	void HandlePlayerEventPlaybackResumed();
-	void HandlePlayerEventPlaybackEnded();
-	void HandlePlayerEventJumpInPlayPosition(const FTimeValue& ToNewTime, const FTimeValue& FromTime, Metrics::ETimeJumpReason TimejumpReason);
-	void HandlePlayerEventPlaybackStopped();
-	void HandlePlayerEventSeekCompleted();
-	void HandlePlayerMediaMetadataChanged(const TSharedPtrTS<Electra::UtilsMP4::FMetadataParser>& InMetadata);
-	void HandlePlayerEventError(const FString& ErrorReason);
-	void HandlePlayerEventLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds);
-	void HandlePlayerEventDroppedVideoFrame();
-	void HandlePlayerEventDroppedAudioFrame();
+	/** Media player Guid */
+	FGuid PlayerGuid;
+	uint32 PlayerUniqueID = 0;
+	static std::atomic<uint32> NextPlayerUniqueID;
+
+	/** Analytics */
+	TQueue<TSharedPtr<FAnalyticsEvent>> QueuedAnalyticEvents;
+	FString AnalyticsCustomValues[8];
+	FString AnalyticsOSVersion;
+	FString AnalyticsGPUType;
+	FString AnalyticsInstanceGuid;
+	uint32 AnalyticsInstanceEventCount;
+	std::atomic<int32> NumQueuedAnalyticEvents { 0 };
+
+	/** Statistics */
+	FCriticalSection StatisticsLock;
+	FStatistics Statistics;
+
+	/** External resource provider. */
+	TSharedPtr<FAdaptiveStreamingPlayerResourceProvider, ESPMode::ThreadSafe> StaticResourceProvider;
+
+	/** Internal states. */
+	FPlaystartOptions PlaystartOptions;
+	FString MediaUrl;
+	TOptional<bool> bFrameAccurateSeeking;
+	TOptional<bool> bEnableLooping;
+
+	TQueue<TSharedPtrTS<FPlayerMetricEventBase>> DeferredPlayerEvents;
+	TQueue<EMediaEvent> DeferredMediaEvents;
+	FCriticalSection VideoFormatLock;
+	TOptional<FVideoStreamFormat> CurrentlyActiveVideoStreamFormat;
+	FIntPoint LastPresentedFrameDimension;
+	int32 NumTracksAudio = 0;
+	int32 NumTracksVideo = 0;
+	int32 NumTracksSubtitle = 0;
+	int32 SelectedQuality = 0;
+	mutable int32 SelectedVideoTrackIndex = -1;
+	mutable int32 SelectedAudioTrackIndex = -1;
+	mutable int32 SelectedSubtitleTrackIndex = -1;
+	mutable bool bVideoTrackIndexDirty = true;
+	mutable bool bAudioTrackIndexDirty = true;
+	mutable bool bSubtitleTrackIndexDirty = true;
+	bool bInitialSeekPerformed = false;
+	bool bIsFirstBuffering = true;
+	TSharedPtr<TMap<FString, TArray<TUniquePtr<IMediaMetadataItem>>>, ESPMode::ThreadSafe> CurrentStreamMetadata;
+
+	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> CurrentPlayer;
+	TSharedPtr<FAEMSEventReceiver, ESPMode::ThreadSafe> MediaPlayerEventReceiver;
+	TSharedPtr<FSubtitleEventReceiver, ESPMode::ThreadSafe> MediaPlayerSubtitleReceiver;
+	TSharedPtr<IAsyncResourceReleaseNotification, ESPMode::ThreadSafe> AsyncResourceReleaseNotification;
+
+	TRange<FTimespan> CurrentPlaybackRange;
+	FPlayerState PlayerState;
+	bool bHasPendingError = false;
+	bool bHasClosedDueToError = false;
 };
-
-ENUM_CLASS_FLAGS(FElectraPlayer::EPlayerStatus);
-

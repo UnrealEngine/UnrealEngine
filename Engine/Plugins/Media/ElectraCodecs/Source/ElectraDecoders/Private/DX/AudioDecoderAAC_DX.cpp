@@ -24,25 +24,6 @@ if (FAILED(Result))						\
 
 /*********************************************************************************************************************/
 
-class FElectraDecoderDefaultAudioOutputFormatAAC_DX : public IElectraDecoderDefaultAudioOutputFormat
-{
-public:
-	virtual ~FElectraDecoderDefaultAudioOutputFormatAAC_DX()
-	{ }
-
-	int32 GetNumChannels() const override
-	{ return NumChannels; }
-	int32 GetSampleRate() const override
-	{ return SampleRate; }
-	int32 GetNumFrames() const override
-	{ return NumFrames; }
-
-	int32 NumChannels = 0;
-	int32 SampleRate = 0;
-	int32 NumFrames = 0;
-};
-
-
 class FElectraAudioDecoderOutputAAC_DX : public IElectraDecoderAudioOutput
 {
 public:
@@ -94,7 +75,7 @@ public:
 class FElectraAudioDecoderAAC_DX : public IElectraAudioDecoderAAC_DX
 {
 public:
-	FElectraAudioDecoderAAC_DX(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate);
+	FElectraAudioDecoderAAC_DX(const TMap<FString, FVariant>& InOptions);
 
 	virtual ~FElectraAudioDecoderAAC_DX();
 
@@ -108,8 +89,6 @@ public:
 	void Close() override;
 	IElectraDecoder::ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 	bool ResetToCleanStart() override;
-
-	TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 
 	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) override;
 	EDecoderError SendEndOfData() override;
@@ -201,8 +180,6 @@ private:
 	bool ConvertDecoderOutput();
 
 
-	TWeakPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ResourceDelegate;
-
 	IElectraDecoder::FError LastError;
 
 	TSharedPtr<ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord, ESPMode::ThreadSafe> ConfigRecord;
@@ -278,17 +255,15 @@ void IElectraAudioDecoderAAC_DX::GetConfigurationOptions(TMap<FString, FVariant>
 }
 
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_DX::Create(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_DX::Create(const TMap<FString, FVariant>& InOptions)
 {
-	TSharedPtr<FElectraAudioDecoderAAC_DX, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_DX>(InOptions, InResourceDelegate);
+	TSharedPtr<FElectraAudioDecoderAAC_DX, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_DX>(InOptions);
 	return New;
 }
 
 
-FElectraAudioDecoderAAC_DX::FElectraAudioDecoderAAC_DX(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+FElectraAudioDecoderAAC_DX::FElectraAudioDecoderAAC_DX(const TMap<FString, FVariant>& InOptions)
 {
-	ResourceDelegate = InResourceDelegate;
-
 	// If there is codec specific data set we create a config record from it now.
 	ConfigRecord = GetCSDFromOptions(InOptions);
 }
@@ -362,22 +337,6 @@ bool FElectraAudioDecoderAAC_DX::ResetToCleanStart()
 	bRequireDiscontinuity = true;
 
 	return !LastError.IsSet();
-}
-
-
-TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> FElectraAudioDecoderAAC_DX::GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
-{
-	TSharedPtr<ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord, ESPMode::ThreadSafe> Cfg = GetCSDFromOptions(CSDAndAdditionalOptions);
-	if (Cfg.IsValid())
-	{
-		const uint8 NumChannelsForConfig[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 7, 8, 0, 8, 0 };
-		TSharedPtr<FElectraDecoderDefaultAudioOutputFormatAAC_DX, ESPMode::ThreadSafe> Info = MakeShared<FElectraDecoderDefaultAudioOutputFormatAAC_DX, ESPMode::ThreadSafe>();
-		Info->NumChannels = Cfg->PSSignal > 0 ? 2 : NumChannelsForConfig[Cfg->ChannelConfiguration];
-		Info->SampleRate = Cfg->ExtSamplingFrequency ? Cfg->ExtSamplingFrequency : ConfigRecord->SamplingRate;
-		Info->NumFrames = Cfg->SBRSignal > 0 ? 2048 : 1024;
-		return Info;
-	}
-	return nullptr;
 }
 
 

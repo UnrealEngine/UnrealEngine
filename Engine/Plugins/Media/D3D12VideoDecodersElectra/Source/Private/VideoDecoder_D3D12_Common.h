@@ -8,7 +8,6 @@
 #include "Containers/Queue.h"
 
 #include "IElectraDecoder.h"
-#include "IElectraDecoderResourceDelegate.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputVideo.h"
 
@@ -242,10 +241,6 @@ public:
 		}
 		return nullptr;
 	}
-	IElectraDecoderVideoOutputTransferHandle* GetTransferHandle() const override
-	{
-		return nullptr;
-	}
 	IElectraDecoderVideoOutput::EImageCopyResult CopyPlatformImage(IElectraDecoderVideoOutputCopyResources* InCopyResources) const override
 	{
 		return IElectraDecoderVideoOutput::EImageCopyResult::NotSupported;
@@ -340,7 +335,7 @@ class FD3D12VideoDecoder : public IElectraDecoder
 {
 public:
 	static bool D3D12VIDEODECODERSELECTRA_API CheckPlatformDecodeCapabilities(D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT& InOutDecodeSupport, const ElectraDecodersUtil::FMimeTypeVideoCodecInfo& InCodecInfo, const TMap<FString, FVariant>& InOptions);
-	FD3D12VideoDecoder(const FCodecFormatHelper::FCodecInfo& InCodecInfo, const D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT& InDecodeSupport, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate, const TRefCountPtr<ID3D12Device>& InD3D12Device, const TRefCountPtr<ID3D12VideoDevice>& InVideoDevice, uint32 InVideoDeviceNodeIndex);
+	FD3D12VideoDecoder(const FCodecFormatHelper::FCodecInfo& InCodecInfo, const D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT& InDecodeSupport, const TMap<FString, FVariant>& InOptions, const TRefCountPtr<ID3D12Device>& InD3D12Device, const TRefCountPtr<ID3D12VideoDevice>& InVideoDevice, uint32 InVideoDeviceNodeIndex);
 	virtual ~FD3D12VideoDecoder();
 protected:
 	EType GetType() const override
@@ -351,7 +346,6 @@ protected:
 	void Close() override;
 	ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) = 0;
 	bool ResetToCleanStart() override;
-	TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions) = 0;
 	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) = 0;
 	EDecoderError SendEndOfData() = 0;
 	EDecoderError Flush() = 0;
@@ -470,7 +464,6 @@ protected:
 	FCodecFormatHelper::FCodecInfo CodecInfo;
 	D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT DecodeSupport;
 	TMap<FString, FVariant> InitialCreationOptions;
-	TWeakPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ResourceDelegate;
 	TRefCountPtr<ID3D12Device> D3D12Device;
 	TRefCountPtr<ID3D12VideoDevice> VideoDevice;
 	uint32 VideoDeviceNodeIndex = 0;

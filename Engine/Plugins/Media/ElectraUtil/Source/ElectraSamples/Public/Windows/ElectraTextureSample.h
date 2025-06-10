@@ -77,4 +77,16 @@ private:
 
 using FElectraTextureSamplePtr = TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe>;
 using FElectraTextureSampleRef = TSharedRef<FElectraTextureSample, ESPMode::ThreadSafe>;
-using FElectraTextureSamplePool = TMediaObjectPool<FElectraTextureSample>;
+
+class ELECTRASAMPLES_API FElectraTextureSamplePool : public TMediaObjectPool<FElectraTextureSample, FElectraTextureSamplePool>
+{
+	using TextureSample = FElectraTextureSample;
+public:
+	FElectraTextureSamplePool()
+		: TMediaObjectPool<TextureSample, FElectraTextureSamplePool>(this)
+	{ }
+	~FElectraTextureSamplePool()
+	{ }
+	TextureSample *Alloc() const
+	{ return new TextureSample(); }
+};

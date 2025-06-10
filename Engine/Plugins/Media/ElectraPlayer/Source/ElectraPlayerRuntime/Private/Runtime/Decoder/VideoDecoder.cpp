@@ -56,7 +56,6 @@ public:
 	bool Reopen(TSharedPtrTS<FAccessUnit::CodecData> InCodecData, const FParamDict& InAdditionalOptions, const FStreamCodecInformation* InMaxStreamConfiguration) override;
 	void Close() override;
 	void DrainForCodecChange() override;
-	void SetVideoResourceDelegate(TWeakPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> InVideoResourceDelegate) override;
 	void SetRenderer(TSharedPtr<IMediaRenderer, ESPMode::ThreadSafe> InRenderer) override;
 	void SuspendOrResumeDecoder(bool bSuspend, const FParamDict& InOptions) override;
 	void AUdataPushAU(FAccessUnit* AccessUnit) override;
@@ -193,7 +192,6 @@ private:
 	TSharedPtrTS<FFGBGNotificationHandlers>									FGBGHandlers;
 	int32																	ApplicationSuspendCount = 0;
 
-	TWeakPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe>			VideoResourceDelegate;
 	TSharedPtr<IMediaRenderer, ESPMode::ThreadSafe>							Renderer;
 	int32																	MaxOutputBuffers = 0;
 
@@ -373,11 +371,6 @@ void FVideoDecoderImpl::Close()
 void FVideoDecoderImpl::DrainForCodecChange()
 {
 	bDrainForCodecChange = true;
-}
-
-void FVideoDecoderImpl::SetVideoResourceDelegate(TWeakPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> InVideoResourceDelegate)
-{
-	VideoResourceDelegate = InVideoResourceDelegate;
 }
 
 void FVideoDecoderImpl::SetRenderer(TSharedPtr<IMediaRenderer, ESPMode::ThreadSafe> InRenderer)
@@ -563,22 +556,14 @@ bool FVideoDecoderImpl::InternalDecoderCreate()
 	}
 
 	// Create platform specifics.
-	TSharedPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> PinnedVideoResourceDelegate = VideoResourceDelegate.Pin();
 	TMap<FString, FVariant> PlatformSpecificCfg(DecoderFactoryAddtlCfg);
-	PlatformSpecificCfg.Emplace(TEXT("VideoResourceDelegate"), FVariant((uint64)PinnedVideoResourceDelegate.Get()));
 	PlatformResource = FPlatformElectraDecoderResourceManager::GetDelegate()->CreatePlatformResource(this, IElectraDecoderResourceDelegateBase::EDecoderPlatformResourceType::Video, PlatformSpecificCfg);
 
-	// Put a pointer to the renderer into the decoder creation configuration.
-	// The decoder itself does not need it but it will pass this into the resource manager when creating a resource handler instance.
-	// That way the resource handler gets the pointer to make calls to AcquireBuffer() if necessary.
-	TMap<FString, FVariant> DecoderCreateCfg(DecoderFactoryAddtlCfg);
-	DecoderCreateCfg.Emplace(TEXT("renderer"), FVariant((uint64)Renderer.Get()));
-	DecoderCreateCfg.Emplace(TEXT("platformresource"), FVariant((uint64)PlatformResource));
-
 	// Add in video decoder special options passed from the application.
-	InitialAdditionalOptions.ConvertKeysStartingWithTo(DecoderCreateCfg, TEXT("videoDecoder"), FString());
+	TMap<FString, FVariant> DecoderCreateCfg(DecoderFactoryAddtlCfg);
+	InitialAdditionalOptions.ConvertKeysStartingWithTo(DecoderCreateCfg, TEXT("output_texturepool_id"), FString());
 
-	DecoderInstance = DecoderFactory->CreateDecoderForFormat(DecoderFormat, DecoderCreateCfg, FPlatformElectraDecoderResourceManager::GetDelegate());
+	DecoderInstance = DecoderFactory->CreateDecoderForFormat(DecoderFormat, DecoderCreateCfg);
 	if (!DecoderInstance.IsValid() || DecoderInstance->GetError().IsSet())
 	{
 		InternalDecoderDestroy();
@@ -587,7 +572,7 @@ bool FVideoDecoderImpl::InternalDecoderCreate()
 	if (DecoderInstance->GetType() != IElectraDecoder::EType::Video)
 	{
 		InternalDecoderDestroy();
-		return PostError(-2, TEXT("Created decoder is not an video decoder!"), ERRCODE_VIDEO_INTERNAL_COULD_NOT_CREATE_DECODER);
+		return PostError(-2, TEXT("Created decoder is not a video decoder!"), ERRCODE_VIDEO_INTERNAL_COULD_NOT_CREATE_DECODER);
 	}
 
 	TMap<FString, FVariant> Features;
@@ -909,39 +894,24 @@ IElectraDecoder::EOutputStatus FVideoDecoderImpl::HandleOutput()
 				return IElectraDecoder::EOutputStatus::Error;
 			}
 
-			// Check if the output has a "transfer buffer".
-			// If it does, then we know that this is actually a buffer of the renderer that was acquired by the decoder
-			// through the platform's resource manager, which has been implemented alongside this decoder implementation.
-			if (CurrentDecoderOutput->GetTransferHandle() == nullptr)
+			// Need a new output buffer?
+			if (CurrentOutputBuffer == nullptr && Renderer.IsValid())
 			{
-				// Need a new output buffer?
-				if (CurrentOutputBuffer == nullptr && Renderer.IsValid())
+				SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_VideoConvertOutput);
+				CSV_SCOPED_TIMING_STAT(ElectraPlayer, VideoConvertOutput);
+				UEMediaError bufResult = Renderer->AcquireBuffer(CurrentOutputBuffer, 0, EmptyOptions);
+				check(bufResult == UEMEDIA_ERROR_OK || bufResult == UEMEDIA_ERROR_INSUFFICIENT_DATA);
+				if (bufResult != UEMEDIA_ERROR_OK && bufResult != UEMEDIA_ERROR_INSUFFICIENT_DATA)
 				{
-					SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_VideoConvertOutput);
-					CSV_SCOPED_TIMING_STAT(ElectraPlayer, VideoConvertOutput);
-					UEMediaError bufResult = Renderer->AcquireBuffer(CurrentOutputBuffer, 0, EmptyOptions);
-					check(bufResult == UEMEDIA_ERROR_OK || bufResult == UEMEDIA_ERROR_INSUFFICIENT_DATA);
-					if (bufResult != UEMEDIA_ERROR_OK && bufResult != UEMEDIA_ERROR_INSUFFICIENT_DATA)
-					{
-						PostError(0, TEXT("Failed to acquire sample buffer"), ERRCODE_VIDEO_INTERNAL_COULD_NOT_GET_SAMPLE_BUFFER, bufResult);
-						return IElectraDecoder::EOutputStatus::Error;
-					}
-				}
-				// Didn't get a buffer? This should not really happen since the renderer said it could accept a frame.
-				if (!CurrentOutputBuffer)
-				{
-					NotifyReadyBufferListener(false);
-					return IElectraDecoder::EOutputStatus::TryAgainLater;
+					PostError(0, TEXT("Failed to acquire sample buffer"), ERRCODE_VIDEO_INTERNAL_COULD_NOT_GET_SAMPLE_BUFFER, bufResult);
+					return IElectraDecoder::EOutputStatus::Error;
 				}
 			}
-			else
+			// Didn't get a buffer? This should not really happen since the renderer said it could accept a frame.
+			if (!CurrentOutputBuffer)
 			{
-				// If we did not return the last buffer to the renderer, do it now.
-				// Transfer handles are unique to the buffer and cannot be used for different frames.
-				ReturnUnusedOutputBuffer();
-				// Get the transfer handle as the current decoder output.
-				CurrentOutputBuffer = reinterpret_cast<IMediaRenderer::IBuffer*>(CurrentDecoderOutput->GetTransferHandle()->GetHandle());
-				CurrentDecoderOutput->GetTransferHandle()->ReleaseHandle();
+				NotifyReadyBufferListener(false);
+				return IElectraDecoder::EOutputStatus::TryAgainLater;
 			}
 
 			// Check if the output can actually be output or if the decoder says this is not to be output (incorrectly decoded)

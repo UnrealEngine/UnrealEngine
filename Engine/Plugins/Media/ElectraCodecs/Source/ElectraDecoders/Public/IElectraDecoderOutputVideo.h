@@ -32,23 +32,6 @@ struct FElectraVideoDecoderOutputCropValues
 	int32 Right = 0;
 };
 
-class IElectraDecoderDefaultVideoOutputFormat : public IElectraDecoderDefaultOutputFormat
-{
-public:
-	virtual ~IElectraDecoderDefaultVideoOutputFormat() = default;
-
-};
-
-
-class IElectraDecoderVideoOutputTransferHandle
-{
-public:
-	virtual ~IElectraDecoderVideoOutputTransferHandle() = default;
-	virtual void* GetHandle() = 0;
-	virtual void ReleaseHandle() = 0;
-};
-
-
 class IElectraDecoderVideoOutputCopyResources;
 
 
@@ -173,14 +156,4 @@ public:
 	 * relevant parameters (eg. a device or texture handle, etc.) can be obtained.
 	 */
 	virtual EImageCopyResult CopyPlatformImage(IElectraDecoderVideoOutputCopyResources* InCopyResources) const = 0;
-
-	/**
-	 * Returns a "transfer" buffer handle.
-	 * This is a value particular to the target hardware.
-	 * It is usually a resource handle of sorts and is owned by the
-	 * platform's resource manager.
-	 *
-	 * USAGE TBD
-	 */
-	virtual IElectraDecoderVideoOutputTransferHandle* GetTransferHandle() const = 0;
 };

@@ -288,8 +288,6 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 					VideoDecoder.Decoder->SetReadyBufferListener(&VideoDecoder);
 					// Have the video decoder send its output to the video renderer
 					VideoDecoder.Decoder->SetRenderer(VideoRender.Renderer);
-					// Hand it (may be nullptr) a delegate for platform for resource queries
-					VideoDecoder.Decoder->SetVideoResourceDelegate(VideoDecoderResourceDelegate);
 					// Open the decoder after having set all listeners.
 					VideoDecoder.Decoder->Open(VideoDecoder.LastSentAUCodecData, PlayerOptions.GetDictionary(), &HighestStream);
 				}

@@ -24,12 +24,6 @@ public:
 class FElectraRendererAudio : public Electra::IMediaRenderer, public TSharedFromThis<FElectraRendererAudio, ESPMode::ThreadSafe>
 {
 public:
-	struct SystemConfiguration
-	{
-	};
-	static bool Startup(const SystemConfiguration& Configuration);
-	static void Shutdown(void);
-
 	FElectraRendererAudio(TSharedPtr<FElectraPlayer, ESPMode::ThreadSafe> InPlayer);
 	virtual ~FElectraRendererAudio();
 

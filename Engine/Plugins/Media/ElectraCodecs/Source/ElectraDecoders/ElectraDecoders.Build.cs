@@ -27,9 +27,17 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
-					"SignalProcessing",
+                    "RHI",
+					"MediaUtils",
+                    "ElectraSamples",
+					"ElectraBase",
                     // Common codecs
 					"dr_libs"					// MPEG audio layer 3
+				});
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[] {
+					"Media",
 				});
 
 			PublicIncludePathModuleNames.AddRange(
@@ -44,6 +52,8 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
+    			PrivateDependencyModuleNames.Add("SignalProcessing");
+
 				PublicDependencyModuleNames.Add("DirectX");
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
 

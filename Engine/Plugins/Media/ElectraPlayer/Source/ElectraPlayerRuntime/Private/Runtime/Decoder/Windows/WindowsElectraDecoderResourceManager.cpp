@@ -6,10 +6,10 @@
 
 #include "IElectraDecoderOutputVideo.h"
 #include "ElectraDecodersUtils.h"
+#include "ElectraDecodersPlatformResources.h"
 
 #include "Renderer/RendererBase.h"
 #include "ElectraVideoDecoder_PC.h"
-#include "VideoDecoderResourceDelegate.h"
 
 #include "ElectraPlayerMisc.h"
 
@@ -20,48 +20,6 @@
 /***************************************************************************************************************************************************/
 namespace Electra
 {
-
-namespace WindowsDecoderResources
-{
-	static FElectraDecoderResourceManagerWindows::FCallbacks Callbacks;
-	static bool bDidInitializeMF = false;
-}
-
-bool FElectraDecoderResourceManagerWindows::Startup(const FCallbacks& InCallbacks)
-{
-	// Windows 8 or better?
-	if (!FPlatformMisc::VerifyWindowsVersion(6, 2))
-	{
-		UE_LOG(LogElectraPlayer, Log, TEXT("Electra is incompatible with Windows prior to 8.0 version: %s"), *FPlatformMisc::GetOSVersion());
-		return false;
-	}
-	if (!(FPlatformProcess::GetDllHandle(TEXT("mf.dll"))
-		&& FPlatformProcess::GetDllHandle(TEXT("mfplat.dll"))
-		&& FPlatformProcess::GetDllHandle(TEXT("msmpeg2vdec.dll"))
-		&& FPlatformProcess::GetDllHandle(TEXT("MSAudDecMFT.dll"))))
-	{
-		UE_LOG(LogElectraPlayer, Error, TEXT("Electra can't load Media Foundation, %s"), *FPlatformMisc::GetOSVersion());
-		return false;
-	}
-	HRESULT Result = MFStartup(MF_VERSION);
-	if (FAILED(Result))
-	{
-		UE_LOG(LogElectraPlayer, Error, TEXT("MFStartup failed with 0x%08x"), Result);
-		return false;
-	}
-	WindowsDecoderResources::bDidInitializeMF = true;
-	WindowsDecoderResources::Callbacks = InCallbacks;
-	return WindowsDecoderResources::Callbacks.GetD3DDevice ? true : false;
-}
-
-void FElectraDecoderResourceManagerWindows::Shutdown()
-{
-	if (WindowsDecoderResources::bDidInitializeMF)
-	{
-		MFShutdown();
-		WindowsDecoderResources::bDidInitializeMF = false;
-	}
-}
 
 TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> FElectraDecoderResourceManagerWindows::GetDelegate()
 {
@@ -78,34 +36,26 @@ FElectraDecoderResourceManagerWindows::~FElectraDecoderResourceManagerWindows()
 class FElectraDecoderResourceManagerWindows::FInstanceVars : public IElectraDecoderResourceDelegateWindows::IDecoderPlatformResource
 {
 public:
-	uint32 Codec4CC = 0;
+	void* D3DDevice = nullptr;
+	int32 D3DVersionTimes1000 = 0;
+
+
 	uint32 MaxWidth = 0;
 	uint32 MaxHeight = 0;
 	uint32 MaxOutputBuffers = 0;
-	TWeakPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> VideoDecoderResourceDelegate;
 	TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12> D3D12ResourcePool;
 };
 
 
 IElectraDecoderResourceDelegateWindows::IDecoderPlatformResource* FElectraDecoderResourceManagerWindows::CreatePlatformResource(void* InOwnerHandle, EDecoderPlatformResourceType InDecoderResourceType, const TMap<FString, FVariant> InOptions)
 {
-	IVideoDecoderResourceDelegate* Delegate = reinterpret_cast<IVideoDecoderResourceDelegate*>(ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("VideoResourceDelegate"), 0));
-	if (Delegate)
-	{
-		TSharedPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> VideoDecoderResourceDelegate = Delegate->AsShared();
-		FInstanceVars* Vars = new FInstanceVars();
-		check(Vars);
-		if (Vars)
-		{
-			Vars->VideoDecoderResourceDelegate = VideoDecoderResourceDelegate;
-			Vars->Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
-			Vars->MaxWidth  = Align((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_width"), 1920), 16);
-			Vars->MaxHeight = Align((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_height"), 1080), 16);
-			Vars->MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_output_buffers"), 5);
-		}
-		return Vars;
-	}
-	return nullptr;
+	FInstanceVars* Vars = new FInstanceVars();
+	FElectraDecodersPlatformResources::GetD3DDeviceAndVersion(&Vars->D3DDevice, &Vars->D3DVersionTimes1000);
+
+	Vars->MaxWidth  = Align((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_width"), 1920), 16);
+	Vars->MaxHeight = Align((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_height"), 1080), 16);
+	Vars->MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_output_buffers"), 5);
+	return Vars;
 }
 
 
@@ -119,42 +69,11 @@ void FElectraDecoderResourceManagerWindows::ReleasePlatformResource(void* InOwne
 }
 
 
-bool FElectraDecoderResourceManagerWindows::GetD3DDevice(void **OutD3DDevice, int32* OutD3DVersionTimes1000)
-{
-	check(OutD3DDevice);
-	check(OutD3DVersionTimes1000);
-	if (WindowsDecoderResources::Callbacks.GetD3DDevice)
-	{
-		return WindowsDecoderResources::Callbacks.GetD3DDevice(OutD3DDevice, OutD3DVersionTimes1000, WindowsDecoderResources::Callbacks.UserValue);
-	}
-	return false;
-}
-
-TSharedPtr<IElectraDecoderResourceDelegateBase::IAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> FElectraDecoderResourceManagerWindows::CreateAsyncConsecutiveTaskSync()
-{
-	if (WindowsDecoderResources::Callbacks.CreateAsyncConsecutiveTaskSync)
-	{
-		return WindowsDecoderResources::Callbacks.CreateAsyncConsecutiveTaskSync();
-	}
-	return nullptr;
-}
-
-bool FElectraDecoderResourceManagerWindows::RunCodeAsync(TFunction<void()>&& CodeToRun, IAsyncConsecutiveTaskSync* TaskSync)
-{
-	if (WindowsDecoderResources::Callbacks.RunCodeAsync)
-	{
-		return WindowsDecoderResources::Callbacks.RunCodeAsync(MoveTemp(CodeToRun), TaskSync);
-	}
-	return false;
-}
-
-
 bool FElectraDecoderResourceManagerWindows::SetupRenderBufferFromDecoderOutputFromMFSample(FString& OutErrorMessage, IMediaRenderer::IBuffer* InOutBufferToSetup, TSharedPtr<FParamDict, ESPMode::ThreadSafe> InOutBufferPropertes, TSharedPtr<IElectraDecoderVideoOutput, ESPMode::ThreadSafe> InDecoderOutput, FElectraDecoderResourceManagerWindows::IDecoderPlatformResource* InPlatformSpecificResource)
 {
 	TSharedPtr<FElectraPlayerVideoDecoderOutputPC, ESPMode::ThreadSafe> DecoderOutput = InOutBufferToSetup->GetBufferProperties().GetValue(RenderOptionKeys::Texture).GetSharedPointer<FElectraPlayerVideoDecoderOutputPC>();
 	if (DecoderOutput.IsValid())
 	{
-
 		FElectraVideoDecoderOutputCropValues Crop = InDecoderOutput->GetCropValues();
 		InOutBufferPropertes->Set(IDecoderOutputOptionNames::Width, FVariantValue((int64)InDecoderOutput->GetWidth()));
 		InOutBufferPropertes->Set(IDecoderOutputOptionNames::Height, FVariantValue((int64)InDecoderOutput->GetHeight()));
@@ -404,8 +323,7 @@ bool FElectraDecoderResourceManagerWindows::SetupRenderBufferFromDecoderOutput(F
 
 	TSharedPtr<FElectraPlayerVideoDecoderOutputPC, ESPMode::ThreadSafe> DecoderOutput = InOutBufferToSetup->GetBufferProperties().GetValue(RenderOptionKeys::Texture).GetSharedPointer<FElectraPlayerVideoDecoderOutputPC>();
 	FInstanceVars* Vars = static_cast<FInstanceVars*>(InPlatformSpecificResource);
-	TSharedPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> PinnedResourceDelegate = Vars ? Vars->VideoDecoderResourceDelegate.Pin() : nullptr;
-	if (DecoderOutput.IsValid() && Vars != nullptr && PinnedResourceDelegate.IsValid())
+	if (DecoderOutput.IsValid() && Vars != nullptr)
 	{
 		//
 		// Image buffers?
@@ -506,15 +424,9 @@ bool FElectraDecoderResourceManagerWindows::SetupRenderBufferFromDecoderOutput(F
 				if (TextureCommon.IsValid())
 				{
 					HRESULT Res;
-
-					void* DDevice;
-					int32 DVersion;
-					check(WindowsDecoderResources::Callbacks.GetD3DDevice);
-					WindowsDecoderResources::Callbacks.GetD3DDevice(&DDevice, &DVersion, WindowsDecoderResources::Callbacks.UserValue);
-
-					if (DVersion >= 12000)
+					if (Vars->D3DVersionTimes1000 >= 12000)
 					{
-						TRefCountPtr<ID3D12Device> D3D12Device(static_cast<ID3D12Device*>(DDevice));
+						TRefCountPtr<ID3D12Device> D3D12Device(static_cast<ID3D12Device*>(Vars->D3DDevice));
 
 						// Can we get a DX12 texture? (this will only work if the transform is associated with a DX12 device earlier on; hence no need for a SDK version guard here)
 						TRefCountPtr<ID3D12Resource> Resource;
@@ -529,7 +441,7 @@ bool FElectraDecoderResourceManagerWindows::SetupRenderBufferFromDecoderOutput(F
 							FElectraDecoderOutputSync OutputSync;
 							ImageBuffers->GetBufferTextureSyncByIndex(0, OutputSync);
 
-							DecoderOutput->InitializeWithResource(D3D12Device, Resource, Pitch, OutputSync, FIntPoint(InDecoderOutput->GetDecodedWidth(), InDecoderOutput->GetDecodedHeight()), InOutBufferPropertes, PinnedResourceDelegate,
+							DecoderOutput->InitializeWithResource(D3D12Device, Resource, Pitch, OutputSync, FIntPoint(InDecoderOutput->GetDecodedWidth(), InDecoderOutput->GetDecodedHeight()), InOutBufferPropertes,
 																  Vars->D3D12ResourcePool, Vars->MaxWidth, Vars->MaxHeight, Vars->MaxOutputBuffers);
 							return true;
 						}

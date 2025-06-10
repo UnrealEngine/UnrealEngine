@@ -18,39 +18,18 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
-					"MediaUtils",
-					"RenderCore",
 					"RHI",
-					"ElectraPlayerRuntime",
-					"ElectraSamples",
-					"ElectraBase",
-					"ElectraDecoders"
+					"ElectraPlayerRuntime"
 				});
 
 			PrivateIncludePathModuleNames.AddRange(
-			new string[] {
-				"Media",
+			    new string[] {
+				    "Media",
 			});
 
 			if (Target.bCompileAgainstEngine)
 			{
 				PrivateDependencyModuleNames.Add("Engine");
-			}
-
-			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-			{
-				PrivateDependencyModuleNames.Add("D3D12RHI");
-				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
-			}
-
-			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple))
-			{
-				PrivateDependencyModuleNames.Add("MetalRHI");
-			}
-
-			if (Target.Type == TargetType.Editor)
-			{
-				PrivateDependencyModuleNames.Add("DeveloperSettings");
 			}
 		}
 	}

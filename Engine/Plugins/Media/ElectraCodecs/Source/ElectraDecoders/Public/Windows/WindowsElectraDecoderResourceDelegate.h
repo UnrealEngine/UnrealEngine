@@ -9,9 +9,6 @@ class IElectraDecoderResourceDelegateWindows : public IElectraDecoderResourceDel
 {
 public:
 	virtual ~IElectraDecoderResourceDelegateWindows() = default;
-
-	// DirectX video decoding needs to know the current D3D device and the version of DX being used.
-	virtual bool GetD3DDevice(void **OutD3DDevice, int32* OutD3DVersionTimes1000) = 0;
 };
 
 

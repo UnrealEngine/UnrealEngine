@@ -9,8 +9,6 @@
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputAudio.h"
 
-#include "IElectraDecoderResourceDelegate.h"
-
 #include "ElectraDecodersModule.h"
 /*********************************************************************************************************************/
 
@@ -26,25 +24,6 @@
 
 #define DESTROY_DECODER_WHEN_FLUSHING 1
 /*********************************************************************************************************************/
-
-class FElectraDecoderDefaultAudioOutputFormatAAC_Android : public IElectraDecoderDefaultAudioOutputFormat
-{
-public:
-	virtual ~FElectraDecoderDefaultAudioOutputFormatAAC_Android()
-	{ }
-
-	int32 GetNumChannels() const override
-	{ return NumChannels; }
-	int32 GetSampleRate() const override
-	{ return SampleRate; }
-	int32 GetNumFrames() const override
-	{ return NumFrames; }
-
-	int32 NumChannels = 0;
-	int32 SampleRate = 0;
-	int32 NumFrames = 0;
-};
-
 
 class FElectraAudioDecoderOutputAAC_Android : public IElectraDecoderAudioOutput
 {
@@ -97,7 +76,7 @@ public:
 class FElectraAudioDecoderAAC_Android : public IElectraAudioDecoderAAC_Android
 {
 public:
-	FElectraAudioDecoderAAC_Android(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate);
+	FElectraAudioDecoderAAC_Android(const TMap<FString, FVariant>& InOptions);
 
 	virtual ~FElectraAudioDecoderAAC_Android();
 
@@ -111,8 +90,6 @@ public:
 	void Close() override;
 	IElectraDecoder::ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 	bool ResetToCleanStart() override;
-
-	TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 
 	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) override;
 	EDecoderError SendEndOfData() override;
@@ -148,8 +125,6 @@ private:
 	bool InternalDecoderDrain();
 
 	bool ConvertDecoderOutput(const IElectraAACAudioDecoderAndroidJava::FOutputBufferInfo& InInfo);
-
-	TWeakPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ResourceDelegate;
 
 	IElectraDecoder::FError LastError;
 
@@ -194,21 +169,15 @@ void IElectraAudioDecoderAAC_Android::GetConfigurationOptions(TMap<FString, FVar
 {
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_Android::Create(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_Android::Create(const TMap<FString, FVariant>& InOptions)
 {
-	if (InResourceDelegate)
-	{
-		TSharedPtr<FElectraAudioDecoderAAC_Android, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_Android>(InOptions, InResourceDelegate);
-		return New;
-	}
-	return nullptr;
+	TSharedPtr<FElectraAudioDecoderAAC_Android, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_Android>(InOptions);
+	return New;
 }
 
 
-FElectraAudioDecoderAAC_Android::FElectraAudioDecoderAAC_Android(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+FElectraAudioDecoderAAC_Android::FElectraAudioDecoderAAC_Android(const TMap<FString, FVariant>& InOptions)
 {
-	ResourceDelegate = InResourceDelegate;
-
 	// If there is codec specific data set we create a config record from it now.
 	ConfigRecord = GetCSDFromOptions(InOptions);
 }
@@ -284,21 +253,6 @@ bool FElectraAudioDecoderAAC_Android::ResetToCleanStart()
 	bDidEnqueueInputBuffer = false;
 
 	return !LastError.IsSet();
-}
-
-
-TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> FElectraAudioDecoderAAC_Android::GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
-{
-	TSharedPtr<ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord, ESPMode::ThreadSafe> Cfg = GetCSDFromOptions(CSDAndAdditionalOptions);
-	if (Cfg.IsValid())
-	{
-		TSharedPtr<FElectraDecoderDefaultAudioOutputFormatAAC_Android, ESPMode::ThreadSafe> Info = MakeShared<FElectraDecoderDefaultAudioOutputFormatAAC_Android, ESPMode::ThreadSafe>();
-		Info->NumChannels = Cfg->PSSignal > 0 ? 2 : NumChannelsForConfig[Cfg->ChannelConfiguration];
-		Info->SampleRate = Cfg->ExtSamplingFrequency ? Cfg->ExtSamplingFrequency : ConfigRecord->SamplingRate;
-		Info->NumFrames = Cfg->SBRSignal > 0 ? 2048 : 1024;
-		return Info;
-	}
-	return nullptr;
 }
 
 

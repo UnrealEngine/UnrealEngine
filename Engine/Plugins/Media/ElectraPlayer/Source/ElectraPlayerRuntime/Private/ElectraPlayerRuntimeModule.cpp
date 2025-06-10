@@ -7,14 +7,10 @@
 
 #include "PlayerRuntimeGlobal.h"
 #include "Core/MediaInterlocked.h"
-#include "Renderer/RendererVideo.h"
 
-#include "Renderer/RendererAudio.h"
-
-#include "ElectraPlayerPrivate.h"
 #include "IElectraPlayerRuntimeModule.h"
+#include "ElectraPlayerPrivate.h"
 #include "ElectraPlayer.h"
-#include "ElectraPlayerPlatform.h"
 
 DEFINE_LOG_CATEGORY(LogElectraPlayer);
 DEFINE_LOG_CATEGORY(LogElectraPlayerStats);
@@ -27,26 +23,19 @@ DEFINE_LOG_CATEGORY(LogElectraPlayerStats);
 class FElectraPlayerRuntimeModule : public IElectraPlayerRuntimeModule
 {
 public:
-	// IElectraPlayerRuntimeModule interface
-
-	virtual bool IsInitialized() const override
+	bool IsInitialized() const override
 	{
 		return bInitialized;
 	}
-
-public:
-	// IModuleInterface interface
 
 	void StartupModule() override
 	{
 		LLM_SCOPE_BYNAME(TEXT("StartupModule"));
 		check(!bInitialized);
-
-		// Core
-		Electra::Configuration ElectraConfig;
-		FString AnalyticsEventsFromIni;
 	
 		// Read Analytics Events from ini configuring the events sent during playback
+		Electra::Configuration ElectraConfig;
+		FString AnalyticsEventsFromIni;
 		if (GConfig->GetString(TEXT("ElectraPlayer"), TEXT("AnalyticsEvents"), AnalyticsEventsFromIni, GEngineIni))
 		{
 			// Parse comma delimited strings into arrays
@@ -58,17 +47,10 @@ public:
 				ElectraConfig.EnabledAnalyticsEvents.Add(EnabledEvent, true);
 			}
 		}
-
 		UE_LOG(LogElectraPlayer, Verbose, TEXT("Found %d enabled ElectraPlayer analytic events."), ElectraConfig.EnabledAnalyticsEvents.Num());
 
+		// Core
 		Electra::Startup(ElectraConfig);
-
-		// Video renderer
-		FElectraRendererVideo::SystemConfiguration SysCfgVideo;
-		FElectraRendererVideo::Startup(SysCfgVideo);
-		// Audio renderer
-		FElectraRendererAudio::SystemConfiguration SysCfgAudio;
-		FElectraRendererAudio::Startup(SysCfgAudio);
 
 		bInitialized = true;
 	}
@@ -81,10 +63,7 @@ public:
 			// to avoid potential hangs in there.
 			if (Electra::WaitForAllPlayersToHaveTerminated())
 			{
-				FElectraRendererAudio::Shutdown();
-				FElectraRendererVideo::Shutdown();
 				Electra::Shutdown();
-				Electra::PlatformShutdown();
 			}
 			else
 			{

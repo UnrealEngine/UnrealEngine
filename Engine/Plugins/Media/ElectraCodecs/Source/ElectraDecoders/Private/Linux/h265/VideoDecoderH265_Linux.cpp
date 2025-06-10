@@ -9,7 +9,6 @@
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputVideo.h"
 
-#include "IElectraDecoderResourceDelegate.h"
 #include "ElectraDecodersModule.h"
 
 /*********************************************************************************************************************/
@@ -20,15 +19,6 @@
 /*********************************************************************************************************************/
 
 class FElectraVideoDecoderH265_Linux;
-
-
-class FElectraDecoderDefaultVideoOutputFormatH265_Linux : public IElectraDecoderDefaultVideoOutputFormat
-{
-public:
-	virtual ~FElectraDecoderDefaultVideoOutputFormatH265_Linux()
-	{ }
-
-};
 
 
 class FElectraVideoDecoderOutputH265_Linux : public IElectraDecoderVideoOutput
@@ -74,8 +64,6 @@ public:
 		}
 		return nullptr;
 	}
-	IElectraDecoderVideoOutputTransferHandle* GetTransferHandle() const override
-	{ return nullptr; }
 	IElectraDecoderVideoOutput::EImageCopyResult CopyPlatformImage(IElectraDecoderVideoOutputCopyResources* InCopyResources) const override
 	{ return IElectraDecoderVideoOutput::EImageCopyResult::NotSupported; }
 
@@ -103,7 +91,7 @@ public:
 class FElectraVideoDecoderH265_Linux : public IElectraVideoDecoderH265_Linux, public ILibavDecoderVideoResourceAllocator
 {
 public:
-	FElectraVideoDecoderH265_Linux(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate);
+	FElectraVideoDecoderH265_Linux(const TMap<FString, FVariant>& InOptions);
 
 	virtual ~FElectraVideoDecoderH265_Linux();
 
@@ -117,8 +105,6 @@ public:
 	void Close() override;
 	IElectraDecoder::ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 	bool ResetToCleanStart() override;
-
-	TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 
 	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) override;
 	EDecoderError SendEndOfData() override;
@@ -170,7 +156,6 @@ private:
 	EConvertResult ConvertDecoderOutput(const ILibavDecoderVideoCommon::FOutputInfo& OutInfo);
 
 	TMap<FString, FVariant> InitialCreationOptions;
-	TWeakPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ResourceDelegate;
 
 	IElectraDecoder::FError LastError;
 
@@ -219,20 +204,15 @@ void IElectraVideoDecoderH265_Linux::GetConfigurationOptions(TMap<FString, FVari
 	OutOptions.Emplace(IElectraDecoderFeature::SupportsDroppingOutput, FVariant(true));
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Linux::Create(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Linux::Create(const TMap<FString, FVariant>& InOptions)
 {
-	if (InResourceDelegate.IsValid())
-	{
-		TSharedPtr<FElectraVideoDecoderH265_Linux, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_Linux>(InOptions, InResourceDelegate);
-		return New;
-	}
-	return nullptr;
+	TSharedPtr<FElectraVideoDecoderH265_Linux, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_Linux>(InOptions);
+	return New;
 }
 
-FElectraVideoDecoderH265_Linux::FElectraVideoDecoderH265_Linux(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+FElectraVideoDecoderH265_Linux::FElectraVideoDecoderH265_Linux(const TMap<FString, FVariant>& InOptions)
 {
 	InitialCreationOptions = InOptions;
-	ResourceDelegate = InResourceDelegate;
 }
 
 FElectraVideoDecoderH265_Linux::~FElectraVideoDecoderH265_Linux()
@@ -317,11 +297,6 @@ bool FElectraVideoDecoderH265_Linux::ResetToCleanStart()
 	bNewDecoderRequired = false;
 	DecodeState = EDecodeState::Decoding;
 	return !LastError.IsSet();
-}
-
-TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> FElectraVideoDecoderH265_Linux::GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
-{
-	return nullptr;
 }
 
 IElectraDecoder::ECSDCompatibility FElectraVideoDecoderH265_Linux::IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions)

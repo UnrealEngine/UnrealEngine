@@ -17,21 +17,6 @@
 namespace Electra
 {
 
-namespace AppleDecoderResources
-{
-	static FElectraDecoderResourceManagerApple::FCallbacks Callbacks;
-}
-
-
-bool FElectraDecoderResourceManagerApple::Startup(const FCallbacks& InCallbacks)
-{
-	AppleDecoderResources::Callbacks = InCallbacks;
-	return AppleDecoderResources::Callbacks.GetMetalDevice ? true : false;
-}
-
-void FElectraDecoderResourceManagerApple::Shutdown()
-{
-}
 
 TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> FElectraDecoderResourceManagerApple::GetDelegate()
 {
@@ -39,50 +24,6 @@ TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> FElectraDecoder
 	return Self;
 }
 
-
-FElectraDecoderResourceManagerApple::~FElectraDecoderResourceManagerApple()
-{
-}
-
-class FElectraDecoderResourceManagerApple::FInstanceVars : public FElectraDecoderResourceManagerApple::IDecoderPlatformResource
-{
-public:
-	uint32 Codec4CC = 0;
-};
-
-
-
-IElectraDecoderResourceDelegateApple::IDecoderPlatformResource* FElectraDecoderResourceManagerApple::CreatePlatformResource(void* InOwnerHandle, EDecoderPlatformResourceType InDecoderResourceType, const TMap<FString, FVariant> InOptions)
-{
-	FInstanceVars* Vars = new FInstanceVars;
-	check(Vars);
-	if (Vars)
-	{
-		uint32 Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
-		Vars->Codec4CC = Codec4CC;
-	}
-	return Vars;
-}
-
-void FElectraDecoderResourceManagerApple::ReleasePlatformResource(void* InOwnerHandle, IDecoderPlatformResource* InHandleToDestroy)
-{
-	FInstanceVars* Vars = static_cast<FInstanceVars*>(InHandleToDestroy);
-	if (Vars)
-	{
-		delete Vars;
-	}
-}
-
-
-bool FElectraDecoderResourceManagerApple::GetMetalDevice(void **OutMetalDevice)
-{
-	check(OutMetalDevice);
-	if (AppleDecoderResources::Callbacks.GetMetalDevice)
-	{
-		return AppleDecoderResources::Callbacks.GetMetalDevice(OutMetalDevice, AppleDecoderResources::Callbacks.UserValue);
-	}
-	return false;
-}
 
 
 bool FElectraDecoderResourceManagerApple::SetupRenderBufferFromDecoderOutput(FString& OutErrorMessage, IMediaRenderer::IBuffer* InOutBufferToSetup, TSharedPtr<FParamDict, ESPMode::ThreadSafe> InOutBufferPropertes, TSharedPtr<IElectraDecoderVideoOutput, ESPMode::ThreadSafe> InDecoderOutput, FElectraDecoderResourceManagerApple::IDecoderPlatformResource* InPlatformSpecificResource)
@@ -92,7 +33,6 @@ bool FElectraDecoderResourceManagerApple::SetupRenderBufferFromDecoderOutput(FSt
 	check(InDecoderOutput.IsValid());
 
 	TSharedPtr<FElectraPlayerVideoDecoderOutputApple, ESPMode::ThreadSafe> DecoderOutput = InOutBufferToSetup->GetBufferProperties().GetValue(RenderOptionKeys::Texture).GetSharedPointer<FElectraPlayerVideoDecoderOutputApple>();
-	FInstanceVars* Vars = static_cast<FInstanceVars*>(InPlatformSpecificResource);
 
 	if (DecoderOutput.IsValid())
 	{
@@ -184,13 +124,12 @@ bool FElectraDecoderResourceManagerApple::SetupRenderBufferFromDecoderOutput(FSt
 			}
 			else
 			{
-				// Note: we assume a DX11 texture at this point, but this could also be interpreted as IUknown and then either DX11 or DX12 resources being derived from it...
+				//
+				// GPU texture (CVImageBuffer)
+				//
 				CVImageBufferRef ImageBuffer = static_cast<CVImageBufferRef>(ImageBuffers->GetBufferTextureByIndex(0));
 				if (ImageBuffer != nullptr)
 				{
-					//
-					// GPU texture (CVImageBuffer)
-					//
 					DecoderOutput->Initialize(ImageBuffer, InOutBufferPropertes);
 					return true;
 				}

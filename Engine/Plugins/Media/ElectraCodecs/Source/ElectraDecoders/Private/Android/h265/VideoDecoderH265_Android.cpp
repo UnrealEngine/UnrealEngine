@@ -9,7 +9,7 @@
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputVideo.h"
 
-#include "IElectraDecoderResourceDelegate.h"
+#include "ElectraDecodersPlatformResources.h"
 
 #include "ElectraDecodersModule.h"
 
@@ -33,21 +33,11 @@
 class FElectraVideoDecoderH265_Android;
 
 
-class FElectraDecoderDefaultVideoOutputFormatH265_Android : public IElectraDecoderDefaultVideoOutputFormat
-{
-public:
-	virtual ~FElectraDecoderDefaultVideoOutputFormatH265_Android()
-	{ }
-};
-
-
 class FElectraVideoDecoderOutputH265_Android : public IElectraDecoderVideoOutput
 {
 public:
 	virtual ~FElectraVideoDecoderOutputH265_Android()
-	{
-		ReleaseOutputBuffer();
-	}
+	{ }
 
 	FTimespan GetPTS() const override
 	{ return PTS; }
@@ -80,13 +70,10 @@ public:
 	{ OutExtraValues = ExtraValues; }
 	void* GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType InTypeOfHandle) const override
 	{ return nullptr; }
-	IElectraDecoderVideoOutputTransferHandle* GetTransferHandle() const override
-	{ return nullptr; }
-	IElectraDecoderVideoOutput::EImageCopyResult CopyPlatformImage(IElectraDecoderVideoOutputCopyResources* InCopyResources) const override;
+	IElectraDecoderVideoOutput::EImageCopyResult CopyPlatformImage(IElectraDecoderVideoOutputCopyResources* InCopyResources) const override
+	{ return IElectraDecoderVideoOutput::EImageCopyResult::NotSupported; }
 
 public:
-	void ReleaseOutputBuffer();
-
 	FTimespan PTS;
 	uint64 UserValue = 0;
 
@@ -101,10 +88,6 @@ public:
 	int32 FrameRateD = 0;
 	int32 PixelFormat = 0;
 	TMap<FString, FVariant> ExtraValues;
-
-	TWeakPtr<FElectraVideoDecoderH265_Android, ESPMode::ThreadSafe> OwningDecoder;
-	mutable IElectraH265VideoDecoderAndroidJava::FOutputBufferInfo OwningDecoderBufferInfo;
-	mutable bool bBufferGotReferenced = false;
 };
 
 
@@ -112,7 +95,7 @@ public:
 class FElectraVideoDecoderH265_Android : public IElectraVideoDecoderH265_Android
 {
 public:
-	FElectraVideoDecoderH265_Android(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate);
+	FElectraVideoDecoderH265_Android(const TMap<FString, FVariant>& InOptions);
 
 	virtual ~FElectraVideoDecoderH265_Android();
 
@@ -126,8 +109,6 @@ public:
 	void Close() override;
 	IElectraDecoder::ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 	bool ResetToCleanStart() override;
-
-	TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 
 	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) override;
 	EDecoderError SendEndOfData() override;
@@ -145,25 +126,8 @@ public:
 	void Suspend() override;
 	void Resume() override;
 
-	void ReleaseOutputBuffer(const IElectraH265VideoDecoderAndroidJava::FOutputBufferInfo* InBufferInfo, bool bInRender, int64 InReleaseAt);
-
 private:
-	class FBufferReleaseCallback : public IElectraDecoderResourceDelegateAndroid::IDecoderPlatformResourceAndroid::IBufferReleaseCallback
-	{
-	public:
-		FBufferReleaseCallback(TWeakPtr<FElectraVideoDecoderH265_Android, ESPMode::ThreadSafe> InOwningDecoder)
-			: OwningDecoder(MoveTemp(InOwningDecoder))
-		{ }
-		virtual ~FBufferReleaseCallback() = default;
-		void OnReleaseBuffer(int32 InBufferIndex, TOptional<int32> InBufferValidCount, TOptional<bool> InDoRender, TOptional<int64> InRenderAt) override
-		{
-			// Note: This could potentially be called from any thread but should be executed only from the decoder thread...
-			check(!"not implemented yet");
-		}
-		TWeakPtr<FElectraVideoDecoderH265_Android, ESPMode::ThreadSafe> OwningDecoder;
-	};
-
-	class FSurfaceRequestCallback : public IElectraDecoderResourceDelegateAndroid::IDecoderPlatformResourceAndroid::ISurfaceRequestCallback
+	class FSurfaceRequestCallback : public FElectraDecodersPlatformResources::IDecoderResourceInstance::ISurfaceRequestCallback
 	{
 	public:
 		virtual ~FSurfaceRequestCallback() = default;
@@ -174,10 +138,10 @@ private:
 		jobject GetSurface() const
 		{ return Surface; }
 	private:
-		void OnNewSurface(ESurfaceType InSurfaceType, void* InSurface)
+		void OnNewSurface(ESurfaceType InSurfaceType, jobject InSurface)
 		{
 			SurfaceType = InSurfaceType;
-			Surface = (jobject) InSurface;
+			Surface = InSurface;
 			FPlatformMisc::MemoryBarrier();
 			bIsSet = true;
 		}
@@ -230,14 +194,12 @@ private:
 		GotEOS
 	};
 	EConvertResult ConvertDecoderOutput(const IElectraH265VideoDecoderAndroidJava::FOutputBufferInfo& InInfo);
-	bool HavePendingOutputIndex(int32 InIndex, bool bRemoveIfExists);
 
 	IElectraDecoder::FError LastError;
 	FInitialMaxValues InitialMaxValues;
 	TMap<FString, FVariant> InitialCreationOptions;
 
-	TWeakPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ResourceDelegate;
-	IElectraDecoderResourceDelegateAndroid::IDecoderPlatformResourceAndroid* PlatformResource = nullptr;
+	FElectraDecodersPlatformResources::IDecoderResourceInstance* ResourceInstance = nullptr;
 
 	TSharedPtr<ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord, ESPMode::ThreadSafe> ConfigRecord;
 	TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> CurrentSPS;
@@ -246,7 +208,6 @@ private:
 
 	TSharedPtr<IElectraH265VideoDecoderAndroidJava, ESPMode::ThreadSafe> DecoderInstance;
 	IElectraH265VideoDecoderAndroidJava::FDecoderInformation DecoderInfo;
-	TArray<IElectraH265VideoDecoderAndroidJava::FOutputBufferInfo> PendingDecoderOutputBuffers;
 	EDecodeState DecodeState = EDecodeState::Decoding;
 	int64 LastPushedPresentationTime = -1;
 	bool bDidSendEOS = false;
@@ -255,7 +216,6 @@ private:
 	std::atomic<uint32> CurrentResumeCount;
 	bool bTriggerReplay = false;
 
-	TSharedPtr<FBufferReleaseCallback, ESPMode::ThreadSafe> CurrentBufferReleaseCallback;
 	TSharedPtr<FSurfaceRequestCallback, ESPMode::ThreadSafe> CurrentSurfaceRequest;
 	uint32 NativeDecoderID = 0;
 
@@ -300,22 +260,17 @@ void IElectraVideoDecoderH265_Android::GetConfigurationOptions(TMap<FString, FVa
 	OutOptions.Emplace(IElectraDecoderFeature::SupportsDroppingOutput, FVariant(true));
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Android::Create(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Android::Create(const TMap<FString, FVariant>& InOptions)
 {
-	if (InResourceDelegate)
-	{
-		TSharedPtr<FElectraVideoDecoderH265_Android, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_Android>(InOptions, InResourceDelegate);
-		return New;
-	}
-	return nullptr;
+	TSharedPtr<FElectraVideoDecoderH265_Android, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_Android>(InOptions);
+	return New;
 }
 
 
-FElectraVideoDecoderH265_Android::FElectraVideoDecoderH265_Android(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+FElectraVideoDecoderH265_Android::FElectraVideoDecoderH265_Android(const TMap<FString, FVariant>& InOptions)
 	: InitialCreationOptions(InOptions)
 {
-	ResourceDelegate = InResourceDelegate;
-	PlatformResource = reinterpret_cast<IElectraDecoderResourceDelegateAndroid::IDecoderPlatformResourceAndroid*>(ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("platformresource"), 0));
+	ResourceInstance = FElectraDecodersPlatformResources::CreateResourceInstance(ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, FElectraDecodersPlatformResources::OptionKeyOutputTexturePoolID().ToString(), 0));
 
 	NativeDecoderID = ++NextNativeDecoderID;
 	DecoderCreatedAtResumeCount = 0;
@@ -343,6 +298,8 @@ FElectraVideoDecoderH265_Android::~FElectraVideoDecoderH265_Android()
 	check(LastError.Code == ERRCODE_INTERNAL_ALREADY_CLOSED);
 	// We do it nonetheless...
 	Close();
+
+	FElectraDecodersPlatformResources::ReleaseResourceInstance(ResourceInstance);
 }
 
 
@@ -442,18 +399,11 @@ bool FElectraVideoDecoderH265_Android::ResetToCleanStart()
 	CurrentSPS.Reset();
 	CurrentOutput.Reset();
 	InDecoderInput.Empty();
-	PendingDecoderOutputBuffers.Empty();
 	DecodeState = EDecodeState::Decoding;
 	LastPushedPresentationTime = -1;
 	bDidSendEOS = false;
 
 	return !LastError.IsSet();
-}
-
-
-TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> FElectraVideoDecoderH265_Android::GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
-{
-	return nullptr;
 }
 
 
@@ -503,34 +453,13 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH265_Android::DecodeAccessUni
 		}
 	}
 
-	// When using a SurfaceView we need to check if it did not suddenly change.
-	bool bNeedReplayOnNewSurface = false;
-	if (PlatformResource && CurrentSurfaceRequest.IsValid() && CurrentSurfaceRequest->HasCompleted() && CurrentSurfaceRequest->GetType() == FSurfaceRequestCallback::ESurfaceType::SurfaceView)
-	{
-		void* NewSurfaceView = nullptr;
-		IElectraDecoderResourceDelegateAndroid::IDecoderPlatformResourceAndroid::ESurfaceChangeResult SurfaceChangeResult;
-		SurfaceChangeResult = PlatformResource->VerifySurfaceView(NewSurfaceView, reinterpret_cast<void*>(CurrentSurfaceRequest->GetSurface()));
-		if (SurfaceChangeResult == IElectraDecoderResourceDelegateAndroid::IDecoderPlatformResourceAndroid::ESurfaceChangeResult::NewSurface)
-		{
-			// This depends on whether or not the decoder supports setting a new surface. If it doesn't we need to replay on a new instance.
-			check(!"Not currently handled");
-			bNeedReplayOnNewSurface = true;
-		}
-		else if (SurfaceChangeResult == IElectraDecoderResourceDelegateAndroid::IDecoderPlatformResourceAndroid::ESurfaceChangeResult::Error)
-		{
-			PostError(0, TEXT("Failed to get the new output surface"), ERRCODE_INTERNAL_INVALID_OUTPUT_SURFACE);
-			return IElectraDecoder::EDecoderError::Error;
-		}
-	}
-
 	// Resuming after suspending will re-create a decoder by replaying previous data.
 	// This may not be necessary on all devices, but is a safe catch-all.
-	if (DecoderCreatedAtResumeCount != CurrentResumeCount || bNeedReplayOnNewSurface)
+	if (DecoderCreatedAtResumeCount != CurrentResumeCount)
 	{
 		bTriggerReplay = true;
 		CurrentOutput.Reset();
 		InDecoderInput.Empty();
-		PendingDecoderOutputBuffers.Empty();
 		LastPushedPresentationTime = -1;
 		bNewDecoderRequired = true;
 	}
@@ -670,7 +599,6 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH265_Android::Flush()
 	}
 	CurrentOutput.Reset();
 	InDecoderInput.Empty();
-	PendingDecoderOutputBuffers.Empty();
 	LastPushedPresentationTime = -1;
 	bDidSendEOS = false;
 	DecodeState = EDecodeState::Decoding;
@@ -864,7 +792,6 @@ bool FElectraVideoDecoderH265_Android::InternalDecoderCreate()
 	bNewDecoderRequired = false;
 
 	CurrentSurfaceRequest.Reset();
-	CurrentBufferReleaseCallback.Reset();
 
 	DecodeState = EDecodeState::CreatingDecoder;
 	return true;
@@ -896,25 +823,13 @@ bool FElectraVideoDecoderH265_Android::InternalHandleDecoderCreate()
 			{
 				return InternalFinishDecoderCreate();
 			}
-			case FSurfaceRequestCallback::ESurfaceType::SurfaceView:
-			{
-			// TODO: When we are to use an externally provided surface we need to check with every decode call if it has changed.
-			//       If so we need to update the decoder, or if this fails re-create and replay it.
-				check(!"implement this!");
-				return PostError(0, TEXT("Failed to create decoder. Surface view is not currently supported."), ERRCODE_INTERNAL_COULD_NOT_CREATE_DECODER);
-			}
 		}
 	}
 	else
 	{
-		// We need a surface, for which we need to have a platform resource instance to get it.
-		if (!PlatformResource)
-		{
-			return PostError(0, TEXT("Failed to create decoder. No platform resource handle is set."), ERRCODE_INTERNAL_COULD_NOT_CREATE_DECODER);
-		}
 		// Create a request to get a surface and request one.
 		CurrentSurfaceRequest = MakeShared<FSurfaceRequestCallback, ESPMode::ThreadSafe>();
-		PlatformResource->RequestSurface(CurrentSurfaceRequest);
+		ResourceInstance->RequestSurface(CurrentSurfaceRequest);
 		return true;
 	}
 	return true;
@@ -984,12 +899,6 @@ bool FElectraVideoDecoderH265_Android::InternalFinishDecoderCreate()
 		}
 		DecodeState = EDecodeState::Decoding;
 
-		// Create a new buffer release interface.
-		if (PlatformResource)
-		{
-			CurrentBufferReleaseCallback = MakeShared<FBufferReleaseCallback, ESPMode::ThreadSafe>(StaticCastWeakPtr<FElectraVideoDecoderH265_Android>(AsWeak()));
-			PlatformResource->SetBufferReleaseCallback(CurrentBufferReleaseCallback);
-		}
 		return true;
 	}
 	else
@@ -1010,7 +919,6 @@ void FElectraVideoDecoderH265_Android::InternalDecoderDestroy()
 	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::InternalDecoderDestroy()"));
 	if (DecoderInstance.IsValid())
 	{
-		CurrentBufferReleaseCallback.Reset();
 		CurrentSurfaceRequest.Reset();
 		DecoderInstance->Flush();
 		DecoderInstance->Stop();
@@ -1018,36 +926,6 @@ void FElectraVideoDecoderH265_Android::InternalDecoderDestroy()
 		DecoderInstance.Reset();
 	}
 }
-
-
-void FElectraVideoDecoderH265_Android::ReleaseOutputBuffer(const IElectraH265VideoDecoderAndroidJava::FOutputBufferInfo* InBufferInfo, bool bInRender, int64 InReleaseAt)
-{
-	if (InBufferInfo && DecoderInstance.IsValid() && HavePendingOutputIndex(InBufferInfo->BufferIndex, true))
-	{
-		int32 Result = DecoderInstance->ReleaseOutputBuffer(InBufferInfo->BufferIndex, InBufferInfo->ValidCount, bInRender, InReleaseAt);
-		if (Result)
-		{
-			PostError(Result, TEXT("Failed to release decoder output buffer"), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
-		}
-	}
-}
-
-bool FElectraVideoDecoderH265_Android::HavePendingOutputIndex(int32 InIndex, bool bRemoveIfExists)
-{
-	for(int32 i=0; i<PendingDecoderOutputBuffers.Num(); ++i)
-	{
-		if (PendingDecoderOutputBuffers[i].BufferIndex == InIndex)
-		{
-			if (bRemoveIfExists)
-			{
-				PendingDecoderOutputBuffers.RemoveAtSwap(i);
-			}
-			return true;
-		}
-	}
-	return false;
-}
-
 
 
 FElectraVideoDecoderH265_Android::EConvertResult FElectraVideoDecoderH265_Android::ConvertDecoderOutput(const IElectraH265VideoDecoderAndroidJava::FOutputBufferInfo& InInfo)
@@ -1117,48 +995,20 @@ FElectraVideoDecoderH265_Android::EConvertResult FElectraVideoDecoderH265_Androi
 		NewOutput->FrameRateD = fr.Denom;
 	}
 
-	NewOutput->OwningDecoder = StaticCastWeakPtr<FElectraVideoDecoderH265_Android>(AsWeak());
-	NewOutput->OwningDecoderBufferInfo = InInfo;
-
 	NewOutput->ExtraValues.Emplace(TEXT("platform"), FVariant(TEXT("android")));
 	NewOutput->ExtraValues.Emplace(TEXT("codec"), FVariant(TEXT("hevc")));
 
-	PendingDecoderOutputBuffers.Emplace(InInfo);
 	CurrentOutput = MoveTemp(NewOutput);
+
+	if (DecoderInstance.IsValid())
+	{
+		int32 Result = DecoderInstance->ReleaseOutputBuffer(InInfo.BufferIndex, InInfo.ValidCount, true, -1);
+		if (Result)
+		{
+			PostError(Result, TEXT("Failed to release decoder output buffer"), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
+			return EConvertResult::Failure;
+		}
+	}
+
 	return EConvertResult::Success;
-}
-
-
-void FElectraVideoDecoderOutputH265_Android::ReleaseOutputBuffer()
-{
-	if (OwningDecoderBufferInfo.BufferIndex >= 0)
-	{
-		TSharedPtr<FElectraVideoDecoderH265_Android, ESPMode::ThreadSafe> Decoder = OwningDecoder.Pin();
-		if (Decoder.IsValid())
-		{
-			Decoder->ReleaseOutputBuffer(&OwningDecoderBufferInfo, bBufferGotReferenced, -1);
-		}
-		OwningDecoderBufferInfo.BufferIndex = -1;
-	}
-}
-
-IElectraDecoderVideoOutput::EImageCopyResult FElectraVideoDecoderOutputH265_Android::CopyPlatformImage(IElectraDecoderVideoOutputCopyResources* InCopyResources) const
-{
-	TSharedPtr<FElectraVideoDecoderH265_Android, ESPMode::ThreadSafe> Decoder = OwningDecoder.Pin();
-	if (Decoder.IsValid())
-	{
-		bBufferGotReferenced = true;
-
-		InCopyResources->SetBufferIndex(OwningDecoderBufferInfo.BufferIndex);
-		InCopyResources->SetValidCount(OwningDecoderBufferInfo.ValidCount);
-
-		if (InCopyResources->ShouldReleaseBufferImmediately())
-		{
-			Decoder->ReleaseOutputBuffer(&OwningDecoderBufferInfo, bBufferGotReferenced, -1);
-			OwningDecoderBufferInfo.BufferIndex = -1;
-		}
-
-		return IElectraDecoderVideoOutput::EImageCopyResult::Succeeded;
-	}
-	return IElectraDecoderVideoOutput::EImageCopyResult::Failed;
 }

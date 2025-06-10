@@ -12,7 +12,6 @@
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputVideo.h"
 
-#include "IElectraDecoderResourceDelegate.h"
 #include "ElectraDecodersModule.h"
 
 #include "Apple/AppleElectraDecoderPlatformOutputFormatTypes.h"
@@ -22,14 +21,6 @@
 /*********************************************************************************************************************/
 
 class FElectraVideoDecoderH264_Apple;
-
-
-class FElectraDecoderDefaultVideoOutputFormatH264_Apple : public IElectraDecoderDefaultVideoOutputFormat
-{
-public:
-	virtual ~FElectraDecoderDefaultVideoOutputFormatH264_Apple()
-	{ }
-};
 
 
 class FElectraVideoDecoderOutputH264_Apple : public IElectraDecoderVideoOutput, public IElectraDecoderVideoOutputImageBuffers
@@ -77,8 +68,6 @@ public:
 		}
 		return nullptr;
 	}
-	IElectraDecoderVideoOutputTransferHandle* GetTransferHandle() const override
-	{ return nullptr; }
 	IElectraDecoderVideoOutput::EImageCopyResult CopyPlatformImage(IElectraDecoderVideoOutputCopyResources* InCopyResources) const override
 	{ return IElectraDecoderVideoOutput::EImageCopyResult::NotSupported; }
 
@@ -154,7 +143,7 @@ class FElectraVideoDecoderH264_Apple : public IElectraVideoDecoderH264_Apple
 	static constexpr int32 kNumReorderFrames = 5;
 
 public:
-	FElectraVideoDecoderH264_Apple(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate);
+	FElectraVideoDecoderH264_Apple(const TMap<FString, FVariant>& InOptions);
 
 	virtual ~FElectraVideoDecoderH264_Apple();
 
@@ -168,8 +157,6 @@ public:
 	void Close() override;
 	IElectraDecoder::ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 	bool ResetToCleanStart() override;
-
-	TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 
 	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) override;
 	EDecoderError SendEndOfData() override;
@@ -335,7 +322,6 @@ private:
 	EConvertResult ConvertDecoderOutput();
 
 	TMap<FString, FVariant> InitialCreationOptions;
-	TWeakPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ResourceDelegate;
 
 	IElectraDecoder::FError LastError;
 
@@ -396,20 +382,15 @@ void IElectraVideoDecoderH264_Apple::GetConfigurationOptions(TMap<FString, FVari
 	OutOptions.Emplace(IElectraDecoderFeature::SupportsDroppingOutput, FVariant(true));
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH264_Apple::Create(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH264_Apple::Create(const TMap<FString, FVariant>& InOptions)
 {
-	if (InResourceDelegate.IsValid())
-	{
-		TSharedPtr<FElectraVideoDecoderH264_Apple, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH264_Apple>(InOptions, InResourceDelegate);
-		return New;
-	}
-	return nullptr;
+	TSharedPtr<FElectraVideoDecoderH264_Apple, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH264_Apple>(InOptions);
+	return New;
 }
 
-FElectraVideoDecoderH264_Apple::FElectraVideoDecoderH264_Apple(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+FElectraVideoDecoderH264_Apple::FElectraVideoDecoderH264_Apple(const TMap<FString, FVariant>& InOptions)
 {
 	InitialCreationOptions = InOptions;
-	ResourceDelegate = InResourceDelegate;
 }
 
 FElectraVideoDecoderH264_Apple::~FElectraVideoDecoderH264_Apple()
@@ -521,11 +502,6 @@ void FElectraVideoDecoderH264_Apple::InternalFlushAllInputAndOutput()
 	CurrentOutput.Reset();
 }
 
-
-TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> FElectraVideoDecoderH264_Apple::GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
-{
-	return nullptr;
-}
 
 IElectraDecoder::ECSDCompatibility FElectraVideoDecoderH264_Apple::IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
 {

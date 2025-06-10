@@ -83,9 +83,9 @@ public:
 		IElectraVideoDecoderH265_Apple::GetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
 	{
-		return IElectraVideoDecoderH265_Apple::Create(InOptions, InResourceDelegate);
+		return IElectraVideoDecoderH265_Apple::Create(InOptions);
 	}
 
 };

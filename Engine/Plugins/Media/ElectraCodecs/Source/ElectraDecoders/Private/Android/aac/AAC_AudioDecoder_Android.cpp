@@ -64,9 +64,9 @@ public:
 		IElectraAudioDecoderAAC_Android::GetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
 	{
-		return IElectraAudioDecoderAAC_Android::Create(InOptions, InResourceDelegate);
+		return IElectraAudioDecoderAAC_Android::Create(InOptions);
 	}
 
 };

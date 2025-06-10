@@ -13,6 +13,7 @@
 #include "IElectraCodecFactoryModule.h"
 #include "IElectraCodecRegistry.h"
 
+#include "ElectraDecodersPlatformResources.h"
 #include "D3D12VideoDecodersElectraModule.h"
 
 // Codec specific implementations
@@ -476,7 +477,7 @@ public:
 		GetPlatformConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
 	{
 		if (bDoNotUseThisDecoder)
 		{
@@ -488,17 +489,10 @@ public:
 		// Do this under lock as it may be possible that the D3D device changed and we have to rebuild the codec list.
 		FScopeLock lock(&AccessLock);
 
-		// We need a resource delegate to proceed.
-		if (!InResourceDelegate.IsValid())
-		{
-			UE_LOG(LogD3D12VideoDecodersElectra, Error, TEXT("Resource delegate has not been provided."));
-			return nullptr;
-		}
-
 		// Verify that we are using the same D3D device that was used in the initial format determination.
 		TRefCountPtr<ID3D12Device> D3DDevice;
 		int32 D3DDeviceVersion = 0;
-		if (!InResourceDelegate->GetD3DDevice((void**)D3DDevice.GetInitReference(), &D3DDeviceVersion))
+		if (!FElectraDecodersPlatformResources::GetD3DDeviceAndVersion((void**)D3DDevice.GetInitReference(), &D3DDeviceVersion))
 		{
 			UE_LOG(LogD3D12VideoDecodersElectra, Error, TEXT("Could not obtain the current RHI D3D device."));
 			return nullptr;
@@ -552,12 +546,12 @@ public:
 		{
 			case FCodecFormatHelper::ECodecType::H264:
 			{
-				New = MakeShared<FD3D12VideoDecoder_H264>(*Codec, DecodeSupport, InOptions, InResourceDelegate, D3DDevice, CurrentFormats->GetVideoDevice(), CurrentFormats->GetVideoDeviceNodeIndex());
+				New = MakeShared<FD3D12VideoDecoder_H264>(*Codec, DecodeSupport, InOptions, D3DDevice, CurrentFormats->GetVideoDevice(), CurrentFormats->GetVideoDeviceNodeIndex());
 				break;
 			}
 			case FCodecFormatHelper::ECodecType::H265:
 			{
-				New = MakeShared<FD3D12VideoDecoder_H265>(*Codec, DecodeSupport, InOptions, InResourceDelegate, D3DDevice, CurrentFormats->GetVideoDevice(), CurrentFormats->GetVideoDeviceNodeIndex());
+				New = MakeShared<FD3D12VideoDecoder_H265>(*Codec, DecodeSupport, InOptions, D3DDevice, CurrentFormats->GetVideoDevice(), CurrentFormats->GetVideoDeviceNodeIndex());
 				break;
 			}
 		}
@@ -576,11 +570,10 @@ public:
 
 
 
-FD3D12VideoDecoder::FD3D12VideoDecoder(const FCodecFormatHelper::FCodecInfo& InCodecInfo, const D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT& InDecodeSupport, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate, const TRefCountPtr<ID3D12Device>& InD3D12Device, const TRefCountPtr<ID3D12VideoDevice>& InVideoDevice, uint32 InVideoDeviceNodeIndex)
+FD3D12VideoDecoder::FD3D12VideoDecoder(const FCodecFormatHelper::FCodecInfo& InCodecInfo, const D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT& InDecodeSupport, const TMap<FString, FVariant>& InOptions, const TRefCountPtr<ID3D12Device>& InD3D12Device, const TRefCountPtr<ID3D12VideoDevice>& InVideoDevice, uint32 InVideoDeviceNodeIndex)
 	: CodecInfo(InCodecInfo)
 	, DecodeSupport(InDecodeSupport)
 	, InitialCreationOptions(InOptions)
-	, ResourceDelegate(InResourceDelegate)
 	, D3D12Device(InD3D12Device)
 	, VideoDevice(InVideoDevice)
 	, VideoDeviceNodeIndex(InVideoDeviceNodeIndex)

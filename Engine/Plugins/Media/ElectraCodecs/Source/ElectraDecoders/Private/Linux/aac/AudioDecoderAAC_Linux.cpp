@@ -12,33 +12,12 @@
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputAudio.h"
 
-#include "IElectraDecoderResourceDelegate.h"
-
 /*********************************************************************************************************************/
 
 #include "libav_Decoder_Common.h"
 #include "libav_Decoder_AAC.h"
 
 /*********************************************************************************************************************/
-
-class FElectraDecoderDefaultAudioOutputFormatAAC_Linux : public IElectraDecoderDefaultAudioOutputFormat
-{
-public:
-	virtual ~FElectraDecoderDefaultAudioOutputFormatAAC_Linux()
-	{ }
-
-	int32 GetNumChannels() const override
-	{ return NumChannels; }
-	int32 GetSampleRate() const override
-	{ return SampleRate; }
-	int32 GetNumFrames() const override
-	{ return NumFrames; }
-
-	int32 NumChannels = 0;
-	int32 SampleRate = 0;
-	int32 NumFrames = 0;
-};
-
 
 class FElectraAudioDecoderOutputAAC_Linux : public IElectraDecoderAudioOutput
 {
@@ -91,7 +70,7 @@ public:
 class FElectraAudioDecoderAAC_Linux : public IElectraAudioDecoderAAC_Linux
 {
 public:
-	FElectraAudioDecoderAAC_Linux(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate);
+	FElectraAudioDecoderAAC_Linux(const TMap<FString, FVariant>& InOptions);
 
 	virtual ~FElectraAudioDecoderAAC_Linux();
 
@@ -105,8 +84,6 @@ public:
 	void Close() override;
 	IElectraDecoder::ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 	bool ResetToCleanStart() override;
-
-	TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override;
 
 	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) override;
 	EDecoderError SendEndOfData() override;
@@ -141,8 +118,6 @@ private:
 	void InternalDecoderDestroy();
 
 	bool ConvertDecoderOutput(const ILibavDecoderAAC::FOutputInfo& OutInfo);
-
-	TWeakPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ResourceDelegate;
 
 	IElectraDecoder::FError LastError;
 
@@ -180,20 +155,14 @@ void IElectraAudioDecoderAAC_Linux::GetConfigurationOptions(TMap<FString, FVaria
 {
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_Linux::Create(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_Linux::Create(const TMap<FString, FVariant>& InOptions)
 {
-	if (InResourceDelegate)
-	{
-		TSharedPtr<FElectraAudioDecoderAAC_Linux, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_Linux>(InOptions, InResourceDelegate);
-		return New;
-	}
-	return nullptr;
+	TSharedPtr<FElectraAudioDecoderAAC_Linux, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_Linux>(InOptions);
+	return New;
 }
 
-FElectraAudioDecoderAAC_Linux::FElectraAudioDecoderAAC_Linux(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+FElectraAudioDecoderAAC_Linux::FElectraAudioDecoderAAC_Linux(const TMap<FString, FVariant>& InOptions)
 {
-	ResourceDelegate = InResourceDelegate;
-
 	// If there is codec specific data set we create a config record from it now.
 	ConfigRecord = GetCSDFromOptions(InOptions);
 }
@@ -255,20 +224,6 @@ bool FElectraAudioDecoderAAC_Linux::ResetToCleanStart()
 	CurrentOutput.Reset();
 	DecodeState = EDecodeState::Decoding;
 	return !LastError.IsSet();
-}
-
-TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> FElectraAudioDecoderAAC_Linux::GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
-{
-	TSharedPtr<ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord, ESPMode::ThreadSafe> Cfg = GetCSDFromOptions(CSDAndAdditionalOptions);
-	if (Cfg.IsValid())
-	{
-		TSharedPtr<FElectraDecoderDefaultAudioOutputFormatAAC_Linux, ESPMode::ThreadSafe> Info = MakeShared<FElectraDecoderDefaultAudioOutputFormatAAC_Linux, ESPMode::ThreadSafe>();
-		Info->NumChannels = Cfg->PSSignal > 0 ? 2 : NumChannelsForConfig[Cfg->ChannelConfiguration];
-		Info->SampleRate = Cfg->ExtSamplingFrequency ? Cfg->ExtSamplingFrequency : ConfigRecord->SamplingRate;
-		Info->NumFrames = Cfg->SBRSignal > 0 ? 2048 : 1024;
-		return Info;
-	}
-	return nullptr;
 }
 
 IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Linux::DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions)

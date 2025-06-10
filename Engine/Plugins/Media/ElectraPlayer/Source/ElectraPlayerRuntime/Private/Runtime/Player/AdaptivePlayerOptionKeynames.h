@@ -6,6 +6,9 @@
 
 namespace Electra
 {
+	//! (int64) ID of the platform specific output texture pool registered with the decoder platform resources.
+	const FName OptionKeyOutputTexturePoolID(TEXT("output_texturepool_id"));
+
 	//! (FString) Use of worker threads. ("shared", "worker" or "worker_and_events")
 	const FName OptionKeyWorkerThreads(TEXT("worker_threads"));
 
@@ -38,9 +41,6 @@ namespace Electra
 
 	//! (bool) true to not truncate the media segment access units at the end of the presentation. Must only be used without a set playback range end!
 	const FName OptionKeyDoNotTruncateAtPresentationEnd(TEXT("do_not_truncate_at_presentation_end"));
-
-	//! (bool) true to have every request to read data break out to an external data reader.
-	const FName OptionKeyUseExternalDataReader(TEXT("use_external_data_reader"));
 
 	const FName OptionKeyCurrentAvgStartingVideoBitrate(TEXT("current:avg_video_bitrate"));
 

@@ -1341,7 +1341,6 @@ FStreamSegmentReaderCommon::FStreamHandler::EMediaSegmentTriggerResult FStreamSe
 	HTTPRequest->ReceiveBuffer = ReadBuffer.ReceiveBuffer;
 	HTTPRequest->ProgressListener = ProgressListener;
 	HTTPRequest->ResponseCache = PlayerSessionService->GetHTTPResponseCache();
-	HTTPRequest->ExternalDataReader = PlayerSessionService->GetExternalDataReader();
 	HTTPRequest->Parameters.URL = InRequest->Segment.MediaURL.Url.URL;
 	HTTPRequest->Parameters.Range.Set(InRequest->Segment.MediaURL.Range);
 	HTTPRequest->Parameters.StreamType = InRequest->StreamType;

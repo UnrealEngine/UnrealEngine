@@ -6,7 +6,6 @@
 
 #include "StreamAccessUnitBuffer.h"
 #include "Decoder/DecoderBase.h"
-#include "VideoDecoderResourceDelegate.h"
 
 
 
@@ -30,9 +29,6 @@ namespace Electra
 		virtual bool Reopen(TSharedPtrTS<FAccessUnit::CodecData> InCodecData, const FParamDict& InAdditionalOptions, const FStreamCodecInformation* InMaxStreamConfiguration) = 0;
 		virtual void Close() = 0;
 		virtual void DrainForCodecChange() = 0;
-
-		//! Sets a platform specific video resource delegate needed to handle decoder output.
-		virtual void SetVideoResourceDelegate(TWeakPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> InVideoResourceDelegate) = 0;
 
 		//-------------------------------------------------------------------------
 		// Methods from IDecoderBase

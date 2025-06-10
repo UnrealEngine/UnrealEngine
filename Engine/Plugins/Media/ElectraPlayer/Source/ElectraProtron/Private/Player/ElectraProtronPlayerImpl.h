@@ -16,7 +16,6 @@
 #include "Utilities/MP4Boxes/MP4Track.h"
 #include "TrackFormatInfo.h"
 #include "IElectraDecoder.h"
-#include "IElectraDecoderResourceDelegateBase.h"
 #include "IElectraPlayerDecoderResourceManager.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utils/AudioChannelMapper.h"
@@ -689,7 +688,6 @@ private:
 		TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> DecoderBitstreamProcessor;
 
 		TMap<FString, FVariant> CurrentCodecSpecificData;
-		TSharedPtr<Electra::IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> VideoResourceDelegate;
 		IElectraDecoderResourceDelegateBase::IDecoderPlatformResource* PlatformResource = nullptr;
 		TUniquePtr<FInDecoder> CurrentInputSample;
 		TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> CurrentDecoderOutput;

@@ -12,9 +12,6 @@ class IElectraDecoderResourceDelegateApple : public IElectraDecoderResourceDeleg
 {
 public:
 	virtual ~IElectraDecoderResourceDelegateApple() = default;
-
-	// Hardware decoders might need to know the current Metal device.
-	virtual bool GetMetalDevice(void **OutMetalDevice) = 0;
 };
 
 

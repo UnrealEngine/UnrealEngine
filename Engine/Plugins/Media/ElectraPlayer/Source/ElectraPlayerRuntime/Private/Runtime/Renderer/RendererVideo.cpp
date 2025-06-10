@@ -12,8 +12,6 @@
 #include "ElectraPlayer.h"
 #include "ElectraPlayerPrivate.h"
 
-DECLARE_DWORD_COUNTER_STAT(TEXT("Electra::MEDIArendererVideoUE_NumUsedOutputVideoSamples"), STAT_ElectraPlayer_MEDIArendererVideoUE_NumUsedOutputVideoSamples, STATGROUP_ElectraPlayer);
-
 // -----------------------------------------------------------------------------------------------------------------------
 
 void FElectraRendererVideo::SampleReleasedToPool(IDecoderOutput* InDecoderOutput)
@@ -26,22 +24,6 @@ void FElectraRendererVideo::SampleReleasedToPool(IDecoderOutput* InDecoderOutput
 		Parent->SampleReleasedToPool(InDecoderOutput);
 	}
 }
-
-
-FElectraRendererVideo::SystemConfiguration::SystemConfiguration()
-{
-}
-
-
-bool FElectraRendererVideo::Startup(const FElectraRendererVideo::SystemConfiguration& Configuration)
-{
-	return true;
-}
-
-void FElectraRendererVideo::Shutdown(void)
-{
-}
-
 
 
 FElectraRendererVideo::FElectraRendererVideo(TSharedPtr<FElectraPlayer, ESPMode::ThreadSafe> InPlayer)
@@ -132,13 +114,6 @@ UEMediaError FElectraRendererVideo::AcquireBuffer(IBuffer*& OutBuffer, int32 Tim
 	if (TimeoutInMicroseconds != 0)
 	{
 		return UEMEDIA_ERROR_BAD_ARGUMENTS;
-	}
-
-	// Trigger removal of any old frames in the presentation queue of the player so we have all buffers we can have available
-	TSharedPtr<FElectraPlayer, ESPMode::ThreadSafe> PinnedPlayer = Player.Pin();
-	if (PinnedPlayer.IsValid())
-	{
-		PinnedPlayer->DropOldFramesFromPresentationQueue();
 	}
 
 	FVideoDecoderOutputPtr DelayedImage;
@@ -271,16 +246,3 @@ void FElectraRendererVideo::StartRendering(const Electra::FParamDict& InOptions)
 void FElectraRendererVideo::StopRendering(const Electra::FParamDict& InOptions)
 {
 }
-
-/**
- * Called from game thread to update buffer management
- */
-void FElectraRendererVideo::TickInput(FTimespan DeltaTime, FTimespan Timecode)
-{
-	LLM_SCOPE(ELLMTag::ElectraPlayer);
-	CSV_SCOPED_TIMING_STAT(ElectraPlayer, MEDIArendererVideoUE_Tick);
-
-	// Keep stats up to date
-	SET_DWORD_STAT(STAT_ElectraPlayer_MEDIArendererVideoUE_NumUsedOutputVideoSamples, NumOutputTexturesInUse);
-}
-

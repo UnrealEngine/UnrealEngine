@@ -20,14 +20,7 @@ public:
 	{
 		Empty,
 		Playlist,
-		LicenseKey,
-		BinaryData
-	};
-
-	struct FBinaryDataParams
-	{
-		int64 AbsoluteFileOffset = 0;
-		int64 NumBytesToRead = 0;
+		LicenseKey
 	};
 
 	virtual ~IAdaptiveStreamingPlayerResourceRequest() = default;
@@ -36,8 +29,6 @@ public:
 	virtual EPlaybackResourceType GetResourceType() const = 0;
 	//! Returns the URL of the requested resource.
 	virtual FString GetResourceURL() const = 0;
-	//! Returns the read parameters for a binary data request.
-	virtual FBinaryDataParams GetBinaryDataParams() const = 0;
 
 	//! Sets the binary resource data. If data can not be provided do not set anything (or a nullptr)
 	//! For a request of `BinaryData` you need to set `TotalResourceSize` to the total size of the file so the reader
@@ -221,12 +212,6 @@ private:
 		{
 			TSharedPtrTS<FHTTPResourceRequest> p(Owner.Pin());
 			return p.IsValid() ? p->GetURL() : FString();
-		}
-
-		FBinaryDataParams GetBinaryDataParams() const override
-		{
-			FBinaryDataParams None;
-			return None;
 		}
 
 		void SetPlaybackData(TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe>	PlaybackData, int64 TotalResourceSize) override

@@ -276,17 +276,6 @@ void FAdaptiveStreamingPlayer::SetStaticResourceProviderCallback(const TSharedPt
 	StaticResourceProvider = InStaticResourceProvider;
 }
 
-void FAdaptiveStreamingPlayer::SetVideoDecoderResourceDelegate(const TSharedPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe>& InResourceDelegate)
-{
-	VideoDecoderResourceDelegate = InResourceDelegate;
-}
-
-void FAdaptiveStreamingPlayer::SetPlayerDataCache(const TSharedPtr<IElectraPlayerDataCache, ESPMode::ThreadSafe>& InPlayerDataCache)
-{
-	ExternalCache = InPlayerDataCache;
-}
-
-
 void FAdaptiveStreamingPlayer::AddMetricsReceiver(IAdaptiveStreamingPlayerMetrics* InMetricsReceiver)
 {
 	if (InMetricsReceiver)
@@ -643,7 +632,7 @@ void FAdaptiveStreamingPlayer::Stop()
  */
 void FAdaptiveStreamingPlayer::SetLooping(const FLoopParam& InLoopParams)
 {
-	WorkerThread.SendLoopMessage(InLoopParams);
+	PlaybackState.RequestLooping(InLoopParams);
 }
 
 
@@ -1215,11 +1204,6 @@ TSharedPtrTS<IElectraHttpManager> FAdaptiveStreamingPlayer::GetHTTPManager()
 	return HttpManager;
 }
 
-TSharedPtrTS<IExternalDataReader> FAdaptiveStreamingPlayer::GetExternalDataReader()
-{
-	return GetStaticResourceProvider().IsValid() ? ExternalDataReader : nullptr;
-}
-
 TSharedPtrTS<IAdaptiveStreamSelector> FAdaptiveStreamingPlayer::GetStreamSelector()
 {
 	return StreamSelector;
@@ -1507,13 +1491,6 @@ bool FAdaptiveStreamingPlayer::InternalHandleThreadMessages()
 			}
 			case FWorkerThreadMessages::FMessage::EType::LoadManifest:
 			{
-				// Check if a new or different cache has been set prior to loading the manifest.
-				if (ExternalCache.IsValid())
-				{
-					HttpResponseCache.Reset();
-					HttpResponseCache = IHTTPResponseCache::Create(GetOptionValue(OptionKeyResponseCacheMaxByteSize).SafeGetInt64(0), (int32)GetOptionValue(OptionKeyResponseCacheMaxEntries).SafeGetInt64(8192), MoveTemp(ExternalCache));
-				}
-
 				FWorkerThreadMessages::FMessage::FLoadManifest& ev = msg.Data.Get<FWorkerThreadMessages::FMessage::FLoadManifest>();
 				InternalLoadManifest(ev.URL, ev.MimeType);
 				break;
@@ -1537,17 +1514,6 @@ bool FAdaptiveStreamingPlayer::InternalHandleThreadMessages()
 			{
 				bShouldBePaused = false;
 				bShouldBePlaying = true;
-				break;
-			}
-			case FWorkerThreadMessages::FMessage::EType::Loop:
-			{
-				FWorkerThreadMessages::FMessage::FLoop& ev = msg.Data.Get<FWorkerThreadMessages::FMessage::FLoop>();
-				InternalSetLoop(ev.Loop);
-				/*
-				if (ev.Signal)
-				{
-					ev.Signal->Signal();
-				*/
 				break;
 			}
 			case FWorkerThreadMessages::FMessage::EType::Close:
@@ -1796,6 +1762,9 @@ void FAdaptiveStreamingPlayer::HandlePlayStateChanges()
 			InternalResume();
 		}
 	}
+
+	// Handle pending loop type changes.
+	InternalHandlePendingLoopRequest();
 
 	// Did the play range or loop state change such that we need to start over?
 	if (PlaybackState.GetPlayRangeHasChanged() || PlaybackState.GetLoopStateHasChanged())
@@ -4552,14 +4521,8 @@ void FAdaptiveStreamingPlayer::InternalInitialize()
 	// Create an entity cache.
 	EntityCache = IPlayerEntityCache::Create(this);
 
-	// Create an HTTP response cache. Hand over any externally set cache. We do not need it in here any further.
-	HttpResponseCache = IHTTPResponseCache::Create(GetOptionValue(OptionKeyResponseCacheMaxByteSize).SafeGetInt64(0), (int32)GetOptionValue(OptionKeyResponseCacheMaxEntries).SafeGetInt64(8192), MoveTemp(ExternalCache));
-
-	// If all read requests for this player are to be routed to an external reader we need to create a wrapper for it.
-	if (PlayerOptions.GetValue(OptionKeyUseExternalDataReader).SafeGetBool(false))
-	{
-		ExternalDataReader = MakeSharedTS<FExternalDataReader>(this);
-	}
+	// Create an HTTP response cache.
+	HttpResponseCache = IHTTPResponseCache::Create(GetOptionValue(OptionKeyResponseCacheMaxByteSize).SafeGetInt64(0), (int32)GetOptionValue(OptionKeyResponseCacheMaxEntries).SafeGetInt64(8192), nullptr);
 
 	// Create the content steering handler.
 	ContentSteeringHandler = MakeSharedTS<FContentSteeringHandler>(this);
@@ -4655,7 +4618,6 @@ void FAdaptiveStreamingPlayer::InternalClose()
 	HttpManager.Reset();
 	EntityCache.Reset();
 	HttpResponseCache.Reset();
-	ExternalDataReader.Reset();
 
 	// Reset remaining internal state
 	CurrentState   	= EPlayerState::eState_Idle;
@@ -4693,42 +4655,46 @@ void FAdaptiveStreamingPlayer::InternalClose()
 }
 
 
-void FAdaptiveStreamingPlayer::InternalSetLoop(const FLoopParam& LoopParam)
+void FAdaptiveStreamingPlayer::InternalHandlePendingLoopRequest()
 {
-	// Looping only makes sense for on demand presentations since Live does not have an end to loop at.
-	// In case this is called that early on that we can't determine the presentation type yet we allow
-	// looping to be set. It won't get evaluated anyway since the Live presentation doesn't end.
-	// The only issue with this is that until a manifest is loaded querying loop enable will return true.
-	if (!Manifest || Manifest->GetPresentationType() == IManifest::EType::OnDemand)
+	TUniquePtr<FLoopParam> NewLoopParam(PlaybackState.GetPendingLoopRequest());
+	if (NewLoopParam.IsValid())
 	{
-		bool bStartOver = false;
-		// When looping is to be enabled we need to check if we can do this without having to start over.
-		if (!CurrentLoopParam.bEnableLooping && LoopParam.bEnableLooping)
+		// Looping only makes sense for on demand presentations since Live does not have an end to loop at.
+		// In case this is called that early on that we can't determine the presentation type yet we allow
+		// looping to be set. It won't get evaluated anyway since the Live presentation doesn't end.
+		// The only issue with this is that until a manifest is loaded querying loop enable will return true.
+		if (!Manifest || Manifest->GetPresentationType() == IManifest::EType::OnDemand)
 		{
-			// If there are any completed segment requests the loop state will be checked when all reach
-			// the end. Otherwise, if any of the receive buffers has the end-of-data flag set that
-			// that streams reached the end and will not loop, so we need to start over.
-			if (CompletedSegmentRequests.Num() == 0)
+			bool bStartOver = false;
+			// When looping is to be enabled we need to check if we can do this without having to start over.
+			if (!CurrentLoopParam.bEnableLooping && NewLoopParam->bEnableLooping)
 			{
-				TSharedPtrTS<FMultiTrackAccessUnitBuffer> RcvBuffer;
-				bool bAnyReceiveBufferAtEOD = false;
-				RcvBuffer = GetCurrentReceiveStreamBuffer(EStreamType::Video);
-				bAnyReceiveBufferAtEOD |= RcvBuffer.IsValid() ? RcvBuffer->IsEODFlagSet() || RcvBuffer->IsEndOfTrack() : false;
-				RcvBuffer = GetCurrentReceiveStreamBuffer(EStreamType::Audio);
-				bAnyReceiveBufferAtEOD |= RcvBuffer.IsValid() ? RcvBuffer->IsEODFlagSet() || RcvBuffer->IsEndOfTrack() : false;
-				RcvBuffer = GetCurrentReceiveStreamBuffer(EStreamType::Subtitle);
-				bAnyReceiveBufferAtEOD |= RcvBuffer.IsValid() ? RcvBuffer->IsEODFlagSet() || RcvBuffer->IsEndOfTrack() : false;
+				// If there are any completed segment requests the loop state will be checked when all reach
+				// the end. Otherwise, if any of the receive buffers has the end-of-data flag set that
+				// that streams reached the end and will not loop, so we need to start over.
+				if (CompletedSegmentRequests.Num() == 0)
+				{
+					TSharedPtrTS<FMultiTrackAccessUnitBuffer> RcvBuffer;
+					bool bAnyReceiveBufferAtEOD = false;
+					RcvBuffer = GetCurrentReceiveStreamBuffer(EStreamType::Video);
+					bAnyReceiveBufferAtEOD |= RcvBuffer.IsValid() ? RcvBuffer->IsEODFlagSet() || RcvBuffer->IsEndOfTrack() : false;
+					RcvBuffer = GetCurrentReceiveStreamBuffer(EStreamType::Audio);
+					bAnyReceiveBufferAtEOD |= RcvBuffer.IsValid() ? RcvBuffer->IsEODFlagSet() || RcvBuffer->IsEndOfTrack() : false;
+					RcvBuffer = GetCurrentReceiveStreamBuffer(EStreamType::Subtitle);
+					bAnyReceiveBufferAtEOD |= RcvBuffer.IsValid() ? RcvBuffer->IsEODFlagSet() || RcvBuffer->IsEndOfTrack() : false;
 
-				bStartOver = bAnyReceiveBufferAtEOD;
+					bStartOver = bAnyReceiveBufferAtEOD;
+				}
 			}
-		}
-		CurrentLoopParam = LoopParam;
-		// For the lack of better knowledge update the current state immediately.
-		CurrentLoopState.bIsEnabled = LoopParam.bEnableLooping;
-		PlaybackState.SetLoopStateEnable(LoopParam.bEnableLooping);
-		if (bStartOver)
-		{
-			PlaybackState.SetLoopStateHasChanged(true);
+			CurrentLoopParam = *NewLoopParam;
+			// For the lack of better knowledge update the current state immediately.
+			CurrentLoopState.bIsEnabled = NewLoopParam->bEnableLooping;
+			PlaybackState.SetLoopStateEnable(NewLoopParam->bEnableLooping);
+			if (bStartOver)
+			{
+				PlaybackState.SetLoopStateHasChanged(true);
+			}
 		}
 	}
 }

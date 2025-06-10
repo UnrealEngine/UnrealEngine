@@ -6,7 +6,6 @@
 #include "Utilities/URLParser.h"
 #include "PlayerTime.h"
 #include "Player/PlayerSessionServices.h"
-#include "Player/IExternalDataReader.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformMisc.h"
 
@@ -87,27 +86,6 @@ namespace Electra
 			int32 Read(TSharedPtrTS<FWaitableBuffer> RcvBuffer, TSharedPtrTS<FRequest> Request) override;
 			TArray<uint8>								Data;
 			FString										MimeType;
-		};
-
-		struct FExternalReader : public FLocalByteStream, public TSharedFromThis<FExternalReader, ESPMode::ThreadSafe>
-		{
-			virtual ~FExternalReader() = default;
-			void SetConnected(TSharedPtrTS<FRequest> Request) override;
-			int32 Read(TSharedPtrTS<FWaitableBuffer> RcvBuffer, TSharedPtrTS<FRequest> Request) override;
-			void OnReadComplete(IExternalDataReader::FResponseDataPtr InResponseData, int64 InTotalFileSize, const IExternalDataReader::FReadParams& InFromRequestParams)
-			{
-				ResponseData = MoveTemp(InResponseData);
-				TotalFileSize = InTotalFileSize;
-				FPlatformMisc::MemoryBarrier();
-				bCompleted = true;
-			}
-			TSharedPtrTS<IExternalDataReader> ExternalDataReader;
-			IExternalDataReader::FReadParams ReadParams;
-			IExternalDataReader::FElectraExternalDataReadCompleted CompletionDelegate;
-			IExternalDataReader::FResponseDataPtr ResponseData;
-			int64 TotalFileSize = -1;
-			volatile bool bCompleted = false;
-			bool bRangedRequest = false;
 		};
 
 		class FHTTPCallbackWrapper
@@ -358,7 +336,6 @@ namespace Electra
 		};
 
 		FHandle* CreateLocalFileHandle(const FTimeValue& Now, FTransportError& OutError, const TSharedPtrTS<FRequest>& Request);
-		FHandle* CreateExternalHandle(const FTimeValue& Now, FTransportError& OutError, const TSharedPtrTS<FRequest>& Request);
 		FHandle* CreateHTTPHandle(const FTimeValue& Now, FTransportError& OutError, const TSharedPtrTS<FRequest>& Request);
 		bool PrepareHTTPHandle(const FTimeValue& Now, FHandle* InHandle, const TSharedPtrTS<FRequest>& Request, bool bIsFirstSetup);
 		void AddPendingRequests(const FTimeValue& Now);
@@ -576,26 +553,6 @@ namespace Electra
 		return Handle.Release();
 	}
 
-	FElectraHttpManager::FHandle* FElectraHttpManager::CreateExternalHandle(const FTimeValue& Now, FTransportError& OutError, const TSharedPtrTS<IElectraHttpManager::FRequest>& Request)
-	{
-		TSharedPtrTS<IExternalDataReader> ExternalDataReader = Request->ExternalDataReader.Pin();
-		if (ExternalDataReader.IsValid())
-		{
-			TUniquePtr<FHandle> Handle(new FHandle);
-			Handle->Owner = this;
-			Handle->HandleType = FHandle::EHandleType::ExternalHandle;
-			FExternalReader* ExternalStream = new FExternalReader;
-			Handle->LocalByteStream = MakeShareable<FExternalReader>(ExternalStream);
-			ExternalStream->ExternalDataReader = MoveTemp(ExternalDataReader);
-			return Handle.Release();
-		}
-		else
-		{
-			OutError.Set(HTTP::EStatusErrorCode::ERRCODE_HTTP_FILE_COULDNT_READ_FILE, FString::Printf(TEXT("External data reader is not valid to read from \"%s\""), *Request->Parameters.URL));
-			return nullptr;
-		}
-	}
-
 	FElectraHttpManager::FHandle* FElectraHttpManager::CreateHTTPHandle(const FTimeValue& Now, FTransportError& OutError, const TSharedPtrTS<IElectraHttpManager::FRequest>& Request)
 	{
 		TUniquePtr<FHandle> Handle(new FHandle);
@@ -743,28 +700,9 @@ namespace Electra
 			FTransportError HttpError;
 			Request->ConnectionInfo.EffectiveURL = Request->Parameters.URL;
 
-			// If there is an external data reader set and this is _not_ a data url
-			if (Request->ExternalDataReader.IsValid() && !(Request->Parameters.URL.Len() > 5 && Request->Parameters.URL.Left(5) == TEXT("data:")))
-			{
-				FHandle* Handle = CreateExternalHandle(Now, HttpError, Request);
-				if (Handle)
-				{
-					ActiveRequests.Add(Handle, Request);
-
-					Request->ConnectionInfo.RequestStartTime = Now;
-					Handle->RequestStartTime = Now;
-					Handle->TimeAtNextProgressCallback = Now + ProgressInterval;
-					Handle->TimeAtConnectionTimeoutCheck.SetToPositiveInfinity();
-				}
-				else
-				{
-					Request->ConnectionInfo.StatusInfo.ErrorDetail.SetError(UEMEDIA_ERROR_INTERNAL).SetFacility(Facility::EFacility::HTTPReader).SetMessage(HttpError.Message).SetCode((uint16)HttpError.ErrorCode);
-					RequestsCompleted.Enqueue(Request);
-				}
-			}
-			// Otherwise, is this a local file or a data url?
-			else if ((Request->Parameters.URL.Len() > 7 && Request->Parameters.URL.Left(7) == TEXT("file://")) ||
-					 (Request->Parameters.URL.Len() > 5 && Request->Parameters.URL.Left(5) == TEXT("data:")))
+			// Is this a local file or a data url?
+			if ((Request->Parameters.URL.Len() > 7 && Request->Parameters.URL.Left(7) == TEXT("file://")) ||
+				(Request->Parameters.URL.Len() > 5 && Request->Parameters.URL.Left(5) == TEXT("data:")))
 			{
 				FHandle* Handle = CreateLocalFileHandle(Now, HttpError, Request);
 				if (Handle)
@@ -1661,80 +1599,6 @@ namespace Electra
 			}
 		}
 		return NumToRead;
-	}
-
-
-	void FElectraHttpManager::FExternalReader::SetConnected(TSharedPtrTS<FRequest> Request)
-	{
-		if (!bIsConnected)
-		{
-			bIsConnected = true;
-			// Go through the notions of this being a network request.
-			Request->ConnectionInfo.bIsConnected = true;
-			Request->ConnectionInfo.bHaveResponseHeaders = true;
-			Request->ConnectionInfo.ContentType = "application/octet-stream";
-			Request->ConnectionInfo.EffectiveURL = Request->Parameters.URL;
-			Request->ConnectionInfo.HTTPVersionReceived = 11;
-			Request->ConnectionInfo.bIsChunked = false;
-
-			// Trigger the external read request.
-			ReadParams.URI = Request->Parameters.URL;
-			if (!Request->Parameters.Range.IsSet())
-			{
-				ReadParams.AbsoluteFileOffset = 0;
-				ReadParams.NumBytesToRead = TNumericLimits<int64>::Max();
-			}
-			else
-			{
-				int64 end = Request->Parameters.Range.EndIncluding;
-				int64 numBytes = (end >= 0) ? end - Request->Parameters.Range.Start + 1 : TNumericLimits<int64>::Max();
-				ReadParams.AbsoluteFileOffset = Request->Parameters.Range.Start;
-				ReadParams.NumBytesToRead = numBytes;
-				bRangedRequest = true;
-			}
-			FileStartOffset = ReadParams.AbsoluteFileOffset;
-			FileSizeToGo = ReadParams.NumBytesToRead;
-
-			CompletionDelegate.BindThreadSafeSP(AsShared(), &FExternalReader::OnReadComplete);
-			ExternalDataReader->ReadData(ReadParams, CompletionDelegate);
-		}
-	}
-
-	int32 FElectraHttpManager::FExternalReader::Read(TSharedPtrTS<FWaitableBuffer> RcvBuffer, TSharedPtrTS<FRequest> Request)
-	{
-		if (bCompleted)
-		{
-			int64 NumBytesRead = ResponseData.IsValid() ? ResponseData->Num() : 0;
-			FileSize = TotalFileSize;
-			FileSizeToGo = 0;
-			if (FileSize >= 0)
-			{
-				RcvBuffer->SetExternalData(MoveTemp(ResponseData));
-				if (!bRangedRequest)
-				{
-					Request->ConnectionInfo.StatusInfo.HTTPStatus = 200;
-					Request->ConnectionInfo.ContentLength = FileSize;
-					Request->ConnectionInfo.ContentLengthHeader = FString::Printf(TEXT("Content-Length: %lld"), (long long int)FileSize);
-				}
-				else
-				{
-					Request->ConnectionInfo.StatusInfo.HTTPStatus = 206;
-					Request->ConnectionInfo.ContentLength = NumBytesRead;
-					Request->ConnectionInfo.ContentLengthHeader = FString::Printf(TEXT("Content-Length: %lld"), (long long int)NumBytesRead);
-					Request->ConnectionInfo.ContentRangeHeader = FString::Printf(TEXT("Content-Range: bytes %lld-%lld/%lld"), (long long int)FileStartOffset, (long long int)FileStartOffset+NumBytesRead-1, (long long int)TotalFileSize);
-				}
-				return NumBytesRead;
-			}
-			else
-			{
-				HTTP::FConnectionInfo& ci = Request->ConnectionInfo;
-				ci.StatusInfo.HTTPStatus = 404;
-				ci.StatusInfo.ErrorDetail.SetError(UEMEDIA_ERROR_READ_ERROR).SetFacility(Facility::EFacility::HTTPReader).SetCode(HTTP::EStatusErrorCode::ERRCODE_HTTPMODULE_FAILURE);
-				ci.StatusInfo.ErrorDetail.SetMessage(FString::Printf(TEXT("External reader returned -1 for resource size, indicating file not found (HTTP status %d)"), ci.StatusInfo.HTTPStatus));
-				ci.StatusInfo.ErrorCode = HTTP::EStatusErrorCode::ERRCODE_HTTP_RETURNED_ERROR;
-			}
-		}
-		return -1;
 	}
 
 

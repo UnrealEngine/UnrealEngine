@@ -28,14 +28,6 @@ public:
 };
 
 
-class IElectraDecoderDefaultOutputFormat
-{
-public:
-	virtual ~IElectraDecoderDefaultOutputFormat() = default;
-};
-
-
-
 enum class EElectraDecoderFlags : uint32
 {
 	None = 0,
@@ -242,17 +234,6 @@ public:
 	 * If this fails and 'false' is returned the decoder must be destroyed and a new instance created.
 	 */
 	virtual bool ResetToCleanStart() = 0;
-
-	/**
-	 * Asks the decoder to provide information on the output that is expected to be produced
-	 * given the codec specific data as input.
-	 * This may be useful to check ahead of decoding what output format can be expected.
-	 * However, the decoder may still produce different output while performing actual decoding
-	 * if the output format cannot be derived from the CSD alone.
-	 *
-	 * If no output information can be provided a nullptr will be returned.
-	 */
-	virtual TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions) = 0;
 
 	/**
 	 * Decodes one access unit.

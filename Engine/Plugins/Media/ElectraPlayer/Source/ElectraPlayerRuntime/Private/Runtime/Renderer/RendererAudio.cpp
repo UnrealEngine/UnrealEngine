@@ -21,15 +21,6 @@ void FElectraRendererAudio::SampleReleasedToPool(IDecoderOutput* InDecoderOutput
 	}
 }
 
-bool FElectraRendererAudio::Startup(const FElectraRendererAudio::SystemConfiguration& Configuration)
-{
-	return true;
-}
-
-void FElectraRendererAudio::Shutdown(void)
-{
-}
-
 FElectraRendererAudio::FElectraRendererAudio(TSharedPtr<FElectraPlayer, ESPMode::ThreadSafe> InPlayer)
 	: Player(InPlayer)
 	, MaxBufferSize(0)

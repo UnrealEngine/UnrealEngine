@@ -4,36 +4,6 @@
 
 #include "IElectraDecoder.h"
 
-class IElectraDecoderDefaultAudioOutputFormat : public IElectraDecoderDefaultOutputFormat
-{
-public:
-	virtual ~IElectraDecoderDefaultAudioOutputFormat() = default;
-
-	/**
-	 * Returns the number of channels the format will decode into.
-	 * This could be different than what is known by the container format.
-	 * For instance, a mono HE-AACv2 stream may decode into stereo.
-	 */
-	virtual int32 GetNumChannels() const = 0;
-
-	/**
-	 * Returns the sampling rate the format will decode into.
-	 * This could be different than what is known by the container format.
-	 * For instance, a HE-AAC stream may decode into twice the sampling rate
-	 * if the decoder supports it.
-	 */
-	virtual int32 GetSampleRate() const = 0;
-
-	/**
-	 * Returns the number of frames one input access unit will decode into.
-	 * This could be different than what is known by the container format.
-	 * For instance, a HE-AAC stream may decode into twice the sampling rate
-	 * and thus twice the number of decoded frames if the decoder supports it.
-	 */
-	virtual int32 GetNumFrames() const = 0;
-};
-
-
 class IElectraDecoderAudioOutput : public IElectraDecoderOutput
 {
 public:

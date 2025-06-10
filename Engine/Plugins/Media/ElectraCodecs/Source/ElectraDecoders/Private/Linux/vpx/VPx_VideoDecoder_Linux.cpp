@@ -79,9 +79,9 @@ public:
 		IElectraVideoDecoderVPx_Linux::GetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
 	{
-		return IElectraVideoDecoderVPx_Linux::Create(InOptions, InResourceDelegate);
+		return IElectraVideoDecoderVPx_Linux::Create(InOptions);
 	}
 
 };

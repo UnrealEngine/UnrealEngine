@@ -6,7 +6,7 @@
 
 #include "DX/VideoDecoderH265_DX.h"
 #include "DX/DecoderErrors_DX.h"
-
+#include "ElectraDecodersPlatformResources.h"
 #include "ElectraDecodersUtils.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 
@@ -102,9 +102,9 @@ public:
 		IElectraVideoDecoderH265_DX::PlatformGetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
 	{
-		return IElectraVideoDecoderH265_DX::Create(InOptions, InResourceDelegate);
+		return IElectraVideoDecoderH265_DX::Create(InOptions);
 	}
 
 };
@@ -195,15 +195,15 @@ void IElectraVideoDecoderH265_DX::PlatformGetConfigurationOptions(TMap<FString, 
 }
 
 
-IElectraDecoder::FError IElectraVideoDecoderH265_DX::PlatformCreateMFDecoderTransform(IPlatformHandle** OutPlatformHandle, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate, const TMap<FString, FVariant>& InOptions)
+IElectraDecoder::FError IElectraVideoDecoderH265_DX::PlatformCreateMFDecoderTransform(IPlatformHandle** OutPlatformHandle, const TMap<FString, FVariant>& InOptions)
 {
 	IElectraDecoder::FError Error;
-	check(OutPlatformHandle && InResourceDelegate.IsValid());
+	check(OutPlatformHandle);
 	if (OutPlatformHandle)
 	{
 		*OutPlatformHandle = nullptr;
 	}
-	if (OutPlatformHandle && InResourceDelegate.IsValid())
+	if (OutPlatformHandle)
 	{
 		// Must be Windows 8 or better
 		if (FPlatformMisc::VerifyWindowsVersion(6, 2))
@@ -255,7 +255,7 @@ IElectraDecoder::FError IElectraVideoDecoderH265_DX::PlatformCreateMFDecoderTran
 				TRefCountPtr<IDXGIAdapter> DXGIAdapter;
 				void* ApplicationD3DDevice = nullptr;
 				int32 ApplicationD3DDeviceVersion = 0;
-				if (InResourceDelegate->GetD3DDevice(&ApplicationD3DDevice, &ApplicationD3DDeviceVersion))
+				if (FElectraDecodersPlatformResources::GetD3DDeviceAndVersion(&ApplicationD3DDevice, &ApplicationD3DDeviceVersion))
 				{
 					if (ApplicationD3DDeviceVersion >= 12000)
 					{

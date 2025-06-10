@@ -8,6 +8,8 @@
 #include "DX/VideoDecoderH264_DX.h"
 #include "DX/DecoderErrors_DX.h"
 
+#include "ElectraDecodersPlatformResources.h"
+
 #include "ElectraDecodersUtils.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 
@@ -115,9 +117,9 @@ public:
 		IElectraVideoDecoderH264_DX::PlatformGetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
 	{
-		return IElectraVideoDecoderH264_DX::Create(InOptions, InResourceDelegate);
+		return IElectraVideoDecoderH264_DX::Create(InOptions);
 	}
 
 };
@@ -209,15 +211,15 @@ void IElectraVideoDecoderH264_DX::PlatformGetConfigurationOptions(TMap<FString, 
 }
 
 
-IElectraDecoder::FError IElectraVideoDecoderH264_DX::PlatformCreateMFDecoderTransform(IPlatformHandle** OutPlatformHandle, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate, const TMap<FString, FVariant>& InOptions)
+IElectraDecoder::FError IElectraVideoDecoderH264_DX::PlatformCreateMFDecoderTransform(IPlatformHandle** OutPlatformHandle, const TMap<FString, FVariant>& InOptions)
 {
 	IElectraDecoder::FError Error;
-	check(OutPlatformHandle && InResourceDelegate.IsValid());
+	check(OutPlatformHandle);
 	if (OutPlatformHandle)
 	{
 		*OutPlatformHandle = nullptr;
 	}
-	if (OutPlatformHandle && InResourceDelegate.IsValid())
+	if (OutPlatformHandle)
 	{
 		// Must be Windows 8 or better
 		if (FPlatformMisc::VerifyWindowsVersion(6, 2))
@@ -280,7 +282,7 @@ IElectraDecoder::FError IElectraVideoDecoderH264_DX::PlatformCreateMFDecoderTran
 				TRefCountPtr<IDXGIAdapter> DXGIAdapter;
 				void* ApplicationD3DDevice = nullptr;
 				int32 ApplicationD3DDeviceVersion = 0;
-				if (InResourceDelegate->GetD3DDevice(&ApplicationD3DDevice, &ApplicationD3DDeviceVersion))
+				if (FElectraDecodersPlatformResources::GetD3DDeviceAndVersion(&ApplicationD3DDevice, &ApplicationD3DDeviceVersion))
 				{
 					if (ApplicationD3DDeviceVersion >= 12000)
 					{
@@ -377,10 +379,6 @@ IElectraDecoder::FError IElectraVideoDecoderH264_DX::PlatformCreateMFDecoderTran
 						DxMultithread->SetMultithreadProtected(1);
 					}
 					bAssociatedDeviceManager = true;
-
-
-
-
 				}
 #endif
 

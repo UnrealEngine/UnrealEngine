@@ -490,7 +490,7 @@ bool FAudioDecoderImpl::InternalDecoderCreate()
 	{
 		return PostError(-2, TEXT("No decoder factory found to create an audio decoder"), ERRCODE_AUDIO_INTERNAL_COULD_NOT_CREATE_DECODER);
 	}
-	DecoderInstance = Factory->CreateDecoderForFormat(Format, AddtlCfg, FPlatformElectraDecoderResourceManager::GetDelegate());
+	DecoderInstance = Factory->CreateDecoderForFormat(Format, AddtlCfg);
 	if (!DecoderInstance.IsValid() || DecoderInstance->GetError().IsSet())
 	{
 		InternalDecoderDestroy();
