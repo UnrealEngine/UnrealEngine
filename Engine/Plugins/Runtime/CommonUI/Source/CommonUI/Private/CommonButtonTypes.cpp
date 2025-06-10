@@ -205,6 +205,8 @@ FReply SCommonButton::OnFocusReceived(const FGeometry& MyGeometry, const FFocusE
 
 void SCommonButton::OnFocusLost(const FFocusEvent& InFocusEvent)
 {
+	SButton::OnFocusLost(InFocusEvent);
+
 	OnLostFocus.ExecuteIfBound();
 }
 
