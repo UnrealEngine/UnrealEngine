@@ -29,8 +29,8 @@ APlatformingCharacter::APlatformingCharacter()
 	// enable press and hold jump
 	JumpMaxHoldTime = 0.4f;
 
-	// set the jump max count to 2 so we can double jump
-	JumpMaxCount = 2;
+	// set the jump max count to 3 so we can double jump and check for coyote time jumps
+	JumpMaxCount = 3;
 
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(35.0f, 90.0f);
@@ -148,17 +148,35 @@ void APlatformingCharacter::MultiJump()
 			// no wall jump, try a double jump next
 			else
 			{
-				// only double jump once while we're in the air
-				if (!bHasDoubleJumped)
+				// are we still within coyote time frames?
+				if (GetWorld()->GetTimeSeconds() - LastFallTime < MaxCoyoteTime)
 				{
-					bHasDoubleJumped = true;
+					UE_LOG(LogTemp, Warning, TEXT("Coyote Jump"));
 
-					// use the built-in CMC functionality to do the double jump
+					// use the built-in CMC functionality to do the jump
 					Jump();
 
 					// enable the jump trail
 					SetJumpTrailState(true);
+
+				// no coyote time jump
+				} else {
+
+					// only double jump once while we're in the air
+					if (!bHasDoubleJumped)
+					{
+						bHasDoubleJumped = true;
+
+						// use the built-in CMC functionality to do the double jump
+						Jump();
+
+						// enable the jump trail
+						SetJumpTrailState(true);
+					}
+
 				}
+
+				
 			}
 		}
 
@@ -335,5 +353,17 @@ void APlatformingCharacter::Landed(const FHitResult& Hit)
 
 	// deactivate the jump trail
 	SetJumpTrailState(false);
+}
+
+void APlatformingCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode /*= 0*/)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+
+	// are we falling?
+	if (GetCharacterMovement()->MovementMode == EMovementMode::MOVE_Falling)
+	{
+		// save the game time when we started falling, so we can check it later for coyote time jumps
+		LastFallTime = GetWorld()->GetTimeSeconds();
+	}
 }
 

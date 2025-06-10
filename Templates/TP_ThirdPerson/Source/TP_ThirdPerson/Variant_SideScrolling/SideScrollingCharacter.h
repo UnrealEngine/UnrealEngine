@@ -40,37 +40,44 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* InteractAction;
 
+	/** Impulse to manually push physics objects while we're in midair */
+	UPROPERTY(EditAnywhere, Category="Side Scrolling|Jump")
+	float JumpPushImpulse = 600.0f;
+
 	/** Max distance that interactive objects can be triggered */
-	UPROPERTY(EditAnywhere, Category="Side Scrolling")
+	UPROPERTY(EditAnywhere, Category="Side Scrolling|Interaction")
 	float InteractionRadius = 200.0f;
 
 	/** Time to disable input after a wall jump to preserve momentum */
-	UPROPERTY(EditAnywhere, Category="Side Scrolling")
+	UPROPERTY(EditAnywhere, Category="Side Scrolling|Wall Jump")
 	float DelayBetweenWallJumps = 0.3f;
 
-	/** Impulse to manually push physics objects while we're in midair */
-	UPROPERTY(EditAnywhere, Category="Side Scrolling")
-	float JumpPushImpulse = 600.0f;
-
 	/** Distance to trace ahead of the character for wall jumps */
-	UPROPERTY(EditAnywhere, Category="Side Scrolling")
+	UPROPERTY(EditAnywhere, Category="Side Scrolling|Wall Jump")
 	float WallJumpTraceDistance = 50.0f;
 
 	/** Horizontal impulse to apply to the character during wall jumps */
-	UPROPERTY(EditAnywhere, Category="Side Scrolling")
+	UPROPERTY(EditAnywhere, Category="Side Scrolling|Wall Jump")
 	float WallJumpHorizontalImpulse = 500.0f;
 
 	/** Multiplies the jump Z velocity for wall jumps. */
-	UPROPERTY(EditAnywhere, Category="Side Scrolling")
+	UPROPERTY(EditAnywhere, Category="Side Scrolling|Wall Jump")
 	float WallJumpVerticalMultiplier = 1.4f;
 
 	/** Collision object type to use for soft collision traces (dropping down floors) */
-	UPROPERTY(EditAnywhere, Category="Side Scrolling")
+	UPROPERTY(EditAnywhere, Category="Side Scrolling|Soft Platforms")
 	TEnumAsByte<ECollisionChannel> SoftCollisionObjectType;
 
 	/** Distance to trace down during soft collision checks */
-	UPROPERTY(EditAnywhere, Category="Side Scrolling")
+	UPROPERTY(EditAnywhere, Category="Side Scrolling|Soft Platforms")
 	float SoftCollisionTraceDistance = 1000.0f;
+
+	/** Last recorded time when this character started falling */
+	float LastFallTime = 0.0f;
+
+	/** Max amount of time that can pass since we started falling when we allow a regular jump */
+	UPROPERTY(EditAnywhere, Category="Side Scrolling|Coyote Time", meta = (ClampMin = 0, ClampMax = 5, Units = "s"))
+	float MaxCoyoteTime = 0.16f;
 
 	/** Wall jump lockout timer */
 	FTimerHandle WallJumpTimer;
@@ -108,6 +115,9 @@ protected:
 
 	/** Landing handling */
 	virtual void Landed(const FHitResult& Hit) override;
+
+	/** Handle movement mode changes to keep track of coyote time jumps */
+	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 
 protected:
 

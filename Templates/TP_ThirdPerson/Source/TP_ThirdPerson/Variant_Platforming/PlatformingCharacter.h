@@ -136,6 +136,9 @@ public:
 	/** Handle landings to reset dash and advanced jump state */
 	virtual void Landed(const FHitResult& Hit) override;
 
+	/** Handle movement mode changes to keep track of coyote time jumps */
+	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
+
 protected:
 
 	/** movement state flag bits, packed into a uint8 for memory efficiency */
@@ -173,6 +176,13 @@ protected:
 	/** AnimMontage to use for the Dash action */
 	UPROPERTY(EditAnywhere, Category="Dash")
 	UAnimMontage* DashMontage;
+
+	/** Last recorded time when this character started falling */
+	float LastFallTime = 0.0f;
+
+	/** Max amount of time that can pass since we started falling when we allow a regular jump */
+	UPROPERTY(EditAnywhere, Category="Coyote Time", meta = (ClampMin = 0, ClampMax = 5, Units = "s"))
+	float MaxCoyoteTime = 0.16f;
 
 public:
 	/** Returns CameraBoom subobject **/

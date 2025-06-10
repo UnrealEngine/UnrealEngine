@@ -55,8 +55,8 @@ ASideScrollingCharacter::ASideScrollingCharacter()
 	GetCharacterMovement()->SetPlaneConstraintNormal(FVector(0.0f, 1.0f, 0.0f));
 	GetCharacterMovement()->bConstrainToPlane = true;
 
-	// enable double jump
-	JumpMaxCount = 2;
+	// enable double jump and coyote time
+	JumpMaxCount = 3;
 }
 
 void ASideScrollingCharacter::EndPlay(EEndPlayReason::Type EndPlayReason)
@@ -119,6 +119,18 @@ void ASideScrollingCharacter::Landed(const FHitResult& Hit)
 {
 	// reset the double jump
 	bHasDoubleJumped = false;
+}
+
+void ASideScrollingCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode /*= 0*/)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+
+	// are we falling?
+	if (GetCharacterMovement()->MovementMode == EMovementMode::MOVE_Falling)
+	{
+		// save the game time when we started falling, so we can check it later for coyote time jumps
+		LastFallTime = GetWorld()->GetTimeSeconds();
+	}
 }
 
 void ASideScrollingCharacter::Move(const FInputActionValue& Value)
@@ -259,17 +271,31 @@ void ASideScrollingCharacter::MultiJump()
 		}
 	}
 
+
+
 	// test for double jump only if we haven't already tested for wall jump
 	if (!bHasWallJumped)
 	{
-		// The movement component handles double jump but we still need to manage the flag for animation
-		if (!bHasDoubleJumped)
+		// are we still within coyote time frames?
+		if (GetWorld()->GetTimeSeconds() - LastFallTime < MaxCoyoteTime)
 		{
-			// raise the double jump flag
-			bHasDoubleJumped = true;
+			UE_LOG(LogTemp, Warning, TEXT("Coyote Jump"));
 
-			// let the CMC handle jump
+			// use the built-in CMC functionality to do the jump
 			Jump();
+
+		// no coyote time jump
+		} else {
+		
+			// The movement component handles double jump but we still need to manage the flag for animation
+			if (!bHasDoubleJumped)
+			{
+				// raise the double jump flag
+				bHasDoubleJumped = true;
+
+				// let the CMC handle jump
+				Jump();
+			}
 		}
 	}
 }
