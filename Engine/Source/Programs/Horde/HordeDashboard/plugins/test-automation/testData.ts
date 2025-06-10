@@ -267,11 +267,12 @@ export abstract class TestPhaseStatus {
         this.session = phaseSessions?.find(s => s.sessionId === this.testSession!.id);
     }
 
-    isMatch(items: string[]) {
-        if (items.length === 0) return true;
+    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>) {
+        if (!!outcomes && !outcomes.has(this.outcome)) return false;
+        if (names.length === 0) return true;
 
         const lowerName = this.name.toLowerCase();
-        return items.some(i => i.charAt(0) === '@'? lowerName === i.substring(1) : lowerName.includes(i));
+        return names.some(i => i.charAt(0) === '@'? lowerName === i.substring(1) : lowerName.includes(i));
     }
 
     get name() {

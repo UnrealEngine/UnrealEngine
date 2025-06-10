@@ -9,7 +9,7 @@ import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils"
 import { getHordeTheme } from "horde/styles/theme";
 import { DashboardPreference, GetArtifactResponse } from "horde/backend/Api";
 import { isBright } from "horde/base/utilities/colors";
-import { getPhaseSessionStatusColor, PhaseHistoryGraphWidget, PhasesStatusPie, styles } from "./testAutomationCommon";
+import { CheckListOption, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { JobArtifactsModal } from "horde/components/artifacts/ArtifactsModal";
 import { getJobParams, JobContext } from "./phaseCompare";
@@ -216,7 +216,7 @@ const onRenderItem = (props: IPickerItemProps<ITag>) => {
 
 const getTextFromTag = (item: ITag) => item.name;
 
-const PhaseFilter: React.FC<{phases: TestPhaseStatus[], onChange: (items: string[]) => void, onFocus?: () => void, onBlur?: () => void}> = ({ phases, onChange, onFocus, onBlur }) => {
+const PhaseFilter: React.FC<{phases: TestPhaseStatus[], selected?: string[], onChange: (items: string[]) => void, onFocus?: () => void, onBlur?: () => void}> = ({ phases, selected, onChange, onFocus, onBlur }) => {
     const [filters, setFilters] = useState<ITag[]>([]);
     const phaseTags = useRef<ITag[]>();
 
@@ -224,6 +224,7 @@ const PhaseFilter: React.FC<{phases: TestPhaseStatus[], onChange: (items: string
         const tokens: ITag[] = (new Set(phases.map(p => (p.name.split('.'))).flat())).keys().map(token => ({key: token.toLowerCase(), name: token})).toArray().sort((a, b) => a.key.length - b.key.length);
         const tags: ITag[] = phases.map(p => ({key: `@${p.name.toLowerCase()}`, name: `@${p.name}`}));
         phaseTags.current = [...tokens, ...tags];
+        selected && setFilters(selected.map(i => ({key: i, name: i})));
     }, [phases]);
     
     const filterSelectedTests = useCallback((filterText: string): ITag[] => {
@@ -255,7 +256,7 @@ const PhaseFilter: React.FC<{phases: TestPhaseStatus[], onChange: (items: string
                     setFilters(items);
                     onChange(items.map(t => t.name));
                 }}
-                inputProps={{ placeholder: "Filter", onFocus: onFocus, onBlur: onBlur }}
+                inputProps={{ placeholder: "Filter names", onFocus: onFocus, onBlur: onBlur }}
             />
 }
 
@@ -336,23 +337,24 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
         , [handler.searchUpdated]);
 
     useEffect(() => {
-        handler.queryTestData(testDataId).then((fetchedSessionDetails) => {
-            if (fetchedSessionDetails) {
-                handler.selectStream(fetchedSessionDetails.streamId);
-                setSessionDetails(fetchedSessionDetails);
-                updateFilter(fetchedSessionDetails.phases);
-                jobContext.current = getJobParams(fetchedSessionDetails, handler);
-            }
-        });
-        setSessionDetails(undefined);
-    }, [testDataId]);
-
-    useEffect(() => {
         return () => {
             // on unmount
             comparisonContext.reset();
         }
     }, [])
+
+    useEffect(() => {
+        handler.queryTestData(testDataId).then((fetchedSessionDetails) => {
+            if (fetchedSessionDetails) {
+                handler.selectStream(fetchedSessionDetails.streamId);
+                setSessionDetails(fetchedSessionDetails);
+                const testId = fetchedSessionDetails.test?.id ?? testDataId;
+                updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases));
+                jobContext.current = getJobParams(fetchedSessionDetails, handler);
+            }
+        });
+        setSessionDetails(undefined);
+    }, [testDataId]);
 
     const onPagesUpdated = useCallback(() => {
         if (!focusPhase) return;
@@ -405,6 +407,8 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     const failureText = failureEnabled ? failureCursor.current!.length.toString() : "No";
 
     const warningEnabled = !!warningCursor.current?.length;
+
+    const testId = sessionDetails?.test?.id ?? testDataId;
 
     return <Stack style={{width: '100%', height: '100%'}}>
                 {!!jobArtifacts && jobContext.current?.job?.id && jobContext.current?.step?.id &&
@@ -511,12 +515,24 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                             }
 
                             <Stack verticalAlign='center' style={{ height: '100%' }}>
-                                <TooltipHost content='Filter phases'>
-                                    <PhaseFilter phases={sessionDetails.phases}
+                                <TooltipHost content='Filter by outcome'>
+                                    <CheckListOption
+                                        options={phaseFiltersContext.OutcomeOptions}
+                                        onChange={() => {
+                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases));
+                                        }}
+                                    />
+                                </TooltipHost>
+                            </Stack>
+
+                            <Stack verticalAlign='center' style={{ height: '100%' }}>
+                                <TooltipHost content='Filter phases by name'>
+                                    <PhaseFilter
+                                        phases={sessionDetails.phases}
+                                        selected={phaseFiltersContext.getFilteredNames(testId)}
                                         onChange={(items => {
-                                            const lowerCaseItems = items.map(i => i.toLowerCase());
-                                            const phases = sessionDetails.phases.filter(phase => phase.isMatch(lowerCaseItems))
-                                            updateFilter(phases);
+                                            phaseFiltersContext.setFilteredNames(testId, items);
+                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases));
                                         })}/>
                                 </TooltipHost>
                             </Stack>

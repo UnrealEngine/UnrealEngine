@@ -1,4 +1,4 @@
-import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem } from "@fluentui/react";
+import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem, IconButton, IContextualMenuListProps, Stack, Checkbox, FontIcon } from "@fluentui/react";
 import { MetadataRef, PhaseSessionResult, TestDataHandler, TestNameRef, TestPhaseStatus, TestSessionDetails, TestSessionResult } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { useEffect, useState } from "react";
@@ -219,13 +219,14 @@ export const SessionStatusPie = (session: TestSessionResult, radius: number): JS
 }
 
 export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.Element | undefined => {
-    let totalCount = phases.length || 1;
+    const totalCount = phases.length || 1;
     let phasesFailedCount = 0;
     let phasesUnspecifiedCount = 0;
+    let phasesSkippedCount = 0
     phases.forEach(p => {
         switch (p.outcome) {
             case TestPhaseOutcome.Skipped:
-                --totalCount;
+                ++phasesSkippedCount;
                 break;
             case TestPhaseOutcome.Failed:
             case TestPhaseOutcome.Interrupted:
@@ -240,6 +241,7 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
 
     const failedFactor = Math.ceil(phasesFailedCount / totalCount * 100) / 100;
     const unspecifiedFactor = Math.ceil(phasesUnspecifiedCount / totalCount * 100) / 100;
+    const skippedFactor = Math.ceil(phasesSkippedCount / totalCount * 100) / 100;
 
     const statusColors = dashboard.getStatusColors();
 
@@ -250,12 +252,17 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
             color: statusColors.get(StatusColor.Unspecified)!
         },
         {
+            value: skippedFactor * 100,
+            title: "Skipped",
+            color: statusColors.get(StatusColor.Skipped)!
+        },
+        {
             value: failedFactor * 100,
             title: "Failure",
             color: statusColors.get(StatusColor.Failure)!
         },
         {
-            value: (1 - (failedFactor + unspecifiedFactor)) * 100,
+            value: (1 - (failedFactor + unspecifiedFactor + skippedFactor)) * 100,
             title: "Passed",
             color: statusColors.get(StatusColor.Success)!
         }
@@ -391,4 +398,155 @@ export const getStreamOptions = (streams: string[], onClick: (stream: string) =>
             subMenuHoverDelay: 0,
             items: options,
         };
+}
+
+export type ICheckListOption = IContextualMenuItem & {
+    checked: boolean,
+    color?: string,
+}
+
+export const getPhaseOutcomeOptions = (): ICheckListOption[] => {
+    const statusColors = dashboard.getStatusColors();
+    return [
+        {
+            key: TestOutcome.Unspecified,
+            text: 'Unspecified',
+            checked: true,
+            color: statusColors.get(StatusColor.Unspecified)
+        },
+        {
+            key: TestOutcome.Skipped,
+            text: 'Skipped',
+            checked: true,
+            color: statusColors.get(StatusColor.Skipped)
+        },
+        {
+            key: TestOutcome.Failure,
+            text: 'Failed',
+            checked: true,
+            color: statusColors.get(StatusColor.Failure)
+        },
+        {
+            key: TestOutcome.Success,
+            text: 'Passed',
+            checked: true,
+            color: statusColors.get(StatusColor.Success)
+        },
+    ]
+}
+
+class PhaseFiltersContext {
+    constructor() {
+        this._outcomeOptions = getPhaseOutcomeOptions();
+        this._names = new Map();
+    }
+
+    get OutcomeOptions() {
+        return this._outcomeOptions
+    }
+
+    filterTestPhases(testId: string, phases: TestPhaseStatus[]) {
+        const outcomes = this.getFilteredOutcomes();
+        const names = this.getFilteredNames(testId);
+        return phases.filter(phase => phase.isMatch(names, outcomes));
+    }
+
+    getFilteredOutcomes() {
+        const outcome: Set<TestPhaseOutcome> = new Set();
+        this._outcomeOptions.filter(option => option.checked).forEach(option => {
+            switch(option.key) {
+                case TestOutcome.Unspecified:
+                    outcome.add(TestPhaseOutcome.NotRun);
+                    outcome.add(TestPhaseOutcome.Unknown);
+                    break;
+                case TestOutcome.Skipped:
+                    outcome.add(TestPhaseOutcome.Skipped);
+                    break;
+                case TestOutcome.Failure:
+                    outcome.add(TestPhaseOutcome.Failed);
+                    outcome.add(TestPhaseOutcome.Interrupted);
+                    break;
+                case TestOutcome.Success:
+                    outcome.add(TestPhaseOutcome.Success);
+                    break;
+            }
+        });
+        return outcome;
+    }
+
+    getFilteredNames(testId: string) {
+        return this._names.get(testId) ?? [];
+    }
+
+    setFilteredNames(testId: string, names: string[]) {
+        this._names.set(testId, names.map(n => n.toLowerCase()));
+    }
+
+    private _outcomeOptions: ICheckListOption[];
+    private _names: Map<string, string[]>;
+}
+export const phaseFiltersContext = new PhaseFiltersContext();
+
+export const CheckListOption: React.FC<{options: ICheckListOption[], onChange: (items: ICheckListOption[]) => void}> = ({options, onChange}) => {
+    const [items, setItems] = useState<ICheckListOption[]>([]);
+    const [update, setUpdate] = useState<number>(0);
+
+    useEffect(() => {
+        const initItems: ICheckListOption[] = [{
+            key: 'SelectAll',
+            text: 'Select All',
+            checked: !options.some(i => !i.checked)
+        }];
+        
+        initItems.push(...options);
+
+        setItems(initItems);
+        setUpdate(1);
+    }, [options]);
+
+    if (!items.length && !update) return;
+
+    const fitlerOptions: IContextualMenuProps = {
+        items: items,
+        onRenderMenuList: (props: IContextualMenuListProps) =>
+                <Stack tokens={{childrenGap: 6}} style={{margin: '3px 2px'}}>
+                    {props.items.map(item => <Checkbox
+                                                key={item.key}
+                                                label={item.text}
+                                                checked={item.checked}
+                                                indeterminate={item.key === 'SelectAll' && !item.checked && props.items.slice(1).some(i => i.checked)}
+                                                onChange={
+                                                    (ev, checked) => {
+                                                        item.checked = checked;
+                                                        if (item.key === 'SelectAll') {
+                                                            props.items.forEach(i => i.checked = checked);
+                                                        } else {
+                                                            props.items[0].checked = !props.items.slice(1).some(i => !i.checked);
+                                                        }
+                                                        setUpdate(update + 1);
+                                                        onChange(items.slice(1));
+                                                    }
+                                                }
+                                                onRenderLabel={(props) => {
+                                                    return <Stack horizontal verticalAlign="center">
+                                                                <Stack style={{ paddingRight: 5 }}>
+                                                                    <FontIcon style={{ fontSize: 12, color: item.color }} iconName={!!item.color? "Square" : "MultiSelect"} />
+                                                                </Stack>
+                                                                <Text>{props?.label}</Text>
+                                                            </Stack>
+                                                }}
+                                            />)}
+                </Stack>
+    }
+
+    return  <IconButton
+                iconProps={{iconName: "PageListFilter"}}
+                menuProps={fitlerOptions}
+                style={{
+                    fontSize:16, height: 28,
+                    border: '1px solid', borderColor: dashboard.darktheme ? "#4D4C4B" : "#6D6C6B", borderRadius: 4,
+                    backgroundColor: dashboard.darktheme ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.3)",
+                    color: 'white'
+                }}
+            />
 }
