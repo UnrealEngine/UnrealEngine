@@ -24,6 +24,10 @@ public class UnrealVirtualizationToolTarget : TargetRules
 		bCompileAgainstEngine = false;
 		bUsesSlate = false;
 
+		// We don't use these and they are causing 'lld-link: warning: found both wmain and main; using latter' warnings with clang
+		bCompileFreeType = false;
+		bCompileICU = false;
+
 		// This app is a console application, not a Windows app (sets entry point to main(), instead of WinMain())
 		bIsBuildingConsoleApplication = true;
 
