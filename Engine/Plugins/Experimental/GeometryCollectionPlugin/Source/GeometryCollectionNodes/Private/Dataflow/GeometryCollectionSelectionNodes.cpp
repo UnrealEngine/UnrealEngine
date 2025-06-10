@@ -77,6 +77,9 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionByAttrDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGeometrySelectionToVertexSelectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectInternalFacesDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectTransformStringDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSetTransformStringValueDataflowNode);
+			;
 
 		// generic input nodes
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionSetOperationDataflowNode);
@@ -1843,5 +1846,123 @@ void FCollectionSelectInternalFacesDataflowNode::Evaluate(UE::Dataflow::FContext
 			}
 		}
 		SetValue(Context, OutFaceSelection, &FaceSelection);
+	}
+}
+
+/////////////////////////////////////////////////////////////////////////////////
+
+FCollectionSelectTransformStringDataflowNode::FCollectionSelectTransformStringDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&SearchText);
+	RegisterInputConnection(&Attribute).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&TransformSelection);
+}
+
+void FCollectionSelectTransformStringDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&TransformSelection))
+	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const FString& InSearchText = GetValue(Context, &SearchText);
+		const FString& InAttributeName = GetValue(Context, &Attribute);
+
+		FDataflowTransformSelection OutSelection;
+		OutSelection.InitFromArray(InCollection, {});
+
+		const TManagedArray<FString>* StringAttribute = InCollection.FindAttributeTyped<FString>(FName(InAttributeName), FTransformCollection::TransformGroup);
+		if (StringAttribute)
+		{
+			const int32 Num = StringAttribute->Num();
+			for (int32 Index = 0; Index < Num; Index++)
+			{
+				const FString& Value = (*StringAttribute)[Index];
+
+				bool bSelect = false;
+				switch (Method)
+				{
+				case EDataflowCollectionSelectionByNameMethod::Exact:
+					bSelect = (Value == InSearchText);
+					break;
+				case EDataflowCollectionSelectionByNameMethod::StartsWith:
+					bSelect = Value.StartsWith(InSearchText, ESearchCase::CaseSensitive);
+					break;
+				case EDataflowCollectionSelectionByNameMethod::EndsWith:
+					bSelect = Value.EndsWith(InSearchText, ESearchCase::CaseSensitive);
+					break;
+				case EDataflowCollectionSelectionByNameMethod::Contains:
+					bSelect = Value.Contains(InSearchText, ESearchCase::CaseSensitive);
+					break;
+				}
+				if (bSelect)
+				{
+					OutSelection.SetSelected(Index);
+				}
+				else
+				{
+					OutSelection.SetNotSelected(Index);
+				}
+			}
+		}
+		SetValue(Context, OutSelection, &TransformSelection);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////////////////
+FCollectionSetTransformStringValueDataflowNode::FCollectionSetTransformStringValueDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&TextToSet);
+	RegisterInputConnection(&TransformSelection);
+	RegisterInputConnection(&Attribute).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&Collection, &Collection);
+}
+
+void FCollectionSetTransformStringValueDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		FManagedArrayCollection CollectionToUpdate = GetValue(Context, &Collection);
+		FString InTextToSet = GetValue(Context, &TextToSet);
+		const FString& InAttributeName = GetValue(Context, &Attribute);
+
+		FDataflowTransformSelection InSelection = GetValue(Context, &TransformSelection);
+		if (!IsConnected(&TransformSelection))
+		{
+			InSelection.InitFromArray(CollectionToUpdate, {});
+			InSelection.Invert();
+		}
+
+		const FString StringFormat = InTextToSet
+			.Replace(TEXT("{Current}"), TEXT("{0}"))
+			.Replace(TEXT("{Index}"), TEXT("{1}"));
+
+		// make sure we have the right format
+		// todo : add the ability to choose the attribute ?
+		TManagedArray<FString>* StringAttribute = CollectionToUpdate.FindAttributeTyped<FString>(FName(InAttributeName), FTransformCollection::TransformGroup);
+		if (StringAttribute)
+		{
+			const int32 Num = StringAttribute->Num();
+			int32 SelectionIndex = 0;
+			for (int32 Index = 0; Index < Num; Index++)
+			{
+				if (InSelection.IsSelected(Index))
+				{
+					const FString& CurrentValue = (*StringAttribute)[Index];
+					(*StringAttribute)[Index] = FString::Format(*StringFormat, { CurrentValue, SelectionIndex });
+					SelectionIndex++;
+				}
+			}
+		}
+		SetValue(Context, MoveTemp(CollectionToUpdate), &Collection);
 	}
 }

@@ -1677,6 +1677,92 @@ public:
 	FCollectionSelectInternalFacesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
+UENUM()
+enum class EDataflowCollectionSelectionByNameMethod: uint8
+{
+	/** name must match exactly the input text */
+	Exact,
+	/** name must start with the input text */
+	StartsWith, 
+	/** name must end with the input text */
+	EndsWith,
+	/** name must contain the input text */
+	Contains,
+};
+
+/**
+ * Selects transforms by name using a the BoneName attributeor other Transform group string typed attributes 
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCollectionSelectTransformStringDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectTransformStringDataflowNode, "CollectionSelectTransformString", "GeometryCollection|Selection|Transform", "Name, Bone, Attribute")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
+
+private:
+	/** Collection for the selection */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Text to serach in the name */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	FString Attribute = "BoneName";
+
+	/** Text to serach in the name */
+	UPROPERTY(EditAnywhere, Category = Options, meta=(DataflowInput))
+	FString SearchText;
+
+	/** Method to use to match the name */
+	UPROPERTY(EditAnywhere, Category = "Volume")
+	EDataflowCollectionSelectionByNameMethod Method = EDataflowCollectionSelectionByNameMethod::Contains;
+
+	/** output selection of the matching transforms */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowTransformSelection TransformSelection;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FCollectionSelectTransformStringDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ * Set selected transform string value
+ * the string format can use the following predefined value : 
+ * - {Current} current value of the attribute
+ * - {Index} index in the selection passed as input
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCollectionSetTransformStringValueDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSetTransformStringValueDataflowNode, "CollectionSetTransformString", "GeometryCollection|Selection|Transform", "Bone Name Attribute")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
+
+private:
+	/** Collection for the selection */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** input selection of the transforms to set - if not connected use all */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowTransformSelection TransformSelection;
+
+	/** Text to serach in the name */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	FString Attribute = "BoneName";
+
+	/** Text to set  */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	FString TextToSet;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FCollectionSetTransformStringValueDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionSelectionNodes();
