@@ -7,6 +7,7 @@
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Misc/UObjectToken.h"
 #include "AssetToolsModule.h"
 #include "AssetThumbnail.h"
 #include "ClassIconFinder.h"
@@ -31,6 +32,7 @@
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterEditorModule.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
@@ -52,6 +54,11 @@
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Editor/EditorEngine.h"
+#include "Logging/MessageLog.h"
+#include "GroomBindingAsset.h"
+#include "GroomAsset.h"
+#include "ProjectUtilities/MetaHumanAssetManager.h"
+#include "Animation/Skeleton.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -1005,9 +1012,13 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 	{
 		return false;
 	}
+
+	UMetaHumanCharacter* Character = WardrobeToolProperties->Character;
 	
 	// Items to process sorted by slot
 	TMap<FName, TArray<TSharedRef<FMetaHumanCharacterAssetViewItem>>> ItemsPerSlot;
+
+	bool bHasIncompatibleItems = false;
 
 	for (const TSharedPtr<FMetaHumanCharacterAssetViewItem>& Item : Items)
 	{
@@ -1018,9 +1029,122 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 			|| !Collection->GetEditorPipeline()->IsWardrobeItemCompatibleWithSlot(Item->SlotName, WardrobeItem))
 		{
 			continue;
+		}		
+
+		UObject* WardrobeItemAsset = WardrobeItem->PrincipalAsset.LoadSynchronous();
+
+		auto CreateBaseErrorMessageLog = [WardrobeItem, WardrobeItemAsset, Character]
+		{
+			const FText CantApplyText = LOCTEXT("CantApplyWardrobeItem", "Can't apply wardrobe item ");
+
+			return FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error()
+				->AddToken(FUObjectToken::Create(Character))
+				->AddText(CantApplyText)
+				->AddToken(FUObjectToken::Create(WardrobeItem))
+				->AddToken(FUObjectToken::Create(WardrobeItemAsset));
+		};
+
+		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(WardrobeItemAsset))
+		{
+			USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
+
+			if (Skeleton == nullptr)
+			{
+				CreateBaseErrorMessageLog()
+					->AddText(LOCTEXT("InvalidSkeleton", " has invalid skeleton"));
+
+				bHasIncompatibleItems = true;
+
+				continue;
+			}
+
+			const bool bIsBodyCompatible = UMetaHumanAssetManager::IsMetaHumanBodyCompatibleSkeleton(Skeleton);
+
+			if (!bIsBodyCompatible)
+			{
+				CreateBaseErrorMessageLog()
+					->AddText(LOCTEXT("IncompatibleSkeleton1", "The skeleton"))
+					->AddToken(FUObjectToken::Create(Skeleton))
+					->AddText(LOCTEXT("IncompatibleSkelton2", "is not compatible with the MetaHuman Body Skeleton"));
+
+				bHasIncompatibleItems = true;
+
+				continue;
+			}
+		}
+		else if (UGroomBindingAsset* GroomBinding = Cast<UGroomBindingAsset>(WardrobeItemAsset))
+		{
+			UGroomAsset* GroomAsset = GroomBinding->GetGroom();
+
+			if (GroomAsset == nullptr)
+			{
+				CreateBaseErrorMessageLog()
+					->AddText(LOCTEXT("InvalidGroomAsset", "has invalid groom asset"));
+
+				bHasIncompatibleItems = true;
+
+				continue;
+			}
+
+			USkeletalMesh* SourceGroomMesh = GroomBinding->GetSourceSkeletalMesh();
+			USkeletalMesh* TargetGroomMesh = GroomBinding->GetTargetSkeletalMesh();
+
+			if (SourceGroomMesh == nullptr)
+			{
+				CreateBaseErrorMessageLog()
+					->AddText(LOCTEXT("InvalidSourceMesh", "has invalid source mesh"));
+
+				bHasIncompatibleItems = true;
+
+				continue;
+			}
+
+			if (TargetGroomMesh == nullptr)
+			{
+				CreateBaseErrorMessageLog()
+					->AddText(LOCTEXT("InvalidTargetMesh", "has invalid target mesh"));
+
+				bHasIncompatibleItems = true;
+
+				continue;
+			}
+
+			const FBoxSphereBounds& SourceMeshBounds = SourceGroomMesh->GetBounds();
+			const FBoxSphereBounds GroomBounds{ GroomAsset->GetHairDescriptionGroups().Bounds };
+
+			if (!SourceMeshBounds.SphereRadius || !FBoxSphereBounds::BoxesIntersect(SourceMeshBounds, GroomBounds))
+			{
+				CreateBaseErrorMessageLog()
+					->AddToken(FUObjectToken::Create(GroomAsset))
+					->AddText(LOCTEXT("DoesntOverlap1", "does not overlap spatially with "))
+					->AddToken(FUObjectToken::Create(SourceGroomMesh))
+					->AddText(LOCTEXT("DoestOverlap2", "so it cannot be used as a source mesh"));
+
+				bHasIncompatibleItems = true;
+
+				continue;
+			}
+
+			const FTriangleArray& SourceTriangles = SourceGroomMesh->GetMeshDescription(0)->Triangles();
+			if (SourceTriangles.Num() != 64094)
+			{
+				CreateBaseErrorMessageLog()
+					->AddToken(FUObjectToken::Create(SourceGroomMesh))
+					->AddText(LOCTEXT("InvalidTopology", "Does not match the standard MetaHuman Topology"));
+
+				bHasIncompatibleItems = true;
+
+				continue;
+			}
 		}
 
 		ItemsPerSlot.FindOrAdd(Item->SlotName).Add(Item.ToSharedRef());
+	}
+
+	if (bHasIncompatibleItems)
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Open();
 	}
 
 	if (ItemsPerSlot.IsEmpty())
