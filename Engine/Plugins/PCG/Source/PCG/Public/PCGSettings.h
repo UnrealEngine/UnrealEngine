@@ -564,6 +564,10 @@ public:
 	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
 	UPROPERTY(EditAnywhere, Transient, Category = "GPU", AdvancedDisplay, meta = (Tooltip = "Will trigger a render capture when this node executes and a debug object is selected in the graph editor. Transient and Editor-only. Render captures must be enabled (e.g. -AttachRenderDoc or -AttachPIX).", EditCondition = "bExecuteOnGPU", EditConditionHides))
 	bool bTriggerRenderCapture = false;
+
+	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
+	UPROPERTY(EditAnywhere, Transient, Category = "GPU", AdvancedDisplay, meta = (Tooltip = "Index of kernel emitted by this node to repeatedly dispatch every frame to enable profiling. Set to -1 to disable profiling. PCG_GPU_KERNEL_PROFILING must be defined in PCG.Build.cs.", EditCondition = "bExecuteOnGPU", EditConditionHides))
+	int ProfileKernelIndex = INDEX_NONE;
 #endif
 
 private:

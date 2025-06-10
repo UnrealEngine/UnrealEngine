@@ -319,6 +319,22 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 #endif
 }
 
+#ifdef PCG_GPU_KERNEL_PROFILING
+bool UPCGComputeGraph::ShouldRepeatDispatch() const
+{
+	for (const UComputeKernel* Kernel : KernelInvocations)
+	{
+		const UPCGComputeKernel* PCGKernel = Cast<UPCGComputeKernel>(Kernel);
+		if (PCGKernel && PCGKernel->ShouldRepeatDispatch())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+#endif // PCG_GPU_KERNEL_PROFILING
+
 void UPCGComputeGraph::ComputeExternalPinDesc(FName InVirtualLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
 {
 	check(InBinding);

@@ -508,7 +508,16 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			return true;
 		}
 
-		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::WaitForExecutionComplete;
+#ifdef PCG_GPU_KERNEL_PROFILING
+		if (Context->ComputeGraph->ShouldRepeatDispatch())
+		{
+			UE_LOG(LogPCG, Log, TEXT("Repeating dispatch (graph execution will not complete)."));
+		}
+		else
+#endif // PCG_GPU_KERNEL_PROFILING
+		{
+			Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::WaitForExecutionComplete;
+		}
 
 		SleepUntilNextFrame();
 

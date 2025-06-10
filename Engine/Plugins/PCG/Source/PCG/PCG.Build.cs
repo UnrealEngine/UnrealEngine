@@ -45,6 +45,8 @@ namespace UnrealBuildTool.Rules
 					});
 			}
 
+			//PublicDefinitions.Add("PCG_DATA_USAGE_LOGGING"); // Generates log to help debug lifetimes of transient resources.
+			//PublicDefinitions.Add("PCG_GPU_KERNEL_PROFILING"); // Enables repeating kernel dispatches every frame to help profiling.
 		}
 	}
 }

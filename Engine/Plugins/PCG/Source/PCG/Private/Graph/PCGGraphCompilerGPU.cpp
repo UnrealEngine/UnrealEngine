@@ -278,6 +278,13 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 		NodeKernelEdges.Reset();
 		Settings->CreateKernels(InOutContext, GetTransientPackage(), NodeKernels, NodeKernelEdges);
 
+#ifdef PCG_GPU_KERNEL_PROFILING
+		if (NodeKernels.IsValidIndex(Settings->ProfileKernelIndex))
+		{
+			NodeKernels[Settings->ProfileKernelIndex]->EnableRepeatDispatch();
+		}
+#endif // PCG_GPU_KERNEL_PROFILING
+
 		ensureMsgf(NodeKernels.Remove(nullptr) == 0, TEXT("Settings '%s' returned one or more null kernels."), *Settings->GetName());
 
 		if (NodeKernels.IsEmpty())

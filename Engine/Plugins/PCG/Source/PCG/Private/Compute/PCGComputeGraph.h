@@ -97,6 +97,11 @@ public:
 	/** Logs detailed data descriptions for all the kernels in the compute graph. */
 	void DebugLogDataDescriptions(const UPCGDataBinding* InBinding) const;
 
+#ifdef PCG_GPU_KERNEL_PROFILING
+	/** Whether to repeatedly dispatch every frame. Helpful for profiling. */
+	bool ShouldRepeatDispatch() const;
+#endif
+
 private:
 	/** Compute the data description on a pin external to the compute graph. */
 	void ComputeExternalPinDesc(FName InVirtualLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;

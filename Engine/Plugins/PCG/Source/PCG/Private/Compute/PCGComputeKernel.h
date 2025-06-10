@@ -22,6 +22,19 @@ struct FPCGPinPropertiesGPU;
 class UComputeDataInterface;
 
 UENUM()
+enum class EPCGComputeKernelFlags : uint32
+{
+	None = 0,
+	/** Errors were detected with node setup at compute graph compilation time. */
+	HasStaticValidationErrors = 1 << 0,
+	/** Dump data descriptions to log. */
+	LogDataDescriptions = 1 << 1,
+	/** Dispatch compute graph containing this kernel every frame to allow profiling. Has no effect unless PCG_GPU_KERNEL_PROFILING defined. */
+	RepeatDispatchForProfiling = 1 << 2,
+};
+ENUM_CLASS_FLAGS(EPCGComputeKernelFlags);
+
+UENUM()
 enum class EPCGKernelLogVerbosity
 {
 	Verbose,
@@ -143,7 +156,16 @@ public:
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const {}
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const {}
 
-	virtual bool GetLogDataDescriptions() const { return bLogDataDescriptions; }
+	bool GetLogDataDescriptions() const { return !!(PCGKernelFlags & EPCGComputeKernelFlags::LogDataDescriptions); }
+
+	bool HasStaticValidationErrors() const { return !!(PCGKernelFlags & EPCGComputeKernelFlags::HasStaticValidationErrors); }
+
+#ifdef PCG_GPU_KERNEL_PROFILING
+	void EnableRepeatDispatch() { PCGKernelFlags |= EPCGComputeKernelFlags::RepeatDispatchForProfiling; }
+
+	/** Whether to repeatedly dispatch every frame to help profiling. Either configured on the GPU node or overridden here to avoid data cooks. */
+	virtual bool ShouldRepeatDispatch() const { return !!(PCGKernelFlags & EPCGComputeKernelFlags::RepeatDispatchForProfiling); }
+#endif
 
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
@@ -163,6 +185,9 @@ protected:
 #endif
 
 protected:
+	UPROPERTY()
+	EPCGComputeKernelFlags PCGKernelFlags = EPCGComputeKernelFlags::None;
+
 	/** Index into kernels array on owning compute graph. */
 	UPROPERTY()
 	int32 KernelIndex = INDEX_NONE;
@@ -171,13 +196,7 @@ protected:
 	TSoftObjectPtr<const UPCGSettings> Settings;
 
 	UPROPERTY()
-	bool bLogDataDescriptions = false;
-
-	UPROPERTY()
 	bool bInitialized = false;
-
-	UPROPERTY()
-	bool bHasStaticValidationErrors = false;
 
 	// @todo_pcg: These are a bit of a hack to avoid supporting static/compilation logging in PCGNodeVisualLogs.h
 	/** Log entries created and cached on initialization. Are logged during AreKernelSettingsValid(), unless PCG_KERNEL_LOGGING_ENABLED is false. */

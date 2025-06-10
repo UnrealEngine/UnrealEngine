@@ -48,12 +48,20 @@ void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 {
 	ResolvedSettings = InParams.Settings;
 	Settings = ResolvedSettings;
-	bLogDataDescriptions = InParams.bLogDescriptions;
+
+	if (InParams.bLogDescriptions)
+	{
+		PCGKernelFlags |= EPCGComputeKernelFlags::LogDataDescriptions;
+	}
+
 	bInitialized = true;
 
 	InitializeInternal();
 
-	bHasStaticValidationErrors = !PerformStaticValidation();
+	if (!PerformStaticValidation())
+	{
+		PCGKernelFlags |= EPCGComputeKernelFlags::HasStaticValidationErrors;
+	}
 }
 #endif
 
@@ -98,7 +106,7 @@ bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 	}
 #endif
 
-	return !bHasStaticValidationErrors;
+	return !HasStaticValidationErrors();
 }
 
 #if WITH_EDITOR
