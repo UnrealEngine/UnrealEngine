@@ -89,8 +89,12 @@ void AShooterPlayerController::OnPossess(APawn* InPawn)
 		// add the player tag
 		ShooterCharacter->Tags.Add(PlayerPawnTag);
 
-		// subscribe to the pawn's bullet count updated delegate
+		// subscribe to the pawn's delegates
 		ShooterCharacter->OnBulletCountUpdated.AddDynamic(this, &AShooterPlayerController::OnBulletCountUpdated);
+		ShooterCharacter->OnDamaged.AddDynamic(this, &AShooterPlayerController::OnPawnDamaged);
+
+		// force update the life bar
+		ShooterCharacter->OnDamaged.Broadcast(1.0f);
 	}
 }
 
@@ -122,5 +126,13 @@ void AShooterPlayerController::OnBulletCountUpdated(int32 MagazineSize, int32 Bu
 	if (BulletCounterUI)
 	{
 		BulletCounterUI->BP_UpdateBulletCounter(MagazineSize, Bullets);
+	}
+}
+
+void AShooterPlayerController::OnPawnDamaged(float LifePercent)
+{
+	if (IsValid(BulletCounterUI))
+	{
+		BulletCounterUI->BP_Damaged(LifePercent);
 	}
 }

@@ -97,8 +97,8 @@ void AHorrorCharacter::DoEndSprint()
 
 void AHorrorCharacter::SprintFixedTick()
 {
-	// are we out of recovery and still have stamina?
-	if (bSprinting && !bRecovering)
+	// are we out of recovery, still have stamina and are moving faster than our walk speed?
+	if (bSprinting && !bRecovering && GetVelocity().Length() > WalkSpeed)
 	{
 
 		// do we still have meter to burn?

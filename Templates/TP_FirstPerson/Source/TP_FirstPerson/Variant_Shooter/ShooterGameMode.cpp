@@ -25,7 +25,8 @@ void AShooterGameMode::IncrementTeamScore(uint8 TeamByte)
 	}
 
 	// increment the score for the given team
-	TeamScores.Add(TeamByte, Score + 1);
+	++Score;
+	TeamScores.Add(TeamByte, Score);
 
 	// update the UI
 	ShooterUI->BP_UpdateScore(TeamByte, Score);

@@ -92,7 +92,7 @@ protected:
 protected:
 
 	/** Starts sprinting behavior */
-	UFUNCTION(BlueprintCallable, Category="Input")
+	UFUNCTION(BlueprintCallable, Category = "Input")
 	void DoStartSprint();
 
 	/** Stops sprinting behavior */
