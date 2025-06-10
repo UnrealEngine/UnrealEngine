@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+ // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -1148,10 +1148,10 @@ struct FRigVMParserASTSettings
 {
 	GENERATED_BODY()
 
-	// fold assignments / copies
+	// fold root pin assignments / copies
 	UPROPERTY(EditAnywhere, Category = "AST")
 	bool bFoldAssignments = false;
-
+	
 	// fold literals and share memory
 	UPROPERTY(EditAnywhere, Category = "AST")
 	bool bFoldLiterals = false;
@@ -1425,6 +1425,15 @@ private:
 	static UE_API FString GetLinkAsString(const FRigVMASTLinkDescription& InLink);
 
 	UE_API void IncrementCacheVersion() const;
+
+	static bool IsConstantDispatchNode(const URigVMNode* InNode);
+	static bool IsConstantDispatchValuePin(const URigVMPin* InPin);
+ 	static bool IsMakeStructDispatchNode(const URigVMNode* InNode);
+	static bool IsMakeStructDispatchElementsPin(const URigVMPin* InPin);
+	static bool IsMakeStructDispatchStructPin(const URigVMPin* InPin);
+	static bool IsBreakStructDispatchNode(const URigVMNode* InNode);
+	static bool IsBreakStructDispatchStructPin(const URigVMPin* InPin);
+	static bool IsBreakStructDispatchElementsPin(const URigVMPin* InPin);
 
 	TMap<FRigVMASTProxy, FRigVMExprAST*> SubjectToExpression;
 	TMap<FRigVMASTProxy, int32> NodeExpressionIndex;
