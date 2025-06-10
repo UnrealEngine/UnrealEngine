@@ -3,8 +3,9 @@
 #pragma once
 
 #include "StructUtils/InstancedStructContainer.h"
-#include "WorldConditionBase.h"
 #include "Templates/SubclassOf.h"
+#include "WorldConditionBase.h"
+#include "WorldConditionSchema.h"
 #include "WorldConditionQuery.generated.h"
 
 #define UE_API WORLDCONDITIONS_API
@@ -32,7 +33,7 @@ class FReferenceCollector;
  */
 
 /**
- * Struct used to store a world condition in editor. Used internally.
+ * Struct used to store a world condition in editor or to apply hotfixes. Used internally.
  * Note that the Operator and ExpressionDepth are stored here separately from the World Condition to make sure they are not reset if the Condition is empty. 
  */
 USTRUCT()
@@ -40,7 +41,6 @@ struct FWorldConditionEditable
 {
 	GENERATED_BODY()
 
-#if WITH_EDITORONLY_DATA
 	FWorldConditionEditable() = default;
 
 	FWorldConditionEditable(const uint8 InExpressionDepth, const EWorldConditionOperator InOperator, const FConstStructView InCondition)
@@ -93,7 +93,6 @@ struct FWorldConditionEditable
 	/** Instance of a world condition. */
 	UPROPERTY(EditAnywhere, Category="Default")
 	FInstancedStruct Condition;
-#endif // WITH_EDITORONLY_DATA
 };
 
 /**
@@ -204,12 +203,43 @@ struct FWorldConditionQueryDefinition
 	/** @return true of the definition has conditions and has been initialized. */
 	UE_API bool IsValid() const;
 
+	enum class EInitializationMode : uint8
+	{
+		/**
+		 * The Initialize function will create a SharedDefinition only if there are Editable conditions, otherwise it will be invalid.
+		 */
+		ResetSharedDefinitionOnEmptyConditions,
+
+		/**
+		 * The Initialize function will preserve the existing SharedDefinition if there are no Editable conditions.
+		 */
+		UseExistingSharedDefinitionOnEmptyConditions,
+
+		/**
+		 * The default initialization mode is target specific:
+		 * 
+		 * - In Editor builds:
+		 *   Editable conditions are serialized and represent the source data used to generate the runtime conditions inside the shared definition.
+		 *   SharedDefinition existence is entirely controlled by those conditions, so we use 'ResetSharedDefinitionOnEmptyConditions'.
+		 *
+		 * - In cooked builds:
+		 *   Editable conditions are not serialized in the cooked data so it is expected that the list of Editable conditions
+		 *   will be empty when external systems are calling Initialize, so we use 'UseExistingSharedDefinitionOnEmptyConditions'.
+		 */
+#if WITH_EDITORONLY_DATA
+		Default = ResetSharedDefinitionOnEmptyConditions
+#else
+		Default = UseExistingSharedDefinitionOnEmptyConditions
+#endif
+	};
+
 	/**
 	 * Initialized the condition from editable data.
 	 * @param Outer Used in logging error messages, optional
+	 * @param InitializationMode Indicates how the method will handle an empty list of Editable conditions
 	 * @return true if initialization succeeded.
 	 */
-	UE_API bool Initialize(const UObject* Outer);
+	UE_API bool Initialize(const UObject* Outer, EInitializationMode InitializationMode = EInitializationMode::Default);
 
 	UE_API bool Serialize(FArchive& Ar);
 	UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText, FArchive* InSerializingArchive = nullptr);
@@ -257,11 +287,12 @@ private:
 	UPROPERTY()
 	TSubclassOf<UWorldConditionSchema> SchemaClass = nullptr;
 
-#if WITH_EDITORONLY_DATA
-	/** Conditions used while editing, converted in to Conditions via Initialize(). */
+	/**
+	 * Conditions used while editing, converted in to Conditions via Initialize().
+	 * Those will be cleared for cooked builds but can still be used by hotfixes.
+	 */
 	UPROPERTY(EditAnywhere, Category="Default", meta=(BaseStruct = "/Script/SmartObjectsModule.WorldCondition"))
 	TArray<FWorldConditionEditable> EditableConditions;
-#endif // WITH_EDITORONLY_DATA
 };
 
 template<>

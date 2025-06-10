@@ -526,11 +526,14 @@ FText FWorldConditionQueryDefinition::GetDescription() const
 }
 #endif // WITH_EDITOR
 
-bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer)
+bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const EInitializationMode InitializationMode)
 {
-	bool bResult = true;
+	if (InitializationMode == EInitializationMode::UseExistingSharedDefinitionOnEmptyConditions
+		&& EditableConditions.IsEmpty())
+	{
+		return true;
+	}
 
-#if WITH_EDITORONLY_DATA
 	FConstSharedStruct OldSharedDefinition = SharedDefinition;
 	SharedDefinition.Reset();
 
@@ -602,9 +605,7 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer)
 	Definition.Set(SchemaClass, ValidConditions);
 	Definition.Link(Outer);
 
-#endif // WITH_EDITORONLY_DATA
-	
-	return bResult;
+	return true;
 }
 
 bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
@@ -646,11 +647,11 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 			RawDefinition->PostSerialize(Ar);
 		}
 	}
-#if WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
 	if (Ar.IsLoading()
 		|| (Ar.IsSaving() && Ar.IsPersistent()))
 	{
- 
 		// If not initialized yet, but has data, initialize on load in editor.
 		if (!SharedDefinition.IsValid() && EditableConditions.Num() > 0)
 		{
@@ -659,8 +660,16 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 			Initialize(Outer);
 		}
 	}
-#endif
-	
+
+	// Editable conditions should not exist by default when loading WorldConditions
+	// in cooked builds other than for hotfix purposes.
+	if (Ar.IsSaving()
+		&& Ar.IsCooking())
+	{
+		EditableConditions.Reset();
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	return true;
 }
 
@@ -668,7 +677,19 @@ bool FWorldConditionQueryDefinition::ImportTextItem(const TCHAR*& Buffer, int32 
 {
 	if (const TCHAR* Result = TBaseStructure<FWorldConditionQueryDefinition>::Get()->ImportText(Buffer, this, Parent, PortFlags, ErrorText, TEXT("FWorldConditionQueryDefinition"), /*bAllowNativeOverride*/false))
 	{
+#if WITH_EDITORONLY_DATA
 		Initialize(Parent);
+#else
+		// In cooked builds, this code path is allowed to reset the SharedDefinition
+		// if EditableConditions is empty in the data imported as text from a hotfix.
+		// e.g., this is required for the case where the definition was cooked with valid conditions,
+		// then they get all removed by the hotfix.
+		Initialize(Parent, EInitializationMode::ResetSharedDefinitionOnEmptyConditions);
+
+		// Editable conditions are no longer necessary after the initialization (i.e., hotfix applied)
+		EditableConditions.Reset();
+#endif
+
 		Buffer = Result;
 		return true;
 	}
