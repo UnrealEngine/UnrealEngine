@@ -6383,21 +6383,43 @@ void ULandscapeInfo::UnregisterActorComponent(ULandscapeComponent* Component)
 
 namespace LandscapeInfoBoundsHelper
 {
-	void AccumulateBounds(ALandscapeProxy* Proxy, FBox& Bounds)
+	template<class ComponentClass>
+	void AccumulateComponentBounds(TConstArrayView<TObjectPtr<ComponentClass>> InComponents, FBox& InOutBounds)
 	{
-		const bool bOnlyCollidingComponents = false;
-		const bool bIncludeChildActors = false;
-		FVector Origin;
-		FVector BoxExtents;
-
-		Proxy->GetActorBounds(bOnlyCollidingComponents, Origin, BoxExtents, bIncludeChildActors);
-
-		// Reject invalid bounds
-		if (BoxExtents != FVector::Zero())
+		for (TObjectPtr<ComponentClass> Component : InComponents)
 		{
-			Bounds += FBox::BuildAABB(Origin, BoxExtents);
+			if ((Component != nullptr) && Component->IsRegistered())
+			{
+				// Reject invalid bounds
+				const FBox& ComponentBox = Component->Bounds.GetBox();
+				if (ComponentBox.IsValid && ComponentBox.GetSize() != FVector::Zero())
+				{
+					InOutBounds += ComponentBox;
+				}
+			}
+		};
+	}
+
+	void AccumulateBounds(const ALandscapeProxy* InLandscapeProxy, FBox& InOutBounds)
+	{
+		FBox LandscapeProxyBounds = InLandscapeProxy->GetProxyBounds();
+		if (LandscapeProxyBounds.IsValid && LandscapeProxyBounds.GetSize() != FVector::Zero())
+		{
+			InOutBounds += LandscapeProxyBounds;
 		}
 	}
+}
+
+FBox ALandscapeProxy::GetProxyBounds() const
+{
+	FBox Bounds(EForceInit::ForceInit);
+	
+	// Only accumulate bounds from landscape components, so that bounds don't get artificially inflated by other components like spawned HISM (grass) components.
+	//  We include collision components, so that if this ever gets called on the server, where landscape components are missing, this is consistent
+	LandscapeInfoBoundsHelper::AccumulateComponentBounds(MakeConstArrayView(LandscapeComponents), Bounds);
+	LandscapeInfoBoundsHelper::AccumulateComponentBounds(MakeConstArrayView(CollisionComponents), Bounds);
+
+	return Bounds;
 }
 
 FBox ULandscapeInfo::GetLoadedBounds() const

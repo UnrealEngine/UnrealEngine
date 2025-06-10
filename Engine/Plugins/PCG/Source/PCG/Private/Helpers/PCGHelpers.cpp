@@ -14,6 +14,7 @@
 
 #include "Components/BillboardComponent.h"
 #include "Landscape.h"
+#include "LandscapeProxy.h"
 #include "Algo/AnyOf.h"
 #include "UObject/UObjectIterator.h"
 
@@ -131,7 +132,7 @@ namespace PCGHelpers
 			}
 		}
 		// TODO: verify this works as expected in non-editor builds
-		else if (const ALandscapeProxy* LandscapeActor = Cast<const ALandscape>(Actor))
+		else if (const ALandscapeProxy* LandscapeActor = Cast<const ALandscapeProxy>(Actor))
 		{
 			Bounds = GetLandscapeBounds(LandscapeActor);
 		}
@@ -286,7 +287,7 @@ namespace PCGHelpers
 		}
 		else
 		{
-			return GetActorBounds(InLandscape);
+			return InLandscape->GetProxyBounds();
 		}
 	}
 

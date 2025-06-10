@@ -1227,6 +1227,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Get the LandcapeActor-to-world transform with respect to landscape section offset*/
 	virtual LANDSCAPE_API FTransform LandscapeActorToWorld() const override;
 
+	/** Differs from GetActorBounds as it only considers LandscapeComponents/CollisionComponents bounds */
+	LANDSCAPE_API FBox GetProxyBounds() const;
+
 	/**
 	* Output a landscape heightmap to a render target
 	* @param InRenderTarget - Valid render target with a format of RTF_RGBA16f, RTF_RGBA32f or RTF_RGBA8
