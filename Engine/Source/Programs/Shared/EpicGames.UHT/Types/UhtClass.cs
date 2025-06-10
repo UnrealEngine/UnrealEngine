@@ -96,6 +96,11 @@ namespace EpicGames.UHT.Types
 		/// legacy generated body.  If this flag is set, generate the legacy instead of the GENERATED_BODY macros.
 		/// </summary>
 		UsesGeneratedBodyLegacy = 1 << 12,
+
+		/// <summary>
+		/// Class is marked as final
+		/// </summary>
+		Final = 1 << 13,
 	}
 
 	/// <summary>

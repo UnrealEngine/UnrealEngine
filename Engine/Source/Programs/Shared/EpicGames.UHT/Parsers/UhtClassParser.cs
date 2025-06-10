@@ -95,7 +95,10 @@ namespace EpicGames.UHT.Parsers
 					}
 
 					// Skip optional final keyword
-					topScope.TokenReader.Optional("final");
+					if (topScope.TokenReader.TryOptional("final"))
+					{
+						classObj.ClassExportFlags |= UhtClassExportFlags.Final;
+					}
 
 					// Parse the inheritance
 					UhtParserHelpers.ParseInheritance(parentScope.HeaderParser, topScope.Session.Config!, out UhtInheritance inheritance);

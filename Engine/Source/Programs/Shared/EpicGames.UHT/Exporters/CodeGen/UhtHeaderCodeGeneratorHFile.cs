@@ -1298,7 +1298,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append(Module.Api);
 				}
 
-				if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static) && !function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.Final))
+				if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static) && 
+					!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.Final) &&
+					!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.Final))
 				{
 					builder.Append("virtual");
 				}

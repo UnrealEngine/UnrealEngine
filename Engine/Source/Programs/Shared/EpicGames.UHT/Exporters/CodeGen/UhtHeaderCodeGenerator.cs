@@ -173,23 +173,38 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("static ");
 				}
-				else if (isK2Override)
+				else
 				{
-					builder.Append("virtual ");
-				}
-				// if the owning class is an interface class
-				else if (isInterface)
-				{
-					builder.Append("virtual ");
-				}
-				// this is not an event, the function is not a static function and the function is not marked final
-				else if (textType != UhtPropertyTextType.EventFunctionArgOrRetVal && !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static) && !exportFlags.HasAnyFlags(UhtFunctionExportFlags.Final))
-				{
-					builder.Append("virtual ");
-				}
-				else if (exportFlags.HasAnyFlags(UhtFunctionExportFlags.Inline))
-				{
-					builder.Append("inline ");
+					bool isVirtual = false;
+					if (outerClass != null && outerClass.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.Final))
+					{
+						//
+					}
+					else if (isK2Override)
+					{
+						isVirtual = true;
+					}
+					// if the owning class is an interface class
+					else if (isInterface)
+					{
+						isVirtual = true;
+					}
+					// this is not an event, the function is not a static function and the function is not marked final
+					else if (textType != UhtPropertyTextType.EventFunctionArgOrRetVal &&
+						!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static) &&
+						!exportFlags.HasAnyFlags(UhtFunctionExportFlags.Final))
+					{
+						isVirtual = true;
+					}
+
+					if (isVirtual)
+					{
+						builder.Append("virtual ");
+					}
+					else if (exportFlags.HasAnyFlags(UhtFunctionExportFlags.Inline))
+					{
+						builder.Append("inline ");
+					}
 				}
 			}
 
