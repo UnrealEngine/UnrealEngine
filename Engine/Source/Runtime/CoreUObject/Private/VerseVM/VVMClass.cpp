@@ -868,7 +868,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 			{
 				// We don't currently validate imported non-Verse types.
 				CastChecked<UScriptStruct>(NativeStruct);
-				return;
+				return nullptr;
 			}
 
 			check(VerseStruct->IsUHTNative());
@@ -890,7 +890,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 			{
 				// We don't currently validate imported non-Verse types.
 				CastChecked<UClass>(NativeStruct);
-				return;
+				return nullptr;
 			}
 
 			check(VerseClass->IsUHTNative());

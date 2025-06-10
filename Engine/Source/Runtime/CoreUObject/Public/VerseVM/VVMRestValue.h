@@ -97,7 +97,7 @@ private:
 	friend struct VValue;
 	friend struct VValueObject;
 	friend struct FStructuredArchiveVisitor;
-	friend FReferenceCollector;
+	friend ::FReferenceCollector;
 };
 } // namespace Verse
 
