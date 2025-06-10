@@ -248,9 +248,9 @@ void GetRootUVsAtlasUVs(FVertexFactoryInput Input, inout float2 OutAtlasUV, inou
 #endif
 }
 
+#if NUM_MATERIAL_TEXCOORDS_VERTEX
 void GetTexCoords(FVertexFactoryInput Input, inout float2 OutTexCoords[NUM_MATERIAL_TEXCOORDS_VERTEX])
 {
-#if NUM_MATERIAL_TEXCOORDS_VERTEX
 #if MANUAL_VERTEX_FETCH
 	const uint NumFetchUVs = DivideAndRoundUp2(HairCardsVF.NumUVs);
 	UNROLL
@@ -291,8 +291,8 @@ void GetTexCoords(FVertexFactoryInput Input, inout float2 OutTexCoords[NUM_MATER
 	OutTexCoords[7] = Input.TexCoords3.zw;
 	#endif
 #endif  //MANUAL_VERTEX_FETCH 
-#endif // NUM_MATERIAL_TEXCOORDS_VERTEX
 }
+#endif // NUM_MATERIAL_TEXCOORDS_VERTEX
 
 /** Converts from vertex factory specific input to a FMaterialVertexParameters, which is used by vertex shader material inputs. */
 FMaterialVertexParameters GetMaterialVertexParameters(
