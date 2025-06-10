@@ -118,13 +118,27 @@ namespace Gauntlet
 						.First();
 					GetJobStepResponse Step = JobBatch.Steps.Where(Step => Step.Id == StepId).First();
 
-					if (Step.Annotations.TryGetValue("DeviceReserve", out string Value) && Value.Equals("Begin", StringComparison.InvariantCultureIgnoreCase))
+					if (Step.Annotations.TryGetValue("DeviceReserve", out string Value))
 					{
-						Log.Verbose("Detected running step as the beginning of a reservation block. Any devices used will be cleaned");
-						DevicePool.IsInstallStep = true;
-						DevicePool.DeviceReservationBlock = true;
-						DevicePool.SkipInstall = false;
-						DevicePool.FullClean = true;
+						bool InstallStep = false;
+						if (Value.Equals("Begin", StringComparison.InvariantCultureIgnoreCase))
+						{
+							Log.Verbose("Detected running step as the beginning of a reservation block. Any devices used will be cleaned");
+							InstallStep = true;
+						}
+						else if (Value.Equals("Install", StringComparison.InvariantCultureIgnoreCase))
+						{
+							Log.Verbose("Detected running step an explicit install step within a reservation block. Any devices used will be cleaned");
+							InstallStep = true;
+						}
+
+						if (InstallStep)
+						{
+							DevicePool.IsInstallStep = true;
+							DevicePool.DeviceReservationBlock = true;
+							DevicePool.SkipInstall = false;
+							DevicePool.FullClean = true;
+						}
 					}
 					else
 					{
@@ -142,6 +156,7 @@ namespace Gauntlet
 								DevicePool.DeviceReservationBlock = true;
 								DevicePool.SkipInstall = true;
 								DevicePool.FullClean = false;
+								break;
 							}
 						}
 					}
