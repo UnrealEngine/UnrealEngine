@@ -4740,7 +4740,16 @@ void UWorld::InternalUpdateStreamingState()
 
 	// Update streaming levels state using streaming volumes.
 	// Issues level streaming load/unload requests based on local players being inside/outside level streaming volumes.
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	static FName TransactionalWorkName(TEXT("UWorld::InternalUpdateStreamingState"));
+	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName,[this]()
+	{
+		ProcessLevelStreamingVolumes();
+	});
+#else
 	ProcessLevelStreamingVolumes();
+#endif
 
 	// Update WorldComposition required streaming levels
 	if (WorldComposition)
