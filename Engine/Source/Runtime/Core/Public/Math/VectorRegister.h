@@ -58,13 +58,13 @@ struct alignas(16) PersistentVectorRegister4Double
 		VectorStore(VectorRegister4Double(Register), XYZW);
 	}
 
-	FORCEINLINE PersistentVectorRegister4Double& operator=(const VectorRegister4Double& Register)
+	inline PersistentVectorRegister4Double& operator=(const VectorRegister4Double& Register)
 	{
 		VectorStore(Register, XYZW);
 		return *this;
 	}
 
-	FORCEINLINE PersistentVectorRegister4Double& operator=(const VectorRegister4Float& Register)
+	inline PersistentVectorRegister4Double& operator=(const VectorRegister4Float& Register)
 	{
 		VectorStore(VectorRegister4Double(Register), XYZW);
 		return *this;

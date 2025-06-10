@@ -17,14 +17,14 @@ class FOctreeNodeContext;
 struct FMath;
 
 
-FORCEINLINE bool FOctreeChildNodeSubset::Contains(FOctreeChildNodeRef ChildRef) const
+inline bool FOctreeChildNodeSubset::Contains(FOctreeChildNodeRef ChildRef) const
 {
 	// This subset contains the child if it has all the bits set that are set for the subset containing only the child node.
 	const FOctreeChildNodeSubset ChildSubset(ChildRef);
 	return (ChildBits & ChildSubset.ChildBits) == ChildSubset.ChildBits;
 }
 
-FORCEINLINE FOctreeChildNodeSubset FOctreeNodeContext::GetIntersectingChildren(const FBoxCenterAndExtent& QueryBounds) const
+inline FOctreeChildNodeSubset FOctreeNodeContext::GetIntersectingChildren(const FBoxCenterAndExtent& QueryBounds) const
 {
 	FOctreeChildNodeSubset Result;
 
@@ -52,7 +52,7 @@ FORCEINLINE FOctreeChildNodeSubset FOctreeNodeContext::GetIntersectingChildren(c
 	return Result;
 }
 
-FORCEINLINE FOctreeChildNodeRef FOctreeNodeContext::GetContainingChild(const FBoxCenterAndExtent& QueryBounds) const
+inline FOctreeChildNodeRef FOctreeNodeContext::GetContainingChild(const FBoxCenterAndExtent& QueryBounds) const
 {
 	FOctreeChildNodeRef Result;
 

@@ -70,7 +70,7 @@ public:
 /* FOrientedBox inline functions
  *****************************************************************************/
 
-FORCEINLINE void FOrientedBox::CalcVertices( FVector* Verts ) const
+inline void FOrientedBox::CalcVertices( FVector* Verts ) const
 {
 	const float Signs[] = { -1.0f, 1.0f };
 
@@ -86,7 +86,7 @@ FORCEINLINE void FOrientedBox::CalcVertices( FVector* Verts ) const
 	}
 }
 
-FORCEINLINE FFloatInterval FOrientedBox::Project( const FVector& Axis ) const
+inline FFloatInterval FOrientedBox::Project( const FVector& Axis ) const
 {
 	// Consider:
 	//   max { dot(Center +- ExtentX * AxisX +- ExtentY * AxisY +- ExtentZ * AxisZ, Axis) }

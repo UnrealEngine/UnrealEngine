@@ -24,7 +24,7 @@ namespace Math
 
  // Constructors.
 template<typename T>
-FORCEINLINE  TMatrix<T>::TMatrix(const TPlane<T>& InX, const TPlane<T>& InY, const TPlane<T>& InZ, const TPlane<T>& InW)
+inline  TMatrix<T>::TMatrix(const TPlane<T>& InX, const TPlane<T>& InY, const TPlane<T>& InZ, const TPlane<T>& InW)
 {
 	M[0][0] = InX.X; M[0][1] = InX.Y;  M[0][2] = InX.Z;  M[0][3] = InX.W;
 	M[1][0] = InY.X; M[1][1] = InY.Y;  M[1][2] = InY.Z;  M[1][3] = InY.W;
@@ -34,7 +34,7 @@ FORCEINLINE  TMatrix<T>::TMatrix(const TPlane<T>& InX, const TPlane<T>& InY, con
 }
 
 template<typename T>
-FORCEINLINE  TMatrix<T>::TMatrix(const TVector<T>& InX, const TVector<T>& InY, const TVector<T>& InZ, const TVector<T>& InW)
+inline  TMatrix<T>::TMatrix(const TVector<T>& InX, const TVector<T>& InY, const TVector<T>& InZ, const TVector<T>& InW)
 {
 	M[0][0] = InX.X; M[0][1] = InX.Y;  M[0][2] = InX.Z;  M[0][3] = 0.0f;
 	M[1][0] = InY.X; M[1][1] = InY.Y;  M[1][2] = InY.Z;  M[1][3] = 0.0f;
@@ -55,7 +55,7 @@ inline void  TMatrix<T>::SetIdentity()
 
 
 template<typename T>
-FORCEINLINE void TMatrix<T>::operator*=(const TMatrix<T>& Other)
+inline void TMatrix<T>::operator*=(const TMatrix<T>& Other)
 {
 	VectorMatrixMultiply(this, this, &Other);
 	DiagnosticCheckNaN();
@@ -63,7 +63,7 @@ FORCEINLINE void TMatrix<T>::operator*=(const TMatrix<T>& Other)
 
 
 template<typename T>
-FORCEINLINE TMatrix<T> TMatrix<T>::operator*(const TMatrix<T>& Other) const
+inline TMatrix<T> TMatrix<T>::operator*(const TMatrix<T>& Other) const
 {
 	TMatrix<T> Result;
 	VectorMatrixMultiply(&Result, this, &Other);
@@ -73,7 +73,7 @@ FORCEINLINE TMatrix<T> TMatrix<T>::operator*(const TMatrix<T>& Other) const
 
 
 template<typename T>
-FORCEINLINE TMatrix<T>	TMatrix<T>::operator+(const TMatrix<T>& Other) const
+inline TMatrix<T>	TMatrix<T>::operator+(const TMatrix<T>& Other) const
 {
 	TMatrix<T> ResultMat;
 
@@ -90,14 +90,14 @@ FORCEINLINE TMatrix<T>	TMatrix<T>::operator+(const TMatrix<T>& Other) const
 }
 
 template<typename T>
-FORCEINLINE void TMatrix<T>::operator+=(const TMatrix<T>& Other)
+inline void TMatrix<T>::operator+=(const TMatrix<T>& Other)
 {
 	*this = *this + Other;
 	DiagnosticCheckNaN();
 }
 
 template<typename T>
-FORCEINLINE TMatrix<T> TMatrix<T>::operator*(T Other) const
+inline TMatrix<T> TMatrix<T>::operator*(T Other) const
 {
 	TMatrix<T> ResultMat;
 
@@ -114,7 +114,7 @@ FORCEINLINE TMatrix<T> TMatrix<T>::operator*(T Other) const
 }
 
 template<typename T>
-FORCEINLINE void TMatrix<T>::operator*=(T Other)
+inline void TMatrix<T>::operator*=(T Other)
 {
 	*this = *this * Other;
 	DiagnosticCheckNaN();
@@ -167,7 +167,7 @@ inline bool TMatrix<T>::operator!=(const TMatrix<T>& Other) const
 // Homogeneous transform.
 
 template<typename T>
-FORCEINLINE TVector4<T> TMatrix<T>::TransformFVector4(const TVector4<T>& P) const
+inline TVector4<T> TMatrix<T>::TransformFVector4(const TVector4<T>& P) const
 {
 	TVector4<T> Result;
 	TVectorRegisterType<T> VecP = VectorLoadAligned(&P);
@@ -188,7 +188,7 @@ FORCEINLINE TVector4<T> TMatrix<T>::TransformPosition(const TVector<T>& V) const
 
 /** Inverts the matrix and then transforms V - correctly handles scaling in this matrix. */
 template<typename T>
-FORCEINLINE TVector<T> TMatrix<T>::InverseTransformPosition(const TVector<T>& V) const
+inline TVector<T> TMatrix<T>::InverseTransformPosition(const TVector<T>& V) const
 {
 	TMatrix<T> InvSelf = this->InverseFast();
 	return InvSelf.TransformPosition(V);
@@ -208,7 +208,7 @@ FORCEINLINE TVector4<T> TMatrix<T>::TransformVector(const TVector<T>& V) const
 
 /** Faster version of InverseTransformVector that assumes no scaling. WARNING: Will NOT work correctly if there is scaling in the matrix. */
 template<typename T>
-FORCEINLINE TVector<T> TMatrix<T>::InverseTransformVector(const TVector<T>& V) const
+inline TVector<T> TMatrix<T>::InverseTransformVector(const TVector<T>& V) const
 {
 	TMatrix<T> InvSelf = this->InverseFast();
 	return InvSelf.TransformVector(V);
@@ -218,7 +218,7 @@ FORCEINLINE TVector<T> TMatrix<T>::InverseTransformVector(const TVector<T>& V) c
 // Transpose.
 
 template<typename T>
-FORCEINLINE TMatrix<T> TMatrix<T>::GetTransposed() const
+inline TMatrix<T> TMatrix<T>::GetTransposed() const
 {
 	TMatrix<T>	Result;
 
@@ -249,7 +249,7 @@ FORCEINLINE TMatrix<T> TMatrix<T>::GetTransposed() const
 * Convert this Atom to the 3x4 transpose of the transformation matrix.
 */
 template<typename T>
-FORCEINLINE void TMatrix<T>::To3x4MatrixTranspose(T* Out) const
+inline void TMatrix<T>::To3x4MatrixTranspose(T* Out) const
 {
 	const T* RESTRICT Src = &(M[0][0]);
 	T* RESTRICT Dest = Out;
@@ -271,7 +271,7 @@ FORCEINLINE void TMatrix<T>::To3x4MatrixTranspose(T* Out) const
 }
 
 template<>
-FORCEINLINE void TMatrix<float>::To3x4MatrixTranspose(float* Out) const
+inline void TMatrix<float>::To3x4MatrixTranspose(float* Out) const
 {
 	const float* RESTRICT Src = &(M[0][0]);
 	float* RESTRICT Dest = Out;
@@ -552,7 +552,7 @@ inline TMatrix<T> TMatrix<T>::RemoveTranslation() const
 }
 
 template<typename T>
-FORCEINLINE TMatrix<T> TMatrix<T>::ConcatTranslation(const TVector<T>& Translation) const
+inline TMatrix<T> TMatrix<T>::ConcatTranslation(const TVector<T>& Translation) const
 {
 	TMatrix<T> Result;
 
@@ -753,7 +753,7 @@ inline void TMatrix<T>::SetColumn(int32 i, TVector<T> Value)
 }
 
 template <typename T>
-FORCEINLINE bool MakeFrustumPlane(T A, T B, T C, T D, TPlane<T>& OutPlane)
+inline bool MakeFrustumPlane(T A, T B, T C, T D, TPlane<T>& OutPlane)
 {
 	const T	LengthSquared = A * A + B * B + C * C;
 	if (LengthSquared > UE_DELTA * UE_DELTA)
@@ -768,7 +768,7 @@ FORCEINLINE bool MakeFrustumPlane(T A, T B, T C, T D, TPlane<T>& OutPlane)
 
 // Frustum plane extraction. Assumes reverse Z. Near is depth == 1. Far is depth == 0.
 template<typename T>
-FORCEINLINE bool TMatrix<T>::GetFrustumNearPlane(TPlane<T>& OutPlane) const
+inline bool TMatrix<T>::GetFrustumNearPlane(TPlane<T>& OutPlane) const
 {
 	return MakeFrustumPlane(
 		M[0][3] - M[0][2],
@@ -780,7 +780,7 @@ FORCEINLINE bool TMatrix<T>::GetFrustumNearPlane(TPlane<T>& OutPlane) const
 }
 
 template<typename T>
-FORCEINLINE bool TMatrix<T>::GetFrustumFarPlane(TPlane<T>& OutPlane) const
+inline bool TMatrix<T>::GetFrustumFarPlane(TPlane<T>& OutPlane) const
 {
 	return MakeFrustumPlane(
 		M[0][2],
@@ -792,7 +792,7 @@ FORCEINLINE bool TMatrix<T>::GetFrustumFarPlane(TPlane<T>& OutPlane) const
 }
 
 template<typename T>
-FORCEINLINE bool TMatrix<T>::GetFrustumLeftPlane(TPlane<T>& OutPlane) const
+inline bool TMatrix<T>::GetFrustumLeftPlane(TPlane<T>& OutPlane) const
 {
 	return MakeFrustumPlane(
 		M[0][3] + M[0][0],
@@ -804,7 +804,7 @@ FORCEINLINE bool TMatrix<T>::GetFrustumLeftPlane(TPlane<T>& OutPlane) const
 }
 
 template<typename T>
-FORCEINLINE bool TMatrix<T>::GetFrustumRightPlane(TPlane<T>& OutPlane) const
+inline bool TMatrix<T>::GetFrustumRightPlane(TPlane<T>& OutPlane) const
 {
 	return MakeFrustumPlane(
 		M[0][3] - M[0][0],
@@ -816,7 +816,7 @@ FORCEINLINE bool TMatrix<T>::GetFrustumRightPlane(TPlane<T>& OutPlane) const
 }
 
 template<typename T>
-FORCEINLINE bool TMatrix<T>::GetFrustumTopPlane(TPlane<T>& OutPlane) const
+inline bool TMatrix<T>::GetFrustumTopPlane(TPlane<T>& OutPlane) const
 {
 	return MakeFrustumPlane(
 		M[0][3] - M[0][1],
@@ -828,7 +828,7 @@ FORCEINLINE bool TMatrix<T>::GetFrustumTopPlane(TPlane<T>& OutPlane) const
 }
 
 template<typename T>
-FORCEINLINE bool TMatrix<T>::GetFrustumBottomPlane(TPlane<T>& OutPlane) const
+inline bool TMatrix<T>::GetFrustumBottomPlane(TPlane<T>& OutPlane) const
 {
 	return MakeFrustumPlane(
 		M[0][3] + M[0][1],
@@ -937,7 +937,7 @@ inline TPlane<T> UE::Math::TPlane<T>::TransformByUsingAdjointT(const TMatrix<T>&
 */
 
 template<typename T>
-FORCEINLINE TBasisVectorMatrix<T>::TBasisVectorMatrix(const TVector<T>& XAxis,const TVector<T>& YAxis,const TVector<T>& ZAxis,const TVector<T>& Origin)
+inline TBasisVectorMatrix<T>::TBasisVectorMatrix(const TVector<T>& XAxis,const TVector<T>& YAxis,const TVector<T>& ZAxis,const TVector<T>& Origin)
 {
 	for(uint32 RowIndex = 0;RowIndex < 3;RowIndex++)
 	{
@@ -955,7 +955,7 @@ FORCEINLINE TBasisVectorMatrix<T>::TBasisVectorMatrix(const TVector<T>& XAxis,co
 
 
 template<typename T>
-FORCEINLINE TLookFromMatrix<T>::TLookFromMatrix(const TVector<T>& EyePosition, const TVector<T>& LookDirection, const TVector<T>& UpVector)
+inline TLookFromMatrix<T>::TLookFromMatrix(const TVector<T>& EyePosition, const TVector<T>& LookDirection, const TVector<T>& UpVector)
 {
 	const TVector<T> ZAxis = LookDirection.GetSafeNormal();
 	const TVector<T> XAxis = (UpVector ^ ZAxis).GetSafeNormal();

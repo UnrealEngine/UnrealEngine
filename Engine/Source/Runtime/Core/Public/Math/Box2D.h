@@ -203,7 +203,7 @@ public:
 	 * @param Point The point.
 	 * @return The distance.
 	 */
-	[[nodiscard]] FORCEINLINE T ComputeSquaredDistanceToPoint( const TVector2<T>& Point ) const
+	[[nodiscard]] inline T ComputeSquaredDistanceToPoint( const TVector2<T>& Point ) const
 	{
 		// Accumulates the distance as we iterate axis
 		T DistSquared = 0.f;
@@ -504,7 +504,7 @@ TBox2<T>::TBox2(const TArray<TVector2<T>>& Points)
 
 
 template<typename T>
-FORCEINLINE TBox2<T>& TBox2<T>::operator+=( const TVector2<T> &Other )
+inline TBox2<T>& TBox2<T>::operator+=( const TVector2<T> &Other )
 {
 	if (bIsValid)
 	{
@@ -525,7 +525,7 @@ FORCEINLINE TBox2<T>& TBox2<T>::operator+=( const TVector2<T> &Other )
 }
 
 template<typename T>
-FORCEINLINE TBox2<T>& TBox2<T>::operator+=( const TBox2<T>& Other )
+inline TBox2<T>& TBox2<T>::operator+=( const TBox2<T>& Other )
 {
 	if (bIsValid && Other.bIsValid)
 	{
@@ -544,7 +544,7 @@ FORCEINLINE TBox2<T>& TBox2<T>::operator+=( const TBox2<T>& Other )
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TBox2<T>::GetClosestPointTo( const TVector2<T>& Point ) const
+inline TVector2<T> TBox2<T>::GetClosestPointTo( const TVector2<T>& Point ) const
 {
 	// start by considering the point inside the box
 	TVector2<T> ClosestPoint = Point;
@@ -595,7 +595,7 @@ TBox2<T> TBox2<T>::Overlap(const TBox2<T>& Other) const
 }
 
 template<typename T>
-FORCEINLINE bool TBox2<T>::Intersect( const TBox2<T> & Other ) const
+inline bool TBox2<T>::Intersect( const TBox2<T> & Other ) const
 {
 	if ((Min.X > Other.Max.X) || (Other.Min.X > Max.X))
 	{

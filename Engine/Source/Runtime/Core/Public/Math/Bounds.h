@@ -17,21 +17,21 @@ struct TBounds
 	TVector4<T>	Min = TVector4<T>(  TNumericLimits<T>::Max(),  TNumericLimits<T>::Max(),  TNumericLimits<T>::Max() );
 	TVector4<T>	Max = TVector4<T>( -TNumericLimits<T>::Max(), -TNumericLimits<T>::Max(), -TNumericLimits<T>::Max() );
 
-	FORCEINLINE TBounds<T>& operator=( const TVector<T>& Other )
+	inline TBounds<T>& operator=( const TVector<T>& Other )
 	{
 		Min = Other;
 		Max = Other;
 		return *this;
 	}
 
-	FORCEINLINE TBounds<T>& operator+=( const TVector<T>& Other )
+	inline TBounds<T>& operator+=( const TVector<T>& Other )
 	{
 		VectorStoreAligned( VectorMin( VectorLoadAligned( &Min ), VectorLoadFloat3( &Other ) ), &Min );
 		VectorStoreAligned( VectorMax( VectorLoadAligned( &Max ), VectorLoadFloat3( &Other ) ), &Max );
 		return *this;
 	}
 
-	FORCEINLINE TBounds<T>& operator+=( const TBounds<T>& Other )
+	inline TBounds<T>& operator+=( const TBounds<T>& Other )
 	{
 		VectorStoreAligned( VectorMin( VectorLoadAligned( &Min ), VectorLoadAligned( &Other.Min ) ), &Min );
 		VectorStoreAligned( VectorMax( VectorLoadAligned( &Max ), VectorLoadAligned( &Other.Max ) ), &Max );
@@ -43,7 +43,7 @@ struct TBounds
 		return TBounds<T>(*this) += Other;
 	}
 
-	[[nodiscard]] FORCEINLINE bool Intersect( const TBounds<T>& Other ) const
+	[[nodiscard]] inline bool Intersect( const TBounds<T>& Other ) const
 	{
 		int Separated;
 		Separated  = VectorAnyGreaterThan( VectorLoadAligned( &Min ), VectorLoadAligned( &Other.Max ) );
@@ -52,14 +52,14 @@ struct TBounds
 		return Separated == 0;
 	}
 
-	[[nodiscard]] FORCEINLINE bool Contains( const TBounds<T>& Other ) const
+	[[nodiscard]] inline bool Contains( const TBounds<T>& Other ) const
 	{
 		int MaskMin = VectorMaskBits( VectorCompareLE( VectorLoadAligned( &Min ), VectorLoadAligned( &Other.Min ) ) );
 		int MaskMax = VectorMaskBits( VectorCompareGE( VectorLoadAligned( &Max ), VectorLoadAligned( &Other.Max ) ) );
 		return ( MaskMin & MaskMax & 7 ) == 7;
 	}
 
-	[[nodiscard]] FORCEINLINE T DistSqr( const TVector<T>& Point ) const
+	[[nodiscard]] inline T DistSqr( const TVector<T>& Point ) const
 	{
 		auto rMin		= VectorLoadAligned( &Min );
 		auto rMax		= VectorLoadAligned( &Max );
@@ -83,14 +83,14 @@ struct TBounds
 		return (Max - Min);
 	}
 
-	[[nodiscard]] FORCEINLINE T GetSurfaceArea() const
+	[[nodiscard]] inline T GetSurfaceArea() const
 	{
 		TVector<T> Size = Max - Min;
 		return 0.5f * (Size.X * Size.Y + Size.X * Size.Z + Size.Y * Size.Z);
 	}
 
 	template< typename U >
-	[[nodiscard]] FORCEINLINE auto ToAbsolute( const TVector<U>& Offset ) const
+	[[nodiscard]] inline auto ToAbsolute( const TVector<U>& Offset ) const
 	{
 		using CommonType = typename std::common_type<T, U>::type;
 
@@ -101,7 +101,7 @@ struct TBounds
 	}
 
 	template< typename U >
-	[[nodiscard]] FORCEINLINE TBounds< float > ToRelative( const TVector<U>& Offset ) const
+	[[nodiscard]] inline TBounds< float > ToRelative( const TVector<U>& Offset ) const
 	{
 		using CommonType = typename std::common_type<T, U>::type;
 
@@ -111,7 +111,7 @@ struct TBounds
 		return Bounds;
 	}
 
-	FORCEINLINE friend FArchive& operator<<( FArchive& Ar, TBounds<T>& Bounds )
+	inline friend FArchive& operator<<( FArchive& Ar, TBounds<T>& Bounds )
 	{
 		Ar << Bounds.Min;
 		Ar << Bounds.Max;

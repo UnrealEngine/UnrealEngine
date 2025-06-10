@@ -94,7 +94,7 @@ public:
 	 * @return Bound value.
 	 * @see IsOpen
 	 */
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE ElementValueOrConstRef GetValue() const
+	[[nodiscard]] inline ElementValueOrConstRef GetValue() const
 	{
 		check(Type != ERangeBoundTypes::Open);
 
@@ -110,7 +110,7 @@ public:
 	 * @param NewValue New bound value.
 	 * @see IsClosed
 	 */
-	FORCEINLINE_DEBUGGABLE void SetValue(ElementValueOrConstRef NewValue)
+	inline void SetValue(ElementValueOrConstRef NewValue)
 	{
 		check(Type != ERangeBoundTypes::Open);
 
@@ -190,7 +190,7 @@ public:
 	 * @param Value The bound value.
 	 * @return An exclusive closed bound.
 	 */
-	[[nodiscard]] static FORCEINLINE TRangeBound Exclusive(ElementValueOrConstRef Value)
+	[[nodiscard]] static inline TRangeBound Exclusive(ElementValueOrConstRef Value)
 	{
 		TRangeBound Result;
 
@@ -206,7 +206,7 @@ public:
 	 * @param Value The bound value.
 	 * @return An inclusive closed bound.
 	 */
-	[[nodiscard]] static FORCEINLINE TRangeBound Inclusive(ElementValueOrConstRef Value)
+	[[nodiscard]] static inline TRangeBound Inclusive(ElementValueOrConstRef Value)
 	{
 		TRangeBound Result;
 
@@ -221,7 +221,7 @@ public:
 	 *
 	 * @return An open bound.
 	 */
-	[[nodiscard]] static FORCEINLINE TRangeBound Open()
+	[[nodiscard]] static inline TRangeBound Open()
 	{
 		TRangeBound Result;
 
@@ -239,7 +239,7 @@ public:
 	 *
 	 * @return A new bound.
 	 */
-	[[nodiscard]] static FORCEINLINE TRangeBound FlipInclusion(const TRangeBound& Bound)
+	[[nodiscard]] static inline TRangeBound FlipInclusion(const TRangeBound& Bound)
 	{
 		if (Bound.IsExclusive())
 		{
@@ -261,7 +261,7 @@ public:
 	 * @param B The second lower bound.
 	 * @return The greater lower bound.
 	 */
-	[[nodiscard]] static FORCEINLINE const TRangeBound& MaxLower(const TRangeBound& A, const TRangeBound& B)
+	[[nodiscard]] static inline const TRangeBound& MaxLower(const TRangeBound& A, const TRangeBound& B)
 	{
 		if (A.IsOpen()) { return B; }
 		if (B.IsOpen()) { return A; }
@@ -279,7 +279,7 @@ public:
 	 * @param B The second upper bound.
 	 * @return The greater upper bound.
 	 */
-	[[nodiscard]] static FORCEINLINE const TRangeBound& MaxUpper(const TRangeBound& A, const TRangeBound& B)
+	[[nodiscard]] static inline const TRangeBound& MaxUpper(const TRangeBound& A, const TRangeBound& B)
 	{
 		if (A.IsOpen()) { return A; }
 		if (B.IsOpen()) { return B; }
@@ -297,7 +297,7 @@ public:
 	 * @param B The second lower bound.
 	 * @return The lesser lower bound.
 	 */
-	[[nodiscard]] static FORCEINLINE const TRangeBound& MinLower(const TRangeBound& A, const TRangeBound& B)
+	[[nodiscard]] static inline const TRangeBound& MinLower(const TRangeBound& A, const TRangeBound& B)
 	{
 		if (A.IsOpen()) { return A; }
 		if (B.IsOpen()) { return B; }
@@ -315,7 +315,7 @@ public:
 	 * @param B The second upper bound.
 	 * @return The lesser upper bound.
 	 */
-	[[nodiscard]] static FORCEINLINE const TRangeBound& MinUpper(const TRangeBound& A, const TRangeBound& B)
+	[[nodiscard]] static inline const TRangeBound& MinUpper(const TRangeBound& A, const TRangeBound& B)
 	{
 		if (A.IsOpen()) { return B; }
 		if (B.IsOpen()) { return A; }

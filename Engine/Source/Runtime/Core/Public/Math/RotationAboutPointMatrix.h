@@ -48,7 +48,7 @@ public:
 };
 
 template<typename T>
-FORCEINLINE TRotationAboutPointMatrix<T>::TRotationAboutPointMatrix(const TRotator<T>& Rot, const TVector<T>& Origin)
+inline TRotationAboutPointMatrix<T>::TRotationAboutPointMatrix(const TRotator<T>& Rot, const TVector<T>& Origin)
 	: TRotationTranslationMatrix<T>(Rot, Origin)
 {
 	// FRotationTranslationMatrix generates R * T.

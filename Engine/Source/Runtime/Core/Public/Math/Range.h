@@ -466,7 +466,7 @@ public:
 	 * @return Between 0 and 2 remaining ranges.
 	 * @see Hull, Intersection, Union
 	 */
-	[[nodiscard]] static FORCEINLINE TArray<TRange> Difference(const TRange& X, const TRange& Y)
+	[[nodiscard]] static inline TArray<TRange> Difference(const TRange& X, const TRange& Y)
 	{
 		TArray<TRange> Result;
 
@@ -503,7 +503,7 @@ public:
 	 * @return The hull.
 	 * @see Difference, Intersection, Union
 	 */
-	[[nodiscard]] static FORCEINLINE TRange Hull(const TRange& X, const TRange& Y)
+	[[nodiscard]] static inline TRange Hull(const TRange& X, const TRange& Y)
 	{
 		if (X.IsEmpty())
 		{
@@ -525,7 +525,7 @@ public:
 	 * @return The hull.
 	 * @see Difference, Intersection, Union
 	 */
-	[[nodiscard]] static FORCEINLINE TRange Hull(const TArray<TRange>& Ranges)
+	[[nodiscard]] static inline TRange Hull(const TArray<TRange>& Ranges)
 	{
 		if (Ranges.Num() == 0)
 		{
@@ -552,7 +552,7 @@ public:
 	 * @return The intersection, or an empty range if the ranges do not overlap.
 	 * @see Difference, Hull, Union
 	 */
-	[[nodiscard]] static FORCEINLINE TRange Intersection(const TRange& X, const TRange& Y)
+	[[nodiscard]] static inline TRange Intersection(const TRange& X, const TRange& Y)
 	{
 		if (X.IsEmpty())
 		{
@@ -574,7 +574,7 @@ public:
 	 * @return The intersection.
 	 * @see Difference, Hull, Union
 	 */
-	[[nodiscard]] static FORCEINLINE TRange Intersection(const TArray<TRange>& Ranges)
+	[[nodiscard]] static inline TRange Intersection(const TArray<TRange>& Ranges)
 	{
 		if (Ranges.Num() == 0)
 		{
@@ -601,7 +601,7 @@ public:
 	 * @return The union, or both ranges if the two ranges are not contiguous, or no ranges if both ranges are empty.
 	 * @see Difference, Hull, Intersection
 	 */
-	[[nodiscard]] static FORCEINLINE TArray<TRange> Union(const TRange& X, const TRange& Y)
+	[[nodiscard]] static inline TArray<TRange> Union(const TRange& X, const TRange& Y)
 	{
 		TArray<TRange> OutRanges;
 

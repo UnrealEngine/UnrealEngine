@@ -32,7 +32,7 @@ public:
 };
 
 template<typename T>
-FORCEINLINE TInverseRotationMatrix<T>::TInverseRotationMatrix(const TRotator<T>& Rot)
+inline TInverseRotationMatrix<T>::TInverseRotationMatrix(const TRotator<T>& Rot)
 	: TMatrix<T>(
 		TMatrix<T>( // Yaw
 			TPlane<T>(+FMath::Cos(Rot.Yaw * UE_PI / 180.f), -FMath::Sin(Rot.Yaw * UE_PI / 180.f), 0.0f, 0.0f),

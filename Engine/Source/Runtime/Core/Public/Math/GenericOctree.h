@@ -91,7 +91,7 @@ public:
 	 * Warning: this operates on the W of the bounds positions!
 	 * @return true if the boxes intersect, or false.
 	 */
-	[[nodiscard]] friend FORCEINLINE bool Intersect(const FBoxCenterAndExtent& A,const FBoxCenterAndExtent& B)
+	[[nodiscard]] friend inline bool Intersect(const FBoxCenterAndExtent& A,const FBoxCenterAndExtent& B)
 	{
 		// CenterDifference is the vector between the centers of the bounding boxes.
 		const VectorRegister CenterDifference = VectorAbs(VectorSubtract(VectorLoadAligned(&A.Center),VectorLoadAligned(&B.Center)));
@@ -109,7 +109,7 @@ public:
 	 * @return true if the boxes intersect, or false.
 	 */
 	template<typename TExtent>
-	[[nodiscard]] friend FORCEINLINE bool Intersect(const UE::Math::TBoxSphereBounds<FReal, TExtent>& A,const FBoxCenterAndExtent& B)
+	[[nodiscard]] friend inline bool Intersect(const UE::Math::TBoxSphereBounds<FReal, TExtent>& A,const FBoxCenterAndExtent& B)
 	{
 		// CenterDifference is the vector between the centers of the bounding boxes.
 		const VectorRegister CenterDifference = VectorAbs(VectorSubtract(VectorLoadFloat3_W0(&A.Origin),VectorLoadAligned(&B.Center)));
@@ -127,7 +127,7 @@ public:
 	 * @param A box given in center - radius form as four contiguous floats
 	 * @return true if the boxes intersect, or false.
 	 */
-	[[nodiscard]] friend FORCEINLINE bool Intersect(const float A[4],const FBoxCenterAndExtent& B)
+	[[nodiscard]] friend inline bool Intersect(const float A[4],const FBoxCenterAndExtent& B)
 	{
 		// CenterDifference is the vector between the centers of the bounding boxes.
 		const VectorRegister CenterDifference = VectorAbs(VectorSubtract(VectorLoadFloat3_W0(A),VectorLoadAligned(&B.Center)));

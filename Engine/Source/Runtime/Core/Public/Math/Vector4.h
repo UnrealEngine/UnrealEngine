@@ -75,7 +75,7 @@ public:
 	 * @param InW W Coordinate.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	[[nodiscard]] FORCEINLINE TVector4(const UE::Math::TVector<T>& InVector, FArg InW)
+	[[nodiscard]] inline TVector4(const UE::Math::TVector<T>& InVector, FArg InW)
 		: X(InVector.X)
 		, Y(InVector.Y)
 		, Z(InVector.Z)
@@ -91,7 +91,7 @@ public:
 	 */
 
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	[[nodiscard]] FORCEINLINE TVector4(const UE::Math::TVector4<T>& InVector, FArg OverrideW)
+	[[nodiscard]] inline TVector4(const UE::Math::TVector4<T>& InVector, FArg OverrideW)
 		: X(InVector.X)
 		, Y(InVector.Y)
 		, Z(InVector.Z)
@@ -105,7 +105,7 @@ public:
 	 *
 	 * @param InColour Color used to set vector.
 	 */
-	[[nodiscard]] FORCEINLINE TVector4(const FLinearColor& InColor)
+	[[nodiscard]] inline TVector4(const FLinearColor& InColor)
 		: X(InColor.R)
 		, Y(InColor.G)
 		, Z(InColor.B)
@@ -120,7 +120,7 @@ public:
 	 * @param InColour Color used to set XYZ.
 	 * @param InOverrideW
 	 */
-	[[nodiscard]] FORCEINLINE TVector4(const FLinearColor& InColor, T InOverrideW)
+	[[nodiscard]] inline TVector4(const FLinearColor& InColor, T InOverrideW)
 		: X(InColor.R)
 		, Y(InColor.G)
 		, Z(InColor.B)
@@ -287,7 +287,7 @@ public:
 	 * @return The result of division.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	[[nodiscard]] FORCEINLINE TVector4<T> operator/(FArg Scale) const
+	[[nodiscard]] inline TVector4<T> operator/(FArg Scale) const
 	{
 		const T RScale = T(1.0f) / Scale;
 		return TVector4(X * RScale, Y * RScale, Z * RScale, W * RScale);
@@ -332,7 +332,7 @@ public:
 	 * @return The result of vector scaling.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector4<T> operator*=(FArg Scale)
+	inline TVector4<T> operator*=(FArg Scale)
 	{
 		X *= Scale; Y *= Scale; Z *= Scale; W *= Scale;
 		DiagnosticCheckNaN();
@@ -346,7 +346,7 @@ public:
 	 * @return The result of vector scaling by 1/Scale.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector4<T> operator/=(FArg Scale)
+	inline TVector4<T> operator/=(FArg Scale)
 	{
 		const T RV = T(1.0f) / Scale;
 		X *= RV; Y *= RV; Z *= RV; W *= RV;
@@ -542,7 +542,7 @@ public:
 	void FindBestAxisVectors3(TVector4<T>& Axis1, TVector4<T>& Axis2) const;
 
 #if ENABLE_NAN_DIAGNOSTIC
-	FORCEINLINE void DiagnosticCheckNaN()
+	inline void DiagnosticCheckNaN()
 	{
 		if (ContainsNaN())
 		{
@@ -637,7 +637,7 @@ inline FArchive& operator<<(FArchive& Ar, TVector4<double>& V)
  *****************************************************************************/
 
 template<typename T>
-FORCEINLINE TVector4<T>::TVector4(const UE::Math::TVector<T>& InVector)
+inline TVector4<T>::TVector4(const UE::Math::TVector<T>& InVector)
 	: X(InVector.X)
 	, Y(InVector.Y)
 	, Z(InVector.Z)
@@ -647,7 +647,7 @@ FORCEINLINE TVector4<T>::TVector4(const UE::Math::TVector<T>& InVector)
 }
 
 template<typename T>
-FORCEINLINE TVector4<T>::TVector4(T InX, T InY, T InZ, T InW)
+inline TVector4<T>::TVector4(T InX, T InY, T InZ, T InW)
 	: X(InX)
 	, Y(InY)
 	, Z(InZ)
@@ -658,7 +658,7 @@ FORCEINLINE TVector4<T>::TVector4(T InX, T InY, T InZ, T InW)
 
 
 template<typename T>
-FORCEINLINE TVector4<T>::TVector4(EForceInit)
+inline TVector4<T>::TVector4(EForceInit)
 	: X(0.f)
 	, Y(0.f)
 	, Z(0.f)
@@ -675,7 +675,7 @@ FORCEINLINE TVector4<T>::TVector4(ENoInit)
 
 
 template<typename T>
-FORCEINLINE TVector4<T>::TVector4(TVector2<T> InXY, TVector2<T> InZW)
+inline TVector4<T>::TVector4(TVector2<T> InXY, TVector2<T> InZW)
 	: X(InXY.X)
 	, Y(InXY.Y)
 	, Z(InZW.X)
@@ -709,7 +709,7 @@ FORCEINLINE T TVector4<T>::operator[](int32 ComponentIndex) const
 
 
 template<typename T>
-FORCEINLINE void TVector4<T>::Set(T InX, T InY, T InZ, T InW)
+inline void TVector4<T>::Set(T InX, T InY, T InZ, T InW)
 {
 	X = InX;
 	Y = InY;
@@ -735,7 +735,7 @@ FORCEINLINE TVector4<T> TVector4<T>::operator+(const TVector4<T>& V) const
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::operator+=(const TVector4<T>& V)
+inline TVector4<T> TVector4<T>::operator+=(const TVector4<T>& V)
 {
 	X += V.X; Y += V.Y; Z += V.Z; W += V.W;
 	DiagnosticCheckNaN();
@@ -751,7 +751,7 @@ FORCEINLINE TVector4<T> TVector4<T>::operator-(const TVector4<T>& V) const
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::operator-=(const TVector4<T>& V)
+inline TVector4<T> TVector4<T>::operator-=(const TVector4<T>& V)
 {
 	X -= V.X; Y -= V.Y; Z -= V.Z; W -= V.W;
 	DiagnosticCheckNaN();
@@ -767,7 +767,7 @@ FORCEINLINE TVector4<T> TVector4<T>::operator*(const TVector4<T>& V) const
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::operator^(const TVector4<T>& V) const
+inline TVector4<T> TVector4<T>::operator^(const TVector4<T>& V) const
 {
 	return TVector4(
 		Y * V.Z - Z * V.Y,
@@ -779,7 +779,7 @@ FORCEINLINE TVector4<T> TVector4<T>::operator^(const TVector4<T>& V) const
 
 
 template<typename T>
-FORCEINLINE T& TVector4<T>::Component(int32 Index)
+inline T& TVector4<T>::Component(int32 Index)
 {
 	check(IsValidIndex(Index));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -788,7 +788,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 template<typename T>
-FORCEINLINE const T& TVector4<T>::Component(int32 Index) const
+inline const T& TVector4<T>::Component(int32 Index) const
 {
 	check(IsValidIndex(Index));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -831,7 +831,7 @@ FORCEINLINE FString TVector4<T>::ToString() const
 
 
 template<typename T>
-FORCEINLINE bool TVector4<T>::InitFromString(const FString& InSourceString)
+inline bool TVector4<T>::InitFromString(const FString& InSourceString)
 {
 	X = Y = Z = 0;
 	W = 1.0f;
@@ -847,7 +847,7 @@ FORCEINLINE bool TVector4<T>::InitFromString(const FString& InSourceString)
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::GetSafeNormal(T Tolerance) const
+inline TVector4<T> TVector4<T>::GetSafeNormal(T Tolerance) const
 {
 	const T SquareSum = X*X + Y*Y + Z*Z;
 	if(SquareSum > Tolerance)
@@ -860,7 +860,7 @@ FORCEINLINE TVector4<T> TVector4<T>::GetSafeNormal(T Tolerance) const
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::GetUnsafeNormal3() const
+inline TVector4<T> TVector4<T>::GetUnsafeNormal3() const
 {
 	const T Scale = FMath::InvSqrt(X*X+Y*Y+Z*Z);
 	return TVector4(X*Scale, Y*Scale, Z*Scale, 0.0f);
@@ -912,7 +912,7 @@ FORCEINLINE bool TVector4<T>::IsUnit3(T LengthSquaredTolerance) const
 
 
 template<typename T>
-FORCEINLINE bool TVector4<T>::ContainsNaN() const
+inline bool TVector4<T>::ContainsNaN() const
 {
 	return (!FMath::IsFinite(X) || 
 			!FMath::IsFinite(Y) ||
@@ -922,7 +922,7 @@ FORCEINLINE bool TVector4<T>::ContainsNaN() const
 
 
 template<typename T>
-FORCEINLINE bool TVector4<T>::IsNearlyZero3(T Tolerance) const
+inline bool TVector4<T>::IsNearlyZero3(T Tolerance) const
 {
 	return
 			FMath::Abs(X)<=Tolerance
@@ -931,7 +931,7 @@ FORCEINLINE bool TVector4<T>::IsNearlyZero3(T Tolerance) const
 }
 
 template<typename T>
-FORCEINLINE bool TVector4<T>::IsNearlyZero(T Tolerance) const
+inline bool TVector4<T>::IsNearlyZero(T Tolerance) const
 {
 	return
 			FMath::Abs(X)<=Tolerance
@@ -941,7 +941,7 @@ FORCEINLINE bool TVector4<T>::IsNearlyZero(T Tolerance) const
 }
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::operator*=(const TVector4<T>& V)
+inline TVector4<T> TVector4<T>::operator*=(const TVector4<T>& V)
 {
 	X *= V.X; Y *= V.Y; Z *= V.Z; W *= V.W;
 	DiagnosticCheckNaN();
@@ -950,7 +950,7 @@ FORCEINLINE TVector4<T> TVector4<T>::operator*=(const TVector4<T>& V)
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::operator/=(const TVector4<T>& V)
+inline TVector4<T> TVector4<T>::operator/=(const TVector4<T>& V)
 {
 	X /= V.X; Y /= V.Y; Z /= V.Z; W /= V.W;
 	DiagnosticCheckNaN();
@@ -1080,7 +1080,7 @@ namespace Math
 
 
 	template<typename T>
-	FORCEINLINE void TVector4<T>::FindBestAxisVectors3(TVector4<T>& Axis1, TVector4<T>& Axis2) const
+	inline void TVector4<T>::FindBestAxisVectors3(TVector4<T>& Axis1, TVector4<T>& Axis2) const
 	{
 		const T NX = FMath::Abs(X);
 		const T NY = FMath::Abs(Y);
@@ -1099,7 +1099,7 @@ namespace Math
 *****************************************************************************/
 
 template<typename T>
-FORCEINLINE TVector<T>::TVector( const TVector4<T>& V )
+inline TVector<T>::TVector( const TVector4<T>& V )
 	: X(V.X), Y(V.Y), Z(V.Z)
 	{
 		DiagnosticCheckNaN();
@@ -1110,7 +1110,7 @@ FORCEINLINE TVector<T>::TVector( const TVector4<T>& V )
 *****************************************************************************/
 
 template<typename T>
-FORCEINLINE TVector2<T>::TVector2( const TVector4<T>& V )
+inline TVector2<T>::TVector2( const TVector4<T>& V )
 	: X(V.X), Y(V.Y)
 	{
 		DiagnosticCheckNaN();

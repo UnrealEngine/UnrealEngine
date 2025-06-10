@@ -68,7 +68,7 @@ namespace
 }
 
 template<typename T>
-FORCEINLINE TScaleRotationTranslationMatrix<T>::TScaleRotationTranslationMatrix(const TVector<T>& Scale, const TRotator<T>& Rot, const TVector<T>& Origin)
+inline TScaleRotationTranslationMatrix<T>::TScaleRotationTranslationMatrix(const TVector<T>& Scale, const TRotator<T>& Rot, const TVector<T>& Origin)
 {
 	T SP, SY, SR;
 	T CP, CY, CR;

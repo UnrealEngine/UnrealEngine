@@ -240,25 +240,25 @@ FORCEINLINE FTwoVectors operator*( float Scale, const FTwoVectors& V )
 }
 
 
-FORCEINLINE	FTwoVectors::FTwoVectors() :
+inline	FTwoVectors::FTwoVectors() :
 	v1(0.0f),
 	v2(0.0f)
 { }
 
 
-FORCEINLINE FTwoVectors::FTwoVectors( FVector In1, FVector In2 )
+inline FTwoVectors::FTwoVectors( FVector In1, FVector In2 )
 	: v1(In1)
 	, v2(In2)
 { }
 
 
-FORCEINLINE FTwoVectors::FTwoVectors( EForceInit )
+inline FTwoVectors::FTwoVectors( EForceInit )
 	: v1(ForceInit)
 	, v2(ForceInit)
 { }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator+( const FTwoVectors& V ) const
+inline FTwoVectors FTwoVectors::operator+( const FTwoVectors& V ) const
 {
 	return FTwoVectors(
 		FVector(v1 + V.v1),
@@ -267,7 +267,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator+( const FTwoVectors& V ) const
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator-( const FTwoVectors& V ) const
+inline FTwoVectors FTwoVectors::operator-( const FTwoVectors& V ) const
 {
 	return FTwoVectors( 
 		FVector(v1 - V.v1),
@@ -276,7 +276,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator-( const FTwoVectors& V ) const
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator*( float Scale ) const
+inline FTwoVectors FTwoVectors::operator*( float Scale ) const
 {
 	return FTwoVectors(
 		FVector(v1 * Scale),
@@ -285,7 +285,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator*( float Scale ) const
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator/( float Scale ) const
+inline FTwoVectors FTwoVectors::operator/( float Scale ) const
 {
 	const float RScale = 1.f / Scale;
 
@@ -296,7 +296,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator/( float Scale ) const
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator*( const FTwoVectors& V ) const
+inline FTwoVectors FTwoVectors::operator*( const FTwoVectors& V ) const
 {
 	return FTwoVectors(
 		FVector(v1 * V.v1),
@@ -305,7 +305,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator*( const FTwoVectors& V ) const
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator/( const FTwoVectors& V ) const
+inline FTwoVectors FTwoVectors::operator/( const FTwoVectors& V ) const
 {
 	return FTwoVectors(
 		FVector(v1 / V.v1),
@@ -332,7 +332,7 @@ FORCEINLINE bool FTwoVectors::Equals( const FTwoVectors& V, float Tolerance ) co
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator-() const
+inline FTwoVectors FTwoVectors::operator-() const
 {
 	return FTwoVectors(
 		FVector(-v1),
@@ -341,7 +341,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator-() const
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator+=( const FTwoVectors& V )
+inline FTwoVectors FTwoVectors::operator+=( const FTwoVectors& V )
 {
 	v1 += V.v1;
 	v2 += V.v2;
@@ -350,7 +350,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator+=( const FTwoVectors& V )
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator-=( const FTwoVectors& V )
+inline FTwoVectors FTwoVectors::operator-=( const FTwoVectors& V )
 {
 	v1 -= V.v1;
 	v2 -= V.v2;
@@ -359,7 +359,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator-=( const FTwoVectors& V )
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator*=( float Scale )
+inline FTwoVectors FTwoVectors::operator*=( float Scale )
 {
 	v1 *= Scale;
 	v2 *= Scale;
@@ -368,7 +368,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator*=( float Scale )
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator/=( float V )
+inline FTwoVectors FTwoVectors::operator/=( float V )
 {
 	const float RV = 1.f/V;
 
@@ -379,7 +379,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator/=( float V )
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator*=( const FTwoVectors& V )
+inline FTwoVectors FTwoVectors::operator*=( const FTwoVectors& V )
 {
 	v1 *= V.v1;
 	v2 *= V.v2;
@@ -387,7 +387,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator*=( const FTwoVectors& V )
 }
 
 
-FORCEINLINE FTwoVectors FTwoVectors::operator/=( const FTwoVectors& V )
+inline FTwoVectors FTwoVectors::operator/=( const FTwoVectors& V )
 {
 	v1 /= V.v1;
 	v2 /= V.v2;
@@ -396,7 +396,7 @@ FORCEINLINE FTwoVectors FTwoVectors::operator/=( const FTwoVectors& V )
 }
 
 
-FORCEINLINE FVector::FReal FTwoVectors::GetMax() const
+inline FVector::FReal FTwoVectors::GetMax() const
 {
 	const FVector::FReal MaxMax = FMath::Max(FMath::Max(v1.X, v1.Y), v1.Z);
 	const FVector::FReal MaxMin = FMath::Max(FMath::Max(v2.X, v2.Y), v2.Z);
@@ -405,7 +405,7 @@ FORCEINLINE FVector::FReal FTwoVectors::GetMax() const
 }
 
 
-FORCEINLINE FVector::FReal FTwoVectors::GetMin() const
+inline FVector::FReal FTwoVectors::GetMin() const
 {
 	const FVector::FReal MinMax = FMath::Min(FMath::Min(v1.X, v1.Y), v1.Z);
 	const FVector::FReal MinMin = FMath::Min(FMath::Min(v2.X, v2.Y), v2.Z);
@@ -414,7 +414,7 @@ FORCEINLINE FVector::FReal FTwoVectors::GetMin() const
 }
 
 
-FORCEINLINE FVector::FReal& FTwoVectors::operator[]( int32 i )
+inline FVector::FReal& FTwoVectors::operator[]( int32 i )
 {
 	check(i > -1);
 	check(i < 6);

@@ -44,7 +44,7 @@ public:
 	 *
 	 * @param EForceInit Force Init Enum.
 	 */
-	[[nodiscard]] explicit FORCEINLINE TBoxSphereBounds( EForceInit )
+	[[nodiscard]] explicit inline TBoxSphereBounds( EForceInit )
 		: Origin(ForceInit)
 		, BoxExtent(ForceInit)
 		, SphereRadius(0)
@@ -185,7 +185,7 @@ public:
 	 * @param Point The point.
 	 * @return The distance.
 	 */
-	[[nodiscard]] FORCEINLINE T ComputeSquaredDistanceFromBoxToPoint( const TVector<T>& Point ) const
+	[[nodiscard]] inline T ComputeSquaredDistanceFromBoxToPoint( const TVector<T>& Point ) const
 	{
 		TVector<T> Mins = Origin - BoxExtent;
 		TVector<T> Maxs = Origin + BoxExtent;
@@ -299,7 +299,7 @@ public:
 	}
 
 #if ENABLE_NAN_DIAGNOSTIC
-	FORCEINLINE void DiagnosticCheckNaN() const
+	inline void DiagnosticCheckNaN() const
 	{
 		if (Origin.ContainsNaN())
 		{
@@ -365,7 +365,7 @@ public:
 		}
 
 	private:
-		FORCEINLINE Builder& Append(const TBoxSphereBounds<T, TExtent>& Other)
+		inline Builder& Append(const TBoxSphereBounds<T, TExtent>& Other)
 		{
 			if (IsValid())
 			{
@@ -426,7 +426,7 @@ inline FArchive& operator<<(FArchive& Ar, TBoxSphereBounds<double, double>& Boun
 }
 
 template<typename T, typename TExtent>
-FORCEINLINE TBoxSphereBounds<T, TExtent>::TBoxSphereBounds( const TVector<T>* Points, uint32 NumPoints )
+inline TBoxSphereBounds<T, TExtent>::TBoxSphereBounds( const TVector<T>* Points, uint32 NumPoints )
 {
 	TBox<T> BoundingBox(ForceInit);
 
@@ -454,7 +454,7 @@ FORCEINLINE TBoxSphereBounds<T, TExtent>::TBoxSphereBounds( const TVector<T>* Po
 }
 
 template<typename T, typename TExtent>
-FORCEINLINE TBoxSphereBounds<T, TExtent> TBoxSphereBounds<T, TExtent>::operator+( const TBoxSphereBounds<T, TExtent>& Other ) const
+inline TBoxSphereBounds<T, TExtent> TBoxSphereBounds<T, TExtent>::operator+( const TBoxSphereBounds<T, TExtent>& Other ) const
 {
 	TBox<T> BoundingBox(ForceInit);
 
@@ -485,7 +485,7 @@ FORCEINLINE bool TBoxSphereBounds<T, TExtent>::operator!=(const TBoxSphereBounds
 }
 
 template<typename T, typename TExtent>
-FORCEINLINE bool TBoxSphereBounds<T, TExtent>::Serialize(FArchive &Ar)
+inline bool TBoxSphereBounds<T, TExtent>::Serialize(FArchive &Ar)
 {
 	Ar << *this;
 	return true;

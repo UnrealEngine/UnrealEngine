@@ -34,7 +34,7 @@ public:
 };
 
 template<typename T>
-FORCEINLINE TTranslationMatrix<T>::TTranslationMatrix(const TVector<T>& Delta)
+inline TTranslationMatrix<T>::TTranslationMatrix(const TVector<T>& Delta)
 	: TMatrix<T>(
 		TPlane<T>(1.0f,		0.0f,	0.0f,	0.0f),
 		TPlane<T>(0.0f,		1.0f,	0.0f,	0.0f),

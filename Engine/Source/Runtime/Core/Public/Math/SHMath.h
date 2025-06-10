@@ -88,7 +88,7 @@ public:
 
 	/** Scalar multiplication operator. */
 	/** Changed to float& from float to avoid LHS **/
-	[[nodiscard]] friend FORCEINLINE TSHVector operator*(const TSHVector& A,const float& B)
+	[[nodiscard]] friend inline TSHVector operator*(const TSHVector& A,const float& B)
 	{
 		const VectorRegister4Float ReplicatedScalar = VectorLoadFloat1(&B);
 
@@ -105,7 +105,7 @@ public:
 	}
 
 	/** Scalar division operator. */
-	[[nodiscard]] friend FORCEINLINE TSHVector operator/(const TSHVector& A,const float& Scalar)
+	[[nodiscard]] friend inline TSHVector operator/(const TSHVector& A,const float& Scalar)
 	{
 		const float B = (1.0f / Scalar);
 		const VectorRegister4Float ReplicatedScalar = VectorLoadFloat1(&B);
@@ -123,7 +123,7 @@ public:
 	}
 
 	/** Addition operator. */
-	[[nodiscard]] friend FORCEINLINE TSHVector operator+(const TSHVector& A,const TSHVector& B)
+	[[nodiscard]] friend inline TSHVector operator+(const TSHVector& A,const TSHVector& B)
 	{
 		TSHVector Result;
 		for(int32 BasisIndex = 0;BasisIndex < NumSIMDVectors;BasisIndex++)
@@ -139,7 +139,7 @@ public:
 	}
 	
 	/** Subtraction operator. */
-	[[nodiscard]] friend FORCEINLINE TSHVector operator-(const TSHVector& A,const TSHVector& B)
+	[[nodiscard]] friend inline TSHVector operator-(const TSHVector& A,const TSHVector& B)
 	{
 		TSHVector Result;
 		for(int32 BasisIndex = 0;BasisIndex < NumSIMDVectors;BasisIndex++)
@@ -155,7 +155,7 @@ public:
 	}
 
 	/** Dot product operator. */
-	[[nodiscard]] friend FORCEINLINE float Dot(const TSHVector& A,const TSHVector& B)
+	[[nodiscard]] friend inline float Dot(const TSHVector& A,const TSHVector& B)
 	{
 		VectorRegister4Float ReplicatedResult = VectorZero();
 		for(int32 BasisIndex = 0;BasisIndex < NumSIMDVectors;BasisIndex++)
@@ -176,7 +176,7 @@ public:
 	/** In-place addition operator. */
 	/** Changed from (*this = *this + B;} to calculate here to avoid LHS **/
 	/** Now this avoids TSHVector + operator thus LHS on *this as well as Result and more **/
-	FORCEINLINE TSHVector& operator+=(const TSHVector& B)
+	inline TSHVector& operator+=(const TSHVector& B)
 	{
 		for(int32 BasisIndex = 0;BasisIndex < NumSIMDVectors;BasisIndex++)
 		{
@@ -193,7 +193,7 @@ public:
 	/** In-place subtraction operator. */
 	/** Changed from (*this = *this - B;} to calculate here to avoid LHS **/
 	/** Now this avoids TSHVector - operator thus LHS on *this as well as Result and **/
-	FORCEINLINE TSHVector& operator-=(const TSHVector& B)
+	inline TSHVector& operator-=(const TSHVector& B)
 	{
 		for(int32 BasisIndex = 0;BasisIndex < NumSIMDVectors;BasisIndex++)
 		{
@@ -211,7 +211,7 @@ public:
 	/** Changed to float& from float to avoid LHS **/
 	/** Changed from (*this = *this * (1.0f/B);) to calculate here to avoid LHS **/
 	/** Now this avoids TSHVector * operator thus LHS on *this as well as Result and LHS **/
-	FORCEINLINE TSHVector& operator/=(const float& Scalar)
+	inline TSHVector& operator/=(const float& Scalar)
 	{
 		const float B = (1.0f/Scalar);
 		const VectorRegister4Float ReplicatedScalar = VectorLoadFloat1(&B);
@@ -231,7 +231,7 @@ public:
 	/** Changed to float& from float to avoid LHS **/
 	/** Changed from (*this = *this * B;) to calculate here to avoid LHS **/
 	/** Now this avoids TSHVector * operator thus LHS on *this as well as Result and LHS **/
-	FORCEINLINE TSHVector& operator*=(const float& B)
+	inline TSHVector& operator*=(const float& B)
 	{
 		const VectorRegister4Float ReplicatedScalar = VectorLoadFloat1(&B);
 
@@ -550,7 +550,7 @@ public:
 
 	/** Scalar multiplication operator. */
 	/** Changed to float& from float to avoid LHS **/
-	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator*(const TSHVectorRGB& A, const float& Scalar)
+	[[nodiscard]] friend inline TSHVectorRGB operator*(const TSHVectorRGB& A, const float& Scalar)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R * Scalar;
@@ -561,7 +561,7 @@ public:
 
 	/** Scalar multiplication operator. */
 	/** Changed to float& from float to avoid LHS **/
-	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator*(const float& Scalar,const TSHVectorRGB& A)
+	[[nodiscard]] friend inline TSHVectorRGB operator*(const float& Scalar,const TSHVectorRGB& A)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R * Scalar;
@@ -571,7 +571,7 @@ public:
 	}
 
 	/** Color multiplication operator. */
-	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator*(const TSHVectorRGB& A,const FLinearColor& Color)
+	[[nodiscard]] friend inline TSHVectorRGB operator*(const TSHVectorRGB& A,const FLinearColor& Color)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R * Color.R;
@@ -581,7 +581,7 @@ public:
 	}
 
 	/** Color multiplication operator. */
-	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator*(const FLinearColor& Color,const TSHVectorRGB& A)
+	[[nodiscard]] friend inline TSHVectorRGB operator*(const FLinearColor& Color,const TSHVectorRGB& A)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R * Color.R;
@@ -591,7 +591,7 @@ public:
 	}
 
 	/** Division operator. */
-	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator/(const TSHVectorRGB& A,const float& InB)
+	[[nodiscard]] friend inline TSHVectorRGB operator/(const TSHVectorRGB& A,const float& InB)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R / InB;
@@ -601,7 +601,7 @@ public:
 	}
 
 	/** Addition operator. */
-	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator+(const TSHVectorRGB& A,const TSHVectorRGB& InB)
+	[[nodiscard]] friend inline TSHVectorRGB operator+(const TSHVectorRGB& A,const TSHVectorRGB& InB)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R + InB.R;
@@ -611,7 +611,7 @@ public:
 	}
 	
 	/** Subtraction operator. */
-	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator-(const TSHVectorRGB& A,const TSHVectorRGB& InB)
+	[[nodiscard]] friend inline TSHVectorRGB operator-(const TSHVectorRGB& A,const TSHVectorRGB& InB)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R - InB.R;
@@ -621,7 +621,7 @@ public:
 	}
 
 	/** Dot product operator. */
-	[[nodiscard]] friend FORCEINLINE FLinearColor Dot(const TSHVectorRGB& A,const TSHVector<MaxSHOrder>& InB)
+	[[nodiscard]] friend inline FLinearColor Dot(const TSHVectorRGB& A,const TSHVector<MaxSHOrder>& InB)
 	{
 		FLinearColor Result;
 		Result.R = Dot(A.R,InB);
@@ -635,7 +635,7 @@ public:
 	/** Changed from (*this = *this + InB;) to separate all calc to avoid LHS **/
 
 	/** Now it calls directly += operator in TSHVector (avoid TSHVectorRGB + operator) **/
-	FORCEINLINE TSHVectorRGB& operator+=(const TSHVectorRGB& InB)
+	inline TSHVectorRGB& operator+=(const TSHVectorRGB& InB)
 	{
 		R += InB.R;
 		G += InB.G;
@@ -647,7 +647,7 @@ public:
 	/** In-place subtraction operator. */
 	/** Changed from (*this = *this - InB;) to separate all calc to avoid LHS **/
 	/** Now it calls directly -= operator in TSHVector (avoid TSHVectorRGB - operator) **/
-	FORCEINLINE TSHVectorRGB& operator-=(const TSHVectorRGB& InB)
+	inline TSHVectorRGB& operator-=(const TSHVectorRGB& InB)
 	{
 		R -= InB.R;
 		G -= InB.G;
@@ -659,7 +659,7 @@ public:
 	/** In-place scalar multiplication operator. */
 	/** Changed from (*this = *this * InB;) to separate all calc to avoid LHS **/
 	/** Now it calls directly *= operator in TSHVector (avoid TSHVectorRGB * operator) **/
-	FORCEINLINE TSHVectorRGB& operator*=(const float& Scalar)
+	inline TSHVectorRGB& operator*=(const float& Scalar)
 	{
 		R *= Scalar;
 		G *= Scalar;
@@ -688,7 +688,7 @@ public:
 
 /** Color multiplication operator. */
 template<int32 Order>
-FORCEINLINE TSHVectorRGB<Order> operator*(const TSHVector<Order>& A,const FLinearColor& B)
+inline TSHVectorRGB<Order> operator*(const TSHVector<Order>& A,const FLinearColor& B)
 {
 	TSHVectorRGB<Order> Result;
 	Result.R = A * B.R;

@@ -88,7 +88,7 @@ public:
 	 * Initializes all elements to V
 	 */
 	template<typename DummyT = T UE_REQUIRES(std::is_arithmetic_v<T>)>
-	[[nodiscard]] explicit FORCEINLINE TQuat(T V)
+	[[nodiscard]] explicit inline TQuat(T V)
 		: X(V)
 		, Y(V)
 		, Z(V)
@@ -251,7 +251,7 @@ public:
 	 * @return a reference to this after scaling.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TQuat<T> operator*=(const FArg Scale)
+	inline TQuat<T> operator*=(const FArg Scale)
 	{
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 		QuatVectorRegister A = VectorLoadAligned(this);
@@ -275,7 +275,7 @@ public:
 	 * @return The result of scaling.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	[[nodiscard]] FORCEINLINE TQuat<T> operator*(const FArg Scale) const
+	[[nodiscard]] inline TQuat<T> operator*(const FArg Scale) const
 	{
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 		QuatVectorRegister A = VectorLoadAligned(this);
@@ -293,7 +293,7 @@ public:
 	 * @return a reference to this after scaling.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TQuat<T> operator/=(const FArg Scale)
+	inline TQuat<T> operator/=(const FArg Scale)
 	{
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 		QuatVectorRegister A = VectorLoadAligned(this);
@@ -318,7 +318,7 @@ public:
 	 * @return new Quaternion of this after division by scale.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	[[nodiscard]] FORCEINLINE TQuat<T> operator/(const FArg Scale) const
+	[[nodiscard]] inline TQuat<T> operator/(const FArg Scale) const
 	{
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 		QuatVectorRegister A = VectorLoadAligned(this);
@@ -586,7 +586,7 @@ public:
 public:
 
 #if ENABLE_NAN_DIAGNOSTIC
-	FORCEINLINE void DiagnosticCheckNaN() const
+	inline void DiagnosticCheckNaN() const
 	{
 		if (ContainsNaN())
 		{
@@ -595,7 +595,7 @@ public:
 		}
 	}
 
-	FORCEINLINE void DiagnosticCheckNaN(const TCHAR* Message) const
+	inline void DiagnosticCheckNaN(const TCHAR* Message) const
 	{
 		if (ContainsNaN())
 		{
@@ -850,7 +850,7 @@ inline TQuat<T>::TQuat(const UE::Math::TMatrix<T>& M)
 
 
 template<typename T>
-FORCEINLINE TQuat<T>::TQuat(const TRotator<T>& R)
+inline TQuat<T>::TQuat(const TRotator<T>& R)
 {
 	*this = R.Quaternion();
 	DiagnosticCheckNaN();
@@ -871,7 +871,7 @@ FORCEINLINE TQuat<T>::TQuat(EForceInit ZeroOrNot)
 { }
 
 template<typename T>
-FORCEINLINE TQuat<T>::TQuat(T InX, T InY, T InZ, T InW)
+inline TQuat<T>::TQuat(T InX, T InY, T InZ, T InW)
 	: X(InX)
 	, Y(InY)
 	, Z(InZ)
@@ -882,7 +882,7 @@ FORCEINLINE TQuat<T>::TQuat(T InX, T InY, T InZ, T InW)
 }
 
 template<typename T>
-FORCEINLINE TQuat<T>::TQuat(QuatVectorRegister V)
+inline TQuat<T>::TQuat(QuatVectorRegister V)
 {
 	VectorStoreAligned(V, this);
 	DiagnosticCheckNaN();
@@ -911,7 +911,7 @@ inline bool TQuat<T>::InitFromString(const FString& InSourceString)
 }
 
 template<typename T>
-FORCEINLINE TQuat<T>::TQuat(TVector<T> Axis, T AngleRad)
+inline TQuat<T>::TQuat(TVector<T> Axis, T AngleRad)
 {
 	const T half_a = 0.5f * AngleRad;
 	T s, c;
@@ -927,7 +927,7 @@ FORCEINLINE TQuat<T>::TQuat(TVector<T> Axis, T AngleRad)
 
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::operator+(const TQuat<T>& Q) const
+inline TQuat<T> TQuat<T>::operator+(const TQuat<T>& Q) const
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	QuatVectorRegister A = VectorLoadAligned(this);
@@ -940,7 +940,7 @@ FORCEINLINE TQuat<T> TQuat<T>::operator+(const TQuat<T>& Q) const
 
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::operator+=(const TQuat<T>& Q)
+inline TQuat<T> TQuat<T>::operator+=(const TQuat<T>& Q)
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	QuatVectorRegister A = VectorLoadAligned(this);
@@ -960,7 +960,7 @@ FORCEINLINE TQuat<T> TQuat<T>::operator+=(const TQuat<T>& Q)
 
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::operator-(const TQuat<T>& Q) const
+inline TQuat<T> TQuat<T>::operator-(const TQuat<T>& Q) const
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	QuatVectorRegister A = VectorLoadAligned(this);
@@ -972,7 +972,7 @@ FORCEINLINE TQuat<T> TQuat<T>::operator-(const TQuat<T>& Q) const
 }
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::operator-() const
+inline TQuat<T> TQuat<T>::operator-() const
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	return TQuat(VectorNegate(VectorLoadAligned(this)));
@@ -982,7 +982,7 @@ FORCEINLINE TQuat<T> TQuat<T>::operator-() const
 }
 
 template<typename T>
-FORCEINLINE bool TQuat<T>::Equals(const TQuat<T>& Q, T Tolerance) const
+inline bool TQuat<T>::Equals(const TQuat<T>& Q, T Tolerance) const
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	const QuatVectorRegister ToleranceV = VectorLoadFloat1(&Tolerance);
@@ -1005,7 +1005,7 @@ FORCEINLINE bool TQuat<T>::IsIdentity(T Tolerance) const
 }
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::operator-=(const TQuat<T>& Q)
+inline TQuat<T> TQuat<T>::operator-=(const TQuat<T>& Q)
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	QuatVectorRegister A = VectorLoadAligned(this);
@@ -1025,7 +1025,7 @@ FORCEINLINE TQuat<T> TQuat<T>::operator-=(const TQuat<T>& Q)
 
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::operator*(const TQuat<T>& Q) const
+inline TQuat<T> TQuat<T>::operator*(const TQuat<T>& Q) const
 {
 	TQuat<T> Result;
 	VectorQuaternionMultiply(&Result, this, &Q);
@@ -1037,7 +1037,7 @@ FORCEINLINE TQuat<T> TQuat<T>::operator*(const TQuat<T>& Q) const
 
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::operator*=(const TQuat<T>& Q)
+inline TQuat<T> TQuat<T>::operator*=(const TQuat<T>& Q)
 {
 	QuatVectorRegister A = VectorLoadAligned(this);
 	QuatVectorRegister B = VectorLoadAligned(&Q);
@@ -1071,7 +1071,7 @@ FORCEINLINE bool TQuat<T>::Identical(const TQuat* Q, const uint32 PortFlags) con
 }
 
 template<typename T>
-FORCEINLINE bool TQuat<T>::operator==(const TQuat<T>& Q) const
+inline bool TQuat<T>::operator==(const TQuat<T>& Q) const
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	const QuatVectorRegister A = VectorLoadAligned(this);
@@ -1084,7 +1084,7 @@ FORCEINLINE bool TQuat<T>::operator==(const TQuat<T>& Q) const
 
 
 template<typename T>
-FORCEINLINE bool TQuat<T>::operator!=(const TQuat<T>& Q) const
+inline bool TQuat<T>::operator!=(const TQuat<T>& Q) const
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	const QuatVectorRegister A = VectorLoadAligned(this);
@@ -1104,7 +1104,7 @@ FORCEINLINE T TQuat<T>::operator|(const TQuat<T>& Q) const
 
 
 template<typename T>
-FORCEINLINE void TQuat<T>::Normalize(T Tolerance)
+inline void TQuat<T>::Normalize(T Tolerance)
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	const QuatVectorRegister Vector = VectorLoadAligned(this);
@@ -1137,7 +1137,7 @@ FORCEINLINE void TQuat<T>::Normalize(T Tolerance)
 
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::GetNormalized(T Tolerance) const
+inline TQuat<T> TQuat<T>::GetNormalized(T Tolerance) const
 {
 	TQuat<T> Result(*this);
 	Result.Normalize(Tolerance);
@@ -1146,7 +1146,7 @@ FORCEINLINE TQuat<T> TQuat<T>::GetNormalized(T Tolerance) const
 
 
 template<typename T>
-FORCEINLINE bool TQuat<T>::IsNormalized() const
+inline bool TQuat<T>::IsNormalized() const
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	QuatVectorRegister A = VectorLoadAligned(this);
@@ -1178,21 +1178,21 @@ FORCEINLINE T TQuat<T>::GetAngle() const
 
 
 template<typename T>
-FORCEINLINE void TQuat<T>::ToAxisAndAngle(TVector<T>& Axis, float& Angle) const
+inline void TQuat<T>::ToAxisAndAngle(TVector<T>& Axis, float& Angle) const
 {
 	Angle = (float)GetAngle();
 	Axis = GetRotationAxis();
 }
 
 template<typename T>
-FORCEINLINE void TQuat<T>::ToAxisAndAngle(TVector<T>& Axis, double& Angle) const
+inline void TQuat<T>::ToAxisAndAngle(TVector<T>& Axis, double& Angle) const
 {
 	Angle = (double)GetAngle();
 	Axis = GetRotationAxis();
 }
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::ToRotationVector() const
+inline TVector<T> TQuat<T>::ToRotationVector() const
 {
 	checkSlow(IsNormalized());
 	TQuat<T> RotQ = Log();
@@ -1200,14 +1200,14 @@ FORCEINLINE TVector<T> TQuat<T>::ToRotationVector() const
 }
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::MakeFromRotationVector(const TVector<T>& RotationVector)
+inline TQuat<T> TQuat<T>::MakeFromRotationVector(const TVector<T>& RotationVector)
 {
 	TQuat<T> RotQ(RotationVector.X * 0.5f, RotationVector.Y * 0.5f, RotationVector.Z * 0.5f, 0.0f);
 	return RotQ.Exp();
 }
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::GetRotationAxis() const
+inline TVector<T> TQuat<T>::GetRotationAxis() const
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 	TVector<T> V;
@@ -1235,7 +1235,7 @@ T TQuat<T>::AngularDistance(const TQuat<T>& Q) const
 
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::RotateVector(TVector<T> V) const
+inline TVector<T> TQuat<T>::RotateVector(TVector<T> V) const
 {	
 	// http://people.csail.mit.edu/bkph/articles/Quaternions.pdf
 	// V' = V + 2w(Q x V) + (2Q x (Q x V))
@@ -1251,7 +1251,7 @@ FORCEINLINE TVector<T> TQuat<T>::RotateVector(TVector<T> V) const
 }
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::UnrotateVector(TVector<T> V) const
+inline TVector<T> TQuat<T>::UnrotateVector(TVector<T> V) const
 {	
 	const TVector<T> Q(-X, -Y, -Z); // Inverse
 	const TVector<T> TT = 2.f * TVector<T>::CrossProduct(Q, V);
@@ -1261,7 +1261,7 @@ FORCEINLINE TVector<T> TQuat<T>::UnrotateVector(TVector<T> V) const
 
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::Inverse() const
+inline TQuat<T> TQuat<T>::Inverse() const
 {
 	checkSlow(IsNormalized());
 
@@ -1273,7 +1273,7 @@ FORCEINLINE TQuat<T> TQuat<T>::Inverse() const
 }
 
 template<typename T>
-FORCEINLINE void TQuat<T>::EnforceShortestArcWith(const TQuat<T>& OtherQuat)
+inline void TQuat<T>::EnforceShortestArcWith(const TQuat<T>& OtherQuat)
 {
 	const T DotResult = (OtherQuat | *this);
 	const T Bias = FMath::FloatSelect(DotResult, T(1.0f), T(-1.0f));
@@ -1285,7 +1285,7 @@ FORCEINLINE void TQuat<T>::EnforceShortestArcWith(const TQuat<T>& OtherQuat)
 }
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::GetShortestArcWith(const TQuat<T>& OtherQuat) const
+inline TQuat<T> TQuat<T>::GetShortestArcWith(const TQuat<T>& OtherQuat) const
 {
 	TQuat<T> Result(*this);
 	Result.EnforceShortestArcWith(OtherQuat);
@@ -1338,7 +1338,7 @@ FORCEINLINE TVector<T> TQuat<T>::Vector() const
 }
 
 template<typename T>
-FORCEINLINE TMatrix<T> TQuat<T>::ToMatrix() const
+inline TMatrix<T> TQuat<T>::ToMatrix() const
 {
 	TMatrix<T> R;
 	ToMatrix(R);
@@ -1346,7 +1346,7 @@ FORCEINLINE TMatrix<T> TQuat<T>::ToMatrix() const
 }
 
 template<typename T>
-FORCEINLINE T TQuat<T>::Error(const TQuat<T>& Q1, const TQuat<T>& Q2)
+inline T TQuat<T>::Error(const TQuat<T>& Q1, const TQuat<T>& Q2)
 {
 	const T cosom = FMath::Abs(Q1.X * Q2.X + Q1.Y * Q2.Y + Q1.Z * Q2.Z + Q1.W * Q2.W);
 	return (FMath::Abs(cosom) < 0.9999999f) ? FMath::Acos(cosom)*(1.f / UE_PI) : 0.0f;
@@ -1354,7 +1354,7 @@ FORCEINLINE T TQuat<T>::Error(const TQuat<T>& Q1, const TQuat<T>& Q2)
 
 
 template<typename T>
-FORCEINLINE T TQuat<T>::ErrorAutoNormalize(const TQuat<T>& A, const TQuat<T>& B)
+inline T TQuat<T>::ErrorAutoNormalize(const TQuat<T>& A, const TQuat<T>& B)
 {
 	TQuat<T> Q1 = A;
 	Q1.Normalize();
@@ -1370,7 +1370,7 @@ FORCEINLINE T TQuat<T>::ErrorAutoNormalize(const TQuat<T>& A, const TQuat<T>& B)
  * Result is NOT normalized.
  */
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::FastLerp(const TQuat<T>& A, const TQuat<T>& B, const T Alpha)
+inline TQuat<T> TQuat<T>::FastLerp(const TQuat<T>& A, const TQuat<T>& B, const T Alpha)
 {
 	// To ensure the 'shortest route', we make sure the dot product between the both rotations is positive.
 	const T DotResult = (A | B);
@@ -1380,7 +1380,7 @@ FORCEINLINE TQuat<T> TQuat<T>::FastLerp(const TQuat<T>& A, const TQuat<T>& B, co
 
 
 template<typename T>
-FORCEINLINE TQuat<T> TQuat<T>::FastBilerp(const TQuat<T>& P00, const TQuat<T>& P10, const TQuat<T>& P01, const TQuat<T>& P11, T FracX, T FracY)
+inline TQuat<T> TQuat<T>::FastBilerp(const TQuat<T>& P00, const TQuat<T>& P10, const TQuat<T>& P01, const TQuat<T>& P11, T FracX, T FracY)
 {
 	return TQuat<T>::FastLerp(
 		TQuat<T>::FastLerp(P00,P10,FracX),
@@ -1391,7 +1391,7 @@ FORCEINLINE TQuat<T> TQuat<T>::FastBilerp(const TQuat<T>& P00, const TQuat<T>& P
 
 
 template<typename T>
-FORCEINLINE bool TQuat<T>::ContainsNaN() const
+inline bool TQuat<T>::ContainsNaN() const
 {
 	return (!FMath::IsFinite(X) ||
 			!FMath::IsFinite(Y) ||
@@ -1407,7 +1407,7 @@ FORCEINLINE bool TQuat<T>::ContainsNaN() const
  * @return The hash value from the components
  */
 template<typename T>
-FORCEINLINE uint32 GetTypeHash(const TQuat<T>& Quat)
+inline uint32 GetTypeHash(const TQuat<T>& Quat)
 {
 	// Note: this assumes there's no padding in Quat that could contain uncompared data.
 	static_assert(sizeof(TQuat<T>) == sizeof(T[4]), "Unexpected padding in TQuat");
@@ -1485,7 +1485,7 @@ struct TCustomLerp< UE::Math::TQuat<T> >
 	}
 
 	template<class U>
-	static FORCEINLINE_DEBUGGABLE QuatType BiLerp(const QuatType& P00, const QuatType& P10, const QuatType& P01, const QuatType& P11, const U& FracX, const U& FracY)
+	static inline QuatType BiLerp(const QuatType& P00, const QuatType& P10, const QuatType& P01, const QuatType& P11, const U& FracX, const U& FracY)
 	{
 		QuatType Result;
 

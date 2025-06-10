@@ -671,7 +671,7 @@ public:
 	}
 
 #if ENABLE_NAN_DIAGNOSTIC
-	FORCEINLINE void DiagnosticCheckNaN()
+	inline void DiagnosticCheckNaN()
 	{
 		if (ContainsNaN())
 		{
@@ -688,7 +688,7 @@ public:
 	*
 	* @return true if there are any non-finite values in this vector, false otherwise.
 	*/
-	[[nodiscard]] FORCEINLINE bool ContainsNaN() const
+	[[nodiscard]] inline bool ContainsNaN() const
 	{
 		return (!FMath::IsFinite(X) || 
 				!FMath::IsFinite(Y));
@@ -844,7 +844,7 @@ FORCEINLINE TVector2<T>::TVector2(T InF)
 
 template<typename T>
 template<typename IntType>
-FORCEINLINE TVector2<T>::TVector2(TIntPoint<IntType> InPos)
+inline TVector2<T>::TVector2(TIntPoint<IntType> InPos)
 {
 	X = (T)InPos.X;
 	Y = (T)InPos.Y;
@@ -852,7 +852,7 @@ FORCEINLINE TVector2<T>::TVector2(TIntPoint<IntType> InPos)
 
 template<typename T>
 template<typename IntType>
-FORCEINLINE TVector2<T>::TVector2(TIntVector2<IntType> V)
+inline TVector2<T>::TVector2(TIntVector2<IntType> V)
 {
 	X = (T)V.X;
 	Y = (T)V.Y;
@@ -883,7 +883,7 @@ FORCEINLINE TVector2<T> TVector2<T>::operator*(T Scale) const
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator/(T Scale) const
+inline TVector2<T> TVector2<T>::operator/(T Scale) const
 {
 	const T RScale = 1.f/Scale;
 	return TVector2<T>(X * RScale, Y * RScale);
@@ -1016,28 +1016,28 @@ FORCEINLINE TVector2<T> TVector2<T>::operator-() const
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator+=(const TVector2<T>& V)
+inline TVector2<T> TVector2<T>::operator+=(const TVector2<T>& V)
 {
 	X += V.X; Y += V.Y;
 	return *this;
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator-=(const TVector2<T>& V)
+inline TVector2<T> TVector2<T>::operator-=(const TVector2<T>& V)
 {
 	X -= V.X; Y -= V.Y;
 	return *this;
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator*=(T Scale)
+inline TVector2<T> TVector2<T>::operator*=(T Scale)
 {
 	X *= Scale; Y *= Scale;
 	return *this;
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator/=(T V)
+inline TVector2<T> TVector2<T>::operator/=(T V)
 {
 	const T RV = 1.f/V;
 	X *= RV; Y *= RV;
@@ -1045,14 +1045,14 @@ FORCEINLINE TVector2<T> TVector2<T>::operator/=(T V)
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator*=(const TVector2<T>& V)
+inline TVector2<T> TVector2<T>::operator*=(const TVector2<T>& V)
 {
 	X *= V.X; Y *= V.Y;
 	return *this;
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator/=(const TVector2<T>& V)
+inline TVector2<T> TVector2<T>::operator/=(const TVector2<T>& V)
 {
 	X /= V.X; Y /= V.Y;
 	return *this;
@@ -1071,7 +1071,7 @@ FORCEINLINE T TVector2<T>::operator[](int32 Index) const
 }
 
 template<typename T>
-FORCEINLINE void TVector2<T>::Set(T InX, T InY)
+inline void TVector2<T>::Set(T InX, T InY)
 {
 	X = InX;
 	Y = InY;
@@ -1126,7 +1126,7 @@ FORCEINLINE T TVector2<T>::Dot(const TVector2<T>& V2) const
 } 
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::GetRotated(const T AngleDeg) const
+inline TVector2<T> TVector2<T>::GetRotated(const T AngleDeg) const
 {
 	// Based on FVector::RotateAngleAxis with Axis(0,0,1)
 
@@ -1139,7 +1139,7 @@ FORCEINLINE TVector2<T> TVector2<T>::GetRotated(const T AngleDeg) const
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::GetSafeNormal(T Tolerance) const
+inline TVector2<T> TVector2<T>::GetSafeNormal(T Tolerance) const
 {	
 	const T SquareSum = X*X + Y*Y;
 	if(SquareSum > Tolerance)
@@ -1151,7 +1151,7 @@ FORCEINLINE TVector2<T> TVector2<T>::GetSafeNormal(T Tolerance) const
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::Normalize(T Tolerance)
+inline bool TVector2<T>::Normalize(T Tolerance)
 {
 	const T SquareSum = X*X + Y*Y;
 	if(SquareSum > Tolerance)
@@ -1167,7 +1167,7 @@ FORCEINLINE bool TVector2<T>::Normalize(T Tolerance)
 }
 
 template<typename T>
-FORCEINLINE void TVector2<T>::ToDirectionAndLength(TVector2<T> &OutDir, T &OutLength) const
+inline void TVector2<T>::ToDirectionAndLength(TVector2<T> &OutDir, T &OutLength) const
 {
 	OutLength = Size();
 	if (OutLength > UE_SMALL_NUMBER)
@@ -1182,7 +1182,7 @@ FORCEINLINE void TVector2<T>::ToDirectionAndLength(TVector2<T> &OutDir, T &OutLe
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::IsNearlyZero(T Tolerance) const
+inline bool TVector2<T>::IsNearlyZero(T Tolerance) const
 {
 	return	FMath::Abs(X)<=Tolerance
 		&&	FMath::Abs(Y)<=Tolerance;
@@ -1195,7 +1195,7 @@ FORCEINLINE bool TVector2<T>::IsZero() const
 }
 
 template<typename T>
-FORCEINLINE T& TVector2<T>::Component(int32 Index)
+inline T& TVector2<T>::Component(int32 Index)
 {
 	check(IsValidIndex(Index));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1204,7 +1204,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::Component(int32 Index) const
+inline T TVector2<T>::Component(int32 Index) const
 {
 	check(IsValidIndex(Index));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1219,7 +1219,7 @@ bool TVector2<T>::IsValidIndex(int32 Index) const
 }
 
 template<typename T>
-FORCEINLINE FIntPoint TVector2<T>::IntPoint() const
+inline FIntPoint TVector2<T>::IntPoint() const
 {
 	if constexpr (std::is_same_v<T, float>)
 	{
@@ -1233,7 +1233,7 @@ FORCEINLINE FIntPoint TVector2<T>::IntPoint() const
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::RoundToVector() const
+inline TVector2<T> TVector2<T>::RoundToVector() const
 {
 	if constexpr (std::is_same_v<T, float>)
 	{
@@ -1252,7 +1252,7 @@ FORCEINLINE TVector2<T> TVector2<T>::ClampAxes(T MinAxisVal, T MaxAxisVal) const
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::GetClampedToSize(T Min, T Max) const
+inline TVector2<T> TVector2<T>::GetClampedToSize(T Min, T Max) const
 {
 	T VecSize = Size();
 	const TVector2<T> VecDir = (VecSize > UE_SMALL_NUMBER) ? (*this / VecSize) : ZeroVector;
@@ -1263,7 +1263,7 @@ FORCEINLINE TVector2<T> TVector2<T>::GetClampedToSize(T Min, T Max) const
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::GetClampedToMaxSize(T MaxSize) const
+inline TVector2<T> TVector2<T>::GetClampedToMaxSize(T MaxSize) const
 {
 	if (MaxSize < UE_KINDA_SMALL_NUMBER)
 	{
@@ -1283,7 +1283,7 @@ FORCEINLINE TVector2<T> TVector2<T>::GetClampedToMaxSize(T MaxSize) const
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::GetSignVector() const
+inline TVector2<T> TVector2<T>::GetSignVector() const
 {
 	return TVector2<T>
 		(
@@ -1305,7 +1305,7 @@ FORCEINLINE FString TVector2<T>::ToString() const
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::InitFromString(const FString& InSourceString)
+inline bool TVector2<T>::InitFromString(const FString& InSourceString)
 {
 	X = Y = 0;
 

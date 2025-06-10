@@ -42,7 +42,7 @@ private:
 
 
 template<typename T>
-FORCEINLINE TClipProjectionMatrix<T>::TClipProjectionMatrix( const TMatrix<T>& SrcProjMat, const TPlane<T>& Plane ) :
+inline TClipProjectionMatrix<T>::TClipProjectionMatrix( const TMatrix<T>& SrcProjMat, const TPlane<T>& Plane ) :
 TMatrix<T>(SrcProjMat)
 {
 	// Calculate the clip-space corner point opposite the clipping plane
@@ -68,7 +68,7 @@ TMatrix<T>(SrcProjMat)
 }
 
 template<typename T>
-FORCEINLINE T TClipProjectionMatrix<T>::sgn(T a)
+inline T TClipProjectionMatrix<T>::sgn(T a)
 {
 	if (a > 0.0f) return (1.0f);
 	if (a < 0.0f) return (-1.0f);

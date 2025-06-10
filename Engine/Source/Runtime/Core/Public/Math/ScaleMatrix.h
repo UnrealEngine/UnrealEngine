@@ -53,7 +53,7 @@ public:
  *****************************************************************************/
 
 template<typename T>
-FORCEINLINE TScaleMatrix<T>::TScaleMatrix( T Scale )
+inline TScaleMatrix<T>::TScaleMatrix( T Scale )
 	: TMatrix<T>(
 		TPlane<T>(Scale,	0.0f,	0.0f,	0.0f),
 		TPlane<T>(0.0f,		Scale,	0.0f,	0.0f),
@@ -64,7 +64,7 @@ FORCEINLINE TScaleMatrix<T>::TScaleMatrix( T Scale )
 
 
 template<typename T>
-FORCEINLINE TScaleMatrix<T>::TScaleMatrix( const TVector<T>& Scale )
+inline TScaleMatrix<T>::TScaleMatrix( const TVector<T>& Scale )
 	: TMatrix<T>(
 		TPlane<T>(Scale.X,	0.0f,		0.0f,		0.0f),
 		TPlane<T>(0.0f,		Scale.Y,	0.0f,		0.0f),

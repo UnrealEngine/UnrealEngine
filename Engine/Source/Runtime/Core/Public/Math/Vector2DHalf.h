@@ -64,7 +64,7 @@ public:
 	void SetTruncate( const FVector2f& Vector2D );
 	void SetTruncate( const FVector2d& Vector2D );
 
-	[[nodiscard]] FORCEINLINE uint32 AsUInt32() const
+	[[nodiscard]] inline uint32 AsUInt32() const
 	{
 		uint32 PackedData = (X.Encoded & 0xFFFFFFFF) | (Y.Encoded << 16);
 		return PackedData;
@@ -116,7 +116,7 @@ FORCEINLINE FVector2DHalf::FVector2DHalf( const FVector2d& Vector2D )
 	:	X((float)Vector2D.X), Y((float)Vector2D.Y)
 { }
 
-FORCEINLINE FVector2DHalf& FVector2DHalf::operator=( const FVector2f& Vector2D )
+inline FVector2DHalf& FVector2DHalf::operator=( const FVector2f& Vector2D )
 {
  	X = FFloat16(Vector2D.X);
  	Y = FFloat16(Vector2D.Y);
@@ -125,7 +125,7 @@ FORCEINLINE FVector2DHalf& FVector2DHalf::operator=( const FVector2f& Vector2D )
 }
 
 // LWC_TODO: Precision loss.
-FORCEINLINE FVector2DHalf& FVector2DHalf::operator=( const FVector2d& Vector2D )
+inline FVector2DHalf& FVector2DHalf::operator=( const FVector2d& Vector2D )
 {
 	X = FFloat16((float)Vector2D.X);
 	Y = FFloat16((float)Vector2D.Y);
@@ -149,7 +149,7 @@ FORCEINLINE FVector2DHalf::operator FVector2d() const
 	return FVector2d((float)X,(float)Y);
 }
 
-FORCEINLINE void FVector2DHalf::SetTruncate( float InX, float InY )
+inline void FVector2DHalf::SetTruncate( float InX, float InY )
 {
 	X.SetTruncate(InX);
 	Y.SetTruncate(InY);

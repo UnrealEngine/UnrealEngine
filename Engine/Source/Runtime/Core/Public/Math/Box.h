@@ -91,7 +91,7 @@ public:
 	}
 
 #if ENABLE_BOX_DIAGNOSTIC_CHECKS
-	FORCEINLINE void DiagnosticCheck() const
+	inline void DiagnosticCheck() const
 	{
 		if (ContainsNaN())
 		{
@@ -257,7 +257,7 @@ public:
 	 * @param Index the index into points of the bounding volume.
 	 * @return a reference to a point of the bounding volume.
 	 */
-    [[nodiscard]] FORCEINLINE TVector<T>& operator[]( int32 Index )
+    [[nodiscard]] inline TVector<T>& operator[]( int32 Index )
 	{
 		check((Index >= 0) && (Index < 2));
 
@@ -274,7 +274,7 @@ public:
 	 * @param Index the index into points of the bounding volume.
 	 * @return a const reference to a point of the bounding volume.
 	 */
-    [[nodiscard]] FORCEINLINE const TVector<T>& operator[]( int32 Index ) const
+    [[nodiscard]] inline const TVector<T>& operator[]( int32 Index ) const
 	{
 		check((Index >= 0) && (Index < 2));
 
@@ -302,7 +302,7 @@ public:
 	/**
 	 * Calculates squared distance between two boxes.
 	 */
-	[[nodiscard]] FORCEINLINE T ComputeSquaredDistanceToBox(const TBox<T>& Box) const
+	[[nodiscard]] inline T ComputeSquaredDistanceToBox(const TBox<T>& Box) const
 	{
 		TVector<T> AxisDistances = (GetCenter() - Box.GetCenter()).GetAbs() - (GetExtent() + Box.GetExtent());
 		AxisDistances = TVector<T>::Max(AxisDistances, TVector<T>(0.0f, 0.0f, 0.0f));
@@ -360,7 +360,7 @@ public:
 	 * @param Destination The destination point to move center of box to.
 	 * @return A new bounding box.
 	 */
-	[[nodiscard]] FORCEINLINE TBox<T> MoveTo( const TVector<T>& Destination ) const
+	[[nodiscard]] inline TBox<T> MoveTo( const TVector<T>& Destination ) const
 	{
 		const TVector<T> Offset = Destination - GetCenter();
 		return TBox<T>(Min + Offset, Max + Offset);
@@ -372,7 +372,7 @@ public:
 	 * @return The center point.
 	 * @see GetCenterAndExtents, GetExtent, GetSize, GetVolume
 	 */
-	FORCEINLINE TVector<T> GetCenter() const
+	inline TVector<T> GetCenter() const
 	{
 		DiagnosticCheck();
 		return TVector<T>((Min + Max) * 0.5f);
@@ -385,7 +385,7 @@ public:
 	 * @param Extents [out] Will contain the extent around the center.
 	 * @see GetCenter, GetExtent, GetSize, GetVolume
 	 */
-	FORCEINLINE void GetCenterAndExtents( TVector<T>& Center, TVector<T>& Extents ) const
+	inline void GetCenterAndExtents( TVector<T>& Center, TVector<T>& Extents ) const
 	{
 		Extents = GetExtent();
 		Center = Min + Extents;
@@ -405,7 +405,7 @@ public:
 	 * @return The box extents.
 	 * @see GetCenter, GetCenterAndExtents, GetSize, GetVolume
 	 */
-	FORCEINLINE TVector<T> GetExtent() const
+	inline TVector<T> GetExtent() const
 	{
 		DiagnosticCheck();
 		return 0.5f * (Max - Min);
@@ -417,7 +417,7 @@ public:
 	 * @return The box size.
 	 * @see GetCenter, GetCenterAndExtents, GetExtent, GetVolume
 	 */
-	FORCEINLINE TVector<T> GetSize() const
+	inline TVector<T> GetSize() const
 	{
 		DiagnosticCheck();
 		return (Max - Min);
@@ -429,7 +429,7 @@ public:
 	 * @return The box volume.
 	 * @see GetCenter, GetCenterAndExtents, GetExtent, GetSize
 	 */
-	FORCEINLINE T GetVolume() const
+	inline T GetVolume() const
 	{
 		DiagnosticCheck();
 		return (Max.X - Min.X) * (Max.Y - Min.Y) * (Max.Z - Min.Z);
@@ -438,7 +438,7 @@ public:
 	/**
 	 * Set the initial values of the bounding box to Zero.
 	 */
-	FORCEINLINE void Init()
+	inline void Init()
 	{
 		Min = Max = TVector<T>::ZeroVector;
 		IsValid = 0;
@@ -492,7 +492,7 @@ public:
 	 * @note  This function assumes boxes have open bounds, i.e. points lying on the border of the box are not inside.
 	 *        Use IsInsideOrOn to include borders in the test.
 	 */
-	FORCEINLINE bool IsInside( const TVector<T>& In ) const
+	inline bool IsInside( const TVector<T>& In ) const
 	{
 		DiagnosticCheck();
 		return ((In.X > Min.X) && (In.X < Max.X) && (In.Y > Min.Y) && (In.Y < Max.Y) && (In.Z > Min.Z) && (In.Z < Max.Z));
@@ -508,7 +508,7 @@ public:
 	 * @note  This function assumes boxes have closed bounds, i.e. points lying on the border of the box are inside.
 	 *        Use IsInside to exclude borders from the test.
 	 */
-	FORCEINLINE bool IsInsideOrOn( const TVector<T>& In ) const
+	inline bool IsInsideOrOn( const TVector<T>& In ) const
 	{
 		DiagnosticCheck();
 		return ((In.X >= Min.X) && (In.X <= Max.X) && (In.Y >= Min.Y) && (In.Y <= Max.Y) && (In.Z >= Min.Z) && (In.Z <= Max.Z));
@@ -554,7 +554,7 @@ public:
 	 * @note  This function assumes boxes have open bounds, i.e. points lying on the border of the box are not inside.
 	 *        Use IsInsideOrOnXY to include borders in the test.
 	 */
-	FORCEINLINE bool IsInsideXY( const TVector<T>& In ) const
+	inline bool IsInsideXY( const TVector<T>& In ) const
 	{
 		DiagnosticCheck();
 		return ((In.X > Min.X) && (In.X < Max.X) && (In.Y > Min.Y) && (In.Y < Max.Y));
@@ -570,7 +570,7 @@ public:
 	 * @note  This function assumes boxes have closed bounds, i.e. points lying on the border of the box are not inside.
 	 *        Use IsInsideXY to exclude borders from the test.
 	 */
-	FORCEINLINE bool IsInsideOrOnXY(const TVector<T>& In) const
+	inline bool IsInsideOrOnXY(const TVector<T>& In) const
 	{
 		DiagnosticCheck();
 		return ((In.X >= Min.X) && (In.X <= Max.X) && (In.Y >= Min.Y) && (In.Y <= Max.Y));
@@ -715,7 +715,7 @@ public:
  *****************************************************************************/
 
 template<typename T>
-FORCEINLINE TBox<T>& TBox<T>::operator+=( const TVector<T> &Other )
+inline TBox<T>& TBox<T>::operator+=( const TVector<T> &Other )
 {
 	if (IsValid)
 	{
@@ -741,7 +741,7 @@ FORCEINLINE TBox<T>& TBox<T>::operator+=( const TVector<T> &Other )
 
 
 template<typename T>
-FORCEINLINE TBox<T>& TBox<T>::operator+=( const TBox<T>& Other )
+inline TBox<T>& TBox<T>::operator+=( const TBox<T>& Other )
 {
 	if (IsValid && Other.IsValid)
 	{
@@ -766,7 +766,7 @@ FORCEINLINE TBox<T>& TBox<T>::operator+=( const TBox<T>& Other )
 }
 
 template<typename T>
-FORCEINLINE TVector<T> TBox<T>::GetClosestPointTo( const TVector<T>& Point ) const
+inline TVector<T> TBox<T>::GetClosestPointTo( const TVector<T>& Point ) const
 {
 	DiagnosticCheck();
 
@@ -808,7 +808,7 @@ FORCEINLINE TVector<T> TBox<T>::GetClosestPointTo( const TVector<T>& Point ) con
 
 
 template<typename T>
-FORCEINLINE bool TBox<T>::Intersect( const TBox<T>& Other ) const
+inline bool TBox<T>::Intersect( const TBox<T>& Other ) const
 {
 	DiagnosticCheck();
 	// Testing Other.DiagnosticCheck() since TBox can be initialized to NaN
@@ -834,7 +834,7 @@ FORCEINLINE bool TBox<T>::Intersect( const TBox<T>& Other ) const
 
 
 template<typename T>
-FORCEINLINE bool TBox<T>::IntersectXY( const TBox<T>& Other ) const
+inline bool TBox<T>::IntersectXY( const TBox<T>& Other ) const
 {
 	DiagnosticCheck();
 	// Testing Other.DiagnosticCheckUninitialized() since TBox can be initialized to NaN

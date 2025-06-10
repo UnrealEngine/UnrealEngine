@@ -149,7 +149,7 @@ public:
  *****************************************************************************/
 
 template< class T > 
-FORCEINLINE FInterpCurvePoint<T>::FInterpCurvePoint( const float In, const T &Out )
+inline FInterpCurvePoint<T>::FInterpCurvePoint( const float In, const T &Out )
 	: InVal(In)
 	, OutVal(Out)
 {
@@ -161,7 +161,7 @@ FORCEINLINE FInterpCurvePoint<T>::FInterpCurvePoint( const float In, const T &Ou
 
 
 template< class T > 
-FORCEINLINE FInterpCurvePoint<T>::FInterpCurvePoint( const float In, const T &Out, const T &InArriveTangent, const T &InLeaveTangent, const EInterpCurveMode InInterpMode)
+inline FInterpCurvePoint<T>::FInterpCurvePoint( const float In, const T &Out, const T &InArriveTangent, const T &InLeaveTangent, const EInterpCurveMode InInterpMode)
 	: InVal(In)
 	, OutVal(Out)
 	, ArriveTangent(InArriveTangent)
@@ -170,7 +170,7 @@ FORCEINLINE FInterpCurvePoint<T>::FInterpCurvePoint( const float In, const T &Ou
 { }
 
 template< class T >
-FORCEINLINE FInterpCurvePoint<T>::FInterpCurvePoint(EForceInit)
+inline FInterpCurvePoint<T>::FInterpCurvePoint(EForceInit)
 {
 	InVal = 0.0f;
 	FMemory::Memset(&OutVal, 0, sizeof(T));

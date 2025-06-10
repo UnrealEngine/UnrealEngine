@@ -45,7 +45,7 @@ public:
 
 
 #if ENABLE_NAN_DIAGNOSTIC
-	FORCEINLINE void DiagnosticCheckNaN() const
+	inline void DiagnosticCheckNaN() const
 	{
 		if (TVector<T>::ContainsNaN() || !FMath::IsFinite(W))
 		{
@@ -414,7 +414,7 @@ FORCEINLINE TPlane<T>::TPlane(const TVector4<T>& V)
 
 
 template<typename T>
-FORCEINLINE TPlane<T>::TPlane(T InX, T InY, T InZ, T InW)
+inline TPlane<T>::TPlane(T InX, T InY, T InZ, T InW)
 	: TVector<T>(InX, InY, InZ)
 	, W(InW)
 {
@@ -423,14 +423,14 @@ FORCEINLINE TPlane<T>::TPlane(T InX, T InY, T InZ, T InW)
 
 
 template<typename T>
-FORCEINLINE TPlane<T>::TPlane(TVector<T> InNormal, T InW)
+inline TPlane<T>::TPlane(TVector<T> InNormal, T InW)
 	: TVector<T>(InNormal), W(InW)
 {
 	DiagnosticCheckNaN();
 }
 
 template<typename T>
-FORCEINLINE TPlane<T>::TPlane(TVector<T> InBase, const TVector<T>& InNormal)
+inline TPlane<T>::TPlane(TVector<T> InBase, const TVector<T>& InNormal)
 	: TVector<T>(InNormal)
 	, W(InBase | InNormal)
 {
@@ -439,7 +439,7 @@ FORCEINLINE TPlane<T>::TPlane(TVector<T> InBase, const TVector<T>& InNormal)
 
 
 template<typename T>
-FORCEINLINE TPlane<T>::TPlane(TVector<T> A, TVector<T> B, TVector<T> C)
+inline TPlane<T>::TPlane(TVector<T> A, TVector<T> B, TVector<T> C)
 	: TVector<T>(((B - A) ^ (C - A)).GetSafeNormal())
 {
 	W = A | (TVector<T>)(*this);
@@ -477,7 +477,7 @@ FORCEINLINE T TPlane<T>::PlaneDot(const TVector<T>& P) const
 }
 
 template<typename T>
-FORCEINLINE bool TPlane<T>::Normalize(T Tolerance)
+inline bool TPlane<T>::Normalize(T Tolerance)
 {
 	const T SquareSum = X * X + Y * Y + Z * Z;
 	if (SquareSum > Tolerance)
@@ -544,7 +544,7 @@ FORCEINLINE TPlane<T> TPlane<T>::operator-(const TPlane<T>& V) const
 
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::operator/(T Scale) const
+inline TPlane<T> TPlane<T>::operator/(T Scale) const
 {
 	const T RScale = 1 / Scale;
 	return TPlane<T>(X * RScale, Y * RScale, Z * RScale, W * RScale);
@@ -566,7 +566,7 @@ FORCEINLINE TPlane<T> TPlane<T>::operator*(const TPlane<T>& V) const
 
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::operator+=(const TPlane<T>& V)
+inline TPlane<T> TPlane<T>::operator+=(const TPlane<T>& V)
 {
 	X += V.X; Y += V.Y; Z += V.Z; W += V.W;
 	return *this;
@@ -574,7 +574,7 @@ FORCEINLINE TPlane<T> TPlane<T>::operator+=(const TPlane<T>& V)
 
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::operator-=(const TPlane<T>& V)
+inline TPlane<T> TPlane<T>::operator-=(const TPlane<T>& V)
 {
 	X -= V.X; Y -= V.Y; Z -= V.Z; W -= V.W;
 	return *this;
@@ -582,7 +582,7 @@ FORCEINLINE TPlane<T> TPlane<T>::operator-=(const TPlane<T>& V)
 
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::operator*=(T Scale)
+inline TPlane<T> TPlane<T>::operator*=(T Scale)
 {
 	X *= Scale; Y *= Scale; Z *= Scale; W *= Scale;
 	return *this;
@@ -590,7 +590,7 @@ FORCEINLINE TPlane<T> TPlane<T>::operator*=(T Scale)
 
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::operator*=(const TPlane<T>& V)
+inline TPlane<T> TPlane<T>::operator*=(const TPlane<T>& V)
 {
 	X *= V.X; Y *= V.Y; Z *= V.Z; W *= V.W;
 	return *this;
@@ -598,7 +598,7 @@ FORCEINLINE TPlane<T> TPlane<T>::operator*=(const TPlane<T>& V)
 
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::operator/=(T V)
+inline TPlane<T> TPlane<T>::operator/=(T V)
 {
 	const T RV = 1 / V;
 	X *= RV; Y *= RV; Z *= RV; W *= RV;

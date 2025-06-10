@@ -139,13 +139,13 @@ FORCEINLINE ScalarRegister ScalarRegister::operator+(const ScalarRegister& RHS) 
 	return ScalarRegister(VectorAdd(Value, RHS.Value));
 }
 
-FORCEINLINE ScalarRegister& ScalarRegister::operator+=(const ScalarRegister& RHS)
+inline ScalarRegister& ScalarRegister::operator+=(const ScalarRegister& RHS)
 {
 	Value = VectorAdd(Value, RHS.Value);
 	return *this;
 }
 
-FORCEINLINE ScalarRegister& ScalarRegister::operator-=(const ScalarRegister& RHS)
+inline ScalarRegister& ScalarRegister::operator-=(const ScalarRegister& RHS)
 {
 	Value = VectorSubtract(Value, RHS.Value);
 	return *this;
@@ -157,13 +157,13 @@ FORCEINLINE ScalarRegister ScalarRegister::operator-(const ScalarRegister& RHS) 
 }
 
 	
-FORCEINLINE ScalarRegister& ScalarRegister::operator=(const ScalarRegister& RHS)
+inline ScalarRegister& ScalarRegister::operator=(const ScalarRegister& RHS)
 {
 	Value = RHS.Value;
 	return *this;
 }
 
-FORCEINLINE ScalarRegister& ScalarRegister::operator=(const RegisterType& RHS)
+inline ScalarRegister& ScalarRegister::operator=(const RegisterType& RHS)
 {
 	Value = RHS;
 	return *this;
@@ -199,7 +199,7 @@ template<> struct TCustomLerp<ScalarRegister>
 	constexpr static bool Value = true;
 
 	// Specialization of Lerp template that works with scalar (float in vector) registers
-	FORCEINLINE ScalarRegister Lerp(const ScalarRegister& A, const ScalarRegister& B, const ScalarRegister& Alpha)
+	inline ScalarRegister Lerp(const ScalarRegister& A, const ScalarRegister& B, const ScalarRegister& Alpha)
 	{
 		const ScalarRegister::RegisterType Delta = VectorSubtract(B.Value, A.Value);
 		return ScalarRegister(VectorMultiplyAdd(Alpha.Value, Delta, A.Value));

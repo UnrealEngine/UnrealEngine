@@ -137,14 +137,14 @@ FORCEINLINE FFloat16::FFloat16(float FP32Value)
 }	
 
 
-FORCEINLINE FFloat16& FFloat16::operator=(float FP32Value)
+inline FFloat16& FFloat16::operator=(float FP32Value)
 {
 	Set(FP32Value);
 	return *this;
 }
 
 
-FORCEINLINE FFloat16& FFloat16::operator=(const FFloat16& FP16Value)
+inline FFloat16& FFloat16::operator=(const FFloat16& FP16Value)
 {
 	Encoded = FP16Value.Encoded;
 	return *this;
@@ -173,7 +173,7 @@ FORCEINLINE float FFloat16::GetFloat() const
 
 
 // NOTE: SetTruncate() on values out of F16 max range store them as +-Inf
-FORCEINLINE void FFloat16::SetTruncate(float FP32Value)
+inline void FFloat16::SetTruncate(float FP32Value)
 {
 
 	union
@@ -239,7 +239,7 @@ FORCEINLINE void FFloat16::SetTruncate(float FP32Value)
 }
 
 /** Return float clamp in [0,MaxF16Float] , no negatives or infinites or nans returned **/
-FORCEINLINE FFloat16 FFloat16::GetClampedNonNegativeAndFinite() const
+inline FFloat16 FFloat16::GetClampedNonNegativeAndFinite() const
 {
 	FFloat16 ReturnValue;
 	
@@ -255,7 +255,7 @@ FORCEINLINE FFloat16 FFloat16::GetClampedNonNegativeAndFinite() const
 
 
 /** Return float clamp in [-MaxF16Float,MaxF16Float] , no infinites or nans returned **/
-FORCEINLINE FFloat16 FFloat16::GetClampedFinite() const
+inline FFloat16 FFloat16::GetClampedFinite() const
 {	
 	FFloat16 ReturnValue;
 

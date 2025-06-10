@@ -55,7 +55,7 @@ public:
 FORCEINLINE FFloat16Color::FFloat16Color() { }
 
 
-FORCEINLINE FFloat16Color::FFloat16Color(const FFloat16Color& Src)
+inline FFloat16Color::FFloat16Color(const FFloat16Color& Src)
 {
 	R = Src.R;
 	G = Src.G;
@@ -70,7 +70,7 @@ FORCEINLINE FFloat16Color::FFloat16Color(const FLinearColor& Src)
 }
 
 	
-FORCEINLINE const FLinearColor FFloat16Color::GetFloats() const
+inline const FLinearColor FFloat16Color::GetFloats() const
 {
 	FLinearColor Ret;
 	FPlatformMath::VectorLoadHalf( (float *)&Ret, GetFourHalves() );
@@ -78,7 +78,7 @@ FORCEINLINE const FLinearColor FFloat16Color::GetFloats() const
 }
 
 
-FORCEINLINE FFloat16Color& FFloat16Color::operator=(const FFloat16Color& Src)
+inline FFloat16Color& FFloat16Color::operator=(const FFloat16Color& Src)
 {
 	R = Src.R;
 	G = Src.G;
@@ -87,7 +87,7 @@ FORCEINLINE FFloat16Color& FFloat16Color::operator=(const FFloat16Color& Src)
 	return *this;
 }
 
-FORCEINLINE bool FFloat16Color::operator==(const FFloat16Color& Src) const
+inline bool FFloat16Color::operator==(const FFloat16Color& Src) const
 {
 	return (
 		(R == Src.R) &&

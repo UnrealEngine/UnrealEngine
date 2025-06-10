@@ -45,7 +45,7 @@ private:
 	 * @param FactorB second factor
 	 * @param SignB sign of the second pactor
 	 */
-	FORCEINLINE static void MakePositiveFactors(BigInt& FactorA, int32& SignA, BigInt& FactorB, int32& SignB)
+	inline static void MakePositiveFactors(BigInt& FactorA, int32& SignA, BigInt& FactorB, int32& SignB)
 	{
 		if (bSigned)
 	  {
@@ -69,7 +69,7 @@ private:
 	 * @param SignA sign of the first factor
 	 * @param SignB sign of the second factor
 	 */
-	FORCEINLINE static void RestoreSign(BigInt& Result, int32 SignA, int32 SignB)
+	inline static void RestoreSign(BigInt& Result, int32 SignA, int32 SignB)
 	{
 		if (bSigned && (SignA * SignB) < 0)
 		{
@@ -100,7 +100,7 @@ public:
 	 *
 	 * @param Value The value to set.
 	 */
-	FORCEINLINE void Set(int64 Value)
+	inline void Set(int64 Value)
 	{
 		Zero();
 		Bits[0] = (Value & 0xffffffff);

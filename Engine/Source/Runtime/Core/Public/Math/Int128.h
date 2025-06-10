@@ -12,14 +12,14 @@ private:
 	uint64 Hi;
 	uint64 Lo;
 
-	FORCEINLINE uint32 AddInternal(uint32 A, uint32 B, uint32& Carry)
+	inline uint32 AddInternal(uint32 A, uint32 B, uint32& Carry)
 	{
 		uint64 Result = (uint64)A + (uint64)B + (uint64)Carry;
 		Carry = (Result >> 32) & 1;
 		return (uint32)Result;
 	}
 
-	FORCEINLINE uint32 MultiplyInternal(uint32 Multiplicand, uint32 Multiplier, uint32& Carry)
+	inline uint32 MultiplyInternal(uint32 Multiplicand, uint32 Multiplier, uint32& Carry)
 	{
 		uint64 Result;
 		Result = ((uint64)Multiplicand * (uint64)Multiplier) + (uint64)Carry;
@@ -27,7 +27,7 @@ private:
 		return (uint32)Result;
 	}
 
-	FORCEINLINE uint32 DivideInternal(uint32 Dividend, uint32 Divisor, uint32& Remainder)
+	inline uint32 DivideInternal(uint32 Dividend, uint32 Divisor, uint32& Remainder)
 	{
 		uint64 Value = ((uint64)Remainder << 32) | Dividend;
 		Remainder = Value % Divisor;
@@ -36,7 +36,7 @@ private:
 
 public:
 	/** Gets internal quad parts. */
-	[[nodiscard]] FORCEINLINE uint32 GetQuadPart(uint32 Part) const
+	[[nodiscard]] inline uint32 GetQuadPart(uint32 Part) const
 	{
 		switch (Part)
 		{
@@ -50,7 +50,7 @@ public:
 	}
 
 	/** Sets internal quad parts. */
-	FORCEINLINE void SetQuadPart(uint32 Part, uint32 Value)
+	inline void SetQuadPart(uint32 Part, uint32 Value)
 	{
 		switch (Part)
 		{
@@ -69,7 +69,7 @@ public:
 	}
 
 	/** Initializes this number with a pair of 64 bit integer values. */
-	FORCEINLINE void Set(uint64 InHi, uint64 InLo)
+	inline void Set(uint64 InHi, uint64 InLo)
 	{
 		Hi = InHi;
 		Lo = InLo;
@@ -82,31 +82,31 @@ public:
     FORCEINLINE FUInt128& operator=(FUInt128&&) = default;
 
 	/** Default constructor. Initializes the number to zero. */
-	[[nodiscard]] FORCEINLINE FUInt128()
+	[[nodiscard]] inline FUInt128()
 		: Hi(0)
 		, Lo(0)
 	{}
 
 	/** Constructor. Initializes this uint128 with a uint64 value. */
-	[[nodiscard]] FORCEINLINE FUInt128(uint64 A)
+	[[nodiscard]] inline FUInt128(uint64 A)
 		: Hi(0)
 		, Lo(A)
 	{}
 
 	/** Constructor. Initializes this uint128 with two uint64 values. */
-	[[nodiscard]] FORCEINLINE FUInt128(uint64 A, uint64 B)
+	[[nodiscard]] inline FUInt128(uint64 A, uint64 B)
 		: Hi(A)
 		, Lo(B)
 	{}
 
 	/** Constructor. Initializes this uint128 with four uint32 values. */
-	[[nodiscard]] FORCEINLINE FUInt128(uint32 A, uint32 B, uint32 C, uint32 D)
+	[[nodiscard]] inline FUInt128(uint32 A, uint32 B, uint32 C, uint32 D)
 		: Hi(((uint64)A << 32) | B)
 		, Lo(((uint64)C << 32) | D)
 	{}
 
 	/** this > Other */
-	[[nodiscard]] FORCEINLINE bool IsGreater(const FUInt128& Other) const
+	[[nodiscard]] inline bool IsGreater(const FUInt128& Other) const
 	{
 		if (Hi == Other.Hi)
 		{
@@ -116,7 +116,7 @@ public:
 	}
 
 	/** this >= Other */
-	[[nodiscard]] FORCEINLINE bool IsGreaterOrEqual(const FUInt128& Other) const
+	[[nodiscard]] inline bool IsGreaterOrEqual(const FUInt128& Other) const
 	{
 		if (Hi == Other.Hi)
 		{
@@ -126,7 +126,7 @@ public:
 	}
 
 	/** this < Other */
-	[[nodiscard]] FORCEINLINE bool IsLess(const FUInt128& Other) const
+	[[nodiscard]] inline bool IsLess(const FUInt128& Other) const
 	{
 		if (Hi == Other.Hi)
 		{
@@ -136,7 +136,7 @@ public:
 	}
 
 	/** this <= Other */
-	[[nodiscard]] FORCEINLINE bool IsLessOrEqual(const FUInt128& Other) const
+	[[nodiscard]] inline bool IsLessOrEqual(const FUInt128& Other) const
 	{
 		if (Hi == Other.Hi)
 		{
@@ -152,7 +152,7 @@ public:
 	}
 
 	/** Add an unsigned 32bit value */
-	FORCEINLINE FUInt128 Add(uint32 Value)
+	inline FUInt128 Add(uint32 Value)
 	{
 		uint32 Carry = 0;
 
@@ -165,7 +165,7 @@ public:
 	}
 
 	/* Subtract an unsigned 32bit value */
-	FORCEINLINE FUInt128 Sub(uint32 Value)
+	inline FUInt128 Sub(uint32 Value)
 	{
 		uint32 Carry = 0;
 
@@ -181,7 +181,7 @@ public:
 	}
 
 	/** Multiply by an unsigned 32bit value */
-	FORCEINLINE FUInt128 Multiply(uint32 Multiplier)
+	inline FUInt128 Multiply(uint32 Multiplier)
 	{
 		uint32 Carry = 0;
 
@@ -194,7 +194,7 @@ public:
 	}
 
 	/** Divide by an unsigned 32bit value */
-	FORCEINLINE FUInt128 Divide(uint32 Divisor, uint32& Remainder)
+	inline FUInt128 Divide(uint32 Divisor, uint32& Remainder)
 	{
 		Remainder = 0;
 
@@ -247,25 +247,25 @@ public:
 	/**
 	 * Arithmetic operators
 	 */
-	FORCEINLINE FUInt128& operator+=(uint32 Other)
+	inline FUInt128& operator+=(uint32 Other)
 	{
 		*this = Add(Other);
 		return *this;
 	}
 
-	FORCEINLINE FUInt128& operator-=(uint32 Other)
+	inline FUInt128& operator-=(uint32 Other)
 	{
 		*this = Sub(Other);
 		return *this;
 	}
 
-	FORCEINLINE FUInt128& operator*=(uint32 Other)
+	inline FUInt128& operator*=(uint32 Other)
 	{
 		*this = Multiply(Other);
 		return *this;
 	}
 
-	FORCEINLINE FUInt128& operator/=(uint32 Other)
+	inline FUInt128& operator/=(uint32 Other)
 	{
 		uint32 Remainder;
 		*this = Divide(Other, Remainder);

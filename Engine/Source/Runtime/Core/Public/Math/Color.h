@@ -133,21 +133,21 @@ struct FLinearColor
 
 	// Operators.
 
-	[[nodiscard]] FORCEINLINE float& Component(int32 Index)
+	[[nodiscard]] inline float& Component(int32 Index)
 	{
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return RGBA[Index];
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	[[nodiscard]] FORCEINLINE const float& Component(int32 Index) const
+	[[nodiscard]] inline const float& Component(int32 Index) const
 	{
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return RGBA[Index];
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	[[nodiscard]] FORCEINLINE FLinearColor operator+(const FLinearColor& ColorB) const
+	[[nodiscard]] inline FLinearColor operator+(const FLinearColor& ColorB) const
 	{
 		return FLinearColor(
 			this->R + ColorB.R,
@@ -156,7 +156,7 @@ struct FLinearColor
 			this->A + ColorB.A
 			);
 	}
-	FORCEINLINE FLinearColor& operator+=(const FLinearColor& ColorB)
+	inline FLinearColor& operator+=(const FLinearColor& ColorB)
 	{
 		R += ColorB.R;
 		G += ColorB.G;
@@ -165,7 +165,7 @@ struct FLinearColor
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE FLinearColor operator-(const FLinearColor& ColorB) const
+	[[nodiscard]] inline FLinearColor operator-(const FLinearColor& ColorB) const
 	{
 		return FLinearColor(
 			this->R - ColorB.R,
@@ -174,7 +174,7 @@ struct FLinearColor
 			this->A - ColorB.A
 			);
 	}
-	FORCEINLINE FLinearColor& operator-=(const FLinearColor& ColorB)
+	inline FLinearColor& operator-=(const FLinearColor& ColorB)
 	{
 		R -= ColorB.R;
 		G -= ColorB.G;
@@ -183,7 +183,7 @@ struct FLinearColor
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE FLinearColor operator*(const FLinearColor& ColorB) const
+	[[nodiscard]] inline FLinearColor operator*(const FLinearColor& ColorB) const
 	{
 		return FLinearColor(
 			this->R * ColorB.R,
@@ -192,7 +192,7 @@ struct FLinearColor
 			this->A * ColorB.A
 			);
 	}
-	FORCEINLINE FLinearColor& operator*=(const FLinearColor& ColorB)
+	inline FLinearColor& operator*=(const FLinearColor& ColorB)
 	{
 		R *= ColorB.R;
 		G *= ColorB.G;
@@ -201,7 +201,7 @@ struct FLinearColor
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE FLinearColor operator*(float Scalar) const
+	[[nodiscard]] inline FLinearColor operator*(float Scalar) const
 	{
 		return FLinearColor(
 			this->R * Scalar,
@@ -211,7 +211,7 @@ struct FLinearColor
 			);
 	}
 
-	FORCEINLINE FLinearColor& operator*=(float Scalar)
+	inline FLinearColor& operator*=(float Scalar)
 	{
 		R *= Scalar;
 		G *= Scalar;
@@ -220,7 +220,7 @@ struct FLinearColor
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE FLinearColor operator/(const FLinearColor& ColorB) const
+	[[nodiscard]] inline FLinearColor operator/(const FLinearColor& ColorB) const
 	{
 		return FLinearColor(
 			this->R / ColorB.R,
@@ -229,7 +229,7 @@ struct FLinearColor
 			this->A / ColorB.A
 			);
 	}
-	FORCEINLINE FLinearColor& operator/=(const FLinearColor& ColorB)
+	inline FLinearColor& operator/=(const FLinearColor& ColorB)
 	{
 		R /= ColorB.R;
 		G /= ColorB.G;
@@ -238,7 +238,7 @@ struct FLinearColor
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE FLinearColor operator/(float Scalar) const
+	[[nodiscard]] inline FLinearColor operator/(float Scalar) const
 	{
 		const float	InvScalar = 1.0f / Scalar;
 		return FLinearColor(
@@ -248,7 +248,7 @@ struct FLinearColor
 			this->A * InvScalar
 			);
 	}
-	FORCEINLINE FLinearColor& operator/=(float Scalar)
+	inline FLinearColor& operator/=(float Scalar)
 	{
 		const float	InvScalar = 1.0f / Scalar;
 		R *= InvScalar;
@@ -259,7 +259,7 @@ struct FLinearColor
 	}
 
 	// clamped in 0..1 range
-	[[nodiscard]] FORCEINLINE FLinearColor GetClamped(float InMin = 0.0f, float InMax = 1.0f) const
+	[[nodiscard]] inline FLinearColor GetClamped(float InMin = 0.0f, float InMax = 1.0f) const
 	{
 		FLinearColor Ret;
 
@@ -426,7 +426,7 @@ struct FLinearColor
 	 * @param InValue The input value.
 	 * @return InValue clamped to [0,1]. NaNs map to 0.
 	 */
-	[[nodiscard]] static FORCEINLINE float Clamp01NansTo0(float InValue)
+	[[nodiscard]] static inline float Clamp01NansTo0(float InValue)
 	{
 		// Write this explicitly instead of using FMath::Clamp because we're particular
 		// about what happens with NaNs here.
@@ -502,7 +502,7 @@ public:
 		// put these into the body for proper ordering with INTEL vs non-INTEL_BYTE_ORDER
 		R = G = B = A = 0;
 	}
-	constexpr FORCEINLINE FColor( uint8 InR, uint8 InG, uint8 InB, uint8 InA = 255 )
+	constexpr inline FColor( uint8 InR, uint8 InG, uint8 InB, uint8 InA = 255 )
 		// put these into the body for proper ordering with INTEL vs non-INTEL_BYTE_ORDER
 #if PLATFORM_LITTLE_ENDIAN
 		: B(InB), G(InG), R(InR), A(InA)
@@ -551,7 +551,7 @@ public:
 		return DWColor() != C.DWColor();
 	}
 
-	FORCEINLINE void operator+=(const FColor& C)
+	inline void operator+=(const FColor& C)
 	{
 		R = (uint8) FMath::Min((int32) R + (int32) C.R,255);
 		G = (uint8) FMath::Min((int32) G + (int32) C.G,255);
@@ -680,7 +680,7 @@ public:
 	 * This matches the GPU spec conversion for U8<->float
 	 * @return The linear color representation.
 	 */
-	[[nodiscard]] FORCEINLINE FLinearColor ReinterpretAsLinear() const
+	[[nodiscard]] inline FLinearColor ReinterpretAsLinear() const
 	{
 		constexpr float inv255 = 1.f / 255.f;
 		return FLinearColor(R * inv255, G * inv255, B * inv255, A * inv255);
@@ -786,7 +786,7 @@ constexpr FORCEINLINE FLinearColor::FLinearColor(const FColor& Color)
 {
 }
 
-FORCEINLINE FColor FLinearColor::QuantizeRound() const
+inline FColor FLinearColor::QuantizeRound() const
 {
 	// Avoid FMath::RoundToInt because it calls floor()
 	return FColor(
@@ -797,7 +797,7 @@ FORCEINLINE FColor FLinearColor::QuantizeRound() const
 	);
 }
 
-FORCEINLINE FColor FLinearColor::QuantizeFloor() const
+inline FColor FLinearColor::QuantizeFloor() const
 {
 	return FColor(
 		(uint8)(Clamp01NansTo0(R) * 255.f),
@@ -807,7 +807,7 @@ FORCEINLINE FColor FLinearColor::QuantizeFloor() const
 	);
 }
 
-FORCEINLINE FColor FLinearColor::ToFColor(const bool bSRGB) const
+inline FColor FLinearColor::ToFColor(const bool bSRGB) const
 {
 	if ( bSRGB )
 	{

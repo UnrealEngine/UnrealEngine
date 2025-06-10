@@ -37,7 +37,7 @@ public:
 };
 
 
-FORCEINLINE FFloat3Packed::FFloat3Packed(const FLinearColor& Src)
+inline FFloat3Packed::FFloat3Packed(const FLinearColor& Src)
 {
 	uint32 IValue[4];
 	IValue[0] = *(uint32*)&Src.R;
@@ -148,7 +148,7 @@ FORCEINLINE FFloat3Packed::FFloat3Packed(const FLinearColor& Src)
         | ( (Result[2] & 0x3ff) << 22 );
 }
 
-FORCEINLINE FLinearColor FFloat3Packed::ToLinearColor() const
+inline FLinearColor FFloat3Packed::ToLinearColor() const
 {
 	uint32 Result[4];
     uint32 Mantissa;
