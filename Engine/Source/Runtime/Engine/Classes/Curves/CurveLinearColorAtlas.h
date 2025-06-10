@@ -83,6 +83,13 @@ class UCurveLinearColorAtlas : public UTexture2D
 
 	// Re-render all texture groups
 	ENGINE_API void UpdateTextures();
+
+#endif
+
+#if WITH_EDITORONLY_DATA
+
+	ENGINE_API virtual FGuid BuildLightingGuid() override;
+
 #endif
 
 	ENGINE_API virtual void PostLoad() override;

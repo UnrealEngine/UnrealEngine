@@ -7,8 +7,10 @@
 #include "Containers/StaticArray.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformString.h"
+#include "HAL/UnrealMemory.h"
 #include "Hash/Blake3.h"
 #include "Math/Int128.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/Base64.h"
 #include "Misc/ByteSwap.h"
 #include "Misc/CString.h"
@@ -17,6 +19,7 @@
 #include "Misc/StringBuilder.h"
 #include "Serialization/StructuredArchiveNameHelpers.h"
 #include "Serialization/StructuredArchiveSlots.h"
+#include "Templates/AlignmentTemplates.h"
 #include "UObject/PropertyPortFlags.h"
 
 
@@ -260,11 +263,28 @@ FGuid FGuid::NewGuidFromHash(const FBlake3Hash& Hash)
 {
 	// We use the first 16 bytes of the BLAKE3 hash to create the guid, there is no specific reason why these were
 	// chosen, we could take any pattern or combination of bytes.
-	uint32* HashBytes = (uint32*)Hash.GetBytes();
-	uint32 A = uint32(HashBytes[0]);
-	uint32 B = uint32(HashBytes[1]);
-	uint32 C = uint32(HashBytes[2]);
-	uint32 D = uint32(HashBytes[3]);
+	return NewGuidFromHashBytes(&Hash.GetBytes(), sizeof(Hash.GetBytes()));
+}
+
+FGuid FGuid::NewGuidFromHashBytes(const void* HashData, int64 DataLen)
+{
+	alignas(uint32) uint8 Buffer[16];
+	if (DataLen < 16 || !IsAligned(HashData, alignof(uint32)))
+	{
+		FMemory::Memcpy(Buffer, HashData, FMath::Min(DataLen, 16));
+		if (DataLen < 16)
+		{
+			FMemory::Memzero(&Buffer[DataLen], 16 - DataLen);
+		}
+		HashData = Buffer;
+		DataLen = 16;
+	}
+
+	const uint32* HashInts = reinterpret_cast<const uint32*>(HashData);
+	uint32 A = uint32(HashInts[0]);
+	uint32 B = uint32(HashInts[1]);
+	uint32 C = uint32(HashInts[2]);
+	uint32 D = uint32(HashInts[3]);
 
 	// Convert to a Variant 1 Version 3 UUID, which is meant to be created by hashing the namespace and name with MD5.
 	// We use that version even though we're using BLAKE3 instead of MD5 because we don't have a better alternative.

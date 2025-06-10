@@ -342,8 +342,14 @@ void UCurveLinearColorAtlas::UpdateTextures()
 	Source.UnlockMip(0);
 	PostEditChange();
 }
+#endif // WITH_EDITOR
 
-#endif
+#if WITH_EDITORONLY_DATA
+FGuid UCurveLinearColorAtlas::BuildLightingGuid()
+{
+	return BuildLightingGuidFromHash();
+}
+#endif // WITH_EDITORONLY_DATA
 
 bool UCurveLinearColorAtlas::GetCurveIndex(UCurveLinearColor* InCurve, int32& Index)
 {

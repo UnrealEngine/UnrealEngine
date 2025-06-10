@@ -1707,6 +1707,13 @@ void UTexture::SetDeterministicLightingGuid()
 #endif // WITH_EDITORONLY_DATA
 }
 
+#if WITH_EDITORONLY_DATA
+FGuid UTexture::BuildLightingGuid()
+{
+	return FGuid::NewGuid();
+}
+#endif
+
 UEnum* UTexture::GetPixelFormatEnum()
 {
 	// Lookup the pixel format enum so that the pixel format can be serialized by name.

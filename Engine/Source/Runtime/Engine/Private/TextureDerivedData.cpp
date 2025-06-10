@@ -1715,6 +1715,57 @@ int64 PutDerivedDataInCache(FTexturePlatformData* DerivedData, const FString& De
 
 #endif // #if WITH_EDITOR
 
+#if WITH_EDITORONLY_DATA
+
+FGuid UTexture::BuildLightingGuidFromHash()
+{
+#if !WITH_EDITOR
+	return FGuid::NewGuid();
+#else
+	if (!Source.IsValid())
+	{
+		return FGuid::NewDeterministicGuid(GetPathName());
+	}
+
+	// Use the DDC key rather than reading just the texels, because the DDC key includes some lighting settings
+	// that impact lighting on materials using the texture. Those settings are why we need a LightingGuid that is
+	// separate from the texture's Id; the Id depends only on the texels.
+
+	// Use a single TargetPlatform so we get the same LightingSettings in every editor platform, so that we get the
+	// same LightingGuid no matter which platform we're running the editor on. We arbitrarily pick Windows for that
+	// platform since it is the most commonly-used editor platform.
+	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
+	if (!TPM)
+	{
+		return FGuid::NewDeterministicGuid(GetPathName());
+	}
+	ITargetPlatform* SettingsPlatform = TPM->FindTargetPlatform(TEXT("Windows"));
+	if (!SettingsPlatform)
+	{
+		return FGuid::NewDeterministicGuid(GetPathName());
+	}
+
+	TArray<FTextureBuildSettings> BuildSettings;
+	GetBuildSettingsForTargetPlatform(*this, SettingsPlatform, ETextureEncodeSpeed::Final,
+		BuildSettings, nullptr /* OutResultMetadataPerLayer */);
+	if (BuildSettings.IsEmpty() || BuildSettings.Num() < Source.GetNumLayers())
+	{
+		return FGuid::NewDeterministicGuid(GetPathName());
+	}
+
+	FString DerivedDataKey;
+	GetTextureDerivedDataKey(*this, BuildSettings.GetData(), DerivedDataKey);
+
+	FXxHash128Builder Hasher;
+	Hasher.Update(*DerivedDataKey, DerivedDataKey.Len() * sizeof(**DerivedDataKey));
+	uint8 Hash[16];
+	Hasher.Finalize().ToByteArray(Hash);
+	return FGuid::NewGuidFromHashBytes(&Hash, sizeof(Hash));
+#endif
+}
+
+#endif // WITH_EDITORONLY_DATA
+
 /*------------------------------------------------------------------------------
 	Derived data.
 ------------------------------------------------------------------------------*/

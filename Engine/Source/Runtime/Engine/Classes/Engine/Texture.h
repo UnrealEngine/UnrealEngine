@@ -2116,7 +2116,7 @@ public:
 	void SetLightingGuid()
 	{
 #if WITH_EDITORONLY_DATA
-		LightingGuid = FGuid::NewGuid();
+		LightingGuid = BuildLightingGuid();
 #else
 		LightingGuid = FGuid(0, 0, 0, 0);
 #endif // WITH_EDITORONLY_DATA
@@ -2131,6 +2131,16 @@ public:
 	  * Used to ensure that assets created during cook can be deterministic
 	  */
 	ENGINE_API void SetDeterministicLightingGuid();
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Creates a Guid for the texture based on the current texture values. Default version returns a new unique Guid.
+	 * Some subclasses override this to calculate it from a hash.
+	 */
+	ENGINE_API virtual FGuid BuildLightingGuid();
+	/** Helper for subclasses that want to implement BuildLightingGuid from a deterministic hash of the texture. */
+	ENGINE_API FGuid BuildLightingGuidFromHash();
+#endif
 
 	/**
 	 * Retrieves the pixel format enum for enum <-> string conversions.
