@@ -1768,7 +1768,13 @@ class FWorldPartitionStreamingGenerator
 			// Include Standalone HLOD actors "dependencies". Make sure all child actors of a Standalone HLOD actor to end up in the same cluster.
 			if (TSet<FGuid>* StandaloneHLODDependencies = StandaloneHLODActorsDependencies.Find(ActorWithRefs.Key))
 			{
-				ActorWithRefs.Value.Append(StandaloneHLODDependencies->Array());
+				for (const FGuid& StandaloneHLODDependency : *StandaloneHLODDependencies)
+				{
+					if (ActorDescView.GetActorDescViewMap().FindByGuid(StandaloneHLODDependency))
+					{
+						ActorWithRefs.Value.Add(StandaloneHLODDependency);
+					}
+				}
 			}
 		});
 		ContainerCollectionInstanceDescriptor.Clusters = GenerateObjectsClusters(ActorsWithRefs);
