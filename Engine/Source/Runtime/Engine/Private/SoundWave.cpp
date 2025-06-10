@@ -3130,10 +3130,17 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 
 	if (PropertyChangedEvent.Property == nullptr) 
 	{
-		//an empty event property field might mean the update comes from an undo
-		//we can't discern what properties where reverted so we update the asset and bakes
+		// An empty event property field might mean the update comes from an undo or an import.
+		// We are making an educated wish that an import task would still have async tasks running
+		// when we get to the PostEditChange and an undo would not. This will help prevent us
+		// from updating the asset twice on import, blocking the UI for the previous Update task
+		// to complete. 
 	
-		UpdateAsset();
+		if (IsAsyncWorkComplete())
+		{
+			UpdateAsset();
+		}
+	
 		BakeFFTAnalysis();
 		BakeEnvelopeAnalysis();
 
