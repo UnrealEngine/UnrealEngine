@@ -596,7 +596,7 @@ static void ProcessSwitchOptimizer(const ITargetPlatform* TargetPlatform, const 
 			{
 				FMaterialResource* Resource = FindOrCreateMaterialResource(ResourcesToCache, Material, nullptr, GMaxRHIFeatureLevel, EMaterialQualityLevel::Type(QualityLevel));
 				FMaterialShaderMapId ShaderMapId;
-				Resource->GetShaderMapId(ShaderPlatform, TargetPlatform, ShaderMapId);
+				Resource->BuildShaderMapId(ShaderMapId, ShaderPlatform, TargetPlatform);
 				StaticSwitchGroupSet& InnerHashMap = *ShaderMapHashMap.FindOrAdd(ShaderMapId, StaticSwitchGroupSet());
 				MaterialAndSizeSet& InnerValue = *InnerHashMap.FindOrAdd(ShaderMapId.GetStaticSwitchParameters(), MaterialAndSizeSet());
 
@@ -628,7 +628,7 @@ static void ProcessSwitchOptimizer(const ITargetPlatform* TargetPlatform, const 
 				UMaterial* BaseMaterial = MaterialInstance->GetMaterial();
 				FMaterialResource* Resource = FindOrCreateMaterialResource(ResourcesToCache, BaseMaterial, MaterialInstance, GMaxRHIFeatureLevel, EMaterialQualityLevel::Type(QualityLevel));
 				FMaterialShaderMapId ShaderMapId;
-				Resource->GetShaderMapId(ShaderPlatform, TargetPlatform, ShaderMapId);
+				Resource->BuildShaderMapId(ShaderMapId, ShaderPlatform, TargetPlatform);
 				StaticSwitchGroupSet& InnerHashMap = *ShaderMapHashMap.FindOrAdd(ShaderMapId, StaticSwitchGroupSet());
 				MaterialAndSizeSet& InnerValue = *InnerHashMap.FindOrAdd(ShaderMapId.GetStaticSwitchParameters(), MaterialAndSizeSet());
 

@@ -267,7 +267,7 @@ public:
 			if (Resource)
 			{
 				FMaterialShaderMapId ResourceId;
-				Resource->GetShaderMapId(GMaxRHIShaderPlatform, nullptr, ResourceId);
+				Resource->BuildShaderMapId(ResourceId, GMaxRHIShaderPlatform, nullptr);
 
 				{
 					TArray<FShaderType*> ShaderTypes;

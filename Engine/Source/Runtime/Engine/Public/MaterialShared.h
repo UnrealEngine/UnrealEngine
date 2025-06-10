@@ -26,6 +26,7 @@
 #include "Misc/Optional.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ArchiveProxy.h"
+#include "MaterialKeyIncludeEnum.h"
 #include "MaterialRecursionGuard.h"
 #include "MaterialSceneTextureId.h"
 #include "MaterialShaderPrecompileMode.h"
@@ -2168,7 +2169,40 @@ public:
 	void DiscardShaderMap();
 
 	// Material properties.
-	ENGINE_API virtual void GetShaderMapId(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, FMaterialShaderMapId& OutId) const;
+
+	struct FBuildShaderMapIdArgs
+	{
+		FMaterialShaderMapId* OutId = nullptr; // Guaranteed non-null in BuildShaderMapIdOverride
+
+		EShaderPlatform Platform = EShaderPlatform::SP_NumPlatforms;
+		const ITargetPlatform* TargetPlatform = nullptr;
+		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All;
+	};
+
+	UE_DEPRECATED(5.7, "Call BuildShaderMapId instead")
+	virtual void GetShaderMapId(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform,
+		FMaterialShaderMapId& OutId) const
+	{
+		return BuildShaderMapId(OutId, Platform, TargetPlatform);
+	}
+
+	/** Returns the ShaderMapId used in DDC and IncrementalCook for the ShaderMap created for this FMaterial. */
+	void BuildShaderMapId(FMaterialShaderMapId& OutId, EShaderPlatform Platform, const ITargetPlatform* TargetPlatform,
+		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All) const
+	{
+		return BuildShaderMapIdOverride({
+			.OutId = &OutId, .Platform = Platform, .TargetPlatform = TargetPlatform, .IncludeFlags = IncludeFlags }
+			);
+	}
+
+protected:
+	/**
+	 * The function that should be override by subclasses that want to modify either the DDC key or the
+	 * IncrementalCook key. */
+	ENGINE_API virtual void BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) const;
+
+public:
+
 #if WITH_EDITORONLY_DATA
 	ENGINE_API virtual void GetStaticParameterSet(EShaderPlatform Platform, FStaticParameterSet& OutSet) const;
 #endif // WITH_EDITORONLY_DATA
@@ -2923,7 +2957,9 @@ public:
 	ENGINE_API virtual FString GetMaterialUsageDescription() const override;
 
 	// FMaterial interface.
-	ENGINE_API virtual void GetShaderMapId(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, FMaterialShaderMapId& OutId) const override;
+protected:
+	ENGINE_API virtual void BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) const override;
+public:
 #if WITH_EDITORONLY_DATA
 	ENGINE_API virtual void GetStaticParameterSet(EShaderPlatform Platform, FStaticParameterSet& OutSet) const override;
 #endif

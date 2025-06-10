@@ -231,7 +231,7 @@ public:
 		const FMaterialResource* Resource = InMaterialInterface->GetMaterialResource(GMaxRHIFeatureLevel);
 
 		FMaterialShaderMapId ResourceId;
-		Resource->GetShaderMapId(GMaxRHIShaderPlatform, nullptr, ResourceId);
+		Resource->BuildShaderMapId(ResourceId, GMaxRHIShaderPlatform, nullptr);
 
 		{
 			TArray<FShaderType*> ShaderTypes;

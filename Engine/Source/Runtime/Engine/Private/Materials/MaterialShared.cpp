@@ -730,8 +730,9 @@ int32 FMaterialAttributesInput::CompileWithDefault(class FMaterialCompiler* Comp
 }
 #endif  // WITH_EDITOR
 
-void FMaterial::GetShaderMapId(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, FMaterialShaderMapId& OutId) const
+void FMaterial::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) const
 { 
+	FMaterialShaderMapId& OutId = *Args.OutId;
 	if (bLoadedCookedShaderMapId)
 	{
 		if (GameThreadShaderMap && (IsInGameThread() || IsInAsyncLoadingThread()))
@@ -750,22 +751,25 @@ void FMaterial::GetShaderMapId(EShaderPlatform Platform, const ITargetPlatform* 
 	else
 	{
 #if WITH_EDITOR
-		OutId.LayoutParams.InitializeForPlatform(TargetPlatform);
+		OutId.LayoutParams.InitializeForPlatform(Args.TargetPlatform);
 
 		TArray<FShaderType*> ShaderTypes;
 		TArray<FVertexFactoryType*> VFTypes;
 		TArray<const FShaderPipelineType*> ShaderPipelineTypes;
 
-		GetDependentShaderAndVFTypes(Platform, OutId.LayoutParams, ShaderTypes, ShaderPipelineTypes, VFTypes);
+		if (EnumHasAnyFlags(Args.IncludeFlags, EMaterialKeyInclude::Globals))
+		{
+			GetDependentShaderAndVFTypes(Args.Platform, OutId.LayoutParams, ShaderTypes, ShaderPipelineTypes, VFTypes);
+		}
 
 		OutId.Usage = GetShaderMapUsage();
 		OutId.bUsingNewHLSLGenerator = IsUsingNewHLSLGenerator();
 		OutId.BaseMaterialId = GetMaterialId();
 		OutId.QualityLevel = GetQualityLevel();
 		OutId.FeatureLevel = GetFeatureLevel();
-		OutId.SetShaderDependencies(ShaderTypes, ShaderPipelineTypes, VFTypes, Platform);
-		GetReferencedTexturesHash(Platform, OutId.TextureReferencesHash);
-		GetExpressionIncludesHash(Platform, OutId.ExpressionIncludesHash);
+		OutId.SetShaderDependencies(ShaderTypes, ShaderPipelineTypes, VFTypes, Args.Platform);
+		GetReferencedTexturesHash(Args.Platform, OutId.TextureReferencesHash);
+		GetExpressionIncludesHash(Args.Platform, OutId.ExpressionIncludesHash);
 		GetExternalCodeReferencesHash(OutId.ExternalCodeReferencesHash);
 
 		OutId.SubstrateCompilationConfig = GetSubstrateCompilationConfig();
@@ -774,7 +778,7 @@ void FMaterial::GetShaderMapId(EShaderPlatform Platform, const ITargetPlatform* 
 		OutId.QualityLevel = GetQualityLevel();
 		OutId.FeatureLevel = GetFeatureLevel();
 
-		if (TargetPlatform != nullptr)
+		if (Args.TargetPlatform != nullptr)
 		{
 			UE_LOG(LogMaterial, Error, TEXT("FMaterial::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own."));
 		}
@@ -2735,7 +2739,7 @@ bool FMaterial::CacheShaders(EShaderPlatform Platform, EMaterialShaderPrecompile
 {
 	FAllowCachingStaticParameterValues AllowCachingStaticParameterValues(*this);
 	FMaterialShaderMapId NoStaticParametersId;
-	GetShaderMapId(Platform, TargetPlatform, NoStaticParametersId);
+	BuildShaderMapId(NoStaticParametersId, Platform, TargetPlatform);
 	return CacheShaders(NoStaticParametersId, Platform, PrecompileMode, TargetPlatform);
 }
 
@@ -3110,7 +3114,7 @@ void FMaterial::BeginCacheShaders(EShaderPlatform Platform, EMaterialShaderPreco
 {
 	FAllowCachingStaticParameterValues AllowCachingStaticParameterValues(*this);
 	FMaterialShaderMapId NoStaticParametersId;
-	GetShaderMapId(Platform, TargetPlatform, NoStaticParametersId);
+	BuildShaderMapId(NoStaticParametersId, Platform, TargetPlatform);
 	return BeginCacheShaders(NoStaticParametersId, Platform, PrecompileMode, TargetPlatform, MoveTemp(CompletionCallback));
 }
 
@@ -4430,7 +4434,7 @@ bool FMaterial::GetMaterialExpressionSource(FString& OutSource)
 	const ITargetPlatform* TargetPlatform = nullptr;
 
 	FMaterialShaderMapId ShaderMapId;
-	GetShaderMapId(ShaderPlatform, TargetPlatform, ShaderMapId);
+	BuildShaderMapId(ShaderMapId, ShaderPlatform, TargetPlatform);
 	FStaticParameterSet StaticParameterSet;
 	GetStaticParameterSet(ShaderPlatform, StaticParameterSet);
 
@@ -4956,7 +4960,7 @@ void UMaterialInterface::AnalyzeMaterialCompilationInCallback(TFunctionRef<void 
 	}
 
 	FMaterialShaderMapId ShaderMapID;
-	MaterialResource->GetShaderMapId(GMaxRHIShaderPlatform, nullptr, ShaderMapID);
+	MaterialResource->BuildShaderMapId(ShaderMapID, GMaxRHIShaderPlatform, nullptr);
 	FStaticParameterSet StaticParamSet;
 	MaterialResource->GetStaticParameterSet(GMaxRHIShaderPlatform, StaticParamSet);
 	FMaterialAnalyzer MaterialTranslator(MaterialResource, TempOutput, StaticParamSet, GMaxRHIShaderPlatform, MaterialResource->GetQualityLevel(), GMaxRHIFeatureLevel);
@@ -5028,7 +5032,7 @@ bool UMaterialInterface::IsTextureReferencedByProperty(EMaterialProperty InPrope
 
 	FMaterialCompilationOutput TempOutput;
 	FMaterialShaderMapId ShaderMapID;
-	MaterialResource->GetShaderMapId(GMaxRHIShaderPlatform, nullptr, ShaderMapID);
+	MaterialResource->BuildShaderMapId(ShaderMapID, GMaxRHIShaderPlatform, nullptr);
 	FStaticParameterSet StaticParamSet;
 	MaterialResource->GetStaticParameterSet(GMaxRHIShaderPlatform, StaticParamSet);
 	FHLSLMaterialTranslator MaterialTranslator(MaterialResource, TempOutput, StaticParamSet, GMaxRHIShaderPlatform, MaterialResource->GetQualityLevel(), GMaxRHIFeatureLevel);

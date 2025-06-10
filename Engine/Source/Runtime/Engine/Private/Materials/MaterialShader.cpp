@@ -35,6 +35,7 @@
 #include "PSOPrecacheMaterial.h"
 #include "PSOPrecacheValidation.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Hash/Blake3.h"
 
 #if WITH_ODSC
 #include "ODSC/ODSCManager.h"
@@ -266,7 +267,10 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 		KeyGen.Append(GetTargetPlatformManagerRef().ShaderFormatVersion(Format));
 		KeyGen.AppendSeparator();
 
-		ShaderMapAppendKey(Platform, KeyGen);
+		if (Context.HasAllFlags(EMaterialKeyInclude::Globals))
+		{
+			ShaderMapAppendKey(Platform, KeyGen);
+		}
 		ShaderMapId.RecordAndEmit(Context);
 
 		FMemoryHasherBlake3 EnvHasher;
@@ -411,8 +415,36 @@ bool LoadFromCompactBinary(FCbFieldView Field,
 namespace UE::MaterialInterface::Private
 {
 
-// DDC Key for Material struct updates, bump when changing related classes which can be loaded/saved to CompactBinary
-#define MATERIAL_CLASS_DERIVEDDATA_VER TEXT("6623D4F4-1CB7-45E7-A809-4D4660884D49")
+// DDC Key for Material structs saved in incremental cook artifacts, bump when changing related classes which
+// can be loaded/saved to CompactBinary
+#define MATERIAL_CLASS_INCREMENTALCOOK_VER TEXT("B127B459-4F59-4075-905F-0B17A982933E")
+
+TMap<EShaderPlatform, FBlake3Hash> GShaderMapPlatformHashes;
+FRWLock GShaderMapPlatformHashesLock;
+
+FBlake3Hash GetShaderPlatformIncrementalCookHash(EShaderPlatform ShaderPlatform)
+{
+	{
+		FReadScopeLock ScopeLock(GShaderMapPlatformHashesLock);
+		const FBlake3Hash* ExistingHash = GShaderMapPlatformHashes.Find(ShaderPlatform);
+		if (ExistingHash)
+		{
+			return *ExistingHash;
+		}
+	}
+
+	FBlake3 Hasher;
+	FShaderKeyGenerator KeyGen([&Hasher](const void* Data, uint64 Size)
+		{
+			Hasher.Update(Data, Size);
+		});
+	ShaderMapAppendKey(ShaderPlatform, KeyGen);
+	FBlake3Hash Hash = Hasher.Finalize();
+
+	FWriteScopeLock ScopeLock(GShaderMapPlatformHashesLock);
+	GShaderMapPlatformHashes.FindOrAdd(ShaderPlatform, Hash);
+	return Hash;
+}
 
 void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Context)
 {
@@ -447,7 +479,7 @@ void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Con
 		Context.Update(*FeatureLevelNameStr, FeatureLevelNameStr.Len() * sizeof((*FeatureLevelNameStr)[0]));
 	}
 
-	FStringView VersionString(MATERIAL_CLASS_DERIVEDDATA_VER);
+	FStringView VersionString(MATERIAL_CLASS_INCREMENTALCOOK_VER);
 	Context.Update(VersionString.GetData(), VersionString.Len() * sizeof(VersionString[0]));
 }
 
@@ -488,6 +520,12 @@ void HashMaterialDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookD
 			}
 			Context.Update(&Hash->Hash, sizeof(Hash->Hash));
 		}
+		const FMaterialShaderMapLayout& Layout = AcquireMaterialShaderMapLayout(Resource.ShaderPlatform,
+			GetShaderPermutationFlags(Resource.ShaderMapId.LayoutParams), Resource.ShaderParameters);
+		Context.Update(&Layout.ShaderMapHash.Hash, sizeof(Layout.ShaderMapHash.Hash));
+
+		FBlake3Hash ShaderMapPlatformHash = GetShaderPlatformIncrementalCookHash(Resource.ShaderPlatform);
+		Context.Update(&ShaderMapPlatformHash.GetBytes(), sizeof(ShaderMapPlatformHash.GetBytes()));
 	}
 }
 
@@ -518,7 +556,10 @@ void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext CookContext,
 		FRecordedMaterialResourceForCooking& RecordedResource = RecordedResources.Emplace_GetRef();
 		RecordedResource.ShaderPlatform = ResourceForCooking.Platform;
 		RecordedResource.ShaderParameters = FMaterialShaderParameters(&Resource);
-		Resource.GetShaderMapId(RecordedResource.ShaderPlatform, TargetPlatform, RecordedResource.ShaderMapId);
+
+		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All & ~EMaterialKeyInclude::Globals;
+		Resource.BuildShaderMapId(RecordedResource.ShaderMapId, RecordedResource.ShaderPlatform, TargetPlatform,
+			IncludeFlags);
 
 		TSet<FString>& ExpressionIncludes = Resource.GetCachedExpressionData().EditorOnlyData->ExpressionIncludeFilePaths;
 		// ExpressionIncludeFilePaths is already deterministically sorted, so no need to sort it here.

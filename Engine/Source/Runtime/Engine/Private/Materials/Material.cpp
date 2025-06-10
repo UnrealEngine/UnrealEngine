@@ -348,10 +348,11 @@ void FMaterialResource::EndAllowCachingStaticParameterValues()
 }
 #endif // WITH_EDITOR
 
-void FMaterialResource::GetShaderMapId(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, FMaterialShaderMapId& OutId) const
+void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) const
 {
-	FMaterial::GetShaderMapId(Platform, TargetPlatform, OutId);
+	FMaterial::BuildShaderMapIdOverride(Args);
 #if WITH_EDITOR
+	FMaterialShaderMapId& OutId = *Args.OutId;
 	const FMaterialCachedExpressionData& CachedData = GetCachedExpressionData();
 	CachedData.AppendReferencedFunctionIdsTo(OutId.ReferencedFunctions);
 	CachedData.AppendReferencedParameterCollectionIdsTo(OutId.ReferencedParameterCollections);
@@ -360,7 +361,7 @@ void FMaterialResource::GetShaderMapId(EShaderPlatform Platform, const ITargetPl
 
 	Material->GetForceRecompileTextureIdsHash(OutId.TextureReferencesHash);
 
-	if(MaterialInstance)
+	if (MaterialInstance)
 	{
 		MaterialInstance->GetBasePropertyOverridesHash(OutId.BasePropertyOverridesHash);
 

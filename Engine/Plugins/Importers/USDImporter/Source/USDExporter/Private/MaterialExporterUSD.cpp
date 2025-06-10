@@ -85,7 +85,7 @@ namespace UE::MaterialExporterUSD::Private
 				MaterialResource = Parent->GetMaterialResource(GMaxRHIFeatureLevel);
 
 				FMaterialShaderMapId ShaderMapID;
-				MaterialResource->GetShaderMapId(GMaxRHIShaderPlatform, nullptr, ShaderMapID);
+				MaterialResource->BuildShaderMapId(ShaderMapID, GMaxRHIShaderPlatform, nullptr);
 
 				FSHAHash MaterialHash;
 				ShaderMapID.GetMaterialHash(MaterialHash);

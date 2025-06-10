@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "MaterialKeyIncludeEnum.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/StringBuilder.h"
 #include "RHIShaderPlatform.h"
@@ -13,25 +14,6 @@
 #include "Serialization/ShaderKeyGenerator.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
-
-/**
- * Categories of fields which should be included in the output of an FMaterialKeyGeneratorContext. Code recording or
- * emitting fields to a GeneratorContext calls HasAllFlags for the flags relevant to a given field before
- * writing it.
- */
-enum class EMaterialKeyInclude : uint32
-{
-	/** shadertype, shaderpipelinetype, vertexfactortype dependencies are included in the output */
-	ShaderDependencies = 0x1,
-	/** shader hlsl file hashes are included in the output */
-	SourceAndMaterialState = 0x2,
-	/** global data that applies to all shaders is included in the output */
-	Globals = 0x4,
-	/** data stored in UObject exports in .uasset and .umap files is included in the output */
-	UObjectData = 0x8,
-
-	All = ShaderDependencies | SourceAndMaterialState | Globals | UObjectData,
-};
 
 /**
  * Output class passed to RecordAndEmit functions for material shader data. It receives function calls that either
