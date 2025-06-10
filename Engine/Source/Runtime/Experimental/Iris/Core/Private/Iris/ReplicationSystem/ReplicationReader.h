@@ -281,6 +281,10 @@ private:
 	// We do not expect many objects to be broken
 	TArray<FNetRefHandle> BrokenObjects;
 
+	// Keep track of the last time we warned about an object blocked by this must be mapped reference
+	// Prevents spamming errors for multiple objects all waiting on the same asset
+	TMap<FNetRefHandle, double> BlockedMustBeMappedLastWarningTime;
+
 	// Used during receive and processing of pending batches
 	TArray<FNetRefHandle> TempMustBeMappedReferences;
 
