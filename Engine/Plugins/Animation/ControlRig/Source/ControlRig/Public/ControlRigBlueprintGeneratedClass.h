@@ -22,6 +22,12 @@ public:
 
 	// UObject interface
 	UE_API void Serialize(FArchive& Ar);
+
+	UPROPERTY()
+	FSoftObjectPath PreviewMeshPath;
+
+	UPROPERTY()
+	bool bAllowMultipleInstances;
 };
 
 #undef UE_API

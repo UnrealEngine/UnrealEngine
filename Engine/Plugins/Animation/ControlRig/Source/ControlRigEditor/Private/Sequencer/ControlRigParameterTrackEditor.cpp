@@ -1935,6 +1935,7 @@ void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBu
 			AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 			AssetPickerConfig.Filter.bRecursiveClasses = true;
 			AssetPickerConfig.Filter.ClassPaths.Add((UControlRigBlueprint::StaticClass())->GetClassPathName());
+			AssetPickerConfig.Filter.ClassPaths.Add((UControlRigBlueprintGeneratedClass::StaticClass())->GetClassPathName());
 			AssetPickerConfig.SaveSettingsName = TEXT("SequencerControlRigTrackAssetPicker");
 			TSharedRef<FFrontendFilterCategory>	ControlRigFilterCategory = MakeShared<FFrontendFilterCategory>(LOCTEXT("ControlRigFilterCategoryName", "Control Rig Tags"), LOCTEXT("ControlRigFilterCategoryToolTip", "Filter ControlRigs by variant tags specified in ControlRig Blueprint class settings"));
 			const URigVMProjectSettings* Settings = GetDefault<URigVMProjectSettings>(URigVMProjectSettings::StaticClass());
@@ -1995,7 +1996,17 @@ bool FControlRigParameterTrackEditor::IsControlRigAllowed(const FAssetData& Asse
 			if (!AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UControlRigBlueprint, bAllowMultipleInstances)))
 			{
 				return false;
-			}	
+			}
+		}
+	}
+	else if (UControlRigBlueprintGeneratedClass* LoadedGeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.FastGetAsset()))
+	{
+		if (ExistingRigs.Contains(LoadedGeneratedClass))
+		{
+			if (!AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UControlRigBlueprintGeneratedClass, bAllowMultipleInstances)))
+			{
+				return false;
+			}
 		}
 	}
 
@@ -2324,6 +2335,10 @@ void FControlRigParameterTrackEditor::AddControlRig(const FAssetData& InAsset, U
 	if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(InAsset.GetAsset()))
 	{
 		AddControlRig(ControlRigBlueprint->GetRigVMBlueprintGeneratedClass(), BoundActor, ObjectBinding);
+	}
+	else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(InAsset.GetAsset()))
+	{
+		AddControlRig(GeneratedClass, BoundActor, ObjectBinding);
 	}
 }
 
@@ -5418,14 +5433,28 @@ bool FControlRigParameterTrackEditor::HandleAssetAdded(UObject* Asset, const FGu
 		return false;
 	}
 
-	UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(Asset);
-	URigVMBlueprintGeneratedClass* RigClass = ControlRigBlueprint->GetRigVMBlueprintGeneratedClass();
-	if (!RigClass)
+	USkeletalMesh* SkeletalMesh = nullptr;
+	URigVMBlueprintGeneratedClass* RigClass = nullptr;
+	if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(Asset))
+	{
+		RigClass = ControlRigBlueprint->GetRigVMBlueprintGeneratedClass();
+		if (!RigClass)
+		{
+			return false;
+		}
+		SkeletalMesh = ControlRigBlueprint->GetPreviewMesh();
+	}
+	else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(Asset))
+	{
+		RigClass = GeneratedClass;
+		const FSoftObjectPath Path(GeneratedClass->PreviewMeshPath);
+		SkeletalMesh = Cast<USkeletalMesh>(Path.TryLoad());
+	}
+	else
 	{
 		return false;
 	}
 
-	USkeletalMesh* SkeletalMesh = ControlRigBlueprint->GetPreviewMesh();
 	if (!SkeletalMesh)
 	{
 		FNotificationInfo Info(LOCTEXT("NoPreviewMesh", "Control rig has no preview mesh to create a spawnable skeletal mesh actor from"));
