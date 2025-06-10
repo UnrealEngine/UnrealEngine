@@ -96,12 +96,11 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 		return;
 	}
 
-	if (ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	
+	if (!IsValid(CompositeActor) || !CompositeActor->IsActive())
 	{
-		if (!CompositeActor->IsActive())
-		{
-			return;
-		}
+		return;
 	}
 
 	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
