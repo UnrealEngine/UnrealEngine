@@ -42,7 +42,7 @@ bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 		{
 			for (const FTag* tag : InTags)
 			{
-				if (tag->IsEnabled() && tag->Definition.bIsUserValue)
+				if (tag->IsEnabled() && tag->Definition.InputType.Equals("PerforceUser"))
 				{
 					P4UserTags.Emplace(tag);
 				}
@@ -92,7 +92,7 @@ bool FTagValidator::ValidateTag(const FTag* InTag, const TArray<TSharedPtr<FUser
 			bIsTagValid = false;
 		}
 
-		if (InTag->Definition.bIsUserValue)
+		if (InTag->Definition.InputType.Equals("PerforceUser"))
 		{
 			TUniquePtr<FRegexPattern> Pattern = nullptr;
 
