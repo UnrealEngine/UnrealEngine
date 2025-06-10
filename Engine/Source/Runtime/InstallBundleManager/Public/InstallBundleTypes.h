@@ -131,8 +131,10 @@ struct FInstallBundleContentSize
 {
 	// Size remaining to download
 	uint64 DownloadSize = 0;
-	// Size needed to install the remaining download.
+	// Size needed to install the remaining download under GamePersistentDownloadDir
 	uint64 SpaceRequiredForInstall = 0;
+	// Size needed to install the remaining download under other directories GamePersistentDownloadDir
+	uint64 SpaceRequiredForInstallOtherDirs = 0;
 	// size of bundle currently on disk.
 	uint64 CurrentSizeOnDisk = 0;
 
@@ -141,6 +143,7 @@ struct FInstallBundleContentSize
 		FInstallBundleContentSize Result;
 		Result.DownloadSize = DownloadSize + Other.DownloadSize;
 		Result.SpaceRequiredForInstall = SpaceRequiredForInstall + Other.SpaceRequiredForInstall;
+		Result.SpaceRequiredForInstallOtherDirs = SpaceRequiredForInstallOtherDirs + Other.SpaceRequiredForInstallOtherDirs;
 		Result.CurrentSizeOnDisk = CurrentSizeOnDisk + Other.CurrentSizeOnDisk;
 		return Result;
 	}
