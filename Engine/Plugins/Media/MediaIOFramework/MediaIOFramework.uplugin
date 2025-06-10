@@ -17,8 +17,7 @@
 		{
 			"Name": "MediaIOCore",
 			"Type": "Runtime",
-			"LoadingPhase": "PostConfigInit",
-			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
+			"LoadingPhase": "PostConfigInit"
 		},
 		{
 			"Name": "MediaIOEditor",
