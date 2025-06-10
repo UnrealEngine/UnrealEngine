@@ -26,6 +26,7 @@ struct FBone
 
 	// initialized - these fields are null/empty until after Solver::Initialize()
 	FRigidBody* Body = nullptr;
+	const FEffector* Effector = nullptr;
 	FBone* Parent = nullptr;
 	TArray<FBone*> Children;
 	bool bIsSolverRoot = false;

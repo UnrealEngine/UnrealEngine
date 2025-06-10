@@ -302,17 +302,14 @@ float FJointConstraint::SignedAngleBetweenNormals(
 	return Dot >= 0 ? Angle : -Angle;
 }
 
-FPinConstraint::FPinConstraint(
-	FRigidBody* InBody,
-	const FVector& InPinPositionOrig,
-	const FQuat& InPinRotationOrig)
+FPinConstraint::FPinConstraint(FRigidBody* InBody, FBone* InPinBone)
 {
-	GoalPosition = InPinPositionOrig;
-	GoalRotation = InPinRotationOrig;
+	PinBone = InPinBone;
+	Body = InBody;
+	PinPointLocalToA = Body->Rotation.Inverse() * (PinBone->Position - Body->Position);
 	
-	A = InBody;
-	PinPointLocalToA = A->Rotation.Inverse() * (GoalPosition - A->Position);
-	ARotLocalToPin = A->Rotation * GoalRotation.Inverse();
+	GoalPosition = InPinBone->Position;
+	GoalRotation = InPinBone->Rotation;
 }
 
 void FPinConstraint::Solve(const FPBIKSolverSettings& Settings)
@@ -327,13 +324,13 @@ void FPinConstraint::Solve(const FPBIKSolverSettings& Settings)
 	FVector Correction = GetPositionCorrection(AToPinPoint);
 		
 	// rotate body from alignment of pin points
-	A->ApplyPushToRotateBody(Correction, AToPinPoint);
+	Body->ApplyPushToRotateBody(Correction, AToPinPoint);
 
 	// apply positional correction to Body to align with target (after rotation)
 	// (applying directly without considering PositionStiffness because PinConstraints need
 	// to precisely pull the attached body to achieve convergence)
 	Correction = GetPositionCorrection(AToPinPoint);
-	A->Position += Correction * Settings.OverRelaxation; 
+	Body->Position += Correction * Settings.OverRelaxation; 
 }
 
 void FPinConstraint::SetGoal(const FVector& InGoalPosition, const FQuat& InGoalRotation, const float InAlpha)
@@ -343,10 +340,15 @@ void FPinConstraint::SetGoal(const FVector& InGoalPosition, const FQuat& InGoalR
 	Alpha = InAlpha;
 }
 
+void FPinConstraint::UpdateFromInputs()
+{
+	PinPointLocalToA = Body->Rotation.Inverse() * (PinBone->Position - Body->Position);
+}
+
 FVector FPinConstraint::GetPositionCorrection(FVector& OutBodyToPinPoint) const
 {
-	OutBodyToPinPoint = A->Rotation * PinPointLocalToA;
-	const FVector PinPoint = A->Position + OutBodyToPinPoint;
+	OutBodyToPinPoint = Body->Rotation * PinPointLocalToA;
+	const FVector PinPoint = Body->Position + OutBodyToPinPoint;
 	return (GoalPosition - PinPoint) * Alpha;
 }
 

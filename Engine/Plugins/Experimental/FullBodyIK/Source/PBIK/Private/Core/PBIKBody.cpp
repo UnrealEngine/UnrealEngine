@@ -56,9 +56,6 @@ void FRigidBody::Initialize(const FBone* SolverRoot)
 {
 	// calculate transform and mass of body based on the skeleton
 	UpdateTransformAndMassFromBones();
-
-	// store initial rotation from ref pose
-	InitialRotation = Rotation;
 	
 	// calculate num bones distance to root
 	NumBonesToRoot = 0;

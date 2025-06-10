@@ -9,6 +9,7 @@ struct FPBIKSolverSettings;
 namespace PBIK
 {
 	struct FRigidBody;
+	struct FBone;
 
 struct FConstraint
 {
@@ -100,22 +101,21 @@ private:
 	
 	FVector GoalPosition;
 	FQuat GoalRotation;
-	
-	FRigidBody* A;
-	FVector PinPointLocalToA;
 	float Alpha = 1.0;
-	FQuat ARotLocalToPin;
+	
+	FRigidBody* Body;
+	FBone* PinBone;
+	FVector PinPointLocalToA;
 
 public:
 	
-	FPinConstraint(
-		FRigidBody* InBody,
-		const FVector& InPinPositionOrig,
-		const FQuat& InPinRotationOrig);
+	FPinConstraint(FRigidBody* InBody, FBone* InPinBone);
 
 	virtual ~FPinConstraint() {};
 
 	virtual void Solve(const FPBIKSolverSettings& Settings) override;
+
+	virtual void UpdateFromInputs() override;
 
 	void SetGoal(const FVector& InGoalPosition, const FQuat& InGoalRotation, const float InAlpha);
 
