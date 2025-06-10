@@ -1004,7 +1004,11 @@ void FTraceAuxiliaryImpl::RegisterEndFrameCallbacks()
 {
 	// Always register end frame updates. This path is short circuited if a worker thread exists.
 	// If the worker thread is disabled, pump the update from end frame.
-	FCoreDelegates::OnEndFrame.AddStatic(UE::Trace::Update);
+	FCoreDelegates::OnEndFrame.AddLambda([]()
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Trace_Update);
+			UE::Trace::Update();
+		});
 
 	// Update stats every frame.
 	FCoreDelegates::OnEndFrame.AddStatic(TraceAuxiliaryOnEndFrameCallback);

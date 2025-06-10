@@ -5895,7 +5895,10 @@ void FEngineLoop::Tick()
 		}
 #endif
 
-		FCoreDelegates::OnEndFrame.Broadcast();
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_FEngineLoop_CoreDelegates_EndFrame);
+			FCoreDelegates::OnEndFrame.Broadcast();
+		}
 
 		// Increment global frame counter. Once for each engine tick.
 		GFrameCounter++;
