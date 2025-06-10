@@ -1824,12 +1824,7 @@ void FScene::UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveScene
 				FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[PrimitiveIndex];
 				PrimitiveRayTracingData.bDrawInGame = bDrawnInGame;
 
-				FRayTracingInstance CachedRayTracingInstance;
-				ERayTracingPrimitiveFlags& Flags = PrimitiveRayTracingFlags[PrimitiveIndex];
-
-				// Write flags
-				Flags = PrimitiveSceneInfo->Proxy->GetCachedRayTracingInstance(CachedRayTracingInstance);
-				FPrimitiveSceneInfo::UpdateCachedRayTracingInstance(PrimitiveSceneInfo, CachedRayTracingInstance, Flags);
+				UpdateCachedRayTracingState(PrimitiveSceneProxy);
 			}
 #endif
 		}
