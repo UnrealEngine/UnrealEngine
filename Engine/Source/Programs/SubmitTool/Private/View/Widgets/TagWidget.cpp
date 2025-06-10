@@ -81,7 +81,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 		.OnClicked_Raw(this, &STagWidget::OnLabelClick)
 		[
 			SNew(STextBlock)
-			.MinDesiredWidth(60)
+			.MinDesiredWidth(70)
 			.ColorAndOpacity_Lambda([this](){ 
 			switch(Tag->GetTagState())
 			{			
