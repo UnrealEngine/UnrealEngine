@@ -102,6 +102,9 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<FSoundWaveStartMessage> SoundWaveStartMessages{ 0.1 };
 		TAnalyzerMessageQueue<FSoundPriorityMessage> PriorityMessages{ 0.1 };
 		TAnalyzerMessageQueue<FSoundDistanceMessage> DistanceMessages { 0.1 };
+		TAnalyzerMessageQueue<FMixerSourceDistanceAttenuationMessage> DistanceAttenuationMessages { 0.1 };
+		TAnalyzerMessageQueue<FMixerSourceHPFFreqMessage> HPFFreqMessages{ 0.1 };
+		TAnalyzerMessageQueue<FMixerSourceLPFFreqMessage> LPFFreqMessages{ 0.1 };
 		TAnalyzerMessageQueue<FMixerSourceEnvelopeMessage> AmplitudeMessages { 0.1 };
 		TAnalyzerMessageQueue<FMixerSourceVolumeMessage> VolumeMessages { 0.1 };
 		TAnalyzerMessageQueue<FMixerSourcePitchMessage> PitchMessages { 0.1 };
@@ -117,6 +120,9 @@ namespace UE::Audio::Insights
 			, SoundWaveStartCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, PriorityCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, DistanceCachedMessages(InSession.GetLinearAllocator(), 16384)
+			, DistanceAttenuationCachedMessages(InSession.GetLinearAllocator(), 16384)
+			, HPFFreqCachedMessages(InSession.GetLinearAllocator(), 16384)
+			, LPFFreqCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, AmplitudeCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, VolumeCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, PitchCachedMessages(InSession.GetLinearAllocator(), 16384)
@@ -130,6 +136,9 @@ namespace UE::Audio::Insights
 		TraceServices::TPagedArray<FSoundWaveStartMessage> SoundWaveStartCachedMessages;
 		TraceServices::TPagedArray<FSoundPriorityMessage> PriorityCachedMessages;
 		TraceServices::TPagedArray<FSoundDistanceMessage> DistanceCachedMessages;
+		TraceServices::TPagedArray<FMixerSourceDistanceAttenuationMessage> DistanceAttenuationCachedMessages;
+		TraceServices::TPagedArray<FMixerSourceHPFFreqMessage> HPFFreqCachedMessages;
+		TraceServices::TPagedArray<FMixerSourceLPFFreqMessage> LPFFreqCachedMessages;
 		TraceServices::TPagedArray<FMixerSourceEnvelopeMessage> AmplitudeCachedMessages;
 		TraceServices::TPagedArray<FMixerSourceVolumeMessage> VolumeCachedMessages;
 		TraceServices::TPagedArray<FMixerSourcePitchMessage> PitchCachedMessages;
@@ -202,6 +211,9 @@ namespace UE::Audio::Insights
 
 		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> DistanceDataPoints;
+		::Audio::TCircularAudioBuffer<FDataPoint> DistanceAttenuationDataPoints;
+		::Audio::TCircularAudioBuffer<FDataPoint> LPFFreqDataPoints;
+		::Audio::TCircularAudioBuffer<FDataPoint> HPFFreqDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> AmplitudeDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> VolumeDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> PitchDataPoints;

@@ -233,6 +233,7 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourceDistanceAttenuation)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
 	UE_TRACE_EVENT_FIELD(float, DistanceAttenuation)
 UE_TRACE_EVENT_END()
 
@@ -248,6 +249,7 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourceFilters)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
 	UE_TRACE_EVENT_FIELD(float, LPFFrequency)
 	UE_TRACE_EVENT_FIELD(float, HPFFrequency)
 UE_TRACE_EVENT_END()
@@ -2983,6 +2985,7 @@ namespace Audio
 					<< MixerSourceDistanceAttenuation.DeviceId(MixerDevice->DeviceID)
 					<< MixerSourceDistanceAttenuation.Timestamp(FPlatformTime::Cycles64())
 					<< MixerSourceDistanceAttenuation.PlayOrder(SourceInfo.PlayOrder)
+					<< MixerSourceDistanceAttenuation.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
 					<< MixerSourceDistanceAttenuation.DistanceAttenuation(SourceInfo.DistanceAttenuationSourceDestination);
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
@@ -3122,6 +3125,7 @@ namespace Audio
 					<< MixerSourceFilters.DeviceId(MixerDevice->DeviceID)
 					<< MixerSourceFilters.Timestamp(FPlatformTime::Cycles64())
 					<< MixerSourceFilters.PlayOrder(SourceInfo.PlayOrder)
+					<< MixerSourceFilters.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
 					<< MixerSourceFilters.HPFFrequency(HPFFrequency)
 					<< MixerSourceFilters.LPFFrequency(LPFFrequency);
 				UE_TRACE_LOG(Audio, MixerSourceEnvelope, AudioMixerChannel)

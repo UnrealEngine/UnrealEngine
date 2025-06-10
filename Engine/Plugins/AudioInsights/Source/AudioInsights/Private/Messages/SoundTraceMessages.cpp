@@ -67,6 +67,9 @@ namespace UE::Audio::Insights
 
 		PriorityDataPoints.SetCapacity(DataPointsCapacity);
 		DistanceDataPoints.SetCapacity(DataPointsCapacity);
+		DistanceAttenuationDataPoints.SetCapacity(DataPointsCapacity);
+		LPFFreqDataPoints.SetCapacity(DataPointsCapacity);
+		HPFFreqDataPoints.SetCapacity(DataPointsCapacity);
 		AmplitudeDataPoints.SetCapacity(DataPointsCapacity);
 		VolumeDataPoints.SetCapacity(DataPointsCapacity);
 		PitchDataPoints.SetCapacity(DataPointsCapacity);

@@ -209,6 +209,8 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_Stop,				"Audio", "SoundStop");
 				Builder.RouteEvent(RouteId_Priority,			"Audio", "SoundPriority");
 				Builder.RouteEvent(RouteId_Distance,			"Audio", "SoundDistance");
+				Builder.RouteEvent(RouteId_DistanceAttenuation,	"Audio", "MixerSourceDistanceAttenuation");
+				Builder.RouteEvent(RouteId_Filters,				"Audio", "MixerSourceFilters");
 				Builder.RouteEvent(RouteId_Amplitude,			"Audio", "MixerSourceEnvelope");
 				Builder.RouteEvent(RouteId_Volume,				"Audio", "MixerSourceVolume");
 				Builder.RouteEvent(RouteId_Pitch,				"Audio", "MixerSourcePitch");
@@ -250,6 +252,19 @@ namespace UE::Audio::Insights
 					case RouteId_Distance:
 					{
 						Messages.DistanceMessages.Enqueue(FSoundDistanceMessage{ Context });
+						break;
+					}
+
+					case RouteId_DistanceAttenuation:
+					{
+						Messages.DistanceAttenuationMessages.Enqueue(FMixerSourceDistanceAttenuationMessage{ Context });
+						break;
+					}
+
+					case RouteId_Filters:
+					{
+						Messages.LPFFreqMessages.Enqueue(FMixerSourceLPFFreqMessage{ Context });
+						Messages.HPFFreqMessages.Enqueue(FMixerSourceHPFFreqMessage{ Context });
 						break;
 					}
 
@@ -301,6 +316,8 @@ namespace UE::Audio::Insights
 				RouteId_Stop,
 				RouteId_Priority,
 				RouteId_Distance,
+				RouteId_DistanceAttenuation,
+				RouteId_Filters,
 				RouteId_Amplitude,
 				RouteId_Volume,
 				RouteId_Pitch,
@@ -464,6 +481,66 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.Distance, SoundEntry->DistanceDataPoints, EntriesWithPoppedDataPoints);
+		});
+		EntriesWithPoppedDataPoints.Reset();
+
+		ProcessMessageQueue<FMixerSourceDistanceAttenuationMessage>(TraceMessages.DistanceAttenuationMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FMixerSourceDistanceAttenuationMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		{
+			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
+			if (SoundEntry == nullptr)
+			{
+				return;
+			}
+
+#if !WITH_EDITOR
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->DistanceAttenuationCachedMessages.EmplaceBack(Msg);
+			}
+#endif // !WITH_EDITOR
+
+			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.DistanceAttenuation, SoundEntry->DistanceAttenuationDataPoints, EntriesWithPoppedDataPoints);
+		});
+		EntriesWithPoppedDataPoints.Reset();
+
+		ProcessMessageQueue<FMixerSourceLPFFreqMessage>(TraceMessages.LPFFreqMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FMixerSourceLPFFreqMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		{
+			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
+			if (SoundEntry == nullptr)
+			{
+				return;
+			}
+
+#if !WITH_EDITOR
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->LPFFreqCachedMessages.EmplaceBack(Msg);
+			}
+#endif // !WITH_EDITOR
+
+			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.LPFFrequency, SoundEntry->LPFFreqDataPoints, EntriesWithPoppedDataPoints);
+		});
+		EntriesWithPoppedDataPoints.Reset();
+
+		ProcessMessageQueue<FMixerSourceHPFFreqMessage>(TraceMessages.HPFFreqMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FMixerSourceHPFFreqMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		{
+			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
+			if (SoundEntry == nullptr)
+			{
+				return;
+			}
+
+#if !WITH_EDITOR
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->HPFFreqCachedMessages.EmplaceBack(Msg);
+			}
+#endif // !WITH_EDITOR
+
+			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.HPFFrequency, SoundEntry->HPFFreqDataPoints, EntriesWithPoppedDataPoints);
 		});
 		EntriesWithPoppedDataPoints.Reset();
 
@@ -645,10 +722,10 @@ namespace UE::Audio::Insights
 			}
 
 			TSharedPtr<IDashboardDataTreeViewEntry>* SoundEntry = CategoryEntry->Children.FindByPredicate([&Msg](TSharedPtr<IDashboardDataTreeViewEntry> ChildEntry)
-				{
-					FSoundDashboardEntry& NewEntry = FSoundTraceProviderPrivate::CastEntry(*ChildEntry.Get());
-					return NewEntry.PlayOrder == Msg.PlayOrder;
-				});
+			{
+				FSoundDashboardEntry& NewEntry = FSoundTraceProviderPrivate::CastEntry(*ChildEntry.Get());
+				return NewEntry.PlayOrder == Msg.PlayOrder;
+			});
 
 			if (SoundEntry == nullptr || !SoundEntry->IsValid())
 			{
@@ -781,19 +858,36 @@ namespace UE::Audio::Insights
 			return First.Value < Second.Value ? First : Second;
 		};
 
-		auto AccumulateDataPoints = [](const FDataPoint& AccumulativeValue, const FDataPoint& AdditionalValue) -> FDataPoint
+		struct FCumulativeDataPoint
 		{
-			return { FMath::Max(AccumulativeValue.Key, AdditionalValue.Key), AccumulativeValue.Value + AdditionalValue.Value };
+			FDataPoint TotalAccumulationDataPoint = { 0.0, 0.0f };
+			int32 NumDataPoints = 0;
 		};
 
-		auto AverageDataPoints = [](const FDataPoint& DataPointsTotal, const int32 NumDataPoints) -> FDataPoint
+		auto AccumulateDataPoints = [](const FCumulativeDataPoint& AccumulativeValue, const ::Audio::TCircularAudioBuffer<FDataPoint>& DataBuffer) -> FCumulativeDataPoint
 		{
-			if (NumDataPoints == 0)
+			if (DataBuffer.Num() == 0)
+			{
+				return AccumulativeValue;
+			}
+
+			const FDataPoint AdditionalValue = PeekLastValue(DataBuffer);
+
+			return
+			{
+				{ FMath::Max(AccumulativeValue.TotalAccumulationDataPoint.Key, AdditionalValue.Key), AccumulativeValue.TotalAccumulationDataPoint.Value + AdditionalValue.Value },
+				AccumulativeValue.NumDataPoints + 1
+			};
+		};
+
+		auto AverageDataPoints = [](const FCumulativeDataPoint& DataPointsTotal) -> FDataPoint
+		{
+			if (DataPointsTotal.NumDataPoints == 0)
 			{
 				return { 0.0, 0.0f };
 			}
 
-			return { DataPointsTotal.Key,  DataPointsTotal.Value / static_cast<float>(NumDataPoints) };
+			return { DataPointsTotal.TotalAccumulationDataPoint.Key, DataPointsTotal.TotalAccumulationDataPoint.Value / static_cast<float>(DataPointsTotal.NumDataPoints) };
 		};
 
 		auto AddSingleValueToBuffer = [](::Audio::TCircularAudioBuffer<FDataPoint>& To, const FDataPoint& Value)
@@ -811,12 +905,21 @@ namespace UE::Audio::Insights
 		FDataPoint MaxPriority { 0.0, 0.0f };
 
 		FDataPoint AveragePeakAmp { 0.0, 0.0f };
-		FDataPoint CumulativePeakAmplitude { 0.0, 0.0f };
+		FCumulativeDataPoint CumulativePeakAmplitude;
 
 		FDataPoint AveragePitch { 0.0, 0.0f };
-		FDataPoint CumulativePitch { 0.0, 0.0f };
+		FCumulativeDataPoint CumulativePitch;
 
-		FDataPoint CumulativeRelativeRenderCost { 0.0, 0.0f };
+		FDataPoint AverageDistanceAttenuation { 0.0, 0.0f };
+		FCumulativeDataPoint CumulativeDistanceAttenuation;
+
+		FDataPoint AverageLPFFreq { 0.0, 0.0f };
+		FCumulativeDataPoint CumulativeLPFFreq;
+
+		FDataPoint AverageHPFFreq { 0.0, 0.0f };
+		FCumulativeDataPoint CumulativeHPFFreq;
+
+		FCumulativeDataPoint CumulativeRelativeRenderCost;
 
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& WaveInstanceEntry : ActiveSoundEntry.Children)
 		{
@@ -826,20 +929,29 @@ namespace UE::Audio::Insights
 			MinDistance = GetMinDatapoint(MinDistance, PeekLastValue(WaveSoundEntry.DistanceDataPoints, MinDistance.Value));
 			MaxPriority = GetMaxDatapoint(MaxPriority, PeekLastValue(WaveSoundEntry.PriorityDataPoints, MaxPriority.Value));
 
-			CumulativePeakAmplitude = AccumulateDataPoints(CumulativePeakAmplitude, PeekLastValue(WaveSoundEntry.AmplitudeDataPoints));
-			CumulativePitch = AccumulateDataPoints(CumulativePitch, PeekLastValue(WaveSoundEntry.PitchDataPoints));
-			CumulativeRelativeRenderCost = AccumulateDataPoints(CumulativeRelativeRenderCost, PeekLastValue(WaveSoundEntry.RelativeRenderCostDataPoints));
+			CumulativePeakAmplitude = AccumulateDataPoints(CumulativePeakAmplitude, WaveSoundEntry.AmplitudeDataPoints);
+			CumulativePitch = AccumulateDataPoints(CumulativePitch, WaveSoundEntry.PitchDataPoints);
+			CumulativeDistanceAttenuation = AccumulateDataPoints(CumulativeDistanceAttenuation, WaveSoundEntry.DistanceAttenuationDataPoints);
+			CumulativeLPFFreq = AccumulateDataPoints(CumulativeLPFFreq, WaveSoundEntry.LPFFreqDataPoints);
+			CumulativeHPFFreq = AccumulateDataPoints(CumulativeHPFFreq, WaveSoundEntry.HPFFreqDataPoints);
+			CumulativeRelativeRenderCost = AccumulateDataPoints(CumulativeRelativeRenderCost, WaveSoundEntry.RelativeRenderCostDataPoints);
 		}
 
-		AveragePeakAmp = AverageDataPoints(CumulativePeakAmplitude, NumWaveInstances);
-		AveragePitch = AverageDataPoints(CumulativePitch, NumWaveInstances);
+		AveragePeakAmp = AverageDataPoints(CumulativePeakAmplitude);
+		AveragePitch = AverageDataPoints(CumulativePitch);
+		AverageDistanceAttenuation = AverageDataPoints(CumulativeDistanceAttenuation);
+		AverageLPFFreq = AverageDataPoints(CumulativeLPFFreq);
+		AverageHPFFreq = AverageDataPoints(CumulativeHPFFreq);
 
 		AddSingleValueToBuffer(ActiveSoundEntry.VolumeDataPoints, MaxVolume);
 		AddSingleValueToBuffer(ActiveSoundEntry.DistanceDataPoints, MinDistance);
+		AddSingleValueToBuffer(ActiveSoundEntry.DistanceAttenuationDataPoints, AverageDistanceAttenuation);
+		AddSingleValueToBuffer(ActiveSoundEntry.LPFFreqDataPoints, AverageLPFFreq);
+		AddSingleValueToBuffer(ActiveSoundEntry.HPFFreqDataPoints, AverageHPFFreq);
 		AddSingleValueToBuffer(ActiveSoundEntry.PriorityDataPoints, MaxPriority);
 		AddSingleValueToBuffer(ActiveSoundEntry.AmplitudeDataPoints, AveragePeakAmp);
 		AddSingleValueToBuffer(ActiveSoundEntry.PitchDataPoints, AveragePitch);
-		AddSingleValueToBuffer(ActiveSoundEntry.RelativeRenderCostDataPoints, CumulativeRelativeRenderCost);
+		AddSingleValueToBuffer(ActiveSoundEntry.RelativeRenderCostDataPoints, CumulativeRelativeRenderCost.TotalAccumulationDataPoint);
 	}
 
 #if !WITH_EDITOR
@@ -980,6 +1092,9 @@ namespace UE::Audio::Insights
 			{
 				FSoundPriorityMessage PriorityMessage;
 				FSoundDistanceMessage DistanceMessage;
+				FMixerSourceDistanceAttenuationMessage DistanceAttenuationMessage;
+				FMixerSourceLPFFreqMessage LPFFreqMessage;
+				FMixerSourceHPFFreqMessage HPFFreqMessage;
 				FMixerSourceEnvelopeMessage AmplitudeMessage;
 				FMixerSourceVolumeMessage VolumeMessage;
 				FMixerSourcePitchMessage PitchMessage;
@@ -1010,6 +1125,27 @@ namespace UE::Audio::Insights
 				if (FoundDistanceCachedMessage)
 				{
 					CachedEntryInfos[Index].DistanceMessage = *FoundDistanceCachedMessage;
+				}
+
+				// Distance Attenuation
+				const FMixerSourceDistanceAttenuationMessage* FoundDistanceAttenuationCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->DistanceAttenuationCachedMessages, TimeMarker, PlayOrder);
+				if (FoundDistanceAttenuationCachedMessage)
+				{
+					CachedEntryInfos[Index].DistanceAttenuationMessage = *FoundDistanceAttenuationCachedMessage;
+				}
+
+				// LPF Freq
+				const FMixerSourceLPFFreqMessage* FoundLPFFreqCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->LPFFreqCachedMessages, TimeMarker, PlayOrder);
+				if (FoundLPFFreqCachedMessage)
+				{
+					CachedEntryInfos[Index].LPFFreqMessage = *FoundLPFFreqCachedMessage;
+				}
+
+				// HPF Freq
+				const FMixerSourceHPFFreqMessage* FoundHPFFreqCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->HPFFreqCachedMessages, TimeMarker, PlayOrder);
+				if (FoundHPFFreqCachedMessage)
+				{
+					CachedEntryInfos[Index].HPFFreqMessage = *FoundHPFFreqCachedMessage;
 				}
 
 				// Amplitude
@@ -1059,6 +1195,9 @@ namespace UE::Audio::Insights
 
 				SoundEntry->PriorityDataPoints.Push({ CachedEntryInfo.PriorityMessage.Timestamp, CachedEntryInfo.PriorityMessage.Priority });
 				SoundEntry->DistanceDataPoints.Push({ CachedEntryInfo.DistanceMessage.Timestamp, CachedEntryInfo.DistanceMessage.Distance });
+				SoundEntry->DistanceAttenuationDataPoints.Push({ CachedEntryInfo.DistanceAttenuationMessage.Timestamp, CachedEntryInfo.DistanceAttenuationMessage.DistanceAttenuation });
+				SoundEntry->LPFFreqDataPoints.Push({ CachedEntryInfo.LPFFreqMessage.Timestamp, CachedEntryInfo.LPFFreqMessage.LPFFrequency });
+				SoundEntry->HPFFreqDataPoints.Push({ CachedEntryInfo.HPFFreqMessage.Timestamp, CachedEntryInfo.HPFFreqMessage.HPFFrequency });
 				SoundEntry->AmplitudeDataPoints.Push({ CachedEntryInfo.AmplitudeMessage.Timestamp, CachedEntryInfo.AmplitudeMessage.Envelope });
 				SoundEntry->VolumeDataPoints.Push({ CachedEntryInfo.VolumeMessage.Timestamp, CachedEntryInfo.VolumeMessage.Volume });
 				SoundEntry->PitchDataPoints.Push({ CachedEntryInfo.PitchMessage.Timestamp, CachedEntryInfo.PitchMessage.Pitch });

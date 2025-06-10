@@ -456,6 +456,9 @@ namespace UE::Audio::Insights
 
 			AddLastValueInBuffer(PinnedEntry.PriorityDataPoints, OriginalEntry.PriorityDataPoints);
 			AddLastValueInBuffer(PinnedEntry.DistanceDataPoints, OriginalEntry.DistanceDataPoints);
+			AddLastValueInBuffer(PinnedEntry.DistanceAttenuationDataPoints, OriginalEntry.DistanceAttenuationDataPoints);
+			AddLastValueInBuffer(PinnedEntry.LPFFreqDataPoints, OriginalEntry.LPFFreqDataPoints);
+			AddLastValueInBuffer(PinnedEntry.HPFFreqDataPoints, OriginalEntry.HPFFreqDataPoints);
 			AddLastValueInBuffer(PinnedEntry.AmplitudeDataPoints, OriginalEntry.AmplitudeDataPoints);
 			AddLastValueInBuffer(PinnedEntry.VolumeDataPoints, OriginalEntry.VolumeDataPoints);
 			AddLastValueInBuffer(PinnedEntry.PitchDataPoints, OriginalEntry.PitchDataPoints);
@@ -1465,6 +1468,17 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
+				"PlayOrder",
+				{
+					.DisplayName = LOCTEXT("SoundDashboard_PlayOrderColumnDisplayName", "Play Order"),
+					.IconName = NAME_None,
+					.bShowDisplayName = true,
+					.bDefaultHidden = true,
+					.FillWidth = 0.1f,
+					.Alignment = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
 				"Priority",
 				{
 					.DisplayName	  = LOCTEXT("SoundDashboard_PriorityColumnDisplayName", "Priority"),
@@ -1487,6 +1501,17 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
+				"DistanceAttenuation",
+				{
+					.DisplayName = LOCTEXT("SoundDashboard_DistanceAttenuationColumnDisplayName", "Distance Attenuation"),
+					.IconName = NAME_None,
+					.bShowDisplayName = true,
+					.bDefaultHidden = true,
+					.FillWidth = 0.1f,
+					.Alignment = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
 				"Amplitude",
 				{
 					.DisplayName      = LOCTEXT("SoundDashboard_AmplitudeColumnDisplayName", "Amp (Peak)"),
@@ -1506,6 +1531,28 @@ namespace UE::Audio::Insights
 					.bDefaultHidden   = false,
 					.FillWidth        = 0.1f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
+				"LPFFreq",
+				{
+					.DisplayName = LOCTEXT("SoundDashboard_LPFFreqColumnDisplayName", "LPF Freq (Hz)"),
+					.IconName = NAME_None,
+					.bShowDisplayName = true,
+					.bDefaultHidden = true,
+					.FillWidth = 0.1f,
+					.Alignment = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
+				"HPFFreq",
+				{
+					.DisplayName = LOCTEXT("SoundDashboard_HPFFreqColumnDisplayName", "HPF Freq (Hz)"),
+					.IconName = NAME_None,
+					.bShowDisplayName = true,
+					.bDefaultHidden = true,
+					.FillWidth = 0.1f,
+					.Alignment = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
@@ -1622,6 +1669,21 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
+				"PlayOrder",
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.bIsCategory)
+						{
+							return FText::GetEmpty();
+						}
+
+						return FText::AsNumber(SoundDashboardEntry.PlayOrder);
+					}
+				}
+			},
+			{
 				"Priority",
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
@@ -1659,6 +1721,21 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
+				"DistanceAttenuation",
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.bIsCategory)
+						{
+							return FText::GetEmpty();
+						}
+
+						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.DistanceAttenuationDataPoints), FSlateStyle::Get().GetLinearVolumeFloatFormat());
+					}
+				}
+			},
+			{
 				"Amplitude",
 				{
 					.GetDisplayValue = [this](const IDashboardDataTreeViewEntry& InData)
@@ -1689,6 +1766,36 @@ namespace UE::Audio::Insights
 						}
 
 						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.VolumeDataPoints), FSlateStyle::Get().GetLinearVolumeFloatFormat());
+					}
+				}
+			},
+			{
+				"LPFFreq",
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.bIsCategory)
+						{
+							return FText::GetEmpty();
+						}
+
+						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.LPFFreqDataPoints), FSlateStyle::Get().GetFreqFloatFormat());
+					}
+				}
+			},
+			{
+				"HPFFreq",
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.bIsCategory)
+						{
+							return FText::GetEmpty();
+						}
+
+						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.HPFFreqDataPoints), FSlateStyle::Get().GetFreqFloatFormat());
 					}
 				}
 			},
@@ -1797,6 +1904,39 @@ namespace UE::Audio::Insights
 			return ComparisonDiff < 0.0f;
 		};
 
+		auto SortByDistanceAttenuation = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const float ComparisonDiff = GetLastEntryArrayValue(First.DistanceAttenuationDataPoints) - GetLastEntryArrayValue(Second.DistanceAttenuationDataPoints);
+			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
+			{
+				return SortByPlayOrder(First, Second);
+			}
+
+			return ComparisonDiff < 0.0f;
+		};
+
+		auto SortByLPFFreq = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const float ComparisonDiff = GetLastEntryArrayValue(First.LPFFreqDataPoints) - GetLastEntryArrayValue(Second.LPFFreqDataPoints);
+			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
+			{
+				return SortByPlayOrder(First, Second);
+			}
+
+			return ComparisonDiff < 0.0f;
+		};
+
+		auto SortByHPFFreq = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const float ComparisonDiff = GetLastEntryArrayValue(First.HPFFreqDataPoints) - GetLastEntryArrayValue(Second.HPFFreqDataPoints);
+			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
+			{
+				return SortByPlayOrder(First, Second);
+			}
+
+			return ComparisonDiff < 0.0f;
+		};
+
 		auto SortByAmplitude = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
 			const float ComparisonDiff = GetLastEntryArrayValue(First.AmplitudeDataPoints) - GetLastEntryArrayValue(Second.AmplitudeDataPoints);
@@ -1869,6 +2009,10 @@ namespace UE::Audio::Insights
 		{
 			SortByPredicate(SortByName);
 		}
+		else if (SortByColumn == "PlayOrder")
+		{
+			SortByPredicate(SortByPlayOrder);
+		}
 		else if (SortByColumn == "Priority")
 		{
 			SortByPredicate(SortByPriority);
@@ -1877,6 +2021,10 @@ namespace UE::Audio::Insights
 		{
 			SortByPredicate(SortByDistance);
 		}
+		else if (SortByColumn == "DistanceAttenuation")
+		{
+			SortByPredicate(SortByDistanceAttenuation);
+		}
 		else if (SortByColumn == "Amplitude")
 		{
 			SortByPredicate(SortByAmplitude);
@@ -1884,6 +2032,14 @@ namespace UE::Audio::Insights
 		else if (SortByColumn == "Volume")
 		{
 			SortByPredicate(SortByVolume);
+		}
+		else if (SortByColumn == "LPFFreq")
+		{
+			SortByPredicate(SortByLPFFreq);
+		}
+		else if (SortByColumn == "HPFFreq")
+		{
+			SortByPredicate(SortByHPFFreq);
 		}
 		else if (SortByColumn == "Pitch")
 		{
