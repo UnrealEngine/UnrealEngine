@@ -13,6 +13,7 @@ public class IoStoreOnDemand : ModuleRules
 			new string[] {
 				"Analytics",
 				"CoreUObject",
+				"IndexedCacheStorage",
 				"IoStoreHttpClient",
 				"Json",
 			}
