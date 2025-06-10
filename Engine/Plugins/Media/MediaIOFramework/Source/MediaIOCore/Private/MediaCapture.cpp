@@ -128,6 +128,10 @@ void FMediaCaptureOptions::PostSerialize(const FArchive& Ar)
 #endif
 }
 
+FString FMediaCaptureOptions::GetColorConversionSettingsString() const
+{
+	return ColorConversionSettings.ToString();
+}
 
 /* UMediaCapture
 *****************************************************************************/
