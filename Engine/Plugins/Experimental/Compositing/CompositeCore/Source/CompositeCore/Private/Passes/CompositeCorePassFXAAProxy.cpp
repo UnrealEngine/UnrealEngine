@@ -9,6 +9,7 @@
 #include "PostProcess/PostProcessAA.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 
+DECLARE_GPU_STAT_NAMED(FCompositeCoreFXAA, TEXT("CompositeCore.FXAA"));
 DECLARE_GPU_STAT_NAMED(FCompositeCoreDisplayTransform, TEXT("CompositeCore.DisplayTransform"));
 
 class FCompositeCoreDisplayTransformShader : public FGlobalShader
@@ -84,6 +85,11 @@ namespace UE
 
 		FPassOutput FFXAAPassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 		{
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreFXAA, "CompositeCore.FXAA");
+			RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreFXAA);
+
+			check(ValidateInputs(Inputs));
+
 			FScreenPassTexture Input = Inputs[0].Texture;
 			FResourceMetadata Metadata = Inputs[0].Metadata;
 			const bool bLinearSourceColors = (Metadata.Encoding == EEncoding::Linear);

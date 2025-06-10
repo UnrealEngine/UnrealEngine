@@ -74,6 +74,18 @@ namespace UE
 
 				// Iterate backwards so that lower passes in the UI are executed first
 				const int32 FirstPassIndex = InLayers.Num() - 1;
+
+				TOptional<int32> FirstValidPassIndex;
+				for (int32 LayerIndex = FirstPassIndex; LayerIndex >= 0; --LayerIndex)
+				{
+					const TObjectPtr<UCompositeLayerBase>& Layer = InLayers[LayerIndex];
+					if (IsValid(Layer) && Layer->bIsEnabled)
+					{
+						FirstValidPassIndex = LayerIndex;
+						break;
+					}
+				}
+
 				for (int32 LayerIndex = FirstPassIndex; LayerIndex >= 0; --LayerIndex)
 				{
 					const TObjectPtr<UCompositeLayerBase>& Layer = InLayers[LayerIndex];
@@ -82,7 +94,7 @@ namespace UE
 						continue;
 					}
 
-					Context.bIsFirstPass = (LayerIndex == FirstPassIndex);
+					Context.bIsFirstPass = (LayerIndex == FirstValidPassIndex);
 
 					FCompositeCorePassProxy* OutProxy;
 					if (Layer->GetProxy(Context, InFrameAllocator, OutProxy))

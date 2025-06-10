@@ -15,7 +15,9 @@
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITOR
+#include "Editor.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/ObjectSaveContext.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -73,6 +75,16 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 	Texture = Cast<UTexture>(DefaultMediaTexture.Object);
 	bHoldoutComposite = true;
 	Operation = ECompositeCoreMergeOp::Over;
+
+#if WITH_EDITOR
+	// If we are not the class default object...
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// Hook into pre/post save.
+		FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &UCompositeLayerPlate::OnPreSaveWorld);
+		FEditorDelegates::PostSaveWorldWithContext.AddUObject(this, &UCompositeLayerPlate::OnPostSaveWorld);
+	}
+#endif // WITH_EDITOR
 }
 
 UCompositeLayerPlate::~UCompositeLayerPlate() = default;
@@ -151,6 +163,21 @@ void UCompositeLayerPlate::PostLoad()
 
 		UpdateCompositeMeshes();
 	}
+}
+
+void UCompositeLayerPlate::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+#if WITH_EDITOR
+	// If we are not the class default object...
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// Hook into pre/post save.
+		FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+		FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
+	}
+#endif // WITH_EDITOR
 }
 
 const TArray<AActor*> UCompositeLayerPlate::GetCompositeMeshes() const
@@ -372,9 +399,29 @@ bool UCompositeLayerPlate::GetProxy(FTraversalContext& InContext, FSceneRenderin
 
 	if (TextureId.IsSet() && IsValid(TextureProcessed))
 	{
-		for (int32 Index=0; Index < Preprocessing.Num(); ++Index)
+		// Iterate backwards so that lower passes in the UI are executed first
+		const int32 FirstPassIndex = Preprocessing.Num() - 1;
+
+		TOptional<int32> FirstValidPassIndex;
+		TOptional<int32> LastValidPassIndex;
+		for (int32 PassIndex = FirstPassIndex; PassIndex >= 0; --PassIndex)
 		{
-			const TObjectPtr<UCompositePassBase>& Prepass = Preprocessing[Index];
+			const TObjectPtr<UCompositePassBase>& Prepass = Preprocessing[PassIndex];
+
+			if (IsValid(Prepass) && Prepass->IsActive())
+			{
+				if (!FirstValidPassIndex.IsSet())
+				{
+					FirstValidPassIndex = PassIndex;
+				}
+
+				LastValidPassIndex = PassIndex;
+			}
+		}
+
+		for (int32 PassIndex = FirstPassIndex; PassIndex >= 0; --PassIndex)
+		{
+			const TObjectPtr<UCompositePassBase>& Prepass = Preprocessing[PassIndex];
 
 			if (!IsValid(Prepass) || !Prepass->IsActive())
 			{
@@ -382,7 +429,7 @@ bool UCompositeLayerPlate::GetProxy(FTraversalContext& InContext, FSceneRenderin
 			}
 
 			FPassInputDecl PassInput;
-			if (Index == 0)
+			if (PassIndex == FirstValidPassIndex)
 			{
 				PassInput.Set<FPassExternalResourceDesc>({ TextureId.GetValue() });
 			}
@@ -394,8 +441,7 @@ bool UCompositeLayerPlate::GetProxy(FTraversalContext& InContext, FSceneRenderin
 			FCompositeCorePassProxy* PrepassProxy;
 			if (Prepass->GetProxy(PassInput, InFrameAllocator, PrepassProxy))
 			{
-				const bool bIsLastPass = (Index == Preprocessing.Num() - 1);
-				if (bIsLastPass)
+				if (PassIndex == LastValidPassIndex)
 				{
 					FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
 					ExternalTexture.Texture = TextureProcessed;
@@ -528,9 +574,29 @@ int32 UCompositeLayerPlate::GetValidPreprocessingPassNum() const
 	return Count;
 }
 
+#if WITH_EDITOR
+void UCompositeLayerPlate::OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveContext ObjectSaveContext)
+{
+	// We need to remove our asset user data before saving, as we do not need to save it out
+	// and only use it to know when the static mesh component changes.
+	UE::Composite::Private::RemoveCompositeAllAssetUserData(CompositeMeshes);
+}
+
+void UCompositeLayerPlate::OnPostSaveWorld(UWorld* InWorld, FObjectPostSaveContext ObjectSaveContext)
+{
+	constexpr bool bRegisterOnly = true;
+	UpdateCompositeMeshes(bRegisterOnly);
+}
+#endif
+
 TObjectPtr<UTextureRenderTarget2D> UCompositeLayerPlate::CreateTransientRenderTarget()
 {
-	FIntPoint Resolution = GetTypedOuter<ACompositeActor>()->RenderResolution;
+	FIntPoint Resolution = FIntPoint(1920, 1080);
+		
+	if (ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
+	{
+		Resolution = CompositeActor->RenderResolution;
+	}
 
 #if 0 // Note: We may wish to expose options to retain the original texture resolution
 	if (const UMediaTexture* MediaTexture = Cast<UMediaTexture>(Texture))

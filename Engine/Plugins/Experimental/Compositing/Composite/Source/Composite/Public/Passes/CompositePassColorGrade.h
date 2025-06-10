@@ -34,7 +34,10 @@ struct FCompositeTemperatureSettings
 
 };
 
-/** Pass to apply an OpenColorIO transform. */
+/**
+ * Color grade pass.
+ * Assumes input is in linear working color space.
+*/
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Color Grade Pass"))
 class UCompositePassColorGrade : public UCompositePassBase
 {

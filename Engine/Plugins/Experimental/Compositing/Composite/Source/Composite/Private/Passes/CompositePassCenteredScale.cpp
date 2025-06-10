@@ -40,6 +40,8 @@ namespace UE
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCenteredScale, "Composite.CenteredScale");
 				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCenteredScale);
 
+				check(ValidateInputs(Inputs));
+
 				const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
 				const FScreenPassTexture& Input = Inputs[0].Texture;
 				FScreenPassRenderTarget Output = Inputs.OverrideOutput;

@@ -17,7 +17,10 @@ enum class ECompositeDeltaKeyerDespillMethod : uint8
 	Edge = 3,
 };
 
-/** Convenience pass to re-scale footage (with black bars) inside its container texture. */
+/**
+ * Convenience pass to re-scale footage (with black bars) inside its container texture.
+ * Assumes input is in linear working color space.
+*/
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Delta Keyer Pass"))
 class UCompositePassDeltaKeyer : public UCompositePassBase
 {

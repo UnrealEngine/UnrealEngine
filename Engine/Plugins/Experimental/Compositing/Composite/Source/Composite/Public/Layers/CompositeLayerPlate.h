@@ -13,6 +13,7 @@
 class UCompositeCoreSubsystem;
 class UPrimitiveComponent;
 class UTexture;
+class FObjectPreSaveContext;
 class UTextureRenderTarget2D;
 
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Plate"))
@@ -50,8 +51,9 @@ public:
 
 protected:
 	//~ Begin UObject Interface
-	UE_API void PostInitProperties() override;
-	UE_API void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
@@ -94,7 +96,7 @@ public:
 	TObjectPtr<UTexture> Texture;
 
 	/** Texture pre-processing passes, applied at the start of rendering and updating a render target. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisplayName = "Pre-Processing", DisallowedClasses = "/Script/Composite.CompositePassMaterial"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisplayName = "Pre-Processing", DisallowedClasses = "/Script/Composite.CompositePassMaterial, /Script/Composite.CompositePassFXAA"))
 	TArray<TObjectPtr<UCompositePassBase>> Preprocessing;
 
 	/** Sub-passes applied during post-processing on the texture or holdout composite render. */
@@ -132,6 +134,16 @@ private:
 #if WITH_EDITOR
 	/** Pre-edit list of registered composite meshes. */
 	TArray<TObjectPtr<AActor>> PreEditCompositeMeshes;
+
+	/**
+	 * Called before a level saves.
+	 */
+	void OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveContext ObjectSaveContext);
+
+	/**
+	 * Called after a level has saved.
+	 */
+	void OnPostSaveWorld(UWorld* InWorld, FObjectPostSaveContext ObjectSaveContext);
 #endif
 
 	/** Processed texture render target. Note: Should be replaced by pool-managed RT. */

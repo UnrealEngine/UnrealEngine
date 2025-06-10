@@ -25,8 +25,6 @@ class FCompositePassDeltaKeyerShader : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
-		SHADER_PARAMETER(uint32, InputEncoding)
-		SHADER_PARAMETER(uint32, CleanPlateEncoding)
 		SHADER_PARAMETER(FUintVector2, InputTextureSize)
 		SHADER_PARAMETER(FVector3f, KeyColor)
 		SHADER_PARAMETER(FVector4f, Params0)
@@ -61,6 +59,8 @@ namespace UE
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDeltaKeyer, "Composite.DeltaKeyer");
 				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeDeltaKeyer);
 
+				check(ValidateInputs(Inputs));
+
 				const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
 				const FScreenPassTexture& Input = Inputs[0].Texture;
 				FScreenPassRenderTarget Output = Inputs.OverrideOutput;
@@ -86,8 +86,6 @@ namespace UE
 				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
 				PassParameters->Input = InputParameters;
 				PassParameters->Output = OutputParameters;
-				PassParameters->InputEncoding = static_cast<uint32>(Inputs[0].Metadata.Encoding);
-				PassParameters->CleanPlateEncoding = CleanPlateEncoding;
 				PassParameters->KeyColor = FVector3f(KeyColor);
 				PassParameters->Params0 = Params0;
 				PassParameters->Params1 = Params1;
@@ -129,7 +127,6 @@ namespace UE
 			uint32 DespillMethod = 0;
 			bool bInvertAlpha = false;
 			TWeakObjectPtr<UTexture> CleanPlateWeakPtr;
-			uint32 CleanPlateEncoding = 0;
 		};
 	}
 }
@@ -159,7 +156,6 @@ bool UCompositePassDeltaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 	Proxy->DespillMethod = static_cast<uint32>(DespillMethod);
 	Proxy->bInvertAlpha = bInvertAlpha;
 	Proxy->CleanPlateWeakPtr = CleanPlate;
-	Proxy->CleanPlateEncoding = IsValid(CleanPlate) ? static_cast<uint32>(CleanPlate->GetGammaSpace()) : 0;
 
 	OutProxy = Proxy;
 	return true;

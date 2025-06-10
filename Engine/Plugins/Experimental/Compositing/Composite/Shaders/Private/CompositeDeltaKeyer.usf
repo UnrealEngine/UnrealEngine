@@ -8,8 +8,6 @@
 #include "/Engine/Private/ScreenPass.ush"
 #include "/Engine/Private/PostProcessCommon.ush"
 
-#include "CompositeCommon.ush"
-
 #ifndef TILE_SIZE
     #error TILE_SIZE must be defined
 #endif
@@ -29,9 +27,6 @@ RWTexture2D<float4> RWOutputTexture;
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
-
-uint InputEncoding;
-uint CleanPlateEncoding;
 
 float3 KeyColor;
 float4 Params0;
@@ -156,8 +151,6 @@ void MainCS(
 	}
 	
 	float4 Color = InputTexture.SampleLevel(InputSampler, UV, 0);
-	// Optionally linearize colors
-	Color.rgb = Decode(Color.rgb, InputEncoding);
 
 	// Apply keying
 	const float ColorTolerance = Params0.x;
@@ -165,8 +158,6 @@ void MainCS(
 
 #if USE_CLEAN_PLATE
 	float3 PlateColor = CleanPlateTexture.SampleLevel(CleanPlateSampler, UV, 0).rgb;
-	// Optionally linearize colors
-	PlateColor = Decode(PlateColor, CleanPlateEncoding);
 #else
 	float3 PlateColor = KeyColor;
 #endif
@@ -203,9 +194,6 @@ void MainCS(
 
 		Color.rgb = lerp(Color.rgb, Despilled, DespillStrength);
 	}
-
-	// Optionally re-encode colors
-	Color.rgb = Encode(Color.rgb, InputEncoding);
 	
 	uint2 PixelPos = DispatchThreadId + Output_ViewportMin;
 	RWOutputTexture[PixelPos] = Color;

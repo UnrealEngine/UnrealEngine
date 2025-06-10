@@ -7,6 +7,8 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "Passes/CompositeCorePassProxy.h"
 
+DECLARE_GPU_STAT_NAMED(FCompositeColorGrade, TEXT("Composite.ColorGrade"));
+
 BEGIN_SHADER_PARAMETER_STRUCT(FColorGradePerRangeParameters, )
 	SHADER_PARAMETER(FVector4f, Saturation)
 	SHADER_PARAMETER(FVector4f, Contrast)
@@ -60,6 +62,11 @@ public:
 
 	UE::CompositeCore::FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeColorGrade, "Composite.ColorGrade");
+		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeColorGrade);
+
+		check(ValidateInputs(Inputs));
+
 		const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
 		const FScreenPassTexture& Input = Inputs[0].Texture;
 		FScreenPassRenderTarget Output = Inputs.OverrideOutput;

@@ -318,6 +318,9 @@ public:
 
 protected:
 
+	/** Ensure that the received inputs match the declared inputs. */
+	UE_API bool ValidateInputs(const UE::CompositeCore::FPassInputArray& Inputs) const;
+
 	/** List of pass input types. */
 	UE::CompositeCore::FPassInputDeclArray PassDeclaredInputs;
 

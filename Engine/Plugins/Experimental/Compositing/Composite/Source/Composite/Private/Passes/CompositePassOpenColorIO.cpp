@@ -6,6 +6,8 @@
 #include "ScreenPass.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 
+DECLARE_GPU_STAT_NAMED(FCompositeOpenColorIO, TEXT("Composite.OpenColorIO"));
+
 class FOpenColorIOCompositePassProxy
 	: public FCompositeCorePassProxy
 	, public TSharedFromThis<FOpenColorIOCompositePassProxy, ESPMode::ThreadSafe>
@@ -20,6 +22,11 @@ public:
 
 	UE::CompositeCore::FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeOpenColorIO, "Composite.OpenColorIO");
+		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeOpenColorIO);
+
+		check(ValidateInputs(Inputs));
+
 		const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
 		const FScreenPassTexture& Input = Inputs[0].Texture;
 		FScreenPassRenderTarget Output = Inputs.OverrideOutput;

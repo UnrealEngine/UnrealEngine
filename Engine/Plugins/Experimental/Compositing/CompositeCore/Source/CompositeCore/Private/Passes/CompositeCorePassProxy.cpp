@@ -120,6 +120,11 @@ FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBu
 	return FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, InName), OutputViewRect, InView.GetOverwriteLoadAction());
 }
 
+bool FCompositeCorePassProxy::ValidateInputs(const UE::CompositeCore::FPassInputArray& Inputs) const
+{
+	return Inputs.Num() >= PassDeclaredInputs.Num();
+}
+
 UE::CompositeCore::FPassInputArray::FPassInputArray(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& InView,

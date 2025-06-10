@@ -9,6 +9,8 @@
 #include "ScreenPass.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 
+DECLARE_GPU_STAT_NAMED(FCompositeMaterial, TEXT("Composite.Material"));
+
 class FCompositePassMaterialProxy : public FCompositeCorePassProxy
 {
 public:
@@ -19,6 +21,11 @@ public:
 
 	UE::CompositeCore::FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeMaterial, "Composite.Material");
+		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeMaterial);
+
+		check(ValidateInputs(Inputs));
+
 		const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
 		FPostProcessMaterialInputs PostInputs = Inputs.ToPostProcessInputs(GraphBuilder, PassContext.SceneTextures);
 		// Specify the scene color output format in case a render target needs to be created and our input is render target incompatible.
