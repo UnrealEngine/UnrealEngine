@@ -742,6 +742,11 @@ public:
 		return RHI->RHIGetHTilePlatformConfig(DepthWidth, DepthHeight);
 	}
 
+	virtual uint32 RHIGetHTilePlatformConfig(const FRHITextureDesc& DepthDesc) const override final
+	{
+		return RHI->RHIGetHTilePlatformConfig(DepthDesc);
+	}
+
 	virtual void RHIAliasTextureResources(FTextureRHIRef& DestTexture, FTextureRHIRef& SourceTexture) override final
 	{
 		// Source and target need to be valid objects.

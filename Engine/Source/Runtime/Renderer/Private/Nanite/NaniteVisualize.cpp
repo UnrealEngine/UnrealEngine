@@ -731,7 +731,7 @@ void AddVisualizationPasses(
 					{
 						const uint32 PixelsWide = uint32(ViewSize.X);
 						const uint32 PixelsTall = uint32(ViewSize.Y);
-						const uint32 PlatformConfig = RHIGetHTilePlatformConfig(PixelsWide, PixelsTall);
+						const uint32 PlatformConfig = RHIGetHTilePlatformConfig(SceneTextures.Depth.Target->Desc);
 
 						FRDGTextureDesc SceneZDecodedDesc = FRDGTextureDesc::Create2D(ViewSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV);
 						SceneZDecoded = GraphBuilder.CreateTexture(SceneZDecodedDesc, TEXT("Nanite.SceneZDecoded"));

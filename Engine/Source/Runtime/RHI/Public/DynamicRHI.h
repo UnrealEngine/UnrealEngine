@@ -672,6 +672,11 @@ public:
 		return 0;
 	}
 
+	virtual uint32 RHIGetHTilePlatformConfig(const FRHITextureDesc& DepthDesc) const
+	{
+		return 0;
+	}
+
 	virtual void RHIAliasTextureResources(FTextureRHIRef& DestTexture, FTextureRHIRef& SrcTexture)
 	{
 		checkNoEntry();
@@ -1266,9 +1271,15 @@ FORCEINLINE FUnorderedAccessViewRHIRef RHIGetViewportBackBufferUAV(FRHIViewport*
 	return GDynamicRHI->RHIGetViewportBackBufferUAV(Viewport);
 }
 
+UE_DEPRECATED(5.7, "RHIGetHTilePlatformConfig(uint32,uint32) has been deprecated. Please use RHIGetHTilePlatformConfig(const FRHITextureDesc&) instead.")
 FORCEINLINE uint32 RHIGetHTilePlatformConfig(uint32 DepthWidth, uint32 DepthHeight)
 {
 	return GDynamicRHI->RHIGetHTilePlatformConfig(DepthWidth, DepthHeight);
+}
+
+FORCEINLINE uint32 RHIGetHTilePlatformConfig(const FRHITextureDesc& DepthDesc)
+{
+	return GDynamicRHI->RHIGetHTilePlatformConfig(DepthDesc);
 }
 
 UE_DEPRECATED(5.7, "RHIAdvanceFrameForGetViewportBackBuffer is deprecated. This happens automatically when RHIEndDrawingViewport is called. Remove calls to this function.")

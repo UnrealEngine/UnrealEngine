@@ -174,7 +174,7 @@ uint GetZPlaneCount(uint ZMask)
 }
 
 // Note: We don't use MSAA depth, this assumes single sample count
-uint PackZLayout(uint ZMask)
+uint PackZLayout(uint ZMask, bool IsTcc)
 {
 	const uint ZPlaneCount			= GetZPlaneCount(ZMask);
 	const uint ZPlaneSize			= ZPlaneCount * 12u;
@@ -184,7 +184,18 @@ uint PackZLayout(uint ZMask)
 	const uint PMaskPaddedSize		= Padding(PMaskSize, 32u);
 	const uint DepthPaddedSize		= ZPlanePaddedSize + PMaskPaddedSize;
 	const uint DepthPackedSize		= Padding(ZPlaneSize + PMaskSize, 32u);
-	const uint PMaskOffset			= Padding(select(DepthPackedSize < DepthPaddedSize, ZPlaneSize, ZPlanePaddedSize), select(DepthPackedSize > 256u, 256u, 8u));
+
+	//
+	// Empirically TCC depth has a different PMaskOffset for ZMask == 3 than non-TCC.
+	// This is not confirmed by AMD but does appear to work in our engine.
+	//
+
+	const uint PMaskOffset =
+		Padding(
+			select(DepthPackedSize < DepthPaddedSize, ZPlaneSize, ZPlanePaddedSize),
+			select(DepthPackedSize > 256u, 256u, 8u))
+		+ select(IsTcc && (ZMask == 3), 8u, 0u);
+
 	const uint ZPlaneWordCount		= (PMaskOffset + PMaskSize) >> 2u;
 
 	uint ZLayout = ZPlaneCount;
@@ -204,29 +215,37 @@ struct ZLayout
 	uint Is32BytePadded;
 };
 
-ZLayout UnpackZLayout(uint ZMask)
+ZLayout UnpackZLayout(uint ZMask, bool IsTcc)
 {
-	const uint ZLayoutTable[16u] =
+	const uint ZLayoutTable[21u] =
 	{
-		PackZLayout(0x0),
-		PackZLayout(0x1),
-		PackZLayout(0x2),
-		PackZLayout(0x3),
-		PackZLayout(0x4),
-		PackZLayout(0x5),
-		PackZLayout(0x6),
-		PackZLayout(0x7),
-		PackZLayout(0x8),
-		PackZLayout(0x9),
-		PackZLayout(0xA),
-		PackZLayout(0xB),
-		PackZLayout(0xC),
-		PackZLayout(0xD),
-		PackZLayout(0xE),
-		PackZLayout(0xF),
+		PackZLayout(0x0, false),
+		PackZLayout(0x1, false),
+		PackZLayout(0x2, false),
+		PackZLayout(0x3, false),
+		PackZLayout(0x4, false),
+		PackZLayout(0x5, false),
+		PackZLayout(0x6, false),
+		PackZLayout(0x7, false),
+		PackZLayout(0x8, false),
+		PackZLayout(0x9, false),
+		PackZLayout(0xA, false),
+		PackZLayout(0xB, false),
+		PackZLayout(0xC, false),
+		PackZLayout(0xD, false),
+		PackZLayout(0xE, false),
+		PackZLayout(0xF, false),
+
+		// TCC-depth is limited to 4 planes
+		PackZLayout(0x0, true),
+		PackZLayout(0x1, true),
+		PackZLayout(0x2, true),
+		PackZLayout(0x3, true),
+		PackZLayout(0x4, true),
 	};
 
-	const uint PackedZLayout = ZLayoutTable[ZMask];
+	const uint LayoutOffset = IsTcc ? 16u : 0u;
+	const uint PackedZLayout = ZLayoutTable[LayoutOffset + ZMask];
 
 	ZLayout Layout;
 	Layout.ZPlaneCount		= BitFieldExtractU32(PackedZLayout, 5u, 0u);
@@ -311,7 +330,7 @@ float DecompressDepthValue(Texture2D<float> DepthBuffer, uint ZMask, uint2 Pixel
 		return DepthBuffer[PixelPos];
 	}
 
-	const ZLayout Layout = UnpackZLayout(ZMask);
+	const ZLayout Layout = UnpackZLayout(ZMask, IsTccTileConfig(PlatformConfig));
 	const uint ZOffset = select(Is32BytePaddedTileConfig(PlatformConfig), Layout.Is32BytePadded & PixelPos.x, 0u);
 	const uint MaxThreadIndex = ZOffset + Layout.ZPlaneWordCount;
 
@@ -336,7 +355,7 @@ float DecompressDepthValue(RWTexture2D<float> DepthBuffer, uint ZMask, uint2 Pix
 		return DepthBuffer[PixelPos];
 	}
 
-	const ZLayout Layout = UnpackZLayout(ZMask);
+	const ZLayout Layout = UnpackZLayout(ZMask, IsTccTileConfig(PlatformConfig));
 	const uint ZOffset = select(Is32BytePaddedTileConfig(PlatformConfig), Layout.Is32BytePadded & PixelPos.x, 0u);
 	const uint MaxThreadIndex = ZOffset + Layout.ZPlaneWordCount;
 
