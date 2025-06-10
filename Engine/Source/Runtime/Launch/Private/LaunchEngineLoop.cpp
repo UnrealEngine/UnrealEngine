@@ -778,7 +778,13 @@ bool LaunchCheckForFileOverride(const TCHAR* CmdLine, bool& OutFileOverrideFound
 		{
 			CurrentPlatformFile = NetworkPlatformFile;
 			FPlatformFileManager::Get().SetPlatformFile(*CurrentPlatformFile);
-			FPlatformFileManager::Get().SetPlatformPhysical(*CurrentPlatformFile);
+			// pak streaming currently needs this to be the PlatformPhysical, although it can potentially
+			// cause issues for other code that assumes PlatformPhysical only refers to the absolute lowest
+			// level for the platform
+            if (UE::IsUsingZenPakFileStreaming())
+            {
+                FPlatformFileManager::Get().SetPlatformPhysical(*CurrentPlatformFile);
+            }
 		}
 	}
 
