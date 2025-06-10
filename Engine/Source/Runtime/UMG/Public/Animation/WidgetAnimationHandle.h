@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "UObject/WeakObjectPtr.h"
+#include "Templates/SharedPointerFwd.h"
 
 #include "WidgetAnimationHandle.generated.h"
 
@@ -29,6 +29,9 @@ public:
 
 	/** Gets the animation state. */
 	UMG_API FWidgetAnimationState* GetAnimationState() const;
+
+	/** Gets the animation state. */
+	UMG_API TSharedPtr<FWidgetAnimationState> PinAnimationState() const;
 
 public:
 
@@ -55,27 +58,18 @@ public:
 	/** Type hash for using handles in maps and other containers. */
 	friend uint32 GetTypeHash(const FWidgetAnimationHandle& Handle)
 	{
-		return HashCombine(GetTypeHash(Handle.WeakUserWidget), Handle.StateIndex, Handle.StateSerial);
+		return GetTypeHash(Handle.WeakState);
 	}
 
 private:
 
 	/** Creates a handle for the given running animation on the given widget. */
-	UMG_API FWidgetAnimationHandle(UUserWidget* InUserWidget, int32 InStateIndex, uint32 InStateSerial);
+	UMG_API FWidgetAnimationHandle(TSharedPtr<FWidgetAnimationState> InState);
 
 private:
 
-	/** The widget this handle relates to. */
-	UPROPERTY()
-	TWeakObjectPtr<UUserWidget> WeakUserWidget;
-
-	/** The animation state index. */
-	UPROPERTY()
-	int32 StateIndex = INDEX_NONE;
-
-	/** The animation state serial. */
-	UPROPERTY()
-	uint32 StateSerial = 0;
+	/** Weak pointer to the animation state. */
+	TWeakPtr<FWidgetAnimationState> WeakState;
 
 	// Only UUserWidget and FWidgetAnimationState can create handles.
 	friend class UUserWidget;

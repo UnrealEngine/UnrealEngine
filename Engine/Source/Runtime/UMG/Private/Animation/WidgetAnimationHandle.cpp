@@ -6,21 +6,20 @@
 #include "Animation/WidgetAnimationState.h"
 #include "Blueprint/UserWidget.h"
 #include "EdGraph/EdGraphPin.h"
+#include "Templates/SharedPointer.h"
 
 FWidgetAnimationHandle::FWidgetAnimationHandle()
 {
 }
 
-FWidgetAnimationHandle::FWidgetAnimationHandle(UUserWidget* InUserWidget, int32 InStateIndex, uint32 InStateSerial)
-	: WeakUserWidget(InUserWidget)
-	, StateIndex(InStateIndex)
-	, StateSerial(InStateSerial)
+FWidgetAnimationHandle::FWidgetAnimationHandle(TSharedPtr<FWidgetAnimationState> InState)
+	: WeakState(InState)
 {
 }
 
 bool FWidgetAnimationHandle::IsValid() const
 {
-	return (WeakUserWidget.IsValid() && StateIndex >= 0);
+	return WeakState.IsValid();
 }
 
 UUMGSequencePlayer* FWidgetAnimationHandle::GetSequencePlayer() const
@@ -34,18 +33,12 @@ UUMGSequencePlayer* FWidgetAnimationHandle::GetSequencePlayer() const
 
 FWidgetAnimationState* FWidgetAnimationHandle::GetAnimationState() const
 {
-	if (UUserWidget* UserWidget = WeakUserWidget.Get())
-	{
-		if (UserWidget->ActiveAnimations.IsValidIndex(StateIndex))
-		{
-			FWidgetAnimationState& ActiveState = UserWidget->ActiveAnimations[StateIndex];
-			if (ActiveState.SerialNumber == StateSerial)
-			{
-				return &ActiveState;
-			}
-		}
-	}
-	return nullptr;
+	return WeakState.Pin().Get();
+}
+
+TSharedPtr<FWidgetAnimationState> FWidgetAnimationHandle::PinAnimationState() const
+{
+	return WeakState.Pin();
 }
 
 FName FWidgetAnimationHandle::GetUserTag() const

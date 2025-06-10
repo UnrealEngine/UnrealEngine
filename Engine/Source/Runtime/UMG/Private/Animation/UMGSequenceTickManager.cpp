@@ -74,7 +74,7 @@ void UUMGSequenceTickManager::AddWidget(UUserWidget* InWidget)
 	}
 	else if (bIsTicking)
 	{
-		PendingWeakUserWidgetData.Add(WeakWidget);
+		PendingUserWidgets.Add(InWidget);
 	}
 	else
 	{
@@ -97,7 +97,7 @@ void UUMGSequenceTickManager::OnWidgetTicked(UUserWidget* InWidget)
 	}
 	else if (bIsTicking)
 	{
-		PendingWeakUserWidgetData.Add(InWidget);
+		PendingUserWidgets.Add(InWidget);
 	}
 	else
 	{
@@ -162,80 +162,36 @@ void UUMGSequenceTickManager::TickWidgetAnimations(float DeltaSeconds)
 			UUserWidget* UserWidget = WidgetIter.Key().Get();
 			FSequenceTickManagerWidgetData& WidgetData = WidgetIter.Value();
 
-			WidgetData.bActionsAndAnimationTicked = false;
-
-			if (!UserWidget)
+			const bool bRemoveWidget = TickWidgetAnimations(DeltaSeconds, UserWidget, WidgetData, bIsCurrentlyEvaluating);
+			if (bRemoveWidget)
 			{
 				WidgetIter.RemoveCurrent();
 			}
-			else if (!UserWidget->IsConstructed())
+		}
+	}
+
+	// We may have seen new animations start on new widgets during the previous loop. To prevent the
+	// WeakUserWidgetData map from being modified during iteration, any such newly animated widgets would
+	// have been placed in PendingUserWidgets. We need to process them now until nothing new is added.
+	while (PendingUserWidgets.Num() > 0)
+	{
+		TArray<TObjectPtr<UUserWidget>> NewUserWidgets;
+		Swap(PendingUserWidgets, NewUserWidgets);
+
+		for (TObjectPtr<UUserWidget> NewWidget : NewUserWidgets)
+		{
+			FSequenceTickManagerWidgetData NewWidgetData;
+
+			const bool bRemoveWidget = TickWidgetAnimations(DeltaSeconds, NewWidget, NewWidgetData, bIsCurrentlyEvaluating);
+			if (!bRemoveWidget)
 			{
-				if (!bIsCurrentlyEvaluating)
-				{
-					// Tear down any animations that are not currently being stopped
-					UserWidget->ConditionalTearDownAnimations();
-					UserWidget->UpdateCanTick();
-
-					// If there are no more animations playing, we can remove this widget altogether
-					if (!UserWidget->IsAnyAnimationPlaying())
-					{
-						// Resetting the animation tick manager is ok here because TearDownAnimations will always clear out all animations
-						UserWidget->AnimationTickManager = nullptr;
-
-						WidgetIter.RemoveCurrent();
-					}
-				}
-			}
-			else if (!WidgetData.bIsTicking)
-			{
-				// If this widget has not told us it is ticking, we disable animations for that widget.
-				// Once it ticks again, the animation will be updated naturally, and doesn't need anything re-enabling.
-				// 
-				// @todo: There is a chance that relative animations hitting this code path will resume with
-				// different relative bases due to the way the ecs data is destroyed and re-created.
-				// In order to fix this we would have to annex that data instead of destroying it.
-				if (!bIsCurrentlyEvaluating)
-				{
-					UserWidget->DisableAnimations();
-
-					// Do not null out UUserWidget::AnimationTickManager because although we removed animation _data_
-					// the animations themselves are still playing. As such any UUMGSequencePlayers may hold a reference to this
-					// tick manager's linker, and therefore also need to keep this tick manager alive since the linker is not outered to this tick manager
-
-					WidgetIter.RemoveCurrent();
-				}
-			}
-			else
-			{
-				SCOPE_CYCLE_UOBJECT(WidgetContextScope, UserWidget);
-
-	#if WITH_EDITOR
-				const bool bTickAnimations = !UserWidget->IsDesignTime();
-	#else
-				const bool bTickAnimations = true;
-	#endif
-				if (bTickAnimations && UserWidget->IsVisible())
-				{
-					UserWidget->TickActionsAndAnimation(DeltaSeconds);
-					WidgetData.bActionsAndAnimationTicked = true;
-				}
-
-				// Assume this widget will no longer tick, until we're told otherwise by way of OnWidgetTicked
-				WidgetData.bIsTicking = false;
+				WeakUserWidgetData.Add(NewWidget, NewWidgetData);
 			}
 		}
 	}
+	ensure(PendingUserWidgets.IsEmpty());
 
 	ForceFlush();
-
-	if (PendingWeakUserWidgetData.Num() > 0)
-	{
-		for (TWeakObjectPtr<UUserWidget> WeakWidget : PendingWeakUserWidgetData)
-		{
-			WeakUserWidgetData.Add(WeakWidget, FSequenceTickManagerWidgetData());
-		}
-		PendingWeakUserWidgetData.Reset();
-	}
 
 	if (!Runner->IsCurrentlyEvaluating())
 	{
@@ -262,6 +218,83 @@ void UUMGSequenceTickManager::TickWidgetAnimations(float DeltaSeconds)
 	}
 
 	WeakUserWidgetData.Shrink();
+}
+
+bool UUMGSequenceTickManager::TickWidgetAnimations(
+		float DeltaSeconds, 
+		UUserWidget* UserWidget, 
+		FSequenceTickManagerWidgetData& UserWidgetData,
+		bool bIsCurrentlyEvaluating)
+{
+	UserWidgetData.bActionsAndAnimationTicked = false;
+
+	if (!UserWidget)
+	{
+		// Remove this widget.
+		return true;
+	}
+	else if (!UserWidget->IsConstructed())
+	{
+		if (!bIsCurrentlyEvaluating)
+		{
+			// Tear down any animations that are not currently being stopped.
+			UserWidget->ConditionalTearDownAnimations();
+			UserWidget->UpdateCanTick();
+
+			// If there are no more animations playing, we can remove this widget altogether.
+			if (!UserWidget->IsAnyAnimationPlaying())
+			{
+				// Resetting the animation tick manager is ok here because TearDownAnimations will always 
+				// clear out all animations.
+				UserWidget->AnimationTickManager = nullptr;
+
+				// Remove this widget.
+				return true;
+			}
+		}
+	}
+	else if (!UserWidgetData.bIsTicking)
+	{
+		// If this widget has not told us it is ticking, we disable animations for that widget.
+		// Once it ticks again, the animation will be updated naturally, and doesn't need anything re-enabling.
+		// 
+		// @todo: There is a chance that relative animations hitting this code path will resume with
+		// different relative bases due to the way the ecs data is destroyed and re-created.
+		// In order to fix this we would have to annex that data instead of destroying it.
+		if (!bIsCurrentlyEvaluating)
+		{
+			UserWidget->DisableAnimations();
+
+			// Do not null out UUserWidget::AnimationTickManager because although we removed animation _data_
+			// the animations themselves are still playing. As such any UUMGSequencePlayers may hold a reference 
+			// to this tick manager's linker, and therefore also need to keep this tick manager alive since the 
+			// linker is not outered to this tick manager.
+
+			// Remove this widget.
+			return true;
+		}
+	}
+	else
+	{
+		SCOPE_CYCLE_UOBJECT(WidgetContextScope, UserWidget);
+
+#if WITH_EDITOR
+		const bool bTickAnimations = !UserWidget->IsDesignTime();
+#else
+		const bool bTickAnimations = true;
+#endif
+		if (bTickAnimations && UserWidget->IsVisible())
+		{
+			UserWidget->TickActionsAndAnimation(DeltaSeconds);
+			UserWidgetData.bActionsAndAnimationTicked = true;
+		}
+
+		// Assume this widget will no longer tick, until we're told otherwise by way of OnWidgetTicked.
+		UserWidgetData.bIsTicking = false;
+	}
+
+	// Don't remove this widget.
+	return false;
 }
 
 void UUMGSequenceTickManager::ForceFlush()
