@@ -1664,15 +1664,8 @@ static void ProcessObjectForUncook(const UObject* Obj, TArray<UPackage*>& Packag
 		PackagesToReload.AddUnique(Pkg);
 	}
 
-	// now unload any additional packages for anything this object needs
-	TArray<UObject*> AdditionalObjects;
-	PRAGMA_DISABLE_INTERNAL_WARNINGS
-	Obj->GetAdditionalObjectsToUncook(AdditionalObjects);
-	PRAGMA_ENABLE_INTERNAL_WARNINGS
-	for (UObject* RelatedObj : AdditionalObjects)
-	{
-		ProcessObjectForUncook(RelatedObj, PackagesToReload);
-	}
+	// if the object needs anymore objects to also be unloaded, call this function recursively
+	// here, with those objects
 }
 
 static void ReloadPackages(TArray<FAssetData>& Assets, bool bUncookPackages)
