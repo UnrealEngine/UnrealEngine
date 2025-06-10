@@ -38,12 +38,8 @@ void UAvaSplineSweepModifier::PostEditChangeProperty(FPropertyChangedEvent& InPr
 
 void UAvaSplineSweepModifier::SetSteps(int32 InSteps)
 {
+	InSteps = FMath::Clamp(InSteps, 3, MaxSampleCount);
 	if (Steps == InSteps)
-	{
-		return;
-	}
-
-	if (InSteps < 0 || InSteps > MaxSampleCount)
 	{
 		return;
 	}
@@ -55,11 +51,6 @@ void UAvaSplineSweepModifier::SetSteps(int32 InSteps)
 void UAvaSplineSweepModifier::SetProgressOffset(float InOffset)
 {
 	if (FMath::IsNearlyEqual(ProgressOffset, InOffset))
-	{
-		return;
-	}
-
-	if (InOffset < 0.f)
 	{
 		return;
 	}
@@ -207,6 +198,7 @@ void UAvaSplineSweepModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InM
 	InMetadata.SetName(TEXT("SplineSweep"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Spline Sweep"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Samples a spline path and creates a 3D geometry based on a 2D shape slice"));
 #endif
 
@@ -253,12 +245,32 @@ void UAvaSplineSweepModifier::Apply()
 		return;
 	}
 
+	const bool bInvalidProgress = ProgressStart > ProgressEnd;
+	const bool bOutOfRange = !SplineComponent->IsClosedLoop()
+		&& (ProgressStart + ProgressOffset > 1.f || ProgressEnd + ProgressOffset < 0.f);
+
+	if (bOutOfRange || bInvalidProgress)
+	{
+		// Clear mesh
+		TargetMesh->EditMesh([](FDynamicMesh3& InMesh)
+		{
+			for (const int32 TId : InMesh.TriangleIndicesItr())
+			{
+				InMesh.RemoveTriangle(TId);
+			}
+		});
+
+		Next();
+		return;
+	}
+
 	if (Steps != SplineSamples.Num())
 	{
 		SampleSpline();
 	}
 
-	if (SplineSamples.IsEmpty())
+	// Samples needed should be >= 3 to avoid any issue during AppendSweepPolygon operation
+	if (SplineSamples.Num() < 3)
 	{
 		Next();
 		return;

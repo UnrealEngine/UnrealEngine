@@ -3,9 +3,8 @@
 #include "ActorModifierEditorModule.h"
 
 #include "ActorModifierTypes.h"
+#include "Customizations/ActorModifierEditorActorComponentClassPropertyTypeCustomization.h"
 #include "Customizations/ActorModifierEditorAnchorAlignmentPropertyTypeCustomization.h"
-#include "Customizations/ActorModifierEditorSplinePathModifierDetailCustomization.h"
-#include "Modifiers/ActorModifierSplinePathModifier.h"
 #include "PropertyEditorModule.h"
 #include "Styles/ActorModifierEditorStyle.h"
 
@@ -13,22 +12,22 @@ IMPLEMENT_MODULE(FActorModifierEditorModule, ActorModifierEditor)
 
 void FActorModifierEditorModule::StartupModule()
 {
+	using namespace UE::ActorModifierEditor::Private;
+
 	FActorModifierEditorStyle::Get();
-	
+
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-
-	PropertyModule.RegisterCustomPropertyTypeLayout(FActorModifierAnchorAlignment::StaticStruct()->GetFName()
-	, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FActorModifierEditorAnchorAlignmentPropertyTypeCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomClassLayout(UActorModifierSplinePathModifier::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FActorModifierEditorSplinePathModifierDetailCustomization::MakeInstance));
+	PropertyModule.RegisterCustomPropertyTypeLayout(RegisteredCustomizations.Add_GetRef(FActorModifierAnchorAlignment::StaticStruct()->GetFName()), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FActorModifierEditorAnchorAlignmentPropertyTypeCustomization::MakeInstance));
+	PropertyModule.RegisterCustomPropertyTypeLayout(RegisteredCustomizations.Add_GetRef(FWeakObjectProperty::StaticClass()->GetFName()), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FActorModifierEditorActorComponentClassPropertyTypeCustomization::MakeInstance), MakeShared<FActorModifierEditorActorComponentClassPropertyTypeIdentifier>());
 }
 
 void FActorModifierEditorModule::ShutdownModule()
 {
 	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
 	{
-		PropertyModule->UnregisterCustomPropertyTypeLayout(FActorModifierAnchorAlignment::StaticStruct()->GetFName());
-		PropertyModule->UnregisterCustomClassLayout(UActorModifierSplinePathModifier::StaticClass()->GetFName());
+		for (const FName& Name : RegisteredCustomizations)
+		{
+			PropertyModule->UnregisterCustomPropertyTypeLayout(Name);
+		}
 	}
 }
-    

@@ -20,15 +20,15 @@ public:
 		, ActorFilterDelegate(InActorFilterDelegate)
 	{}
 
-private:
-	static TSharedPtr<SWidget> FindWidgetType(TSharedPtr<SWidget> InSearchWidget, FName InTypeName, bool bInReverseSearch);
-
 	//~ Begin IDetailCustomNodeBuilder
 	virtual FName GetName() const override;
 	virtual void GenerateHeaderRowContent(FDetailWidgetRow& InNodeRow) override;
 	virtual void GenerateChildContent(IDetailChildrenBuilder& InChildrenBuilder) override;
 	virtual TSharedPtr<IPropertyHandle> GetPropertyHandle() const override;
 	//~ End IDetailCustomNodeBuilder
+
+private:
+	static TSharedPtr<SWidget> FindWidgetType(TSharedPtr<SWidget> InSearchWidget, FName InTypeName, bool bInReverseSearch);
 
 	FText GetPickerLabelText() const;
 	FText GetSelectTooltipText() const;

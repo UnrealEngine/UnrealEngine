@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Modules/ModuleManager.h"
 
 class FActorModifierEditorModule : public IModuleInterface
@@ -11,4 +12,6 @@ public:
     virtual void StartupModule() override;
     virtual void ShutdownModule() override;
 	//~ End IModuleInterface
+private:
+	TArray<FName> RegisteredCustomizations;
 };

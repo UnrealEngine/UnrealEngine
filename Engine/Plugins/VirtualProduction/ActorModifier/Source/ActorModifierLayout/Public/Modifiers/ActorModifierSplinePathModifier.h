@@ -148,7 +148,7 @@ protected:
 	void OnSplineOptionsChanged();
 	
 	/** Spline actor to retrieve the USplineComponent from */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(FilterActorByComponentClass="/Script/Engine.SplineComponent", AllowPrivateAccess="true"))
 	TWeakObjectPtr<AActor> SplineActorWeak;
 
 	/** How to sample the spline */
@@ -156,19 +156,19 @@ protected:
 	EActorModifierLayoutSplinePathSampleMode SampleMode = EActorModifierLayoutSplinePathSampleMode::Percentage;
 	
 	/** Percentage progress to sample the spline at */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(EditCondition="SampleMode == EActorModifierLayoutSplinePathSampleMode::Percentage", EditConditionHides, Units=Percent, ClampMin="0", UIMin="0", UIMax="100", AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(EditCondition="SampleMode == EActorModifierLayoutSplinePathSampleMode::Percentage", EditConditionHides, Units=Percent, AllowPrivateAccess="true"))
 	float Progress = 0.f;
 
 	/** Distance to sample the spline at */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(EditCondition="SampleMode == EActorModifierLayoutSplinePathSampleMode::Distance", EditConditionHides, ClampMin="0", Units=Centimeters, AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(EditCondition="SampleMode == EActorModifierLayoutSplinePathSampleMode::Distance", EditConditionHides, Units=Centimeters, AllowPrivateAccess="true"))
 	float Distance = 0.f;
 
 	/** Time to sample the spline at */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(EditCondition="SampleMode == EActorModifierLayoutSplinePathSampleMode::Time", EditConditionHides, ClampMin="0", AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(EditCondition="SampleMode == EActorModifierLayoutSplinePathSampleMode::Time", EditConditionHides, AllowPrivateAccess="true"))
 	float Time = 0.f;
 	
 	/** Point index to sample the spline at */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(EditCondition="SampleMode == EActorModifierLayoutSplinePathSampleMode::Point", EditConditionHides, ClampMin="0", AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(EditCondition="SampleMode == EActorModifierLayoutSplinePathSampleMode::Point", EditConditionHides, AllowPrivateAccess="true"))
 	int32 PointIndex = 0;
 
 	/** Orient actor based on spline tangent */

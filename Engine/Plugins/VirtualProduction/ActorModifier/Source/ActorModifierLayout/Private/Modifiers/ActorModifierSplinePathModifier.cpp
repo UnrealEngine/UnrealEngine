@@ -228,25 +228,50 @@ void UActorModifierSplinePathModifier::Apply()
 
 	if (SampleMode == EActorModifierLayoutSplinePathSampleMode::Distance)
 	{
-		SampleDistance = Distance;
+		if (Distance < 0)
+		{
+			SampleDistance = SplineComponent->GetSplineLength() - FMath::Abs(FMath::Fmod(Distance, SplineComponent->GetSplineLength()));
+		}
+		else
+		{
+			SampleDistance = FMath::Fmod(Distance, SplineComponent->GetSplineLength());
+		}
 	}
 	else if (SampleMode == EActorModifierLayoutSplinePathSampleMode::Percentage)
 	{
-		SampleDistance = SplineComponent->GetSplineLength() * Progress / 100.f;
+		if (Progress < 0)
+		{
+			SampleDistance = SplineComponent->GetSplineLength() - FMath::Abs(FMath::Fmod(SplineComponent->GetSplineLength() * Progress / 100.f, SplineComponent->GetSplineLength()));
+		}
+		else
+		{
+			SampleDistance = FMath::Fmod(SplineComponent->GetSplineLength() * Progress / 100.f, SplineComponent->GetSplineLength());
+		}
 	}
 	else if (SampleMode == EActorModifierLayoutSplinePathSampleMode::Time)
 	{
-		SampleDistance = SplineComponent->GetSplineLength() * Time / SplineComponent->Duration;
+		if (Time < 0)
+		{
+			SampleDistance = SplineComponent->GetSplineLength() - FMath::Abs(FMath::Fmod(SplineComponent->GetSplineLength() * Time / SplineComponent->Duration, SplineComponent->GetSplineLength()));
+		}
+		else
+		{
+			SampleDistance = FMath::Fmod(SplineComponent->GetSplineLength() * Time / SplineComponent->Duration, SplineComponent->GetSplineLength());
+		}
 	}
 	else if (SampleMode == EActorModifierLayoutSplinePathSampleMode::Point)
 	{
 		int32 SampleIndex = PointIndex;
-		
-		if (SplineComponent->IsClosedLoop())
+
+		if (SampleIndex < 0)
+		{
+			SampleIndex = SplineComponent->GetNumberOfSplinePoints() - FMath::Modulo(FMath::Abs(SampleIndex), SplineComponent->GetNumberOfSplinePoints() + 1);
+		}
+		else
 		{
 			SampleIndex = FMath::Modulo(SampleIndex, SplineComponent->GetNumberOfSplinePoints());
 		}
-		
+
 		if (SampleIndex < SplineComponent->GetNumberOfSplinePoints())
 		{
 			SampleDistance = SplineComponent->GetDistanceAlongSplineAtSplinePoint(SampleIndex);

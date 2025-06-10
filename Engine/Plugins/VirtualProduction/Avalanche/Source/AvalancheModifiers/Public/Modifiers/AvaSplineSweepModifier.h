@@ -25,7 +25,7 @@ class UAvaSplineSweepModifier : public UAvaGeometryBaseModifier
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 MaxSampleCount = 100;
+	static constexpr int32 MaxSampleCount = 200;
 
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|SplineSweep")
 	AVALANCHEMODIFIERS_API void SetSplineActor(AActor* InActor)
@@ -159,7 +159,7 @@ protected:
 	bool SampleSpline();
 
 	/** Spline actor to retrieve the USplineComponent from */
-	UPROPERTY(EditInstanceOnly, Setter="SetSplineActorWeak", Getter="GetSplineActorWeak", Category="SplineSweep", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter="SetSplineActorWeak", Getter="GetSplineActorWeak", Category="SplineSweep", meta=(FilterActorByComponentClass="/Script/Engine.SplineComponent", AllowPrivateAccess="true"))
 	TWeakObjectPtr<AActor> SplineActorWeak;
 
 	/** How do we sample the spline */
@@ -171,11 +171,11 @@ protected:
 	float SampleDistance = 1000.f;
 
 	/** The sample count defines the precision of the sweep */
-	UPROPERTY(EditInstanceOnly, Setter="SetSteps", Getter="GetSteps", Category="SplineSweep", meta=(ClampMin="0", ClampMax="100", AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter="SetSteps", Getter="GetSteps", Category="SplineSweep", meta=(ClampMin="3", ClampMax="200", AllowPrivateAccess="true"))
 	int32 Steps = 10;
 
 	/** Sample range offset of the spline, for closed loop spline range can wrap around */
-	UPROPERTY(EditInstanceOnly, Setter="SetProgressOffset", Getter="GetProgressOffset", Category="SplineSweep", meta=(ClampMin="0", AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter="SetProgressOffset", Getter="GetProgressOffset", Category="SplineSweep", meta=(AllowPrivateAccess="true"))
 	float ProgressOffset = 0.f;
 
 	/** Sample start range of the spline */
