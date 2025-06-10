@@ -105,6 +105,24 @@ namespace ContentBrowserItemAttributes
 	 * Type: FLinearColor (as FString).
 	 */
 	const FName ItemColor = "ItemColor";
+
+	/**
+	 * Attribute key that can be used to query the item's brush to use for an open folder in an asset tree.
+	 * Type: Brush name (as FName).
+	 */
+	const FName ItemAssetTreeFolderOpenBrush = "ItemAssetTreeFolderOpenBrush";
+
+	/**
+	 * Attribute key that can be used to query the item's brush to use for a closed folder in an asset tree.
+	 * Type: Brush name (as FName).
+	 */
+	const FName ItemAssetTreeFolderClosedBrush = "ItemAssetTreeFolderClosedBrush";
+
+	/**
+	 * Attribute key that can be used to query the item's brush to use for a folder in a list view.
+	 * Type: Brush name (as FName).
+	 */
+	const FName ItemListViewFolderBrush = "ItemListViewFolderBrush";
 }
 
 /**

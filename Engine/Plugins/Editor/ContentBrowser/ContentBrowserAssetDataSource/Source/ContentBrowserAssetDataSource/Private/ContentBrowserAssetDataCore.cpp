@@ -1721,6 +1721,16 @@ void GetGenericItemAttribute(const FName InTagKey, const FString& InTagValue, co
 
 bool GetItemAttribute(const UContentBrowserDataSource* InOwnerDataSource, const FContentBrowserItemData& InItem, const bool InIncludeMetaData, const FName InAttributeKey, FContentBrowserItemDataAttributeValue& OutAttributeValue)
 {
+	// First see if another module hooked this to provide its own customizations. If it did, we can be done here.
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	for(const FGetItemDataAttribute& Delegate : ContentBrowserModule.GetAllItemDataAttributeDelegates())
+	{
+		if (Delegate.Execute(InItem, InIncludeMetaData, InAttributeKey, OutAttributeValue))
+		{
+			return true;
+		}
+	}
+
 	if (TSharedPtr<const FContentBrowserAssetFolderItemDataPayload> FolderPayload = GetAssetFolderItemPayload(InOwnerDataSource, InItem))
 	{
 		return GetAssetFolderItemAttribute(*FolderPayload, InIncludeMetaData, InAttributeKey, OutAttributeValue);

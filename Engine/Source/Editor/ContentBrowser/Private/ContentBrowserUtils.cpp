@@ -574,33 +574,43 @@ bool ContentBrowserUtils::TryGetFolderBrushAndShadowName(const FContentBrowserIt
 	}
 
 	OutShadowBrushName = TEXT("ContentBrowser.FolderItem.DropShadow");
-	const bool bDeveloperFolder = IsItemDeveloperContent(InFolder);
-	const bool bCodeFolder = EnumHasAnyFlags(InFolder.GetItemCategory(), EContentBrowserItemFlags::Category_Class);
-	const FContentBrowserItemDataAttributeValue VirtualAttributeValue = InFolder.GetItemAttribute(ContentBrowserItemAttributes::ItemIsCustomVirtualFolder);
-	const bool bVirtualFolder = VirtualAttributeValue.IsValid() && VirtualAttributeValue.GetValue<bool>();
-	const bool bPluginFolder = IsItemPluginRootFolder(InFolder);
 
-	if (bDeveloperFolder)
+	FContentBrowserItemDataAttributeValue FolderBrushAttribute = InFolder.GetItemAttribute(ContentBrowserItemAttributes::ItemListViewFolderBrush);
+	if (FolderBrushAttribute.IsValid())
 	{
-		OutBrushName = TEXT("ContentBrowser.ListViewDeveloperFolderIcon");
-	}
-	else if (bCodeFolder)
-	{
-		OutBrushName = TEXT("ContentBrowser.ListViewCodeFolderIcon");
-	}
-	else if (bVirtualFolder && ShouldShowCustomVirtualFolderIcon())
-	{
-		OutBrushName = TEXT("ContentBrowser.ListViewVirtualFolderIcon");
-		OutShadowBrushName = TEXT("ContentBrowser.ListViewVirtualFolderShadow");
-	}
-	else if (bPluginFolder && ShouldShowPluginFolderIcon())
-	{
-		OutBrushName = TEXT("ContentBrowser.ListViewPluginFolderIcon");
+		OutBrushName = FolderBrushAttribute.GetValueName();
 	}
 	else
 	{
-		OutBrushName = TEXT("ContentBrowser.ListViewFolderIcon");
+		const bool bDeveloperFolder = IsItemDeveloperContent(InFolder);
+		const bool bCodeFolder = EnumHasAnyFlags(InFolder.GetItemCategory(), EContentBrowserItemFlags::Category_Class);
+		const FContentBrowserItemDataAttributeValue VirtualAttributeValue = InFolder.GetItemAttribute(ContentBrowserItemAttributes::ItemIsCustomVirtualFolder);
+		const bool bVirtualFolder = VirtualAttributeValue.IsValid() && VirtualAttributeValue.GetValue<bool>();
+		const bool bPluginFolder = IsItemPluginRootFolder(InFolder);
+
+		if (bDeveloperFolder)
+		{
+			OutBrushName = TEXT("ContentBrowser.ListViewDeveloperFolderIcon");
+		}
+		else if (bCodeFolder)
+		{
+			OutBrushName = TEXT("ContentBrowser.ListViewCodeFolderIcon");
+		}
+		else if (bVirtualFolder && ShouldShowCustomVirtualFolderIcon())
+		{
+			OutBrushName = TEXT("ContentBrowser.ListViewVirtualFolderIcon");
+			OutShadowBrushName = TEXT("ContentBrowser.ListViewVirtualFolderShadow");
+		}
+		else if (bPluginFolder && ShouldShowPluginFolderIcon())
+		{
+			OutBrushName = TEXT("ContentBrowser.ListViewPluginFolderIcon");
+		}
+		else
+		{
+			OutBrushName = TEXT("ContentBrowser.ListViewFolderIcon");
+		}
 	}
+
 	return true;
 }
 
@@ -612,33 +622,43 @@ bool ContentBrowserUtils::TryGetFolderBrushAndShadowNameSmall(const FContentBrow
 	}
 
 	OutShadowBrushName = TEXT("ContentBrowser.FolderItem.DropShadow");
-	const bool bDeveloperFolder = IsItemDeveloperContent(InFolder);
-	const bool bCodeFolder = EnumHasAnyFlags(InFolder.GetItemCategory(), EContentBrowserItemFlags::Category_Class);
-	const FContentBrowserItemDataAttributeValue VirtualAttributeValue = InFolder.GetItemAttribute(ContentBrowserItemAttributes::ItemIsCustomVirtualFolder);
-	const bool bVirtualFolder = VirtualAttributeValue.IsValid() && VirtualAttributeValue.GetValue<bool>();
-	const bool bPluginFolder = IsItemPluginRootFolder(InFolder);
 
-	if (bDeveloperFolder)
+	FContentBrowserItemDataAttributeValue FolderBrushAttribute = InFolder.GetItemAttribute(ContentBrowserItemAttributes::ItemAssetTreeFolderClosedBrush);
+	if (FolderBrushAttribute.IsValid())
 	{
-		OutBrushName = TEXT("ContentBrowser.AssetTreeFolderClosedDeveloper");
-	}
-	else if (bCodeFolder)
-	{
-		OutBrushName = TEXT("ContentBrowser.AssetTreeFolderClosedCode");
-	}
-	else if (bVirtualFolder && ShouldShowCustomVirtualFolderIcon())
-	{
-		OutBrushName = TEXT("ContentBrowser.AssetTreeFolderClosedVirtual");
-		OutShadowBrushName = TEXT("ContentBrowser.ListViewVirtualFolderShadow");
-	}
-	else if (bPluginFolder && ShouldShowPluginFolderIcon())
-	{
-		OutBrushName = TEXT("ContentBrowser.AssetTreeFolderClosedPluginRoot");
+		OutBrushName = FolderBrushAttribute.GetValueName();
 	}
 	else
 	{
-		OutBrushName = TEXT("ContentBrowser.AssetTreeFolderClosed");
+		const bool bDeveloperFolder = IsItemDeveloperContent(InFolder);
+		const bool bCodeFolder = EnumHasAnyFlags(InFolder.GetItemCategory(), EContentBrowserItemFlags::Category_Class);
+		const FContentBrowserItemDataAttributeValue VirtualAttributeValue = InFolder.GetItemAttribute(ContentBrowserItemAttributes::ItemIsCustomVirtualFolder);
+		const bool bVirtualFolder = VirtualAttributeValue.IsValid() && VirtualAttributeValue.GetValue<bool>();
+		const bool bPluginFolder = IsItemPluginRootFolder(InFolder);
+
+		if (bDeveloperFolder)
+		{
+			OutBrushName = TEXT("ContentBrowser.AssetTreeFolderClosedDeveloper");
+		}
+		else if (bCodeFolder)
+		{
+			OutBrushName = TEXT("ContentBrowser.AssetTreeFolderClosedCode");
+		}
+		else if (bVirtualFolder && ShouldShowCustomVirtualFolderIcon())
+		{
+			OutBrushName = TEXT("ContentBrowser.AssetTreeFolderClosedVirtual");
+			OutShadowBrushName = TEXT("ContentBrowser.ListViewVirtualFolderShadow");
+		}
+		else if (bPluginFolder && ShouldShowPluginFolderIcon())
+		{
+			OutBrushName = TEXT("ContentBrowser.AssetTreeFolderClosedPluginRoot");
+		}
+		else
+		{
+			OutBrushName = TEXT("ContentBrowser.AssetTreeFolderClosed");
+		}
 	}
+
 	return true;
 }
 

@@ -175,6 +175,9 @@ public:
 	/** Delegates to be called to extend list of content browser Plugin Filters*/
 	virtual TArray<FAddPathViewPluginFilters>& GetAddPathViewPluginFilters() { return PathViewPluginFilters; }
 
+	/** Delegates to call to provide the value for a ContentBrowserItemData's attribute */
+	virtual TArray<FGetItemDataAttribute>& GetAllItemDataAttributeDelegates() { return ItemDataAttributeDelegates; }
+
 	/** Register a delegate that creates a custom view that can show up inside SAssetView in the Content Browser */
 	virtual void SetContentBrowserViewExtender(const FCreateViewExtender& InCreateViewExtender);
 	/** Get the currently registered custom view */
@@ -253,6 +256,9 @@ private:
 
 	/** All delegates that extend available path view plugin filters */
 	TArray<FAddPathViewPluginFilters> PathViewPluginFilters;
+
+	/** All delegates that return values for ContentItemData attributes */
+	TArray<FGetItemDataAttribute> ItemDataAttributeDelegates;
 
 	FOnFilterChanged OnFilterChanged;
 	FOnSearchBoxChanged OnSearchBoxChanged;

@@ -10,6 +10,8 @@
 #include "Containers/ArrayView.h"
 #include "ContentBrowserDataLegacyBridge.h"
 
+class FContentBrowserItemData;
+class FContentBrowserItemDataAttributeValue;
 struct FARFilter;
 struct FCollectionNameType;
 struct FContentBrowserItem;
@@ -115,6 +117,9 @@ DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateAssetViewExtraS
 
 /** Called to generate state information icons for path view items. */
 DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FPathViewStateIconGenerator, const FContentBrowserItem& /*ContentBrowserItem*/);
+
+/** Called to get ContentBrowserItemData attribute values. */
+DECLARE_DELEGATE_RetVal_FourParams(bool, FGetItemDataAttribute, const FContentBrowserItemData& /*InItem*/, const bool /*InIncludeMetaData*/, const FName /*InAttributeKey*/, FContentBrowserItemDataAttributeValue& /*OutAttributeValue*/);
 
 /** Called when an asset item visualizes its tooltip */
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnVisualizeAssetToolTip, const TSharedPtr<SWidget>& /*ToolTipContent*/, FAssetData& /*AssetData*/);
