@@ -5903,7 +5903,7 @@ void SAssetView::UpdateThumbnailSizeValue()
 	case EThumbnailSize::Tiny:
 		MinThumbnailSize = 64.f;
 		MaxThumbnailSize = 80.f;
-		ListViewItemHeight = 22.f;
+		ListViewItemHeight = 16.f;
 		break;
 	case EThumbnailSize::Small:
 		MinThumbnailSize = 80.f;
