@@ -146,11 +146,15 @@ void FStateMachineTaskCompiler::CompileTasks(FCompileResult& OutCompilationResul
 		OutCompilationResult.TaskMetadata.Add(TaskInfo.Metadata);
 
 		Task.PrerequisiteRange.Index = OutCompilationResult.TaskPrerequisites.Num();
-		Task.PrerequisiteRange.Count = TaskInfo.Prerequisites.Num();
+		Task.PrerequisiteRange.Count = 0;
 
 		for (const USceneStateMachineTaskNode* PrerequisiteNode : TaskInfo.Prerequisites)
 		{
-			OutCompilationResult.TaskPrerequisites.Add(ProcessedNodes[PrerequisiteNode]);
+			if (const uint16* PrerequisiteNodeIndex = ProcessedNodes.Find(PrerequisiteNode))
+			{
+				OutCompilationResult.TaskPrerequisites.Add(*PrerequisiteNodeIndex);
+				++Task.PrerequisiteRange.Count;
+			}
 		}
 	}
 
