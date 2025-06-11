@@ -20,8 +20,8 @@ public:
 	FStringView GetExportPackageRelativePath(uint64 PublicExportHash);
 
 private:
-	void InitializeFromZenStore(FAccumulatorGlobals& Globals);
-	void InitializeFromMemory(FAccumulatorGlobals& Globals);
+	bool TryInitializeFromZenStore(FAccumulatorGlobals& Globals);
+	bool TryInitializeFromMemory(FAccumulatorGlobals& Globals);
 
 private:
 	FName PackageName = NAME_None;

@@ -1495,6 +1495,123 @@ struct TTableItem
 	}
 };
 
+static bool Equal(const TOptional<FZenPackageVersioningInfo>& SourceInfo, const TOptional<FZenPackageVersioningInfo>& DestInfo)
+{
+	TStringBuilder<256> Message;
+	if (SourceInfo.IsSet() != DestInfo.IsSet())
+	{
+		return false;
+	}
+	else if (!SourceInfo.IsSet())
+	{
+		return true;
+	}
+	else
+	{
+		if (SourceInfo->ZenVersion != DestInfo->ZenVersion)
+		{
+			return false;
+		}
+		if (SourceInfo->PackageVersion != DestInfo->PackageVersion)
+		{
+			return false;
+		}
+		if (SourceInfo->LicenseeVersion != DestInfo->LicenseeVersion)
+		{
+			return false;
+		}
+		for (const FCustomVersion& SrcVersion : SourceInfo->CustomVersions.GetAllVersions())
+		{
+			const FCustomVersion* DestVersion = DestInfo->CustomVersions.GetVersion(SrcVersion.Key);
+			if (!DestVersion)
+			{
+				return false;
+			}
+			else if (SrcVersion.Version != DestVersion->Version)
+			{
+				return false;
+			}
+		}
+		for (const FCustomVersion& DestVersion : DestInfo->CustomVersions.GetAllVersions())
+		{
+			const FCustomVersion* SrcVersion = SourceInfo->CustomVersions.GetVersion(DestVersion.Key);
+			if (!SrcVersion)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+template <typename ContextProvider>
+static void DumpDifferences(ContextProvider& SourceContext, const TCHAR* AssetFilename,
+	const TOptional<FZenPackageVersioningInfo>& SourceInfo, const TOptional<FZenPackageVersioningInfo>& DestInfo)
+{
+	TStringBuilder<256> Message;
+	if (SourceInfo.IsSet() != DestInfo.IsSet())
+	{
+		Message << NewLineToken << TEXT("VersioningInfo present in source package vs not present in dest package.");
+	}
+	else if (SourceInfo.IsSet())
+	{
+		if (SourceInfo->ZenVersion != DestInfo->ZenVersion)
+		{
+			Message << NewLineToken << IndentToken;
+			Message.Appendf(TEXT("-ZenVersion: %u"), (uint32)SourceInfo->ZenVersion);
+			Message << NewLineToken << IndentToken;
+			Message.Appendf(TEXT("+ZenVersion: %u"), (uint32)DestInfo->ZenVersion);
+		}
+		if (SourceInfo->PackageVersion != DestInfo->PackageVersion)
+		{
+			Message << NewLineToken << IndentToken;
+			Message.Appendf(TEXT("-PackageVersion: %d"), (uint32)SourceInfo->PackageVersion.ToValue());
+			Message << NewLineToken << IndentToken;
+			Message.Appendf(TEXT("+PackageVersion: %d"), (uint32)DestInfo->PackageVersion.ToValue());
+		}
+		if (SourceInfo->LicenseeVersion != DestInfo->LicenseeVersion)
+		{
+			Message << NewLineToken << IndentToken;
+			Message.Appendf(TEXT("-LicenseeVersion: %d"), (uint32)SourceInfo->LicenseeVersion);
+			Message << NewLineToken << IndentToken;
+			Message.Appendf(TEXT("+LicenseeVersion: %d"), (uint32)DestInfo->LicenseeVersion);
+		}
+		for (const FCustomVersion& SrcVersion : SourceInfo->CustomVersions.GetAllVersions())
+		{
+			const FCustomVersion* DestVersion = DestInfo->CustomVersions.GetVersion(SrcVersion.Key);
+			if (!DestVersion)
+			{
+				Message << NewLineToken << IndentToken;
+				Message.Appendf(TEXT("-CustomVersion: %s == %d"), *SrcVersion.Key.ToString(), SrcVersion.Version);
+			}
+			else if (SrcVersion.Version != DestVersion->Version)
+			{
+				Message << NewLineToken << IndentToken;
+				Message.Appendf(TEXT("-CustomVersion: %s == %d"), *SrcVersion.Key.ToString(), SrcVersion.Version);
+				Message << NewLineToken << IndentToken;
+				Message.Appendf(TEXT("+CustomVersion: %s == %d"), *DestVersion->Key.ToString(), DestVersion->Version);
+			}
+		}
+		for (const FCustomVersion& DestVersion : DestInfo->CustomVersions.GetAllVersions())
+		{
+			const FCustomVersion* SrcVersion = SourceInfo->CustomVersions.GetVersion(DestVersion.Key);
+			if (!SrcVersion)
+			{
+				Message << NewLineToken << IndentToken;
+				Message.Appendf(TEXT("+CustomVersion: %s == %d"), *DestVersion.Key.ToString(), DestVersion.Version);
+			}
+		}
+	}
+
+	if (Message.Len() == 0)
+	{
+		Message << NewLineToken << IndentToken << TEXT("<Unknown Difference>");
+	}
+	SourceContext.LogMessage(ELogVerbosity::Warning, FString::Printf(
+		TEXT("%s: VersioningInfo is different:%s"),
+		AssetFilename, *Message));
+}
+
 /** Dumps differences between Linker tables */
 template <typename T, typename ContextProvider>
 static void DumpTableDifferences(
@@ -1732,6 +1849,11 @@ void DumpPackageHeaderDiffs_ZenPackage(FPackageHeaderData& SourceHeaderData,
 	Algo::Sort(SourceNames, StringSortByNoCaseThenCase);
 	Algo::Sort(DestNames, StringSortByNoCaseThenCase);
 
+	if (!Equal(SourceHeader.GetPackageHeader().VersioningInfo, DestHeader.GetPackageHeader().VersioningInfo))
+	{
+		DumpDifferences(SourceHeader, *AssetFilename, SourceHeader.GetPackageHeader().VersioningInfo,
+			DestHeader.GetPackageHeader().VersioningInfo);
+	}
 	bool bFoundDifferenceInLinkerTableData = false;
 	if (!SourceHeader.IsNameMapIdentical(DestHeader, SourceNames, DestNames))
 	{

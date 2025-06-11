@@ -445,20 +445,21 @@ void FZenPackageExportsForDiff::Initialize(FAccumulatorGlobals& Globals, FName I
 	ExportPaths.Reset();
 	if (bUseZenStore)
 	{
-		InitializeFromZenStore(Globals);
+		if (TryInitializeFromZenStore(Globals))
+		{
+			return;
+		}
 	}
-	else
-	{
-		InitializeFromMemory(Globals);
-	}
+
+	// Silently ignore if TryInitializeFromMemory fails; GetExportName will report <UnknownExport.%u>
+	(void) TryInitializeFromMemory(Globals);
 }
 
-void FZenPackageExportsForDiff::InitializeFromZenStore(FAccumulatorGlobals& Globals)
+bool FZenPackageExportsForDiff::TryInitializeFromZenStore(FAccumulatorGlobals& Globals)
 {
-	// Silently ignore on errors; GetExportName will report <UnknownExport.%u>
 	if (!Globals.PackageWriter)
 	{
-		return;
+		return false;
 	}
 
 	FPackageId PackageId = FPackageId::FromName(PackageName);
@@ -468,14 +469,14 @@ void FZenPackageExportsForDiff::InitializeFromZenStore(FAccumulatorGlobals& Glob
 	ICookedPackageWriter::FPreviousCookedBytesData PackageBytes;
 	if (!Globals.PackageWriter->GetPreviousCookedBytes(PackageInfo, PackageBytes))
 	{
-		return;
+		return false;
 	}
 	FString Error;
 	FZenPackageHeader PackageHeader = FZenPackageHeader::MakeView(
 		FMemoryView(PackageBytes.Data.Get(), PackageBytes.Size), Error);
 	if (!Error.IsEmpty())
 	{
-		return;
+		return false;
 	}
 
 	TArray<FString> LocalPackageRelativePaths;
@@ -548,15 +549,16 @@ void FZenPackageExportsForDiff::InitializeFromZenStore(FAccumulatorGlobals& Glob
 		const FExportMapEntry& Export = PackageHeader.ExportMap[ExportIndex];
 		ExportPaths.Add(Export.PublicExportHash, LocalPackageRelativePaths[ExportIndex]);
 	}
+
+	return true;
 }
 
-void FZenPackageExportsForDiff::InitializeFromMemory(FAccumulatorGlobals& Globals)
+bool FZenPackageExportsForDiff::TryInitializeFromMemory(FAccumulatorGlobals& Globals)
 {
-	// Silently ignore on errors; GetExportName will report <UnknownExport.%u>
 	UPackage* Package = FindPackage(nullptr, *WriteToString<256>(PackageName));
 	if (!Package)
 	{
-		return;
+		return false;
 	}
 
 	// We do not add the UPackage object itself, because UPackage object is not stored in the list
@@ -571,6 +573,8 @@ void FZenPackageExportsForDiff::InitializeFromMemory(FAccumulatorGlobals& Global
 				ExportPaths.Add(PublicExportHash, FString(PackageRelativePath));
 			}
 		}, true /* bIncludeNestedObjects */);
+
+	return true;
 }
 
 FStringView FZenPackageExportsForDiff::GetExportPackageRelativePath(uint64 PublicExportHash)
