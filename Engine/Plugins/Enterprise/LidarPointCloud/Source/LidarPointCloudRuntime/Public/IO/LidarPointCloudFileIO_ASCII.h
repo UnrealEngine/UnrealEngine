@@ -129,7 +129,7 @@ public:
 		return NewSettings;
 	}
 
-	FORCEINLINE bool HasValidData() { return !Delimiter.IsEmpty() && Columns.Num() > 0; }
+	inline bool HasValidData() { return !Delimiter.IsEmpty() && Columns.Num() > 0; }
 
 private:
 	/** Reads and parses header information about the given file. */

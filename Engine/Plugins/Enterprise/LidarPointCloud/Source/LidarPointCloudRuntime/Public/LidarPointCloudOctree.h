@@ -116,7 +116,7 @@ private:
 	TAtomic<bool> bCanReleaseData;
 
 public:
-	FORCEINLINE FLidarPointCloudOctreeNode(FLidarPointCloudOctree* Tree, const uint8& Depth) : FLidarPointCloudOctreeNode(Tree, Depth, 0, FVector3f::ZeroVector) {}
+	inline FLidarPointCloudOctreeNode(FLidarPointCloudOctree* Tree, const uint8& Depth) : FLidarPointCloudOctreeNode(Tree, Depth, 0, FVector3f::ZeroVector) {}
 	FLidarPointCloudOctreeNode(FLidarPointCloudOctree* Tree, const uint8& Depth, const uint8& LocationInParent, const FVector3f& Center);
 	~FLidarPointCloudOctreeNode();
 	FLidarPointCloudOctreeNode(const FLidarPointCloudOctreeNode&) = delete;
@@ -131,13 +131,13 @@ public:
 	FLidarPointCloudPoint* GetPersistentData() const;
 
 	/** Returns a pointer to the point data */
-	FORCEINLINE TSharedPtr<FLidarPointCloudRenderBuffer> GetDataCache() { return DataCache; }
+	inline TSharedPtr<FLidarPointCloudRenderBuffer> GetDataCache() { return DataCache; }
 
 	/** Return a pointer to the vertex factory containing pre-cached geometry */
-	FORCEINLINE TSharedPtr<FLidarPointCloudVertexFactory> GetVertexFactory() { return VertexFactory; }
+	inline TSharedPtr<FLidarPointCloudVertexFactory> GetVertexFactory() { return VertexFactory; }
 	
 	/** Return a pointer to the ray tracing geometry */
-	FORCEINLINE TSharedPtr<FLidarPointCloudRayTracingGeometry> GetRayTracingGeometry() { return RayTracingGeometry; }
+	inline TSharedPtr<FLidarPointCloudRayTracingGeometry> GetRayTracingGeometry() { return RayTracingGeometry; }
 
 	/**
 	 * Builds and updates the necessary render data buffers
@@ -146,16 +146,16 @@ public:
 	bool BuildDataCache(bool bUseStaticBuffers, bool bUseRayTracing);
 
 	/** Returns the sum of grid and padding points allocated to this node. */
-	FORCEINLINE uint32 GetNumPoints() const { return NumPoints; }
+	inline uint32 GetNumPoints() const { return NumPoints; }
 
 	/** Returns the sum of visible grid and padding points allocated to this node. */
 	uint32 GetNumVisiblePoints() const { return NumVisiblePoints; }
 
 	/** Calculates and returns the bounds of this node */
-	FORCEINLINE FBox GetBounds() const;
+	inline FBox GetBounds() const;
 
 	/** Calculates and returns the sphere bounds of this node */
-	FORCEINLINE FSphere GetSphereBounds() const;
+	inline FSphere GetSphereBounds() const;
 
 	/** Returns a pointer to the node at the given location, or null if one doesn't exist yet. */
 	FLidarPointCloudOctreeNode* GetChildNodeAtLocation(const uint8& Location) const;
@@ -321,7 +321,7 @@ public:
 	FBox GetBounds() const { return FBox(-Extent, Extent); }
 
 	/** Returns the extent of the Cloud's bounds. */
-	FORCEINLINE FVector3f GetExtent() const { return Extent; }
+	inline FVector3f GetExtent() const { return Extent; }
 
 	/** Recalculates and updates points bounds. */
 	void RefreshBounds();
@@ -336,7 +336,7 @@ public:
 	int32 GetNumNodes() const;
 
 	/** Returns the total number of nodes. */
-	FORCEINLINE int32 GetNumNodesInUse() const { return NodesInUse.Num(); }
+	inline int32 GetNumNodesInUse() const { return NodesInUse.Num(); }
 
 	/** Returns a pointer to the Point Cloud asset, which owns this Octree. */
 	ULidarPointCloud* GetOwner() const { return Owner; }
@@ -677,7 +677,7 @@ struct FLidarPointCloudTraversalOctreeNode
 	/** Calculates virtual depth of this node, to be used to estimate the best sprite size */
 	void CalculateVirtualDepth(const TArray<float>& LevelWeights, const float& PointSizeBias);
 
-	FORCEINLINE bool IsAvailable() const { return bSelected && DataNode->HasRenderData(); }
+	inline bool IsAvailable() const { return bSelected && DataNode->HasRenderData(); }
 };
 
 /** Used for node size sorting and node selection. */

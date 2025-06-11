@@ -38,25 +38,25 @@ public:
 
 	bool operator==(const FLidarPointCloudNormal& Other) const { return X == Other.X && Y == Other.Y && Z == Other.Z; }
 
-	FORCEINLINE bool IsValid() const { return X != 127 || Y != 127 || Z != 127; }
+	inline bool IsValid() const { return X != 127 || Y != 127 || Z != 127; }
 
-	FORCEINLINE void SetFromVector(const FVector3f& Normal)
+	inline void SetFromVector(const FVector3f& Normal)
 	{
 		SetFromFloats(Normal.X, Normal.Y, Normal.Z);
 	}
-	FORCEINLINE void SetFromFloats(const float& InX, const float& InY, const float& InZ)
+	inline void SetFromFloats(const float& InX, const float& InY, const float& InZ)
 	{
 		X = FMath::Min((InX + 1) * 127.5f, 255.0f);
 		Y = FMath::Min((InY + 1) * 127.5f, 255.0f);
 		Z = FMath::Min((InZ + 1) * 127.5f, 255.0f);
 	}
 
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		X = Y = Z = 127;
 	}
 
-	FORCEINLINE FVector3f ToVector() const { return FVector3f(X / 127.5f - 1, Y / 127.5f - 1, Z / 127.5f - 1); }
+	inline FVector3f ToVector() const { return FVector3f(X / 127.5f - 1, Y / 127.5f - 1, Z / 127.5f - 1); }
 };
 
 /** Used for backwards compatibility with pre-normal datasets */
@@ -173,7 +173,7 @@ public:
 	{
 	}
 
-	FORCEINLINE void CopyFrom(const FLidarPointCloudPoint& Other)
+	inline void CopyFrom(const FLidarPointCloudPoint& Other)
 	{
 		Location = Other.Location;
 		Color = Other.Color;
@@ -182,7 +182,7 @@ public:
 		ClassificationID = Other.ClassificationID;
 	}
 
-	FORCEINLINE FLidarPointCloudPoint Transform(const FTransform3f& Transform) const
+	inline FLidarPointCloudPoint Transform(const FTransform3f& Transform) const
 	{
 		return FLidarPointCloudPoint(Transform.TransformPosition(Location), Color, bVisible, ClassificationID);
 	}
@@ -255,8 +255,8 @@ public:
 	}
 	FLidarPointCloudDataBuffer& operator=(FLidarPointCloudDataBuffer&&) = delete;
 
-	FORCEINLINE uint8* GetData() { return Data.GetData(); }
-	FORCEINLINE bool InUse() const { return bInUse; }
+	inline uint8* GetData() { return Data.GetData(); }
+	inline bool InUse() const { return bInUse; }
 	
 	/** Marks the buffer as no longer in use so it can be reassigned to another read thread. */
 	void MarkAsFree();
@@ -313,7 +313,7 @@ public:
 	}
 	FLidarPointCloudRay(const FVector& Origin, const FVector& Direction) : FLidarPointCloudRay((FVector3f)Origin, (FVector3f)Direction) {}
 
-	static FORCEINLINE FLidarPointCloudRay FromLocations(const FVector3f& Origin, const FVector3f& Destination)
+	static inline FLidarPointCloudRay FromLocations(const FVector3f& Origin, const FVector3f& Destination)
 	{
 		return FLidarPointCloudRay(Origin, (Destination - Origin).GetSafeNormal());
 	}
@@ -328,24 +328,24 @@ public:
 	{
 		return FLidarPointCloudRay(Transform.TransformPosition((FVector)Origin), Transform.TransformVector((FVector)Direction));
 	}
-	FORCEINLINE FLidarPointCloudRay ShiftBy(const FVector3f& Offset) const
+	inline FLidarPointCloudRay ShiftBy(const FVector3f& Offset) const
 	{
 		return FLidarPointCloudRay(Origin + Offset, Direction);
 	}
-	FORCEINLINE FLidarPointCloudRay ShiftBy(const FVector& Offset) const
+	inline FLidarPointCloudRay ShiftBy(const FVector& Offset) const
 	{
 		return FLidarPointCloudRay(Origin + (FVector3f)Offset, Direction);
 	}
 
-	FORCEINLINE FVector3f GetDirection() const { return Direction; }
-	FORCEINLINE void SetDirection(const FVector3f& NewDirection)
+	inline FVector3f GetDirection() const { return Direction; }
+	inline void SetDirection(const FVector3f& NewDirection)
 	{
 		Direction = NewDirection;
 		InvDirection = Direction.Reciprocal();
 	}
 
 	/** An Efficient and Robust Ray-Box Intersection Algorithm. Amy Williams et al. 2004. */
-	FORCEINLINE bool Intersects(const FBox& Box) const
+	inline bool Intersects(const FBox& Box) const
 	{
 		float tmin, tmax, tymin, tymax, tzmin, tzmax;
 
@@ -379,7 +379,7 @@ public:
 
 		return true;
 	}
-	FORCEINLINE bool Intersects(const FLidarPointCloudPoint* Point, const float& RadiusSq) const
+	inline bool Intersects(const FLidarPointCloudPoint* Point, const float& RadiusSq) const
 	{
 		const FVector3f L = Point->Location - Origin;
 		const float tca = FVector3f::DotProduct(L, Direction);
@@ -412,7 +412,7 @@ struct FLidarPointCloudClippingVolumeParams
 	FBox Bounds;
 	FMatrix PackedShaderData;
 
-	FORCEINLINE bool operator<(const FLidarPointCloudClippingVolumeParams& O) const
+	inline bool operator<(const FLidarPointCloudClippingVolumeParams& O) const
 	{
 		return (Priority < O.Priority) || (Priority == O.Priority && Mode > O.Mode);
 	}

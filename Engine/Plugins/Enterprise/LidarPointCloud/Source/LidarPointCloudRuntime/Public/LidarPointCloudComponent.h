@@ -160,8 +160,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Components|LidarPointCloud")
 	ULidarPointCloud* GetPointCloud() const { return PointCloud; }
 
-	FORCEINLINE TWeakPtr<FViewportClient> GetOwningViewportClient() const { return OwningViewportClient; }
-	FORCEINLINE bool IsOwnedByEditor() const { return OwningViewportClient.IsValid(); }
+	inline TWeakPtr<FViewportClient> GetOwningViewportClient() const { return OwningViewportClient; }
+	inline bool IsOwnedByEditor() const { return OwningViewportClient.IsValid(); }
 
 	/** Returns true if there are any points within the given sphere. */
 	UFUNCTION(BlueprintPure, Category = "Lidar Point Cloud")
@@ -519,7 +519,7 @@ public:
 
 	/** Returns the current Point Shape */
 	UFUNCTION(BlueprintPure, Category = "Components|LidarPointCloud")
-	FORCEINLINE ELidarPointCloudSpriteShape GetPointShape() const { return PointShape; }
+	inline ELidarPointCloudSpriteShape GetPointShape() const { return PointShape; }
 
 	/** Sets new Point Shape */
 	UFUNCTION(BlueprintCallable, Category = "Components|LidarPointCloud")
