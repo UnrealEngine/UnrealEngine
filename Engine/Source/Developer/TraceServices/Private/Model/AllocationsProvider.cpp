@@ -1372,20 +1372,19 @@ FAllocationsProvider::FAllocationsProvider(IAnalysisSession& InSession, FMetadat
 	, MetadataProvider(InMetadataProvider)
 	, TagTracker(InSession)
 	, Timeline(Session.GetLinearAllocator(), 1024)
-	, MinTotalAllocatedMemoryTimeline(Session.GetLinearAllocator(), 1024)
-	, MaxTotalAllocatedMemoryTimeline(Session.GetLinearAllocator(), 1024)
-	, MinLiveAllocationsTimeline(Session.GetLinearAllocator(), 1024)
-	, MaxLiveAllocationsTimeline(Session.GetLinearAllocator(), 1024)
-	, MinTotalSwapMemoryTimeline(Session.GetLinearAllocator(), 1024)
-	, MaxTotalSwapMemoryTimeline(Session.GetLinearAllocator(), 1024)
-	, MinTotalCompressedSwapMemoryTimeline(Session.GetLinearAllocator(), 1024)
-	, MaxTotalCompressedSwapMemoryTimeline(Session.GetLinearAllocator(), 1024)
-	, AllocEventsTimeline(Session.GetLinearAllocator(), 1024)
-	, FreeEventsTimeline(Session.GetLinearAllocator(), 1024)
-	, PageInEventsTimeline(Session.GetLinearAllocator(), 1024)
-	, PageOutEventsTimeline(Session.GetLinearAllocator(), 1024)
-	, SwapFreeEventsTimeline(Session.GetLinearAllocator(), 1024)
 {
+	// Allocate the timelines
+	for (int32 TimelineIndex = 0; TimelineIndex < NumTimelinesU64; ++TimelineIndex)
+	{
+		ValueTimelinesU64[TimelineIndex] = new TPagedArray<uint64>(Session.GetLinearAllocator(), 1024);
+		SampleValuesU64[TimelineIndex] = 0;
+	}
+	for (int32 TimelineIndex = 0; TimelineIndex < NumTimelinesU32; ++TimelineIndex)
+	{
+		ValueTimelinesU32[TimelineIndex] = new TPagedArray<uint32>(Session.GetLinearAllocator(), 1024);
+		SampleValuesU32[TimelineIndex] = 0;
+	}
+
 	// Initial number of heap spec locations. Actual number of heap specs is unlimited (uint32).
 	HeapSpecs.AddDefaulted(FMath::Max(1024u, MaxRootHeaps));
 }
@@ -1427,6 +1426,24 @@ FAllocationsProvider::~FAllocationsProvider()
 		}
 	}
 	HeapSpecs.Reset();
+
+	// Delete the timelines.
+	for (int32 TimelineIndex = 0; TimelineIndex < NumTimelinesU64; ++TimelineIndex)
+	{
+		if (ValueTimelinesU64[TimelineIndex])
+		{
+			delete ValueTimelinesU64[TimelineIndex];
+			ValueTimelinesU64[TimelineIndex] = nullptr;
+		}
+	}
+	for (int32 TimelineIndex = 0; TimelineIndex < NumTimelinesU32; ++TimelineIndex)
+	{
+		if (ValueTimelinesU32[TimelineIndex])
+		{
+			delete ValueTimelinesU32[TimelineIndex];
+			ValueTimelinesU32[TimelineIndex] = nullptr;
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1466,6 +1483,7 @@ void FAllocationsProvider::EditAlloc(uint32 ThreadId, double Time, uint32 Callst
 		return;
 	}
 
+	++AllocEvents;
 	AllocInternal(ThreadId, Time, CallstackId, Address, Size, Alignment, RootHeapId);
 }
 
@@ -1591,9 +1609,9 @@ FAllocationItem* FAllocationsProvider::AllocInternal(uint32 ThreadId, double Tim
 		// Update stats for the current timeline sample.
 		TotalAllocatedMemory += Size;
 		++TotalLiveAllocations;
-		SampleMaxTotalAllocatedMemory = FMath::Max(SampleMaxTotalAllocatedMemory, TotalAllocatedMemory);
-		SampleMaxLiveAllocations = FMath::Max(SampleMaxLiveAllocations, TotalLiveAllocations);
-		++SampleAllocEvents;
+		SetMaxSampleU64(ETimelineU64::MaxTotalAllocatedMemory, TotalAllocatedMemory);
+		SetMaxSampleU32(ETimelineU32::MaxLiveAllocations, TotalLiveAllocations);
+		IncSampleU32(ETimelineU32::AllocEvents);
 	}
 
 	++AllocCount;
@@ -1621,6 +1639,7 @@ void FAllocationsProvider::EditFree(uint32 ThreadId, double Time, uint32 Callsta
 		return;
 	}
 
+	++FreeEvents;
 	FreeInternal(ThreadId, Time, CallstackId, Address, RootHeapId);
 }
 
@@ -1720,10 +1739,10 @@ FAllocationItem* FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time
 		{
 			TotalAllocatedMemory -= OldSize;
 			--TotalLiveAllocations;
-			SampleMinTotalAllocatedMemory = FMath::Min(SampleMinTotalAllocatedMemory, TotalAllocatedMemory);
-			SampleMinLiveAllocations = FMath::Min(SampleMinLiveAllocations, TotalLiveAllocations);
+			SetMinSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
+			SetMinSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
 		}
-		++SampleFreeEvents;
+		IncSampleU32(ETimelineU32::FreeEvents);
 	}
 	else
 	{
@@ -1783,6 +1802,8 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 		return;
 	}
 
+	++SwapOpEvents;
+
 	HeapId RootHeapId = EMemoryTraceRootHeap::SystemMemory;
 
 	if (!IsValidRootHeap(RootHeapId))
@@ -1814,17 +1835,17 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 	{
 	case EMemoryTraceSwapOperation::PageOut:
 	{
-		++SamplePageOutEvents;
+		IncSampleU32(ETimelineU32::PageOutEvents);
 		break;
 	}
 	case EMemoryTraceSwapOperation::PageIn:
 	{
-		++SamplePageInEvents;
+		IncSampleU32(ETimelineU32::PageInEvents);
 		break;
 	}
 	case EMemoryTraceSwapOperation::FreeInSwap:
 	{
-		++SampleSwapFreeEvents;
+		IncSampleU32(ETimelineU32::SwapFreeEvents);
 		break;
 	}
 	default:
@@ -1839,8 +1860,8 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 		{
 			TotalSwapMemory += PlatformPageSize;
 			TotalCompressedSwapMemory += CompressedPageSize;
-			SampleMaxSwapMemory = FMath::Max(SampleMaxSwapMemory, TotalSwapMemory);
-			SampleMaxCompressedSwapMemory = FMath::Max(SampleMaxCompressedSwapMemory, TotalCompressedSwapMemory);
+			SetMaxSampleU64(ETimelineU64::MaxTotalSwapMemory, TotalSwapMemory);
+			SetMaxSampleU64(ETimelineU64::MaxTotalCompressedSwapMemory, TotalCompressedSwapMemory);
 
 			FAllocationItem* AllocationPtr = RootHeap.LiveAllocs->AddNewSwap(MaskedPagedAddress);
 			FAllocationItem& Allocation = *AllocationPtr;
@@ -1869,7 +1890,7 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 			{
 				TotalSwapMemory -= PlatformPageSize;
 			}
-			SampleMinSwapMemory = FMath::Min(SampleMinSwapMemory, TotalSwapMemory);
+			SetMinSampleU64(ETimelineU64::MinTotalSwapMemory, TotalSwapMemory);
 
 			FAllocationItem* AllocationPtr = RootHeap.LiveAllocs->RemoveSwap(MaskedPagedAddress);
 
@@ -1889,7 +1910,7 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 				{
 					TotalCompressedSwapMemory -= CompressedPageSize;
 				}
-				SampleMinCompressedSwapMemory = FMath::Min(SampleMinCompressedSwapMemory, TotalCompressedSwapMemory);
+				SetMinSampleU64(ETimelineU64::MinTotalCompressedSwapMemory, TotalCompressedSwapMemory);
 
 				check(RootHeap.EventIndex > AllocationPtr->StartEventIndex);
 				AllocationPtr->EndEventIndex = RootHeap.EventIndex;
@@ -2090,6 +2111,8 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 		return;
 	}
 
+	++HeapEvents;
+
 	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, TEXT("MarkAllocAsHeap 0x%llX : Heap=%u Flags=0x%X CallstackId=%u"), Address, Heap, uint32(Flags), CallstackId);
 
 	if (!IsValidHeap(Heap))
@@ -2168,8 +2191,8 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 		// Update stats. Remove this allocation from the total.
 		TotalAllocatedMemory -= Alloc->GetSize();
 		--TotalLiveAllocations;
-		SampleMinTotalAllocatedMemory = FMath::Min(SampleMinTotalAllocatedMemory, TotalAllocatedMemory);
-		SampleMinLiveAllocations = FMath::Min(SampleMinLiveAllocations, TotalLiveAllocations);
+		SetMinSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
+		SetMinSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
 	}
 	else
 	{
@@ -2193,6 +2216,8 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 	{
 		return;
 	}
+
+	++HeapEvents;
 
 	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, TEXT("UnmarkAllocAsHeap 0x%llX : Heap=%u CallstackId=%u"), Address, Heap, CallstackId);
 
@@ -2425,54 +2450,44 @@ void FAllocationsProvider::AdvanceTimelines(double Time)
 	{
 		// Add the current sample to the timelines.
 		Timeline.EmplaceBack(SampleStartTimestamp);
-		MinTotalAllocatedMemoryTimeline.EmplaceBack(SampleMinTotalAllocatedMemory);
-		MaxTotalAllocatedMemoryTimeline.EmplaceBack(SampleMaxTotalAllocatedMemory);
-		MinLiveAllocationsTimeline.EmplaceBack(SampleMinLiveAllocations);
-		MaxLiveAllocationsTimeline.EmplaceBack(SampleMaxLiveAllocations);
-		MinTotalSwapMemoryTimeline.EmplaceBack(SampleMinSwapMemory);
-		MaxTotalSwapMemoryTimeline.EmplaceBack(SampleMaxSwapMemory);
-		MinTotalCompressedSwapMemoryTimeline.EmplaceBack(SampleMinCompressedSwapMemory);
-		MaxTotalCompressedSwapMemoryTimeline.EmplaceBack(SampleMaxCompressedSwapMemory);
-		AllocEventsTimeline.EmplaceBack(SampleAllocEvents);
-		FreeEventsTimeline.EmplaceBack(SampleFreeEvents);
-		PageInEventsTimeline.EmplaceBack(SamplePageInEvents);
-		PageOutEventsTimeline.EmplaceBack(SamplePageOutEvents);
-		SwapFreeEventsTimeline.EmplaceBack(SampleSwapFreeEvents);
+		for (int32 TimelineIndex = 0; TimelineIndex < NumTimelinesU64; ++TimelineIndex)
+		{
+			ValueTimelinesU64[TimelineIndex]->EmplaceBack(SampleValuesU64[TimelineIndex]);
+		}
+		for (int32 TimelineIndex = 0; TimelineIndex < NumTimelinesU32; ++TimelineIndex)
+		{
+			ValueTimelinesU32[TimelineIndex]->EmplaceBack(SampleValuesU32[TimelineIndex]);
+		}
 
 		// Start a new sample.
 		SampleStartTimestamp = Time;
-		SampleMinTotalAllocatedMemory = TotalAllocatedMemory;
-		SampleMaxTotalAllocatedMemory = TotalAllocatedMemory;
-		SampleMinLiveAllocations = TotalLiveAllocations;
-		SampleMaxLiveAllocations = TotalLiveAllocations;
-		SampleMinSwapMemory = TotalSwapMemory;
-		SampleMaxSwapMemory = TotalSwapMemory;
-		SampleMinCompressedSwapMemory = TotalCompressedSwapMemory;
-		SampleMaxCompressedSwapMemory = TotalCompressedSwapMemory;
-		SampleAllocEvents = 0;
-		SampleFreeEvents = 0;
-		SamplePageInEvents = 0;
-		SamplePageOutEvents = 0;
-		SampleSwapFreeEvents = 0;
+		SetSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
+		SetSampleU64(ETimelineU64::MaxTotalAllocatedMemory, TotalAllocatedMemory);
+		SetSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
+		SetSampleU32(ETimelineU32::MaxLiveAllocations, TotalLiveAllocations);
+		SetSampleU64(ETimelineU64::MinTotalSwapMemory, TotalSwapMemory);
+		SetSampleU64(ETimelineU64::MaxTotalSwapMemory, TotalSwapMemory);
+		SetSampleU64(ETimelineU64::MinTotalCompressedSwapMemory, TotalCompressedSwapMemory);
+		SetSampleU64(ETimelineU64::MaxTotalCompressedSwapMemory, TotalCompressedSwapMemory);
+		SetSampleU32(ETimelineU32::AllocEvents, 0);
+		SetSampleU32(ETimelineU32::FreeEvents, 0);
+		SetSampleU32(ETimelineU32::PageInEvents, 0);
+		SetSampleU32(ETimelineU32::PageOutEvents, 0);
+		SetSampleU32(ETimelineU32::SwapFreeEvents, 0);
 
 		// If the previous sample is well distanced in time...
 		if (Time - SampleEndTimestamp > DefaultTimelineSampleGranularity)
 		{
 			// Add an intermediate "flat region" sample.
 			Timeline.EmplaceBack(SampleEndTimestamp);
-			MinTotalAllocatedMemoryTimeline.EmplaceBack(TotalAllocatedMemory);
-			MaxTotalAllocatedMemoryTimeline.EmplaceBack(TotalAllocatedMemory);
-			MinLiveAllocationsTimeline.EmplaceBack(TotalLiveAllocations);
-			MaxLiveAllocationsTimeline.EmplaceBack(TotalLiveAllocations);
-			MinTotalSwapMemoryTimeline.EmplaceBack(TotalSwapMemory);
-			MaxTotalSwapMemoryTimeline.EmplaceBack(TotalSwapMemory);
-			MinTotalCompressedSwapMemoryTimeline.EmplaceBack(TotalCompressedSwapMemory);
-			MaxTotalCompressedSwapMemoryTimeline.EmplaceBack(TotalCompressedSwapMemory);
-			AllocEventsTimeline.EmplaceBack(0);
-			FreeEventsTimeline.EmplaceBack(0);
-			PageInEventsTimeline.EmplaceBack(0);
-			PageOutEventsTimeline.EmplaceBack(0);
-			SwapFreeEventsTimeline.EmplaceBack(0);
+			for (int32 TimelineIndex = 0; TimelineIndex < NumTimelinesU64; ++TimelineIndex)
+			{
+				ValueTimelinesU64[TimelineIndex]->EmplaceBack(SampleValuesU64[TimelineIndex]);
+			}
+			for (int32 TimelineIndex = 0; TimelineIndex < NumTimelinesU32; ++TimelineIndex)
+			{
+				ValueTimelinesU32[TimelineIndex]->EmplaceBack(SampleValuesU32[TimelineIndex]);
+			}
 		}
 	}
 
@@ -2676,8 +2691,11 @@ void FAllocationsProvider::EditOnAnalysisCompleted(double Time)
 			++NumHeapSpecs;
 		}
 	}
-	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Analysis completed (%llu events, %llu allocs, %llu frees, %llu heaps, %u heap specs)."),
-		TotalEventCount, AllocCount, FreeCount, HeapCount, NumHeapSpecs);
+	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Indexed: %llu events"), TotalEventCount);
+	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Traced: %llu alloc events, %llu free events, %llu heap events, %llu swap op events"),
+		AllocEvents, FreeEvents, HeapEvents, SwapOpEvents);
+	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Analysis completed (%llu allocs, %llu frees, %llu heaps, %u heap specs)."),
+		AllocCount, FreeCount, HeapCount, NumHeapSpecs);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2776,469 +2794,99 @@ void FAllocationsProvider::GetTimelineIndexRange(double StartTime, double EndTim
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FAllocationsProvider::EnumerateMinTotalAllocatedMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const
+void FAllocationsProvider::EnumerateTimeline(ETimelineU64 TimelineIndex, int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const
 {
 	ReadAccessCheck();
+
+	if (int32(TimelineIndex) < 0 ||
+		int32(TimelineIndex) >= NumTimelinesU64 ||
+		ValueTimelinesU64[int32(TimelineIndex)] == nullptr)
+	{
+		return;
+	}
+	const TPagedArray<uint64>& ValueTimeline = *ValueTimelinesU64[int32(TimelineIndex)];
 
 	const int32 NumPoints = static_cast<int32>(Timeline.Num());
 	StartIndex = FMath::Max(StartIndex, 0);
 	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
+	if (StartIndex >= EndIndex)
 	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = MinTotalAllocatedMemoryTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint64 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
+		return;
+	}
+
+	auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
+	auto ValueIt = ValueTimeline.GetIteratorFromItem(StartIndex);
+
+	double PrevTime = *TimeIt;
+	uint64 PrevValue = *ValueIt;
+	++TimeIt;
+	++ValueIt;
+
+	for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
+	{
+		const double Time = *TimeIt;
+		Callback(PrevTime, Time - PrevTime, PrevValue);
+		PrevTime = *TimeIt;
+		PrevValue = *ValueIt;
+	}
+
+	if (EndIndex < NumPoints)
+	{
+		const double Time = *TimeIt;
+		Callback(PrevTime, Time - PrevTime, PrevValue);
+	}
+	else
+	{
+		Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FAllocationsProvider::EnumerateMaxTotalAllocatedMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const
+void FAllocationsProvider::EnumerateTimeline(ETimelineU32 TimelineIndex, int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const
 {
 	ReadAccessCheck();
 
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
+	if (int32(TimelineIndex) < 0 ||
+		int32(TimelineIndex) >= NumTimelinesU32 ||
+		ValueTimelinesU32[int32(TimelineIndex)] == nullptr)
 	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = MaxTotalAllocatedMemoryTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint64 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
+		return;
 	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FAllocationsProvider::EnumerateMinLiveAllocationsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const
-{
-	ReadAccessCheck();
+	const TPagedArray<uint32>& ValueTimeline = *ValueTimelinesU32[int32(TimelineIndex)];
 
 	const int32 NumPoints = static_cast<int32>(Timeline.Num());
 	StartIndex = FMath::Max(StartIndex, 0);
 	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
+	if (StartIndex >= EndIndex)
 	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = MinLiveAllocationsTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint32 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
+		return;
 	}
-}
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
+	auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
+	auto ValueIt = ValueTimeline.GetIteratorFromItem(StartIndex);
 
-void FAllocationsProvider::EnumerateMaxLiveAllocationsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const
-{
-	ReadAccessCheck();
+	double PrevTime = *TimeIt;
+	uint32 PrevValue = *ValueIt;
+	++TimeIt;
+	++ValueIt;
 
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
+	for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
 	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = MaxLiveAllocationsTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint32 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
+		const double Time = *TimeIt;
+		Callback(PrevTime, Time - PrevTime, PrevValue);
+		PrevTime = *TimeIt;
+		PrevValue = *ValueIt;
 	}
-}
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FAllocationsProvider::EnumerateMinTotalSwapMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const
-{
-	ReadAccessCheck();
-
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
+	if (EndIndex < NumPoints)
 	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = MinTotalSwapMemoryTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint64 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
+		const double Time = *TimeIt;
+		Callback(PrevTime, Time - PrevTime, PrevValue);
 	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FAllocationsProvider::EnumerateMaxTotalSwapMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const
-{
-	ReadAccessCheck();
-
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
+	else
 	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = MaxTotalSwapMemoryTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint64 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FAllocationsProvider::EnumerateMinTotalCompressedSwapMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const
-{
-	ReadAccessCheck();
-
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
-	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = MinTotalCompressedSwapMemoryTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint64 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FAllocationsProvider::EnumerateMaxTotalCompressedSwapMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const
-{
-	ReadAccessCheck();
-
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
-	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = MaxTotalCompressedSwapMemoryTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint64 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FAllocationsProvider::EnumerateAllocEventsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const
-{
-	ReadAccessCheck();
-
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
-	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = AllocEventsTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint32 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FAllocationsProvider::EnumerateFreeEventsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const
-{
-	ReadAccessCheck();
-
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
-	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = FreeEventsTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint32 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FAllocationsProvider::EnumeratePageInEventsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const
-{
-	ReadAccessCheck();
-
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
-	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = PageInEventsTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint32 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FAllocationsProvider::EnumeratePageOutEventsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const
-{
-	ReadAccessCheck();
-
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
-	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = PageOutEventsTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint32 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FAllocationsProvider::EnumerateSwapFreeEventsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const
-{
-	ReadAccessCheck();
-
-	const int32 NumPoints = static_cast<int32>(Timeline.Num());
-	StartIndex = FMath::Max(StartIndex, 0);
-	EndIndex = FMath::Min(EndIndex + 1, NumPoints); // make it exclusive
-	if (StartIndex < EndIndex)
-	{
-		auto TimeIt = Timeline.GetIteratorFromItem(StartIndex);
-		auto ValueIt = SwapFreeEventsTimeline.GetIteratorFromItem(StartIndex);
-		double PrevTime = *TimeIt;
-		uint32 PrevValue = *ValueIt;
-		++TimeIt;
-		++ValueIt;
-		for (int32 Index = StartIndex + 1; Index < EndIndex; ++Index, ++TimeIt, ++ValueIt)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-			PrevTime = *TimeIt;
-			PrevValue = *ValueIt;
-		}
-		if (EndIndex < NumPoints)
-		{
-			const double Time = *TimeIt;
-			Callback(PrevTime, Time - PrevTime, PrevValue);
-		}
-		else
-		{
-			Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
-		}
+		Callback(PrevTime, std::numeric_limits<double>::infinity(), PrevValue);
 	}
 }
 

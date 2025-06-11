@@ -139,7 +139,7 @@ void FMemorySharedState::ResetTimingView()
 		TagPtr->RemoveAllTracks();
 	}
 
-	bShowHideAllMemoryTracks = false;
+	bShowHideAllMemoryTracks = true;
 
 	CreatedDefaultTracks.Reset();
 	LastTagCountForDefaultTracks = 0;
@@ -181,7 +181,9 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		return;
 	}
 
-	bool bIsDetailedMemoryTrace = false;
+	bool bHasAllocationEvents = false;
+	bool bHasSwapOpEvents = false;
+
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid())
 	{
@@ -189,7 +191,8 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		if (AllocationsProvider)
 		{
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*AllocationsProvider);
-			bIsDetailedMemoryTrace = AllocationsProvider->IsInitialized() && AllocationsProvider->GetTimelineNumPoints() > 0;
+			bHasAllocationEvents = AllocationsProvider->IsInitialized() && AllocationsProvider->HasAllocationEvents();
+			bHasSwapOpEvents = AllocationsProvider->IsInitialized() && AllocationsProvider->HasSwapOpEvents();
 		}
 	}
 
@@ -216,7 +219,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		TimingView->InvalidateScrollableTracksOrder();
 	}
 
-	if (!LiveAllocsGraphTrack.IsValid() && bIsDetailedMemoryTrace)
+	if (!LiveAllocsGraphTrack.IsValid() && bHasAllocationEvents)
 	{
 		LiveAllocsGraphTrack = CreateMemoryGraphTrack();
 		check(LiveAllocsGraphTrack);
@@ -238,7 +241,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		TimingView->InvalidateScrollableTracksOrder();
 	}
 
-	if (!AllocFreeGraphTrack.IsValid() && bIsDetailedMemoryTrace)
+	if (!AllocFreeGraphTrack.IsValid() && bHasAllocationEvents)
 	{
 		AllocFreeGraphTrack = CreateMemoryGraphTrack();
 		check(AllocFreeGraphTrack);
@@ -260,7 +263,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		TimingView->InvalidateScrollableTracksOrder();
 	}
 
-	if (!SwapMemoryGraphTrack.IsValid() && bIsDetailedMemoryTrace)
+	if (!SwapMemoryGraphTrack.IsValid() && bHasSwapOpEvents)
 	{
 		SwapMemoryGraphTrack = CreateMemoryGraphTrack();
 		check(SwapMemoryGraphTrack);
@@ -274,7 +277,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		SwapMemoryGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MinCompressedSwapMem);
 		SwapMemoryGraphTrack->SetLabelUnit(EGraphTrackLabelUnit::MiB, 1);
 
-		SwapMemoryGraphTrack->SetVisibilityFlag(false); // don't show swaps track by default
+		SwapMemoryGraphTrack->SetVisibilityFlag(bShowHideAllMemoryTracks);
 
 		SwapMemoryGraphTrack->SetAvailableTrackHeight(EMemoryTrackHeightMode::Small, 50.0f);
 		SwapMemoryGraphTrack->SetAvailableTrackHeight(EMemoryTrackHeightMode::Medium, 100.0f);
@@ -284,7 +287,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		TimingView->InvalidateScrollableTracksOrder();
 	}
 
-	if (!PageSwapGraphTrack.IsValid() && bIsDetailedMemoryTrace)
+	if (!PageSwapGraphTrack.IsValid() && bHasSwapOpEvents)
 	{
 		PageSwapGraphTrack = CreateMemoryGraphTrack();
 		check(PageSwapGraphTrack);
@@ -297,7 +300,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		PageSwapGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::PageOutEvents);
 		PageSwapGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::SwapFreeEvents);
 
-		PageSwapGraphTrack->SetVisibilityFlag(false); // don't show swap tracks by default
+		PageSwapGraphTrack->SetVisibilityFlag(bShowHideAllMemoryTracks);
 
 		PageSwapGraphTrack->SetAvailableTrackHeight(EMemoryTrackHeightMode::Small, 50.0f);
 		PageSwapGraphTrack->SetAvailableTrackHeight(EMemoryTrackHeightMode::Medium, 100.0f);

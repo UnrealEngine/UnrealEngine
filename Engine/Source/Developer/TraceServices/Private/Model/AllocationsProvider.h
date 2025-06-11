@@ -325,6 +325,10 @@ public:
 
 	virtual bool IsInitialized() const override { ReadAccessCheck(); return bInitialized; }
 
+	virtual bool HasAllocationEvents() const { ReadAccessCheck(); return AllocEvents > 0 || FreeEvents > 0 || HeapEvents > 0; }
+
+	virtual bool HasSwapOpEvents() const { ReadAccessCheck(); return SwapOpEvents > 0; }
+
 	virtual void EnumerateTags(TFunctionRef<void(const TCHAR*, const TCHAR*, TagIdType, TagIdType)> Callback) const override;
 
 	virtual const TCHAR* GetTagName(TagIdType Tag) const override { ReadAccessCheck(); return TagTracker.GetTagString(Tag); }
@@ -336,19 +340,9 @@ public:
 
 	virtual int32 GetTimelineNumPoints() const override { ReadAccessCheck(); return static_cast<int32>(Timeline.Num()); }
 	virtual void GetTimelineIndexRange(double StartTime, double EndTime, int32& StartIndex, int32& EndIndex) const override;
-	virtual void EnumerateMinTotalAllocatedMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const override;
-	virtual void EnumerateMaxTotalAllocatedMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const override;
-	virtual void EnumerateMinLiveAllocationsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const override;
-	virtual void EnumerateMaxLiveAllocationsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const override;
-	virtual void EnumerateMinTotalSwapMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const override;
-	virtual void EnumerateMaxTotalSwapMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const override;
-	virtual void EnumerateMinTotalCompressedSwapMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const override;
-	virtual void EnumerateMaxTotalCompressedSwapMemoryTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const override;
-	virtual void EnumerateAllocEventsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const override;
-	virtual void EnumerateFreeEventsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const override;
-	virtual void EnumeratePageInEventsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const override;
-	virtual void EnumeratePageOutEventsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const override;
-	virtual void EnumerateSwapFreeEventsTimeline(int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const override;
+
+	virtual void EnumerateTimeline(ETimelineU64 Timeline, int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint64 Value)> Callback) const override;
+	virtual void EnumerateTimeline(ETimelineU32 Timeline, int32 StartIndex, int32 EndIndex, TFunctionRef<void(double Time, double Duration, uint32 Value)> Callback) const override;
 
 	virtual FQueryHandle StartQuery(const FQueryParams& Params) const override;
 	virtual void CancelQuery(FQueryHandle Query) const override;
@@ -424,6 +418,42 @@ private:
 	FRootHeap& FindParentRootHeapUnchecked(HeapId HeapId) const;
 	void CreateRootHeap(HeapId Id);
 
+	void SetSampleU64(ETimelineU64 TimelineIndex, uint64 Value)
+	{
+		uint64& Sample = SampleValuesU64[int32(TimelineIndex)];
+		Sample = Value;
+	}
+	void SetMinSampleU64(ETimelineU64 TimelineIndex, uint64 Value)
+	{
+		uint64& Sample = SampleValuesU64[int32(TimelineIndex)];
+		Sample = FMath::Min(Sample, Value);
+	}
+	void SetMaxSampleU64(ETimelineU64 TimelineIndex, uint64 Value)
+	{
+		uint64& Sample = SampleValuesU64[int32(TimelineIndex)];
+		Sample = FMath::Max(Sample, Value);
+	}
+	void SetSampleU32(ETimelineU32 TimelineIndex, uint32 Value)
+	{
+		uint32& Sample = SampleValuesU32[int32(TimelineIndex)];
+		Sample = Value;
+	}
+	void SetMinSampleU32(ETimelineU32 TimelineIndex, uint32 Value)
+	{
+		uint32& Sample = SampleValuesU32[int32(TimelineIndex)];
+		Sample = FMath::Min(Sample, Value);
+	}
+	void SetMaxSampleU32(ETimelineU32 TimelineIndex, uint32 Value)
+	{
+		uint32& Sample = SampleValuesU32[int32(TimelineIndex)];
+		Sample = FMath::Max(Sample, Value);
+	}
+	void IncSampleU32(ETimelineU32 TimelineIndex)
+	{
+		uint32& Sample = SampleValuesU32[int32(TimelineIndex)];
+		++Sample;
+	}
+
 private:
 	mutable FProviderLock Lock;
 
@@ -446,6 +476,11 @@ private:
 	uint64 FreeCount = 0;
 	uint64 HeapCount = 0;
 
+	uint64 AllocEvents = 0;
+	uint64 FreeEvents = 0;
+	uint64 HeapEvents = 0;
+	uint64 SwapOpEvents = 0;
+
 	uint64 MiscWarnings = 0;
 	uint64 MiscErrors = 0;
 	uint64 HeapWarnings = 0;
@@ -462,36 +497,17 @@ private:
 	uint64 TotalSwapMemory = 0;
 	uint64 TotalCompressedSwapMemory = 0;
 
+	static constexpr int32 NumTimelinesU64 = int32(IAllocationsProvider::ETimelineU64::Count);
+	static constexpr int32 NumTimelinesU32 = int32(IAllocationsProvider::ETimelineU32::Count);
+
 	double SampleStartTimestamp = 0.0;
 	double SampleEndTimestamp = 0.0;
-	uint64 SampleMinTotalAllocatedMemory = 0;
-	uint64 SampleMaxTotalAllocatedMemory = 0;
-	uint32 SampleMinLiveAllocations = 0;
-	uint32 SampleMaxLiveAllocations = 0;
-	uint64 SampleMinSwapMemory = 0;
-	uint64 SampleMaxSwapMemory = 0;
-	uint64 SampleMinCompressedSwapMemory = 0;
-	uint64 SampleMaxCompressedSwapMemory = 0;
-	uint32 SampleAllocEvents = 0;
-	uint32 SampleFreeEvents = 0;
-	uint32 SamplePageInEvents = 0;
-	uint32 SamplePageOutEvents = 0;
-	uint32 SampleSwapFreeEvents = 0;
+	uint64 SampleValuesU64[NumTimelinesU64];
+	uint32 SampleValuesU32[NumTimelinesU32];
 
 	TPagedArray<double> Timeline;
-	TPagedArray<uint64> MinTotalAllocatedMemoryTimeline;
-	TPagedArray<uint64> MaxTotalAllocatedMemoryTimeline;
-	TPagedArray<uint32> MinLiveAllocationsTimeline;
-	TPagedArray<uint32> MaxLiveAllocationsTimeline;
-	TPagedArray<uint64> MinTotalSwapMemoryTimeline;
-	TPagedArray<uint64> MaxTotalSwapMemoryTimeline;
-	TPagedArray<uint64> MinTotalCompressedSwapMemoryTimeline;
-	TPagedArray<uint64> MaxTotalCompressedSwapMemoryTimeline;
-	TPagedArray<uint32> AllocEventsTimeline;
-	TPagedArray<uint32> FreeEventsTimeline;
-	TPagedArray<uint32> PageInEventsTimeline;
-	TPagedArray<uint32> PageOutEventsTimeline;
-	TPagedArray<uint32> SwapFreeEventsTimeline;
+	TPagedArray<uint64>* ValueTimelinesU64[NumTimelinesU64];
+	TPagedArray<uint32>* ValueTimelinesU32[NumTimelinesU32];
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

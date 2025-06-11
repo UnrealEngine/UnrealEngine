@@ -259,46 +259,48 @@ void FAllocationsGraphSeries::PreUpdate(FGraphTrack& GraphTrack, const FTimingTr
 				}
 			};
 
+			using ETimelineU32 = TraceServices::IAllocationsProvider::ETimelineU32;
+			using ETimelineU64 = TraceServices::IAllocationsProvider::ETimelineU64;
 			switch (Timeline)
 			{
 			case ETimeline::MinTotalMem:
-				AllocationsProvider->EnumerateMinTotalAllocatedMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MinTotalAllocatedMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::MaxTotalMem:
-				AllocationsProvider->EnumerateMaxTotalAllocatedMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MaxTotalAllocatedMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::MinLiveAllocs:
-				AllocationsProvider->EnumerateMinLiveAllocationsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::MinLiveAllocations, StartIndex, EndIndex, Callback32);
 				break;
 			case ETimeline::MaxLiveAllocs:
-				AllocationsProvider->EnumerateMaxLiveAllocationsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::MaxLiveAllocations, StartIndex, EndIndex, Callback32);
 				break;
 			case ETimeline::MinSwapMem:
-				AllocationsProvider->EnumerateMinTotalSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MinTotalSwapMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::MaxSwapMem:
-				AllocationsProvider->EnumerateMaxTotalSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MaxTotalSwapMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::MinCompressedSwapMem:
-				AllocationsProvider->EnumerateMinTotalCompressedSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MinTotalCompressedSwapMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::MaxCompressedSwapMem:
-				AllocationsProvider->EnumerateMaxTotalCompressedSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MaxTotalCompressedSwapMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::AllocEvents:
-				AllocationsProvider->EnumerateAllocEventsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::AllocEvents, StartIndex, EndIndex, Callback32);
 				break;
 			case ETimeline::FreeEvents:
-				AllocationsProvider->EnumerateFreeEventsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::FreeEvents, StartIndex, EndIndex, Callback32);
 				break;
 			case ETimeline::PageInEvents:
-				AllocationsProvider->EnumeratePageInEventsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::PageInEvents, StartIndex, EndIndex, Callback32);
 				break;
 			case ETimeline::PageOutEvents:
-				AllocationsProvider->EnumeratePageOutEventsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::PageOutEvents, StartIndex, EndIndex, Callback32);
 				break;
 			case ETimeline::SwapFreeEvents:
-				AllocationsProvider->EnumerateSwapFreeEventsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::SwapFreeEvents, StartIndex, EndIndex, Callback32);
 				break;
 			}
 
@@ -367,46 +369,48 @@ void FAllocationsGraphSeries::Update(FGraphTrack& GraphTrack, const FTimingTrack
 				Builder.AddEvent(Time, Duration, -static_cast<double>(Value));
 			};
 
+			using ETimelineU32 = TraceServices::IAllocationsProvider::ETimelineU32;
+			using ETimelineU64 = TraceServices::IAllocationsProvider::ETimelineU64;
 			switch (Timeline)
 			{
 			case ETimeline::MinTotalMem:
-				AllocationsProvider->EnumerateMinTotalAllocatedMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MinTotalAllocatedMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::MaxTotalMem:
-				AllocationsProvider->EnumerateMaxTotalAllocatedMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MaxTotalAllocatedMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::MinLiveAllocs:
-				AllocationsProvider->EnumerateMinLiveAllocationsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::MinLiveAllocations, StartIndex, EndIndex, Callback32);
 				break;
 			case ETimeline::MaxLiveAllocs:
-				AllocationsProvider->EnumerateMaxLiveAllocationsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::MaxLiveAllocations, StartIndex, EndIndex, Callback32);
 				break;
 			case ETimeline::MinSwapMem:
-				AllocationsProvider->EnumerateMinTotalSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MinTotalSwapMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::MaxSwapMem:
-				AllocationsProvider->EnumerateMaxTotalSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MaxTotalSwapMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::MinCompressedSwapMem:
-				AllocationsProvider->EnumerateMinTotalCompressedSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MinTotalCompressedSwapMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::MaxCompressedSwapMem:
-				AllocationsProvider->EnumerateMaxTotalCompressedSwapMemoryTimeline(StartIndex, EndIndex, Callback64);
+				AllocationsProvider->EnumerateTimeline(ETimelineU64::MaxTotalCompressedSwapMemory, StartIndex, EndIndex, Callback64);
 				break;
 			case ETimeline::AllocEvents:
-				AllocationsProvider->EnumerateAllocEventsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::AllocEvents, StartIndex, EndIndex, Callback32);
 				break;
 			case ETimeline::FreeEvents:
-				AllocationsProvider->EnumerateFreeEventsTimeline(StartIndex, EndIndex, Callback32Negative);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::FreeEvents, StartIndex, EndIndex, Callback32Negative);
 				break;
 			case ETimeline::PageInEvents:
-				AllocationsProvider->EnumeratePageInEventsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::PageInEvents, StartIndex, EndIndex, Callback32);
 				break;
 			case ETimeline::PageOutEvents:
-				AllocationsProvider->EnumeratePageOutEventsTimeline(StartIndex, EndIndex, Callback32Negative);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::PageOutEvents, StartIndex, EndIndex, Callback32Negative);
 				break;
 			case ETimeline::SwapFreeEvents:
-				AllocationsProvider->EnumerateSwapFreeEventsTimeline(StartIndex, EndIndex, Callback32);
+				AllocationsProvider->EnumerateTimeline(ETimelineU32::SwapFreeEvents, StartIndex, EndIndex, Callback32);
 				break;
 			}
 		}
