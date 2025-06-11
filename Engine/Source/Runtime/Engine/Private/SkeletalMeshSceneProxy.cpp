@@ -488,7 +488,8 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 
 		int32 NumLODs = SkeletalMeshRenderData->LODRenderData.Num();
 
-		for (int32 LODIndex = ClampedLODIndex; LODIndex < NumLODs; ++LODIndex)
+		// TODO: Use ClampedLODIndex but without meshes disappearing
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 		{
 			const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIndex];
 
