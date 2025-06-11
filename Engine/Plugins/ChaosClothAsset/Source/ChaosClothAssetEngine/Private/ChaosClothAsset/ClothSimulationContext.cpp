@@ -20,10 +20,11 @@ namespace UE::Chaos::ClothAsset
 		// Set the current LOD index
 		LodIndex = ClothComponent.GetPredictedLODLevel();
 		const UChaosClothAssetBase* const Asset = ClothComponent.GetAsset();
-		if (!Asset ||
+		if (!bIsInitialization &&
+			(!Asset ||
 			!Asset->GetResourceForRendering() ||
 			!Asset->GetResourceForRendering()->LODRenderData.IsValidIndex(LodIndex) ||
-			!Asset->GetResourceForRendering()->LODRenderData[LodIndex].HasClothData())
+			!Asset->GetResourceForRendering()->LODRenderData[LodIndex].HasClothData()))
 		{
 			// This Lod will not simulate, so there's no need to update the context.
 			return;
