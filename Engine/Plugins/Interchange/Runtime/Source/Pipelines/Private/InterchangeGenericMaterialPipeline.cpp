@@ -1100,6 +1100,8 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 		FString MaterialName = BaseMaterialFactoryNode->GetDisplayLabel();
 		if (UMaterialInterface* ExistingMaterial = FindExistingMaterialFromSearchLocation(MaterialName, ContentBasePath, SearchLocation))
 		{
+			// Add the search location to notify other pipelines what to do about assets.
+			BaseMaterialFactoryNode->AddInt32Attribute(TEXT("SearchLocation"), int32(SearchLocation));
 			BaseMaterialFactoryNode->SetCustomReferenceObject(ExistingMaterial);
 
 			// We're reimporting the existing material we found: Enable the factory node if we can.

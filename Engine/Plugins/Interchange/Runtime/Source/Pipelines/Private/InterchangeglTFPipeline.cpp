@@ -7,8 +7,7 @@
 
 #include "InterchangeManager.h"
 #include "InterchangeMaterialFactoryNode.h"
-#include "InterchangeMaterialInstanceNode.h"
-#include "InterchangeMeshFactoryNode.h"
+#include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeShaderGraphNode.h"
 #include "Nodes/InterchangeSourceNode.h"
 
@@ -16,8 +15,6 @@
 
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
-
-#include "Misc/App.h"
 
 const TArray<FString> UGLTFPipelineSettings::ExpectedMaterialInstanceIdentifiers = {TEXT("MI_Default_Opaque"), TEXT("MI_Default_Mask"), TEXT("MI_Default_Blend"), 
 																					TEXT("MI_Unlit_Opaque"), TEXT("MI_Unlit_Mask"), TEXT("MI_Unlit_Blend"), 
@@ -187,6 +184,20 @@ UInterchangeMaterialInstanceFactoryNode* UGLTFPipelineSettings::BuildMaterialIns
 {
 	using namespace UE::Interchange::GLTFMaterials;
 
+	FString MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderGraphNode->GetUniqueID());
+
+	// Check the search location of the material, if under root, then we shouldn't replace the material factory node and just take the existing one
+	if (UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer->GetFactoryNode(MaterialFactoryNodeUid)))
+	{
+		if (EInterchangeMaterialSearchLocation SearchLocation; MaterialFactoryNode->GetInt32Attribute(TEXT("SearchLocation"), reinterpret_cast<int32&>(SearchLocation)))
+		{
+			if (SearchLocation != EInterchangeMaterialSearchLocation::DoNotSearch)
+			{
+				return nullptr;
+			}
+		}
+	}
+
 	TArray<UE::Interchange::FAttributeKey> AttributeKeys;
 	ShaderGraphNode->GetAttributeKeys(AttributeKeys);
 
@@ -221,7 +232,6 @@ UInterchangeMaterialInstanceFactoryNode* UGLTFPipelineSettings::BuildMaterialIns
 		return nullptr;
 	}
 
-	FString MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderGraphNode->GetUniqueID());
 	FString MaterialFactoryNodeName = ShaderGraphNode->GetDisplayLabel();
 
 	UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = NewObject<UInterchangeMaterialInstanceFactoryNode>(NodeContainer);
