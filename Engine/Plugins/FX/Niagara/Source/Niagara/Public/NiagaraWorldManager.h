@@ -474,6 +474,9 @@ private:
 	using FSystemDelegateMap = TMap<TWeakObjectPtr<UNiagaraSystem>, FDelegateHandle>;
 	FSystemDelegateMap SystemPostChangeDelegateHandles;
 #endif
+
+	TSharedPtr<std::atomic<float>> LastRenderThreadUpdateTime;
+	float RenderThreadWorldTimeLag = 0.0f;
 };
 
 

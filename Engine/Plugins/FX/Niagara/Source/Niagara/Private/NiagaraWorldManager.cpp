@@ -388,6 +388,9 @@ void FNiagaraWorldManager::Init(UWorld* InWorld)
 
 	World = InWorld;
 
+	LastRenderThreadUpdateTime = MakeShared<std::atomic<float>>();
+	LastRenderThreadUpdateTime->store(InWorld->GetTimeSeconds());
+
 	ComponentPool = NewObject<UNiagaraComponentPool>();
 
 	for (int32 TickGroup = 0; TickGroup < NiagaraNumTickGroups; ++TickGroup)
@@ -1122,6 +1125,20 @@ void FNiagaraWorldManager::TickStart(float DeltaSeconds)
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
 	LLM_SCOPE(ELLMTag::Niagara);
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraWorldManTick);
+
+	//Have the render thread signal the most recent world time it has consumed.
+	//This will cause a several frame delay in render based visibility culling.
+	//However it will make the culling less sensitive to variable RT times and hitches etc
+	//that would otherwise cause systems to be culled in error.
+	check(LastRenderThreadUpdateTime.IsValid());
+	float WorldTime = GetWorld()->GetTimeSeconds();
+	RenderThreadWorldTimeLag = WorldTime - LastRenderThreadUpdateTime->load(std::memory_order_relaxed);
+	ENQUEUE_RENDER_COMMAND(FNiagaraWorldManagerRTUpdateTime)(
+		[LRT = LastRenderThreadUpdateTime, WorldTime](FRHICommandListImmediate& RHICmdList)
+		{
+			LRT->store(WorldTime, std::memory_order_relaxed);
+		}
+	);
 
 	DataChannelManager->BeginFrame(DeltaSeconds);
 
@@ -1906,7 +1923,7 @@ void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, con
 	{
 		FBoxSphereBounds Bounds = Component->CalcBounds(Component->GetComponentToWorld());		
 
-		const float TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Component->GetLastRenderTime() - World->GetDeltaSeconds() - GLastRenderTimeSafetyBias));
+		const float TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Component->GetLastRenderTime() - World->GetDeltaSeconds() - RenderThreadWorldTimeLag - GLastRenderTimeSafetyBias));
 
 		if(bIsPreCull)
 		{
