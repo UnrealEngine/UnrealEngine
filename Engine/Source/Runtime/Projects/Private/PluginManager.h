@@ -250,6 +250,8 @@ private:
 	/** Searches for all plugins on disk and builds up the array of plugin objects.  Doesn't load any plugins. 
 	    This is called when the plugin manager singleton is first accessed. */
 	void DiscoverAllPlugins();
+	
+	void ProcessEnabledPlugins();
 
 	/** Reads all the plugin descriptors */
 	static void ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FString>& ExtraSearchPaths,
