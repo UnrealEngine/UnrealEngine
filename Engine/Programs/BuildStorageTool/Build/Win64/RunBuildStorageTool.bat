@@ -1,1 +1,1 @@
-START %~dp0/Windows/Engine/Binaries/Win64/BuildStorageTool.exe %*
+START "" "%~dp0Windows\Engine\Binaries\Win64\BuildStorageTool.exe" %*
