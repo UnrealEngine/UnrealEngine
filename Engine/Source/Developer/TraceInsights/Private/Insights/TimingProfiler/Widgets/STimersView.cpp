@@ -58,6 +58,7 @@
 #include "Insights/Widgets/STimingView.h"
 
 #include <limits>
+#include "Widgets/Input/SSpinBox.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::STimersView"
 
@@ -312,6 +313,23 @@ void STimersView::Construct(const FArguments& InArgs)
 					GetToggleButtonForTimerType(ETimerNodeType::CpuScope)
 				]
 
+				// Adjust the ratio of threads being used in aggregation calculations
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SSpinBox<double>)
+					.ToolTipText(LOCTEXT("ThreadsAggregation_Tooltip", "Ratio of Threads being used for Aggregation.\n" "Using higher values may cause systems to freeze."))
+					.MinValue(this, &STimersView::GetMinimumThreadRatio)
+					.MaxValue(1.0)
+					.MaxFractionalDigits(2)
+					.MinFractionalDigits(2)
+					.Value(this, &STimersView::GetThreadRatio)
+					.OnValueChanged(this, &STimersView::OnThreadRatioChanged)
+					.OnValueCommitted(this, &STimersView::OnThreadRatioCommited)
+				]
+
 				// Filter out timers with zero instance count
 				+ SHorizontalBox::Slot()
 				.Padding(2.0f)
@@ -509,6 +527,15 @@ void STimersView::Construct(const FArguments& InArgs)
 
 	// Update the Session (i.e. when analysis session was already started).
 	InsightsManager_OnSessionChanged();
+	
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (TimingProfilerProvider)
+	{
+		TraceServices::FAnalysisSessionEditScope SessionEditScope(*const_cast<TraceServices::IAnalysisSession*>(Session.Get()));
+		
+		FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+		TimingProfilerProvider->SetRatioOfThreadsToUse(Settings.GetThreadRatio());
+	}
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -1718,6 +1745,58 @@ void STimersView::SearchBox_OnTextChanged(const FText& InFilterText)
 	TextFilter->SetRawFilterText(InFilterText);
 	SearchBox->SetError(TextFilter->GetFilterErrorText());
 	ApplyFiltering();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Aggregation Performance
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TOptional<double> STimersView::GetMinimumThreadRatio() const
+{
+	return 1.0f / (double)GThreadPool->GetNumThreads();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+double STimersView::GetThreadRatio() const
+{
+	if (Session.IsValid())
+	{
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			
+			return TimingProfilerProvider->GetRatioOfThreadsToUse();
+		}
+	}
+	return 0.75;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::OnThreadRatioChanged(double InNewValue)
+{
+	OnThreadRatioCommited(InNewValue, ETextCommit::Default);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::OnThreadRatioCommited(double InNewValue, ETextCommit::Type CommitType)
+{
+	if (Session.IsValid())
+	{
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionEditScope SessionEditScope(*const_cast<TraceServices::IAnalysisSession*>(Session.Get()));
+			
+			TimingProfilerProvider->SetRatioOfThreadsToUse(InNewValue);
+		}
+	}
+	
+	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+	Settings.SetAndSaveThreadRatio(InNewValue);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

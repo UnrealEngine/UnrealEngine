@@ -55,6 +55,8 @@ public:
 	virtual const FMetadataSpec* GetMetadataSpec(uint32 MetadataSpecId) const;
 	virtual ITable<FTimingProfilerAggregatedStats>* CreateAggregation(const FCreateAggregationParams& Params) const override;
 	virtual ITimingProfilerButterfly* CreateButterfly(const FCreateButterflyParams& Params) const override;
+	virtual double GetRatioOfThreadsToUse() const override { Session.ReadAccessCheck(); return RatioOfThreadsToUse; }
+	virtual const void SetRatioOfThreadsToUse(double InRatioOfThreadsToUse) const override { Session.WriteAccessCheck(); RatioOfThreadsToUse = InRatioOfThreadsToUse; }
 
 	// ITimingProfilerTimerReader
 	virtual const FTimingProfilerTimer* GetTimer(uint32 TimerId) const override;
@@ -116,6 +118,7 @@ private:
 	TArray<FGpuQueueData> GpuQueueData;
 	TMap<uint32, uint32> GpuQueueIdToQueueIndexMap; // GPU Queue Id --> queue index, in GpuQueues
 	TTableLayout<FTimingProfilerAggregatedStats> AggregatedStatsTableLayout;
+	mutable double RatioOfThreadsToUse = 0.75;
 
 };
 

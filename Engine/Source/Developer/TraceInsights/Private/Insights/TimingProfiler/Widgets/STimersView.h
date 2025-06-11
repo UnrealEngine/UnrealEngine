@@ -263,6 +263,14 @@ private:
 	void SearchBox_OnTextChanged(const FText& InFilterText);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Aggregation Performance
+	
+	TOptional<double> GetMinimumThreadRatio() const;
+	double GetThreadRatio() const;
+	void OnThreadRatioChanged(double InNewValue);
+	void OnThreadRatioCommited(double InNewValue, ETextCommit::Type CommitType);
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Grouping
 
 	void CreateGroups();

@@ -72,6 +72,10 @@ public:
 	void SetAutoScrollMinDelay(double Delay) { AutoScrollMinDelay = Delay; }
 	void SetAndSaveAutoScrollMinDelay(double Delay) { SET_AND_SAVE(AutoScrollMinDelay, Delay); }
 
+	double GetThreadRatio() const { return ThreadsToUseRatio; }
+	void SetThreadRatio(double Ratio) { ThreadsToUseRatio = Ratio; }
+	void SetAndSaveThreadRatio(double Ratio) { SET_AND_SAVE(ThreadsToUseRatio, Ratio); }
+
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.TimingView]
 
@@ -284,6 +288,9 @@ private:
 
 	/** Minimum time between two auto-scroll updates, in [seconds]. */
 	double AutoScrollMinDelay = 0.3; // [seconds]
+
+	/** The ratio of available threads to use when performing per-frame aggregations. */
+	double ThreadsToUseRatio = 0.75;
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.TimingView]

@@ -292,6 +292,18 @@ public:
 		Params.CpuThreadFilter = [CpuThreadFilter](uint32 QueueId) { return CpuThreadFilter(QueueId); };
 		return CreateButterfly(Params);
 	}
+
+	/*
+	* Gets the Ratio of Threads to use.
+	* @return The ratio scaled between 0-1.
+	*/
+	virtual double GetRatioOfThreadsToUse() const { return 0.75; }
+
+	/*
+	* Sets the Ratio of Threads to be used.
+	* @param InRatioOfThreadsToUse The new ratio of threads to use.
+	*/
+	virtual void const SetRatioOfThreadsToUse(double InRatioOfThreadsToUse) const {}
 };
 
 /*

@@ -93,7 +93,8 @@ public:
 											BucketMappingFunc BucketMapper,
 											const TArray<FFrameData>& Frames,
 											TSharedPtr<FCancellationToken> CancellationToken,
-											TMap<BucketKeyType, FAggregatedTimingStats>& Result)
+											TMap<BucketKeyType, FAggregatedTimingStats>& Result,
+											double RatioOfThreadsToUse)
 	{
 		TMap<BucketKeyType, FInternalFrameAggregationEntry> GlobalResult;
 		TMap<BucketKeyType, FAggregatedTimingStats> InitialTimerMap;
@@ -125,8 +126,7 @@ public:
 		}
 
 		TQueue<TSharedPtr<TMap<BucketKeyType, FAggregatedTimingStats>>, EQueueMode::Mpsc> FrameResultsQueue;
-
-		constexpr float RatioOfThreadsToUse = 0.75f;
+		
 		int32 NumTasks = FMath::Max(1, (int32)((float)GThreadPool->GetNumThreads() * RatioOfThreadsToUse));
 		NumTasks = FMath::Min((int32)NumTasks, Frames.Num());
 		int32 FramesPerTask = Frames.Num() / NumTasks;
