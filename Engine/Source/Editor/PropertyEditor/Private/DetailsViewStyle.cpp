@@ -8,7 +8,6 @@
 #include "UObject/OverridableManager.h"
 #include "Layout/Visibility.h"
 #include "Styling/AppStyle.h"
-#include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "DetailsViewStyle"
 
@@ -47,6 +46,7 @@ void FOverridesWidgetStyleKeys::Initialize()
 const FOverridesWidgetStyleKey& FOverridesWidgetStyleKeys::Here()
 {
 	static const FOverridesWidgetStyleKey Here{"OverrideHere",
+		EOverriddenPropertyOperation::Replace,
 		EOverriddenState::AllOverridden,
 		false,
 		LOCTEXT("HereCategoryTooltip", "This component has been overridden."),
@@ -58,6 +58,7 @@ const FOverridesWidgetStyleKey& FOverridesWidgetStyleKeys::Here()
 const FOverridesWidgetStyleKey& FOverridesWidgetStyleKeys::Added()
 {
 	static const FOverridesWidgetStyleKey Added{"OverrideAdded",
+		EOverriddenPropertyOperation::Add,
 		EOverriddenState::Added,
 		TOptional<bool>(),
 		LOCTEXT("AddedCategoryTooltip", "This component has been added."),
@@ -69,6 +70,7 @@ const FOverridesWidgetStyleKey& FOverridesWidgetStyleKeys::Added()
 const FOverridesWidgetStyleKey& FOverridesWidgetStyleKeys::None()
 {
 	static const FOverridesWidgetStyleKey None{"OverrideNone",
+		EOverriddenPropertyOperation::None,
 		EOverriddenState::NoOverrides,
 		TOptional<bool>(),
 		LOCTEXT("NoneCategoryTooltip", "No override."),
@@ -86,6 +88,7 @@ const FOverridesWidgetStyleKey& FOverridesWidgetStyleKeys::Removed()
 const FOverridesWidgetStyleKey& FOverridesWidgetStyleKeys::Inside()
 {
 	static const FOverridesWidgetStyleKey Inside{"OverrideInside",
+		EOverriddenPropertyOperation::Modified,
 		EOverriddenState::HasOverrides,
 		TOptional<bool>(),
 		LOCTEXT("InsideCategoryTooltip", "At least one of this component's properties has been overridden."),
@@ -103,7 +106,8 @@ const FOverridesWidgetStyleKey& FOverridesWidgetStyleKeys::HereInside()
 const FOverridesWidgetStyleKey& FOverridesWidgetStyleKeys::Inherited()
 {
 	static const FOverridesWidgetStyleKey Inherited{"OverrideInherited",
-		EOverriddenState::AllOverridden,
+		EOverriddenPropertyOperation::Replace,
+		TOptional<EOverriddenState>(),
 		true,
 		LOCTEXT("InheritedCategoryTooltip", "This component's parent entity has been overridden."),
 		LOCTEXT("InheritedPropertyTooltip", "This property's parent component has been overridden.")
@@ -128,17 +132,19 @@ TAttribute<EVisibility> FOverridesWidgetStyleKey::GetVisibilityAttribute(const T
 	    {
 		    UObject* OverriddenObject = OverriddenObjectWeakPtr.Get();
 
-			FPropertyVisitorPath Path;
+			bool bIsVisible = false;
 			if (bIsProperty)
 			{
-				Path = FPropertyVisitorPath(FPropertyChangedEvent(nullptr), *PropertyChain.Get());
+				bool bInherited = false;
+				bIsVisible =  VisibleOverriddenPropertyOperation == Manager.GetOverriddenPropertyOperation(OverriddenObject, FPropertyChangedEvent(nullptr), *PropertyChain.Get(), &bInherited) &&
+							  (!bStateInherited.IsSet() || bStateInherited.GetValue() == bInherited);
+			}
+			else if (VisibleOverriddenState.IsSet())
+			{
+				bIsVisible = VisibleOverriddenState.GetValue() == Manager.GetOverriddenState(OverriddenObject);
 			}
 
-			bool bInherited = false;
-			const bool bIsVisible = VisibleOverriddenState.GetValue() == Manager.GetOverriddenState(OverriddenObject, &UE::PropertyVisibility::ConsiderPropertyForOverriddenState, Path, &bInherited) &&
-									(!bStateInherited.IsSet() || bStateInherited.GetValue() == bInherited);
-
-			if (bIsVisible)
+			if ( bIsVisible )
 			{
 				return EVisibility::Visible;
 			}
@@ -153,11 +159,13 @@ FOverridesWidgetStyleKey::FOverridesWidgetStyleKey(FName InName) : Name{InName}
 }
 
 FOverridesWidgetStyleKey::FOverridesWidgetStyleKey(FName InName,
+													EOverriddenPropertyOperation InOverriddenPropertyOperation,
 													const TOptional<EOverriddenState>& InOverriddenState,
 													const TOptional<bool>& bInStateInherited /*= TOptional<bool>()*/,
 													const FText& InCategoryTooltip,
 													const FText& InPropertyTooltip) :
    Name(InName),
+   VisibleOverriddenPropertyOperation(InOverriddenPropertyOperation),
    VisibleOverriddenState(InOverriddenState),
    bStateInherited(bInStateInherited),
    bCanBeVisible(true),

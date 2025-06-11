@@ -11,7 +11,7 @@ namespace UE
 	 * Helper method that calls the pre and post change notification responsible for overriding an object.
 	 * This is the preferred way to override because it will notify listeners
 	 * @param Object to override all it's properties */
-	COREUOBJECT_API void SendOverrideAllObjectPropertiesEvent(TNotNull<UObject*> Object);
+	COREUOBJECT_API void SendOverrideObjectEvent(TNotNull<UObject*> Object);
 
 	/**
 	 * Helper method that calls the pre and post change notification responsible for clearing the overrides of an object.

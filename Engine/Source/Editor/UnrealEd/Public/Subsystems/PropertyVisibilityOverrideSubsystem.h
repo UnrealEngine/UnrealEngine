@@ -9,11 +9,6 @@
 class FProperty;
 class UObject;
 
-namespace UE::PropertyVisibility
-{
-	UNREALED_API bool ConsiderPropertyForOverriddenState(TNotNull<const FProperty*> Property);
-}
-
 /** Bindable event for external objects to hook into ControlRig-level execution */
 DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldHidePropertyDelegate, const FProperty*);
 

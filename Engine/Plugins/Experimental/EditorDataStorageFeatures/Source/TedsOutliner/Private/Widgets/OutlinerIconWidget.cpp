@@ -21,7 +21,7 @@ namespace UE::OutlinerIconWidget::Local
 			return FAppStyle::GetBrush("SceneOutliner.OverrideAddedBase");
 
 		case EOverriddenState::AllOverridden:
-			return FAppStyle::GetBrush("SceneOutliner.OverrideBase");
+			// Not implemented yet
 			break;
 
 		case EOverriddenState::HasOverrides:
@@ -47,7 +47,8 @@ namespace UE::OutlinerIconWidget::Local
 			return FAppStyle::GetBrush("SceneOutliner.OverrideAdded");
 
 		case EOverriddenState::AllOverridden:
-			return FAppStyle::GetBrush("SceneOutliner.OverrideHere");
+			// Not implemented yet
+			break;
 
 		case EOverriddenState::HasOverrides:
 			return FAppStyle::GetBrush("SceneOutliner.OverrideInside");
@@ -72,7 +73,8 @@ namespace UE::OutlinerIconWidget::Local
 			return LOCTEXT("OverrideAddedTooltip", "This entity has been added.");
 
 		case EOverriddenState::AllOverridden:
-			return LOCTEXT("OverrideAddedTooltip", "This entity has all its properties overridden.");
+			// Not implemented yet
+			break;
 
 		case EOverriddenState::HasOverrides:
 			return LOCTEXT("OverrideInsideTooltip", "At least one property or child has an override.");

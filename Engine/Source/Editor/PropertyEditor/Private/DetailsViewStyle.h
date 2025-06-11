@@ -28,15 +28,18 @@ public:
 	PROPERTYEDITOR_API FOverridesWidgetStyleKey(FName InName);
 
 	/**
-	 * The constructor for the style key that initializes the Overridden state members
-	 *
-	 * @param InName the FName which is the name of the key
-	 * @param InOverriddenState the overridden state for components for which this style is visible
-	 * @param bInStateInherited take into account if the state was inherited or not, not set means anything
-	 * @param InCategoryTooltip tooltip for this widget if it is a category
-	 * @param InPropertyTooltip tooltip for this widget if it is a property
-	 */
+ * The constructor for the style key that initializes the Overridden state members
+ *
+ * @param InName the FName which is the name of the key
+ * @param InOverriddenPropertyOperation the overridden property operation for which this style is visible
+ * @param InOverriddenState the overridden state for components for which this style is visible
+ * @param bInStateInherited take into account if the state was inherited or not, not set means anything
+ * @param InCategoryTooltip tooltip for this widget if it is a category
+ * @param InPropertyTooltip tooltip for this widget if it is a property
+
+ */
 	PROPERTYEDITOR_API FOverridesWidgetStyleKey(FName InName, 
+												EOverriddenPropertyOperation InOverriddenPropertyOperation,
 												const TOptional<EOverriddenState>& InOverriddenState,
 												const TOptional<bool>& bInStateInherited = TOptional<bool>(),
 												const FText& InCategoryTooltip = FText::GetEmpty(),
@@ -61,7 +64,7 @@ public:
 	 * Creates a TAttribute<EVisibility> which indicates the EVisibility for this widget style
 	 * 
 	 * @param PropertyChain points to the FEditPropertyChain for the Property, if this style is for a Property, else it is nullptr
-	 * @param OverriddenObjectWeakPtr the UObject associated with this widget style
+	 * @param OverriddenObject the UObject associated with this widget style
 	 * @return 
 	 */
 	TAttribute<EVisibility> GetVisibilityAttribute(const TSharedPtr<FEditPropertyChain>& PropertyChain, TWeakObjectPtr<UObject>& OverriddenObjectWeakPtr) const;
@@ -70,6 +73,11 @@ public:
 	 * the name of the key
 	 */
 	const FName Name;
+
+	/**
+	 * The EOverriddenPropertyOperation for which this style is visible for a property
+	 */
+	const TOptional<EOverriddenPropertyOperation> VisibleOverriddenPropertyOperation;
 
 	/**
 	 * The EOverriddenState for which this style is visible for a UObject

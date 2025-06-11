@@ -563,13 +563,6 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 		// Special handling for array of instanced subobjects 
 		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(CurrentProperty))
 		{
-			// This code handles inner properties at the same time as the container property,
-			// skip the container one if the next one is equal to its inner property
-			if (NextPropertyIterator && NextPropertyIterator->Property == ArrayProperty->Inner)
-			{
-				++PropertyIterator;
-				++NextPropertyIterator;
-			}
 			ArrayIndex = PropertyIterator->Index;
 			checkf(ArrayIndex == INDEX_NONE || PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::ContainerIndex, TEXT("Expecting a container index"));
 
@@ -607,21 +600,8 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 		// Special handling for maps and values of instance subobjects
 		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(CurrentProperty))
 		{
-			// This code handles inner properties at the same time as the container property,
-			// skip the container one if the next one is equal to one of its inner properties
-			if (NextPropertyIterator && 
-			    (NextPropertyIterator->Property == MapProperty->KeyProp ||
-				 NextPropertyIterator->Property == MapProperty->ValueProp) )
-			{
-				++PropertyIterator;
-				++NextPropertyIterator;
-			}
-
 			ArrayIndex = PropertyIterator->Index;
-			checkf(ArrayIndex == INDEX_NONE || 
-				PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::ContainerIndex || 
-				PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::MapKey || 
-				PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::MapValue, TEXT("Expecting a container type"));
+			checkf(ArrayIndex == INDEX_NONE || PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::ContainerIndex, TEXT("Expecting a container index"));
 
 			checkf(MapProperty->ValueProp, TEXT("Expecting a value type for Maps"));
 			FScriptMapHelper MapHelper(MapProperty, SubValuePtr);
@@ -734,13 +714,6 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 		// Special handling for array of instanced subobjects 
 		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(CurrentProperty))
 		{
-			// This code handles inner properties at the same time as the container property,
-			// skip the container one if the next one is equal to its inner property
-			if (NextPropertyIterator && NextPropertyIterator->Property == ArrayProperty->Inner)
-			{
-				++PropertyIterator;
-				++NextPropertyIterator;
-			}
 			ArrayIndex = PropertyIterator->Index;
 			checkf(ArrayIndex == INDEX_NONE || PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::ContainerIndex, TEXT("Expecting a container index"));
 
@@ -786,28 +759,15 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 		// Special handling for maps and values of instance subobjects 
 		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(CurrentProperty))
 		{
-			// This code handles inner properties at the same time as the container property,
-			// skip the container one if the next one is equal to one of its inner properties
-			if (NextPropertyIterator && 
-			    (NextPropertyIterator->Property == MapProperty->KeyProp ||
-				 NextPropertyIterator->Property == MapProperty->ValueProp) )
-			{
-				++PropertyIterator;
-				++NextPropertyIterator;
-			}
-
 			ArrayIndex = PropertyIterator->Index;
-			checkf(ArrayIndex == INDEX_NONE || 
-				PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::ContainerIndex || 
-				PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::MapKey || 
-				PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::MapValue, TEXT("Expecting a container type"));
+			checkf(ArrayIndex == INDEX_NONE || PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::ContainerIndex, TEXT("Expecting a container index"));
 
 			FScriptMapHelper MapHelper(MapProperty, SubValuePtr);
 
 			const int32 InternalMapIndex = ArrayIndex != INDEX_NONE ? MapHelper.FindInternalIndex(ArrayIndex) : INDEX_NONE;
 			const FObjectPropertyBase* ValueObjectProperty = CastField<FObjectPropertyBase>(MapProperty->ValueProp);
 
-			// If there is a next node, it is probably because the map value is holding an instanced subobject and the user is changing value on it.
+			// If there is a next node, it is probably because the map value is holding a instanced subobject and the user is changing value on it.
 			// So forward the call to the instanced subobject
 			if (NextPropertyIterator)
 			{
@@ -918,9 +878,20 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 	FOverridableManager& OverridableManager = FOverridableManager::Get();
 	if (!PropertyIterator)
 	{
-		checkf(ParentPropertyNode == &RootNode, TEXT("Only expecting the root node in this code path"));
+		if (ParentPropertyNode && Notification == EPropertyNotificationType::PostEdit)
+		{
+			// Sub-property overrides are not needed from now on, so clear them
+			ParentPropertyNode->Reset();
 
-		NotifyAllPropertyChange(ParentPropertyNode, Notification, ChangeType, Owner->GetClass(), Owner);
+			// Replacing this entire property
+			ParentPropertyNode->Operation = EOverriddenPropertyOperation::Replace;
+
+			// If we are overriding the root node, need to propagate the overrides to all instanced sub object
+			if (&RootNode == ParentPropertyNode)
+			{
+				OverridableManager.PropagateOverrideToInstancedSubObjects(Owner);
+			}
+		}
 		return;
 	}
 
@@ -959,20 +930,13 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 
 	// Because the PreEdit API doesn't provide Index info, we need to snapshot changed containers during pre-edit
 	// so we can intuit which element was removed during PostEdit. This is a map-like structure that stores the latest snapshot for each contianer property
-	struct FContainerInfo
-	{
-		const UObject* Owner = nullptr;
-		const FProperty* Property = nullptr;
-	};
 	static struct
 	{
-		// There's not many elements so we're using an array of TPairs for cache friendliness. A TMap would work fine here as well.
-		uint8* Find(const UObject* ContainerOwner, const FProperty* ContainerProperty) const
+		uint8* Find(const FProperty* ContainerProperty) const
 		{
-			for (const TPair<FContainerInfo, uint8*>& Element : Data)
+			for (const TPair<const FProperty*, uint8*>& Element : Data)
 			{
-				if (Element.Key.Owner == ContainerOwner &&
-					Element.Key.Property == ContainerProperty)
+				if (Element.Key == ContainerProperty)
 				{
 					return Element.Value;
 				}
@@ -980,12 +944,11 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			return nullptr;
 		}
 
-		void Free(const UObject* ContainerOwner, const FProperty* ContainerProperty)
+		void Free(const FProperty* ContainerProperty)
 		{
 			for (int32 I = 0; I < Data.Num(); ++I)
 			{
-				if (Data[I].Key.Owner == ContainerOwner &&
-					Data[I].Key.Property == ContainerProperty)
+				if (Data[I].Key == ContainerProperty)
 				{
 					ContainerProperty->DestroyValue(Data[I].Value);
 					FMemory::Free(Data[I].Value);
@@ -996,19 +959,19 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			checkf(false, TEXT("Expecting a matching property to the allocated memory"));
 		}
 
-		uint8* FindOrAdd(const UObject* ContainerOwner, const FProperty* ContainerProperty)
+		uint8* FindOrAdd(const FProperty* ContainerProperty)
 		{
-			if (uint8* Found = Find(ContainerOwner, ContainerProperty))
+			if (uint8* Found = Find(ContainerProperty))
 			{
 				return Found;
 			}
-			FContainerInfo Key = {ContainerOwner, ContainerProperty};
-			int32 I = Data.Add({ Key, (uint8*)FMemory::Malloc(ContainerProperty->GetSize(), ContainerProperty->GetMinAlignment()) });
+			int32 I = Data.Add({ ContainerProperty, (uint8*)FMemory::Malloc(ContainerProperty->GetSize(), ContainerProperty->GetMinAlignment()) });
 			ContainerProperty->InitializeValue(Data[I].Value);
 			return Data[I].Value;
 		}
 
-		TArray<TPair<FContainerInfo, uint8*>> Data;
+		// There's not many elements so we're using an array of TPairs for cache friendliness. A TMap would work fine here as well.
+		TArray<TPair<const FProperty*, uint8*>> Data;
 	} SavedPreEditContainers;
 
 	FPropertyVisitorPath::Iterator NextPropertyIterator = PropertyIterator+1;
@@ -1018,15 +981,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 		if (FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(ArrayProperty->Inner))
 		{
 			FScriptArrayHelper ArrayHelper(ArrayProperty, SubValuePtr);
-
-			// This code handles inner properties at the same time as the container property,
-			// skip the container one if the next one is equal to its inner property
-			if (NextPropertyIterator && NextPropertyIterator->Property == ArrayProperty->Inner)
-			{
-				++PropertyIterator;
-				++NextPropertyIterator;
-			}
-			int ArrayIndex = PropertyIterator->Index;
+			int32 ArrayIndex = PropertyIterator->Index;
 			checkf(ArrayIndex == INDEX_NONE || PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::ContainerIndex, TEXT("Expecting a container index"));
 
 			if (!NextPropertyIterator)
@@ -1035,7 +990,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 
 				if (Notification == EPropertyNotificationType::PreEdit)
 				{
-					FScriptArrayHelper PreEditArrayHelper(ArrayProperty, SavedPreEditContainers.FindOrAdd(Owner, ArrayProperty));
+					FScriptArrayHelper PreEditArrayHelper(ArrayProperty, SavedPreEditContainers.FindOrAdd(ArrayProperty));
 					PreEditArrayHelper.EmptyAndAddValues(ArrayHelper.Num());
 					for (int32 i = 0; i < ArrayHelper.Num(); i++)
 					{
@@ -1044,7 +999,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 					return;
 				}
 
-				FScriptArrayHelper PreEditArrayHelper(ArrayProperty, SavedPreEditContainers.Find(Owner, ArrayProperty));
+				FScriptArrayHelper PreEditArrayHelper(ArrayProperty, SavedPreEditContainers.Find(ArrayProperty));
 
 				auto ArrayReplace = [&]
 				{
@@ -1055,12 +1010,19 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 					}
 
 					// This is a case of the entire array is overridden
-					// Need to loop through every sub object and override all properties
+					// Need to loop through every sub object and setup them up as overridden
 					for (int i = 0; i < ArrayHelper.Num(); ++i)
 					{
 						if (UObject* SubObject = TryGetInstancedSubObjectValue(InnerObjectProperty, ArrayHelper.GetElementPtr(i)))
 						{
-							OverridableManager.OverrideAllObjectProperties(SubObject);
+							if(SubPropertyNode)
+							{
+								const FOverriddenPropertyNodeID SubObjectID(SubObject);
+								FOverriddenPropertyNode& SubObjectNode = FindOrAddNode(*SubPropertyNode, SubObjectID);
+								SubObjectNode.Operation = EOverriddenPropertyOperation::Replace;
+							}
+
+							OverridableManager.OverrideInstancedSubObject(Owner, SubObject);
 						}
 					}
 				};
@@ -1236,29 +1198,15 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 		FObjectPropertyBase* ValueObjectProperty = CastField<FObjectPropertyBase>(MapProperty->ValueProp);
 
 		FScriptMapHelper MapHelper(MapProperty, SubValuePtr);
-
-		// This code handles inner properties at the same time as the container property,
-		// skip the container one if the next one is equal to one of its inner properties
-		if (NextPropertyIterator && 
-		    (NextPropertyIterator->Property == MapProperty->KeyProp ||
-			 NextPropertyIterator->Property == MapProperty->ValueProp) )
-		{
-			++PropertyIterator;
-			++NextPropertyIterator;
-		}
-
 		int32 LogicalMapIndex = PropertyIterator->Index;
-		checkf(LogicalMapIndex == INDEX_NONE || 
-			PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::ContainerIndex || 
-			PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::MapKey || 
-			PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::MapValue, TEXT("Expecting a container type"));
+		checkf(LogicalMapIndex == INDEX_NONE || PropertyIterator->PropertyInfo == EPropertyVisitorInfoType::ContainerIndex, TEXT("Expecting a container index type"));
 
 		int32 InternalMapIndex = LogicalMapIndex != INDEX_NONE ? MapHelper.FindInternalIndex(LogicalMapIndex) : INDEX_NONE;
 		if (!NextPropertyIterator)
 		{
 			if (Notification == EPropertyNotificationType::PreEdit)
 			{
-				FScriptMapHelper PreEditMapHelper(MapProperty, SavedPreEditContainers.FindOrAdd(Owner, MapProperty));
+				FScriptMapHelper PreEditMapHelper(MapProperty, SavedPreEditContainers.FindOrAdd(MapProperty));
 				PreEditMapHelper.EmptyValues();
 				for (FScriptMapHelper::FIterator It(MapHelper); It; ++It)
 				{
@@ -1267,7 +1215,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				return;
 			}
 
-			uint8* SavedPreEditMap = SavedPreEditContainers.Find(Owner, MapProperty);
+			uint8* SavedPreEditMap = SavedPreEditContainers.Find(MapProperty);
 			checkf(SavedPreEditMap, TEXT("Expecting the same property as the pre edit flow"));
 			FScriptMapHelper PreEditMapHelper(MapProperty, SavedPreEditMap);
 			// The logical should map directly to the pre edit map internal index as we skipped all of the invalid entries
@@ -1275,7 +1223,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 
 			ON_SCOPE_EXIT
 			{
-				SavedPreEditContainers.Free(Owner, MapProperty);
+				SavedPreEditContainers.Free(MapProperty);
 			};
 
 			auto MapReplace = [&]()
@@ -1301,11 +1249,11 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 					//if (UObject* KeySubObject = TryGetInstancedSubObjectValue(KeyObjectProperty, MapHelper.GetKeyPtr(It.GetInternalIndex())))
 					//{
 					//	checkf(false, TEXT("Keys as an instanced subobject is not supported yet"));
-					//	OverridableManager.OverrideAllObjectProperties(KeySubObject);
+					//	OverridableManager.OverrideInstancedSubObject(Owner, KeySubObject);
 					//}
 					if (UObject* ValueSubObject = TryGetInstancedSubObjectValue(ValueObjectProperty, MapHelper.GetValuePtr(It.GetInternalIndex())))
 					{
-						OverridableManager.OverrideAllObjectProperties(ValueSubObject);
+						OverridableManager.OverrideInstancedSubObject(Owner, ValueSubObject);
 					}
 				}
 			};
@@ -1444,19 +1392,14 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			}
 		}
 	}
-	else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	else if (Property->IsA<FStructProperty>())
 	{
-		// No individual property serialization from this point on
-		if (StructProperty->Struct->UseNativeSerialization())
+		if (!NextPropertyIterator)
 		{
 			if (Notification == EPropertyNotificationType::PostEdit && SubPropertyNode)
 			{
 				SubPropertyNode->Operation = EOverriddenPropertyOperation::Replace;
 			}
-		}
-		else if (!NextPropertyIterator)
-		{
-			NotifyAllPropertyChange(SubPropertyNode, Notification, ChangeType, StructProperty->Struct, SubValuePtr);
 		}
 		else
 		{
@@ -1466,47 +1409,14 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 	}
 	else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
 	{
-		UObject* SubObject = TryGetInstancedSubObjectValue(ObjectProperty, SubValuePtr);
-		if (Notification == EPropertyNotificationType::PreEdit)
-		{
-			uint8* PreEditValuePtr = SavedPreEditContainers.FindOrAdd(Owner, ObjectProperty);
-			ObjectProperty->SetObjectPtrPropertyValue(PreEditValuePtr, SubObject);
-		}
-
-		ON_SCOPE_EXIT
-		{
-			if (Notification == EPropertyNotificationType::PostEdit)
-			{
-				SavedPreEditContainers.Free(Owner, ObjectProperty);
-			}
-		};
-
 		if (!NextPropertyIterator)
 		{
-			if (Notification == EPropertyNotificationType::PostEdit)
+			if (Notification == EPropertyNotificationType::PostEdit && SubPropertyNode)
 			{
-				if (SubPropertyNode)
-				{
-					SubPropertyNode->Operation = EOverriddenPropertyOperation::Replace;
-				}
-
-				uint8* PreEditValuePtr = SavedPreEditContainers.Find(Owner, ObjectProperty);
-				checkf(PreEditValuePtr, TEXT("Expecting a previous stored subobjectproperty"));
-				UObject* OldSubObject = TryGetInstancedSubObjectValue(ObjectProperty, PreEditValuePtr);
-
-				// Handle the case where subobject was nulled out by clearing any previous edit as the reinstancer can still find this object as it might not be GC'd yet
-				if (OldSubObject && OldSubObject != SubObject)
-				{
-					OverridableManager.ClearOverrides(OldSubObject);
-				}
-				// If the object stayed the same, that means the users want to override all object properties
-				else if (SubObject && SubObject == OldSubObject)
-				{
-					OverridableManager.OverrideAllObjectProperties(SubObject);
-				}
+				SubPropertyNode->Operation = EOverriddenPropertyOperation::Replace;
 			}
 		}
-		else if (SubObject)
+		else if (UObject* SubObject = TryGetInstancedSubObjectValue(ObjectProperty, SubValuePtr))
 		{
 			// This should not be needed in the property grid, as it should already been called on the subobject.
 			OverridableManager.NotifyPropertyChange(Notification, SubObject, NextPropertyIterator, ChangeType);
@@ -1537,22 +1447,6 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			// Replacing this entire property
 			SubPropertyNode->Operation = EOverriddenPropertyOperation::Replace;
 		}
-	}
-}
-
-void FOverriddenPropertySet::NotifyAllPropertyChange(FOverriddenPropertyNode* ParentPropertyNode, const EPropertyNotificationType Notification, const EPropertyChangeType::Type ChangeType, TNotNull<const UStruct*> Struct, const void* Data)
-{
-	for (TFieldIterator<FProperty> It(Struct, EFieldIteratorFlags::IncludeSuper); It; ++It)
-	{
-		// Skip always overridden properties
-		if (It->HasAnyPropertyFlags(CPF_ExperimentalAlwaysOverriden))
-		{
-			continue;
-		}
-
-		bool bNeedsCleanup = false;
-		FPropertyVisitorPath Path(FPropertyVisitorInfo(It.operator*()));
-		NotifyPropertyChange(ParentPropertyNode, Notification, Path.GetRootIterator(), ChangeType, Data, bNeedsCleanup);
 	}
 }
 
