@@ -346,7 +346,7 @@ void UDynamicMaterialModelEditorOnlyData::CreateMaterial()
 		MaterialModel->DynamicMaterial = Cast<UMaterial>(MaterialFactory->FactoryCreateNew(
 			UMaterial::StaticClass(),
 			MaterialModel,
-			NAME_None,
+			TEXT("GeneratedMaterial"),
 			RF_DuplicateTransient | RF_TextExportTransient | RF_Public,
 			nullptr,
 			GWarn
