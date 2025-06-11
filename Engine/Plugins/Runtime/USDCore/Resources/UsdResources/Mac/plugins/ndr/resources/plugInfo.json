@@ -7,7 +7,7 @@
                     "NdrParserPlugin": {}
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_ndr.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_ndr.dylib", 
             "Name": "ndr", 
             "ResourcePath": "resources", 
             "Root": "..", 

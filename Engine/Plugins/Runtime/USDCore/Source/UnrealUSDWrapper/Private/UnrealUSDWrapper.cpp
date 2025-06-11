@@ -1083,29 +1083,30 @@ public:
 #endif	  // PLATFORM_WINDOWS
 
 #ifdef USE_LIBRARIES_FROM_PLUGIN_FOLDER
-		// e.g. "../../../Engine/Plugins/Runtime/USDCore/Source/ThirdParty"
+		// e.g. "../../../Engine/Plugins/Runtime/USDCore/Source/ThirdParty/USD"
 		FString TargetDllFolder = FPaths::Combine(
 			IPluginManager::Get().FindPlugin(TEXT("USDCore"))->GetBaseDir(),
 			TEXT("Source"),
-			TEXT("ThirdParty")
+			TEXT("ThirdParty"),
+			TEXT("USD")
 		);
 
 #if PLATFORM_WINDOWS
 		// VS2015 aligns with UnrealBuildTool's
 		// Target.WindowsPlatform.GetVisualStudioCompilerVersionName()
 #if PLATFORM_CPU_ARM_FAMILY
-		TargetDllFolder /= FPaths::Combine(TEXT("USD"), TEXT("VS2015"), TEXT("ARM64"), TEXT("bin"));
+		TargetDllFolder /= FPaths::Combine(TEXT("VS2015"), TEXT("ARM64"), TEXT("bin"));
 #else
-		TargetDllFolder /= FPaths::Combine(TEXT("USD"), TEXT("VS2015"), TEXT("x64"), TEXT("bin"));
+		TargetDllFolder /= FPaths::Combine(TEXT("VS2015"), TEXT("x64"), TEXT("bin"));
 #endif
 #elif PLATFORM_LINUX
 #if PLATFORM_CPU_ARM_FAMILY
-		TargetDllFolder /= FPaths::Combine(TEXT("USD"), TEXT("Unix"), TEXT("aarch64-unknown-linux-gnueabi"), TEXT("lib"));
+		TargetDllFolder /= FPaths::Combine(TEXT("Unix"), TEXT("aarch64-unknown-linux-gnueabi"), TEXT("lib"));
 #else
-		TargetDllFolder /= FPaths::Combine(TEXT("USD"), TEXT("Unix"), TEXT("x86_64-unknown-linux-gnu"), TEXT("lib"));
+		TargetDllFolder /= FPaths::Combine(TEXT("Unix"), TEXT("x86_64-unknown-linux-gnu"), TEXT("lib"));
 #endif
 #elif PLATFORM_MAC
-		TargetDllFolder /= FPaths::Combine(TEXT("Mac"), TEXT("bin"));
+		TargetDllFolder /= FPaths::Combine(TEXT("Mac"), TEXT("lib"));
 #endif	  // PLATFORM_WINDOWS
 
 #else

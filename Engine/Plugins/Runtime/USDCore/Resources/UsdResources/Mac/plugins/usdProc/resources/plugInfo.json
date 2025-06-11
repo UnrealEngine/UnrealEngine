@@ -19,7 +19,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_usdProc.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdProc.dylib", 
             "Name": "usdProc", 
             "ResourcePath": "resources", 
             "Root": "..", 

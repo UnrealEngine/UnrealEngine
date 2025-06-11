@@ -17,7 +17,7 @@
                     ]
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_usdSkelValidators.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdSkelValidators.dylib", 
             "Name": "usdSkelValidators", 
             "ResourcePath": "resources", 
             "Root": "..", 

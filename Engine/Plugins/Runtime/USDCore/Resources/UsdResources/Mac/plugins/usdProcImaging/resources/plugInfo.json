@@ -12,7 +12,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_usdProcImaging.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdProcImaging.dylib", 
             "Name": "usdProcImaging", 
             "ResourcePath": "resources", 
             "Root": "..", 

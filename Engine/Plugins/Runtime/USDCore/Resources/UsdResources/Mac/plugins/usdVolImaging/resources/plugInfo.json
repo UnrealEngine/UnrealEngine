@@ -19,7 +19,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_usdVolImaging.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdVolImaging.dylib",
             "Name": "usdVolImaging",
             "ResourcePath": "resources",
             "Root": "..",

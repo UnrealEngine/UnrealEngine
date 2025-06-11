@@ -14,7 +14,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_hdGp.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_hdGp.dylib", 
             "Name": "hdGp", 
             "ResourcePath": "resources", 
             "Root": "..", 

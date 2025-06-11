@@ -205,7 +205,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_usdPhysics.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdPhysics.dylib", 
             "Name": "usdPhysics", 
             "ResourcePath": "resources", 
             "Root": "..", 

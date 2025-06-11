@@ -52,7 +52,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_usdUI.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdUI.dylib", 
             "Name": "usdUI", 
             "ResourcePath": "resources", 
             "Root": "..", 

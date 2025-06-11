@@ -8,7 +8,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_hgiMetal.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_hgiMetal.dylib",
             "Name": "hgiMetal",
             "ResourcePath": "resources",
             "Root": "..",

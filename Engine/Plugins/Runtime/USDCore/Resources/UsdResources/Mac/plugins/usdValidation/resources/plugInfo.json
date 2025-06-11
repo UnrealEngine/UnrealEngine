@@ -14,7 +14,7 @@
                     ]
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_usdValidation.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdValidation.dylib", 
             "Name": "usdValidation", 
             "ResourcePath": "resources", 
             "Root": "..", 

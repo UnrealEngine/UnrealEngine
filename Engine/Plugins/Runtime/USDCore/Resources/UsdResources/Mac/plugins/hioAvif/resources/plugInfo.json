@@ -10,7 +10,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/hioAvif.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/hioAvif.dylib",
             "Name": "hioAvif",
             "ResourcePath": "resources",
             "Root": "..",

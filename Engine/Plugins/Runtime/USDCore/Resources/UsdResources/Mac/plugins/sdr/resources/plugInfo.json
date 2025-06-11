@@ -15,7 +15,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_sdr.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_sdr.dylib", 
             "Name": "sdr", 
             "ResourcePath": "resources", 
             "Root": "..", 

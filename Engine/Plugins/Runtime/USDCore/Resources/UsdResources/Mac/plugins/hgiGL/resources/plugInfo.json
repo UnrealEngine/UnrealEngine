@@ -8,7 +8,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_hgiGL.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_hgiGL.dylib",
             "Name": "hgiGL",
             "ResourcePath": "resources",
             "Root": "..",

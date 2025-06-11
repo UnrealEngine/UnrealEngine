@@ -123,8 +123,11 @@ namespace UnrealBuildTool.Rules
 
 					// USD
 					PublicSystemIncludePaths.Add(USDIncludeDirectory);
-					var USDBinDir = Path.Combine(ModuleDirectory, "..", "ThirdParty", "Mac", "bin");
-					foreach (string LibPath in Directory.EnumerateFiles(USDBinDir, "*.dylib", SearchOption.AllDirectories))
+					string USDLibDir = Path.Combine(
+						ThirdPartyUSDDirectory,
+						"Mac",
+						"lib");
+					foreach (string LibPath in Directory.EnumerateFiles(USDLibDir, "*.dylib", SearchOption.AllDirectories))
 					{
 						RuntimeModulePaths.Add(LibPath);
 					}

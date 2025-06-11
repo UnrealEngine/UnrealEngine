@@ -15,7 +15,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_hio.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_hio.dylib",
             "Name": "hio",
             "ResourcePath": "resources",
             "Root": "..",

@@ -63,7 +63,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_usdVol.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdVol.dylib", 
             "Name": "usdVol", 
             "ResourcePath": "resources", 
             "Root": "..", 

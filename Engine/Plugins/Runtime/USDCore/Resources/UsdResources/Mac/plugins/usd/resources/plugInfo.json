@@ -173,7 +173,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_usd.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usd.dylib", 
             "Name": "usd", 
             "ResourcePath": "resources", 
             "Root": "..", 

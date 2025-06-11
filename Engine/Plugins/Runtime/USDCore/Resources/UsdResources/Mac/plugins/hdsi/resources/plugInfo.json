@@ -10,7 +10,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/Mac/bin/libusd_hdsi.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_hdsi.dylib",
             "Name": "hdsi",
             "ResourcePath": "resources",
             "Root": "..",
