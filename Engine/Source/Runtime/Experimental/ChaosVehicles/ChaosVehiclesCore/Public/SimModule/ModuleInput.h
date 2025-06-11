@@ -356,6 +356,8 @@ public:
 	UE_API void NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, EModuleInputQuantizationType InInputQuantizationType);
 	UE_API void DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess,const FModuleInputValue& PreviousInputValue, EModuleInputQuantizationType InInputQuantizationType);
 
+	UE_API void Set(const FModuleInputValue& In);
+
 	UE_API void Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha);
 
 	UE_API void Merge(const FModuleInputValue& From);
@@ -371,6 +373,10 @@ public:
 	void SetApplyInputDecay(const bool bInApplyInputDecay) { bApplyInputDecay = bInApplyInputDecay; }
 	bool ShouldApplyInputDecay() const { return  bApplyInputDecay; }
 
+	/** After simulation first consumes the input, clear the value doesn't persist across multiple async physics ticks */
+	void SetClearAfterConsumed(const bool bInClearAfterConsumed) { bClearAfterConsumed = bInClearAfterConsumed; }
+	bool ShouldClearAfterConsumed() const { return  bClearAfterConsumed; }
+
 protected:
 	void SetMagnitude(float NewSize);
 
@@ -385,6 +391,10 @@ protected:
 
 	UPROPERTY()
 	bool bApplyInputDecay = false;
+
+	UPROPERTY()
+	bool bClearAfterConsumed = false;
+
 };
 
 // Supported getter specializations
@@ -514,12 +524,14 @@ struct FModuleInputSetup
 	{
 		Type = EModuleInputValueType::MBoolean;
 		bApplyInputDecay = false;
+		bClearAfterConsumed = false;
 	}
 
 	FModuleInputSetup(const FName& InName, const EModuleInputValueType& InType)
 		: Name(InName)
 		, Type(InType)
 		, bApplyInputDecay(false)
+		, bClearAfterConsumed(false)
 	{
 	}
 
@@ -537,6 +549,10 @@ struct FModuleInputSetup
 	/** During physics resimulation, apply decay for this input while it's being extrapolated */
 	UPROPERTY(EditAnywhere, Category = VehicleInput)
 	bool bApplyInputDecay;
+
+	/** After simulation first consumes the input, clear the value doesn't persist across multiple async physics ticks */
+	UPROPERTY(EditAnywhere, Category = VehicleInput)
+	bool bClearAfterConsumed;
 };
 
 class FScopedModuleInputInitializer
@@ -587,11 +603,11 @@ public:
 	{
 		if (Quantize)
 		{
-			InputValues[Index] = InValue.ReturnQuantized(InInputQuantizationType);
+			InputValues[Index].Set(InValue.ReturnQuantized(InInputQuantizationType));
 		}
 		else
 		{
-			InputValues[Index] = InValue;
+			InputValues[Index].Set(InValue);
 		}
 	}
 
@@ -637,6 +653,9 @@ public:
 
 	/**  Decay input during resimulation by DecayAmount which increases over resimulation frames from 0.0 -> 1.0 when the input is being reused */
 	UE_API void Decay(const float DecayAmount);
+
+	/** Clear input once it has been consumed if input is marked as sutch. Prevents same input being fed into simulation when the PT tick is running multiple times per GT tick */
+	UE_API void ClearConsumedInputs();
 
 	TArray<FModuleInputValue>& AccessInputValues() { return InputValues; }
 
@@ -761,3 +780,4 @@ public:
 };
 
 #undef UE_API 
+

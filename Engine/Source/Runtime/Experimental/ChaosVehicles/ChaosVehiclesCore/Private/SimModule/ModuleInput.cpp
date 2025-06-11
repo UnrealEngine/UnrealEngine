@@ -252,7 +252,8 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 	Ar.SerializeBits(&bIsNonZero, 1);
 	Ar.SerializeBits(&ValueType, 3);
 	Ar.SerializeBits(&bApplyInputDecay, 1);
-	
+	Ar.SerializeBits(&bClearAfterConsumed, 1);
+
 
 	if (bIsNonZero)
 	{
@@ -304,6 +305,7 @@ void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 	{
 		Ar.SerializeBits(&ValueType, 3);
 		Ar.SerializeBits(&bApplyInputDecay, 1);
+		Ar.SerializeBits(&bClearAfterConsumed, 1);
 	}
 
 	if (bIsNonZero)
@@ -366,10 +368,18 @@ void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& 
 		Value = PreviousInputValue.Value;
 		ValueInt = PreviousInputValue.ValueInt;
 		bApplyInputDecay = PreviousInputValue.bApplyInputDecay;
+		bClearAfterConsumed = PreviousInputValue.bClearAfterConsumed;
 		return;
 	}
 
 	NetSerialize(Ar, Map, bOutSuccess, InInputQuantizationType);
+}
+
+/** Set only the value without overriding the other properties in FModuleInputValue */
+void FModuleInputValue::Set(const FModuleInputValue& In)
+{
+	ValueInt = In.ValueInt;
+	Value += In.Value;
 }
 
 void FModuleInputValue::Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha)
@@ -557,6 +567,7 @@ void FModuleInputContainer::Initialize(TArray<FModuleInputSetup>& SetupData, FIn
 	{
 		int Index = AddInput(Setup.Type);
 		InputValues[Index].SetApplyInputDecay(Setup.bApplyInputDecay);
+		InputValues[Index].SetClearAfterConsumed(Setup.bClearAfterConsumed);
 		NameMapOut.Add(Setup.Name, Index);
 	}
 }
@@ -643,6 +654,17 @@ void FModuleInputContainer::Decay(const float DecayAmount)
 	for (int I = 0; I < InputValues.Num(); I++)
 	{
 		InputValues[I].Decay(DecayAmount);
+	}
+}
+
+void FModuleInputContainer::ClearConsumedInputs()
+{
+	for (int I = 0; I < InputValues.Num(); I++)
+	{
+		if (InputValues[I].ShouldClearAfterConsumed())
+		{
+			InputValues[I].Reset();
+		}
 	}
 }
 

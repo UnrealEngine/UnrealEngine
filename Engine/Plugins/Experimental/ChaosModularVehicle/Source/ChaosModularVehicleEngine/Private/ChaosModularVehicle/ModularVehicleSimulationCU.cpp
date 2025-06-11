@@ -139,6 +139,10 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 		{
 			VehicleSimulationCallback.Broadcast(DeltaSeconds, InputData, SimInputData, Proxy, RootParticle, SimModuleTree.Get());
 		}
+
+		// Clear those Inputs that we don't want to remain set if the physics simulation thread ticks more frames than the GT
+		InputData.PhysicsInputs.NetworkInputs.VehicleInputs.Container.ClearConsumedInputs();
+		InputData.PhysicsInputs.StateInputs.StateInputContainer.ClearConsumedInputs();
 	}
 
 }
