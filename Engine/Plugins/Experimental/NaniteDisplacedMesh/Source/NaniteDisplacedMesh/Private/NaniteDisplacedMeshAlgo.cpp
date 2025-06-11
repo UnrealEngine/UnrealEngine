@@ -14,6 +14,24 @@
 #include "AdaptiveTessellator.h"
 #include "Math/Bounds.h"
 
+template <typename T>
+inline T FallOff1D(const T Value, const T FallOffDist)
+{
+	ensure(Value <= T(1));
+	ensure(Value >= T(0));
+
+	if (Value < FallOffDist)
+	{
+		return FMath::SmoothStep(T(0.), FallOffDist, Value);
+	}
+	else if (Value > T(1) - FallOffDist)
+	{
+		return FMath::SmoothStep(T(0.), FallOffDist, (T(1) - Value));
+	}
+
+	return T(1.);
+}
+
 static FVector3f UserGetDisplacement(
 	const FVector3f& Barycentrics,
 	const FLerpVert& Vert0,
@@ -32,13 +50,17 @@ static FVector3f UserGetDisplacement(
 	UV += Vert1.UVs[0] * Barycentrics.Y;
 	UV += Vert2.UVs[0] * Barycentrics.Z;
 
+	float DisplacementWeight = 1.0f;
 	if ( EnumHasAnyFlags( Options, EDisplaceNaniteMeshOptions::IgnoreNonNormalizedDisplacementUVs ) )
 	{
-		if (UV.X < 0.0f || UV.X > 1.0f || UV.Y < 0.0f || UV.Y > 1.0f)
+		if (UV.X < DisplacementIndex || UV.X > DisplacementIndex + 1 || UV.Y < 0.0f || UV.Y > 1.0f)
 		{
 			return FVector3f::ZeroVector;
 		}
+
+		DisplacementWeight = FallOff1D(fmodf(UV[0], 1.f), 0.2f) * FallOff1D(fmodf(UV[1], 1.f), 0.2f);
 	}
+
 
 	const FVector3f Normal0 = FVector3f(Vert0.UVs[6].X, Vert0.UVs[6].Y, Vert0.UVs[7].X);
 	const FVector3f Normal1 = FVector3f(Vert1.UVs[6].X, Vert1.UVs[6].Y, Vert1.UVs[7].X);
@@ -58,7 +80,7 @@ static FVector3f UserGetDisplacement(
 
 	float Displacement = DisplacementMaps[ DisplacementIndex ].Sample( UV );
 
-	return Normal * Displacement;
+	return Normal * (Displacement * DisplacementWeight);
 }
 
 static FVector2f UserGetErrorBounds(
