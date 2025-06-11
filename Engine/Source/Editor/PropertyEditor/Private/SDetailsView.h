@@ -133,6 +133,14 @@ public:
 	virtual bool IsDefaultStyle() const override;
 
 private:
+	/** Minimal struct to hold section information. Note that the Name is the key, so is not present here. */
+	struct FSection
+	{
+		FText DisplayName;
+		int32 Order = 0;
+	};
+
+private:
 	/**
 	 * returns a pointer to a Customization that can be applied to all name widgets, if one exists
 	 */
@@ -200,8 +208,8 @@ private:
 	/** Called after an undo or redo operation occurs in the editor. */
 	void OnPostUndoRedo();
 
-	/** Get all section names and display names for the objects currently selected in the view. */
-	TMap<FName, FText> GetAllSections() const;
+	/** Get all sections, keyed by name for the objects currently selected in the view. */
+	TMap<FName, FSection> GetAllSections() const;
 
 	/** Rebuild the section selector widget after a selection has been changed. */
 	void RebuildSectionSelector();

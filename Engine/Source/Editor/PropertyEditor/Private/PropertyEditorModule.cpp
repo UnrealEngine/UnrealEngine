@@ -596,12 +596,12 @@ TSharedPtr<FPropertySection> FClassSectionMapping::FindSection(FName SectionName
 	return *Section;
 }
 
-TSharedRef<FPropertySection> FClassSectionMapping::FindOrAddSection(FName SectionName, FText DisplayName)
+TSharedRef<FPropertySection> FClassSectionMapping::FindOrAddSection(FName SectionName, FText DisplayName, const int32 Order)
 {
 	TSharedPtr<FPropertySection> Section = FindSection(SectionName);
 	if (!Section.IsValid())
 	{
-		Section = MakeShared<FPropertySection>(SectionName, DisplayName);
+		Section = MakeShared<FPropertySection>(SectionName, DisplayName, Order);
 		DefinedSections.Add(SectionName, Section);
 	}
 
@@ -656,7 +656,7 @@ void FPropertyEditorModule::RemoveSection(FName ClassName, FName SectionName)
 }
 
 
-TSharedRef<FPropertySection> FPropertyEditorModule::FindOrCreateSection(FName ClassName, FName SectionName, FText DisplayName)
+TSharedRef<FPropertySection> FPropertyEditorModule::FindOrCreateSection(FName ClassName, FName SectionName, FText DisplayName, const int32 Order)
 {
 	checkf(!ClassName.IsNone(), TEXT("Invalid class name given."));
 	checkf(!SectionName.IsNone(), TEXT("Invalid section name given."));
@@ -673,7 +673,7 @@ TSharedRef<FPropertySection> FPropertyEditorModule::FindOrCreateSection(FName Cl
 		ClassMapping = *ExistingMapping;
 	}
 
-	return ClassMapping->FindOrAddSection(SectionName, DisplayName);
+	return ClassMapping->FindOrAddSection(SectionName, DisplayName, Order);
 }
 
 TArray<TSharedPtr<FPropertySection>> FPropertyEditorModule::FindSectionsForCategory(const UStruct* Struct, FName CategoryName) const

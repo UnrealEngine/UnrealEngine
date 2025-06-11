@@ -132,10 +132,12 @@ public:
 	/**
 	 * @param InName		The internal name of this section.
 	 * @param InDisplayName	The localizable display name to show to the user.
+	 * @param InOrder		The order in which this section should be displayed. Lower values are displayed first.
 	 */
-	FPropertySection(FName InName, FText InDisplayName) : 
+	FPropertySection(FName InName, FText InDisplayName, const int32 InOrder = 0) : 
 		Name(InName),
-		DisplayName(InDisplayName)
+		DisplayName(InDisplayName),
+		Order(InOrder)
 	{
 	}
 
@@ -160,6 +162,9 @@ public:
 	/** Get the display name of this section. */
 	virtual FText GetDisplayName() const { return DisplayName; }
 
+	/** Get the (sort) order of this section, where the default is 0. */
+	virtual int32 GetOrder() const { return Order; }
+	
 private:
 
 	/** The internal name to use for this section. */
@@ -167,6 +172,9 @@ private:
 
 	/** The display name to use for this section. */
 	FText DisplayName;
+
+	/** The order in which this section should be displayed. Lower values are displayed first. */
+	int32 Order = 0;
 	
 	/** The set of categories that are added to this section. */
 	TSet<FName> AddedCategories;
@@ -192,8 +200,10 @@ public:
 
 	/**
 	 * Find or add a section of the given name.
+	 * Optionally, you can specify an order for the section to be displayed in. Lower values are displayed first.
+	 * Note that the default "All" section will always be displayed last.
 	 */
-	TSharedRef<FPropertySection> FindOrAddSection(FName SectionName, FText DisplayName);
+	TSharedRef<FPropertySection> FindOrAddSection(FName SectionName, FText DisplayName, const int32 Order = 0);
 
 	/** 
 	 * Remove a section of the given name.
@@ -318,9 +328,10 @@ public:
 	 * @param ClassName		The class to add a section mapping for.
 	 * @param SectionName	The section to find or create.
 	 * @param DisplayName	The display name to use for the section. If the section already exists for this class, the display name will not be replaced.
+	 * @param Order			The order in which this section should be displayed. Lower values are displayed first. The default "All" section will always be displayed last.
 	 * @return				A new section, or the existing one. 
 	 */
-	virtual TSharedRef<FPropertySection> FindOrCreateSection(FName ClassName, FName SectionName, FText DisplayName);
+	virtual TSharedRef<FPropertySection> FindOrCreateSection(FName ClassName, FName SectionName, FText DisplayName, const int32 Order = 0);
 
 	/** 
 	 * Find the section that the given category in the given struct should be a part of. 
