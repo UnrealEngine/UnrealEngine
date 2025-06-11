@@ -1918,8 +1918,6 @@ FText SFootageIngestWidget::GetTakeCountText() const
 
 FReply SFootageIngestWidget::OnImportTakesClicked()
 {
-	UEditorLoadingSavingSettings* Settings = GetMutableDefault<UEditorLoadingSavingSettings>();
-
 	for (TSharedPtr<FFootageCaptureSource> Src : CaptureSources)
 	{
 		if (Src->GetIngester().CanIngestTakes())
@@ -1942,7 +1940,6 @@ FReply SFootageIngestWidget::OnImportTakesClicked()
 					else
 					{
 						TakeIdsToImport.Emplace(TakeItem->TakeId);
-						AddAutoReimportExemption(Settings, TakeItem->DestinationFolder.ToString());
 						TakeItem->Status = EFootageTakeItemStatus::Ingest_Active;
 					}
 				}
@@ -1953,7 +1950,6 @@ FReply SFootageIngestWidget::OnImportTakesClicked()
 				for (TSharedPtr<FFootageTakeItem> TakeItem : TakesAlreadyImported)
 				{
 					TakeIdsToImport.Emplace(TakeItem->TakeId);
-					AddAutoReimportExemption(Settings, TakeItem->DestinationFolder.ToString());
 					TakeItem->Status = EFootageTakeItemStatus::Ingest_Active;
 				}
 			}
@@ -2667,13 +2663,14 @@ void SFootageIngestWidget::OnTargetPathChange(const FString& NewPath)
 
 #endif// TARGET_PATH_PICKER
 
+// Note: We no longer use this function. We use FMetaHumanCaptureSourceModule::PostEngineInit instead.
+// We will deprecate this function in 5.7 but are holding off for now to prevent an ABI breaking change.
 void SFootageIngestWidget::AddAutoReimportExemption(UEditorLoadingSavingSettings* Settings, FString DirectoryPath)
 {
 	// Add an exemption for files this module will create to the auto import setting. This places a restriction of
 	// the name of the directory we can use for import
 	FAutoReimportDirectoryConfig DirectoryConfig;
 	DirectoryConfig.SourceDirectory = DirectoryPath.Left(DirectoryPath.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1) + 1); // Everything up to the 2nd slash /Game/dir1/dir2 will be /Game/
-
 	FAutoReimportWildcard Wildcard;
 	DirectoryPath.RemoveFromStart(DirectoryConfig.SourceDirectory); //Directory path contains "/Game/" at the beginning
 	//quick-fixing the auto-reimport issue by reintroducing _Ingested folder;
@@ -2681,19 +2678,16 @@ void SFootageIngestWidget::AddAutoReimportExemption(UEditorLoadingSavingSettings
 	Wildcard.Wildcard = "*_Ingested/*";
 	Wildcard.bInclude = false;
 	DirectoryConfig.Wildcards.Add(Wildcard);
-
 	bool bSettingPresent = false;
 	for (int32 ConfigIndex = 0; ConfigIndex < Settings->AutoReimportDirectorySettings.Num() && !bSettingPresent; ++ConfigIndex)
 	{
 		const FAutoReimportDirectoryConfig& Config = Settings->AutoReimportDirectorySettings[ConfigIndex];
-
 		bSettingPresent = (Config.SourceDirectory == DirectoryConfig.SourceDirectory &&
 			Config.MountPoint == DirectoryConfig.MountPoint &&
 			Config.Wildcards.Num() == DirectoryConfig.Wildcards.Num() &&
 			Config.Wildcards[0].Wildcard == DirectoryConfig.Wildcards[0].Wildcard &&
 			Config.Wildcards[0].bInclude == DirectoryConfig.Wildcards[0].bInclude);
 	}
-
 	if (!bSettingPresent)
 	{
 		Settings->AutoReimportDirectorySettings.Add(DirectoryConfig);
