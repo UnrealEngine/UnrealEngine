@@ -294,7 +294,6 @@ void FUbaControllerModule::ReportJobProcessed(const FTaskResponse& InTaskRespons
 	if (CompileTask)
 	{
 		CompileTask->Finalize(InTaskResponse.ReturnCode);
-		delete CompileTask;
 	}
 }
 

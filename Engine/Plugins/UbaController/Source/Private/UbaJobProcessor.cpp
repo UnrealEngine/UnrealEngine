@@ -312,6 +312,7 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 				StorageServer_DeleteFile(Info->Processor->UbaStorageServer, TCHAR_TO_UBASTRING(*Info->InputFile));
 				StorageServer_DeleteFile(Info->Processor->UbaStorageServer, TCHAR_TO_UBASTRING(*Info->OutputFile));
 
+				delete Info->Task;
 				delete Info;
 			}
 		};
