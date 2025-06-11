@@ -36,6 +36,12 @@ void VNativeStruct::VisitReferencesImpl(TVisitor& Visitor)
 		Visitor.MarkNativeStructAsReachable(this);
 	}
 
+	// Imported types do not have shapes.
+	if (!EmergentType->Shape)
+	{
+		return;
+	}
+
 	// Visit the portion of this struct that is known to Verse
 	void* Data = GetData(*EmergentType->CppClassInfo);
 	for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)

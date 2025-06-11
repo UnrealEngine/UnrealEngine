@@ -1003,6 +1003,7 @@ namespace UnrealBuildTool
 			Inst("RequireConcreteDefaultField")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)
+				.Arg("FieldInitialized", Role.Use)
 				.Arg("FieldValue", Role.Use)
 				.Suspends();
 			Inst("ConstructNativeDefaultObject")
@@ -1012,21 +1013,6 @@ namespace UnrealBuildTool
 			Inst("NewObject")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Archetype", Role.Use)
-				.Suspends();
-
-			Inst("BeginProfileBlock")
-				.Arg("Dest", Role.UnifyDef)
-				.Suspends();
-
-			Inst("EndProfileBlock")
-				.Arg("WallTimeStart", Role.Use)
-				.Arg("UserTag", Role.Use)
-				// Locus Info
-				.Arg("SnippetPath", Role.Immediate, Arity.Fixed, "VUniqueString")
-				.Arg("BeginRow", Role.Use)
-				.Arg("BeginColumn", Role.Use)
-				.Arg("EndRow", Role.Use)
-				.Arg("EndColumn", Role.Use)
 				.Suspends();
 
 			string[] LoadFieldOps = ["LoadField", "LoadFieldICOffset", "LoadFieldICConstant", "LoadFieldICFunction", "LoadFieldICNativeFunction"];
@@ -1049,6 +1035,13 @@ namespace UnrealBuildTool
 				.Suspends();
 
 			Inst("UnifyField")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Object", Role.Use)
+				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+				.Arg("Value", Role.Use)
+				.Suspends();
+			Inst("InitializeVar")
+				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Arg("Value", Role.Use)
@@ -1095,6 +1088,20 @@ namespace UnrealBuildTool
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Scope", Role.Use)
 				.Const("Index", "uint32")
+				.Suspends();
+
+			Inst("BeginProfileBlock")
+				.Arg("Dest", Role.UnifyDef)
+				.Suspends();
+			Inst("EndProfileBlock")
+				.Arg("WallTimeStart", Role.Use)
+				.Arg("UserTag", Role.Use)
+				// Locus Info
+				.Arg("SnippetPath", Role.Immediate, Arity.Fixed, "VUniqueString")
+				.Arg("BeginRow", Role.Use)
+				.Arg("BeginColumn", Role.Use)
+				.Arg("EndRow", Role.Use)
+				.Arg("EndColumn", Role.Use)
 				.Suspends();
 
 			string[] ComparisonOps =

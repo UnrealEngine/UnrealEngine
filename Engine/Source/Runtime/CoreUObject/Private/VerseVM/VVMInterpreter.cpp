@@ -2105,6 +2105,9 @@ class FInterpreter
 		REQUIRE_CONCRETE(Object);
 		if (Object.IsUObject() && Object.AsUObject()->HasAnyFlags(RF_ClassDefaultObject))
 		{
+			VValue FieldInitialized = GetOperand(Op.FieldInitialized);
+			REQUIRE_CONCRETE(FieldInitialized);
+
 			VValue FieldValue = GetOperand(Op.FieldValue);
 			FOpResult Result = RequireConcreteFieldValue(FieldValue);
 			if (!Result.IsReturn())
@@ -2485,34 +2488,17 @@ class FInterpreter
 	{
 		const VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
-		VValue ValueOperand = GetOperand(Op.Value);
-		REQUIRE_CONCRETE(ValueOperand);
 		VUniqueString& FieldName = *Op.Name.Get();
+		VValue ValueOperand = GetOperand(Op.Value);
 
-		bool bSucceeded = false;
-
-		VValue UnwrappedObject;
+		VValue UnwrappedObject = ObjectOperand;
 		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
-			VValue WrappedObject = Wrapper->WrappedObject();
-			if (UObject* UEObject = WrappedObject.ExtractUObject())
-			{
-				UnwrappedObject = UEObject;
-			}
-			else if (VNativeStruct* NativeStruct = WrappedObject.DynamicCast<VNativeStruct>())
-			{
-				UnwrappedObject = *NativeStruct;
-			}
-			else
-			{
-				V_DIE("Currently, only wrapped `UObject`s and `VNativeStruct`s are supported for native objects!");
-			}
-		}
-		else
-		{
-			UnwrappedObject = ObjectOperand;
+			UnwrappedObject = Wrapper->WrappedObject();
+			V_DIE_UNLESS(UnwrappedObject.IsUObject() || UnwrappedObject.IsCellOfType<VNativeStruct>());
 		}
 
+		bool bSucceeded = false;
 		if (VObject* Object = UnwrappedObject.DynamicCast<VObject>())
 		{
 			const VEmergentType* EmergentType = Object->GetEmergentType();
@@ -2523,17 +2509,11 @@ class FInterpreter
 			switch (Field->Type)
 			{
 				case EFieldType::Offset:
-					checkSlow(Object->IsA<VValueObject>()); // Offset fields should only exist on non-native objects
+					checkSlow(Object->IsA<VValueObject>());
 					bSucceeded = Def(Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index], ValueOperand);
 					break;
 
-				case EFieldType::Constant:
-					bSucceeded = Def(Field->Value.Get(), ValueOperand);
-					break;
-
 				// NOTE: VNativeRef::Set only makes sense here because UnifyField is only used for initialization.
-				// These cases should only exist for when the object is a `VNativeStruct`, since how we wrap objects is
-				// enforced by convention.
 				case EFieldType::FProperty:
 				{
 					checkSlow(Object->IsA<VNativeStruct>());
@@ -2542,27 +2522,21 @@ class FInterpreter
 					bSucceeded = true;
 					break;
 				}
-				case EFieldType::FPropertyVar:
-				{
-					checkSlow(Object->IsA<VNativeStruct>());
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object->GetData(*EmergentType->CppClassInfo), Field->UProperty, ValueOperand.StaticCast<VVar>().Get(Context));
-					OP_RESULT_HELPER(Result);
-					bSucceeded = true;
-					break;
-				}
+
 				case EFieldType::FVerseProperty:
 					checkSlow(Object->IsA<VNativeStruct>());
 					bSucceeded = Def(*Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), ValueOperand);
 					break;
-				default:
-					V_DIE("Field: %s has an unsupported type; cannot unify!", *Op.Name.Get()->AsString());
+
+				case EFieldType::FPropertyVar:
+				case EFieldType::Constant:
+					V_DIE("Field %s has an unsupported type; cannot unify!", *FieldName.AsString());
 					break;
 			}
 		}
-		else if (UnwrappedObject.IsUObject())
+		else if (UObject* NativeObject = UnwrappedObject.ExtractUObject())
 		{
-			UObject* UEObject = UnwrappedObject.ExtractUObject();
-			UVerseClass* Class = CastChecked<UVerseClass>(UEObject->GetClass());
+			UVerseClass* Class = CastChecked<UVerseClass>(NativeObject->GetClass());
 			VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
 			const VShape::VEntry* Field = Shape.GetField(FieldName);
 			V_DIE_UNLESS(Field);
@@ -2571,86 +2545,152 @@ class FInterpreter
 				// NOTE: VNativeRef::Set only makes sense here because UnifyField is only used for initialization.
 				case EFieldType::FProperty:
 				{
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, UEObject, Field->UProperty, ValueOperand);
+					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, NativeObject, Field->UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					bSucceeded = true;
 					break;
 				}
-				case EFieldType::FPropertyVar:
-				{
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, UEObject, Field->UProperty, ValueOperand.StaticCast<VVar>().Get(Context));
-					OP_RESULT_HELPER(Result);
-					bSucceeded = true;
-					break;
-				}
+
 				case EFieldType::FVerseProperty:
 				{
-					VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject);
-
-					if (LIKELY(Slot.CanDefQuickly()) && ValueOperand.IsCell() && GUObjectArray.IsDisregardForGC(UEObject))
+					VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(NativeObject);
+					if (LIKELY(Slot.CanDefQuickly()) && ValueOperand.IsCell() && GUObjectArray.IsDisregardForGC(NativeObject))
 					{
 						ValueOperand.AsCell().AddRef(Context);
 						Slot.Set(Context, ValueOperand);
 						bSucceeded = true;
-						break;
 					}
-
-					bSucceeded = Def(Slot, ValueOperand);
+					else
+					{
+						bSucceeded = Def(Slot, ValueOperand);
+					}
 					break;
 				}
+
+				case EFieldType::Offset:
+				case EFieldType::FPropertyVar:
 				case EFieldType::Constant:
-					bSucceeded = Def(Field->Value.Get(), ValueOperand);
-					break;
-				default:
 					V_DIE("Field: %s has an unsupported type; cannot unify!", *FieldName.AsString());
 					break;
 			}
 		}
 		else
 		{
-			V_DIE("Unsupported operand to a `UnifyField` operation when attempting to unify %s!", *FieldName.AsString());
+			V_DIE("Unsupported object operand to UnifyField");
 		}
 
+		DEF(Op.Dest, GlobalFalse());
 		return bSucceeded ? FOpResult{FOpResult::Return} : FOpResult{FOpResult::Fail};
 	}
 
 	template <typename OpType>
-	FOpResult BeginProfileBlockImpl(OpType& Op)
+	FOpResult InitializeVarImpl(OpType& Op)
 	{
-		DEF(Op.Dest, VInt(Context, BitCast<int64>(FPlatformTime::Cycles64())));
+		VValue ObjectOperand = GetOperand(Op.Object);
+		REQUIRE_CONCRETE(ObjectOperand);
+		VUniqueString& FieldName = *Op.Name.Get();
+		VValue ValueOperand = GetOperand(Op.Value);
 
-		FVerseProfilingDelegates::RaiseBeginProfilingEvent();
+		VValue UnwrappedObject = ObjectOperand;
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		{
+			UnwrappedObject = Wrapper->WrappedObject();
+			V_DIE_UNLESS(UnwrappedObject.IsUObject() || UnwrappedObject.IsCellOfType<VNativeStruct>());
+		}
 
-		return FOpResult{FOpResult::Return};
-	}
+		bool bSucceeded = false;
+		if (VObject* Object = UnwrappedObject.DynamicCast<VObject>())
+		{
+			const VEmergentType* EmergentType = Object->GetEmergentType();
+			VShape* Shape = EmergentType->Shape.Get();
+			V_DIE_UNLESS(Shape != nullptr);
+			const VShape::VEntry* Field = Shape->GetField(FieldName);
+			V_DIE_UNLESS(Field != nullptr);
+			switch (Field->Type)
+			{
+				case EFieldType::Offset:
+				{
+					checkSlow(Object->IsA<VValueObject>());
+					VVar& Var = VVar::New(Context);
+					Var.SetNonTransactionally(Context, ValueOperand);
+					bSucceeded = Def(Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index], Var);
+					break;
+				}
 
-	template <typename OpType>
-	FOpResult EndProfileBlockImpl(OpType& Op)
-	{
-		const uint64_t WallTimeEnd = FPlatformTime::Cycles64();
+				// NOTE: VNativeRef::Set only makes sense here because InitializeVar is only used for initialization.
+				case EFieldType::FPropertyVar:
+				{
+					checkSlow(Object->IsA<VNativeStruct>());
+					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object->GetData(*EmergentType->CppClassInfo), Field->UProperty, ValueOperand);
+					OP_RESULT_HELPER(Result);
+					bSucceeded = true;
+					break;
+				}
 
-		const uint64_t WallTimeStart = BitCast<uint64_t>(GetOperand(Op.WallTimeStart).AsInt().AsInt64());
-		const double WallTimeTotal = FPlatformTime::ToMilliseconds64(WallTimeEnd - WallTimeStart);
+				case EFieldType::FVerseProperty:
+				{
+					checkSlow(Object->IsA<VNativeStruct>());
+					VVar& Var = VVar::New(Context);
+					Var.SetNonTransactionally(Context, ValueOperand);
+					bSucceeded = Def(*Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), Var);
+					break;
+				}
 
-		// Build the locus
-		const VUniqueString* SnippetPath = Op.SnippetPath.Get();
-		TOptional<FUtf8String> SnippetPathStr = SnippetPath->AsOptionalUtf8String();
+				case EFieldType::FProperty:
+				case EFieldType::Constant:
+					V_DIE("Field %s has an unsupported type; cannot initialize!", *FieldName.AsString());
+					break;
+			}
+		}
+		else if (UObject* NativeObject = UnwrappedObject.ExtractUObject())
+		{
+			UVerseClass* Class = CastChecked<UVerseClass>(NativeObject->GetClass());
+			VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
+			const VShape::VEntry* Field = Shape.GetField(FieldName);
+			V_DIE_UNLESS(Field);
+			switch (Field->Type)
+			{
+				case EFieldType::FPropertyVar:
+				{
+					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, NativeObject, Field->UProperty, ValueOperand);
+					OP_RESULT_HELPER(Result);
+					bSucceeded = true;
+					break;
+				}
 
-		const FProfileLocus Locus = {
-			.BeginRow = GetOperand(Op.BeginRow).AsUint32(),
-			.BeginColumn = GetOperand(Op.BeginColumn).AsUint32(),
-			.EndRow = GetOperand(Op.EndRow).AsUint32(),
-			.EndColumn = GetOperand(Op.EndColumn).AsUint32(),
-			.SnippetPath = SnippetPathStr ? SnippetPathStr.GetValue() : "",
-		};
+				case EFieldType::FVerseProperty:
+				{
+					VVar& Var = VVar::New(Context);
+					Var.SetNonTransactionally(Context, ValueOperand);
 
-		const VValue UserTag = GetOperand(Op.UserTag);
-		const VCell& UserTagCell = UserTag.AsCell();
-		const FUtf8StringView UserTagStr = UserTag.AsCell().StaticCast<VArray>().AsStringView();
+					VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(NativeObject);
+					if (LIKELY(Slot.CanDefQuickly()) && GUObjectArray.IsDisregardForGC(NativeObject))
+					{
+						Var.AddRef(Context);
+						Slot.Set(Context, Var);
+						bSucceeded = true;
+					}
+					else
+					{
+						bSucceeded = Def(Slot, Var);
+					}
+					break;
+				}
 
-		FVerseProfilingDelegates::RaiseEndProfilingEvent(UserTagStr.Len() ? reinterpret_cast<const char*>(UserTagStr.GetData()) : "", WallTimeTotal, Locus);
+				case EFieldType::Offset:
+				case EFieldType::FProperty:
+				case EFieldType::Constant:
+					V_DIE("Field %s has an unsupported type; cannot initialize!", *FieldName.AsString());
+					break;
+			}
+		}
+		else
+		{
+			V_DIE("Unsupported object operand to InitializeVar");
+		}
 
-		return FOpResult{FOpResult::Return};
+		DEF(Op.Dest, GlobalFalse());
+		return bSucceeded ? FOpResult{FOpResult::Return} : FOpResult{FOpResult::Fail};
 	}
 
 	template <typename OpType>
@@ -2779,6 +2819,45 @@ class FInterpreter
 		}
 		// The wrapper object should naturally get GC'ed after this in the next cycle, since it's only referenced when
 		// we first create the native object.
+
+		return FOpResult{FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult BeginProfileBlockImpl(OpType& Op)
+	{
+		DEF(Op.Dest, VInt(Context, BitCast<int64>(FPlatformTime::Cycles64())));
+
+		FVerseProfilingDelegates::RaiseBeginProfilingEvent();
+
+		return FOpResult{FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult EndProfileBlockImpl(OpType& Op)
+	{
+		const uint64_t WallTimeEnd = FPlatformTime::Cycles64();
+
+		const uint64_t WallTimeStart = BitCast<uint64_t>(GetOperand(Op.WallTimeStart).AsInt().AsInt64());
+		const double WallTimeTotal = FPlatformTime::ToMilliseconds64(WallTimeEnd - WallTimeStart);
+
+		// Build the locus
+		const VUniqueString* SnippetPath = Op.SnippetPath.Get();
+		TOptional<FUtf8String> SnippetPathStr = SnippetPath->AsOptionalUtf8String();
+
+		const FProfileLocus Locus = {
+			.BeginRow = GetOperand(Op.BeginRow).AsUint32(),
+			.BeginColumn = GetOperand(Op.BeginColumn).AsUint32(),
+			.EndRow = GetOperand(Op.EndRow).AsUint32(),
+			.EndColumn = GetOperand(Op.EndColumn).AsUint32(),
+			.SnippetPath = SnippetPathStr ? SnippetPathStr.GetValue() : "",
+		};
+
+		const VValue UserTag = GetOperand(Op.UserTag);
+		const VCell& UserTagCell = UserTag.AsCell();
+		const FUtf8StringView UserTagStr = UserTag.AsCell().StaticCast<VArray>().AsStringView();
+
+		FVerseProfilingDelegates::RaiseEndProfilingEvent(UserTagStr.Len() ? reinterpret_cast<const char*>(UserTagStr.GetData()) : "", WallTimeTotal, Locus);
 
 		return FOpResult{FOpResult::Return};
 	}
@@ -3165,11 +3244,13 @@ class FInterpreter
 				OP(NewMap)
 				OP(MapKey)
 				OP(MapValue)
+
 				OP(NewClass)
 				OP(BindNativeClass)
 				OP(RequireConcreteDefaultField)
 				OP(ConstructNativeDefaultObject)
 				OP(UnifyField)
+				OP(InitializeVar)
 
 				OP_WITH_IMPL(LoadField, LoadFieldImpl)
 				OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl)
@@ -3814,11 +3895,13 @@ class FInterpreter
 						OP(InPlaceMakeImmutable)
 						OP(MapKey)
 						OP(MapValue)
+
 						OP(NewClass)
 						OP(BindNativeClass)
 						OP(RequireConcreteDefaultField)
 						OP(ConstructNativeDefaultObject)
 						OP(UnifyField)
+						OP(InitializeVar)
 
 						OP_WITH_IMPL(LoadField, LoadFieldImpl)
 						OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl)
