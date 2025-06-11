@@ -143,6 +143,27 @@ struct FMultiServerProxyInternalConnectionRoute
 };
 
 /** 
+ * State associated with the reassignment or migration of a player controller from one game server to another.
+*/
+USTRUCT()
+struct FPlayerControllerReassignment
+{
+	GENERATED_BODY()
+
+	bool bReceivedNoPawnPlayerController = false;
+	bool bReceivedGamePlayerController = false;
+
+	uint64 PreviousClientHandshakeId = 0;
+	uint64 ClientHandshakeId = 0;
+
+	UPROPERTY()
+	TObjectPtr<class ULocalPlayer> PreviousPrimaryPlayer;
+
+	UPROPERTY()
+	TObjectPtr<class ULocalPlayer> PrimaryPlayer;
+};
+
+/** 
  * Intercept outgoing connection requests to game servers from the proxy server.
  *
  * Ensure that NMT_Join is sent after receiving NMT_Welcome from a game server. Normally
@@ -372,6 +393,23 @@ private:
 	void AggregateBackendNetDriverMetrics();
 	void ResetProxyNetworkMetrics();
 
+	/** 
+	 * Receive a new game player controller for an already open route.
+	 * 
+	 * This route becomes a route to a primary game server.
+	 */
+	void ReceivedReassignedGamePlayerController(const FMultiServerProxyInternalConnectionRoute* Route);
+	
+	/** 
+	 * Receive a new no-pawn player controller for an already open route.
+	 * 
+	 * This route stops being a route to a primary game server.
+	 */
+	void ReceivedReassignedNoPawnPlayerController(const FMultiServerProxyInternalConnectionRoute* Route);
+
+	/** Perform any logic that depends on the order of game and no pawn player controllers being re-assigned. */
+	void FinalizePlayerControllerReassignment(UNetConnection* ProxyConnection, const FPlayerControllerReassignment& Migration);
+
 	/** Set all of the configuration options that disable executing actor functionality or game specific code. */
 	void DisableActorLogicAndGameCode();
 	
@@ -406,6 +444,9 @@ private:
 	/** Map a player to it's primary game server player controller. */
 	UPROPERTY()
 	TMap<TObjectPtr<class ULocalPlayer>, TObjectPtr<const APlayerController>> PlayerToPrimaryGameServerPlayerController;
+
+	UPROPERTY()
+	TMap<TObjectPtr<UNetConnection>, FPlayerControllerReassignment> DeferredReassignment;
 
 	/** Map a proxy connection to the primary game server player controller. */
 	UPROPERTY()
