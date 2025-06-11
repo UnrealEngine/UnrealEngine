@@ -411,6 +411,14 @@ TUniformBuffer<FPrimitiveUniformShaderParameters>* FNiagaraSceneProxy::GetCustom
 	TUniformBuffer<FPrimitiveUniformShaderParameters>*& CustomUBRef = CustomUniformBuffers.FindOrAdd(KeyHash);
 	if (CustomUBRef == nullptr)
 	{
+#if RHI_RAYTRACING
+		const bool bHasRayTracingRepresentation = IsRayTracingEnabled()
+			? HasRayTracingRepresentation() && IsVisibleInRayTracing()  
+			: HasDistanceFieldRepresentation();
+#else
+		const bool bHasRayTracingRepresentation = HasDistanceFieldRepresentation();
+#endif
+
 		FPrimitiveUniformShaderParametersBuilder UBBuilder = FPrimitiveUniformShaderParametersBuilder()
 			.Defaults()
 				.LocalToWorld(GetLocalToWorld())
@@ -432,7 +440,7 @@ TUniformBuffer<FPrimitiveUniformShaderParameters>* FNiagaraSceneProxy::GetCustom
 				.CastContactShadow(CastsContactShadow())
 				.CastShadow(CastsDynamicShadow())
 				.Holdout(Holdout())
-				.HasDistanceFieldRepresentation(HasDistanceFieldRepresentation())
+				.HasRayTracingRepresentation(bHasRayTracingRepresentation)
 				.HasCapsuleRepresentation(HasDynamicIndirectShadowCasterRepresentation())
 				.UseVolumetricLightmap(bHasPrecomputedVolumetricLightmap)
 				.UseSingleSampleShadowFromStationaryLights(UseSingleSampleShadowFromStationaryLights())

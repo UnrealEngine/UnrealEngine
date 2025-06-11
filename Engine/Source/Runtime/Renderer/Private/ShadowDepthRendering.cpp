@@ -1150,7 +1150,7 @@ void FProjectedShadowInfo::RenderDepth(
 
 	ShadowDepthPass.BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
-	bool bRequiresBorderClamp = !FProjectedShadowInfo::HasShadowStencilCulling(SceneRenderer->ShaderPlatform);
+	bool bRequiresBorderClamp = !SupportsShadowStencilCulling(SceneRenderer->ShaderPlatform);
 
 	if (bDoParallelDispatch)
 	{

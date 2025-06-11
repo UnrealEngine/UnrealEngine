@@ -5776,7 +5776,7 @@ void FSceneRenderer::AllocateAtlasedShadowDepthTargets(
 	TArray<FLayoutAndAssignedShadows, SceneRenderingAllocator> Layouts;
 
 	// If shadow casters use stencil culling they can share a depth atlas
-	bool bCanUseShadowDepthAtlas = FProjectedShadowInfo::HasShadowStencilCulling(ShaderPlatform);
+	bool bCanUseShadowDepthAtlas = FProjectedShadowInfo::SupportsShadowStencilCulling(ShaderPlatform);
 
 	// Allocate shared atlas
 	if (bCanUseShadowDepthAtlas)

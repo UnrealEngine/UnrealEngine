@@ -1814,6 +1814,7 @@ static void InternalRenderMegaLights(
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FSortedLightSetSceneInfo& SortedLightSet,
 	const FVirtualShadowMapArray* VirtualShadowMapArray,
+	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 	FMegaLightsVolume* MegaLightsVolume,
 	const bool bShouldRenderVolumetricFog,
 	const bool bShouldRenderTranslucencyVolume,
@@ -2463,6 +2464,7 @@ static void InternalRenderMegaLights(
 			GraphBuilder,
 			SceneTextures,
 			VirtualShadowMapArray,
+			NaniteShadingMasks,
 			SampleBufferSize,
 			LightSamples,
 			LightSampleRays,
@@ -3038,7 +3040,13 @@ static void InternalRenderMegaLights(
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries, FRDGTextureRef LightingChannelsTexture, const FSortedLightSetSceneInfo& SortedLightSet)
+void FDeferredShadingSceneRenderer::RenderMegaLights(
+	FRDGBuilder& GraphBuilder,
+	const FSceneTextures& SceneTextures,
+	const FLumenSceneFrameTemporaries& FrameTemporaries,
+	FRDGTextureRef LightingChannelsTexture,
+	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
+	const FSortedLightSetSceneInfo& SortedLightSet)
 {
 	if (!MegaLights::IsEnabled(ViewFamily) || !ViewFamily.EngineShowFlags.DirectLighting)
 	{
@@ -3074,7 +3082,8 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				LightingChannelsTexture,  
 				FrameTemporaries,
 				SortedLightSet, 
-				bUseVSM ? &VirtualShadowMapArray : nullptr, 
+				bUseVSM ? &VirtualShadowMapArray : nullptr,
+				NaniteShadingMasks,
 				&View.GetOwnMegaLightsVolume(),
 				ShouldRenderVolumetricFog(),
 				MegaLights::UseTranslucencyVolume(),
@@ -3097,7 +3106,8 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				LightingChannelsTexture, 
 				FrameTemporaries,
 				SortedLightSet, 
-				bUseVSM ? &VirtualShadowMapArray : nullptr, 
+				bUseVSM ? &VirtualShadowMapArray : nullptr,
+				NaniteShadingMasks,
 				nullptr /*MegaLightsVolume*/, 
 				false /*bShouldRenderVolumetricFog*/,
 				false /*bShouldRenderTranslucencyVolume*/,

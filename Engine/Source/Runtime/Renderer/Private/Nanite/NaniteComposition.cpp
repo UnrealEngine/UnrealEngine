@@ -438,7 +438,7 @@ void EmitDepthTargets(
 				TStaticBlendState<>::GetRHI(),
 				TStaticRasterizerState<>::GetRHI(),
 				TStaticDepthStencilState<false, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace>::GetRHI(),
-				StencilDecalMask | GET_STENCIL_BIT_MASK(DISTANCE_FIELD_REPRESENTATION, 1)
+				StencilDecalMask | GET_STENCIL_BIT_MASK(RAY_TRACING_REPRESENTATION, 1)
 			);
 		}
 

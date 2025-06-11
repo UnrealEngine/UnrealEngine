@@ -14,6 +14,9 @@
 #if HAIR_VOXEL_TRACES
 	#include "../HairStrands/HairStrandsRaytracing.ush"
 #endif
+#if NANITE_COMPOSITE
+#include "../Nanite/NaniteDataDecode.ush"
+#endif
 
 Buffer<uint> CompactedTraceTexelAllocator;
 
@@ -48,7 +51,7 @@ uint DebugMode;
 float MaxHierarchicalScreenTraceIterations;
 float MaxTraceDistance;
 float RelativeDepthThickness;
-float HistoryDepthTestRelativeThickness;
+float RelativeDepthThicknessNoFallback;
 uint MinimumTracingThreadOccupancy;
 
 Texture2D<uint> LightSamples;
@@ -182,6 +185,32 @@ Texture2D<UNORM float3> DownsampledSceneWorldNormal;
 
 #ifdef ScreenSpaceRayTraceLightSamplesCS
 
+#ifndef STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID
+#error "STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID must be defined"
+#endif
+
+#if NANITE_COMPOSITE
+Texture2D<uint> NaniteShadingMask;
+#endif // NANITE_COMPOSITE
+
+bool HasRaytracingRepresentation(uint2 PixelCoord)
+{
+#if NANITE_COMPOSITE
+	FShadingMask UnpackedMask = UnpackShadingMask(NaniteShadingMask.Load(uint3(PixelCoord, 0)));
+	BRANCH
+	if (UnpackedMask.bIsNanitePixel)
+	{
+		return UnpackedMask.bHasRayTracingRepresentation;
+	}
+	else
+#endif // NANITE_COMPOSITE
+	{
+		const uint Stencil = SceneStencilTexture.Load(uint3(PixelCoord, 0)) STENCIL_COMPONENT_SWIZZLE;
+
+		return ((Stencil >> STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID) & 0x1) != 0;
+	}
+}
+
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void ScreenSpaceRayTraceLightSamplesCS(
 	uint3 GroupId : SV_GroupID,
@@ -234,10 +263,21 @@ void ScreenSpaceRayTraceLightSamplesCS(
 
 			bHit = bHit && !bUncertain;
 
+			const float2 HitScreenCoord = HitUVz.xy * View.BufferSizeAndInvSize.xy;
+
+#if USE_RAY_TRACING_REPRESENTATION_BIT
+			if (HitUVz.z < HitTileZ && !HasRaytracingRepresentation(HitScreenCoord))
+			{
+				const float HitSceneDepth = ConvertFromDeviceZ(HitTileZ);
+				const float RaySceneDepth = ConvertFromDeviceZ(HitUVz.z);
+
+				bHit = HitSceneDepth < RaySceneDepth && (RaySceneDepth - HitSceneDepth) < RelativeDepthThicknessNoFallback * max(HitSceneDepth, .00001f);
+			}
+#endif // USE_RAY_TRACING_REPRESENTATION_BIT
+
 #if MEGA_LIGHTS_LIGHTING_CHANNELS
 			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
-			uint LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
-			float2 HitScreenCoord = HitUVz.xy * View.BufferSizeAndInvSize.xy;
+			const uint LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
 			const uint PrimLightingChannelMask = GetSceneLightingChannel(HitScreenCoord);
 			if((PrimLightingChannelMask & LightingChannelMask) == 0)
 			{

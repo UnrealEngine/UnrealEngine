@@ -715,6 +715,7 @@ private:
 		const FSceneTextures& SceneTextures,
 		const FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
+		const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 		const FSortedLightSetSceneInfo& SortedLightSet);
 
 	FSSDSignalTextures RenderLumenFinalGather(

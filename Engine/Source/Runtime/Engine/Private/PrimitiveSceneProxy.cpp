@@ -871,6 +871,14 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 	FBoxSphereBounds PreSkinnedLocalBounds;
 	GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
 
+#if RHI_RAYTRACING
+	const bool bHasRayTracingRepresentation = IsRayTracingEnabled()
+		? HasRayTracingRepresentation() && IsVisibleInRayTracing()
+		: HasDistanceFieldRepresentation();
+#else
+	const bool bHasRayTracingRepresentation = HasDistanceFieldRepresentation();
+#endif
+
 	// Update the uniform shader parameters.
 	Builder = FPrimitiveUniformShaderParametersBuilder{}
 		.Defaults()
@@ -890,7 +898,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 			.LightmapUVIndex(GetLightMapCoordinateIndex())
 			.SingleCaptureIndex(SingleCaptureIndex)
 			.CustomPrimitiveData(GetCustomPrimitiveData())
-			.HasDistanceFieldRepresentation(HasDistanceFieldRepresentation())
+			.HasRayTracingRepresentation(bHasRayTracingRepresentation)
 			.HasCapsuleRepresentation(HasDynamicIndirectShadowCasterRepresentation())
 			.UseSingleSampleShadowFromStationaryLights(UseSingleSampleShadowFromStationaryLights())
 			.UseVolumetricLightmap(bHasPrecomputedVolumetricLightmap)

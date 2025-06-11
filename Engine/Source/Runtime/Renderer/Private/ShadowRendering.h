@@ -559,7 +559,9 @@ public:
 	/** Renders shadow maps for translucent primitives. */
 	void RenderTranslucencyDepths(FRDGBuilder& GraphBuilder, class FSceneRenderer* SceneRenderer, const FRenderTargetBindingSlots& RenderTargets, FInstanceCullingManager& InstanceCullingManager);
 
-	static bool HasShadowStencilCulling(FStaticShaderPlatform ShaderPlatform);
+	static bool SupportsShadowStencilCulling(FStaticShaderPlatform ShaderPlatform);
+
+	bool UseShadowStencilCulling(const FViewInfo& View) const;
 
 	static FRHIBlendState* GetBlendStateForProjection(
 		int32 ShadowMapChannel,

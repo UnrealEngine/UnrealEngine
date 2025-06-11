@@ -115,7 +115,7 @@ void Main(
 #endif
 
 // Must match C++
-#define STENCIL_DISTANCE_FIELD_REPRESENTATION_BIT_ID 2
+#define STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID 2
 
 void CopyStencilToLightingChannelsPS(  
 	noperspective float4 InUV : TEXCOORD0,
@@ -126,7 +126,7 @@ void CopyStencilToLightingChannelsPS(
 	uint2 IntUV = (uint2)((float2)InUV.xy * (float2)View.BufferSizeAndInvSize.xy);
 
 	uint LightingChannels = 0;
-	uint HasDistanceFieldRepresentationMask = 0;
+	uint HasRaytracingRepresentationMask = 0;
 
 #if NANITE_COMPOSITE
 	FShadingMask UnpackedMask = UnpackShadingMask(NaniteShadingMask.Load(uint3(IntUV, 0)));
@@ -134,7 +134,7 @@ void CopyStencilToLightingChannelsPS(
 	if (UnpackedMask.bIsNanitePixel)
 	{
 		LightingChannels = UnpackedMask.LightingChannels;
-		HasDistanceFieldRepresentationMask = (select(UnpackedMask.bHasDistanceField, 1u, 0u) << LIGHTING_CHANNELS_TEXTURE_DISTANCE_FIELD_REPRESENTATION_BIT);
+		HasRaytracingRepresentationMask = (select(UnpackedMask.bHasRayTracingRepresentation, 1u, 0u) << LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT);
 	}
 	else
 #endif
@@ -143,8 +143,8 @@ void CopyStencilToLightingChannelsPS(
 		const uint ShiftedStencil = Stencil >> STENCIL_LIGHTING_CHANNELS_SHIFT;
 		// Flip the lowest channel bit, it was stored inverted so we can clear stencil to 0 as a default
 		LightingChannels = (ShiftedStencil & 0x6) | (~ShiftedStencil & 0x1);
-		HasDistanceFieldRepresentationMask = ((Stencil >> STENCIL_DISTANCE_FIELD_REPRESENTATION_BIT_ID) & 0x1) << LIGHTING_CHANNELS_TEXTURE_DISTANCE_FIELD_REPRESENTATION_BIT;
+		HasRaytracingRepresentationMask = ((Stencil >> STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID) & 0x1) << LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT;
 	}
 
-	OutValue = LightingChannels | HasDistanceFieldRepresentationMask;
+	OutValue = LightingChannels | HasRaytracingRepresentationMask;
 }

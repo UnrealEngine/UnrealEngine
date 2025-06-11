@@ -88,6 +88,7 @@ namespace MegaLights
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
 		const FVirtualShadowMapArray* VirtualShadowMapArray,
+		const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 		const FIntPoint SampleBufferSize,
 		FRDGTextureRef LightSamples,
 		FRDGTextureRef LightSampleRays,

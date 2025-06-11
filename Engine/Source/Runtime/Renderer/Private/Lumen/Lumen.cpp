@@ -187,7 +187,9 @@ namespace Lumen
 
 bool Lumen::IsUsingDistanceFieldRepresentationBit(const FViewInfo& View)
 {
-	return !Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family);
+	// TODO: When HWRT is enabled, we mark pixels based on whether instance is represented in ray tracing scene.
+	// So this could be extended to also work with Lumen HWRT.
+	return !Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family) && !IsRayTracingEnabled();
 }
 
 bool Lumen::ShouldHandleSkyLight(const FScene* Scene, const FSceneViewFamily& ViewFamily)

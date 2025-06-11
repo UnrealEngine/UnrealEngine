@@ -658,7 +658,7 @@ static void BindShadowProjectionShaders(int32 Quality, FRHICommandList& RHICmdLi
 	check(GraphicsPSOInit.BoundShaderState.PixelShaderRHI);
 }
 
-bool FProjectedShadowInfo::HasShadowStencilCulling(FStaticShaderPlatform ShaderPlatform)
+bool FProjectedShadowInfo::SupportsShadowStencilCulling(FStaticShaderPlatform ShaderPlatform)
 {
 	if (IsMobilePlatform(ShaderPlatform) && IsMobileDeferredShadingEnabled(ShaderPlatform))
 	{
@@ -666,6 +666,30 @@ bool FProjectedShadowInfo::HasShadowStencilCulling(FStaticShaderPlatform ShaderP
 		return false;
 	}
 	return GShadowStencilCulling != 0;
+}
+
+bool FProjectedShadowInfo::UseShadowStencilCulling(const FViewInfo& View) const
+{
+	if (!SupportsShadowStencilCulling(View.GetShaderPlatform()))
+	{
+		return false;
+	}
+
+	ensureMsgf(DependentView == nullptr || DependentView == &View, TEXT("Shadow projection rendered to unexpected view. Need to check assumptions in UseShadowStencilCulling(...)"));
+
+	if (MegaLights::IsEnabled(*View.Family))
+	{
+		FString LightNameWithLevel;
+		FSceneRenderer::GetLightNameForDrawEvent(GetLightSceneInfo().Proxy, LightNameWithLevel);
+
+		GEngine->AddOnScreenDebugMessage(uint64(GetLightSceneInfo().Proxy), 1.f, FColor::Yellow,
+			*FString::Printf(TEXT("r.Shadow.StencilCulling is not compatible with MegaLights. Modify '%s' to use MegaLights, enable VSM or disable r.Shadow.StencilCulling."),
+				*LightNameWithLevel));
+
+		return false;
+	}
+
+	return true;
 }
 
 FRHIBlendState* FProjectedShadowInfo::GetBlendStateForProjection(
@@ -1308,18 +1332,18 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 	TArray<FVector4f, TInlineAllocator<8>> FrustumVertices;
 	SetupFrustumForProjection(View, FrustumVertices, bCameraInsideShadowFrustum, OutFrustmPlanes);
 
-	const bool bSubPixelSupport = HairStrandsUniformBuffer != nullptr;// HairStrands::HasViewHairStrandsData(*View);
-	const bool bStencilTestEnabled = !bSubPixelSupport && HasShadowStencilCulling(View->GetShaderPlatform());
 	const bool bDepthBoundsTestEnabled = IsWholeSceneDirectionalShadow() && GSupportsDepthBoundsTest && CVarCSMDepthBoundsTest.GetValueOnRenderThread() != 0;// && !bSubPixelSupport;
+	const bool bSubPixelSupport = !bDepthBoundsTestEnabled && HairStrandsUniformBuffer != nullptr;// HairStrands::HasViewHairStrandsData(*View);
+	const bool bStencilTestEnabled = !bDepthBoundsTestEnabled && !bSubPixelSupport && UseShadowStencilCulling(*View);
 	const uint32 StencilRef = bSubPixelSupport && !IsWholeSceneDirectionalShadow() && !bCameraInsideShadowFrustum ? 1u : 0u;
 
-	if (!bDepthBoundsTestEnabled && bStencilTestEnabled)
+	if (bStencilTestEnabled)
 	{
 		SetupProjectionStencilMask(RHICmdList, View, ViewIndex, SceneRender, FrustumVertices, bMobileModulatedProjections, bCameraInsideShadowFrustum, InstanceCullingDrawParams);
 	}
 
 	// Mark stencil so that only hair pixel within volume bound will be affected by the pre-shadow mask
-	if (bSubPixelSupport && !bDepthBoundsTestEnabled)
+	if (bSubPixelSupport)
 	{
 		DrawClearQuad(RHICmdList, false, FLinearColor::Transparent, false, 0, true, 0);
 		if (!IsWholeSceneDirectionalShadow())
@@ -1339,19 +1363,7 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 	}
 	else if (bStencilTestEnabled)
 	{
-		// By pass depth/stencil test for rendering pre-shadow during sub-pixel shadow, as the hair geometry is not re-rendered
-		const bool bBypass = bSubPixelSupport && bPreShadow;
-		if (bBypass)
-		{
-			GraphicsPSOInit.DepthStencilState =
-				TStaticDepthStencilState<
-				false, CF_Always,
-				false, CF_Always, SO_Zero, SO_Zero, SO_Zero,
-				false, CF_Always, SO_Zero, SO_Zero, SO_Zero,
-				0xff, 0xff
-				>::GetRHI();
-		}
-		else if (GStencilOptimization)
+		if (GStencilOptimization)
 		{
 			// No depth test or writes, zero the stencil
 			// Note: this will disable hi-stencil on many GPUs, but still seems 
@@ -1378,7 +1390,7 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 	}
 	else
 	{
-		if (bSubPixelSupport && !bDepthBoundsTestEnabled)
+		if (bSubPixelSupport)
 		{
 			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_DepthFartherOrEqual, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, 0xFF, 0xFF>::GetRHI();
 		}
@@ -1446,7 +1458,7 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 		RHICmdList.DrawIndexedPrimitive(GCubeIndexBuffer.IndexBufferRHI, 0, 0, 8, 0, 12, NumberOfInstances);
 	}
 
-	if (!bDepthBoundsTestEnabled && bStencilTestEnabled)
+	if (bStencilTestEnabled)
 	{
 		// Clear the stencil buffer to 0.
 		if (!GStencilOptimization)

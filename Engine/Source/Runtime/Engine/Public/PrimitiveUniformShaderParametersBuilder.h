@@ -41,7 +41,7 @@ public:
 		bUseVolumetricLightmap						= false;
 		bCacheShadowAsStatic						= false;
 		bOutputVelocity								= false;
-		bHasDistanceFieldRepresentation				= false;
+		bHasRayTracingRepresentation				= false;
 		bHasCapsuleRepresentation					= false;
 		bHasPreSkinnedLocalBounds					= false;
 		bHasPreviousLocalToWorld					= false;
@@ -110,7 +110,7 @@ public:
 	inline FPrimitiveUniformShaderParametersBuilder& VARIABLE_NAME(INPUT_TYPE In##VARIABLE_NAME) { b##VARIABLE_NAME = In##VARIABLE_NAME; return *this; }
 
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			ReceivesDecals);
-	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			HasDistanceFieldRepresentation);
+	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			HasRayTracingRepresentation);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			HasCapsuleRepresentation);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			HasInstanceLocalBounds);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			CastContactShadow);
@@ -412,7 +412,7 @@ public:
 
 		Parameters.Flags = 0;
 		Parameters.Flags |= bReceivesDecals ? PRIMITIVE_SCENE_DATA_FLAG_DECAL_RECEIVER : 0u;
-		Parameters.Flags |= bHasDistanceFieldRepresentation ? PRIMITIVE_SCENE_DATA_FLAG_HAS_DISTANCE_FIELD_REPRESENTATION : 0u;
+		Parameters.Flags |= bHasRayTracingRepresentation ? PRIMITIVE_SCENE_DATA_FLAG_HAS_RAY_TRACING_REPRESENTATION : 0u;
 		Parameters.Flags |= bHasCapsuleRepresentation ? PRIMITIVE_SCENE_DATA_FLAG_HAS_CAPSULE_REPRESENTATION : 0u;
 		Parameters.Flags |= bUseSingleSampleShadowFromStationaryLights ? PRIMITIVE_SCENE_DATA_FLAG_USE_SINGLE_SAMPLE_SHADOW_SL : 0u;
 		Parameters.Flags |= (bUseVolumetricLightmap && bUseSingleSampleShadowFromStationaryLights) ? PRIMITIVE_SCENE_DATA_FLAG_USE_VOLUMETRIC_LM_SHADOW_SL : 0u;
@@ -483,7 +483,7 @@ private:
 	uint32 bCastShadow : 1;
 	uint32 bCastContactShadow : 1;
 	uint32 bCastHiddenShadow : 1;
-	uint32 bHasDistanceFieldRepresentation : 1;
+	uint32 bHasRayTracingRepresentation : 1;
 	uint32 bHasCapsuleRepresentation : 1;
 	uint32 bHasPreSkinnedLocalBounds : 1;
 	uint32 bHasInstanceLocalBounds : 1;

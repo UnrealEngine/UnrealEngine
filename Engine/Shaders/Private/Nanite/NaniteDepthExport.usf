@@ -143,7 +143,7 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 				const uint ShadingBin = GetMaterialShadingBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex);
 
 				const bool bIsDecalReceiver = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_DECAL_RECEIVER) != 0 && View.ShowDecalsMask > 0;
-				const bool bHasDistanceField = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_DISTANCE_FIELD_REPRESENTATION) != 0;
+				const bool bHasRayTracingRepresentation = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_RAY_TRACING_REPRESENTATION) != 0;
 
 				SceneDepthValue = NaniteDepthValue;
 
@@ -186,7 +186,7 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 					ShadingBin,
 					D3D12_SHADING_RATE_1X1,
 					bIsDecalReceiver,
-					bHasDistanceField,
+					bHasRayTracingRepresentation,
 					GetPrimitive_LightingChannelMask_FromFlags(PrimitiveData.Flags)
 				);
 			#endif
