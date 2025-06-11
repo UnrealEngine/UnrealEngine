@@ -212,7 +212,27 @@ namespace UE::StateTree
 		}
 
 		/** Set the status of all tasks to running. */
-		STATETREEMODULE_API void ResetStatus(int32 NumberOfTasksInTheCompletionMask);
+		void ResetStatus(int32 NumberOfTasksInTheCompletionMask)
+		{
+			T ClearBuffer = 0;
+			if (NumberOfTasksInTheCompletionMask == 0)
+			{
+				// All mask as at least one bit to mark the state.
+				ClearBuffer = 1 << BitIndex;
+			}
+			else if (NumberOfTasksInTheCompletionMask == MaxNumTasks)
+			{
+				// Prevent buffer overflow.
+				ClearBuffer = (T)(-1);
+			}
+			else
+			{
+				ClearBuffer = ((1 << NumberOfTasksInTheCompletionMask) - 1) << BitIndex;
+			}
+			const T ClearMask = ~ClearBuffer;
+			(*FirstCompletionBits) &= ClearMask;
+			(*SecondCompletionBits) &= ClearMask;
+		}
 
 	private:
 		uint8 GetStatusInternal(int32 Index) const

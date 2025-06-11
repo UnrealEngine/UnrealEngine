@@ -3,6 +3,7 @@
 #pragma once
 
 #include "StateTreeSchema.h"
+#include "StateTreeTypes.h"
 #include "StateTreeTest.generated.h"
 
 UCLASS(HideDropdown)
@@ -10,6 +11,7 @@ class UStateTreeTestSchema : public UStateTreeSchema
 {
 	GENERATED_BODY()
 
+public:
 	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override
 	{
 		return true;
@@ -22,6 +24,18 @@ class UStateTreeTestSchema : public UStateTreeSchema
 	{
 		return true;
 	}
+	virtual EStateTreeStateSelectionRules GetStateSelectionRules() const
+	{
+		return DefaultRules;
+	}
+	void SetStateSelectionRules(EStateTreeStateSelectionRules Rules)
+	{
+		DefaultRules = Rules;
+	}
+
+private:
+	UPROPERTY()
+	EStateTreeStateSelectionRules DefaultRules = EStateTreeStateSelectionRules::Default;
 };
 
 UCLASS(HideDropdown)
