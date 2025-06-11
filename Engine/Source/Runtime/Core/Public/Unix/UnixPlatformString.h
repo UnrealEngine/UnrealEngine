@@ -20,7 +20,7 @@ struct FUnixPlatformString : public
 #endif
 {
 	template<typename CHAR>
-	static FORCEINLINE int32 Strlen(const CHAR* String)
+	static inline int32 Strlen(const CHAR* String)
 	{
 		if(!String)
 			return 0;

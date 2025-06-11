@@ -20,7 +20,7 @@ struct FWindowsPlatformTime
 {
 	static CORE_API double InitTiming();
 
-	static FORCEINLINE double Seconds()
+	static inline double Seconds()
 	{
 		Windows::LARGE_INTEGER Cycles;
 		Windows::QueryPerformanceCounter(&Cycles);
@@ -29,14 +29,14 @@ struct FWindowsPlatformTime
 		return (double)Cycles.QuadPart * GetSecondsPerCycle() + 16777216.0;
 	}
 
-	static FORCEINLINE uint32 Cycles()
+	static inline uint32 Cycles()
 	{
 		Windows::LARGE_INTEGER Cycles;
 		Windows::QueryPerformanceCounter(&Cycles);
 		return (uint32)Cycles.QuadPart;
 	}
 
-	static FORCEINLINE uint64 Cycles64()
+	static inline uint64 Cycles64()
 	{
 		Windows::LARGE_INTEGER Cycles;
 		QueryPerformanceCounter(&Cycles);

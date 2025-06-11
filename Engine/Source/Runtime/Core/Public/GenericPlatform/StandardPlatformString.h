@@ -40,7 +40,7 @@ public:
 	/**
 	 * Unicode implementation
 	 **/
-	static FORCEINLINE WIDECHAR* Strcpy(WIDECHAR* Dest, const WIDECHAR* Src)
+	static inline WIDECHAR* Strcpy(WIDECHAR* Dest, const WIDECHAR* Src)
 	{
 // Skip suggestions about using wcscpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -51,7 +51,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// This version was deprecated because Strcpy taking a size field does not match the CRT strcpy, and on some platforms the size field was being ignored.
 	// If the memzeroing causes a performance problem, request a new function StrcpyTruncate.
 	UE_DEPRECATED(5.6, "Use Strncpy instead. Note that Strncpy has a behavior difference from Strcpy: it memzeroes the entire DestCount-sized buffer after the end of string.")
-	static FORCEINLINE WIDECHAR* Strcpy(WIDECHAR* Dest, SIZE_T DestCount, const WIDECHAR* Src)
+	static inline WIDECHAR* Strcpy(WIDECHAR* Dest, SIZE_T DestCount, const WIDECHAR* Src)
 	{
 		// Skip suggestions about using wcscpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -59,7 +59,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	static FORCEINLINE WIDECHAR* Strncpy(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T MaxLen)
+	static inline WIDECHAR* Strncpy(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T MaxLen)
 	{
 // Skip suggestions about using wcsncpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -69,7 +69,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Dest;
 	}
 
-	static FORCEINLINE WIDECHAR* Strcat(WIDECHAR* Dest, const WIDECHAR* Src)
+	static inline WIDECHAR* Strcat(WIDECHAR* Dest, const WIDECHAR* Src)
 	{
 // Skip suggestions about using wcscat_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -79,7 +79,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// This version was deprecated because Strcat taking a size field does not match the CRT strcat, and on some platforms the size field was being ignored.
 	UE_DEPRECATED(5.6, "Use Strncat instead. !!NOTE THAT STRNCAT takes SrcLen rather than DestCount. You must call Strncat(Dest, Src, DestCount - Strlen(Dest) - 1).")
-	static FORCEINLINE WIDECHAR* Strcat(WIDECHAR* Dest, SIZE_T DestCount, const WIDECHAR* Src)
+	static inline WIDECHAR* Strcat(WIDECHAR* Dest, SIZE_T DestCount, const WIDECHAR* Src)
 	{
 		// Skip suggestions about using wcscat_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -87,7 +87,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	static FORCEINLINE WIDECHAR* Strncat(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T SrcLen)
+	static inline WIDECHAR* Strncat(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T SrcLen)
 	{
 		if (!SrcLen || !*Src)
 		{
@@ -174,7 +174,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return wcstoull( Start, End, Base );
 	}
 
-	static FORCEINLINE WIDECHAR* Strtok(WIDECHAR* StrToken, const WIDECHAR* Delim, WIDECHAR** Context)
+	static inline WIDECHAR* Strtok(WIDECHAR* StrToken, const WIDECHAR* Delim, WIDECHAR** Context)
 	{
 // Skip suggestions about using wcstok_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -249,7 +249,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * Ansi implementation
 	 **/
-	static FORCEINLINE ANSICHAR* Strcpy(ANSICHAR* Dest, const ANSICHAR* Src)
+	static inline ANSICHAR* Strcpy(ANSICHAR* Dest, const ANSICHAR* Src)
 	{
 // Skip suggestions about using strcpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -260,7 +260,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// This version was deprecated because Strcpy taking a size field does not match the CRT strcpy, and on some platforms the size field was being ignored.
 	// If the memzeroing causes a performance problem, request a new function StrcpyTruncate.
 	UE_DEPRECATED(5.6, "Use Strncpy instead. Note that Strncpy has a behavior difference from Strcpy: it memzeroes the entire DestCount-sized buffer after the end of string.")
-	static FORCEINLINE ANSICHAR* Strcpy(ANSICHAR* Dest, SIZE_T DestCount, const ANSICHAR* Src)
+	static inline ANSICHAR* Strcpy(ANSICHAR* Dest, SIZE_T DestCount, const ANSICHAR* Src)
 	{
 		// Skip suggestions about using strcpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -268,7 +268,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	static FORCEINLINE ANSICHAR* Strncpy(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T MaxLen)
+	static inline ANSICHAR* Strncpy(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T MaxLen)
 	{
 // Skip suggestions about using strncpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -278,7 +278,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Dest;
 	}
 
-	static FORCEINLINE ANSICHAR* Strcat(ANSICHAR* Dest, const ANSICHAR* Src)
+	static inline ANSICHAR* Strcat(ANSICHAR* Dest, const ANSICHAR* Src)
 	{
 // Skip suggestions about using strcat_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -288,7 +288,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// This version was deprecated because Strcat taking a size field does not match the CRT strcat, and on some platforms the size field was being ignored.
 	UE_DEPRECATED(5.6, "Use Strncat instead. !!NOTE THAT STRNCAT takes SrcLen rather than DestSize. You must call Strncat(Dest, Src, DestCount - Strlen(Dest) - 1).")
-	static FORCEINLINE ANSICHAR* Strcat(ANSICHAR* Dest, SIZE_T DestCount, const ANSICHAR* Src)
+	static inline ANSICHAR* Strcat(ANSICHAR* Dest, SIZE_T DestCount, const ANSICHAR* Src)
 	{
 // Skip suggestions about using strcat_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -371,7 +371,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return strtoull(Start, End, Base);
 	}
 
-	static FORCEINLINE ANSICHAR* Strtok(ANSICHAR* StrToken, const ANSICHAR* Delim, ANSICHAR** Context)
+	static inline ANSICHAR* Strtok(ANSICHAR* StrToken, const ANSICHAR* Delim, ANSICHAR** Context)
 	{
 // Skip suggestions about using strtok_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -396,7 +396,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// This version was deprecated because Strcpy taking a size field does not match the CRT strcpy, and on some platforms the size field was being ignored.
 	// If the memzeroing causes a performance problem, request a new function StrcpyTruncate.
 	UE_DEPRECATED(5.6, "Use Strncpy instead. Note that Strncpy has a behavior difference from Strcpy: it memzeroes the entire DestCount-sized buffer after the end of string.")
-	static FORCEINLINE UTF8CHAR* Strcpy(UTF8CHAR* Dest, SIZE_T DestCount, const UTF8CHAR* Src)
+	static inline UTF8CHAR* Strcpy(UTF8CHAR* Dest, SIZE_T DestCount, const UTF8CHAR* Src)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return (UTF8CHAR*)Strcpy((ANSICHAR*)Dest, DestCount, (const ANSICHAR*)Src);
@@ -415,7 +415,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// This version was deprecated because Strcat taking a size field does not match the CRT strcat, and on some platforms the size field was being ignored.
 	UE_DEPRECATED(5.6, "Use Strncat instead. !!NOTE THAT STRNCAT takes SrcLen rather than DestSize. You must call Strncat(Dest, Src, DestCount - Strlen(Dest) - 1).")
-	static FORCEINLINE UTF8CHAR* Strcat(UTF8CHAR* Dest, SIZE_T DestCount, const UTF8CHAR* Src)
+	static inline UTF8CHAR* Strcat(UTF8CHAR* Dest, SIZE_T DestCount, const UTF8CHAR* Src)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return (UTF8CHAR*)Strcat((ANSICHAR*)Dest, DestCount, (const ANSICHAR*)Src);
@@ -511,7 +511,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * UCS2 implementation
 	 **/
 
-	static FORCEINLINE int32 Strlen( const UCS2CHAR* String )
+	static inline int32 Strlen( const UCS2CHAR* String )
 	{
 		int32 Result = 0;
 		while (*String++)
@@ -522,7 +522,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Result;
 	}
 
-	static FORCEINLINE int32 Strnlen( const UCS2CHAR* String, SIZE_T StringSize )
+	static inline int32 Strnlen( const UCS2CHAR* String, SIZE_T StringSize )
 	{
 		int32 Result = 0;
 		while (StringSize-- > 0 && *String++)

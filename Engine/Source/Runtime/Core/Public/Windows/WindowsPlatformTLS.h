@@ -79,7 +79,7 @@ struct FWindowsPlatformTLS
 	 * @param SlotIndex the TLS index to store it in.
 	 * @param Value the value to store in the slot.
 	 */
-	static FORCEINLINE void SetTlsValue(uint32 SlotIndex, void* Value)
+	static inline void SetTlsValue(uint32 SlotIndex, void* Value)
 	{
 #if WITH_EDITOR
 		using namespace WindowsPlatformTLS_Private;
@@ -103,7 +103,7 @@ struct FWindowsPlatformTLS
 	 * @param SlotIndex The index of the slot to read.
 	 * @return The value stored in the slot.
 	 */
-	static FORCEINLINE void* GetTlsValue(uint32 SlotIndex)
+	static inline void* GetTlsValue(uint32 SlotIndex)
 	{
 #if WITH_EDITOR
 		using namespace WindowsPlatformTLS_Private;

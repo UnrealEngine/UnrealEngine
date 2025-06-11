@@ -103,7 +103,7 @@ public:
  	virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override;
 
 	/** Returns true if this application is foreground */
-	FORCEINLINE bool IsForeground()
+	inline bool IsForeground()
 	{
 		// if there are no windows, consider ourselves foreground so servers and commandlets aren't impacted
 		return (Windows.Num() > 0) ? bActivateApp : true;

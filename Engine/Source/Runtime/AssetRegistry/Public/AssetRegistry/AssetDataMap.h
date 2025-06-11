@@ -88,17 +88,17 @@ struct FCachedAssetKeyFuncs
 
 	enum { bAllowDuplicateKeys = false };
 
-	static FORCEINLINE KeyInitType GetSetKey(const FAssetData* Element)
+	static inline KeyInitType GetSetKey(const FAssetData* Element)
 	{
 		return FCachedAssetKey(*Element);
 	}
 
-	static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
+	static inline bool Matches(KeyInitType A, KeyInitType B)
 	{
 		return A == B;
 	}
 
-	static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+	static inline uint32 GetKeyHash(KeyInitType Key)
 	{
 		return GetTypeHash(Key);
 	}
@@ -400,7 +400,7 @@ private:
 namespace UE::AssetRegistry::Private
 {
 
-FORCEINLINE uint32 HashCombineQuick(uint32 A, uint32 B)
+inline uint32 HashCombineQuick(uint32 A, uint32 B)
 {
 	return A ^ (B + 0x9e3779b9 + (A << 6) + (A >> 2));
 }

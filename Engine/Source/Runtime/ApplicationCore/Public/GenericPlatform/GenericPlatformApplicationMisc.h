@@ -130,7 +130,7 @@ struct FGenericPlatformApplicationMisc
 	 *	Pumps Windows messages.
 	 *	@param bFromMainLoop if true, this is from the main loop, otherwise we are spinning waiting for the render thread
 	 */
-	FORCEINLINE static void PumpMessages(bool bFromMainLoop)
+	inline static void PumpMessages(bool bFromMainLoop)
 	{
 	}
 

@@ -212,7 +212,7 @@ public:
 	/**
 	 * Ansi implementation
 	 **/
-	static FORCEINLINE ANSICHAR* Strcpy(ANSICHAR* Dest, const ANSICHAR* Src)
+	static inline ANSICHAR* Strcpy(ANSICHAR* Dest, const ANSICHAR* Src)
 	{
 // Skip suggestions about using strcpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -228,7 +228,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Strcpy(Dest, Src);
 	}
 
-	static FORCEINLINE ANSICHAR* Strncpy(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T MaxLen)
+	static inline ANSICHAR* Strncpy(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T MaxLen)
 	{
 // Skip suggestions about using strncpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -238,7 +238,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Dest;
 	}
 
-	static FORCEINLINE ANSICHAR* Strcat(ANSICHAR* Dest, const ANSICHAR* Src)
+	static inline ANSICHAR* Strcat(ANSICHAR* Dest, const ANSICHAR* Src)
 	{
 // Skip suggestions about using strcat_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -258,7 +258,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * If the length of the string in Src is less than SrcLen, only the content up to the terminating
 	 * null-character is copied.
 	 */
-	static FORCEINLINE ANSICHAR* Strncat(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T SrcLen)
+	static inline ANSICHAR* Strncat(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T SrcLen)
 	{
 // Skip suggestions about using strcat_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -336,7 +336,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return strtoull(Start, End, Base);
 	}
 
-	static FORCEINLINE ANSICHAR* Strtok(ANSICHAR* StrToken, const ANSICHAR* Delim, ANSICHAR** Context)
+	static inline ANSICHAR* Strtok(ANSICHAR* StrToken, const ANSICHAR* Delim, ANSICHAR** Context)
 	{
 // Skip suggestions about using strtok_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -506,7 +506,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * UCS2 implementation
 	 **/
 
-	static FORCEINLINE int32 Strlen( const UCS2CHAR* String )
+	static inline int32 Strlen( const UCS2CHAR* String )
 	{
 		int32 Result = 0;
 		while (*String++)
@@ -517,7 +517,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Result;
 	}
 
-	static FORCEINLINE int32 Strnlen( const UCS2CHAR* String, SIZE_T StringSize )
+	static inline int32 Strnlen( const UCS2CHAR* String, SIZE_T StringSize )
 	{
 		int32 Result = 0;
 		while (StringSize-- > 0 && *String++)

@@ -20,7 +20,7 @@ class Error;
 struct FProcState
 {
 	/** Default constructor. */
-	FORCEINLINE FProcState()
+	inline FProcState()
 		:	ProcessId(0)
 		,	bIsRunning(false)
 		,	bHasBeenWaitedFor(false)
@@ -68,7 +68,7 @@ protected:  // the below is not a public API!
 	// FProcState should not be copyable since it breeds problems (e.g. one copy could have wait()ed, but another would not know it)
 
 	/** Copy constructor - should not be publicly accessible */
-	FORCEINLINE FProcState(const FProcState& Other)
+	inline FProcState(const FProcState& Other)
 		:	ProcessId(Other.ProcessId)
 		,	bIsRunning(Other.bIsRunning)  // assume it is
 		,	bHasBeenWaitedFor(Other.bHasBeenWaitedFor)
@@ -79,7 +79,7 @@ protected:  // the below is not a public API!
 	}
 
 	/** Assignment operator - should not be publicly accessible */
-	FORCEINLINE FProcState& operator=(const FProcState& Other)
+	inline FProcState& operator=(const FProcState& Other)
 	{
 		checkf(false, TEXT("FProcState should not be copied"));
 		return *this;
@@ -140,7 +140,7 @@ struct FProcHandle
 	}
 
 	/** Resets the handle to invalid */
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		ProcInfo = nullptr;
 		OpenedPid = -1;

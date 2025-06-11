@@ -17,7 +17,7 @@ struct FAndroidTLS : public FGenericPlatformTLS
 	/**
 	 * Returns the currently executing thread's id
 	 */
-	static FORCEINLINE uint32 GetCurrentThreadId(void)
+	static inline uint32 GetCurrentThreadId(void)
 	{
 		static_assert(sizeof(pid_t) <= sizeof(uint32), "pid_t is larger than uint32, reconsider implementation of GetCurrentThreadId()");
 		return static_cast<uint32>(gettid());
@@ -27,7 +27,7 @@ struct FAndroidTLS : public FGenericPlatformTLS
 	/**
 	 * Allocates a thread local store slot
 	 */
-	static FORCEINLINE uint32 AllocTlsSlot(void)
+	static inline uint32 AllocTlsSlot(void)
 	{
 		// allocate a per-thread mem slot
 		pthread_key_t Key = 0;

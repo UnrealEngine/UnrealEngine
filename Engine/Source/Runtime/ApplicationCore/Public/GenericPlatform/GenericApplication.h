@@ -45,7 +45,7 @@ namespace EModifierKey
 	/** Cmd key (Control key on Mac, Win key on Windows) */
 	inline const Type Command = 1 << 3;
 
-	FORCEINLINE EModifierKey::Type FromBools(const bool bControl, const bool bAlt, const bool bShift, const bool bCommand)
+	inline EModifierKey::Type FromBools(const bool bControl, const bool bAlt, const bool bShift, const bool bCommand)
 	{
 		EModifierKey::Type ModifierMask = EModifierKey::None;
 		if (bControl)	ModifierMask |= EModifierKey::Control;

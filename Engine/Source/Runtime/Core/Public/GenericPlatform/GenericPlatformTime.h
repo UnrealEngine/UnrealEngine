@@ -52,20 +52,20 @@ struct FGenericPlatformTime
 	 */
 	static CORE_API double InitTiming();
 
-	static FORCEINLINE double Seconds()
+	static inline double Seconds()
 	{
 		struct timeval tv;
 		gettimeofday( &tv, NULL );
 		return ((double) tv.tv_sec) + (((double) tv.tv_usec) / 1000000.0);
 	}
 
-	static FORCEINLINE uint32 Cycles()
+	static inline uint32 Cycles()
 	{
 		struct timeval tv;
 		gettimeofday( &tv, NULL );
 		return (uint32) ((((uint64)tv.tv_sec) * 1000000ULL) + (((uint64)tv.tv_usec)));
 	}
-	static FORCEINLINE uint64 Cycles64()
+	static inline uint64 Cycles64()
 	{
 		struct timeval tv;
 		gettimeofday( &tv, NULL );

@@ -22,7 +22,7 @@ public:
 	FWindowsRecursiveMutex(const FWindowsRecursiveMutex&) = delete;
 	FWindowsRecursiveMutex& operator=(const FWindowsRecursiveMutex&) = delete;
 
-	FORCEINLINE FWindowsRecursiveMutex()
+	inline FWindowsRecursiveMutex()
 	{
 		CA_SUPPRESS(28125);
 		Windows::InitializeCriticalSectionAndSpinCount(&CriticalSection, 4000);

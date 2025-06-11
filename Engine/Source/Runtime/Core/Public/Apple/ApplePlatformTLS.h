@@ -29,7 +29,7 @@ struct CORE_API FApplePlatformTLS : public FGenericPlatformTLS
 	/**
 	 * Allocates a thread local store slot
 	 */
-	static FORCEINLINE uint32 AllocTlsSlot(void)
+	static inline uint32 AllocTlsSlot(void)
 	{
 		// allocate a per-thread mem slot
 		pthread_key_t SlotKey = 0;

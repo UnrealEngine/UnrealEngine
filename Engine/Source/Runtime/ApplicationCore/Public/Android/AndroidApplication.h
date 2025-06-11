@@ -32,35 +32,35 @@ public:
 
 #if USE_ANDROID_JNI
 	// Returns the java environment
-	static FORCEINLINE void InitializeJavaEnv(JavaVM* VM, jint Version, jobject GlobalThis)
+	static inline void InitializeJavaEnv(JavaVM* VM, jint Version, jobject GlobalThis)
 	{
 		AndroidJavaEnv::InitializeJavaEnv(VM, Version, GlobalThis);
     }
-	static FORCEINLINE jobject GetGameActivityThis()
+	static inline jobject GetGameActivityThis()
 	{
 		return AndroidJavaEnv::GetGameActivityThis();
 	} 
-	static FORCEINLINE jobject GetClassLoader()
+	static inline jobject GetClassLoader()
 	{
 		return AndroidJavaEnv::GetClassLoader();
 	} 
-	static FORCEINLINE JNIEnv* GetJavaEnv(bool bRequireGlobalThis = true)
+	static inline JNIEnv* GetJavaEnv(bool bRequireGlobalThis = true)
 	{
 		return AndroidJavaEnv::GetJavaEnv(bRequireGlobalThis);
 	}
-	static FORCEINLINE jclass FindJavaClass(const char* name)
+	static inline jclass FindJavaClass(const char* name)
 	{
 		return AndroidJavaEnv::FindJavaClass(name);
 	}
-	static FORCEINLINE jclass FindJavaClassGlobalRef(const char* name)
+	static inline jclass FindJavaClassGlobalRef(const char* name)
 	{
 		return AndroidJavaEnv::FindJavaClassGlobalRef(name);
 	}
-	static FORCEINLINE void DetachJavaEnv()
+	static inline void DetachJavaEnv()
 	{
 		AndroidJavaEnv::DetachJavaEnv();
 	}
-	static FORCEINLINE bool CheckJavaException()
+	static inline bool CheckJavaException()
 	{
 		return AndroidJavaEnv::CheckJavaException();
 	}

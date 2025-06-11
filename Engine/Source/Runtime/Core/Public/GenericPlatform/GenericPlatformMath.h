@@ -32,7 +32,7 @@ struct FGenericPlatformMath
 {
 	// load half (F16) to float
 	//https://gist.github.com/rygorous/2156668
-	[[nodiscard]] static constexpr FORCEINLINE float LoadHalf(const uint16* Ptr)
+	[[nodiscard]] static constexpr inline float LoadHalf(const uint16* Ptr)
 	{
 		uint16 FP16 = *Ptr;
 		constexpr uint32 shifted_exp = 0x7c00 << 13;			// exponent mask after shift
@@ -66,7 +66,7 @@ struct FGenericPlatformMath
 	// values too large for F16 are stored as +-Inf
 	// https://gist.github.com/rygorous/2156668
 	// float_to_half_fast3_rtne
-	static constexpr FORCEINLINE void StoreHalf(uint16* Ptr, float Value)
+	static constexpr inline void StoreHalf(uint16* Ptr, float Value)
 	{
 		union FP32T
 		{
@@ -123,7 +123,7 @@ struct FGenericPlatformMath
 		*Ptr = FP16;
 	}
 
-	static constexpr FORCEINLINE void VectorLoadHalf(float* RESTRICT Dst, const uint16* RESTRICT Src)
+	static constexpr inline void VectorLoadHalf(float* RESTRICT Dst, const uint16* RESTRICT Src)
 	{
 		Dst[0] = LoadHalf(&Src[0]);
 		Dst[1] = LoadHalf(&Src[1]);
@@ -131,7 +131,7 @@ struct FGenericPlatformMath
 		Dst[3] = LoadHalf(&Src[3]);
 	}
 
-	static constexpr FORCEINLINE void VectorStoreHalf(uint16* RESTRICT Dst, const float* RESTRICT Src)
+	static constexpr inline void VectorStoreHalf(uint16* RESTRICT Dst, const float* RESTRICT Src)
 	{
 		StoreHalf(&Dst[0], Src[0]);
 		StoreHalf(&Dst[1], Src[1]);
@@ -139,13 +139,13 @@ struct FGenericPlatformMath
 		StoreHalf(&Dst[3], Src[3]);
 	}
 
-	static constexpr FORCEINLINE void WideVectorLoadHalf(float* RESTRICT Dst, const uint16* RESTRICT Src)
+	static constexpr inline void WideVectorLoadHalf(float* RESTRICT Dst, const uint16* RESTRICT Src)
 	{
 		VectorLoadHalf(Dst, Src);
 		VectorLoadHalf(Dst + 4, Src + 4);
 	}
 
-	static constexpr FORCEINLINE void WideVectorStoreHalf(uint16* RESTRICT Dst, const float* RESTRICT Src)
+	static constexpr inline void WideVectorStoreHalf(uint16* RESTRICT Dst, const float* RESTRICT Src)
 	{
 		VectorStoreHalf(Dst, Src);
 		VectorStoreHalf(Dst + 4, Src + 4);
@@ -255,19 +255,19 @@ struct FGenericPlatformMath
 	 * @param F		Floating point value to convert
 	 * @return		An integer less or equal to 'F'.
 	 */
-	[[nodiscard]] static FORCEINLINE int32 FloorToInt32(float F)
+	[[nodiscard]] static inline int32 FloorToInt32(float F)
 	{
 		int32 I = TruncToInt32(F);
 		I -= ((float)I > F);
 		return I;
 	}
-	[[nodiscard]] static FORCEINLINE int32 FloorToInt32(double F)
+	[[nodiscard]] static inline int32 FloorToInt32(double F)
 	{
 		int32 I = TruncToInt32(F);
 		I -= ((double)I > F);
 		return I;
 	}
-	[[nodiscard]] static FORCEINLINE int64 FloorToInt64(double F)
+	[[nodiscard]] static inline int64 FloorToInt64(double F)
 	{
 		int64 I = TruncToInt64(F);
 		I -= ((double)I > F);
@@ -354,19 +354,19 @@ struct FGenericPlatformMath
 	* @param F		Floating point value to convert
 	* @return		An integer greater or equal to 'F'.
 	*/
-	[[nodiscard]] static FORCEINLINE int32 CeilToInt32(float F)
+	[[nodiscard]] static inline int32 CeilToInt32(float F)
 	{
 		int32 I = TruncToInt32(F);
 		I += ((float)I < F);
 		return I;
 	}
-	[[nodiscard]] static FORCEINLINE int32 CeilToInt32(double F)
+	[[nodiscard]] static inline int32 CeilToInt32(double F)
 	{
 		int32 I = TruncToInt32(F);
 		I += ((double)I < F);
 		return I;
 	}
-	[[nodiscard]] static FORCEINLINE int64 CeilToInt64(double F)
+	[[nodiscard]] static inline int64 CeilToInt64(double F)
 	{
 		int64 I = TruncToInt64(F);
 		I += ((double)I < F);
@@ -633,7 +633,7 @@ struct FGenericPlatformMath
 	static FORCEINLINE void RandInit(int32 Seed) { srand( Seed ); }
 
 	/** Returns a random float between 0 and 1, inclusive. */
-	[[nodiscard]] static FORCEINLINE float FRand() 
+	[[nodiscard]] static inline float FRand() 
 	{ 
 		// FP32 mantissa can only represent 24 bits before losing precision
 		constexpr int32 RandMax = 0x00ffffff < RAND_MAX ? 0x00ffffff : RAND_MAX;
@@ -656,7 +656,7 @@ struct FGenericPlatformMath
 	 * @param Value		The value to compute the log of
 	 * @return			Log2 of Value. 0 if Value is 0.
 	 */	
-	[[nodiscard]] static constexpr FORCEINLINE uint32 FloorLog2(uint32 Value) 
+	[[nodiscard]] static constexpr inline uint32 FloorLog2(uint32 Value) 
 	{
 		uint32 pos = 0;
 		if (Value >= 1<<16) { Value >>= 16; pos += 16; }
@@ -680,7 +680,7 @@ struct FGenericPlatformMath
 	 * @param Value		The value to compute the log of
 	 * @return			Log2 of Value. 0 if Value is 0.
 	 */	
-	[[nodiscard]] static constexpr FORCEINLINE uint64 FloorLog2_64(uint64 Value) 
+	[[nodiscard]] static constexpr inline uint64 FloorLog2_64(uint64 Value) 
 	{
 		uint64 pos = 0;
 		if (Value >= 1ull<<32) { Value >>= 32; pos += 32; }
@@ -705,7 +705,7 @@ struct FGenericPlatformMath
 	 *
 	 * @return the number of zeros before the first "on" bit
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE uint8 CountLeadingZeros8(uint8 Value)
+	[[nodiscard]] static constexpr inline uint8 CountLeadingZeros8(uint8 Value)
 	{
 		if (Value == 0) return 8;
 		return uint8(7 - FloorLog2(uint32(Value)));
@@ -718,7 +718,7 @@ struct FGenericPlatformMath
 	 *
 	 * @return the number of zeros before the first "on" bit
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE uint32 CountLeadingZeros(uint32 Value)
+	[[nodiscard]] static constexpr inline uint32 CountLeadingZeros(uint32 Value)
 	{
 		if (Value == 0) return 32;
 		return 31 - FloorLog2(Value);
@@ -731,7 +731,7 @@ struct FGenericPlatformMath
 	 *
 	 * @return the number of zeros before the first "on" bit
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE uint64 CountLeadingZeros64(uint64 Value)
+	[[nodiscard]] static constexpr inline uint64 CountLeadingZeros64(uint64 Value)
 	{
 		if (Value == 0) return 64;
 		return 63 - FloorLog2_64(Value);
@@ -744,7 +744,7 @@ struct FGenericPlatformMath
 	 *
 	 * @return the number of zeros after the last "on" bit
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE uint32 CountTrailingZerosConstExpr(uint32 Value)
+	[[nodiscard]] static constexpr inline uint32 CountTrailingZerosConstExpr(uint32 Value)
 	{
 		if (Value == 0)
 		{
@@ -771,7 +771,7 @@ struct FGenericPlatformMath
 	 *
 	 * @return the number of zeros after the last "on" bit
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE uint64 CountTrailingZeros64ConstExpr(uint64 Value)
+	[[nodiscard]] static constexpr inline uint64 CountTrailingZeros64ConstExpr(uint64 Value)
 	{
 		if (Value == 0)
 		{
@@ -795,14 +795,14 @@ struct FGenericPlatformMath
 	 * Returns smallest N such that (1<<N)>=Arg.
 	 * Note: CeilLogTwo(0)=0 
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE uint32 CeilLogTwo( uint32 Arg )
+	[[nodiscard]] static constexpr inline uint32 CeilLogTwo( uint32 Arg )
 	{
 		// if Arg is 0, change it to 1 so that we return 0
 		Arg = Arg ? Arg : 1;
 		return 32 - CountLeadingZeros(Arg - 1);
 	}
 
-	[[nodiscard]] static constexpr FORCEINLINE uint64 CeilLogTwo64( uint64 Arg )
+	[[nodiscard]] static constexpr inline uint64 CeilLogTwo64( uint64 Arg )
 	{
 		// if Arg is 0, change it to 1 so that we return 0
 		Arg = Arg ? Arg : 1;
@@ -813,7 +813,7 @@ struct FGenericPlatformMath
 	 * Returns the smallest N such that (1<<N)>=Arg. This is a less efficient version of CeilLogTwo, but written in a
 	 * way that can be evaluated at compile-time.
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE uint8 ConstExprCeilLogTwo(SIZE_T Arg)
+	[[nodiscard]] static constexpr inline uint8 ConstExprCeilLogTwo(SIZE_T Arg)
 	{
 		if (Arg <= 1)
 		{
@@ -839,7 +839,7 @@ struct FGenericPlatformMath
 	}
 
 	/** Spreads bits to every other. */
-	[[nodiscard]] static constexpr FORCEINLINE uint32 MortonCode2( uint32 x )
+	[[nodiscard]] static constexpr inline uint32 MortonCode2( uint32 x )
 	{
 		x &= 0x0000ffff;
 		x = (x ^ (x << 8)) & 0x00ff00ff;
@@ -849,7 +849,7 @@ struct FGenericPlatformMath
 		return x;
 	}
 
-	[[nodiscard]] static constexpr FORCEINLINE uint64 MortonCode2_64( uint64 x )
+	[[nodiscard]] static constexpr inline uint64 MortonCode2_64( uint64 x )
 	{
 		x &= 0x00000000ffffffff;
 		x = (x ^ (x << 16)) & 0x0000ffff0000ffff;
@@ -861,7 +861,7 @@ struct FGenericPlatformMath
 	}
 
 	/** Reverses MortonCode2. Compacts every other bit to the right. */
-	[[nodiscard]] static constexpr FORCEINLINE uint32 ReverseMortonCode2( uint32 x )
+	[[nodiscard]] static constexpr inline uint32 ReverseMortonCode2( uint32 x )
 	{
 		x &= 0x55555555;
 		x = (x ^ (x >> 1)) & 0x33333333;
@@ -871,7 +871,7 @@ struct FGenericPlatformMath
 		return x;
 	}
 
-	[[nodiscard]] static constexpr FORCEINLINE uint64 ReverseMortonCode2_64( uint64 x )
+	[[nodiscard]] static constexpr inline uint64 ReverseMortonCode2_64( uint64 x )
 	{
 		x &= 0x5555555555555555;
 		x = (x ^ (x >> 1)) & 0x3333333333333333;
@@ -883,7 +883,7 @@ struct FGenericPlatformMath
 	}
 
 	/** Spreads bits to every 3rd. */
-	[[nodiscard]] static constexpr FORCEINLINE uint32 MortonCode3( uint32 x )
+	[[nodiscard]] static constexpr inline uint32 MortonCode3( uint32 x )
 	{
 		x &= 0x000003ff;
 		x = (x ^ (x << 16)) & 0xff0000ff;
@@ -894,7 +894,7 @@ struct FGenericPlatformMath
 	}
 
 	/** Reverses MortonCode3. Compacts every 3rd bit to the right. */
-	[[nodiscard]] static constexpr FORCEINLINE uint32 ReverseMortonCode3( uint32 x )
+	[[nodiscard]] static constexpr inline uint32 ReverseMortonCode3( uint32 x )
 	{
 		x &= 0x09249249;
 		x = (x ^ (x >>  2)) & 0x030c30c3;
@@ -969,7 +969,7 @@ struct FGenericPlatformMath
 		typename T, typename... OtherTypes
 		UE_REQUIRES((std::is_same_v<T, OtherTypes> && ...))
 	>
-	[[nodiscard]] static constexpr FORCEINLINE T Max(T A, OtherTypes... Others)
+	[[nodiscard]] static constexpr inline T Max(T A, OtherTypes... Others)
 	{
 		if constexpr (sizeof...(OtherTypes) > 0)
 		{
@@ -991,7 +991,7 @@ struct FGenericPlatformMath
 		typename T, typename... OtherTypes
 		UE_REQUIRES((std::is_same_v<T, OtherTypes> && ...))
 	>
-	[[nodiscard]] static constexpr FORCEINLINE T Min(T A, OtherTypes... Others)
+	[[nodiscard]] static constexpr inline T Min(T A, OtherTypes... Others)
 	{
 		if constexpr (sizeof...(OtherTypes) > 0)
 		{
@@ -1014,7 +1014,7 @@ struct FGenericPlatformMath
 	* @return	The min value found in the array or default value if the array was empty
 	*/
 	template< class T >
-	[[nodiscard]] static FORCEINLINE T Min(const TArray<T>& Values)
+	[[nodiscard]] static inline T Min(const TArray<T>& Values)
 	{
 		if (Values.Num() == 0)
 		{
@@ -1040,7 +1040,7 @@ struct FGenericPlatformMath
 	* @return	The min value found in the array or default value if the array was empty
 	*/
 	template< class T >
-	static FORCEINLINE T Min(const TArray<T>& Values, int32* MinIndex)
+	static inline T Min(const TArray<T>& Values, int32* MinIndex)
 	{
 		if (Values.Num() == 0)
 		{
@@ -1076,7 +1076,7 @@ struct FGenericPlatformMath
 * @return	The max value found in the array or default value if the array was empty
 */
 	template< class T >
-	[[nodiscard]] static FORCEINLINE T Max(const TArray<T>& Values)
+	[[nodiscard]] static inline T Max(const TArray<T>& Values)
 	{
 		if (Values.Num() == 0)
 		{
@@ -1103,7 +1103,7 @@ struct FGenericPlatformMath
 	* @return	The max value found in the array or default value if the array was empty
 	*/
 	template< class T >
-	static FORCEINLINE T Max(const TArray<T>& Values, int32* MaxIndex)
+	static inline T Max(const TArray<T>& Values, int32* MaxIndex)
 	{
 		if (Values.Num() == 0)
 		{
@@ -1137,7 +1137,7 @@ struct FGenericPlatformMath
 	 * Sort input A & B values into OutMin & OutMax
 	 */
 	template< class T >
-	static constexpr FORCEINLINE void GetMinMax(const T& A, const T& B, T& OutMin, T& OutMax)
+	static constexpr inline void GetMinMax(const T& A, const T& B, T& OutMin, T& OutMax)
 	{
 		if (A < B)
 		{
@@ -1155,7 +1155,7 @@ struct FGenericPlatformMath
 	 * Sort input values to be Min and Max
 	 */
 	template< class T >
-	static constexpr FORCEINLINE void GetMinMax(T& Min, T& Max)
+	static constexpr inline void GetMinMax(T& Min, T& Max)
 	{
 		if (Max < Min)
 		{
@@ -1163,7 +1163,7 @@ struct FGenericPlatformMath
 		}
 	}
 
-	[[nodiscard]] static constexpr FORCEINLINE int32 CountBits(uint64 Bits)
+	[[nodiscard]] static constexpr inline int32 CountBits(uint64 Bits)
 	{
 		// https://en.wikipedia.org/wiki/Hamming_weight
 		Bits -= (Bits >> 1) & 0x5555555555555555ull;
@@ -1183,7 +1183,7 @@ struct FGenericPlatformMath
 	 * If there wasn't overflow, it returns true, and the result of the addition is written to OutResult.
 	 */
 	template <UE::CIntegral IntType>
-	[[nodiscard]] static FORCEINLINE bool AddAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
+	[[nodiscard]] static inline bool AddAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		// This follows Hacker's Delight, Chapter 2-12
 		// Signed->unsigned conversion and unsigned addition have defined behavior always
@@ -1230,7 +1230,7 @@ struct FGenericPlatformMath
 	 * If there wasn't overflow, it returns true, and the result of the subtraction is written to OutResult.
 	 */
 	template <UE::CIntegral IntType>
-	[[nodiscard]] static FORCEINLINE bool SubtractAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
+	[[nodiscard]] static inline bool SubtractAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		// This follows Hacker's Delight, Chapter 2-12
 		// Signed->unsigned conversion and unsigned addition have defined behavior always
@@ -1271,7 +1271,7 @@ struct FGenericPlatformMath
 	 * If there wasn't overflow, it returns true, and the result of the multiplication is written to OutResult.
 	 */
 	template <UE::CIntegral IntType>
-	[[nodiscard]] static FORCEINLINE bool MultiplyAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
+	[[nodiscard]] static inline bool MultiplyAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		// Handle the case where the second factor is 0 specially (why will become clear in a minute).
 		if (B == 0)

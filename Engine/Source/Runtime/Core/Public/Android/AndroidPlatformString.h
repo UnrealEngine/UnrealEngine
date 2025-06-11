@@ -55,7 +55,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 	/** 
 	 * Widechar implementation 
 	 **/
-	static FORCEINLINE WIDECHAR* Strcpy(WIDECHAR* Dest, const WIDECHAR* Src)
+	static inline WIDECHAR* Strcpy(WIDECHAR* Dest, const WIDECHAR* Src)
 	{
 		if (!Dest || !Src)
 		{
@@ -82,7 +82,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Strcpy(Dest, Src);
 	}
 
-	static FORCEINLINE WIDECHAR* Strncpy(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T MaxLen)
+	static inline WIDECHAR* Strncpy(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T MaxLen)
 	{
 		if (!Dest || !Src)
 		{
@@ -106,7 +106,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Dest;
 	}
 
-	static FORCEINLINE WIDECHAR* Strcat(WIDECHAR* Dest, const WIDECHAR* Src)
+	static inline WIDECHAR* Strcat(WIDECHAR* Dest, const WIDECHAR* Src)
 	{
 		if (!Dest || !Src)
 		{
@@ -133,7 +133,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Strcat(Dest, Src);
 	}
 
-	static FORCEINLINE WIDECHAR* Strncat(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T SrcLen)
+	static inline WIDECHAR* Strncat(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T SrcLen)
 	{
 		if (!Dest || !Src)
 		{
@@ -154,7 +154,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Dest;
 	}
 
-	static FORCEINLINE int32 Strcmp( const WIDECHAR* String1, const WIDECHAR* String2 )
+	static inline int32 Strcmp( const WIDECHAR* String1, const WIDECHAR* String2 )
 	{
 		for (; *String1 || *String2; String1++, String2++)
 		{
@@ -166,7 +166,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return 0;
 	}
 
-	static FORCEINLINE int32 Strlen( const WIDECHAR* String )
+	static inline int32 Strlen( const WIDECHAR* String )
 	{
 		if (!String)
 			return 0;
@@ -180,7 +180,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Len;
 	}
 
-	static FORCEINLINE int32 Strnlen( const WIDECHAR* String, SIZE_T StringSize )
+	static inline int32 Strnlen( const WIDECHAR* String, SIZE_T StringSize )
 	{
 		int Len = 0;
 		while (StringSize-- > 0 && *String++)
@@ -190,7 +190,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Len;
 	}
 
-	static FORCEINLINE void CopyWideToAnsi(ANSICHAR* Dest, const WIDECHAR* Src)
+	static inline void CopyWideToAnsi(ANSICHAR* Dest, const WIDECHAR* Src)
 	{
 		if (!Src || !Dest)
 			return;
@@ -213,7 +213,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		Dest[Pos] = 0;
 	}
 
-	static FORCEINLINE void CopyAnsiToWide(WIDECHAR* Dest, const ANSICHAR* Src)
+	static inline void CopyAnsiToWide(WIDECHAR* Dest, const ANSICHAR* Src)
 	{
 		if (!Src || !Dest)
 			return;
@@ -228,7 +228,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		Dest[Pos] = 0;
 	}
 
-	static FORCEINLINE const WIDECHAR* Strstr( const WIDECHAR* String, const WIDECHAR* Find)
+	static inline const WIDECHAR* Strstr( const WIDECHAR* String, const WIDECHAR* Find)
 	{
 		WIDECHAR FindChar = *Find;
 
@@ -263,7 +263,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return nullptr;
 	}
 
-	static FORCEINLINE const WIDECHAR* Strchr( const WIDECHAR* String, WIDECHAR C)
+	static inline const WIDECHAR* Strchr( const WIDECHAR* String, WIDECHAR C)
 	{
 		if (!String)
 			return NULL;
@@ -287,7 +287,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return NULL;
 	}
 
-	static FORCEINLINE const WIDECHAR* Strrchr( const WIDECHAR* String, WIDECHAR C)
+	static inline const WIDECHAR* Strrchr( const WIDECHAR* String, WIDECHAR C)
 	{
 		if (!String)
 			return NULL;
@@ -313,7 +313,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Last;
 	}
 
-	static FORCEINLINE int32 Atoi(const WIDECHAR* String)
+	static inline int32 Atoi(const WIDECHAR* String)
 	{
 		int StringLen = Strlen(String);
 		ANSICHAR* AnsiString = (ANSICHAR*)FMemory_Alloca(StringLen+1);
@@ -322,7 +322,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return atoi(AnsiString);
 	}
 
-	static FORCEINLINE int64 Atoi64(const WIDECHAR* String)
+	static inline int64 Atoi64(const WIDECHAR* String)
 	{
 		int StringLen = Strlen(String);
 		ANSICHAR* AnsiString = (ANSICHAR*)FMemory_Alloca(StringLen+1);
@@ -331,7 +331,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return strtoll(AnsiString, NULL, 10);
 	}
 
-	static FORCEINLINE float Atof(const WIDECHAR* String)
+	static inline float Atof(const WIDECHAR* String)
 	{
 		int StringLen = Strlen(String);
 		ANSICHAR* AnsiString = (ANSICHAR*)FMemory_Alloca(StringLen+1);
@@ -340,7 +340,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return (float)atof(AnsiString);
 	}
 
-	static FORCEINLINE double Atod(const WIDECHAR* String)
+	static inline double Atod(const WIDECHAR* String)
 	{
 		int StringLen = Strlen(String);
 		ANSICHAR* AnsiString = (ANSICHAR*)FMemory_Alloca(StringLen+1);
@@ -349,7 +349,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return atof(AnsiString);
 	}
 
-	static FORCEINLINE int32 Strtoi( const WIDECHAR* Start, WIDECHAR** End, int32 Base ) 
+	static inline int32 Strtoi( const WIDECHAR* Start, WIDECHAR** End, int32 Base ) 
 	{
 		int StartLen = Strlen(Start);
 		ANSICHAR* AnsiStart = (ANSICHAR*)FMemory_Alloca(StartLen+1);
@@ -374,7 +374,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Res;
 	}
 
-	static FORCEINLINE int64 Strtoi64( const WIDECHAR* Start, WIDECHAR** End, int32 Base ) 
+	static inline int64 Strtoi64( const WIDECHAR* Start, WIDECHAR** End, int32 Base ) 
 	{
 		int StartLen = Strlen(Start);
 		ANSICHAR* AnsiStart = (ANSICHAR*)FMemory_Alloca(StartLen+1);
@@ -399,7 +399,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Res;
 	}
 
-	static FORCEINLINE uint64 Strtoui64( const WIDECHAR* Start, WIDECHAR** End, int32 Base ) 
+	static inline uint64 Strtoui64( const WIDECHAR* Start, WIDECHAR** End, int32 Base ) 
 	{
 		int StartLen = Strlen(Start);
 		ANSICHAR* AnsiStart = (ANSICHAR*)FMemory_Alloca(StartLen+1);
@@ -424,7 +424,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Res;
 	}
 
-	static FORCEINLINE WIDECHAR* Strtok(WIDECHAR* StrToken, const WIDECHAR* Delim, WIDECHAR** Context)
+	static inline WIDECHAR* Strtok(WIDECHAR* StrToken, const WIDECHAR* Delim, WIDECHAR** Context)
 	{
 		int StrTokenLen = Strlen(StrToken);
 		int DelimLen = Strlen(Delim);
@@ -443,7 +443,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return StrToken + (Pos - AnsiStrToken);
 	}
 
-	static FORCEINLINE int32 GetVarArgs( WIDECHAR* Dest, SIZE_T DestSize, const WIDECHAR*& Fmt, va_list ArgPtr )
+	static inline int32 GetVarArgs( WIDECHAR* Dest, SIZE_T DestSize, const WIDECHAR*& Fmt, va_list ArgPtr )
 	{
 #if PLATFORM_USE_LS_SPEC_FOR_WIDECHAR
 		// fix up the Fmt string, as fast as possible, without using an FString
@@ -517,7 +517,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Strcpy(Dest, Src);
 	}
 
-	static FORCEINLINE ANSICHAR* Strncpy(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T MaxLen)
+	static inline ANSICHAR* Strncpy(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T MaxLen)
 	{
 		::strncpy(Dest, Src, MaxLen);
 		Dest[MaxLen-1]=0;
@@ -616,7 +616,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return strtok(StrToken, Delim);
 	}
 
-	static FORCEINLINE int32 GetVarArgs( ANSICHAR* Dest, SIZE_T DestSize, const ANSICHAR*& Fmt, va_list ArgPtr )
+	static inline int32 GetVarArgs( ANSICHAR* Dest, SIZE_T DestSize, const ANSICHAR*& Fmt, va_list ArgPtr )
 	{
 		int32 Result = vsnprintf(Dest, DestSize, Fmt, ArgPtr);
 		return (Result != -1 && Result < (int32)DestSize) ? Result : -1;
@@ -632,7 +632,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 	// This version was deprecated because Strcpy taking a size field does not match the CRT strcpy, and on some platforms the size field was being ignored.
 	// If the memzeroing causes a performance problem, request a new function StrcpyTruncate.
 	UE_DEPRECATED(5.6, "Use Strncpy instead. Note that Strncpy has a behavior difference from Strcpy: it memzeroes the entire DestCount-sized buffer after the end of string.")
-	static FORCEINLINE UTF8CHAR* Strcpy(UTF8CHAR* Dest, SIZE_T DestCount, const UTF8CHAR* Src)
+	static inline UTF8CHAR* Strcpy(UTF8CHAR* Dest, SIZE_T DestCount, const UTF8CHAR* Src)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return (UTF8CHAR*)Strcpy((ANSICHAR*)Dest, DestCount, (const ANSICHAR*)Src);
@@ -651,7 +651,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 
 	// This version was deprecated because Strcat taking a size field does not match the CRT strcat, and on some platforms the size field was being ignored.
 	UE_DEPRECATED(5.6, "Use Strncat instead. !!NOTE THAT STRNCAT takes SrcLen rather than DestCount. You must call Strncat(Dest, Src, DestCount - Strlen(Dest) - 1).")
-	static FORCEINLINE UTF8CHAR* Strcat(UTF8CHAR* Dest, SIZE_T DestCount, const UTF8CHAR* Src)
+	static inline UTF8CHAR* Strcat(UTF8CHAR* Dest, SIZE_T DestCount, const UTF8CHAR* Src)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return (UTF8CHAR*)Strcat((ANSICHAR*)Dest, DestCount, (const ANSICHAR*)Src);
@@ -747,7 +747,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 	 * UCS2 implementation 
 	 **/
 
-	static FORCEINLINE int32 Strlen( const UCS2CHAR* String )
+	static inline int32 Strlen( const UCS2CHAR* String )
 	{
 		int32 Result = 0;
 		while (*String++)
@@ -758,7 +758,7 @@ struct FAndroidPlatformString : public FGenericPlatformString
 		return Result;
 	}
 
-	static FORCEINLINE int32 Strnlen( const UCS2CHAR* String, SIZE_T StringSize )
+	static inline int32 Strnlen( const UCS2CHAR* String, SIZE_T StringSize )
 	{
 		int32 Result = 0;
 		while (StringSize-- > 0 && *String++)

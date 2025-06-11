@@ -25,7 +25,7 @@ struct FKeyboardConfig
 	UITextAutocapitalizationType AutocapitalizationType;
 	BOOL bSecureTextEntry;
 	
-	FORCEINLINE FKeyboardConfig() :
+	inline FKeyboardConfig() :
 		KeyboardType(UIKeyboardTypeDefault),
 		AutocorrectionType(UITextAutocorrectionTypeNo),
 		AutocapitalizationType(UITextAutocapitalizationTypeNone),

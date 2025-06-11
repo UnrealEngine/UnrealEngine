@@ -49,7 +49,7 @@ struct FMacPlatformProperties
 		return IS_CLIENT_ONLY;
 	}
 
-	constexpr static FORCEINLINE const char* PlatformName()
+	constexpr static inline const char* PlatformName()
 	{
 		if (IS_DEDICATED_SERVER)
 		{
@@ -104,7 +104,7 @@ struct FMacPlatformProperties
 		return true;
 	}
 
-	constexpr static FORCEINLINE float GetVariantPriority()
+	constexpr static inline float GetVariantPriority()
 	{
 		if (IS_DEDICATED_SERVER)
 		{

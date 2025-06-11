@@ -119,7 +119,7 @@ struct FWindowsPlatformMisc
 	static CORE_API EProcessDiagnosticFlags GetProcessDiagnostics();
 #endif
 
-	FORCEINLINE static void MemoryBarrier() 
+	inline static void MemoryBarrier() 
 	{
 #if PLATFORM_CPU_X86_FAMILY
 		_mm_sfence();
@@ -343,7 +343,7 @@ struct FWindowsPlatformMisc
 	 */
 	static CORE_API bool IsUsingBatterySaver();
 
-	FORCEINLINE static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
+	inline static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{
 		// needs to match GRHIHDRDisplayOutputFormat chosen in FD3D12DynamicRHI::Init
 #if WITH_EDITOR

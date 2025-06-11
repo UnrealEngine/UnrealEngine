@@ -46,7 +46,7 @@ namespace EWindowMode
 	}
 }
 
-FORCEINLINE const TCHAR* LexToString(EWindowMode::Type WindowMode)
+inline const TCHAR* LexToString(EWindowMode::Type WindowMode)
 {
 	switch (WindowMode)
 	{

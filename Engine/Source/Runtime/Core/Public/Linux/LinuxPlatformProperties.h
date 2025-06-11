@@ -55,7 +55,7 @@ struct FLinuxPlatformProperties
 		return IS_ARM64;
 	}
 
-	static constexpr FORCEINLINE const char* PlatformName()
+	static constexpr inline const char* PlatformName()
 	{
 		if (IS_DEDICATED_SERVER)
 		{
@@ -90,7 +90,7 @@ struct FLinuxPlatformProperties
 		return true;
 	}
 
-	static constexpr FORCEINLINE bool SupportsAutoSDK()
+	static constexpr inline bool SupportsAutoSDK()
 	{
 // linux cross-compiling / cross-building from windows supports AutoSDK.  But hosted linux doesn't yet.
 #if PLATFORM_WINDOWS
@@ -130,7 +130,7 @@ struct FLinuxPlatformProperties
 		return true;
 	}
 
-	static constexpr FORCEINLINE float GetVariantPriority()
+	static constexpr inline float GetVariantPriority()
 	{
 		if (IS_DEDICATED_SERVER)
 		{

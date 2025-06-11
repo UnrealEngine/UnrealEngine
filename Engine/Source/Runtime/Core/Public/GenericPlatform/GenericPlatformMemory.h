@@ -606,7 +606,7 @@ struct FGenericPlatformMemory
 	}
 
 	/** On some platforms memcpy can be distributed over multiple threads for throughput. */
-	static FORCEINLINE void* ParallelMemcpy(void* Dest, const void* Src, SIZE_T Count, EMemcpyCachePolicy Policy = EMemcpyCachePolicy::StoreCached)
+	static inline void* ParallelMemcpy(void* Dest, const void* Src, SIZE_T Count, EMemcpyCachePolicy Policy = EMemcpyCachePolicy::StoreCached)
 	{
 		(void)Policy;
 		return memcpy( Dest, Src, Count );
@@ -614,7 +614,7 @@ struct FGenericPlatformMemory
 
 private:
 	template <typename T>
-	static FORCEINLINE void Valswap(T& A, T& B)
+	static inline void Valswap(T& A, T& B)
 	{
 		// Usually such an implementation would use move semantics, but
 		// we're only ever going to call it on fundamental types and MoveTemp
@@ -690,7 +690,7 @@ public:
 	* @return Value at Ptr
 	*/
 	template <typename T>
-	static FORCEINLINE T ReadUnaligned(const void* Ptr)
+	static inline T ReadUnaligned(const void* Ptr)
 	{
 		T AlignedT;
 		memcpy((void*)&AlignedT, Ptr, sizeof(T));

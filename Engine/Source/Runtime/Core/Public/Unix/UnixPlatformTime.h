@@ -18,7 +18,7 @@ struct FUnixTime : public FGenericPlatformTime
 {
 	static CORE_API double InitTiming();
 
-	static FORCEINLINE double Seconds()
+	static inline double Seconds()
 	{
 		if (UNLIKELY(ClockSource < 0))
 		{
@@ -30,7 +30,7 @@ struct FUnixTime : public FGenericPlatformTime
 		return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) / 1e9;
 	}
 
-	static FORCEINLINE uint32 Cycles()
+	static inline uint32 Cycles()
 	{
 		if (UNLIKELY(ClockSource < 0))
 		{
@@ -42,7 +42,7 @@ struct FUnixTime : public FGenericPlatformTime
 		return static_cast<uint32>(static_cast<uint64>(ts.tv_sec) * (uint64)1e6 + static_cast<uint64>(ts.tv_nsec) / 1000ULL);
 	}
 
-	static FORCEINLINE uint64 Cycles64()
+	static inline uint64 Cycles64()
 	{
 		struct timespec ts;
 		clock_gettime(CLOCK_MONOTONIC, &ts);

@@ -40,10 +40,10 @@ class FText;
 struct FGenericPlatformSplash
 {
 	/** Show the splash screen. */
-	FORCEINLINE static void Show() { }
+	inline static void Show() { }
 
 	/** Hide the splash screen. */
-	FORCEINLINE static void Hide() { }
+	inline static void Hide() { }
 
 	/**
 	 * Sets a custom splash image to display
@@ -58,7 +58,7 @@ struct FGenericPlatformSplash
 	 *
 	 * @param InType Progress value in percent.
 	 */
-	FORCEINLINE static void SetProgress(int ProgressPercent)
+	inline static void SetProgress(int ProgressPercent)
 	{
 	
 	}
@@ -71,14 +71,14 @@ struct FGenericPlatformSplash
 	 */
 	UE_DEPRECATED(5.6, "Use the overload of FPlatformSlash::SetSplashText that takes a FText")
 	static APPLICATIONCORE_API void SetSplashText( const SplashTextType::Type InType, const TCHAR* InText );
-	FORCEINLINE static void SetSplashText(const SplashTextType::Type InType, const FText& InText)
+	inline static void SetSplashText(const SplashTextType::Type InType, const FText& InText)
 	{
 	}
 
 	/**
 	 * Return whether the splash screen is being shown or not
 	 */
-	FORCEINLINE static bool IsShown()
+	inline static bool IsShown()
 	{
 		return true;
 	}

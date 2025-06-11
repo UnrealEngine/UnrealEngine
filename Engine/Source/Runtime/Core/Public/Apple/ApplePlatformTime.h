@@ -29,20 +29,20 @@ struct CORE_API FApplePlatformTime : public FGenericPlatformTime
 {
 	static double InitTiming();
 
-	static FORCEINLINE double Seconds()
+	static inline double Seconds()
 	{
 		uint64 Cycles = mach_absolute_time();
 		// Add big number to make bugs apparent where return value is being passed to float
 		return Cycles * GetSecondsPerCycle() + 16777216.0;
 	}
 
-	static FORCEINLINE uint32 Cycles()
+	static inline uint32 Cycles()
 	{
 		uint64 Cycles = mach_absolute_time();
 		return Cycles;
 	}
 
-	static FORCEINLINE uint64 Cycles64()
+	static inline uint64 Cycles64()
 	{
 		uint64 Cycles = mach_absolute_time();
 		return Cycles;

@@ -43,7 +43,7 @@ struct FWindowsPlatformProperties
 		return IS_CLIENT_ONLY;
 	}
 
-	static constexpr FORCEINLINE const char* PlatformName()
+	static constexpr inline const char* PlatformName()
 	{
 		if (IS_DEDICATED_SERVER)
 		{
@@ -118,7 +118,7 @@ struct FWindowsPlatformProperties
 		return true;
 	}
 
-	static constexpr FORCEINLINE float GetVariantPriority()
+	static constexpr inline float GetVariantPriority()
 	{
 		if (IS_DEDICATED_SERVER)
 		{

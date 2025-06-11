@@ -852,7 +852,7 @@ struct FGenericPlatformProcess
 	 * Tells the processor to pause for implementation-specific amount of time. Is used for spin-loops to improve the speed at 
 	 * which the code detects the release of the lock and power-consumption.
 	 */
-	static FORCEINLINE void Yield()
+	static inline void Yield()
 	{
 #if PLATFORM_USE_SSE2_FOR_THREAD_YIELD
 		_mm_pause();
@@ -872,7 +872,7 @@ struct FGenericPlatformProcess
 	* Tells the processor to pause for at least the amount of cycles given. Is used for spin-loops to improve the speed at 
 	* which the code detects the release of the lock and power-consumption.
 	*/
-	static FORCEINLINE void YieldCycles(uint64 Cycles)
+	static inline void YieldCycles(uint64 Cycles)
 	{
 #if PLATFORM_CPU_X86_FAMILY
 		auto ReadCycleCounter = []()
