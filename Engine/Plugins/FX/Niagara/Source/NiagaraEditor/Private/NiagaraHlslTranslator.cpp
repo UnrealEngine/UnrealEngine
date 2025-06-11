@@ -2258,6 +2258,11 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 						CDO->GetFunctionSignatures(FunctionSigs);
 						for (const FNiagaraFunctionSignature& FunctionSig : FunctionSigs)
 						{
+							if (FunctionSig.bSupportsGPU == false)
+							{
+								continue;
+							}
+
 							for (const FNiagaraVariable& Input : FunctionSig.Inputs)
 							{
 								AddStructToDefinitionSet(Input.GetType());
