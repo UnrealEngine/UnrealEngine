@@ -2,7 +2,6 @@
 
 #include "AudioSink.h"
 
-#include "IPixelStreaming2AudioConsumer.h"
 #include "PixelStreaming2Trace.h"
 
 namespace UE::PixelStreaming2

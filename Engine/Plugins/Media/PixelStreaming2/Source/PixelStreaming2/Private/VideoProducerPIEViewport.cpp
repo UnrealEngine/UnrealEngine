@@ -4,9 +4,9 @@
 
 #include "Engine/GameViewportClient.h"
 #include "PixelCaptureInputFrameRHI.h"
-#include "RenderingThread.h"
-#include "UnrealClient.h"
 #include "UtilsAsync.h"
+#include "Rendering/SlateRenderer.h"
+#include "UnrealClient.h"
 
 namespace UE::PixelStreaming2
 {

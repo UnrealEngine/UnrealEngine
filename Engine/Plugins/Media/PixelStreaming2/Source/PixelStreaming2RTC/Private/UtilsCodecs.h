@@ -2,13 +2,9 @@
 
 #pragma once
 
-#include "Containers/Array.h"
 #include "EpicRtcVideoCommon.h"
-#include "IPixelStreaming2Streamer.h"
 #include "Logging.h"
-#include "PixelStreaming2PluginSettings.h"
 #include "UtilsVideo.h"
-#include "Video/VideoEncoder.h"
 
 #include "epic_rtc/core/video/video_common.h"
 #include "epic_rtc/core/video/video_rate_control.h"

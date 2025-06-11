@@ -2,7 +2,6 @@
 
 #include "VideoProducerMediaCapture.h"
 
-#include "Engine/GameEngine.h"
 #include "Logging.h"
 
 namespace UE::PixelStreaming2

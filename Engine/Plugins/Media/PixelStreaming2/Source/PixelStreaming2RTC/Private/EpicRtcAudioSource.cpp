@@ -3,7 +3,6 @@
 #include "EpicRtcAudioSource.h"
 
 #include "EpicRtcAudioCapturer.h"
-#include "PixelStreaming2RTCModule.h"
 
 namespace UE::PixelStreaming2
 {

@@ -2,10 +2,8 @@
 
 #pragma once
 
-#include "Containers/Array.h"
 #include "PixelStreaming2PluginSettings.h"
 #include "UtilsCore.h"
-#include "Video/VideoEncoder.h"
 
 namespace UE::PixelStreaming2
 {

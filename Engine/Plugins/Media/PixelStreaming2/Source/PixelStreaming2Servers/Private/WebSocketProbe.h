@@ -3,11 +3,9 @@
 #pragma once
 
 #include "IWebSocket.h"
-#include "HAL/ThreadSafeCounter.h"
 #include "WebSocketsModule.h"
 #include "Templates/SharedPointer.h"
 #include "Logging.h"
-#include "Engine/EngineBaseTypes.h"
 #include "ServerUtils.h"
 
 namespace UE::PixelStreaming2Servers

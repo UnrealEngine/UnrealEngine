@@ -7,7 +7,6 @@
 #include "UnrealEngine.h"
 #include "ConsoleSettings.h"
 #include "DebugGraph.h"
-#include "Misc/Optional.h"
 #include "PixelCaptureFrameMetadata.h"
 #include "IPixelStreaming2Stats.h"
 #include "RTCStatsCollector.h"

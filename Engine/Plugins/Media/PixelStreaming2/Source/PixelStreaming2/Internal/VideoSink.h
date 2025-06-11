@@ -6,6 +6,7 @@
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
 #include "IPixelStreaming2VideoSink.h"
+#include "Rendering/SlateRenderer.h"
 
 namespace UE::PixelStreaming2
 {

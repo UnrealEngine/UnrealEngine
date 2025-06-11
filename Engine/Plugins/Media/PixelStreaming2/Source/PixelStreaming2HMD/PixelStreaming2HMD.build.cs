@@ -22,6 +22,12 @@ namespace UnrealBuildTool.Rules
 					"PixelStreaming2Settings"
 				}
 			);
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Core"
+				}
+			);
 		}
 	}
 }

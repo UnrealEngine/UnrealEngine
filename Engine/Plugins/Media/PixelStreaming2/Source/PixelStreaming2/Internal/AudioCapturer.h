@@ -4,7 +4,6 @@
 
 #include "DSP/MultithreadedPatching.h"
 #include "AudioProducer.h"
-#include "ISubmixBufferListener.h"
 #include "SampleBuffer.h"
 #include "TickableTask.h"
 

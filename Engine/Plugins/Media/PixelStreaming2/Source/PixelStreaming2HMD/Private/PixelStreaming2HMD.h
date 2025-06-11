@@ -2,11 +2,9 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "HeadMountedDisplayBase.h"
 #include "IPixelStreaming2HMD.h"
 #include "SceneViewExtension.h"
-#include "XRTrackingSystemBase.h"
 
 class APlayerController;
 class FSceneView;

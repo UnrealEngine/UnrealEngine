@@ -9,7 +9,6 @@
 #include "Video/Decoders/Configs/VideoDecoderConfigVP9.h"
 #include "Video/Resources/VideoResourceCPU.h"
 #include "Video/Resources/VideoResourceRHI.h"
-#include "Video/VideoDecoder.h"
 
 #include "epic_rtc/core/video/video_decoder.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"

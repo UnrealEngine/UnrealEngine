@@ -2,14 +2,7 @@
 
 #pragma once
 
-#include "Async/Async.h"
-#include "CoreMinimal.h"
-#include "EpicRtcVideoCommon.h"
-#include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
-#include "Video/CodecUtils/CodecUtilsH264.h"
-#include "Video/CodecUtils/CodecUtilsVP9.h"
-
 namespace UE::PixelStreaming2
 {
 	static const FString SFU_PLAYER_ID_PREFIX = FString(TEXT("SFU_"));

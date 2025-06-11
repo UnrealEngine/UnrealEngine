@@ -5,7 +5,6 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
-#include "HAL/IConsoleManager.h"
 #include "PixelStreaming2SettingsEnums.h"
 
 #include "AVConfig.h"

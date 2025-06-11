@@ -2,7 +2,6 @@
 
 #include "PixelStreaming2InputModule.h"
 
-#include "ApplicationWrapper.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputHandler.h"
 #include "IPixelStreaming2HMDModule.h"

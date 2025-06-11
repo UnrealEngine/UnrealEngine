@@ -2,17 +2,10 @@
 
 #include "PixelStreaming2HMD.h"
 
-#include "EngineGlobals.h"
-#include "Engine/Engine.h"
-#include "Engine/LocalPlayer.h"
 #include "Engine/GameViewportClient.h"
-#include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "Logging.h"
-#include "Misc/App.h"
-#include "Modules/ModuleManager.h"
 #include "PixelStreaming2PluginSettings.h"
-#include "PostProcess/PostProcessHMD.h"
 #include "SceneView.h"
 #include "Widgets/SWindow.h"
 

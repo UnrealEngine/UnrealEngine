@@ -6,6 +6,8 @@
 #include "IPixelStreaming2VideoConsumer.h"
 #include "PixelStreaming2Trace.h"
 #include "RenderTargetPool.h"
+#include "TextureResource.h"
+#include "Framework/Application/SlateApplication.h"
 
 namespace UE::PixelStreaming2
 {

@@ -2,9 +2,6 @@
 
 #pragma once
 
-#include "Containers/Map.h"
-#include "Containers/Set.h"
-#include "Misc/ScopeLock.h"
 #include "IPixelStreaming2InputMessage.h"
 #include "IPixelStreaming2DataProtocol.h"
 #include "PixelStreaming2InputEnums.h"

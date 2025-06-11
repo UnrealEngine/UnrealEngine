@@ -2,12 +2,8 @@
 
 #pragma once
 
-#include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
-#include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "LevelEditor.h"
-#include "ToolMenus.h"
 
 namespace UE::EditorPixelStreaming2
 {

@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "PixelStreaming2SettingsEnums.generated.h"
 
 /**

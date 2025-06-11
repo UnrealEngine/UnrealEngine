@@ -4,8 +4,6 @@
 
 #include "AssetTypeActions_Base.h"
 #include "Blueprints/PixelStreaming2VideoProducer.h"
-#include "CoreMinimal.h"
-#include "Toolkits/IToolkitHost.h"
 
 class FAssetTypeActions_VideoProducer : public FAssetTypeActions_Base
 {

@@ -2,10 +2,8 @@
 
 #pragma once
 
-#include "Delegates/DelegateCombinations.h"
 #include "IPixelStreaming2VideoProducer.h"
 #include "MediaCapture.h"
-#include "Templates/SharedPointer.h"
 
 namespace UE::PixelStreaming2
 {

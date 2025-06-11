@@ -4,9 +4,7 @@
 
 #include "PixelStreaming2Servers.h"
 #include "Templates/SharedPointer.h"
-#include "Misc/MonitoredProcess.h"
 #include "Dom/JsonObject.h"
-#include "Engine/EngineBaseTypes.h"
 
 namespace UE::PixelStreaming2Servers
 {

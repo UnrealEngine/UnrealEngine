@@ -9,7 +9,6 @@
 #include "PixelStreaming2Common.h"
 #include "PixelStreaming2Delegates.h"
 #include "PixelStreaming2PluginSettings.h"
-#include "RHI.h"
 #include "Thread.h"
 #include "UtilsCoder.h"
 #include "UtilsCore.h"

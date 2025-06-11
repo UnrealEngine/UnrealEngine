@@ -5,9 +5,6 @@
 #include "ServerBase.h"
 #include "WebSocketProbe.h"
 #include "WebSocketServerWrapper.h"
-#include "Templates/UniquePtr.h"
-#include "Templates/SharedPointer.h"
-#include "Dom/JsonObject.h"
 
 namespace UE::PixelStreaming2Servers
 {

@@ -4,7 +4,6 @@
 #include "HAL/PlatformFileManager.h"
 #include "PixelStreaming2Servers.h"
 #include "PixelStreaming2ServersModule.h"
-#include "Containers/UnrealString.h"
 #include "Logging.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"

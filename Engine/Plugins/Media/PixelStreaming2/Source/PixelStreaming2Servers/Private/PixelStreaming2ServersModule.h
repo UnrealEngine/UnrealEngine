@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Containers/UnrealString.h"
 #include "Modules/ModuleManager.h"
 
 class FPixelStreaming2ServersModule : public IModuleInterface

@@ -2,13 +2,9 @@
 
 #pragma once
 
-#include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "Slate/SceneViewport.h"
-#include "Widgets/SWindow.h"
-#include "InputCoreTypes.h"
 #include "IPixelStreaming2InputHandler.h"
 #include "XRMotionControllerBase.h"
-#include "HeadMountedDisplayTypes.h"
 #include "PixelStreaming2HMDEnums.h"
 
 namespace UE::PixelStreaming2Input

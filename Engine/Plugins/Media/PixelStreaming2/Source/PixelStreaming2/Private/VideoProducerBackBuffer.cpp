@@ -2,14 +2,9 @@
 
 #include "VideoProducerBackBuffer.h"
 
-#include "Framework/Application/SlateApplication.h"
-#include "Logging.h"
-#include "PixelCaptureBufferFormat.h"
 #include "PixelCaptureInputFrameRHI.h"
-#include "RHI.h"
 #include "UtilsAsync.h"
-#include "Widgets/SWindow.h"
-
+#include "Framework/Application/SlateApplication.h"
 
 namespace UE::PixelStreaming2
 {

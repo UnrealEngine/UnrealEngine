@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreTypes.h"
 #include "Sound/SoundGenerator.h"
 
 #include <atomic>

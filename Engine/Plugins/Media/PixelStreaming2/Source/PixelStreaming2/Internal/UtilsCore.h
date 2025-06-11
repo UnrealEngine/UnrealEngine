@@ -2,10 +2,7 @@
 
 #pragma once
 
-#include "CoreGlobals.h"
-#include "CoreMinimal.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Misc/App.h"
 #include "Misc/MessageDialog.h"
 
 #if PLATFORM_WINDOWS

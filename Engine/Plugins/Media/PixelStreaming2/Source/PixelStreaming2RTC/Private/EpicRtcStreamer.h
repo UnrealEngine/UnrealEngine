@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Dom/JsonObject.h"
 #include "EpicRtcAudioTrackObserver.h"
 #include "EpicRtcAudioTrackObserverFactory.h"
 #include "EpicRtcDataTrackObserver.h"
@@ -12,13 +11,11 @@
 #include "EpicRtcRoomObserver.h"
 #include "EpicRtcSessionObserver.h"
 #include "FreezeFrame.h"
-#include "IPixelStreaming2InputHandler.h"
 #include "IPixelStreaming2Streamer.h"
 #include "Logging.h"
 #include "PlayerContext.h"
 #include "SharedTickableTasks.h"
 #include "StreamerReconnectTimer.h"
-#include "Templates/SharedPointer.h"
 #include "ThreadSafeMap.h"
 #include "UtilsString.h"
 #include "VideoSourceGroup.h"

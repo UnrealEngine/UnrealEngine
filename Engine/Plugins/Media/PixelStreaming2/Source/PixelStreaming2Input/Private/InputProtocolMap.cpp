@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InputProtocolMap.h"
-#include "DefaultDataProtocol.h"
 #include "InputMessage.h"
 
 namespace UE::PixelStreaming2Input

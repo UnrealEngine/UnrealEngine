@@ -2,7 +2,6 @@
 
 #include "PixelStreaming2HMDModule.h"
 
-#include "IXRTrackingSystem.h"
 #include "PixelStreaming2HMD.h"
 #include "PixelStreaming2PluginSettings.h"
 

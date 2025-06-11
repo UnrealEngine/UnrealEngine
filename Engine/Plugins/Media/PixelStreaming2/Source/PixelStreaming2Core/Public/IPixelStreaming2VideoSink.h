@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreTypes.h"
 #include "IPixelStreaming2VideoConsumer.h"
 #include "Templates/PointerVariants.h"
 #include "UObject/Interface.h"

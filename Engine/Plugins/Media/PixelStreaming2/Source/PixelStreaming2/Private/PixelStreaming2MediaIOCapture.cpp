@@ -5,11 +5,7 @@
 #include "Logging.h"
 #include "MediaShaders.h"
 #include "PixelCaptureInputFrameRHI.h"
-#include "RenderGraphUtils.h"
-#include "RHI.h"
 #include "ScreenPass.h"
-#include "ScreenRendering.h"
-#include "Slate/SceneViewport.h"
 
 void UPixelStreaming2MediaIOCapture::OnRHIResourceCaptured_RenderingThread(
 	FRHICommandListImmediate& /* RHICmdList */,

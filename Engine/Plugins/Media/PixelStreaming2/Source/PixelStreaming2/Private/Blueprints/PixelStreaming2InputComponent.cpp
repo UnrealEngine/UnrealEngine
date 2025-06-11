@@ -9,6 +9,7 @@
 #include "Logging.h"
 #include "PixelStreaming2Common.h"
 #include "PixelStreaming2Utils.h"
+#include "PixelStreaming2InputEnums.h"
 
 UPixelStreaming2Input::UPixelStreaming2Input(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

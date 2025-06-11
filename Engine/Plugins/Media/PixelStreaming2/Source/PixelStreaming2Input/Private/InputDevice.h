@@ -4,7 +4,6 @@
 
 #include "IInputDevice.h"
 #include "IPixelStreaming2InputHandler.h"
-#include "Misc/CoreMiscDefines.h"
 
 namespace UE::PixelStreaming2Input
 {

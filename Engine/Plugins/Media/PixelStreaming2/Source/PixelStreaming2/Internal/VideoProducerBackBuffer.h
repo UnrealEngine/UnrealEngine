@@ -4,8 +4,6 @@
 
 #include "VideoProducer.h"
 #include "Widgets/SWindow.h"
-#include "RHI.h"
-#include "Delegates/IDelegateInstance.h"
 
 namespace UE::PixelStreaming2
 {

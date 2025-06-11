@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Delegates/IDelegateInstance.h"
 #include "VideoProducer.h"
 
 class UTextureRenderTarget2D;

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "IHeadMountedDisplayModule.h"
 #include "IPixelStreaming2HMD.h"
 #include "Modules/ModuleManager.h"

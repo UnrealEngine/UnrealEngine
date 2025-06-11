@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreTypes.h"
 #include "UObject/Interface.h"
 
 #include "IPixelStreaming2AudioConsumer.generated.h"

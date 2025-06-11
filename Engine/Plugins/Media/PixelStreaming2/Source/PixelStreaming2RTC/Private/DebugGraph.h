@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CanvasTypes.h"
-#include "CoreMinimal.h"
+#include "Containers/Array.h"
 
 namespace UE::PixelStreaming2
 {

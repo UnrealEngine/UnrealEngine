@@ -3,11 +3,8 @@
 #include "EpicRtcAudioCapturer.h"
 
 #include "AudioDevice.h"
-#include "Engine/Engine.h"
-#include "Logging.h"
 #include "Misc/CoreDelegates.h"
 #include "PixelStreaming2PluginSettings.h"
-#include "Sound/SampleBufferIO.h"
 
 namespace UE::PixelStreaming2
 {

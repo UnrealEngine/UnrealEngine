@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Async/Async.h"
-#include "CoreMinimal.h"
 
 namespace UE::PixelStreaming2
 {

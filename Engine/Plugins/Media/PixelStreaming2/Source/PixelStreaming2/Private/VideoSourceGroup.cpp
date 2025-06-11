@@ -6,6 +6,10 @@
 #include "PixelStreaming2PluginSettings.h"
 #include "PixelStreaming2Trace.h"
 #include "VideoSource.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
+#include "Misc/SingleThreadRunnable.h"
+#include "UnrealClient.h"
 
 namespace UE::PixelStreaming2
 {

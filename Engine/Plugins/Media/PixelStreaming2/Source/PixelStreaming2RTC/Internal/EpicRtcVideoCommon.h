@@ -3,12 +3,9 @@
 #pragma once
 
 #include "Containers/Utf8String.h"
-#include "Video/DependencyDescriptor.h"
 #include "Video/GenericFrameInfo.h"
 #include "Video/VideoEncoder.h"
 
-#include "epic_rtc/containers/epic_rtc_array.h"
-#include "epic_rtc/containers/epic_rtc_string_view.h"
 #include "epic_rtc/core/video/video_buffer.h"
 #include "epic_rtc/core/video/video_codec_info.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"

@@ -2,21 +2,15 @@
 
 #include "VideoProducerViewport.h"
 
-#include "Async/Async.h"
 #include "Engine/GameViewportClient.h"
-#include "Framework/Application/SlateApplication.h"
 #include "IPixelStreaming2InputHandler.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "Modules/ModuleManager.h"
-#include "PixelCaptureBufferFormat.h"
-#include "PixelCaptureCapturerRHI.h"
 #include "PixelCaptureInputFrameRHI.h"
-#include "RenderingThread.h"
 #include "SLevelViewport.h"
-#include "UnrealClient.h"
-#include "Utils.h"
-
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 
 namespace UE::EditorPixelStreaming2
 {

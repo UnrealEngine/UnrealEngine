@@ -2,11 +2,8 @@
 
 #pragma once
 
-#include "Delegates/IDelegateInstance.h"
-#include "Misc/Optional.h"
 #include "MediaOutput.h"
 #include "PixelStreaming2MediaIOCapture.h"
-#include "VideoProducer.h"
 
 
 #include "VideoProducerMediaCapture.generated.h"

@@ -2,7 +2,6 @@
 
 #include "InputDevice.h"
 #include "Framework/Application/SlateApplication.h"
-#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 
 TSharedPtr<UE::PixelStreaming2Input::FInputDevice> UE::PixelStreaming2Input::FInputDevice::InputDevice;
 

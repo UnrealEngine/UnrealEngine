@@ -3,6 +3,7 @@
 #include "PixelStreaming2StreamerComponent.h"
 
 #include "IPixelStreaming2Module.h"
+#include "IPixelStreaming2InputHandler.h"
 #include "VideoProducerMediaCapture.h"
 #include "Engine/GameEngine.h"
 #include "Slate/SceneViewport.h"

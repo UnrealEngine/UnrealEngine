@@ -2,13 +2,7 @@
 
 #pragma once
 
-#include "HAL/Event.h"
-#include "HAL/IConsoleManager.h"
-#include "HAL/Runnable.h"
-#include "HAL/RunnableThread.h"
-#include "Misc/SingleThreadRunnable.h"
 #include "VideoCapturer.h"
-#include "Templates/SharedPointer.h"
 
 namespace UE::PixelStreaming2
 {

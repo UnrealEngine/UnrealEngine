@@ -5,7 +5,6 @@
 #include "ColorConversion.h"
 #include "EpicRtcVideoBufferI420.h"
 #include "EpicRtcVideoBufferRHI.h"
-#include "Logging.h"
 #include "PixelStreaming2Trace.h"
 #include "UtilsString.h"
 #include "UtilsCodecs.h"

@@ -5,9 +5,7 @@
 #include "IPixelStreaming2Module.h"
 #include "IWebSocket.h"
 #include "PixelStreaming2PluginSettings.h"
-#include "Serialization/JsonSerializer.h"
 #include "UtilsString.h"
-#include "UtilsCodecs.h"
 #include "WebSocketsModule.h"
 
 namespace UE::PixelStreaming2

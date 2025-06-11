@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Modules/ModuleManager.h"
 #include "IInputDeviceModule.h"
 #include "IPixelStreaming2InputHandler.h"
 

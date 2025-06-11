@@ -4,17 +4,13 @@
 
 #include "EpicRtcVideoDecoder.h"
 #include "UtilsCoder.h"
-#include "Logging.h"
 #include "PixelStreaming2PluginSettings.h"
-#include "UtilsCommon.h"
 #include "UtilsString.h"
 #include "UtilsCodecs.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigAV1.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigH264.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigVP8.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigVP9.h"
-#include "Video/Resources/VideoResourceCPU.h"
-#include "Video/Resources/VideoResourceRHI.h"
 
 namespace
 {

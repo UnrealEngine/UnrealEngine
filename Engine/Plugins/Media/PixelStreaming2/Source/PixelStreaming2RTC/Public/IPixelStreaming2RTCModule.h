@@ -2,15 +2,11 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
-#include "Templates/RefCounting.h"
-#include "IPixelStreaming2AudioProducer.h"
 #include "IPixelStreaming2Streamer.h"
-
-#include "Video/VideoConfig.h"
+#include "Framework/Application/SlateApplication.h"
 
 /**
  * The IPixelStreaming2RTCModule interface manages the core functionality of the Pixel Streaming system.

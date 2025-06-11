@@ -7,7 +7,6 @@
 #include "Blueprints/PixelStreaming2MediaTexture.h"
 #include "Blueprints/PixelStreaming2VideoProducer.h"
 #include "IAssetTools.h"
-#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "PixelStreaming2"
 

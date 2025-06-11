@@ -2,12 +2,9 @@
 
 #pragma once
 
-#include "Delegates/Delegate.h"
 #include "IPixelCaptureCapturerSource.h"
 #include "PixelCaptureCapturerMultiFormat.h"
 #include "VideoProducer.h"
-
-#include "epic_rtc/core/video/video_buffer.h"
 
 namespace UE::PixelStreaming2
 {

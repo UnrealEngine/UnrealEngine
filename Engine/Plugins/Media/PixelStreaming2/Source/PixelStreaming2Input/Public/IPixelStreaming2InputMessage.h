@@ -5,7 +5,6 @@
 #include "PixelStreaming2InputEnums.h"
 
 #include "Containers/Array.h"
-#include "HAL/Platform.h"
 
 /**
  * A message that is sent over the Pixel Streaming data channel.

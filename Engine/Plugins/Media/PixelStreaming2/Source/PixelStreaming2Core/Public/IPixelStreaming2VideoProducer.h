@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreTypes.h"
 #include "IPixelCaptureInputFrame.h"
 #include "UObject/Interface.h"
 

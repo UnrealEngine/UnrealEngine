@@ -8,7 +8,6 @@
 #include "EpicRtcVideoSink.h"
 #include "EpicRtcVideoSource.h"
 #include "RTCStatsCollector.h"
-#include "Templates/RefCounting.h"
 #include "UtilsCommon.h"
 
 #include "epic_rtc/core/audio/audio_track.h"
