@@ -349,6 +349,11 @@ namespace Audio
 
 		// Set the render cost encountered during the last render
 		SetRelativeRenderCost(TaskResult.RelativeRenderCost);
+
+		if (bDirectRendering)
+		{
+			ConnectToBuses();
+		}
 	}
 
 	void FMixerSourceBuffer::SubmitInitialPCMBuffers()
@@ -591,15 +596,7 @@ namespace Audio
 			SubmitRealTimeSourceData(bIsFinishedOrLooped);
 		}
 
-		if (FAudioDeviceManager* ADM = FAudioDeviceManager::Get())
-		{
-			if (FAudioDevice* AudioDevice = ADM->GetAudioDeviceRaw(AuioDeviceID))
-			{
-				UAudioBusSubsystem* AudioBusSubsystem = AudioDevice->GetSubsystem<UAudioBusSubsystem>();
-				check(AudioBusSubsystem);
-				AudioBusSubsystem->ConnectPatches(InstanceID);
-			}
-		}
+		ConnectToBuses();
 
 		// Start a new decoding task
 		if (!AsyncRealtimeAudioTask && !bDirectRendering)
@@ -634,6 +631,19 @@ namespace Audio
 		{
 			check(CurrentBuffer == 0);
 			SubmitBuffer(SourceVoiceBuffers[CurrentBuffer]);
+		}
+	}
+
+	void FMixerSourceBuffer::ConnectToBuses()
+	{
+		if (FAudioDeviceManager* ADM = FAudioDeviceManager::Get())
+		{
+			if (FAudioDevice* AudioDevice = ADM->GetAudioDeviceRaw(AuioDeviceID))
+			{
+				UAudioBusSubsystem* AudioBusSubsystem = AudioDevice->GetSubsystem<UAudioBusSubsystem>();
+				check(AudioBusSubsystem);
+				AudioBusSubsystem->ConnectPatches(InstanceID);
+			}
 		}
 	}
 

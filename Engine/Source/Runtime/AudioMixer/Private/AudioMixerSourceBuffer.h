@@ -148,6 +148,7 @@ namespace Audio
 		void ProcessRealTimeSource();
 		void SubmitBuffer(TSharedPtr<FAlignedFloatBuffer, ESPMode::ThreadSafe> InSourceVoiceBuffer);
 		void DeleteDecoder();
+		void ConnectToBuses();
 
 		int32 NumBuffersQeueued;
 		FRawPCMDataBuffer RawPCMDataBuffer;
