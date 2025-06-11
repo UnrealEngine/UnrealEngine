@@ -28,12 +28,15 @@ namespace Metasound
 	class FFrontendGraph : public FGraph
 	{
 		public:
+			UE_DEPRECATED(5.7, "Use constructor that provides a top-level asset path instead")
+			UE_API FFrontendGraph(const FString& InInstanceName, const FGuid& InInstanceID);
+
 			/** FFrontendGraph constructor.
 			 *
-			 * @parma InInstanceName - Name of this graph.
+			 * @parma InAssetPath - Path to this graph's asset.
 			 * @parma InInstanceID - ID of this graph.
 			 */
-			UE_API FFrontendGraph(const FString& InInstanceName, const FGuid& InInstanceID);
+			UE_API FFrontendGraph(const FTopLevelAssetPath& InAssetPath, const FGuid& InInstanceID);
 
 			virtual ~FFrontendGraph() = default;
 

@@ -18,7 +18,7 @@ namespace Metasound::OperatorCachePrivate
 		TEXT("If precaching metasound operators via the UMetaSoundCacheSubsystem is enabled.")
 	);
 
-	TOptional<FMetasoundGeneratorInitParams> CreateInitParams(UMetaSoundSource& InMetaSound, const FSoundGeneratorInitParams& InParams)
+	TOptional<FGeneratorInitParams> CreateInitParams(UMetaSoundSource& InMetaSound, const FSoundGeneratorInitParams& InParams)
 	{
 		using namespace Metasound::Frontend;
 		using namespace Metasound::Engine;
@@ -37,17 +37,15 @@ namespace Metasound::OperatorCachePrivate
 		// Graph analyzer currently only enabled for preview sounds (but can theoretically be supported for all sounds)
 		BuilderSettings.bPopulateInternalDataReferences = InParams.bIsPreviewSound;
 
-		return FMetasoundGeneratorInitParams
+		return FGeneratorInitParams
 		{
-			InSettings,
-			MoveTemp(BuilderSettings),
-			{}, // Graph, retrieved from the FrontEnd Registry in FOperatorPool::BuildAndAddOperator()
-			Environment,
-			InMetaSound.GetName(),
-			InMetaSound.GetOutputAudioChannelOrder(),
-			{}, // DefaultParameters
-			true, // bBuildSynchronous
-			{} // DataChannel
+			.OperatorSettings = InSettings,
+			.BuilderSettings = MoveTemp(BuilderSettings),
+			.Graph = { }, // Will be retrieved from the FrontEnd Registry in FOperatorPool::BuildAndAddOperator()
+			.Environment = Environment,
+			.AudioOutputNames = InMetaSound.GetOutputAudioChannelOrder(),
+			.bBuildSynchronous = true,
+			.AssetPath = FTopLevelAssetPath(&InMetaSound)
 		};
 	}
 } // namespace Metasound::OperatorCachePrivate
@@ -125,7 +123,7 @@ void UMetaSoundCacheSubsystem::PrecacheMetaSoundInternal(UMetaSoundSource* InMet
 	InMetaSound->InitResources();
 
 	BuildParams.GraphName = InMetaSound->GetOwningAssetName();
-	TOptional<FMetasoundGeneratorInitParams> InitParams = OperatorCachePrivate::CreateInitParams(*InMetaSound, BuildParams);
+	TOptional<FGeneratorInitParams> InitParams = OperatorCachePrivate::CreateInitParams(*InMetaSound, BuildParams);
 	if (!InitParams.IsSet())
 	{
 		return;

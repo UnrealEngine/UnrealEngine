@@ -44,19 +44,19 @@ namespace Metasound::Test::Generator::Dynamic
 			
 			FMetasoundDynamicGraphGeneratorInitParams InitParams
 			{
+				FGeneratorInitParams
 				{
-					OperatorSettings,
-					MoveTemp(BuilderSettings),
-					MakeShared<FGraph>(Transactor.GetGraph()),
-					Environment,
-					"TestMetaSoundGenerator",
-					GetAudioOutputVertexNames(EMetaSoundOutputAudioFormat::Mono),
-					{},
-					true
+					.OperatorSettings = OperatorSettings,
+					.BuilderSettings = MoveTemp(BuilderSettings),
+					.Graph = MakeShared<FGraph>(Transactor.GetGraph()),
+					.Environment = Environment,
+					.AudioOutputNames = GetAudioOutputVertexNames(EMetaSoundOutputAudioFormat::Mono),
+					.bBuildSynchronous = true,
+					.AssetPath = FTopLevelAssetPath { FName(), FName("TestMetaSoundGenerator") }
 				},
 				Transactor.CreateTransformQueue(OperatorSettings, Environment, nullptr) // Create transaction queue
 			};
-			
+
 			Generator.Init(MoveTemp(InitParams));
 		}
 		

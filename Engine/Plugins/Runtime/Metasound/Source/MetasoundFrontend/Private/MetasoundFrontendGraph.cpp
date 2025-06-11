@@ -10,7 +10,14 @@
 namespace Metasound
 {
 	FFrontendGraph::FFrontendGraph(const FString& InInstanceName, const FGuid& InInstanceID)
-	:	FGraph(InInstanceName, InInstanceID)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	:	FGraph(FTopLevelAssetPath(InInstanceName), InInstanceID)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+	}
+
+	FFrontendGraph::FFrontendGraph(const FTopLevelAssetPath& InAssetPath, const FGuid& InInstanceID)
+		: FGraph(InAssetPath, InInstanceID)
 	{
 	}
 

@@ -6,6 +6,7 @@
 #include "MetasoundInstanceCounter.h"
 #include "MetasoundOperatorBuilder.h"
 #include "MetasoundOperatorInterface.h"
+#include "MetasoundOperatorSettings.h"
 #include "MetasoundParameterPack.h"
 #include "MetasoundRouter.h"
 #include "MetasoundTrigger.h"
@@ -106,23 +107,30 @@ namespace Metasound
 		FOperatorSettings OperatorSettings;
 	};
 
-	// Struct needed for building the metasound graph
-	struct FMetasoundGeneratorInitParams
+	struct FGeneratorInitParams
 	{
 		FOperatorSettings OperatorSettings;
 		FOperatorBuilderSettings BuilderSettings;
 		TSharedPtr<const IGraph, ESPMode::ThreadSafe> Graph;
 		FMetasoundEnvironment Environment;
-		FString MetaSoundName;
+
 		TArray<FVertexName> AudioOutputNames;
 		TArray<FAudioParameter> DefaultParameters;
 		bool bBuildSynchronous = false;
 		TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> DataChannel;
 		TSharedPtr<FGraphRenderCost> GraphRenderCost;
 		FName ClassName;
-		FName AssetPath;
+		FTopLevelAssetPath AssetPath;
 
-		static UE_API void Reset(FMetasoundGeneratorInitParams& InParams);
+		static UE_API void Reset(FGeneratorInitParams& InParams);
+	};
+
+	// Initialization params required for building a MetaSound generator
+	struct UE_DEPRECATED(5.7, "Use FGeneratorInitParams instead (MetaSoundName is deprecated in favor of AssetPath") FMetasoundGeneratorInitParams : public FGeneratorInitParams
+	{
+#if WITH_EDITORONLY_DATA
+		FString MetaSoundName = { };
+#endif // WITH_EDITORONLY_DATA
 	};
 
 	enum class EVertexInterfaceChangeType : uint8
@@ -146,8 +154,6 @@ namespace Metasound
 	public:
 		using FOperatorUniquePtr = TUniquePtr<Metasound::IOperator>;
 		using FAudioBufferReadRef = Metasound::FAudioBufferReadRef;
-
-		FString MetasoundName;
 
 		const FOperatorSettings OperatorSettings;
 
@@ -291,7 +297,7 @@ namespace Metasound
 
 	protected:
 
-		UE_API void InitBase(FMetasoundGeneratorInitParams& InInitParams);
+		UE_API void InitBase(FGeneratorInitParams& InInitParams);
 
 
 		/** SetGraph directly sets graph. Callers must ensure that no race conditions exist. */
@@ -314,7 +320,6 @@ namespace Metasound
 		std::atomic<bool> bVertexInterfaceHasChanged{ false };
 
 	private:
-
 		friend class FAsyncMetaSoundBuilderBase;
 
 		UE_API void SetPendingGraphBuildFailed();
@@ -339,18 +344,6 @@ namespace Metasound
 
 		UE_API void HandleRenderTimingEnableDisable();
 
-		bool bIsGraphBuilding;
-		bool bIsFinishTriggered;
-		bool bIsFinished;
-		bool bPendingGraphTrigger;
-		bool bIsNewGraphPending;
-		bool bIsWaitingForFirstGraph;
-
-		int32 FinishSample = INDEX_NONE;
-		int32 NumChannels;
-		int32 NumFramesPerExecute;
-		int32 NumSamplesPerExecute;
-
 	protected:
 		FExecuter RootExecuter;
 		FVertexInterfaceData VertexInterfaceData;
@@ -360,37 +353,44 @@ namespace Metasound
 
 		// Triggered when metasound is finished
 		FTriggerReadRef OnFinishedTriggerRef;
+
+		MetasoundGeneratorPrivate::FParameterSetterSortedMap ParameterSetters;
+
+		// This map provides setters for all of the input nodes in the metasound graph. 
+		// It is used when processing named parameters in a parameter pack.
+		TMap<FName, MetasoundGeneratorPrivate::FParameterPackSetter> ParameterPackSetters;
+		TSharedPtr<FGraphRenderCost> GraphRenderCost;
+
 	private:
+		FTopLevelAssetPath AssetPath;
+
+		uint8 bIsGraphBuilding : 1 = 0;
+		uint8 bIsFinishTriggered : 1 = 0;
+		uint8 bIsFinished : 1 = 0;
+		uint8 bPendingGraphTrigger : 1 = 1;
+		uint8 bIsNewGraphPending : 1 = 0;
+		uint8 bIsWaitingForFirstGraph : 1 = 1;
+		uint8 bDoRuntimeRenderTiming : 1 = 0;
+
+		int32 FinishSample = INDEX_NONE;
+		int32 NumChannels = 0;
+		int32 NumFramesPerExecute = 0;
+		int32 NumSamplesPerExecute = 0;
 
 		Audio::FAlignedFloatBuffer InterleavedAudioBuffer;
-
 		Audio::FAlignedFloatBuffer OverflowBuffer;
 
 		FCriticalSection PendingGraphMutex;
 		TUniquePtr<MetasoundGeneratorPrivate::FMetasoundGeneratorData> PendingGraphData;
-
 		TUniquePtr<Frontend::FGraphAnalyzer> GraphAnalyzer;
-
 		TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> ParameterQueue;
-	protected:
-
-		MetasoundGeneratorPrivate::FParameterSetterSortedMap ParameterSetters;
-	private:
 
 		// These next items are needed to provide a destination for the FAudioDevice, etc. to
 		// send parameter packs to. Every playing metasound will have a parameter destination
 		// that can accept parameter packs.
 		FSendAddress ParameterPackSendAddress;
 		TReceiverPtr<FMetasoundParameterStorageWrapper> ParameterPackReceiver;
-		
-	protected:
-		// This map provides setters for all of the input nodes in the metasound graph. 
-		// It is used when processing named parameters in a parameter pack.
-		TMap<FName, MetasoundGeneratorPrivate::FParameterPackSetter> ParameterPackSetters;
 
-		TSharedPtr<FGraphRenderCost> GraphRenderCost;
-		
-	private:
 		// While parameter packs may arrive via the IAudioParameterInterface system,
 		// a faster method of sending parameters is via the QueueParameterPack function 
 		// and this queue.
@@ -401,11 +401,10 @@ namespace Metasound
 
 		FOnSetGraph OnSetGraph;
 
-		double RenderTime;
-		bool bDoRuntimeRenderTiming;
+		double RenderTime = 0.0;
 		TUniquePtr<MetasoundGeneratorPrivate::FRenderTimer> RenderTimer;
 		
-		std::atomic<float> RelativeRenderCost;
+		std::atomic<float> RelativeRenderCost { 1.f };
 	};
 
 	/** FMetasoundConstGraphGenerator generates audio from a given metasound IOperator
@@ -415,18 +414,18 @@ namespace Metasound
 	{
 	public:
 
-		UE_API explicit FMetasoundConstGraphGenerator(FMetasoundGeneratorInitParams&& InParams);
+		UE_API explicit FMetasoundConstGraphGenerator(FGeneratorInitParams&& InParams);
 
 		UE_API explicit FMetasoundConstGraphGenerator(const FOperatorSettings& InOperatorSettings);
 
-		UE_API void Init(FMetasoundGeneratorInitParams&& InParams);
+		UE_API void Init(FGeneratorInitParams&& InParams);
 
 		UE_API virtual ~FMetasoundConstGraphGenerator() override;
 
 	private:
 		friend class FAsyncMetaSoundBuilder;
-		UE_API void BuildGraph(FMetasoundGeneratorInitParams&& InInitParams);
-		UE_API bool TryUseCachedOperator(FMetasoundGeneratorInitParams& InParams, bool bTriggerGenerator);
+		UE_API void BuildGraph(FGeneratorInitParams&& InInitParams);
+		UE_API bool TryUseCachedOperator(FGeneratorInitParams& InParams, bool bTriggerGenerator);
 		UE_API void ReleaseOperatorToCache();
 
 		TUniquePtr<FMetasoundEnvironment> EnvironmentPtr;
@@ -435,7 +434,7 @@ namespace Metasound
 		bool bUseOperatorPool = false;
 	};
 
-	struct FMetasoundDynamicGraphGeneratorInitParams : FMetasoundGeneratorInitParams
+	struct FMetasoundDynamicGraphGeneratorInitParams : FGeneratorInitParams
 	{
 		TSharedPtr<TSpscQueue<TUniquePtr<DynamicGraph::IDynamicOperatorTransform>>> TransformQueue;
 		static UE_API void Reset(FMetasoundDynamicGraphGeneratorInitParams& InParams);

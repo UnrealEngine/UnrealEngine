@@ -7,6 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "MetasoundOperatorCache.h"
+#include "MetasoundOperatorCacheStatTracker.h"
 #include "Misc/CString.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -47,22 +48,17 @@ static FAutoConsoleCommand CommandMetaSoundExperimentalOperatorPoolSetMaxNumOper
 		if (OperatorPool.IsValid())
 		{
 			OperatorPool->SetMaxNumOperators(static_cast<uint32>(MaxNumOperators));
-			UE_LOG(LogMetasoundGenerator, Display, TEXT("Metasound operator cache size set to %d operators."), MaxNumOperators);
+			UE_LOG(LogMetasoundGenerator, Display, TEXT("Operator cache size set to %d operators."), MaxNumOperators);
 		}
 	})
 );
 
 namespace Metasound
 {
-	static const FString InstanceCounterCategory(TEXT("Metasound/Active_Generators"));
-
 	void FMetasoundGeneratorModule::StartupModule()
 	{
-		FOperatorPoolSettings OperatorPoolSettings;
-		OperatorPoolSettings.MaxNumOperators = 64;
-
-		OperatorPool = MakeShared<FOperatorPool>(OperatorPoolSettings);
-		OperatorInstanceCounterManager = MakeShared<FConcurrentInstanceCounterManager>(InstanceCounterCategory);
+		OperatorPool = MakeShared<FOperatorPool>();
+		OperatorInstanceCounterManager = MakeShared<FConcurrentInstanceCounterManager>(TEXT("MetaSound/Active_Generators"));
 
 #if CSV_PROFILER && !UE_BUILD_SHIPPING
 		CsvEndFrameDelegateHandle = FCsvProfiler::Get()->OnCSVProfileEndFrame().AddLambda([WeakCounterManager = OperatorInstanceCounterManager.ToWeakPtr()]
@@ -74,9 +70,9 @@ namespace Metasound
 
 			if (TSharedPtr<FConcurrentInstanceCounterManager> CounterManager = WeakCounterManager.Pin())
 			{
-				CounterManager->VisitStats([](const FName& StatName, int64 Value)
+				CounterManager->VisitStats([](const FTopLevelAssetPath& InAssetPath, int64 Value)
 				{
-					FCsvProfiler::RecordCustomStat(StatName, CSV_CATEGORY_INDEX(MetaSound_ActiveOperators), (int32)Value, ECsvCustomStatOp::Set);
+					Engine::RecordOperatorStat(InAssetPath, CSV_CATEGORY_INDEX(MetaSound_ActiveOperators), (int32)Value, ECsvCustomStatOp::Set);
 				});
 			}
 		});

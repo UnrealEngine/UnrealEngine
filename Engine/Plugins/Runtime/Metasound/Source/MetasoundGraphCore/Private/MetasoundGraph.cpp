@@ -21,11 +21,37 @@ namespace Metasound
 	}
 
 	FGraph::FGraph(const FString& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InOperatorData)
-	: InstanceName(InInstanceName)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		: AssetPath(FTopLevelAssetPath(FName(*InInstanceName)))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		, InstanceName(AssetPath.GetPackageName().IsNone() ? AssetPath.GetAssetName() : AssetPath.GetPackageName())
+		, InstanceID(InInstanceID)
+		, Metadata(FNodeClassMetadata::GetEmpty())
+		, OperatorData(MoveTemp(InOperatorData))
+	{
+	}
+
+	FGraph::FGraph(const FName& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InOperatorData)
+		: AssetPath(FTopLevelAssetPath({ }, InInstanceName))
+		, InstanceName(InInstanceName)
+		, InstanceID(InInstanceID)
+		, Metadata(FNodeClassMetadata::GetEmpty())
+		, OperatorData(MoveTemp(InOperatorData))
+	{
+	}
+
+	FGraph::FGraph(const FTopLevelAssetPath& InAssetPath, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InOperatorData)
+	: AssetPath(InAssetPath)
+	, InstanceName(InAssetPath.GetPackageName().IsNone() ? InAssetPath.GetAssetName() : InAssetPath.GetPackageName())
 	, InstanceID(InInstanceID)
 	, Metadata(FNodeClassMetadata::GetEmpty())
 	, OperatorData(MoveTemp(InOperatorData))
 	{
+	}
+
+	const FTopLevelAssetPath& FGraph::GetAssetPath() const
+	{
+		return AssetPath;
 	}
 
 	const FVertexName& FGraph::GetInstanceName() const

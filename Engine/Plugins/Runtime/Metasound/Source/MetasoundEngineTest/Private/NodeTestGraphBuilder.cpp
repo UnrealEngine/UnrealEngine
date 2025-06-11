@@ -89,8 +89,9 @@ namespace Metasound::Test
 		// Otherwise we get warnings when we run our tests.
 		AddInput(SourceInterface::Inputs::OnPlay, Metasound::GetMetasoundDataTypeName<FTrigger>());
 		
-		const TSet<FName> TransmittableInputNames;
-		const FString UnknownAsset = TEXT("UnknownAsset");
+		UPackage* TransientPackage = GetTransientPackage();
+		check(TransientPackage);
+		const FTopLevelAssetPath UnknownAsset(TransientPackage->GetFName(), FName("UnknownAsset"));
 		if (const TUniquePtr<FFrontendGraph> Graph = Frontend::FGraphBuilder::CreateGraph(Document, UnknownAsset))
 		{
 			FOperatorBuilderSettings BuilderSettings;
@@ -107,17 +108,16 @@ namespace Metasound::Test
 			FMetasoundEnvironment Environment;
 			Environment.SetValue<uint64>(CoreInterface::Environment::InstanceID, 123);
 			
-			FMetasoundGeneratorInitParams GeneratorInitParams{
-				OperatorSettings,
-				BuilderSettings,
-				MakeShared<const FFrontendGraph, ESPMode::ThreadSafe>(*Graph),
-				Environment,
-				"TestMetasound",
-				AudioOutputNames,
-				TArray<FAudioParameter>(),
-				true // bBuildSynchronous, so we don't have to do latent tasks
+			FGeneratorInitParams GeneratorInitParams
+			{
+				.OperatorSettings = OperatorSettings,
+				.BuilderSettings = MoveTemp(BuilderSettings),
+				.Graph = MakeShared<const FFrontendGraph, ESPMode::ThreadSafe>(*Graph),
+				.Environment = Environment,
+				.AudioOutputNames = AudioOutputNames,
+				.bBuildSynchronous = true, // Don't need to wait for latent tasks
+				.AssetPath = FTopLevelAssetPath(FName(), "TestMetasound")
 			};
-
 			return MakeUnique<FMetasoundConstGraphGenerator>(MoveTemp(GeneratorInitParams));
 		}
 

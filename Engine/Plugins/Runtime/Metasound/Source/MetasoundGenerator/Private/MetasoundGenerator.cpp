@@ -49,7 +49,7 @@ namespace Metasound
 	namespace MetasoundGeneratorPrivate
 	{
 #if ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING
-		void LogInvalidAudioSampleValues(const FString& InMetaSoundName, const TArray<FAudioBufferReadRef>& InAudioBuffers)
+		void LogInvalidAudioSampleValues(const FTopLevelAssetPath& InAssetPath, const TArray<FAudioBufferReadRef>& InAudioBuffers)
 		{
 			if (ConsoleVariables::bEnableMetaSoundGeneratorNonFiniteLogging || ConsoleVariables::bEnableMetaSoundGeneratorInvalidSampleValueLogging)
 			{
@@ -66,7 +66,7 @@ namespace Metasound
 					{
 						if (!FMath::IsFinite(Data[i]))
 						{
-							UE_LOG(LogMetaSound, Error, TEXT("Found non-finite sample (%f) in channel %d of MetaSound %s"), Data[i], ChannelIndex, *InMetaSoundName);
+							UE_LOG(LogMetaSound, Error, TEXT("Found non-finite sample (%f) in channel %d of MetaSound %s"), Data[i], ChannelIndex, *InAssetPath.ToString());
 							break;
 						}
 					}
@@ -78,8 +78,7 @@ namespace Metasound
 						const float MaxAbsValue = Audio::ArrayMaxAbsValue(Buffer);
 						if (MaxAbsValue > Threshold)
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Found sample (absolute value: %f) exceeding threshold (%f) in channel %d of MetaSound %s"), MaxAbsValue, Threshold, ChannelIndex, *InMetaSoundName);
-
+							UE_LOG(LogMetaSound, Warning, TEXT("Found sample (absolute value: %f) exceeding threshold (%f) in channel %d of MetaSound %s"), MaxAbsValue, Threshold, ChannelIndex, *InAssetPath.ToString());
 						}
 					}
 				}
@@ -253,10 +252,10 @@ namespace Metasound
 		}
 	}
 
-	void FMetasoundGeneratorInitParams::Reset(FMetasoundGeneratorInitParams& InParams)
+	void FGeneratorInitParams::Reset(FGeneratorInitParams& InParams)
 	{
 		InParams.Environment = {};
-		InParams.MetaSoundName = {};
+		InParams.AssetPath = {};
 		InParams.AudioOutputNames = {};
 		InParams.DefaultParameters = {};
 		InParams.DataChannel.Reset();
@@ -265,7 +264,7 @@ namespace Metasound
 
 	void FMetasoundDynamicGraphGeneratorInitParams::Reset(FMetasoundDynamicGraphGeneratorInitParams& InParams)
 	{
-		FMetasoundGeneratorInitParams::Reset(InParams);
+		FGeneratorInitParams::Reset(InParams);
 		InParams.TransformQueue.Reset();
 	}
 
@@ -274,22 +273,11 @@ namespace Metasound
 #if ENABLE_METASOUND_GENERATOR_INSTANCE_COUNTING
 		, InstanceCounter(FModuleManager::GetModuleChecked<FMetasoundGeneratorModule>("MetasoundGenerator").GetOperatorInstanceCounterManager())
 #endif // if ENABLE_METASOUND_GENERATOR_INSTANCE_COUNTING
-		, bIsFinishTriggered(false)
-		, bIsFinished(false)
-		, bPendingGraphTrigger(true)
-		, bIsNewGraphPending(false)
-		, bIsWaitingForFirstGraph(true)
-		, NumChannels(0)
-		, NumFramesPerExecute(InOperatorSettings.GetNumFramesPerBlock())
-		, NumSamplesPerExecute(0)
 		, OnFinishedTriggerRef(FTriggerWriteRef::CreateNew(InOperatorSettings))
-		, RenderTime(0.0)
 #if ENABLE_METASOUND_GENERATOR_RENDER_TIMING
-		, bDoRuntimeRenderTiming(true)
-#else
-		, bDoRuntimeRenderTiming(false)
-#endif // if ENABLE_METASOUND_GENERATOR_RENDER_TIMING
-	    , RelativeRenderCost(1.f)
+		, bDoRuntimeRenderTiming(1)
+#endif // ENABLE_METASOUND_GENERATOR_RENDER_TIMING
+		, NumFramesPerExecute(InOperatorSettings.GetNumFramesPerBlock())
 	{
 	}
 
@@ -311,14 +299,14 @@ namespace Metasound
 		return OnSetGraph.Add(Delegate);
 	}
 
-	void FMetasoundGenerator::InitBase(FMetasoundGeneratorInitParams& InInitParams)
+	void FMetasoundGenerator::InitBase(FGeneratorInitParams& InInitParams)
 	{
-		MetasoundName = InInitParams.MetaSoundName;
+		AssetPath = InInitParams.AssetPath;
 		NumChannels = InInitParams.AudioOutputNames.Num();
 		NumSamplesPerExecute = NumChannels * NumFramesPerExecute;
 
 #if ENABLE_METASOUND_GENERATOR_INSTANCE_COUNTING
-		InstanceCounter.Init(MetasoundName);
+		InstanceCounter.Init(AssetPath);
 #endif // if ENABLE_METASOUND_GENERATOR_INSTANCE_COUNTING
 
 		// Data channels
@@ -581,7 +569,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 FMetasoundGenerator::OnGenerateAudio(float* OutAudio, int32 NumSamplesRemaining)
 	{
 		METASOUND_LLM_SCOPE;
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MetasoundGenerator::OnGenerateAudio %s"), *MetasoundName));
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MetasoundGenerator::OnGenerateAudio %s"), *AssetPath.GetAssetName().ToString()));
 		CSV_SCOPED_TIMING_STAT(Audio_Metasound, OnGenerateAudio);
 
 		// Defer finishing the metasound generator one block
@@ -602,7 +590,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Output silent audio if we're still building a graph
 		if (bIsWaitingForFirstGraph)
 		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MetasoundGenerator::OnGenerateAudio::MissedRenderDeadline %s"), *MetasoundName));
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MetasoundGenerator::OnGenerateAudio::MissedRenderDeadline %s"), *AssetPath.GetAssetName().ToString()));
 			CSV_CUSTOM_STAT(Audio_Metasound, WaitingForGraphBuildOnPlaybackCount, 1, ECsvCustomStatOp::Accumulate);
 			FMemory::Memset(OutAudio, 0, sizeof(float)* NumSamplesRemaining);
 			return NumSamplesRemaining;
@@ -636,7 +624,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			OverflowBuffer.RemoveAtSwap(0 /* Index */, NumSamplesWritten /* Count */, EAllowShrinking::No);
 		}
 
-		while (NumSamplesRemaining > 0 && !bIsFinishTriggered)
+		while (NumSamplesRemaining > 0 && bIsFinishTriggered == 0)
 		{
 			if (GraphRenderCost)
 			{
@@ -690,7 +678,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				
 				if (ThisLoopNumSamplesWritten <= 0)
 				{
-					UE_LOG(LogMetasoundGenerator, Warning, TEXT("Terminating OnGenerateAudio() loop for MetaSound %s -- FillWithBuffer() returned %i"), *MetasoundName, ThisLoopNumSamplesWritten);
+					UE_LOG(LogMetasoundGenerator, Warning, TEXT("Terminating OnGenerateAudio() loop for MetaSound %s -- FillWithBuffer() returned %i"), *AssetPath.ToString(), ThisLoopNumSamplesWritten);
 					break;
 				}
 			}
@@ -768,7 +756,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		
 		if (bIsFinishTriggered)
 		{
-		    FMemory::Memcpy(OutAudio, InBuffer.GetData(), MaxNumOutputSamples * sizeof(float));
+			FMemory::Memcpy(OutAudio, InBuffer.GetData(), MaxNumOutputSamples * sizeof(float));
 			return NumSamplesToCopy;
 		}
 		
@@ -781,13 +769,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				bIsFinishTriggered = true;
+				bIsFinishTriggered = 1;
 			}
 		}
 		
-		const int32 NumFramesToWrite = bIsFinishTriggered? FinishSample : NumSamplesToCopy;
+		const int32 NumFramesToWrite = bIsFinishTriggered ? FinishSample : NumSamplesToCopy;
 		const int32 NumFramesToZero = MaxNumOutputSamples - NumFramesToWrite;
-		FinishSample = bIsFinishTriggered? INDEX_NONE : FinishSample;
+		FinishSample = bIsFinishTriggered ? INDEX_NONE : FinishSample;
 		
 		FMemory::Memcpy(OutAudio, InBuffer.GetData(), NumFramesToWrite * sizeof(float));
 		FMemory::Memzero(OutAudio + NumFramesToWrite, NumFramesToZero * sizeof(float));
@@ -806,7 +794,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 #if ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING
-		MetasoundGeneratorPrivate::LogInvalidAudioSampleValues(MetasoundName, GraphOutputAudio);
+		MetasoundGeneratorPrivate::LogInvalidAudioSampleValues(AssetPath, GraphOutputAudio);
 #endif // if ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING
 
 		// Iterate over channels
@@ -891,7 +879,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
-	FMetasoundConstGraphGenerator::FMetasoundConstGraphGenerator(FMetasoundGeneratorInitParams&& InInitParams)
+	FMetasoundConstGraphGenerator::FMetasoundConstGraphGenerator(FGeneratorInitParams&& InInitParams)
 	: FMetasoundGenerator(InInitParams.OperatorSettings)
 	{
 		Init(MoveTemp(InInitParams));
@@ -903,7 +891,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	static FThreadSafeCounter NumActiveConstGraphs;
-	void FMetasoundConstGraphGenerator::Init(FMetasoundGeneratorInitParams&& InParams)
+	void FMetasoundConstGraphGenerator::Init(FGeneratorInitParams&& InParams)
 	{
 		NumActiveConstGraphs.Increment();
 		CSV_CUSTOM_STAT(Audio_Metasound, NumActiveConstGraphs, NumActiveConstGraphs.GetValue(), ECsvCustomStatOp::Set);
@@ -949,7 +937,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
-	bool FMetasoundConstGraphGenerator::TryUseCachedOperator(FMetasoundGeneratorInitParams& InInitParams, bool bInTriggerGraph)
+	bool FMetasoundConstGraphGenerator::TryUseCachedOperator(FGeneratorInitParams& InInitParams, bool bInTriggerGraph)
 	{
 		using namespace MetasoundGeneratorPrivate;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundConstGraphGenerator::TryUseCachedOperator);
@@ -963,7 +951,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FOperatorAndInputs GraphOperatorAndInputs = OperatorPool->ClaimOperator(*OperatorPoolID, FOperatorContext::FromInitParams(InInitParams));
 			if (GraphOperatorAndInputs.Operator.IsValid())
 			{
-				UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Using cached operator %s for MetaSound %s"), *OperatorPoolID->ToString(), *InInitParams.MetaSoundName);
+				UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Using cached operator %s for MetaSound %s"), *OperatorPoolID->ToString(), *InInitParams.AssetPath.ToString());
 				bUseOperatorPool = true; // raise this flag to make sure we put the operator back in the pool (regardless of CVAR state)
 
 				// Apply and default inputs to the operator.
@@ -1038,7 +1026,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
-	void FMetasoundConstGraphGenerator::BuildGraph(FMetasoundGeneratorInitParams&& InInitParams)
+	void FMetasoundConstGraphGenerator::BuildGraph(FGeneratorInitParams&& InInitParams)
 	{
 		const bool bBuildAsync = !InInitParams.bBuildSynchronous && Metasound::ConsoleVariables::bEnableAsyncMetaSoundGeneratorBuilder;
 

@@ -35,13 +35,16 @@ namespace Metasound::Engine
 
 		struct FStatEntry
 		{
-			// Stored as an fname to avoid conversions when writing out csv stats.
-			FName GraphName;
+			// Stored as a TopLevelPath to avoid conversions writing out csv stats.
+			FTopLevelAssetPath GraphAssetPath;
+
 			// The actual number of instances we built.
 			int32 NumInstancesBuilt;
+
 			// The number of instances we have space to cache.
 			// This can be different from the number currently in the stack as those are removed when in use.
 			int32 NumCacheSlots;
+
 			// The number of operators sitting in the pool waiting to be used.
 			// Set exclusively by OnOperatorAdded/OnOperatorTrimmed.
 			int32 NumAvailableInCache = 0;

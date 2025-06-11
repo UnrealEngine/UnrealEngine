@@ -8,6 +8,7 @@
 #include "Stats/Stats.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
+#include "UObject/TopLevelAssetPath.h"
 
 // todo: comments
 
@@ -27,25 +28,24 @@ namespace Metasound
 	public:
 		FConcurrentInstanceCounterManager(const FString InCategoryName);
 
-		void Increment(const FName& InstanceName);
-		void Decrement(const FName& IntsanceName);
+		void Increment(const FTopLevelAssetPath& InstancePath);
+		void Decrement(const FTopLevelAssetPath& InstancePath);
 
-		int64 GetCountForName(const FName& InName);
-		int64 GetPeakCountForName(const FName& InName);
+		int64 GetCountForPath(const FTopLevelAssetPath& InPath);
+		int64 GetPeakCountForPath(const FTopLevelAssetPath& InPath);
 
-		void VisitStats(TFunctionRef<void(const FName&, int64)> Visitor);
+		void VisitStats(TFunctionRef<void(const FTopLevelAssetPath&, int64)> Visitor);
 
 	private:
 		struct FStats
 		{
 		public:
-			// ctor
 #if COUNTERSTRACE_ENABLED
-			FStats(const FString& InName);
+			FStats(const FString& InCategoryName, const FTopLevelAssetPath& InPath);
 #else
 			FStats() = default;
-#endif
-	
+#endif // COUNTERSTRACE_ENABLED
+
 			void Increment();
 			void Decrement();
 	
@@ -56,11 +56,11 @@ namespace Metasound
 			TUniquePtr<CounterType> TraceCounter;
 			int64 PeakCount;
 	
-		}; // struct FStats
+		};
 
-		FStats& GetOrAddStats(const FName& InstanceName);
+		FStats& GetOrAddStats(const FTopLevelAssetPath& AssetPath);
 
-		TMap<FName, FStats> StatsMap;
+		TMap<FTopLevelAssetPath, FStats> StatsMap;
 		FCriticalSection MapCritSec;
 		FString CategoryName;
 
@@ -74,20 +74,18 @@ namespace Metasound
 		// ctor
 		FConcurrentInstanceCounter() = delete; // must init ManagerPtr
 		FConcurrentInstanceCounter(TSharedPtr<FConcurrentInstanceCounterManager> InCounterManager);
-		FConcurrentInstanceCounter(const FName& InName, TSharedPtr<FConcurrentInstanceCounterManager> InCounterManager);
-		FConcurrentInstanceCounter(const FString& InName, TSharedPtr<FConcurrentInstanceCounterManager> InCounterManager);
+		FConcurrentInstanceCounter(const FTopLevelAssetPath& InPath, TSharedPtr<FConcurrentInstanceCounterManager> InCounterManager);
 	
 		// dtor
 		virtual ~FConcurrentInstanceCounter();
 	
 		// for non-RAII clients
-		void Init(const FName& InName);
-		void Init(const FString& InName);	
+		void Init(const FTopLevelAssetPath& InPath);
 	
 	private:
 		FConcurrentInstanceCounterManager& GetManagerChecked();
 
-		FName InstanceName;
+		FTopLevelAssetPath InstancePath;
 		TSharedPtr<FConcurrentInstanceCounterManager> ManagerPtr;
 	}; // class FConcurrentInstanceCounter
 } // namespace Metasound

@@ -36,7 +36,7 @@ namespace Metasound
 		using namespace Frontend;
 		using namespace MetasoundGeneratorPrivate;
 
-		const FMetasoundGeneratorInitParams& InitParams = GetGeneratorParams();
+		const FGeneratorInitParams& InitParams = GetGeneratorParams();
 
 		if (InOpAndInputs.Operator.IsValid())
 		{
@@ -54,14 +54,14 @@ namespace Metasound
 		}
 		else 
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to build Metasound operator from graph in MetasoundSource [%s]"), *InitParams.MetaSoundName);
+			UE_LOG(LogMetaSound, Error, TEXT("Failed to build Metasound operator from graph in MetasoundSource [%s]"), *InitParams.AssetPath.ToString());
 			// Set null generator data to inform that generator failed to build. 
 			// Otherwise, generator will continually wait for a new generator.
 			Generator->SetPendingGraphBuildFailed();
 		}
 	}
 
-	FAsyncMetaSoundBuilder::FAsyncMetaSoundBuilder(FMetasoundConstGraphGenerator* InGenerator, FMetasoundGeneratorInitParams&& InInitParams, bool bInTriggerGenerator)
+	FAsyncMetaSoundBuilder::FAsyncMetaSoundBuilder(FMetasoundConstGraphGenerator* InGenerator, FGeneratorInitParams&& InInitParams, bool bInTriggerGenerator)
 		: FAsyncMetaSoundBuilderBase(InGenerator, bInTriggerGenerator)
 		, InitParams(MoveTemp(InInitParams))
 	{
@@ -73,19 +73,19 @@ namespace Metasound
 		using namespace Frontend;
 		using namespace MetasoundGeneratorPrivate;
 
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("AsyncMetaSoundBuilder::DoWork %s"), *InitParams.MetaSoundName));
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("AsyncMetaSoundBuilder::DoWork %s"), *InitParams.AssetPath.GetAssetName().ToString()));
 
 		// Create an instance of the new graph
 		FBuildResults BuildResults;
 		FOperatorAndInputs GraphOperatorAndInputs = GeneratorBuilder::BuildGraphOperator(Generator->OperatorSettings, InitParams, BuildResults);
-		GeneratorBuilder::LogBuildErrors(InitParams.MetaSoundName, BuildResults);
+		GeneratorBuilder::LogBuildErrors(InitParams.AssetPath, BuildResults);
 
 		SetGraphOnGenerator(MoveTemp(GraphOperatorAndInputs), MoveTemp(BuildResults));
 
-		FMetasoundGeneratorInitParams::Reset(InitParams);
+		FGeneratorInitParams::Reset(InitParams);
 	}
 
-	const FMetasoundGeneratorInitParams& FAsyncMetaSoundBuilder::GetGeneratorParams() const
+	const FGeneratorInitParams& FAsyncMetaSoundBuilder::GetGeneratorParams() const
 	{
 		return InitParams;
 	}
@@ -104,7 +104,7 @@ namespace Metasound
 		using namespace MetasoundGeneratorPrivate;
 		using namespace DynamicGraph;
 
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("AsyncMetaSoundBuilder::DoWork %s"), *InitParams.MetaSoundName));
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("AsyncMetaSoundBuilder::DoWork %s"), *InitParams.AssetPath.GetAssetName().ToString()));
 
 		FDynamicOperatorUpdateCallbacks UpdateCallbacks;
 
@@ -124,21 +124,21 @@ namespace Metasound
 		// Create an instance of the new graph
 		FBuildResults BuildResults;
 		FOperatorAndInputs GraphOperatorAndInputs = GeneratorBuilder::BuildDynamicGraphOperator(Generator->OperatorSettings, InitParams, UpdateCallbacks, BuildResults);
-		GeneratorBuilder::LogBuildErrors(InitParams.MetaSoundName, BuildResults);
+		GeneratorBuilder::LogBuildErrors(InitParams.AssetPath, BuildResults);
 
 		SetGraphOnGenerator(MoveTemp(GraphOperatorAndInputs), MoveTemp(BuildResults));
 
 		FMetasoundDynamicGraphGeneratorInitParams::Reset(InitParams);
 	}
 
-	const FMetasoundGeneratorInitParams& FAsyncDynamicMetaSoundBuilder::GetGeneratorParams() const
+	const FGeneratorInitParams& FAsyncDynamicMetaSoundBuilder::GetGeneratorParams() const
 	{
 		return InitParams;
 	}
 
 	namespace GeneratorBuilder
 	{
-		TArray<FAudioBufferReadRef> FindOutputAudioBuffers(const TArray<FVertexName>& InAudioVertexNames, const FVertexInterfaceData& InVertexData, const FOperatorSettings& InOperatorSettings, const FString& InMetaSoundName)
+		TArray<FAudioBufferReadRef> FindOutputAudioBuffers(const TArray<FVertexName>& InAudioVertexNames, const FVertexInterfaceData& InVertexData, const FOperatorSettings& InOperatorSettings, const FTopLevelAssetPath& InAssetPath)
 		{
 			TArray<FAudioBufferReadRef> OutputBuffers;
 
@@ -149,7 +149,7 @@ namespace Metasound
 			{
 				if (!OutputVertexData.IsVertexBound(AudioOutputName))
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("MetasoundSource [%s] does not contain audio output [%s] in output"), *InMetaSoundName, *AudioOutputName.ToString());
+					UE_LOG(LogMetaSound, Warning, TEXT("MetasoundSource [%s] does not contain audio output [%s] in output"), *InAssetPath.ToString(), *AudioOutputName.ToString());
 				}
 				OutputBuffers.Add(OutputVertexData.GetOrConstructDataReadReference<FAudioBuffer>(AudioOutputName, InOperatorSettings));
 			}
@@ -157,14 +157,14 @@ namespace Metasound
 			return OutputBuffers;
 		}
 
-		void LogBuildErrors(const FString& InMetaSoundName, const FBuildResults& InBuildResults)
+		void LogBuildErrors(const FTopLevelAssetPath& InAssetPath, const FBuildResults& InBuildResults)
 		{
 			// Log build errors
 			for (const IOperatorBuilder::FBuildErrorPtr& Error : InBuildResults.Errors)
 			{
 				if (Error.IsValid())
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("MetasoundSource [%s] build error [%s] \"%s\""), *InMetaSoundName, *(Error->GetErrorType().ToString()), *(Error->GetErrorDescription().ToString()));
+					UE_LOG(LogMetaSound, Warning, TEXT("MetasoundSource [%s] build error [%s] \"%s\""), *InAssetPath.ToString(), *(Error->GetErrorType().ToString()), *(Error->GetErrorDescription().ToString()));
 				}
 			}
 		}
@@ -178,7 +178,7 @@ namespace Metasound
 			return MakeUnique<FGraphAnalyzer>(InOperatorSettings, InstanceID, MoveTemp(InInternalDataReferences));
 		}
 
-		FInputVertexInterfaceData BuildGraphOperatorInputs(const FOperatorSettings& InOperatorSettings, FMetasoundGeneratorInitParams& InInitParams)
+		FInputVertexInterfaceData BuildGraphOperatorInputs(const FOperatorSettings& InOperatorSettings, FGeneratorInitParams& InInitParams)
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(GeneratorBuilder::BuildGraphOperatorInputs);
 
@@ -200,7 +200,7 @@ namespace Metasound
 
 			if (!InInitParams.Graph)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Unable to build graph operator inputs for null graph in MetaSoundSource [%s]"), *InInitParams.MetaSoundName);
+				UE_LOG(LogMetaSound, Error, TEXT("Unable to build graph operator inputs for null graph in MetaSoundSource [%s]"), *InInitParams.AssetPath.ToString());
 				return FInputVertexInterfaceData();
 			}
 
@@ -224,12 +224,12 @@ namespace Metasound
 					}
 					else if(MetaSoundParameterEnableWarningOnIgnoredParameterCVar)
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed to create initial input data reference from parameter %s of type %s on graph in MetaSoundSource [%s]"), *ParamName.ToString(), *InputVertex->DataTypeName.ToString(), *InInitParams.MetaSoundName);
+						UE_LOG(LogMetaSound, Warning, TEXT("Failed to create initial input data reference from parameter %s of type %s on graph in MetaSoundSource [%s]"), *ParamName.ToString(), *InputVertex->DataTypeName.ToString(), *InInitParams.AssetPath.ToString());
 					}
 				}
 				else if(MetaSoundParameterEnableWarningOnIgnoredParameterCVar)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to set initial input parameter %s on graph in MetaSoundSource [%s]"), *ParamName.ToString(), *InInitParams.MetaSoundName);
+					UE_LOG(LogMetaSound, Warning, TEXT("Failed to set initial input parameter %s on graph in MetaSoundSource [%s]"), *ParamName.ToString(), *InInitParams.AssetPath.ToString());
 				}
 			}
 
@@ -256,7 +256,7 @@ namespace Metasound
 			return MoveTemp(InputData);
 		}
 
-		FOperatorAndInputs BuildGraphOperator(const FOperatorSettings& InOperatorSettings, FMetasoundGeneratorInitParams& InInitParams, FBuildResults& OutBuildResults)
+		FOperatorAndInputs BuildGraphOperator(const FOperatorSettings& InOperatorSettings, FGeneratorInitParams& InInitParams, FBuildResults& OutBuildResults)
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(GeneratorBuilder::BuildGraphOperator);
 
@@ -266,7 +266,7 @@ namespace Metasound
 
 			if (!InInitParams.Graph)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Unable to build graph operator for null graph in MetaSoundSource [%s]"), *InInitParams.MetaSoundName);
+				UE_LOG(LogMetaSound, Error, TEXT("Unable to build graph operator for null graph in MetaSoundSource [%s]"), *InInitParams.AssetPath.ToString());
 				return OpAndInputs;
 			}
 			// Create an instance of the new graph operator
@@ -277,11 +277,7 @@ namespace Metasound
 
 			// asset-level trace asset path
 			METASOUND_DEBUG_DECLARE_SCOPE;
-			METASOUND_DEBUG_SET_ACTIVE_ASSET_SCOPE(
-				  FName(InInitParams.MetaSoundName)
-				, InInitParams.ClassName
-				, InInitParams.AssetPath
-			);
+			METASOUND_DEBUG_SET_ACTIVE_ASSET_SCOPE(InInitParams.AssetPath.GetAssetName(), InInitParams.ClassName, InInitParams.AssetPath.GetPackageName());
 			
 			OpAndInputs.Operator = Builder.BuildGraphOperator(BuildParams, OutBuildResults);
 			OpAndInputs.RenderCost = InInitParams.GraphRenderCost;
@@ -315,7 +311,7 @@ namespace Metasound
 			return OpAndInputs;
 		}
 
-		MetasoundGeneratorPrivate::FMetasoundGeneratorData BuildGeneratorData(const FOperatorSettings& InOperatorSettings, const FMetasoundGeneratorInitParams& InInitParams, FOperatorAndInputs&& InGraphOperatorAndInputs, TUniquePtr<Frontend::FGraphAnalyzer> InAnalyzer)
+		MetasoundGeneratorPrivate::FMetasoundGeneratorData BuildGeneratorData(const FOperatorSettings& InOperatorSettings, const FGeneratorInitParams& InInitParams, FOperatorAndInputs&& InGraphOperatorAndInputs, TUniquePtr<Frontend::FGraphAnalyzer> InAnalyzer)
 		{
 			using namespace Audio;
 			using namespace Frontend;
@@ -337,7 +333,7 @@ namespace Metasound
 			FTriggerWriteRef PlayTrigger = VertexData.GetInputs().GetOrCreateDefaultDataWriteReference<FTrigger>(SourceInterface::Inputs::OnPlay, InOperatorSettings);
 
 			// Get outputs
-			TArray<FAudioBufferReadRef> OutputBuffers = FindOutputAudioBuffers(InInitParams.AudioOutputNames, VertexData, InOperatorSettings, InInitParams.MetaSoundName);
+			TArray<FAudioBufferReadRef> OutputBuffers = FindOutputAudioBuffers(InInitParams.AudioOutputNames, VertexData, InOperatorSettings, InInitParams.AssetPath);
 			FTriggerReadRef FinishTrigger = TDataReadReferenceFactory<FTrigger>::CreateExplicitArgs(InOperatorSettings, false);
 
 			if (const FAnyDataReference* FinishTriggerRef = VertexData.GetOutputs().FindDataReference(SourceOneShotInterface::Outputs::OnFinished))

@@ -17,8 +17,8 @@
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CountersTrace.h"
-#include "Templates/UniquePtr.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Templates/UniquePtr.h"
 
 namespace Metasound
 {
@@ -170,11 +170,49 @@ namespace Metasound
 			}
 		}
 #endif // #if METASOUND_OPERATORCACHEPROFILER_ENABLED
+
+#if CSV_PROFILER
+		template <typename TValue>
+		void RecordOperatorStat(const FTopLevelAssetPath& InAssetPath, int32 CategoryIndex, const TValue& Value, ECsvCustomStatOp StatOp)
+		{
+			// Transient MetaSound graphs are guaranteed to have unique names, whereas asset
+			// packages may have the same name but are guaranteed to have different package names.
+			if (const UPackage* TransientPackage = GetTransientPackage())
+			{
+				if (InAssetPath.GetPackageName() == TransientPackage->GetFName())
+				{
+					FCsvProfiler::Get()->RecordCustomStat(InAssetPath.GetAssetName(), CategoryIndex, Value, StatOp);
+					return;
+				}
+			}
+
+			FCsvProfiler::Get()->RecordCustomStat(InAssetPath.GetPackageName(), CategoryIndex, Value, StatOp);
+		}
+#endif // CSV_PROFILER
 	} // namespace OperatorPoolPrivate
 
+#if CSV_PROFILER
+	namespace Engine
+	{
+		void RecordOperatorStat(const FTopLevelAssetPath& InAssetPath, int32 CategoryIndex, int32 Value, ECsvCustomStatOp StatOp)
+		{
+			OperatorPoolPrivate::RecordOperatorStat(InAssetPath, CategoryIndex, Value, StatOp);
+		}
+
+		void RecordOperatorStat(const FTopLevelAssetPath& InAssetPath, int32 CategoryIndex, float Value, ECsvCustomStatOp StatOp)
+		{
+			OperatorPoolPrivate::RecordOperatorStat(InAssetPath, CategoryIndex, Value, StatOp);
+		}
+
+		void RecordOperatorStat(const FTopLevelAssetPath& InAssetPath, int32 CategoryIndex, double Value, ECsvCustomStatOp StatOp)
+		{
+			OperatorPoolPrivate::RecordOperatorStat(InAssetPath, CategoryIndex, Value, StatOp);
+		}
+	} // namespace Engine
+#endif // CSV_PROFILER
 
 	FOperatorBuildData::FOperatorBuildData(
-		  FMetasoundGeneratorInitParams&& InInitParams
+		  FGeneratorInitParams&& InInitParams
 		, Frontend::FGraphRegistryKey InRegistryKey
 		, FGuid InAssetClassID
 		, int32 InNumInstances
@@ -188,12 +226,12 @@ namespace Metasound
 	{
 	}
 
-	FOperatorContext FOperatorContext::FromInitParams(const FMetasoundGeneratorInitParams& InParams)
+	FOperatorContext FOperatorContext::FromInitParams(const FGeneratorInitParams& InParams)
 	{
 		return FOperatorContext
 		{
-			.GraphInstanceName = InParams.Graph ? InParams.Graph->GetInstanceName() : NAME_None,
-			.MetaSoundName = InParams.MetaSoundName
+			.GraphAssetPath = InParams.Graph ? InParams.Graph->GetAssetPath() : InParams.AssetPath,
+			.AssetPath = InParams.AssetPath
 		};
 	}
 
@@ -230,8 +268,8 @@ namespace Metasound
 	}
 
 
-	FOperatorPool::FOperatorPool(const FOperatorPoolSettings& InSettings)
-	: Settings(InSettings)
+	FOperatorPool::FOperatorPool(FOperatorPoolSettings InSettings)
+	: Settings(MoveTemp(InSettings))
 	, AsyncBuildPipe(UE_SOURCE_LOCATION)
 	{
 #if METASOUND_OPERATORCACHEPROFILER_ENABLED
@@ -242,13 +280,6 @@ namespace Metasound
 	FOperatorPool::~FOperatorPool()
 	{
 		StopAsyncTasks();
-	}
-
-	FOperatorAndInputs FOperatorPool::ClaimOperator(const FGuid& InOperatorID)
-	{
-		return ClaimOperator(
-			FOperatorPoolEntryID{InOperatorID, FOperatorSettings{OperatorPoolPrivate::DefaultSampleRateForDeprecatedAPI, OperatorPoolPrivate::BlockRate}},
-			FOperatorContext{});
 	}
 
 	FOperatorAndInputs FOperatorPool::ClaimOperator(const FOperatorPoolEntryID& InOperatorID, const FOperatorContext& InContext)
@@ -285,12 +316,6 @@ namespace Metasound
 
 		return OpAndInputs;
 	}
-
-	void FOperatorPool::AddOperator(const FGuid& InOperatorID, TUniquePtr<IOperator>&& InOperator, FInputVertexInterfaceData&& InputData)
-	{
-		const FOperatorPoolEntryID EntryID{InOperatorID, FOperatorSettings{OperatorPoolPrivate::DefaultSampleRateForDeprecatedAPI, OperatorPoolPrivate::BlockRate}};
-		AddOperator(EntryID, MoveTemp(InOperator), MoveTemp(InputData));
-	}
 	
 	void FOperatorPool::AddOperator(const FOperatorPoolEntryID& InOperatorID, TUniquePtr<IOperator>&& InOperator, FInputVertexInterfaceData&& InInputData, TSharedPtr<FGraphRenderCost>&& InRenderCost)
 	{
@@ -325,12 +350,6 @@ namespace Metasound
 		}
 
 		return true;
-	}
-
-	void FOperatorPool::AddOperator(const FGuid& InOperatorID, FOperatorAndInputs&& OperatorAndInputs)
-	{
-		const FOperatorPoolEntryID EntryID{InOperatorID, FOperatorSettings{OperatorPoolPrivate::DefaultSampleRateForDeprecatedAPI, OperatorPoolPrivate::BlockRate}};
-		AddOperator(EntryID, MoveTemp(OperatorAndInputs));
 	}
 
 	void FOperatorPool::AddOperator(const FOperatorPoolEntryID& InOperatorID, FOperatorAndInputs&& OperatorAndInputs)
@@ -383,11 +402,6 @@ namespace Metasound
 	bool FOperatorPool::IsStopping() const
 	{
 		return bStopping.load();
-	}
-
-	void FOperatorPool::CancelAllBuildEvents()
-	{
-		StopAsyncTasks();
 	}
 
 	void FOperatorPool::StopAsyncTasks()
@@ -526,18 +540,12 @@ namespace Metasound
 				}
 
 				FOperatorAndInputs OperatorAndInputs = GeneratorBuilder::BuildGraphOperator(PreCacheData->InitParams.OperatorSettings, PreCacheData->InitParams, BuildResults);
-				GeneratorBuilder::LogBuildErrors(PreCacheData->InitParams.MetaSoundName, BuildResults);
+				GeneratorBuilder::LogBuildErrors(PreCacheData->InitParams.AssetPath, BuildResults);
 
 				OperatorPool->AddOperatorInternal(EntryID, MoveTemp(OperatorAndInputs));
 				OperatorPool->AddAssetIdToGraphIdLookUpInternal(PreCacheData->AssetClassID, EntryID);
 			}
 		});
-	}
-
-	void FOperatorPool::TouchOperators(const FGuid& InOperatorID, int32 NumToTouch)
-	{
-		const FOperatorPoolEntryID EntryID{InOperatorID, FOperatorSettings{OperatorPoolPrivate::DefaultSampleRateForDeprecatedAPI, OperatorPoolPrivate::BlockRate}};
-		TouchOperators(EntryID, NumToTouch);
 	}
 
 	void FOperatorPool::TouchOperators(const FOperatorPoolEntryID& InOperatorID, int32 NumToTouch)
@@ -579,12 +587,6 @@ namespace Metasound
 				TouchOperators(*GraphIdPtr, NumToTouch);
 			}
 		}
-	}
-
-	void FOperatorPool::RemoveOperatorsWithID(const FGuid& InOperatorID)
-	{
-		const FOperatorPoolEntryID EntryID{InOperatorID, FOperatorSettings{OperatorPoolPrivate::DefaultSampleRateForDeprecatedAPI, OperatorPoolPrivate::BlockRate}};
-		RemoveOperatorsWithID(EntryID);
 	}
 
 	void FOperatorPool::RemoveOperatorsWithID(const FOperatorPoolEntryID& InOperatorID)

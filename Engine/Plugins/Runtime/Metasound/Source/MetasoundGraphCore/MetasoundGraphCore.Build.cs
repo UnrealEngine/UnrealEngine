@@ -7,22 +7,23 @@ namespace UnrealBuildTool.Rules
 {
 	public class MetasoundGraphCore : ModuleRules
 	{
-        public MetasoundGraphCore(ReadOnlyTargetRules Target) : base(Target)
+		public MetasoundGraphCore(ReadOnlyTargetRules Target) : base(Target)
 		{
-            PublicDependencyModuleNames.AddRange(
-				new string[] {
-                    "Core",
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Core",
+					"CoreUObject",
 					"SignalProcessing",
 					"AudioExtensions"
 				}
-            );
+			);
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"MathCore",
 					"TraceLog"
-					// ... add private dependencies that you statically link with here ...	
 				}
 			);
 		}

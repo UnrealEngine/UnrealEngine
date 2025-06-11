@@ -9,22 +9,22 @@ namespace Metasound
 	{
 	}
 
-	void FConcurrentInstanceCounterManager::Increment(const FName& InstanceName)
+	void FConcurrentInstanceCounterManager::Increment(const FTopLevelAssetPath& InstancePath)
 	{
 		FScopeLock Lock(&MapCritSec);
-		GetOrAddStats(InstanceName).Increment();
+		GetOrAddStats(InstancePath).Increment();
 	}
 
-	void FConcurrentInstanceCounterManager::Decrement(const FName& InstanceName)
+	void FConcurrentInstanceCounterManager::Decrement(const FTopLevelAssetPath& InstancePath)
 	{
 		FScopeLock Lock(&MapCritSec);
-		GetOrAddStats(InstanceName).Decrement();
+		GetOrAddStats(InstancePath).Decrement();
 	}
 
-	int64 FConcurrentInstanceCounterManager::GetCountForName(const FName& InName)
+	int64 FConcurrentInstanceCounterManager::GetCountForPath(const FTopLevelAssetPath& InPath)
 	{
 		FScopeLock Lock(&MapCritSec);
-		if (FStats* Stats = StatsMap.Find(InName))
+		if (FStats* Stats = StatsMap.Find(InPath))
 		{
 			return Stats->GetCount();
 		}
@@ -32,10 +32,10 @@ namespace Metasound
 		return 0;
 	}
 
-	int64 FConcurrentInstanceCounterManager::GetPeakCountForName(const FName& InName)
+	int64 FConcurrentInstanceCounterManager::GetPeakCountForPath(const FTopLevelAssetPath& InPath)
 	{
 		FScopeLock Lock(&MapCritSec);
-		if (FStats* Stats = StatsMap.Find(InName))
+		if (FStats* Stats = StatsMap.Find(InPath))
 		{
 			return Stats->GetPeakCount();
 		}
@@ -43,19 +43,22 @@ namespace Metasound
 		return 0;
 	}
 
-	void FConcurrentInstanceCounterManager::VisitStats(TFunctionRef<void(const FName&, int64)> Visitor)
+	void FConcurrentInstanceCounterManager::VisitStats(TFunctionRef<void(const FTopLevelAssetPath&, int64)> Visitor)
 	{
 		FScopeLock Lock(&MapCritSec);
 
-		for (const TPair<FName, FStats>& Pair : StatsMap)
+		for (const TPair<FTopLevelAssetPath, FStats>& Pair : StatsMap)
 		{
 			Visitor(Pair.Key, Pair.Value.GetCount());
 		}
 	}
 
 #if COUNTERSTRACE_ENABLED
-	FConcurrentInstanceCounterManager::FStats::FStats(const FString& InName)
-	: TraceCounter(MakeUnique<FCountersTrace::FCounterInt>(TraceCounterNameType_Dynamic, *InName, TraceCounterDisplayHint_None))
+	FConcurrentInstanceCounterManager::FStats::FStats(const FString& InCategoryName, const FTopLevelAssetPath& InPath)
+	: TraceCounter(MakeUnique<FCountersTrace::FCounterInt>(
+		TraceCounterNameType_Dynamic,
+		*FString::Printf(TEXT("%s - %s"), *InCategoryName, *InPath.ToString()),
+		TraceCounterDisplayHint_None))
 	{
 	}
 #endif
@@ -89,20 +92,20 @@ namespace Metasound
 		return PeakCount;
 	}
 
-	FConcurrentInstanceCounterManager::FStats& FConcurrentInstanceCounterManager::GetOrAddStats(const FName& InstanceName)
+	FConcurrentInstanceCounterManager::FStats& FConcurrentInstanceCounterManager::GetOrAddStats(const FTopLevelAssetPath& InstancePath)
 	{
 		FScopeLock Lock(&MapCritSec);
 
 		// avoid re-constructing the trace counter string unless it's new
-		if (StatsMap.Contains(InstanceName))
+		if (StatsMap.Contains(InstancePath))
 		{
-			return StatsMap[InstanceName];
+			return StatsMap[InstancePath];
 		}
 
 #if COUNTERSTRACE_ENABLED
-		return StatsMap.Emplace(InstanceName, FString::Printf(TEXT("%s - %s"), *CategoryName, *InstanceName.ToString()));
+		return StatsMap.Emplace(InstancePath, FStats(CategoryName, InstancePath));
 #else
-		return StatsMap.Add(InstanceName);
+		return StatsMap.Add(InstancePath);
 #endif
 	}
 
@@ -112,37 +115,24 @@ namespace Metasound
 		check(ManagerPtr);
 	}
 
-	FConcurrentInstanceCounter::FConcurrentInstanceCounter(const FName& InName, TSharedPtr<FConcurrentInstanceCounterManager> InCounterManager)
-	: InstanceName(InName)
+	FConcurrentInstanceCounter::FConcurrentInstanceCounter(const FTopLevelAssetPath& InPath, TSharedPtr<FConcurrentInstanceCounterManager> InCounterManager)
+	: InstancePath(InPath)
 	, ManagerPtr(InCounterManager)
 	{
 		check(ManagerPtr);
-		GetManagerChecked().Increment(InstanceName);
-	}
-
-	FConcurrentInstanceCounter::FConcurrentInstanceCounter(const FString& InName, TSharedPtr<FConcurrentInstanceCounterManager> InCounterManager)
-	: InstanceName(InName)
-	, ManagerPtr(InCounterManager)
-	{
-		GetManagerChecked().Increment(InstanceName);
+		GetManagerChecked().Increment(InstancePath);
 	}
 
 	// dtor
 	FConcurrentInstanceCounter::~FConcurrentInstanceCounter()
 	{
-		GetManagerChecked().Decrement(InstanceName);
+		GetManagerChecked().Decrement(InstancePath);
 	}
 
-	void FConcurrentInstanceCounter::Init(const FName& InName)
+	void FConcurrentInstanceCounter::Init(const FTopLevelAssetPath& InPath)
 	{
-		InstanceName = InName;
-		GetManagerChecked().Increment(InstanceName);
-	}
-
-	void FConcurrentInstanceCounter::Init(const FString& InName)
-	{
-		InstanceName = FName(InName);
-		GetManagerChecked().Increment(InstanceName);
+		InstancePath = InPath;
+		GetManagerChecked().Increment(InstancePath);
 	}
 
 	FConcurrentInstanceCounterManager& FConcurrentInstanceCounter::GetManagerChecked()

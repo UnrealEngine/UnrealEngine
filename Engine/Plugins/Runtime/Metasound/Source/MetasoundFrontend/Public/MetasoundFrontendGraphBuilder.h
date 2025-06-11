@@ -16,6 +16,7 @@
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/TopLevelAssetPath.h"
 
 #define UE_API METASOUNDFRONTEND_API
 
@@ -39,14 +40,20 @@ namespace Metasound::Frontend
 
 		struct FCreateNodeParams
 		{
-			/** Debug name used for logging errors and warnings */
-			const FString& DebugAssetName;
+#if WITH_EDITORONLY_DATA
+			UE_DEPRECATED(5.7, "Deprecated in favor of AssetPath")
+			const FString DebugAssetName = { };
+#endif // WITH_EDITORONLY_DATA
+
 			/** The Frontend representation of the node being created. */
-			const FMetasoundFrontendNode& FrontendNode; 
+			const FMetasoundFrontendNode& FrontendNode;
+
 			/** The Frontend Node Class representing the node. */
-			const FMetasoundFrontendClass& FrontendNodeClass; 
+			const FMetasoundFrontendClass& FrontendNodeClass;
+
 			/** The Frontend Graph which contains the Frontend Node being created. */
 			const FMetasoundFrontendGraph& OwningFrontendGraph;
+
 			/** The Frontend Graph Class which contains the OwningFrontendGraph. */
 			const FMetasoundFrontendGraphClass& OwningFrontendGraphClass;
 
@@ -64,7 +71,10 @@ namespace Metasound::Frontend
 
 			/** An array of preferred pages where most preferred pages occur before
 			 * less preferred. */
-			TArrayView<const FGuid> PageOrder = {};
+			TArrayView<const FGuid> PageOrder = { };
+
+			/** AssetPath to graph of which the node is being added to. */
+			const FTopLevelAssetPath& OwningAssetPath;
 		};
 
 		/** Create a INode from a document representation of the node. 
@@ -73,21 +83,24 @@ namespace Metasound::Frontend
 		 */
 		static UE_API TUniquePtr<INode> CreateNode(const FCreateNodeParams& InParams);
 
-		/** Check that all dependencies are C++ class dependencies. 
-		 * 
-		 * @param InDocument - Document containing dependencies.
-		 *
-		 * @return True if all dependencies are C++ classes. False otherwise.
-		 */
-
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument.*/
-		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName, TArrayView<const FGuid> InPageOrder = {});
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const FTopLevelAssetPath& InAssetPath, TArrayView<const FGuid> InPageOrder = { });
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument retrieving proxies from a FProxyDataCache.*/
-		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const Frontend::FProxyDataCache& InProxies, const FString& InDebugAssetName, const FGuid InGraphId = Frontend::CreateLocallyUniqueId(), TArrayView<const FGuid> InPageOrder = {});
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(
+			const FMetasoundFrontendDocument& InDocument,
+			const Frontend::FProxyDataCache& InProxies,
+			const FTopLevelAssetPath& InAssetPath,
+			const FGuid InGraphId = Frontend::CreateLocallyUniqueId(),
+			TArrayView<const FGuid> InPageOrder = { });
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument and subobjects.*/
-		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendGraphClass& InGraph, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const FString& InDebugAssetName, TArrayView<const FGuid> InPageOrder = {});
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(
+			const FMetasoundFrontendGraphClass& InGraph,
+			const TArray<FMetasoundFrontendGraphClass>& InSubgraphs,
+			const TArray<FMetasoundFrontendClass>& InDependencies,
+			const FTopLevelAssetPath& InAssetPath,
+			TArrayView<const FGuid> InPageOrder = { });
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument and subobjects, retrieving proxies from a FProxyDataCache.*/
 		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(
@@ -95,10 +108,39 @@ namespace Metasound::Frontend
 			const TArray<FMetasoundFrontendGraphClass>& InSubgraphs,
 			const TArray<FMetasoundFrontendClass>& InDependencies,
 			const Frontend::FProxyDataCache& InProxyDataCache,
-			const FString& InDebugAssetName,
+			const FTopLevelAssetPath& InAssetPath,
 			const FGuid InGraphId = Frontend::CreateLocallyUniqueId(), 
-			TArrayView<const FGuid> InPageOrder = {});
+			TArrayView<const FGuid> InPageOrder = { });
 
+		// DEPRECATED API BELOW
+		UE_DEPRECATED(5.7, "Use overload providing TopLevelAssetPath instead of DebugAssetName string")
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName, TArrayView<const FGuid> InPageOrder = { });
+
+		UE_DEPRECATED(5.7, "Use overload providing TopLevelAssetPath instead of DebugAssetName string")
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(
+			const FMetasoundFrontendDocument& InDocument,
+			const Frontend::FProxyDataCache& InProxies,
+			const FString& InDebugAssetName,
+			const FGuid InGraphId = Frontend::CreateLocallyUniqueId(),
+			TArrayView<const FGuid> InPageOrder = { });
+
+		UE_DEPRECATED(5.7, "Use overload providing TopLevelAssetPath instead of DebugAssetName string")
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(
+			const FMetasoundFrontendGraphClass& InGraph,
+			const TArray<FMetasoundFrontendGraphClass>& InSubgraphs,
+			const TArray<FMetasoundFrontendClass>& InDependencies,
+			const FString& InDebugAssetName,
+			TArrayView<const FGuid> InPageOrder = { });
+
+		UE_DEPRECATED(5.7, "Use overload providing TopLevelAssetPath instead of DebugAssetName string")
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(
+			const FMetasoundFrontendGraphClass& InGraph,
+			const TArray<FMetasoundFrontendGraphClass>& InSubgraphs,
+			const TArray<FMetasoundFrontendClass>& InDependencies,
+			const Frontend::FProxyDataCache& InProxyDataCache,
+			const FString& InDebugAssetName,
+			const FGuid InGraphId = Frontend::CreateLocallyUniqueId(),
+			TArrayView<const FGuid> InPageOrder = { });
 	};
 }
 

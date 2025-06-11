@@ -1073,19 +1073,19 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 		TSharedRef<FGraphRenderCost> GraphRenderCost = FGraphRenderCost::MakeGraphRenderCost();
 		FMetasoundDynamicGraphGeneratorInitParams InitParams
 		{
+			FGeneratorInitParams
 			{
-				InSettings,
-				MoveTemp(BuilderSettings),
-				MakeShared<FGraph>(DynamicTransactor->GetGraph()), // Make a copy of the graph.
-				Environment,
-				GetName(),
-				GetOutputAudioChannelOrder(),
-				MoveTemp(InDefaultParameters),
-				bBuildSynchronous,
-				DataChannel,
-				GraphRenderCost,
-				FName(GetClass()->GetName()),
-				GetAssetPathChecked().GetPackageName()
+				.OperatorSettings = InSettings,
+				.BuilderSettings = MoveTemp(BuilderSettings),
+				.Graph = MakeShared<FGraph>(DynamicTransactor->GetGraph()), // Make a copy of the graph.
+				.Environment = Environment,
+				.AudioOutputNames = GetOutputAudioChannelOrder(),
+				.DefaultParameters = MoveTemp(InDefaultParameters),
+				.bBuildSynchronous = bBuildSynchronous,
+				.DataChannel = DataChannel,
+				.GraphRenderCost = GraphRenderCost,
+				.ClassName = GetClass()->GetFName(),
+				.AssetPath = GetAssetPathChecked()
 			},
 			DynamicTransactor->CreateTransformQueue(InSettings, Environment, GraphRenderCost) // Create transaction queue
 		};
@@ -1114,22 +1114,19 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 		if (MetasoundGraph.IsValid())
 		{
 			// Create generator.
-			FMetasoundGeneratorInitParams InitParams
+			FGeneratorInitParams InitParams
 			{
-				InSettings,
-				MoveTemp(BuilderSettings),
-				MetasoundGraph,
-				Environment,
-				GetName(),
-				GetOutputAudioChannelOrder(),
-				MoveTemp(InDefaultParameters),
-				bBuildSynchronous,
-				DataChannel,
-				{}, // RelativeRenderCost
-				FName(GetClass()->GetName()),
-				GetAssetPathChecked().GetPackageName()
+				.OperatorSettings = InSettings,
+				.BuilderSettings = MoveTemp(BuilderSettings),
+				.Graph = MetasoundGraph,
+				.Environment = Environment,
+				.AudioOutputNames = GetOutputAudioChannelOrder(),
+				.DefaultParameters = MoveTemp(InDefaultParameters),
+				.bBuildSynchronous = bBuildSynchronous,
+				.DataChannel = DataChannel,
+				.ClassName = GetClass()->GetFName()
 			};
-
+			InitParams.AssetPath = GetAssetPathChecked();
 			Generator = MakeShared<FMetasoundConstGraphGenerator>(MoveTemp(InitParams));
 		}
 	}

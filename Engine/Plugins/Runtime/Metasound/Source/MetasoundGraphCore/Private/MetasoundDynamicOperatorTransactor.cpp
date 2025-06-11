@@ -583,7 +583,7 @@ namespace Metasound
 
 		FDynamicOperatorTransactor::FDynamicOperatorTransactor()
 		: OperatorBuilder(DynamicOperatorTransactorPrivate::GetOperatorBuilderSettings())
-		, Graph(TEXT(""), FGuid())
+		, Graph(FTopLevelAssetPath(), FGuid())
 		{
 		}
 

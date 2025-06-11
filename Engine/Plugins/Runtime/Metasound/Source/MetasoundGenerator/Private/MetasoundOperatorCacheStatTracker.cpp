@@ -32,12 +32,7 @@ namespace Metasound::Engine
 			true,
 			TEXT("Record which metasounds incur a cache miss when building their graph.")
 		);
-
-		FString GetGraphName(FName GraphInstanceName)
-		{
-			return FPackageName::ObjectPathToPathWithinPackage(GraphInstanceName.ToString());
-		}
-	}
+	} // namespace Private
 
 	FOperatorCacheStatTracker::FOperatorCacheStatTracker()
 	{
@@ -71,39 +66,36 @@ namespace Metasound::Engine
 
 			// Show how much we're increasing the existing cache for this sound by.
 			UE_LOG(LogMetasoundGenerator, Log,
-				TEXT("Pre-cached Metasound: %s [Graph: %s]. Added %d instances, Total: %d."),
-				*BuildData.InitParams.MetaSoundName,
-				*Entry->GraphName.ToString(),
+				TEXT("Pre-cached MetaSound: %s [Graph: %s]. Added %d instances, Total: %d."),
+				*BuildData.InitParams.AssetPath.ToString(),
+				*Entry->GraphAssetPath.ToString(),
 				NumInstancesToBuild,
 				Entry->NumCacheSlots);
 		}
 		else
 		{
-			// Get the asset name from the package path
-			const FString GraphName = Private::GetGraphName(BuildData.InitParams.Graph->GetInstanceName());
-
 			FStatEntry& StatEntry = StatEntries.Add(EntryID, FStatEntry
 			{
-				.GraphName = FName(*GraphName),
+				.GraphAssetPath = BuildData.InitParams.Graph->GetAssetPath(),
 				.NumInstancesBuilt = NumInstancesToBuild,
 				.NumCacheSlots = NumInstancesToBuild
 			});
 
-			if (GraphName == BuildData.InitParams.MetaSoundName)
+			if (StatEntry.GraphAssetPath == BuildData.InitParams.AssetPath)
 			{
 				UE_LOG(LogMetasoundGenerator, Log,
-					TEXT("Pre-cached Metasound: %s. Requested: %d, Built: %d."),
-					*BuildData.InitParams.MetaSoundName,
+					TEXT("Pre-cached MetaSound: %s. Requested: %d, Built: %d."),
+					*BuildData.InitParams.AssetPath.ToString(),
 					BuildData.NumInstances,
 					NumInstancesToBuild);
 			}
 			else
 			{
-				// Include the parent graph so it's clearer which this contributes to.
+				// Include the parent graph if preset so it's clearer which entry the build instances contribute to.
 				UE_LOG(LogMetasoundGenerator, Log,
-					TEXT("Pre-cached Metasound: %s [Graph: %s] Requested: %d, Built: %d."),
-					*BuildData.InitParams.MetaSoundName,
-					*StatEntry.GraphName.ToString(),
+					TEXT("Pre-cached MetaSound: %s [Graph: %s] Requested: %d, Built: %d."),
+					*BuildData.InitParams.AssetPath.ToString(),
+					*StatEntry.GraphAssetPath.ToString(),
 					BuildData.NumInstances,
 					NumInstancesToBuild);
 			}
@@ -138,7 +130,7 @@ namespace Metasound::Engine
 				const int32 NumMissing = ExpectedCacheSlots - StatEntry.NumCacheSlots;
 				UE_LOG(LogMetasoundGenerator, Log,
 					TEXT("FOperatorCacheStatTracker detected a cache slot mismatch for %s. Have %d, expected %d. Updating to expected value."),
-					*StatEntry.GraphName.ToString(),
+					*StatEntry.GraphAssetPath.ToString(),
 					StatEntry.NumCacheSlots,
 					ExpectedCacheSlots);
 
@@ -158,10 +150,9 @@ namespace Metasound::Engine
 #if CSV_PROFILER_STATS 
 			if (Private::bMetasoundOperatorPoolCsvStatsEnabled &&
 				Private::CVarCacheMissCsvStatsEnabled->GetBool() &&
-				Context.GraphInstanceName != NAME_Name)
+				Context.GraphAssetPath.IsValid())
 			{
-				const FString GraphName = Private::GetGraphName(Context.GraphInstanceName);
-				FCsvProfiler::Get()->RecordCustomStat(*GraphName, CSV_CATEGORY_INDEX(Metasound_OperatorCacheMiss), 1, ECsvCustomStatOp::Accumulate);
+				RecordOperatorStat(Context.GraphAssetPath, CSV_CATEGORY_INDEX(Metasound_OperatorCacheMiss), 1, ECsvCustomStatOp::Accumulate);
 			}
 #endif // CSV_PROFILER_STATS 
 			return;
@@ -204,13 +195,13 @@ namespace Metasound::Engine
 
 			if (StatEntry->NumCacheSlots == 0)
 			{
-				UE_LOG(LogMetasoundGenerator, Log, TEXT("Evicted %s from the Operator Pool."), *StatEntry->GraphName.ToString())
+				UE_LOG(LogMetasoundGenerator, Log, TEXT("Evicted %s from the Operator Pool."), *StatEntry->GraphAssetPath.ToString())
 			}
 			else
 			{
 				UE_LOG(LogMetasoundGenerator, Log,
 					TEXT("Trimmed 1 instance of %s from the Operator Pool. %d instances remaining."),
-					*StatEntry->GraphName.ToString(),
+					*StatEntry->GraphAssetPath.ToString(),
 					StatEntry->NumCacheSlots);
 			}
 		}
@@ -235,7 +226,7 @@ namespace Metasound::Engine
 
 	void FOperatorCacheStatTracker::OnCsvProfileEndFrame()
 	{
-#if CSV_PROFILER_STATS 
+#if CSV_PROFILER_STATS
 		if (!Private::bMetasoundOperatorPoolCsvStatsEnabled)
 		{
 			return;
@@ -262,15 +253,13 @@ namespace Metasound::Engine
 			// Record cache utilization stats.
 			if (ensure(Entry.NumCacheSlots > 0))
 			{
-				const int32 NumAvailableIncache = Entry.NumAvailableInCache;
-				const int32 NumUsed = Entry.NumCacheSlots - NumAvailableIncache;
-				const float UtilizationRatio = static_cast<float>(NumUsed) / static_cast<float>(Entry.NumCacheSlots);
+				RecordOperatorStat(Entry.GraphAssetPath, CSV_CATEGORY_INDEX(MetaSound_AvailableCachedOperators), Entry.NumAvailableInCache, ECsvCustomStatOp::Set);
 
-				FCsvProfiler::Get()->RecordCustomStat(Entry.GraphName, CSV_CATEGORY_INDEX(MetaSound_AvailableCachedOperators), NumAvailableIncache, ECsvCustomStatOp::Set);
-				FCsvProfiler::Get()->RecordCustomStat(Entry.GraphName, CSV_CATEGORY_INDEX(MetaSound_OperatorCacheUtilization), UtilizationRatio, ECsvCustomStatOp::Set);
+				const float UtilizationRatio = (Entry.NumCacheSlots - Entry.NumAvailableInCache) / static_cast<float>(Entry.NumCacheSlots);
+				RecordOperatorStat(Entry.GraphAssetPath, CSV_CATEGORY_INDEX(MetaSound_OperatorCacheUtilization), UtilizationRatio, ECsvCustomStatOp::Set);
 			}
 		}
 #endif // CSV_PROFILER_STATS 
 	}
-} // namespace Metasound::Private
+} // namespace Metasound::Engine
 #endif // METASOUND_OPERATORCACHEPROFILER_ENABLED

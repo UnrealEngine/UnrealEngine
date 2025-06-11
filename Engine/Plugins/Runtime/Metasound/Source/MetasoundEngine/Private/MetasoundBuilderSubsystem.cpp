@@ -487,7 +487,8 @@ void UMetaSoundSourceBuilder::OnNodeAdded(int32 NodeIndex) const
 		using namespace Metasound;
 		using namespace Metasound::Frontend;
 
-		const FMetasoundFrontendGraphClass& OwningGraphClass = Builder.GetConstDocumentChecked().RootGraph;
+		const IMetaSoundDocumentInterface& DocInterface = Builder.GetConstDocumentInterfaceChecked();
+		const FMetasoundFrontendGraphClass& OwningGraphClass = DocInterface.GetConstDocument().RootGraph;
 		const FMetasoundFrontendGraph& OwningGraph = GetConstTargetPageGraphChecked();
 		const FMetasoundFrontendNode& AddedNode = OwningGraph.Nodes[NodeIndex];
 		const FMetasoundFrontendClass* NodeClass = Builder.FindDependency(AddedNode.ClassID);
@@ -495,11 +496,11 @@ void UMetaSoundSourceBuilder::OnNodeAdded(int32 NodeIndex) const
 
 		FGraphBuilder::FCreateNodeParams CreateNodeParams
 		{
-			GetName(), 
-			AddedNode,
-			*NodeClass,
-			OwningGraph,
-			OwningGraphClass
+			.FrontendNode = AddedNode,
+			.FrontendNodeClass = *NodeClass,
+			.OwningFrontendGraph = OwningGraph,
+			.OwningFrontendGraphClass = OwningGraphClass,
+			.OwningAssetPath = DocInterface.GetAssetPathChecked()
 		};
 		TUniquePtr<INode> NewNode = FGraphBuilder::CreateNode(CreateNodeParams);
 

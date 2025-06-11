@@ -2,8 +2,9 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Logging/LogMacros.h"
 #include "Modules/ModuleInterface.h"
+#include "Templates/SharedPointer.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMetasoundGenerator, Log, All);
 
@@ -19,6 +20,4 @@ namespace Metasound
 		virtual TSharedPtr<FOperatorPool> GetOperatorPool() = 0;
 		virtual TSharedPtr<FConcurrentInstanceCounterManager> GetOperatorInstanceCounterManager() = 0;
 	};
-}
-
-
+} // namespace Metasound

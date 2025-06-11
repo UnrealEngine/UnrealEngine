@@ -52,7 +52,7 @@ namespace Metasound
 		void SetGraphOnGenerator(FOperatorAndInputs&& InOpAndInputs, FBuildResults&& InBuildResults);
 
 	private:
-		virtual const FMetasoundGeneratorInitParams& GetGeneratorParams() const = 0;
+		virtual const FGeneratorInitParams& GetGeneratorParams() const = 0;
 
 	};
 
@@ -60,15 +60,15 @@ namespace Metasound
 	class FAsyncMetaSoundBuilder : public FAsyncMetaSoundBuilderBase
 	{
 	public:
-		FAsyncMetaSoundBuilder(FMetasoundConstGraphGenerator* InGenerator, FMetasoundGeneratorInitParams&& InInitParams, bool bInTriggerGenerator);
+		FAsyncMetaSoundBuilder(FMetasoundConstGraphGenerator* InGenerator, FGeneratorInitParams&& InInitParams, bool bInTriggerGenerator);
 
 		virtual ~FAsyncMetaSoundBuilder() = default;
 
 		void DoWork();
 
 	private:
-		virtual const FMetasoundGeneratorInitParams& GetGeneratorParams() const override;
-		FMetasoundGeneratorInitParams InitParams;
+		virtual const FGeneratorInitParams& GetGeneratorParams() const override;
+		FGeneratorInitParams InitParams;
 	};
 
 	// Task class for asynchronously building a FMetasoundDynamicGraphGenerator
@@ -82,7 +82,7 @@ namespace Metasound
 		void DoWork();
 
 	private:
-		virtual const FMetasoundGeneratorInitParams& GetGeneratorParams() const override;
+		virtual const FGeneratorInitParams& GetGeneratorParams() const override;
 		FMetasoundDynamicGraphGenerator* DynamicGenerator;
 		FMetasoundDynamicGraphGeneratorInitParams InitParams;
 	};
@@ -90,25 +90,25 @@ namespace Metasound
 	namespace GeneratorBuilder
 	{
 		// Finds an array of audio buffer read references from the VertexData
-		TArray<FAudioBufferReadRef> FindOutputAudioBuffers(const TArray<FVertexName>& InAudioVertexNames, const FVertexInterfaceData& InVertexData, const FOperatorSettings& InOperatorSettings, const FString& InMetaSoundName);
+		TArray<FAudioBufferReadRef> FindOutputAudioBuffers(const TArray<FVertexName>& InAudioVertexNames, const FVertexInterfaceData& InVertexData, const FOperatorSettings& InOperatorSettings, const FTopLevelAssetPath& InAssetPath);
 
 		// Log any errors in the build results
-		void LogBuildErrors(const FString& InMetaSoundName, const FBuildResults& InBuildResults);
+		void LogBuildErrors(const FTopLevelAssetPath& InAssetPath, const FBuildResults& InBuildResults);
 
 		// Build an analyzer for a graph
 		TUniquePtr<Frontend::FGraphAnalyzer> BuildGraphAnalyzer(TMap<FGuid, FDataReferenceCollection>&& InInternalDataReferences, const FMetasoundEnvironment& InEnvironment, const FOperatorSettings& InOperatorSettings);
 
 		// Instantiate the input data references for a generator.
-		FInputVertexInterfaceData BuildGraphOperatorInputs(const FOperatorSettings& InOperatorSettings, FMetasoundGeneratorInitParams& InInitParams);
+		FInputVertexInterfaceData BuildGraphOperatorInputs(const FOperatorSettings& InOperatorSettings, FGeneratorInitParams& InInitParams);
 		
 		// Build a standard graph operatpr
-		FOperatorAndInputs BuildGraphOperator(const FOperatorSettings& InOperatorSettings, FMetasoundGeneratorInitParams& InInitParams, FBuildResults& OutBuildResults);
+		FOperatorAndInputs BuildGraphOperator(const FOperatorSettings& InOperatorSettings, FGeneratorInitParams& InInitParams, FBuildResults& OutBuildResults);
 		
 		// Build a dynamic graph operator
 		FOperatorAndInputs BuildDynamicGraphOperator(const FOperatorSettings& InOperatorSettings, FMetasoundDynamicGraphGeneratorInitParams& InInitParams, const DynamicGraph::FDynamicOperatorUpdateCallbacks& InCallbacks, FBuildResults& OutBuildResults);
 
 		// Create all the data required to run a FMetasoundGenerator
-		MetasoundGeneratorPrivate::FMetasoundGeneratorData BuildGeneratorData(const FOperatorSettings& InOperatorSettings, const FMetasoundGeneratorInitParams& InInitParams, FOperatorAndInputs&& InGraphOperatorAndInputs, TUniquePtr<Frontend::FGraphAnalyzer> InAnalyzer);
+		MetasoundGeneratorPrivate::FMetasoundGeneratorData BuildGeneratorData(const FOperatorSettings& InOperatorSettings, const FGeneratorInitParams& InInitParams, FOperatorAndInputs&& InGraphOperatorAndInputs, TUniquePtr<Frontend::FGraphAnalyzer> InAnalyzer);
 
 		// Resets FInputVertexInterfaceData to it's initial default state using the default literals stored ther-in. If a parameter exists in InParmaeterOverrides, that value is used instead. 
 		void ResetGraphOperatorInputs(const FOperatorSettings& InOperatorSettings, TArray<FAudioParameter> InParameterOverrides, FInputVertexInterfaceData& InOutInterface);

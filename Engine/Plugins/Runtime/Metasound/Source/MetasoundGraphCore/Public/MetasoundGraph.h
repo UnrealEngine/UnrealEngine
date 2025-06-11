@@ -19,10 +19,21 @@ namespace Metasound
 	class FGraph : public IGraph
 	{
 		public:
+			UE_DEPRECATED(5.7, "Use constructor that provides an FName or AssetPath instead")
+			UE_API FGraph(const FString& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InNodeConfig = { });
 
-			UE_API FGraph(const FString& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InNodeConfig={});
+			// Constructor to be used for dynamically generated MetaSounds not associated with a given asset (ex. test graphs, graphs
+			// not represented by an asset-contained frontend document, etc.)
+			UE_API FGraph(const FName& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InNodeConfig = { });
+
+			// Constructor to be used for MetaSounds associated with a given asset. Both transient and serialized assets should use this constructor,
+			// as transient assets are contained in the transient package)
+			UE_API FGraph(const FTopLevelAssetPath& InAssetPath, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InNodeConfig = { });
 
 			virtual ~FGraph() = default;
+
+			/** Returns path to graph's authoring content (invalid if generated dynamically). */
+			UE_API virtual const FTopLevelAssetPath& GetAssetPath() const override;
 
 			/** Return the name of this specific instance of the node class. */
 			UE_API virtual const FVertexName& GetInstanceName() const override;
@@ -247,6 +258,7 @@ namespace Metasound
 				virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override;
 			};
 
+			FTopLevelAssetPath AssetPath;
 			FVertexName InstanceName;
 			FGuid InstanceID;
 

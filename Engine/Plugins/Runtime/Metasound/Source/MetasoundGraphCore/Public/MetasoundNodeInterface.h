@@ -360,6 +360,9 @@ namespace Metasound
 		public:
 			virtual ~IGraph() {}
 
+			/** Returns path to graph's authoring content (invalid if generated dynamically). */
+			virtual const FTopLevelAssetPath& GetAssetPath() const = 0;
+
 			/** Retrieve all the edges associated with a graph. */
 			virtual const TArray<FDataEdge>& GetDataEdges() const = 0;
 
