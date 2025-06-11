@@ -108,28 +108,30 @@ namespace BlackmagicDesign
 			return RefCount;
 		}
 
-		void EncodeTimecodeInTexel(BMDPixelFormat PixelFormat, BlackmagicDesign::FTimecode Timecode, void* Buffer, int32 Width, int32 Height)
+		void EncodeTimecodeInTexel(BMDPixelFormat PixelFormat, BlackmagicDesign::FTimecode Timecode, void* Buffer, int32 Width, int32 Height, int32 XOffset = 0, int32 YOffset = 0)
 		{
 			switch (PixelFormat)
 			{
 			case bmdFormat8BitYUV:
 			{
-				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::CharUYVY, Buffer, Width * 4, Width * 2, Height);
+				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::CharUYVY, Buffer, Width * 4, Width * 2, Height, XOffset, YOffset);
 				EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
 				break;
 			}
 			case bmdFormat8BitBGRA:
 			{
-				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::CharBGRA, Buffer, Width * 4, Width, Height);
+				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::CharBGRA, Buffer, Width * 4, Width, Height, XOffset, YOffset);
 				EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
 				break;
 			}
 			case bmdFormat10BitYUV:
 			{
-				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::YUVv210, Buffer, Width * 16, Width * 6, Height);
+				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::YUVv210, Buffer, Width * 16, Width * 6, Height, XOffset, YOffset);
 				EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
 				break;
 			}
+			default:
+				break;
 			}
 		}
 
@@ -648,7 +650,7 @@ namespace BlackmagicDesign
 				if (ChannelOptions.bEncodeTimecodeInTexel)
 				{
 					EncodeTimecodeInTexel(PixelFormat, InFrame->Timecode, DestinationBuffer, VideoWidth, VideoHeight);
-					EncodeTimecodeInTexel(PixelFormat, InFrame->Timecode, (void*)((uint8*)DestinationBuffer + 200 * 4), VideoWidth, VideoHeight);
+					EncodeTimecodeInTexel(PixelFormat, InFrame->Timecode2, DestinationBuffer, VideoWidth, VideoHeight, 0, 20);
 				}
 
 				if (InFrame->Timecode.Frames % 2 == 0)

@@ -18,7 +18,7 @@ enum class EMediaIOCoreEncodePixelFormat
 class FMediaIOCoreEncodeTime
 {
 public:
-	UE_API FMediaIOCoreEncodeTime(EMediaIOCoreEncodePixelFormat InFormat, void* InBuffer, uint32 InPitch, uint32 InWidth, uint32 InHeight);
+	UE_API FMediaIOCoreEncodeTime(EMediaIOCoreEncodePixelFormat InFormat, void* InBuffer, uint32 InPitch, uint32 InWidth, uint32 InHeight, uint32 XOffset = 0, uint32 YOffset = 0);
 	UE_API void Render(uint32 InHours, uint32 InMinutes, uint32 InSeconds, uint32 InFrames) const;
 
 protected:
@@ -48,6 +48,12 @@ protected:
 
 	/** Height of image */
 	uint32 Height;
+
+	/** X pixel offset of the rendered timecode. */
+	uint32 XPixelOffset;
+
+	/** Y pixel offset of the rendered timecode. */
+	uint32 YPixelOffset;
 
 protected:
 	TColor ColorBlack;

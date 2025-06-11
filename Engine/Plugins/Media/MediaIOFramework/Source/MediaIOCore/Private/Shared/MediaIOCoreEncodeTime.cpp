@@ -2,12 +2,14 @@
 
 #include "MediaIOCoreEncodeTime.h"
 
-FMediaIOCoreEncodeTime::FMediaIOCoreEncodeTime(EMediaIOCoreEncodePixelFormat InFormat, void* InBuffer, uint32 InPitch, uint32 InWidth, uint32 InHeight)
+FMediaIOCoreEncodeTime::FMediaIOCoreEncodeTime(EMediaIOCoreEncodePixelFormat InFormat, void* InBuffer, uint32 InPitch, uint32 InWidth, uint32 InHeight, uint32 XOffset, uint32 YOffset)
 	: Format(InFormat)
 	, Buffer(InBuffer)
 	, Pitch(InPitch)
 	, Width(InWidth)
 	, Height(InHeight)
+	, XPixelOffset(XOffset)
+	, YPixelOffset(YOffset)
 {
 	check(Buffer);
 
@@ -62,7 +64,7 @@ void FMediaIOCoreEncodeTime::SetPixelScaled(uint32 InX, uint32 InY, bool InSet, 
 	{
 		for (uint32 ScaleX = 0; ScaleX < InScale; ScaleX++)
 		{
-			SetPixel(InX * InScale + ScaleX, InY * InScale + ScaleY, InSet);
+			SetPixel((InX+XPixelOffset) * InScale + ScaleX, (InY+YPixelOffset) * InScale + ScaleY, InSet);
 		}
 	}
 }
