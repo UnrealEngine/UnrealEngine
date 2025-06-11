@@ -4,7 +4,7 @@
 
 #if PLATFORM_ANDROID
 #include "HAL/Platform.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo_h265.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 
 #if (defined(USE_ANDROID_JNI_WITHOUT_GAMEACTIVITY) && USE_ANDROID_JNI_WITHOUT_GAMEACTIVITY != 0) || USE_ANDROID_JNI
 #include "Android/AndroidPlatform.h"
