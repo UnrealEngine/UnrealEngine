@@ -130,7 +130,7 @@ struct TRenderCaptureTypeData
 	T DeviceDepth;
 
 	/** @return mutable data corresponding to the given CaptureType */
-	FORCEINLINE T& operator[](ERenderCaptureType CaptureType)
+	inline T& operator[](ERenderCaptureType CaptureType)
 	{
 		switch (CaptureType)
 		{
@@ -161,7 +161,7 @@ struct TRenderCaptureTypeData
 	}
 
 	/** @return constant data corresponding to the given CaptureType */
-	FORCEINLINE const T& operator[](ERenderCaptureType CaptureType) const
+	inline const T& operator[](ERenderCaptureType CaptureType) const
 	{
 		return const_cast<TRenderCaptureTypeData<T>*>(this)->operator[](CaptureType);
 	}

@@ -190,7 +190,7 @@ struct TVertexAttr
 };
 
 template <typename AttrType>
-FORCEINLINE uint32 GetTypeHash(const TVertexAttr<AttrType>& Vector)
+inline uint32 GetTypeHash(const TVertexAttr<AttrType>& Vector)
 {
 	// ugh copied from FVector clearly should not be using CRC for hash!!
 	return FCrc::MemCrc32(&Vector, sizeof(Vector));

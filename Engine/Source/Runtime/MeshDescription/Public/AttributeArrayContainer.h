@@ -710,8 +710,8 @@ public:
 	* DO NOT USE DIRECTLY
 	* STL-like iterators to enable range-based for loop support.
 	*/
-	FORCEINLINE AttributeType* begin() const { return GetData(); }
-	FORCEINLINE AttributeType* end  () const { return GetData() + Num(); }
+	inline AttributeType* begin() const { return GetData(); }
+	inline AttributeType* end  () const { return GetData() + Num(); }
 
 private:
 	ArrayType* Array;

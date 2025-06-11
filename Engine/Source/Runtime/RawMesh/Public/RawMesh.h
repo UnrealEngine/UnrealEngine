@@ -85,7 +85,7 @@ struct FRawMesh
 	RAWMESH_API bool IsValidOrFixable() const;
 
 	/** Helper for getting the position of a wedge. */
-	FORCEINLINE FVector3f GetWedgePosition(int32 WedgeIndex) const
+	inline FVector3f GetWedgePosition(int32 WedgeIndex) const
 	{
 		return VertexPositions[WedgeIndices[WedgeIndex]];
 	}
@@ -144,7 +144,7 @@ public:
 	RAWMESH_API const FByteBulkData& GetBulkData() const;
 
 	/** Returns true if no bulk data is available for this mesh. */
-	FORCEINLINE bool IsEmpty() const { return BulkData.GetBulkDataSize() == 0; }
+	inline bool IsEmpty() const { return BulkData.GetBulkDataSize() == 0; }
 
 	/** Returns true if no bulk data is available for this mesh. */
 	RAWMESH_API void Empty();

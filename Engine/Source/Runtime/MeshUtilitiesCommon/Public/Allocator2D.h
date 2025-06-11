@@ -139,16 +139,16 @@ private:
 		struct FStat
 		{
 #if DEBUG_LAYOUT_STATS
-			FORCEINLINE void operator++(int) { Value++; }
-			FORCEINLINE void operator+=(uint64 InValue) { Value += InValue; }
-			FORCEINLINE uint64 GetValue() const { return Value; }
+			inline void operator++(int) { Value++; }
+			inline void operator+=(uint64 InValue) { Value += InValue; }
+			inline uint64 GetValue() const { return Value; }
 		private:
 			uint64 Value = 0;
 #else
 			// These will be optimized away when stats are not activated
-			FORCEINLINE void operator++(int) { }
-			FORCEINLINE void operator+=(uint64 InValue) { }
-			FORCEINLINE uint64 GetValue() const { return 0; }
+			inline void operator++(int) { }
+			inline void operator+=(uint64 InValue) { }
+			inline uint64 GetValue() const { return 0; }
 #endif
 		};
 
@@ -174,12 +174,12 @@ private:
 };
 
 // Returns non-zero if set
-FORCEINLINE uint64 FAllocator2D::GetBit( uint32 x, uint32 y ) const
+inline uint64 FAllocator2D::GetBit( uint32 x, uint32 y ) const
 {
 	return Bits[ (x >> 6) + y * Pitch ] & ( 1ull << ( x & 63 ) );
 }
 
-FORCEINLINE void FAllocator2D::SetBit( uint32 x, uint32 y )
+inline void FAllocator2D::SetBit( uint32 x, uint32 y )
 {
 	Bits[ (x >> 6) + y * Pitch ] |= ( 1ull << ( x & 63 ) );
 
@@ -195,7 +195,7 @@ FORCEINLINE void FAllocator2D::SetBit( uint32 x, uint32 y )
 	}
 }
 
-FORCEINLINE void FAllocator2D::ClearBit( uint32 x, uint32 y )
+inline void FAllocator2D::ClearBit( uint32 x, uint32 y )
 {
 	Bits[ (x >> 6) + y * Pitch ] &= ~( 1ull << ( x & 63 ) );
 }

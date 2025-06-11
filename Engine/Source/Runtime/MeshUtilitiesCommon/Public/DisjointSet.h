@@ -24,12 +24,12 @@ private:
 	TArray< uint32 >	Parents;
 };
 
-FORCEINLINE FDisjointSet::FDisjointSet( const uint32 Size )
+inline FDisjointSet::FDisjointSet( const uint32 Size )
 {
 	Init( Size );
 }
 
-FORCEINLINE void FDisjointSet::Init( uint32 Size )
+inline void FDisjointSet::Init( uint32 Size )
 {
 	Parents.SetNumUninitialized( Size, EAllowShrinking::No);
 	for( uint32 i = 0; i < Size; i++ )
@@ -38,12 +38,12 @@ FORCEINLINE void FDisjointSet::Init( uint32 Size )
 	}
 }
 
-FORCEINLINE void FDisjointSet::Reset()
+inline void FDisjointSet::Reset()
 {
 	Parents.Reset();
 }
 
-FORCEINLINE void FDisjointSet::AddDefaulted( uint32 Num )
+inline void FDisjointSet::AddDefaulted( uint32 Num )
 {
 	uint32 Start = Parents.AddUninitialized( Num );
 

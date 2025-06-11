@@ -31,7 +31,7 @@ struct FMeshPaintTriangleOctreeSemantics
 	*
 	* @return	Bounding box of the provided octree element
 	*/
-	FORCEINLINE static FBoxCenterAndExtent GetBoundingBox(const FMeshPaintTriangle& Element)
+	inline static FBoxCenterAndExtent GetBoundingBox(const FMeshPaintTriangle& Element)
 	{
 		return Element.BoxCenterAndExtent;
 	}
@@ -45,13 +45,13 @@ struct FMeshPaintTriangleOctreeSemantics
 	*
 	* @return	true if both octree elements are equal, false if they are not
 	*/
-	FORCEINLINE static bool AreElementsEqual(const FMeshPaintTriangle& A, const FMeshPaintTriangle& B)
+	inline static bool AreElementsEqual(const FMeshPaintTriangle& A, const FMeshPaintTriangle& B)
 	{
 		return (A.Index == B.Index);
 	}
 
 	/** Ignored for this implementation */
-	FORCEINLINE static void SetElementId(const FMeshPaintTriangle& Element, FOctreeElementId2 Id)
+	inline static void SetElementId(const FMeshPaintTriangle& Element, FOctreeElementId2 Id)
 	{
 
 	}

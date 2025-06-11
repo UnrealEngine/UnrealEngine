@@ -51,7 +51,7 @@ struct FIndexAndZ
 /** Sorting function for vertex Z/index pairs. */
 struct FCompareIndexAndZ
 {
-	FORCEINLINE bool operator()(FIndexAndZ const& A, FIndexAndZ const& B) const { return A.Z < B.Z; }
+	inline bool operator()(FIndexAndZ const& A, FIndexAndZ const& B) const { return A.Z < B.Z; }
 };
 
 /**

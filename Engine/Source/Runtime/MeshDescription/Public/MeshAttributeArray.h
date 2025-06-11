@@ -91,14 +91,14 @@ public:
 	template <typename T> friend typename TEnableIf<TIsBulkSerializable<T>::Value, FArchive>::Type& operator<<( FArchive& Ar, TMeshAttributeArrayBase<T>& Array );
 
 	/** Return size of container */
-	FORCEINLINE int32 Num() const { return Container.Num() / Extent; }
+	inline int32 Num() const { return Container.Num() / Extent; }
 
 	/** Return base of data */
 	UE_DEPRECATED(5.0, "This method will be removed.")
-	FORCEINLINE const AttributeType* GetData() const { return Container.GetData(); }
+	inline const AttributeType* GetData() const { return Container.GetData(); }
 
 	/** Initializes the array to the given size with the default value */
-	FORCEINLINE void Initialize(const int32 ElementCount, const AttributeType& Default)
+	inline void Initialize(const int32 ElementCount, const AttributeType& Default)
 	{
 		Container.Reset(ElementCount * Extent);
 		if (ElementCount > 0)
@@ -143,15 +143,15 @@ public:
 
 	/** Element accessors */
 	UE_DEPRECATED(5.0, "Please use GetElementBase() instead.")
-	FORCEINLINE const AttributeType& operator[](const int32 Index) const { return Container[Index]; }
+	inline const AttributeType& operator[](const int32 Index) const { return Container[Index]; }
 
 	UE_DEPRECATED(5.0, "Please use GetElementBase() instead.")
-	FORCEINLINE AttributeType& operator[](const int32 Index) { return Container[Index]; }
+	inline AttributeType& operator[](const int32 Index) { return Container[Index]; }
 
-	FORCEINLINE const AttributeType* GetElementBase(const int32 Index) const { return &Container[Index * Extent]; }
-	FORCEINLINE AttributeType* GetElementBase(const int32 Index) { return &Container[Index * Extent]; }
+	inline const AttributeType* GetElementBase(const int32 Index) const { return &Container[Index * Extent]; }
+	inline AttributeType* GetElementBase(const int32 Index) { return &Container[Index * Extent]; }
 
-	FORCEINLINE uint32 GetExtent() const { return Extent; }
+	inline uint32 GetExtent() const { return Extent; }
 
 protected:
 	/** The actual container, represented by a regular array */
@@ -317,7 +317,7 @@ class FMeshAttributeArraySetBase
 {
 public:
 	/** Constructor */
-	FORCEINLINE FMeshAttributeArraySetBase(const uint32 InType, const EMeshAttributeFlags InFlags, const int32 InNumberOfElements, const uint32 InExtent)
+	inline FMeshAttributeArraySetBase(const uint32 InType, const EMeshAttributeFlags InFlags, const int32 InNumberOfElements, const uint32 InExtent)
 		: Type(InType),
 		  Extent(InExtent),
 		  NumElements(InNumberOfElements),
@@ -351,25 +351,25 @@ public:
 
 	/** Determine whether this attribute array set is of the given type */
 	template <typename T>
-	FORCEINLINE bool HasType() const
+	inline bool HasType() const
 	{
 		return TTupleIndex<T, AttributeTypes>::Value == Type;
 	}
 
 	/** Get the type index of this attribute array set */
-	FORCEINLINE uint32 GetType() const { return Type; }
+	inline uint32 GetType() const { return Type; }
 
 	/** Get the type extent of this attribute array set */
-	FORCEINLINE uint32 GetExtent() const { return Extent; }
+	inline uint32 GetExtent() const { return Extent; }
 
 	/** Get the flags for this attribute array set */
-	FORCEINLINE EMeshAttributeFlags GetFlags() const { return Flags; }
+	inline EMeshAttributeFlags GetFlags() const { return Flags; }
 
 	/** Set the flags for this attribute array set */
-	FORCEINLINE void SetFlags(const EMeshAttributeFlags InFlags) { Flags = InFlags; }
+	inline void SetFlags(const EMeshAttributeFlags InFlags) { Flags = InFlags; }
 
 	/** Return number of elements each attribute index has */
-	FORCEINLINE int32 GetNumElements() const { return NumElements; }
+	inline int32 GetNumElements() const { return NumElements; }
 
 protected:
 	/** Type of the attribute array (based on the tuple element index from AttributeTypes) */
@@ -398,11 +398,11 @@ class TMeshAttributeArraySet final : public FMeshAttributeArraySetBase
 
 public:
 	/** Constructors */
-	FORCEINLINE explicit TMeshAttributeArraySet(const int32 Extent = 1)
+	inline explicit TMeshAttributeArraySet(const int32 Extent = 1)
 		: Super(TTupleIndex<AttributeType, AttributeTypes>::Value, EMeshAttributeFlags::None, 0, Extent)
 	{}
 
-	FORCEINLINE explicit TMeshAttributeArraySet(const int32 NumberOfChannels, const AttributeType& InDefaultValue, const EMeshAttributeFlags InFlags, const int32 InNumberOfElements, const uint32 Extent)
+	inline explicit TMeshAttributeArraySet(const int32 NumberOfChannels, const AttributeType& InDefaultValue, const EMeshAttributeFlags InFlags, const int32 InNumberOfElements, const uint32 Extent)
 		: Super(TTupleIndex<AttributeType, AttributeTypes>::Value, InFlags, InNumberOfElements, Extent),
 		  DefaultValue(InDefaultValue)
 	{
@@ -533,16 +533,16 @@ public:
 
 
 	UE_DEPRECATED(5.0, "Please use GetArrayForChannel().")
-	FORCEINLINE const TMeshAttributeArrayBase<AttributeType>& GetArrayForIndex( const int32 Index ) const { return ArrayForChannels[ Index ]; }
+	inline const TMeshAttributeArrayBase<AttributeType>& GetArrayForIndex( const int32 Index ) const { return ArrayForChannels[ Index ]; }
 	UE_DEPRECATED(5.0, "Please use GetArrayForChannel().")
-	FORCEINLINE TMeshAttributeArrayBase<AttributeType>& GetArrayForIndex( const int32 Index ) { return ArrayForChannels[ Index ]; }
+	inline TMeshAttributeArrayBase<AttributeType>& GetArrayForIndex( const int32 Index ) { return ArrayForChannels[ Index ]; }
 
 	/** Return the TMeshAttributeArrayBase corresponding to the given attribute channel */
-	FORCEINLINE const TMeshAttributeArrayBase<AttributeType>& GetArrayForChannel( const int32 Index ) const { return ArrayForChannels[ Index ]; }
-	FORCEINLINE TMeshAttributeArrayBase<AttributeType>& GetArrayForChannel( const int32 Index ) { return ArrayForChannels[ Index ]; }
+	inline const TMeshAttributeArrayBase<AttributeType>& GetArrayForChannel( const int32 Index ) const { return ArrayForChannels[ Index ]; }
+	inline TMeshAttributeArrayBase<AttributeType>& GetArrayForChannel( const int32 Index ) { return ArrayForChannels[ Index ]; }
 
 	/** Return default value for this attribute type */
-	FORCEINLINE AttributeType GetDefaultValue() const { return DefaultValue; }
+	inline AttributeType GetDefaultValue() const { return DefaultValue; }
 
 	/** Serializer */
 	friend FArchive& operator<<(FArchive& Ar, TMeshAttributeArraySet& AttributeArraySet)
@@ -574,11 +574,11 @@ class TMeshUnboundedAttributeArraySet final : public FMeshAttributeArraySetBase
 
 public:
 	/** Constructors */
-	FORCEINLINE TMeshUnboundedAttributeArraySet()
+	inline TMeshUnboundedAttributeArraySet()
 		: Super(TTupleIndex<AttributeType, AttributeTypes>::Value, EMeshAttributeFlags::None, 0, 0)
 	{}
 
-	FORCEINLINE explicit TMeshUnboundedAttributeArraySet(const int32 NumberOfChannels, const AttributeType& InDefaultValue, const EMeshAttributeFlags InFlags, const int32 InNumberOfElements)
+	inline explicit TMeshUnboundedAttributeArraySet(const int32 NumberOfChannels, const AttributeType& InDefaultValue, const EMeshAttributeFlags InFlags, const int32 InNumberOfElements)
 		: Super(TTupleIndex<AttributeType, AttributeTypes>::Value, InFlags, InNumberOfElements, 0),
 		DefaultValue(InDefaultValue)
 	{
@@ -708,11 +708,11 @@ public:
 	}
 
 	/** Return the TMeshAttributeArrayBase corresponding to the given attribute channel */
-	FORCEINLINE const TAttributeArrayContainer<AttributeType>& GetArrayForChannel( const int32 Index ) const { return ArrayForChannels[ Index ]; }
-	FORCEINLINE TAttributeArrayContainer<AttributeType>& GetArrayForChannel( const int32 Index ) { return ArrayForChannels[ Index ]; }
+	inline const TAttributeArrayContainer<AttributeType>& GetArrayForChannel( const int32 Index ) const { return ArrayForChannels[ Index ]; }
+	inline TAttributeArrayContainer<AttributeType>& GetArrayForChannel( const int32 Index ) { return ArrayForChannels[ Index ]; }
 
 	/** Return default value for this attribute type */
-	FORCEINLINE AttributeType GetDefaultValue() const { return DefaultValue; }
+	inline AttributeType GetDefaultValue() const { return DefaultValue; }
 
 	/** Serializer */
 	friend FArchive& operator<<(FArchive& Ar, TMeshUnboundedAttributeArraySet& AttributeArraySet)
@@ -1526,16 +1526,16 @@ public:
 	FAttributesSetEntry& operator=(FAttributesSetEntry&&) = default;
 
 	/** Transparent access through the TUniquePtr */
-	FORCEINLINE const FMeshAttributeArraySetBase* Get() const { return Ptr.Get(); }
-	FORCEINLINE const FMeshAttributeArraySetBase* operator->() const { return Ptr.Get(); }
-	FORCEINLINE const FMeshAttributeArraySetBase& operator*() const { return *Ptr; }
-	FORCEINLINE FMeshAttributeArraySetBase* Get() { return Ptr.Get(); }
-	FORCEINLINE FMeshAttributeArraySetBase* operator->() { return Ptr.Get(); }
-	FORCEINLINE FMeshAttributeArraySetBase& operator*() { return *Ptr; }
+	inline const FMeshAttributeArraySetBase* Get() const { return Ptr.Get(); }
+	inline const FMeshAttributeArraySetBase* operator->() const { return Ptr.Get(); }
+	inline const FMeshAttributeArraySetBase& operator*() const { return *Ptr; }
+	inline FMeshAttributeArraySetBase* Get() { return Ptr.Get(); }
+	inline FMeshAttributeArraySetBase* operator->() { return Ptr.Get(); }
+	inline FMeshAttributeArraySetBase& operator*() { return *Ptr; }
 
 	/** Object can be coerced to bool to indicate if it is valid */
-	FORCEINLINE explicit operator bool() const { return Ptr.IsValid(); }
-	FORCEINLINE bool operator!() const { return !Ptr.IsValid(); }
+	inline explicit operator bool() const { return Ptr.IsValid(); }
+	inline bool operator!() const { return !Ptr.IsValid(); }
 
 	/** Given a type at runtime, allocate an attribute array of that type, owned by Ptr */
 	void CreateArrayOfType(const uint32 Type, const uint32 Extent);
@@ -2084,13 +2084,13 @@ public:
 
 
 	/** Inserts a default-initialized value for all attributes of the given ID */
-	FORCEINLINE void Insert(const ElementIDType ElementID)
+	inline void Insert(const ElementIDType ElementID)
 	{
 		this->Insert(ElementID.GetValue());
 	}
 
 	/** Removes all attributes with the given ID */
-	FORCEINLINE void Remove(const ElementIDType ElementID)
+	inline void Remove(const ElementIDType ElementID)
 	{
 		this->Remove(ElementID.GetValue());
 	}

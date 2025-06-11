@@ -135,8 +135,8 @@ public:
 	}
 
 	/** Accessor for attributes */
-	FORCEINLINE FAttributesSetBase& GetAttributes() { return Attributes; }
-	FORCEINLINE const FAttributesSetBase& GetAttributes() const { return Attributes; }
+	inline FAttributesSetBase& GetAttributes() { return Attributes; }
+	inline const FAttributesSetBase& GetAttributes() const { return Attributes; }
 
 	/** Compacts elements and returns a remapping table */
 	MESHDESCRIPTION_API void Compact(TSparseArray<int32>& OutIndexRemap);
@@ -167,34 +167,34 @@ public:
 	class FElementIDs
 	{
 	public:
-		explicit FORCEINLINE FElementIDs(const TBitArray<>& InArray)
+		explicit inline FElementIDs(const TBitArray<>& InArray)
 			: Array(InArray)
 		{}
 
 		class FConstIterator
 		{
 		public:
-			explicit FORCEINLINE FConstIterator(TConstSetBitIterator<>&& It)
+			explicit inline FConstIterator(TConstSetBitIterator<>&& It)
 				: Iterator(MoveTemp(It))
 			{}
 
-			FORCEINLINE FConstIterator& operator++()
+			inline FConstIterator& operator++()
 			{
 				++Iterator;
 				return *this;
 			}
 
-			FORCEINLINE int32 operator*() const
+			inline int32 operator*() const
 			{
 				return Iterator ? Iterator.GetIndex() : INDEX_NONE;
 			}
 
-			friend FORCEINLINE bool operator==(const FConstIterator& Lhs, const FConstIterator& Rhs)
+			friend inline bool operator==(const FConstIterator& Lhs, const FConstIterator& Rhs)
 			{
 				return Lhs.Iterator == Rhs.Iterator;
 			}
 
-			friend FORCEINLINE bool operator!=(const FConstIterator& Lhs, const FConstIterator& Rhs)
+			friend inline bool operator!=(const FConstIterator& Lhs, const FConstIterator& Rhs)
 			{
 				return Lhs.Iterator != Rhs.Iterator;
 			}
@@ -203,18 +203,18 @@ public:
 			TConstSetBitIterator<> Iterator;
 		};
 
-		FORCEINLINE FConstIterator CreateConstIterator() const
+		inline FConstIterator CreateConstIterator() const
 		{
 			return FConstIterator(TConstSetBitIterator<>(Array));
 		}
 
 	public:
-		FORCEINLINE FConstIterator begin() const
+		inline FConstIterator begin() const
 		{
 			return FConstIterator(TConstSetBitIterator<>(Array));
 		}
 
-		FORCEINLINE FConstIterator end() const
+		inline FConstIterator end() const
 		{
 			return FConstIterator(TConstSetBitIterator<>(Array, Array.Num()));
 		}
@@ -224,7 +224,7 @@ public:
 	};
 
 	/** Return iterable proxy object from container */
-	FElementIDs FORCEINLINE GetElementIDs() const { return FElementIDs(BitArray); }
+	FElementIDs inline GetElementIDs() const { return FElementIDs(BitArray); }
 
 protected:
 	/** A bit array of all indices currently in use */
@@ -276,8 +276,8 @@ public:
 	}
 
 	/** Accessor for attributes */
-	FORCEINLINE TAttributesSet<ElementIDType>& GetAttributes() { return static_cast<TAttributesSet<ElementIDType>&>(Attributes); }
-	FORCEINLINE const TAttributesSet<ElementIDType>& GetAttributes() const { return static_cast<const TAttributesSet<ElementIDType>&>(Attributes); }
+	inline TAttributesSet<ElementIDType>& GetAttributes() { return static_cast<TAttributesSet<ElementIDType>&>(Attributes); }
+	inline const TAttributesSet<ElementIDType>& GetAttributes() const { return static_cast<const TAttributesSet<ElementIDType>&>(Attributes); }
 
 	/** Serializer */
 	friend FArchive& operator<<(FArchive& Ar, TMeshElementContainer& Container)
@@ -299,34 +299,34 @@ public:
 	class TElementIDs
 	{
 	public:
-		explicit FORCEINLINE TElementIDs(const TBitArray<>& InArray)
+		explicit inline TElementIDs(const TBitArray<>& InArray)
 			: Array(InArray)
 		{}
 
 		class TConstIterator
 		{
 		public:
-			explicit FORCEINLINE TConstIterator(TConstSetBitIterator<>&& It)
+			explicit inline TConstIterator(TConstSetBitIterator<>&& It)
 				: Iterator(MoveTemp(It))
 			{}
 
-			FORCEINLINE TConstIterator& operator++()
+			inline TConstIterator& operator++()
 			{
 				++Iterator;
 				return *this;
 			}
 
-			FORCEINLINE ElementIDType operator*() const
+			inline ElementIDType operator*() const
 			{
 				return ElementIDType{Iterator ? Iterator.GetIndex() : INDEX_NONE};
 			}
 
-			friend FORCEINLINE bool operator==(const TConstIterator& Lhs, const TConstIterator& Rhs)
+			friend inline bool operator==(const TConstIterator& Lhs, const TConstIterator& Rhs)
 			{
 				return Lhs.Iterator == Rhs.Iterator;
 			}
 
-			friend FORCEINLINE bool operator!=(const TConstIterator& Lhs, const TConstIterator& Rhs)
+			friend inline bool operator!=(const TConstIterator& Lhs, const TConstIterator& Rhs)
 			{
 				return Lhs.Iterator != Rhs.Iterator;
 			}
@@ -335,18 +335,18 @@ public:
 			TConstSetBitIterator<> Iterator;
 		};
 
-		FORCEINLINE TConstIterator CreateConstIterator() const
+		inline TConstIterator CreateConstIterator() const
 		{
 			return TConstIterator(TConstSetBitIterator<>(Array));
 		}
 
 	public:
-		FORCEINLINE TConstIterator begin() const
+		inline TConstIterator begin() const
 		{
 			return TConstIterator(TConstSetBitIterator<>(Array));
 		}
 
-		FORCEINLINE TConstIterator end() const
+		inline TConstIterator end() const
 		{
 			return TConstIterator(TConstSetBitIterator<>(Array, Array.Num()));
 		}
@@ -356,7 +356,7 @@ public:
 	};
 
 	/** Return iterable proxy object from container */
-	TElementIDs FORCEINLINE GetElementIDs() const { return TElementIDs(BitArray); }
+	TElementIDs inline GetElementIDs() const { return TElementIDs(BitArray); }
 };
 
 
@@ -373,14 +373,14 @@ public:
 	}
 
 	/** Transparent access through the array */
-	FORCEINLINE const FMeshElementContainer& Get(const int32 Index = 0) const { return Channels[Index]; }
-	FORCEINLINE const FMeshElementContainer& operator[](const int32 Index) const { return Channels[Index]; }
-	FORCEINLINE const FMeshElementContainer& operator*() const { return Channels[0]; }
-	FORCEINLINE const FMeshElementContainer* operator->() const { return &Channels[0]; }
-	FORCEINLINE FMeshElementContainer& Get(const int32 Index = 0) { return Channels[Index]; }
-	FORCEINLINE FMeshElementContainer& operator[](const int32 Index) { return Channels[Index]; }
-	FORCEINLINE FMeshElementContainer& operator*() { return Channels[0]; }
-	FORCEINLINE FMeshElementContainer* operator->() { return &Channels[0]; }
+	inline const FMeshElementContainer& Get(const int32 Index = 0) const { return Channels[Index]; }
+	inline const FMeshElementContainer& operator[](const int32 Index) const { return Channels[Index]; }
+	inline const FMeshElementContainer& operator*() const { return Channels[0]; }
+	inline const FMeshElementContainer* operator->() const { return &Channels[0]; }
+	inline FMeshElementContainer& Get(const int32 Index = 0) { return Channels[Index]; }
+	inline FMeshElementContainer& operator[](const int32 Index) { return Channels[Index]; }
+	inline FMeshElementContainer& operator*() { return Channels[0]; }
+	inline FMeshElementContainer* operator->() { return &Channels[0]; }
 
 	/** Change the number of indices */
 	void SetNumChannels(const int32 NumIndices) { Channels.SetNum(NumIndices); }

@@ -100,7 +100,7 @@ struct FSceneGeometryID
 	FSceneGeometryID(int32 ID) { UniqueID = ID; }
 	bool operator==(const FSceneGeometryID& Other) const { return UniqueID == Other.UniqueID; }
 };
-FORCEINLINE uint32 GetTypeHash(const FSceneGeometryID& Identifier)
+inline uint32 GetTypeHash(const FSceneGeometryID& Identifier)
 {
 	return ::GetTypeHash(Identifier.UniqueID);
 }

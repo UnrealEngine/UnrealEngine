@@ -32,32 +32,32 @@ struct FElementID	// @todo mesheditor script: BP doesn't have name spaces, so we
 	{
 	}
 
-	FORCEINLINE int32 GetValue() const
+	inline int32 GetValue() const
 	{
 		return IDValue;
 	}
 
-	FORCEINLINE operator int32() const
+	inline operator int32() const
 	{
 		return IDValue;
 	}
 
-	FORCEINLINE bool operator==( const FElementID& Other ) const
+	inline bool operator==( const FElementID& Other ) const
 	{
 		return IDValue == Other.IDValue;
 	}
 
-	FORCEINLINE bool operator==( const int32 Other ) const
+	inline bool operator==( const int32 Other ) const
 	{
 		return IDValue == Other;
 	}
 
-	FORCEINLINE bool operator!=( const FElementID& Other ) const
+	inline bool operator!=( const FElementID& Other ) const
 	{
 		return IDValue != Other.IDValue;
 	}
 
-	FORCEINLINE bool operator!=( const int32 Other ) const
+	inline bool operator!=( const int32 Other ) const
 	{
 		return IDValue != Other;
 	}
@@ -104,7 +104,7 @@ struct FVertexID : public FElementID
 	{
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash( const FVertexID& Other )
+	inline friend uint32 GetTypeHash( const FVertexID& Other )
 	{
 		return GetTypeHash( Other.IDValue );
 	}
@@ -134,7 +134,7 @@ struct FVertexInstanceID : public FElementID
 	{
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash( const FVertexInstanceID& Other )
+	inline friend uint32 GetTypeHash( const FVertexInstanceID& Other )
 	{
 		return GetTypeHash( Other.IDValue );
 	}
@@ -164,7 +164,7 @@ struct FEdgeID : public FElementID
 	{
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash( const FEdgeID& Other )
+	inline friend uint32 GetTypeHash( const FEdgeID& Other )
 	{
 		return GetTypeHash( Other.IDValue );
 	}
@@ -194,7 +194,7 @@ struct FUVID : public FElementID
 	{
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash( const FUVID& Other )
+	inline friend uint32 GetTypeHash( const FUVID& Other )
 	{
 		return GetTypeHash( Other.IDValue );
 	}
@@ -220,7 +220,7 @@ struct FTriangleID : public FElementID
 	{
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash(const FTriangleID& Other)
+	inline friend uint32 GetTypeHash(const FTriangleID& Other)
 	{
 		return GetTypeHash(Other.IDValue);
 	}
@@ -250,7 +250,7 @@ struct FPolygonGroupID : public FElementID
 	{
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash( const FPolygonGroupID& Other )
+	inline friend uint32 GetTypeHash( const FPolygonGroupID& Other )
 	{
 		return GetTypeHash( Other.IDValue );
 	}
@@ -280,7 +280,7 @@ struct FPolygonID : public FElementID
 	{
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash( const FPolygonID& Other )
+	inline friend uint32 GetTypeHash( const FPolygonID& Other )
 	{
 		return GetTypeHash( Other.IDValue );
 	}
