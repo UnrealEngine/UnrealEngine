@@ -295,11 +295,11 @@ public:
 	TWeakObjectPtr<const UNiagaraDataChannel> WeakNDC;
 	void ValidateLayout()const { checkf(WeakNDC->IsValid() && WeakNDC->GetLayoutInfo() == DebugCachedLayout, TEXT("NDC Variable being accessed with stale layout info.")); }
 #else
-	FORCEINLINE void ValidateLayout()const {}
+	inline void ValidateLayout()const {}
 #endif
 
 	template<typename T>
-	FORCEINLINE bool WriteInternal(const FNiagaraDataChannelGameDataPtr& Data, int32 Index, const T& InValue)
+	inline bool WriteInternal(const FNiagaraDataChannelGameDataPtr& Data, int32 Index, const T& InValue)
 	{
 		if (VarOffset != INDEX_NONE)
 		{
@@ -309,7 +309,7 @@ public:
 	}	
 	
 	template<typename T>
-	FORCEINLINE bool ReadInternal(const FNiagaraDataChannelGameDataPtr& Data, int32 Index, T& OutValue, bool bPreviousFrame)
+	inline bool ReadInternal(const FNiagaraDataChannelGameDataPtr& Data, int32 Index, T& OutValue, bool bPreviousFrame)
 	{
 		if (VarOffset != INDEX_NONE)
 		{
@@ -399,7 +399,7 @@ public:
 		: FNDCVarAccessorBase(Owner, FNiagaraVariableBase(FNiagaraTypeHelper::GetTypeDef<T>(), VarName), bInIsRequired)
 	{}
 
-	FORCEINLINE bool Write(const FNiagaraDataChannelGameDataPtr& Data, int32 Index, const typename TNiagaraTypeHelper<T>::TLWCType& InValue, int32 StartIndex, int32 Count)
+	inline bool Write(const FNiagaraDataChannelGameDataPtr& Data, int32 Index, const typename TNiagaraTypeHelper<T>::TLWCType& InValue, int32 StartIndex, int32 Count)
 	{
 		if(Index >= 0 && Index < Count)
 		{
@@ -418,7 +418,7 @@ public:
 		: FNDCVarAccessorBase(Owner, FNiagaraVariableBase(FNiagaraTypeHelper::GetTypeDef<T>(), VarName), bInIsRequired)
 	{}
 
-	FORCEINLINE bool Read(const FNiagaraDataChannelGameDataPtr& Data, int32 Index, typename TNiagaraTypeHelper<T>::TLWCType& OutValue, bool bPreviousFrame)
+	inline bool Read(const FNiagaraDataChannelGameDataPtr& Data, int32 Index, typename TNiagaraTypeHelper<T>::TLWCType& OutValue, bool bPreviousFrame)
 	{
 		return ReadInternal<typename TNiagaraTypeHelper<T>::TLWCType>(Data, Index, OutValue, bPreviousFrame);
 	}

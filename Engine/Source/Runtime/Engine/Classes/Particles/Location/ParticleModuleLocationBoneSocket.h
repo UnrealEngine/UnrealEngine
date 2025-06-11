@@ -185,7 +185,7 @@ class UParticleModuleLocationBoneSocket : public UParticleModuleLocationBase
 	ENGINE_API void UpdatePrevBoneLocationsAndVelocities(FModuleLocationBoneSocketInstancePayload* InstancePayload, USkeletalMeshComponent* SourceComponent, float DeltaTime);
 
 	//If we're updating our position each frame, there's no point in inheriting bone velocity
-	FORCEINLINE bool InheritingBoneVelocity()const { return bInheritBoneVelocity && !bUpdatePositionEachFrame; }
+	inline bool InheritingBoneVelocity()const { return bInheritBoneVelocity && !bUpdatePositionEachFrame; }
 
 	ENGINE_API void SetSourceIndexMode();
 

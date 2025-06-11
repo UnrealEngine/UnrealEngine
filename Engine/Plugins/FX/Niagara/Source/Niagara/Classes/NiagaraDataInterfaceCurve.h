@@ -68,7 +68,7 @@ protected:
 
 private:
 	template<typename UseLUT>
-	FORCEINLINE_DEBUGGABLE float SampleCurveInternal(float X);
+	inline float SampleCurveInternal(float X);
 
 	static NIAGARA_API const FName SampleCurveName;
 };

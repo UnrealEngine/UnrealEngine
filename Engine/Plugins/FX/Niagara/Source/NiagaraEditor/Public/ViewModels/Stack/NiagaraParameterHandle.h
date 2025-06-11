@@ -77,7 +77,7 @@ private:
 	mutable TArray<FName> HandlePartsCache;
 };
 
-FORCEINLINE uint32 GetTypeHash(const FNiagaraParameterHandle& Var)
+inline uint32 GetTypeHash(const FNiagaraParameterHandle& Var)
 {
 	return GetTypeHash(Var.GetParameterHandleString());
 }

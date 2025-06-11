@@ -130,7 +130,7 @@ public:
 	/**
 	* Set the uniform buffer for this vertex factory.
 	*/
-	FORCEINLINE void SetRibbonUniformBuffer(FNiagaraRibbonUniformBufferRef InSpriteUniformBuffer)
+	inline void SetRibbonUniformBuffer(FNiagaraRibbonUniformBufferRef InSpriteUniformBuffer)
 	{
 		NiagaraRibbonUniformBuffer = InSpriteUniformBuffer;
 	}
@@ -138,7 +138,7 @@ public:
 	/**
 	* Retrieve the uniform buffer for this vertex factory.
 	*/
-	FORCEINLINE FNiagaraRibbonUniformBufferRef GetRibbonUniformBuffer() const
+	inline FNiagaraRibbonUniformBufferRef GetRibbonUniformBuffer() const
 	{
 		return NiagaraRibbonUniformBuffer;
 	}

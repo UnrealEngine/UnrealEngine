@@ -66,7 +66,7 @@ struct FNiagaraDataSetExecutionInfo
 	}
 
 
-	FORCEINLINE void Init(FNiagaraDataSet* InDataSet, FNiagaraDataBuffer* InInput, int32 InStartInstance, bool bInUpdateInstanceCount)
+	inline void Init(FNiagaraDataSet* InDataSet, FNiagaraDataBuffer* InInput, int32 InStartInstance, bool bInUpdateInstanceCount)
 	{
 		DataSet = InDataSet;
 		Input = InInput;
@@ -82,7 +82,7 @@ struct FNiagaraDataSetExecutionInfo
 		Reset();
 	}
 
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		DataSet = nullptr;
 		Input = nullptr;

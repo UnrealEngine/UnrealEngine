@@ -169,8 +169,8 @@ public:
 	//TODO: Optional per platform overrides of the above.
 	//TMap<FString, UNiagaraParameterCollectionOverride> PerPlatformOverrides;
 
-	FORCEINLINE UNiagaraParameterCollectionInstance* GetDefaultInstance() { return DefaultInstance; }
-	FORCEINLINE const UNiagaraParameterCollectionInstance* GetDefaultInstance() const { return DefaultInstance; }
+	inline UNiagaraParameterCollectionInstance* GetDefaultInstance() { return DefaultInstance; }
+	inline const UNiagaraParameterCollectionInstance* GetDefaultInstance() const { return DefaultInstance; }
 	
 	/**
 	Takes the friendly name presented to the UI and converts to the real parameter name used under the hood.

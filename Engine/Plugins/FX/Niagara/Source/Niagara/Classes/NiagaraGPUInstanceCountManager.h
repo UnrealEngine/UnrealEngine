@@ -22,7 +22,7 @@ public:
 	int32 Value = 0;
 };
 
-FORCEINLINE uint32 GetTypeHash(const FNiagaraDrawIndirectArgGenTaskInfo& Info)
+inline uint32 GetTypeHash(const FNiagaraDrawIndirectArgGenTaskInfo& Info)
 {
 	return HashCombine(Info.InstanceCountBufferOffset, HashCombine(Info.NumIndicesPerInstance, HashCombine(Info.StartIndexLocation, Info.Flags)));
 }
@@ -52,7 +52,7 @@ public:
 
 		FIndirectArgSlot() {}
 		FIndirectArgSlot(FBufferRHIRef InBuffer, FShaderResourceViewRHIRef InSRV, uint32 InOffset) : Buffer(InBuffer), SRV(InSRV), Offset(InOffset) {}
-		FORCEINLINE bool IsValid() const { return Offset != INDEX_NONE; }
+		inline bool IsValid() const { return Offset != INDEX_NONE; }
 	};
 
 	FNiagaraGPUInstanceCountManager(ERHIFeatureLevel::Type FeatureLevel);

@@ -106,16 +106,16 @@ private:
 		void Add(int32 Handle);
 		void Remove(int32 Handle);
 		void Reset();
-		FORCEINLINE int32 Num()const { return TickList.Num(); }
-		FORCEINLINE int32& operator[](const int32 Index) { return TickList[Index]; }
-		FORCEINLINE TArray<int32>& Get() { return TickList; }
+		inline int32 Num()const { return TickList.Num(); }
+		inline int32& operator[](const int32 Index) { return TickList[Index]; }
+		inline TArray<int32>& Get() { return TickList; }
 	};
 
 public:
 	static void OnStartup();
 	static void OnShutdown();
 
-	FORCEINLINE static FParticleSystemWorldManager* Get(UWorld* World)
+	inline static FParticleSystemWorldManager* Get(UWorld* World)
 	{
 		FParticleSystemWorldManager** Ret =  WorldManagers.Find(World);
 		if (Ret)
@@ -133,8 +133,8 @@ public:
 	bool RegisterComponent(UParticleSystemComponent* PSC);
 	void UnregisterComponent(UParticleSystemComponent* PSC);
 
-	FORCEINLINE FPSCTickData& GetTickData(int32 Handle) { return PSCTickData[Handle]; }
-	FORCEINLINE UParticleSystemComponent* GetManagedComponent(int32 Handle) { return ManagedPSCs[Handle]; }
+	inline FPSCTickData& GetTickData(int32 Handle) { return PSCTickData[Handle]; }
+	inline UParticleSystemComponent* GetManagedComponent(int32 Handle) { return ManagedPSCs[Handle]; }
 
 	void Tick(ETickingGroup TickGroup, float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
 
@@ -158,8 +158,8 @@ private:
 
 	template<bool bAsync>
 	void ProcessTickList(float DeltaTime, ELevelTick TickType, ETickingGroup TickGroup, TArray<FTickList>& TickLists, const FGraphEventRef& TickGroupCompletionGraphEvent);
-	FORCEINLINE void FlushAsyncTicks(const FGraphEventRef& TickGroupCompletionGraphEvent);
-	FORCEINLINE void QueueAsyncTick(int32 Handle, const FGraphEventRef& TickGroupCompletionGraphEvent);
+	inline void FlushAsyncTicks(const FGraphEventRef& TickGroupCompletionGraphEvent);
+	inline void QueueAsyncTick(int32 Handle, const FGraphEventRef& TickGroupCompletionGraphEvent);
 
 	void AddPSC(UParticleSystemComponent* PSC);
 	void RemovePSC(int32 PSCIndex);

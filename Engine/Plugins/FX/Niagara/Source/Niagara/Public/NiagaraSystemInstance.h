@@ -117,7 +117,7 @@ private:
 	EResetMode DeferredResetMode = EResetMode::None;
 
 public:
-	FORCEINLINE bool GetAreDataInterfacesInitialized() const { return bDataInterfacesInitialized; }
+	inline bool GetAreDataInterfacesInitialized() const { return bDataInterfacesInitialized; }
 
 	/** Creates a new Niagara system instance. */
 	NIAGARA_API FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& InAsset, FNiagaraUserRedirectionParameterStore* InOverrideParameters = nullptr,
@@ -138,7 +138,7 @@ public:
 	NIAGARA_API void OnPooledReuse(UWorld& NewWorld);
 
 	NIAGARA_API void SetPaused(bool bInPaused);
-	FORCEINLINE bool IsPaused() const { return (SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawnPaused) || (SystemInstanceState == ENiagaraSystemInstanceState::Paused); }
+	inline bool IsPaused() const { return (SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawnPaused) || (SystemInstanceState == ENiagaraSystemInstanceState::Paused); }
 
 	NIAGARA_API void SetSolo(bool bInSolo);
 
@@ -157,17 +157,17 @@ public:
 	// Unbinds the parameters that would be bound via BindToParameterStore
 	void UnbindFromParameterStore(FNiagaraParameterStore& ParameterStore);
 
-	FORCEINLINE FNiagaraParameterStore& GetInstanceParameters() { return InstanceParameters; }
+	inline FNiagaraParameterStore& GetInstanceParameters() { return InstanceParameters; }
 	NIAGARA_API FNiagaraLWCConverter GetLWCConverter(bool bLocalSpaceEmitter = false) const;
 	NIAGARA_API FTransform GetLWCSimToWorld(bool bLocalSpaceEmitter = false) const;
 	void UpdateLWCTile(const FVector3f& InLWCTile, FNiagaraDataSet& EmitterDataSet);
 
-	FORCEINLINE uint32 GetParameterIndex(bool PreviousFrame = false) const
+	inline uint32 GetParameterIndex(bool PreviousFrame = false) const
 	{
 		return (!!(PreviousFrame && ParametersValid) ^ !!CurrentFrameIndex) ? 1 : 0;
 	}
 
-	FORCEINLINE void FlipParameterBuffers()
+	inline void FlipParameterBuffers()
 	{
 		CurrentFrameIndex = ~CurrentFrameIndex;
 		
@@ -178,11 +178,11 @@ public:
 		}
 	}
 
-	FORCEINLINE const FNiagaraGlobalParameters& GetGlobalParameters(bool PreviousFrame = false) const { return GlobalParameters[GetParameterIndex(PreviousFrame)]; }
-	FORCEINLINE const FNiagaraSystemParameters& GetSystemParameters(bool PreviousFrame = false) const { return SystemParameters[GetParameterIndex(PreviousFrame)]; }
-	FORCEINLINE const FNiagaraOwnerParameters& GetOwnerParameters(bool PreviousFrame = false) const { return OwnerParameters[GetParameterIndex(PreviousFrame)]; }
-	FORCEINLINE const FNiagaraEmitterParameters& GetEmitterParameters(int32 EmitterIdx, bool PreviousFrame = false) const { return EmitterParameters[EmitterIdx * 2 + GetParameterIndex(PreviousFrame)]; }
-	FORCEINLINE FNiagaraEmitterParameters& EditEmitterParameters(int32 EmitterIdx) { return EmitterParameters[EmitterIdx * 2 + GetParameterIndex()]; }
+	inline const FNiagaraGlobalParameters& GetGlobalParameters(bool PreviousFrame = false) const { return GlobalParameters[GetParameterIndex(PreviousFrame)]; }
+	inline const FNiagaraSystemParameters& GetSystemParameters(bool PreviousFrame = false) const { return SystemParameters[GetParameterIndex(PreviousFrame)]; }
+	inline const FNiagaraOwnerParameters& GetOwnerParameters(bool PreviousFrame = false) const { return OwnerParameters[GetParameterIndex(PreviousFrame)]; }
+	inline const FNiagaraEmitterParameters& GetEmitterParameters(int32 EmitterIdx, bool PreviousFrame = false) const { return EmitterParameters[EmitterIdx * 2 + GetParameterIndex(PreviousFrame)]; }
+	inline FNiagaraEmitterParameters& EditEmitterParameters(int32 EmitterIdx) { return EmitterParameters[EmitterIdx * 2 + GetParameterIndex()]; }
 	
 	NIAGARA_API FNiagaraWorldManager* GetWorldManager()const;
 	NIAGARA_API bool RequiresGlobalDistanceField() const;
@@ -259,28 +259,28 @@ public:
 
 //	FVector GetOwnerVelocity() const { return OwnerVelocityParam.GetValue(); }
 
-	FORCEINLINE bool IsComplete()const { return ActualExecutionState == ENiagaraExecutionState::Complete || ActualExecutionState == ENiagaraExecutionState::Disabled; }
-	FORCEINLINE bool IsDisabled()const { return ActualExecutionState == ENiagaraExecutionState::Disabled; }
+	inline bool IsComplete()const { return ActualExecutionState == ENiagaraExecutionState::Complete || ActualExecutionState == ENiagaraExecutionState::Disabled; }
+	inline bool IsDisabled()const { return ActualExecutionState == ENiagaraExecutionState::Disabled; }
 
 	/** Gets the simulation for the supplied emitter handle. */
 	NIAGARA_API FNiagaraEmitterInstancePtr GetSimulationForHandle(const FNiagaraEmitterHandle& EmitterHandle) const;
 
-	FORCEINLINE UWorld* GetWorld() const { return World; }
-	FORCEINLINE UNiagaraSystem* GetSystem() const { return System; }
-	FORCEINLINE USceneComponent* GetAttachComponent() { return AttachComponent.Get(); }
-	FORCEINLINE FNiagaraUserRedirectionParameterStore* GetOverrideParameters() { return OverrideParameters; }
-	FORCEINLINE const FNiagaraUserRedirectionParameterStore* GetOverrideParameters() const { return OverrideParameters; }
+	inline UWorld* GetWorld() const { return World; }
+	inline UNiagaraSystem* GetSystem() const { return System; }
+	inline USceneComponent* GetAttachComponent() { return AttachComponent.Get(); }
+	inline FNiagaraUserRedirectionParameterStore* GetOverrideParameters() { return OverrideParameters; }
+	inline const FNiagaraUserRedirectionParameterStore* GetOverrideParameters() const { return OverrideParameters; }
 	[[nodiscard]] TArrayView<FNiagaraEmitterInstanceRef> GetEmitters() { return Emitters; }
 	[[nodiscard]] TConstArrayView<FNiagaraEmitterInstanceRef> GetEmitters() const { return Emitters; }
 
 	UE_DEPRECATED(5.5, "This function is experimental and subject to change.")
 	static const INiagaraSceneComponentUtils& GetSceneComponentUtils(FNiagaraSystemInstance* Instance);
 
-	FORCEINLINE const FBox& GetLocalBounds() const { return LocalBounds;  }
-	FORCEINLINE const FVector3f& GetLWCTile() const { return LWCTile;  }
+	inline const FBox& GetLocalBounds() const { return LocalBounds;  }
+	inline const FVector3f& GetLWCTile() const { return LWCTile;  }
 	NIAGARA_API TConstArrayView<FNiagaraEmitterExecutionIndex> GetEmitterExecutionOrder() const;
 
-	FORCEINLINE void SetSystemFixedBounds(const FBox& InLocalBounds) { FixedBounds_GT = InLocalBounds; }
+	inline void SetSystemFixedBounds(const FBox& InLocalBounds) { FixedBounds_GT = InLocalBounds; }
 	NIAGARA_API FBox GetSystemFixedBounds() const;
 	NIAGARA_API void SetEmitterFixedBounds(FName EmitterName, const FBox& InLocalBounds);
 	NIAGARA_API FBox GetEmitterFixedBounds(FName EmitterName) const;
@@ -288,16 +288,16 @@ public:
 	NIAGARA_API FNiagaraEmitterInstance* GetEmitterByID(FNiagaraEmitterID ID)const;
 
 	NIAGARA_API void SetForceSolo(bool bForceSolo);
-	FORCEINLINE bool IsSolo() const { return bSolo; }
+	inline bool IsSolo() const { return bSolo; }
 
-	FORCEINLINE bool NeedsGPUTick() const { return ActiveGPUEmitterCount > 0 /*&& Component->IsRegistered()*/ && !IsComplete();}
+	inline bool NeedsGPUTick() const { return ActiveGPUEmitterCount > 0 /*&& Component->IsRegistered()*/ && !IsComplete();}
 
 	FNiagaraSystemGpuComputeProxy* GetSystemGpuComputeProxy() { return SystemGpuComputeProxy.Get(); }
 
 	/** Gets a multicast delegate which is called after this instance has finished ticking for the frame on the game thread */
-	FORCEINLINE void SetOnPostTick(const FOnPostTick& InPostTickDelegate) { OnPostTickDelegate = InPostTickDelegate; }
+	inline void SetOnPostTick(const FOnPostTick& InPostTickDelegate) { OnPostTickDelegate = InPostTickDelegate; }
 	/** Gets a multicast delegate which is called whenever this instance is complete. */
-	FORCEINLINE void SetOnComplete(const FOnComplete& InOnCompleteDelegate) { OnCompleteDelegate = InOnCompleteDelegate; }
+	inline void SetOnComplete(const FOnComplete& InOnCompleteDelegate) { OnCompleteDelegate = InOnCompleteDelegate; }
 
 #if WITH_EDITOR
 	/** Gets a multicast delegate which is called whenever this instance is initialized with an System asset. */
@@ -316,7 +316,7 @@ public:
 	FNiagaraSystemInstanceID GetId() const { return ID; }
 
 	/** Returns the instance data for a particular interface for this System. */
-	FORCEINLINE void* FindDataInterfaceInstanceData(const UNiagaraDataInterface* Interface)
+	inline void* FindDataInterfaceInstanceData(const UNiagaraDataInterface* Interface)
 	{
 		if (auto* InstDataOffsetPair = DataInterfaceInstanceDataOffsets.FindByPredicate([&](auto& Pair){ return Pair.Key.Get() == Interface;}))
 		{
@@ -326,7 +326,7 @@ public:
 	}
 
 	template<typename TDataType>
-	FORCEINLINE TDataType* FindTypedDataInterfaceInstanceData(const UNiagaraDataInterface* Interface)
+	inline TDataType* FindTypedDataInterfaceInstanceData(const UNiagaraDataInterface* Interface)
 	{
 		if (auto* InstDataOffsetPair = DataInterfaceInstanceDataOffsets.FindByPredicate([&](auto& Pair) { return Pair.Key.Get() == Interface; }))
 		{
@@ -335,12 +335,12 @@ public:
 		return nullptr;
 	}
 
-	FORCEINLINE int32 FindDataInterfaceInstanceDataIndex(UNiagaraDataInterface* Interface)
+	inline int32 FindDataInterfaceInstanceDataIndex(UNiagaraDataInterface* Interface)
 	{
 		return DataInterfaceInstanceDataOffsets.IndexOfByPredicate([&](auto& Pair) { return Pair.Key.Get() == Interface; });
 	}
 
-	FORCEINLINE const void GetDataInterfaceInstanceDataInfo(int32 Index, UNiagaraDataInterface*& OutInterface, void*& OutInstanceData)
+	inline const void GetDataInterfaceInstanceDataInfo(int32 Index, UNiagaraDataInterface*& OutInterface, void*& OutInstanceData)
 	{
 		if(DataInterfaceInstanceDataOffsets.IsValidIndex(Index))
 		{
@@ -354,11 +354,11 @@ public:
 		}
 	}
 	
-	FORCEINLINE const void* FindDataInterfaceInstanceData(const UNiagaraDataInterface* Interface) const { return const_cast<FNiagaraSystemInstance*>(this)->FindDataInterfaceInstanceData(Interface); }
+	inline const void* FindDataInterfaceInstanceData(const UNiagaraDataInterface* Interface) const { return const_cast<FNiagaraSystemInstance*>(this)->FindDataInterfaceInstanceData(Interface); }
 	template<typename TDataType>
-	FORCEINLINE const TDataType* FindTypedDataInterfaceInstanceData(const UNiagaraDataInterface* Interface) const { return const_cast<FNiagaraSystemInstance*>(this)->FindTypedDataInterfaceInstanceData<TDataType>(Interface); }
+	inline const TDataType* FindTypedDataInterfaceInstanceData(const UNiagaraDataInterface* Interface) const { return const_cast<FNiagaraSystemInstance*>(this)->FindTypedDataInterfaceInstanceData<TDataType>(Interface); }
 
-	FORCEINLINE const FNiagaraPerInstanceDIFuncInfo& GetPerInstanceDIFunction(ENiagaraSystemSimulationScript ScriptType, int32 FuncIndex)const { return PerInstanceDIFunctions[(int32)ScriptType][FuncIndex]; }
+	inline const FNiagaraPerInstanceDIFuncInfo& GetPerInstanceDIFunction(ENiagaraSystemSimulationScript ScriptType, int32 FuncIndex)const { return PerInstanceDIFunctions[(int32)ScriptType][FuncIndex]; }
 
 	NIAGARA_API void EvaluateBoundFunction(FName FunctionName, bool& UsedOnCpu, bool& UsedOnGpu) const;
 
@@ -366,15 +366,15 @@ public:
 	NIAGARA_API bool UsesCollection(const UNiagaraParameterCollection* Collection) const;
 #endif
 
-	FORCEINLINE bool IsPendingSpawn() const { return (SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawn) || (SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawnPaused); }
+	inline bool IsPendingSpawn() const { return (SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawn) || (SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawnPaused); }
 
-	FORCEINLINE float GetAge() const { return Age; }
-	FORCEINLINE int32 GetTickCount() const { return TickCount; }
+	inline float GetAge() const { return Age; }
+	inline int32 GetTickCount() const { return TickCount; }
 
-	FORCEINLINE float GetLastRenderTime() const { return LastRenderTime; }
-	FORCEINLINE void SetLastRenderTime(float TimeSeconds) { LastRenderTime = TimeSeconds; }
+	inline float GetLastRenderTime() const { return LastRenderTime; }
+	inline void SetLastRenderTime(float TimeSeconds) { LastRenderTime = TimeSeconds; }
 	
-	FORCEINLINE TSharedPtr<FNiagaraSystemSimulation, ESPMode::ThreadSafe> GetSystemSimulation()const
+	inline TSharedPtr<FNiagaraSystemSimulation, ESPMode::ThreadSafe> GetSystemSimulation()const
 	{
 		return SystemSimulation; 
 	}
@@ -433,8 +433,8 @@ public:
 	NIAGARA_API FNiagaraDataSet* GetEventDataSet(FName EmitterName, FName EventName) const;
 	NIAGARA_API void ClearEventDataSets();
 
-	FORCEINLINE void SetLODDistance(float InLODDistance, float InMaxLODDistance, bool bOverride);
-	FORCEINLINE void ClearLODDistance();
+	inline void SetLODDistance(float InLODDistance, float InMaxLODDistance, bool bOverride);
+	inline void ClearLODDistance();
 
 	NIAGARA_API const FString& GetCrashReporterTag()const;
 
@@ -452,9 +452,9 @@ public:
 	NIAGARA_API ETickingGroup CalculateTickGroup() const;
 
 	/** Gets the current world transform of the system */
-	FORCEINLINE const FTransform& GetWorldTransform() const { return WorldTransform; }
+	inline const FTransform& GetWorldTransform() const { return WorldTransform; }
 	/** Sets the world transform */
-	FORCEINLINE void SetWorldTransform(const FTransform& InTransform) { WorldTransform = InTransform; }
+	inline void SetWorldTransform(const FTransform& InTransform) { WorldTransform = InTransform; }
 
 	int32 GetSystemInstanceIndex() const 
 	{
@@ -465,7 +465,7 @@ public:
 	The significant index for this component. i.e. this is the Nth most significant instance of it's system in the scene.
 	Passed to the script to allow us to scale down internally for less significant systems instances.
 */
-	FORCEINLINE void SetSystemSignificanceIndex(int32 InIndex) { SignificanceIndex = InIndex; }
+	inline void SetSystemSignificanceIndex(int32 InIndex) { SignificanceIndex = InIndex; }
 
 	/** Calculates the distance to use for distance based LODing / culling. */
 	NIAGARA_API float GetLODDistance();
@@ -725,7 +725,7 @@ public:
 	float			SystemState_CurrentLoopAgeEnd = 0.0f;
 };
 
-FORCEINLINE void FNiagaraSystemInstance::SetLODDistance(float InLODDistance, float InMaxLODDistance, bool bOverride)
+inline void FNiagaraSystemInstance::SetLODDistance(float InLODDistance, float InMaxLODDistance, bool bOverride)
 {
 	bLODDistanceIsOverridden = bOverride;
 	bLODDistanceIsValid = true;
@@ -733,7 +733,7 @@ FORCEINLINE void FNiagaraSystemInstance::SetLODDistance(float InLODDistance, flo
 	MaxLODDistance = InMaxLODDistance;
 }
 
-FORCEINLINE void FNiagaraSystemInstance::ClearLODDistance()
+inline void FNiagaraSystemInstance::ClearLODDistance()
 {
 	bLODDistanceIsOverridden = false;
 	bLODDistanceIsValid = false;

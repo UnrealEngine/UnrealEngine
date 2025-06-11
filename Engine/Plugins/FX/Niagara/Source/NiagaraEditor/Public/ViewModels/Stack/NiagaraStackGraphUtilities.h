@@ -176,7 +176,7 @@ namespace FNiagaraStackGraphUtilities
 		}
 	};
 
-	FORCEINLINE uint32 GetTypeHash(const FInputDataCacheKey& InputDataCacheKey)
+	inline uint32 GetTypeHash(const FInputDataCacheKey& InputDataCacheKey)
 	{
 		uint32 Hash = 0;
 		Hash = HashCombine(Hash, GetTypeHash(InputDataCacheKey.NodeGuid));

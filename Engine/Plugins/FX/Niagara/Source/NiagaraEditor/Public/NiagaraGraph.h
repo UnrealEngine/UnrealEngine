@@ -53,7 +53,7 @@ public:
 	UPROPERTY()
 	bool bIsUserFacing = true;
 
-	FORCEINLINE bool operator==(const FNiagaraGraphParameterReference& Other)const
+	inline bool operator==(const FNiagaraGraphParameterReference& Other)const
 	{
 		return Other.Key == Key && Other.Value == Value;
 	}

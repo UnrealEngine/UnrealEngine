@@ -216,7 +216,7 @@ private:
 	void GeneratePreviews();
 	void TickPreviews();
 
-	FORCEINLINE int32 PreviewIndex(int32 InX, int32 InY)const { return InX * NumY + InY; }
+	inline int32 PreviewIndex(int32 InX, int32 InY)const { return InX * NumY + InY; }
 
 public:
 

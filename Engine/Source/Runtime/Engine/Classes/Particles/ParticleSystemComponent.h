@@ -630,14 +630,14 @@ public:
 #endif
 	ENGINE_API bool ShouldBeTickManaged()const;
 
-	FORCEINLINE bool IsTickManaged()const { return ManagerHandle != INDEX_NONE && !IsPendingManagerRemove(); }
-	FORCEINLINE int32 GetManagerHandle()const { return ManagerHandle; }
-	FORCEINLINE void SetManagerHandle(int32 InHandle) { ManagerHandle = InHandle; }
+	inline bool IsTickManaged()const { return ManagerHandle != INDEX_NONE && !IsPendingManagerRemove(); }
+	inline int32 GetManagerHandle()const { return ManagerHandle; }
+	inline void SetManagerHandle(int32 InHandle) { ManagerHandle = InHandle; }
 
-	FORCEINLINE int32 IsPendingManagerAdd()const { return bPendingManagerAdd; }
-	FORCEINLINE void SetPendingManagerAdd(bool bValue) { bPendingManagerAdd = bValue; }
-	FORCEINLINE int32 IsPendingManagerRemove()const { return bPendingManagerRemove; }
-	FORCEINLINE void SetPendingManagerRemove(bool bValue) { bPendingManagerRemove = bValue; }
+	inline int32 IsPendingManagerAdd()const { return bPendingManagerAdd; }
+	inline void SetPendingManagerAdd(bool bValue) { bPendingManagerAdd = bValue; }
+	inline int32 IsPendingManagerRemove()const { return bPendingManagerRemove; }
+	inline void SetPendingManagerRemove(bool bValue) { bPendingManagerRemove = bValue; }
 
 	ENGINE_API FPSCTickData& GetManagerTickData();
 	ENGINE_API FParticleSystemWorldManager* GetWorldManager()const;
@@ -891,13 +891,13 @@ public:
 	ENGINE_API void OnSignificanceChanged(bool bSignificant, bool bApplyToEmitters, bool bAsync=false);
 
 	/** Called from game code when the component begins having it's significance managed. */
-	FORCEINLINE void SetManagingSignificance(bool bManageSignificance)
+	inline void SetManagingSignificance(bool bManageSignificance)
 	{
 		bWasManagingSignificance = bIsManagingSignificance;
 		bIsManagingSignificance = bManageSignificance;
 	}
 
-	FORCEINLINE const FVector3f& GetLWCTile() const { return LWCTile;  }
+	inline const FVector3f& GetLWCTile() const { return LWCTile;  }
 	
 	/** Returns the approximate distance squared from this component to the passed location. */
 	ENGINE_API float GetApproxDistanceSquared(FVector Point)const;
@@ -912,7 +912,7 @@ public:
 
 	ENGINE_API void Complete();
 	
-	FORCEINLINE const FTransform& GetAsyncComponentToWorld()
+	inline const FTransform& GetAsyncComponentToWorld()
 	{
 		if (!bParallelRenderThreadUpdate && !IsInGameThread())
 		{
@@ -922,7 +922,7 @@ public:
 		return GetComponentTransform();
 	}
 
-	FORCEINLINE const TArray<struct FParticleSysParam>& GetAsyncInstanceParameters()
+	inline const TArray<struct FParticleSysParam>& GetAsyncInstanceParameters()
 	{
 		if (!bParallelRenderThreadUpdate && !IsInGameThread())
 		{
@@ -932,7 +932,7 @@ public:
 		return InstanceParameters;
 	}
 
-	FORCEINLINE const FBoxSphereBounds& GetAsyncBounds()
+	inline const FBoxSphereBounds& GetAsyncBounds()
 	{
 		if (!bParallelRenderThreadUpdate && !IsInGameThread())
 		{
@@ -942,7 +942,7 @@ public:
 		return Bounds;
 	}
 
-	FORCEINLINE const FVector& GetAsyncPartSysVelocity()
+	inline const FVector& GetAsyncPartSysVelocity()
 	{
 		if (!bParallelRenderThreadUpdate && !IsInGameThread())
 		{
@@ -952,12 +952,12 @@ public:
 		return PartSysVelocity;
 	}
 
-	FORCEINLINE const TArray<FVector>& GetPlayerLocations()
+	inline const TArray<FVector>& GetPlayerLocations()
 	{
 		return PlayerLocations;
 	}
 
-	FORCEINLINE const TArray<float>& GetPlayerLODDistanceFactor()
+	inline const TArray<float>& GetPlayerLODDistanceFactor()
 	{
 		return PlayerLODDistanceFactor;
 	}
@@ -1320,7 +1320,7 @@ public:
 
 private:
 	/** In some cases the async work for this PSC can be created externally by the manager. */
-	FORCEINLINE void SetAsyncWork(FGraphEventRef& InAsyncWork) { AsyncWork = InAsyncWork; }
+	inline void SetAsyncWork(FGraphEventRef& InAsyncWork) { AsyncWork = InAsyncWork; }
 
 	/** Cached copy of the transform for async work */
 	FTransform AsyncComponentToWorld;
@@ -1382,7 +1382,7 @@ public:
 		SILENT, // this would only be appropriate for editor only or other unusual things that we never see in game
 	};
 	/** If there is async work outstanding, force it to be completed now **/
-	FORCEINLINE void ForceAsyncWorkCompletion(EForceAsyncWorkCompletion Behavior, bool bDefinitelyGameThread, bool InSkipUpdateDynamicDataDuringTick)
+	inline void ForceAsyncWorkCompletion(EForceAsyncWorkCompletion Behavior, bool bDefinitelyGameThread, bool InSkipUpdateDynamicDataDuringTick)
 	{
 		if (AsyncWork.GetReference())
 		{
@@ -1394,7 +1394,7 @@ public:
 	}
 
 	/** If there is async work outstanding, force it to be completed now **/
-	FORCEINLINE void ForceAsyncWorkCompletion(EForceAsyncWorkCompletion Behavior, bool bDefinitelyGameThread = true) const
+	inline void ForceAsyncWorkCompletion(EForceAsyncWorkCompletion Behavior, bool bDefinitelyGameThread = true) const
 	{
 		if (AsyncWork.GetReference())
 		{
@@ -1472,7 +1472,7 @@ public:
 	ENGINE_API virtual bool ParticleLineCheck(FHitResult& Hit, AActor* SourceActor, const FVector& End, const FVector& Start, const FVector& HalfExtent, const FCollisionObjectQueryParams& ObjectParams);
 
 	/** return true if this psys can tick in any thread */
-	FORCEINLINE bool CanTickInAnyThread()
+	inline bool CanTickInAnyThread()
 	{
 		if (!bIsElligibleForAsyncTickComputed)
 		{
@@ -1543,7 +1543,7 @@ protected:
 	ENGINE_API virtual void UpdateDynamicData();
 
 public:
-	FORCEINLINE int32 GetCurrentLODIndex() const
+	inline int32 GetCurrentLODIndex() const
 	{
 		return LODLevel;
 	}
@@ -1716,14 +1716,14 @@ private:
 	ENGINE_API bool ShouldComputeLODFromGameThread();
 
 public:
-	FORCEINLINE FParticlePerfStatsContext GetPerfStatsContext(){ return FParticlePerfStatsContext(GetWorld(), Template, this); }
+	inline FParticlePerfStatsContext GetPerfStatsContext(){ return FParticlePerfStatsContext(GetWorld(), Template, this); }
 };
 
 
 //////////////////////////////////////////////////////////////////////////
 // ParticleSystemComponent inlines
 
-FORCEINLINE_DEBUGGABLE void UParticleSystemComponent::SetAutoAttachParams(USceneComponent* Parent, FName SocketName, EAttachLocation::Type LocationType)
+inline void UParticleSystemComponent::SetAutoAttachParams(USceneComponent* Parent, FName SocketName, EAttachLocation::Type LocationType)
 {
 	AutoAttachParent = Parent;
 	AutoAttachSocketName = SocketName;

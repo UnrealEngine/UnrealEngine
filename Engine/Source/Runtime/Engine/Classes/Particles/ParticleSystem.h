@@ -560,7 +560,7 @@ public:
 	ENGINE_API void BuildEmitters();
 
 	/** return true if this psys can tick in any thread */
-	FORCEINLINE bool CanTickInAnyThread()
+	inline bool CanTickInAnyThread()
 	{
 		if (!bIsElligibleForAsyncTickComputed)
 		{
@@ -590,7 +590,7 @@ public:
 	EParticleSignificanceLevel GetLowestSignificance()const { return LowestSignificance; }
 	bool ShouldManageSignificance()const { return bShouldManageSignificance; }
 
-	FORCEINLINE bool AllowManagedTicking()const { return bAllowManagedTicking; }
+	inline bool AllowManagedTicking()const { return bAllowManagedTicking; }
 private:
 
 	/** The highest significance of any emitter. Clamped by MaxSignificanceLevel.*/

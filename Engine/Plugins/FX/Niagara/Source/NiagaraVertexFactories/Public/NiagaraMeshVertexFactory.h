@@ -163,7 +163,7 @@ public:
 	/**
 	* Set the uniform buffer for this vertex factory.
 	*/
-	FORCEINLINE void SetUniformBuffer(const FNiagaraMeshUniformBufferRef& InMeshParticleUniformBuffer)
+	inline void SetUniformBuffer(const FNiagaraMeshUniformBufferRef& InMeshParticleUniformBuffer)
 	{
 		MeshParticleUniformBuffer = InMeshParticleUniformBuffer;
 	}
@@ -171,32 +171,32 @@ public:
 	/**
 	* Retrieve the uniform buffer for this vertex factory.
 	*/
-	FORCEINLINE FRHIUniformBuffer* GetUniformBuffer() const
+	inline FRHIUniformBuffer* GetUniformBuffer() const
 	{
 		return MeshParticleUniformBuffer;
 	}
 
-	FORCEINLINE FRHIShaderResourceView* GetTangentsSRV() const
+	inline FRHIShaderResourceView* GetTangentsSRV() const
 	{
 		return Data.TangentsSRV;
 	}
 
-	FORCEINLINE FRHIShaderResourceView* GetTextureCoordinatesSRV() const
+	inline FRHIShaderResourceView* GetTextureCoordinatesSRV() const
 	{
 		return Data.TextureCoordinatesSRV;
 	}
 
-	FORCEINLINE FRHIShaderResourceView* GetColorComponentsSRV() const
+	inline FRHIShaderResourceView* GetColorComponentsSRV() const
 	{
 		return Data.ColorComponentsSRV;
 	}
 
-	FORCEINLINE uint32 GetColorIndexMask() const
+	inline uint32 GetColorIndexMask() const
 	{
 		return Data.ColorIndexMask;
 	}
 
-	FORCEINLINE int GetNumTexcoords() const
+	inline int GetNumTexcoords() const
 	{
 		return Data.NumTexCoords;
 	}

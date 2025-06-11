@@ -111,7 +111,7 @@ struct FNDISpline_InstanceData
 	// We cache the version of the current spline curves so that we can reset the curves structure if we're using the LUT
 	uint32 SplineCurvesVersion;
 
-	FORCEINLINE_DEBUGGABLE bool ResetRequired(UNiagaraDataInterfaceSpline* Interface, FNiagaraSystemInstance* SystemInstance) const;
+	inline bool ResetRequired(UNiagaraDataInterfaceSpline* Interface, FNiagaraSystemInstance* SystemInstance) const;
 	
 	template<typename UseLUT>
 	float GetSplineLength() const;

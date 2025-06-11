@@ -37,13 +37,13 @@ struct FNiagaraDeviceProfileStateEntry
 	UPROPERTY(EditAnywhere, Category = Profile)
 	uint32 SetQualityLevelMask;
 
-	FORCEINLINE ENiagaraPlatformSelectionState GetState(int32 QualityLevel)const;
+	inline ENiagaraPlatformSelectionState GetState(int32 QualityLevel)const;
 
-	FORCEINLINE void SetState(int32 QualityLevel, ENiagaraPlatformSelectionState State);
+	inline void SetState(int32 QualityLevel, ENiagaraPlatformSelectionState State);
 
-	FORCEINLINE bool AllDefaulted()const { return SetQualityLevelMask == 0; }
+	inline bool AllDefaulted()const { return SetQualityLevelMask == 0; }
 
-	FORCEINLINE bool operator==(const FNiagaraDeviceProfileStateEntry& Other)const
+	inline bool operator==(const FNiagaraDeviceProfileStateEntry& Other)const
 	{
 		return ProfileName == Other.ProfileName && QualityLevelMask == Other.QualityLevelMask && SetQualityLevelMask == Other.SetQualityLevelMask;
 	}
@@ -130,21 +130,21 @@ struct FNiagaraCVarValue
 		float FloatValue;
 	}Data;
 	
-	template<typename T> FORCEINLINE T Get()const;	
-	template<typename T> FORCEINLINE void SetTyped(const FString& Str);
-	FORCEINLINE void Set(const FString& Str, IConsoleVariable* CVar);
+	template<typename T> inline T Get()const;	
+	template<typename T> inline void SetTyped(const FString& Str);
+	inline void Set(const FString& Str, IConsoleVariable* CVar);
 };
 
-template<> FORCEINLINE bool FNiagaraCVarValue::Get<bool>()const{ return Data.bValue; }
-template<> FORCEINLINE void FNiagaraCVarValue::SetTyped<bool>(const FString& Str){ LexFromString(Data.bValue, *Str); }
+template<> inline bool FNiagaraCVarValue::Get<bool>()const{ return Data.bValue; }
+template<> inline void FNiagaraCVarValue::SetTyped<bool>(const FString& Str){ LexFromString(Data.bValue, *Str); }
 
-template<> FORCEINLINE int32 FNiagaraCVarValue::Get<int32>()const { return Data.IntValue; }
-template<> FORCEINLINE void FNiagaraCVarValue::SetTyped<int32>(const FString& Str) { LexFromString(Data.IntValue, *Str); }
+template<> inline int32 FNiagaraCVarValue::Get<int32>()const { return Data.IntValue; }
+template<> inline void FNiagaraCVarValue::SetTyped<int32>(const FString& Str) { LexFromString(Data.IntValue, *Str); }
 
-template<> FORCEINLINE float FNiagaraCVarValue::Get<float>()const { return Data.FloatValue; }
-template<> FORCEINLINE void FNiagaraCVarValue::SetTyped<float>(const FString& Str) { LexFromString(Data.FloatValue, *Str); }
+template<> inline float FNiagaraCVarValue::Get<float>()const { return Data.FloatValue; }
+template<> inline void FNiagaraCVarValue::SetTyped<float>(const FString& Str) { LexFromString(Data.FloatValue, *Str); }
 
-FORCEINLINE void FNiagaraCVarValue::Set(const FString& Str, IConsoleVariable* CVar)
+inline void FNiagaraCVarValue::Set(const FString& Str, IConsoleVariable* CVar)
 {
 	if (CVar->IsVariableBool()) { SetTyped<bool>(Str); }
 	else if (CVar->IsVariableInt()) { SetTyped<int32>(Str); }
@@ -250,12 +250,12 @@ struct FNiagaraPlatformSetCVarCondition
 	template<typename T>
 	bool Evaluate_Internal(const UDeviceProfile* DeviceProfile, int32 QualityLevel, bool bCheckCurrentStateOnly, bool& bOutCanEverPass, bool& bOutCanEverFail)const;
 
-	FORCEINLINE bool CheckValue(bool CVarValue)const { return CVarValue == Value; }
-	FORCEINLINE bool CheckValue(int32 CVarValue)const { return (!bUseMinInt || CVarValue >= MinInt) && (!bUseMaxInt || CVarValue <= MaxInt); }
-	FORCEINLINE bool CheckValue(float CVarValue)const { return (!bUseMinFloat || CVarValue >= MinFloat) && (!bUseMaxFloat || CVarValue <= MaxFloat); }
+	inline bool CheckValue(bool CVarValue)const { return CVarValue == Value; }
+	inline bool CheckValue(int32 CVarValue)const { return (!bUseMinInt || CVarValue >= MinInt) && (!bUseMaxInt || CVarValue <= MaxInt); }
+	inline bool CheckValue(float CVarValue)const { return (!bUseMinFloat || CVarValue >= MinFloat) && (!bUseMaxFloat || CVarValue <= MaxFloat); }
 
 	template<typename T>
-	FORCEINLINE T GetCVarValue(IConsoleVariable* CVar)const;
+	inline T GetCVarValue(IConsoleVariable* CVar)const;
 
 private:
 	mutable IConsoleVariable* CachedCVar = nullptr;
@@ -309,8 +309,8 @@ struct FNiagaraPlatformSet
 {
 	GENERATED_BODY();
 
-	static FORCEINLINE int32 QualityLevelFromMask(int32 QLMask);
-	static FORCEINLINE int32 CreateQualityLevelMask(int32 QL);
+	static inline int32 QualityLevelFromMask(int32 QLMask);
+	static inline int32 CreateQualityLevelMask(int32 QL);
 	static NIAGARA_API FText GetQualityLevelText(int32 QualityLevel);
 	static NIAGARA_API FText GetQualityLevelMaskText(int32 QualityLevelMask);
 
@@ -481,7 +481,7 @@ private:
 };
 
 
-FORCEINLINE int32 FNiagaraPlatformSet::QualityLevelFromMask(int32 QLMask)
+inline int32 FNiagaraPlatformSet::QualityLevelFromMask(int32 QLMask)
 {
 	//Iterate through bits in mask to find the first set quality level.
 	int32 QualityLevel = 0;
@@ -498,19 +498,19 @@ FORCEINLINE int32 FNiagaraPlatformSet::QualityLevelFromMask(int32 QLMask)
 	return INDEX_NONE;
 }
 
-FORCEINLINE int32 FNiagaraPlatformSet::CreateQualityLevelMask(int32 QL)
+inline int32 FNiagaraPlatformSet::CreateQualityLevelMask(int32 QL)
 {
 	return QL == INDEX_NONE ? INDEX_NONE : (1 << QL);
 }
 
 
-FORCEINLINE ENiagaraPlatformSelectionState FNiagaraDeviceProfileStateEntry::GetState(int32 QualityLevel)const
+inline ENiagaraPlatformSelectionState FNiagaraDeviceProfileStateEntry::GetState(int32 QualityLevel)const
 {
 	int32 QLMask = FNiagaraPlatformSet::CreateQualityLevelMask(QualityLevel);
 	return (QLMask & SetQualityLevelMask) == 0 ? ENiagaraPlatformSelectionState::Default : ((QLMask & QualityLevelMask) != 0 ? ENiagaraPlatformSelectionState::Enabled : ENiagaraPlatformSelectionState::Disabled);
 }
 
-FORCEINLINE void FNiagaraDeviceProfileStateEntry::SetState(int32 QualityLevel, ENiagaraPlatformSelectionState State)
+inline void FNiagaraDeviceProfileStateEntry::SetState(int32 QualityLevel, ENiagaraPlatformSelectionState State)
 {
 	int32 QLMask = FNiagaraPlatformSet::CreateQualityLevelMask(QualityLevel);
 	if (State == ENiagaraPlatformSelectionState::Default)

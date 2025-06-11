@@ -38,15 +38,15 @@ public:
 	 **/
 	static ENGINE_API FFXTimeData GetAdjustedUsage();
 	/** Returns the highest single adjusted usage value. */
-	FORCEINLINE static float GetWorstAdjustedUsage() { return WorstAdjustedUsage; }
-	FORCEINLINE static void SetWorstAdjustedUsage(float NewAdjustedUsage){ WorstAdjustedUsage = NewAdjustedUsage; }
+	inline static float GetWorstAdjustedUsage() { return WorstAdjustedUsage; }
+	inline static void SetWorstAdjustedUsage(float NewAdjustedUsage){ WorstAdjustedUsage = NewAdjustedUsage; }
 
 	static ENGINE_API void Reset();
 
 	static ENGINE_API TSharedPtr<FParticlePerfStatsListener_FXBudget, ESPMode::ThreadSafe> StatsListener;
 
 	static ENGINE_API void OnEnabledCVarChanged(IConsoleVariable* CVar);
-	FORCEINLINE static bool Enabled(){ return bEnabled; }
+	inline static bool Enabled(){ return bEnabled; }
 	static ENGINE_API void SetEnabled(bool bInEnabled);
 
 	static ENGINE_API bool bEnabled;
@@ -61,14 +61,14 @@ private:
 class FFXBudget
 {
 public:
-	FORCEINLINE static FFXTimeData GetTime(){ return FFXTimeData(); }
-	FORCEINLINE static FFXTimeData GetBudget() { return FFXTimeData(); }
-	FORCEINLINE static FFXTimeData GetUsage() { return FFXTimeData(); }
-	FORCEINLINE static FFXTimeData GetAdjustedUsage() { return FFXTimeData(); }
-	FORCEINLINE static float GetWorstAdjustedUsage() { return 0.0f; }
-	FORCEINLINE static bool Enabled() { return false; }
-	FORCEINLINE static void SetEnabled(bool bInEnabled) { }
+	inline static FFXTimeData GetTime(){ return FFXTimeData(); }
+	inline static FFXTimeData GetBudget() { return FFXTimeData(); }
+	inline static FFXTimeData GetUsage() { return FFXTimeData(); }
+	inline static FFXTimeData GetAdjustedUsage() { return FFXTimeData(); }
+	inline static float GetWorstAdjustedUsage() { return 0.0f; }
+	inline static bool Enabled() { return false; }
+	inline static void SetEnabled(bool bInEnabled) { }
 
-	FORCEINLINE static void Reset(){}
+	inline static void Reset(){}
 };
 #endif

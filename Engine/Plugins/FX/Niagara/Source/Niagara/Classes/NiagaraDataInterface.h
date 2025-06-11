@@ -32,36 +32,36 @@ namespace ERHIFeatureLevel { enum Type : int; }
 
 struct FNDITransformHandlerNoop
 {
-	FORCEINLINE void TransformPosition(FVector3f& V, const FMatrix44f& M) const { }
-	FORCEINLINE void TransformPosition(FVector3d& V, const FMatrix44d& M) const { }
-	FORCEINLINE void TransformUnitVector(FVector3f& V, const FMatrix44f& M) const { }
-	FORCEINLINE void TransformUnitVector(FVector3d& V, const FMatrix44d& M) const { }
-	FORCEINLINE void TransformNotUnitVector(FVector3f& V, const FMatrix44f& M) const { }
-	FORCEINLINE void TransformNotUnitVector(FVector3d& V, const FMatrix44d& M) const { }
-	FORCEINLINE void TransformRotation(FQuat4f& Q1, const FQuat4f& Q2) const { }
-	FORCEINLINE void TransformRotation(FQuat4d& Q1, const FQuat4d& Q2) const { }
+	inline void TransformPosition(FVector3f& V, const FMatrix44f& M) const { }
+	inline void TransformPosition(FVector3d& V, const FMatrix44d& M) const { }
+	inline void TransformUnitVector(FVector3f& V, const FMatrix44f& M) const { }
+	inline void TransformUnitVector(FVector3d& V, const FMatrix44d& M) const { }
+	inline void TransformNotUnitVector(FVector3f& V, const FMatrix44f& M) const { }
+	inline void TransformNotUnitVector(FVector3d& V, const FMatrix44d& M) const { }
+	inline void TransformRotation(FQuat4f& Q1, const FQuat4f& Q2) const { }
+	inline void TransformRotation(FQuat4d& Q1, const FQuat4d& Q2) const { }
 
 	UE_DEPRECATED(5.4, "Please update your code to use TransformUnitVector")
-	FORCEINLINE void TransformVector(FVector3f& V, const FMatrix44f& M) const { }
+	inline void TransformVector(FVector3f& V, const FMatrix44f& M) const { }
 	UE_DEPRECATED(5.4, "Please update your code to use TransformUnitVector")
-	FORCEINLINE void TransformVector(FVector3d& V, const FMatrix44d& M) const { }
+	inline void TransformVector(FVector3d& V, const FMatrix44d& M) const { }
 };
 
 struct FNDITransformHandler
 {
-	FORCEINLINE void TransformPosition(FVector3f& P, const FMatrix44f& M) const { P = M.TransformPosition(P); }
-	FORCEINLINE void TransformPosition(FVector3d& P, const FMatrix44d& M) const { P = M.TransformPosition(P); }
-	FORCEINLINE void TransformUnitVector(FVector3f& V, const FMatrix44f& M) const { V = M.TransformVector(V).GetUnsafeNormal3(); }
-	FORCEINLINE void TransformUnitVector(FVector3d& V, const FMatrix44d& M) const { V = M.TransformVector(V).GetUnsafeNormal3(); }
-	FORCEINLINE void TransformNotUnitVector(FVector3f& V, const FMatrix44f& M) const { V = M.TransformVector(V); }
-	FORCEINLINE void TransformNotUnitVector(FVector3d& V, const FMatrix44d& M) const { V = M.TransformVector(V); }
-	FORCEINLINE void TransformRotation(FQuat4f& Q1, const FQuat4f& Q2) const { Q1 = Q2 * Q1; }
-	FORCEINLINE void TransformRotation(FQuat4d& Q1, const FQuat4d& Q2) const { Q1 = Q2 * Q1; }
+	inline void TransformPosition(FVector3f& P, const FMatrix44f& M) const { P = M.TransformPosition(P); }
+	inline void TransformPosition(FVector3d& P, const FMatrix44d& M) const { P = M.TransformPosition(P); }
+	inline void TransformUnitVector(FVector3f& V, const FMatrix44f& M) const { V = M.TransformVector(V).GetUnsafeNormal3(); }
+	inline void TransformUnitVector(FVector3d& V, const FMatrix44d& M) const { V = M.TransformVector(V).GetUnsafeNormal3(); }
+	inline void TransformNotUnitVector(FVector3f& V, const FMatrix44f& M) const { V = M.TransformVector(V); }
+	inline void TransformNotUnitVector(FVector3d& V, const FMatrix44d& M) const { V = M.TransformVector(V); }
+	inline void TransformRotation(FQuat4f& Q1, const FQuat4f& Q2) const { Q1 = Q2 * Q1; }
+	inline void TransformRotation(FQuat4d& Q1, const FQuat4d& Q2) const { Q1 = Q2 * Q1; }
 
 	UE_DEPRECATED(5.4, "Please update your code to use TransformUnitVector")
-	FORCEINLINE void TransformVector(FVector3f& V, const FMatrix44f& M) const { V = M.TransformVector(V).GetUnsafeNormal3(); }
+	inline void TransformVector(FVector3f& V, const FMatrix44f& M) const { V = M.TransformVector(V).GetUnsafeNormal3(); }
 	UE_DEPRECATED(5.4, "Please update your code to use TransformUnitVector")
-	FORCEINLINE void TransformVector(FVector3d& V, const FMatrix44d& M) const { V = M.TransformVector(V).GetUnsafeNormal3(); }
+	inline void TransformVector(FVector3d& V, const FMatrix44d& M) const { V = M.TransformVector(V).GetUnsafeNormal3(); }
 };
 
 // FNiagaraDataInterfaceProxy should always outlive any ticks, etc, that are on the rendering thread.
@@ -187,12 +187,12 @@ public:
 		return ErrorSummaryText;
 	}
 
-	FORCEINLINE bool operator !=(const FNiagaraDataInterfaceError& Other) const
+	inline bool operator !=(const FNiagaraDataInterfaceError& Other) const
 	{
 		return !(*this == Other);
 	}
 
-	FORCEINLINE bool operator == (const FNiagaraDataInterfaceError& Other) const
+	inline bool operator == (const FNiagaraDataInterfaceError& Other) const
 	{
 		return ErrorText.EqualTo(Other.ErrorText) && ErrorSummaryText.EqualTo(Other.ErrorSummaryText);
 	}
@@ -244,12 +244,12 @@ public:
 		return FeedbackSummaryText;
 	}
 
-	FORCEINLINE bool operator !=(const FNiagaraDataInterfaceFeedback& Other) const
+	inline bool operator !=(const FNiagaraDataInterfaceFeedback& Other) const
 	{
 		return !(*this == Other);
 	}
 
-	FORCEINLINE bool operator == (const FNiagaraDataInterfaceFeedback& Other) const
+	inline bool operator == (const FNiagaraDataInterfaceFeedback& Other) const
 	{
 		return FeedbackText.EqualTo(Other.FeedbackText) && FeedbackSummaryText.EqualTo(Other.FeedbackSummaryText);
 	}
@@ -953,8 +953,8 @@ template<typename T>
 struct FNDIParameter
 {
 	FNDIParameter(FVectorVMExternalFunctionContext& Context) = delete;
-	FORCEINLINE void GetAndAdvance(T& OutValue) = delete;
-	FORCEINLINE bool IsConstant() const = delete;
+	inline void GetAndAdvance(T& OutValue) = delete;
+	inline bool IsConstant() const = delete;
 };
 
 template<>
@@ -974,7 +974,7 @@ struct FNDIParameter<FNiagaraRandInfo>
 		Seed3Param.Init(Context);
 	}
 
-	FORCEINLINE void GetAndAdvance(FNiagaraRandInfo& OutValue)
+	inline void GetAndAdvance(FNiagaraRandInfo& OutValue)
 	{
 		OutValue.Seed1 = Seed1Param.GetAndAdvance();
 		OutValue.Seed2 = Seed2Param.GetAndAdvance();
@@ -982,7 +982,7 @@ struct FNDIParameter<FNiagaraRandInfo>
 	}
 
 
-	FORCEINLINE bool IsConstant()const
+	inline bool IsConstant()const
 	{
 		return Seed1Param.IsConstant() && Seed2Param.IsConstant() && Seed3Param.IsConstant();
 	}
@@ -993,12 +993,12 @@ struct FNDIRandomStreamPolicy
 {
 	FNDIRandomStreamPolicy(FVectorVMExternalFunctionContext& InContext) : Context(InContext) {}
 
-	FORCEINLINE void GetAndAdvance() {}
-	FORCEINLINE bool IsDeterministic() const { return false; }
-	FORCEINLINE_DEBUGGABLE FVector4 Rand4(int32 InstanceIndex) const { return FVector4(Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction()); }
-	FORCEINLINE_DEBUGGABLE FVector Rand3(int32 InstanceIndex) const { return FVector(Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction()); }
-	FORCEINLINE_DEBUGGABLE FVector2D Rand2(int32 InstanceIndex) const { return FVector2D(Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction()); }
-	FORCEINLINE_DEBUGGABLE float Rand(int32 InstanceIndex) const { return Context.GetRandStream().GetFraction(); }
+	inline void GetAndAdvance() {}
+	inline bool IsDeterministic() const { return false; }
+	inline FVector4 Rand4(int32 InstanceIndex) const { return FVector4(Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction()); }
+	inline FVector Rand3(int32 InstanceIndex) const { return FVector(Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction()); }
+	inline FVector2D Rand2(int32 InstanceIndex) const { return FVector2D(Context.GetRandStream().GetFraction(), Context.GetRandStream().GetFraction()); }
+	inline float Rand(int32 InstanceIndex) const { return Context.GetRandStream().GetFraction(); }
 
 	FVectorVMExternalFunctionContext& Context;
 };
@@ -1011,11 +1011,11 @@ struct FNDIRandomInfoPolicy
 		, RandParam(InContext)
 	{}
 
-	FORCEINLINE void GetAndAdvance() { RandParam.GetAndAdvance(RandInfo); }
-	FORCEINLINE bool IsDeterministic() const { return RandInfo.Seed3 != INDEX_NONE; }
+	inline void GetAndAdvance() { RandParam.GetAndAdvance(RandInfo); }
+	inline bool IsDeterministic() const { return RandInfo.Seed3 != INDEX_NONE; }
 
 	//////////////////////////////////////////////////////////////////////////
-	FORCEINLINE_DEBUGGABLE FVector4f Rand4(int32 InstanceIndex) const
+	inline FVector4f Rand4(int32 InstanceIndex) const
 	{
 		if (IsDeterministic())
 		{
@@ -1051,7 +1051,7 @@ struct FNDIRandomInfoPolicy
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE FVector3f Rand3(int32 InstanceIndex) const
+	inline FVector3f Rand3(int32 InstanceIndex) const
 	{
 		if (IsDeterministic())
 		{
@@ -1078,7 +1078,7 @@ struct FNDIRandomInfoPolicy
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE FVector2f Rand2(int32 InstanceIndex) const
+	inline FVector2f Rand2(int32 InstanceIndex) const
 	{
 		if (IsDeterministic())
 		{
@@ -1091,7 +1091,7 @@ struct FNDIRandomInfoPolicy
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE float Rand(int32 InstanceIndex) const
+	inline float Rand(int32 InstanceIndex) const
 	{
 		if (IsDeterministic())
 		{
@@ -1116,31 +1116,31 @@ struct TNDIRandomHelper : public TRandomPolicy
 	{
 	}
 
-	FORCEINLINE_DEBUGGABLE FVector4 RandRange(int32 InstanceIndex, FVector4 Min, FVector4 Max) const
+	inline FVector4 RandRange(int32 InstanceIndex, FVector4 Min, FVector4 Max) const
 	{
 		FVector4 Range = Max - Min;
 		return Min + (TRandomPolicy::Rand(InstanceIndex) * Range);
 	}
 
-	FORCEINLINE_DEBUGGABLE FVector RandRange(int32 InstanceIndex, FVector Min, FVector Max) const
+	inline FVector RandRange(int32 InstanceIndex, FVector Min, FVector Max) const
 	{
 		FVector Range = Max - Min;
 		return Min + (TRandomPolicy::Rand(InstanceIndex) * Range);
 	}
 
-	FORCEINLINE_DEBUGGABLE FVector2D RandRange(int32 InstanceIndex, FVector2D Min, FVector2D Max) const
+	inline FVector2D RandRange(int32 InstanceIndex, FVector2D Min, FVector2D Max) const
 	{
 		FVector2D Range = Max - Min;
 		return Min + (TRandomPolicy::Rand(InstanceIndex) * Range);
 	}
 
-	FORCEINLINE_DEBUGGABLE float RandRange(int32 InstanceIndex, float Min, float Max) const
+	inline float RandRange(int32 InstanceIndex, float Min, float Max) const
 	{
 		float Range = Max - Min;
 		return Min + (TRandomPolicy::Rand(InstanceIndex) * Range);
 	}
 
-	FORCEINLINE_DEBUGGABLE int32 RandRange(int32 InstanceIndex, int32 Min, int32 Max) const
+	inline int32 RandRange(int32 InstanceIndex, int32 Min, int32 Max) const
 	{
 		// NOTE: Scaling a uniform float range provides better distribution of 
 		//       numbers than using %.
@@ -1149,7 +1149,7 @@ struct TNDIRandomHelper : public TRandomPolicy
 		return Min + (int(TRandomPolicy::Rand(InstanceIndex) * (Range + 1)));
 	}
 
-	FORCEINLINE_DEBUGGABLE FVector3f RandomBarycentricCoord(int32 InstanceIndex) const
+	inline FVector3f RandomBarycentricCoord(int32 InstanceIndex) const
 	{
 		//TODO: This is gonna be slooooow. Move to an LUT possibly or find faster method.
 		//Can probably handle lower quality randoms / uniformity for a decent speed win.
@@ -1168,56 +1168,56 @@ struct FNDIInputParam
 {
 	static_assert(sizeof(T) == sizeof(float), "Generic template assumes 4 bytes per element");
 	VectorVM::FExternalFuncInputHandler<T> Data;	
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
-	FORCEINLINE FNDIInputParam(){ }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context){ new(this)FNDIInputParam<T>(Context); }
-	FORCEINLINE T GetAndAdvance() { return Data.GetAndAdvance(); }
-	FORCEINLINE T Get() { return Data.Get(); }
-	FORCEINLINE void Advance(int32 Count=1) { return Data.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return Data.IsConstant(); }
-	FORCEINLINE void Reset() { Data.Reset(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
+	inline FNDIInputParam(){ }
+	inline void Init(FVectorVMExternalFunctionContext& Context){ new(this)FNDIInputParam<T>(Context); }
+	inline T GetAndAdvance() { return Data.GetAndAdvance(); }
+	inline T Get() { return Data.Get(); }
+	inline void Advance(int32 Count=1) { return Data.Advance(Count); }
+	inline bool IsConstant() const { return Data.IsConstant(); }
+	inline void Reset() { Data.Reset(); }
 };
 
 template<>
 struct FNDIInputParam<FFloat16>
 {
 	VectorVM::FExternalFuncInputHandler<FFloat16> Data;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FFloat16>(Context); }
-	FORCEINLINE FFloat16 GetAndAdvance() { return Data.GetAndAdvance(); }
-	FORCEINLINE FFloat16 Get() { return Data.Get(); }
-	FORCEINLINE void Advance(int32 Count=1) { return Data.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return Data.IsConstant(); }
-	FORCEINLINE void Reset() { Data.Reset(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FFloat16>(Context); }
+	inline FFloat16 GetAndAdvance() { return Data.GetAndAdvance(); }
+	inline FFloat16 Get() { return Data.Get(); }
+	inline void Advance(int32 Count=1) { return Data.Advance(Count); }
+	inline bool IsConstant() const { return Data.IsConstant(); }
+	inline void Reset() { Data.Reset(); }
 };
 
 template<>
 struct FNDIInputParam<FNiagaraBool>
 {
 	VectorVM::FExternalFuncInputHandler<FNiagaraBool> Data;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FNiagaraBool>(Context); }
-	FORCEINLINE bool GetAndAdvance() { return Data.GetAndAdvance().GetValue(); }
-	FORCEINLINE bool Get() { return Data.Get().GetValue(); }
-	FORCEINLINE void Advance(int32 Count=1) { return Data.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return Data.IsConstant(); }
-	FORCEINLINE void Reset() { Data.Reset(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FNiagaraBool>(Context); }
+	inline bool GetAndAdvance() { return Data.GetAndAdvance().GetValue(); }
+	inline bool Get() { return Data.Get().GetValue(); }
+	inline void Advance(int32 Count=1) { return Data.Advance(Count); }
+	inline bool IsConstant() const { return Data.IsConstant(); }
+	inline void Reset() { Data.Reset(); }
 };
 
 template<>
 struct FNDIInputParam<bool>
 {
 	VectorVM::FExternalFuncInputHandler<FNiagaraBool> Data;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<bool>(Context); }
-	FORCEINLINE bool GetAndAdvance() { return Data.GetAndAdvance().GetValue(); }
-	FORCEINLINE bool Get() { return Data.Get().GetValue(); }
-	FORCEINLINE void Advance(int32 Count=1) { return Data.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return Data.IsConstant(); }
-	FORCEINLINE void Reset() { Data.Reset(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<bool>(Context); }
+	inline bool GetAndAdvance() { return Data.GetAndAdvance().GetValue(); }
+	inline bool Get() { return Data.Get().GetValue(); }
+	inline void Advance(int32 Count=1) { return Data.Advance(Count); }
+	inline bool IsConstant() const { return Data.IsConstant(); }
+	inline void Reset() { Data.Reset(); }
 };
 
 template<>
@@ -1225,14 +1225,14 @@ struct FNDIInputParam<FVector2f>
 {
 	VectorVM::FExternalFuncInputHandler<float> X;
 	VectorVM::FExternalFuncInputHandler<float> Y;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FVector2f>(Context); }
-	FORCEINLINE FVector2f GetAndAdvance() { return FVector2f(X.GetAndAdvance(), Y.GetAndAdvance()); }
-	FORCEINLINE FVector2f Get() { return FVector2f(X.Get(), Y.Get()); }
-	FORCEINLINE void Advance(int32 Count=1) { X.Advance(Count), Y.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return X.IsConstant() && Y.IsConstant(); }
-	FORCEINLINE void Reset() { X.Reset(); Y.Reset(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context) {}
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FVector2f>(Context); }
+	inline FVector2f GetAndAdvance() { return FVector2f(X.GetAndAdvance(), Y.GetAndAdvance()); }
+	inline FVector2f Get() { return FVector2f(X.Get(), Y.Get()); }
+	inline void Advance(int32 Count=1) { X.Advance(Count), Y.Advance(Count); }
+	inline bool IsConstant() const { return X.IsConstant() && Y.IsConstant(); }
+	inline void Reset() { X.Reset(); Y.Reset(); }
 };
 
 template<>
@@ -1242,13 +1242,13 @@ struct FNDIInputParam<FVector3f>
 	VectorVM::FExternalFuncInputHandler<float> Y;
 	VectorVM::FExternalFuncInputHandler<float> Z;
 	FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FVector3f>(Context); }
-	FORCEINLINE FVector3f GetAndAdvance() { return FVector3f(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance()); }
-	FORCEINLINE FVector3f Get() { return FVector3f(X.Get(), Y.Get(), Z.Get()); }
-	FORCEINLINE void Advance(int32 Count=1) { X.Advance(Count); Y.Advance(Count); Z.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return X.IsConstant() && Y.IsConstant() && Z.IsConstant(); }
-	FORCEINLINE void Reset() { X.Reset(); Y.Reset(); Z.Reset(); }
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FVector3f>(Context); }
+	inline FVector3f GetAndAdvance() { return FVector3f(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance()); }
+	inline FVector3f Get() { return FVector3f(X.Get(), Y.Get(), Z.Get()); }
+	inline void Advance(int32 Count=1) { X.Advance(Count); Y.Advance(Count); Z.Advance(Count); }
+	inline bool IsConstant() const { return X.IsConstant() && Y.IsConstant() && Z.IsConstant(); }
+	inline void Reset() { X.Reset(); Y.Reset(); Z.Reset(); }
 };
 
 template<>
@@ -1258,12 +1258,12 @@ struct FNDIInputParam<FNiagaraPosition>
 	VectorVM::FExternalFuncInputHandler<float> Y;
 	VectorVM::FExternalFuncInputHandler<float> Z;
 	FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FNiagaraPosition>(Context); }
-	FORCEINLINE FNiagaraPosition GetAndAdvance() { return FNiagaraPosition(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance()); }
-	FORCEINLINE FNiagaraPosition Get() { return FNiagaraPosition(X.Get(), Y.Get(), Z.Get()); }
-	FORCEINLINE void Advance(int32 Count=1) { X.Advance(Count); Y.Advance(Count); Z.Advance(Count); }
-	FORCEINLINE void Reset() { X.Reset(); Y.Reset(); Z.Reset(); }
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FNiagaraPosition>(Context); }
+	inline FNiagaraPosition GetAndAdvance() { return FNiagaraPosition(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance()); }
+	inline FNiagaraPosition Get() { return FNiagaraPosition(X.Get(), Y.Get(), Z.Get()); }
+	inline void Advance(int32 Count=1) { X.Advance(Count); Y.Advance(Count); Z.Advance(Count); }
+	inline void Reset() { X.Reset(); Y.Reset(); Z.Reset(); }
 };
 template<>
 struct FNDIInputParam<FVector4f>
@@ -1272,14 +1272,14 @@ struct FNDIInputParam<FVector4f>
 	VectorVM::FExternalFuncInputHandler<float> Y;
 	VectorVM::FExternalFuncInputHandler<float> Z;
 	VectorVM::FExternalFuncInputHandler<float> W;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FVector4f>(Context); }
-	FORCEINLINE FVector4f GetAndAdvance() { return FVector4f(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance(), W.GetAndAdvance()); }
-	FORCEINLINE FVector4f Get() { return FVector4f(X.Get(), Y.Get(), Z.Get(), W.Get()); }
-	FORCEINLINE void Advance(int32 Count=1) { return X.Advance(Count); Y.Advance(Count); Z.Advance(Count); W.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return X.IsConstant() && Y.IsConstant() && Z.IsConstant() && W.IsConstant(); }
-	FORCEINLINE void Reset() { X.Reset(); Y.Reset(); Z.Reset(); W.Reset(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FVector4f>(Context); }
+	inline FVector4f GetAndAdvance() { return FVector4f(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance(), W.GetAndAdvance()); }
+	inline FVector4f Get() { return FVector4f(X.Get(), Y.Get(), Z.Get(), W.Get()); }
+	inline void Advance(int32 Count=1) { return X.Advance(Count); Y.Advance(Count); Z.Advance(Count); W.Advance(Count); }
+	inline bool IsConstant() const { return X.IsConstant() && Y.IsConstant() && Z.IsConstant() && W.IsConstant(); }
+	inline void Reset() { X.Reset(); Y.Reset(); Z.Reset(); W.Reset(); }
 };
 
 template<>
@@ -1289,14 +1289,14 @@ struct FNDIInputParam<FQuat4f>
 	VectorVM::FExternalFuncInputHandler<float> Y;
 	VectorVM::FExternalFuncInputHandler<float> Z;
 	VectorVM::FExternalFuncInputHandler<float> W;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FQuat4f>(Context); }
-	FORCEINLINE FQuat4f GetAndAdvance() { return FQuat4f(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance(), W.GetAndAdvance()); }
-	FORCEINLINE FQuat4f Get() { return FQuat4f(X.Get(), Y.Get(), Z.Get(), W.Get()); }
-	FORCEINLINE void Advance(int32 Count=1) { X.Advance(Count); Y.Advance(Count); Z.Advance(Count); W.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return X.IsConstant() && Y.IsConstant() && Z.IsConstant() && W.IsConstant(); }
-	FORCEINLINE void Reset() { X.Reset(); Y.Reset(); Z.Reset(); W.Reset(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FQuat4f>(Context); }
+	inline FQuat4f GetAndAdvance() { return FQuat4f(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance(), W.GetAndAdvance()); }
+	inline FQuat4f Get() { return FQuat4f(X.Get(), Y.Get(), Z.Get(), W.Get()); }
+	inline void Advance(int32 Count=1) { X.Advance(Count); Y.Advance(Count); Z.Advance(Count); W.Advance(Count); }
+	inline bool IsConstant() const { return X.IsConstant() && Y.IsConstant() && Z.IsConstant() && W.IsConstant(); }
+	inline void Reset() { X.Reset(); Y.Reset(); Z.Reset(); W.Reset(); }
 };
 
 template<>
@@ -1304,16 +1304,16 @@ struct FNDIInputParam<FMatrix44f>
 {
 	VectorVM::FExternalFuncInputHandler<float> M[16];
 
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) { Init(Context); }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context)
+	inline FNDIInputParam() { }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) { Init(Context); }
+	inline void Init(FVectorVMExternalFunctionContext& Context)
 	{
 		for (int32 i=0; i < 16; ++i)
 		{
 			M[i].Init(Context);
 		}
 	}
-	FORCEINLINE FMatrix44f GetAndAdvance()
+	inline FMatrix44f GetAndAdvance()
 	{
 		FMatrix44f Matrix;
 		for (int32 i=0; i < 16; ++i)
@@ -1322,7 +1322,7 @@ struct FNDIInputParam<FMatrix44f>
 		}
 		return Matrix;
 	}
-	FORCEINLINE FMatrix44f Get()
+	inline FMatrix44f Get()
 	{
 		FMatrix44f Matrix;
 		for (int32 i = 0; i < 16; ++i)
@@ -1331,14 +1331,14 @@ struct FNDIInputParam<FMatrix44f>
 		}
 		return Matrix;
 	}
-	FORCEINLINE void Advance(int32 Count = 1)
+	inline void Advance(int32 Count = 1)
 	{
 		for (int32 i = 0; i < 16; ++i)
 		{
 			M[i].Advance(Count);
 		}
 	}
-	FORCEINLINE bool IsConstant() const
+	inline bool IsConstant() const
 	{
 		bool bConstant = true;
 		for (int32 i = 0; i < 16; ++i)
@@ -1347,7 +1347,7 @@ struct FNDIInputParam<FMatrix44f>
 		}
 		return bConstant;
 	}
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		for (int32 i = 0; i < 16; ++i)
 		{
@@ -1363,14 +1363,14 @@ struct FNDIInputParam<FLinearColor>
 	VectorVM::FExternalFuncInputHandler<float> G;
 	VectorVM::FExternalFuncInputHandler<float> B;
 	VectorVM::FExternalFuncInputHandler<float> A;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : R(Context), G(Context), B(Context), A(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FLinearColor>(Context); }
-	FORCEINLINE FLinearColor GetAndAdvance() { return FLinearColor(R.GetAndAdvance(), G.GetAndAdvance(), B.GetAndAdvance(), A.GetAndAdvance()); }
-	FORCEINLINE FLinearColor Get() { return FLinearColor(R.Get(), G.Get(), B.Get(), A.Get()); }
-	FORCEINLINE void Advance(int32 Count=1) { R.Advance(Count); G.Advance(Count); B.Advance(Count); A.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return R.IsConstant() && G.IsConstant() && B.IsConstant() && A.IsConstant(); }
-	FORCEINLINE void Reset() { R.Reset(); G.Reset(); B.Reset(); A.Reset(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : R(Context), G(Context), B(Context), A(Context) {}
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FLinearColor>(Context); }
+	inline FLinearColor GetAndAdvance() { return FLinearColor(R.GetAndAdvance(), G.GetAndAdvance(), B.GetAndAdvance(), A.GetAndAdvance()); }
+	inline FLinearColor Get() { return FLinearColor(R.Get(), G.Get(), B.Get(), A.Get()); }
+	inline void Advance(int32 Count=1) { R.Advance(Count); G.Advance(Count); B.Advance(Count); A.Advance(Count); }
+	inline bool IsConstant() const { return R.IsConstant() && G.IsConstant() && B.IsConstant() && A.IsConstant(); }
+	inline void Reset() { R.Reset(); G.Reset(); B.Reset(); A.Reset(); }
 };
 
 template<>
@@ -1378,14 +1378,14 @@ struct FNDIInputParam<FNiagaraID>
 {
 	VectorVM::FExternalFuncInputHandler<int32> Index;
 	VectorVM::FExternalFuncInputHandler<int32> AcquireTag;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Index(Context), AcquireTag(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FNiagaraID>(Context); }
-	FORCEINLINE FNiagaraID GetAndAdvance() { return FNiagaraID(Index.GetAndAdvance(), AcquireTag.GetAndAdvance()); }
-	FORCEINLINE FNiagaraID Get() { return FNiagaraID(Index.Get(), AcquireTag.Get()); }
-	FORCEINLINE void Advance(int32 Count=1) { return Index.Advance(Count); AcquireTag.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return Index.IsConstant() && AcquireTag.IsConstant(); }
-	FORCEINLINE void Reset() { Index.Reset(); AcquireTag.Reset(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Index(Context), AcquireTag(Context) {}
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FNiagaraID>(Context); }
+	inline FNiagaraID GetAndAdvance() { return FNiagaraID(Index.GetAndAdvance(), AcquireTag.GetAndAdvance()); }
+	inline FNiagaraID Get() { return FNiagaraID(Index.Get(), AcquireTag.Get()); }
+	inline void Advance(int32 Count=1) { return Index.Advance(Count); AcquireTag.Advance(Count); }
+	inline bool IsConstant() const { return Index.IsConstant() && AcquireTag.IsConstant(); }
+	inline void Reset() { Index.Reset(); AcquireTag.Reset(); }
 };
 
 template<>
@@ -1395,28 +1395,28 @@ struct FNDIInputParam<FNiagaraSpawnInfo>
 	VectorVM::FExternalFuncInputHandler<float> InterpStartDt;
 	VectorVM::FExternalFuncInputHandler<float> IntervalDt;
 	VectorVM::FExternalFuncInputHandler<int32> SpawnGroup;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Count(Context), InterpStartDt(Context), IntervalDt(Context), SpawnGroup(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FNiagaraSpawnInfo>(Context); }
-	FORCEINLINE FNiagaraSpawnInfo GetAndAdvance() { return FNiagaraSpawnInfo(Count.GetAndAdvance(), InterpStartDt.GetAndAdvance(),IntervalDt.GetAndAdvance(),SpawnGroup.GetAndAdvance()); }
-	FORCEINLINE FNiagaraSpawnInfo Get() { return FNiagaraSpawnInfo(Count.Get(), InterpStartDt.Get(),IntervalDt.Get(),SpawnGroup.Get()); }
-	FORCEINLINE void Advance(int32 InCount=1) { return Count.Advance(InCount); InterpStartDt.Advance(InCount);  IntervalDt.Advance(InCount);  SpawnGroup.Advance(InCount); }
-	FORCEINLINE bool IsConstant() const { return Count.IsConstant() && InterpStartDt.IsConstant() && IntervalDt.IsConstant() && SpawnGroup.IsConstant(); }
-	FORCEINLINE void Reset() { Count.Reset(); InterpStartDt.Reset();  IntervalDt.Reset(); SpawnGroup.Reset();}
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Count(Context), InterpStartDt(Context), IntervalDt(Context), SpawnGroup(Context) {}
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FNiagaraSpawnInfo>(Context); }
+	inline FNiagaraSpawnInfo GetAndAdvance() { return FNiagaraSpawnInfo(Count.GetAndAdvance(), InterpStartDt.GetAndAdvance(),IntervalDt.GetAndAdvance(),SpawnGroup.GetAndAdvance()); }
+	inline FNiagaraSpawnInfo Get() { return FNiagaraSpawnInfo(Count.Get(), InterpStartDt.Get(),IntervalDt.Get(),SpawnGroup.Get()); }
+	inline void Advance(int32 InCount=1) { return Count.Advance(InCount); InterpStartDt.Advance(InCount);  IntervalDt.Advance(InCount);  SpawnGroup.Advance(InCount); }
+	inline bool IsConstant() const { return Count.IsConstant() && InterpStartDt.IsConstant() && IntervalDt.IsConstant() && SpawnGroup.IsConstant(); }
+	inline void Reset() { Count.Reset(); InterpStartDt.Reset();  IntervalDt.Reset(); SpawnGroup.Reset();}
 };
 
 template<>
 struct FNDIInputParam<FNiagaraEmitterID>
 {
 	VectorVM::FExternalFuncInputHandler<int32> Index;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Index(Context) {}
-	FORCEINLINE FNDIInputParam() { }
-	FORCEINLINE void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FNiagaraEmitterID>(Context); }
-	FORCEINLINE FNiagaraEmitterID GetAndAdvance() { return FNiagaraEmitterID(Index.GetAndAdvance()); }
-	FORCEINLINE FNiagaraEmitterID Get() { return FNiagaraEmitterID(Index.Get()); }
-	FORCEINLINE void Advance(int32 Count = 1) { return Index.Advance(Count); }
-	FORCEINLINE bool IsConstant() const { return Index.IsConstant(); }
-	FORCEINLINE void Reset() { Index.Reset(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : Index(Context) {}
+	inline FNDIInputParam() { }
+	inline void Init(FVectorVMExternalFunctionContext& Context) { new(this)FNDIInputParam<FNiagaraEmitterID>(Context); }
+	inline FNiagaraEmitterID GetAndAdvance() { return FNiagaraEmitterID(Index.GetAndAdvance()); }
+	inline FNiagaraEmitterID Get() { return FNiagaraEmitterID(Index.Get()); }
+	inline void Advance(int32 Count = 1) { return Index.Advance(Count); }
+	inline bool IsConstant() const { return Index.IsConstant(); }
+	inline void Reset() { Index.Reset(); }
 };
 
 template<>
@@ -1424,9 +1424,9 @@ struct FNDIInputParam<FIntVector2>
 {
 	VectorVM::FExternalFuncInputHandler<int32> X;
 	VectorVM::FExternalFuncInputHandler<int32> Y;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context) {}
-	FORCEINLINE FIntVector2 GetAndAdvance() { return FIntVector2(X.GetAndAdvance(), Y.GetAndAdvance()); }
-	FORCEINLINE bool IsConstant() const { return X.IsConstant() && Y.IsConstant(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context) {}
+	inline FIntVector2 GetAndAdvance() { return FIntVector2(X.GetAndAdvance(), Y.GetAndAdvance()); }
+	inline bool IsConstant() const { return X.IsConstant() && Y.IsConstant(); }
 };
 
 template<>
@@ -1435,9 +1435,9 @@ struct FNDIInputParam<FIntVector3>
 	VectorVM::FExternalFuncInputHandler<int32> X;
 	VectorVM::FExternalFuncInputHandler<int32> Y;
 	VectorVM::FExternalFuncInputHandler<int32> Z;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context) {}
-	FORCEINLINE FIntVector3 GetAndAdvance() { return FIntVector3(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance()); }
-	FORCEINLINE bool IsConstant() const { return X.IsConstant() && Y.IsConstant() && Z.IsConstant(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context) {}
+	inline FIntVector3 GetAndAdvance() { return FIntVector3(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance()); }
+	inline bool IsConstant() const { return X.IsConstant() && Y.IsConstant() && Z.IsConstant(); }
 };
 
 template<>
@@ -1447,9 +1447,9 @@ struct FNDIInputParam<FIntVector4>
 	VectorVM::FExternalFuncInputHandler<int32> Y;
 	VectorVM::FExternalFuncInputHandler<int32> Z;
 	VectorVM::FExternalFuncInputHandler<int32> W;
-	FORCEINLINE FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
-	FORCEINLINE FIntVector4 GetAndAdvance() { return FIntVector4(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance(), W.GetAndAdvance()); }
-	FORCEINLINE bool IsConstant() const { return X.IsConstant() && Y.IsConstant() && Z.IsConstant() && W.IsConstant(); }
+	inline FNDIInputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
+	inline FIntVector4 GetAndAdvance() { return FIntVector4(X.GetAndAdvance(), Y.GetAndAdvance(), Z.GetAndAdvance(), W.GetAndAdvance()); }
+	inline bool IsConstant() const { return X.IsConstant() && Y.IsConstant() && Z.IsConstant() && W.IsConstant(); }
 };
 
 //Helper to deal with types with potentially several output registers.
@@ -1458,28 +1458,28 @@ struct FNDIOutputParam
 {
 	static_assert(sizeof(T) == sizeof(float), "Generic template assumes 4 bytes per element");
 	VectorVM::FExternalFuncRegisterHandler<T> Data;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
-	FORCEINLINE bool IsValid() const { return Data.IsValid();  }
-	FORCEINLINE void SetAndAdvance(T Val) { *Data.GetDestAndAdvance() = Val; }
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
+	inline bool IsValid() const { return Data.IsValid();  }
+	inline void SetAndAdvance(T Val) { *Data.GetDestAndAdvance() = Val; }
 };
 
 template<>
 struct FNDIOutputParam<FNiagaraBool>
 {
 	VectorVM::FExternalFuncRegisterHandler<FNiagaraBool> Data;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
-	FORCEINLINE bool IsValid() const { return Data.IsValid(); }
-	FORCEINLINE void SetAndAdvance(bool Val) { Data.GetDestAndAdvance()->SetValue(Val); }
-	FORCEINLINE void SetAndAdvance(FNiagaraBool Val) { *Data.GetDestAndAdvance() = Val; }
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
+	inline bool IsValid() const { return Data.IsValid(); }
+	inline void SetAndAdvance(bool Val) { Data.GetDestAndAdvance()->SetValue(Val); }
+	inline void SetAndAdvance(FNiagaraBool Val) { *Data.GetDestAndAdvance() = Val; }
 };
 
 template<>
 struct FNDIOutputParam<bool>
 {
 	VectorVM::FExternalFuncRegisterHandler<FNiagaraBool> Data;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
-	FORCEINLINE bool IsValid() const { return Data.IsValid(); }
-	FORCEINLINE void SetAndAdvance(bool Val) { Data.GetDestAndAdvance()->SetValue(Val); }
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : Data(Context) {}
+	inline bool IsValid() const { return Data.IsValid(); }
+	inline void SetAndAdvance(bool Val) { Data.GetDestAndAdvance()->SetValue(Val); }
 };
 
 template<>
@@ -1487,9 +1487,9 @@ struct FNDIOutputParam<FVector2f>
 {
 	VectorVM::FExternalFuncRegisterHandler<float> X;
 	VectorVM::FExternalFuncRegisterHandler<float> Y;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context) {}
-	FORCEINLINE bool IsValid() const { return X.IsValid() || Y.IsValid(); }
-	FORCEINLINE void SetAndAdvance(FVector2f Val)
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context) {}
+	inline bool IsValid() const { return X.IsValid() || Y.IsValid(); }
+	inline void SetAndAdvance(FVector2f Val)
 	{
 		*X.GetDestAndAdvance() = Val.X;
 		*Y.GetDestAndAdvance() = Val.Y;
@@ -1503,8 +1503,8 @@ struct FNDIOutputParam<FVector3f>
 	VectorVM::FExternalFuncRegisterHandler<float> Y;
 	VectorVM::FExternalFuncRegisterHandler<float> Z;
 	FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context) {}
-	FORCEINLINE bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid(); }
-	FORCEINLINE void SetAndAdvance(FVector3f Val)
+	inline bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid(); }
+	inline void SetAndAdvance(FVector3f Val)
 	{
 		*X.GetDestAndAdvance() = Val.X;
 		*Y.GetDestAndAdvance() = Val.Y;
@@ -1519,8 +1519,8 @@ struct FNDIOutputParam<FNiagaraPosition>
 	VectorVM::FExternalFuncRegisterHandler<float> Y;
 	VectorVM::FExternalFuncRegisterHandler<float> Z;
 	FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context) {}
-	FORCEINLINE bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid(); }
-	FORCEINLINE void SetAndAdvance(FNiagaraPosition Val)
+	inline bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid(); }
+	inline void SetAndAdvance(FNiagaraPosition Val)
 	{
 		*X.GetDestAndAdvance() = Val.X;
 		*Y.GetDestAndAdvance() = Val.Y;
@@ -1535,9 +1535,9 @@ struct FNDIOutputParam<FVector4f>
 	VectorVM::FExternalFuncRegisterHandler<float> Y;
 	VectorVM::FExternalFuncRegisterHandler<float> Z;
 	VectorVM::FExternalFuncRegisterHandler<float> W;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
-	FORCEINLINE bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid() || W.IsValid(); }
-	FORCEINLINE void SetAndAdvance(FVector4f Val)
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
+	inline bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid() || W.IsValid(); }
+	inline void SetAndAdvance(FVector4f Val)
 	{
 		*X.GetDestAndAdvance() = Val.X;
 		*Y.GetDestAndAdvance() = Val.Y;
@@ -1553,9 +1553,9 @@ struct FNDIOutputParam<FQuat4f>
 	VectorVM::FExternalFuncRegisterHandler<float> Y;
 	VectorVM::FExternalFuncRegisterHandler<float> Z;
 	VectorVM::FExternalFuncRegisterHandler<float> W;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
-	FORCEINLINE bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid() || W.IsValid(); }
-	FORCEINLINE void SetAndAdvance(FQuat4f Val)
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
+	inline bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid() || W.IsValid(); }
+	inline void SetAndAdvance(FQuat4f Val)
 	{
 		*X.GetDestAndAdvance() = Val.X;
 		*Y.GetDestAndAdvance() = Val.Y;
@@ -1584,10 +1584,10 @@ struct FNDIOutputParam<FMatrix44f>
 	VectorVM::FExternalFuncRegisterHandler<float> Out14;
 	VectorVM::FExternalFuncRegisterHandler<float> Out15;
 
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : Out00(Context), Out01(Context), Out02(Context), Out03(Context), Out04(Context), Out05(Context),
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : Out00(Context), Out01(Context), Out02(Context), Out03(Context), Out04(Context), Out05(Context),
 		Out06(Context), Out07(Context), Out08(Context), Out09(Context), Out10(Context), Out11(Context), Out12(Context), Out13(Context), Out14(Context), Out15(Context)	{}
-	FORCEINLINE bool IsValid() const { return Out00.IsValid(); }
-	FORCEINLINE void SetAndAdvance(const FMatrix44f& Val)
+	inline bool IsValid() const { return Out00.IsValid(); }
+	inline void SetAndAdvance(const FMatrix44f& Val)
 	{
 		*Out00.GetDestAndAdvance() = Val.M[0][0];
 		*Out01.GetDestAndAdvance() = Val.M[0][1];
@@ -1615,9 +1615,9 @@ struct FNDIOutputParam<FLinearColor>
 	VectorVM::FExternalFuncRegisterHandler<float> G;
 	VectorVM::FExternalFuncRegisterHandler<float> B;
 	VectorVM::FExternalFuncRegisterHandler<float> A;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : R(Context), G(Context), B(Context), A(Context) {}
-	FORCEINLINE bool IsValid() const { return R.IsValid() || G.IsValid() || B.IsValid() || A.IsValid(); }
-	FORCEINLINE void SetAndAdvance(FLinearColor Val)
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : R(Context), G(Context), B(Context), A(Context) {}
+	inline bool IsValid() const { return R.IsValid() || G.IsValid() || B.IsValid() || A.IsValid(); }
+	inline void SetAndAdvance(FLinearColor Val)
 	{
 		*R.GetDestAndAdvance() = Val.R;
 		*G.GetDestAndAdvance() = Val.G;
@@ -1631,9 +1631,9 @@ struct FNDIOutputParam<FNiagaraID>
 {
 	VectorVM::FExternalFuncRegisterHandler<int32> Index;
 	VectorVM::FExternalFuncRegisterHandler<int32> AcquireTag;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : Index(Context), AcquireTag(Context) {}
-	FORCEINLINE bool IsValid() const { return Index.IsValid() || AcquireTag.IsValid(); }
-	FORCEINLINE void SetAndAdvance(FNiagaraID Val)
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : Index(Context), AcquireTag(Context) {}
+	inline bool IsValid() const { return Index.IsValid() || AcquireTag.IsValid(); }
+	inline void SetAndAdvance(FNiagaraID Val)
 	{
 		*Index.GetDestAndAdvance() = Val.Index;
 		*AcquireTag.GetDestAndAdvance() = Val.AcquireTag;
@@ -1645,9 +1645,9 @@ struct FNDIOutputParam<FIntVector2>
 {
 	VectorVM::FExternalFuncRegisterHandler<int32> X;
 	VectorVM::FExternalFuncRegisterHandler<int32> Y;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context) {}
-	FORCEINLINE bool IsValid() const { return X.IsValid() || Y.IsValid(); }
-	FORCEINLINE void SetAndAdvance(FIntVector2 Val)
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context) {}
+	inline bool IsValid() const { return X.IsValid() || Y.IsValid(); }
+	inline void SetAndAdvance(FIntVector2 Val)
 	{
 		*X.GetDestAndAdvance() = Val.X;
 		*Y.GetDestAndAdvance() = Val.Y;
@@ -1660,9 +1660,9 @@ struct FNDIOutputParam<FIntVector3>
 	VectorVM::FExternalFuncRegisterHandler<int32> X;
 	VectorVM::FExternalFuncRegisterHandler<int32> Y;
 	VectorVM::FExternalFuncRegisterHandler<int32> Z;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context) {}
-	FORCEINLINE bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid(); }
-	FORCEINLINE void SetAndAdvance(FIntVector3 Val)
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context) {}
+	inline bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid(); }
+	inline void SetAndAdvance(FIntVector3 Val)
 	{
 		*X.GetDestAndAdvance() = Val.X;
 		*Y.GetDestAndAdvance() = Val.Y;
@@ -1677,9 +1677,9 @@ struct FNDIOutputParam<FIntVector4>
 	VectorVM::FExternalFuncRegisterHandler<int32> Y;
 	VectorVM::FExternalFuncRegisterHandler<int32> Z;
 	VectorVM::FExternalFuncRegisterHandler<int32> W;
-	FORCEINLINE FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
-	FORCEINLINE bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid() || W.IsValid(); }
-	FORCEINLINE void SetAndAdvance(FIntVector4 Val)
+	inline FNDIOutputParam(FVectorVMExternalFunctionContext& Context) : X(Context), Y(Context), Z(Context), W(Context) {}
+	inline bool IsValid() const { return X.IsValid() || Y.IsValid() || Z.IsValid() || W.IsValid(); }
+	inline void SetAndAdvance(FIntVector4 Val)
 	{
 		*X.GetDestAndAdvance() = Val.X;
 		*Y.GetDestAndAdvance() = Val.Y;

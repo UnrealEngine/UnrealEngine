@@ -37,7 +37,7 @@ enum class EParticleUVFlipMode : uint8
 };
 
 /** Flips the sign of a particle's base size based on it's UV flip mode. */
-FORCEINLINE void AdjustParticleBaseSizeForUVFlipping(FVector& OutSize, EParticleUVFlipMode FlipMode, FRandomStream& InRandomStream)
+inline void AdjustParticleBaseSizeForUVFlipping(FVector& OutSize, EParticleUVFlipMode FlipMode, FRandomStream& InRandomStream)
 {
 	static const float HalfRandMax = 0.5f;
 

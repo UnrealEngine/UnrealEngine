@@ -66,7 +66,7 @@ private:
 	TArray<uint8> DataHash;
 };
 
-FORCEINLINE uint32 GetTypeHash(const FNiagaraCompileHash& Hash)
+inline uint32 GetTypeHash(const FNiagaraCompileHash& Hash)
 {
 	return Hash.GetTypeHash();
 }

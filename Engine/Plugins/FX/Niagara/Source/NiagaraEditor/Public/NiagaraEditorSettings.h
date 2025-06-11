@@ -330,7 +330,7 @@ struct FNiagaraCurveEditorSharedSettings
 	bool bCurveOutputSnapEnabled = false;
 };
 
-FORCEINLINE uint32 GetTypeHash(const FNiagaraNamespaceMetadata& NamespaceMetaData)
+inline uint32 GetTypeHash(const FNiagaraNamespaceMetadata& NamespaceMetaData)
 {
 	return GetTypeHash(NamespaceMetaData.GetGuid());
 }

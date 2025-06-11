@@ -137,7 +137,7 @@ struct FParticleRandomSeedInfo
 		, bRandomlySelectSeedArray(false)
 		{
 		}
-		FORCEINLINE int32 GetInstancePayloadSize() const
+		inline int32 GetInstancePayloadSize() const
 		{
 			return ((RandomSeeds.Num() > 0) ? sizeof(FParticleRandomSeedInstancePayload) : 0);
 		}

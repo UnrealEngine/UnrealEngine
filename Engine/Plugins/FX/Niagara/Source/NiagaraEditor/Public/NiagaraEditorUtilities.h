@@ -621,7 +621,7 @@ private:
 		int32 Index;
 	};
 
-	friend FORCEINLINE uint32 GetTypeHash(const FEnumIndexPair& EnumIndexPair)
+	friend inline uint32 GetTypeHash(const FEnumIndexPair& EnumIndexPair)
 	{
 		return HashCombineFast(GetTypeHash(EnumIndexPair.Enum), GetTypeHash(EnumIndexPair.Index));
 	}

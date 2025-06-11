@@ -1282,9 +1282,9 @@ public:
 	void RaiseOnGPUCompilationComplete();
 
 
-	FORCEINLINE FNiagaraVMExecutableData& GetVMExecutableData() { return CachedScriptVM; }
-	FORCEINLINE const FNiagaraVMExecutableData& GetVMExecutableData() const { return CachedScriptVM; }
-	FORCEINLINE const FNiagaraVMExecutableDataId& GetVMExecutableDataCompilationId() const { return CachedScriptVMId; }
+	inline FNiagaraVMExecutableData& GetVMExecutableData() { return CachedScriptVM; }
+	inline const FNiagaraVMExecutableData& GetVMExecutableData() const { return CachedScriptVM; }
+	inline const FNiagaraVMExecutableDataId& GetVMExecutableDataCompilationId() const { return CachedScriptVMId; }
 
 	TConstArrayView<FNiagaraDataInterfaceGPUParamInfo> GetDataInterfaceGPUParamInfos() const { return CachedScriptVM.ShaderScriptParametersMetadata.DataInterfaceParamInfo; }
 

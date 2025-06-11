@@ -16,19 +16,19 @@
 #if NIAGARA_SYSTEM_INSTANCE_CONTROLLER_ASYNC
 #define NIAGARA_SYSTEM_INSTANCE_CONTROLLER_DEFFERED_METHOD(MethodName) \
 	template <typename... ArgTypes> \
-	FORCEINLINE void MethodName ## _Deferred(ArgTypes... Args) { \
+	inline void MethodName ## _Deferred(ArgTypes... Args) { \
 		using ThisClass = typename TRemovePointer<decltype(this)>::Type; \
 		WorldManager->GetDeferredMethodQueue().Enqueue(FNiagaraDeferredMethodQueue::FMethod::CreateThreadSafeSP(this, &ThisClass::MethodName, Forward<ArgTypes>(Args)...)); \
 	}
 #else
 #define NIAGARA_SYSTEM_INSTANCE_CONTROLLER_DEFFERED_METHOD(MethodName) \
-	template <typename... ArgTypes> FORCEINLINE void MethodName ## _Deferred(ArgTypes... Args) { this->MethodName(Forward<ArgTypes>(Args)...); }
+	template <typename... ArgTypes> inline void MethodName ## _Deferred(ArgTypes... Args) { this->MethodName(Forward<ArgTypes>(Args)...); }
 #endif
 
 /** Used to expose FNiagaraSystemInstance methods without actually providing the interface */
 #define NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(MethodName, FuncMod) \
 	template <typename... ArgTypes> \
-	FORCEINLINE auto MethodName(ArgTypes... Args) FuncMod { ensure(IsValid()); return SystemInstance->MethodName(Forward<ArgTypes>(Args)...); }
+	inline auto MethodName(ArgTypes... Args) FuncMod { ensure(IsValid()); return SystemInstance->MethodName(Forward<ArgTypes>(Args)...); }
 
 class UMaterialInterface;
 class UTextureRenderTarget;
@@ -70,7 +70,7 @@ public:
 	/** Deactivates the underlying system and queues it up for destruction. After calling, this interface is unusable unless you call Initialize again */
 	void Release();
 
-	FORCEINLINE bool IsValid() const { return SystemInstance.IsValid(); }
+	inline bool IsValid() const { return SystemInstance.IsValid(); }
 	bool HasValidSimulation() const;
 
 	// Render data operations

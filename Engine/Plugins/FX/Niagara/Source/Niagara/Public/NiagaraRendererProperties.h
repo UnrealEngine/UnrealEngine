@@ -124,16 +124,16 @@ struct FNiagaraRendererVariableInfo
 	}
 	NIAGARA_API FNiagaraRendererVariableInfo(const FNiagaraDataSetCompiledData* CompiledData, const FNiagaraVariableBase& Variable);
 
-	FORCEINLINE int32 GetNumComponents() const { return NumComponents; }
+	inline int32 GetNumComponents() const { return NumComponents; }
 
-	FORCEINLINE int32 GetRawGPUOffset() const { return GPUBufferOffset == kInvalidOffset ? INDEX_NONE : GPUBufferOffset; }
-	FORCEINLINE int32 GetGPUOffset() const { return GetRawGPUOffset() | (bHalfType ? (1 << 31) : 0); }
+	inline int32 GetRawGPUOffset() const { return GPUBufferOffset == kInvalidOffset ? INDEX_NONE : GPUBufferOffset; }
+	inline int32 GetGPUOffset() const { return GetRawGPUOffset() | (bHalfType ? (1 << 31) : 0); }
 
-	FORCEINLINE int32 GetRawDatasetOffset() const { return DatasetOffset == kInvalidOffset ? INDEX_NONE : DatasetOffset; }
-	FORCEINLINE int32 GetEncodedDatasetOffset() const { return GetRawDatasetOffset() | (bHalfType ? (1 << 31) : 0); }
+	inline int32 GetRawDatasetOffset() const { return DatasetOffset == kInvalidOffset ? INDEX_NONE : DatasetOffset; }
+	inline int32 GetEncodedDatasetOffset() const { return GetRawDatasetOffset() | (bHalfType ? (1 << 31) : 0); }
 
-	FORCEINLINE bool ShouldUpload() const { return bUpload; }
-	FORCEINLINE bool IsHalfType() const { return bHalfType; }
+	inline bool ShouldUpload() const { return bUpload; }
+	inline bool IsHalfType() const { return bHalfType; }
 
 protected:
 	uint16 DatasetOffset = kInvalidOffset;

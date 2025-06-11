@@ -284,25 +284,25 @@ struct FNiagaraDataSetID
 	UPROPERTY()
 	ENiagaraDataSetType Type;
 
-	FORCEINLINE bool operator==(const FNiagaraDataSetID& Other)const
+	inline bool operator==(const FNiagaraDataSetID& Other)const
 	{
 		return Name == Other.Name && Type == Other.Type;
 	}
 
-	FORCEINLINE bool operator!=(const FNiagaraDataSetID& Other)const
+	inline bool operator!=(const FNiagaraDataSetID& Other)const
 	{
 		return !(*this == Other);
 	}
 };
 
 
-FORCEINLINE FArchive& operator<<(FArchive& Ar, FNiagaraDataSetID& VarInfo)
+inline FArchive& operator<<(FArchive& Ar, FNiagaraDataSetID& VarInfo)
 {
 	Ar << VarInfo.Name << VarInfo.Type;
 	return Ar;
 }
 
-FORCEINLINE uint32 GetTypeHash(const FNiagaraDataSetID& Var)
+inline uint32 GetTypeHash(const FNiagaraDataSetID& Var)
 {
 	return HashCombine(GetTypeHash(Var.Name), (uint32)Var.Type);
 }
@@ -1005,8 +1005,8 @@ struct FVMExternalFunctionBindingInfo
 	UPROPERTY()
 	TArray<FNiagaraVariableBase> VariadicOutputs;
 
-	FORCEINLINE int32 GetNumInputs() const { return InputParamLocations.Num(); }
-	FORCEINLINE int32 GetNumOutputs() const { return NumOutputs; }
+	inline int32 GetNumInputs() const { return InputParamLocations.Num(); }
+	inline int32 GetNumOutputs() const { return NumOutputs; }
 
 	const FVMFunctionSpecifier* FindSpecifier(const FName& Key) const
 	{
@@ -1571,13 +1571,13 @@ namespace FNiagaraUtilities
 	bool AreBufferSRVsAlwaysCreated(EShaderPlatform ShaderPlatform);
 
 	// Helper function to determine if we should sync data from CPU to GPU
-	FORCEINLINE bool ShouldSyncCpuToGpu(ENiagaraGpuSyncMode SyncMode)
+	inline bool ShouldSyncCpuToGpu(ENiagaraGpuSyncMode SyncMode)
 	{
 		return SyncMode == ENiagaraGpuSyncMode::SyncBoth || SyncMode == ENiagaraGpuSyncMode::SyncCpuToGpu;
 	}
 
 	// Helper function to determine if we should sync data from GPU to CPU
-	FORCEINLINE bool ShouldSyncGpuToCpu(ENiagaraGpuSyncMode SyncMode)
+	inline bool ShouldSyncGpuToCpu(ENiagaraGpuSyncMode SyncMode)
 	{
 		return SyncMode == ENiagaraGpuSyncMode::SyncBoth || SyncMode == ENiagaraGpuSyncMode::SyncGpuToCpu;
 	}
@@ -1638,7 +1638,7 @@ struct FNiagaraUserParameterBinding
 	UPROPERTY(EditAnywhere, Category = "User Parameter")
 	FNiagaraVariable Parameter;
 
-	FORCEINLINE bool operator==(const FNiagaraUserParameterBinding& Other)const
+	inline bool operator==(const FNiagaraUserParameterBinding& Other)const
 	{
 		return Other.Parameter == Parameter;
 	}
@@ -1781,12 +1781,12 @@ public:
 	UPROPERTY()
 	bool bDependentVariableFromCustomIterationNamespace;
 
-	FORCEINLINE bool operator==(const FNiagaraCompileDependency& Other)const
+	inline bool operator==(const FNiagaraCompileDependency& Other)const
 	{
 		return DependentVariable == Other.DependentVariable && NodeGuid == Other.NodeGuid && PinGuid == Other.PinGuid && StackGuids == Other.StackGuids;
 	}
 
-	FORCEINLINE bool operator!=(const FNiagaraCompileDependency& Other)const
+	inline bool operator!=(const FNiagaraCompileDependency& Other)const
 	{
 		return !(*this == Other);
 	}

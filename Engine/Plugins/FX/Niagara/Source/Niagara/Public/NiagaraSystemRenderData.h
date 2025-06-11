@@ -81,13 +81,13 @@ public:
 	void RecacheRenderers(const FNiagaraSystemInstance& SystemInstance, const FNiagaraSystemInstanceController& Controller);
 
 	void SetRenderingEnabled_GT(bool bInEnabled);
-	FORCEINLINE bool IsRenderingEnabled_GT() const { return bRenderingEnabled_GT && EmitterRenderers_GT.Num() > 0; }
-	FORCEINLINE bool IsRenderingEnabled_RT() const { return bRenderingEnabled_RT && EmitterRenderers_RT.Num() > 0; }
+	inline bool IsRenderingEnabled_GT() const { return bRenderingEnabled_GT && EmitterRenderers_GT.Num() > 0; }
+	inline bool IsRenderingEnabled_RT() const { return bRenderingEnabled_RT && EmitterRenderers_RT.Num() > 0; }
 
-	FORCEINLINE bool HasAnyMotionBlurEnabled() const { return bAnyMotionBlurEnabled; }
-	FORCEINLINE bool HasAnyHeterogeneousVolumesEnabled() const { return bAnyHeterogeneousVolumesEnabled; }
+	inline bool HasAnyMotionBlurEnabled() const { return bAnyMotionBlurEnabled; }
+	inline bool HasAnyHeterogeneousVolumesEnabled() const { return bAnyHeterogeneousVolumesEnabled; }
 
-	FORCEINLINE int32 GetNumRenderers() const { return RendererDrawOrder.Num(); }
+	inline int32 GetNumRenderers() const { return RendererDrawOrder.Num(); }
 
 	FVector3f LWCRenderTile = FVector3f::ZeroVector;
 private:

@@ -82,7 +82,7 @@ struct FNiagaraGPUSortInfo
 	EGPUSortFlags SortFlags = EGPUSortFlags::None;
 
 	// Set the SortFlags based on the emitter and material constraints.
-	FORCEINLINE void SetSortFlags(bool bHighPrecisionKeys, ENiagaraGpuComputeTickStage::Type ReadyTickStage)
+	inline void SetSortFlags(bool bHighPrecisionKeys, ENiagaraGpuComputeTickStage::Type ReadyTickStage)
 	{
 		SortFlags =
 			EGPUSortFlags::ValuesAsInt32 | 

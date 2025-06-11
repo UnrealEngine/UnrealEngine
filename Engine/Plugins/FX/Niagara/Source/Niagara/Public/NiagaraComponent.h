@@ -636,10 +636,10 @@ public:
 	NIAGARA_API void SetPreviewLODDistance(bool bEnablePreviewLODDistance, float PreviewLODDistance, float PreviewMaxDistance);
 
 	UFUNCTION(BlueprintCallable, Category = Preview, meta = (Keywords = "preview LOD Distance scalability"))
-	FORCEINLINE bool GetPreviewLODDistanceEnabled()const;
+	inline bool GetPreviewLODDistanceEnabled()const;
 
 	UFUNCTION(BlueprintCallable, Category = Preview, meta = (Keywords = "preview LOD Distance scalability"))
-	FORCEINLINE float GetPreviewLODDistance()const;
+	inline float GetPreviewLODDistance()const;
 
 	/**
 	Initializes this component for capturing a performance baseline.
@@ -808,18 +808,18 @@ public:
 	UFUNCTION(BlueprintGetter)
 	NIAGARA_API bool GetForceLocalPlayerEffect()const;
 
-	FORCEINLINE bool IsRegisteredWithScalabilityManager()const { return ScalabilityManagerHandle != INDEX_NONE; }
-	FORCEINLINE int32 GetScalabilityManagerHandle()const { return ScalabilityManagerHandle; }
+	inline bool IsRegisteredWithScalabilityManager()const { return ScalabilityManagerHandle != INDEX_NONE; }
+	inline int32 GetScalabilityManagerHandle()const { return ScalabilityManagerHandle; }
 
-	FORCEINLINE void BeginUpdateContextReset(){ bDuringUpdateContextReset = true; }
-	FORCEINLINE void EndUpdateContextReset(){ bDuringUpdateContextReset = false; }
+	inline void BeginUpdateContextReset(){ bDuringUpdateContextReset = true; }
+	inline void EndUpdateContextReset(){ bDuringUpdateContextReset = false; }
 
 #if WITH_NIAGARA_DEBUGGER	
 	//Cache our scalability state in the component so we have access to it easily and also after it has been removed from the scalability manager.
 	FNiagaraScalabilityState DebugCachedScalabilityState;
 #endif
 
-	FORCEINLINE bool IsUsingCullProxy()const { return CullProxy != nullptr; }
+	inline bool IsUsingCullProxy()const { return CullProxy != nullptr; }
 
 	NIAGARA_API bool ResolveOwnerAllowsScalability(bool bRegister=true);
 
@@ -910,5 +910,5 @@ public:
 	NIAGARA_API FParticlePerfStatsContext GetPerfStatsContext();
 };
 
-FORCEINLINE bool UNiagaraComponent::GetPreviewLODDistanceEnabled()const { return bEnablePreviewLODDistance; }
-FORCEINLINE float UNiagaraComponent::GetPreviewLODDistance()const { return bEnablePreviewLODDistance ? PreviewLODDistance : 0.0f; }
+inline bool UNiagaraComponent::GetPreviewLODDistanceEnabled()const { return bEnablePreviewLODDistance; }
+inline float UNiagaraComponent::GetPreviewLODDistance()const { return bEnablePreviewLODDistance ? PreviewLODDistance : 0.0f; }

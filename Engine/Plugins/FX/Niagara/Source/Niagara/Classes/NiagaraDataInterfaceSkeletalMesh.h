@@ -41,9 +41,9 @@ struct FSkeletalMeshSkinningDataUsage
 		, bUsesPreSkinnedVerts(bInUsesPreSkinnedVerts)
 	{}
 
-	FORCEINLINE bool NeedBoneMatrices()const { return bUsesBoneMatrices || bUsesPreSkinnedVerts; }
-	FORCEINLINE bool NeedPreSkinnedVerts()const { return bUsesPreSkinnedVerts; }
-	FORCEINLINE int32 GetLODIndex()const { return LODIndex; }
+	inline bool NeedBoneMatrices()const { return bUsesBoneMatrices || bUsesPreSkinnedVerts; }
+	inline bool NeedPreSkinnedVerts()const { return bUsesPreSkinnedVerts; }
+	inline int32 GetLODIndex()const { return LODIndex; }
 private:
 	int32 LODIndex;
 	uint32 bUsesBoneMatrices : 1;
@@ -83,17 +83,17 @@ struct FSkeletalMeshSkinningData
 
 	bool Tick(float InDeltaSeconds, bool bRequirePreskin = true);
 
-	FORCEINLINE void EnterRead()
+	inline void EnterRead()
 	{
 		RWGuard.ReadLock();
 	}
 
-	FORCEINLINE void ExitRead()
+	inline void ExitRead()
 	{
 		RWGuard.ReadUnlock();
 	}
 
-	FORCEINLINE int32 GetBoneCount(bool RequiresPrevious) const
+	inline int32 GetBoneCount(bool RequiresPrevious) const
 	{
 		int32 BoneCount = CurrComponentTransforms().Num();
 		if (RequiresPrevious)
@@ -104,17 +104,17 @@ struct FSkeletalMeshSkinningData
 		return BoneCount;
 	}
 
-	FORCEINLINE FVector3f GetPosition(int32 LODIndex, int32 VertexIndex) const
+	inline FVector3f GetPosition(int32 LODIndex, int32 VertexIndex) const
 	{
 		return LODData.IsValidIndex(LODIndex) ? LODData[LODIndex].SkinnedCPUPositions[CurrIndex][VertexIndex] : FVector3f::ZeroVector;
 	}
 
-	FORCEINLINE FVector3f GetPreviousPosition(int32 LODIndex, int32 VertexIndex) const
+	inline FVector3f GetPreviousPosition(int32 LODIndex, int32 VertexIndex) const
 	{
 		return LODData.IsValidIndex(LODIndex) ? LODData[LODIndex].SkinnedCPUPositions[CurrIndex ^ 1][VertexIndex] : FVector3f::ZeroVector;
 	}
 
-	FORCEINLINE void GetTangentBasis(int32 LODIndex, int32 VertexIndex, FVector3f& OutTangentX, FVector3f& OutTangentY, FVector3f& OutTangentZ)
+	inline void GetTangentBasis(int32 LODIndex, int32 VertexIndex, FVector3f& OutTangentX, FVector3f& OutTangentY, FVector3f& OutTangentZ)
 	{
 		const bool bValidLOD = LODData.IsValidIndex(LODIndex);
 		OutTangentX = bValidLOD ? LODData[LODIndex].SkinnedTangentBasis[CurrIndex][(VertexIndex * 3) + 0] : FVector3f(1.0f, 0.0f, 0.0f);
@@ -122,7 +122,7 @@ struct FSkeletalMeshSkinningData
 		OutTangentZ = bValidLOD ? LODData[LODIndex].SkinnedTangentBasis[CurrIndex][(VertexIndex * 3) + 2] : FVector3f(0.0f, 0.0f, 1.0f);
 	}
 
-	FORCEINLINE void GetPreviousTangentBasis(int32 LODIndex, int32 VertexIndex, FVector3f& OutTangentX, FVector3f& OutTangentY, FVector3f& OutTangentZ)
+	inline void GetPreviousTangentBasis(int32 LODIndex, int32 VertexIndex, FVector3f& OutTangentX, FVector3f& OutTangentY, FVector3f& OutTangentZ)
 	{
 		const bool bValidLOD = LODData.IsValidIndex(LODIndex);
 		OutTangentX = bValidLOD ? LODData[LODIndex].SkinnedTangentBasis[CurrIndex ^ 1][(VertexIndex * 3) + 0] : FVector3f(1.0f, 0.0f, 0.0f);
@@ -131,68 +131,68 @@ struct FSkeletalMeshSkinningData
 	}
 
 private:
-	FORCEINLINE TArray<FVector3f>& CurrSkinnedPositions(int32 LODIndex)
+	inline TArray<FVector3f>& CurrSkinnedPositions(int32 LODIndex)
 	{
 		return LODData[LODIndex].SkinnedCPUPositions[CurrIndex];
 	}
 
-	FORCEINLINE TArray<FVector3f>& PrevSkinnedPositions(int32 LODIndex)
+	inline TArray<FVector3f>& PrevSkinnedPositions(int32 LODIndex)
 	{
 		return LODData[LODIndex].SkinnedCPUPositions[CurrIndex ^ 1];
 	}
 
-	FORCEINLINE TArray<FVector3f>& CurrSkinnedTangentBasis(int32 LODIndex)
+	inline TArray<FVector3f>& CurrSkinnedTangentBasis(int32 LODIndex)
 	{
 		return LODData[LODIndex].SkinnedTangentBasis[CurrIndex];
 	}
 
-	FORCEINLINE TArray<FVector3f>& PrevSkinnedTangentBasis(int32 LODIndex)
+	inline TArray<FVector3f>& PrevSkinnedTangentBasis(int32 LODIndex)
 	{
 		return LODData[LODIndex].SkinnedTangentBasis[CurrIndex ^ 1];
 	}
 
 public:
-	FORCEINLINE TArray<FMatrix44f>& CurrBoneRefToLocals()
+	inline TArray<FMatrix44f>& CurrBoneRefToLocals()
 	{
 		return BoneRefToLocals[CurrIndex];
 	}
 
-	FORCEINLINE const TArray<FMatrix44f>& CurrBoneRefToLocals() const
+	inline const TArray<FMatrix44f>& CurrBoneRefToLocals() const
 	{
 		return BoneRefToLocals[CurrIndex];
 	}
 
-	FORCEINLINE TArray<FMatrix44f>& PrevBoneRefToLocals()
+	inline TArray<FMatrix44f>& PrevBoneRefToLocals()
 	{
 		return BoneRefToLocals[CurrIndex ^ 1];
 	}
 
-	FORCEINLINE const TArray<FMatrix44f>& PrevBoneRefToLocals() const
+	inline const TArray<FMatrix44f>& PrevBoneRefToLocals() const
 	{
 		return BoneRefToLocals[CurrIndex ^ 1];
 	}
 
-	FORCEINLINE TArray<FTransform3f>& CurrComponentTransforms()
+	inline TArray<FTransform3f>& CurrComponentTransforms()
 	{
 		return ComponentTransforms[CurrIndex];
 	}
 
-	FORCEINLINE const TArray<FTransform3f>& CurrComponentTransforms() const
+	inline const TArray<FTransform3f>& CurrComponentTransforms() const
 	{
 		return ComponentTransforms[CurrIndex];
 	}
 
-	FORCEINLINE TArray<FTransform3f>& PrevComponentTransforms()
+	inline TArray<FTransform3f>& PrevComponentTransforms()
 	{
 		return ComponentTransforms[CurrIndex ^ 1];
 	}
 
-	FORCEINLINE const TArray<FTransform3f>& PrevComponentTransforms() const
+	inline const TArray<FTransform3f>& PrevComponentTransforms() const
 	{
 		return ComponentTransforms[CurrIndex ^ 1];
 	}
 
-	FORCEINLINE bool NeedPreSkinnedVerts() const
+	inline bool NeedPreSkinnedVerts() const
 	{
 		return TotalPreSkinnedVertsUsers > 0;
 	}
@@ -376,7 +376,7 @@ struct FSkeletalMeshSamplingRegionAreaWeightedSampler : FWeightedRandomSampler
 	void Init(FNDISkeletalMesh_InstanceData* InOwner);
 	virtual float GetWeights(TArray<float>& OutWeights)override;
 
-	FORCEINLINE bool IsValid() { return TotalWeight > 0.0f; }
+	inline bool IsValid() { return TotalWeight > 0.0f; }
 
 	int32 GetEntries() const { return Alias.Num(); }
 protected:
@@ -394,7 +394,7 @@ class FSkeletalMeshGpuSpawnStaticBuffers : public FRenderResource
 public:
 	virtual ~FSkeletalMeshGpuSpawnStaticBuffers() override;
 
-	FORCEINLINE_DEBUGGABLE void Initialise(struct FNDISkeletalMesh_InstanceData* InstData, int32 InLODIndex, const FSkeletalMeshLODRenderData& SkeletalMeshLODRenderData, const FSkeletalMeshSamplingLODBuiltData* SkeletalMeshSamplingLODBuiltData, FNiagaraSystemInstance* SystemInstance);
+	inline void Initialise(struct FNDISkeletalMesh_InstanceData* InstData, int32 InLODIndex, const FSkeletalMeshLODRenderData& SkeletalMeshLODRenderData, const FSkeletalMeshSamplingLODBuiltData* SkeletalMeshSamplingLODBuiltData, FNiagaraSystemInstance* SystemInstance);
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	virtual void ReleaseRHI() override;
@@ -662,9 +662,9 @@ struct FNDISkeletalMesh_InstanceData
 	bool Tick(UNiagaraDataInterfaceSkeletalMesh* Interface, FNiagaraSystemInstance* SystemInstance, float InDeltaSeconds);
 	void Release();
 
-	FORCEINLINE int32 GetLODIndex()const { return CachedLODIdx; }
+	inline int32 GetLODIndex()const { return CachedLODIdx; }
 
-	FORCEINLINE_DEBUGGABLE const FSkinWeightVertexBuffer* GetSkinWeights() const
+	inline const FSkinWeightVertexBuffer* GetSkinWeights() const
 	{
 		USkeletalMeshComponent* SkelComp = Cast<USkeletalMeshComponent>(SceneComponent.Get());
 		if (SkelComp != nullptr && SkelComp->GetSkeletalMeshAsset() != nullptr)
@@ -902,16 +902,16 @@ public:
 
 private:
 	template<typename FilterMode, typename AreaWeightingMode>
-	FORCEINLINE int32 RandomTriIndex(FNDIRandomHelper& RandHelper, FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData, int32 InstanceIndex);
+	inline int32 RandomTriIndex(FNDIRandomHelper& RandHelper, FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData, int32 InstanceIndex);
 
 	NIAGARA_API void RandomTriangle(FVectorVMExternalFunctionContext& Context);
 	NIAGARA_API void GetTriangleCount(FVectorVMExternalFunctionContext& Context);
 
 	template<typename FilterMode, typename AreaWeightingMode>
-	FORCEINLINE int32 GetFilteredTriangleCount(FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData);
+	inline int32 GetFilteredTriangleCount(FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData);
 
 	template<typename FilterMode, typename AreaWeightingMode>
-	FORCEINLINE int32 GetFilteredTriangleAt(FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData, int32 FilteredIdx);
+	inline int32 GetFilteredTriangleAt(FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData, int32 FilteredIdx);
 	//End of Mesh Sampling
 	//////////////////////////////////////////////////////////////////////////
 
@@ -953,13 +953,13 @@ public:
 
 private:
 	template<typename FilterMode>
-	FORCEINLINE int32 RandomFilteredVertIndex(FNDIRandomHelper& RandHelper, int32 Instance, FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData);
+	inline int32 RandomFilteredVertIndex(FNDIRandomHelper& RandHelper, int32 Instance, FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData);
 
 	template<typename FilterMode>
-	FORCEINLINE int32 GetFilteredVertexCount(FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData);
+	inline int32 GetFilteredVertexCount(FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData);
 
 	template<typename FilterMode>
-	FORCEINLINE int32 GetFilteredVertexAt(FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData, int32 FilteredIdx);
+	inline int32 GetFilteredVertexAt(FSkeletalMeshAccessorHelper& Accessor, FNDISkeletalMesh_InstanceData* InstData, int32 FilteredIdx);
 
 	//End of Vertex Sampling
 	//////////////////////////////////////////////////////////////////////////

@@ -167,10 +167,10 @@ public:
 	NIAGARA_API TArrayView<FNiagaraScriptExecutionContext> GetEventExecutionContexts();
 
 	UE_DEPRECATED(5.4, "Please update your code to handle execution path for different emitter types")
-	FORCEINLINE  FVersionedNiagaraEmitter GetCachedEmitter() const { return VersionedEmitter; }
+	inline  FVersionedNiagaraEmitter GetCachedEmitter() const { return VersionedEmitter; }
 
 	UE_DEPRECATED(5.4, "Please update your code to handle execution path for different emitter types")
-	FORCEINLINE FVersionedNiagaraEmitterData* GetCachedEmitterData()const { return VersionedEmitter.GetEmitterData(); }
+	inline FVersionedNiagaraEmitterData* GetCachedEmitterData()const { return VersionedEmitter.GetEmitterData(); }
 
 	UE_DEPRECATED(5.4, "Please update your code to handle execution path for different emitter types")
 	NIAGARA_API TArray<FNiagaraSpawnInfo>& GetSpawnInfo();

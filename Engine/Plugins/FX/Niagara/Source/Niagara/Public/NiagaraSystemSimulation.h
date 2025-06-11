@@ -123,7 +123,7 @@ struct FNiagaraParameterStoreToDataSetBinding
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void DataSetToParameterStore(FNiagaraParameterStore& ParameterStore, FNiagaraDataSet& DataSet, int32 DataSetInstanceIndex)
+	inline void DataSetToParameterStore(FNiagaraParameterStore& ParameterStore, FNiagaraDataSet& DataSet, int32 DataSetInstanceIndex)
 	{
 #if NIAGARA_NAN_CHECKING
 		DataSet.CheckForNaNs();
@@ -161,7 +161,7 @@ struct FNiagaraParameterStoreToDataSetBinding
 		ParameterStore.OnParameterChange();
 	}
 
-	FORCEINLINE_DEBUGGABLE void ParameterStoreToDataSet(const FNiagaraParameterStore& ParameterStore, FNiagaraDataSet& DataSet, int32 DataSetInstanceIndex)
+	inline void ParameterStoreToDataSet(const FNiagaraParameterStore& ParameterStore, FNiagaraDataSet& DataSet, int32 DataSetInstanceIndex)
 	{
 		FNiagaraDataBuffer& CurrBuffer = DataSet.GetDestinationDataChecked();
 		const uint8* ParameterData = ParameterStore.GetParameterDataArray().GetData();
@@ -288,7 +288,7 @@ public:
 	void PauseInstance(FNiagaraSystemInstance* Instance);
 	void UnpauseInstance(FNiagaraSystemInstance* Instance);
 
-	FORCEINLINE UNiagaraSystem* GetSystem() const { return System; }
+	inline UNiagaraSystem* GetSystem() const { return System; }
 
 	UNiagaraParameterCollectionInstance* GetParameterCollectionInstance(UNiagaraParameterCollection* Collection);
 
@@ -315,11 +315,11 @@ public:
 
 	ETickingGroup GetTickGroup() const { return SystemTickGroup; }
 
-	FORCEINLINE FNiagaraGpuComputeDispatchInterface* GetDispatchInterface() const { return DispatchInterface; }
+	inline FNiagaraGpuComputeDispatchInterface* GetDispatchInterface() const { return DispatchInterface; }
 
 	ENiagaraGPUTickHandlingMode GetGPUTickHandlingMode() const;
 
-	FORCEINLINE UWorld* GetWorld()const{return World;}
+	inline UWorld* GetWorld()const{return World;}
 
 	const FNiagaraTickInfo& GetTickInfo() { return TickInfo; }
 

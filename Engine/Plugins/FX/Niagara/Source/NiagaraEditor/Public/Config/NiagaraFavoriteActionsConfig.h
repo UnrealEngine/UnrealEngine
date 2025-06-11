@@ -56,7 +56,7 @@ struct FNiagaraActionIdentifier
 	}
 };
 
-FORCEINLINE uint32 GetTypeHash(const FNiagaraActionIdentifier& Identity)
+inline uint32 GetTypeHash(const FNiagaraActionIdentifier& Identity)
 {
 	uint32 Hash = 0;
 	

@@ -31,10 +31,10 @@ template<typename TType>
 struct FNiagaraDataSetAccessor : public FNiagaraDataSetAccessorTypeInfo<TType>::TAccessorBaseClass
 {
 	static_assert(!TIsUECoreVariant<TType, double>::Value, "Double core variant. Must be float type!");
-	FORCEINLINE FNiagaraDataSetAccessor<TType>() {}
-	FORCEINLINE explicit FNiagaraDataSetAccessor<TType>(const FNiagaraDataSet& DataSet, const FName VariableName) { FNiagaraDataSetAccessorTypeInfo<TType>::TAccessorBaseClass::Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
-	FORCEINLINE explicit FNiagaraDataSetAccessor<TType>(const FNiagaraDataBuffer* DataBuffer, const FName VariableName) { FNiagaraDataSetAccessorTypeInfo<TType>::TAccessorBaseClass::Init(NiagaraDataSetPrivate::GetCompiledData(DataBuffer), VariableName); }
-	FORCEINLINE explicit FNiagaraDataSetAccessor<TType>(const FNiagaraDataSetCompiledData& DataSetCompiledData, const FName VariableName) { FNiagaraDataSetAccessorTypeInfo<TType>::TAccessorBaseClass::Init(DataSetCompiledData, VariableName); }
+	inline FNiagaraDataSetAccessor<TType>() {}
+	inline explicit FNiagaraDataSetAccessor<TType>(const FNiagaraDataSet& DataSet, const FName VariableName) { FNiagaraDataSetAccessorTypeInfo<TType>::TAccessorBaseClass::Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
+	inline explicit FNiagaraDataSetAccessor<TType>(const FNiagaraDataBuffer* DataBuffer, const FName VariableName) { FNiagaraDataSetAccessorTypeInfo<TType>::TAccessorBaseClass::Init(NiagaraDataSetPrivate::GetCompiledData(DataBuffer), VariableName); }
+	inline explicit FNiagaraDataSetAccessor<TType>(const FNiagaraDataSetCompiledData& DataSetCompiledData, const FName VariableName) { FNiagaraDataSetAccessorTypeInfo<TType>::TAccessorBaseClass::Init(DataSetCompiledData, VariableName); }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -46,7 +46,7 @@ struct FNiagaraDataSetReaderFloat
 	static_assert(!TIsUECoreVariant<TType, double>::Value, "Double core variant. Must be float type!");
 	static constexpr bool bSupportsHalf = FNiagaraDataSetAccessorTypeInfo<TType>::bSupportsHalf;
 
-	FORCEINLINE FNiagaraDataSetReaderFloat() {}
+	inline FNiagaraDataSetReaderFloat() {}
 
 	explicit FNiagaraDataSetReaderFloat(const FNiagaraDataBuffer* DataBuffer, bool bInIsFloat, int32 ComponentIndex)
 		: bIsFloat(bInIsFloat)
@@ -64,14 +64,14 @@ struct FNiagaraDataSetReaderFloat
 		}
 	}
 
-	FORCEINLINE bool IsValid() const { return bIsValid; }
+	inline bool IsValid() const { return bIsValid; }
 
-	FORCEINLINE TType operator[](int32 Index) const
+	inline TType operator[](int32 Index) const
 	{
 		return Get(Index);
 	}
 
-	FORCEINLINE TType Get(int Index) const
+	inline TType Get(int Index) const
 	{
 		check(bIsValid && Index <= NumInstances);
 		TType Value;
@@ -92,7 +92,7 @@ struct FNiagaraDataSetReaderFloat
 		return Value;
 	}
 
-	FORCEINLINE TType GetSafe(int Index, const TType& Default) const
+	inline TType GetSafe(int Index, const TType& Default) const
 	{
 		if (bIsValid && (Index < NumInstances))
 		{
@@ -101,7 +101,7 @@ struct FNiagaraDataSetReaderFloat
 		return Default;
 	}
 
-	FORCEINLINE float GetMaxElement(int32 ElementIndex) const
+	inline float GetMaxElement(int32 ElementIndex) const
 	{
 		check(IsValid());
 		check(ElementIndex < FNiagaraDataSetAccessorTypeInfo<TType>::NumElements);
@@ -125,7 +125,7 @@ struct FNiagaraDataSetReaderFloat
 		}
 	}
 
-	FORCEINLINE void GetMinMaxElement(int32 ElementIndex, float& MinValueOut, float& MaxValueOut) const
+	inline void GetMinMaxElement(int32 ElementIndex, float& MinValueOut, float& MaxValueOut) const
 	{
 		check(IsValid());
 		check(ElementIndex < FNiagaraDataSetAccessorTypeInfo<TType>::NumElements);
@@ -155,7 +155,7 @@ struct FNiagaraDataSetReaderFloat
 		}
 	}
 
-	FORCEINLINE TType GetMax() const
+	inline TType GetMax() const
 	{
 		TType Value;
 		for (int i = 0; i < FNiagaraDataSetAccessorTypeInfo<TType>::NumElements; ++i)
@@ -165,7 +165,7 @@ struct FNiagaraDataSetReaderFloat
 		return Value;
 	}
 
-	FORCEINLINE void GetMinMax(TType& Min, TType& Max) const
+	inline void GetMinMax(TType& Min, TType& Max) const
 	{
 		for (int i = 0; i < FNiagaraDataSetAccessorTypeInfo<TType>::NumElements; ++i)
 		{
@@ -189,12 +189,12 @@ template<typename TType>
 struct FNiagaraDataSetAccessorFloat
 {
 	static_assert(!TIsUECoreVariant<TType, double>::Value, "Double core variant. Must be float type!");
-	FORCEINLINE FNiagaraDataSetAccessorFloat() {}
-	FORCEINLINE explicit FNiagaraDataSetAccessorFloat(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
-	FORCEINLINE explicit FNiagaraDataSetAccessorFloat(const FNiagaraDataBuffer* DataBuffer, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataBuffer), VariableName); }
-	FORCEINLINE explicit FNiagaraDataSetAccessorFloat(const FNiagaraDataSetCompiledData& DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
-	FORCEINLINE explicit FNiagaraDataSetAccessorFloat(const FNiagaraDataSetCompiledData* DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
-	FORCEINLINE void Init(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
+	inline FNiagaraDataSetAccessorFloat() {}
+	inline explicit FNiagaraDataSetAccessorFloat(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
+	inline explicit FNiagaraDataSetAccessorFloat(const FNiagaraDataBuffer* DataBuffer, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataBuffer), VariableName); }
+	inline explicit FNiagaraDataSetAccessorFloat(const FNiagaraDataSetCompiledData& DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
+	inline explicit FNiagaraDataSetAccessorFloat(const FNiagaraDataSetCompiledData* DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
+	inline void Init(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
 
 	void Init(const FNiagaraDataSetCompiledData* DataSetCompiledData, const FName VariableName)
 	{
@@ -243,14 +243,14 @@ struct FNiagaraDataSetAccessorFloat
 		}
 	}
 
-	FORCEINLINE bool IsValid() const { return ComponentIndex != INDEX_NONE; }
+	inline bool IsValid() const { return ComponentIndex != INDEX_NONE; }
 
-	FORCEINLINE static FNiagaraDataSetReaderFloat<TType> CreateReader(const FNiagaraDataSet& DataSet, const FName VariableName) { return FNiagaraDataSetAccessorFloat<TType>(DataSet, VariableName).GetReader(DataSet); }
-	FORCEINLINE static FNiagaraDataSetReaderFloat<TType> CreateReader(const FNiagaraDataBuffer* DataBuffer, const FName VariableName) { return FNiagaraDataSetAccessorFloat<TType>(DataBuffer, VariableName).GetReader(DataBuffer); }
+	inline static FNiagaraDataSetReaderFloat<TType> CreateReader(const FNiagaraDataSet& DataSet, const FName VariableName) { return FNiagaraDataSetAccessorFloat<TType>(DataSet, VariableName).GetReader(DataSet); }
+	inline static FNiagaraDataSetReaderFloat<TType> CreateReader(const FNiagaraDataBuffer* DataBuffer, const FName VariableName) { return FNiagaraDataSetAccessorFloat<TType>(DataBuffer, VariableName).GetReader(DataBuffer); }
 	//FORCEINLINE static FNiagaraDataSetWriterFloat<TType> CreateWriter(const FNiagaraDataSet& DataSet, const FName VariableName) { return FNiagaraDataSetAccessorFloat<TType>(DataSet, VariableName).GetWriter(DataSet); }
 
-	FORCEINLINE FNiagaraDataSetReaderFloat<TType> GetReader(const FNiagaraDataSet& DataSet) const { return FNiagaraDataSetReaderFloat<TType>(NiagaraDataSetPrivate::GetCurrentData(DataSet), bIsFloat, ComponentIndex); }
-	FORCEINLINE FNiagaraDataSetReaderFloat<TType> GetReader(const FNiagaraDataBuffer* Data) const { return FNiagaraDataSetReaderFloat<TType>(Data, bIsFloat, ComponentIndex); }
+	inline FNiagaraDataSetReaderFloat<TType> GetReader(const FNiagaraDataSet& DataSet) const { return FNiagaraDataSetReaderFloat<TType>(NiagaraDataSetPrivate::GetCurrentData(DataSet), bIsFloat, ComponentIndex); }
+	inline FNiagaraDataSetReaderFloat<TType> GetReader(const FNiagaraDataBuffer* Data) const { return FNiagaraDataSetReaderFloat<TType>(Data, bIsFloat, ComponentIndex); }
 	//FORCEINLINE FNiagaraDataSetWriterFloat<TType> GetWriter(const FNiagaraDataSet& DataSet) const { return FNiagaraDataSetWriterFloat<TType>(NiagaraDataSetPrivate::GetDestinationData(DataSet), bIsFloat, ComponentIndex); }
 
 private:
@@ -355,7 +355,7 @@ struct FNiagaraDataSetAccessorTypeInfo<FQuat4f>
 template<typename TType>
 struct FNiagaraDataSetReaderInt32
 {
-	FORCEINLINE FNiagaraDataSetReaderInt32() { }
+	inline FNiagaraDataSetReaderInt32() { }
 
 	explicit FNiagaraDataSetReaderInt32(const FNiagaraDataBuffer* DataBuffer, int32 ComponentIndex)
 	{
@@ -371,14 +371,14 @@ struct FNiagaraDataSetReaderInt32
 		}
 	}
 
-	FORCEINLINE bool IsValid() const { return bIsValid; }
+	inline bool IsValid() const { return bIsValid; }
 
-	FORCEINLINE TType operator[](int32 Index) const
+	inline TType operator[](int32 Index) const
 	{
 		return Get(Index);
 	}
 
-	FORCEINLINE TType Get(int Index) const
+	inline TType Get(int Index) const
 	{
 		check(bIsValid && Index <= NumInstances);
 		TType Value;
@@ -389,7 +389,7 @@ struct FNiagaraDataSetReaderInt32
 		return Value;
 	}
 
-	FORCEINLINE TType GetSafe(int Index, const TType& Default) const
+	inline TType GetSafe(int Index, const TType& Default) const
 	{
 		if (bIsValid && (Index < NumInstances))
 		{
@@ -407,7 +407,7 @@ private:
 template<typename TType>
 struct FNiagaraDataSetWriterInt32
 {
-	FORCEINLINE FNiagaraDataSetWriterInt32() { }
+	inline FNiagaraDataSetWriterInt32() { }
 
 	explicit FNiagaraDataSetWriterInt32(FNiagaraDataBuffer* DataBuffer, int32 ComponentIndex)
 	{
@@ -423,9 +423,9 @@ struct FNiagaraDataSetWriterInt32
 		}
 	}
 
-	FORCEINLINE bool IsValid() const { return bIsValid; }
+	inline bool IsValid() const { return bIsValid; }
 
-	FORCEINLINE void Set(int Index, const TType& Value)
+	inline void Set(int Index, const TType& Value)
 	{
 		check(bIsValid && Index <= NumInstances);
 		for (int i = 0; i < FNiagaraDataSetAccessorTypeInfo<TType>::NumElements; ++i)
@@ -434,7 +434,7 @@ struct FNiagaraDataSetWriterInt32
 		}
 	}
 
-	FORCEINLINE void SetSafe(int Index, const TType& Value)
+	inline void SetSafe(int Index, const TType& Value)
 	{
 		if (bIsValid && Index <= NumInstances)
 		{
@@ -459,14 +459,14 @@ private:
 template<typename TType>
 struct FNiagaraDataSetAccessorInt32
 {
-	FORCEINLINE FNiagaraDataSetAccessorInt32() {}
-	FORCEINLINE explicit FNiagaraDataSetAccessorInt32(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
-	FORCEINLINE explicit FNiagaraDataSetAccessorInt32(const FNiagaraDataBuffer* DataBuffer, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataBuffer), VariableName); }
-	FORCEINLINE explicit FNiagaraDataSetAccessorInt32(const FNiagaraDataSetCompiledData& DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
-	FORCEINLINE explicit FNiagaraDataSetAccessorInt32(const FNiagaraDataSetCompiledData* DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
-	FORCEINLINE void Init(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
+	inline FNiagaraDataSetAccessorInt32() {}
+	inline explicit FNiagaraDataSetAccessorInt32(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
+	inline explicit FNiagaraDataSetAccessorInt32(const FNiagaraDataBuffer* DataBuffer, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataBuffer), VariableName); }
+	inline explicit FNiagaraDataSetAccessorInt32(const FNiagaraDataSetCompiledData& DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
+	inline explicit FNiagaraDataSetAccessorInt32(const FNiagaraDataSetCompiledData* DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
+	inline void Init(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
 
-	FORCEINLINE void Init(const FNiagaraDataSetCompiledData* DataSetCompiledData, const FName VariableName)
+	inline void Init(const FNiagaraDataSetCompiledData* DataSetCompiledData, const FName VariableName)
 	{
 		if (DataSetCompiledData != nullptr)
 		{
@@ -489,15 +489,15 @@ struct FNiagaraDataSetAccessorInt32
 		}
 	}
 
-	FORCEINLINE bool IsValid() const { return ComponentIndex != INDEX_NONE; }
+	inline bool IsValid() const { return ComponentIndex != INDEX_NONE; }
 
-	FORCEINLINE static FNiagaraDataSetReaderInt32<TType> CreateReader(const FNiagaraDataSet& DataSet, const FName VariableName) { return FNiagaraDataSetAccessorInt32<TType>(DataSet, VariableName).GetReader(DataSet); }
-	FORCEINLINE static FNiagaraDataSetReaderInt32<TType> CreateReader(const FNiagaraDataBuffer* Data, const FName VariableName) { return FNiagaraDataSetAccessorInt32<TType>(Data, VariableName).GetReader(Data); }
-	FORCEINLINE static FNiagaraDataSetWriterInt32<TType> CreateWriter(const FNiagaraDataSet& DataSet, const FName VariableName) { return FNiagaraDataSetAccessorInt32<TType>(DataSet, VariableName).GetWriter(DataSet); }
+	inline static FNiagaraDataSetReaderInt32<TType> CreateReader(const FNiagaraDataSet& DataSet, const FName VariableName) { return FNiagaraDataSetAccessorInt32<TType>(DataSet, VariableName).GetReader(DataSet); }
+	inline static FNiagaraDataSetReaderInt32<TType> CreateReader(const FNiagaraDataBuffer* Data, const FName VariableName) { return FNiagaraDataSetAccessorInt32<TType>(Data, VariableName).GetReader(Data); }
+	inline static FNiagaraDataSetWriterInt32<TType> CreateWriter(const FNiagaraDataSet& DataSet, const FName VariableName) { return FNiagaraDataSetAccessorInt32<TType>(DataSet, VariableName).GetWriter(DataSet); }
 
-	FORCEINLINE FNiagaraDataSetReaderInt32<TType> GetReader(const FNiagaraDataSet& DataSet) const { return FNiagaraDataSetReaderInt32<TType>(NiagaraDataSetPrivate::GetCurrentData(DataSet), ComponentIndex); }
-	FORCEINLINE FNiagaraDataSetReaderInt32<TType> GetReader(const FNiagaraDataBuffer* Data) const { return FNiagaraDataSetReaderInt32<TType>(Data, ComponentIndex); }
-	FORCEINLINE FNiagaraDataSetWriterInt32<TType> GetWriter(const FNiagaraDataSet& DataSet) const { return FNiagaraDataSetWriterInt32<TType>(NiagaraDataSetPrivate::GetDestinationData(DataSet), ComponentIndex); }
+	inline FNiagaraDataSetReaderInt32<TType> GetReader(const FNiagaraDataSet& DataSet) const { return FNiagaraDataSetReaderInt32<TType>(NiagaraDataSetPrivate::GetCurrentData(DataSet), ComponentIndex); }
+	inline FNiagaraDataSetReaderInt32<TType> GetReader(const FNiagaraDataBuffer* Data) const { return FNiagaraDataSetReaderInt32<TType>(Data, ComponentIndex); }
+	inline FNiagaraDataSetWriterInt32<TType> GetWriter(const FNiagaraDataSet& DataSet) const { return FNiagaraDataSetWriterInt32<TType>(NiagaraDataSetPrivate::GetDestinationData(DataSet), ComponentIndex); }
 
 private:
 	int32 ComponentIndex = INDEX_NONE;
@@ -537,7 +537,7 @@ struct FNiagaraDataSetAccessorTypeInfo<ENiagaraExecutionState>
 template<typename TType>
 struct FNiagaraDataSetReaderStruct
 {
-	FORCEINLINE FNiagaraDataSetReaderStruct() {}
+	inline FNiagaraDataSetReaderStruct() {}
 
 	explicit FNiagaraDataSetReaderStruct(const FNiagaraDataBuffer* DataBuffer, int32 FloatComponentIndex, int32 Int32ComponentIndex)
 	{
@@ -553,20 +553,20 @@ struct FNiagaraDataSetReaderStruct
 		}
 	}
 
-	FORCEINLINE bool IsValid() const { return bIsValid; }
+	inline bool IsValid() const { return bIsValid; }
 
-	FORCEINLINE TType operator[](int32 Index) const
+	inline TType operator[](int32 Index) const
 	{
 		return Get(Index);
 	}
 
-	FORCEINLINE TType Get(int Index) const
+	inline TType Get(int Index) const
 	{
 		check(bIsValid && Index <= NumInstances);
 		return FNiagaraDataSetAccessorTypeInfo<TType>::ReadStruct(Index, FloatComponents, Int32Components, ComponentStride);
 	}
 
-	FORCEINLINE TType GetSafe(int Index, const TType& Default) const
+	inline TType GetSafe(int Index, const TType& Default) const
 	{
 		if (bIsValid && (Index < NumInstances))
 		{
@@ -575,7 +575,7 @@ struct FNiagaraDataSetReaderStruct
 		return Default;
 	}
 
-	FORCEINLINE int32 GetNumInstances()const { return NumInstances; }
+	inline int32 GetNumInstances()const { return NumInstances; }
 
 private:
 	bool bIsValid = false;
@@ -592,11 +592,11 @@ private:
 template<typename TType>
 struct FNiagaraDataSetAccessorStruct
 {
-	FORCEINLINE FNiagaraDataSetAccessorStruct() {}
-	FORCEINLINE explicit FNiagaraDataSetAccessorStruct(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
-	FORCEINLINE explicit FNiagaraDataSetAccessorStruct(const FNiagaraDataSetCompiledData& DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
-	FORCEINLINE explicit FNiagaraDataSetAccessorStruct(const FNiagaraDataSetCompiledData* DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
-	FORCEINLINE void Init(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
+	inline FNiagaraDataSetAccessorStruct() {}
+	inline explicit FNiagaraDataSetAccessorStruct(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
+	inline explicit FNiagaraDataSetAccessorStruct(const FNiagaraDataSetCompiledData& DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
+	inline explicit FNiagaraDataSetAccessorStruct(const FNiagaraDataSetCompiledData* DataSetCompiledData, const FName VariableName) { Init(DataSetCompiledData, VariableName); }
+	inline void Init(const FNiagaraDataSet& DataSet, const FName VariableName) { Init(NiagaraDataSetPrivate::GetCompiledData(DataSet), VariableName); }
 
 	void Init(const FNiagaraDataSetCompiledData* DataSetCompiledData, const FName VariableName)
 	{
@@ -627,15 +627,15 @@ struct FNiagaraDataSetAccessorStruct
 		}
 	}
 
-	FORCEINLINE bool IsValid() const { return bIsValid; }
+	inline bool IsValid() const { return bIsValid; }
 
-	FORCEINLINE static FNiagaraDataSetReaderStruct<TType> CreateReader(const FNiagaraDataSet& DataSet, const FName VariableName) { return FNiagaraDataSetAccessorStruct<TType>(DataSet, VariableName).GetReader(DataSet); }
+	inline static FNiagaraDataSetReaderStruct<TType> CreateReader(const FNiagaraDataSet& DataSet, const FName VariableName) { return FNiagaraDataSetAccessorStruct<TType>(DataSet, VariableName).GetReader(DataSet); }
 	//FORCEINLINE static FNiagaraDataSetWriterStruct<TType> CreateWriter(const FNiagaraDataSet& DataSet, const FName VariableName) { return FNiagaraDataSetAccessorStruct<TType>(DataSet, VariableName).GetWriter(DataSet); }
 
-	FORCEINLINE FNiagaraDataSetReaderStruct<TType> GetReader(const FNiagaraDataSet& DataSet) const { return FNiagaraDataSetReaderStruct<TType>(NiagaraDataSetPrivate::GetCurrentData(DataSet), FloatComponentIndex, Int32ComponentIndex); }
+	inline FNiagaraDataSetReaderStruct<TType> GetReader(const FNiagaraDataSet& DataSet) const { return FNiagaraDataSetReaderStruct<TType>(NiagaraDataSetPrivate::GetCurrentData(DataSet), FloatComponentIndex, Int32ComponentIndex); }
 	//FNiagaraDataSetReaderStruct<TType> GetWriter(const FNiagaraDataSet& DataSet) { return FNiagaraDataSetReaderStruct<TType>(NiagaraDataSetPrivate::GetDestinationData(DataSet), FloatComponentIndex, Int32ComponentIndex); }
 
-	FORCEINLINE FNiagaraDataSetReaderStruct<TType> GetReader(const FNiagaraDataBuffer* DataBuffer) const { return FNiagaraDataSetReaderStruct<TType>(DataBuffer, FloatComponentIndex, Int32ComponentIndex); }
+	inline FNiagaraDataSetReaderStruct<TType> GetReader(const FNiagaraDataBuffer* DataBuffer) const { return FNiagaraDataSetReaderStruct<TType>(DataBuffer, FloatComponentIndex, Int32ComponentIndex); }
 private:
 	bool bIsValid = false;
 	int32 FloatComponentIndex = INDEX_NONE;

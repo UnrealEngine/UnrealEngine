@@ -56,7 +56,7 @@ public:
 	virtual bool HasRayTracingRepresentation() const override { return true; }
 #endif
 
-	FORCEINLINE const FMatrix& GetLocalToWorldInverse() const { return LocalToWorldInverse; }
+	inline const FMatrix& GetLocalToWorldInverse() const { return LocalToWorldInverse; }
 
 	NIAGARA_API const FVector3f& GetLWCRenderTile() const;
 

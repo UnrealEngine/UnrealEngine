@@ -74,30 +74,30 @@ public:
 	void Init(FNiagaraSystemInstance* InSystemInstance);
 	void Destroy();
 
-	FORCEINLINE TArrayView<FNiagaraComputeInstanceData> GetInstances() const
+	inline TArrayView<FNiagaraComputeInstanceData> GetInstances() const
 	{
 		return MakeArrayView(reinterpret_cast<FNiagaraComputeInstanceData*>(InstanceData_ParamData_Packed), InstanceCount);
 	};
 
-	FORCEINLINE void GetGlobalParameters(const FNiagaraComputeInstanceData& InstanceData, void* OutputParameters) const
+	inline void GetGlobalParameters(const FNiagaraComputeInstanceData& InstanceData, void* OutputParameters) const
 	{
 		const uint32 ParamSize = sizeof(FNiagaraGlobalParameters) * (InstanceData.Context->HasInterpolationParameters ? 2 : 1);
 		FMemory::Memcpy(OutputParameters, GlobalParamData, ParamSize);
 	}
 
-	FORCEINLINE void GetSystemParameters(const FNiagaraComputeInstanceData& InstanceData, void* OutputParameters) const
+	inline void GetSystemParameters(const FNiagaraComputeInstanceData& InstanceData, void* OutputParameters) const
 	{
 		const uint32 ParamSize = sizeof(FNiagaraSystemParameters) * (InstanceData.Context->HasInterpolationParameters ? 2 : 1);
 		FMemory::Memcpy(OutputParameters, SystemParamData, ParamSize);
 	}
 
-	FORCEINLINE void GetOwnerParameters(const FNiagaraComputeInstanceData& InstanceData, void* OutputParameters) const
+	inline void GetOwnerParameters(const FNiagaraComputeInstanceData& InstanceData, void* OutputParameters) const
 	{
 		const uint32 ParamSize = sizeof(FNiagaraOwnerParameters) * (InstanceData.Context->HasInterpolationParameters ? 2 : 1);
 		FMemory::Memcpy(OutputParameters, OwnerParamData, ParamSize);
 	}
 
-	FORCEINLINE void GetEmitterParameters(const FNiagaraComputeInstanceData& InstanceData, void* OutputParameters) const
+	inline void GetEmitterParameters(const FNiagaraComputeInstanceData& InstanceData, void* OutputParameters) const
 	{
 		const uint32 ParamSize = sizeof(FNiagaraEmitterParameters) * (InstanceData.Context->HasInterpolationParameters ? 2 : 1);
 		FMemory::Memcpy(OutputParameters, InstanceData.EmitterParamData, ParamSize);
@@ -105,7 +105,7 @@ public:
 
 	void BuildUniformBuffers();
 
-	FORCEINLINE FRHIUniformBuffer* GetExternalUniformBuffer(const FNiagaraComputeInstanceData& InstanceData, bool bPrevious) const
+	inline FRHIUniformBuffer* GetExternalUniformBuffer(const FNiagaraComputeInstanceData& InstanceData, bool bPrevious) const
 	{
 		const int32 InstanceIndex = UE_PTRDIFF_TO_INT32(&InstanceData - GetInstances().GetData());
 		const int32 BufferIndex = InstanceIndex + (bPrevious ? InstanceCount : 0);

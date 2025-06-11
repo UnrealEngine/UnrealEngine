@@ -90,7 +90,7 @@ protected:
 
 private:
 	template<typename UseLUT>
-	FORCEINLINE_DEBUGGABLE FLinearColor SampleCurveInternal(float X);
+	inline FLinearColor SampleCurveInternal(float X);
 
 	static NIAGARA_API const FName SampleCurveName;
 };

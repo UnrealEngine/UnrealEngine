@@ -60,7 +60,7 @@ struct FModuleLocationVertSurfaceInstancePayload
 		BoneVelocities = TPreallocatedArrayProxy<FVector3f>((uint8*)this + StructOffset, FixedArraySize);
 	}
 
-	FORCEINLINE bool MeshIsValid() { return SourceComponent.IsValid() && MeshMinLOD != INDEX_NONE; }
+	inline bool MeshIsValid() { return SourceComponent.IsValid() && MeshMinLOD != INDEX_NONE; }
 };
 
 /** ModuleLocationVertSurface per-particle payload - only used if updating each frame */

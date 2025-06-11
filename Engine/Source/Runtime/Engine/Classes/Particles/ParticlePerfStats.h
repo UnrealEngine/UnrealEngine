@@ -99,7 +99,7 @@ struct FParticlePerfStats_GT
 		return *this;
 	}
 
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		NumInstances = 0;
 		TickGameThreadCycles = 0;
@@ -110,11 +110,11 @@ struct FParticlePerfStats_GT
 		WaitCycles = 0;
 	}
 
-	FORCEINLINE uint64 GetTotalCycles_GTOnly() const { return TickGameThreadCycles + FinalizeCycles + ActivationCycles + WaitCycles; }
-	FORCEINLINE uint64 GetPerInstanceAvgCycles_GTOnly() const { return NumInstances > 0 ? GetTotalCycles_GTOnly() / NumInstances : 0; }
+	inline uint64 GetTotalCycles_GTOnly() const { return TickGameThreadCycles + FinalizeCycles + ActivationCycles + WaitCycles; }
+	inline uint64 GetPerInstanceAvgCycles_GTOnly() const { return NumInstances > 0 ? GetTotalCycles_GTOnly() / NumInstances : 0; }
 
-	FORCEINLINE uint64 GetTotalCycles() const { return GetTotalCycles_GTOnly() + TickConcurrentCycles + EndOfFrameCycles; }
-	FORCEINLINE uint64 GetPerInstanceAvgCycles() const { return NumInstances > 0 ? GetTotalCycles() / NumInstances : 0; }
+	inline uint64 GetTotalCycles() const { return GetTotalCycles_GTOnly() + TickConcurrentCycles + EndOfFrameCycles; }
+	inline uint64 GetPerInstanceAvgCycles() const { return NumInstances > 0 ? GetTotalCycles() / NumInstances : 0; }
 };
 
 /** Stats gathered on the render thread. */
@@ -125,14 +125,14 @@ struct FParticlePerfStats_RT
 	uint64 GetDynamicMeshElementsCycles = 0;
 	
 	FParticlePerfStats_RT()	{ Reset();	}
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		NumInstances = 0;
 		RenderUpdateCycles = 0;
 		GetDynamicMeshElementsCycles = 0;
 	}
-	FORCEINLINE uint64 GetTotalCycles() const { return RenderUpdateCycles + GetDynamicMeshElementsCycles; }
-	FORCEINLINE uint64 GetPerInstanceAvgCycles() const { return NumInstances > 0 ? (RenderUpdateCycles + GetDynamicMeshElementsCycles) / NumInstances : 0; }
+	inline uint64 GetTotalCycles() const { return RenderUpdateCycles + GetDynamicMeshElementsCycles; }
+	inline uint64 GetPerInstanceAvgCycles() const { return NumInstances > 0 ? (RenderUpdateCycles + GetDynamicMeshElementsCycles) / NumInstances : 0; }
 
 	FParticlePerfStats_RT& operator+=(FParticlePerfStats_RT& Other)
 	{
@@ -149,11 +149,11 @@ struct FParticlePerfStats_GPU
 	uint64 NumInstances = 0;
 	uint64 TotalMicroseconds = 0;
 
-	FORCEINLINE uint64 GetTotalMicroseconds() const { return TotalMicroseconds; }
-	FORCEINLINE uint64 GetPerInstanceAvgMicroseconds() const { return NumInstances > 0 ? GetTotalMicroseconds() / NumInstances : 0; }
+	inline uint64 GetTotalMicroseconds() const { return TotalMicroseconds; }
+	inline uint64 GetPerInstanceAvgMicroseconds() const { return NumInstances > 0 ? GetTotalMicroseconds() / NumInstances : 0; }
 
 	FParticlePerfStats_GPU() { Reset(); }
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		NumInstances = 0;
 		TotalMicroseconds = 0;
@@ -177,12 +177,12 @@ struct FParticlePerfStats
 	ENGINE_API void Tick();
 	ENGINE_API void TickRT();
 
-	FORCEINLINE static bool GetCSVStatsEnabled() { return bCSVStatsEnabled.Load(EMemoryOrder::Relaxed); }
-	FORCEINLINE static bool GetStatsEnabled() { return bStatsEnabled.Load(EMemoryOrder::Relaxed); }
-	FORCEINLINE static bool GetGatherWorldStats() { return WorldStatsReaders.Load(EMemoryOrder::Relaxed) > 0; }
-	FORCEINLINE static bool GetGatherSystemStats() { return SystemStatsReaders.Load(EMemoryOrder::Relaxed) > 0; }
-	FORCEINLINE static bool GetGatherComponentStats() { return ComponentStatsReaders.Load(EMemoryOrder::Relaxed) > 0; }
-	FORCEINLINE static bool ShouldGatherStats() 
+	inline static bool GetCSVStatsEnabled() { return bCSVStatsEnabled.Load(EMemoryOrder::Relaxed); }
+	inline static bool GetStatsEnabled() { return bStatsEnabled.Load(EMemoryOrder::Relaxed); }
+	inline static bool GetGatherWorldStats() { return WorldStatsReaders.Load(EMemoryOrder::Relaxed) > 0; }
+	inline static bool GetGatherSystemStats() { return SystemStatsReaders.Load(EMemoryOrder::Relaxed) > 0; }
+	inline static bool GetGatherComponentStats() { return ComponentStatsReaders.Load(EMemoryOrder::Relaxed) > 0; }
+	inline static bool ShouldGatherStats() 
 	{
 		return GetStatsEnabled() && 
 			(GetGatherWorldStats() 
@@ -196,16 +196,16 @@ struct FParticlePerfStats
 	}
 
 
-	FORCEINLINE static void SetCSVStatsEnabled(bool bEnabled) { bCSVStatsEnabled.Store(bEnabled); }
-	FORCEINLINE static void SetStatsEnabled(bool bEnabled) { bStatsEnabled.Store(bEnabled); }
-	FORCEINLINE static void AddWorldStatReader() { ++WorldStatsReaders; }
-	FORCEINLINE static void RemoveWorldStatReader() { --WorldStatsReaders; }
-	FORCEINLINE static void AddSystemStatReader() { ++SystemStatsReaders; }
-	FORCEINLINE static void RemoveSystemStatReader() { --SystemStatsReaders; }
-	FORCEINLINE static void AddComponentStatReader() { ++ComponentStatsReaders; }
-	FORCEINLINE static void RemoveComponentStatReader() { --ComponentStatsReaders; }
+	inline static void SetCSVStatsEnabled(bool bEnabled) { bCSVStatsEnabled.Store(bEnabled); }
+	inline static void SetStatsEnabled(bool bEnabled) { bStatsEnabled.Store(bEnabled); }
+	inline static void AddWorldStatReader() { ++WorldStatsReaders; }
+	inline static void RemoveWorldStatReader() { --WorldStatsReaders; }
+	inline static void AddSystemStatReader() { ++SystemStatsReaders; }
+	inline static void RemoveSystemStatReader() { --SystemStatsReaders; }
+	inline static void AddComponentStatReader() { ++ComponentStatsReaders; }
+	inline static void RemoveComponentStatReader() { --ComponentStatsReaders; }
 
-	static FORCEINLINE FParticlePerfStats* GetStats(const UWorld* World)
+	static inline FParticlePerfStats* GetStats(const UWorld* World)
 	{
 		if (World && GetGatherWorldStats() && GetStatsEnabled())
 		{
@@ -214,7 +214,7 @@ struct FParticlePerfStats
 		return nullptr;
 	}
 	
-	static FORCEINLINE FParticlePerfStats* GetStats(const UFXSystemAsset* System)
+	static inline FParticlePerfStats* GetStats(const UFXSystemAsset* System)
 	{
 	#if WITH_PER_SYSTEM_PARTICLE_PERF_STATS
 		if (System && GetGatherSystemStats() && GetStatsEnabled())
@@ -225,7 +225,7 @@ struct FParticlePerfStats
 		return nullptr;
 	}
 
-	static FORCEINLINE FParticlePerfStats* GetStats(const UFXSystemComponent* Component)
+	static inline FParticlePerfStats* GetStats(const UFXSystemComponent* Component)
 	{
 	#if WITH_PER_COMPONENT_PARTICLE_PERF_STATS
 		if (Component && GetGatherComponentStats() && GetStatsEnabled())
@@ -253,19 +253,19 @@ struct FParticlePerfStats
 	FParticlePerfStats_GPU GPUStats;
 
 	/** Returns the current frame Game Thread stats. */
-	FORCEINLINE FParticlePerfStats_GT& GetGameThreadStats()
+	inline FParticlePerfStats_GT& GetGameThreadStats()
 	{
 		return GameThreadStats; 
 	}
 
 	/** Returns the current frame Render Thread stats. */
-	FORCEINLINE FParticlePerfStats_RT& GetRenderThreadStats()
+	inline FParticlePerfStats_RT& GetRenderThreadStats()
 	{
 		return RenderThreadStats;
 	}
 
 	/** Returns the current frame GPU stats. */
-	FORCEINLINE FParticlePerfStats_GPU& GetGPUStats()
+	inline FParticlePerfStats_GPU& GetGPUStats()
 	{
 		return GPUStats;
 	}
@@ -310,67 +310,67 @@ struct FParticlePerfStatsContext
 #endif
 	{}
 
-	FORCEINLINE FParticlePerfStatsContext(FParticlePerfStats* InWorldStats, FParticlePerfStats* InSystemStats, FParticlePerfStats* InComponentStats)
+	inline FParticlePerfStatsContext(FParticlePerfStats* InWorldStats, FParticlePerfStats* InSystemStats, FParticlePerfStats* InComponentStats)
 	{
 		SetWorldStats(InWorldStats);
 		SetSystemStats(InSystemStats);
 		SetComponentStats(InComponentStats);
 	}
 
-	FORCEINLINE FParticlePerfStatsContext(FParticlePerfStats* InWorldStats, FParticlePerfStats* InSystemStats)
+	inline FParticlePerfStatsContext(FParticlePerfStats* InWorldStats, FParticlePerfStats* InSystemStats)
 	{
 		SetWorldStats(InWorldStats);
 		SetSystemStats(InSystemStats);
 	}
 
-	FORCEINLINE FParticlePerfStatsContext(FParticlePerfStats* InComponentStats)
+	inline FParticlePerfStatsContext(FParticlePerfStats* InComponentStats)
 	{
 		SetComponentStats(InComponentStats);
 	}
 
-	FORCEINLINE FParticlePerfStatsContext(const UWorld* InWorld, const UFXSystemAsset* InSystem, const UFXSystemComponent* InComponent)
+	inline FParticlePerfStatsContext(const UWorld* InWorld, const UFXSystemAsset* InSystem, const UFXSystemComponent* InComponent)
 	{
 		SetWorldStats(FParticlePerfStats::GetStats(InWorld));
 		SetSystemStats(FParticlePerfStats::GetStats(InSystem));
 		SetComponentStats(FParticlePerfStats::GetStats(InComponent));
 	}
 
-	FORCEINLINE FParticlePerfStatsContext(const UWorld* InWorld, const UFXSystemAsset* InSystem)
+	inline FParticlePerfStatsContext(const UWorld* InWorld, const UFXSystemAsset* InSystem)
 	{
 		SetWorldStats(FParticlePerfStats::GetStats(InWorld));
 		SetSystemStats(FParticlePerfStats::GetStats(InSystem));
 	}
 
-	FORCEINLINE FParticlePerfStatsContext(const UFXSystemComponent* InComponent)
+	inline FParticlePerfStatsContext(const UFXSystemComponent* InComponent)
 	{
 		SetComponentStats(FParticlePerfStats::GetStats(InComponent));
 	}
 
-	FORCEINLINE bool IsValid()
+	inline bool IsValid()
 	{
 		return GetWorldStats() != nullptr || GetSystemStats() != nullptr || GetComponentStats() != nullptr;
 	}
 
 	FParticlePerfStats* WorldStats = nullptr;
-	FORCEINLINE FParticlePerfStats* GetWorldStats() { return WorldStats; }
-	FORCEINLINE void SetWorldStats(FParticlePerfStats* Stats) { WorldStats = Stats; }
+	inline FParticlePerfStats* GetWorldStats() { return WorldStats; }
+	inline void SetWorldStats(FParticlePerfStats* Stats) { WorldStats = Stats; }
 
 #if WITH_PER_SYSTEM_PARTICLE_PERF_STATS
 	FParticlePerfStats* SystemStats = nullptr;
-	FORCEINLINE FParticlePerfStats* GetSystemStats() { return SystemStats; }
-	FORCEINLINE void SetSystemStats(FParticlePerfStats* Stats) { SystemStats = Stats; }
+	inline FParticlePerfStats* GetSystemStats() { return SystemStats; }
+	inline void SetSystemStats(FParticlePerfStats* Stats) { SystemStats = Stats; }
 #else
-	FORCEINLINE FParticlePerfStats* GetSystemStats() { return nullptr; }
-	FORCEINLINE void SetSystemStats(FParticlePerfStats* Stats) { }
+	inline FParticlePerfStats* GetSystemStats() { return nullptr; }
+	inline void SetSystemStats(FParticlePerfStats* Stats) { }
 #endif
 
 #if WITH_PER_COMPONENT_PARTICLE_PERF_STATS
 	FParticlePerfStats* ComponentStats = nullptr;
-	FORCEINLINE FParticlePerfStats* GetComponentStats() { return ComponentStats; }
-	FORCEINLINE void SetComponentStats(FParticlePerfStats* Stats) { ComponentStats = Stats; }
+	inline FParticlePerfStats* GetComponentStats() { return ComponentStats; }
+	inline void SetComponentStats(FParticlePerfStats* Stats) { ComponentStats = Stats; }
 #else
-	FORCEINLINE FParticlePerfStats* GetComponentStats() { return nullptr; }
-	FORCEINLINE void SetComponentStats(FParticlePerfStats* Stats) { }
+	inline FParticlePerfStats* GetComponentStats() { return nullptr; }
+	inline void SetComponentStats(FParticlePerfStats* Stats) { }
 #endif
 };
 
@@ -379,7 +379,7 @@ typedef TFunction<void(FParticlePerfStats* Stats, uint64 Cycles)> FParticlePerfS
 template<typename TWriterFunc>
 struct FParticlePerfStatScope
 {
-	FORCEINLINE FParticlePerfStatScope(FParticlePerfStatsContext InContext, int32 InCount=0)
+	inline FParticlePerfStatScope(FParticlePerfStatsContext InContext, int32 InCount=0)
 	: Context(InContext)
 	, StartCycles(INDEX_NONE)
 	, Count(InCount)
@@ -390,7 +390,7 @@ struct FParticlePerfStatScope
 		}
 	}
 
-	FORCEINLINE ~FParticlePerfStatScope()
+	inline ~FParticlePerfStatScope()
 	{
 		if (StartCycles != INDEX_NONE)
 		{
@@ -409,7 +409,7 @@ struct FParticlePerfStatScope
 #define PARTICLE_PERF_STAT_CYCLES_COMMON(CONTEXT, THREAD, NAME)\
 struct FParticlePerfStatsWriterCycles_##THREAD##_##NAME\
 {\
-	FORCEINLINE static void Write(FParticlePerfStats* Stats, uint64 Cycles, int32 Count)\
+	inline static void Write(FParticlePerfStats* Stats, uint64 Cycles, int32 Count)\
 	{\
 		if (Stats){ Stats->Get##THREAD##Stats().NAME##Cycles += Cycles;	}\
 	}\
@@ -419,7 +419,7 @@ FParticlePerfStatScope<FParticlePerfStatsWriterCycles_##THREAD##_##NAME> ANONYMO
 #define PARTICLE_PERF_STAT_CYCLES_WITH_COUNT_COMMON(CONTEXT, THREAD, NAME, COUNT)\
 struct FParticlePerfStatsWriterCyclesAndCount_##THREAD##_##NAME\
 {\
-	FORCEINLINE static void Write(FParticlePerfStats* Stats, uint64 Cycles, int32 Count)\
+	inline static void Write(FParticlePerfStats* Stats, uint64 Cycles, int32 Count)\
 	{\
 		if(Stats)\
 		{\
@@ -446,12 +446,12 @@ FParticlePerfStatScope<FParticlePerfStatsWriterCyclesAndCount_##THREAD##_##NAME>
 
 struct FParticlePerfStatsContext
 {
-	FORCEINLINE FParticlePerfStatsContext(FParticlePerfStats* InWorldStats, FParticlePerfStats* InSystemStats, FParticlePerfStats* InComponentStats){}
-	FORCEINLINE FParticlePerfStatsContext(FParticlePerfStats* InWorldStats, FParticlePerfStats* InSystemStats) {}
-	FORCEINLINE FParticlePerfStatsContext(FParticlePerfStats* InComponentStats) {}
-	FORCEINLINE FParticlePerfStatsContext(UWorld* InWorld, UFXSystemAsset* InSystem, const UFXSystemComponent* InComponent) {}
-	FORCEINLINE FParticlePerfStatsContext(UWorld* InWorld, UFXSystemAsset* InSystem) {}
-	FORCEINLINE FParticlePerfStatsContext(const UFXSystemComponent* InComponent) {}
+	inline FParticlePerfStatsContext(FParticlePerfStats* InWorldStats, FParticlePerfStats* InSystemStats, FParticlePerfStats* InComponentStats){}
+	inline FParticlePerfStatsContext(FParticlePerfStats* InWorldStats, FParticlePerfStats* InSystemStats) {}
+	inline FParticlePerfStatsContext(FParticlePerfStats* InComponentStats) {}
+	inline FParticlePerfStatsContext(UWorld* InWorld, UFXSystemAsset* InSystem, const UFXSystemComponent* InComponent) {}
+	inline FParticlePerfStatsContext(UWorld* InWorld, UFXSystemAsset* InSystem) {}
+	inline FParticlePerfStatsContext(const UFXSystemComponent* InComponent) {}
 };
 
 #endif //WITH_PARTICLE_PERF_STATS

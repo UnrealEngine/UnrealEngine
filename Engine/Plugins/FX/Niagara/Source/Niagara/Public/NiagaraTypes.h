@@ -60,16 +60,16 @@ struct FNiagaraBool
 	bool GetValue() const { return Value != False; }
 
 	/** Sets this niagara bool's raw integer value directly using the special raw integer values expected by the VM and HLSL. */
-	FORCEINLINE void SetRawValue(int32 RawValue) { Value = RawValue; }
+	inline void SetRawValue(int32 RawValue) { Value = RawValue; }
 
 	/** Gets this niagara bools raw integer value expected by the VM and HLSL. */
-	FORCEINLINE int32 GetRawValue() const { return Value; }
+	inline int32 GetRawValue() const { return Value; }
 
 	bool IsValid() const { return Value == True || Value == False; }
 	
 	FNiagaraBool() : Value(False) {}
 	FNiagaraBool(bool bInValue) : Value(bInValue ? True : False) {}
-	FORCEINLINE operator bool() const { return GetValue(); }
+	inline operator bool() const { return GetValue(); }
 
 private:
 	UPROPERTY(EditAnywhere, Category = Parameters)// Must be either FNiagaraBool::True or FNiagaraBool::False.
@@ -83,12 +83,12 @@ struct FNiagaraPosition : public FVector3f
 
 	FNiagaraPosition() {}
 	
-	explicit FORCEINLINE FNiagaraPosition(EForceInit Init) : Super(Init) {}
+	explicit inline FNiagaraPosition(EForceInit Init) : Super(Init) {}
 
-	FORCEINLINE FNiagaraPosition(const float& X, const float& Y, const float& Z) : Super(X, Y, Z) {}
+	inline FNiagaraPosition(const float& X, const float& Y, const float& Z) : Super(X, Y, Z) {}
 
-	FORCEINLINE FNiagaraPosition(const FVector3f& Other) : Super(Other) {}
-	FORCEINLINE FNiagaraPosition(const FVector& Other) : Super(Other) {}
+	inline FNiagaraPosition(const FVector3f& Other) : Super(Other) {}
+	inline FNiagaraPosition(const FVector& Other) : Super(Other) {}
 };
 
 
@@ -229,7 +229,7 @@ struct FNiagaraAssetVersion
 
 	static NIAGARA_API FGuid CreateStableVersionGuid(UObject* Object);
 
-	friend FORCEINLINE uint32 GetTypeHash(const FNiagaraAssetVersion& Version)
+	friend inline uint32 GetTypeHash(const FNiagaraAssetVersion& Version)
 	{
 		return HashCombine(GetTypeHash(Version.MajorVersion), GetTypeHash(Version.MinorVersion));
 	}
@@ -382,7 +382,7 @@ struct FNiagaraID
 	bool operator!=(const FNiagaraID& Other)const { return !(*this == Other); }
 	bool operator<(const FNiagaraID& Other)const { return Index < Other.Index || (Index == Other.Index && AcquireTag < Other.AcquireTag); }
 
-	friend FORCEINLINE uint32 GetTypeHash(const FNiagaraID& ID)
+	friend inline uint32 GetTypeHash(const FNiagaraID& ID)
 	{
 		return HashCombine(GetTypeHash(ID.Index), GetTypeHash(ID.AcquireTag));
 	}
@@ -687,7 +687,7 @@ struct FNiagaraTypeDefinition
 public:
 
 	// Construct blank raw type definition 
-	FORCEINLINE FNiagaraTypeDefinition(UObject* Object)
+	inline FNiagaraTypeDefinition(UObject* Object)
 		: ClassStructOrEnum(Object)
 #if WITH_EDITORONLY_DATA
 		, Struct_DEPRECATED(nullptr), Enum_DEPRECATED(nullptr)
@@ -713,7 +713,7 @@ public:
 		GeneratePathNameHash();
 	}
 
-	FORCEINLINE FNiagaraTypeDefinition(UClass *ClassDef)
+	inline FNiagaraTypeDefinition(UClass *ClassDef)
 		: ClassStructOrEnum(ClassDef), UnderlyingType(UT_Class)
 #if WITH_EDITORONLY_DATA
 		, Struct_DEPRECATED(nullptr), Enum_DEPRECATED(nullptr)
@@ -724,7 +724,7 @@ public:
 		GeneratePathNameHash();
 	}
 
-	FORCEINLINE FNiagaraTypeDefinition(UEnum *EnumDef)
+	inline FNiagaraTypeDefinition(UEnum *EnumDef)
 		: ClassStructOrEnum(EnumDef), UnderlyingType(UT_Enum)
 #if WITH_EDITORONLY_DATA
 		, Struct_DEPRECATED(nullptr), Enum_DEPRECATED(nullptr)
@@ -736,7 +736,7 @@ public:
 	}
 
 	enum class EAllowUnfriendlyStruct : uint8 { Deny, Allow };
-	FORCEINLINE FNiagaraTypeDefinition(UScriptStruct* StructDef, EAllowUnfriendlyStruct AllowUnfriendlyStruct)
+	inline FNiagaraTypeDefinition(UScriptStruct* StructDef, EAllowUnfriendlyStruct AllowUnfriendlyStruct)
 		: ClassStructOrEnum(StructDef), UnderlyingType(UT_Struct)
 #if WITH_EDITORONLY_DATA
 		, Struct_DEPRECATED(nullptr), Enum_DEPRECATED(nullptr)
@@ -748,9 +748,9 @@ public:
 		GeneratePathNameHash();
 	}
 	
-	FORCEINLINE FNiagaraTypeDefinition(UScriptStruct* StructDef) : FNiagaraTypeDefinition(StructDef, EAllowUnfriendlyStruct::Deny) {}
+	inline FNiagaraTypeDefinition(UScriptStruct* StructDef) : FNiagaraTypeDefinition(StructDef, EAllowUnfriendlyStruct::Deny) {}
 
-	FORCEINLINE FNiagaraTypeDefinition(FProperty* Property, EAllowUnfriendlyStruct AllowUnfriendlyStruct)
+	inline FNiagaraTypeDefinition(FProperty* Property, EAllowUnfriendlyStruct AllowUnfriendlyStruct)
 	{
 		if (Property->IsA(FFloatProperty::StaticClass())) { *this = FNiagaraTypeDefinition::GetFloatDef(); }
 		else if (Property->IsA(FUInt16Property::StaticClass())) { *this = FNiagaraTypeDefinition::GetHalfDef(); }
@@ -764,24 +764,24 @@ public:
 	}
 
 	// Construct a blank raw type definition
-	FORCEINLINE FNiagaraTypeDefinition()
+	inline FNiagaraTypeDefinition()
 		: ClassStructOrEnum(nullptr), UnderlyingType(UT_None)
 #if WITH_EDITORONLY_DATA
 		, Struct_DEPRECATED(nullptr), Enum_DEPRECATED(nullptr)
 #endif
 	{}
 
-	FORCEINLINE bool operator !=(const FNiagaraTypeDefinition &Other) const
+	inline bool operator !=(const FNiagaraTypeDefinition &Other) const
 	{
 		return !(*this == Other);
 	}
 
-	FORCEINLINE bool operator == (const FNiagaraTypeDefinition &Other) const
+	inline bool operator == (const FNiagaraTypeDefinition &Other) const
 	{
 		return ClassStructOrEnum == Other.ClassStructOrEnum && UnderlyingType == Other.UnderlyingType && Flags == Other.Flags;
 	}
 
-	FORCEINLINE bool IsSameBaseDefinition(const FNiagaraTypeDefinition& Other) const
+	inline bool IsSameBaseDefinition(const FNiagaraTypeDefinition& Other) const
 	{
 		return ClassStructOrEnum == Other.ClassStructOrEnum && UnderlyingType == Other.UnderlyingType;
 	}
@@ -886,7 +886,7 @@ public:
 
 	NIAGARA_API bool IsDataInterface() const;
 
-	FORCEINLINE bool IsUObject() const
+	inline bool IsUObject() const
 	{
 		const UStruct* ClassStruct = GetStruct();
 		return ClassStruct ? ClassStruct->IsChildOf<UObject>() : false;
@@ -1190,7 +1190,7 @@ private:
 
 	void NIAGARA_API GeneratePathNameHash();
 
-	friend FORCEINLINE uint32 GetTypeHash(const FNiagaraTypeDefinition& Type)
+	friend inline uint32 GetTypeHash(const FNiagaraTypeDefinition& Type)
 	{
 		return HashCombine(HashCombine(Type.UnderlyingTypePathNameHash, GetTypeHash(Type.UnderlyingType)), GetTypeHash(Type.GetFlags()));
 	}
@@ -1274,7 +1274,7 @@ struct FNiagaraVariableBase
 {
 	GENERATED_USTRUCT_BODY()
 
-	FORCEINLINE FNiagaraVariableBase()
+	inline FNiagaraVariableBase()
 		: Name(NAME_None)
 		, TypeDefHandle(FNiagaraTypeDefinition::GetVec4Def())
 #if WITH_EDITORONLY_DATA
@@ -1282,7 +1282,7 @@ struct FNiagaraVariableBase
 #endif
 		{}
 
-	FORCEINLINE FNiagaraVariableBase(const FNiagaraTypeDefinition& InType, const FName& InName)
+	inline FNiagaraVariableBase(const FNiagaraTypeDefinition& InType, const FName& InName)
 		: Name(InName)
 		, TypeDefHandle(InType)
 #if WITH_EDITORONLY_DATA
@@ -1290,7 +1290,7 @@ struct FNiagaraVariableBase
 #endif
 		{}
 
-	FORCEINLINE FNiagaraVariableBase(const FNiagaraVariableCommonReference& VariableRef)
+	inline FNiagaraVariableBase(const FNiagaraVariableCommonReference& VariableRef)
 		: Name(VariableRef.Name)
 		, TypeDefHandle(FNiagaraTypeDefinition(VariableRef.UnderlyingType))
 	{}
@@ -1313,11 +1313,11 @@ struct FNiagaraVariableBase
 		return Name == Other.Name && (TypeDefHandle == Other.TypeDefHandle || (bAllowAssignableTypes && FNiagaraTypeDefinition::TypesAreAssignable(*TypeDefHandle, *Other.TypeDefHandle)));
 	}
 	
-	FORCEINLINE void SetName(FName InName)
+	inline void SetName(FName InName)
 	{
 		Name = InName;
 	}
-	FORCEINLINE const FName& GetName() const
+	inline const FName& GetName() const
 	{
 		return Name;
 	}
@@ -1333,8 +1333,8 @@ struct FNiagaraVariableBase
 		return *TypeDefHandle;
 	}
 
-	FORCEINLINE bool IsDataInterface()const { return GetType().IsDataInterface(); }
-	FORCEINLINE bool IsUObject()const { return GetType().IsUObject(); }
+	inline bool IsDataInterface()const { return GetType().IsDataInterface(); }
+	inline bool IsUObject()const { return GetType().IsUObject(); }
 
 	int32 GetSizeInBytes() const
 	{
@@ -1381,14 +1381,14 @@ struct FNiagaraVariableBase
 		}
 	}
 
-	FORCEINLINE bool IsInNameSpace(const FStringView& Namespace) const
+	inline bool IsInNameSpace(const FStringView& Namespace) const
 	{
 		return IsInNameSpace(Namespace, Name);
 	}
 
 #if WITH_EDITORONLY_DATA
 	// This method should not be used at runtime as we have pre-defined strings in FNiagaraConstants for runtime cases
-	FORCEINLINE bool IsInNameSpace(const FName& Namespace) const
+	inline bool IsInNameSpace(const FName& Namespace) const
 	{
 		FNameBuilder NamespaceString;
 		Namespace.ToString(NamespaceString);
@@ -1416,7 +1416,7 @@ protected:
 	FNiagaraTypeDefinition TypeDef_DEPRECATED;
 #endif
 
-	friend FORCEINLINE uint32 GetTypeHash(const FNiagaraVariableBase& Var)
+	friend inline uint32 GetTypeHash(const FNiagaraVariableBase& Var)
 	{
 		return HashCombine(GetTypeHash(Var.GetType()), GetTypeHash(Var.GetName()));
 	}
@@ -1449,7 +1449,7 @@ struct FNiagaraVariable : public FNiagaraVariableBase
 	{
 	}
 
-	FORCEINLINE FNiagaraVariable(const FNiagaraTypeDefinition& InType, const FName& InName)
+	inline FNiagaraVariable(const FNiagaraTypeDefinition& InType, const FName& InName)
 		: FNiagaraVariableBase(InType, InName)
 	{
 	}

@@ -37,13 +37,13 @@ protected:
 	uint32 LUTOffset = INDEX_NONE;
 
 	/** Remap a sample time for this curve to 0 to 1 between first and last keys for LUT access.*/
-	FORCEINLINE float NormalizeTime(float T) const
+	inline float NormalizeTime(float T) const
 	{
 		return (T - LUTMinTime) * LUTInvTimeRange;
 	}
 
 	/** Remap a 0 to 1 value between the first and last keys to a real sample time for this curve. */
-	FORCEINLINE float UnnormalizeTime(float T) const
+	inline float UnnormalizeTime(float T) const
 	{
 		return (T / LUTInvTimeRange) + LUTMinTime;
 	}
@@ -160,9 +160,9 @@ public:
 	virtual void UpdateTimeRanges() PURE_VIRTUAL(UNiagaraDataInterfaceCurveBase::UpdateTimeRanges(), )
 	virtual TArray<float> BuildLUT(int32 NumEntries) const PURE_VIRTUAL(UNiagaraDataInterfaceCurveBase::BuildLUT(), return TArray<float>(); )
 
-	FORCEINLINE float GetMinTime()const { return LUTMinTime; }
-	FORCEINLINE float GetMaxTime()const { return LUTMaxTime; }
-	FORCEINLINE float GetInvTimeRange()const { return LUTInvTimeRange; }
+	inline float GetMinTime()const { return LUTMinTime; }
+	inline float GetMaxTime()const { return LUTMaxTime; }
+	inline float GetInvTimeRange()const { return LUTInvTimeRange; }
 
 protected:
 	NIAGARA_API virtual void PushToRenderThreadImpl() override;

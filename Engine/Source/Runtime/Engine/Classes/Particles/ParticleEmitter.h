@@ -392,7 +392,7 @@ class UParticleEmitter : public UObject
 	* Returns the stat ID of the object...
 	* We can't use the normal version of this because those names are meaningless; we need the special name in the emitter
 	**/
-	FORCEINLINE TStatId GetStatID(bool bForDeferredUse = false) const
+	inline TStatId GetStatID(bool bForDeferredUse = false) const
 	{
 #if STATS
 		// this is done to avoid even registering stats for a disabled group (unless we plan on using it later)
@@ -408,7 +408,7 @@ class UParticleEmitter : public UObject
 		return TStatId(); // not doing stats at the moment, or ever
 	}
 
-	FORCEINLINE TStatId GetStatIDRT(bool bForDeferredUse = false) const
+	inline TStatId GetStatIDRT(bool bForDeferredUse = false) const
 	{
 #if STATS
 		// this is done to avoid even registering stats for a disabled group (unless we plan on using it later)

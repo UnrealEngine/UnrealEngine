@@ -29,23 +29,23 @@ public:
 	void Destroy();
 	static void FlushDeletionList();
 
-	FORCEINLINE bool IsInUse()const { return ReadRefCount.Load() != 0; }
-	FORCEINLINE bool IsBeingRead()const { return ReadRefCount.Load() > 0; }
-	FORCEINLINE bool IsBeingWritten()const { return ReadRefCount.Load() == INDEX_NONE; }
+	inline bool IsInUse()const { return ReadRefCount.Load() != 0; }
+	inline bool IsBeingRead()const { return ReadRefCount.Load() > 0; }
+	inline bool IsBeingWritten()const { return ReadRefCount.Load() == INDEX_NONE; }
 
-	FORCEINLINE void AddRef()
+	inline void AddRef()
 	{
 		check(!IsBeingWritten());
 		ReadRefCount++;
 	}
 
-	FORCEINLINE void Release()
+	inline void Release()
 	{
 		check(IsBeingRead());
 		ReadRefCount--;
 	}
 
-	FORCEINLINE bool TryLock()
+	inline bool TryLock()
 	{
 		//Only lock if we have no readers.
 		//Using INDEX_NONE as a special case value for write locks.
@@ -54,14 +54,14 @@ public:
 	}
 
 	//Remove the write lock
-	FORCEINLINE void Unlock()
+	inline void Unlock()
 	{
 		int32 Expected = INDEX_NONE;
 		ensureAlwaysMsgf(ReadRefCount.CompareExchange(Expected, 0), TEXT("Trying to release a write lock on a Niagara shared object that is not locked for write."));
 	}
 	
 	//Removes the write lock and moves directly into a read state.
-	FORCEINLINE TRefCountPtr<FNiagaraSharedObject> UnlockForRead()
+	inline TRefCountPtr<FNiagaraSharedObject> UnlockForRead()
 	{
 		int32 Expected = INDEX_NONE;
 		ensureAlwaysMsgf(ReadRefCount.CompareExchange(Expected, 1), TEXT("Trying to release a write lock on a Niagara shared object that is not locked for write."));
@@ -92,7 +92,7 @@ protected:
 	NIAGARA_API virtual ~FNiagaraDataBuffer();
 
 public:
-	FORCEINLINE TRefCountPtr<FNiagaraDataBuffer> UnlockForRead()
+	inline TRefCountPtr<FNiagaraDataBuffer> UnlockForRead()
 	{
 		int32 Expected = INDEX_NONE;
 		ensureAlwaysMsgf(ReadRefCount.CompareExchange(Expected, 1), TEXT("Trying to release a write lock on a Niagara shared object that is not locked for write."));
@@ -116,74 +116,74 @@ public:
 	NIAGARA_API void TransferGPUToCPUImmediate(FRHICommandListImmediate& RHICmdList, FNiagaraGpuComputeDispatchInterface* ComputeInterface, FNiagaraDataBuffer* CPUBuffer) const;
 	NIAGARA_API void Dump(int32 StartIndex, int32 NumInstances, const FString& Label, const FName& SortParameterKey = FName()) const;
 
-	FORCEINLINE TArrayView<uint8 const* RESTRICT const> ReadRegisterTable() const { return TArrayView<uint8 const* RESTRICT const>(RegisterTable); }
-	FORCEINLINE TArrayView<uint8* RESTRICT const> EditRegisterTable() const { return TArrayView<uint8* RESTRICT const>(RegisterTable); }
+	inline TArrayView<uint8 const* RESTRICT const> ReadRegisterTable() const { return TArrayView<uint8 const* RESTRICT const>(RegisterTable); }
+	inline TArrayView<uint8* RESTRICT const> EditRegisterTable() const { return TArrayView<uint8* RESTRICT const>(RegisterTable); }
 	
 	typedef uint32 RegisterTypeOffsetType[3];
-	FORCEINLINE const RegisterTypeOffsetType& GetRegisterTypeOffsets() { return RegisterTypeOffsets; }
+	inline const RegisterTypeOffsetType& GetRegisterTypeOffsets() { return RegisterTypeOffsets; }
 
-	FORCEINLINE const TArray<uint8>& GetFloatBuffer() const { return FloatData; }
-	FORCEINLINE const TArray<uint8>& GetInt32Buffer() const { return Int32Data; }
-	FORCEINLINE const TArray<uint8>& GetHalfBuffer() const { return HalfData; }
+	inline const TArray<uint8>& GetFloatBuffer() const { return FloatData; }
+	inline const TArray<uint8>& GetInt32Buffer() const { return Int32Data; }
+	inline const TArray<uint8>& GetHalfBuffer() const { return HalfData; }
 
-	FORCEINLINE const uint8* GetComponentPtrFloat(uint32 ComponentIdx) const { return FloatData.GetData() + FloatStride * ComponentIdx; }
-	FORCEINLINE const uint8* GetComponentPtrInt32(uint32 ComponentIdx) const { return Int32Data.GetData() + Int32Stride * ComponentIdx; }
-	FORCEINLINE const uint8* GetComponentPtrHalf(uint32 ComponentIdx) const { return HalfData.GetData() + HalfStride * ComponentIdx; }
-	FORCEINLINE uint8* GetComponentPtrFloat(uint32 ComponentIdx) { return FloatData.GetData() + FloatStride * ComponentIdx; }
-	FORCEINLINE uint8* GetComponentPtrInt32(uint32 ComponentIdx) { return Int32Data.GetData() + Int32Stride * ComponentIdx;	}
-	FORCEINLINE uint8* GetComponentPtrHalf(uint32 ComponentIdx) { return HalfData.GetData() + HalfStride * ComponentIdx; }
+	inline const uint8* GetComponentPtrFloat(uint32 ComponentIdx) const { return FloatData.GetData() + FloatStride * ComponentIdx; }
+	inline const uint8* GetComponentPtrInt32(uint32 ComponentIdx) const { return Int32Data.GetData() + Int32Stride * ComponentIdx; }
+	inline const uint8* GetComponentPtrHalf(uint32 ComponentIdx) const { return HalfData.GetData() + HalfStride * ComponentIdx; }
+	inline uint8* GetComponentPtrFloat(uint32 ComponentIdx) { return FloatData.GetData() + FloatStride * ComponentIdx; }
+	inline uint8* GetComponentPtrInt32(uint32 ComponentIdx) { return Int32Data.GetData() + Int32Stride * ComponentIdx;	}
+	inline uint8* GetComponentPtrHalf(uint32 ComponentIdx) { return HalfData.GetData() + HalfStride * ComponentIdx; }
 
-	FORCEINLINE float* GetInstancePtrFloat(uint32 ComponentIdx, uint32 InstanceIdx)	{ return (float*)(GetComponentPtrFloat(ComponentIdx)) + InstanceIdx; }
-	FORCEINLINE int32* GetInstancePtrInt32(uint32 ComponentIdx, uint32 InstanceIdx)	{ return (int32*)(GetComponentPtrInt32(ComponentIdx)) + InstanceIdx; }
-	FORCEINLINE FFloat16* GetInstancePtrHalf(uint32 ComponentIdx, uint32 InstanceIdx) { return (FFloat16*)(GetComponentPtrHalf(ComponentIdx)) + InstanceIdx; }
+	inline float* GetInstancePtrFloat(uint32 ComponentIdx, uint32 InstanceIdx)	{ return (float*)(GetComponentPtrFloat(ComponentIdx)) + InstanceIdx; }
+	inline int32* GetInstancePtrInt32(uint32 ComponentIdx, uint32 InstanceIdx)	{ return (int32*)(GetComponentPtrInt32(ComponentIdx)) + InstanceIdx; }
+	inline FFloat16* GetInstancePtrHalf(uint32 ComponentIdx, uint32 InstanceIdx) { return (FFloat16*)(GetComponentPtrHalf(ComponentIdx)) + InstanceIdx; }
 
-	FORCEINLINE const float* GetInstancePtrFloat(uint32 ComponentIdx, uint32 InstanceIdx) const { return (float*)(GetComponentPtrFloat(ComponentIdx)) + InstanceIdx; }
-	FORCEINLINE const int32* GetInstancePtrInt32(uint32 ComponentIdx, uint32 InstanceIdx) const { return (int32*)(GetComponentPtrInt32(ComponentIdx)) + InstanceIdx; }
-	FORCEINLINE const FFloat16* GetInstancePtrHalf(uint32 ComponentIdx, uint32 InstanceIdx) const { return (FFloat16*)(GetComponentPtrHalf(ComponentIdx)) + InstanceIdx; }
+	inline const float* GetInstancePtrFloat(uint32 ComponentIdx, uint32 InstanceIdx) const { return (float*)(GetComponentPtrFloat(ComponentIdx)) + InstanceIdx; }
+	inline const int32* GetInstancePtrInt32(uint32 ComponentIdx, uint32 InstanceIdx) const { return (int32*)(GetComponentPtrInt32(ComponentIdx)) + InstanceIdx; }
+	inline const FFloat16* GetInstancePtrHalf(uint32 ComponentIdx, uint32 InstanceIdx) const { return (FFloat16*)(GetComponentPtrHalf(ComponentIdx)) + InstanceIdx; }
 
-	FORCEINLINE uint8* GetComponentPtrFloat(float* BasePtr, uint32 ComponentIdx) const { return (uint8*)BasePtr + FloatStride * ComponentIdx; }
-	FORCEINLINE uint8* GetComponentPtrInt32(int* BasePtr, uint32 ComponentIdx) const { return (uint8*)BasePtr + Int32Stride * ComponentIdx; }
-	FORCEINLINE uint8* GetComponentPtrHalf(FFloat16* BasePtr, uint32 ComponentIdx) const { return (uint8*)(BasePtr) + HalfStride * ComponentIdx; }
+	inline uint8* GetComponentPtrFloat(float* BasePtr, uint32 ComponentIdx) const { return (uint8*)BasePtr + FloatStride * ComponentIdx; }
+	inline uint8* GetComponentPtrInt32(int* BasePtr, uint32 ComponentIdx) const { return (uint8*)BasePtr + Int32Stride * ComponentIdx; }
+	inline uint8* GetComponentPtrHalf(FFloat16* BasePtr, uint32 ComponentIdx) const { return (uint8*)(BasePtr) + HalfStride * ComponentIdx; }
 
-	FORCEINLINE float* GetInstancePtrFloat(float* BasePtr, uint32 ComponentIdx, uint32 InstanceIdx)const { return (float*)GetComponentPtrFloat(BasePtr, ComponentIdx) + InstanceIdx; }
-	FORCEINLINE int32* GetInstancePtrInt32(int* BasePtr, uint32 ComponentIdx, uint32 InstanceIdx)const { return (int32*)GetComponentPtrInt32(BasePtr, ComponentIdx) + InstanceIdx; }
-	FORCEINLINE FFloat16* GetInstancePtrHalf(FFloat16 *BasePtr, uint32 ComponentIdx, uint32 InstanceIdx)const { return (FFloat16*)GetComponentPtrHalf(BasePtr, ComponentIdx) + InstanceIdx; }
+	inline float* GetInstancePtrFloat(float* BasePtr, uint32 ComponentIdx, uint32 InstanceIdx)const { return (float*)GetComponentPtrFloat(BasePtr, ComponentIdx) + InstanceIdx; }
+	inline int32* GetInstancePtrInt32(int* BasePtr, uint32 ComponentIdx, uint32 InstanceIdx)const { return (int32*)GetComponentPtrInt32(BasePtr, ComponentIdx) + InstanceIdx; }
+	inline FFloat16* GetInstancePtrHalf(FFloat16 *BasePtr, uint32 ComponentIdx, uint32 InstanceIdx)const { return (FFloat16*)GetComponentPtrHalf(BasePtr, ComponentIdx) + InstanceIdx; }
 
-	FORCEINLINE uint32 GetNumInstances()const { return NumInstances; }
-	FORCEINLINE uint32 GetNumInstancesAllocated()const { return NumInstancesAllocated; }
-	FORCEINLINE uint32 GetNumSpawnedInstances() const { return NumSpawnedInstances; }
+	inline uint32 GetNumInstances()const { return NumInstances; }
+	inline uint32 GetNumInstancesAllocated()const { return NumInstancesAllocated; }
+	inline uint32 GetNumSpawnedInstances() const { return NumSpawnedInstances; }
 
-	FORCEINLINE void SetNumInstances(uint32 InNumInstances) { check(InNumInstances <= NumInstancesAllocated); NumInstances = InNumInstances; }
-	FORCEINLINE void SetNumSpawnedInstances(uint32 InNumSpawnedInstances) { NumSpawnedInstances = InNumSpawnedInstances; }
+	inline void SetNumInstances(uint32 InNumInstances) { check(InNumInstances <= NumInstancesAllocated); NumInstances = InNumInstances; }
+	inline void SetNumSpawnedInstances(uint32 InNumSpawnedInstances) { NumSpawnedInstances = InNumSpawnedInstances; }
 
-	FORCEINLINE void SetGPUDataReadyStage(ENiagaraGpuComputeTickStage::Type InReadyStage) { GPUDataReadyStage = InReadyStage; }
-	FORCEINLINE ENiagaraGpuComputeTickStage::Type GetGPUDataReadyStage() const { return GPUDataReadyStage; }
-	FORCEINLINE FRWBuffer& GetGPUBufferFloat() { return GPUBufferFloat; }
-	FORCEINLINE FRWBuffer& GetGPUBufferInt() { return GPUBufferInt; }
-	FORCEINLINE FRWBuffer& GetGPUBufferHalf() { return GPUBufferHalf; }
-	FORCEINLINE uint32 GetGPUInstanceCountBufferOffset() const { return GPUInstanceCountBufferOffset; }
-	FORCEINLINE FRWBuffer& GetGPUIDToIndexTable() { return GPUIDToIndexTable; }
+	inline void SetGPUDataReadyStage(ENiagaraGpuComputeTickStage::Type InReadyStage) { GPUDataReadyStage = InReadyStage; }
+	inline ENiagaraGpuComputeTickStage::Type GetGPUDataReadyStage() const { return GPUDataReadyStage; }
+	inline FRWBuffer& GetGPUBufferFloat() { return GPUBufferFloat; }
+	inline FRWBuffer& GetGPUBufferInt() { return GPUBufferInt; }
+	inline FRWBuffer& GetGPUBufferHalf() { return GPUBufferHalf; }
+	inline uint32 GetGPUInstanceCountBufferOffset() const { return GPUInstanceCountBufferOffset; }
+	inline FRWBuffer& GetGPUIDToIndexTable() { return GPUIDToIndexTable; }
 
-	FORCEINLINE void SetGPUInstanceCountBufferOffset(uint32 Offset) { GPUInstanceCountBufferOffset = Offset; }
+	inline void SetGPUInstanceCountBufferOffset(uint32 Offset) { GPUInstanceCountBufferOffset = Offset; }
 
-	FORCEINLINE int32 GetSafeComponentBufferSize() const { return GetSafeComponentBufferSize(GetNumInstancesAllocated()); }
-	FORCEINLINE uint32 GetFloatStride() const { return FloatStride; }
-	FORCEINLINE uint32 GetInt32Stride() const { return Int32Stride; }
-	FORCEINLINE uint32 GetHalfStride() const { return HalfStride; }
+	inline int32 GetSafeComponentBufferSize() const { return GetSafeComponentBufferSize(GetNumInstancesAllocated()); }
+	inline uint32 GetFloatStride() const { return FloatStride; }
+	inline uint32 GetInt32Stride() const { return Int32Stride; }
+	inline uint32 GetHalfStride() const { return HalfStride; }
 
-	FORCEINLINE uint32 GetIDAcquireTag() const { return IDAcquireTag; }
-	FORCEINLINE void SetIDAcquireTag(uint32 InTag) { IDAcquireTag = InTag; }
+	inline uint32 GetIDAcquireTag() const { return IDAcquireTag; }
+	inline void SetIDAcquireTag(uint32 InTag) { IDAcquireTag = InTag; }
 
-	FORCEINLINE FNiagaraDataSet* GetOwner()const { return Owner; }
+	inline FNiagaraDataSet* GetOwner()const { return Owner; }
 
 	NIAGARA_API int32 TransferInstance(FNiagaraDataBuffer& SourceBuffer, int32 InstanceIndex, bool bRemoveFromSource=true);
 
 	NIAGARA_API bool CheckForNaNs()const;
 
-	FORCEINLINE TArray<int32>& GetIDTable() { return IDToIndexTable; }
-	FORCEINLINE const TArray<int32>& GetIDTable() const { return IDToIndexTable; }
+	inline TArray<int32>& GetIDTable() { return IDToIndexTable; }
+	inline const TArray<int32>& GetIDTable() const { return IDToIndexTable; }
 
-	FORCEINLINE void ClearGPUInstanceCount() { GPUInstanceCountBufferOffset = INDEX_NONE; }
+	inline void ClearGPUInstanceCount() { GPUInstanceCountBufferOffset = INDEX_NONE; }
 
 	NIAGARA_API void BuildRegisterTable();
 	
@@ -195,9 +195,9 @@ public:
 
 
 private:
-	FORCEINLINE void CheckUsage(bool bReadOnly)const;
+	inline void CheckUsage(bool bReadOnly)const;
 
-	FORCEINLINE int32 GetSafeComponentBufferSize(int32 RequiredSize) const
+	inline int32 GetSafeComponentBufferSize(int32 RequiredSize) const
 	{
 		//Round up to VECTOR_WIDTH_BYTES.
 		//Both aligns the component buffers to the vector width but also ensures their ops cannot stomp over one another.		
@@ -299,29 +299,29 @@ public:
 	/** Returns size in bytes for all data buffers currently allocated by this dataset. */
 	NIAGARA_API int64 GetSizeBytes() const;
 
-	FORCEINLINE bool IsInitialized() const { return bInitialized; }
-	FORCEINLINE ENiagaraSimTarget GetSimTarget() const { return CompiledData->SimTarget; }
-	FORCEINLINE FNiagaraDataSetID GetID() const { return CompiledData->ID; }	
-	FORCEINLINE bool RequiresPersistentIDs() const { return CompiledData->bRequiresPersistentIDs; }
+	inline bool IsInitialized() const { return bInitialized; }
+	inline ENiagaraSimTarget GetSimTarget() const { return CompiledData->SimTarget; }
+	inline FNiagaraDataSetID GetID() const { return CompiledData->ID; }	
+	inline bool RequiresPersistentIDs() const { return CompiledData->bRequiresPersistentIDs; }
 
-	FORCEINLINE TArray<int32>& GetFreeIDTable() { return FreeIDsTable; }
-	FORCEINLINE TArray<int32>& GetSpawnedIDsTable() { return SpawnedIDsTable; }
-	FORCEINLINE const TArray<int32>& GetFreeIDTable() const { return FreeIDsTable; }
-	FORCEINLINE const TArray<int32>& GetSpawnedIDsTable() const { return SpawnedIDsTable; }
-	FORCEINLINE int32* GetNumFreeIDsPtr() { return &NumFreeIDs; }
-	FORCEINLINE int32* GetMaxUsedIDPtr() { return &MaxUsedID; }
-	FORCEINLINE int32 GetIDAcquireTag() const { return IDAcquireTag; }
-	FORCEINLINE void SetIDAcquireTag(int32 InTag) { IDAcquireTag = InTag; }
-	FORCEINLINE FRWBuffer& GetGPUFreeIDs() { return GPUFreeIDs; }
-	FORCEINLINE uint32 GetGPUNumAllocatedIDs() const { return GPUNumAllocatedIDs; }
+	inline TArray<int32>& GetFreeIDTable() { return FreeIDsTable; }
+	inline TArray<int32>& GetSpawnedIDsTable() { return SpawnedIDsTable; }
+	inline const TArray<int32>& GetFreeIDTable() const { return FreeIDsTable; }
+	inline const TArray<int32>& GetSpawnedIDsTable() const { return SpawnedIDsTable; }
+	inline int32* GetNumFreeIDsPtr() { return &NumFreeIDs; }
+	inline int32* GetMaxUsedIDPtr() { return &MaxUsedID; }
+	inline int32 GetIDAcquireTag() const { return IDAcquireTag; }
+	inline void SetIDAcquireTag(int32 InTag) { IDAcquireTag = InTag; }
+	inline FRWBuffer& GetGPUFreeIDs() { return GPUFreeIDs; }
+	inline uint32 GetGPUNumAllocatedIDs() const { return GPUNumAllocatedIDs; }
 
-	FORCEINLINE const TArray<FNiagaraVariableBase>& GetVariables() const { return CompiledData->Variables; }
-	FORCEINLINE uint32 GetNumVariables() const { return CompiledData->Variables.Num(); }
-	FORCEINLINE bool HasVariable(const FNiagaraVariableBase& Var) const { return CompiledData->Variables.Contains(Var); }
-	FORCEINLINE bool HasVariable(const FName& Name) const { return CompiledData->Variables.FindByPredicate([&](const FNiagaraVariableBase& VarInfo) { return VarInfo.GetName() == Name; }) != nullptr; }
-	FORCEINLINE uint32 GetNumFloatComponents() const { return CompiledData->TotalFloatComponents; }
-	FORCEINLINE uint32 GetNumInt32Components() const { return CompiledData->TotalInt32Components; }
-	FORCEINLINE uint32 GetNumHalfComponents() const { return CompiledData->TotalHalfComponents; }
+	inline const TArray<FNiagaraVariableBase>& GetVariables() const { return CompiledData->Variables; }
+	inline uint32 GetNumVariables() const { return CompiledData->Variables.Num(); }
+	inline bool HasVariable(const FNiagaraVariableBase& Var) const { return CompiledData->Variables.Contains(Var); }
+	inline bool HasVariable(const FName& Name) const { return CompiledData->Variables.FindByPredicate([&](const FNiagaraVariableBase& VarInfo) { return VarInfo.GetName() == Name; }) != nullptr; }
+	inline uint32 GetNumFloatComponents() const { return CompiledData->TotalFloatComponents; }
+	inline uint32 GetNumInt32Components() const { return CompiledData->TotalInt32Components; }
+	inline uint32 GetNumHalfComponents() const { return CompiledData->TotalHalfComponents; }
 
 	const TArray<FNiagaraVariableLayoutInfo>& GetVariableLayouts() const { return CompiledData->VariableLayouts; }
 	NIAGARA_API const FNiagaraVariableLayoutInfo* GetVariableLayout(const FNiagaraVariableBase& Var) const;
@@ -335,17 +335,17 @@ public:
 
 	NIAGARA_API void Dump(int32 StartIndex, int32 NumInstances, const FString& Label, const FName& SortParameterKey = FName()) const;
 
-	FORCEINLINE bool IsCurrentDataValid()const { return CurrentData != nullptr; }
-	FORCEINLINE FNiagaraDataBuffer* GetCurrentData()const {	return CurrentData; }
-	FORCEINLINE FNiagaraDataBuffer* GetDestinationData()const { return DestinationData; }
+	inline bool IsCurrentDataValid()const { return CurrentData != nullptr; }
+	inline FNiagaraDataBuffer* GetCurrentData()const {	return CurrentData; }
+	inline FNiagaraDataBuffer* GetDestinationData()const { return DestinationData; }
 
-	FORCEINLINE FNiagaraDataBuffer& GetCurrentDataChecked() const
+	inline FNiagaraDataBuffer& GetCurrentDataChecked() const
 	{
 		check(CurrentData);
 		return *CurrentData;
 	}
 
-	FORCEINLINE FNiagaraDataBuffer& GetDestinationDataChecked() const
+	inline FNiagaraDataBuffer& GetDestinationDataChecked() const
 	{
 		check(DestinationData);
 		return *DestinationData;
@@ -367,7 +367,7 @@ private:
 
 	NIAGARA_API void ResetBuffersInternal();
 
-	FORCEINLINE void CheckCorrectThread()const
+	inline void CheckCorrectThread()const
 	{
 		// In some rare occasions, the render thread might be null, like when offloading work to Lightmass 
 		// The final GIsThreadedRendering check keeps us from inadvertently failing when that happens.
@@ -501,7 +501,7 @@ class FScopedNiagaraDataSetGPUReadback
 {
 public:
 	FScopedNiagaraDataSetGPUReadback() {}
-	FORCEINLINE ~FScopedNiagaraDataSetGPUReadback()
+	inline ~FScopedNiagaraDataSetGPUReadback()
 	{
 		if (DataBuffer != nullptr)
 		{
@@ -523,7 +523,7 @@ private:
 
 //////////////////////////////////////////////////////////////////////////
 
-FORCEINLINE void FNiagaraDataBuffer::CheckUsage(bool bReadOnly)const
+inline void FNiagaraDataBuffer::CheckUsage(bool bReadOnly)const
 {
 	checkSlow(Owner);
 

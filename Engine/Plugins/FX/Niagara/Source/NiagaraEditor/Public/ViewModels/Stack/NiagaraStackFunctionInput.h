@@ -592,7 +592,7 @@ private:
 	TOptional<FGuid> LastFunctionGraphChangeId;
 };
 
-FORCEINLINE uint32 GetTypeHash(const UNiagaraStackFunctionInput::FNiagaraAvailableParameterInfo& ParameterInfo)
+inline uint32 GetTypeHash(const UNiagaraStackFunctionInput::FNiagaraAvailableParameterInfo& ParameterInfo)
 {
 	return GetTypeHash(ParameterInfo.Variable);
 }
