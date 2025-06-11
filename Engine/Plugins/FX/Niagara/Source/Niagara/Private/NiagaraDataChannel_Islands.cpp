@@ -405,7 +405,7 @@ void FNDCIsland::EndFrame()
 void FNDCIsland::Tick(const ETickingGroup& TickGroup)
 {
 	int32 AddedData = Data->ConsumePublishRequests(Owner, TickGroup);
-	if (IsBeingUsed() && AddedData > 0)
+	if (AddedData > 0)
 	{
 		for (UNiagaraComponent* Comp : SpawnedComponents)
 		{
