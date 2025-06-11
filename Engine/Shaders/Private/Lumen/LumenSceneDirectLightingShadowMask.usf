@@ -241,7 +241,7 @@ void LumenSceneDirectLightingShadowMaskFromLightAttenuationCS(
 
 		if (bAdaptiveShadowTracing != 0)
 		{
-			DownSampleLevel = ComputeTileTraceDownsampleLevel(GroupThreadId, bWriteTrace, bTileHasUniformlyVisibility);
+			DownSampleLevel = ComputeTileTraceDownsampleLevel(GroupThreadId.xy, bWriteTrace, bTileHasUniformlyVisibility);
 
 			if (DownSampleLevel > 0)
 			{
