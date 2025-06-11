@@ -180,6 +180,11 @@ TOptional<TNonNullPtr<AActor>> ULevelSnapshot::GetDeserializedActor(const FSoftO
 	return UE::LevelSnapshots::Private::GetDeserializedActor(OriginalActorPath, SerializedData, Cache, GetPackage());
 }
 
+TOptional<TNonNullPtr<UClass>> ULevelSnapshot::GetActorClass(const FSoftObjectPath& OriginalActorPath)
+{
+	return UE::LevelSnapshots::Private::GetActorClass(OriginalActorPath, SerializedData);
+}
+
 int32 ULevelSnapshot::GetNumSavedActors() const
 {
 	return SerializedData.ActorData.Num();

@@ -90,12 +90,20 @@ struct LEVELSNAPSHOTFILTERS_API FIsDeletedActorValidParams
 	FSoftObjectPath SavedActorPath;
 
 	/** Helper property for deserializing SavedActorPath. */
-	TFunction<AActor*(const FSoftObjectPath&)> HelperForDeserialization;
+	TFunction<AActor* (const FSoftObjectPath&)> HelperForDeserialization;
+
+	/** Helper for getting the class of the deleted actor */
+	TFunction<UClass* (const FSoftObjectPath&)> ClassGetter;
 
 	FIsDeletedActorValidParams() = default;
-	FIsDeletedActorValidParams(FSoftObjectPath SavedActorPath, TFunction<AActor*(const FSoftObjectPath&)> HelperForDeserialization)
+	FIsDeletedActorValidParams(
+		FSoftObjectPath SavedActorPath, 
+		TFunction<AActor*(const FSoftObjectPath&)> HelperForDeserialization,
+		TFunction<UClass* (const FSoftObjectPath&)> ClassGetter
+	)
 		: SavedActorPath(SavedActorPath)
 		, HelperForDeserialization(HelperForDeserialization)
+		, ClassGetter(ClassGetter)
 	{}
 };
 

@@ -88,10 +88,20 @@ namespace UE::LevelSnapshots::Private
 		{
 			const EFilterResult::Type FilterResult = Filter->IsDeletedActorValid(
 				FIsDeletedActorValidParams(
+
+					// SavedActorPath
 					*RemovedActorsIt,
+
+					// HelperForDeserialization
 					[this](const FSoftObjectPath& ObjectPath)
 					{
 						return GetRawPointerOrNull(Snapshot->GetDeserializedActor(ObjectPath));
+					},
+
+					// ClassGetter
+					[this](const FSoftObjectPath& ObjectPath)
+					{
+						return GetRawPointerOrNull(Snapshot->GetActorClass(ObjectPath));
 					}
 				)
 			);

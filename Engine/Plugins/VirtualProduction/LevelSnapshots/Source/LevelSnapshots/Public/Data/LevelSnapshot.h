@@ -61,7 +61,10 @@ public:
 	
 	/** Given an actor path in the world, gets the equivalent actor from the snapshot. */
 	TOptional<TNonNullPtr<AActor>> GetDeserializedActor(const FSoftObjectPath& OriginalActorPath);
-	
+
+	/** Given an actor path in the world, gets its class from the snapshot. */
+	TOptional<TNonNullPtr<UClass>> GetActorClass(const FSoftObjectPath& OriginalActorPath);
+
 	/** Gets the number of actors saved by this snapshot. */
 	int32 GetNumSavedActors() const;
 	

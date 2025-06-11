@@ -18,3 +18,8 @@ AActor* UPropertyBlueprintFunctionLibrary::LoadSnapshotActor(const FIsDeletedAct
 {
 	return ensure(Params.HelperForDeserialization) ? Params.HelperForDeserialization(Params.SavedActorPath) : nullptr;
 }
+
+UClass* UPropertyBlueprintFunctionLibrary::GetActorClassFromDeletedParams(const FIsDeletedActorValidParams& Params)
+{
+	return ensure(Params.ClassGetter) ? Params.ClassGetter(Params.SavedActorPath) : nullptr;
+}

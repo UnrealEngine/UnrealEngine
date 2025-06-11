@@ -317,6 +317,28 @@ TOptional<TNonNullPtr<AActor>> UE::LevelSnapshots::Private::GetDeserializedActor
 	return Result;
 }
 
+TOptional<TNonNullPtr<UClass>> UE::LevelSnapshots::Private::GetActorClass(const FSoftObjectPath& OriginalActorPath, FWorldSnapshotData& WorldData, bool bWarnIfNotFound)
+{
+	const FActorSnapshotData* ActorData = WorldData.ActorData.Find(OriginalActorPath);
+
+	if (!ActorData)
+	{
+		UE_CLOG(bWarnIfNotFound, LogLevelSnapshots, Warning, TEXT("Failed to get the UClass for actor %s due to missing data"), *OriginalActorPath.ToString());
+		return {};
+	}
+
+	const FSoftClassPath ClassPath = GetClass(*ActorData, WorldData);
+	UClass* ActorClass = ClassPath.TryLoadClass<AActor>();
+
+	if (!ActorClass)
+	{
+		UE_LOG(LogLevelSnapshots, Warning, TEXT("Failed to load the UClass for actor %s."), *OriginalActorPath.ToString());
+		return {};
+	}
+
+	return TOptional<TNonNullPtr<UClass>>(ActorClass);
+}
+
 TOptional<TNonNullPtr<AActor>> UE::LevelSnapshots::Private::GetPreallocatedIfCached(const FSoftObjectPath& OriginalActorPath, const FSnapshotDataCache& Cache)
 {
 	if (const FActorSnapshotCache* ActorCache = Cache.ActorCache.Find(OriginalActorPath))

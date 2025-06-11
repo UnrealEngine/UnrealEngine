@@ -24,5 +24,9 @@ public:
 	/* Loads the actor identified by Params. You can use this for advanced filter queries.*/
 	UFUNCTION(BlueprintPure, Category = "Level Snapshots")
 	static AActor* LoadSnapshotActor(const FIsDeletedActorValidParams& Params);
+
+	/* Finds the actor class from the given FIsDeletedActorValidParams. Use this for advanced filter queries */
+	UFUNCTION(BlueprintPure, Category = "Level Snapshots")
+	static UClass* GetActorClassFromDeletedParams(const FIsDeletedActorValidParams& Params);
 	
 };
