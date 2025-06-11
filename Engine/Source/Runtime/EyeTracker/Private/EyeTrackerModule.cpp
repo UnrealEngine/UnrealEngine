@@ -3,6 +3,12 @@
 #include "IEyeTrackerModule.h"
 #include "Modules/ModuleManager.h"
 
+FName IEyeTrackerModule::GetModularFeatureName()
+{
+	static const FName EyeTrackerModularFeatureName(TEXT("EyeTracker"));
+	return EyeTrackerModularFeatureName;
+}
+
 
 class FEyeTrackerModule : public IEyeTrackerModule
 {

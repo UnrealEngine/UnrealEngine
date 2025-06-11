@@ -15,11 +15,7 @@ class IEyeTrackerModule : public IModuleInterface, public IModularFeature
 {
 public:
 	/** Returns modular feature name for this module */
-	static FName GetModularFeatureName()
-	{
-		static const FName EyeTrackerModularFeatureName(TEXT("EyeTracker"));
-		return EyeTrackerModularFeatureName;
-	}
+	static EYETRACKER_API FName GetModularFeatureName();
 
 	virtual FString GetModuleKeyName() const = 0;
 
