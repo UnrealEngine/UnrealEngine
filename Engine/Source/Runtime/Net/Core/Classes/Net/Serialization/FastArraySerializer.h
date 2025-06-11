@@ -333,7 +333,7 @@ struct FFastArraySerializerItem
 	 * 
 	 * NOTE: intentionally not virtual; invoked via templated code, @see FExampleItemEntry
 	 */
-	FORCEINLINE void PreReplicatedRemove(const struct FFastArraySerializer& InArraySerializer) { }
+	inline void PreReplicatedRemove(const struct FFastArraySerializer& InArraySerializer) { }
 	/**
 	 * Called after adding and serializing a new element
 	 *
@@ -341,14 +341,14 @@ struct FFastArraySerializerItem
 	 * 
 	 * NOTE: intentionally not virtual; invoked via templated code, @see FExampleItemEntry
 	 */
-	FORCEINLINE void PostReplicatedAdd(const struct FFastArraySerializer& InArraySerializer) { }
+	inline void PostReplicatedAdd(const struct FFastArraySerializer& InArraySerializer) { }
 	/**
 	 * Called after updating an existing element with new data
 	 *
 	 * @param InArraySerializer	Array serializer that owns the item and has triggered the replication call
 	 * NOTE: intentionally not virtual; invoked via templated code, @see FExampleItemEntry
 	 */
-	FORCEINLINE void PostReplicatedChange(const struct FFastArraySerializer& InArraySerializer) { }
+	inline void PostReplicatedChange(const struct FFastArraySerializer& InArraySerializer) { }
 
 	/**
 	 * Called when logging LogNetFastTArray (log or lower verbosity)
@@ -356,7 +356,7 @@ struct FFastArraySerializerItem
 	 * @param InArraySerializer	Array serializer that owns the item and has triggered the replication call
 	 * NOTE: intentionally not virtual; invoked via templated code, @see FExampleItemEntry
 	 */
-	FORCEINLINE FString GetDebugString() { return FString(TEXT("")); }
+	inline FString GetDebugString() { return FString(TEXT("")); }
 };
 
 /** Struct for holding guid references */
@@ -493,21 +493,21 @@ struct FFastArraySerializer
 	 *
 	 * NOTE: intentionally not virtual; invoked via templated code, @see FExampleItemEntry
 	 */
-	FORCEINLINE void PreReplicatedRemove(const TArrayView<int32>& RemovedIndices, int32 FinalSize) { }
+	inline void PreReplicatedRemove(const TArrayView<int32>& RemovedIndices, int32 FinalSize) { }
 
 	/**
 	 * Called after adding all new elements and after the elements themselves are notified.  The indices are valid for this function call only!
 	 *
 	 * NOTE: intentionally not virtual; invoked via templated code, @see FExampleItemEntry
 	 */
-	FORCEINLINE void PostReplicatedAdd(const TArrayView<int32>& AddedIndices, int32 FinalSize) { }
+	inline void PostReplicatedAdd(const TArrayView<int32>& AddedIndices, int32 FinalSize) { }
 
 	/**
 	 * Called after updating all existing elements with new data and after the elements themselves are notified. The indices are valid for this function call only!
 	 *
 	 * NOTE: intentionally not virtual; invoked via templated code, @see FExampleItemEntry
 	 */
-	FORCEINLINE void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize) { }
+	inline void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize) { }
 
 	/**
 	 * If a function with the signature void PostReplicatedReceive(const FFastArraySerializer::FPostReplicatedReceiveParameters& Parameters) is defined in the derived struct

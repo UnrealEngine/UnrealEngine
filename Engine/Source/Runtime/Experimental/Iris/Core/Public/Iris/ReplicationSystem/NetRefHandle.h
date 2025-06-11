@@ -78,12 +78,12 @@ private:
 	};
 };
 
-FORCEINLINE uint32 GetTypeHash(const FNetRefHandle& Handle)
+inline uint32 GetTypeHash(const FNetRefHandle& Handle)
 {
 	return ::GetTypeHash(Handle.GetId());
 }
 
-FORCEINLINE uint64 GetObjectIdForNetTrace(const FNetRefHandle& Handle)
+inline uint64 GetObjectIdForNetTrace(const FNetRefHandle& Handle)
 {
 	return Handle.GetId();
 }

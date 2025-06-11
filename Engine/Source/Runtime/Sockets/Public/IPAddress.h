@@ -200,17 +200,17 @@ public:
 template<typename ValueType>
 struct FInternetAddrKeyMapFuncs : public BaseKeyFuncs<ValueType, TSharedRef<FInternetAddr>, false>
 {
-	static FORCEINLINE const TSharedRef<FInternetAddr>& GetSetKey(const TPair<TSharedRef<FInternetAddr>, ValueType>& Element)
+	static inline const TSharedRef<FInternetAddr>& GetSetKey(const TPair<TSharedRef<FInternetAddr>, ValueType>& Element)
 	{
 		return Element.Key;
 	}
 
-	static FORCEINLINE bool Matches(const TSharedRef<FInternetAddr>& A, const TSharedRef<FInternetAddr>& B)
+	static inline bool Matches(const TSharedRef<FInternetAddr>& A, const TSharedRef<FInternetAddr>& B)
 	{
 		return *A == *B;
 	}
 
-	static FORCEINLINE uint32 GetKeyHash(const TSharedRef<FInternetAddr>& Key)
+	static inline uint32 GetKeyHash(const TSharedRef<FInternetAddr>& Key)
 	{
 		return Key->GetTypeHash();
 	}
@@ -219,17 +219,17 @@ struct FInternetAddrKeyMapFuncs : public BaseKeyFuncs<ValueType, TSharedRef<FInt
 template<typename ValueType>
 struct FInternetAddrConstKeyMapFuncs : public BaseKeyFuncs<ValueType, TSharedRef<const FInternetAddr>, false>
 {
-	static FORCEINLINE const TSharedRef<const FInternetAddr>& GetSetKey(const TPair<TSharedRef<const FInternetAddr>, ValueType>& Element)
+	static inline const TSharedRef<const FInternetAddr>& GetSetKey(const TPair<TSharedRef<const FInternetAddr>, ValueType>& Element)
 	{
 		return Element.Key;
 	}
 
-	static FORCEINLINE bool Matches(const TSharedRef<const FInternetAddr>& A, const TSharedRef<const FInternetAddr>& B)
+	static inline bool Matches(const TSharedRef<const FInternetAddr>& A, const TSharedRef<const FInternetAddr>& B)
 	{
 		return *A == *B;
 	}
 
-	static FORCEINLINE uint32 GetKeyHash(const TSharedRef<const FInternetAddr>& Key)
+	static inline uint32 GetKeyHash(const TSharedRef<const FInternetAddr>& Key)
 	{
 		return Key->GetTypeHash();
 	}

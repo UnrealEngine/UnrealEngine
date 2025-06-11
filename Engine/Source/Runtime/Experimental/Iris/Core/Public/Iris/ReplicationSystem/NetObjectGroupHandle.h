@@ -105,7 +105,7 @@ private:
 
 static_assert(sizeof(FNetObjectGroupHandle) == sizeof(uint64), "FNetObjectGroupHandle must be of size 64bits.");
 
-FORCEINLINE uint32 GetTypeHash(const FNetObjectGroupHandle Handle)
+inline uint32 GetTypeHash(const FNetObjectGroupHandle Handle)
 {
 	return ::GetTypeHash(Handle.GetRawValue());
 }

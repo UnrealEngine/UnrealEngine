@@ -295,7 +295,7 @@ public:
 	}
 
 	// helper to serialize TCHAR* (there are a lot)
-	FORCEINLINE friend FNetworkFileArchive& operator<<(FNetworkFileArchive& Ar, const TCHAR*& Str)
+	inline friend FNetworkFileArchive& operator<<(FNetworkFileArchive& Ar, const TCHAR*& Str)
 	{
 		FString Temp(Str);
 		Ar << Temp;

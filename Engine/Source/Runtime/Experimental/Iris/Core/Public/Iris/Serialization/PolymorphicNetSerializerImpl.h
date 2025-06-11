@@ -184,7 +184,7 @@ struct TPolymorphicArrayStructNetSerializerImpl : protected Private::FPolymorphi
 
 	struct FSourceArrayItemTypeDeleter
 	{
-		FORCEINLINE void operator()(SourceArrayItemType* Object) const
+		inline void operator()(SourceArrayItemType* Object) const
 		{
 			check(Object);
 			UScriptStruct* ScriptStruct = Object->GetScriptStruct();

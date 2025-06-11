@@ -127,7 +127,7 @@ public:
 	 * Returns a pointer to the internal storage but validates that the array buffer is the expected size.
 	 * Use this before directly iterating over one or multiple buffers and ensure they all support the max iteration index.
 	 */
-	FORCEINLINE const StorageWordType* GetDataChecked(uint32 MaxWordIterationCount) const UE_LIFETIMEBOUND
+	inline const StorageWordType* GetDataChecked(uint32 MaxWordIterationCount) const UE_LIFETIMEBOUND
 	{
 		checkf((int32)MaxWordIterationCount <= Storage.Num(), TEXT("MaxWordIterationCount (%u) is higher than this NetBitArray word count (%d). Out of Bounds memory access will occur."), MaxWordIterationCount, Storage.Num());
 		return Storage.GetData();
@@ -137,27 +137,27 @@ public:
 	 * Returns a pointer to the internal storage but validates that the array buffer is the expected size.
 	 * Use this before directly iterating over one or multiple buffers and ensure they all support the max iteration index.
 	 */
-	FORCEINLINE StorageWordType* GetDataChecked(uint32 MaxWordIterationCount) UE_LIFETIMEBOUND
+	inline StorageWordType* GetDataChecked(uint32 MaxWordIterationCount) UE_LIFETIMEBOUND
 	{
 		checkf((int32)MaxWordIterationCount <= Storage.Num(), TEXT("MaxWordIterationCount (%u) is higher than this NetBitArray word count (%d). Out of Bounds memory access will occur."), MaxWordIterationCount, Storage.Num());
 		return Storage.GetData();
 	}
 
 	/** Returns a pointer to the internal storage. It's safer to use GetWord() or GetDataChecked() instead. */
-	FORCEINLINE const StorageWordType* GetData() const UE_LIFETIMEBOUND { return Storage.GetData(); }
+	inline const StorageWordType* GetData() const UE_LIFETIMEBOUND { return Storage.GetData(); }
 
 	/** Returns a pointer to the internal storage. It's safer to use GetWord() or GetDataChecked() instead. */
-	FORCEINLINE StorageWordType* GetData() UE_LIFETIMEBOUND { return Storage.GetData(); }
+	inline StorageWordType* GetData() UE_LIFETIMEBOUND { return Storage.GetData(); }
 
 	/** Read an entire word. Useful when you want to read 'WordBitCount(32)' bits at once */
-	FORCEINLINE StorageWordType GetWord(uint32 WordIndex) const UE_LIFETIMEBOUND 
+	inline StorageWordType GetWord(uint32 WordIndex) const UE_LIFETIMEBOUND 
 	{ 
 		checkf(WordIndex < (uint32)Storage.Num(), TEXT("NetBitArray index out of bounds: %u / max %u"), WordIndex, Storage.Num());
 		return Storage.GetData()[WordIndex]; 
 	}
 
 	/** Access an entire word. Useful when you want to write 'WordBitCount(32)' bits at once */
-	FORCEINLINE StorageWordType& GetWord(uint32 WordIndex) UE_LIFETIMEBOUND 
+	inline StorageWordType& GetWord(uint32 WordIndex) UE_LIFETIMEBOUND 
 	{  
 		checkf(WordIndex < (uint32)Storage.Num(), TEXT("NetBitArray index out of bounds: %u / max %u"), WordIndex, Storage.Num());
 		return Storage.GetData()[WordIndex]; 
@@ -427,7 +427,7 @@ public:
 	 * Returns a pointer to the internal storage but validates that the array buffer is the expected size.
 	 * Use this before directly iterating over one or multiple buffers and ensure they all support the max iteration index.
 	 */
-	FORCEINLINE const StorageWordType* GetDataChecked(uint32 MaxWordIterationCount) const UE_LIFETIMEBOUND
+	inline const StorageWordType* GetDataChecked(uint32 MaxWordIterationCount) const UE_LIFETIMEBOUND
 	{
 		checkf(MaxWordIterationCount <= WordCount, TEXT("MaxWordIterationCount (%u) is higher than this NetBitArrayView word count (%u). Out of Bounds memory access will occur."), MaxWordIterationCount, WordCount);
 		return Storage;
@@ -437,27 +437,27 @@ public:
 	 * Returns a pointer to the internal storage but validates that the array buffer is the expected size.
 	 * Use this before directly iterating over one or multiple buffers and ensure they all support the max iteration index.
 	 */
-	FORCEINLINE StorageWordType* GetDataChecked(uint32 MaxWordIterationCount) UE_LIFETIMEBOUND
+	inline StorageWordType* GetDataChecked(uint32 MaxWordIterationCount) UE_LIFETIMEBOUND
 	{
 		checkf(MaxWordIterationCount <= WordCount, TEXT("MaxWordIterationCount (%u) is higher than this NetBitArrayView word count (%u). Out of Bounds memory access will occur."), MaxWordIterationCount, WordCount);
 		return Storage;
 	}
 
 	/** Returns a pointer to the internal storage. It's safer to use GetWord() or GetDataChecked() instead. */
-	FORCEINLINE const StorageWordType* GetData() const UE_LIFETIMEBOUND { return Storage; }
+	inline const StorageWordType* GetData() const UE_LIFETIMEBOUND { return Storage; }
 
 	/** Returns a pointer to the internal storage. It's safer to use GetWord() or GetDataChecked() instead. */
-	FORCEINLINE StorageWordType* GetData() UE_LIFETIMEBOUND { return Storage; }
+	inline StorageWordType* GetData() UE_LIFETIMEBOUND { return Storage; }
 
 	/** Read an entire word. Useful when you want to read 'WordBitCount(32)' bits at once */
-	FORCEINLINE StorageWordType GetWord(uint32 WordIndex) const UE_LIFETIMEBOUND 
+	inline StorageWordType GetWord(uint32 WordIndex) const UE_LIFETIMEBOUND 
 	{ 
 		checkf(WordIndex < WordCount, TEXT("NetBitArrayView index out of bounds: %u / max %u"), WordIndex, WordCount);
 		return Storage[WordIndex]; 
 	}
 
 	/** Access an entire word. Useful when you want to write 'WordBitCount(32)' bits at once */
-	FORCEINLINE StorageWordType& GetWord(uint32 WordIndex) UE_LIFETIMEBOUND 
+	inline StorageWordType& GetWord(uint32 WordIndex) UE_LIFETIMEBOUND 
 	{
 		checkf(WordIndex < WordCount, TEXT("NetBitArrayView index out of bounds: %u / max %u"), WordIndex, WordCount);
 		return Storage[WordIndex]; 

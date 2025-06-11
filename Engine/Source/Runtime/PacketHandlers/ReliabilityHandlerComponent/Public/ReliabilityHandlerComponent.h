@@ -38,7 +38,7 @@ public:
 	RELIABILITYHANDLERCOMPONENT_API void QueuePacketForResending(uint8* Packet, int32 CountBits, FOutPacketTraits& Traits);
 
 	UE_DEPRECATED(4.21, "Use the PacketTraits version for sending packets with additional flags and options")
-	FORCEINLINE void QueueHandlerPacketForResending(HandlerComponent* InComponent, uint8* Packet, int32 CountBits)
+	inline void QueueHandlerPacketForResending(HandlerComponent* InComponent, uint8* Packet, int32 CountBits)
 	{
 		FOutPacketTraits EmptyTraits;
 		QueueHandlerPacketForResending(InComponent, Packet, CountBits, EmptyTraits);
@@ -51,7 +51,7 @@ public:
 	 * @param Packet		The packet to be queued
 	 * @param CountBits		The number of bits in the packet
 	 */
-	FORCEINLINE void QueueHandlerPacketForResending(HandlerComponent* InComponent, uint8* Packet, int32 CountBits, FOutPacketTraits& Traits)
+	inline void QueueHandlerPacketForResending(HandlerComponent* InComponent, uint8* Packet, int32 CountBits, FOutPacketTraits& Traits)
 	{
 		QueuePacketForResending(Packet, CountBits, Traits);
 

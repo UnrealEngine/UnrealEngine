@@ -447,7 +447,7 @@ public:
 	 * @return Socket type.
 	 * @see GetDescription, GetPortNo
 	 */
-	FORCEINLINE ESocketType GetSocketType() const
+	inline ESocketType GetSocketType() const
 	{
 		return SocketType;
 	}
@@ -458,7 +458,7 @@ public:
 	 * @return Debug string.
 	 * @see GetPortNo, GetSocketType
 	 */
-	FORCEINLINE FString GetDescription() const
+	inline FString GetDescription() const
 	{
 		return SocketDescription;
 	}
@@ -469,7 +469,7 @@ public:
 	 * @return Socket type.
 	 * @see GetDescription, GetPortNo
 	 */
-	FORCEINLINE FName GetProtocol() const
+	inline FName GetProtocol() const
 	{
 		return SocketProtocol;
 	}

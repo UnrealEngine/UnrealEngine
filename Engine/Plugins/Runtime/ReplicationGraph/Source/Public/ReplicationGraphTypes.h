@@ -294,16 +294,16 @@ private:
 	}
 };
 
-template< class T > FORCEINLINE T* Cast(const FActorRepListType& Src) { return Cast<T>(Src.GetActor()); }
-template< class T > FORCEINLINE T* ExactCast(const FActorRepListType& Src) { return ExactCast<T>(Src.GetActor()); }
-template< class T > FORCEINLINE T* CastChecked(const FActorRepListType& Src, ECastCheckedType::Type CheckType = ECastCheckedType::NullChecked)
+template< class T > inline T* Cast(const FActorRepListType& Src) { return Cast<T>(Src.GetActor()); }
+template< class T > inline T* ExactCast(const FActorRepListType& Src) { return ExactCast<T>(Src.GetActor()); }
+template< class T > inline T* CastChecked(const FActorRepListType& Src, ECastCheckedType::Type CheckType = ECastCheckedType::NullChecked)
 {
 	return CastChecked<T>(Src.GetActor(), CheckType);
 }
 #endif // UE_ACTOR_REPLIST_TYPE_EXTRA_SAFETY
 
-FORCEINLINE FString GetActorRepListTypeDebugString(const FActorRepListType& In) { return GetNameSafe(In); }
-FORCEINLINE UClass* GetActorRepListTypeClass(const FActorRepListType& In) { return In->GetClass(); }
+inline FString GetActorRepListTypeDebugString(const FActorRepListType& In) { return GetNameSafe(In); }
+inline UClass* GetActorRepListTypeClass(const FActorRepListType& In) { return In->GetClass(); }
 
 // Generic flags that describe an actor list. Currently only used for "Default" vs "FastShared" path. These are for unsorted lists that are returned from the graph, merged together, sorted, and finally replicated until bandwidth limit is hit
 enum class EActorRepListTypeFlags : uint8
@@ -314,17 +314,17 @@ enum class EActorRepListTypeFlags : uint8
 };
 
 // Tests if an actor is valid for replication: not pending kill, etc. Says nothing about wanting to replicate or should replicate, etc.
-FORCEINLINE bool IsActorValidForReplication(const AActor* Actor)
+inline bool IsActorValidForReplication(const AActor* Actor)
 {
 	return Actor && !Actor->IsActorBeingDestroyed() && IsValidChecked(Actor) && !Actor->IsUnreachable(); 
 }
-FORCEINLINE bool IsActorValidForReplication(const FActorRepListType& In)
+inline bool IsActorValidForReplication(const FActorRepListType& In)
 {
 	return IsActorValidForReplication(static_cast<const AActor*>(In));
 }
 
 REPLICATIONGRAPH_API void LogMoreInfoOnIsActorValidFailure(const FActorRepListType& In);
-FORCEINLINE bool IsActorValidForReplication_LogMoreInfo(const FActorRepListType& In)
+inline bool IsActorValidForReplication_LogMoreInfo(const FActorRepListType& In)
 { 
 	if (LIKELY(IsActorValidForReplication(In)))
 	{
@@ -336,7 +336,7 @@ FORCEINLINE bool IsActorValidForReplication_LogMoreInfo(const FActorRepListType&
 }
 
 // Tests if an actor is valid for replication gathering. Meaning, it can be gathered from the replication graph and considered for replication.
-FORCEINLINE bool IsActorValidForReplicationGather(const FActorRepListType& In)
+inline bool IsActorValidForReplicationGather(const FActorRepListType& In)
 {
 	const AActor* Actor = In;
 
@@ -403,12 +403,12 @@ struct TActorRepListViewBase
 	TActorRepListViewBase() { }
 	TActorRepListViewBase(const PointerType& In) : RepList(In) { }
 
-	FORCEINLINE int32 Num() const { return RepList->Num; }
-	FORCEINLINE const FActorRepListType& operator[](int32 idx) const  { repCheck(RepList); repCheck(RepList->Max > idx); return RepList->Data[idx]; }
+	inline int32 Num() const { return RepList->Num; }
+	inline const FActorRepListType& operator[](int32 idx) const  { repCheck(RepList); repCheck(RepList->Max > idx); return RepList->Data[idx]; }
 
 	/** Resets the view to null - meaning it is not pointing to any list (as opposed to an empty list of some preallocated size) */
-	FORCEINLINE void ResetToNull() { RepList = nullptr; }
-	FORCEINLINE bool IsValid() const { return RepList != nullptr; }
+	inline void ResetToNull() { RepList = nullptr; }
+	inline bool IsValid() const { return RepList != nullptr; }
 
 	int32 IndexOf(const FActorRepListType& Value) const
 	{
@@ -471,8 +471,8 @@ struct TActorRepListViewBase
 
 private:
 
-	FORCEINLINE friend FActorRepListType* begin(const TActorRepListViewBase<PointerType>& View) { return View.RepList->Data; }
-	FORCEINLINE friend FActorRepListType* end(const TActorRepListViewBase<PointerType>& View) { return View.RepList->Data + View.RepList->Num; }
+	inline friend FActorRepListType* begin(const TActorRepListViewBase<PointerType>& View) { return View.RepList->Data; }
+	inline friend FActorRepListType* end(const TActorRepListViewBase<PointerType>& View) { return View.RepList->Data + View.RepList->Num; }
 };
 
 /**
@@ -517,7 +517,7 @@ struct FActorRepListRefView
 		return RepList.RemoveSingleSwap(ElementToRemove, AllowShrink) > 0;
 	}
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveFast")
-	FORCEINLINE bool RemoveFast(const FActorRepListType& ElementToRemove, bool bAllowShrink)
+	inline bool RemoveFast(const FActorRepListType& ElementToRemove, bool bAllowShrink)
 	{
 		return RemoveFast(ElementToRemove, bAllowShrink ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
@@ -663,29 +663,29 @@ struct FGatheredReplicationActorLists
 		List.AppendToTArray(ReplicationLists[(uint32)Flags]);
 	}
 
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		for (uint32 i = (uint32)EActorRepListTypeFlags::Default; i < (uint32)EActorRepListTypeFlags::Max; ++i)
 		{
 			ReplicationLists[i].Reset();
 		}
 	}
-	FORCEINLINE int32 NumLists() const
+	inline int32 NumLists() const
 	{
 		return ReplicationLists.Num();
 	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "Use ViewActors() instead")
-	UE_API FORCEINLINE const TArray<FActorRepListConstView>& GetLists(EActorRepListTypeFlags ListFlags) const;
+	UE_API inline const TArray<FActorRepListConstView>& GetLists(EActorRepListTypeFlags ListFlags) const;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	FORCEINLINE TArrayView<const FActorRepListType> ViewActors(EActorRepListTypeFlags ListFlags) const
+	inline TArrayView<const FActorRepListType> ViewActors(EActorRepListTypeFlags ListFlags) const
 	{
 		return ReplicationLists[(uint32)ListFlags];
 	}
 
-	FORCEINLINE bool ContainsLists(EActorRepListTypeFlags Flags) const
+	inline bool ContainsLists(EActorRepListTypeFlags Flags) const
 	{
 		return ReplicationLists[(uint32)Flags].Num() > 0;
 	}
@@ -1161,8 +1161,8 @@ struct TClassMap
 		Map.Emplace(FObjectKey(InClass), MoveTemp(Value));
 	}
 
-	FORCEINLINE typename TMap<FObjectKey, ValueType>::TIterator CreateIterator() { return Map.CreateIterator(); }
-	FORCEINLINE void Reset() { Map.Reset(); }
+	inline typename TMap<FObjectKey, ValueType>::TIterator CreateIterator() { return Map.CreateIterator(); }
+	inline void Reset() { Map.Reset(); }
 
 	TFunction<bool(UClass*, ValueType&)>	InitNewElement;
 
@@ -1255,7 +1255,7 @@ struct FGlobalActorReplicationInfoMap
 
 
 	/** Finds data associated with the actor but does not create if its not there yet. */
-	FORCEINLINE FGlobalActorReplicationInfo* Find(const FActorRepListType& Actor) const 
+	inline FGlobalActorReplicationInfo* Find(const FActorRepListType& Actor) const 
 	{
 		if (const TUniquePtr<FGlobalActorReplicationInfo>* Ptr = ActorMap.Find(Actor))
 		{
@@ -1272,18 +1272,18 @@ struct FGlobalActorReplicationInfoMap
 	void NotifyActorRenamed(AActor* Actor, FName PreviousStreamingLevelName);
 	
 	/** Returns ClassInfo for a given class. */
-	FORCEINLINE FClassReplicationInfo& GetClassInfo(UClass* Class) { return ClassMap.GetChecked(Class); }
+	inline FClassReplicationInfo& GetClassInfo(UClass* Class) { return ClassMap.GetChecked(Class); }
 
 	/** Sets class info for a given class and its derived classes if desired. Call this in your Replication Graphs setup */
-	FORCEINLINE void SetClassInfo(UClass* InClass, const FClassReplicationInfo& Info) {	ClassMap.Set(InClass, Info); }
+	inline void SetClassInfo(UClass* InClass, const FClassReplicationInfo& Info) {	ClassMap.Set(InClass, Info); }
 	
-	FORCEINLINE TMap<FActorRepListType, TUniquePtr<FGlobalActorReplicationInfo>>::TIterator CreateActorMapIterator() { return ActorMap.CreateIterator(); }
-	FORCEINLINE TMap<FActorRepListType, TUniquePtr<FGlobalActorReplicationInfo>>::TConstIterator CreateActorMapIterator() const { return ActorMap.CreateConstIterator(); }
-	FORCEINLINE TMap<FObjectKey, FClassReplicationInfo>::TIterator CreateClassMapIterator() { return ClassMap.CreateIterator(); }
+	inline TMap<FActorRepListType, TUniquePtr<FGlobalActorReplicationInfo>>::TIterator CreateActorMapIterator() { return ActorMap.CreateIterator(); }
+	inline TMap<FActorRepListType, TUniquePtr<FGlobalActorReplicationInfo>>::TConstIterator CreateActorMapIterator() const { return ActorMap.CreateConstIterator(); }
+	inline TMap<FObjectKey, FClassReplicationInfo>::TIterator CreateClassMapIterator() { return ClassMap.CreateIterator(); }
 
 	int32 Num() const { return ActorMap.Num(); }
 
-	FORCEINLINE void ResetActorMap() { ActorMap.Reset(); }
+	inline void ResetActorMap() { ActorMap.Reset(); }
 
 	void CountBytes(FArchive& Ar) const
 	{
@@ -1474,7 +1474,7 @@ public:
 /** Map for Actor -> ConnectionActorInfo. This wraps the TMap mainly so we can do custom initialization in FindOrAdd. */
 struct FPerConnectionActorInfoMap
 {
-	FORCEINLINE_DEBUGGABLE FConnectionReplicationActorInfo& FindOrAdd(const FActorRepListType& Actor)
+	inline FConnectionReplicationActorInfo& FindOrAdd(const FActorRepListType& Actor)
 	{
 		if (TSharedPtr<FConnectionReplicationActorInfo>* ValuePtr = ActorMap.Find(Actor))
 		{
@@ -1486,7 +1486,7 @@ struct FPerConnectionActorInfoMap
 		return *NewInfo;
 	}
 
-	FORCEINLINE FConnectionReplicationActorInfo* Find(const FActorRepListType& Actor)
+	inline FConnectionReplicationActorInfo* Find(const FActorRepListType& Actor)
 	{
 		if (TSharedPtr<FConnectionReplicationActorInfo>* ValuePtr = ActorMap.Find(Actor))
 		{
@@ -1496,7 +1496,7 @@ struct FPerConnectionActorInfoMap
 		return nullptr;
 	}
 
-	FORCEINLINE FConnectionReplicationActorInfo* FindByChannel(UActorChannel* Channel)
+	inline FConnectionReplicationActorInfo* FindByChannel(UActorChannel* Channel)
 	{
 		if (TSharedPtr<FConnectionReplicationActorInfo>* ValuePtr = ChannelMap.Find(Channel))
 		{
@@ -1506,7 +1506,7 @@ struct FPerConnectionActorInfoMap
 		return nullptr;
 	}
 
-	FORCEINLINE void AddChannel(const FActorRepListType& Actor, UActorChannel* Channel)
+	inline void AddChannel(const FActorRepListType& Actor, UActorChannel* Channel)
 	{
 		if (TSharedPtr<FConnectionReplicationActorInfo>* ValuePtr = ActorMap.Find(Actor))
 		{
@@ -1514,27 +1514,27 @@ struct FPerConnectionActorInfoMap
 		}
 	}
 
-	FORCEINLINE void RemoveChannel(UActorChannel* Channel)
+	inline void RemoveChannel(UActorChannel* Channel)
 	{
 		ChannelMap.Remove(Channel);
 	}
 
-	FORCEINLINE void RemoveActor(const FActorRepListType& Actor)
+	inline void RemoveActor(const FActorRepListType& Actor)
 	{
 		ActorMap.Remove(Actor);
 	}
 
-	FORCEINLINE TMap<FActorRepListType, TSharedPtr<FConnectionReplicationActorInfo>>::TIterator CreateIterator()
+	inline TMap<FActorRepListType, TSharedPtr<FConnectionReplicationActorInfo>>::TIterator CreateIterator()
 	{
 		return ActorMap.CreateIterator();
 	}
 
-	FORCEINLINE void SetGlobalMap(FGlobalActorReplicationInfoMap* InGlobalMap)
+	inline void SetGlobalMap(FGlobalActorReplicationInfoMap* InGlobalMap)
 	{
 		GlobalMap = InGlobalMap;
 	}
 
-	FORCEINLINE TMap<UActorChannel*, TSharedPtr<FConnectionReplicationActorInfo>>::TIterator CreateChannelIterator()
+	inline TMap<UActorChannel*, TSharedPtr<FConnectionReplicationActorInfo>>::TIterator CreateChannelIterator()
 	{
 		return ChannelMap.CreateIterator();
 	}
@@ -1881,7 +1881,7 @@ struct FNativeClassAccumulator
 #if WITH_EDITOR
 void ForEachClientPIEWorld(TFunction<void(UWorld*)> Func);
 #else
-FORCEINLINE void ForEachClientPIEWorld(TFunction<void(UWorld*)> Func) { }
+inline void ForEachClientPIEWorld(TFunction<void(UWorld*)> Func) { }
 #endif
 
 // --------------------------------------------------------------------------------------------------------------------------------------------

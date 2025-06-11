@@ -305,7 +305,7 @@ protected:
  */
 struct FNetAnalyticsDataDeleter
 {
-	FORCEINLINE void operator()(FNetAnalyticsData* Data)
+	inline void operator()(FNetAnalyticsData* Data)
 	{
 		if (Data->Aggregator != nullptr)
 		{

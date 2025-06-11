@@ -124,7 +124,7 @@ public:
 	 * @param OutPacket		The packet the data is being written to - used for gathering audit information
 	 * @param bByteAligned	Whether or not to treat the packet as if it is byte aligned (used in rare circumstances)
 	 */
-	static FORCEINLINE void AddStage(FString StageName, FBitWriter& OutPacket, bool bByteAligned=false)
+	static inline void AddStage(FString StageName, FBitWriter& OutPacket, bool bByteAligned=false)
 	{
 #if !UE_BUILD_SHIPPING
 		if (GPacketAuditor != nullptr)
@@ -141,7 +141,7 @@ public:
 	 * @param InPacket		The packet the data is being read from - used for gathering audit information
 	 * @param bByteAligned	Whether or not to treat the packet as if it is byte aligned (used in rare circumstances)
 	 */
-	static FORCEINLINE void CheckStage(FString StageName, FBitReader& InPacket, bool bByteAligned=false)
+	static inline void CheckStage(FString StageName, FBitReader& InPacket, bool bByteAligned=false)
 	{
 #if !UE_BUILD_SHIPPING
 		if (GPacketAuditor != nullptr)
@@ -156,7 +156,7 @@ public:
 	 *
 	 * @param OutPacket		The current outgoing packet
 	 */
-	static FORCEINLINE void NotifyLowLevelSend(FBitWriter& OutPacket)
+	static inline void NotifyLowLevelSend(FBitWriter& OutPacket)
 	{
 #if !UE_BUILD_SHIPPING
 		if (GPacketAuditor != nullptr)
@@ -171,7 +171,7 @@ public:
 	 *
 	 * @param InPacket		The current incoming packet
 	 */
-	static FORCEINLINE void NotifyLowLevelReceive(FBitReader& InPacket)
+	static inline void NotifyLowLevelReceive(FBitReader& InPacket)
 	{
 #if !UE_BUILD_SHIPPING
 		if (GPacketAuditor != nullptr)
@@ -183,7 +183,7 @@ public:
 
 	// @todo #JohnB: Deprecate, once the pipeline uses FBitReader/Writers all the way
 #if 1
-	static FORCEINLINE void NotifyLowLevelSend(uint8* Data, uint32 DataLen, uint32 DataLenBits)
+	static inline void NotifyLowLevelSend(uint8* Data, uint32 DataLen, uint32 DataLenBits)
 	{
 #if !UE_BUILD_SHIPPING
 		if (GPacketAuditor != nullptr)
@@ -197,7 +197,7 @@ public:
 #endif
 	}
 
-	static FORCEINLINE void NotifyLowLevelReceive(uint8* Data, uint32 DataLen)
+	static inline void NotifyLowLevelReceive(uint8* Data, uint32 DataLen)
 	{
 #if !UE_BUILD_SHIPPING
 		if (GPacketAuditor != nullptr)

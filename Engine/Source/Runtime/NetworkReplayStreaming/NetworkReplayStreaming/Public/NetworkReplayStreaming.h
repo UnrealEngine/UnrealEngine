@@ -232,7 +232,7 @@ struct FStartStreamingResult : public FStreamingResultBase
 
 DECLARE_DELEGATE_OneParam(FStartStreamingCallback, const FStartStreamingResult&);
 
-static FORCEINLINE FStartStreamingCallback UpgradeStartStreamingDelegate(const FOnStreamReadyDelegate& OldDelegate)
+static inline FStartStreamingCallback UpgradeStartStreamingDelegate(const FOnStreamReadyDelegate& OldDelegate)
 {
 	if (OldDelegate.IsBound())
 	{
@@ -276,7 +276,7 @@ struct FGotoResult : public FStreamingResultBase
 
 DECLARE_DELEGATE_OneParam(FGotoCallback, const FGotoResult&);
 
-static FORCEINLINE FGotoCallback UpgradeGotoDelegate(const FOnCheckpointReadyDelegate& OldDelegate)
+static inline FGotoCallback UpgradeGotoDelegate(const FOnCheckpointReadyDelegate& OldDelegate)
 {
 	if (OldDelegate.IsBound())
 	{
@@ -299,7 +299,7 @@ struct FDeleteFinishedStreamResult : public FStreamingResultBase
 
 DECLARE_DELEGATE_OneParam(FDeleteFinishedStreamCallback, const FDeleteFinishedStreamResult&);
 
-static FORCEINLINE FDeleteFinishedStreamCallback UpgradeDeleteFinishedStreamDelegate(const FOnDeleteFinishedStreamComplete& OldDelegate)
+static inline FDeleteFinishedStreamCallback UpgradeDeleteFinishedStreamDelegate(const FOnDeleteFinishedStreamComplete& OldDelegate)
 {
 	if (OldDelegate.IsBound())
 	{
@@ -327,7 +327,7 @@ struct FEnumerateStreamsResult : public FStreamingResultBase
 
 DECLARE_DELEGATE_OneParam(FEnumerateStreamsCallback, const FEnumerateStreamsResult&);
 
-static FORCEINLINE FEnumerateStreamsCallback UpgradeEnumerateStreamsDelegate(const FOnEnumerateStreamsComplete& OldDelegate)
+static inline FEnumerateStreamsCallback UpgradeEnumerateStreamsDelegate(const FOnEnumerateStreamsComplete& OldDelegate)
 {
 	if (OldDelegate.IsBound())
 	{
@@ -352,7 +352,7 @@ struct FEnumerateEventsResult : public FStreamingResultBase
 
 DECLARE_DELEGATE_OneParam(FEnumerateEventsCallback, const FEnumerateEventsResult&);
 
-static FORCEINLINE FEnumerateEventsCallback UpgradeEnumerateEventsDelegate(const FEnumerateEventsCompleteDelegate& OldDelegate)
+static inline FEnumerateEventsCallback UpgradeEnumerateEventsDelegate(const FEnumerateEventsCompleteDelegate& OldDelegate)
 {
 	if (OldDelegate.IsBound())
 	{
@@ -377,7 +377,7 @@ struct FRequestEventDataResult : public FStreamingResultBase
 
 DECLARE_DELEGATE_OneParam(FRequestEventDataCallback, const FRequestEventDataResult&);
 
-static FORCEINLINE FRequestEventDataCallback UpgradeRequestEventDelegate(const FOnRequestEventDataComplete& OldDelegate)
+static inline FRequestEventDataCallback UpgradeRequestEventDelegate(const FOnRequestEventDataComplete& OldDelegate)
 {
 	if (OldDelegate.IsBound())
 	{
@@ -410,7 +410,7 @@ struct FDownloadHeaderResult : public FStreamingResultBase
 
 DECLARE_DELEGATE_OneParam(FDownloadHeaderCallback, const FDownloadHeaderResult&);
 
-static FORCEINLINE FDownloadHeaderCallback UpgradeDownloadHeaderDelegate(const FOnDownloadHeaderComplete& OldDelegate)
+static inline FDownloadHeaderCallback UpgradeDownloadHeaderDelegate(const FOnDownloadHeaderComplete& OldDelegate)
 {
 	if (OldDelegate.IsBound())
 	{
@@ -438,7 +438,7 @@ struct FSearchEventsResult : public FStreamingResultBase
 
 DECLARE_DELEGATE_OneParam(FSearchEventsCallback, const FSearchEventsResult&);
 
-static FORCEINLINE FSearchEventsCallback UpgradeSearchEventsDelegate(const FOnEnumerateStreamsComplete& OldDelegate)
+static inline FSearchEventsCallback UpgradeSearchEventsDelegate(const FOnEnumerateStreamsComplete& OldDelegate)
 {
 	if (OldDelegate.IsBound())
 	{

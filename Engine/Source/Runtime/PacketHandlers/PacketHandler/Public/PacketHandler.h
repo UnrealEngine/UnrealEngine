@@ -359,7 +359,7 @@ public:
 
 	// @todo: Don't deprecate, until after the NetDriver refactor
 	//UE_DEPRECATED(4.26, "Incoming now uses FReceivedPacketView.")
-	FORCEINLINE const ProcessedPacket Incoming(uint8* Packet, int32 CountBytes)
+	inline const ProcessedPacket Incoming(uint8* Packet, int32 CountBytes)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TSharedPtr<const FInternetAddr> EmptyAddress = nullptr;
@@ -376,7 +376,7 @@ public:
 	 * @param PacketView	View of the packet being processed - PacketView.Data should be used to return the result
 	 * @return				Returns Success/Failure
 	 */
-	FORCEINLINE EIncomingResult Incoming(FReceivedPacketView& PacketView)
+	inline EIncomingResult Incoming(FReceivedPacketView& PacketView)
 	{
 		return Incoming_Internal(PacketView);
 	}
@@ -392,7 +392,7 @@ public:
 	 * @param Traits		Traits for the packet, passed down from the NetConnection
 	 * @return				Returns the final packet
 	 */
-	FORCEINLINE const ProcessedPacket Outgoing(uint8* Packet, int32 CountBits, FOutPacketTraits& Traits)
+	inline const ProcessedPacket Outgoing(uint8* Packet, int32 CountBits, FOutPacketTraits& Traits)
 	{
 		const TSharedPtr<const FInternetAddr> EmptyAddress = nullptr;
 		return Outgoing_Internal(Packet, CountBits, Traits, false, EmptyAddress);
@@ -401,7 +401,7 @@ public:
 
 	// @todo: Don't deprecate, until after the NetDriver refactor
 	//UE_DEPRECATED(4.26, "IncomingConnectionless now uses FReceivedPacketView.")
-	FORCEINLINE const ProcessedPacket IncomingConnectionless(const TSharedPtr<const FInternetAddr>& Address, uint8* Packet, int32 CountBytes)
+	inline const ProcessedPacket IncomingConnectionless(const TSharedPtr<const FInternetAddr>& Address, uint8* Packet, int32 CountBytes)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Incoming_Internal(Packet, CountBytes, true, Address);
@@ -416,7 +416,7 @@ public:
 	 * @param PacketView	View of the packet being processed - PacketView.Data should be used to return the result
 	 * @return				Returns Success/Failure
 	 */
-	FORCEINLINE EIncomingResult IncomingConnectionless(FReceivedPacketView& PacketView)
+	inline EIncomingResult IncomingConnectionless(FReceivedPacketView& PacketView)
 	{
 		PacketView.Traits.bConnectionlessPacket = true;
 
@@ -433,7 +433,7 @@ public:
 	 * @param Traits		Traits for the packet, if applicable
 	 * @return				Returns the final packet
 	 */
-	FORCEINLINE const ProcessedPacket OutgoingConnectionless(const TSharedPtr<const FInternetAddr>& Address, uint8* Packet, int32 CountBits, FOutPacketTraits& Traits)
+	inline const ProcessedPacket OutgoingConnectionless(const TSharedPtr<const FInternetAddr>& Address, uint8* Packet, int32 CountBits, FOutPacketTraits& Traits)
 	{
 		return Outgoing_Internal(Packet, CountBits, Traits, true, Address);
 	}
@@ -512,7 +512,7 @@ public:
 	 *
 	 * @param PacketToQueue		The packet to be queued
 	 */
-	FORCEINLINE void QueuePacketForRawSending(BufferedPacket* PacketToQueue)
+	inline void QueuePacketForRawSending(BufferedPacket* PacketToQueue)
 	{
 		QueuedRawPackets.Enqueue(PacketToQueue);
 	}
@@ -522,7 +522,7 @@ public:
 	 *
 	 * @param PacketToQueue		The packet to be queued
 	 */
-	FORCEINLINE void QueueHandlerPacketForSending(BufferedPacket* PacketToQueue)
+	inline void QueueHandlerPacketForSending(BufferedPacket* PacketToQueue)
 	{
 		QueuedHandlerPackets.Enqueue(PacketToQueue);
 	}
@@ -579,7 +579,7 @@ public:
 	 *
 	 * @param bInEnabled	Whether or not raw sends are enabled
 	 */
-	FORCEINLINE void SetRawSend(bool bInEnabled)
+	inline void SetRawSend(bool bInEnabled)
 	{
 		bRawSend = bInEnabled;
 	}
@@ -587,7 +587,7 @@ public:
 	/**
 	 * Whether or not raw packet sends are enabled
 	 */
-	FORCEINLINE bool GetRawSend()
+	inline bool GetRawSend()
 	{
 		return bRawSend;
 	}
@@ -595,7 +595,7 @@ public:
 	/**
 	 * Whether or not the packet handler is fully initialized, post-handshake etc.
 	 */
-	FORCEINLINE bool IsFullyInitialized()
+	inline bool IsFullyInitialized()
 	{
 		return State == UE::Handler::State::Initialized;
 	}
