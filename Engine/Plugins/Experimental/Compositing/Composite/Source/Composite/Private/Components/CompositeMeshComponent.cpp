@@ -27,6 +27,7 @@ UCompositeMeshComponent::UCompositeMeshComponent(const FObjectInitializer& Objec
 	{
 		SetStaticMesh(ConstructorStatics.BackgroundCube.Object);
 		SetMaterial(0, ConstructorStatics.DefaultMaterial.Object);
+		SetCastShadow(false);
 	}
 }
 
