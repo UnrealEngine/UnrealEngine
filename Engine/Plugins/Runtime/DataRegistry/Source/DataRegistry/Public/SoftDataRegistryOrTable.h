@@ -225,6 +225,8 @@ struct FDataRegistryOrTableRow
 
 	DATAREGISTRY_API FString ToString() const;
 
+	DATAREGISTRY_API FName GetItemName() const;
+
 	// method to check validity of this row
 	DATAREGISTRY_API bool IsValid() const;
 

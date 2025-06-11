@@ -235,6 +235,16 @@ FString FDataRegistryOrTableRow::ToString() const
 	return DataTableRow.ToDebugString();
 }
 
+FName FDataRegistryOrTableRow::GetItemName() const
+{
+	if (bUseDataRegistryId)
+	{
+		return DataRegistryId.ItemName;
+	}
+
+	return DataTableRow.RowName;
+}
+
 const UDataRegistry* FDataRegistryOrTableRow::GetDataRegistry() const
 {
 	if (!bUseDataRegistryId)
