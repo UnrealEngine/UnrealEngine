@@ -57,7 +57,7 @@ namespace UE
 		TArray<TMap<FString, int32>> ArrayIndicesPerObject;
 	};
 
-	void SendOverrideObjectEvent(TNotNull<UObject*> Object)
+	void SendOverrideAllObjectPropertiesEvent(TNotNull<UObject*> Object)
 	{
 #if UE_EDITOR
 		// an event with no provided property path will override the entire object
@@ -130,7 +130,7 @@ namespace UE
 	void SendPreOverridePropertyEvent(TNotNull<UObject*> Object, const FEditPropertyChain& PropertyChain)
 	{
 #if UE_EDITOR
-		FOverridableManager::Get().PreOverrideProperty(Object, PropertyChain);
+		FOverridableManager::Get().PreOverridePropertyChain(Object, PropertyChain);
 #endif
 	}
 

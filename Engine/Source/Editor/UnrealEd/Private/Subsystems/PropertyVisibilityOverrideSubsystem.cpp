@@ -3,8 +3,33 @@
 #include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
 
 #include "Editor.h"
-#include "GameFramework/Actor.h"
-#include "Math/NumericLimits.h"
+#include "UObject/PropertyNames.h"
+
+bool UE::PropertyVisibility::ConsiderPropertyForOverriddenState(TNotNull<const FProperty*> Property)
+{
+	// @Todo: find a better way to do this.
+	// Hack for object array that are not CP_Edit but are editable via the card layout using a custom details panel like entities and components
+	constexpr EPropertyFlags MustHaveFlagsToBeConsidered = CPF_Edit | CPF_ExperimentalOverridableLogic;
+
+	// Check if the property or the owner property(containers) has any of the must-have flags
+	const FProperty* OwnerProperty = Property->GetOwnerProperty();
+	if (!Property->HasAnyPropertyFlags(MustHaveFlagsToBeConsidered) &&
+		(!OwnerProperty || !OwnerProperty->HasAnyPropertyFlags(MustHaveFlagsToBeConsidered)))
+	{
+		return false;
+	}
+
+	// Is the property filtered by user permission?
+	if (Property->GetBoolMetaData(PropertyNames::PropertyVisibilityOverrideName))
+	{
+		if (UPropertyVisibilityOverrideSubsystem::Get() && UPropertyVisibilityOverrideSubsystem::Get()->ShouldHideProperty(Property))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
 
 UPropertyVisibilityOverrideSubsystem* UPropertyVisibilityOverrideSubsystem::Get()
 {

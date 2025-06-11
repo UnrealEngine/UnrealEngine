@@ -154,26 +154,20 @@ public:
 	COREUOBJECT_API void RestoreOverrideState(TNotNull<const UObject*> OldObject, TNotNull<UObject*> NewObject);
 
 	/**
-	 * Retrieve the overridden state for the specified object
+	 * Retrieve the overridden state for the specified property of the specified object
 	 * @param Object to fetch the overridden properties
+	 * @param ConsiderPropertyForOverriddenState optional parameter to consider or not properties in the overridden state evaluation
+	 * @param Path to the property to know its overridden state, empty will return the object overridden state
+	 * @param bOutInheritedState optional parameter to know if the operation returned was inherited from a parent property
 	 * @return the overridden state if the object has overridable serialization enabled */
-	COREUOBJECT_API EOverriddenState GetOverriddenState(TNotNull<UObject*> Object);
+	COREUOBJECT_API EOverriddenState GetOverriddenState(TNotNull<UObject*> Object, 
+		TFunction<bool(TNotNull<const FProperty*>)> ConsiderPropertyForOverriddenState = TFunction<bool(TNotNull<const FProperty*>)>(),
+		const FPropertyVisitorPath& Path = FPropertyVisitorPath(), bool* bOutInheritedState = nullptr);
 
 	/**
 	 * Override the entire object properties and all its instanced subobjects
 	 * @param Object to override all it properties */
-	COREUOBJECT_API void OverrideObject(TNotNull<UObject*> Object);
-
-	/**
-	 * Override all the properties of the specified instanced subobject if it is really owned by the referencer
-	 * @param Object referencing this subobject
-	 * @param InstancedSubObject the sub object to override all its properties */
-	COREUOBJECT_API void OverrideInstancedSubObject(TNotNull<const UObject*> Object, TNotNull<UObject*> InstancedSubObject);
-
-	/**
-	 * Propagate override to all instanced sub object of the specified object
-	 * @param Object to propagate from */
-	COREUOBJECT_API void PropagateOverrideToInstancedSubObjects(TNotNull<UObject*> Object);
+	COREUOBJECT_API void OverrideAllObjectProperties(TNotNull<UObject*> Object);
 
 	/**
 	 * Clears all the overrides on the specified object
@@ -212,8 +206,9 @@ public:
 	 * To be called prior to override a property of the specified object
 	 * Note: Supports object that does not have overridable serialization enabled
 	 * @param Object owning the property
-	 * @param PropertyPath leading to the property about to be overridden */
-	COREUOBJECT_API void PreOverrideProperty(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath);
+	 * @param PropertyPath leading to the property about to be overridden
+ 	 * @param ChangeType optional current operation */
+	COREUOBJECT_API void PreOverrideProperty(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath, const EPropertyChangeType::Type ChangeType = EPropertyChangeType::Unspecified);
 
 	/**
 	 * To be called after the property of the specified object was overridden
@@ -267,9 +262,19 @@ public:
 	 * Note: Supports object that does not have overridable serialization enabled
 	 * @param Object owning the property
 	 * @param PropertyChain leading to the property about to be overridden */
-	void PreOverrideProperty(UObject* Object, const FEditPropertyChain& PropertyChain)
+	void PreOverridePropertyChain(UObject* Object, const FEditPropertyChain& PropertyChain)
 	{
 		PreOverrideProperty(Object, FPropertyVisitorPath(FPropertyChangedEvent(nullptr), PropertyChain));
+	}
+
+	/**
+	 * To be called prior to override a property of the specified object
+	 * Note: Supports object that does not have overridable serialization enabled
+	 * @param Object owning the property
+	 * @param PropertyChainEvent information about the type of change including any container item index */
+	void PreOverrideProperty(UObject* Object, const FPropertyChangedChainEvent& PropertyChainEvent)
+	{
+		PreOverrideProperty(Object, FPropertyVisitorPath(PropertyChainEvent, PropertyChainEvent.PropertyChain), PropertyChainEvent.ChangeType);
 	}
 
 	/**
