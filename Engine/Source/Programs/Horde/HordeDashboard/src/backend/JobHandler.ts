@@ -87,7 +87,7 @@ export class JobHandler {
             const query: JobStreamQuery = {
                 filter: filter,
                 count: this.count,
-                template: this.templateNames,
+                t: this.templateNames,
                 includePreflight: this.includePreflights,
                 preflightStartedByUserId: this.preflightStartedByUserId
             };

@@ -282,6 +282,7 @@ export type LogLineData = {
 export type JobStreamQuery = {
 	filter?: string;
 	template?: string[];
+	t?: string[];
 	preflightStartedByUserId?: string,
 	includePreflight?: boolean,
 	maxCreateTime?: string;
