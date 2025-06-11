@@ -34,7 +34,9 @@
 	"AdditionalFiles": {
 		"DestinationFilesFolder": "Variant_Horror",
 		"AdditionalFilesList": [
-			"Templates/TemplateResources/Standard/Variant_Horror/Content/*.*"
+			"Templates/TemplateResources/Standard/Variant_Horror/Content/*.*",
+			"Templates/TemplateResources/Standard/Variant_Horror/__ExternalActors__/*.*",
+			"Templates/TemplateResources/Standard/Variant_Horror/__ExternalObjects__/*.*"
 		]
 	}
 }
