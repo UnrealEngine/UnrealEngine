@@ -97,27 +97,27 @@ public:
 		return Device;
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return IsValid();
 	}
 
-	FORCEINLINE bool operator==(const FAudioDeviceHandle& Other) const
+	inline bool operator==(const FAudioDeviceHandle& Other) const
 	{
 		return DeviceId == Other.DeviceId;
 	}
 
-	FORCEINLINE bool operator==(const FAudioDevice*& Other) const
+	inline bool operator==(const FAudioDevice*& Other) const
 	{
 		return Device == Other;
 	}
 
-	FORCEINLINE bool operator==(FAudioDevice*& Other) const
+	inline bool operator==(FAudioDevice*& Other) const
 	{
 		return Device == Other;
 	}
 
-	FORCEINLINE bool operator==(const Audio::FDeviceId& Other) const
+	inline bool operator==(const Audio::FDeviceId& Other) const
 	{
 		return DeviceId == Other;
 	}

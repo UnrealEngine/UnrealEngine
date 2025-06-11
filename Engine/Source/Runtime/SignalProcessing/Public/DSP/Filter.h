@@ -184,7 +184,7 @@ namespace Audio
 
 	protected:
 
-		FORCEINLINE float GetGCoefficient() const
+		inline float GetGCoefficient() const
 		{
 			const float OmegaDigital = 2.0f * PI * Frequency;
 			const float OmegaAnalog = 2.0f * SampleRate * Audio::FastTan(0.5f * OmegaDigital / SampleRate);

@@ -75,7 +75,7 @@ public:
 	ENGINE_API void SetIsLooping(bool bInIsLooping);
 
 	/** Returns true if the audio will be looped, false otherwise. */
-	FORCEINLINE bool IsLooping() const
+	inline bool IsLooping() const
 	{
 		return Settings.bIsLooping;
 	}
@@ -90,38 +90,38 @@ public:
 	 */
 	ENGINE_API void SetLoopDuration(float InLoopDurationInSeconds);
 
-	FORCEINLINE float GetSampleRate() const
+	inline float GetSampleRate() const
 	{
 		return SampleRate;
 	}
 
-	FORCEINLINE int32 GetNumChannels() const
+	inline int32 GetNumChannels() const
 	{
 		return NumChannels;
 	}
 
 	/** Returns the index of the playhead within the complete wave. */
-	FORCEINLINE int32 GetFrameIndex() const
+	inline int32 GetFrameIndex() const
 	{
 		return CurrentFrameIndex;
 	}
 
-	FORCEINLINE int32 GetNumFramesInWave() const
+	inline int32 GetNumFramesInWave() const
 	{
 		return NumFramesInWave;
 	}
 
-	FORCEINLINE int32 GetNumFramesInLoop() const
+	inline int32 GetNumFramesInLoop() const
 	{
 		return LoopEndFrameIndex - LoopStartFrameIndex;
 	}
 
-	FORCEINLINE int32 GetLoopStartFrameIndex() const
+	inline int32 GetLoopStartFrameIndex() const
 	{
 		return LoopStartFrameIndex;
 	}
 
-	FORCEINLINE int32 GetLoopEndFrameIndex() const
+	inline int32 GetLoopEndFrameIndex() const
 	{
 		return LoopEndFrameIndex;
 	}

@@ -58,17 +58,17 @@ public:
 	*/
 	UE_API bool RemoveTagFiltered(const FGameplayTag& InTag);
 
-	FORCEINLINE int32 Find(const FilteredGPTContainer::FGPTagQueryPair& EventToFind) const
+	inline int32 Find(const FilteredGPTContainer::FGPTagQueryPair& EventToFind) const
 	{
 		return GPTagQueryPairContainer.Find(EventToFind);
 	}
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return GPTagQueryPairContainer.Num();
 	}
 
-	FORCEINLINE bool IsEmpty() const
+	inline bool IsEmpty() const
 	{
 		return GPTagQueryPairContainer.Num() == 0;
 	}

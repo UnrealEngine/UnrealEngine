@@ -275,7 +275,7 @@ struct FSoundWaveEnvelopeDataPerSound
 // Sort predicate for sorting spectral data by frequency (lowest first)
 struct FCompareSpectralDataByFrequencyHz
 {
-	FORCEINLINE bool operator()(const FSoundWaveSpectralData& A, const FSoundWaveSpectralData& B) const
+	inline bool operator()(const FSoundWaveSpectralData& A, const FSoundWaveSpectralData& B) const
 	{
 		return A.FrequencyHz < B.FrequencyHz;
 	}
@@ -1789,7 +1789,7 @@ public:
 
 	ENGINE_API const FSoundWavePtr GetSoundWaveData();
 	
-	friend FORCEINLINE uint32 GetTypeHash(const FSoundWaveProxy& InProxy)
+	friend inline uint32 GetTypeHash(const FSoundWaveProxy& InProxy)
 	{
 		return InProxy.TypeHash;
 	}

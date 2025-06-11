@@ -70,7 +70,7 @@ namespace AudioModulation
 			return Proxy.Get();
 		}
 				
-		friend FORCEINLINE uint32 GetTypeHash(const AudioModulation::FSoundModulatorAsset& InModulatorAsset)
+		friend inline uint32 GetTypeHash(const AudioModulation::FSoundModulatorAsset& InModulatorAsset)
 		{
 			if (InModulatorAsset.IsValid())
 			{
@@ -113,7 +113,7 @@ namespace AudioModulation
 			return Proxy.Get();
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const AudioModulation::FSoundModulationParameterAsset& InModulationParameterAsset)
+		friend inline uint32 GetTypeHash(const AudioModulation::FSoundModulationParameterAsset& InModulationParameterAsset)
 		{
 			if (InModulationParameterAsset.IsValid())
 			{

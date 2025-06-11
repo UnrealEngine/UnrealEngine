@@ -259,7 +259,7 @@ public:
 	/** Call when the audio quality has been changed */
 	static ENGINE_API void StaticAudioQualityChanged(int32 NewQualityLevel);
 
-	FORCEINLINE static int32 GetCachedQualityLevel() { return CachedQualityLevel; }
+	inline static int32 GetCachedQualityLevel() { return CachedQualityLevel; }
 	
 	/** Set the Quality level that the Cue was cooked at, called by the SoundQualityNodes */
 	int32 GetCookedQualityIndex() const { return CookedQualityIndex; }

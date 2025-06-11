@@ -15,7 +15,7 @@ namespace Audio
 {
 	namespace Analytics
 	{
-		FORCEINLINE void RecordEvent_Usage(FString&& InEventName, const TArray<FAnalyticsEventAttribute>& InEventAttributes = TArray<FAnalyticsEventAttribute>())
+		inline void RecordEvent_Usage(FString&& InEventName, const TArray<FAnalyticsEventAttribute>& InEventAttributes = TArray<FAnalyticsEventAttribute>())
 		{
 #ifdef UE_AUDIO_ENABLE_ANALYTICS
 			if (FEngineAnalytics::IsAvailable())

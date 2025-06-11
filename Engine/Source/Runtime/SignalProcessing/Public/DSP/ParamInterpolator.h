@@ -18,7 +18,7 @@ namespace Audio
 		{}
 
 		// Set the parameter value to the given target value over the given interpolation frames.
-		FORCEINLINE void SetValue(const float InValue, const int32 InNumInterpFrames = 0)
+		inline void SetValue(const float InValue, const int32 InNumInterpFrames = 0)
 		{
 			TargetValue = InValue;
 			if (bIsInit || InNumInterpFrames == 0)
@@ -35,33 +35,33 @@ namespace Audio
 			}
 		}
 
-		FORCEINLINE void Init()
+		inline void Init()
 		{
 			bIsInit = true;
 		}
 
 		// Resets the delta value back to 0.0. To be called at beginning of callback render.
-		FORCEINLINE void Reset()
+		inline void Reset()
 		{
 			DeltaValue = 0.0f;
 			CurrentValue = TargetValue;
 		}
 
 		// Updates the parameter, assumes called in one of the frames.
-		FORCEINLINE float Update()
+		inline float Update()
 		{
 			CurrentValue += DeltaValue;
 			return CurrentValue;
 		}
 
 		// Returns the current value, but does not update the value
-		FORCEINLINE float GetValue() const
+		inline float GetValue() const
 		{
 			return CurrentValue;
 		}
 
 		// Returns the target value
-		FORCEINLINE float GetTarget() const
+		inline float GetTarget() const
 		{
 			return TargetValue;
 		}

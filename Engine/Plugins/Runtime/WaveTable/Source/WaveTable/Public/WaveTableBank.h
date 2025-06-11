@@ -129,7 +129,7 @@ public:
 		return ObjectId;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FWaveTableBankAssetProxy& InProxy)
+	friend inline uint32 GetTypeHash(const FWaveTableBankAssetProxy& InProxy)
 	{
 		return InProxy.GetObjectId();
 	}

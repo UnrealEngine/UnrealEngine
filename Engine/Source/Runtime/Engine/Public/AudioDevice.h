@@ -1989,7 +1989,7 @@ public:
 	 * returns nullptr if the Subsystem cannot be found or the AudioDeviceHandle is invalid
 	 */
 	template <typename TSubsystemClass>
-	static FORCEINLINE TSubsystemClass* GetSubsystem(const FAudioDeviceHandle& InHandle)
+	static inline TSubsystemClass* GetSubsystem(const FAudioDeviceHandle& InHandle)
 	{
 		if (InHandle.IsValid())
 		{
@@ -2268,7 +2268,7 @@ protected:
 	float DeviceDeltaTime;
 
 	/** Whether the device was initialized. */
-	FORCEINLINE bool IsInitialized() const { return bIsInitialized; }
+	inline bool IsInitialized() const { return bIsInitialized; }
 
 private:
 

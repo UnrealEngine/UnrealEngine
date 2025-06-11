@@ -21,7 +21,7 @@ namespace Audio
 		{}
 
 		// Set the LPF gain coefficient
-		FORCEINLINE void SetG(float InG)
+		inline void SetG(float InG)
 		{ 
 			B1 = InG;
 			A0 = 1.0f - B1;
@@ -36,7 +36,7 @@ namespace Audio
 		}
 
 		/** Sets the filter frequency using normalized frequency (between 0.0 and 1.0f or 0.0 hz and Nyquist Frequency in Hz) */
-		FORCEINLINE void SetFrequency(const float InFrequency)
+		inline void SetFrequency(const float InFrequency)
 		{
 			if (!FMath::IsNearlyEqual(InFrequency, CutoffFrequency))
 			{
@@ -46,7 +46,7 @@ namespace Audio
 			}
 		}
 
-		FORCEINLINE float ProcessAudioSample(const float InputSample)
+		inline float ProcessAudioSample(const float InputSample)
 		{
 			const float Yn = InputSample*A0 + B1*Z1;
 			Z1 = Yn;
@@ -90,7 +90,7 @@ namespace Audio
 		}
 
 		// Set the LPF gain coefficient
-		FORCEINLINE void SetG(float InG)
+		inline void SetG(float InG)
 		{
 			B1 = InG;
 			A0 = 1.0f - B1;
@@ -122,7 +122,7 @@ namespace Audio
 			}
 		}
 
-		FORCEINLINE void ProcessAudio(float* InputFrame, float* OutputFrame)
+		inline void ProcessAudio(float* InputFrame, float* OutputFrame)
 		{			
 			for (int32 i = 0; i < NumChannels; ++i)
 			{

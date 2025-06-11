@@ -32,7 +32,7 @@ namespace Audio
 		SIGNALPROCESSING_API int32 GetNumDelaySamples() const;
 
 		// Process InSamples, placing delayed versions in OutSamples.
-		FORCEINLINE float ProcessAudioSample(float InSample)
+		inline float ProcessAudioSample(float InSample)
 		{
 			// Update delay line.	
 			DelayLine->AddSamples(&InSample, 1);

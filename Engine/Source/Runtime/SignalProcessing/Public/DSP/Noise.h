@@ -18,13 +18,13 @@ namespace Audio
 		SIGNALPROCESSING_API FWhiteNoise(int32 InRandomSeed);
 
 		/** Generate next sample of white noise */
-		FORCEINLINE float Generate()
+		inline float Generate()
 		{
 			return (RandomStream.FRand() * 2.f) - 1.0f;
 		}
 		
 		/** Generate next sample of white noise (with optional Scale and Add params) */
-		FORCEINLINE float Generate(float InScale, float InAdd)
+		inline float Generate(float InScale, float InAdd)
 		{
 			return Generate() * InScale + InAdd;
 		}

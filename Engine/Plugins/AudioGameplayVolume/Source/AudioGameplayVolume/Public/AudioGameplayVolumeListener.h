@@ -26,23 +26,23 @@ public:
 	// Updates the current state of the interior settings
 	void UpdateInteriorValues();
 
-	FORCEINLINE void SetInteriorStartTime(double InTime) { InteriorStartTime = InTime; }
+	inline void SetInteriorStartTime(double InTime) { InteriorStartTime = InTime; }
 
-	FORCEINLINE double GetInteriorStartTime() const { return InteriorStartTime; }
+	inline double GetInteriorStartTime() const { return InteriorStartTime; }
 
-	FORCEINLINE float GetInteriorVolume() const { return InteriorSettings.InteriorVolume; }
-	FORCEINLINE float GetInteriorVolumeInterp() const { return InteriorVolumeInterp; }
+	inline float GetInteriorVolume() const { return InteriorSettings.InteriorVolume; }
+	inline float GetInteriorVolumeInterp() const { return InteriorVolumeInterp; }
 
-	FORCEINLINE float GetExteriorVolume() const { return InteriorSettings.ExteriorVolume; }
-	FORCEINLINE float GetExteriorVolumeInterp() const { return ExteriorVolumeInterp; }
+	inline float GetExteriorVolume() const { return InteriorSettings.ExteriorVolume; }
+	inline float GetExteriorVolumeInterp() const { return ExteriorVolumeInterp; }
 
-	FORCEINLINE float GetInteriorLPF() const { return InteriorSettings.InteriorLPF; }
-	FORCEINLINE float GetInteriorLPFInterp() const { return InteriorLPFInterp; }
+	inline float GetInteriorLPF() const { return InteriorSettings.InteriorLPF; }
+	inline float GetInteriorLPFInterp() const { return InteriorLPFInterp; }
 
-	FORCEINLINE float GetExteriorLPF() const { return InteriorSettings.ExteriorLPF; }
-	FORCEINLINE float GetExteriorLPFInterp() const { return ExteriorLPFInterp; }
+	inline float GetExteriorLPF() const { return InteriorSettings.ExteriorLPF; }
+	inline float GetExteriorLPFInterp() const { return ExteriorLPFInterp; }
 
-	FORCEINLINE bool IsWorldSettings() const { return InteriorSettings.bIsWorldSettings; }
+	inline bool IsWorldSettings() const { return InteriorSettings.bIsWorldSettings; }
 
 protected:
 

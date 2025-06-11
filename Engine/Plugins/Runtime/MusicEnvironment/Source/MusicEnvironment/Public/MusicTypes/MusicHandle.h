@@ -152,12 +152,12 @@ using FMusicHandle = TScriptInterface<IMusicHandle>;
 struct FStrongMusicHandle
 {
 public:
-	FORCEINLINE FStrongMusicHandle() = default;
-	FORCEINLINE FStrongMusicHandle(const FStrongMusicHandle& Other) = default;
-	FORCEINLINE FStrongMusicHandle(FStrongMusicHandle&& Other) = default;
-	FORCEINLINE ~FStrongMusicHandle() = default;
-	FORCEINLINE FStrongMusicHandle& operator=(const FStrongMusicHandle& Other) = default;
-	FORCEINLINE FStrongMusicHandle& operator=(FStrongMusicHandle&& Other) = default;
+	inline FStrongMusicHandle() = default;
+	inline FStrongMusicHandle(const FStrongMusicHandle& Other) = default;
+	inline FStrongMusicHandle(FStrongMusicHandle&& Other) = default;
+	inline ~FStrongMusicHandle() = default;
+	inline FStrongMusicHandle& operator=(const FStrongMusicHandle& Other) = default;
+	inline FStrongMusicHandle& operator=(FStrongMusicHandle&& Other) = default;
 
 	/**
 	 * A constructor that can take a pointer to any UObject that implements the IMusicHandle interface
@@ -175,7 +175,7 @@ public:
 		}
 	}
 
-	FORCEINLINE FStrongMusicHandle& operator=(FMusicHandle Other)
+	inline FStrongMusicHandle& operator=(FMusicHandle Other)
 	{
 		ObjectInstance = TStrongObjectPtr<UObject>(Other.GetObject());
 		InterfaceInstance = Other.GetInterface();
@@ -186,7 +186,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U, TCopyQualifiersFromTo_T<U, UObject>*>)
 	>
-	FORCEINLINE FStrongMusicHandle& operator=(U& Other)
+	inline FStrongMusicHandle& operator=(U& Other)
 	{
 		// Regardless of whether we successfully get an interface from the object,
 		// we need to release any strong pointer we may already have to another object...
@@ -199,20 +199,20 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE FStrongMusicHandle& operator=(std::nullptr_t)
+	inline FStrongMusicHandle& operator=(std::nullptr_t)
 	{
 		ObjectInstance = nullptr;
 		InterfaceInstance = nullptr;
 		return *this;
 	}
 
-	FORCEINLINE IMusicHandle& operator*() const
+	inline IMusicHandle& operator*() const
 	{
 		check(InterfaceInstance);
 		return *InterfaceInstance;
 	}
 
-	FORCEINLINE IMusicHandle* operator->() const
+	inline IMusicHandle* operator->() const
 	{
 		check(InterfaceInstance);
 		return InterfaceInstance;

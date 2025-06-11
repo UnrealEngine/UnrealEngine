@@ -46,22 +46,22 @@ namespace Audio
 		SIGNALPROCESSING_API void SetReleaseTime(float InReleaseTimeMsec);
 
 		/** Get whether set to analog or digital time constant. (True is analog, false is digital) */
-		FORCEINLINE bool GetAnalog() const { return bIsAnalog; }
+		inline bool GetAnalog() const { return bIsAnalog; }
 
 		/** Get the attack time in samples. */
-		FORCEINLINE float GetAttackTimeSamples() const { return AttackTimeSamples; }
+		inline float GetAttackTimeSamples() const { return AttackTimeSamples; }
 
 		/** Get the release time in samples. */
-		FORCEINLINE float GetReleaseTimeSamples() const { return ReleaseTimeSamples; }
+		inline float GetReleaseTimeSamples() const { return ReleaseTimeSamples; }
 
 		/** Get the attack time in milliseconds. */
-		FORCEINLINE float GetAttackTimeMsec() const { return AttackTimeMsec; }
+		inline float GetAttackTimeMsec() const { return AttackTimeMsec; }
 
 		/** Get the release time in milliseconds. */
-		FORCEINLINE float GetReleaseTimeMsec() const { return ReleaseTimeMsec; }
+		inline float GetReleaseTimeMsec() const { return ReleaseTimeMsec; }
 
 		/** Get the sample rate. */
-		FORCEINLINE float GetSampleRate() const { return SampleRate; }
+		inline float GetSampleRate() const { return SampleRate; }
 
 	protected:
 
@@ -368,7 +368,7 @@ namespace Audio
 		}
 
 		/** Process a single sample and return the envelope value. */
-		FORCEINLINE float ProcessSample(float InSample)
+		inline float ProcessSample(float InSample)
 		{
 			float NormSample = NormalizeSample(InSample);
 
@@ -385,7 +385,7 @@ namespace Audio
 			return Value;
 		}
 
-		FORCEINLINE void ProcessBuffer(const float* InSamples, const int32 InNumSamples, float* OutSamples)
+		inline void ProcessBuffer(const float* InSamples, const int32 InNumSamples, float* OutSamples)
 		{
 			check(InSamples != OutSamples);
 
@@ -413,13 +413,13 @@ namespace Audio
 		}
 
 		/** Return the most recent envelope value. */
-		FORCEINLINE float GetValue() const
+		inline float GetValue() const
 		{
 			return Value;
 		}
 
 	private:
-		FORCEINLINE float NormalizeSample(float InSample)
+		inline float NormalizeSample(float InSample)
 		{
 			switch (Mode)
 			{
@@ -451,7 +451,7 @@ namespace Audio
 			return InSample;
 		}
 
-		FORCEINLINE void NormalizeSamples(const float* InSamples, const int32 InNumSamples, float* OutSamples)
+		inline void NormalizeSamples(const float* InSamples, const int32 InNumSamples, float* OutSamples)
 		{
 			TArrayView<const float> In = TArrayView<const float>(InSamples, InNumSamples);
 			TArrayView<float> Out = TArrayView<float>(OutSamples, InNumSamples);

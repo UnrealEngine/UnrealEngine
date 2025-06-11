@@ -37,7 +37,7 @@ namespace Audio
 
 	// Clamps floats to 0 if they are in sub-normal range
 	UE_DEPRECATED(5.5, "Audio code relies on denormals flush to zero floating point mode from now on. Please use FScopedFTZFloatMode instead of this API")
-	FORCEINLINE float UnderflowClamp(const float InValue)
+	inline float UnderflowClamp(const float InValue)
 	{
 		if (InValue > -FLT_MIN && InValue < FLT_MIN)
 		{
@@ -47,19 +47,19 @@ namespace Audio
 	}
 
 	// Function converts linear scale volume to decibels
-	FORCEINLINE float ConvertToDecibels(const float InLinear, const float InFloor = UE_SMALL_NUMBER)
+	inline float ConvertToDecibels(const float InLinear, const float InFloor = UE_SMALL_NUMBER)
 	{
 		return 20.0f * FMath::LogX(10.0f, FMath::Max(InLinear, InFloor));
 	}
 
 	// Function converts decibel to linear scale
-	FORCEINLINE float ConvertToLinear(const float InDecibels)
+	inline float ConvertToLinear(const float InDecibels)
 	{
 		return FMath::Pow(10.0f, InDecibels / 20.0f);
 	}
 
 	// Given a velocity value [0,127], return the linear gain
-	FORCEINLINE float GetGainFromVelocity(const float InVelocity)
+	inline float GetGainFromVelocity(const float InVelocity)
 	{
 		if (InVelocity == 0.0f)
 		{
@@ -70,13 +70,13 @@ namespace Audio
 
 	// Low precision, high performance approximation of sine using parabolic polynomial approx
 	// Valid on interval [-PI, PI]
-	FORCEINLINE float FastSin(const float X)
+	inline float FastSin(const float X)
 	{
 		return (4.0f * X) / UE_PI * (1.0f - FMath::Abs(X) / UE_PI);
 	}
 
 	// Slightly higher precision, high performance approximation of sine using parabolic polynomial approx
-	FORCEINLINE float FastSin2(const float X)
+	inline float FastSin2(const float X)
 	{
 		float X2 = FastSin(X);
 		X2 = 0.225f * (X2* FMath::Abs(X2) - X2) + X2;
@@ -86,7 +86,7 @@ namespace Audio
 	// Valid on interval [-PI, PI] 
 	// Sine approximation using Bhaskara I technique discovered in 7th century. 
 	// https://en.wikipedia.org/wiki/Bh%C4%81skara_I
-	FORCEINLINE float FastSin3(const float X)
+	inline float FastSin3(const float X)
 	{
 		const float AbsX = FMath::Abs(X);
 		const float Numerator = 16.0f * X * (UE_PI - AbsX);
@@ -239,7 +239,7 @@ namespace Audio
 	}; // end FSinOsc2DRotation
 
 	// Fast tanh based on pade approximation
-	FORCEINLINE float FastTanh(float X)
+	inline float FastTanh(float X)
 	{
 		if (X < -3) return -1.0f;
 		if (X > 3) return 1.0f;
@@ -248,7 +248,7 @@ namespace Audio
 	}
 
 	// Based on sin parabolic approximation
-	FORCEINLINE float FastTan(float X)
+	inline float FastTan(float X)
 	{
 		const float Num = X * (1.0f - FMath::Abs(X) / UE_PI);
 		const float Den = (X + 0.5f * UE_PI) * (1.0f - FMath::Abs(X + 0.5f * UE_PI) / UE_PI);
@@ -256,13 +256,13 @@ namespace Audio
 	}
 
 	// Gets polar value from unipolar
-	FORCEINLINE float GetBipolar(const float X)
+	inline float GetBipolar(const float X)
 	{
 		return 2.0f * X - 1.0f;
 	}
 
 	// Converts bipolar value to unipolar
-	FORCEINLINE float GetUnipolar(const float X)
+	inline float GetUnipolar(const float X)
 	{
 		return 0.5f * X + 0.5f;
 	}
@@ -287,13 +287,13 @@ namespace Audio
 	}
 
 	// Using midi tuning standard, compute frequency in hz from midi value
-	FORCEINLINE float GetFrequencyFromMidi(const float InMidiNote)
+	inline float GetFrequencyFromMidi(const float InMidiNote)
 	{
 		return 440.0f * FMath::Pow(2.0f, (InMidiNote - 69.0f) / 12.0f);
 	}
 
 	// Returns the log frequency of the input value. Maps linear domain and range values to log output (good for linear slider controlling frequency)
-	FORCEINLINE float GetLogFrequencyClamped(const float InValue, const FVector2D& Domain, const FVector2D& Range)
+	inline float GetLogFrequencyClamped(const float InValue, const FVector2D& Domain, const FVector2D& Range)
 	{
 		// Check if equal as well as less than to avoid round error in case where at edges.
 		if (InValue <= Domain.X)
@@ -318,7 +318,7 @@ namespace Audio
 	}
 
 	// Returns the linear frequency of the input value. Maps log domain and range values to linear output (good for linear slider representation/visualization of log frequency). Reverse of GetLogFrequencyClamped.
-	FORCEINLINE float GetLinearFrequencyClamped(const float InFrequencyValue, const FVector2D& Domain, const FVector2D& Range)
+	inline float GetLinearFrequencyClamped(const float InFrequencyValue, const FVector2D& Domain, const FVector2D& Range)
 	{
 		// Check if equal as well as less than to avoid round error in case where at edges.
 		if (InFrequencyValue <= Range.X)
@@ -343,13 +343,13 @@ namespace Audio
 	}
 
 	// Using midi tuning standard, compute midi from frequency in hz
-	FORCEINLINE float GetMidiFromFrequency(const float InFrequency)
+	inline float GetMidiFromFrequency(const float InFrequency)
 	{
 		return 69.0f + 12.0f * FMath::LogX(2.0f, InFrequency / 440.0f);
 	}
 
 	// Return a pitch scale factor based on the difference between a base midi note and a target midi note. Useful for samplers.
-	FORCEINLINE float GetPitchScaleFromMIDINote(int32 BaseMidiNote, int32 TargetMidiNote)
+	inline float GetPitchScaleFromMIDINote(int32 BaseMidiNote, int32 TargetMidiNote)
 	{
 		const float BaseFrequency = GetFrequencyFromMidi(FMath::Clamp((float)BaseMidiNote, 0.0f, 127.0f));
 		const float TargetFrequency = 440.0f * FMath::Pow(2.0f, ((float)TargetMidiNote - 69.0f) / 12.0f);
@@ -358,7 +358,7 @@ namespace Audio
 	}
 
 	// Returns the frequency multiplier to scale a base frequency given the input semitones
-	FORCEINLINE float GetFrequencyMultiplier(const float InPitchSemitones)
+	inline float GetFrequencyMultiplier(const float InPitchSemitones)
 	{
 		if (InPitchSemitones == 0.0f)
 		{
@@ -369,7 +369,7 @@ namespace Audio
 	}
 
 	// Returns the number of semitones relative to a base frequency given the input frequency multiplier
-	FORCEINLINE float GetSemitones(const float InMultiplier)
+	inline float GetSemitones(const float InMultiplier)
 	{
 		if (InMultiplier <= 0.0f)
 		{
@@ -380,7 +380,7 @@ namespace Audio
 
 	// Calculates equal power stereo pan using sinusoidal-panning law and cheap approximation for sin
 	// InLinear pan is [-1.0, 1.0] so it can be modulated by a bipolar LFO
-	FORCEINLINE void GetStereoPan(const float InLinearPan, float& OutLeft, float& OutRight)
+	inline void GetStereoPan(const float InLinearPan, float& OutLeft, float& OutRight)
 	{
 		const float LeftPhase = 0.5f * UE_PI * (0.5f * (InLinearPan + 1.0f) + 1.0f);
 		const float RightPhase = 0.25f * UE_PI * (InLinearPan + 1.0f);
@@ -389,7 +389,7 @@ namespace Audio
 	}
  
 	// Encodes a stereo Left/Right signal into a stereo Mid/Side signal 
-	FORCEINLINE void EncodeMidSide(float& LeftChannel, float& RightChannel)
+	inline void EncodeMidSide(float& LeftChannel, float& RightChannel)
 	{
 		const float Temp = (LeftChannel - RightChannel);
 		//Output
@@ -406,7 +406,7 @@ namespace Audio
 	
 
 	// Decodes a stereo Mid/Side signal into a stereo Left/Right signal
-	FORCEINLINE void DecodeMidSide(float& MidChannel, float& SideChannel)
+	inline void DecodeMidSide(float& MidChannel, float& SideChannel)
 	{
 		const float Temp = (MidChannel - SideChannel) * 0.5f;
 		//Output
@@ -422,7 +422,7 @@ namespace Audio
 		FAlignedFloatBuffer& OutRightChannel);
 
 	// Helper function to get bandwidth from Q
-	FORCEINLINE float GetBandwidthFromQ(const float InQ)
+	inline float GetBandwidthFromQ(const float InQ)
 	{
 		// make sure Q is not 0.0f, clamp to slightly positive
 		const float Q = FMath::Max(UE_KINDA_SMALL_NUMBER, InQ);
@@ -432,7 +432,7 @@ namespace Audio
 	}
 
 	// Helper function get Q from bandwidth
-	FORCEINLINE float GetQFromBandwidth(const float InBandwidth)
+	inline float GetQFromBandwidth(const float InBandwidth)
 	{
 		const float InBandwidthClamped = FMath::Max(UE_KINDA_SMALL_NUMBER, InBandwidth);
 		const float Temp = FMath::Pow(2.0f, InBandwidthClamped);
@@ -447,7 +447,7 @@ namespace Audio
 	// @param OutPeakValue - The value of the peak at the peak location.
 	//
 	// @returns True if a peak was found, false if the values do not represent a peak.
-	FORCEINLINE bool QuadraticPeakInterpolation(const float InValues[3], float& OutPeakLoc, float& OutPeakValue)
+	inline bool QuadraticPeakInterpolation(const float InValues[3], float& OutPeakLoc, float& OutPeakValue)
 	{
 		float Denom = InValues[0] - 2.f * InValues[1] + InValues[2];
 
@@ -474,7 +474,7 @@ namespace Audio
 
 	// Polynomial interpolation using lagrange polynomials. 
 	// https://en.wikipedia.org/wiki/Lagrange_polynomial
-	FORCEINLINE float LagrangianInterpolation(const TArray<FVector2D> Points, const float Alpha)
+	inline float LagrangianInterpolation(const TArray<FVector2D> Points, const float Alpha)
 	{
 		float Lagrangian = 1.0f;
 		float Output = 0.0f;

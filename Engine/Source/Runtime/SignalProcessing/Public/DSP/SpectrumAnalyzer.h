@@ -255,7 +255,7 @@ namespace Audio
 			, bIsAbandoned(false)
 		{}
 
-		FORCEINLINE TStatId GetStatId() const
+		inline TStatId GetStatId() const
 		{
 			RETURN_QUICK_DECLARE_CYCLE_STAT(FSpectrumAnalysisAsyncWorker, STATGROUP_ThreadPoolAsyncTasks);
 		}

@@ -13,7 +13,7 @@ namespace Audio
 		// ctor
 		SIGNALPROCESSING_API FInterpolatedLPF();
 
-		FORCEINLINE float GetCutoffFrequency() const
+		inline float GetCutoffFrequency() const
 		{
 			return CutoffFrequency;
 		}
@@ -45,7 +45,7 @@ namespace Audio
 			Snaps the coefficient to the target value.
 			Setting the lerp delta to 0.0f avoids introducing a branch in ProcessAudioFrame()
 		*/
-		FORCEINLINE void StopFrequencyInterpolation()
+		inline void StopFrequencyInterpolation()
 		{
 			B1Delta = 0.0f;
 			B1Curr = B1Target;
@@ -84,7 +84,7 @@ namespace Audio
 		// ctor
 		SIGNALPROCESSING_API FInterpolatedHPF();
 
-		FORCEINLINE float GetCutoffFrequency() const
+		inline float GetCutoffFrequency() const
 		{
 			return CutoffFrequency;
 		}
@@ -113,7 +113,7 @@ namespace Audio
 			Snaps the coefficient to the target value.
 			Setting the lerp delta to 0.0f avoids introducing a branch in ProcessAudioFrame()
 		*/
-		FORCEINLINE void StopFrequencyInterpolation()
+		inline void StopFrequencyInterpolation()
 		{
 			A0Delta = 0.0f;
 			A0Curr = A0Target;

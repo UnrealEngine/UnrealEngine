@@ -99,6 +99,6 @@ struct FAudioMotorSimRuntimeContext
 
 namespace AudioMotorSim
 {
-	FORCEINLINE float CmsToKmh(const float InSpeed) { return InSpeed * 0.036f; }
-	FORCEINLINE float KmhToCms(const float InSpeed) { return InSpeed / 0.036f; }
+	inline float CmsToKmh(const float InSpeed) { return InSpeed * 0.036f; }
+	inline float KmhToCms(const float InSpeed) { return InSpeed / 0.036f; }
 }

@@ -40,7 +40,7 @@ namespace Audio
 		// Ensure that we can trivially copy construct private members between templated TSampleBuffers:
 		template <class> friend class TSampleBuffer;
 
-		FORCEINLINE TSampleBuffer()
+		inline TSampleBuffer()
 			: NumSamples(0)
 			, NumFrames(0)
 			, NumChannels(0)
@@ -48,7 +48,7 @@ namespace Audio
 			, SampleDuration(0.0f)
 		{}
 
-		FORCEINLINE TSampleBuffer(const TSampleBuffer& Other)
+		inline TSampleBuffer(const TSampleBuffer& Other)
 		{
 			NumSamples = Other.NumSamples;
 			NumFrames = Other.NumFrames;
@@ -61,12 +61,12 @@ namespace Audio
 			FMemory::Memcpy(RawPCMData.GetData(), Other.RawPCMData.GetData(), NumSamples * sizeof(SampleType));
 		}
 
-		FORCEINLINE TSampleBuffer(const FAlignedFloatBuffer& InData, int32 InNumChannels, int32 InSampleRate)
+		inline TSampleBuffer(const FAlignedFloatBuffer& InData, int32 InNumChannels, int32 InSampleRate)
 		{
 			*this =  TSampleBuffer(InData.GetData(), InData.Num(), InNumChannels, InSampleRate);
 		}
 
-		FORCEINLINE TSampleBuffer(const float* InBufferPtr, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate)
+		inline TSampleBuffer(const float* InBufferPtr, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate)
 		{
 			NumSamples = InNumSamples;
 			NumFrames = NumSamples / InNumChannels;
@@ -99,7 +99,7 @@ namespace Audio
 			}
 		}
 
-		FORCEINLINE TSampleBuffer(const int16* InBufferPtr, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate)
+		inline TSampleBuffer(const int16* InBufferPtr, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate)
 		{
 			NumSamples = InNumSamples;
 			NumFrames = NumSamples / InNumChannels;
@@ -262,46 +262,46 @@ namespace Audio
 		}
 
 		// Gets the raw PCM data of the sound wave
-		FORCEINLINE const SampleType* GetData() const
+		inline const SampleType* GetData() const
 		{
 			return RawPCMData.GetData();
 		}
 
-		FORCEINLINE TArrayView<SampleType> GetArrayView()
+		inline TArrayView<SampleType> GetArrayView()
 		{
 			return MakeArrayView(RawPCMData);
 		}
 
-		FORCEINLINE TArrayView<const SampleType> GetArrayView() const
+		inline TArrayView<const SampleType> GetArrayView() const
 		{
 			return MakeArrayView(RawPCMData);
 		}
 
 		// Gets the number of samples of the sound wave
-		FORCEINLINE int32 GetNumSamples() const
+		inline int32 GetNumSamples() const
 		{
 			return NumSamples;
 		}
 
 		// Gets the number of frames of the sound wave
-		FORCEINLINE int32 GetNumFrames() const
+		inline int32 GetNumFrames() const
 		{
 			return NumFrames;
 		}
 
 		// Gets the number of channels of the sound wave
-		FORCEINLINE int32 GetNumChannels() const
+		inline int32 GetNumChannels() const
 		{
 			return NumChannels;
 		}
 
 		// Gets the sample rate of the sound wave
-		FORCEINLINE int32 GetSampleRate() const
+		inline int32 GetSampleRate() const
 		{
 			return SampleRate;
 		}
 
-		FORCEINLINE float GetSampleDuration() const
+		inline float GetSampleDuration() const
 		{
 			return SampleDuration;
 		}

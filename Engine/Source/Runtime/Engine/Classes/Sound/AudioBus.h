@@ -57,7 +57,7 @@ public:
 	uint32 AudioBusId = uint32(INDEX_NONE);
 	int32 NumChannels = INDEX_NONE;
 
-	friend FORCEINLINE uint32 GetTypeHash(const FAudioBusProxy& InProxy)
+	friend inline uint32 GetTypeHash(const FAudioBusProxy& InProxy)
 	{
 		return InProxy.TypeHash;
 	}

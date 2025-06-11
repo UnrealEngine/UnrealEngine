@@ -24,8 +24,8 @@ public:
 	
 	UE_API ~FAudioStreamCacheMemoryHandle();
 	
-	FORCEINLINE uint64 GetMemoryUseInBytes() const { return MemoryUseInBytes; } 
-	FORCEINLINE FName GetFeatureName() const { return FeatureName; }
+	inline uint64 GetMemoryUseInBytes() const { return MemoryUseInBytes; } 
+	inline FName GetFeatureName() const { return FeatureName; }
 
 	UE_API void ResetMemoryUseInBytes(uint64 InMemoryUseInBytes);
 	

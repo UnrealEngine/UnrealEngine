@@ -39,17 +39,17 @@ namespace Audio
 			return ObjectId != INDEX_NONE || InstanceId != INDEX_NONE;
 		}
 
-		FORCEINLINE friend uint32 GetTypeHash(const FAudioBusKey& Key)
+		inline friend uint32 GetTypeHash(const FAudioBusKey& Key)
 		{
 			return HashCombineFast(Key.ObjectId, Key.InstanceId);
 		}
 		 		
-		FORCEINLINE friend bool operator==(const FAudioBusKey& InLHS, const FAudioBusKey& InRHS) 
+		inline friend bool operator==(const FAudioBusKey& InLHS, const FAudioBusKey& InRHS) 
 		{
 			return (InLHS.ObjectId == InRHS.ObjectId) && (InLHS.InstanceId == InRHS.InstanceId);
 		}
 
-		FORCEINLINE friend bool operator!=(const FAudioBusKey& InLHS, const FAudioBusKey& InRHS) 
+		inline friend bool operator!=(const FAudioBusKey& InLHS, const FAudioBusKey& InRHS) 
 		{
 			return !(InLHS == InRHS);
 		}

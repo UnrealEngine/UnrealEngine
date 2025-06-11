@@ -164,13 +164,13 @@ namespace Audio
 		}
 
 		// Returns the current phase of the oscillator
-		FORCEINLINE float GetPhase() const
+		inline float GetPhase() const
 		{
 			return Phase;
 		}
 
 		// Returns the quadrature phase, wrapped
-		FORCEINLINE float GetQuadPhase() const
+		inline float GetQuadPhase() const
 		{
 			return FMath::Fmod(Phase + 0.25f, 1.0f);
 		}

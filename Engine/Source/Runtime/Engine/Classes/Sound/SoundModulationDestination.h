@@ -232,14 +232,14 @@ namespace Audio
 
 		public:
 			/** Returns buffer of interpolated modulation values. If not set to "IsBuffered" when initialized, returns an empty array. */
-			FORCEINLINE const FAlignedFloatBuffer& GetBuffer() const
+			inline const FAlignedFloatBuffer& GetBuffer() const
 			{
 				return DestinationData->OutputBuffer;
 			}
 
 			/** Returns whether or not the destination has requested to 
 			  * process the control or not. */
-			FORCEINLINE bool GetHasProcessed() const
+			inline bool GetHasProcessed() const
 			{
 				return DestinationData->bHasProcessed;
 			}
@@ -247,7 +247,7 @@ namespace Audio
 			/** Returns sample value last reported by modulator. Returns value in unit space, unless
 			 * 'ValueNormalized' option is set on initialization.
 			 */
-			FORCEINLINE float GetValue() const
+			inline float GetValue() const
 			{
 				return DestinationData->ValueTarget;
 			}

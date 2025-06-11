@@ -27,7 +27,7 @@ namespace Audio
 
 		SIGNALPROCESSING_API void Init(const float InSampleRate, const int32 InNumChannels, const float InDelayLengthSec = 2.0f, const int32 InControlSamplePeriod = 256);
 
-		FORCEINLINE int32 GetNumChannels() const
+		inline int32 GetNumChannels() const
 		{
 			return NumChannels;
 		}

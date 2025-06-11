@@ -92,7 +92,7 @@ namespace Audio
 		static AUDIOEXTENSIONS_API const FModulationUnitConversionFunction& GetDefaultUnitConversionFunction();
 		static AUDIOEXTENSIONS_API const FModulationNormalizedConversionFunction& GetDefaultNormalizedConversionFunction();
 
-		friend FORCEINLINE uint32 GetTypeHash(const FModulationParameter& InModulationParameter)
+		friend inline uint32 GetTypeHash(const FModulationParameter& InModulationParameter)
 		{
 			return InModulationParameter.TypeHash;
 		}
@@ -149,17 +149,17 @@ namespace Audio
 		AUDIOEXTENSIONS_API bool GetValueThreadSafe(float& OutValue) const;
 		AUDIOEXTENSIONS_API bool IsValid() const;
 
-		friend FORCEINLINE uint32 GetTypeHash(const FModulatorHandle& InModulatorHandle)
+		friend inline uint32 GetTypeHash(const FModulatorHandle& InModulatorHandle)
 		{
 			return HashCombineFast(InModulatorHandle.HandleId, InModulatorHandle.ModulatorId);
 		}
 
-		FORCEINLINE bool operator==(const FModulatorHandle& Other) const
+		inline bool operator==(const FModulatorHandle& Other) const
 		{
 			return HandleId == Other.HandleId && ModulatorId == Other.ModulatorId;
 		}
 
-		FORCEINLINE bool operator!=(const FModulatorHandle& Other) const
+		inline bool operator!=(const FModulatorHandle& Other) const
 		{
 			return !(*this == Other);
 		}

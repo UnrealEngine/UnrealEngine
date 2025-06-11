@@ -46,7 +46,7 @@ public:
 	// Does the task work
 	void DoWork();
 
-	FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(AudioAnalyzeTask, STATGROUP_ThreadPoolAsyncTasks); }
+	inline TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(AudioAnalyzeTask, STATGROUP_ThreadPoolAsyncTasks); }
 
 	// Get the results from the task
 	TUniquePtr<Audio::IAnalyzerResult> GetResults() { return MoveTemp(Results); }

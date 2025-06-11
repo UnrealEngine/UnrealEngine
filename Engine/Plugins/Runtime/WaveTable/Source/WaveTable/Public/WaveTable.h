@@ -54,7 +54,7 @@ namespace WaveTable
 		UE_API void SetNum(int32 InSize);
 		UE_API void Zero();
 
-		FORCEINLINE static void WrapIndexSmooth(int32 InMax, float& InOutIndex)
+		inline static void WrapIndexSmooth(int32 InMax, float& InOutIndex)
 		{
 			InOutIndex = FMath::Abs(InOutIndex); // Avoids fractional offset flip at 0 crossing
 			const int32 WrapIndex = FMath::TruncToInt32(InOutIndex) % InMax;
@@ -108,7 +108,7 @@ private:
 	float FinalValue = ::WaveTable::InvalidWaveTableValue;
 
 	// Returns the size of the underlying data's sample in number of bytes.
-	UE_API FORCEINLINE int32 GetSampleSize() const;
+	UE_API inline int32 GetSampleSize() const;
 
 public:
 	// Adds this WaveTableData's internal contents to the given float buffer view,

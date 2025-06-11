@@ -18,7 +18,7 @@ namespace Audio
 	/*
 	* Denormalized.
 	*/
-	FORCEINLINE static bool IsDenormalized(const float InValue)
+	inline static bool IsDenormalized(const float InValue)
 	{
 		// If the exponent is all zeros, but the mantissa is not then the value is a denormalized number.
 		// This means this number does not have an assumed leading one before the binary point.
@@ -33,7 +33,7 @@ namespace Audio
 	/*
 	 * Infinity.
 	*/
-	FORCEINLINE static bool IsInfinity(const float InValue)
+	inline static bool IsInfinity(const float InValue)
 	{
 		// The values + infinity and -infinity are denoted with an exponent of all ones and a mantissa of all zeros.
 		// The sign bit distinguishes between negative infinity and positive infinity.
