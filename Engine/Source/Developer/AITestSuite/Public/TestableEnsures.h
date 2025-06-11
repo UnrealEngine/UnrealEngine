@@ -20,8 +20,14 @@ namespace UE::AITestSuite
 	ON_SCOPE_EXIT \
 	{ \
 		--UE::AITestSuite::TestsInProgress; \
+		FAutomationTestExecutionInfo ExecutionInfo; \
+		GetTestRunner().GetExecutionInfo(ExecutionInfo); \
+		if (ExecutionInfo.GetWarningTotal() + ExecutionInfo.GetWarningTotal() > 0) \
+		{ \
+			UE::AITestSuite::ConditionallyBreakOnTestFail(); \
+		} \
 	}; \
-	++UE::AITestSuite::TestsInProgress \
+	++UE::AITestSuite::TestsInProgress
 
 #define testableEnsureMsgf(InExpression, InFormat, ... ) \
 	(LIKELY(!!(InExpression)) || ([&]() \
