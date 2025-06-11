@@ -8,11 +8,73 @@
 #include "ToolMenuDelegates.h"
 
 #if WITH_EDITOR
-#include "MetaHumanDepthGeneratorAutoReimport.h"
 #include "Settings/EditorLoadingSavingSettings.h"
+#include "ContentBrowserModule.h"
+#include "ContentBrowserItemPath.h"
+#include "IContentBrowserSingleton.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "MetaHumanDepthGeneratorModule"
+
+#if WITH_EDITOR
+
+bool operator==(const FAutoReimportDirectoryConfig& InLeft, const FAutoReimportDirectoryConfig& InRight)
+{
+	return InLeft.SourceDirectory == InRight.SourceDirectory &&
+		InLeft.MountPoint == InRight.MountPoint &&
+		InLeft.Wildcards == InRight.Wildcards;
+}
+
+bool operator==(const FAutoReimportWildcard& InLeft, const FAutoReimportWildcard& InRight)
+{
+	return InLeft.Wildcard == InRight.Wildcard;
+}
+
+namespace UE::MetaHuman::Private
+{
+
+FString GetDefaultRootFolder()
+{
+	static const FString DefaultRelativePath = TEXT("/Game/");
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	// Default asset creation path is usually the root project folder
+	FString DefaultRootFolder =
+		ContentBrowserModule.Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(DefaultRelativePath, EContentBrowserPathType::Internal)).GetInternalPathString();
+
+	if (!DefaultRootFolder.EndsWith(TEXT("/")))
+	{
+		DefaultRootFolder.Append(TEXT("/"));
+	}
+
+	return DefaultRootFolder;
+}
+
+void AddAutoReimportExemption()
+{
+	UEditorLoadingSavingSettings* Settings = GetMutableDefault<UEditorLoadingSavingSettings>();
+
+	FAutoReimportDirectoryConfig DirectoryConfig;
+	DirectoryConfig.SourceDirectory = GetDefaultRootFolder();
+
+	FAutoReimportWildcard Wildcard;
+	Wildcard.Wildcard = FString::Format(TEXT("*/{0}/*.exr"), { UMetaHumanGenerateDepthWindowOptions::ImageSequenceDirectoryName });
+	DirectoryConfig.Wildcards.Add(MoveTemp(Wildcard));
+
+	int32 FoundIndex = Settings->AutoReimportDirectorySettings.Find(DirectoryConfig);
+
+	if (FoundIndex == INDEX_NONE)
+	{
+		// Initialize to false
+		DirectoryConfig.Wildcards[0].bInclude = false;
+
+		Settings->AutoReimportDirectorySettings.Add(MoveTemp(DirectoryConfig));
+		Settings->SaveConfig();
+		Settings->OnSettingChanged().Broadcast(GET_MEMBER_NAME_CHECKED(UEditorLoadingSavingSettings, AutoReimportDirectorySettings));
+	}
+}
+
+}
+#endif
 
 void FMetaHumanDepthGeneratorModule::StartupModule()
 {
@@ -54,33 +116,7 @@ void FMetaHumanDepthGeneratorModule::ShutdownModule()
 void FMetaHumanDepthGeneratorModule::PostEngineInit()
 {
 #if WITH_EDITOR
-	using namespace UE::MetaHuman;
-
-	UEditorLoadingSavingSettings* Settings = GetMutableDefault<UEditorLoadingSavingSettings>();
-
-	if (!ensure(IsValid(Settings)))
-	{
-		return;
-	}
-
-	// We are doing the same operation in the capture source module, so make sure they're both using the game thread
-	check(IsInGameThread());
-
-	const FString Wildcard = FString::Format(TEXT("*/{0}/*.exr"), { UMetaHumanGenerateDepthWindowOptions::ImageSequenceDirectoryName });
-
-	// Note: We use /Game for both UE and UEFN. We rely on the project root being mapped to /Game in UEFN.
-	const TArray<FAutoReimportDirectoryConfig> DirectoryConfigs = DepthGeneratorUpdateAutoReimportExclusion(
-		TEXT("/Game/"), 
-		Wildcard, 
-		Settings->AutoReimportDirectorySettings
-	);
-
-	if (DepthGeneratorDirectoryConfigsAreDifferent(Settings->AutoReimportDirectorySettings, DirectoryConfigs))
-	{
-		Settings->AutoReimportDirectorySettings = DirectoryConfigs;
-		Settings->SaveConfig();
-		Settings->OnSettingChanged().Broadcast(GET_MEMBER_NAME_CHECKED(UEditorLoadingSavingSettings, AutoReimportDirectorySettings));
-	}
+	UE::MetaHuman::Private::AddAutoReimportExemption();
 #endif
 }
 
