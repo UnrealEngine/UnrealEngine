@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "0.1",
 	"FriendlyName": "Performance Capture Workflow",
-	"Description": "Performance Capture In-Editor Workflow tools.",
+	"Description": "Performance Capture In-Editor Workflow tools. Provides access to the Mocap Manager panel.",
 	"Category": "Animation",
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "https://epicgames.com",
