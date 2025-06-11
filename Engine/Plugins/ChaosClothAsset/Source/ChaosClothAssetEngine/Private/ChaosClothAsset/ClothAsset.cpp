@@ -562,7 +562,7 @@ void UChaosClothAsset::Build(
 			}
 			else
 			{
-				OutMaterials.Emplace();
+				OutMaterials.Emplace();  // Must keep one material slots per render pattern, do not change this behavior without updating the fix up code in GetOutfitClothCollectionsNode.cpp
 			}
 		}
 

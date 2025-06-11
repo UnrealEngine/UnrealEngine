@@ -11,9 +11,11 @@ public class ChaosOutfitAssetDataflowNodes : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetRegistry",
 				"Core",
 				"CoreUObject",
 				"Chaos",
+				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
 				"ChaosOutfitAssetEngine",
 				"DataflowCore",

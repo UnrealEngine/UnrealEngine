@@ -1200,7 +1200,7 @@ void UChaosOutfit::Merge(
 
 	// Merge materials
 	const int32 MaterialOffset = OutMaterials.Num();
-	OutMaterials.Append(InMaterials);
+	OutMaterials.Append(InMaterials);  // TODO: Merge duplicate material slots. But when doing so, don't forget to consider and update the fix up code in GetOutiftClothCollectionsNode.cpp.
 
 	// Merge render data, only for existing LODs
 	// Note: This does not create LODs for the added sections when they are missing
