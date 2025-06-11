@@ -30,7 +30,7 @@ struct FStrandID : public FElementID
 	{
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash(const FStrandID& Other)
+	inline friend uint32 GetTypeHash(const FStrandID& Other)
 	{
 		return GetTypeHash(Other.IDValue);
 	}
@@ -54,7 +54,7 @@ struct FGroomID : public FElementID
 	{
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash(const FGroomID& Other)
+	inline friend uint32 GetTypeHash(const FGroomID& Other)
 	{
 		return GetTypeHash(Other.IDValue);
 	}

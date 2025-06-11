@@ -33,7 +33,7 @@ struct FMetaHumanMovieSceneChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to manipulate this channel's data
 	 */
-	virtual FORCEINLINE TMovieSceneChannelData<bool> GetData()
+	virtual inline TMovieSceneChannelData<bool> GetData()
 	{
 		return TMovieSceneChannelData<bool>(&Times, &Values, this, &KeyHandles);
 	}
@@ -43,7 +43,7 @@ struct FMetaHumanMovieSceneChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to interrogate this channel's data
 	 */
-	virtual FORCEINLINE TMovieSceneChannelData<const bool> GetData() const
+	virtual inline TMovieSceneChannelData<const bool> GetData() const
 	{
 		return TMovieSceneChannelData<const bool>(&Times, &Values);
 	}
@@ -51,7 +51,7 @@ struct FMetaHumanMovieSceneChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's times
 	 */
-	FORCEINLINE TArrayView<const FFrameNumber> GetTimes() const
+	inline TArrayView<const FFrameNumber> GetTimes() const
 	{
 		return Times;
 	}
@@ -59,7 +59,7 @@ struct FMetaHumanMovieSceneChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's values
 	 */
-	FORCEINLINE TArrayView<const bool> GetValues() const
+	inline TArrayView<const bool> GetValues() const
 	{
 		return Values;
 	}
@@ -67,7 +67,7 @@ struct FMetaHumanMovieSceneChannel : public FMovieSceneChannel
 	/**
 	 * Check whether this channel has any data
 	 */
-	FORCEINLINE bool HasAnyData() const
+	inline bool HasAnyData() const
 	{
 		return Times.Num() != 0 || bHasDefaultValue == true;
 	}
@@ -105,7 +105,7 @@ public:
 	 *
 	 * @param InDefaultValue The desired default value
 	 */
-	FORCEINLINE void SetDefault(bool InDefaultValue)
+	inline void SetDefault(bool InDefaultValue)
 	{
 		bHasDefaultValue = true;
 		DefaultValue = InDefaultValue;
@@ -116,7 +116,7 @@ public:
 	 *
 	 * @return (Optional) The channel's default value
 	 */
-	FORCEINLINE TOptional<bool> GetDefault() const
+	inline TOptional<bool> GetDefault() const
 	{
 		return bHasDefaultValue ? TOptional<bool>(DefaultValue) : TOptional<bool>();
 	}
@@ -124,7 +124,7 @@ public:
 	/**
 	 * Remove this channel's default value causing the channel to have no effect where no keys are present
 	 */
-	FORCEINLINE void RemoveDefault()
+	inline void RemoveDefault()
 	{
 		bHasDefaultValue = false;
 	}

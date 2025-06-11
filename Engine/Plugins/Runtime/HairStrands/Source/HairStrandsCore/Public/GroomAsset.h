@@ -237,7 +237,7 @@ struct FHairGroupResources
 	} Debug;
 };
 
-FORCEINLINE uint32 GetDataSize(const FHairStrandsBulkData& BulkData)
+inline uint32 GetDataSize(const FHairStrandsBulkData& BulkData)
 {
 	uint32 Total = 0;
 	Total += BulkData.Data.Positions.IsBulkDataLoaded() 		? BulkData.Data.Positions.GetBulkDataSize()   : 0;
@@ -250,7 +250,7 @@ FORCEINLINE uint32 GetDataSize(const FHairStrandsBulkData& BulkData)
 	return Total;
 }
 
-FORCEINLINE uint32 GetDataSize(const FHairStrandsInterpolationBulkData& InterpolationBulkData) 	
+inline uint32 GetDataSize(const FHairStrandsInterpolationBulkData& InterpolationBulkData) 	
 {
 	uint32 Total = 0;
 	Total += InterpolationBulkData.Data.CurveInterpolation.IsBulkDataLoaded()? InterpolationBulkData.Data.CurveInterpolation.GetBulkDataSize() : 0;

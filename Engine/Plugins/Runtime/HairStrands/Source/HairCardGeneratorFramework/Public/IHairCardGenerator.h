@@ -23,12 +23,12 @@ public:
 
 namespace HairCardGenerator_Utils
 {
-	FORCEINLINE void RegisterModularHairCardGenerator(IHairCardGenerator* Generator)
+	inline void RegisterModularHairCardGenerator(IHairCardGenerator* Generator)
 	{
 		IModularFeatures::Get().RegisterModularFeature(IHairCardGenerator::ModularFeatureName, Generator);
 	}
 
-	FORCEINLINE void UnregisterModularHairCardGenerator(IHairCardGenerator* Generator)
+	inline void UnregisterModularHairCardGenerator(IHairCardGenerator* Generator)
 	{
 		IModularFeatures::Get().UnregisterModularFeature(IHairCardGenerator::ModularFeatureName, Generator);
 	}

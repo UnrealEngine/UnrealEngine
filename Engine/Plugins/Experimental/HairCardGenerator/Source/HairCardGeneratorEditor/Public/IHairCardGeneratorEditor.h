@@ -9,7 +9,7 @@
 class IHairCardGeneratorEditor : public IModuleInterface, public IHairCardGenerator
 {
 public:
-	static FORCEINLINE IHairCardGeneratorEditor& Get()
+	static inline IHairCardGeneratorEditor& Get()
 	{
 		return FModuleManager::LoadModuleChecked<IHairCardGeneratorEditor>("HairCardGeneratorEditor");
 	}

@@ -81,11 +81,11 @@ struct EHairResourceStatus
 	uint32 AvailableCurveCount = 0;
 };
 
-FORCEINLINE EHairResourceStatus  operator& (EHairResourceStatus In,  EHairResourceStatus::EStatus InStatus) { EHairResourceStatus Out = In; Out.Status = static_cast<EHairResourceStatus::EStatus>(static_cast<uint8>(Out.Status) & static_cast<uint8>(InStatus)); return Out; }
-FORCEINLINE EHairResourceStatus  operator| (EHairResourceStatus In,  EHairResourceStatus::EStatus InStatus) { EHairResourceStatus Out = In; Out.Status = static_cast<EHairResourceStatus::EStatus>(static_cast<uint8>(Out.Status) | static_cast<uint8>(InStatus)); return Out; }
-FORCEINLINE EHairResourceStatus& operator|=(EHairResourceStatus&Out, EHairResourceStatus::EStatus InStatus) { return Out=Out|InStatus; }
+inline EHairResourceStatus  operator& (EHairResourceStatus In,  EHairResourceStatus::EStatus InStatus) { EHairResourceStatus Out = In; Out.Status = static_cast<EHairResourceStatus::EStatus>(static_cast<uint8>(Out.Status) & static_cast<uint8>(InStatus)); return Out; }
+inline EHairResourceStatus  operator| (EHairResourceStatus In,  EHairResourceStatus::EStatus InStatus) { EHairResourceStatus Out = In; Out.Status = static_cast<EHairResourceStatus::EStatus>(static_cast<uint8>(Out.Status) | static_cast<uint8>(InStatus)); return Out; }
+inline EHairResourceStatus& operator|=(EHairResourceStatus&Out, EHairResourceStatus::EStatus InStatus) { return Out=Out|InStatus; }
 
-FORCEINLINE bool operator! (EHairResourceStatus A) { return static_cast<uint8>(A.Status) != 0 && A.AvailableCurveCount > 0; }
+inline bool operator! (EHairResourceStatus A) { return static_cast<uint8>(A.Status) != 0 && A.AvailableCurveCount > 0; }
 
 EHairResourceLoadingType GetHairResourceLoadingType(EHairGeometryType InGeometryType, int32 InLODIndex);
 
@@ -422,15 +422,15 @@ struct FHairStrandsLODRestRootResource : public FHairCommonResource
 	uint32 GetRootCount()const { return GetBulkData().GetRootCount(); }
 
 	/* Accessor to deference bulk data*/
-	FORCEINLINE bool IsBulkDataValid() const { return BulkDataArray.IsValidIndex(BulkDataIndex); }
+	inline bool IsBulkDataValid() const { return BulkDataArray.IsValidIndex(BulkDataIndex); }
 
-	FORCEINLINE const FHairStrandsRootBulkData& GetBulkData() const
+	inline const FHairStrandsRootBulkData& GetBulkData() const
 	{
 		check(BulkDataArray.IsValidIndex(BulkDataIndex));
 		return BulkDataArray[BulkDataIndex];
 	}
 
-	FORCEINLINE FHairStrandsRootBulkData& GetBulkData()
+	inline FHairStrandsRootBulkData& GetBulkData()
 	{
 		check(BulkDataArray.IsValidIndex(BulkDataIndex));
 		return BulkDataArray[BulkDataIndex];
