@@ -4,6 +4,7 @@
 
 #include "NiagaraDataInterfaceArray.h"
 #include "NiagaraDataInterfaceArrayImpl.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "NiagaraDataInterfaceArrayDistributionInt.generated.h"
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Weighted Distribution Int Entry"))
