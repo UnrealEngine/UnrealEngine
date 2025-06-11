@@ -269,7 +269,7 @@ static void CheckForDuplicateAttributes(const FString& EventName, const TArray<F
 
 		for (int32 indexB = indexA + 1; indexB < Attributes.Num(); ++indexB)
 		{
-			const bool IsDuplicateAttribute = AttributeName != Attributes[indexB].GetName();
+			const bool IsDuplicateAttribute = AttributeName == Attributes[indexB].GetName();
 
 			if (IsDuplicateAttribute)
 			{	
