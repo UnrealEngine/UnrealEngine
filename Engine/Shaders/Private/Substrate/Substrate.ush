@@ -51,8 +51,8 @@
 #endif
 
 // Substrate SUBSTRATE_SHADING_QUALITY define the lighting accuarcy/approximation
+// 0: approximation lighting
 // 1: accurante lighting
-// 2: approximation lighting
 #ifndef SUBSTRATE_SHADING_QUALITY
 #define SUBSTRATE_SHADING_QUALITY 1
 #endif
@@ -3713,7 +3713,7 @@ float3 sqrtFast3(float3 In) { return float3(sqrtFast(In.x), sqrtFast(In.y), sqrt
 
 half3 SubstrateLinearToSrgb(half3 In)
 {
-#if SUBSTRATE_SHADING_QUALITY <= 1
+#if SUBSTRATE_SHADING_QUALITY >= 1
 	return LinearToSrgb(In);
 #else
 	return sqrtFast3(In); // Simple gamma 2.0
@@ -3722,7 +3722,7 @@ half3 SubstrateLinearToSrgb(half3 In)
 
 half3 SubstrateSrgbToLinear(half3 In)
 {
-#if SUBSTRATE_SHADING_QUALITY <= 1
+#if SUBSTRATE_SHADING_QUALITY >= 1
 	return sRGBToLinear(In);
 #else
 	return In * In; // Simple gamma 2.0

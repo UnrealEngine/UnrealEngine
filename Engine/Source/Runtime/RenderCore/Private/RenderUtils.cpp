@@ -1890,14 +1890,14 @@ static TAutoConsoleVariable<int32> CVarSubstrateOpaqueMaterialRoughRefraction(
 
 static TAutoConsoleVariable<int32> CVarSubstrateSheenQuality(
 	TEXT("r.Substrate.SheenQuality"),
-	2, // Substrate 60fps by default
-	TEXT("Define Substrate sheen quality (1: Disney-based sheen, 2: Charlie-based sheen, ). r.Substrate.ShadingQuality=2 forces SheenQuality to 2. This variable is read-only."),
+	0, // Substrate 60fps by default
+	TEXT("Define Substrate sheen quality (0: Charlie-based sheen, 1: Disney-based sheen). r.Substrate.ShadingQuality=0 forces SheenQuality to 0. This variable is read-only."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
 
 static TAutoConsoleVariable<int32> CVarSubstrateShadingQuality(
 	TEXT("r.Substrate.ShadingQuality"),
-	2, // Substrate 60fps by default
-	TEXT("Define Substrate shading quality (1: accurate lighting, 2: approximate lighting). This variable is read-only."),
+	0, // Substrate 60fps by default
+	TEXT("Define Substrate shading quality (0: approximate lighting, 1: accurate lighting). This variable is read-only."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
 
 static TAutoConsoleVariable<int32> CVarSubstrateDBufferPass(

@@ -268,7 +268,7 @@ half Substrate_D_GGX_Aniso(float ax, float ay, float NoH, float XoH, float YoH)
 
 half Substrate_Vis_GGX(half Roughness, half a2, half NoV, half NoL)
 {
-#if SUBSTRATE_SHADING_QUALITY > 1
+#if SUBSTRATE_SHADING_QUALITY == 0
 	return Vis_SmithJointApprox(a2, NoV, NoL);
 #else
 	return Vis_SmithJoint(a2, NoV, NoL);
@@ -791,13 +791,13 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 
 			// Specular to Diffuse energy preservation
 			{
-				#if MATERIAL_ROUGHDIFFUSE && SUBSTRATE_SHADING_QUALITY <= 1	
+				#if MATERIAL_ROUGHDIFFUSE && SUBSTRATE_SHADING_QUALITY == 1	
 				// We remove the Chan model baked transmittance specular directional albedo assuming F=0.04.
 				// Then we apply the transmittance according to the current surface setup.
 				// To make this a safe operation:
 				//	- We clamp SpecularTChan to a threshold to avoid div by 0 when the material is a metal. 
 				//	- When the material tends to be metal, DirectionalAlbedo_SpecularTransmission will naturally tend to be 0
-				// Bypass this correction when SUBSTRATE_SHADING_QUALITY > 1 (i.e., med/low quality), for trading accuracy for speed
+				// Bypass this correction when SUBSTRATE_SHADING_QUALITY == 0 (i.e., med/low quality), for trading accuracy for speed
 				// We also do not apply that correction when rendering SIMPLE_VOLUME slabs:
 				//	- In this case there is no specular transmission baked in the participating media scattering model we use for coating layer.
 				//	- And specular throughput needs to be applied on the surface transmittance too to be energy conservative.
