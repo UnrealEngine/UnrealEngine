@@ -12,6 +12,18 @@ namespace uba
 	{
 	}
 
+	struct NetworkServer::Client
+	{
+	public:
+		Client(const Guid& uid_, u32 id_) : uid(uid_), id(id_) {}
+		Guid uid;
+		u32 id;
+		u32 queuedConnectionCount = 0;
+		Atomic<u32> refCount;
+		Atomic<u32> connectionCount;
+		Atomic<u64> sendBytes;
+		Atomic<u64> recvBytes;
+	};
 
 	struct NetworkServer::WorkerContext
 	{
@@ -1061,14 +1073,26 @@ namespace uba
 		out.connectionCount += c.connectionCount;
 	}
 
-	bool NetworkServer::IsConnected(u32 clientId)
+	bool NetworkServer::IsConnectedSlow(u32 clientId)
 	{
 		SCOPED_READ_LOCK(m_clientsLock, lock);
 		auto findIt = m_clients.find(clientId);
 		if (findIt == m_clients.end())
 			return false;
 		Client& c = findIt->second;
-		return c.connectionCount > 0;
+		if (c.connectionCount == 0)
+			return false;
+		lock.Leave();
+
+		SCOPED_READ_LOCK(m_connectionsLock, lock2);
+		for (auto& con : m_connections)
+		{
+			if (con.m_client != &c)
+				continue;
+			if (!con.m_disconnectCalled)
+				return true;
+		}
+		return false;
 	}
 
 	void NetworkServer::ResetTotalStats()

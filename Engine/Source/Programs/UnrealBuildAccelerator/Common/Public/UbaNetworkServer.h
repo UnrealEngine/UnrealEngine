@@ -102,7 +102,7 @@ namespace uba
 		u32 GetClientCount();
 		u32 GetConnectionCount();
 		void GetClientStats(ClientStats& out, u32 clientId);
-		bool IsConnected(u32 clientId);
+		bool IsConnectedSlow(u32 clientId);
 		void ResetTotalStats();
 
 		bool DoAdditionalWork();
@@ -187,18 +187,7 @@ namespace uba
 
 		Vector<char> m_clientsConfig;
 
-		struct Client
-		{
-		public:
-			Client(const Guid& uid_, u32 id_) : uid(uid_), id(id_) {}
-			Guid uid;
-			u32 id;
-			u32 queuedConnectionCount = 0;
-			Atomic<u32> refCount;
-			Atomic<u32> connectionCount;
-			Atomic<u64> sendBytes;
-			Atomic<u64> recvBytes;
-		};
+		struct Client;
 		ReaderWriterLock m_clientsLock;
 		UnorderedMap<u32, Client> m_clients;
 		u32 m_clientCounter = 0;
