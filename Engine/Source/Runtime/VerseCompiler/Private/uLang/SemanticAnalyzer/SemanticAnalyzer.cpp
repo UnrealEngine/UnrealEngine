@@ -17759,13 +17759,6 @@ private:
                 else
                 {
                     auto* Class = &static_cast<const CClass&>(DataDefAst->_DataMember->_EnclosingScope);
-                    if (Class->IsParametric())
-                    {
-                        AppendGlitch(*DataDefAst,
-                                     EDiagnostic::ErrSemantic_AttributeNotAllowed,
-                                     CUTF8String("Parametric classes cannot have <predicts> data members."));
-                        return;
-                    }
                     if (Class->IsStruct())
                     {
                         AppendGlitch(*DataDefAst,
