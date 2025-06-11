@@ -289,6 +289,14 @@ void FDynamicMesh3::AppendWithOffsets(const FDynamicMesh3& ToAppend, FAppendInfo
 		Triangles[Idx].B += UseAppendInfo->VertexOffset;
 		Triangles[Idx].C += UseAppendInfo->VertexOffset;
 	}
+	// TriangleEdges should be 1:1 with Triangles, so this ensure should not fail ...
+	// however due to a now-fixed bug, it is possible that a serialized mesh will 
+	// have too many TriangleEdges; we can recover by resizing to match before appending
+	if (!ensure(TriangleEdges.Num() == UseAppendInfo->TriangleOffset))
+	{
+		// Resize to recover from a too-large TriangleEdges array
+		TriangleEdges.Resize(UseAppendInfo->TriangleOffset);
+	}
 	TriangleEdges.Add(ToAppend.TriangleEdges);
 	for (int32 Idx = UseAppendInfo->TriangleOffset, N = Triangles.Num(); Idx < N; ++Idx)
 	{
@@ -1231,6 +1239,9 @@ bool FDynamicMesh3::CheckValidity(FValidityOptions ValidityOptions, EValidityChe
 	// When ref counts are dense, the used ref count must match the size of the vertex/triangle vector. 
 	CheckOrFailF(!VertexRefCounts.IsDense() || (VertexRefCounts.IsDense() && VertexRefCounts.GetCount() == Vertices.Num()));
 	CheckOrFailF(!TriangleRefCounts.IsDense() || (TriangleRefCounts.IsDense() && TriangleRefCounts.GetCount() == Triangles.Num()));
+
+	// TriangleEdges should be 1:1 with Triangles
+	CheckOrFailF(TriangleEdges.Num() == Triangles.Num());
 
 	for (int tID : TriangleIndicesItr())
 	{

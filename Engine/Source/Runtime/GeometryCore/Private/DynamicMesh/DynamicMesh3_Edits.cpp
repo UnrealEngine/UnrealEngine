@@ -495,7 +495,7 @@ void FDynamicMesh3::CompactInPlace(FCompactMaps* CompactInfo)
 	// trim triangles data structures
 	TriangleRefCounts.Trim(TriangleCount());
 	Triangles.Resize(TriangleCount());
-	TriangleEdges.Resize(TriangleCount() * 3);
+	TriangleEdges.Resize(TriangleCount());
 	if (HasTriangleGroups())
 	{
 		TriangleGroups->Resize(TriangleCount());
