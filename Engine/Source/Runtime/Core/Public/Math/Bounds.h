@@ -45,18 +45,18 @@ struct TBounds
 
 	[[nodiscard]] inline bool Intersect( const TBounds<T>& Other ) const
 	{
-		int Separated;
-		Separated  = VectorAnyGreaterThan( VectorLoadAligned( &Min ), VectorLoadAligned( &Other.Max ) );
-		Separated |= VectorAnyGreaterThan( VectorLoadAligned( &Other.Min ), VectorLoadAligned( &Max ) );
-		Separated &= 0b111;
-		return Separated == 0;
+		auto MinVsOtherMax = VectorCompareGT(VectorLoadAligned(&Min), VectorLoadAligned(&Other.Max));
+		auto OtherMinVsMax = VectorCompareGT(VectorLoadAligned(&Other.Min), VectorLoadAligned(&Max));
+		int SeparatedMask = VectorMaskBits(VectorBitwiseOr(MinVsOtherMax, OtherMinVsMax));
+		return (SeparatedMask & 7) == 0;
 	}
 
 	[[nodiscard]] inline bool Contains( const TBounds<T>& Other ) const
 	{
-		int MaskMin = VectorMaskBits( VectorCompareLE( VectorLoadAligned( &Min ), VectorLoadAligned( &Other.Min ) ) );
-		int MaskMax = VectorMaskBits( VectorCompareGE( VectorLoadAligned( &Max ), VectorLoadAligned( &Other.Max ) ) );
-		return ( MaskMin & MaskMax & 7 ) == 7;
+		auto MinVsOtherMin = VectorCompareLE(VectorLoadAligned(&Min), VectorLoadAligned(&Other.Min));
+		auto MaxVsOtherMax = VectorCompareGE(VectorLoadAligned(&Max), VectorLoadAligned(&Other.Max));
+		int ContainedMask = VectorMaskBits(VectorBitwiseAnd(MinVsOtherMin, MaxVsOtherMax));
+		return (ContainedMask & 7) == 7;
 	}
 
 	[[nodiscard]] inline T DistSqr( const TVector<T>& Point ) const

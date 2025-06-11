@@ -20,6 +20,7 @@
 #include "Math/QuatRotationTranslationMatrix.h"
 #include "Math/Color.h"
 #include "Math/Box.h"
+#include "Math/Bounds.h"
 #include "Async/ParallelFor.h"
 #include "Misc/ScopeLock.h"
 #include <limits>
@@ -1102,6 +1103,18 @@ FORCENOINLINE void LogTest<double>(const TCHAR* TestName, bool bHasPassed)
 	{
 		UE_LOG(LogUnrealMathTest, Warning, TEXT("%s <double>: %s"), bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
 		UE_LOG(LogUnrealMathTest, Warning, TEXT("Bad(%.8f): (%.8f %.8f %.8f %.8f) (%.8f %.8f %.8f %.8f)"), GSumDouble, GScratchDouble[0], GScratchDouble[1], GScratchDouble[2], GScratchDouble[3], GScratchDouble[4], GScratchDouble[5], GScratchDouble[6], GScratchDouble[7]);
+		CheckPassing(false);
+	}
+}
+
+// Report an error if bComparison is not equal to bExpected.
+FORCENOINLINE void LogBoundsTest(bool bExpected, const TCHAR* TestName, const FBounds3f& A, const FBounds3f& B, bool bComparison)
+{
+	const bool bHasPassed = (bComparison == bExpected);
+	if (bHasPassed == false)
+	{
+		UE_LOG(LogUnrealMathTest, Log, TEXT("%s: %s"), bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
+		UE_LOG(LogUnrealMathTest, Log, TEXT("A=(Min:%s, Max:%s) B=(Min:%s, Max:%s)"), *A.Min.ToString(), *A.Max.ToString(), *B.Min.ToString(), *B.Max.ToString());
 		CheckPassing(false);
 	}
 }
@@ -3902,6 +3915,32 @@ TEST_CASE_NAMED(FVectorRegisterAbstractionTest, "System::Core::Math::Vector Regi
 		M0 = (Q1.Inverse().Inverse()) * IdentityInverse;
 		M1 = Q1.ToMatrix();
 		LogTest<float>(TEXT("QuaterionMatrixConversion Q1"), TestMatricesEqual(M0, M1, 0.000001f));
+	}
+
+	// Bounds
+	{
+		FBounds3f B0, B1, B2;
+
+		// B0 is the unit cube
+		B0 += FVector3f(-1.0f, -1.0f, -1.0f);
+		B0 += FVector3f( 1.0f,  1.0f,  1.0f);
+		// B1 is fully contained within
+		B1 += FVector3f(-0.50f, 0.00f, -0.75f);
+		B1 += FVector3f( 0.75f, 0.25f,  1.00f);
+		// B2 intersects with B0 but not with B1, with the separation occuring only on the Y axis
+		B2 += FVector3f(-0.75f, -1.25f, -0.60f);
+		B2 += FVector3f( 0.50f, -0.25f,  1.00f);
+
+		LogBoundsTest(true, TEXT("BoundsIntersect(B0, B1)"), B0, B1, B0.Intersect(B1));
+		LogBoundsTest(true, TEXT("BoundsIntersect(B0, B2)"), B0, B2, B0.Intersect(B2));
+		LogBoundsTest(false, TEXT("BoundsIntersect(B1, B2)"), B1, B2, B1.Intersect(B2));
+
+		LogBoundsTest(true, TEXT("BoundsContains(B0, B1)"), B0, B1, B0.Contains(B1));
+		LogBoundsTest(false, TEXT("BoundsContains(B0, B2)"), B0, B2, B0.Contains(B2));
+		LogBoundsTest(false, TEXT("BoundsContains(B1, B0)"), B1, B0, B1.Contains(B0));
+		LogBoundsTest(false, TEXT("BoundsContains(B1, B2)"), B1, B2, B1.Contains(B2));
+		LogBoundsTest(false, TEXT("BoundsContains(B2, B0)"), B2, B0, B2.Contains(B0));
+		LogBoundsTest(false, TEXT("BoundsContains(B2, B1)"), B2, B1, B2.Contains(B1));
 	}
 
 	if (!GPassing)
