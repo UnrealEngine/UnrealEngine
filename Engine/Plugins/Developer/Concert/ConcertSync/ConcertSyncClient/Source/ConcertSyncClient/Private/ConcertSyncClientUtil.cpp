@@ -372,11 +372,11 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 			{
 				if (SourceObject)
 				{
-					bFactoryHandledCreation = Factory->DuplicateObject(ObjectResult.Obj, SourceObject, NewObjectOuter, ObjectClass, *ObjectNameToCreate.ToString(), (EObjectFlags)InObjectId.ObjectPersistentFlags);
+					bFactoryHandledCreation = Factory->DuplicateObject(ObjectResult.Obj, SourceObject, NewObjectOuter, ObjectClass, ObjectNameToCreate, (EObjectFlags)InObjectId.ObjectPersistentFlags);
 				}
 				else
 				{
-					bFactoryHandledCreation = Factory->CreateObject(ObjectResult.Obj, NewObjectOuter, ObjectClass, *ObjectNameToCreate.ToString(), (EObjectFlags)InObjectId.ObjectPersistentFlags);
+					bFactoryHandledCreation = Factory->CreateObject(ObjectResult.Obj, NewObjectOuter, ObjectClass, ObjectNameToCreate, (EObjectFlags)InObjectId.ObjectPersistentFlags);
 				}
 			}
 			if (!bFactoryHandledCreation)
@@ -456,7 +456,7 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 				{
 					if (SourceObject)
 					{
-						ObjectResult.Obj = DuplicateObject<UObject>(SourceObject, NewObjectOuter, *ObjectNameToCreate.ToString());
+						ObjectResult.Obj = DuplicateObject<UObject>(SourceObject, NewObjectOuter, ObjectNameToCreate);
 						if (ObjectResult.Obj)
 						{
 							ObjectResult.Obj->SetFlags((EObjectFlags)InObjectId.ObjectPersistentFlags);
@@ -464,7 +464,7 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 					}
 					else
 					{
-						ObjectResult.Obj = NewObject<UObject>(NewObjectOuter, ObjectClass, *ObjectNameToCreate.ToString(), (EObjectFlags)InObjectId.ObjectPersistentFlags);
+						ObjectResult.Obj = NewObject<UObject>(NewObjectOuter, ObjectClass, ObjectNameToCreate, (EObjectFlags)InObjectId.ObjectPersistentFlags);
 					}
 
 					if (UActorComponent* NewComponent = Cast<UActorComponent>(ObjectResult.Obj))

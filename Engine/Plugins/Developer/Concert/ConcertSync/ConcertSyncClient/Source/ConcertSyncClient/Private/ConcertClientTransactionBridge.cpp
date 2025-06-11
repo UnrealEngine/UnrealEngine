@@ -486,9 +486,22 @@ void ProcessTransactionEvent(const FConcertTransactionEventBase& InEvent, const 
 		}
 
 		// Run any deferred object factory initialization
-		for (const TTuple<const UConcertClientObjectFactory*, TArray<UObject*>>& ObjectsPendingInitializationPair : ObjectsPendingInitialization)
+		if (ObjectsPendingInitialization.Num() > 0)
 		{
-			ObjectsPendingInitializationPair.Key->InitializeObjects(ObjectsPendingInitializationPair.Value);
+			// If factories have initialization order dependencies, then make sure and respect those
+			TArray<const UConcertClientObjectFactory*, TInlineAllocator<4>> SortedFactories;
+			ObjectsPendingInitialization.GetKeys(SortedFactories);
+			Algo::Sort(SortedFactories,
+				[](const UConcertClientObjectFactory* ThisFactory, const UConcertClientObjectFactory* OtherFactory)
+				{
+					return ThisFactory->ShouldInitializeObjectsBefore(OtherFactory);
+				});
+
+			for (const UConcertClientObjectFactory* Factory : SortedFactories)
+			{
+				const TArray<UObject*>& Objects = ObjectsPendingInitialization.FindChecked(Factory);
+				Factory->InitializeObjects(Objects);
+			}
 		}
 	}
 

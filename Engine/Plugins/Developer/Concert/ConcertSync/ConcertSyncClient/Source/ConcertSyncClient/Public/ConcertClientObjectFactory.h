@@ -63,6 +63,15 @@ public:
 	}
 
 	/**
+	 * Should this factory run InitializeObjects before OtherFactory?
+	 * @return True if this factory needs to run its InitializeObjects before OtherFactory (to control initialization order between factories), or false if it doesn't matter which order they run.
+	 */
+	virtual bool ShouldInitializeObjectsBefore(const UConcertClientObjectFactory* OtherFactory) const
+	{
+		return false;
+	}
+
+	/**
 	 * Perform any additional initialization on the given objects.
 	 * @note This is called after CreateObject/DuplicateObject has been called for every object in the transaction, and can be used for delayed initialization of interdependent objects.
 	 */
