@@ -36,8 +36,43 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Sequencer Editor")
 	TArray<FSequencerViewModelScriptingStruct> GetSelection() const;
 
-	UFUNCTION(BlueprintCallable, Category="Sequencer Editor")
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
 	void SetSelection(const TArray<FSequencerViewModelScriptingStruct>& InSelection);
+
+	// Mute
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	TArray<FSequencerViewModelScriptingStruct> GetMuteNodes();
+
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	void SetMuteNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInMuted);
+
+	// Solo
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	TArray<FSequencerViewModelScriptingStruct> GetSoloNodes();
+
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	void SetSoloNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInSoloed);
+
+	// Deactivated
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	TArray<FSequencerViewModelScriptingStruct> GetDeactivatedNodes();
+
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	void SetDeactivatedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInDeactivated);
+
+	// Locked
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	TArray<FSequencerViewModelScriptingStruct> GetLockedNodes();
+
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	void SetLockedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInLocked);
+
+	// Pinned
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	TArray<FSequencerViewModelScriptingStruct> GetPinnedNodes();
+
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	void SetPinnedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInPinned);
 
 protected:
 

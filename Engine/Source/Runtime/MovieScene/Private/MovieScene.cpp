@@ -570,11 +570,15 @@ void UMovieScene::SetTickResolutionDirectly(FFrameRate InTickResolution)
 
 void UMovieScene::AddNewBindingTag(const FName& NewTag)
 {
+	Modify();
+
 	BindingGroups.Add(NewTag);
 }
 
 void UMovieScene::TagBinding(const FName& NewTag, const UE::MovieScene::FFixedObjectBindingID& BindingToTag)
 {
+	Modify();
+
 	FMovieSceneObjectBindingID SerializedID = BindingToTag;
 	BindingGroups.FindOrAdd(NewTag).IDs.AddUnique(SerializedID);
 }
@@ -584,6 +588,8 @@ void UMovieScene::UntagBinding(const FName& Tag, const UE::MovieScene::FFixedObj
 	FMovieSceneObjectBindingID PredicateID = Binding;
 	if (FMovieSceneObjectBindingIDs* Array = BindingGroups.Find(Tag))
 	{
+		Modify();
+
 		Array->IDs.Remove(PredicateID);
 		if (Array->IDs.Num() == 0)
 		{
@@ -594,6 +600,8 @@ void UMovieScene::UntagBinding(const FName& Tag, const UE::MovieScene::FFixedObj
 
 void UMovieScene::RemoveTag(const FName& TagToRemove)
 {
+	Modify();
+
 	BindingGroups.Remove(TagToRemove);
 }
 

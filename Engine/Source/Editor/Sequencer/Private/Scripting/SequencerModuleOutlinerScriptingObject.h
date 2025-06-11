@@ -12,6 +12,7 @@
 struct FFrameNumber;
 struct FSequencerViewModelScriptingStruct;
 
+class FSequencer;
 class UMovieSceneSection;
 
 UCLASS()
@@ -29,4 +30,19 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
 	FFrameNumber GetPreviousKey(const TArray<FSequencerViewModelScriptingStruct>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) const;
+
+
+	// Tags
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	void AddBindingTags(const TArray<FSequencerViewModelScriptingStruct>& InNodes, const TArray<FName>& TagNames);
+
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	void RemoveBindingTags(const TArray<FSequencerViewModelScriptingStruct>& InNodes, const TArray<FName>& TagNames);
+
+	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
+	TArray<FName> GetBindingTags(FSequencerViewModelScriptingStruct InNode);
+
+private:
+
+	TSharedPtr<FSequencer> GetSequencer();
 };

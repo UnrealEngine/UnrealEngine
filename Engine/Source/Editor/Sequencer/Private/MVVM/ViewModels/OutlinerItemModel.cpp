@@ -1189,6 +1189,9 @@ void FEvaluableOutlinerItemModel::SetIsSoloed(bool bIsSoloed)
 			return;
 		}
 
+		// This shouldn't modify because it's not saved with the asset. But it still needs to mark the movie scene as changed, so that the UI will refresh
+		MovieScene->MarkAsChanged();
+
 		TArray<FString>& SoloNodes = MovieScene->GetSoloNodes();
 
 		// Should be always called on the main thread, but thread_local for safety
@@ -1246,6 +1249,9 @@ void FEvaluableOutlinerItemModel::SetIsMuted(bool bIsMuted)
 		{
 			return;
 		}
+
+		// This shouldn't modify because it's not saved with the asset. But it still needs to mark the movie scene as changed, so that the UI will refresh
+		MovieScene->MarkAsChanged();
 
 		TArray<FString>& MuteNodes = MovieScene->GetMuteNodes();
 
