@@ -15,8 +15,9 @@
 #include "Internationalization/TextHistory.h"
 #include "Misc/Guid.h"
 #include "Internationalization/TextCache.h"
-#include "Internationalization/TextFormatter.h"
+#include "Internationalization/TextChar.h"
 #include "Internationalization/TextChronoFormatter.h"
+#include "Internationalization/TextFormatter.h"
 #include "Internationalization/TextTransformer.h"
 #include "Internationalization/TextNamespaceUtil.h"
 #include "Internationalization/FastDecimalFormat.h"
@@ -451,6 +452,13 @@ FText FText::TrimPrecedingAndTrailing( const FText& InText )
 	// Trim the string, preserving culture invariance if set
 	FString TrimmedString = CurrentString.Mid(StartPos, EndPos - StartPos + 1);
 	return InText.IsCultureInvariant() ? FText::AsCultureInvariant(MoveTemp(TrimmedString)) : FText::FromString(MoveTemp(TrimmedString));
+}
+
+bool FText::IsWhitespace(const TCHAR Char)
+{
+	// TCHAR should either be UTF-16 or UTF-32, so we should be fine to cast it to a UTF32CHAR for the whitespace
+	// check, since whitespace is never a pair of UTF-16 characters
+	return FTextChar::IsWhitespace(static_cast<UTF32CHAR>(Char));
 }
 
 void FText::GetFormatPatternParameters(const FTextFormat& Fmt, TArray<FString>& ParameterNames)
@@ -2112,6 +2120,40 @@ void FTextBuilder::BuildAndAppendLine(FText&& Data)
 		IndentedFmtPattern += TEXT("{0}");
 		Lines.Emplace(FText::Format(FText::AsCultureInvariant(MoveTemp(IndentedFmtPattern)), MoveTemp(Data)));
 	}
+}
+
+UTF32CHAR FTextChar::GetCodepoint(const TCHAR* Buffer, int32* OutNumTCHARInCodepoint)
+{
+	static_assert(sizeof(TCHAR) == 2 || sizeof(TCHAR) == 4, "Expected TCHAR to be UTF-16 or UTF-32");
+
+	if (!Buffer)
+	{
+		return 0;
+	}
+
+    UTF32CHAR Codepoint = 0;
+
+#if !PLATFORM_TCHAR_IS_4_BYTES
+	const TCHAR NextChar = *(Buffer + 1);
+    if (NextChar && StringConv::IsHighSurrogate(*Buffer) && StringConv::IsLowSurrogate(NextChar))
+    {
+        Codepoint = StringConv::EncodeSurrogate(*Buffer, NextChar);
+        if (OutNumTCHARInCodepoint)
+        {
+            *OutNumTCHARInCodepoint = 2;
+        }
+    }
+    else
+#endif  // !PLATFORM_TCHAR_IS_4_BYTES
+    {
+        Codepoint = *Buffer;
+        if (OutNumTCHARInCodepoint)
+        {
+            *OutNumTCHARInCodepoint = 1;
+        }
+    }
+
+    return Codepoint;
 }
 
 bool LexTryParseString(ETextGender& OutValue, const TCHAR* Buffer)

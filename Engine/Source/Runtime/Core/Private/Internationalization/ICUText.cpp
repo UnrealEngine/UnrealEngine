@@ -6,6 +6,7 @@
 #include "Logging/LogMacros.h"
 #include "Templates/SharedPointer.h"
 #include "Internationalization/Text.h"
+#include "Internationalization/TextChar.h"
 #include "Internationalization/TextChronoFormatter.h"
 #include "Internationalization/TextTransformer.h"
 #include "Internationalization/Internationalization.h"
@@ -95,12 +96,24 @@ FString FTextTransformer::ToUpper(const FString& InStr)
 	return ICUUtilities::ConvertString(ICUUtilities::ConvertString(InStr).toUpper());
 }
 
-bool FText::IsWhitespace(const TCHAR Char)
+bool FTextChar::IsAlpha(const UTF32CHAR Codepoint)
 {
-	// TCHAR should either be UTF-16 or UTF-32, so we should be fine to cast it to a UChar32 for the whitespace
-	// check, since whitespace is never a pair of UTF-16 characters
-	const UChar32 ICUChar = static_cast<UChar32>(Char);
-	return u_isWhitespace(ICUChar) != 0;
+	return u_isalpha(Codepoint) != 0;
+}
+
+bool FTextChar::IsWhitespace(const UTF32CHAR Codepoint)
+{
+	return u_isWhitespace(Codepoint) != 0;
+}
+
+UTF32CHAR FTextChar::ToLower(const UTF32CHAR Codepoint)
+{
+	return u_tolower(Codepoint);
+}
+
+UTF32CHAR FTextChar::ToUpper(const UTF32CHAR Codepoint)
+{
+	return u_toupper(Codepoint);
 }
 
 int32 FTextComparison::CompareTo( const FString& A, const FString& B, const ETextComparisonLevel::Type ComparisonLevel )

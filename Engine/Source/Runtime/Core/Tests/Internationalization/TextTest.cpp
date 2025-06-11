@@ -9,6 +9,8 @@
 #include "CoreGlobals.h"
 #include "AutoRTFM.h"
 #include "Internationalization/Text.h"
+#include "Internationalization/TextChar.h"
+#include "Internationalization/TextTransformer.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/FastDecimalFormat.h"
 #include "Internationalization/StringTableRegistry.h"
@@ -1559,6 +1561,46 @@ TEST_CASE_NAMED(FICUTextTest, "System::Core::Misc::ICUText", "[.][EditorContext]
 	{
 		FAIL_CHECK(FString::Printf(TEXT("FString is has the incorrect converted value ('%s'; expected '%s')."), *ConversionBackStr, *SourceString));
 	}
+}
+
+TEST_CASE_NAMED(FICUTextUtilities, "System::Core::Misc::ICUTextUtilities", "[.][EditorContext][ClientContext][EngineFilter]")
+{
+	FInternationalization& I18N = FInternationalization::Get();
+
+	FInternationalization::FCultureStateSnapshot OriginalCultureState;
+	I18N.BackupCultureState(OriginalCultureState);
+
+	if (I18N.SetCurrentCulture("fr"))
+	{
+		if (FTextTransformer::ToLower(FString(TEXT("ÔTE"))) != FString(TEXT("ôte")))
+		{
+			FAIL_CHECK(FString::Printf(TEXT("FTextTransformer::ToLower doesn't work correctly")));
+		}
+		
+		if (FTextChar::IsWhitespace(TEXT('\u0212')) == true)
+		{
+			FAIL_CHECK(FString::Printf(TEXT("FTextChar::IsWhitespace can't detect whitespace")));
+		}
+
+		if (FTextChar::IsAlpha(TEXT('\u0212')) == false)
+		{
+			FAIL_CHECK(FString::Printf(TEXT("FTextChar::IsAlpha can't detect fr letter")));
+		}
+
+		if (FTextChar::IsAlpha(TEXT('7')) == true || FTextChar::IsAlpha(TEXT('A')) == false)
+		{
+			FAIL_CHECK(FString::Printf(TEXT("FTextChar::IsAlpha can't detect not letter")));
+		}
+		
+		TCHAR EmojiChars[] = { 0xD83D, 0xDE00, 0x0000 };
+		if (FTextChar::IsAlpha(FTextChar::GetCodepoint(EmojiChars)) == true)
+		{
+			FAIL_CHECK(FString::Printf(TEXT("FTextChar::IsAlpha can't detect surrogate pair")));
+		}
+	}
+
+	// Restore original culture
+	I18N.RestoreCultureState(OriginalCultureState);
 }
 
 #endif // #if UE_ENABLE_ICU

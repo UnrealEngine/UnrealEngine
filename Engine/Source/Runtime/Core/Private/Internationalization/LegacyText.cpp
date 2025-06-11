@@ -4,6 +4,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/DateTime.h"
 #include "Internationalization/Text.h"
+#include "Internationalization/TextChar.h"
 #include "Internationalization/TextChronoFormatter.h"
 #include "Internationalization/TextTransformer.h"
 #include "Internationalization/Internationalization.h"
@@ -45,9 +46,24 @@ FString FTextTransformer::ToUpper(const FString& InStr)
 	return InStr.ToUpper();
 }
 
-bool FText::IsWhitespace(const TCHAR Char)
+bool FTextChar::IsAlpha(const UTF32CHAR Codepoint)
 {
-	return FChar::IsWhitespace(Char);
+	return FChar::IsAlpha(static_cast<TCHAR>(Codepoint));
+}
+
+bool FTextChar::IsWhitespace(const UTF32CHAR Codepoint)
+{
+	return FChar::IsWhitespace(static_cast<TCHAR>(Codepoint));
+}
+
+UTF32CHAR FTextChar::ToLower(const UTF32CHAR Codepoint)
+{
+	return FChar::ToLower(static_cast<TCHAR>(Codepoint));
+}
+
+UTF32CHAR FTextChar::ToUpper(const UTF32CHAR Codepoint)
+{
+	return FChar::ToUpper(static_cast<TCHAR>(Codepoint));
 }
 
 int32 FTextComparison::CompareTo( const FString& A, const FString& B, const ETextComparisonLevel::Type ComparisonLevel )
