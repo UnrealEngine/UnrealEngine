@@ -83,7 +83,7 @@ public:
 	 * @param NavRelevantObject The UObject for which the handle must be retrieved.
 	 * @return The handle associated with the specified UObject if already registered, an invalid handle otherwise.
 	 */
-	FNavigationElementHandle GetNavigationElementHandleForUObject(const UObject* NavRelevantObject);
+	FNavigationElementHandle GetNavigationElementHandleForUObject(const UObject* NavRelevantObject) const;
 
 	/**
 	 * Returns a shared pointer to the FNavigationElement created for a registered UObject.
@@ -91,7 +91,15 @@ public:
 	 * @return A valid shared pointer if the specified UObject is registered and an associated FNavigationElement was created,
 	 * null pointer otherwise.
 	 */
-	TSharedPtr<const FNavigationElement> GetNavigationElementForUObject(const UObject* NavRelevantObject);
+	TSharedPtr<const FNavigationElement> GetNavigationElementForUObject(const UObject* NavRelevantObject) const;
+
+	/**
+	 * Returns a shared pointer to the mutable FNavigationElement created for a registered UObject.
+	 * @param NavRelevantObject The UObject for which the FNavigationElement must be retrieved.
+	 * @return A valid shared pointer if the specified UObject is registered and an associated FNavigationElement was created,
+	 * null pointer otherwise.
+	 */
+	TSharedPtr<FNavigationElement> GetMutableNavigationElementForUObject(const UObject* NavRelevantObject) const;
 
 	/**
 	 * Returns a shared pointer to the FNavigationElement created for a registered UObject.
@@ -110,6 +118,13 @@ public:
 	 * @return A valid shared pointer if a FNavigationElement associated with the provided handle was registered, null pointer otherwise.
 	 */
 	TSharedPtr<const FNavigationElement> GetNavigationElementForHandle(FNavigationElementHandle Handle) const;
+
+	/**
+	 * Returns a shared pointer to the mutable FNavigationElement associated with the provided handle.
+	 * @param Handle The handle for which the FNavigationElement must be retrieved.
+	 * @return A valid shared pointer if a FNavigationElement associated with the provided handle was registered, null pointer otherwise.
+	 */
+	TSharedPtr<FNavigationElement> GetMutableNavigationElementForHandle(FNavigationElementHandle Handle) const;
 
 	/**
 	 * Adds the provided interface to the list of registered custom navigation links.
@@ -175,7 +190,7 @@ private:
 	TMap<FObjectKey, FNavigationElementHandle> ObjectsToHandleMap;
 
 	/** List of registered navigation elements. */
-	TMap<FNavigationElementHandle, TSharedPtr<const FNavigationElement>> NavRelevantElements;
+	TMap<FNavigationElementHandle, TSharedPtr<FNavigationElement>> NavRelevantElements;
 
 	/** List of registered custom navigation link objects. */
 	TArray<TWeakInterfacePtr<INavLinkCustomInterface>> CustomLinkObjects;

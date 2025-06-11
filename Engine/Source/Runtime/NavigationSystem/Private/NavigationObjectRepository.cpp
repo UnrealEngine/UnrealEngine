@@ -70,7 +70,7 @@ void UNavigationObjectRepository::RemoveNavigationElement(const FNavigationEleme
 {
 	UE_MT_SCOPED_WRITE_ACCESS(NavElementAccessDetector);
 
-	TSharedPtr<const FNavigationElement> Element;
+	TSharedPtr<FNavigationElement> Element;
 	if (ensureMsgf(NavRelevantElements.RemoveAndCopyValue(Handle, Element),
 		TEXT("Navigation element can't be removed since it was not registered or already unregistered)")))
 	{
@@ -110,24 +110,26 @@ TSharedPtr<const FNavigationElement> UNavigationObjectRepository::RegisterNavRel
 	// In AActor/UActorComponent code paths it is possible that a component registration is performed more than once
 	// (i.e., Actor registering its component, then individual component registers too)
 	// In such case we update with the latest.
-	if (const TSharedPtr<const FNavigationElement> ElementPtr = GetNavigationElementForUObject(&NavRelevantObject))
+	if (const TSharedPtr<FNavigationElement> ExistingElement = GetMutableNavigationElementForUObject(&NavRelevantObject))
 	{
-		const TSharedRef<const FNavigationElement> NewElement = FNavigationElement::CreateFromNavRelevantInterface(NavRelevantInterface);
+#if !NO_LOGGING
+		const FBox PreviousBounds = ExistingElement->GetBounds();
+#endif
 		{
 			UE_MT_SCOPED_WRITE_ACCESS(NavElementAccessDetector);
-			NavRelevantElements[ElementPtr->GetHandle()] = NewElement;
+			*ExistingElement = FNavigationElement(NavRelevantInterface);
 		}
 
 		if (NotifyOnSuccess == ENotifyOnSuccess::Yes)
 		{
-			(void)OnNavigationElementAddedDelegate.ExecuteIfBound(NewElement);
+			(void)OnNavigationElementAddedDelegate.ExecuteIfBound(ExistingElement.ToSharedRef());
 		}
 
 		UE_LOG(LogNavigation, Verbose, TEXT("%hs [already registered - updating] (%s:%s) Bounds: [%s]->[%s]"), __FUNCTION__,
 			*GetNameSafe(NavRelevantObject.GetOuter()), *GetNameSafe(&NavRelevantObject),
-			*ElementPtr->GetBounds().ToString(), *NewElement->GetBounds().ToString());
+			*PreviousBounds.ToString(), *ExistingElement->GetBounds().ToString());
 
-		return NewElement.ToSharedPtr();
+		return ExistingElement;
 	}
 
 	if (NavRelevantInterface.IsNavigationRelevant())
@@ -177,9 +179,14 @@ void UNavigationObjectRepository::UnregisterNavRelevantObject(const UObject* Nav
 
 TSharedPtr<const FNavigationElement> UNavigationObjectRepository::GetNavigationElementForHandle(const FNavigationElementHandle Handle) const
 {
+	return GetMutableNavigationElementForHandle(Handle);
+}
+
+TSharedPtr<FNavigationElement> UNavigationObjectRepository::GetMutableNavigationElementForHandle(const FNavigationElementHandle Handle) const
+{
 	UE_MT_SCOPED_READ_ACCESS(NavElementAccessDetector);
 
-	if (const TSharedPtr<const FNavigationElement>* Element = NavRelevantElements.Find(Handle))
+	if (const TSharedPtr<FNavigationElement>* Element = NavRelevantElements.Find(Handle))
 	{
 		return *Element;
 	}
@@ -187,9 +194,10 @@ TSharedPtr<const FNavigationElement> UNavigationObjectRepository::GetNavigationE
 	return nullptr;
 }
 
-FNavigationElementHandle UNavigationObjectRepository::GetNavigationElementHandleForUObject(const UObject* NavRelevantObject)
+FNavigationElementHandle UNavigationObjectRepository::GetNavigationElementHandleForUObject(const UObject* NavRelevantObject) const
 {
 	UE_MT_SCOPED_READ_ACCESS(NavElementAccessDetector);
+
 	if (const FNavigationElementHandle* Handle = ObjectsToHandleMap.Find(FObjectKey(Cast<UObject>(NavRelevantObject))))
 	{
 		return *Handle;
@@ -198,13 +206,18 @@ FNavigationElementHandle UNavigationObjectRepository::GetNavigationElementHandle
 	return FNavigationElementHandle::Invalid;
 }
 
-TSharedPtr<const FNavigationElement> UNavigationObjectRepository::GetNavigationElementForUObject(const UObject* NavRelevantObject)
+TSharedPtr<const FNavigationElement> UNavigationObjectRepository::GetNavigationElementForUObject(const UObject* NavRelevantObject) const
+{
+	return GetMutableNavigationElementForUObject(NavRelevantObject);
+}
+
+TSharedPtr<FNavigationElement> UNavigationObjectRepository::GetMutableNavigationElementForUObject(const UObject* NavRelevantObject) const
 {
 	UE_MT_SCOPED_READ_ACCESS(NavElementAccessDetector);
 
 	if (const FNavigationElementHandle* Handle = ObjectsToHandleMap.Find(FObjectKey(NavRelevantObject)))
 	{
-		if (const TSharedPtr<const FNavigationElement>* Element = NavRelevantElements.Find(*Handle))
+		if (const TSharedPtr<FNavigationElement>* Element = NavRelevantElements.Find(*Handle))
 		{
 			return *Element;
 		}

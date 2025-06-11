@@ -3380,6 +3380,8 @@ void UNavigationSystemV1::RegisterComponentToNavOctree(UActorComponent* Comp)
 
 	if (UE::Navigation::Private::ShouldComponentWaitForActorToRegister(Comp))
 	{
+		UE_LOG(LogNavigation, VeryVerbose
+			, TEXT("%hs: %s registration skipped (waiting for actor to register)"), __FUNCTION__, *GetNameSafe(Comp));
 		return;
 	}
 
@@ -4046,6 +4048,11 @@ bool UNavigationSystemV1::UpdateNavOctreeElementBounds(const FNavigationElementH
 	if (IsNavigationSystemStatic())
 	{
 		return false;
+	}
+
+	if (const TSharedPtr<FNavigationElement> NavigationElement = Repository ? Repository->GetMutableNavigationElementForHandle(Handle) : nullptr)
+	{
+		NavigationElement->SetBounds(NewBounds);
 	}
 
 	return FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).UpdateNavOctreeElementBounds(Handle, NewBounds, DirtyAreas);
