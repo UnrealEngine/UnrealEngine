@@ -166,7 +166,23 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 			}
 		}
 	}
+
+	RebuildNameMaps();
 	
+	ResolveOverrides();
+
+#if WITH_EDITOR
+	bHasBeenInitialized = true;
+#endif
+}
+
+void FUAFInstanceVariableData::RebuildNameMaps()
+{
+	using namespace UE::AnimNext;
+
+	LegacyVariableNameMap.Reset();
+	VariablesMap.Reset();
+
 	// Setup name maps
 	const int32 NumSharedVariableSets = AllSharedVariableContainers.Num();
 	for (int32 SharedVariableSetIndex = 0; SharedVariableSetIndex < NumSharedVariableSets; ++SharedVariableSetIndex)
@@ -215,8 +231,6 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 			break;
 		}
 	}
-
-	ResolveOverrides();
 }
 
 void FUAFInstanceVariableData::Reset()
@@ -234,18 +248,61 @@ void FUAFInstanceVariableData::Reset()
 #if WITH_EDITOR
 void FUAFInstanceVariableData::Migrate()
 {
-	for (TSharedRef<FUAFInstanceVariableContainer>& SharedVariableSet : OwnedVariableContainers)
+	// Higher level logic needs to check to see if we have already been initialized, as overrides need to be cached first
+	check(bHasBeenInitialized);
+
+	NumAllVariables = 0;
+	NumInternalVariables = 0;
+	AllSharedVariableContainersMap.Reset();
+
+	for (TSharedRef<FUAFInstanceVariableContainer>& OwnedVariableContainer : OwnedVariableContainers)
 	{
-		SharedVariableSet->Migrate();
+		OwnedVariableContainer->Migrate();
+	}
+
+	int32 ContainerIndex = 0;
+	for (TWeakPtr<FUAFInstanceVariableContainer>& WeakSharedVariableContainer : AllSharedVariableContainers)
+	{
+		TSharedPtr<FUAFInstanceVariableContainer> SharedVariableContainer = WeakSharedVariableContainer.Pin();
+		check(SharedVariableContainer.IsValid());
+
+		NumAllVariables += SharedVariableContainer->NumVariables;
+
+		const UObject* Object = nullptr;
+		switch (SharedVariableContainer->AssetOrStructData.GetIndex())
+		{
+		case FUAFInstanceVariableContainer::FAssetOrStructType::IndexOfType<FUAFInstanceVariableContainer::FAssetType>():
+			Object = SharedVariableContainer->AssetOrStructData.Get<FUAFInstanceVariableContainer::FAssetType>();
+			break;
+		case FUAFInstanceVariableContainer::FAssetOrStructType::IndexOfType<FUAFInstanceVariableContainer::FStructType>():
+			Object = SharedVariableContainer->AssetOrStructData.Get<FUAFInstanceVariableContainer::FStructType>();
+			break;
+		default:
+			checkNoEntry()
+			break;
+		}
+
+		AllSharedVariableContainersMap.Add(Object, ContainerIndex++);
+	}
+
+	RebuildNameMaps();
+
+	for (TWeakPtr<FUAFInstanceVariableContainer>& WeakInternalSharedVariableContainer : InternalSharedVariableContainers)
+	{
+		TSharedPtr<FUAFInstanceVariableContainer> InternalSharedVariableContainer = WeakInternalSharedVariableContainer.Pin();
+		check(InternalSharedVariableContainer.IsValid());
+		
+		NumAllVariables += InternalSharedVariableContainer->NumVariables;
+		NumInternalVariables += InternalSharedVariableContainer->NumVariables;
 	}
 }
 #endif
 
 void FUAFInstanceVariableData::ResolveOverrides()
 {
-	for (TSharedRef<FUAFInstanceVariableContainer>& SharedVariableSet : OwnedVariableContainers)
+	for (TSharedRef<FUAFInstanceVariableContainer>& OwnedVariableContainer : OwnedVariableContainers)
 	{
-		SharedVariableSet->ResolveOverrides();
+		OwnedVariableContainer->ResolveOverrides();
 	}
 }
 

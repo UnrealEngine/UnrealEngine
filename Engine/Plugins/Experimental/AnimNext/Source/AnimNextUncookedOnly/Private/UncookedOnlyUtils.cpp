@@ -53,19 +53,10 @@ void FUtils::RecreateVM(UAnimNextRigVMAsset* InAsset)
 	InAsset->RigVM = InAsset->VM; // Local serialization
 }
 
-
-void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, FAnimNextGetVariableCompileContext& OutCompileContext)
+FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMAssetEditorData* InEditorData, const FAnimNextGetVariableCompileContext& InCompileContext)
 {
-	check(InAsset);
-	
 	FMessageLog Log("AnimNextCompilerResults");
-
-	UAnimNextRigVMAssetEditorData* EditorData = GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset);
-
-	// Gather programmatic variables regenerated each compile
-	EditorData->OnPreCompileGetProgrammaticVariables(InSettings, OutCompileContext);
-	const TArray<FAnimNextProgrammaticVariable>& ProgrammaticVariables = OutCompileContext.GetProgrammaticVariables();
-
+	
 	struct FStructEntryInfo
 	{
 		FName Name;
@@ -78,11 +69,9 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 	// Gather all variables in this asset.
 	TMap<FName, int32> EntryInfoIndexMap;
 	TArray<FStructEntryInfo> StructEntryInfos;
-	StructEntryInfos.Reserve(EditorData->Entries.Num() + ProgrammaticVariables.Num());
+	const TArray<FAnimNextProgrammaticVariable>& ProgrammaticVariables = InCompileContext.GetProgrammaticVariables();
+	StructEntryInfos.Reserve(InEditorData->Entries.Num() + ProgrammaticVariables.Num());
 	int32 NumPublicVariables = 0;
-
-	TSet<const UAnimNextRigVMAsset*> SharedVariableAssets;
-	TSet<const UScriptStruct*> SharedVariableStructs;
 
 	auto AddVariable = [&Log, &NumPublicVariables, &StructEntryInfos, &EntryInfoIndexMap](FName InName, const FAnimNextParamType& InType, EAnimNextExportAccessSpecifier InAccess, TConstArrayView<uint8> InValue, EPropertyFlags InFlags)
 	{
@@ -116,7 +105,7 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 		EntryInfoIndexMap.Add(InName, Index);
 	};
 
-	for(UAnimNextRigVMAssetEntry* Entry : EditorData->Entries)
+	for(UAnimNextRigVMAssetEntry* Entry : InEditorData->Entries)
 	{
 		if(const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 		{
@@ -137,9 +126,76 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 				TConstArrayView<uint8>(VariableEntry->GetValuePtr(), VariableEntry->GetType().GetSize()),
 				Flags);
 		}
-		else if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+	}
+
+	for (const FAnimNextProgrammaticVariable& Variable : ProgrammaticVariables)
+	{
+		AddVariable(
+			Variable.Name,
+			Variable.Type,
+			EAnimNextExportAccessSpecifier::Private,
+			TConstArrayView<uint8>(Variable.GetValuePtr(), Variable.Type.GetSize()),
+			CPF_AdvancedDisplay | CPF_NativeAccessSpecifierPrivate);
+	}
+
+	// Sort by size, largest first, for better packing
+	StructEntryInfos.Sort([](const FStructEntryInfo& InLHS, const FStructEntryInfo& InRHS)
+	{
+		if(InLHS.Type.GetSize() != InRHS.Type.GetSize())
 		{
-			
+			return InLHS.Type.GetSize() > InRHS.Type.GetSize();
+		}
+		else
+		{
+			return InLHS.Name.LexicalLess(InRHS.Name);
+		}
+	});
+
+	FInstancedPropertyBag VariableDefaults;
+
+	if(StructEntryInfos.Num() > 0)
+	{
+		// Build PropertyDescs and values to batch-create the property bag
+		TArray<FPropertyBagPropertyDesc> PropertyDescs;
+		PropertyDescs.Reserve(StructEntryInfos.Num());
+		TArray<TConstArrayView<uint8>> Values;
+		Values.Reserve(StructEntryInfos.Num());
+
+		for (const FStructEntryInfo& StructEntryInfo : StructEntryInfos)
+		{
+			PropertyDescs.Emplace(StructEntryInfo.Name, StructEntryInfo.Type.ContainerType, StructEntryInfo.Type.ValueType, StructEntryInfo.Type.ValueTypeObject, StructEntryInfo.PropertyFlags);
+			Values.Add(StructEntryInfo.Value);
+		}
+
+		// Create new property bags and migrate
+		EPropertyBagResult Result = VariableDefaults.ReplaceAllPropertiesAndValues(PropertyDescs, Values);
+		check(Result == EPropertyBagResult::Success);
+	}
+
+	return VariableDefaults;
+}
+
+void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, FAnimNextGetVariableCompileContext& OutCompileContext)
+{
+	check(InAsset);
+
+	UAnimNextRigVMAssetEditorData* EditorData = GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset);
+
+	// Gather programmatic variables regenerated each compile
+	EditorData->OnPreCompileGetProgrammaticVariables(InSettings, OutCompileContext);
+
+	// Generate the internal property bag
+	InAsset->VariableDefaults = MakePropertyBagForEditorData(EditorData, OutCompileContext);
+
+	TSet<const UAnimNextRigVMAsset*> SharedVariableAssets;
+	TSet<const UScriptStruct*> SharedVariableStructs;
+
+	FMessageLog Log("AnimNextCompilerResults");
+
+	for(UAnimNextRigVMAssetEntry* Entry : EditorData->Entries)
+	{
+		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+		{
 			switch (SharedVariablesEntry->GetType())
 			{
 			case EAnimNextSharedVariablesType::Asset:
@@ -181,30 +237,7 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 			}
 		}
 	}
-
-	for (const FAnimNextProgrammaticVariable& Variable : ProgrammaticVariables)
-	{
-		AddVariable(
-			Variable.Name,
-			Variable.Type,
-			EAnimNextExportAccessSpecifier::Private,
-			TConstArrayView<uint8>(Variable.GetValuePtr(), Variable.Type.GetSize()),
-			CPF_AdvancedDisplay | CPF_NativeAccessSpecifierPrivate);
-	}
-
-	// Sort by size, largest first, for better packing
-	StructEntryInfos.Sort([](const FStructEntryInfo& InLHS, const FStructEntryInfo& InRHS)
-	{
-		if(InLHS.Type.GetSize() != InRHS.Type.GetSize())
-		{
-			return InLHS.Type.GetSize() > InRHS.Type.GetSize();
-		}
-		else
-		{
-			return InLHS.Name.LexicalLess(InRHS.Name);
-		}
-	});
-
+	
 	// Set shared variable assets/structs before we setup variables as GetExternalVariablesImpl relies on these
 	if (SharedVariableAssets.Num() > 0)
 	{
@@ -223,32 +256,9 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 	{
 		InAsset->ReferencedVariableStructs.Empty();
 	}
-	
-	if(StructEntryInfos.Num() > 0)
-	{
-		// Build PropertyDescs and values to batch-create the property bag
-		TArray<FPropertyBagPropertyDesc> PropertyDescs;
-		PropertyDescs.Reserve(StructEntryInfos.Num());
-		TArray<TConstArrayView<uint8>> Values;
-		Values.Reserve(StructEntryInfos.Num());
-
-		for (const FStructEntryInfo& StructEntryInfo : StructEntryInfos)
-		{
-			PropertyDescs.Emplace(StructEntryInfo.Name, StructEntryInfo.Type.ContainerType, StructEntryInfo.Type.ValueType, StructEntryInfo.Type.ValueTypeObject, StructEntryInfo.PropertyFlags);
-			Values.Add(StructEntryInfo.Value);
-		}
-
-		// Create new property bags and migrate
-		EPropertyBagResult Result = InAsset->VariableDefaults.ReplaceAllPropertiesAndValues(PropertyDescs, Values);
-		check(Result == EPropertyBagResult::Success);
-	}
-	else
-	{
-		InAsset->VariableDefaults.Reset();
-	}
 
 	// Now rebuild combined the combined property bag we used for stable properties 
-	InAsset->CombinedPropertyBag = EditorData->GenerateCombinedPropertyBag();
+	InAsset->CombinedPropertyBag = EditorData->GenerateCombinedPropertyBag(OutCompileContext);
 
 	// Rebuild external variables
 	if (InAsset->CombinedPropertyBag.GetNumPropertiesInBag() > 0)

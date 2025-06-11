@@ -11,6 +11,7 @@ class UAnimNextRigVMAsset;
 class UAnimNextSharedVariables;
 struct FUAFAssetInstance;
 struct FAnimNextModuleInstance;
+struct FAnimNextGraphInstance;
 struct FAnimNextParamType;
 struct FUAFInstanceVariableData;
 struct FUAFInstanceVariableContainerProxy;
@@ -42,6 +43,7 @@ struct FUAFInstanceVariableData
 private:
 	friend FUAFAssetInstance;
 	friend FAnimNextModuleInstance;
+	friend FAnimNextGraphInstance;
 	friend FUAFInstanceVariableDataProxy;
 	friend UE::AnimNext::FAnimNextTrace;
 	friend UE::AnimNext::FInstanceTaskContext;
@@ -52,6 +54,9 @@ private:
 
 	// Reset to the default state
 	void Reset();
+
+	// Helper function used during initialization & migration
+	void RebuildNameMaps();
 
 #if WITH_EDITOR
 	// Used during compilation, migrate all variables to new bags according to new defaults.
@@ -137,6 +142,11 @@ private:
 
 	// Total count of all variables used to operate the graph/module
 	int32 NumInternalVariables = 0;
+
+#if WITH_EDITOR
+	// Whether Initialize() has been called at least once
+	bool bHasBeenInitialized = false;
+#endif
 };
 
 template<>

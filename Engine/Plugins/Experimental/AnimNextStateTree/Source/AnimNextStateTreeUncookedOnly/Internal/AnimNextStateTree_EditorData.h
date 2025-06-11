@@ -22,14 +22,9 @@ protected:
 	
 	// UAnimNextRigVMAssetEditorData interface
 	virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const override;
-
-	// Allows this asset to generate variables to be injected at compilation time, separate method to allow programmatic graphs to use these vars
 	virtual void OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) override;
-
-	// Allows this asset to generate graphs to be injected at compilation time
 	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) override;
-
-	void RefreshCombinedVariablesPropertyBag();
+	virtual void OnPostCompileVariables(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) override;
 
 private:
 	// Property bag that forms the root parameters. Consists of all combined variables from shared variable assets/structs.

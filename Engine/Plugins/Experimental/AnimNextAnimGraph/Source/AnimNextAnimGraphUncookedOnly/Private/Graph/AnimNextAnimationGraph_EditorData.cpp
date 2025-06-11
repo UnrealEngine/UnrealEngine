@@ -3,7 +3,7 @@
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextAnimGraphWorkspaceAssetUserData.h"
-#include "AnimNextScopedCompilerResults.h"
+#include "AnimNextScopedCompileJob.h"
 #include "RigVMPythonUtils.h"
 #include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
 #include "Compilation/AnimNextGetVariableCompileContext.h"
@@ -505,10 +505,6 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings
 
 	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
 
-	// Before we re-compile a graph, we need to release and live instances since we need the metadata we are about to replace
-	// to call trait destructors etc
-	AnimationGraph->FreezeGraphInstances();
-
 	AnimationGraph->EntryPoints.Empty();
 	AnimationGraph->ResolvedRootTraitHandles.Empty();
 	AnimationGraph->ResolvedEntryPoints.Empty();
@@ -599,7 +595,7 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMC
 			TempGraph->SetExternalPackage(nullptr);
 			for(URigVMNode* SourceNode : SourceGraph->GetNodes())
 			{
-				FScopedCompilerResults::GetLog().NotifyIntermediateObjectCreation(CreatedObjects.FindChecked(SourceNode), SourceNode);
+				FScopedCompileJob::GetLog().NotifyIntermediateObjectCreation(CreatedObjects.FindChecked(SourceNode), SourceNode);
 			}
 
 			UAnimNextController* TempController = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(TempGraph));
@@ -712,7 +708,18 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMC
 	InOutGraphs.Append(NonAnimGraphs);
 }
 
-void UAnimNextAnimationGraph_EditorData::OnPostCompileCleanup(const FRigVMCompileSettings& InSettings)
+void UAnimNextAnimationGraph_EditorData::OnCompileJobStarted()
+{
+	using namespace UE::AnimNext::UncookedOnly;
+
+	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+
+	// Before we re-compile a graph, we need to release and live instances since we need the metadata we are about to replace
+	// to call trait destructors etc
+	AnimationGraph->FreezeGraphInstances();
+}
+
+void UAnimNextAnimationGraph_EditorData::OnCompileJobFinished()
 {
 	using namespace UE::AnimNext::UncookedOnly;
 

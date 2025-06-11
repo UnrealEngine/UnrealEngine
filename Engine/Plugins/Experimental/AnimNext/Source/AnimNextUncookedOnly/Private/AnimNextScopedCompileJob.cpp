@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AnimNextScopedCompilerResults.h"
+#include "AnimNextScopedCompileJob.h"
 
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
@@ -8,37 +8,38 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "Logging/MessageLog.h"
 
-#define LOCTEXT_NAMESPACE "AnimNextScopedCompilerResults"
+#define LOCTEXT_NAMESPACE "AnimNextScopedCompileJob"
 
 namespace UE::AnimNext::UncookedOnly
 {
 
-struct FCompilerResultsThreadData
+struct FCompileJobThreadData
 {
 	TArray<TWeakPtr<FCompilerResultsLog>> CurrentLogStack;
 	TArray<TSharedRef<FTokenizedMessage>> Messages;
+	TSet<TWeakObjectPtr<UAnimNextRigVMAsset>> CompiledAssets;
 	int32 NumErrors = 0;
 	int32 NumWarnings = 0;
 	bool bDidCompile = false;
 };
 
-static thread_local FCompilerResultsThreadData GCompilerResultsData;
+static thread_local FCompileJobThreadData GCompileJobData;
 
-FScopedCompilerResults::FScopedCompilerResults(const FText& InJobName)
-	: FScopedCompilerResults(InJobName, nullptr, TArrayView<UObject*>())
+FScopedCompileJob::FScopedCompileJob(const FText& InJobName, TConstArrayView<UObject*> InAssets)
+	: FScopedCompileJob(InJobName, nullptr, InAssets)
 {
 }
 
-FScopedCompilerResults::FScopedCompilerResults(UObject* InObject)
-	: FScopedCompilerResults(FText::FromName(InObject->GetFName()), InObject, TArrayView<UObject*>(&InObject, 1))
+FScopedCompileJob::FScopedCompileJob(UObject* InObject)
+	: FScopedCompileJob(FText::FromName(InObject->GetFName()), InObject, TArrayView<UObject*>(&InObject, 1))
 {
 }
 
-FScopedCompilerResults::FScopedCompilerResults(const FText& InJobName, UObject* InObject, TArrayView<UObject*> InAssets)
+FScopedCompileJob::FScopedCompileJob(const FText& InJobName, UObject* InObject, TConstArrayView<UObject*> InAssets)
 	: JobName(InJobName)
 	, Object(InObject)
 {
-	FCompilerResultsThreadData* ThreadData = &GCompilerResultsData;
+	FCompileJobThreadData* ThreadData = &GCompileJobData;
 	StartTime = FPlatformTime::Seconds();
 	ThreadData->bDidCompile = Object != nullptr;
 	Log = MakeShared<FCompilerResultsLog>(); 
@@ -58,15 +59,27 @@ FScopedCompilerResults::FScopedCompilerResults(const FText& InJobName, UObject* 
 			return;
 		}
 
-		EditorData->ClearErrorInfoForAllEdGraphs();
+		bool bAlreadyCompiling = false;
+		ThreadData->CompiledAssets.Add(AnimNextRigVMAsset, &bAlreadyCompiling);
+
+		if (!bAlreadyCompiling)
+		{
+			EditorData->ClearErrorInfoForAllEdGraphs();
+		}
+
+		if (!bAlreadyCompiling && !EditorData->bSuspendCompilationNotifications)
+		{
+			EditorData->OnCompileJobStarted();
+			UAnimNextRigVMAsset::OnCompileJobStarted().Broadcast(AnimNextRigVMAsset);
+		}
 	}
 }
 
-FScopedCompilerResults::~FScopedCompilerResults()
+FScopedCompileJob::~FScopedCompileJob()
 {
 	FinishTime = FPlatformTime::Seconds();
 
-	FCompilerResultsThreadData* ThreadData = &GCompilerResultsData;
+	FCompileJobThreadData* ThreadData = &GCompileJobData;
 	
 	// Accumulate messages
 	ThreadData->Messages.Append(Log->Messages);
@@ -97,24 +110,48 @@ FScopedCompilerResults::~FScopedCompilerResults()
 			Args.Add(TEXT("JobName"), JobName);
 			Args.Add(TEXT("CompileTime"), (int32)((FinishTime - StartTime) * 1000));
 			Args.Add(TEXT("ObjectPath"), Object != nullptr ? FText::Format(LOCTEXT("ObjectPathFormat", "({0})"), FText::FromString(Object->GetPathName())) : FText::GetEmpty());
+			Args.Add(TEXT("NumAssets"), ThreadData->CompiledAssets.Num());
 
 			if (ThreadData->NumErrors > 0)
 			{
 				Args.Add(TEXT("NumErrors"), ThreadData->NumErrors);
 				Args.Add(TEXT("NumWarnings"), ThreadData->NumWarnings);
-				MessageLog.Info(FText::Format(LOCTEXT("CompileFailed", "[{CurrentTime}] Compile of {JobName} failed. {NumErrors} Error(s), {NumWarnings} Warning(s) [in {CompileTime} ms] {ObjectPath}"), MoveTemp(Args)));
+				MessageLog.Info(FText::Format(LOCTEXT("CompileFailed", "[{CurrentTime}] Compile of {JobName} failed. {NumErrors} Error(s), {NumWarnings} Warning(s) [{NumAssets} assets in {CompileTime} ms] {ObjectPath}"), MoveTemp(Args)));
 			}
 			else if(ThreadData->NumWarnings > 0)
 			{
 				Args.Add(TEXT("NumWarnings"), ThreadData->NumWarnings);
-				MessageLog.Info(FText::Format(LOCTEXT("CompileWarning", "[{CurrentTime}] Compile of {JobName} successful. {NumWarnings} Warning(s) [in {CompileTime} ms] {ObjectPath}"), MoveTemp(Args)));
+				MessageLog.Info(FText::Format(LOCTEXT("CompileWarning", "[{CurrentTime}] Compile of {JobName} successful. {NumWarnings} Warning(s) [{NumAssets} assets in {CompileTime} ms] {ObjectPath}"), MoveTemp(Args)));
 			}
 			else
 			{
-				MessageLog.Info(FText::Format(LOCTEXT("CompileSuccess", "[{CurrentTime}] Compile of {JobName} successful! [in {CompileTime} ms] {ObjectPath}"), MoveTemp(Args)));
+				MessageLog.Info(FText::Format(LOCTEXT("CompileSuccess", "[{CurrentTime}] Compile of {JobName} successful! [{NumAssets} assets in {CompileTime} ms] {ObjectPath}"), MoveTemp(Args)));
+			}
+
+			// Broadcast compilation finished so reallocation can occur
+			for (TWeakObjectPtr<UAnimNextRigVMAsset> WeakAsset : ThreadData->CompiledAssets)
+			{
+				UAnimNextRigVMAsset* Asset = WeakAsset.Get();
+				if (Asset == nullptr)
+				{
+					continue;
+				}
+
+				UAnimNextRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+				if (EditorData == nullptr)
+				{
+					continue;
+				}
+
+				if (!EditorData->bSuspendCompilationNotifications)
+				{
+					UAnimNextRigVMAsset::OnCompileJobStarted().Broadcast(Asset);
+					EditorData->OnCompileJobFinished();
+				}
 			}
 		}
 
+		ThreadData->CompiledAssets.Empty();
 		ThreadData->Messages.Empty();
 		ThreadData->NumErrors = 0;
 		ThreadData->NumWarnings = 0;
@@ -122,9 +159,9 @@ FScopedCompilerResults::~FScopedCompilerResults()
 	}
 }
 
-FCompilerResultsLog& FScopedCompilerResults::GetLog()
+FCompilerResultsLog& FScopedCompileJob::GetLog()
 {
-	FCompilerResultsThreadData* ThreadData = &GCompilerResultsData;
+	FCompileJobThreadData* ThreadData = &GCompileJobData;
 	check(ThreadData->CurrentLogStack.Num() && ThreadData->CurrentLogStack.Top().IsValid());
 	return *ThreadData->CurrentLogStack.Top().Pin().Get();
 }

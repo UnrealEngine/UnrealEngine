@@ -19,9 +19,6 @@ DEFINE_STAT(STAT_AnimNext_Graph_RigVM);
 
 FAnimNextGraphInstance::FAnimNextGraphInstance()
 {
-#if WITH_EDITORONLY_DATA
-	UAnimNextModule::OnModuleCompiled().AddRaw(this, &FAnimNextGraphInstance::OnModuleCompiled);
-#endif
 }
 
 FAnimNextGraphInstance::~FAnimNextGraphInstance()
@@ -32,8 +29,6 @@ FAnimNextGraphInstance::~FAnimNextGraphInstance()
 void FAnimNextGraphInstance::Release()
 {
 #if WITH_EDITORONLY_DATA
-	UAnimNextModule::OnModuleCompiled().RemoveAll(this);
-
 	if(const UAnimNextAnimationGraph* Graph = GetAnimationGraph())
 	{
 		FScopeLock Lock(&Graph->GraphInstancesLock);
@@ -206,7 +201,14 @@ void FAnimNextGraphInstance::Thaw()
 {
 	if (const UAnimNextAnimationGraph* AnimationGraph = GetAnimationGraph())
 	{
-		MigrateVariables();
+		if (Variables.bHasBeenInitialized)
+		{
+			MigrateVariables();
+		}
+		else
+		{
+			InitializeVariables();
+		}
 
 		{
 			UE::AnimNext::FExecutionContext Context(*this);
@@ -220,19 +222,6 @@ void FAnimNextGraphInstance::Thaw()
 		{
 			// We failed to allocate our instance, clear everything
 			Release();
-		}
-	}
-}
-
-void FAnimNextGraphInstance::OnModuleCompiled(UAnimNextModule* InModule)
-{
-	// If we are hosted transitively by the compiled module, or if we could be bound to the compiled module,
-	// migrate our variables (which will re-bind to outer hosts)
-	if(ModuleInstance)
-	{
-		if(InModule == ModuleInstance->GetModule())
-		{
-			MigrateVariables();
 		}
 	}
 }

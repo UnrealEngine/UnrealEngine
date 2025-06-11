@@ -3,7 +3,7 @@
 #include "AssetCompilationHandler.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "AnimNextScopedCompilerResults.h"
+#include "AnimNextScopedCompileJob.h"
 #include "UncookedOnlyUtils.h"
 
 namespace UE::AnimNext::Editor
@@ -23,11 +23,11 @@ void FAssetCompilationHandler::Compile(TSharedRef<Workspace::IWorkspaceEditor> I
 	UAnimNextRigVMAsset* AnimNextRigVMAsset = CastChecked<UAnimNextRigVMAsset>(InAsset);
 	UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
 
-	UncookedOnly::FScopedCompilerResults CompilerResults(InAsset);
+	UncookedOnly::FScopedCompileJob CompileJob(InAsset);
 	EditorData->RecompileVM();
 
-	NumErrors = CompilerResults.GetLog().NumErrors;
-	NumWarnings = CompilerResults.GetLog().NumWarnings;
+	NumErrors = CompileJob.GetLog().NumErrors;
+	NumWarnings = CompileJob.GetLog().NumWarnings;
 
 	OnCompileStatusChanged().ExecuteIfBound();
 }

@@ -74,6 +74,15 @@ public:
 	// Get a function handle given its mangled event name
 	UE_API UE::AnimNext::FFunctionHandle GetFunctionHandle(FName InEventName) const;
 
+#if WITH_EDITOR
+	// Delegate called in editor when an asset's compilation has started (i.e. asset data that instances rely on is going to change)
+	using FOnCompileJobEvent = TTSMulticastDelegate<void(UAnimNextRigVMAsset*)>;
+	static UE_API FOnCompileJobEvent& OnCompileJobStarted();
+
+	// Delegate called in editor when an asset's compilation has finished (and instances can be re-allocated)
+	static UE_API FOnCompileJobEvent& OnCompileJobFinished();
+#endif
+	
 private:
 	// URigVMHost interface
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;

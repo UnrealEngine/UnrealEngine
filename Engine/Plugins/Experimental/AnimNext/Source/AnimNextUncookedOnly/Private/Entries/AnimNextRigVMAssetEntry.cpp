@@ -2,7 +2,6 @@
 
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "AnimNextScopedCompilerResults.h"
 #include "Misc/TransactionObjectEvent.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextRigVMAssetEntry"
@@ -39,15 +38,19 @@ void UAnimNextRigVMAssetEntry::PostTransacted(const FTransactionObjectEvent& Tra
 	}
 }
 
+void UAnimNextRigVMAssetEntry::PostEditUndo()
+{
+	// Note: Dont call super as that will default to a generic property changed event
+
+	BroadcastModified(EAnimNextEditorDataNotifType::UndoRedo);
+}
+
 #endif
 
 void UAnimNextRigVMAssetEntry::BroadcastModified(EAnimNextEditorDataNotifType InType)
 {
 	if(UAnimNextRigVMAssetEditorData* EditorData = Cast<UAnimNextRigVMAssetEditorData>(GetOuter()))
 	{
-		// Modifications here can trigger compilation, so add a scope to catch compile batches
-		UE::AnimNext::UncookedOnly::FScopedCompilerResults CompilerResults(LOCTEXT("ModifiedAssetsJobName", "Modified Assets"));
-
 		EditorData->BroadcastModified(InType, this);
 	}
 }

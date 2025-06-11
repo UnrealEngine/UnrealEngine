@@ -13,7 +13,7 @@
 #include "AnimNextRigVMAssetSchema.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "AnimNextControllerBase.h"
-#include "AnimNextScopedCompilerResults.h"
+#include "AnimNextScopedCompileJob.h"
 #include "RigVMPythonUtils.h"
 #include "ExternalPackageHelper.h"
 #include "IAnimNextRigVMGraphInterface.h"
@@ -54,12 +54,18 @@
 
 void UAnimNextRigVMAssetEditorData::BroadcastModified(EAnimNextEditorDataNotifType InType, UObject* InSubject)
 {
-	RequestAutoVMRecompilation();
+	using namespace UE::AnimNext::UncookedOnly;
+
+	// Modifications here can trigger compilation, so add a scope to catch compile batches
+	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	FScopedCompileJob CompilerResults(LOCTEXT("ModifiedAssetsJobName", "Modified Assets"), { Asset });
 
 	if(!bSuspendEditorDataNotifications)
 	{
 		ModifiedDelegate.Broadcast(this, InType, InSubject);
 	}
+
+	RequestAutoVMRecompilation();
 }
 
 void UAnimNextRigVMAssetEditorData::ReportError(const TCHAR* InMessage)
@@ -988,7 +994,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 	TGuardValue<bool> CompilingGuard(bIsCompiling, true);
 
 	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
-	FScopedCompilerResults CompilerResults(Asset);
+	FScopedCompileJob CompilerResults(Asset);
 
 	VMCompileSettings.SetExecuteContextStruct(FAnimNextExecuteContext::StaticStruct());
 	FRigVMCompileSettings Settings = (bCompileInDebugMode) ? FRigVMCompileSettings::Fast(VMCompileSettings.GetExecuteContextStruct()) : VMCompileSettings;
@@ -1025,6 +1031,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 		{
 			FAnimNextGetVariableCompileContext GetVariableCompileContext(CompileContext);
 			FUtils::CompileVariables(Settings, Asset, GetVariableCompileContext);
+			OnPostCompileVariables(Settings, GetVariableCompileContext);
 		}
 
 		BuildFunctionWrapperEvents(CompileContext, Settings);
@@ -2382,7 +2389,7 @@ void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::T
 		return;
 	}
 
-	FCompilerResultsLog& Log = UE::AnimNext::UncookedOnly::FScopedCompilerResults::GetLog();
+	FCompilerResultsLog& Log = UE::AnimNext::UncookedOnly::FScopedCompileJob::GetLog();
 
 	UObject* SubjectForMessage = InSubject;
 	if(URigVMNode* ModelNode = Cast<URigVMNode>(SubjectForMessage))
@@ -2715,11 +2722,12 @@ void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextR
 
 #endif
 
-FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag() const
+FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag(const FAnimNextGetVariableCompileContext& InCompileContext) const
 {
 	UAnimNextRigVMAsset* Asset = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(this);
 
 	FInstancedPropertyBag CombinedPropertyBag;
+
 	auto AddInstancedPropertyBag = [this, &CombinedPropertyBag](const FInstancedPropertyBag& InPropertyBag)
 	{
 		if(const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct())
@@ -2736,7 +2744,8 @@ FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag
 	// It must match that of the variables FUAFInstanceVariableData::Initialize
 
 	// First add internal variables
-	AddInstancedPropertyBag(Asset->VariableDefaults);
+	FInstancedPropertyBag AssetBag = UE::AnimNext::UncookedOnly::FUtils::MakePropertyBagForEditorData(this, InCompileContext);
+	AddInstancedPropertyBag(AssetBag);
 
 	// Next add shared variables
 	for (const UAnimNextRigVMAsset* ReferencedVariableAsset : Asset->ReferencedVariableAssets)
@@ -2746,7 +2755,9 @@ FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag
 			continue;
 		}
 
-		AddInstancedPropertyBag(ReferencedVariableAsset->GetVariableDefaults());
+		const UAnimNextRigVMAssetEditorData* ReferencedEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(ReferencedVariableAsset);
+		AssetBag = UE::AnimNext::UncookedOnly::FUtils::MakePropertyBagForEditorData(ReferencedEditorData, InCompileContext);
+		AddInstancedPropertyBag(AssetBag);
 	}
 
 	// Next add native structs

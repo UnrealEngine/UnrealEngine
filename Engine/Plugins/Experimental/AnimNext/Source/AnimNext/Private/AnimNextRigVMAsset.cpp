@@ -12,6 +12,14 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
+namespace UE::AnimNext::Private
+{
+#if WITH_EDITOR
+	static UAnimNextRigVMAsset::FOnCompileJobEvent GOnCompileJobStarted;
+	static UAnimNextRigVMAsset::FOnCompileJobEvent GOnCompileJobFinished;
+#endif
+}
+
 UAnimNextRigVMAsset::UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -179,3 +187,17 @@ UE::AnimNext::FFunctionHandle UAnimNextRigVMAsset::GetFunctionHandle(FName InEve
 
 	return FFunctionHandle();
 }
+
+#if WITH_EDITOR
+
+UAnimNextRigVMAsset::FOnCompileJobEvent& UAnimNextRigVMAsset::OnCompileJobStarted()
+{
+	return UE::AnimNext::Private::GOnCompileJobStarted;
+}
+
+UAnimNextRigVMAsset::FOnCompileJobEvent& UAnimNextRigVMAsset::OnCompileJobFinished()
+{
+	return UE::AnimNext::Private::GOnCompileJobStarted;
+}
+
+#endif

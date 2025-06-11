@@ -119,9 +119,6 @@ private:
 
 	// During graph compilation, once compilation is done we thaw existing graph instances to reallocate their memory
 	UE_API void Thaw();
-
-	// Hook into module compilation
-	UE_API void OnModuleCompiled(UAnimNextModule* InModule);
 #endif
 
 	// The entry point in Graph that this instance corresponds to 

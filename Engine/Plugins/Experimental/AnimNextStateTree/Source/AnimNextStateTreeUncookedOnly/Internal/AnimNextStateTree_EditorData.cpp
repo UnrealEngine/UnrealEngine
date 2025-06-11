@@ -40,9 +40,6 @@ void UAnimNextStateTree_EditorData::RecompileVM()
 {
 	UAnimNextAnimationGraph_EditorData::RecompileVM();
 
-	// Refresh the 'dummy' property bag we have with all combined variables now we have compiled
-	RefreshCombinedVariablesPropertyBag();
-
 	// Skip further state tree compilation if we had errors in regular asset compilation. It can create spurious errors
 	if (bErrorsDuringCompilation)
 	{
@@ -221,7 +218,9 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRig
 	}
 }
 
-void UAnimNextStateTree_EditorData::RefreshCombinedVariablesPropertyBag()
+void UAnimNextStateTree_EditorData::OnPostCompileVariables(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext)
 {
-	CombinedVariablesPropertyBag = GenerateCombinedPropertyBag();
+	Super::OnPostCompileVariables(InSettings, InCompileContext);
+
+	CombinedVariablesPropertyBag = GenerateCombinedPropertyBag(InCompileContext);
 }

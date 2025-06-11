@@ -3,7 +3,7 @@
 #include "StateTreeAssetCompilationHandler.h"
 
 #include "AnimNextRigVMAssetEditorData.h"
-#include "AnimNextScopedCompilerResults.h"
+#include "AnimNextScopedCompileJob.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTree_EditorData.h"
 #include "Editor.h"
@@ -51,7 +51,7 @@ void FStateTreeAssetCompilationHandler::Compile(TSharedRef<Workspace::IWorkspace
 		return;
 	}
 
-	UE::AnimNext::UncookedOnly::FScopedCompilerResults CompilerResults(AnimNextStateTree);
+	UE::AnimNext::UncookedOnly::FScopedCompileJob CompileJob(AnimNextStateTree);
 
 	// We can't recompile state tree while in PIE
 	if (!GEditor->IsPlaySessionInProgress())
@@ -64,12 +64,12 @@ void FStateTreeAssetCompilationHandler::Compile(TSharedRef<Workspace::IWorkspace
 		// Add to messages
 		for(const TSharedRef<FTokenizedMessage>& Message : Log.ToTokenizedMessages())
 		{
-			CompilerResults.GetLog().AddTokenizedMessage(Message);
+			CompileJob.GetLog().AddTokenizedMessage(Message);
 		}
 	}
 	else
 	{
-		CompilerResults.GetLog().Note(*FString::Printf(TEXT("StateTree '%s' compilation was skipped because PIE was running"), *InAsset->GetName()));
+		CompileJob.GetLog().Note(*FString::Printf(TEXT("StateTree '%s' compilation was skipped because PIE was running"), *InAsset->GetName()));
 	}
 
 	// Call super to compile the RigVM Asset 

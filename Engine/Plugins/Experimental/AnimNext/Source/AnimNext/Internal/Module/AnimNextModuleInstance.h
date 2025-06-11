@@ -143,7 +143,7 @@ private:
 
 #if WITH_EDITOR
 	// Resets internal state if the module we are bound to is recompiled in editor
-	void OnModuleCompiled();
+	void OnCompileJobFinished();
 #endif
 
 	// Give the module components a chance to handle events and call their OnEndExecution extension point

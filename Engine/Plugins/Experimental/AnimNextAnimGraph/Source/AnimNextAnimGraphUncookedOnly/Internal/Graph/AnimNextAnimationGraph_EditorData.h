@@ -73,10 +73,11 @@ protected:
 	UE_API virtual bool CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const override;
 	UE_API virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
 	UE_API virtual void InitializeAssetUserData() override;
+	UE_API virtual void OnCompileJobStarted() override;
 	UE_API virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
 	UE_API virtual void OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) override;
 	UE_API virtual void OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext) override;
-	UE_API virtual void OnPostCompileCleanup(const FRigVMCompileSettings& InSettings) override;
+	UE_API virtual void OnCompileJobFinished() override;
 
 	// Super overrides
 	UE_API virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const override;

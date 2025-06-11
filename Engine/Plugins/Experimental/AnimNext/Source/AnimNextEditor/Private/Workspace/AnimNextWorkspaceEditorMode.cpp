@@ -6,7 +6,7 @@
 #include "AnimNextEditorModule.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "AnimNextScopedCompilerResults.h"
+#include "AnimNextScopedCompileJob.h"
 #include "AnimNextWorkspaceSchema.h"
 #include "ContextObjectStore.h"
 #include "IAssetCompilationHandler.h"
@@ -188,7 +188,7 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 	}
 
 	// Start a batch compile scope
-	UE::AnimNext::UncookedOnly::FScopedCompilerResults CompileResults(JobName, Asset, Assets);
+	UE::AnimNext::UncookedOnly::FScopedCompileJob CompileJob(JobName, Assets);
 
 	UE::AnimNext::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::AnimNext::Editor::FAnimNextEditorModule>("AnimNextEditor");
 	for(UObject* AssetToCompile : Assets)

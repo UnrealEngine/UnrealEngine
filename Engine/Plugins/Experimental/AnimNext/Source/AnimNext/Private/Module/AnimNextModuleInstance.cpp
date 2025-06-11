@@ -281,7 +281,7 @@ void FAnimNextModuleInstance::Initialize()
 
 		// Initialize variables
 #if WITH_EDITOR
-		if(bIsRecreatingOnCompile)
+		if(bIsRecreatingOnCompile && Variables.bHasBeenInitialized)
 		{
 			MigrateVariables();
 		}
@@ -486,7 +486,7 @@ const UAnimNextModule* FAnimNextModuleInstance::GetModule() const
 }
 
 #if WITH_EDITOR
-void FAnimNextModuleInstance::OnModuleCompiled()
+void FAnimNextModuleInstance::OnCompileJobFinished()
 {
 	using namespace UE::AnimNext;
 

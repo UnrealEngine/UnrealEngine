@@ -57,12 +57,6 @@ public:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
 
-#if WITH_EDITORONLY_DATA
-	// Delegate called in editor when a module is compiled
-	using FOnModuleCompiled = TTSMulticastDelegate<void(UAnimNextModule*)>;
-	static UE_API FOnModuleCompiled& OnModuleCompiled();
-#endif
-
 protected:
 	friend class UAnimNextModuleFactory;
 	friend class UAnimNextModule_EditorData;

@@ -1033,15 +1033,23 @@ void FUAFInstanceVariableContainer::ResolveOverrides()
 #if WITH_EDITOR
 void FUAFInstanceVariableContainer::Migrate()
 {
+	using namespace UE::AnimNext;
+	
 	switch (VariablesContainer.GetIndex())
 	{
 	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
 		{
-			VariablesContainer.Get<FInstancedPropertyBag>().MigrateToNewBagInstance(AssetOrStructData.Get<FAssetType>()->GetVariableDefaults());
+			FInstancedPropertyBag& PropertyBag = VariablesContainer.Get<FInstancedPropertyBag>();
+			PropertyBag.MigrateToNewBagInstance(AssetOrStructData.Get<FAssetType>()->GetVariableDefaults());
+			NumVariables = PropertyBag.GetNumPropertiesInBag();
 			break;
 		}
 	case FVariablesContainerType::IndexOfType<FInstancedStruct>():
-		break;
+		{
+			FInstancedStruct& InstancedStruct = VariablesContainer.Get<FInstancedStruct>();
+			NumVariables = FStructDataCache::GetStructInfo(InstancedStruct.GetScriptStruct())->GetProperties().Num();
+			break;
+		}
 	default:
 		checkNoEntry();
 		break;

@@ -103,8 +103,8 @@ private:
 
 protected:
 #if WITH_EDITOR
-	// Refresh any entries that use the provided module as it has been recompiled.
-	UE_API void OnModuleCompiled(UAnimNextModule* InModule);
+	// Refresh any entries that use the provided asset as it has been recompiled.
+	UE_API void OnCompileJobFinished(UAnimNextRigVMAsset* InAsset);
 #endif
 
 	// Register a handle to the subsystem
@@ -208,8 +208,8 @@ protected:
 	FRWLock PendingLock;
 
 #if WITH_EDITOR
-	// Handle used to hook module compilation
-	FDelegateHandle OnModuleCompiledHandle;
+	// Handle used to hook asset compilation
+	FDelegateHandle OnCompileJobFinishedHandle;
 #endif
 
 	// Handle used to hook into pre-world tick

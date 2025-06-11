@@ -15,7 +15,7 @@ UAnimNextWorldSubsystem::UAnimNextWorldSubsystem()
 	if(!HasAnyFlags(RF_ClassDefaultObject))
 	{
 #if WITH_EDITOR
-		OnModuleCompiledHandle = UAnimNextModule::OnModuleCompiled().AddUObject(this, &UAnimNextWorldSubsystem::OnModuleCompiled);
+		OnCompileJobFinishedHandle = UAnimNextRigVMAsset::OnCompileJobFinished().AddUObject(this, &UAnimNextWorldSubsystem::OnCompileJobFinished);
 #endif
 
 		// Kick off root task at the start of each world tick
@@ -38,7 +38,7 @@ void UAnimNextWorldSubsystem::BeginDestroy()
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 #if WITH_EDITOR
-		UAnimNextModule::OnModuleCompiled().Remove(OnModuleCompiledHandle);
+		UAnimNextRigVMAsset::OnCompileJobFinished().Remove(OnCompileJobFinishedHandle);
 #endif
 
 		FWorldDelegates::OnWorldPreActorTick.Remove(OnWorldPreActorTickHandle);
@@ -239,16 +239,16 @@ void UAnimNextWorldSubsystem::QueueTaskHandle(UE::AnimNext::FModuleHandle InOutH
 
 #if WITH_EDITOR
 
-void UAnimNextWorldSubsystem::OnModuleCompiled(UAnimNextModule* InModule)
+void UAnimNextWorldSubsystem::OnCompileJobFinished(UAnimNextRigVMAsset* InAsset)
 {
 	// Cant do this while we are running in a world tick
 	check(!GetWorld()->bInTick); 
 
 	for(FAnimNextModuleInstance& Instance : Instances)
 	{
-		if(Instance.GetModule() == InModule)
+		if(Instance.GetModule() == InAsset)
 		{
-			Instance.OnModuleCompiled();
+			Instance.OnCompileJobFinished();
 		}
 	}
 }

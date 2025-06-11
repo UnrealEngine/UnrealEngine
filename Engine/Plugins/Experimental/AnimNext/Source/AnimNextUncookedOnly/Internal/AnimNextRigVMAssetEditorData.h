@@ -33,7 +33,7 @@ namespace UE::AnimNext::UncookedOnly
 	struct FPublicVariablesImpl;
 	struct FUtils;
 	struct FUtilsPrivate;
-	class FScopedCompilerResults;
+	class FScopedCompileJob;
 }
 
 namespace UE::AnimNext::Editor
@@ -214,7 +214,7 @@ protected:
 	friend UE::AnimNext::Editor::FAnimNextAnimGraphEditorModule;
 	friend class UE::AnimNext::Editor::FCallFunctionSharedDataDetails;
 	friend UAnimNextWorkspaceEditorMode;
-	friend UE::AnimNext::UncookedOnly::FScopedCompilerResults;
+	friend UE::AnimNext::UncookedOnly::FScopedCompileJob;
 	friend UE::AnimNext::Editor::FAssetCompilationHandler;
 	friend class UAnimNextStateTreeTreeEditorData;
 	friend struct FAnimNextModuleTests;
@@ -335,6 +335,9 @@ protected:
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Begin Compilation overrides, in order of operation
 
+	// Called before a batch of compile jobs for dependent asset starts
+	virtual void OnCompileJobStarted() {}
+
 	// Compilation phase 1: Called before RigVM compilation to setup compiler settings and clean our outer asset of compiler-generated data
 	virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) {}
 
@@ -345,6 +348,10 @@ protected:
 	// Compilation phase 3: Called before RigVM compilation to allow this asset to generate variables to be injected, separate method to allow programmatic graphs to use these vars
 	// These variables will be regenerated each compile, and are not saved between compiles
 	virtual void OnPreCompileGetProgrammaticVariables(const FRigVMCompileSettings& InSettings, FAnimNextGetVariableCompileContext& OutCompileContext) {}
+	
+	// Compilation phase 3.1: Called after variable compilation, before RigVM compilation to allow this asset to generate variables to be injected, separate method to allow programmatic graphs to use these vars
+	// These variables will be regenerated each compile, and are not saved between compiles
+	virtual void OnPostCompileVariables(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) {}
 
 	// Compilation phase 4: Called before RigVM compilation to allow this asset to generate graphs to be injected
 	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) {}
@@ -354,6 +361,9 @@ protected:
 
 	// Compilation phase 6: Called after RigVM compilation to clean up/finish the compilation process
 	virtual void OnPostCompileCleanup(const FRigVMCompileSettings& InSettings) {}
+
+	// Called after a batch of compile jobs for dependent asset finishes and re-allocation can occur
+	virtual void OnCompileJobFinished() {}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// End Compilation overrides
@@ -551,8 +561,7 @@ protected:
 	void BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings);
 
 	// Generates a combined property bag consisting of all variables both internal and shared
-	// NOTE: Uses compiled data from the hosting asset uses and thus can introduce circular dependency issues if misused!
-	UE_API FInstancedPropertyBag GenerateCombinedPropertyBag() const;
+	UE_API FInstancedPropertyBag GenerateCombinedPropertyBag(const FAnimNextGetVariableCompileContext& InCompileContext) const;
 
 	// Serialization/post-load fixup for old data
 	void UpgradeDataInterfaces();

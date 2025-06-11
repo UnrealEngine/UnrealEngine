@@ -16,10 +16,6 @@ REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UAnimNextMod
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModule)
 
-#if WITH_EDITORONLY_DATA
-static UAnimNextModule::FOnModuleCompiled GOnModuleCompiled; 
-#endif
-
 UAnimNextModule::UAnimNextModule(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -58,12 +54,3 @@ void UAnimNextModule::PostLoad()
 	}
 #endif
 }
-
-#if WITH_EDITOR
-
-UAnimNextModule::FOnModuleCompiled& UAnimNextModule::OnModuleCompiled()
-{
-	return GOnModuleCompiled;
-}
-
-#endif

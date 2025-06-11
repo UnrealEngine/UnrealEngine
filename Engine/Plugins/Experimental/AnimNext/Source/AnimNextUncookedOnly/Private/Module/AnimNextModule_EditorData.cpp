@@ -15,23 +15,6 @@
 #include "UObject/LinkerLoad.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
 
-void UAnimNextModule_EditorData::RecompileVM()
-{
-	Super::RecompileVM();
-
-	if (bIsCompiling)
-	{
-		return;
-	}
-
-#if WITH_EDITOR
-	if(!bSuspendCompilationNotifications)
-	{
-		UAnimNextModule::OnModuleCompiled().Broadcast(UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextModule>(this));
-	}
-#endif
-}
-
 TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextModule_EditorData::GetEntryClasses() const
 {
 	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
