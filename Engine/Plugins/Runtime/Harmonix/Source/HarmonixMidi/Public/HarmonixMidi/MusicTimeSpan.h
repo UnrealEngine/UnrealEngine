@@ -53,6 +53,11 @@ enum class EMusicTimeSpanLengthUnits : uint8
 	HalfNoteTriplets	  UMETA(DisplayName = "1/2 (triplets)"),
 };
 
+namespace MusicalTimeSpan
+{
+	UE_API int32 CalculateMusicalSpanLengthTicks(EMusicTimeSpanLengthUnits Unit, const ISongMapEvaluator& Maps, int32 AtTick);
+}
+
 USTRUCT(BlueprintType, Category = "HarmonixMidi", meta = (ScriptName = MusicalTimeSpan))
 struct FMusicalTimeSpan
 {

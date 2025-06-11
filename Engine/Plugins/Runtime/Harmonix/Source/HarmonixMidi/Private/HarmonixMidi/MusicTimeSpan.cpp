@@ -212,3 +212,79 @@ float FMusicalTimeSpan::CalculateEnclosingFixedSizeSpanExtents(const FMidiSongPo
 	float Progress = FMath::Fractional(InCell);
 	return Progress < 0.0f ? 1.0f + Progress : Progress;
 }
+
+namespace MusicalTimeSpan
+{
+	int32 CalculateMusicalSpanLengthTicks(EMusicTimeSpanLengthUnits Unit, const ISongMapEvaluator& Maps, int32 AtTick)
+	{
+		int32 MidiTTQ = Maps.GetTicksPerQuarterNote();
+		int32 GridUnitTicks = 1;
+		switch (Unit)
+		{
+		case EMusicTimeSpanLengthUnits::Bars:
+			{
+				const FTimeSignature* TimeSig = Maps.GetTimeSignatureAtTick(AtTick);
+				check(TimeSig);
+				int32 TicksInBeat = MidiTTQ * 4 / TimeSig->Denominator;
+				GridUnitTicks = TicksInBeat * TimeSig->Numerator;
+			}
+			break;
+		case EMusicTimeSpanLengthUnits::Beats:
+			{
+				const FTimeSignature* TimeSig = Maps.GetTimeSignatureAtTick(AtTick);
+				check(TimeSig);
+				GridUnitTicks = MidiTTQ * 4 / TimeSig->Denominator;
+			}
+			break;
+		case EMusicTimeSpanLengthUnits::ThirtySecondNotes:
+			GridUnitTicks = MidiTTQ / 8;
+			break;
+		case EMusicTimeSpanLengthUnits::SixteenthNotes:
+			GridUnitTicks = MidiTTQ / 4;
+			break;
+		case EMusicTimeSpanLengthUnits::EighthNotes:
+			GridUnitTicks = MidiTTQ / 2;
+			break;
+		case EMusicTimeSpanLengthUnits::QuarterNotes:
+			GridUnitTicks = MidiTTQ;
+			break;
+		case EMusicTimeSpanLengthUnits::HalfNotes:
+			GridUnitTicks = MidiTTQ * 2;
+			break;
+		case EMusicTimeSpanLengthUnits::WholeNotes:
+			GridUnitTicks = MidiTTQ * 4;
+			break;
+		case EMusicTimeSpanLengthUnits::DottedSixteenthNotes:
+			GridUnitTicks = MidiTTQ * 3 / 8;
+			break;
+		case EMusicTimeSpanLengthUnits::DottedEighthNotes:
+			GridUnitTicks = MidiTTQ * 3 / 4;
+			break;
+		case EMusicTimeSpanLengthUnits::DottedQuarterNotes:
+			GridUnitTicks = MidiTTQ * 3 / 2;
+			break;
+		case EMusicTimeSpanLengthUnits::DottedHalfNotes:
+			GridUnitTicks = MidiTTQ * 3;
+			break;
+		case EMusicTimeSpanLengthUnits::DottedWholeNotes:
+			GridUnitTicks = MidiTTQ * 6;
+			break;
+		case EMusicTimeSpanLengthUnits::SixteenthNoteTriplets:
+			GridUnitTicks = MidiTTQ / 6;
+			break;
+		case EMusicTimeSpanLengthUnits::EighthNoteTriplets:
+			GridUnitTicks = MidiTTQ / 3;
+			break;
+		case EMusicTimeSpanLengthUnits::QuarterNoteTriplets:
+			GridUnitTicks = MidiTTQ * 2 / 3;
+			break;
+		case EMusicTimeSpanLengthUnits::HalfNoteTriplets:
+			GridUnitTicks = MidiTTQ * 4 / 3;
+			break;
+		default:
+			checkNoEntry();
+			break;
+		}
+		return GridUnitTicks;
+	}
+}

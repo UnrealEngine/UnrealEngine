@@ -19,6 +19,7 @@ void FHarmonixMetasoundEditorModule::StartupModule()
 	Metasound::Editor::IMetasoundEditorModule& MetasoundEditorModule = FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>("MetasoundEditor");
 	MetasoundEditorModule.RegisterPinType("MIDIAsset");
 	MetasoundEditorModule.RegisterPinType("MIDIStepSequenceAsset");
+	MetasoundEditorModule.RegisterPinType("StutterSequenceAsset");
 	MetasoundEditorModule.RegisterPinType("FusionPatchAsset");
 	MetasoundEditorModule.RegisterPinType("Enum:SubdivisionQuantizationType","Int32");
 	MetasoundEditorModule.RegisterPinType("Enum:DelayFilterType", "Int32");
