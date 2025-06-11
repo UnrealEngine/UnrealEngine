@@ -21,6 +21,7 @@ class UPCGSubsystem;
 class UWorld;
 enum class ELevelStreamingState : uint8;
 enum class ELevelStreamingTargetState : uint8;
+namespace PCGRuntimeGenSchedulerHelpers { struct FStatsOverlay; }
 
 /** Used to inform what virtual textures to prime and on what grids they need to be present. */
 USTRUCT(BlueprintType)
@@ -239,4 +240,6 @@ private:
 	// Local to TickQueueComponentsForGeneration, cached here for efficiency.
 	using FStreamingCompleteQueryKey = TPair<FVector, float>;
 	TMap<FStreamingCompleteQueryKey, bool> CachedStreamingQueryResults;
+
+	friend struct PCGRuntimeGenSchedulerHelpers::FStatsOverlay;
 };
