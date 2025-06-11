@@ -31,6 +31,12 @@ namespace uba
 {
 	inline constexpr u32 kAesBytes128 = 16;
 
+	inline constexpr u64 kFixedIv[2] =
+	{
+		0x0001020304050607ull,
+		0x08090A0B0C0D0E0Full,
+	};
+
 	CryptoKey Crypto::CreateKey(Logger& logger, const u8* key128)
 	{
 #if UBA_CRYPTO_TYPE == 1
@@ -108,10 +114,21 @@ namespace uba
 #if UBA_CRYPTO_TYPE == 1
 	bool BCryptEncryptDecrypt(Logger& logger, bool encrypt, CryptoKey key, u8* data, u32 size)
 	{
+		// We don't fully encrypt data smaller than 16 bytes. There are a few messages that are harmless that does not need to be encrypted since they contain nothing of value
+		// There is also no way to find these messages in a network stream since you need to be able to decrypt to know where messages start and end
+		if (size < kAesBytes128)
+		{
+			for (u32 i=0; i!=size; ++i)
+				data[i] ^= size;
+			return true;
+		}
+
 		u8 objectBuffer[1024];
 		u32 objectBufferLen = sizeof(objectBuffer);
 
 		u32 alignedSize = (size / kAesBytes128) * kAesBytes128;
+		u32 overflow = size - alignedSize;
+
 		BCRYPT_KEY_HANDLE newKey;
 		NTSTATUS res = BCryptDuplicateKey((BCRYPT_KEY_HANDLE)key, &newKey, objectBuffer, objectBufferLen, 0);
 		if (!BCRYPT_SUCCESS(res))
@@ -121,12 +138,22 @@ namespace uba
 		}
 		auto g = MakeGuard([&]() { BCryptDestroyKey(newKey); });
 
-		u8* initVector = nullptr;
-		u32 initVectorSize = 0;
+		u64 initVector[2] { kFixedIv[0], kFixedIv[1] };
+
 		ULONG cipherTextLength = 0;
-		res = encrypt ?
-			BCryptEncrypt(newKey, data, alignedSize, NULL, initVector, initVectorSize, data, alignedSize, &cipherTextLength, 0) :
-			BCryptDecrypt(newKey, data, alignedSize, NULL, initVector, initVectorSize, data, alignedSize, &cipherTextLength, 0);
+
+		if (encrypt)
+		{
+			for (u32 i=0; i!=overflow; ++i)
+				data[alignedSize + i] ^= data[i]; 
+			res = BCryptEncrypt(newKey, data, alignedSize, NULL, (u8*)initVector, kAesBytes128, data, alignedSize, &cipherTextLength, 0);
+		}
+		else
+		{
+			res = BCryptDecrypt(newKey, data, alignedSize, NULL, (u8*)initVector, kAesBytes128, data, alignedSize, &cipherTextLength, 0);
+			for (u32 i=0; i!=overflow; ++i)
+				data[alignedSize + i] ^= data[i]; 
+		}
 
 		if (!BCRYPT_SUCCESS(res))
 		{
@@ -143,17 +170,31 @@ namespace uba
 #elif UBA_CRYPTO_TYPE == 2
 	bool OpenSslEncryptDecrypt(CryptoKey key, u8* data, u32 size, int enc)
 	{
+		if (size < kAesBytes128)
+		{
+			for (u32 i=0; i!=size; ++i)
+				data[i] ^= size;
+			return true;
+		}
+
 		auto& keyData = *(KeyData*)uintptr_t(key);
-		u8 iv[AES_BLOCK_SIZE];
-		memcpy(iv, (u8*)uintptr_t(key), AES_BLOCK_SIZE);
+		u64 iv[2] { kFixedIv[0], kFixedIv[1] };
 
-		u32 alignedSize = size & 0xfffffff0;
-		if (alignedSize)
-			AES_cbc_encrypt(data, data, alignedSize, &(enc ? keyData.encryptKey : keyData.decryptKey), iv, enc);
+		u32 alignedSize = (size / kAesBytes128) * kAesBytes128;
+		u32 overflow = size - alignedSize;
 
-		u8* data2 = data + alignedSize;
-		for (u32 i=0, left=u32(size-alignedSize);i!=left; ++i)
-			data2[i] = data2[i] ^ iv[i];
+		if (enc)
+		{
+			for (u32 i=0; i!=overflow; ++i)
+				data[alignedSize + i] ^= data[i]; 
+			AES_cbc_encrypt(data, data, alignedSize, &keyData.encryptKey, (u8*)iv, enc);
+		}
+		else
+		{
+			AES_cbc_encrypt(data, data, alignedSize, &keyData.decryptKey, (u8*)iv, enc);
+			for (u32 i=0; i!=overflow; ++i)
+				data[alignedSize + i] ^= data[i]; 
+		}
 		return true;
 	}
 #endif
@@ -188,5 +229,4 @@ namespace uba
 		((u64*)out)[1] = StringToValue(str + 16, 16);
 		return true;
 	}
-
 }

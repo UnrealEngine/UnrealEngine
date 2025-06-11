@@ -28,7 +28,7 @@ namespace uba
 				if (!Crypto::Encrypt(logger, encryptKey, encryptedData, dataSize))
 					return false;
 
-				if (dataSize >= 16 && memcmp(encryptedData, originalData, dataSize) == 0)
+				if (memcmp(encryptedData, originalData, dataSize) == 0)
 					return false;
 
 				if (!Crypto::Decrypt(logger, decryptKey, encryptedData, dataSize))

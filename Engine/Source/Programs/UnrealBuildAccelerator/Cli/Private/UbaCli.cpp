@@ -180,11 +180,14 @@ namespace uba
 		bool writeCacheSummary = false;
 		bool logToFile = false;
 		bool useHackVfs = false;
+		bool useScheduler = false;
 		TString checkFileTable;
 		TString cacheFilterString;
 		TString cacheCommand;
 		TString testCompress;
 		TString testDecompress;
+		TString testEncrypt;
+		TString testDecrypt;
 		TString addCas;
 		TString configFile;
 		TString symbolFile;
@@ -357,6 +360,22 @@ namespace uba
 					}
 					testDecompress = value.data;
 				}
+				else if (name.Equals(TCV("-testencrypt")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-testEncrypt needs a value"));
+					testEncrypt = value.data;
+				}
+				else if (name.Equals(TCV("-testdecrypt")))
+				{
+					if (value.IsEmpty())
+					{
+						if (testEncrypt.empty())
+							return PrintHelp(TC("-testDecrypt needs a value"));
+						value.Clear().Append(g_rootDir).EnsureEndsWithSlash().Append(TCV("TestEncrypt.tmp"));
+					}
+					testDecrypt = value.data;
+				}
 				else if (name.Equals(TCV("-symbol")))
 				{
 					const tchar* plus = value.First('+');
@@ -519,6 +538,11 @@ namespace uba
 			else if (name.Equals(TCV("agent")))
 			{
 				commandType = CommandType_Agent;
+			}
+			else if (name.Equals(TCV("scheduler")))
+			{
+				commandType = CommandType_Local;
+				useScheduler = true;
 			}
 			else
 			{
@@ -785,6 +809,72 @@ namespace uba
 			exit = true;
 		}
 
+
+		u8 crypto128Data[16];
+		bool useCrypto = !crypto.empty() || !testEncrypt.empty() || !testDecrypt.empty();
+		if (useCrypto)
+		{
+			if (crypto.empty())
+				crypto = TC("3f58aa57466db9999213456789123445");
+			if (!CryptoFromString(crypto128Data, 16, crypto.c_str()))
+				return logger.Error(TC("Failed to parse crypto key %s"), crypto.c_str());
+		}
+
+
+		if (!testEncrypt.empty())
+		{
+			FileAccessor fa(logger, testEncrypt.c_str());
+			if (!fa.OpenMemoryRead())
+				return logger.Error(TC("Failed to open file %s"), testEncrypt.c_str());
+			u64 fileSize = fa.GetSize();
+
+			StringBuffer<> dest;
+			dest.Append(g_rootDir).EnsureEndsWithSlash().Append(TCV("TestEncrypt.tmp"));
+			FileAccessor destFa(logger, dest.data);
+			if (!destFa.CreateMemoryWrite(false, DefaultAttributes(), fileSize))
+				return false;
+			memcpy(destFa.GetData(), fa.GetData(), fileSize);
+
+			CryptoKey key = Crypto::CreateKey(logger, crypto128Data);
+			if (key == InvalidCryptoKey)
+				return false;
+
+			if (!Crypto::Encrypt(logger, key, destFa.GetData(), u32(fileSize)))
+				return false;
+
+			if (!destFa.Close())
+				return false;
+			logger.Info(TC("Encryption of %s successful (Written to %s)"), testEncrypt.c_str(), dest.data);
+			exit = true;
+		}
+
+		if (!testDecrypt.empty())
+		{
+			FileAccessor fa(logger, testDecrypt.c_str());
+			if (!fa.OpenMemoryRead())
+				return logger.Error(TC("Failed to open file %s"), testDecrypt.c_str());
+			u64 fileSize = fa.GetSize();
+
+			StringBuffer<> dest;
+			dest.Append(g_rootDir).EnsureEndsWithSlash().Append(TCV("TestDecrypt.tmp"));
+			FileAccessor destFa(logger, dest.data);
+			if (!destFa.CreateMemoryWrite(false, DefaultAttributes(), fileSize))
+				return false;
+			memcpy(destFa.GetData(), fa.GetData(), fileSize);
+
+			CryptoKey key = Crypto::CreateKey(logger, crypto128Data);
+			if (key == InvalidCryptoKey)
+				return false;
+
+			if (!Crypto::Decrypt(logger, key, destFa.GetData(), u32(fileSize)))
+				return false;
+
+			if (!destFa.Close())
+				return false;
+			logger.Info(TC("Decryption of %s successful (Written to %s)"), testDecrypt.c_str(), dest.data);
+			exit = true;
+		}
+
 		if (!symbolFile.empty())
 		{
 			FileInformation info;
@@ -964,18 +1054,17 @@ namespace uba
 		if (!ctorSuccess)
 			return false;
 
-		u8 crypto128Data[16];
-		if (!crypto.empty())
+		if (useCrypto)
 		{
-			if (!CryptoFromString(crypto128Data, 16, crypto.c_str()))
-				return logger.Error(TC("Failed to parse crypto key %s"), crypto.c_str());
 			networkServer.RegisterCryptoKey(crypto128Data);
 			logger.Info(TC("Using crypto key %s for connections"), crypto.c_str());
 		}
 
 
 		bool isRemote = commandType == CommandType_Remote || commandType == CommandType_Agent;
-		bool useScheduler = StringView(application).EndsWith(TCV(".yaml"));
+
+		if (StringView(application).EndsWith(TCV(".yaml")))
+			useScheduler = true;
 
 		StorageServerCreateInfo storageInfo(networkServer, g_rootDir.data, logWriter);
 		storageInfo.casCapacityBytes = storageCapacity;
@@ -1193,7 +1282,7 @@ namespace uba
 
 		CoordinatorWrapper coordinator;
 
-		auto RunScheduler = [&](const tchar* yamlFile)
+		auto RunScheduler = [&](const TString& app, const TString& arg)
 		{
 			/*
 			bool ctorSuccess;
@@ -1232,12 +1321,27 @@ namespace uba
 			info.writeToCache = populateCache;
 			Scheduler scheduler(info);
 
-			if (!scheduler.EnqueueFromFile(yamlFile, [&](EnqueueProcessInfo& epi)
-				{
-					if (rootsHandle)
-						const_cast<ProcessStartInfo&>(epi.info).rootsHandle = rootsHandle;
-				}))
-				return false;
+			sessionServer.SetOuterScheduler(&scheduler);
+
+			if (StringView(app).EndsWith(TCV(".yaml")))
+			{
+				if (!scheduler.EnqueueFromFile(app.c_str(), [&](EnqueueProcessInfo& epi)
+					{
+						if (rootsHandle)
+							const_cast<ProcessStartInfo&>(epi.info).rootsHandle = rootsHandle;
+					}))
+					return false;
+			}
+			else
+			{
+				ProcessStartInfo pinfo;
+				pinfo.description = app.c_str();
+				pinfo.application = app.c_str();
+				pinfo.arguments = arg.c_str();
+				pinfo.workingDir = workDir.data;
+				pinfo.rootsHandle = rootsHandle;
+				scheduler.EnqueueProcess({pinfo});
+			}
 
 			u32 queued, activeLocal, activeRemote, outFinished;
 			scheduler.GetStats(queued, activeLocal, activeRemote, outFinished);
@@ -1341,7 +1445,7 @@ namespace uba
 
 			if (useScheduler)
 			{
-				success = RunScheduler(application.c_str());
+				success = RunScheduler(application, arguments);
 			}
 			else
 			{
