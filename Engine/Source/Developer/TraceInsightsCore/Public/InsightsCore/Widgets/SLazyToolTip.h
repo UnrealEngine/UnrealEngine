@@ -22,7 +22,7 @@ class SLazyToolTip : public SCompoundWidget, public IToolTip
 public:
 	void Construct(const FArguments& InArgs, TSharedPtr<const ILazyToolTipCreator> InCreator)
 	{
-		Creator = InCreator;
+		WeakCreator = InCreator.ToWeakPtr();
 	}
 
 	virtual TSharedRef<SWidget> AsWidget()
@@ -58,12 +58,20 @@ private:
 	{
 		if (!ToolTipWidget.IsValid())
 		{
-			ToolTipWidget = Creator->CreateTooltip();
+			TSharedPtr<const ILazyToolTipCreator> Creator = WeakCreator.Pin();
+			if (Creator.IsValid())
+			{
+				ToolTipWidget = Creator->CreateTooltip();
+			}
+			else
+			{
+				ToolTipWidget = SNew(SToolTip);
+			}
 			check(ToolTipWidget.IsValid());
 		}
 	}
 
 private:
 	TSharedPtr<SToolTip> ToolTipWidget;
-	TSharedPtr<const ILazyToolTipCreator> Creator;
+	TWeakPtr<const ILazyToolTipCreator> WeakCreator;
 };
