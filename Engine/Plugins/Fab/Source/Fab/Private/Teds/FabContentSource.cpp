@@ -5,7 +5,6 @@
 #include "FabBrowser.h"
 #include "FabMyFolderIntegration.h"
 #include "IContentBrowserSingleton.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementWebColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
@@ -63,7 +62,7 @@ void FFabMyLibraryContentSource::GetAssetViewInitParams(UE::Editor::ContentBrows
 				.All<FFabObjectColumn>()
 			.Compile();
 
-	OutInitParams.Columns = { FNameColumn::StaticStruct(), FUrlColumn::StaticStruct() };
+	OutInitParams.Columns = { FFabObjectNameColumn::StaticStruct(), FUrlColumn::StaticStruct() };
 
 	OutInitParams.CellWidgetPurpose = IUiProvider::FPurposeID(IUiProvider::FPurposeInfo(
 		"General", "Cell", NAME_None).GeneratePurposeID());

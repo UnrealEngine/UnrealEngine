@@ -10,7 +10,6 @@
 
 struct FEditorDataStorageUrlColumn;
 class FJsonObject;
-struct FNameColumn;
 
 namespace UE::Editor::DataStorage
 {
@@ -36,6 +35,15 @@ struct FFabDistributionMethodTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 
 	struct EditorDataStorage_DynamicColumnTemplate{};
+};
+
+USTRUCT(meta = (DisplayName = "Name"))
+struct FFabObjectNameColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (Searchable, Sortable))
+	FName Name;
 };
 
 USTRUCT(meta = (DisplayName = "Fab object"))
@@ -78,7 +86,7 @@ private:
 	static void QueueSyncRequest(const FString& Cursor, uint32 BatchSize);
 	static void ProcessSyncResults(uint32 BatchSize, HttpRequestPtr Request, HttpResponsePtr Response, bool bWasSuccessful);
 
-	static void SetNameColumn(FNameColumn& Target, const FJsonObject& Object, FString& Temp);
+	static void SetNameColumn(FFabObjectNameColumn& Target, const FJsonObject& Object, FString& Temp);
 	static void SetFabObjectColumn(FFabObjectColumn& Target, const FJsonObject& Object, FString& Temp);
 	static void SetUrlColumn(FEditorDataStorageUrlColumn& Target, const FJsonObject& Object, FString& Temp);
 	static void AddDistributionMethod(

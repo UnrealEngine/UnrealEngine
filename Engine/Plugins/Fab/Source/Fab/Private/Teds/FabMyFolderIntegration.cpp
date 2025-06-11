@@ -3,7 +3,6 @@
 #include "Teds/FabMyFolderIntegration.h"
 
 #include "Dom/JsonObject.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementWebColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -19,7 +18,7 @@
 
 void UFabFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
-	Table = DataStorage.RegisterTable<FNameColumn, FFabObjectColumn, FEditorDataStorageUrlColumn>(FName("Fab"));
+	Table = DataStorage.RegisterTable<FFabObjectNameColumn, FFabObjectColumn, FEditorDataStorageUrlColumn>(FName("Fab"));
 }
 
 void FFabTedsMyFolderIntegration::QueueSyncRequest()
@@ -129,7 +128,7 @@ void FFabTedsMyFolderIntegration::ProcessSyncResults(uint32 BatchSize, HttpReque
 								const TSharedPtr<FJsonObject>* ResultObject = nullptr;
 								if (bool Found = Result->TryGetObject(ResultObject); Found && ResultObject->IsValid())
 								{
-									if (FNameColumn* Target = Storage->GetColumn<FNameColumn>(Row))
+									if (FFabObjectNameColumn* Target = Storage->GetColumn<FFabObjectNameColumn>(Row))
 									{
 										SetNameColumn(*Target, **ResultObject, Temp);
 									}
@@ -186,7 +185,7 @@ void FFabTedsMyFolderIntegration::ProcessSyncResults(uint32 BatchSize, HttpReque
 	}
 }
 
-void FFabTedsMyFolderIntegration::SetNameColumn(FNameColumn& Target, const FJsonObject& Object, FString& Temp)
+void FFabTedsMyFolderIntegration::SetNameColumn(FFabObjectNameColumn& Target, const FJsonObject& Object, FString& Temp)
 {
 	if (Object.TryGetStringField(TEXT("title"), Temp))
 	{
