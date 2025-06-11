@@ -140,8 +140,7 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnPlayReversePressed)
 				.ToolTipText_Lambda([this]()
 				{
-					const bool bIsPaused = IsPaused();
-					return bIsPaused ? LOCTEXT("ReverseButton", "Reverse") : LOCTEXT("PauseButton", "Pause");
+					return IsPaused() || !IsPlayingInReverse() ? LOCTEXT("ReverseButton", "Reverse") : LOCTEXT("PauseButton", "Pause");
 				})
 				.ButtonStyle( FAppStyle::Get(), "Animation.PlayControlsButton" )
 				.ContentPadding(0.0f)
@@ -159,8 +158,7 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnPlayForwardPressed)
 				.ToolTipText_Lambda([this]()
 				{
-					const bool bIsPaused = IsPaused();
-					return bIsPaused ? LOCTEXT("PlayButton", "Play") : LOCTEXT("PauseButton", "Pause");
+					return IsPaused() || IsPlayingInReverse() ? LOCTEXT("PlayButton", "Play") : LOCTEXT("PauseButton", "Pause");
 				})
 				.ButtonStyle( FAppStyle::Get(), "Animation.PlayControlsButton" )
 				.ContentPadding(0.0f)
