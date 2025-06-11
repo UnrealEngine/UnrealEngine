@@ -11,6 +11,8 @@
 #include "TwinStickAoEAttack.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "TwinStickProjectile.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 
 ATwinStickCharacter::ATwinStickCharacter()
 {
@@ -50,6 +52,14 @@ void ATwinStickCharacter::BeginPlay()
 	
 	// update the items count
 	UpdateItems();
+}
+
+void ATwinStickCharacter::EndPlay(EEndPlayReason::Type EndPlayReason)
+{
+	Super::EndPlay(EndPlayReason);
+
+	/** Clear the autofire timer */
+	GetWorld()->GetTimerManager().ClearTimer(AutoFireTimer);
 }
 
 void ATwinStickCharacter::NotifyControllerChanged()
@@ -196,6 +206,19 @@ void ATwinStickCharacter::DoAim(float AxisX, float AxisY)
 	{
 		PlayerController->SetShowMouseCursor(false);
 	}
+
+	// are we on autofire cooldown?
+	if (!bAutoFireActive)
+	{
+		// set ourselves on cooldown
+		bAutoFireActive = true;
+
+		// fire a projectile
+		DoShoot();
+
+		// schedule autofire cooldown reset
+		GetWorld()->GetTimerManager().SetTimer(AutoFireTimer, this, &ATwinStickCharacter::ResetAutoFire, AutoFireDelay, false);
+	}
 }
 
 void ATwinStickCharacter::DoDash()
@@ -277,5 +300,11 @@ void ATwinStickCharacter::UpdateItems()
 	{
 		GM->ItemUsed(Items);
 	}
+}
+
+void ATwinStickCharacter::ResetAutoFire()
+{
+	// reset the autofire flag
+	bAutoFireActive = false;
 }
 

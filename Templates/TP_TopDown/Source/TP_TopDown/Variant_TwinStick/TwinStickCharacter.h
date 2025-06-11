@@ -110,6 +110,16 @@ protected:
 	/** Last held move input */
 	FVector2D LastMoveInput;
 
+	/** If true, the player is auto firing while stick aiming */
+	bool bAutoFireActive = false;
+
+	/** Time to wait between autofire attempts */
+	UPROPERTY(EditAnywhere, Category="Aim", meta = (ClampMin = 0, ClampMax = 5, Units = "s"))
+	float AutoFireDelay = 0.2f;
+
+	/** Timer to handle stick autofire */
+	FTimerHandle AutoFireTimer;
+
 public:
 	
 	/** Constructor */
@@ -119,6 +129,9 @@ protected:
 
 	/** Gameplay Initialization */
 	virtual void BeginPlay() override;
+
+	/** Gameplay cleanup */
+	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 
 	/** Possessed by controller initialization */
 	virtual void NotifyControllerChanged() override;
@@ -193,4 +206,7 @@ protected:
 
 	/** Updates the items counter on the Game Mode */
 	void UpdateItems();
+
+	/** Resets stick the aim autofire flag after the autofire timer has expired */
+	void ResetAutoFire();
 };
