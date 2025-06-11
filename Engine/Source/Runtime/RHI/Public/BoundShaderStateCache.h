@@ -43,16 +43,16 @@ public:
 	/**
 	 * Get the RHI shader for the given frequency.
 	 */
-	FORCEINLINE FRHIVertexShader*   GetVertexShader() const   { return VertexShader; }
-	FORCEINLINE FRHIMeshShader*     GetMeshShader() const   { return MeshShader; }
-	FORCEINLINE FRHIAmplificationShader*   GetAmplificationShader() const   { return AmplificationShader; }
-	FORCEINLINE FRHIPixelShader*    GetPixelShader() const    { return PixelShader; }
-	FORCEINLINE FRHIGeometryShader* GetGeometryShader() const { return GeometryShader; }
+	inline FRHIVertexShader*   GetVertexShader() const   { return VertexShader; }
+	inline FRHIMeshShader*     GetMeshShader() const   { return MeshShader; }
+	inline FRHIAmplificationShader*   GetAmplificationShader() const   { return AmplificationShader; }
+	inline FRHIPixelShader*    GetPixelShader() const    { return PixelShader; }
+	inline FRHIGeometryShader* GetGeometryShader() const { return GeometryShader; }
 
 	/**
 	* Get the RHI vertex declaration.
 	*/
-	FORCEINLINE FRHIVertexDeclaration* GetVertexDeclaration() const { return VertexDeclaration; }
+	inline FRHIVertexDeclaration* GetVertexDeclaration() const { return VertexDeclaration; }
 
 private:
 	/**
@@ -208,16 +208,16 @@ public:
 	/**
 	 * Get the RHI shader for the given frequency.
 	 */
-	FORCEINLINE FRHIVertexShader*   GetVertexShader() const   { return Key.GetVertexShader(); }
-	FORCEINLINE FRHIMeshShader*     GetMeshShader() const     { return Key.GetMeshShader(); }
-	FORCEINLINE FRHIAmplificationShader* GetAmplificationShader() const { return Key.GetAmplificationShader(); }
-	FORCEINLINE FRHIPixelShader*    GetPixelShader() const    { return Key.GetPixelShader(); }
-	FORCEINLINE FRHIGeometryShader* GetGeometryShader() const { return Key.GetGeometryShader(); }
+	inline FRHIVertexShader*   GetVertexShader() const   { return Key.GetVertexShader(); }
+	inline FRHIMeshShader*     GetMeshShader() const     { return Key.GetMeshShader(); }
+	inline FRHIAmplificationShader* GetAmplificationShader() const { return Key.GetAmplificationShader(); }
+	inline FRHIPixelShader*    GetPixelShader() const    { return Key.GetPixelShader(); }
+	inline FRHIGeometryShader* GetGeometryShader() const { return Key.GetGeometryShader(); }
 
 	/**
 	* Get the RHI vertex declaration.
 	*/
-	FORCEINLINE FRHIVertexDeclaration* GetVertexDeclaration() const { return Key.GetVertexDeclaration(); }
+	inline FRHIVertexDeclaration* GetVertexDeclaration() const { return Key.GetVertexDeclaration(); }
 
 protected:
 	FBoundShaderStateKey Key;

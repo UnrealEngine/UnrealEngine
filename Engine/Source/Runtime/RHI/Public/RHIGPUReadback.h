@@ -29,13 +29,13 @@ public:
 	virtual ~FRHIGPUMemoryReadback() {}
 
 	/** Indicates if the data is in place and ready to be read. */
-	FORCEINLINE bool IsReady()
+	inline bool IsReady()
 	{
 		return !Fence || (Fence->NumPendingWriteCommands.GetValue() == 0 && Fence->Poll());
 	}
 
 	/** Indicates if the data is in place and ready to be read on a subset of GPUs. */
-	FORCEINLINE bool IsReady(FRHIGPUMask GPUMask)
+	inline bool IsReady(FRHIGPUMask GPUMask)
 	{
 		return !Fence || Fence->Poll(GPUMask);
 	}
@@ -94,7 +94,7 @@ public:
 	 */
 	virtual void Unlock() = 0;
 
-	FORCEINLINE const FRHIGPUMask& GetLastCopyGPUMask() const { return LastCopyGPUMask; }
+	inline const FRHIGPUMask& GetLastCopyGPUMask() const { return LastCopyGPUMask; }
 
 	FName GetName() const { return Fence->GetFName(); }
 

@@ -122,7 +122,7 @@ private:
 		InOutRootListLink = this;
 	}
 
-	FORCEINLINE void Attach(const FRHIBatchedShaderParameters* InParameters)
+	inline void Attach(const FRHIBatchedShaderParameters* InParameters)
 	{
 #if RHI_VALIDATE_BATCHED_SHADER_PARAMETERS
 		if (AttachedParameters != InParameters)
@@ -133,7 +133,7 @@ private:
 #endif
 	}
 
-	FORCEINLINE void Detach()
+	inline void Detach()
 	{
 #if RHI_VALIDATE_BATCHED_SHADER_PARAMETERS
 		AttachedParameters = nullptr;
@@ -141,19 +141,19 @@ private:
 	}
 
 	template <typename... ArgsType>
-	FORCEINLINE void EmplaceParameter(TArrayView<FRHIShaderParameter>& InOutArray, ArgsType&& ...Args)
+	inline void EmplaceParameter(TArrayView<FRHIShaderParameter>& InOutArray, ArgsType&& ...Args)
 	{
 		Emplace(Parameters, InOutArray, Forward<ArgsType&&>(Args)...);
 	}
 
 	template <typename... ArgsType>
-	FORCEINLINE void AddResourceParameter(TArrayView<FRHIShaderParameterResource>& InOutArray, ArgsType&& ...Args)
+	inline void AddResourceParameter(TArrayView<FRHIShaderParameterResource>& InOutArray, ArgsType&& ...Args)
 	{
 		Emplace(ResourceParameters, InOutArray, Forward<ArgsType&&>(Args)...);
 	}
 
 	template <typename... ArgsType>
-	FORCEINLINE void AddBindlessParameter(TArrayView<FRHIShaderParameterResource>& InOutArray, ArgsType&& ...Args)
+	inline void AddBindlessParameter(TArrayView<FRHIShaderParameterResource>& InOutArray, ArgsType&& ...Args)
 	{
 		Emplace(BindlessParameters, InOutArray, Forward<ArgsType&&>(Args)...);
 	}
@@ -271,20 +271,20 @@ struct FRHIBatchedShaderParameters
 	}
 
 	template <typename... ArgsType>
-	FORCEINLINE_DEBUGGABLE void AddResourceParameter(ArgsType&& ...Args)
+	inline void AddResourceParameter(ArgsType&& ...Args)
 	{
 		Allocator.Attach(this);
 		Allocator.AddResourceParameter(ResourceParameters, Forward<ArgsType&>(Args)...);
 	}
 	
 	template <typename... ArgsType>
-	FORCEINLINE_DEBUGGABLE void AddBindlessParameter(ArgsType&& ...Args)
+	inline void AddBindlessParameter(ArgsType&& ...Args)
 	{
 		Allocator.Attach(this);
 		Allocator.AddBindlessParameter(BindlessParameters, Forward<ArgsType&>(Args)...);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetShaderParameter(uint32 BufferIndex, uint32 BaseIndex, uint32 NumBytes, const void* NewValue)
+	inline void SetShaderParameter(uint32 BufferIndex, uint32 BaseIndex, uint32 NumBytes, const void* NewValue)
 	{
 		const int32 DestDataOffset = ParametersData.Num();
 		Allocator.Attach(this);
@@ -292,58 +292,58 @@ struct FRHIBatchedShaderParameters
 		Allocator.EmplaceParameter(Parameters, (uint16)BufferIndex, (uint16)BaseIndex, (uint16)DestDataOffset, (uint16)NumBytes);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetShaderUniformBuffer(uint32 Index, FRHIUniformBuffer* UniformBuffer)
+	inline void SetShaderUniformBuffer(uint32 Index, FRHIUniformBuffer* UniformBuffer)
 	{
 		Allocator.Attach(this);
 		AddResourceParameter(UniformBuffer, (uint16)Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetShaderTexture(uint32 Index, FRHITexture* Texture)
+	inline void SetShaderTexture(uint32 Index, FRHITexture* Texture)
 	{
 		AddResourceParameter(Texture, (uint16)Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetShaderResourceViewParameter(uint32 Index, FRHIShaderResourceView* SRV)
+	inline void SetShaderResourceViewParameter(uint32 Index, FRHIShaderResourceView* SRV)
 	{
 		AddResourceParameter(SRV, (uint16)Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetShaderSampler(uint32 Index, FRHISamplerState* State)
+	inline void SetShaderSampler(uint32 Index, FRHISamplerState* State)
 	{
 		AddResourceParameter(State, (uint16)Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetUAVParameter(uint32 Index, FRHIUnorderedAccessView* UAV)
+	inline void SetUAVParameter(uint32 Index, FRHIUnorderedAccessView* UAV)
 	{
 		AddResourceParameter(UAV, (uint16)Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetResourceCollection(uint32 Index, FRHIResourceCollection* ResourceCollection)
+	inline void SetResourceCollection(uint32 Index, FRHIResourceCollection* ResourceCollection)
 	{
 		AddResourceParameter(ResourceCollection, (uint16)Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetBindlessTexture(uint32 Index, FRHITexture* Texture)
+	inline void SetBindlessTexture(uint32 Index, FRHITexture* Texture)
 	{
 		AddBindlessParameter(Texture, (uint16)Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetBindlessResourceView(uint32 Index, FRHIShaderResourceView* SRV)
+	inline void SetBindlessResourceView(uint32 Index, FRHIShaderResourceView* SRV)
 	{
 		AddBindlessParameter(SRV, (uint16)Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetBindlessSampler(uint32 Index, FRHISamplerState* State)
+	inline void SetBindlessSampler(uint32 Index, FRHISamplerState* State)
 	{
 		AddBindlessParameter(State, (uint16)Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetBindlessUAV(uint32 Index, FRHIUnorderedAccessView* UAV)
+	inline void SetBindlessUAV(uint32 Index, FRHIUnorderedAccessView* UAV)
 	{
 		AddBindlessParameter(UAV, (uint16)Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetBindlessResourceCollection(uint32 Index, FRHIResourceCollection* ResourceCollection)
+	inline void SetBindlessResourceCollection(uint32 Index, FRHIResourceCollection* ResourceCollection)
 	{
 		AddBindlessParameter(ResourceCollection, (uint16)Index);
 	}

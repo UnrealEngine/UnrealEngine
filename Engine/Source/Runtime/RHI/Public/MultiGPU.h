@@ -34,12 +34,12 @@ struct FRHIGPUMask
 private:
 #if WITH_MGPU
 	uint32 GPUMask;
-	FORCEINLINE GPUMASK_CONSTEXPR uint32 GetMask() const
+	inline GPUMASK_CONSTEXPR uint32 GetMask() const
 	{
 		return GPUMask;
 	}
 #else
-	FORCEINLINE constexpr uint32 GetMask() const
+	inline constexpr uint32 GetMask() const
 	{
 		return 1;
 	}
@@ -47,159 +47,159 @@ private:
 
 
 #if WITH_MGPU
-	FORCEINLINE explicit GPUMASK_CONSTEXPR FRHIGPUMask(uint32 InGPUMask)
+	inline explicit GPUMASK_CONSTEXPR FRHIGPUMask(uint32 InGPUMask)
 		: GPUMask(InGPUMask)
 	{
 		checkSlow(InGPUMask != 0);
 	}
 #else
-	FORCEINLINE explicit GPUMASK_CONSTEXPR FRHIGPUMask(uint32 InGPUMask)
+	inline explicit GPUMASK_CONSTEXPR FRHIGPUMask(uint32 InGPUMask)
 	{
 		checkSlow(InGPUMask == 1);
 	}
 #endif
 
 public:
-	FORCEINLINE GPUMASK_CONSTEXPR FRHIGPUMask()
+	inline GPUMASK_CONSTEXPR FRHIGPUMask()
 		: FRHIGPUMask(FRHIGPUMask::GPU0())
 	{
 	}
 
 #if WITH_MGPU
-	FORCEINLINE uint32 ToIndex() const
+	inline uint32 ToIndex() const
 	{
 		checkSlow(HasSingleIndex());
 		return FMath::CountTrailingZeros(GetMask());
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR bool HasSingleIndex() const
+	inline SGPU_CONSTEXPR bool HasSingleIndex() const
 	{
 		return FMath::IsPowerOfTwo(GetMask());
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR uint32 GetNumActive() const
+	inline SGPU_CONSTEXPR uint32 GetNumActive() const
 	{
 		return FPlatformMath::CountBits(GetMask());
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR uint32 GetLastIndex() const
+	inline SGPU_CONSTEXPR uint32 GetLastIndex() const
 	{
 		return FPlatformMath::FloorLog2(GetMask());
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR uint32 GetFirstIndex() const
+	inline SGPU_CONSTEXPR uint32 GetFirstIndex() const
 	{
 		return FPlatformMath::CountTrailingZeros(GetMask());
 	}
 #else
-	FORCEINLINE constexpr uint32 ToIndex() const
+	inline constexpr uint32 ToIndex() const
 	{
 		return 0;
 	}
 
-	FORCEINLINE constexpr bool HasSingleIndex() const
+	inline constexpr bool HasSingleIndex() const
 	{
 		return true;
 	}
 
-	FORCEINLINE constexpr uint32 GetNumActive() const
+	inline constexpr uint32 GetNumActive() const
 	{
 		return 1;
 	}
 
-	FORCEINLINE constexpr uint32 GetLastIndex() const
+	inline constexpr uint32 GetLastIndex() const
 	{
 		return 0;
 	}
 
-	FORCEINLINE constexpr uint32 GetFirstIndex() const
+	inline constexpr uint32 GetFirstIndex() const
 	{
 		return 0;
 	}
 #endif
 
-	FORCEINLINE SGPU_CONSTEXPR bool Contains(uint32 GPUIndex) const
+	inline SGPU_CONSTEXPR bool Contains(uint32 GPUIndex) const
 	{
 		return (GetMask() & (1 << GPUIndex)) != 0;
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR bool ContainsAll(FRHIGPUMask Rhs) const
+	inline SGPU_CONSTEXPR bool ContainsAll(FRHIGPUMask Rhs) const
 	{
 		return (GetMask() & Rhs.GetMask()) == Rhs.GetMask();
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR bool Intersects(FRHIGPUMask Rhs) const
+	inline SGPU_CONSTEXPR bool Intersects(FRHIGPUMask Rhs) const
 	{
 		return (GetMask() & Rhs.GetMask()) != 0;
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR bool operator ==(FRHIGPUMask Rhs) const
+	inline SGPU_CONSTEXPR bool operator ==(FRHIGPUMask Rhs) const
 	{
 		return GetMask() == Rhs.GetMask();
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR bool operator !=(FRHIGPUMask Rhs) const
+	inline SGPU_CONSTEXPR bool operator !=(FRHIGPUMask Rhs) const
 	{
 		return GetMask() != Rhs.GetMask();
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR void operator |=(FRHIGPUMask Rhs)
+	inline SGPU_CONSTEXPR void operator |=(FRHIGPUMask Rhs)
 	{
 #if WITH_MGPU
 		GPUMask |= Rhs.GetMask();
 #endif
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR void operator &=(FRHIGPUMask Rhs)
+	inline SGPU_CONSTEXPR void operator &=(FRHIGPUMask Rhs)
 	{
 #if WITH_MGPU
 		GPUMask &= Rhs.GetMask();
 #endif
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR uint32 GetNative() const
+	inline SGPU_CONSTEXPR uint32 GetNative() const
 	{
 		return GVirtualMGPU ? 1 : GetMask();
 	}
 
 	// Direct use of the internal mask is discouraged, but it can be useful for debugging to display
-	FORCEINLINE SGPU_CONSTEXPR uint32 GetForDisplay() const
+	inline SGPU_CONSTEXPR uint32 GetForDisplay() const
 	{
 		return GetMask();
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR FRHIGPUMask operator &(FRHIGPUMask Rhs) const
+	inline SGPU_CONSTEXPR FRHIGPUMask operator &(FRHIGPUMask Rhs) const
 	{
 		return FRHIGPUMask(GetMask() & Rhs.GetMask());
 	}
 
-	FORCEINLINE SGPU_CONSTEXPR FRHIGPUMask operator |(FRHIGPUMask Rhs) const
+	inline SGPU_CONSTEXPR FRHIGPUMask operator |(FRHIGPUMask Rhs) const
 	{
 		return FRHIGPUMask(GetMask() | Rhs.GetMask());
 	}
 
-	FORCEINLINE static GPUMASK_CONSTEXPR FRHIGPUMask FromIndex(uint32 GPUIndex)
+	inline static GPUMASK_CONSTEXPR FRHIGPUMask FromIndex(uint32 GPUIndex)
 	{
 		return FRHIGPUMask(1 << GPUIndex);
 	}
 
-	FORCEINLINE static GPUMASK_CONSTEXPR FRHIGPUMask GPU0()
+	inline static GPUMASK_CONSTEXPR FRHIGPUMask GPU0()
 	{
 		return FRHIGPUMask(1);
 	}
 	
-	FORCEINLINE static SGPU_CONSTEXPR FRHIGPUMask All()
+	inline static SGPU_CONSTEXPR FRHIGPUMask All()
 	{
 		return FRHIGPUMask((1 << GNumExplicitGPUsForRendering) - 1);
 	}
 	
-	FORCEINLINE static SGPU_CONSTEXPR FRHIGPUMask FilterGPUsBefore(uint32 GPUIndex)
+	inline static SGPU_CONSTEXPR FRHIGPUMask FilterGPUsBefore(uint32 GPUIndex)
 	{
 		return FRHIGPUMask(~((1u << GPUIndex) - 1)) & All();
 	}
 
 	// Inverts a GPU mask, returning true if the inverse succeeded.  If it fails, OutInverse is arbitrarily set to GPU0.
-	FORCEINLINE bool Invert(FRHIGPUMask& OutInverse) const
+	inline bool Invert(FRHIGPUMask& OutInverse) const
 	{
 		if (*this == All())
 		{
@@ -215,7 +215,7 @@ public:
 
 	struct FIterator
 	{
-		FORCEINLINE explicit FIterator(const uint32 InGPUMask)
+		inline explicit FIterator(const uint32 InGPUMask)
 			: GPUMask(InGPUMask)
 #if WITH_MGPU
 			, FirstGPUIndexInMask(FPlatformMath::CountTrailingZeros(InGPUMask))
@@ -223,12 +223,12 @@ public:
 		{
 		}
 
-		FORCEINLINE explicit FIterator(FRHIGPUMask InGPUMask)
+		inline explicit FIterator(FRHIGPUMask InGPUMask)
 			: FIterator(InGPUMask.GetMask())
 		{
 		}
 
-		FORCEINLINE FIterator& operator++()
+		inline FIterator& operator++()
 		{
 #if WITH_MGPU
 			GPUMask &= ~(1 << FirstGPUIndexInMask);
@@ -239,29 +239,29 @@ public:
 			return *this;
 		}
 
-		FORCEINLINE FIterator operator++(int)
+		inline FIterator operator++(int)
 		{
 			FIterator Copy(*this);
 			++*this;
 			return Copy;
 		}
 
-		FORCEINLINE uint32 operator*() const
+		inline uint32 operator*() const
 		{
 			return GetFirstIndexInMask();
 		}
 
-		FORCEINLINE bool operator !=(const FIterator& Rhs) const
+		inline bool operator !=(const FIterator& Rhs) const
 		{
 			return GetMask() != Rhs.GetMask();
 		}
 
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{
 			return GetMask() != 0;
 		}
 
-		FORCEINLINE bool operator !() const
+		inline bool operator !() const
 		{
 			return !(bool)*this;
 		}
@@ -270,31 +270,31 @@ public:
 		// NOTE: we cannot remove this in single GPU mode since we need to actually iterate once.
 		uint32 GPUMask;
 
-		FORCEINLINE uint32 GetMask() const
+		inline uint32 GetMask() const
 		{
 			return GPUMask;
 		}
 
 #if WITH_MGPU
 		uint32 FirstGPUIndexInMask;
-		FORCEINLINE uint32 GetFirstIndexInMask() const
+		inline uint32 GetFirstIndexInMask() const
 		{
 			return FirstGPUIndexInMask;
 		}
 #else
-		FORCEINLINE constexpr uint32 GetFirstIndexInMask() const
+		inline constexpr uint32 GetFirstIndexInMask() const
 		{
 			return 0;
 		}
 #endif
 	};
 
-	FORCEINLINE friend FRHIGPUMask::FIterator begin(FRHIGPUMask NodeMask)
+	inline friend FRHIGPUMask::FIterator begin(FRHIGPUMask NodeMask)
 	{
 		return FRHIGPUMask::FIterator(NodeMask.GetMask());
 	}
 
-	FORCEINLINE friend FRHIGPUMask::FIterator end(FRHIGPUMask NodeMask)
+	inline friend FRHIGPUMask::FIterator end(FRHIGPUMask NodeMask)
 	{
 		return FRHIGPUMask::FIterator(0);
 	}

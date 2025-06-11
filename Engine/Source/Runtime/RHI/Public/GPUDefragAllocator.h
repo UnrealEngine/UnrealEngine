@@ -662,7 +662,7 @@ public:
 	*/
 	void	Benchmark(int32 MinChunkSize, int32 MaxChunkSize, float FreeRatio, float LockRatio, bool bFullDefrag, bool bSaveImages, const TCHAR* Filename);
 	
-	static FORCEINLINE bool IsAligned(const volatile void* Ptr, const uint32 Alignment)
+	static inline bool IsAligned(const volatile void* Ptr, const uint32 Alignment)
 	{
 		return !(UPTRINT(Ptr) & (Alignment - 1));
 	}
@@ -1271,7 +1271,7 @@ private:
 /**
 *	Returns the current size (in uint8s), or the final size if it has a reallocating request.
 */
-FORCEINLINE int64 FGPUDefragAllocator::FMemoryChunk::GetFinalSize() const
+inline int64 FGPUDefragAllocator::FMemoryChunk::GetFinalSize() const
 {
 	return Size;
 }
@@ -1283,7 +1283,7 @@ FORCEINLINE int64 FGPUDefragAllocator::FMemoryChunk::GetFinalSize() const
 * @param Chunk		Chunk to check
 * @return			true if the allocation can be relocated at this time
 */
-FORCEINLINE bool FGPUDefragAllocator::CanRelocate(const FMemoryChunk* Chunk) const
+inline bool FGPUDefragAllocator::CanRelocate(const FMemoryChunk* Chunk) const
 {
 	if (Chunk->IsLocked())
 	{
@@ -1305,7 +1305,7 @@ FORCEINLINE bool FGPUDefragAllocator::CanRelocate(const FMemoryChunk* Chunk) con
 *
 * @param Request	Request to wait for. Must be a valid request.
 */
-FORCEINLINE void FGPUDefragAllocator::BlockOnAsyncReallocation(FAsyncReallocationRequest* Request)
+inline void FGPUDefragAllocator::BlockOnAsyncReallocation(FAsyncReallocationRequest* Request)
 {
 	check(Request->HasStarted());
 	if (!Request->HasCompleted())

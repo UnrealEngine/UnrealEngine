@@ -70,14 +70,14 @@ private:
 	static RHI_API void GatherResourcesToDelete(TArray<FRHIResource*>& OutResources, bool bIncludeExtendedLifetimeResources);
 
 public:
-	FORCEINLINE_DEBUGGABLE uint32 AddRef() const
+	inline uint32 AddRef() const
 	{
 		int32 NewValue = AtomicFlags.AddRef(std::memory_order_acquire);
 		checkSlow(NewValue > 0); 
 		return uint32(NewValue);
 	}
 
-	FORCEINLINE_DEBUGGABLE uint32 Release() const
+	inline uint32 Release() const
 	{
 		int32 NewValue = AtomicFlags.Release(std::memory_order_release);
 		check(NewValue >= 0);
@@ -90,7 +90,7 @@ public:
 		return uint32(NewValue);
 	}
 
-	FORCEINLINE_DEBUGGABLE uint32 GetRefCount() const
+	inline uint32 GetRefCount() const
 	{
 		int32 CurrentValue = AtomicFlags.GetNumRefs(std::memory_order_relaxed);
 		checkSlow(CurrentValue >= 0); 
@@ -110,7 +110,7 @@ public:
 
 	inline ERHIResourceType GetType() const { return ResourceType; }
 
-	FORCEINLINE FName GetOwnerName() const
+	inline FName GetOwnerName() const
 	{
 #if RHI_ENABLE_RESOURCE_INFO
 		return OwnerName;
@@ -119,7 +119,7 @@ public:
 #endif
 	}
 
-	FORCEINLINE void SetOwnerName(FName InOwnerName)
+	inline void SetOwnerName(FName InOwnerName)
 	{
 #if RHI_ENABLE_RESOURCE_INFO
 		OwnerName = InOwnerName;
@@ -1086,7 +1086,7 @@ public:
 	virtual void MarkUsed() { bUsed = true; }
 	bool IsUsed() { return bUsed; }
 
-	FORCEINLINE FRHIComputeShader* GetComputeShader() const
+	inline FRHIComputeShader* GetComputeShader() const
 	{
 		return ComputeShader;
 	}
@@ -1244,7 +1244,7 @@ public:
 	, LayoutConstantBufferSize(InLayout->ConstantBufferSize)
 	{}
 
-	FORCEINLINE_DEBUGGABLE uint32 Release() const
+	inline uint32 Release() const
 	{
 		const FRHIUniformBufferLayout* LocalLayout = Layout;
 
@@ -2313,7 +2313,7 @@ public:
 	/// 
 
 	/** sets the last time this texture was cached in a resource table. */
-	FORCEINLINE_DEBUGGABLE void SetLastRenderTime(float InLastRenderTime)
+	inline void SetLastRenderTime(float InLastRenderTime)
 	{
 		LastRenderTime.SetLastRenderTime(InLastRenderTime);
 	}
@@ -3543,7 +3543,7 @@ public:
 };
 
 #if DO_CHECK
-FORCEINLINE bool operator==(const FRayTracingGeometryInitializer& LHS, const FRayTracingGeometryInitializer& RHS)
+inline bool operator==(const FRayTracingGeometryInitializer& LHS, const FRayTracingGeometryInitializer& RHS)
 {
 	// Can't compare LHS == RHS directly due to some members not having equality operators
 
@@ -5624,7 +5624,7 @@ struct FRHITextureSRVCreateInfo
     /** Specify a dimension to use which overrides the default  */
     TOptional<ETextureDimension> DimensionOverride;
 
-	FORCEINLINE bool operator==(const FRHITextureSRVCreateInfo& Other)const
+	inline bool operator==(const FRHITextureSRVCreateInfo& Other)const
 	{
 		return (
 			Format == Other.Format &&
@@ -5637,7 +5637,7 @@ struct FRHITextureSRVCreateInfo
             DimensionOverride == Other.DimensionOverride);
 	}
 
-	FORCEINLINE bool operator!=(const FRHITextureSRVCreateInfo& Other)const
+	inline bool operator!=(const FRHITextureSRVCreateInfo& Other)const
 	{
 		return !(*this == Other);
 	}
@@ -5677,14 +5677,14 @@ public:
 		: MetaData(InMetaData)
 	{}
 
-	FORCEINLINE bool operator==(const FRHITextureUAVCreateInfo& Other)const
+	inline bool operator==(const FRHITextureUAVCreateInfo& Other)const
 	{
 		return Format == Other.Format && MipLevel == Other.MipLevel && MetaData == Other.MetaData &&
                 FirstArraySlice == Other.FirstArraySlice && NumArraySlices == Other.NumArraySlices &&
                 DimensionOverride == Other.DimensionOverride;
 	}
 
-	FORCEINLINE bool operator!=(const FRHITextureUAVCreateInfo& Other)const
+	inline bool operator!=(const FRHITextureUAVCreateInfo& Other)const
 	{
 		return !(*this == Other);
 	}
@@ -5728,7 +5728,7 @@ struct FRHIBufferSRVCreateInfo
 		, RayTracingScene(InRayTracingScene)
 	{}
 
-	FORCEINLINE bool operator==(const FRHIBufferSRVCreateInfo& Other)const
+	inline bool operator==(const FRHIBufferSRVCreateInfo& Other)const
 	{
 		return Format == Other.Format
 			&& StartOffsetBytes == Other.StartOffsetBytes
@@ -5736,7 +5736,7 @@ struct FRHIBufferSRVCreateInfo
 			&& RayTracingScene == Other.RayTracingScene;
 	}
 
-	FORCEINLINE bool operator!=(const FRHIBufferSRVCreateInfo& Other)const
+	inline bool operator!=(const FRHIBufferSRVCreateInfo& Other)const
 	{
 		return !(*this == Other);
 	}
@@ -5772,12 +5772,12 @@ struct FRHIBufferUAVCreateInfo
 		: Format(InFormat)
 	{}
 
-	FORCEINLINE bool operator==(const FRHIBufferUAVCreateInfo& Other)const
+	inline bool operator==(const FRHIBufferUAVCreateInfo& Other)const
 	{
 		return Format == Other.Format && bSupportsAtomicCounter == Other.bSupportsAtomicCounter && bSupportsAppendBuffer == Other.bSupportsAppendBuffer;
 	}
 
-	FORCEINLINE bool operator!=(const FRHIBufferUAVCreateInfo& Other)const
+	inline bool operator!=(const FRHIBufferUAVCreateInfo& Other)const
 	{
 		return !(*this == Other);
 	}
@@ -5831,7 +5831,7 @@ public:
 #else
 	void SetDebugName(FRHICommandListBase& RHICmdList, const TCHAR* DebugName) {}
 #endif
-	FORCEINLINE int32 NumItems() const
+	inline int32 NumItems() const
 	{
 		return UAVs.Num() + SRVs.Num();
 	}

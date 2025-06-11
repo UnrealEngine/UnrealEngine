@@ -364,11 +364,11 @@ private:
 		FRangeHandle NextFreeHandle = InvalidRangeHandle;
 		FRangeHandle PrevFreeHandle = InvalidRangeHandle;
 
-		FORCEINLINE uint64 GetStart() const { return Offset; }
-		FORCEINLINE uint64 GetEnd() const { return Size + Offset; }
+		inline uint64 GetStart() const { return Offset; }
+		inline uint64 GetEnd() const { return Size + Offset; }
 	};
 
-	FORCEINLINE FRangeHandle GetFirstFreeRangeHandle()
+	inline FRangeHandle GetFirstFreeRangeHandle()
 	{
 		return Ranges[HeadHandle].NextFreeHandle;
 	}

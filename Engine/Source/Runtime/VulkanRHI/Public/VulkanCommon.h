@@ -143,7 +143,7 @@ namespace VulkanBindless
 DECLARE_LOG_CATEGORY_EXTERN(LogVulkan, Display, All);
 
 template< class T >
-static FORCEINLINE void ZeroVulkanStruct(T& Struct, int32 VkStructureType)
+static inline void ZeroVulkanStruct(T& Struct, int32 VkStructureType)
 {
 	static_assert(!TIsPointer<T>::Value, "Don't use a pointer!");
 	static_assert(STRUCT_OFFSET(T, sType) == 0, "Assumes sType is the first member in the Vulkan type!");

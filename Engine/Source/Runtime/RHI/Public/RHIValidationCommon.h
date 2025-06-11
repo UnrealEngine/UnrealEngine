@@ -309,8 +309,8 @@ namespace RHIValidation
 		bool bTransient = false;
 		EStatus Status = EStatus::None;
 
-		FORCEINLINE bool IsAcquired() const { return Status == EStatus::Acquired; }
-		FORCEINLINE bool IsDiscarded() const { return Status == EStatus::Discarded; }
+		inline bool IsAcquired() const { return Status == EStatus::Acquired; }
+		inline bool IsDiscarded() const { return Status == EStatus::Discarded; }
 
 		void Acquire(FResource* Resource, void* CreateTrace, ERHIPipeline ExecutingPipeline);
 		void Discard(FResource* Resource, void* CreateTrace, ERHIPipeline DiscardPipelines, ERHIPipeline ExecutingPipeline);

@@ -13,18 +13,18 @@ class FRHIResource;
 class FScopedRHIThreadStaller;
 struct FRHICommandBase;
 
-FORCEINLINE_DEBUGGABLE bool FRHICommandListBase::IsImmediate() const
+inline bool FRHICommandListBase::IsImmediate() const
 {
 	return PersistentState.bImmediate;
 }
 
-FORCEINLINE_DEBUGGABLE FRHICommandListImmediate& FRHICommandListBase::GetAsImmediate()
+inline FRHICommandListImmediate& FRHICommandListBase::GetAsImmediate()
 {
 	checkf(IsImmediate(), TEXT("This operation expects the immediate command list."));
 	return static_cast<FRHICommandListImmediate&>(*this);
 }
 
-FORCEINLINE_DEBUGGABLE bool FRHICommandListBase::Bypass() const
+inline bool FRHICommandListBase::Bypass() const
 {
 #if CAN_TOGGLE_COMMAND_LIST_BYPASS
 	return GRHICommandList.Bypass() && IsImmediate();
@@ -33,7 +33,7 @@ FORCEINLINE_DEBUGGABLE bool FRHICommandListBase::Bypass() const
 #endif
 }
 
-FORCEINLINE_DEBUGGABLE FScopedRHIThreadStaller::FScopedRHIThreadStaller(class FRHICommandListImmediate& InImmed, bool bDoStall)
+inline FScopedRHIThreadStaller::FScopedRHIThreadStaller(class FRHICommandListImmediate& InImmed, bool bDoStall)
 	: Immed(nullptr)
 {
 	if (bDoStall && IsRunningRHIInSeparateThread())
@@ -46,7 +46,7 @@ FORCEINLINE_DEBUGGABLE FScopedRHIThreadStaller::FScopedRHIThreadStaller(class FR
 	}
 }
 
-FORCEINLINE_DEBUGGABLE FScopedRHIThreadStaller::~FScopedRHIThreadStaller()
+inline FScopedRHIThreadStaller::~FScopedRHIThreadStaller()
 {
 	if (Immed)
 	{
@@ -87,12 +87,12 @@ public:
 #endif
 	}
 
-	FORCEINLINE_DEBUGGABLE bool HasCommandsLeft() const
+	inline bool HasCommandsLeft() const
 	{
 		return !!CmdPtr;
 	}
 
-	FORCEINLINE_DEBUGGABLE FRHICommandBase* NextCommand()
+	inline FRHICommandBase* NextCommand()
 	{
 		FRHICommandBase* RHICmd = CmdPtr;
 		CmdPtr = RHICmd->Next;

@@ -250,7 +250,7 @@ VULKANRHI_API DECLARE_LOG_CATEGORY_EXTERN(LogVulkanRHI, Log, All);
 
 namespace VulkanRHI
 {
-	static FORCEINLINE const VkAllocationCallbacks* GetMemoryAllocator(const VkAllocationCallbacks* Allocator)
+	static inline const VkAllocationCallbacks* GetMemoryAllocator(const VkAllocationCallbacks* Allocator)
 	{
 #if VULKAN_CUSTOM_MEMORY_MANAGER_ENABLED
 		extern VkAllocationCallbacks GAllocationCallbacks;

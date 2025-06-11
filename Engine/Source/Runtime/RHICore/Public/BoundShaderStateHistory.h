@@ -16,7 +16,7 @@ public:
 	TBoundShaderStateHistory() = default;
 
 	/** Adds a bound shader state to the history. */
-	FORCEINLINE void Add(FRHIBoundShaderState* BoundShaderState)
+	inline void Add(FRHIBoundShaderState* BoundShaderState)
 	{
 		if (TThreadSafe && GRHISupportsParallelRHIExecute)
 		{

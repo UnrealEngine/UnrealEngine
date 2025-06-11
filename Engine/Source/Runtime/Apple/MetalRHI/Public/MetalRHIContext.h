@@ -63,7 +63,7 @@ public:
 	void EndBlitEncoder();
 	
 	/** Get the profiler pointer */
-	FORCEINLINE class FMetalProfiler* GetProfiler() const { return Profiler; }
+	inline class FMetalProfiler* GetProfiler() const { return Profiler; }
 
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override;
 	

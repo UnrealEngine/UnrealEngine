@@ -129,7 +129,7 @@ struct FCrossGPUTransferFence
 	FCrossGPUTransferFence() = default;
 };
 
-FORCEINLINE FTransferResourceFenceData* RHICreateTransferResourceFenceData()
+inline FTransferResourceFenceData* RHICreateTransferResourceFenceData()
 {
 #if WITH_MGPU
 	return new FTransferResourceFenceData;
@@ -138,7 +138,7 @@ FORCEINLINE FTransferResourceFenceData* RHICreateTransferResourceFenceData()
 #endif
 }
 
-FORCEINLINE FCrossGPUTransferFence* RHICreateCrossGPUTransferFence()
+inline FCrossGPUTransferFence* RHICreateCrossGPUTransferFence()
 {
 #if WITH_MGPU
 	return new FCrossGPUTransferFence;
@@ -878,14 +878,14 @@ protected:
 
 
 
-FORCEINLINE FBoundShaderStateRHIRef RHICreateBoundShaderState(
+inline FBoundShaderStateRHIRef RHICreateBoundShaderState(
 	FRHIVertexDeclaration* VertexDeclaration,
 	FRHIVertexShader* VertexShader,
 	FRHIPixelShader* PixelShader,
 	FRHIGeometryShader* GeometryShader
 );
 
-FORCEINLINE FBoundShaderStateRHIRef RHICreateBoundShaderState(
+inline FBoundShaderStateRHIRef RHICreateBoundShaderState(
 	FRHIAmplificationShader* AmplificationShader,
 	FRHIMeshShader* MeshShader,
 	FRHIPixelShader* PixelShader

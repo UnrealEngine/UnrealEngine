@@ -43,7 +43,7 @@ class TPsoLruCache
 		{ }
 
 		/** Add this entry before the given one. */
-		FORCEINLINE void LinkBefore(FCacheEntry* Other)
+		inline void LinkBefore(FCacheEntry* Other)
 		{
 			LessRecent = Other;
 
@@ -54,7 +54,7 @@ class TPsoLruCache
 		}
 
 		/** Remove this entry from the list. */
-		FORCEINLINE void Unlink()
+		inline void Unlink()
 		{
 			if (LessRecent != nullptr)
 			{
@@ -74,17 +74,17 @@ class TPsoLruCache
 	/** Lookup set key functions. */
 	struct FKeyFuncs : public BaseKeyFuncs<FCacheEntry*, KeyType>
 	{
-		FORCEINLINE static const KeyType& GetSetKey(const FCacheEntry* Entry)
+		inline static const KeyType& GetSetKey(const FCacheEntry* Entry)
 		{
 			return Entry->Key;
 		}
 
-		FORCEINLINE static bool Matches(KeyType A, KeyType B)
+		inline static bool Matches(KeyType A, KeyType B)
 		{
 			return A == B;
 		}
 
-		FORCEINLINE static uint32 GetKeyHash(KeyType Key)
+		inline static uint32 GetKeyHash(KeyType Key)
 		{
 			return GetTypeHash(Key);
 		}
@@ -158,7 +158,7 @@ public:
 	 * @return true if the entry is in the cache, false otherwise.
 	 * @see Add, ContainsByPredicate, Empty, FilterByPredicate, Find, GetKeys, Remove
 	 */
-	FORCEINLINE bool Contains(const KeyType& Key) const
+	inline bool Contains(const KeyType& Key) const
 	{
 		return LookupSet.Contains(Key);
 	}
@@ -171,7 +171,7 @@ public:
 	 * @see Contains, FilterByPredicate, FindByPredicate, RemoveByPredicate
 	 */
 	template<typename Predicate>
-	FORCEINLINE bool ContainsByPredicate(Predicate Pred) const
+	inline bool ContainsByPredicate(Predicate Pred) const
 	{
 		for (const FCacheEntry* Entry : LookupSet)
 		{
@@ -236,7 +236,7 @@ public:
 	 * @return Pointer to the value, or nullptr if not found.
 	 * @see Add, Contains, Empty, FindAndTouch, GetKeys, Remove
 	 */
-	FORCEINLINE const ValueType* Find(const KeyType& Key) const
+	inline const ValueType* Find(const KeyType& Key) const
 	{
 		FCacheEntry** EntryPtr = LookupSet.Find(Key);
 
@@ -310,7 +310,7 @@ public:
 	 * @return Maximum number of entries.
 	 * @see Empty, Num
 	 */
-	FORCEINLINE int32 Max() const
+	inline int32 Max() const
 	{
 		return MaxNumElements;
 	}
@@ -321,7 +321,7 @@ public:
 	 * @return Number of entries.
 	 * @see Empty, Max
 	 */
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return LookupSet.Num();
 	}
@@ -384,7 +384,7 @@ public:
 	 *
 	 * @return Copy of removed value.
 	 */
-	FORCEINLINE ValueType RemoveLeastRecent()
+	inline ValueType RemoveLeastRecent()
 	{
 		check(LeastRecent);
 		ValueType LeastRecentElement = MoveTemp(LeastRecent->Value);
@@ -397,7 +397,7 @@ public:
 	 *
 	 * @return Copy of the least recent value.
 	 */
-	FORCEINLINE const ValueType GetLeastRecent() const
+	inline const ValueType GetLeastRecent() const
 	{
 		check(LeastRecent);
 		return LeastRecent->Value;
@@ -408,7 +408,7 @@ public:
 	*
 	* @return Copy of removed value.
 	*/
-	FORCEINLINE ValueType RemoveMostRecent()
+	inline ValueType RemoveMostRecent()
 	{
 		check(MostRecent);
 		ValueType MostRecentElement = MoveTemp(MostRecent->Value);
@@ -416,7 +416,7 @@ public:
 		return MostRecentElement;
 	}
 
-	FORCEINLINE void MarkAsRecent(const FSetElementId& LRUNode)
+	inline void MarkAsRecent(const FSetElementId& LRUNode)
 	{
 		MarkAsRecent(*LookupSet[LRUNode]);
 	}
@@ -433,28 +433,28 @@ public:
 	{
 	public:
 
-		FORCEINLINE TBaseIterator()
+		inline TBaseIterator()
 			: CurrentEntry(nullptr)
 		{ }
 
-		FORCEINLINE TBaseIterator(const TPsoLruCache& Cache)
+		inline TBaseIterator(const TPsoLruCache& Cache)
 			: CurrentEntry(Cache.MostRecent)
 		{ }
 
 	public:
 
-		FORCEINLINE TBaseIterator& operator++()
+		inline TBaseIterator& operator++()
 		{
 			Increment();
 			return *this;
 		}
 
-		FORCEINLINE friend bool operator==(const TBaseIterator& Lhs, const TBaseIterator& Rhs)
+		inline friend bool operator==(const TBaseIterator& Lhs, const TBaseIterator& Rhs)
 		{
 			return Lhs.CurrentEntry == Rhs.CurrentEntry;
 		}
 
-		FORCEINLINE friend bool operator!=(const TBaseIterator& Lhs, const TBaseIterator& Rhs)
+		inline friend bool operator!=(const TBaseIterator& Lhs, const TBaseIterator& Rhs)
 		{
 			return Lhs.CurrentEntry != Rhs.CurrentEntry;
 		}
@@ -471,25 +471,25 @@ public:
 			return CurrentEntry->Value;
 		}
 
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{
 			return (CurrentEntry != nullptr);
 		}
 
-		FORCEINLINE bool operator!() const
+		inline bool operator!() const
 		{
 			return !(bool)*this;
 		}
 
 	public:
 
-		FORCEINLINE KeyType& Key() const
+		inline KeyType& Key() const
 		{
 			check(CurrentEntry != nullptr);
 			return CurrentEntry->Key;
 		}
 
-		FORCEINLINE ValueType& Value() const
+		inline ValueType& Value() const
 		{
 			check(CurrentEntry != nullptr);
 			return CurrentEntry->Value;
@@ -522,11 +522,11 @@ public:
 	{
 	public:
 
-		FORCEINLINE TConstIterator()
+		inline TConstIterator()
 			: TBaseIterator<true>()
 		{ }
 
-		FORCEINLINE TConstIterator(const TPsoLruCache& Cache)
+		inline TConstIterator(const TPsoLruCache& Cache)
 			: TBaseIterator<true>(Cache)
 		{ }
 	};
@@ -540,18 +540,18 @@ public:
 	{
 	public:
 
-		FORCEINLINE TIterator()
+		inline TIterator()
 			: TBaseIterator<false>()
 			, Cache(nullptr)
 		{ }
 
-		FORCEINLINE TIterator(TPsoLruCache& InCache)
+		inline TIterator(TPsoLruCache& InCache)
 			: TBaseIterator<false>(InCache)
 			, Cache(&InCache)
 		{ }
 
 		/** Removes the current element from the cache and increments the iterator. */
-		FORCEINLINE void RemoveCurrentAndIncrement()
+		inline void RemoveCurrentAndIncrement()
 		{
 			check(Cache != nullptr);
 
@@ -572,7 +572,7 @@ protected:
 	 *
 	 * @param Entry The entry to mark.
 	 */
-	FORCEINLINE void MarkAsRecent(FCacheEntry& Entry)
+	inline void MarkAsRecent(FCacheEntry& Entry)
 	{
 		check(LeastRecent != nullptr);
 		check(MostRecent != nullptr);
@@ -597,7 +597,7 @@ protected:
 	 *
 	 * @param Entry The entry to remove.
 	 */
-	FORCEINLINE void Remove(FCacheEntry* Entry)
+	inline void Remove(FCacheEntry* Entry)
 	{
 		if (Entry == nullptr)
 		{

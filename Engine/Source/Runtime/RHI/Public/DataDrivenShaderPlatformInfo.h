@@ -151,67 +151,67 @@ public:
 	RHI_API static void Initialize();
 	RHI_API static const EShaderPlatform GetShaderPlatformFromName(const FName ShaderPlatformName);
 
-	static FORCEINLINE_DEBUGGABLE const FName GetName(const FStaticShaderPlatform Platform)
+	static inline const FName GetName(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].Name;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const FName GetPlatformName(const FStaticShaderPlatform Platform)
+	static inline const FName GetPlatformName(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].PlatformName;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const FName GetShaderFormat(const FStaticShaderPlatform Platform)
+	static inline const FName GetShaderFormat(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].ShaderFormat;
 	}
 
-	static FORCEINLINE_DEBUGGABLE uint32 GetShaderPlatformPropertiesHash(const FStaticShaderPlatform Platform)
+	static inline uint32 GetShaderPlatformPropertiesHash(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].ShaderPropertiesHash;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsLanguageD3D(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsLanguageD3D(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].Language == LANGUAGE_D3D;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsLanguageMetal(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsLanguageMetal(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].Language == LANGUAGE_Metal;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsLanguageOpenGL(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsLanguageOpenGL(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].Language == LANGUAGE_OpenGL;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsLanguageVulkan(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsLanguageVulkan(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].Language == LANGUAGE_Vulkan;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsLanguageSony(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsLanguageSony(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].Language == LANGUAGE_Sony;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsLanguageNintendo(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsLanguageNintendo(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].Language == LANGUAGE_Nintendo;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const FName GetLanguage(const FStaticShaderPlatform Platform)
+	static inline const FName GetLanguage(const FStaticShaderPlatform Platform)
 	{
 		if(IsValid(Platform))
 		{
@@ -220,529 +220,529 @@ public:
 		return NAME_None;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const ERHIFeatureLevel::Type GetMaxFeatureLevel(const FStaticShaderPlatform Platform)
+	static inline const ERHIFeatureLevel::Type GetMaxFeatureLevel(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].MaxFeatureLevel;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsMobile(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsMobile(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bIsMobile;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsMetalMRT(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsMetalMRT(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bIsMetalMRT;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsPC(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsPC(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bIsPC;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsConsole(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsConsole(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bIsConsole;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsAndroidOpenGLES(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsAndroidOpenGLES(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bIsAndroidOpenGLES;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsDebugViewShaders(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsDebugViewShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsDebugViewShaders;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsMobileMultiView(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsMobileMultiView(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsMobileMultiView;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsArrayTextureCompression(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsArrayTextureCompression(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsArrayTextureCompression;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsDistanceFields(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsDistanceFields(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsDistanceFields;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsDiaphragmDOF(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsDiaphragmDOF(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsDiaphragmDOF;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsRGBColorBuffer(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsRGBColorBuffer(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRGBColorBuffer;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsPercentageCloserShadows(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsPercentageCloserShadows(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsPercentageCloserShadows;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsIndexBufferUAVs(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsIndexBufferUAVs(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsIndexBufferUAVs;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsInstancedStereo(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsInstancedStereo(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsInstancedStereo;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const ERHIFeatureSupport GetSupportsMultiViewport(const FStaticShaderPlatform Platform)
+	static inline const ERHIFeatureSupport GetSupportsMultiViewport(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return ERHIFeatureSupport(Infos[Platform].SupportsMultiViewport);
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsMSAA(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsMSAA(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsMSAA;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupports4ComponentUAVReadWrite(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupports4ComponentUAVReadWrite(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupports4ComponentUAVReadWrite;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsSwapchainUAVs(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsSwapchainUAVs(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsSwapchainUAVs;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsShaderRootConstants(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsShaderRootConstants(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsShaderRootConstants;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsShaderBundleDispatch(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsShaderBundleDispatch(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsShaderBundleDispatch;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsRenderTargetWriteMask(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsRenderTargetWriteMask(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRenderTargetWriteMask;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportSceneDataCompressedTransforms(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportSceneDataCompressedTransforms(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsSceneDataCompressedTransforms;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsRayTracing(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsRayTracing(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsRayTracingShaders(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsRayTracingShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingShaders;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsInlineRayTracing(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsInlineRayTracing(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsInlineRayTracing;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetRequiresBindlessForInlineRayTracing(const FStaticShaderPlatform Platform)
+	static inline const bool GetRequiresBindlessForInlineRayTracing(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bInlineRayTracingRequiresBindless;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsRayTracingCallableShaders(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsRayTracingCallableShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingCallableShaders;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsRayTracingProceduralPrimitive(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsRayTracingProceduralPrimitive(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingProceduralPrimitive;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsRayTracingTraversalStatistics(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsRayTracingTraversalStatistics(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingTraversalStatistics;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsRayTracingIndirectInstanceData(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsRayTracingIndirectInstanceData(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingIndirectInstanceData;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsRayTracingClusterOps(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsRayTracingClusterOps(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingClusterOps;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsPathTracing(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsPathTracing(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsPathTracing;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsShaderExecutionReordering(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsShaderExecutionReordering(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsShaderExecutionReordering;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsComputeFramework(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsComputeFramework(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsComputeFramework;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsAnisotropicMaterials(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsAnisotropicMaterials(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsAnisotropicMaterials;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetTargetsTiledGPU(const FStaticShaderPlatform Platform)
+	static inline const bool GetTargetsTiledGPU(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bTargetsTiledGPU;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetNeedsOfflineCompiler(const FStaticShaderPlatform Platform)
+	static inline const bool GetNeedsOfflineCompiler(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bNeedsOfflineCompiler;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsUnrestrictedHalfFloatBuffers(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsUnrestrictedHalfFloatBuffers(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsUnrestrictedHalfFloatBuffers;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const ERHIFeatureSupport GetSupportsWaveOperations(const FStaticShaderPlatform Platform)
+	static inline const ERHIFeatureSupport GetSupportsWaveOperations(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return ERHIFeatureSupport(Infos[Platform].bSupportsWaveOperations);
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsWavePermute(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsWavePermute(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsWavePermute;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const uint32 GetMinimumWaveSize(const FStaticShaderPlatform Platform)
+	static inline const uint32 GetMinimumWaveSize(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].MinimumWaveSize;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const uint32 GetMaximumWaveSize(const FStaticShaderPlatform Platform)
+	static inline const uint32 GetMaximumWaveSize(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].MaximumWaveSize;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsTemporalHistoryUpscale(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsTemporalHistoryUpscale(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsTemporalHistoryUpscale;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsGPUScene(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsGPUScene(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsGPUScene;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetRequiresExplicit128bitRT(const FStaticShaderPlatform Platform)
+	static inline const bool GetRequiresExplicit128bitRT(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bRequiresExplicit128bitRT;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsPrimitiveShaders(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsPrimitiveShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsPrimitiveShaders;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsUInt64ImageAtomics(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsUInt64ImageAtomics(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsUInt64ImageAtomics;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetRequiresVendorExtensionsForAtomics(const FStaticShaderPlatform Platform)
+	static inline const bool GetRequiresVendorExtensionsForAtomics(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bRequiresVendorExtensionsForAtomics;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsNanite(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsNanite(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsNanite;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsLumenGI(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsLumenGI(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsLumenGI;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsSSDIndirect(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsSSDIndirect(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsSSDIndirect;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsRTIndexFromVS(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsRTIndexFromVS(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRTIndexFromVS;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsIntrinsicWaveOnce(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsIntrinsicWaveOnce(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsIntrinsicWaveOnce;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsConservativeRasterization(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsConservativeRasterization(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsConservativeRasterization;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsGen5TemporalAA(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsGen5TemporalAA(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsGen5TemporalAA;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsDualSourceBlending(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsDualSourceBlending(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsDualSourceBlending;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetRequiresGeneratePrevTransformBuffer(const FStaticShaderPlatform Platform)
+	static inline const bool GetRequiresGeneratePrevTransformBuffer(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bRequiresGeneratePrevTransformBuffer;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetRequiresRenderTargetDuringRaster(const FStaticShaderPlatform Platform)
+	static inline const bool GetRequiresRenderTargetDuringRaster(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bRequiresRenderTargetDuringRaster;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetRequiresDisableForwardLocalLights(const FStaticShaderPlatform Platform)
+	static inline const bool GetRequiresDisableForwardLocalLights(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bRequiresDisableForwardLocalLights;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetCompileSignalProcessingPipeline(const FStaticShaderPlatform Platform)
+	static inline const bool GetCompileSignalProcessingPipeline(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bCompileSignalProcessingPipeline;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsMeshShadersTier0(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsMeshShadersTier0(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsMeshShadersTier0;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsMeshShadersTier1(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsMeshShadersTier1(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsMeshShadersTier1;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsMeshShadersWithClipDistance(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsMeshShadersWithClipDistance(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsMeshShadersWithClipDistance;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const uint32 GetMaxMeshShaderThreadGroupSize(const FStaticShaderPlatform Platform)
+	static inline const uint32 GetMaxMeshShaderThreadGroupSize(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].MaxMeshShaderThreadGroupSize;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetRequiresUnwrappedMeshShaderArgs(const FStaticShaderPlatform Platform)
+	static inline const bool GetRequiresUnwrappedMeshShaderArgs(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bRequiresUnwrappedMeshShaderArgs;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsPerPixelDBufferMask(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsPerPixelDBufferMask(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsPerPixelDBufferMask;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsHlslcc(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsHlslcc(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bIsHlslcc;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsDxc(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsDxc(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsDxc;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsSPIRV(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsSPIRV(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bIsSPIRV;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsVariableRateShading(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsVariableRateShading(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsVariableRateShading;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const uint32 GetNumberOfComputeThreads(const FStaticShaderPlatform Platform)
+	static inline const uint32 GetNumberOfComputeThreads(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].NumberOfComputeThreads;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetWaterUsesSimpleForwardShading(const FStaticShaderPlatform Platform)
+	static inline const bool GetWaterUsesSimpleForwardShading(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bWaterUsesSimpleForwardShading;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsHairStrandGeometry(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsHairStrandGeometry(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsHairStrandGeometry;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsDOFHybridScattering(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsDOFHybridScattering(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsDOFHybridScattering;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetNeedsExtraMobileFrames(const FStaticShaderPlatform Platform)
+	static inline const bool GetNeedsExtraMobileFrames(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bNeedsExtraMobileFrames;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsHZBOcclusion(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsHZBOcclusion(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsHZBOcclusion;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsWaterIndirectDraw(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsWaterIndirectDraw(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsWaterIndirectDraw;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsAsyncPipelineCompilation(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsAsyncPipelineCompilation(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsAsyncPipelineCompilation;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsVertexShaderSRVs(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsVertexShaderSRVs(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsVertexShaderSRVs;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const ERHIFeatureSupport GetSupportsVertexShaderUAVs(const FStaticShaderPlatform Platform)
+	static inline const ERHIFeatureSupport GetSupportsVertexShaderUAVs(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return ERHIFeatureSupport(Infos[Platform].bSupportsVertexShaderUAVs);
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsTypedBufferSRVs(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsTypedBufferSRVs(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsTypedBufferSRVs;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsManualVertexFetch(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsManualVertexFetch(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsManualVertexFetch;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetRequiresReverseCullingOnMobile(const FStaticShaderPlatform Platform)
+	static inline const bool GetRequiresReverseCullingOnMobile(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bRequiresReverseCullingOnMobile;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetOverrideFMaterial_NeedsGBufferEnabled(const FStaticShaderPlatform Platform)
+	static inline const bool GetOverrideFMaterial_NeedsGBufferEnabled(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bOverrideFMaterial_NeedsGBufferEnabled;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsFFTBloom(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsFFTBloom(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsFFTBloom;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsVertexShaderLayer(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsVertexShaderLayer(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsVertexShaderLayer;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsBindless(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsBindless(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsBindless;
@@ -750,126 +750,126 @@ public:
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "GetBindlessSupport is now GetSupportsBindless")
-	static FORCEINLINE_DEBUGGABLE const ERHIBindlessSupport GetBindlessSupport(const FStaticShaderPlatform Platform)
+	static inline const ERHIBindlessSupport GetBindlessSupport(const FStaticShaderPlatform Platform)
 	{
 		return GetSupportsBindless(Platform) ? ERHIBindlessSupport::AllShaderTypes : ERHIBindlessSupport::Unsupported;
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	static FORCEINLINE_DEBUGGABLE const ERHIStaticShaderBindingLayoutSupport GetStaticShaderBindingLayoutSupport(const FStaticShaderPlatform Platform)
+	static inline const ERHIStaticShaderBindingLayoutSupport GetStaticShaderBindingLayoutSupport(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return static_cast<ERHIStaticShaderBindingLayoutSupport>(Infos[Platform].StaticShaderBindingLayoutSupport);
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsVolumeTextureAtomics(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsVolumeTextureAtomics(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bSupportsVolumeTextureAtomics;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsPipelineShaders(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsPipelineShaders(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bSupportsShaderPipelines;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsROV(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsROV(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bSupportsROV;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsOIT(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsOIT(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bSupportsOIT;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetIsPreviewPlatform(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsPreviewPlatform(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bIsPreviewPlatform;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const ERHIFeatureSupport GetSupportsRealTypes(const FStaticShaderPlatform Platform)
+	static inline const ERHIFeatureSupport GetSupportsRealTypes(const FStaticShaderPlatform Platform)
 	{
 		return ERHIFeatureSupport(Infos[Platform].bSupportsRealTypes);
 	}
 
-	static FORCEINLINE_DEBUGGABLE const uint32 GetEnablesHLSL2021ByDefault(const FStaticShaderPlatform Platform)
+	static inline const uint32 GetEnablesHLSL2021ByDefault(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].EnablesHLSL2021ByDefault;
 	}
 	
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsClipDistance(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsClipDistance(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsClipDistance;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsNNEShaders(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsNNEShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsNNEShaders;
 	}
 	
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsUniformBufferObjects(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsUniformBufferObjects(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsUniformBufferObjects;
 	}
 	
-	static FORCEINLINE_DEBUGGABLE const bool GetRequiresBindfulUtilityShaders(const FStaticShaderPlatform Platform)
+	static inline const bool GetRequiresBindfulUtilityShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bRequiresBindfulUtilityShaders;
 	}
 	
-	static FORCEINLINE_DEBUGGABLE const uint32 GetMaxSamplers(const FStaticShaderPlatform Platform)
+	static inline const uint32 GetMaxSamplers(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].MaxSamplers;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsBarycentricsIntrinsics(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsBarycentricsIntrinsics(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].SupportsBarycentricsIntrinsics;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const ERHIFeatureSupport GetSupportsBarycentricsSemantic(const FStaticShaderPlatform Platform)
+	static inline const ERHIFeatureSupport GetSupportsBarycentricsSemantic(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return ERHIFeatureSupport(Infos[Platform].SupportsBarycentricsSemantic);
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsWave64(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsWave64(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsWave64;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsIndependentSamplers(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsIndependentSamplers(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsIndependentSamplers;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsWorkGraphs(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsWorkGraphs(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsWorkGraphs;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsWorkGraphsTier1_1(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsWorkGraphsTier1_1(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsWorkGraphsTier1_1;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsDLSSShaders(const FStaticShaderPlatform Platform)
+	static inline const bool GetSupportsDLSSShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsDLSSShaders;
 	}
 
-	static FORCEINLINE_DEBUGGABLE const bool IsValid(const FStaticShaderPlatform Platform)
+	static inline const bool IsValid(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bContainsValidPlatformInfo;
 	}
@@ -883,7 +883,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	RHI_API static TMap<FString, TFunction<bool(const FStaticShaderPlatform Platform)>> PropertyToShaderPlatformFunctionMap;
 #endif
 
-	static FORCEINLINE_DEBUGGABLE const void OverrideShaderFormatForShaderPlatform(const FStaticShaderPlatform Platform, FName ShaderFormat)
+	static inline const void OverrideShaderFormatForShaderPlatform(const FStaticShaderPlatform Platform, FName ShaderFormat)
 	{
 		check(IsValid(Platform));
 		Infos[Platform].ShaderFormat = ShaderFormat;
@@ -898,7 +898,7 @@ private:
 #if USE_STATIC_SHADER_PLATFORM_ENUMS || USE_STATIC_FEATURE_LEVEL_ENUMS || USE_STATIC_SHADER_PLATFORM_INFO
 
 #define IMPLEMENT_DDPSPI_SETTING_WITH_RETURN_TYPE(ReturnType, Function, Value) \
-	static FORCEINLINE_DEBUGGABLE const ReturnType Function(const FStaticShaderPlatform Platform) \
+	static inline const ReturnType Function(const FStaticShaderPlatform Platform) \
 	{ \
 		checkSlow(!FGenericDataDrivenShaderPlatformInfo::IsValid(Platform) || FGenericDataDrivenShaderPlatformInfo::Function(Platform) == Value); \
 		return Value; \

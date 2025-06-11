@@ -40,7 +40,7 @@ struct FRHILockTracker
 		OutstandingTextureLocks.Emplace(Desc, InArguments.LockMode, InData, bInDirectBufferWrite);
 	}
 
-	FORCEINLINE_DEBUGGABLE FTextureLockParams Unlock(const FRHILockedTextureDesc& InDesc)
+	inline FTextureLockParams Unlock(const FRHILockedTextureDesc& InDesc)
 	{
 		for (int32 Index = 0; Index < OutstandingTextureLocks.Num(); Index++)
 		{
@@ -68,7 +68,7 @@ struct FRHILockTracker
 		bool bDirectLock; //did we call the normal flushing/updating lock?
 		bool bCreateLock; //did we lock to immediately initialize a newly created buffer?
 
-		FORCEINLINE_DEBUGGABLE FLockParams(void* InRHIBuffer, void* InBuffer, uint32 InOffset, uint32 InBufferSize, EResourceLockMode InLockMode, bool bInbDirectLock, bool bInCreateLock)
+		inline FLockParams(void* InRHIBuffer, void* InBuffer, uint32 InOffset, uint32 InBufferSize, EResourceLockMode InLockMode, bool bInbDirectLock, bool bInCreateLock)
 			: RHIBuffer(InRHIBuffer)
 			, Buffer(InBuffer)
 			, BufferSize(InBufferSize)
@@ -98,7 +98,7 @@ struct FRHILockTracker
 	FRHILockTracker()
 	{}
 
-	FORCEINLINE_DEBUGGABLE void Lock(void* RHIBuffer, void* Buffer, uint32 Offset, uint32 SizeRHI, EResourceLockMode LockMode, bool bInDirectBufferWrite = false, bool bInCreateLock = false)
+	inline void Lock(void* RHIBuffer, void* Buffer, uint32 Offset, uint32 SizeRHI, EResourceLockMode LockMode, bool bInDirectBufferWrite = false, bool bInCreateLock = false)
 	{
 #if DO_CHECK
 		for (auto& Parms : OutstandingLocks)
@@ -108,7 +108,7 @@ struct FRHILockTracker
 #endif
 		OutstandingLocks.Add(FLockParams(RHIBuffer, Buffer, Offset, SizeRHI, LockMode, bInDirectBufferWrite, bInCreateLock));
 	}
-	FORCEINLINE_DEBUGGABLE FLockParams Unlock(void* RHIBuffer, uint32 Offset = 0)
+	inline FLockParams Unlock(void* RHIBuffer, uint32 Offset = 0)
 	{
 		for (int32 Index = 0; Index < OutstandingLocks.Num(); Index++)
 		{
@@ -124,7 +124,7 @@ struct FRHILockTracker
 	}
 
 	template<class TIndexOrVertexBufferPointer>
-	FORCEINLINE_DEBUGGABLE void AddUnlockFence(TIndexOrVertexBufferPointer* Buffer, FRHICommandListImmediate& RHICmdList, const FLockParams& LockParms)
+	inline void AddUnlockFence(TIndexOrVertexBufferPointer* Buffer, FRHICommandListImmediate& RHICmdList, const FLockParams& LockParms)
 	{
 		if (LockParms.LockMode != RLM_WriteOnly || !(Buffer->GetUsage() & BUF_Volatile))
 		{
@@ -132,7 +132,7 @@ struct FRHILockTracker
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void WaitForUnlock(void* RHIBuffer)
+	inline void WaitForUnlock(void* RHIBuffer)
 	{
 		for (int32 Index = 0; Index < OutstandingUnlocks.Num(); Index++)
 		{
@@ -145,7 +145,7 @@ struct FRHILockTracker
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void FlushCompleteUnlocks()
+	inline void FlushCompleteUnlocks()
 	{
 		uint32 Count = OutstandingUnlocks.Num();
 		for (uint32 Index = 0; Index < Count; Index++)

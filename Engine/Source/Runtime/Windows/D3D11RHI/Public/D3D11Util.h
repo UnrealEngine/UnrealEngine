@@ -108,7 +108,7 @@ FString GetD3D11ErrorString(HRESULT ErrorCode, ID3D11Device* Device);
 * @param Face - ECubeFace type to convert
 * @return D3D cube face enum value
 */
-FORCEINLINE uint32 GetD3D11CubeFace(ECubeFace Face)
+inline uint32 GetD3D11CubeFace(ECubeFace Face)
 {
 	switch(Face)
 	{
@@ -229,9 +229,9 @@ public:
 	~FD3D11BoundRenderTargets();
 
 	/** Accessors. */
-	FORCEINLINE int32 GetNumActiveTargets() const { return NumActiveTargets; }
-	FORCEINLINE ID3D11RenderTargetView* GetRenderTargetView(int32 TargetIndex) { return RenderTargetViews[TargetIndex]; }
-	FORCEINLINE ID3D11DepthStencilView* GetDepthStencilView() { return DepthStencilView; }
+	inline int32 GetNumActiveTargets() const { return NumActiveTargets; }
+	inline ID3D11RenderTargetView* GetRenderTargetView(int32 TargetIndex) { return RenderTargetViews[TargetIndex]; }
+	inline ID3D11DepthStencilView* GetDepthStencilView() { return DepthStencilView; }
 
 private:
 	/** Active render target views. */

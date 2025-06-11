@@ -15,9 +15,9 @@ public:
 	FRHIShaderLibrary(EShaderPlatform InPlatform, FString const& InName) : FRHIResource(RRT_ShaderLibrary), Platform(InPlatform), LibraryName(InName), LibraryId(GetTypeHash(InName)) {}
 	virtual ~FRHIShaderLibrary() {}
 
-	FORCEINLINE EShaderPlatform GetPlatform(void) const { return Platform; }
-	FORCEINLINE const FString& GetName(void) const { return LibraryName; }
-	FORCEINLINE uint32 GetId(void) const { return LibraryId; }
+	inline EShaderPlatform GetPlatform(void) const { return Platform; }
+	inline const FString& GetName(void) const { return LibraryName; }
+	inline uint32 GetId(void) const { return LibraryId; }
 
 	virtual bool IsNativeLibrary() const = 0;
 	virtual int32 GetNumShaderMaps() const = 0;
