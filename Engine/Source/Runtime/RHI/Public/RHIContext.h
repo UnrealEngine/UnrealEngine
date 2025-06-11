@@ -30,6 +30,7 @@ struct FRayTracingGeometryInstance;
 struct FRayTracingShaderBindings;
 struct FRayTracingGeometrySegment;
 struct FRayTracingGeometryBuildParams;
+struct FRayTracingClusterOperationParams;
 struct FRayTracingSceneBuildParams;
 struct FRayTracingLocalShaderBindings;
 enum class ERayTracingBindingType : uint8;
@@ -467,6 +468,11 @@ public:
 	}
 #endif // WITH_MGPU
 
+	virtual void RHIExecuteMultiIndirectClusterOperation(const FRayTracingClusterOperationParams& Params)
+	{
+		checkNoEntry();
+	}
+
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
 	{
 		checkNoEntry();
@@ -625,6 +631,46 @@ struct FRayTracingSceneBuildParams
 	FRayTracingSceneBuildParams& operator=(FRayTracingSceneBuildParams&&) = default;
 	~FRayTracingSceneBuildParams() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+};
+
+struct FRayTracingClusterOperationParams
+{
+	FRayTracingClusterOperationInitializer Initializer;
+
+	struct FResourceBuffers
+	{
+		static const uint32 InAdditionalResourceCount = 4;
+		typedef TArray<FRHIBuffer*, TInlineAllocator<InAdditionalResourceCount>> FAdditionalResourcesArray;
+
+		struct FInResources
+		{
+			uint64 ResultCountOffsetInBytes = 0;			// Offset (in bytes) to where the count is in the ResultCount resource
+			uint64 DescriptorsOffsetInBytes = 0;			// Offset (in bytes) to where the descriptors array starts in the Descriptors resource
+			uint64 ScratchOffsetInBytes = 0;				// Offset (in bytes) to where the scratch memory starts in the Scratch resource
+
+			FRHIBuffer* ResultCount = nullptr;				// The number of AS to build, instantiate, or move
+			FRHIBuffer* Descriptors = nullptr;				// Array of descriptors
+			FRHIBuffer* Scratch = nullptr;					// Scratch memory
+
+			FAdditionalResourcesArray AdditionalResources;	// List of additional resources that need to be resident for this operation
+		} In;
+
+		struct FInOutResources
+		{
+			uint64 AddressesOffsetInBytes = 0;				// Offset (in bytes) to where the addresses array starts in the Addresses resource
+
+			FRHIBuffer* Addresses = nullptr;				// Addresseses of CLAS, CLAS Templates, or BLAS
+		} InOut;
+
+		struct FOutResources
+		{
+			uint64 SizesOffsetInBytes = 0;					// Offset (in bytes) to where the output sizes array starts in the Sizes resource
+			uint64 AccelerationStructuresOffsetInBytes = 0;	// Offset (in bytes) to where the output acceleration structures array starts in the AccelerationStructures resource
+
+			FRHIBuffer* Sizes = nullptr;					// Sizes (in bytes) of CLAS, CLAS Templates, or BLAS
+			FRHIBuffer* AccelerationStructures = nullptr;	// CLAS, CLAS Template, or BLAS
+		} Out;
+	} Resources;
 };
 
 struct FCopyBufferRegionParams

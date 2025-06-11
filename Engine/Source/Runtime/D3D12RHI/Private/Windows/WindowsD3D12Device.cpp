@@ -1486,6 +1486,24 @@ void FD3D12DynamicRHI::Init()
 	if (IsRHIDeviceNVIDIA() && UE::RHICore::AllowVendorDevice())
 	{
 		const NvAPI_Status NvStatus = NvAPI_Initialize();
+
+		NvU32 PipelineFlags = NVAPI_D3D12_PIPELINE_CREATION_STATE_FLAGS_NONE;
+
+		// Helper to allow all pipeline state capabilities to test and accumulate their support, so all can be applied atomically
+		auto CheckPipelineStateCap = [&](NVAPI_D3D12_PIPELINE_CREATION_STATE_FLAGS Flag) -> bool
+			{
+				NVAPI_D3D12_SET_CREATE_PIPELINE_STATE_OPTIONS_PARAMS PipelineStateOptions;
+				PipelineStateOptions.version = NVAPI_D3D12_SET_CREATE_PIPELINE_STATE_OPTIONS_PARAMS_VER;
+				PipelineStateOptions.flags = Flag;
+
+				if (NvAPI_D3D12_SetCreatePipelineStateOptions(GetAdapter().GetD3DDevice5(), &PipelineStateOptions) == NVAPI_OK)
+				{
+					PipelineFlags |= Flag;
+					return true;
+				}
+				return false;
+			};
+
 		if (NvStatus == NVAPI_OK)
 		{
 			NvAPI_Status NvStatusAtomicU64 = NvAPI_D3D12_IsNvShaderExtnOpCodeSupported(GetAdapter().GetD3DDevice(), NV_EXTN_OP_UINT64_ATOMIC, &bHasVendorSupportForAtomic64);
@@ -1517,6 +1535,30 @@ void FD3D12DynamicRHI::Init()
 			else
 			{
 				UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Shader Execution Reordering NOT supported!"));
+			}
+
+			// Ray Tracing Cluster Ops
+			{
+				GRHIGlobals.RayTracing.SupportsClusterOps = false;
+
+				NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAPS ClusterOpsCaps = {};
+				NvAPI_Status NvStatusRayTracingClusterOps = NvAPI_D3D12_GetRaytracingCaps(GetAdapter().GetD3DDevice5(), NVAPI_D3D12_RAYTRACING_CAPS_TYPE_CLUSTER_OPERATIONS, &ClusterOpsCaps, sizeof(NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAPS));
+
+				if (NvStatusRayTracingClusterOps == NVAPI_OK && ClusterOpsCaps == NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAP_STANDARD)
+				{
+					GRHIGlobals.RayTracing.SupportsClusterOps = CheckPipelineStateCap(NVAPI_D3D12_PIPELINE_CREATION_STATE_FLAGS_ENABLE_CLUSTER_SUPPORT);
+				}
+
+				if (GRHIGlobals.RayTracing.SupportsClusterOps)
+				{
+					GRHIGlobals.RayTracing.ClusterAccelerationStructureAlignment = NVAPI_D3D12_RAYTRACING_CLAS_BYTE_ALIGNMENT;
+					GRHIGlobals.RayTracing.ClusterAccelerationStructureTemplateAlignment = NVAPI_D3D12_RAYTRACING_CLUSTER_TEMPLATE_BYTE_ALIGNMENT;
+					UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Ray Tracing Cluster Operations supported and enabled"));
+				}
+				else
+				{
+					UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Ray Tracing Cluster Operations not supported on this device"));
+				}
 			}
 		}
 		else
@@ -1559,6 +1601,25 @@ void FD3D12DynamicRHI::Init()
 		{
 			DisableRayTracingSupport();
 			UE_LOG(LogD3D12RHI, Warning, TEXT("Ray tracing is disabled for NVIDIA cards with the Pascal architecture."));
+		}
+
+		if (GRHISupportsRayTracing
+			&& PipelineFlags != NVAPI_D3D12_PIPELINE_CREATION_STATE_FLAGS_NONE)
+		{
+			// Set the accumulated feature flags for pipeline creation
+			NVAPI_D3D12_SET_CREATE_PIPELINE_STATE_OPTIONS_PARAMS PipelineStateOptions;
+			PipelineStateOptions.version = NVAPI_D3D12_SET_CREATE_PIPELINE_STATE_OPTIONS_PARAMS_VER;
+			PipelineStateOptions.flags = PipelineFlags;
+
+			NvAPI_Status Status = NvAPI_D3D12_SetCreatePipelineStateOptions(GetAdapter().GetD3DDevice5(), &PipelineStateOptions);
+			if (Status == NVAPI_OK)
+			{
+				UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Extended ray tracing pipeline state applied."));
+			}
+			else
+			{
+				checkf(0, TEXT("NvAPI SetCreatePipelineStateOptions failed, incompatible feature flags are enabled"));
+			}
 		}
 
 	} // if NVIDIA

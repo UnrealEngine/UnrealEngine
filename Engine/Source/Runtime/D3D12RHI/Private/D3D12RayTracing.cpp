@@ -27,6 +27,12 @@
 #include "RHIResourceUtils.h"
 #include "D3D12TextureReference.h"
 
+#include "NaniteRayTracingDefinitions.h"
+
+#if WITH_NVAPI
+DEFINE_ENUM_FLAG_OPERATORS(NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_FLAGS);
+#endif
+
 extern int32 GD3D12ExplicitViewDescriptorHeapSize;
 extern int32 GD3D12ExplicitViewDescriptorHeapOverflowReported;
 
@@ -140,6 +146,7 @@ DECLARE_CYCLE_STAT(TEXT("CreateShaderTable"), STAT_D3D12CreateShaderTable, STATG
 DECLARE_CYCLE_STAT(TEXT("BuildTopLevel"), STAT_D3D12BuildTLAS, STATGROUP_D3D12RayTracing);
 DECLARE_CYCLE_STAT(TEXT("BuildBottomLevel"), STAT_D3D12BuildBLAS, STATGROUP_D3D12RayTracing);
 DECLARE_CYCLE_STAT(TEXT("DispatchRays"), STAT_D3D12DispatchRays, STATGROUP_D3D12RayTracing);
+DECLARE_CYCLE_STAT(TEXT("ClusterOperation"), STAT_D3D12ClusterOperation, STATGROUP_D3D12RayTracing);
 
 static ERayTracingAccelerationStructureFlags GetRayTracingAccelerationStructureBuildFlags(const FRayTracingGeometryInitializer& Initializer);
 
@@ -644,11 +651,12 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 
 #if WITH_NVAPI
 	bool bReorderingDisabled = false;
+	bool bClusterOpsDisabled = false;
 	if (IsRHIDeviceNVIDIA())
 	{
-		// Enable the NVAPI extension to allow shader extensions in ray tracing for shader execution reordering
+		// Enable the NVAPI extension to allow shader extensions in ray tracing for shader execution reordering and cluster ops
 		NvAPI_Status NvapiStatus = NvAPI_D3D12_SetNvShaderExtnSlotSpaceLocalThread(RayTracingDevice, UE_HLSL_SLOT_NV_SHADER_EXTN, UE_HLSL_SPACE_NV_SHADER_EXTN);
-		bReorderingDisabled = ensureMsgf(NvapiStatus == NVAPI_OK, TEXT("NVAPI ERROR %d on setup extensions\n"), NvapiStatus);
+		bReorderingDisabled = bClusterOpsDisabled = ensureMsgf(NvapiStatus == NVAPI_OK, TEXT("NVAPI ERROR %d on setup extensions\n"), NvapiStatus);
 	}
 #endif
 
@@ -667,7 +675,7 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	}
 
 #if WITH_NVAPI
-	if (bReorderingDisabled)
+	if (bReorderingDisabled && bClusterOpsDisabled)
 	{
 		// Disable the NVAPI extension slot again after state object creation.
 		NvAPI_Status NvapiStatus = NvAPI_D3D12_SetNvShaderExtnSlotSpaceLocalThread(RayTracingDevice, ~0u, 0);
@@ -6016,6 +6024,364 @@ void FD3D12CommandContext::RHISetBindingsOnShaderBindingTable(
 	ParallelForWithExistingTaskContext(TEXT("SetRayTracingBindings"), MakeArrayView(TaskContexts), NumBindings, ItemsPerTask, BindingTask);
 
 	ShaderTableForDevice->bIsDirty = true;
+}
+
+// -------------------------------------------------------------------------------------------------------------------------
+//   Ray Tracing Cluster Operations
+// -------------------------------------------------------------------------------------------------------------------------
+
+// --- Helpers ---
+
+#if WITH_NVAPI
+static NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_FLAGS TranslateClusterOperationFlags(const ERayTracingClusterOperationFlags& Flags)
+{
+	NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_FLAGS Result = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_FLAG_NONE;
+
+	const bool bFastTrace = EnumHasAnyFlags(Flags, ERayTracingClusterOperationFlags::FAST_TRACE);
+	const bool bFastBuild = EnumHasAnyFlags(Flags, ERayTracingClusterOperationFlags::FAST_BUILD);
+
+	if (bFastTrace)
+	{
+		Result |= NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_FLAG_FAST_TRACE;
+	}
+
+	if (!bFastTrace && bFastBuild)
+	{
+		Result |= NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_FLAG_FAST_BUILD;
+	}
+
+	if (EnumHasAnyFlags(Flags, ERayTracingClusterOperationFlags::ALLOW_OMM))
+	{
+		Result |= NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_FLAG_ALLOW_OMM;
+	}
+
+	if (EnumHasAnyFlags(Flags, ERayTracingClusterOperationFlags::NO_OVERLAP))
+	{
+		Result |= NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_FLAG_NO_OVERLAP;
+	}
+
+	return Result;
+}
+
+static NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE TranslateClusterOperationMode(const ERayTracingClusterOperationMode& Mode)
+{
+	NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE Result = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_IMPLICIT_DESTINATIONS;
+
+	switch (Mode)
+	{
+	case ERayTracingClusterOperationMode::IMPLICIT_DESTINATIONS:
+		Result = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_IMPLICIT_DESTINATIONS;
+		break;
+
+	case ERayTracingClusterOperationMode::EXPLICIT_DESTINATIONS:
+		Result = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_EXPLICIT_DESTINATIONS;
+		break;
+
+	case ERayTracingClusterOperationMode::GET_SIZES:
+		Result = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_GET_SIZES;
+		break;
+
+	default:
+		checkNoEntry();
+		break;
+	}
+
+	return Result;
+}
+
+static DXGI_FORMAT TranslateCLASBuildOperationVertexFormat(const FRayTracingClusterOperationCLASInitializer& Initializer)
+{
+	DXGI_FORMAT Format = DXGI_FORMAT_UNKNOWN;
+	switch (Initializer.VertexFormat)
+	{
+	case VET_Float3:
+		Format = DXGI_FORMAT_R32G32B32_FLOAT;
+		break;
+	default:
+		checkNoEntry();
+		break;
+	}
+	check(Format != DXGI_FORMAT_UNKNOWN);
+	return Format;
+}
+
+static NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUT_TRIANGLES_DESC TranslateClusterTriangleDesc(const FRayTracingClusterOperationCLASInitializer& Initializer)
+{
+	NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUT_TRIANGLES_DESC TriangleDesc = {};
+	TriangleDesc.vertexFormat = TranslateCLASBuildOperationVertexFormat(Initializer);
+	TriangleDesc.maxGeometryIndexValue = Initializer.MaxGeometryIndex;
+	TriangleDesc.maxUniqueGeometryCountPerArg = Initializer.MaxUniqueGeometryCount;
+	TriangleDesc.maxTriangleCountPerArg = Initializer.MaxTriangleCount;
+	TriangleDesc.maxVertexCountPerArg = Initializer.MaxVertexCount;
+	TriangleDesc.maxTotalTriangleCount = Initializer.MaxTotalTriangleCount;
+	TriangleDesc.maxTotalVertexCount = Initializer.MaxTotalVertexCount;
+	TriangleDesc.minPositionTruncateBitCount = Initializer.MinPositionTruncateBitCount;
+	return TriangleDesc;
+}
+
+// --- Cluster Op Translation ---
+
+static uint32 TranslateMoveOperation(const FRayTracingClusterOperationMoveInitializer& Initializer, NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUTS& Inputs)
+{
+	Inputs.type = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_MOVE_CLUSTER_OBJECT;
+	Inputs.movesDesc.maxBytesMoved = Initializer.MaxBytes;
+
+	switch (Initializer.Type)
+	{
+	case ERayTracingClusterOperationMoveType::BOTTOM_LEVEL:
+		Inputs.movesDesc.type = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MOVE_TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE;
+		break;
+	case ERayTracingClusterOperationMoveType::CLUSTER_LEVEL:
+		Inputs.movesDesc.type = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MOVE_TYPE_CLUSTER_LEVEL_ACCELERATION_STRUCTURE;
+		break;
+	case ERayTracingClusterOperationMoveType::TEMPLATE:
+		Inputs.movesDesc.type = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MOVE_TYPE_TEMPLATE;
+		break;
+	default:
+		checkNoEntry();
+	}
+
+	check(sizeof(RAYTRACING_CLUSTER_OPS_MOVE_DESC) == sizeof(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_MOVE_ARGS));
+	return sizeof(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_MOVE_ARGS);
+}
+
+static uint32 TranslateCLASBuildOperation(const FRayTracingClusterOperationCLASInitializer& Initializer, NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUTS& Inputs)
+{
+	Inputs.type = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_BUILD_CLAS_FROM_TRIANGLES;
+	Inputs.trianglesDesc = TranslateClusterTriangleDesc(Initializer);
+
+	static_assert(sizeof(RAYTRACING_CLUSTER_OPS_BUILD_CLAS_DESC) == sizeof(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_TRIANGLE_CLUSTER_ARGS));
+	return sizeof(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_TRIANGLE_CLUSTER_ARGS);
+}
+
+static uint32 TranslateCLASTemplateBuildOperation(const FRayTracingClusterOperationCLASInitializer& Initializer, NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUTS& Inputs)
+{
+	Inputs.type = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_BUILD_CLUSTER_TEMPLATES_FROM_TRIANGLES;
+	Inputs.trianglesDesc = TranslateClusterTriangleDesc(Initializer);
+
+	static_assert(sizeof(RAYTRACING_CLUSTER_OPS_BUILD_CLAS_TEMPLATE_DESC) == sizeof(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_TRIANGLE_TEMPLATE_ARGS));
+	return sizeof(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_TRIANGLE_TEMPLATE_ARGS);
+}
+
+static uint32 TranslateCLASTemplateInstantiateOperation(const FRayTracingClusterOperationCLASInitializer& Initializer, NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUTS& Inputs)
+{
+	Inputs.type = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_INSTANTIATE_CLUSTER_TEMPLATES;
+	Inputs.trianglesDesc = TranslateClusterTriangleDesc(Initializer);
+
+	static_assert(sizeof(RAYTRACING_CLUSTER_OPS_INSTANTIATE_CLAS_TEMPLATE_DESC) == sizeof(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_INSTANTIATE_TEMPLATE_ARGS));
+	return sizeof(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_INSTANTIATE_TEMPLATE_ARGS);
+}
+
+static uint32 TranslateBLASBuildOperation(const FRayTracingClusterOperationBLASInitializer& Initializer, NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUTS& Inputs)
+{
+	Inputs.type = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_BUILD_BLAS_FROM_CLAS;
+	Inputs.clasDesc.maxTotalClasCount = Initializer.MaxTotalCLASCount;
+	Inputs.clasDesc.maxClasCountPerArg = Initializer.MaxCLASPerBLASCount;
+
+	check(sizeof(RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC) == sizeof(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_CLUSTER_ARGS));
+	return sizeof(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_CLUSTER_ARGS);
+}
+
+#endif // WITH_NVAPI
+
+// --- Memory Requirements ---
+
+// Determines memory requirements for the specified cluster operation
+FRayTracingClusterOperationSize FD3D12DynamicRHI::RHICalcRayTracingClusterOperationSize(const FRayTracingClusterOperationInitializer& Initializer)
+{
+#if WITH_NVAPI
+	NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUTS Inputs = {};
+	Inputs.maxArgCount = Initializer.MaxResultCount;
+	Inputs.mode = TranslateClusterOperationMode(Initializer.Mode);
+	Inputs.flags = TranslateClusterOperationFlags(Initializer.Flags);
+
+	switch (Initializer.Type)
+	{
+	case ERayTracingClusterOperationType::MOVE:
+		TranslateMoveOperation(Initializer.Operation.Move, Inputs);
+		break;
+
+	case ERayTracingClusterOperationType::CLAS_BUILD:
+		TranslateCLASBuildOperation(Initializer.Operation.CLAS, Inputs);
+		break;
+
+	case ERayTracingClusterOperationType::CLAS_BUILD_TEMPLATES:
+		TranslateCLASTemplateBuildOperation(Initializer.Operation.CLAS, Inputs);
+		break;
+
+	case ERayTracingClusterOperationType::CLAS_INSTANTIATE_TEMPLATES:
+		TranslateCLASTemplateInstantiateOperation(Initializer.Operation.CLAS, Inputs);
+		break;
+
+	case ERayTracingClusterOperationType::BLAS_BUILD:
+		TranslateBLASBuildOperation(Initializer.Operation.BLAS, Inputs);
+		break;
+
+	default:
+		checkNoEntry();
+		break;
+	}
+
+	NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_REQUIREMENTS_INFO Info = {};
+
+	NVAPI_GET_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_REQUIREMENTS_INFO_PARAMS Params;
+	Params.version = NVAPI_GET_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_REQUIREMENTS_INFO_PARAMS_VER;
+	Params.pInput = &Inputs;
+	Params.pInfo = &Info;
+
+	NvAPI_Status Result = NvAPI_D3D12_GetRaytracingMultiIndirectClusterOperationRequirementsInfo(GetAdapter().GetD3DDevice5(), &Params);
+	check(Result == NVAPI_OK);
+
+	FRayTracingClusterOperationSize Size = {};
+	Size.ResultMaxSizeInBytes = Info.resultDataMaxSizeInBytes;
+	Size.ScratchSizeInBytes = Info.scratchDataSizeInBytes;
+
+	return Size;
+#else
+	checkNoEntry();
+	return {};
+#endif // WITH_NVAPI
+}
+
+// --- Command List Functions ---
+
+// Validate arguments, resources, residency, and execute the specified cluster operation
+void FD3D12CommandContext::RHIExecuteMultiIndirectClusterOperation(const FRayTracingClusterOperationParams& Params)
+{
+#if WITH_NVAPI
+	TRACE_CPUPROFILER_EVENT_SCOPE(ExecuteMultiIndirectClusterOperation);
+	SCOPE_CYCLE_COUNTER(STAT_D3D12ClusterOperation);
+	LLM_SCOPE_BYNAME(TEXT("FD3D12RT/ClusterOperation"));
+
+	// Early out: no acceleration structures to build, instantiate, or move
+	if (Params.Initializer.MaxResultCount == 0) return;
+
+	// Validate resource buffers
+	checkf(Params.Resources.In.ResultCount != nullptr, TEXT("ExecuteMultiIndirectClusterOperation requires a valid result count input buffer"));
+	checkf(Params.Resources.In.Descriptors != nullptr, TEXT("ExecuteMultiIndirectClusterOperation requires a valid descriptors input buffer"));
+
+	checkf(Params.Resources.In.Scratch != nullptr, TEXT("ExecuteMultiIndirectClusterOperation requires a valid scratch input buffer"));
+
+	checkf(Params.Resources.InOut.Addresses != nullptr, TEXT("ExecuteMultiIndirectClusterOperation requires a valid addresses input/output buffer"));
+
+	if (Params.Initializer.Mode == ERayTracingClusterOperationMode::IMPLICIT_DESTINATIONS)
+	{
+		checkf(Params.Resources.Out.AccelerationStructures != nullptr, TEXT("ExecuteMultiIndirectClusterOperation requires a valid acceleration structures output buffer"));
+	}
+	if (Params.Initializer.Mode == ERayTracingClusterOperationMode::GET_SIZES)
+	{
+		checkf(Params.Resources.Out.Sizes != nullptr, TEXT("ExecuteMultiIndirectClusterOperation requires a valid sizes output buffer when in GET_SIZES mode"));
+	}
+
+	uint32 DescriptorStride = 0;
+
+	NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUTS Inputs = {};
+	Inputs.maxArgCount = Params.Initializer.MaxResultCount;
+	Inputs.mode = TranslateClusterOperationMode(Params.Initializer.Mode);
+	Inputs.flags = TranslateClusterOperationFlags(Params.Initializer.Flags);
+
+	switch (Params.Initializer.Type)
+	{
+	case ERayTracingClusterOperationType::MOVE:
+		DescriptorStride = TranslateMoveOperation(Params.Initializer.Operation.Move, Inputs);
+		break;
+
+	case ERayTracingClusterOperationType::CLAS_BUILD:
+		DescriptorStride = TranslateCLASBuildOperation(Params.Initializer.Operation.CLAS, Inputs);
+		break;
+
+	case ERayTracingClusterOperationType::CLAS_BUILD_TEMPLATES:
+		DescriptorStride = TranslateCLASTemplateBuildOperation(Params.Initializer.Operation.CLAS, Inputs);
+		break;
+
+	case ERayTracingClusterOperationType::CLAS_INSTANTIATE_TEMPLATES:
+		DescriptorStride = TranslateCLASTemplateInstantiateOperation(Params.Initializer.Operation.CLAS, Inputs);
+		break;
+
+	case ERayTracingClusterOperationType::BLAS_BUILD:
+		DescriptorStride = TranslateBLASBuildOperation(Params.Initializer.Operation.BLAS, Inputs);
+		break;
+
+	default:
+		checkNoEntry();
+		break;
+	}
+
+	// Inputs
+	FD3D12Buffer* InResultCount = FD3D12DynamicRHI::ResourceCast(Params.Resources.In.ResultCount, GetGPUIndex());
+	FD3D12Buffer* InDescriptors = FD3D12DynamicRHI::ResourceCast(Params.Resources.In.Descriptors, GetGPUIndex());
+
+	FD3D12Buffer* InScratch = FD3D12DynamicRHI::ResourceCast(Params.Resources.In.Scratch, GetGPUIndex());
+
+	// Input/Output
+	FD3D12Buffer* InOutAddresses = FD3D12DynamicRHI::ResourceCast(Params.Resources.InOut.Addresses, GetGPUIndex());
+
+	// Outputs
+	FD3D12Buffer* OutAccelerationStructures = FD3D12DynamicRHI::ResourceCast(Params.Resources.Out.AccelerationStructures, GetGPUIndex());
+	FD3D12Buffer* OutSizes = (Params.Resources.Out.Sizes != nullptr) ? FD3D12DynamicRHI::ResourceCast(Params.Resources.Out.Sizes, GetGPUIndex()) : nullptr;
+
+	// Residency
+	UpdateResidency(InResultCount->GetResource());
+	UpdateResidency(InDescriptors->GetResource());
+
+	// Update residency for additional resources used by the command (e.g. referenced by descriptor VAs)
+	for (FRHIBuffer* InAdditionalResource : Params.Resources.In.AdditionalResources)
+	{
+		FD3D12Buffer* Resource = FD3D12DynamicRHI::ResourceCast(InAdditionalResource, GetGPUIndex());
+		if (Resource)
+		{
+			UpdateResidency(Resource->GetResource());
+		}
+	}
+
+	UpdateResidency(InScratch->GetResource());
+	UpdateResidency(InOutAddresses->GetResource());
+	if (OutAccelerationStructures) UpdateResidency(OutAccelerationStructures->GetResource());
+	if (OutSizes) UpdateResidency(OutSizes->GetResource());
+
+	FlushResourceBarriers();
+
+	// Describe the cluster operation
+	NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_DESC Desc = {};
+	Desc.inputs = Inputs;
+
+	// Address Resolution Flags
+	Desc.addressResolutionFlags = NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_ADDRESS_RESOLUTION_FLAG_NONE;
+
+	// Input Buffers
+	Desc.indirectArgCount = InResultCount->ResourceLocation.GetGPUVirtualAddress() + Params.Resources.In.ResultCountOffsetInBytes;
+	Desc.indirectArgArray.StartAddress = InDescriptors->ResourceLocation.GetGPUVirtualAddress() + Params.Resources.In.DescriptorsOffsetInBytes;
+	Desc.indirectArgArray.StrideInBytes = DescriptorStride;
+	Desc.batchScratchData = InScratch->ResourceLocation.GetGPUVirtualAddress() + Params.Resources.In.ScratchOffsetInBytes;
+
+	// Input / Output Buffers
+	Desc.destinationAddressArray.StartAddress = InOutAddresses->ResourceLocation.GetGPUVirtualAddress() + Params.Resources.InOut.AddressesOffsetInBytes;
+	Desc.destinationAddressArray.StrideInBytes = sizeof(uint64);
+
+	// Output Buffers
+	if (OutAccelerationStructures)
+	{
+		Desc.batchResultData = OutAccelerationStructures->ResourceLocation.GetGPUVirtualAddress() + Params.Resources.Out.AccelerationStructuresOffsetInBytes;
+	}
+	if (OutSizes)
+	{
+		Desc.resultSizeArray.StartAddress = OutSizes->ResourceLocation.GetGPUVirtualAddress() + Params.Resources.Out.SizesOffsetInBytes;
+		Desc.resultSizeArray.StrideInBytes = sizeof(uint32);
+	}
+
+	NVAPI_RAYTRACING_EXECUTE_MULTI_INDIRECT_CLUSTER_OPERATION_PARAMS ClusterOpParams = {};
+	ClusterOpParams.version = NVAPI_RAYTRACING_EXECUTE_MULTI_INDIRECT_CLUSTER_OPERATION_PARAMS_VER;
+	ClusterOpParams.pDesc = &Desc;
+
+	// Execute the Cluster Operation
+	NvAPI_Status Result = NvAPI_D3D12_RaytracingExecuteMultiIndirectClusterOperation(GraphicsCommandList4().Get(), &ClusterOpParams);
+	check(Result == NVAPI_OK);
+
+	// Wait for the cluster ops to finish
+	AddUAVBarrier();
+#else
+	checkNoEntry();
+#endif // WITH_NVAPI
 }
 
 #endif // D3D12_RHI_RAYTRACING

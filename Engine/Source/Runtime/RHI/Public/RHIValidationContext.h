@@ -386,6 +386,11 @@ public:
 	}
 #endif // WITH_MGPU
 
+	virtual void RHIExecuteMultiIndirectClusterOperation(const FRayTracingClusterOperationParams& Params) override final
+	{
+		RHIContext->RHIExecuteMultiIndirectClusterOperation(Params);
+	}
+
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
 		// #hwrt_todo: explicit transitions and state validation for BLAS
@@ -1232,6 +1237,11 @@ public:
 			Tracker->Assert(InlineBindingDataBuffer->GetWholeResourceIdentity(), ERHIAccess::CopyDest);
 		}
 		RHIContext->RHICommitShaderBindingTable(SBT, InlineBindingDataBuffer);
+	}
+
+	virtual void RHIExecuteMultiIndirectClusterOperation(const FRayTracingClusterOperationParams& Params) override final
+	{
+		RHIContext->RHIExecuteMultiIndirectClusterOperation(Params);
 	}
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final

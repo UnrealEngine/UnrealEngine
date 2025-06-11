@@ -991,6 +991,12 @@ public:
 		return {};
 	}
 
+	virtual FRayTracingClusterOperationSize RHICalcRayTracingClusterOperationSize(const FRayTracingClusterOperationInitializer& Initializer)
+	{
+		checkNoEntry();
+		return {};
+	}
+
 	virtual FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeometryOfflineMetadata(const FRayTracingGeometryOfflineDataHeader& OfflineDataHeader)
 	{
 		checkNoEntry();

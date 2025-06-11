@@ -1089,6 +1089,11 @@ public:
 		return RHI->RHICalcRayTracingGeometrySize(Initializer);
 	}
 
+	virtual FRayTracingClusterOperationSize RHICalcRayTracingClusterOperationSize(const FRayTracingClusterOperationInitializer& Initializer) override final
+	{
+		return RHI->RHICalcRayTracingClusterOperationSize(Initializer);
+	}
+
 	virtual FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeometryOfflineMetadata(const FRayTracingGeometryOfflineDataHeader& OfflineDataHeader)
 	{
 		return RHI->RHIGetRayTracingGeometryOfflineMetadata(OfflineDataHeader);

@@ -2604,6 +2604,17 @@ FRHICOMMAND_UNNAMED(FRHICommandBuildAccelerationStructures)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
+FRHICOMMAND_UNNAMED(FRHICommandExecuteMultiIndirectClusterOperation)
+{
+	FRayTracingClusterOperationParams Params;
+
+	explicit FRHICommandExecuteMultiIndirectClusterOperation(const FRayTracingClusterOperationParams & InParams)
+		: Params(InParams)
+	{}
+
+	RHI_API void Execute(FRHICommandListBase & CmdList);
+};
+
 FRHICOMMAND_MACRO(FRHICommandRayTraceDispatch)
 {
 	FRayTracingPipelineState* Pipeline;
@@ -3686,6 +3697,19 @@ public:
 	* This will become the default native code path in a future UE version.
 	*/
 	RHI_API void RayTraceDispatchIndirect(FRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, FRHIShaderBindingTable* SBT, FRHIBatchedShaderParameters& GlobalResourceBindings, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset);
+
+	FORCEINLINE_DEBUGGABLE void ExecuteMultiIndirectClusterOperation(const FRayTracingClusterOperationParams& Params)
+	{
+		if (Bypass())
+		{
+			GetComputeContext().RHIExecuteMultiIndirectClusterOperation(Params);
+		}
+		else
+		{
+			ALLOC_COMMAND(FRHICommandExecuteMultiIndirectClusterOperation)(Params);
+			RHIThreadFence(true);
+		}
+	}
 
 	RHI_API void BuildAccelerationStructure(FRHIRayTracingGeometry* Geometry);
 	RHI_API void BuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params);
@@ -5676,6 +5700,11 @@ FORCEINLINE FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(const FRayTrac
 FORCEINLINE FRayTracingAccelerationStructureSize RHICalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer)
 {
 	return GDynamicRHI->RHICalcRayTracingGeometrySize(Initializer);
+}
+
+FORCEINLINE FRayTracingClusterOperationSize RHICalcRayTracingClusterOperationSize(const FRayTracingClusterOperationInitializer& Initializer)
+{
+	return GDynamicRHI->RHICalcRayTracingClusterOperationSize(Initializer);
 }
 
 FORCEINLINE FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeometryOfflineMetadata(const FRayTracingGeometryOfflineDataHeader& OfflineDataHeader)

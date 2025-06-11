@@ -440,6 +440,9 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports async ray trace dispatch calls. */
 		bool SupportsAsyncRayTraceDispatch = false;
 
+		/** Whether or not the RHI supports NVIDIA Cluster Operations **/
+		bool SupportsClusterOps = false;
+
 		/** Whether or not the RHI supports the AMD Hit Token extension. */
 		bool SupportsAMDHitToken = false;
 
@@ -466,6 +469,12 @@ struct FRHIGlobals
 
 		/** Required alignment for ray tracing acceleration structures. */
 		uint32 AccelerationStructureAlignment = 0;
+
+		/** Required alignment for ray tracing cluster-level acceleration structures. */
+		uint32 ClusterAccelerationStructureAlignment = 0;
+
+		/** Required alignment for ray tracing cluster-level acceleration structure templates. */
+		uint32 ClusterAccelerationStructureTemplateAlignment = 0;
 
 		/** Required alignment for ray tracing scratch buffers. */
 		uint32 ScratchBufferAlignment = 0;

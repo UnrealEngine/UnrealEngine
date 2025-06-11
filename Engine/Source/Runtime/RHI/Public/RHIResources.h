@@ -3771,6 +3771,104 @@ public:
 	virtual const FRayTracingSceneInitializer& GetInitializer() const = 0;
 };
 
+struct FRayTracingClusterOperationSize
+{
+	uint64 ResultMaxSizeInBytes = 0;
+	uint64 ScratchSizeInBytes = 0;
+};
+
+enum class ERayTracingClusterOperationType : uint8
+{
+	MOVE,						// Moves CLAS, CLAS Templates, or Clustered BLAS
+	CLAS_BUILD,					// Builds CLAS from clusters of triangles
+	CLAS_BUILD_TEMPLATES,		// Builds CLAS templates from clusters of triangles
+	CLAS_INSTANTIATE_TEMPLATES,	// Instantiates CLAS templates
+	BLAS_BUILD					// Builds Clustered BLAS from CLAS
+};
+
+enum class ERayTracingClusterOperationMoveType : uint8
+{
+	BOTTOM_LEVEL,				// Moved objects are Clustered BLAS
+	CLUSTER_LEVEL,				// Moved objects are CLAS
+	TEMPLATE					// Moved objects are CLAS Templates
+};
+
+enum class ERayTracingClusterOperationMode : uint8
+{
+	IMPLICIT_DESTINATIONS,		// Provide total buffer space, driver places results within, returns VAs and actual sizes
+	EXPLICIT_DESTINATIONS,		// Provide individual target VAs, driver places them there, returns actual sizes
+	GET_SIZES					// Get minimum size per element
+};
+
+enum class ERayTracingClusterOperationFlags : uint8
+{
+	NONE = 0x0,
+	FAST_TRACE = 0x1,
+	FAST_BUILD = 0x2,
+	NO_OVERLAP = 0x4,
+	ALLOW_OMM = 0x8
+};
+ENUM_CLASS_FLAGS(ERayTracingClusterOperationFlags);
+
+struct FRayTracingClusterOperationMoveInitializer
+{
+	ERayTracingClusterOperationMoveType Type;
+	uint32 MaxBytes = 0;
+};
+
+struct FRayTracingClusterOperationCLASInitializer
+{
+	// Format of the CLAS vertices
+	EVertexElementType VertexFormat = VET_Float3;
+
+	// Index of the last geometry in a single CLAS
+	uint32 MaxGeometryIndex = 0;
+
+	// Maximum number of unique geometries in a single CLAS
+	uint32 MaxUniqueGeometryCount = 1;
+
+	// Maximum number of triangles in a single CLAS
+	uint32 MaxTriangleCount = 0;
+
+	// Maximum number of vertices in a single CLAS
+	uint32 MaxVertexCount = 0;
+
+	// Maximum number of triangles across all CLAS (of the current cluster operation)
+	uint32 MaxTotalTriangleCount = 0;
+
+	// Maximum number of vertices across all CLAS (of the current cluster operation)
+	uint32 MaxTotalVertexCount = 0;
+
+	// Minimum number of bits to be truncated in vertex positions across all CLAS (in the current cluster operation)
+	uint32 MinPositionTruncateBitCount = 0;
+};
+
+struct FRayTracingClusterOperationBLASInitializer
+{
+	// Maximum number of CLAS referenced by a single BLAS
+	uint32 MaxCLASPerBLASCount = 0;
+
+	// Maximum number of CLAS references across all BLAS (in the current cluster operation)
+	uint32 MaxTotalCLASCount = 0;
+};
+
+struct FRayTracingClusterOperationInitializer
+{
+	// Maximum number of acceleration structures (or templates) to build/instantiate/move
+	uint32 MaxResultCount = 0;
+
+	ERayTracingClusterOperationType Type;
+	ERayTracingClusterOperationMode Mode;
+	ERayTracingClusterOperationFlags Flags;
+
+	union
+	{
+		FRayTracingClusterOperationMoveInitializer Move;
+		FRayTracingClusterOperationCLASInitializer CLAS;
+		FRayTracingClusterOperationBLASInitializer BLAS;
+	} Operation;
+};
+
 class FRHIShaderBindingTable
 	: public FRHIResource
 #if ENABLE_RHI_VALIDATION

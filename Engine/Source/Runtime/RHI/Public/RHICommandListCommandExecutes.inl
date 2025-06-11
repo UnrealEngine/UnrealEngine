@@ -526,6 +526,12 @@ void FRHICommandBuildAccelerationStructures::Execute(FRHICommandListBase& CmdLis
 	INTERNAL_DECORATOR_COMPUTE(RHIBuildAccelerationStructures)(Params, ScratchBufferRange);
 }
 
+void FRHICommandExecuteMultiIndirectClusterOperation::Execute(FRHICommandListBase& CmdList)
+{
+	RHISTAT(ExecuteMultiIndirectClusterOperation);
+	INTERNAL_DECORATOR_COMPUTE(RHIExecuteMultiIndirectClusterOperation)(Params);
+}
+
 void FRHICommandRayTraceDispatch::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(RayTraceDispatch);
