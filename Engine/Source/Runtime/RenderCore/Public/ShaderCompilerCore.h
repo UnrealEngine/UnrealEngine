@@ -26,6 +26,8 @@ class FShaderCommonCompileJob;
 class FShaderCompileJob;
 struct FShaderCompilerInput;
 class FShaderPipelineCompileJob;
+
+using FShaderSharedStringPtr = TSharedPtr<FString, ESPMode::ThreadSafe>;
 typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStringPtr;
 
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
@@ -686,6 +688,8 @@ extern RENDERCORE_API void ShaderConvertAndStripComments(const FString& ShaderSo
  * @return True if the file was successfully loaded.
  */
 extern RENDERCORE_API bool LoadShaderSourceFile(const TCHAR* VirtualFilePath, EShaderPlatform ShaderPlatform, FString* OutFileContents, TArray<FShaderCompilerError>* OutCompileErrors, const FName* ShaderPlatformName = nullptr, FShaderSharedAnsiStringPtr* OutStrippedContents = nullptr);
+
+extern RENDERCORE_API bool LoadCachedShaderSourceFile(const TCHAR* VirtualFilePath, EShaderPlatform ShaderPlatform, FShaderSharedStringPtr* OutFileContents, TArray<FShaderCompilerError>* OutCompileErrors, const FName* ShaderPlatformName = nullptr, FShaderSharedAnsiStringPtr* OutStrippedContents = nullptr);
 
 
 struct FShaderPreprocessDependency
