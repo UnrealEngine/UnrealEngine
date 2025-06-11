@@ -316,6 +316,7 @@ public:
 
 	/** Called when the save button is clicked */
 	void OnSaveMovieSceneClicked();
+	void OnSaveMovieSceneAsClicked();
 
 	/** Called when the curve editor is shown or hidden */
 	void OnCurveEditorVisibilityChanged(bool bShouldBeVisible);

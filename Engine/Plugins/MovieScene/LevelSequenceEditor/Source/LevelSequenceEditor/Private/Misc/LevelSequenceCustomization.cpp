@@ -93,21 +93,10 @@ void FLevelSequenceCustomization::ExtendActionsMenu(FMenuBuilder& MenuBuilder)
 	{
 		const FLevelSequenceEditorCommands& Commands = FLevelSequenceEditorCommands::Get();
 		
-		MenuBuilder.AddMenuEntry(
-				LOCTEXT("SaveAs", "Save As..."),
-				LOCTEXT("SaveAsTooltip", "Saves the current sequence under a different name"),
-				FSlateIcon(Commands.GetStyleSetName(), "LevelSequenceEditor.SaveAs"),
-				FUIAction(FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::OnSaveMovieSceneAsClicked)));
-
 		MenuBuilder.AddMenuEntry(Commands.ImportFBX);
 		MenuBuilder.AddMenuEntry(Commands.ExportFBX);
 	}
 	MenuBuilder.PopCommandList();
-}
-
-void FLevelSequenceCustomization::OnSaveMovieSceneAsClicked()
-{
-	FSequencerUtilities::SaveCurrentMovieSceneAs(WeakSequencer.Pin().ToSharedRef());
 }
 
 void FLevelSequenceCustomization::ImportFBX()

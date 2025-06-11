@@ -1714,6 +1714,15 @@ TSharedRef<SWidget> SSequencer::MakeActionsMenu()
 	TSharedPtr<FExtender> Extender = FExtender::Combine(AllExtenders);
 	FMenuBuilder MenuBuilder(true, Sequencer->GetCommandBindings(), Extender);
 
+	if (Sequencer->GetHostCapabilities().bSupportsSaveMovieSceneAsset)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("SaveAs", "Save As..."),
+			LOCTEXT("SaveAsTooltip", "Saves the current sequence under a different name"),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Save"),
+			FUIAction(FExecuteAction::CreateRaw(this, &SSequencer::OnSaveMovieSceneAsClicked)));
+	}
+
 	MenuBuilder.BeginSection("SequenceOptions", LOCTEXT("SequenceOptionsHeader", "Sequence"));
 	{
 		UMovieSceneSequence* RootSequence = Sequencer->GetRootMovieSceneSequence();
@@ -3310,6 +3319,11 @@ TSharedPtr<UE::Sequencer::SOutlinerView> SSequencer::GetPinnedTreeView() const
 void SSequencer::OnSaveMovieSceneClicked()
 {
 	SequencerPtr.Pin()->SaveCurrentMovieScene();
+}
+
+void SSequencer::OnSaveMovieSceneAsClicked()
+{
+	SequencerPtr.Pin()->SaveCurrentMovieSceneAs();
 }
 
 float SSequencer::GetPinnedAreaMaxHeight() const

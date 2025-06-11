@@ -30,7 +30,6 @@ private:
 
 	// Actions menu extensions
 	void ExtendActionsMenu(FMenuBuilder& MenuBuilder);
-	void OnSaveMovieSceneAsClicked();
 	void ImportFBX();
 	void ExportFBX();
 
