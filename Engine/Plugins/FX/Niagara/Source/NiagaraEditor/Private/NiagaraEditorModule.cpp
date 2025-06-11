@@ -367,6 +367,12 @@ class FNiagaraEditorOnlyDataUtilities : public INiagaraEditorOnlyDataUtilities
 
 		return SystemStateData;
 	}
+
+	virtual bool GetResetSimulationOnParameterChange() const override
+	{
+		const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
+		return NiagaraEditorSettings->GetResetSimulationOnChange();
+	}
 };
 
 class FNiagaraScriptGraphPanelPinFactory : public FGraphPanelPinFactory

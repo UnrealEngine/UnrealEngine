@@ -34,6 +34,12 @@
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "NiagaraActor.h"
 
+#if WITH_EDITOR
+#include "INiagaraEditorOnlyDataUtlities.h"
+#include "NiagaraModule.h"
+#include "Modules/ModuleManager.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraComponent)
 
 DECLARE_CYCLE_STAT(TEXT("Sceneproxy create (GT)"), STAT_NiagaraCreateSceneProxy, STATGROUP_Niagara);
@@ -3243,6 +3249,7 @@ void UNiagaraComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		PropertyName = PropertyChangedEvent.Property->GetFName();
 	}
 
+	bool bNeedsReinitialize = true;
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraComponent, Asset))
 	{
 		SynchronizeWithSourceSystem();
@@ -3255,14 +3262,23 @@ void UNiagaraComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	else if(PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraComponent, OverrideParameters))
 	{
 		SynchronizeWithSourceSystem();
+
+		INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
+		bNeedsReinitialize = NiagaraModule.GetEditorOnlyDataUtilities().GetResetSimulationOnParameterChange();
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraComponent, TemplateParameterOverrides) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraComponent, InstanceParameterOverrides))
 	{
 		ApplyOverridesToParameterStore();
+
+		INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
+		bNeedsReinitialize = NiagaraModule.GetEditorOnlyDataUtilities().GetResetSimulationOnParameterChange();
 	}
 	
-	ReinitializeSystem();
+	if (bNeedsReinitialize)
+	{
+		ReinitializeSystem();
+	}
 	
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
