@@ -3899,7 +3899,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 				InstanceCullingContext->IndirectArgs, 
 				InstanceCullingContext->DrawCommandDescs,
 				InstanceCullingContext->InstanceIdOffsets,
-				InstanceCullingContext->LoadBalancers[FInstanceCullingMergedContext::FirstGenericBinIndex],
+				InstanceCullingContext->LoadBalancers[0],
 				MakeArrayView(&CullingBatchInfo, 1),
 				MakeArrayView(&VSMCullingBatchInfo, 1),
 				MakeArrayView<const uint32>(nullptr, 0),
