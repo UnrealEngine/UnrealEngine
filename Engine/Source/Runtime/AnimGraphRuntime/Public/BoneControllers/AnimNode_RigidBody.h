@@ -206,6 +206,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Settings)
 	bool bDefaultToSkeletalMeshPhysicsAsset = true;
 
+	/** Treat parts in the Physics Asset with PhysicsType Default as Simulated for RBAN. */
+	UPROPERTY(EditAnywhere, Category = Settings)
+	bool bUseDefaultAsSimulated = false;
+
 private:
 	/** Get the physics asset candidate to be used while respecting the bDefaultToSkeletalMeshPhysicsAsset and the priority to the override physics asset. */
 	UPhysicsAsset* GetPhysicsAssetToBeUsed(const UAnimInstance* InAnimInstance) const;
