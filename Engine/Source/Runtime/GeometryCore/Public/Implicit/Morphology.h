@@ -108,9 +108,9 @@ public:
 	const FMeshShapeGenerator& Generate()
 	{
 		MarchingCubes.Reset();
-		if (!ensure(Validate()))
+		if ((Source && Source->TriangleCount() == 0) || !ensure(Validate()))
 		{
-			// give up and return and empty result on invalid parameters
+			// return an empty result if input is empty or parameters are not valid
 			return MarchingCubes;
 		}
 
