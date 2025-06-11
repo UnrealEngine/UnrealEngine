@@ -69,31 +69,6 @@ namespace UE::Interchange::SkeletalMeshGenericPipeline
 			}
 		}
 	}
-
-	void RenameSkeletalMeshLikeLegacyFbx(FString& DisplayLabel, const UInterchangeMeshNode* MeshNode, const TArray<const UInterchangeSourceData*>& SourceDatas, UInterchangePipelineBase* OuterMostPipeline)
-	{
-		if(!MeshNode || !SourceDatas.IsValidIndex(0))
-		{
-			return;
-		}
-		bool bRenameLikeLegacyFbx = false;
-		MeshNode->GetBooleanAttribute(TEXT("RenameLikeLegacyFbx"), bRenameLikeLegacyFbx);
-		if (!bRenameLikeLegacyFbx)
-		{
-			return;
-		}
-
-		FString BaseFilename = FPaths::GetBaseFilename(SourceDatas[0]->GetFilename());
-		FString MeshName;
-		if (UInterchangeGenericAssetsPipeline* GenericAssetPipeline = Cast<UInterchangeGenericAssetsPipeline>(OuterMostPipeline))
-		{
-			if (!GenericAssetPipeline->bUseSourceNameForAsset && !DisplayLabel.IsEmpty())
-			{
-				MeshName = TEXT("_") + DisplayLabel;
-			}
-		}
-		DisplayLabel = BaseFilename + MeshName;
-	}
 }
 
 void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
@@ -246,6 +221,13 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
 							TArray<FString>& TranslatedNodes = MeshUidsPerLodIndex.FindOrAdd(LodIndex);
 							TranslatedNodes.Add(MeshGeometry.MeshUid);
 						}
+					}
+
+					// sort the MeshUids in order to ensure to have the exact same name when we create the different asset
+					// because the asset name is taken by the 1st scene node found, see CreateSkeletalMeshFactoryNode
+					for (TPair<int32, TArray<FString>>& Pair : MeshUidsPerLodIndex)
+					{
+						Pair.Value.Sort();
 					}
 
 					FinishSkeletalMeshSetup(bUseInstanceMesh, bFoundInstances, SkeletonRootUid, SkeletonFactoryNode, MeshUidsPerLodIndex, MeshUids);
@@ -424,8 +406,6 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 		//Use the first scene node uid this skeletalmesh reference, add backslash since this uid is not asset typed (\\Mesh\\) like FirstMeshNodeUid
 		SkeletalMeshUid_MeshNamePart = TEXT("\\") + FirstSceneNode->GetUniqueID();
 	}
-
-	UE::Interchange::SkeletalMeshGenericPipeline::RenameSkeletalMeshLikeLegacyFbx(DisplayLabel, FirstMeshNode, SourceDatas, GetMostPipelineOuter());
 
 	const FString SkeletalMeshUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletalMeshUid_MeshNamePart + SkeletonUid);
 	UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = NewObject<UInterchangeSkeletalMeshFactoryNode>(BaseNodeContainer, NAME_None);

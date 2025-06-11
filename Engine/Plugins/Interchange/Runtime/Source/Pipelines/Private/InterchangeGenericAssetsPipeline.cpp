@@ -1670,6 +1670,7 @@ void UInterchangeGenericAssetsPipeline::ImplementUseSourceNameForAssetOption(UIn
 
 	//SkeletalMesh it must always be run even if there is no rename option, skeleton and physics asset will be rename properly
 	MeshPipeline->ImplementUseSourceNameForAssetOptionSkeletalMesh(MeshesImportedNodeCount, bUseSourceNameForAsset, OverrideAssetName);
+	AnimationPipeline->ImplementUseSourceNameForAssetOptionAnimSequence(bUseSourceNameForAsset, OverrideAssetName);
 
 	if (bUseSourceNameForAsset || !OverrideAssetName.IsEmpty())
 	{
