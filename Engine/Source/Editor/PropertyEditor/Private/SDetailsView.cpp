@@ -88,6 +88,11 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 	CurrentFilter.bShowLooseProperties = InDetailsViewArgs.bShowLooseProperties;
 	CurrentFilter.ShouldForceHideProperty = InDetailsViewArgs.ShouldForceHideProperty;
 
+	if (DetailsViewArgs.InitialSections.Num() > 0)
+	{
+		CurrentFilter.VisibleSections = DetailsViewArgs.InitialSections;
+	}
+
 	ColumnSizeData.SetValueColumnWidth(DetailsViewArgs.ColumnWidth);
 	ColumnSizeData.SetRightColumnMinWidth(DetailsViewArgs.RightColumnMinWidth);
 

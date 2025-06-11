@@ -125,6 +125,9 @@ struct FDetailsViewArgs
 	/** Resolve any UObject* to their IDO counterparts if they exist */
 	TOptional<bool> bResolveInstanceDataObjects;
 
+	/** Initial sections to be shown enabled in the filter */
+	TSet<FName> InitialSections;
+
 public:
 
 	FDetailsViewArgs()
