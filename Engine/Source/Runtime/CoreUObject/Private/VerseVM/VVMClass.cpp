@@ -7,6 +7,7 @@
 #include "UObject/CoreRedirects.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/Interface.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"

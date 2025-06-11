@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
 #include "Animation/MorphTarget.h"
+#include "UObject/ObjectInstancingGraph.h"
 
 UNREALED_API DECLARE_LOG_CATEGORY_EXTERN(LogEditorFactories, Log, All);
 

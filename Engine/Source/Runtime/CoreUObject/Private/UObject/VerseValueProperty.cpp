@@ -2,6 +2,7 @@
 
 #include "UObject/VerseValueProperty.h"
 #include "UObject/GarbageCollectionSchema.h"
+#include "UObject/ObjectInstancingGraph.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMVarInline.h"
