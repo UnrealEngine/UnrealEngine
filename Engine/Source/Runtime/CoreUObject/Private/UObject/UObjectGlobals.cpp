@@ -3863,7 +3863,7 @@ UObject* StaticAllocateObject
 		}
 	}
 
-	if (IsInAsyncLoadingThread())
+	if (IsInAsyncLoadingThread() || IsInParallelLoadingThread())
 	{
 		FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
 		if (ThreadContext.AsyncPackageLoader)
