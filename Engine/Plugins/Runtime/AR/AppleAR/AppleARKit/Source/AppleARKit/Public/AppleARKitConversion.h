@@ -56,12 +56,12 @@ struct FARWorldSaveHeader
 
 struct APPLEARKIT_API FAppleARKitConversion
 {
-	static FORCEINLINE float ToUEScale()
+	static inline float ToUEScale()
 	{
 		return 100.f;
 	}
 
-	static FORCEINLINE float ToARKitScale()
+	static inline float ToARKitScale()
 	{
 		return 0.01f;
 	}
@@ -73,7 +73,7 @@ struct APPLEARKIT_API FAppleARKitConversion
 	 *
 	 * Scale is removed because some ARKit transforms are less normalized than unreal requires.
 	 */
-	static FORCEINLINE FTransform ToFTransform(const matrix_float4x4& RawYUpMatrix, const FRotator& AdjustBy = FRotator::ZeroRotator)
+	static inline FTransform ToFTransform(const matrix_float4x4& RawYUpMatrix, const FRotator& AdjustBy = FRotator::ZeroRotator)
 	{
 		// Conversion here is as per SteamVRHMD::ToFMatrix
 		FMatrix RawYUpFMatrix(
@@ -106,7 +106,7 @@ struct APPLEARKIT_API FAppleARKitConversion
      *
      * Ignores scale.
      */
-    static FORCEINLINE matrix_float4x4 ToARKitMatrix( const FTransform& InTransform, float WorldToMetersScale = 100.0f )
+    static inline matrix_float4x4 ToARKitMatrix( const FTransform& InTransform, float WorldToMetersScale = 100.0f )
     {
 		if(!ensure(WorldToMetersScale != 0.f))
 		{
@@ -138,7 +138,7 @@ struct APPLEARKIT_API FAppleARKitConversion
 	 * Convert's an ARKit 'Y up' 'right handed' coordinate system vector to Unreal's 'Z up' 
 	 * 'left handed' coordinate system.
 	 */
-	static FORCEINLINE FVector ToFVector(const vector_float3& RawYUpVector)
+	static inline FVector ToFVector(const vector_float3& RawYUpVector)
 	{
 		return FVector( -RawYUpVector.z, RawYUpVector.x, RawYUpVector.y ) * ToUEScale();
 	}
@@ -147,7 +147,7 @@ struct APPLEARKIT_API FAppleARKitConversion
      * Convert's an Unreal's 'Z up' to ARKit's 'Y up' vector
      * 'left handed' coordinate system.
      */
-    static FORCEINLINE vector_float3 ToARKitVector( const FVector& InFVector, float WorldToMetersScale = 100.0f )
+    static inline vector_float3 ToARKitVector( const FVector& InFVector, float WorldToMetersScale = 100.0f )
     {
 		if(!ensure(WorldToMetersScale != 0.f))
 		{
@@ -162,14 +162,14 @@ struct APPLEARKIT_API FAppleARKitConversion
         return RetVal / WorldToMetersScale;
     }
 
-	static FORCEINLINE FGuid ToFGuid( uuid_t UUID )
+	static inline FGuid ToFGuid( uuid_t UUID )
 	{
 		const uint32* Components = reinterpret_cast<const uint32*>(UUID);
 		FGuid AsGUID(Components[0], Components[1], Components[2], Components[3]);
 		return AsGUID;
 	}
 
-	static FORCEINLINE FGuid ToFGuid( NSUUID* Identifier )
+	static inline FGuid ToFGuid( NSUUID* Identifier )
 	{
 		// Get bytes
 		uuid_t UUID;
@@ -184,7 +184,7 @@ struct APPLEARKIT_API FAppleARKitConversion
 	/**
 	 * Coverts plane orientation
 	 */
-	static FORCEINLINE EARPlaneOrientation ToEARPlaneOrientation(ARPlaneAnchorAlignment Alignment)
+	static inline EARPlaneOrientation ToEARPlaneOrientation(ARPlaneAnchorAlignment Alignment)
 	{
 		EARPlaneOrientation RetVal = EARPlaneOrientation::Horizontal;
 		if (Alignment == ARPlaneAnchorAlignmentVertical)
@@ -195,7 +195,7 @@ struct APPLEARKIT_API FAppleARKitConversion
 	}
 
 #if SUPPORTS_ARKIT_2_0
-	static FORCEINLINE EARObjectClassification ToEARObjectClassification(ARPlaneClassification Classification)
+	static inline EARObjectClassification ToEARObjectClassification(ARPlaneClassification Classification)
 	{
 		switch(Classification)
 		{
@@ -229,7 +229,7 @@ struct APPLEARKIT_API FAppleARKitConversion
 #endif
 	
 #if SUPPORTS_ARKIT_3_5
-	static FORCEINLINE EARObjectClassification ToEARObjectClassification(ARMeshClassification Classification)
+	static inline EARObjectClassification ToEARObjectClassification(ARMeshClassification Classification)
 	{
 		switch (Classification)
 		{

@@ -46,27 +46,27 @@ constexpr const TCHAR* OpenXRReferenceSpaceTypeToString(XrReferenceSpaceType e)
 #define XR_ENSURE(x) XR_SUCCEEDED(x)
 #endif
 
-FORCEINLINE FQuat ToFQuat(XrQuaternionf Quat)
+inline FQuat ToFQuat(XrQuaternionf Quat)
 {
 	return FQuat(-Quat.z, Quat.x, Quat.y, -Quat.w);
 }
 
-FORCEINLINE XrQuaternionf ToXrQuat(FQuat Quat)
+inline XrQuaternionf ToXrQuat(FQuat Quat)
 {
 	return XrQuaternionf{ (float)Quat.Y, (float)Quat.Z, -(float)Quat.X, -(float)Quat.W };
 }
 
-FORCEINLINE FVector ToFVector(XrVector3f Vector, float Scale = 1.0f)
+inline FVector ToFVector(XrVector3f Vector, float Scale = 1.0f)
 {
 	return FVector(-Vector.z * Scale, Vector.x * Scale, Vector.y * Scale);
 }
 
-FORCEINLINE FVector3f ToFVector3f(XrVector3f Vector, float Scale = 1.0f)
+inline FVector3f ToFVector3f(XrVector3f Vector, float Scale = 1.0f)
 {
 	return FVector3f(-Vector.z * Scale, Vector.x * Scale, Vector.y * Scale);
 }
 
-FORCEINLINE XrVector3f ToXrVector(FVector Vector, float Scale = 1.0f)
+inline XrVector3f ToXrVector(FVector Vector, float Scale = 1.0f)
 {
 	if (Vector.IsZero())
 		return XrVector3f{ 0.0f, 0.0f, 0.0f };
@@ -74,54 +74,54 @@ FORCEINLINE XrVector3f ToXrVector(FVector Vector, float Scale = 1.0f)
 	return XrVector3f{ (float)Vector.Y / Scale, (float)Vector.Z / Scale, (float)-Vector.X / Scale };
 }
 
-FORCEINLINE FTransform ToFTransform(XrPosef Transform, float Scale = 1.0f)
+inline FTransform ToFTransform(XrPosef Transform, float Scale = 1.0f)
 {
 	return FTransform(ToFQuat(Transform.orientation), ToFVector(Transform.position, Scale));
 }
 
-FORCEINLINE XrPosef ToXrPose(FTransform Transform, float Scale = 1.0f)
+inline XrPosef ToXrPose(FTransform Transform, float Scale = 1.0f)
 {
 	return XrPosef{ ToXrQuat(Transform.GetRotation()), ToXrVector(Transform.GetTranslation(), Scale) };
 }
 
-FORCEINLINE FTimespan ToFTimespan(XrTime Time)
+inline FTimespan ToFTimespan(XrTime Time)
 {
 	// XrTime is a nanosecond counter, FTimespan is a 100-nanosecond counter. 
 	// We are losing some precision here.
 	return FTimespan((Time + 50) / 100); 
 }
 
-FORCEINLINE XrTime ToXrTime(FTimespan Time)
+inline XrTime ToXrTime(FTimespan Time)
 {
 	return Time.GetTicks() * 100;
 }
 
-FORCEINLINE FIntRect ToFIntRect(XrRect2Di Rect)
+inline FIntRect ToFIntRect(XrRect2Di Rect)
 {
 	return FIntRect(Rect.offset.x, Rect.offset.y, Rect.offset.x + Rect.extent.width, Rect.offset.y + Rect.extent.height);
 }
 
-FORCEINLINE XrRect2Di ToXrRect(FIntRect Rect)
+inline XrRect2Di ToXrRect(FIntRect Rect)
 {
 	return XrRect2Di{ { Rect.Min.X, Rect.Min.Y }, { Rect.Width(), Rect.Height() } };
 }
 
-FORCEINLINE FVector2D ToFVector2D(XrVector2f Vector, float Scale = 1.0f)
+inline FVector2D ToFVector2D(XrVector2f Vector, float Scale = 1.0f)
 {
 	return FVector2D(Vector.x * Scale, Vector.y * Scale);
 }
 
-FORCEINLINE XrVector2f ToXrVector2f(FVector2D Vector, float Scale = 1.0f)
+inline XrVector2f ToXrVector2f(FVector2D Vector, float Scale = 1.0f)
 {
 	return XrVector2f{ (float)Vector.X / Scale, (float)Vector.Y / Scale };
 }
 
-FORCEINLINE FVector2D ToFVector2D(XrExtent2Df Extent, float Scale = 1.0f)
+inline FVector2D ToFVector2D(XrExtent2Df Extent, float Scale = 1.0f)
 {
 	return FVector2D(Extent.width * Scale, Extent.height * Scale);
 }
 
-FORCEINLINE XrExtent2Df ToXrExtent2D(FVector2D Vector, float Scale = 1.0f)
+inline XrExtent2Df ToXrExtent2D(FVector2D Vector, float Scale = 1.0f)
 {
 	if (Vector.IsZero())
 		return XrExtent2Df{ 0.0f, 0.0f };
@@ -129,7 +129,7 @@ FORCEINLINE XrExtent2Df ToXrExtent2D(FVector2D Vector, float Scale = 1.0f)
 	return XrExtent2Df{ (float)Vector.X / Scale, (float)Vector.Y / Scale };
 }
 
-FORCEINLINE uint32 ToXrPriority(int32 Priority)
+inline uint32 ToXrPriority(int32 Priority)
 {
 	// Ensure negative priority numbers map to the lower half of the 32-bit range.
 	// We do this by casting to an unsigned int and then flipping the signed bit.
@@ -299,7 +299,7 @@ bool InitOpenXRCore(XrInstance Instance);
 
 void OPENXRHMD_API EnumerateOpenXRApiLayers(TArray<XrApiLayerProperties>& OutProperties);
 
-FORCEINLINE void FilterActionName(const char* InActionName, char* OutActionName)
+inline void FilterActionName(const char* InActionName, char* OutActionName)
 {
 	static_assert(XR_MAX_ACTION_NAME_SIZE == XR_MAX_ACTION_SET_NAME_SIZE);
 

@@ -37,7 +37,7 @@ struct FARTraceResult
 
 	struct FARTraceResultComparer
 	{
-		FORCEINLINE_STATS bool operator()(const FARTraceResult& A, const FARTraceResult& B) const
+		inline bool operator()(const FARTraceResult& A, const FARTraceResult& B) const
 		{
 			return A.GetDistanceFromCamera() < B.GetDistanceFromCamera();
 		}

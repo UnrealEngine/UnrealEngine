@@ -31,22 +31,22 @@ struct FNetQuantizeFaceCurve
 {
 	GENERATED_USTRUCT_BODY()
 
-	FORCEINLINE FNetQuantizeFaceCurve()
+	inline FNetQuantizeFaceCurve()
 	{
 	}
 
-	FORCEINLINE FNetQuantizeFaceCurve(EARFaceBlendShape InBlendShape, float InAmount)
+	inline FNetQuantizeFaceCurve(EARFaceBlendShape InBlendShape, float InAmount)
 		: BlendShape((uint8)InBlendShape)
 		, Amount(ConvertAmountToInt(InAmount))
 	{
 	}
 
-	FORCEINLINE float GetAmountAsFloat() const
+	inline float GetAmountAsFloat() const
 	{
 		return ConvertAmountToFloat(Amount);
 	}
 
-	FORCEINLINE EARFaceBlendShape GetBlendShape() const
+	inline EARFaceBlendShape GetBlendShape() const
 	{
 		check(BlendShape < (uint8)EARFaceBlendShape::MAX);
 		return (EARFaceBlendShape)BlendShape;
@@ -79,12 +79,12 @@ private:
 	static constexpr float Scale = 127.f;
 	static constexpr float InvScale = 1.f / Scale;
 	
-	static FORCEINLINE float ConvertAmountToFloat(int8 InAmount)
+	static inline float ConvertAmountToFloat(int8 InAmount)
 	{
 		return ((float)InAmount) * InvScale;
 	}
 
-	static FORCEINLINE int8 ConvertAmountToInt(float InAmount)
+	static inline int8 ConvertAmountToInt(float InAmount)
 	{
 		return (int8)FMath::TruncToInt(InAmount * Scale);
 	}

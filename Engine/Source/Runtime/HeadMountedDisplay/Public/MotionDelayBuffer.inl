@@ -41,14 +41,14 @@ void TCircularHistoryBuffer<ElementType>::Resize(uint32 NewCapacity)
 }
 
 template<typename ElementType>
-FORCEINLINE ElementType& TCircularHistoryBuffer<ElementType>::operator[](uint32 Index)
+inline ElementType& TCircularHistoryBuffer<ElementType>::operator[](uint32 Index)
 {
 	RangeCheck(Index);
 	return Elements[AsInternalIndex(Index)];
 }
 
 template<typename ElementType>
-FORCEINLINE const ElementType& TCircularHistoryBuffer<ElementType>::operator[](uint32 Index) const
+inline const ElementType& TCircularHistoryBuffer<ElementType>::operator[](uint32 Index) const
 {
 	RangeCheck(Index);
 	return Elements[AsInternalIndex(Index)];
@@ -93,13 +93,13 @@ void TCircularHistoryBuffer<ElementType>::InsertAt(uint32 Index, const ElementTy
 }
 
 template<typename ElementType>
-FORCEINLINE uint32 TCircularHistoryBuffer<ElementType>::Capacity() const
+inline uint32 TCircularHistoryBuffer<ElementType>::Capacity() const
 {
 	return Elements.Num();
 }
 
 template<typename ElementType>
-FORCEINLINE int32 TCircularHistoryBuffer<ElementType>::Num() const
+inline int32 TCircularHistoryBuffer<ElementType>::Num() const
 {
 	if (IsFull())
 	{
@@ -112,26 +112,26 @@ FORCEINLINE int32 TCircularHistoryBuffer<ElementType>::Num() const
 }
 
 template<typename ElementType>
-FORCEINLINE void TCircularHistoryBuffer<ElementType>::Empty()
+inline void TCircularHistoryBuffer<ElementType>::Empty()
 {
 	Head = 0;
 	bIsFull = false;
 }
 
 template<typename ElementType>
-FORCEINLINE bool TCircularHistoryBuffer<ElementType>::IsEmpty() const
+inline bool TCircularHistoryBuffer<ElementType>::IsEmpty() const
 {
 	return (Head == 0) && !bIsFull;
 }
 
 template<typename ElementType>
-FORCEINLINE bool TCircularHistoryBuffer<ElementType>::IsFull() const
+inline bool TCircularHistoryBuffer<ElementType>::IsFull() const
 {
 	return bIsFull;
 }
 
 template<typename ElementType>
-FORCEINLINE void TCircularHistoryBuffer<ElementType>::RangeCheck(const uint32 Index, bool bCheckIfUnderfilled) const
+inline void TCircularHistoryBuffer<ElementType>::RangeCheck(const uint32 Index, bool bCheckIfUnderfilled) const
 {
 	checkSlow(!IsEmpty());
 	checkSlow(Index < (uint32)Elements.Num());
@@ -139,7 +139,7 @@ FORCEINLINE void TCircularHistoryBuffer<ElementType>::RangeCheck(const uint32 In
 }
 
 template<typename ElementType>
-FORCEINLINE uint32 TCircularHistoryBuffer<ElementType>::AsInternalIndex(uint32 Index) const
+inline uint32 TCircularHistoryBuffer<ElementType>::AsInternalIndex(uint32 Index) const
 {
 	//        head(3)                                            head(3)
 	//           |                                                  |
@@ -148,7 +148,7 @@ FORCEINLINE uint32 TCircularHistoryBuffer<ElementType>::AsInternalIndex(uint32 I
 }
 
 template<typename ElementType>
-FORCEINLINE uint32 TCircularHistoryBuffer<ElementType>::GetNextIndex(uint32 CurrentIndex) const
+inline uint32 TCircularHistoryBuffer<ElementType>::GetNextIndex(uint32 CurrentIndex) const
 {
 	return ((CurrentIndex + 1) % Elements.Num());
 }
