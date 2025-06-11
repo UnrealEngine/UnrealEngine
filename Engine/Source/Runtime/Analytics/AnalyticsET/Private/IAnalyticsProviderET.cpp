@@ -619,9 +619,6 @@ void FAnalyticsProviderET::RecordEvent(FString&& EventName, const TArray<FAnalyt
 {
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 
-	// Check for duplicate attributes against themselves
-	CheckForDuplicateAttributes(EventName, Attributes);
-
 	// let higher level code filter the decision of whether to send the event
 	if (ShouldRecordEvent(EventName))
 	{

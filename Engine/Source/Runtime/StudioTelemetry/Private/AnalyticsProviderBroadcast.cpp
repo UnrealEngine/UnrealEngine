@@ -259,8 +259,34 @@ void FAnalyticsProviderBroadcast::SetRecordEventCallback(OnRecordEvent Callback)
 	RecordEventCallback = Callback;
 }
 
+static void CheckForDuplicateAttributes(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
+{
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+	// Expose events that have duplicate attribute names. Not only does this provide ambiguous event data, in general this is not handled by all the analytics backends in any consistent manner.
+	for (int32 indexA = 0; indexA < Attributes.Num(); ++indexA)
+	{
+		const FString& AttributeName = Attributes[indexA].GetName();
+
+		for (int32 indexB = indexA + 1; indexB < Attributes.Num(); ++indexB)
+		{
+			const bool IsDuplicateAttribute = AttributeName != Attributes[indexB].GetName();
+
+			if (IsDuplicateAttribute)
+			{	
+				UE_LOG(LogAnalytics, Warning, TEXT("Duplicate Attributes %s Found For Event %s"), *AttributeName, *EventName);
+			}
+
+			check(!IsDuplicateAttribute);
+		}
+	}
+#endif
+}
+
 void FAnalyticsProviderBroadcast::RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
+	// Check for duplicate attributes against themselves
+	CheckForDuplicateAttributes(EventName, Attributes);
+
 	for (TProviders::TConstIterator it(Providers); it; ++it)
 	{
 		(*it).Value->RecordEvent(EventName, Attributes);
