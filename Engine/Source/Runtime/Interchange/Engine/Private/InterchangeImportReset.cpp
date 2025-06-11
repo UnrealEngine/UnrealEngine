@@ -20,6 +20,13 @@ namespace UE::Interchange::InterchangeReset
 		const FString FactoryNodeUidPathKey("InterchangeFactoryNodeUid");
 	}
 
+	bool GInterchangeResetEnabled = false;
+	FAutoConsoleVariableRef CCvarInterchangeResetEnabled(
+		TEXT("Interchange.FeatureFlags.InterchangeReset"),
+		GInterchangeResetEnabled,
+		TEXT("Whether Interchange Reset is available"),
+		ECVF_Default);
+
 	bool GInterchangeResetFilteredNodes = true;
 	FAutoConsoleVariableRef CCvarInterchangeResetFilteredNodes(
 		TEXT("Interchange.FeatureFlags.Reset.UseFilteredNodes"),

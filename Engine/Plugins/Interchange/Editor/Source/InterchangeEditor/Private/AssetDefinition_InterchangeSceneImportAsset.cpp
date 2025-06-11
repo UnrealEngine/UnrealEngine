@@ -16,6 +16,7 @@
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "GameFramework/WorldSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceComponent.h"
 #include "Misc/App.h"
@@ -124,6 +125,13 @@ namespace MenuExtension_InterchangeSceneImportAsset
 
 	bool CanExecuteResetScene(const FToolMenuContext& InContext)
 	{
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.InterchangeReset"), false);
+		const bool bInterchangeResetEnabled = CVar ? CVar->GetBool() : false;
+		if (!bInterchangeResetEnabled)
+		{
+			return false;
+		}
+
 		const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
 		TArray<UInterchangeSceneImportAsset*> SceneImportAssets = Context->LoadSelectedObjects<UInterchangeSceneImportAsset>();
 
@@ -192,6 +200,9 @@ namespace MenuExtension_InterchangeSceneImportAsset
 				FToolMenuSection& Section = Menu->FindOrAddSection("Interchange");
 				Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 					{
+						IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.InterchangeReset"), false);
+						const bool bInterchangeResetEnabled = CVar ? CVar->GetBool() : false;
+						if (bInterchangeResetEnabled)
 						{
 							const TAttribute<FText> Label = LOCTEXT("InterchangeSceneImportAsset_ResetScene", "Reset Scene");
 							const TAttribute<FText> ToolTip = LOCTEXT("InterchangeSceneImportAsset_ResetSceneTooltip", "Reset the scene associated with each selected InterchangeSceneImportAsset to original pipeline properties.");
@@ -203,6 +214,7 @@ namespace MenuExtension_InterchangeSceneImportAsset
 
 							InSection.AddMenuEntry("InterchangeSceneImportAsset_ResetScene", Label, ToolTip, Icon, UIAction);
 						}
+
 						{
 							const TAttribute<FText> Label = LOCTEXT("InterchangeSceneImportAsset_Reimport", "Reimport Scene");
 							const TAttribute<FText> ToolTip = LOCTEXT("InterchangeSceneImportAsset_ReimportTooltip", "Reimport the scene associated with each selected InterchangeSceneImportAsset.");

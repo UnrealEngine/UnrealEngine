@@ -11,8 +11,10 @@
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/IConsoleManager.h"
 #include "InterchangeAssetUserData.h"
 #include "InterchangeEditorScriptLibrary.h"
+#include "InterchangeImportReset.h"
 #include "InterchangeLevelFactoryNode.h"
 #include "InterchangeManager.h"
 #include "InterchangeSceneImportAsset.h"
@@ -95,6 +97,13 @@ namespace UE::Interchange::InterchangeReset
 static FDelayedAutoRegisterHelper DelayedAutoRegisterLevelContextMenu(EDelayedRegisterRunPhase::EndOfEngineInit, [] {
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 		{
+			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.InterchangeReset"), false);
+			const bool bInterchangeResetEnabled = CVar ? CVar->GetBool() : false;
+			if (!bInterchangeResetEnabled)
+			{
+				return;
+			}
+
 			FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
 			UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UWorld::StaticClass());
 
@@ -150,11 +159,21 @@ FDelegateHandle FInterchangeResetContextMenuExtender::LevelEditorExtenderDelegat
 
 void FInterchangeResetContextMenuExtender::SetupLevelEditorContextMenuExtender()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked< FLevelEditorModule >("LevelEditor");
-	TArray< FLevelEditorModule::FLevelViewportMenuExtender_SelectedActors >& CBMenuExtenderDelegates = LevelEditorModule.GetAllLevelViewportContextMenuExtenders();
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.InterchangeReset"), false);
+	const bool bInterchangeResetEnabled = CVar ? CVar->GetBool() : false;
+	if (!bInterchangeResetEnabled)
+	{
+		return;
+	}
 
-	CBMenuExtenderDelegates.Add(FLevelEditorModule::FLevelViewportMenuExtender_SelectedActors::CreateStatic(&UE::Interchange::InterchangeReset::OnExtendLevelEditorActorSelectionMenu));
-	LevelEditorExtenderDelegateHandle = CBMenuExtenderDelegates.Last().GetHandle();
+	if (!LevelEditorExtenderDelegateHandle.IsValid())
+	{
+		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked< FLevelEditorModule >("LevelEditor");
+		TArray< FLevelEditorModule::FLevelViewportMenuExtender_SelectedActors >& CBMenuExtenderDelegates = LevelEditorModule.GetAllLevelViewportContextMenuExtenders();
+
+		CBMenuExtenderDelegates.Add(FLevelEditorModule::FLevelViewportMenuExtender_SelectedActors::CreateStatic(&UE::Interchange::InterchangeReset::OnExtendLevelEditorActorSelectionMenu));
+		LevelEditorExtenderDelegateHandle = CBMenuExtenderDelegates.Last().GetHandle();
+	}
 }
 
 void FInterchangeResetContextMenuExtender::RemoveLevelEditorContextMenuExtender()
@@ -169,6 +188,7 @@ void FInterchangeResetContextMenuExtender::RemoveLevelEditorContextMenuExtender(
 				return Delegate.GetHandle() == LevelEditorExtenderDelegateHandle;
 			}
 		);
+		LevelEditorExtenderDelegateHandle.Reset();
 	}
 }
 

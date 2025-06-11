@@ -15,6 +15,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "GameFramework/Actor.h"
 
+#include "HAL/IConsoleManager.h"
+
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceComponent.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
@@ -28,6 +30,11 @@ namespace UE::InterchangeEditorScriptLibrary::Private
 {
 	namespace InterchangeReset
 	{
+		bool IsInterchangeResetAvailable()
+		{
+			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.InterchangeReset"), false);
+			return CVar ? CVar->GetBool() : false;
+		}
 
 		ALevelInstance* SpawnLevelInstanceInEditor(FName AssetName)
 		{
@@ -207,14 +214,18 @@ namespace UE::InterchangeEditorScriptLibrary::Private
 			ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(LevelInstanceActor);
 
 			const TSoftObjectPtr<UWorld>& WorldObjectPtr = LevelInstanceActor->GetWorldAsset();
+			FTransform CachedLevelInstanceActorTransform;
 
 			if (const UWorld* World = Cast<UWorld>(WorldObjectPtr.ToSoftObjectPath().TryLoad()))
 			{
 				using namespace UE::Interchange::InterchangeReset;
 
+				const FLevelInstanceID CurrentLevelInstanceID = LevelInstance->GetLevelInstanceID();
 				const bool bWasPrevEditing = LevelInstance->IsEditing();
 				if (!bWasPrevEditing && LevelInstance->CanEnterEdit())
 				{
+					CachedLevelInstanceActorTransform = LevelInstanceActor->GetActorTransform();
+					LevelInstanceActor->SetActorTransform(FTransform::Identity);
 					LevelInstance->EnterEdit(LevelInstanceActor);
 				}
 
@@ -226,8 +237,6 @@ namespace UE::InterchangeEditorScriptLibrary::Private
 					if (ULevel* LoadedLevel = LevelInstance->GetLoadedLevel())
 					{
 						TArray<AActor*> SceneActors = LoadedLevel->Actors;
-						SceneActors.Add(LevelInstanceActor);
-
 						TSet<const UInterchangeFactoryBaseNode*> TempFilteredFactoryNodes;
 						for (AActor* ChildActor : SceneActors)
 						{
@@ -240,16 +249,20 @@ namespace UE::InterchangeEditorScriptLibrary::Private
 				}
 
 				FInterchangeReset::ExecuteReset(ResetParameters);
-#if WITH_EDITOR
-				// Make sure transformation is up to date after registration as its possible LevelInstance actor can get unregistered when editing properties
-				// through Details panel. In this case the ULevelInstanceComponent might not be able to update the ALevelInstanceEditorInstanceActor transform.
-				LevelInstance->GetLevelInstanceComponent()->UpdateEditorInstanceActor();
-#endif
-				GEditor->RedrawAllViewports();
 
 				if (!bWasPrevEditing && LevelInstance->CanExitEdit())
 				{
 					LevelInstance->ExitEdit();
+					if (ULevelInstanceSubsystem* LevelInstanceSubsystem = LevelInstance->GetLevelInstanceSubsystem())
+					{
+						if (ILevelInstanceInterface* LevelInstanceFromID = LevelInstanceSubsystem->GetLevelInstance(CurrentLevelInstanceID))
+						{
+							if (AActor* UpdatedLevelInstanceActor = Cast<AActor>(LevelInstanceFromID))
+							{
+								UpdatedLevelInstanceActor->SetActorTransform(CachedLevelInstanceActorTransform);
+							}
+						}
+					}
 				}
 
 				return true;
@@ -301,8 +314,14 @@ namespace UE::InterchangeEditorScriptLibrary::Private
 }
 
 void UInterchangeEditorScriptLibrary::ResetLevelAsset(UWorld* World)
-{
+{	
 	using namespace UE::InterchangeEditorScriptLibrary::Private::InterchangeReset;
+
+	if (!IsInterchangeResetAvailable())
+	{
+		return;
+	}
+
 	if (UInterchangeSceneImportAsset* SceneImportAsset = GetSceneImportAssetForWorld(World))
 	{
 		ExecuteWorldReset(World, SceneImportAsset);
@@ -311,6 +330,12 @@ void UInterchangeEditorScriptLibrary::ResetLevelAsset(UWorld* World)
 
 void UInterchangeEditorScriptLibrary::ResetSceneImportAsset(UInterchangeSceneImportAsset* SceneImportAsset)
 {
+	using namespace UE::InterchangeEditorScriptLibrary::Private::InterchangeReset;
+	if (!IsInterchangeResetAvailable())
+	{
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(Interchange_SceneImportAsset_ContextMenuReset)
 	FInterchangeResetParameters ResetParameters(SceneImportAsset);
 
@@ -421,6 +446,11 @@ void UInterchangeEditorScriptLibrary::ResetActors(TArray<AActor*> Actors)
 {
 	using namespace UE::InterchangeEditorScriptLibrary::Private::InterchangeReset;
 
+	if (!IsInterchangeResetAvailable())
+	{
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(InterchangeEditorScriptLibrary::ResetActors)
 	TMap<UInterchangeSceneImportAsset*, FInterchangeResetParameters> BatchedReset;
 	TMap<UInterchangeSceneImportAsset*, ALevelInstance*> LevelInstanceResets;
@@ -476,6 +506,12 @@ void UInterchangeEditorScriptLibrary::ResetActors(TArray<AActor*> Actors)
 
 bool UInterchangeEditorScriptLibrary::CanResetActor(const AActor* Actor)
 {
+	using namespace UE::InterchangeEditorScriptLibrary::Private::InterchangeReset;
+	if (!IsInterchangeResetAvailable())
+	{
+		return false;
+	}
+
 	if (const ALevelInstance* LevelInstanceActor = Cast<ALevelInstance>(Actor))
 	{
 		const TSoftObjectPtr<UWorld>& WorldObjectPtr = LevelInstanceActor->GetWorldAsset();
@@ -504,6 +540,12 @@ bool UInterchangeEditorScriptLibrary::CanResetActor(const AActor* Actor)
 
 bool UInterchangeEditorScriptLibrary::CanResetWorld(const UWorld* World)
 {
+	using namespace UE::InterchangeEditorScriptLibrary::Private::InterchangeReset;
+	if (!IsInterchangeResetAvailable())
+	{
+		return false;
+	}
+
 	if (!World)
 	{
 		return false;

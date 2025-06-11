@@ -4,6 +4,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "Engine/Engine.h"
+#include "HAL/IConsoleManager.h"
 #include "IMessageLogListing.h"
 #include "InterchangeEditorLog.h"
 #include "InterchangeFbxAssetImportDataConverter.h"
@@ -86,6 +87,23 @@ namespace UE::Interchange::InterchangeEditorModule
 		UEditorLoadingSavingSettings* LoadingSavingSettings = GetMutableDefault<UEditorLoadingSavingSettings>();
 		LoadingSavingSettings->bAutoSaveEnable = bOldAutoSaveState;
 	}
+
+
+	FConsoleVariableSinkHandle InterchangeResetCVarSinkHandle;
+	void HandleInterchangeResetEnabledConsoleVarChanged()
+	{
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.InterchangeReset"), false))
+		{
+			if (CVar->GetBool())
+			{
+				FInterchangeResetContextMenuExtender::SetupLevelEditorContextMenuExtender();
+			}
+			else
+			{
+				FInterchangeResetContextMenuExtender::RemoveLevelEditorContextMenuExtender();
+			}
+		}
+	}
 } //ns UE::Interchange::InterchangeEditorModule
 
 FInterchangeEditorModule& FInterchangeEditorModule::Get()
@@ -141,6 +159,12 @@ void FInterchangeEditorModule::StartupModule()
 
 		InterchangeManager.OnPreDestroyInterchangeManager.AddLambda(UnregisterItems);
 		FInterchangePipelineSettingsCacheHandler::InitializeCacheHandler();
+
+		{
+			using namespace UE::Interchange::InterchangeEditorModule;
+			// Register a Console Variable sink to monitor changes in Interchange.FeatureFlags.InterchangeReset
+			InterchangeResetCVarSinkHandle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(FConsoleCommandDelegate::CreateStatic(&HandleInterchangeResetEnabledConsoleVarChanged));
+		}
 	};
 
 	if (GEngine)
@@ -159,6 +183,11 @@ void FInterchangeEditorModule::StartupModule()
 void FInterchangeEditorModule::ShutdownModule()
 {
 	FInterchangeResetContextMenuExtender::RemoveLevelEditorContextMenuExtender();
+
+	{
+		using namespace UE::Interchange::InterchangeEditorModule;
+		IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(InterchangeResetCVarSinkHandle);
+	}
 }
 
 IMPLEMENT_MODULE(FInterchangeEditorModule, InterchangeEditor)
