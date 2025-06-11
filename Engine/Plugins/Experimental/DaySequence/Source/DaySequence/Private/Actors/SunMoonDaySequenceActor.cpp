@@ -30,10 +30,7 @@ ASunMoonDaySequenceActor::ASunMoonDaySequenceActor(const FObjectInitializer& Ini
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SkySphereDefaultMaterial(TEXT("/DaySequence/MI_24hrSky.MI_24hrSky"));
 	SkySphereComponent->SetMaterial(0, SkySphereDefaultMaterial.Object.Get());
 
-	if (!IsTemplate())
-	{
-		// Override the default collection (which animates the moon and sky material)
-        static ConstructorHelpers::FObjectFinder<UDaySequenceCollectionAsset> DefaultCollection(TEXT("/DaySequence/DSCA_24hr.DSCA_24hr"));
-        DaySequenceCollections.Add(DefaultCollection.Object.Get());
-	}
+	// Override the default collection (which animates the moon and sky material)
+	static ConstructorHelpers::FObjectFinder<UDaySequenceCollectionAsset> DefaultCollection(TEXT("/DaySequence/DSCA_24hr.DSCA_24hr"));
+	DaySequenceCollections.Add(DefaultCollection.Object.Get());
 }
