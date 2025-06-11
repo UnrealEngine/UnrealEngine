@@ -128,9 +128,19 @@ UE::CurveEditor::ICurveEditorCurveCachePool* FBezierChannelCurveModel<ChannelTyp
 
 	if (Channel && Section && Section->GetTypedOuter<UMovieScene>())
 	{
+		const FMovieSceneChannelMetaData* MetaData = this->GetChannelHandle().GetMetaData();
+		const bool bInvertInterpolatingPointsY = MetaData ? MetaData->bInvertValue : false;
+
 		const FFrameRate TickResolution = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
 
-		UE::MovieSceneTools::FMovieSceneUpdateCachedCurveData<ChannelType> UpdateData(*CurveEditor, *this, *Channel, ScreenSpace, TickResolution);
+		UE::MovieSceneTools::FMovieSceneUpdateCachedCurveData<ChannelType> UpdateData(
+			*CurveEditor,
+			*this,
+			*Channel,
+			ScreenSpace,
+			TickResolution,
+			bInvertInterpolatingPointsY);
+
 		CachedCurve->UpdateCachedCurve(UpdateData, CurveDrawParamsHandle);
 	}
 

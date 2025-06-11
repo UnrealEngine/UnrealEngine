@@ -83,9 +83,9 @@ protected:
 	virtual double GetKeyValue(TArrayView<const ChannelValue> Values, int32 Index) const override;
 	virtual void SetKeyValue(int32 Index, double KeyValue) const override;
 
+	TSharedPtr<UE::MovieSceneTools::FMovieSceneCachedCurve<ChannelType>> CachedCurve;
+
 private:
 	void FeaturePointMethod(double StartTime, double EndTime, double StartValue, double Mu, int Depth, int MaxDepth, double& MaxV, double& MinVal) const;
-
-	TSharedPtr<UE::MovieSceneTools::FMovieSceneCachedCurve<ChannelType>> CachedCurve;
 };
 

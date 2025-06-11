@@ -26,7 +26,8 @@ namespace UE::MovieSceneTools
 			const FCurveModel& InCurveModel,
 			const ChannelType& InChannel,
 			const FCurveEditorScreenSpace& InScreenSpace,
-			const FFrameRate& InTickResolution)
+			const FFrameRate& InTickResolution,
+			const bool bInInvertInterpolatingPointsY)
 			: CurveEditor(InCurveEditor)
 			, CurveModel(InCurveModel)
 			, Channel(InChannel)
@@ -34,6 +35,7 @@ namespace UE::MovieSceneTools
 			, TickResolution(InTickResolution)
 			, Times(InChannel.GetTimes())
 			, Values(InChannel.GetValues())
+			, bInvertInterpolatingPointsY(bInInvertInterpolatingPointsY)
 		{};
 
 		const FCurveEditor& CurveEditor;
@@ -44,5 +46,7 @@ namespace UE::MovieSceneTools
 
 		const TArrayView<const FFrameNumber> Times;
 		const TArrayView<const ChannelValueType> Values;
+
+		const bool bInvertInterpolatingPointsY;
 	};
 }

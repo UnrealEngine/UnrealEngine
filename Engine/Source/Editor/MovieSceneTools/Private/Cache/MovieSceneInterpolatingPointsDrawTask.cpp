@@ -14,17 +14,19 @@ namespace UE::MovieSceneTools
 
 	template <typename ChannelType>
 	FMovieSceneInterpolatingPointsDrawTask<ChannelType>::FMovieSceneInterpolatingPointsDrawTask(
-		const TSharedRef<FMovieSceneCachedCurve<ChannelType>>& CachedCurve,
+		const TSharedRef<FMovieSceneCachedCurve<ChannelType>>& InCachedCurve,
+		const bool bInInvertInterpolatingPointsY,
 		const TFunction<void(TArray<FVector2D>, TArray<int32>)>& InCallback)
 		: Callback(InCallback)
-		, ScreenSpace(CachedCurve->GetScreenSpace())
-		, TickResolution(CachedCurve->GetTickResolution())
-		, TimeThreshold(CachedCurve->GetTimeThreshold())
-		, ValueThreshold(CachedCurve->GetValueThreshold())
-		, PiecewiseCurve(CachedCurve->GetPiecewiseCurve())
+		, ScreenSpace(InCachedCurve->GetScreenSpace())
+		, TickResolution(InCachedCurve->GetTickResolution())
+		, TimeThreshold(InCachedCurve->GetTimeThreshold())
+		, ValueThreshold(InCachedCurve->GetValueThreshold())
+		, PiecewiseCurve(InCachedCurve->GetPiecewiseCurve())
+		, bInvertInterpolatingPointsY(bInInvertInterpolatingPointsY)
 	{
-		const TArray<const FFrameNumber>& Times = CachedCurve->GetTimes();
-		const TArray<const ChannelValueType>& Values = CachedCurve->GetValues();
+		const TArray<const FFrameNumber>& Times = InCachedCurve->GetTimes();
+		const TArray<const ChannelValueType>& Values = InCachedCurve->GetValues();
 		if (!ensureMsgf(Times.Num() > 1, TEXT("Curve paint tasks should only be created for curves with more than one key")))
 		{
 			SetFlags(ECurvePainterTaskStateFlags::Completed);
@@ -33,9 +35,10 @@ namespace UE::MovieSceneTools
 
 		// Remember key points
 		KeyPoints.Reserve(Times.Num());
+		const double Sign = bInInvertInterpolatingPointsY ? -1.0 : 1.0;
 		for (int32 DataIndex = 0; DataIndex < Times.Num(); DataIndex++)
 		{
-			KeyPoints.Emplace(Times[DataIndex] / TickResolution, double(Values[DataIndex].Value));
+			KeyPoints.Emplace(Times[DataIndex] / TickResolution, Sign * double(Values[DataIndex].Value));
 		}
 
 		InterpolatingPoints = KeyPoints;
@@ -96,6 +99,12 @@ namespace UE::MovieSceneTools
 					double Value = 0.0;
 
 					PiecewiseCurve->Evaluate(EvalTime * TickResolution, Value);
+
+					if (bInvertInterpolatingPointsY)
+					{
+						Value = -Value;
+					}
+
 					const double LinearValue = FMath::Lerp(Lower.Y, Upper.Y, InterpTimes[InterpIndex]);
 					if (bSegmentIsLinear)
 					{

@@ -29,7 +29,8 @@ namespace UE::MovieSceneTools
 
 	public:
 		FMovieSceneInterpolatingPointsDrawTask(
-			const TSharedRef<FMovieSceneCachedCurve<ChannelType>>& CachedCurve,
+			const TSharedRef<FMovieSceneCachedCurve<ChannelType>>& InCachedCurve,
+			const bool bInInvertInterpolatingPointsY,
 			const TFunction<void(TArray<FVector2D> /** OutInterpolatedPoints */, TArray<int32> /** OutKeyOffsets */)>& InCallback);
 
 		//~ Begin IMovieSceneInterpolatingPointsDrawTask interface
@@ -62,6 +63,9 @@ namespace UE::MovieSceneTools
 
 		/** The curve as piecewise curve */
 		TSharedPtr<UE::MovieScene::FPiecewiseCurve> PiecewiseCurve;
+
+		/** If true, interpolating points should be painted inverted vertically, useful to show LUF in UEFN */
+		const bool bInvertInterpolatingPointsY;
 
 		/** The initial points that are being interpolated */
 		TArray<FVector2D> KeyPoints;
