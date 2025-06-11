@@ -38,33 +38,20 @@ namespace UE::AvaDataLink::Private
 	template<typename InSourcePropertyType>
 	class FPromotionCopy
 	{
-		using FSourceCppType = typename InSourcePropertyType::TCppType;
-
 		template<typename InTargetPropertyType>
 		bool CopySingle(const FCopyInfo& InCopyInfo, const InSourcePropertyType& InSourceProperty)
 		{
-			using FTargetCppType = typename InTargetPropertyType::TCppType;
+			using FSourceCppType = InSourcePropertyType::TCppType;
+			using FTargetCppType = InTargetPropertyType::TCppType;
 
 			static_assert(std::is_convertible_v<FSourceCppType, FTargetCppType>);
 
 			if (InTargetPropertyType* TargetProperty = CastField<InTargetPropertyType>(InCopyInfo.TargetProperty))
 			{
-				TargetProperty->SetPropertyValue(InCopyInfo.TargetMemory, static_cast<FTargetCppType>(InSourceProperty.GetPropertyValue(InCopyInfo.SourceMemory)));
+				TargetProperty->SetPropertyValue(InCopyInfo.TargetMemory, InSourceProperty.GetPropertyValue(InCopyInfo.SourceMemory));
 				return true;
 			}
 			return false;
-		}
-
-		template<typename>
-		bool CopyInternal(const FCopyInfo& InCopyInfo, const InSourcePropertyType& InSourceProperty)
-		{
-			return false;
-		}
-
-		template<typename, typename InTargetPropertyType, typename ...InOtherTargetPropertyTypes>
-		bool CopyInternal(const FCopyInfo& InCopyInfo, const InSourcePropertyType& InSourceProperty)
-		{
-			return this->CopySingle<InTargetPropertyType>(InCopyInfo, InSourceProperty) || this->CopyInternal<void, InOtherTargetPropertyTypes...>(InCopyInfo, InSourceProperty);
 		}
 
 	public:
@@ -74,7 +61,7 @@ namespace UE::AvaDataLink::Private
 		{
 			if (const InSourcePropertyType* SourceProperty = CastField<InSourcePropertyType>(InCopyInfo.SourceProperty))
 			{
-				return this->CopyInternal<void, InTargetPropertyTypes...>(InCopyInfo, *SourceProperty);
+				return (this->CopySingle<InTargetPropertyTypes>(InCopyInfo, *SourceProperty) || ...);
 			}
 			return false;
 		}
