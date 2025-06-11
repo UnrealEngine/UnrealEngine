@@ -373,7 +373,7 @@ struct FGeometryCollectionActivatedCluster
 	}
 };
 
-FORCEINLINE FArchive& operator<<(FArchive& Ar, FGeometryCollectionActivatedCluster& ActivatedCluster)
+inline FArchive& operator<<(FArchive& Ar, FGeometryCollectionActivatedCluster& ActivatedCluster)
 {
 	Ar << ActivatedCluster.ActivatedIndex;
 	Ar << ActivatedCluster.InitialLinearVelocity;
@@ -859,11 +859,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
 	GEOMETRYCOLLECTIONENGINE_API FString GetDebugInfo();
 
-	FORCEINLINE const UGeometryCollection* GetRestCollection() const { return RestCollection; }
+	inline const UGeometryCollection* GetRestCollection() const { return RestCollection; }
 
-	FORCEINLINE FGeometryCollectionEdit EditRestCollection(GeometryCollection::EEditUpdate EditUpdate = GeometryCollection::EEditUpdate::RestPhysicsDynamic, bool bShapeIsUnchanged = false) { return FGeometryCollectionEdit(this, EditUpdate, bShapeIsUnchanged); }
+	inline FGeometryCollectionEdit EditRestCollection(GeometryCollection::EEditUpdate EditUpdate = GeometryCollection::EEditUpdate::RestPhysicsDynamic, bool bShapeIsUnchanged = false) { return FGeometryCollectionEdit(this, EditUpdate, bShapeIsUnchanged); }
 #if WITH_EDITOR
-	FORCEINLINE FScopedColorEdit EditBoneSelection(bool bForceUpdate = false) { return FScopedColorEdit(this, bForceUpdate); }
+	inline FScopedColorEdit EditBoneSelection(bool bForceUpdate = false) { return FScopedColorEdit(this, bForceUpdate); }
 
 	/** Propagate bone selection to embedded geometry components. */
 	GEOMETRYCOLLECTIONENGINE_API void SelectEmbeddedGeometry();
@@ -1165,8 +1165,8 @@ public:
 	}
 	
 #if WITH_EDITORONLY_DATA
-	FORCEINLINE const TArray<int32>& GetSelectedBones() const { return SelectedBones; }
-	FORCEINLINE const TArray<int32>& GetHighlightedBones() const { return HighlightedBones; }
+	inline const TArray<int32>& GetSelectedBones() const { return SelectedBones; }
+	inline const TArray<int32>& GetHighlightedBones() const { return HighlightedBones; }
 #endif
 
 	GEOMETRYCOLLECTIONENGINE_API FPhysScene_Chaos* GetInnerChaosScene() const;

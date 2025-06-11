@@ -238,7 +238,7 @@ inline std::ostream& operator<<(std::ostream& os, const FVector2i& Vec)
 	return os;
 }
 
-FORCEINLINE uint32 GetTypeHash(const FVector2i& Vector)
+inline uint32 GetTypeHash(const FVector2i& Vector)
 {
 	return FCrc::MemCrc_DEPRECATED(&Vector, sizeof(FVector2i));
 }
@@ -504,7 +504,7 @@ inline std::ostream& operator<<(std::ostream& os, const FVector3i& Vec)
 	return os;
 }
 
-FORCEINLINE uint32 GetTypeHash(const FVector3i& Vector)
+inline uint32 GetTypeHash(const FVector3i& Vector)
 {
 	return FCrc::MemCrc_DEPRECATED(&Vector, sizeof(FVector3i));
 }

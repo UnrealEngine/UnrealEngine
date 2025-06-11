@@ -218,7 +218,7 @@ public:
 	}
 
 private:
-	FORCEINLINE static RealType GetDim(CellSizeType CellSize, int32 Axis)
+	inline static RealType GetDim(CellSizeType CellSize, int32 Axis)
 	{
 		if constexpr (bScalarCellSize)
 		{

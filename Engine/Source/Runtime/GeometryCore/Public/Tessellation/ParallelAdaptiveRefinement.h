@@ -25,7 +25,7 @@ private:
 		std::atomic<uint16> GreenAdjMask { 0 }; //< bitmask: encode which of the neighbors [0..3) are green refinement 
 		std::atomic_flag bClaimed = ATOMIC_FLAG_INIT;
 
-		FORCEINLINE void Reset()
+		inline void Reset()
 		{
 			SplitMask = 0;
 			GreenAdjMask.store(0);

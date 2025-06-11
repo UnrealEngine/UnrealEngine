@@ -1392,7 +1392,7 @@ public:
 	}
 
 	// Helper methods to access CellSize in either scalar or vector mode
-	FORCEINLINE static double GetDim(CellSizeTyped CellSize, int32 Axis)
+	inline static double GetDim(CellSizeTyped CellSize, int32 Axis)
 	{
 		if constexpr (bScalarCellSize)
 		{
@@ -1403,7 +1403,7 @@ public:
 			return (double)CellSize[Axis];
 		}
 	}
-	FORCEINLINE static float GetDim(CellSizeType CellSize, int32 Axis)
+	inline static float GetDim(CellSizeType CellSize, int32 Axis)
 	{
 		if constexpr (bScalarCellSize)
 		{
@@ -1414,7 +1414,7 @@ public:
 			return (float)CellSize[Axis];
 		}
 	}
-	FORCEINLINE static float GetDiagLength(CellSizeType CellSize)
+	inline static float GetDiagLength(CellSizeType CellSize)
 	{
 		if constexpr (bScalarCellSize)
 		{
@@ -1425,7 +1425,7 @@ public:
 			return CellSize.Length();
 		}
 	}
-	FORCEINLINE static bool IsValid(CellSizeType CellSize)
+	inline static bool IsValid(CellSizeType CellSize)
 	{
 		if constexpr (std::is_floating_point_v<CellSizeType>)
 		{

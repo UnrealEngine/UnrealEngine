@@ -58,7 +58,7 @@ class FAdaptiveTessellator
 {
 private:
 
-	FORCEINLINE static uint32 HashPosition(const FVector3f& Position)
+	inline static uint32 HashPosition(const FVector3f& Position)
 	{
 		union { float f; uint32 i; } x;
 		union { float f; uint32 i; } y;
@@ -75,7 +75,7 @@ private:
 			});
 	}
 
-	FORCEINLINE static uint32 HashPosition(const FVector3d& Position)
+	inline static uint32 HashPosition(const FVector3d& Position)
 	{
 		union { double f; uint64 i; } x;
 		union { double f; uint64 i; } y;
@@ -94,7 +94,7 @@ private:
 
 
 	template <typename T>
-	FORCEINLINE void SubtriangleBarycentrics(uint32 TriX, uint32 TriY, uint32 FlipTri, uint32 NumSubdivisions, UE::Math::TVector<T> Barycentrics[3])
+	inline void SubtriangleBarycentrics(uint32 TriX, uint32 TriY, uint32 FlipTri, uint32 NumSubdivisions, UE::Math::TVector<T> Barycentrics[3])
 	{
 		/*
 			Vert order:
@@ -124,14 +124,14 @@ private:
 	}
 
 	template <typename T>
-	FORCEINLINE static constexpr T EquilateralArea( T EdgeLength )
+	inline static constexpr T EquilateralArea( T EdgeLength )
 	{
 		constexpr T sqrt3_4 = T(0.4330127018922193);
 		return sqrt3_4 * FMath::Square( EdgeLength * EdgeLength );
 	}
 
 	template <typename T>
-	FORCEINLINE static T SubtriangleArea( const UE::Math::TVector<T>& Barycentrics0, const UE::Math::TVector<T>& Barycentrics1, const UE::Math::TVector<T>& Barycentrics2, T TriangleArea )
+	inline static T SubtriangleArea( const UE::Math::TVector<T>& Barycentrics0, const UE::Math::TVector<T>& Barycentrics1, const UE::Math::TVector<T>& Barycentrics2, T TriangleArea )
 	{
 		// Area * Determinant using triple product
 		return TriangleArea * FMath::Abs( Barycentrics0 | ( Barycentrics1 ^ Barycentrics2 ) );
@@ -139,7 +139,7 @@ private:
 
 	template <typename T>
 	// https://math.stackexchange.com/questions/3748903/closest-point-to-triangle-edge-with-barycentric-coordinates
-	FORCEINLINE static constexpr T DistanceToEdge( T Barycentric, T EdgeLength, T TriangleArea )
+	inline static constexpr T DistanceToEdge( T Barycentric, T EdgeLength, T TriangleArea )
 	{
 		return T(2.) * Barycentric * TriangleArea / EdgeLength;
 	}
@@ -147,8 +147,8 @@ private:
 	using FIndex2i = UE::Geometry::FIndex2i;
 	using FIndex3i = UE::Geometry::FIndex3i;
 	
-  	FORCEINLINE static constexpr int32 NextEdge(int32 e) { return (e+1)%3; }
-	FORCEINLINE static constexpr int32 PrevEdge(int32 e) { return (e+2)%3; }
+  	inline static constexpr int32 NextEdge(int32 e) { return (e+1)%3; }
+	inline static constexpr int32 PrevEdge(int32 e) { return (e+2)%3; }
 
   public:
 
@@ -345,7 +345,7 @@ private:
 	}
 
 private:
-	FORCEINLINE bool CouldFlipEdge( int32 TriIndex, int32 TriEdgeIndex ) const 
+	inline bool CouldFlipEdge( int32 TriIndex, int32 TriEdgeIndex ) const 
 	{
 		// Don't flip boundary edges
 		const int32 AdjTriIndex = Mesh.GetAdjTriangle(TriIndex, TriEdgeIndex);

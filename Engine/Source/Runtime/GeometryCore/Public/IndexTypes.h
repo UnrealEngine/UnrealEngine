@@ -138,7 +138,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 
-FORCEINLINE uint32 GetTypeHash(const FIndex2i& Index)
+inline uint32 GetTypeHash(const FIndex2i& Index)
 {
 	// (this is how FIntVector and all the other FVectors do their hash functions)
 	// Note: this assumes there's no padding that could contain non compared data.
@@ -277,7 +277,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 
-FORCEINLINE uint32 GetTypeHash(const FIndex3i& Index)
+inline uint32 GetTypeHash(const FIndex3i& Index)
 {
 	// (this is how FIntVector and all the other FVectors do their hash functions)
 	// Note: this assumes there's no padding that could contain uncompared data.
@@ -385,7 +385,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 
-FORCEINLINE uint32 GetTypeHash(const FIndex4i& Index)
+inline uint32 GetTypeHash(const FIndex4i& Index)
 {
 	// (this is how FIntVector and all the other FVectors do their hash functions)
 	// Note: this assumes there's no padding that could contain uncompared data.

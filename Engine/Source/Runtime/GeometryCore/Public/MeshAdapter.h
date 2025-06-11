@@ -87,54 +87,54 @@ struct TIndexMeshArrayAdapter
 	{
 	}
 
-	FORCEINLINE bool IsTriangle(int32 Index) const
+	inline bool IsTriangle(int32 Index) const
 	{
 		return SourceTriangles->IsValidIndex(Index * 3);
 	}
 
-	FORCEINLINE bool IsVertex(int32 Index) const
+	inline bool IsVertex(int32 Index) const
 	{
 		return SourceVertices->IsValidIndex(Index);
 	}
 
-	FORCEINLINE int32 MaxTriangleID() const
+	inline int32 MaxTriangleID() const
 	{
 		return SourceTriangles->Num() / 3;
 	}
 
-	FORCEINLINE int32 MaxVertexID() const
+	inline int32 MaxVertexID() const
 	{
 		return SourceVertices->Num();
 	}
 
 	// Counts are same as MaxIDs, because these are compact meshes
-	FORCEINLINE int32 TriangleCount() const
+	inline int32 TriangleCount() const
 	{
 		return SourceTriangles->Num() / 3;
 	}
 
-	FORCEINLINE int32 VertexCount() const
+	inline int32 VertexCount() const
 	{
 		return SourceVertices->Num();
 	}
 
-	FORCEINLINE uint64 GetChangeStamp() const
+	inline uint64 GetChangeStamp() const
 	{
 		return 1; // source data doesn't have a timestamp concept
 	}
 
-	FORCEINLINE FIndex3i GetTriangle(int32 Index) const
+	inline FIndex3i GetTriangle(int32 Index) const
 	{
 		int32 Start = Index * 3;
 		return FIndex3i((int)(*SourceTriangles)[Start], (int)(*SourceTriangles)[Start+1], (int)(*SourceTriangles)[Start+2]);
 	}
 
-	FORCEINLINE TVector<OutRealType> GetVertex(int32 Index) const
+	inline TVector<OutRealType> GetVertex(int32 Index) const
 	{
 		return TVector<OutRealType>((*SourceVertices)[Index]);
 	}
 
-	FORCEINLINE void GetTriVertices(int32 TriIndex, UE::Math::TVector<OutRealType>& V0, UE::Math::TVector<OutRealType>& V1, UE::Math::TVector<OutRealType>& V2) const
+	inline void GetTriVertices(int32 TriIndex, UE::Math::TVector<OutRealType>& V0, UE::Math::TVector<OutRealType>& V1, UE::Math::TVector<OutRealType>& V2) const
 	{
 		int32 Start = TriIndex * 3;
 		V0 = TVector<OutRealType>((*SourceVertices)[(*SourceTriangles)[Start]]);
@@ -169,54 +169,54 @@ struct TIndexVectorMeshArrayAdapter
 	{
 	}
 
-	FORCEINLINE bool IsTriangle(int32 Index) const
+	inline bool IsTriangle(int32 Index) const
 	{
 		return SourceTriangles->IsValidIndex(Index);
 	}
 
-	FORCEINLINE bool IsVertex(int32 Index) const
+	inline bool IsVertex(int32 Index) const
 	{
 		return SourceVertices->IsValidIndex(Index);
 	}
 
-	FORCEINLINE int32 MaxTriangleID() const
+	inline int32 MaxTriangleID() const
 	{
 		return SourceTriangles->Num();
 	}
 
-	FORCEINLINE int32 MaxVertexID() const
+	inline int32 MaxVertexID() const
 	{
 		return SourceVertices->Num();
 	}
 
 	// Counts are same as MaxIDs, because these are compact meshes
-	FORCEINLINE int32 TriangleCount() const
+	inline int32 TriangleCount() const
 	{
 		return SourceTriangles->Num();
 	}
 
-	FORCEINLINE int32 VertexCount() const
+	inline int32 VertexCount() const
 	{
 		return SourceVertices->Num();
 	}
 
-	FORCEINLINE uint64 GetChangeStamp() const
+	inline uint64 GetChangeStamp() const
 	{
 		return 1; // source data doesn't have a timestamp concept
 	}
 
-	FORCEINLINE FIndex3i GetTriangle(int32 Index) const
+	inline FIndex3i GetTriangle(int32 Index) const
 	{
 		const IndexVectorType& Tri = (*SourceTriangles)[Index];
 		return FIndex3i((int)Tri[0], (int)Tri[1], (int)Tri[2]);
 	}
 
-	FORCEINLINE TVector<OutRealType> GetVertex(int32 Index) const
+	inline TVector<OutRealType> GetVertex(int32 Index) const
 	{
 		return TVector<OutRealType>((*SourceVertices)[Index]);
 	}
 
-	FORCEINLINE void GetTriVertices(int32 TriIndex, UE::Math::TVector<OutRealType>& V0, UE::Math::TVector<OutRealType>& V1, UE::Math::TVector<OutRealType>& V2) const
+	inline void GetTriVertices(int32 TriIndex, UE::Math::TVector<OutRealType>& V0, UE::Math::TVector<OutRealType>& V1, UE::Math::TVector<OutRealType>& V2) const
 	{
 		const IndexVectorType& Tri = (*SourceTriangles)[TriIndex];
 		V0 = TVector<OutRealType>((*SourceVertices)[Tri[0]]);

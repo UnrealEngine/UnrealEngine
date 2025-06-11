@@ -70,7 +70,7 @@ public:
 	 * @param Index index to check for set membership
 	 * @return true if Index is in set
 	 */
-	FORCEINLINE bool Contains(int Index) const
+	inline bool Contains(int Index) const
 	{
 		if (Dense.IsSet())
 		{
@@ -86,7 +86,7 @@ public:
 	/**
 	 * @param Index index to add to set
 	 */
-	FORCEINLINE void Add(int Index)
+	inline void Add(int Index)
 	{
 		if (Dense.IsSet())
 		{
@@ -107,7 +107,7 @@ public:
 	/**
 	 * @param Index index to remove from set
 	 */
-	FORCEINLINE void Remove(int Index)
+	inline void Remove(int Index)
 	{
 		if (Dense.IsSet())
 		{
@@ -128,7 +128,7 @@ public:
 	/**
 	 *  Returns number of values in set
 	 */
-	FORCEINLINE int Count() const
+	inline int Count() const
 	{
 		if (Dense.IsSet())
 		{

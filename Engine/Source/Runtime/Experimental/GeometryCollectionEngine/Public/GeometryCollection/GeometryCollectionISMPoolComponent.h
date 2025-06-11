@@ -141,7 +141,7 @@ struct FISMComponentDescription
 	}
 };
 
-FORCEINLINE uint32 GetTypeHash(const FISMComponentDescription& Desc)
+inline uint32 GetTypeHash(const FISMComponentDescription& Desc)
 {
 	uint32 Hash = HashCombineFast(GetTypeHash(Desc.Flags), GetTypeHash(Desc.NumCustomDataFloats));
 	Hash = HashCombineFast(Hash, GetTypeHash(Desc.Position));
@@ -202,7 +202,7 @@ struct FGeometryCollectionStaticMeshInstance
 	}
 };
 
-FORCEINLINE uint32 GetTypeHash(const FGeometryCollectionStaticMeshInstance& MeshInstance)
+inline uint32 GetTypeHash(const FGeometryCollectionStaticMeshInstance& MeshInstance)
 {
 	uint32 CombinedHash = GetTypeHash(MeshInstance.StaticMesh);
 	CombinedHash = HashCombineFast(CombinedHash, GetTypeHash(MeshInstance.MaterialsOverrides.Num()));
