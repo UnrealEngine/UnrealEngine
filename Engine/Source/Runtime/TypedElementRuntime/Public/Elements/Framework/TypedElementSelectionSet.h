@@ -99,12 +99,12 @@ public:
 	FTypedElementSelectionSetElement(FTypedElementSelectionSetElement&&) = default;
 	FTypedElementSelectionSetElement& operator=(FTypedElementSelectionSetElement&&) = default;
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return IsSet();
 	}
 
-	FORCEINLINE bool IsSet() const
+	inline bool IsSet() const
 	{
 		return ElementSelectionHandle.IsSet()
 			&& ElementList

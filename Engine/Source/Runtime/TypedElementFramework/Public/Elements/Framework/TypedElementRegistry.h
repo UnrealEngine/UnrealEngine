@@ -130,7 +130,7 @@ public:
 	 * Get the element type ID for the associated element type name, if any.
 	 * @return The element type ID, or 0 if the given name wasn't registered.
 	 */
-	FORCEINLINE FTypedHandleTypeId GetRegisteredElementTypeId(const FName InElementTypeName) const
+	inline FTypedHandleTypeId GetRegisteredElementTypeId(const FName InElementTypeName) const
 	{
 		const FRegisteredElementType* RegisteredElementType = GetRegisteredElementTypeFromName(InElementTypeName);
 		return RegisteredElementType ? RegisteredElementType->TypeId : 0;
@@ -140,7 +140,7 @@ public:
 	 * Get the element type name for the associated element type ID, if any.
 	 * @return The element type name, or None if the given ID wasn't registered.
 	 */
-	FORCEINLINE FName GetRegisteredElementTypeName(const FTypedHandleTypeId InElementTypeId) const
+	inline FName GetRegisteredElementTypeName(const FTypedHandleTypeId InElementTypeId) const
 	{
 		const FRegisteredElementType* RegisteredElementType = GetRegisteredElementTypeFromId(InElementTypeId);
 		return RegisteredElementType ? RegisteredElementType->TypeName : FName();
@@ -150,7 +150,7 @@ public:
 	 * Register an element type that doesn't require any additional payload data.
 	 * @param bSupportScriptHandles Does this element type support script handles. If true the elements of this type can only be destroyed from the game thread
 	 */
-	FORCEINLINE void RegisterElementType(const FName InElementTypeName, bool bSupportScriptHandles)
+	inline void RegisterElementType(const FName InElementTypeName, bool bSupportScriptHandles)
 	{
 		if (bSupportScriptHandles)
 		{
@@ -167,7 +167,7 @@ public:
 	 * Note if bSupportScriptHandles is true, elements of this type should only be destroyed from the game thread
 	 */
 	template <typename ElementDataType, bool bSupportScriptHandles>
-	FORCEINLINE void RegisterElementType(const FName InElementTypeName)
+	inline void RegisterElementType(const FName InElementTypeName)
 	{
 		RegisterElementTypeImpl(InElementTypeName, MakeUnique<TRegisteredElementType<ElementDataType, bSupportScriptHandles>>());
 	}
@@ -176,7 +176,7 @@ public:
 	 * Register that an element interface is supported for the given type, which must have previously been registered via RegisterElementType.
 	 */
 	template <typename BaseInterfaceType>
-	FORCEINLINE void RegisterElementInterface(const FName InElementTypeName, UObject* InElementInterface, const bool InAllowOverride = false)
+	inline void RegisterElementInterface(const FName InElementTypeName, UObject* InElementInterface, const bool InAllowOverride = false)
 	{
 		checkf(InElementInterface->GetClass()->ImplementsInterface(BaseInterfaceType::UClassType::StaticClass()), TEXT("The InElementInterface pass must implement the interface to register."));
 		RegisterElementInterfaceImpl(InElementTypeName, InElementInterface, BaseInterfaceType::UClassType::StaticClass(), InAllowOverride);
@@ -186,7 +186,7 @@ public:
 	 * Get the element interface supported by the given type, or null if there is no support for this interface.
 	 */
 	template <typename BaseInterfaceType>
-	FORCEINLINE BaseInterfaceType* GetElementInterface(const FTypedHandleTypeId InElementTypeId) const
+	inline BaseInterfaceType* GetElementInterface(const FTypedHandleTypeId InElementTypeId) const
 	{
 		return Cast<BaseInterfaceType>(GetElementInterfaceImpl(InElementTypeId, BaseInterfaceType::UClassType::StaticClass()));
 	}
@@ -195,7 +195,7 @@ public:
 	 * Get the element interface supported by the given handle, or null if there is no support for this interface.
 	 */
 	template <typename BaseInterfaceType>
-	FORCEINLINE BaseInterfaceType* GetElementInterface(const FTypedElementHandle& InElementHandle) const
+	inline BaseInterfaceType* GetElementInterface(const FTypedElementHandle& InElementHandle) const
 	{
 		return Cast<BaseInterfaceType>(GetElementInterfaceImpl(InElementHandle.GetId().GetTypeId(), BaseInterfaceType::UClassType::StaticClass()));
 	}
@@ -203,7 +203,7 @@ public:
 	/**
 	 * Get the element interface supported by the given handle, or null if there is no support for this interface.
 	 */
-	FORCEINLINE UObject* GetElementInterface(const FTypedElementHandle& InElementHandle, const TSubclassOf<UInterface> InBaseInterfaceType) const
+	inline UObject* GetElementInterface(const FTypedElementHandle& InElementHandle, const TSubclassOf<UInterface> InBaseInterfaceType) const
 	{
 		return GetElementInterfaceImpl(InElementHandle.GetId().GetTypeId(), InBaseInterfaceType);
 	}
@@ -212,7 +212,7 @@ public:
 	 * Get the element interface supported by the given handle, or null if there is no support for this interface or if the handle is invalid.
 	 */
 	UFUNCTION(BlueprintPure, Category="TypedElementFramework|Registry")
-	FORCEINLINE UObject* GetElementInterface(const FScriptTypedElementHandle& InElementHandle, const TSubclassOf<UInterface> InBaseInterfaceType) const
+	inline UObject* GetElementInterface(const FScriptTypedElementHandle& InElementHandle, const TSubclassOf<UInterface> InBaseInterfaceType) const
 	{
 		return GetElementInterfaceImpl(InElementHandle.GetId().GetTypeId(), InBaseInterfaceType);
 	}
@@ -221,7 +221,7 @@ public:
 	 * Create an element that doesn't require any additional payload data.
 	 * @note The associated handle ID should be something that can externally be used to uniquely identify this element, until DestroyElementHandle is called on this handle.
 	 */
-	FORCEINLINE FTypedElementOwner CreateElement(const FName InElementTypeName, const FTypedHandleElementId InElementId)
+	inline FTypedElementOwner CreateElement(const FName InElementTypeName, const FTypedHandleElementId InElementId)
 	{
 		return CreateElementImpl<void>(InElementTypeName, InElementId);
 	}
@@ -231,7 +231,7 @@ public:
 	 * @note Allocation of the payload data and the associated handle ID are managed internally, and the data will remain valid until DestroyElementHandle is called on this handle.
 	 */
 	template <typename ElementDataType>
-	FORCEINLINE TTypedElementOwner<ElementDataType> CreateElement(const FName InElementTypeName)
+	inline TTypedElementOwner<ElementDataType> CreateElement(const FName InElementTypeName)
 	{
 		return CreateElementImpl<ElementDataType>(InElementTypeName, INDEX_NONE);
 	}
@@ -240,7 +240,7 @@ public:
 	 * Destroy an element.
 	 * @note Destruction is deferred until the next call to ProcessDeferredElementsToDestroy.
 	 */
-	FORCEINLINE void DestroyElement(FTypedElementOwner& InOutElementOwner)
+	inline void DestroyElement(FTypedElementOwner& InOutElementOwner)
 	{
 		return DestroyElementImpl<void>(InOutElementOwner);
 	}
@@ -250,7 +250,7 @@ public:
 	 * @note Destruction is deferred until the next call to ProcessDeferredElementsToDestroy.
 	 */
 	template <typename ElementDataType>
-	FORCEINLINE void DestroyElement(TTypedElementOwner<ElementDataType>& InOutElementOwner)
+	inline void DestroyElement(TTypedElementOwner<ElementDataType>& InOutElementOwner)
 	{
 		return DestroyElementImpl<ElementDataType>(InOutElementOwner);
 	}
@@ -275,7 +275,7 @@ public:
 	/**
 	 * Get an element that implements the given interface from its minimal ID.
 	 */
-	FORCEINLINE FTypedElement GetElement(const FTypedElementId& InElementId, const TSubclassOf<UInterface>& InBaseInterfaceType) const
+	inline FTypedElement GetElement(const FTypedElementId& InElementId, const TSubclassOf<UInterface>& InBaseInterfaceType) const
 	{
 		FTypedElement Element;
 		GetElementImpl(InElementId, InBaseInterfaceType, Element);
@@ -286,7 +286,7 @@ public:
 	 * Get an element that implements the given interface from its minimal ID.
 	 */
 	template <typename BaseInterfaceType>
-	FORCEINLINE TTypedElement<BaseInterfaceType> GetElement(const FTypedElementId& InElementId) const
+	inline TTypedElement<BaseInterfaceType> GetElement(const FTypedElementId& InElementId) const
 	{
 		TTypedElement<BaseInterfaceType> Element;
 		GetElementImpl(InElementId, BaseInterfaceType::UClassType::StaticClass(), Element);
@@ -296,7 +296,7 @@ public:
 	/**
 	 * Get an element that implements the given interface from its handle.
 	 */
-	FORCEINLINE FTypedElement GetElement(const FTypedElementHandle& InElementHandle, const TSubclassOf<UInterface>& InBaseInterfaceType) const
+	inline FTypedElement GetElement(const FTypedElementHandle& InElementHandle, const TSubclassOf<UInterface>& InBaseInterfaceType) const
 	{
 		FTypedElement Element;
 		GetElementImpl(InElementHandle, InBaseInterfaceType, Element);
@@ -307,7 +307,7 @@ public:
 	 * Get an element that implements the given interface from its handle.
 	 */
 	template <typename BaseInterfaceType>
-	FORCEINLINE TTypedElement<BaseInterfaceType> GetElement(const FTypedElementHandle& InElementHandle) const
+	inline TTypedElement<BaseInterfaceType> GetElement(const FTypedElementHandle& InElementHandle) const
 	{
 		TTypedElement<BaseInterfaceType> Element;
 		GetElementImpl(InElementHandle, BaseInterfaceType::UClassType::StaticClass(), Element);
@@ -317,7 +317,7 @@ public:
 	/**
 	 * Create an empty list of elements associated with this registry.
 	 */
-	FORCEINLINE FTypedElementListRef CreateElementList()
+	inline FTypedElementListRef CreateElementList()
 	{
 		return FTypedElementList::Private_CreateElementList(this);
 	}
@@ -325,7 +325,7 @@ public:
 	/**
 	 * Create an empty list of script elements associated with this registry.
 	 */
-	FORCEINLINE FScriptTypedElementListRef CreateScriptElementList()
+	inline FScriptTypedElementListRef CreateScriptElementList()
 	{
 		return FScriptTypedElementList::Private_CreateElementList(this);
 	}
@@ -344,7 +344,7 @@ public:
 	 * Create an empty list of elements associated with this registry, populated from the given owners that are valid.
 	 */
 	template <typename ElementDataType>
-	FORCEINLINE FTypedElementListRef CreateElementList(const TArray<TTypedElementOwner<ElementDataType>>& InElementOwners)
+	inline FTypedElementListRef CreateElementList(const TArray<TTypedElementOwner<ElementDataType>>& InElementOwners)
 	{
 		return CreateElementList(MakeArrayView(InElementOwners));
 	}
@@ -369,7 +369,7 @@ public:
 	/**
 	 * Create a script handle. This should only be use for the script exposure apis.
 	 */
-	FORCEINLINE FScriptTypedElementHandle CreateScriptHandle(const FTypedElementId& InElementId)
+	inline FScriptTypedElementHandle CreateScriptHandle(const FTypedElementId& InElementId)
 	{
 		if (InElementId == FTypedElementId::Unset)
 		{
@@ -414,7 +414,7 @@ public:
 	}
 
 	// Note: Access for FTypedElementList
-	FORCEINLINE void Private_GetElementImpl(const FTypedElementHandle& InElementHandle, const TSubclassOf<UInterface>& InBaseInterfaceType, FTypedElement& OutElement) const
+	inline void Private_GetElementImpl(const FTypedElementHandle& InElementHandle, const TSubclassOf<UInterface>& InBaseInterfaceType, FTypedElement& OutElement) const
 	{
 		GetElementImpl(InElementHandle, InBaseInterfaceType, OutElement);
 	}
@@ -668,13 +668,13 @@ private:
 	TYPEDELEMENTFRAMEWORK_API void OnEndFrame();
 	TYPEDELEMENTFRAMEWORK_API void OnPostGarbageCollect();
 
-	FORCEINLINE void IncrementDisableElementDestructionOnGCCount()
+	inline void IncrementDisableElementDestructionOnGCCount()
 	{
 		checkf(DisableElementDestructionOnGCCount != MAX_uint8, TEXT("DisableElementDestructionOnGCCount overflow!"));
 		++DisableElementDestructionOnGCCount;
 	}
 
-	FORCEINLINE void DecrementDisableElementDestructionOnGCCount()
+	inline void DecrementDisableElementDestructionOnGCCount()
 	{
 		checkf(DisableElementDestructionOnGCCount != 0, TEXT("DisableElementDestructionOnGCCount underflow!"));
 		--DisableElementDestructionOnGCCount;

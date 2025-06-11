@@ -79,7 +79,7 @@ public:
 		Private_DestroyReleaseRef();
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return IsSet();
 	}
@@ -87,7 +87,7 @@ public:
 	/**
 	 * Has this handle been initialized to a valid element?
 	 */
-	FORCEINLINE bool IsSet() const
+	inline bool IsSet() const
 	{
 		return DataPtr != nullptr;
 	}
@@ -95,7 +95,7 @@ public:
 	/**
 	 * Release this handle and set it back to an empty state.
 	 */
-	FORCEINLINE void Release()
+	inline void Release()
 	{
 		Private_DestroyReleaseRef();
 	}
@@ -103,7 +103,7 @@ public:
 	/**
 	 * Get the ID that this element represents.
 	 */
-	FORCEINLINE const FTypedElementId& GetId() const
+	inline const FTypedElementId& GetId() const
 	{
 		return DataPtr
 			? DataPtr->GetId()
@@ -115,7 +115,7 @@ public:
 	 * @note This is not typically something you'd want to query outside of data access within an interface implementation.
 	 */
 	template <typename ElementDataType>
-	FORCEINLINE bool IsDataOfType() const
+	inline bool IsDataOfType() const
 	{
 		return GetId().GetTypeId() == ElementDataType::StaticTypeId();
 	}
@@ -153,7 +153,7 @@ public:
 	 * @note This is not typically something you'd want to use outside of data access within an interface implementation.
 	 */
 	template <typename ElementDataType>
-	FORCEINLINE const ElementDataType& GetDataChecked() const
+	inline const ElementDataType& GetDataChecked() const
 	{
 		checkf(DataPtr, TEXT("Element handle data is null!"));
 		checkf(IsDataOfType<ElementDataType>(), TEXT("Element handle data type is '%d', but '%d' (%s) was requested!"), GetId().GetTypeId(), ElementDataType::StaticTypeId(), *ElementDataType::StaticTypeName().ToString());
@@ -189,12 +189,12 @@ public:
 		}
 	}
 
-	FORCEINLINE friend bool operator==(const FTypedElementHandle& InLHS, const FTypedElementHandle& InRHS)
+	inline friend bool operator==(const FTypedElementHandle& InLHS, const FTypedElementHandle& InRHS)
 	{
 		return InLHS.DataPtr == InRHS.DataPtr;
 	}
 
-	FORCEINLINE friend bool operator!=(const FTypedElementHandle& InLHS, const FTypedElementHandle& InRHS)
+	inline friend bool operator!=(const FTypedElementHandle& InLHS, const FTypedElementHandle& InRHS)
 	{
 		return !(InLHS == InRHS);
 	}
@@ -204,18 +204,18 @@ public:
 		return GetTypeHash(InElementHandle.GetId());
 	}
 
-	FORCEINLINE void Private_InitializeNoRef(const FTypedElementInternalData& InData)
+	inline void Private_InitializeNoRef(const FTypedElementInternalData& InData)
 	{
 		DataPtr = &InData;
 	}
 
-	FORCEINLINE void Private_InitializeAddRef(const FTypedElementInternalData& InData)
+	inline void Private_InitializeAddRef(const FTypedElementInternalData& InData)
 	{
 		Private_InitializeNoRef(InData);
 		RegisterRef();
 	}
 
-	FORCEINLINE void Private_DestroyNoRef()
+	inline void Private_DestroyNoRef()
 	{
 		DataPtr = nullptr;
 #if UE_TYPED_ELEMENT_HAS_REFTRACKING
@@ -223,19 +223,19 @@ public:
 #endif	// UE_TYPED_ELEMENT_HAS_REFTRACKING
 	}
 
-	FORCEINLINE void Private_DestroyReleaseRef()
+	inline void Private_DestroyReleaseRef()
 	{
 		UnregisterRef();
 		Private_DestroyNoRef();
 	}
 
-	FORCEINLINE const FTypedElementInternalData* Private_GetInternalData() const
+	inline const FTypedElementInternalData* Private_GetInternalData() const
 	{
 		return DataPtr;
 	}
 
 private:
-	FORCEINLINE void RegisterRef()
+	inline void RegisterRef()
 	{
 		if (DataPtr)
 		{
@@ -246,7 +246,7 @@ private:
 		}
 	}
 
-	FORCEINLINE void UnregisterRef()
+	inline void UnregisterRef()
 	{
 		if (DataPtr)
 		{
@@ -301,7 +301,7 @@ public:
 		Private_DestroyReleaseRef();
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return IsSet();
 	}
@@ -309,7 +309,7 @@ public:
 	/**
 	 * Has this element been initialized to a valid handle and interface?
 	 */
-	FORCEINLINE bool IsSet() const
+	inline bool IsSet() const
 	{
 		return FTypedElementHandle::IsSet()
 			&& InterfacePtr;
@@ -318,7 +318,7 @@ public:
 	/**
 	 * Release this element and set it back to an empty state.
 	 */
-	FORCEINLINE void Release()
+	inline void Release()
 	{
 		Private_DestroyReleaseRef();
 	}
@@ -326,7 +326,7 @@ public:
 	/**
 	 * Attempt to access the interface stored within this element, returning null if it isn't set.
 	 */
-	FORCEINLINE BaseInterfaceType* GetInterface() const
+	inline BaseInterfaceType* GetInterface() const
 	{
 		return InterfacePtr;
 	}
@@ -335,20 +335,20 @@ public:
 	 * Attempt to access the interface stored within this element, asserting if it isn't set.
 	 */
 	template <typename U = BaseInterfaceType, std::enable_if_t<!std::is_void<U>::value>* = nullptr>
-	FORCEINLINE U& GetInterfaceChecked() const
+	inline U& GetInterfaceChecked() const
 	{
 		static_assert(std::is_same<U, BaseInterfaceType>::value, "Don't explicitly specify U!");
 		checkf(InterfacePtr, TEXT("Interface is null!"));
 		return *InterfacePtr;
 	}
 
-	FORCEINLINE friend bool operator==(const TTypedElementBase& InLHS, const TTypedElementBase& InRHS)
+	inline friend bool operator==(const TTypedElementBase& InLHS, const TTypedElementBase& InRHS)
 	{
 		return static_cast<const FTypedElementHandle&>(InLHS) == static_cast<const FTypedElementHandle&>(InRHS)
 			&& InLHS.InterfacePtr == InRHS.InterfacePtr;
 	}
 
-	FORCEINLINE friend bool operator!=(const TTypedElementBase& InLHS, const TTypedElementBase& InRHS)
+	inline friend bool operator!=(const TTypedElementBase& InLHS, const TTypedElementBase& InRHS)
 	{
 		return !(InLHS == InRHS);
 	}
@@ -358,25 +358,25 @@ public:
 		return HashCombine(GetTypeHash(static_cast<const FTypedElementHandle&>(InElement)), GetTypeHash(InElement.InterfacePtr));
 	}
 
-	FORCEINLINE void Private_InitializeNoRef(const FTypedElementInternalData& InData, BaseInterfaceType* InInterfacePtr)
+	inline void Private_InitializeNoRef(const FTypedElementInternalData& InData, BaseInterfaceType* InInterfacePtr)
 	{
 		FTypedElementHandle::Private_InitializeNoRef(InData);
 		InterfacePtr = InInterfacePtr;
 	}
 
-	FORCEINLINE void Private_InitializeAddRef(const FTypedElementInternalData& InData, BaseInterfaceType* InInterfacePtr)
+	inline void Private_InitializeAddRef(const FTypedElementInternalData& InData, BaseInterfaceType* InInterfacePtr)
 	{
 		FTypedElementHandle::Private_InitializeAddRef(InData);
 		InterfacePtr = InInterfacePtr;
 	}
 
-	FORCEINLINE void Private_DestroyNoRef()
+	inline void Private_DestroyNoRef()
 	{
 		FTypedElementHandle::Private_DestroyNoRef();
 		InterfacePtr = nullptr;
 	}
 
-	FORCEINLINE void Private_DestroyReleaseRef()
+	inline void Private_DestroyReleaseRef()
 	{
 		FTypedElementHandle::Private_DestroyReleaseRef();
 		InterfacePtr = nullptr;
@@ -437,7 +437,7 @@ public:
 		checkf(!IsSet(), TEXT("Element owner was still set during destruction! This will leak an element, and you should destroy this element prior to destruction!"));
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return IsSet();
 	}
@@ -445,7 +445,7 @@ public:
 	/**
 	 * Has this owner been initialized to a valid element?
 	 */
-	FORCEINLINE bool IsSet() const
+	inline bool IsSet() const
 	{
 		return DataPtr != nullptr;
 	}
@@ -453,7 +453,7 @@ public:
 	/**
 	 * Get the ID that this element represents.
 	 */
-	FORCEINLINE const FTypedElementId& GetId() const
+	inline const FTypedElementId& GetId() const
 	{
 		return DataPtr
 			? DataPtr->GetId()
@@ -464,7 +464,7 @@ public:
 	 * Attempt to access the mutable data stored within this owner, returning null if it isn't possible.
 	 */
 	template <typename U = ElementDataType, std::enable_if_t<!std::is_void<U>::value>* = nullptr>
-	FORCEINLINE U* GetData() const
+	inline U* GetData() const
 	{
 		static_assert(std::is_same<U, ElementDataType>::value, "Don't explicitly specify U!");
 		return DataPtr
@@ -476,7 +476,7 @@ public:
 	 * Attempt to access the mutable data stored within this owner, asserting if it isn't possible.
 	 */
 	template <typename U = ElementDataType, std::enable_if_t<!std::is_void<U>::value>* = nullptr>
-	FORCEINLINE U& GetDataChecked() const
+	inline U& GetDataChecked() const
 	{
 		static_assert(std::is_same<U, ElementDataType>::value, "Don't explicitly specify U!");
 		checkf(DataPtr, TEXT("Handle data is null!"));
@@ -536,12 +536,12 @@ public:
 		InOutElementHandle.Release();
 	}
 
-	FORCEINLINE friend bool operator==(const TTypedElementOwner& InLHS, const TTypedElementOwner& InRHS)
+	inline friend bool operator==(const TTypedElementOwner& InLHS, const TTypedElementOwner& InRHS)
 	{
 		return InLHS.DataPtr == InRHS.DataPtr;
 	}
 
-	FORCEINLINE friend bool operator!=(const TTypedElementOwner& InLHS, const TTypedElementOwner& InRHS)
+	inline friend bool operator!=(const TTypedElementOwner& InLHS, const TTypedElementOwner& InRHS)
 	{
 		return !(InLHS == InRHS);
 	}
@@ -551,18 +551,18 @@ public:
 		return GetTypeHash(InElementOwner.GetId());
 	}
 
-	FORCEINLINE void Private_InitializeNoRef(TTypedElementInternalData<ElementDataType>& InData)
+	inline void Private_InitializeNoRef(TTypedElementInternalData<ElementDataType>& InData)
 	{
 		DataPtr = &InData;
 	}
 
-	FORCEINLINE void Private_InitializeAddRef(TTypedElementInternalData<ElementDataType>& InData)
+	inline void Private_InitializeAddRef(TTypedElementInternalData<ElementDataType>& InData)
 	{
 		Private_InitializeNoRef(InData);
 		RegisterRef();
 	}
 
-	FORCEINLINE void Private_DestroyNoRef()
+	inline void Private_DestroyNoRef()
 	{
 		DataPtr = nullptr;
 #if UE_TYPED_ELEMENT_HAS_REFTRACKING
@@ -570,19 +570,19 @@ public:
 #endif	// UE_TYPED_ELEMENT_HAS_REFTRACKING
 	}
 
-	FORCEINLINE void Private_DestroyReleaseRef()
+	inline void Private_DestroyReleaseRef()
 	{
 		UnregisterRef();
 		Private_DestroyNoRef();
 	}
 
-	FORCEINLINE const TTypedElementInternalData<ElementDataType>* Private_GetInternalData() const
+	inline const TTypedElementInternalData<ElementDataType>* Private_GetInternalData() const
 	{
 		return DataPtr;
 	}
 
 private:
-	FORCEINLINE void RegisterRef()
+	inline void RegisterRef()
 	{
 		if (DataPtr)
 		{
@@ -593,7 +593,7 @@ private:
 		}
 	}
 
-	FORCEINLINE void UnregisterRef()
+	inline void UnregisterRef()
 	{
 		if (DataPtr)
 		{
@@ -650,37 +650,37 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE bool operator==(const FScriptTypedElementHandle& InOther) const
+	inline bool operator==(const FScriptTypedElementHandle& InOther) const
 	{
 		return InternalData == InOther.InternalData;
 	}
 
-	FORCEINLINE bool operator!=(const FScriptTypedElementHandle& InOther) const
+	inline bool operator!=(const FScriptTypedElementHandle& InOther) const
 	{
 		return !(*this == InOther);
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return IsSet();
 	}
 
-	FORCEINLINE bool IsSet() const
+	inline bool IsSet() const
 	{
 		return InternalData.IsSet();
 	}
 
-	FORCEINLINE void Release()
+	inline void Release()
 	{
 		InternalData.Release();
 	}
 
-	FORCEINLINE void Private_Initialize(FScriptTypedElementInternalDataPtr&& InInternalData)
+	inline void Private_Initialize(FScriptTypedElementInternalDataPtr&& InInternalData)
 	{
 		InternalData = InInternalData;
 	}
 
-	FORCEINLINE const FTypedElementId& GetId() const
+	inline const FTypedElementId& GetId() const
 	{
 		return InternalData.GetId();
 	}

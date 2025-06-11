@@ -36,14 +36,14 @@ TYPEDELEMENTFRAMEWORK_API void GetElementImpl(const UTypedElementRegistry* InReg
 TYPEDELEMENTFRAMEWORK_API void GetElementImpl(const UTypedElementRegistry* InRegistry, const FScriptTypedElementHandle& InElementHandle, const TSubclassOf<UInterface>& InBaseInterfaceType, FTypedElement& OutElement);
 
 template <typename BaseInterfaceType, class HandleType>
-FORCEINLINE void GetElement(const UTypedElementRegistry* InRegistry, const HandleType& InElementHandle, TTypedElement<BaseInterfaceType>& OutElement)
+inline void GetElement(const UTypedElementRegistry* InRegistry, const HandleType& InElementHandle, TTypedElement<BaseInterfaceType>& OutElement)
 {
 	static_assert(sizeof(TTypedElement<BaseInterfaceType>) == sizeof(FTypedElement), "All TTypedElement instances must be the same size for this cast implementation to work!");
 	GetElementImpl(InRegistry, InElementHandle, BaseInterfaceType::UClassType::StaticClass(), reinterpret_cast<FTypedElement&>(OutElement));
 }
 
 template <typename BaseInterfaceType, class HandleType>
-FORCEINLINE TTypedElement<BaseInterfaceType> GetElement(const UTypedElementRegistry* InRegistry, const HandleType& InElementHandle)
+inline TTypedElement<BaseInterfaceType> GetElement(const UTypedElementRegistry* InRegistry, const HandleType& InElementHandle)
 {
 	TTypedElement<BaseInterfaceType> Element;
 	GetElement(InRegistry, InElementHandle, Element);
@@ -79,7 +79,7 @@ public:
 	 * Get the element handle at the given index.
 	 * @note Use IsValidIndex to test for validity.
 	 */
-	FORCEINLINE HandleType operator[](const int32 InIndex) const
+	inline HandleType operator[](const int32 InIndex) const
 	{
 		return GetElementHandleAt(InIndex);
 	}
@@ -88,7 +88,7 @@ public:
 	 * Get the element handle at the given index.
 	 * @note Use IsValidIndex to test for validity.
 	 */
-	FORCEINLINE HandleType GetElementHandleAt(const int32 InIndex) const
+	inline HandleType GetElementHandleAt(const int32 InIndex) const
 	{
 		return ElementHandles[InIndex];
 	}
@@ -98,7 +98,7 @@ public:
 	 * @note Use IsValidIndex to test for validity.
 	 */
 	template <typename BaseInterfaceType>
-	FORCEINLINE TTypedElement<BaseInterfaceType> GetElementAt(const int32 InIndex) const
+	inline TTypedElement<BaseInterfaceType> GetElementAt(const int32 InIndex) const
 	{
 		return GetElement<BaseInterfaceType>(GetElementHandleAt(InIndex));
 	}
@@ -108,7 +108,7 @@ public:
 	 * @note Use IsValidIndex to test for validity.
 	 */
 	template <typename BaseInterfaceType>
-	FORCEINLINE void GetElementAt(const int32 InIndex, TTypedElement<BaseInterfaceType>& OutElement) const
+	inline void GetElementAt(const int32 InIndex, TTypedElement<BaseInterfaceType>& OutElement) const
 	{
 		GetElement(GetElementHandleAt(InIndex), OutElement);
 	}
@@ -117,7 +117,7 @@ public:
 	 * Get the element from the given handle.
 	 */
 	template <typename BaseInterfaceType>
-	FORCEINLINE TTypedElement<BaseInterfaceType> GetElement(const HandleType& InElementHandle) const
+	inline TTypedElement<BaseInterfaceType> GetElement(const HandleType& InElementHandle) const
 	{
 		return TypedElementList_Private::GetElement<BaseInterfaceType>(Registry.Get(), InElementHandle);
 	}
@@ -126,7 +126,7 @@ public:
 	 * Get the element from the given handle.
 	 */
 	template <typename BaseInterfaceType>
-	FORCEINLINE void GetElement(const HandleType& InElementHandle, TTypedElement<BaseInterfaceType>& OutElement) const
+	inline void GetElement(const HandleType& InElementHandle, TTypedElement<BaseInterfaceType>& OutElement) const
 	{
 		TypedElementList_Private::GetElement(Registry.Get(), InElementHandle, OutElement);
 	}
@@ -295,7 +295,7 @@ public:
 	/**
 	 * Is the given index a valid entry within this element list?
 	 */
-	FORCEINLINE bool IsValidIndex(const int32 InIndex) const
+	inline bool IsValidIndex(const int32 InIndex) const
 	{
 		return ElementHandles.IsValidIndex(InIndex);
 	}
@@ -303,7 +303,7 @@ public:
 	/**
 	 * Get the number of entries within this element list.
 	 */
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return ElementHandles.Num();
 	}
@@ -311,7 +311,7 @@ public:
 	/**
 	 * Shrink this element list storage to avoid slack.
 	 */
-	FORCEINLINE void Shrink()
+	inline void Shrink()
 	{
 		ElementCombinedIds.Shrink();
 		ElementHandles.Shrink();
@@ -320,7 +320,7 @@ public:
 	/**
 	 * Pre-allocate enough memory in this element list to store the given number of entries.
 	 */
-	FORCEINLINE void Reserve(const int32 InSize)
+	inline void Reserve(const int32 InSize)
 	{
 		ElementCombinedIds.Reserve(InSize);
 		ElementHandles.Reserve(InSize);
@@ -329,7 +329,7 @@ public:
 	/**
 	 * Remove all entries from this element list, potentially leaving space allocated for the given number of entries.
 	 */
-	FORCEINLINE void Empty(const int32 InSlack = 0)
+	inline void Empty(const int32 InSlack = 0)
 	{
 		// Avoid creating unnecessary notifications
 		const bool bWasEmpty = ElementHandles.IsEmpty();
@@ -352,7 +352,7 @@ public:
 	/**
 	 * Remove all entries from this element list, preserving existing allocations.
 	 */
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		// Avoid creating unnecessary notifications
 		if (!ElementHandles.IsEmpty())
@@ -368,7 +368,7 @@ public:
 	/**
 	 * Does this element list contain an entry for the given element ID?
 	 */
-	FORCEINLINE bool Contains(const FTypedElementId& InElementId) const
+	inline bool Contains(const FTypedElementId& InElementId) const
 	{
 		return ContainsElementImpl(InElementId);
 	}
@@ -376,7 +376,7 @@ public:
 	/**
 	 * Does this element list contain an entry for the given element handle?
 	 */
-	FORCEINLINE bool Contains(const HandleType& InElementHandle) const
+	inline bool Contains(const HandleType& InElementHandle) const
 	{
 		return ContainsElementImpl(InElementHandle.GetId());
 	}
@@ -385,7 +385,7 @@ public:
 	 * Does this element list contain an entry for the given element owner?
 	 */
 	template <typename ElementDataType>
-	FORCEINLINE bool Contains(const TTypedElementOwner<ElementDataType>& InElementOwner)
+	inline bool Contains(const TTypedElementOwner<ElementDataType>& InElementOwner)
 	{
 		return ContainsElementImpl(InElementOwner.GetId());
 	}
@@ -394,7 +394,7 @@ public:
 	 * Add the given element handle to this element list, if it isn't already in the list.
 	 * @return True if the element handle was added, false if it is already in the list.
 	 */
-	FORCEINLINE bool Add(const HandleType& InElementHandle)
+	inline bool Add(const HandleType& InElementHandle)
 	{
 		return AddElementImpl(CopyTemp(InElementHandle));
 	}
@@ -403,7 +403,7 @@ public:
 	 * Add the given element handle to this element list, if it isn't already in the list.
 	 * @return True if the element handle was added, false if it is already in the list.
 	 */
-	FORCEINLINE bool Add(HandleType&& InElementHandle)
+	inline bool Add(HandleType&& InElementHandle)
 	{
 		return AddElementImpl(MoveTemp(InElementHandle));
 	}
@@ -413,7 +413,7 @@ public:
 	 * @return True if the element owner was added, false if it is already in the list.
 	 */
 	template <typename ElementDataType>
-	FORCEINLINE bool Add(const TTypedElementOwner<ElementDataType>& InElementOwner)
+	inline bool Add(const TTypedElementOwner<ElementDataType>& InElementOwner)
 	{
 		return AddElementImpl(InElementOwner.AcquireHandle());
 	}
@@ -454,7 +454,7 @@ public:
 	 * Append the given element owners to this element list.
 	 */
 	template <typename ElementDataType>
-	FORCEINLINE void Append(const TArray<TTypedElementOwner<ElementDataType>>& InElementOwners)
+	inline void Append(const TArray<TTypedElementOwner<ElementDataType>>& InElementOwners)
 	{
 		Append(MakeArrayView(InElementOwners));
 	}
@@ -478,7 +478,7 @@ public:
 	 * Remove the given element ID from this element list, if it is in the list.
 	 * @return True if the element ID was removed, false if it isn't in the list.
 	 */
-	FORCEINLINE bool Remove(const FTypedElementId& InElementId)
+	inline bool Remove(const FTypedElementId& InElementId)
 	{
 		return RemoveElementImpl(InElementId);
 	}
@@ -487,7 +487,7 @@ public:
 	 * Remove the given element handle from this element list, if it is in the list.
 	 * @return True if the element handle was removed, false if it isn't in the list.
 	 */
-	FORCEINLINE bool Remove(const HandleType& InElementHandle)
+	inline bool Remove(const HandleType& InElementHandle)
 	{
 		return RemoveElementImpl(InElementHandle.GetId());
 	}
@@ -497,7 +497,7 @@ public:
 	 * @return True if the element owner was removed, false if it isn't in the list.
 	 */
 	template <typename ElementDataType>
-	FORCEINLINE bool Remove(const TTypedElementOwner<ElementDataType>& InElementOwner)
+	inline bool Remove(const TTypedElementOwner<ElementDataType>& InElementOwner)
 	{
 		return RemoveElementImpl(InElementOwner.GetId());
 	}
@@ -506,7 +506,7 @@ public:
 	 * Remove any element handles that match the given predicate from this element list.
 	 * @return The number of element handles removed.
 	 */
-	FORCEINLINE int32 RemoveAll(TFunctionRef<bool(const HandleType&)> InPredicate)
+	inline int32 RemoveAll(TFunctionRef<bool(const HandleType&)> InPredicate)
 	{
 		return RemoveAllElementsImpl(InPredicate);
 	}

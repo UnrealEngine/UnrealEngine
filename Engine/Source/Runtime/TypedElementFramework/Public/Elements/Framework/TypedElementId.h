@@ -46,7 +46,7 @@ public:
 		checkf(!IsSet(), TEXT("Element ID was still set during destruction! This will leak an element reference, and you should release this ID prior to destruction!"));
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return IsSet();
 	}
@@ -54,7 +54,7 @@ public:
 	/**
 	 * Has this ID been initialized to a valid element?
 	 */
-	FORCEINLINE bool IsSet() const
+	inline bool IsSet() const
 	{
 		return TypeId != 0;
 	}
@@ -62,7 +62,7 @@ public:
 	/**
 	 * Access the type ID portion of this element ID.
 	 */
-	FORCEINLINE FTypedHandleTypeId GetTypeId() const
+	inline FTypedHandleTypeId GetTypeId() const
 	{
 		return TypeId;
 	}
@@ -70,7 +70,7 @@ public:
 	/**
 	 * Access the element ID portion of this element ID.
 	 */
-	FORCEINLINE FTypedHandleElementId GetElementId() const
+	inline FTypedHandleElementId GetElementId() const
 	{
 		return ElementId;
 	}
@@ -80,17 +80,17 @@ public:
 	 * @note You typically don't want to store this directly as the element ID could be re-used.
 	 *       It is primarily useful as a secondary cache where something is keeping a reference to an element ID or element handle (eg, how FTypedElementList uses it internally).
 	 */
-	FORCEINLINE FTypedHandleCombinedId GetCombinedId() const
+	inline FTypedHandleCombinedId GetCombinedId() const
 	{
 		return CombinedId;
 	}
 
-	FORCEINLINE friend bool operator==(const FTypedElementId& InLHS, const FTypedElementId& InRHS)
+	inline friend bool operator==(const FTypedElementId& InLHS, const FTypedElementId& InRHS)
 	{
 		return InLHS.CombinedId == InRHS.CombinedId;
 	}
 
-	FORCEINLINE friend bool operator!=(const FTypedElementId& InLHS, const FTypedElementId& InRHS)
+	inline friend bool operator!=(const FTypedElementId& InLHS, const FTypedElementId& InRHS)
 	{
 		return !(InLHS == InRHS);
 	}
@@ -101,13 +101,13 @@ public:
 		
 	}
 
-	FORCEINLINE void Private_InitializeNoRef(const FTypedHandleTypeId InTypeId, const FTypedHandleElementId InElementId)
+	inline void Private_InitializeNoRef(const FTypedHandleTypeId InTypeId, const FTypedHandleElementId InElementId)
 	{
 		TypeId = InTypeId;
 		ElementId = InElementId;
 	}
 
-	FORCEINLINE void Private_DestroyNoRef()
+	inline void Private_DestroyNoRef()
 	{
 		CombinedId = 0;
 	}

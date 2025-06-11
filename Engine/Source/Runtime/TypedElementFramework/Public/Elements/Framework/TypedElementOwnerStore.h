@@ -43,23 +43,23 @@ public:
 
 	TTypedElementOwnerScopedAccessImpl& operator=(TTypedElementOwnerScopedAccessImpl&&) = delete;
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return IsSet();
 	}
 
-	FORCEINLINE bool IsSet() const
+	inline bool IsSet() const
 	{
 		return ElementOwner != nullptr;
 	}
 
-	FORCEINLINE ElementOwnerType& operator*() const
+	inline ElementOwnerType& operator*() const
 	{
 		check(ElementOwner);
 		return *ElementOwner;
 	}
 
-	FORCEINLINE ElementOwnerType* operator->() const
+	inline ElementOwnerType* operator->() const
 	{
 		check(ElementOwner);
 		return ElementOwner;

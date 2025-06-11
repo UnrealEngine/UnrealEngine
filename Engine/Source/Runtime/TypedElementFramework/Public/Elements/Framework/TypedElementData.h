@@ -196,12 +196,12 @@ public:
 #endif	// UE_TYPED_ELEMENT_HAS_REFTRACKING
 	}
 
-	FORCEINLINE const FTypedElementId& GetId() const
+	inline const FTypedElementId& GetId() const
 	{
 		return Id;
 	}
 
-	FORCEINLINE FTypedElementReferenceId AddRef(const bool bCanTrackReference) const
+	inline FTypedElementReferenceId AddRef(const bool bCanTrackReference) const
 	{
 		FTypedElementReferenceId ReferenceId = INDEX_NONE;
 #if UE_TYPED_ELEMENT_HAS_REFCOUNTING
@@ -217,7 +217,7 @@ public:
 		return ReferenceId;
 	}
 
-	FORCEINLINE void ReleaseRef(const FTypedElementReferenceId InReferenceId) const
+	inline void ReleaseRef(const FTypedElementReferenceId InReferenceId) const
 	{
 #if UE_TYPED_ELEMENT_HAS_REFCOUNTING
 		checkSlow(RefCount > 0);
@@ -231,7 +231,7 @@ public:
 #endif	// UE_TYPED_ELEMENT_HAS_REFTRACKING
 	}
 
-	FORCEINLINE FTypedElementRefCount GetRefCount() const
+	inline FTypedElementRefCount GetRefCount() const
 	{
 #if UE_TYPED_ELEMENT_HAS_REFCOUNTING
 		return FPlatformAtomics::AtomicRead(&RefCount);
@@ -307,12 +307,12 @@ public:
 		Data = ElementDataType();
 	}
 
-	FORCEINLINE const ElementDataType& GetData() const
+	inline const ElementDataType& GetData() const
 	{
 		return Data;
 	}
 
-	FORCEINLINE ElementDataType& GetMutableData()
+	inline ElementDataType& GetMutableData()
 	{
 		return Data;
 	}
@@ -403,7 +403,7 @@ public:
 		ControlBlock = nullptr;
 	}
 
-	FORCEINLINE const FTypedElementId& GetId() const
+	inline const FTypedElementId& GetId() const
 	{
 		if (ControlBlock)
 		{
@@ -416,7 +416,7 @@ public:
 		return FTypedElementId::Unset;
 	}
 
-	FORCEINLINE FTypedElementInternalData* GetInternalData() const
+	inline FTypedElementInternalData* GetInternalData() const
 	{
 		if (ControlBlock)
 		{
@@ -569,18 +569,18 @@ public:
 		return InternalDataArray[InElementId];
 	}
 
-	static FORCEINLINE void SetStaticDataTypeId(const FTypedHandleTypeId InTypeId)
+	static inline void SetStaticDataTypeId(const FTypedHandleTypeId InTypeId)
 	{
 		checkSlow(ElementDataType::Private_RegisteredTypeId == 0);
 		ElementDataType::Private_RegisteredTypeId = InTypeId;
 	}
 
-	static FORCEINLINE FTypedHandleTypeId StaticDataTypeId()
+	static inline FTypedHandleTypeId StaticDataTypeId()
 	{
 		return ElementDataType::StaticTypeId();
 	}
 
-	static FORCEINLINE FName StaticDataTypeName()
+	static inline FName StaticDataTypeName()
 	{
 		return ElementDataType::StaticTypeName();
 	}
@@ -665,16 +665,16 @@ public:
 		return InternalDataArray[*InternalDataArrayIndexPtr];
 	}
 
-	static FORCEINLINE void SetStaticDataTypeId(const FTypedHandleTypeId InTypeId)
+	static inline void SetStaticDataTypeId(const FTypedHandleTypeId InTypeId)
 	{
 	}
 
-	static FORCEINLINE FTypedHandleTypeId StaticDataTypeId()
+	static inline FTypedHandleTypeId StaticDataTypeId()
 	{
 		return 0;
 	}
 
-	static FORCEINLINE FName StaticDataTypeName()
+	static inline FName StaticDataTypeName()
 	{
 		return FName();
 	}
