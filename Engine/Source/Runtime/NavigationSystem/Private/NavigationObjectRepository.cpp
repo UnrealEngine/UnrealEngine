@@ -112,9 +112,7 @@ TSharedPtr<const FNavigationElement> UNavigationObjectRepository::RegisterNavRel
 	// In such case we update with the latest.
 	if (const TSharedPtr<FNavigationElement> ExistingElement = GetMutableNavigationElementForUObject(&NavRelevantObject))
 	{
-#if !NO_LOGGING
 		const FBox PreviousBounds = ExistingElement->GetBounds();
-#endif
 		{
 			UE_MT_SCOPED_WRITE_ACCESS(NavElementAccessDetector);
 			*ExistingElement = FNavigationElement(NavRelevantInterface);
