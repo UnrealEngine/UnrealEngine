@@ -142,7 +142,15 @@ public:
 	bool GetRangeImpl(TArrayView<T> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys) const
 	{
 		TArray<U> TempValues;
-		TempValues.SetNumUninitialized(OutValues.Num());
+		if constexpr (std::is_trivially_copyable_v<U>)
+		{
+			TempValues.SetNumUninitialized(OutValues.Num());
+		}
+		else
+		{
+			TempValues.SetNum(OutValues.Num());
+		}
+
 		if (!Accessor->GetRange<U>(TempValues, Index, Keys))
 		{
 			return false;
@@ -159,7 +167,15 @@ public:
 	bool SetRangeImpl(TArrayView<const T> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
 	{
 		TArray<U> TempValues;
-		TempValues.SetNumUninitialized(InValues.Num());
+		if constexpr (std::is_trivially_copyable_v<U>)
+		{
+			TempValues.SetNumUninitialized(InValues.Num());
+		}
+		else
+		{
+			TempValues.SetNum(InValues.Num());
+		}
+
 		if (!Accessor->GetRange<U>(TempValues, Index, Keys))
 		{
 			return false;
