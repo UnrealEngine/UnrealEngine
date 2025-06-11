@@ -53,13 +53,13 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnImageDownloaded, bool);
 
 	/** Set the brush that is currently being returned (this will be overridden when any async download completes) */
-	FORCEINLINE FWebImage& SetStandInBrush(TAttribute<const FSlateBrush*> StandInBrushIn) { StandInBrush = StandInBrushIn; DownloadedBrush.Reset(); return *this; }
+	inline FWebImage& SetStandInBrush(TAttribute<const FSlateBrush*> StandInBrushIn) { StandInBrush = StandInBrushIn; DownloadedBrush.Reset(); return *this; }
 
 	/** Begin downloading an image. This will automatically set the current brush to the downloaded image when it completes (if successful) */
 	IMAGEDOWNLOAD_API bool BeginDownload(const FString& InUrl, const TOptional<FString>& StandInETag = TOptional<FString>(), const FOnImageDownloaded& DownloadCallback = FOnImageDownloaded());
 
 	/** Begin downloading an image. */
-	FORCEINLINE bool BeginDownload(const FString& InUrl, const FOnImageDownloaded& DownloadCallback)
+	inline bool BeginDownload(const FString& InUrl, const FOnImageDownloaded& DownloadCallback)
 	{
 		return BeginDownload(InUrl, TOptional<FString>(), DownloadCallback);
 	}
@@ -73,25 +73,25 @@ public:
 	IMAGEDOWNLOAD_API TAttribute< const FSlateBrush* > Attr() const;
 
 	/** Get the current brush displayed (will automatically change when download completes) */
-	FORCEINLINE const FSlateBrush* GetBrush() const { return DownloadedBrush.IsValid() ? DownloadedBrush.Get() : StandInBrush.Get(); }
+	inline const FSlateBrush* GetBrush() const { return DownloadedBrush.IsValid() ? DownloadedBrush.Get() : StandInBrush.Get(); }
 
 	/** Only returns the downloaded brush. May be null if the download hasn't finished or was unsuccessful */
-	FORCEINLINE const FSlateBrush* GetDownloadedBrush() const { return DownloadedBrush.IsValid() ? DownloadedBrush.Get() : nullptr; }
+	inline const FSlateBrush* GetDownloadedBrush() const { return DownloadedBrush.IsValid() ? DownloadedBrush.Get() : nullptr; }
 
 	/** Is there a pending HTTP request */
-	FORCEINLINE bool IsDownloadPending() const { return PendingRequest.IsValid(); }
+	inline bool IsDownloadPending() const { return PendingRequest.IsValid(); }
 
 	/** Has the download finished AND was it successful */
-	FORCEINLINE bool DidDownloadSucceed() const { return bDownloadSuccess; }
+	inline bool DidDownloadSucceed() const { return bDownloadSuccess; }
 
 	/** Has the download finished AND did it fail */
-	FORCEINLINE bool DidDownloadFail() const { return !IsDownloadPending() && !DidDownloadSucceed(); }
+	inline bool DidDownloadFail() const { return !IsDownloadPending() && !DidDownloadSucceed(); }
 
 	/** What URL was requested */
-	FORCEINLINE const FString& GetUrl() const { return Url; }
+	inline const FString& GetUrl() const { return Url; }
 
 	/** What is the ETag of the downloaded resource */
-	FORCEINLINE const TOptional<FString>& GetETag() const { return ETag; }
+	inline const TOptional<FString>& GetETag() const { return ETag; }
 
 private:
 	/** request complete callback */
