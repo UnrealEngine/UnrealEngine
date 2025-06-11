@@ -21,22 +21,36 @@ class UUserDefinedStruct;
 
 namespace UE::StructUtils
 {
-	extern COREUOBJECT_API uint32 GetStructCrc32(const UScriptStruct& ScriptStruct, const uint8* StructMemory, const uint32 CRC = 0);
-	extern COREUOBJECT_API uint32 GetStructCrc32(const FStructView& StructView, const uint32 CRC = 0);
-	extern COREUOBJECT_API uint32 GetStructCrc32(const FConstStructView& StructView, const uint32 CRC = 0);
-	extern COREUOBJECT_API uint32 GetStructCrc32(const FSharedStruct& SharedView, const uint32 CRC = 0);
-	extern COREUOBJECT_API uint32 GetStructCrc32(const FConstSharedStruct& SharedView, const uint32 CRC = 0);
+	/**
+	 * FArchiveCrc32-based struct hashing functions using object path for UObjects.
+	 * i.e., Objects with same name will produce the same hash
+	 */
+	extern UE_API uint32 GetStructCrc32(const UScriptStruct& ScriptStruct, const uint8* StructMemory, const uint32 CRC = 0);
+	extern UE_API uint32 GetStructCrc32(const FStructView& StructView, const uint32 CRC = 0);
+	extern UE_API uint32 GetStructCrc32(const FConstStructView& StructView, const uint32 CRC = 0);
+	extern UE_API uint32 GetStructCrc32(const FSharedStruct& SharedView, const uint32 CRC = 0);
+	extern UE_API uint32 GetStructCrc32(const FConstSharedStruct& SharedView, const uint32 CRC = 0);
+
+	/**
+	 * FArchiveCrc32-based struct hashing functions using object key for UObjects.
+	 * i.e., Generated hash will be unique per object instance
+	 */
+	extern UE_API uint32 GetStructInstanceCrc32(const UScriptStruct& ScriptStruct, const uint8* StructMemory, const uint32 CRC = 0);
+	extern UE_API uint32 GetStructInstanceCrc32(const FStructView& StructView, const uint32 CRC = 0);
+	extern UE_API uint32 GetStructInstanceCrc32(const FConstStructView& StructView, const uint32 CRC = 0);
+	extern UE_API uint32 GetStructInstanceCrc32(const FSharedStruct& SharedView, const uint32 CRC = 0);
+	extern UE_API uint32 GetStructInstanceCrc32(const FConstSharedStruct& SharedView, const uint32 CRC = 0);
 
 	/** 
 	 * CityHash64-based struct hashing functions.
 	 * Note that these are relatively slow due to using either UScriptStruct.GetStructTypeHash (if implemented) or
 	 * a serialization path. 
 	 */
-	extern COREUOBJECT_API uint64 GetStructHash64(const UScriptStruct& ScriptStruct, const uint8* StructMemory);
-	extern COREUOBJECT_API uint64 GetStructHash64(const FStructView& StructView);
-	extern COREUOBJECT_API uint64 GetStructHash64(const FConstStructView& StructView);
-	extern COREUOBJECT_API uint64 GetStructHash64(const FSharedStruct& SharedView);
-	extern COREUOBJECT_API uint64 GetStructHash64(const FConstSharedStruct& SharedView);
+	extern UE_API uint64 GetStructHash64(const UScriptStruct& ScriptStruct, const uint8* StructMemory);
+	extern UE_API uint64 GetStructHash64(const FStructView& StructView);
+	extern UE_API uint64 GetStructHash64(const FConstStructView& StructView);
+	extern UE_API uint64 GetStructHash64(const FSharedStruct& SharedView);
+	extern UE_API uint64 GetStructHash64(const FConstSharedStruct& SharedView);
 
 	template <typename T>
 	typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived, UScriptStruct*>::Type GetAsUStruct()
@@ -128,8 +142,8 @@ namespace UE::StructUtils::Private
 		UObject* OldCurrentReinstantiateOuterObject = nullptr;
 	};
 
-	extern COREUOBJECT_API const UUserDefinedStruct* GetStructureToReinstantiate();
-	extern COREUOBJECT_API UObject* GetCurrentReinstantiationOuterObject();
+	extern UE_API const UUserDefinedStruct* GetStructureToReinstantiate();
+	extern UE_API UObject* GetCurrentReinstantiationOuterObject();
 };
 #endif // WITH_EDITOR
 

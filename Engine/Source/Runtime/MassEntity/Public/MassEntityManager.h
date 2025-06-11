@@ -767,7 +767,7 @@ public:
 	 * Returns or creates a shared struct associated to a given shared fragment set of values
 	 * identified internally by a CRC.
 	 * Use this overload when an instance of the desired const shared fragment type is available and
-	 * that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructCrc32)
+	 * that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructInstanceCrc32)
 	 *	e.g.,
 	 *	USTRUCT()
 	 *	struct FIntConstSharedFragment : public FMassConstSharedFragment
@@ -790,7 +790,7 @@ public:
 	{
 		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
-		const uint32 Hash = UE::StructUtils::GetStructCrc32(FConstStructView::Make(Fragment));
+		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(Fragment));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GetOrCreateConstSharedFragmentByHash(Hash, Fragment);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -800,7 +800,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Returns or creates a shared struct associated to a given shared fragment set of values
 	 * identified internally by a CRC.
 	 * Use this overload when an instance of the desired shared fragment type is available and
-	 * that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructCrc32)
+	 * that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructInstanceCrc32)
 	 *	e.g.,
 	 *	USTRUCT()
 	 *	struct FIntSharedFragment : public FMassSharedFragment
@@ -823,7 +823,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		static_assert(UE::Mass::CSharedFragment<T>,
 			"Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
-		const uint32 Hash = UE::StructUtils::GetStructCrc32(FConstStructView::Make(Fragment));
+		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(Fragment));
 		return GetOrCreateSharedFragmentByHash(Hash, Fragment);
 	}
 
@@ -831,7 +831,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Returns or creates a shared struct associated to a given shared fragment set of values
 	 * identified internally by a CRC.
 	 * Use this overload when values can be provided as constructor arguments for the desired const shared fragment type and
-	 * that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructCrc32)
+	 * that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructInstanceCrc32)
  	 *	e.g.,
 	 *	USTRUCT()
 	 *	struct FIntConstSharedFragment : public FMassConstSharedFragment
@@ -855,7 +855,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		T Struct(Forward<TArgs>(InArgs)...);
-		const uint32 Hash = UE::StructUtils::GetStructCrc32(FConstStructView::Make(Struct));
+		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(Struct));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GetOrCreateConstSharedFragmentByHash(Hash, MoveTemp(Struct));
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -865,7 +865,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Returns or creates a shared struct associated to a given shared fragment set of values
 	 * identified internally by a CRC.
 	 * Use this overload when values can be provided as constructor arguments for the desired shared fragment type and
-	 * that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructCrc32)
+	 * that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructInstanceCrc32)
  	 *	e.g.,
 	 *	USTRUCT()
 	 *	struct FIntSharedFragment : public FMassSharedFragment
@@ -889,7 +889,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		static_assert(UE::Mass::CSharedFragment<T>,
 			"Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
 		T Struct(Forward<TArgs>(InArgs)...);
-		const uint32 Hash = UE::StructUtils::GetStructCrc32(FConstStructView::Make(Struct));
+		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(Struct));
 		return GetOrCreateSharedFragmentByHash(Hash, MoveTemp(Struct));
 	}
 
@@ -897,7 +897,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Returns or creates a shared struct associated to a given shared fragment set of values
 	 * identified internally by a CRC.
 	 * Use this overload when the reflection data and the memory of an instance of the desired const shared fragment type
-	 * is available and that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructCrc32)
+	 * is available and that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructInstanceCrc32)
 	 * e.g.,
 	 * FSharedStruct SharedStruct = EntityManager.GetOrCreateConstSharedFragment(*StructView.GetScriptStruct(), StructView.GetMemory());
 	 *
@@ -909,7 +909,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		checkf(InScriptStruct.IsChildOf(TBaseStructure<FMassConstSharedFragment>::Get()),
 			TEXT("Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types."));
-		const uint32 Hash = UE::StructUtils::GetStructCrc32(InScriptStruct, InStructMemory);
+		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(InScriptStruct, InStructMemory);
 		return GetOrCreateConstSharedFragmentByHash(Hash, &InScriptStruct, InStructMemory);
 	}
 
@@ -917,7 +917,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Returns or creates a shared struct associated to a given shared fragment set of values
 	 * identified internally by a CRC.
 	 * Use this overload when the reflection data and the memory of an instance of the desired shared fragment type
-	 * is available and that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructCrc32)
+	 * is available and that can be used directly to compute a CRC (i.e., UE::StructUtils::GetStructInstanceCrc32)
 	 * e.g.,
 	 * FSharedStruct SharedStruct = EntityManager.GetOrCreateSharedFragment(*StructView.GetScriptStruct(), StructView.GetMemory());
 	 *
@@ -929,14 +929,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		checkf(InScriptStruct.IsChildOf(TBaseStructure<FMassSharedFragment>::Get()),
 			TEXT("Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types."));
-		const uint32 Hash = UE::StructUtils::GetStructCrc32(InScriptStruct, InStructMemory);
+		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(InScriptStruct, InStructMemory);
 		return GetOrCreateSharedFragmentByHash(Hash, &InScriptStruct, InStructMemory);
 	}
 
 	/**
 	 * Returns or creates a shared struct associated to a given shared fragment set of values
 	 * identified internally by a CRC.
-	 * Use this overload when a different struct should be used to compute a CRC (i.e., UE::StructUtils::GetStructCrc32)
+	 * Use this overload when a different struct should be used to compute a CRC (i.e., UE::StructUtils::GetStructInstanceCrc32)
 	 * and values can be provided as constructor arguments for the desired const shared fragment type
 	 *	e.g.,
 	 *
@@ -964,7 +964,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 *	FIntConstSharedFragmentParams Params(123);
 	 *	const FConstSharedStruct SharedStruct = EntityManager.GetOrCreateConstSharedFragment<FIntConstSharedFragment>(FConstStructView::Make(Params), Params);
 	 *
-	 * @params HashingHelperStruct Struct view passed to UE::StructUtils::GetStructCrc32 to compute the CRC
+	 * @params HashingHelperStruct Struct view passed to UE::StructUtils::GetStructInstanceCrc32 to compute the CRC
 	 * @params InArgs List of arguments provided to the constructor of the desired fragment type
 	 * @return FConstSharedStruct to the matching, or newly created shared fragment
 	 */
@@ -974,7 +974,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		T Fragment(Forward<TArgs>(InArgs)...);
-		const uint32 Hash = UE::StructUtils::GetStructCrc32(HashingHelperStruct);
+		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(HashingHelperStruct);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GetOrCreateConstSharedFragmentByHash(Hash, MoveTemp(Fragment));
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -983,7 +983,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * Returns or creates a shared struct associated to a given shared fragment set of values
 	 * identified internally by a CRC.
-	 * Use this overload when a different struct should be used to compute a CRC (i.e., UE::StructUtils::GetStructCrc32)
+	 * Use this overload when a different struct should be used to compute a CRC (i.e., UE::StructUtils::GetStructInstanceCrc32)
 	 * and values can be provided as constructor arguments for the desired shared fragment type
 	 *	e.g.,
 	 *
@@ -1011,7 +1011,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 *	FIntSharedFragmentParams Params(123);
 	 *	const FSharedStruct SharedStruct = EntityManager.GetOrCreateSharedFragment<FIntSharedFragment>(FConstStructView::Make(Params), Params);
 	 *
-	 * @params HashingHelperStruct Struct view passed to UE::StructUtils::GetStructCrc32 to compute the CRC
+	 * @params HashingHelperStruct Struct view passed to UE::StructUtils::GetStructInstanceCrc32 to compute the CRC
 	 * @params InArgs List of arguments provided to the constructor of the desired fragment type
 	 * @return FSharedStruct to the matching, or newly created shared fragment
 	 */
@@ -1021,7 +1021,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		static_assert(UE::Mass::CSharedFragment<T>,
 			"Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
 		T Fragment(Forward<TArgs>(InArgs)...);
-		const uint32 Hash = UE::StructUtils::GetStructCrc32(HashingHelperStruct);
+		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(HashingHelperStruct);
 		return GetOrCreateSharedFragmentByHash(Hash, MoveTemp(Fragment));
 	}
 

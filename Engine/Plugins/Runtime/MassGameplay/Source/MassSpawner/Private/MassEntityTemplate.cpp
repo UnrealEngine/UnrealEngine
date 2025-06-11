@@ -85,7 +85,7 @@ uint32 GetTypeHash(const FMassEntityTemplateData& Template)
 	// Initial fragment values, this is not part of the archetype as it is the spawner job to set them.
 	for (const FInstancedStruct& Struct : Template.GetInitialFragmentValues())
 	{
-		InitialValuesHash = UE::StructUtils::GetStructCrc32(Struct, InitialValuesHash);
+		InitialValuesHash = UE::StructUtils::GetStructInstanceCrc32(Struct, InitialValuesHash);
 	}
 
 	// These functions will be called to initialize entity's UObject-based fragments

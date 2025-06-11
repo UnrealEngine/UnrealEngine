@@ -6,13 +6,69 @@
 #include "StructUtils/StructView.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtils/UserDefinedStruct.h"
+#include "UObject/ObjectKey.h"
 
 
 namespace UE::StructUtils
 {
+	/**
+	 * Calculates a checksum from the input provided to the archive
+	 * with customizable mode regarding UObject serialization.
+	 */
+	class FHashBuilder : public FArchiveCrc32
+	{
+	public:
+		enum class EObjectHashingMode
+		{
+			/** Objects with same name will produce the same hash */
+			ObjectPathBasedCRC,
+
+			/** Generated hash will be unique per object instance */
+			ObjectPtrBasedCRC
+		};
+
+		explicit FHashBuilder(uint32 InCRC, EObjectHashingMode ObjectHashingMode)
+			: FArchiveCrc32(InCRC, /*RootObject*/nullptr)
+			, ObjectHashingMode(ObjectHashingMode)
+		{
+		}
+
+		//~ Begin FArchive Interface
+		virtual FArchive& operator<<(UObject*& Object) override
+		{
+			if (ObjectHashingMode == EObjectHashingMode::ObjectPtrBasedCRC)
+			{
+				uint32 ObjectKeyHash = GetTypeHash(FObjectKey(Object));
+				Serialize(&ObjectKeyHash, sizeof(ObjectKeyHash));
+				return *this;
+			}
+			
+			return FArchiveCrc32::operator<<(Object);
+		}
+
+		virtual FString GetArchiveName() const override
+		{
+			return TEXT("StructUtils_FHashBuilder");
+		}
+		//~ End FArchive Interface
+	private:
+		EObjectHashingMode ObjectHashingMode = EObjectHashingMode::ObjectPathBasedCRC;
+	};
+
+	uint32 GetStructInstanceCrc32(const UScriptStruct& ScriptStruct, const uint8* StructMemory, const uint32 CRC /*= 0*/)
+	{
+		FHashBuilder Ar(HashCombine(CRC, PointerHash(&ScriptStruct)), FHashBuilder::EObjectHashingMode::ObjectPtrBasedCRC);
+		if (StructMemory)
+		{
+			UScriptStruct& NonConstScriptStruct = const_cast<UScriptStruct&>(ScriptStruct);
+			NonConstScriptStruct.SerializeItem(Ar, const_cast<uint8*>(StructMemory), nullptr);
+		}
+		return Ar.GetCrc();
+	}
+
 	uint32 GetStructCrc32(const UScriptStruct& ScriptStruct, const uint8* StructMemory, const uint32 CRC /*= 0*/)
 	{
-		FArchiveCrc32 Ar(HashCombine(CRC, PointerHash(&ScriptStruct)));
+		FHashBuilder Ar(HashCombine(CRC, PointerHash(&ScriptStruct)), FHashBuilder::EObjectHashingMode::ObjectPathBasedCRC);
 		if (StructMemory)
 		{
 			UScriptStruct& NonConstScriptStruct = const_cast<UScriptStruct&>(ScriptStruct);
@@ -22,33 +78,58 @@ namespace UE::StructUtils
 	}
 
 	template<typename T>
-	uint32 GetStructCrc32Helper(const T& Struct, const uint32 CRC /*= 0*/)
+	uint32 GetStructCrc32Helper(const T& Struct, const FHashBuilder::EObjectHashingMode ObjectHashingMode, const uint32 CRC /*= 0*/)
 	{
 		if (const UScriptStruct* ScriptStruct = Struct.GetScriptStruct())
 		{
-			return GetStructCrc32(*ScriptStruct, Struct.GetMemory(), CRC);
+			if (ObjectHashingMode == FHashBuilder::EObjectHashingMode::ObjectPathBasedCRC)
+			{
+				return GetStructCrc32(*ScriptStruct, Struct.GetMemory(), CRC);
+			}
+
+			return GetStructInstanceCrc32(*ScriptStruct, Struct.GetMemory(), CRC);
 		}
 		return 0;
 	}
 
 	uint32 GetStructCrc32(const FStructView& StructView, const uint32 CRC /*= 0*/)
 	{
-		return GetStructCrc32Helper(StructView, CRC);
+		return GetStructCrc32Helper(StructView, FHashBuilder::EObjectHashingMode::ObjectPathBasedCRC, CRC);
 	}
 
 	uint32 GetStructCrc32(const FConstStructView& StructView, const uint32 CRC /*= 0*/)
 	{
-		return GetStructCrc32Helper(StructView, CRC);
+		return GetStructCrc32Helper(StructView, FHashBuilder::EObjectHashingMode::ObjectPathBasedCRC, CRC);
 	}
 
 	uint32 GetStructCrc32(const FSharedStruct& SharedView, const uint32 CRC /*= 0*/)
 	{
-		return GetStructCrc32Helper(SharedView, CRC);
+		return GetStructCrc32Helper(SharedView, FHashBuilder::EObjectHashingMode::ObjectPathBasedCRC, CRC);
 	}
 
 	uint32 GetStructCrc32(const FConstSharedStruct& SharedView, const uint32 CRC /*= 0*/)
 	{
-		return GetStructCrc32Helper(SharedView, CRC);
+		return GetStructCrc32Helper(SharedView, FHashBuilder::EObjectHashingMode::ObjectPathBasedCRC, CRC);
+	}
+
+	uint32 GetStructInstanceCrc32(const FStructView& StructView, const uint32 CRC /*= 0*/)
+	{
+		return GetStructCrc32Helper(StructView, FHashBuilder::EObjectHashingMode::ObjectPtrBasedCRC, CRC);
+	}
+
+	uint32 GetStructInstanceCrc32(const FConstStructView& StructView, const uint32 CRC /*= 0*/)
+	{
+		return GetStructCrc32Helper(StructView, FHashBuilder::EObjectHashingMode::ObjectPtrBasedCRC, CRC);
+	}
+
+	uint32 GetStructInstanceCrc32(const FSharedStruct& SharedView, const uint32 CRC /*= 0*/)
+	{
+		return GetStructCrc32Helper(SharedView, FHashBuilder::EObjectHashingMode::ObjectPtrBasedCRC, CRC);
+	}
+
+	uint32 GetStructInstanceCrc32(const FConstSharedStruct& SharedView, const uint32 CRC /*= 0*/)
+	{
+		return GetStructCrc32Helper(SharedView, FHashBuilder::EObjectHashingMode::ObjectPtrBasedCRC, CRC);
 	}
 
 	class FArchiveCityHash64 : public FArchiveUObject
