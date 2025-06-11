@@ -11,8 +11,6 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Styling/AppStyle.h"
 
-#define LOCTEXT_NAMESPACE "DecoratedDragDrop"
-
 class FDecoratedDragDropOp : public FDragDropOperation
 {
 public:
@@ -125,6 +123,3 @@ protected:
 	/** Default color and opacity for the default icon to be displayed. */
 	FSlateColor							DefaultHoverIconColorAndOpacity;
 };
-
-
-#undef LOCTEXT_NAMESPACE
