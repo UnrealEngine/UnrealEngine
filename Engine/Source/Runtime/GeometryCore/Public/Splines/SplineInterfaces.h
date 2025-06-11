@@ -28,8 +28,8 @@ enum class EOutOfBoundsHandlingMode
 };
 
 /**
- * Interface for all spline types
- * Provides the base functionality independent of value type
+ * Interface for all spline types, where spline is defined as a piecewise continuous curve.
+ * Provides the base functionality independent of value type.
  */
 class ISplineInterface
 {
@@ -51,6 +51,9 @@ public:
      */
     virtual FSplineTypeId::IdType GetTypeId() const = 0;
     
+	virtual int32 GetNumberOfSegments() const = 0;
+	virtual FInterval1f GetSegmentParameterRange(int32 SegmentIndex) const = 0;
+	
     virtual bool Serialize(FArchive& Ar)
     {
         // Simple version marker for future compatibility

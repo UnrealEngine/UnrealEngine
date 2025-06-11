@@ -358,7 +358,7 @@ public:
 	        return ValueType();
 	    }
 
-    	int32 NumSegments = GetNumSegments();
+    	int32 NumSegments = GetNumberOfSegments();
     	// Map parameter to parent space
     	
 	    // For PolyBezier, each segment is normalized to unit parameter space
@@ -892,7 +892,7 @@ public:
     
         if (bIsLastSegment)
 	    {
-	    	return RemovePoint(GetNumSegments());
+	    	return RemovePoint(GetNumberOfSegments());
 	    }
 	    else
 	    {
@@ -907,7 +907,7 @@ public:
 	 */
 	bool RemovePoint(int32 PointIndex)
 	{
-		const int32 NumSegments = GetNumSegments();
+		const int32 NumSegments = GetNumberOfSegments();
         if (PointIndex < 0 || PointIndex > NumSegments)
         {
             return false;
@@ -932,7 +932,7 @@ public:
 			}
 		}
 		// else if last point
-		else if (PointIndex == GetNumSegments())
+		else if (PointIndex == GetNumberOfSegments())
 		{
 			// Removing the last point - remove the last segment
 			for (int32 i = 3; i >= 0; --i)
@@ -1024,14 +1024,30 @@ public:
     
         return bSuccess;
     }
+	
 	/** Returns the number of Bezier segments in the spline */
-	int32 GetNumSegments() const
+	virtual int32 GetNumberOfSegments() const override
 	{
 		const int32 NumPoints = this->Base::NumKeys();
 		return NumPoints/4;
 	}
 
-	
+	/**
+	 * Maps a segment index to its parameter range
+	 * @param SegmentIndex - Index of the segment (0-based)
+	 * @return True if the segment index is valid and mapping succeeded
+	 */
+	virtual FInterval1f GetSegmentParameterRange(int32 SegmentIndex) const override
+	{
+		FInterval1f SegmentRange;
+		if (SegmentIndex >= 0 && SegmentIndex < Base::PairKnots.Num() - 1)
+		{
+			SegmentRange.Min = Base::PairKnots[SegmentIndex].Value;
+			SegmentRange.Max = Base::PairKnots[SegmentIndex + 1].Value;
+		}
+        
+		return SegmentRange;
+	}
 
 	// Parameterization methods
 	/**
@@ -1100,7 +1116,7 @@ public:
 		constexpr int32 PointsPerSegment = 4;
 		const int32 SegmentIndex = Index / PointsPerSegment;
 		const int32 LocalPointIndex = Index % PointsPerSegment;
-		int32 NumSegments = GetNumSegments();
+		int32 NumSegments = GetNumberOfSegments();
 
 		// Get the original parameter value
 		int32 OldParameterIndex = LocalPointIndex == 0 ? SegmentIndex : SegmentIndex + 1;
@@ -1206,7 +1222,7 @@ public:
 		static constexpr int32 Degree = 3; // Cubic
 		static constexpr int32 ControlPointsPerSegment = 4;
 		
-		const int32 NumSegments = GetNumSegments();
+		const int32 NumSegments = GetNumberOfSegments();
 		if (Segment < 0 || Segment >= NumSegments)
 		{
 			return;
@@ -1299,7 +1315,7 @@ public:
 		if (bClosed)
 		{
 			// When closing a loop, add a segment to connect the last point back to the first
-			const int32 NumSegments = GetNumSegments();
+			const int32 NumSegments = GetNumberOfSegments();
         
 			if (NumSegments >= 1) // Need at least one segment to close
 			{
@@ -1323,7 +1339,7 @@ public:
 		else
 		{
 			// For an open spline, remove the closing segment
-			const int32 NumSegments = GetNumSegments();
+			const int32 NumSegments = GetNumberOfSegments();
 			if (NumSegments > 0)
 			{
 				// Remove the last segment
@@ -1333,28 +1349,6 @@ public:
     
 		// Set the flag
 		SetClosedLoopFlag(bClosed);
-	}
-
-	
-	
-
-	/**
-	 * Maps a segment index to its parameter range
-	 * @param SegmentIndex - Index of the segment (0-based)
-	 * @param OutStartParam - Output parameter for segment start value
-	 * @param OutEndParam - Output parameter for segment end value
-	 * @return True if the segment index is valid and mapping succeeded
-	 */
-	FInterval1f GetSegmentParameterRange(int32 SegmentIndex) const
-	{
-		FInterval1f SegmentRange;
-		if (SegmentIndex >= 0 && SegmentIndex < Base::PairKnots.Num() - 1)
-		{
-			SegmentRange.Min = Base::PairKnots[SegmentIndex].Value;
-			SegmentRange.Max = Base::PairKnots[SegmentIndex + 1].Value;
-		}
-        
-		return SegmentRange;
 	}
 
 	/**
@@ -1552,7 +1546,7 @@ private:
 	 */
 	void GenerateBezierKnots()
 	{
-		int32 NumSegments = GetNumSegments();
+		int32 NumSegments = GetNumberOfSegments();
 		// For Bezier curves:
 		// - Each segment has degree 3
 		// - For closed loop, we need n + 2*p + 1 knots where:
@@ -1651,7 +1645,7 @@ private:
         {
             return ValueType();
         }
-  		int32 NumSegments = GetNumSegments();
+  		int32 NumSegments = GetNumberOfSegments();
     	int32 SegmentIndex;
     	float LocalT;
     	MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);

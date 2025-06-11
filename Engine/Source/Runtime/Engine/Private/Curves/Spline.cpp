@@ -1558,6 +1558,16 @@ void FSpline::UpdateSpline(const FUpdateSplineParams& InParams)
     }
 }
 
+TSharedPtr<TSplineInterface<FVector>> FSpline::GetSplineInterface() const
+{
+	if (IsNew())
+	{
+		return StaticCastSharedPtr<TSplineInterface<FVector>>(NewData);
+	}
+
+	return nullptr;
+}
+
 #if WITH_EDITOR
 void FSpline::OnSplineImplementationChanged()
 {
@@ -1804,7 +1814,7 @@ float FNewSpline::GetSegmentLength(const int32 Index, const float Param, const F
 float FNewSpline::GetSplineLength()
 {	
 	// Evaluate the ParamToLength channel at the very end of the spline
-	const float MaxParameter = static_cast<float>(GetSpline().GetNumSegments());
+	const float MaxParameter = static_cast<float>(GetSpline().GetNumberOfSegments());
     return GetDistanceAtParameter(MaxParameter);
 }
 
@@ -2279,12 +2289,12 @@ void FNewSpline::UpdateSpline(const FSpline::FUpdateSplineParams& Params)
 
 float FNewSpline::FromNormalizedSpace(float Parameter) const
 {
-	return GetSpline().GetNumSegments() * Parameter;
+	return GetSpline().GetNumberOfSegments() * Parameter;
 }
 
 float FNewSpline::ToNormalizedSpace(float Parameter) const
 {
-	return Parameter / GetSpline().GetNumSegments();
+	return Parameter / GetSpline().GetNumberOfSegments();
 }
 
 float FNewSpline::FromInternalSplineSpace(float Parameter) const
@@ -2295,7 +2305,7 @@ float FNewSpline::FromInternalSplineSpace(float Parameter) const
 }
 float FNewSpline::ToInternalSplineSpace(float Parameter) const
 {
-	const int32 NumSegments = GetSpline().GetNumSegments();
+	const int32 NumSegments = GetSpline().GetNumberOfSegments();
 	float ClampedParam = FMath::Clamp(Parameter, 0.0f, static_cast<float>(NumSegments));
 	const int32 SegmentIndex = FMath::Min(FMath::FloorToInt(ClampedParam), NumSegments - 1);
 	const float LocalT = ClampedParam - static_cast<float>(SegmentIndex); // Parameter [0,1] within segment
@@ -2309,7 +2319,7 @@ void FNewSpline::UpdateReparamTable()
 		return;
 	}
 
-	const int32 NumSegments = GetSpline().GetNumSegments();
+	const int32 NumSegments = GetSpline().GetNumberOfSegments();
 	
 	// Start by clearing it
 	ClearAttributeChannel(ParamToLengthAttrName);

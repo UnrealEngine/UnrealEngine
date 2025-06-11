@@ -427,7 +427,7 @@ public:
 	    {
 	    	// For an open spline, remove the closing segment first
 	    	// then update the internal flag
-	    	const int32 NumSegments = InternalSpline.GetNumSegments();
+	    	const int32 NumSegments = GetNumberOfSegments();
 	    	if (NumSegments > 0)
 	    	{
 	    		// Remove the last segment
@@ -1242,9 +1242,9 @@ public:
         if (Index == 0)
         {
             // Special case for first point in closed loop
-            if (InternalSpline.IsClosedLoop() && InternalSpline.GetNumSegments() > 0)
+            if (InternalSpline.IsClosedLoop() && GetNumberOfSegments() > 0)
             {
-                const int32 LastSegment = InternalSpline.GetNumSegments() - 1;
+                const int32 LastSegment = GetNumberOfSegments() - 1;
                 ValueType P3 = InternalSpline.GetValue(LastSegment * 4 + 3);
                 ValueType P2 = P3 - (NewTangent / 3.0f);
                 UpdateBezierControlPoint(LastSegment * 4 + 2, P2);
@@ -1291,12 +1291,17 @@ public:
     	else if (NumKeys == 1)
     		return 1;  // Special case when we just have the first point
     	else
-    		return IsClosedLoop() ? InternalSpline.GetNumSegments() : InternalSpline.GetNumSegments() + 1;
+    		return IsClosedLoop() ? GetNumberOfSegments() : GetNumberOfSegments() + 1;
     }
 
-	int32 GetNumSegments() const
+	virtual int32 GetNumberOfSegments() const override
 	{
-		return InternalSpline.GetNumSegments();
+		return InternalSpline.GetNumberOfSegments();
+	}
+
+	virtual FInterval1f GetSegmentParameterRange(int32 SegmentIndex) const override
+	{
+		return InternalSpline.GetSegmentParameterRange(SegmentIndex);
 	}
 
     /** Checks if a point's tangents are automatically computed */
@@ -1367,11 +1372,6 @@ public:
 		}
 		
 		return InternalSpline.GetParameterSpace();
-	}
-	
-	FInterval1f GetSegmentParameterRange(int32 SegmentIndex) const
-	{
-		return InternalSpline.GetSegmentParameterRange(SegmentIndex);
 	}
 
 	int32 FindSegmentIndex(float Parameter, float &OutLocalParam) const

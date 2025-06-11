@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Math/InterpCurve.h"
+#include "Splines/SplineInterfaces.h"
 
 #include "Spline.generated.h"
 
@@ -142,6 +143,8 @@ struct FSpline
 	
 	/** Update the spline's internal data according to the passed-in params. */
 	ENGINE_API void UpdateSpline(const FUpdateSplineParams& InParams);
+
+	ENGINE_API TSharedPtr<UE::Geometry::Spline::TSplineInterface<FVector>> GetSplineInterface() const;
 
 private:
 	

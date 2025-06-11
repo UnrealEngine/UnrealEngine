@@ -29,6 +29,8 @@ public:
     // ISplineInterface Forwarding
     virtual void Clear() override { InternalSpline.Clear(); }
 	virtual bool IsEqual(const ISplineInterface* OtherSpline) const override { return InternalSpline.IsEqual(OtherSpline); }
+	virtual int32 GetNumberOfSegments() const override { return InternalSpline.GetNumberOfSegments(); }
+	virtual FInterval1f GetSegmentParameterRange(int32 SegmentIndex) const override { return InternalSpline.GetSegmentParameterRange(SegmentIndex); }
     virtual bool Serialize(FArchive& Ar) override
     {
     	// Call parent's Serialize

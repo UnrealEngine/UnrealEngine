@@ -220,6 +220,26 @@ public:
 		return Clone;
 	}
 
+	/** Returns the number of Bezier segments in the spline */
+	virtual int32 GetNumberOfSegments() const override
+	{
+		// todo: implement
+		ensureAlwaysMsgf(false, TEXT("TBSpline::GetNumberOfSegments is unimplemented!"));
+		return INDEX_NONE;
+	}
+
+	/**
+	 * Maps a segment index to its parameter range
+	 * @param SegmentIndex - Index of the segment (0-based)
+	 * @return True if the segment index is valid and mapping succeeded
+	 */
+	virtual FInterval1f GetSegmentParameterRange(int32 SegmentIndex) const override
+	{
+		// todo: implement
+		ensureAlwaysMsgf(false, TEXT("TBSpline::GetSegmentParameterRange is unimplemented!"));
+		return FInterval1f();
+	}
+	
 	// TSplineInterface Implementation
 	virtual ValueType EvaluateImpl(float Parameter) const override
 	{
