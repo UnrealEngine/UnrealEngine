@@ -35,6 +35,23 @@ void FNiagaraDataInterfaceArrayImplInternal::GetFunctions(TArray<FNiagaraFunctio
 	DefaultImmutableSig.bSupportsGPU = bSupportsGPU;
 	DefaultImmutableSig.Inputs.Emplace(FNiagaraTypeDefinition(DIClass), TEXT("Array interface"));
 	DefaultImmutableSig.FunctionVersion = FNiagaraDataInterfaceArrayImplInternal::FFunctionVersion::LatestVersion;
+
+	GetImmutableFunctions(OutFunctions, DefaultImmutableSig, ValueTypeDef);
+
+	// Mutable functions
+	FNiagaraFunctionSignature DefaultMutableSig = DefaultImmutableSig;
+	DefaultMutableSig.bSupportsGPU = bSupportsGPU;
+	DefaultMutableSig.bRequiresExecPin = true;
+
+	GetMutableFunctions(OutFunctions, DefaultMutableSig, ValueTypeDef);
+	if (bSupportsAtomicOps)
+	{
+		GetAtomicOpFunctions(OutFunctions, DefaultMutableSig, ValueTypeDef);
+	}
+}
+
+void FNiagaraDataInterfaceArrayImplInternal::GetImmutableFunctions(TArray<FNiagaraFunctionSignature>& OutFunctions, const FNiagaraFunctionSignature& DefaultImmutableSig, FNiagaraTypeDefinition ValueTypeDef)
+{
 	{
 		FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultImmutableSig);
 		Sig.Name = FNiagaraDataInterfaceArrayImplInternal::Function_LengthName;
@@ -67,11 +84,10 @@ void FNiagaraDataInterfaceArrayImplInternal::GetFunctions(TArray<FNiagaraFunctio
 		Sig.Outputs.Emplace(ValueTypeDef, TEXT("Value"));
 		Sig.Description = NSLOCTEXT("Niagara", "Array_GetDesc", "Gets the value from the array at the given zero based index.");
 	}
+}
 
-	// Mutable functions
-	FNiagaraFunctionSignature DefaultMutableSig = DefaultImmutableSig;
-	DefaultMutableSig.bSupportsGPU = bSupportsGPU;
-	DefaultMutableSig.bRequiresExecPin = true;
+void FNiagaraDataInterfaceArrayImplInternal::GetMutableFunctions(TArray<FNiagaraFunctionSignature>& OutFunctions, const FNiagaraFunctionSignature& DefaultMutableSig, FNiagaraTypeDefinition ValueTypeDef)
+{
 	{
 		FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultMutableSig);
 		Sig.Name = FNiagaraDataInterfaceArrayImplInternal::Function_ClearName;
@@ -116,48 +132,48 @@ void FNiagaraDataInterfaceArrayImplInternal::GetFunctions(TArray<FNiagaraFunctio
 		Sig.InputDescriptions.Add(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_RemoveLastElemDesc_SkipRemove", "When enabled will not remove a value from the array, the return value will therefore be invalid."));
 		Sig.OutputDescriptions.Add(Sig.Outputs[1], NSLOCTEXT("Niagara", "Array_RemoveLastElemDesc_IsValid", "True if we removed a value from the array, False if no entries or we skipped the remove."));
 	}
+}
 
-	if (bSupportsAtomicOps)
+void FNiagaraDataInterfaceArrayImplInternal::GetAtomicOpFunctions(TArray<FNiagaraFunctionSignature>& OutFunctions, const FNiagaraFunctionSignature& DefaultMutableSig, FNiagaraTypeDefinition ValueTypeDef)
+{
 	{
-		{
-			FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultMutableSig);
-			Sig.Name = FNiagaraDataInterfaceArrayImplInternal::Function_AtomicAddName;
-			Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("SkipAdd"));
-			Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
-			Sig.Inputs.Emplace(ValueTypeDef, TEXT("Value"));
-			Sig.Outputs.Emplace(ValueTypeDef, TEXT("PreviousValue"));
-			Sig.Outputs.Emplace(ValueTypeDef, TEXT("CurrentValue"));
-			Sig.SetDescription(NSLOCTEXT("Niagara", "Array_AtomicAddDesc", "Optionally perform an atomic add on the array element."));
-			Sig.SetInputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicAdd_SkipAdd", "When enabled will not perform the add operation, the return values will therefore be invalid."));
-			Sig.SetOutputDescription(Sig.Inputs[0], NSLOCTEXT("Niagara", "Array_AtomicAdd_PrevValue", "The value before the operation was performed."));
-			Sig.SetOutputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicAdd_CurrValue", "The value after the operation was performed."));
-		}
-		{
-			FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultMutableSig);
-			Sig.Name = FNiagaraDataInterfaceArrayImplInternal::Function_AtomicMinName;
-			Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("SkipMin"));
-			Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
-			Sig.Inputs.Emplace(ValueTypeDef, TEXT("Value"));
-			Sig.Outputs.Emplace(ValueTypeDef, TEXT("PreviousValue"));
-			Sig.Outputs.Emplace(ValueTypeDef, TEXT("CurrentValue"));
-			Sig.SetDescription(NSLOCTEXT("Niagara", "Array_AtomicMinDesc", "Optionally perform an atomic min on the array element."));
-			Sig.SetInputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicMin_SkipMin", "When enabled will not perform the min operation, the return values will therefore be invalid."));
-			Sig.SetOutputDescription(Sig.Inputs[0], NSLOCTEXT("Niagara", "Array_AtomicMin_PrevValue", "The value before the operation was performed."));
-			Sig.SetOutputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicMin_CurrValue", "The value after the operation was performed."));
-		}
-		{
-			FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultMutableSig);
-			Sig.Name = FNiagaraDataInterfaceArrayImplInternal::Function_AtomicMaxName;
-			Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("SkipMax"));
-			Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
-			Sig.Inputs.Emplace(ValueTypeDef, TEXT("Value"));
-			Sig.Outputs.Emplace(ValueTypeDef, TEXT("PreviousValue"));
-			Sig.Outputs.Emplace(ValueTypeDef, TEXT("CurrentValue"));
-			Sig.SetDescription(NSLOCTEXT("Niagara", "Array_AtomicMaxDesc", "Optionally perform an atomic max on the array element."));
-			Sig.SetInputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicMax_SkipMax", "When enabled will not perform the max operation, the return values will therefore be invalid."));
-			Sig.SetOutputDescription(Sig.Inputs[0], NSLOCTEXT("Niagara", "Array_AtomicMax_PrevValue", "The value before the operation was performed."));
-			Sig.SetOutputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicMax_CurrValue", "The value after the operation was performed."));
-		}
+		FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultMutableSig);
+		Sig.Name = FNiagaraDataInterfaceArrayImplInternal::Function_AtomicAddName;
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("SkipAdd"));
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
+		Sig.Inputs.Emplace(ValueTypeDef, TEXT("Value"));
+		Sig.Outputs.Emplace(ValueTypeDef, TEXT("PreviousValue"));
+		Sig.Outputs.Emplace(ValueTypeDef, TEXT("CurrentValue"));
+		Sig.SetDescription(NSLOCTEXT("Niagara", "Array_AtomicAddDesc", "Optionally perform an atomic add on the array element."));
+		Sig.SetInputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicAdd_SkipAdd", "When enabled will not perform the add operation, the return values will therefore be invalid."));
+		Sig.SetOutputDescription(Sig.Inputs[0], NSLOCTEXT("Niagara", "Array_AtomicAdd_PrevValue", "The value before the operation was performed."));
+		Sig.SetOutputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicAdd_CurrValue", "The value after the operation was performed."));
+	}
+	{
+		FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultMutableSig);
+		Sig.Name = FNiagaraDataInterfaceArrayImplInternal::Function_AtomicMinName;
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("SkipMin"));
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
+		Sig.Inputs.Emplace(ValueTypeDef, TEXT("Value"));
+		Sig.Outputs.Emplace(ValueTypeDef, TEXT("PreviousValue"));
+		Sig.Outputs.Emplace(ValueTypeDef, TEXT("CurrentValue"));
+		Sig.SetDescription(NSLOCTEXT("Niagara", "Array_AtomicMinDesc", "Optionally perform an atomic min on the array element."));
+		Sig.SetInputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicMin_SkipMin", "When enabled will not perform the min operation, the return values will therefore be invalid."));
+		Sig.SetOutputDescription(Sig.Inputs[0], NSLOCTEXT("Niagara", "Array_AtomicMin_PrevValue", "The value before the operation was performed."));
+		Sig.SetOutputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicMin_CurrValue", "The value after the operation was performed."));
+	}
+	{
+		FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultMutableSig);
+		Sig.Name = FNiagaraDataInterfaceArrayImplInternal::Function_AtomicMaxName;
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("SkipMax"));
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
+		Sig.Inputs.Emplace(ValueTypeDef, TEXT("Value"));
+		Sig.Outputs.Emplace(ValueTypeDef, TEXT("PreviousValue"));
+		Sig.Outputs.Emplace(ValueTypeDef, TEXT("CurrentValue"));
+		Sig.SetDescription(NSLOCTEXT("Niagara", "Array_AtomicMaxDesc", "Optionally perform an atomic max on the array element."));
+		Sig.SetInputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicMax_SkipMax", "When enabled will not perform the max operation, the return values will therefore be invalid."));
+		Sig.SetOutputDescription(Sig.Inputs[0], NSLOCTEXT("Niagara", "Array_AtomicMax_PrevValue", "The value before the operation was performed."));
+		Sig.SetOutputDescription(Sig.Inputs[1], NSLOCTEXT("Niagara", "Array_AtomicMax_CurrValue", "The value after the operation was performed."));
 	}
 }
 

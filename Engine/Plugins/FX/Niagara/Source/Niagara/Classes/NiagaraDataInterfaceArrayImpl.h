@@ -195,6 +195,9 @@ struct FNiagaraDataInterfaceArrayImplInternal
 
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API static void GetFunctions(TArray<FNiagaraFunctionSignature>& OutFunctions, UClass* DIClass, FNiagaraTypeDefinition ValueTypeDef, bool bSupportsCPU, bool bSupportsGPU, bool bSupportsAtomicOps);
+	static void GetImmutableFunctions(TArray<FNiagaraFunctionSignature>& OutFunctions, const FNiagaraFunctionSignature& DefaultImmutableSig, FNiagaraTypeDefinition ValueTypeDef);
+	static void GetMutableFunctions(TArray<FNiagaraFunctionSignature>& OutFunctions, const FNiagaraFunctionSignature& DefaultMutableSig, FNiagaraTypeDefinition ValueTypeDef);
+	static void GetAtomicOpFunctions(TArray<FNiagaraFunctionSignature>& OutFunctions, const FNiagaraFunctionSignature& DefaultMutableSig, FNiagaraTypeDefinition ValueTypeDef);
 	NIAGARA_API static bool UpgradeFunctionCall(FNiagaraFunctionSignature& FunctionSignature);
 #endif
 	static const TCHAR* GetHLSLTemplateFile(bool bIsRWArray)
