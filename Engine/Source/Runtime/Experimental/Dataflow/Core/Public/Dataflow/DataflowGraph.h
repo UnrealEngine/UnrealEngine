@@ -226,13 +226,13 @@ namespace UE::Dataflow
 }
 
 
-FORCEINLINE FArchive& operator<<(FArchive& Ar, UE::Dataflow::FLink& Value)
+inline FArchive& operator<<(FArchive& Ar, UE::Dataflow::FLink& Value)
 {
 	Ar << Value.InputNode << Value.OutputNode << Value.Input << Value.Output;
 	return Ar;
 }
 
-FORCEINLINE FArchive& operator<<(Chaos::FChaosArchive& Ar, UE::Dataflow::FLink& Value)
+inline FArchive& operator<<(Chaos::FChaosArchive& Ar, UE::Dataflow::FLink& Value)
 {
 	Ar << Value.InputNode << Value.OutputNode << Value.Input << Value.Output;
 	return Ar;

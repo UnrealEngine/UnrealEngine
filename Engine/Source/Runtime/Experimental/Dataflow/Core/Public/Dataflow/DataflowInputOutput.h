@@ -202,7 +202,7 @@ public:
 
 	DATAFLOWCORE_API const FDataflowInput* GetPassthroughInput() const;
 
-	virtual FORCEINLINE void* GetPassthroughRealAddress() const
+	virtual void* GetPassthroughRealAddress() const
 	{
 		if(const FDataflowInput* const PassthroughInput = GetPassthroughInput())
 		{

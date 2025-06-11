@@ -33,7 +33,7 @@ namespace UE::Dataflow
 			return true;
 		}
 
-		FORCEINLINE TStatId GetStatId() const
+		TStatId GetStatId() const
 		{
 			RETURN_QUICK_DECLARE_CYCLE_STAT(TTaskRunner, STATGROUP_ThreadPoolAsyncTasks);
 		}

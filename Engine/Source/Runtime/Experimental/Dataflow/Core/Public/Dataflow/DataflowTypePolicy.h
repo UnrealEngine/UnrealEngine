@@ -38,7 +38,7 @@ namespace UE::Dataflow
 template<>
 struct TDataflowPolicyTypeName<void>
 {
-	FORCEINLINE static const TCHAR* GetName()
+	static const TCHAR* GetName()
 	{
 		return TEXT("");
 	}
@@ -49,7 +49,7 @@ struct TDataflowPolicyTypeName<void>
 template<> \
 struct TDataflowPolicyTypeName<TType> \
 {  \
-	FORCEINLINE static const TCHAR* GetName() \
+	static const TCHAR* GetName() \
 	{ \
 		return TEXT(#TType); \
 	} \
@@ -57,7 +57,7 @@ struct TDataflowPolicyTypeName<TType> \
 template<> \
 struct TDataflowPolicyTypeName<TArray<TType>> \
 {  \
-	FORCEINLINE static const TCHAR* GetName() \
+	static const TCHAR* GetName() \
 	{ \
 		return TEXT(UE_DATAFLOW_MAKE_STRING(TArray<TType>)); \
 	} \

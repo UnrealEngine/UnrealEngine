@@ -52,7 +52,7 @@ protected :
 };
 
 template<typename ObjectType, typename... Args>
-FORCEINLINE TRefCountPtr<ObjectType> MakeDebugDrawObject(Args&& ... args)
+TRefCountPtr<ObjectType> MakeDebugDrawObject(Args&& ... args)
 {
 	TRefCountPtr<ObjectType> DataflowObject = MakeRefCount<ObjectType>(std::forward<Args>(args)...);
 	DataflowObject->PopulateDataflowElements();
