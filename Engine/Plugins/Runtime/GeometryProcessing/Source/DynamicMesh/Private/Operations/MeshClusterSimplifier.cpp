@@ -508,6 +508,39 @@ bool Simplify(const FDynamicMesh3& InMesh, FDynamicMesh3& ResultMesh, const FSim
 		break;
 	}
 
+	// We don't need the ToResVID mapping anymore.
+	// Empty it to make it clear it is not valid (since we don't remap it if we compact, below)
+	ToResVID.Empty();
+
+	// Remove any unused vertices and compact + fix maps accordingly
+	// Note we do this before transferring attributes, when it is cheaper,
+	// though this does require updating mappings to the source mesh accordingly
+	if (ResultMesh.RemoveUnusedVertices() > 0)
+	{
+		// Triangles are already compact by construction, so don't need to remap
+		check(ResultMesh.IsCompactT());
+
+		// Compact away unused vertices
+		FCompactMaps CompactMaps;
+		ResultMesh.CompactInPlace(&CompactMaps);
+
+		if (SimplifyOptions.bTransferAttributes)
+		{
+			// remap FromResVID, which maps Result VID -> Source VID
+			TArray<int32> NewFromResVID;
+			NewFromResVID.SetNumUninitialized(ResultMesh.MaxVertexID());
+			for (int32 PrevVID = 0, PrevNum = CompactMaps.NumVertexMappings(); PrevVID < PrevNum; ++PrevVID)
+			{
+				int32 NewVID = CompactMaps.GetVertexMapping(PrevVID);
+				if (NewVID != IndexConstants::InvalidID)
+				{
+					NewFromResVID[NewVID] = FromResVID[PrevVID];
+				}
+			}
+			FromResVID = MoveTemp(NewFromResVID);
+		}
+	}
+
 	///
 	/// Step 4: After accepting the final ResultMesh triangulation, copy the input mesh's attributes (UVs, materials, etc) over as well
 	/// 

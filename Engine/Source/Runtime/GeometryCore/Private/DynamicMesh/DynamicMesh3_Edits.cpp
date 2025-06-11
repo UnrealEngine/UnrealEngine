@@ -286,13 +286,15 @@ EMeshResult FDynamicMesh3::InsertTriangle(int tid, const FIndex3i& tv, int gid, 
 
 
 
-void FDynamicMesh3::RemoveUnusedVertices()
+int32 FDynamicMesh3::RemoveUnusedVertices()
 {
+	int32 NumRemoved = 0;
 	for (int32 VID = 0; VID < MaxVertexID(); ++VID)
 	{
 		// If vertex exists but is not referenced by any triangles
 		if (VertexRefCounts.GetRefCount(VID) == 1)
 		{
+			NumRemoved++;
 			VertexRefCounts.Decrement(VID);
 
 			if (HasAttributes())
@@ -304,7 +306,11 @@ void FDynamicMesh3::RemoveUnusedVertices()
 		}
 	}
 
-	UpdateChangeStamps(true, true);
+	if (NumRemoved > 0)
+	{
+		UpdateChangeStamps(true, true);
+	}
+	return NumRemoved;
 }
 
 bool FDynamicMesh3::HasUnusedVertices() const

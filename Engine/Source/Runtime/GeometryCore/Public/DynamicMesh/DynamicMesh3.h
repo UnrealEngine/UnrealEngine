@@ -1308,8 +1308,9 @@ public:
 
 	/**
 	 * Remove unused vertices. Note: Does not compact the remaining vertices.
+	 * @return number of removed vertices
 	 */
-	GEOMETRYCORE_API void RemoveUnusedVertices();
+	GEOMETRYCORE_API int32 RemoveUnusedVertices();
 
 	/**
 	 * @return true if any vertices are unused (not in any triangles)
