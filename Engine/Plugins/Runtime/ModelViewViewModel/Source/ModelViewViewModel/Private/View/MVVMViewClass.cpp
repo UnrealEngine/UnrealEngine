@@ -790,10 +790,22 @@ void UMVVMViewClass::HandleBlueprintCompiled()
 	// do not keep property alive of potential dead BP class.
 	if (ViewCounter > 0)
 	{
-		BindingLibrary.Unload();
-		BindingLibrary.Load();
+		BindingLibraryDirty.store(true, std::memory_order_relaxed);
 	}
 }
+
+void UMVVMViewClass::ReloadIfDirty() const
+{
+	if (BindingLibraryDirty.load(std::memory_order_relaxed))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMVVMViewClass::ReloadIfDirty);
+		UMVVMViewClass* MutableThis = const_cast<UMVVMViewClass*>(this);
+		MutableThis->BindingLibraryDirty.store(false, std::memory_order_relaxed);
+		MutableThis->BindingLibrary.Unload();
+		MutableThis->BindingLibrary.Load();
+	}
+}
+
 #endif
 
 #if UE_WITH_MVVM_DEBUGGING

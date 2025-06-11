@@ -651,6 +651,9 @@ public:
 	/** Get the container of all the bindings. */
 	[[nodiscard]] const FMVVMCompiledBindingLibrary& GetBindingLibrary() const
 	{
+#if WITH_EDITOR
+		ReloadIfDirty();
+#endif
 		return BindingLibrary;
 	}
 
@@ -748,6 +751,8 @@ public:
 private:
 #if WITH_EDITOR
 	UE_API void HandleBlueprintCompiled();
+	UE_API void ReloadIfDirty() const;
+	std::atomic<bool> BindingLibraryDirty = false;
 #endif
 
 private:
