@@ -13,7 +13,7 @@ class SHorizontalBox;
 
 namespace UE::Editor::DataStorage::Picker
 {
-	class TEDSEVERYTHINGPICKER_API SEverythingPicker : public SCompoundWidget
+	class SEverythingPicker : public SCompoundWidget
 	{
 	public:
 		SLATE_BEGIN_ARGS(SEverythingPicker)
@@ -21,9 +21,9 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_SLOT_ARGUMENT(FPickerContext, Contexts)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		TEDSEVERYTHINGPICKER_API void Construct(const FArguments& InArgs);
 
-		void AddContext(const FPickerContext::FSlotArguments& SlotArgs);
+		TEDSEVERYTHINGPICKER_API void AddContext(const FPickerContext::FSlotArguments& SlotArgs);
 
 		static FPickerContext::FSlotArguments Context()
 		{

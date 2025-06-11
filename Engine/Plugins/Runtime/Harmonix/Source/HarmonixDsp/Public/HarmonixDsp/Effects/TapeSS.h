@@ -39,8 +39,8 @@ namespace Harmonix::Dsp::Effects
 
 		HARMONIXDSP_API void  SnapState(EState State);
 		HARMONIXDSP_API void  SetState(EState State, float DurationSeconds);
-		HARMONIXDSP_API EState GetState() const { return CurrentState; }
-		HARMONIXDSP_API float GetSpeed() const { return SRRamper.GetCurrent(); }
+		EState GetState() const { return CurrentState; }
+		float GetSpeed() const { return SRRamper.GetCurrent(); }
 
 	private:
 		void CheckForStateUpdates();
