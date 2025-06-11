@@ -282,7 +282,7 @@ namespace UE::Anim::SkelTemplates
 
 	FText FAbstractSkeletonEditor::GetToolkitToolTipText() const
 	{
-		return LOCTEXT("ToolkitName", "Editor for manipulating a Skeleton's Set Bindings and Label Bindings");
+		return LOCTEXT("ToolkitTooltip", "Editor for manipulating a Skeleton's Set Bindings and Label Bindings");
 	}
 
 	TSharedPtr<IPersonaToolkit> FAbstractSkeletonEditor::GetPersonaToolkit() const
