@@ -100,6 +100,9 @@ public:
 
 	UE_API virtual void RegisterSelectorFactory(TUniquePtr<IGeometrySelectorFactory> Factory);
 
+	UE_EXPERIMENTAL(5.7, TEXT("Selector factory unregistering is experimental while the API is under active development."))
+	UE_API virtual void UnregisterSelectorFactories();
+
 	UE_API virtual void Shutdown();
 	UE_API virtual bool HasBeenShutDown() const;
 
