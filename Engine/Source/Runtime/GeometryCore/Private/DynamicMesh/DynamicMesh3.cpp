@@ -102,30 +102,33 @@ const FDynamicMesh3& FDynamicMesh3::operator=(const FDynamicMesh3& CopyMesh)
 
 const FDynamicMesh3 & FDynamicMesh3::operator=(FDynamicMesh3 && Other)
 {
-	Vertices = MoveTemp(Other.Vertices);
-	VertexRefCounts = MoveTemp(Other.VertexRefCounts);
-	VertexNormals = MoveTemp(Other.VertexNormals);
-	VertexColors = MoveTemp(Other.VertexColors);
-	VertexUVs = MoveTemp(Other.VertexUVs);
-	VertexEdgeLists = MoveTemp(Other.VertexEdgeLists);
-
-	Triangles = MoveTemp(Other.Triangles);
-	TriangleRefCounts = MoveTemp(Other.TriangleRefCounts);
-	TriangleEdges = MoveTemp(Other.TriangleEdges);
-	TriangleGroups = MoveTemp(Other.TriangleGroups);
-	GroupIDCounter = MoveTemp(Other.GroupIDCounter);
-
-	Edges = MoveTemp(Other.Edges);
-	EdgeRefCounts = MoveTemp(Other.EdgeRefCounts);
-
-	AttributeSet = MoveTemp(Other.AttributeSet);
-	if (AttributeSet)
+	if (this != &Other)
 	{
-		AttributeSet->Reparent(this);
-	}
+		Vertices = MoveTemp(Other.Vertices);
+		VertexRefCounts = MoveTemp(Other.VertexRefCounts);
+		VertexNormals = MoveTemp(Other.VertexNormals);
+		VertexColors = MoveTemp(Other.VertexColors);
+		VertexUVs = MoveTemp(Other.VertexUVs);
+		VertexEdgeLists = MoveTemp(Other.VertexEdgeLists);
+
+		Triangles = MoveTemp(Other.Triangles);
+		TriangleRefCounts = MoveTemp(Other.TriangleRefCounts);
+		TriangleEdges = MoveTemp(Other.TriangleEdges);
+		TriangleGroups = MoveTemp(Other.TriangleGroups);
+		GroupIDCounter = MoveTemp(Other.GroupIDCounter);
+
+		Edges = MoveTemp(Other.Edges);
+		EdgeRefCounts = MoveTemp(Other.EdgeRefCounts);
+
+		AttributeSet = MoveTemp(Other.AttributeSet);
+		if (AttributeSet)
+		{
+			AttributeSet->Reparent(this);
+		}
 	
-	ChangeStampShape.Set(Other.ChangeStampShape.GetValue());
-	ChangeStampTopology.Set(Other.ChangeStampTopology.GetValue());
+		ChangeStampShape.Set(Other.ChangeStampShape.GetValue());
+		ChangeStampTopology.Set(Other.ChangeStampTopology.GetValue());
+	}
 
 	return *this;
 }
@@ -205,38 +208,41 @@ bool FDynamicMesh3::Copy(const FMeshShapeGenerator* Generator)
 
 void FDynamicMesh3::Copy(const FDynamicMesh3& copy, bool bNormals, bool bColors, bool bUVs, bool bAttributes)
 {
-	Vertices        = copy.Vertices;
-	VertexNormals   = bNormals ? copy.VertexNormals : TOptional<TDynamicVector<FVector3f>>{};
-	VertexColors    = bColors  ? copy.VertexColors : TOptional<TDynamicVector<FVector3f>>{};
-	VertexUVs       = bUVs     ? copy.VertexUVs : TOptional<TDynamicVector<FVector2f>>{};
-	VertexRefCounts = copy.VertexRefCounts;
-	VertexEdgeLists = copy.VertexEdgeLists;
-
-	Triangles         = copy.Triangles;
-	TriangleEdges     = copy.TriangleEdges;
-	TriangleRefCounts = copy.TriangleRefCounts;
-	TriangleGroups    = copy.TriangleGroups;
-	GroupIDCounter    = copy.GroupIDCounter;
-
-	Edges         = copy.Edges;
-	EdgeRefCounts = copy.EdgeRefCounts;
-
-	// Note that we populate our existing AttributeSet when possible rather than building a
-	// new one. For the common case of updating a mesh from its preview copy, it seems reasonable
-	// for a client to be able to hold on to the AttributeSet pointer without expecting it to
-	// get reset by the Copy() call.
-	if (bAttributes && copy.HasAttributes())
+	if (this != &copy)
 	{
-		EnableAttributes(); // does nothing if already enabled
-		AttributeSet->Copy(*copy.AttributeSet);
-	}
-	else
-	{
-		DiscardAttributes();
-	}
+		Vertices        = copy.Vertices;
+		VertexNormals   = bNormals ? copy.VertexNormals : TOptional<TDynamicVector<FVector3f>>{};
+		VertexColors    = bColors  ? copy.VertexColors : TOptional<TDynamicVector<FVector3f>>{};
+		VertexUVs       = bUVs     ? copy.VertexUVs : TOptional<TDynamicVector<FVector2f>>{};
+		VertexRefCounts = copy.VertexRefCounts;
+		VertexEdgeLists = copy.VertexEdgeLists;
 
-	ChangeStampShape.Set(copy.ChangeStampShape.GetValue());
-	ChangeStampTopology.Set(copy.ChangeStampTopology.GetValue());
+		Triangles         = copy.Triangles;
+		TriangleEdges     = copy.TriangleEdges;
+		TriangleRefCounts = copy.TriangleRefCounts;
+		TriangleGroups    = copy.TriangleGroups;
+		GroupIDCounter    = copy.GroupIDCounter;
+
+		Edges         = copy.Edges;
+		EdgeRefCounts = copy.EdgeRefCounts;
+
+		// Note that we populate our existing AttributeSet when possible rather than building a
+		// new one. For the common case of updating a mesh from its preview copy, it seems reasonable
+		// for a client to be able to hold on to the AttributeSet pointer without expecting it to
+		// get reset by the Copy() call.
+		if (bAttributes && copy.HasAttributes())
+		{
+			EnableAttributes(); // does nothing if already enabled
+			AttributeSet->Copy(*copy.AttributeSet);
+		}
+		else
+		{
+			DiscardAttributes();
+		}
+
+		ChangeStampShape.Set(copy.ChangeStampShape.GetValue());
+		ChangeStampTopology.Set(copy.ChangeStampTopology.GetValue());
+	}
 }
 
 void FDynamicMesh3::AppendWithOffsets(const FDynamicMesh3& ToAppend, FAppendInfo* OutAppendInfo)

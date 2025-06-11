@@ -206,14 +206,21 @@ protected:
 private:
 	struct FChangeStamp
 	{
+		explicit FChangeStamp(bool bInIsEnabled)
+			: bIsEnabled(bInIsEnabled)
+		{
+		}
+
+		UE_NONCOPYABLE(FChangeStamp);
+
 		/** Enable/disable this change stamp. */
 		bool bIsEnabled = false;
 
-		/** The change stamp is incremented when modifications occur, if `bIsEnabled` is set. It's guarded by Mutex. */
-		uint32 Value = 1;
+		/** Guards `Value`. */
+		mutable FTransactionallySafeMutex Mutex;
 
-		/** Guards Value. */
-		FTransactionallySafeMutex& Mutex;
+		/** The change stamp is incremented when modifications occur, if `bIsEnabled` is set. It's guarded by `Mutex`. */
+		uint32 Value = 1;
 
 		/** Updates the change stamp in an thread-safe, transactionally-safe way. Does nothing if `bIsEnabled` is not set. */
 		void IncrementIfEnabled()
@@ -253,15 +260,12 @@ private:
 		}
 	};
 
-	// We share this mutex across both change stamps since it's only held for a few cycles.
-	FTransactionallySafeMutex ChangeStampMutex;
-
 	// Shape change tracking can be problematic in multi-threaded contexts so they're disabled by default. 
 	// In fact, it is not suggested that these be used at all. (See comment for SetShapeChangeStampEnabled.)
-	FChangeStamp ChangeStampShape{.bIsEnabled = false, .Mutex = ChangeStampMutex};
+	FChangeStamp ChangeStampShape{/*bIsEnabled=*/ false};
 
 	// Topological change tracking is enabled by default.
-	FChangeStamp ChangeStampTopology{.bIsEnabled = true, .Mutex = ChangeStampMutex};
+	FChangeStamp ChangeStampTopology{/*bIsEnabled=*/ true};
 
 public:
 	/** Default constructor */
