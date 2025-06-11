@@ -2049,6 +2049,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 	if (bEvaluateWPO && !RenderData->RayTracingProxy->bUsingRenderingLODs)
 	{
 		// when using WPO, need to mark the geometry group as referenced since VB/IB need to be streamed-in 
+		// TODO: Support streaming only buffers when using dynamic geometry
 		Collector.AddReferencedGeometryGroupForDynamicUpdate(RenderData->RayTracingGeometryGroupHandle);
 
 		// select first LOD with valid VB/IB
@@ -2056,7 +2057,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		{
 			FStaticMeshRayTracingProxyLOD& CurrentRayTracingLOD = RayTracingLODs[LODIndex];
 
-			if (CurrentRayTracingLOD.AreBuffersStreamedIn())
+			if (CurrentRayTracingLOD.bBuffersInlined || CurrentRayTracingLOD.AreBuffersStreamedIn())
 			{
 				break;
 			}

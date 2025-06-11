@@ -1794,7 +1794,7 @@ int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode RayTr
 		const FRayTracingGeometry& RayTracingGeometry = *RayTracingLODs[LODIndex].RayTracingGeometry;
 		if (bForDynamicUpdate)
 		{
-			if (RenderData->RayTracingProxy->bUsingRenderingLODs || RayTracingLODs[LODIndex].AreBuffersStreamedIn())
+			if (RenderData->RayTracingProxy->bUsingRenderingLODs || RayTracingLODs[LODIndex].bBuffersInlined || RayTracingLODs[LODIndex].AreBuffersStreamedIn())
 			{
 				return LODIndex;
 			}
@@ -1927,6 +1927,7 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 	if (bUseDynamicGeometry && !RenderData->RayTracingProxy->bUsingRenderingLODs)
 	{
 		// when using WPO, need to mark the geometry group as referenced since VB/IB need to be streamed-in 
+		// TODO: Support streaming only buffers when using dynamic geometry
 		Collector.AddReferencedGeometryGroupForDynamicUpdate(RenderData->RayTracingGeometryGroupHandle);
 	}
 
