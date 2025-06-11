@@ -166,7 +166,6 @@ void FMaterialParameterCollectionTrackEditor::AddTrackToSequence(const FAssetDat
 
 	Track->AddSection(*NewSection);
 	Track->MPC = MPC;
-	Track->SetDisplayName(FText::FromString(MPC->GetName()));
 
 	if (GetSequencer().IsValid())
 	{
@@ -222,7 +221,6 @@ TSharedPtr<SWidget> FMaterialParameterCollectionTrackEditor::BuildOutlinerEditCo
 
 		FScopedTransaction Transaction(LOCTEXT("SetAssetTransaction", "Assign Material Parameter Collection"));
 		MPCTrack->Modify();
-		MPCTrack->SetDisplayName(MPC ? FText::FromString(MPC->GetName()) : FText::GetEmpty());
 		MPCTrack->MPC = MPC;
 	};
 
