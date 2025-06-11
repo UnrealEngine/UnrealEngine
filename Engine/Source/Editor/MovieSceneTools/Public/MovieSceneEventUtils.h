@@ -80,6 +80,13 @@ struct FMovieSceneEventUtils
 	static UE_API void RemoveEndpointsForEventSection(UMovieSceneEventSectionBase* EventSection, UBlueprint* DirectorBP);
 
 	/**
+	 * Clear invalid endpoints (end points to that point to a blueprint in a different movie scene, possibly from copy/paste)
+	 *
+	 * @param EventSection           (Required, non-null) The event section to search for invalid event endpoints from
+	 */
+	static UE_API void ClearInvalidEndpointsForEventSection(UMovieSceneEventSectionBase* EventSection);
+
+	/**
 	 * Remove unused custom events (that don't have corresponding event end points in the given event sections)
 	 *
 	 * @param EventSections          (Required, non-null) The event sections to search for event endpoints from

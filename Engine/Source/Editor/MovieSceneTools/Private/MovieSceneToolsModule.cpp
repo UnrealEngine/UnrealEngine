@@ -427,6 +427,8 @@ void FMovieSceneToolsModule::PostDuplicateEventSection(UMovieSceneEventSectionBa
 	FMovieSceneSequenceEditor* SequenceEditor     = FMovieSceneSequenceEditor::Find(Sequence);
 	UBlueprint*                SequenceDirectorBP = SequenceEditor ? SequenceEditor->FindDirectorBlueprint(Sequence) : nullptr;
 
+	FMovieSceneEventUtils::ClearInvalidEndpointsForEventSection(Section);
+
 	if (SequenceDirectorBP)
 	{
 		// Always bind the event section onto the blueprint to ensure that we get another chance to upgrade when the BP compiles if this try wasn't successful
