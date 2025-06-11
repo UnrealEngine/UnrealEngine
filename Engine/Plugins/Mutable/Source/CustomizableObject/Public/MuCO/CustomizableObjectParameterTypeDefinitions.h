@@ -329,7 +329,7 @@ inline uint32 GetTypeHash(const FCustomizableObjectProjector& Key)
 }
 
 
-FORCEINLINE FArchive& operator<<(FArchive& Ar, FCustomizableObjectProjector& Data)
+inline FArchive& operator<<(FArchive& Ar, FCustomizableObjectProjector& Data)
 {
 	Ar << Data.Position;
 	Ar << Data.Direction;

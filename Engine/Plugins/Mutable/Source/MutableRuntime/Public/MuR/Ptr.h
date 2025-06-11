@@ -123,7 +123,7 @@ namespace mu
 		}
 
 
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{
             return m_ptr != nullptr;
 		}

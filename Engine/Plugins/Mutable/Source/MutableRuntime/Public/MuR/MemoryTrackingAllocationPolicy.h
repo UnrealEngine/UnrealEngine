@@ -50,7 +50,7 @@ namespace mu
 			}
 
 			/** Destructor. */
-			FORCEINLINE ~ForAnyElementType()
+			inline ~ForAnyElementType()
 			{
 				CounterType::Get().fetch_sub(AllocSize, std::memory_order_relaxed);
 
@@ -64,7 +64,7 @@ namespace mu
 			ForAnyElementType(const ForAnyElementType&) = delete;
 			ForAnyElementType& operator=(const ForAnyElementType&) = delete;
 
-			FORCEINLINE void MoveToEmpty(ForAnyElementType& Other)
+			inline void MoveToEmpty(ForAnyElementType& Other)
 			{
 				BaseAlloc::ForAnyElementType::MoveToEmpty(Other);
 
@@ -78,7 +78,7 @@ namespace mu
 				Other.AllocSize = 0;
 			}
 
-			FORCEINLINE void ResizeAllocation(
+			inline void ResizeAllocation(
 				SizeType CurrentNum,
 				SizeType NewMax,
 				SIZE_T NumBytesPerElement
@@ -102,7 +102,7 @@ namespace mu
 				class T = BaseAlloc
 				UE_REQUIRES(TAllocatorTraits<T>::SupportsElementAlignment)
 			>
-			FORCEINLINE void ResizeAllocation(
+			inline void ResizeAllocation(
 				SizeType CurrentNum,
 				SizeType NewMax,
 				SIZE_T NumBytesPerElement,
@@ -148,7 +148,7 @@ namespace mu
 			{
 			}
 
-			FORCEINLINE ElementType* GetAllocation() const
+			inline ElementType* GetAllocation() const
 			{
 				return (ElementType*)ForAnyElementType::GetAllocation();
 			}

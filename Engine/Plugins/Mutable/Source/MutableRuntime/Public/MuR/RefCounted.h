@@ -23,12 +23,12 @@ namespace mu
 	{
 	public:
 
-		FORCEINLINE void IncRef() const
+		inline void IncRef() const
 		{
 			std::atomic_fetch_add_explicit( &m_refCount, 1, std::memory_order_relaxed );
 		}
 
-		FORCEINLINE void DecRef() const
+		inline void DecRef() const
 		{
 			LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -39,7 +39,7 @@ namespace mu
 			}
 		}
 
-		FORCEINLINE bool IsUnique() const
+		inline bool IsUnique() const
 		{
 			return m_refCount.load(std::memory_order_relaxed)==1;
 		}
@@ -56,7 +56,7 @@ namespace mu
 			m_refCount = 0;
 		}
 
-		FORCEINLINE virtual ~RefCounted() = default;
+		inline virtual ~RefCounted() = default;
 
 	private:
 
@@ -65,13 +65,13 @@ namespace mu
 	};
 
 
-	FORCEINLINE void mutable_ptr_add_ref(const RefCounted* p)
+	inline void mutable_ptr_add_ref(const RefCounted* p)
 	{
 		if (p) p->IncRef();
 	}
 
 
-	FORCEINLINE void mutable_ptr_release(const RefCounted* p)
+	inline void mutable_ptr_release(const RefCounted* p)
 	{
 		if (p)
 		{

@@ -29,7 +29,7 @@ namespace mu
 
 namespace mu::FImageDataStorageInternal
 {
-	FORCEINLINE int32 ComputeNumLODsForSize(FImageSize Size)
+	inline int32 ComputeNumLODsForSize(FImageSize Size)
 	{
 		return static_cast<int32>(FMath::CeilLogTwo(FMath::Max(Size.X, Size.Y))) + 1;
 	}
@@ -65,12 +65,12 @@ public:
 
 	MUTABLERUNTIME_API bool operator==(const FImageDataStorage& Other) const;
 
-	FORCEINLINE FImageDesc MakeImageDesc() const
+	inline FImageDesc MakeImageDesc() const
 	{
 		return FImageDesc(ImageSize, ImageFormat, NumLODs);
 	}
 
-	FORCEINLINE void InitVoid(const FImageDesc& Desc) 
+	inline void InitVoid(const FImageDesc& Desc) 
 	{
 		Buffers.Empty();	
 		CompactedTailOffsets[0] = TNumericLimits<uint16>::Max();
@@ -80,7 +80,7 @@ public:
 		NumLODs = Desc.m_lods;
 	}
 
-	FORCEINLINE bool IsVoid() const
+	inline bool IsVoid() const
 	{
 		return Buffers.IsEmpty() && CompactedTailOffsets[0] == TNumericLimits<uint16>::Max();
 	}
@@ -90,7 +90,7 @@ public:
 
 	MUTABLERUNTIME_API void CopyFrom(const FImageDataStorage& Other);
 
-	FORCEINLINE int32 GetNumLODs() const
+	inline int32 GetNumLODs() const
 	{
 		return NumLODs;
 	}
@@ -121,21 +121,21 @@ public:
 	 */
 	MUTABLERUNTIME_API void ResizeLOD(int32 LODIndex, int32 NewSizeBytes, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
 
-	FORCEINLINE const FImageArray& GetInternalArray(int32 LODIndex) const
+	inline const FImageArray& GetInternalArray(int32 LODIndex) const
 	{	
 		check(!IsVoid());
 		check(LODIndex < NumLODs);
 		return Buffers[FMath::Min(LODIndex, ComputeFirstCompactedTailLOD())];
 	}
 
-	FORCEINLINE FImageArray& GetInternalArray(int32 LODIndex)
+	inline FImageArray& GetInternalArray(int32 LODIndex)
 	{	
 		check(!IsVoid());
 		check(LODIndex < NumLODs);
 		return Buffers[FMath::Min(LODIndex, ComputeFirstCompactedTailLOD())];
 	}
 
-	FORCEINLINE int32 ComputeFirstCompactedTailLOD() const
+	inline int32 ComputeFirstCompactedTailLOD() const
 	{
 		using namespace FImageDataStorageInternal;
 		return FMath::Max(0, ComputeNumLODsForSize(ImageSize) - NumLODsInCompactedTail); 

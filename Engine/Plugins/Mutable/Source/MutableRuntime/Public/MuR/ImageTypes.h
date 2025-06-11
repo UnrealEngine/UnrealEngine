@@ -93,7 +93,7 @@ namespace mu
 		uint8 m_lods = 0;
 
 		/** */
-		FORCEINLINE bool operator==(const FImageDesc& Other) const
+		inline bool operator==(const FImageDesc& Other) const
 		{
 			return
 				m_size == Other.m_size && 
