@@ -238,8 +238,6 @@ namespace ICVFXTest
 			}
 			else
 			{
-				ClientRole.CommandLineParams.Add("forceres");
-				ClientRole.CommandLineParams.Add("windowed");
 				ClientRole.CommandLineParams.Add($"WinX={Config.WndLocX}");
 				ClientRole.CommandLineParams.Add($"WinY={Config.WndLocY}");
 				ClientRole.CommandLineParams.Add($"ResX={Config.WndResX}");
@@ -249,6 +247,11 @@ namespace ICVFXTest
 				if (Config.Offscreen)
 				{
 					ClientRole.CommandLineParams.Add("RenderOffscreen");
+				}
+				else
+				{
+					ClientRole.CommandLineParams.Add("forceres");
+					ClientRole.CommandLineParams.Add("windowed");
 				}
 			}
 
