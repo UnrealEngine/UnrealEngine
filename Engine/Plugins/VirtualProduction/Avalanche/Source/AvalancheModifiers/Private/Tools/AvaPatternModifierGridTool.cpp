@@ -26,7 +26,7 @@ void UAvaPatternModifierGridTool::SetGridAlignment(EAvaPatternModifierGridAlignm
 
 void UAvaPatternModifierGridTool::SetGridCountX(int32 InGridCountX)
 {
-	InGridCountX = FMath::Max(InGridCountX, 1);
+	InGridCountX = FMath::Clamp(InGridCountX, 1, 10000);
 	if (GridCountX == InGridCountX)
 	{
 		return;
@@ -38,7 +38,7 @@ void UAvaPatternModifierGridTool::SetGridCountX(int32 InGridCountX)
 
 void UAvaPatternModifierGridTool::SetGridCountY(int32 InGridCountY)
 {
-	InGridCountY = FMath::Max(InGridCountY, 1);
+	InGridCountY = FMath::Clamp(InGridCountY, 1, 10000);
 	if (GridCountY == InGridCountY)
 	{
 		return;

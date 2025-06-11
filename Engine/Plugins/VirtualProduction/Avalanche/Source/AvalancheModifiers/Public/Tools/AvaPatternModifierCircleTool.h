@@ -100,27 +100,27 @@ protected:
 	virtual FName GetToolName() const override;
 	//~ End UAvaPatternModifierTool
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Circle", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	EAvaPatternModifierPlane CirclePlane = EAvaPatternModifierPlane::YZ;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Circle", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	float CircleRadius = 100.f;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Circle", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	float CircleStartAngle = 180.f;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Circle", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	float CircleFullAngle = 360.f;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(ClampMin="1", EditCondition="Layout == EAvaPatternModifierLayout::Circle", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(ClampMin="1", ClampMax="10000"))
 	int32 CircleCount = 4;
 
-	UPROPERTY(EditInstanceOnly, Setter="SetCircleAccumulateTransform", Getter="GetCircleAccumulateTransform", Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Circle", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter="SetCircleAccumulateTransform", Getter="GetCircleAccumulateTransform", Category="Pattern")
 	bool bCircleAccumulateTransform = false;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Circle", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	FRotator CircleRotation = FRotator::ZeroRotator;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Circle", EditConditionHides, MotionDesignVectorWidget, AllowPreserveRatio="XYZ"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(MotionDesignVectorWidget, AllowPreserveRatio="XYZ"))
 	FVector CircleScale = FVector::OneVector;
 };

@@ -91,24 +91,24 @@ protected:
 	virtual FName GetToolName() const override;
 	//~ End UAvaPatternModifierTool
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Line", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	EAvaPatternModifierAxis LineAxis = EAvaPatternModifierAxis::Y;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Line", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	EAvaPatternModifierLineAlignment LineAlignment = EAvaPatternModifierLineAlignment::Center;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(ClampMin="1", EditCondition="Layout == EAvaPatternModifierLayout::Line", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(ClampMin="1", ClampMax="10000"))
 	int32 LineCount = 4;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Line", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	float LineSpacing = 0.f;
 
-	UPROPERTY(EditInstanceOnly, Setter="SetLineAccumulateTransform", Getter="GetLineAccumulateTransform", Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Line", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter="SetLineAccumulateTransform", Getter="GetLineAccumulateTransform", Category="Pattern")
 	bool bLineAccumulateTransform = false;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Line", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	FRotator LineRotation = FRotator::ZeroRotator;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Line", EditConditionHides, MotionDesignVectorWidget, AllowPreserveRatio="XYZ"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(MotionDesignVectorWidget, AllowPreserveRatio="XYZ"))
 	FVector LineScale = FVector::OneVector;
 };

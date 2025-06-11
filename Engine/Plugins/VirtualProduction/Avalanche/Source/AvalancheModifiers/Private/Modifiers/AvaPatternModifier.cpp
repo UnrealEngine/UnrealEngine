@@ -58,13 +58,28 @@ void UAvaPatternModifier::Apply()
 		return;
 	}
 
-	TargetMeshComponent->GetDynamicMesh()->EditMesh([this](FDynamicMesh3& AppendToMesh)
+	// Get the original bounds before clearing the mesh
+	OriginalMeshBounds = GetMeshBounds();
+
+	const TArray<FTransform> Transforms = ActiveTool->GetTransformInstances(OriginalMeshBounds);
+	if (Transforms.IsEmpty())
+	{
+		Fail(LOCTEXT("InvalidInstanceCount", "Requested instance count is not supported"));
+		return;
+	}
+
+	const uint32 TriangleCount = TargetMeshComponent->GetDynamicMesh()->GetTriangleCount() * Transforms.Num();
+	constexpr uint32 MaxTriangleCount = 10000000;
+	if (TriangleCount > MaxTriangleCount)
+	{
+		Fail(FText::Format(LOCTEXT("HighInstanceCount", "Requested instance count is too high:\n{0} instances totalling in {1} triangles"), FText::AsNumber(Transforms.Num()), FText::AsNumber(TriangleCount)));
+		return;
+	}
+
+	TargetMeshComponent->GetDynamicMesh()->EditMesh([this, &Transforms](FDynamicMesh3& AppendToMesh)
 	{
 		// copy original mesh once into tmp mesh
 		FDynamicMesh3 TmpMesh = AppendToMesh;
-
-		// Get the original bounds before clearing the mesh
-		OriginalMeshBounds = GetMeshBounds();
 
 		// clear all since we have a copy
 		for (const int32 TId : AppendToMesh.TriangleIndicesItr())
@@ -74,7 +89,7 @@ void UAvaPatternModifier::Apply()
 
 		FMeshIndexMappings TmpMappings;
 		FDynamicMeshEditor Editor(&AppendToMesh);
-		for (const FTransform& TransformInstance : ActiveTool->GetTransformInstances(OriginalMeshBounds))
+		for (const FTransform& TransformInstance : Transforms)
 		{
 			MeshTransforms::ApplyTransform(TmpMesh, TransformInstance, /** ReverseIfNeeded */true);
 			Editor.AppendMesh(&TmpMesh, TmpMappings);

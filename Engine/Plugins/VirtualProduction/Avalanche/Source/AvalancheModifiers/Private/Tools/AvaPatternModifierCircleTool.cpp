@@ -48,7 +48,7 @@ void UAvaPatternModifierCircleTool::SetCircleFullAngle(float InCircleFullAngle)
 
 void UAvaPatternModifierCircleTool::SetCircleCount(int32 InCircleCount)
 {
-	InCircleCount = FMath::Max(InCircleCount, 1);
+	InCircleCount = FMath::Clamp(InCircleCount, 1, 10000);
 	if (CircleCount == InCircleCount)
 	{
 		return;

@@ -26,7 +26,7 @@ void UAvaPatternModifierLineTool::SetLineAlignment(EAvaPatternModifierLineAlignm
 
 void UAvaPatternModifierLineTool::SetLineCount(int32 InLineCount)
 {
-	InLineCount = FMath::Max(InLineCount, 1);
+	InLineCount = FMath::Clamp(InLineCount, 1, 10000);
 	if (LineCount == InLineCount)
 	{
 		return;

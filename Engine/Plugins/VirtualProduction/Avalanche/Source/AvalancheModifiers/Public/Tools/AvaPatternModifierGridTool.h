@@ -109,30 +109,30 @@ protected:
 	virtual FName GetToolName() const override;
 	//~ End UAvaPatternModifierTool
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Grid", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	EAvaPatternModifierPlane GridPlane = EAvaPatternModifierPlane::YZ;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Grid", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	EAvaPatternModifierGridAlignment GridAlignment = EAvaPatternModifierGridAlignment::Center;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(ClampMin="1", EditCondition="Layout == EAvaPatternModifierLayout::Grid", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(ClampMin="1", ClampMax="10000"))
 	int32 GridCountX = 2;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(ClampMin="1", EditCondition="Layout == EAvaPatternModifierLayout::Grid", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(ClampMin="1", ClampMax="10000"))
 	int32 GridCountY = 2;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Grid", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	float GridSpacingX = 0.f;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Grid", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	float GridSpacingY = 0.f;
 
-	UPROPERTY(EditInstanceOnly, Setter="SetGridAccumulateTransform", Getter="GetGridAccumulateTransform", Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Grid", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter="SetGridAccumulateTransform", Getter="GetGridAccumulateTransform", Category="Pattern")
 	bool bGridAccumulateTransform = false;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Grid", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern")
 	FRotator GridRotation = FRotator::ZeroRotator;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Grid", EditConditionHides, MotionDesignVectorWidget, AllowPreserveRatio="XYZ"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", meta=(MotionDesignVectorWidget, AllowPreserveRatio="XYZ"))
 	FVector GridScale = FVector::OneVector;
 };
