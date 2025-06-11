@@ -32,17 +32,17 @@ public:
 		KeyHash = HashCombine(KeyHash, GetTypeHash(Scale));
 	}
 
-	FORCEINLINE const FSlateFontInfo& GetFontInfo() const
+	inline const FSlateFontInfo& GetFontInfo() const
 	{
 		return FontInfo;
 	}
 
-	FORCEINLINE float GetScale() const
+	inline float GetScale() const
 	{
 		return Scale;
 	}
 
-	FORCEINLINE const FFontOutlineSettings& GetFontOutlineSettings() const
+	inline const FFontOutlineSettings& GetFontOutlineSettings() const
 	{
 		return OutlineSettings;
 	}
@@ -77,17 +77,17 @@ struct FSlateFontKeyFuncs : BaseKeyFuncs<TPair<FSlateFontKey, ValueType>, FSlate
 	typedef typename Super::ElementInitType ElementInitType;
 	typedef typename Super::KeyInitType     KeyInitType;
 
-	FORCEINLINE static const FSlateFontKey& GetSetKey(ElementInitType Element)
+	inline static const FSlateFontKey& GetSetKey(ElementInitType Element)
 	{
 		return Element.Key;
 	}
 
-	FORCEINLINE static bool Matches(const FSlateFontKey& A, const FSlateFontKey& B)
+	inline static bool Matches(const FSlateFontKey& A, const FSlateFontKey& B)
 	{
 		return A.IsIdenticalToForCaching(B);
 	}
 
-	FORCEINLINE static uint32 GetKeyHash(const FSlateFontKey& Identifier)
+	inline static uint32 GetKeyHash(const FSlateFontKey& Identifier)
 	{
 		return GetTypeHash(Identifier);
 	}

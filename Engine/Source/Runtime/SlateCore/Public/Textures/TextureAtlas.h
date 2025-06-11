@@ -207,7 +207,7 @@ protected:
 
 private:
 	/** Returns the amount of padding needed for the current padding style */
-	FORCEINLINE uint8 GetPaddingAmount() const
+	inline uint8 GetPaddingAmount() const
 	{
 		return (PaddingStyle == ESlateTextureAtlasPaddingStyle::NoPadding) ? 0 : 1;
 	}

@@ -44,13 +44,13 @@ public:
 	SLATECORE_API void SetOwner(const FChildren& Children);
 
 	/** Attach the child widget the slot now owns. */
-	FORCEINLINE_DEBUGGABLE void AttachWidget(TSharedRef<SWidget>&& InWidget)
+	inline void AttachWidget(TSharedRef<SWidget>&& InWidget)
 	{
 		DetatchParentFromContent();
 		Widget = MoveTemp(InWidget);
 		AfterContentOrOwnerAssigned();
 	}
-	FORCEINLINE_DEBUGGABLE void AttachWidget( const TSharedRef<SWidget>& InWidget )
+	inline void AttachWidget( const TSharedRef<SWidget>& InWidget )
 	{
 		DetatchParentFromContent();
 		Widget = InWidget;
@@ -62,7 +62,7 @@ public:
 	 * There will always be a widget in the slot; sometimes it is
 	 * the SNullWidget instance.
 	 */
-	FORCEINLINE_DEBUGGABLE const TSharedRef<SWidget>& GetWidget() const
+	inline const TSharedRef<SWidget>& GetWidget() const
 	{
 		return Widget;
 	}

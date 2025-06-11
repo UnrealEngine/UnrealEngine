@@ -164,7 +164,7 @@ protected:
 	/** 
 	 * Return the target opacity to lerp to given the current state
 	 */
-	SLATE_API FORCEINLINE float GetBaseOpacity();
+	SLATE_API inline float GetBaseOpacity();
 
 	/**
 	 * TArray specialization for controls. In the game only few joysticks presented

@@ -311,7 +311,7 @@ public:
 		return 1;
 	}
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveSingle")
-	FORCEINLINE SizeType RemoveSingle(const ElementType& Item, bool bAllowShrinking)
+	inline SizeType RemoveSingle(const ElementType& Item, bool bAllowShrinking)
 	{
 		return RemoveSingle(Item, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
@@ -327,7 +327,7 @@ public:
 		return 1;
 	}
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveSingleSwap")
-	FORCEINLINE SizeType RemoveSingleSwap(const ElementType& Item, bool bAllowShrinking)
+	inline SizeType RemoveSingleSwap(const ElementType& Item, bool bAllowShrinking)
 	{
 		return RemoveSingleSwap(Item, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
@@ -371,7 +371,7 @@ public:
 		}
 	}
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAt")
-	FORCEINLINE void RemoveAt(SizeType Index, SizeType NumToRemove, bool bAllowShrinking)
+	inline void RemoveAt(SizeType Index, SizeType NumToRemove, bool bAllowShrinking)
 	{
 		RemoveAt(Index, NumToRemove, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
@@ -419,7 +419,7 @@ public:
 		}
 	}
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAtSwap")
-	FORCEINLINE void RemoveAtSwap(SizeType Index, SizeType NumToRemove, bool bAllowShrinking)
+	inline void RemoveAtSwap(SizeType Index, SizeType NumToRemove, bool bAllowShrinking)
 	{
 		RemoveAtSwap(Index, NumToRemove, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}

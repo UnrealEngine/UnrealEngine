@@ -87,7 +87,7 @@ public:
 	/** Virtual destructor. */
 	virtual ~FSlateShaderResource() { DestroyState = 0x84; }
 #else
-	FORCEINLINE void CheckForStaleResources() const { }
+	inline void CheckForStaleResources() const { }
 	bool Debug_IsDestroyed() const { return false; }
 
 	/** Virtual destructor. */

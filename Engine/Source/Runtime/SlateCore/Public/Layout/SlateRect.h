@@ -59,7 +59,7 @@ public:
 	/**
 	 * Determines if the rectangle has positive dimensions.
 	 */
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return !(Left == -1 && Right == -1 && Bottom == -1 && Top == -1) && Right >= Left && Bottom >= Top;
 	}
@@ -67,7 +67,7 @@ public:
 	/**
 	 * @return true, if the rectangle has an effective size of 0.
 	 */
-	FORCEINLINE bool IsEmpty() const
+	inline bool IsEmpty() const
 	{
 		return GetArea() <= UE_SMALL_NUMBER;
 	}
@@ -77,11 +77,11 @@ public:
 	 *
 	 * @return The size as a vector.
 	 */
-	FORCEINLINE UE::Slate::FDeprecateVector2DResult GetSize() const
+	inline UE::Slate::FDeprecateVector2DResult GetSize() const
 	{
 		return UE::Slate::FDeprecateVector2DResult(GetSize2f());
 	}
-	FORCEINLINE FVector2f GetSize2f() const
+	inline FVector2f GetSize2f() const
 	{
 		return FVector2f(Right - Left, Bottom - Top);
 	}
@@ -89,7 +89,7 @@ public:
 	/**
 	 * @return the area of the rectangle
 	 */
-	FORCEINLINE float GetArea() const
+	inline float GetArea() const
 	{
 		return (Right - Left) * (Bottom - Top);
 	}
@@ -99,11 +99,11 @@ public:
 	 * 
 	 * @return The center point.
 	 */
-	FORCEINLINE UE::Slate::FDeprecateVector2DResult GetCenter() const
+	inline UE::Slate::FDeprecateVector2DResult GetCenter() const
 	{
 		return UE::Slate::FDeprecateVector2DResult(GetCenter2f());
 	}
-	FORCEINLINE FVector2f GetCenter2f() const
+	inline FVector2f GetCenter2f() const
 	{
 		return FVector2f(Left, Top) + GetSize2f() * 0.5f;
 	}
@@ -113,11 +113,11 @@ public:
 	 * 
 	 * @return The top-left position.
 	 */
-	FORCEINLINE UE::Slate::FDeprecateVector2DResult GetTopLeft() const
+	inline UE::Slate::FDeprecateVector2DResult GetTopLeft() const
 	{
 		return UE::Slate::FDeprecateVector2DResult(GetTopLeft2f());
 	}
-	FORCEINLINE FVector2f GetTopLeft2f() const
+	inline FVector2f GetTopLeft2f() const
 	{
 		return FVector2f(Left, Top);
 	}
@@ -127,11 +127,11 @@ public:
 	 *
 	 * @return The top-right position.
 	 */
-	FORCEINLINE UE::Slate::FDeprecateVector2DResult GetTopRight() const
+	inline UE::Slate::FDeprecateVector2DResult GetTopRight() const
 	{
 		return UE::Slate::FDeprecateVector2DResult(GetTopRight2f());
 	}
-	FORCEINLINE FVector2f GetTopRight2f() const
+	inline FVector2f GetTopRight2f() const
 	{
 		return FVector2f(Right, Top);
 	}
@@ -141,11 +141,11 @@ public:
 	 * 
 	 * @return The bottom-right position.
 	 */
-	FORCEINLINE UE::Slate::FDeprecateVector2DResult GetBottomRight() const
+	inline UE::Slate::FDeprecateVector2DResult GetBottomRight() const
 	{
 		return UE::Slate::FDeprecateVector2DResult(GetBottomRight2f());
 	}
-	FORCEINLINE FVector2f GetBottomRight2f() const
+	inline FVector2f GetBottomRight2f() const
 	{
 		return FVector2f(Right, Bottom);
 	}
@@ -155,11 +155,11 @@ public:
 	 * 
 	 * @return The bottom-left position.
 	 */
-	FORCEINLINE UE::Slate::FDeprecateVector2DResult GetBottomLeft() const
+	inline UE::Slate::FDeprecateVector2DResult GetBottomLeft() const
 	{
 		return UE::Slate::FDeprecateVector2DResult(GetBottomLeft2f());
 	}
-	FORCEINLINE FVector2f GetBottomLeft2f() const
+	inline FVector2f GetBottomLeft2f() const
 	{
 		return FVector2f(Left, Bottom);
 	}
@@ -171,7 +171,7 @@ public:
 	 *
 	 * @return An inset rectangle.
 	 */
-	FORCEINLINE FSlateRect InsetBy(const struct FMargin& InsetAmount) const
+	inline FSlateRect InsetBy(const struct FMargin& InsetAmount) const
 	{
 		return FSlateRect(Left + InsetAmount.Left, Top + InsetAmount.Top, Right - InsetAmount.Right, Bottom - InsetAmount.Bottom);
 	}
@@ -183,7 +183,7 @@ public:
 	 *
 	 * @return An extended rectangle.
 	 */
-	FORCEINLINE FSlateRect ExtendBy(const FMargin& ExtendAmount) const
+	inline FSlateRect ExtendBy(const FMargin& ExtendAmount) const
 	{
 		return FSlateRect(Left - ExtendAmount.Left, Top - ExtendAmount.Top, Right + ExtendAmount.Right, Bottom + ExtendAmount.Bottom);
 	}
@@ -195,7 +195,7 @@ public:
 	 *
 	 * @return An offset rectangle.
 	 */
-	FORCEINLINE FSlateRect OffsetBy( const UE::Slate::FDeprecateVector2DParameter& OffsetAmount ) const
+	inline FSlateRect OffsetBy( const UE::Slate::FDeprecateVector2DParameter& OffsetAmount ) const
 	{
 		return FSlateRect(GetTopLeft2f() + OffsetAmount, GetBottomRight2f() + OffsetAmount);
 	}
@@ -207,7 +207,7 @@ public:
 	 *
 	 * @return An scaled rectangle.
 	 */
-	FORCEINLINE FSlateRect ScaleBy(float ScaleBy) const
+	inline FSlateRect ScaleBy(float ScaleBy) const
 	{
 		const FVector2f Delta = GetSize() * 0.5f * ScaleBy;
 		return ExtendBy(FMargin(Delta));
@@ -220,7 +220,7 @@ public:
 	 *
 	 * @return	Rectangle that is big enough to fit both rectangles
 	 */
-	FORCEINLINE FSlateRect Expand( const FSlateRect& Other ) const
+	inline FSlateRect Expand( const FSlateRect& Other ) const
 	{
 		return FSlateRect( FMath::Min( Left, Other.Left ), FMath::Min( Top, Other.Top ), FMath::Max( Right, Other.Right ), FMath::Max( Bottom, Other.Bottom ) );
 	}
@@ -228,7 +228,7 @@ public:
 	/**
 	 * Rounds the Left, Top, Right and Bottom fields and returns a new FSlateRect with rounded components.
 	 */
-	FORCEINLINE FSlateRect Round() const
+	inline FSlateRect Round() const
 	{
 		return FSlateRect(
 			FMath::RoundToFloat(Left),
@@ -244,7 +244,7 @@ public:
 	 *
 	 * @return	Rectangle over intersection.
 	 */
-	FORCEINLINE FSlateRect IntersectionWith(const FSlateRect& Other) const
+	inline FSlateRect IntersectionWith(const FSlateRect& Other) const
 	{
 		bool bOverlapping;
 		return IntersectionWith(Other, bOverlapping);
@@ -280,7 +280,7 @@ public:
 	 * @param Point	The point to check
 	 * @return True if the point is inside the rectangle
 	 */
-	FORCEINLINE bool ContainsPoint( const UE::Slate::FDeprecateVector2DParameter& Point ) const
+	inline bool ContainsPoint( const UE::Slate::FDeprecateVector2DParameter& Point ) const
 	{
 		return Point.X >= Left && Point.X <= Right && Point.Y >= Top && Point.Y <= Bottom;
 	}
@@ -335,7 +335,7 @@ public:
 	}
 
 	/** Is rectangle B contained within rectangle A? */
-	FORCEINLINE static bool IsRectangleContained( const FSlateRect& A, const FSlateRect& B )
+	inline static bool IsRectangleContained( const FSlateRect& A, const FSlateRect& B )
 	{
 		return (A.Left <= B.Left) && (A.Right >= B.Right) && (A.Top <= B.Top) && (A.Bottom >= B.Bottom);
 	}
@@ -357,7 +357,7 @@ public:
 	SLATECORE_API bool InitFromString(const FString& InSourceString);
 
 	
-	friend FORCEINLINE uint32 GetTypeHash(const FSlateRect& Key)
+	friend inline uint32 GetTypeHash(const FSlateRect& Key)
 	{
 		uint32 Hash = 0;
 		Hash = HashCombine(Hash, GetTypeHash(Key.Left));

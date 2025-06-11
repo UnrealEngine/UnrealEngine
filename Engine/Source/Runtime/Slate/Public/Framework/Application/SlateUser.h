@@ -19,8 +19,8 @@ class FSlateVirtualUserHandle
 public:
 	SLATE_API virtual ~FSlateVirtualUserHandle();
 
-	FORCEINLINE int32 GetUserIndex() const { return UserIndex; }
-	FORCEINLINE int32 GetVirtualUserIndex() const { return VirtualUserIndex; }
+	inline int32 GetUserIndex() const { return UserIndex; }
+	inline int32 GetVirtualUserIndex() const { return VirtualUserIndex; }
 
 SLATE_SCOPE:
 	FSlateVirtualUserHandle(int32 InUserIndex, int32 InVirtualUserIndex);
@@ -42,9 +42,9 @@ class FSlateUser : public TSharedFromThis<FSlateUser>
 public:
 	SLATE_API virtual ~FSlateUser();
 
-	FORCEINLINE int32 GetUserIndex() const { return UserIndex; }
-	FORCEINLINE FPlatformUserId GetPlatformUserId() const { return PlatformUser; }
-	FORCEINLINE bool IsVirtualUser() const { return !Cursor.IsValid(); }
+	inline int32 GetUserIndex() const { return UserIndex; }
+	inline FPlatformUserId GetPlatformUserId() const { return PlatformUser; }
+	inline bool IsVirtualUser() const { return !Cursor.IsValid(); }
 
 	SLATE_API TSharedPtr<SWidget> GetFocusedWidget() const;
 	SLATE_API bool ShouldShowFocus(TSharedPtr<const SWidget> Widget) const;
@@ -130,10 +130,10 @@ SLATE_SCOPE:
 	static TSharedRef<FSlateUser> Create(int32 InUserIndex, TSharedPtr<ICursor> InCursor);
 	static SLATE_API TSharedRef<FSlateUser> Create(FPlatformUserId InPlatformUserId, TSharedPtr<ICursor> InCursor);
 	
-	FORCEINLINE bool HasValidFocusPath() const { return WeakFocusPath.IsValid(); }
-	FORCEINLINE const FWeakWidgetPath& GetWeakFocusPath() const { return WeakFocusPath; }
+	inline bool HasValidFocusPath() const { return WeakFocusPath.IsValid(); }
+	inline const FWeakWidgetPath& GetWeakFocusPath() const { return WeakFocusPath; }
 	
-	FORCEINLINE TSharedRef<FWidgetPath> GetFocusPath() const
+	inline TSharedRef<FWidgetPath> GetFocusPath() const
 	{
 		if (!StrongFocusPath.IsValid())
 		{

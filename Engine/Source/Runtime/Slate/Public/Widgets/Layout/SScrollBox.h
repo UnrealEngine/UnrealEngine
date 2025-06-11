@@ -402,7 +402,7 @@ private:
 	void ConstructHorizontalLayout();
 
 	/** Gets the component of a vector in the direction of scrolling based on the Orientation property. */
-	FORCEINLINE float GetScrollComponentFromVector(FVector2f Vector) const
+	inline float GetScrollComponentFromVector(FVector2f Vector) const
 	{
 		return float(Orientation == Orient_Vertical ? Vector.Y : Vector.X);
 	}

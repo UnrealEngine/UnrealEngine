@@ -136,7 +136,7 @@ public:
 	int32 GetOffset() const { return Offset; }
 	bool IsValid() const { return LineIndex != INDEX_NONE && Offset != INDEX_NONE; }
 
-	friend FORCEINLINE uint32 GetTypeHash(const FTextLocation& InSubject)
+	friend inline uint32 GetTypeHash(const FTextLocation& InSubject)
 	{
 		return HashCombine(InSubject.LineIndex, InSubject.Offset);
 	}
@@ -374,8 +374,8 @@ public:
 
 	SLATE_API virtual ~FTextLayout();
 
-	FORCEINLINE const TArray< FTextLayout::FLineView >& GetLineViews() const { return LineViews; }
-	FORCEINLINE const TArray< FTextLayout::FLineModel >& GetLineModels() const { return LineModels; }
+	inline const TArray< FTextLayout::FLineView >& GetLineViews() const { return LineViews; }
+	inline const TArray< FTextLayout::FLineModel >& GetLineModels() const { return LineModels; }
 
 	/**
 	 * Get the size of the text layout, including any lines which extend beyond the wrapping boundaries (eg, lines with lots of trailing whitespace, or lines with no break candidates)
@@ -406,40 +406,40 @@ public:
 	 */
 	SLATE_API FVector2D GetWrappedDrawSize() const;
 
-	FORCEINLINE float GetWrappingWidth() const { return WrappingWidth; }
+	inline float GetWrappingWidth() const { return WrappingWidth; }
 	SLATE_API void SetWrappingWidth( float Value );
 
-	FORCEINLINE ETextWrappingPolicy GetWrappingPolicy() const { return WrappingPolicy; }
+	inline ETextWrappingPolicy GetWrappingPolicy() const { return WrappingPolicy; }
 	SLATE_API void SetWrappingPolicy(ETextWrappingPolicy Value);
 
-	FORCEINLINE float GetLineHeightPercentage() const { return LineHeightPercentage; }
+	inline float GetLineHeightPercentage() const { return LineHeightPercentage; }
 	SLATE_API void SetLineHeightPercentage( float Value );
 
-	FORCEINLINE bool GetApplyLineHeightToBottomLine() const { return ApplyLineHeightToBottomLine; }
+	inline bool GetApplyLineHeightToBottomLine() const { return ApplyLineHeightToBottomLine; }
 	SLATE_API void SetApplyLineHeightToBottomLine( bool Value );
 
-	FORCEINLINE ETextJustify::Type GetJustification() const { return Justification; }
+	inline ETextJustify::Type GetJustification() const { return Justification; }
 	SLATE_API void SetJustification( ETextJustify::Type Value );
 
 	/** Get the visual justification for this document (based on the visual justification used by the first line of text) */
 	SLATE_API ETextJustify::Type GetVisualJustification() const;
 
 	/** @note This option is destructive to the model text, so changing it requires refreshing the text layout from its marshaller */
-	FORCEINLINE ETextTransformPolicy GetTransformPolicy() const { return TransformPolicy; }
+	inline ETextTransformPolicy GetTransformPolicy() const { return TransformPolicy; }
 	SLATE_API void SetTransformPolicy(ETextTransformPolicy Value);
 
-	FORCEINLINE float GetScale() const { return Scale; }
+	inline float GetScale() const { return Scale; }
 	SLATE_API void SetScale( float Value );
 
-	FORCEINLINE ETextShapingMethod GetTextShapingMethod() const { return TextShapingMethod; }
+	inline ETextShapingMethod GetTextShapingMethod() const { return TextShapingMethod; }
 	SLATE_API void SetTextShapingMethod( const ETextShapingMethod InTextShapingMethod );
 
-	FORCEINLINE ETextFlowDirection GetTextFlowDirection() const { return TextFlowDirection; }
+	inline ETextFlowDirection GetTextFlowDirection() const { return TextFlowDirection; }
 	SLATE_API void SetTextFlowDirection( const ETextFlowDirection InTextFlowDirection );
 
 	SLATE_API void SetTextOverflowPolicy(const TOptional<ETextOverflowPolicy> InTextOverflowPolicy);
 
-	FORCEINLINE FMargin GetMargin() const { return Margin; }
+	inline FMargin GetMargin() const { return Margin; }
 	SLATE_API void SetMargin( const FMargin& InMargin );
 
 	SLATE_API void SetVisibleRegion( const FVector2D& InViewSize, const FVector2D& InScrollOffset );

@@ -74,31 +74,31 @@ public:
 	FSlateClippingZone() {}
 
 	/**  */
-	FORCEINLINE bool GetShouldIntersectParent() const
+	inline bool GetShouldIntersectParent() const
 	{
 		return bIntersect;
 	}
 
 	/**  */
-	FORCEINLINE void SetShouldIntersectParent(bool bValue)
+	inline void SetShouldIntersectParent(bool bValue)
 	{
 		bIntersect = bValue;
 	}
 
 	/**  */
-	FORCEINLINE bool GetAlwaysClip() const
+	inline bool GetAlwaysClip() const
 	{
 		return bAlwaysClip;
 	}
 
 	/**  */
-	FORCEINLINE void SetAlwaysClip(bool bValue)
+	inline void SetAlwaysClip(bool bValue)
 	{
 		bAlwaysClip = bValue;
 	}
 
 	/** Is the clipping rect axis aligned?  If it is, we can use a much cheaper clipping solution. */
-	FORCEINLINE bool IsAxisAligned() const
+	inline bool IsAxisAligned() const
 	{
 		return bIsAxisAligned;
 	}
@@ -107,7 +107,7 @@ public:
 	 * Indicates if this clipping state has a zero size, aka is empty.  We only possibly report true for
 	 * scissor clipping zones.
 	 */
-	FORCEINLINE bool HasZeroArea() const
+	inline bool HasZeroArea() const
 	{
 		if (bIsAxisAligned)
 		{
@@ -171,7 +171,7 @@ private:
 	/** Should this clipping zone always clip, even if another zone wants to ignore intersection? */
 	uint8 bAlwaysClip : 1;
 
-	friend FORCEINLINE uint32 GetTypeHash(const FSlateClippingZone& Zone)
+	friend inline uint32 GetTypeHash(const FSlateClippingZone& Zone)
 	{
 		return Zone.ComputeHash();
 	}
@@ -213,16 +213,16 @@ public:
 
 #if WITH_SLATE_DEBUGGING
 	/** Set the state index that this clipping state originated from.  We just do this for debugging purposes. */
-	FORCEINLINE void SetDebuggingStateIndex(int32 InStateIndex) const
+	inline void SetDebuggingStateIndex(int32 InStateIndex) const
 	{
 		Debugging_StateIndex = InStateIndex;
 		Debugging_StateIndexFromFrame = GFrameNumber;
 	}
 #endif
 
-	FORCEINLINE bool GetAlwaysClip() const { return EnumHasAllFlags(Flags, EClippingFlags::AlwaysClip); }
+	inline bool GetAlwaysClip() const { return EnumHasAllFlags(Flags, EClippingFlags::AlwaysClip); }
 
-	FORCEINLINE bool GetShouldIntersectParent() const
+	inline bool GetShouldIntersectParent() const
 	{
 		if (GetClippingMethod() == EClippingMethod::Scissor)
 		{
@@ -246,7 +246,7 @@ public:
 	 * Gets the type of clipping that is required by this clipping state.  The simpler clipping is
 	 * scissor clipping, but that's only possible if the clipping rect is axis aligned.
 	 */
-	FORCEINLINE EClippingMethod GetClippingMethod() const
+	inline EClippingMethod GetClippingMethod() const
 	{
 		return ScissorRect.IsSet() ? EClippingMethod::Scissor : EClippingMethod::Stencil;
 	}
@@ -255,7 +255,7 @@ public:
 	 * Indicates if this clipping state has a zero size, aka is empty.  We only possibly report true for
 	 * scissor clipping zones.
 	 */
-	FORCEINLINE bool HasZeroArea() const
+	inline bool HasZeroArea() const
 	{
 		if (ScissorRect.IsSet())
 		{

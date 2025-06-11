@@ -1430,9 +1430,9 @@ private:
 
 struct FScopedSwitchWorldHack
 {
-	FORCEINLINE FScopedSwitchWorldHack(const FWidgetPath& WidgetPath) { }
-	FORCEINLINE FScopedSwitchWorldHack(TSharedPtr<SWindow> InWindow) { }
-	FORCEINLINE ~FScopedSwitchWorldHack() { }
+	inline FScopedSwitchWorldHack(const FWidgetPath& WidgetPath) { }
+	inline FScopedSwitchWorldHack(TSharedPtr<SWindow> InWindow) { }
+	inline ~FScopedSwitchWorldHack() { }
 };
 
 #endif

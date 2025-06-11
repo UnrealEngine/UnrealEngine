@@ -1062,19 +1062,19 @@ public:
 	SLATE_API bool TakeHDRScreenshot(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, TArray<FLinearColor>& OutColorData, FIntVector& OutSize);
 
 	/** Gets the user at the given index, null if the user does not exist. */
-	FORCEINLINE TSharedPtr<const FSlateUser> GetUser(int32 UserIndex) const
+	inline TSharedPtr<const FSlateUser> GetUser(int32 UserIndex) const
 	{
 		return Users.IsValidIndex(UserIndex) ? Users[UserIndex] : nullptr;
 	}
-	FORCEINLINE TSharedPtr<FSlateUser> GetUser(int32 UserIndex)
+	inline TSharedPtr<FSlateUser> GetUser(int32 UserIndex)
 	{
 		return Users.IsValidIndex(UserIndex) ? Users[UserIndex] : nullptr;
 	}
 	SLATE_API TSharedPtr<FSlateUser> GetUser(FPlatformUserId PlatformUser);
-	FORCEINLINE TSharedPtr<const FSlateUser> GetUser(const FInputEvent& InputEvent) const { return GetUser(InputEvent.GetUserIndex()); }
-	FORCEINLINE TSharedPtr<FSlateUser> GetUser(const FInputEvent& InputEvent) { return GetUser(InputEvent.GetUserIndex()); }
+	inline TSharedPtr<const FSlateUser> GetUser(const FInputEvent& InputEvent) const { return GetUser(InputEvent.GetUserIndex()); }
+	inline TSharedPtr<FSlateUser> GetUser(const FInputEvent& InputEvent) { return GetUser(InputEvent.GetUserIndex()); }
 	
-	FORCEINLINE TSharedPtr<FSlateUser> GetUserFromControllerId(int32 ControllerId)
+	inline TSharedPtr<FSlateUser> GetUserFromControllerId(int32 ControllerId)
 	{
 		TOptional<int32> UserIndex = GetUserIndexForController(ControllerId);
 		if (UserIndex.IsSet())
@@ -1083,7 +1083,7 @@ public:
 		}
 		return nullptr;
 	}
-	FORCEINLINE TSharedPtr<const FSlateUser> GetUserFromControllerId(int32 ControllerId) const
+	inline TSharedPtr<const FSlateUser> GetUserFromControllerId(int32 ControllerId) const
 	{
 		TOptional<int32> UserIndex = GetUserIndexForController(ControllerId);
 		if (UserIndex.IsSet())
@@ -1098,13 +1098,13 @@ public:
 	SLATE_API TSharedPtr<const FSlateUser> GetUserFromPlatformUser(FPlatformUserId PlatformUser) const;
 
 	/** Get the standard 'default' user (there's always guaranteed to be at least one). */
-	FORCEINLINE TSharedPtr<const FSlateUser> GetCursorUser() const
+	inline TSharedPtr<const FSlateUser> GetCursorUser() const
 	{
 		TSharedPtr<const FSlateUser> SlateUser = GetUser(CursorUserIndex);
 		check(SlateUser.IsValid());
 		return SlateUser;
 	}
-	FORCEINLINE TSharedPtr<FSlateUser> GetCursorUser()
+	inline TSharedPtr<FSlateUser> GetCursorUser()
 	{
 		TSharedPtr<FSlateUser> SlateUser = GetUser(CursorUserIndex);
 		check(SlateUser.IsValid());
@@ -1130,7 +1130,7 @@ public:
 	 * Gets time step in seconds if a fixed delta time is wanted.
 	 * @return Time step in seconds for fixed delta time.
 	 */
-	FORCEINLINE static double GetFixedDeltaTime()
+	inline static double GetFixedDeltaTime()
 	{
 		return FixedDeltaTime;
 	}
@@ -1175,7 +1175,7 @@ protected:
 	 */
 	SLATE_API TSharedRef<FSlateUser> GetOrCreateUser(FInputDeviceId DeviceId);
 	
-	FORCEINLINE TSharedRef<FSlateUser> GetOrCreateUser(const FInputEvent& InputEvent) { return GetOrCreateUser(InputEvent.GetUserIndex()); }
+	inline TSharedRef<FSlateUser> GetOrCreateUser(const FInputEvent& InputEvent) { return GetOrCreateUser(InputEvent.GetUserIndex()); }
 
 	friend class FEventRouter;
 

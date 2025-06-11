@@ -40,31 +40,31 @@ public:
 	}
 
 	/** Get the literal position of the cursor (note: this may not be the correct place to insert text to, use GetCursorInteractionLocation for that) */
-	FORCEINLINE FTextLocation GetCursorLocation() const
+	inline FTextLocation GetCursorLocation() const
 	{
 		return CursorPosition;
 	}
 
 	/** Get the alignment of the cursor */
-	FORCEINLINE ECursorAlignment GetCursorAlignment() const
+	inline ECursorAlignment GetCursorAlignment() const
 	{
 		return CursorAlignment;
 	}
 
 	/** Get the direction of the text under the cursor */
-	FORCEINLINE TextBiDi::ETextDirection GetCursorTextDirection() const
+	inline TextBiDi::ETextDirection GetCursorTextDirection() const
 	{
 		return CursorTextDirection;
 	}
 
 	/** Get the interaction position of the cursor (where to insert, delete, etc, text from/to) */
-	FORCEINLINE FTextLocation GetCursorInteractionLocation() const
+	inline FTextLocation GetCursorInteractionLocation() const
 	{
 		// If the cursor is right aligned, we treat it as if it were one character further along for insert/delete purposes
 		return FTextLocation(CursorPosition, (CursorAlignment == ECursorAlignment::Right) ? 1 : 0);
 	}
 
-	FORCEINLINE double GetLastCursorInteractionTime() const
+	inline double GetLastCursorInteractionTime() const
 	{
 		return LastCursorInteractionTime;
 	}

@@ -121,7 +121,7 @@ public:
 	
 	SLATECORE_API static void MakeText( FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const FString& InText, const FSlateFontInfo& InFontInfo, ESlateDrawEffect InDrawEffects = ESlateDrawEffect::None, const FLinearColor& InTint = FLinearColor::White );
 
-	FORCEINLINE static void MakeText(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const FText& InText, const FSlateFontInfo& InFontInfo, ESlateDrawEffect InDrawEffects = ESlateDrawEffect::None, const FLinearColor& InTint = FLinearColor::White)
+	inline static void MakeText(FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, const FText& InText, const FSlateFontInfo& InFontInfo, ESlateDrawEffect InDrawEffects = ESlateDrawEffect::None, const FLinearColor& InTint = FLinearColor::White)
 	{
 		MakeText(ElementList, InLayer, PaintGeometry, InText.ToString(), InFontInfo, InDrawEffects, InTint);
 	}
@@ -307,42 +307,42 @@ public:
 
 	FSlateDrawElement();
 
-	FORCEINLINE int32 GetLayer() const { return LayerId; }
+	inline int32 GetLayer() const { return LayerId; }
 
-	FORCEINLINE const FSlateRenderTransform& GetRenderTransform() const { return RenderTransform; }
-	FORCEINLINE void SetRenderTransform(const FSlateRenderTransform& InRenderTransform) { RenderTransform = InRenderTransform; }
+	inline const FSlateRenderTransform& GetRenderTransform() const { return RenderTransform; }
+	inline void SetRenderTransform(const FSlateRenderTransform& InRenderTransform) { RenderTransform = InRenderTransform; }
 
-	FORCEINLINE UE::Slate::FDeprecateVector2DResult GetPosition() const
+	inline UE::Slate::FDeprecateVector2DResult GetPosition() const
 	{
 		return UE::Slate::FDeprecateVector2DResult(Position);
 	}
 
-	FORCEINLINE void SetPosition(UE::Slate::FDeprecateVector2DParameter InPosition)
+	inline void SetPosition(UE::Slate::FDeprecateVector2DParameter InPosition)
 	{
 		Position = InPosition;
 	}
 
-	FORCEINLINE UE::Slate::FDeprecateVector2DResult GetLocalSize() const
+	inline UE::Slate::FDeprecateVector2DResult GetLocalSize() const
 	{
 		return UE::Slate::FDeprecateVector2DResult(LocalSize);
 	}
 
-	FORCEINLINE float GetScale() const { return Scale; }
-	FORCEINLINE ESlateDrawEffect GetDrawEffects() const { return DrawEffects; }
-	FORCEINLINE ESlateBatchDrawFlag GetBatchFlags() const { return BatchFlags; }
-	FORCEINLINE bool IsPixelSnapped() const { return !EnumHasAllFlags(DrawEffects, ESlateDrawEffect::NoPixelSnapping); }
+	inline float GetScale() const { return Scale; }
+	inline ESlateDrawEffect GetDrawEffects() const { return DrawEffects; }
+	inline ESlateBatchDrawFlag GetBatchFlags() const { return BatchFlags; }
+	inline bool IsPixelSnapped() const { return !EnumHasAllFlags(DrawEffects, ESlateDrawEffect::NoPixelSnapping); }
 
-	FORCEINLINE int32 GetPrecachedClippingIndex() const { return ClipStateHandle.GetPrecachedClipIndex(); }
-	FORCEINLINE void SetPrecachedClippingIndex(int32 InClippingIndex) { ClipStateHandle.SetPreCachedClipIndex(InClippingIndex); }
+	inline int32 GetPrecachedClippingIndex() const { return ClipStateHandle.GetPrecachedClipIndex(); }
+	inline void SetPrecachedClippingIndex(int32 InClippingIndex) { ClipStateHandle.SetPreCachedClipIndex(InClippingIndex); }
 
-	FORCEINLINE void SetCachedClippingState(const FSlateClippingState* CachedState) { ClipStateHandle.SetCachedClipState(CachedState); }
-	FORCEINLINE const FClipStateHandle& GetClippingHandle() const { return ClipStateHandle; }
-	FORCEINLINE const int8 GetSceneIndex() const { return SceneIndex; }
+	inline void SetCachedClippingState(const FSlateClippingState* CachedState) { ClipStateHandle.SetCachedClipState(CachedState); }
+	inline const FClipStateHandle& GetClippingHandle() const { return ClipStateHandle; }
+	inline const int8 GetSceneIndex() const { return SceneIndex; }
 
-	FORCEINLINE void SetIsCached(bool bInIsCached) { bIsCached = bInIsCached; }
-	FORCEINLINE bool IsCached() const { return bIsCached; }
+	inline void SetIsCached(bool bInIsCached) { bIsCached = bInIsCached; }
+	inline bool IsCached() const { return bIsCached; }
 
-	FORCEINLINE FSlateLayoutTransform GetInverseLayoutTransform() const
+	inline FSlateLayoutTransform GetInverseLayoutTransform() const
 	{
 		return Inverse(FSlateLayoutTransform(Scale, Position));
 	}
@@ -401,8 +401,8 @@ struct FSlateTintableElement
 {
 	FLinearColor Tint;
 
-	FORCEINLINE void SetTint(const FLinearColor& InTint) { Tint = InTint; }
-	FORCEINLINE FLinearColor GetTint() const { return Tint; }
+	inline void SetTint(const FLinearColor& InTint) { Tint = InTint; }
+	inline FLinearColor GetTint() const { return Tint; }
 };
 
 struct FSlateBoxElement : public FSlateDrawElement, public FSlateTintableElement
@@ -450,12 +450,12 @@ struct FSlateRoundedBoxElement : public FSlateBoxElement
 	FVector4f Radius;
 	float OutlineWeight;
 
-	FORCEINLINE void SetRadius(FVector4f InRadius) { Radius = InRadius; }
-	FORCEINLINE FVector4f GetRadius() const { return Radius; }
+	inline void SetRadius(FVector4f InRadius) { Radius = InRadius; }
+	inline FVector4f GetRadius() const { return Radius; }
 
-	FORCEINLINE void SetOutline(const FLinearColor& InOutlineColor, float InOutlineWeight) { OutlineColor = InOutlineColor; OutlineWeight = InOutlineWeight; }
-	FORCEINLINE FLinearColor GetOutlineColor() const { return OutlineColor; }
-	FORCEINLINE float GetOutlineWeight() const { return OutlineWeight; }
+	inline void SetOutline(const FLinearColor& InOutlineColor, float InOutlineWeight) { OutlineColor = InOutlineColor; OutlineWeight = InOutlineWeight; }
+	inline FLinearColor GetOutlineColor() const { return OutlineColor; }
+	inline float GetOutlineWeight() const { return OutlineWeight; }
 };
 
 struct FSlateTextElement : public FSlateDrawElement, public FSlateTintableElement

@@ -283,7 +283,7 @@ public:
 	 */
 	SLATECORE_API void ResetBatches();
 
-	FORCEINLINE FColor PackVertexColor(const FLinearColor& InLinearColor) const
+	inline FColor PackVertexColor(const FLinearColor& InLinearColor) const
 	{
 		//NOTE: Using pow(x,2) instead of a full sRGB conversion has been tried, but it ended up
 		// causing too much loss of data in the lower levels of black.
@@ -306,7 +306,7 @@ private:
 	 * @param InElementBatchReserver - Functor that reserves vertexes and indicies given an element range and list of elements
 	 */
 	template<typename ElementType, typename ElementAdder, typename ElementBatchParamCreator, typename ElementBatchReserver>
-	FORCEINLINE void GenerateIndexedVertexBatches(const FSlateDrawElementArray<ElementType>& DrawElements
+	inline void GenerateIndexedVertexBatches(const FSlateDrawElementArray<ElementType>& DrawElements
 		, ElementAdder&& InElementAdder
 		, ElementBatchParamCreator&& InElementBatchParamCreator
 		, ElementBatchReserver&& InElementBatchReserver);

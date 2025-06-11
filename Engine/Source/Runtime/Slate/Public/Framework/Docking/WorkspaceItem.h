@@ -14,7 +14,7 @@ class FWorkspaceItem : public TSharedFromThis<FWorkspaceItem>
 protected:
 	struct FWorkspaceItemSort
 	{
-		FORCEINLINE bool operator()( const TSharedRef<FWorkspaceItem> A, const TSharedRef<FWorkspaceItem> B ) const
+		inline bool operator()( const TSharedRef<FWorkspaceItem> A, const TSharedRef<FWorkspaceItem> B ) const
 		{
 			if ( A->GetChildItems().Num() > 0 )
 			{

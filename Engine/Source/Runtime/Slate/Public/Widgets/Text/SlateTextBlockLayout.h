@@ -22,7 +22,7 @@ class FSlateTextBlockLayout
 public:
 	struct FWidgetDesiredSizeArgs
 	{
-		FORCEINLINE FWidgetDesiredSizeArgs(
+		inline FWidgetDesiredSizeArgs(
 			const FText& InText,
 			const FText& InHighlightText,
 			const float InWrapTextAt,
@@ -47,7 +47,7 @@ public:
 		{
 		}
 
-		FORCEINLINE FWidgetDesiredSizeArgs(
+		inline FWidgetDesiredSizeArgs(
 			const FText& InText,
 			const FText& InHighlightText,
 			const float InWrapTextAt,
@@ -87,7 +87,7 @@ public:
 		UE_DEPRECATED(5.0, "FWidgetArgs is deprecated. Upgrade to FWidgetDesiredSizeArgs instead.")
 		FWidgetArgs
 	{
-		FORCEINLINE FWidgetArgs(
+		inline FWidgetArgs(
 			const TAttribute<FText>& InText, 
 			const TAttribute<FText>& InHighlightText, 
 			const TAttribute<float>& InWrapTextAt, 

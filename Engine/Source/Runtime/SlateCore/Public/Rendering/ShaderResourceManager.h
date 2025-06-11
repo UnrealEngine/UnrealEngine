@@ -30,7 +30,7 @@ struct FNewTextureInfo
 
 struct FCompareFNewTextureInfoByTextureSize
 {
-	FORCEINLINE bool operator()( const FNewTextureInfo& A, const FNewTextureInfo& B ) const
+	inline bool operator()( const FNewTextureInfo& A, const FNewTextureInfo& B ) const
 	{
 		return (B.TextureData->GetWidth()+B.TextureData->GetHeight()) < (A.TextureData->GetWidth()+A.TextureData->GetHeight());
 	}

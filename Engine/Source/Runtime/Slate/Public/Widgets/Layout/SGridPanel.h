@@ -174,7 +174,7 @@ public:
 			FVector2D NudgeParam;
 
 			/** Notify that the slot was changed */
-			FORCEINLINE void NotifySlotChanged(bool bSlotLayerChanged = false)
+			inline void NotifySlotChanged(bool bSlotLayerChanged = false)
 			{
 				if ( Panel.IsValid() )
 				{

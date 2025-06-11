@@ -474,13 +474,13 @@ private:
 
 		void CacheWindow();
 
-		FORCEINLINE void KillContext()
+		inline void KillContext()
 		{
 			OwnerLayout = nullptr;
 			bIsComposing = false;
 		}
 
-		FORCEINLINE FTextRange GetCompositionRange() const
+		inline FTextRange GetCompositionRange() const
 		{
 			return FTextRange(CompositionBeginIndex, CompositionBeginIndex + CompositionLength);
 		}

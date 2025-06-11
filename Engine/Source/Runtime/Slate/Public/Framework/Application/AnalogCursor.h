@@ -66,7 +66,7 @@ protected:
 	SLATE_API virtual bool IsRelevantInput(const FPointerEvent& MouseEvent) const;
 
 	/** Getter */
-	FORCEINLINE const FVector2D& GetAnalogValues( EAnalogStick Stick = EAnalogStick::Left ) const
+	inline const FVector2D& GetAnalogValues( EAnalogStick Stick = EAnalogStick::Left ) const
 	{
 		return AnalogValues[ static_cast< uint8 >( Stick ) ];
 	}
@@ -97,7 +97,7 @@ protected:
 
 private:
 
-	FORCEINLINE FVector2D& GetAnalogValue( EAnalogStick Stick )
+	inline FVector2D& GetAnalogValue( EAnalogStick Stick )
 	{
 		return AnalogValues[ static_cast< uint8 >( Stick ) ];
 	}

@@ -54,13 +54,13 @@ struct FShapedTextContext
 	{
 	}
 
-	FORCEINLINE bool operator==(const FShapedTextContext& Other) const
+	inline bool operator==(const FShapedTextContext& Other) const
 	{
 		return TextShapingMethod == Other.TextShapingMethod
 			&& BaseDirection == Other.BaseDirection;
 	}
 
-	FORCEINLINE bool operator!=(const FShapedTextContext& Other) const
+	inline bool operator!=(const FShapedTextContext& Other) const
 	{
 		return !(*this == Other);
 	}
@@ -102,13 +102,13 @@ struct FLayoutBlockTextContext : public FRunTextContext
 	{
 	}
 
-	FORCEINLINE bool operator==(const FLayoutBlockTextContext& Other) const
+	inline bool operator==(const FLayoutBlockTextContext& Other) const
 	{
 		return FRunTextContext::operator==(Other)
 			&& TextDirection == Other.TextDirection;
 	}
 
-	FORCEINLINE bool operator!=(const FLayoutBlockTextContext& Other) const
+	inline bool operator!=(const FLayoutBlockTextContext& Other) const
 	{
 		return !(*this == Other);
 	}

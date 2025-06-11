@@ -245,7 +245,7 @@ public:
 	}
 
 	/** conversion to "bool" returning true if the iterator has not reached the last element. */
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return Container.IsValidIndex(Index);
 	}

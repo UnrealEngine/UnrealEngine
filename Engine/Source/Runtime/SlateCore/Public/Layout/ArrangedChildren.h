@@ -63,7 +63,7 @@ class FArrangedChildren
 	 *                             of layout or performance (i.e. prevent redundant call to Widget->GetVisibility())
 	 * @param InWidgetGeometry     The arranged widget (i.e. widget and its geometry)
 	 */
-	FORCEINLINE_DEBUGGABLE void AddWidget(EVisibility VisibilityOverride, const FArrangedWidget& InWidgetGeometry)
+	inline void AddWidget(EVisibility VisibilityOverride, const FArrangedWidget& InWidgetGeometry)
 	{
 		if ( Accepts(VisibilityOverride) )
 		{
@@ -71,7 +71,7 @@ class FArrangedChildren
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void InsertWidget(EVisibility VisibilityOverride, const FArrangedWidget& InWidgetGeometry, int32 Index)
+	inline void InsertWidget(EVisibility VisibilityOverride, const FArrangedWidget& InWidgetGeometry, int32 Index)
 	{
 		if (Accepts(VisibilityOverride))
 		{
@@ -80,7 +80,7 @@ class FArrangedChildren
 	}
 
 	/** Reserves sufficient memory for the given number of arranged widgets. */
-	FORCEINLINE_DEBUGGABLE void Reserve(FArrangedWidgetArray::SizeType Number)
+	inline void Reserve(FArrangedWidgetArray::SizeType Number)
 	{
 		Array.Reserve(Number);
 	}
@@ -93,22 +93,22 @@ class FArrangedChildren
 
 	SLATECORE_API void InsertWidget(const FArrangedWidget& InWidgetGeometry, int32 Index);
 
-	FORCEINLINE_DEBUGGABLE void SetFilter(EVisibility InVisibility)
+	inline void SetFilter(EVisibility InVisibility)
 	{
 		VisibilityFilter = InVisibility;
 	}
 
-	FORCEINLINE_DEBUGGABLE EVisibility GetFilter() const
+	inline EVisibility GetFilter() const
 	{
 		return VisibilityFilter;
 	}
 
-	FORCEINLINE_DEBUGGABLE bool Accepts(EVisibility InVisibility) const
+	inline bool Accepts(EVisibility InVisibility) const
 	{
 		return EVisibility::DoesVisibilityPassFilter(InVisibility, VisibilityFilter);
 	}
 
-	FORCEINLINE_DEBUGGABLE bool Allows3DWidgets() const
+	inline bool Allows3DWidgets() const
 	{
 		return bAllow3DWidgets;
 	}
@@ -125,74 +125,74 @@ private:
 	bool bAllow3DWidgets;
 public:
 
-	FORCEINLINE FArrangedWidgetArray& GetInternalArray()
+	inline FArrangedWidgetArray& GetInternalArray()
 	{
 		return Array;
 	}
 
-	FORCEINLINE const FArrangedWidgetArray& GetInternalArray() const
+	inline const FArrangedWidgetArray& GetInternalArray() const
 	{
 		return Array;
 	}
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return Array.Num();
 	}
 
-	FORCEINLINE const FArrangedWidget& operator[]( int32 Index ) const
+	inline const FArrangedWidget& operator[]( int32 Index ) const
 	{
 		return Array[Index];
 	}
 
-	FORCEINLINE FArrangedWidget& operator[](int32 Index)
+	inline FArrangedWidget& operator[](int32 Index)
 	{
 		return Array[Index];
 	}
 
-	FORCEINLINE const FArrangedWidget& Last() const
+	inline const FArrangedWidget& Last() const
 	{
 		return Array.Last();
 	}
 
-	FORCEINLINE FArrangedWidget& Last()
+	inline FArrangedWidget& Last()
 	{
 		return Array.Last();
 	}
 
-	FORCEINLINE int32 FindItemIndex(const FArrangedWidget& ItemToFind) const
+	inline int32 FindItemIndex(const FArrangedWidget& ItemToFind) const
 	{
 		return Array.Find(ItemToFind);
 	}
 
 	template<typename PredicateType>
-	FORCEINLINE int32 IndexOfByPredicate(const PredicateType& Pred) const
+	inline int32 IndexOfByPredicate(const PredicateType& Pred) const
 	{
 		return Array.IndexOfByPredicate( Pred );
 	}
 
 	template<typename PredicateType>
-	FORCEINLINE int32 FindLastByPredicate(const PredicateType& Pred) const
+	inline int32 FindLastByPredicate(const PredicateType& Pred) const
 	{
 		return Array.FindLastByPredicate(Pred);
 	}
 
-	FORCEINLINE void Remove(int32 Index, int32 Count=1)
+	inline void Remove(int32 Index, int32 Count=1)
 	{
 		Array.RemoveAt(Index, Count);
 	}
 
-	FORCEINLINE void Append(const FArrangedChildren& Source)
+	inline void Append(const FArrangedChildren& Source)
 	{
 		Array.Append( Source.Array );
 	}
 
-	FORCEINLINE void Empty()
+	inline void Empty()
 	{
 		Array.Reset();
 	}
 
-	FORCEINLINE bool IsValidIndex(int32 Index)
+	inline bool IsValidIndex(int32 Index)
 	{
 		return Array.IsValidIndex(Index);
 	}

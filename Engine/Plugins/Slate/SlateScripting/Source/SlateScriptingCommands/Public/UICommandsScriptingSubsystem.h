@@ -92,11 +92,11 @@ struct FScriptingCommand
 	/** The delegate to call to check whether the command can be executed */
 	FCanExecuteAction OnCanExecuteAction;
 
-	FORCEINLINE bool operator==(const FScriptingCommand& Other) const { return Other.CommandInfo.Name == CommandInfo.Name; }
-	FORCEINLINE bool operator!=(const FScriptingCommand& Other) const { return !(*this == Other); }
+	inline bool operator==(const FScriptingCommand& Other) const { return Other.CommandInfo.Name == CommandInfo.Name; }
+	inline bool operator!=(const FScriptingCommand& Other) const { return !(*this == Other); }
 
-	FORCEINLINE bool operator==(const FName OtherName) const { return OtherName == CommandInfo.Name; }
-	FORCEINLINE bool operator!=(const FName OtherName) const { return !(*this == OtherName); }
+	inline bool operator==(const FName OtherName) const { return OtherName == CommandInfo.Name; }
+	inline bool operator!=(const FName OtherName) const { return !(*this == OtherName); }
 	
 	/** Builds a full name in the format context.set.command_name to avoid conflicts with commands registered in different contexts/sets  */
 	FName GetFullName() const

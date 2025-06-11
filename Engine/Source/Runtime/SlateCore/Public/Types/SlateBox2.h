@@ -7,7 +7,7 @@
 namespace UE::Slate
 {
 	
-FORCEINLINE static FBox2f CastToBox2f(const FBox2d& InValue)
+inline static FBox2f CastToBox2f(const FBox2d& InValue)
 {
 	return FBox2f(InValue);
 }

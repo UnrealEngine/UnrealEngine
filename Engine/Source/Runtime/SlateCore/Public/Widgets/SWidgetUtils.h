@@ -13,7 +13,7 @@ struct FScopeCycleCounterSWidget : public FCycleCounter
 	/**
 	 * Constructor, starts timing
 	 */
-	FORCEINLINE FScopeCycleCounterSWidget(const SWidget* Widget)
+	inline FScopeCycleCounterSWidget(const SWidget* Widget)
 	{
 		if (Widget)
 		{
@@ -42,7 +42,7 @@ struct FScopeCycleCounterSWidget : public FCycleCounter
 	/**
 	 * Updates the stat with the time spent
 	 */
-	FORCEINLINE ~FScopeCycleCounterSWidget()
+	inline ~FScopeCycleCounterSWidget()
 	{
 		Stop();
 	}
@@ -60,7 +60,7 @@ struct FScopeCycleCounterSWidget
 	bool bPop = false;
 #endif
 
-	FORCEINLINE FScopeCycleCounterSWidget(const SWidget* Widget)
+	inline FScopeCycleCounterSWidget(const SWidget* Widget)
 		: ScopeCycleCounter(Widget ? Widget->GetStatID().StatString : nullptr)
 	{
 #if CPUPROFILERTRACE_ENABLED
@@ -76,7 +76,7 @@ struct FScopeCycleCounterSWidget
 #endif
 	}
 
-	FORCEINLINE ~FScopeCycleCounterSWidget()
+	inline ~FScopeCycleCounterSWidget()
 	{
 #if CPUPROFILERTRACE_ENABLED
 		if (bPop)

@@ -21,7 +21,7 @@ public:
 	{
 	}
 
-	FORCEINLINE bool operator==(const FCachedShapedTextKey& Other) const
+	inline bool operator==(const FCachedShapedTextKey& Other) const
 	{
 		return TextRange == Other.TextRange
 			&& Scale == Other.Scale
@@ -29,7 +29,7 @@ public:
 			&& FontInfo.IsIdenticalTo(Other.FontInfo);
 	}
 
-	FORCEINLINE bool operator!=(const FCachedShapedTextKey& Other) const
+	inline bool operator!=(const FCachedShapedTextKey& Other) const
 	{
 		return !(*this == Other);
 	}

@@ -210,7 +210,7 @@ struct FShapedGlyphEntryKey
 public:
 	FShapedGlyphEntryKey(const FShapedGlyphFaceData& InFontFaceData, uint32 InGlyphIndex, const FFontOutlineSettings& InOutlineSettings);
 
-	FORCEINLINE bool operator==(const FShapedGlyphEntryKey& Other) const
+	inline bool operator==(const FShapedGlyphEntryKey& Other) const
 	{
 		return FontFace == Other.FontFace 
 			&& FontRenderSize == Other.FontRenderSize
@@ -221,7 +221,7 @@ public:
 			&& FontSkew == Other.FontSkew;
 	}
 
-	FORCEINLINE bool operator!=(const FShapedGlyphEntryKey& Other) const
+	inline bool operator!=(const FShapedGlyphEntryKey& Other) const
 	{
 		return !(*this == Other);
 	}
@@ -256,7 +256,7 @@ struct FSdfGlyphEntryKey
 public:
 	FSdfGlyphEntryKey(const TWeakPtr<FFreeTypeFace> InFontFace, uint32 InGlyphIndex, ESlateFontAtlasContentType InAtlasContentType, int32 InPpem, float InEmOuterSpread, float InEmInnerSpread);
 
-	FORCEINLINE bool operator==(const FSdfGlyphEntryKey& Other) const
+	inline bool operator==(const FSdfGlyphEntryKey& Other) const
 	{
 		return FontFace == Other.FontFace
 			&& GlyphIndex == Other.GlyphIndex
@@ -265,7 +265,7 @@ public:
 			&& SpreadCategory == Other.SpreadCategory;
 	}
 
-	FORCEINLINE bool operator!=(const FSdfGlyphEntryKey& Other) const
+	inline bool operator!=(const FSdfGlyphEntryKey& Other) const
 	{
 		return !(*this == Other);
 	}
@@ -298,16 +298,16 @@ private:
 struct FSdfGlyphTaskKey
 {
 public:
-	FORCEINLINE FSdfGlyphTaskKey(const FSdfGlyphEntryKey& InSdfGlyphEntryKey, float InEmOuterSpread, float InEmInnerSpread);
+	inline FSdfGlyphTaskKey(const FSdfGlyphEntryKey& InSdfGlyphEntryKey, float InEmOuterSpread, float InEmInnerSpread);
 
-	FORCEINLINE bool operator==(const FSdfGlyphTaskKey& Other) const
+	inline bool operator==(const FSdfGlyphTaskKey& Other) const
 	{
 		return SdfGlyphEntryKey == Other.SdfGlyphEntryKey
 			&& EmOuterSpread == Other.EmOuterSpread
 			&& EmInnerSpread == Other.EmInnerSpread;
 	}
 
-	FORCEINLINE bool operator!=(const FSdfGlyphTaskKey& Other) const
+	inline bool operator!=(const FSdfGlyphTaskKey& Other) const
 	{
 		return !(*this == Other);
 	}
@@ -549,29 +549,29 @@ private:
 			GlyphDataArray.SetNum(InSourceTextRange.TextLen);
 		}
 
-		FORCEINLINE int32 GetSourceTextStartIndex() const
+		inline int32 GetSourceTextStartIndex() const
 		{
 			return SourceTextRange.TextStart;
 		}
 
-		FORCEINLINE int32 GetSourceTextEndIndex() const
+		inline int32 GetSourceTextEndIndex() const
 		{
 			return SourceTextRange.TextStart + SourceTextRange.TextLen;
 		}
 
-		FORCEINLINE FSourceIndexToGlyphData* GetGlyphData(const int32 InSourceTextIndex)
+		inline FSourceIndexToGlyphData* GetGlyphData(const int32 InSourceTextIndex)
 		{
 			const int32 InternalIndex = InSourceTextIndex - SourceTextRange.TextStart;
 			return (GlyphDataArray.IsValidIndex(InternalIndex)) ? &GlyphDataArray[InternalIndex] : nullptr;
 		}
 
-		FORCEINLINE const FSourceIndexToGlyphData* GetGlyphData(const int32 InSourceTextIndex) const
+		inline const FSourceIndexToGlyphData* GetGlyphData(const int32 InSourceTextIndex) const
 		{
 			const int32 InternalIndex = InSourceTextIndex - SourceTextRange.TextStart;
 			return (GlyphDataArray.IsValidIndex(InternalIndex)) ? &GlyphDataArray[InternalIndex] : nullptr;
 		}
 
-		FORCEINLINE SIZE_T GetAllocatedSize() const
+		inline SIZE_T GetAllocatedSize() const
 		{
 			return GlyphDataArray.GetAllocatedSize();
 		}

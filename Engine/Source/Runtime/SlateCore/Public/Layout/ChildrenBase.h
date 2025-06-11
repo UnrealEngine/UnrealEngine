@@ -62,7 +62,7 @@ public:
 
 	/** Applies the predicate to all the widgets contained by the FChildren. */
 	template<typename Predicate>
-	FORCEINLINE void ForEachWidget(Predicate&& Pred)
+	inline void ForEachWidget(Predicate&& Pred)
 	{
 #if UE_WITH_SLATE_CHILDREN_DEBUGGING 
 		Debug_TestDestroyTag();
@@ -79,7 +79,7 @@ public:
 
 	/** Applies the predicate to all the widgets contained by the FChildren. */
 	template<typename Predicate>
-	FORCEINLINE void ForEachWidget(Predicate&& Pred) const
+	inline void ForEachWidget(Predicate&& Pred) const
 	{
 #if UE_WITH_SLATE_CHILDREN_DEBUGGING 
 		Debug_TestDestroyTag();

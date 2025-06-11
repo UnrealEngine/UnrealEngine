@@ -270,14 +270,14 @@ private:
 	SLATECORE_API FIntPoint GetCellCoordinate(UE::Slate::FDeprecateVector2DParameter Position) const;
 
 	/** Access a cell at coordinates X, Y. Coordinates are row and column indexes. */
-	FORCEINLINE_DEBUGGABLE FCell& CellAt(const int32 X, const int32 Y)
+	FORCEINLINE FCell& CellAt(const int32 X, const int32 Y)
 	{
 		checkfSlow((Y*NumCells.X + X) < Cells.Num(), TEXT("HitTestGrid CellAt() failed: X= %d Y= %d NumCells.X= %d NumCells.Y= %d Cells.Num()= %d"), X, Y, NumCells.X, NumCells.Y, Cells.Num());
 		return Cells[Y*NumCells.X + X];
 	}
 
 	/** Access a cell at coordinates X, Y. Coordinates are row and column indexes. */
-	FORCEINLINE_DEBUGGABLE const FCell& CellAt( const int32 X, const int32 Y ) const
+	FORCEINLINE const FCell& CellAt( const int32 X, const int32 Y ) const
 	{
 		checkfSlow((Y*NumCells.X + X) < Cells.Num(), TEXT("HitTestGrid CellAt() failed: X= %d Y= %d NumCells.X= %d NumCells.Y= %d Cells.Num()= %d"), X, Y, NumCells.X, NumCells.Y, Cells.Num());
 		return Cells[Y*NumCells.X + X];

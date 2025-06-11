@@ -130,7 +130,7 @@ public:
 	 *
 	 * @return The Slate renderer.
 	 */
-	FORCEINLINE FSlateRenderer* GetRenderer() const
+	inline FSlateRenderer* GetRenderer() const
 	{
 		return Renderer.Get();
 	}
