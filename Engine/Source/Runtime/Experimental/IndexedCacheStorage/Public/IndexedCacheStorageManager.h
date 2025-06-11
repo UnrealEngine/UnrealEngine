@@ -22,6 +22,8 @@ public:
 	virtual void ShutdownModule() override;
 };
 
+class FCacheStorageMetaData;
+
 // Manager to handle ref-counting of ICS entries
 class FIndexedCacheStorageManager
 {
@@ -65,16 +67,9 @@ private:
 	friend class FIndexedCacheStorageModule;
 
 	void Initialize();
+	FCacheStorageMetaData* GetCacheStorageMetaData(int32 CacheIndex);
 
-	FRWLock IndexedCacheEntriesMetaDataLock;
-
-	struct FCacheStorageMetaData
-	{
-		FString MountName;
-		int32 MountRefCount = 0;
-		bool bCacheExists = false;
-	};
-	TArray<FCacheStorageMetaData> IndexedCacheEntriesMetaData;
+	TUniquePtr<struct FIndexedCacheStorageMetaData> IndexedCacheStorageMetaData;
 	TMap<FString, int32> StorageNameToStorageIndex;
 	bool bHasRegisteredEntries = false;
 };
