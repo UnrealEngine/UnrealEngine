@@ -164,7 +164,8 @@ namespace PCGElementHelpers
 
 bool IPCGElement::Execute(FPCGContext* Context) const
 {
-	check(Context && Context->AsyncState.NumAvailableTasks != 0 && Context->CurrentPhase < EPCGExecutionPhase::Done);
+	// Note that this might be re-executed even if in the "Done" state because the task might have dynamic dependencies.
+	check(Context && Context->AsyncState.NumAvailableTasks != 0 && Context->CurrentPhase <= EPCGExecutionPhase::Done);
 	check(Context->AsyncState.bIsRunningOnMainThread || !CanExecuteOnlyOnMainThread(Context));
 
 	PCGUtils::FScopedCallOutputDevice OutputDevice;

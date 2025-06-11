@@ -1100,7 +1100,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 		ActiveTask.Context->bInputDataModified = false;
 	}
 
-	if (!bIsDone)
+	if (!bIsDone || !ActiveTask.Context->DynamicDependencies.IsEmpty())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::PostTaskExecute::NotDone);
 		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
@@ -1171,7 +1171,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 		}
 	}
 
-	const bool bTaskFullyExecuted = !ActiveTask.bWasCancelled && ActiveTask.Context->CurrentPhase == EPCGExecutionPhase::Done;
+	const bool bTaskFullyExecuted = !ActiveTask.bWasCancelled && ActiveTask.Context->CurrentPhase == EPCGExecutionPhase::Done && ActiveTask.Context->DynamicDependencies.IsEmpty();
 
 #if WITH_EDITOR
 	const bool bTaskWasBypassed = ActiveTask.bIsBypassed;
@@ -1733,7 +1733,8 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
 					if (!ActiveTask->bIsBypassed)
 #endif
 					{
-						check(ActiveTask->Context->CurrentPhase != EPCGExecutionPhase::Done);
+						check(ActiveTask->Context->DynamicDependencies.IsEmpty());
+						check(ActiveTask->Context->CurrentPhase <= EPCGExecutionPhase::Done);
 						check(MaxNumThreads > 0);
 						ActiveTask->Context->AsyncState.NumAvailableTasks = FMath::Max(1, MaxPCGAsyncThreads);
 						ActiveTask->Context->AsyncState.EndTime = EndTime;

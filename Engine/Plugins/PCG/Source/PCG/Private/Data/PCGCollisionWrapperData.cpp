@@ -266,7 +266,10 @@ FPCGCrc UPCGCollisionWrapperData::ComputeCrc(bool bFullDataCrc) const
 	FArchiveCrc32 Ar;
 
 	AddToCrc(Ar, bFullDataCrc);
-	GetPointData()->AddToCrc(Ar, bFullDataCrc);
+	if (GetPointData())
+	{
+		GetPointData()->AddToCrc(Ar, bFullDataCrc);
+	}
 
 	return FPCGCrc(Ar.GetCrc());
 }
@@ -397,7 +400,46 @@ bool UPCGCollisionWrapperData::SamplePoint(const FTransform& InTransform, const 
 UPCGSpatialData* UPCGCollisionWrapperData::CopyInternal(FPCGContext* Context) const
 {
 	UPCGCollisionWrapperData* NewCollisionWrapperData = FPCGContext::NewObject_AnyThread<UPCGCollisionWrapperData>(Context);
-	NewCollisionWrapperData->Initialize(PointData, CollisionSelector, CollisionQueryFlag);
+
+	// Implementation note:
+	// Since the point data contributes to the CRC, it must be set prior to it's normal initialization, which would have been in the Initialize call.
+	NewCollisionWrapperData->PointData = PointData;
+#if WITH_EDITOR
+	NewCollisionWrapperData->RawPointData = RawPointData;
+#endif
+
+	// Initializing physics currently requires being on the GT.
+	// In this case, we'll queue a GT task to do the initialization, which will be done by the end of the caller task here.
+	// @todo_pcg: in future releases (5.7+) we might want to share the wrapper object, which would be simpler & more efficient
+	// assuming we can't change it in any way or fashion.
+	auto FinishWrapperDataInitialization = [WeakCollisionWrapperData = TWeakObjectPtr<UPCGCollisionWrapperData>(NewCollisionWrapperData), WeakPointData = TWeakObjectPtr<const UPCGBasePointData>(PointData), CollisionSelector = this->CollisionSelector, CollisionQueryFlag = this->CollisionQueryFlag](FPCGContext* InContext)
+	{
+		if (UPCGCollisionWrapperData* CollisionWrapperData = WeakCollisionWrapperData.Get())
+		{
+			CollisionWrapperData->Initialize(WeakPointData.Get(), CollisionSelector, CollisionQueryFlag);
+		}
+
+		return true;
+	};
+
+	if (IsInGameThread())
+	{
+		FinishWrapperDataInitialization(Context);
+	}
+	else
+	{
+		FPCGScheduleGenericParams Params(FinishWrapperDataInitialization, Context->ExecutionSource.Get());
+
+		// Physics setup must be run on the GT.
+		Params.bCanExecuteOnlyOnMainThread = true;
+
+		FPCGTaskId MainThreadTaskId = Context->ScheduleGeneric(Params);
+
+		if (MainThreadTaskId != InvalidPCGTaskId)
+		{
+			Context->DynamicDependencies.Add(MainThreadTaskId);
+		}
+	}
 
 	return NewCollisionWrapperData;
 }

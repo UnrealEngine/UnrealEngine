@@ -217,12 +217,6 @@ void UPCGVolumeData::CopyBaseVolumeData(UPCGVolumeData* NewVolumeData) const
 	NewVolumeData->Volume = Volume;
 	NewVolumeData->Bounds = Bounds;
 	NewVolumeData->StrictBounds = StrictBounds;
-
-	// We can't copy the properties if the VolumeBodyInstance is setup for a body. Re-create it using the same method as in Initialize.
-	if (VolumeBodyInstance)
-	{
-		NewVolumeData->SetupVolumeBodyInstance();
-	}
 }
 
 UPCGSpatialData* UPCGVolumeData::CopyInternal(FPCGContext* Context) const
@@ -230,6 +224,42 @@ UPCGSpatialData* UPCGVolumeData::CopyInternal(FPCGContext* Context) const
 	UPCGVolumeData* NewVolumeData = FPCGContext::NewObject_AnyThread<UPCGVolumeData>(Context);
 
 	CopyBaseVolumeData(NewVolumeData);
+
+	// Initializing physics currently requires being on the GT.
+	// In this case, we'll queue a GT task to do the initialization, which will be done by the end of the caller task here.
+	// @todo_pcg: in future releases (5.7+) we might want to share the body instance instead, which would be simpler & more efficient
+	// assuming we can't change the body instance in question.
+	if (VolumeBodyInstance)
+	{
+		auto FinishVolumeSetup = [WeakVolumeData = TWeakObjectPtr<UPCGVolumeData>(NewVolumeData)](FPCGContext* InContext)
+		{
+			if (UPCGVolumeData* VolumeData = WeakVolumeData.Get())
+			{
+				VolumeData->SetupVolumeBodyInstance();
+			}
+
+			return true;
+		};
+
+		if (IsInGameThread())
+		{
+			FinishVolumeSetup(Context);
+		}
+		else
+		{
+			FPCGScheduleGenericParams Params(FinishVolumeSetup, Context->ExecutionSource.Get());
+
+			// Physics setup must be run on the GT.
+			Params.bCanExecuteOnlyOnMainThread = true;
+
+			FPCGTaskId MainThreadTaskId = Context->ScheduleGeneric(Params);
+
+			if (MainThreadTaskId != InvalidPCGTaskId)
+			{
+				Context->DynamicDependencies.Add(MainThreadTaskId);
+			}
+		}
+	}
 
 	return NewVolumeData;
 }
