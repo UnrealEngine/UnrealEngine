@@ -1135,14 +1135,14 @@ namespace PCG
 				return FString();
 			}
 
-			static bool Substring(const FString& A, const FString& B, const ESearchCase::Type SearchCase = ESearchCase::IgnoreCase)
+			static bool Substring(const FString& A, const FString& B)
 			{
-				return A.Contains(B, SearchCase);
+				return A.Contains(B);
 			}
 
-			static bool Matches(const FString& A, const FString& B, const ESearchCase::Type SearchCase = ESearchCase::IgnoreCase)
+			static bool Matches(const FString& A, const FString& B)
 			{
-				return A.MatchesWildcard(B, SearchCase);
+				return A.MatchesWildcard(B);
 			}
 		};
 
@@ -1190,14 +1190,14 @@ namespace PCG
 				return NAME_None;
 			}
 
-			static bool Substring(const FName& A, const FName& B, const ESearchCase::Type SearchCase = ESearchCase::IgnoreCase)
+			static bool Substring(const FName& A, const FName& B)
 			{
-				return A.ToString().Contains(B.ToString(), SearchCase);
+				return A.ToString().Contains(B.ToString());
 			}
 
-			static bool Matches(const FName& A, const FName& B, const ESearchCase::Type SearchCase = ESearchCase::IgnoreCase)
+			static bool Matches(const FName& A, const FName& B)
 			{
-				return A.ToString().MatchesWildcard(B.ToString(), SearchCase);
+				return A.ToString().MatchesWildcard(B.ToString());
 			}
 		};
 
@@ -1226,14 +1226,14 @@ namespace PCG
 				return T();
 			}
 
-			static bool Substring(const T& A, const T& B, const ESearchCase::Type SearchCase = ESearchCase::IgnoreCase)
+			static bool Substring(const T& A, const T& B)
 			{
-				return A.ToString().Contains(B.ToString(), SearchCase);
+				return A.ToString().Contains(B.ToString());
 			}
 
-			static bool Matches(const T& A, const T& B, const ESearchCase::Type SearchCase = ESearchCase::IgnoreCase)
+			static bool Matches(const T& A, const T& B)
 			{
-				return A.ToString().MatchesWildcard(B.ToString(), SearchCase);
+				return A.ToString().MatchesWildcard(B.ToString());
 			}
 
 			static bool Less(const T& A, const T& B)

@@ -333,36 +333,9 @@ namespace PCGAttributeExtractor
 		return InAccessor;
 	}
 
-	template <typename StringType>
-	TUniquePtr<IPCGAttributeAccessor> CreateStringExtractor(TUniquePtr<IPCGAttributeAccessor> InAccessor, const FName Name, bool& bOutSuccess)
-	{
-		bOutSuccess = true;
-
-		if (Name == PCGAttributeExtractorConstants::StringLength)
-		{
-			if constexpr (std::is_same_v<StringType, FString>)
-			{
-				return MakeUnique<FPCGChainAccessor<int32, FString>>(MoveTemp(InAccessor),
-					[](const FString& Value) -> int32 { return Value.Len(); });
-			}
-			else
-			{
-				return MakeUnique<FPCGChainAccessor<int32, StringType>>(MoveTemp(InAccessor),
-					[](const StringType& Value) -> int32 { return Value.ToString().Len(); });
-			}
-		}
-
-		bOutSuccess = false;
-		return InAccessor;
-	}
-
 	// Template instantiation for all vectors types + quat
 	template TUniquePtr<IPCGAttributeAccessor> CreateVectorExtractor<FVector2D>(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
 	template TUniquePtr<IPCGAttributeAccessor> CreateVectorExtractor<FVector>(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
 	template TUniquePtr<IPCGAttributeAccessor> CreateVectorExtractor<FVector4>(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
 	template TUniquePtr<IPCGAttributeAccessor> CreateVectorExtractor<FQuat>(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
-	template TUniquePtr<IPCGAttributeAccessor> CreateStringExtractor<FString>(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
-	template TUniquePtr<IPCGAttributeAccessor> CreateStringExtractor<FName>(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
-	template TUniquePtr<IPCGAttributeAccessor> CreateStringExtractor<FSoftObjectPath>(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
-	template TUniquePtr<IPCGAttributeAccessor> CreateStringExtractor<FSoftClassPath>(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
 }

@@ -70,9 +70,6 @@ namespace PCGAttributeExtractorConstants
 		RotatorUp,
 		RotatorEulerAngles
 	};
-
-	// String
-	const FName StringLength = TEXT("Length");
 }
 
 namespace PCGAttributeExtractor
@@ -85,7 +82,4 @@ namespace PCGAttributeExtractor
 	TUniquePtr<IPCGAttributeAccessor> CreateQuatExtractor(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
 
 	TUniquePtr<IPCGAttributeAccessor> CreateTransformExtractor(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
-
-	template <typename StringType>
-	TUniquePtr<IPCGAttributeAccessor> CreateStringExtractor(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess);
 }

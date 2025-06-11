@@ -25,9 +25,7 @@ FName UPCGMetadataStringOpSettings::GetInputPinLabel(uint32 Index) const
 		return PCGPinConstants::DefaultInputLabel;
 	}
 
-	case EPCGMetadataStringOperation::Append:    // fall-through
-	case EPCGMetadataStringOperation::Substring: // fall-through
-	case EPCGMetadataStringOperation::Matches:
+	case EPCGMetadataStringOperation::Append:
 		switch (Index)
 		{
 		case 0: return PCGMetadataSettingsBaseConstants::DoubleInputFirstLabel;
@@ -60,9 +58,7 @@ uint32 UPCGMetadataStringOpSettings::GetOperandNum() const
 		case EPCGMetadataStringOperation::TrimEnd: // fall-through
 		case EPCGMetadataStringOperation::TrimStartAndEnd:
 			return 1;
-		case EPCGMetadataStringOperation::Append:    // fall-through
-		case EPCGMetadataStringOperation::Substring: // fall-through
-		case EPCGMetadataStringOperation::Matches:
+		case EPCGMetadataStringOperation::Append:
 			return 2;
 		case EPCGMetadataStringOperation::Replace:
 			return 3;
@@ -167,14 +163,6 @@ bool FPCGMetadataStringOpElement::DoOperation(PCGMetadataOps::FOperationData& Op
 	else if (Settings->Operation == EPCGMetadataStringOperation::Append)
 	{
 		return DoBinaryOp<FString, FString>(OperationData, [](const FString& Value1, const FString& Value2) -> FString { return Value1 + Value2; });
-	}
-	else if (Settings->Operation == EPCGMetadataStringOperation::Substring)
-	{
-		return DoBinaryOp<FString, FString>(OperationData, [Settings](const FString& A, const FString& B) -> bool { return PCG::Private::MetadataTraits<FString>::Substring(A, B, Settings->SearchCase); });
-	}
-	else if (Settings->Operation == EPCGMetadataStringOperation::Matches)
-	{
-		return DoBinaryOp<FString, FString>(OperationData, [Settings](const FString& A, const FString& B) -> bool { return PCG::Private::MetadataTraits<FString>::Matches(A, B, Settings->SearchCase); });
 	}
 	else if (Settings->Operation == EPCGMetadataStringOperation::Replace)
 	{

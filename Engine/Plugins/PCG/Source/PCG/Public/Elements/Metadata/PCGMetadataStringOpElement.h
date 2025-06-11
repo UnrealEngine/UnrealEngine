@@ -11,8 +11,6 @@ enum class EPCGMetadataStringOperation : uint16
 {
 	Append UMETA(DisplayName="Append String"),
 	Replace UMETA(DisplayName="Replace String"),
-	Substring UMETA(DisplayName="Substring", Tooltip="True if string A contains substring B.", SearchHints="contains"),
-	Matches UMETA(DisplayName="Matches", Tooltip="True if string A matches substring B exactly.", SearchHints="equal"),
 	ToUpper UMETA(DisplayName="To Upper", Tooltip="Convert all characters to upper case."),
 	ToLower UMETA(DisplayName="To Lower", Tooltip="Convert all characters to lower case."),
 	TrimStart UMETA(DisplayName="Trim Start", Tooltip="Trim whitespace from the beginning of the string."),
@@ -64,9 +62,6 @@ public:
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	EPCGMetadataStringOperation Operation = EPCGMetadataStringOperation::Append;
-
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Operation == EPCGMetadataStringOperation::Substring || Operation == EPCGMetadataStringOperation::Matches", EditConditionHides))
-	TEnumAsByte<ESearchCase::Type> SearchCase = ESearchCase::CaseSensitive;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Input, meta = (PCG_Overridable))
 	FPCGAttributePropertyInputSelector InputSource1;

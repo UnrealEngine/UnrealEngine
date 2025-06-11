@@ -121,7 +121,7 @@ namespace PCGAttributePropertySelectorDetails
 		}));
 	}
 
-	void BuildSubMenuSectionTransform(FMenuBuilder& InMenuBuilder, FPCGAttributePropertySelectorDetails* InDetailsObject)
+	void BuildSubMenuSectionTransform(FMenuBuilder& InMenuBuilder, FPCGAttributePropertySelectorDetails* InDetailsObject, bool bIsInput)
 	{
 		InMenuBuilder.AddSubMenu(
 			LOCTEXT("Transform", "Transform"),
@@ -133,19 +133,6 @@ namespace PCGAttributePropertySelectorDetails
 			BuildSubMenuSectionForExtractor(InSubMenuBuilder, InDetailsObject, PCGAttributeExtractorConstants::TransformRotation);
 			BuildSubMenuSectionForExtractor(InSubMenuBuilder, InDetailsObject, PCGAttributeExtractorConstants::TransformScale);
 		}));
-	}
-
-	void BuildSubMenuSectionString(FMenuBuilder& InMenuBuilder, FPCGAttributePropertySelectorDetails* InDetailsObject)
-	{
-		InMenuBuilder.AddSubMenu(
-			LOCTEXT("String", "String"),
-			FText{},
-			FNewMenuDelegate::CreateLambda([InDetailsObject](FMenuBuilder& InSubMenuBuilder)
-			{
-				static const FText TooltipComponents = LOCTEXT("TooltipString", "Length of any string-based attribute.");
-
-				BuildSubMenuSectionForExtractor(InSubMenuBuilder, InDetailsObject, PCGAttributeExtractorConstants::StringLength, TooltipComponents);
-			}));
 	}
 
 	// Func signature: bool(FPCGAttributePropertySelector*, T)
@@ -266,17 +253,15 @@ TSharedRef<SWidget> FPCGAttributePropertySelectorDetails::GenerateExtraMenu()
 	FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(PropertyHandle->GetProperty());
 	const bool bIsInput = StructProperty->Struct == FPCGAttributePropertyInputSelector::StaticStruct();
 
-	// @todo_pcg: This submenu could be context friendly to the property type an only show when relevant.
 	MenuBuilder.AddSubMenu(
 		LOCTEXT("AddAnExtractor", "Add an extractor"),
 		LOCTEXT("AddAnExtractorTooltip", "List of all the extractor to add to the current attribute."),
 		FNewMenuDelegate::CreateLambda([this, bIsInput](FMenuBuilder& InSubMenuBuilder)
-		{
-			PCGAttributePropertySelectorDetails::BuildSubMenuSectionVector(InSubMenuBuilder, this, bIsInput);
-			PCGAttributePropertySelectorDetails::BuildSubMenuSectionRotator(InSubMenuBuilder, this, bIsInput);
-			PCGAttributePropertySelectorDetails::BuildSubMenuSectionTransform(InSubMenuBuilder, this);
-			PCGAttributePropertySelectorDetails::BuildSubMenuSectionString(InSubMenuBuilder, this);
-		}));
+	{
+		PCGAttributePropertySelectorDetails::BuildSubMenuSectionVector(InSubMenuBuilder, this, bIsInput);
+		PCGAttributePropertySelectorDetails::BuildSubMenuSectionRotator(InSubMenuBuilder, this, bIsInput);
+		PCGAttributePropertySelectorDetails::BuildSubMenuSectionTransform(InSubMenuBuilder, this, bIsInput);
+	}));
 
 	MenuBuilder.BeginSection("Attributes", LOCTEXT("AttributesHeader", "Attributes"));
 	{
