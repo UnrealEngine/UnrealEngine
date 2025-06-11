@@ -27,7 +27,7 @@
     <DebugType>full</DebugType>
     <Optimize>false</Optimize>
     <OutputPath>..\..\..\..\..\..\Binaries\$(Platform_OS)\Rhino\7</OutputPath>
-    <DefineConstants>DEBUG;TRACE;RHINO_VERSION_7</DefineConstants>
+    <DefineConstants>DEBUG;TRACE;RHINO_VERSION_7;RHINO_VERSION_7_OR_NEWER</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <CodeAnalysisIgnoreBuiltInRules>false</CodeAnalysisIgnoreBuiltInRules>
   </PropertyGroup>
