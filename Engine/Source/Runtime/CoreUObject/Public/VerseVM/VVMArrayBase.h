@@ -458,7 +458,7 @@ public:
 			switch (ArrayType)
 			{
 				case EArrayType::VValue:
-					return Barrier->Get();
+					return Barrier->Get().Follow();
 				case EArrayType::Int32:
 					return VValue::FromInt32(*Int32);
 				case EArrayType::Char8:

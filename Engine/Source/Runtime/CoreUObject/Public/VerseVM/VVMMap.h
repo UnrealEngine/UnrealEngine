@@ -6,14 +6,13 @@
 
 #include "Containers/Map.h"
 #include "CoreTypes.h"
-#include "Inline/VVMValueInline.h"
-#include "VVMCell.h"
-#include "VVMContext.h"
-#include "VVMGlobalTrivialEmergentTypePtr.h"
-#include "VVMHeap.h"
-#include "VVMValue.h"
-#include "VVMWriteBarrier.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMHeap.h"
+#include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
@@ -48,9 +47,8 @@ struct VMapBase : VHeapValue
 			, Index(Index) {}
 		TPair<VValue, VValue> operator*() const
 		{
-			const PairType* PairTable = Map->GetPairTable();
-			const SequenceType* SequenceTable = Map->GetSequenceTable();
-			return {PairTable[SequenceTable[Index]].Key.Get(), PairTable[SequenceTable[Index]].Value.Get()};
+			const PairType& Pair = Map->GetPairTable()[Map->GetSequenceTable()[Index]];
+			return {Pair.Key.Get().Follow(), Pair.Value.Get().Follow()};
 		}
 		bool operator==(const RangedForIterator& Rhs) const { return Index == Rhs.Index; }
 		bool operator!=(const RangedForIterator& Rhs) const { return Index != Rhs.Index; }
