@@ -26,12 +26,12 @@ namespace UE::MassNavigation::Debug
 			, EntityIndex(InEntityIndex)
 		{}
 
-		FORCEINLINE const UObject* GetLogOwner() const
+		inline const UObject* GetLogOwner() const
 		{
 			return LogContext.GetLogOwner(EntityIndex, FallbackLogOwner);
 		}
 		
-		FORCEINLINE bool ShouldLogEntity(FColor* OutEntityColor = nullptr) const
+		inline bool ShouldLogEntity(FColor* OutEntityColor = nullptr) const
 		{
 			return LogContext.ShouldLogEntity(EntityIndex, OutEntityColor);
 		}

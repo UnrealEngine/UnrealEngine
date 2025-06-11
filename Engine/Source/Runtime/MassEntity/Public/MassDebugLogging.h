@@ -37,7 +37,7 @@ namespace UE::Mass::Debug
 		{	
 		}
 
-		FORCEINLINE bool ShouldLogEntity(int32 EntityIndex, FColor* OutEntityColor = nullptr) const
+		inline bool ShouldLogEntity(int32 EntityIndex, FColor* OutEntityColor = nullptr) const
 		{
 #if ENABLE_VISUAL_LOG
 			if (bLogEverythingWhenRecording
@@ -53,7 +53,7 @@ namespace UE::Mass::Debug
 				&& IsDebuggingEntity(EntityListView[EntityIndex], OutEntityColor);
 		}
 
-		FORCEINLINE const UObject* GetLogOwner(int32 EntityIndex, const UObject* FallbackOwner = nullptr) const
+		inline const UObject* GetLogOwner(int32 EntityIndex, const UObject* FallbackOwner = nullptr) const
 		{
 			return DebugFragmentsView.IsValidIndex(EntityIndex)
 				? DebugFragmentsView[EntityIndex].LogOwner.Get()
@@ -80,7 +80,7 @@ namespace UE::Mass::Debug
 			return false;
 		}
 
-		FORCEINLINE UObject* GetLogOwner(int32 EntityIndex, UObject* FallbackOwner = nullptr) const
+		inline UObject* GetLogOwner(int32 EntityIndex, UObject* FallbackOwner = nullptr) const
 		{
 			return FallbackOwner;
 		}

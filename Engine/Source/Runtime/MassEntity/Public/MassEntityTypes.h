@@ -243,28 +243,28 @@ struct FMassArchetypeSharedFragmentValues
 	FMassArchetypeSharedFragmentValues& operator=(const FMassArchetypeSharedFragmentValues& OtherFragmentValues) = default;
 	FMassArchetypeSharedFragmentValues& operator=(FMassArchetypeSharedFragmentValues&& OtherFragmentValues) = default;
 
-	FORCEINLINE bool HasExactFragmentTypesMatch(const FMassSharedFragmentBitSet& InSharedFragmentBitSet, const FMassConstSharedFragmentBitSet& InConstSharedFragmentBitSet) const
+	inline bool HasExactFragmentTypesMatch(const FMassSharedFragmentBitSet& InSharedFragmentBitSet, const FMassConstSharedFragmentBitSet& InConstSharedFragmentBitSet) const
 	{
 		return HasExactSharedFragmentTypesMatch(InSharedFragmentBitSet)
 			&& HasExactConstSharedFragmentTypesMatch(InConstSharedFragmentBitSet);
 	}
 
-	FORCEINLINE bool HasExactSharedFragmentTypesMatch(const FMassSharedFragmentBitSet& InSharedFragmentBitSet) const
+	inline bool HasExactSharedFragmentTypesMatch(const FMassSharedFragmentBitSet& InSharedFragmentBitSet) const
 	{
 		return SharedFragmentBitSet.IsEquivalent(InSharedFragmentBitSet);
 	}
 
-	FORCEINLINE bool HasAllRequiredSharedFragmentTypes(const FMassSharedFragmentBitSet& InSharedFragmentBitSet) const
+	inline bool HasAllRequiredSharedFragmentTypes(const FMassSharedFragmentBitSet& InSharedFragmentBitSet) const
 	{
 		return SharedFragmentBitSet.HasAll(InSharedFragmentBitSet);
 	}
 
-	FORCEINLINE bool HasExactConstSharedFragmentTypesMatch(const FMassConstSharedFragmentBitSet& InConstSharedFragmentBitSet) const
+	inline bool HasExactConstSharedFragmentTypesMatch(const FMassConstSharedFragmentBitSet& InConstSharedFragmentBitSet) const
 	{
 		return ConstSharedFragmentBitSet.IsEquivalent(InConstSharedFragmentBitSet);
 	}
 
-	FORCEINLINE bool HasAllRequiredConstSharedFragmentTypes(const FMassConstSharedFragmentBitSet& InConstSharedFragmentBitSet) const
+	inline bool HasAllRequiredConstSharedFragmentTypes(const FMassConstSharedFragmentBitSet& InConstSharedFragmentBitSet) const
 	{
 		return ConstSharedFragmentBitSet.HasAll(InConstSharedFragmentBitSet);
 	}
@@ -278,7 +278,7 @@ struct FMassArchetypeSharedFragmentValues
 			&& HasExactConstSharedFragmentTypesMatch(InDescriptor.ConstSharedFragments);
 	}
 
-	FORCEINLINE bool IsEquivalent(const FMassArchetypeSharedFragmentValues& OtherSharedFragmentValues) const
+	inline bool IsEquivalent(const FMassArchetypeSharedFragmentValues& OtherSharedFragmentValues) const
 	{
 		return GetTypeHash(*this) == GetTypeHash(OtherSharedFragmentValues);
 	}
@@ -291,7 +291,7 @@ struct FMassArchetypeSharedFragmentValues
 	 */
 	MASSENTITY_API bool HasSameValues(const FMassArchetypeSharedFragmentValues& Other) const;
 
-	FORCEINLINE bool ContainsType(const UScriptStruct* FragmentType) const
+	inline bool ContainsType(const UScriptStruct* FragmentType) const
 	{
 		if (UE::Mass::IsA<FMassSharedFragment>(FragmentType))
 		{
@@ -307,7 +307,7 @@ struct FMassArchetypeSharedFragmentValues
 	}
 
 	template<typename T>
-	FORCEINLINE bool ContainsType() const
+	inline bool ContainsType() const
 	{
 		if constexpr (UE::Mass::CConstSharedFragment<T>)
 		{
@@ -406,17 +406,17 @@ struct FMassArchetypeSharedFragmentValues
 		return Remove(InDescriptor.SharedFragments) + Remove(InDescriptor.ConstSharedFragments);
 	}
 
-	FORCEINLINE const TArray<FConstSharedStruct>& GetConstSharedFragments() const
+	inline const TArray<FConstSharedStruct>& GetConstSharedFragments() const
 	{
 		return ConstSharedFragments;
 	}
 
-	FORCEINLINE TArray<FSharedStruct>& GetMutableSharedFragments()
+	inline TArray<FSharedStruct>& GetMutableSharedFragments()
 	{
 		return SharedFragments;
 	}
 	
-	FORCEINLINE const TArray<FSharedStruct>& GetSharedFragments() const
+	inline const TArray<FSharedStruct>& GetSharedFragments() const
 	{
 		return SharedFragments;
 	}
@@ -449,14 +449,14 @@ struct FMassArchetypeSharedFragmentValues
 		return ConstSharedFragmentBitSet;
 	}
 
-	FORCEINLINE void DirtyHashCache()
+	inline void DirtyHashCache()
 	{
 		HashCache = UINT32_MAX;
 		// we consider a single shared fragment as being "sorted"
 		bSorted = (SharedFragments.Num() + ConstSharedFragments.Num() <= 1) ;
 	}
 
-	FORCEINLINE void CacheHash() const
+	inline void CacheHash() const
 	{
 		if (HashCache == UINT32_MAX)
 		{
@@ -464,7 +464,7 @@ struct FMassArchetypeSharedFragmentValues
 		}
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMassArchetypeSharedFragmentValues& SharedFragmentValues)
+	friend inline uint32 GetTypeHash(const FMassArchetypeSharedFragmentValues& SharedFragmentValues)
 	{
 		SharedFragmentValues.CacheHash();
 		return SharedFragmentValues.HashCache;
@@ -507,7 +507,7 @@ public:
 	// DEPRECATED
 	//-----------------------------------------------------------------------------
 	UE_DEPRECATED(5.5, "HasExactFragmentTypesMatch is deprecated. Use HasExactSharedFragmentTypesMatch or the two-parameter version of HasExactFragmentTypesMatch.")
-	FORCEINLINE bool HasExactFragmentTypesMatch(const FMassSharedFragmentBitSet& InSharedFragmentBitSet) const
+	inline bool HasExactFragmentTypesMatch(const FMassSharedFragmentBitSet& InSharedFragmentBitSet) const
 	{
 		return HasExactSharedFragmentTypesMatch(InSharedFragmentBitSet);
 	}
@@ -578,7 +578,7 @@ struct FMassGenericPayloadView
 		Content = TArrayView<FStructArrayView>();
 	}
 
-	FORCEINLINE void Swap(const int32 A, const int32 B)
+	inline void Swap(const int32 A, const int32 B)
 	{
 		for (FStructArrayView& View : Content)
 		{

@@ -659,7 +659,7 @@ inline uint32 GetTypeHash(const FMassSubsystemRequirements& Instance)
 }
 
 template<>
-FORCEINLINE FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirements<EMassFragmentPresence::All>(const FMassTagBitSet& TagBitSet)
+inline FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirements<EMassFragmentPresence::All>(const FMassTagBitSet& TagBitSet)
 {
 	RequiredAllTags += TagBitSet;
 	// force re-caching the next time this query is used or the following CacheArchetypes call.
@@ -668,7 +668,7 @@ FORCEINLINE FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirem
 }
 
 template<>
-FORCEINLINE FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirements<EMassFragmentPresence::Any>(const FMassTagBitSet& TagBitSet)
+inline FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirements<EMassFragmentPresence::Any>(const FMassTagBitSet& TagBitSet)
 {
 	RequiredAnyTags += TagBitSet;
 	// force re-caching the next time this query is used or the following CacheArchetypes call.
@@ -677,7 +677,7 @@ FORCEINLINE FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirem
 }
 
 template<>
-FORCEINLINE FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirements<EMassFragmentPresence::None>(const FMassTagBitSet& TagBitSet)
+inline FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirements<EMassFragmentPresence::None>(const FMassTagBitSet& TagBitSet)
 {
 	RequiredNoneTags += TagBitSet;
 	// force re-caching the next time this query is used or the following CacheArchetypes call.
@@ -686,7 +686,7 @@ FORCEINLINE FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirem
 }
 
 template<>
-FORCEINLINE FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirements<EMassFragmentPresence::Optional>(const FMassTagBitSet& TagBitSet)
+inline FMassFragmentRequirements& FMassFragmentRequirements::AddTagRequirements<EMassFragmentPresence::Optional>(const FMassTagBitSet& TagBitSet)
 {
 	RequiredOptionalTags += TagBitSet;
 	// force re-caching the next time this query is used or the following CacheArchetypes call.
@@ -824,7 +824,7 @@ inline bool FMassFragmentRequirements::DoesRequireGameThreadExecution() const
 	return bRequiresGameThreadExecution;
 }
 
-FORCEINLINE void FMassFragmentRequirements::IncrementChangeCounter()
+inline void FMassFragmentRequirements::IncrementChangeCounter()
 { 
 	++IncrementalChangesCount; 
 	bPropertiesCached = false;

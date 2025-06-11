@@ -37,7 +37,7 @@ namespace UE::Mass
 			return Cast<UScriptStruct>(TypeKey.ResolveObjectPtr());
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FTypeHandle& InHandle)
+		friend inline uint32 GetTypeHash(const FTypeHandle& InHandle)
 		{
 			return GetTypeHash(InHandle.TypeKey);
 		}

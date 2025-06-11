@@ -52,7 +52,7 @@ private:
 		 * Equality operator to compare bitsets.
 		 * Uses CompareSetBits to compare the set bits, ignoring missing bits.
 		 */
-		FORCEINLINE bool operator==(const FBitSet& Other) const
+		inline bool operator==(const FBitSet& Other) const
 		{
 			return TContainer::CompareSetBits(Other, /*bMissingBitValue=*/false);
 		}
@@ -219,7 +219,7 @@ public:
 	 * @return The index of the added struct type.
 	 */
 	template<typename T>
-	FORCEINLINE int32 Add()
+	inline int32 Add()
 	{
 		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
@@ -233,7 +233,7 @@ public:
 	 * @return The index of the removed struct type.
 	 */
 	template<typename T>
-	FORCEINLINE int32 Remove()
+	inline int32 Remove()
 	{
 		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
@@ -245,7 +245,7 @@ public:
 	 * Removes all bits set in another builder's bitset from this builder's bitset.
 	 * @param Other the other builder whose bits to remove.
 	 */
-	FORCEINLINE void Remove(const TTypeBitSetBuilder& Other)
+	inline void Remove(const TTypeBitSetBuilder& Other)
 	{
 		StructTypesBitArray -= Other.StructTypesBitArray;
 	}
@@ -256,7 +256,7 @@ public:
 	 * @return True if the type is contained; false otherwise.
 	 */
 	template<typename T>
-	FORCEINLINE bool Contains() const
+	inline bool Contains() const
 	{
 		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
@@ -268,7 +268,7 @@ public:
 	 * @param Other the other builder.
 	 * @return A new builder with the result.
 	 */
-	FORCEINLINE TTypeBitSetBuilder operator-(const TTypeBitSetBuilder& Other) const
+	inline TTypeBitSetBuilder operator-(const TTypeBitSetBuilder& Other) const
 	{
 		TTypeBitSetBuilder Result = *this;
 		Result -= Other;
@@ -280,7 +280,7 @@ public:
 	 * @param Other the other builder.
 	 * @return A new builder with the result.
 	 */
-	FORCEINLINE TTypeBitSetBuilder operator+(const TTypeBitSetBuilder& Other) const
+	inline TTypeBitSetBuilder operator+(const TTypeBitSetBuilder& Other) const
 	{
 		TTypeBitSetBuilder Result(StructTracker);
 		Result.StructTypesBitArray = TBitArray<>::BitwiseOR(StructTypesBitArray, Other.StructTypesBitArray, EBitwiseOperatorFlags::MaxSize);
@@ -292,7 +292,7 @@ public:
 	 * @param Other the other builder.
 	 * @return A new builder with the result.
 	 */
-	FORCEINLINE TTypeBitSetBuilder operator&(const TTypeBitSetBuilder& Other) const
+	inline TTypeBitSetBuilder operator&(const TTypeBitSetBuilder& Other) const
 	{
 		return TTypeBitSetBuilder(StructTracker, TBitArray<>::BitwiseAND(StructTypesBitArray, Other.StructTypesBitArray, EBitwiseOperatorFlags::MinSize));
 	}
@@ -302,7 +302,7 @@ public:
 	 * @param Other the other builder.
 	 * @return A new builder with the result.
 	 */
-	FORCEINLINE TTypeBitSetBuilder operator|(const TTypeBitSetBuilder& Other) const
+	inline TTypeBitSetBuilder operator|(const TTypeBitSetBuilder& Other) const
 	{
 		return TTypeBitSetBuilder(StructTracker, TBitArray<>::BitwiseOR(StructTypesBitArray, Other.StructTypesBitArray, EBitwiseOperatorFlags::MaxSize));
 	}
@@ -312,7 +312,7 @@ public:
 	 * @param Other the other builder.
 	 * @return A new builder representing the overlap.
 	 */
-	FORCEINLINE TTypeBitSetBuilder GetOverlap(const TTypeBitSetBuilder& Other) const
+	inline TTypeBitSetBuilder GetOverlap(const TTypeBitSetBuilder& Other) const
 	{
 		return *this & Other;
 	}
@@ -322,7 +322,7 @@ public:
 	 * @param Other the other builder.
 	 * @return True if equivalent; false otherwise.
 	 */
-	FORCEINLINE bool IsEquivalent(const TTypeBitSetBuilder& Other) const
+	inline bool IsEquivalent(const TTypeBitSetBuilder& Other) const
 	{
 		return StructTypesBitArray.CompareSetBits(Other.StructTypesBitArray, /*bMissingBitValue=*/false);
 	}
@@ -332,7 +332,7 @@ public:
 	 * @param Other the other builder.
 	 * @return True if all bits are set; false otherwise.
 	 */
-	FORCEINLINE bool HasAll(const TTypeBitSetBuilder& Other) const
+	inline bool HasAll(const TTypeBitSetBuilder& Other) const
 	{
 		return StructTypesBitArray.HasAll(Other.StructTypesBitArray);
 	}
@@ -342,7 +342,7 @@ public:
 	 * @param Other the other builder.
 	 * @return True if any bits are set; false otherwise.
 	 */
-	FORCEINLINE bool HasAny(const TTypeBitSetBuilder& Other) const
+	inline bool HasAny(const TTypeBitSetBuilder& Other) const
 	{
 		return StructTypesBitArray.HasAny(Other.StructTypesBitArray);
 	}
@@ -352,7 +352,7 @@ public:
 	 * @param Other the other builder.
 	 * @return True if no bits are set; false otherwise.
 	 */
-	FORCEINLINE bool HasNone(const TTypeBitSetBuilder& Other) const
+	inline bool HasNone(const TTypeBitSetBuilder& Other) const
 	{
 		return !StructTypesBitArray.HasAny(Other.StructTypesBitArray);
 	}
@@ -371,7 +371,7 @@ public:
 	 * @param BitIndex the index of the bit to check.
 	 * @return True if the bit is set; false otherwise.
 	 */
-	FORCEINLINE bool IsBitSet(const int32 BitIndex) const
+	inline bool IsBitSet(const int32 BitIndex) const
 	{
 		return StructTypesBitArray.Contains(BitIndex);
 	}
@@ -409,7 +409,7 @@ public:
 	 * @param Other the other builder to compare.
 	 * @return True if equal; false otherwise.
 	 */
-	FORCEINLINE bool operator==(const TTypeBitSetBuilder& Other) const
+	inline bool operator==(const TTypeBitSetBuilder& Other) const
 	{
 		return StructTypesBitArray.CompareSetBits(Other.StructTypesBitArray, /*bMissingBitValue=*/false);
 	}
@@ -419,7 +419,7 @@ public:
 	 * @param Other the other builder to compare.
 	 * @return True if not equal; false otherwise.
 	 */
-	FORCEINLINE bool operator!=(const TTypeBitSetBuilder& Other) const
+	inline bool operator!=(const TTypeBitSetBuilder& Other) const
 	{
 		return !(*this == Other);
 	}

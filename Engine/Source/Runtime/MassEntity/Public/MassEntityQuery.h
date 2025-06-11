@@ -118,7 +118,7 @@ public:
 		DirtyCachedData();
 	}
 
-	FORCEINLINE void DirtyCachedData()
+	inline void DirtyCachedData()
 	{
 		EntitySubsystemHash = 0;
 		LastUpdatedArchetypeDataVersion = 0;

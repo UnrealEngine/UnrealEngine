@@ -92,7 +92,7 @@ namespace UE::Mass
 				StoredCollection->AddHandle(EntityHandle);
 			}
 
-			FORCEINLINE void AppendEntities(const FMassEntityHandle EntityHandle)
+			inline void AppendEntities(const FMassEntityHandle EntityHandle)
 			{
 				AddHandle(EntityHandle);
 			}

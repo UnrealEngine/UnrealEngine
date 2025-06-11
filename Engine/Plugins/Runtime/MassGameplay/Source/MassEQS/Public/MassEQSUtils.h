@@ -33,7 +33,7 @@ struct FMassEQSUtils
 	 * If InPtr is not null, then this Cast should never fail.
 	 */
 	template<typename RequestDataType>
-	static FORCEINLINE RequestDataType* TryAndEnsureCast(TUniquePtr<FMassEQSRequestData>& InPtr)
+	static inline RequestDataType* TryAndEnsureCast(TUniquePtr<FMassEQSRequestData>& InPtr)
 	{
 		if (!InPtr)
 		{

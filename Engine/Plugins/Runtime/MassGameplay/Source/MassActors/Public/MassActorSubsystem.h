@@ -99,21 +99,21 @@ struct FMassActorFragment : public FObjectWrapperFragment
 
 
 	/** @return none const pointer to the actor	*/
-	FORCEINLINE AActor* GetMutable() { return Actor.Get(); }
+	inline AActor* GetMutable() { return Actor.Get(); }
 	UE_API AActor* GetMutable(EActorAccess Access);
 
 	/** @return none const pointer to the actor	only if owned by mass */
-	FORCEINLINE AActor* GetOwnedByMassMutable() { return bIsOwnedByMass ? Actor.Get() : nullptr; }
+	inline AActor* GetOwnedByMassMutable() { return bIsOwnedByMass ? Actor.Get() : nullptr; }
 
 	/** @return none const pointer to the actor	only if owned by mass */
-	FORCEINLINE const AActor* Get() const { return Actor.Get(); }
+	inline const AActor* Get() const { return Actor.Get(); }
 	UE_API const AActor* Get(EActorAccess Access) const;
 
 	/** @return if the actor is owned by mass */
-	FORCEINLINE bool IsOwnedByMass() const { return bIsOwnedByMass; }
+	inline bool IsOwnedByMass() const { return bIsOwnedByMass; }
 
 	/** @return if the actor is a valid pointer */
-	FORCEINLINE bool IsValid() const { return Actor.IsValid(); }
+	inline bool IsValid() const { return Actor.IsValid(); }
 
 private:
 	// made visible for debugging purposes. It will show up in Mass's gameplay debugger category when viewing fragment details

@@ -40,11 +40,11 @@ namespace UE::Mass::Utils
 
 #else
 
-	FORCEINLINE constexpr bool IsDeterministic() { return false; }
+	inline constexpr bool IsDeterministic() { return false; }
 
-	FORCEINLINE int32 OverrideRandomSeedForTesting(int32 InSeed) { return InSeed; }
+	inline int32 OverrideRandomSeedForTesting(int32 InSeed) { return InSeed; }
 
-	FORCEINLINE int32 GenerateRandomSeed() { return FMath::Rand(); }
+	inline int32 GenerateRandomSeed() { return FMath::Rand(); }
 #endif
 
 } // namespace UE::Mass::Utils

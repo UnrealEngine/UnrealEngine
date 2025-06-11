@@ -172,32 +172,32 @@ public:
 	 */
 	struct FEntityIterator
 	{
-		FORCEINLINE int32 operator*() const
+		inline int32 operator*() const
 		{
 			return EntityIndex;
 		}
 
-		FORCEINLINE bool operator!=(const int& Other) const
+		inline bool operator!=(const int& Other) const
 		{
 			return EntityIndex != Other;
 		}
 
-		FORCEINLINE operator int32() const
+		inline operator int32() const
 		{
 			return EntityIndex;
 		}
 
-		FORCEINLINE operator bool() const
+		inline operator bool() const
 		{
 			return SerialNumber && EntityIndex < NumEntities;
 		}
 
-		FORCEINLINE bool operator<(const int32 Other) const
+		inline bool operator<(const int32 Other) const
 		{
 			return SerialNumber && EntityIndex != INDEX_NONE && EntityIndex < Other;
 		}
 
-		FORCEINLINE FEntityIterator& operator++()
+		inline FEntityIterator& operator++()
 		{
 			++EntityIndex;
 #if WITH_MASSENTITY_DEBUG
@@ -210,7 +210,7 @@ public:
 			return *this;
 		}
 
-		FORCEINLINE void operator++(int)
+		inline void operator++(int)
 		{
 			++(*this);
 		}

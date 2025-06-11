@@ -106,7 +106,7 @@ struct FMassStaticMeshInstanceVisualizationMeshDesc
 			LocalTransform.Equals(Other.LocalTransform);
 	}
 	
-	friend FORCEINLINE uint32 GetTypeHash(const FMassStaticMeshInstanceVisualizationMeshDesc& MeshDesc)
+	friend inline uint32 GetTypeHash(const FMassStaticMeshInstanceVisualizationMeshDesc& MeshDesc)
 	{
 		uint32 Hash = 0x0;
 		Hash = PointerHash(MeshDesc.Mesh, Hash);
@@ -198,7 +198,7 @@ struct alignas(2) FStaticMeshInstanceVisualizationDescHandle
 		}
 	}
 
-	FORCEINLINE int32 ToIndex() const
+	inline int32 ToIndex() const
 	{
 		return IsValid() ? Index : INDEX_NONE;
 	}
@@ -643,7 +643,7 @@ public:
 	bool ShouldUseTransformOffset() const { return Desc.bUseTransformOffset; }
 	FTransform GetTransformOffset() const { return Desc.TransformOffset; }
 
-	FORCEINLINE FMassLODSignificanceRange* GetLODSignificanceRange(float LODSignificance)
+	inline FMassLODSignificanceRange* GetLODSignificanceRange(float LODSignificance)
 	{
 		for (FMassLODSignificanceRange& Range : LODSignificanceRanges)
 		{
@@ -672,7 +672,7 @@ public:
 		}
 	}
 
-	FORCEINLINE void RemoveInstance(const FMassEntityHandle EntityHandle, const float LODSignificance)
+	inline void RemoveInstance(const FMassEntityHandle EntityHandle, const float LODSignificance)
 	{
 		if (FMassLODSignificanceRange* Range = GetLODSignificanceRange(LODSignificance))
 		{
@@ -700,7 +700,7 @@ public:
 		}
 	}
 
-	FORCEINLINE void AddBatchedCustomDataFloats(const TArray<float>& CustomFloats, const float LODSignificance, const float PrevLODSignificance = -1.0f)
+	inline void AddBatchedCustomDataFloats(const TArray<float>& CustomFloats, const float LODSignificance, const float PrevLODSignificance = -1.0f)
 	{
 		if (FMassLODSignificanceRange* Range = GetLODSignificanceRange(LODSignificance))
 		{
@@ -809,7 +809,7 @@ struct FMassInstancedStaticMeshInfoArrayViewAccessDetector
 		}
 	}
 
-	FORCEINLINE FMassInstancedStaticMeshInfo& operator[](int32 Index) const
+	inline FMassInstancedStaticMeshInfo& operator[](int32 Index) const
 	{
 		return InstancedStaticMeshInfos[Index];
 	}

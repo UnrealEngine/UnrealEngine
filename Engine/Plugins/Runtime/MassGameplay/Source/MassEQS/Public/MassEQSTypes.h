@@ -101,7 +101,7 @@ public:
 		/** Reset RequestID to 0 and RequestStartTime to -1.f */
 		void Reset();
 
-		FORCEINLINE bool IsPendingResults() const { return RequestHandle.IsValid(); }
+		inline bool IsPendingResults() const { return RequestHandle.IsValid(); }
 
 		// Handle for request in MassEQSSubsystem.
 		FMassEQSRequestHandle RequestHandle = FMassEQSRequestHandle::Invalid;

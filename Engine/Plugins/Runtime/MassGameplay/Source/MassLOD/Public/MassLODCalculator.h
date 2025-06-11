@@ -54,7 +54,7 @@ struct TMassLODCalculator : public FMassLODBaseLogic
 			  typename TLODFragment,
 			  bool bCalculateLocalViewers = FLODLogic::bLocalViewersOnly,
 			  bool bCalculateVisibility = FLODLogic::bDoVisibilityLogic>
-	FORCEINLINE void CalculateLOD(FMassExecutionContext& Context,
+	inline void CalculateLOD(FMassExecutionContext& Context,
 					  			  TConstArrayView<TViewerInfoFragment> ViewersInfoList,
 					  			  TArrayView<TLODFragment> LODList)
 	{
@@ -110,7 +110,7 @@ struct TMassLODCalculator : public FMassLODBaseLogic
 			  typename TLODFragment,
 			  bool bCalculateLocalViewers = FLODLogic::bLocalViewersOnly,
 			  bool bCalculateVisibility = FLODLogic::bDoVisibilityLogic>
-	FORCEINLINE void AdjustLODFromCount(FMassExecutionContext& Context,
+	inline void AdjustLODFromCount(FMassExecutionContext& Context,
 										TConstArrayView<TViewerInfoFragment> ViewersInfoList,
 										TArrayView<TLODFragment> LODList)
 	{

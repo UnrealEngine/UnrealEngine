@@ -24,9 +24,9 @@ public:
 	{
 	}
 
-	FORCEINLINE FVector GetCachedEntityPosition() const { return EntityInfo.CachedTransform.GetLocation(); }
-	FORCEINLINE FMassEntityHandle GetEntityHandle() const { return EntityInfo.EntityHandle; }
-	FORCEINLINE void SetEntityHandle(FMassEntityHandle Handle) { EntityInfo.EntityHandle = Handle; }
+	inline FVector GetCachedEntityPosition() const { return EntityInfo.CachedTransform.GetLocation(); }
+	inline FMassEntityHandle GetEntityHandle() const { return EntityInfo.EntityHandle; }
+	inline void SetEntityHandle(FMassEntityHandle Handle) { EntityInfo.EntityHandle = Handle; }
 
 	const FMassEnvQueryEntityInfo& GetEntityInfo() const { return EntityInfo; };
 	inline bool operator==(const FMassEnvQueryEntityInfoBlueprintWrapper& Other) const { return GetEntityInfo() == Other.GetEntityInfo(); }
@@ -57,17 +57,17 @@ public:
 	//----------------------------------------------------------------------//
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MassEnvQuery|Utils")
-	static FORCEINLINE FString EntityToString(const FMassEnvQueryEntityInfoBlueprintWrapper& EntityInfo){ return EntityInfo.GetEntityHandle().DebugGetDescription(); }
+	static inline FString EntityToString(const FMassEnvQueryEntityInfoBlueprintWrapper& EntityInfo){ return EntityInfo.GetEntityHandle().DebugGetDescription(); }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MassEnvQuery|Utils")
-	static FORCEINLINE FVector GetCachedEntityPosition(const FMassEnvQueryEntityInfoBlueprintWrapper& EntityInfo) { return EntityInfo.GetCachedEntityPosition(); }
+	static inline FVector GetCachedEntityPosition(const FMassEnvQueryEntityInfoBlueprintWrapper& EntityInfo) { return EntityInfo.GetCachedEntityPosition(); }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MassEnvQuery|Utils")
 	static FVector GetCurrentEntityPosition(const AActor* Owner, const FMassEnvQueryEntityInfoBlueprintWrapper& EntityInfo);
 
 	/** Custom comparison function, as the Blueprint Equals did not seem to work. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MassEnvQuery|Utils")
-	static FORCEINLINE bool EntityComparison(const FMassEnvQueryEntityInfoBlueprintWrapper& A, const FMassEnvQueryEntityInfoBlueprintWrapper& B) { return A == B; }
+	static inline bool EntityComparison(const FMassEnvQueryEntityInfoBlueprintWrapper& A, const FMassEnvQueryEntityInfoBlueprintWrapper& B) { return A == B; }
 
 	/** Custom array-contains function, as the Blueprint version did not seem to work. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MassEnvQuery|Utils")

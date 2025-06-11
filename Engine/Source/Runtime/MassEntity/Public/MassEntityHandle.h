@@ -45,7 +45,7 @@ struct alignas(8) FMassEntityHandle
 		return Index != 0 && SerialNumber != 0;
 	}
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return IsSet();
 	}

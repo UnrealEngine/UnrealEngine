@@ -330,7 +330,7 @@ struct FMassQueryRequirementIndicesMapping
 	FMassFragmentIndicesMapping ChunkFragments;
 	FMassFragmentIndicesMapping ConstSharedFragments;
 	FMassFragmentIndicesMapping SharedFragments;
-	FORCEINLINE bool IsEmpty() const
+	inline bool IsEmpty() const
 	{
 		return EntityFragments.Num() == 0 || ChunkFragments.Num() == 0;
 	}

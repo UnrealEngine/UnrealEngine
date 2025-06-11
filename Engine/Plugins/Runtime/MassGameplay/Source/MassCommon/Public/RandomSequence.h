@@ -28,7 +28,7 @@ namespace UE::RandomSequence
 	/**
 	 * @return 32 bit fibonacci hash at specified index.
 	 */
-	FORCEINLINE uint32 FibonacciHash(const int32 SeqIndex)
+	inline uint32 FibonacciHash(const int32 SeqIndex)
 	{
 		constexpr uint32 K = 2654435769u; // 2^32 / phi (golden ratio)
 		// Offset the sequence by 1, so that index 0 is not always 0.
@@ -39,7 +39,7 @@ namespace UE::RandomSequence
 	 * Helper function to return random float.
 	 * @return A random number in [0..1]
 	 */
-	FORCEINLINE float FRand(const int32 SeqIndex)
+	inline float FRand(const int32 SeqIndex)
 	{
 		float Result;
 		*(uint32*)&Result = 0x3F800000U | (FibonacciHash(SeqIndex) >> 9);
@@ -50,7 +50,7 @@ namespace UE::RandomSequence
 	 * Helper function to return random int on specified range.
 	 * @return A random number in [0..A)
 	 */
-	FORCEINLINE int32 RandHelper(const int32 SeqIndex, const int32 A)
+	inline int32 RandHelper(const int32 SeqIndex, const int32 A)
 	{
 		return (int32)(((int64)FibonacciHash(SeqIndex) * (int64)A) >> 32);
 	}
@@ -59,7 +59,7 @@ namespace UE::RandomSequence
 	 * Helper function to return random int in specified range.
 	 * @return A random number >= Min and <= Max
 	 */
-	FORCEINLINE int32 RandRange(const int32 SeqIndex, const int32 InMin, const int32 InMax)
+	inline int32 RandRange(const int32 SeqIndex, const int32 InMin, const int32 InMax)
 	{
 		const int32 Range = (InMax - InMin) + 1;
 		return InMin + RandHelper(SeqIndex, Range);
@@ -69,7 +69,7 @@ namespace UE::RandomSequence
 	 * Helper function to return random float in specified range.
 	 * @return A random number >= Min and <= Max
 	 */
-	FORCEINLINE float FRandRange(const int32 SeqIndex, const float InMin, const float InMax)
+	inline float FRandRange(const int32 SeqIndex, const float InMin, const float InMax)
 	{
 		return InMin + (InMax - InMin) * FRand(SeqIndex);
 	}
@@ -78,13 +78,13 @@ namespace UE::RandomSequence
 	 * Helper function to return random float in specified range.
 	 * @return A random number >= Min and <= Max
 	 */
-	FORCEINLINE float RandRange(const int32 SeqIndex, const float InMin, const float InMax)
+	inline float RandRange(const int32 SeqIndex, const float InMin, const float InMax)
 	{
 		return FRandRange(SeqIndex, InMin, InMax);
 	}
 
 	UE_DEPRECATED(5.4, "Please use the correctly spelled version FibonacciHash()")
-	FORCEINLINE uint32 FibocciHash(const int32 SeqIndex)
+	inline uint32 FibocciHash(const int32 SeqIndex)
 	{
 		return FibonacciHash(SeqIndex);
 	}

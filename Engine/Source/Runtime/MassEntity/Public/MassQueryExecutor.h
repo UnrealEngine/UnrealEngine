@@ -53,13 +53,13 @@ struct FQueryExecutor
 
 protected:
 
-	FORCEINLINE UObject* GetLogOwner()
+	inline UObject* GetLogOwner()
 	{
 		return LogOwner.Get();
 	}
 
 	template<typename TAccessors, typename TFunc>
-	FORCEINLINE void ForEachEntityChunk(FMassExecutionContext& ExecutionContext, TAccessors& Accessors, const TFunc&& ExecuteFunction)
+	inline void ForEachEntityChunk(FMassExecutionContext& ExecutionContext, TAccessors& Accessors, const TFunc&& ExecuteFunction)
 	{
 		BoundQuery->ForEachEntityChunk(ExecutionContext, [&Accessors, &ExecuteFunction](FMassExecutionContext& Context)
 		{
@@ -72,7 +72,7 @@ protected:
 	}
 
 	template<typename TAccessors, typename TFunc>
-	FORCEINLINE void ParallelForEachEntityChunk(FMassExecutionContext& ExecutionContext, const TAccessors& Accessors, const TFunc&& ExecuteFunction)
+	inline void ParallelForEachEntityChunk(FMassExecutionContext& ExecutionContext, const TAccessors& Accessors, const TFunc&& ExecuteFunction)
 	{
 		BoundQuery->ParallelForEachEntityChunk(ExecutionContext, [&Accessors, &ExecuteFunction](FMassExecutionContext& Context)
 		{
@@ -88,7 +88,7 @@ protected:
 	}
 
 	template<typename TAccessors, typename TFunc>
-	FORCEINLINE void ForEachEntity(FMassExecutionContext& ExecutionContext, TAccessors& Accessors, const TFunc&& ExecuteFunction)
+	inline void ForEachEntity(FMassExecutionContext& ExecutionContext, TAccessors& Accessors, const TFunc&& ExecuteFunction)
 	{
 		BoundQuery->ForEachEntityChunk(ExecutionContext, [&Accessors, &ExecuteFunction](FMassExecutionContext& Context)
 		{
@@ -105,7 +105,7 @@ protected:
 	}
 
 	template<typename TAccessors, typename TFunc>
-	FORCEINLINE void ParallelForEachEntity(FMassExecutionContext& ExecutionContext, TAccessors& Accessors, const TFunc&& ExecuteFunction)
+	inline void ParallelForEachEntity(FMassExecutionContext& ExecutionContext, TAccessors& Accessors, const TFunc&& ExecuteFunction)
 	{
 		BoundQuery->ParallelForEachEntityChunk(ExecutionContext, [&Accessors, &ExecuteFunction](FMassExecutionContext& Context)
 		{
@@ -200,7 +200,7 @@ struct FQueryDefinition : public FQueryDefinitionBase
 		});
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		AccessorTuple.ApplyBefore([&Context](auto&... Accessor)
 		{
@@ -209,7 +209,7 @@ struct FQueryDefinition : public FQueryDefinitionBase
 	}
 
 	template <typename TFragment>
-	FORCEINLINE constexpr auto& Get()
+	inline constexpr auto& Get()
 	{
 		constexpr std::size_t Index = GetAccessorIndex<TFragment, Accessors...>();
 		return AccessorTuple.template Get<Index>();
@@ -226,26 +226,26 @@ struct FMutableFragmentAccess
 
 	FMutableFragmentAccess() = default;
 
-	FORCEINLINE TArrayView<TFragment>& Get()
+	inline TArrayView<TFragment>& Get()
 	{
 		return View;
 	}
 
-	FORCEINLINE TFragment& operator[](int32 Index)
+	inline TFragment& operator[](int32 Index)
 	{
 		return View[Index];
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements)
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements)
 	{
 		EntityQuery.AddRequirement<TFragment>(EMassFragmentAccess::ReadWrite);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		View = Context.GetMutableFragmentView<TFragment>();
 	}
@@ -263,26 +263,26 @@ struct FConstFragmentAccess
 
 	FConstFragmentAccess() = default;
 
-	FORCEINLINE const TConstArrayView<TFragment>& Get() const
+	inline const TConstArrayView<TFragment>& Get() const
 	{
 		return View;
 	}
 
-	FORCEINLINE const TFragment& operator[](int32 Index) const
+	inline const TFragment& operator[](int32 Index) const
 	{
 		return View[Index];
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddRequirement<TFragment>(EMassFragmentAccess::ReadOnly);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		View = Context.GetFragmentView<TFragment>();
 	}
@@ -300,36 +300,36 @@ struct FMutableOptionalFragmentAccess
 
 	FMutableOptionalFragmentAccess() = default;
 
-	FORCEINLINE TArrayView<TFragment>& Get() const
+	inline TArrayView<TFragment>& Get() const
 	{
 		return View;
 	}
 
-	FORCEINLINE TFragment& operator[](int32 Index) const
+	inline TFragment& operator[](int32 Index) const
 	{
 		return View[Index];
 	}
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return View.Num();
 	}
 
-	FORCEINLINE operator bool() const
+	inline operator bool() const
 	{
 		return View.Num() > 0;
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddRequirement<TFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		View = Context.GetMutableFragmentView<TFragment>();
 	}
@@ -347,36 +347,36 @@ struct FConstOptionalFragmentAccess
 
 	FConstOptionalFragmentAccess() = default;
 
-	FORCEINLINE const TConstArrayView<TFragment>& Get() const
+	inline const TConstArrayView<TFragment>& Get() const
 	{
 		return View;
 	}
 
-	FORCEINLINE const TFragment& operator[](int32 Index) const
+	inline const TFragment& operator[](int32 Index) const
 	{
 		return View[Index];
 	}
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return View.Num();
 	}
 
-	FORCEINLINE operator bool() const
+	inline operator bool() const
 	{
 		return View.Num() > 0;
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddRequirement<TFragment>(EMassFragmentAccess::ReadOnly);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		View = Context.GetFragmentView<TFragment>();
 	}
@@ -394,16 +394,16 @@ struct FMassTagRequired
 
 	FMassTagRequired() = default;
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddTagRequirement<TTag>(EMassFragmentPresence::All);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 	}
 };
@@ -413,16 +413,16 @@ struct FMassTagBlocked
 {
 	using FragmentType = TFragment;
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddTagRequirement<TFragment>(EMassFragmentPresence::None);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 	}
 };
@@ -437,33 +437,33 @@ struct FMutableSharedFragmentAccess
 
 	FMutableSharedFragmentAccess() = default;
 
-	FORCEINLINE TFragment& Get() const
+	inline TFragment& Get() const
 	{
 		check(Fragment);
 		return *Fragment;
 	}
 
-	FORCEINLINE TFragment& operator*() const
+	inline TFragment& operator*() const
 	{
 		check(Fragment);
 		return *Fragment;
 	}
 
-	FORCEINLINE TFragment* operator->() const
+	inline TFragment* operator->() const
 	{
 		return Fragment;
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddSharedRequirement<TFragment>(EMassFragmentAccess::ReadWrite);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		Fragment = &(Context.GetSharedFragment<TFragment>());
 	}
@@ -481,33 +481,33 @@ struct FConstSharedFragmentAccess
 
 	FConstSharedFragmentAccess() = default;
 
-	FORCEINLINE const TFragment& Get() const
+	inline const TFragment& Get() const
 	{
 		check(Fragment);
 		return *Fragment;
 	}
 
-	FORCEINLINE const TFragment& operator*() const
+	inline const TFragment& operator*() const
 	{
 		check(Fragment);
 		return *Fragment;
 	}
 
-	FORCEINLINE const TFragment* operator->() const
+	inline const TFragment* operator->() const
 	{
 		return Fragment;
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddConstSharedRequirement<TFragment>();
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		Fragment = &Context.GetConstSharedFragment<TFragment>();
 	}
@@ -525,33 +525,33 @@ struct FMutableChunkFragmentAccess
 
 	FMutableChunkFragmentAccess() = default;
 
-	FORCEINLINE TFragment& Get() const
+	inline TFragment& Get() const
 	{
 		check(Fragment);
 		return *Fragment;
 	}
 
-	FORCEINLINE TFragment& operator*() const
+	inline TFragment& operator*() const
 	{
 		check(Fragment);
 		return *Fragment;
 	}
 
-	FORCEINLINE TFragment* operator->() const
+	inline TFragment* operator->() const
 	{
 		return Fragment;
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddChunkRequirement<TFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		Fragment = Context.GetMutableChunkFragmentPtr<TFragment>();
 	}
@@ -569,33 +569,33 @@ struct FConstChunkFragmentAccess
 
 	FConstChunkFragmentAccess() = default;
 
-	FORCEINLINE const TFragment& Get() const
+	inline const TFragment& Get() const
 	{
 		check(Fragment);
 		return *Fragment;
 	}
 
-	FORCEINLINE const TFragment& operator*() const
+	inline const TFragment& operator*() const
 	{
 		check(Fragment);
 		return *Fragment;
 	}
 
-	FORCEINLINE const TFragment* operator->() const
+	inline const TFragment* operator->() const
 	{
 		return Fragment;
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddChunkRequirement<TFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::All);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		Fragment = Context.GetChunkFragmentPtr<TFragment>();
 	}
@@ -613,35 +613,35 @@ struct FMutableOptionalChunkFragmentAccess
 
 	FMutableOptionalChunkFragmentAccess() = default;
 
-	FORCEINLINE TFragment* Get() const
+	inline TFragment* Get() const
 	{
 		check(Fragment);
 		return Fragment;
 	}
 
-	FORCEINLINE TFragment& operator*() const
+	inline TFragment& operator*() const
 	{
 		check(Fragment);
 		return *Fragment;
 	}
 
-	FORCEINLINE TFragment* operator->() const
+	inline TFragment* operator->() const
 	{
 		return Fragment;
 	}
 
-	FORCEINLINE operator bool() { return Fragment != nullptr; }
+	inline operator bool() { return Fragment != nullptr; }
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddChunkRequirement<TFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		Fragment = Context.GetMutableChunkFragmentPtr<TFragment>();
 	}
@@ -659,38 +659,38 @@ struct FConstOptionalChunkFragmentAccess
 
 	FConstOptionalChunkFragmentAccess() = default;
 
-	FORCEINLINE const TFragment* Get()
+	inline const TFragment* Get()
 	{
 		check(Fragment);
 		return Fragment;
 	}
 
-	FORCEINLINE const TFragment& operator*() const
+	inline const TFragment& operator*() const
 	{
 		check(Fragment);
 		return *Fragment;
 	}
 
-	FORCEINLINE const TFragment* operator->() const
+	inline const TFragment* operator->() const
 	{
 		return Fragment;
 	}
 
-	FORCEINLINE operator bool() const
+	inline operator bool() const
 	{
 		return Fragment != nullptr;
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		EntityQuery.AddChunkRequirement<TFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 		Fragment = Context.GetChunkFragmentPtr<TFragment>();
 	}
@@ -708,38 +708,38 @@ struct FMutableSubsystemAccess
 
 	FMutableSubsystemAccess() = default;
 
-	FORCEINLINE TSubsystem* Get() const
+	inline TSubsystem* Get() const
 	{
 		return Subsystem;
 	}
 
-	FORCEINLINE TSubsystem& operator*() const
+	inline TSubsystem& operator*() const
 	{
 		check(Subsystem);
 		return *Subsystem;
 	}
 
-	FORCEINLINE TSubsystem* operator->() const
+	inline TSubsystem* operator->() const
 	{
 		return Subsystem;
 	}
 
-	FORCEINLINE operator bool() const
+	inline operator bool() const
 	{
 		return Subsystem != nullptr;
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		ProcessorRequirements.AddSubsystemRequirement<TSubsystem>(EMassFragmentAccess::ReadWrite);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 		Subsystem = Context.GetMutableSubsystem<TSubsystem>();
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 	}
 
@@ -756,38 +756,38 @@ struct FConstSubsystemAccess
 
 	FConstSubsystemAccess() = default;
 
-	FORCEINLINE const TSubsystem* Get() const
+	inline const TSubsystem* Get() const
 	{
 		return Subsystem;
 	}
 
-	FORCEINLINE const TSubsystem& operator*() const
+	inline const TSubsystem& operator*() const
 	{
 		check(Subsystem);
 		return *Subsystem;
 	}
 
-	FORCEINLINE const TSubsystem* operator->() const
+	inline const TSubsystem* operator->() const
 	{
 		return Subsystem;
 	}
 
-	FORCEINLINE operator bool() const
+	inline operator bool() const
 	{
 		return Subsystem != nullptr;
 	}
 
-	FORCEINLINE void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
+	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{
 		ProcessorRequirements.AddSubsystemRequirement<TSubsystem>(EMassFragmentAccess::ReadOnly);
 	}
 
-	FORCEINLINE void SetupForExecute(FMassExecutionContext& Context)
+	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
 		Subsystem = Context.GetSubsystem(TSubsystem::StaticClass());
 	}
 
-	FORCEINLINE void SetupForChunk(FMassExecutionContext& Context)
+	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
 	}
 

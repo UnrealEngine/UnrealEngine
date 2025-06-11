@@ -36,7 +36,7 @@ struct TMassLODCollector : public FMassLODBaseLogic
 			  typename TViewerInfoFragment,
 			  bool bCollectLocalViewers = FLODLogic::bLocalViewersOnly,
 			  bool bCollectDistanceToFrustum = FLODLogic::bDoVisibilityLogic>
-	FORCEINLINE void CollectLODInfo(FMassExecutionContext& Context, 
+	inline void CollectLODInfo(FMassExecutionContext& Context, 
 									TConstArrayView<TTransformFragment> TransformList, 
 									TArrayView<TViewerInfoFragment> ViewersInfoList)
 	{

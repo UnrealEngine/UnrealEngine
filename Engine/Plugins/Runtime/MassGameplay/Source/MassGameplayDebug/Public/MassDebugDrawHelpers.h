@@ -26,23 +26,23 @@ namespace UE::Mass::Debug
 		{	
 		}
 
-		FORCEINLINE void DrawSolidBox(const FVector& Center, const FVector& Extent, FColor const& Color) const
+		inline void DrawSolidBox(const FVector& Center, const FVector& Extent, FColor const& Color) const
 		{
 			const FBox Box = FBox::BuildAABB(Center, Extent);
 			LineBatcherInstance->DrawSolidBox(Box, FTransform::Identity, Color, /*DepthPriority=*/0, LifeTime);
 		}
 
-		FORCEINLINE void DrawWireBox(const FVector& Center, const FVector& Extent, FColor const& Color) const
+		inline void DrawWireBox(const FVector& Center, const FVector& Extent, FColor const& Color) const
 		{
 			LineBatcherInstance->DrawBox(Center, Extent, Color, LifeTime, /*DepthPriority=*/0, /*Thickness=*/0.f);
 		}
 
-		FORCEINLINE void DrawSphere(const FVector& Center, const float Radius, FLinearColor const& Color) const
+		inline void DrawSphere(const FVector& Center, const float Radius, FLinearColor const& Color) const
 		{
 			LineBatcherInstance->DrawSphere(Center, Radius, /*Segments=*/8, Color, LifeTime, /*DepthPriority=*/0, /*Thickness=*/0.f);
 		}
 
-		FORCEINLINE void DrawArrow(const FTransform& Transform, const float Length, FColor const& Color) const
+		inline void DrawArrow(const FTransform& Transform, const float Length, FColor const& Color) const
 		{
 			LineBatcherInstance->DrawDirectionalArrow(Transform.ToMatrixNoScale(), Color, Length, Length/5, /*DepthPriority=*/0);
 		}

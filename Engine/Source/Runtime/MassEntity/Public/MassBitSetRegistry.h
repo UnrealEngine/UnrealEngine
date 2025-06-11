@@ -89,7 +89,7 @@ namespace UE::Mass
 			 * @param BitSet the bitset instance to modify
 			 * @return A new FBitSetBuilder instance
 			 */
-			[[nodiscard]] FORCEINLINE FBitSetBuilder MakeBuilder(FBitSet& BitSet) const
+			[[nodiscard]] inline FBitSetBuilder MakeBuilder(FBitSet& BitSet) const
 			{
 				return FBitSetBuilder(StructTracker, BitSet);
 			}
@@ -98,7 +98,7 @@ namespace UE::Mass
 			 * Creates a factory for building new bitsets, essentially a FBitSetBuilder-BitSet combo.
 			 * @return A new FBitSetFactory instance.
 			 */
-			[[nodiscard]] FORCEINLINE FBitSetFactory MakeBuilder() const
+			[[nodiscard]] inline FBitSetFactory MakeBuilder() const
 			{
 				return FBitSetFactory(StructTracker);
 			}
@@ -108,7 +108,7 @@ namespace UE::Mass
 			 * @param Type the UScriptStruct representing the type to register.
 			 * @return The index assigned to the registered type.
 			 */
-			FORCEINLINE int32 RegisterType(const UScriptStruct* Type)
+			inline int32 RegisterType(const UScriptStruct* Type)
 			{
 				return StructTracker.Register(*Type);
 			}
@@ -119,7 +119,7 @@ namespace UE::Mass
 			 * @return The index assigned to the registered type.
 			 */
 			template<typename TType>
-			FORCEINLINE int32 RegisterType()
+			inline int32 RegisterType()
 			{
 				return RegisterType(TType::StaticStrict());
 			}

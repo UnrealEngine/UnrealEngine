@@ -18,7 +18,7 @@ public:
 	*/
 	virtual void GenerateItems(FEnvQueryInstance& QueryInstance) const final;
 
-	virtual FORCEINLINE bool IsCurrentlyRunningAsync() const final { return MassEQSRequestHandler.IsPendingResults(); }
+	virtual inline bool IsCurrentlyRunningAsync() const final { return MassEQSRequestHandler.IsPendingResults(); }
 
 	// To be implemented by child class:
 	// Begin IMassEQSRequestInterface
