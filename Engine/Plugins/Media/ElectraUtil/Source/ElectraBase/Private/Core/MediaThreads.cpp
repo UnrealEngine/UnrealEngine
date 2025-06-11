@@ -37,7 +37,7 @@ void FMediaRunnable::Startup()
 void FMediaRunnable::Shutdown()
 {
 	check(MediaRunnablePrivate::AsyncExecutionThread);
-	
+
 	TFunction<void()> FinishTask = []()
 	{
 		MediaRunnablePrivate::bEndForShutdown = true;
@@ -70,16 +70,17 @@ void FMediaRunnable::EnqueueAsyncTask(TFunction<void()>&& InFunctionToExecuteOnA
  */
 FMediaRunnable* FMediaRunnable::Create(int32 InCoreAffinityMask, EThreadPriority InPriority, uint32 InStackSize, const FString& InThreadName)
 {
+	uint64 AffinityMask = (uint32)InCoreAffinityMask;
 	if (InCoreAffinityMask == 0 || InCoreAffinityMask == -1)
 	{
-		InCoreAffinityMask = FPlatformAffinity::GetNoAffinityMask();
+		AffinityMask = FPlatformAffinity::GetNoAffinityMask();
 	}
 
 	FMediaRunnable* t = new FMediaRunnable;
 	if (t)
 	{
 		t->ThreadPriority = InPriority;
-		t->InitialCoreAffinity = InCoreAffinityMask;
+		t->InitialCoreAffinity = AffinityMask;
 		t->StackSize = Align((uint32)InStackSize, 16384);
 		t->ThreadName = InThreadName;
 		t->bIsStarted = false;

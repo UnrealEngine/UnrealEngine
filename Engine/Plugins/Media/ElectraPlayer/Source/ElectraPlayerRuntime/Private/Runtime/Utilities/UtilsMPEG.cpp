@@ -170,9 +170,9 @@ namespace Electra
 				return false;
 			}
 			// "Unsynchronization" is not currently supported.
-			check((InData[5] & 0x80) == 0);
 			if ((InData[5] & 0x80) != 0)
 			{
+				check(!"unsynchronization not currently supported");
 				return false;
 			}
 			// Experimental headers are not supported
@@ -275,14 +275,12 @@ namespace Electra
 				{
 					uint32 FrameID = (static_cast<uint32>(InData[0]) << 24) | (static_cast<uint32>(InData[1]) << 16) | (static_cast<uint32>(InData[2]) << 8) | static_cast<uint32>(InData[3]);
 					int32 FrameSize = (int32)GetTagSize(InData + 4);
-					check(FrameSize > 10);
 					if (FrameSize <= 10)
 					{
 						return false;
 					}
 					const uint8* const FrameEnd = InData + FrameSize;
 					uint16 Flags = (InData[8] << 8) | InData[9];
-					check((Flags & 0xc0) == 0);
 					// Ignore compressed, encrypted or grouped tags.
 					if ((Flags & 0xc0) != 0)
 					{
