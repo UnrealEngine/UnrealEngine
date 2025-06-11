@@ -43,7 +43,9 @@ protected:
 		// The input of the ParentShaderNode to connect to.
 		FString InputChannelName;
 
-		// The output name of the MaterialX node. The default name is 'out' as stated by the standard library.
+		// The output name of the MaterialX node that we need to connect to.
+		// This is the active output (e.g: the output given by an input connecting 2 nodes)
+		// The default name is 'out' as stated by the standard library. (not necessarily always the case though)
 		FString OutputName{ DefaultOutput };
 	};
 		
@@ -252,9 +254,6 @@ protected:
 	/** <image> */
 	void ConnectImageInputToOutput(const FConnectNode& Connect);
 
-	/** <convert> */
-	void ConnectConvertInputToOutput(const FConnectNode& Connect);
-
 	/** <ifgreater> */
 	void ConnectIfGreaterInputToOutput(const FConnectNode& Connect);
 
@@ -308,9 +307,6 @@ protected:
 
 	/** <texcoord> */
 	void ConnectTexCoordInputToOutput(const FConnectNode& Connect);
-
-	/** <separate2/3/4> */
-	void ConnectSeparateInputToOutput(const FConnectNode& Connect);
 
 	/** <switch> */
 	void ConnectSwitchInputToOutput(const FConnectNode& Connect);

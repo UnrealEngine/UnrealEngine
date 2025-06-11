@@ -42,9 +42,9 @@ namespace
 	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(ConductorBSDF);
 	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(SheenBSDF);
 	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(SubsurfaceBSDF);
-	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(ThinFilmBSDF);
 	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(GeneralizedSchlickBSDF);
 	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(TranslucentBSDF);
+	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(ChiangHairBSDF);
 	
 	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(UniformEDF);
 	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(ConicalEDF);
@@ -415,7 +415,10 @@ UMaterialXPipelineSettings::UMaterialXPipelineSettings()
 						TEXT("scale"),
 					},
 					// Displacement Outputs
-					TSet<FName>{TEXT("Displacement")}
+					TSet<FName>{
+						TEXT("Displacement"),
+						TEXT("Normal"), // Not part of the spec, but we have to recompute them
+					}
 				}
 			},
 			// BSDF
@@ -427,7 +430,8 @@ UMaterialXPipelineSettings::UMaterialXPipelineSettings()
 						TEXT("weight"),
 						TEXT("color"),
 						TEXT("roughness"),
-						TEXT("normal")
+						TEXT("normal"),
+						TEXT("energy_compensation"),
 					},
 					// OrenNayarDiffuse Outputs
 					TSet<FName>{
@@ -475,8 +479,12 @@ UMaterialXPipelineSettings::UMaterialXPipelineSettings()
 						TEXT("tint"),
 						TEXT("ior"),
 						TEXT("roughness"),
+						TEXT("thinfilm_thickness"),
+						TEXT("thinfilm_ior"),
 						TEXT("normal"),
-						TEXT("tangent")
+						TEXT("tangent"),
+						TEXT("distribution"),
+						TEXT("scatter_mode"),
 					},
 					// Dielectric Outputs
 					TSet<FName>{
@@ -539,6 +547,29 @@ UMaterialXPipelineSettings::UMaterialXPipelineSettings()
 				}
 			},
 			{
+				UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::ChiangHair),
+				{
+					// ChiangHair Inputs
+					TSet<FName>{
+						TEXT("tint_R"),
+						TEXT("tint_TT"),
+						TEXT("tint_TRT"),
+						TEXT("ior"),
+						TEXT("roughness_R"),
+						TEXT("roughness_TT"),
+						TEXT("roughness_TRT"),
+						TEXT("cuticle_angle"),
+						TEXT("absorption_coefficient"),
+						TEXT("normal"),
+						TEXT("curve_direction"),
+					},
+					// ChiangHair Outputs
+					TSet<FName>{
+						TEXT("Output")
+					}
+				}
+			},
+			{
 				UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::Sheen),
 				{
 					// Sheen Inputs
@@ -549,20 +580,6 @@ UMaterialXPipelineSettings::UMaterialXPipelineSettings()
 						TEXT("normal")
 					},
 					// Sheen Outputs
-					TSet<FName>{
-						TEXT("Output")
-					}
-				}
-			},
-			{
-				UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::ThinFilm),
-				{
-					// ThinFilm Inputs
-					TSet<FName>{
-						TEXT("thickness"),
-						TEXT("ior")
-					},
-					// ThinFilm Outputs
 					TSet<FName>{
 						TEXT("Output")
 					}
@@ -669,9 +686,9 @@ UInterchangeMaterialXPipeline::UInterchangeMaterialXPipeline()
 			{MATERIALX_MATERIALFUNCTION_PATH(ConductorBSDF),			  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::Conductor)},
 			{MATERIALX_MATERIALFUNCTION_PATH(SheenBSDF),				  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::Sheen)},
 			{MATERIALX_MATERIALFUNCTION_PATH(SubsurfaceBSDF),			  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::Subsurface)},
-			{MATERIALX_MATERIALFUNCTION_PATH(ThinFilmBSDF),				  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::ThinFilm)},
 			{MATERIALX_MATERIALFUNCTION_PATH(GeneralizedSchlickBSDF),	  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::GeneralizedSchlick)},
 			{MATERIALX_MATERIALFUNCTION_PATH(TranslucentBSDF),			  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::Translucent)},
+			{MATERIALX_MATERIALFUNCTION_PATH(ChiangHairBSDF),			  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::ChiangHair)},
 																		  
 			{MATERIALX_MATERIALFUNCTION_PATH(UniformEDF),				  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXEDF::Uniform)},
 			{MATERIALX_MATERIALFUNCTION_PATH(ConicalEDF),				  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXEDF::Conical)},
@@ -843,9 +860,9 @@ void UMaterialXPipelineSettings::InitPredefinedAssets()
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::Conductor), ConductorBSDFFunctionsPath, ConductorBSDFSubstratePath},
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::Sheen), SheenBSDFFunctionsPath, SheenBSDFSubstratePath},
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::Subsurface), SubsurfaceBSDFFunctionsPath, SubsurfaceBSDFSubstratePath},
-			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::ThinFilm), ThinFilmBSDFFunctionsPath, ThinFilmBSDFSubstratePath},
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::GeneralizedSchlick), GeneralizedSchlickBSDFFunctionsPath, GeneralizedSchlickBSDFSubstratePath},
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::Translucent), TranslucentBSDFFunctionsPath, TranslucentBSDFSubstratePath},
+			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXBSDF::ChiangHair), ChiangHairBSDFFunctionsPath, ChiangHairBSDFSubstratePath},
 
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXEDF::Uniform), UniformEDFFunctionsPath, UniformEDFSubstratePath},
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXEDF::Conical), ConicalEDFFunctionsPath, ConicalEDFSubstratePath},

@@ -81,8 +81,10 @@ enum class EInterchangeMaterialXBSDF : uint8
 	/** A microfacet BSDF for the back-scattering properties of cloth-like materials. */
 	Sheen,
 
-	/** Adds an iridescent thin film layer over a microfacet base BSDF. */
-	ThinFilm,
+	/* Constructs a hair BSDF based on the Chiang hair shading model [^Chiang2016]. This node does not support vertical layering. */
+	ChiangHair,
+
+	ThinFilm UE_DEPRECATED(5.7, "<thin_film_bsdf> has been removed from MaterialX 1.39.3, ThinFilm is therefore deprecated.") UMETA(hidden),
 
 	MaxBSDFCount UMETA(hidden)
 };
@@ -244,6 +246,9 @@ namespace UE
 			static constexpr const TCHAR* Exponent = TEXT("Exponent");
 			static constexpr const TCHAR* Factor = TEXT("Factor");
 			static constexpr const TCHAR* Flatness = TEXT("Flatness");
+			static constexpr const TCHAR* Float2 = TEXT("Float2");
+			static constexpr const TCHAR* Float3 = TEXT("Float3");
+			static constexpr const TCHAR* Float4 = TEXT("Float4");
 			static constexpr const TCHAR* Foreground = TEXT("Foreground");
 			static constexpr const TCHAR* Fraction = TEXT("Fraction");
 			static constexpr const TCHAR* Gamma = TEXT("Gamma");
@@ -295,13 +300,19 @@ namespace UE
 	{
 		namespace Path
 		{
+			constexpr const TCHAR* BreakOutFloat2Components = TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat2Components.BreakOutFloat2Components");
+			constexpr const TCHAR* BreakOutFloat3Components = TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components.BreakOutFloat3Components");
+			constexpr const TCHAR* BreakOutFloat4Components = TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat4Components.BreakOutFloat4Components");
 			constexpr const TCHAR* HeightToNormalSmooth = TEXT("/Engine/Functions/Engine_MaterialFunctions03/Procedurals/HeightToNormalSmooth.HeightToNormalSmooth");
 			constexpr const TCHAR* MxACEScgToRec709 = TEXT("/InterchangeAssets/Functions/MX_ACEScgToRec709.MX_ACEScgToRec709");
 			constexpr const TCHAR* MxAdobeRGBToRec709 = TEXT("/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709");
 			constexpr const TCHAR* MxArtisticIOR = TEXT("/InterchangeAssets/Functions/MX_Artistic_IOR.MX_Artistic_IOR");
 			constexpr const TCHAR* MxCircle = TEXT("/InterchangeAssets/Functions/MX_Circle.MX_Circle");
 			constexpr const TCHAR* MxCheckerboard = TEXT("/InterchangeAssets/Functions/MX_Checkerboard.MX_Checkerboard");
+			constexpr const TCHAR* MxChiangHairAbsorptionFromColor = TEXT("/InterchangeAssets/Functions/MX_ChiangHairAbsorptionFromColor.MX_ChiangHairAbsorptionFromColor");
+			constexpr const TCHAR* MxChiangHairRoughness = TEXT("/InterchangeAssets/Functions/MX_ChiangHairRoughness.MX_ChiangHairRoughness");
 			constexpr const TCHAR* MxColorCorrect = TEXT("/InterchangeAssets/Functions/MX_ColorCorrect.MX_ColorCorrect");
+			constexpr const TCHAR* MxDeonHairAbsorptionFromMelanin = TEXT("/InterchangeAssets/Functions/MX_DeonHairAbsorptionFromMelanin.MX_DeonHairAbsorptionFromMelanin");
 			constexpr const TCHAR* MxGoochShade = TEXT("/InterchangeAssets/Functions/MX_GoochShade.MX_GoochShade");
 			constexpr const TCHAR* MxHsvAdjust = TEXT("/InterchangeAssets/Functions/MX_HSVAdjust.MX_HSVAdjust");
 			constexpr const TCHAR* MxLine = TEXT("/InterchangeAssets/Functions/MX_Line.MX_Line");
@@ -798,7 +809,6 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* OrenNayarDiffuseBSDF = "oren_nayar_diffuse_bsdf";
 		static constexpr const char* SheenBSDF = "sheen_bsdf";
 		static constexpr const char* SubsurfaceBSDF= "subsurface_bsdf";
-		static constexpr const char* ThinFilmBSDF= "thin_film_bsdf";
 		static constexpr const char* TranslucentBSDF = "translucent_bsdf";
 		// EDF
 		static constexpr const char* ConicalEDF = "conical_edf";
@@ -810,6 +820,9 @@ MATERIALX_NAMESPACE_BEGIN
 		// PBR Utility Nodes
 		static constexpr const char* ArtisticIOR = "artistic_ior";
 		static constexpr const char* Blackbody = "blackbody";
+		static constexpr const char* ChiangHairAbsorptionFromColor = "chiang_hair_absorption_from_color";
+		static constexpr const char* ChiangHairRoughness = "chiang_hair_roughness";
+		static constexpr const char* DeonHairAbsorptionFromMelanin = "deon_hair_absorption_from_melanin";
 		static constexpr const char* Layer = "layer";
 		static constexpr const char* RoughnessAnisotropy = "roughness_anisotropy";
 		static constexpr const char* RoughnessDual = "roughness_dual";
