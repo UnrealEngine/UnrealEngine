@@ -34,7 +34,16 @@ namespace UE::MetaHuman::Authentication
 		void Login(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate);
 		void Logout(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate);
 		bool SetAuthHeaderForUser(TSharedRef<IHttpRequest> Request);
-		void CheckIfLoggedInAsync(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate);		
+		void CheckIfLoggedInAsync(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate);
+		bool CheckedGetAuthHandle()
+		{
+			if (!PlatformHandle.IsValid())
+			{
+				return false;
+			}
+			AuthHandle = EOS_Platform_GetAuthInterface(*PlatformHandle);
+			return true;
+		}
 	};
 
 	struct FCallbackContext
@@ -161,8 +170,12 @@ namespace UE::MetaHuman::Authentication
 
 	void FClientState::LoginUsingPersist(FCallbackContext* CallbackContext)
 	{
-		AuthHandle = EOS_Platform_GetAuthInterface(*PlatformHandle);
-
+		if (!CheckedGetAuthHandle())
+		{
+			CallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
+			return;
+		}
+		
 		EOS_Auth_Credentials Credentials = { 0 };
 		Credentials.ApiVersion = EOS_AUTH_CREDENTIALS_API_LATEST;
 
@@ -179,7 +192,11 @@ namespace UE::MetaHuman::Authentication
 
 	void FClientState::LoginUsingAccountPortal(FCallbackContext* CallbackContext)
 	{
-		AuthHandle = EOS_Platform_GetAuthInterface(*PlatformHandle);
+		if (!CheckedGetAuthHandle())
+		{
+			CallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
+			return;
+		}
 
 		EOS_Auth_Credentials Credentials = { 0 };
 		Credentials.ApiVersion = EOS_AUTH_CREDENTIALS_API_LATEST;
@@ -197,7 +214,6 @@ namespace UE::MetaHuman::Authentication
 
 	void FClientState::Init(TSharedRef<FClient> Outer, EEosEnvironmentType EosEnvironmentType, void* InReservedData)
 	{
-		// TODO: switch environment?
 		EnvironmentType = EosEnvironmentType;
 		OuterClient = Outer;
 
@@ -273,7 +289,7 @@ namespace UE::MetaHuman::Authentication
 
 	void FClientState::Logout(FOnLogoutCompleteDelegate&& InOnLogoutCompleteDelegate)
 	{
-		if (EpicAccountId != nullptr)
+		if (EpicAccountId != nullptr && PlatformHandle.IsValid())
 		{
 			// If we've just logged in with Persistent Auth
 			EOS_Auth_LogoutOptions LogoutOptions = {};
@@ -321,12 +337,12 @@ namespace UE::MetaHuman::Authentication
 
 	void FClientState::CheckIfLoggedInAsync(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate)
 	{
-		EOS_HAuth ClientAuthHandle = EOS_Platform_GetAuthInterface(*PlatformHandle);
-		// do we need more details than this?
-		if (EOS_Auth_GetLoggedInAccountsCount(ClientAuthHandle) == 0)
+		if (CheckedGetAuthHandle())
 		{
-			AuthHandle = EOS_Platform_GetAuthInterface(*PlatformHandle);
-
+			OnCheckLoggedInCompletedDelegate.ExecuteIfBound(false);
+		}		
+		if (EOS_Auth_GetLoggedInAccountsCount(AuthHandle) == 0)
+		{
 			EOS_Auth_Credentials Credentials = { 0 };
 			Credentials.ApiVersion = EOS_AUTH_CREDENTIALS_API_LATEST;
 
