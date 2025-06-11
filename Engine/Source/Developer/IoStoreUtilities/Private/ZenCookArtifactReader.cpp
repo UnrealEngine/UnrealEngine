@@ -89,7 +89,7 @@ bool FZenCookArtifactReader::IterateDirectory(const TCHAR* Directory, IPlatformF
 		FString StandardDirectory;
 		if (MakeStorageServerPath(Directory, StandardDirectory))
 		{
-			return StorageServerPlatformFile->IterateDirectory(*StandardDirectory, Visitor);
+			return StorageServerPlatformFile->IterateDirectory(Directory, Visitor);
 		}
 	}
 #endif // !UE_BUILD_SHIPPING
