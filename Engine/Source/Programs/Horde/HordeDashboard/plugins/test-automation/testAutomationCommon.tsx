@@ -444,7 +444,7 @@ class PhaseFiltersContext {
         this._names = new Map();
     }
 
-    get OutcomeOptions() {
+    get outcomeOptions() {
         return this._outcomeOptions
     }
 
