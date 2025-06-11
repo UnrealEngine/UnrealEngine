@@ -28,9 +28,20 @@ public:
 
 	FRefCountVector() = default;
 	FRefCountVector(const FRefCountVector&) = default;
-	FRefCountVector(FRefCountVector&&) = default;
+	FRefCountVector(FRefCountVector&& From) : 
+		RefCounts(MoveTemp(From.RefCounts)), FreeIndices(MoveTemp(From.FreeIndices)), UsedCount(From.UsedCount)
+	{
+		From.UsedCount = 0;
+	}
 	FRefCountVector& operator=(const FRefCountVector&) = default;
-	FRefCountVector& operator=(FRefCountVector&&) = default;
+	FRefCountVector& operator=(FRefCountVector&& From)
+	{
+		RefCounts = MoveTemp(From.RefCounts);
+		FreeIndices = MoveTemp(From.FreeIndices);
+		UsedCount = From.UsedCount;
+		From.UsedCount = 0;
+		return *this;
+	}
 
 	bool IsEmpty() const
 	{
