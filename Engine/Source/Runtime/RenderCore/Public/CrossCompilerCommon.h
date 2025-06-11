@@ -72,7 +72,7 @@ namespace CrossCompiler
 		PACKED_TYPEINDEX_MAX		= (int32)EPackedTypeIndex::Max,
 	};
 
-	static FORCEINLINE uint8 ShaderStageIndexToTypeName(uint8 ShaderStage)
+	static inline uint8 ShaderStageIndexToTypeName(uint8 ShaderStage)
 	{
 		switch (ShaderStage)
 		{
@@ -86,7 +86,7 @@ namespace CrossCompiler
 		return 0;
 	}
 
-	static FORCEINLINE uint8 PackedTypeIndexToTypeName(uint8 ArrayType)
+	static inline uint8 PackedTypeIndexToTypeName(uint8 ArrayType)
 	{
 		switch (ArrayType)
 		{
@@ -103,7 +103,7 @@ namespace CrossCompiler
 		return 0;
 	}
 
-	static FORCEINLINE uint8 PackedTypeNameToTypeIndex(uint8 ArrayName)
+	static inline uint8 PackedTypeNameToTypeIndex(uint8 ArrayName)
 	{
 		switch (ArrayName)
 		{
@@ -121,7 +121,7 @@ namespace CrossCompiler
 		return 0;
 	}
 
-	static FORCEINLINE bool IsValidPackedTypeName(EPackedTypeName TypeName)
+	static inline bool IsValidPackedTypeName(EPackedTypeName TypeName)
 	{
 		switch (TypeName)
 		{
@@ -139,7 +139,7 @@ namespace CrossCompiler
 		return false;
 	}
 
-	static FORCEINLINE EPackedTypeName PackedTypeIndexToTypeName(EPackedTypeIndex TypeIndex)
+	static inline EPackedTypeName PackedTypeIndexToTypeName(EPackedTypeIndex TypeIndex)
 	{
 		switch (TypeIndex)
 		{
@@ -156,7 +156,7 @@ namespace CrossCompiler
 		return EPackedTypeName::Invalid;
 	}
 
-	static FORCEINLINE EPackedTypeIndex PackedTypeNameToTypeIndex(EPackedTypeName TypeName)
+	static inline EPackedTypeIndex PackedTypeNameToTypeIndex(EPackedTypeName TypeName)
 	{
 		switch (TypeName)
 		{
@@ -201,14 +201,14 @@ namespace CrossCompiler
 		static constexpr int32 DepthStencilMaskIndex = MaxIndex;
 
 		/** Sets the specified bitfield in this bitmask and validates its index boundary. */
-		FORCEINLINE void EnableField(int32 Index)
+		inline void EnableField(int32 Index)
 		{
 			ensure(Index >= 0 && Index <= FShaderBindingInOutMask::MaxIndex);
 			Bitmask |= (1u << Index);
 		}
 
 		/** Returns whether the specified bitfield in this bitmask is set and validates its index boundary. */
-		FORCEINLINE bool IsFieldEnabled(int32 Index) const
+		inline bool IsFieldEnabled(int32 Index) const
 		{
 			ensure(Index >= 0 && Index <= FShaderBindingInOutMask::MaxIndex);
 			return (Bitmask & (1u << Index)) != 0;

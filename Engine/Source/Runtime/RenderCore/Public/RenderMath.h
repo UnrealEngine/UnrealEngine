@@ -13,7 +13,7 @@
 * @param ZAxis - z axis (normal)
 * @return sign of determinant either -1 or +1
 */
-FORCEINLINE float GetBasisDeterminantSign(const FVector& XAxis, const FVector& YAxis, const FVector& ZAxis)
+inline float GetBasisDeterminantSign(const FVector& XAxis, const FVector& YAxis, const FVector& ZAxis)
 {
 	FMatrix Basis(
 		FPlane(XAxis, 0),
@@ -34,7 +34,7 @@ FORCEINLINE float GetBasisDeterminantSign(const FVector& XAxis, const FVector& Y
 * @param ZAxis - z axis (normal)
 * @return sign of determinant either -127 (-1) or +1 (127)
 */
-FORCEINLINE int8 GetBasisDeterminantSignByte(const FPackedNormal& XAxis, const FPackedNormal& YAxis, const FPackedNormal& ZAxis)
+inline int8 GetBasisDeterminantSignByte(const FPackedNormal& XAxis, const FPackedNormal& YAxis, const FPackedNormal& ZAxis)
 {
 	return GetBasisDeterminantSign(XAxis.ToFVector(), YAxis.ToFVector(), ZAxis.ToFVector()) < 0 ? -127 : 127;
 }
@@ -46,7 +46,7 @@ FORCEINLINE int8 GetBasisDeterminantSignByte(const FPackedNormal& XAxis, const F
  * @return y axis (binormal)
  */
 template<typename VectorType>
-FORCEINLINE FVector GenerateYAxis(const VectorType& XAxis, const VectorType& ZAxis)
+inline FVector GenerateYAxis(const VectorType& XAxis, const VectorType& ZAxis)
 {
 	static_assert(std::is_same_v<VectorType, FPackedNormal> ||
 		std::is_same_v<VectorType, FPackedRGBA16N>, "ERROR: Must be FPackedNormal or FPackedRGBA16N");

@@ -118,7 +118,7 @@ public:
 	/** Create graph tracked SRV for a buffer from a descriptor. */
 	FRDGBufferSRVRef CreateSRV(const FRDGBufferSRVDesc& Desc);
 
-	FORCEINLINE FRDGBufferSRVRef CreateSRV(FRDGBufferRef Buffer, EPixelFormat Format)
+	inline FRDGBufferSRVRef CreateSRV(FRDGBufferRef Buffer, EPixelFormat Format)
 	{
 		return CreateSRV(FRDGBufferSRVDesc(Buffer, Format));
 	}
@@ -126,7 +126,7 @@ public:
 	/** Create graph tracked UAV for a texture from a descriptor. */
 	FRDGTextureUAVRef CreateUAV(const FRDGTextureUAVDesc& Desc, ERDGUnorderedAccessViewFlags Flags = ERDGUnorderedAccessViewFlags::None);
 
-	FORCEINLINE FRDGTextureUAVRef CreateUAV(FRDGTextureRef Texture, ERDGUnorderedAccessViewFlags Flags = ERDGUnorderedAccessViewFlags::None, EPixelFormat Format = PF_Unknown)
+	inline FRDGTextureUAVRef CreateUAV(FRDGTextureRef Texture, ERDGUnorderedAccessViewFlags Flags = ERDGUnorderedAccessViewFlags::None, EPixelFormat Format = PF_Unknown)
 	{
 		return CreateUAV(FRDGTextureUAVDesc(Texture, /* MipLevel */ 0, Format), Flags);
 	}
@@ -134,7 +134,7 @@ public:
 	/** Create graph tracked UAV for a buffer from a descriptor. */
 	FRDGBufferUAVRef CreateUAV(const FRDGBufferUAVDesc& Desc, ERDGUnorderedAccessViewFlags Flags = ERDGUnorderedAccessViewFlags::None);
 
-	FORCEINLINE FRDGBufferUAVRef CreateUAV(FRDGBufferRef Buffer, EPixelFormat Format, ERDGUnorderedAccessViewFlags Flags = ERDGUnorderedAccessViewFlags::None)
+	inline FRDGBufferUAVRef CreateUAV(FRDGBufferRef Buffer, EPixelFormat Format, ERDGUnorderedAccessViewFlags Flags = ERDGUnorderedAccessViewFlags::None)
 	{
 		return CreateUAV(FRDGBufferUAVDesc(Buffer, Format), Flags);
 	}
@@ -489,19 +489,19 @@ private:
 
 	RENDERCORE_API ERDGPassFlags OverridePassFlags(const TCHAR* PassName, ERDGPassFlags Flags) const;
 
-	FORCEINLINE FRDGPass* GetProloguePass() const
+	inline FRDGPass* GetProloguePass() const
 	{
 		return ProloguePass;
 	}
 
 	/** Returns the graph prologue pass handle. */
-	FORCEINLINE FRDGPassHandle GetProloguePassHandle() const
+	inline FRDGPassHandle GetProloguePassHandle() const
 	{
 		return FRDGPassHandle(0);
 	}
 
 	/** Returns the graph epilogue pass handle. */
-	FORCEINLINE FRDGPassHandle GetEpiloguePassHandle() const
+	inline FRDGPassHandle GetEpiloguePassHandle() const
 	{
 		checkf(EpiloguePass, TEXT("The handle is not valid until the epilogue has been added to the graph during execution."));
 		return Passes.Last();

@@ -379,7 +379,7 @@ public:
 	void FreeGPUSceneInstances();
 
 	/** return true if we need to call LazyUpdateForRendering */
-	FORCEINLINE bool NeedsIndirectLightingCacheBufferUpdate()
+	inline bool NeedsIndirectLightingCacheBufferUpdate()
 	{
 		return bIndirectLightingCacheBufferDirty;
 	}
@@ -448,15 +448,15 @@ public:
 	 * This index is only valid until a primitive is added to or removed from
 	 * the scene!
 	 */
-	FORCEINLINE int32 GetIndex() const { return PackedIndex; }
+	inline int32 GetIndex() const { return PackedIndex; }
 	/** 
 	 * Retrieves the address of the primitives index into in the scene's primitives array.
 	 * This address is only for reference purposes
 	 */
-	FORCEINLINE const int32* GetIndexAddress() const { return &PackedIndex; }
+	inline const int32* GetIndexAddress() const { return &PackedIndex; }
 
 	/** Simple comparison against the invalid values used before/after scene add/remove. */
-	FORCEINLINE bool IsIndexValid() const { return PackedIndex != INDEX_NONE && PackedIndex != MAX_int32; }
+	inline bool IsIndexValid() const { return PackedIndex != INDEX_NONE && PackedIndex != MAX_int32; }
 
 	/**
 	 * Persistent index of the primitive in the range [0, FScene::GetMaxPersistentPrimitiveIndex() ). Where the max is never higher than the high watermark of the primitives in the scene.
@@ -468,7 +468,7 @@ public:
 	 * In the future, the index will likely be refactored to persist for the lifetime of the component (to facilitate tracking data past proxy re-creates).
 	 * Note: It is not currently used to index any of the current FScene primitive arrays (use PackedIndex), though this is intended to change.
 	 */
-	FORCEINLINE FPersistentPrimitiveIndex GetPersistentIndex() const { return PersistentIndex; }
+	inline FPersistentPrimitiveIndex GetPersistentIndex() const { return PersistentIndex; }
 
 	/**
 	 * Shifts primitive position and all relevant data by an arbitrary delta.
@@ -477,7 +477,7 @@ public:
 	 */
 	void ApplyWorldOffset(FRHICommandListBase& RHICmdList, FVector InOffset);
 
-	FORCEINLINE void MarkIndirectLightingCacheBufferDirty()
+	inline void MarkIndirectLightingCacheBufferDirty()
 	{
 		if (!bIndirectLightingCacheBufferDirty)
 		{
@@ -540,7 +540,7 @@ public:
 	FString GetFullnameForDebuggingOnly() const;
 	/** Return primitive Owner actor name (for debugging only). */
 	FString GetOwnerActorNameOrLabelForDebuggingOnly() const;
-	FORCEINLINE bool ShouldCacheShadowAsStatic() const
+	inline bool ShouldCacheShadowAsStatic() const
 	{
 		return bCacheShadowAsStatic;
 	}
@@ -780,23 +780,23 @@ struct FPrimitiveOctreeSemantics
 
 	typedef FDefaultAllocator ElementAllocator;
 
-	FORCEINLINE static const FCompactBoxSphereBounds& GetBoundingBox(const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
+	inline static const FCompactBoxSphereBounds& GetBoundingBox(const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
 	{
 		return PrimitiveSceneInfoCompact.Bounds;
 	}
 
-	FORCEINLINE static bool AreElementsEqual(const FPrimitiveSceneInfoCompact& A,const FPrimitiveSceneInfoCompact& B)
+	inline static bool AreElementsEqual(const FPrimitiveSceneInfoCompact& A,const FPrimitiveSceneInfoCompact& B)
 	{
 		return A.PrimitiveSceneInfo == B.PrimitiveSceneInfo;
 	}
 
-	FORCEINLINE static void SetElementId(const FPrimitiveSceneInfoCompact& Element,FOctreeElementId2 Id)
+	inline static void SetElementId(const FPrimitiveSceneInfoCompact& Element,FOctreeElementId2 Id)
 	{
 		Element.PrimitiveSceneInfo->OctreeId = Id;
 		SetOctreeNodeIndex(Element, Id);
 	}
 
-	FORCEINLINE static void ApplyOffset(FPrimitiveSceneInfoCompact& Element, FVector Offset)
+	inline static void ApplyOffset(FPrimitiveSceneInfoCompact& Element, FVector Offset)
 	{
 		Element.Bounds.Origin+= Offset;
 	}

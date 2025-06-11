@@ -236,9 +236,9 @@ public:
 	const FShaderParametersMetadata* GetMetadata() const { return Metadata; }
 
 	/** Helpful forwards from the layout. */
-	FORCEINLINE bool HasRenderTargets() const   { return Layout->HasRenderTargets(); }
-	FORCEINLINE bool HasExternalOutputs() const { return Layout->HasExternalOutputs(); }
-	FORCEINLINE bool HasStaticSlot() const      { return Layout->HasStaticSlot(); }
+	inline bool HasRenderTargets() const   { return Layout->HasRenderTargets(); }
+	inline bool HasExternalOutputs() const { return Layout->HasExternalOutputs(); }
+	inline bool HasStaticSlot() const      { return Layout->HasStaticSlot(); }
 
 	/** Returns the number of buffer parameters present on the layout. */
 	uint32 GetBufferParameterCount() const  { return Layout->GraphBuffers.Num(); }
@@ -327,20 +327,20 @@ public:
  *  RDG raster pass by specifying 'SkipRenderPass'.
  */
 template <typename TParameterStruct>
-FORCEINLINE static FRHIRenderPassInfo GetRenderPassInfo(TParameterStruct* Parameters)
+inline static FRHIRenderPassInfo GetRenderPassInfo(TParameterStruct* Parameters)
 {
 	return FRDGParameterStruct(Parameters, TParameterStruct::FTypeInfo::GetStructMetadata()).GetRenderPassInfo();
 }
 
 template <typename TParameterStruct>
-FORCEINLINE static bool HasRenderPassInfo(TParameterStruct* Parameters)
+inline static bool HasRenderPassInfo(TParameterStruct* Parameters)
 {
 	return FRDGParameterStruct(Parameters, TParameterStruct::FTypeInfo::GetStructMetadata()).HasRenderTargets();
 }
 
 /** Helper function to get RHI global uniform buffers out of a pass parameters struct. */
 template <typename TParameterStruct>
-FORCEINLINE static FUniformBufferStaticBindings GetStaticUniformBuffers(TParameterStruct* Parameters)
+inline static FUniformBufferStaticBindings GetStaticUniformBuffers(TParameterStruct* Parameters)
 {
 	return FRDGParameterStruct(Parameters, TParameterStruct::FTypeInfo::GetStructMetadata()).GetStaticUniformBuffers();
 }

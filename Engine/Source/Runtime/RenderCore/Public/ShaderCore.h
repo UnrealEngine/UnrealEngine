@@ -1582,7 +1582,7 @@ extern void GenerateReferencedUniformBuffers(
 
 struct FUniformBufferNameSortOrder
 {
-	FORCEINLINE bool operator()(const TCHAR* Name1, const TCHAR* Name2) const
+	inline bool operator()(const TCHAR* Name1, const TCHAR* Name2) const
 	{
 		return FCString::Strcmp(Name1, Name2) < 0;
 	}

@@ -355,53 +355,53 @@ public:
 		Index = (IndexType)InIndex;
 	}
 
-	FORCEINLINE IndexType GetIndex() const { check(IsValid()); return Index; }
-	FORCEINLINE IndexType GetIndexUnchecked() const { return Index; }
-	FORCEINLINE bool IsNull()  const { return Index == kNullIndex; }
-	FORCEINLINE bool IsValid() const { return Index != kNullIndex; }
-	FORCEINLINE bool operator==(TRDGHandle Other) const { return Index == Other.Index; }
-	FORCEINLINE bool operator!=(TRDGHandle Other) const { return Index != Other.Index; }
-	FORCEINLINE bool operator<=(TRDGHandle Other) const { check(IsValid() && Other.IsValid()); return Index <= Other.Index; }
-	FORCEINLINE bool operator>=(TRDGHandle Other) const { check(IsValid() && Other.IsValid()); return Index >= Other.Index; }
-	FORCEINLINE bool operator< (TRDGHandle Other) const { check(IsValid() && Other.IsValid()); return Index <  Other.Index; }
-	FORCEINLINE bool operator> (TRDGHandle Other) const { check(IsValid() && Other.IsValid()); return Index >  Other.Index; }
+	inline IndexType GetIndex() const { check(IsValid()); return Index; }
+	inline IndexType GetIndexUnchecked() const { return Index; }
+	inline bool IsNull()  const { return Index == kNullIndex; }
+	inline bool IsValid() const { return Index != kNullIndex; }
+	inline bool operator==(TRDGHandle Other) const { return Index == Other.Index; }
+	inline bool operator!=(TRDGHandle Other) const { return Index != Other.Index; }
+	inline bool operator<=(TRDGHandle Other) const { check(IsValid() && Other.IsValid()); return Index <= Other.Index; }
+	inline bool operator>=(TRDGHandle Other) const { check(IsValid() && Other.IsValid()); return Index >= Other.Index; }
+	inline bool operator< (TRDGHandle Other) const { check(IsValid() && Other.IsValid()); return Index <  Other.Index; }
+	inline bool operator> (TRDGHandle Other) const { check(IsValid() && Other.IsValid()); return Index >  Other.Index; }
 
-	FORCEINLINE TRDGHandle& operator+=(int32 Increment)
+	inline TRDGHandle& operator+=(int32 Increment)
 	{
 		check(int64(Index + Increment) <= int64(kNullIndex));
 		Index += (IndexType)Increment;
 		return *this;
 	}
 
-	FORCEINLINE TRDGHandle& operator-=(int32 Decrement)
+	inline TRDGHandle& operator-=(int32 Decrement)
 	{
 		check(int64(Index - Decrement) > 0);
 		Index -= (IndexType)Decrement;
 		return *this;
 	}
 
-	FORCEINLINE TRDGHandle operator-(int32 Subtract) const
+	inline TRDGHandle operator-(int32 Subtract) const
 	{
 		TRDGHandle Handle = *this;
 		Handle -= Subtract;
 		return Handle;
 	}
 
-	FORCEINLINE TRDGHandle operator+(int32 Add) const
+	inline TRDGHandle operator+(int32 Add) const
 	{
 		TRDGHandle Handle = *this;
 		Handle += Add;
 		return Handle;
 	}
 
-	FORCEINLINE TRDGHandle& operator++()
+	inline TRDGHandle& operator++()
 	{
 		check(IsValid());
 		++Index;
 		return *this;
 	}
 
-	FORCEINLINE TRDGHandle& operator--()
+	inline TRDGHandle& operator--()
 	{
 		check(IsValid());
 		--Index;
@@ -409,14 +409,14 @@ public:
 	}
 
 	// Returns the min of two pass handles. Returns null if both are null; returns the valid handle if one is null.
-	FORCEINLINE static TRDGHandle Min(TRDGHandle A, TRDGHandle B)
+	inline static TRDGHandle Min(TRDGHandle A, TRDGHandle B)
 	{
 		// If either index is null is will fail the comparison.
 		return A.Index < B.Index ? A : B;
 	}
 
 	// Returns the max of two pass handles. Returns null if both are null; returns the valid handle if one is null.
-	FORCEINLINE static TRDGHandle Max(TRDGHandle A, TRDGHandle B)
+	inline static TRDGHandle Max(TRDGHandle A, TRDGHandle B)
 	{
 		// If either index is null, it will wrap around to 0 and fail the comparison.
 		return (IndexType)(A.Index + 1) > (IndexType)(B.Index + 1) ? A : B;
@@ -426,7 +426,7 @@ private:
 	static const IndexType kNullIndex = TNumericLimits<IndexType>::Max();
 	IndexType Index = kNullIndex;
 
-	friend FORCEINLINE uint32 GetTypeHash(TRDGHandle Handle)
+	friend inline uint32 GetTypeHash(TRDGHandle Handle)
 	{
 		return Handle.GetIndex();
 	}
@@ -513,42 +513,42 @@ public:
 		}
 	}
 
-	FORCEINLINE const ObjectType* Get(HandleType Handle) const
+	inline const ObjectType* Get(HandleType Handle) const
 	{
 		return Array[Handle.GetIndex()];
 	}
 
-	FORCEINLINE ObjectType* Get(HandleType Handle)
+	inline ObjectType* Get(HandleType Handle)
 	{
 		return Array[Handle.GetIndex()];
 	}
 
-	FORCEINLINE const ObjectType* operator[] (HandleType Handle) const
+	inline const ObjectType* operator[] (HandleType Handle) const
 	{
 		return Get(Handle);
 	}
 
-	FORCEINLINE ObjectType* operator[] (HandleType Handle)
+	inline ObjectType* operator[] (HandleType Handle)
 	{
 		return Get(Handle);
 	}
 
-	FORCEINLINE HandleType Begin() const
+	inline HandleType Begin() const
 	{
 		return HandleType(0);
 	}
 
-	FORCEINLINE HandleType End() const
+	inline HandleType End() const
 	{
 		return HandleType(Array.Num());
 	}
 
-	FORCEINLINE HandleType Last() const
+	inline HandleType Last() const
 	{
 		return HandleType(Array.Num() - 1);
 	}
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return Array.Num();
 	}
@@ -565,12 +565,12 @@ class TRDGHandleBitArray : public TBitArray<FRDGBitArrayAllocator>
 public:
 	using Base::Base;
 
-	FORCEINLINE FBitReference operator[](HandleType Handle)
+	inline FBitReference operator[](HandleType Handle)
 	{
 		return Base::operator[](Handle.GetIndex());
 	}
 
-	FORCEINLINE const FConstBitReference operator[](HandleType Handle) const
+	inline const FConstBitReference operator[](HandleType Handle) const
 	{
 		return Base::operator[](Handle.GetIndex());
 	}

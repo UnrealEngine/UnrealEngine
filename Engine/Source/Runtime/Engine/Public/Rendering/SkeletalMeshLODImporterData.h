@@ -505,7 +505,7 @@ public:
 	void EmptyBulkData() { BulkData.RemoveBulkData(); }
 
 	/** Returns true if no bulk data is available for this mesh. */
-	FORCEINLINE bool IsEmpty() const { return BulkData.GetBulkDataSize() == 0; }
+	inline bool IsEmpty() const { return BulkData.GetBulkDataSize() == 0; }
 };
 
 struct FInlineReductionCacheData
@@ -524,7 +524,7 @@ struct FInlineReductionCacheData
 	ENGINE_API void GetCacheGeometryInfo(uint32& LODVertexCount, uint32& LODTriCount) const;
 };
 
-FORCEINLINE FArchive& operator<<(FArchive& Ar, FInlineReductionCacheData& InlineReductionCacheData)
+inline FArchive& operator<<(FArchive& Ar, FInlineReductionCacheData& InlineReductionCacheData)
 {
 	Ar << InlineReductionCacheData.CacheLODVertexCount;
 	Ar << InlineReductionCacheData.CacheLODTriCount;
@@ -605,7 +605,7 @@ public:
 	}
 
 	/** Returns true if no bulk data is available for this mesh. */
-	FORCEINLINE bool IsEmpty() const { return BulkData.GetBulkDataSize() == 0; }
+	inline bool IsEmpty() const { return BulkData.GetBulkDataSize() == 0; }
 
 	/** Returns true if the last import version is enough to use the new build system. WE cannot rebuild asset if we did not previously store the data*/
 	bool IsBuildDataAvailable() const
@@ -651,7 +651,7 @@ namespace FWedgePositionHelper
 	/** Sorting function for vertex Z/index pairs. */
 	struct FCompareIndexAndZ
 	{
-		FORCEINLINE bool operator()(FIndexAndZ const& A, FIndexAndZ const& B) const { return A.Z < B.Z; }
+		inline bool operator()(FIndexAndZ const& A, FIndexAndZ const& B) const { return A.Z < B.Z; }
 	};
 }
 
@@ -678,7 +678,7 @@ struct FWedgeInfoOctreeSemantics
 	*
 	* @return	Bounding box of the provided octree element
 	*/
-	FORCEINLINE static FBoxCenterAndExtent GetBoundingBox(const FWedgeInfo& Element)
+	inline static FBoxCenterAndExtent GetBoundingBox(const FWedgeInfo& Element)
 	{
 		return FBoxCenterAndExtent(Element.Position, FVector::ZeroVector);
 	}
@@ -691,13 +691,13 @@ struct FWedgeInfoOctreeSemantics
 	*
 	* @return	true if both octree elements are equal, false if they are not
 	*/
-	FORCEINLINE static bool AreElementsEqual(const FWedgeInfo& A, const FWedgeInfo& B)
+	inline static bool AreElementsEqual(const FWedgeInfo& A, const FWedgeInfo& B)
 	{
 		return (A.Position == B.Position && A.WedgeIndex == B.WedgeIndex);
 	}
 
 	/** Ignored for this implementation */
-	FORCEINLINE static void SetElementId(const FWedgeInfo& Element, FOctreeElementId2 Id)
+	inline static void SetElementId(const FWedgeInfo& Element, FOctreeElementId2 Id)
 	{
 	}
 };

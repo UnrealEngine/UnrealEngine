@@ -231,7 +231,7 @@ enum class EVTRequestPageStatus
 };
 
 /** Check to see there is data available (possibly requiring waiting) given the current status */
-FORCEINLINE bool VTRequestPageStatus_HasData(EVTRequestPageStatus InStatus) { return InStatus == EVTRequestPageStatus::Pending || InStatus == EVTRequestPageStatus::Available; }
+inline bool VTRequestPageStatus_HasData(EVTRequestPageStatus InStatus) { return InStatus == EVTRequestPageStatus::Pending || InStatus == EVTRequestPageStatus::Available; }
 
 enum class EVTRequestPagePriority
 {

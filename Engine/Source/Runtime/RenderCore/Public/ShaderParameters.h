@@ -64,7 +64,7 @@ public:
 
 	RENDERCORE_API void Bind(const FShaderParameterMap& ParameterMap,const TCHAR* ParameterName, EShaderParameterFlags Flags = SPF_Optional);
 	friend RENDERCORE_API FArchive& operator<<(FArchive& Ar,FShaderParameter& P);
-	FORCEINLINE bool IsBound() const { return NumBytes > 0; }
+	inline bool IsBound() const { return NumBytes > 0; }
 	
 	inline bool IsInitialized() const 
 	{ 
@@ -125,7 +125,7 @@ public:
 		return Ar;
 	}
 
-	FORCEINLINE bool IsBound() const { return BaseIndex != 0xffff; }
+	inline bool IsBound() const { return BaseIndex != 0xffff; }
 
 	void Serialize(FArchive& Ar)
 	{

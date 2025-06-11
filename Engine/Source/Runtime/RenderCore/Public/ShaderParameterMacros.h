@@ -76,22 +76,22 @@ public:
 		: Ref(Other.Ref)
 	{ }
 
-	FORCEINLINE void operator=(const PtrType& Other)
+	inline void operator=(const PtrType& Other)
 	{
 		Ref = Other;
 	}
 
-	FORCEINLINE operator PtrType&()
+	inline operator PtrType&()
 	{
 		return Ref;
 	}
 
-	FORCEINLINE operator const PtrType&() const
+	inline operator const PtrType&() const
 	{
 		return Ref;
 	}
 
-	FORCEINLINE const PtrType& operator->() const
+	inline const PtrType& operator->() const
 	{
 		return Ref;
 	}
@@ -186,33 +186,33 @@ class alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FUniformBufferBinding
 public:
 	FUniformBufferBinding() = default;
 
-	FORCEINLINE FRHIUniformBuffer* GetUniformBuffer() const
+	inline FRHIUniformBuffer* GetUniformBuffer() const
 	{
 		return UniformBuffer;
 	}
 
-	FORCEINLINE EUniformBufferBindingFlags GetBindingFlags() const
+	inline EUniformBufferBindingFlags GetBindingFlags() const
 	{
 		return BindingFlags;
 	}
 
-	FORCEINLINE bool IsStatic() const
+	inline bool IsStatic() const
 	{
 		return EnumHasAnyFlags(BindingFlags, EUniformBufferBindingFlags::Static);
 	}
 
-	FORCEINLINE bool IsShader() const
+	inline bool IsShader() const
 	{
 		return EnumHasAnyFlags(BindingFlags, EUniformBufferBindingFlags::Shader);
 	}
 
-	FORCEINLINE operator bool() const
+	inline operator bool() const
 	{
 		return UniformBuffer != nullptr;
 	}
 
 protected:
-	FORCEINLINE FUniformBufferBinding(const FUniformBufferRHIRef& InUniformBuffer, EUniformBufferBindingFlags InBindingFlags)
+	inline FUniformBufferBinding(const FUniformBufferRHIRef& InUniformBuffer, EUniformBufferBindingFlags InBindingFlags)
 		: UniformBuffer(InUniformBuffer)
 		, BindingFlags(InBindingFlags)
 	{}
@@ -245,12 +245,12 @@ public:
 #endif
 	}
 
-	FORCEINLINE TUniformBufferRef<TBufferStruct> GetUniformBufferRef() const
+	inline TUniformBufferRef<TBufferStruct> GetUniformBufferRef() const
 	{
 		return TUniformBufferRef<TBufferStruct>(FUniformBufferBinding::GetUniformBuffer());
 	}
 
-	FORCEINLINE TRDGUniformBuffer<TBufferStruct>* operator->() const
+	inline TRDGUniformBuffer<TBufferStruct>* operator->() const
 	{
 		return GetUniformBuffer();
 	}
@@ -273,32 +273,32 @@ class alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FRDGUniformBufferBinding
 public:
 	FRDGUniformBufferBinding() = default;
 
-	FORCEINLINE FRDGUniformBuffer* GetUniformBuffer() const
+	inline FRDGUniformBuffer* GetUniformBuffer() const
 	{
 		return UniformBuffer;
 	}
 
-	FORCEINLINE EUniformBufferBindingFlags GetBindingFlags() const
+	inline EUniformBufferBindingFlags GetBindingFlags() const
 	{
 		return BindingFlags;
 	}
 
-	FORCEINLINE bool IsStatic() const
+	inline bool IsStatic() const
 	{
 		return EnumHasAnyFlags(BindingFlags, EUniformBufferBindingFlags::Static);
 	}
 
-	FORCEINLINE bool IsShader() const
+	inline bool IsShader() const
 	{
 		return EnumHasAnyFlags(BindingFlags, EUniformBufferBindingFlags::Shader);
 	}
 
-	FORCEINLINE operator bool() const
+	inline operator bool() const
 	{
 		return UniformBuffer != nullptr;
 	}
 
-	FORCEINLINE FRDGUniformBuffer* operator->() const
+	inline FRDGUniformBuffer* operator->() const
 	{
 		return UniformBuffer;
 	}
@@ -337,12 +337,12 @@ public:
 #endif
 	}
 
-	FORCEINLINE TRDGUniformBuffer<TBufferStruct>* GetUniformBuffer() const
+	inline TRDGUniformBuffer<TBufferStruct>* GetUniformBuffer() const
 	{
 		return static_cast<TRDGUniformBuffer<TBufferStruct>*>(FRDGUniformBufferBinding::GetUniformBuffer());
 	}
 
-	FORCEINLINE TRDGUniformBuffer<TBufferStruct>* operator->() const
+	inline TRDGUniformBuffer<TBufferStruct>* operator->() const
 	{
 		return GetUniformBuffer();
 	}
@@ -373,31 +373,31 @@ public:
 		check(IsValidAccess(InAccess));
 	}
 
-	FORCEINLINE FRDGBuffer* GetBuffer() const { return Buffer; }
-	FORCEINLINE ERHIAccess  GetAccess() const { return Access; }
+	inline FRDGBuffer* GetBuffer() const { return Buffer; }
+	inline ERHIAccess  GetAccess() const { return Access; }
 
-	FORCEINLINE operator bool() const
+	inline operator bool() const
 	{
 		return Buffer != nullptr;
 	}
 
-	FORCEINLINE FRDGBuffer* operator->() const
+	inline FRDGBuffer* operator->() const
 	{
 		check(Buffer);
 		return Buffer;
 	}
 
-	FORCEINLINE operator FRDGBuffer*() const
+	inline operator FRDGBuffer*() const
 	{
 		return Buffer;
 	}
 
-	FORCEINLINE bool operator==(const FRDGBufferAccess& RHS) const
+	inline bool operator==(const FRDGBufferAccess& RHS) const
 	{
 		return Buffer == RHS.Buffer && Access == RHS.Access;
 	}
 
-	FORCEINLINE bool operator!=(const FRDGBufferAccess& RHS) const
+	inline bool operator!=(const FRDGBufferAccess& RHS) const
 	{
 		return Buffer != RHS.Buffer || Access != RHS.Access;
 	}
@@ -440,32 +440,32 @@ public:
 	RENDERCORE_API FRDGTextureAccess(FRDGTextureSRV* InTextureSRV, ERHIAccess InAccess);
 	RENDERCORE_API FRDGTextureAccess(FRDGTextureUAV* InTextureUAV, ERHIAccess InAccess);
 
-	FORCEINLINE FRDGTexture* GetTexture() const { return Texture; }
-	FORCEINLINE FRDGTextureSubresourceRange GetSubresourceRange() const { return SubresourceRange; }
-	FORCEINLINE ERHIAccess GetAccess() const  { return Access; }
+	inline FRDGTexture* GetTexture() const { return Texture; }
+	inline FRDGTextureSubresourceRange GetSubresourceRange() const { return SubresourceRange; }
+	inline ERHIAccess GetAccess() const  { return Access; }
 
-	FORCEINLINE operator bool() const
+	inline operator bool() const
 	{
 		return Texture != nullptr;
 	}
 
-	FORCEINLINE FRDGTexture* operator->() const
+	inline FRDGTexture* operator->() const
 	{
 		check(Texture);
 		return Texture;
 	}
 
-	FORCEINLINE operator FRDGTexture*() const
+	inline operator FRDGTexture*() const
 	{
 		return Texture;
 	}
 
-	FORCEINLINE bool operator==(const FRDGTextureAccess& RHS) const
+	inline bool operator==(const FRDGTextureAccess& RHS) const
 	{
 		return Texture == RHS.Texture && Access == RHS.Access;
 	}
 
-	FORCEINLINE bool operator!=(const FRDGTextureAccess& RHS) const
+	inline bool operator!=(const FRDGTextureAccess& RHS) const
 	{
 		return Texture != RHS.Texture || Access != RHS.Access;
 	}
@@ -634,7 +634,7 @@ struct FDepthStencilBinding
 	 *
 	 * Notes: Load and store action are on explicit without default values, to force the user to not forget one of these.
 	 */
-	FORCEINLINE FDepthStencilBinding(
+	inline FDepthStencilBinding(
 		FRDGTexture* InTexture,
 		ERenderTargetLoadAction InDepthLoadAction,
 		ERenderTargetLoadAction InStencilLoadAction,
@@ -648,7 +648,7 @@ struct FDepthStencilBinding
 		check(Validate());
 	}
 
-	FORCEINLINE FDepthStencilBinding(
+	inline FDepthStencilBinding(
 		FRDGTexture* InTexture,
 		FRDGTexture* InResolveTexture,
 		ERenderTargetLoadAction InDepthLoadAction,
@@ -663,7 +663,7 @@ struct FDepthStencilBinding
 		check(Validate());
 	}
 
-	FORCEINLINE FDepthStencilBinding(
+	inline FDepthStencilBinding(
 		FRDGTexture* InTexture,
 		ERenderTargetLoadAction InDepthLoadAction,
 		FExclusiveDepthStencil InDepthStencilAccess)
@@ -675,7 +675,7 @@ struct FDepthStencilBinding
 		check(Validate());
 	}
 
-	FORCEINLINE FDepthStencilBinding(
+	inline FDepthStencilBinding(
 		FRDGTexture* InTexture,
 		FRDGTexture* InResolveTexture,
 		ERenderTargetLoadAction InDepthLoadAction,
@@ -688,23 +688,23 @@ struct FDepthStencilBinding
 		check(Validate());
 	}
 
-	FORCEINLINE FRDGTexture* GetTexture() const
+	inline FRDGTexture* GetTexture() const
 	{
 		return Texture;
 	}
-	FORCEINLINE FRDGTexture* GetResolveTexture() const
+	inline FRDGTexture* GetResolveTexture() const
 	{
 		return ResolveTexture;
 	}
-	FORCEINLINE ERenderTargetLoadAction GetDepthLoadAction() const
+	inline ERenderTargetLoadAction GetDepthLoadAction() const
 	{
 		return DepthLoadAction;
 	}
-	FORCEINLINE ERenderTargetLoadAction GetStencilLoadAction() const
+	inline ERenderTargetLoadAction GetStencilLoadAction() const
 	{
 		return StencilLoadAction;
 	}
-	FORCEINLINE FExclusiveDepthStencil GetDepthStencilAccess() const
+	inline FExclusiveDepthStencil GetDepthStencilAccess() const
 	{
 		return DepthStencilAccess;
 	}
@@ -878,7 +878,7 @@ template<typename TElement, uint32 NumElements>
 class alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) TShaderResourceParameterArray : public TStaticArray<TElement, NumElements, SHADER_PARAMETER_POINTER_ALIGNMENT>
 {
 public:
-	FORCEINLINE TShaderResourceParameterArray()
+	inline TShaderResourceParameterArray()
 	{
 		for (uint32 i = 0; i < NumElements; i++)
 		{

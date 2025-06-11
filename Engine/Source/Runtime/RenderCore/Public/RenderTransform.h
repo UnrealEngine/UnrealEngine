@@ -31,7 +31,7 @@ public:
 	FRenderTransform& operator=(FRenderTransform&&) = default;
 	FRenderTransform& operator=(const FRenderTransform&) = default;
 
-	FORCEINLINE FRenderTransform(const FVector3f& InXAxis, const FVector3f& InYAxis, const FVector3f& InZAxis, const FVector3f& InOrigin)
+	inline FRenderTransform(const FVector3f& InXAxis, const FVector3f& InYAxis, const FVector3f& InZAxis, const FVector3f& InOrigin)
 	{
 		TransformRows[0] = InXAxis;
 		TransformRows[1] = InYAxis;
@@ -39,7 +39,7 @@ public:
 		Origin = InOrigin;
 	}
 
-	FORCEINLINE FRenderTransform(const FMatrix44f& M)
+	inline FRenderTransform(const FMatrix44f& M)
 	{
 		TransformRows[0]	= FVector3f(M.M[0][0], M.M[0][1], M.M[0][2]);
 		TransformRows[1]	= FVector3f(M.M[1][0], M.M[1][1], M.M[1][2]);
@@ -47,7 +47,7 @@ public:
 		Origin				= FVector3f(M.M[3][0], M.M[3][1], M.M[3][2]);
 	}
 
-	FORCEINLINE FRenderTransform(const FMatrix44d& M)
+	inline FRenderTransform(const FMatrix44d& M)
 	{
 		// LWC_TODO: Precision loss
 		TransformRows[0] = FVector3f((float)M.M[0][0], (float)M.M[0][1], (float)M.M[0][2]);
@@ -56,7 +56,7 @@ public:
 		Origin = FVector3f((float)M.M[3][0], (float)M.M[3][1], (float)M.M[3][2]);
 	}
 
-	FORCEINLINE FRenderTransform& operator=(const FMatrix44f& From)
+	inline FRenderTransform& operator=(const FMatrix44f& From)
 	{
 		TransformRows[0]	= FVector3f(From.M[0][0], From.M[0][1], From.M[0][2]);
 		TransformRows[1]	= FVector3f(From.M[1][0], From.M[1][1], From.M[1][2]);
@@ -65,7 +65,7 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE FRenderTransform& operator=(const FMatrix44d& From)
+	inline FRenderTransform& operator=(const FMatrix44d& From)
 	{
 		// LWC_TODO: Precision loss
 		TransformRows[0] = FVector3f((float)From.M[0][0], (float)From.M[0][1], (float)From.M[0][2]);
@@ -75,7 +75,7 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE bool Equals(const FRenderTransform& Other, float Tolerance = UE_KINDA_SMALL_NUMBER) const
+	inline bool Equals(const FRenderTransform& Other, float Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return
 			TransformRows[0].Equals(Other.TransformRows[0], Tolerance) &&
@@ -84,7 +84,7 @@ public:
 			Origin.Equals(Other.Origin, Tolerance);
 	}
 
-	FORCEINLINE FMatrix44f ToMatrix44f() const
+	inline FMatrix44f ToMatrix44f() const
 	{
 		FMatrix44f Matrix;
 	#if PLATFORM_ENABLE_VECTORINTRINSICS
@@ -119,12 +119,12 @@ public:
 		return Matrix;
 	}
 
-	FORCEINLINE FMatrix ToMatrix() const
+	inline FMatrix ToMatrix() const
 	{
 		return (FMatrix)ToMatrix44f();
 	}
 
-	FORCEINLINE void To3x4MatrixTranspose(float* Result) const
+	inline void To3x4MatrixTranspose(float* Result) const
 	{
 		float* RESTRICT Dest = Result;
 
@@ -164,7 +164,7 @@ public:
 	#endif
 	}
 
-	FORCEINLINE FRenderTransform operator* (const FRenderTransform& Other) const
+	inline FRenderTransform operator* (const FRenderTransform& Other) const
 	{
 		// Use vectorized 4x4 implementation
 		const FMatrix44f LHS = ToMatrix44f();
@@ -172,14 +172,14 @@ public:
 		return (LHS * RHS);
 	}
 
-	FORCEINLINE FRenderTransform operator* (const FMatrix44f& Other) const
+	inline FRenderTransform operator* (const FMatrix44f& Other) const
 	{
 		// Use vectorized 4x4 implementation
 		const FMatrix44f LHS = ToMatrix44f();
 		return (LHS * Other);
 	}
 
-	FORCEINLINE float RotDeterminant() const
+	inline float RotDeterminant() const
 	{
 		return
 			TransformRows[0].X * (TransformRows[1].Y * TransformRows[2].Z - TransformRows[1].Z * TransformRows[2].Y) -
@@ -187,19 +187,19 @@ public:
 			TransformRows[2].X * (TransformRows[0].Y * TransformRows[1].Z - TransformRows[0].Z * TransformRows[1].Y);
 	}
 
-	FORCEINLINE FRenderTransform Inverse() const
+	inline FRenderTransform Inverse() const
 	{
 		// Use vectorized 4x4 implementation
 		return ToMatrix44f().Inverse();
 	}
 
-	FORCEINLINE FRenderTransform InverseFast() const
+	inline FRenderTransform InverseFast() const
 	{
 		// Use vectorized 4x4 implementation
 		return ToMatrix44f().InverseFast();
 	}
 
-	FORCEINLINE FVector3f GetScale() const
+	inline FVector3f GetScale() const
 	{
 		// Extract per axis scales
 		FVector3f Scale;
@@ -209,7 +209,7 @@ public:
 		return Scale;
 	}
 
-	FORCEINLINE bool IsScaleNonUniform() const
+	inline bool IsScaleNonUniform() const
 	{
 		const FVector3f Scale = GetScale();
 		return
@@ -220,7 +220,7 @@ public:
 		);
 	}
 
-	FORCEINLINE void Orthogonalize()
+	inline void Orthogonalize()
 	{
 		FVector3f X = TransformRows[0];
 		FVector3f Y = TransformRows[1];
@@ -241,7 +241,7 @@ public:
 		TransformRows[2] = Z;
 	}
 
-	FORCEINLINE void SetIdentity()
+	inline void SetIdentity()
 	{
 		TransformRows[0] = FVector3f(1.0f, 0.0f, 0.0f);
 		TransformRows[1] = FVector3f(0.0f, 1.0f, 0.0f);
@@ -256,7 +256,7 @@ public:
 	 * @param T Reference to the render transform being serialized.
 	 * @return Reference to the Archive after serialization.
 	 */
-	FORCEINLINE friend FArchive& operator<< (FArchive& Ar, FRenderTransform& T)
+	inline friend FArchive& operator<< (FArchive& Ar, FRenderTransform& T)
 	{
 		Ar << T.TransformRows[0].X << T.TransformRows[0].Y << T.TransformRows[0].Z;
 		Ar << T.TransformRows[1].X << T.TransformRows[1].Y << T.TransformRows[1].Z;
@@ -274,48 +274,48 @@ struct FRenderBounds
 	FVector3f Max;
 
 public:
-	FORCEINLINE FRenderBounds()
+	inline FRenderBounds()
 	: Min( MAX_flt,  MAX_flt,  MAX_flt)
 	, Max(-MAX_flt, -MAX_flt, -MAX_flt)
 	{
 	}
 
-	FORCEINLINE FRenderBounds(const FVector3f& InMin, const FVector3f& InMax)
+	inline FRenderBounds(const FVector3f& InMin, const FVector3f& InMax)
 	: Min(InMin)
 	, Max(InMax)
 	{
 	}
 
-	FORCEINLINE FRenderBounds(const FBox& Box)
+	inline FRenderBounds(const FBox& Box)
 	{
 		Min = FVector3f(Box.Min);	//LWC_TODO: Precision loss
 		Max = FVector3f(Box.Max);	//LWC_TODO: Precision loss
 	}
 
-	FORCEINLINE FRenderBounds(const FBoxSphereBounds& Bounds)
+	inline FRenderBounds(const FBoxSphereBounds& Bounds)
 	{
 		Min = FVector3f(Bounds.Origin - Bounds.BoxExtent);	//LWC_TODO: Precision loss
 		Max = FVector3f(Bounds.Origin + Bounds.BoxExtent);	//LWC_TODO: Precision loss
 	}
 
-	FORCEINLINE FBox ToBox() const
+	inline FBox ToBox() const
 	{
 		return FBox(FVector(Min), FVector(Max));
 	}
 
-	FORCEINLINE FBoxSphereBounds ToBoxSphereBounds() const
+	inline FBoxSphereBounds ToBoxSphereBounds() const
 	{
 		return FBoxSphereBounds(ToBox());
 	}
 
-	FORCEINLINE FRenderBounds& operator = (const FVector3f& Other)
+	inline FRenderBounds& operator = (const FVector3f& Other)
 	{
 		Min = Other;
 		Max = Other;
 		return *this;
 	}
 
-	FORCEINLINE FRenderBounds& operator += (const FVector3f& Other)
+	inline FRenderBounds& operator += (const FVector3f& Other)
 	{
 		const VectorRegister VecOther = VectorLoadFloat3(&Other.X);
 		VectorStoreFloat3(VectorMin(VectorLoadFloat3(&Min.X), VecOther), &Min);
@@ -323,44 +323,44 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE FRenderBounds& operator += (const FRenderBounds& Other)
+	inline FRenderBounds& operator += (const FRenderBounds& Other)
 	{
 		VectorStoreFloat3(VectorMin(VectorLoadFloat3(&Min), VectorLoadFloat3(&Other.Min)), &Min);
 		VectorStoreFloat3(VectorMax(VectorLoadFloat3(&Max), VectorLoadFloat3(&Other.Max)), &Max);
 		return *this;
 	}
 
-	FORCEINLINE FRenderBounds operator+ (const FRenderBounds& Other) const
+	inline FRenderBounds operator+ (const FRenderBounds& Other) const
 	{
 		return FRenderBounds(*this) += Other;
 	}
 
-	FORCEINLINE bool Equals(const FRenderBounds& Other, float Tolerance = UE_KINDA_SMALL_NUMBER) const
+	inline bool Equals(const FRenderBounds& Other, float Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return Min.Equals(Other.Min, Tolerance) && Max.Equals(Other.Max, Tolerance);
 	}
 
-	FORCEINLINE const FVector3f& GetMin() const
+	inline const FVector3f& GetMin() const
 	{
 		return Min;
 	}
 
-	FORCEINLINE const FVector3f& GetMax() const
+	inline const FVector3f& GetMax() const
 	{
 		return Max;
 	}
 
-	FORCEINLINE FVector3f GetCenter() const
+	inline FVector3f GetCenter() const
 	{
 		return (Max + Min) * 0.5f;
 	}
 
-	FORCEINLINE FVector3f GetExtent() const
+	inline FVector3f GetExtent() const
 	{
 		return (Max - Min) * 0.5f;
 	}
 
-	FORCEINLINE float GetSurfaceArea() const
+	inline float GetSurfaceArea() const
 	{
 		FVector3f Size = Max - Min;
 		return 0.5f * (Size.X * Size.Y + Size.X * Size.Z + Size.Y * Size.Z);
@@ -389,7 +389,7 @@ public:
 	 * @param Point Point
 	 * @return Squared distance to specified point
 	 */
-	FORCEINLINE float ComputeSquaredDistanceToPoint(const FVector3f& Point) const
+	inline float ComputeSquaredDistanceToPoint(const FVector3f& Point) const
 	{
 		FVector3f AxisDistances = (Point - GetCenter()).GetAbs() - GetExtent();
 		AxisDistances = FVector3f::Max(AxisDistances, FVector3f(0.0f, 0.0f, 0.0f));
@@ -403,7 +403,7 @@ public:
 	 * @param B Reference to the render bounds being serialized.
 	 * @return Reference to the Archive after serialization.
 	 */
-	FORCEINLINE friend FArchive& operator<< (FArchive& Ar, FRenderBounds& B)
+	inline friend FArchive& operator<< (FArchive& Ar, FRenderBounds& B)
 	{
 		Ar << B.Min;
 		Ar << B.Max;
@@ -413,7 +413,7 @@ public:
 
 
 // [Frisvad 2012, "Building an Orthonormal Basis from a 3D Unit Vector Without Normalization"]
-FORCEINLINE void GetHemiOrthoBasis( FVector3f& BasisX, FVector3f& BasisY, const FVector3f& BasisZ )
+inline void GetHemiOrthoBasis( FVector3f& BasisX, FVector3f& BasisY, const FVector3f& BasisZ )
 {
 	float A = 1.0f / ( 1.0f + BasisZ.Z );
 	float B = -BasisZ.X * BasisZ.Y * A;
@@ -421,13 +421,13 @@ FORCEINLINE void GetHemiOrthoBasis( FVector3f& BasisX, FVector3f& BasisY, const 
 	BasisY = FVector3f( B, 1.0f - BasisZ.Y * BasisZ.Y * A, -BasisZ.Y );
 }
 
-FORCEINLINE FVector2f UnitVectorToHemiOctahedron( const FVector3f& N )
+inline FVector2f UnitVectorToHemiOctahedron( const FVector3f& N )
 {
 	float Sum = FMath::Abs( N.X ) + FMath::Abs( N.Y ) + FMath::Abs( N.Z );
 	return FVector2f( N.X + N.Y, N.X - N.Y ) / Sum;
 }
 
-FORCEINLINE FVector3f HemiOctahedronToUnitVector( const FVector2f& Oct )
+inline FVector3f HemiOctahedronToUnitVector( const FVector2f& Oct )
 {
 	FVector3f N;
 	N.X = Oct.X + Oct.Y;
@@ -448,8 +448,8 @@ struct FCompressedTransform
 	uint16		Rotation[4];		// 2B padding
 	uint16		Scale_SharedExp[4];	// 1B padding if SignMantissaBits == 16
 
-	FORCEINLINE FCompressedTransform() {}
-	FORCEINLINE_DEBUGGABLE FCompressedTransform( const FRenderTransform& In )
+	inline FCompressedTransform() {}
+	inline FCompressedTransform( const FRenderTransform& In )
 	{
 		Translation = In.Origin;
 
@@ -547,7 +547,7 @@ struct FCompressedTransform
 		}
 	}
 
-	FORCEINLINE FRenderTransform ToRenderTransform() const
+	inline FRenderTransform ToRenderTransform() const
 	{
 		FRenderTransform Out;
 

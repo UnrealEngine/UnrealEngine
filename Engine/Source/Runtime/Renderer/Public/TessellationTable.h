@@ -40,13 +40,13 @@ private:
 	TArray< uint32 >		Indexes;
 };
 
-FORCEINLINE uint32 FTessellationTable::GetNumVerts( int32 Pattern ) const
+inline uint32 FTessellationTable::GetNumVerts( int32 Pattern ) const
 {
 	return	OffsetTable[ Pattern + 1 ].X -
 			OffsetTable[ Pattern ].X;
 }
 
-FORCEINLINE uint32 FTessellationTable::GetNumTris( int32 Pattern ) const
+inline uint32 FTessellationTable::GetNumTris( int32 Pattern ) const
 {
 	return	OffsetTable[ Pattern + 1 ].Y -
 			OffsetTable[ Pattern ].Y;

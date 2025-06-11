@@ -453,7 +453,7 @@ struct FShaderCompilerError
 		float b = a;
 				  ^
 	*/
-	FORCEINLINE bool HasLineMarker() const
+	inline bool HasLineMarker() const
 	{
 		return !HighlightedLine.IsEmpty() && !HighlightedLineMarker.IsEmpty();
 	}
@@ -702,7 +702,7 @@ struct FShaderPreprocessDependency
 	uint32						ResultPathUniqueIndex;	// Index of first instance of a given result path in Dependencies array
 	FShaderSharedAnsiStringPtr	StrippedSource;			// Source with comments stripped out, and converted to ANSICHAR (output of ShaderConvertAndStripComments)
 
-	FORCEINLINE bool EqualsPathInSource(const ANSICHAR* InPathInSource, int32 InPathInSourceLen, FXxHash64 InPathInSourceHash, const ANSICHAR* InParentPath) const
+	inline bool EqualsPathInSource(const ANSICHAR* InPathInSource, int32 InPathInSourceLen, FXxHash64 InPathInSourceHash, const ANSICHAR* InParentPath) const
 	{
 		// PathInSource is case sensitive, ParentPath is case insensitive.
 		// If the path is absolute (starts with '/'), then the parent path isn't relevant, and shouldn't be checked.
@@ -712,12 +712,12 @@ struct FShaderPreprocessDependency
 			!FCStringAnsi::Strncmp(PathInSource.GetData(), InPathInSource, InPathInSourceLen);
 	}
 
-	FORCEINLINE bool EqualsResultPath(const FString& InResultPath, uint32 InResultPathHash) const
+	inline bool EqualsResultPath(const FString& InResultPath, uint32 InResultPathHash) const
 	{
 		return (ResultPathHash == InResultPathHash) && InResultPath.Equals(ResultPath.GetData(), ESearchCase::IgnoreCase);
 	}
 
-	FORCEINLINE bool EqualsResultPath(const ANSICHAR* InResultPath, uint32 InResultPathHash) const
+	inline bool EqualsResultPath(const ANSICHAR* InResultPath, uint32 InResultPathHash) const
 	{
 		return (ResultPathHash == InResultPathHash) && !FCStringAnsi::Stricmp(ResultPath.GetData(), InResultPath);
 	}

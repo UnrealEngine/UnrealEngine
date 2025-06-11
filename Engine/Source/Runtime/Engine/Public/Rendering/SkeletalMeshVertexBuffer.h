@@ -22,7 +22,7 @@ struct TGPUSkinVertexBase
 	// Normal
 	FPackedNormal	TangentZ;
 
-	FORCEINLINE FVector3f GetTangentY() const
+	inline FVector3f GetTangentY() const
 	{
 		return FVector3f(GenerateYAxis(TangentX, TangentZ));
 	}

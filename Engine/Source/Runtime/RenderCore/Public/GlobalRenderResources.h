@@ -186,7 +186,7 @@ struct FGlobalDynamicVertexBufferAllocation
 	uint32 VertexOffset = 0;
 
 	/** Returns true if the allocation is valid. */
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return Buffer != nullptr;
 	}
@@ -254,7 +254,7 @@ struct FGlobalDynamicIndexBufferAllocation
 	uint32 FirstIndex = 0;
 
 	/** Returns true if the allocation is valid. */
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return Buffer != nullptr;
 	}
@@ -316,7 +316,7 @@ public:
 	 * @returns an FAllocation with information regarding the allocated memory.
 	 */
 	template <typename IndexType>
-	FORCEINLINE FAllocationEx Allocate(uint32 NumIndices)
+	inline FAllocationEx Allocate(uint32 NumIndices)
 	{
 		return FAllocationEx(Allocate(NumIndices, sizeof(IndexType)), NumIndices, sizeof(IndexType));
 	}

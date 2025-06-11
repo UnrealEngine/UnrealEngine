@@ -21,22 +21,22 @@ struct TStaticMeshVertexTangentDatum
 	TangentTypeT TangentX;
 	TangentTypeT TangentZ;
 
-	FORCEINLINE FVector3f GetTangentX() const
+	inline FVector3f GetTangentX() const
 	{
 		return FVector3f(TangentX.ToFVector());
 	}
 
-	FORCEINLINE FVector4f GetTangentZ() const
+	inline FVector4f GetTangentZ() const
 	{
 		return TangentZ.ToFVector4f();
 	}
 
-	FORCEINLINE FVector3f GetTangentY() const
+	inline FVector3f GetTangentY() const
 	{
 		return FVector3f(GenerateYAxis(TangentX, TangentZ));
 	}
 
-	FORCEINLINE void SetTangents(FVector3f X, FVector3f Y, FVector3f Z)
+	inline void SetTangents(FVector3f X, FVector3f Y, FVector3f Z)
 	{
 		TangentX = X;
 		TangentZ = FVector4f(Z.X, Z.Y, Z.Z, GetBasisDeterminantSign(FVector3d(X), FVector3d(Y), FVector3d(Z)));
@@ -62,12 +62,12 @@ struct TStaticMeshVertexUVsDatum
 {
 	UVTypeT UVs;
 
-	FORCEINLINE FVector2f GetUV() const
+	inline FVector2f GetUV() const
 	{
 		return UVs;
 	}
 
-	FORCEINLINE void SetUV(FVector2f UV)
+	inline void SetUV(FVector2f UV)
 	{
 		UVs = UV;
 	}
@@ -229,7 +229,7 @@ public:
 	ENGINE_API void operator=(const FStaticMeshVertexBuffer &Other);
 
 	template<EStaticMeshVertexTangentBasisType TangentBasisTypeT>
-	FORCEINLINE_DEBUGGABLE FVector4f VertexTangentX_Typed(uint32 VertexIndex)const
+	inline FVector4f VertexTangentX_Typed(uint32 VertexIndex)const
 	{
 		typedef TStaticMeshVertexTangentDatum<typename TStaticMeshVertexTangentTypeSelector<TangentBasisTypeT>::TangentTypeT> TangentType;
 		TangentType* ElementData = reinterpret_cast<TangentType*>(TangentsDataPtr);
@@ -238,7 +238,7 @@ public:
 		return FVector4f(ElementData[VertexIndex].GetTangentX());
 	}
 
-	FORCEINLINE_DEBUGGABLE FVector4f VertexTangentX(uint32 VertexIndex) const
+	inline FVector4f VertexTangentX(uint32 VertexIndex) const
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 
@@ -253,7 +253,7 @@ public:
 	}
 
 	template<EStaticMeshVertexTangentBasisType TangentBasisTypeT>
-	FORCEINLINE_DEBUGGABLE FVector4f VertexTangentZ_Typed(uint32 VertexIndex)const
+	inline FVector4f VertexTangentZ_Typed(uint32 VertexIndex)const
 	{
 		typedef TStaticMeshVertexTangentDatum<typename TStaticMeshVertexTangentTypeSelector<TangentBasisTypeT>::TangentTypeT> TangentType;
 		TangentType* ElementData = reinterpret_cast<TangentType*>(TangentsDataPtr);
@@ -262,7 +262,7 @@ public:
 		return  FVector4f(ElementData[VertexIndex].GetTangentZ());
 	}
 
-	FORCEINLINE_DEBUGGABLE FVector4f VertexTangentZ(uint32 VertexIndex) const
+	inline FVector4f VertexTangentZ(uint32 VertexIndex) const
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 
@@ -277,7 +277,7 @@ public:
 	}
 
 	template<EStaticMeshVertexTangentBasisType TangentBasisTypeT>
-	FORCEINLINE_DEBUGGABLE FVector4f VertexTangentY_Typed(uint32 VertexIndex)const
+	inline FVector4f VertexTangentY_Typed(uint32 VertexIndex)const
 	{
 		typedef TStaticMeshVertexTangentDatum<typename TStaticMeshVertexTangentTypeSelector<TangentBasisTypeT>::TangentTypeT> TangentType;
 		TangentType* ElementData = reinterpret_cast<TangentType*>(TangentsDataPtr);
@@ -292,7 +292,7 @@ public:
 	* @param VertexIndex - index into the vertex buffer
 	* @return binormal (TangentY) vector
 	*/
-	FORCEINLINE_DEBUGGABLE FVector3f VertexTangentY(uint32 VertexIndex) const
+	inline FVector3f VertexTangentY(uint32 VertexIndex) const
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 
@@ -306,7 +306,7 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetVertexTangents(uint32 VertexIndex, FVector3f X, FVector3f Y, FVector3f Z)
+	inline void SetVertexTangents(uint32 VertexIndex, FVector3f X, FVector3f Y, FVector3f Z)
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 
@@ -336,7 +336,7 @@ public:
 	* @param Vec2D - UV values to set
 	* @param bUseBackwardsCompatibleF16TruncUVs - whether backwards compatible Truncate mode is used for F32 to F16 conversion
 	*/
-	FORCEINLINE_DEBUGGABLE void SetVertexUV(uint32 VertexIndex, uint32 UVIndex, const FVector2f& Vec2D, bool bUseBackwardsCompatibleF16TruncUVs = false)
+	inline void SetVertexUV(uint32 VertexIndex, uint32 UVIndex, const FVector2f& Vec2D, bool bUseBackwardsCompatibleF16TruncUVs = false)
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 		checkSlow(UVIndex < GetNumTexCoords());
@@ -370,7 +370,7 @@ public:
 	}
 
 	template<EStaticMeshVertexUVType UVTypeT>
-	FORCEINLINE_DEBUGGABLE FVector2f GetVertexUV_Typed(uint32 VertexIndex, uint32 UVIndex)const
+	inline FVector2f GetVertexUV_Typed(uint32 VertexIndex, uint32 UVIndex)const
 	{
 		typedef TStaticMeshVertexUVsDatum<typename TStaticMeshVertexUVsTypeSelector<UVTypeT>::UVsTypeT> UVType;
 		size_t UvStride = sizeof(UVType) * GetNumTexCoords();
@@ -388,7 +388,7 @@ public:
 	* @param UVIndex - [0,MAX_STATIC_TEXCOORDS] value to index into UVs array
 	* @param 2D UV values
 	*/
-	FORCEINLINE_DEBUGGABLE FVector2f GetVertexUV(uint32 VertexIndex, uint32 UVIndex) const
+	inline FVector2f GetVertexUV(uint32 VertexIndex, uint32 UVIndex) const
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 		checkSlow(UVIndex < GetNumTexCoords());
@@ -403,37 +403,37 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE uint32 GetNumVertices() const
+	inline uint32 GetNumVertices() const
 	{
 		return NumVertices;
 	}
 
-	FORCEINLINE_DEBUGGABLE uint32 GetNumTexCoords() const
+	inline uint32 GetNumTexCoords() const
 	{
 		return NumTexCoords;
 	}
 
-	FORCEINLINE_DEBUGGABLE bool GetUseFullPrecisionUVs() const
+	inline bool GetUseFullPrecisionUVs() const
 	{
 		return bUseFullPrecisionUVs;
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetUseFullPrecisionUVs(bool UseFull)
+	inline void SetUseFullPrecisionUVs(bool UseFull)
 	{
 		bUseFullPrecisionUVs = UseFull;
 	}
 
-	FORCEINLINE_DEBUGGABLE bool GetUseHighPrecisionTangentBasis() const
+	inline bool GetUseHighPrecisionTangentBasis() const
 	{
 		return bUseHighPrecisionTangentBasis;
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetUseHighPrecisionTangentBasis(bool bUseHighPrecision)
+	inline void SetUseHighPrecisionTangentBasis(bool bUseHighPrecision)
 	{
 		bUseHighPrecisionTangentBasis = bUseHighPrecision;
 	}
 
-	FORCEINLINE_DEBUGGABLE uint32 GetResourceSize() const
+	inline uint32 GetResourceSize() const
 	{
 		return (TangentsStride + (TexcoordStride * GetNumTexCoords())) * NumVertices;
 	}
@@ -458,17 +458,17 @@ public:
 	ENGINE_API void BindPackedTexCoordVertexBuffer(const FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data, int32 MaxNumTexCoords = -1) const;
 	ENGINE_API void BindLightMapVertexBuffer(const FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data, int LightMapCoordinateIndex) const;
 
-	FORCEINLINE_DEBUGGABLE void* GetTangentData() { return TangentsDataPtr; }
-	FORCEINLINE_DEBUGGABLE const void* GetTangentData() const { return TangentsDataPtr; }
+	inline void* GetTangentData() { return TangentsDataPtr; }
+	inline const void* GetTangentData() const { return TangentsDataPtr; }
 
-	FORCEINLINE_DEBUGGABLE void* GetTexCoordData() { return TexcoordDataPtr; }
-	FORCEINLINE_DEBUGGABLE const void* GetTexCoordData() const { return TexcoordDataPtr; }
+	inline void* GetTexCoordData() { return TexcoordDataPtr; }
+	inline const void* GetTexCoordData() const { return TexcoordDataPtr; }
 
 	ENGINE_API int GetTangentSize() const;
 
 	ENGINE_API int GetTexCoordSize() const;
 
-	FORCEINLINE_DEBUGGABLE bool GetAllowCPUAccess() const
+	inline bool GetAllowCPUAccess() const
 	{
 		if (!TangentsData || !TexcoordData)
 			return false;

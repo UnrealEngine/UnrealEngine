@@ -18,8 +18,8 @@ namespace Geometry {
 // Mesh policy on FDynamicMesh3 for use with FAdaptiveTesselator2
 class FDynamicMesh3Policy
 {
-	FORCEINLINE static constexpr int32 NextEdge(int32 e) { return (e+1)%3; }
-    FORCEINLINE static constexpr int32 PrevEdge(int32 e) { return (e+2)%3; }
+	inline static constexpr int32 NextEdge(int32 e) { return (e+1)%3; }
+    inline static constexpr int32 PrevEdge(int32 e) { return (e+2)%3; }
 
   public:
 
@@ -35,62 +35,62 @@ class FDynamicMesh3Policy
 	{
 	}
 
-	FORCEINLINE int32 GetVertexIndex(const int32 TriIndex, const int32 TriEdgeIndex) const
+	inline int32 GetVertexIndex(const int32 TriIndex, const int32 TriEdgeIndex) const
 	{
 		return Mesh.GetTriangle(TriIndex)[TriEdgeIndex];
 	}
 
-	FORCEINLINE FIndex3i GetTriangle(const int32 TriIndex) const
+	inline FIndex3i GetTriangle(const int32 TriIndex) const
 	{
 		return Mesh.GetTriangle(TriIndex);
 	}
 
-	FORCEINLINE FVector3d GetVertexPosition(const int TriIndex, const int TriEdgeIndex) const
+	inline FVector3d GetVertexPosition(const int TriIndex, const int TriEdgeIndex) const
 	{
 		return Mesh.GetTriVertex(TriIndex, TriEdgeIndex);
 	}
 
-	FORCEINLINE FVector3d GetVertexPosition(const int32 VertexIndex) const
+	inline FVector3d GetVertexPosition(const int32 VertexIndex) const
 	{
 		return Mesh.GetVertex(VertexIndex);
 	}
 
-	FORCEINLINE void SetVertexPosition(const int32 VertexIndex, const FVector3d Position) const
+	inline void SetVertexPosition(const int32 VertexIndex, const FVector3d Position) const
 	{
 		return Mesh.SetVertex(VertexIndex, FVector3d(Position));
 	}
 
-	FORCEINLINE void GetTriVertices(int TriIndex, FVector3d& P0, FVector3d& P1, FVector3d& P2) const
+	inline void GetTriVertices(int TriIndex, FVector3d& P0, FVector3d& P1, FVector3d& P2) const
 	{
 		Mesh.GetTriVertices(TriIndex, P0, P1, P2);
 	}
 	
-	FORCEINLINE int32 MaxVertexID() const
+	inline int32 MaxVertexID() const
 	{
 		return Mesh.MaxVertexID();
 	}
 
-	FORCEINLINE bool IsValidVertex(int32 VertexID) const
+	inline bool IsValidVertex(int32 VertexID) const
 	{
 		return Mesh.IsVertex(VertexID);
 	}
 
-	FORCEINLINE int32 TriangleCount2() const
+	inline int32 TriangleCount2() const
 	{
 		return Mesh.MaxTriangleID();
 	}
 
-	FORCEINLINE int32 MaxTriID() const
+	inline int32 MaxTriID() const
 	{
 		return Mesh.MaxTriangleID();
 	}
 
-	FORCEINLINE bool IsValidTri(int32 TriIndex) const
+	inline bool IsValidTri(int32 TriIndex) const
 	{
 		return Mesh.IsTriangle(TriIndex);
 	}
 
-	FORCEINLINE int32 GetAdjTriangle(const int32 TriIndex, const int32 TriEdgeIndex) const
+	inline int32 GetAdjTriangle(const int32 TriIndex, const int32 TriEdgeIndex) const
 	{
 		check(Mesh.IsTriangle(TriIndex));
 		check(TriEdgeIndex >= 0 && TriEdgeIndex < 3);
@@ -103,7 +103,7 @@ class FDynamicMesh3Policy
 	}
 
 	// (triangle index, edge index in 0..2)
-	FORCEINLINE TPair<int32,int32> GetAdjEdge(const int32 TriIndex, const int32 TriEdgeIndex) const
+	inline TPair<int32,int32> GetAdjEdge(const int32 TriIndex, const int32 TriEdgeIndex) const
 	{
 		check(Mesh.IsTriangle(TriIndex));
 		check(TriEdgeIndex >= 0 && TriEdgeIndex < 3);
@@ -142,7 +142,7 @@ class FDynamicMesh3Policy
 		return { AdjTriIndex, AdjEdgeIndex };
 	}
 
-	FORCEINLINE bool EdgeManifoldCheck(const int32 TriIndex, const int32 TriEdgeIndex) const
+	inline bool EdgeManifoldCheck(const int32 TriIndex, const int32 TriEdgeIndex) const
 	{
 		const TPair<int32,int32> AdjEdge = GetAdjEdge(TriIndex, TriEdgeIndex);
 		check( Mesh.GetTriangle(TriIndex)[TriEdgeIndex] == Mesh.GetTriangle(AdjEdge.Get<0>())[NextEdge(AdjEdge.Get<1>())] );
@@ -150,7 +150,7 @@ class FDynamicMesh3Policy
 		return true;
 	}
 
-	FORCEINLINE bool AllowEdgeFlip(const int32 TriIndex, const int32 TriEdgeIndex, const int32 AdjTriIndex ) const
+	inline bool AllowEdgeFlip(const int32 TriIndex, const int32 TriEdgeIndex, const int32 AdjTriIndex ) const
 	{
 		if (!bHasEdgeConstraints)
 		{
@@ -163,7 +163,7 @@ class FDynamicMesh3Policy
 		return EdgeConstraint.CanFlip();
 	}
 
-	FORCEINLINE bool AllowEdgeSplit(const int32 TriIndex, const int32 TriEdgeIndex ) const
+	inline bool AllowEdgeSplit(const int32 TriIndex, const int32 TriEdgeIndex ) const
 	{
 		if (!bHasEdgeConstraints)
 		{
@@ -176,7 +176,7 @@ class FDynamicMesh3Policy
 		return EdgeConstraint.CanSplit();
 	}
 
-	FORCEINLINE FVector3d GetTriangleNormal(const int32 TriIndex) const
+	inline FVector3d GetTriangleNormal(const int32 TriIndex) const
 	{
 		check(Mesh.IsTriangle(TriIndex));
 

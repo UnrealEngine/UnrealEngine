@@ -35,7 +35,7 @@ public:
 		friend class FRDGAllocator;
 	private:
 		template <typename... TArgs>
-		FORCEINLINE TObject(TArgs&&... Args)
+		inline TObject(TArgs&&... Args)
 			: Alloc(Forward<TArgs&&>(Args)...)
 		{}
 
@@ -50,7 +50,7 @@ public:
 	~FRDGAllocator();
 
 	/** Allocates raw memory. */
-	FORCEINLINE void* Alloc(uint64 SizeInBytes, uint32 AlignInBytes)
+	inline void* Alloc(uint64 SizeInBytes, uint32 AlignInBytes)
 	{
 		void* Memory;
 
@@ -75,14 +75,14 @@ public:
 
 	/** Allocates an uninitialized type without destructor tracking. */
 	template <typename PODType>
-	FORCEINLINE PODType* AllocUninitialized(uint64 Count = 1)
+	inline PODType* AllocUninitialized(uint64 Count = 1)
 	{
 		return reinterpret_cast<PODType*>(Alloc(sizeof(PODType) * Count, alignof(PODType)));
 	}
 
 	/** Allocates and constructs an object and tracks it for destruction. */
 	template <typename T, typename... TArgs>
-	FORCEINLINE T* Alloc(TArgs&&... Args)
+	inline T* Alloc(TArgs&&... Args)
 	{
 #if RDG_ALLOCATOR_DEBUG
 		AcquireAccess();
@@ -105,12 +105,12 @@ public:
 
 	/** Allocates a C++ object with no destructor tracking (dangerous!). */
 	template <typename T, typename... TArgs>
-	FORCEINLINE T* AllocNoDestruct(TArgs&&... Args)
+	inline T* AllocNoDestruct(TArgs&&... Args)
 	{
 		return new (AllocUninitialized<T>(1)) T(Forward<TArgs&&>(Args)...);
 	}
 
-	FORCEINLINE int32 GetByteCount() const
+	inline int32 GetByteCount() const
 	{
 #if RDG_USE_MALLOC
 		return static_cast<int32>(NumMallocBytes);
@@ -175,7 +175,7 @@ public:
 	public:
 		ForElementType() = default;
 
-		FORCEINLINE void MoveToEmpty(ForElementType& Other)
+		inline void MoveToEmpty(ForElementType& Other)
 		{
 			checkSlow(this != &Other);
 
@@ -183,7 +183,7 @@ public:
 			Other.Data = nullptr;
 		}
 
-		FORCEINLINE ElementType* GetAllocation() const
+		inline ElementType* GetAllocation() const
 		{
 			return Data;
 		}
@@ -214,22 +214,22 @@ public:
 				}
 			}
 		}
-		FORCEINLINE SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
+		inline SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackReserve(NewMax, NumBytesPerElement, false, Alignment);
 		}
 
-		FORCEINLINE SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		inline SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, false, Alignment);
 		}
 
-		FORCEINLINE SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		inline SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackGrow(NewMax, CurrentMax, NumBytesPerElement, false, Alignment);
 		}
 
-		FORCEINLINE SIZE_T GetAllocatedSize(SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		inline SIZE_T GetAllocatedSize(SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			return CurrentMax * NumBytesPerElement;
 		}

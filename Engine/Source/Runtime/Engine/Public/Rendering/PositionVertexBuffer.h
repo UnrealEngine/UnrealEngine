@@ -82,28 +82,28 @@ public:
 	ENGINE_API void operator=(const FPositionVertexBuffer &Other);
 
 	// Vertex data accessors.
-	FORCEINLINE FVector3f& VertexPosition(uint32 VertexIndex)
+	inline FVector3f& VertexPosition(uint32 VertexIndex)
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 		return ((FPositionVertex*)(Data + VertexIndex * Stride))->Position;
 	}
-	FORCEINLINE const FVector3f& VertexPosition(uint32 VertexIndex) const
+	inline const FVector3f& VertexPosition(uint32 VertexIndex) const
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 		return ((FPositionVertex*)(Data + VertexIndex * Stride))->Position;
 	}
 	// Other accessors.
-	FORCEINLINE uint32 GetStride() const
+	inline uint32 GetStride() const
 	{
 		return Stride;
 	}
-	FORCEINLINE uint32 GetNumVertices() const
+	inline uint32 GetNumVertices() const
 	{
 		return NumVertices;
 	}
 	ENGINE_API bool GetAllowCPUAccess() const;
 	
-	FORCEINLINE SIZE_T GetAllocatedSize() const { return (Data != nullptr) ? Stride * NumVertices : 0; }
+	inline SIZE_T GetAllocatedSize() const { return (Data != nullptr) ? Stride * NumVertices : 0; }
 
 	/** Create an RHI vertex buffer with CPU data. CPU data may be discarded after creation (see TResourceArray::Discard) */
 	FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);

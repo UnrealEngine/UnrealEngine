@@ -116,15 +116,15 @@ public:
 	{ return TEXT("SkeletalMesh Vertex Weights Lookup"); }
 
 	/** @return number of vertices in this vertex buffer */
-	FORCEINLINE uint32 GetNumVertices() const
+	inline uint32 GetNumVertices() const
 	{ return NumVertices; }
 
 	/** @return cached stride for vertex data type for this vertex buffer */
-	FORCEINLINE uint32 GetStride() const
+	inline uint32 GetStride() const
 	{ return sizeof(uint32); }
 
 	/** @return total size of data in resource array */
-	FORCEINLINE uint32 GetVertexDataSize() const
+	inline uint32 GetVertexDataSize() const
 	{ return NumVertices * GetStride(); }
 
 	// @param guaranteed only to be valid if the vertex buffer is valid
@@ -220,37 +220,37 @@ public:
 	{ return TEXT("SkeletalMesh Vertex Weights Data"); }
 
 	/** @return number of vertices in this vertex buffer */
-	FORCEINLINE uint32 GetNumVertices() const
+	inline uint32 GetNumVertices() const
 	{ return NumVertices; }
 
 	/** @return number of bone weights in this vertex buffer */
-	FORCEINLINE uint32 GetNumBoneWeights() const
+	inline uint32 GetNumBoneWeights() const
 	{ return NumBoneWeights; }
 
 	/** @return byte size of each bone index */
-	FORCEINLINE uint32 GetBoneIndexByteSize() const
+	inline uint32 GetBoneIndexByteSize() const
 	{ return (Use16BitBoneIndex() ? sizeof(FBoneIndex16) : sizeof(FBoneIndex8)); }
 
-	FORCEINLINE uint32 GetBoneWeightByteSize() const
+	inline uint32 GetBoneWeightByteSize() const
 	{
 		return Use16BitBoneWeight() ? sizeof(uint16) : sizeof(uint8);
 	}
 
-	FORCEINLINE uint32 GetBoneIndexAndWeightByteSize() const
+	inline uint32 GetBoneIndexAndWeightByteSize() const
 	{
 		return GetBoneIndexByteSize() + GetBoneWeightByteSize(); 
 	}
 
 	/** @return vertex stride for when using constant number of bones per vertex buffer */
-	FORCEINLINE uint32 GetConstantInfluencesVertexStride() const
+	inline uint32 GetConstantInfluencesVertexStride() const
 	{ return GetBoneIndexAndWeightByteSize() * MaxBoneInfluences; }
 
 	/** @return offset position for bone weights data for each vertex */
-	FORCEINLINE uint32 GetConstantInfluencesBoneWeightsOffset() const
+	inline uint32 GetConstantInfluencesBoneWeightsOffset() const
 	{ return GetBoneIndexByteSize() * MaxBoneInfluences; }
 
 	/** @return total size of data in resource array */
-	FORCEINLINE uint32 GetVertexDataSize() const
+	inline uint32 GetVertexDataSize() const
 	{ return NumBoneWeights * GetBoneIndexAndWeightByteSize(); }
 
 	// @param guaranteed only to be valid if the vertex buffer is valid
@@ -258,25 +258,25 @@ public:
 	{ return SRVValue; }
 
 	/** Set if the CPU needs access to this vertex buffer */
-	FORCEINLINE void SetNeedsCPUAccess(bool bInNeedsCPUAccess)
+	inline void SetNeedsCPUAccess(bool bInNeedsCPUAccess)
 	{ bNeedsCPUAccess = bInNeedsCPUAccess; }
 
-	FORCEINLINE bool GetNeedsCPUAccess() const
+	inline bool GetNeedsCPUAccess() const
 	{ return bNeedsCPUAccess; }
 
-	FORCEINLINE bool GetVariableBonesPerVertex() const
+	inline bool GetVariableBonesPerVertex() const
 	{ return bVariableBonesPerVertex; }
 
 	/** Set if this will have extra streams for bone indices & weights. */
 	ENGINE_API void SetMaxBoneInfluences(uint32 InMaxBoneInfluences);
 
-	FORCEINLINE uint32 GetMaxBoneInfluences() const
+	inline uint32 GetMaxBoneInfluences() const
 	{ return MaxBoneInfluences; }
 
-	FORCEINLINE void SetUse16BitBoneIndex(bool bInUse16BitBoneIndex)
+	inline void SetUse16BitBoneIndex(bool bInUse16BitBoneIndex)
 	{ bUse16BitBoneIndex = bInUse16BitBoneIndex; }
 
-	FORCEINLINE bool Use16BitBoneIndex() const
+	inline bool Use16BitBoneIndex() const
 	{ return bUse16BitBoneIndex; }
 	
 	void SetUse16BitBoneWeight(bool bInUse16BitBoneWeight)
@@ -396,11 +396,11 @@ public:
 	void CopyMetaData(const FSkinWeightVertexBuffer& Other);
 
 	/** @return number of vertices in this vertex buffer */
-	FORCEINLINE uint32 GetNumVertices() const
+	inline uint32 GetNumVertices() const
 	{ return DataVertexBuffer.GetNumVertices(); }
 
 	/** @return total size of data in resource array */
-	FORCEINLINE uint32 GetVertexDataSize() const
+	inline uint32 GetVertexDataSize() const
 	{ return LookupVertexBuffer.GetVertexDataSize() + DataVertexBuffer.GetVertexDataSize(); }
 
 	void SetNeedsCPUAccess(bool bInNeedsCPUAccess)

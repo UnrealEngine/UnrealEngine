@@ -195,12 +195,12 @@ public:
 
 	RENDERCORE_API virtual ~FRDGUniformBuffer();
 
-	FORCEINLINE const FRDGParameterStruct& GetParameters() const
+	inline const FRDGParameterStruct& GetParameters() const
 	{
 		return ParameterStruct;
 	}
 
-	FORCEINLINE const TCHAR* GetLayoutName() const
+	inline const TCHAR* GetLayoutName() const
 	{
 		return *ParameterStruct.GetLayout().GetDebugName();
 	}
@@ -252,22 +252,22 @@ class TRDGUniformBuffer : public FRDGUniformBuffer
 public:
 	virtual ~TRDGUniformBuffer() {};
 
-	FORCEINLINE const TRDGParameterStruct<ParameterStructType>& GetParameters() const
+	inline const TRDGParameterStruct<ParameterStructType>& GetParameters() const
 	{
 		return static_cast<const TRDGParameterStruct<ParameterStructType>&>(FRDGUniformBuffer::GetParameters());
 	}
 
-	FORCEINLINE const ParameterStructType* GetContents() const
+	inline const ParameterStructType* GetContents() const
 	{
 		return Parameters;
 	}
 
-	FORCEINLINE TUniformBufferRef<ParameterStructType> GetRHIRef() const
+	inline TUniformBufferRef<ParameterStructType> GetRHIRef() const
 	{
 		return TUniformBufferRef<ParameterStructType>(GetRHI());
 	}
 
-	FORCEINLINE const ParameterStructType* operator->() const
+	inline const ParameterStructType* operator->() const
 	{
 		return Parameters;
 	}
@@ -543,18 +543,18 @@ public:
 	}
 
 	/** Finds a UAV matching the descriptor in the cache or creates a new one and updates the cache. */
-	FORCEINLINE FRHIUnorderedAccessView* GetOrCreateUAV(FRHICommandListBase& RHICmdList, const FRHITextureUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(RHICmdList, Texture, UAVDesc); }
+	inline FRHIUnorderedAccessView* GetOrCreateUAV(FRHICommandListBase& RHICmdList, const FRHITextureUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(RHICmdList, Texture, UAVDesc); }
 
 	/** Finds a SRV matching the descriptor in the cache or creates a new one and updates the cache. */
-	FORCEINLINE FRHIShaderResourceView* GetOrCreateSRV(FRHICommandListBase& RHICmdList, const FRHITextureSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(RHICmdList, Texture, SRVDesc); }
+	inline FRHIShaderResourceView* GetOrCreateSRV(FRHICommandListBase& RHICmdList, const FRHITextureSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(RHICmdList, Texture, SRVDesc); }
 
 	UE_DEPRECATED(5.3, "GetOrCreateUAV now requires a command list.")
-	FORCEINLINE FRHIUnorderedAccessView* GetOrCreateUAV(const FRHITextureUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(FRHICommandListImmediate::Get(), Texture, UAVDesc); }
+	inline FRHIUnorderedAccessView* GetOrCreateUAV(const FRHITextureUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(FRHICommandListImmediate::Get(), Texture, UAVDesc); }
 
 	UE_DEPRECATED(5.3, "GetOrCreateSRV now requires a command list.")
-	FORCEINLINE FRHIShaderResourceView* GetOrCreateSRV(const FRHITextureSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(FRHICommandListImmediate::Get(), Texture, SRVDesc); }
+	inline FRHIShaderResourceView* GetOrCreateSRV(const FRHITextureSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(FRHICommandListImmediate::Get(), Texture, SRVDesc); }
 
-	FORCEINLINE FRHITexture* GetRHI() const { return Texture; }
+	inline FRHITexture* GetRHI() const { return Texture; }
 
 private:
 	TRefCountPtr<FRHITexture> Texture;
@@ -579,34 +579,34 @@ public:
 	//! The following methods may only be called during pass execution.
 
 	/** Returns the allocated RHI texture. */
-	FORCEINLINE FRHITexture* GetRHI() const
+	inline FRHITexture* GetRHI() const
 	{
 		return static_cast<FRHITexture*>(FRDGResource::GetRHI());
 	}
 
 	//////////////////////////////////////////////////////////////////////////
 
-	FORCEINLINE FRDGTextureHandle GetHandle() const
+	inline FRDGTextureHandle GetHandle() const
 	{
 		return Handle;
 	}
 
-	FORCEINLINE FRDGTextureSubresourceLayout GetSubresourceLayout() const
+	inline FRDGTextureSubresourceLayout GetSubresourceLayout() const
 	{
 		return Layout;
 	}
 
-	FORCEINLINE FRDGTextureSubresourceRange GetSubresourceRange() const
+	inline FRDGTextureSubresourceRange GetSubresourceRange() const
 	{
 		return WholeRange;
 	}
 
-	FORCEINLINE uint32 GetSubresourceCount() const
+	inline uint32 GetSubresourceCount() const
 	{
 		return SubresourceCount;
 	}
 
-	FORCEINLINE FRDGTextureSubresource GetSubresource(uint32 SubresourceIndex) const
+	inline FRDGTextureSubresource GetSubresource(uint32 SubresourceIndex) const
 	{
 		return Layout.GetSubresource(SubresourceIndex);
 	}
@@ -666,19 +666,19 @@ private:
 #if SUPPORTS_VISUALIZE_TEXTURE
 	FIntPoint VisualizeTextureExtent = { 0, 0 };
 public:
-	FORCEINLINE void EncloseVisualizeExtent(const FIntPoint& Point)
+	inline void EncloseVisualizeExtent(const FIntPoint& Point)
 	{
 		VisualizeTextureExtent.X = FMath::Max(VisualizeTextureExtent.X, Point.X);
 		VisualizeTextureExtent.Y = FMath::Max(VisualizeTextureExtent.Y, Point.Y);
 	}
-	FORCEINLINE FIntPoint GetVisualizeExtent() const
+	inline FIntPoint GetVisualizeExtent() const
 	{
 		return VisualizeTextureExtent;
 	}
 private:
 #else
 public:
-	FORCEINLINE void EncloseVisualizeExtent(const FIntPoint& Point) {}
+	inline void EncloseVisualizeExtent(const FIntPoint& Point) {}
 private:
 #endif
 
@@ -1214,49 +1214,49 @@ public:
 	const FRDGBufferDesc Desc;
 
 	/** Finds a UAV matching the descriptor in the cache or creates a new one and updates the cache. */
-	FORCEINLINE FRHIUnorderedAccessView* GetOrCreateUAV(FRHICommandListBase& RHICmdList, const FRHIBufferUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(RHICmdList, Buffer, UAVDesc); }
+	inline FRHIUnorderedAccessView* GetOrCreateUAV(FRHICommandListBase& RHICmdList, const FRHIBufferUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(RHICmdList, Buffer, UAVDesc); }
 
 	/** Finds a SRV matching the descriptor in the cache or creates a new one and updates the cache. */
-	FORCEINLINE FRHIShaderResourceView* GetOrCreateSRV(FRHICommandListBase& RHICmdList, const FRHIBufferSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(RHICmdList, Buffer, SRVDesc); }
+	inline FRHIShaderResourceView* GetOrCreateSRV(FRHICommandListBase& RHICmdList, const FRHIBufferSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(RHICmdList, Buffer, SRVDesc); }
 
 	UE_DEPRECATED(5.3, "GetOrCreateUAV now requires a command list.")
-	FORCEINLINE FRHIUnorderedAccessView* GetOrCreateUAV(const FRHIBufferUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(FRHICommandListImmediate::Get(), Buffer, UAVDesc); }
+	inline FRHIUnorderedAccessView* GetOrCreateUAV(const FRHIBufferUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(FRHICommandListImmediate::Get(), Buffer, UAVDesc); }
 
 	UE_DEPRECATED(5.3, "GetOrCreateSRV now requires a command list.")
-	FORCEINLINE FRHIShaderResourceView* GetOrCreateSRV(const FRHIBufferSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(FRHICommandListImmediate::Get(), Buffer, SRVDesc); }
+	inline FRHIShaderResourceView* GetOrCreateSRV(const FRHIBufferSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(FRHICommandListImmediate::Get(), Buffer, SRVDesc); }
 
 	/** Returns the RHI buffer. */
-	FORCEINLINE FRHIBuffer* GetRHI() const { return Buffer; }
+	inline FRHIBuffer* GetRHI() const { return Buffer; }
 
 	/** Returns the default SRV. */
-	FORCEINLINE FRHIShaderResourceView* GetSRV()
+	inline FRHIShaderResourceView* GetSRV()
 	{
 		checkf(CachedSRV, TEXT("Only byte address and structured buffers can use the default GetSRV call"));
 		return CachedSRV;
 	}
 
 	UE_DEPRECATED(5.3, "GetSRV now requires a command list.")
-	FORCEINLINE FRHIShaderResourceView* GetSRV(const FRHIBufferSRVCreateInfo& SRVDesc)
+	inline FRHIShaderResourceView* GetSRV(const FRHIBufferSRVCreateInfo& SRVDesc)
 	{
 		return GetOrCreateSRV(FRHICommandListImmediate::Get(), SRVDesc);
 	}
 
-	FORCEINLINE FRHIShaderResourceView* GetSRV(FRHICommandListBase& RHICmdList, const FRHIBufferSRVCreateInfo& SRVDesc)
+	inline FRHIShaderResourceView* GetSRV(FRHICommandListBase& RHICmdList, const FRHIBufferSRVCreateInfo& SRVDesc)
 	{
 		return GetOrCreateSRV(RHICmdList, SRVDesc);
 	}
 
-	FORCEINLINE uint32 GetSize() const
+	inline uint32 GetSize() const
 	{
 		return Desc.GetSize();
 	}
 
-	FORCEINLINE uint32 GetAlignedSize() const
+	inline uint32 GetAlignedSize() const
 	{
 		return Desc.BytesPerElement * NumAllocatedElements;
 	}
 
-	FORCEINLINE uint64 GetCommittedSize() const
+	inline uint64 GetCommittedSize() const
 	{
 		return FMath::Min<uint64>(CommittedSizeInBytes, GetSize());
 	}
@@ -1335,7 +1335,7 @@ public:
 	}
 
 	/** Returns the buffer to use for indirect RHI calls. */
-	FORCEINLINE FRHIBuffer* GetIndirectRHICallBuffer() const
+	inline FRHIBuffer* GetIndirectRHICallBuffer() const
 	{
 		checkf(Desc.Usage & BUF_DrawIndirect, TEXT("Buffer %s was not flagged for indirect draw usage."), Name);
 		return GetRHI();
@@ -1348,12 +1348,12 @@ public:
 		return Handle;
 	}
 
-	FORCEINLINE uint32 GetSize() const
+	inline uint32 GetSize() const
 	{
 		return Desc.GetSize();
 	}
 
-	FORCEINLINE uint32 GetStride() const
+	inline uint32 GetStride() const
 	{
 		return Desc.BytesPerElement;
 	}

@@ -35,14 +35,14 @@ public:
 	virtual void ReleaseRHI() final override;
 
 	// This is only coherent sync on the rendering thread. To get the gamethread coherent value, use UStreamableRenderResource.CacheStreamableResourceState
-	FORCEINLINE FStreamableRenderResourceState GetState() const
+	inline FStreamableRenderResourceState GetState() const
 	{ 
 		checkSlow(IsInRenderingThread())
 		return IsInitialized() ? State : FStreamableRenderResourceState(); 
 	}
 
 	// Get the state it will be in after InitRHI() gets called. Used to synchronize UStreamableRenderResource.CacheStreamableResourceState in CreateResource().
-	FORCEINLINE FStreamableRenderResourceState GetPostInitState() const
+	inline FStreamableRenderResourceState GetPostInitState() const
 	{ 
 		checkSlow(IsInGameThread() && !IsInitialized());
 		return State; 
@@ -54,25 +54,25 @@ public:
 	TArrayView<const FTexture2DMipMap*> GetPlatformMipsView() const;
 	const FTexture2DMipMap* GetPlatformMip(int32 MipIdx) const;
 
-	FORCEINLINE EPixelFormat GetPixelFormat() const { return PixelFormat; }
+	inline EPixelFormat GetPixelFormat() const { return PixelFormat; }
 
 	// Return the texture creation flags, does not include TexCreate_Virtual as it could change per mip. Use IsTextureRHIPartiallyResident() instead.
-	FORCEINLINE ETextureCreateFlags GetCreationFlags() const { return CreationFlags; }
+	inline ETextureCreateFlags GetCreationFlags() const { return CreationFlags; }
 
-	FORCEINLINE const FName& GetTextureName() const { return TextureName; }
+	inline const FName& GetTextureName() const { return TextureName; }
 
-	FORCEINLINE TextureGroup GetLODGroup() const { return LODGroup; }
+	inline TextureGroup GetLODGroup() const { return LODGroup; }
 
 	/** Returns the default mip map bias for this texture. */
 	void RefreshSamplerStates();
 
 	// Get the current first mip index, of this renderthread resource. Non streaming asset always return 0.
-	FORCEINLINE int32 GetCurrentFirstMip() const
+	inline int32 GetCurrentFirstMip() const
 	{
 		return State.IsValid() ? State.ResidentFirstLODIdx() : 0;
 	}
 
-	FORCEINLINE uint32 GetExtData() const { return PlatformData->GetExtData(); }
+	inline uint32 GetExtData() const { return PlatformData->GetExtData(); }
 
 	/** Returns the platform mip size for the given mip count. */
 	virtual uint64 GetPlatformMipsSize(uint32 NumMips) const = 0;

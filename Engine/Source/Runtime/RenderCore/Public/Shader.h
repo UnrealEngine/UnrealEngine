@@ -100,17 +100,17 @@ struct TShaderTypePermutation
 	{
 	}
 
-	FORCEINLINE bool operator==(const TShaderTypePermutation& Other)const
+	inline bool operator==(const TShaderTypePermutation& Other)const
 	{
 		return Type == Other.Type && PermutationId == Other.PermutationId;
 	}
 
-	FORCEINLINE bool operator!=(const TShaderTypePermutation& Other)const
+	inline bool operator!=(const TShaderTypePermutation& Other)const
 	{
 		return !(*this == Other);
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const TShaderTypePermutation& Var)
+	friend inline uint32 GetTypeHash(const TShaderTypePermutation& Var)
 	{
 		return HashCombine(GetTypeHash(Var.Type), (uint32)Var.PermutationId);
 	}
@@ -125,7 +125,7 @@ template<typename MetaShaderType>
 class TCompareShaderTypePermutation
 {
 public:
-	FORCEINLINE bool operator()(const TShaderTypePermutation<MetaShaderType>& A, const TShaderTypePermutation<MetaShaderType>& B) const
+	inline bool operator()(const TShaderTypePermutation<MetaShaderType>& A, const TShaderTypePermutation<MetaShaderType>& B) const
 	{
 		int32 AL = FCString::Strlen(A.Type->GetName());
 		int32 BL = FCString::Strlen(B.Type->GetName());
@@ -904,14 +904,14 @@ public:
 
 	/** Finds an automatically bound uniform buffer matching the given uniform buffer type if one exists, or returns an unbound parameter. */
 	template<typename UniformBufferStructType>
-	FORCEINLINE_DEBUGGABLE const TShaderUniformBufferParameter<UniformBufferStructType>& GetUniformBufferParameter() const
+	inline const TShaderUniformBufferParameter<UniformBufferStructType>& GetUniformBufferParameter() const
 	{
 		const FShaderUniformBufferParameter& FoundParameter = GetUniformBufferParameter(UniformBufferStructType::FTypeInfo::GetStructMetadata());
 		return static_cast<const TShaderUniformBufferParameter<UniformBufferStructType>&>(FoundParameter);
 	}
 
 	/** Finds an automatically bound uniform buffer matching the given uniform buffer struct if one exists, or returns an unbound parameter. */
-	FORCEINLINE_DEBUGGABLE const FShaderUniformBufferParameter& GetUniformBufferParameter(const FShaderParametersMetadata* SearchStruct) const
+	inline const FShaderUniformBufferParameter& GetUniformBufferParameter(const FShaderParametersMetadata* SearchStruct) const
 	{
 		const FHashedName SearchName = SearchStruct->GetShaderVariableHashedName();
 		
@@ -919,7 +919,7 @@ public:
 	}
 
 	/** Finds an automatically bound uniform buffer matching the HashedName if one exists, or returns an unbound parameter. */
-	FORCEINLINE_DEBUGGABLE const FShaderUniformBufferParameter& GetUniformBufferParameter(const FHashedName SearchName) const
+	inline const FShaderUniformBufferParameter& GetUniformBufferParameter(const FHashedName SearchName) const
 	{
 		int32 FoundIndex = INDEX_NONE;
 		TArrayView<const FHashedName> UniformBufferParameterStructsView(UniformBufferParameterStructs);
@@ -1354,88 +1354,88 @@ public:
 	}
 
 	// Dynamic casts.
-	FORCEINLINE FGlobalShaderType* GetGlobalShaderType() 
+	inline FGlobalShaderType* GetGlobalShaderType() 
 	{ 
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::Global) ? reinterpret_cast<FGlobalShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE const FGlobalShaderType* GetGlobalShaderType() const
+	inline const FGlobalShaderType* GetGlobalShaderType() const
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::Global) ? reinterpret_cast<const FGlobalShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE FMaterialShaderType* GetMaterialShaderType()
+	inline FMaterialShaderType* GetMaterialShaderType()
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::Material) ? reinterpret_cast<FMaterialShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE const FMaterialShaderType* GetMaterialShaderType() const
+	inline const FMaterialShaderType* GetMaterialShaderType() const
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::Material) ? reinterpret_cast<const FMaterialShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE FMeshMaterialShaderType* GetMeshMaterialShaderType()
+	inline FMeshMaterialShaderType* GetMeshMaterialShaderType()
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::MeshMaterial) ? reinterpret_cast<FMeshMaterialShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE const FMeshMaterialShaderType* GetMeshMaterialShaderType() const
+	inline const FMeshMaterialShaderType* GetMeshMaterialShaderType() const
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::MeshMaterial) ? reinterpret_cast<const FMeshMaterialShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE const FNiagaraShaderType* GetNiagaraShaderType() const
+	inline const FNiagaraShaderType* GetNiagaraShaderType() const
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::Niagara) ? reinterpret_cast<const FNiagaraShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE FNiagaraShaderType* GetNiagaraShaderType()
+	inline FNiagaraShaderType* GetNiagaraShaderType()
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::Niagara) ? reinterpret_cast<FNiagaraShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE const FOpenColorIOShaderType* GetOpenColorIOShaderType() const
+	inline const FOpenColorIOShaderType* GetOpenColorIOShaderType() const
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::OCIO) ? reinterpret_cast<const FOpenColorIOShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE FOpenColorIOShaderType* GetOpenColorIOShaderType()
+	inline FOpenColorIOShaderType* GetOpenColorIOShaderType()
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::OCIO) ? reinterpret_cast<FOpenColorIOShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE const FComputeKernelShaderType* GetComputeKernelShaderType() const
+	inline const FComputeKernelShaderType* GetComputeKernelShaderType() const
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::ComputeKernel) ? reinterpret_cast<const FComputeKernelShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE FComputeKernelShaderType* GetComputeKernelShaderType()
+	inline FComputeKernelShaderType* GetComputeKernelShaderType()
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::ComputeKernel) ? reinterpret_cast<FComputeKernelShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE const FNNERuntimeIREEShaderType* GetNNERuntimeIREEShaderType() const
+	inline const FNNERuntimeIREEShaderType* GetNNERuntimeIREEShaderType() const
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::NNERuntimeIREE) ? reinterpret_cast<const FNNERuntimeIREEShaderType*>(this) : nullptr;
 	}
-	FORCEINLINE FNNERuntimeIREEShaderType* GetNNERuntimeIREEShaderType()
+	inline FNNERuntimeIREEShaderType* GetNNERuntimeIREEShaderType()
 	{
 		return (ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::NNERuntimeIREE) ? reinterpret_cast<FNNERuntimeIREEShaderType*>(this) : nullptr;
 	}
 
-	FORCEINLINE const FGlobalShaderType* AsGlobalShaderType() const
+	inline const FGlobalShaderType* AsGlobalShaderType() const
 	{
 		checkf(ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::Global, TEXT("ShaderType %s is not Global"), GetName());
 		return reinterpret_cast<const FGlobalShaderType*>(this);
 	}
 
-	FORCEINLINE const FMaterialShaderType* AsMaterialShaderType() const
+	inline const FMaterialShaderType* AsMaterialShaderType() const
 	{
 		checkf(ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::Material, TEXT("ShaderType %s is not Material"), GetName());
 		return reinterpret_cast<const FMaterialShaderType*>(this);
 	}
 
-	FORCEINLINE const FMeshMaterialShaderType* AsMeshMaterialShaderType() const
+	inline const FMeshMaterialShaderType* AsMeshMaterialShaderType() const
 	{
 		checkf(ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::MeshMaterial, TEXT("ShaderType %s is not MeshMaterial"), GetName());
 		return reinterpret_cast<const FMeshMaterialShaderType*>(this);
 	}
 
-	FORCEINLINE const FNiagaraShaderType* AsNiagaraShaderType() const
+	inline const FNiagaraShaderType* AsNiagaraShaderType() const
 	{
 		checkf(ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::Niagara, TEXT("ShaderType %s is not Niagara"), GetName());
 		return reinterpret_cast<const FNiagaraShaderType*>(this);
 	}
 
-	FORCEINLINE const FOpenColorIOShaderType* AsOpenColorIOShaderType() const
+	inline const FOpenColorIOShaderType* AsOpenColorIOShaderType() const
 	{
 		checkf(ShaderTypeForDynamicCast == EShaderTypeForDynamicCast::OCIO, TEXT("ShaderType %s is not OCIO"), GetName());
 		return reinterpret_cast<const FOpenColorIOShaderType*>(this);
@@ -1935,23 +1935,23 @@ public:
 		bool bInShouldOptimizeUnusedOutputs);
 	RENDERCORE_API ~FShaderPipelineType();
 
-	FORCEINLINE bool HasMeshShader() const { return AllStages[SF_Mesh] != nullptr; }
-	FORCEINLINE bool HasGeometry() const { return AllStages[SF_Geometry] != nullptr; }
-	FORCEINLINE bool HasPixelShader() const { return AllStages[SF_Pixel] != nullptr; }
+	inline bool HasMeshShader() const { return AllStages[SF_Mesh] != nullptr; }
+	inline bool HasGeometry() const { return AllStages[SF_Geometry] != nullptr; }
+	inline bool HasPixelShader() const { return AllStages[SF_Pixel] != nullptr; }
 
-	FORCEINLINE const FShaderType* GetShader(EShaderFrequency Frequency) const
+	inline const FShaderType* GetShader(EShaderFrequency Frequency) const
 	{
 		check(Frequency < SF_NumFrequencies);
 		return AllStages[Frequency];
 	}
 
-	FORCEINLINE FName GetFName() const { return TypeName; }
-	FORCEINLINE TCHAR const* GetName() const { return Name; }
-	FORCEINLINE const FHashedName& GetHashedName() const { return HashedName; }
-	FORCEINLINE const FHashedName& GetHashedPrimaryShaderFilename() const { return HashedPrimaryShaderFilename; }
+	inline FName GetFName() const { return TypeName; }
+	inline TCHAR const* GetName() const { return Name; }
+	inline const FHashedName& GetHashedName() const { return HashedName; }
+	inline const FHashedName& GetHashedPrimaryShaderFilename() const { return HashedPrimaryShaderFilename; }
 
 	// Returns an array of valid stages, sorted from PS->GS->DS->HS->VS, no gaps if missing stages
-	FORCEINLINE const TArray<const FShaderType*>& GetStages() const { return Stages; }
+	inline const TArray<const FShaderType*>& GetStages() const { return Stages; }
 
 	static RENDERCORE_API TLinkedList<FShaderPipelineType*>*& GetTypeList();
 
@@ -2158,7 +2158,7 @@ private:
 class FCompareShaderTypes
 {																				
 public:
-	FORCEINLINE bool operator()(const FShaderType& A, const FShaderType& B ) const
+	inline bool operator()(const FShaderType& A, const FShaderType& B ) const
 	{
 		int32 AL = FCString::Strlen(A.GetName());
 		int32 BL = FCString::Strlen(B.GetName());

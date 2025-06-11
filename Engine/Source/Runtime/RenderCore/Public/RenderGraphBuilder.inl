@@ -131,19 +131,19 @@ inline FRDGBufferUAVRef FRDGBuilder::CreateUAV(const FRDGBufferUAVDesc& Desc, ER
 	return UAV;
 }
 
-FORCEINLINE void* FRDGBuilder::Alloc(uint64 SizeInBytes, uint32 AlignInBytes)
+inline void* FRDGBuilder::Alloc(uint64 SizeInBytes, uint32 AlignInBytes)
 {
 	return Allocators.Root.Alloc(SizeInBytes, AlignInBytes);
 }
 
 template <typename PODType>
-FORCEINLINE PODType* FRDGBuilder::AllocPOD()
+inline PODType* FRDGBuilder::AllocPOD()
 {
 	return Allocators.Root.AllocUninitialized<PODType>();
 }
 
 template <typename PODType>
-FORCEINLINE PODType* FRDGBuilder::AllocPODArray(uint32 Count)
+inline PODType* FRDGBuilder::AllocPODArray(uint32 Count)
 {
 	return Allocators.Root.AllocUninitialized<PODType>(Count);
 }
@@ -155,25 +155,25 @@ TArrayView<PODType> FRDGBuilder::AllocPODArrayView(uint32 Count)
 }
 
 template <typename ObjectType, typename... TArgs>
-FORCEINLINE ObjectType* FRDGBuilder::AllocObject(TArgs&&... Args)
+inline ObjectType* FRDGBuilder::AllocObject(TArgs&&... Args)
 {
 	return Allocators.Root.Alloc<ObjectType>(Forward<TArgs&&>(Args)...);
 }
 
 template <typename ObjectType>
-FORCEINLINE TArray<ObjectType, SceneRenderingAllocator>& FRDGBuilder::AllocArray()
+inline TArray<ObjectType, SceneRenderingAllocator>& FRDGBuilder::AllocArray()
 {
 	return *Allocators.Root.Alloc<TArray<ObjectType, SceneRenderingAllocator>>();
 }
 
 template <typename ParameterStructType>
-FORCEINLINE ParameterStructType* FRDGBuilder::AllocParameters()
+inline ParameterStructType* FRDGBuilder::AllocParameters()
 {
 	return Allocators.Root.Alloc<ParameterStructType>();
 }
 
 template <typename ParameterStructType>
-FORCEINLINE ParameterStructType* FRDGBuilder::AllocParameters(const ParameterStructType* StructToCopy)
+inline ParameterStructType* FRDGBuilder::AllocParameters(const ParameterStructType* StructToCopy)
 {
 	ParameterStructType* Struct = Allocators.Root.Alloc<ParameterStructType>();
 	*Struct = *StructToCopy;
@@ -220,12 +220,12 @@ TStridedView<BaseParameterStructType> FRDGBuilder::AllocParameters(const FShader
 	return ParameterArray;
 }
 
-FORCEINLINE FRDGSubresourceState* FRDGBuilder::AllocSubresource(const FRDGSubresourceState& Other)
+inline FRDGSubresourceState* FRDGBuilder::AllocSubresource(const FRDGSubresourceState& Other)
 {
 	return Allocators.Transition.AllocNoDestruct<FRDGSubresourceState>(Other);
 }
 
-FORCEINLINE FRDGSubresourceState* FRDGBuilder::AllocSubresource()
+inline FRDGSubresourceState* FRDGBuilder::AllocSubresource()
 {
 	return Allocators.Transition.AllocNoDestruct<FRDGSubresourceState>();
 }
@@ -511,19 +511,19 @@ inline void FRDGBuilder::AddDispatchHint()
 }
 
 template <typename TaskLambdaType>
-FORCEINLINE UE::Tasks::FTask FRDGBuilder::AddSetupTask(TaskLambdaType&& TaskLambda, bool bCondition, ERDGSetupTaskWaitPoint WaitPoint)
+inline UE::Tasks::FTask FRDGBuilder::AddSetupTask(TaskLambdaType&& TaskLambda, bool bCondition, ERDGSetupTaskWaitPoint WaitPoint)
 {
 	return AddSetupTask(MoveTemp(TaskLambda), nullptr, TArray<UE::Tasks::FTask>{}, UE::Tasks::ETaskPriority::Normal, bCondition, WaitPoint);
 }
 
 template <typename TaskLambdaType>
-FORCEINLINE UE::Tasks::FTask FRDGBuilder::AddSetupTask(TaskLambdaType&& TaskLambda, UE::Tasks::ETaskPriority Priority, bool bCondition, ERDGSetupTaskWaitPoint WaitPoint)
+inline UE::Tasks::FTask FRDGBuilder::AddSetupTask(TaskLambdaType&& TaskLambda, UE::Tasks::ETaskPriority Priority, bool bCondition, ERDGSetupTaskWaitPoint WaitPoint)
 {
 	return AddSetupTask(MoveTemp(TaskLambda), nullptr, TArray<UE::Tasks::FTask>{}, Priority, bCondition, WaitPoint);
 }
 
 template <typename TaskLambdaType>
-FORCEINLINE UE::Tasks::FTask FRDGBuilder::AddSetupTask(
+inline UE::Tasks::FTask FRDGBuilder::AddSetupTask(
 	TaskLambdaType&& TaskLambda,
 	UE::Tasks::FPipe* Pipe,
 	UE::Tasks::ETaskPriority Priority,
@@ -534,7 +534,7 @@ FORCEINLINE UE::Tasks::FTask FRDGBuilder::AddSetupTask(
 }
 
 template <typename TaskLambdaType, typename PrerequisitesCollectionType>
-FORCEINLINE UE::Tasks::FTask FRDGBuilder::AddSetupTask(
+inline UE::Tasks::FTask FRDGBuilder::AddSetupTask(
 	TaskLambdaType&& TaskLambda,
 	PrerequisitesCollectionType&& Prerequisites,
 	UE::Tasks::ETaskPriority Priority,
@@ -629,19 +629,19 @@ UE::Tasks::FTask FRDGBuilder::AddSetupTask(
 }
 
 template <typename TaskLambdaType>
-FORCEINLINE UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(TaskLambdaType&& TaskLambda, bool bCondition, ERDGSetupTaskWaitPoint WaitPoint)
+inline UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(TaskLambdaType&& TaskLambda, bool bCondition, ERDGSetupTaskWaitPoint WaitPoint)
 {
 	return AddCommandListSetupTask(MoveTemp(TaskLambda), nullptr, TArray<UE::Tasks::FTask>{}, UE::Tasks::ETaskPriority::Normal, bCondition, WaitPoint);
 }
 
 template <typename TaskLambdaType>
-FORCEINLINE UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(TaskLambdaType&& TaskLambda, UE::Tasks::ETaskPriority TaskPriority, bool bCondition, ERDGSetupTaskWaitPoint WaitPoint)
+inline UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(TaskLambdaType&& TaskLambda, UE::Tasks::ETaskPriority TaskPriority, bool bCondition, ERDGSetupTaskWaitPoint WaitPoint)
 {
 	return AddCommandListSetupTask(MoveTemp(TaskLambda), nullptr, TArray<UE::Tasks::FTask>{}, TaskPriority, bCondition, WaitPoint);
 }
 
 template <typename TaskLambdaType>
-FORCEINLINE UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(
+inline UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(
 	TaskLambdaType&& TaskLambda,
 	UE::Tasks::FPipe* Pipe,
 	UE::Tasks::ETaskPriority Priority,
@@ -652,7 +652,7 @@ FORCEINLINE UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(
 }
 
 template <typename TaskLambdaType, typename PrerequisitesCollectionType>
-FORCEINLINE UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(
+inline UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(
 	TaskLambdaType&& TaskLambda,
 	PrerequisitesCollectionType&& Prerequisites,
 	UE::Tasks::ETaskPriority Priority,

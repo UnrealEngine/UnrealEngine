@@ -410,7 +410,7 @@ struct TShaderPermutationDomain<TDimension, Ts...>
 
 
 	/** Get the tail of the dimensions. */
-	FORCEINLINE const typename Super::Type& GetTail() const
+	inline const typename Super::Type& GetTail() const
 	{
 		return Tail;
 	}

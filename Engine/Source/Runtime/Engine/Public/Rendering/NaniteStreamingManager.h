@@ -28,22 +28,22 @@ struct FPageKey
 	uint32 RuntimeResourceID	= INDEX_NONE;
 	uint32 PageIndex			= INDEX_NONE;
 
-	friend FORCEINLINE uint32 GetTypeHash(const FPageKey& Key)
+	friend inline uint32 GetTypeHash(const FPageKey& Key)
 	{
 		return Key.RuntimeResourceID * 0xFC6014F9u + Key.PageIndex * 0x58399E77u;
 	}
 
-	FORCEINLINE bool operator==(const FPageKey& Other) const 
+	inline bool operator==(const FPageKey& Other) const 
 	{
 		return RuntimeResourceID == Other.RuntimeResourceID && PageIndex == Other.PageIndex;
 	}
 
-	FORCEINLINE bool operator!=(const FPageKey& Other) const
+	inline bool operator!=(const FPageKey& Other) const
 	{
 		return !(*this == Other);
 	}
 
-	FORCEINLINE bool operator<(const FPageKey& Other) const
+	inline bool operator<(const FPageKey& Other) const
 	{
 		return RuntimeResourceID != Other.RuntimeResourceID ? RuntimeResourceID < Other.RuntimeResourceID : PageIndex < Other.PageIndex;
 	}
@@ -54,7 +54,7 @@ struct FStreamingRequest
 	FPageKey	Key;
 	uint32		Priority;
 	
-	FORCEINLINE bool operator<(const FStreamingRequest& Other) const 
+	inline bool operator<(const FStreamingRequest& Other) const 
 	{
 		return Key != Other.Key ? Key < Other.Key : Priority > Other.Priority;
 	}
@@ -178,7 +178,7 @@ private:
 		uint32 Priority				= 0u;						// Priority != 0u means referenced this frame
 		uint32 RegisteredPageIndex	= INDEX_NONE;
 
-		FORCEINLINE bool operator==(const FVirtualPage& Other) const
+		inline bool operator==(const FVirtualPage& Other) const
 		{
 			return Priority == Other.Priority && RegisteredPageIndex == Other.RegisteredPageIndex;
 		}

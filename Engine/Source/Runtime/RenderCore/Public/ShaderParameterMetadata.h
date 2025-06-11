@@ -58,7 +58,7 @@ struct FUniformResourceEntry
 	/** The index of the resource in the table. */
 	uint16 ResourceIndex{};
 
-	FORCEINLINE FStringView GetUniformBufferName() const { return FStringView(UniformBufferMemberName, UniformBufferNameLength); }
+	inline FStringView GetUniformBufferName() const { return FStringView(UniformBufferMemberName, UniformBufferNameLength); }
 };
 
 /** Minimal information about each uniform buffer entry fed to the shader compiler. */
@@ -387,9 +387,9 @@ public:
 	FThreadSafeSharedStringPtr GetUniformBufferDeclarationPtr() const { return UniformBufferDeclaration; }
 	FThreadSafeSharedAnsiStringPtr GetUniformBufferDeclarationAnsiPtr() const { return UniformBufferDeclarationAnsi; }
 	const FString& GetUniformBufferDeclaration() const { return *UniformBufferDeclaration; }
-	FORCEINLINE const FString& GetUniformBufferPath() const { return UniformBufferPath; }
-	FORCEINLINE const FString& GetUniformBufferInclude() const { return UniformBufferInclude; }
-	FORCEINLINE uint32 GetUniformBufferPathHash() const { return UniformBufferPathHash; }
+	inline const FString& GetUniformBufferPath() const { return UniformBufferPath; }
+	inline const FString& GetUniformBufferInclude() const { return UniformBufferInclude; }
+	inline uint32 GetUniformBufferPathHash() const { return UniformBufferPathHash; }
 #endif // WITH_EDITOR
 
 	/** Find a member for a given offset. */

@@ -152,7 +152,7 @@ protected:
 	UE_API virtual bool Cancelled();
 
     /** @return the index of the vertex into ExpandedSelection array if Selection is not empty, otherwise returns VertexID. */
-    FORCEINLINE int32 MeshVIDToSelectionIdx(int32 VertexID) const
+    inline int32 MeshVIDToSelectionIdx(int32 VertexID) const
     {
         return !VIDToExpandedSelectionIdx.IsEmpty() && ensure(VIDToExpandedSelectionIdx.Contains(VertexID)) ? VIDToExpandedSelectionIdx[VertexID] : VertexID;
     }

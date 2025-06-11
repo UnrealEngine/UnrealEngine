@@ -144,7 +144,7 @@ private:
 	struct TStruct final : public FStruct
 	{
 		template <typename... TArgs>
-		FORCEINLINE TStruct(TArgs&&... Args)
+		inline TStruct(TArgs&&... Args)
 			: Struct(Forward<TArgs&&>(Args)...)
 		{}
 

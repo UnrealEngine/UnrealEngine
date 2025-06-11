@@ -86,53 +86,53 @@ public:
 			return bValid;
 		}
 
-		FORCEINLINE bool HasLODs() const
+		inline bool HasLODs() const
 		{
 			return !Stats.LODStats.IsEmpty();
 		}
 
-		FORCEINLINE bool IsLODIndexValid(int32 LOD) const
+		inline bool IsLODIndexValid(int32 LOD) const
 		{
 			return LOD >= 0 && LOD < Stats.LODStats.Num();
 		}
 
 		RENDERER_API int32 ComputeCurrentLODIndex(int32 PlayerIndex = 0, int32 ViewIndex = 0) const;
 
-		FORCEINLINE FPrimitiveLODStats* GetCurrentLOD(int32 PlayerIndex = 0, int32 ViewIndex = 0)
+		inline FPrimitiveLODStats* GetCurrentLOD(int32 PlayerIndex = 0, int32 ViewIndex = 0)
 		{
 			int32 LOD = ComputeCurrentLODIndex(PlayerIndex, ViewIndex);
 			if (!IsLODIndexValid(LOD)) LOD = LODAtLastCapture;
 			return IsLODIndexValid(LOD) ? &Stats.LODStats[LOD] : nullptr;
 		}
 
-		FORCEINLINE const FPrimitiveLODStats* GetCurrentLOD(int32 PlayerIndex = 0, int32 ViewIndex = 0) const
+		inline const FPrimitiveLODStats* GetCurrentLOD(int32 PlayerIndex = 0, int32 ViewIndex = 0) const
 		{
 			int32 LOD = ComputeCurrentLODIndex(PlayerIndex, ViewIndex);
 			if (!IsLODIndexValid(LOD)) LOD = LODAtLastCapture;
 			return IsLODIndexValid(LOD) ? &Stats.LODStats[LOD] : nullptr;
 		}
 
-		FORCEINLINE FPrimitiveLODStats* GetLOD(int32 LOD)
+		inline FPrimitiveLODStats* GetLOD(int32 LOD)
 		{
 			return IsLODIndexValid(LOD) ? &Stats.LODStats[LOD] : nullptr;
 		}
 
-		FORCEINLINE const FPrimitiveLODStats* GetLOD(int32 LOD) const
+		inline const FPrimitiveLODStats* GetLOD(int32 LOD) const
 		{
 			return IsLODIndexValid(LOD) ? &Stats.LODStats[LOD] : nullptr;
 		}
 
-		FORCEINLINE UMaterialInterface* GetMaterial(uint16 Index) const
+		inline UMaterialInterface* GetMaterial(uint16 Index) const
 		{
 			return Index < Materials.Num() ? Materials[Index].Get() : nullptr;
 		}
 
-		FORCEINLINE int32 GetNumLODs() const
+		inline int32 GetNumLODs() const
 		{
 			return Stats.LODStats.Num();
 		}
 
-		FORCEINLINE FString GetOwnerName() const
+		inline FString GetOwnerName() const
 		{
 			if (const AActor* Actor = Cast<AActor>(Owner))
 			{
@@ -141,7 +141,7 @@ public:
 			return ComponentInterface->GetOwnerName();
 		}
 
-		FORCEINLINE FVector GetPrimitiveLocation() const
+		inline FVector GetPrimitiveLocation() const
 		{
 			return ComponentInterface->GetTransform().GetLocation();
 		}

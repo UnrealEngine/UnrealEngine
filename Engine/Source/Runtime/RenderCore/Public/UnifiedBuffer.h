@@ -169,7 +169,7 @@ public:
 	/**
 	 * Get pointer to an element data area, given the index of the element (not the destination scatter offset).
 	 */
-	FORCEINLINE void* GetRef(uint32 ElementIndex)
+	inline void* GetRef(uint32 ElementIndex)
 	{
 		checkSlow(ScatterData != nullptr);
 		checkSlow(UploadData != nullptr);
@@ -283,7 +283,7 @@ public:
 	/**
 	 * Get pointer to an element data area, given the index of the element (not the destination scatter offset).
 	 */
-	FORCEINLINE void* GetRef(uint32 ElementIndex)
+	inline void* GetRef(uint32 ElementIndex)
 	{
 		checkSlow(ScatterData != nullptr);
 		checkSlow(UploadData != nullptr);

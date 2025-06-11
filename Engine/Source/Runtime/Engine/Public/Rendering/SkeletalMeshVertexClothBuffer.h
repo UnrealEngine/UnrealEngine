@@ -79,12 +79,12 @@ public:
 
 	//~ Vertex data accessors.
 
-	FORCEINLINE FMeshToMeshVertData& MappingData(uint32 VertexIndex)
+	inline FMeshToMeshVertData& MappingData(uint32 VertexIndex)
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 		return *((FMeshToMeshVertData*)(Data + VertexIndex * Stride));
 	}
-	FORCEINLINE const FMeshToMeshVertData& MappingData(uint32 VertexIndex) const
+	inline const FMeshToMeshVertData& MappingData(uint32 VertexIndex) const
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 		return *((FMeshToMeshVertData*)(Data + VertexIndex * Stride));
@@ -93,7 +93,7 @@ public:
 	/**
 	* @return number of vertices in this vertex buffer
 	*/
-	FORCEINLINE uint32 GetNumVertices() const
+	inline uint32 GetNumVertices() const
 	{
 		return NumVertices;
 	}
@@ -101,14 +101,14 @@ public:
 	/**
 	* @return cached stride for vertex data type for this vertex buffer
 	*/
-	FORCEINLINE uint32 GetStride() const
+	inline uint32 GetStride() const
 	{
 		return Stride;
 	}
 	/**
 	* @return total size of data in resource array
 	*/
-	FORCEINLINE uint32 GetVertexDataSize() const
+	inline uint32 GetVertexDataSize() const
 	{
 		return NumVertices * Stride;
 	}

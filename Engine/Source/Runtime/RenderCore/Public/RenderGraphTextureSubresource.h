@@ -220,7 +220,7 @@ struct FRDGTextureSubresourceRange
 };
 
 template <typename ElementType, typename AllocatorType>
-FORCEINLINE void VerifyLayout(const TRDGTextureSubresourceArray<ElementType, AllocatorType>& SubresourceArray, const FRDGTextureSubresourceLayout& Layout)
+inline void VerifyLayout(const TRDGTextureSubresourceArray<ElementType, AllocatorType>& SubresourceArray, const FRDGTextureSubresourceLayout& Layout)
 {
 	checkf(Layout.GetSubresourceCount() > 0, TEXT("Subresource layout has no subresources."));
 	checkf(SubresourceArray.Num() == Layout.GetSubresourceCount(), TEXT("Subresource array does not match the subresource layout."));
@@ -238,14 +238,14 @@ inline void InitTextureSubresources(TRDGTextureSubresourceArray<ElementType, All
 }
 
 template <typename ElementType, typename AllocatorType>
-FORCEINLINE const ElementType& GetSubresource(const TRDGTextureSubresourceArray<ElementType, AllocatorType>& SubresourceArray, const FRDGTextureSubresourceLayout& Layout, FRDGTextureSubresource Subresource)
+inline const ElementType& GetSubresource(const TRDGTextureSubresourceArray<ElementType, AllocatorType>& SubresourceArray, const FRDGTextureSubresourceLayout& Layout, FRDGTextureSubresource Subresource)
 {
 	VerifyLayout(SubresourceArray, Layout);
 	return SubresourceArray[Layout.GetSubresourceIndex(Subresource)];
 }
 
 template <typename ElementType, typename AllocatorType>
-FORCEINLINE ElementType& GetSubresource(TRDGTextureSubresourceArray<ElementType, AllocatorType>& SubresourceArray, const FRDGTextureSubresourceLayout& Layout, FRDGTextureSubresource Subresource)
+inline ElementType& GetSubresource(TRDGTextureSubresourceArray<ElementType, AllocatorType>& SubresourceArray, const FRDGTextureSubresourceLayout& Layout, FRDGTextureSubresource Subresource)
 {
 	VerifyLayout(SubresourceArray, Layout);
 	return SubresourceArray[Layout.GetSubresourceIndex(Subresource)];

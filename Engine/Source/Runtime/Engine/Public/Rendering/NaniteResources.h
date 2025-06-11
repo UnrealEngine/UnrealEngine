@@ -75,13 +75,13 @@ struct FPackedHierarchyNode
 // These are expected to match up
 static_assert(NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS == sizeof(FPackedHierarchyNode) / 4);
 
-FORCEINLINE uint32 GetBits(uint32 Value, uint32 NumBits, uint32 Offset)
+inline uint32 GetBits(uint32 Value, uint32 NumBits, uint32 Offset)
 {
 	uint32 Mask = (1u << NumBits) - 1u;
 	return (Value >> Offset) & Mask;
 }
 
-FORCEINLINE void SetBits(uint32& Value, uint32 Bits, uint32 NumBits, uint32 Offset)
+inline void SetBits(uint32& Value, uint32 Bits, uint32 NumBits, uint32 Offset)
 {
 	uint32 Mask = (1u << NumBits) - 1u;
 	check(Bits <= Mask);

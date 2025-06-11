@@ -80,7 +80,7 @@ public:
 		SetLen(Num, AllowShrinking);
 	}
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("ShrinkToLen")
-	FORCEINLINE void ShrinkToLen(int32 Num, bool bShrink)
+	inline void ShrinkToLen(int32 Num, bool bShrink)
 	{
 		ShrinkToLen(Num, bShrink ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}

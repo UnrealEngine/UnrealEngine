@@ -642,7 +642,7 @@ private:
 class FCompareVertexFactoryTypes											
 {																				
 public:		
-	FORCEINLINE bool operator()(const FVertexFactoryType& A, const FVertexFactoryType& B ) const
+	inline bool operator()(const FVertexFactoryType& A, const FVertexFactoryType& B ) const
 	{
 		int32 AL = FCString::Strlen(A.GetName());
 		int32 BL = FCString::Strlen(B.GetName());

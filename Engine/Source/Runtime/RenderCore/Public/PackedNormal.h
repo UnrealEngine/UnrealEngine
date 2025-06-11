@@ -113,7 +113,7 @@ public:
 	friend RENDERCORE_API FArchive& operator<<(FArchive& Ar, FDeprecatedSerializedPackedNormal& N);
 };
 
-FORCEINLINE void FPackedNormal::operator=(const FVector3f& InVector)
+inline void FPackedNormal::operator=(const FVector3f& InVector)
 {
 	const float Scale = MAX_int8;
 	Vector.X = (int8)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.X * Scale), MIN_int8, MAX_int8);
@@ -122,7 +122,7 @@ FORCEINLINE void FPackedNormal::operator=(const FVector3f& InVector)
 	Vector.W = MAX_int8;
 }
 
-FORCEINLINE void FPackedNormal::operator=(const FVector3d& InVector)
+inline void FPackedNormal::operator=(const FVector3d& InVector)
 {
 	const float Scale = MAX_int8;
 	Vector.X = (int8)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.X * Scale), MIN_int8, MAX_int8);
@@ -131,7 +131,7 @@ FORCEINLINE void FPackedNormal::operator=(const FVector3d& InVector)
 	Vector.W = MAX_int8;
 }
 
-FORCEINLINE void FPackedNormal::operator=(const FVector4f& InVector)
+inline void FPackedNormal::operator=(const FVector4f& InVector)
 {
 	const float Scale = MAX_int8;
 	Vector.X = (int8)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.X * Scale), MIN_int8, MAX_int8);
@@ -140,7 +140,7 @@ FORCEINLINE void FPackedNormal::operator=(const FVector4f& InVector)
 	Vector.W = (int8)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.W * Scale), MIN_int8, MAX_int8);
 }
 
-FORCEINLINE void FPackedNormal::operator=(const FVector4d& InVector)
+inline void FPackedNormal::operator=(const FVector4d& InVector)
 {
 	const float Scale = MAX_int8;
 	Vector.X = (int8)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.X * Scale), MIN_int8, MAX_int8);
@@ -149,23 +149,23 @@ FORCEINLINE void FPackedNormal::operator=(const FVector4d& InVector)
 	Vector.W = (int8)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.W * Scale), MIN_int8, MAX_int8);
 }
 
-FORCEINLINE bool FPackedNormal::operator==(const FPackedNormal& B) const
+inline bool FPackedNormal::operator==(const FPackedNormal& B) const
 {
 	return Vector.Packed == B.Vector.Packed;
 }
 
-FORCEINLINE bool FPackedNormal::operator!=(const FPackedNormal& B) const
+inline bool FPackedNormal::operator!=(const FPackedNormal& B) const
 {
 	return !(*this == B);
 }
 
-FORCEINLINE FVector FPackedNormal::ToFVector() const
+inline FVector FPackedNormal::ToFVector() const
 {
 	// LWC_TODO: Support FVector3d
 	return FVector(ToFVector3f());
 }
 
-FORCEINLINE FVector3f FPackedNormal::ToFVector3f() const
+inline FVector3f FPackedNormal::ToFVector3f() const
 {
 	VectorRegister4Float VectorToUnpack = GetVectorRegister();
 	// Write to FVector and return it.
@@ -174,13 +174,13 @@ FORCEINLINE FVector3f FPackedNormal::ToFVector3f() const
 	return UnpackedVector;
 }
 
-FORCEINLINE FVector4 FPackedNormal::ToFVector4() const
+inline FVector4 FPackedNormal::ToFVector4() const
 {
 	// LWC_TODO: Support FVector4d
 	return FVector4(ToFVector4f());
 }
 
-FORCEINLINE FVector4f FPackedNormal::ToFVector4f() const
+inline FVector4f FPackedNormal::ToFVector4f() const
 {
 	VectorRegister4Float VectorToUnpack = GetVectorRegister();
 	// Write to FVector4f and return it.
@@ -189,7 +189,7 @@ FORCEINLINE FVector4f FPackedNormal::ToFVector4f() const
 	return UnpackedVector;
 }
 
-FORCEINLINE VectorRegister4Float FPackedNormal::GetVectorRegister() const
+inline VectorRegister4Float FPackedNormal::GetVectorRegister() const
 {
 	// Rescale [0..255] range to [-1..1]
 	VectorRegister4Float VectorToUnpack		= VectorLoadSignedByte4( this );
@@ -261,7 +261,7 @@ struct FPackedRGB10A2N
 	static RENDERCORE_API FPackedRGB10A2N ZeroVector;
 };
 
-FORCEINLINE void FPackedRGB10A2N::operator=(const FVector3f& InVector)
+inline void FPackedRGB10A2N::operator=(const FVector3f& InVector)
 {
 	Vector.X = FMath::Clamp(FMath::TruncToInt32(InVector.X * 511.5f + 511.5f), 0, 1023);
 	Vector.Y = FMath::Clamp(FMath::TruncToInt32(InVector.Y * 511.5f + 511.5f), 0, 1023);
@@ -269,7 +269,7 @@ FORCEINLINE void FPackedRGB10A2N::operator=(const FVector3f& InVector)
 	Vector.W = 3;
 }
 
-FORCEINLINE void FPackedRGB10A2N::operator=(const FVector3d& InVector)
+inline void FPackedRGB10A2N::operator=(const FVector3d& InVector)
 {
 	Vector.X = FMath::Clamp(FMath::TruncToInt32(InVector.X * 511.5f + 511.5f), 0, 1023);
 	Vector.Y = FMath::Clamp(FMath::TruncToInt32(InVector.Y * 511.5f + 511.5f), 0, 1023);
@@ -277,7 +277,7 @@ FORCEINLINE void FPackedRGB10A2N::operator=(const FVector3d& InVector)
 	Vector.W = 3;
 }
 
-FORCEINLINE void FPackedRGB10A2N::operator=(const FVector4f& InVector)
+inline void FPackedRGB10A2N::operator=(const FVector4f& InVector)
 {
 	Vector.X = FMath::Clamp(FMath::TruncToInt32(InVector.X * 511.5f + 511.5f), 0, 1023);
 	Vector.Y = FMath::Clamp(FMath::TruncToInt32(InVector.Y * 511.5f + 511.5f), 0, 1023);
@@ -285,17 +285,17 @@ FORCEINLINE void FPackedRGB10A2N::operator=(const FVector4f& InVector)
 	Vector.W = FMath::Clamp(FMath::TruncToInt32(InVector.W * 1.5f   + 1.5f),   0, 3);
 }
 
-FORCEINLINE bool FPackedRGB10A2N::operator==(const FPackedRGB10A2N& B) const
+inline bool FPackedRGB10A2N::operator==(const FPackedRGB10A2N& B) const
 {
 	return Vector.Packed == B.Vector.Packed;
 }
 
-FORCEINLINE bool FPackedRGB10A2N::operator!=(const FPackedRGB10A2N& B) const
+inline bool FPackedRGB10A2N::operator!=(const FPackedRGB10A2N& B) const
 {
 	return !(*this == B);
 }
 
-FORCEINLINE VectorRegister4Float FPackedRGB10A2N::GetVectorRegister() const
+inline VectorRegister4Float FPackedRGB10A2N::GetVectorRegister() const
 {
 	VectorRegister4Float VectorToUnpack = VectorLoadURGB10A2N((void*)this);
 	VectorToUnpack = VectorMultiplyAdd(VectorToUnpack, MakeVectorRegister(2.0f, 2.0f, 2.0f, 2.0f), MakeVectorRegister(-1.0f, -1.0f, -1.0f, -1.0f));
@@ -357,7 +357,7 @@ struct FPackedRGBA16N
 
 DECLARE_INTRINSIC_TYPE_LAYOUT(FPackedRGBA16N);
 
-FORCEINLINE void FPackedRGBA16N::operator=(const FVector3f& InVector)
+inline void FPackedRGBA16N::operator=(const FVector3f& InVector)
 {
 	const float Scale = MAX_int16;
 	X = (int16)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.X * Scale), MIN_int16, MAX_int16);
@@ -366,7 +366,7 @@ FORCEINLINE void FPackedRGBA16N::operator=(const FVector3f& InVector)
 	W = MAX_int16;
 }
 
-FORCEINLINE void FPackedRGBA16N::operator=(const FVector3d& InVector)
+inline void FPackedRGBA16N::operator=(const FVector3d& InVector)
 {
 	const float Scale = MAX_int16;
 	X = (int16)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.X * Scale), MIN_int16, MAX_int16);
@@ -375,7 +375,7 @@ FORCEINLINE void FPackedRGBA16N::operator=(const FVector3d& InVector)
 	W = MAX_int16;
 }
 
-FORCEINLINE void FPackedRGBA16N::operator=(const FVector4f& InVector)
+inline void FPackedRGBA16N::operator=(const FVector4f& InVector)
 {
 	const float Scale = MAX_int16;
 	X = (int16)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.X * Scale), MIN_int16, MAX_int16);
@@ -384,7 +384,7 @@ FORCEINLINE void FPackedRGBA16N::operator=(const FVector4f& InVector)
 	W = (int16)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.W * Scale), MIN_int16, MAX_int16);
 }
 
-FORCEINLINE void FPackedRGBA16N::operator=(const FVector4d& InVector)
+inline void FPackedRGBA16N::operator=(const FVector4d& InVector)
 {
 	const float Scale = MAX_int16;
 	X = (int16)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.X * Scale), MIN_int16, MAX_int16);
@@ -393,23 +393,23 @@ FORCEINLINE void FPackedRGBA16N::operator=(const FVector4d& InVector)
 	W = (int16)FMath::Clamp<int32>(FMath::RoundToInt32(InVector.W * Scale), MIN_int16, MAX_int16);
 }
 
-FORCEINLINE bool FPackedRGBA16N::operator==(const FPackedRGBA16N& B) const
+inline bool FPackedRGBA16N::operator==(const FPackedRGBA16N& B) const
 {
 	return (X == B.X) && (Y == B.Y) && (Z == B.Z) && (W == B.W);
 }
 
-FORCEINLINE bool FPackedRGBA16N::operator!=(const FPackedRGBA16N& B) const
+inline bool FPackedRGBA16N::operator!=(const FPackedRGBA16N& B) const
 {
 	return !(*this == B);
 }
 
-FORCEINLINE FVector FPackedRGBA16N::ToFVector() const
+inline FVector FPackedRGBA16N::ToFVector() const
 {
 	// LWC_TODO: Support FVector3d
 	return FVector(ToFVector3f());
 }
 
-FORCEINLINE FVector3f FPackedRGBA16N::ToFVector3f() const
+inline FVector3f FPackedRGBA16N::ToFVector3f() const
 {
 	VectorRegister4Float VectorToUnpack = GetVectorRegister();
 	// Write to FVector and return it.
@@ -418,13 +418,13 @@ FORCEINLINE FVector3f FPackedRGBA16N::ToFVector3f() const
 	return UnpackedVector;
 }
 
-FORCEINLINE FVector4 FPackedRGBA16N::ToFVector4() const
+inline FVector4 FPackedRGBA16N::ToFVector4() const
 {
 	// LWC_TODO: Support FVector4d
 	return FVector4(ToFVector4f());
 }
 
-FORCEINLINE FVector4f FPackedRGBA16N::ToFVector4f() const
+inline FVector4f FPackedRGBA16N::ToFVector4f() const
 {
 	VectorRegister4Float VectorToUnpack = GetVectorRegister();
 	// Write to FVector4f and return it.
@@ -433,7 +433,7 @@ FORCEINLINE FVector4f FPackedRGBA16N::ToFVector4f() const
 	return UnpackedVector;
 }
 
-FORCEINLINE VectorRegister4Float FPackedRGBA16N::GetVectorRegister() const
+inline VectorRegister4Float FPackedRGBA16N::GetVectorRegister() const
 {
 	VectorRegister4Float VectorToUnpack = VectorLoadSRGBA16N((void*)this);
 	VectorToUnpack = VectorMultiply(VectorToUnpack, VectorSetFloat1(1.0f / 32767.0f));

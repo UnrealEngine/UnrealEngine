@@ -75,7 +75,7 @@ public:
 		}
 
 		/** Returns true if the allocation is valid. */
-		FORCEINLINE bool IsValid() const
+		inline bool IsValid() const
 		{
 			return Buffer != NULL;
 		}

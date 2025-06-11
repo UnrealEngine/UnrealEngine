@@ -36,7 +36,7 @@ namespace UE::RenderGrid
 		 *
 		 * @return Returns RenderGridEditorModule singleton instance, loading the module on demand if needed.
 		 */
-		static FORCEINLINE IRenderGridEditorModule& Get()
+		static inline IRenderGridEditorModule& Get()
 		{
 			return FModuleManager::LoadModuleChecked<IRenderGridEditorModule>(TEXT("RenderGridEditor"));
 		}

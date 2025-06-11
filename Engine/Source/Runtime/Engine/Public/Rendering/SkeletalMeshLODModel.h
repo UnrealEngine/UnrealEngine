@@ -145,7 +145,7 @@ struct FSkelMeshSection
 	/**
 	* @return total num rigid verts for this section
 	*/
-	FORCEINLINE int32 GetNumVertices() const
+	inline int32 GetNumVertices() const
 	{
 		// Either SoftVertices should be empty, or size should match NumVertices
 		check(SoftVertices.Num() == 0 || SoftVertices.Num() == NumVertices);
@@ -155,7 +155,7 @@ struct FSkelMeshSection
 	/**
 	* @return starting index for rigid verts for this section in the LOD vertex buffer
 	*/
-	FORCEINLINE int32 GetVertexBufferIndex() const
+	inline int32 GetVertexBufferIndex() const
 	{
 		return BaseVertexIndex;
 	}
@@ -163,7 +163,7 @@ struct FSkelMeshSection
 	/**
 	* @return TRUE if we have cloth data for this section
 	*/
-	FORCEINLINE bool HasClothingData() const
+	inline bool HasClothingData() const
 	{
 		constexpr int32 ClothLODBias = 0;  // Must at least have the mapping for the matching cloth LOD
 		return ClothMappingDataLODs.Num() && ClothMappingDataLODs[ClothLODBias].Num();
@@ -174,7 +174,7 @@ struct FSkelMeshSection
 	*/
 	ENGINE_API void CalcMaxBoneInfluences();
 
-	FORCEINLINE int32 GetMaxBoneInfluences() const
+	inline int32 GetMaxBoneInfluences() const
 	{
 		return MaxBoneInfluences;
 	}
@@ -184,7 +184,7 @@ struct FSkelMeshSection
 	*/
 	ENGINE_API void CalcUse16BitBoneIndex();
 
-	FORCEINLINE bool Use16BitBoneIndex() const
+	inline bool Use16BitBoneIndex() const
 	{
 		return bUse16BitBoneIndex;
 	}
@@ -258,7 +258,7 @@ struct FSkelMeshSourceSectionUserData
 	/**
 	* @return TRUE if we have cloth data for this section
 	*/
-	FORCEINLINE bool HasClothingData() const
+	inline bool HasClothingData() const
 	{
 		return (ClothingData.AssetGuid.IsValid());
 	}

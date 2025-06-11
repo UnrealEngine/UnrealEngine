@@ -868,7 +868,7 @@ struct FRDGUploadData : public TArrayView<InElementType, int32>
 	{
 	}
 
-	FORCEINLINE int32 GetTotalSize() const { return this->Num() * this->GetTypeSize(); }
+	inline int32 GetTotalSize() const { return this->Num() * this->GetTypeSize(); }
 };
 
 /** Creates a structured buffer with initial data by creating an upload pass. */
@@ -897,7 +897,7 @@ RENDERCORE_API FRDGBufferRef CreateStructuredBuffer(
  * Helper to create a structured buffer with initial data from a TArray.
  */
 template <typename ElementType, typename AllocatorType>
-FORCEINLINE FRDGBufferRef CreateStructuredBuffer(
+inline FRDGBufferRef CreateStructuredBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	const TArray<ElementType, AllocatorType>& InitialData,
@@ -915,7 +915,7 @@ FORCEINLINE FRDGBufferRef CreateStructuredBuffer(
  * Helper to create a structured buffer with initial data from a TArray with move semantics, this can be cheaper as it guarantees the lifetimes of the data & permits copy-free upload.
  */
 template <typename ElementType, typename AllocatorType>
-FORCEINLINE FRDGBufferRef CreateStructuredBuffer(
+inline FRDGBufferRef CreateStructuredBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	TArray<ElementType, AllocatorType>&& InitialData)
@@ -935,7 +935,7 @@ FORCEINLINE FRDGBufferRef CreateStructuredBuffer(
  * Helper to create a structured buffer with initial data from a TConstArrayView.
  */
 template <typename ElementType>
-FORCEINLINE FRDGBufferRef CreateStructuredBuffer(
+inline FRDGBufferRef CreateStructuredBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	TConstArrayView<ElementType> InitialData,
@@ -954,7 +954,7 @@ FORCEINLINE FRDGBufferRef CreateStructuredBuffer(
  *  is executed.
  */
 template <typename ArrayType>
-FORCEINLINE FRDGBufferRef CreateStructuredBuffer_Impl(
+inline FRDGBufferRef CreateStructuredBuffer_Impl(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	TRDGBufferArrayCallback<ArrayType>&& ArrayCallback)
@@ -970,7 +970,7 @@ FORCEINLINE FRDGBufferRef CreateStructuredBuffer_Impl(
  *  CreateStructuredBuffer(..., [&]() -> auto&{ return Array; });
  */
 template <typename GetArrayRefCallback, typename Type = TInvokeResult_T<GetArrayRefCallback>>
-FORCEINLINE FRDGBufferRef CreateStructuredBuffer(
+inline FRDGBufferRef CreateStructuredBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	GetArrayRefCallback&& ArrayCallback)
@@ -979,7 +979,7 @@ FORCEINLINE FRDGBufferRef CreateStructuredBuffer(
 }
 
 template <typename ElementType>
-FORCEINLINE FRDGBufferRef CreateStructuredBuffer(
+inline FRDGBufferRef CreateStructuredBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	const FRDGUploadData<ElementType>& InitialData)
@@ -1016,7 +1016,7 @@ RENDERCORE_API FRDGBufferRef CreateByteAddressBuffer(
  * Helper to create a byte address buffer with initial data from a TArray with move semantics, this can be cheaper as it guarantees the lifetimes of the data & permits copy-free upload.
  */
 template <typename ElementType, typename AllocatorType>
-FORCEINLINE FRDGBufferRef CreateByteAddressBuffer(
+inline FRDGBufferRef CreateByteAddressBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	TArray<ElementType, AllocatorType>&& InitialData)
@@ -1036,7 +1036,7 @@ FORCEINLINE FRDGBufferRef CreateByteAddressBuffer(
  * Helper to create a byte address buffer with initial data from a TConstArrayView.
  */
 template <typename ElementType>
-FORCEINLINE FRDGBufferRef CreateByteAddressBuffer(
+inline FRDGBufferRef CreateByteAddressBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	TConstArrayView<ElementType> InitialData,
@@ -1055,7 +1055,7 @@ FORCEINLINE FRDGBufferRef CreateByteAddressBuffer(
  *  is executed.
  */
 template <typename ArrayType>
-FORCEINLINE FRDGBufferRef CreateByteAddressBuffer_Impl(
+inline FRDGBufferRef CreateByteAddressBuffer_Impl(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	TRDGBufferArrayCallback<ArrayType>&& ArrayCallback)
@@ -1071,7 +1071,7 @@ FORCEINLINE FRDGBufferRef CreateByteAddressBuffer_Impl(
  *  CreateByteAddressBuffer(..., [&]() -> auto&{ return Array; });
  */
 template <typename GetArrayRefCallback, typename Type = TInvokeResult_T<GetArrayRefCallback>>
-FORCEINLINE FRDGBufferRef CreateByteAddressBuffer(
+inline FRDGBufferRef CreateByteAddressBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	GetArrayRefCallback&& ArrayCallback)
@@ -1080,7 +1080,7 @@ FORCEINLINE FRDGBufferRef CreateByteAddressBuffer(
 }
 
 template <typename ElementType>
-FORCEINLINE FRDGBufferRef CreateByteAddressBuffer(
+inline FRDGBufferRef CreateByteAddressBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	const FRDGUploadData<ElementType>& InitialData)
@@ -1103,7 +1103,7 @@ RENDERCORE_API FRDGBufferRef CreateUploadBuffer(
 	ERDGInitialDataFlags InitialDataFlags = ERDGInitialDataFlags::None);
 
 template <typename ElementType>
-FORCEINLINE FRDGBufferRef CreateUploadBuffer(
+inline FRDGBufferRef CreateUploadBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	uint32 BytesPerElement,
@@ -1114,7 +1114,7 @@ FORCEINLINE FRDGBufferRef CreateUploadBuffer(
 }
 
 template <typename ElementType>
-FORCEINLINE FRDGBufferRef CreateUploadBuffer(
+inline FRDGBufferRef CreateUploadBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	const FRDGUploadData<ElementType>& InitialData)
@@ -1123,7 +1123,7 @@ FORCEINLINE FRDGBufferRef CreateUploadBuffer(
 }
 
 template <typename ElementType>
-FORCEINLINE FRDGBufferRef CreateUploadBuffer(
+inline FRDGBufferRef CreateUploadBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	TConstArrayView<ElementType> InitialData,
@@ -1142,7 +1142,7 @@ FORCEINLINE FRDGBufferRef CreateUploadBuffer(
  * NOTE: does not provide a 1-size fallback for empty initial data.
  */
 template <typename ElementType, typename AllocatorType>
-FORCEINLINE FRDGBufferRef CreateStructuredUploadBuffer(
+inline FRDGBufferRef CreateStructuredUploadBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	const TArray<ElementType, AllocatorType> &InitialData,
@@ -1158,7 +1158,7 @@ FORCEINLINE FRDGBufferRef CreateStructuredUploadBuffer(
  * NOTE: does not provide a 1-size fallback for empty initial data.
  */
 template <typename ElementType, typename AllocatorType>
-FORCEINLINE FRDGBufferRef CreateByteAddressUploadBuffer(
+inline FRDGBufferRef CreateByteAddressUploadBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	const TArray<ElementType, AllocatorType> &InitialData,
@@ -1173,7 +1173,7 @@ FORCEINLINE FRDGBufferRef CreateByteAddressUploadBuffer(
  *  information unknown at creation time. Though, data must be ready before the most recent RDG pass that references the buffer
  *  is executed. For byte address buffers, NumElements must be Size / 4.
  */
-FORCEINLINE FRDGBufferRef CreateByteAddressUploadBuffer(
+inline FRDGBufferRef CreateByteAddressUploadBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	FRDGBufferNumElementsCallback&& NumElementsCallback,
@@ -1190,7 +1190,7 @@ FORCEINLINE FRDGBufferRef CreateByteAddressUploadBuffer(
  *  is executed.
  */
 template <typename ArrayType>
-FORCEINLINE FRDGBufferRef CreateByteAddressUploadBuffer_Impl(
+inline FRDGBufferRef CreateByteAddressUploadBuffer_Impl(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	TRDGBufferArrayCallback<ArrayType>&& ArrayCallback)
@@ -1206,7 +1206,7 @@ FORCEINLINE FRDGBufferRef CreateByteAddressUploadBuffer_Impl(
  *  CreateByteAddressBuffer(..., [&]() -> auto&{ return Array; });
  */
 template <typename GetArrayRefCallback, typename Type = TInvokeResult_T<GetArrayRefCallback>>
-FORCEINLINE FRDGBufferRef CreateByteAddressUploadBuffer(
+inline FRDGBufferRef CreateByteAddressUploadBuffer(
 	FRDGBuilder& GraphBuilder,
 	const TCHAR* Name,
 	GetArrayRefCallback&& ArrayCallback)
@@ -1225,20 +1225,20 @@ RENDERCORE_API FRDGBufferRef CreateVertexBuffer(
 
 /** Helper functions to add parameterless passes to the graph. */
 template <typename ExecuteLambdaType>
-FORCEINLINE void AddPass(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, ExecuteLambdaType&& ExecuteLambda)
+inline void AddPass(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, ExecuteLambdaType&& ExecuteLambda)
 {
 	GraphBuilder.AddPass(MoveTemp(Name), ERDGPassFlags::None, MoveTemp(ExecuteLambda));
 }
 
 template <typename ExecuteLambdaType>
-FORCEINLINE void AddPassIfDebug(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, ExecuteLambdaType&& ExecuteLambda)
+inline void AddPassIfDebug(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, ExecuteLambdaType&& ExecuteLambda)
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	AddPass(GraphBuilder, MoveTemp(Name), MoveTemp(ExecuteLambda));
 #endif
 }
 
-FORCEINLINE void AddDispatchToRHIThreadPass(FRDGBuilder& GraphBuilder)
+inline void AddDispatchToRHIThreadPass(FRDGBuilder& GraphBuilder)
 {
 	GraphBuilder.AddDispatchHint();
 }

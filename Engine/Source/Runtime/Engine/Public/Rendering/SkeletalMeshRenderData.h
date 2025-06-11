@@ -115,7 +115,7 @@ public:
 	ENGINE_API int32 GetFirstValidLODIdx(int32 MinLODIdx) const;
 
 	/** Return the pending first LODIdx that can be used. */
-	FORCEINLINE int32 GetPendingFirstLODIdx(int32 MinLODIdx) const
+	inline int32 GetPendingFirstLODIdx(int32 MinLODIdx) const
 	{
 		return GetFirstValidLODIdx(FMath::Max<int32>(PendingFirstLODIdx, MinLODIdx));
 	}
@@ -128,7 +128,7 @@ public:
 	 * This takes into account the streaming status from PendingFirstLODIdx, 
 	 * and MinLODIdx is expected to be USkeletalMesh::MinLOD, which is platform specific.
 	 */
-	FORCEINLINE const FSkeletalMeshLODRenderData* GetPendingFirstLOD(int32 MinLODIdx) const
+	inline const FSkeletalMeshLODRenderData* GetPendingFirstLOD(int32 MinLODIdx) const
 	{
 		const int32 PendingFirstIdx = GetPendingFirstLODIdx(MinLODIdx);
 		return PendingFirstIdx == INDEX_NONE ? nullptr : &LODRenderData[PendingFirstIdx];

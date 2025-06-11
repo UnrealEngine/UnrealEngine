@@ -502,7 +502,7 @@ void DrawScreenPass(
  *  pixel shader prior to adding the pass.
  */
 template <typename PixelShaderType>
-FORCEINLINE void AddDrawScreenPass(
+inline void AddDrawScreenPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGEventName&& PassName,
 	FScreenPassViewInfo ViewInfo,
@@ -537,7 +537,7 @@ FORCEINLINE void AddDrawScreenPass(
 }
 
 template <typename PixelShaderType>
-FORCEINLINE void AddDrawScreenPass(
+inline void AddDrawScreenPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGEventName&& PassName,
 	FScreenPassViewInfo ViewInfo,
@@ -554,7 +554,7 @@ FORCEINLINE void AddDrawScreenPass(
 }
 
 template <typename PixelShaderType>
-FORCEINLINE void AddDrawScreenPass(
+inline void AddDrawScreenPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGEventName&& PassName,
 	FScreenPassViewInfo ViewInfo,
@@ -571,7 +571,7 @@ FORCEINLINE void AddDrawScreenPass(
 }
 
 template <typename PixelShaderType>
-FORCEINLINE void AddDrawScreenPass(
+inline void AddDrawScreenPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGEventName&& PassName,
 	FScreenPassViewInfo ViewInfo,
@@ -588,7 +588,7 @@ FORCEINLINE void AddDrawScreenPass(
 }
 
 template <typename PixelShaderType>
-FORCEINLINE void AddDrawScreenPass(
+inline void AddDrawScreenPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGEventName&& PassName,
 	FScreenPassViewInfo ViewInfo,
@@ -609,7 +609,7 @@ FORCEINLINE void AddDrawScreenPass(
  *  resources, since the parameters might be shared between the vertex and pixel shaders.
  */
 template <typename TSetupFunction, typename TPassParameterStruct>
-FORCEINLINE void AddDrawScreenPass(
+inline void AddDrawScreenPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGEventName&& PassName,
 	FScreenPassViewInfo ViewInfo,
@@ -634,7 +634,7 @@ FORCEINLINE void AddDrawScreenPass(
 }
 
 template <typename TSetupFunction, typename TPassParameterStruct>
-FORCEINLINE void AddDrawScreenPass(
+inline void AddDrawScreenPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGEventName&& PassName,
 	FScreenPassViewInfo ViewInfo,
@@ -672,7 +672,7 @@ void RENDERER_API AddDrawTexturePass(
 	FIntPoint OutputSize);
 
 /** Helper variant which takes a shared viewport instead of unique input / output positions. */
-FORCEINLINE void AddDrawTexturePass(
+inline void AddDrawTexturePass(
 	FRDGBuilder& GraphBuilder,
 	FScreenPassViewInfo ViewInfo,
 	FRDGTextureRef InputTexture,
@@ -711,7 +711,7 @@ void RENDERER_API AddDrawTexturePass(
 	FScreenPassRenderTarget Output);
 
 template <typename TFunction>
-FORCEINLINE void AddRenderTargetPass(
+inline void AddRenderTargetPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGEventName&& PassName,
 	FScreenPassRenderTarget Output,
@@ -723,7 +723,7 @@ FORCEINLINE void AddRenderTargetPass(
 }
 
 template <typename TFunction>
-FORCEINLINE void AddDrawCanvasPass(
+inline void AddDrawCanvasPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGEventName&& PassName,
 	const FSceneView& View,

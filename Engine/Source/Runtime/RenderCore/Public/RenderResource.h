@@ -108,7 +108,7 @@ public:
 	virtual FString GetFriendlyName() const { return TEXT("undefined"); }
 
 	// Accessors.
-	FORCEINLINE bool IsInitialized() const { return ListIndex != INDEX_NONE; }
+	inline bool IsInitialized() const { return ListIndex != INDEX_NONE; }
 
 	int32 GetListIndex() const { return ListIndex; }
 	EInitPhase GetInitPhase() const { return InitPhase; }
@@ -150,7 +150,7 @@ protected:
 	// This is used during mobile editor preview refactor, this will eventually be replaced with a parameter to InitRHI() etc..
 	void SetFeatureLevel(const FStaticFeatureLevel InFeatureLevel) { FeatureLevel = (ERHIFeatureLevel::Type)InFeatureLevel; }
 	const FStaticFeatureLevel GetFeatureLevel() const { return FeatureLevel == ERHIFeatureLevel::Num ? FStaticFeatureLevel(GMaxRHIFeatureLevel) : FeatureLevel; }
-	FORCEINLINE bool HasValidFeatureLevel() const { return FeatureLevel < ERHIFeatureLevel::Num; }
+	inline bool HasValidFeatureLevel() const { return FeatureLevel < ERHIFeatureLevel::Num; }
 
 	// Helper for submitting a resource array to RHI and freeing eligible CPU memory
 	template<typename T>

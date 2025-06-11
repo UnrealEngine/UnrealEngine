@@ -38,7 +38,7 @@ inline FRDGPassHandle FRDGSubresourceState::GetFirstPass() const
 	return FRDGPassHandle::Min(FirstPass[ERHIPipeline::Graphics], FirstPass[ERHIPipeline::AsyncCompute]);
 }
 
-FORCEINLINE ERHIPipeline FRDGSubresourceState::GetPipelines() const
+inline ERHIPipeline FRDGSubresourceState::GetPipelines() const
 {
 	ERHIPipeline Pipelines = ERHIPipeline::None;
 	Pipelines |= FirstPass[ERHIPipeline::Graphics].IsValid()     ? ERHIPipeline::Graphics     : ERHIPipeline::None;

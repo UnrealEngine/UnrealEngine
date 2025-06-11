@@ -85,24 +85,24 @@ public:
 	*/
 	ENGINE_API void operator=(const FColorVertexBuffer &Other);
 
-	FORCEINLINE FColor& VertexColor(uint32 VertexIndex)
+	inline FColor& VertexColor(uint32 VertexIndex)
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 		return *(FColor*)(Data + VertexIndex * Stride);
 	}
 
-	FORCEINLINE const FColor& VertexColor(uint32 VertexIndex) const
+	inline const FColor& VertexColor(uint32 VertexIndex) const
 	{
 		checkSlow(VertexIndex < GetNumVertices());
 		return *(FColor*)(Data + VertexIndex * Stride);
 	}
 
 	// Other accessors.
-	FORCEINLINE uint32 GetStride() const
+	inline uint32 GetStride() const
 	{
 		return Stride;
 	}
-	FORCEINLINE uint32 GetNumVertices() const
+	inline uint32 GetNumVertices() const
 	{
 		return NumVertices;
 	}
@@ -159,7 +159,7 @@ public:
 	ENGINE_API void BindColorVertexBuffer(const class FVertexFactory* VertexFactory, struct FStaticMeshDataType& StaticMeshData) const;
 	ENGINE_API static void BindDefaultColorVertexBuffer(const class FVertexFactory* VertexFactory, struct FStaticMeshDataType& StaticMeshData, NullBindStride BindStride);
 
-	FORCEINLINE FRHIShaderResourceView* GetColorComponentsSRV() const { return ColorComponentsSRV; }
+	inline FRHIShaderResourceView* GetColorComponentsSRV() const { return ColorComponentsSRV; }
 
 	void* GetVertexData() { return Data; }
 	const void* GetVertexData() const { return Data; }

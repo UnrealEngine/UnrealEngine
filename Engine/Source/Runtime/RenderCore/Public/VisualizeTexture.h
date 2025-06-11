@@ -43,14 +43,14 @@ public:
 	RENDERCORE_API void SetCheckPoint(FRDGBuilder& GraphBuilder, IPooledRenderTarget* PooledRenderTarget);
 	RENDERCORE_API void SetCheckPoint(FRHICommandListImmediate& RHICmdList, IPooledRenderTarget* PooledRenderTarget);
 #else
-	FORCEINLINE void BeginFrameRenderThread() {}
-	FORCEINLINE void EndFrameRenderThread() {}
+	inline void BeginFrameRenderThread() {}
+	inline void EndFrameRenderThread() {}
 
 	inline void SetCheckPoint(FRDGBuilder& GraphBuilder, IPooledRenderTarget* PooledRenderTarget) {}
 	inline void SetCheckPoint(FRHICommandListImmediate& RHICmdList, IPooledRenderTarget* PooledRenderTarget) {}
 #endif
 
-	FORCEINLINE bool IsActive() const
+	inline bool IsActive() const
 	{
 #if SUPPORTS_VISUALIZE_TEXTURE
 		return State != EState::Inactive;
@@ -59,7 +59,7 @@ public:
 #endif
 	}
 
-	FORCEINLINE bool IsRequestedView() const
+	inline bool IsRequestedView() const
 	{
 #if SUPPORTS_VISUALIZE_TEXTURE
 		return bIsRequestedView;

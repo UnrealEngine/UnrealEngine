@@ -50,7 +50,7 @@ inline FIntRect GetScaledRect(FIntRect Rect, FVector2D Multiplier)
 	return Rect;
 }
 
-FORCEINLINE FIntRect GetScaledRect(FIntRect Rect, float Multiplier)
+inline FIntRect GetScaledRect(FIntRect Rect, float Multiplier)
 {
 	return GetScaledRect(Rect, FVector2D(Multiplier));
 }
