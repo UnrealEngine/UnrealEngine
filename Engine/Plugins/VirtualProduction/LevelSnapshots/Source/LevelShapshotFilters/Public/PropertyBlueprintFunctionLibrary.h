@@ -23,6 +23,6 @@ public:
 
 	/* Loads the actor identified by Params. You can use this for advanced filter queries.*/
 	UFUNCTION(BlueprintPure, Category = "Level Snapshots")
-	AActor* LoadSnapshotActor(const FIsDeletedActorValidParams& Params);
+	static AActor* LoadSnapshotActor(const FIsDeletedActorValidParams& Params);
 	
 };
