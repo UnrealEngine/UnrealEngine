@@ -342,7 +342,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogAsyncCompilation, Warning, TEXT("CONCURRENCY LIMITED to %d/%d; RequiredMemory = %.3f MB + %.3f MB AvailableAssetCompilationMemory = %.3f MB "),
+				UE_LOG(LogAsyncCompilation, Verbose, TEXT("CONCURRENCY LIMITED to %d/%d; RequiredMemory = %.3f MB + %.3f MB AvailableAssetCompilationMemory = %.3f MB "),
 					Concurrency,DynamicMaxConcurrency,
 					NewRequiredMemory/(1024*1024.f),
 					TotalEstimatedMemory/(1024*1024.f),
