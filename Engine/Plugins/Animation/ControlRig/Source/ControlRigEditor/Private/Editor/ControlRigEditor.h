@@ -123,7 +123,7 @@ protected:
 	virtual bool IsControlRigLegacyEditor() const = 0;
 	virtual URigVMBlueprint* GetRigVMBlueprint() const = 0;
 	virtual URigVMHost* GetRigVMHost() const = 0;
-	
+	virtual bool IsEditorInitialized() const = 0;
 	
 	virtual TSharedRef<FUICommandList> GetToolkitCommands() = 0;
 	virtual FPreviewScene* GetPreviewScene() = 0;

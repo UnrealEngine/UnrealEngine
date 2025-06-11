@@ -32,6 +32,7 @@ public:
 	virtual bool IsControlRigNewEditor() const { return true; };
 	virtual URigVMBlueprint* GetRigVMBlueprint() const { return IControlRigNewEditor::GetRigVMBlueprint(); }
 	virtual URigVMHost* GetRigVMHost() const { return FRigVMEditorBase::GetRigVMHost(); }
+	virtual bool IsEditorInitialized() const override { return bRigVMEditorInitialized; }
 	virtual TSharedRef<FUICommandList> GetToolkitCommands() { return IControlRigNewEditor::GetToolkitCommands(); }
 	virtual FPreviewScene* GetPreviewScene() { return &PreviewScene; }
 	virtual bool IsDetailsPanelRefreshSuspended() const { return IControlRigNewEditor::IsDetailsPanelRefreshSuspended(); }

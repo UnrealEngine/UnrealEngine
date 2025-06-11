@@ -3365,6 +3365,9 @@ void FControlRigBaseEditor::HandlePreviewMeshChanged(USkeletalMesh* InOldSkeleta
 	{
 		if (UControlRigBlueprint* ControlRigBP = GetControlRigBlueprint())
 		{
+			const bool bTransact = !GIsTransacting && IsEditorInitialized();
+			const FScopedTransaction Transaction(NSLOCTEXT("ControlRigEditor", "SetPreviewMesh", "Set Preview Mesh"), bTransact);
+			
 			ControlRigBP->SetPreviewMesh(InNewSkeletalMesh);
 			URigHierarchy* BPHierarchy = ControlRigBP->GetHierarchy();
 

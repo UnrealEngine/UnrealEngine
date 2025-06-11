@@ -16,6 +16,7 @@ class IControlRigEditor
 {
 public:
 	virtual URigVMHost* GetRigVMHost() const = 0;
+	virtual bool IsEditorInitialized() const = 0;
 };
 
 #if WITH_RIGVMLEGACYEDITOR
