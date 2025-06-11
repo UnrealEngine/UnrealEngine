@@ -1060,7 +1060,7 @@ FReply SDMToolBar::OnConvertToInstanceClicked()
 
 	UDynamicMaterialInstance* NewInstance = Cast<UDynamicMaterialInstance>(InstanceFactory->FactoryCreateNew(
 		UDynamicMaterialInstance::StaticClass(),
-		OldInstance->GetOuter(),
+		Property.GetOuter(),
 		NAME_None,
 		RF_Transactional,
 		nullptr,
