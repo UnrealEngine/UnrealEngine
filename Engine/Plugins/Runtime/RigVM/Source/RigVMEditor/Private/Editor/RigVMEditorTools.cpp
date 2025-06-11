@@ -9,6 +9,7 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "Widgets/SRigVMGraphFunctionLocalizationWidget.h"
 #include "Subsystems/EditorAssetSubsystem.h"
+#include "UObject/UObjectIterator.h"
 
 namespace UE::RigVM::Editor::Tools
 {
@@ -203,3 +204,66 @@ bool FFilterByAssetTag::PassesFilter(const FContentBrowserItem& InItem) const
 
 
 } // end namespace UE::RigVM::Editor::Tools
+
+FAutoConsoleCommand RigVMCountCopyInstructions(TEXT("RigVM.CountCopyInstructions"),
+	TEXT("Iterates all open RigVM VMs and counts the copy instructions"),
+	FConsoleCommandDelegate::CreateLambda([]() {
+
+		for (TObjectIterator<URigVM> RigVMIt; RigVMIt; ++RigVMIt)
+		{
+			const URigVM* VM = *RigVMIt;
+			if(!IsValid(VM))
+			{
+				continue;
+			}
+			
+			int32 CopiesRootToRoot = 0;
+			int32 CopiesSubPinToRoot = 0;
+			int32 CopiesToSubPin = 0;
+
+			const FRigVMByteCode& ByteCode = VM->GetByteCode();
+			const FRigVMInstructionArray Instructions = ByteCode.GetInstructions();
+
+			for(const FRigVMInstruction& Instruction : Instructions)
+			{
+				if(Instruction.OpCode != ERigVMOpCode::Copy)
+				{
+					continue;
+				}
+
+				FRigVMOperandArray Operands = ByteCode.GetOperandsForOp(Instruction);
+				check(Operands.Num() == 2);
+
+				const FRigVMOperand& Source = Operands[0];
+				const FRigVMOperand& Target = Operands[1];
+
+				if(Source.GetRegisterOffset() == INDEX_NONE && Target.GetRegisterOffset() == INDEX_NONE)
+				{
+					CopiesRootToRoot++;
+				}
+				else if(Source.GetRegisterOffset() != INDEX_NONE && Target.GetRegisterOffset() == INDEX_NONE)
+				{
+					CopiesSubPinToRoot++;
+				}
+				else
+				{
+					CopiesToSubPin++;
+				}
+			}
+
+			const FString PathName = VM->GetPathName();
+			if(CopiesRootToRoot > 0)
+			{
+				UE_LOG(LogRigVMDeveloper, Display, TEXT("%s: Copies from root to root: %d out of %d instructions."), *PathName, CopiesRootToRoot, Instructions.Num());
+			}
+			if(CopiesSubPinToRoot > 0)
+			{
+				UE_LOG(LogRigVMDeveloper, Display, TEXT("%s: Copies from sub pin to root: %d out of %d instructions."), *PathName, CopiesSubPinToRoot, Instructions.Num());
+			}
+			if(CopiesToSubPin > 0)
+			{
+				UE_LOG(LogRigVMDeveloper, Display, TEXT("%s: Copies to sub pin (composition): %d out of %d instructions."), *PathName, CopiesToSubPin, Instructions.Num());
+			}
+		}
+	})
+);

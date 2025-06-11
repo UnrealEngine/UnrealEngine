@@ -330,6 +330,10 @@ public:
 	UE_API bool UpdateGraphFunctionSerializedGraph(URigVMLibraryNode* InLibraryNode);
 	UE_API bool IsFunctionPublic(URigVMLibraryNode* InLibraryNode);
 
+#if WITH_EDITOR
+	UE_API bool UpgradeAllOccurencesOfNodes(const TArray<URigVMNode*>& InNodesToUpgrade,  UObject* InOuter, bool bSetupUndoRedo = true);
+#endif
+
 	static constexpr TCHAR RigVMModelPrefix[] = TEXT("RigVMModel");
 
 private:

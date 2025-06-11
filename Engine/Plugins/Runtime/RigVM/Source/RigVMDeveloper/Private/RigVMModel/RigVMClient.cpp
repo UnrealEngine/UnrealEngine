@@ -2,6 +2,7 @@
 
 #include "RigVMModel/RigVMClient.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Exporters/Exporter.h"
 #include "UObject/ObjectSaveContext.h"
 #include "RigVMModel/RigVMControllerActions.h"
@@ -1881,3 +1882,101 @@ bool FRigVMClient::IsFunctionPublic(URigVMLibraryNode* InLibraryNode)
 	}
 	return false;
 }
+
+#if WITH_EDITOR
+
+bool FRigVMClient::UpgradeAllOccurencesOfNodes(const TArray<URigVMNode*>& InNodesToUpgrade, UObject* InOuter, bool bSetupUndoRedo)
+{
+	TArray<UScriptStruct*> ScriptStructsToFind;
+	for(const URigVMNode* NodeToUpgrade : InNodesToUpgrade)
+	{
+		if(!NodeToUpgrade || !IsValid(NodeToUpgrade))
+		{
+			return false;
+		}
+		
+		if(!NodeToUpgrade->CanBeUpgraded())
+		{
+			continue;
+		}
+		
+		if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(NodeToUpgrade))
+		{
+			ScriptStructsToFind.AddUnique(UnitNode->GetScriptStruct());
+		}
+		else if(const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(NodeToUpgrade))
+		{
+			if(const FRigVMDispatchFactory* Factory = DispatchNode->GetFactory())
+			{
+				ScriptStructsToFind.AddUnique(Factory->GetScriptStruct());
+			}
+		}
+	}
+
+	if(ScriptStructsToFind.IsEmpty())
+	{
+		return false;
+	}
+
+	TArray<URigVMGraph*> AllGraphs = GetAllModelsLeavesFirst(true);
+	TArray<TArray<URigVMNode*>> NodesPerGraph;
+	NodesPerGraph.AddDefaulted(AllGraphs.Num());
+
+	for(int32 GraphIndex = 0; GraphIndex < AllGraphs.Num(); GraphIndex++)
+	{
+		const URigVMGraph* Graph = AllGraphs[GraphIndex];
+		
+		for(URigVMNode* Node : Graph->GetNodes())
+		{
+			if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))
+			{
+				if(ScriptStructsToFind.Contains(UnitNode->GetScriptStruct()))
+				{
+					NodesPerGraph[GraphIndex].Add(Node);
+				}
+			}
+			else if(const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(Node))
+			{
+				if(const FRigVMDispatchFactory* Factory = DispatchNode->GetFactory())
+				{
+					if(ScriptStructsToFind.Contains(Factory->GetScriptStruct()))
+					{
+						NodesPerGraph[GraphIndex].Add(Node);
+					}
+				}
+			}
+		}
+	}
+
+	TSharedPtr<FScopedTransaction> Transaction;
+	if(bSetupUndoRedo)
+	{
+		Transaction = MakeShared<FScopedTransaction>(NSLOCTEXT("RigVMClient", "UpgradeAllOccurencesOfNodes", "Upgrade Nodes"));
+		InOuter->Modify();
+	}
+	
+	FScopedSlowTask UpgradeNodesSlowTask((float)NodesPerGraph.Num(), NSLOCTEXT("RigVMClient", "UpgradeAllOccurencesOfNodes", "Upgrade Nodes"));
+	UpgradeNodesSlowTask.MakeDialog(true);
+
+	bool bResult = true;
+	for(int32 GraphIndex = 0; GraphIndex < AllGraphs.Num(); GraphIndex++)
+	{
+		UpgradeNodesSlowTask.EnterProgressFrame(1.0f, FText::FromString(FString::Printf(TEXT("Processing nodes of graph '%s'"), *AllGraphs[GraphIndex]->GetGraphName())));
+		UpgradeNodesSlowTask.ForceRefresh();
+		
+		if(NodesPerGraph[GraphIndex].IsEmpty())
+		{
+			continue;
+		}
+		URigVMController* Controller = GetOrCreateController((AllGraphs[GraphIndex]));
+		const TArray<URigVMNode*> UpgradedNodes = Controller->UpgradeNodes(NodesPerGraph[GraphIndex], true, bSetupUndoRedo);
+		if(UpgradedNodes.Num() != NodesPerGraph[GraphIndex].Num())
+		{
+			bResult = false;
+		}
+	}
+
+	return bResult;
+}
+
+#endif

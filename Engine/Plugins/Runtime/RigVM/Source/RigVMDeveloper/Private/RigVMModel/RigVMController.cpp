@@ -21,6 +21,7 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/Package.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Misc/StringOutputDevice.h"
 #include "Algo/Count.h"
 #include "Algo/Reverse.h"
@@ -2807,6 +2808,12 @@ TArray<URigVMNode*> URigVMController::UpgradeNodes(const TArray<URigVMNode*>& In
 		GetActionStack()->BeginAction(Action);
 	}
 
+	FScopedSlowTask UpgradeNodesSlowTask((float)(InNodes.Num() + 2), NSLOCTEXT("RigVMController", "UpgradeNodes", "Upgrade Nodes"));
+	UpgradeNodesSlowTask.MakeDialog(true);
+
+	UpgradeNodesSlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("RigVMController", "DetachingLinks", "Detaching Links"));
+	UpgradeNodesSlowTask.ForceRefresh();
+
 	// find all links affecting the nodes to upgrade
 	TArray<FLinkedPath> LinkedPaths = GetLinkedPaths(InNodes, true);
 	if(!FastBreakLinkedPaths(LinkedPaths, bSetupUndoRedo))
@@ -2825,6 +2832,10 @@ TArray<URigVMNode*> URigVMController::UpgradeNodes(const TArray<URigVMNode*>& In
 	for(URigVMNode* Node : InNodes)
 	{
 		const FName OriginalName = Node->GetFName();
+
+		UpgradeNodesSlowTask.EnterProgressFrame(1.0f, FText::FromString(FString::Printf(TEXT("Upgrading node '%s'"), *OriginalName.ToString())));
+		UpgradeNodesSlowTask.ForceRefresh();
+		
 		FRigVMController_PinPathRemapDelegate RemapPinDelegate;
 		URigVMNode* UpgradedNode = UpgradeNode(Node, bSetupUndoRedo, &RemapPinDelegate);
 		if(UpgradedNode)
@@ -2842,6 +2853,9 @@ TArray<URigVMNode*> URigVMController::UpgradeNodes(const TArray<URigVMNode*>& In
 			}
 		}
 	}
+
+	UpgradeNodesSlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("RigVMController", "RestoringLinks", "Restoring Links"));
+	UpgradeNodesSlowTask.ForceRefresh();
 
 	Settings.RemapDelegates = RemapPinDelegates;
 	RestoreLinkedPaths(LinkedPaths, Settings, bSetupUndoRedo);
@@ -19600,12 +19614,15 @@ void URigVMController::ApplyPinState(URigVMPin* InPin, const FPinState& InPinSta
 
 	if (!InPinState.DefaultValue.IsEmpty() || InPin->IsWildCard())
 	{
-		FString DefaultValue = InPinState.DefaultValue;
-		PostProcessDefaultValue(InPin, DefaultValue);
-		if(!DefaultValue.IsEmpty() || InPin->IsWildCard())
+		if(InPinState.Direction != ERigVMPinDirection::Output)
 		{
-			FRigVMDefaultValueTypeGuard _(this, InPinState.DefaultValueType, true);
-			SetPinDefaultValue(InPin, DefaultValue, true, bSetupUndoRedo, false);
+			FString DefaultValue = InPinState.DefaultValue;
+			PostProcessDefaultValue(InPin, DefaultValue);
+			if(!DefaultValue.IsEmpty() || InPin->IsWildCard())
+			{
+				FRigVMDefaultValueTypeGuard _(this, InPinState.DefaultValueType, true);
+				SetPinDefaultValue(InPin, DefaultValue, true, bSetupUndoRedo, false);
+			}
 		}
 	}
 
@@ -22082,25 +22099,26 @@ TArray<URigVMController::FLinkedPath> URigVMController::RemapLinkedPaths(
 			return InPinPath;
 		}
 
-		FString PinPath = InPinPath;
-		FString RemappedPinPath;
+		FString RemappedPinPath = InPinPath;
 
 		if (InSettings.bFollowCoreRedirectors)
 		{
 			FString RedirectedSourcePinPath;
-			if (ShouldRedirectPin(PinPath, RedirectedSourcePinPath))
+			if (ShouldRedirectPin(RemappedPinPath, RedirectedSourcePinPath))
 			{
 				RemappedPinPath = RedirectedSourcePinPath;
 			}
 		}
 
+		if(const FString* RemappedNodeName = InSettings.NodeNameMap.Find(NodeName))
+		{
+			NodeName = *RemappedNodeName;
+			RemappedPinPath = URigVMPin::JoinPinPath(*RemappedNodeName, SegmentPath);
+		}
+
 		if(const FRigVMController_PinPathRemapDelegate* RemapDelegate = InSettings.RemapDelegates.Find(NodeName))
 		{
-			RemappedPinPath = RemapDelegate->Execute(PinPath, bAsInput);
-		}
-		else if(const FString* RemappedNodeName = InSettings.NodeNameMap.Find(NodeName))
-		{
-			RemappedPinPath = URigVMPin::JoinPinPath(*RemappedNodeName, SegmentPath);
+			RemappedPinPath = RemapDelegate->Execute(RemappedPinPath, bAsInput);
 		}
 
 		// if the pin cannot be found based on this path the pin may be a sub pin on something that
@@ -22132,10 +22150,10 @@ TArray<URigVMController::FLinkedPath> URigVMController::RemapLinkedPaths(
 
 		if(!RemappedPinPath.IsEmpty() && GetGraph()->FindPin(RemappedPinPath))
 		{
-			PinPath = RemappedPinPath;
+			return RemappedPinPath;
 		}
 
-		return PinPath;
+		return InPinPath;
 	};
 
 	TArray<FLinkedPath> RemappedLinkedPaths;
