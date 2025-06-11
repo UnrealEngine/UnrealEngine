@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "GenericPlatform/MicrosoftPlatformString.h"
+#include "Microsoft/MicrosoftPlatformString.h"
 
 
 /**
