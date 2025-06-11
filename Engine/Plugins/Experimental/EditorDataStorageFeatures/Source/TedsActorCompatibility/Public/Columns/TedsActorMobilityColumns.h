@@ -16,5 +16,5 @@ struct FTedsActorMobilityColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 	UPROPERTY(meta = (Sortable))
-	TEnumAsByte<EComponentMobility::Type> Mobility = EComponentMobility::Static;
+	TEnumAsByte<EComponentMobility::Type> Mobility = EComponentMobility::Movable;
 };
