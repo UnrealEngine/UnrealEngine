@@ -344,8 +344,8 @@ void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 	// Thread-safe as this is only called from a function that has an exclusive lock.
 	using namespace UE::Editor::DataStorage;
 	StandardUObjectTable = Storage->RegisterTable(TTypedElementColumnTypeList<
-			FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FTypedElementClassTypeInfoColumn,
-			FNameColumn, FTypedElementSyncFromWorldTag>(), 
+			FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FUObjectIdNameColumn,
+			FTypedElementClassTypeInfoColumn, FTypedElementSyncFromWorldTag>(),
 		FName("Editor_StandardUObjectTable"));
 
 	StandardExternalObjectTable = Storage->RegisterTable(TTypedElementColumnTypeList<

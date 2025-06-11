@@ -44,15 +44,17 @@ FSceneOutlinerTreeItemID FTedsOutlinerTreeItem::GetID() const
 
 FString FTedsOutlinerTreeItem::GetDisplayString() const
 {
+	using namespace UE::Editor::DataStorage;
+
 	if (const TSharedPtr<const FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
 	{
 		if (const FTypedElementLabelColumn* LabelColumn = TedsOutlinerImplPin->GetStorage()->GetColumn<FTypedElementLabelColumn>(RowHandle))
 		{
 			return LabelColumn->Label;
 		}
-		if (const FNameColumn* NameColumn = TedsOutlinerImplPin->GetStorage()->GetColumn<FNameColumn>(RowHandle))
+		if (const FUObjectIdNameColumn* NameColumn = TedsOutlinerImplPin->GetStorage()->GetColumn<FUObjectIdNameColumn>(RowHandle))
 		{
-			return NameColumn->Name.ToString();
+			return NameColumn->IdName.ToString();
 		}
 	}
 	

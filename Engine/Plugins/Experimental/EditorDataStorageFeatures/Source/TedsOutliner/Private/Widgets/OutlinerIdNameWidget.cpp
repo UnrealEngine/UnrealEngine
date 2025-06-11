@@ -24,7 +24,7 @@ void UOutlinerIdNameWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataSt
 
 	DataStorageUi.RegisterWidgetFactory<FOutlinerIdNameWidgetConstructor>(
 	DataStorageUi.FindPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo("SceneOutliner", "Cell", NAME_None).GeneratePurposeID()),
-		TColumn<FNameColumn>());
+		TColumn<FUObjectIdNameColumn>());
 }
 
 FOutlinerIdNameWidgetConstructor::FOutlinerIdNameWidgetConstructor()
@@ -56,8 +56,8 @@ TSharedPtr<SWidget> FOutlinerIdNameWidgetConstructor::CreateWidget(
 		[
 			SNew(STextBlock)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-				.Text(TargetRowBinder.BindText(&FNameColumn::Name))
-				.ToolTipText(TargetRowBinder.BindText(&FNameColumn::Name))
+				.Text(TargetRowBinder.BindText(&FUObjectIdNameColumn::IdName))
+				.ToolTipText(TargetRowBinder.BindText(&FUObjectIdNameColumn::IdName))
 		];
 
 	return Widget;

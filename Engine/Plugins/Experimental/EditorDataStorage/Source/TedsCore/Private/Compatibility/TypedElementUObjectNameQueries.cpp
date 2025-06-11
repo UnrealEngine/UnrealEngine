@@ -21,11 +21,11 @@ void UObjectNameDataStorageFactory::RegisterUObjectAddNameColumn(UE::Editor::Dat
 			TEXT("Sync UObject Name to column"),
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 			.SetExecutionMode(EExecutionMode::GameThread),
-			[](const FTypedElementUObjectColumn& Object, FNameColumn& Name)
+			[](const FTypedElementUObjectColumn& Object, FUObjectIdNameColumn& IdName)
 			{
 				if (UObject* ObjectInstance = Object.Object.Get())
 				{
-					Name.Name = ObjectInstance->GetFName();
+					IdName.IdName = ObjectInstance->GetFName();
 				}
 			}
 		)

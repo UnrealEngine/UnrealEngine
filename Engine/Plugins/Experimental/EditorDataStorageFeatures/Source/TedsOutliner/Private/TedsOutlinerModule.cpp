@@ -126,7 +126,7 @@ UE::Editor::DataStorage::FQueryDescription FTedsOutlinerModule::GetLevelEditorTe
 			.ReadOnly<FTypedElementClassTypeInfoColumn,
 					  FAlertColumn, 
 					  FChildAlertColumn,
-					  FNameColumn,
+					  FUObjectIdNameColumn,
 					  FTedsActorMobilityColumn,
 					  FVisibleInEditorColumn>()
 		.Compile();
@@ -137,7 +137,7 @@ UE::Editor::DataStorage::FQueryDescription FTedsOutlinerModule::GetLevelEditorTe
 			.ReadOnly<FTypedElementClassTypeInfoColumn,  
 					  FTypedElementPackageReference, 
 					  FAlertColumn, 
-					  FNameColumn,
+					  FUObjectIdNameColumn,
 					  FTedsActorMobilityColumn,
 					  FVisibleInEditorColumn>()
 		.Compile();

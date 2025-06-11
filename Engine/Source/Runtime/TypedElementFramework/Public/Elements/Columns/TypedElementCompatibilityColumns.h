@@ -117,3 +117,20 @@ struct FTypedElementPropertyBagPlaceholderTypeInfoColumn final : public FEditorD
 
 	TWeakObjectPtr<const UStruct> InferredBaseType;
 };
+
+/**
+ * Column containing the ID Name of the UObject.
+ */
+USTRUCT(meta = (DisplayName = "Name"))
+struct FEditorDataStorageUObjectIdNameColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (Searchable, Sortable))
+	FName IdName;
+};
+
+namespace UE::Editor::DataStorage
+{
+	using FUObjectIdNameColumn = FEditorDataStorageUObjectIdNameColumn;
+}  // namespace UE::Editor::DataStorage
