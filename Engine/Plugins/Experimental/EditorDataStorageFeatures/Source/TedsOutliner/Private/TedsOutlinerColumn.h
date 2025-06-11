@@ -10,22 +10,47 @@
 
 namespace UE::Editor::Outliner
 {
+	class FTedsOutlinerImpl;
+
+	struct FTedsOutlinerUiColumnInitParams
+	{
+		FTedsOutlinerUiColumnInitParams(DataStorage::FQueryDescription& InQuery, DataStorage::ICoreProvider& InStorage,
+			DataStorage::IUiProvider& InStorageUi, DataStorage::ICompatibilityProvider& InStorageCompatibility);
+		
+		// The query used for this column
+		DataStorage::FQueryDescription& Query;
+
+		// Data storage interfaces
+		DataStorage::ICoreProvider& Storage;
+		DataStorage::IUiProvider& StorageUi;
+		DataStorage::ICompatibilityProvider& StorageCompatibility;
+
+		// Unique ID
+		FName NameId;
+
+		// TEDS UI info
+		TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes;
+		TSharedPtr<FTypedElementWidgetConstructor> HeaderWidgetConstructor;
+		TSharedPtr<FTypedElementWidgetConstructor> CellWidgetConstructor;
+
+		// Fallbacks to work with legacy columns
+		TSharedPtr<ISceneOutlinerColumn> FallbackColumn;
+		FTreeItemIDDealiaser Dealiaser;
+		bool bHybridMode = false;
+
+		// Sorting info
+		DataStorage::FTedsTableViewerColumn::FSortHandler SortDelegates;
+
+		// Outliner refernces
+		TWeakPtr<ISceneOutliner> OwningOutliner;
+		TWeakPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
+	};
+
 	class FTedsOutlinerUiColumn : public ISceneOutlinerColumn
 	{
 	public:
 		
-		FTedsOutlinerUiColumn(
-			DataStorage::FQueryDescription& InQuery,
-			DataStorage::ICoreProvider& InStorage, 
-			DataStorage::IUiProvider& InStorageUi, 
-			DataStorage::ICompatibilityProvider& InStorageCompatibility,
-			FName InNameId, 
-			TArray<TWeakObjectPtr<const UScriptStruct>> InColumnTypes,
-			TSharedPtr<FTypedElementWidgetConstructor> InHeaderWidgetConstructor,
-			TSharedPtr<FTypedElementWidgetConstructor> InCellWidgetConstructor,
-			FName InFallbackColumnName,
-			TWeakPtr<ISceneOutliner> InOwningOutliner,
-			const FTreeItemIDDealiaser& InDealiaser);
+		FTedsOutlinerUiColumn(FTedsOutlinerUiColumnInitParams& InitParams);
 		
 		FName GetColumnID() override;
 
@@ -33,6 +58,8 @@ namespace UE::Editor::Outliner
 		virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() override;
 		virtual void SortItems(TArray<FSceneOutlinerTreeItemPtr>& RootItems, const EColumnSortMode::Type SortMode) const override;
 		virtual bool SupportsSorting() const override;
+		virtual void OnSortRequested(const EColumnSortPriority::Type SortPriority, const EColumnSortMode::Type InSortMode) override;
+		virtual bool IsSortReady() override;
 		const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
 		virtual void PopulateSearchStrings( const ISceneOutlinerTreeItem& Item, TArray< FString >& OutSearchStrings ) const override;
 		
@@ -52,7 +79,9 @@ namespace UE::Editor::Outliner
 		FName NameId;
 		TSharedPtr<ISceneOutlinerColumn> FallbackColumn;
 		TWeakPtr<ISceneOutliner> OwningOutliner;
+		TWeakPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 		FTreeItemIDDealiaser Dealiaser;
+		bool bHybridMode;
 	};
 
 }

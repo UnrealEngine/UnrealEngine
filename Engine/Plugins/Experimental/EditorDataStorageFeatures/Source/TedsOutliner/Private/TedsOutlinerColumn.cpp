@@ -11,40 +11,43 @@
 
 namespace UE::Editor::Outliner
 {
-	FTedsOutlinerUiColumn::FTedsOutlinerUiColumn(
-		DataStorage::FQueryDescription& InQuery,
-		DataStorage::ICoreProvider& InStorage, 
-		DataStorage::IUiProvider& InStorageUi, 
-		DataStorage::ICompatibilityProvider& InStorageCompatibility,
-		FName InNameId, 
-		TArray<TWeakObjectPtr<const UScriptStruct>> InColumnTypes,
-		TSharedPtr<FTypedElementWidgetConstructor> InHeaderWidgetConstructor,
-		TSharedPtr<FTypedElementWidgetConstructor> InCellWidgetConstructor,
-		FName InFallbackColumnName,
-		TWeakPtr<ISceneOutliner> InOwningOutliner,
-		const FTreeItemIDDealiaser& InDealiaser)
-		: Storage(InStorage)
+	FTedsOutlinerUiColumnInitParams::FTedsOutlinerUiColumnInitParams(DataStorage::FQueryDescription& InQuery, DataStorage::ICoreProvider& InStorage,
+		DataStorage::IUiProvider& InStorageUi, DataStorage::ICompatibilityProvider& InStorageCompatibility)
+		: Query(InQuery)
+		, Storage(InStorage)
 		, StorageUi(InStorageUi)
 		, StorageCompatibility(InStorageCompatibility)
-		, QueryDescription(InQuery)
-		, NameId(InNameId)
-		, OwningOutliner(InOwningOutliner)
-		, Dealiaser(InDealiaser)
+	{
+	}
+
+	FTedsOutlinerUiColumn::FTedsOutlinerUiColumn(FTedsOutlinerUiColumnInitParams& InitParams)
+		: Storage(InitParams.Storage)
+		, StorageUi(InitParams.StorageUi)
+		, StorageCompatibility(InitParams.StorageCompatibility)
+		, QueryDescription(InitParams.Query)
+		, NameId(InitParams.NameId)
+		, FallbackColumn(InitParams.FallbackColumn)
+		, OwningOutliner(InitParams.OwningOutliner)
+		, TedsOutlinerImpl(InitParams.TedsOutlinerImpl)
+		, Dealiaser(InitParams.Dealiaser)
+		, bHybridMode(InitParams.bHybridMode)
 	{
 		MetaData.AddOrSetMutableData(TEXT("Name"), NameId.ToString());
 
 		using namespace UE::Editor::DataStorage;
 
-		TableViewerColumnImpl = MakeUnique<FTedsTableViewerColumn>(NameId, InCellWidgetConstructor, InColumnTypes,
-			InHeaderWidgetConstructor, FComboMetaDataView(FGenericMetaDataView(MetaData)).Next(FQueryMetaDataView(QueryDescription)));
+		TableViewerColumnImpl = MakeUnique<FTedsTableViewerColumn>(NameId, InitParams.CellWidgetConstructor, InitParams.ColumnTypes,
+			InitParams.HeaderWidgetConstructor, FComboMetaDataView(FGenericMetaDataView(MetaData)).Next(FQueryMetaDataView(QueryDescription)));
 
 		TableViewerColumnImpl->SetIsRowVisibleDelegate(
 			FTedsTableViewerColumn::FIsRowVisible::CreateRaw(this, &FTedsOutlinerUiColumn::IsRowVisible)
 		);
-		
-		// Try to find a fallback column from the regular item, for handling cases like folders which are not in TEDS but want to use TEDS columns
-		FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
-		FallbackColumn = SceneOutlinerModule.FactoryColumn(InFallbackColumnName, *OwningOutliner.Pin());
+
+		// TEDS sorting behaves unexpectedly in hybrid mode, so we only allow fallback sorting there
+		if (!bHybridMode)
+		{
+			TableViewerColumnImpl->SetSortDelegates(InitParams.SortDelegates);
+		}
 	};
 		
 	FName FTedsOutlinerUiColumn::GetColumnID()
@@ -85,7 +88,11 @@ namespace UE::Editor::Outliner
 	// TODO: Sorting is currently handled through the fallback column if it exists because we have no way to sort columns through TEDS
 	void FTedsOutlinerUiColumn::SortItems(TArray<FSceneOutlinerTreeItemPtr>& RootItems, const EColumnSortMode::Type SortMode) const
 	{
-		if (FallbackColumn)
+		if (TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin(); TedsOutlinerImplPin && !bHybridMode)
+		{
+			TedsOutlinerImplPin->SortItems(RootItems, SortMode);
+		}
+		else if (FallbackColumn)
 		{
 			FallbackColumn->SortItems(RootItems, SortMode);
 		}
@@ -93,7 +100,25 @@ namespace UE::Editor::Outliner
 
 	bool FTedsOutlinerUiColumn::SupportsSorting() const 
 	{
+		if (!bHybridMode && TableViewerColumnImpl->HasSortInfo())
+		{
+			return true;
+		}
+		
 		return FallbackColumn ? FallbackColumn->SupportsSorting() : false;
+	}
+
+	void FTedsOutlinerUiColumn::OnSortRequested(const EColumnSortPriority::Type SortPriority, const EColumnSortMode::Type InSortMode)
+	{
+		if (!bHybridMode)
+		{
+			TableViewerColumnImpl->OnSortCallback(SortPriority, TableViewerColumnImpl->GetColumnName(), InSortMode);
+		}
+	}
+
+	bool FTedsOutlinerUiColumn::IsSortReady()
+	{
+		return !bHybridMode && TedsOutlinerImpl.IsValid() ? !TedsOutlinerImpl.Pin()->IsSorting() : true;
 	}
 
 	void FTedsOutlinerUiColumn::SetHighlightText(SWidget& Widget)

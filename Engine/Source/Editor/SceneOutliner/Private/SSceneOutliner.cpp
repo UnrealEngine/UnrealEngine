@@ -2393,6 +2393,12 @@ void SSceneOutliner::Tick(const FGeometry& AllottedGeometry, const double InCurr
 			}
 		}
 
+		// If the column is doing any work to prepare the sort, make sure it is ready before actually sorting the items
+		if (TSharedPtr<ISceneOutlinerColumn> Column = Columns.FindRef(SortByColumn))
+		{
+			bExecuteSort &= Column->IsSortReady();
+		}
+
 		if (bExecuteSort)
 		{
 			UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Sort Executed"));
@@ -2459,6 +2465,11 @@ void SSceneOutliner::OnColumnSortModeChanged( const EColumnSortPriority::Type So
 void SSceneOutliner::RequestSort()
 {
 	bSortDirty = true;
+
+	if (TSharedPtr<ISceneOutlinerColumn> Column = Columns.FindRef(SortByColumn))
+	{
+		Column->OnSortRequested(EColumnSortPriority::Primary, SortMode);
+	}
 }
 
 void SSceneOutliner::SortItems(TArray<FSceneOutlinerTreeItemPtr>& Items) const

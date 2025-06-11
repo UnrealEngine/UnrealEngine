@@ -24,9 +24,6 @@ namespace UE::Editor::DataStorage
 	 */
 	class FTedsTableViewerColumn
 	{
-		// Done so only the view model has access to setting up the sorting callbacks.
-		friend class FTedsTableViewerModel;
-
 	public:
 		// Delegate to check if a row is currently visible in the owning table viewer's UI
 		DECLARE_DELEGATE_RetVal_OneParam(bool, FIsRowVisible, const RowHandle);
@@ -48,14 +45,31 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API void Tick();
 		
 		TEDSTABLEVIEWER_API void SetIsRowVisibleDelegate(FIsRowVisible InIsRowVisibleDelegate);
-		
-		TEDSTABLEVIEWER_API void ClearSort();
+
 
 		TEDSTABLEVIEWER_API FName GetColumnName() const;
 
 		TEDSTABLEVIEWER_API TConstArrayView<TWeakObjectPtr<const UScriptStruct>> GetMatchedColumns() const;
 
 		TEDSTABLEVIEWER_API ICoreProvider* GetStorage() const;
+
+		// Delegate triggered when a column is sorted.
+		DECLARE_DELEGATE_FourParams(FOnSort, FName ColumnName, TSharedPtr<const FColumnSorterInterface> ColumnSorter,
+			EColumnSortMode::Type Direction, EColumnSortPriority::Type Priority);
+		// Delegate triggered used to determine is sorting is in progress.
+		DECLARE_DELEGATE_RetVal(bool, FIsSorting);
+		
+		struct FSortHandler
+		{
+			FOnSort OnSortHandler;
+			FIsSorting IsSortingHandler;
+		};
+
+		TEDSTABLEVIEWER_API void SetSortDelegates(FSortHandler InSortDelegates);
+		TEDSTABLEVIEWER_API bool HasSortInfo() const;
+		TEDSTABLEVIEWER_API void ClearSort();
+		TEDSTABLEVIEWER_API void OnSortCallback(EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection);
+
 	protected:
 
 		void RegisterQueries();
@@ -64,25 +78,12 @@ namespace UE::Editor::DataStorage
 		void UpdateWidgets();
 		
 	private:
-		// Delegate triggered when a column is sorted.
-		DECLARE_DELEGATE_FourParams(FOnSort, FName ColumnName, TSharedPtr<const FColumnSorterInterface> ColumnSorter,
-			EColumnSortMode::Type Direction, EColumnSortPriority::Type Priority);
-		// Delegate triggered used to determine is sorting is in progress.
-		DECLARE_DELEGATE_RetVal(bool, FIsSorting);
 
-		struct FSortHandler
-		{
-			FOnSort OnSortHandler;
-			FIsSorting IsSortingHandler;
-		};
-
-		void SetSortDelegates(FSortHandler InSortDelegates);
 		EColumnSortMode::Type GetSortMode() const;
 		EColumnSortPriority::Type GetSortPriority() const;
 		bool IsSorting() const;
 		EVisibility GetSortTextVisibility() const;
 		FText GetSortText() const;
-		void OnSortCallback(EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection);
 
 		// The ID of the column
 		FName ColumnName;

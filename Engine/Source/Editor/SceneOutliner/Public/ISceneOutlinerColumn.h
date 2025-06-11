@@ -32,5 +32,11 @@ public:
 	virtual bool SupportsSorting() const { return false; }
 
 	virtual void SortItems(TArray<FSceneOutlinerTreeItemPtr>& OutItems, const EColumnSortMode::Type SortMode) const {}
+
+	// Called when a sort is first requested in the Outliner
+	virtual void OnSortRequested(const EColumnSortPriority::Type SortPriority, const EColumnSortMode::Type InSortMode) {}
+
+	// Checks whether the column is still processing the sort or if it is ready to start sorting items
+	virtual bool IsSortReady() { return true; }
 };
 

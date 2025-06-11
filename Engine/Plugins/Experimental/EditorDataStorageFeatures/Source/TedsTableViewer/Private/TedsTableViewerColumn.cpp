@@ -197,6 +197,11 @@ namespace UE::Editor::DataStorage
 		IsRowVisibleDelegate = MoveTemp(InIsRowVisibleDelegate);
 	}
 
+	bool FTedsTableViewerColumn::HasSortInfo() const
+	{
+		return !ColumnSorters.IsEmpty();
+	}
+
 	void FTedsTableViewerColumn::SetSortDelegates(FSortHandler InSortDelegates)
 	{
 		SortDelegates = MoveTemp(InSortDelegates);

@@ -15,6 +15,8 @@ namespace UE::Editor::DataStorage
 {
 	namespace QueryStack
 	{
+		class FRowOrderInversionNode;
+		class FRowSortNode;
 		class FRowHandleSortNode;
 		class FRowQueryResultsNode;
 		class IQueryNode;
@@ -25,6 +27,11 @@ namespace UE::Editor::DataStorage
 	class IUiProvider;
 	class ICompatibilityProvider;
 } // namespace UE::Editor::DataStorage
+
+namespace UE::Editor::Outliner
+{
+	class FRowMapNode;
+}
 
 struct FTypedElementWidgetConstructor;
 class SWidget;
@@ -154,7 +161,7 @@ public:
 		const STableRow<FSceneOutlinerTreeItemPtr>& RowItem,
 		bool bInteractable = true);
 
-	UE_API FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, ISceneOutlinerMode* InMode);
+	UE_API FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, ISceneOutlinerMode* InMode, bool bInHybridMode);
 	UE_API virtual ~FTedsOutlinerImpl();
 
 	UE_API void Init();
@@ -212,6 +219,12 @@ public:
 	
 	UE_API void Tick();
 
+	// Sorting delegates
+	bool IsSorting() const;
+	void OnSort(FName ColumnName, TSharedPtr<const DataStorage::FColumnSorterInterface> ColumnSorter, EColumnSortMode::Type Direction, 
+		EColumnSortPriority::Type Priority);
+	void SortItems(TArray<FSceneOutlinerTreeItemPtr>& Items, EColumnSortMode::Type Direction) const;
+
 protected:
 	
 	UE_API void ClearSelection() const;
@@ -263,6 +276,15 @@ protected:
 	// A query stack node that keeps a copy of our rows sorted by row handle for faster search/lookup
 	TSharedPtr<DataStorage::QueryStack::FRowHandleSortNode> RowHandleSortNode;
 
+	// A query stack node that keeps a copy of our rows sorted by the actual column the user wants to sort by
+	TSharedPtr<DataStorage::QueryStack::FRowSortNode> RowPrimarySortingNode;
+
+	// Inverts the rows from the query stack when needed by the primary sort.
+	TSharedPtr<DataStorage::QueryStack::FRowOrderInversionNode> RowPrimaryInversionNode;
+
+	// A map of the row handle -> index in the sort node for lookup
+	TSharedPtr<FRowMapNode> RowSortMapNode;
+
 	// Query to get all child rows
 	DataStorage::QueryHandle ChildRowHandleQuery = DataStorage::InvalidQueryHandle;
 
@@ -310,6 +332,9 @@ protected:
 
 	// The columns currently being displayed by the Teds Outliner
 	TArray<FName> AddedColumns;
+
+	// Whether this is a hybrid outliner, i.e it is displaying TEDS rows and some non-TEDS items
+	bool bHybridMode;
 };
 } // namsepace UE::Editor::Outliner
 

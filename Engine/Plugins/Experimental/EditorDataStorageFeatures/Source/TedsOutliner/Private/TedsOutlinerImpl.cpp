@@ -15,6 +15,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
+#include "RowMapNode.h"
 #include "TedsOutlinerFilter.h"
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerItem.h"
@@ -24,7 +25,9 @@
 #include "TedsRowHandleSortNode.h"
 #include "TedsRowMergeNode.h"
 #include "TedsRowMonitorNode.h"
+#include "TedsRowOrderInversionNode.h"
 #include "TedsRowQueryResultsNode.h"
+#include "TedsRowSortNode.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -192,7 +195,7 @@ FTedsOutlinerParams::FTedsOutlinerParams(SSceneOutliner* InSceneOutliner)
 			"SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID());
 }
 	
-FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, ISceneOutlinerMode* InMode)
+FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, ISceneOutlinerMode* InMode, bool bInHybridMode)
 	: CreationParams(InParams)
 	, CellWidgetPurpose(InParams.CellWidgetPurpose)
 	, HeaderWidgetPurpose(InParams.HeaderWidgetPurpose)
@@ -203,6 +206,7 @@ FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, IScene
 	, bForceShowParents(InParams.bForceShowParents)
 	, SceneOutlinerMode(InMode)
 	, SceneOutliner(InParams.SceneOutliner)
+	, bHybridMode(bInHybridMode)
 {
 	// Initialize the TEDS constructs
 	using namespace UE::Editor::DataStorage;
@@ -506,15 +510,18 @@ void FTedsOutlinerImpl::RegenerateColumns()
 			 * replace it with the TEDS column. But also allow the TEDS-Outliner column to fallback to it for
 			 * data not in TEDS yet.
 			 */
-			FName FallbackColumn = Helpers::FindOutlinerColumnFromTedsColumns(Storage, ColumnTypes);
-			const FSceneOutlinerColumnInfo* FallbackColumnInfo = SceneOutliner->GetSharedData().ColumnMap.Find(FallbackColumn);
+			FName FallbackColumnName = Helpers::FindOutlinerColumnFromTedsColumns(Storage, ColumnTypes);
+			const FSceneOutlinerColumnInfo* FallbackColumnInfo = SceneOutliner->GetSharedData().ColumnMap.Find(FallbackColumnName);
 			uint8 ColumnPriority = FallbackColumnInfo
 				? FallbackColumnInfo->PriorityIndex
 				: static_cast<uint8>(
 					FMath::Clamp(DefaultPriorityIndex + static_cast<uint8>(
 						FMath::Clamp(IndexOffset, 0, 255)), 0, 255));
 
-			SceneOutliner->RemoveColumn(FallbackColumn);
+			// Grab a reference to the fallback column and remove it from the actual outliner
+			const TMap<FName, TSharedPtr<ISceneOutlinerColumn>>& Columns = SceneOutliner->GetColumns();
+			const TSharedPtr<ISceneOutlinerColumn> FallbackColumnPtr = Columns.FindRef(FallbackColumnName);
+			SceneOutliner->RemoveColumn(FallbackColumnName);
 
 			FName NameId = UE::Editor::DataStorage::TableViewerUtils::FindLongestMatchingName(ColumnTypes, IndexOffset);
 			FText DisplayName = CellConstructor.Get()->CreateWidgetDisplayNameText(Storage);
@@ -524,15 +531,30 @@ void FTedsOutlinerImpl::RegenerateColumns()
 					ESceneOutlinerColumnVisibility::Visible, 
 					ColumnPriority,
 					FCreateSceneOutlinerColumn::CreateLambda(
-						[this, ColumnQueryColumn, TedsOutlinerColumn, MetaDataView, NameId, &ColumnTypes, CellConstructor, FallbackColumn, HeaderPurposeRow, Dealiaser](ISceneOutliner&)
+						[this, ColumnQueryColumn, TedsOutlinerColumn, MetaDataView, NameId, &ColumnTypes, CellConstructor, FallbackColumnPtr, HeaderPurposeRow, Dealiaser](ISceneOutliner&)
 						{
 							TSharedPtr<FTypedElementWidgetConstructor> HeaderConstructor = 
 								UE::Editor::DataStorage::TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, MetaDataView, ColumnTypes, HeaderPurposeRow);
+
+							DataStorage::FTedsTableViewerColumn::FSortHandler SortDelegates
+							{
+								.OnSortHandler = DataStorage::FTedsTableViewerColumn::FOnSort::CreateSP(this, &FTedsOutlinerImpl::OnSort),
+								.IsSortingHandler = DataStorage::FTedsTableViewerColumn::FIsSorting::CreateSP(this, &FTedsOutlinerImpl::IsSorting)
+							};
+
+							FTedsOutlinerUiColumnInitParams Params(ColumnQueryColumn->ColumnQueryDescription, *Storage, *StorageUi, *StorageCompatibility);
+							Params.NameId = NameId;
+							Params.ColumnTypes = TArray<TWeakObjectPtr<const UScriptStruct>>(ColumnTypes.GetData(), ColumnTypes.Num());
+							Params.HeaderWidgetConstructor = MoveTemp(HeaderConstructor);
+							Params.CellWidgetConstructor = CellConstructor;
+							Params.FallbackColumn = FallbackColumnPtr;
+							Params.OwningOutliner = TedsOutlinerColumn->Outliner;
+							Params.TedsOutlinerImpl = AsWeak();
+							Params.SortDelegates = MoveTemp(SortDelegates);
+							Params.Dealiaser = Dealiaser;
+							Params.bHybridMode = bHybridMode;
 							
-							return MakeShared<FTedsOutlinerUiColumn>(
-								ColumnQueryColumn->ColumnQueryDescription, *Storage, *StorageUi, *StorageCompatibility, NameId,
-								TArray<TWeakObjectPtr<const UScriptStruct>>(ColumnTypes.GetData(), ColumnTypes.Num()), 
-								MoveTemp(HeaderConstructor), CellConstructor, FallbackColumn, TedsOutlinerColumn->Outliner, Dealiaser);
+							return MakeShared<FTedsOutlinerUiColumn>(Params);
 
 						}),
 					true,
@@ -755,6 +777,13 @@ void FTedsOutlinerImpl::RecompileQueries()
 	// We store a copy of the collected rows into an array sorted by row handles for faster lookup
 	TSharedRef<FRowCopyNode> CopyNode = MakeShared<FRowCopyNode>(ActualCollectorNode);
 	RowHandleSortNode = MakeShared<FRowHandleSortNode>(CopyNode);
+
+	// Nodes to actually sort the rows by the column the user requested
+	RowPrimarySortingNode = MakeShared<FRowSortNode>(*Storage, RowHandleSortNode);
+	RowPrimaryInversionNode = MakeShared<FRowOrderInversionNode>(RowPrimarySortingNode, false);
+
+	// A custom node to store row handle -> sort index mapping.
+	RowSortMapNode = MakeShared<FRowMapNode>(RowPrimaryInversionNode);
 
 	// Our final query to collect rows to populate the Outliner - currently the same as the initial query the user provided
 	FQueryDescription FinalQueryDescription(InitialQueryDescription);
@@ -1022,7 +1051,50 @@ void FTedsOutlinerImpl::Tick()
 	}
 
 	// The Sort node is the childmost node in all cases, so updating it causes all the nodes in the stack to update
-	RowHandleSortNode->Update();
+	RowSortMapNode->Update();
+}
+
+bool FTedsOutlinerImpl::IsSorting() const
+{
+	return RowPrimarySortingNode ? RowPrimarySortingNode->IsSorting() : false;
+}
+
+void FTedsOutlinerImpl::OnSort(FName ColumnName, TSharedPtr<const DataStorage::FColumnSorterInterface> ColumnSorter, EColumnSortMode::Type Direction,
+	EColumnSortPriority::Type Priority)
+{
+	if (RowPrimarySortingNode)
+	{
+		if (Direction == EColumnSortMode::Type::Ascending)
+		{
+			RowPrimarySortingNode->SetColumnSorter(ColumnSorter);
+			RowPrimaryInversionNode->Enable(false);
+		}
+		else
+		{
+			RowPrimaryInversionNode->Enable(true);
+		}
+	}
+}
+
+void FTedsOutlinerImpl::SortItems(TArray<FSceneOutlinerTreeItemPtr>& Items, EColumnSortMode::Type Direction) const
+{
+	Items.Sort([this](FSceneOutlinerTreeItemPtr A, FSceneOutlinerTreeItemPtr B)
+	{
+		FTedsOutlinerTreeItem* TedsA = A->CastTo<FTedsOutlinerTreeItem>();
+		FTedsOutlinerTreeItem* TedsB = B->CastTo<FTedsOutlinerTreeItem>();
+
+		if (!TedsA)
+		{
+			return false;
+		}
+
+		if (!TedsB)
+		{
+			return true;
+		}
+			
+		return RowSortMapNode->GetRowIndex(TedsA->GetRowHandle()) < RowSortMapNode->GetRowIndex(TedsB->GetRowHandle());
+	});
 }
 
 DataStorage::ICoreProvider* FTedsOutlinerImpl::GetStorage() const
