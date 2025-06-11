@@ -1350,6 +1350,12 @@ export class TestDataHandler {
             await fetcherVersion.fetchStreamsInfo(testStreams);
         }
 
+        // filter out empty streams
+        for(const stream of this.testStreams.entries().filter(([, ref]) => ref.tests.length === 0).map(([key,]) => key))
+        {
+            this.testStreams.delete(stream);
+        }
+
         if (!this.loaded) {
             this.loaded = true;
             this.query(this.filterState.stream);
