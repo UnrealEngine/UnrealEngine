@@ -18,10 +18,40 @@ struct FVulkanVertexDeclarationKey
 	{
 		Hash = FCrc::MemCrc_DEPRECATED(VertexElements.GetData(), VertexElements.Num()*sizeof(FVertexElement));
 
-		HashNoStride = 0;
-		for (int32 ElementIndex = 0; ElementIndex < VertexElements.Num(); ElementIndex++)
+		FVertexDeclarationElementList SortedElements = VertexElements;
+		SortedElements.Sort([](FVertexElement const& A, FVertexElement const& B)
 		{
-			FVertexElement Element = VertexElements[ElementIndex];
+			if (A.StreamIndex < B.StreamIndex)
+			{
+				return true;
+			}
+			if (A.StreamIndex > B.StreamIndex)
+			{
+				return false;
+			}
+			if (A.Offset < B.Offset)
+			{
+				return true;
+			}
+			if (A.Offset > B.Offset)
+			{
+				return false;
+			}
+			if (A.AttributeIndex < B.AttributeIndex)
+			{
+				return true;
+			}
+			if (A.AttributeIndex > B.AttributeIndex)
+			{
+				return false;
+			}
+			return false;
+		});
+
+		HashNoStride = 0;
+		for (int32 ElementIndex = 0; ElementIndex < SortedElements.Num(); ElementIndex++)
+		{
+			FVertexElement Element = SortedElements[ElementIndex];
 			Element.Stride = 0;
 			HashNoStride = FCrc::MemCrc32(&Element, sizeof(Element), HashNoStride);
 		}
