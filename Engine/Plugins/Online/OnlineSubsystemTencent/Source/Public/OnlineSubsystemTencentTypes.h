@@ -16,9 +16,9 @@
 template <typename ValueType>
 struct FRailIdKeyFuncs : public TDefaultMapKeyFuncs<rail::RailID, ValueType, false>
 {
-	static FORCEINLINE rail::RailID	GetSetKey(TPair<rail::RailID, ValueType> const& Element) { return Element.Key; }
-	static FORCEINLINE uint32		GetKeyHash(rail::RailID const& Key) { return GetTypeHash(Key.get_id()); }
-	static FORCEINLINE bool			Matches(rail::RailID const& A, rail::RailID const& B) { return A == B; }
+	static inline rail::RailID	GetSetKey(TPair<rail::RailID, ValueType> const& Element) { return Element.Key; }
+	static inline uint32		GetKeyHash(rail::RailID const& Key) { return GetTypeHash(Key.get_id()); }
+	static inline bool			Matches(rail::RailID const& A, rail::RailID const& B) { return A == B; }
 };
 
 template <typename ValueType>

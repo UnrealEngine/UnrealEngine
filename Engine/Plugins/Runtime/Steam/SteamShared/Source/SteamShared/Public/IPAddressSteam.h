@@ -165,7 +165,7 @@ public:
 	*
 	* @param Other the address to compare against
 	*/
-	virtual FORCEINLINE bool operator==(const FInternetAddr& Other) const override
+	virtual inline bool operator==(const FInternetAddr& Other) const override
 	{
 		FInternetAddrSteam& SteamOther = (FInternetAddrSteam&)Other;
 		return Addr == SteamOther.Addr;
@@ -176,7 +176,7 @@ public:
 	*
 	* @param Other the address to compare against
 	*/
-	FORCEINLINE bool operator==(const FInternetAddrSteam& Other) const
+	inline bool operator==(const FInternetAddrSteam& Other) const
 	{
 		return Addr == Other.Addr;
 	}

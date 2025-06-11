@@ -142,7 +142,7 @@ public:
 	/**
 	 * Gets a numeric field and casts to an int32
 	 */
-	FORCEINLINE int32 GetIntegerField(FStringView FieldName) const
+	inline int32 GetIntegerField(FStringView FieldName) const
 	{
 		return (int32)GetNumberField(FieldName);
 	}

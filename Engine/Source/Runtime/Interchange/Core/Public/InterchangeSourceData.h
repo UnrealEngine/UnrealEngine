@@ -29,13 +29,13 @@ public:
 	INTERCHANGECORE_API UInterchangeSourceData(FString InFilename);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	FORCEINLINE FString GetFilename() const
+	inline FString GetFilename() const
 	{
 		return Filename;
 	}
 
 	/** Return the hash of the content point by Filename. */
-	FORCEINLINE TOptional<FMD5Hash> GetFileContentHash() const
+	inline TOptional<FMD5Hash> GetFileContentHash() const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeSourceData::GetFileContentHash);
 		if(!FileContentHashCache.IsSet())
@@ -46,7 +46,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	FORCEINLINE bool SetFilename(const FString& InFilename)
+	inline bool SetFilename(const FString& InFilename)
 	{
 		Filename = FPaths::ConvertRelativePathToFull(InFilename);
 		//Reset the cache
@@ -55,7 +55,7 @@ public:
 	}
 
 	/** Return a easy to read source description string, this is mainly use for logging or UI. */
-	FORCEINLINE FString ToDisplayString() const
+	inline FString ToDisplayString() const
 	{
 		if (!Filename.IsEmpty())
 		{

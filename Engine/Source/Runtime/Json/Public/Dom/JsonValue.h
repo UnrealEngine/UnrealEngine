@@ -164,33 +164,33 @@ template <typename CharType>
 class TJsonValueString : public FJsonValue
 {
 public:
-	FORCEINLINE TJsonValueString(const TString<CharType>& InString);
-	FORCEINLINE TJsonValueString(TString<CharType>&& InString);
+	inline TJsonValueString(const TString<CharType>& InString);
+	inline TJsonValueString(TString<CharType>&& InString);
 
-	FORCEINLINE virtual bool TryGetString(FString& OutString) const override;	
-	FORCEINLINE virtual bool TryGetUtf8String(FUtf8String& OutString) const override;
-	FORCEINLINE virtual bool TryGetNumber(double& OutDouble) const override;
-	FORCEINLINE virtual bool TryGetNumber(int32& OutValue) const override;	
-	FORCEINLINE virtual bool TryGetNumber(uint32& OutValue) const override;
-	FORCEINLINE virtual bool TryGetNumber(int64& OutValue) const override;
-	FORCEINLINE virtual bool TryGetNumber(uint64& OutValue) const override;
-	FORCEINLINE virtual bool TryGetBool(bool& OutBool) const override;
+	inline virtual bool TryGetString(FString& OutString) const override;	
+	inline virtual bool TryGetUtf8String(FUtf8String& OutString) const override;
+	inline virtual bool TryGetNumber(double& OutDouble) const override;
+	inline virtual bool TryGetNumber(int32& OutValue) const override;	
+	inline virtual bool TryGetNumber(uint32& OutValue) const override;
+	inline virtual bool TryGetNumber(int64& OutValue) const override;
+	inline virtual bool TryGetNumber(uint64& OutValue) const override;
+	inline virtual bool TryGetBool(bool& OutBool) const override;
 
 	// Way to check if string value is empty without copying the string 
-	FORCEINLINE bool IsEmpty() const
+	inline bool IsEmpty() const
 	{
 		return Value.IsEmpty();
 	}
 
-	FORCEINLINE virtual SIZE_T GetMemoryFootprint() const override;
+	inline virtual SIZE_T GetMemoryFootprint() const override;
 
 protected:
 	TString<CharType> Value;
 
-	FORCEINLINE virtual FString GetType() const override;
+	inline virtual FString GetType() const override;
 
 	/** Helper to calculate allocated size of the Value string */
-	FORCEINLINE SIZE_T GetAllocatedSize() const;
+	inline SIZE_T GetAllocatedSize() const;
 };
 
 using FJsonValueString = TJsonValueString<TCHAR>;
@@ -219,32 +219,32 @@ template <typename CharType>
 class TJsonValueNumberString : public FJsonValue
 {
 public:
-	FORCEINLINE TJsonValueNumberString(const TString<CharType>& InString);
-	FORCEINLINE TJsonValueNumberString(TString<CharType>&& InString);
+	inline TJsonValueNumberString(const TString<CharType>& InString);
+	inline TJsonValueNumberString(TString<CharType>&& InString);
 
-	FORCEINLINE virtual bool TryGetString(FString& OutString) const override;	
-	FORCEINLINE virtual bool TryGetUtf8String(FUtf8String& OutString) const override;
-	FORCEINLINE virtual bool TryGetNumber(double& OutDouble) const override;
-	FORCEINLINE virtual bool TryGetNumber(float &OutDouble) const override;
-	FORCEINLINE virtual bool TryGetNumber(int8& OutValue) const override;
-	FORCEINLINE virtual bool TryGetNumber(int16& OutValue) const override;
-	FORCEINLINE virtual bool TryGetNumber(int32& OutValue) const override;
-	FORCEINLINE virtual bool TryGetNumber(int64& OutValue) const override;
-	FORCEINLINE virtual bool TryGetNumber(uint8& OutValue) const override;
-	FORCEINLINE virtual bool TryGetNumber(uint16& OutValue) const override;
-	FORCEINLINE virtual bool TryGetNumber(uint32& OutValue) const override;
-	FORCEINLINE virtual bool TryGetNumber(uint64& OutValue) const override;
-	FORCEINLINE virtual bool TryGetBool(bool& OutBool) const override;
-	FORCEINLINE virtual bool PreferStringRepresentation() const override;
-	FORCEINLINE virtual SIZE_T GetMemoryFootprint() const override;
+	inline virtual bool TryGetString(FString& OutString) const override;	
+	inline virtual bool TryGetUtf8String(FUtf8String& OutString) const override;
+	inline virtual bool TryGetNumber(double& OutDouble) const override;
+	inline virtual bool TryGetNumber(float &OutDouble) const override;
+	inline virtual bool TryGetNumber(int8& OutValue) const override;
+	inline virtual bool TryGetNumber(int16& OutValue) const override;
+	inline virtual bool TryGetNumber(int32& OutValue) const override;
+	inline virtual bool TryGetNumber(int64& OutValue) const override;
+	inline virtual bool TryGetNumber(uint8& OutValue) const override;
+	inline virtual bool TryGetNumber(uint16& OutValue) const override;
+	inline virtual bool TryGetNumber(uint32& OutValue) const override;
+	inline virtual bool TryGetNumber(uint64& OutValue) const override;
+	inline virtual bool TryGetBool(bool& OutBool) const override;
+	inline virtual bool PreferStringRepresentation() const override;
+	inline virtual SIZE_T GetMemoryFootprint() const override;
 
 protected:
 	TString<CharType> Value;
 
-	FORCEINLINE virtual FString GetType() const override;
+	inline virtual FString GetType() const override;
 
 	/** Helper to calculate allocated size of the Value string */
-	FORCEINLINE SIZE_T GetAllocatedSize() const;
+	inline SIZE_T GetAllocatedSize() const;
 };
 
 using FJsonValueNumberString = TJsonValueNumberString<TCHAR>;

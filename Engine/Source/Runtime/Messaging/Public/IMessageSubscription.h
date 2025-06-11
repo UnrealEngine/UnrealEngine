@@ -46,7 +46,7 @@ public:
 	 * @see GetScopeRange, GetSubscriber
 	 */
 	UE_DEPRECATED(5.1, "Types names are now represented by path names. Please use GetMessageTypePathName.")
-	FORCEINLINE FName GetMessageType()
+	inline FName GetMessageType()
 	{
 		return GetMessageTypePathName().GetAssetName();
 	}

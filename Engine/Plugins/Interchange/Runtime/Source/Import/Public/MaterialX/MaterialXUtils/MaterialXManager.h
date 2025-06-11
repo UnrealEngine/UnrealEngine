@@ -109,12 +109,12 @@ private:
 			, Type{ std::forward<TypeString>(Type) }
 		{}
 
-		[[nodiscard]] FORCEINLINE bool operator==(const FKeyExpression& Rhs) const
+		[[nodiscard]] inline bool operator==(const FKeyExpression& Rhs) const
 		{
 			return Category == Rhs.Category && NodeGroup == Rhs.NodeGroup && Type == Rhs.Type;
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FKeyExpression& Key)
+		friend inline uint32 GetTypeHash(const FKeyExpression& Key)
 		{
 			return HashCombine(HashCombine(GetTypeHash(Key.Category), GetTypeHash(Key.NodeGroup)), GetTypeHash(Key.Type));
 		}

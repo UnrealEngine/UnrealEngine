@@ -94,7 +94,7 @@ TFuture<FMQTTSubscribeResult> IMQTTClient::Subscribe(const FString& InTopicFilte
 		});
 }
 
-FORCEINLINE uint32 GetTypeHash(const IMQTTClient& InClient)
+inline uint32 GetTypeHash(const IMQTTClient& InClient)
 {
 	return GetTypeHash(InClient.GetClientId());
 }

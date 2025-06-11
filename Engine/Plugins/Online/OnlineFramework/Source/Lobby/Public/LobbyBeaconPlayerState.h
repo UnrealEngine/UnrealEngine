@@ -56,11 +56,11 @@ class ALobbyBeaconPlayerState : public AInfo
 	DECLARE_EVENT_OneParam( ALobbyBeaconPlayerState, FOnPlayerStateChanged, const FUniqueNetIdRepl& /** UniqueId */ );
 
 	/** @return delegate fired when the unique id of the player has been replicated */
-	FORCEINLINE FOnPlayerStateChanged& OnUniqueIdReplicated() { return UniqueIdReplicatedEvent; }
+	inline FOnPlayerStateChanged& OnUniqueIdReplicated() { return UniqueIdReplicatedEvent; }
 	/** @return delegate fired when the state of the player has changed in some way */
-	FORCEINLINE FOnPlayerStateChanged& OnPlayerStateChanged() { return PlayerStateChangedEvent; }
+	inline FOnPlayerStateChanged& OnPlayerStateChanged() { return PlayerStateChangedEvent; }
 	/** @return delegate fired when the party owner of this player has changed */
-	FORCEINLINE FOnPlayerStateChanged& OnPartyOwnerChanged() { return PartyOwnerChangedEvent; }
+	inline FOnPlayerStateChanged& OnPartyOwnerChanged() { return PartyOwnerChangedEvent; }
 
 protected:
 	

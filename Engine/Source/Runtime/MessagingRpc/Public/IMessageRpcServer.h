@@ -102,7 +102,7 @@ public:
 	 * @param Handler The handler to add.
 	 */
 	UE_DEPRECATED(5.1, "Types names are now represented by path names. Please use a version of this function that takes an FTopLevelAssetPath as MessageType.")
-	FORCEINLINE void AddHandler(const FName& RequestMessageType, const TSharedRef<IMessageRpcHandler>& Handler)
+	inline void AddHandler(const FName& RequestMessageType, const TSharedRef<IMessageRpcHandler>& Handler)
 	{
 		AddHandler(UClass::TryConvertShortTypeNameToPathName<UStruct>(RequestMessageType.ToString()), Handler);
 	}

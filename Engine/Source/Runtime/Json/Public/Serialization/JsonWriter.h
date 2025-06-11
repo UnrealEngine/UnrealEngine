@@ -94,7 +94,7 @@ public:
 
 	virtual ~TJsonWriter() { }
 
-	FORCEINLINE int32 GetIndentLevel() const { return IndentLevel; }
+	inline int32 GetIndentLevel() const { return IndentLevel; }
 
 	bool CanWriteObjectStart() const
 	{
@@ -368,17 +368,17 @@ protected:
 
 protected:
 
-	FORCEINLINE bool CanWriteValueWithoutIdentifier() const
+	inline bool CanWriteValueWithoutIdentifier() const
 	{
 		return Stack.Num() <= 0 || Stack.Top() == EJson::Array || PreviousTokenWritten == EJsonToken::Identifier;
 	}
 
-	FORCEINLINE bool CanWriteObjectWithoutIdentifier() const
+	inline bool CanWriteObjectWithoutIdentifier() const
 	{
 		return Stack.Num() <= 0 || Stack.Top() == EJson::Array || PreviousTokenWritten == EJsonToken::Identifier || PreviousTokenWritten == EJsonToken::Colon;
 	}
 
-	FORCEINLINE void WriteCommaIfNeeded()
+	inline void WriteCommaIfNeeded()
 	{
 		if ( PreviousTokenWritten != EJsonToken::CurlyOpen && PreviousTokenWritten != EJsonToken::SquareOpen && PreviousTokenWritten != EJsonToken::Identifier && PreviousTokenWritten != EJsonToken::None)
 		{
@@ -413,7 +413,7 @@ protected:
 		WriteIdentifier(Identifier.ToString()); // Does not copy
 	}
 
-	FORCEINLINE void WriteIdentifier(const FString& Identifier)
+	inline void WriteIdentifier(const FString& Identifier)
 	{
 		WriteCommaIfNeeded();
 		PrintPolicy::WriteLineTerminator(Stream);
@@ -423,19 +423,19 @@ protected:
 		PrintPolicy::WriteChar(Stream, CharType(':'));
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(bool Value)
+	inline EJsonToken WriteValueOnly(bool Value)
 	{
 		PrintPolicy::WriteString(Stream, Value ? TEXTVIEW("true") : TEXTVIEW("false"));
 		return Value ? EJsonToken::True : EJsonToken::False;
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(float Value)
+	inline EJsonToken WriteValueOnly(float Value)
 	{
 		PrintPolicy::WriteFloat(Stream, Value);
 		return EJsonToken::Number;
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(double Value)
+	inline EJsonToken WriteValueOnly(double Value)
 	{
 		// Specify 17 significant digits, the most that can ever be useful from a double
 		// In particular, this ensures large integers are written correctly
@@ -443,47 +443,47 @@ protected:
 		return EJsonToken::Number;
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(int32 Value)
+	inline EJsonToken WriteValueOnly(int32 Value)
 	{
 		return WriteValueOnly((int64)Value);
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(int64 Value)
+	inline EJsonToken WriteValueOnly(int64 Value)
 	{
 		PrintPolicy::WriteString(Stream, WriteToString<32>(Value));
 		return EJsonToken::Number;
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(uint32 Value)
+	inline EJsonToken WriteValueOnly(uint32 Value)
 	{
 		return WriteValueOnly((uint64)Value);
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(uint64 Value)
+	inline EJsonToken WriteValueOnly(uint64 Value)
 	{
 		PrintPolicy::WriteString(Stream, WriteToString<32>(Value));
 		return EJsonToken::Number;
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(TYPE_OF_NULLPTR)
+	inline EJsonToken WriteValueOnly(TYPE_OF_NULLPTR)
 	{
 		PrintPolicy::WriteString(Stream, TEXTVIEW("null"));
 		return EJsonToken::Null;
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(const TCHAR* Value)
+	inline EJsonToken WriteValueOnly(const TCHAR* Value)
 	{
 		WriteStringValue(FStringView(Value));
 		return EJsonToken::String;
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(FStringView Value)
+	inline EJsonToken WriteValueOnly(FStringView Value)
 	{
 		WriteStringValue(Value);
 		return EJsonToken::String;
 	}
 
-	FORCEINLINE EJsonToken WriteValueOnly(FUtf8StringView Value)
+	inline EJsonToken WriteValueOnly(FUtf8StringView Value)
 	{
 		WriteStringValue(Value);
 		return EJsonToken::String;

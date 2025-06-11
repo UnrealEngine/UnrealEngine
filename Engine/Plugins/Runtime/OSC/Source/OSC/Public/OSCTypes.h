@@ -57,19 +57,19 @@ namespace UE::OSC
 
 		EDataType GetDataType() const;
 
-		FORCEINLINE bool IsBlob() const { return DataType == EDataType::Blob; }
-		FORCEINLINE bool IsBool() const { return DataType == EDataType::True || DataType == EDataType::False; }
-		FORCEINLINE bool IsChar() const { return DataType == EDataType::Char; }
-		FORCEINLINE bool IsColor() const { return DataType == EDataType::Color; }
-		FORCEINLINE bool IsDouble() const { return DataType == EDataType::Double; }
-		FORCEINLINE bool IsFloat() const { return DataType == EDataType::Float; }
-		FORCEINLINE bool IsInfinitum() const { return DataType == EDataType::Infinitum; }
-		FORCEINLINE bool IsInt32() const { return DataType == EDataType::Int32; }
-		FORCEINLINE bool IsInt64() const { return DataType == EDataType::Int64; }
-		FORCEINLINE bool IsNil() const { return DataType == EDataType::NilValue; }
-		FORCEINLINE bool IsString() const { return DataType == EDataType::String; }
-		FORCEINLINE bool IsTimeTag() const { return DataType == EDataType::Time; }
-		FORCEINLINE bool IsTerminate() const { return DataType == EDataType::Terminate; }
+		inline bool IsBlob() const { return DataType == EDataType::Blob; }
+		inline bool IsBool() const { return DataType == EDataType::True || DataType == EDataType::False; }
+		inline bool IsChar() const { return DataType == EDataType::Char; }
+		inline bool IsColor() const { return DataType == EDataType::Color; }
+		inline bool IsDouble() const { return DataType == EDataType::Double; }
+		inline bool IsFloat() const { return DataType == EDataType::Float; }
+		inline bool IsInfinitum() const { return DataType == EDataType::Infinitum; }
+		inline bool IsInt32() const { return DataType == EDataType::Int32; }
+		inline bool IsInt64() const { return DataType == EDataType::Int64; }
+		inline bool IsNil() const { return DataType == EDataType::NilValue; }
+		inline bool IsString() const { return DataType == EDataType::String; }
+		inline bool IsTimeTag() const { return DataType == EDataType::Time; }
+		inline bool IsTerminate() const { return DataType == EDataType::Terminate; }
 
 		TArray<uint8> GetBlob() const;
 		bool GetBool() const;

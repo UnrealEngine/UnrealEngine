@@ -113,62 +113,62 @@ namespace UE
 				Key = Other;
 			}
 
-			FORCEINLINE FAttributeKey& operator=(const FName& Other)
+			inline FAttributeKey& operator=(const FName& Other)
 			{
 				Key = Other.ToString();
 				return *this;
 			}
 
-			FORCEINLINE FAttributeKey& operator=(const FString& Other)
+			inline FAttributeKey& operator=(const FString& Other)
 			{
 				Key = Other;
 				return *this;
 			}
 
-			FORCEINLINE FAttributeKey& operator=(FString&& Other)
+			inline FAttributeKey& operator=(FString&& Other)
 			{
 				Key = MoveTemp(Other);
 				return *this;
 			}
 
-			FORCEINLINE FAttributeKey& operator=(const FText& Other)
+			inline FAttributeKey& operator=(const FText& Other)
 			{
 				Key = Other.ToString();
 				return *this;
 			}
 
-			FORCEINLINE FAttributeKey& operator=(const TCHAR* Other)
+			inline FAttributeKey& operator=(const TCHAR* Other)
 			{
 				Key = Other;
 				return *this;
 			}
 		
-			FORCEINLINE bool operator==(const FAttributeKey& Other) const
+			inline bool operator==(const FAttributeKey& Other) const
 			{
 				return Key.Equals(Other.Key);
 			}
 
-			FORCEINLINE bool operator!=(const FAttributeKey& Other) const
+			inline bool operator!=(const FAttributeKey& Other) const
 			{
 				return !Key.Equals(Other.Key);
 			}
 
-			FORCEINLINE bool operator<(const FAttributeKey& Other) const
+			inline bool operator<(const FAttributeKey& Other) const
 			{
 				return Key.Compare(Other.Key) < 0;
 			}
 
-			FORCEINLINE bool operator<=(const FAttributeKey& Other) const
+			inline bool operator<=(const FAttributeKey& Other) const
 			{
 				return Key.Compare(Other.Key) <= 0;
 			}
 
-			FORCEINLINE bool operator>(const FAttributeKey& Other) const
+			inline bool operator>(const FAttributeKey& Other) const
 			{
 				return Key.Compare(Other.Key) > 0;
 			}
 
-			FORCEINLINE bool operator>=(const FAttributeKey& Other) const
+			inline bool operator>=(const FAttributeKey& Other) const
 			{
 				return Key.Compare(Other.Key) >= 0;
 			}
@@ -179,19 +179,19 @@ namespace UE
 				return Ar;
 			}
 
-			FORCEINLINE const FString& ToString() const
+			inline const FString& ToString() const
 			{
 				return Key;
 			}
 
-			FORCEINLINE FName ToName() const
+			inline FName ToName() const
 			{
 				return FName(*Key);
 			}
 		};
 
 		using ::GetTypeHash;
-		FORCEINLINE uint32 GetTypeHash(const FAttributeKey& AttributeKey)
+		inline uint32 GetTypeHash(const FAttributeKey& AttributeKey)
 		{
 			return GetTypeHash(AttributeKey.Key);
 		}
@@ -349,7 +349,7 @@ namespace UE
 		 * Helper function to interpret storage results.
 		 * @return true if the result contains at least one of the RefResult flags.
 		 */
-		FORCEINLINE bool HasAttributeStorageResult(const EAttributeStorageResult Result, const EAttributeStorageResult RefResult)
+		inline bool HasAttributeStorageResult(const EAttributeStorageResult Result, const EAttributeStorageResult RefResult)
 		{
 			return ((Result & RefResult) != EAttributeStorageResult::None);
 		}
@@ -358,7 +358,7 @@ namespace UE
 		 * Helper function to determine if the storage result is success.
 		 * @return true if the result contains Operation_Success.
 		 */
-		FORCEINLINE bool IsAttributeStorageResultSuccess(const EAttributeStorageResult Result)
+		inline bool IsAttributeStorageResultSuccess(const EAttributeStorageResult Result)
 		{
 			return HasAttributeStorageResult(Result, EAttributeStorageResult::Operation_Success);
 		}
@@ -387,7 +387,7 @@ namespace UE
 		/**
 		 * Helper function to interpret storage add options.
 		 */
-		FORCEINLINE bool HasAttributeStorageAddOption(const EAttributeStorageAddOptions Options, const EAttributeStorageAddOptions RefOptions)
+		inline bool HasAttributeStorageAddOption(const EAttributeStorageAddOptions Options, const EAttributeStorageAddOptions RefOptions)
 		{
 			return ((Options & RefOptions) != EAttributeStorageAddOptions::None);
 		}
@@ -406,7 +406,7 @@ namespace UE
 		/**
 		 * Helper function to interpret an attribute property.
 		 */
-		FORCEINLINE bool HasAttributeProperty(const EAttributeProperty PropertyA, const EAttributeProperty PropertyB)
+		inline bool HasAttributeProperty(const EAttributeProperty PropertyA, const EAttributeProperty PropertyB)
 		{
 			return ((PropertyA & PropertyB) != EAttributeProperty::None);
 		}
@@ -450,7 +450,7 @@ namespace UE
 				/**
 				* Return true if the storage contains a valid attribute key, or false otherwise. 
 				*/
-				FORCEINLINE bool IsValid() const
+				inline bool IsValid() const
 				{
 					const EAttributeTypes ValueType = TAttributeTypeTraits<T>::GetType();
 					return (AttributeStorage && AttributeStorage->ContainAttribute(Key) && AttributeStorage->GetAttributeType(Key) == ValueType);
@@ -687,7 +687,7 @@ namespace UE
 			 * @example - a ratio of 0.1f will defrag the storage if the memory lost is bigger then 10% of the storage allocation.
 			 * Defrag is called when we remove an attribute or when we set the defrag ratio.
 			 */
-			FORCEINLINE float GetDefragRatio() const
+			inline float GetDefragRatio() const
 			{
 				return DefragRatio;
 			}

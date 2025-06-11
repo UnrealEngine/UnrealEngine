@@ -993,7 +993,7 @@ protected:
 	 *
 	 * @return The message bus.
 	 */
-	FORCEINLINE TSharedPtr<IMessageBus, ESPMode::ThreadSafe> GetBusIfEnabled() const
+	inline TSharedPtr<IMessageBus, ESPMode::ThreadSafe> GetBusIfEnabled() const
 	{
 		if (Enabled)
 		{

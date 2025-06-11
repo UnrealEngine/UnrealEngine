@@ -51,7 +51,7 @@ enum class EJsonToken
 	Identifier
 };
 
-FORCEINLINE bool EJsonToken_IsShortValue(EJsonToken Token)
+inline bool EJsonToken_IsShortValue(EJsonToken Token)
 {
 	return Token >= EJsonToken::Number && Token <= EJsonToken::Null;
 }

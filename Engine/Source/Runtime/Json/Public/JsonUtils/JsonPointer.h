@@ -39,13 +39,13 @@ namespace UE::Json
 		JSON_API bool TryGet(const TArray<TSharedPtr<FJsonValue>>& RootValues, TSharedPtr<FJsonValue>& OutValue) const;
 
 		/** Checks that the path has one or more parts. */
-		FORCEINLINE bool IsValid() const
+		inline bool IsValid() const
 		{
 			return Length() > 0;
 		}
 
 		/** The number of parts in the path. */
-		FORCEINLINE int32 Length() const
+		inline int32 Length() const
 		{
 			return PathParts.Num();
 		}
@@ -63,13 +63,13 @@ namespace UE::Json
 		JSON_API FString ToString() const;
 
 		/** Get the path part at the given index. */
-		FORCEINLINE const FString& operator[](int32 Idx) const
+		inline const FString& operator[](int32 Idx) const
 		{
 			return PathParts[Idx];
 		}
 
 		/** Get the path parts as an array. */
-		FORCEINLINE const TArray<FString>& GetAll() const
+		inline const TArray<FString>& GetAll() const
 		{
 			return PathParts;
 		}

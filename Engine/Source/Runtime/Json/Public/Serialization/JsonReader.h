@@ -161,9 +161,9 @@ public:
 		return ReadUntilMatching(EJsonNotation::ArrayEnd);
 	}
 
-	FORCEINLINE virtual const FString& GetIdentifier() const { return Identifier; }
+	inline virtual const FString& GetIdentifier() const { return Identifier; }
 
-	FORCEINLINE virtual ValueAsStringReturnType GetValueAsString() const
+	inline virtual ValueAsStringReturnType GetValueAsString() const
 	{
 		check(CurrentToken == EJsonToken::String);
 		if constexpr (std::is_same_v<StoredStringType, FString>)
@@ -177,47 +177,47 @@ public:
 		}
 	}
 
-	FORCEINLINE virtual const StoredStringType& GetInternalValueAsString() const
+	inline virtual const StoredStringType& GetInternalValueAsString() const
 	{
 		check(CurrentToken == EJsonToken::String);
 		return StringValue;
 	}
 
-	FORCEINLINE virtual StoredStringType StealInternalValueAsString()
+	inline virtual StoredStringType StealInternalValueAsString()
 	{
 		check(CurrentToken == EJsonToken::String);
 		return MoveTemp(StringValue);
 	}
 
-	FORCEINLINE double GetValueAsNumber() const 
+	inline double GetValueAsNumber() const 
 	{ 
 		check(CurrentToken == EJsonToken::Number);
 		return NumberValue;
 	}
 
-	FORCEINLINE const StoredStringType& GetValueAsNumberString() const
+	inline const StoredStringType& GetValueAsNumberString() const
 	{
 		check(CurrentToken == EJsonToken::Number);
 		return StringValue;
 	}
 	
-	FORCEINLINE bool GetValueAsBoolean() const
+	inline bool GetValueAsBoolean() const
 	{ 
 		check((CurrentToken == EJsonToken::True) || (CurrentToken == EJsonToken::False));
 		return BoolValue; 
 	}
 
-	FORCEINLINE const FString& GetErrorMessage() const
+	inline const FString& GetErrorMessage() const
 	{
 		return ErrorMessage;
 	}
 
-	FORCEINLINE const uint32 GetLineNumber() const
+	inline const uint32 GetLineNumber() const
 	{
 		return LineNumber;
 	}
 
-	FORCEINLINE const uint32 GetCharacterNumber() const
+	inline const uint32 GetCharacterNumber() const
 	{
 		return CharacterNumber;
 	}
@@ -998,7 +998,7 @@ protected:
 		InitReader();
 	}
 
-	FORCEINLINE void InitReader()
+	inline void InitReader()
 	{
 		if (Content.IsEmpty())
 		{

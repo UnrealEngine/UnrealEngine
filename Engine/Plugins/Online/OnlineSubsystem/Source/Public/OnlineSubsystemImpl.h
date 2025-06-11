@@ -157,7 +157,7 @@ public:
 	 * Templated helper for calling ExecuteDelegateNextTick with a lambda function
 	 */
 	template<typename LAMBDA_TYPE>
-	FORCEINLINE void ExecuteNextTick(LAMBDA_TYPE&& Callback)
+	inline void ExecuteNextTick(LAMBDA_TYPE&& Callback)
 	{
 		ExecuteDelegateNextTick(FNextTickDelegate::CreateLambda(Forward<LAMBDA_TYPE>(Callback)));
 	}

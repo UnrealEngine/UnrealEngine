@@ -15,11 +15,11 @@ class FStatsColumnArray : public FOnlineKeyValuePairs<FString, FVariantData>
 	typedef FOnlineKeyValuePairs<FString, FVariantData> Super;
 
 public:
-	FORCEINLINE FStatsColumnArray() {}
-	FORCEINLINE FStatsColumnArray(FStatsColumnArray&& Other) : Super(MoveTemp(Other)) {}
-	FORCEINLINE FStatsColumnArray(const FStatsColumnArray& Other) : Super(Other) {}
-	FORCEINLINE FStatsColumnArray& operator=(FStatsColumnArray&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
-	FORCEINLINE FStatsColumnArray& operator=(const FStatsColumnArray& Other) { Super::operator=(Other); return *this; }
+	inline FStatsColumnArray() {}
+	inline FStatsColumnArray(FStatsColumnArray&& Other) : Super(MoveTemp(Other)) {}
+	inline FStatsColumnArray(const FStatsColumnArray& Other) : Super(Other) {}
+	inline FStatsColumnArray& operator=(FStatsColumnArray&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
+	inline FStatsColumnArray& operator=(const FStatsColumnArray& Other) { Super::operator=(Other); return *this; }
 };
 
 
@@ -31,11 +31,11 @@ class FStatPropertyArray : public FOnlineKeyValuePairs<FString, FVariantData>
 	typedef FOnlineKeyValuePairs<FString, FVariantData> Super;
 
 public:
-	FORCEINLINE FStatPropertyArray() {}
-	FORCEINLINE FStatPropertyArray(FStatPropertyArray&& Other) : Super(MoveTemp(Other)) {}
-	FORCEINLINE FStatPropertyArray(const FStatPropertyArray& Other) : Super(Other) {}
-	FORCEINLINE FStatPropertyArray& operator=(FStatPropertyArray&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
-	FORCEINLINE FStatPropertyArray& operator=(const FStatPropertyArray& Other) { Super::operator=(Other); return *this; }
+	inline FStatPropertyArray() {}
+	inline FStatPropertyArray(FStatPropertyArray&& Other) : Super(MoveTemp(Other)) {}
+	inline FStatPropertyArray(const FStatPropertyArray& Other) : Super(Other) {}
+	inline FStatPropertyArray& operator=(FStatPropertyArray&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
+	inline FStatPropertyArray& operator=(const FStatPropertyArray& Other) { Super::operator=(Other); return *this; }
 };
 
 class FNameArrayDeprecationWrapper : public TArray<FString>
@@ -43,16 +43,16 @@ class FNameArrayDeprecationWrapper : public TArray<FString>
 	typedef TArray<FString> Super;
 
 public:
-	FORCEINLINE FNameArrayDeprecationWrapper() {}
-	FORCEINLINE FNameArrayDeprecationWrapper(FNameArrayDeprecationWrapper&& Other) : Super(MoveTemp(Other)) {}
-	FORCEINLINE FNameArrayDeprecationWrapper(const FNameArrayDeprecationWrapper& Other) : Super(Other) {}
-	FORCEINLINE FNameArrayDeprecationWrapper& operator=(FNameArrayDeprecationWrapper&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
-	FORCEINLINE FNameArrayDeprecationWrapper& operator=(const FNameArrayDeprecationWrapper& Other) { Super::operator=(Other); return *this; }
+	inline FNameArrayDeprecationWrapper() {}
+	inline FNameArrayDeprecationWrapper(FNameArrayDeprecationWrapper&& Other) : Super(MoveTemp(Other)) {}
+	inline FNameArrayDeprecationWrapper(const FNameArrayDeprecationWrapper& Other) : Super(Other) {}
+	inline FNameArrayDeprecationWrapper& operator=(FNameArrayDeprecationWrapper&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
+	inline FNameArrayDeprecationWrapper& operator=(const FNameArrayDeprecationWrapper& Other) { Super::operator=(Other); return *this; }
 
-	FORCEINLINE FNameArrayDeprecationWrapper(TArray<FString>&& Other) : Super(MoveTemp(Other)) {}
-	FORCEINLINE FNameArrayDeprecationWrapper(const TArray<FString>& Other) : Super(Other) {}
-	FORCEINLINE FNameArrayDeprecationWrapper& operator=(TArray<FString>&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
-	FORCEINLINE FNameArrayDeprecationWrapper& operator=(const TArray<FString>& Other) { Super::operator=(Other); return *this; }
+	inline FNameArrayDeprecationWrapper(TArray<FString>&& Other) : Super(MoveTemp(Other)) {}
+	inline FNameArrayDeprecationWrapper(const TArray<FString>& Other) : Super(Other) {}
+	inline FNameArrayDeprecationWrapper& operator=(TArray<FString>&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
+	inline FNameArrayDeprecationWrapper& operator=(const TArray<FString>& Other) { Super::operator=(Other); return *this; }
 };
 
 class FNameDeprecationWrapper : public FString
@@ -60,16 +60,16 @@ class FNameDeprecationWrapper : public FString
 	typedef FString Super;
 
 public:
-	FORCEINLINE FNameDeprecationWrapper() {}
-	FORCEINLINE FNameDeprecationWrapper(FNameDeprecationWrapper&& Other) : Super(MoveTemp(Other)) {}
-	FORCEINLINE FNameDeprecationWrapper(const FNameDeprecationWrapper& Other) : Super(Other) {}
-	FORCEINLINE FNameDeprecationWrapper& operator=(FNameDeprecationWrapper&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
-	FORCEINLINE FNameDeprecationWrapper& operator=(const FNameDeprecationWrapper& Other) { Super::operator=(Other); return *this; }
+	inline FNameDeprecationWrapper() {}
+	inline FNameDeprecationWrapper(FNameDeprecationWrapper&& Other) : Super(MoveTemp(Other)) {}
+	inline FNameDeprecationWrapper(const FNameDeprecationWrapper& Other) : Super(Other) {}
+	inline FNameDeprecationWrapper& operator=(FNameDeprecationWrapper&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
+	inline FNameDeprecationWrapper& operator=(const FNameDeprecationWrapper& Other) { Super::operator=(Other); return *this; }
 
-	FORCEINLINE FNameDeprecationWrapper(FString&& Other) : Super(MoveTemp(Other)) {}
-	FORCEINLINE FNameDeprecationWrapper(const FString& Other) : Super(Other) {}
-	FORCEINLINE FNameDeprecationWrapper& operator=(FString&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
-	FORCEINLINE FNameDeprecationWrapper& operator=(const FString& Other) { Super::operator=(Other); return *this; }
+	inline FNameDeprecationWrapper(FString&& Other) : Super(MoveTemp(Other)) {}
+	inline FNameDeprecationWrapper(const FString& Other) : Super(Other) {}
+	inline FNameDeprecationWrapper& operator=(FString&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
+	inline FNameDeprecationWrapper& operator=(const FString& Other) { Super::operator=(Other); return *this; }
 };
 
 /**

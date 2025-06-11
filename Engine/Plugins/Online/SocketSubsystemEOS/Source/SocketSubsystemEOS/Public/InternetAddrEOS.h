@@ -44,7 +44,7 @@ public:
 	SOCKETSUBSYSTEMEOS_API virtual TSharedRef<FInternetAddr> Clone() const override;
 //~ End FInternetAddr Interface
 
-	FORCEINLINE FInternetAddrEOS& operator=(const FInternetAddrEOS& Other)
+	inline FInternetAddrEOS& operator=(const FInternetAddrEOS& Other)
 	{
 		LocalUserId = Other.LocalUserId;
 		RemoteUserId = Other.RemoteUserId;
@@ -53,7 +53,7 @@ public:
 		return *this;
 	}
 	
-	FORCEINLINE friend bool operator==(const FInternetAddrEOS& A, const FInternetAddrEOS& B)
+	inline friend bool operator==(const FInternetAddrEOS& A, const FInternetAddrEOS& B)
 	{
 		return A.Channel == B.Channel
 #if WITH_EOS_SDK
@@ -63,12 +63,12 @@ public:
 			&& FCStringAnsi::Stricmp(A.GetSocketName(), B.GetSocketName()) == 0;
 	}
 
-	FORCEINLINE friend bool operator!=(const FInternetAddrEOS& A, const FInternetAddrEOS& B)
+	inline friend bool operator!=(const FInternetAddrEOS& A, const FInternetAddrEOS& B)
 	{
 		return !(A == B);
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash(const FInternetAddrEOS& Address)
+	inline friend uint32 GetTypeHash(const FInternetAddrEOS& Address)
 	{
 		return Address.GetTypeHash();
 	}

@@ -34,9 +34,9 @@ public:
 
 	[[nodiscard]] bool HasPayload() const;
 
-	[[nodiscard]] FORCEINLINE FString GetVerb() const { return InternalRequest->GetVerb(); }
-	[[nodiscard]] FORCEINLINE FString GetContentType() const { return InternalRequest->GetContentType(); }
-	[[nodiscard]] FORCEINLINE FString GetRoute() const { return InternalRequest->GetURL(); }
+	[[nodiscard]] inline FString GetVerb() const { return InternalRequest->GetVerb(); }
+	[[nodiscard]] inline FString GetContentType() const { return InternalRequest->GetContentType(); }
+	[[nodiscard]] inline FString GetRoute() const { return InternalRequest->GetURL(); }
 
 	void SetHeaders(const TMap<FString, FString>& Headers) const;
 	[[nodiscard]] TMap<FString, FString> GetAllHeaders() const;

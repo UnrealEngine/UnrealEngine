@@ -225,7 +225,7 @@ protected:
 	 *
 	 * @return true if this is the owner, false otherwise
 	 */
-	FORCEINLINE virtual bool IsOwningUser(uint32 UserIndex)
+	inline virtual bool IsOwningUser(uint32 UserIndex)
 	{
 		return UserIndex >= 0 && UserIndex < MAX_SPLITSCREEN_TALKERS && OwningUserIndex == UserIndex;
 	}

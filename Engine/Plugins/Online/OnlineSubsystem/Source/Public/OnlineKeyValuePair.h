@@ -133,11 +133,11 @@ class FOnlineKeyValuePairs : public TMap<KeyType,ValueType>
 
 public:
 
-	FORCEINLINE FOnlineKeyValuePairs() {}
-	FORCEINLINE FOnlineKeyValuePairs(FOnlineKeyValuePairs&& Other) : Super(MoveTemp(Other)) {}
-	FORCEINLINE FOnlineKeyValuePairs(const FOnlineKeyValuePairs&  Other) : Super(Other) {}
-	FORCEINLINE FOnlineKeyValuePairs& operator=(FOnlineKeyValuePairs&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
-	FORCEINLINE FOnlineKeyValuePairs& operator=(const FOnlineKeyValuePairs&  Other) { Super::operator=(Other); return *this; }
+	inline FOnlineKeyValuePairs() {}
+	inline FOnlineKeyValuePairs(FOnlineKeyValuePairs&& Other) : Super(MoveTemp(Other)) {}
+	inline FOnlineKeyValuePairs(const FOnlineKeyValuePairs&  Other) : Super(Other) {}
+	inline FOnlineKeyValuePairs& operator=(FOnlineKeyValuePairs&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
+	inline FOnlineKeyValuePairs& operator=(const FOnlineKeyValuePairs&  Other) { Super::operator=(Other); return *this; }
 
 };
 
@@ -436,7 +436,7 @@ public:
 	 * @param IncBy the amount to increment by
 	 */
 	template<typename TYPE, EOnlineKeyValuePairDataType::Type ENUM_TYPE>
-	FORCEINLINE void Increment(TYPE IncBy)
+	inline void Increment(TYPE IncBy)
 	{
 		checkSlow(IsNumeric());
 		if (Type == ENUM_TYPE)
@@ -456,7 +456,7 @@ public:
 	 * @param DecBy the amount to decrement by
 	 */
 	template<typename TYPE, EOnlineKeyValuePairDataType::Type ENUM_TYPE>
-	FORCEINLINE void Decrement(TYPE DecBy)
+	inline void Decrement(TYPE DecBy)
 	{
 		checkSlow(IsNumeric());
 		if (Type == ENUM_TYPE)

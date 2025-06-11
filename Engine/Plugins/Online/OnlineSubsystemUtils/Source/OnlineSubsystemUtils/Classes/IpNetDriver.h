@@ -231,7 +231,7 @@ private:
 	/**
 	 * Whether or not a socket receive failure Error indicates a blocking error, which should 'break;' the receive loop
 	 */
-	static FORCEINLINE bool IsRecvFailBlocking(ESocketErrors Error)
+	static inline bool IsRecvFailBlocking(ESocketErrors Error)
 	{
 		// SE_ECONNABORTED is for LAN cable pulls on some platforms, SE_ENETDOWN is to prevent a hang on another platform
 		return Error == SE_NO_ERROR || Error == SE_EWOULDBLOCK || Error == SE_ECONNABORTED || Error == SE_ENETDOWN;
