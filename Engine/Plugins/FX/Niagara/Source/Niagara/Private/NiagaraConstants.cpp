@@ -16,11 +16,11 @@ TArray<FNiagaraVariable> FNiagaraConstants::OldPositionTypes;
 TMap<FName, FNiagaraVariable> FNiagaraConstants::UpdatedSystemParameters;
 TMap<FNiagaraVariable, FText> FNiagaraConstants::SystemStrMap;
 TArray<FNiagaraVariable> FNiagaraConstants::Attributes;
-TMap<FNiagaraVariable, FString> FNiagaraConstants::AttrDefaultsStrMap;
-TMap<FNiagaraVariable, FText> FNiagaraConstants::AttrDescStrMap;
-TMap<FNiagaraVariable, FNiagaraVariableMetaData> FNiagaraConstants::AttrMetaData;
-TMap<FNiagaraVariable, FNiagaraVariable> FNiagaraConstants::AttrDefaultsValueMap;
-TMap<FNiagaraVariable, FNiagaraVariable> FNiagaraConstants::AttrDataSetKeyMap;
+TMap<FNiagaraVariableBase, FString> FNiagaraConstants::AttrDefaultsStrMap;
+TMap<FNiagaraVariableBase, FText> FNiagaraConstants::AttrDescStrMap;
+TMap<FNiagaraVariableBase, FNiagaraVariableMetaData> FNiagaraConstants::AttrMetaData;
+TMap<FNiagaraVariableBase, FNiagaraVariable> FNiagaraConstants::AttrDefaultsValueMap;
+TMap<FNiagaraVariableBase, FNiagaraVariable> FNiagaraConstants::AttrDataSetKeyMap;
 TArray<FNiagaraVariable> FNiagaraConstants::EngineManagedAttributes;
 
 const FName FNiagaraConstants::InputPinName("InputPin");
@@ -655,7 +655,7 @@ const TArray<FNiagaraVariable>& FNiagaraConstants::GetStaticSwitchConstants()
 	return SwitchParameters;
 }
 
-bool FNiagaraConstants::IsEngineManagedAttribute(const FNiagaraVariable& Var)
+bool FNiagaraConstants::IsEngineManagedAttribute(const FNiagaraVariableBase& Var)
 {
 	return EngineManagedAttributes.Contains(Var);
 }
@@ -719,7 +719,7 @@ const TArray<FNiagaraVariable>& FNiagaraConstants::GetCommonParticleAttributes()
 	return Attributes;
 }
 
-FString FNiagaraConstants::GetAttributeDefaultValue(const FNiagaraVariable& InAttribute)
+FString FNiagaraConstants::GetAttributeDefaultValue(const FNiagaraVariableBase& InAttribute)
 {
 	check(AttrDefaultsStrMap.Num() != 0);
 	FString* FoundStr = AttrDefaultsStrMap.Find(InAttribute);
@@ -730,7 +730,7 @@ FString FNiagaraConstants::GetAttributeDefaultValue(const FNiagaraVariable& InAt
 	return FString();
 }
 
-FText FNiagaraConstants::GetAttributeDescription(const FNiagaraVariable& InAttribute)
+FText FNiagaraConstants::GetAttributeDescription(const FNiagaraVariableBase& InAttribute)
 {
 	check(AttrDescStrMap.Num() != 0);
 	FText* FoundStr = AttrDescStrMap.Find(InAttribute);
@@ -741,7 +741,7 @@ FText FNiagaraConstants::GetAttributeDescription(const FNiagaraVariable& InAttri
 	return FText();
 }
 
-bool FNiagaraConstants::IsNiagaraConstant(const FNiagaraVariable& InVar)
+bool FNiagaraConstants::IsNiagaraConstant(const FNiagaraVariableBase& InVar)
 {
 	if (GetConstantMetaData(InVar) != nullptr)
 	{
@@ -750,13 +750,13 @@ bool FNiagaraConstants::IsNiagaraConstant(const FNiagaraVariable& InVar)
 	return false;
 }
 
-const FNiagaraVariableMetaData* FNiagaraConstants::GetConstantMetaData(const FNiagaraVariable& InVar)
+const FNiagaraVariableMetaData* FNiagaraConstants::GetConstantMetaData(const FNiagaraVariableBase& InVar)
 {
 	check(AttrMetaData.Num() != 0);
 	return AttrMetaData.Find(InVar);
 }
 
-FNiagaraVariable FNiagaraConstants::GetAttributeWithDefaultValue(const FNiagaraVariable& InAttribute)
+FNiagaraVariable FNiagaraConstants::GetAttributeWithDefaultValue(const FNiagaraVariableBase& InAttribute)
 {
 	check(AttrDefaultsValueMap.Num() != 0);
 	FNiagaraVariable* FoundValue = AttrDefaultsValueMap.Find(InAttribute);
@@ -767,12 +767,12 @@ FNiagaraVariable FNiagaraConstants::GetAttributeWithDefaultValue(const FNiagaraV
 	return FNiagaraVariable();
 }
 
-FNiagaraVariable FNiagaraConstants::GetAttributeAsParticleDataSetKey(const FNiagaraVariable& InVar)
+FNiagaraVariableBase FNiagaraConstants::GetAttributeAsParticleDataSetKey(const FNiagaraVariableBase& InVar)
 {
 	static FString ParticlesString = TEXT("Particles.");
 	static FString StackContextString = TEXT("StackContext.");
 
-	FNiagaraVariable OutVar = InVar;
+	FNiagaraVariableBase OutVar = InVar;
 
 	TStringBuilder<128> DataSetName;
 	InVar.GetName().ToString(DataSetName);
@@ -790,12 +790,12 @@ FNiagaraVariable FNiagaraConstants::GetAttributeAsParticleDataSetKey(const FNiag
 	return OutVar;
 }
 
-FNiagaraVariable FNiagaraConstants::GetAttributeAsEmitterDataSetKey(const FNiagaraVariable& InVar)
+FNiagaraVariableBase FNiagaraConstants::GetAttributeAsEmitterDataSetKey(const FNiagaraVariableBase& InVar)
 {
 	static FString EmitterString = TEXT("Emitter.");
 	static FString StackContextString = TEXT("StackContext.");
 
-	FNiagaraVariable OutVar = InVar;
+	FNiagaraVariableBase OutVar = InVar;
 
 	TStringBuilder<128> DataSetName;
 	InVar.GetName().ToString(DataSetName);
@@ -812,7 +812,7 @@ FNiagaraVariable FNiagaraConstants::GetAttributeAsEmitterDataSetKey(const FNiaga
 	OutVar.SetName(FName(DataSetNameView));
 	return OutVar;
 }
-FNiagaraVariableAttributeBinding FNiagaraConstants::GetAttributeDefaultBinding(const FNiagaraVariable& InVar)
+FNiagaraVariableAttributeBinding FNiagaraConstants::GetAttributeDefaultBinding(const FNiagaraVariableBase& InVar)
 {
 	if (AttrDefaultsValueMap.Num() == 0)
 	{

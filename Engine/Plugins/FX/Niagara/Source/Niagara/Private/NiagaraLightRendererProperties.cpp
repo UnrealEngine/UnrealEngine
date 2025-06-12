@@ -18,8 +18,14 @@
 #include "Widgets/Text/STextBlock.h"
 #endif
 
-
 #define LOCTEXT_NAMESPACE "UNiagaraLightRendererProperties"
+
+namespace NiagaraLightRendererPropertiesPrivate
+{
+	static FLinearColor GDefaultColor = FLinearColor::White;
+	static float GDefaultRadius = 0.0f;
+	static float GDefaultVolumetricScattering = 0.0f;
+}
 
 TArray<TWeakObjectPtr<UNiagaraLightRendererProperties>> UNiagaraLightRendererProperties::LightRendererPropertiesToDeferredInit;
 
@@ -99,6 +105,7 @@ void UNiagaraLightRendererProperties::PostEditChangeProperty(struct FPropertyCha
 /** The bindings depend on variables that are created during the NiagaraModule startup. However, the CDO's are build prior to this being initialized, so we defer setting these values until later.*/
 void UNiagaraLightRendererProperties::InitCDOPropertiesAfterModuleStartup()
 {
+
 	UNiagaraLightRendererProperties* CDO = CastChecked<UNiagaraLightRendererProperties>(UNiagaraLightRendererProperties::StaticClass()->GetDefaultObject());
 	CDO->PositionBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_POSITION);
 	CDO->ColorBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_COLOR);
@@ -109,6 +116,10 @@ void UNiagaraLightRendererProperties::InitCDOPropertiesAfterModuleStartup()
 	CDO->RendererVisibilityTagBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
 	CDO->SpecularScaleBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_LIGHT_SPECULAR_SCALE);
 	CDO->DiffuseScaleBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_LIGHT_DIFFUSE_SCALE);
+
+	NiagaraLightRendererPropertiesPrivate::GDefaultColor = FNiagaraConstants::GetAttributeWithDefaultValue(SYS_PARAM_PARTICLES_COLOR).GetValue<FLinearColor>();
+	NiagaraLightRendererPropertiesPrivate::GDefaultRadius = FNiagaraConstants::GetAttributeWithDefaultValue(SYS_PARAM_PARTICLES_LIGHT_RADIUS).GetValue<float>();
+	NiagaraLightRendererPropertiesPrivate::GDefaultVolumetricScattering = FNiagaraConstants::GetAttributeWithDefaultValue(SYS_PARAM_PARTICLES_LIGHT_VOLUMETRIC_SCATTERING).GetValue<float>();
 
 	for (TWeakObjectPtr<UNiagaraLightRendererProperties>& WeakLightRendererProperties : LightRendererPropertiesToDeferredInit)
 	{
@@ -205,6 +216,21 @@ void UNiagaraLightRendererProperties::CacheFromCompiledData(const FNiagaraDataSe
 	InitParticleDataSetAccessor(RendererVisibilityTagAccessor, CompiledData, RendererVisibilityTagBinding);
 	InitParticleDataSetAccessor(SpecularScaleAccessor, CompiledData, SpecularScaleBinding);
 	InitParticleDataSetAccessor(DiffuseScaleAccessor, CompiledData, DiffuseScaleBinding);
+}
+
+FLinearColor UNiagaraLightRendererProperties::GetDefaultColor()
+{
+	return NiagaraLightRendererPropertiesPrivate::GDefaultColor;
+}
+
+float UNiagaraLightRendererProperties::GetDefaultRadius()
+{
+	return NiagaraLightRendererPropertiesPrivate::GDefaultRadius;
+}
+
+float UNiagaraLightRendererProperties::GetDefaultVolumetricScattering()
+{
+	return NiagaraLightRendererPropertiesPrivate::GDefaultVolumetricScattering;
 }
 
 void UNiagaraLightRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)

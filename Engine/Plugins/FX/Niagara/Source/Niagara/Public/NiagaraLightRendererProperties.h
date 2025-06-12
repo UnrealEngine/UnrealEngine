@@ -49,6 +49,10 @@ public:
 #endif
 	//UNiagaraRendererProperties Interface END
 
+	static FLinearColor GetDefaultColor();
+	static float GetDefaultRadius();
+	static float GetDefaultVolumetricScattering();
+
 	/** Whether or not to draw a single element for the Emitter or to draw the particles.*/
 	UPROPERTY(EditAnywhere, Category = "Light Rendering")
 	ENiagaraRendererSourceDataMode SourceMode = ENiagaraRendererSourceDataMode::Particles;

@@ -186,21 +186,21 @@ struct FNiagaraConstants
 	static NIAGARA_API const TArray<FNiagaraVariable>& GetOldPositionTypeVariables();
 
 	static NIAGARA_API const TArray<FNiagaraVariable>& GetCommonParticleAttributes();
-	static NIAGARA_API FText GetAttributeDescription(const FNiagaraVariable& InVar);
-	static NIAGARA_API FString GetAttributeDefaultValue(const FNiagaraVariable& InVar);
-	static NIAGARA_API FNiagaraVariable GetAttributeWithDefaultValue(const FNiagaraVariable& InAttribute);
-	static NIAGARA_API FNiagaraVariable GetAttributeAsParticleDataSetKey(const FNiagaraVariable& InAttribute);
-	static NIAGARA_API FNiagaraVariable GetAttributeAsEmitterDataSetKey(const FNiagaraVariable& InAttribute);
-	static NIAGARA_API FNiagaraVariableAttributeBinding GetAttributeDefaultBinding(const FNiagaraVariable& InAttribute);
+	static NIAGARA_API FText GetAttributeDescription(const FNiagaraVariableBase& InVar);
+	static NIAGARA_API FString GetAttributeDefaultValue(const FNiagaraVariableBase& InVar);
+	static NIAGARA_API FNiagaraVariable GetAttributeWithDefaultValue(const FNiagaraVariableBase& InAttribute);
+	static NIAGARA_API FNiagaraVariableBase GetAttributeAsParticleDataSetKey(const FNiagaraVariableBase& InAttribute);
+	static NIAGARA_API FNiagaraVariableBase GetAttributeAsEmitterDataSetKey(const FNiagaraVariableBase& InAttribute);
+	static NIAGARA_API FNiagaraVariableAttributeBinding GetAttributeDefaultBinding(const FNiagaraVariableBase& InAttribute);
 
-	static NIAGARA_API bool IsNiagaraConstant(const FNiagaraVariable& InVar);
-	static NIAGARA_API const FNiagaraVariableMetaData* GetConstantMetaData(const FNiagaraVariable& InVar);
+	static NIAGARA_API bool IsNiagaraConstant(const FNiagaraVariableBase& InVar);
+	static NIAGARA_API const FNiagaraVariableMetaData* GetConstantMetaData(const FNiagaraVariableBase& InVar);
 
 	static NIAGARA_API const FNiagaraVariable* GetKnownConstant(const FName& InName, bool bAllowPartialNameMatch);
 	static NIAGARA_API const FNiagaraKnownConstantInfo GetKnownConstantInfo(const FName& InName, bool bAllowPartialNameMatch);
 	static NIAGARA_API const FNiagaraVariable *FindStaticSwitchConstant(const FName& InName);
 
-	static NIAGARA_API bool IsEngineManagedAttribute(const FNiagaraVariable& Var);
+	static NIAGARA_API bool IsEngineManagedAttribute(const FNiagaraVariableBase& Var);
 
 	static NIAGARA_API const FName InputPinName;
 	static NIAGARA_API const FName OutputPinName;
@@ -263,11 +263,11 @@ private:
 	static TMap<FName, FNiagaraVariable> UpdatedSystemParameters;
 	static TMap<FNiagaraVariable, FText> SystemStrMap;
 	static TArray<FNiagaraVariable> Attributes;
-	static TMap<FNiagaraVariable, FString> AttrDefaultsStrMap;
-	static TMap<FNiagaraVariable, FNiagaraVariable> AttrDefaultsValueMap;
-	static TMap<FNiagaraVariable, FNiagaraVariable> AttrDataSetKeyMap;
-	static TMap<FNiagaraVariable, FText> AttrDescStrMap;
-	static TMap<FNiagaraVariable, FNiagaraVariableMetaData> AttrMetaData;
+	static TMap<FNiagaraVariableBase, FString> AttrDefaultsStrMap;
+	static TMap<FNiagaraVariableBase, FNiagaraVariable> AttrDefaultsValueMap;
+	static TMap<FNiagaraVariableBase, FNiagaraVariable> AttrDataSetKeyMap;
+	static TMap<FNiagaraVariableBase, FText> AttrDescStrMap;
+	static TMap<FNiagaraVariableBase, FNiagaraVariableMetaData> AttrMetaData;
 	
 	static TArray<FNiagaraVariable> EngineManagedAttributes;
 

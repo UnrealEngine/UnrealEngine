@@ -1319,6 +1319,7 @@ struct FNiagaraVariableAttributeBinding
 
 #if WITH_EDITORONLY_DATA
 	const FName& GetName() const { return CachedDisplayName; }
+
 	[[nodiscard]] NIAGARA_API FString GetDefaultValueString() const;
 #endif
 	const FNiagaraVariableBase& GetParamMapBindableVariable() const { return ParamMapVariable; }
@@ -1329,9 +1330,10 @@ struct FNiagaraVariableAttributeBinding
 	bool IsValid() const { return !DataSetName.IsNone() && ParamMapVariable.GetType().IsValid(); }
 	
 	template<typename T>
+	UE_DEPRECATED(5.7, "To reduce memory usage of renderers the default value is no longer stored inside the attribute binding.  Please use FNiagaraConstants::GetAttributeWithDefaultValue to get the value.")
 	T GetDefaultValue() const
 	{
-		return RootVariable.GetValue<T>();
+		return T{};
 	}
 
 	void NIAGARA_API Setup(const FNiagaraVariableBase& InRootVar, const FNiagaraVariable& InDefaultValue, ENiagaraRendererSourceDataMode InSourceMode = ENiagaraRendererSourceDataMode::Particles);
@@ -1342,10 +1344,13 @@ struct FNiagaraVariableAttributeBinding
 	void NIAGARA_API ResetToDefault(const FNiagaraVariableAttributeBinding& InOther, const FVersionedNiagaraEmitter& InEmitter, ENiagaraRendererSourceDataMode InSourceMode);
 	bool NIAGARA_API MatchesDefault(const FNiagaraVariableAttributeBinding& InOther, ENiagaraRendererSourceDataMode InSourceMode) const;
 
+private:
+	[[nodiscard]] FNiagaraVariableBase GetRootVariable() const { return FNiagaraVariableBase(ParamMapVariable.GetType(), RootName); }
+
 protected:
 	/** The namespace and default value explicitly set by the user. If meant to be derived from the source mode, it will be without a namespace.*/
 	UPROPERTY()
-	FNiagaraVariable RootVariable;
+	FName RootName;
 
 	/** The fully expressed namespace for the variable. If an emitter namespace, this will include the Emitter's unique name.*/
 	UPROPERTY()
@@ -1359,6 +1364,9 @@ protected:
 	/** Old variable brought in from previous setup. Generally ignored other than postload work.*/
 	UPROPERTY()
 	FNiagaraVariable BoundVariable;
+
+	UPROPERTY(transient)
+	FNiagaraVariable DefaultValue;
 
 	UPROPERTY()
 	FName CachedDisplayName;
@@ -1380,6 +1388,9 @@ protected:
 	/** The version of the namespace to be found in an attribute table lookup. I.e. without Particles or Emitter.*/
 	UPROPERTY()
 	FNiagaraVariable DataSetVariable_DEPRECATED;
+
+	UPROPERTY()
+	FNiagaraVariable RootVariable_DEPRECATED;
 #endif
 };
 
