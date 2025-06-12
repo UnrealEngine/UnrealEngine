@@ -919,6 +919,7 @@ public:
 	{
 		return AllocationFlags[Index];
 	}
+	/** @return The non-inclusive maximum index of elements in the sparse array. */
 	[[nodiscard]] int32 GetMaxIndex() const
 	{
 		return Data.Num();
@@ -1451,6 +1452,7 @@ public:
 		return Data.NumUnchecked() - NumFreeIndices;
 	}
 
+	/** @return The non-inclusive maximum index of elements in the sparse array. */
 	[[nodiscard]] int32 GetMaxIndex() const
 	{
 		return Data.Num();

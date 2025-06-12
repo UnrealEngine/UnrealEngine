@@ -296,7 +296,7 @@ public:
 		return Pairs.Max();
 	}
 
-	/** @return The max valid index of the elements in the sparse storage. */
+	/** @return The non-inclusive maximum index of elements in the map. */
 	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
 	{
 		return Pairs.GetMaxIndex();

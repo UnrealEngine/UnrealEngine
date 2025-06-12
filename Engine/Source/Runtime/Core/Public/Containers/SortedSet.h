@@ -164,10 +164,10 @@ public:
 		return Elements.Max();
 	}
 
-	/** @return The max valid index of the elements in the inner array. */
+	/** @return The non-inclusive maximum index of elements in the set. */
 	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
 	{
-		return Elements.Num() - 1;
+		return Elements.Num();
 	}
 
 	/** 

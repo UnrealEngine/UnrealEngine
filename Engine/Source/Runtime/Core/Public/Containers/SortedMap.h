@@ -523,9 +523,14 @@ public:
 
 	// Interface functions to match TMap/TSet
 
-	/** @return The max valid index of the elements in the sparse storage. */
+	/** @return The non-inclusive maximum index of elements in the map (was: the max valid index of the elements in the sparse storage). */
+	UE_DEPRECATED(5.7 until 5.9, "GetMaxIndex() should be replaced with Num() - 1.")
 	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
 	{
+		// We don't want to deprecate the function entirely, because it should mirror the the existing TMap API, but it's been
+		// returning the wrong value and we want to fix that.
+		//
+		// The deprecation macro lists "5.7 until 5.9", and from 5.9 this function should be de-deprecated and the return value should become "return Pairs.Num();".
 		return Pairs.Num() - 1;
 	}
 

@@ -454,6 +454,7 @@ public:
 		return Elements.Max();
 	}
 
+	/** @return The non-inclusive maximum index of elements in the set. */
 	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
 	{
 		return Elements.GetMaxIndex();
