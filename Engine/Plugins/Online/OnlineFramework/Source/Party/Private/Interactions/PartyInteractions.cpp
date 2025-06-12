@@ -13,6 +13,8 @@
 // InviteToParty
 //////////////////////////////////////////////////////////////////////////
 
+DEFINE_SOCIAL_INTERACTION(InviteToParty)
+
 FText FSocialInteraction_InviteToParty::GetDisplayName(const USocialUser& User)
 {
 	return LOCTEXT("InviteToParty", "Invite to Party");
@@ -36,6 +38,8 @@ void FSocialInteraction_InviteToParty::ExecuteInteraction(USocialUser& User)
 //////////////////////////////////////////////////////////////////////////
 // JoinParty
 //////////////////////////////////////////////////////////////////////////
+
+DEFINE_SOCIAL_INTERACTION(JoinParty)
 
 FText FSocialInteraction_JoinParty::GetDisplayName(const USocialUser& User)
 {
@@ -62,6 +66,8 @@ void FSocialInteraction_JoinParty::ExecuteInteraction(USocialUser& User)
 // RequestToJoinParty
 //////////////////////////////////////////////////////////////////////////
 
+DEFINE_SOCIAL_INTERACTION(RequestToJoinParty)
+
 FText FSocialInteraction_RequestToJoinParty::GetDisplayName(const USocialUser& User)
 {
 	return LOCTEXT("RequestToJoinParty", "Request to Join");
@@ -85,6 +91,8 @@ void FSocialInteraction_RequestToJoinParty::ExecuteInteraction(USocialUser& User
 //////////////////////////////////////////////////////////////////////////
 // AcceptJoinRequest
 //////////////////////////////////////////////////////////////////////////
+
+DEFINE_SOCIAL_INTERACTION(AcceptJoinRequest)
 
 FText FSocialInteraction_AcceptJoinRequest::GetDisplayName(const USocialUser& User)
 {
@@ -110,6 +118,8 @@ void FSocialInteraction_AcceptJoinRequest::ExecuteInteraction(USocialUser& User)
 // DismissJoinRequest
 //////////////////////////////////////////////////////////////////////////
 
+DEFINE_SOCIAL_INTERACTION(DismissJoinRequest)
+
 FText FSocialInteraction_DismissJoinRequest::GetDisplayName(const USocialUser& User)
 {
 	return LOCTEXT("DismissJoinRequest", "Dismiss Request");
@@ -133,6 +143,8 @@ void FSocialInteraction_DismissJoinRequest::ExecuteInteraction(USocialUser& User
 //////////////////////////////////////////////////////////////////////////
 // AcceptPartyInvite
 //////////////////////////////////////////////////////////////////////////
+
+DEFINE_SOCIAL_INTERACTION(AcceptPartyInvite)
 
 FText FSocialInteraction_AcceptPartyInvite::GetDisplayName(const USocialUser& User)
 {
@@ -159,6 +171,8 @@ void FSocialInteraction_AcceptPartyInvite::ExecuteInteraction(USocialUser& User)
 // RejectPartyInvite
 //////////////////////////////////////////////////////////////////////////
 
+DEFINE_SOCIAL_INTERACTION(RejectPartyInvite)
+
 FText FSocialInteraction_RejectPartyInvite::GetDisplayName(const USocialUser& User)
 {
 	return LOCTEXT("RejectPartyInvite", "Reject Invite");
@@ -182,6 +196,8 @@ void FSocialInteraction_RejectPartyInvite::ExecuteInteraction(USocialUser& User)
 //////////////////////////////////////////////////////////////////////////
 // LeaveParty
 //////////////////////////////////////////////////////////////////////////
+
+DEFINE_SOCIAL_INTERACTION(LeaveParty)
 
 FText FSocialInteraction_LeaveParty::GetDisplayName(const USocialUser& User)
 {
@@ -222,6 +238,8 @@ void FSocialInteraction_LeaveParty::ExecuteInteraction(USocialUser& User)
 // KickPartyMember
 //////////////////////////////////////////////////////////////////////////
 
+DEFINE_SOCIAL_INTERACTION(KickPartyMember)
+
 FText FSocialInteraction_KickPartyMember::GetDisplayName(const USocialUser& User)
 {
 	return LOCTEXT("KickPartyMember", "Kick");
@@ -252,6 +270,8 @@ void FSocialInteraction_KickPartyMember::ExecuteInteraction(USocialUser& User)
 //////////////////////////////////////////////////////////////////////////
 // PromoteToPartyLeader
 //////////////////////////////////////////////////////////////////////////
+
+DEFINE_SOCIAL_INTERACTION(PromoteToPartyLeader)
 
 FText FSocialInteraction_PromoteToPartyLeader::GetDisplayName(const USocialUser& User)
 {

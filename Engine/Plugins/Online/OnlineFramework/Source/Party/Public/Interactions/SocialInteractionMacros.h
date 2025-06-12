@@ -47,24 +47,36 @@ private:
 // Helper macros for declaring a social interaction class
 // Establishes boilerplate behavior and declares all functions the user is required to provide
 
+
 #define DECLARE_SOCIAL_INTERACTION_EXPORT(APIMacro, InteractionName)	\
-class FSocialInteraction_##InteractionName	\
-{	\
-public:	\
-	static APIMacro FSocialInteractionHandle GetHandle()	\
+	class FSocialInteraction_##InteractionName	\
+	{	\
+	public:	\
+		static APIMacro FSocialInteractionHandle GetHandle();	\
+		static FName GetInteractionName();  \
+		static APIMacro FText GetDisplayName(const USocialUser& User);	\
+		static APIMacro FString GetSlashCommandToken();	\
+		static bool IsAvailable(const USocialUser& User);	\
+		static APIMacro void ExecuteInteractionWithContext(USocialUser& User, const TMap<FString, FString>& AnalyticsContext);	\
+		static APIMacro void ExecuteInteraction(USocialUser& User);	\
+		static FOnCustomIsInteractionAvailable& OnCustomIsInteractionAvailable();	\
+	private: \
+		static APIMacro bool CanExecute(const USocialUser& User); \
+	}
+
+
+
+#define DEFINE_SOCIAL_INTERACTION(InteractionName)	\
+	FSocialInteractionHandle FSocialInteraction_##InteractionName::GetHandle()	\
 	{	\
 		static const TSocialInteractionWrapper<FSocialInteraction_##InteractionName> InteractionWrapper;	\
 		return InteractionWrapper.GetHandle();	\
 	}	\
-	static FName GetInteractionName()  \
+	FName FSocialInteraction_##InteractionName::GetInteractionName()  \
 	{ \
 		return #InteractionName; \
 	} \
-	\
-	static APIMacro FText GetDisplayName(const USocialUser& User);	\
-	static APIMacro FString GetSlashCommandToken();	\
-	\
-	static bool IsAvailable(const USocialUser& User)	\
+	bool FSocialInteraction_##InteractionName::IsAvailable(const USocialUser& User)	\
 	{	\
 		if (CanExecute(User))	\
 		{	\
@@ -72,23 +84,17 @@ public:	\
 		}	\
 		return false;	\
 	}	\
-	\
-	static APIMacro void ExecuteInteractionWithContext(USocialUser& User, const TMap<FString, FString>& AnalyticsContext)	\
+	void FSocialInteraction_##InteractionName::ExecuteInteractionWithContext(USocialUser& User, const TMap<FString, FString>& AnalyticsContext)	\
 	{	\
 		User.WithContext(AnalyticsContext, [](USocialUser& InUser) {	\
 			ExecuteInteraction(InUser);	\
 		});	\
 	}	\
-	\
-	static APIMacro void ExecuteInteraction(USocialUser& User);	\
-	\
-	static FOnCustomIsInteractionAvailable& OnCustomIsInteractionAvailable()	\
+	FOnCustomIsInteractionAvailable& FSocialInteraction_##InteractionName::OnCustomIsInteractionAvailable()	\
 	{	\
 		static FOnCustomIsInteractionAvailable CustomAvailabilityCheckDelegate;	\
 		return CustomAvailabilityCheckDelegate;	\
 	}	\
-private: \
-	static APIMacro bool CanExecute(const USocialUser& User); \
-}
+
 
 #define DECLARE_SOCIAL_INTERACTION(InteractionName) DECLARE_SOCIAL_INTERACTION_EXPORT(, InteractionName)

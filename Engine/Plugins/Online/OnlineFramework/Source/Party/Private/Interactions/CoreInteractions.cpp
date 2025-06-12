@@ -12,6 +12,8 @@
 // AddFriend
 //////////////////////////////////////////////////////////////////////////
 
+DEFINE_SOCIAL_INTERACTION(AddFriend)
+
 FText FSocialInteraction_AddFriend::GetDisplayName(const USocialUser& User)
 {
 	if (User.IsFriend(ESocialSubsystem::Platform))
@@ -39,6 +41,8 @@ void FSocialInteraction_AddFriend::ExecuteInteraction(USocialUser& User)
 //////////////////////////////////////////////////////////////////////////
 // AddPlatformFriend
 //////////////////////////////////////////////////////////////////////////
+
+DEFINE_SOCIAL_INTERACTION(AddPlatformFriend)
 
 FText FSocialInteraction_AddPlatformFriend::GetDisplayName(const USocialUser& User)
 {
@@ -73,6 +77,7 @@ void FSocialInteraction_AddPlatformFriend::ExecuteInteraction(USocialUser& User)
 // RemoveFriend
 //////////////////////////////////////////////////////////////////////////
 
+DEFINE_SOCIAL_INTERACTION(RemoveFriend)
 
 FText FSocialInteraction_RemoveFriend::GetDisplayName(const USocialUser& User)
 {
@@ -99,6 +104,8 @@ void FSocialInteraction_RemoveFriend::ExecuteInteraction(USocialUser& User)
 // AcceptFriendInvite
 //////////////////////////////////////////////////////////////////////////
 
+DEFINE_SOCIAL_INTERACTION(AcceptFriendInvite)
+
 FText FSocialInteraction_AcceptFriendInvite::GetDisplayName(const USocialUser& User)
 {
 	return LOCTEXT("AcceptFriendInvite", "Accept");
@@ -122,6 +129,8 @@ void FSocialInteraction_AcceptFriendInvite::ExecuteInteraction(USocialUser& User
 //////////////////////////////////////////////////////////////////////////
 // RejectFriendInvite
 //////////////////////////////////////////////////////////////////////////
+
+DEFINE_SOCIAL_INTERACTION(RejectFriendInvite)
 
 FText FSocialInteraction_RejectFriendInvite::GetDisplayName(const USocialUser& User)
 {
@@ -147,6 +156,8 @@ void FSocialInteraction_RejectFriendInvite::ExecuteInteraction(USocialUser& User
 // Block
 //////////////////////////////////////////////////////////////////////////
 
+DEFINE_SOCIAL_INTERACTION(Block)
+
 FText FSocialInteraction_Block::GetDisplayName(const USocialUser& User)
 {
 	return LOCTEXT("BlockUser", "Block");
@@ -170,6 +181,8 @@ void FSocialInteraction_Block::ExecuteInteraction(USocialUser& User)
 //////////////////////////////////////////////////////////////////////////
 // Unblock
 //////////////////////////////////////////////////////////////////////////
+
+DEFINE_SOCIAL_INTERACTION(Unblock)
 
 FText FSocialInteraction_Unblock::GetDisplayName(const USocialUser& User)
 {
@@ -195,6 +208,7 @@ void FSocialInteraction_Unblock::ExecuteInteraction(USocialUser& User)
 // PrivateMessage
 //////////////////////////////////////////////////////////////////////////
 
+DEFINE_SOCIAL_INTERACTION(PrivateMessage)
 
 FText FSocialInteraction_PrivateMessage::GetDisplayName(const USocialUser& User)
 {
@@ -224,6 +238,8 @@ void FSocialInteraction_PrivateMessage::ExecuteInteraction(USocialUser& User)
 //////////////////////////////////////////////////////////////////////////
 // ShowPlatformProfile
 //////////////////////////////////////////////////////////////////////////
+
+DEFINE_SOCIAL_INTERACTION(ShowPlatformProfile)
 
 FText FSocialInteraction_ShowPlatformProfile::GetDisplayName(const USocialUser& User)
 {
