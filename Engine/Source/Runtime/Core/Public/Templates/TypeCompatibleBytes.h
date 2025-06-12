@@ -62,6 +62,15 @@ struct TTypeCompatibleBytes
 		return (ElementType&&)*(ElementType*)this;
 	}
 
+	// Initializes to be constinit friendly
+	constexpr void ConstInit()
+	{
+		for (auto& Value : Pad)
+		{
+			Value = 0;
+		}
+	}
+	
 	// Emplaces an inner element.
 	// Note: no checks are possible to ensure that an element isn't already present.  DestroyUnchecked() must be called to end the element's lifetime.
 	template <typename... ArgTypes>

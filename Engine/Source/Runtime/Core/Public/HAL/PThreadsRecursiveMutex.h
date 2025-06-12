@@ -9,7 +9,10 @@
 #if PLATFORM_USE_PTHREADS
 
 #include <pthread.h>
-#include <errno.h>
+
+#if defined(PTHREAD_RECURSIVE_MUTEX_INITIALIZER) && !defined(PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP)
+	#define PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP PTHREAD_RECURSIVE_MUTEX_INITIALIZER
+#endif
 
 namespace UE
 {
@@ -25,6 +28,9 @@ public:
 	FPThreadsRecursiveMutex(const FPThreadsRecursiveMutex&) = delete;
 	FPThreadsRecursiveMutex& operator=(const FPThreadsRecursiveMutex&) = delete;
 
+#if defined(PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP)
+	constexpr FPThreadsRecursiveMutex() = default;
+#else
 	inline FPThreadsRecursiveMutex()
 	{
 		pthread_mutexattr_t MutexAttributes;
@@ -33,6 +39,7 @@ public:
 		pthread_mutex_init(&Mutex, &MutexAttributes);
 		pthread_mutexattr_destroy(&MutexAttributes);
 	}
+#endif
 
 	FORCEINLINE ~FPThreadsRecursiveMutex()
 	{
@@ -55,7 +62,11 @@ public:
 	}
 
 private:
+#if defined(PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP)
+	pthread_mutex_t Mutex = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+#else
 	pthread_mutex_t Mutex;
+#endif
 };
 
 } // UE

@@ -174,7 +174,7 @@ private:
 
 public:
 	/** Initialization constructor. */
-	[[nodiscard]] FORCEINLINE TSet() = default;
+	[[nodiscard]] FORCEINLINE constexpr TSet() = default;
 
 	/** Copy constructor. */
 	[[nodiscard]] FORCEINLINE TSet(const TSet& Copy)

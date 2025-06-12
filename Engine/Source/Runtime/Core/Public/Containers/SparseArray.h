@@ -769,11 +769,7 @@ public:
 	}
 
 	/** Default constructor. */
-	[[nodiscard]] TSparseArray()
-		: FirstFreeIndex(-1)
-		, NumFreeIndices(0)
-	{
-	}
+	[[nodiscard]] constexpr TSparseArray() = default;
 
 	/** Move constructor. */
 	[[nodiscard]] TSparseArray(TSparseArray&& InCopy)
