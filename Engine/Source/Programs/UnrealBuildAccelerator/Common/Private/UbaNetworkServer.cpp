@@ -242,7 +242,8 @@ namespace uba
 			{
 				u8 temp[sizeof(EncryptionHandshakeString)];
 				memcpy(temp, handshakeData, sizeof(temp));
-				if (!Crypto::Decrypt(logger, key, temp, sizeof(EncryptionHandshakeString), {}))
+				Guid initVector;
+				if (!Crypto::Decrypt(logger, key, temp, sizeof(EncryptionHandshakeString), initVector))
 					return false;
 				return memcmp(temp, EncryptionHandshakeString, sizeof(EncryptionHandshakeString)) == 0;
 			};
@@ -348,7 +349,8 @@ namespace uba
 			{
 				CreateGuid(cryptoIV);
 				conn.m_cryptoIV = cryptoIV;
-				if (!Crypto::Encrypt(server.m_logger, conn.m_cryptoKey, (u8*)&cryptoIV, sizeof(cryptoIV), {}))
+				Guid initVector;
+				if (!Crypto::Encrypt(server.m_logger, conn.m_cryptoKey, (u8*)&cryptoIV, sizeof(cryptoIV), initVector))
 					return false;
 			}
 
@@ -590,7 +592,8 @@ namespace uba
 		{
 			//TrackHintScope ths(tws, TCV("Decrypt"));
 			TimerScope ts(connection.m_decryptTimer);
-			if (!Crypto::Decrypt(server.m_logger, cryptoKey, context.buffer.data(), context.dataSize, connection.m_cryptoIV))
+			Guid iv = connection.m_cryptoIV;
+			if (!Crypto::Decrypt(server.m_logger, cryptoKey, context.buffer.data(), context.dataSize, iv))
 			{
 				connection.SetShouldDisconnect();
 				connection.Release();
@@ -646,7 +649,8 @@ namespace uba
 				//TrackHintScope ths(tws, TCV("Encrypt"));
 				TimerScope ts(connection.m_encryptTimer);
 				u8* bodyData = writer.GetData() + HeaderSize;
-				if (!Crypto::Encrypt(server.m_logger, cryptoKey, bodyData, bodySize, connection.m_cryptoIV))
+				Guid iv = connection.m_cryptoIV;
+				if (!Crypto::Encrypt(server.m_logger, cryptoKey, bodyData, bodySize, iv))
 				{
 					connection.SetShouldDisconnect();
 					size = MessageErrorSize;
@@ -1215,7 +1219,8 @@ namespace uba
 			{
 				TimerScope ts(connection.m_encryptTimer);
 				u8* bodyData = writer.GetData() + HeaderSize;
-				if (!Crypto::Encrypt(m_logger, connection.m_cryptoKey, bodyData, bodySize, connection.m_cryptoIV))
+				Guid iv = connection.m_cryptoIV;
+				if (!Crypto::Encrypt(m_logger, connection.m_cryptoKey, bodyData, bodySize, iv))
 				{
 					connection.SetShouldDisconnect();
 					return false;

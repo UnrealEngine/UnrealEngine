@@ -18,8 +18,8 @@ namespace uba
 		static CryptoKey DuplicateKey(Logger& logger, CryptoKey original);
 		static void DestroyKey(CryptoKey key);
 
-		static bool Encrypt(Logger& logger, CryptoKey key, u8* data, u32 size, const Guid& initVector);
-		static bool Decrypt(Logger& logger, CryptoKey key, u8* data, u32 size, const Guid& initVector);
+		static bool Encrypt(Logger& logger, CryptoKey key, u8* data, u32 size, Guid& inOutInitVector);
+		static bool Decrypt(Logger& logger, CryptoKey key, u8* data, u32 size, Guid& inOutInitVector);
 	};
 
 	bool CryptoFromString(u8* out, u32 outSize, const tchar* str);

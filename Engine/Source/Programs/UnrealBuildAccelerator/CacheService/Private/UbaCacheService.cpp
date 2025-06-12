@@ -525,7 +525,8 @@ namespace uba
 								{
 									u8 decryptedKey[16];
 									memcpy(decryptedKey, crypto128Data, 16);
-									if (!Crypto::Decrypt(logger, crypto, decryptedKey, 16))
+									Guid initVector;
+									if (!Crypto::Decrypt(logger, crypto, decryptedKey, 16, initVector))
 										return "Failed to decrypt key from http addcrypto";
 									networkServer.RegisterCryptoKey(decryptedKey, expirationTime, userData);
 								}

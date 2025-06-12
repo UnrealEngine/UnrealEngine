@@ -150,9 +150,11 @@ namespace uba
 				{
 					CryptoKey key = client.m_cryptoKey;
 					if (key != InvalidCryptoKey)
-						if (!Crypto::Decrypt(client.m_logger, key, (u8*)&cryptoIV, sizeof(cryptoIV), {}))
+					{
+						Guid initVector;
+						if (!Crypto::Decrypt(client.m_logger, key, (u8*)&cryptoIV, sizeof(cryptoIV), initVector))
 							return false;
-
+					}
 
 					if (!client.ConnectedCallback(rc.backend, rc.backendConnection, cryptoIV))
 						rc.error = 4;
@@ -176,7 +178,8 @@ namespace uba
 			// If server decrypt it to the same blob, we're good on that part
 			u8* encryptedBuffer = handshakeData.AllocWrite(sizeof(EncryptionHandshakeString));//[1024];
 			memcpy(encryptedBuffer, EncryptionHandshakeString, sizeof(EncryptionHandshakeString));
-			if (!Crypto::Encrypt(m_logger, m_cryptoKey, encryptedBuffer, sizeof(EncryptionHandshakeString), {}))
+			Guid initVector;
+			if (!Crypto::Encrypt(m_logger, m_cryptoKey, encryptedBuffer, sizeof(EncryptionHandshakeString), initVector))
 				return false;
 		}
 
@@ -707,7 +710,8 @@ namespace uba
 		if (m_cryptoKey && bodySize)
 		{
 			TimerScope ts(m_encryptTimer);
-			if (!Crypto::Encrypt(m_logger, m_cryptoKey, data + SendHeaderSize, bodySize, connection.cryptoIV))
+			Guid iv = connection.cryptoIV;
+			if (!Crypto::Encrypt(m_logger, m_cryptoKey, data + SendHeaderSize, bodySize, iv))
 			{
 				message.m_error = 8;
 				OnDisconnected(connection, 8);
@@ -748,7 +752,8 @@ namespace uba
 			else if (m_cryptoKey && !message.m_error && message.m_responseSize)
 			{
 				TimerScope ts(m_decryptTimer);
-				if (!Crypto::Decrypt(m_logger, m_cryptoKey, (u8*)message.m_response, message.m_responseSize, connection.cryptoIV))
+				Guid iv = connection.cryptoIV;
+				if (!Crypto::Decrypt(m_logger, m_cryptoKey, (u8*)message.m_response, message.m_responseSize, iv))
 				{
 					message.m_error = 5;
 					OnDisconnected(connection, 5);
@@ -831,7 +836,8 @@ namespace uba
 			UBA_ASSERT(!response.GetPosition());
 			UBA_ASSERT(m_connection);
 			TimerScope ts(m_client->m_decryptTimer);
-			if (!Crypto::Decrypt(m_client->m_logger, m_client->m_cryptoKey, (u8*)m_response, m_responseSize, m_connection->cryptoIV))
+			Guid iv = m_connection->cryptoIV;
+			if (!Crypto::Decrypt(m_client->m_logger, m_client->m_cryptoKey, (u8*)m_response, m_responseSize, iv))
 			{
 				m_error = 10;
 				return false;

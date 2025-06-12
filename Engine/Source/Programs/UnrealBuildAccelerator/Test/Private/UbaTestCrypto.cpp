@@ -25,13 +25,15 @@ namespace uba
 
 			for (u32 i=0; i!=3; ++i)
 			{
-				if (!Crypto::Encrypt(logger, encryptKey, encryptedData, dataSize, {}))
+				Guid iv;
+				if (!Crypto::Encrypt(logger, encryptKey, encryptedData, dataSize, iv))
 					return false;
 
 				if (memcmp(encryptedData, originalData, dataSize) == 0)
 					return false;
 
-				if (!Crypto::Decrypt(logger, decryptKey, encryptedData, dataSize, {}))
+				Guid iv2;
+				if (!Crypto::Decrypt(logger, decryptKey, encryptedData, dataSize, iv2))
 					return false;
 
 				if (memcmp(encryptedData, originalData, dataSize) != 0)
