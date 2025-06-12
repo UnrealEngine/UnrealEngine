@@ -46,8 +46,14 @@ public:
 	UE_API virtual void OnRegistered(const FName ModeName);
 	UE_API virtual void OnUnregistered();
 	
+	// These functions are called immediately when the state machine switches modes
 	UE_API virtual void Activate();
 	UE_API virtual void Deactivate();
+
+	// These functions are called when the sync state is changed on the game thread
+	// and a new mode is activated/deactivated
+	UE_API virtual void Activate_External();
+	UE_API virtual void Deactivate_External();
 	
 	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Generate Move"))
 	UE_API void GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const;

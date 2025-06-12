@@ -2272,8 +2272,34 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 
 void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& EventData)
 {
+	// On a mode change call deactivate on the previous mode and activate on the new mode,
+	// then broadcast the mode changed event
 	if (const FMovementModeChangedEventData* ModeChangedData = EventData.CastTo<FMovementModeChangedEventData>())
 	{
+		if (ModeChangedData->PreviousModeName != NAME_None)
+		{
+			if (TObjectPtr<UBaseMovementMode>* PrevModePtr = MovementModes.Find(ModeChangedData->PreviousModeName))
+			{
+				UBaseMovementMode* PrevMode = PrevModePtr->Get();
+				if (PrevMode && PrevMode->bSupportsAsync)
+				{
+					PrevMode->Deactivate_External();
+				}
+			}
+		}
+
+		if (ModeChangedData->NewModeName != NAME_None)
+		{
+			if (TObjectPtr<UBaseMovementMode>* NewModePtr = MovementModes.Find(ModeChangedData->NewModeName))
+			{
+				UBaseMovementMode* NewMode = NewModePtr->Get();
+				if (NewMode && NewMode->bSupportsAsync)
+				{
+					NewMode->Activate_External();
+				}
+			}
+		}
+
 		OnMovementModeChanged.Broadcast(ModeChangedData->PreviousModeName, ModeChangedData->NewModeName);
 	}
 }

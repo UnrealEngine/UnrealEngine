@@ -63,12 +63,34 @@ void UBaseMovementMode::OnUnregistered()
 
 void UBaseMovementMode::Activate()
 {
-	K2_OnActivated();
+	if (!bSupportsAsync)
+	{
+		K2_OnActivated();
+	}
 }
 
 void UBaseMovementMode::Deactivate()
 {
-	K2_OnDeactivated();
+	if (!bSupportsAsync)
+	{
+		K2_OnDeactivated();
+	}
+}
+
+void UBaseMovementMode::Activate_External()
+{
+	if (bSupportsAsync)
+	{
+		K2_OnActivated();
+	}
+}
+
+void UBaseMovementMode::Deactivate_External()
+{
+	if (bSupportsAsync)
+	{
+		K2_OnDeactivated();
+	}
 }
 
 void UBaseMovementMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
