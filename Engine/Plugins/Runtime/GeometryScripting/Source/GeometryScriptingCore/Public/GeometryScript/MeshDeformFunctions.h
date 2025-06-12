@@ -265,9 +265,9 @@ public:
 	* @param Selection if non-empty, only the vertices identified by the selection will be displaced, otherwise
 	* the Options' EmptyBehavior will be followed.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod, HidePin = "Debug"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta = (ScriptMethod, DisplayName = "Apply Perlin Noise to Mesh", HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
-	ApplyPerlinNoiseToMesh(  
+	ApplyPerlinNoiseToMesh2(
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptMeshSelection Selection,
 		FGeometryScriptPerlinNoiseOptions Options,
@@ -314,6 +314,31 @@ public:
 		const FGeometryScriptVectorList& VectorList, 
 		float Magnitude = 5.0,
 		UGeometryScriptDebug* Debug = nullptr);
+
+	//---------------------------------------------
+	// Backwards-Compatibility implementations
+	//---------------------------------------------
+	// Deprecated versions of functions are kept below
+	// 
+
+	/**
+	* Applies 3D Perlin noise displacement to the Target Mesh, with Frequency parameter incorrectly squared.
+	* @param Selection if non-empty, only the vertices identified by the selection will be displaced, otherwise
+	* the Options' EmptyBehavior will be followed.
+	* @warning It is strongly recommended that callers of this function update to the current ApplyPerlinNoiseToMesh function!
+	*/
+	UE_DEPRECATED(5.7, "Use 'ApplyPerlinNoiseToMesh2' instead. This method is deprecated because it incorrectly squared the frequency parameter.")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Compatibility", 
+		meta = (ScriptMethod, DeprecatedFunction, HidePin = "Debug",
+			DeprecationMessage = "Use 'Apply Perlin Noise to Mesh' instead. This node is deprecated because it incorrectly squared the frequency parameter.", 
+			DisplayName="Apply Perlin Noise to Mesh Compatibility 5.6 (Deprecated)"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	ApplyPerlinNoiseToMesh(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptMeshSelection Selection,
+		FGeometryScriptPerlinNoiseOptions Options,
+		UGeometryScriptDebug* Debug = nullptr);
+
 
 };
 

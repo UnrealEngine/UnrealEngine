@@ -224,7 +224,23 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyMathWarpToMesh(
 }
 
 
-UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyPerlinNoiseToMesh(
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+UDynamicMesh*
+UGeometryScriptLibrary_MeshDeformFunctions::ApplyPerlinNoiseToMesh(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptMeshSelection Selection,
+	FGeometryScriptPerlinNoiseOptions Options,
+	UGeometryScriptDebug* Debug)
+{
+	// The compatibility version squares the Frequency to replicate the previous incorrect behavior
+	// and is otherwise the same as v2
+	FGeometryScriptPerlinNoiseOptions CompatOptions = Options;
+	CompatOptions.BaseLayer.Frequency *= CompatOptions.BaseLayer.Frequency;
+	return ApplyPerlinNoiseToMesh2(TargetMesh, Selection, CompatOptions, Debug);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyPerlinNoiseToMesh2(
 	UDynamicMesh* TargetMesh,
 	FGeometryScriptMeshSelection Selection,
 	FGeometryScriptPerlinNoiseOptions Options,
@@ -264,7 +280,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyPerlinNoiseToMesh
 			if (bAlignWithNormal)
 			{
 				FVector NoisePos = (FVector)((double)Options.BaseLayer.Frequency * (Pos + Offsets[0]));
-				float Displacement = Options.BaseLayer.Magnitude * FMath::PerlinNoise3D(Options.BaseLayer.Frequency * NoisePos);
+				float Displacement = Options.BaseLayer.Magnitude * FMath::PerlinNoise3D(NoisePos);
 				Pos += Displacement * Normals[VertexID];
 			}
 			else
@@ -273,7 +289,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyPerlinNoiseToMesh
 				for (int32 k = 0; k < 3; ++k)
 				{
 					FVector NoisePos = (FVector)((double)Options.BaseLayer.Frequency * (Pos + Offsets[k]));
-					Displacement[k] = Options.BaseLayer.Magnitude * FMath::PerlinNoise3D(Options.BaseLayer.Frequency * NoisePos);
+					Displacement[k] = Options.BaseLayer.Magnitude * FMath::PerlinNoise3D(NoisePos);
 				}
 				Pos += Displacement;
 			}
