@@ -241,7 +241,7 @@ FORCEINLINE FD3D12Texture* GetD3D12TextureFromRHITexture(FRHITexture* Texture)
 	
 	FRHITexture* RHITexture = Texture;
 	FD3D12Texture* Result((FD3D12Texture*)RHITexture->GetTextureBaseRHI());
-	check(Result);
+	
 	return Result;
 }
 

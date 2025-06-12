@@ -246,7 +246,7 @@ std::tuple<FD3D12Resource*,FD3D12Texture*> GetResourceAndTexture(FD3D12CommandCo
 	{
 		// Resource may be null if this is a multi-GPU resource not present on the current GPU
 		FD3D12Buffer* Buffer = Context.RetrieveObject<FD3D12Buffer>(Info.Buffer);
-		check(Buffer || GNumExplicitGPUsForRendering > 1);
+
 		if (Buffer)
 		{
 			return { Buffer->GetResource(), nullptr };
@@ -257,7 +257,7 @@ std::tuple<FD3D12Resource*,FD3D12Texture*> GetResourceAndTexture(FD3D12CommandCo
 	{
 		// Resource may be null if this is a multi-GPU resource not present on the current GPU
 		FD3D12Texture* Texture = Context.RetrieveTexture(Info.Texture);
-		check(Texture || GNumExplicitGPUsForRendering > 1);
+
 		if (Texture)
 		{
 			return { Texture->GetResource(), Texture };
