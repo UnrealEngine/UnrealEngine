@@ -37,7 +37,7 @@ struct FStateTreeBlueprintExternalDataHandle
 };
 
 
-UCLASS(MinimalAPI, Abstract)
+UCLASS(MinimalAPI, Abstract, meta = (DisallowLevelActorReference = true))
 class UStateTreeNodeBlueprintBase : public UObject
 {
 	GENERATED_BODY()

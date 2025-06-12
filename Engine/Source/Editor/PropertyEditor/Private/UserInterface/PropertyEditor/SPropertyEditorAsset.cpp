@@ -47,6 +47,8 @@
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
 
+static const FLazyName NAME_DisallowLevelActorReference = FLazyName("DisallowLevelActorReference");
+
 // Helper to retrieve the correct property that has the applicable metadata.
 static const FProperty* GetActualMetadataProperty(const FProperty* Property)
 {
@@ -540,15 +542,15 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 
 	if (Property)
 	{
+		TArray<UObject*> ObjectList;
+		if (PropertyEditor.IsValid())
+		{
+			PropertyEditor->GetPropertyHandle()->GetOuterObjects(ObjectList);
+		}
+
 		const FProperty* PropToConsider = GetActualMetadataProperty(Property);
 		if (PropToConsider->HasAnyPropertyFlags(CPF_EditConst | CPF_DisableEditOnTemplate))
 		{
-			TArray<UObject*> ObjectList;
-			if (PropertyEditor.IsValid())
-			{
-				PropertyEditor->GetPropertyHandle()->GetOuterObjects(ObjectList);
-			}
-
 			// NOTE: This code decides that 99% of structs are "defaults" which is not technically correct, 
 			// but we want to stop hard actor references from being set in places like data tables without banning soft references.
 			// The actor check should get refactored to be independent of EditOnTemplate and do more explicit checks for world-owned object references
@@ -560,7 +562,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 			else
 			{
 				// Go through all the found objects and see if any are a CDO, we can't set an actor in a CDO default.
-				for (UObject* Obj : ObjectList)
+				for (const UObject* Obj : ObjectList)
 				{
 					if (Obj->IsTemplate() && !Obj->IsA<ALevelScriptActor>())
 					{
@@ -569,6 +571,23 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 						break;
 					}
 
+				}
+			}
+
+		}
+
+		if (bIsActor && IsEnabledAttribute.Get())
+		{
+			for (const UObject* Obj : ObjectList)
+			{
+				if (const UClass* Class = Obj->GetClass())
+				{
+					if (Class->GetBoolMetaDataHierarchical(NAME_DisallowLevelActorReference))
+					{
+						IsEnabledAttribute.Set(false);
+						TooltipAttribute.Set(LOCTEXT("ObjectDisallowLevelActorReference", "Object doesn't allow level actor reference"));
+						break;
+					}
 				}
 			}
 		}
@@ -797,7 +816,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 			PropertyCustomizationHelpers::MakeBrowseButton(
 				OnBrowseDelegate,
 				TAttribute<FText>( this, &SPropertyEditorAsset::GetOnBrowseToolTip ),
-				true,
+				IsEnabledAttribute,
 				bIsActor,
 				IconDelegate
 				)

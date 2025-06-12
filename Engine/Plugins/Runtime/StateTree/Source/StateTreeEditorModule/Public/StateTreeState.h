@@ -209,7 +209,7 @@ struct FStateTreeStateParameters
 /**
  * Editor representation of a state in StateTree
  */
-UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories)
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories, meta = (DisallowLevelActorReference = true))
 class UStateTreeState : public UObject, public IStateTreeSchemaProvider
 {
 	GENERATED_BODY()

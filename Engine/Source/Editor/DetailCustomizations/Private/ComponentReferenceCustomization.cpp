@@ -51,12 +51,13 @@
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
-static const FName NAME_AllowAnyActor = "AllowAnyActor";
-static const FName NAME_AllowedClasses = "AllowedClasses";
-static const FName NAME_DisallowedClasses = "DisallowedClasses";
-static const FName NAME_UseComponentPicker = "UseComponentPicker";
-
 #define LOCTEXT_NAMESPACE "ComponentReferenceCustomization"
+
+static const FLazyName NAME_AllowAnyActor = FLazyName("AllowAnyActor");
+static const FLazyName NAME_AllowedClasses = FLazyName("AllowedClasses");
+static const FLazyName NAME_DisallowedClasses = FLazyName("DisallowedClasses");
+static const FLazyName NAME_UseComponentPicker = FLazyName("UseComponentPicker");
+static const FLazyName NAME_DisallowLevelActorReference = FLazyName("DisallowLevelActorReference");
 
 TSharedRef<IPropertyTypeCustomization> FComponentReferenceCustomization::MakeInstance()
 {
@@ -207,10 +208,12 @@ void FComponentReferenceCustomization::BuildComboBox()
 {
 	TAttribute<bool> IsEnabledAttribute(this, &FComponentReferenceCustomization::CanEdit);
 	TAttribute<FText> TooltipAttribute;
+
+	TArray<UObject*> ObjectList;
+	PropertyHandle->GetOuterObjects(ObjectList);
+
 	if (PropertyHandle->GetMetaDataProperty()->HasAnyPropertyFlags(CPF_EditConst | CPF_DisableEditOnTemplate))
 	{
-		TArray<UObject*> ObjectList;
-		PropertyHandle->GetOuterObjects(ObjectList);
 
 		// If there is no objects, that means we must have a struct asset managing this property
 		if (ObjectList.Num() == 0)
@@ -221,7 +224,7 @@ void FComponentReferenceCustomization::BuildComboBox()
 		else
 		{
 			// Go through all the found objects and see if any are a CDO, we can't set an actor in a CDO default.
-			for (UObject* Obj : ObjectList)
+			for (const UObject* Obj : ObjectList)
 			{
 				if (Obj->IsTemplate() && !Obj->IsA<ALevelScriptActor>())
 				{
@@ -230,6 +233,22 @@ void FComponentReferenceCustomization::BuildComboBox()
 					break;
 				}
 
+			}
+		}
+	}
+
+	if (IsEnabledAttribute.Get())
+	{
+		for (const UObject* Obj : ObjectList)
+		{
+			if (const UClass* Class = Obj->GetClass())
+			{
+				if (Class->GetBoolMetaDataHierarchical(NAME_DisallowLevelActorReference))
+				{
+					IsEnabledAttribute.Set(false);
+					TooltipAttribute.Set(LOCTEXT("ObjectDisallowLevelActorReference", "Object doesn't allow level actor reference"));
+					break;
+				}
 			}
 		}
 	}
