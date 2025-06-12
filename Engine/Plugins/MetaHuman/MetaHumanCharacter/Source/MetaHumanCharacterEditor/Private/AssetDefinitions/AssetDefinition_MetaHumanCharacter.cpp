@@ -176,11 +176,11 @@ namespace MenuExtension_MetaHumanCharacter
 										const FUIAction UIAction = FUIAction(
 											FExecuteAction::CreateStatic(&ExecuteRemoveTexturesAndRigs, Context)
 										);
-										Section.AddMenuEntry(TEXT("MetaHumanCharacter_MakePreset"), Label, Tooltip, Icon, UIAction);
+										Section.AddMenuEntry(TEXT("MetaHumanCharacter_RemoveTexturesAndRigs"), Label, Tooltip, Icon, UIAction);
 									}
 									{
 										const FText Label = LOCTEXT("MetaHumanCharacter_RemoveUnusedWardrobeItems", "Remove Unused Wardrobe Items");
-										const FText Tooltip = LOCTEXT("MetaHumanCharacter_RemoveTexturesAndRigsTooltip", "Removes referecens to unused wardrobe items from this character."
+										const FText Tooltip = LOCTEXT("MetaHumanCharacter_RemoveUnusedWardrobeItemsTooltip", "Removes referecens to unused wardrobe items from this character."
 																														 "Useful to prevent invalid references when packaging the character for Fab");
 										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
 										const FUIAction UIAction = FUIAction(
