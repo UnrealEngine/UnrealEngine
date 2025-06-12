@@ -18,8 +18,14 @@
 
 namespace UE::Editor::DataStorage
 {
-	void SHierarchyViewer::Construct(const FArguments& InArgs)
+	void SHierarchyViewer::Construct(
+		const FArguments& InArgs,
+		UScriptStruct* InHierarchyDataColumnType,
+		TFunction<RowHandle(const void*, UScriptStruct*)> InGetRowHandleFn)
 	{
+		checkf(InHierarchyDataColumnType != nullptr, TEXT("Nullptr ParentColumnType"));
+		HierarchyColumnType = InHierarchyDataColumnType;
+		GetParentFromColumnFn = MoveTemp(InGetRowHandleFn);
 		OnSelectionChanged = InArgs._OnSelectionChanged;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		DefaultExpansionState = InArgs._DefaultExpansionState;
@@ -39,11 +45,10 @@ namespace UE::Editor::DataStorage
 			HeaderWidgetPurpose = IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID();
 		}
 
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, InArgs._Columns, CellWigetPurpose, HeaderWidgetPurpose,
+		Model = MakeShared<FTedsTableViewerModel>(InArgs._AllNodeProvider, InArgs._Columns, CellWigetPurpose, HeaderWidgetPurpose,
 			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &SHierarchyViewer::IsItemVisible));
-
-		constexpr bool bRowsShouldHaveColumn = false;
-		HierarchyNode = MakeUnique<QueryStack::FRowFilterNode<FTableRowParentColumn>>(Model->GetDataStorageInterface(), InArgs._QueryStack, bRowsShouldHaveColumn);
+		
+		HierarchyNode = InArgs._TopLevelNodeProvider;
 		
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(true);
@@ -120,12 +125,13 @@ namespace UE::Editor::DataStorage
 
 	TableViewerItemPtr SHierarchyViewer::GetParentRow(TableViewerItemPtr InItem) const
 	{
-		if (FTableRowParentColumn* ParentColumn = Model->GetDataStorageInterface()->GetColumn<FTableRowParentColumn>(InItem))
+		if (const void* ParentColumn = Model->GetDataStorageInterface()->GetColumnData(InItem, HierarchyColumnType))
 		{
-			return FTedsRowHandle{.RowHandle = ParentColumn->Parent};
+			RowHandle ParentRow = GetParentFromColumnFn(ParentColumn, HierarchyColumnType);
+			return FTedsRowHandle(ParentRow);
 		}
 
-		return FTedsRowHandle{.RowHandle = InvalidRowHandle};
+		return FTedsRowHandle(InvalidRowHandle);
 	}
 
 	void SHierarchyViewer::CreateInternalWidget()

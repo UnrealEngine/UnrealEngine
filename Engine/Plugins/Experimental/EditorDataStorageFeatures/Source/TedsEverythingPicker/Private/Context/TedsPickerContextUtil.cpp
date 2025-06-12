@@ -29,11 +29,23 @@ namespace UE::Editor::DataStorage::Picker
 			MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
 				ReferenceQueryNode, QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
 
+		// Node that filters out the ReferenceQueryResultsNode to generate all the top level nodes
+		constexpr bool bRowsShouldHaveColumn = false;
+		TSharedRef<QueryStack::IRowNode> TopLevelNode =
+			MakeShared<QueryStack::FRowFilterNode<FTableRowParentColumn>> (Storage, ReferenceQueryResultsNode.ToSharedPtr(), bRowsShouldHaveColumn);
+
 		// Using the Teds Outliner Purpose for matching customization for now
 		IUiProvider::FPurposeID PurposeId = IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID();
 
-		TSharedPtr<SHierarchyViewer> ReferenceView = SNew(SHierarchyViewer)
-			.QueryStack(ReferenceQueryResultsNode)
+		auto ParentExtractionFunction = [](const void* Column, UScriptStruct*)->RowHandle
+		{
+			const FTableRowParentColumn* ParentColumn = static_cast<const FTableRowParentColumn*>(Column);
+			return ParentColumn->Parent;
+		};
+
+		TSharedPtr<SHierarchyViewer> ReferenceView = SNew(SHierarchyViewer, FTableRowParentColumn::StaticStruct(), ParentExtractionFunction)
+			.AllNodeProvider(ReferenceQueryResultsNode)
+			.TopLevelNodeProvider(TopLevelNode)
 			.Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
 			.CellWidgetPurpose(PurposeId)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)

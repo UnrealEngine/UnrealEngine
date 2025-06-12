@@ -6,6 +6,7 @@
 #include "TedsRowFilterNode.h"
 #include "TedsTableViewerModel.h"
 #include "TedsQueryStackInterfaces.h"
+#include "Templates/Function.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STableRow.h"
@@ -53,10 +54,12 @@ namespace UE::Editor::DataStorage
 		{
 			
 		}
-		
+
+		// RowNode that provides the top level rows for the hierarchy
+		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, TopLevelNodeProvider)
 
 		// Query Stack that will supply the rows to be displayed
-		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack)
+		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, AllNodeProvider)
 
 		// The Columns that this table viewer will display
 		// Table Viewer TODO: How do we specify column metadata (ReadOnly or ReadWrite)?
@@ -85,7 +88,10 @@ namespace UE::Editor::DataStorage
 
 	public:
 		
-		TEDSTABLEVIEWER_API void Construct(const FArguments& InArgs);
+		TEDSTABLEVIEWER_API void Construct(
+			const FArguments& InArgs,
+			UScriptStruct* InHierarchyDataColumnType,
+			TFunction<RowHandle(const void*, UScriptStruct*)> InGetRowHandleFn);
 
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns);
@@ -157,10 +163,16 @@ namespace UE::Editor::DataStorage
 		TAttribute<EExpansionState> DefaultExpansionState;
 
 		// A specialized query stack node to only contain the top level rows present in the actual query stack we are using.
-		TUniquePtr<QueryStack::FRowFilterNode<FTableRowParentColumn>> HierarchyNode;
+		TSharedPtr<QueryStack::IRowNode> HierarchyNode;
 		
 		// The cached list of top level rows
 		TArray<TableViewerItemPtr> TopLevelRows;
+
+		// Column type that holds hierarchy information for the row
+		UScriptStruct* HierarchyColumnType = nullptr;
+
+		// Function to get the parent from a the HierarchyColumnType of the row
+		TFunction<RowHandle(const void*, UScriptStruct*)> GetParentFromColumnFn;
 
 	};
 }
