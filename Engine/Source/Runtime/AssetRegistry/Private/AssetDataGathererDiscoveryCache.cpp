@@ -196,6 +196,19 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 			VolumeInfo.JournalId = VolumeInfo.JournalIdOnDisk;
 			VolumeInfo.NextJournalEntryToScan = VolumeInfo.NextJournalEntryOnDisk;
 			VolumeInfo.Dirs.Empty();
+
+#if WITH_EDITOR
+			// Rename the discovery cache so it may remain on disk for inspection
+			FString CachePath = GetCacheFileName();
+			FStringView CacheDir, CacheFileName, CacheExtension;
+			FPathViews::Split(CachePath, CacheDir, CacheFileName, CacheExtension);
+			FString NewCacheFileName = FString::Printf(TEXT("%.*s-%s.%.*s"), CacheFileName.Len(), CacheFileName.GetData(), *FDateTime::Now().ToString(), CacheExtension.Len(), CacheExtension.GetData());
+			FString NewCachePath = FPaths::Combine(CacheDir, NewCacheFileName);
+			if (!IFileManager::Get().Move(*NewCachePath, *CachePath, true /*Replace*/, true /*EvenIfReadOnly*/))
+			{
+				UE_LOG(LogAssetRegistry, Warning, TEXT("Failed creating a copy of %s at %s"), *CachePath, *NewCachePath);
+			}
+#endif
 		}
 		else
 		{
@@ -587,6 +600,7 @@ void FCachedVolumeInfo::InitializePlatformData()
 		if (NextJournalEntryToScan == FileJournalEntryHandleInvalid)
 		{
 			JournalId = JournalIdOnDisk;
+			check(NextJournalEntryOnDisk != FileJournalEntryHandleInvalid);
 			NextJournalEntryToScan = NextJournalEntryOnDisk;
 		}
 	}
