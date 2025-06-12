@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "NDI Media",
-	"Description": "Implements media output using NDI protocol",
+	"Description": "Implements media source and media output using NDI protocol",
 	"Category": "Media Players",
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "http://epicgames.com",
