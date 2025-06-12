@@ -33,7 +33,9 @@ namespace UE::Sanitizer::RaceDetector
 	CORE_API void ToggleFilterOtherThreads(bool bEnable);
 
 	// Toggle race detection until a call to the same function that toggles it back off.
-	CORE_API void ToggleRaceDetection(bool bEnable);
+	// If multiple threads activate race detection at the same time, it will be turned off when all thread toggle it back to off.
+	// The grace period is how much time to wait until race detection is really turned off. Can be used when toggling is expected to happen too often or too fast.
+	CORE_API void ToggleRaceDetection(bool bEnable, float GracePeriodSeconds = 0.0f);
 	// Toggle filter on duplicate races. Does not apply when a callback is set.
 	CORE_API void ToggleFilterDuplicateRaces(bool bEnable);
 	// Activate race detection for certain time after which it will be automatically turned off.
@@ -49,6 +51,31 @@ namespace UE::Sanitizer::RaceDetector
 	// Returns whether the race detector is currently active or not.
 	CORE_API bool IsActive();
 	
+	class FRaceDetectorScope
+	{
+		bool bConditionalActivation;
+		float GracePeriodSeconds;
+	public:
+		FRaceDetectorScope(bool bInConditionalActivation = true, float InGracePeriodSeconds = 0.0f)
+			: bConditionalActivation(bInConditionalActivation)
+			, GracePeriodSeconds(InGracePeriodSeconds)
+		{
+			if (bConditionalActivation)
+			{
+				ToggleRaceDetection(true);
+			}
+		}
+
+		~FRaceDetectorScope()
+		{
+			if (bConditionalActivation)
+			{
+				ToggleRaceDetection(false, GracePeriodSeconds);
+			}
+		}
+	};
+
+
 } // UE::Sanitizer::RaceDetector
 
 #endif

@@ -565,23 +565,15 @@ namespace UE::Sanitizer::RaceDetector {
 			// Make sure we sync with the light fence.
 			Platform::AsymmetricThreadFenceHeavy();
 
-			OutClockRange.First = MAX_uint32;
-			OutClockRange.Last  = 0;
+			OutClockRange.First = Head ? Head->StartClock : 0;
 
 			for (FHistoryChunk* Chunk = Head; Chunk; Chunk = Chunk->Next)
 			{
-				if (Chunk->StartClock < OutClockRange.First)
-				{
-					OutClockRange.First = Chunk->StartClock;
-				}
-
-				if (Chunk->EndClock > OutClockRange.Last)
-				{
-					OutClockRange.Last = Chunk->EndClock;
-				}
+				OutClockRange.Last = Chunk->EndClock;
 
 				// Do not bother searching a chunk that is outside the range we're looking for.
-				if (InAccess.Clock >= Chunk->StartClock && InAccess.Clock <= Chunk->EndClock)
+				// Do the range comparison in a way that handles clock wrapping
+				if ((InAccess.Clock - Chunk->StartClock) <= (Chunk->EndClock - Chunk->StartClock))
 				{
 					TArray<void*, TInlineAllocator<1024>> Stack;
 
@@ -623,16 +615,6 @@ namespace UE::Sanitizer::RaceDetector {
 				}
 			}
 
-			// We should never end up empty handed unless the clock is from
-			// a long time ago and outside the history range.
-			// We have no choice but to include the equality comparison here
-			// since we have no idea if the chunk that got recycled had some
-			// entry for this clock.
-			check(InAccess.Clock <= OutClockRange.First);
-			if (OutClockRange.First == MAX_uint32)
-			{
-				OutClockRange.First = OutClockRange.Last;
-			}
 			return false;
 		}
 
@@ -694,6 +676,8 @@ namespace UE::Sanitizer::RaceDetector {
 		void* ThreadArgs = nullptr;
 		// Avoid using UniquePtr because it's instrumented and each access has a cost.
 		FAccessHistory* AccessHistory = nullptr;
+		// Wether or not to always report race for this thread.
+		bool bAlwaysReport = false;
 
 		// This can be bumped again if we ever face a need for deeper callstacks since
 		// this is a virtual allocation anyway so it's not going to take physical memory
@@ -721,11 +705,11 @@ namespace UE::Sanitizer::RaceDetector {
 		
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES void IncrementClock()
 		{
-			CurrentClock()++; 
+			CurrentClock()++;
 			
 			if (UNLIKELY(DetailedLogDepth || bDetailedLogGlobal))
 			{
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Thread is now at clock %d\n"), ThreadId, CurrentClock());
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Thread is now at clock %u\n"), ThreadId, CurrentClock());
 			}
 		}
 
