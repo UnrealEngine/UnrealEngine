@@ -72,7 +72,7 @@ if(BUILD_WITH_LIBCXX)
 		)
 	set(CMAKE_MODULE_LINKER_FLAGS "${LIBCXX_FLAGS}")
 	set(CMAKE_EXE_LINKER_FLAGS "${LIBCXX_FLAGS}")
-	set(CMAKE_SHARED_LINKER_FLAGS "${LIBCXX_FLAGS}")
+	set(CMAKE_SHARED_LINKER_FLAGS "${LIBCXX_FLAGS} -Wno-unused-command-line-argument -fuse-ld=lld -nodefaultlibs -lm -lc -lgcc_s -lgcc")
 endif()
 
 if(WIN32)
