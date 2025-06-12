@@ -6,6 +6,8 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "LiveLinkFaceSourceSettings.h"
+#include "CoreMinimal.h"
+#include "ObjectTools.h"
 #include "SLiveLinkFaceDiscoveryPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
@@ -189,9 +191,12 @@ TSharedRef<IDetailCustomization> FLiveLinkFaceSourceCustomization::MakeInstance(
 
 bool FLiveLinkFaceSourceCustomization::Validate(const ULiveLinkFaceSourceSettings* InSettings)
 {
+	bool bIsAddressValid = false;
+	bool bIsSubjectValid = false;
+	
 	if (ensure(IsValid(InSettings)))
 	{
-		const bool bIsAddressValid = InSettings->IsAddressValid();
+		bIsAddressValid = InSettings->IsAddressValid();
 		if (!bIsAddressValid)
 		{
 			AddressTextBox->SetError(LOCTEXT("InvalidAddress", "Invalid address"));
@@ -200,11 +205,15 @@ bool FLiveLinkFaceSourceCustomization::Validate(const ULiveLinkFaceSourceSetting
 		{
 			AddressTextBox->SetError(TEXT(""));
 		}
-		bIsConnectEnabled = bIsAddressValid;
-		return bIsAddressValid;
+
+		FText InvalidReason;
+		const FName TestSubjectName(InSettings->GetSubjectName());
+		bIsSubjectValid = TestSubjectName.IsValidObjectName(InvalidReason);
+		SubjectNameTextBox->SetError(InvalidReason);
 	}
 
-	return false;
+	bIsConnectEnabled = bIsAddressValid && bIsSubjectValid;
+	return bIsConnectEnabled;
 }
 
 #undef LOCTEXT_NAMESPACE

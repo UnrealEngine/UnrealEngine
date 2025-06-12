@@ -19,4 +19,5 @@ protected:
 	FTextBlockStyle ButtonTextStyle;
 
 	void AddRow(IDetailCategoryBuilder& InCategoryBuilder, FText InText, TSharedPtr<SWidget> InWidget, bool bInIsAdvanced = false, FText InToolTip = FText());
+	FText ValidateSubjectName() const;
 };

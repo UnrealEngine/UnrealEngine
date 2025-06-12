@@ -40,7 +40,12 @@ void FMetaHumanMediaSourceCustomization::Setup(IDetailLayoutBuilder& InDetailBui
 
 	MediaSource = SNew(SMetaHumanMediaSourceWidget, bInIsVideo ? SMetaHumanMediaSourceWidget::EMediaType::Video : SMetaHumanMediaSourceWidget::EMediaType::Audio);
 
-	SubjectName = SNew(SEditableTextBox).Font(IDetailLayoutBuilder::GetDetailFont());
+	SubjectName = SNew(SEditableTextBox)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.OnTextChanged_Lambda([this](const FText& InSubjectName)
+		{
+			this->SubjectName->SetError(ValidateSubjectName());
+		});
 
 	ButtonTextStyle = FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("ButtonText");
 	ButtonTextStyle.SetFont(IDetailLayoutBuilder::GetDetailFont());
@@ -110,7 +115,7 @@ void FMetaHumanMediaSourceCustomization::Setup(IDetailLayoutBuilder& InDetailBui
 				.HAlign(HAlign_Center)
 				.IsEnabled_Lambda([this]()
 				{
-					return MediaSource->CanCreate();
+					return ValidateSubjectName().IsEmpty() && MediaSource->CanCreate();
 				})
 				.OnClicked_Lambda([this, Settings, bInIsVideo]()
 				{
@@ -156,6 +161,14 @@ void FMetaHumanMediaSourceCustomization::AddRow(IDetailCategoryBuilder& InCatego
 		[
 			InWidget.ToSharedRef()
 		];
+}
+
+FText FMetaHumanMediaSourceCustomization::ValidateSubjectName() const
+{
+	FText InvalidReason;
+	const FName TestSubjectName(SubjectName->GetText().ToString());
+	TestSubjectName.IsValidObjectName(InvalidReason);
+	return InvalidReason;
 }
 
 #undef LOCTEXT_NAMESPACE
