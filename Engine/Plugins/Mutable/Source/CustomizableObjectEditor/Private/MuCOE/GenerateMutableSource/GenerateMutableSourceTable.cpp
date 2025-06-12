@@ -689,7 +689,7 @@ void RestrictRowNamesToSelectedOption(TArray<FName>& InOutRowNames, const UCusto
 
 				if (SelectedOptionString)
 				{
-					if (!(*SelectedOptionString == FString("None") && TableNode.bAddNoneOption))
+					if (*SelectedOptionString != FString("None")) // The None option will always be added in the following compilation step.
 					{
 						SelectedOptionNames.Add(FName(*SelectedOptionString));
 					}
