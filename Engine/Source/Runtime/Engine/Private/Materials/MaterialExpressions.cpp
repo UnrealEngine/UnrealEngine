@@ -20238,6 +20238,16 @@ UMaterialExpressionMaterialCache::UMaterialExpressionMaterialCache(const FObject
 	Outputs.Reset();
 	Outputs.Add(FExpressionOutput(TEXT(""), 0, 0, 0, 0, 0));
 #endif // WITH_EDITOR
+
+	// Default set of attributes
+	AttributeTypes = {
+		FMaterialAttributeDefinitionMap::GetID(MP_BaseColor),
+		FMaterialAttributeDefinitionMap::GetID(MP_Roughness),
+		FMaterialAttributeDefinitionMap::GetID(MP_Normal),
+		FMaterialAttributeDefinitionMap::GetID(MP_Specular),
+		FMaterialAttributeDefinitionMap::GetID(MP_Metallic),
+		FMaterialAttributeDefinitionMap::GetID(MP_Opacity)
+	};
 }
 
 #if WITH_EDITOR
@@ -20246,42 +20256,64 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 	// TODO[MP]: Validate the sub-graph against the supported expression set
 	// It's fine if the output is used as is, but the input should be strictly validated.
 
+	if (!Attributes.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing input attributes"));
+	}
+
+	for (FGuid AttributeSetType : AttributeTypes)
+	{
+		switch (EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeSetType))
+		{
+			default:
+				return Compiler->Errorf(TEXT("Unsupported attribute type '%s"), *FMaterialAttributeDefinitionMap::GetAttributeName(Property));
+			case MP_BaseColor:
+			case MP_Roughness:
+			case MP_Normal:
+			case MP_Specular:
+			case MP_Metallic:
+			case MP_Opacity:
+				break;
+		}
+	}
+
 	// If we're compiling the output's graph, emit the input attributes
 	if (Compiler->GetTopCustomOutput() == this)
 	{
-		if (!Attributes.GetTracedInput().Expression)
+		int32 AttributeSet = Compiler->DefaultMaterialAttributes();
+
+		// Compile each attribute separately, there is a path for compiling the full set as a single code index
+		// However, it's somewhat unmaintained and fails in different ways.
+		for (FGuid AttributeSetType : AttributeTypes)
 		{
-			return Compiler->Errorf(TEXT("Missing input attributes"));
+			Compiler->PushMaterialAttribute(AttributeSetType);
+			int32 AttributeIndex = Attributes.Compile(Compiler);
+			Compiler->PopMaterialAttribute();
+
+			// May fail for unrelated reasons
+			if (AttributeIndex == INDEX_NONE)
+			{
+				return Compiler->Errorf(TEXT("Failed to compile attribute '%s"), *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeSetType));
+			}
+
+			AttributeSet = Compiler->SetMaterialAttribute(AttributeSet, AttributeIndex, AttributeSetType);
 		}
 
-		// Compile the full input tree, not per-attribute sub-graphs
-		Compiler->PushMaterialAttribute(FMaterialAttributeDefinitionMap::GetID(MP_MaterialAttributes));
-		int32 AttributeIndex = Attributes.Compile(Compiler);
-		Compiler->PopMaterialAttribute();
-
-		return Compiler->CustomOutput(this, 0, AttributeIndex, EMaterialCustomOutputFlags::AllowAttributeConnection);
+		// Emit entire set
+		return Compiler->CustomOutput(this, 0, AttributeSet, EMaterialCustomOutputFlags::AllowAttributeConnection);
 	}
 
 	// We're compiling sub-graphs now, get the current attribute
 	const FGuid AttributeID = Compiler->GetMaterialAttribute();
 
-	// Supported attribute?
-	EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeID);
-	switch (Property)
+	// If not part of the exported set, pass-through or default it
+	if (!AttributeTypes.Contains(AttributeID))
 	{
-	default:
-		// Not supported, default it
-		return FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, AttributeID);
-	case MP_BaseColor:
-	case MP_Roughness:
-	case MP_Normal:
-	case MP_Specular:
-	case MP_Metallic:
-	case MP_Opacity:
-		break;
+		int32 AttributeIndex = Attributes.Compile(Compiler);
+		return AttributeIndex == INDEX_NONE ? FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, AttributeID) : AttributeIndex;;
 	}
 
-	// Otherwise, same the cached attributes
+	// Otherwise, sample the cached attributes
 	int32 AttributeIndex = Compiler->SampleMaterialCache(0);
 	if (!AttributeID.IsValid())
 	{

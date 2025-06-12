@@ -3,12 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/Guid.h"
 #include "UObject/ObjectMacros.h"
 #include "MaterialExpressionIO.h"
 #include "MaterialExpressionCustomOutput.h"
 #include "MaterialExpressionMaterialCache.generated.h"
 
-UCLASS(meta = (DisplayName = "MaterialCache"))
+UCLASS(collapsecategories, hidecategories = Object, meta = (DisplayName = "MaterialCache"))
 class UMaterialExpressionMaterialCache : public UMaterialExpressionCustomOutput
 {
 	GENERATED_BODY()
@@ -16,6 +17,9 @@ class UMaterialExpressionMaterialCache : public UMaterialExpressionCustomOutput
 public:
 	UPROPERTY()
 	FMaterialAttributesInput Attributes;
+
+	UPROPERTY(EditAnywhere, Category=MaterialAttributes)
+	TArray<FGuid> AttributeTypes;
 	
 	virtual FString GetFunctionName() const override { return TEXT("GetMaterialCache"); }
 	virtual FString GetDisplayName() const override { return TEXT("MaterialCache"); }
