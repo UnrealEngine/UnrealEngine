@@ -295,6 +295,9 @@ namespace Jupiter
 			string? useConsoleExporterString = Configuration["OTEL_USE_CONSOLE_EXPORTER"];
 			_ = bool.TryParse(useConsoleExporterString, out bool useConsoleExporter);
 
+			string? traceScyllaRequestsString = Configuration["OTEL_TRACE_SCYLLA_REQUESTS"];
+			_ = bool.TryParse(traceScyllaRequestsString, out bool traceScyllaRequests);
+
 			services.AddOpenTelemetry().ConfigureResource(builder =>
 			{
 				builder.AddService("UnrealCloudDDC", serviceNamespace: "Jupiter", serviceVersion: otelServiceVersion)
@@ -365,11 +368,11 @@ namespace Jupiter
 				{
 					builder.AddConsoleExporter();
 				}
-				builder.AddSource("UnrealCloudDDC", "ScyllaDB");
+				builder.AddSource("UnrealCloudDDC", traceScyllaRequests ? "ScyllaDB" : "");
 			}).WithMetrics(builder =>
 			{
 				builder
-					.AddMeter("UnrealCloudDDC", "ScyllaDB")
+					.AddMeter("UnrealCloudDDC", traceScyllaRequests ? "ScyllaDB" : "")
 					.AddOtlpExporter()
 					.AddAspNetCoreInstrumentation()
 					.AddHttpClientInstrumentation()
