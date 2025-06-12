@@ -483,7 +483,7 @@ namespace AutomationTool.Tasks
 			if (_parameters.EnableTracing)
 			{
 				// this is automatically uploaded as it's in the Saved folder
-				traceFile = FileReference.Combine(Unreal.RootDirectory, "Engine/Programs/AutomationTool/Saved/Logs/build-upload.utrace");
+				traceFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Programs/AutomationTool/Saved/Logs/build-upload-{buildId}-{partId}.utrace");
 			}
 
 			// set part name to default by default - should be exposed as a option to allow for uploading separate parts
