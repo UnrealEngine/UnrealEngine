@@ -324,10 +324,10 @@ void FindAllRuntimeScriptPackages(FRuntimeScriptPackages& OutPackages)
 #endif
 
 #ifndef ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
-#define ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING !UE_SHIPPING
+#define ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING !UE_SHIPPING && !IS_PROGRAM
 #endif
 #if ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
-static bool GEnableScriptImportsDebugging = false;
+static bool GEnableScriptImportsDebugging = true;
 static FAutoConsoleVariableRef CEnableScriptImportsDebugging(
 	TEXT("s.EnableScriptImportsDebugging"),
 	GEnableScriptImportsDebugging,
@@ -6314,8 +6314,16 @@ void FCookedScriptObjectsDebug::LoadDebugData()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCookedScriptObjectsDebug::LoadDebugData);
 
 	FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
+	FIoChunkId ChunkId = CreateIoChunkId(0, 0, EIoChunkType::ScriptObjects);
+	// Do a quick sync check if we are running in a valid scenario (cooked client or server) where we actually have the script objects chunk.
+	// If not, early out since the iodispatcher may not even be fully initialized yet and the read may never complete.
+	if (!IoDispatcher.DoesChunkExist(ChunkId))
+	{
+		return;
+	}
+
 	FIoBatch IoBatch = IoDispatcher.NewBatch();
-	FIoRequest Request = IoBatch.Read(CreateIoChunkId(0, 0, EIoChunkType::ScriptObjects), FIoReadOptions(), IoDispatcherPriority_Max);
+	FIoRequest Request = IoBatch.Read(ChunkId, FIoReadOptions(), IoDispatcherPriority_Max);
 	FEventRef Event;
 	IoBatch.IssueAndTriggerEvent(Event.Get());
 	Event->Wait();
