@@ -5,7 +5,7 @@
 #include "Chaos/Declares.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
-#include "ChaosMoverStateMachine.h"
+#include "ChaosMover/ChaosMoverStateMachine.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoverTypes.h"
