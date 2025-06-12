@@ -257,9 +257,8 @@ namespace PerfReportTool
 				foreach (KeyValuePair<string, string> entry in fileDict)
 				{
 					// Add metadata if it doesn't already exist
-					SummaryTableElement element = summaryTableRowData.Get(entry.Key);
-					if (element == null)
-					{
+					if (!summaryTableRowData.Contains(entry.Key.ToLower()))
+					{ 
 						summaryTableRowData.Add(SummaryTableElement.Type.ExternalMetadata, entry.Key, entry.Value);
 					}
 				}
