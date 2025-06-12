@@ -33,7 +33,7 @@ struct FAvaColorTheme
 {
 	FAvaColorTheme()
 		:FAvaColorTheme("Theme")
-	{		
+	{
 	}
 
 	FAvaColorTheme(const FString& InName)
@@ -117,6 +117,7 @@ private:
 	static const inline int32 MaxColorsForAutoAdd = 21;
 	static constexpr int32 ColorsPerPaletteRow = 3;
 
+	static int32 ActiveThemeIndex;
 	static TArray<FAvaColorTheme> ColorThemes;
 
 	static void LoadColorThemesFromIni();
@@ -144,7 +145,6 @@ private:
 	FLinearColor ActiveColor;
 	FLinearColor InactiveColor;
 
-	int32 ActiveThemeIndex;
 	EAvaColorStyle ColorStyle = EAvaColorStyle::Solid;
 	bool bIsUnlit = true;
 
@@ -218,7 +218,7 @@ private:
 	void CopyHSVtoRGB();
 
 	FReply OnColorSwitchedMouseDown(const FGeometry& InMyGeometry, const FPointerEvent& InPointerEvent);
-	
+
 	void OnColorStyleChanged();
 	void BroadcastColorChange();
 
