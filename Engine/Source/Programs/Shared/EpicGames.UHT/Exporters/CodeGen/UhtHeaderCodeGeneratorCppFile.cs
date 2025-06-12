@@ -574,8 +574,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (scriptStruct.SuperScriptStruct != null)
 				{
 					builder.Append("static_assert(std::is_polymorphic<")
+						.Append(scriptStruct.Namespace.FullSourceName)
 						.Append(scriptStruct.SourceName)
 						.Append(">() == std::is_polymorphic<")
+						.Append(scriptStruct.SuperScriptStruct.Namespace.FullSourceName)
 						.Append(scriptStruct.SuperScriptStruct.SourceName)
 						.Append(">(), \"USTRUCT ")
 						.Append(scriptStruct.SourceName)
