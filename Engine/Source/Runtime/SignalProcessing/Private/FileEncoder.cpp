@@ -74,7 +74,7 @@ namespace Audio
 		{
 			return new FWavEncoder(QualityInfo, 4096);
 		}
-#if PLATFORM_SUPPORTS_VORBIS_CODEC 
+#if PLATFORM_SUPPORTS_VORBIS_ENCODE
 		if (Extension.Equals(OggExtension))
 		{
 			return new FOggVorbisEncoder(QualityInfo, 4096);

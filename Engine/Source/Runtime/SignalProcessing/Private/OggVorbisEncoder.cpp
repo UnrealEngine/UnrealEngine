@@ -2,7 +2,7 @@
 
 #include "DSP/Encoders/OggVorbisEncoder.h"
 
-#if PLATFORM_SUPPORTS_VORBIS_CODEC 
+#if PLATFORM_SUPPORTS_VORBIS_ENCODE
 #pragma pack(push, 8)
 #include "vorbis/vorbisenc.h"
 #include "vorbis/vorbisfile.h"
@@ -210,4 +210,5 @@ bool FOggVorbisEncoder::EndFile(TArray<uint8>& OutBytes)
 
 	return true;
 }
-#endif // !PLATFORM_TVOS
+
+#endif // PLATFORM_SUPPORTS_VORBIS_ENCODE

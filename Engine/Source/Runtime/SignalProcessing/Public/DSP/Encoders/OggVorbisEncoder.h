@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "DSP/Encoders/IAudioEncoder.h"
 
-#if !PLATFORM_TVOS
+#if PLATFORM_SUPPORTS_VORBIS_ENCODE
 
 struct FOggVorbisEncoderPrivateState;
 
@@ -34,4 +34,5 @@ private:
 	// This must be a raw pointer because it has a non-default destructor that isn't public.
 	FOggVorbisEncoderPrivateState* PrivateState;
 };
-#endif // !PLATFORM_TVOS
+
+#endif // PLATFORM_SUPPORTS_VORBIS_ENCODE
