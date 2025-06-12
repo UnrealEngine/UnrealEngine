@@ -250,10 +250,21 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOS::Login(FAuthLogin::Params&& Params)
 			TPromise<void> Promise;
 			TFuture<void> Future = Promise.GetFuture();
 			LogoutEASImpl(FAuthLogoutEASImpl::Params{ AccountInfoEOS->EpicAccountId })
-			.Next([AsyncOp = InAsyncOp.AsShared(), Error = MoveTemp(CopyUserInfoError), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLogoutEASImpl>&&) mutable -> void
+			.Next([this, AccountInfoEOS, WeakOp = InAsyncOp.AsWeak(), Error = MoveTemp(CopyUserInfoError), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLogoutEASImpl>&&) mutable -> void
 			{
-				AsyncOp->SetError(MoveTemp(Error));
-				Promise.EmplaceValue();
+				if (TSharedPtr<TOnlineAsyncOp<FAuthLogin>> AsyncOp = WeakOp.Pin())
+				{
+					LogoutConnectImpl(FAuthLogoutConnectImpl::Params{ AccountInfoEOS->ProductUserId })
+					.Next([AsyncOp, Error = MoveTemp(Error), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLogoutConnectImpl>&&) mutable -> void
+					{
+						AsyncOp->SetError(MoveTemp(Error));
+						Promise.EmplaceValue();
+					});
+				}
+				else
+				{
+					Promise.EmplaceValue();
+				}
 			});
 
 			return Future;
@@ -508,10 +519,21 @@ TOnlineAsyncOpHandle<FAuthLinkAccount> FAuthEOS::LinkAccount(FAuthLinkAccount::P
 				TPromise<void> Promise;
 				TFuture<void> Future = Promise.GetFuture();
 				LogoutEASImpl(FAuthLogoutEASImpl::Params{ AccountInfoEOS->EpicAccountId })
-				.Next([AsyncOp = InAsyncOp.AsShared(), Error = MoveTemp(CopyUserInfoError), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLogoutEASImpl>&&) mutable -> void
+				.Next([this, AccountInfoEOS, WeakOp = InAsyncOp.AsWeak(), Error = MoveTemp(CopyUserInfoError), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLogoutEASImpl>&&) mutable -> void
 				{
-					AsyncOp->SetError(MoveTemp(Error));
-					Promise.EmplaceValue();
+					if (TSharedPtr<TOnlineAsyncOp<FAuthLinkAccount>> AsyncOp = WeakOp.Pin())
+					{
+						LogoutConnectImpl(FAuthLogoutConnectImpl::Params{ AccountInfoEOS->ProductUserId })
+						.Next([AsyncOp, Error = MoveTemp(Error), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLogoutConnectImpl>&&) mutable -> void
+						{
+							AsyncOp->SetError(MoveTemp(Error));
+							Promise.EmplaceValue();
+						});
+					}
+					else
+					{
+						Promise.EmplaceValue();
+					}
 				});
 
 				return Future;

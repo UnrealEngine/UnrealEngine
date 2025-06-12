@@ -769,6 +769,27 @@ TOnlineAsyncOpHandle<FAuthLogout> FAuthEOSGS::Logout(FAuthLogout::Params&& Param
 			return MakeFulfilledPromise<void>().GetFuture();
 		}
 	})
+	// Step 4: Logout of Connect.
+	.Then([this](TOnlineAsyncOp<FAuthLogout>& InAsyncOp)
+	{
+		const TSharedRef<FAccountInfoEOS>& AccountInfoEOS = GetOpDataChecked<TSharedRef<FAccountInfoEOS>>(InAsyncOp, AccountInfoKeyName);
+
+		if (AccountInfoEOS->ProductUserId)
+		{
+			TPromise<void> Promise;
+			TFuture<void> Future = Promise.GetFuture();
+			LogoutConnectImpl(FAuthLogoutConnectImpl::Params{ AccountInfoEOS->ProductUserId })
+			.Next([Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLogoutConnectImpl>&&) mutable -> void
+			{
+				Promise.EmplaceValue();
+			});
+			return Future;
+		}
+		else
+		{
+			return MakeFulfilledPromise<void>().GetFuture();
+		}
+	})
 	.Then([this](TOnlineAsyncOp<FAuthLogout>& InAsyncOp)
 	{
 		const TSharedRef<FAccountInfoEOS>& AccountInfoEOS = GetOpDataChecked<TSharedRef<FAccountInfoEOS>>(InAsyncOp, AccountInfoKeyName);
@@ -1136,6 +1157,34 @@ TFuture<TDefaultErrorResult<FAuthLoginConnectImpl>> FAuthEOSGS::LoginConnectImpl
 			Promise.SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(Errors::FromEOSResult(Data->ResultCode)));
 		}
 	});
+
+	return Future;
+}
+
+ONLINESERVICESEOSGS_API TFuture<TDefaultErrorResult<FAuthLogoutConnectImpl>> FAuthEOSGS::LogoutConnectImpl(const FAuthLogoutConnectImpl::Params& LogoutParams)
+{
+	TPromise<TDefaultErrorResult<FAuthLogoutConnectImpl>> Promise;
+	TFuture<TDefaultErrorResult<FAuthLogoutConnectImpl>> Future = Promise.GetFuture();
+
+	EOS_Connect_LogoutOptions LogoutOptions = {};
+	LogoutOptions.ApiVersion = 1; 
+	LogoutOptions.LocalUserId = LogoutParams.ProductUserId;
+	UE_EOS_CHECK_API_MISMATCH(EOS_CONNECT_LOGOUT_API_LATEST, 1);
+
+	EOS_Async(EOS_Connect_Logout, ConnectHandle, LogoutOptions,
+		[Promise = MoveTemp(Promise)](const EOS_Connect_LogoutCallbackInfo* Data) mutable -> void
+		{
+			if (Data->ResultCode == EOS_EResult::EOS_Success)
+			{
+				UE_LOG(LogOnlineServices, Verbose, TEXT("[FAuthEOSGS::LogoutConnectImpl] EOS_Connect_Logout Result: [%s]"), *LexToString(Data->ResultCode));
+				Promise.SetValue(TDefaultErrorResult<FAuthLogoutConnectImpl>(FAuthLogoutConnectImpl::Result{}));
+			}
+			else
+			{
+				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::LogoutConnectImpl] EOS_Connect_Logout Result: [%s]"), *LexToString(Data->ResultCode));
+				Promise.SetValue(TDefaultErrorResult<FAuthLogoutConnectImpl>(Errors::FromEOSResult(Data->ResultCode)));
+			}
+		});
 
 	return Future;
 }
