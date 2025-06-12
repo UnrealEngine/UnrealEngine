@@ -84,17 +84,17 @@ struct FRCExposesPropertyArgs
 	/** Checked version of Get Property */
 	FProperty* GetPropertyChecked() const;
 
-	friend FORCEINLINE bool operator==(const FRCExposesPropertyArgs& LHS, const FRCExposesPropertyArgs& RHS)
+	friend inline bool operator==(const FRCExposesPropertyArgs& LHS, const FRCExposesPropertyArgs& RHS)
 	{
 		return LHS.Id == RHS.Id;
 	}
 
-	friend FORCEINLINE bool operator!=(const FRCExposesPropertyArgs& LHS, const FRCExposesPropertyArgs& RHS)
+	friend inline bool operator!=(const FRCExposesPropertyArgs& LHS, const FRCExposesPropertyArgs& RHS)
 	{
 		return LHS.Id != RHS.Id;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FRCExposesPropertyArgs& InArgs)
+	friend inline uint32 GetTypeHash(const FRCExposesPropertyArgs& InArgs)
 	{
 		return GetTypeHash(InArgs.Id);
 	}

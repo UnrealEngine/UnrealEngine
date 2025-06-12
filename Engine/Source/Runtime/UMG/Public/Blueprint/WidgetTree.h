@@ -34,7 +34,7 @@ public:
 
 	/** Finds the widget in the tree by name and casts the return to the desired type. */
 	template <typename WidgetT>
-	FORCEINLINE WidgetT* FindWidget(const FName& Name) const
+	inline WidgetT* FindWidget(const FName& Name) const
 	{
 		return Cast<WidgetT>(FindWidget(Name));
 	}
@@ -88,7 +88,7 @@ public:
 
 	/** Constructs the widget, and adds it to the tree. */
 	template <typename WidgetT>
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE WidgetT* ConstructWidget(TSubclassOf<WidgetT> WidgetClass = WidgetT::StaticClass(), FName WidgetName = NAME_None)
+	[[nodiscard]] inline WidgetT* ConstructWidget(TSubclassOf<WidgetT> WidgetClass = WidgetT::StaticClass(), FName WidgetName = NAME_None)
 	{
 		if(WidgetClass != nullptr)
 		{

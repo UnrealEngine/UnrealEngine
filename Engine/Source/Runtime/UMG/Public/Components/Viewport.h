@@ -52,16 +52,16 @@ public:
 
 
 	/** @return The transform's location */
-	FORCEINLINE const FVector& GetLocation() const { return ViewLocation; }
+	inline const FVector& GetLocation() const { return ViewLocation; }
 
 	/** @return The transform's rotation */
-	FORCEINLINE const FRotator& GetRotation() const { return ViewRotation; }
+	inline const FRotator& GetRotation() const { return ViewRotation; }
 
 	/** @return The look at point for orbiting */
-	FORCEINLINE const FVector& GetLookAt() const { return LookAt; }
+	inline const FVector& GetLookAt() const { return LookAt; }
 
 	/** @return The ortho zoom amount */
-	FORCEINLINE float GetOrthoZoom() const { return OrthoZoom; }
+	inline float GetOrthoZoom() const { return OrthoZoom; }
 
 	/**
 	* Animates from the current location to the desired location

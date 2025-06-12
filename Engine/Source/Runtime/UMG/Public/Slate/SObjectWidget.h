@@ -108,12 +108,12 @@ protected:
 	TObjectPtr<UUserWidget> WidgetObject;
 
 private:
-	FORCEINLINE bool CanRouteEvent() const
+	inline bool CanRouteEvent() const
 	{
 		return WidgetObject && WidgetObject->CanSafelyRouteEvent();
 	}
 
-	FORCEINLINE bool CanRoutePaint() const
+	inline bool CanRoutePaint() const
 	{
 		return WidgetObject && WidgetObject->CanSafelyRoutePaint();
 	}

@@ -62,7 +62,7 @@ public:
 	 * @param InInstanceOffset   Start drawing with this instance
 	 * @param InNumInstances     Draw this many instances
 	 */
-	FORCEINLINE void AddRenderRun(uint32 InMeshIndex, uint32 InInstanceOffset, uint32 InNumInstances)
+	inline void AddRenderRun(uint32 InMeshIndex, uint32 InInstanceOffset, uint32 InNumInstances)
 	{
 		RenderRuns.Add(FRenderRun(InMeshIndex, InInstanceOffset, InNumInstances));
 	}

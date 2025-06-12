@@ -53,7 +53,7 @@ public:
 		return Key != Other.Key;
 	}
 	
-	FORCEINLINE friend uint32 GetTypeHash(const FUIFrameworkWidgetId& Value)
+	inline friend uint32 GetTypeHash(const FUIFrameworkWidgetId& Value)
 	{
 		return GetTypeHash(Value.Key);
 	}

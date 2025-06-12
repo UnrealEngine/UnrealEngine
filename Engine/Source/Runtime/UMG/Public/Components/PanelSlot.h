@@ -27,7 +27,7 @@ public:
 #if WITH_EDITOR
 	UMG_API bool IsDesignTime() const;
 #else
-	FORCEINLINE bool IsDesignTime() const { return false; }
+	inline bool IsDesignTime() const { return false; }
 #endif
 
 	UMG_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;

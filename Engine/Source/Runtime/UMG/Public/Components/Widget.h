@@ -927,7 +927,7 @@ public:
 
 #if WITH_EDITOR
 	/** Returns if the widget is currently being displayed in the designer, it may want to display different data. */
-	FORCEINLINE bool IsDesignTime() const
+	inline bool IsDesignTime() const
 	{
 		return HasAnyDesignerFlags(EWidgetDesignFlags::Designing);
 	}
@@ -936,18 +936,18 @@ public:
 	UMG_API virtual void SetDesignerFlags(EWidgetDesignFlags NewFlags);
 
 	/** Gets the designer flags currently set on the widget. */
-	FORCEINLINE EWidgetDesignFlags GetDesignerFlags() const
+	inline EWidgetDesignFlags GetDesignerFlags() const
 	{
 		return static_cast<EWidgetDesignFlags>(DesignerFlags);
 	}
 
 	/** Tests if any of the flags exist on this widget. */
-	FORCEINLINE bool HasAnyDesignerFlags(EWidgetDesignFlags FlagsToCheck) const
+	inline bool HasAnyDesignerFlags(EWidgetDesignFlags FlagsToCheck) const
 	{
 		return EnumHasAnyFlags(GetDesignerFlags(), FlagsToCheck);
 	}
 	
-	FORCEINLINE bool IsPreviewTime() const 
+	inline bool IsPreviewTime() const 
 	{
 		return HasAnyDesignerFlags(EWidgetDesignFlags::Previewing);
 	}
@@ -977,8 +977,8 @@ public:
 	/** Mark this object as modified, also mark the slot as modified. */
 	UMG_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 #else
-	FORCEINLINE bool IsDesignTime() const { return false; }
-	FORCEINLINE bool IsPreviewTime() const { return false; }
+	inline bool IsDesignTime() const { return false; }
+	inline bool IsPreviewTime() const { return false; }
 #endif
 	
 	/**
@@ -1016,18 +1016,18 @@ public:
 	UMG_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	//~ End UObject
 
-	FORCEINLINE bool CanSafelyRouteEvent()
+	inline bool CanSafelyRouteEvent()
 	{
 		return !IsDesignTime() && CanSafelyRouteCall();
 	}
 
-	FORCEINLINE bool CanSafelyRoutePaint()
+	inline bool CanSafelyRoutePaint()
 	{
 		return CanSafelyRouteCall();
 	}
 
 protected:
-	FORCEINLINE bool CanSafelyRouteCall() { return !(GIntraFrameDebuggingGameThread || IsUnreachable() || FUObjectThreadContext::Get().IsRoutingPostLoad); }
+	inline bool CanSafelyRouteCall() { return !(GIntraFrameDebuggingGameThread || IsUnreachable() || FUObjectThreadContext::Get().IsRoutingPostLoad); }
 
 public:
 
@@ -1221,7 +1221,7 @@ private:
 	bool bRoutedSynchronizeProperties;
 
 #else
-	FORCEINLINE void VerifySynchronizeProperties() { }
+	inline void VerifySynchronizeProperties() { }
 #endif
 
 private:

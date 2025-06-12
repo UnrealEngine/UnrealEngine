@@ -59,17 +59,17 @@ public:
 		return Identity == *this;
 	}
 
-	FORCEINLINE bool operator==( const FWidgetTransform &Other ) const
+	inline bool operator==( const FWidgetTransform &Other ) const
 	{
 		return Scale == Other.Scale && Shear == Other.Shear && Angle == Other.Angle && Translation == Other.Translation;
 	}
 
-	FORCEINLINE bool operator!=( const FWidgetTransform& Other ) const
+	inline bool operator!=( const FWidgetTransform& Other ) const
 	{
 		return !( *this == Other );
 	}
 
-	FORCEINLINE FSlateRenderTransform ToSlateRenderTransform() const
+	inline FSlateRenderTransform ToSlateRenderTransform() const
 	{
 		return ::Concatenate(
 			FScale2D(Scale),

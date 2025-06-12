@@ -1579,7 +1579,7 @@ protected:
 	 */
 	UMG_API virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const;
 
-	FORCEINLINE FVector2D GetMinimumDesiredSize() const { return MinimumDesiredSize; }
+	inline FVector2D GetMinimumDesiredSize() const { return MinimumDesiredSize; }
 	UMG_API void SetMinimumDesiredSize(FVector2D InMinimumDesiredSize);
 
 	UMG_API virtual bool NativeIsInteractable() const;
