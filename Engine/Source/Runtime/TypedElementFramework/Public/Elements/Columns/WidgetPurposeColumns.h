@@ -35,7 +35,6 @@ struct FWidgetPurposeNameColumn : public FEditorDataStorageColumn
 	FName Frame;
 };
 
-
 /** Column to store info about a widget factory */
 USTRUCT()
 struct FWidgetFactoryColumn : public FEditorDataStorageColumn
@@ -64,6 +63,16 @@ struct FWidgetFactoryConstructorColumn : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 	TUniquePtr<FTypedElementWidgetConstructor> Constructor;
+};
+
+/** Column used to store the name of the widget constructor */
+USTRUCT()
+struct FWidgetConstructorNameColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (Searchable, Sortable))
+	FName Name;
 };
 
 template<>
