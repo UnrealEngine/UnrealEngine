@@ -203,7 +203,7 @@ namespace LLMPrivate
 			// Note, this will also subtract the snapshotted size from PeakSize if that flag is enabled
 			if (EnumHasAnyFlags(SizeParams, UE::LLM::ESizeParams::RelativeToSnapshot))
 			{
-				CurrentSize = FMath::Clamp<int64>(CurrentSize - SizeInSnapshot, 0, INT64_MAX);
+				CurrentSize = FMath::Clamp<int64>(CurrentSize - SizeInSnapshot, 0, INT64_MAX); //-V569
 			}
 
 			return CurrentSize;

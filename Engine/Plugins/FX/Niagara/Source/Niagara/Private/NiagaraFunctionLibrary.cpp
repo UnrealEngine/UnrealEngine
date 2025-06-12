@@ -1099,7 +1099,7 @@ struct FVectorKernelFastMatrixToQuaternion
 
 					float InvS = FMath::InvSqrt(s);
 
-					float qt[4];
+					float qt[4] = {};
 					qt[i] = 0.5f * (1.f / InvS);
 
 					s = 0.5f * InvS;

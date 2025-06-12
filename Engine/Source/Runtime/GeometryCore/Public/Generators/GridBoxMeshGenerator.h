@@ -122,7 +122,7 @@ public:
 							int SubDims[2];
 							SubDims[1 - WhichFace] = EdgeVert;
 							SubDims[WhichFace] = NTri[D[WhichFace][FaceDim]] * DSides[1-WhichFace];
-							int FaceV = ToFaceV(FaceDim, SubDims[0], SubDims[1]);
+							int FaceV = ToFaceV(FaceDim, SubDims[0], SubDims[1]); //-V614
 							FaceVertIndices[FaceInds[WhichFace]][FaceV] = CurrentVertIndex;
 						}
 						CurrentVertIndex++;
