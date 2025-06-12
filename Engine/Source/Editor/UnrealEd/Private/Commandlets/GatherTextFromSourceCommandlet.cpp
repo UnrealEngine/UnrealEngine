@@ -8,6 +8,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMath.h"
 #include "Internationalization/InternationalizationMetadata.h"
+#include "Internationalization/TextChar.h"
 #include "Internationalization/TextNamespaceUtil.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/AsciiSet.h"
@@ -829,7 +830,7 @@ FString UGatherTextFromSourceCommandlet::UnescapeLiteralCharacterEscapeSequences
 						const uint32 UnicodeCodepoint = (uint32)FCString::Strtoi(*EscapedLiteralCharacter, nullptr, 16);
 
 						FString UnicodeString;
-						if (FUnicodeChar::CodepointToString(UnicodeCodepoint, UnicodeString))
+						if (FTextChar::ConvertCodepointToString(UnicodeCodepoint, UnicodeString))
 						{
 							RetString.Append(MoveTemp(UnicodeString));
 						}
@@ -845,7 +846,7 @@ FString UGatherTextFromSourceCommandlet::UnescapeLiteralCharacterEscapeSequences
 						const uint32 UnicodeCodepoint = (uint32)FCString::Strtoi(*EscapedLiteralCharacter, nullptr, 16);
 
 						FString UnicodeString;
-						if (FUnicodeChar::CodepointToString(UnicodeCodepoint, UnicodeString))
+						if (FTextChar::ConvertCodepointToString(UnicodeCodepoint, UnicodeString))
 						{
 							RetString.Append(MoveTemp(UnicodeString));
 						}
@@ -870,7 +871,7 @@ FString UGatherTextFromSourceCommandlet::UnescapeLiteralCharacterEscapeSequences
 						const uint32 UnicodeCodepoint = (uint32)FCString::Strtoui64(*EscapedLiteralCharacter, nullptr, 16);
 
 						FString UnicodeString;
-						if (FUnicodeChar::CodepointToString(UnicodeCodepoint, UnicodeString))
+						if (FTextChar::ConvertCodepointToString(UnicodeCodepoint, UnicodeString))
 						{
 							RetString.Append(MoveTemp(UnicodeString));
 						}
@@ -886,7 +887,7 @@ FString UGatherTextFromSourceCommandlet::UnescapeLiteralCharacterEscapeSequences
 						const uint32 UnicodeCodepoint = (uint32)FCString::Strtoui64(*EscapedLiteralCharacter, nullptr, 16);
 
 						FString UnicodeString;
-						if (FUnicodeChar::CodepointToString(UnicodeCodepoint, UnicodeString))
+						if (FTextChar::ConvertCodepointToString(UnicodeCodepoint, UnicodeString))
 						{
 							RetString.Append(MoveTemp(UnicodeString));
 						}
@@ -1743,7 +1744,7 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::SetDefine(const F
 	}
 	else if (!ExcludedRegion)
 	{
-		if (InDefineCtx.StartsWith(LocNamespaceString, ESearchCase::CaseSensitive) && InDefineCtx.IsValidIndex(LocNamespaceString.Len()) && (FText::IsWhitespace(InDefineCtx[LocNamespaceString.Len()]) || InDefineCtx[LocNamespaceString.Len()] == TEXT('"')))
+		if (InDefineCtx.StartsWith(LocNamespaceString, ESearchCase::CaseSensitive) && InDefineCtx.IsValidIndex(LocNamespaceString.Len()) && (FTextChar::IsWhitespace(InDefineCtx[LocNamespaceString.Len()]) || InDefineCtx[LocNamespaceString.Len()] == TEXT('"')))
 		{
 			// #define LOCTEXT_NAMESPACE <namespace>
 			if (WithinNamespaceDefineLineNumber != INDEX_NONE)
@@ -2679,7 +2680,7 @@ void UGatherTextFromSourceCommandlet::FNestedMacroDescriptor::TryParse(const FSt
 	if (Pos > 0)
 	{
 		TCHAR Char = Context.LineText[Pos - 1];
-		if (!FText::IsWhitespace(Char) && Char != TCHAR('(') && Char != TCHAR('{'))
+		if (!FTextChar::IsWhitespace(Char) && Char != TCHAR('(') && Char != TCHAR('{'))
 		{
 			return;
 		}

@@ -9,6 +9,7 @@
 #include "Internationalization/BreakIterator.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
+#include "Internationalization/TextChar.h"
 #include "Internationalization/TextTransformer.h"
 #include "Framework/Text/ShapedTextCache.h"
 
@@ -74,7 +75,7 @@ FTextLayout::FBreakCandidate FTextLayout::CreateBreakCandidate( int32& OutRunInd
 		WhitespaceStopIndex = StopIndex = FMath::Min( Range.EndIndex, CurrentBreak );
 		int32 BeginIndex = FMath::Max( PreviousBreak, Range.BeginIndex );
 
-		while( WhitespaceStopIndex > BeginIndex && FText::IsWhitespace( (*Line.Text)[ WhitespaceStopIndex - 1 ] ) )
+		while( WhitespaceStopIndex > BeginIndex && FTextChar::IsWhitespace( (*Line.Text)[ WhitespaceStopIndex - 1 ] ) )
 		{
 			--WhitespaceStopIndex;
 		}
@@ -2518,7 +2519,7 @@ FTextSelection FTextLayout::GetWordAt(const FTextLocation& Location) const
 		bool HasLetter = false;
 		for (int32 Index = CurrentBreak; Index < PreviousBreak; Index++)
 		{
-			if (!FText::IsWhitespace((*LineModel.Text)[Index]))
+			if (!FTextChar::IsWhitespace((*LineModel.Text)[Index]))
 			{
 				HasLetter = true;
 				break;

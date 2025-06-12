@@ -6,6 +6,7 @@
 #include "Misc/StringBuilder.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "Internationalization/TextChar.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -103,7 +104,7 @@ bool FStringUnicodeTest::RunTest(const FString& Parameters)
 
 	// Test data used to verify basic processing of a Unicode character outside the BMP
 	FString TestStr;
-	if (FUnicodeChar::CodepointToString(128512, TestStr))
+	if (FTextChar::ConvertCodepointToString(128512, TestStr))
 	{
 		// Verify that the string can be serialized and deserialized without losing any data
 		{
@@ -132,7 +133,6 @@ bool FStringUnicodeTest::RunTest(const FString& Parameters)
 			DoTest(TEXT("FromUtf16"), FromUtf16, *TestStr);
 		}
 	}
-
 
 	return true;
 }

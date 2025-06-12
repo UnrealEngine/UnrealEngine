@@ -3,6 +3,7 @@
 #include "TextLocalizationResourceGenerator.h"
 
 #include "Internationalization/Culture.h"
+#include "Internationalization/TextChar.h"
 #include "Internationalization/TextLocalizationResource.h"
 #include "LocTextHelper.h"
 #include "Logging/StructuredLog.h"
@@ -183,7 +184,7 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 					auto IsUnsafeWhitespace = [](const TCHAR InChar)
 						{
 							// Unsafe whitespace is any whitespace character, except new-lines
-							return FText::IsWhitespace(InChar) && !(InChar == TEXT('\r') || InChar == TEXT('\n'));
+							return FTextChar::IsWhitespace(InChar) && !(InChar == TEXT('\r') || InChar == TEXT('\n'));
 						};
 
 					if (IsUnsafeWhitespace(TranslationText.Text[0]) || IsUnsafeWhitespace(TranslationText.Text[TranslationText.Text.Len() - 1]))

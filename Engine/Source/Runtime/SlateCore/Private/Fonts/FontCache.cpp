@@ -5,6 +5,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Algo/Find.h"
 #include "Application/SlateApplicationBase.h"
+#include "Internationalization/TextChar.h"
 #include "Fonts/FontCacheFreeType.h"
 #include "Fonts/FontCacheHarfBuzz.h"
 #include "Fonts/FontCacheCompositeFont.h"
@@ -844,7 +845,7 @@ const FCharacterEntry* FCharacterList::CacheCharacter(TCHAR Character)
 
 			const bool bHasKerning = FT_HAS_KERNING(FaceGlyphData.FaceAndMemory->GetFace()) != 0;
 
-			const bool bIsWhitespace = FText::IsWhitespace(Character);
+			const bool bIsWhitespace = FTextChar::IsWhitespace(Character);
 			const uint32 GlyphIndex = FT_Get_Char_Index(FaceGlyphData.FaceAndMemory->GetFace(), Character);
 
 			int16 XAdvance = 0;

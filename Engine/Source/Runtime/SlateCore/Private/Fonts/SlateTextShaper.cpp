@@ -5,6 +5,7 @@
 #include "Fonts/SlateFontRenderer.h"
 #include "Fonts/FontProviderInterface.h"
 #include "Internationalization/BreakIterator.h"
+#include "Internationalization/TextChar.h"
 #include "SlateGlobals.h"
 
 #include <limits>
@@ -18,7 +19,7 @@ namespace
 
 bool RenderCodepointAsWhitespace(const TCHAR InCodepoint)
 {
-	return FText::IsWhitespace(InCodepoint)
+	return FTextChar::IsWhitespace(InCodepoint)
 		|| InCodepoint == TEXT('\u200B')	// Zero Width Space
 		|| InCodepoint == TEXT('\u2009')	// Thin Space
 		|| InCodepoint == TEXT('\u202F');	// Narrow No-Break Space

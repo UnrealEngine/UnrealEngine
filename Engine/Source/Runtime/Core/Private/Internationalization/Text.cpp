@@ -332,7 +332,7 @@ bool FText::IsEmptyOrWhitespace() const
 
 	for( const TCHAR Character : DisplayString )
 	{
-		if (!IsWhitespace(Character))
+		if (!FTextChar::IsWhitespace(Character))
 		{
 			return false;
 		}
@@ -372,7 +372,7 @@ FText FText::TrimPreceding( const FText& InText )
 	int32 StartPos = 0;
 	while (StartPos < CurrentString.Len())
 	{
-		if (!FText::IsWhitespace(CurrentString[StartPos]))
+		if (!FTextChar::IsWhitespace(CurrentString[StartPos]))
 		{
 			break;
 		}
@@ -398,7 +398,7 @@ FText FText::TrimTrailing( const FText& InText )
 	int32 EndPos = CurrentString.Len() - 1;
 	while (EndPos >= 0)
 	{
-		if (!FText::IsWhitespace(CurrentString[EndPos]))
+		if (!FTextChar::IsWhitespace(CurrentString[EndPos]))
 		{
 			break;
 		}
@@ -424,7 +424,7 @@ FText FText::TrimPrecedingAndTrailing( const FText& InText )
 	int32 StartPos = 0;
 	while (StartPos < CurrentString.Len())
 	{
-		if (!FText::IsWhitespace(CurrentString[StartPos]))
+		if (!FTextChar::IsWhitespace(CurrentString[StartPos]))
 		{
 			break;
 		}
@@ -435,7 +435,7 @@ FText FText::TrimPrecedingAndTrailing( const FText& InText )
 	int32 EndPos = CurrentString.Len() - 1;
 	while (EndPos > StartPos)
 	{
-		if (!FText::IsWhitespace(CurrentString[EndPos]))
+		if (!FTextChar::IsWhitespace(CurrentString[EndPos]))
 		{
 			break;
 		}
@@ -1332,7 +1332,7 @@ bool FText::ShouldGatherForLocalization() const
 	{
 		for(int32 i = 0; i < String.Len(); ++i)
 		{
-			if( !FText::IsWhitespace( String[i] ) )
+			if( !FTextChar::IsWhitespace( String[i] ) )
 			{
 				return false;
 			}

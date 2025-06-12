@@ -27,6 +27,7 @@
 #include "ProfilingDebugging/MetadataTrace.h"
 #include "Containers/Set.h"
 #include "Internationalization/Text.h"
+#include "Internationalization/TextChar.h"
 #include "Internationalization/Internationalization.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/FileManager.h"
@@ -3943,7 +3944,7 @@ bool FName::IsValidXName(const FStringView& InName, const FString& InInvalidChar
 				
 				for (TCHAR ch : MatchedInvalidChars)
 				{
-					if (FText::IsWhitespace(ch))
+					if (FTextChar::IsWhitespace(ch))
 					{
 						InvalidCharacters.Appendf(TEXT(" U+%04X"), ch);
 						continue;
@@ -3980,7 +3981,7 @@ FString FName::SanitizeWhitespace(const FString& FNameString)
 
 	for (const TCHAR CurrentChar : FNameString)
 	{
-		if (!FText::IsWhitespace(CurrentChar) || (CurrentChar == ' ' || CurrentChar =='\t'))
+		if (!FTextChar::IsWhitespace(CurrentChar) || (CurrentChar == ' ' || CurrentChar =='\t'))
 		{
 			ReturnStr.AppendChar(CurrentChar);
 		}	

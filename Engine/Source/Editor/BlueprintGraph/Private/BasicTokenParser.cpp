@@ -4,6 +4,7 @@
 
 #include "HAL/UnrealMemory.h"
 #include "Internationalization/Internationalization.h"
+#include "Internationalization/TextChar.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Math/UnrealMathSSE.h"
@@ -233,7 +234,7 @@ namespace BasicTokenParserImpl
 	//------------------------------------------------------------------------------
 	static bool IsWhitespace(TCHAR c)
 	{
-		return FText::IsWhitespace(c);
+		return FTextChar::IsWhitespace(c);
 	}
 
 	//------------------------------------------------------------------------------
@@ -855,7 +856,7 @@ TCHAR FBasicTokenParser::GetLeadingChar()
 			{
 				MultipleNewlines = true;
 			}
-		} while (FText::IsWhitespace(c));
+		} while (FTextChar::IsWhitespace(c));
 
 		if (c != TEXT('/') || PeekChar() != TEXT('/'))
 		{

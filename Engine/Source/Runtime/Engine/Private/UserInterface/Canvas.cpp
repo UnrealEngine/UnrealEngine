@@ -19,6 +19,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "EngineFontServices.h"
 #include "Internationalization/BreakIterator.h"
+#include "Internationalization/TextChar.h"
 #include "Misc/CoreDelegates.h"
 #include "RHIStaticStates.h"
 #include "ClearQuad.h"
@@ -165,7 +166,7 @@ bool FCanvasWordWrapper::ProcessLine(FWrappingState& WrappingState)
 			--BreakIndex;			
 		}
 
-		while (BreakIndex > 0 && FText::IsWhitespace(WrappingState.String[BreakIndex - 1]))
+		while (BreakIndex > 0 && FTextChar::IsWhitespace(WrappingState.String[BreakIndex - 1]))
 		{
 			--BreakIndex;
 		}
@@ -177,7 +178,7 @@ bool FCanvasWordWrapper::ProcessLine(FWrappingState& WrappingState)
 			bHasAddedLine = true;
 		}
 
-		while (NextStartIndex < StringLength && FText::IsWhitespace(WrappingState.String[NextStartIndex]))
+		while (NextStartIndex < StringLength && FTextChar::IsWhitespace(WrappingState.String[NextStartIndex]))
 		{
 			++NextStartIndex;
 		}
