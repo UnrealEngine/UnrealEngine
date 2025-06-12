@@ -19,7 +19,7 @@ struct FNDIDistributionIntArrayEntry
 	// Used to determine the probability this value will be selected when using random
 	// The higher the weight relative to the other weights the higher the chance this value is selected
 	UPROPERTY(EditAnywhere, Category="Entry")
-	float Weight = 0.0f;
+	float Weight = 1.0f;
 
 	bool operator==(const FNDIDistributionIntArrayEntry& Other) const
 	{

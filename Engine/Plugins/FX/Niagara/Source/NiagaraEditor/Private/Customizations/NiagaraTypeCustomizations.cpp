@@ -228,10 +228,14 @@ FText FNiagaraVariableAttributeBindingCustomization::GetTooltipText() const
 {
 	if (OwningVersionedEmitter.Emitter && TargetVariableBinding)
 	{
-		FString DefaultValueStr = TargetVariableBinding->GetDefaultValueString();
+		FText TooltipDesc = FText::Format(LOCTEXT("AttributeBindingTooltip", "Use the variable \"{0}\" if it exists."), FText::FromName(TargetVariableBinding->GetName()));
 
-		FText TooltipDesc = FText::Format(LOCTEXT("AttributeBindingTooltip", "Use the variable \"{0}\" if it exists, otherwise use the default \"{1}\" "), FText::FromName(TargetVariableBinding->GetName()),
-			FText::FromString(DefaultValueStr));
+		const FString DefaultValueStr = TargetVariableBinding->GetDefaultValueString();
+		if (DefaultValueStr.Len() > 0)
+		{
+			TooltipDesc = FText::Format(LOCTEXT("AttributeBindingTooltipValue", "{0}.  Use the value \"{1}\" it the variable does not eixst."), TooltipDesc, FText::FromString(DefaultValueStr));
+		}
+
 		return TooltipDesc;
 	}
 	return FText::FromString(TEXT("Missing"));
