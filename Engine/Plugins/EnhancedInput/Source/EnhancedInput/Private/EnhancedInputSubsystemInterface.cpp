@@ -201,6 +201,11 @@ void IEnhancedInputSubsystemInterface::StopContinuousInputInjectionForPlayerMapp
 	}
 }
 
+bool IEnhancedInputSubsystemInterface::HasContinuousInputInjectionForAction(const UInputAction* Action) const
+{
+	return const_cast<IEnhancedInputSubsystemInterface*>(this)->GetContinuouslyInjectedInputs().Contains(Action);
+}
+
 void IEnhancedInputSubsystemInterface::InjectInputVectorForPlayerMapping(const FName MappingName, FVector Value, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers)
 {
 	if (const UEnhancedInputUserSettings* UserSettings = GetUserSettings())

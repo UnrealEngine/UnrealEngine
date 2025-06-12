@@ -241,6 +241,11 @@ public:
 	UE_API virtual void StopContinuousInputInjectionForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName);
 	
 	/**
+	 * Determines if there is a continuous input injection for the given action.
+	 */
+	UE_API bool HasContinuousInputInjectionForAction(const UInputAction* Action) const;
+	
+	/**
 	 * Remove all applied mapping contexts.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input")
