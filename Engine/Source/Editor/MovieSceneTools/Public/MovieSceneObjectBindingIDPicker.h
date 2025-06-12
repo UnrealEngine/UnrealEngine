@@ -76,6 +76,9 @@ protected:
 	/** Whether there are multiple values */
 	virtual bool HasMultipleValues() const { return false; }
 
+	/** Checks if node is allowed by this binding */
+	UE_API virtual bool IsNodeAllowed(const TSharedPtr<FSequenceBindingNode>& Node) const;
+
 protected:
 
 	/** Initialize this class - rebuilds sequence hierarchy data and available IDs from the source sequence */

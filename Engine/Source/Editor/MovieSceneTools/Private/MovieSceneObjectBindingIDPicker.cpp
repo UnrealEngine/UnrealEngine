@@ -71,7 +71,7 @@ void FMovieSceneObjectBindingIDPicker::OnGetMenuContent(FMenuBuilder& MenuBuilde
 
 	bool bHadAnyEntries = false;
 
-	if (Node->BindingID.Guid.IsValid() && IsClassAllowed(Node))
+	if (Node->BindingID.Guid.IsValid() && IsNodeAllowed(Node))
 	{
 		bHadAnyEntries = true;
 		MenuBuilder.AddMenuEntry(
@@ -103,7 +103,7 @@ void FMovieSceneObjectBindingIDPicker::OnGetMenuContent(FMenuBuilder& MenuBuilde
 					);
 			}
 		}
-		else if (IsClassAllowed(Child))
+		else if (IsNodeAllowed(Child))
 		{
 			bHadAnyEntries = true;
 			MenuBuilder.AddMenuEntry(
@@ -213,10 +213,15 @@ FReply FMovieSceneObjectBindingIDPicker::AttemptBindingFixup()
 	return FReply::Handled();
 }
 
+bool FMovieSceneObjectBindingIDPicker::IsNodeAllowed(const TSharedPtr<FSequenceBindingNode>& Node) const
+{
+	return IsClassAllowed(Node);
+}
+
 bool FMovieSceneObjectBindingIDPicker::IsClassAllowed(const TSharedPtr<FSequenceBindingNode>& Node) const
 {
 	const UClass* InClass = nullptr;
-	auto BindingID = Node->BindingID;
+	const UE::MovieScene::FFixedObjectBindingID& BindingID = Node->BindingID;
 
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	UMovieSceneSequence* BindSequence = Sequencer.IsValid() ? Sequencer->GetEvaluationState()->FindSequence(BindingID.SequenceID) : nullptr;

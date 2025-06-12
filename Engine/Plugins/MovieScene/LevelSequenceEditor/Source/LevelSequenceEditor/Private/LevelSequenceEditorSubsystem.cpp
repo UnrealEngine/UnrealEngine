@@ -11,6 +11,7 @@
 #include "ISceneOutliner.h"
 #include "LevelSequenceEditorCommands.h"
 #include "MovieScenePossessable.h"
+#include "SequenceBindingTree.h"
 #include "SequencerSettings.h"
 #include "MovieScene.h"
 #include "MovieSceneSpawnable.h"
@@ -140,6 +141,18 @@ namespace UE::Sequencer
 				}
 			}
 			return FMovieSceneObjectBindingID();
+		}
+
+		bool IsNodeAllowed(const TSharedPtr<FSequenceBindingNode>& Node) const override
+		{
+			// Disallow picking a binding from this current sequence
+			const UE::MovieScene::FFixedObjectBindingID &BindingID = Node->BindingID;
+			if (BindingID.SequenceID == LocalSequenceID)
+			{
+				return false;
+			}
+
+			return FMovieSceneObjectBindingIDPicker::IsNodeAllowed(Node);
 		}
 
 	private:
