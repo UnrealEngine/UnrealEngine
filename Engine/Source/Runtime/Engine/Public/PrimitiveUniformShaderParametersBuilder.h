@@ -39,7 +39,6 @@ public:
 		bReceivesDecals								= false;
 		bUseSingleSampleShadowFromStationaryLights	= false;
 		bUseVolumetricLightmap						= false;
-		bCacheShadowAsStatic						= false;
 		bOutputVelocity								= false;
 		bHasRayTracingRepresentation				= false;
 		bHasCapsuleRepresentation					= false;
@@ -54,7 +53,6 @@ public:
 		bHasInstanceDrawDistanceCull				= false;
 		bHasWPODisableDistance						= false;
 		bHasAlwaysEvaluateWPOMaterials				= false;
-		bWritesCustomDepthStencil					= false;
 		bReverseCulling								= false;
 		bHoldout									= false;
 		bDisableMaterialInvalidations				= false;
@@ -118,7 +116,6 @@ public:
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			CastShadow);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			UseSingleSampleShadowFromStationaryLights);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			UseVolumetricLightmap);
-	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			CacheShadowAsStatic);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			OutputVelocity);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			EvaluateWorldPositionOffset);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			VisibleInGame);
@@ -312,7 +309,6 @@ public:
 			break;
 		}
 		Parameters.CustomStencilValueAndMask = (GPUStencilMask << 8u) | StencilValue;
-		bWritesCustomDepthStencil = true;
 
 		return *this;
 	}
@@ -416,7 +412,6 @@ public:
 		Parameters.Flags |= bHasCapsuleRepresentation ? PRIMITIVE_SCENE_DATA_FLAG_HAS_CAPSULE_REPRESENTATION : 0u;
 		Parameters.Flags |= bUseSingleSampleShadowFromStationaryLights ? PRIMITIVE_SCENE_DATA_FLAG_USE_SINGLE_SAMPLE_SHADOW_SL : 0u;
 		Parameters.Flags |= (bUseVolumetricLightmap && bUseSingleSampleShadowFromStationaryLights) ? PRIMITIVE_SCENE_DATA_FLAG_USE_VOLUMETRIC_LM_SHADOW_SL : 0u;
-		Parameters.Flags |= bCacheShadowAsStatic ? PRIMITIVE_SCENE_DATA_FLAG_CACHE_SHADOW_AS_STATIC : 0u;
 		Parameters.Flags |= bOutputVelocity ? PRIMITIVE_SCENE_DATA_FLAG_OUTPUT_VELOCITY : 0u;
 		Parameters.Flags |= bEvaluateWorldPositionOffset ? PRIMITIVE_SCENE_DATA_FLAG_EVALUATE_WORLD_POSITION_OFFSET : 0u;
 		Parameters.Flags |= (Parameters.LocalToRelativeWorld.RotDeterminant() < 0.0f) ? PRIMITIVE_SCENE_DATA_FLAG_DETERMINANT_SIGN : 0u;
@@ -431,7 +426,6 @@ public:
 		Parameters.Flags |= bHasInstanceDrawDistanceCull ? PRIMITIVE_SCENE_DATA_FLAG_INSTANCE_DRAW_DISTANCE_CULL : 0u;
 		Parameters.Flags |= bHasWPODisableDistance ? PRIMITIVE_SCENE_DATA_FLAG_WPO_DISABLE_DISTANCE : 0u;
 		Parameters.Flags |= bHasAlwaysEvaluateWPOMaterials ? PRIMITIVE_SCENE_DATA_FLAG_HAS_ALWAYS_EVALUATE_WPO_MATERIALS : 0u;
-		Parameters.Flags |= bWritesCustomDepthStencil ? PRIMITIVE_SCENE_DATA_FLAG_WRITES_CUSTOM_DEPTH_STENCIL : 0u;
 #if SUPPORT_REVERSE_CULLING_IN_NANITE
 		Parameters.Flags |= bReverseCulling ? PRIMITIVE_SCENE_DATA_FLAG_REVERSE_CULLING : 0u;
 #endif
@@ -477,7 +471,6 @@ private:
 	uint32 bReceivesDecals : 1;
 	uint32 bUseSingleSampleShadowFromStationaryLights : 1;
 	uint32 bUseVolumetricLightmap : 1;
-	uint32 bCacheShadowAsStatic : 1;
 	uint32 bOutputVelocity : 1;
 	uint32 bEvaluateWorldPositionOffset : 1;
 	uint32 bCastShadow : 1;
@@ -502,7 +495,6 @@ private:
 	uint32 bHasInstanceDrawDistanceCull : 1;
 	uint32 bHasWPODisableDistance : 1;
 	uint32 bHasAlwaysEvaluateWPOMaterials : 1;
-	uint32 bWritesCustomDepthStencil : 1;
 	uint32 bReverseCulling: 1;
 	uint32 bHoldout : 1;
 	uint32 bDisableMaterialInvalidations : 1;

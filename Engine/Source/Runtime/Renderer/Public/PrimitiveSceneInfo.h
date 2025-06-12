@@ -540,9 +540,10 @@ public:
 	FString GetFullnameForDebuggingOnly() const;
 	/** Return primitive Owner actor name (for debugging only). */
 	FString GetOwnerActorNameOrLabelForDebuggingOnly() const;
+	UE_DEPRECATED(5.7, "Unused")
 	inline bool ShouldCacheShadowAsStatic() const
 	{
-		return bCacheShadowAsStatic;
+		return false;
 	}
 
 	inline FMeshDrawCommandPrimitiveIdInfo GetMDCIdInfo() const { return FMeshDrawCommandPrimitiveIdInfo(PackedIndex, PersistentIndex, InstanceSceneDataOffset);}
@@ -611,9 +612,6 @@ private:
 
 	/** True if the primitive registered with velocity data and needs to remove itself when being removed from the scene. */
 	bool bRegisteredWithVelocityData : 1;
-
-	/** True if the primitive should be treated as static for the purpose of caching shadows */
-	bool bCacheShadowAsStatic : 1;
 
 	/** True if the Nanite raster bins were registered with custom depth enabled */
 	bool bNaniteRasterBinsRenderCustomDepth : 1;

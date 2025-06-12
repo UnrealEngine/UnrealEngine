@@ -932,7 +932,6 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 	if (PrimitiveSceneInfo != nullptr)
 	{
 		Builder.LightmapDataIndex(PrimitiveSceneInfo->GetLightmapDataOffset())
-			.CacheShadowAsStatic(PrimitiveSceneInfo->ShouldCacheShadowAsStatic())
 			.InstanceSceneDataOffset(PrimitiveSceneInfo->GetInstanceSceneDataOffset())
 			.NumInstanceSceneDataEntries(PrimitiveSceneInfo->GetNumInstanceSceneDataEntries())
 			.InstancePayloadDataOffset(PrimitiveSceneInfo->GetInstancePayloadDataOffset())
