@@ -73,7 +73,7 @@ struct FSamplingProfiler final : FRunnable
 
 	// FRunnable Interface
 	COREUOBJECT_API uint32 Run() override;
-	COREUOBJECT_API void Stop() override { bStopRequested.store(true, std::memory_order_seq_cst); }
+	void Stop() override { bStopRequested.store(true, std::memory_order_seq_cst); }
 	COREUOBJECT_API void Exit() override;
 	// ~FRunnable Interface
 

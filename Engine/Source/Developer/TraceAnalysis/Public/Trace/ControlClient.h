@@ -62,8 +62,8 @@ public:
     UE_API void Send(const TCHAR* Command);
 
 private:
-    UE_API void        FormatAndSend(const TCHAR* Format, ...);
-    UE_API void        Send(const uint8* Data, int Length);
+    void        FormatAndSend(const TCHAR* Format, ...);
+    void        Send(const uint8* Data, int Length);
     FSocket*    Socket = nullptr;
 };
 

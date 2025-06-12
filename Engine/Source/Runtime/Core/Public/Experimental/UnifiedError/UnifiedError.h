@@ -239,7 +239,7 @@ namespace UE::UnifiedError
 		/// </summary>
 		/// <param name="Error"></param>
 		/// <param name="OutProperties"></param>
-		CORE_API virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const = 0;
+		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const = 0;
 
 		/// <summary>
 		/// GetInnerErrorDetails; Exposes inner error details to FError, if this ErrorDetails allows inner details
@@ -266,8 +266,8 @@ namespace UE::UnifiedError
 		virtual FAnyString GetModuleIdString(const FError& Error) const = 0;
 */
 
-		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
-		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeNameForLog() const = 0;
+		virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
+		virtual const FAnsiStringView GetErrorDetailsTypeNameForLog() const = 0;
 		virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const =0;
 
 

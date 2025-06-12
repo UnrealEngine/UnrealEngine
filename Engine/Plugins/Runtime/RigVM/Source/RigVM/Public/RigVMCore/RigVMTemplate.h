@@ -465,7 +465,7 @@ public:
 
 	// returns the number of permutations supported by this template
 	RIGVM_API int32 NumPermutations() const;
-	RIGVM_API int32 NumPermutations_NoLock(const FRigVMRegistryHandle& InRegistry) const { return Permutations.Num(); }
+	int32 NumPermutations_NoLock(const FRigVMRegistryHandle& InRegistry) const { return Permutations.Num(); }
 
 	// returns the first / primary permutation of the template
 	RIGVM_API const FRigVMFunction* GetPrimaryPermutation() const;

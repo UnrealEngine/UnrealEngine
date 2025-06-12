@@ -37,7 +37,7 @@ protected:
 
 struct FRigVMRegistryHandleLock : public FRigVMRegistryHandle
 {
-	UE_API FRigVMRegistryHandleLock(const FRigVMRegistry_NoLock* InRegistry, bool bInLockEnabled)
+	FRigVMRegistryHandleLock(const FRigVMRegistry_NoLock* InRegistry, bool bInLockEnabled)
 		: FRigVMRegistryHandle(InRegistry)
 		, bLockEnabled(bInLockEnabled)
 	{

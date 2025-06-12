@@ -54,7 +54,7 @@ public:
 	};
 
 	// returns true for the singleton global registry
-	UE_API bool IsGlobalRegistry() const { return bIsGlobalRegistry; }
+	bool IsGlobalRegistry() const { return bIsGlobalRegistry; }
 
 	// returns the handle referring to this hierarchy
 	UE_API const FRigVMRegistryHandle& GetHandle_NoLock() const;

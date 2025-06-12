@@ -169,7 +169,7 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 		bIsReady = true;
 	}
 
-	NAVIGATIONSYSTEM_API inline void SetNavigationDataUsed(const ANavigationData* const NewData);
+	inline void SetNavigationDataUsed(const ANavigationData* const NewData);
 
 	inline ANavigationData* GetNavigationDataUsed() const
 	{

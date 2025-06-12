@@ -58,7 +58,7 @@ using FElectraTextureSamplePtr = TSharedPtr<FElectraTextureSampleLinux, ESPMode:
 using FElectraTextureSampleRef = TSharedRef<FElectraTextureSampleLinux, ESPMode::ThreadSafe>;
 using FElectraTextureSample = FElectraTextureSampleLinux;
 
-class ELECTRASAMPLES_API FElectraTextureSamplePool : public TMediaObjectPool<FElectraTextureSample, FElectraTextureSamplePool>
+class FElectraTextureSamplePool : public TMediaObjectPool<FElectraTextureSample, FElectraTextureSamplePool>
 {
 	using TextureSample = FElectraTextureSample;
 public:

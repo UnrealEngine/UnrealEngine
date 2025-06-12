@@ -36,7 +36,7 @@ public:
 		virtual void RequestSurface(TWeakPtr<ISurfaceRequestCallback, ESPMode::ThreadSafe> InRequestCallback) = 0;
 	};
 
-	static ELECTRADECODERS_API const FName OptionKeyOutputTexturePoolID()
+	static const FName OptionKeyOutputTexturePoolID()
 	{ return TEXT("output_texturepool_id"); }
 	static ELECTRADECODERS_API int64 RegisterOutputTexturePool(TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> InTexturePool);
 	static ELECTRADECODERS_API void UnregisterOutputTexturePool(int64 InTexturePoolID);

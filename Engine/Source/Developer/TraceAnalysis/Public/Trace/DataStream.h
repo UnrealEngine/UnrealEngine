@@ -103,8 +103,8 @@ private:
 	UE_API virtual uint32 Run() override;
 	UE_API virtual void Stop() override;
 	
-	UE_API void Accept();
-	UE_API bool CreateSocket(uint16 Port);
+	void Accept();
+	bool CreateSocket(uint16 Port);
 
 private:
 	TUniquePtr<struct FDirectSocketContext> AsioContext;

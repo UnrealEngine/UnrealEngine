@@ -129,23 +129,23 @@ private:
 	/**
 	 * Constructor
 	 */
-	UE_API FInstalledPlatformInfo();
+	FInstalledPlatformInfo();
 
 	/**
 	 * Parse platform configuration info from a config file entry
 	 */
-	UE_API void ParsePlatformConfiguration(FString PlatformConfiguration);
+	void ParsePlatformConfiguration(FString PlatformConfiguration);
 
 	/**
 	 * Given a filter function, checks whether any configuration passes that filter and has required file
 	 */
-	UE_API bool ContainsValidConfiguration(TFunctionRef<bool(const FInstalledPlatformConfiguration)> ConfigFilter) const;
+	bool ContainsValidConfiguration(TFunctionRef<bool(const FInstalledPlatformConfiguration)> ConfigFilter) const;
 
 	/**
 	 * Given a filter function, checks whether any configuration passes that filter
 	 * Doesn't check whether required file exists, so that we can find platforms that can be optionally installed
 	 */
-	UE_API bool ContainsMatchingConfiguration(TFunctionRef<bool(const FInstalledPlatformConfiguration)> ConfigFilter) const;
+	bool ContainsMatchingConfiguration(TFunctionRef<bool(const FInstalledPlatformConfiguration)> ConfigFilter) const;
 
 	/** List of installed platform configuration combinations */
 	TArray<FInstalledPlatformConfiguration> InstalledPlatformConfigurations;

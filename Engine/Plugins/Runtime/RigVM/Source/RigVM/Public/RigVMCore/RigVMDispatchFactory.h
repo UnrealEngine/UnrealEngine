@@ -71,7 +71,7 @@ public:
 	RIGVM_API FName GetFactoryName() const;
 
 	// returns the index of this factory in its registry
-	RIGVM_API int32 GetFactoryIndex() const { return FactoryIndex; }
+	int32 GetFactoryIndex() const { return FactoryIndex; }
 
 	// returns the struct for this dispatch factory
 	UScriptStruct* GetScriptStruct() const { return FactoryScriptStruct; };

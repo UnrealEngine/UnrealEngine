@@ -7,14 +7,16 @@
 #include "InputActionValue.h"
 #include "InputModifier_ModularVehicleSmooth.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 /**
  * UInputModifier_ModularVehicleSmooth
  *
  * Add this as a Modifier on any float‐based Action (e.g. “Steer”) to get a
  * smoother, “lagged” feel. To match the behaviour of the OG chaos vehicle plugin
  */
-UCLASS(BlueprintType, meta = (DisplayName = "Modular Vehicle Smooth Modifier"))
-class CHAOSMODULARVEHICLEENGINE_API UInputModifier_ModularVehicleSmooth : public UInputModifier
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "Modular Vehicle Smooth Modifier"))
+class UInputModifier_ModularVehicleSmooth : public UInputModifier
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,9 @@ public:
 	float RiseRate = 10.0f;
 
 protected:
-	virtual FInputActionValue ModifyRaw_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) override;
+	UE_API virtual FInputActionValue ModifyRaw_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) override;
 
 	float PreviousValue = 0.0f;
 };
+
+#undef UE_API

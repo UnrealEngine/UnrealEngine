@@ -5,7 +5,7 @@
 #include "Engine/Texture.h"
 #include "MaterialCacheVirtualTextureInterface.generated.h"
 
-class ENGINE_API FMaterialCacheVirtualTextureRenderProxyInterface
+class FMaterialCacheVirtualTextureRenderProxyInterface
 {
 public:
 	virtual ~FMaterialCacheVirtualTextureRenderProxyInterface() = default;
@@ -24,8 +24,8 @@ public:
 	}
 };
 
-UCLASS(Abstract)
-class ENGINE_API UMaterialCacheVirtualTextureInterface : public UTexture
+UCLASS(MinimalAPI, Abstract)
+class UMaterialCacheVirtualTextureInterface : public UTexture
 {
 public:
 	GENERATED_BODY()
