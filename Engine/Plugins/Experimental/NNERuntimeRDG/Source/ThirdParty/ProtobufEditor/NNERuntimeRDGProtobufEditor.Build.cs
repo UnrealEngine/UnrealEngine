@@ -5,6 +5,18 @@ using System.IO;
 
 public class NNERuntimeRDGProtobufEditor : ModuleRules
 {
+	static private string GetPlatformDir(ReadOnlyTargetRules Target)
+	{
+		string PlatformDir = Target.Platform.ToString();
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PlatformDir = Path.Combine(PlatformDir, Target.Architecture.WindowsLibDir);
+		}
+
+		return PlatformDir;
+	}
+
 	public NNERuntimeRDGProtobufEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		Type = ModuleType.External;
@@ -17,13 +29,12 @@ public class NNERuntimeRDGProtobufEditor : ModuleRules
 		PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "include"));
 
 		string LibraryName = "libprotobuf-lite";
-		string PlatformDir = Target.Platform.ToString();
+		string PlatformDir = GetPlatformDir(Target);
 		string LibraryPath = Path.Combine(ModuleDirectory, "lib", PlatformDir);
 		
 		string LibPlatformExtension = "";
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			LibraryPath = Path.Combine( LibraryPath, Target.Architecture.WindowsLibDir, "Release");
 			LibPlatformExtension = ".lib";
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)

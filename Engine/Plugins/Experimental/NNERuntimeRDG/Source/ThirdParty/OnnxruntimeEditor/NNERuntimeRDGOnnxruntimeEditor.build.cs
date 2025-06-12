@@ -7,6 +7,18 @@ using UnrealBuildTool;
 
 public class NNERuntimeRDGOnnxruntimeEditor : ModuleRules
 {
+	static private string GetPlatformDir(ReadOnlyTargetRules Target)
+	{
+		string PlatformDir = Target.Platform.ToString();
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PlatformDir = Path.Combine(PlatformDir, Target.Architecture.WindowsLibDir);
+		}
+
+		return PlatformDir;
+	}
+
 	public NNERuntimeRDGOnnxruntimeEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		Type = ModuleType.External;
@@ -18,7 +30,8 @@ public class NNERuntimeRDGOnnxruntimeEditor : ModuleRules
 
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Internal"));
 
-		string OrtPlatformRelativePath = Path.Combine("Binaries", "ThirdParty", "OnnxruntimeEditor", Target.Platform.ToString());
+		string PlatformDir = GetPlatformDir(Target);
+		string OrtPlatformRelativePath = Path.Combine("Binaries", "ThirdParty", "OnnxruntimeEditor", PlatformDir);
 		string OrtPlatformPath = Path.Combine(PluginDirectory, OrtPlatformRelativePath);
 		
 		string SharedLibBaseName = "runtimerdg_onnxruntime";
