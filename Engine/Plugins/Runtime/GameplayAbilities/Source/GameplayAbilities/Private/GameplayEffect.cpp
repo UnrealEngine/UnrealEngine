@@ -842,6 +842,7 @@ void UGameplayEffect::ConvertUIComponent()
 		UIData = nullptr;
 	}
 }
+#endif //WITH_EDITOR
 
 EGameplayEffectStackingType UGameplayEffect::GetStackingType() const
 {
@@ -858,7 +859,6 @@ void UGameplayEffect::SetStackingType(EGameplayEffectStackingType InType)
 {
 	StackingType = InType;
 }
-#endif
 
 void UGameplayEffect::PreSave(FObjectPreSaveContext SaveContext)
 {
