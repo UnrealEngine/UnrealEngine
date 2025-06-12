@@ -171,10 +171,23 @@ namespace EpicGames.Horde
 		/// <returns>True if the identifier was parsed</returns>
 		public static bool TryParse(Utf8String text, out StringId id, [NotNullWhen(false)] out string? errorMessage)
 		{
-			if (text.Length > MaxLength)
+			return TryParse(text, MaxLength, out id, out errorMessage);
+		}
+
+		/// <summary>
+		/// Validates the given string as a StringId, normalizing it if necessary.
+		/// </summary>
+		/// <param name="text">Text to validate as a StringId</param>
+		/// <param name="maxLength">Max length allowed of the string, usually just the constant MaxLength</param>
+		/// <param name="id">Parsed identifier</param>
+		/// <param name="errorMessage">Error message if the id cannot be parsed</param>
+		/// <returns>True if the identifier was parsed</returns>
+		public static bool TryParse(Utf8String text, int maxLength, out StringId id, [NotNullWhen(false)] out string? errorMessage)
+		{
+			if (text.Length > maxLength)
 			{
 				id = default;
-				errorMessage = $"Id '{text}' is longer than {MaxLength} characters";
+				errorMessage = $"Id '{text}' is longer than {maxLength} characters";
 				return false;
 			}
 
@@ -210,7 +223,7 @@ namespace EpicGames.Horde
 		}
 
 		/// <summary>
-		/// Converts a utf8 string to lowercase
+		/// Converts an utf8 string to lowercase
 		/// </summary>
 		/// <param name="text"></param>
 		/// <returns></returns>

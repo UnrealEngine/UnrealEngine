@@ -29,7 +29,13 @@ namespace EpicGames.Horde.Storage
 		/// <param name="input">Unique id for the string</param>
 		public BucketId(string input)
 		{
-			_inner = new StringId(input);
+			StringId id;
+			if (!StringId.TryParse(new Utf8String(input), MaxLength, out id, out string? errorMessage))
+			{
+				throw new ArgumentException(errorMessage, nameof(input));
+			}
+
+			_inner = id;
 		}
 
 		/// <inheritdoc/>
@@ -49,6 +55,9 @@ namespace EpicGames.Horde.Storage
 
 		/// <inheritdoc cref="StringId.op_Inequality"/>
 		public static bool operator !=(BucketId left, BucketId right) => left._inner != right._inner;
+
+		// Increase the max length compared to normal string ids
+		private const int MaxLength = 256;
 	}
 
 	/// <summary>

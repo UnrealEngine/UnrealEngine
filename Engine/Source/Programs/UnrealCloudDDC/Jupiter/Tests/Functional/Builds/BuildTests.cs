@@ -2765,6 +2765,22 @@ namespace Jupiter.FunctionalTests.Builds
 		}
 
 		
+		/// <summary>
+		/// verifies that long bucket names are accepted
+		/// </summary>
+		/// <returns></returns>
+		[TestMethod]
+		public async Task TestLongBucketNameAccepted()
+		{
+			CbObjectId buildId = CbObjectId.NewObjectId();
+			string bucketId = "this-is-a-very-long-project-name.packaged-build.the-branch-is-also-a-very-long-branch-name.and-this-platform-is-also-a-longer-name"; // 130 characters bucket name
+			// fetch a non existent build and verify that the bucket name is accepted
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{bucketId}/{buildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+		}
+		
 		[TestMethod]
 		public async Task ListNamespacesAsync()
 		{
