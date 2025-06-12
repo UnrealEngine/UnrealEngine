@@ -888,22 +888,22 @@ void UNiagaraRendererProperties::GetMaterialUsageFeedback(EMaterialUsage Usage, 
 	FString FailedDomainNames;
 	for (UMaterialInterface* Material : Materials)
 	{
-		if (!Material)
+		UMaterial* BaseMaterial = Material ? Material->GetMaterial() : nullptr;
+		if (!BaseMaterial)
 		{
 			continue;
 		}
 
-		if (!Material->CheckMaterialUsage(Usage))
+		bool bOutHasUsage = false;
+		BaseMaterial->NeedsSetMaterialUsage_Concurrent(bOutHasUsage, Usage);
+		if (bOutHasUsage == false)
 		{
 			AppendToString(FailedUsageNames, Material->GetName());
 		}
 
-		if ( UMaterial* BaseMaterial = Material->GetMaterial() )
+		if (InvalidMaterialDomains.Contains(BaseMaterial->MaterialDomain))
 		{
-			if (InvalidMaterialDomains.Contains(BaseMaterial->MaterialDomain))
-			{
-				AppendToString(FailedDomainNames, Material->GetName());
-			}
+			AppendToString(FailedDomainNames, Material->GetName());
 		}
 	}
 
