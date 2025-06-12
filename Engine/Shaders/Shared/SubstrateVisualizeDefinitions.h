@@ -309,8 +309,14 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 	Data.LocalBasesCount = Header.GetLocalBasesCount();
 #endif
 
+	// PSSL - Temporarely limit data serialization on PSSL due to internal shader compilation 
+	#if COMPILER_PSSL
+	SUBSTRATE_UNROLL_N(SUBSTRATE_MAX_CLOSURE_COUNT)
+	for(uint i = 0; i < Header.ClosureCount; ++i)
+	#else
 	LOOP
 	for(uint i = 0; i < Header.ClosureCount; ++i)
+	#endif
 	{
 		// Unpack BSDF data
 	#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE

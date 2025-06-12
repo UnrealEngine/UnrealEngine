@@ -78,10 +78,7 @@ void MaterialPrintInfoCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, 7);
 
 	// Serialise out to buffer for print.
-	// Temporarely disable data serialization on PSSL due to internal shader compilation 
-	#if !COMPILER_PSSL
 	SerializeSubstratePixelDebugDataEntry(PixelPos, PrimaryView.FrameNumber);
-	#endif
 
 #endif
 
