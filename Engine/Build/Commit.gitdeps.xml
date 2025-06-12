@@ -84695,6 +84695,7 @@
     <File Name="Engine/Plugins/Runtime/Firebase/Source/ThirdParty/IOS/nanopb.framework.zip" Hash="5c851020250af1bebe29928b7fa905ec80995d5b" />
     <File Name="Engine/Plugins/Runtime/GameFeatures/Templates/GameFeaturePluginContentOnly/Resources/Icon128.png" Hash="68e6be547893c9661eddff887291eb8f0628b10c" />
     <File Name="Engine/Plugins/Runtime/GameFeatures/Templates/GameFeaturePluginWithCode/Resources/Icon128.png" Hash="68e6be547893c9661eddff887291eb8f0628b10c" />
+    <File Name="Engine/Plugins/Runtime/GameInput/Source/GameInputWindowsLibrary/ThirdParty/Binaries/x64/GameInput.lib" Hash="38b7290f217e34c5a564ce80f305de9313389c39" />
     <File Name="Engine/Plugins/Runtime/GameplayAbilities/Content/Editor/Slate/Icons/GameplayCueEditor_16.svg" Hash="cfbee3c91f87ae5136619a4aeca546a48a0ee90d" />
     <File Name="Engine/Plugins/Runtime/GameplayAbilities/Content/Editor/Slate/Icons/GameplayCueEditor_64.svg" Hash="c37a4dd8df3e615d6868afc8f9cfc8b20cdd2f65" />
     <File Name="Engine/Plugins/Runtime/GeoReferencing/Content/Blueprints/BP_FlatPlanetProbesSpawner.uasset" Hash="65d2d9a83f69eaef0c6f942f7d13b28f16284cd2" />
@@ -99731,6 +99732,7 @@
     <File Name="Engine/Source/ThirdParty/Licenses/Microsoft Cognitive Toolkit_CNTK.license" Hash="afd60dacf7b9033f1b647b14914634cdc54ed7a3" />
     <File Name="Engine/Source/ThirdParty/Licenses/Microsoft Detours_v4.0.1.LICENSE" Hash="f1e268d7e3865ced188a12e09f7c0ef3eea35fe7" />
     <File Name="Engine/Source/ThirdParty/Licenses/Microsoft GSL_v4.0.0.license" Hash="4582d46bacc97e5ac2b5aa245c24e5678a45547a" />
+    <File Name="Engine/Source/ThirdParty/Licenses/Microsoft GameInput_v0.2303.22621.3037.license" Hash="4bde1ebc09c5e451b0e921a456dc72b367cd66ab" />
     <File Name="Engine/Source/ThirdParty/Licenses/MotionBuilder_SDK2023.LICENSE" Hash="c38b3bd70ed3f306a3c2b667f168d53301a7fe06" />
     <File Name="Engine/Source/ThirdParty/Licenses/MurmurHash3.license" Hash="1f729800475501f804d7432e46c1b8462fbb94a9" />
     <File Name="Engine/Source/ThirdParty/Licenses/NDI SDK_v6.license" Hash="583b816765fefc80eca120b7129753f37b7f255f" />
@@ -129717,6 +129719,7 @@
     <Blob Hash="38b342ffc616a2f51504b0530c9a75e52da856b8" Size="612" PackHash="01a7ef3bb3f5235cb97b2bb0a57b8f4abd5463e5" PackOffset="1914844" />
     <Blob Hash="38b3bebc406e4dd61b876d2327bdd02bdc068d73" Size="4526" PackHash="9165415e1739890067e111c399ae9298041af44e" PackOffset="1968420" />
     <Blob Hash="38b4fc2474aeb3e61d227e6c4516a3140536805c" Size="78702" PackHash="2167f54036b17e83895f5b490be0f1c97095b798" PackOffset="1398587" />
+    <Blob Hash="38b7290f217e34c5a564ce80f305de9313389c39" Size="1832" PackHash="fa5907711ad497edddc25608f1d3afad1179a2a1" PackOffset="8" />
     <Blob Hash="38b8136ac2c81d1cfa4eff71da3cc901390d0b66" Size="1019" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="746155" />
     <Blob Hash="38b91ff9b50aea897487181bd30dd7c6f5a265ae" Size="129314" PackHash="093a858944ac496c29cfe8c3a209402fc991829d" PackOffset="1525309" />
     <Blob Hash="38ba10f83732f35dc776fb559fbbbba8926dce7e" Size="5156" PackHash="680ec4c85147ef48ad4442ccd01f4748284e7378" PackOffset="1988864" />
@@ -135251,6 +135254,7 @@
     <Blob Hash="4bdc950d7f025f8be0771ab3eaa88e2eff57c7f5" Size="15272" PackHash="0ccd492cfbb896cad3c6f4a248652badfd7a1c7c" PackOffset="907976" />
     <Blob Hash="4bdcd9255f1796f6aec304f0ae1007a26c023ba2" Size="8970" PackHash="dd96d4839230d33af54b544692ae913c184bbbd0" PackOffset="623553" />
     <Blob Hash="4bdd42ac96145df5acb2849634b26b220296903a" Size="68384" PackHash="2b611b1a88d3eb633c28cf23574798833ede72ac" PackOffset="394904" />
+    <Blob Hash="4bde1ebc09c5e451b0e921a456dc72b367cd66ab" Size="290" PackHash="fa5907711ad497edddc25608f1d3afad1179a2a1" PackOffset="1840" />
     <Blob Hash="4bde65b3374b67269b6561778dc3b7ecae835994" Size="6932" PackHash="5c188a8b657a946744061122cbdff0a09a073a20" PackOffset="1169931" />
     <Blob Hash="4bde7498cdc8c36130f6ea8e15f6141f9582abe7" Size="1469385" PackHash="aebb721b34309bd32b101387bcc49ee3344643f8" PackOffset="8" />
     <Blob Hash="4bdf3c446074a2b5bb4312476c1d1fb6b551300a" Size="12297382" PackHash="9bea4ab5b03dd66f460cb36b215d7b7519560db7" PackOffset="8" />
@@ -195774,6 +195778,7 @@
     <Pack Hash="fa47576121ae266f92dfab7ab200519161aa1edc" Size="60306" CompressedSize="19495" RemotePath="UnrealEngine-30676403" />
     <Pack Hash="fa4c309acefa8890965ccd73616eb4658c57a3c9" Size="15436766" CompressedSize="14620803" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="fa4c5181ec8f2eaefc03c9b25eacbb1a384cb0cf" Size="1368504" CompressedSize="143648" RemotePath="UnrealEngine-42331944" />
+    <Pack Hash="fa5907711ad497edddc25608f1d3afad1179a2a1" Size="2130" CompressedSize="675" RemotePath="UnrealEngine-43460312" />
     <Pack Hash="fa5ad210c230aae304ca332230a5678f03202f5b" Size="1590" CompressedSize="710" RemotePath="UnrealEngine-31801986" />
     <Pack Hash="fa679499c1871c399c41ce9a3ef598dd9388e695" Size="521497" CompressedSize="80403" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="fa6d65821e6403c976cff57844e8b77ff2bbf6ab" Size="2095112" CompressedSize="949202" RemotePath="UnrealEngine-33809424" />

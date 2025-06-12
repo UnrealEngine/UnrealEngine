@@ -1,15 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
-using System.IO;
-using System.Text.RegularExpressions;
-
 namespace UnrealBuildTool.Rules
 {
 	public class GameInputBase : ModuleRules
-	{
-		private const int GameInputMinimumVersion_Win64 = 220604;
-		
+	{		
 		/// <summary>
 		/// True if this platform has support for the Game Input library.
 		/// 
@@ -24,21 +18,15 @@ namespace UnrealBuildTool.Rules
 				return false;
 			}
 
-			// The Game Input SDK is installed when you install the GRDK, which will set the environment variable "GRDKLatest"
-			// We can then use that to look up the path to the GameInput.h and GameInput.lib files needed to use Game Input.
-			//
-			// https://learn.microsoft.com/en-us/gaming/gdk/_content/gc/input/overviews/input-overview
-			string GRDKLatestPath = Environment.GetEnvironmentVariable("GRDKLatest");
+			// GameInput on Windows only supports x64 platforms.
+			if (!Target.Architecture.bIsX64)
+			{
+				return false;
+			}
 
-			// We want to have the version number available to us in C++
-			// so that we can validate it at runtime
-			string GDRKVersion = GetGameInputVersionString(GRDKLatestPath);
-			int GRDKIntVersion = -1;
-
-			bool bParseSuccessful = int.TryParse(GDRKVersion, out GRDKIntVersion);
-
-			// We have Game Input support if we could successfully get the version and it is equal to or greater than our min version
-			return bParseSuccessful && GRDKIntVersion >= GameInputMinimumVersion_Win64;
+			// Windows x64 targets should have support as of UE 5.5+ because we have the GameInputWindowsLibrary
+			// module to compile GameInput into the package
+			return true;
 		}
 
 		/// <summary>
@@ -54,15 +42,16 @@ namespace UnrealBuildTool.Rules
 			{
 				return;
 			}
-			
-			string GRDKLatestPath = Environment.GetEnvironmentVariable("GRDKLatest");
-			ExtraRootPath = ("GRDKLatest", GRDKLatestPath);
 
-			// GameInput.h is from    <GRDKLatest>\GameKit\Include\GameInput.h
-			
-			string IncludePath = Path.Combine(GRDKLatestPath, "GameKit", "Include");
-			
-			PublicSystemIncludePaths.Add(IncludePath);
+			// GameInput on Windows only supports x64 platforms.
+			if (!Target.Architecture.bIsX64)
+			{
+				return;
+			}
+
+			// Add dependency to this third party module which contains the GameInput source 
+			// code and static library
+			PublicDependencyModuleNames.Add("GameInputWindowsLibrary");
 		}
 
 		public GameInputBase(ReadOnlyTargetRules Target) : base(Target)
@@ -98,56 +87,6 @@ namespace UnrealBuildTool.Rules
 			{
 				AddRequiredDeps(Target);
 			}
-		}
-						
-		/**
-		 * Returns the SDK version number based on the installation path.
-		 * This will first attempt to read the version from the grdk.ini file.
-		 * If that fails, then we will try and parse the version from the file path of the installation.
-		 *
-		 * Returns a string of the version number, or "-1" if it couldn't be found. 
-		 */
-		private string GetGameInputVersionString(in string GRDKPath)
-		{
-			return GetGameInputVersionStringFromIni(GRDKPath);
-		}
-		
-		/**
-		 * Looks for the grdk.ini file in the given GRDK path.
-		 * If the file exists, then attempt to find the version in the ini
-		 *
-		 * Returns a string of the version from the ini if successful, but "-1" if it fails. 
-		 */
-		private string GetGameInputVersionStringFromIni(in string GRDKPath)
-		{
-			if (!string.IsNullOrEmpty(GRDKPath) && Directory.Exists(GRDKPath))
-			{
-				string IniFileName = Path.Combine(GRDKPath, "grdk.ini");
-				FileInfo Info = new FileInfo(IniFileName);
-				if (Info.Exists)
-				{
-					// Parse the file for the _xbld_edition value
-					// it will be in the format of 
-					//  _xbld_edition=<version>
-					// i.e.
-					//  _xbld_edition=230306
-					foreach (string Line in File.ReadAllLines(IniFileName))
-					{
-						if (!Line.Contains("_xbld_edition="))
-						{
-							continue;
-						}
-
-						string[] keyVal = Line.Split('=');
-						if (keyVal.Length >= 2)
-						{
-							return keyVal[1];
-						}
-					}
-				}
-			}
-
-			return "-1";
 		}
 	}
 }
