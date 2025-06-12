@@ -107,7 +107,7 @@ public class EOSSDK : ModuleRules
 
 	public string SDKBinariesDir => FindPlatformSubDir(Path.Combine(SDKBaseDir, "Bin"));
 
-	public virtual string EngineBinariesDir => Path.Combine(EngineDirectory, "Binaries", Target.Platform.ToString());
+	public virtual string EngineBinariesDir => Path.Combine(EngineDirectory, "Binaries", EOSSDKPlatformName);
 
 	public virtual string LibraryLinkNameBase
 	{
