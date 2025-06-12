@@ -11,14 +11,22 @@
 template <typename... ArgTypes>
 struct TValueOrError_ValueProxy
 {
-	[[nodiscard]] TValueOrError_ValueProxy(ArgTypes&&... InArgs) : Args(Forward<ArgTypes>(InArgs)...) {}
+	[[nodiscard]] TValueOrError_ValueProxy(ArgTypes&&... InArgs)
+		: Args(Forward<ArgTypes>(InArgs)...)
+	{
+	}
+
 	TTuple<ArgTypes&&...> Args;
 };
 
 template <typename... ArgTypes>
 struct TValueOrError_ErrorProxy
 {
-	[[nodiscard]] TValueOrError_ErrorProxy(ArgTypes&&... InArgs) : Args(Forward<ArgTypes>(InArgs)...) {}
+	[[nodiscard]] TValueOrError_ErrorProxy(ArgTypes&&... InArgs)
+		: Args(Forward<ArgTypes>(InArgs)...)
+	{
+	}
+
 	TTuple<ArgTypes&&...> Args;
 };
 
@@ -88,15 +96,30 @@ public:
 	}
 
 	/** Check whether a value is set. Prefer HasValue and HasError to this. !IsValid() does *not* imply HasError(). */
-	[[nodiscard]] inline bool IsValid() const { return Variant.template IsType<ValueType>(); }
+	[[nodiscard]] inline bool IsValid() const
+	{
+		return Variant.template IsType<ValueType>();
+	}
 
 	/** Whether the error is set. An error does imply no value. No error does *not* imply that a value is set. */
-	[[nodiscard]] inline bool HasError() const { return Variant.template IsType<FWrapErrorType>(); }
+	[[nodiscard]] inline bool HasError() const
+	{
+		return Variant.template IsType<FWrapErrorType>();
+	}
 
 	/** Access the error. Asserts if this does not have an error. */
-	[[nodiscard]] inline       ErrorType&  GetError()       &  UE_LIFETIMEBOUND { return Variant.template Get<FWrapErrorType>().Error; }
-	[[nodiscard]] inline const ErrorType&  GetError() const &  UE_LIFETIMEBOUND { return Variant.template Get<FWrapErrorType>().Error; }
-	[[nodiscard]] inline       ErrorType&& GetError()       && UE_LIFETIMEBOUND { return MoveTemp(Variant.template Get<FWrapErrorType>().Error); }
+	[[nodiscard]] inline ErrorType& GetError() & UE_LIFETIMEBOUND
+	{
+		return Variant.template Get<FWrapErrorType>().Error;
+	}
+	[[nodiscard]] inline const ErrorType& GetError() const & UE_LIFETIMEBOUND
+	{
+		return Variant.template Get<FWrapErrorType>().Error;
+	}
+	[[nodiscard]] inline ErrorType&& GetError() && UE_LIFETIMEBOUND
+	{
+		return MoveTemp(Variant.template Get<FWrapErrorType>().Error);
+	}
 
 	/** Access the error if it is set. */
 	[[nodiscard]] inline ErrorType* TryGetError() UE_LIFETIMEBOUND
@@ -125,16 +148,34 @@ public:
 	}
 
 	/** Whether the value is set. A value does imply no error. No value does *not* imply that an error is set. */
-	[[nodiscard]] inline bool HasValue() const { return Variant.template IsType<ValueType>(); }
+	[[nodiscard]] inline bool HasValue() const
+	{
+		return Variant.template IsType<ValueType>();
+	}
 
 	/** Access the value. Asserts if this does not have a value. */
-	[[nodiscard]] inline       ValueType&  GetValue()       &  UE_LIFETIMEBOUND { return Variant.template Get<ValueType>(); }
-	[[nodiscard]] inline const ValueType&  GetValue() const &  UE_LIFETIMEBOUND { return Variant.template Get<ValueType>(); }
-	[[nodiscard]] inline       ValueType&& GetValue()       && UE_LIFETIMEBOUND { return MoveTemp(Variant.template Get<ValueType>()); }
+	[[nodiscard]] inline ValueType& GetValue() & UE_LIFETIMEBOUND
+	{
+		return Variant.template Get<ValueType>();
+	}
+	[[nodiscard]] inline const ValueType&  GetValue() const & UE_LIFETIMEBOUND
+	{
+		return Variant.template Get<ValueType>();
+	}
+	[[nodiscard]] inline ValueType&& GetValue() && UE_LIFETIMEBOUND
+	{
+		return MoveTemp(Variant.template Get<ValueType>());
+	}
 
 	/** Access the value if it is set. */
-	[[nodiscard]] inline       ValueType* TryGetValue()       UE_LIFETIMEBOUND { return Variant.template TryGet<ValueType>(); }
-	[[nodiscard]] inline const ValueType* TryGetValue() const UE_LIFETIMEBOUND { return Variant.template TryGet<ValueType>(); }
+	[[nodiscard]] inline ValueType* TryGetValue() UE_LIFETIMEBOUND
+	{
+		return Variant.template TryGet<ValueType>();
+	}
+	[[nodiscard]] inline const ValueType* TryGetValue() const UE_LIFETIMEBOUND
+	{
+		return Variant.template TryGet<ValueType>();
+	}
 
 	/** Steal the value. Asserts if this does not have a value. This causes the value to be unset. */
 	[[nodiscard]] inline ValueType StealValue()
@@ -171,19 +212,40 @@ public:
 	}
 
 	/** Whether the error is set. An error does imply no value. */
-	[[nodiscard]] inline bool HasError() const { return !Value.IsSet(); }
+	[[nodiscard]] inline bool HasError() const
+	{
+		return !Value.IsSet();
+	}
 
 	/** Whether the value is set. A value does imply no error. */
-	[[nodiscard]] inline bool HasValue() const { return Value.IsSet(); }
+	[[nodiscard]] inline bool HasValue() const
+	{
+		return Value.IsSet();
+	}
 
 	/** Access the value. Asserts if this does not have a value. */
-	[[nodiscard]] inline       ValueType&  GetValue()       &  UE_LIFETIMEBOUND { return Value.GetValue(); }
-	[[nodiscard]] inline const ValueType&  GetValue() const &  UE_LIFETIMEBOUND { return Value.GetValue(); }
-	[[nodiscard]] inline       ValueType&& GetValue()       && UE_LIFETIMEBOUND { return MoveTemp(Value.GetValue()); }
+	[[nodiscard]] inline ValueType& GetValue() & UE_LIFETIMEBOUND
+	{
+		return Value.GetValue();
+	}
+	[[nodiscard]] inline const ValueType& GetValue() const & UE_LIFETIMEBOUND
+	{
+		return Value.GetValue();
+	}
+	[[nodiscard]] inline ValueType&& GetValue() && UE_LIFETIMEBOUND
+	{
+		return MoveTemp(Value.GetValue());
+	}
 
 	/** Access the value if it is set. */
-	[[nodiscard]] inline       ValueType* TryGetValue()       UE_LIFETIMEBOUND { return Value.GetPtrOrNull(); }
-	[[nodiscard]] inline const ValueType* TryGetValue() const UE_LIFETIMEBOUND { return Value.GetPtrOrNull(); }
+	[[nodiscard]] inline ValueType* TryGetValue() UE_LIFETIMEBOUND
+	{
+		return Value.GetPtrOrNull();
+	}
+	[[nodiscard]] inline const ValueType* TryGetValue() const UE_LIFETIMEBOUND
+	{
+		return Value.GetPtrOrNull();
+	}
 
 	/** Steal the value. Asserts if this does not have a value. This causes the value to be unset. */
 	[[nodiscard]] inline ValueType StealValue()
@@ -220,19 +282,40 @@ public:
 	}
 
 	/** Whether the value is set. A value does imply no error. */
-	[[nodiscard]] inline bool HasValue() const { return !Error.IsSet(); }
+	[[nodiscard]] inline bool HasValue() const
+	{
+		return !Error.IsSet();
+	}
 
 	/** Whether the error is set. An error does imply no value. */
-	[[nodiscard]] inline bool HasError() const { return Error.IsSet(); }
+	[[nodiscard]] inline bool HasError() const
+	{
+		return Error.IsSet();
+	}
 
 	/** Access the error. Asserts if this does not have an error. */
-	[[nodiscard]] inline       ErrorType&  GetError()       &  UE_LIFETIMEBOUND { return Error.GetValue(); }
-	[[nodiscard]] inline const ErrorType&  GetError() const &  UE_LIFETIMEBOUND { return Error.GetValue(); }
-	[[nodiscard]] inline       ErrorType&& GetError()       && UE_LIFETIMEBOUND { return MoveTemp(Error.GetValue()); }
+	[[nodiscard]] inline ErrorType& GetError() & UE_LIFETIMEBOUND
+	{
+		return Error.GetValue();
+	}
+	[[nodiscard]] inline const ErrorType&  GetError() const & UE_LIFETIMEBOUND
+	{
+		return Error.GetValue();
+	}
+	[[nodiscard]] inline ErrorType&& GetError() && UE_LIFETIMEBOUND
+	{
+		return MoveTemp(Error.GetValue());
+	}
 
 	/** Access the error if it is set. */
-	[[nodiscard]] inline       ErrorType* TryGetError()       UE_LIFETIMEBOUND { return Error.GetPtrOrNull(); }
-	[[nodiscard]] inline const ErrorType* TryGetError() const UE_LIFETIMEBOUND { return Error.GetPtrOrNull(); }
+	[[nodiscard]] inline ErrorType* TryGetError() UE_LIFETIMEBOUND
+	{
+		return Error.GetPtrOrNull();
+	}
+	[[nodiscard]] inline const ErrorType* TryGetError() const UE_LIFETIMEBOUND
+	{
+		return Error.GetPtrOrNull();
+	}
 
 	/** Steal the error. Asserts if this does not have an error. This causes the error to be unset. */
 	[[nodiscard]] inline ErrorType StealError()
@@ -263,10 +346,16 @@ public:
 	}
 
 	/** Whether the error is set. An error does imply no value. */
-	[[nodiscard]] inline bool HasError() const { return !bValue; }
+	[[nodiscard]] inline bool HasError() const
+	{
+		return !bValue;
+	}
 
 	/** Whether the value is set. A value does imply no error. */
-	[[nodiscard]] inline bool HasValue() const { return bValue; }
+	[[nodiscard]] inline bool HasValue() const
+	{
+		return bValue;
+	}
 
 private:
 	bool bValue;
