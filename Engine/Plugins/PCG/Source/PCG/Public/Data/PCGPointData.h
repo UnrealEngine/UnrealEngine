@@ -43,23 +43,23 @@ struct PCG_API UE_DEPRECATED(5.6, "Use PCGPointOctree::FPointRefSemantics instea
 
 	typedef TInlineAllocator<MaxElementsPerLeaf> ElementAllocator;
 
-	FORCEINLINE static const FBoxSphereBounds& GetBoundingBox(const FPCGPointRef& InPoint)
+	inline static const FBoxSphereBounds& GetBoundingBox(const FPCGPointRef& InPoint)
 	{
 		return InPoint.Bounds;
 	}
 
-	FORCEINLINE static const bool AreElementsEqual(const FPCGPointRef& A, const FPCGPointRef& B)
+	inline static const bool AreElementsEqual(const FPCGPointRef& A, const FPCGPointRef& B)
 	{
 		// TODO: verify if that's sufficient
 		return A.Point == B.Point;
 	}
 
-	FORCEINLINE static void ApplyOffset(FPCGPointRef& InPoint)
+	inline static void ApplyOffset(FPCGPointRef& InPoint)
 	{
 		ensureMsgf(false, TEXT("Not implemented"));
 	}
 
-	FORCEINLINE static void SetElementId(const FPCGPointRef& Element, FOctreeElementId2 OctreeElementID)
+	inline static void SetElementId(const FPCGPointRef& Element, FOctreeElementId2 OctreeElementID)
 	{
 	}
 };

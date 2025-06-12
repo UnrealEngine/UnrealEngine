@@ -111,12 +111,12 @@ template <typename Impl>
 class TWorldPartitionHandle
 {
 public:
-	FORCEINLINE TWorldPartitionHandle()
+	inline TWorldPartitionHandle()
 		: ContainerInstance(nullptr)
 		, ActorDescInstance(nullptr)
 	{}
 
-	FORCEINLINE TWorldPartitionHandle(TUniquePtr<FWorldPartitionActorDescInstance>* InActorDescInstance)
+	inline TWorldPartitionHandle(TUniquePtr<FWorldPartitionActorDescInstance>* InActorDescInstance)
 		: ContainerInstance(Impl::GetActorDescContainerInstance(InActorDescInstance))
 		, ActorDescInstance(InActorDescInstance)
 	{
@@ -126,7 +126,7 @@ public:
 		}
 	}
 
-	FORCEINLINE TWorldPartitionHandle(FWorldPartitionActorDescInstance* InActorDescInstance)
+	inline TWorldPartitionHandle(FWorldPartitionActorDescInstance* InActorDescInstance)
 		: ContainerInstance(Impl::GetActorDescContainerInstance(InActorDescInstance))
 		, ActorDescInstance(nullptr)
 	{
@@ -141,7 +141,7 @@ public:
 		}
 	}
 
-	FORCEINLINE TWorldPartitionHandle(UActorDescContainerInstance* InContainerInstance, const FGuid& InActorGuid)
+	inline TWorldPartitionHandle(UActorDescContainerInstance* InContainerInstance, const FGuid& InActorGuid)
 		: ContainerInstance(InContainerInstance)
 		, ActorDescInstance(Impl::GetActorDescInstance(InContainerInstance, InActorGuid))
 	{
@@ -152,7 +152,7 @@ public:
 	}
 
 	template<class U>
-	FORCEINLINE TWorldPartitionHandle(TActorDescContainerInstanceCollection<U>* ContainerCollection, const FGuid& ActorGuid)
+	inline TWorldPartitionHandle(TActorDescContainerInstanceCollection<U>* ContainerCollection, const FGuid& ActorGuid)
 		: ContainerInstance(Impl::GetActorDescContainerInstance(ContainerCollection, ActorGuid))
 		, ActorDescInstance(nullptr)
 	{
@@ -168,14 +168,14 @@ public:
 	}
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version")
-	FORCEINLINE TWorldPartitionHandle(TUniquePtr<FWorldPartitionActorDesc>* InActorDesc)
+	inline TWorldPartitionHandle(TUniquePtr<FWorldPartitionActorDesc>* InActorDesc)
 		: ContainerInstance(nullptr)
 		, ActorDescInstance(nullptr)
 	{
 	}
 
 	UE_DEPRECATED(5.4, "Use FActorDescContainerInstance version")
-	FORCEINLINE TWorldPartitionHandle(UActorDescContainer* InContainer, const FGuid& ActorGuid)
+	inline TWorldPartitionHandle(UActorDescContainer* InContainer, const FGuid& ActorGuid)
 		: ContainerInstance(nullptr)
 		, ActorDescInstance(nullptr)
 	{
@@ -189,45 +189,45 @@ public:
 	};
 
 	template<class U>
-	FORCEINLINE TWorldPartitionHandle(TActorDescContainerCollection<U>* ContainerCollection, const FGuid& ActorGuid)
+	inline TWorldPartitionHandle(TActorDescContainerCollection<U>* ContainerCollection, const FGuid& ActorGuid)
 		: ContainerInstance(nullptr)
 		, ActorDescInstance(nullptr)
 	{
 		TActorDescContainerCollectionDeprecated<U>::Deprecated();
 	}
 	
-	FORCEINLINE TWorldPartitionHandle(const TWorldPartitionHandle& Other)
+	inline TWorldPartitionHandle(const TWorldPartitionHandle& Other)
 		: ContainerInstance(nullptr)
 		, ActorDescInstance(nullptr)
 	{
 		*this = Other;
 	}
 
-	FORCEINLINE TWorldPartitionHandle(TWorldPartitionHandle&& Other)
+	inline TWorldPartitionHandle(TWorldPartitionHandle&& Other)
 		: ContainerInstance(nullptr)
 		, ActorDescInstance(nullptr)
 	{
 		*this = MoveTemp(Other);
 	}
 
-	FORCEINLINE TWorldPartitionHandle<FWorldPartitionHandleImpl> ToHandle() const
+	inline TWorldPartitionHandle<FWorldPartitionHandleImpl> ToHandle() const
 	{
 		return Impl::ToHandle(*this);
 	}
 
-	FORCEINLINE TWorldPartitionHandle<FWorldPartitionReferenceImpl> ToReference() const
+	inline TWorldPartitionHandle<FWorldPartitionReferenceImpl> ToReference() const
 	{
 		return Impl::ToReference(*this);
 	}
 
 	template <typename T>
-	FORCEINLINE TWorldPartitionHandle<Impl>(TWorldPartitionHandle<T>&& Other)
+	inline TWorldPartitionHandle<Impl>(TWorldPartitionHandle<T>&& Other)
 		: ActorDescInstance(nullptr)
 	{
 		*this = MoveTemp(Other);
 	}
 
-	FORCEINLINE ~TWorldPartitionHandle()
+	inline ~TWorldPartitionHandle()
 	{
 		if (IsValid())
 		{
@@ -235,7 +235,7 @@ public:
 		}
 	}
 
-	FORCEINLINE TWorldPartitionHandle& operator=(const TWorldPartitionHandle& Other)
+	inline TWorldPartitionHandle& operator=(const TWorldPartitionHandle& Other)
 	{
 		if (this != &Other)
 		{
@@ -256,7 +256,7 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE TWorldPartitionHandle<Impl>& operator=(TWorldPartitionHandle&& Other)
+	inline TWorldPartitionHandle<Impl>& operator=(TWorldPartitionHandle&& Other)
 	{
 		if (this != &Other)
 		{
@@ -277,7 +277,7 @@ public:
 
 	// Conversions
 	template <typename T>
-	FORCEINLINE TWorldPartitionHandle<Impl>& operator=(const TWorldPartitionHandle<T>& Other)
+	inline TWorldPartitionHandle<Impl>& operator=(const TWorldPartitionHandle<T>& Other)
 	{
 		if (IsValid())
 		{
@@ -296,7 +296,7 @@ public:
 	}
 
 	template <typename T>
-	FORCEINLINE TWorldPartitionHandle<Impl>& operator=(TWorldPartitionHandle<T>&& Other)
+	inline TWorldPartitionHandle<Impl>& operator=(TWorldPartitionHandle<T>&& Other)
 	{
 		if (IsValid())
 		{
@@ -318,38 +318,38 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE FWorldPartitionActorDescInstance* operator->() const
+	inline FWorldPartitionActorDescInstance* operator->() const
 	{
 		return GetInstance();
 	}
 
-	FORCEINLINE FWorldPartitionActorDescInstance* operator*() const
+	inline FWorldPartitionActorDescInstance* operator*() const
 	{
 		return GetInstance();
 	}
 
-	FORCEINLINE FWorldPartitionActorDescInstance* GetInstance() const
+	inline FWorldPartitionActorDescInstance* GetInstance() const
 	{
 		return IsValid() ? ActorDescInstance->Get() : nullptr;
 	}
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return ContainerInstance.IsValid() && ActorDescInstance && ActorDescInstance->IsValid();
 	}
 
-	FORCEINLINE bool IsLoaded() const
+	inline bool IsLoaded() const
 	{
 		return IsValid() && Impl::IsLoaded(ActorDescInstance->Get());
 	}
 
-	FORCEINLINE AActor* GetActor() const
+	inline AActor* GetActor() const
 	{
 		return IsValid() ? Impl::GetActor(ActorDescInstance->Get()) : nullptr;
 	}
 
 	UE_DEPRECATED(5.4, "Use GetInstance instead")
-	FORCEINLINE FWorldPartitionActorDesc* Get() const
+	inline FWorldPartitionActorDesc* Get() const
 	{
 		if (ContainerInstance.IsValid() && ActorDescInstance && ActorDescInstance->IsValid())
 		{
@@ -359,7 +359,7 @@ public:
 		return nullptr;
 	}
 
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		if (IsValid())
 		{
@@ -370,41 +370,41 @@ public:
 		ActorDescInstance = nullptr;
 	}
 	
-	friend FORCEINLINE uint32 GetTypeHash(const TWorldPartitionHandle<Impl>& HandleBase)
+	friend inline uint32 GetTypeHash(const TWorldPartitionHandle<Impl>& HandleBase)
 	{
 		return ::PointerHash(HandleBase.ActorDescInstance);
 	}
 
-	FORCEINLINE bool operator==(const TWorldPartitionHandle& Other) const
+	inline bool operator==(const TWorldPartitionHandle& Other) const
 	{
 		return ActorDescInstance == Other.ActorDescInstance;
 	}
 
-	FORCEINLINE bool operator!=(const TWorldPartitionHandle& Other) const
+	inline bool operator!=(const TWorldPartitionHandle& Other) const
 	{
 		return !(*this == Other);
 	}
 
 	// Conversions
 	template <typename T>
-	FORCEINLINE bool operator==(const TWorldPartitionHandle<T>& Other) const
+	inline bool operator==(const TWorldPartitionHandle<T>& Other) const
 	{
 		return GetInstance() == Other.GetInstance();
 	}
 
 	template <typename T>
-	FORCEINLINE bool operator!=(const TWorldPartitionHandle<T>& Other) const
+	inline bool operator!=(const TWorldPartitionHandle<T>& Other) const
 	{
 		return !(*this == Other);
 	}
 
 public:
-	FORCEINLINE void IncRefCount()
+	inline void IncRefCount()
 	{
 		Impl::IncRefCount(ActorDescInstance->Get());
 	}
 
-	FORCEINLINE void DecRefCount()
+	inline void DecRefCount()
 	{
 		Impl::DecRefCount(ActorDescInstance->Get());
 	}

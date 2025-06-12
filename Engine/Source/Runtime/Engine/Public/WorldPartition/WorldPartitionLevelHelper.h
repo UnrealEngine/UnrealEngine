@@ -131,7 +131,7 @@ private:
 
 		TArray<FActorPropertyOverride> ActorPropertyOverrides;
 		FTransform ContainerTransform;
-		FORCEINLINE bool IsDefault()
+		inline bool IsDefault()
 		{
 			return ActorPropertyOverrides.IsEmpty();
 		}

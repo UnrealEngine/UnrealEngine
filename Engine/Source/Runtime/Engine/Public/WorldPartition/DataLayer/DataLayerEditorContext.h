@@ -19,9 +19,9 @@ public:
 	static const uint32 EmptyHash = 0;
 	FDataLayerEditorContext() : Hash(FDataLayerEditorContext::EmptyHash) {}
 	ENGINE_API FDataLayerEditorContext(UWorld* InWorld, const TArray<FName>& InDataLayerInstances);
-	FORCEINLINE bool IsEmpty() const { return (Hash == FDataLayerEditorContext::EmptyHash) && DataLayerInstances.IsEmpty(); }
-	FORCEINLINE uint32 GetHash() const { return Hash; }
-	FORCEINLINE const TArray<FName>& GetDataLayerInstanceNames() const { return DataLayerInstances; }
+	inline bool IsEmpty() const { return (Hash == FDataLayerEditorContext::EmptyHash) && DataLayerInstances.IsEmpty(); }
+	inline uint32 GetHash() const { return Hash; }
+	inline const TArray<FName>& GetDataLayerInstanceNames() const { return DataLayerInstances; }
 private:
 	uint32 Hash;
 	TArray<FName> DataLayerInstances;

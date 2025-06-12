@@ -131,7 +131,7 @@ public:
 		 *
 		 * @return	Current suitable actor desc
 		 */
-		FORCEINLINE ReturnType operator*() const
+		inline ReturnType operator*() const
 		{
 			return StaticCast<ReturnType>(**ActorsIterator);
 		}
@@ -141,7 +141,7 @@ public:
 		 *
 		 * @return	Current suitable actor desc
 		 */
-		FORCEINLINE ReturnType operator->() const
+		inline ReturnType operator->() const
 		{
 			return StaticCast<ReturnType>(**ActorsIterator);
 		}
@@ -151,13 +151,13 @@ public:
 		 *
 		 * @return true if iterator points to a suitable actor desc, false if it has reached the end
 		 */
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{
 			return ActorsIterator ? (bool)*ActorsIterator : false;
 		}
 
 	protected:
-		FORCEINLINE void AdvanceToRelevantActorInNextContainer()
+		inline void AdvanceToRelevantActorInNextContainer()
 		{
 			while (!(*ActorsIterator) && ContainerIterator)
 			{

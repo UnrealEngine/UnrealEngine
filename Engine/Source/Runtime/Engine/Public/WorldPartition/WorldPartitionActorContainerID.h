@@ -115,7 +115,7 @@ struct FActorContainerID
 		return Guid.IsValid() ? FGuid::Combine(Guid, InActorGuid) : InActorGuid;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FActorContainerID& InContainerID)
+	friend inline uint32 GetTypeHash(const FActorContainerID& InContainerID)
 	{
 		return GetTypeHash(InContainerID.Guid);
 	}

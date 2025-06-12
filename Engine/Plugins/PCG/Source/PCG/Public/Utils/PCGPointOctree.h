@@ -29,23 +29,23 @@ namespace PCGPointOctree
 
 		typedef TInlineAllocator<MaxElementsPerLeaf> ElementAllocator;
 
-		FORCEINLINE static const FBoxSphereBounds& GetBoundingBox(const FPointRef& InPoint)
+		inline static const FBoxSphereBounds& GetBoundingBox(const FPointRef& InPoint)
 		{
 			return InPoint.Bounds;
 		}
 
-		FORCEINLINE static const bool AreElementsEqual(const FPointRef& A, const FPointRef& B)
+		inline static const bool AreElementsEqual(const FPointRef& A, const FPointRef& B)
 		{
 			// TODO: verify if that's sufficient
 			return A.Index == B.Index;
 		}
 
-		FORCEINLINE static void ApplyOffset(FPointRef& InPoint)
+		inline static void ApplyOffset(FPointRef& InPoint)
 		{
 			ensureMsgf(false, TEXT("Not implemented"));
 		}
 
-		FORCEINLINE static void SetElementId(const FPointRef& Element, FOctreeElementId2 OctreeElementID)
+		inline static void SetElementId(const FPointRef& Element, FOctreeElementId2 OctreeElementID)
 		{
 		}
 	};

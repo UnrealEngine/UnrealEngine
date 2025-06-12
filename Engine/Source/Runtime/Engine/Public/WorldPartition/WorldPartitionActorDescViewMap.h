@@ -68,7 +68,7 @@ public:
 		return Emplace(InActorDesc->GetGuid(), Type(InActorDesc));
 	}
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return ActorDescViewList.Num();
 	}

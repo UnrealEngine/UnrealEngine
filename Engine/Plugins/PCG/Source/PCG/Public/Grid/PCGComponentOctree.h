@@ -40,22 +40,22 @@ struct FPCGComponentRefSemantics
 
 	typedef TInlineAllocator<MaxElementsPerLeaf> ElementAllocator;
 
-	FORCEINLINE static const FBoxSphereBounds& GetBoundingBox(const FPCGComponentRef& InVolume)
+	inline static const FBoxSphereBounds& GetBoundingBox(const FPCGComponentRef& InVolume)
 	{
 		return InVolume.Bounds;
 	}
 
-	FORCEINLINE static const bool AreElementsEqual(const FPCGComponentRef& A, const FPCGComponentRef& B)
+	inline static const bool AreElementsEqual(const FPCGComponentRef& A, const FPCGComponentRef& B)
 	{
 		return A.Component == B.Component;
 	}
 
-	FORCEINLINE static void ApplyOffset(FPCGComponentRef& InVolume, const FVector& Offset)
+	inline static void ApplyOffset(FPCGComponentRef& InVolume, const FVector& Offset)
 	{
 		InVolume.Bounds.Origin += Offset;
 	}
 
-	FORCEINLINE static void SetElementId(const FPCGComponentRef& Element, FOctreeElementId2 OctreeElementID)
+	inline static void SetElementId(const FPCGComponentRef& Element, FOctreeElementId2 OctreeElementID)
 	{
 		Element.IdShared->Id = OctreeElementID;
 	}

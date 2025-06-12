@@ -24,7 +24,7 @@ class TActorDescList
 
 	struct FActorGuidKeyFuncs : TDefaultMapKeyFuncs<FGuid, TUniquePtr<DescType>*, false>
 	{
-		static FORCEINLINE uint32 GetKeyHash(const FGuid& Key)
+		static inline uint32 GetKeyHash(const FGuid& Key)
 		{
 			return HashCombineFast(HashCombineFast(Key.A, Key.B), HashCombineFast(Key.C, Key.D));
 		}
@@ -80,7 +80,7 @@ public:
 		/**
 		 * Iterates to next suitable actor desc
 		 */
-		FORCEINLINE void operator++()
+		inline void operator++()
 		{
 			do
 			{
@@ -91,7 +91,7 @@ public:
 		/**
 		 * Removes the current iterator element
 		 */
-		FORCEINLINE void RemoveCurrent()
+		inline void RemoveCurrent()
 		{
 			check(!bIsProxy);
 			ActorsIterator.RemoveCurrent();
@@ -102,7 +102,7 @@ public:
 		 *
 		 * @return	Current suitable actor desc
 		 */
-		FORCEINLINE ReturnType operator*() const
+		inline ReturnType operator*() const
 		{
 			return StaticCast<ReturnType>(ActorsIterator->Value->Get());
 		}
@@ -112,7 +112,7 @@ public:
 		 *
 		 * @return	Current suitable actor desc
 		 */
-		FORCEINLINE ReturnType operator->() const
+		inline ReturnType operator->() const
 		{
 			return StaticCast<ReturnType>(ActorsIterator->Value->Get());
 		}
@@ -123,7 +123,7 @@ public:
 		 *
 		 * @return true if iterator points to a suitable actor desc, false if it has reached the end
 		 */
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{
 			return (bool)ActorsIterator;
 		}
@@ -133,14 +133,14 @@ public:
 		 *
 		 * @return the actor class
 		 */
-		FORCEINLINE UClass* GetActorClass() const { return ActorClass; }
+		inline UClass* GetActorClass() const { return ActorClass; }
 
 	protected:
 		/**
 		 * Determines whether the iterator currently points to a valid actor desc or not
 		 * @return true if we should skip the actor desc
 		 */
-		FORCEINLINE bool ShouldSkip() const
+		inline bool ShouldSkip() const
 		{
 			if (!ActorsIterator)
 			{

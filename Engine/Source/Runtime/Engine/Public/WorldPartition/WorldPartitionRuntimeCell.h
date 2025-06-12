@@ -287,7 +287,7 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 
 	ENGINE_API UDataLayerManager* GetDataLayerManager() const;
 	ENGINE_API EDataLayerRuntimeState GetCellEffectiveWantedState(const FWorldPartitionStreamingContext& Context) const;
-	FORCEINLINE bool HasDataLayers() const { return !DataLayers.IsEmpty(); }
+	inline bool HasDataLayers() const { return !DataLayers.IsEmpty(); }
 
 	//~Begin Deprecation
 	UE_DEPRECATED(5.3, "IsLoading is deprecated.")
@@ -370,7 +370,7 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 #endif
 
 protected:
-	FORCEINLINE const TArray<FName>& GetDataLayersInline() const { return DataLayers.ToArray(); }
+	inline const TArray<FName>& GetDataLayersInline() const { return DataLayers.ToArray(); }
 
 	//@todo_ow: Implement ServerOnlyVisible and refactor ClientOnlyVisible.
 	//          Instead of this function, server would not not wait for client level visibility 

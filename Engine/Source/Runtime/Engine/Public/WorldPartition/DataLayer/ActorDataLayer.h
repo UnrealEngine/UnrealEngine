@@ -26,10 +26,10 @@ struct FActorDataLayer
 	: Name(InName)
 	{}
 
-	FORCEINLINE bool operator==(const FActorDataLayer& Other) const { return Name == Other.Name; }
-	FORCEINLINE bool operator<(const FActorDataLayer& Other) const { return Name.FastLess(Other.Name); }
+	inline bool operator==(const FActorDataLayer& Other) const { return Name == Other.Name; }
+	inline bool operator<(const FActorDataLayer& Other) const { return Name.FastLess(Other.Name); }
 
-	FORCEINLINE operator FName () const { return Name; }
+	inline operator FName () const { return Name; }
 
 	/** The name of this layer */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = DataLayer)

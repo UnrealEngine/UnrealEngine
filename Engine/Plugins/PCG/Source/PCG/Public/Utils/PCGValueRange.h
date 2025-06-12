@@ -63,37 +63,37 @@ public:
 	{
 	}
 		
-	[[nodiscard]] FORCEINLINE TOptional<ElementType> GetSingleValue() const
+	[[nodiscard]] inline TOptional<ElementType> GetSingleValue() const
 	{
 		return ViewNum() == 1 && Num() > 0 ? TOptional<ElementType>(GetElement(0)) : TOptional<ElementType>();
 	}
 
-	[[nodiscard]] FORCEINLINE bool IsValidIndex(SizeType Index) const
+	[[nodiscard]] inline bool IsValidIndex(SizeType Index) const
 	{
 		return (Index >= 0) && (Index < NumElements);
 	}
 
-	[[nodiscard]] FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] inline bool IsEmpty() const
 	{
 		return NumElements == 0;
 	}
 
-	[[nodiscard]] FORCEINLINE SizeType Num() const
+	[[nodiscard]] inline SizeType Num() const
 	{
 		return NumElements;
 	}
 
-	[[nodiscard]] FORCEINLINE SizeType ViewNum() const
+	[[nodiscard]] inline SizeType ViewNum() const
 	{
 		return FMath::Min(NumElements, ElementView.Num());
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType& operator[](SizeType Index) const
+	[[nodiscard]] inline ElementType& operator[](SizeType Index) const
 	{
 		return GetElement(Index);
 	}
 
-	FORCEINLINE void Set(const ElementType& Value)
+	inline void Set(const ElementType& Value)
 	{
 		// Set all values in underlying view to same value
 		for (SizeType i = 0; i < ElementView.Num(); ++i)
@@ -107,39 +107,39 @@ public:
 		const TPCGValueRange* Owner;
 		SizeType Index;
 
-		FORCEINLINE FIterator& operator++()
+		inline FIterator& operator++()
 		{
 			++Index;
 			return *this;
 		}
 
-		FORCEINLINE ElementType& operator*()
+		inline ElementType& operator*()
 		{
 			return Owner->GetElementUnsafe(Index);
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator==(const FIterator& Other) const
+		[[nodiscard]] inline bool operator==(const FIterator& Other) const
 		{
 			return Owner == Other.Owner
 				&& Index == Other.Index;
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator!=(const FIterator& Other) const
+		[[nodiscard]] inline bool operator!=(const FIterator& Other) const
 		{
 			return !(*this == Other);
 		}
 	};
 
-	[[nodiscard]] FORCEINLINE FIterator begin() const { return FIterator{ this, 0 }; }
-	[[nodiscard]] FORCEINLINE FIterator end() const { return FIterator{ this, Num() }; }
+	[[nodiscard]] inline FIterator begin() const { return FIterator{ this, 0 }; }
+	[[nodiscard]] inline FIterator end() const { return FIterator{ this, Num() }; }
 
 private:
-	FORCEINLINE void RangeCheck(SizeType Index) const
+	inline void RangeCheck(SizeType Index) const
 	{
 		checkf((Index >= 0) & (Index < NumElements), TEXT("Array index out of bounds: %" INT64_FMT " from an array of size %" INT64_FMT), int64(Index), int64(NumElements))
 	}
 	
-	[[nodiscard]] FORCEINLINE ElementType& GetElementUnsafe(SizeType Index) const
+	[[nodiscard]] inline ElementType& GetElementUnsafe(SizeType Index) const
 	{
 		const SizeType ViewIndex = Index % ElementView.Num();
 		ElementType& Value = ElementView.GetUnsafe(ViewIndex);
@@ -166,7 +166,7 @@ private:
 		}
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType& GetElement(SizeType Index) const
+	[[nodiscard]] inline ElementType& GetElement(SizeType Index) const
 	{
 		RangeCheck(Index);
 		return GetElementUnsafe(Index);

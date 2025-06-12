@@ -180,7 +180,7 @@ public:
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return ActorDescViewList.Num();
 	}
