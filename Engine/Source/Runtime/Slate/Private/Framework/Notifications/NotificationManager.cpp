@@ -77,9 +77,12 @@ void FSlateNotificationManager::FRegionalNotificationList::Arrange()
 			}
 			
 			// Only display the notification when it's ready and arranged
-			if (!bShowNotificationImmediately && !PinnedWindow->IsVisible())
+			if constexpr (!bShowNotificationImmediately)
 			{
-				PinnedWindow->ShowWindow();
+				if (!PinnedWindow->IsVisible())
+				{
+					PinnedWindow->ShowWindow();
+				}
 			}
 			
 			AnchorPoint.Y -= DesiredSize.Y;
