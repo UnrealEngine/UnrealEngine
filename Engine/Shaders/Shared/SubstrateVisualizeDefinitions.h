@@ -324,7 +324,7 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 
 #if SUBSTRATE_DEFERRED_SHADING
 		Data.Closures[i].NormalID = BSDF_GETSHAREDLOCALBASISID(BSDF);
-		Data.Closures[i].BasisType = SubstrateGetSharedLocalBasisType(HEADER_GETSHAREDLOCALBASESTYPE(Header.PackedHeader), BSDF_GETSHAREDLOCALBASISID(BSDF));
+		Data.Closures[i].BasisType = SubstrateGetBSDFBasisType(Header, BSDF);
 #endif
 
 		Data.Closures[i].bIsTopLayer = BSDF_GETISTOPLAYER(BSDF);

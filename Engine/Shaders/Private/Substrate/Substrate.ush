@@ -2538,6 +2538,19 @@ float3x3 SubstrateGetBSDFSharedBasis(in FSubstratePixelHeader SubstratePixelHead
 #endif
 }
 
+uint SubstrateGetBSDFBasisType(in FSubstratePixelHeader SubstratePixelHeader, in FSubstrateBSDF BSDF)
+{
+	uint BasisType = SUBSTRATE_BASIS_TYPE_NORMAL;
+	#if SUBSTRATE_DEFERRED_SHADING
+	const bool bHasNormalLayer = SubstratePixelHeader.IsSimpleMaterial() || SubstratePixelHeader.IsSingleMaterial() || SubstratePixelHeader.IsEye() || SubstratePixelHeader.IsHair() || SubstratePixelHeader.IsSingleLayerWater();
+	if (!bHasNormalLayer)
+	{
+		BasisType = SubstrateGetSharedLocalBasisType(HEADER_GETSHAREDLOCALBASESTYPE(SubstratePixelHeader.PackedHeader), BSDF_GETSHAREDLOCALBASISID(BSDF));
+	}
+	#endif
+	return BasisType;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // Operator nodes
 
