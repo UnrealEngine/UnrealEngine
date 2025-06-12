@@ -179,7 +179,7 @@ void FRemoteObjectReferenceNetSerializer::Dequantize(FNetSerializationContext& C
 
 	RemoteObjectPathNameNetSerializer->Dequantize(Context, InternalArgs);
 
-	TargetValue.NetDequantize(ObjectId, FRemoteServerId(QuantizedValue.ServerId), PathName);
+	TargetValue.NetDequantize(ObjectId.GetLocalized(), FRemoteServerId::FromIdNumber(QuantizedValue.ServerId).GetLocalized(), PathName);
 }
 
 bool FRemoteObjectReferenceNetSerializer::IsEqual(FNetSerializationContext& Context, const FNetIsEqualArgs& Args)

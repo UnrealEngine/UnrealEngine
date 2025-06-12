@@ -66,7 +66,7 @@ struct FRemoteWorkPriority
 	static_assert(sizeof(FRemoteServerId) == 4);
 	static_assert(sizeof(FRemoteTransactionId) == 4);
 
-	FRemoteServerId GetRootServerId() const { return FRemoteServerId(static_cast<uint32>(PackedData >> 32)); }
+	FRemoteServerId GetRootServerId() const { return FRemoteServerId::FromIdNumber(static_cast<uint32>(PackedData >> 32)); }
 	uint32 GetWorkDepth() const { return (PackedData >> 24) & 0xFFu; }
 	FRemoteTransactionId GetRootWorkTransactionId() const { return FRemoteTransactionId(PackedData & 0xFFFFFFu); }
 

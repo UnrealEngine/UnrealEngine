@@ -232,7 +232,9 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
 
-	UObject* ResolvedObject = StaticFindObjectFastInternal(ObjectRemoteId);
+	FRemoteObjectId RemoteId = ObjectRemoteId;
+
+	UObject* ResolvedObject = StaticFindObjectFastInternal(RemoteId);
 
 	if (ResolvedObject)
 	{		
@@ -246,17 +248,20 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 			TouchResidentObject(ResolvedObject);
 		}
 	}
-	else if (FRemoteObjectStub* Stub = FindRemoteObjectStub(ObjectRemoteId))
+	else if (FRemoteServerId::IsGlobalServerIdInitialized())
 	{
-		ResolvedObject = ResolveObject(Stub, ERemoteReferenceType::Weak);
+		if (FRemoteObjectStub* Stub = FindRemoteObjectStub(RemoteId))
+		{
+			ResolvedObject = ResolveObject(Stub, ERemoteReferenceType::Weak);
+		}
 	}
 
 	if (ResolvedObject)
 	{
 		int32 NewIndex = GUObjectArray.ObjectToIndex(ResolvedObject);
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(NewIndex);
-		checkf(ObjectItem->GetRemoteId() == ObjectRemoteId, TEXT("Remote object %s has a different id (%s) than the weak object pointer that resolved it (%s)"),
-			*ResolvedObject->GetPathName(), *ObjectItem->GetRemoteId().ToString(), *ObjectRemoteId.ToString());
+		checkf(ObjectItem->GetRemoteId() == RemoteId, TEXT("Remote object %s has a different id (%s) than the weak object pointer that resolved it (%s)"),
+			*ResolvedObject->GetPathName(), *ObjectItem->GetRemoteId().ToString(), *RemoteId.ToString());
 		if (ObjectIndex != NewIndex)
 		{
 			// Currently we can't just rely on object id to resolve weak object pointers and we don't want to heep hitting the resolve path
@@ -269,7 +274,7 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 		if (ObjectSerialNumber != ObjectItem->GetSerialNumber())
 		{
 			checkf(ObjectSerialNumber == 0, TEXT("Attempting to change existing and valid serial number %d to %d when resolving remote object %s (%s)"),
-				ObjectSerialNumber, ObjectItem->GetSerialNumber(), *ResolvedObject->GetPathName(), *ObjectRemoteId.ToString());
+				ObjectSerialNumber, ObjectItem->GetSerialNumber(), *ResolvedObject->GetPathName(), *RemoteId.ToString());
 			FPlatformAtomics::AtomicStore(&const_cast<FWeakObjectPtr*>(this)->ObjectSerialNumber, ObjectItem->GetSerialNumber());
 		}
 		return ObjectItem;

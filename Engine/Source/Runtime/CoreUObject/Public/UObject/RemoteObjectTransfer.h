@@ -227,15 +227,10 @@ public:
 		return UE::RemoteObject::Handle::IsRemote(ObjectId);
 	}
 
-	bool Serialize(FArchive& Ar)
-	{
-		Ar << *this;
-		return true;
-	}
-
+	COREUOBJECT_API bool Serialize(FArchive& Ar);
 	COREUOBJECT_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
-	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteObjectReference& Ref);
+	friend FArchive& operator<<(FArchive& Ar, FRemoteObjectReference& Ref);
 
 private:
 	friend struct UE::Net::FRemoteObjectReferenceNetSerializer;
@@ -251,3 +246,9 @@ struct TStructOpsTypeTraits<FRemoteObjectReference> : public TStructOpsTypeTrait
 		WithSerializer = true,
 	};
 };
+
+inline FArchive& operator<<(FArchive& Ar, FRemoteObjectReference& Ref)
+{
+	Ref.Serialize(Ar);
+	return Ar;
+}

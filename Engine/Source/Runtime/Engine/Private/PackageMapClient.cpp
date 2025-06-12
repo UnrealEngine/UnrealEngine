@@ -2945,7 +2945,7 @@ FRemoteObjectId FNetGUIDCache::GetRemoteObjectIdFromNetworkGUID(const FNetworkGU
 {
 	// The NetGUID ObjectId is a 64-bit value with the first bit as the static flag. Since this value is ignored by
 	// FRemoteObjectId (it's a reserved bit) the value is masked away.
-	return FRemoteObjectId::CreateFromInt(NetGuid.ObjectId & ~1);
+	return FRemoteObjectId::CreateFromInt(NetGuid.ObjectId & ~1).GetLocalized();
 }
 #endif
 

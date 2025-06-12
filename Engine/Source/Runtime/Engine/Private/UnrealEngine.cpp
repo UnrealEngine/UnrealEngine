@@ -9358,7 +9358,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			FString ServerIdText;
 			if (FParse::Value(Cmd, TEXT("SERVERID="), ServerIdText))
 			{
-				ServerId = FRemoteServerId(ServerIdText);
+				ServerId = FRemoteServerId::FromString(ServerIdText);
 			}
 		}
 #endif

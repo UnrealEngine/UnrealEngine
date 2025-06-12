@@ -247,6 +247,10 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	{
 		RemoteId = FRemoteObjectId::Generate(Object, *Object->GetFName().ToString(), InitialFlags);
 	}
+	else
+	{
+		RemoteId = UE::RemoteObject::Private::FRemoteIdLocalizationHelper::GetLocalized(RemoteId);
+	}
 #endif
 
 	LockInternalArray();
@@ -312,7 +316,7 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 #endif
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	ObjectItem->RemoteId = RemoteId;
+	ObjectItem->SetRemoteId(RemoteId);
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	Object->InternalIndex = Index;
 

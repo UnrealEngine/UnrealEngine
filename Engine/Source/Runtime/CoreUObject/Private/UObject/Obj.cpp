@@ -5603,9 +5603,7 @@ void StaticUObjectInit()
 		}
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
 	UE::RemoteObject::Private::InitRemoteObjects();
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	UE_LOG(LogInit, Log, TEXT("Object subsystem initialized") );
 }

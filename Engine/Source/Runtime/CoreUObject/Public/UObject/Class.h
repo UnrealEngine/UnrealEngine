@@ -4582,6 +4582,16 @@ template<> struct TBaseStructure<FRemoteObjectId>
 	static COREUOBJECT_API UScriptStruct* Get();
 };
 
+template<>
+struct TStructOpsTypeTraits<FRemoteObjectId> : public TStructOpsTypeTraitsBase2<FRemoteObjectId>
+{
+	enum
+	{
+		WithNetSerializer = true,
+		WithSerializer = true,
+	};
+};
+
 struct FRemoteObjectTables;
 template<> struct TBaseStructure<FRemoteObjectTables>
 {
@@ -4615,6 +4625,16 @@ template<> struct TBaseStructure<FRemoteObjectData>
 template<> struct TBaseStructure<FRemoteServerId>
 {
 	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+template<>
+struct TStructOpsTypeTraits<FRemoteServerId> : public TStructOpsTypeTraitsBase2<FRemoteServerId>
+{
+	enum
+	{
+		WithNetSerializer = true,
+		WithSerializer = true,
+	};
 };
 
 struct FRemoteObjectReference;

@@ -83,7 +83,7 @@ void DeserializeNameTables(FArchive& Ar, FRemoteObjectData& OutObjectData)
 
 FString GenerateRemoteObjectFilename(FRemoteObjectId ObjectId, FRemoteServerId OwnerServerId)
 {
-	return FPaths::Combine(*FPaths::ProjectSavedDir(), *(FString::Printf(TEXT("%s-%s_%s.remote"), *UE::RemoteObject::GetGlobalServerId().ToString(), *ObjectId.ToString(), *OwnerServerId.ToString())));
+	return FPaths::Combine(*FPaths::ProjectSavedDir(), *(FString::Printf(TEXT("%s-%s_%s.remote"), *FRemoteServerId::GetLocalServerId().ToString(), *ObjectId.ToString(), *OwnerServerId.ToString())));
 }
 
 void LoadObjectFromDisk(const FUObjectMigrationContext& MigrationContext)
@@ -99,7 +99,7 @@ void LoadObjectFromDisk(const FUObjectMigrationContext& MigrationContext)
 	IFileManager::Get().Delete(*Filename, false, true, true);
 
 	// We have transferred ownership from the Database to the local server
-	FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
+	FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 	const FRemoteServerId& DatabaseId = UE::RemoteObject::Transfer::DatabaseId;
 	UE::RemoteObject::Transfer::OnObjectDataReceived(LocalServerId, LocalServerId, 0, MigrationContext.ObjectId, DatabaseId, ObjectData);
 }
@@ -385,7 +385,7 @@ public:
 				Info.Object = ObjPtr.Get();
 				Info.bIsSubobject = Info.Object->IsIn(InRootObject);
 
-				if (Info.Object == InRootObject || Info.bIsSubobject || (Info.Id.GetServerId().IsValid() && Info.Id.GetServerId() != GetGlobalServerId() && !Info.Id.IsAsset()))
+				if (Info.Object == InRootObject || Info.bIsSubobject || (Info.Id.GetServerId().IsValid() && Info.Id.GetServerId() != FRemoteServerId::GetLocalServerId() && !Info.Id.IsAsset()))
 				{
 					Info.Type = ERemoteReferenceType::IdOnly;
 				}
@@ -1249,7 +1249,7 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 
 	if (ObjectHeaders.Num())
 	{
-		const FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
+		const FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 
 		// Try to find any existing WeakObject serial numbers for the objects that are about to be constructed
 		for (FRemoteObjectHeader& ObjectHeader : ObjectHeaders)

@@ -20,22 +20,76 @@
 #include "Misc/CoreDelegates.h"
 #include "String/LexFromString.h"
 #include "Hash/CityHash.h"
+#include "Modules/VisualizerDebuggingState.h"
 #include <atomic>
 
 DEFINE_LOG_CATEGORY(LogRemoteObject);
 
+int32 GInitRemoteServerIdBeforeUObjectInit = 1;
+static FAutoConsoleVariableRef CVarInitRemoteServerIdBeforeUObjectInit(
+	TEXT("ro.InitRemoteServerIdBeforeUObjectInit"),
+	GInitRemoteServerIdBeforeUObjectInit,
+	TEXT("Initializes remote server id before UObject system is initialized"));
+
+FRemoteServerId FRemoteServerId::GlobalServerId(ERemoteServerIdConstants::Local); // Here Local means uninitialized
+
+void AssignGlobalServerIdDebuggingState()
+{
+	// CF8B6D3D-3185-453C-AF12-88EB19245359 => cf8b6d3d3185453caf1288eb19245359
+	constexpr FGuid GGlobalServerIdGuid = FGuid(0xCF8B6D3D, 0x3185453C, 0xAF1288EB, 0x19245359);
+
+	(void)::UE::Core::FVisualizerDebuggingState::Assign(GGlobalServerIdGuid, &FRemoteServerId::GlobalServerId);
+}
+
+void FRemoteServerId::InitGlobalServerId(FRemoteServerId Id)
+{
+	checkf(GlobalServerId.Id == (uint32)ERemoteServerIdConstants::Local, TEXT("Global server id has already been initialized (%s)"), *GlobalServerId.ToString());
+	GlobalServerId = Id;
+}
+
+bool FRemoteServerId::IsGlobalServerIdInitialized()
+{
+	// This is the only place we check if the id is valid.
+	// We can be running a build with remote object support compiled in but disabled in which case we initialize GlobalServerId to an invalid value
+	// but we still want to return false in this case because of existing use cases that check this value to determine if remote objects are enabled
+	return GlobalServerId.Id != (uint32)ERemoteServerIdConstants::Local;
+}
+
+
 namespace UE::RemoteObject::Private
 {
 
-FRemoteServerId RemoteServerId;
 std::atomic<uint64> RemoteObjectSerialNumber(1);
 std::atomic<uint64> AssetObjectSerialNumber(1);
 int32 UnsafeToMigrateObjects = 0; // This should go into TLS
 
+class FRemoteObjectStubMap : private TMap<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*>
+{
+	using Super = TMap<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*>;
+
+public:
+
+	using Super::begin;
+	using Super::end;
+
+	UE::RemoteObject::Handle::FRemoteObjectStub*& FindOrAdd(FRemoteObjectId Id)
+	{		
+		return Super::FindOrAdd(UE::RemoteObject::Private::FRemoteIdLocalizationHelper::GetLocalized(Id));
+	}
+
+	UE::RemoteObject::Handle::FRemoteObjectStub* Find(FRemoteObjectId Id)
+	{
+		using namespace UE::RemoteObject::Handle;
+
+		UE::RemoteObject::Handle::FRemoteObjectStub** ExistingStub = Super::Find(UE::RemoteObject::Private::FRemoteIdLocalizationHelper::GetLocalized(Id));
+		return ExistingStub ? *ExistingStub : nullptr;
+	}
+};
+
 class FRemoteObjectMaps
 {
 	mutable FTransactionallySafeCriticalSection ObjectMapCritical;
-	TMap<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*> RemoteObjects;
+	FRemoteObjectStubMap RemoteObjects;
 	TMap<FRemoteObjectId, FRemoteObjectPathName> AssetPaths;
 
 public:
@@ -45,11 +99,7 @@ public:
 		using namespace UE::RemoteObject::Handle;
 
 		UE::TScopeLock MapLock(ObjectMapCritical);
-		if (FRemoteObjectStub** ExistingStub = RemoteObjects.Find(Id))
-		{
-			return *ExistingStub;
-		}
-		return nullptr;
+		return RemoteObjects.Find(Id);
 	}
 
 	UE::RemoteObject::Handle::FRemoteObjectStub* FindOrAddRemoteObjectStub(FRemoteObjectId Id, FRemoteServerId ResidentServerId = FRemoteServerId())
@@ -67,7 +117,7 @@ public:
 			// if we are creating the stub, then this object's owner is deduced from its ID
 			// if the server ID is invalid then it's a local native object that was created before the local server had its ID assigned
 			FRemoteServerId ObjectServerId = Id.GetServerId();
-			Stub->OwningServerId = ObjectServerId.IsValid() ? ObjectServerId : GetGlobalServerId();
+			Stub->OwningServerId = ObjectServerId.IsValid() ? ObjectServerId : FRemoteServerId::GetLocalServerId();
 		}		
 		return Stub;
 	}
@@ -77,7 +127,7 @@ public:
 		using namespace UE::RemoteObject::Handle;
 
 		UE::TScopeLock MapLock(ObjectMapCritical);
-		FRemoteObjectStub*& Stub = RemoteObjects.FindOrAdd(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
+		FRemoteObjectStub*& Stub = RemoteObjects.FindOrAdd(FRemoteObjectId(Object));
 		if (!Stub)
 		{
 			Stub = new FRemoteObjectStub(Object);
@@ -85,7 +135,7 @@ public:
 			// if we are creating the stub, then this object's owner is deduced from its ID
 			// if the server ID is invalid then it's a local native object that was created before the local server had its ID assigned
 			FRemoteServerId ObjectServerId = Stub->Id.GetServerId();
-			Stub->OwningServerId = ObjectServerId.IsValid() ? ObjectServerId : GetGlobalServerId();
+			Stub->OwningServerId = ObjectServerId.IsValid() ? ObjectServerId : FRemoteServerId::GetLocalServerId();
 		}
 
 		FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
@@ -165,6 +215,7 @@ FRemoteObjectMaps* ObjectMaps = nullptr;
 
 void InitServerId()
 {
+	FRemoteServerId GlobalServerId;
 	FString ServerId;
 	const TCHAR* CommandLine = FCommandLine::Get();
 	if (!FParse::Value(CommandLine, TEXT("MultiServerLocalId="), ServerId))
@@ -179,26 +230,35 @@ void InitServerId()
 					ServerId = FString::FromInt(ListenPort % 1000);
 				}
 			}
-			else
-			{
-				RemoteServerId = FRemoteServerId(ERemoteServerIdConstants::Invalid);
-			}
 		}
 	}
 	if (!ServerId.IsEmpty())
 	{
-		RemoteServerId = FRemoteServerId(ServerId);
-		checkf(RemoteServerId.IsValid(), TEXT("Remote ServerId is not valid"));
+		GlobalServerId = FRemoteServerId::FromString(ServerId);
+		checkf(GlobalServerId.IsValid(), TEXT("Remote ServerId is not valid"));
+
+		FRemoteServerId::InitGlobalServerId(GlobalServerId);
 	}
 
-	UE_LOG(LogRemoteObject, Display, TEXT("Remote ServerId: %s"), *RemoteServerId.ToString());
+	UE_LOG(LogRemoteObject, Display, TEXT("Global Server Id: %s"), *FRemoteServerId::GetLocalServerId().ToString());
 }
 
 void InitRemoteObjects()
 {
+	AssignGlobalServerIdDebuggingState();
+
+	if (!FRemoteObjectId::RemoteObjectSupportCompiledIn)
+	{
+		// Always init global server id debug visualizer support but early out if remote object support is not compiled in (UE_WITH_REMOTE_OBJECT_HANDLE is 0)
+		return;
+	}
+
 	ObjectMaps = new FRemoteObjectMaps();
 
-	InitServerId();
+	if (GInitRemoteServerIdBeforeUObjectInit)
+	{
+		InitServerId();
+	}
 
 	UE::RemoteObject::Transfer::InitRemoteObjectTransfer();
 
@@ -309,7 +369,7 @@ void MarkAsLocal(UObject* Object)
 	ObjectItem->ClearFlags(EInternalObjectFlags::Remote);
 	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
 #endif
-	ObjectMaps->FindOrAddRemoteObjectStub(Object, GetGlobalServerId());
+	ObjectMaps->FindOrAddRemoteObjectStub(Object, FRemoteServerId::GetLocalServerId());
 }
 
 void StoreAssetPath(UObject* Object)
@@ -336,9 +396,9 @@ FName GetServerBaseNameForUniqueName(const UClass* Class)
 	checkf(Class, TEXT("Unable to generate base name for a unique object name without the object's Class"));
 
 	// Packages follow different naming rules than other UObjects and ATM we're not migrating packages so fall back to Class->GetFName()
-	if (GetGlobalServerId().IsValid() && Class->GetFName() != NAME_Package)
+	if (FRemoteServerId::IsGlobalServerIdInitialized() && Class->GetFName() != NAME_Package)
 	{
-		return *FString::Printf(TEXT("%s_S%s"), *Class->GetFName().GetPlainNameString(), *GetGlobalServerId().ToString());
+		return *FString::Printf(TEXT("%s_S%s"), *Class->GetFName().GetPlainNameString(), *FRemoteServerId::GetLocalServerId().ToString());
 	}
 	return Class->GetFName();
 }
@@ -360,14 +420,6 @@ bool IsSafeToMigrateObjects()
 }
 
 } // namespace UE::RemoteObject::Private
-
-namespace UE::RemoteObject
-{
-	FRemoteServerId GetGlobalServerId()
-	{
-		return UE::RemoteObject::Private::RemoteServerId;
-	}
-}
 
 namespace UE::RemoteObject::Handle
 {
@@ -404,7 +456,7 @@ bool IsRemote(FRemoteObjectId ObjectId)
 
 	const FRemoteServerId ServerId = ObjectId.GetServerId();
 	// Invalid server Id means local native classes which are created before a server has a chance to have an id assigned
-	return ServerId.IsValid() && ServerId != UE::RemoteObject::GetGlobalServerId();
+	return ServerId.IsValid() && !ServerId.IsLocal() && !ServerId.IsAsset();
 }
 
 bool IsRemote(const UObject* Object)
@@ -434,13 +486,13 @@ bool IsOwned(FRemoteObjectId ObjectId)
 	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(ObjectId);
 	if (RemoteStub)
 	{
-		bResult = (RemoteStub->OwningServerId == GetGlobalServerId() || RemoteStub->OwningServerId.IsAsset());
+		bResult = (RemoteStub->OwningServerId == FRemoteServerId::GetLocalServerId() || RemoteStub->OwningServerId.IsAsset());
 	}
 	else
 	{
 		const FRemoteServerId ServerId = ObjectId.GetServerId();
 		// Invalid server Id means local native objects which were created before the local server had a chance to have an id assigned
-		bResult = (!ServerId.IsValid() || ServerId.IsAsset() || ServerId == UE::RemoteObject::GetGlobalServerId());
+		bResult = (!ServerId.IsValid() || ServerId.IsAsset() || ServerId.IsLocal());
 	}
 #endif
 	return bResult;
@@ -461,7 +513,7 @@ FRemoteServerId GetOwnerServerId(const UObject* Object)
 	else
 	{
 		// if the object wasn't received or ever migrated, we own it locally
-		Result = GetGlobalServerId();
+		Result = FRemoteServerId::GetLocalServerId();
 	}
 #endif
 	return Result;
@@ -652,7 +704,7 @@ namespace UE::CoreUObject::Private
 		// ObjectItem may not exist when the UObject system hasn't been initialized yet but theoretically this function should only get called when
 		// something attempts to re-construct a default subobject that already exists so ObjectItem should always be valid
 		checkf(ObjectItem, TEXT("Attempting to change remote ID for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
-		ObjectItem->RemoteId = Id;
+		ObjectItem->SetRemoteId(Id);
 		HashObject(Object);
 	}
 
@@ -711,7 +763,7 @@ FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, const TCHAR* In
 
 	bool bIsAsset = false;
 #if UE_WITH_REMOTE_ASSET_ID
-	if (GIsInitialLoad || !UE::RemoteObject::GetGlobalServerId().IsValid() || !!(InInitialFlags & EInternalObjectFlags::Native) || !!(InObject->GetFlags() & RF_ArchetypeObject))
+	if (GIsInitialLoad || !!(InInitialFlags & EInternalObjectFlags::Native) || !!(InObject->GetFlags() & RF_ArchetypeObject))
 	{
 		// Native objects (classes, CDOs etc) or objects loaded during initial load are always in memory and are considered assets any server can find locally
 		// Note that this first condition can not touch too much of UObject API because we might literarlly be constructing the first StaticClass() etc.
@@ -753,7 +805,7 @@ FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, const TCHAR* In
 
 	if (!bIsAsset)
 	{
-		Result = FRemoteObjectId(RemoteServerId, RemoteObjectSerialNumber.fetch_add(1));
+		Result = FRemoteObjectId(FRemoteServerId(ERemoteServerIdConstants::Local), RemoteObjectSerialNumber.fetch_add(1));
 		UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectId::Generate: Type=Dynamic Object=%s RemoteId=%s"), InObject ? *InObject->GetFName().ToString() : TEXT("None"), *Result.ToString());
 	}
 	else
@@ -797,21 +849,78 @@ FRemoteObjectId::FRemoteObjectId(const UObjectBase* Object)
 {
 }
 
+bool FRemoteObjectId::Serialize(FArchive& Ar)
+{
+	static_assert(sizeof(uint64) == sizeof(Id));
+
+	uint64 SerializedID = Id;
+	if (Ar.IsSaving())
+	{
+		FRemoteObjectId GlobalizedId = GetGlobalized();
+		SerializedID = GlobalizedId.Id;
+	}
+
+	Ar << SerializedID;
+	{
+		FRemoteObjectId LocalizedId;
+		LocalizedId.Id = SerializedID;
+		checkf(LocalizedId.GetServerId().Id != (uint32)ERemoteServerIdConstants::Local, TEXT("Local server id should never be serialized"));
+	}
+
+	if (Ar.IsLoading())
+	{
+		FRemoteObjectId LocalizedId;
+		LocalizedId.Id = SerializedID;
+		checkf(LocalizedId.GetServerId().Id != (uint32)ERemoteServerIdConstants::Local, TEXT("Local server id should never be serialized"));
+		*this = LocalizedId.GetLocalized();
+	}
+
+	return true;
+}
+
+bool FRemoteObjectId::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
+{
+	return Serialize(Ar);
+}
+
 FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id)
 {
-	Ar << Id.Id;
+	Id.Serialize(Ar);
 	return Ar;
+}
+
+FRemoteServerId FRemoteServerId::FromIdNumber(uint32 InNumber)
+{
+	checkf(InNumber < (uint32)ERemoteServerIdConstants::FirstReserved, TEXT("Remote server id can not be greater than %u, got: %u"), (uint32)ERemoteServerIdConstants::FirstReserved - 1, InNumber);
+	FRemoteServerId Result;
+	Result.Id = InNumber;
+	return Result;
 }
 
 FRemoteServerId::FRemoteServerId(const FString& InText)
 {
-	if (InText == TEXT("Asset"))
+	*this = FromString(InText);
+}
+
+FRemoteServerId FRemoteServerId::FromString(const FString& InText)
+{
+	FRemoteServerId Result;
+
+	if (InText == TEXT("Invalid"))
 	{
-		Id = (uint32)ERemoteServerIdConstants::Asset;
+		Result.Id = (uint32)ERemoteServerIdConstants::Invalid;
+	}
+	else if (InText == TEXT("Asset"))
+	{
+		Result.Id = (uint32)ERemoteServerIdConstants::Asset;
 	}
 	else if (InText == TEXT("Database"))
 	{
-		Id = (uint32)ERemoteServerIdConstants::Database;
+		Result.Id = (uint32)ERemoteServerIdConstants::Database;
+	}
+	else if (InText == TEXT("Local"))
+	{
+		Result.Id = (uint32)ERemoteServerIdConstants::Local;
 	}
 	else
 	{
@@ -819,14 +928,16 @@ FRemoteServerId::FRemoteServerId(const FString& InText)
 		LexFromString(ServerIdNumber, InText);
 		if (ensureMsgf(ServerIdNumber <= (uint32)ERemoteServerIdConstants::Max, TEXT("Parsed Remote Server Id value %u that is bigger than allowed max %u"), ServerIdNumber, (uint32)ERemoteServerIdConstants::Max))
 		{
-			Id = ServerIdNumber;
+			Result.Id = ServerIdNumber;
 		}
 		else
 		{
 			UE_LOG(LogRemoteObject, Warning, TEXT("Clamping ServerId number %u to the maximum allowed %u"), ServerIdNumber, (uint32)ERemoteServerIdConstants::Max);
-			Id = (uint32)ERemoteServerIdConstants::Max;
+			Result.Id = (uint32)ERemoteServerIdConstants::Max;
 		}		
 	}
+
+	return Result;
 }
 
 FString FRemoteServerId::ToString() const
@@ -839,14 +950,46 @@ FString FRemoteServerId::ToString() const
 		case (uint32)ERemoteServerIdConstants::Database:
 			return TEXT("Database");
 
+		case (uint32)ERemoteServerIdConstants::Local:
+			return IsGlobalServerIdInitialized() ? GetGlobalized().ToString() : TEXT("Local");
+
 		default:
 			return FString::FromInt(Id);
 	}
 }
 
+bool FRemoteServerId::Serialize(FArchive& Ar)
+{
+	static_assert(sizeof(uint32) == sizeof(Id));
+
+	uint32 SerializedId = Id;
+	if (Ar.IsSaving())
+	{
+		FRemoteServerId GlobalizedId = GetGlobalized();
+		SerializedId = GlobalizedId.Id;
+	}
+
+	Ar << SerializedId;
+	checkf(SerializedId != (uint32)ERemoteServerIdConstants::Local, TEXT("Local server id should never be serialized"));
+
+	if (Ar.IsLoading())
+	{
+		FRemoteServerId LocalizedId;
+		LocalizedId.Id = SerializedId;
+		*this = LocalizedId.GetLocalized();
+	}	
+
+	return true;
+}
+
+bool FRemoteServerId::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
+{
+	return Serialize(Ar);
+}
+
 FArchive& operator<<(FArchive& Ar, FRemoteServerId& Id)
 {
-	Ar << Id.Id;
+	Id.Serialize(Ar);
 	return Ar;
 }
 
@@ -887,7 +1030,7 @@ COREUOBJECT_API UE::RemoteObject::Handle::FRemoteObjectStub* DebugFindRemoteObje
  */
 COREUOBJECT_API UObject* DebugFindObjectLocallyFromRemoteId(uint16 ServerId, uint64 SerialNumber)
 {
-	return StaticFindObjectFastInternal(FRemoteObjectId(FRemoteServerId{ static_cast<uint32>(ServerId) }, SerialNumber));
+	return StaticFindObjectFastInternal(FRemoteObjectId(FRemoteServerId::FromIdNumber(static_cast<uint32>(ServerId)), SerialNumber));
 }
 
 /**
@@ -898,7 +1041,7 @@ COREUOBJECT_API UObject* DebugFindObjectLocallyFromRemoteId(uint16 ServerId, uin
 COREUOBJECT_API UObject* DebugFindObjectLocallyFromRemoteId(uint64 FullId)
 {
 	constexpr uint64 SerialBitMask = (1ull << 54ull) - 1ull;
-	FRemoteObjectId RemoteId(FRemoteServerId{ static_cast<uint32>((FullId >> 54ull) & 1023ull) }, FullId & SerialBitMask);
+	FRemoteObjectId RemoteId(FRemoteServerId::FromIdNumber(static_cast<uint32>((FullId >> 54ull) & 1023ull)), FullId & SerialBitMask);
 	ensure(RemoteId.GetIdNumber() == FullId);
 
 	return StaticFindObjectFastInternal(RemoteId);

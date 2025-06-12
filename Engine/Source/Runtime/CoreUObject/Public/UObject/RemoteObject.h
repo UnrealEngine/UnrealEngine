@@ -21,8 +21,11 @@ namespace UE::RemoteObject
 	/**
 	* Returns a unique id associated with this (server) process
 	*/
-	COREUOBJECT_API FRemoteServerId GetGlobalServerId();
-
+	UE_DEPRECATED(5.6, "Use FRemoteServerId::GetLocalServerId() instead.")
+	FORCEINLINE FRemoteServerId GetGlobalServerId()
+	{
+		return FRemoteServerId::GetLocalServerId();
+	}
 }
 
 namespace UE::RemoteObject::Handle

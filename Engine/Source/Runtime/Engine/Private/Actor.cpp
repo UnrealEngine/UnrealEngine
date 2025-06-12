@@ -1293,7 +1293,7 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 	Super::PostMigrate(MigrationContext);
 
 	// We are using this as a proxy for having ownership until we sort out those mechanics
-	const FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
+	const FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 	const bool bHasOwnership = UE::RemoteObject::Handle::IsOwned(this);
 
 	UWorld* const World = GetWorld();

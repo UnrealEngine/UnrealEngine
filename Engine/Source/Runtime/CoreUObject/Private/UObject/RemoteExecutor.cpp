@@ -888,7 +888,7 @@ void ReadyRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 
 FRemoteWorkPriority CreateRootWorkPriority()
 {
-	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(UE::RemoteObject::GetGlobalServerId(), GRemoteExecutor.GenerateNextTransactionId());
+	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
 	return RootWorkPriority;
 }
 
@@ -908,7 +908,7 @@ void ExecuteTransactionalWithExplicitPriority(FName WorkName, FRemoteWorkPriorit
 
 void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work)
 {
-	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(UE::RemoteObject::GetGlobalServerId(), GRemoteExecutor.GenerateNextTransactionId());
+	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
 	ExecuteTransactionalWithExplicitPriority(WorkName, RootWorkPriority, Work);
 }
 
@@ -916,7 +916,7 @@ void EnqueueTransactional(FName WorkName, const TFunction<void(void)>& InWork)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	check(!AutoRTFM::IsClosed());
-	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(UE::RemoteObject::GetGlobalServerId(), GRemoteExecutor.GenerateNextTransactionId());
+	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
 	GRemoteExecutor.EnqueueWork(WorkName, RootWorkPriority, true, InWork);
 #else
 	InWork();
@@ -937,8 +937,7 @@ FRemoteWorkPriority FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId 
 {
 	FRemoteWorkPriority Result{};
 
-	uint32 RawServerId = 0;
-	FMemory::Memcpy(&RawServerId, &ServerId, sizeof(FRemoteServerId));
+	uint32 RawServerId = ServerId.GetIdNumber();
 
 	uint32 RawTransactionId = 0;
 	FMemory::Memcpy(&RawTransactionId, &TransactionId, sizeof(FRemoteTransactionId));

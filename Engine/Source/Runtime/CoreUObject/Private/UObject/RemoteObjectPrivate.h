@@ -84,6 +84,26 @@ namespace UE::RemoteObject::Private
 		FUnsafeToMigrateScope();
 		~FUnsafeToMigrateScope();
 	};
+
+	struct FRemoteIdLocalizationHelper
+	{
+		inline static FRemoteServerId GetLocalized(FRemoteServerId InId)
+		{
+			return InId.GetLocalized();
+		}
+		inline static FRemoteServerId GetGlobalized(FRemoteServerId InId)
+		{
+			return InId.GetGlobalized();
+		}
+		inline static FRemoteObjectId GetLocalized(FRemoteObjectId InId)
+		{
+			return InId.GetLocalized();
+		}
+		inline static FRemoteObjectId GetGlobalized(FRemoteObjectId InId)
+		{
+			return InId.GetGlobalized();
+		}
+	};
 }
 
 namespace UE::RemoteObject::Transfer::Private

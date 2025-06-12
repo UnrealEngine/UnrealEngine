@@ -7988,6 +7988,7 @@ UScriptStruct* TBaseStructure<FRemoteObjectId>::Get()
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteObjectId"));
 	return ScriptStruct;
 }
+UE_IMPLEMENT_STRUCT("/Script/CoreUObject", RemoteObjectId);
 
 UScriptStruct* TBaseStructure<FRemoteObjectTables>::Get()
 {
@@ -8024,6 +8025,7 @@ UScriptStruct* TBaseStructure<FRemoteServerId>::Get()
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteServerId"));
 	return ScriptStruct;
 }
+UE_IMPLEMENT_STRUCT("/Script/CoreUObject", RemoteServerId);
 
 UScriptStruct* TBaseStructure<FRemoteObjectReference>::Get()
 {

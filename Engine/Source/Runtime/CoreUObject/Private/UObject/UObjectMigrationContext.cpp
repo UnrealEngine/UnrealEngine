@@ -24,7 +24,7 @@ EObjectMigrationRecvType FUObjectMigrationContext::GetObjectMigrationRecvType(FR
 		return EObjectMigrationRecvType::Invalid;
 	}
 
-	const FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
+	const FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 	const bool bAlreadyOwns = UE::RemoteObject::Handle::IsOwned(InObjectId);
 
 	const bool bAssignOwnership = (OwnerServerId == LocalServerId) && !bAlreadyOwns;
@@ -62,7 +62,7 @@ EObjectMigrationSendType FUObjectMigrationContext::GetObjectMigrationSendType(FR
 		return EObjectMigrationSendType::Invalid;
 	}
 
-	const FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
+	const FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 	const bool bCurrentlyOwns = UE::RemoteObject::Handle::IsOwned(InObjectId);
 
 	const bool bOwnershipTransfer = (OwnerServerId == RemoteServerId) && bCurrentlyOwns;

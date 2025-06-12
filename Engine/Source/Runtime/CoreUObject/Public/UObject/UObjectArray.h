@@ -102,8 +102,10 @@ public:
 	int32 ClusterRootIndex;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+private:
 	// Globally unique id of this object
 	FRemoteObjectId RemoteId;
+public:
 #endif
 
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
@@ -203,6 +205,10 @@ public:
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+	FORCEINLINE void SetRemoteId(FRemoteObjectId Id)
+	{
+		RemoteId = Id.GetLocalized();
+	}
 	FORCEINLINE FRemoteObjectId GetRemoteId() const
 	{
 		return RemoteId;

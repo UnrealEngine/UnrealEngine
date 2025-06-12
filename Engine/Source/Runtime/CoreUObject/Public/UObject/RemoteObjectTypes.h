@@ -16,6 +16,10 @@ namespace UE::Net
 {
 	struct FRemoteObjectReferenceNetSerializer;
 }
+namespace UE::RemoteObject::Private
+{
+	struct FRemoteIdLocalizationHelper;
+}
 
 constexpr inline int32 REMOTE_OBJECT_SERVER_ID_BIT_SIZE = 10;
 constexpr inline int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 53;
@@ -31,6 +35,7 @@ enum class ERemoteServerIdConstants : uint32
 
 	Database = Max,
 	Asset = Max - 1,
+	Local = Max - 2,
 
 	// Add new reserved server IDs above this line in a descending order (so the next would be Something = Max - 2)
 
@@ -41,6 +46,8 @@ enum class ERemoteServerIdConstants : uint32
 struct FRemoteServerId
 {
 	friend struct FRemoteObjectId;
+	friend UE::RemoteObject::Private::FRemoteIdLocalizationHelper;
+	friend struct UE::Net::FRemoteObjectReferenceNetSerializer;
 
 	FRemoteServerId() = default;
 	FRemoteServerId(const FRemoteServerId&) = default;
@@ -50,37 +57,51 @@ struct FRemoteServerId
 		: Id((uint32)InId)
 	{
 	}
+
+	UE_DEPRECATED(5.6, "Use FRemoteServerId::FromIdNumber(uint32) instead.")
 	explicit FRemoteServerId(uint32 InId)
-		: Id(InId)
+		: Id(0)
 	{
-		checkf(Id < (uint32)ERemoteServerIdConstants::FirstReserved, TEXT("Remote server id can not be greater than %u, got: %u"), (uint32)ERemoteServerIdConstants::FirstReserved - 1, Id);
+		*this = FromIdNumber(InId);
 	}
+
+	UE_DEPRECATED(5.6, "Use FRemoteServerId::FromString(const FString&) instead.")
 	explicit COREUOBJECT_API FRemoteServerId(const FString& InText);
+
+	static COREUOBJECT_API FRemoteServerId FromString(const FString& InText);
 	COREUOBJECT_API FString ToString() const;
 
 	uint32 GetIdNumber() const
 	{
-		return Id;
+		return GetGlobalized().Id;
 	}
+
 	bool IsValid() const
 	{
-		return Id != 0;
+		return Id != (uint32)ERemoteServerIdConstants::Invalid;
 	}
+
+	inline int32 Compare(FRemoteServerId Other) const
+	{
+		VerifyComparableServerIds(Id, Other.Id);
+		return (int32)GlobalizeId(Id) - (int32)GlobalizeId(Other.Id);
+	}
+
 	bool operator == (FRemoteServerId Other) const
 	{
-		return Id == Other.Id;
+		return Compare(Other) == 0;
 	}
 	bool operator != (FRemoteServerId Other) const
 	{
-		return Id != Other.Id;
+		return Compare(Other) != 0;
 	}
 	bool operator < (FRemoteServerId Other) const
 	{
-		return Id < Other.Id;
+		return Compare(Other) < 0;
 	}
 	bool operator <= (FRemoteServerId Other) const
 	{
-		return Id <= Other.Id;
+		return Compare(Other) <= 0;
 	}
 	bool IsAsset() const
 	{
@@ -90,10 +111,72 @@ struct FRemoteServerId
 	{
 		return (Id == (uint32)ERemoteServerIdConstants::Database);
 	}
+	bool IsLocal() const
+	{
+		return (Id == (uint32)ERemoteServerIdConstants::Local) || (*this == GlobalServerId);
+	}
 
+	static FORCEINLINE FRemoteServerId GetLocalServerId()
+	{
+		return FRemoteServerId(ERemoteServerIdConstants::Local);
+	}
+	
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteServerId& Id);
 
+	static COREUOBJECT_API void InitGlobalServerId(FRemoteServerId Id);
+
+	static COREUOBJECT_API bool IsGlobalServerIdInitialized();
+
+	static COREUOBJECT_API FRemoteServerId FromIdNumber(uint32 InNumber);
+
+	COREUOBJECT_API bool Serialize(FArchive& Ar);
+	COREUOBJECT_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+
+	FORCEINLINE uint32 GetTypeHash() const
+	{
+		return ::GetTypeHash(GetLocalized().Id);
+	}
+
+	friend void AssignGlobalServerIdDebuggingState();
+
 private:
+
+	inline FRemoteServerId GetLocalized() const
+	{
+		return (Id == GlobalServerId.Id && GlobalServerId.IsValid()) ? FRemoteServerId(ERemoteServerIdConstants::Local) : *this;
+	}
+
+	inline FRemoteServerId GetGlobalized() const
+	{
+		if (Id == (uint32)ERemoteServerIdConstants::Local)
+		{
+			checkf(GlobalServerId.Id != (uint32)ERemoteServerIdConstants::Local, TEXT("Unable to convert Local server id to global. Global server id hasn't been initialized yet."));
+			return GlobalServerId;
+		}
+		return *this;
+	}
+
+	inline static void VerifyComparableServerIds(uint32 Id0, uint32 Id1)
+	{
+#if DO_CHECK
+		if (!IsGlobalServerIdInitialized())
+		{
+			checkf(Id0 != (uint32)ERemoteServerIdConstants::Local || Id1 == (uint32)ERemoteServerIdConstants::Invalid || Id1 >= (uint32)ERemoteServerIdConstants::FirstReserved,
+				TEXT("When the global server id is not initialized it's only possible to compare predefined server IDs (lhs: %u, rhs: %u)"), Id0, Id1);
+			checkf(Id1 != (uint32)ERemoteServerIdConstants::Local || Id0 == (uint32)ERemoteServerIdConstants::Invalid || Id0 >= (uint32)ERemoteServerIdConstants::FirstReserved,
+				TEXT("When the global server id is not initialized it's only possible to compare predefined server IDs (lhs: %u, rhs: Local)"), Id0, Id1);
+		}
+#endif
+	}
+
+	inline static uint32 GlobalizeId(uint32 InId)
+	{
+		if (InId == (uint32)ERemoteServerIdConstants::Local)
+		{
+			return GlobalServerId.Id;
+		}
+		return InId;
+	}
 
 	/** 
 	 * Constructor used exclusively by FRemoteObjectId::GetServerId() to bypass range changes in the other constructors 
@@ -104,6 +187,8 @@ private:
 	}
 
 	uint32 Id = (uint32)ERemoteServerIdConstants::Invalid;
+
+	COREUOBJECT_API static FRemoteServerId GlobalServerId;
 };
 
 struct FRemoteObjectId
@@ -120,9 +205,25 @@ private:
 		uint64 Id = 0;
 	};
 
-	FORCEINLINE uint64 GetComparableValue() const
+	inline int64 GetComparableValue() const
 	{
-		return uint64(SerialNumber) | (uint64(ServerId) << REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE);
+		return int64(SerialNumber) | (int64(FRemoteServerId::GlobalizeId(ServerId)) << REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE);
+	}
+
+	inline int64 Compare(FRemoteObjectId Other) const
+	{
+		FRemoteServerId::VerifyComparableServerIds(ServerId, Other.ServerId);
+		return GetComparableValue() - Other.GetComparableValue();
+	}
+
+	inline FRemoteObjectId GetLocalized() const
+	{
+		return FRemoteObjectId(GetServerId().GetLocalized(), SerialNumber);
+	}
+
+	inline FRemoteObjectId GetGlobalized() const
+	{
+		return FRemoteObjectId(GetServerId().GetGlobalized(), SerialNumber);
 	}
 
 public:
@@ -155,34 +256,34 @@ public:
 
 	FORCEINLINE uint32 GetTypeHash() const
 	{
-		return ::GetTypeHash(GetComparableValue());
+		return ::GetTypeHash(GetLocalized().Id);
 	}
 
 	FORCEINLINE bool operator==(const FRemoteObjectId& Other) const
 	{
 		// Don't compare against the Reserved bit
-		return GetComparableValue() == Other.GetComparableValue();
+		return Compare(Other) == 0;
 	}
 	FORCEINLINE bool operator!=(const FRemoteObjectId& Other) const
 	{
 		// Don't compare against the Reserved bit
-		return GetComparableValue() != Other.GetComparableValue();
+		return Compare(Other) != 0;
 	}
 	FORCEINLINE bool operator<(const FRemoteObjectId& Other) const
 	{
-		return GetComparableValue() < Other.GetComparableValue();
+		return Compare(Other) < 0;
 	}
 	FORCEINLINE bool operator<=(const FRemoteObjectId& Other) const
 	{
-		return GetComparableValue() <= Other.GetComparableValue();
+		return Compare(Other) <= 0;
 	}
 	FORCEINLINE bool operator>(const FRemoteObjectId& Other) const
 	{
-		return GetComparableValue() > Other.GetComparableValue();
+		return Compare(Other) > 0;
 	}
 	FORCEINLINE bool operator>=(const FRemoteObjectId& Other) const
 	{
-		return GetComparableValue() >= Other.GetComparableValue();
+		return Compare(Other) >= 0;
 	}
 	FORCEINLINE bool IsValid() const
 	{
@@ -191,7 +292,7 @@ public:
 
 	FORCEINLINE uint64 GetIdNumber() const
 	{
-		return Id;
+		return GetGlobalized().Id;
 	}
 	
 	FORCEINLINE FRemoteServerId GetServerId() const
@@ -204,12 +305,23 @@ public:
 		return GetServerId().IsAsset();
 	}
 
+	FORCEINLINE bool IsLocal() const
+	{
+		return GetServerId().IsLocal();
+	}
+
 	COREUOBJECT_API FString ToString() const;
 
 	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, const TCHAR* InName, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
 
+	COREUOBJECT_API bool Serialize(FArchive& Ar);
+	COREUOBJECT_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id);
 	friend struct UE::Net::FRemoteObjectReferenceNetSerializer;
+	friend UE::RemoteObject::Private::FRemoteIdLocalizationHelper;
+	friend struct FUObjectItem;
+	friend class FNetGUIDCache;	
 };
 
 FORCEINLINE uint32 GetTypeHash(const FRemoteObjectId& ObjectId)
@@ -219,5 +331,5 @@ FORCEINLINE uint32 GetTypeHash(const FRemoteObjectId& ObjectId)
 
 FORCEINLINE uint32 GetTypeHash(const FRemoteServerId& ServerId)
 {
-	return ServerId.GetIdNumber();
+	return ServerId.GetTypeHash();
 }

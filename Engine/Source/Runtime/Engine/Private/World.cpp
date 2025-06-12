@@ -6617,7 +6617,7 @@ void UWorld::CreatePhysicsScene(const AWorldSettings* Settings)
  	PhysicsSceneNameBuilder.Appendf(TEXT("%s | World Type [%s]"), IsNetMode(NM_DedicatedServer) ? TEXT("Server Physics") : TEXT("Client Physics"), LexToString(WorldType));
  
 	#if UE_WITH_REMOTE_OBJECT_HANDLE
- 		PhysicsSceneNameBuilder.Appendf(TEXT(" | Remote Server ID [%u]"), UE::RemoteObject::GetGlobalServerId().GetIdNumber()); 
+ 		PhysicsSceneNameBuilder.Appendf(TEXT(" | Remote Server ID [%s]"), *FRemoteServerId::GetLocalServerId().ToString());
 	#endif
 
 	const FName PhysicsName = FName(PhysicsSceneNameBuilder);
