@@ -191,9 +191,9 @@ public:
 
 	TSharedRef<FSubmitToolServiceProvider> GetServiceProvider() { return ServiceProvider.ToSharedRef(); }
 
-	TSharedPtr<FJiraService> GetJiraService() { return this->JiraService; }
-	TSharedPtr<FSwarmService> GetSwarmService() { return this->SwarmService; }
-	TSharedPtr<FPreflightService> GetPreflightService() { return this->PreflightService; }
+	TWeakPtr<FJiraService> GetJiraService() { return this->JiraService; }
+	TWeakPtr<FSwarmService> GetSwarmService() { return this->SwarmService; }
+	TWeakPtr<FPreflightService> GetPreflightService() { return this->PreflightService; }
 
 	bool bIsUserInAllowlist = false;
 

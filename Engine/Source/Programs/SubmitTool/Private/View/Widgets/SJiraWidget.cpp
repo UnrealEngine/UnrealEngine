@@ -245,6 +245,44 @@ TSharedPtr<SWidget> SJiraWidget::BuildIssuesWidget()
 				.IsChecked_Lambda([this]() { return bIncludeClosedJira ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState newState) { bIncludeClosedJira = static_cast<bool>(newState); ApplyFilter(FilterText); })
 			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()			
+			.Padding(5,0,0,0)
+			.VAlign(VAlign_Center)
+			[			
+				SNew(SBox)
+				.MinDesiredWidth(110)
+				[
+					SNew(SButton)
+					.HAlign(EHorizontalAlignment::HAlign_Center)
+					.IsEnabled_Lambda([this]{ return FModelInterface::GetInputEnabled() && !JiraService.Pin()->bOngoingRequest; })
+					.Text_Lambda([this]{ 
+
+						FText RetText;
+						if (JiraService.Pin()->bOngoingRequest)
+						{
+							TStringBuilder<16> Message;
+						
+							Message << TEXT("Refreshing");
+						
+							size_t currSec = FDateTime::UtcNow().GetSecond() % 4;
+							for (size_t i = 0; i < currSec; ++i)
+							{
+								Message << TEXT('.');
+							}
+
+							RetText = FText::FromString(Message.ToString());
+						}	
+						else
+						{
+							RetText = FText::FromString("Refresh");
+						}
+
+						return RetText;
+					})
+				.OnClicked_Lambda([this]{ JiraService.Pin()->FetchJiraTickets(true); return FReply::Handled(); })
+				]
+			]
 		]
 
 		+ SVerticalBox::Slot()
@@ -332,20 +370,20 @@ TSharedPtr<SWidget> SJiraWidget::BuildIssuesWidget()
 					SNew(SButton)
 					.IsEnabled_Lambda(FModelInterface::GetInputEnabled)
 					.Text_Lambda([&issue = SelectedIssue, &targetTag = TargetTag]() -> FText {
-					if (issue == nullptr || targetTag == nullptr)
-					{
-						return FText::FromString("Select issue");
-					}
+						if (issue == nullptr || targetTag == nullptr)
+						{
+							return FText::FromString("Select issue");
+						}
 
-					FString IssueKey = issue->Key;
-					TArray<FString> CurrentValues = targetTag->GetValues();
-					if (!CurrentValues.ContainsByPredicate([IssueKey](const FString& Value) { return Value.Equals(IssueKey, ESearchCase::IgnoreCase); }))
-					{
-						return FText::FromString("Add issue");
-					}
+						FString IssueKey = issue->Key;
+						TArray<FString> CurrentValues = targetTag->GetValues();
+						if (!CurrentValues.ContainsByPredicate([IssueKey](const FString& Value) { return Value.Equals(IssueKey, ESearchCase::IgnoreCase); }))
+						{
+							return FText::FromString("Add issue");
+						}
 
-					return FText::FromString("Remove issue");
-							})
+						return FText::FromString("Remove issue");
+					})
 					.OnClicked(this, &SJiraWidget::OnSelectIssueClicked)
 								.IsEnabled_Lambda([&issue = SelectedIssue]() -> bool {return issue != nullptr; })
 								.ButtonStyle(FSubmitToolStyle::Get(), "PrimaryButton")
@@ -618,7 +656,7 @@ void SJiraWidget::ApplyFilter(const FString& InText)
 			return false;
 		}
 
-		return FilterText.IsEmpty() ? true : Issue->Summary.Contains(FilterText);
+		return FilterText.IsEmpty() ? true : Issue->Summary.Contains(FilterText) || Issue->Key.Contains(FilterText);
 	});
 	
 
