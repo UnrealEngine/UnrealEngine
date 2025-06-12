@@ -392,10 +392,10 @@ protected:
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = VehicleInput)
+	UPROPERTY(EditAnywhere, Category = VehicleInput, meta=(TitleProperty="{Name} | {Type}"))
 	TArray<FModuleInputSetup> InputConfig;
 
-	UPROPERTY(EditAnywhere, Category = VehicleState)
+	UPROPERTY(EditAnywhere, Category = VehicleState, meta=(TitleProperty="{Name} | {Type}"))
 	TArray<FModuleInputSetup> StateInputConfiguration;
 		
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
