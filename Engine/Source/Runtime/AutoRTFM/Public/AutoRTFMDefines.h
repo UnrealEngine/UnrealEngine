@@ -44,7 +44,13 @@
 // declaration (usually in the header) and not a function implementation.
 // Annotated functions cannot be called from another closed function and
 // attempting to do so will result in a runtime failure.
-#define AUTORTFM_DISABLE [[clang::autortfm_disable]]
+#define AUTORTFM_DISABLE [[clang::autortfm(disable)]]
+
+// Annotation that can be applied to classes, methods or functions to re-enable
+// AutoRTFM instrumentation which would otherwise be disabled by AUTORTFM_DISABLE.
+// Useful for selectively enabling AutoRTFM on methods when a class is annotated
+// AUTORTFM_DISABLE.
+#define AUTORTFM_ENABLE [[clang::autortfm(enable)]]
 
 // Force the call statement to be inlined.
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE [[clang::always_inline]]
