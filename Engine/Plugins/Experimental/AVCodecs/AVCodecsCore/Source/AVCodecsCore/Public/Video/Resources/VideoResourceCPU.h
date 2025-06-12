@@ -21,8 +21,8 @@ private:
 	TSharedPtr<uint8> Raw;
 
 public:
-	FORCEINLINE TSharedPtr<uint8> const& GetRaw() const { return Raw; }
-	FORCEINLINE void					 SetRaw(TSharedPtr<uint8> RawData) { Raw = RawData; }
+	inline TSharedPtr<uint8> const& GetRaw() const { return Raw; }
+	inline void					 SetRaw(TSharedPtr<uint8> RawData) { Raw = RawData; }
 
 	FVideoResourceCPU(TSharedRef<FAVDevice> const& Device, TSharedPtr<uint8> const& Raw, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
 	virtual ~FVideoResourceCPU() override = default;

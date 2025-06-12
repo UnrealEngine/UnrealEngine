@@ -95,7 +95,7 @@ public:
 	 * @param Vendor Optional name of vendor where this error occured.
 	 * @param VendorValue Optional result code passed to us by the vendor.
 	 */
-	FORCEINLINE static void Log(EAVResult Value, FString const& Message = "", FString const& Vendor = "", int32 VendorValue = EMPTY_VENDOR_VALUE)
+	inline static void Log(EAVResult Value, FString const& Message = "", FString const& Vendor = "", int32 VendorValue = EMPTY_VENDOR_VALUE)
 	{
 		FAVResult(Value, Message, Vendor, VendorValue).Log();
 	}
@@ -161,7 +161,7 @@ public:
 		}
 	}
 
-	FORCEINLINE FAVResult& operator=(FAVResult const& From)
+	inline FAVResult& operator=(FAVResult const& From)
 	{
 		Value = From.Value;
 		Message = From.Message;
@@ -174,17 +174,17 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE bool operator==(EAVResult OtherValue) const
+	inline bool operator==(EAVResult OtherValue) const
 	{
 		return Value == OtherValue;
 	}
 
-	FORCEINLINE bool operator!=(EAVResult OtherValue) const
+	inline bool operator!=(EAVResult OtherValue) const
 	{
 		return !(*this == OtherValue);
 	}
 
-	FORCEINLINE operator bool() const
+	inline operator bool() const
 	{
 		return IsSuccess();
 	}
@@ -192,7 +192,7 @@ public:
 	/**
 	 * @return True if AV result code is in the range of Fatal.
 	 */
-	FORCEINLINE bool IsFatal() const
+	inline bool IsFatal() const
 	{
 		return Value >= EAVResult::Fatal && Value < EAVResult::Error;
 	}
@@ -200,7 +200,7 @@ public:
 	/**
 	 * @return True if AV result code is NOT in the range of Fatal.
 	 */
-	FORCEINLINE bool IsNotFatal() const
+	inline bool IsNotFatal() const
 	{
 		return !IsFatal();
 	}
@@ -208,7 +208,7 @@ public:
 	/**
 	 * @return True if AV result code is in the range of Error.
 	 */
-	FORCEINLINE bool IsError() const
+	inline bool IsError() const
 	{
 		return Value >= EAVResult::Error && Value < EAVResult::Warning;
 	}
@@ -216,7 +216,7 @@ public:
 	/**
 	 * @return True if AV result code is NOT in the range of Error.
 	 */
-	FORCEINLINE bool IsNotError() const
+	inline bool IsNotError() const
 	{
 		return !IsError();
 	}
@@ -224,7 +224,7 @@ public:
 	/**
 	 * @return True if AV result code is in the range of Warning.
 	 */
-	FORCEINLINE bool IsWarning() const
+	inline bool IsWarning() const
 	{
 		return Value >= EAVResult::Warning && Value < EAVResult::Pending;
 	}
@@ -232,7 +232,7 @@ public:
 	/**
 	 * @return True if AV result code is NOT in the range of Warning.
 	 */
-	FORCEINLINE bool IsNotWarning() const
+	inline bool IsNotWarning() const
 	{
 		return !IsWarning();
 	}
@@ -240,7 +240,7 @@ public:
 	/**
 	 * @return True if AV result code is in the range of Pending.
 	 */
-	FORCEINLINE bool IsPending() const
+	inline bool IsPending() const
 	{
 		return Value >= EAVResult::Pending;
 	}
@@ -248,7 +248,7 @@ public:
 	/**
 	 * @return True if AV result code is NOT in the range of Pending.
 	 */
-	FORCEINLINE bool IsNotPending() const
+	inline bool IsNotPending() const
 	{
 		return !IsPending();
 	}
@@ -256,7 +256,7 @@ public:
 	/**
 	 * @return True if AV result code is in the range of Success.
 	 */
-	FORCEINLINE bool IsSuccess() const
+	inline bool IsSuccess() const
 	{
 		return Value >= EAVResult::Success;
 	}
@@ -264,7 +264,7 @@ public:
 	/**
 	 * @return True if AV result code is NOT in the range of Success.
 	 */
-	FORCEINLINE bool IsNotSuccess() const
+	inline bool IsNotSuccess() const
 	{
 		return !IsSuccess();
 	}
@@ -331,12 +331,12 @@ public:
 	{
 	}
 
-	FORCEINLINE operator TReturnValue&()
+	inline operator TReturnValue&()
 	{
 		return ReturnValue;
 	}
 
-	FORCEINLINE operator TReturnValue const&() const
+	inline operator TReturnValue const&() const
 	{
 		return ReturnValue;
 	}

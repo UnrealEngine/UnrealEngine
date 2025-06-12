@@ -38,27 +38,27 @@ public:
 	/**
 	 * @return Get a reference to our device parent. Is always valid.
 	 */
-	FORCEINLINE TSharedRef<FAVDevice> const& GetDevice() const { return Device; }
+	inline TSharedRef<FAVDevice> const& GetDevice() const { return Device; }
 
 	/**
 	 * @return Get the layout of our data in device memory.
 	 */
-	FORCEINLINE FAVLayout const& GetLayout() const { return Layout; }
+	inline FAVLayout const& GetLayout() const { return Layout; }
 
 	/**
 	 * @return Get the offset of our data in device memory.
 	 */
-	FORCEINLINE uint64 GetOffset() const { return Layout.Offset; }
+	inline uint64 GetOffset() const { return Layout.Offset; }
 
 	/**
 	 * @return Get the size of our data in device memory.
 	 */
-	FORCEINLINE uint64 GetMemorySize() const { return Layout.Size; }
+	inline uint64 GetMemorySize() const { return Layout.Size; }
 	
 	/**
 	 * @return Get the stride of our data in device memory.
 	 */
-	FORCEINLINE uint64 GetStride() const { return Layout.Stride; }
+	inline uint64 GetStride() const { return Layout.Stride; }
 
 	FAVResource(TSharedRef<FAVDevice> const& Device, FAVLayout const& Layout);
 	virtual ~FAVResource() = default;

@@ -42,7 +42,7 @@ public:
 	static TSharedPtr<FVideoResourceRHI> Create(TSharedPtr<FAVDevice> const& Device, FVideoDescriptor const& Descriptor, ETextureCreateFlags AdditionalFlags = ETextureCreateFlags::None, bool bIsSRGB = true);
 
 
-	FORCEINLINE FRawData const& GetRaw() const { return Raw; }
+	inline FRawData const& GetRaw() const { return Raw; }
 
 	FVideoResourceRHI(TSharedRef<FAVDevice> const& Device, FRawData const& Raw, FVideoDescriptor const& OverrideDescriptor);
 	FVideoResourceRHI(TSharedRef<FAVDevice> const& Device, FRawData const& Raw);

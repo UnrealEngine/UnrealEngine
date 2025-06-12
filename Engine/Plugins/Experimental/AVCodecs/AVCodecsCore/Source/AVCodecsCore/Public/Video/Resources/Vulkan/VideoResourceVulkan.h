@@ -47,9 +47,9 @@ private:
 	FVulkanSharedHandle FenceSharedHandle = FVulkanSharedHandle();
 
 public:
-	FORCEINLINE VkDeviceMemory GetRaw() const { return DeviceMemory; }
-	FORCEINLINE FVulkanSharedHandle const& GetSharedHandle() const { return DeviceMemorySharedHandle; }
-	FORCEINLINE FVulkanSharedHandle const& GetFenceSharedHandle() const { return FenceSharedHandle; }
+	inline VkDeviceMemory GetRaw() const { return DeviceMemory; }
+	inline FVulkanSharedHandle const& GetSharedHandle() const { return DeviceMemorySharedHandle; }
+	inline FVulkanSharedHandle const& GetFenceSharedHandle() const { return FenceSharedHandle; }
 
 	FVideoResourceVulkan(TSharedRef<FAVDevice> const& Device, VkDeviceMemory Raw, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
 	virtual ~FVideoResourceVulkan() override = default;

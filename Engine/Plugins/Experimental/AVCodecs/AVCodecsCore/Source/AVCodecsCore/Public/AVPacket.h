@@ -38,9 +38,9 @@ struct FAVPacket
 	 *
 	 * @return Raw data as an array view.
 	 */
-	FORCEINLINE TArrayView64<uint8> GetData() const { return TArrayView64<uint8>(DataPtr.Get(), DataSize); }
+	inline TArrayView64<uint8> GetData() const { return TArrayView64<uint8>(DataPtr.Get(), DataSize); }
 
-	FORCEINLINE void WriteToFile(TCHAR* FileName) const {
+	inline void WriteToFile(TCHAR* FileName) const {
 		FString SaveName = FString::Printf(TEXT("%s%s"), *FPaths::ProjectSavedDir(), FileName);
 
 		UE_LOG(LogTemp, Display, TEXT("Saving Packet to %s"), *SaveName);

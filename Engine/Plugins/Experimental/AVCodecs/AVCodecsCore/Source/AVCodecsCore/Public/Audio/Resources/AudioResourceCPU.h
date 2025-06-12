@@ -21,7 +21,7 @@ private:
 	TSharedPtr<float> Raw;
 
 public:
-	FORCEINLINE TSharedPtr<float> const& GetRaw() const { return Raw; }
+	inline TSharedPtr<float> const& GetRaw() const { return Raw; }
 
 	FAudioResourceCPU(TSharedRef<FAVDevice> const& Device, TSharedPtr<float> const& Raw, FAVLayout const& Layout, FAudioDescriptor const& Descriptor);
 	virtual ~FAudioResourceCPU() override = default;

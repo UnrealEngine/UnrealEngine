@@ -81,17 +81,17 @@ public:
 	/**
 	 * @return Get the descriptor of our audio data in device memory.
 	 */
-	FORCEINLINE FAudioDescriptor const& GetDescriptor() const { return Descriptor; }
+	inline FAudioDescriptor const& GetDescriptor() const { return Descriptor; }
 	
 	/**
 	 * @return Get the number of samples in our data in device memory.
 	 */
-	FORCEINLINE float GetNumSamples() const { return Descriptor.NumSamples; }
+	inline float GetNumSamples() const { return Descriptor.NumSamples; }
 
 	/**
 	 * @return Get the duration of our data in device memory.
 	 */
-	FORCEINLINE float GetSampleDuration() const { return Descriptor.SampleDuration; }
+	inline float GetSampleDuration() const { return Descriptor.SampleDuration; }
 
 	FAudioResource(TSharedRef<FAVDevice> const& Device, FAVLayout const& Layout, FAudioDescriptor const& Descriptor);
 	virtual ~FAudioResource() override = default;
@@ -104,7 +104,7 @@ template <typename TContext>
 class TAudioResource : public FAudioResource
 {
 public:
-	FORCEINLINE TSharedPtr<TContext> GetContext() const { return GetDevice()->template GetContext<TContext>(); }
+	inline TSharedPtr<TContext> GetContext() const { return GetDevice()->template GetContext<TContext>(); }
 	
 	TAudioResource(TSharedRef<FAVDevice> const& Device, FAVLayout const& Layout, FAudioDescriptor const& Descriptor)
 		: FAudioResource(Device, Layout, Descriptor)

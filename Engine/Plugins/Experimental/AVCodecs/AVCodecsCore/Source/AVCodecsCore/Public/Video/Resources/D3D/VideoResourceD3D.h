@@ -60,8 +60,8 @@ private:
 public:
 	static FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, TRefCountPtr<ID3D11Texture2D> const& Raw);
 
-	FORCEINLINE TRefCountPtr<ID3D11Texture2D> const& GetRaw() const { return Raw; }
-	FORCEINLINE HANDLE const& GetSharedHandle() const { return SharedHandle; }
+	inline TRefCountPtr<ID3D11Texture2D> const& GetRaw() const { return Raw; }
+	inline HANDLE const& GetSharedHandle() const { return SharedHandle; }
 
 	FVideoResourceD3D11(TSharedRef<FAVDevice> const& Device, TRefCountPtr<ID3D11Texture2D> const& Raw, FAVLayout const& Layout);
 
@@ -88,15 +88,15 @@ private:
 public:
 	static FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, FRawD3D12 const& Raw);
 
-	FORCEINLINE TRefCountPtr<ID3D12Resource> const& GetResource() const { return Raw.D3DResource; }
-	FORCEINLINE HANDLE const& GetResourceSharedHandle() const { return Raw.D3DResourceShared; }
+	inline TRefCountPtr<ID3D12Resource> const& GetResource() const { return Raw.D3DResource; }
+	inline HANDLE const& GetResourceSharedHandle() const { return Raw.D3DResourceShared; }
 	
-	FORCEINLINE TRefCountPtr<ID3D12Heap> const& GetHeap() const { return Raw.D3DHeap; }
-	FORCEINLINE HANDLE const& GetHeapSharedHandle() const { return Raw.D3DHeapShared; }
+	inline TRefCountPtr<ID3D12Heap> const& GetHeap() const { return Raw.D3DHeap; }
+	inline HANDLE const& GetHeapSharedHandle() const { return Raw.D3DHeapShared; }
 
-	FORCEINLINE TRefCountPtr<ID3D12Fence> const& GetFence() const { return Raw.D3DFence; };
-	FORCEINLINE HANDLE const& GetFenceSharedHandle() const { return Raw.D3DFenceShared; }
-	FORCEINLINE uint64 const& GetFenceValue() const { return Raw.FenceValue; }
+	inline TRefCountPtr<ID3D12Fence> const& GetFence() const { return Raw.D3DFence; };
+	inline HANDLE const& GetFenceSharedHandle() const { return Raw.D3DFenceShared; }
+	inline uint64 const& GetFenceValue() const { return Raw.FenceValue; }
 
 	uint64 GetSizeInBytes();
 

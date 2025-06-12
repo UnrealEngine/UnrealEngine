@@ -36,7 +36,7 @@ private:
 public:
 	static FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, MTL::Texture* Raw);
 
-	FORCEINLINE MTL::Texture* GetRaw() const { return Raw; }
+	inline MTL::Texture* GetRaw() const { return Raw; }
 
 	FVideoResourceMetal(TSharedRef<FAVDevice> const& Device, MTL::Texture* Raw, FAVLayout const& Layout);
     virtual ~FVideoResourceMetal() override;

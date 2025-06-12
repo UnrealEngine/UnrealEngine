@@ -41,7 +41,7 @@ private:
 	CUarray Raw = nullptr;
 
 public:
-	FORCEINLINE CUarray GetRaw() const { return Raw; }
+	inline CUarray GetRaw() const { return Raw; }
 
 	FVideoResourceCUDA(TSharedRef<FAVDevice> const& Device, CUarray Raw, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
 	FVideoResourceCUDA(TSharedRef<FAVDevice> const& Device, CUDA_EXTERNAL_MEMORY_HANDLE_DESC const& ExternalResourceDesc, CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC const& ExternalFenceDesc, FAVLayout const& Layout, FVideoDescriptor const& Descriptor, uint64 FenceValue = 0);
@@ -59,7 +59,7 @@ public:
 	FAVResult CopyToAsync(CUdeviceptr Source, uint32 MapPitch);
 
 private:
-	FORCEINLINE CUDA_MEMCPY2D CreateCopyFromParams(CUdeviceptr Source, uint32 SourcePitch)
+	inline CUDA_MEMCPY2D CreateCopyFromParams(CUdeviceptr Source, uint32 SourcePitch)
 	{
 		CUDA_MEMCPY2D CopyParams = {};
 		CopyParams.srcMemoryType = CU_MEMORYTYPE_DEVICE;
@@ -73,7 +73,7 @@ private:
 		return CopyParams;
 	}
 
-	FORCEINLINE CUDA_MEMCPY2D CreateCopyToParams(CUdeviceptr Target, uint32 TargetPitch)
+	inline CUDA_MEMCPY2D CreateCopyToParams(CUdeviceptr Target, uint32 TargetPitch)
 	{
 		CUDA_MEMCPY2D CopyParams = {};
 		CopyParams.srcMemoryType = CU_MEMORYTYPE_ARRAY;
