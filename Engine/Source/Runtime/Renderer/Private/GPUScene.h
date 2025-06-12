@@ -505,8 +505,9 @@ private:
 	uint32 MaxInstancesDuringPrevUpdate = 0;
 	bool bLoggedLightOverflow = false;
 	int32 MaxLightsDuringPrevUpdate = 0;
+	bool bLoggedPayloadBufferOverflow = false;
 #endif // UE_BUILD_SHIPPING
-
+	uint64 InstancePayloadDataSizeReserveUnclamped = 0;
 };
 
 class FGPUSceneScopeBeginEndHelper
