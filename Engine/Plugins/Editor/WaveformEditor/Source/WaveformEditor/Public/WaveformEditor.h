@@ -52,6 +52,8 @@ public:
 	UE_API bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
 	UE_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 
+	UE_API void ExportWaveform(bool bPromptUserToSave);
+
 private:
 	UE_API bool InitializeAudioComponent();
 	UE_API bool CreateTransportController();
@@ -99,7 +101,6 @@ private:
 	UE_API virtual FString GetReferencerName() const override;
 	UE_API bool CanPressPlayButton() const;
 	UE_API bool CreateWaveWriter();
-	UE_API void ExportWaveform();
 	UE_API const UWaveformEditorTransformationsSettings* GetWaveformEditorTransformationsSettings() const;
 	UE_API void AddDefaultTransformations();
 

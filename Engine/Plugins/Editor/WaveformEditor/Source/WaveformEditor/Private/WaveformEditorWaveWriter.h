@@ -22,7 +22,7 @@ public:
 	explicit FWaveformEditorWaveWriter(USoundWave* InSoundWave);
 
 	bool CanCreateSoundWaveAsset() const;
-	void ExportTransformedWaveform();
+	void ExportTransformedWaveform(bool bPromptUserToSave);
 
 	WaveformEditorWaveWriter::EChannelFormat GetExportChannelsFormat() const;
 	void SetExportChannelsFormat(const WaveformEditorWaveWriter::EChannelFormat InTargetChannelFormat);

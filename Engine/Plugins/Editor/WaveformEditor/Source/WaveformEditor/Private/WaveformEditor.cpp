@@ -1118,9 +1118,11 @@ bool FWaveformEditor::BindCommands()
 		FExecuteAction::CreateSP(ZoomManager.ToSharedRef(), &FWaveformEditorZoomController::ZoomOut),
 		FCanExecuteAction::CreateSP(ZoomManager.ToSharedRef(), &FWaveformEditorZoomController::CanZoomOut));
 
+	constexpr bool bPromptUserToSave = true;
+	
 	ToolkitCommands->MapAction(
 		Commands.ExportWaveform,
-		FExecuteAction::CreateSP(this, &FWaveformEditor::ExportWaveform),
+		FExecuteAction::CreateSP(this, &FWaveformEditor::ExportWaveform, bPromptUserToSave),
 		FCanExecuteAction::CreateSP(WaveWriter.ToSharedRef(), &FWaveformEditorWaveWriter::CanCreateSoundWaveAsset));
 
 	ToolkitCommands->MapAction(
@@ -1486,6 +1488,12 @@ void FWaveformEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
 	MenuContext.AddObject(Context);
 }
 
+void FWaveformEditor::ExportWaveform(bool bPromptUserToSave)
+{
+	check(WaveWriter);
+	WaveWriter->ExportTransformedWaveform(bPromptUserToSave);
+}
+
 bool FWaveformEditor::CreateDetailsViews()
 {
 	if (!ensure(SoundWave)) 
@@ -1754,12 +1762,6 @@ bool FWaveformEditor::CreateWaveWriter()
 
 	WaveWriter = MakeShared<FWaveformEditorWaveWriter>(SoundWave);
 	return WaveWriter != nullptr;
-}
-
-void FWaveformEditor::ExportWaveform()
-{
-	check(WaveWriter);
-	WaveWriter->ExportTransformedWaveform();
 }
 
 const UWaveformEditorTransformationsSettings* FWaveformEditor::GetWaveformEditorTransformationsSettings() const

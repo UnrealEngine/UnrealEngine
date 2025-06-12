@@ -198,18 +198,12 @@ namespace Audio
 		// Create a new USoundWave.
 		CurrentSoundWave = NewObject<USoundWave>(CurrentPackage, *FileName, RF_Public | RF_Standalone | RF_Transactional, InSoundWaveTransformationTarget);
 		CurrentSoundWave->AddToRoot();
-
-#if WITH_EDITORONLY_DATA
-		// Clears transformations in the exported soundwave as they are now baked into the sound wave cue points
-		CurrentSoundWave->Transformations.Empty();
-#endif
-
+		
 #if WITH_EDITOR
-		if (InSoundWaveTransformationTarget != nullptr)
-		{
-			InSoundWaveTransformationTarget->OverwriteSoundWaveDataWithTransformationData();
-			CurrentSoundWave->SetSoundWaveCuePoints(InSoundWaveTransformationTarget->GetSoundWaveCuePoints());
-		}
+		CurrentSoundWave->ResetInvalidTemplateArguments();
+
+		// CurrentSoundwave::Transformations must be empty because all Transformation data will be written directly to the soundwave, not overlayed as a transformation
+		check(CurrentSoundWave->Transformations.IsEmpty());
 #endif //WITH_EDITOR
 
 		CurrentBuffer = InSampleBuffer;
@@ -220,11 +214,18 @@ namespace Audio
 			CurrentBuffer.MixBufferToChannels(2);
 		}
 	
-		CurrentOperation.Reset(new FAsyncSoundWavePCMWriterTask(this, ESoundWavePCMWriteTaskType::GenerateAndWriteSoundWave, [this, OnSuccess](const USoundWave* InSoundWave)
+		CurrentOperation.Reset(new FAsyncSoundWavePCMWriterTask(this, ESoundWavePCMWriteTaskType::GenerateAndWriteSoundWave, [this, OnSuccess, InSoundWaveTransformationTarget](const USoundWave* InSoundWave)
 		{
 			// Invalidate compressed data on new soundwave so that it gets refreshed or the soundwave is not seekable
 			// and causes this error: FMixerBuffer::CreateStreamingBuffer failed to StreamCompressedInfo on SoundWave
 			CurrentSoundWave->InvalidateCompressedData(true); // calls CurrentSoundWave->FreeResources(), note the game thread is the audio thread in the editor
+
+#if WITH_EDITOR
+			if (InSoundWaveTransformationTarget && InSoundWaveTransformationTarget->Transformations.Num() > 0)
+			{
+				CurrentSoundWave->OverwriteSoundWaveDataWithTransformationData(InSoundWaveTransformationTarget->Transformations);
+			}
+#endif //WITH_EDITOR
 
 			OnSuccess(InSoundWave);
 		}));

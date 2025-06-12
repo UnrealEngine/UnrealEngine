@@ -437,12 +437,7 @@ UObject* USoundFactory::CreateObject
 			Sound->CompressionQuality = TemplateSoundWave->CompressionQuality;
 			Sound->SoundAssetCompressionType = TemplateSoundWave->SoundAssetCompressionType;
 
-			// we do not want to inherit these values from the template, as the data may be incorrect
-			// rather we re-parse them from the incoming file.
-			Sound->NumChannels = 0;
-			Sound->ChannelOffsets.Reset();
-			Sound->ChannelSizes.Reset();
-			Sound->Transformations.Empty();
+			Sound->ResetInvalidTemplateArguments();
 		}
 
 		int32 SizeOfSample = (*WaveInfo.pBitsPerSample) / 8;

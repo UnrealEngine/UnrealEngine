@@ -502,6 +502,13 @@ public:
 	/** Returns the Runtime format of the wave */
 	ENGINE_API FName GetRuntimeFormat() const;
 
+	/**
+	* For use when creating a new soundwave with another soundwave used as a template
+	* We do not want to inherit these values from the template, as the data may be incorrect
+	* rather we re-parse them from the incoming file.
+	*/
+	ENGINE_API void ResetInvalidTemplateArguments();
+
 private:
 	// cached proxy
 	FSoundWaveProxyPtr Proxy{ nullptr };
@@ -615,8 +622,8 @@ public:
 #if WITH_EDITOR
 	ENGINE_API const FWaveTransformUObjectConfiguration& GetTransformationChainConfig() const;
 	ENGINE_API const FWaveTransformUObjectConfiguration& UpdateTransformations();
-	ENGINE_API TArray<uint8> CreateNewCueData(const char ChunkName[4]);
-	ENGINE_API void OverwriteSoundWaveDataWithTransformationData();
+	// Pass in a Transformations array to overwrite this soundwave with another soundwaves transformation data
+	ENGINE_API void OverwriteSoundWaveDataWithTransformationData(const TArrayView<TObjectPtr<UWaveformTransformationBase>> InTransformations = {});
 	ENGINE_API FWaveformTransformationInfo GetWaveformTransformationInfo() const;
 
 #endif

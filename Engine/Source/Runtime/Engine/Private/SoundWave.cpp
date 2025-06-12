@@ -1549,6 +1549,18 @@ FName USoundWave::GetRuntimeFormat() const
 	return SoundWaveDataPtr->GetRuntimeFormat();
 }
 
+void USoundWave::ResetInvalidTemplateArguments()
+{
+	NumChannels = 0;
+
+#if WITH_EDITOR
+	TotalSamples = 0;
+	ChannelOffsets.Reset();
+	ChannelSizes.Reset();
+	Transformations.Empty();
+#endif //WITH_EDITOR
+}
+
 float USoundWave::GetSubtitlePriority() const
 {
 	return SubtitlePriority;
@@ -4847,9 +4859,13 @@ const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 	return TransformationChainConfig;
 }
 
-void USoundWave::OverwriteSoundWaveDataWithTransformationData()
+void USoundWave::OverwriteSoundWaveDataWithTransformationData(const TArrayView<TObjectPtr<UWaveformTransformationBase>> InTransformations)
 {
-	for (TObjectPtr<UWaveformTransformationBase>& Transformation : Transformations)
+	// If InTransformations array is empty, use the current soundwaves transformations
+	TArrayView<TObjectPtr<UWaveformTransformationBase>> TransformationsView = InTransformations.IsEmpty() ? 
+		TArrayView<TObjectPtr<UWaveformTransformationBase>>(Transformations) : InTransformations;
+
+	for (const TObjectPtr<UWaveformTransformationBase>& Transformation : TransformationsView)
 	{
 		if (Transformation)
 		{
@@ -4896,6 +4912,17 @@ void USoundWave::OverwriteSoundWaveDataWithTransformationData()
 	TFuture<FSharedBuffer> FutureBuffer = RawData.GetPayload();
 	TArray<uint8> InWaveFileData;
 	InWaveFileData.Append((uint8*)FutureBuffer.Get().GetData(), FutureBuffer.Get().GetSize());
+
+	// CreateCueAndSampleChunks errors out if there are more than 2 channels
+	if (NumChannels > 2)
+	{
+		if (!WaveCues.IsEmpty() && !WaveSampleLoops.IsEmpty())
+		{
+			UE_LOG(LogAudio, Warning, TEXT("Files with a channel count > 2 are not currently supported so new cue points or loop regions were not written to the RawData in file: %s"), *GetPathName());
+		}
+
+		return;
+	}
 
 	Audio::SoundFileUtils::CreateCueAndSampleChunks(InWaveFileData, WaveFileData, WaveCues, WaveSampleLoops);
 
