@@ -164,17 +164,10 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 
 	if (UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::CharacterAssembly))
 	{
-		// check we have e.g. Characters/Ada/Ada
 		FString NewRootPath = FPaths::GetPath(RootPath);
-		if (FPaths::GetBaseFilename(NewRootPath) != FPaths::GetBaseFilename(RootPath))
-		{
-			Args.Add(TEXT("NewRootPath"), FText::FromString(NewRootPath));
-			Args.Add(TEXT("RootPath"), FText::FromString(RootPath));
-			Report->AddError({FText::Format(LOCTEXT("CharacterMainAssetPathIncorrect", "The Asset {AssetName} is in the folder \"{NewRootPath}\\{RootPath}\" when it should either be in \"{RootPath}\\{RootPath}\" or \"{NewRootPath}\\{NewRootPath}\""), Args), ToVerify});
-		}
 		AssetGroupName = StripPrefix(FPaths::GetBaseFilename(RootPackage->GetName()));
 		RootPath = NewRootPath; // Go up one in the hierarchy for MetaHumans
-		ExpectedName = ExpectedName / "BP_" + ExpectedName;
+		ExpectedName = "BP_" + FPaths::GetBaseFilename(RootPath);
 		AllowedDependenciesPaths = {RootPath / AssetGroupName, {RootPath / "Common"}};
 	}
 	else
