@@ -13,7 +13,11 @@
 #include "Elements/Common/TypedElementQueryDescription.h"
 #include "Elements/Common/TypedElementQueryTypes.h"
 #include "Elements/Framework/TypedElementColumnUtils.h"
+#include "Elements/Framework/TypedElementQueryCapabilities.h"
+#include "Elements/Framework/TypedElementQueryFunctions.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
+#include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Features/IModularFeature.h"
 #include "Math/NumericLimits.h"
 #include "Misc/EnumClassFlags.h"
@@ -174,6 +178,12 @@ public:
 	virtual bool IsRowAvailable(RowHandle Row) const = 0;
 	/** Checks whether or not a row has been reserved but not yet assigned to a table. */
 	virtual bool IsRowAssigned(RowHandle Row) const = 0;
+
+	/** Filters the provided rows using the query filter and stores the results in the provided list. */
+	virtual void FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, Queries::TQueryFunction<bool>& Filter) = 0;
+	/** Filters the provided rows using the query filter and stores the results in the provided list. */
+	template<typename FilterFunction>
+	void FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, FilterFunction&& Filter);
 
 	/**
 	 * @section Column management
@@ -396,7 +406,7 @@ public:
 	 * if there are no columns to match against.
 	 */
 	virtual void ActivateQueries(FName ActivationName) = 0;
-	
+
 	/**
 	 * @section Mapping
 	 * @description
@@ -461,7 +471,7 @@ public:
 	/**
 	 * @section Deprecated
 	 */
-	/*UE_DEPRECATED(5.6, "Use 'LookUpMappedRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
+	UE_DEPRECATED(5.6, "Use 'LookUpMappedRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
 	inline RowHandle FindIndexedRow(IndexHash Index) const;
 	UE_DEPRECATED(5.6, "Use 'MapRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
 	inline void IndexRow(IndexHash Index, RowHandle Row);
@@ -483,7 +493,7 @@ public:
 	UE_DEPRECATED(5.7, "Use the version of 'RemapRow' that uses a domain.")
 	inline void RemapRow(const FMapKeyView& OriginalKey, FMapKey NewKey);
 	UE_DEPRECATED(5.7, "Use the version of 'RemoveRowMapping' that uses a domain.")
-	inline void RemoveRowMapping(const FMapKeyView& Key);*/
+	inline void RemoveRowMapping(const FMapKeyView& Key);
 };
 
 // Implementations
@@ -511,6 +521,12 @@ TableHandle ICoreProvider::RegisterTable(
 	TableHandle SourceTable, const FName& Name)
 {
 	return RegisterTable(SourceTable, { Columns::StaticStruct()... }, Name);
+}
+
+template<typename FilterFunction>
+void ICoreProvider::FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, FilterFunction&& Filter)
+{
+	FilterRowsBy(Result, Input, Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)));
 }
 
 template<TColumnType Column>
@@ -723,7 +739,7 @@ SystemType* ICoreProvider::GetExternalSystem()
 	return reinterpret_cast<SystemType*>(GetExternalSystemAddress(SystemType::StaticClass()));
 }
 
-/*void ICoreProvider::ReindexRow(
+void ICoreProvider::ReindexRow(
 	IndexHash OriginalIndex, IndexHash NewIndex, RowHandle Row)
 {
 	RemapRow(NAME_None, FMapKeyView(OriginalIndex), FMapKey(NewIndex));
@@ -780,7 +796,7 @@ void ICoreProvider::RemapRow(const FMapKeyView& OriginalKey, FMapKey NewKey)
 void ICoreProvider::RemoveRowMapping(const FMapKeyView& Key)
 {
 	RemoveRowMapping(NAME_None, Key);
-}*/
+}
 
 template<TDynamicColumnTemplate DynamicColumnTemplateType>
 void ICoreProvider::ForEachDynamicColumn(TFunctionRef<void(const UScriptStruct& Type)> Callback) const

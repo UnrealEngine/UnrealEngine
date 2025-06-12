@@ -15,6 +15,7 @@
 #include "MassSubsystemAccess.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Queries/TypedElementQueryContext_DirectSingleApi.h"
 #include "Stats/Stats.h"
 #include "TickTaskManagerInterface.h"
 #include "TypedElementDatabaseEnvironment.h"
@@ -573,6 +574,28 @@ bool UEditorDataStorage::IsRowAvailableUnsafe(UE::Editor::DataStorage::RowHandle
 bool UEditorDataStorage::IsRowAssignedUnsafe(UE::Editor::DataStorage::RowHandle Row) const
 {
 	return UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_IsRowAssigned(*ActiveEditorEntityManager, Row);
+}
+
+void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& Result, 
+	UE::Editor::DataStorage::FRowHandleArrayView Input, UE::Editor::DataStorage::Queries::TQueryFunction<bool>& Filter)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (ActiveEditorEntityManager)
+	{
+		QueryContext_DirectSingleApi Context(*this);
+		Context.CheckCompatiblity(Filter);
+
+		for (RowHandle Row : Input)
+		{
+			Context.GetContextImplementation().SetCurrentRow(Row);
+			if (Filter.Function(Context))
+			{
+				Result.Add(Row);
+			}
+		}
+	}
 }
 
 void UEditorDataStorage::AddColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType)
