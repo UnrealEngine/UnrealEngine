@@ -57,7 +57,7 @@ public class gRPC : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			string LibraryPath = Path.Combine(VersionPath, "lib", "Mac", "arm64", "Release");
+			string LibraryPath = Path.Combine(VersionPath, "lib", "Mac", "Release");
 			foreach (string Library in Libraries)
 			{
 				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "lib" + Library + ".a"));

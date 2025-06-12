@@ -25,5 +25,15 @@ set_target_properties(protobuf::libprotobuf PROPERTIES
 list(APPEND _cmake_import_check_targets protobuf::libprotobuf )
 list(APPEND _cmake_import_check_files_for_protobuf::libprotobuf "${_IMPORT_PREFIX}/lib/Unix/x86_64-unknown-linux-gnu/Release/libprotobuf.a" )
 
+# Import target "protobuf::libprotoc" for configuration "Release"
+set_property(TARGET protobuf::libprotoc APPEND PROPERTY IMPORTED_CONFIGURATIONS RELEASE)
+set_target_properties(protobuf::libprotoc PROPERTIES
+  IMPORTED_LINK_INTERFACE_LANGUAGES_RELEASE "CXX"
+  IMPORTED_LOCATION_RELEASE "${_IMPORT_PREFIX}/lib/Unix/x86_64-unknown-linux-gnu/Release/libprotoc.a"
+  )
+
+list(APPEND _cmake_import_check_targets protobuf::libprotoc )
+list(APPEND _cmake_import_check_files_for_protobuf::libprotoc "${_IMPORT_PREFIX}/lib/Unix/x86_64-unknown-linux-gnu/Release/libprotoc.a" )
+
 # Commands beyond this point should not need to know the version.
 set(CMAKE_IMPORT_FILE_VERSION)
