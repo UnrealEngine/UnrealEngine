@@ -115,7 +115,7 @@ void FNetBitStreamWriter::WriteBitStream(const uint32* InSrc, uint32 SrcBitOffse
 {
 	UE_NETBITSTREAMWRITER_CHECK((!bIsInvalid) & (!bHasSubstream));
 
-	if (OverflowBitCount != 0)
+	if ((OverflowBitCount != 0) || (BitCount == 0))
 	{
 		return;
 	}
