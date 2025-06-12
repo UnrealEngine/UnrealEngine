@@ -7,9 +7,9 @@
 
 FSlateBrush UMVVMSlateBrushConversionLibrary::Conv_SetScalarParameter(FSlateBrush Brush, FName ParameterName, float Value)
 {
-	if (UMaterialInstanceDynamic* Material = TryGetDynamicMaterial(Brush, nullptr))
+	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Brush, nullptr))
 	{
-		Material->SetScalarParameterValue(ParameterName, Value);
+		DynamicMaterial->SetScalarParameterValue(ParameterName, Value);
 	}
 
 	return Brush;
@@ -17,9 +17,9 @@ FSlateBrush UMVVMSlateBrushConversionLibrary::Conv_SetScalarParameter(FSlateBrus
 
 FSlateBrush UMVVMSlateBrushConversionLibrary::Conv_SetVectorParameter(FSlateBrush Brush, FName ParameterName, FLinearColor Value)
 {
-	if (UMaterialInstanceDynamic* Material = TryGetDynamicMaterial(Brush, nullptr))
+	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Brush, nullptr))
 	{
-		Material->SetVectorParameterValue(ParameterName, Value);
+		DynamicMaterial->SetVectorParameterValue(ParameterName, Value);
 	}
 
 	return Brush;
@@ -27,9 +27,9 @@ FSlateBrush UMVVMSlateBrushConversionLibrary::Conv_SetVectorParameter(FSlateBrus
 
 FSlateBrush UMVVMSlateBrushConversionLibrary::Conv_SetTextureParameter(FSlateBrush Brush, FName ParameterName, UTexture* Value)
 {
-	if (UMaterialInstanceDynamic* Material = TryGetDynamicMaterial(Brush, nullptr))
+	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Brush, nullptr))
 	{
-		Material->SetTextureParameterValue(ParameterName, Value);
+		DynamicMaterial->SetTextureParameterValue(ParameterName, Value);
 	}
 
 	return Brush;
@@ -71,7 +71,7 @@ UMaterialInstanceDynamic* UMVVMSlateBrushConversionLibrary::TryGetDynamicMateria
 
 	 // Want to either make the provided material if different, or make a MID of the existing material
 	 UMaterialInterface* DesiredMaterial = nullptr;
-	 if (InTargetMaterial && (!SourceMaterial || SourceMaterial->GetMaterial() != InTargetMaterial->GetMaterial()))
+	 if (InTargetMaterial)
 	 {
 		 DesiredMaterial = InTargetMaterial;
 	 }

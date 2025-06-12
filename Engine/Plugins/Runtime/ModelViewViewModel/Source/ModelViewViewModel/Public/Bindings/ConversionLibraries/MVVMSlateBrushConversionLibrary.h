@@ -34,7 +34,7 @@ public:
 	 * @param ParameterName	Name of material parameter to set
 	 * @param Value			Value to set material parameter to
 	 */
-	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Scalar Parameter", MVVMBindToDestination = "Brush"))
+	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Scalar Parameter (Brush)", MVVMBindToDestination = "Brush"))
 	static UE_API FSlateBrush Conv_SetScalarParameter(FSlateBrush Brush, FName ParameterName, float Value);
 	
 	/**
@@ -44,7 +44,7 @@ public:
 	 * @param ParameterName	Name of material parameter to set
 	 * @param Value			Value to set material parameter to
 	 */
-	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter", MVVMBindToDestination = "Brush"))
+	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter (Brush)", MVVMBindToDestination = "Brush"))
 	static UE_API FSlateBrush Conv_SetVectorParameter(FSlateBrush Brush, FName ParameterName, FLinearColor Value);
 	
 	/**
@@ -54,7 +54,7 @@ public:
 	 * @param ParameterName	Name of material parameter to set
 	 * @param Value			Value to set material parameter to
 	 */
-	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Texture Parameter", MVVMBindToDestination = "Brush"))
+	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Texture Parameter (Brush)", MVVMBindToDestination = "Brush"))
 	static UE_API FSlateBrush Conv_SetTextureParameter(FSlateBrush Brush, FName ParameterName, UTexture* Value);
 
 	/**
@@ -65,7 +65,7 @@ public:
 	 * @param ParameterName	Name of material parameter to set
 	 * @param Value			Value to set material parameter to
 	 */
-	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Scalar Parameter MID", MVVMBindToDestination = "Brush"))
+	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Scalar Parameter MID (Brush)", MVVMBindToDestination = "Brush"))
 	static UE_API FSlateBrush Conv_SetScalarParameterMID(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, float Value);
 
 	/**
@@ -76,7 +76,7 @@ public:
 	 * @param ParameterName	Name of material parameter to set
 	 * @param Value			Value to set material parameter to
 	 */
-	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter MID", MVVMBindToDestination = "Brush"))
+	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter MID (Brush)", MVVMBindToDestination = "Brush"))
 	static UE_API FSlateBrush Conv_SetVectorParameterMID(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, FLinearColor Value);
 
 	/**
@@ -87,7 +87,7 @@ public:
 	 * @param ParameterName	Name of material parameter to set
 	 * @param Value			Value to set material parameter to
 	 */
-	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Texture Parameter MID", MVVMBindToDestination = "Brush"))
+	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Texture Parameter MID (Brush)", MVVMBindToDestination = "Brush"))
 	static UE_API FSlateBrush Conv_SetTextureParameterMID(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, UTexture* Value);
 
 private:
