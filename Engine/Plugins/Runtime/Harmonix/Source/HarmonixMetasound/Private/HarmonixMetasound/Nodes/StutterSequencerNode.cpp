@@ -16,7 +16,7 @@
 #include "Harmonix/AudioRenderableProxy.h"
 #include "Algo/FindLast.h"
 
-#define LOCTEXT_NAMESPACE "HarmonixMetaSound"
+#define LOCTEXT_NAMESPACE "HarmonixMetaSound_StutterSequencerNode"
 
 namespace HarmonixMetasound::StutterSequencerNode
 {
