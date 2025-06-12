@@ -14,7 +14,7 @@
 #include "Stats/StatsMisc.h"
 #include "Templates/UniquePtr.h"
 
-#if 1//WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS
 
 #define MAX_TEST_OBJECTS      65
 #define MAX_TEST_OBJECTS_STEP 1
@@ -408,7 +408,7 @@ namespace
 
 		ContainerTestStats.Reset();
 
-		auto CheckSet = [&Set]()
+		auto CheckSet = [](SetType& Set)
 		{
 			CheckContainerNum(Set);
 			CheckContainerEnds(Set);
@@ -427,7 +427,7 @@ namespace
 			for (int32 N = 0; N != Count; ++N)
 			{
 				Set.Add(GenerateTestKey<KeyType>(N));
-				CheckSet();
+				CheckSet(Set);
 			}
 			MaxNum = Set.Num();
 			MaxAllocatedSize = Set.GetAllocatedSize();
@@ -437,7 +437,7 @@ namespace
 				auto* ElementPtr = Set.FindArbitraryElement();
 				check(ElementPtr);
 				check(Set.Remove(*ElementPtr) == 1);
-				CheckSet();
+				CheckSet(Set);
 			}
 
 			check(Set.IsEmpty());
@@ -445,7 +445,7 @@ namespace
 			for (int32 N = 0; N != Count; ++N)
 			{
 				Set.Add(GenerateTestKey<KeyType>((Count - 1) - N));
-				CheckSet();
+				CheckSet(Set);
 			}
 
 			for (int32 N = 0; N != Count; ++N)
@@ -453,7 +453,7 @@ namespace
 				auto* ElementPtr = Set.FindArbitraryElement();
 				check(ElementPtr);
 				check(Set.Remove(*ElementPtr) == 1);
-				CheckSet();
+				CheckSet(Set);
 			}
 
 			check(Set.IsEmpty());
@@ -463,7 +463,7 @@ namespace
 		{
 			// Test releasing memory allocations
 			Set.Empty();
-			CheckSet();
+			CheckSet(Set);
 			check(Set.GetAllocatedSize() == InitialAllocatedSize);
 
 			// Test integrity after re-growing container to MaxNum elements again
@@ -471,7 +471,7 @@ namespace
 			{
 				Set.Add(GenerateTestKey<KeyType>(N));
 			}
-			CheckSet();
+			CheckSet(Set);
 			check(Set.GetAllocatedSize() == MaxAllocatedSize);
 
 			// Test data integrity while removing and shrinking continously
@@ -483,7 +483,7 @@ namespace
 					check(ElementPtr);
 					Set.Remove(*ElementPtr);
 					Set.Shrink();
-					CheckSet();
+					CheckSet(Set);
 					check(Set.GetAllocatedSize() <= PrevAllocatedSize);
 					PrevAllocatedSize = Set.GetAllocatedSize();
 				}
@@ -503,12 +503,12 @@ namespace
 			for (int32 Count = 0; Count < MAX_TEST_OBJECTS - 1; Count += MAX_TEST_OBJECTS_STEP)
 			{
 				Set.Empty();
-				CheckSet();
+				CheckSet(Set);
 
 				for (int32 N = 0; N != Count; ++N)
 				{
 					Set.Add(GenerateTestKey<KeyType>(N));
-					CheckSet();
+					CheckSet(Set);
 				}
 
 				// Check that the const iterator finds all the values
@@ -528,6 +528,122 @@ namespace
 				}
 				check(Found.Find(false) == INDEX_NONE);
 			}
+		}
+
+		// Test bulk insertion
+		{
+			auto TestAppend = [&CheckSet](std::initializer_list<KeyType> InitSet, std::initializer_list<KeyType> Append, std::initializer_list<KeyType> ExpectedResult)
+			{
+				auto CheckSetEquals = [&CheckSet](SetType& Set, std::initializer_list<KeyType> ExpectedResult)
+				{
+					// Check set integrity
+					CheckSet(Set);
+
+					// Check 
+					if constexpr (bSorted)
+					{
+						TArray<KeyType> ExpectedResultArray = ExpectedResult;
+						ExpectedResultArray.Sort();
+						check(Set.Array() == ExpectedResultArray);
+					}
+					else
+					{
+						// Check every expected result value is there and no more
+						for (const KeyType& Key : ExpectedResult)
+						{
+							check(Set.Remove(Key) == 1);
+						}
+						check(Set.IsEmpty());
+					}
+				};
+
+				SetType DestSet;
+				TArray<KeyType> SrcArray = Append;
+
+				// Check append by copy
+				{
+					DestSet = InitSet;
+
+					// Copy elements to set
+					DestSet.Append(SrcArray);
+
+					// Check that the source is unchanged
+					check(SrcArray == TArray<int>(Append));
+
+					// Check that the set contains the expected values (this may mutate the set)
+					CheckSetEquals(DestSet, ExpectedResult);
+				}
+
+				// Check append by move
+				{
+					DestSet = InitSet;
+
+					// Copy elements to set
+					DestSet.Append(SrcArray);
+
+					// Check that the source is unchanged
+					check(SrcArray == TArray<int>(Append));
+
+					// Check that the set contains the expected values (this may mutate the set)
+					CheckSetEquals(DestSet, ExpectedResult);
+				}
+			};
+
+			// Copy unique ordered elements to empty set
+			TestAppend(
+				{},
+				{ 1, 2, 3, 4, 5 },
+				{ 1, 2, 3, 4, 5 }
+			);
+
+			// Copy unique unordered elements to empty set
+			TestAppend(
+				{},
+				{ 3, 5, 1, 2, 4 },
+				{ 1, 2, 3, 4, 5 }
+			);
+
+			// Copy duplicate ordered elements to empty set
+			TestAppend(
+				{},
+				{ 1, 1, 2, 3, 3, 3, 4, 5, 5 },
+				{ 1, 2, 3, 4, 5 }
+			);
+
+			// Copy duplicate unordered elements to empty set
+			TestAppend(
+				{},
+				{ 3, 5, 1, 1, 4, 2, 5, 4, 3, 1 },
+				{ 1, 2, 3, 4, 5 }
+			);
+
+			// Copy unique ordered elements to populated set
+			TestAppend(
+				{ 1, 5, 7 },
+				{ 1, 2, 3, 4, 5 },
+				{ 1, 2, 3, 4, 5, 7 }
+			);
+
+			// Copy unique unordered elements to populated set
+			TestAppend(
+				{ 1, 5, 7 },
+				{ 3, 5, 1, 2, 4 },
+				{ 1, 2, 3, 4, 5, 7 }
+			);
+
+			// Copy duplicate ordered elements to populated set
+			TestAppend(
+				{ 1, 5, 7 },
+				{ 1, 1, 2, 3, 3, 3, 4, 5, 5 },
+				{ 1, 2, 3, 4, 5, 7 }
+			);
+
+			// Copy duplicate unordered elements to populated set
+			TestAppend(
+				{ 1, 5, 7 },
+				{ 3, 5, 1, 1, 4, 2, 5, 4, 3, 1 },
+				{ 1, 2, 3, 4, 5, 7 }
+			);
 		}
 	}
 
