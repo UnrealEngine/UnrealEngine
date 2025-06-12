@@ -7,6 +7,7 @@
 #include "UbaNetworkMessage.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkBackendMemory.h"
+#include "UbaTest.h"
 
 namespace uba
 {
@@ -182,6 +183,74 @@ namespace uba
 		if (value != 42)
 			return logger.Error(TC("Got wrong value %u, expected 42"), value);
 		logger.Info(TC("Got value %u"), value);
+		return true;
+	}
+
+	bool TestClientServerCrypto(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		auto& logWriter = logger.m_writer;
+		NetworkBackendTcp networkBackend(logWriter);
+
+		constexpr u8 crypto[] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f };
+
+		NetworkClientCreateInfo ci(logWriter);
+		ci.cryptoKey128 = crypto;
+
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, logWriter);
+		NetworkClient client(ctorSuccess, ci);
+
+		server.RegisterCryptoKey(crypto);
+
+		server.RegisterService(1, [&](const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
+			{
+				logger.Info(TC("Got ping!"));
+				CHECK_TRUE(reader.ReadU32() == 32);
+				UBA_ASSERT(messageInfo.type == SessionMessageType_Ping);
+				writer.WriteByte(42);
+				writer.WriteGuid({});
+				return true;
+			});
+
+		auto ds = MakeGuard([&]() { networkBackend.StopListen(); server.DisconnectClients(); });
+		if (!server.StartListen(networkBackend, 1234, TC("0.0.0.0"), true))
+			return logger.Error(TC("Failed to listen"));
+		Sleep(100);
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
+		if (!client.Connect(networkBackend, TC("127.0.0.1"), 1234))
+			return logger.Error(TC("Failed to connect"));
+
+
+		{
+			StackBinaryWriter<128> writer;
+			NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
+			writer.WriteU32(32);
+			writer.WriteGuid({});
+			StackBinaryReader<32> reader;
+			if (!msg.Send(reader))
+				return logger.Error(TC("Failed to get message"));
+			u8 value = reader.ReadByte();
+			CHECK_TRUE(value == 42);
+		}
+
+		{
+			StackBinaryWriter<128> writer;
+			NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
+			writer.WriteU32(32);
+			StackBinaryReader<32> reader;
+			Event ev(true);
+			if (!msg.SendAsync(reader, [](bool error, void* userData) { ((Event*)userData)->Set(); }, &ev))
+				return logger.Error(TC("Failed to get message"));
+			ev.IsSet();
+			if (!msg.ProcessAsyncResults(reader))
+				return false;
+			u8 value = reader.ReadByte();
+			CHECK_TRUE(value == 42);
+		}
+
+		if (!server.SendKeepAlive())
+			return logger.Error(TC("Failed to send keep alive"));
+		Sleep(100);
 		return true;
 	}
 }

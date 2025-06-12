@@ -28,10 +28,12 @@ namespace uba
 		UBA_TEST(TestMemoryBlock) \
 		UBA_TEST(TestParseArguments) \
 		UBA_TEST(TestBinaryWriter) \
+		UBA_TEST(TestCrypto) \
 		UBA_TEST(TestSockets) \
 		UBA_TEST(TestClientServer) \
 		UBA_TEST(TestClientServer2) \
 		UBA_TEST(TestClientServerMem) \
+		UBA_TEST(TestClientServerCrypto) \
 		UBA_TEST(TestStorage) \
 		UBA_TEST(TestRemoteStorageStore) \
 		UBA_TEST(TestRemoteStorageFetch) \
@@ -43,7 +45,6 @@ namespace uba
 		UBA_TEST(TestHashTable) \
 		UBA_TEST(TestLoadConfig) \
 		UBA_TEST(TestSaveConfig) \
-		UBA_TEST(TestCrypto) \
 		UBA_TEST(TestBinDependencies) \
 		UBA_TEST(TestRootPaths) \
 		UBA_TEST(TestRegisterChanges) \

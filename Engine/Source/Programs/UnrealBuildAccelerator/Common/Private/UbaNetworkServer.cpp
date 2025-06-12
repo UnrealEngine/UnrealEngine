@@ -209,13 +209,14 @@ namespace uba
 			return true;
 		}
 
-		bool SendInitialResponse(u8 value)
+		bool SendInitialResponse(u8 value, const Guid& cryptoIV = {})
 		{
-			u8 data[32];
+			u8 data[33];
 			*data = value;
 			*(Guid*)(data+1) = m_server.m_uid;
+			*(Guid*)(data+17) = cryptoIV;
 			NetworkBackend::SendContext context(NetworkBackend::SendFlags_Async);
-			return m_backend.Send(m_server.m_logger, m_backendConnection, data, 1 + sizeof(Guid), context, TC("UidResponse"));
+			return m_backend.Send(m_server.m_logger, m_backendConnection, data, sizeof(data), context, TC("UidResponse"));
 		}
 
 		static bool ReceiveHandshakeHeader(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
@@ -241,7 +242,7 @@ namespace uba
 			{
 				u8 temp[sizeof(EncryptionHandshakeString)];
 				memcpy(temp, handshakeData, sizeof(temp));
-				if (!Crypto::Decrypt(logger, key, temp, sizeof(EncryptionHandshakeString)))
+				if (!Crypto::Decrypt(logger, key, temp, sizeof(EncryptionHandshakeString), {}))
 					return false;
 				return memcmp(temp, EncryptionHandshakeString, sizeof(EncryptionHandshakeString)) == 0;
 			};
@@ -342,7 +343,16 @@ namespace uba
 			if (server.m_useKeepAlive)
 				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, context, RecvTimeout);
 
-			if (!conn.SendInitialResponse(0))
+			Guid cryptoIV;
+			if (conn.m_cryptoKey != InvalidCryptoKey)
+			{
+				CreateGuid(cryptoIV);
+				conn.m_cryptoIV = cryptoIV;
+				if (!Crypto::Encrypt(server.m_logger, conn.m_cryptoKey, (u8*)&cryptoIV, sizeof(cryptoIV), {}))
+					return false;
+			}
+
+			if (!conn.SendInitialResponse(0, cryptoIV))
 				return false;
 
 			SCOPED_FUTEX(conn.m_shutdownLock, shutdownLock);
@@ -504,6 +514,7 @@ namespace uba
 		Client* m_client = nullptr;
 		sockaddr m_remoteSockAddr;
 		CryptoKey m_cryptoKey;
+		Guid m_cryptoIV;
 		Event m_disconnectCallbackCalled;
 		Atomic<int> m_activeWorkerCount;
 		Atomic<int> m_disconnectCalled;
@@ -579,7 +590,7 @@ namespace uba
 		{
 			//TrackHintScope ths(tws, TCV("Decrypt"));
 			TimerScope ts(connection.m_decryptTimer);
-			if (!Crypto::Decrypt(server.m_logger, cryptoKey, context.buffer.data(), context.dataSize))
+			if (!Crypto::Decrypt(server.m_logger, cryptoKey, context.buffer.data(), context.dataSize, connection.m_cryptoIV))
 			{
 				connection.SetShouldDisconnect();
 				connection.Release();
@@ -635,7 +646,7 @@ namespace uba
 				//TrackHintScope ths(tws, TCV("Encrypt"));
 				TimerScope ts(connection.m_encryptTimer);
 				u8* bodyData = writer.GetData() + HeaderSize;
-				if (!Crypto::Encrypt(server.m_logger, cryptoKey, bodyData, bodySize))
+				if (!Crypto::Encrypt(server.m_logger, cryptoKey, bodyData, bodySize, connection.m_cryptoIV))
 				{
 					connection.SetShouldDisconnect();
 					size = MessageErrorSize;
@@ -1204,7 +1215,7 @@ namespace uba
 			{
 				TimerScope ts(connection.m_encryptTimer);
 				u8* bodyData = writer.GetData() + HeaderSize;
-				if (!Crypto::Encrypt(m_logger, connection.m_cryptoKey, bodyData, bodySize))
+				if (!Crypto::Encrypt(m_logger, connection.m_cryptoKey, bodyData, bodySize, connection.m_cryptoIV))
 				{
 					connection.SetShouldDisconnect();
 					return false;

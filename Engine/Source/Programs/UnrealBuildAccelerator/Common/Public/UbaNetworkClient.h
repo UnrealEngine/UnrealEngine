@@ -75,24 +75,10 @@ namespace uba
 		NetworkBackend* GetFirstConnectionBackend();
 
 	private:
-		struct Connection
-		{
-			Connection(NetworkClient& o) : owner(o), disconnectedEvent(true) {}
-			NetworkClient& owner;
-			void* backendConnection = nullptr;
-			Atomic<u32> connected;
-			Event disconnectedEvent;
-			NetworkBackend* backend = nullptr;
-
-			#if UBA_TRACK_NETWORK_TIMES
-			Atomic<u64> lastSendTime;
-			Atomic<u64> lastHeaderRecvTime;
-			Atomic<u64> lastBodyRecvTime;
-			#endif
-		};
+		struct Connection;
 
 		bool AddConnection(NetworkBackend& backend, void* backendConnection, bool* timedOut);
-		bool ConnectedCallback(NetworkBackend& backend, void* backendConnection);
+		bool ConnectedCallback(NetworkBackend& backend, void* backendConnection, const Guid& cryptoIV);
 		static void DisconnectCallback(void* context, const Guid& connectionUid, void* connection);
 		static bool ReceiveResponseHeader(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize);
 		static bool ReceiveResponseBody(void* context, bool recvError, u8* headerData, void* bodyContext, u8* bodyData, u32 bodySize);

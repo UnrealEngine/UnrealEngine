@@ -839,7 +839,7 @@ namespace uba
 			if (key == InvalidCryptoKey)
 				return false;
 
-			if (!Crypto::Encrypt(logger, key, destFa.GetData(), u32(fileSize)))
+			if (!Crypto::Encrypt(logger, key, destFa.GetData(), u32(fileSize), *(Guid*)crypto128Data))
 				return false;
 
 			if (!destFa.Close())
@@ -866,7 +866,7 @@ namespace uba
 			if (key == InvalidCryptoKey)
 				return false;
 
-			if (!Crypto::Decrypt(logger, key, destFa.GetData(), u32(fileSize)))
+			if (!Crypto::Decrypt(logger, key, destFa.GetData(), u32(fileSize), *(Guid*)crypto128Data))
 				return false;
 
 			if (!destFa.Close())

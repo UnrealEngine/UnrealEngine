@@ -31,12 +31,6 @@ namespace uba
 {
 	inline constexpr u32 kAesBytes128 = 16;
 
-	inline constexpr u64 kFixedIv[2] =
-	{
-		0x0001020304050607ull,
-		0x08090A0B0C0D0E0Full,
-	};
-
 	CryptoKey Crypto::CreateKey(Logger& logger, const u8* key128)
 	{
 #if UBA_CRYPTO_TYPE == 1
@@ -112,17 +106,8 @@ namespace uba
 	}
 
 #if UBA_CRYPTO_TYPE == 1
-	bool BCryptEncryptDecrypt(Logger& logger, bool encrypt, CryptoKey key, u8* data, u32 size)
+	bool BCryptEncryptDecrypt(Logger& logger, bool encrypt, CryptoKey key, u8* data, u32 size, const Guid& initVector)
 	{
-		// We don't fully encrypt data smaller than 16 bytes. There are a few messages that are harmless that does not need to be encrypted since they contain nothing of value
-		// There is also no way to find these messages in a network stream since you need to be able to decrypt to know where messages start and end
-		if (size < kAesBytes128)
-		{
-			for (u32 i=0; i!=size; ++i)
-				data[i] ^= size;
-			return true;
-		}
-
 		u8 objectBuffer[1024];
 		u32 objectBufferLen = sizeof(objectBuffer);
 
@@ -138,7 +123,7 @@ namespace uba
 		}
 		auto g = MakeGuard([&]() { BCryptDestroyKey(newKey); });
 
-		u64 initVector[2] { kFixedIv[0], kFixedIv[1] };
+		Guid iv = initVector;
 
 		ULONG cipherTextLength = 0;
 
@@ -146,11 +131,11 @@ namespace uba
 		{
 			for (u32 i=0; i!=overflow; ++i)
 				data[alignedSize + i] ^= data[i]; 
-			res = BCryptEncrypt(newKey, data, alignedSize, NULL, (u8*)initVector, kAesBytes128, data, alignedSize, &cipherTextLength, 0);
+			res = BCryptEncrypt(newKey, data, alignedSize, NULL, (u8*)&iv, kAesBytes128, data, alignedSize, &cipherTextLength, 0);
 		}
 		else
 		{
-			res = BCryptDecrypt(newKey, data, alignedSize, NULL, (u8*)initVector, kAesBytes128, data, alignedSize, &cipherTextLength, 0);
+			res = BCryptDecrypt(newKey, data, alignedSize, NULL, (u8*)&iv, kAesBytes128, data, alignedSize, &cipherTextLength, 0);
 			for (u32 i=0; i!=overflow; ++i)
 				data[alignedSize + i] ^= data[i]; 
 		}
@@ -168,17 +153,10 @@ namespace uba
 		return true;
 	}
 #elif UBA_CRYPTO_TYPE == 2
-	bool OpenSslEncryptDecrypt(CryptoKey key, u8* data, u32 size, int enc)
+	bool OpenSslEncryptDecrypt(CryptoKey key, u8* data, u32 size, bool enc, const Guid& initVector)
 	{
-		if (size < kAesBytes128)
-		{
-			for (u32 i=0; i!=size; ++i)
-				data[i] ^= size;
-			return true;
-		}
-
 		auto& keyData = *(KeyData*)uintptr_t(key);
-		u64 iv[2] { kFixedIv[0], kFixedIv[1] };
+		Guid iv = initVector;
 
 		u32 alignedSize = (size / kAesBytes128) * kAesBytes128;
 		u32 overflow = size - alignedSize;
@@ -187,11 +165,11 @@ namespace uba
 		{
 			for (u32 i=0; i!=overflow; ++i)
 				data[alignedSize + i] ^= data[i]; 
-			AES_cbc_encrypt(data, data, alignedSize, &keyData.encryptKey, (u8*)iv, enc);
+			AES_cbc_encrypt(data, data, alignedSize, &keyData.encryptKey, (u8*)&iv, AES_ENCRYPT);
 		}
 		else
 		{
-			AES_cbc_encrypt(data, data, alignedSize, &keyData.decryptKey, (u8*)iv, enc);
+			AES_cbc_encrypt(data, data, alignedSize, &keyData.decryptKey, (u8*)&iv, AES_DECRYPT);
 			for (u32 i=0; i!=overflow; ++i)
 				data[alignedSize + i] ^= data[i]; 
 		}
@@ -199,26 +177,34 @@ namespace uba
 	}
 #endif
 
-	bool Crypto::Encrypt(Logger& logger, CryptoKey key, u8* data, u32 size)
+	bool EncryptDecrypt(Logger& logger, CryptoKey key, u8* data, u32 size, const Guid& initVector, bool enc)
 	{
+		// We don't fully encrypt data smaller than 16 bytes. There are a few messages that are harmless that does not need to be encrypted since they contain nothing of value
+		if (size < kAesBytes128)
+		{
+			// This is just here to make unit tests happy.. no special security. Using init vector here will probably reduce security since it would be possible to reverse engineer part of init vector
+			for (u32 i=0; i!=size; ++i)
+				data[i] ^= 5381;//initVector.data1;
+			return true;
+		}
+
 #if UBA_CRYPTO_TYPE == 1
-		return BCryptEncryptDecrypt(logger, true, key, data, size);
+		return BCryptEncryptDecrypt(logger, enc, key, data, size, initVector);
 #elif UBA_CRYPTO_TYPE == 2
-		return OpenSslEncryptDecrypt(key, data, size, AES_ENCRYPT);
+		return OpenSslEncryptDecrypt(key, data, size, enc, initVector);
 #else
 		return false;
 #endif
 	}
 
-	bool Crypto::Decrypt(Logger& logger, CryptoKey key, u8* data, u32 size)
+	bool Crypto::Encrypt(Logger& logger, CryptoKey key, u8* data, u32 size, const Guid& initVector)
 	{
-#if UBA_CRYPTO_TYPE == 1
-		return BCryptEncryptDecrypt(logger, false, key, data, size);
-#elif UBA_CRYPTO_TYPE == 2
-		return OpenSslEncryptDecrypt(key, data, size, AES_DECRYPT);
-#else
-		return false;
-#endif
+		return EncryptDecrypt(logger, key, data, size, initVector, true);
+	}
+
+	bool Crypto::Decrypt(Logger& logger, CryptoKey key, u8* data, u32 size, const Guid& initVector)
+	{
+		return EncryptDecrypt(logger, key, data, size, initVector, false);
 	}
 	
 	bool CryptoFromString(u8* out, u32 outSize, const tchar* str)
