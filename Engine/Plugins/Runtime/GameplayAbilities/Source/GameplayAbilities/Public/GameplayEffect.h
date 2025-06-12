@@ -2079,7 +2079,7 @@ public:
 	// These are deprecated but remain for backwards compat, please use FGameplayEffectConstants:: instead.
 	static UE_API const float INFINITE_DURATION;
 	static UE_API const float INSTANT_APPLICATION;
-	static UE_API const float NO_PERIOD;	
+	static UE_API const float NO_PERIOD;
 	static UE_API const float INVALID_LEVEL;
 
 	UE_DEPRECATED(5.3, "The implementation and method name did not match.  Use GetGrantedTags() to get the tags Granted to the Actor this GameplayEffect is applied to.")
@@ -2371,7 +2371,9 @@ public:
 	//	Stacking
 	// ----------------------------------------------------------------------
 
+	// TODO: 5.11 Add EditCondition DurationPolicy to Stacking rules
 	/** How this GameplayEffect stacks with other instances of this same GameplayEffect */
+	UE_DEPRECATED(5.7, "Stacking Type will be made private, Please use GetStackingType.")
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Stacking)
 	EGameplayEffectStackingType	StackingType;
 
@@ -2395,10 +2397,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Stacking, meta = (EditConditionHides, EditCondition = "StackingType != EGameplayEffectStackingType::None"))
 	bool bFactorInStackCount;
 
+	/** return the stacking type defined from the data asset */
+	EGameplayEffectStackingType GetStackingType() const;
+
+#if WITH_EDITOR
+	/** Set stacking type */
+	void SetStackingType(EGameplayEffectStackingType InType);
+#endif
+
 	// ----------------------------------------------------------------------
 	//	Granted abilities
 	// ----------------------------------------------------------------------
-	
+
 	/** Policy for what abilities this GE will grant. */
 	UE_DEPRECATED(5.3, "GrantedAbilities are deprecated in favor of AbilitiesGameplayEffectComponent")
 	UPROPERTY(BlueprintReadOnly, Category = "Granted Abilities")

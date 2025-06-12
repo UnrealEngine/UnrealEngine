@@ -310,6 +310,13 @@ EDataValidationResult UGameplayEffect::IsDataValid(FDataValidationContext& Conte
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (DurationPolicy == EGameplayEffectDurationType::Instant && StackingType != EGameplayEffectStackingType::None)
+	{
+		Context.AddWarning(LOCTEXT("InstantNonStackingBehaviour", "Instant GameplayEffect's will not Stack."));
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	TArray<FText> Warnings, Errors;
 	Context.SplitIssues(Warnings, Errors);
 
@@ -835,6 +842,23 @@ void UGameplayEffect::ConvertUIComponent()
 		UIData = nullptr;
 	}
 }
+
+EGameplayEffectStackingType UGameplayEffect::GetStackingType() const
+{
+	if (DurationPolicy == EGameplayEffectDurationType::Instant)
+	{
+		return EGameplayEffectStackingType::None;
+	}
+	
+	return StackingType;
+}
+
+#if WITH_EDITOR
+void UGameplayEffect::SetStackingType(EGameplayEffectStackingType InType)
+{
+	StackingType = InType;
+}
+#endif
 
 void UGameplayEffect::PreSave(FObjectPreSaveContext SaveContext)
 {
@@ -3549,7 +3573,7 @@ FActiveGameplayEffect* FActiveGameplayEffectsContainer::FindStackableActiveGamep
 {
 	FActiveGameplayEffect* StackableGE = nullptr;
 	const UGameplayEffect* GEDef = Spec.Def;
-	EGameplayEffectStackingType StackingType = GEDef->StackingType;
+	EGameplayEffectStackingType StackingType = GEDef->GetStackingType();
 
 	if ((StackingType != EGameplayEffectStackingType::None) && (GEDef->DurationPolicy != EGameplayEffectDurationType::Instant))
 	{

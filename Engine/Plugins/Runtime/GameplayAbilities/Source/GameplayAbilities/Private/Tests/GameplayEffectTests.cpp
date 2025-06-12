@@ -341,7 +341,7 @@ public: // the tests
 		StackingEffect->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 		StackingEffect->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
 		StackingEffect->StackLimitCount = StackLimit;
-		StackingEffect->StackingType = EGameplayEffectStackingType::AggregateByTarget;
+		StackingEffect->SetStackingType(EGameplayEffectStackingType::AggregateByTarget);
 		StackingEffect->StackDurationRefreshPolicy = EGameplayEffectStackingDurationPolicy::NeverRefresh;
 		StackingEffect->StackExpirationPolicy = EGameplayEffectStackingExpirationPolicy::ClearEntireStack;
 
@@ -372,7 +372,7 @@ public: // the tests
 		StackingEffect->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 		StackingEffect->DurationMagnitude = FGameplayEffectModifierMagnitude(SetByCallerDuration);
 		StackingEffect->StackLimitCount = StackLimit;
-		StackingEffect->StackingType = EGameplayEffectStackingType::AggregateByTarget;
+		StackingEffect->SetStackingType(EGameplayEffectStackingType::AggregateByTarget);
 		StackingEffect->StackDurationRefreshPolicy = EGameplayEffectStackingDurationPolicy::NeverRefresh;
 		StackingEffect->StackExpirationPolicy = EGameplayEffectStackingExpirationPolicy::RemoveSingleStackAndRefreshDuration;
 
@@ -421,7 +421,7 @@ public: // the tests
 		CONSTRUCT_CLASS(UGameplayEffect, TestGameplayCuesGE);
 		TestGameplayCuesGE->GameplayCues.Emplace(GameplayEffectCue);
 		TestGameplayCuesGE->DurationPolicy = EGameplayEffectDurationType::Infinite;
-		TestGameplayCuesGE->StackingType = EGameplayEffectStackingType::AggregateByTarget;
+		TestGameplayCuesGE->SetStackingType(EGameplayEffectStackingType::AggregateByTarget);
 		TestGameplayCuesGE->StackLimitCount = 5; // Make it high enough to not confuse between "expected 1 and got 2" etc.
 
 		UGameplayCueNotify_UnitTest* GCNotify_Test_CDO = GetMutableDefault<UGameplayCueNotify_UnitTest>();
@@ -541,7 +541,7 @@ public: // the tests
 		CONSTRUCT_CLASS(UGameplayEffect, TestGameplayCuesGE);
 		TestGameplayCuesGE->GameplayCues.Emplace(GameplayEffectCue);
 		TestGameplayCuesGE->DurationPolicy = EGameplayEffectDurationType::Infinite;
-		TestGameplayCuesGE->StackingType = EGameplayEffectStackingType::AggregateByTarget;
+		TestGameplayCuesGE->SetStackingType(EGameplayEffectStackingType::AggregateByTarget);
 		TestGameplayCuesGE->StackDurationRefreshPolicy = EGameplayEffectStackingDurationPolicy::NeverRefresh;
 		TestGameplayCuesGE->StackPeriodResetPolicy = EGameplayEffectStackingPeriodPolicy::NeverReset;
 		TestGameplayCuesGE->StackLimitCount = 5; // Make it high enough to not confuse between "expected 1 and got 2" etc.
