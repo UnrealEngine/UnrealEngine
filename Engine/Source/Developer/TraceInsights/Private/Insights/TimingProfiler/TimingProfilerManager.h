@@ -255,6 +255,9 @@ private:
 
 	/** A shared pointer to the global instance of the Timing Profiler manager. */
 	static TSharedPtr<FTimingProfilerManager> Instance;
+
+	/** If the tab is registered in the tab manager. */
+	bool bIsTabRegistered = false;
 };
 
 } // namespace UE::Insights::TimingProfiler

@@ -40,7 +40,7 @@ void FGameplayTimingViewExtender::OnBeginSession(UE::Insights::Timing::ITimingVi
 #if WITH_EDITOR
 		InSession.AddOverlayWidget(
 			SNew(SOverlay)
-			.Visibility_Lambda([PerSessionData](){ return PerSessionData->GameplaySharedData->IsAnalysisSessionValid() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+			.Visibility_Lambda([PerSessionData](){ return PerSessionData->GameplaySharedData->IsAnalysisSessionValid() && PerSessionData->AnimationSharedData->ShouldShowTransportControls()  ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
 			+SOverlay::Slot()
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Bottom)

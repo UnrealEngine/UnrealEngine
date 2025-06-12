@@ -83,6 +83,9 @@ public:
 	/** Get the current marker frame, if any. @return true if the frame is valid */
 	bool GetCurrentMarkerFrame(TraceServices::FFrame& OutFrame) const { OutFrame = MarkerFrame; return bMarkerFrameValid; }
 
+	/* Returns true if the transport controls toolbar should be displayed. */
+	bool ShouldShowTransportControls() { return bShowTransportControls; }
+
 private:
 	// UI handlers
 	void ToggleAnimationTracks();
@@ -93,6 +96,7 @@ private:
 	void ToggleAnimNodeTracks();
 	void ToggleAnimNotifyTracks();
 	void ToggleMontageTracks();
+	void ToggleTransportControls();
 
 private:
 	// The gameplay shared data we are linked to
@@ -133,4 +137,5 @@ private:
 	bool bAnimNodeTracksEnabled;
 	bool bAnimNotifyTracksEnabled;
 	bool bMontageTracksEnabled;
+	bool bShowTransportControls;
 };

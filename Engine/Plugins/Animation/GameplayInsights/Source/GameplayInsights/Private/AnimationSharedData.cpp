@@ -43,6 +43,7 @@ FAnimationSharedData::FAnimationSharedData(FGameplaySharedData& InGameplayShared
 	, bAnimNodeTracksEnabled(true)
 	, bAnimNotifyTracksEnabled(true)
 	, bMontageTracksEnabled(true)
+	, bShowTransportControls(false)
 {
 }
 
@@ -383,6 +384,18 @@ void FAnimationSharedData::ExtendFilterMenu(FMenuBuilder& InMenuBuilder)
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton
 		);
+
+		InMenuBuilder.AddMenuEntry(
+			LOCTEXT("ShowTransportControls", "Show Transport Controls"),
+			LOCTEXT("ShowTransportControls_Tooltip", "Show the transport controls"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FAnimationSharedData::ToggleTransportControls),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateRaw(this, &FAnimationSharedData::ShouldShowTransportControls)),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
 	}
 	InMenuBuilder.EndSection();
 }
@@ -497,6 +510,11 @@ void FAnimationSharedData::ToggleMontageTracks()
 	{
 		MontageTrack->SetVisibilityFlag(bMontageTracksEnabled);
 	}
+}
+
+void FAnimationSharedData::ToggleTransportControls()
+{
+	bShowTransportControls = !bShowTransportControls;
 }
 
 void FAnimationSharedData::OnTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker)

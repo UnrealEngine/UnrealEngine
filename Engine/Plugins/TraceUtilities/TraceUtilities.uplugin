@@ -20,10 +20,15 @@
       "Type": "Runtime",
       "LoadingPhase": "Default"
     },
-    {
-      "Name": "EditorTraceUtilities",
-      "Type": "EditorNoCommandlet",
-      "LoadingPhase": "Default"
-    }
+	{
+		"Name": "EditorTraceUtilities",
+		"Type": "EditorNoCommandlet",
+		"LoadingPhase": "Default"
+	},
+	{
+		"Name": "InsightsEditor",
+		"Type": "EditorNoCommandlet",
+		"LoadingPhase": "Default"
+	}
   ]
 }
