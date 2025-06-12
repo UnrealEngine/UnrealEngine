@@ -101,9 +101,54 @@ bool FTextChar::IsAlpha(const UTF32CHAR Codepoint)
 	return u_isalpha(Codepoint) != 0;
 }
 
+bool FTextChar::IsGraph(const UTF32CHAR Codepoint)
+{
+	return u_isgraph(Codepoint) != 0;
+}
+
+bool FTextChar::IsPrint(const UTF32CHAR Codepoint)
+{
+	return u_isprint(Codepoint) != 0;
+}
+
+bool FTextChar::IsPunct(const UTF32CHAR Codepoint)
+{
+	return u_ispunct(Codepoint) != 0;
+}
+
+bool FTextChar::IsAlnum(const UTF32CHAR Codepoint)
+{
+	return u_isalnum(Codepoint) != 0;
+}
+
+bool FTextChar::IsDigit(const UTF32CHAR Codepoint)
+{
+	return u_isdigit(Codepoint) != 0;
+}
+
+bool FTextChar::IsHexDigit(const UTF32CHAR Codepoint)
+{
+	return u_isxdigit(Codepoint) != 0;
+}
+
+bool FTextChar::IsControl(const UTF32CHAR Codepoint)
+{
+	return u_iscntrl(Codepoint) != 0;
+}
+
 bool FTextChar::IsWhitespace(const UTF32CHAR Codepoint)
 {
 	return u_isWhitespace(Codepoint) != 0;
+}
+
+bool FTextChar::IsUpper(const UTF32CHAR Codepoint)
+{
+	return u_isupper(Codepoint) != 0;
+}
+
+bool FTextChar::IsLower(const UTF32CHAR Codepoint)
+{
+	return u_islower(Codepoint) != 0;
 }
 
 UTF32CHAR FTextChar::ToLower(const UTF32CHAR Codepoint)
@@ -192,14 +237,6 @@ FText::FSortPredicate::FSortPredicate(const ETextComparisonLevel::Type Compariso
 bool FText::FSortPredicate::operator()(const FText& A, const FText& B) const
 {
 	return Implementation->Compare(A, B);
-}
-
-bool FUnicodeChar::CodepointToString(const uint32 InCodepoint, FString& OutString)
-{
-	icu::UnicodeString CodepointString;
-	CodepointString.setTo((UChar32)InCodepoint);
-	ICUUtilities::ConvertString(CodepointString, OutString);
-	return true;
 }
 
 namespace TextBiDi

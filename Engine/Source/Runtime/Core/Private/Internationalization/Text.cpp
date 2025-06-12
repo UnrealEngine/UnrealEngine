@@ -2126,7 +2126,7 @@ UTF32CHAR FTextChar::GetCodepoint(const TCHAR* Buffer, int32* OutNumTCHARInCodep
 {
 	static_assert(sizeof(TCHAR) == 2 || sizeof(TCHAR) == 4, "Expected TCHAR to be UTF-16 or UTF-32");
 
-	if (!Buffer)
+	if (!Buffer || !Buffer[0])
 	{
 		return 0;
 	}
@@ -2154,6 +2154,55 @@ UTF32CHAR FTextChar::GetCodepoint(const TCHAR* Buffer, int32* OutNumTCHARInCodep
     }
 
     return Codepoint;
+}
+
+bool FTextChar::ConvertCodepointToString(const UTF32CHAR Codepoint, FString& OutString)
+{
+	OutString.Reset();
+	return FTextChar::AppendCodepointToString(Codepoint, OutString);
+}
+
+bool FTextChar::AppendCodepointToString(const UTF32CHAR Codepoint, FString& OutString)
+{
+	static_assert(sizeof(TCHAR) == 2 || sizeof(TCHAR) == 4, "Expected TCHAR to be UTF-16 or UTF-32");
+
+	if (!StringConv::IsValidCodepoint(Codepoint))
+	{
+		return false;
+	}
+	
+	if (StringConv::IsHighSurrogate(Codepoint) || StringConv::IsLowSurrogate(Codepoint)) // Surrogate pairs range should not be present in UTF-32
+	{
+		return false;
+	}
+
+#if !PLATFORM_TCHAR_IS_4_BYTES
+	if (StringConv::IsEncodedSurrogate(Codepoint))
+	{
+		uint16 HighSurrogate = 0;
+		uint16 LowSurrogate = 0;
+		StringConv::DecodeSurrogate(Codepoint, HighSurrogate, LowSurrogate);
+
+		OutString.AppendChar((TCHAR)HighSurrogate);
+		OutString.AppendChar((TCHAR)LowSurrogate);
+	}
+	else if (Codepoint > ENCODED_SURROGATE_END_CODEPOINT)
+	{
+		// Ignore values higher than the supplementary plane range
+		return false;
+	}
+	else
+#endif	// !PLATFORM_TCHAR_IS_4_BYTES
+	{
+		OutString.AppendChar((TCHAR)Codepoint);
+	}
+
+	return true;
+}
+
+bool FUnicodeChar::CodepointToString(const uint32 InCodepoint, FString& OutString)
+{
+	return FTextChar::ConvertCodepointToString(InCodepoint, OutString);
 }
 
 bool LexTryParseString(ETextGender& OutValue, const TCHAR* Buffer)
