@@ -35,20 +35,16 @@ namespace UE
 	{
 		namespace Private
 		{
-			FScreenPassTexture AddDisplayTransformPass(FRDGBuilder& GraphBuilder, const FScreenPassViewInfo ViewInfo, const FScreenPassTexture& Input, TOptional<FScreenPassRenderTarget> OverrideOutput, bool bIsForward, float Gamma = 2.2f)
+			FScreenPassTexture AddDisplayTransformPass(FRDGBuilder& GraphBuilder, const FScreenPassViewInfo ViewInfo, const FScreenPassTexture& Input, const FScreenPassRenderTarget& OverrideOutput, bool bIsForward, float Gamma = 2.2f)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreDisplayTransform, "CompositeCore.DisplayTransform");
 				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreDisplayTransform);
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ViewInfo.FeatureLevel);
 
-				FScreenPassRenderTarget Output;
+				FScreenPassRenderTarget Output = OverrideOutput;
 
-				if (OverrideOutput.IsSet())
-				{
-					Output = OverrideOutput.GetValue();
-				}
-				else
+				if (!Output.IsValid())
 				{
 					FRDGTextureDesc OutputDesc = Input.Texture->Desc;
 					OutputDesc.Flags |= TexCreate_RenderTargetable;

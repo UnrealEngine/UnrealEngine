@@ -96,7 +96,7 @@ public:
 	TObjectPtr<UTexture> Texture;
 
 	/** Texture pre-processing passes, applied at the start of rendering and updating a render target. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisplayName = "Pre-Processing", DisallowedClasses = "/Script/Composite.CompositePassMaterial, /Script/Composite.CompositePassFXAA"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisplayName = "Pre-Processing", DisallowedClasses = "/Script/Composite.CompositePassMaterial"))
 	TArray<TObjectPtr<UCompositePassBase>> Preprocessing;
 
 	/** Sub-passes applied during post-processing on the texture or holdout composite render. */
