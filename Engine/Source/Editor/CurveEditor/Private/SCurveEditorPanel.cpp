@@ -1433,6 +1433,9 @@ void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedP
 
 	InToolBarBuilder.BeginSection("Key Details");
 	{
+		FMenuEntryStyleParams StyleParams;
+		StyleParams.VerticalAlignment = VAlign_Fill;
+
 		InToolBarBuilder.AddWidget(
 			SNew(SBox)
 			.HAlign(HAlign_Center)
@@ -1440,7 +1443,7 @@ void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedP
 			[
 				KeyDetailsView.ToSharedRef()				
 			]
-			, {}, NAME_None, true, {}, {}, MakeResizeParams(TEXT("KeyDetails")));
+			, StyleParams, NAME_None, true, {}, {}, MakeResizeParams(TEXT("KeyDetails")));
 	}
 	InToolBarBuilder.EndSection();
 

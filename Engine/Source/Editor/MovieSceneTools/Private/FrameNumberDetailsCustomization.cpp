@@ -74,14 +74,19 @@ void FFrameNumberDetailsCustomization::CustomizeChildren(TSharedRef<IPropertyHan
 		]
 		.ValueContent()
 		[
-			SNew(SEditableTextBox)
-			.Text(this, &FFrameNumberDetailsCustomization::OnGetTimeText)
-			.ToolTipText(this, &FFrameNumberDetailsCustomization::OnGetTimeToolTipText)
-			.OnTextCommitted(this, &FFrameNumberDetailsCustomization::OnTimeTextCommitted)
-			.SelectAllTextWhenFocused(true)
-			.ClearKeyboardFocusOnCommit(false)
-			.RevertTextOnEscape(true)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
+			SNew(SBox)
+			.VAlign(VAlign_Fill)
+			[
+				SNew(SEditableTextBox)
+				.Text(this, &FFrameNumberDetailsCustomization::OnGetTimeText)
+				.ToolTipText(this, &FFrameNumberDetailsCustomization::OnGetTimeToolTipText)
+				.OnTextCommitted(this, &FFrameNumberDetailsCustomization::OnTimeTextCommitted)
+				.SelectAllTextWhenFocused(true)
+				.ClearKeyboardFocusOnCommit(false)
+				.RevertTextOnEscape(true)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Padding(FMargin(8.0f, 4.0f, 8.0f, 4.0f))
+			]
 		];
 }
 

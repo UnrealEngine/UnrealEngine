@@ -185,14 +185,15 @@ void SCurveKeyDetailPanel::ConstructChildLayout(TSharedPtr<SWidget> TimeWidget, 
 	ChildSlot
 	[
 		SNew(SBox)
+		.VAlign(VAlign_Fill)
 		.MaxDesiredWidth(FAppStyle::Get().GetFloat("CurveEditor.KeyDetailWidth"))
 		[
 			SNew(SHorizontalBox)
 
 			// "Time" Edit box
 			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.Padding(4.f, 0.f, 0.f, 2.f)
+			.VAlign(VAlign_Fill)
+			.Padding(4.f, 0.f, 0.f, 0.f)
 			.FillWidth(0.5f)
 			[
 				TimeWidget.ToSharedRef()
@@ -201,9 +202,9 @@ void SCurveKeyDetailPanel::ConstructChildLayout(TSharedPtr<SWidget> TimeWidget, 
 
 			// "Value" Edit box
 			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
+			.VAlign(VAlign_Fill)
+			.Padding(4.f, 0.f, 0.f, 0.f)
 			.FillWidth(0.5f)
-			.Padding(4.f, 0.f, 0.f, 2.f)
 			[
 				ValueWidget.ToSharedRef()
 			]
