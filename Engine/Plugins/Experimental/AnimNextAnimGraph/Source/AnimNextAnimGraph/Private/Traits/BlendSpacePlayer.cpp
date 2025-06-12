@@ -317,5 +317,13 @@ namespace UE::AnimNext
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
 		Collector.AddReferencedObject(InstanceData->BlendSpace);
+
+		for (FBlendSpacePlayerTrait::FSampleGraphState& GraphState : InstanceData->SampleGraphs)
+		{
+			if (FAnimNextGraphInstance* ImplPtr = GraphState.Instance.Get())
+			{
+				Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), ImplPtr);
+			}
+		}	
 	}
 }
