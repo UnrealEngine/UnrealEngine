@@ -141,15 +141,11 @@ public sealed class DefaultSystemMetrics : ISystemMetrics
 public sealed class WindowsSystemMetrics : ISystemMetrics, IDisposable
 {
 	private const string ProcessorInfo = "Processor Information"; // Prefer this over "Processor" as it's more modern
-	private const string Memory = "Memory";
 	private const string Total = "_Total";
 
 	private readonly PerformanceCounter _procIdleTime = new(ProcessorInfo, "% Idle Time", Total);
 	private readonly PerformanceCounter _procUserTime = new(ProcessorInfo, "% User Time", Total);
 	private readonly PerformanceCounter _procPrivilegedTime = new(ProcessorInfo, "% Privileged Time", Total);
-
-	private readonly uint _totalPhysicalMemory = GetPhysicalMemory();
-	private readonly PerformanceCounter _memAvailableBytes = new(Memory, "Available Bytes");
 
 	private readonly DirectoryReference _workingDir;
 	private readonly Stopwatch _driveInfoUpdateTimer = Stopwatch.StartNew();
@@ -169,7 +165,6 @@ public sealed class WindowsSystemMetrics : ISystemMetrics, IDisposable
 	/// <inheritdoc/>
 	public void Dispose()
 	{
-		_memAvailableBytes.Dispose();
 		_procIdleTime.Dispose();
 		_procUserTime.Dispose();
 		_procPrivilegedTime.Dispose();
@@ -189,14 +184,14 @@ public sealed class WindowsSystemMetrics : ISystemMetrics, IDisposable
 	/// <inheritdoc />
 	public MemoryMetrics GetMemory()
 	{
-		uint available = (uint)(_memAvailableBytes.NextValue() / 1024);
-		uint used = _totalPhysicalMemory - available;
+		(ulong totalBytes, ulong availableBytes) = WindowsCapabilities.GetPhysicalMemory();
+		ulong usedBytes = totalBytes - availableBytes;
 		return new MemoryMetrics
 		{
-			Total = _totalPhysicalMemory,
-			Available = available,
-			Used = used,
-			UsedPercentage = used / (float)_totalPhysicalMemory,
+			Total = (uint)(totalBytes / 1024),
+			Available = (uint)(availableBytes / 1024),
+			Used = (uint)(usedBytes / 1024),
+			UsedPercentage = usedBytes / (float)totalBytes,
 		};
 	}
 
@@ -226,11 +221,6 @@ public sealed class WindowsSystemMetrics : ISystemMetrics, IDisposable
 			return null;
 		}
 		return new DriveInfo(rootDir);
-	}
-
-	private static uint GetPhysicalMemory()
-	{
-		return (uint)(WindowsCapabilities.GetPhysicalMemory() / 1024);
 	}
 }
 

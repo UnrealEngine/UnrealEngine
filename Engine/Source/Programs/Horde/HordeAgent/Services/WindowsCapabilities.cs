@@ -71,24 +71,24 @@ public class WindowsCapabilities(IOptionsMonitor<AgentSettings> settings, ILogge
 	private static void SetResource(RpcAgentCapabilities caps, string key, int value) => caps.Resources.Add(key, value);
 	
 	/// <summary>
-	/// Gets the total amount of physical memory installed on the system.
+	/// Gets details of current system's physical memory
 	/// </summary>
-	/// <returns>The total physical memory in bytes. Returns 0 if memory status could not be retrieved</returns>
-	public static int GetPhysicalMemory()
+	/// <returns>The total and available physical memory in bytes. Returns 0 if memory status could not be retrieved</returns>
+	public static (ulong total, ulong available) GetPhysicalMemory()
 	{
 		try
 		{
 			MEMORYSTATUSEX memStatus = new();
 			if (GlobalMemoryStatusEx(memStatus))
 			{
-				return (int)memStatus.ullTotalPhys;
+				return (memStatus.ullTotalPhys, memStatus.ullAvailPhys);
 			}
 		}
 		catch
 		{
 			// Ignore any error
 		}
-		return 0;
+		return (0, 0);
 	}
 	
 	private static int GetNumLogicalCores()
