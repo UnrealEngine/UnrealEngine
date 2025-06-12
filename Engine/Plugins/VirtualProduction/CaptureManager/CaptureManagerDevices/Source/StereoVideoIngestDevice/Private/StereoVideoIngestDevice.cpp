@@ -513,17 +513,20 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 						FVideoDeviceThumbnailExtractor ThumbnailExtractor;
 						UE::CaptureManager::FMediaTextureSample* Sample = TextureSampleResult.GetValue().Get();
 
-						TArray<FColor> ThumbnailRawColorData = ThumbnailExtractor.ExtractThumbnail(Sample);
-
-						if (ThumbnailRawColorData.Num() > 0) 
+						if (Sample)
 						{
-							FTakeThumbnailData::FRawImage RawImage;
-							RawImage.DecompressedImageData = MoveTemp(ThumbnailRawColorData);
-							RawImage.Width = Sample->Dimensions.X;
-							RawImage.Height = Sample->Dimensions.Y;
-							RawImage.Format = ERawImageFormat::BGRA8;
+							TArray<FColor> ThumbnailRawColorData = ThumbnailExtractor.ExtractThumbnail(Sample);
 
-							TakeMetadata.Thumbnail = MoveTemp(RawImage);
+							if (ThumbnailRawColorData.Num() > 0)
+							{
+								FTakeThumbnailData::FRawImage RawImage;
+								RawImage.DecompressedImageData = MoveTemp(ThumbnailRawColorData);
+								RawImage.Width = Sample->Dimensions.X;
+								RawImage.Height = Sample->Dimensions.Y;
+								RawImage.Format = ERawImageFormat::BGRA8;
+
+								TakeMetadata.Thumbnail = MoveTemp(RawImage);
+							}
 						}
 					}
 				}
