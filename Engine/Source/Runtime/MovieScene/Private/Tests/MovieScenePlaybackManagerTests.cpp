@@ -14,6 +14,9 @@
 namespace UE::MovieScene::Test
 {
 
+/**
+ * Default test sequence is 10 seconds long, at 30fps, with 60000 ticks/second.
+ */
 struct FMakeTestSequenceParams
 {
 	int32 StartTick = 0;
@@ -176,7 +179,7 @@ bool FMovieScenePlaybackManagerTestLoopingNoDissection::RunTest(const FString& P
 		Contexts.Reset();
 		Manager.UpdateTo(30 * 5, Contexts);
 		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
-		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(TR * 5, TR * 10));
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(TR * 5, LastValidTick));
 		UTEST_FALSE("Context0_Jumped", Contexts[0].HasJumped());
 		UTEST_EQUAL("Context0_Backwards", Contexts[0].GetDirection(), EPlayDirection::Backwards);
 		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 0);
@@ -289,7 +292,7 @@ bool FMovieScenePlaybackManagerTestLoopingDissectOne::RunTest(const FString& Par
 		Contexts.Reset();
 		Manager.UpdateTo(30 * 5, Contexts);
 		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
-		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(TR * 5, TR * 10));
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(TR * 5, LastValidTick));
 		UTEST_FALSE("Context0_Jumped", Contexts[0].HasJumped());
 		UTEST_EQUAL("Context0_Backwards", Contexts[0].GetDirection(), EPlayDirection::Backwards);
 		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 0);
@@ -410,7 +413,7 @@ bool FMovieScenePlaybackManagerTestLoopingDissectAll::RunTest(const FString& Par
 		Contexts.Reset();
 		Manager.UpdateTo(30 * 5, Contexts);
 		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
-		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(TR * 5, TR * 10));
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(TR * 5, LastValidTick));
 		UTEST_FALSE("Context0_Jumped", Contexts[0].HasJumped());
 		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 0);
 		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
@@ -521,6 +524,390 @@ bool FMovieScenePlaybackManagerTestUpdateToEnd::RunTest(const FString& Parameter
 			UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
 			UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
 		}
+	}
+
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMovieScenePlaybackManagerTestCustomEndTime, 
+		"System.Engine.Sequencer.PlaybackManager.CustomEndTime", 
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMovieScenePlaybackManagerTestCustomEndTime::RunTest(const FString& Parameters)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Test;
+
+	FMakeTestSequenceParams MakeParams;
+	UMovieSceneSequence* Sequence = MakeTestSequence(MakeParams);
+
+	const int32 FPS = 30;
+	const int32 TR = 60000;
+	const FFrameTime LastValidTick(10 * TR - 1);
+
+	FMovieScenePlaybackManager Manager(Sequence);
+	Manager.SetPlaybackEndTime(6 * FPS); // End with the frame at 6 seconds.
+
+	FMovieScenePlaybackManager::FContexts Contexts;
+
+	Manager.SetPlayDirection(EPlayDirection::Forwards);
+	Manager.SetDissectLooping(EMovieSceneLoopDissection::DissectOne);
+
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(1);
+		Contexts.Reset();
+		Manager.UpdateTo(8 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, TR * 6));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(2);
+		Contexts.Reset();
+		Manager.UpdateTo(8 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, TR * 8));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 0);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(12 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeContinuedTimeRange(TR * 8, LastValidTick));
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(0, TR * 2));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(8 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeContinuedTimeRange(TR * 2, TR * 6));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 2);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(3);
+		Contexts.Reset();
+		Manager.UpdateTo(40 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, LastValidTick));
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(0, TR * 6));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 3);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(4);
+		Contexts.Reset();
+		Manager.UpdateTo(12 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, LastValidTick));
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(0, TR * 2));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(29 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeContinuedTimeRange(TR * 2, LastValidTick));
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(0, TR * 6));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 4);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.SetPlayDirection(EPlayDirection::Forwards);
+	Manager.SetDissectLooping(EMovieSceneLoopDissection::DissectAll);
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(1);
+		Contexts.Reset();
+		Manager.UpdateTo(8 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, TR * 6));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(2);
+		Contexts.Reset();
+		Manager.UpdateTo(8 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, TR * 8));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 0);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(12 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeContinuedTimeRange(TR * 8, LastValidTick));
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(0, TR * 2));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(8 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeContinuedTimeRange(TR * 2, TR * 6));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 2);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(3);
+		Contexts.Reset();
+		Manager.UpdateTo(40 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 3);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, LastValidTick));
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(0, LastValidTick));
+		UTEST_EQUAL("Context2", Contexts[2].GetRange(), MakeHullTimeRange(0, TR * 6));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 3);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(4);
+		Contexts.Reset();
+		Manager.UpdateTo(12 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, LastValidTick));
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(0, TR * 2));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(29 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 3);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeContinuedTimeRange(TR * 2, LastValidTick));
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(0, LastValidTick));
+		UTEST_EQUAL("Context2", Contexts[2].GetRange(), MakeHullTimeRange(0, TR * 6));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 4);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.SetPlayDirection(EPlayDirection::Backwards);
+	Manager.SetDissectLooping(EMovieSceneLoopDissection::DissectOne);
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(10 * FPS);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(1);
+		Contexts.Reset();
+		Manager.UpdateTo(2 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(TR * 6, LastValidTick));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(10 * FPS);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(2);
+		Contexts.Reset();
+		Manager.UpdateTo(2 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(TR * 2, LastValidTick));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 0);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(-3 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeDiscreteTimeRange(0, TR * 2));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(TR * 7, LastValidTick));
+		UTEST_EQUAL("Context1_Direction", Contexts[1].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(4 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeDiscreteTimeRange(TR * 6, TR * 7));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 2);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(10 * FPS);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(3);
+		Contexts.Reset();
+		Manager.UpdateTo(-30 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, LastValidTick));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(TR * 6, LastValidTick));
+		UTEST_EQUAL("Context1_Direction", Contexts[1].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 3);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(10 * FPS);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(4);
+		Contexts.Reset();
+		Manager.UpdateTo(-2 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, LastValidTick));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(TR * 8, LastValidTick));
+		UTEST_EQUAL("Context1_Direction", Contexts[1].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(-29 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeDiscreteTimeRange(0, TR * 8));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(TR * 6, LastValidTick));
+		UTEST_EQUAL("Context1_Direction", Contexts[1].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 4);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.SetDissectLooping(EMovieSceneLoopDissection::DissectOne);
+	Manager.SetPingPongPlayback(true);
+
+	Manager.SetPlayDirection(EPlayDirection::Forwards);
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(1);
+		Contexts.Reset();
+		Manager.UpdateTo(8 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, TR * 6));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.SetPlayDirection(EPlayDirection::Forwards);
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(2);
+		Contexts.Reset();
+		Manager.UpdateTo(8 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, TR * 8));
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 0);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(12 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeContinuedTimeRange(TR * 8, LastValidTick));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Forwards);
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(TR * 8 - 1, LastValidTick));
+		UTEST_EQUAL("Context1_Direction", Contexts[1].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(2 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 1);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeDiscreteTimeRange(TR * 6, TR * 8 - 1));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 2);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.SetPlayDirection(EPlayDirection::Forwards);
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(3);
+		Contexts.Reset();
+		Manager.UpdateTo(40 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, LastValidTick));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Forwards);
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(0, TR * 6));
+		UTEST_EQUAL("Context1_Direction", Contexts[1].GetDirection(), EPlayDirection::Forwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 3);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
+	}
+
+	Manager.SetPlayDirection(EPlayDirection::Forwards);
+	Manager.ResetNumLoopsCompleted();
+	Manager.SetCurrentTime(0);
+	Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+	{
+		Manager.SetNumLoopsToPlay(4);
+		Contexts.Reset();
+		Manager.UpdateTo(12 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeHullTimeRange(0, LastValidTick));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Forwards);
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(TR * 8 - 1, LastValidTick));
+		UTEST_EQUAL("Context1_Direction", Contexts[1].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 1);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Playing);
+
+		Contexts.Reset();
+		Manager.UpdateTo(-30 * FPS, Contexts);
+		UTEST_EQUAL("NumContexts", Contexts.Num(), 2);
+		UTEST_EQUAL("Context0", Contexts[0].GetRange(), MakeDiscreteTimeRange(0, TR * 8 - 1));
+		UTEST_EQUAL("Context0_Direction", Contexts[0].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("Context1", Contexts[1].GetRange(), MakeHullTimeRange(TR * 6, LastValidTick));
+		UTEST_EQUAL("Context1_Direction", Contexts[1].GetDirection(), EPlayDirection::Backwards);
+		UTEST_EQUAL("NumLoops", Manager.GetNumLoopsCompleted(), 4);
+		UTEST_EQUAL("Status", Manager.GetPlaybackStatus(), EMovieScenePlayerStatus::Stopped);
 	}
 
 	return true;

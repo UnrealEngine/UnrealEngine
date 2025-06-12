@@ -57,6 +57,7 @@ namespace UE::UMG
 FWidgetAnimationState::FWidgetAnimationState()
 {
 	UserTag = NAME_None;
+	BlockedDeltaTimeCompensation = 0.f;
 	bRestoreState = false;
 	bIsBeginningPlay = false;
 	bIsStopping = false;
@@ -194,6 +195,17 @@ void FWidgetAnimationState::Tick(float InDeltaSeconds)
 					*GetNameSafe(Animation));
 		}
 #endif
+		return;
+	}
+
+	if (bIsStopping || bIsBeginningPlay)
+	{
+		return;
+	}
+
+	if (EntitySystemRunner->IsCurrentlyEvaluating())
+	{
+		BlockedDeltaTimeCompensation += InDeltaSeconds;
 		return;
 	}
 
@@ -445,15 +457,17 @@ void FWidgetAnimationState::Play(const FWidgetAnimationStatePlayParams& PlayPara
 	}
 
 	PlaybackManager.SetEndOffset(FFrameTime(0));
-	if (PlayParams.EndAtTime.IsSet())
-	{
-		const FFrameTime EndFrameTime = DisplayRate.AsFrameTime(PlayParams.EndAtTime.GetValue());
-		PlaybackManager.SetEndOffsetAsTime(EndFrameTime);
-	}
 	if (PlayParams.EndOffset.IsSet())
 	{
 		const FFrameTime EndOffsetTime = DisplayRate.AsFrameTime(PlayParams.EndOffset.GetValue());
 		PlaybackManager.SetEndOffset(PlaybackManager.GetEndOffset() + EndOffsetTime);
+	}
+
+	PlaybackManager.ClearPlaybackEndTime();
+	if (PlayParams.EndAtTime.IsSet())
+	{
+		const FFrameTime EndFrameTime = DisplayRate.AsFrameTime(PlayParams.EndAtTime.GetValue());
+		PlaybackManager.SetPlaybackEndTime(EndFrameTime);
 	}
 
 	PlayMode = PlayParams.PlayMode;

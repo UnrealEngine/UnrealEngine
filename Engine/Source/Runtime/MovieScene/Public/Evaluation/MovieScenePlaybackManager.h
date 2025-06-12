@@ -5,6 +5,7 @@
 #include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "Evaluation/MovieScenePlayback.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
+#include "Misc/Optional.h"
 #include "MovieSceneFwd.h"
 
 class UMovieSceneSequence;
@@ -167,6 +168,13 @@ public:
 	/** Sets the end time of the playback in display rate. */
 	MOVIESCENE_API void SetEndOffsetAsTime(const FFrameTime& InEndTime);
 
+	/** Gets the time to stop at on the last loop of playback. */
+	MOVIESCENE_API TOptional<FFrameTime> GetPlaybackEndTime() const;
+	/** Sets the time to stop at on the last loop of playback. */
+	MOVIESCENE_API void SetPlaybackEndTime(const FFrameTime& InEndTime);
+	/** Removes any previously specified time to stop at. */
+	MOVIESCENE_API void ClearPlaybackEndTime();
+
 	/** Gets whether the playback time transform should be applied to time updates. */
 	bool ShouldTransformPlaybackTime() const { return bTransformPlaybackTime; }
 	/** Sets whether the playback time transform should be applied to time updates. */
@@ -209,6 +217,8 @@ private:
 	FFrameNumber StartOffsetTicks;
 	FFrameNumber EndOffsetTicks;
 
+	TOptional<FFrameNumber> PlaybackEndTick;
+
 	int32 NumLoopsToPlay = 1;
 	int32 NumLoopsCompleted = 0;
 
@@ -218,7 +228,6 @@ private:
 
 	EMovieSceneLoopDissection DissectLooping = EMovieSceneLoopDissection::DissectOne;
 
-	bool bSupportsTimeWarp = true;
 	bool bPingPongPlayback = false;
 	bool bTransformPlaybackTime = false;
 };

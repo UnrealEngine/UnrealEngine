@@ -113,33 +113,59 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 	// IMPORTANT: we assume that LastValidTick is less than the duration (current implementation is 
 	//			  duration minus one tick).
 
-	const bool bIsPlayingForward = IsPlayingForward();
-	const FFrameNumber LoopStartTick = bIsPlayingForward ? EffectiveStartTick : LastValidTick;
-	const FFrameNumber LoopLastTick = bIsPlayingForward ? LastValidTick : EffectiveStartTick;
-	// If the start/end offsets make the duration 0, we treat each loop as one frame long.
+	bool bIsPlayingForward = IsPlayingForward();
+	FFrameNumber LoopStartTick = bIsPlayingForward ? EffectiveStartTick : LastValidTick;
+	FFrameNumber LoopLastTick = bIsPlayingForward ? LastValidTick : EffectiveStartTick;
+	FFrameNumber LastLoopLastTick = PlaybackEndTick.Get(LoopLastTick);
+	// If the start/end offsets make the duration 0, we treat each loop as one tick long.
 	const FFrameNumber LoopDurationTicks = FMath::Max(FFrameNumber(1), EffectiveDurationTicks);
 
-	// Figure out if we crossed the loop-end boundary.
-	if ((bIsPlayingForward && NextTick > LoopLastTick) ||
-			((!bIsPlayingForward && NextTick < LoopLastTick)))
+	// Figure out if we crossed the loop-end boundary, or the "stop at" time on the last loop.
+	const bool bCrossedLoopEnd = (
+			(bIsPlayingForward && NextTick > LoopLastTick) ||
+			(!bIsPlayingForward && NextTick < LoopLastTick)
+			);
+	const bool bReachedLastLoopEnd = (
+			(NumLoopsToPlay > 0 && NumLoopsCompleted >= NumLoopsToPlay - 1) &&
+			(
+			 (bIsPlayingForward && NextTick >= LastLoopLastTick) ||
+			 (!bIsPlayingForward && NextTick <= LastLoopLastTick)
+			));
+	if (bReachedLastLoopEnd)
+	{
+		// Special case when we reach or pass the last tick of the last loop. Play the last
+		// bit of the animation, and stop.
+		OutContexts.Add(
+				FMovieSceneContext(PlaybackPosition.PlayTo(LastLoopLastTick), PlaybackStatus)
+				.SetHasJumped(bShouldJump)
+				);
+
+		++NumLoopsCompleted;
+		ensure(NumLoopsToPlay > 0 && NumLoopsCompleted == NumLoopsToPlay);
+
+		PlaybackStatus = EMovieScenePlayerStatus::Stopped;
+	}
+	else if (bCrossedLoopEnd)
 	{
 		// Compute how many times we crossed the loop-end boundary.
+		// NOTE: we completed one or more loops. Any extra loop may be the last loop, and therefore
+		//       may need to consider a different end time (see LastLoopLastTick).
 		const FFrameNumber LoopRelativeTick = NextTick - LoopStartTick;
 		const int32 NumLoopingsOver = FMath::Abs(LoopRelativeTick.Value) / LoopDurationTicks.Value;
 		ensure(NumLoopingsOver > 0);
 
-		// Massage this a bit with the following rules:
-		//
-		// 1) Don't go over the number of loops to play unless we're playing indefinitely.
-		//
-		// 2) Add an extra completed loop if we reached the end (as opposed to crossing it) because
-		//    that should count as "completing a loop".
-		//
+		// Get the actual number of loops we want to consider completed, and see if this will bring
+		// us inside or past the last loop.
 		const int32 NumLoopsNewlyCompleted = ((NumLoopsToPlay > 0) ?
 				FMath::Min(NumLoopingsOver, NumLoopsToPlay - NumLoopsCompleted) :
 				NumLoopingsOver);
+		const bool bCompletesLastLoop = (
+				NumLoopsToPlay > 0 && NumLoopsCompleted + NumLoopsNewlyCompleted >= NumLoopsToPlay);
+		ensure(NumLoopsNewlyCompleted > 0);
 
 		// Play the last bit of the loop if we are looping and doing any sort of dissections.
+		// We know this isn't the last loop (otherwise we'd be in the bReachedLastLoopEnd block)
+		// so we don't need to be worried about any custom end time.
 		if (DissectLooping != EMovieSceneLoopDissection::None)
 		{
 			OutContexts.Add(
@@ -151,78 +177,112 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 		// See if we need to generate more update ranges for the loops. This can happen if we had a
 		// large delta-time, and the duration of a loop is pretty short (i.e. we could have looped 
 		// several times in one update).
-		if (NumLoopingsOver > 1)
+		if (NumLoopsNewlyCompleted > 1 && DissectLooping == EMovieSceneLoopDissection::DissectAll)
 		{
-			const int32 ExtraLoops = NumLoopingsOver - 1;
+			// Add an explicit update for each loop, from start to end. Do one less extra loop if
+			// the last extra loop is the final loop. We will handle the last loop later (see below).
+			const int32 ExtraLoops = NumLoopsNewlyCompleted - 1 - (bCompletesLastLoop ? 1 : 0);
+			ensure(ExtraLoops >= 0);
 
-			if (DissectLooping == EMovieSceneLoopDissection::DissectAll)
+			if (!bPingPongPlayback)
 			{
-				// If we dissect the looping, we add an explicit update for each loop, from start to end.
-				if (!bPingPongPlayback)
+				for (int32 Index = 0; Index < ExtraLoops; ++Index)
 				{
-					for (int32 Index = 0; Index < ExtraLoops; ++Index)
-					{
-						PlaybackPosition.Reset(LoopStartTick);
-						OutContexts.Add(
-								FMovieSceneContext(PlaybackPosition.PlayTo(LoopLastTick), PlaybackStatus)
-								.SetHasJumped(true)
-								);
-					}
-				}
-				else
-				{
-					ReversePlayDirection();
-
-					for (int32 Index = 0; Index < ExtraLoops; ++Index)
-					{
-						if (IsPlayingForward())
-						{
-							PlaybackPosition.Reset(EffectiveStartTick);
-							OutContexts.Add(
-									FMovieSceneContext(PlaybackPosition.PlayTo(LastValidTick), PlaybackStatus)
-									.SetHasJumped(true)
-									);
-						}
-						else
-						{
-							PlaybackPosition.Reset(LastValidTick);
-							OutContexts.Add(
-									FMovieSceneContext(PlaybackPosition.PlayTo(EffectiveStartTick), PlaybackStatus)
-									.SetHasJumped(true)
-									);
-						}
-
-						ReversePlayDirection();
-					}
+					PlaybackPosition.Reset(LoopStartTick);
+					OutContexts.Add(
+							FMovieSceneContext(PlaybackPosition.PlayTo(LoopLastTick), PlaybackStatus)
+							.SetHasJumped(true)
+							);
 				}
 			}
 			else
 			{
-				// We are not dissecting loops so don't emit extra evaluation contexts.
-				// If we are ping-pong'ing, we at least need to keep track of which way we are now going.
-				if (bPingPongPlayback && (ExtraLoops + 1) % 2 != 0)
+				ReversePlayDirection();
+
+				for (int32 Index = 0; Index < ExtraLoops; ++Index)
 				{
+					if (IsPlayingForward())
+					{
+						PlaybackPosition.Reset(EffectiveStartTick);
+						OutContexts.Add(
+								FMovieSceneContext(PlaybackPosition.PlayTo(LastValidTick), PlaybackStatus)
+								.SetHasJumped(true)
+								);
+					}
+					else
+					{
+						PlaybackPosition.Reset(LastValidTick);
+						OutContexts.Add(
+								FMovieSceneContext(PlaybackPosition.PlayTo(EffectiveStartTick), PlaybackStatus)
+								.SetHasJumped(true)
+								);
+					}
+
 					ReversePlayDirection();
 				}
 			}
 		}
-		else if (bPingPongPlayback)
+
+		// If we are ping-pong'ing, keep track of the direction to go next. We don't need to do
+		// this if we were dissecting each loop, because then we already updated the play direction
+		// while dissecting (see above).
+		if (bPingPongPlayback && DissectLooping != EMovieSceneLoopDissection::DissectAll)
 		{
-			ReversePlayDirection();
+			// If we are reaching the end of the last loop, don't flip an extra time. Just finish
+			// playing in that loop's direction.
+			const int32 NumPingPongs = NumLoopsNewlyCompleted - (bCompletesLastLoop ? 1 : 0);
+			if (NumPingPongs % 2 != 0)
+			{
+				ReversePlayDirection();
+			}
 		}
 
 		// Complete the loops we said we completed.
 		NumLoopsCompleted += NumLoopsNewlyCompleted;
 
-		if (NumLoopsToPlay > 0 && NumLoopsCompleted >= NumLoopsToPlay)
+		// Re-query the direction of play in case we were ping-pong'ing, and update loop times.
+		bIsPlayingForward = IsPlayingForward();
+		LoopStartTick = bIsPlayingForward ? EffectiveStartTick : LastValidTick;
+		LoopLastTick = bIsPlayingForward ? LastValidTick : EffectiveStartTick;
+		LastLoopLastTick = PlaybackEndTick.Get(LoopLastTick);
+
+		if (bCompletesLastLoop)
 		{
-			// If we have played all the loops we needed to play, we can stop playback.
-			// However, if we don't dissect looping, we didn't finish the loop, so do it now.
+			// We completed one loop, plus one or more extra loops that brought us to the end.
+			ensure(NumLoopsNewlyCompleted > 1);
+
 			if (DissectLooping == EMovieSceneLoopDissection::None)
 			{
+				// If we didn't dissect anything, we play to the end time if that's possible from
+				// where we were last, or reset and play the last loop from the start if not.
+				const FFrameNumber CurrentTick = PlaybackPosition.GetCurrentPosition().FrameNumber;
+				const bool bCanPlayToEndFromCurrentTick = 
+						(bIsPlayingForward && CurrentTick < LastLoopLastTick) ||
+						(!bIsPlayingForward && CurrentTick > LastLoopLastTick);
+				if (bCanPlayToEndFromCurrentTick)
+				{
+					OutContexts.Add(
+							FMovieSceneContext(PlaybackPosition.PlayTo(LastLoopLastTick), PlaybackStatus)
+							.SetHasJumped(bShouldJump)
+							);
+				}
+				else
+				{
+					PlaybackPosition.Reset(LoopStartTick);
+					OutContexts.Add(
+							FMovieSceneContext(PlaybackPosition.PlayTo(LastLoopLastTick), PlaybackStatus)
+							.SetHasJumped(true)
+							);
+				}
+			}
+			else
+			{
+				// If we dissect all loops, we left the last loop earlier to do now.
+				// If we dissect only one loop, we play the last loop now.
+				PlaybackPosition.Reset(LoopStartTick);
 				OutContexts.Add(
-						FMovieSceneContext(PlaybackPosition.PlayTo(LoopLastTick), PlaybackStatus)
-						.SetHasJumped(bShouldJump)
+						FMovieSceneContext(PlaybackPosition.PlayTo(LastLoopLastTick), PlaybackStatus)
+						.SetHasJumped(true)
 						);
 			}
 
@@ -239,26 +299,31 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 			// loop = [-30, -10], next time = -35, relative time = -25, mod(-25, 20) = -5
 			const FFrameNumber OverplayTicks = LoopRelativeTick.Value % LoopDurationTicks.Value;
 
-			// Don't use LoopStartTick/LoopLastTick here because if we are ping-pong'ing, we would
-			// be going the other way. Use the most recent value of PlayDirection (via IsPlayingForward())
-			// for the same reason.
-			// Also, reverse OverplayTicks when ping-pong'in since we're playing this overplay in the
-			// reverse direction.
-			const FFrameTime EffectiveOverplayTicks = 
-				(IsPlayingForward() ? EffectiveStartTick : LastValidTick) + 
-				((!bPingPongPlayback) ? OverplayTicks : (-OverplayTicks));
-			PlaybackPosition.Reset(IsPlayingForward() ? EffectiveStartTick : LastValidTick);
+			// We reverse OverplayTicks when ping-pong'in since we're playing this overplay in the
+			// reverse direction (otherwise, it already has the correct sign).
+			FFrameTime EffectiveOverplayTick = LoopStartTick + ((!bPingPongPlayback) ? OverplayTicks : (-OverplayTicks));
+
+			// If we have reached the last loop, clamp our overplay with any custom end time.
+			const bool bIsLastLoop = (
+					NumLoopsToPlay > 0 && NumLoopsCompleted >= NumLoopsToPlay - 1);
+			if (bIsLastLoop)
+			{
+				EffectiveOverplayTick = bIsPlayingForward ?
+					FMath::Min(EffectiveOverplayTick, FFrameTime(LastLoopLastTick)) :
+					FMath::Max(EffectiveOverplayTick, FFrameTime(LastLoopLastTick));
+			}
+
+			// Evaluate the overplay.
+			PlaybackPosition.Reset(bIsPlayingForward ? EffectiveStartTick : LastValidTick);
 			OutContexts.Add(
-					FMovieSceneContext(PlaybackPosition.PlayTo(EffectiveOverplayTicks), PlaybackStatus)
+					FMovieSceneContext(PlaybackPosition.PlayTo(EffectiveOverplayTick), PlaybackStatus)
 					.SetHasJumped(true)
 					);
 
-			// If the overplay leads us exactly to the last tick of the loop, let's count that
-			// as a completed loop... but only if that finishes playback. Otherwise, we'll wait
-			// for the next update to loop over in order to avoid counting that loop twice.
-			if (EffectiveOverplayTicks == LoopLastTick 
-					&& NumLoopsToPlay > 0
-					&& NumLoopsCompleted == NumLoopsToPlay - 1)
+			// If the overplay leads us at/beyond the last tick of the last loop, let's count that
+			// as a completed loop and finish playback. Otherwise, we'll wait for the next update 
+			// to loop over in order to avoid counting that loop twice.
+			if (bIsLastLoop && EffectiveOverplayTick == LastLoopLastTick)
 			{
 				++NumLoopsCompleted;
 
@@ -273,18 +338,6 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 				FMovieSceneContext(PlaybackPosition.PlayTo(NextTick), PlaybackStatus)
 				.SetHasJumped(bShouldJump)
 				);
-
-		// If we were updated right up to the last tick of the loop, let's count that as a completed
-		// loop... but only if that finishes playback. Otherwise, we'll wait for the next update to
-		// loop over in order to avoid counting that loop twice.
-		if (NextTick == LoopLastTick
-				&& NumLoopsToPlay > 0
-				&& NumLoopsCompleted == NumLoopsToPlay - 1)
-		{
-			++NumLoopsCompleted;
-
-			PlaybackStatus = EMovieScenePlayerStatus::Stopped;
-		}
 	}
 
 	ensure(OutContexts.Num() > 0);
@@ -312,7 +365,9 @@ void FMovieScenePlaybackManager::SetCurrentTime(const FFrameTime& InFrameTime)
 {
 	const FFrameRate TickResolution = PlaybackPosition.GetOutputRate();
 	const FFrameNumber CurrentTick = ConvertFrameTime(InFrameTime, DisplayRate, TickResolution).RoundToFrame();
-	PlaybackPosition.Reset(CurrentTick);
+	const FFrameNumber EffectiveStartTick = SequenceStartTick + StartOffsetTicks;
+	const FFrameNumber LastValidTick = GetLastValidTick();
+	PlaybackPosition.Reset(FMath::Clamp(CurrentTick, EffectiveStartTick, LastValidTick));
 }
 
 TRange<FFrameTime> FMovieScenePlaybackManager::GetEffectivePlaybackRange() const
@@ -337,7 +392,7 @@ FFrameTime FMovieScenePlaybackManager::GetEffectiveStartTime() const
 FFrameTime FMovieScenePlaybackManager::GetEffectiveEndTime() const
 {
 	const FFrameRate TickResolution = PlaybackPosition.GetOutputRate();
-	return ConvertFrameTime(SequenceEndTick + EndOffsetTicks, TickResolution, DisplayRate);
+	return ConvertFrameTime(SequenceEndTick - EndOffsetTicks, TickResolution, DisplayRate);
 }
 
 void FMovieScenePlaybackManager::SetStartOffset(const FFrameTime& InStartOffset)
@@ -388,6 +443,30 @@ FFrameTime FMovieScenePlaybackManager::GetEndOffset() const
 {
 	const FFrameRate TickResolution = PlaybackPosition.GetOutputRate();
 	return ConvertFrameTime(EndOffsetTicks, TickResolution, DisplayRate);
+}
+
+TOptional<FFrameTime> FMovieScenePlaybackManager::GetPlaybackEndTime() const
+{
+	if (const FFrameNumber* EndTickValue = PlaybackEndTick.GetPtrOrNull())
+	{
+		const FFrameRate TickResolution = PlaybackPosition.GetOutputRate();
+		return ConvertFrameTime(*EndTickValue, TickResolution, DisplayRate);
+	}
+	return TOptional<FFrameTime>();
+}
+
+void FMovieScenePlaybackManager::SetPlaybackEndTime(const FFrameTime& InEndTime)
+{
+	const FFrameRate TickResolution = PlaybackPosition.GetOutputRate();
+	PlaybackEndTick = FMath::Clamp(
+			ConvertFrameTime(InEndTime, DisplayRate, TickResolution).RoundToFrame(),
+			SequenceStartTick + StartOffsetTicks,
+			SequenceEndTick - EndOffsetTicks);
+}
+
+void FMovieScenePlaybackManager::ClearPlaybackEndTime()
+{
+	PlaybackEndTick.Reset();
 }
 
 void FMovieScenePlaybackManager::SetNumLoopsToPlay(int32 InNumLoopsToPlay)

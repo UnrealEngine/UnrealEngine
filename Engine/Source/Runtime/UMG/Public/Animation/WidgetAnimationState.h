@@ -180,6 +180,9 @@ private:
 	 */
 	FName UserTag;
 
+	/** Accumulated delta-time we were not able to evaluate with due to ongoing budgeted evaluation. */
+	float BlockedDeltaTimeCompensation;
+
 	/** Whether to restore pre-animated state. */
 	bool bRestoreState : 1;
 
