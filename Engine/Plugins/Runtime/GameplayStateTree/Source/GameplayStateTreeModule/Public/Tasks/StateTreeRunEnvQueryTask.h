@@ -8,6 +8,8 @@
 
 #include "StateTreeRunEnvQueryTask.generated.h"
 
+#define UE_API GAMEPLAYSTATETREEMODULE_API
+
 USTRUCT()
 struct FStateTreeRunEnvQueryInstanceData
 {
@@ -50,16 +52,16 @@ struct FStateTreeRunEnvQueryTask : public FStateTreeTaskCommonBase
 
 	using FInstanceDataType = FStateTreeRunEnvQueryInstanceData;
 
-	FStateTreeRunEnvQueryTask();
+	UE_API FStateTreeRunEnvQueryTask();
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 
 #if WITH_EDITOR
-	virtual void PostEditInstanceDataChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView) override;
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual void PostEditInstanceDataChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView) override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	virtual FName GetIconName() const override
 	{
 		return FName("StateTreeEditorStyle|Node.Find");
@@ -70,3 +72,5 @@ struct FStateTreeRunEnvQueryTask : public FStateTreeTaskCommonBase
 	}
 #endif // WITH_EDITOR
 };
+
+#undef UE_API
