@@ -4752,6 +4752,14 @@ Trace.beginSection("UI Building");
 
         				visibleView.getWindowVisibleDisplayFrame( visibleRect );
 
+						// move the visible rect from screen space to mainDecorView's space
+						int [] mainDecorViewLocation = new int[2];
+						mainDecorView.getLocationOnScreen(mainDecorViewLocation);
+						visibleRect.right -= mainDecorViewLocation[0];
+						visibleRect.left -= mainDecorViewLocation[0];
+						visibleRect.top -= mainDecorViewLocation[1];
+						visibleRect.bottom -= mainDecorViewLocation[1];
+						
 						mainDecorView.getDrawingRect( mainDecorViewRect );
 
 						//Log.debug("VK: onGlobalLayout visibleRect:(" +  visibleRect.left + ", " + visibleRect.top +", " + visibleRect.right +", " + visibleRect.bottom +")"+
