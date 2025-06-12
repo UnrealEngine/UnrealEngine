@@ -954,6 +954,9 @@ void FLevelEditorSequencerIntegration::BindDetailHandler(const FLevelEditorSeque
 		ActivateDetailHandler();
 	});
 
+	// run the handler for any open details panels.
+	ActivateDetailHandler();
+	
 	// unbind keyframe handler
 	auto DeactivateDetailKeyframeHandler = [this, OnPropertyEditorOpenedHandle]()
 	{		
