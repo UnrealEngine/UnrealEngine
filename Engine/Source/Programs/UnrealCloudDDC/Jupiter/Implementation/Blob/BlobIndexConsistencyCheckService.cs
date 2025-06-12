@@ -100,14 +100,8 @@ namespace Jupiter.Implementation
 						bool exists = true;
 						try
 						{
-							BlobMetadata blobMetadata = await _blobService.GetObjectMetadataAsync(ns, blobIdentifier, cancellationToken);
-
-							DateTime cutoff = DateTime.Now.AddMinutes(-60);
-							if (blobMetadata.CreationTime > cutoff)
-							{
-								// skip considering any blobs to make sure they have had time to have their blobs uploaded ands refs to it created
-								return;
-							}
+							List<string> regions = await _blobIndex.GetBlobRegionsAsync(ns, blobIdentifier, cancellationToken);
+							exists = regions.Count != 0;
 						}
 						catch (BlobNotFoundException)
 						{
