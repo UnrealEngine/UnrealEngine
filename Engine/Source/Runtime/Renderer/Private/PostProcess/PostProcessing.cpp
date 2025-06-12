@@ -713,9 +713,7 @@ void AddPostProcessingPasses(
 			// Force the histogram on when we are visualizing HDR.
 			bVisualizeHDR ||
 			// Skip if not using histogram eye adaptation.
-			(bEyeAdaptationEnabled && AutoExposureMethod == EAutoExposureMethod::AEM_Histogram &&
-			// Skip if we don't have any exposure range to generate (eye adaptation will clamp).
-			View.FinalPostProcessSettings.AutoExposureMinBrightness < View.FinalPostProcessSettings.AutoExposureMaxBrightness);
+			(bEyeAdaptationEnabled && AutoExposureMethod == EAutoExposureMethod::AEM_Histogram);
 
 		const bool bLocalExposureEnabled =
 			EngineShowFlags.VisualizeLocalExposure ||
