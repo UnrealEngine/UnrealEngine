@@ -23,9 +23,9 @@ struct FFLastResortPropertyNetSerializerQuantizedType
 	FIrisPackageMapExportsQuantizedType QuantizedExports;
 
 	// How many bytes the current allocation can hold.
-	uint16 ByteCapacity = 0;
+	uint32 ByteCapacity = 0;
 	// How many bits are valid
-	uint16 BitCount = 0;
+	uint32 BitCount = 0;
 	void* Storage = nullptr;
 };
 
@@ -70,9 +70,9 @@ private:
 	static constexpr uint32 AllocationAlignment = 4U;
 
 	static void FreeDynamicStateInternal(FNetSerializationContext&, QuantizedType& Value);
-	static void GrowDynamicStateInternal(FNetSerializationContext&, QuantizedType& Value, uint16 NewBitCount);
-	static void ShrinkDynamicStateInternal(FNetSerializationContext&, QuantizedType& Value, uint16 NewBitCount);
-	static void AdjustStorageSize(FNetSerializationContext&, QuantizedType& Value, uint16 NewBitCount);
+	static void GrowDynamicStateInternal(FNetSerializationContext&, QuantizedType& Value, uint32 NewBitCount);
+	static void ShrinkDynamicStateInternal(FNetSerializationContext&, QuantizedType& Value, uint32 NewBitCount);
+	static void AdjustStorageSize(FNetSerializationContext&, QuantizedType& Value, uint32 NewBitCount);
 };
 UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FLastResortPropertyNetSerializer);
 
@@ -131,13 +131,15 @@ void FLastResortPropertyNetSerializer::Deserialize(FNetSerializationContext& Con
 
 	// Read the data
 	const uint32 NewBitCount = ReadPackedUint32(Reader);
-	if (NewBitCount > 65535U)
+	if (!ensureMsgf(NewBitCount <= Config->MaxQuantizedSizeBits,
+		TEXT("FLastResortPropertyNetSerializer::Deserialize data size of %u bits exceeds maximum of %u bits for property %s."),
+		NewBitCount, Config->MaxQuantizedSizeBits, *Config->Property.Get()->GetName()))
 	{
 		Context.SetError(GNetError_ArraySizeTooLarge);
 		return;
 	}
 
-	AdjustStorageSize(Context, Value, static_cast<uint16>(NewBitCount));
+	AdjustStorageSize(Context, Value, NewBitCount);
 
 	Reader->ReadBitStream(static_cast<uint32*>(Value.Storage), NewBitCount);
 }
@@ -167,7 +169,16 @@ void FLastResortPropertyNetSerializer::Quantize(FNetSerializationContext& Contex
 	Property->NetSerializeItem(Archive, PackageMap, reinterpret_cast<void*>(Args.Source));
 
 	const uint64 BitCount = Archive.GetNumBits();
-	if (BitCount > 65535U)
+
+	if (!ensureMsgf(BitCount <= Config->MaxQuantizedSizeBits,
+		TEXT("FLastResortPropertyNetSerializer::Quantize: data size of %llu bits exceeds maximum of %u bits for property %s."),
+		BitCount, Config->MaxQuantizedSizeBits, *Config->Property.Get()->GetName()))
+	{
+		Context.SetError(GNetError_ArraySizeTooLarge);
+		return;
+	}
+
+	if (!ensureMsgf(!Archive.IsError(), TEXT("FLastResortPropertyNetSerializer::Quantize: NetBitWriter archive error in NetSerializeItem for property %s."), *Config->Property.Get()->GetName()))
 	{
 		Context.SetError(GNetError_ArraySizeTooLarge);
 		return;
@@ -177,7 +188,7 @@ void FLastResortPropertyNetSerializer::Quantize(FNetSerializationContext& Contex
 	FIrisPackageMapExportsUtil::Quantize(Context, PackageMapExports, NetTokensPendingExport, Value.QuantizedExports);
 
 	// Deal with serialized data
-	AdjustStorageSize(Context, Value, static_cast<uint16>(BitCount));
+	AdjustStorageSize(Context, Value, static_cast<uint32>(BitCount));
 	if (BitCount > 0)
 	{
 		FMemory::Memcpy(Value.Storage, Archive.GetData(), (BitCount + 7U)/8U);
@@ -289,11 +300,11 @@ void FLastResortPropertyNetSerializer::FreeDynamicStateInternal(FNetSerializatio
 	Value.Storage = 0;
 }
 
-void FLastResortPropertyNetSerializer::GrowDynamicStateInternal(FNetSerializationContext& Context, QuantizedType& Value, uint16 NewBitCount)
+void FLastResortPropertyNetSerializer::GrowDynamicStateInternal(FNetSerializationContext& Context, QuantizedType& Value, uint32 NewBitCount)
 {
 	checkSlow(NewBitCount > Value.BitCount);
 
-	const uint16 ByteCount = static_cast<uint16>(Align((NewBitCount + 7U)/8U, AllocationAlignment));
+	const uint32 ByteCount = Align((NewBitCount + 7U)/8U, AllocationAlignment);
 
 	// We don't support delta compression for the unknown contents of the bits so we don't need to copy the old data.
 	Context.GetInternalContext()->Free(Value.Storage);
@@ -309,7 +320,7 @@ void FLastResortPropertyNetSerializer::GrowDynamicStateInternal(FNetSerializatio
 	Value.Storage = Storage;
 }
 
-void FLastResortPropertyNetSerializer::AdjustStorageSize(FNetSerializationContext& Context, QuantizedType& Value, uint16 NewBitCount)
+void FLastResortPropertyNetSerializer::AdjustStorageSize(FNetSerializationContext& Context, QuantizedType& Value, uint32 NewBitCount)
 {
 	const uint32 NewByteCapacity = Align((NewBitCount + 7U)/8U, AllocationAlignment);
 	if (NewByteCapacity == 0)

@@ -85,6 +85,18 @@ struct FDefaultArrayPropertyNetSerializerInfo : public FPropertyNetSerializerInf
 UE_NET_IMPLEMENT_NETSERIALIZER_INFO(FDefaultArrayPropertyNetSerializerInfo);
 
 /** Last resort for properties that have no specialized serializer. An example is TextProperty. */
+FLastResortPropertyNetSerializerInfo::FLastResortPropertyNetSerializerInfo()
+	: FPropertyNetSerializerInfo()
+	, MaxQuantizedSizeBits(FLastResortPropertyNetSerializerConfig::DefaultMaxQuantizedSizeBits)
+{
+}
+
+FLastResortPropertyNetSerializerInfo::FLastResortPropertyNetSerializerInfo(const uint32 InMaxQuantizedSizeBits)
+	: FPropertyNetSerializerInfo()
+	, MaxQuantizedSizeBits(InMaxQuantizedSizeBits)
+{
+}
+
 const FFieldClass* FLastResortPropertyNetSerializerInfo::GetPropertyTypeClass() const
 {
 	return FProperty::StaticClass();
@@ -110,6 +122,7 @@ FNetSerializerConfig* FLastResortPropertyNetSerializerInfo::BuildNetSerializerCo
 	FLastResortPropertyNetSerializerConfig* Config = new (NetSerializerConfigBuffer) FLastResortPropertyNetSerializerConfig();
 	InitLastResortPropertyNetSerializerConfigFromProperty(*Config, Property);
 	Config->bExcludeFromDefaultStateHash = bExcludeFromDefaultStateHash;
+	Config->MaxQuantizedSizeBits = MaxQuantizedSizeBits;
 
 	return Config;
 }

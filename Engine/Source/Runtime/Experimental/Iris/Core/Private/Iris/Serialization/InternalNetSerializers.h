@@ -71,11 +71,16 @@ struct FLastResortPropertyNetSerializerConfig : public FNetSerializerConfig
 	GENERATED_BODY()
 
 public:
+	static constexpr uint32 DefaultMaxQuantizedSizeBits = 65535;
+
 	UPROPERTY()
 	TFieldPath<FProperty> Property;
 
 	UPROPERTY()
 	bool bExcludeFromDefaultStateHash = false;
+
+	UPROPERTY()
+	uint32 MaxQuantizedSizeBits = DefaultMaxQuantizedSizeBits;
 };
 
 // ENetRole. With role swapping at deserialization
