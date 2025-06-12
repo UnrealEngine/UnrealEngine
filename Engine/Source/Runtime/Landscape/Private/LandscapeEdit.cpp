@@ -6102,7 +6102,8 @@ void ALandscape::SplitHeightmap(ULandscapeComponent* Comp, ALandscapeProxy* Targ
 	if (bWithLayersContent)
 	{
 		FLandscapeEditLayerReadback* NewCPUReadback = new FLandscapeEditLayerReadback();
-		const uint64 Hash = ULandscapeTextureHash::CalculateTextureHash64(NewHeightmapTexture, ELandscapeTextureType::Heightmap);
+		bool bHashIsValid = true;
+		const uint64 Hash = ULandscapeTextureHash::CalculateTextureHash64(NewHeightmapTexture, ELandscapeTextureType::Heightmap, bHashIsValid);
 		NewCPUReadback->SetHash(Hash);
 		DstProxy->HeightmapsCPUReadback.Add(NewHeightmapTexture, NewCPUReadback);
 
