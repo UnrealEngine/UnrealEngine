@@ -41,11 +41,6 @@ endif()
 add_subdirectory(drivers)
 add_subdirectory(utils)
 
-set_target_properties(${TARGET_LOADER_NAME} PROPERTIES
-    VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH}"
-    SOVERSION "${PROJECT_VERSION_MAJOR}"
-)
-
 target_link_libraries(${TARGET_LOADER_NAME} PRIVATE ${CMAKE_DL_LIBS} level_zero_utils)
 
 if (UNIX)

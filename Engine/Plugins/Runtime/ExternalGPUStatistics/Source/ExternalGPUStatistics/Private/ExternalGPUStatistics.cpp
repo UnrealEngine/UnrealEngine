@@ -13,9 +13,10 @@
 #include "Misc/ScopeLock.h"
 #include "GpuClocker.h"
 #include "TimerManager.h"
+#include "Vendors/Intel.h"
 
-namespace {
-	
+namespace
+{
 static TAutoConsoleVariable<int32> CVarGPUStatisticsEnable(
 	TEXT("r.GPUStatistics"), 1,
 	TEXT("Whether to enable RHIGetGPUUsage(). (enabled by default)\n"),
@@ -48,7 +49,17 @@ FDelegateHandle DelayedStartHandle;
 bool bAttemptedDelayedInit;
 
 #if PLATFORM_WINDOWS || PLATFORM_LINUX
+//NVIDIA
 static FGpuClocker Clocker;
+
+// Intel
+TArray<UE::GPUStats::Intel::FIntelDriver> IntelDrivers;
+TArray<UE::GPUStats::Intel::FIntelDevice> IntelDevices;
+
+// One array per GNumExplicitGPUsForRendering
+// These two are one to one, the only reason they are separated is the Intel API uses a list of zet_metric_group_handle_t to activate the metrics group
+TArray<TArray<zet_metric_group_handle_t>> IntelMetrics;
+TArray<TArray<UE::GPUStats::Intel::FIntelMetricsStreamer>> IntelMetricsStreamers;
 #endif
 
 FCriticalSection MTQueryStatisticsCriticalSection;
@@ -56,6 +67,48 @@ TAtomic<bool> GIsASyncUpdating(false);
 
 int32 GTicksToSkip = 0;
 TStaticArray<FGPUStatistics, MAX_NUM_GPUS> GGPUStatistics;
+bool bIsPerProcessDataExpectedToWork = false;
+
+
+bool ShutdownIntel()
+{
+#if PLATFORM_WINDOWS || PLATFORM_LINUX
+	if (IntelDevices.Num() > 0)
+	{
+		for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; GPUIndex++)
+		{
+			IntelMetrics[GPUIndex].Empty();
+			for (UE::GPUStats::Intel::FIntelMetricsStreamer & MetricsStreamer : IntelMetricsStreamers[GPUIndex])
+			{
+				if (MetricsStreamer.MetricStreamerHandle != nullptr)
+				{
+					UE::GPUStats::Intel::ShutdownMetricStreamer(MetricsStreamer);
+				}
+			}
+			IntelMetricsStreamers[GPUIndex].Empty();
+		}
+	}
+	
+	IntelMetrics.Empty();
+	IntelMetricsStreamers.Empty();
+	IntelDevices.Empty();
+
+	// Only the contexts need to be destroyed;
+	for (int32 Index = 0; Index < IntelDrivers.Num(); Index++)
+	{
+		UE::GPUStats::Intel::FIntelDriver & Driver = IntelDrivers[Index];
+		if (Driver.ContextHandle != nullptr)
+		{
+			UE::GPUStats::Intel::ShutdownDriver(Driver);
+		}
+	}
+
+	IntelDrivers.Empty();
+		
+#endif
+
+	return true;
+}
 
 bool QueryGlobalGPUStatistics(uint32 GPUIndex, float& OutCurrentGPUUtilization, uint64_t& OutCurrentGPUMemoryUsage, float& OutFrequencyScaling)
 {
@@ -79,7 +132,7 @@ bool QueryGlobalGPUStatistics(uint32 GPUIndex, float& OutCurrentGPUUtilization, 
 			return false;
 		}
 
-		OutFrequencyScaling = (float)GraphicsMHz/ (float)MaxClock;
+		OutFrequencyScaling = static_cast<float>(GraphicsMHz)/ static_cast<float>(MaxClock);
 
 		uint32 CurrentGPUUtilization, CurrentGPUMemoryWrites;
 		Result = Clocker.GetGpuUsage(GPUIndex, CurrentGPUUtilization, CurrentGPUMemoryWrites);
@@ -96,6 +149,12 @@ bool QueryGlobalGPUStatistics(uint32 GPUIndex, float& OutCurrentGPUUtilization, 
 		{
 			return false;
 		}
+#endif
+	}
+	if (IsRHIDeviceIntel())
+	{
+#if PLATFORM_WINDOWS || PLATFORM_LINUX
+		Result = UE::GPUStats::Intel::CalculateMetrics(IntelDevices[GPUIndex], IntelMetrics[GPUIndex], IntelMetricsStreamers[GPUIndex], OutFrequencyScaling, OutCurrentGPUUtilization, OutCurrentGPUMemoryUsage);
 #endif
 	}
 
@@ -136,6 +195,8 @@ void UpdateGPUUsageCache()
 	{
 		return;
 	}
+
+	const bool bIsPerFrameProcessDataEnabled = CVarPerProcessGPUStatisticsEnable->GetBool();
 	
 	for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; GPUIndex++)
 	{
@@ -165,7 +226,7 @@ void UpdateGPUUsageCache()
 		NewFractions.ExternalProcessesMHz = CurrentGPUMhz;
 		NewFractions.ExternalProcessMemoryUsage = CurrentGPUMemoryUsage;
 
-		if (CVarPerProcessGPUStatisticsEnable.GetValueOnAnyThread())
+		if (bIsPerFrameProcessDataEnabled && bIsPerProcessDataExpectedToWork)
 		{
 			// Save the value here if we need to do comparison at some point
 			uint64_t LastSeenTimestamp = GGPUStatistics[GPUIndex].LastSeenTimestamp;
@@ -185,6 +246,13 @@ void UpdateGPUUsageCache()
 		
 		NewFractions.ExternalProcessesMHz = CurrentGPUMhz;
 		NewFractions.ExternalProcessMemoryUsage = CurrentGPUMemoryUsage;
+
+		// If we do not expect the per process data to work, then copy the result into the per process data to make the output to the CSV and graphs in Horde make sense
+		if (!bIsPerProcessDataExpectedToWork)
+		{
+			NewFractions.CurrentProcessMHz = NewFractions.ExternalProcessesMHz;
+			NewFractions.CurrentProcessMemoryUsage = NewFractions.ExternalProcessMemoryUsage;
+		}
 		
 		GGPUStatistics[GPUIndex].UsageFractionsCache = NewFractions;
 	}
@@ -300,7 +368,8 @@ void InitGetGPUUsage()
 		return;
 	}
 
-	ensure(GNumExplicitGPUsForRendering == 1);
+	// NVIDIA and AMD does have per process information, Intel does not
+	// We need to also output the metrics to different fields
 	
 	if (IsRHIDeviceNVIDIA())
 	{
@@ -308,6 +377,7 @@ void InitGetGPUUsage()
 		{
 			// Nothing to do because the GpuClocker class handles the work.
 		}
+		bIsPerProcessDataExpectedToWork = true;
 	}
 	else if (IsRHIDeviceAMD())
 	{
@@ -318,10 +388,71 @@ void InitGetGPUUsage()
 	}
 	else if (IsRHIDeviceIntel())
 	{
+#if PLATFORM_WINDOWS || PLATFORM_LINUX
+		using namespace UE::GPUStats::Intel;
+
+		// Get all of our drivers
+		if (!GetDrivers(IntelDrivers))
+		{
+			UE_LOG(LogRHI, Error, TEXT("Failed to initialize Intel Level Zero API!"));
+			ShutdownIntel();
+			return;
+		}
+
+		// Accumulate a list of all the GPUs in the Driver
+		for (int32 Index = 0; Index < IntelDrivers.Num(); Index++)
+		{
+			if (!GetDevicesForDriver(IntelDrivers[Index],IntelDevices))
+			{
+				UE_LOG(LogRHI, Error, TEXT("Failed to initialize devices for driver %u!"), Index);
+				ShutdownIntel();
+				return;
+			}
+		}
+		
+		if (GNumExplicitGPUsForRendering > static_cast<uint32>(IntelDevices.Num()))
+		{
+			UE_LOG(LogRHI, Error, TEXT("Discovered %u GPUs that can render, expected at least %u"), IntelDevices.Num(), GNumExplicitGPUsForRendering);
+			ShutdownIntel();
+			return;
+		}
+
+		// An array per Device that has metrics and their associated streamers that we are going to read per tick
+		IntelMetrics.Reserve(GNumExplicitGPUsForRendering);
+		IntelMetricsStreamers.Reserve(GNumExplicitGPUsForRendering);
+		
+		// Iterate over the Devices we just discovered and set up
 		for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; GPUIndex++)
 		{
-			//Setup IGCL
+			FIntelDevice & Device = IntelDevices[GPUIndex];
+			IntelMetrics.Add(TArray<zet_metric_group_handle_t>());
+			IntelMetricsStreamers.Add(TArray<FIntelMetricsStreamer>());
+			
+			if (!SetupMetricsForDevice(Device, IntelMetrics[GPUIndex]))
+			{
+				UE_LOG(LogRHI, Error, TEXT("Failed to setup metrics for GPU %u"), GPUIndex);
+				ShutdownIntel();
+				return;
+			}
+			
+			if(zetContextActivateMetricGroups(Device.Driver.ContextHandle, Device.DeviceHandle, IntelMetrics[GPUIndex].Num(), IntelMetrics[GPUIndex].GetData()) != ZE_RESULT_SUCCESS)
+			{
+				UE_LOG(LogRHI,Error, TEXT("Could not activate metrics for GPU %u"), GPUIndex);
+				ShutdownIntel();
+				return;
+			}
+
+			// Metrics Streamers should be 1:1 with the Metrics Groups
+			IntelMetricsStreamers[GPUIndex].SetNum(IntelMetrics[GPUIndex].Num());
+			
+			if (!SetupMetricsStreamersForDevice(Device, IntelMetrics[GPUIndex], IntelMetricsStreamers[GPUIndex]))
+			{
+				UE_LOG(LogRHI, Error, TEXT("Failed to setup metrics streamers for GPU %u"), GPUIndex);
+				ShutdownIntel();
+				return;
+			}
 		}
+#endif // PLATFORM_WINDOWS || PLATFORM_LINUX
 	}
 	else
 	{
@@ -330,7 +461,6 @@ void InitGetGPUUsage()
 	}
 
 	FScopeLock Lock(&MTQueryStatisticsCriticalSection);
-	
 
 	// Verify both GPU statistic functions works.
 	for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; GPUIndex++)
@@ -343,7 +473,9 @@ void InitGetGPUUsage()
 			UE_LOG(LogRHI, Error, TEXT("QueryStatistics failed for the entire GPU%d use"), GPUIndex);
 			return;
 		}
-		if (CVarGPUStatisticsAsync.GetValueOnRenderThread())
+
+		// Some APIs cannot get per process data or that data may be equivalent to the system data
+		if (CVarPerProcessGPUStatisticsEnable.GetValueOnAnyThread() && bIsPerProcessDataExpectedToWork)
 		{
 			uint64_t LasSeenTimeStamp = 0;
 			if (!QueryCurrentProcessGPUStatistics(GPUIndex, CurrentProcessMHz, CurrentProcessMemoryUsage, 0, LasSeenTimeStamp))
@@ -359,12 +491,20 @@ void InitGetGPUUsage()
 	UE_LOG(LogRHI, Display, TEXT("ExternalGPUStatistics module fully operational"));
 } // InitGetGPUUsage()
 
+
 void ShutdownGetGPUUsage()
 {
 	check(IsInGameThread());
 	if (!GRHISupportsGPUUsage)
 	{
 		return;
+	}
+	
+	if (IsRHIDeviceIntel())
+	{
+#if PLATFORM_WINDOWS || PLATFORM_LINUX
+		ShutdownIntel();
+#endif
 	}
 
 	FlushRenderingCommands();

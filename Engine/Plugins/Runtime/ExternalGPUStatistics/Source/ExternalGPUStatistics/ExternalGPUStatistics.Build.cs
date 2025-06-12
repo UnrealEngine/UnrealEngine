@@ -21,7 +21,8 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"RenderCore",
 					"RHI",
-					"NVML"
+					"NVML",
+					"oneAPILevelZero"
 				}
 			);
 

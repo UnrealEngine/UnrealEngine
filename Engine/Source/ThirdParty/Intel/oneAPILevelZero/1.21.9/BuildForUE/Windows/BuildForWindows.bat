@@ -6,7 +6,7 @@ setlocal
 
 set ENGINE_DIR=%CD%\..\..\..\..\..\..\..\
 
-set MAKE_TARGET=ze_loader
+set MAKE_TARGET=libraries_only
 set VERSION=1.21.9
 
 echo Creating %MAKE_TARGET% libraries for x86_64...

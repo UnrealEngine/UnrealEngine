@@ -22,7 +22,7 @@ else
 	source $UE_SDKS_ROOT/HostLinux/Linux_x64/OutputEnvVars.txt
 fi
 
-MAKE_TARGET=ze_loader
+MAKE_TARGET=libraries_only
 THIRD_PARTY_LIB_PATH=Intel/oneAPILevelZero
 CMAKE_ADDITIONAL_ARGUMENTS="-DBUILD_WITH_LIBCXX=1"
 
@@ -35,7 +35,7 @@ Build()
 		exit
 	fi
 
-	$ENGINE_DIR/Build/BatchFiles/RunUAT.sh BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=$ARCH -TargetLib=$THIRD_PARTY_LIB_PATH -TargetLibVersion=$VERSION -TargetConfigs=Debug+Release -LibOutputPath=lib -CMakeGenerator=Makefile -CMakeAdditionalArguments=$CMAKE_ADDITIONAL_ARGUMENTS -MakeTarget=$MAKE_TARGET -SkipCreateChangelist
+	$ENGINE_DIR/Build/BatchFiles/RunUAT.sh BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=$ARCH -TargetLib=$THIRD_PARTY_LIB_PATH -TargetLibVersion=$VERSION -TargetConfigs=Debug+Release -LibOutputPath=lib -CMakeGenerator=Makefile -CMakeAdditionalArguments="$CMAKE_ADDITIONAL_ARGUMENTS" -MakeTarget=$MAKE_TARGET -SkipCreateChangelist
 }
 
 Build "x86_64-unknown-linux-gnu"

@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 using System;
 using System.IO;
+using System.Collections.Generic;
 
 public class oneAPILevelZero : ModuleRules
 {
@@ -22,43 +23,66 @@ public class oneAPILevelZero : ModuleRules
 		}
 	}
 
+	private string ProjectBinariesDir
+	{
+		get
+		{
+			return "$(TargetOutputDir)";
+		}
+	}
+
 	protected virtual string IncRootDirectory { get { return ModuleDirectory; } }
 	protected virtual string LibRootDirectory { get { return PlatformModuleDirectory; } }
-
-	protected virtual string oneAPILevelZeroIncPath
-	{
-		get
-		{
-			return Path.Combine(IncRootDirectory, oneAPILevelZeroVersion, "include");
-		}
-	}
-	protected virtual string oneAPILevelZeroLibPath
-	{
-		get
-		{
-			return Path.Combine(LibRootDirectory, oneAPILevelZeroVersion, "lib");
-		}
-	}
+	protected virtual string oneAPILevelZeroIncPath{ get { return Path.Combine(IncRootDirectory, oneAPILevelZeroVersion, "include"); } }
+	protected virtual string oneAPILevelZeroLibPath { get { return Path.Combine(LibRootDirectory, oneAPILevelZeroVersion, "lib"); } }	
+	protected virtual string oneAPILevelZeroDllPath { get { return Path.Combine(LibRootDirectory, oneAPILevelZeroVersion, "Binaries"); } }
 
 	public oneAPILevelZero(ReadOnlyTargetRules Target) : base(Target)
 	{
 		Type = ModuleType.External;
-
-
 		PublicSystemIncludePaths.Add(oneAPILevelZeroIncPath);
+		
+		string DllRoot = "";
 
-		string LibPath;
+		string[] DllNames = [oneAPILibName, "ze_null", "ze_tracing_layer", "ze_validation_layer"];
+		List<string> PlatformDllNames = new List<string>();
+
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			LibPath = Path.Combine(oneAPILevelZeroLibPath, "Win64");
+			string LibRoot = Path.Combine(oneAPILevelZeroLibPath, "Win64");
+			LibRoot = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT
+				? Path.Combine(LibRoot, "Debug")
+				: Path.Combine(LibRoot, "Release");
 
-			LibPath = Path.Combine(LibPath, Target.Architecture.WindowsLibDir);
-			LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT
-				? Path.Combine(LibPath, "Debug", $"{oneAPILibName}.lib")
-				: Path.Combine(LibPath, "Release", $"{oneAPILibName}.lib");
 
-			PublicAdditionalLibraries.Add(LibPath);
+			foreach(string DllName in DllNames)
+			{
+				string PlatformLibName =  $"{DllName}.lib";
+				string PlatformLibPath = Path.Combine(LibRoot, PlatformLibName);
+				if (File.Exists(PlatformLibPath))
+				{
+					PublicAdditionalLibraries.Add(PlatformLibPath);
+				}
+			}
+
+			
+			DllRoot = Path.Combine(oneAPILevelZeroDllPath, "Win64");
+			DllRoot = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT
+				? Path.Combine(DllRoot, "Debug")
+				: Path.Combine(DllRoot, "Release");
+				
+			
+			foreach(string DllName in DllNames)
+			{
+				string PlatformDllName =  $"{DllName}.dll";
+				string BaseDllPath = Path.Combine(DllRoot, PlatformDllName);
+				if (File.Exists(BaseDllPath))
+				{
+					PlatformDllNames.Add(PlatformDllName);
+				}
+			}
+
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
@@ -69,11 +93,35 @@ public class oneAPILevelZero : ModuleRules
 				throw new BuildException(Err);
 			}
 
-			LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT
-				? Path.Combine("Debug", $"lib{oneAPILibName}.a")
-				: Path.Combine("Release", $"lib{oneAPILibName}.a");
+			DllRoot = Path.Combine(oneAPILevelZeroDllPath, "Unix", Target.Architecture.LinuxName);
+			DllRoot = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT
+				? Path.Combine(DllRoot, "Debug")
+				: Path.Combine(DllRoot, "Release");
 
-			PublicAdditionalLibraries.Add(Path.Combine(oneAPILevelZeroLibPath, "Unix", Target.Architecture.LinuxName, LibPath));
+			foreach(string DllName in DllNames)
+			{
+				string PlatformDllName =  $"lib{DllName}.so";
+				string BaseDllPath = Path.Combine(DllRoot, PlatformDllName);
+				if (File.Exists(BaseDllPath))
+				{
+					PlatformDllNames.Add(PlatformDllName);
+					PublicAdditionalLibraries.Add(BaseDllPath);
+				}
+			}
+		}
+
+		if (PlatformDllNames.Count > 0)
+		{
+			foreach(string PlatformDllName in PlatformDllNames)
+			{
+				string BaseDllPath = Path.Combine(DllRoot, PlatformDllName);
+				string TargetDllPath = Path.Combine(ProjectBinariesDir, PlatformDllName);
+				RuntimeDependencies.Add(
+					TargetDllPath,
+					BaseDllPath,
+					StagedFileType.NonUFS);
+			}
+			PublicRuntimeLibraryPaths.Add(ProjectBinariesDir);
 		}
 	}
 }

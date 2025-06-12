@@ -6,7 +6,8 @@ setlocal
 
 set ENGINE_DIR=%CD%\..\..\..\..\..\..\..\
 
-set MAKE_TARGET=ze_loader
+set MAKE_TARGET=libraries_only
+set CMAKE_ADDITIONAL_ARGUMENTS=-DBUILD_WITH_LIBCXX=1
 set VERSION=1.21.9
 
 echo Creating %MAKE_TARGET% libraries for x86_64-unknown-linux-gnu...
