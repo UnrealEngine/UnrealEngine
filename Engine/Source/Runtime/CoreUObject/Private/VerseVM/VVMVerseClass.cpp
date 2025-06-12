@@ -222,19 +222,36 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		AssembleReferenceTokenStream(bPropertiesChanged || bRelinkExistingProperties);
 	}
 
+	// Default to the CVar setting for whether or not this class should use dynamic instancing.
+	// Note that for backwards compatibility with existing live projects, we may need to disable
+	// this below, depending on whether the class was compiled using instanced reference semantics.
+	bNeedsDynamicSubobjectInstancing = Verse::CVarUseDynamicSubobjectInstancing.GetValueOnAnyThread();
+
+	// This trait is set if the class is using explicit instanced reference semantics on its
+	// generated object properties. Note that this differs from 'CLASS_HasInstancedReference'
+	// which is used by engine code to signal the class *may* reference an instanced subobject.
+	//
+	// If this type was generated using explicit instanced reference semantics, disallow dynamic
+	// subobject instancing at runtime to ensure backwards compatibility with legacy script code.
+	const bool bHasInstancedPropertySemantics = HasInstancedSemantics();
+	if (bHasInstancedPropertySemantics
+		&& bNeedsDynamicSubobjectInstancing)
+	{
+		bNeedsDynamicSubobjectInstancing = false;
+	}
+
 	// If a class is compiled w/ support for dynamic references, but dynamic subobject instancing is disabled
 	// for Verse types at runtime, fall back to forcing explicit instancing flags on all reference properties.
 	// This makes it possible to patch dynamic instancing off at link time to avoid re-cooking engine content.
 	if (HasAnyFlags(RF_WasLoaded))
 	{
-		const bool bHasDynamicInstancedReferenceSupport = SupportsDynamicInstancedReference();
-		const bool bIsDynamicSubobjectInstancingEnabled = Verse::CVarUseDynamicSubobjectInstancing.GetValueOnAnyThread();
+		const bool bHasDynamicInstancedReferenceSupport = !bHasInstancedPropertySemantics;
 		if (bHasDynamicInstancedReferenceSupport
-			&& !bIsDynamicSubobjectInstancingEnabled)
+			&& !bNeedsDynamicSubobjectInstancing)
 		{
 			DisableDynamicInstancedReferenceSupport();
 		}
-#if WITH_EDITOR
+#if WITH_EDITOR && !UE_BUILD_SHIPPING
 		else
 		{
 			// In this case, dynamic subobject instancing is enabled, but the (cooked) class may have been packaged
@@ -242,7 +259,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 			// Note: This is restricted to the editor context, because we only need it to support testing/iteration,
 			// where we might be running the editor against engine data (e.g. VNI types) cooked w/ the CVar turned off.
 			if (!bHasDynamicInstancedReferenceSupport
-				&& bIsDynamicSubobjectInstancingEnabled)
+				&& bNeedsDynamicSubobjectInstancing)
 			{
 				EnableDynamicInstancedReferenceSupport();
 			}
@@ -292,17 +309,6 @@ FString UVerseClass::GetAuthoredNameForField(const FField* Field) const
 	}
 
 	return Super::GetAuthoredNameForField(Field);
-}
-
-bool UVerseClass::SupportsDynamicInstancedReference() const
-{
-	// This trait is set if the class is using explicit instanced reference semantics on its
-	// generated object properties. Note that this differs from 'CLASS_HasInstancedReference'
-	// which is used by engine code to signal the class may reference an instanced subobject.
-	//
-	// If this type was generated using explicit instanced reference semantics, disallow dynamic
-	// subobject instancing at runtime to ensure backwards compatibility with legacy script code.
-	return !HasInstancedSemantics();
 }
 
 bool UVerseClass::IsAsset() const
@@ -1288,7 +1294,7 @@ void ClearInstancedObjectPropertyFlags(FProperty* RefProp)
 void UVerseClass::EnableDynamicInstancedReferenceSupport()
 {
 	// Nothing to do if already enabled.
-	if (SupportsDynamicInstancedReference())
+	if (!HasInstancedSemantics())
 	{
 		return;
 	}
@@ -1302,14 +1308,17 @@ void UVerseClass::EnableDynamicInstancedReferenceSupport()
 		}
 	}
 
-	// Signal that this class no longer has explicitly-instanced properties and now supports dynamic instancing.
+	// Signal that this class no longer has instanced semantics.
 	SolClassFlags &= ~VCLASS_HasInstancedSemantics;
+
+	// This class now requires dynamic instancing.
+	bNeedsDynamicSubobjectInstancing = true;
 }
 
 void UVerseClass::DisableDynamicInstancedReferenceSupport()
 {
 	// Nothing to do if already disabled.
-	if (!SupportsDynamicInstancedReference())
+	if (HasInstancedSemantics())
 	{
 		return;
 	}
@@ -1323,8 +1332,11 @@ void UVerseClass::DisableDynamicInstancedReferenceSupport()
 		}
 	}
 
-	// Signal that this class now has explicitly-instanced properties and no longer supports dynamic instancing.
+	// Signal that this class now has explicitly-instanced properties.
 	SolClassFlags |= VCLASS_HasInstancedSemantics;
+
+	// This class no longer requires dynamic instancing.
+	bNeedsDynamicSubobjectInstancing = false;
 }
 
 UVerseClass::FStaleClassInfo UVerseClass::ResetUHTNative()

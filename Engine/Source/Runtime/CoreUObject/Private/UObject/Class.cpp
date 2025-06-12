@@ -2700,7 +2700,7 @@ void UStruct::InstanceSubobjectTemplates( TNotNull<void*> Data, void const* Defa
 	// Dynamic instancing allows the instance graph to infer when to instance subobjects instead of requiring the
 	// explicit 'CPF_InstancedReference' flag. This also means the code below intentionally visits all properties
 	// in the reflink chain as a result, unless they are otherwise explicitly excluded through the instance graph.
-	const bool bUsesDynamicInstancing = InstanceGraph && InstanceGraph->CanUseDynamicInstancing();
+	const bool bUsesDynamicInstancing = Owner->GetClass()->ShouldUseDynamicSubobjectInstancing();
 	for ( FProperty* Property = RefLink; Property != NULL; Property = Property->NextRef )
 	{
 		if ((bUsesDynamicInstancing || Property->ContainsInstancedObjectProperty() || Property->HasAnyPropertyFlags(CPF_AllowSelfReference)) &&
@@ -5673,23 +5673,6 @@ FTopLevelAssetPath UClass::GetReinstancedClassPathName() const
 	return nullptr;
 }
 #endif
-
-bool UClass::ShouldUseDynamicSubobjectInstancing() const
-{
-	// If any parent class supports dynamic instancing, this class also inherits that trait.
-	const UClass* CurrentClass = this;
-	while (CurrentClass)
-	{
-		if (CurrentClass->SupportsDynamicInstancedReference())
-		{
-			return true;
-		}
-
-		CurrentClass = CurrentClass->GetSuperClass();
-	}
-
-	return false;
-}
 
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
 

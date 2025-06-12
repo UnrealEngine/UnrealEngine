@@ -473,7 +473,7 @@ void FOptionalProperty::InstanceSubobjects(void* Data, void const* DefaultData, 
 {
 	if (Data
 		&& IsSet(Data)
-		&& (ValueProperty->ContainsInstancedObjectProperty() || (InstanceGraph && InstanceGraph->CanUseDynamicInstancing())))
+		&& (ValueProperty->ContainsInstancedObjectProperty() || InOwner->GetClass()->ShouldUseDynamicSubobjectInstancing()))
 	{
 		ValueProperty->InstanceSubobjects(Data, DefaultData, InOwner, InstanceGraph);
 	}

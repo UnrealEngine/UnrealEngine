@@ -3109,6 +3109,9 @@ protected:
 	/** The struct used to store sparse class data. */
 	TObjectPtr<UScriptStruct> SparseClassDataStruct;
 
+	/** TRUE if this class should not rely exclusively on instanced property semantics for subobject template instancing. */
+	bool bNeedsDynamicSubobjectInstancing = false;
+
 public:
 	/**
 	 * Returns a pointer to the sidecar data structure, based on the EGetSparseClassDataMethod.
@@ -3821,7 +3824,10 @@ public:
 	 * Returns true if the object instancing graph should analyze default data at runtime to determine which of its object
 	 * properties need to be instanced at construction time, rather than exclusively relying on reflected property semantics.
 	 */
-	COREUOBJECT_API bool ShouldUseDynamicSubobjectInstancing() const;
+	inline bool ShouldUseDynamicSubobjectInstancing() const
+	{
+		return bNeedsDynamicSubobjectInstancing;
+	}
 
 private:
 	/** 
@@ -3875,16 +3881,6 @@ protected:
 	 * @return		the CDO for this class
 	 **/
 	COREUOBJECT_API virtual UObject* CreateDefaultObject();
-
-	/**
-	 * Subtypes can optionally override to return true. This will enable dynamic subobject
-	 * instancing, which will use default data to determine which properties need instancing
-	 * at construction/serialization time rather than reflected property 'Instanced' semantics.
-	 */
-	virtual bool SupportsDynamicInstancedReference() const
-	{
-		return false;
-	}
 
 #if WITH_EDITOR
 	/**
@@ -4155,14 +4151,6 @@ public:
 		return SubobjectInstantiationExclusionList.Contains(Property);
 	}
 
-	/**
-	 * Returns whether dynamic subobject instancing has been enabled for this object graph
-	 */
-	bool CanUseDynamicInstancing() const
-	{
-		return bCanUseDynamicInstancing;
-	}
-
 private:
 	/**
 	 * Returns whether DestinationRoot corresponds to an archetype object.
@@ -4236,14 +4224,14 @@ private:
 	bool										bLoadingObject = false;
 
 	/**
-	 * If true, allow instancing based on default data analysis at runtime when we can't instance based on reflected property semantics.
-	 */
-	bool										bCanUseDynamicInstancing = false;
-
-	/**
 	 * Maps the source (think archetype) to the destination (think instance)
 	 */
 	TMap<class UObject*,class UObject*>			SourceToDestinationMap;
+
+	/**
+	 * Reverse maps the destination back to the source for dynamic instancing
+	 */
+	TMap<class UObject*, class UObject*>		DestinationToSourceMap;
 
 	/** List of member variable properties that should not instantiate subobjects */
 	TSet<const FProperty*>						SubobjectInstantiationExclusionList;

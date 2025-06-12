@@ -636,7 +636,6 @@ protected:
 	ENGINE_API virtual FName FindPropertyNameFromGuid(const FGuid& PropertyGuid) const override;
 	ENGINE_API virtual FGuid FindPropertyGuidFromName(const FName InName) const override;
 	ENGINE_API virtual bool ArePropertyGuidsAvailable() const override;
-	ENGINE_API virtual bool SupportsDynamicInstancedReference() const override;
 	//~ End UClass interface
 
 	/**

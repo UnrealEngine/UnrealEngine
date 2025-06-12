@@ -2307,6 +2307,9 @@ void UBlueprintGeneratedClass::Link(FArchive& Ar, bool bRelinkExistingProperties
 	}
 
 	AssembleReferenceTokenStream(true);
+
+	// If our parent class needs dynamic instancing, this class should also inherit that trait.
+	bNeedsDynamicSubobjectInstancing = bSupportsDynamicInstancedReference || GetSuperClass()->ShouldUseDynamicSubobjectInstancing();
 }
 
 void UBlueprintGeneratedClass::PurgeClass(bool bRecompilingOnLoad)
@@ -2886,11 +2889,6 @@ bool UBlueprintGeneratedClass::ArePropertyGuidsAvailable() const
 	}
 
 	return false;
-}
-
-bool UBlueprintGeneratedClass::SupportsDynamicInstancedReference() const
-{
-	return bSupportsDynamicInstancedReference;
 }
 
 FName UBlueprintGeneratedClass::FindPropertyNameFromGuid(const FGuid& PropertyGuid) const

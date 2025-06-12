@@ -170,7 +170,6 @@ private:
 	COREUOBJECT_API virtual void PreloadChildren(FArchive& Ar) override;
 	COREUOBJECT_API virtual FProperty* CustomFindProperty(const FName InName) const override;
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
-	COREUOBJECT_API virtual bool SupportsDynamicInstancedReference() const override;
 	//~ End UStruct interface
 
 	//~ Begin UClass interface

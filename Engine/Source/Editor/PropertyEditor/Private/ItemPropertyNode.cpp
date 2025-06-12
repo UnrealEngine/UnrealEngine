@@ -109,7 +109,8 @@ void FItemPropertyNode::InitBeforeNodeFlags()
 	{
 		if (Verse::CVarUseDynamicSubobjectInstancing->GetBool())
 		{
-			if (ObjectProperty->GetOwnerClass()->ShouldUseDynamicSubobjectInstancing())
+			const UClass* OwnerClass = ObjectProperty->GetOwnerClass();
+			if (OwnerClass && OwnerClass->ShouldUseDynamicSubobjectInstancing())
 			{
 				SetNodeFlags(EPropertyNodeFlags::SupportsDynamicInstancing, true);
 			}
