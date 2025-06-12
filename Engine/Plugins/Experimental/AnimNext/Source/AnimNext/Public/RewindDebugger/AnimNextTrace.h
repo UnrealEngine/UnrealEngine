@@ -18,7 +18,7 @@
 
 #if ANIMNEXT_TRACE_ENABLED
 
-UE_TRACE_CHANNEL_EXTERN(AnimNextChannel, ANIMNEXT_API);
+UE_TRACE_CHANNEL_EXTERN(UAFChannel, ANIMNEXT_API);
 
 class UObject;
 struct FAnimNextModuleInstance;

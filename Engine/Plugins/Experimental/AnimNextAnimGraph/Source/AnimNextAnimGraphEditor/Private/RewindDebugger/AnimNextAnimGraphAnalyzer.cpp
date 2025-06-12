@@ -20,7 +20,7 @@ void FAnimNextAnimGraphAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Conte
 {
 	auto& Builder = Context.InterfaceBuilder;
 
-	Builder.RouteEvent(RouteId_EvaluationProgram, "AnimNextAnimGraph", "EvaluationProgram");
+	Builder.RouteEvent(RouteId_EvaluationProgram, "UAFAnimGraph", "EvaluationProgram");
 }
 
 bool FAnimNextAnimGraphAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)

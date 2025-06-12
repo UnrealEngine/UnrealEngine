@@ -275,7 +275,7 @@ bool FAnimNextModuleTrackCreator::HasDebugInfoInternal(const RewindDebugger::FOb
 		const FAnimNextProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FAnimNextProvider>("AnimNextProvider");
     
 		uint64 ModuleId;
-		return AnimNextProvider->GetModuleId(ObjectId.GetChildElementId(), ModuleId);
+		return AnimNextProvider->GetModuleId(ObjectId.GetMainId(), ModuleId) != 0;
 	}
 
 	return false;

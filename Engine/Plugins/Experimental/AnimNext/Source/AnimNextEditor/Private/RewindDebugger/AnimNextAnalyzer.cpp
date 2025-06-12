@@ -22,9 +22,9 @@ void FAnimNextAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	auto& Builder = Context.InterfaceBuilder;
 
-	Builder.RouteEvent(RouteId_Module, "AnimNext", "Instance");
-	Builder.RouteEvent(RouteId_InstanceVariables, "AnimNext", "InstanceVariables");
-	Builder.RouteEvent(RouteId_InstanceVariableDescriptions, "AnimNext", "InstanceVariableDescriptions");
+	Builder.RouteEvent(RouteId_Module, "UAF", "Instance");
+	Builder.RouteEvent(RouteId_InstanceVariables, "UAF", "InstanceVariables");
+	Builder.RouteEvent(RouteId_InstanceVariableDescriptions, "UAF", "InstanceVariableDescriptions");
 }
 
 bool FAnimNextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)

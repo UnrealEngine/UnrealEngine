@@ -14,14 +14,14 @@
 #if ANIMNEXT_TRACE_ENABLED
 
 
-UE_TRACE_EVENT_BEGIN(AnimNext, Instance)
+UE_TRACE_EVENT_BEGIN(UAF, Instance)
 	UE_TRACE_EVENT_FIELD(uint64, InstanceId)
 	UE_TRACE_EVENT_FIELD(uint64, HostInstanceId)
 	UE_TRACE_EVENT_FIELD(uint64, OuterObjectId)
 	UE_TRACE_EVENT_FIELD(uint64, AssetId)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(AnimNext, InstanceVariables)
+UE_TRACE_EVENT_BEGIN(UAF, InstanceVariables)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64, InstanceId)
@@ -29,12 +29,12 @@ UE_TRACE_EVENT_BEGIN(AnimNext, InstanceVariables)
 	UE_TRACE_EVENT_FIELD(uint8[], VariableData)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(AnimNext, InstanceVariableDescriptions)
+UE_TRACE_EVENT_BEGIN(UAF, InstanceVariableDescriptions)
 	UE_TRACE_EVENT_FIELD(uint32, VariableDescriptionHash)
 	UE_TRACE_EVENT_FIELD(uint8[], VariableDescriptionData)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_CHANNEL_DEFINE(AnimNextChannel);
+UE_TRACE_CHANNEL_DEFINE(UAFChannel);
 
 namespace UE::AnimNext
 {
@@ -70,7 +70,7 @@ void FAnimNextTrace::Reset()
 
 void FAnimNextTrace::OutputAnimNextInstance(const FUAFAssetInstance* AnimNextInstance, const UObject* OuterObject)
 {
-	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AnimNextChannel);
+	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel);
 	if (!bChannelEnabled || AnimNextInstance == nullptr)
 	{
 		return;
@@ -110,7 +110,7 @@ void FAnimNextTrace::OutputAnimNextInstance(const FUAFAssetInstance* AnimNextIns
 		
 		const FUAFAssetInstance* HostInstance = AnimNextInstance->GetHost();
 
-		UE_TRACE_LOG(AnimNext, Instance, AnimNextChannel)
+		UE_TRACE_LOG(UAF, Instance, UAFChannel)
 			<< Instance.InstanceId(InstanceId)
 			<< Instance.OuterObjectId(FObjectTrace::GetObjectId(OuterObject))
 			<< Instance.HostInstanceId(HostInstance ? HostInstance->GetUniqueId() : 0)
@@ -136,7 +136,7 @@ uint32 GetPropertyDescHash(const TConstArrayView<FPropertyBagPropertyDesc>& Desc
 
 void FAnimNextTrace::OutputAnimNextVariables(const FUAFAssetInstance* Instance, const UObject* OuterObject)
 {
-	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AnimNextChannel);
+	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel);
 	if (!bChannelEnabled || Instance == nullptr || OuterObject == nullptr)
 	{
 		return;
@@ -160,7 +160,7 @@ void FAnimNextTrace::OutputAnimNextVariables(const FUAFAssetInstance* Instance, 
 	}
 	else
 	{
-		UE_TRACE_LOG(AnimNext, InstanceVariables, AnimNextChannel)
+		UE_TRACE_LOG(UAF, InstanceVariables, UAFChannel)
 				<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
 				<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
 				<< InstanceVariables.InstanceId(InstanceId);
@@ -209,7 +209,7 @@ void FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVari
 						Archive.UsingCustomVersion(FPropertyBagCustomVersion::GUID);
 						Archive << PropertyDescriptions;
 
-						UE_TRACE_LOG(AnimNext, InstanceVariableDescriptions, AnimNextChannel)
+						UE_TRACE_LOG(UAF, InstanceVariableDescriptions, UAFChannel)
 							<< InstanceVariableDescriptions.VariableDescriptionHash(PropertyDescHash)
 							<< InstanceVariableDescriptions.VariableDescriptionData(ArchiveData.GetData(), ArchiveData.Num());
 					}
@@ -224,7 +224,7 @@ void FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVari
 					PropertyBag->SerializeItem(Archive, InstancedPropertyBag.GetMutableValue().GetMemory(), nullptr);
 				}
 
-				UE_TRACE_LOG(AnimNext, InstanceVariables, AnimNextChannel)
+				UE_TRACE_LOG(UAF, InstanceVariables, UAFChannel)
 						<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
 						<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
 						<< InstanceVariables.InstanceId(InstanceId)

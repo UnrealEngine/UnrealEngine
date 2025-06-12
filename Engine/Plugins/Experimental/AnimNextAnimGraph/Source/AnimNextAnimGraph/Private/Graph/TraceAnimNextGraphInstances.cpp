@@ -15,7 +15,7 @@
 
 #if ANIMNEXT_TRACE_ENABLED
 
-UE_TRACE_EVENT_BEGIN(AnimNextAnimGraph, EvaluationProgram)
+UE_TRACE_EVENT_BEGIN(UAFAnimGraph, EvaluationProgram)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64, OuterObjectId)
@@ -27,7 +27,7 @@ namespace UE::AnimNext
 {
 	void TraceGraphInstances(const FAnimNextGraphInstance& RootGraph)
 	{
-		bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AnimNextChannel);
+		bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel);
     	if (!bChannelEnabled)
     	{
     		return;
@@ -72,7 +72,7 @@ namespace UE::AnimNext
 
 	void TraceEvaluationProgram(const FEvaluationProgram& Program, const FAnimNextGraphInstance& RootGraph)
 	{
-		bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AnimNextChannel);
+		bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel);
 		if (!bChannelEnabled)
 		{
 			return;
@@ -110,7 +110,7 @@ namespace UE::AnimNext
 		FSerializableEvaluationProgram SerializableProgram(Program);
 		FSerializableEvaluationProgram::StaticStruct()->SerializeItem(Archive, &SerializableProgram, &Defaults);
 		
-		UE_TRACE_LOG(AnimNextAnimGraph, EvaluationProgram, AnimNextChannel)
+		UE_TRACE_LOG(UAFAnimGraph, EvaluationProgram, UAFChannel)
 				<< EvaluationProgram.Cycle(FPlatformTime::Cycles64())
 				<< EvaluationProgram.OuterObjectId(OuterObjectId)
 				<< EvaluationProgram.RecordingTime(RecordingTime)
