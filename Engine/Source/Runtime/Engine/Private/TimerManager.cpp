@@ -346,18 +346,38 @@ void FTimerUnifiedDelegate::Execute() const
 			if (FuncDelegate.IsBound())
 			{
 				FScopeCycleCounterUObject Context(FuncDelegate.GetUObject());
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				const FName WorkName { TEXT("TimerManager::Execute FTimerDelegate") };
+				UE::RemoteExecutor::ExecuteTransactional(WorkName, [FuncDelegate, this]()
+					{
+						FuncDelegate.Execute();
+					});
+#else
 				FuncDelegate.Execute();
+#endif
 			}
 			break;
 		}
 	case FTimerDelegateVariant::IndexOfType<FTimerDynamicDelegate>():
 		{
 			const FTimerDynamicDelegate& FuncDynDelegate = VariantDelegate.Get<FTimerDynamicDelegate>();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			const FName WorkName { TEXT("TimerManager::Execute FTimerDynamicDelegate") };
+			UE::RemoteExecutor::ExecuteTransactional(WorkName, [FuncDynDelegate, this]()
+			{
+				if (FuncDynDelegate.IsBound())
+				{
+					// stat scope is handled by UObject::ProcessEvent for the UFunction.
+					FuncDynDelegate.ProcessDelegate<UObject>(nullptr);
+				}
+			});
+#else
 			if (FuncDynDelegate.IsBound())
 			{
 				// stat scope is handled by UObject::ProcessEvent for the UFunction.
 				FuncDynDelegate.ProcessDelegate<UObject>(nullptr);
 			}
+#endif
 			break;
 		}
 	case FTimerDelegateVariant::IndexOfType<FTimerFunction>():
@@ -585,6 +605,10 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 
 	// not currently threadsafe
 	check(IsInGameThread());
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	ensureAlwaysMsgf(!InDelegate.VariantDelegate.IsType<FTimerFunction>(), TEXT("Non-UObject Delegates (TFunctions) are not safe with DSTM. Use FTimerDelegate::CreateUObject and don't capture raw pointers."));
+#endif
 
 	if (FindTimer(InOutHandle))
 	{

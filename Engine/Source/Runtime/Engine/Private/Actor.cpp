@@ -6544,13 +6544,7 @@ float AActor::ActorGetDistanceToCollision(const FVector& Point, ECollisionChanne
 
 void AActor::LifeSpanExpired()
 {
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	// World Timer Manager is not yet transactional, so let's make this call transactional to make up for it
-	static FName TransactionalWorkName(TEXT("AActor::LifeSpanExpired"));
-	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this] { Destroy(); });
-#else
 	Destroy();
-#endif
 }
 
 void AActor::SetLifeSpan( float InLifespan )
