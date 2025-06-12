@@ -515,6 +515,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LANDSCAPE_API void SetUseGeneratedLandscapeSplineMeshesActors(bool bInEnabled);
 	LANDSCAPE_API bool GetUseGeneratedLandscapeSplineMeshesActors() const;
 	LANDSCAPE_API bool PrepareTextureResources(bool bInWaitForStreaming);
+	bool PrepareTextureResourcesLimited(bool bInWaitForStreaming);
 
 	bool GetVisibilityLayerAllocationIndex() const { return 0; }
 	
@@ -786,6 +787,7 @@ private:
 	class FLandscapeTexture2DResource* WeightmapScratchPackLayerTextureResource;
 
 	uint32 LastFlushedLayerUpdateFrame = 0;
+	uint32 LastPrepareTextureResourcesCalled = 0;
 
 	// Counter to detect re-entrance
 	uint32 InLayerUpdateCount = 0;

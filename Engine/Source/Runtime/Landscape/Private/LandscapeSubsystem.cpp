@@ -795,7 +795,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 	ActiveProxies.Reset(Proxies.Num());
 
 		for (TObjectPtr<ALandscapeProxy> ProxyPtr : Proxies)
-	{
+		{
 			ALandscapeProxy* Proxy = ProxyPtr.Get();
 			ActiveProxies.Add(Proxy);
 			
@@ -870,8 +870,8 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 				Landscape->TickLayers(DeltaTime);
 			}
 
-				Proxy->UpdatePhysicalMaterialTasks();
-			}
+			Proxy->UpdatePhysicalMaterialTasks();
+		}
 
 		Proxy->GetAsyncWorkMonitor().Tick(DeltaTime);
 

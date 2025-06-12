@@ -4004,6 +4004,17 @@ void ALandscape::PrintLayersDebugTextureResource(const FString& InContext, FText
 	}
 }
 
+bool ALandscape::PrepareTextureResourcesLimited(bool bInWaitForStreaming)
+{
+	// Rate-limit to once per frame
+	if (GFrameNumber != LastPrepareTextureResourcesCalled)
+	{
+		LastPrepareTextureResourcesCalled = GFrameNumber;
+		return PrepareTextureResources(bInWaitForStreaming);
+	}
+	return true;
+}
+
 bool ALandscape::PrepareTextureResources(bool bInWaitForStreaming)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_PrepareTextureResources);
@@ -11555,7 +11566,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	};
 
 	// Note : no early-out allowed before this : even if not actually updating edit layers, we need to poll our resources in order to make sure we register to streaming events when needed: 
-	bool bResourcesReady = PrepareTextureResources(bInWaitForStreaming);
+	bool bResourcesReady = PrepareTextureResourcesLimited(bInWaitForStreaming);
 
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 	if (!CanUpdateLayersContent())
