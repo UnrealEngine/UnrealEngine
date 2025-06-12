@@ -71,6 +71,7 @@ void FStatsCommon::RegisterCommands()
 	RegisterCommand(&FStatsCommon::UpdateStats);
 	RegisterCommand(&FStatsCommon::QueryStats);
 	RegisterCommand(&FStatsCommon::BatchQueryStats);
+	RegisterCommand(&FStatsCommon::TriggerEvent);
 #if !UE_BUILD_SHIPPING
 	RegisterCommand(&FStatsCommon::ResetStats);
 #endif // !UE_BUILD_SHIPPING
@@ -90,12 +91,20 @@ TOnlineAsyncOpHandle<FQueryStats> FStatsCommon::QueryStats(FQueryStats::Params&&
 	return Operation->GetHandle();
 }
 
+TOnlineAsyncOpHandle<FTriggerEvent> FStatsCommon::TriggerEvent(FTriggerEvent::Params&& Params)
+{
+	TOnlineAsyncOpRef<FTriggerEvent> Operation = GetOp<FTriggerEvent>(MoveTemp(Params));
+	Operation->SetError(Errors::NotImplemented());
+	return Operation->GetHandle();
+}
+
 TOnlineAsyncOpHandle<FBatchQueryStats> FStatsCommon::BatchQueryStats(FBatchQueryStats::Params&& Params)
 {
 	TOnlineAsyncOpRef<FBatchQueryStats> Operation = GetOp<FBatchQueryStats>(MoveTemp(Params));
 	Operation->SetError(Errors::NotImplemented());
 	return Operation->GetHandle();
 }
+
 
 #if !UE_BUILD_SHIPPING
 TOnlineAsyncOpHandle<FResetStats> FStatsCommon::ResetStats(FResetStats::Params&& Params)

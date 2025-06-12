@@ -12,6 +12,7 @@ namespace UE::Online { template <typename OpType> class TOnlineResult; }
 namespace UE::Online {
 
 using FStatValue = FSchemaVariant;
+using FOnlineEventParams =  TMap<FString, FSchemaVariant>;
 
 struct FUserStats
 {
@@ -80,6 +81,25 @@ struct FBatchQueryStats
 	};
 };
 
+struct FTriggerEvent
+{
+	static constexpr TCHAR Name[] = TEXT("TriggerEvent");
+
+	struct Params
+	{
+		/* Local user id */
+		FAccountId LocalAccountId;
+		/* The name of the event to fire */
+		FString EventName;
+		/* The events parameters if any */
+		FOnlineEventParams EventParams;
+	};
+
+	struct Result
+	{
+	};
+};
+
 #if !UE_BUILD_SHIPPING
 struct FResetStats
 {
@@ -138,6 +158,13 @@ public:
 	 * @return
 	 */
 	virtual TOnlineAsyncOpHandle<FBatchQueryStats> BatchQueryStats(FBatchQueryStats::Params&& Params) = 0;
+	/**
+	 * Trigger a stat modifying event
+	 *
+	 * @param Parameters for the TriggerEvent call
+	 * @return
+	 */
+	virtual TOnlineAsyncOpHandle<FTriggerEvent> TriggerEvent(FTriggerEvent::Params&& Params) = 0;
 
 #if !UE_BUILD_SHIPPING
 	/**
@@ -187,10 +214,19 @@ BEGIN_ONLINE_STRUCT_META(FQueryStats::Result)
 	ONLINE_STRUCT_FIELD(FQueryStats::Result, Stats)
 END_ONLINE_STRUCT_META()
 
+BEGIN_ONLINE_STRUCT_META(FTriggerEvent::Params)
+	ONLINE_STRUCT_FIELD(FTriggerEvent::Params, LocalAccountId),
+	ONLINE_STRUCT_FIELD(FTriggerEvent::Params, EventName),
+	ONLINE_STRUCT_FIELD(FTriggerEvent::Params, EventParams)
+END_ONLINE_STRUCT_META()
+
+BEGIN_ONLINE_STRUCT_META(FTriggerEvent::Result)
+END_ONLINE_STRUCT_META()
+
 BEGIN_ONLINE_STRUCT_META(FBatchQueryStats::Params)
-	ONLINE_STRUCT_FIELD(FBatchQueryStats::Params, LocalAccountId),
-	ONLINE_STRUCT_FIELD(FBatchQueryStats::Params, TargetAccountIds),
-	ONLINE_STRUCT_FIELD(FBatchQueryStats::Params, StatNames)
+ONLINE_STRUCT_FIELD(FBatchQueryStats::Params, LocalAccountId),
+ONLINE_STRUCT_FIELD(FBatchQueryStats::Params, TargetAccountIds),
+ONLINE_STRUCT_FIELD(FBatchQueryStats::Params, StatNames)
 END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FBatchQueryStats::Result)
