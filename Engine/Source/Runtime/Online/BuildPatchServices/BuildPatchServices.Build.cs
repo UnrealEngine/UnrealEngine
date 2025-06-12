@@ -29,7 +29,6 @@ public class BuildPatchServices : ModuleRules
 				"AnalyticsET",
 				"HTTP",
 				"Json",
-				"VirtualFileCache",
 			}
 		);
 	}

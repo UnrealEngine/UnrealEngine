@@ -335,48 +335,6 @@ namespace BuildPatchServices
 	};
 
 	/**
-	 * Defines a list of all the options of a build streamer class.
-	 */
-	struct FBuildInstallStreamerConfiguration
-	{
-	public:
-		IBuildManifestPtr Manifest;
-		// The list of chunk database filenames that will be used to pull patch data from.
-		TArray<FString> ChunkDatabaseFiles;
-		// The list of cloud directory roots that will be used to pull patch data from. Empty array will use module's global setting..
-		TArray<FString> CloudDirectories;
-		// Whether the streamer should batch all requests into each cycle.
-		bool bShouldBatch = true;
-		// Whether completion delegates should be called on main thread, or the streamer's thread,
-		bool bMainThreadDelegates = true;
-	};
-
-	/**
-	 * The collection of statistics gathered by the build streamer class.
-	 */
-	struct FBuildInstallStreamerStats
-	{
-		//float FileMegaBytesDownloaded;
-		uint64 FileRequestsCompleted;
-		uint64 FileRequestsMade;
-		uint64 FileRequestsCancelled;
-		
-		//float BundleMegaBytesDownloaded;
-		uint64 BundleRequestsCancelled;
-		uint64 BundleRequestsCompleted;
-		uint64 BundleRequestsMade;
-		
-		float TotalMegaBytesDownloaded;
-		double MaxRequestTime;
-		double AverageRequestTime;
-		
-		float VFCCachedTotalSize;
-		float VFCCachedUsedSize;
-		float VFCRequestedFileWrite;
-		float VFCActualFileWrite;
-	};
-
-	/**
 	 * Defines a list of all options for the build chunking task.
 	 */
 	struct FChunkBuildConfiguration
