@@ -1141,11 +1141,11 @@ void UContextualAnimSceneActorComponent::LeaveScene()
 
 		OnLeaveScene(*Binding);
 
-		OnLeftSceneDelegate.Broadcast(this);
-
 		AnimsPlayed.Reset();
 
 		Bindings.Reset();
+
+		OnLeftSceneDelegate.Broadcast(this);
 	}
 }
 
