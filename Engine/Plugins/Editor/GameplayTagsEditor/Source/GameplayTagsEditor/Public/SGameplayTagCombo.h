@@ -29,6 +29,7 @@ public:
 	SLATE_BEGIN_ARGS(SGameplayTagCombo)
 		: _Filter()
 		, _ReadOnly(false)
+		, _DisplayShortTagNames(false)
 		, _EnableNavigation(false)
 		, _PropertyHandle(nullptr)
 	{}
@@ -40,6 +41,9 @@ public:
 
 		// Flag to set if the list is read only
 		SLATE_ARGUMENT(bool, ReadOnly)
+
+		// Hide Filter from chip display
+		SLATE_ARGUMENT(bool, DisplayShortTagNames)
 
 		// If true, allow button navigation behavior
 		SLATE_ARGUMENT(bool, EnableNavigation)
@@ -90,6 +94,7 @@ private:
 	TArray<FGameplayTag> TagsFromProperty;
 	bool bHasMultipleValues = false;
 	bool bIsReadOnly = false;
+	bool bDisplayShortTagNames = false;
 	FString Filter;
 	FString SettingsName;
 	FOnTagChanged OnTagChanged;

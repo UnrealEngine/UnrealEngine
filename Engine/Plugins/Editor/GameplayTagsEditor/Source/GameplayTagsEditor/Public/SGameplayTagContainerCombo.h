@@ -33,6 +33,7 @@ public:
 	SLATE_BEGIN_ARGS(SGameplayTagContainerCombo)
 		: _Filter()
 		, _ReadOnly(false)
+		, _DisplayShortTagNames(false)
 		, _EnableNavigation(false)
 		, _PropertyHandle(nullptr)
 	{}
@@ -44,6 +45,9 @@ public:
 
 		// Flag to set if the list is read only
 		SLATE_ARGUMENT(bool, ReadOnly)
+
+		// Hide Filter from chip display
+		SLATE_ARGUMENT(bool, DisplayShortTagNames)
 
 		// If true, allow button navigation behavior
 		SLATE_ARGUMENT(bool, EnableNavigation)
@@ -119,6 +123,7 @@ private:
 	FString Filter;
 	FString SettingsName;
 	bool bIsReadOnly = false;
+	bool bDisplayShortTagNames = false;
 	FOnTagCleared OnTagCleared;
 	FOnTagContainerComboClosed OnTagContainerComboClosed;
 	FOnTagContainerChanged OnTagContainerChanged;

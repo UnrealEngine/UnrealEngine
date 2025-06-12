@@ -35,6 +35,7 @@ void SGameplayTagCombo::Construct(const FArguments& InArgs)
 	Filter = InArgs._Filter;
 	SettingsName = InArgs._SettingsName;
 	bIsReadOnly = InArgs._ReadOnly;
+	bDisplayShortTagNames = InArgs._DisplayShortTagNames;
 	OnTagChanged = InArgs._OnTagChanged;
 	PropertyHandle = InArgs._PropertyHandle;
 
@@ -48,6 +49,7 @@ void SGameplayTagCombo::Construct(const FArguments& InArgs)
 			Filter = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(PropertyHandle);
 		}
 		bIsReadOnly = PropertyHandle->IsEditConst();
+		bDisplayShortTagNames |= PropertyHandle->GetBoolMetaData("DisplayShortTagNames");
 	}
 	
 	ChildSlot
@@ -141,6 +143,18 @@ FText SGameplayTagCombo::GetText() const
 		if (PropertyHandle->HasMetaData("ShowOnlyLeafTag"))
 		{
 			return FText::FromName(GameplayTag.GetTagLeafName());
+		}
+
+		if (bDisplayShortTagNames)
+		{
+			FString TagName = GameplayTag.GetTagName().ToString();
+
+			if (TagName.Len() > Filter.Len())
+			{
+				TagName.RemoveFromStart(Filter + TEXT("."));
+			}
+
+			return FText::FromString(MoveTemp(TagName));
 		}
 
 		return FText::FromName(GameplayTag.GetTagName());

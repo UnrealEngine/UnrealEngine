@@ -40,6 +40,7 @@ void SGameplayTagContainerCombo::Construct(const FArguments& InArgs)
 	Filter = InArgs._Filter;
 	SettingsName = InArgs._SettingsName;
 	bIsReadOnly = InArgs._ReadOnly;
+	bDisplayShortTagNames = InArgs._DisplayShortTagNames;
 	OnTagCleared = InArgs._OnTagCleared;
 	OnTagContainerComboClosed = InArgs._OnTagContainerComboClosed;
 	OnTagContainerChanged = InArgs._OnTagContainerChanged;
@@ -55,6 +56,7 @@ void SGameplayTagContainerCombo::Construct(const FArguments& InArgs)
 			Filter = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(PropertyHandle);
 		}
 		bIsReadOnly = PropertyHandle->IsEditConst();
+		bDisplayShortTagNames |= PropertyHandle->GetBoolMetaData("DisplayShortTagNames");
 	}
 	else
 	{
@@ -170,6 +172,15 @@ bool SGameplayTagContainerCombo::IsValueEnabled() const
 
 TSharedRef<ITableRow> SGameplayTagContainerCombo::MakeTagListViewRow(TSharedPtr<FEditableItem> Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
+	FString TagName = Item->Tag.GetTagName().ToString();
+	if (bDisplayShortTagNames)
+	{
+		if (TagName.Len() > Filter.Len())
+		{
+			TagName.RemoveFromStart(Filter + TEXT("."));
+		}
+	}
+	
 	return SNew(STableRow<TSharedPtr<FEditableItem>>, OwnerTable)
 		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SimpleTableView.Row"))
 		.Padding(FMargin(0,2))
@@ -177,7 +188,7 @@ TSharedRef<ITableRow> SGameplayTagContainerCombo::MakeTagListViewRow(TSharedPtr<
 			SNew(SGameplayTagChip)
 			.ReadOnly(bIsReadOnly)
 			.ShowClearButton(true)
-			.Text(FText::FromName(Item->Tag.GetTagName()))
+			.Text(FText::FromString(TagName))
 			.ToolTipText(this, &SGameplayTagContainerCombo::GetTagToolTipText, Item->Tag)
 			.IsSelected(!Item->bMultipleValues)
 			.OnClearPressed(this, &SGameplayTagContainerCombo::OnClearTagClicked, Item->Tag)
