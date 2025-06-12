@@ -348,12 +348,6 @@ void InitGetGPUUsage()
 		UE_LOG(LogRHI, Display, TEXT("FExternalGPUStatistics disabled due to null RHI."));
 		return;
 	}
-	
-	if (FApp::IsUnattended())
-	{
-		UE_LOG(LogRHI, Display, TEXT("FExternalGPUStatistics doesn't matter when in unattended."));
-		return;
-	}
 
 	if (IsRunningCommandlet())
 	{
