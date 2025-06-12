@@ -40,6 +40,12 @@ struct FExtendedPlatformMemoryStats
 
 	/** Private memory used */
 	SIZE_T Private_Dirty;
+
+	/** How much private memory is being saved by KSM, minus memory used by KSM to do so */
+	SIZE_T KSM_Process_Profit;
+
+	/** */
+	bool bIs_KSM_Enabled;
 };
 
 /**

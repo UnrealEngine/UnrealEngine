@@ -320,6 +320,12 @@ int32 SysInfoTest(const TCHAR* CommandLine)
 		ToMB(StatsEx.Shared_Clean), ToMB(StatsEx.Shared_Dirty));
 	UE_LOG(LogTestPAL, Display, TEXT("Private_Clean:%.2fMB Private_Dirty:%.2fMB"),
 		ToMB(StatsEx.Private_Clean), ToMB(StatsEx.Private_Dirty));
+
+	if (StatsEx.bIs_KSM_Enabled)
+	{
+		UE_LOG(LogTestPAL, Display, TEXT("KSM_Process_Profit:%.2fMB"),
+			ToMB(StatsEx.KSM_Process_Profit));
+	}
 #endif // PLATFORM_LINUX
 
 	FEngineLoop::AppPreExit();

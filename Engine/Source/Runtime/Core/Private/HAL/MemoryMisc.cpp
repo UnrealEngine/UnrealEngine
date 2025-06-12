@@ -33,12 +33,26 @@ namespace MemoryMiscInternal
 #if PLATFORM_UNIX
 	void LogSharedMemoryDiff(const TCHAR* Context, const FExtendedPlatformMemoryStats& StartStats, const FExtendedPlatformMemoryStats& EndStats)
 	{
-		UE_LOG(LogMemory, Log, TEXT("SharedMemoryTracker[%s] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB)"),
-			Context,
-			BytesToMB(EndStats.Private_Clean + EndStats.Private_Dirty),
-			MemDeltaInMB(EndStats.Private_Clean + EndStats.Private_Dirty, StartStats.Private_Clean + StartStats.Private_Dirty),
-			BytesToMB(EndStats.Shared_Clean + EndStats.Shared_Dirty),
-			MemDeltaInMB(EndStats.Shared_Clean + EndStats.Shared_Dirty, StartStats.Shared_Clean + StartStats.Shared_Dirty));
+		if (EndStats.bIs_KSM_Enabled)
+		{
+			UE_LOG(LogMemory, Log, TEXT("SharedMemoryTracker[%s] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB), KSM Profit: %.02fMB (%+.02fMB)"),
+				   Context,
+				   BytesToMB(EndStats.Private_Clean + EndStats.Private_Dirty),
+				   MemDeltaInMB(EndStats.Private_Clean + EndStats.Private_Dirty, StartStats.Private_Clean + StartStats.Private_Dirty),
+				   BytesToMB(EndStats.Shared_Clean + EndStats.Shared_Dirty),
+				   MemDeltaInMB(EndStats.Shared_Clean + EndStats.Shared_Dirty, StartStats.Shared_Clean + StartStats.Shared_Dirty),
+				   BytesToMB(EndStats.KSM_Process_Profit),
+				   MemDeltaInMB(EndStats.KSM_Process_Profit, StartStats.KSM_Process_Profit));
+		}
+		else
+		{
+			UE_LOG(LogMemory, Log, TEXT("SharedMemoryTracker[%s] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB)"),
+				   Context,
+				   BytesToMB(EndStats.Private_Clean + EndStats.Private_Dirty),
+				   MemDeltaInMB(EndStats.Private_Clean + EndStats.Private_Dirty, StartStats.Private_Clean + StartStats.Private_Dirty),
+				   BytesToMB(EndStats.Shared_Clean + EndStats.Shared_Dirty),
+				   MemDeltaInMB(EndStats.Shared_Clean + EndStats.Shared_Dirty, StartStats.Shared_Clean + StartStats.Shared_Dirty));
+		}
 	}
 #endif //PLATFORM_UNIX
 }
