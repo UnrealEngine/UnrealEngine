@@ -16,6 +16,12 @@ public:
 		checkNoEntry();
 		return FUintVector2::ZeroValue;
 	}
+
+	/** Flush all pages */
+	virtual void Flush()
+	{
+		checkNoEntry();
+	}
 };
 
 UCLASS(Abstract)

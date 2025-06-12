@@ -16,9 +16,10 @@ public: /** UMaterialCacheVirtualTextureRenderProxyInterface */
 		return TextureDescriptor;
 	}
 
-public:
+	virtual void Flush() override;
+
 	/** Virtual texture resource */
-	FTextureResource* TextureResource = nullptr;
+	FVirtualTexture2DResource* TextureResource = nullptr;
 
 	/** Optional, owned stack provider render proxy */
 	TUniquePtr<FMaterialCacheStackProviderRenderProxy> StackProviderRenderProxy;

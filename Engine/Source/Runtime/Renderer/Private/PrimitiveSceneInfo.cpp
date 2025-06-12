@@ -2157,6 +2157,14 @@ void FPrimitiveSceneInfo::FlushRuntimeVirtualTexture()
 			}
 		}
 	}
+
+	if (Proxy)
+	{
+		if (FMaterialCacheVirtualTextureRenderProxyInterface* MaterialCacheProxy = Proxy->GetMaterialCacheRenderProxy())
+		{
+			MaterialCacheProxy->Flush();
+		}
+	}
 }
 
 void FPrimitiveSceneInfo::LinkLODParentComponent()

@@ -292,9 +292,15 @@ void UMaterialCacheVirtualTexture::CreateSceneProxy()
 
 FMaterialCacheVirtualTextureRenderProxyInterface* UMaterialCacheVirtualTexture::CreateRenderProxy(uint32 UVCoordinateIndex)
 {
+	FVirtualTexture2DResource* VTResource = GetVirtualTexture2DResource();
+	if (!VTResource)
+	{
+		return nullptr;
+	}
+	
 	UMaterialCacheVirtualTextureRenderProxy* Proxy = new UMaterialCacheVirtualTextureRenderProxy();
-	Proxy->TextureResource = GetResource();
-	Proxy->UVCoordinateIndex  = UVCoordinateIndex;
+	Proxy->TextureResource   = VTResource;
+	Proxy->UVCoordinateIndex = UVCoordinateIndex;
 
 	// Stack providers are optional
 	if (UMaterialCacheStackProvider* StackProvider = MaterialStackProvider.Get())
@@ -508,3 +514,10 @@ FScene* UMaterialCacheVirtualTexture::GetRenderScene()
 	return Scene->GetRenderScene();
 }
 
+void UMaterialCacheVirtualTextureRenderProxy::Flush()
+{
+	if (IAllocatedVirtualTexture* AllocatedVT = TextureResource->GetAllocatedVT())
+	{
+		GetRendererModule().FlushVirtualTextureCache(AllocatedVT, FVector2f(0, 0), FVector2f(1, 1));
+	}
+}
