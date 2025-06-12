@@ -175,7 +175,7 @@ void DenoiserTemporalCS(
 {
 	uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
 
-	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.55, 0.55));
+	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.55));
 
 	// Load resolved diffuse and specular neighborhood into shared memory
 	for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE; SharedCoordY += THREADGROUP_SIZE)
@@ -433,6 +433,8 @@ void DenoiserTemporalCS(
 			}
 			#endif
 		}
+
+		AddTextBackground(DebugContext, FontBackground);
 
 		RWDiffuseLightingAndSecondMoment[ScreenCoord] = float4(DiffuseLighting, DiffuseSecondMoment);
 		RWSpecularLightingAndSecondMoment[ScreenCoord] = float4(SpecularLighting, SpecularSecondMoment);

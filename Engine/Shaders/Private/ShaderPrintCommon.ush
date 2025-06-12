@@ -364,6 +364,10 @@ struct FShaderPrintContext
 	float2 StartPos;
 	float2 Pos;
 
+	// Text rectangle, useful for drawing text background
+	float2 RectMin;
+	float2 RectMax;
+
 	FShaderPrintConfig Config;
 
 	bool IsDrawLocked() { return Config.bIsDrawLocked; }
@@ -438,6 +442,9 @@ void Newline(inout FShaderPrintContext Ctx)
 {
 	if (Ctx.bIsActive)
 	{
+		Ctx.RectMax.x = max(Ctx.RectMax.x, Ctx.Pos.x);
+		Ctx.RectMax.y = Ctx.Pos.y + Ctx.Config.FontSpacing.y;
+
 		Ctx.Pos.x = Ctx.StartPos.x;
 		Ctx.Pos.y += Ctx.Config.FontSpacing.y;
 	}
@@ -1484,3 +1491,16 @@ uint2 GetShaderPrintCurrentPixelCoord()
 // Print a value onto a single line
 #define PrintLineN(Ctx, Value) Print(Ctx, TEXT(#Value), FontWhite); Print(Ctx, TEXT(" : "), FontWhite); Print(Ctx, Value, FontYellow); Newline(Ctx);
 #define PrintLine(Ctx, Value) Print(Ctx, TEXT(#Value), FontWhite); Print(Ctx, TEXT(" : "), FontWhite); Print(Ctx, Value, FontYellow);
+
+// Draw background based on the printed text rect
+void AddTextBackground(inout FShaderPrintContext Ctx, float4 Color)
+{
+	if (Ctx.bIsActive)
+	{
+		AddFilledQuadSS(
+			Ctx,
+			(Ctx.RectMin - ShaderPrintData.FontSize) * ShaderPrintData.Resolution,
+			(Ctx.RectMax + ShaderPrintData.FontSize) * ShaderPrintData.Resolution,
+			Color);
+	}
+}

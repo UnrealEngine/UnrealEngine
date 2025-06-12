@@ -49,7 +49,7 @@ void DenoiserSpatialCS(
 {
 	uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
 
-	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.55, 0.8));
+	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.8));
 
 	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
@@ -257,6 +257,7 @@ void DenoiserSpatialCS(
 				Print(DebugContext, TEXT("Filter                : "));
 				Print(DebugContext, bFilterDiffuse ? 1u : 0u, FontValue);
 				Print(DebugContext, bFilterSpecular ? 1u : 0u, FontValue);
+				AddTextBackground(DebugContext, FontBackground);
 			}
 
 			// Visualize where spatial filter gets applied

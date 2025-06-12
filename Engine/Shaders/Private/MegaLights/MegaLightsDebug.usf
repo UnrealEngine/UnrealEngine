@@ -104,14 +104,13 @@ void MegaLightsDebugCS(
 			Print(DebugContext, TEXT(": "));
 			Print(DebugContext, GetNumTiles(TileType), FontValue);
 		}
-		Newline(DebugContext);
 	}
 
 	uint TileIndex = DispatchThreadId.x;
 
 	for (uint TileType = 0; TileType < MAX_USED_TILE_MODE; ++TileType)
 	{
-		if (TileIndex < GetNumTiles(TileType))
+		if (TileIndex < GetNumTiles(TileType) && TileType != TILE_MODE_EMPTY)
 		{
 			uint2 TileCoord = GetUnpackedTileData(TileType, TileIndex);
 			float4 Color = GetTileTypeColor(TileType);

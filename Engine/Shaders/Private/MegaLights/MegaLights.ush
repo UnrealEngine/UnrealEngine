@@ -73,6 +73,7 @@ bool IsTexturedLightTileType(uint TileType)
 #define FontValue FontWhite
 #define FontSelected FontRed
 #define FontTitle FontEmerald
+#define FontBackground float4(0, 0, 0, 0.25f)
 
 #include "../Lumen/LumenPosition.ush"
 
