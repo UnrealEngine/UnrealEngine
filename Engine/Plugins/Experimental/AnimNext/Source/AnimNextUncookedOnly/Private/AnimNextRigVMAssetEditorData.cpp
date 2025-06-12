@@ -215,6 +215,14 @@ void UAnimNextRigVMAssetEditorData::PostLoad()
 	GraphModels.Reset();
 	
 	PostLoadExternalPackages();
+
+	// Preload our entries, as we need them for RefreshExternalModels
+	for (UAnimNextRigVMAssetEntry* Entry : Entries)
+	{
+		Entry->ConditionalPreload();
+		Entry->ConditionalPostLoad();
+	}
+
 	RefreshExternalModels();
 
 	Initialize(/*bRecompileVM*/false);

@@ -40,6 +40,12 @@ void UAnimNextRigVMAsset::PostLoad()
 {
 	Super::PostLoad();
 
+#if WITH_EDITORONLY_DATA
+	// External editor-side APIs assume that the editordata is also postloaded with the asset
+	EditorData->ConditionalPreload();
+	EditorData->ConditionalPostLoad();
+#endif
+	
 	ExtendedExecuteContext.InvalidateCachedMemory();
 
 	VM = RigVM;
