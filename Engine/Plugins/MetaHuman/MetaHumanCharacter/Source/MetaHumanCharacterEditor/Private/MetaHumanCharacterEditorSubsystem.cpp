@@ -214,6 +214,10 @@ namespace UE::MetaHuman
 			OutRLJointToUEBoneIndices.Add(BoneIndex);
 		}
 	}
+
+	// True if TryAddObjectToEdit is running
+	// TODO: Make this a member of the subsystem
+	static bool bIsAddingObjectToEdit = false;
 }
 
 FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
@@ -568,6 +572,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 	// TryAddObjectToEdit should only be called once for a character if it succeeds, until RemoveObjectToEdit is called
 	check(!CharacterDataMap.Contains(InCharacter));
 
+	TGuardValue<bool> TryAddObjectGuard{ UE::MetaHuman::bIsAddingObjectToEdit, true };
+
 	// Start loading the texture synthesis data in an async task
 	UE::Tasks::FTask FaceTextureSynthesizerLoadTask = {};
 	if (!FaceTextureSynthesizer.IsValid())
@@ -909,8 +915,15 @@ void UMetaHumanCharacterEditorSubsystem::RemoveObjectToEdit(TNotNull<const UMeta
 {
 	CharacterDataMap.Remove(InCharacter);
 
-	if (CharacterDataMap.IsEmpty())
+	// This function can has the potential to be called during the call to TryAddObjectToEdit
+	// in which case CharacterDataMap may be leading leading to the destruction of the FaceTextureSynthesizer object
+	// while TryAddObjectToEdit expects it to be alive. Checking bIsAddingObjectToEdit here to prevent TS from
+	// being unloaded here. FaceTextureSynthesizer will eventually be released when this function is called for
+	// the new character being opened to edit
+
+	if (CharacterDataMap.IsEmpty() && !UE::MetaHuman::bIsAddingObjectToEdit)
 	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Display, "Finalizing Face Texture Synthesizer");
 		FaceTextureSynthesizer.Clear();
 	}
 }

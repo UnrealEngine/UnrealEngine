@@ -154,6 +154,51 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 	return true;
 }
 
+// This test reproduces the crash from UE-289477, where RemoveObjectToEdit can be called from within TryAddObjectToEdit
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetHumanCharacterOpenAndClose, "MetaHuman.Creator.OpenAndClose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	UTEST_NOT_NULL_EXPR(Subsystem);
+
+	UMetaHumanCharacter* Char1 = NewObject<UMetaHumanCharacter>();
+	UMetaHumanCharacter* Char2 = NewObject<UMetaHumanCharacter>();
+
+	UTEST_NOT_NULL_EXPR(Char1);
+	UTEST_NOT_NULL_EXPR(Char2);
+	
+	Subsystem->InitializeMetaHumanCharacter(Char1);
+	Subsystem->InitializeMetaHumanCharacter(Char2);
+
+	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Char1));
+
+	Subsystem->RequestHighResolutionTextures(Char1, ERequestTextureResolution::Res2k);
+
+	// Register the removal of Char1 into TaskGraph, simulating the removal of an object while
+	// another one is being added to the subsystem. It is important for this to be registered
+	// in the game thread since this is a requirement for RemoveObjectToEdit
+	bool bChar1Removed = false;
+	AsyncTask(ENamedThreads::GameThread, [Char1, Subsystem, &bChar1Removed]
+			  {
+				Subsystem->RemoveObjectToEdit(Char1);
+				bChar1Removed = true;
+			  });
+
+	// This will flush the tasks, which will call the registered lambda above
+	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Char2));
+	UTEST_TRUE_EXPR(bChar1Removed);
+
+	Subsystem->RequestHighResolutionTextures(Char1, ERequestTextureResolution::Res2k);
+
+	Subsystem->RemoveObjectToEdit(Char2);
+
+	// If we get to this point without any errors in the log the requests were successful
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorPropertiesTest, "MetaHuman.Creator.SkinProperties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterEditorPropertiesTest::RunTest(const FString& InParams)
