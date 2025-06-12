@@ -9,6 +9,10 @@
 #include "StormSyncDrivesSettings.h"
 #include "StormSyncDrivesUtils.h"
 
+#include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
+#include "Algo/AnyOf.h"
+
 #if WITH_EDITOR
 #include "MessageLogModule.h"
 #include "Logging/MessageLog.h"
@@ -47,6 +51,8 @@ void FStormSyncDrivesModule::ShutdownModule()
 
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
+	UnregisterMountedDrives();
+	
 #if WITH_EDITOR
 	if (UObjectInitialized())
 	{
@@ -54,7 +60,7 @@ void FStormSyncDrivesModule::ShutdownModule()
 	}
 #endif
 
-	MountedDrives.Empty();
+	check(CachedMountPoints.IsEmpty());
 }
 
 bool FStormSyncDrivesModule::RegisterMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText, EStormSyncDriveErrorCode* OutErrorCode)
@@ -94,6 +100,8 @@ bool FStormSyncDrivesModule::RegisterMountPoint(const FStormSyncMountPointConfig
 
 	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::RegisterMountPoint ... Try register %s to %s"), *MountPoint, *InMountPoint.MountDirectory.Path);
 	FPackageName::RegisterMountPoint(MountPoint, InMountPoint.MountDirectory.Path);
+
+	CachedMountPoints.FindOrAdd(InMountPoint.MountPoint) = InMountPoint;
 	return true;
 }
 
@@ -115,7 +123,43 @@ bool FStormSyncDrivesModule::UnregisterMountPoint(const FStormSyncMountPointConf
 	}
 
 	FPackageName::UnRegisterMountPoint(RootPath, ContentPath);
+
+	CachedMountPoints.Remove(InMountPoint.MountPoint);
 	return true;
+}
+
+TArray<FStormSyncMountPointConfig> FStormSyncDrivesModule::GetCommandLineConfigs() const
+{
+	TArray<FStormSyncMountPointConfig> Configs;
+	FString AdditionalMountPointsString;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-STORMSYNCMOUNTPOINTS"), AdditionalMountPointsString))
+	{
+		// look over a list of cvars
+		TArray<FString> AdditionalMountPoints;
+		AdditionalMountPointsString.ParseIntoArray(AdditionalMountPoints, TEXT(","), true);
+		for (const FString& AdditionalMountPoint : AdditionalMountPoints)
+		{
+			// split up each Key=Value pair
+			FString AssetPath, Filepath;
+			if (AdditionalMountPoint.Split(TEXT("="), &AssetPath, &Filepath))
+			{
+				if (!AssetPath.IsEmpty() && !Filepath.IsEmpty())
+				{
+					if (FPaths::IsRelative(Filepath))
+					{
+						Filepath = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir(), Filepath);
+					}
+
+					FStormSyncMountPointConfig Config;
+					Config.MountPoint = AssetPath;
+					Config.MountDirectory.Path = Filepath;
+					Configs.Add(MoveTemp(Config));
+				}
+			}
+		}
+	}
+	
+	return Configs;
 }
 
 void FStormSyncDrivesModule::OnPostEngineInit()
@@ -124,7 +168,69 @@ void FStormSyncDrivesModule::OnPostEngineInit()
 	UE_LOG(LogStormSyncDrives, Display, TEXT("\t Mounting Drives based on config"));
 
 	ResetMountedDrivesFromSettings(GetDefault<UStormSyncDrivesSettings>());
+
 }
+
+namespace UE::StormSyncDrives::Private
+{
+TArray<FStormSyncMountPointConfig> RemoveDuplicatesAndConvertToAbsPaths(const TArray<FStormSyncMountPointConfig>& InMountPoints)
+{
+	TArray<FString> RootPaths;
+	TArray<FString> MountDirectories;
+
+	TArray<FStormSyncMountPointConfig> OutConfig;
+	for (FStormSyncMountPointConfig Entry : InMountPoints)
+	{
+		// Test for Mount Points duplicates
+		if (RootPaths.Contains(Entry.MountPoint) || MountDirectories.Contains(Entry.MountDirectory.Path))
+		{
+			continue;
+		}
+
+		if (FPaths::IsRelative(Entry.MountDirectory.Path))
+		{
+			Entry.MountDirectory.Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir(), Entry.MountDirectory.Path);
+		}
+		
+		RootPaths.AddUnique(Entry.MountPoint);
+		MountDirectories.AddUnique(Entry.MountDirectory.Path);
+
+		OutConfig.Emplace(MoveTemp(Entry));
+	}
+	
+	return OutConfig;
+}
+
+void ConformSettingsToUserPreference(UStormSyncDrivesSettings* InSettings)
+{
+	bool bNeedsSave = false;
+	for (FStormSyncMountPointConfig& Entry : InSettings->MountPoints)
+	{
+		if (Entry.bResolveAsRelativePath && !FPaths::IsRelative(Entry.MountDirectory.Path))
+		{
+			FPaths::MakePathRelativeTo(Entry.MountDirectory.Path, *FPaths::ProjectContentDir());
+			bNeedsSave = true;
+		}
+		else if (!Entry.bResolveAsRelativePath && FPaths::IsRelative(Entry.MountDirectory.Path))
+		{
+			Entry.MountDirectory.Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir(), Entry.MountDirectory.Path);
+			bNeedsSave = true;
+		}
+
+		if (Entry.MountPoint.EndsWith(TEXT("/")))
+		{
+			Entry.MountPoint = Entry.MountPoint.LeftChop(1);
+		}
+	}
+
+	if (bNeedsSave)
+	{
+		InSettings->SaveConfig();
+	}
+}
+
+} // namespace UE::StormSyncDrives::Private
+
 
 void FStormSyncDrivesModule::OnSettingsChanged(UObject* InSettings, FPropertyChangedEvent& InPropertyChangedEvent)
 {
@@ -135,79 +241,68 @@ void FStormSyncDrivesModule::OnSettingsChanged(UObject* InSettings, FPropertyCha
 
 	if (PropertyName == MountPointsPropertyName || MemberPropertyName == MountPointsPropertyName)
 	{
-		ResetMountedDrivesFromSettings(CastChecked<UStormSyncDrivesSettings>(InSettings));
+		UStormSyncDrivesSettings* Settings = CastChecked<UStormSyncDrivesSettings>(InSettings);
+		
+		UE::StormSyncDrives::Private::ConformSettingsToUserPreference(Settings);
+		ResetMountedDrivesFromSettings(Settings);
 	}
 }
 
-bool FStormSyncDrivesModule::ValidateMountPoint(const FStormSyncMountPointConfig& InMountPoint, int32 Index) const
+bool FStormSyncDrivesModule::IsMountPointInCache(const FStormSyncMountPointConfig& InMountPoint) const
 {
-	const FString RootPath = InMountPoint.MountPoint;
-	const FString Directory = InMountPoint.MountDirectory.Path;
+	return CachedMountPoints.Contains(InMountPoint.MountPoint) &&
+		CachedMountPoints.FindChecked(InMountPoint.MountPoint).MountDirectory.Path == InMountPoint.MountDirectory.Path;
+}
+
+bool FStormSyncDrivesModule::MountDriveHelper(const FStormSyncMountPointConfig& InMountPoint)
+{
+	if (CachedMountPoints.Contains(InMountPoint.MountPoint))
+	{
+		FText ErrorText;
+		if (!UnregisterMountPoint(InMountPoint, ErrorText))
+		{
+			UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::UnregisterMountPoint failed with Error: %s"), *ErrorText.ToString());
+			return false;
+		}
+	}
 
 	FText ErrorText;
-	if (!FStormSyncDrivesUtils::ValidateMountPoint(InMountPoint, ErrorText))
+	if (!RegisterMountPoint(InMountPoint, ErrorText))
 	{
-		const FText ErrorLog = FText::Format(
-			LOCTEXT("ValidationError_MountPointIndex", "Validation failed for MountPoint at index {0} (MountPoint: {1}, MountDirectory: {2}) - {3}"),
-			FText::AsNumber(Index),
-			FText::FromString(RootPath),
-			FText::FromString(Directory),
-			ErrorText
-		);
-		AddMessageError(ErrorLog);
-		UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::ValidateMountPoint - %s"), *ErrorLog.ToString());
+		UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::RegisterMountPoint failed with Error: %s"), *ErrorText.ToString());
 		return false;
 	}
 
 	return true;
 }
 
-bool FStormSyncDrivesModule::ValidateMountPoints(const TArray<FStormSyncMountPointConfig>& InMountPoints) const
+bool FStormSyncDrivesModule::RemoveFromCacheIfNotInConfigs(const TArray<FStormSyncMountPointConfig>& Configs)
 {
-#if WITH_EDITOR
-	// Reset log listing and clear message on each validation run
-	if (LogListing.IsValid())
+	TArray<FStormSyncMountPointConfig> UnregisterList;
+	
+	// Collect all configs that should be unmounted. 
+	for (const TPair<FString, FStormSyncMountPointConfig>& Cache : CachedMountPoints)
 	{
-		LogListing->ClearMessages();
-	}
-#endif
-
-	bool bResult = true;
-
-	// First check for mount point validity individually
-	int32 Index = 0;
-	for (const FStormSyncMountPointConfig& Entry : InMountPoints)
-	{
-		UE_LOG(LogStormSyncDrives, Display, TEXT("Try validate entry %s %s"), *Entry.MountPoint, *Entry.MountDirectory.Path);
-
-		// First check for mount point validity individually
-		bResult &= ValidateMountPoint(Entry, Index);
-		Index++;
-	}
-
-	// Then check for duplicates
-	TArray<FText> ValidationErrors;
-	if (!FStormSyncDrivesUtils::ValidateNonDuplicates(InMountPoints, ValidationErrors))
-	{
-		bResult = false;
-
-		// Log any returned errors to message log
-		for (const FText& ValidationError : ValidationErrors)
+		bool bInSettings = Algo::AnyOf(Configs, [&Key = Cache.Key](const FStormSyncMountPointConfig& InMount){ return InMount.MountPoint == Key; });
+		if (!bInSettings)
 		{
-			AddMessageError(ValidationError);
-			UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::ValidateMountPoints - %s"), *ValidationError.ToString());
+			UnregisterList.Add(Cache.Value);
 		}
 	}
 
-#if WITH_EDITOR
-	// Got some errors, notify user
-	if (!bResult)
+	// Now try to unmount.
+	bool bSuccess = true;
+	for (const FStormSyncMountPointConfig& Config : UnregisterList)
 	{
-		LogListing->NotifyIfAnyMessages(LOCTEXT("Validation_Error", "Storm Sync: Error validating Mount Points settings"), EMessageSeverity::Error, true);
+		FText ErrorText;
+		if (!UnregisterMountPoint(Config, ErrorText))
+		{
+			UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::RemoveFromCacheIfNotInConfigs failed with Error: %s"), *ErrorText.ToString());
+			bSuccess = false;
+		}
 	}
-#endif
 
-	return bResult;
+	return bSuccess;
 }
 
 void FStormSyncDrivesModule::ResetMountedDrivesFromSettings(const UStormSyncDrivesSettings* InSettings)
@@ -215,57 +310,47 @@ void FStormSyncDrivesModule::ResetMountedDrivesFromSettings(const UStormSyncDriv
 	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::ResetMountedDrives ..."));
 	check(InSettings);
 
-	if (ValidateMountPoints(InSettings->MountPoints))
+	// Collect any command line configs the user has specified. 
+	TArray<FStormSyncMountPointConfig> Configs = GetCommandLineConfigs();
+	Configs += InSettings->MountPoints;
+
+	TArray<FStormSyncMountPointConfig> Filtered = UE::StormSyncDrives::Private::RemoveDuplicatesAndConvertToAbsPaths(Configs);
+	UE_CLOG(Filtered.Num() != Configs.Num(), LogStormSyncDrives, Warning, TEXT("FStormSyncDrivesModule::ResetMountedDrives settings object contains duplicate values."));
+
+#if WITH_EDITOR
+	LogListing->ClearMessages();
+#endif
+
+	// Mount any config not in our current cache. 
+	bool bSuccess = true;
+	for (const FStormSyncMountPointConfig& MountPoint : Filtered)
 	{
-		UnregisterMountedDrives();
-		CacheMountedDrives(InSettings->MountPoints);
-		RegisterMountedDrives();
+		if (!IsMountPointInCache(MountPoint))
+		{
+			bSuccess &= MountDriveHelper(MountPoint);
+		}
 	}
+
+	// Remove any stale cache items. 
+	bSuccess &= RemoveFromCacheIfNotInConfigs(Filtered);
+
+#if WITH_EDITOR
+	if (!bSuccess)
+ 	{
+		LogListing->NotifyIfAnyMessages(LOCTEXT("Validation_Error", "Storm Sync: Error validating Mount Points settings"), EMessageSeverity::Error, true);
+ 	}
+#endif
 }
 
 void FStormSyncDrivesModule::UnregisterMountedDrives()
 {
 	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::UnregisterMountedDrives ..."));
-	for (const TSharedPtr<FStormSyncMountPointConfig>& MountedDrive : MountedDrives)
+	for (const TPair<FString, FStormSyncMountPointConfig>& Cache : CachedMountPoints)
 	{
-		if (!MountedDrive.IsValid())
-		{
-			continue;
-		}
-
 		FText ErrorText;
-		if (!UnregisterMountPoint(*MountedDrive.Get(), ErrorText))
+		if (!UnregisterMountPoint(Cache.Value, ErrorText))
 		{
 			UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::UnregisterMountedDrives failed with Error: %s"), *ErrorText.ToString());
-		}
-	}
-}
-
-void FStormSyncDrivesModule::CacheMountedDrives(const TArray<FStormSyncMountPointConfig>& InMountPoints)
-{
-	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::CacheMountedDrives ..."));
-	MountedDrives.Reset();
-
-	for (const FStormSyncMountPointConfig& Entry : InMountPoints)
-	{
-		MountedDrives.Add(MakeShared<FStormSyncMountPointConfig>(Entry));
-	}
-}
-
-void FStormSyncDrivesModule::RegisterMountedDrives()
-{
-	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::RegisterMountedDrives ..."));
-	for (TSharedPtr<FStormSyncMountPointConfig> MountedDrive : MountedDrives)
-	{
-		if (!MountedDrive.IsValid())
-		{
-			continue;
-		}
-
-		FText ErrorText;
-		if (!RegisterMountPoint(*MountedDrive.Get(), ErrorText))
-		{
-			UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::RegisterMountedDrives failed with Error: %s"), *ErrorText.ToString());
 		}
 	}
 }
