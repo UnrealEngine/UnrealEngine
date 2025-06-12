@@ -1751,15 +1751,22 @@ static uint32 GPUPageIndexToGPUOffset(uint32 MaxStreamingPages, uint32 PageIndex
 	return (FMath::Min(PageIndex, MaxStreamingPages) << NANITE_STREAMING_PAGE_GPU_SIZE_BITS) + ((uint32)FMath::Max((int32)PageIndex - (int32)MaxStreamingPages, 0) << NANITE_ROOT_PAGE_GPU_SIZE_BITS);
 }
 
-static void ValidateFixupChunk(const FFixupChunk& FixupChunk)
+static void ValidateFixupChunk(const FFixupChunk& FixupChunk, const FResources& Resources)
 {
 	const bool bValid =	FixupChunk.Header.NumClusters > 0 &&
 						FixupChunk.Header.NumHierarchyFixups > 0 &&
 						FixupChunk.Header.Magic == NANITE_FIXUP_MAGIC;
 	if (!bValid)
-	{
+	{	
+	#if WITH_EDITOR
+		const TCHAR* ResourceName = *Resources.ResourceName;
+	#else
+		const TCHAR* ResourceName = TEXT("Unknown");
+	#endif
+
 		UE_LOG(LogNaniteStreaming, Error,
-			TEXT("Encountered a corrupt fixup chunk. Magic: %4X NumClusters: %d, NumClusterFixups: %d, NumHierarchyFixups: %d, This should never happen."),
+			TEXT("Encountered a corrupt fixup chunk. ResourceName: %s Magic: %4X NumClusters: %d, NumClusterFixups: %d, NumHierarchyFixups: %d, This should never happen."),
+			ResourceName,
 			FixupChunk.Header.Magic,
 			FixupChunk.Header.NumClusters,
 			FixupChunk.Header.NumClusterFixups,
@@ -1776,7 +1783,7 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, const FResou
 	LLM_SCOPE_BYTAG(Nanite);
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_ApplyFixup);
 
-	ValidateFixupChunk(FixupChunk);
+	ValidateFixupChunk(FixupChunk, Resources);
 	
 	const uint32 RuntimeResourceID = Resources.RuntimeResourceID;
 	const uint32 HierarchyOffset = Resources.HierarchyOffset;
@@ -2083,7 +2090,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 					SrcPtr = PendingPage.RequestBuffer.GetData();
 				}
 				
-				ValidateFixupChunk(*(const FFixupChunk*)SrcPtr);
+				ValidateFixupChunk(*(const FFixupChunk*)SrcPtr, *Resources);
 				const uint32 FixupChunkSize = ((const FFixupChunk*)SrcPtr)->GetSize();
 				FFixupChunk* FixupChunk = (FFixupChunk*)FMemory::Realloc(ResidentPageFixupChunks[PendingPage.GPUPageIndex], FixupChunkSize, sizeof(uint16));	// TODO: Get rid of this alloc. Can we come up with a tight conservative bound, so we could preallocate?
 				ResidentPageFixupChunks[PendingPage.GPUPageIndex] = FixupChunk;
@@ -2439,7 +2446,7 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 
 			const uint8* Ptr = Resources->RootData.GetData() + PageStreamingState.BulkOffset;
 			const FFixupChunk& FixupChunk = *(FFixupChunk*)Ptr;
-			ValidateFixupChunk(FixupChunk);
+			ValidateFixupChunk(FixupChunk, *Resources);
 			const uint32 FixupChunkSize = FixupChunk.GetSize();
 			const uint32 NumClusters = FixupChunk.Header.NumClusters;
 
