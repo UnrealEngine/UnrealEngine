@@ -430,7 +430,7 @@ extern "C"
 		info->Apply(uba::GetConfig());
 		info->rootDir = TStrdup(rootDir);
 		info->traceOutputFile = TStrdup(traceOutputFile);
-		info->disableCustomAllocator = disableCustomAllocator;
+		info->allowCustomAllocator = !disableCustomAllocator;
 		info->launchVisualizer = launchVisualizer;
 		info->resetCas = resetCas;
 		info->shouldWriteToDisk = writeToDisk;

@@ -217,7 +217,7 @@ namespace uba
 		table.GetValueAsString(extraInfo, TC("ExtraInfo"));
 		table.GetValueAsBool(logToFile, TC("LogToFile"));
 		table.GetValueAsBool(useUniqueId, TC("UseUniqueId"));
-		table.GetValueAsBool(disableCustomAllocator, TC("DisableCustomAllocator"));
+		table.GetValueAsBool(allowCustomAllocator, TC("AllowCustomAllocator"));
 		table.GetValueAsBool(launchVisualizer, TC("LaunchVisualizer"));
 		table.GetValueAsBool(allowMemoryMaps, TC("AllowMemoryMaps"));
 		table.GetValueAsBool(allowKeepFilesInMemory, TC("AllowKeepFilesInMemory"));
@@ -1557,7 +1557,7 @@ namespace uba
 		m_sessionDir.Append(PathSeparator);
 
 		m_runningRemote = runningRemote;
-		m_disableCustomAllocator = info.disableCustomAllocator;
+		m_allowCustomAllocator = info.allowCustomAllocator;
 		m_allowMemoryMaps = info.allowMemoryMaps;
 		m_allowKeepFilesInMemory = info.allowKeepFilesInMemory;
 		m_allowOutputFiles = info.allowOutputFiles;
@@ -1871,7 +1871,6 @@ namespace uba
 	ProcessHandle Session::InternalRunProcess(const ProcessStartInfo& startInfo, bool async, ProcessImpl* parent, bool enableDetour)
 	{
 		auto& si = const_cast<ProcessStartInfo&>(startInfo);
-		si.useCustomAllocator &= !m_disableCustomAllocator;
 		const tchar* originalLogFile = si.logFile;
 		
 		u32 processId = CreateProcessId();
@@ -1900,7 +1899,7 @@ namespace uba
 		auto process = new ProcessImpl(*this, processId, parent, enableDetour);
 		ProcessHandle h(process);
 		if (!process->Start(startInfo, m_runningRemote, env, async))
-			return {};
+			h = {};
 
 		si.logFile = originalLogFile;
 		return h;
@@ -2656,6 +2655,9 @@ namespace uba
 			if (crawlerType == DependencyCrawlerType_MsvcLinker || crawlerType == DependencyCrawlerType_ClangLinker)
 				RunDependencyCrawler(process);
 		}
+
+		if (!m_allowCustomAllocator)
+			startInfo.useCustomAllocator = false;
 
 		return true;
 	}

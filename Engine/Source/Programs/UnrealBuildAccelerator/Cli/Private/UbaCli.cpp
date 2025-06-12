@@ -1079,7 +1079,7 @@ namespace uba
 		info.detailedTrace = detailedTrace;
 		info.traceChildProcesses = traceChildProcesses;
 		info.launchVisualizer = launchVisualizer;
-		info.disableCustomAllocator = disableCustomAllocator;
+		info.allowCustomAllocator = !disableCustomAllocator;
 		//info.shouldWriteToDisk = shouldWriteToDisk;
 		info.rootDir = g_rootDir.data;
 		//info.traceName.Append(TCV("TESTTRACE"));

@@ -23,7 +23,7 @@ namespace uba
 		const tchar* extraInfo = nullptr;		// Extra info that will be stored in the trace info about the session
 		bool logToFile = false;					// Set to true to have all processes write a log file with function calls.
 		bool useUniqueId = true;				// If true, id of session will be "yymmdd_hhmmss". Otherwise "Debug"
-		bool disableCustomAllocator = false;	// Disable detouring of allocator inside processes.
+		bool allowCustomAllocator = true;		// Allow detouring of allocator inside processes.
 		bool launchVisualizer = false;			// Launch a UbaVisualizer process (this automatically enable trace)
 		bool allowMemoryMaps = IsWindows;		// Use memory maps where possible. Session creates memory maps of files that processes use
 		bool allowKeepFilesInMemory = IsWindows;// Allow detoured process to keep output files in memory and send them to session through file mapping handle

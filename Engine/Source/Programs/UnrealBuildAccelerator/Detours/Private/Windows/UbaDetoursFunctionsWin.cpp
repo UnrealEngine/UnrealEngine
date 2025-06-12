@@ -666,6 +666,12 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 	if (g_consoleStringIndex)
 		Shared_WriteConsole(L"\n", 1, 0);
 
+	#if TRACK_UCRT_ALLOC_ENABLED
+	StringBuffer<256> str;
+	str.Appendf(L"Alloc: %llu Realloc: %llu Free: %llu\n", g_allocCount.load(), g_reallocCount.load(), g_freeCount.load());
+	Shared_WriteConsole(str.data, str.count, 0);
+	#endif
+
 	if (g_trackInputsMem)
 		SendInput();
 
