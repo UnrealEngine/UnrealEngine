@@ -19,11 +19,13 @@
 #include "Framework/Application/SlateApplication.h"
 #include "TEDS/ChaosVDSelectionInterface.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
+#include "Utils/ChaosVDMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/SChaosVDTimelineWidget.h"
-#include "Widgets/SChaosVDViewportToolbar.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/STextBlock.h"
+#include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -478,19 +480,50 @@ TSharedRef<FEditorViewportClient> SChaosVDPlaybackViewport::MakeEditorViewportCl
 
 TSharedPtr<SWidget> SChaosVDPlaybackViewport::BuildViewportToolbar()
 {
-	// Build our toolbar level toolbar
-	TSharedRef< SChaosVDViewportToolbar > ToolBar = SNew(SChaosVDViewportToolbar, SharedThis(this));
+	const FName ToolbarName = "ChaosVDViewportToolbarBase";
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(ToolbarName))
+	{
+		UToolMenu* Toolbar = UToolMenus::Get()->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		Toolbar->StyleName = "ViewportToolbar";
+		
+		{
+			FToolMenuSection& LeftSection = Toolbar->AddSection("Left");
+			LeftSection.AddEntry(Chaos::VisualDebugger::Menus::CreateSettingsSubmenu());
+		}
+		
+		{
+			FToolMenuSection& RightSection = Toolbar->AddSection("Right");
+			RightSection.Alignment = EToolMenuSectionAlign::Last;
+			
+			RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));
+			RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+			RightSection.AddEntry(Chaos::VisualDebugger::Menus::CreateShowSubmenu());
+		}
+	}
 
-	return 
-		SNew(SVerticalBox)
-		.Visibility( EVisibility::SelfHitTestInvisible )
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(0, 1.0f, 0, 0)
-		.VAlign(VAlign_Top)
-		[
-			ToolBar
-		];
+	FToolMenuContext Context;
+	{
+		UUnrealEdViewportToolbarContext* ViewportContext = UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
+		ViewportContext->IsViewModeSupported.BindLambda([](EViewModeIndex ViewMode)
+		{
+			switch (ViewMode)
+			{
+			case VMI_Lit:
+			case VMI_Unlit:
+			case VMI_Lit_Wireframe:
+			case VMI_BrushWireframe:
+				return true;
+			default:
+				return false;
+			}
+		});
+		
+		Context.AddObject(ViewportContext);
+		Context.AppendCommandList(GetCommandList());
+	}
+
+	return UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
 }
 
 void SChaosVDPlaybackViewport::HandlePlaybackControllerDataUpdated(TWeakPtr<FChaosVDPlaybackController> InController)

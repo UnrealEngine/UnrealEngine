@@ -27,6 +27,7 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, DoesViewModeMenuShowSectionDelegate, EHid
 }
 
 class SEditorViewport;
+struct FToolMenuContext;
 
 UCLASS(MinimalAPI)
 class UUnrealEdViewportToolbarContext : public UObject
@@ -57,6 +58,8 @@ public:
 	 * Identifier for the Preview Settings Tab
 	 */
 	FTabId PreviewSettingsTabId;
+	
+	static UE_API TSharedPtr<SEditorViewport> GetEditorViewport(const FToolMenuContext& Context);
 	
 	UE_API virtual TSharedPtr<IPreviewProfileController> GetPreviewProfileController() const;
 	

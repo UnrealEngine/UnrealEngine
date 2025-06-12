@@ -17,10 +17,10 @@
 #include "Utils/ChaosVDUserInterfaceUtils.h"
 #include "Visualizers/ChaosVDDebugDrawUtils.h"
 #include "Widgets/SChaosVDEnumFlagsMenu.h"
-#include "Widgets/SChaosVDViewportToolbar.h"
 #include "Chaos/ImplicitObject.h"
 #include "Chaos/ImplicitObjectScaled.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
+#include "Utils/ChaosVDMenus.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -69,7 +69,7 @@ void FChaosVDParticleDataComponentVisualizer::RegisterVisualizerMenus()
 		return;
 	}
 
-	if (UToolMenu* Menu = ToolMenus->ExtendMenu(SChaosVDViewportToolbar::ShowMenuName))
+	if (UToolMenu* Menu = ToolMenus->ExtendMenu(Chaos::VisualDebugger::Menus::ShowMenuName))
 	{
 		FToolMenuSection& Section = Menu->AddSection("ParticleVisualization.Show", LOCTEXT("ParticleVisualizationShowMenuLabel", "Particle Visualization"));
 

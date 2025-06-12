@@ -5,8 +5,18 @@
 #include "SEditorViewport.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
+#include "ToolMenuContext.h"
 
 #define LOCTEXT_NAMESPACE "UnrealEdViewportToolbar"
+
+TSharedPtr<SEditorViewport> UUnrealEdViewportToolbarContext::GetEditorViewport(const FToolMenuContext& Context)
+{
+	if (const UUnrealEdViewportToolbarContext* ContextObject = Context.FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		return ContextObject->Viewport.Pin();
+	}
+	return nullptr;
+}
 
 TSharedPtr<IPreviewProfileController> UUnrealEdViewportToolbarContext::GetPreviewProfileController() const
 {
