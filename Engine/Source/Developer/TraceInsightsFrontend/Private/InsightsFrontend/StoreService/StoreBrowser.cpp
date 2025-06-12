@@ -604,7 +604,7 @@ void FStoreBrowser::UpdateMetadata(TSharedPtr<FStoreBrowserTraceInfo> TraceInfoP
 
 		UE::Trace::IInDataStream* Inner;
 		FStoreBrowserTraceInfo* Trace;
-		double TimeLimit = 1.0;
+		double TimeLimit = 1.0; // [seconds]
 		UE::Insights::FStopwatch Stopwatch;
 		int32 BytesRead = 0;
 		EReadStatus Status = EReadStatus::Ready;
@@ -620,6 +620,9 @@ void FStoreBrowser::UpdateMetadata(TSharedPtr<FStoreBrowserTraceInfo> TraceInfoP
 	UE::Trace::FAnalysisContext Context;
 	Context.AddAnalyzer(Analyzer);
 	Context.Process(DataStream).Wait();
+
+	TraceData.Reset();
+	DataStream.Inner = nullptr;
 
 	// Update the FStoreBrowserTraceInfo object.
 	if (Trace.MetadataUpdateCount != 0)

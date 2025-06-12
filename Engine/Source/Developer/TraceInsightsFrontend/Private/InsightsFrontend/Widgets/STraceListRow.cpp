@@ -41,8 +41,8 @@ const FName FTraceListColumns::Status(TEXT("Status"));
 
 void STraceListRow::Construct(const FArguments& InArgs, TSharedPtr<FTraceViewModel> InTrace, TSharedRef<STraceStoreWindow> InParentWidget, const TSharedRef<STableViewBase>& InOwnerTableView)
 {
-	WeakTrace = MoveTemp(InTrace);
-	WeakParentWidget = InParentWidget;
+	WeakTrace = InTrace.ToWeakPtr();
+	WeakParentWidget = InParentWidget.ToWeakPtr();
 
 	SMultiColumnTableRow<TSharedPtr<FTraceViewModel>>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
 }
