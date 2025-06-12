@@ -1379,10 +1379,10 @@ namespace RayTracing
 					if (SceneInfo->GetRayTracingLODDataNum() > uint32(LODIndex))
 					{
 						const FPrimitiveSceneInfo::FRayTracingLODData& RTLODData = SceneInfo->GetRayTracingLODData(LODIndex);
-
-						ensure(RTLODData.SBTAllocation);
 						if (RTLODData.SBTAllocation == nullptr)
 						{
+							// No SBT allocation if no valid segments (see logic FRayTracingShaderBindingTable::AllocateStaticRange)
+							ensure(RTLODData.CachedMeshCommandFlags.bAllSegmentsDecal && !(RTLODData.CachedMeshCommandFlags.bAnySegmentsDecal && !RayTracing::ShouldExcludeDecals()));
 							return;
 						}
 						const bool bUsesLightingChannels = bLightingChannelsUsingAHS && PrimitiveRayTracingData.bUsesLightingChannels;
