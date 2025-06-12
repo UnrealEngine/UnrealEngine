@@ -92,8 +92,8 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	Params.DeltaSeconds = DeltaSeconds;
 	Params.TurningRate = SharedSettings->TurningRate;
 	Params.TurningBoost = SharedSettings->TurningBoost;
-	Params.MaxSpeed = SharedSettings->MaxSpeed;
-	Params.Acceleration = SharedSettings->Acceleration;
+	Params.MaxSpeed = GetMaxSpeed();
+	Params.Acceleration = GetAcceleration();
 	Params.Deceleration = FallingDeceleration;
 	Params.WorldToGravityQuat = WorldToGravityTransform;
 	Params.bUseAccelerationForVelocityMove = SharedSettings->bUseAccelerationForVelocityMove;
@@ -129,16 +129,16 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
 		SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
 
-		if (FloorResult.HitResult.IsValidBlockingHit() && FloorResult.HitResult.Normal.Dot(DefaultSimInputs->UpDir) > UE::MoverUtils::VERTICAL_SLOPE_NORMAL_MAX_DOT && !FloorResult.IsWalkableFloor())
-		{
-			// If acceleration is into the wall, limit contribution.
-			if (FVector::DotProduct(Params.MoveInput, FloorResult.HitResult.Normal) < 0.f)
-			{
-				// Allow movement parallel to the wall, but not into it because that may push us up.
-				const FVector FallingHitNormal = FVector::VectorPlaneProject(FloorResult.HitResult.Normal, -DefaultSimInputs->UpDir).GetSafeNormal();
-				Params.MoveInput = FVector::VectorPlaneProject(Params.MoveInput, FallingHitNormal);
-			}
-		}
+		//if (FloorResult.HitResult.IsValidBlockingHit() && FloorResult.HitResult.Normal.Dot(DefaultSimInputs->UpDir) > UE::MoverUtils::VERTICAL_SLOPE_NORMAL_MAX_DOT && !FloorResult.IsWalkableFloor())
+		//{
+		//	// If acceleration is into the wall, limit contribution.
+		//	if (FVector::DotProduct(Params.MoveInput, FloorResult.HitResult.Normal) < 0.f)
+		//	{
+		//		// Allow movement parallel to the wall, but not into it because that may push us up.
+		//		const FVector FallingHitNormal = FVector::VectorPlaneProject(FloorResult.HitResult.Normal, -DefaultSimInputs->UpDir).GetSafeNormal();
+		//		Params.MoveInput = FVector::VectorPlaneProject(Params.MoveInput, FallingHitNormal);
+		//	}
+		//}
 	}
 
 	OutProposedMove = UAirMovementUtils::ComputeControlledFreeMove(Params);
@@ -198,6 +198,7 @@ void UChaosFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 	FVector TargetPos = StartingSyncState->GetLocation_WorldSpace() + TargetVel * DeltaSeconds;
 
 	OutputState.MovementEndState.RemainingMs = 0.0f;
+	OutputState.MovementEndState.NextModeName = Params.StartState.SyncState.MovementMode;
 	OutputSyncState.MoveDirectionIntent = ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector;
 	OutputSyncState.SetTransforms_WorldSpace(
 		TargetPos,

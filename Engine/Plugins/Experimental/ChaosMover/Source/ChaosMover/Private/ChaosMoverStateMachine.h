@@ -13,11 +13,11 @@ class UChaosMoverSimulation;
 
 namespace UE::ChaosMover
 {
-	class CHAOSMOVER_API FMoverStateMachine
+	class FMoverStateMachine
 	{
 	public:
-		FMoverStateMachine();
-		virtual ~FMoverStateMachine();
+		CHAOSMOVER_API FMoverStateMachine();
+		CHAOSMOVER_API virtual ~FMoverStateMachine();
 
 		struct FInitParams
 		{
@@ -25,40 +25,44 @@ namespace UE::ChaosMover
 			TWeakObjectPtr<UNullMovementMode> NullMovementMode;
 			TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateMovementModeTransition;
 		};
-		void Init(const FInitParams& Params);
+		CHAOSMOVER_API void Init(const FInitParams& Params);
 
-		void RegisterMovementMode(FName ModeName, TWeakObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode = false);
+		CHAOSMOVER_API void RegisterMovementMode(FName ModeName, TWeakObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode = false);
 
-		void UnregisterMovementMode(FName ModeName);
-		void ClearAllMovementModes();
+		CHAOSMOVER_API void UnregisterMovementMode(FName ModeName);
+		CHAOSMOVER_API void ClearAllMovementModes();
 
-		void RegisterGlobalTransition(TWeakObjectPtr<UBaseMovementModeTransition> Transition);
-		void UnregisterGlobalTransition(TWeakObjectPtr<UBaseMovementModeTransition> Transition);
-		void ClearAllGlobalTransitions();
+		CHAOSMOVER_API void RegisterGlobalTransition(TWeakObjectPtr<UBaseMovementModeTransition> Transition);
+		CHAOSMOVER_API void UnregisterGlobalTransition(TWeakObjectPtr<UBaseMovementModeTransition> Transition);
+		CHAOSMOVER_API void ClearAllGlobalTransitions();
 
-		FName GetDefaultModeName() const;
-		void SetDefaultMode(FName NewDefaultModeName);
+		CHAOSMOVER_API FName GetDefaultModeName() const;
+		CHAOSMOVER_API void SetDefaultMode(FName NewDefaultModeName);
 
-		void QueueNextMode(FName DesiredNextModeName, bool bShouldReenter = false);
-		void SetModeImmediately(FName DesiredModeName, bool bShouldReenter = false);
-		void ClearQueuedMode();
+		CHAOSMOVER_API void QueueNextMode(FName DesiredNextModeName, bool bShouldReenter = false);
+		CHAOSMOVER_API void SetModeImmediately(FName DesiredModeName, bool bShouldReenter = false);
+		CHAOSMOVER_API void ClearQueuedMode();
 
-		void OnSimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState);
-		void OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);
-		void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
+		CHAOSMOVER_API void OnSimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState);
+		CHAOSMOVER_API void OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& InvalidSyncState, const FMoverSyncState& NewSyncState);
 
 		FName GetCurrentModeName() const
 		{
 			return CurrentModeName;
 		}
 
-		const TWeakObjectPtr<UBaseMovementMode> GetCurrentMode() const;
+		CHAOSMOVER_API const TWeakObjectPtr<UBaseMovementMode> GetCurrentMode() const;
+		CHAOSMOVER_API const TWeakObjectPtr<UBaseMovementMode> FindMovementMode(FName ModeName) const;
+		CHAOSMOVER_API TWeakObjectPtr<UBaseMovementMode> FindMovementMode_Mutable(FName ModeName);
 
-		const TWeakObjectPtr<UBaseMovementMode> FindMovementMode(FName ModeName) const;
+		CHAOSMOVER_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
 
-		void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
+		CHAOSMOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Effect);
 
-		void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Effect);
+		CHAOSMOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
+		CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
+		CHAOSMOVER_API const FMovementModifierBase* FindQueuedModifier(FMovementModifierHandle ModifierHandle) const;
+		CHAOSMOVER_API const FMovementModifierBase* FindQueuedModifierByType(const UScriptStruct* ModifierType) const;
 
 		void SetOwnerActorName(const FString& InOwnerActorName);
 		void SetOwnerActorLocalNetRole(ENetRole InOwnerActorLocalNetRole);
@@ -85,12 +89,25 @@ namespace UE::ChaosMover
 		/** Effects that are queued to be applied to the simulation at the start of the next sim subtick or at the end of this tick */
 		TArray<TSharedPtr<FInstantMovementEffect>> QueuedInstantEffects;
 
+		/** Modifiers that are queued to be added to the simulation at the start of the next sim subtick. */
+		TArray<TSharedPtr<FMovementModifierBase>> QueuedMovementModifiers;
+
+		/** Modifiers that are to be canceled at the start of the next sim subtick. */
+		TArray<FMovementModifierHandle> ModifiersToCancel;
+
+		// Internal-use-only tick data structs, for efficiency since they typically have the same contents from frame to frame
+		FMoverTickStartData WorkingSubstepStartData;
+		FSimulationTickParams WorkingSimTickParams;
+
 		TWeakObjectPtr<UChaosMoverSimulation> Simulation;
 
 	private:
 		void ConstructDefaultModes();
 		void AdvanceToNextMode();
 		void FlushQueuedMovesToGroup(FLayeredMoveGroup& Group);
+		void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
+		void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
+		bool HasAnyInstantEffectsQueued() const;
 		bool ApplyInstantEffects(const FMoverTickStartData& SubstepStartData, const FMoverTimeStep& SubTimeStep, FMoverSyncState& OutputState);
 	
 		float InternalSimTimeMs = 0.0f;

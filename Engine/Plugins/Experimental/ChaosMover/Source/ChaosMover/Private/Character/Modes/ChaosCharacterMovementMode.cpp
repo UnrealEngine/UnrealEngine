@@ -4,6 +4,7 @@
 
 #include "Chaos/Character/CharacterGroundConstraintSettings.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
+#include "ChaosMover/ChaosMoverLog.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
@@ -99,4 +100,54 @@ float UChaosCharacterMovementMode::GetMaxWalkSlopeCosine() const
 	}
 
 	return 0.707f;
+}
+
+float UChaosCharacterMovementMode::GetMaxSpeed() const
+{
+	if (MaxSpeedOverride.IsSet())
+	{
+		return MaxSpeedOverride.GetValue();
+	}
+	else if (const USharedChaosCharacterMovementSettings* SharedSettingsPtr = SharedSettings.Get())
+	{
+		return SharedSettingsPtr->MaxSpeed;
+	}
+
+	UE_LOG(LogChaosMover, Warning, TEXT("Invalid max speed on ChaosCharacterMoverComponent"));
+	return 0.0f;
+}
+
+void UChaosCharacterMovementMode::OverrideMaxSpeed(float Value)
+{
+	MaxSpeedOverride = Value;
+}
+
+void UChaosCharacterMovementMode::ClearMaxSpeedOverride()
+{
+	MaxSpeedOverride.Reset();
+}
+
+float UChaosCharacterMovementMode::GetAcceleration() const
+{
+	if (AccelerationOverride.IsSet())
+	{
+		return AccelerationOverride.GetValue();
+	}
+	else if (const USharedChaosCharacterMovementSettings* SharedSettingsPtr = SharedSettings.Get())
+	{
+		return SharedSettingsPtr->Acceleration;
+	}
+	
+	UE_LOG(LogChaosMover, Warning, TEXT("Invalid acceleration on ChaosCharacterMoverComponent"));
+	return 0.0f;
+}
+
+void UChaosCharacterMovementMode::OverrideAcceleration(float Value)
+{
+	AccelerationOverride = Value;
+}
+
+void UChaosCharacterMovementMode::ClearAccelerationOverride()
+{
+	AccelerationOverride.Reset();
 }

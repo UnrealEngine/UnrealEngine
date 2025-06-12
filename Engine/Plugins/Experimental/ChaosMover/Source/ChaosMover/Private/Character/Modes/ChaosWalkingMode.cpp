@@ -120,8 +120,8 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	Params.GroundNormal = MovementNormal;
 	Params.TurningRate = SharedSettings->TurningRate;
 	Params.TurningBoost = SharedSettings->TurningBoost;
-	Params.MaxSpeed = SharedSettings->MaxSpeed;
-	Params.Acceleration = SharedSettings->Acceleration;
+	Params.MaxSpeed = GetMaxSpeed();
+	Params.Acceleration = GetAcceleration();
 	Params.Deceleration = SharedSettings->Deceleration;
 	Params.DeltaSeconds = DeltaSeconds;
 	Params.WorldToGravityQuat = WorldToGravityTransform;
@@ -277,6 +277,7 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 	}
 	
 	OutputState.MovementEndState.RemainingMs = 0.0f;
+	OutputState.MovementEndState.NextModeName = Params.StartState.SyncState.MovementMode;
 	OutputSyncState.MoveDirectionIntent = ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector;
 }
 

@@ -150,4 +150,44 @@ namespace UE::ChaosMover::Utils
 		Internal::GetWaterResultFromHitResults_Internal(Hits, Params.Location, Params.TargetHeight, OutWaterResult);
 	}
 
+	bool CapsuleOverlapTest_Internal(const FCapsuleOverlapTestParams& Params)
+	{
+		Chaos::EnsureIsInPhysicsThreadContext();
+
+		TArray<FHitResult> Hits;
+
+		FVector Start = Params.Location - (Params.CapsuleHalfHeight -  Params.CapsuleRadius) * Params.UpDir;
+		FVector End = Params.Location + (Params.CapsuleHalfHeight - Params.CapsuleRadius) * Params.UpDir;
+		FHitResult OutHit;
+		if (Chaos::Private::FGenericPhysicsInterface_Internal::SpherecastMulti(Params.World, Params.CapsuleRadius, Hits, Start, End, Params.CollisionChannel, Params.QueryParams, Params.ResponseParams))
+		{
+			OutHit = Hits.Last();
+		}
+
+		bool bBlockingHitFound = false;
+		if (OutHit.bBlockingHit)
+		{
+			if (!Params.bBlockOnDynamic)
+			{
+				Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+				bBlockingHitFound = !Interface.AreAllDynamic({ OutHit.PhysicsObject });
+			}
+			else
+			{
+				bBlockingHitFound = true;
+			}
+		}
+
+#if CHAOSMOVER_DEBUG_DRAW
+		if (CVars::bDrawOverlapQueries)
+		{
+			const FVector Center = Params.Location;
+			const FColor Color = bBlockingHitFound ? FColor::Purple : FColor::Turquoise;
+			Chaos::FDebugDrawQueue::GetInstance().DrawDebugCapsule(Center, Params.CapsuleHalfHeight, Params.CapsuleRadius, FQuat::Identity, Color, false, -1.f, 10, 1.0f);
+		}
+#endif
+
+		return bBlockingHitFound;
+	}
+
 } // namespace UE::ChaosMover::Utils

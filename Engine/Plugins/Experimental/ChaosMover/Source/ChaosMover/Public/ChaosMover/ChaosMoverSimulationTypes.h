@@ -3,7 +3,10 @@
 #pragma once
 
 #include "Chaos/Declares.h"
+#include "Chaos/ImplicitObject.h"
+#include "Chaos/PhysicsObject.h"
 #include "CollisionQueryParams.h"
+#include "DefaultMovementSet/MovementModifiers/StanceModifier.h"
 #include "MoverSimulationTypes.h"
 
 #include "ChaosMoverSimulationTypes.generated.h"
@@ -126,17 +129,23 @@ struct CHAOSMOVER_API FChaosMoverSimulationDefaultInputs : public FMoverDataStru
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=ChaosMover)
 	FVector UpDir;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=ChaosMover)
 	FVector Gravity;
+
 	Chaos::FPhysicsObjectHandle PhysicsObject;
 	AActor* OwningActor;
 	UWorld* World;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=ChaosMover)
 	float PhysicsObjectGravity;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=ChaosMover)
 	float PawnCollisionHalfHeight;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=ChaosMover)
 	float PawnCollisionRadius;
+
 	ECollisionChannel CollisionChannel;
 };
 
@@ -162,6 +171,24 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = ChaosMover)
 	virtual bool ShouldCharacterRemainUpright() const = 0;
+
+	UFUNCTION(BlueprintCallable, Category = ChaosMover)
+	virtual float GetMaxSpeed() const = 0;
+
+	UFUNCTION(BlueprintCallable, Category = ChaosMover)
+	virtual void OverrideMaxSpeed(float Value) = 0;
+
+	UFUNCTION(BlueprintCallable, Category = ChaosMover)
+	virtual void ClearMaxSpeedOverride() = 0;
+
+	UFUNCTION(BlueprintCallable, Category = ChaosMover)
+	virtual float GetAcceleration() const = 0;
+
+	UFUNCTION(BlueprintCallable, Category = ChaosMover)
+	virtual void OverrideAcceleration(float Value) = 0;
+
+	UFUNCTION(BlueprintCallable, Category = ChaosMover)
+	virtual void ClearAccelerationOverride() = 0;
 };
 
 // Interface for mover modes moving on ground like characters, using a character ground constraint
@@ -176,6 +203,7 @@ class IChaosCharacterConstraintMovementModeInterface
 	GENERATED_BODY()
 
 public:
+	virtual float GetTargetHeight() const = 0;
 	virtual bool ShouldEnableConstraint() const = 0;
 	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const = 0;
 };
@@ -191,4 +219,26 @@ enum class EChaosMoverVelocityEffectMode : uint8
 
 	/** Apply as an override velocity */
 	OverrideVelocity,
+};
+
+USTRUCT()
+struct FStanceModifiedEventData : public FMoverSimulationEventData
+{
+	GENERATED_BODY()
+
+	FStanceModifiedEventData(float InEventTimeMs, EStanceMode InOldStance, EStanceMode InNewStance, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+		: FMoverSimulationEventData(InEventTimeMs, InEventProcessedCallback)
+		, OldStance(InOldStance)
+		, NewStance(InNewStance)
+	{
+	}
+	FStanceModifiedEventData() {}
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return FStanceModifiedEventData::StaticStruct();
+	}
+
+	EStanceMode OldStance = EStanceMode::Invalid;
+	EStanceMode NewStance = EStanceMode::Invalid;
 };

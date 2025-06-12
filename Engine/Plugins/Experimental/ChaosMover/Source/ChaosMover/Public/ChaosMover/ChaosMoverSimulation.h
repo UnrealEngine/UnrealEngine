@@ -45,12 +45,35 @@ public:
 	UFUNCTION(BlueprintPure, Category = Mover)
 	CHAOSMOVER_API const UBaseMovementMode* FindMovementModeByName(const FName& Name) const;
 
+	UFUNCTION(BlueprintPure, Category = Mover)
+	CHAOSMOVER_API UBaseMovementMode* FindMovementModeByName_Mutable(const FName& Name);
+
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "EffectAsRawData", AllowAbstract = "false", DisplayName = "Queue Instant Movement Effect"))
 	void K2_QueueInstantMovementEffect(UPARAM(DisplayName = "Instant Movement Effect") const int32& EffectAsRawData);
 	DECLARE_FUNCTION(execK2_QueueInstantMovementEffect);
 
 	// Queue a Instant Movement Effect to take place at the end of this frame or start of the next subtick - whichever happens first
 	CHAOSMOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Move);
+
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "MoveAsRawData", AllowAbstract = "false", DisplayName = "Queue Movement Modifier"))
+	CHAOSMOVER_API FMovementModifierHandle K2_QueueMovementModifier(UPARAM(DisplayName = "Movement Modifier") const int32& MoveAsRawData);
+	DECLARE_FUNCTION(execK2_QueueMovementModifier);
+
+	// Queue a Movement Modifier to start during the next simulation frame.
+	CHAOSMOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
+
+	// Find movement modifier by type (returns the first modifier it finds). Returns nullptr if the modifier couldn't be found
+	CHAOSMOVER_API const FMovementModifierBase* FindMovementModifierByType(const UScriptStruct* DataStructType) const;
+
+	/** Find a movement modifier of a specific type in this components movement modifiers. If not found, null will be returned. */
+	template <typename ModifierT = FMovementModifierBase UE_REQUIRES(std::is_base_of_v<FMovementModifierBase, ModifierT>)>
+	CHAOSMOVER_API const ModifierT* FindMovementModifierByType() const { return static_cast<const ModifierT*>(FindMovementModifierByType(ModifierT::StaticStruct())); }
+
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
+
+	UFUNCTION(BlueprintPure, Category = Mover, meta = (Keywords = "HasTag"))
+	CHAOSMOVER_API bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
 
 	struct FInitParams
 	{
@@ -73,7 +96,7 @@ public:
 	CHAOSMOVER_API void Init(const FInitParams& InitParams);
 	CHAOSMOVER_API void Deinit();
 
-	CHAOSMOVER_API void ProcessInputs(int32 PhysicsStep, const UE::ChaosMover::FSimulationInputData& InputData);
+	CHAOSMOVER_API void ProcessInputs(int32 PhysicsStep, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
 	CHAOSMOVER_API void SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
 	CHAOSMOVER_API void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const;
 
@@ -103,6 +126,7 @@ protected:
 	CHAOSMOVER_API virtual void OnSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
 	CHAOSMOVER_API virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 	CHAOSMOVER_API virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const;
+	CHAOSMOVER_API virtual void OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState);
 
 	// Character-like movement sim steps
 	CHAOSMOVER_API virtual void PreSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
@@ -169,7 +193,9 @@ protected:
 
 private:
 	FMoverInputCmdContext NetInputCmd;
+	FMoverSyncState NetSyncState;
 	TArray<TSharedPtr<FMoverSimulationEventData>> Events;
 
 	bool bInputCmdOverridden = false;
+	bool bSyncStateOverridden = false;
 };

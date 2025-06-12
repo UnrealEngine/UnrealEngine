@@ -9,6 +9,7 @@
 #include "ChaosMover/Character/Modes/ChaosWalkingMode.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
+#include "GameFramework/Pawn.h"
 
 UChaosCharacterMoverComponent::UChaosCharacterMoverComponent()
 {
@@ -25,6 +26,12 @@ UChaosCharacterMoverComponent::UChaosCharacterMoverComponent()
 	BackendClass = UChaosMoverBackendComponent::StaticClass();
 }
 
+void UChaosCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd)
+{
+	// This overrides the base class to make sure that it doesn't do anything. We do this
+	// because the stance modifier and jump handling of the base is not async physics friendly
+}
+
 void UChaosCharacterMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& EventData)
 {
 	Super::ProcessSimulationEvent(EventData);
@@ -32,6 +39,10 @@ void UChaosCharacterMoverComponent::ProcessSimulationEvent(const FMoverSimulatio
 	if (const FLandedEventData* LandedData = EventData.CastTo<FLandedEventData>())
 	{
 		OnLanded.Broadcast(LandedData->NewModeName, LandedData->HitResult);
+	}
+	if (const FStanceModifiedEventData* StanceModifiedEvent = EventData.CastTo<FStanceModifiedEventData>())
+	{
+		OnStanceModified(*StanceModifiedEvent);
 	}
 }
 
@@ -44,7 +55,7 @@ void UChaosCharacterMoverComponent::DoQueueNextMode(FName DesiredModeName, bool 
 		const FName NextModeName = QueuedModeTransitionName;
 		if (NextModeName != NAME_None)
 		{
-			UE_LOG(LogMover, Log, TEXT("%s (%s) Overwriting of queued mode change (%s) with (%s)"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(GetOwner()->GetLocalRole()), *NextModeName.ToString(), *DesiredModeName.ToString());
+			UE_LOG(LogChaosMover, Log, TEXT("%s (%s) Overwriting of queued mode change (%s) with (%s)"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(GetOwner()->GetLocalRole()), *NextModeName.ToString(), *DesiredModeName.ToString());
 		}
 	}
 
@@ -103,10 +114,70 @@ void UChaosCharacterMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMover
 
 		ClearQueuedMode();
 	}
+
+	if (bCrouchInputPending)
+	{
+		if ((bWantsToCrouch && CanCrouch()) || !bWantsToCrouch)
+		{
+			FChaosMoverCrouchInputs& CrouchInputs = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMoverCrouchInputs>();
+			CrouchInputs.bWantsToCrouch = bWantsToCrouch;
+		}
+
+		bCrouchInputPending = false;
+	}
+
+	if (bCancelMovementOverrides)
+	{
+		FChaosMovementSettingsOverridesRemover& MovementSettingsRemover = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMovementSettingsOverridesRemover>();
+		MovementSettingsRemover.ModeName = ModeToOverrideSettings;
+
+		bCancelMovementOverrides = false;
+	}
+
+	if (bOverrideMovementSettings)
+	{
+		FChaosMovementSettingsOverrides& MovementSettings = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMovementSettingsOverrides>();
+		MovementSettings.MaxSpeedOverride = MaxSpeedOverride;
+		MovementSettings.AccelerationOverride = AccelerationOverride;
+		MovementSettings.ModeName = ModeToOverrideSettings;
+
+		bOverrideMovementSettings = false;
+	}
 }
 
 void UChaosCharacterMoverComponent::Launch(const FVector& VelocityOrImpulse, EChaosMoverVelocityEffectMode Mode)
 {
 	LaunchVelocityOrImpulse = VelocityOrImpulse;
 	LaunchMode = Mode;
+}
+
+void UChaosCharacterMoverComponent::Crouch()
+{
+	Super::Crouch();
+	bCrouchInputPending = true;
+}
+
+void UChaosCharacterMoverComponent::UnCrouch()
+{
+	Super::UnCrouch();
+	bCrouchInputPending = true;
+}
+
+void UChaosCharacterMoverComponent::OnStanceModified(const FStanceModifiedEventData& EventData)
+{
+	OnStanceChanged.Broadcast(EventData.OldStance, EventData.NewStance);
+}
+
+void UChaosCharacterMoverComponent::OverrideMovementSettings(const FChaosMovementSettingsOverrides Overrides)
+{
+	ModeToOverrideSettings = Overrides.ModeName;
+	MaxSpeedOverride = FMath::Max(Overrides.MaxSpeedOverride, 0.0f);
+	AccelerationOverride = FMath::Max(Overrides.AccelerationOverride, 0.0f);
+	bOverrideMovementSettings = true;
+}
+
+void UChaosCharacterMoverComponent::CancelMovementSettingsOverrides(FName ModeName)
+{
+	ModeToOverrideSettings = ModeName;
+	bCancelMovementOverrides = true;
 }

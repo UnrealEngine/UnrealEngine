@@ -20,10 +20,13 @@ namespace UE::ChaosMover
 			return;
 		}
 
-		auto LambdaParallelUpdate = [&AsyncInput, PhysicsStep](int32 Idx) {
+		FMoverTimeStep TimeStep;
+		GeCurrentMoverTimeStep(AsyncInput, TimeStep);
+
+		auto LambdaParallelUpdate = [&TimeStep, &AsyncInput, PhysicsStep](int32 Idx) {
 			if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = AsyncInput->Backends[Idx].Pin())
 			{
-				Backend->GetSimulation()->ProcessInputs(PhysicsStep, AsyncInput->InputData[Idx]);
+				Backend->GetSimulation()->ProcessInputs(PhysicsStep, TimeStep, AsyncInput->InputData[Idx]);
 			}
 			};
 

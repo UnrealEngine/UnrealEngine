@@ -79,8 +79,8 @@ void UChaosFlyingMode::GenerateMove_Implementation(const FMoverTickStartData& St
 	Params.PriorOrientation = StartingSyncState->GetOrientation_WorldSpace();
 	Params.TurningRate = SharedSettings->TurningRate;
 	Params.TurningBoost = SharedSettings->TurningBoost;
-	Params.MaxSpeed = SharedSettings->MaxSpeed;
-	Params.Acceleration = SharedSettings->Acceleration;
+	Params.MaxSpeed = GetMaxSpeed();
+	Params.Acceleration = GetAcceleration();
 	Params.Deceleration = SharedSettings->Deceleration;
 	Params.DeltaSeconds = DeltaSeconds;
 	Params.WorldToGravityQuat = WorldToGravityTransform;
@@ -127,6 +127,7 @@ void UChaosFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 	FVector TargetPos = StartingSyncState->GetLocation_WorldSpace() + TargetVel * DeltaSeconds;
 
 	OutputState.MovementEndState.RemainingMs = 0.0f;
+	OutputState.MovementEndState.NextModeName = Params.StartState.SyncState.MovementMode;
 	OutputSyncState.MoveDirectionIntent = ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector;
 	OutputSyncState.SetTransforms_WorldSpace(
 		TargetPos,

@@ -198,8 +198,8 @@ void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 		Params.PriorOrientation = StartingSyncState->GetOrientation_WorldSpace();
 		Params.TurningRate = SharedSettings->TurningRate;
 		Params.TurningBoost = SharedSettings->TurningBoost;
-		Params.MaxSpeed = SharedSettings->MaxSpeed;
-		Params.Acceleration = SharedSettings->Acceleration;
+		Params.MaxSpeed = GetMaxSpeed();
+		Params.Acceleration = GetAcceleration();
 		Params.Deceleration = SharedSettings->Deceleration;
 		Params.DeltaSeconds = DeltaSeconds;
 		Params.MoveSpeed = WaterSpeed;
@@ -256,4 +256,5 @@ void UChaosSwimmingMode::SimulationTick_Implementation(const FSimulationTickPara
 		TargetVel);
 
 	OutputState.MovementEndState.RemainingMs = 0.0f;
+	OutputState.MovementEndState.NextModeName = Params.StartState.SyncState.MovementMode;
 }

@@ -12,6 +12,7 @@
 #include "ChaosMover/ChaosMovementModeTransition.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/Character/ChaosCharacterInputs.h"
 #include "ChaosMover/Utilities/ChaosGroundMovementUtils.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
@@ -69,6 +70,11 @@ const UBaseMovementMode* UChaosMoverSimulation::FindMovementModeByName(const FNa
 	return StateMachine.FindMovementMode(Name).Get();
 }
 
+UBaseMovementMode* UChaosMoverSimulation::FindMovementModeByName_Mutable(const FName& Name)
+{
+	return StateMachine.FindMovementMode_Mutable(Name).Get();
+}
+
 void UChaosMoverSimulation::ApplyNetInputData(const FMoverInputCmdContext& InNetInputCmd)
 {
 	NetInputCmd = InNetInputCmd;
@@ -82,12 +88,13 @@ void UChaosMoverSimulation::BuildNetInputData(FMoverInputCmdContext& OutNetInput
 
 void UChaosMoverSimulation::ApplyNetStateData(const FMoverSyncState& InNetSyncState)
 {
-	CurrentSyncState = InNetSyncState;
+	NetSyncState = InNetSyncState;
+	bSyncStateOverridden = true;
 }
 
 void UChaosMoverSimulation::BuildNetStateData(FMoverSyncState& OutNetSyncState) const
 {
-	OutNetSyncState = CurrentSyncState;
+	OutNetSyncState = NetSyncState;
 }
 
 void UChaosMoverSimulation::Init(const FInitParams& InitParams)
@@ -166,7 +173,7 @@ void UChaosMoverSimulation::OnDeinit()
 
 }
 
-void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const UE::ChaosMover::FSimulationInputData& InputData)
+void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
 {
 	Chaos::EnsureIsInPhysicsThreadContext();
 
@@ -182,6 +189,23 @@ void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const UE::ChaosMove
 	{
 		NetInputCmd = InputData.InputCmd;
 	}
+
+	// Sync state is overwritten by network physics for sim proxies and for resimulation
+	// In either case we rollback the simulation to invalidate the blackboard and reset
+	// the state machine based on the new state
+	if (bSyncStateOverridden)
+	{
+		const FMoverSyncState PrevSyncState = CurrentSyncState;
+		CurrentSyncState = NetSyncState;
+		OnSimulationRollback(TimeStep, PrevSyncState);
+		bSyncStateOverridden = false;
+	}
+	else
+	{
+		NetSyncState = CurrentSyncState;
+	}
+
+	
 }
 
 void UChaosMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
@@ -271,6 +295,34 @@ void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMove
 		CharacterDefaultInputs.SuggestedMovementMode = NAME_None;
 	}
 
+	if (const FChaosMovementSettingsOverrides* MovementSettingsOverride = InputData.InputCmd.InputCollection.FindDataByType<FChaosMovementSettingsOverrides>())
+	{
+		// If the override contains a mode name find that mode to override. Otherwise take the latest mode,
+		// or the pending mode if a new one has been set
+		TWeakObjectPtr<UBaseMovementMode> ModePtr = !MovementSettingsOverride->ModeName.IsNone() ? StateMachine.FindMovementMode_Mutable(MovementSettingsOverride->ModeName) :
+			(CharacterDefaultInputs.SuggestedMovementMode.IsNone() ? StateMachine.GetCurrentMode() : StateMachine.FindMovementMode_Mutable(CharacterDefaultInputs.SuggestedMovementMode));
+
+		if (IChaosCharacterMovementModeInterface* ModeInterface = Cast<IChaosCharacterMovementModeInterface>(ModePtr.Get()))
+		{
+			ModeInterface->OverrideMaxSpeed(MovementSettingsOverride->MaxSpeedOverride);
+			ModeInterface->OverrideAcceleration(MovementSettingsOverride->AccelerationOverride);
+		}
+	}
+
+	if (const FChaosMovementSettingsOverridesRemover* MovementSettingsOverrideRemover = InputData.InputCmd.InputCollection.FindDataByType<FChaosMovementSettingsOverridesRemover>())
+	{
+		// If the override contains a mode name find that mode to override. Otherwise take the latest mode,
+		// or the pending mode if a new one has been set
+		TWeakObjectPtr<UBaseMovementMode> ModePtr = !MovementSettingsOverrideRemover->ModeName.IsNone() ? StateMachine.FindMovementMode_Mutable(MovementSettingsOverrideRemover->ModeName) :
+			(CharacterDefaultInputs.SuggestedMovementMode.IsNone() ? StateMachine.GetCurrentMode() : StateMachine.FindMovementMode_Mutable(CharacterDefaultInputs.SuggestedMovementMode));
+
+		if (IChaosCharacterMovementModeInterface* ModeInterface = Cast<IChaosCharacterMovementModeInterface>(ModePtr.Get()))
+		{
+			ModeInterface->ClearMaxSpeedOverride();
+			ModeInterface->ClearAccelerationOverride();
+		}
+	}
+
 	// The state machine works in local space relative to the ground, so if we're on
 	// the ground make the state relative to the ground
 	// TODO - Can we use the local space in the sync state rather than subtracting and
@@ -302,18 +354,16 @@ void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMove
 	GroundSimState.LocalVelocity = LocalGroundVelocity;
 }
 
+void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState)
+{
+	// Rollback blackboard on the first frame of resimulation
+	Blackboard->Invalidate(EInvalidationReason::Rollback);
+
+	StateMachine.OnSimulationRollback(NewTimeStep, PrevSyncState, CurrentSyncState);
+}
+
 void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
 {
-	if (TimeStep.bIsResimulating)
-	{
-		check(Solver);
-		if (Solver->GetEvolution()->IsResetting())
-		{
-			// Rollback blackboard on the first frame of resimulation
-			Blackboard->Invalidate(EInvalidationReason::Rollback);
-		}
-	}
-
 	// Update the sync state from the current physics state
 	FMoverDefaultSyncState& PreSimDefaultSyncState = CurrentSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	PreSimDefaultSyncState.SetMovementBase(nullptr);
@@ -429,6 +479,7 @@ void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCh
 	if (const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>())
 	{
 		Settings.VerticalAxis = SimInputs->UpDir;
+		Settings.TargetHeight = CharacterConstraintMode.GetTargetHeight();
 	}
 
 	check(Blackboard.Get());
@@ -902,4 +953,81 @@ DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueInstantMovementEffect)
 void UChaosMoverSimulation::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
 {
 	StateMachine.QueueInstantMovementEffect(InstantMovementEffect);
+}
+
+DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueMovementModifier)
+{
+	Stack.StepCompiledIn<FStructProperty>(nullptr);
+	void* MovePtr = Stack.MostRecentPropertyAddress;
+	FStructProperty* StructProp = CastField<FStructProperty>(Stack.MostRecentProperty);
+
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+
+	const bool bHasValidStructProp = StructProp && StructProp->Struct && StructProp->Struct->IsChildOf(FMovementModifierBase::StaticStruct());
+
+	if (ensureMsgf((bHasValidStructProp && MovePtr), TEXT("An invalid type (%s) was sent to a QueueMovementModifier node. A struct derived from FMovementModifierBase is required. No modifier will be queued."),
+		StructProp ? *GetNameSafe(StructProp->Struct) : *Stack.MostRecentProperty->GetClass()->GetName()))
+	{
+		// Could we steal this instead of cloning? (move semantics)
+		FMovementModifierBase* MoveAsBasePtr = reinterpret_cast<FMovementModifierBase*>(MovePtr);
+		FMovementModifierBase* ClonedMove = MoveAsBasePtr->Clone();
+
+		FMovementModifierHandle ModifierID = P_THIS->QueueMovementModifier(TSharedPtr<FMovementModifierBase>(ClonedMove));
+		*static_cast<FMovementModifierHandle*>(RESULT_PARAM) = ModifierID;
+	}
+
+	P_NATIVE_END;
+}
+
+
+FMovementModifierHandle UChaosMoverSimulation::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)
+{
+	return StateMachine.QueueMovementModifier(Modifier);
+}
+
+void UChaosMoverSimulation::CancelModifierFromHandle(FMovementModifierHandle ModifierHandle)
+{
+	StateMachine.CancelModifierFromHandle(ModifierHandle);
+}
+
+bool UChaosMoverSimulation::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
+{
+	// Check active Movement Mode
+	if (const UBaseMovementMode* ActiveMovementMode = FindMovementModeByName(CurrentSyncState.MovementMode))
+	{
+		if (ActiveMovementMode->HasGameplayTag(TagToFind, bExactMatch))
+		{
+			return true;
+		}
+	}
+
+	// Search Movement Modifiers
+	for (auto ModifierFromSyncStateIt = CurrentSyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierFromSyncStateIt; ++ModifierFromSyncStateIt)
+	{
+		if (const TSharedPtr<FMovementModifierBase> ModifierFromSyncState = *ModifierFromSyncStateIt)
+		{
+			if (ModifierFromSyncState.IsValid() && ModifierFromSyncState->HasGameplayTag(TagToFind, bExactMatch))
+			{
+				return true;
+			}
+		}
+	}
+
+	// Search Layered Moves
+	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : CurrentSyncState.LayeredMoves.GetActiveMoves())
+	{
+		if (LayeredMove->HasGameplayTag(TagToFind, bExactMatch))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+const FMovementModifierBase* UChaosMoverSimulation::FindMovementModifierByType(const UScriptStruct* DataStructType) const
+{
+	return StateMachine.FindQueuedModifierByType(DataStructType);
 }

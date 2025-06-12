@@ -24,6 +24,9 @@ public:
 	CHAOSMOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd) override;
 	CHAOSMOVER_API virtual void DoQueueNextMode(FName DesiredModeName, bool bShouldReenter=false) override;
 
+	CHAOSMOVER_API virtual void Crouch() override;
+	CHAOSMOVER_API virtual void UnCrouch() override;
+
 	// Broadcast when this actor lands on a valid surface.
 	UPROPERTY(BlueprintAssignable, Category = "Chaos Mover")
 	FChaosMover_OnLanded OnLanded;
@@ -33,11 +36,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Chaos Mover")
 	void Launch(const FVector& VelocityOrImpulse, EChaosMoverVelocityEffectMode Mode = EChaosMoverVelocityEffectMode::AdditiveVelocity);
 
+	// Override the movement mode settings on a mode
+	// If the name is not set it will apply to the current mode
+	UFUNCTION(BlueprintCallable, Category = "Chaos Mover")
+	void OverrideMovementSettings(const FChaosMovementSettingsOverrides Overrides);
+
+	// Cancel overrides of movement mode settings
+	// If the name is not set it will apply to the current mode
+	UFUNCTION(BlueprintCallable, Category = "Chaos Mover")
+	void CancelMovementSettingsOverrides(FName ModeName = NAME_None);
+
 protected:
+	CHAOSMOVER_API virtual void OnMoverPreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd) override;
 	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData) override;
 	CHAOSMOVER_API virtual void SetAdditionalSimulationOutput(const FMoverDataCollection& Data) override;
 
 	CHAOSMOVER_API void ClearQueuedMode();
+	CHAOSMOVER_API virtual void OnStanceModified(const FStanceModifiedEventData& EventData);
+
+	FName ModeToOverrideSettings = NAME_None;
+	float MaxSpeedOverride = 0.0f;
+	float AccelerationOverride = 0.0f;
+	bool bOverrideMovementSettings = false;
+	bool bCancelMovementOverrides = false;
 
 	bool bFloorResultSet = false;
 	FFloorCheckResult LatestFloorResult;
@@ -47,4 +68,6 @@ protected:
 
 	// Queued immediate mode transition, it will be transmitted to the PT next time ProduceInput is called
 	FName QueuedModeTransitionName = NAME_None;
+
+	bool bCrouchInputPending = false;
 };

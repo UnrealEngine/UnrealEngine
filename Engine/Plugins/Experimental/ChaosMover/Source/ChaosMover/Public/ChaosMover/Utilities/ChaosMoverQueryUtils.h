@@ -27,4 +27,19 @@ namespace UE::ChaosMover::Utils
 
 	extern CHAOSMOVER_API void FloorSweep_Internal(const FFloorSweepParams& Params, FFloorCheckResult& OutFloorResult, FWaterCheckResult& OutWaterResult);
 
+	struct FCapsuleOverlapTestParams
+	{
+		FCollisionResponseParams ResponseParams;
+		FCollisionQueryParams QueryParams;
+		FVector Location;
+		FVector UpDir;
+		const UWorld* World;
+		float CapsuleHalfHeight;
+		float CapsuleRadius;
+		ECollisionChannel CollisionChannel;
+		bool bBlockOnDynamic = false;
+	};
+
+	extern CHAOSMOVER_API bool CapsuleOverlapTest_Internal(const FCapsuleOverlapTestParams& Params);
+
 }
