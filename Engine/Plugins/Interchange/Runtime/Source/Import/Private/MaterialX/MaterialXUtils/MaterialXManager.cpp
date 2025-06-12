@@ -321,7 +321,8 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::TiledCircles,
 		mx::Category::Time, // since 1.39.3, they added a nodegraph in stdlib/genglsl/stdlib_genglsl_impl.mtlx instead of stdlib_ng.mtlx
 		mx::Category::UnifiedNoise3D,
-		mx::Category::UsdPreviewSurface
+		mx::Category::UsdPreviewSurface,
+		mx::Category::Xor,
 	}
 	, NodeDefsCategories{
 		mx::Category::Add,
@@ -344,6 +345,12 @@ FMaterialXManager::FMaterialXManager()
 	}
 	, bIsSubstrateEnabled{ IInterchangeImportModule::IsAvailable() ? IInterchangeImportModule::Get().IsSubstrateEnabled() : false }
 {
+	// Load in the Game thread
+	MaterialFunctionPackage(UE::MaterialFunctions::Path::MxAnd);
+	MaterialFunctionPackage(UE::MaterialFunctions::Path::MxOr);
+	MaterialFunctionPackage(UE::MaterialFunctions::Path::MxNot);
+	MaterialFunctionPackage(UE::MaterialFunctions::Path::MxXor);
+
 	if (bIsSubstrateEnabled)
 	{
 		// Vertical Layering

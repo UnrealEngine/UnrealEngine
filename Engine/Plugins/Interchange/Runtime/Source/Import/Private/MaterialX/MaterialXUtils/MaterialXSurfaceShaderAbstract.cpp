@@ -31,14 +31,14 @@ FMaterialXSurfaceShaderAbstract::FMaterialXSurfaceShaderAbstract(UInterchangeBas
 	, bTangentSpaceInput{ false }
 {}
 
-bool FMaterialXSurfaceShaderAbstract::AddAttribute(MaterialX::InputPtr Input, const FString& InputChannelName, UInterchangeShaderNode* ShaderNode, int32 OutputIndex)
+bool FMaterialXSurfaceShaderAbstract::AddAttribute(MaterialX::InputPtr Input, const FString& InputChannelName, UInterchangeShaderNode* ShaderNode, int32 OutputIndex, bool bBoolAsScalar)
 {
 	using namespace UE::Interchange::Materials::Standard::Nodes;
 	if(Input)
 	{
 		if(Input->getType() == mx::Type::Boolean)
 		{
-			return AddBooleanAttribute(Input, InputChannelName, ShaderNode);
+			return AddBooleanAttribute(Input, InputChannelName, ShaderNode, bBoolAsScalar);
 		}
 		else if(Input->getType() == mx::Type::Float)
 		{
@@ -65,7 +65,7 @@ bool FMaterialXSurfaceShaderAbstract::AddAttribute(MaterialX::InputPtr Input, co
 	return false;
 }
 
-bool FMaterialXSurfaceShaderAbstract::AddAttributeFromValueOrInterface(MaterialX::InputPtr Input, const FString& InputChannelName, UInterchangeShaderNode* ShaderNode, int32 OutputIndex)
+bool FMaterialXSurfaceShaderAbstract::AddAttributeFromValueOrInterface(MaterialX::InputPtr Input, const FString& InputChannelName, UInterchangeShaderNode* ShaderNode, int32 OutputIndex, bool bBoolAsScalar)
 {
 	bool bAttribute = false;
 
@@ -76,13 +76,13 @@ bool FMaterialXSurfaceShaderAbstract::AddAttributeFromValueOrInterface(MaterialX
 
 		if(Input->hasValue())
 		{
-			bAttribute = AddAttribute(Input, InputToConnectTo, ShaderNodeToConnectTo, OutputIndex);
+			bAttribute = AddAttribute(Input, InputToConnectTo, ShaderNodeToConnectTo, OutputIndex, bBoolAsScalar);
 		}
 		else if(Input->hasInterfaceName())
 		{
 			if(mx::InputPtr InputInterface = Input->getInterfaceInput(); InputInterface->hasValue())
 			{
-				bAttribute = AddAttribute(InputInterface, InputToConnectTo, ShaderNodeToConnectTo, OutputIndex);
+				bAttribute = AddAttribute(InputInterface, InputToConnectTo, ShaderNodeToConnectTo, OutputIndex, bBoolAsScalar);
 			}
 		}
 	}
@@ -90,9 +90,10 @@ bool FMaterialXSurfaceShaderAbstract::AddAttributeFromValueOrInterface(MaterialX
 	return bAttribute;
 }
 
-bool FMaterialXSurfaceShaderAbstract::AddBooleanAttribute(MaterialX::InputPtr Input, const FString& InputChannelName, UInterchangeShaderNode* ShaderNode)
+bool FMaterialXSurfaceShaderAbstract::AddBooleanAttribute(MaterialX::InputPtr Input, const FString& InputChannelName, UInterchangeShaderNode* ShaderNode, bool bAsScalar)
 {
 	using namespace UE::Interchange::Materials::Standard::Nodes;
+
 	if(Input && Input->hasValue())
 	{
 		bool Value = mx::fromValueString<bool>(Input->getValueString());
@@ -103,7 +104,16 @@ bool FMaterialXSurfaceShaderAbstract::AddBooleanAttribute(MaterialX::InputPtr In
 		NodeName += Input->getName().c_str();
 
 		UInterchangeShaderNode* StaticBoolParameterNode = CreateShaderNode(Input, NodeName, StaticBoolParameter::Name.ToString());
-		StaticBoolParameterNode->AddBooleanAttribute(UInterchangeShaderPortsAPI::MakeInputParameterKey(StaticBoolParameter::Attributes::DefaultValue.ToString()), Value);
+		if (bAsScalar)
+		{
+			StaticBoolParameterNode->SetCustomShaderType(ScalarParameter::Name.ToString());
+			StaticBoolParameterNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputParameterKey(ScalarParameter::Attributes::DefaultValue.ToString()), Value);
+		}
+		else
+		{
+			StaticBoolParameterNode->AddBooleanAttribute(UInterchangeShaderPortsAPI::MakeInputParameterKey(StaticBoolParameter::Attributes::DefaultValue.ToString()), Value);
+		}
+
 		return UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderNode, InputChannelName, StaticBoolParameterNode->GetUniqueID());
 	}
 
@@ -1336,6 +1346,36 @@ void FMaterialXSurfaceShaderAbstract::ConnectViewDirectionInputToOutput(const FC
 	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, NodeToConnectTo->GetUniqueID());
 }
 
+void FMaterialXSurfaceShaderAbstract::ConnectLogicalInputToOutput(const FConnectNode& Connect, const FString& LogicalMaterialFunction)
+{
+	UInterchangeShaderNode* LogicalNode = CreateFunctionCallShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), LogicalMaterialFunction);
+	for(mx::InputPtr Input : Connect.UpstreamNode->getInputs())
+	{
+		AddAttributeFromValueOrInterface(Input, GetInputName(Input), LogicalNode, 0, true);
+	}
+	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, LogicalNode->GetUniqueID());
+}
+
+void FMaterialXSurfaceShaderAbstract::ConnectAndInputToOutput(const FConnectNode& Connect)
+{
+	ConnectLogicalInputToOutput(Connect, UE::MaterialFunctions::Path::MxAnd);
+}
+
+void FMaterialXSurfaceShaderAbstract::ConnectOrInputToOutput(const FConnectNode& Connect)
+{
+	ConnectLogicalInputToOutput(Connect, UE::MaterialFunctions::Path::MxOr);
+}
+
+void FMaterialXSurfaceShaderAbstract::ConnectXorInputToOutput(const FConnectNode & Connect)
+{
+	ConnectLogicalInputToOutput(Connect, UE::MaterialFunctions::Path::MxXor);
+}
+
+void FMaterialXSurfaceShaderAbstract::ConnectNotInputToOutput(const FConnectNode & Connect)
+{
+	ConnectLogicalInputToOutput(Connect, UE::MaterialFunctions::Path::MxNot);
+}
+
 UInterchangeShaderNode* FMaterialXSurfaceShaderAbstract::CreateMaskShaderNode(uint8 RGBA, mx::ElementPtr Element, const FString& NodeName, const FString& OutputName)
 {
 	bool bR = (0b1000 & RGBA) >> 3;
@@ -1436,7 +1476,7 @@ const FString& FMaterialXSurfaceShaderAbstract::GetMatchedInputName(MaterialX::N
 
 FString FMaterialXSurfaceShaderAbstract::GetInputName(MaterialX::InputPtr Input) const
 {
-	if(Input->hasAttribute(mx::Attributes::NewName))
+	if (Input->hasAttribute(mx::Attributes::NewName))
 	{
 		return Input->getAttribute(mx::Attributes::NewName).c_str();
 	}
@@ -1572,6 +1612,10 @@ void FMaterialXSurfaceShaderAbstract::RegisterConnectNodeOutputToInputDelegates(
 	MatchingConnectNodeDelegates.Add(mx::Category::Switch,			FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectSwitchInputToOutput));
 	MatchingConnectNodeDelegates.Add(mx::Category::Refract,			FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectRefractInputToOutput));
 	MatchingConnectNodeDelegates.Add(mx::Category::ViewDirection,	FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectViewDirectionInputToOutput));
+	MatchingConnectNodeDelegates.Add(mx::Category::And,				FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectAndInputToOutput));
+	MatchingConnectNodeDelegates.Add(mx::Category::Or,				FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectOrInputToOutput));
+	MatchingConnectNodeDelegates.Add(mx::Category::Xor,				FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectXorInputToOutput));
+	MatchingConnectNodeDelegates.Add(mx::Category::Not,				FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectNotInputToOutput));
 }
 
 void FMaterialXSurfaceShaderAbstract::SetMatchingInputsNames(MaterialX::NodePtr Node) const
