@@ -65,7 +65,7 @@ struct FProjectEditorRecord
 	 * @param The name of the property to find or add
 	 * @return Shared pointer to the json object corresponding to the property input
 	 */
-	PROJECTS_API const TSharedPtr<FJsonObject>& FindOrAddProperty(const FString& InProperty);
+	PROJECTS_API const TSharedPtr<FJsonObject> FindOrAddProperty(const FString& InProperty);
 
 	/**
 	 * Creates a JsonObject containing the default entries 

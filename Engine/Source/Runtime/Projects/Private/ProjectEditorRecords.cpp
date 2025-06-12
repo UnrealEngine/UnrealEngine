@@ -67,17 +67,21 @@ bool FProjectEditorRecord::Save()
 	return true;
 }
 
-const TSharedPtr<FJsonObject>& FProjectEditorRecord::FindOrAddProperty(const FString& InProperty)
+const TSharedPtr<FJsonObject> FProjectEditorRecord::FindOrAddProperty(const FString& InProperty)
 {
-	if (!ProjectEditorJson->HasTypedField(InProperty, EJson::Object))
+	if (GIsEditor && !IsRunningCommandlet())
 	{
-		ProjectEditorJson->SetObjectField(InProperty, MakeShared<FJsonObject>());
+		if (!ProjectEditorJson->HasTypedField(InProperty, EJson::Object))
+		{
+			ProjectEditorJson->SetObjectField(InProperty, MakeShared<FJsonObject>());
+		}
+
+		const TSharedPtr<FJsonObject>& Field = ProjectEditorJson->GetObjectField(InProperty);
+		Field->SetStringField(FProjectEditorRecord::TimestampProperty, FDateTime::UtcNow().ToString());
+		return Field;
 	}
 
-	const TSharedPtr<FJsonObject>& Field = ProjectEditorJson->GetObjectField(InProperty);
-	Field->SetStringField(FProjectEditorRecord::TimestampProperty, FDateTime::UtcNow().ToString());
-	return Field;
-
+	return nullptr;
 }
 
 TSharedPtr<FJsonObject> FProjectEditorRecord::MakeDefaultProperties()
@@ -91,28 +95,31 @@ TSharedPtr<FJsonObject> FProjectEditorRecord::MakeDefaultProperties()
 
 void FProjectEditorRecord::QueueUpdate(TUniqueFunction<void(FProjectEditorRecord&)>&& InUpdateFunction)
 {
-	TUniqueFunction<void()> Task = [Update = MoveTemp(InUpdateFunction)]()
+	if (GIsEditor && !IsRunningCommandlet())
 	{
-		FSystemWideCriticalSection SystemMutex(TEXT("ProjectEditorRecords"), FTimespan::FromMinutes(1));
-		FProjectEditorRecord AssociationFile = FProjectEditorRecord::Load();
-		Update(AssociationFile);
-		AssociationFile.Save();
-	};
-
-	if (FTaskGraphInterface::IsRunning())
-	{
-		if (AsyncUpdateTask)
+		TUniqueFunction<void()> Task = [Update = MoveTemp(InUpdateFunction)]()
 		{
-			AsyncUpdateTask = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(Task), TStatId(), AsyncUpdateTask);
+			FSystemWideCriticalSection SystemMutex(TEXT("ProjectEditorRecords"), FTimespan::FromMinutes(1));
+			FProjectEditorRecord AssociationFile = FProjectEditorRecord::Load();
+			Update(AssociationFile);
+			AssociationFile.Save();
+		};
+
+		if (FTaskGraphInterface::IsRunning())
+		{
+			if (AsyncUpdateTask)
+			{
+				AsyncUpdateTask = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(Task), TStatId(), AsyncUpdateTask);
+			}
+			else
+			{
+				AsyncUpdateTask = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(Task), TStatId());
+			}
 		}
 		else
 		{
-			AsyncUpdateTask = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(Task), TStatId());
+			Task();
 		}
-	}
-	else
-	{
-		Task();
 	}
 }
  

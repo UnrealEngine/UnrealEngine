@@ -5531,12 +5531,19 @@ void UEditorEngine::UpdateRecentlyLoadedProjectFiles()
 
 		GetMutableDefault<UEditorSettings>()->PostEditChange();
 		
-		FProjectEditorRecord::QueueUpdate(
-		[AbsoluteProjectPath](FProjectEditorRecord& InEditorRecords)
+		if (GIsEditor && !IsRunningCommandlet())
 		{
-			const TSharedPtr<FJsonObject>& Projects = InEditorRecords.FindOrAddProperty(FProjectEditorRecord::ProjectsProperty);
-			Projects->SetObjectField(AbsoluteProjectPath, FProjectEditorRecord::MakeDefaultProperties());
-		});
+			FProjectEditorRecord::QueueUpdate(
+			[AbsoluteProjectPath](FProjectEditorRecord& InEditorRecords)
+			{
+				const TSharedPtr<FJsonObject> Projects = InEditorRecords.FindOrAddProperty(FProjectEditorRecord::ProjectsProperty);
+
+				if(Projects.IsValid())
+				{
+					Projects->SetObjectField(AbsoluteProjectPath, FProjectEditorRecord::MakeDefaultProperties());
+				}
+			});
+		}
 	}
 }
 
