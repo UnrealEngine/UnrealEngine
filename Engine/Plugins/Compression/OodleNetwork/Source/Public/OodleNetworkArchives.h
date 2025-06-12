@@ -76,7 +76,7 @@ protected:
 		 *
 		 * @return	Returns the property value
 		 */
-		FORCEINLINE Type Get()
+		inline Type Get()
 		{
 			return Value;
 		}
@@ -87,7 +87,7 @@ protected:
 		 * @param Ar		The archive being serialized to
 		 * @param InValue	The new value
 		 */
-		FORCEINLINE void Set(FOodleNetworkArchiveBase& Ar, Type InValue)
+		inline void Set(FOodleNetworkArchiveBase& Ar, Type InValue)
 		{
 			Value = InValue;
 
@@ -104,7 +104,7 @@ protected:
 		 *
 		 * @param Ar	The archive being serialized to/from
 		 */
-		FORCEINLINE void Serialize(FArchive& Ar)
+		inline void Serialize(FArchive& Ar)
 		{
 			if (Offset == 0)
 			{
@@ -235,7 +235,7 @@ public:
 	 * @param Value		The struct value to serialize
 	 * @return			Returns a chained-reference to the archive
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FOodleCompressedData& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, FOodleCompressedData& Value)
 	{
 		Value.Serialize(Ar);
 		return Ar;
@@ -248,7 +248,7 @@ public:
 	 * @param Value		The rewritable value to serialize
 	 * @return			Returns a chained-reference to the archive
 	 */
-	template<class Type> FORCEINLINE friend FArchive& operator<<(FArchive& Ar, TRewritable<Type>& Value)
+	template<class Type> inline friend FArchive& operator<<(FArchive& Ar, TRewritable<Type>& Value)
 	{
 		Value.Serialize(Ar);
 		return Ar;

@@ -152,7 +152,7 @@ public:
 	 * @param CompressedLength		The compressed size of the input packet
 	 * @param DecompressedLength	The decompressed size of the input packet
 	 */
-	FORCEINLINE void IncomingStats(uint32 CompressedLength, uint32 DecompressedLength)
+	inline void IncomingStats(uint32 CompressedLength, uint32 DecompressedLength)
 	{
 		InCompressedLength += CompressedLength;
 		TotalInCompressedLength += CompressedLength;
@@ -168,7 +168,7 @@ public:
 	 * @param CompressedLength		The compressed size of the output packet
 	 * @param UncompressedLength	The uncompressed size of the output packets
 	 */
-	FORCEINLINE void OutgoingStats(uint32 CompressedLength, uint32 UncompressedLength)
+	inline void OutgoingStats(uint32 CompressedLength, uint32 UncompressedLength)
 	{
 		OutCompressedLength += CompressedLength;
 		TotalOutCompressedLength += CompressedLength;
@@ -181,7 +181,7 @@ public:
 	/**
 	 * Checks to see if the main stats are due an update, and triggers an update if so
 	 */
-	FORCEINLINE void CheckForUpdate()
+	inline void CheckForUpdate()
 	{
 		float DeltaTime = static_cast<float>(FPlatformTime::Seconds() - LastStatsUpdate);
 

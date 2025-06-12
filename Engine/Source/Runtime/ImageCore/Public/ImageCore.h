@@ -87,14 +87,14 @@ namespace ERawImageFormat
 	IMAGECORE_API const FLinearColor GetOnePixelLinear(const void * PixelData,Type Format,EGammaSpace Gamma);
 	
 	// Get one pixel of Format type from PixelData and return in Linear color
-	FORCEINLINE const FLinearColor GetOnePixelLinear(const void * PixelData,Type Format,bool bSRGB)
+	inline const FLinearColor GetOnePixelLinear(const void * PixelData,Type Format,bool bSRGB)
 	{
 		return GetOnePixelLinear(PixelData,Format,bSRGB ? EGammaSpace::sRGB : EGammaSpace::Linear);
 	}
 
 	// G8 and BGRA8 are affected by Gamma, 16/32 is NOT (they are always Linear)
 	// this happens to be the same as IsU8Channels() at the moment, but don't assume that
-	FORCEINLINE bool GetFormatNeedsGammaSpace(Type Format)
+	inline bool GetFormatNeedsGammaSpace(Type Format)
 	{
 		if ( Format == G8 || Format == BGRA8 )
 		{
@@ -110,7 +110,7 @@ namespace ERawImageFormat
 	// when converting from pixel bags that don't store gamma to FImage
 	//	you can use this to guess the gamma they probably wanted
 	//	do not use when a real gamma flag is available!
-	FORCEINLINE EGammaSpace GetDefaultGammaSpace(Type Format)
+	inline EGammaSpace GetDefaultGammaSpace(Type Format)
 	{
 		if ( GetFormatNeedsGammaSpace(Format) )
 		{
@@ -163,7 +163,7 @@ struct FImageInfo
 	{
 	}
 	
-	FORCEINLINE bool operator == (const FImageInfo & rhs) const
+	inline bool operator == (const FImageInfo & rhs) const
 	{
 		return 
 			SizeX == rhs.SizeX &&
@@ -173,7 +173,7 @@ struct FImageInfo
 			GammaSpace == rhs.GammaSpace;
 	}
 
-	FORCEINLINE bool IsImageInfoValid() const
+	inline bool IsImageInfoValid() const
 	{
 		if ( SizeX < 0 || SizeY < 0 || NumSlices < 0 ) return false;
 		if ( Format == ERawImageFormat::Invalid ) return false;
@@ -182,7 +182,7 @@ struct FImageInfo
 		return true;
 	}
 
-	FORCEINLINE bool IsGammaCorrected() const
+	inline bool IsGammaCorrected() const
 	{
 		return GammaSpace != EGammaSpace::Linear;
 	}
@@ -192,37 +192,37 @@ struct FImageInfo
 	 *
 	 * @return Bytes per pixel.
 	 */
-	FORCEINLINE int64 GetBytesPerPixel() const
+	inline int64 GetBytesPerPixel() const
 	{
 		return ERawImageFormat::GetBytesPerPixel(Format);
 	}
 	
-	FORCEINLINE int64 GetNumPixels() const
+	inline int64 GetNumPixels() const
 	{
 		return (int64) SizeX * SizeY * NumSlices;
 	}
 	
-	FORCEINLINE int64 GetImageSizeBytes() const
+	inline int64 GetImageSizeBytes() const
 	{
 		return GetNumPixels() * GetBytesPerPixel();
 	}
 	
-	FORCEINLINE int64 GetSliceNumPixels() const
+	inline int64 GetSliceNumPixels() const
 	{
 		return (int64) SizeX * SizeY;
 	}
 	
-	FORCEINLINE int64 GetSliceSizeBytes() const
+	inline int64 GetSliceSizeBytes() const
 	{
 		return GetSliceNumPixels() * GetBytesPerPixel();
 	}
 	
-	FORCEINLINE int64 GetWidth()  const { return SizeX; }
-	FORCEINLINE int64 GetHeight() const { return SizeY; }
+	inline int64 GetWidth()  const { return SizeX; }
+	inline int64 GetHeight() const { return SizeY; }
 	
-	FORCEINLINE int64 GetStrideBytes()  const { return SizeX * GetBytesPerPixel(); }
+	inline int64 GetStrideBytes()  const { return SizeX * GetBytesPerPixel(); }
 
-	FORCEINLINE EGammaSpace GetGammaSpace() const
+	inline EGammaSpace GetGammaSpace() const
 	{
 		// Gamma is ignored unless GetFormatNeedsGammaSpace, so make sure it is Linear
 		check( GetFormatNeedsGammaSpace(Format) || GammaSpace == EGammaSpace::Linear );
@@ -231,7 +231,7 @@ struct FImageInfo
 	}
 	
 	// get offset of a pixel from the base pointer, in bytes
-	FORCEINLINE int64 GetPixelOffsetBytes(int32 X,int32 Y,int32 Slice = 0) const
+	inline int64 GetPixelOffsetBytes(int32 X,int32 Y,int32 Slice = 0) const
 	{
 		checkSlow( X >= 0 && X < SizeX );
 		checkSlow( Y >= 0 && Y < SizeY );
@@ -334,7 +334,7 @@ struct FImageView : public FImageInfo
 	}
 	
 	// get a pointer to a pixel
-	FORCEINLINE void * GetPixelPointer(int32 X,int32 Y,int32 Slice=0) const
+	inline void * GetPixelPointer(int32 X,int32 Y,int32 Slice=0) const
 	{
 		uint8 * Ptr = (uint8 *)RawData;
 		Ptr += GetPixelOffsetBytes(X,Y,Slice);
@@ -430,7 +430,7 @@ public:
 	FImage& operator=(const FImage & CopyFrom) = default;
 
 	// move constructor
-	FORCEINLINE FImage(FImage && MoveFrom) : FImageInfo(MoveFrom), RawData(MoveTemp(MoveFrom.RawData))
+	inline FImage(FImage && MoveFrom) : FImageInfo(MoveFrom), RawData(MoveTemp(MoveFrom.RawData))
 	{
 		MoveFrom.Reset();
 	}
@@ -458,7 +458,7 @@ public:
 	IMAGECORE_API FImage(int32 InSizeX, int32 InSizeY, int32 InNumSlices, ERawImageFormat::Type InFormat, EGammaSpace InGammaSpace);
 
 	// note: changed default GammaSpace from Linear to GetDefaultGammaSpace
-	FORCEINLINE FImage(int32 InSizeX, int32 InSizeY, int32 InNumSlices, ERawImageFormat::Type InFormat) :
+	inline FImage(int32 InSizeX, int32 InSizeY, int32 InNumSlices, ERawImageFormat::Type InFormat) :
 		FImage(InSizeX,InSizeY,InNumSlices,InFormat,ERawImageFormat::GetDefaultGammaSpace(InFormat))
 	{
 	}
@@ -471,13 +471,13 @@ public:
 	 * @param InFormat - The image format.
 	 * @param InGammaSpace - (optional) Image Gamma Space.  GetDefaultGammaSpace() if not provided.
 	 */
-	FORCEINLINE FImage(int32 InSizeX, int32 InSizeY, ERawImageFormat::Type InFormat, EGammaSpace InGammaSpace) :
+	inline FImage(int32 InSizeX, int32 InSizeY, ERawImageFormat::Type InFormat, EGammaSpace InGammaSpace) :
 		FImage(InSizeX,InSizeY,1,InFormat,InGammaSpace)
 	{
 	}
 
 	// note: changed default GammaSpace from Linear to GetDefaultGammaSpace
-	FORCEINLINE FImage(int32 InSizeX, int32 InSizeY, ERawImageFormat::Type InFormat) :
+	inline FImage(int32 InSizeX, int32 InSizeY, ERawImageFormat::Type InFormat) :
 		FImage(InSizeX,InSizeY,1,InFormat,ERawImageFormat::GetDefaultGammaSpace(InFormat))
 	{
 	}
@@ -491,7 +491,7 @@ public:
 	IMAGECORE_API void FreeData(bool bAsyncDetached);
 
 	// Swap the contents of this FImage with another
-	FORCEINLINE void Swap(FImage & Other)
+	inline void Swap(FImage & Other)
 	{
 		::Swap(RawData,Other.RawData);
 		// FImageInfo part be swapped with assignment
@@ -499,7 +499,7 @@ public:
 	}
 	
 	// Reset this FImage to empty default constructed state
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		FImage Nada;
 		Swap(Nada);
@@ -508,7 +508,7 @@ public:
 	// implicit conversion to FImageView
 	// allows FImage to be passed to functions that take FImageView
 	// functions that read images should use "const FImageView &" as their argument type
-	FORCEINLINE operator FImageView () const
+	inline operator FImageView () const
 	{
 		// copy the shared FImageInfo part :
 		const FImageInfo & Info = *this;
@@ -562,7 +562,7 @@ public:
 	 */
 	IMAGECORE_API void Linearize(uint8 SourceEncoding, FImage& DestImage) const;
 
-	FORCEINLINE void Linearize(FImage& DestImage) const
+	inline void Linearize(FImage& DestImage) const
 	{
 		Linearize(0,DestImage);
 	}
@@ -582,7 +582,7 @@ public:
 	 */
 	IMAGECORE_API void Init(int32 InSizeX, int32 InSizeY, int32 InNumSlices, ERawImageFormat::Type InFormat, EGammaSpace InGammaSpace);
 	
-	FORCEINLINE void Init(int32 InSizeX, int32 InSizeY, int32 InNumSlices, ERawImageFormat::Type InFormat)
+	inline void Init(int32 InSizeX, int32 InSizeY, int32 InNumSlices, ERawImageFormat::Type InFormat)
 	{
 		Init(InSizeX,InSizeY,InNumSlices,InFormat,ERawImageFormat::GetDefaultGammaSpace(InFormat));
 	}
@@ -598,7 +598,7 @@ public:
 	 */
 	IMAGECORE_API void Init(int32 InSizeX, int32 InSizeY, ERawImageFormat::Type InFormat, EGammaSpace InGammaSpace);
 	
-	FORCEINLINE void Init(int32 InSizeX, int32 InSizeY, ERawImageFormat::Type InFormat)
+	inline void Init(int32 InSizeX, int32 InSizeY, ERawImageFormat::Type InFormat)
 	{
 		Init(InSizeX,InSizeY,InFormat,ERawImageFormat::GetDefaultGammaSpace(InFormat));
 	}
@@ -612,7 +612,7 @@ public:
 	IMAGECORE_API void Init(const FImageInfo & Info);
 	
 	// get a pointer to a pixel
-	FORCEINLINE void * GetPixelPointer(int32 X,int32 Y,int32 Slice=0) const
+	inline void * GetPixelPointer(int32 X,int32 Y,int32 Slice=0) const
 	{
 		int64 Offset = GetPixelOffsetBytes(X,Y,Slice);
 		return (void *)&RawData[Offset];
@@ -818,7 +818,7 @@ public:
 	IMAGECORE_API void ChangeFormat(ERawImageFormat::Type DestFormat, EGammaSpace DestGammaSpace);
 
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		bool bMipInfoValid = true;
 		for (const FMipInfo& MipInfo : SubImages)
@@ -833,7 +833,7 @@ public:
 		return true;
 	}
 
-	FORCEINLINE bool GetMipDimensions(int32 MipLevel, int32& OutWidth, int32& OutHeight) const
+	inline bool GetMipDimensions(int32 MipLevel, int32& OutWidth, int32& OutHeight) const
 	{
 		if (!SubImages.IsValidIndex(MipLevel))
 		{
@@ -847,7 +847,7 @@ public:
 		return true;
 	}
 
-	FORCEINLINE int32 GetMipCount() const 
+	inline int32 GetMipCount() const 
 	{
 		return SubImages.Num();
 	}
@@ -871,7 +871,7 @@ public:
 		RawData.Append(MoveTemp(Buffer));
 	}
 
-	FORCEINLINE int64 GetNumPixels()
+	inline int64 GetNumPixels()
 	{
 		return (RawData.Num() / ERawImageFormat::GetBytesPerPixel(Format));
 	}

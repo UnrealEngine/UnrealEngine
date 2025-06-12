@@ -38,14 +38,14 @@ struct FImageViewStrided : public FImageInfo
 	}
 
 	// replaces the call in FImageInfo but is NOT virtual ; beware
-	FORCEINLINE int64 GetStrideBytes()  const { return StrideBytes; }
+	inline int64 GetStrideBytes()  const { return StrideBytes; }
 	
 	// if IsStrideWidth, then you can convert back to FImageView
-	FORCEINLINE bool IsStrideWidth() const { return StrideBytes == SizeX * GetBytesPerPixel(); }
+	inline bool IsStrideWidth() const { return StrideBytes == SizeX * GetBytesPerPixel(); }
 
 	// get offset of a pixel from the base pointer, in bytes
 	// replaces the call in FImageInfo but is NOT virtual ; beware
-	FORCEINLINE int64 GetPixelOffsetBytes(int32 X,int32 Y,int32 Slice = 0) const
+	inline int64 GetPixelOffsetBytes(int32 X,int32 Y,int32 Slice = 0) const
 	{
 		checkSlow( X >= 0 && X < SizeX );
 		checkSlow( Y >= 0 && Y < SizeY );
@@ -60,7 +60,7 @@ struct FImageViewStrided : public FImageInfo
 
 	// queries like GetImageSizeBytes are ambiguous ; do you mean the used pixels or the stride?
 
-	FORCEINLINE uint8 * GetRowPointer(int32 Y,int32 Slice = 0) const
+	inline uint8 * GetRowPointer(int32 Y,int32 Slice = 0) const
 	{
 		checkSlow( Y >= 0 && Y < SizeY );
 		checkSlow( Slice >= 0 && Slice < NumSlices );
@@ -72,14 +72,14 @@ struct FImageViewStrided : public FImageInfo
 	}
 	
 	// get a pointer to a pixel
-	FORCEINLINE void * GetPixelPointer(int32 X,int32 Y,int32 Slice=0) const
+	inline void * GetPixelPointer(int32 X,int32 Y,int32 Slice=0) const
 	{
 		uint8 * Ptr = (uint8 *)RawData;
 		Ptr += GetPixelOffsetBytes(X,Y,Slice);
 		return (void *)Ptr;
 	}
 	
-	FORCEINLINE const FImageViewStrided GetPortion(int64 PortionStartX,int64 PortionSizeX, int64 PortionStartY,int64 PortionSizeY) const
+	inline const FImageViewStrided GetPortion(int64 PortionStartX,int64 PortionSizeX, int64 PortionStartY,int64 PortionSizeY) const
 	{
 		check( PortionStartX >= 0 && (PortionStartX + PortionSizeX) <= SizeX );
 		check( PortionStartY >= 0 && (PortionStartY + PortionSizeY) <= SizeY );
