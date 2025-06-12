@@ -156,16 +156,16 @@ void FRigDispatch_GetAnimAttribute::GetAnimAttributeDispatch(FRigVMExtendedExecu
 #endif
 
 	// unpack the memory
-	const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetData();
-	const FName& BoneName = *(const FName*)Handles[Factory->BoneNameArgIndex].GetData();
-	const uint8* Default = (const uint8*)Handles[Factory->DefaultArgIndex].GetData();
+	const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetInputData();
+	const FName& BoneName = *(const FName*)Handles[Factory->BoneNameArgIndex].GetInputData();
+	const uint8* Default = (const uint8*)Handles[Factory->DefaultArgIndex].GetInputData();
 	
-	uint8* Value = (uint8*)Handles[Factory->ValueArgIndex].GetData();
-	bool& Found = *(bool*)Handles[Factory->FoundArgIndex].GetData();
+	uint8* Value = (uint8*)Handles[Factory->ValueArgIndex].GetOutputData();
+	bool& Found = *(bool*)Handles[Factory->FoundArgIndex].GetOutputData();
 	Found = false;
 	
-	FName& CachedBoneName = *(FName*)Handles[Factory->CachedBoneNameArgIndex].GetData(false, InContext.GetSlice().GetIndex());
-	int32& CachedBoneIndex = *(int32*)Handles[Factory->CachedBoneIndexArgIndex].GetData(false, InContext.GetSlice().GetIndex());
+	FName& CachedBoneName = *(FName*)Handles[Factory->CachedBoneNameArgIndex].GetPrivateData(InContext.GetSlice().GetIndex());
+	int32& CachedBoneIndex = *(int32*)Handles[Factory->CachedBoneIndexArgIndex].GetPrivateData(InContext.GetSlice().GetIndex());
 	
 	if (const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(Handles[Factory->ValueArgIndex].GetResolvedProperty()))
 	{
@@ -219,15 +219,15 @@ void FRigDispatch_SetAnimAttribute::SetAnimAttributeDispatch(FRigVMExtendedExecu
 #endif
 
 	// unpack the memory
-	const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetData();
-	const FName& BoneName = *(const FName*)Handles[Factory->BoneNameArgIndex].GetData();
-	const uint8* Value = (uint8*)Handles[Factory->ValueArgIndex].GetData();
+	const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetInputData();
+	const FName& BoneName = *(const FName*)Handles[Factory->BoneNameArgIndex].GetInputData();
+	const uint8* Value = (uint8*)Handles[Factory->ValueArgIndex].GetInputData();
 	
-	bool& Success = *(bool*)Handles[Factory->SuccessArgIndex].GetData();
+	bool& Success = *(bool*)Handles[Factory->SuccessArgIndex].GetOutputData();
 	Success = false;
 	
-	FName& CachedBoneName = *(FName*)Handles[Factory->CachedBoneNameArgIndex].GetData(false, InContext.GetSlice().GetIndex());
-	int32& CachedBoneIndex = *(int32*)Handles[Factory->CachedBoneIndexArgIndex].GetData(false, InContext.GetSlice().GetIndex());
+	FName& CachedBoneName = *(FName*)Handles[Factory->CachedBoneNameArgIndex].GetPrivateData(InContext.GetSlice().GetIndex());
+	int32& CachedBoneIndex = *(int32*)Handles[Factory->CachedBoneIndexArgIndex].GetPrivateData(InContext.GetSlice().GetIndex());
 	
 	if (const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(Handles[Factory->ValueArgIndex].GetResolvedProperty()))
 	{

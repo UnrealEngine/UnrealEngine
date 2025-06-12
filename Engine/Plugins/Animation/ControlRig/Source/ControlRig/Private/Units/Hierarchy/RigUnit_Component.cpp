@@ -142,11 +142,11 @@ void FRigDispatch_SpawnComponent::Execute(FRigVMExtendedExecuteContext& InContex
 	const FRigDispatch_SpawnComponent* Factory = static_cast<const FRigDispatch_SpawnComponent*>(InContext.Factory);
 		
 	// unpack the memory
-	const FRigElementKey& ElementKey = *(const FRigElementKey*)Handles[Factory->ItemArgIndex].GetData();
-	const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetData();
-	const uint8* SourceComponent = Handles[Factory->ComponentArgIndex].GetData();
-	FRigComponentKey& ComponentKey = *(FRigComponentKey*)Handles[Factory->KeyArgIndex].GetData();
-	bool& bSuccess = *(bool*)Handles[Factory->SuccessArgIndex].GetData();
+	const FRigElementKey& ElementKey = *(const FRigElementKey*)Handles[Factory->ItemArgIndex].GetInputData();
+	const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetInputData();
+	const uint8* SourceComponent = Handles[Factory->ComponentArgIndex].GetInputData();
+	FRigComponentKey& ComponentKey = *(FRigComponentKey*)Handles[Factory->KeyArgIndex].GetOutputData();
+	bool& bSuccess = *(bool*)Handles[Factory->SuccessArgIndex].GetOutputData();
 
 	const FStructProperty* StructProperty = CastField<FStructProperty>(Handles[Factory->ComponentArgIndex].GetResolvedProperty());
 	check(StructProperty);
@@ -207,9 +207,9 @@ void FRigDispatch_GetComponentContent::Execute(FRigVMExtendedExecuteContext& InC
 	const FRigDispatch_GetComponentContent* Factory = static_cast<const FRigDispatch_GetComponentContent*>(InContext.Factory);
 			
 	// unpack the memory
-	const FRigComponentKey& ComponentKey = *(const FRigComponentKey*)Handles[Factory->KeyArgIndex].GetData();
-	uint8* TargetComponent = Handles[Factory->ComponentArgIndex].GetData();
-	bool& bSuccess = *(bool*)Handles[Factory->SuccessArgIndex].GetData();
+	const FRigComponentKey& ComponentKey = *(const FRigComponentKey*)Handles[Factory->KeyArgIndex].GetInputData();
+	uint8* TargetComponent = Handles[Factory->ComponentArgIndex].GetOutputData();
+	bool& bSuccess = *(bool*)Handles[Factory->SuccessArgIndex].GetOutputData();
 
 	const FStructProperty* StructProperty = CastField<FStructProperty>(Handles[Factory->ComponentArgIndex].GetResolvedProperty());
 	check(StructProperty);
@@ -263,9 +263,9 @@ void FRigDispatch_SetComponentContent::Execute(FRigVMExtendedExecuteContext& InC
 	const FRigDispatch_SetComponentContent* Factory = static_cast<const FRigDispatch_SetComponentContent*>(InContext.Factory);
 			
 	// unpack the memory
-	const FRigComponentKey& ComponentKey = *(const FRigComponentKey*)Handles[Factory->KeyArgIndex].GetData();
-	const  uint8* SourceComponent = Handles[Factory->ComponentArgIndex].GetData();
-	bool& bSuccess = *(bool*)Handles[Factory->SuccessArgIndex].GetData();
+	const FRigComponentKey& ComponentKey = *(const FRigComponentKey*)Handles[Factory->KeyArgIndex].GetInputData();
+	const  uint8* SourceComponent = Handles[Factory->ComponentArgIndex].GetInputData();
+	bool& bSuccess = *(bool*)Handles[Factory->SuccessArgIndex].GetOutputData();
 
 	const FStructProperty* StructProperty = CastField<FStructProperty>(Handles[Factory->ComponentArgIndex].GetResolvedProperty());
 	check(StructProperty);

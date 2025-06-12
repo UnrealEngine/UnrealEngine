@@ -2124,6 +2124,7 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 		}
 	}
 
+	const FRigVMCallExternExprAST* CallExternExpr = InExpr->To<FRigVMCallExternExprAST>();
 	int32 CallExternInstructionIndex = INDEX_NONE;
 	const FRigVMCallstack Callstack = InExpr->GetProxy().GetCallstack();
 
@@ -2132,6 +2133,29 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 		if (!TraverseChildren(InExpr, WorkData))
 		{
 			return false;
+		}
+
+		// setup additional property paths needed for call externs accessing sub pin data directly
+		for(const TPair<int32, FString>& SegmentPathPair : CallExternExpr->SegmentPathForChild)
+		{
+			const FRigVMExprAST* ChildExpr = CallExternExpr->ChildAt(SegmentPathPair.Key);
+			check(ChildExpr);
+
+			if(ChildExpr->IsA(FRigVMExprAST::EType::CachedValue))
+			{
+				ChildExpr = ChildExpr->To<FRigVMCachedValueExprAST>()->GetVarExpr();
+			}
+
+			if(!ChildExpr->IsA(FRigVMExprAST::EType::Var))
+			{
+				continue;
+			}
+
+			const FRigVMVarExprAST* SourceVarExpr = GetSourceVarExpr(ChildExpr);
+			const FRigVMOperand RootOperand = WorkData.ExprToOperand.FindChecked(SourceVarExpr);
+			const FString HeadCPPType = SourceVarExpr->GetPin()->GetRootPin()->GetCPPType();
+
+			WorkData.FindOrAddPropertyPath(RootOperand, HeadCPPType, SegmentPathPair.Value);
 		}
 
 		if(WorkData.Settings.ASTSettings.bSetupTraits)
@@ -2190,6 +2214,8 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 	else
 	{
 		TArray<FRigVMOperand> Operands;
+		TArray<const FRigVMExprAST*> ChildExpressionForOperand;
+		TArray<const FRigVMVarExprAST*> VarExpressionForOperand;
 
 		// iterate over the child expressions in the order of the arguments on the function
 		const FRigVMFunction* Function = nullptr;
@@ -2214,23 +2240,30 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 				&WorkData,
 				Argument,
 				&Operands,
+				&ChildExpressionForOperand,
+				&VarExpressionForOperand,
 				&BlockToRunOperand,
 				&CountOperand,
 				&IndexOperand
 			](const FRigVMExprAST* InExpr)
 			{
+				const FRigVMVarExprAST* SourceVarExpr = nullptr;
 				if (InExpr->GetType() == FRigVMExprAST::EType::CachedValue)
 				{
-					Operands.Add(WorkData.ExprToOperand.FindChecked(GetSourceVarExpr(InExpr->To<FRigVMCachedValueExprAST>()->GetVarExpr())));
+					SourceVarExpr = GetSourceVarExpr(InExpr->To<FRigVMCachedValueExprAST>()->GetVarExpr());
 				}
 				else if (InExpr->IsA(FRigVMExprAST::EType::Var))
 				{
-					Operands.Add(WorkData.ExprToOperand.FindChecked(GetSourceVarExpr(InExpr->To<FRigVMVarExprAST>())));
+					SourceVarExpr = GetSourceVarExpr(InExpr->To<FRigVMVarExprAST>());
 				}
 				else
 				{
 					return;
 				}
+
+				Operands.Add(WorkData.ExprToOperand.FindChecked(SourceVarExpr));
+				ChildExpressionForOperand.Add(InExpr);
+				VarExpressionForOperand.Add(SourceVarExpr);
 
 				if(Argument.Name == FRigVMStruct::ControlFlowBlockToRunName)
 				{
@@ -2265,6 +2298,26 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 			const FRigVMExprAST* ChildExpr = InExpr->FindExprWithPinName(Argument.Name);
 			check(ChildExpr);
 			ProcessArgument(ChildExpr);
+		}
+
+		if(!CallExternExpr->SegmentPathForChild.IsEmpty())
+		{
+			for(int32 OperandIndex = 0; OperandIndex < Operands.Num(); OperandIndex++)
+			{
+				const FString& SegmentPath = CallExternExpr->GetSegmentPathForChild(ChildExpressionForOperand[OperandIndex]);
+				if(SegmentPath.IsEmpty())
+				{
+					continue;
+				}
+
+				const FRigVMVarExprAST* SourceVarExpr = VarExpressionForOperand[OperandIndex];
+				check(SourceVarExpr);
+
+				const FString HeadCPPType = SourceVarExpr->GetPin()->GetCPPType();
+				const int32 RegisterOffsetIndex = WorkData.FindOrAddPropertyPath(Operands[OperandIndex], HeadCPPType, SegmentPath);
+				check(RegisterOffsetIndex != INDEX_NONE);
+				Operands[OperandIndex].RegisterOffset = static_cast<uint16>(RegisterOffsetIndex);
+			}
 		}
 
 		// make sure to skip the output blocks while we are traversing this call extern

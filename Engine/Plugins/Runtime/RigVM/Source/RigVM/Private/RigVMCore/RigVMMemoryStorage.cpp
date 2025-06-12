@@ -124,7 +124,7 @@ const uint8* TRigVMLazyValueBase::GetData(const FRigVMExecuteContext& Context) c
 			check(Context.ExtendedExecuteContext != nullptr);
 			MemoryHandle->ComputeLazyValueIfNecessary(*Context.ExtendedExecuteContext, SliceHash);
 		}
-		return MemoryHandle->GetData(bFollowPropertyPath, INDEX_NONE);
+		return MemoryHandle->GetData_Internal(bFollowPropertyPath, INDEX_NONE);
 	}
 	return nullptr;
 }
@@ -1209,10 +1209,10 @@ bool URigVMMemoryStorage::CopyProperty(
 {
 	return CopyProperty(
 		InTargetHandle.GetProperty(),
-		InTargetHandle.GetData(false),
+		InTargetHandle.GetData_Internal(false, INDEX_NONE),
 		InTargetHandle.GetPropertyPathRef(),
 		InSourceHandle.GetProperty(),
-		InSourceHandle.GetData(false),
+		InSourceHandle.GetData_Internal(false, INDEX_NONE),
 		InSourceHandle.GetPropertyPathRef());
 }
 

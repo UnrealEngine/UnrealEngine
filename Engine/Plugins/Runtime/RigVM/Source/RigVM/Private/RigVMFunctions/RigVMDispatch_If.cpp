@@ -75,7 +75,7 @@ void FRigVMDispatch_If::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMM
 	check(Handles[0].IsBool());
 #endif
 
-	const bool& Condition = *(const bool*)Handles[0].GetData();
+	const bool& Condition = *(const bool*)Handles[0].GetInputData();
 
 	FRigVMMemoryHandle& InputHandle = Condition ? Handles[1] : Handles[2];
 	if(InputHandle.IsLazy())
@@ -83,8 +83,8 @@ void FRigVMDispatch_If::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMM
 		InputHandle.ComputeLazyValueIfNecessary(InContext, InContext.GetSliceHash());
 	}
 
-	const uint8* Input = InputHandle.GetData();
-	uint8* Result = Handles[3].GetData();
+	const uint8* Input = InputHandle.GetInputData();
+	uint8* Result = Handles[3].GetOutputData();
 
 	(void)CopyProperty(
 		Handles[3].GetProperty(), Result,

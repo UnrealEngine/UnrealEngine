@@ -81,14 +81,14 @@ FRigVMDispatch_CallHoistedAccessorFunctionNative::FRigVMDispatch_CallHoistedAcce
 
 void FRigVMDispatch_CallHoistedAccessorFunctionNative::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
 {
-	UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetData());
+	UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetOutputData());
 	if(ObjectPtr == nullptr)
 	{
 		// Something failed to resolve upstream, OK to just skip this work
 		return;
 	}
 
-	FAnimNextSoftFunctionPtr* SoftFunctionPtr = reinterpret_cast<FAnimNextSoftFunctionPtr*>(Handles[1].GetData());
+	FAnimNextSoftFunctionPtr* SoftFunctionPtr = reinterpret_cast<FAnimNextSoftFunctionPtr*>(Handles[1].GetOutputData());
 	UFunction* Function = SoftFunctionPtr->SoftObjectPtr.Get();
 	if(Function == nullptr || Function->NumParms != 2)
 	{
@@ -104,7 +104,7 @@ void FRigVMDispatch_CallHoistedAccessorFunctionNative::Execute(FRigVMExtendedExe
 	const FProperty* TargetProperty = Handles[2].GetResolvedProperty();
 	checkSlow(TargetProperty);
 	check(TargetProperty->GetClass() == ReturnValueProperty->GetClass());
-	uint8* TargetAddress = Handles[2].GetData();
+	uint8* TargetAddress = Handles[2].GetOutputData();
 	checkSlow(TargetAddress);
 
 	UObject* CDO = Function->GetOuterUClass()->GetDefaultObject();
@@ -119,14 +119,14 @@ FRigVMDispatch_CallHoistedAccessorFunctionScript::FRigVMDispatch_CallHoistedAcce
 
 void FRigVMDispatch_CallHoistedAccessorFunctionScript::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
 {
-	UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetData());
+	UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetOutputData());
 	if(ObjectPtr == nullptr)
 	{
 		// Something failed to resolve upstream, OK to just skip this work
 		return;
 	}
 
-	FAnimNextSoftFunctionPtr* SoftFunctionPtr = reinterpret_cast<FAnimNextSoftFunctionPtr*>(Handles[1].GetData());
+	FAnimNextSoftFunctionPtr* SoftFunctionPtr = reinterpret_cast<FAnimNextSoftFunctionPtr*>(Handles[1].GetOutputData());
 	UFunction* Function = SoftFunctionPtr->SoftObjectPtr.Get();
 	if(Function == nullptr || Function->NumParms != 3)
 	{
@@ -156,7 +156,7 @@ void FRigVMDispatch_CallHoistedAccessorFunctionScript::Execute(FRigVMExtendedExe
 	const FProperty* TargetProperty = Handles[2].GetResolvedProperty();
 	checkSlow(TargetProperty);
 	check(TargetProperty->GetClass() == ReturnValueProperty->GetClass());
-	uint8* TargetAddress = Handles[2].GetData();
+	uint8* TargetAddress = Handles[2].GetOutputData();
 	checkSlow(TargetAddress);
 
 	// Allocate space for function params (script calls require multiple params like the input object and world context to be in one contiguous struct)

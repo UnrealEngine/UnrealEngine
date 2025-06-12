@@ -288,8 +288,8 @@ FRigVMFunctionPtr FRigDispatch_ToString::GetDispatchFunctionImpl(const FRigVMTem
 			check(Handles[0].IsName());
 			check(Handles[1].IsString());
 
-			const FName& Value = *(const FName*)Handles[0].GetData();
-			FString& Result = *(FString*)Handles[1].GetData();
+			const FName& Value = *(const FName*)Handles[0].GetInputData();
+			FString& Result = *(FString*)Handles[1].GetOutputData();
 			Result = Value.ToString();
 		};
 	}
@@ -300,8 +300,8 @@ FRigVMFunctionPtr FRigDispatch_ToString::GetDispatchFunctionImpl(const FRigVMTem
 			check(Handles[0].IsString());
 			check(Handles[1].IsString());
 
-			const FString& Value = *(const FString*)Handles[0].GetData();
-			FString& Result = *(FString*)Handles[1].GetData();
+			const FString& Value = *(const FString*)Handles[0].GetInputData();
+			FString& Result = *(FString*)Handles[1].GetOutputData();
 			Result = Value;
 		};
 	}
@@ -315,8 +315,8 @@ void FRigDispatch_ToString::Execute(FRigVMExtendedExecuteContext& InContext, FRi
 	check(ValueProperty);
 	check(Handles[1].IsString());
 
-	const uint8* Value = Handles[0].GetData();
-	FString& Result = *(FString*)Handles[1].GetData();
+	const uint8* Value = Handles[0].GetInputData();
+	FString& Result = *(FString*)Handles[1].GetOutputData();
 	Result.Reset();
 	ValueProperty->ExportText_Direct(Result, Value, Value, nullptr, PPF_None, nullptr);
 }
@@ -356,8 +356,8 @@ FRigVMFunctionPtr FRigDispatch_FromString::GetDispatchFunctionImpl(const FRigVMT
 			check(Handles[0].IsString());
 			check(Handles[1].IsName());
 
-			const FString& String = *(FString*)Handles[0].GetData();
-			FName& Result = *(FName*)Handles[1].GetData();
+			const FString& String = *(FString*)Handles[0].GetInputData();
+			FName& Result = *(FName*)Handles[1].GetOutputData();
 			Result = *String;
 		};
 	}
@@ -368,8 +368,8 @@ FRigVMFunctionPtr FRigDispatch_FromString::GetDispatchFunctionImpl(const FRigVMT
 			check(Handles[0].IsString());
 			check(Handles[1].IsString());
 
-			const FString& String = *(FString*)Handles[0].GetData();
-			FString& Result = *(FString*)Handles[1].GetData();
+			const FString& String = *(FString*)Handles[0].GetInputData();
+			FString& Result = *(FString*)Handles[1].GetOutputData();
 			Result = String;
 		};
 	}
@@ -383,8 +383,8 @@ void FRigDispatch_FromString::Execute(FRigVMExtendedExecuteContext& InContext, F
 	check(ValueProperty);
 	check(Handles[0].IsString());
 
-	const FString& String = *(const FString*)Handles[0].GetData();
-	uint8* Value = Handles[1].GetData();
+	const FString& String = *(const FString*)Handles[0].GetInputData();
+	uint8* Value = Handles[1].GetOutputData();
 
 	class FRigDispatch_FromString_ErrorPipe : public FOutputDevice
 	{

@@ -315,12 +315,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								baseType = baseType[..^1].Trim();
 							}
 							builder.Append("\t\t\t\t*(").Append(baseType).Append("*) Branch.MemoryHandles[")
-								.Append(parameterIndex++).Append("].GetData(false) = ")
+								.Append(parameterIndex++).Append("].GetOutputData() = ")
 								.Append(parameter.Name).Append(";  \\\r\n");
 							
 						}
 						builder.Append("\t\t\t\tBranch.Execute(*Context);  \\\r\n");
-						builder.Append("\t\t\t\treturn *(").Append(methodInfo.ReturnType).Append("*)Branch.MemoryHandles[").Append(methodInfo.Parameters.Count).Append("].GetData(false);  \\\r\n");
+						builder.Append("\t\t\t\treturn *(").Append(methodInfo.ReturnType).Append("*)Branch.MemoryHandles[").Append(methodInfo.Parameters.Count).Append("].GetInputData();  \\\r\n");
 						builder.Append("\t\t\t}  \\\r\n");
 						builder.Append("\t\t\treturn ").Append(methodInfo.Name).Append('(');
 						builder.AppendParameterNames(methodInfo.Parameters, false, ", ", false, false);
@@ -379,15 +379,23 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							string additionalParameters = String.Empty;
 							if (parameter.IsLazy || (!parameter.Input && !parameter.Output && !parameter.Singleton))
 							{
-								additionalParameters = ", RigVMExecuteContext.GetSlice().GetIndex()";
+								additionalParameters = "RigVMExecuteContext.GetSlice().GetIndex()";
 							}
 
-							string getDataMethod = "GetData";
+							string getDataMethod = "GetInputData";
 							if (parameter.IsLazy)
 							{
 								getDataMethod = $"GetDataLazily<{parameter.TypeOriginal(false, false)}>";
 							}
-
+							else if (parameter.Output)
+							{
+								getDataMethod = "GetOutputData";
+							}
+							else if (!parameter.Input && !parameter.Output && !parameter.Singleton)
+							{
+								getDataMethod = "GetPrivateData";
+							}
+							
 							if (parameter.IsArray)
 							{
 								string extendedType = parameter.ExtendedType();
@@ -419,7 +427,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 									.Append(operandIndex)
 									.Append("].")
 									.Append(getDataMethod)
-									.Append("(false")
+									.Append('(')
 									.Append(additionalParameters)
 									.Append("); \\\r\n");
 								operandIndex++;
@@ -454,7 +462,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 									.Append(operandIndex)
 									.Append("].")
 									.Append(getDataMethod)
-									.Append("(false")
+									.Append('(')
 									.Append(additionalParameters)
 									.Append("); \\\r\n");
 								operandIndex++;

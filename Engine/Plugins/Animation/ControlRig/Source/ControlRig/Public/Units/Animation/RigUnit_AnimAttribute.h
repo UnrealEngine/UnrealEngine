@@ -243,15 +243,15 @@ protected:
 #endif
 
 		// unpack the memory
-		const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetData();
-		const FName& BoneName = *(const FName*)Handles[Factory->BoneNameArgIndex].GetData();
-		const ValueType& Default = *(const ValueType*)Handles[Factory->DefaultArgIndex].GetData();
+		const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetInputData();
+		const FName& BoneName = *(const FName*)Handles[Factory->BoneNameArgIndex].GetInputData();
+		const ValueType& Default = *(const ValueType*)Handles[Factory->DefaultArgIndex].GetInputData();
 		
-		ValueType& Value = *(ValueType*)Handles[Factory->ValueArgIndex].GetData();
-		bool& Found = *(bool*)Handles[Factory->FoundArgIndex].GetData();
+		ValueType& Value = *(ValueType*)Handles[Factory->ValueArgIndex].GetOutputData();
+		bool& Found = *(bool*)Handles[Factory->FoundArgIndex].GetOutputData();
 		
-		FName& CachedBoneName = *(FName*)Handles[Factory->CachedBoneNameArgIndex].GetData(false, InContext.GetSlice().GetIndex());
-		int32& CachedBoneIndex = *(int32*)Handles[Factory->CachedBoneIndexArgIndex].GetData(false, InContext.GetSlice().GetIndex());
+		FName& CachedBoneName = *(FName*)Handles[Factory->CachedBoneNameArgIndex].GetPrivateData(InContext.GetSlice().GetIndex());
+		int32& CachedBoneIndex = *(int32*)Handles[Factory->CachedBoneIndexArgIndex].GetPrivateData(InContext.GetSlice().GetIndex());
 
 		// extract the animation attribute
 		const FControlRigExecuteContext& Context = InContext.GetPublicDataSafe<FControlRigExecuteContext>();
@@ -322,15 +322,15 @@ protected:
 #endif
 
 		// unpack the memory
-		const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetData();
-		const FName& BoneName = *(const FName*)Handles[Factory->BoneNameArgIndex].GetData();
-		const ValueType& Value = *(ValueType*)Handles[Factory->ValueArgIndex].GetData();
+		const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetInputData();
+		const FName& BoneName = *(const FName*)Handles[Factory->BoneNameArgIndex].GetInputData();
+		const ValueType& Value = *(ValueType*)Handles[Factory->ValueArgIndex].GetInputData();
 		
-		bool& Success = *(bool*)Handles[Factory->SuccessArgIndex].GetData();
+		bool& Success = *(bool*)Handles[Factory->SuccessArgIndex].GetOutputData();
 		Success = false;
 		
-		FName& CachedBoneName = *(FName*)Handles[Factory->CachedBoneNameArgIndex].GetData(false, InContext.GetSlice().GetIndex());
-		int32& CachedBoneIndex = *(int32*)Handles[Factory->CachedBoneIndexArgIndex].GetData(false, InContext.GetSlice().GetIndex());
+		FName& CachedBoneName = *(FName*)Handles[Factory->CachedBoneNameArgIndex].GetPrivateData(InContext.GetSlice().GetIndex());
+		int32& CachedBoneIndex = *(int32*)Handles[Factory->CachedBoneIndexArgIndex].GetPrivateData(InContext.GetSlice().GetIndex());
 
 		// extract the animation attribute
 		const FControlRigExecuteContext& Context = InContext.GetPublicDataSafe<FControlRigExecuteContext>();

@@ -904,6 +904,35 @@ FName FRigVMEntryExprAST::GetEventName() const
 	return NAME_None;
 }
 
+void FRigVMCallExternExprAST::SetSegmentPathForChild(int32 InChildIndex, const FString& InSegmentPath)
+{
+	check(Children.IsValidIndex(InChildIndex));
+	SegmentPathForChild.FindOrAdd(InChildIndex) = InSegmentPath;
+}
+
+void FRigVMCallExternExprAST::SetSegmentPathForChild(const FRigVMExprAST* InChildExpr, const FString& InSegmentPath)
+{
+	const int32 ChildIndex = Children.Find(const_cast<FRigVMExprAST*>(InChildExpr));
+	SetSegmentPathForChild(ChildIndex, InSegmentPath);
+}
+
+const FString& FRigVMCallExternExprAST::GetSegmentPathForChild(int32 InChildIndex) const
+{
+	check(Children.IsValidIndex(InChildIndex));
+	if(const FString* ExistingSegmentPath = SegmentPathForChild.Find(InChildIndex))
+	{
+		return *ExistingSegmentPath;
+	}
+	static const FString EmptySegmentPath;
+	return EmptySegmentPath;
+}
+
+const FString& FRigVMCallExternExprAST::GetSegmentPathForChild(const FRigVMExprAST* InChildExpr) const
+{
+	const int32 ChildIndex = Children.Find(const_cast<FRigVMExprAST*>(InChildExpr));
+	return GetSegmentPathForChild(ChildIndex);
+}
+
 bool FRigVMVarExprAST::IsConstant() const
 {
 	if (GetPin()->IsExecuteContext())
@@ -1129,6 +1158,11 @@ FRigVMParserAST::FRigVMParserAST(TArray<URigVMGraph*> InGraphs, URigVMController
 	if (InSettings.bFoldAssignments)
 	{
 		FoldAssignments();
+	}
+
+	if (InSettings.bFoldSubPinCopies)
+	{
+		FoldSubPinCopies();
 	}
 
 	if (InSettings.bFoldLiterals)
@@ -2121,27 +2155,9 @@ void FRigVMParserAST::FoldAssignments()
 
 		// To prevent bad assignments in LWC for VMs compiled in non LWC, we do not allow folding of assignments
 		// to/from external variables of type float
+		if(IsFloatOrFloatArrayPinOnVariable(SourcePin) || IsFloatOrFloatArrayPinOnVariable(TargetPin))
 		{
-			if (SourcePin->GetCPPType() == TEXT("float") || SourcePin->GetCPPType() == TEXT("TArray<float>"))
-			{
-				if (URigVMVariableNode* SourceVariableNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
-				{
-					if (!SourceVariableNode->IsInputArgument() && !SourceVariableNode->IsLocalVariable())
-					{
-						continue;
-					}
-				}
-			}
-			if (TargetPin->GetCPPType() == TEXT("float") || TargetPin->GetCPPType() == TEXT("TArray<float>"))
-			{
-				if (URigVMVariableNode* TargetVariableNode = Cast<URigVMVariableNode>(TargetPin->GetNode()))
-				{
-					if (!TargetVariableNode->IsInputArgument() && !TargetVariableNode->IsLocalVariable())
-					{
-						continue;
-					}
-				}
-			}
+			continue;
 		}
 
 		FRigVMExprAST* Child = AssignExpr->Children[0];
@@ -2160,6 +2176,12 @@ void FRigVMParserAST::FoldAssignments()
 				const FString SourceSegmentPath = OldSourcePin->GetSegmentPath();
 				URigVMPin* NewSourcePin = AssignExpr->GetSourcePin();
 
+				if(IsMakeStructDispatchStructPin(NewSourcePin))
+				{
+					NewSourcePin = NewSourcePin->GetNode()->FindRootPinByName(FRigVMDispatch_MakeStruct::ElementsName.Resolve());
+					check(NewSourcePin);
+				}
+				
 				if(!SourceSegmentPath.IsEmpty())
 				{
 					NewSourcePin = NewSourcePin->FindSubPin(SourceSegmentPath);
@@ -2183,6 +2205,166 @@ void FRigVMParserAST::FoldAssignments()
 		}
 
 		ExpressionsToRemove.AddUnique(AssignExpr);
+		if (Parent->Parents.Num() == 0)
+		{
+			ExpressionsToRemove.AddUnique(Parent);
+		}
+	}
+
+	RemoveExpressions(ExpressionsToRemove);
+}
+
+void FRigVMParserAST::FoldSubPinCopies()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	TArray<FRigVMExprAST*> ExpressionsToRemove;
+
+	// first - Fold all assignment chains
+	for (FRigVMExprAST* Expression : Expressions)
+	{
+		if (Expression->Parents.Num() == 0)
+		{
+			continue;
+		}
+
+		if (Expression->GetType() != FRigVMExprAST::EType::Copy)
+		{
+			continue;
+		}
+
+		FRigVMCopyExprAST* CopyExpr = Expression->To<FRigVMCopyExprAST>();
+		if (CopyExpr->Parents.Num() != 1 || CopyExpr->Children.Num() != 1)
+		{
+			continue;
+		}
+
+		URigVMPin* SourcePin = CopyExpr->GetSourcePin();
+		URigVMPin* TargetPin = CopyExpr->GetTargetPin();
+
+		// we only consider copies from a sub pin to a root pin in this phase
+		if(SourcePin->IsRootPin() || !TargetPin->IsRootPin())
+		{
+			continue;
+		}
+
+		// if the target pin is lazy - don't fold the copy
+		if(TargetPin->IsLazy())
+		{
+			continue;
+		}
+
+		// in case the assign has different types for left and right - we need to avoid folding
+		// since this assign represents a cast operation
+		if(SourcePin->GetCPPTypeObject() != TargetPin->GetCPPTypeObject())
+		{
+			continue;
+		}
+		if(SourcePin->GetCPPTypeObject() == nullptr)
+		{
+			if(SourcePin->GetCPPType() != TargetPin->GetCPPType())
+			{
+				continue;
+			}
+		}
+
+		// non-input pins on anything but a reroute (passthrough or literal) or array node should be skipped
+		const bool bIsReroute = TargetPin->GetNode()->IsA<URigVMRerouteNode>();
+
+		// a copy / assign to a constant node root pin can be folded 
+		const bool bIsConstantValueTarget = IsConstantDispatchValuePin(TargetPin);
+		
+		if (TargetPin->GetDirection() != ERigVMPinDirection::Input && !bIsReroute && !bIsConstantValueTarget)
+		{
+			continue;
+		}
+
+		// if this node is a loop node - let's skip the folding
+		if (const URigVMNode* ModelNode = TargetPin->GetNode())
+		{
+			if (ModelNode->IsControlFlowNode())
+			{
+				continue;
+			}
+		}
+
+		// if this node is a variable node and the pin requires a watch... skip this
+		if (Cast<URigVMVariableNode>(SourcePin->GetNode()))
+		{
+			if(SourcePin->RequiresWatch(true))
+			{
+				continue;
+			}
+		}
+
+		// Skip folding for programmatic pins as we expect them to always exist in work memory
+		if(TargetPin->IsProgrammaticPin())
+		{
+			continue;
+		}
+		
+		FRigVMExprAST* Parent = CopyExpr->Parents[0];
+		if (!Parent->IsA(FRigVMExprAST::EType::Var))
+		{
+			continue;
+		}
+
+		// To prevent bad assignments in LWC for VMs compiled in non LWC, we do not allow folding of assignments
+		// to/from external variables of type float
+		if(IsFloatOrFloatArrayPinOnVariable(SourcePin) || IsFloatOrFloatArrayPinOnVariable(TargetPin))
+		{
+			continue;
+		}
+
+		FRigVMExprAST* Child = CopyExpr->Children[0];
+		CopyExpr->RemoveParent(Parent);
+		Child->RemoveParent(CopyExpr);
+
+		TArray<FRigVMExprAST*> GrandParents = Parent->Parents;
+		for (FRigVMExprAST* GrandParent : GrandParents)
+		{
+			GrandParent->ReplaceChild(Parent, Child);
+
+			if (GrandParent->IsA(FRigVMExprAST::EType::CallExtern))
+			{
+				const URigVMPin* CopySourcePin = CopyExpr->GetSourcePin();
+				if(!CopySourcePin->IsRootPin())
+				{
+					FRigVMCallExternExprAST* GrandParentCallExtern = GrandParent->To<FRigVMCallExternExprAST>();
+					GrandParentCallExtern->SetSegmentPathForChild(Child, CopySourcePin->GetSegmentPath());
+				}
+			}
+			else if (GrandParent->IsA(FRigVMExprAST::EType::Assign))
+			{
+				FRigVMAssignExprAST* GrandParentAssign = GrandParent->To<FRigVMAssignExprAST>();
+
+				const URigVMPin* OldSourcePin = GrandParentAssign->GetSourcePin();
+				const FString SourceSegmentPath = OldSourcePin->GetSegmentPath();
+				URigVMPin* NewSourcePin = CopyExpr->GetSourcePin();
+
+				if(!SourceSegmentPath.IsEmpty())
+				{
+					NewSourcePin = NewSourcePin->FindSubPin(SourceSegmentPath);
+					if(NewSourcePin == nullptr)
+					{
+						Settings.Reportf(
+							EMessageSeverity::Error,
+							CopyExpr->GetSourcePin()->GetNode(),
+							TEXT("Cannot resolve segment path '%s' on pin '%s'."),
+							*SourceSegmentPath,
+							*CopyExpr->GetSourcePin()->GetPinPath());
+						continue;
+					}
+				}
+				
+				GrandParentAssign->Link = FRigVMASTLinkDescription(
+					GrandParentAssign->GetSourceProxy().GetSibling(NewSourcePin),
+					GrandParentAssign->GetTargetProxy(), FString());
+				GrandParentAssign->Name = *GetLinkAsString(GrandParentAssign->GetLink());
+			}
+		}
+
+		ExpressionsToRemove.AddUnique(CopyExpr);
 		if (Parent->Parents.Num() == 0)
 		{
 			ExpressionsToRemove.AddUnique(Parent);
@@ -3737,4 +3919,21 @@ bool FRigVMParserAST::IsBreakStructDispatchElementsPin(const URigVMPin* InPin)
 	}
 	return false;
 
+}
+
+bool FRigVMParserAST::IsFloatOrFloatArrayPinOnVariable(const URigVMPin* InPin)
+{
+	// To prevent bad assignments in LWC for VMs compiled in non LWC, we do not allow folding of assignments
+	// to/from external variables of type float
+	if (InPin->GetCPPType() == TEXT("float") || InPin->GetCPPType() == TEXT("TArray<float>"))
+	{
+		if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(InPin->GetNode()))
+		{
+			if (!VariableNode->IsInputArgument() && !VariableNode->IsLocalVariable())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }

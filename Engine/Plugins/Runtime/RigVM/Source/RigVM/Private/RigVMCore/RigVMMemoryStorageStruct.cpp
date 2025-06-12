@@ -484,10 +484,10 @@ bool FRigVMMemoryStorageStruct::CopyProperty(
 {
 	return CopyProperty(
 		InTargetHandle.GetProperty(),
-		InTargetHandle.GetData(false),
+		InTargetHandle.GetData_Internal(false, INDEX_NONE),
 		InTargetHandle.GetPropertyPathRef(),
 		InSourceHandle.GetProperty(),
-		InSourceHandle.GetData(false),
+		InSourceHandle.GetData_Internal(false, INDEX_NONE),
 		InSourceHandle.GetPropertyPathRef());
 }
 

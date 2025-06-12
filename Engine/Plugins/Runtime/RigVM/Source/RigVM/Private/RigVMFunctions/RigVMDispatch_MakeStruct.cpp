@@ -96,8 +96,8 @@ void FRigVMDispatch_MakeStruct::Execute(FRigVMExtendedExecuteContext& InContext,
 	const FProperty* SourceProperty = Handles[0].GetProperty();
 	const FProperty* TargetProperty = Handles[1].GetProperty();
 	check(SourceProperty->SameType(TargetProperty));
-	const uint8* SourceMemory = Handles[0].GetData();
-	uint8* TargetMemory = Handles[1].GetData();
+	const uint8* SourceMemory = Handles[0].GetInputData();
+	uint8* TargetMemory = Handles[1].GetOutputData();
 	URigVMMemoryStorage::CopyProperty(TargetProperty, TargetMemory, SourceProperty, SourceMemory);
 }
 

@@ -58,8 +58,8 @@ void FRigVMDispatch_CastEnumToInt::Execute(FRigVMExtendedExecuteContext& InConte
 		return;
 	}
 
-	const uint8* ValuePtr = Handles[0].GetData();
-	int32* ResultPtr = (int32*)Handles[1].GetData();
+	const uint8* ValuePtr = Handles[0].GetInputData();
+	int32* ResultPtr = (int32*)Handles[1].GetOutputData();
 	if (ValuePtr == nullptr || ResultPtr == nullptr)
 	{
 		return;
@@ -152,8 +152,8 @@ void FRigVMDispatch_CastIntToEnum::Execute(FRigVMExtendedExecuteContext& InConte
 		return;
 	}
 
-	const int32* ValuePtr = (int32*)Handles[0].GetData();
-	uint8* ResultPtr = Handles[1].GetData();
+	const int32* ValuePtr = (int32*)Handles[0].GetInputData();
+	uint8* ResultPtr = Handles[1].GetOutputData();
 	if (ValuePtr == nullptr || ResultPtr == nullptr)
 	{
 		return;

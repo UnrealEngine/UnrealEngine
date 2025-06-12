@@ -42,9 +42,9 @@ protected:
 		check(Handles[0].IsType<T>());
 		check(Handles[1].IsType<T>());
 		check(Handles[2].IsBool());
-		const T& A = *(const T*)Handles[0].GetData();
-		const T& B = *(const T*)Handles[1].GetData();
-		bool& Result = *(bool*)Handles[2].GetData();
+		const T& A = *(const T*)Handles[0].GetInputData();
+		const T& B = *(const T*)Handles[1].GetInputData();
+		bool& Result = *(bool*)Handles[2].GetOutputData();
 		Result = AdaptResult(A == B, InContext);
 	}
 
@@ -53,9 +53,9 @@ protected:
 		check(Handles[0].IsType<FName>());
 		check(Handles[1].IsType<FName>());
 		check(Handles[2].IsBool());
-		const FName& A = *(const FName*)Handles[0].GetData();
-		const FName& B = *(const FName*)Handles[1].GetData();
-		bool& Result = *(bool*)Handles[2].GetData();
+		const FName& A = *(const FName*)Handles[0].GetInputData();
+		const FName& B = *(const FName*)Handles[1].GetInputData();
+		bool& Result = *(bool*)Handles[2].GetOutputData();
 		Result = AdaptResult(A.IsEqual(B, ENameCase::CaseSensitive), InContext);
 	}
 
@@ -64,9 +64,9 @@ protected:
 		check(Handles[0].IsType<FString>());
 		check(Handles[1].IsType<FString>());
 		check(Handles[2].IsBool());
-		const FString& A = *(const FString*)Handles[0].GetData();
-		const FString& B = *(const FString*)Handles[1].GetData();
-		bool& Result = *(bool*)Handles[2].GetData();
+		const FString& A = *(const FString*)Handles[0].GetInputData();
+		const FString& B = *(const FString*)Handles[1].GetInputData();
+		bool& Result = *(bool*)Handles[2].GetOutputData();
 		Result = AdaptResult(A.Equals(B, ESearchCase::CaseSensitive), InContext);
 	}
 
@@ -76,9 +76,9 @@ protected:
 		check(Handles[0].IsType<T>());
 		check(Handles[1].IsType<T>());
 		check(Handles[2].IsBool());
-		const T& A = *(const T*)Handles[0].GetData();
-		const T& B = *(const T*)Handles[1].GetData();
-		bool& Result = *(bool*)Handles[2].GetData();
+		const T& A = *(const T*)Handles[0].GetInputData();
+		const T& B = *(const T*)Handles[1].GetInputData();
+		bool& Result = *(bool*)Handles[2].GetOutputData();
 		Result = AdaptResult(A.Equals(B), InContext);
 	}
 

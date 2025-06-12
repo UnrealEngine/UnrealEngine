@@ -114,9 +114,9 @@ void FRigVMDispatch_CoreEquals::Execute(FRigVMExtendedExecuteContext& InContext,
 	check(PropertyA->SameType(PropertyB));
 	check(Handles[2].IsBool());
 
-	const uint8* A = Handles[0].GetData();
-	const uint8* B = Handles[1].GetData();
-	bool& Result = *reinterpret_cast<bool*>(Handles[2].GetData());
+	const uint8* A = Handles[0].GetInputData();
+	const uint8* B = Handles[1].GetInputData();
+	bool& Result = *reinterpret_cast<bool*>(Handles[2].GetOutputData());
 	Result = PropertyA->Identical(A, B);
 	Result = AdaptResult(Result, InContext);
 }

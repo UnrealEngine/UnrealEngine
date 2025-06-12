@@ -104,8 +104,8 @@ FText FRigVMDispatch_CastObject::GetNodeTooltip(const FRigVMTemplateTypeMap& InT
 
 void FRigVMDispatch_CastObject::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
 {
-	UObject** ValueObjectPtr = (UObject**)Handles[0].GetData();
-	UObject** ResultObjectPtr = (UObject**)Handles[1].GetData();
+	UObject** ValueObjectPtr = (UObject**)Handles[0].GetInputData();
+	UObject** ResultObjectPtr = (UObject**)Handles[1].GetOutputData();
 	const FObjectPropertyBase* ValueObjectProperty = CastFieldChecked<FObjectPropertyBase>(Handles[0].GetProperty());
 	const FObjectPropertyBase* ResultObjectProperty = CastFieldChecked<FObjectPropertyBase>(Handles[1].GetProperty());
 	if(ValueObjectPtr && ResultObjectPtr && ValueObjectProperty && ResultObjectProperty)

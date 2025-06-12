@@ -222,13 +222,13 @@ protected:
 #endif
 
 		// unpack the memory
-		const FRigElementKey& Item = *reinterpret_cast<const FRigElementKey*>(Handles[Factory->ItemArgIndex].GetData());
-		const FName& Name = *reinterpret_cast<const FName*>(Handles[Factory->NameArgIndex].GetData());
-		const ERigMetaDataNameSpace NameSpace = *reinterpret_cast<const ERigMetaDataNameSpace*>(Handles[Factory->NameSpaceArgIndex].GetData());
-		FCachedRigElement& Cache = *reinterpret_cast<FCachedRigElement*>(Handles[Factory->CacheArgIndex].GetData(false, InContext.GetSlice().GetIndex()));
-		const ValueType& Default = *reinterpret_cast<const ValueType*>(Handles[Factory->DefaultArgIndex].GetData());
-		ValueType& Value = *reinterpret_cast<ValueType*>(Handles[Factory->ValueArgIndex].GetData());
-		bool& Found = *reinterpret_cast<bool*>(Handles[Factory->FoundArgIndex].GetData());
+		const FRigElementKey& Item = *reinterpret_cast<const FRigElementKey*>(Handles[Factory->ItemArgIndex].GetInputData());
+		const FName& Name = *reinterpret_cast<const FName*>(Handles[Factory->NameArgIndex].GetInputData());
+		const ERigMetaDataNameSpace NameSpace = *reinterpret_cast<const ERigMetaDataNameSpace*>(Handles[Factory->NameSpaceArgIndex].GetInputData());
+		FCachedRigElement& Cache = *reinterpret_cast<FCachedRigElement*>(Handles[Factory->CacheArgIndex].GetPrivateData(InContext.GetSlice().GetIndex()));
+		const ValueType& Default = *reinterpret_cast<const ValueType*>(Handles[Factory->DefaultArgIndex].GetInputData());
+		ValueType& Value = *reinterpret_cast<ValueType*>(Handles[Factory->ValueArgIndex].GetOutputData());
+		bool& Found = *reinterpret_cast<bool*>(Handles[Factory->FoundArgIndex].GetOutputData());
 
 		// extract the metadata
 		if (const MetadataType* Md = Cast<MetadataType>(FindMetadata(InContext, Item, Name, EnumValue, NameSpace, Cache)))
@@ -288,12 +288,12 @@ protected:
 
 		// unpack the memory
 		FControlRigExecuteContext& ExecuteContext = InContext.GetPublicData<FControlRigExecuteContext>();
-		const FRigElementKey& Item = *(const FRigElementKey*)Handles[Factory->ItemArgIndex].GetData();
-		const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetData();
-		const ERigMetaDataNameSpace NameSpace = *(const ERigMetaDataNameSpace*)Handles[Factory->NameSpaceArgIndex].GetData();
-		FCachedRigElement& Cache = *(FCachedRigElement*)Handles[Factory->CacheArgIndex].GetData(false, InContext.GetSlice().GetIndex());
-		ValueType& Value = *(ValueType*)Handles[Factory->ValueArgIndex].GetData();
-		bool& Success = *(bool*)Handles[Factory->SuccessArgIndex].GetData();
+		const FRigElementKey& Item = *(const FRigElementKey*)Handles[Factory->ItemArgIndex].GetInputData();
+		const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetInputData();
+		const ERigMetaDataNameSpace NameSpace = *(const ERigMetaDataNameSpace*)Handles[Factory->NameSpaceArgIndex].GetInputData();
+		FCachedRigElement& Cache = *(FCachedRigElement*)Handles[Factory->CacheArgIndex].GetPrivateData(InContext.GetSlice().GetIndex());
+		ValueType& Value = *(ValueType*)Handles[Factory->ValueArgIndex].GetOutputData();
+		bool& Success = *(bool*)Handles[Factory->SuccessArgIndex].GetOutputData();
 
 		// extract the metadata
 		if (MetadataType* Md = Cast<MetadataType>(FindOrAddMetadata(ExecuteContext, Item, Name, EnumValue, NameSpace, Cache)))
@@ -909,11 +909,11 @@ protected:
 #endif
 
 		// unpack the memory
-		const FName& Name = *reinterpret_cast<const FName*>(Handles[Factory->NameArgIndex].GetData());
-		const ERigMetaDataNameSpace NameSpace = *reinterpret_cast<const ERigMetaDataNameSpace*>(Handles[Factory->NameSpaceArgIndex].GetData());
-		const ValueType& Default = *reinterpret_cast<const ValueType*>(Handles[Factory->DefaultArgIndex].GetData());
-		ValueType& Value = *reinterpret_cast<ValueType*>(Handles[Factory->ValueArgIndex].GetData());
-		bool& Found = *reinterpret_cast<bool*>(Handles[Factory->FoundArgIndex].GetData());
+		const FName& Name = *reinterpret_cast<const FName*>(Handles[Factory->NameArgIndex].GetInputData());
+		const ERigMetaDataNameSpace NameSpace = *reinterpret_cast<const ERigMetaDataNameSpace*>(Handles[Factory->NameSpaceArgIndex].GetInputData());
+		const ValueType& Default = *reinterpret_cast<const ValueType*>(Handles[Factory->DefaultArgIndex].GetInputData());
+		ValueType& Value = *reinterpret_cast<ValueType*>(Handles[Factory->ValueArgIndex].GetOutputData());
+		bool& Found = *reinterpret_cast<bool*>(Handles[Factory->FoundArgIndex].GetOutputData());
 
 		// extract the metadata
 		if (const MetadataType* Md = Cast<MetadataType>(FindMetadata(InContext, Name, EnumValue, NameSpace)))
@@ -972,10 +972,10 @@ protected:
 
 		// unpack the memory
 		FControlRigExecuteContext& ExecuteContext = InContext.GetPublicData<FControlRigExecuteContext>();
-		const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetData();
-		const ERigMetaDataNameSpace NameSpace = *(const ERigMetaDataNameSpace*)Handles[Factory->NameSpaceArgIndex].GetData();
-		ValueType& Value = *(ValueType*)Handles[Factory->ValueArgIndex].GetData();
-		bool& Success = *(bool*)Handles[Factory->SuccessArgIndex].GetData();
+		const FName& Name = *(const FName*)Handles[Factory->NameArgIndex].GetInputData();
+		const ERigMetaDataNameSpace NameSpace = *(const ERigMetaDataNameSpace*)Handles[Factory->NameSpaceArgIndex].GetInputData();
+		ValueType& Value = *(ValueType*)Handles[Factory->ValueArgIndex].GetOutputData();
+		bool& Success = *(bool*)Handles[Factory->SuccessArgIndex].GetOutputData();
 
 		// extract the metadata
 		if (MetadataType* Md = Cast<MetadataType>(FindOrAddMetadata(ExecuteContext, Name, EnumValue, NameSpace)))

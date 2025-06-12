@@ -131,8 +131,8 @@ void FRigVMDispatch_SwitchInt32::Execute(FRigVMExtendedExecuteContext& InContext
 	check(Handles[1].IsName());
 #endif
 
-	const int32 Index = *(const int32*)Handles[0].GetData();
-	FName& BlockToRun = *(FName*)Handles[1].GetData();
+	const int32 Index = *(const int32*)Handles[0].GetInputData();
+	FName& BlockToRun = *(FName*)Handles[1].GetOutputData();
 
 	if(BlockToRun.IsNone())
 	{

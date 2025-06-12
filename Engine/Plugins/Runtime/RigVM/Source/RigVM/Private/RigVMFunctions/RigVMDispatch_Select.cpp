@@ -123,7 +123,7 @@ void FRigVMDispatch_SelectInt32::Execute(FRigVMExtendedExecuteContext& InContext
 	check(Handles[0].IsInt32());
 #endif
 
-	int32 Index = *(const int32*)Handles[0].GetData();
+	int32 Index = *(const int32*)Handles[0].GetInputData();
 	if(!FMath::IsWithin(Index, 0, NumCases))
 	{
 		static constexpr TCHAR InvalidIndexMessage[] = TEXT("SelectInt32: Invalid index %d - num cases is %d. Falling back to index 0.");
@@ -137,8 +137,8 @@ void FRigVMDispatch_SelectInt32::Execute(FRigVMExtendedExecuteContext& InContext
 		InputHandle.ComputeLazyValueIfNecessary(InContext, InContext.GetSliceHash());
 	}
 
-	const uint8* Input = InputHandle.GetData();
-	uint8* Result = Handles.Last().GetData();
+	const uint8* Input = InputHandle.GetInputData();
+	uint8* Result = Handles.Last().GetOutputData();
 
 	// copy property performs compatibility check and will report accordingly
 	(void)CopyProperty(

@@ -263,7 +263,8 @@ public:
 	 * @param InSliceIndex If this is != INDEX_NONE the memory handle will return the slice of the memory requested
 	 * @return The traversed memory cached by this handle.
 	 */
-	uint8* GetData(bool bFollowPropertyPath = false, int32 InSliceIndex = INDEX_NONE)
+	UE_DEPRECATED(5.7, "Please use GetInputData, GetOutputData or GetPrivateData instead.")
+	uint8* GetData(bool bFollowPropertyPath, int32 InSliceIndex)
 	{
 		return GetData_Internal(bFollowPropertyPath, InSliceIndex);
 	}
@@ -274,21 +275,51 @@ public:
 	 * @param InSliceIndex If this is != INDEX_NONE the memory handle will return the slice of the memory requested
 	 * @return The traversed memory cached by this handle (const)
 	 */
-	const uint8* GetData(bool bFollowPropertyPath = false, int32 InSliceIndex = INDEX_NONE) const
+	UE_DEPRECATED(5.7, "Please use GetInputData, GetOutputData or GetPrivateData instead.")
+	const uint8* GetData(bool bFollowPropertyPath, int32 InSliceIndex) const
 	{
 		return GetData_Internal(bFollowPropertyPath, InSliceIndex);
 	}
 
 	/**
+	 * Returns the cached pointer stored within the handle.
+	 * @param InSliceIndex If this is != INDEX_NONE the memory handle will return the slice of the memory requested
+	 * @return The traversed memory cached by this handle.
+	 */
+	const uint8* GetInputData(int32 InSliceIndex = INDEX_NONE) const
+	{
+		return GetData_Internal(true, InSliceIndex);
+	}
+
+	/**
+	 * Returns the cached pointer stored within the handle.
+	 * @param InSliceIndex If this is != INDEX_NONE the memory handle will return the slice of the memory requested
+	 * @return The traversed memory cached by this handle.
+	 */
+	uint8* GetOutputData(int32 InSliceIndex = INDEX_NONE)
+	{
+		return GetData_Internal(false, InSliceIndex);
+	}
+
+	/**
+	 * Returns the cached pointer stored within the handle.
+	 * @param InSliceIndex If this is != INDEX_NONE the memory handle will return the slice of the memory requested
+	 * @return The traversed memory cached by this handle.
+	 */
+	uint8* GetPrivateData(int32 InSliceIndex)
+	{
+		return GetData_Internal(false, InSliceIndex);
+	}
+
+	/**
 	 * Computes the data if necessary and returns the cached pointer stored within the handle.
-	 * @param bFollowPropertyPath If set to true the memory handle will traverse the memory using the property path
 	 * @param InSliceIndex If this is != INDEX_NONE the memory handle will return the slice of the memory requested
 	 * @return The traversed memory cached by this handle (const)
 	 */
 	template<typename ComputedType>
-	TRigVMLazyValue<ComputedType> GetDataLazily(bool bFollowPropertyPath = false, int32 InSliceIndex = INDEX_NONE) const
+	TRigVMLazyValue<ComputedType> GetDataLazily(int32 InSliceIndex = INDEX_NONE) const
 	{
-		return GetDataLazily_Internal(bFollowPropertyPath, InSliceIndex);
+		return GetDataLazily_Internal(false, InSliceIndex);
 	}
 
 	/**
@@ -966,6 +997,8 @@ private:
 
 	friend class URigVM;
 	friend struct TRigVMLazyValueBase;
+	friend class URigVMMemoryStorage;
+	friend struct FRigVMMemoryStorageStruct;
 };
 
 //////////////////////////////////////////////////////////////////////////////

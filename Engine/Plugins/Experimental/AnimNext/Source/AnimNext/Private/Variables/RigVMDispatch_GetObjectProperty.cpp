@@ -76,14 +76,14 @@ FRigVMTemplateTypeMap FRigVMDispatch_GetObjectProperty::OnNewArgumentType(const 
 
 void FRigVMDispatch_GetObjectProperty::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
 {
-	const UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetData());
+	const UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetOutputData());
 	if(ObjectPtr == nullptr)
 	{
 		// Something failed to resolve upstream, OK to just skip this work
 		return;
 	}
 
-	FAnimNextFieldPath* FieldPathPtr = reinterpret_cast<FAnimNextFieldPath*>(Handles[1].GetData());
+	const FAnimNextFieldPath* FieldPathPtr = reinterpret_cast<const FAnimNextFieldPath*>(Handles[1].GetInputData());
 	const FProperty* SourceProperty = FieldPathPtr->FieldPath.Get();
 	if(SourceProperty == nullptr)
 	{
@@ -96,7 +96,7 @@ void FRigVMDispatch_GetObjectProperty::Execute(FRigVMExtendedExecuteContext& InC
 	const FProperty* TargetProperty = Handles[2].GetResolvedProperty();
 	checkSlow(TargetProperty);
 	checkSlow(TargetProperty->GetClass() == SourceProperty->GetClass());
-	uint8* TargetAddress = Handles[2].GetData();
+	uint8* TargetAddress = Handles[2].GetOutputData();
 	checkSlow(TargetAddress);
 
 	// TODO: add a specialization for bool to GetDispatchFunctionImpl rather than branching here

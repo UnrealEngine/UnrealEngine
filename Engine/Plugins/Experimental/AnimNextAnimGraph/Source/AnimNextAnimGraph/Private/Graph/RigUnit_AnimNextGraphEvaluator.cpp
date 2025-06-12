@@ -64,7 +64,7 @@ void FRigUnit_AnimNextGraphEvaluator::StaticExecute(FRigVMExtendedExecuteContext
 			MemoryHandle.ComputeLazyValueIfNecessary(RigVMExecuteContext, RigVMExecuteContext.GetSliceHash());
 		}
 
-		const uint8* SourcePtr = MemoryHandle.GetData();
+		const uint8* SourcePtr = MemoryHandle.GetInputData();
 		uint8* DestinationPtr = DestinationBasePtr + Handle.GetLatentPropertyOffset();
 
 		// Copy from our source into our destination

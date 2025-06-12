@@ -96,11 +96,11 @@ void FRigDispatch_GetUserData::Execute(FRigVMExtendedExecuteContext& InContext, 
 	check(Handles[4].IsBool());
 #endif
 
-	const FString& NameSpace = *(FString*)Handles[0].GetData();
-	const FString& Path = *(FString*)Handles[1].GetData();
-	const uint8* Default = Handles[2].GetData();
-	uint8* Result = Handles[3].GetData();
-	bool& bFound = *(bool*)Handles[4].GetData();
+	const FString& NameSpace = *(FString*)Handles[0].GetInputData();
+	const FString& Path = *(FString*)Handles[1].GetInputData();
+	const uint8* Default = Handles[2].GetInputData();
+	uint8* Result = Handles[3].GetOutputData();
+	bool& bFound = *(bool*)Handles[4].GetOutputData();
 	bFound = false;
 
 	auto Log = [&ControlRigContext](const FString& Message)

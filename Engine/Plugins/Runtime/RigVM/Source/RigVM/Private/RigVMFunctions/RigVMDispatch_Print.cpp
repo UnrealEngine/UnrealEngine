@@ -97,11 +97,11 @@ void FRigVMDispatch_Print::Execute(FRigVMExtendedExecuteContext& InContext, FRig
 	check(Handles[3].IsFloat());
 	check(Handles[4].IsType<FLinearColor>());
 
-	const FString& Prefix = *(const FString*)Handles[0].GetData();
-	const bool bEnabled = *(const bool*)Handles[2].GetData();
-	const float& ScreenDuration = *(const float*)Handles[3].GetData();
-	const FLinearColor& ScreenColor = *(const FLinearColor*)Handles[4].GetData();
-	const uint8* Value = Handles[1].GetData();
+	const FString& Prefix = *(const FString*)Handles[0].GetInputData();
+	const bool bEnabled = *(const bool*)Handles[2].GetInputData();
+	const float& ScreenDuration = *(const float*)Handles[3].GetInputData();
+	const FLinearColor& ScreenColor = *(const FLinearColor*)Handles[4].GetInputData();
+	const uint8* Value = Handles[1].GetInputData();
 	
 	if(!bEnabled)
 	{

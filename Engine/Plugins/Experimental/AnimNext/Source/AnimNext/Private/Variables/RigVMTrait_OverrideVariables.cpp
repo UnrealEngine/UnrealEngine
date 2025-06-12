@@ -76,7 +76,7 @@ void FRigVMTrait_OverrideVariablesForAsset::GenerateOverrides(const FRigVMTraitS
 			{
 				check(OverrideInfo.Type == FAnimNextParamType::FromProperty(Desc->CachedProperty));
 				check(OverrideInfo.Type == FAnimNextParamType::FromProperty(MemoryHandle.GetProperty()));
-				AssetOverrides.Emplace(Desc->Name, OverrideInfo.Type, const_cast<uint8*>(MemoryHandle.GetData()));
+				AssetOverrides.Emplace(Desc->Name, OverrideInfo.Type, const_cast<uint8*>(MemoryHandle.GetInputData()));
 			}
 		}
 
@@ -113,7 +113,7 @@ void FRigVMTrait_OverrideVariablesForStruct::GenerateOverrides(const FRigVMTrait
 			{
 				check(OverrideInfo.Type == FAnimNextParamType::FromProperty(Property));
 				check(OverrideInfo.Type == FAnimNextParamType::FromProperty(MemoryHandle.GetProperty()));
-				StructOverrides.Emplace(Property->GetFName(), OverrideInfo.Type, const_cast<uint8*>(MemoryHandle.GetData()));
+				StructOverrides.Emplace(Property->GetFName(), OverrideInfo.Type, const_cast<uint8*>(MemoryHandle.GetInputData()));
 			}
 		}
 

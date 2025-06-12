@@ -93,8 +93,8 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 
 	const FProperty* ResultProperty = Handles[2].GetResolvedProperty();
 	
-	TObjectPtr<UChooserTable>* Chooser = reinterpret_cast<TObjectPtr<UChooserTable>*>(Handles[0].GetData());
-	TObjectPtr<UObject>* ContextObject = reinterpret_cast<TObjectPtr<UObject>*>(Handles[1].GetData());
+	TObjectPtr<UChooserTable>* Chooser = reinterpret_cast<TObjectPtr<UChooserTable>*>(Handles[0].GetOutputData());
+	TObjectPtr<UObject>* ContextObject = reinterpret_cast<TObjectPtr<UObject>*>(Handles[1].GetOutputData());
 
 
 	FChooserEvaluationContext ChooserContext;
@@ -116,7 +116,7 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 		if (const FObjectProperty* ObjectResultProperty = CastField<FObjectProperty>(ArrayResultProperty->Inner))
 		{
 			UClass* ObjectClass = ObjectResultProperty->PropertyClass;
-			FScriptArrayHelper ArrayHelper(ArrayResultProperty, Handles[2].GetData());
+			FScriptArrayHelper ArrayHelper(ArrayResultProperty, Handles[2].GetOutputData());
 			ArrayHelper.Resize(0);
 			
 			UChooserTable::EvaluateChooser(ChooserContext, *Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([ObjectClass, &ArrayHelper](UObject* InResult)
@@ -138,7 +138,7 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 	else if (const FObjectProperty* ObjectResultProperty = CastField<FObjectProperty>(ResultProperty))
 	{
 		UClass* ObjectClass = ObjectResultProperty->PropertyClass;
-		TObjectPtr<UObject>* Result = (TObjectPtr<UObject>*)Handles[2].GetData();
+		TObjectPtr<UObject>* Result = (TObjectPtr<UObject>*)Handles[2].GetOutputData();
 		UChooserTable::EvaluateChooser(ChooserContext, *Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([ObjectClass, &Result](UObject* InResult)
 		{
 			if (InResult)

@@ -719,6 +719,12 @@ public:
 		return InType == EType::CallExtern;
 	};
 
+	void SetSegmentPathForChild(int32 InChildIndex, const FString& InSegmentPath);
+	void SetSegmentPathForChild(const FRigVMExprAST* InChildExpr, const FString& InSegmentPath);
+
+	const FString& GetSegmentPathForChild(int32 InChildIndex) const;
+	const FString& GetSegmentPathForChild(const FRigVMExprAST* InChildExpr) const;
+
 protected:
 
 	// default constructor (protected so that only parser can access it)
@@ -728,7 +734,10 @@ protected:
 
 private:
 
+	TMap<int32,FString> SegmentPathForChild;
+
 	friend class FRigVMParserAST;
+	friend class URigVMCompiler;
 };
 
 /*
@@ -1152,6 +1161,10 @@ struct FRigVMParserASTSettings
 	UPROPERTY(EditAnywhere, Category = "AST")
 	bool bFoldAssignments = false;
 	
+   // fold sub pin assignments / copies
+   UPROPERTY(EditAnywhere, Category = "AST")
+   bool bFoldSubPinCopies = false;
+   
 	// fold literals and share memory
 	UPROPERTY(EditAnywhere, Category = "AST")
 	bool bFoldLiterals = false;
@@ -1173,6 +1186,7 @@ struct FRigVMParserASTSettings
 	{
 		FRigVMParserASTSettings Settings;
 		Settings.bFoldAssignments = false;
+		Settings.bFoldSubPinCopies = false;
 		Settings.bFoldLiterals = false;
 		Settings.ExecuteContextStruct = InExecuteContextStruct ? InExecuteContextStruct : FRigVMExecuteContext::StaticStruct();
 		return Settings;
@@ -1184,6 +1198,7 @@ struct FRigVMParserASTSettings
 	{
 		FRigVMParserASTSettings Settings;
 		Settings.bFoldAssignments = true;
+		Settings.bFoldSubPinCopies = false;
 		Settings.bFoldLiterals = true;
 		Settings.ExecuteContextStruct = InExecuteContextStruct ? InExecuteContextStruct : FRigVMExecuteContext::StaticStruct();
 		return Settings;
@@ -1390,6 +1405,9 @@ private:
 	// helper function to fold / remove obsolete assignments and reduce assignment chains
 	UE_API void FoldAssignments();
 
+	// helper function to fold / remove obsolete copies from a sub pin to a root pin
+   	UE_API void FoldSubPinCopies();
+
 	// helper function to inline all contributing nodes of the graph
 	UE_API void Inline(const TArray<URigVMGraph*>& InGraphs);
 	UE_API void Inline(const TArray<URigVMGraph*>& InGraphs, const TArray<FRigVMASTProxy>& InNodeProxies);
@@ -1434,6 +1452,8 @@ private:
 	static bool IsBreakStructDispatchNode(const URigVMNode* InNode);
 	static bool IsBreakStructDispatchStructPin(const URigVMPin* InPin);
 	static bool IsBreakStructDispatchElementsPin(const URigVMPin* InPin);
+
+	static bool IsFloatOrFloatArrayPinOnVariable(const URigVMPin* InPin);
 
 	TMap<FRigVMASTProxy, FRigVMExprAST*> SubjectToExpression;
 	TMap<FRigVMASTProxy, int32> NodeExpressionIndex;
