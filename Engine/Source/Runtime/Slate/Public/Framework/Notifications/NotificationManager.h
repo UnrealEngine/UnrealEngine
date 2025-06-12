@@ -234,4 +234,7 @@ private:
 
 	/** CVar allowing us to control the display of notifications. */
 	FAutoConsoleVariableRef CVarAllowNotifications;
+	
+	// On Linux there is a hack in SDL to already delayed the showing of notification that is not interacting well with this optimization.
+	static constexpr bool bShowNotificationImmediately = PLATFORM_LINUX;
 };
