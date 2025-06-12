@@ -28,9 +28,11 @@ namespace Audio
 	};
 
 	// Utility functions for generating different types of windows. Called in FWindow::Generate.
+	SIGNALPROCESSING_API void GenerateRectangularWindow(float* WindowBuffer, int32 NumFrames, int32 NumChannels);
 	SIGNALPROCESSING_API void GenerateHammingWindow(float* WindowBuffer, int32 NumFrames, int32 NumChannels, bool bIsPeriodic);
 	SIGNALPROCESSING_API void GenerateHannWindow(float* WindowBuffer, int32 NumFrames, int32 NumChannels, bool bIsPeriodic);
 	SIGNALPROCESSING_API void GenerateBlackmanWindow(float* WindowBuffer, int32 NumFrames, int32 NumChannels, bool bIsPeriodic);
+	SIGNALPROCESSING_API void GenerateWindow(float* InOutWindowBuffer, EWindowType InType, int32 InNumFrames, int32 InNumChannels, bool bIsPeriodic);
 
 	// Returns the hop size in samples necessary to maintain constant overlap add.
 	// For more information on COLA, see the following page:
@@ -69,36 +71,6 @@ namespace Audio
 
 		// Generate the window. Called on constructor.
 		SIGNALPROCESSING_API void Generate(int32 NumFrames, int32 NumChannels, bool bIsPeriodic);
-	};
-
-	
-	struct UE_DEPRECATED(5.5, "FrequencyBuffer is no longer used.") FrequencyBuffer
-	{
-		FAlignedFloatBuffer Real;
-		FAlignedFloatBuffer Imag;
-
-		void InitZeroed(int32 Num)
-		{
-			Real.Reset();
-			Real.AddZeroed(Num);
-
-			Imag.Reset();
-			Imag.AddZeroed(Num);
-		}
-
-		void CopyFrom(const float* InReal, const float* InImag, int32 Num)
-		{
-			check(Num == Real.Num() && Num == Imag.Num());
-			FMemory::Memcpy(Real.GetData(), InReal, Num * sizeof(float));
-			FMemory::Memcpy(Imag.GetData(), InImag, Num * sizeof(float));
-		}
-
-		void CopyFrom(const FrequencyBuffer& Other)
-		{
-			check(Other.Real.Num() == Real.Num() && Other.Imag.Num() == Imag.Num());
-			FMemory::Memcpy(Real.GetData(), Other.Real.GetData(), Other.Real.Num() * sizeof(float));
-			FMemory::Memcpy(Imag.GetData(), Other.Imag.GetData(), Other.Imag.Num() * sizeof(float));
-		}
 	};
 
 	// Return the ceiling of the log2 of InNum

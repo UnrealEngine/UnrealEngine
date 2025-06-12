@@ -36,32 +36,49 @@ namespace Audio
 	/** Generate equal loudness weight for magnitude spectrum using curve None */
     AUDIOSYNESTHESIACORE_API float GetEqualLoudnessNoneWeigthForFrequency(const float Freq);
 
+	enum class ELoudnessAnalyzerScalingMethod
+	{
+		// Normalize by FFTSize and having perceptual curves be unity gain at 1khz. 
+		// 
+		// Note: This method does not correctly account for different window functions
+		// and also reduces the energy by half. It remains here for backwards
+		// compatibility.
+		BackCompatible,
+
+		// Normalize by Window Function. Use this when performing loudness analysis
+		// which must match the LKFS standardized measurements. 
+		Corrected
+	};
+
 	/** Settings for FLoudnessAnalyzer */
     struct FLoudnessAnalyzerSettings
     {
 		/** Size of FFT describe in number of samples */
-        int32 FFTSize;
+        int32 FFTSize = 8192;
 
 		/** Type of window to be applied to input audio */
-        EWindowType WindowType;
+        EWindowType WindowType = EWindowType::Blackman;
 
 		/** Type of equal loudness curve to weight power spectrum */
-        ELoudnessCurveType LoudnessCurveType;
+        ELoudnessCurveType LoudnessCurveType = ELoudnessCurveType::D;
 
 		/** Minimum frequency for analyzing audio */
-        float MinAnalysisFrequency;
+        float MinAnalysisFrequency = 20.f;
 
 		/** Maximum frequency for analyzing audio */
-        float MaxAnalysisFrequency;
+        float MaxAnalysisFrequency = 10000.f;
 
-        /** Default settings */
-		FLoudnessAnalyzerSettings()
-			: FFTSize(8192)
-			, WindowType(EWindowType::Blackman)
-			, LoudnessCurveType(ELoudnessCurveType::D)
-			, MinAnalysisFrequency(20.0f)
-			, MaxAnalysisFrequency(10000.0f)
-		{}
+		/** Size of the audio analysis window in seconds. 
+		 *
+		 * If this is less than 0, it will become equal to the FFTSize.
+		 * Otherwise, this must be less than or equal to the FFT Size. 
+		 */
+		int32 WindowSize = -1;
+
+		/** Method to use for scaling and normalizing data. Corrected is preferred
+		 * in terms of correctness. BackCompatible is available for backwards compatibility.
+		 */
+		ELoudnessAnalyzerScalingMethod ScalingMethod = ELoudnessAnalyzerScalingMethod::BackCompatible;
     };
 
 	/** FLoudnessAnalyzer
@@ -92,12 +109,23 @@ namespace Audio
 			 * Convert from perceptual energy to loudness [Loudness = 10 * log_10(Energy)]
 			 */
 			static UE_API float ConvertPerceptualEnergyToLoudness(float InPerceptualEnergy);
+			
+			/**
+			 * Convert from perceptual energy to loudness [LKFS = -0.691 + 10 * log_10(Energy)]
+			 */
+			static UE_API float ConvertPerceptualEnergyToLKFS(float InPerceptualEnergy);
 
 			/**
 			 * Return const reference to settings used inside this analyzer.
 			 */
             UE_API const FLoudnessAnalyzerSettings& GetSettings() const;
         private:
+
+			float CalculateEnergyScaling() const;
+			float GetEqualLoudnessWeightForFrequency(float InHz) const;
+			float CalculateEnergyScalingBackCompatible() const;
+			float CalculateEnergyScalingCorrected() const;
+			float CalculateWindowEnergyScaling() const;
 
             FLoudnessAnalyzerSettings Settings;
 
@@ -111,9 +139,9 @@ namespace Audio
 			int32 FFTFreqSize = 0;
 			int32 ActualFFTSize = 0;
 
-            FWindow Window;
 			TUniquePtr<IFFTAlgorithm> FFT;
 
+			FAlignedFloatBuffer Window;
             FAlignedFloatBuffer WindowedSamples;
             FAlignedFloatBuffer ComplexSpectrum;
             FAlignedFloatBuffer RealSpectrum;

@@ -18,6 +18,15 @@ TAutoConsoleVariable<int32> CVarFFTMethod(
 
 namespace Audio
 {
+	void GenerateRectangularWindow(float* WindowBuffer, int32 NumFrames, int32 NumChannels)
+	{
+		int32 NumSamples = NumFrames * NumChannels;
+		check(NumSamples >= 0);
+		for (int32 i = 0; i < NumSamples; i++)
+		{
+			WindowBuffer[i] = 1.f;
+		}
+	}
 
 	void GenerateHammingWindow(float* WindowBuffer, int32 NumFrames, int32 NumChannels, bool bIsPeriodic)
 	{
@@ -82,6 +91,34 @@ namespace Audio
 			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
 			{
 				WindowBuffer[FrameIndex * NumChannels + ChannelIndex] = Value;
+			}
+		}
+	}
+
+	void GenerateWindow(float* InOutWindowBuffer, EWindowType InType, int32 InNumFrames, int32 InNumChannels, bool bIsPeriodic)
+	{
+		switch (InType)
+		{
+		case EWindowType::None:
+			GenerateRectangularWindow(InOutWindowBuffer, InNumFrames, InNumChannels);	
+			break;
+
+		case EWindowType::Hamming:
+			GenerateHammingWindow(InOutWindowBuffer, InNumFrames, InNumChannels, bIsPeriodic);	
+			break;
+
+		case EWindowType::Hann:
+			GenerateHannWindow(InOutWindowBuffer, InNumFrames, InNumChannels, bIsPeriodic);	
+			break;
+
+		case EWindowType::Blackman:
+			GenerateBlackmanWindow(InOutWindowBuffer, InNumFrames, InNumChannels, bIsPeriodic);	
+			break;
+
+		default:
+			{
+				checkNoEntry();
+				GenerateRectangularWindow(InOutWindowBuffer, InNumFrames, InNumChannels);	
 			}
 		}
 	}
