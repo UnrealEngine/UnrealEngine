@@ -23,7 +23,7 @@ public:
 	// UObject interface
 	UE_API void Serialize(FArchive& Ar);
 
-	UPROPERTY()
+	UPROPERTY(AssetRegistrySearchable)
 	FSoftObjectPath PreviewMeshPath;
 
 	UPROPERTY()

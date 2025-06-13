@@ -365,13 +365,20 @@ void FControlRigBlueprintActions::OnSpawnedSkeletalMeshActorChanged(UObject* InO
 	{
 		ASkeletalMeshActor* MeshActor = Cast<ASkeletalMeshActor>(InObject);
 		check(MeshActor);
-		UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(InAsset);
-		if (RigBlueprint == nullptr)
+		UClass* ControlRigClass = nullptr;
+		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(InAsset))
+		{
+			ControlRigClass = RigBlueprint->GeneratedClass;
+		}
+		else if(UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(InAsset))
+		{
+			ControlRigClass = GeneratedClass;
+		}
+
+		if (!ControlRigClass)
 		{
 			return;
 		}
-
-		UClass* ControlRigClass = RigBlueprint->GeneratedClass;
 
 		TGuardValue<bool> DisableTrackCreation(FControlRigParameterTrackEditor::bAutoGenerateControlRigTrack, false);
 
