@@ -99,7 +99,7 @@ extern PHYSICSCORE_API FCollisionFilterData GetSimulationFilterData(const Chaos:
 
 PHYSICSCORE_API ECollisionShapeType GetImplicitType(const Chaos::FImplicitObject& InGeometry);
 
-FORCEINLINE ECollisionShapeType GetType(const Chaos::FImplicitObject& InGeometry)
+inline ECollisionShapeType GetType(const Chaos::FImplicitObject& InGeometry)
 {
 	return GetImplicitType(InGeometry);
 }

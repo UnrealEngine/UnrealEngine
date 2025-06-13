@@ -57,17 +57,17 @@ public:
 
 using IExternalSpatialAcceleration = Chaos::ISpatialAcceleration<FExternalSpatialAccelerationPayload, Chaos::FReal, 3>;
 
-FORCEINLINE bool FExternalSpatialAccelerationPayload::operator==(const FExternalSpatialAccelerationPayload& Other) const
+inline bool FExternalSpatialAccelerationPayload::operator==(const FExternalSpatialAccelerationPayload& Other) const
 {
 	return (Component == Other.Component) && (BoneId == Other.BoneId);
 }
 
-FORCEINLINE bool FExternalSpatialAccelerationPayload::operator!=(const FExternalSpatialAccelerationPayload& Other) const
+inline bool FExternalSpatialAccelerationPayload::operator!=(const FExternalSpatialAccelerationPayload& Other) const
 {
 	return !(*this == Other);
 }
 
-FORCEINLINE_DEBUGGABLE Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, FExternalSpatialAccelerationPayload& AccelerationHandle)
+inline Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, FExternalSpatialAccelerationPayload& AccelerationHandle)
 {
 	AccelerationHandle.Serialize(Ar);
 	return Ar;

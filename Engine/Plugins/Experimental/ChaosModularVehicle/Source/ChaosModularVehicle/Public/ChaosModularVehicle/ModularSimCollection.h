@@ -50,7 +50,7 @@ protected:
 
 };
 
-FORCEINLINE Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, FModularSimCollection& Value)
+inline Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, FModularSimCollection& Value)
 {
 	Value.Serialize(Ar);
 	return Ar;

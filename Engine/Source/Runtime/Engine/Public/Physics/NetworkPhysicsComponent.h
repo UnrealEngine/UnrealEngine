@@ -31,17 +31,17 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 {
 	using Super = Chaos::TDataRewindHistory<DataType>;
 
-	FORCEINLINE TNetRewindHistory(const int32 FrameCount, const bool bIsHistoryLocal) :
+	TNetRewindHistory(const int32 FrameCount, const bool bIsHistoryLocal) :
 		Super(FrameCount, bIsHistoryLocal)
 	{
 	}
 
-	FORCEINLINE TNetRewindHistory(const int32 FrameCount) :
+	TNetRewindHistory(const int32 FrameCount) :
 		Super(FrameCount)
 	{
 	}
 
-	FORCEINLINE virtual ~TNetRewindHistory() {}
+	virtual ~TNetRewindHistory() {}
 
 	virtual TUniquePtr<Chaos::FBaseRewindHistory> CreateNew() const
 	{
@@ -343,7 +343,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 	}
 
 	/** Debug the data from the archive */
-	FORCEINLINE virtual void DebugData(const Chaos::FBaseRewindHistory& DebugHistory, TArray<int32>& LocalFrames, TArray<int32>& ServerFrames, TArray<int32>& InputFrames) override
+	virtual void DebugData(const Chaos::FBaseRewindHistory& DebugHistory, TArray<int32>& LocalFrames, TArray<int32>& ServerFrames, TArray<int32>& InputFrames) override
 	{
 		const TNetRewindHistory& NetDebugHistory = static_cast<const TNetRewindHistory&>(DebugHistory);
 
@@ -365,7 +365,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 	}
 
 	/** Print custom string along with values for each entry in history */
-	FORCEINLINE virtual void DebugData(const FString& DebugText) override
+	virtual void DebugData(const FString& DebugText) override
 	{
 		UE_LOG(LogChaos, Log, TEXT("%s"), *DebugText);
 		UE_LOG(LogChaos, Log, TEXT("	NumFrames in data collection: %d"), Super::NumFrames);
@@ -396,7 +396,7 @@ private :
 	}
 
 	/** Use net serialize path to serialize data  */
-	FORCEINLINE bool NetSerializeData(DataType& FrameData, FArchive& Ar, UPackageMap* PackageMap) const 
+	bool NetSerializeData(DataType& FrameData, FArchive& Ar, UPackageMap* PackageMap) const 
 	{
 		bool bOutSuccess = false;
 		UScriptStruct* ScriptStruct = DataType::StaticStruct();
@@ -1246,7 +1246,7 @@ private:
 };
 
 template<typename PhysicsTraits>
-FORCEINLINE void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* HistoryComponent)
+inline void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* HistoryComponent)
 {
 	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::InputsType>>();
 	StateHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::StatesType>>();
@@ -1288,7 +1288,7 @@ FORCEINLINE void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* Hi
 }
 
 template<class InputsType>
-FORCEINLINE void UNetworkPhysicsComponent::CreateInputHistory(UActorComponent* HistoryComponent)
+inline void UNetworkPhysicsComponent::CreateInputHistory(UActorComponent* HistoryComponent)
 {
 	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<InputsType>>();
 	

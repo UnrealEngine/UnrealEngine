@@ -276,7 +276,7 @@ public:
 	Chaos::FPerShapeData* Shape;
     FPhysicsActorHandle ActorRef;
 
-	friend FORCEINLINE uint32 GetTypeHash(const FPhysicsShapeReference_Chaos& InShapeReference)
+	friend uint32 GetTypeHash(const FPhysicsShapeReference_Chaos& InShapeReference)
 	{
 		return PointerHash(InShapeReference.Shape);
 	}

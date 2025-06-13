@@ -96,7 +96,7 @@ struct FCollisionQueryParams
 	/** StatId used for profiling individual expensive scene queries */
 	TStatId StatId;
 
-	static FORCEINLINE TStatId GetUnknownStatId()
+	static inline TStatId GetUnknownStatId()
 	{
 		RETURN_QUICK_DECLARE_CYCLE_STAT(UnknownSceneQuery, STATGROUP_Collision);
 	}

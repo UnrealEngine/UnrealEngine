@@ -114,7 +114,7 @@ public:
 	TInitBodiesHelperBase& operator=(const TInitBodiesHelperBase& InHelper) = delete;
 	TInitBodiesHelperBase& operator=(TInitBodiesHelperBase&& InHelper) = delete;
 
-	FORCEINLINE bool IsStatic() const { return bStatic; }
+	bool IsStatic() const { return bStatic; }
 
 	//The arguments passed into InitBodies
 	TArray<FBodyInstance*, InAllocatorType>& Bodies;
@@ -240,7 +240,7 @@ struct FCollisionResponse
 	ENGINE_API bool ReplaceChannels(ECollisionResponse OldResponse, ECollisionResponse NewResponse);
 
 	/** Returns the response set on the specified channel */
-	FORCEINLINE_DEBUGGABLE ECollisionResponse GetResponse(ECollisionChannel Channel) const { return ResponseToChannels.GetResponse(Channel); }
+	ECollisionResponse GetResponse(ECollisionChannel Channel) const { return ResponseToChannels.GetResponse(Channel); }
 	const FCollisionResponseContainer& GetResponseContainer() const { return ResponseToChannels; }
 
 	/** Set all channels from ChannelResponse Array **/
@@ -1184,7 +1184,7 @@ public:
 	ENGINE_API bool SetResponseToChannel(ECollisionChannel Channel, ECollisionResponse NewResponse);
 
 	/** Get the collision response of this body to a particular channel */
-	FORCEINLINE_DEBUGGABLE ECollisionResponse GetResponseToChannel(ECollisionChannel Channel) const { return CollisionResponses.GetResponse(Channel); }
+	inline ECollisionResponse GetResponseToChannel(ECollisionChannel Channel) const { return CollisionResponses.GetResponse(Channel); }
 
 	/** Set the response of this body to all channels */
 	ENGINE_API bool SetResponseToAllChannels(ECollisionResponse NewResponse);
@@ -1199,7 +1199,7 @@ public:
 	ENGINE_API bool SetShapeResponseToChannels(const int32 ShapeIndex, const FCollisionResponseContainer& NewResponses);
 
 	/** Get Collision ResponseToChannels container for this component **/
-	FORCEINLINE_DEBUGGABLE const FCollisionResponseContainer& GetResponseToChannels() const { return CollisionResponses.GetResponseContainer(); }
+	inline const FCollisionResponseContainer& GetResponseToChannels() const { return CollisionResponses.GetResponseContainer(); }
 
 	/** Get Collision ResponseToChannels container for a specific shape in this component **/
 	ENGINE_API const FCollisionResponseContainer& GetShapeResponseToChannels(const int32 ShapeIndex) const;
@@ -1209,7 +1209,7 @@ public:
 	ENGINE_API void SetObjectType(ECollisionChannel Channel);
 
 	/** Get the movement channel of this body **/
-	FORCEINLINE_DEBUGGABLE ECollisionChannel GetObjectType() const { return ObjectType; }
+	inline ECollisionChannel GetObjectType() const { return ObjectType; }
 
 	/** Controls what kind of collision is enabled for this body and allows optional disable physics rebuild */
 	ENGINE_API void SetCollisionEnabled(ECollisionEnabled::Type NewType, bool bUpdatePhysicsFilterData = true);
@@ -1223,7 +1223,7 @@ private:
 
 public:
 	/** Get the current type of collision enabled */
-	FORCEINLINE ECollisionEnabled::Type GetCollisionEnabled(bool bCheckOwner = true) const
+	inline ECollisionEnabled::Type GetCollisionEnabled(bool bCheckOwner = true) const
 	{
 		return (bCheckOwner ? GetCollisionEnabled_CheckOwner() : CollisionEnabled.GetValue());
 	}
@@ -1253,7 +1253,7 @@ public:
 	ENGINE_API void SetMaskFilter(FMaskFilter InMaskFilter);
 
 	/** Return the ignore mask filter. */
-	FORCEINLINE FMaskFilter GetMaskFilter() const { return MaskFilter; }
+	inline FMaskFilter GetMaskFilter() const { return MaskFilter; }
 	/** Returns the collision profile name that will be used. */
 	ENGINE_API FName GetCollisionProfileName() const;
 
@@ -1532,7 +1532,7 @@ private:
 
 /// @cond DOXYGEN_WARNINGS
 
-FORCEINLINE_DEBUGGABLE bool FBodyInstance::OverlapMulti(TArray<struct FOverlapResult>& InOutOverlaps, const class UWorld* World, const FTransform* pWorldToComponent, const FVector& Pos, const FRotator& Rot, ECollisionChannel TestChannel, const FComponentQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectQueryParams) const
+inline bool FBodyInstance::OverlapMulti(TArray<struct FOverlapResult>& InOutOverlaps, const class UWorld* World, const FTransform* pWorldToComponent, const FVector& Pos, const FRotator& Rot, ECollisionChannel TestChannel, const FComponentQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectQueryParams) const
 {
 	// Pass on to FQuat version
 	return OverlapMulti(InOutOverlaps, World, pWorldToComponent, Pos, Rot.Quaternion(), TestChannel, Params, ResponseParams, ObjectQueryParams);
@@ -1540,19 +1540,19 @@ FORCEINLINE_DEBUGGABLE bool FBodyInstance::OverlapMulti(TArray<struct FOverlapRe
 
 /// @endcond
 
-FORCEINLINE_DEBUGGABLE bool FBodyInstance::OverlapTestForBodies(const FVector& Position, const FQuat& Rotation, const TArray<FBodyInstance*>& Bodies, bool bTraceComplex) const
+inline bool FBodyInstance::OverlapTestForBodies(const FVector& Position, const FQuat& Rotation, const TArray<FBodyInstance*>& Bodies, bool bTraceComplex) const
 {
 	return OverlapTestForBodiesImpl(Position, Rotation, Bodies, bTraceComplex);
 }
 
-FORCEINLINE_DEBUGGABLE bool FBodyInstance::OverlapTestForBody(const FVector& Position, const FQuat& Rotation, FBodyInstance* Body, bool bTraceComplex) const
+inline bool FBodyInstance::OverlapTestForBody(const FVector& Position, const FQuat& Rotation, FBodyInstance* Body, bool bTraceComplex) const
 {
 	TArray<FBodyInstance*, TInlineAllocator<1>> InlineArray;
 	InlineArray.Add(Body);
 	return OverlapTestForBodiesImpl(Position, Rotation, InlineArray, bTraceComplex);
 }
 
-FORCEINLINE_DEBUGGABLE bool FBodyInstance::IsInstanceSimulatingPhysics() const
+inline bool FBodyInstance::IsInstanceSimulatingPhysics() const
 {
 	return ShouldInstanceSimulatingPhysics() && IsValidBodyInstance();
 }

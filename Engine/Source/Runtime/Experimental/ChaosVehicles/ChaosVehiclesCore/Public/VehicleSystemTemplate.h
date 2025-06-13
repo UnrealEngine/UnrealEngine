@@ -22,13 +22,13 @@ public:
 		check(SetupPtr != nullptr);
 	}
 
-	FORCEINLINE T& AccessSetup()
+	T& AccessSetup()
 	{
 		check(SetupPtr != nullptr);
 		return (T&)(*SetupPtr);
 	}
 
-	FORCEINLINE const T& Setup() const
+	const T& Setup() const
 	{
 		check(SetupPtr != nullptr);
 		return (*SetupPtr);

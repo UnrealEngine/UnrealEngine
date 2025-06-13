@@ -93,9 +93,9 @@ struct FKSphylElem : public FKShapeElem
 	}
 
 	UE_DEPRECATED(5.1, "Changed to GetScaledVolume. Note that Volume calculation now includes non-uniform scale so values may have changed")
-	FORCEINLINE FVector::FReal GetVolume(const FVector& Scale) const { return GetScaledVolume(Scale); }
+	FVector::FReal GetVolume(const FVector& Scale) const { return GetScaledVolume(Scale); }
 	
-	FORCEINLINE FVector::FReal GetScaledVolume(const FVector& Scale3D) const 
+	FVector::FReal GetScaledVolume(const FVector& Scale3D) const 
 	{  
 		FVector::FReal ScaledRadius = GetScaledRadius(Scale3D);
 		FVector::FReal ScaledLength = GetScaledCylinderLength(Scale3D);

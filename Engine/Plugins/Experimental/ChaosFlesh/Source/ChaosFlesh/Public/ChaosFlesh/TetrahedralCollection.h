@@ -107,7 +107,7 @@ protected:
 	CHAOSFLESH_API virtual void Append(const FManagedArrayCollection& InCollection) override;
 };
 
-FORCEINLINE Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, FTetrahedralCollection& Value)
+inline Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, FTetrahedralCollection& Value)
 {
 	Value.Serialize(Ar);
 	return Ar;

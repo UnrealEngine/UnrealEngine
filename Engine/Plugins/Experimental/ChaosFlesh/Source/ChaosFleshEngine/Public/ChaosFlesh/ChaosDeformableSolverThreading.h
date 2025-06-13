@@ -23,7 +23,7 @@ public:
 	{
 	}
 
-	FORCEINLINE TStatId GetStatId() const
+	TStatId GetStatId() const
 	{
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FParallelDeformableTask, STATGROUP_TaskGraphTasks);
 	}

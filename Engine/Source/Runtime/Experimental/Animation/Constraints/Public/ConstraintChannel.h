@@ -30,7 +30,7 @@ struct FMovieSceneConstraintChannel : public FMovieSceneBoolChannel
 	 *
 	 * @return An object that is able to manipulate this channel's data
 	 */
-	virtual FORCEINLINE TMovieSceneChannelData<bool> GetData() override
+	virtual TMovieSceneChannelData<bool> GetData() override
 	{
 		return TMovieSceneChannelData<bool>(&Times, &Values, this, &KeyHandles);
 	}
@@ -40,7 +40,7 @@ struct FMovieSceneConstraintChannel : public FMovieSceneBoolChannel
 	 *
 	 * @return An object that is able to interrogate this channel's data
 	 */
-	virtual FORCEINLINE TMovieSceneChannelData<const bool> GetData() const override
+	virtual TMovieSceneChannelData<const bool> GetData() const override
 	{
 		return FMovieSceneBoolChannel::GetData();
 	}

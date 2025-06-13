@@ -56,22 +56,22 @@ private:
 	}
 };
 
-template<> FORCEINLINE FBodyInstance* FPhysicsUserData_Chaos::Get(void* UserData)
+template<> inline FBodyInstance* FPhysicsUserData_Chaos::Get(void* UserData)
 {
 	return Get<FBodyInstance, EType::BodyInstance>(UserData);
 }
 
-template<> FORCEINLINE UPhysicalMaterial* FPhysicsUserData_Chaos::Get(void* UserData)
+template<> inline UPhysicalMaterial* FPhysicsUserData_Chaos::Get(void* UserData)
 {
 	return Get<UPhysicalMaterial, EType::PhysicalMaterial>(UserData);
 }
 
-template<> FORCEINLINE FPhysScene* FPhysicsUserData_Chaos::Get(void* UserData)
+template<> inline FPhysScene* FPhysicsUserData_Chaos::Get(void* UserData)
 {
 	return Get<FPhysScene, EType::PhysScene>(UserData);
 }
 
-template<> FORCEINLINE FConstraintInstanceBase* FPhysicsUserData_Chaos::Get(void* UserData)
+template<> inline FConstraintInstanceBase* FPhysicsUserData_Chaos::Get(void* UserData)
 {
 	return Get<FConstraintInstanceBase, EType::ConstraintInstanceBase>(UserData);
 }

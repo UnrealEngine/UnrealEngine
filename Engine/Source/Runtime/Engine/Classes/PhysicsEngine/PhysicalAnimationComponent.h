@@ -113,7 +113,7 @@ public:
 	ENGINE_API void DebugDraw(FPrimitiveDrawInterface* PDI) const;
 #endif
 
-	FORCEINLINE USkeletalMeshComponent* GetSkeletalMesh() const { return SkeletalMeshComponent; }
+	USkeletalMeshComponent* GetSkeletalMesh() const { return SkeletalMeshComponent; }
 
 private:
 	UPROPERTY()

@@ -167,7 +167,7 @@ public:
 		return PVehicleOutput;
 	}
 
-	UE_API FORCEINLINE const FTransform& GetComponentTransform() const;
+	UE_API const FTransform& GetComponentTransform() const;
 	
 	// native (fast, low overhead) versions 
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnModuleAddedNative, const FName&, int, int);

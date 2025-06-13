@@ -30,10 +30,10 @@ public:
 
 	// Accessors.
 
-	FORCEINLINE void SetInside(bool bNewInside) { bInside = bNewInside; }
-	FORCEINLINE void SetOutside(bool bNewOutside) { bOutside = bNewOutside; }
-	FORCEINLINE bool GetInside() const { return bInside; }
-	FORCEINLINE bool GetOutside() const { return bOutside; }
+	void SetInside(bool bNewInside) { bInside = bNewInside; }
+	void SetOutside(bool bNewOutside) { bOutside = bNewOutside; }
+	bool GetInside() const { return bInside; }
+	bool GetOutside() const { return bOutside; }
 };
 
 //

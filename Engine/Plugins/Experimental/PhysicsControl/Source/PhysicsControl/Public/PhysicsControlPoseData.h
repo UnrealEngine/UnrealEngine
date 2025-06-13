@@ -32,35 +32,35 @@ struct FPosQuat
 	FPosQuat(const FTransform& TM) : Translation(TM.GetTranslation()), Rotation(TM.GetRotation()) {}
 	FPosQuat(ENoInit) {}
 
-	FORCEINLINE FVector GetTranslation() const { return Translation; }
-	FORCEINLINE FQuat GetRotation() const { return Rotation; }
+	FVector GetTranslation() const { return Translation; }
+	FQuat GetRotation() const { return Rotation; }
 
-	FORCEINLINE FTransform ToTransform() const
+	FTransform ToTransform() const
 	{
 		return FTransform(Rotation, Translation);
 	}
 
 	// Note that multiplication operates in the same sense as FQuat - i.e. in reverse compared to FTransform
 	// WorldChildTM = WorldParentTM * ChildRelParentTM
-	FORCEINLINE FPosQuat operator*(const FPosQuat& Other) const
+	FPosQuat operator*(const FPosQuat& Other) const
 	{
 		FQuat OutRotation = Rotation * Other.Rotation;
 		FVector OutTranslation = (Rotation * Other.Translation) + Translation;
 		return FPosQuat(OutTranslation, OutRotation);
 	}
 
-	FORCEINLINE FVector operator*(const FVector& Position) const
+	FVector operator*(const FVector& Position) const
 	{
 		return Translation + Rotation * Position;
 	}
 
-	FORCEINLINE FPosQuat Inverse() const
+	FPosQuat Inverse() const
 	{
 		const FQuat OutRotation = Rotation.Inverse();
 		return FPosQuat(OutRotation * -Translation, OutRotation);
 	}
 
-	FORCEINLINE bool ContainsNaN() const
+	bool ContainsNaN() const
 	{
 		return Translation.ContainsNaN() || Rotation.ContainsNaN();
 	}
