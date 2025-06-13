@@ -538,6 +538,15 @@ public:
 								*ExecutingWork->RequestId.ToString(),
 								*AbortReasonDescription);
 						}
+
+						if (!bWorkComplete)
+						{
+							for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
+							{
+								FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+								Subsystem->TickAbortedRequest();
+							}
+						}
 					}
 					else
 					{

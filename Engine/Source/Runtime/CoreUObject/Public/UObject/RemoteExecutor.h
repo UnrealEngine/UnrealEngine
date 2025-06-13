@@ -109,6 +109,7 @@ public:
 	virtual void BeginRequest() = 0;
 	virtual void TickSubsystem() = 0;
 	virtual void TickRequest() = 0;
+	virtual void TickAbortedRequest() = 0;
 	virtual bool AreDependenciesSatisfied() const = 0;
 	virtual void BeginMultiServerCommit(TArray<FRemoteServerId>& OutMultiServerCommitRemoteServers) = 0;
 	virtual void ExecuteMultiServerCommit() = 0;

@@ -56,12 +56,6 @@ namespace UE::RemoteObject::Transfer
 	};
 
 	/**
-	* (Advanced API) Adds the remote object to the current transaction's requested object list, causing
-	* the object to be migrated to this server. Does not abort the transaction if the object isn't yet local
-	*/
-	COREUOBJECT_API void PrefetchRemoteObject(FRemoteObjectId ObjectId, UObject* DestinationOuter);
-
-	/**
 	* Called when remote object data has been received from a remote server
 	* @param ObjectId Remote object id
 	* @param RemoteServerId Server that sent object data
