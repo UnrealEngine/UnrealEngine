@@ -15,6 +15,7 @@
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
+#include "Traits/IsTriviallyRelocatable.h"
 #include <type_traits>
 
 #define ExchangeB(A,B) {bool T=A; A=B; B=T;}
@@ -158,6 +159,11 @@ protected:
 	[[nodiscard]] TMapBase(const TMapBase<KeyType, ValueType, OtherSetAllocator, KeyFuncs>& Other)
 		: Pairs(Other.Pairs)
 	{
+	}
+
+	~TMapBase()
+	{
+		UE_STATIC_ASSERT_WARN(TIsTriviallyRelocatable_V<KeyType> && TIsTriviallyRelocatable_V<ValueType>, "TMapBase can only be used with trivially relocatable types");
 	}
 
 	/////////////////////////////////////////////////

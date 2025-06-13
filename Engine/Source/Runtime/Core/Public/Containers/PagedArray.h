@@ -10,6 +10,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Serialization/StructuredArchive.h"
 #include "Templates/UnrealTemplate.h"  // For GetData, GetNum
+#include "Traits/IsTriviallyRelocatable.h"
 
 #include <cstring>
 #include <initializer_list>
@@ -218,7 +219,10 @@ public:
 		CopyToEmpty(InSource, InSize);
 	}
 
-	~TPagedArray() = default;
+	~TPagedArray()
+	{
+		UE_STATIC_ASSERT_WARN(TIsTriviallyRelocatable_V<InElementType>, "TArray can only be used with trivially relocatable types");
+	}
 
 	TPagedArray& operator=(TPagedArray&& Other)
 	{

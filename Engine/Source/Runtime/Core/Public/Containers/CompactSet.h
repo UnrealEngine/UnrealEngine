@@ -13,6 +13,7 @@
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/RetainedRef.h"
 #include "Templates/TypeHash.h"
+#include "Traits/IsTriviallyRelocatable.h"
 
 #include <initializer_list>
 #include <type_traits>
@@ -340,6 +341,8 @@ public:
 
 	FORCEINLINE ~TCompactSet()
 	{
+		UE_STATIC_ASSERT_WARN(TIsTriviallyRelocatable_V<InElementType>, "TMapBase can only be used with trivially relocatable types");
+
 		Empty(0);
 	}
 

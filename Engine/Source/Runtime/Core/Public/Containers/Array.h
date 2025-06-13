@@ -29,6 +29,7 @@
 #include "Templates/Sorting.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Traits/ElementType.h"
+#include "Traits/IsTriviallyRelocatable.h"
 
 #include <limits>
 #include <type_traits>
@@ -965,6 +966,8 @@ public:
 	/** Destructor. */
 	~TArray()
 	{
+		UE_STATIC_ASSERT_WARN(TIsTriviallyRelocatable_V<InElementType>, "TArray can only be used with trivially relocatable types");
+
 		DestructItems(GetData(), ArrayNum);
 
 		// note ArrayNum, ArrayMax and data pointer are not invalidated

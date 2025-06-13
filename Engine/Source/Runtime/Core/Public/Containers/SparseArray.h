@@ -17,8 +17,8 @@
 #include "Serialization/MemoryImageWriter.h"
 #include "Containers/UnrealString.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
+#include "Traits/IsTriviallyRelocatable.h"
 #include <initializer_list>
-
 
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
 	#define TSPARSEARRAY_RANGED_FOR_CHECKS 0
@@ -82,6 +82,8 @@ public:
 	/** Destructor. */
 	~TSparseArray()
 	{
+		UE_STATIC_ASSERT_WARN(TIsTriviallyRelocatable_V<InElementType>, "TArray can only be used with trivially relocatable types");
+
 		// Destruct the elements in the array.
 		Empty();
 	}

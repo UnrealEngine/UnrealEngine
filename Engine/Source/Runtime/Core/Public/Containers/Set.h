@@ -17,6 +17,7 @@
 #include "Templates/Sorting.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
+#include "Traits/IsTriviallyRelocatable.h"
 #include <initializer_list>
 #include <type_traits>
 
@@ -195,6 +196,8 @@ public:
 	/** Destructor. */
 	FORCEINLINE ~TSet()
 	{
+		UE_STATIC_ASSERT_WARN(TIsTriviallyRelocatable_V<InElementType>, "TSet can only be used with trivially relocatable types");
+
 		HashSize = 0;
 	}
 

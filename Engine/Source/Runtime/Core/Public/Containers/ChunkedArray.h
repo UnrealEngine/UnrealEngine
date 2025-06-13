@@ -7,7 +7,7 @@
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Containers/IndirectArray.h"
-
+#include "Traits/IsTriviallyRelocatable.h"
 
 namespace UE4ChunkedArray_Private
 {
@@ -96,6 +96,11 @@ public:
 		}
 
 		return *this;
+	}
+
+	~TChunkedArray()
+	{
+		UE_STATIC_ASSERT_WARN(TIsTriviallyRelocatable_V<InElementType>, "TChunkedArray can only be used with trivially relocatable types");
 	}
 
 	[[nodiscard]] TChunkedArray(const TChunkedArray&) = default;

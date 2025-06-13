@@ -9,6 +9,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/DerivedFrom.h"
+#include "Traits/IsTriviallyRelocatable.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
@@ -219,3 +221,10 @@ FORCEINLINE_DEBUGGABLE FGCObject::FGCObject(EFlags Flags)
 		RegisterGCObject();
 	}
 }
+
+// Types derived from FGCObject are not trivially relocatable, so flag their use in containers and other contexts.
+template <UE::CDerivedFrom<FGCObject> T>
+struct TIsTriviallyRelocatable<T>
+{
+	static inline constexpr bool Value = false;
+};

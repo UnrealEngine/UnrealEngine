@@ -8,6 +8,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/MemoryOps.h"
+#include "Traits/IsTriviallyRelocatable.h"
 
 #include <initializer_list>
 
@@ -126,6 +127,8 @@ public:
 
 	~TDeque()
 	{
+		UE_STATIC_ASSERT_WARN(TIsTriviallyRelocatable_V<InElementType>, "TArray can only be used with trivially relocatable types");
+
 		Empty();
 	}
 
