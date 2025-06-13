@@ -214,9 +214,14 @@ namespace uba
 			u8 data[33];
 			*data = value;
 			*(Guid*)(data+1) = m_server.m_uid;
-			*(Guid*)(data+17) = cryptoIV;
+			u32 dataSize = 1 + sizeof(Guid);
+			if (m_cryptoKey != InvalidCryptoKey)
+			{
+				*(Guid*)(data+17) = cryptoIV;
+				dataSize += sizeof(Guid);
+			}
 			NetworkBackend::SendContext context(NetworkBackend::SendFlags_Async);
-			return m_backend.Send(m_server.m_logger, m_backendConnection, data, sizeof(data), context, TC("UidResponse"));
+			return m_backend.Send(m_server.m_logger, m_backendConnection, data, dataSize, context, TC("UidResponse"));
 		}
 
 		static bool ReceiveHandshakeHeader(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)

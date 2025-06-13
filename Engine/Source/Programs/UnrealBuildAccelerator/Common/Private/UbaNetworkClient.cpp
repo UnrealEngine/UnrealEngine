@@ -123,7 +123,9 @@ namespace uba
 				rc.exitScopeEvent.Set();
 			});
 
-		constexpr u32 recvSize = 1 + sizeof(Guid)*2;
+		u32 recvSize = 1 + sizeof(Guid);
+		if (m_cryptoKey !=InvalidCryptoKey)
+			recvSize += sizeof(Guid);
 
 		backend.SetRecvCallbacks(backendConnection, &rc, recvSize, [](void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
 			{
@@ -132,7 +134,11 @@ namespace uba
 
 				rc.error = *headerData;
 				Guid serverUid = *(Guid*)(headerData+1);
-				Guid cryptoIV = *(Guid*)(headerData+17);
+				Guid cryptoIV;
+				
+				CryptoKey key = client.m_cryptoKey;
+				if (key !=InvalidCryptoKey)
+					cryptoIV = *(Guid*)(headerData+17);
 
 				if (serverUid == Guid())
 					rc.error = 5;
@@ -148,7 +154,6 @@ namespace uba
 
 				if (!rc.error)
 				{
-					CryptoKey key = client.m_cryptoKey;
 					if (key != InvalidCryptoKey)
 					{
 						Guid initVector;
