@@ -126,7 +126,7 @@ namespace Chaos
 								continue;
 							}
 
-							if (!ContactHandle->IsEnabled() || !ContactHandle->IsInConstraintGraph())
+							if (!ContactHandle->IsEnabled())
 							{
 								continue;
 							}
