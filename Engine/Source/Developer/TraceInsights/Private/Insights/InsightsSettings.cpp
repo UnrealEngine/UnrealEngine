@@ -112,6 +112,21 @@ void FInsightsSettings::LoadFromConfig()
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesExtendedLines"), bTimingViewShowGpuFencesExtendedLines, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesRelations"), bTimingViewShowGpuFencesRelations, SettingsIni);
 
+	TArray<FString> VisibleCpuThreadGroups;
+	TArray<FString> HiddenCpuThreadGroups;
+	GConfig->GetArray(TEXT("Insights.TimingProfiler.TimingView.CpuThreadGroups"), TEXT("VisibleCpuThreadGroups"), VisibleCpuThreadGroups, SettingsIni);
+	GConfig->GetArray(TEXT("Insights.TimingProfiler.TimingView.CpuThreadGroups"), TEXT("HiddenCpuThreadGroups"), HiddenCpuThreadGroups, SettingsIni);
+
+	for (const FString& CpuGroup : VisibleCpuThreadGroups)
+	{
+		AddTimingViewCpuThreadVisibility(*CpuGroup, true);
+	}
+
+	for (const FString& CpuGroup : HiddenCpuThreadGroups)
+	{
+		AddTimingViewCpuThreadVisibility(*CpuGroup, false);
+	}
+
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]
 
@@ -227,6 +242,16 @@ void FInsightsSettings::SaveToConfig()
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesTracks"), bTimingViewShowGpuFencesTracks, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesExtendedLines"), bTimingViewShowGpuFencesExtendedLines, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesRelations"), bTimingViewShowGpuFencesRelations, SettingsIni);
+
+	TArray<FString> VisibleCpuThreadGroups;
+	TArray<FString> HiddenCpuThreadGroups;
+	for (auto& KV : TimingViewShowCpuThreadGroups)
+	{
+		KV.Value ? VisibleCpuThreadGroups.Add(KV.Key) : HiddenCpuThreadGroups.Add(KV.Key);
+	}
+	
+	GConfig->SetArray(TEXT("Insights.TimingProfiler.TimingView.CpuThreadGroups"), TEXT("VisibleCpuThreadGroups"), VisibleCpuThreadGroups, SettingsIni);
+	GConfig->SetArray(TEXT("Insights.TimingProfiler.TimingView.CpuThreadGroups"), TEXT("HiddenCpuThreadGroups"), HiddenCpuThreadGroups, SettingsIni);
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 
 /** Contains all settings for the Unreal Insights, accessible through the main manager. */
@@ -102,6 +103,11 @@ public:
 	bool GetTimingViewShowGpuFencesRelations() const { return bTimingViewShowGpuFencesRelations; }
 	void SetTimingViewShowGpuFencesRelations(bool InValue) { bTimingViewShowGpuFencesRelations = InValue; }
 	void SetAndSaveTimingViewShowGpuFencesRelations(bool InValue) { SET_AND_SAVE(bTimingViewShowGpuFencesRelations, InValue); }
+
+	bool GetTimingViewCpuThreadVisibility(const TCHAR* Key) const { return HasTimingViewCpuThreadVisibility(Key) ? *TimingViewShowCpuThreadGroups.Find(Key) : false; }
+	bool HasTimingViewCpuThreadVisibility(const TCHAR* Key) const { return TimingViewShowCpuThreadGroups.Contains(Key); }
+	void AddTimingViewCpuThreadVisibility(const TCHAR* Key, bool InValue) { TimingViewShowCpuThreadGroups.Add(Key, InValue); }
+	void AddAndSaveTimingViewCpuThreadVisibility(const TCHAR* Key, bool InValue) { TimingViewShowCpuThreadGroups.Add(Key, InValue); SaveToConfig(); }
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]
@@ -312,6 +318,9 @@ private:
 
 	/** If enabled, relations between Signal and Wait fences will be displayed when selecting a Timing Event in a Gpu Queue Track. */
 	bool bTimingViewShowGpuFencesRelations = true;
+
+	/** Shows/hides the Cpu Thread Groups tracks. */
+	TMap<FString, bool> TimingViewShowCpuThreadGroups;
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]

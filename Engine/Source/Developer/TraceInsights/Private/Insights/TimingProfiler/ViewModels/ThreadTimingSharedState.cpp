@@ -43,6 +43,9 @@ public:
 	virtual void RegisterCommands() override;
 
 public:
+	/** Restores all settings to default state. */
+	TSharedPtr<FUICommandInfo> ResetToDefaultValues;
+	
 	/** Toggles visibility for GPU thread track(s). */
 	TSharedPtr<FUICommandInfo> ShowHideAllGpuTracks;
 
@@ -88,6 +91,12 @@ FThreadTimingViewCommands::FThreadTimingViewCommands()
 UE_DISABLE_OPTIMIZATION_SHIP
 void FThreadTimingViewCommands::RegisterCommands()
 {
+	UI_COMMAND(ResetToDefaultValues,
+		"Reset To Defaults",
+		"Resets all tracks back to their default visibility.",
+		EUserInterfaceActionType::Button,
+		FInputChord());
+	
 	UI_COMMAND(ShowHideAllGpuTracks,
 		"GPU Track(s)",
 		"Shows/hides the GPU track(s).",
@@ -292,6 +301,38 @@ void FThreadTimingSharedState::GetVisibleTimelineIndexes(TSet<uint32>& OutSet) c
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FThreadTimingSharedState::ResetToDefaultValues()
+{
+	if (TimingView &&
+		TimingView->GetName() == FInsightsManagerTabs::TimingProfilerTabId)
+	{
+		bShowHideAllGpuTracks = true;
+		bShowHideAllVerseTracks = true;
+		bShowHideAllCpuTracks = true;
+		ShowAllGpuTracks();
+		ShowAllVerseTracks();
+		ShowAllCpuTracks();
+	}
+	else
+	{
+		bShowHideAllGpuTracks = false;
+		bShowHideAllVerseTracks = false;
+		bShowHideAllCpuTracks = false;
+		HideAllGpuTracks();
+		HideAllVerseTracks();
+		HideAllCpuTracks();
+	}
+
+	Settings->SetTimingViewShowGpuWorkOverlays(true);
+	Settings->SetTimingViewShowGpuWorkExtendedLines(true);
+	SetGpuWorkTracksVisibility(true);
+	Settings->SetTimingViewShowGpuFencesRelations(true);
+	Settings->SetTimingViewShowGpuFencesExtendedLines(true);
+	SetGpuFencesTracksVisibility(true);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSession)
 {
 	if (&InSession != TimingView)
@@ -490,14 +531,20 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				}
 				if (!ThreadGroups.Contains(GroupName))
 				{
+					if (!Settings->HasTimingViewCpuThreadVisibility(GroupName))
+					{
+						Settings->AddTimingViewCpuThreadVisibility(GroupName, bShowHideAllCpuTracks);
+					}
+					bIsGroupVisible = Settings->GetTimingViewCpuThreadVisibility(GroupName);
+
 					// Note: The GroupName pointer should be valid for the duration of the session.
-					ThreadGroups.Add(GroupName, { GroupName, bIsGroupVisible, 0, CpuTrackOrder });
+					ThreadGroups.Add(GroupName, { GroupName, 0, CpuTrackOrder });
 				}
 				else
 				{
 					FThreadGroup& ThreadGroup = ThreadGroups[GroupName];
-					bIsGroupVisible = ThreadGroup.bIsVisible;
 					ThreadGroup.Order = CpuTrackOrder;
+					bIsGroupVisible = Settings->GetTimingViewCpuThreadVisibility(GroupName);
 				}
 
 				// Check if there is an available Asset Loading track for this thread.
@@ -530,7 +577,6 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 							TimingView->GetName() == FInsightsManagerTabs::LoadingProfilerTabId)
 						{
 							Track->SetVisibilityFlag(true);
-							ThreadGroup.bIsVisible = true;
 						}
 						else
 						{
@@ -611,6 +657,12 @@ void FThreadTimingSharedState::ExtendCpuTracksFilterMenu(Timing::ITimingViewSess
 	InOutMenuBuilder.BeginSection("CpuThreadGroups", LOCTEXT("ContextMenu_Section_CpuThreadGroups", "CPU Thread Groups"));
 	CreateThreadGroupsMenu(InOutMenuBuilder);
 	InOutMenuBuilder.EndSection();
+
+	InOutMenuBuilder.BeginSection("Misc", LOCTEXT("ContextMenu_Section_Misc", "Misc Settings"));
+	{
+		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ResetToDefaultValues);
+	}
+	InOutMenuBuilder.EndSection();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -627,6 +679,10 @@ void FThreadTimingSharedState::BindCommands()
 	TSharedPtr<FUICommandList> CommandList = TimingView->GetCommandList();
 	ensure(CommandList.IsValid());
 
+	CommandList->MapAction(
+		FThreadTimingViewCommands::Get().ResetToDefaultValues,
+		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::ResetToDefaultValues));
+	
 	CommandList->MapAction(
 		FThreadTimingViewCommands::Get().ShowHideAllGpuTracks,
 		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::ShowHideAllGpuTracks),
@@ -748,7 +804,7 @@ void FThreadTimingSharedState::SetAllCpuTracksToggle(bool bOnOff)
 
 	for (auto& KV : ThreadGroups)
 	{
-		KV.Value.bIsVisible = bShowHideAllCpuTracks;
+		Settings->AddTimingViewCpuThreadVisibility(KV.Value.Name, bShowHideAllCpuTracks);
 	}
 
 	if (TimingView)
@@ -789,8 +845,7 @@ bool FThreadTimingSharedState::ToggleTrackVisibilityByGroup_IsChecked(const TCHA
 {
 	if (ThreadGroups.Contains(InGroupName))
 	{
-		const FThreadGroup& ThreadGroup = ThreadGroups[InGroupName];
-		return ThreadGroup.bIsVisible;
+		return Settings->GetTimingViewCpuThreadVisibility(InGroupName);
 	}
 	return false;
 }
@@ -801,15 +856,15 @@ void FThreadTimingSharedState::ToggleTrackVisibilityByGroup_Execute(const TCHAR*
 {
 	if (ThreadGroups.Contains(InGroupName))
 	{
-		FThreadGroup& ThreadGroup = ThreadGroups[InGroupName];
-		ThreadGroup.bIsVisible = !ThreadGroup.bIsVisible;
+		bool bInvVisibility = !Settings->GetTimingViewCpuThreadVisibility(InGroupName);
+		Settings->AddTimingViewCpuThreadVisibility(InGroupName, bInvVisibility);
 
 		for (const auto& KV : CpuTracks)
 		{
 			FCpuTimingTrack& Track = *KV.Value;
 			if (Track.GetGroupName() == InGroupName)
 			{
-				Track.SetVisibilityFlag(ThreadGroup.bIsVisible);
+				Track.SetVisibilityFlag(bInvVisibility);
 			}
 		}
 

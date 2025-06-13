@@ -36,7 +36,6 @@ private:
 	struct FThreadGroup
 	{
 		const TCHAR* Name; /**< The thread group name; pointer to string owned by ThreadProvider. */
-		bool bIsVisible;  /**< Toggle to show/hide all thread timelines associated with this group at once. Used also as default for new thread timelines. */
 		uint32 NumTimelines; /**< Number of thread timelines associated with this group. */
 		int32 Order; //**< Order index used for sorting. Inherited from last thread timeline associated with this group. **/
 
@@ -65,6 +64,10 @@ private:
 
 		virtual bool GetTimingViewShowGpuFencesRelations() const = 0;
 		virtual void SetTimingViewShowGpuFencesRelations(bool InValue) = 0;
+
+		virtual bool GetTimingViewCpuThreadVisibility(const TCHAR* GroupName) const = 0;
+		virtual bool HasTimingViewCpuThreadVisibility(const TCHAR* GroupName) const = 0;
+		virtual void AddTimingViewCpuThreadVisibility(const TCHAR* GroupName, bool InValue) = 0;
 	};
 
 	class FThreadSharedStatePersistentSettings : public IThreadSharedStateSetting
@@ -88,6 +91,10 @@ private:
 		virtual bool GetTimingViewShowGpuFencesRelations() const override { return GetInsightsSettings().GetTimingViewShowGpuFencesRelations(); }
 		virtual void SetTimingViewShowGpuFencesRelations(bool InValue) override { GetInsightsSettings().SetAndSaveTimingViewShowGpuFencesRelations(InValue); };
 
+		virtual bool GetTimingViewCpuThreadVisibility(const TCHAR* GroupName) const override { return GetInsightsSettings().GetTimingViewCpuThreadVisibility(GroupName); }
+		virtual bool HasTimingViewCpuThreadVisibility(const TCHAR* GroupName) const override { return GetInsightsSettings().HasTimingViewCpuThreadVisibility(GroupName); }
+		virtual void AddTimingViewCpuThreadVisibility(const TCHAR* GroupName, bool InValue) override { return GetInsightsSettings().AddAndSaveTimingViewCpuThreadVisibility(GroupName, InValue); }
+		
 		FInsightsSettings& GetInsightsSettings() { return UE::Insights::FInsightsManager::Get()->GetSettings(); }
 		const FInsightsSettings& GetInsightsSettings() const { return UE::Insights::FInsightsManager::Get()->GetSettings(); }
 	};
@@ -111,7 +118,11 @@ private:
 		virtual void SetTimingViewShowGpuFencesExtendedLines(bool InValue) override { bTimingViewShowGpuFencesExtendedLines = InValue; }
 
 		virtual bool GetTimingViewShowGpuFencesRelations() const override { return bTimingViewShowGpuFencesRelations; }
-		virtual void SetTimingViewShowGpuFencesRelations(bool InValue) override { bTimingViewShowGpuFencesRelations = InValue; };
+		virtual void SetTimingViewShowGpuFencesRelations(bool InValue) override { bTimingViewShowGpuFencesRelations = InValue; }
+
+		virtual bool GetTimingViewCpuThreadVisibility(const TCHAR* GroupName) const override { return HasTimingViewCpuThreadVisibility(GroupName) ? *TimingViewShowCpuThreadGroups.Find(GroupName) : false; }
+		virtual bool HasTimingViewCpuThreadVisibility(const TCHAR* GroupName) const override { return TimingViewShowCpuThreadGroups.Contains(GroupName); }
+		virtual void AddTimingViewCpuThreadVisibility(const TCHAR* GroupName, bool InValue) override { TimingViewShowCpuThreadGroups.Add(GroupName, InValue); }
 
 	private:
 		bool bTimingViewShowGpuWorkTracks = true;
@@ -121,6 +132,8 @@ private:
 		bool bTimingViewShowGpuFencesTracks = true;
 		bool bTimingViewShowGpuFencesExtendedLines = true;
 		bool bTimingViewShowGpuFencesRelations = true;
+
+		TMap<FString, bool> TimingViewShowCpuThreadGroups;
 	};
 
 public:
@@ -157,6 +170,8 @@ public:
 	//////////////////////////////////////////////////
 
 	void BindCommands();
+
+	void ResetToDefaultValues();
 
 	bool IsAllGpuTracksToggleOn() const { return bShowHideAllGpuTracks; }
 	void SetAllGpuTracksToggle(bool bOnOff);
