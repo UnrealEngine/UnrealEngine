@@ -43,7 +43,7 @@ SHeaderRow::FColumn::FArguments FObjectMixerOutlinerSoloColumn::ConstructHeaderR
 		.VAlignHeader(VAlign_Center)
 		.HAlignCell(HAlign_Center)
 		.VAlignCell(VAlign_Center)
-		.DefaultTooltip(FText::FromName(GetColumnID()))
+		.DefaultTooltip(LOCTEXT("SoloColumnTooltip", "Solo Objects"))
 		.HeaderComboVisibility(EHeaderComboVisibility::Never)
 		.HeaderContentPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
 		[
