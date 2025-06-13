@@ -286,7 +286,10 @@ void AHarmonixMetasoundFunctionalTest::StartTest()
 
 void AHarmonixMetasoundFunctionalTest::FinishTest(EFunctionalTestResult TestResult, const FString& Message)
 {
-	ActionSequence->Finish(true);
+	if (ActionSequence)
+	{
+		ActionSequence->Finish(false);
+	}
 	
 	if (AudioComponent)
 	{

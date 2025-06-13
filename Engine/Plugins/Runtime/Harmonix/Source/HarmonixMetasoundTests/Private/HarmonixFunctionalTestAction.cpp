@@ -157,14 +157,13 @@ void UHarmonixFunctionalTestActionParallel::Tick_Implementation(AFunctionalTest*
 
 void UHarmonixFunctionalTestActionParallel::OnFinished_Implementation()
 {
-	FinishAllActions(true);
+	FinishAllActions(ShouldContinue());
 }
 
 void UHarmonixFunctionalTestActionParallel::FinishAllActions(bool bContinue)
 {
 	while (ActionStack.Num() > 0)
 	{
-		
 		ActionStack.Pop()->Finish(bContinue);
 	}
 }
@@ -192,6 +191,6 @@ void UHarmonixFunctionalTestActionDelay::Tick_Implementation(AFunctionalTest* Te
 void UHarmonixFunctionalTestActionFinishTest::OnStart_Implementation(AFunctionalTest* Test)
 {
 	Test->FinishTest(Result, Message);
-	Finish(true);
+	Finish(false);
 }
 
