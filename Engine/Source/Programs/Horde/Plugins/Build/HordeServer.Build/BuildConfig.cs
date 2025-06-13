@@ -153,7 +153,8 @@ namespace HordeServer
 				return;
 			}
 
-			ISecretCollection? secretCollection = serviceProvider?.GetService<ISecretCollection>();
+			using IServiceScope? scope = serviceProvider?.CreateScope();
+			ISecretCollection? secretCollection = scope?.ServiceProvider.GetService<ISecretCollection>();
 			if (secretCollection == null)
 			{
 				return;
