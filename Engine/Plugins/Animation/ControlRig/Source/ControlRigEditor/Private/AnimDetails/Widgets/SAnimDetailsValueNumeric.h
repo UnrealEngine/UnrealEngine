@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AnimDetails/AnimDetailsNavigableWidgetRegistrar.h"
 #include "Engine/TimerHandle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SCompoundWidget.h"
@@ -92,6 +93,10 @@ namespace UE::ControlRigEditor
 		}
 
 	private:
+		//~ Begin SWidget Interface
+		virtual FNavigationReply OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent) override;
+		//~ End SWidget Interface
+
 		/** Refreshes the widget on the next tick */
 		void RequestRefresh();
 
@@ -142,6 +147,12 @@ namespace UE::ControlRigEditor
 
 		/** Padding around the label content */
 		FMargin LabelPadding;
+
+		/** The spinbox that is used to display the numeric value*/
+		TSharedPtr<SWidget> SpinBox;
+
+		/** Handles registration of the inner widget that can be navigated to */
+		FAnimDetailsNavigableWidgetRegistrar NavigableWidgetRegistrar;
 
 		/** Type inteface for the spinbox */
 		TSharedPtr<TAnimDetailsNumericTypeInterface<NumericType>> TypeInterface;

@@ -209,11 +209,44 @@ namespace UE::ControlRigEditor
 	}
 
 	template <typename NumericType>
+	FNavigationReply SAnimDetailsValueNumeric<NumericType>::OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent)
+	{
+		if (InNavigationEvent.GetNavigationType() != EUINavigation::Next)
+		{
+			return SCompoundWidget::OnNavigation(MyGeometry, InNavigationEvent);
+		}
+		else
+		{
+			return FNavigationReply::Custom(FNavigationDelegate::CreateLambda([WeakThis = AsWeak(), this](EUINavigation UINaviagation)
+				{
+					if (!WeakThis.IsValid() || 
+						!WeakProxyManager.IsValid() || 
+						!SpinBox.IsValid())
+					{
+						return SNullWidget::NullWidget;
+					}
+
+					const TSharedPtr<SWidget> NextWidget = WeakProxyManager->GetNavigableWidgetRegistry().GetNext(SpinBox.ToSharedRef());
+					if (!NextWidget.IsValid())
+					{
+						return SNullWidget::NullWidget;
+					}
+
+					return NextWidget.ToSharedRef();
+				}));
+		}
+	}
+
+	template FNavigationReply SAnimDetailsValueNumeric<double>::OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent);
+	template FNavigationReply SAnimDetailsValueNumeric<int64>::OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent);
+
+	template <typename NumericType>
 	void SAnimDetailsValueNumeric<NumericType>::ForceRefresh()
 	{
 		RefreshTimerHandle.Invalidate();
 
-		if (!WeakPropertyHandle.IsValid())
+		if (!WeakProxyManager.IsValid() ||
+			!WeakPropertyHandle.IsValid())
 		{
 			ChildSlot
 			[
@@ -222,13 +255,14 @@ namespace UE::ControlRigEditor
 
 			return;
 		}
+		UAnimDetailsProxyManager* ProxyManager = WeakProxyManager.Get();
 
 		const TSharedRef<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin().ToSharedRef();
 		const PropertyUtils::FFloatingPointMetaData<NumericType>& PropertyMetaData = PropertyUtils::FFloatingPointMetaData<NumericType>(PropertyHandle);
 
 		const uint8 NumFractionalDigits = GetDefault<UAnimDetailsSettings>()->NumFractionalDigits;
 
-		const TSharedRef<SWidget> SpinBox = SNew(SSpinBox<NumericType>)
+		SpinBox = SNew(SSpinBox<NumericType>)
 			.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 			.Value(this, &SAnimDetailsValueNumeric<NumericType>::GetValue)
 			.OnGetDisplayValue(this, &SAnimDetailsValueNumeric<NumericType>::OnGetDisplayValue)
@@ -251,6 +285,8 @@ namespace UE::ControlRigEditor
 			.LinearDeltaSensitivity(1)
 			.TypeInterface(TypeInterface);
 
+		NavigableWidgetRegistrar.Register(*ProxyManager, SpinBox.ToSharedRef());
+
 		const TSharedRef<SHorizontalBox> ContentBox = SNew(SHorizontalBox);
 
 		const bool bHasLabel = Label.Widget != SNullWidget::NullWidget;
@@ -264,7 +300,7 @@ namespace UE::ControlRigEditor
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Center)
 					[
-						SpinBox
+						SpinBox.ToSharedRef()
 					]
 
 					+ SOverlay::Slot()
@@ -289,14 +325,14 @@ namespace UE::ControlRigEditor
 
 			ContentBox->AddSlot()
 				[
-					SpinBox
+					SpinBox.ToSharedRef()
 				];
 		}
 		else
 		{
 			ContentBox->AddSlot()
 				[
-					SpinBox
+					SpinBox.ToSharedRef()
 				];
 		}
 

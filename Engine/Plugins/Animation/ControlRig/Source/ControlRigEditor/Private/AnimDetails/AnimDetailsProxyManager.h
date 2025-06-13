@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AnimDetailsFilter.h"
+#include "AnimDetailsNavigableWidgetRegistry.h"
 #include "EditorUndoClient.h"
 #include "Engine/TimerHandle.h"
 #include "TimerManager.h"
@@ -64,6 +65,9 @@ public:
 
 	/** Returns the member name of the proxies member */
 	static const FName GetProxiesMemberNameChecked() { return GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyManager, Proxies); }
+
+	/** Returns the navigable widget registry that belongs to this proxy manager. Useful for navigation */
+	UE::ControlRigEditor::FAnimDetailsNavigableWidgetRegistry& GetNavigableWidgetRegistry() { return NavigableWidgetRegistry; }
 
 private:
 	//~ Begin FSelfRegisteringEditorUndoClient interface
@@ -139,6 +143,9 @@ private:
 
 	/** The filter used for anim details */
 	UE::ControlRigEditor::FAnimDetailsFilter AnimDetailsFilter;
+
+	/** Registry for value widgets, useful for navigation */
+	UE::ControlRigEditor::FAnimDetailsNavigableWidgetRegistry NavigableWidgetRegistry;
 
 	/** The sequencer object this manager currently handles */
 	TWeakPtr<ISequencer> WeakSequencer;

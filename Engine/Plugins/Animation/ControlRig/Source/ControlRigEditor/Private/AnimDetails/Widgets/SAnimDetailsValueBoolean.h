@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "AnimDetails/AnimDetailsNavigableWidgetRegistrar.h"
 #include "Widgets/SCompoundWidget.h"
 
 class IPropertyHandle;
+class SCheckBox;
 class UAnimDetailsProxyManager;
 
 namespace UE::ControlRigEditor
@@ -35,14 +37,24 @@ namespace UE::ControlRigEditor
 		void Construct(const FArguments& InArgs, const TSharedRef<IPropertyHandle>& PropertyHandle);
 
 	private:
+		//~ Begin SWidget Interface
+		virtual FNavigationReply OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent) override;
+		//~ End SWidget Interface
+
 		/** Returns the current check box state */
 		ECheckBoxState GetCheckState() const;
 
 		/** Called when the check box state changed */
 		void OnCheckStateChanged(ECheckBoxState CheckBoxState);
 
+		/** The check box used to display the boolean state */
+		TSharedPtr<SCheckBox> CheckBox;
+
 		/** Border that handles the selction of the displayed property */
 		TSharedPtr<SAnimDetailsPropertySelectionBorder> SelectionBorder;
+
+		/** Handles registration of the inner widget that can be navigated to */
+		FAnimDetailsNavigableWidgetRegistrar NavigableWidgetRegistrar;
 
 		/** The proxy manager that holds the displayed property */
 		TWeakObjectPtr<UAnimDetailsProxyManager> WeakProxyManager;
