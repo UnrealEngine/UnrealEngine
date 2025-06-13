@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetasoundFrontendLiteralBlueprintAccess.h"
+
+#include "Logging/StructuredLog.h"
 #include "MetasoundDataReference.h"
 
 namespace MetasoundFrontendLiteralBlueprintAccessPrivate
@@ -26,7 +28,7 @@ namespace MetasoundFrontendLiteralBlueprintAccessPrivate
 	{
 		if (Literal.GetType() != ExpectedType)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Tried to get literal as type %s, but literal was of type %s.")
+			UE_LOGFMT(LogMetaSound, Warning, "Tried to get literal as type {expected}, but literal was of type {actual}."
 				, *UEnum::GetValueAsString(ExpectedType)
 				, *UEnum::GetValueAsString(Literal.GetType()));
 			return DefaultValue;
@@ -37,7 +39,7 @@ namespace MetasoundFrontendLiteralBlueprintAccessPrivate
 
 		if (Result != EMetaSoundBuilderResult::Succeeded)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to get %s value from InLiteral."), *UEnum::GetValueAsString(ExpectedType));
+			UE_LOGFMT(LogMetaSound, Warning, "Failed to get %s value from InLiteral.", *UEnum::GetValueAsString(ExpectedType));
 			return DefaultValue;
 		}
 
