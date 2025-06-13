@@ -16,10 +16,9 @@ public:
 	//~ Begin IInsightsEditorModule Interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
-	virtual void StartTrace() override;
 	//~ End IInsightsEditorModule Interface
 
 private:
-	bool bTraceStarted = false;
+	void StartTraceAnalysis();
 };
 } // namespace UE::InsightsEditor

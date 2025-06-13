@@ -91,7 +91,7 @@ void FInsightsEditorModule::StartupModule()
 		{
 			if (InMajorTabId != FInsightsManagerTabs::MemoryProfilerTabId)
 			{
-				StartTrace();
+				StartTraceAnalysis();
 			}
 		});
 
@@ -114,18 +114,13 @@ void FInsightsEditorModule::ShutdownModule()
 	LLM_SCOPE_BYNAME(TEXT("Insights/InsightsEditor"));
 }
 
-void FInsightsEditorModule::StartTrace()
+void FInsightsEditorModule::StartTraceAnalysis()
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/InsightsEditor"));
 
-	if (!bTraceStarted)
+	IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+	if (!UnrealInsightsModule.GetAnalysisSession().IsValid())
 	{
-		//bTraceStarted = FTraceAuxiliary::Start(
-		//	FTraceAuxiliary::EConnectionType::Network,
-		//	TEXT("127.0.0.1"),
-		//	nullptr);
-
-		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 		UnrealInsightsModule.StartAnalysisForLastLiveSession();
 	}
 }

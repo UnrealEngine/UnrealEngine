@@ -33,7 +33,5 @@ public:
 		static const FName ModuleName = "InsightsEditor";
 		return FModuleManager::Get().IsModuleLoaded(ModuleName);
 	}
-
-	virtual void StartTrace() = 0;
 };
 } // namespace UE::InsightsEditor
