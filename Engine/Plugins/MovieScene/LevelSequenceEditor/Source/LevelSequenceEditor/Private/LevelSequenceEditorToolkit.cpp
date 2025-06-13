@@ -668,7 +668,8 @@ void FLevelSequenceEditorToolkit::AddDefaultTracksForActor(AActor& Actor, const 
 				break;
 			}
 
-			FGuid ComponentBinding = Sequencer->GetHandleToObject(PropertyOwner);
+			const bool bCreateHandleIfMissing = false;
+			FGuid ComponentBinding = Sequencer->GetHandleToObject(PropertyOwner, bCreateHandleIfMissing);
 
 			if (bReplaceWithTransformTrack)
 			{
