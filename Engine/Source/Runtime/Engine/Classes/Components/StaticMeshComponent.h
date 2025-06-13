@@ -70,7 +70,7 @@ struct FPaintedVertex
 	{
 	}
 
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FPaintedVertex& PaintedVertex)
+	inline friend FArchive& operator<<(FArchive& Ar, FPaintedVertex& PaintedVertex)
 	{
 		Ar << PaintedVertex.Position;
 
@@ -798,14 +798,14 @@ public:
 	/** Returns the size to use when creating a mesh paint texture on this component. */
 	ENGINE_API int32 GetMeshPaintTextureResolution() const;
 
-	FORCEINLINE bool IsReverseCulling() const { return bReverseCulling; }
-	FORCEINLINE bool IsDisallowNanite() const { return bDisallowNanite; }
-	FORCEINLINE bool IsForceDisableNanite() const { return bForceDisableNanite; }
-	FORCEINLINE bool IsForceNaniteForMasked() const { return bForceNaniteForMasked; }
-	FORCEINLINE int32 GetForcedLodModel() const { return ForcedLodModel; }
-	FORCEINLINE bool GetOverrideMinLOD() const { return bOverrideMinLOD; }
-	FORCEINLINE int32 GetMinLOD() const { return MinLOD; }
-	FORCEINLINE bool GetForceNaniteForMasked() const { return bForceNaniteForMasked; }
+	inline bool IsReverseCulling() const { return bReverseCulling; }
+	inline bool IsDisallowNanite() const { return bDisallowNanite; }
+	inline bool IsForceDisableNanite() const { return bForceDisableNanite; }
+	inline bool IsForceNaniteForMasked() const { return bForceNaniteForMasked; }
+	inline int32 GetForcedLodModel() const { return ForcedLodModel; }
+	inline bool GetOverrideMinLOD() const { return bOverrideMinLOD; }
+	inline int32 GetMinLOD() const { return MinLOD; }
+	inline bool GetForceNaniteForMasked() const { return bForceNaniteForMasked; }
 
 #if WITH_EDITORONLY_DATA
 	bool IsDisplayNaniteFallbackMesh() const { return bDisplayNaniteFallbackMesh; }

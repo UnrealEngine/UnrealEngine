@@ -48,7 +48,7 @@ public:
 	}
 
 	/** Return the vertex factory type */
-	FORCEINLINE EParticleVertexFactoryType GetParticleFactoryType() const
+	inline EParticleVertexFactoryType GetParticleFactoryType() const
 	{
 		return ParticleFactoryType;
 	}
@@ -164,7 +164,7 @@ public:
 	/**
 	 * Set the uniform buffer for this vertex factory.
 	 */
-	FORCEINLINE void SetSpriteUniformBuffer( const FParticleSpriteUniformBufferRef& InSpriteUniformBuffer )
+	inline void SetSpriteUniformBuffer( const FParticleSpriteUniformBufferRef& InSpriteUniformBuffer )
 	{
 		SpriteUniformBuffer = InSpriteUniformBuffer;
 	}
@@ -172,7 +172,7 @@ public:
 	/**
 	 * Retrieve the uniform buffer for this vertex factory.
 	 */
-	FORCEINLINE FRHIUniformBuffer* GetSpriteUniformBuffer()
+	inline FRHIUniformBuffer* GetSpriteUniformBuffer()
 	{
 		return SpriteUniformBuffer;
 	}

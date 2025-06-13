@@ -118,7 +118,7 @@ constexpr inline EUpdateTransformFlags operator ~(EUpdateTransformFlags Value)
 }
 
 /** Converts legacy bool into the SkipPhysicsUpdate bitflag */
-FORCEINLINE EUpdateTransformFlags SkipPhysicsToEnum(bool bSkipPhysics){ return bSkipPhysics ? EUpdateTransformFlags::SkipPhysicsUpdate : EUpdateTransformFlags::None; }
+inline EUpdateTransformFlags SkipPhysicsToEnum(bool bSkipPhysics){ return bSkipPhysics ? EUpdateTransformFlags::SkipPhysicsUpdate : EUpdateTransformFlags::None; }
 
 class FSceneInterface;
 extern ENGINE_API void UpdateAllPrimitiveSceneInfosForSingleComponent(UActorComponent* InComponent, TSet<FSceneInterface*>* InScenesToUpdateAllPrimitiveSceneInfosForBatching = nullptr);
@@ -593,7 +593,7 @@ public:
 	ENGINE_API void SetIsReplicated(bool ShouldReplicate);
 
 	/** Returns whether replication is enabled or not. */
-	FORCEINLINE bool GetIsReplicated() const
+	inline bool GetIsReplicated() const
 	{
 		return bReplicates;
 	}
@@ -1232,34 +1232,34 @@ public:
 	ENGINE_API bool IsOwnerRunningUserConstructionScript() const;
 
 	/** See if this component is currently pre-registering */
-	FORCEINLINE bool IsPreRegistering() const
+	inline bool IsPreRegistering() const
 	{
 		return RegistrationState == EComponentRegistrationState::PreRegistering;
 	}
 
 	/** See if this component is currently pre-registered */
-	FORCEINLINE bool IsPreRegistered() const
+	inline bool IsPreRegistered() const
 	{
 		return RegistrationState == EComponentRegistrationState::PreRegistered;
 	}
 
 	/** See if this component is currently pre-unregistering */
-	FORCEINLINE bool IsPreUnregistering() const
+	inline bool IsPreUnregistering() const
 	{
 		return RegistrationState == EComponentRegistrationState::PreUnregistering;
 	}
 
 	/** See if this component is currently pre-unregistered */
-	FORCEINLINE bool IsPreUnregistered() const
+	inline bool IsPreUnregistered() const
 	{
 		return RegistrationState == EComponentRegistrationState::PreUnregistered;
 	}
 
 	/** See if this component is currently registered */
-	FORCEINLINE bool IsRegistered() const { return bRegistered; }
+	inline bool IsRegistered() const { return bRegistered; }
 
 	/** Check whether the component class allows reregistration during ReregisterAllComponents */
-	FORCEINLINE bool AllowReregistration() const { return bAllowReregistration; }
+	inline bool AllowReregistration() const { return bAllowReregistration; }
 
 	/** Register this component, creating any rendering/physics state. Will also add itself to the outer Actor's Components array, if not already present. */
 	ENGINE_API void RegisterComponent();
@@ -1443,17 +1443,17 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // UActorComponent inlines
 
-FORCEINLINE bool UActorComponent::CanEverAffectNavigation() const
+inline bool UActorComponent::CanEverAffectNavigation() const
 {
 	return bCanEverAffectNavigation;
 }
 
-FORCEINLINE_DEBUGGABLE bool UActorComponent::IsNetSimulating() const
+inline bool UActorComponent::IsNetSimulating() const
 {
 	return GetIsReplicated() && GetOwnerRole() != ROLE_Authority;
 }
 
-FORCEINLINE_DEBUGGABLE ENetMode UActorComponent::GetNetMode() const
+inline ENetMode UActorComponent::GetNetMode() const
 {
 	// IsRunningDedicatedServer() is a compile-time check in optimized non-editor builds.
 	if (IsRunningDedicatedServer())
@@ -1464,7 +1464,7 @@ FORCEINLINE_DEBUGGABLE ENetMode UActorComponent::GetNetMode() const
 	return InternalGetNetMode();
 }
 
-FORCEINLINE_DEBUGGABLE bool UActorComponent::IsNetMode(ENetMode Mode) const
+inline bool UActorComponent::IsNetMode(ENetMode Mode) const
 {
 #if UE_EDITOR
 	// Editor builds are special because of PIE, which can run a dedicated server without the app running with -server.
@@ -1482,7 +1482,7 @@ FORCEINLINE_DEBUGGABLE bool UActorComponent::IsNetMode(ENetMode Mode) const
 #endif // UE_EDITOR
 }
 
-FORCEINLINE void UActorComponent::ClearNeedEndOfFrameUpdate()
+inline void UActorComponent::ClearNeedEndOfFrameUpdate()
 {
 	if (MarkedForEndOfFrameUpdateState != 0)
 	{
@@ -1490,7 +1490,7 @@ FORCEINLINE void UActorComponent::ClearNeedEndOfFrameUpdate()
 	}
 }
 
-FORCEINLINE_DEBUGGABLE AActor* UActorComponent::GetOwner() const
+inline AActor* UActorComponent::GetOwner() const
 {
 #if WITH_EDITOR
 	// During undo/redo the cached owner is unreliable so just used GetTypedOuter

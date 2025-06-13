@@ -20,7 +20,7 @@ struct FInstanceSceneData
 
 	// Should always use this accessor so shearing is properly
 	// removed from the concatenated transform.
-	FORCEINLINE FRenderTransform ComputeLocalToWorld(const FRenderTransform& PrimitiveToWorld) const
+	inline FRenderTransform ComputeLocalToWorld(const FRenderTransform& PrimitiveToWorld) const
 	{
 		FRenderTransform LocalToWorld = LocalToPrimitive * PrimitiveToWorld;
 
@@ -46,7 +46,7 @@ struct FInstanceDynamicData
 
 	// Should always use this accessor so shearing is properly
 	// removed from the concatenated transform.
-	FORCEINLINE FRenderTransform ComputePrevLocalToWorld(const FRenderTransform& PrevPrimitiveToWorld) const
+	inline FRenderTransform ComputePrevLocalToWorld(const FRenderTransform& PrevPrimitiveToWorld) const
 	{
 		FRenderTransform PrevLocalToWorld = PrevLocalToPrimitive * PrevPrimitiveToWorld;
 
@@ -112,7 +112,7 @@ public:
 		bool bIsVisible = true
 	);
 
-	FORCEINLINE void BuildInternal
+	inline void BuildInternal
 	(
 		uint32 PrimitiveId,
 		uint32 RelativeId,

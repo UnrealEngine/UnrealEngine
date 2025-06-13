@@ -74,7 +74,7 @@ public:
 	/**
 	 * Set the uniform buffer for this vertex factory.
 	 */
-	FORCEINLINE void SetBeamTrailUniformBuffer( FParticleBeamTrailUniformBufferRef InSpriteUniformBuffer )
+	inline void SetBeamTrailUniformBuffer( FParticleBeamTrailUniformBufferRef InSpriteUniformBuffer )
 	{
 		BeamTrailUniformBuffer = InSpriteUniformBuffer;
 	}
@@ -82,7 +82,7 @@ public:
 	/**
 	 * Retrieve the uniform buffer for this vertex factory.
 	 */
-	FORCEINLINE FParticleBeamTrailUniformBufferRef GetBeamTrailUniformBuffer()
+	inline FParticleBeamTrailUniformBufferRef GetBeamTrailUniformBuffer()
 	{
 		return BeamTrailUniformBuffer;
 	}	

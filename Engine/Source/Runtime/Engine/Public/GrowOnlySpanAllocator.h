@@ -45,7 +45,7 @@ public:
 	 * Loop over all free spans and check if Index is in any of them. 
 	 * Note: Very costly, only intended for debugging use, and probably best if under a toggle even then.
 	 */
-	FORCEINLINE bool IsFree(int32 Index) const
+	inline bool IsFree(int32 Index) const
 	{
 		// If outside the max size, it is considered free as the allocator can grow at will
 		if (Index >= MaxSize)

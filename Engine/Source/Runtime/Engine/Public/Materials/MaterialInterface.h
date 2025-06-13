@@ -1104,7 +1104,7 @@ public:
 #if WITH_EDITOR
 	virtual bool IsCompiling() const { return false; };
 #else
-	FORCEINLINE bool IsCompiling() const { return false; }
+	inline bool IsCompiling() const { return false; }
 #endif
 
 	/** @brief Checks to see if this material has all its shaders cached and if not, will perform a synchronous compilation of those.
@@ -1215,10 +1215,10 @@ public:
 	/** Return whether this material refer to any streaming textures. */
 	ENGINE_API bool UseAnyStreamingTexture() const;
 	/** Returns whether there is any streaming data in the component. */
-	FORCEINLINE bool HasTextureStreamingData() const { return TextureStreamingData.Num() != 0; }
+	inline bool HasTextureStreamingData() const { return TextureStreamingData.Num() != 0; }
 	/** Accessor to the data. */
-	FORCEINLINE const TArray<FMaterialTextureInfo>& GetTextureStreamingData() const { return TextureStreamingData; }
-	FORCEINLINE TArray<FMaterialTextureInfo>& GetTextureStreamingData() { return TextureStreamingData; }
+	inline const TArray<FMaterialTextureInfo>& GetTextureStreamingData() const { return TextureStreamingData; }
+	inline TArray<FMaterialTextureInfo>& GetTextureStreamingData() { return TextureStreamingData; }
 	/** Find entries within TextureStreamingData that match the given name. */
 	ENGINE_API bool FindTextureStreamingDataIndexRange(FName TextureName, int32& LowerIndex, int32& HigherIndex) const;
 

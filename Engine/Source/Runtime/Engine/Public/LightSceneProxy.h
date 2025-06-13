@@ -250,7 +250,7 @@ public:
 #endif 
 
 	inline FName GetLevelName() const { return LevelName; }
-	FORCEINLINE TStatId GetStatId() const
+	inline TStatId GetStatId() const
 	{
 		return StatId;
 	}

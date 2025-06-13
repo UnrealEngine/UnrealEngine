@@ -104,7 +104,7 @@ public:
 	/**
 	* @return true if high quality lightmaps are allowed
 	*/
-	FORCEINLINE bool AllowsHighQualityLightmaps() const
+	inline bool AllowsHighQualityLightmaps() const
 	{
 		return bAllowHighQualityLightMaps;
 	}
@@ -536,7 +536,7 @@ struct FQuantizedLightmapData
  * @param Pitch			Number of texels per row
  * @return				true if the texel is mapped
  */
-FORCEINLINE bool IsTexelMapped( const TArray<FLightMapCoefficients>& MappingData, int32 X, int32 Y, int32 Pitch )
+inline bool IsTexelMapped( const TArray<FLightMapCoefficients>& MappingData, int32 X, int32 Y, int32 Pitch )
 {
 	const FLightMapCoefficients& Sample = MappingData[Y * Pitch + X];
 	bool bIsMapped = (Sample.Coverage > 0);

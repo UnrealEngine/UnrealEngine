@@ -92,7 +92,7 @@ public:
 	*
 	* @return pointer to batched elements struct
 	*/
-	FORCEINLINE FBatchedElements* GetBatchedElements()
+	inline FBatchedElements* GetBatchedElements()
 	{
 		return &Data->BatchedElements;
 	}

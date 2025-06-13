@@ -1990,9 +1990,9 @@ public:
 
 	mutable FThreadSafeCounter NumDebugRefs;
 #else
-	FORCEINLINE uint32 AddRef() const { return 0u; }
-	FORCEINLINE uint32 Release() const { return 0u; }
-	FORCEINLINE uint32 GetRefCount() const { return 0u; }
+	inline uint32 AddRef() const { return 0u; }
+	inline uint32 Release() const { return 0u; }
+	inline uint32 GetRefCount() const { return 0u; }
 #endif
 
 	/** Sets shader maps on the specified materials without blocking. */
@@ -2662,8 +2662,8 @@ public:
 	void SetOwnerBeginDestroyed() { bOwnerBeginDestroyed = true; }
 	bool IsOwnerBeginDestroyed() const { return bOwnerBeginDestroyed; }
 #else
-	FORCEINLINE void SetOwnerBeginDestroyed() {}
-	FORCEINLINE bool IsOwnerBeginDestroyed() const { return false; }
+	inline void SetOwnerBeginDestroyed() {}
+	inline bool IsOwnerBeginDestroyed() const { return false; }
 #endif
 
 #if WITH_EDITORONLY_DATA

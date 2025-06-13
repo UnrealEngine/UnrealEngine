@@ -13,7 +13,7 @@ MS_ALIGN(16) struct FMatrix3x4
 {
 	float M[3][4];
 
-	FORCEINLINE void SetMatrix(const FMatrix& Mat)
+	inline void SetMatrix(const FMatrix& Mat)
 	{
 		const FMatrix::FReal* RESTRICT Src = &(Mat.M[0][0]);
 		float* RESTRICT Dest = &(M[0][0]);
@@ -34,7 +34,7 @@ MS_ALIGN(16) struct FMatrix3x4
 		Dest[11] = (float)Src[11]; // [2][3]
 	}
 
-	FORCEINLINE void SetMatrixTranspose(const FMatrix& Mat)
+	inline void SetMatrixTranspose(const FMatrix& Mat)
 	{
 		const FMatrix::FReal* RESTRICT Src = &(Mat.M[0][0]);
 		float* RESTRICT Dest = &(M[0][0]);
@@ -55,7 +55,7 @@ MS_ALIGN(16) struct FMatrix3x4
 		Dest[11] = (float)Src[14]; // [3][2]
 	}
 
-	FORCEINLINE void SetIdentity()
+	inline void SetIdentity()
 	{
 		float* RESTRICT Dest = &(M[0][0]);
 

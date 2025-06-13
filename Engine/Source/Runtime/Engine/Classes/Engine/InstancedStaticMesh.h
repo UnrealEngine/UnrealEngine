@@ -89,40 +89,40 @@ public:
 	ENGINE_API void operator=(const FStaticMeshInstanceBuffer &Other);
 
 	// Other accessors.
-	FORCEINLINE uint32 GetNumInstances() const
+	inline uint32 GetNumInstances() const
 	{
 		return InstanceData->GetNumInstances();
 	}
 
-	FORCEINLINE void GetInstanceTransform(int32 InstanceIndex, FRenderTransform& Transform) const
+	inline void GetInstanceTransform(int32 InstanceIndex, FRenderTransform& Transform) const
 	{
 		InstanceData->GetInstanceTransform(InstanceIndex, Transform);
 	}
 
-	FORCEINLINE void GetInstanceRandomID(int32 InstanceIndex, float& RandomInstanceID) const
+	inline void GetInstanceRandomID(int32 InstanceIndex, float& RandomInstanceID) const
 	{
 		InstanceData->GetInstanceRandomID(InstanceIndex, RandomInstanceID);
 	}
 
 #if WITH_EDITOR
-	FORCEINLINE void GetInstanceEditorData(int32 InstanceIndex, FColor& HitProxyColorOut, bool& bSelectedOut) const
+	inline void GetInstanceEditorData(int32 InstanceIndex, FColor& HitProxyColorOut, bool& bSelectedOut) const
 	{
 		InstanceData->GetInstanceEditorData(InstanceIndex, HitProxyColorOut, bSelectedOut);
 	}
 #endif 
 
 
-	FORCEINLINE void GetInstanceLightMapData(int32 InstanceIndex, FVector4f& InstanceLightmapAndShadowMapUVBias) const
+	inline void GetInstanceLightMapData(int32 InstanceIndex, FVector4f& InstanceLightmapAndShadowMapUVBias) const
 	{
 		InstanceData->GetInstanceLightMapData(InstanceIndex, InstanceLightmapAndShadowMapUVBias);
 	}
 	
-	FORCEINLINE void GetInstanceCustomDataValues(int32 InstanceIndex, TArray<float>& InstanceCustomData) const
+	inline void GetInstanceCustomDataValues(int32 InstanceIndex, TArray<float>& InstanceCustomData) const
 	{
 		InstanceData->GetInstanceCustomDataValues(InstanceIndex, InstanceCustomData);
 	}
 	
-	FORCEINLINE FStaticMeshInstanceData* GetInstanceData() const
+	inline FStaticMeshInstanceData* GetInstanceData() const
 	{
 		return InstanceData.Get();
 	}

@@ -187,7 +187,7 @@ public:
 	}
 
 	/** Get the info needed to use this UFont with Slate, using the fallback data for legacy Canvas APIs */
-	FORCEINLINE FSlateFontInfo GetLegacySlateFontInfo() const
+	inline FSlateFontInfo GetLegacySlateFontInfo() const
 	{
 		return FSlateFontInfo(this, static_cast<float>(LegacyFontSize), LegacyFontName);
 	}
@@ -264,7 +264,7 @@ public:
 	 *
 	 *	@param	InScalingFactor		The scaling factor to set
 	 */
-	FORCEINLINE void SetFontScalingFactor(float InScalingFactor)
+	inline void SetFontScalingFactor(float InScalingFactor)
 	{
 		ScalingFactor = InScalingFactor;
 	}
@@ -274,7 +274,7 @@ public:
 	 *
 	 *	@return	float		The scaling factor currently set
 	 */
-	FORCEINLINE float GetFontScalingFactor() const
+	inline float GetFontScalingFactor() const
 	{
 		return ScalingFactor;
 	}

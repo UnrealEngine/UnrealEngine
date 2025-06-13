@@ -23,7 +23,7 @@
 class FAllSurfaceLevelFilter
 {
 public:
-	static FORCEINLINE bool IsSuitable(const ULevel* Level)
+	static inline bool IsSuitable(const ULevel* Level)
 	{
 		return true;
 	}
@@ -35,7 +35,7 @@ public:
 class FCurrentLevelSurfaceLevelFilter
 {
 public:
-	static FORCEINLINE bool IsSuitable(const ULevel* Level)
+	static inline bool IsSuitable(const ULevel* Level)
 	{
 		return Level->IsCurrentLevel();
 	}
@@ -61,45 +61,45 @@ public:
 	typedef SurfaceFilter	SurfaceFilterType;
 	typedef LevelFilter		LevelFilterType;
 
-	FORCEINLINE FBspSurf* operator*()
+	inline FBspSurf* operator*()
 	{
 		check( CurrentSurface );
 		return CurrentSurface;
 	}
-	FORCEINLINE FBspSurf* operator->()
+	inline FBspSurf* operator->()
 	{
 		check( CurrentSurface );
 		return CurrentSurface;
 	}
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return !bReachedEnd;
 	}
 
-	FORCEINLINE UModel* GetModel()
+	inline UModel* GetModel()
 	{
 		check( !bReachedEnd );
 		return World->GetLevel(LevelIndex)->Model;
 	}
 
-	FORCEINLINE int32 GetSurfaceIndex() const
+	inline int32 GetSurfaceIndex() const
 	{
 		check( !bReachedEnd );
 		return SurfaceIndex;
 	}
 
-	FORCEINLINE int32 GetLevelIndex() const
+	inline int32 GetLevelIndex() const
 	{
 		check( !bReachedEnd );
 		return LevelIndex;
 	}
 
-	FORCEINLINE UWorld* GetWorld()
+	inline UWorld* GetWorld()
 	{
 		check( !bReachedEnd );
 		return World;
 	}
-	FORCEINLINE ULevel* GetLevel() const
+	inline ULevel* GetLevel() const
 	{
 		check( !bReachedEnd );
 		return World->GetLevel(LevelIndex);
@@ -186,7 +186,7 @@ private:
 class FAllSurfaceFilter
 {
 public:
-	static FORCEINLINE bool IsSuitable(const FBspSurf* Surface)
+	static inline bool IsSuitable(const FBspSurf* Surface)
 	{
 		return true;
 	}
@@ -221,7 +221,7 @@ public:
 class FSelectedSurfaceFilter
 {
 public:
-	static FORCEINLINE bool IsSuitable(const FBspSurf* Surface)
+	static inline bool IsSuitable(const FBspSurf* Surface)
 	{
 		return (Surface->PolyFlags & PF_Selected) ? true : false;
 	}

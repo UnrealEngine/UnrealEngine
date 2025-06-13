@@ -43,9 +43,9 @@ class FGPUSceneWriteDelegate;
 class FGPUSceneWriteDelegateRef
 {
 public:
-	FORCEINLINE bool IsBound() const { return GPUSceneWriteDelegate != nullptr; }
+	inline bool IsBound() const { return GPUSceneWriteDelegate != nullptr; }
 
-	FORCEINLINE FGPUSceneWriteDelegate* operator->() const
+	inline FGPUSceneWriteDelegate* operator->() const
 	{
 		check( IsBound() );
 		return GPUSceneWriteDelegate;
@@ -105,7 +105,7 @@ struct FMeshBatchElementDynamicIndexBuffer
 	uint32 PrimitiveType : PT_NumBits;
 
 	/** Returns true if the allocation is valid. */
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return IndexBuffer != NULL;
 	}
@@ -131,7 +131,7 @@ struct FMeshBatchDynamicPrimitiveData
 	uint16 PayloadDataFlags = 0;
 	uint32 NumInstanceCustomDataFloats = 0;
 
-	FORCEINLINE void SetPayloadDataFlags(uint16 Flags, bool bValue)
+	inline void SetPayloadDataFlags(uint16 Flags, bool bValue)
 	{
 		if (bValue)
 		{
@@ -143,10 +143,10 @@ struct FMeshBatchDynamicPrimitiveData
 		}
 	}
 	
-	FORCEINLINE void EnableInstanceDynamicData(bool bEnable)  { SetPayloadDataFlags(INSTANCE_SCENE_DATA_FLAG_HAS_DYNAMIC_DATA, bEnable); }
-	FORCEINLINE void EnableInstanceSkinningData(bool bEnable) { SetPayloadDataFlags(INSTANCE_SCENE_DATA_FLAG_HAS_SKINNING_DATA, bEnable); }
-	FORCEINLINE void EnableInstanceLocalBounds(bool bEnable)  { SetPayloadDataFlags(INSTANCE_SCENE_DATA_FLAG_HAS_LOCAL_BOUNDS, bEnable); }
-	FORCEINLINE void SetNumInstanceCustomDataFloats(uint32 NumFloats)
+	inline void EnableInstanceDynamicData(bool bEnable)  { SetPayloadDataFlags(INSTANCE_SCENE_DATA_FLAG_HAS_DYNAMIC_DATA, bEnable); }
+	inline void EnableInstanceSkinningData(bool bEnable) { SetPayloadDataFlags(INSTANCE_SCENE_DATA_FLAG_HAS_SKINNING_DATA, bEnable); }
+	inline void EnableInstanceLocalBounds(bool bEnable)  { SetPayloadDataFlags(INSTANCE_SCENE_DATA_FLAG_HAS_LOCAL_BOUNDS, bEnable); }
+	inline void SetNumInstanceCustomDataFloats(uint32 NumFloats)
 	{
 		SetPayloadDataFlags(INSTANCE_SCENE_DATA_FLAG_HAS_CUSTOM_DATA, NumFloats > 0);
 		NumInstanceCustomDataFloats = NumFloats;
@@ -156,7 +156,7 @@ struct FMeshBatchDynamicPrimitiveData
 	 * Computes the full float4 stride of the instance's payload data.
 	 * NOTE: Needs to align with GetInstancePayloadDataOffsets in SceneData.ush
 	 **/
-	FORCEINLINE uint32 GetPayloadFloat4Stride() const
+	inline uint32 GetPayloadFloat4Stride() const
 	{
 		uint32 Total = 0;
 		
@@ -199,7 +199,7 @@ struct FMeshBatchDynamicPrimitiveData
 		return Total;
 	}
 
-	FORCEINLINE void Validate(uint32 NumInstances) const
+	inline void Validate(uint32 NumInstances) const
 	{
 #if DO_CHECK
 		// Ensure array views are sized exactly for all instances, or are empty and there is a GPU writer
@@ -309,7 +309,7 @@ struct FMeshBatchElement
 	uint32 DynamicPrimitiveIndex;
 	uint32 DynamicPrimitiveInstanceSceneDataOffset;
 
-	FORCEINLINE int32 GetNumPrimitives() const
+	inline int32 GetNumPrimitives() const
 	{
 		if (bIsInstanceRuns && InstanceRuns)
 		{
@@ -481,7 +481,7 @@ struct FMeshBatch
 
 	ENGINE_API bool IsMasked(ERHIFeatureLevel::Type InFeatureLevel) const;
 
-	FORCEINLINE int32 GetNumPrimitives() const
+	inline int32 GetNumPrimitives() const
 	{
 		int32 Count = 0;
 		for (int32 ElementIdx = 0; ElementIdx < Elements.Num(); ++ElementIdx)
@@ -491,7 +491,7 @@ struct FMeshBatch
 		return Count;
 	}
 
-	FORCEINLINE bool HasAnyDrawCalls() const
+	inline bool HasAnyDrawCalls() const
 	{
 		for (int32 ElementIdx = 0; ElementIdx < Elements.Num(); ++ElementIdx)
 		{
@@ -508,7 +508,7 @@ struct FMeshBatch
 #if USE_MESH_BATCH_VALIDATION
 	ENGINE_API bool Validate(const FPrimitiveSceneProxy* SceneProxy, ERHIFeatureLevel::Type FeatureLevel) const;
 #else
-	FORCEINLINE bool Validate(const FPrimitiveSceneProxy* SceneProxy, ERHIFeatureLevel::Type FeatureLevel) const { return true; }
+	inline bool Validate(const FPrimitiveSceneProxy* SceneProxy, ERHIFeatureLevel::Type FeatureLevel) const { return true; }
 #endif
 
 	// Disable deprecation warnings for TessellationDisablingShadowMapMeshSize.

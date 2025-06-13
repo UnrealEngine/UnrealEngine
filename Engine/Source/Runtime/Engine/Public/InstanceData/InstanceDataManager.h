@@ -141,7 +141,7 @@ public:
 #if DO_GUARD_SLOW
 	void ValidateMapping() const;
 #else
-	FORCEINLINE void ValidateMapping() const {};
+	inline void ValidateMapping() const {};
 #endif
 
 #if WITH_EDITOR

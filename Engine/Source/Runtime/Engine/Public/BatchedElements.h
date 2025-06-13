@@ -205,7 +205,7 @@ public:
 	 */
 	static ENGINE_API FSceneView CreateProxySceneView(const FMatrix& ProjectionMatrix, const FIntRect& ViewRect);
 
-	FORCEINLINE bool HasPrimsToDraw() const
+	inline bool HasPrimsToDraw() const
 	{
 		return( LineVertices.Num() || Points.Num() || Sprites.Num() || MeshElements.Num() || ThickLines.Num() || WireTris.Num() > 0 );
 	}
@@ -221,7 +221,7 @@ public:
 	 *
 	 * @return number of bytes allocated by this container
 	 */
-	FORCEINLINE uint32 GetAllocatedSize( void ) const
+	inline uint32 GetAllocatedSize( void ) const
 	{
 		return sizeof(*this) + Points.GetAllocatedSize() + WireTris.GetAllocatedSize() + WireTriVerts.GetAllocatedSize() + ThickLines.GetAllocatedSize()
 			+ Sprites.GetAllocatedSize() + MeshElements.GetAllocatedSize() + MeshVertices.GetAllocatedSize();

@@ -272,7 +272,7 @@ public:
 	 *
 	 * @return	Current suitable actor
 	 */
-	FORCEINLINE AActor* GetActorChecked() const
+	inline AActor* GetActorChecked() const
 	{
 		check(CurrentActor);
 		checkf(!CurrentActor->IsUnreachable(), TEXT("%s"), *CurrentActor->GetFullName());
@@ -438,7 +438,7 @@ protected:
 	 * @param	Actor	Actor to check
 	 * @return	true
 	 */
-	FORCEINLINE bool IsActorSuitable(const AActor* Actor) const
+	inline bool IsActorSuitable(const AActor* Actor) const
 	{
 		if (EnumHasAnyFlags(Flags, EActorIteratorFlags::SkipPendingKill) && !IsValid(Actor))
 		{
@@ -460,7 +460,7 @@ protected:
 	 * @param Level the level to check for iteration
 	 * @return true if the level can be iterated, false otherwise
 	 */
-	FORCEINLINE bool CanIterateLevel(const ULevel* Level) const
+	inline bool CanIterateLevel(const ULevel* Level) const
 	{
 		if (EnumHasAnyFlags(Flags, EActorIteratorFlags::OnlyActiveLevels))
 		{
@@ -945,7 +945,7 @@ public:
 	 *
 	 * @return true if FStripDataFlags::Editor is set, false otherwise.
 	 */
-	FORCEINLINE bool IsEditorDataStripped() const
+	inline bool IsEditorDataStripped() const
 	{
 		return (GlobalStripFlags & static_cast<uint8>(FStripDataFlags::EStrippedData::EditorOnly)) != 0;
 	}

@@ -147,7 +147,7 @@ class USCS_Node : public UObject
 	ENGINE_API bool IsRootNode() const;
 
 	/** Get name of the variable we should create for this component instance */
-	FORCEINLINE FName GetVariableName() const
+	inline FName GetVariableName() const
 	{
 		return InternalVariableName;
 	}

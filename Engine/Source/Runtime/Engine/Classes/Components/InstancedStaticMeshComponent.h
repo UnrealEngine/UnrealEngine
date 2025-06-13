@@ -254,7 +254,7 @@ public:
 	SIZE_T ProxySize;
 
 	/** Returns the render instance buffer index. */
-	FORCEINLINE int32 GetRenderIndex(int32 InInstanceIndex) const { return InstanceReorderTable.IsValidIndex(InInstanceIndex) ? InstanceReorderTable[InInstanceIndex] : InInstanceIndex; }
+	inline int32 GetRenderIndex(int32 InInstanceIndex) const { return InstanceReorderTable.IsValidIndex(InInstanceIndex) ? InstanceReorderTable[InInstanceIndex] : InInstanceIndex; }
 
 	/** Add an instance to this component. Transform is given in local space of this component unless bWorldSpace is set. */
 	UFUNCTION(BlueprintCallable, Category="Components|InstancedStaticMesh")
@@ -304,7 +304,7 @@ public:
 	ENGINE_API bool IsValidId(FPrimitiveInstanceId InstanceId);
 	
 	/** Fetches current instance index for a given InstanceId */
-	FORCEINLINE int32 GetInstanceIndexForId(FPrimitiveInstanceId InstanceId) const { return PrimitiveInstanceDataManager.IdToIndex(InstanceId); }
+	inline int32 GetInstanceIndexForId(FPrimitiveInstanceId InstanceId) const { return PrimitiveInstanceDataManager.IdToIndex(InstanceId); }
 
 	ENGINE_API void SetHasPerInstancePrevTransforms(bool bInHasPreviousTransforms);
 

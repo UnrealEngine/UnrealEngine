@@ -72,47 +72,47 @@ public:
 	virtual uint32 GetMemoryFootprint( void ) const override { return( sizeof( *this ) + GetAllocatedSize() ); }
 	ENGINE_API uint32 GetAllocatedSize(void) const;
 
-	FORCEINLINE static bool PointInView(const FVector& Location, const FSceneView* View)
+	inline static bool PointInView(const FVector& Location, const FSceneView* View)
 	{
 		return View ? PointInFrustum(Location, View->ViewFrustum) : false;
 	}
 
-	FORCEINLINE static bool SegmentInView(const FVector& StartPoint, const FVector& EndPoint, const FSceneView* View)
+	inline static bool SegmentInView(const FVector& StartPoint, const FVector& EndPoint, const FSceneView* View)
 	{
 		return View ? SegmentInFrustum(StartPoint, EndPoint, View->ViewFrustum) : false;
 	}
 
-	FORCEINLINE static bool BoxInView(const FVector& Origin, const FVector& Extent, const FSceneView* View)
+	inline static bool BoxInView(const FVector& Origin, const FVector& Extent, const FSceneView* View)
 	{
 		return View ? BoxInFrustum(Origin, Extent, View->ViewFrustum) : false;
 	}
 
-	FORCEINLINE static bool SphereInView(const FVector& Center, double Radius, const FSceneView* View)
+	inline static bool SphereInView(const FVector& Center, double Radius, const FSceneView* View)
 	{
 		return View ? SphereInFrustum(Center, Radius, View->ViewFrustum) : false;
 	}
 
-	FORCEINLINE static bool PointInFrustum(const FVector& Location, const FConvexVolume& ViewFrustum)
+	inline static bool PointInFrustum(const FVector& Location, const FConvexVolume& ViewFrustum)
 	{
 		return ViewFrustum.IntersectPoint(Location);
 	}
 
-	FORCEINLINE static bool SegmentInFrustum(const FVector& StartPoint, const FVector& EndPoint, const FConvexVolume& ViewFrustum)
+	inline static bool SegmentInFrustum(const FVector& StartPoint, const FVector& EndPoint, const FConvexVolume& ViewFrustum)
 	{
 		return ViewFrustum.IntersectLineSegment(StartPoint, EndPoint);
 	}
 
-	FORCEINLINE static bool BoxInFrustum(const FVector& Origin, const FVector& Extent, const FConvexVolume& ViewFrustum)
+	inline static bool BoxInFrustum(const FVector& Origin, const FVector& Extent, const FConvexVolume& ViewFrustum)
 	{
 		return ViewFrustum.IntersectBox(Origin, Extent);
 	}
 
-	FORCEINLINE static bool SphereInFrustum(const FVector& Center, double Radius, const FConvexVolume& ViewFrustum)
+	inline static bool SphereInFrustum(const FVector& Center, double Radius, const FConvexVolume& ViewFrustum)
 	{
 		return ViewFrustum.IntersectSphere(Center, static_cast<float>(Radius));
 	}
 
-	FORCEINLINE static bool PointInRange(const FVector& Start, const FSceneView* View, double Range)
+	inline static bool PointInRange(const FVector& Start, const FSceneView* View, double Range)
 	{
 		return FVector::DistSquared(Start, View->ViewMatrices.GetViewOrigin()) <= FMath::Square(Range);
 	}

@@ -85,7 +85,7 @@ struct FActorInstanceHandle
 	ENGINE_API void SetCachedActor(AActor* InActor) const;
 
 	/* Returns the index used internally by the manager */
-	FORCEINLINE int32 GetInstanceIndex() const { return InstanceIndex; }
+	inline int32 GetInstanceIndex() const { return InstanceIndex; }
 
 	FActorInstanceHandle& operator=(const FActorInstanceHandle& Other) = default;
 	FActorInstanceHandle& operator=(FActorInstanceHandle&& Other) = default;

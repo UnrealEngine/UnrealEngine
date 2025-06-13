@@ -197,103 +197,103 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // FScopedMovementUpdate inlines
 
-FORCEINLINE const FScopedMovementUpdate* FScopedMovementUpdate::GetOuterDeferredScope() const
+inline const FScopedMovementUpdate* FScopedMovementUpdate::GetOuterDeferredScope() const
 {
 	return OuterDeferredScope;
 }
 
-FORCEINLINE bool FScopedMovementUpdate::IsDeferringUpdates() const
+inline bool FScopedMovementUpdate::IsDeferringUpdates() const
 {
 	return bDeferUpdates;
 }
 
-FORCEINLINE bool FScopedMovementUpdate::IsGroupUpdate() const
+inline bool FScopedMovementUpdate::IsGroupUpdate() const
 {
 	return bIsGroupDeferedUpdate;
 }
 
-FORCEINLINE bool FScopedMovementUpdate::HasMoved(EHasMovedTransformOption CheckTransform) const
+inline bool FScopedMovementUpdate::HasMoved(EHasMovedTransformOption CheckTransform) const
 {
 	return bHasMoved || (CheckTransform == EHasMovedTransformOption::eTestTransform && IsTransformDirty());
 }
 
-FORCEINLINE bool FScopedMovementUpdate::HasPendingOverlaps() const
+inline bool FScopedMovementUpdate::HasPendingOverlaps() const
 {
 	return PendingOverlaps.Num() > 0;
 }
 
-FORCEINLINE bool FScopedMovementUpdate::RequiresOverlapsEventFlag() const
+inline bool FScopedMovementUpdate::RequiresOverlapsEventFlag() const
 {
 	return bRequireOverlapsEventFlag;
 }
 
-FORCEINLINE const FScopedMovementUpdate::TScopedOverlapInfoArray& FScopedMovementUpdate::GetPendingOverlaps() const
+inline const FScopedMovementUpdate::TScopedOverlapInfoArray& FScopedMovementUpdate::GetPendingOverlaps() const
 {
 	return PendingOverlaps;
 }
 
-FORCEINLINE const FScopedMovementUpdate::TScopedBlockingHitArray& FScopedMovementUpdate::GetPendingBlockingHits() const
+inline const FScopedMovementUpdate::TScopedBlockingHitArray& FScopedMovementUpdate::GetPendingBlockingHits() const
 {
 	return BlockingHits;
 }
 
-FORCEINLINE_DEBUGGABLE void FScopedMovementUpdate::AppendBlockingHitAfterMove(const FHitResult& Hit)
+inline void FScopedMovementUpdate::AppendBlockingHitAfterMove(const FHitResult& Hit)
 {
 	BlockingHits.Add(Hit);
 }
 
-FORCEINLINE_DEBUGGABLE void FScopedMovementUpdate::KeepCurrentOverlapsAfterRotation(bool bSweep)
+inline void FScopedMovementUpdate::KeepCurrentOverlapsAfterRotation(bool bSweep)
 {
 	bHasMoved = true;
 	// CurrentOverlapState is unchanged
 }
 
-FORCEINLINE_DEBUGGABLE void FScopedMovementUpdate::InvalidateCurrentOverlaps()
+inline void FScopedMovementUpdate::InvalidateCurrentOverlaps()
 {
 	bHasMoved = true;
 	CurrentOverlapState = EOverlapState::eUnknown;
 	FinalOverlapCandidatesIndex = INDEX_NONE;
 }
 
-FORCEINLINE_DEBUGGABLE void FScopedMovementUpdate::ForceOverlapUpdate()
+inline void FScopedMovementUpdate::ForceOverlapUpdate()
 {
 	bHasMoved = true;
 	CurrentOverlapState = EOverlapState::eForceUpdate;
 	FinalOverlapCandidatesIndex = INDEX_NONE;
 }
 
-FORCEINLINE_DEBUGGABLE void FScopedMovementUpdate::SetHasTeleported(ETeleportType InTeleportType)
+inline void FScopedMovementUpdate::SetHasTeleported(ETeleportType InTeleportType)
 {
 	// Request an initialization. Teleport type can only go higher - i.e. if we have requested a reset, then a teleport will still reset fully
 	TeleportType = ((InTeleportType > TeleportType) ? InTeleportType : TeleportType); 
 }
 
-FORCEINLINE ETeleportType FScopedMovementUpdate::GetTeleportType() const
+inline ETeleportType FScopedMovementUpdate::GetTeleportType() const
 {
 	return TeleportType;
 }
 
-FORCEINLINE bool FScopedMovementUpdate::GetHasMoved() const
+inline bool FScopedMovementUpdate::GetHasMoved() const
 {
 	return bHasMoved;
 }
 
-FORCEINLINE int32 FScopedMovementUpdate::GetFinalOverlapCandidatesIndex() const
+inline int32 FScopedMovementUpdate::GetFinalOverlapCandidatesIndex() const
 {
 	return FinalOverlapCandidatesIndex;
 }
 
-FORCEINLINE FScopedMovementUpdate::EOverlapState FScopedMovementUpdate::GetOverlapState() const
+inline FScopedMovementUpdate::EOverlapState FScopedMovementUpdate::GetOverlapState() const
 {
 	return CurrentOverlapState;
 }
 
-FORCEINLINE const FTransform& FScopedMovementUpdate::GetInitialTransform() const
+inline const FTransform& FScopedMovementUpdate::GetInitialTransform() const
 {
 	return InitialTransform;
 }
 
-FORCEINLINE USceneComponent* FScopedMovementUpdate::GetOwner() const
+inline USceneComponent* FScopedMovementUpdate::GetOwner() const
 {
 	return Owner;
 }

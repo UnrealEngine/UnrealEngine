@@ -87,7 +87,7 @@ struct FMaterialLayersFunctionsEditorOnlyData
 	TArray<FGuid> DeletedParentLayerGuids;
 
 #if WITH_EDITORONLY_DATA
-	FORCEINLINE bool operator==(const FMaterialLayersFunctionsEditorOnlyData& Other) const
+	inline bool operator==(const FMaterialLayersFunctionsEditorOnlyData& Other) const
 	{
 		if (LayerStates != Other.LayerStates ||
 			LayerLinkStates != Other.LayerLinkStates ||
@@ -98,7 +98,7 @@ struct FMaterialLayersFunctionsEditorOnlyData
 		return true;
 	}
 
-	FORCEINLINE bool operator!=(const FMaterialLayersFunctionsEditorOnlyData& Other) const
+	inline bool operator!=(const FMaterialLayersFunctionsEditorOnlyData& Other) const
 	{
 		return !operator==(Other);
 	}
@@ -139,7 +139,7 @@ public:
 		FNodeId 		ChildrenHead = InvalidId;
 		FNodeId			Spare = InvalidId;
 
-		FORCEINLINE bool operator==(const FNode& Other) const
+		inline bool operator==(const FNode& Other) const
 		{
 			if (Parent != Other.Parent || NextSibling != Other.NextSibling || ChildrenHead != Other.ChildrenHead)
 			{
@@ -148,7 +148,7 @@ public:
 			return true;
 		}
 
-		FORCEINLINE bool operator!=(const FNode& Other) const
+		inline bool operator!=(const FNode& Other) const
 		{
 			return !operator==(Other);
 		}
@@ -164,7 +164,7 @@ public:
 		FPayloadId Layer = InvalidId;
 		FPayloadId Blend = InvalidId;
 
-		FORCEINLINE bool operator==(const FPayload& Other) const
+		inline bool operator==(const FPayload& Other) const
 		{
 			if (Layer != Other.Layer || Blend != Other.Blend)
 			{
@@ -173,7 +173,7 @@ public:
 			return true;
 		}
 
-		FORCEINLINE bool operator!=(const FPayload& Other) const
+		inline bool operator!=(const FPayload& Other) const
 		{
 			return !operator==(Other);
 		}
@@ -201,7 +201,7 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE bool operator==(const FMaterialLayersFunctionsTree& Other) const
+	inline bool operator==(const FMaterialLayersFunctionsTree& Other) const
 	{
 		if (Nodes != Other.Nodes || Payloads != Other.Payloads || Root != Other.Root)
 		{
@@ -210,7 +210,7 @@ public:
 		return true;
 	}
 
-	FORCEINLINE bool operator!=(const FMaterialLayersFunctionsTree& Other) const
+	inline bool operator!=(const FMaterialLayersFunctionsTree& Other) const
 	{
 		return !operator==(Other);
 	}
@@ -222,7 +222,7 @@ public:
 		Root = -1;
 	}
 
-	FORCEINLINE bool IsEmpty() const
+	inline bool IsEmpty() const
 	{
 		return Nodes.IsEmpty();
 	}
@@ -240,7 +240,7 @@ public:
 
 	/// Authoring the Tree
 
-	FORCEINLINE bool IsValidId(FNodeId Id) const
+	inline bool IsValidId(FNodeId Id) const
 	{
 		return (Id >= 0 && Id < Nodes.Num());
 	}
@@ -461,7 +461,7 @@ struct FMaterialLayersFunctionsRuntimeData
 		LayerStackCache.Reset();
 	}
 
-	FORCEINLINE bool operator==(const FMaterialLayersFunctionsRuntimeData& Other) const
+	inline bool operator==(const FMaterialLayersFunctionsRuntimeData& Other) const
 	{
 		if (Layers != Other.Layers || Blends != Other.Blends
 			|| Tree != Other.Tree
@@ -482,7 +482,7 @@ struct FMaterialLayersFunctionsRuntimeData
 		return true;
 	}
 
-	FORCEINLINE bool operator!=(const FMaterialLayersFunctionsRuntimeData& Other) const
+	inline bool operator!=(const FMaterialLayersFunctionsRuntimeData& Other) const
 	{
 		return !operator==(Other);
 	}
@@ -667,7 +667,7 @@ struct FMaterialLayersFunctions : public FMaterialLayersFunctionsRuntimeData
 
 	ENGINE_API void PostSerialize(const FArchive& Ar);
 
-	FORCEINLINE bool operator==(const FMaterialLayersFunctions& Other) const
+	inline bool operator==(const FMaterialLayersFunctions& Other) const
 	{
 		if (!FMaterialLayersFunctionsRuntimeData::operator==(Other))
 		{
@@ -682,7 +682,7 @@ struct FMaterialLayersFunctions : public FMaterialLayersFunctionsRuntimeData
 		return true;
 	}
 
-	FORCEINLINE bool operator!=(const FMaterialLayersFunctions& Other) const
+	inline bool operator!=(const FMaterialLayersFunctions& Other) const
 	{
 		return !operator==(Other);
 	}

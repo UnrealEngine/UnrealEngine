@@ -539,7 +539,7 @@ public:
 		bHaltSpawningExternal = bInHaltSpawning;
 	}
 
-	FORCEINLINE void SetFakeBurstWhenSpawningSupressed(bool bInFakeBurstsWhenSpawningSupressed)
+	inline void SetFakeBurstWhenSpawningSupressed(bool bInFakeBurstsWhenSpawningSupressed)
 	{
 		bFakeBurstsWhenSpawningSupressed = bInFakeBurstsWhenSpawningSupressed;
 	}
@@ -559,7 +559,7 @@ public:
 	 *
 	 *	@return	int32				The direct index of the particle
 	 */
-	FORCEINLINE int32 GetParticleDirectIndex(int32 InIndex)
+	inline int32 GetParticleDirectIndex(int32 InIndex)
 	{
 		if (InIndex < MaxActiveParticles)
 		{
@@ -784,7 +784,7 @@ struct FScopeCycleCounterEmitter : public FCycleCounter
 	* Constructor, starts timing
 	*/
 	template<class T>
-	FORCEINLINE_STATS FScopeCycleCounterEmitter(const T *Object)
+	inline FScopeCycleCounterEmitter(const T *Object)
 	{
 		if (Object)
 		{
@@ -799,7 +799,7 @@ struct FScopeCycleCounterEmitter : public FCycleCounter
 	* Constructor, starts timing with an alternate enable stat to use high performance disable for only SOME UObject stats
 	*/
 	template<class T>
-	FORCEINLINE_STATS FScopeCycleCounterEmitter(const T *Object, TStatId OtherStat)
+	inline FScopeCycleCounterEmitter(const T *Object, TStatId OtherStat)
 	{
 		if (FThreadStats::IsCollectingData(OtherStat) && Object)
 		{
@@ -813,7 +813,7 @@ struct FScopeCycleCounterEmitter : public FCycleCounter
 	/**
 	* Updates the stat with the time spent
 	*/
-	FORCEINLINE_STATS ~FScopeCycleCounterEmitter()
+	inline ~FScopeCycleCounterEmitter()
 	{
 		Stop();
 	}
@@ -821,10 +821,10 @@ struct FScopeCycleCounterEmitter : public FCycleCounter
 #else
 struct FScopeCycleCounterEmitter
 {
-	FORCEINLINE_STATS FScopeCycleCounterEmitter(const FParticleEmitterInstance *Object)
+	inline FScopeCycleCounterEmitter(const FParticleEmitterInstance *Object)
 	{
 	}
-	FORCEINLINE_STATS FScopeCycleCounterEmitter(const FParticleEmitterInstance *Object, TStatId OtherStat)
+	inline FScopeCycleCounterEmitter(const FParticleEmitterInstance *Object, TStatId OtherStat)
 	{
 	}
 };

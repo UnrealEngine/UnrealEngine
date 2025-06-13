@@ -137,7 +137,7 @@ struct FPostProcessMaterialNode
 
 	struct FCompare
 	{
-		FORCEINLINE bool operator()(const FPostProcessMaterialNode& P1, const FPostProcessMaterialNode& P2) const
+		inline bool operator()(const FPostProcessMaterialNode& P1, const FPostProcessMaterialNode& P2) const
 		{
 			if(P1.Location < P2.Location) return true;
 			if(P1.Location > P2.Location) return false;

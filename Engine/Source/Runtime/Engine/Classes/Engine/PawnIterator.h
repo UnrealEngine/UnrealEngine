@@ -31,7 +31,7 @@ private:
 	friend class FConstPawnIterator;
 };
 
-template< class T > FORCEINLINE T* Cast(const FPawnIteratorObject& Src) { return Cast<T>(Src.Get()); }
+template< class T > inline T* Cast(const FPawnIteratorObject& Src) { return Cast<T>(Src.Get()); }
 
 /**
  * Imitation iterator class that attempts to provide the basic interface that FConstPawnIterator previously did when a typedef of TArray<TWeakObjectPtr<APawn>>::Iterator.

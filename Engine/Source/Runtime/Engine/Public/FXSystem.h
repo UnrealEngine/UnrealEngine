@@ -285,11 +285,11 @@ public:
 
 	virtual void SetSceneTexturesUniformBuffer(const TUniformBufferRef<FSceneTextureUniformParameters>& InSceneTexturesUniformParams) {}
 
-	FORCEINLINE FSceneInterface* GetSceneInterface() const { return SceneInterface; }
-	FORCEINLINE void SetSceneInterface(FSceneInterface* InSceneInterface) { SceneInterface = InSceneInterface; }
+	inline FSceneInterface* GetSceneInterface() const { return SceneInterface; }
+	inline void SetSceneInterface(FSceneInterface* InSceneInterface) { SceneInterface = InSceneInterface; }
 
-	FORCEINLINE FScene* GetScene()const { return Scene; }
-	FORCEINLINE void SetScene(FScene* InScene) { Scene = InScene; }
+	inline FScene* GetScene()const { return Scene; }
+	inline void SetScene(FScene* InScene) { Scene = InScene; }
 
 protected:
 	

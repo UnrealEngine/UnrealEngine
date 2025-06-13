@@ -395,7 +395,7 @@ public:
  * @param Receiver - The mapping which is receiving the light.
  * @return true if the mesh should shadow the receiver from the light.
  */
-FORCEINLINE bool FStaticLightingMesh::ShouldCastShadow(ULightComponent* Light,const FStaticLightingMapping* Receiver) const
+inline bool FStaticLightingMesh::ShouldCastShadow(ULightComponent* Light,const FStaticLightingMapping* Receiver) const
 {
 	// If this is a shadow casting mesh, then it is allowed to cast a shadow on the receiver from this light.
 	return bCastShadow;

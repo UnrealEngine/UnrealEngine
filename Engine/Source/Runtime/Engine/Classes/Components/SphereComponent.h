@@ -62,23 +62,23 @@ public:
 	float GetShapeScale() const;
 
 	// Sets the sphere radius without triggering a render or physics update.
-	FORCEINLINE void InitSphereRadius(float InSphereRadius) { SphereRadius = InSphereRadius; }
+	inline void InitSphereRadius(float InSphereRadius) { SphereRadius = InSphereRadius; }
 };
 
 
 // ----------------- INLINES ---------------
 
-FORCEINLINE float USphereComponent::GetScaledSphereRadius() const
+inline float USphereComponent::GetScaledSphereRadius() const
 {
 	return SphereRadius * GetShapeScale();
 }
 
-FORCEINLINE float USphereComponent::GetUnscaledSphereRadius() const
+inline float USphereComponent::GetUnscaledSphereRadius() const
 {
 	return SphereRadius;
 }
 
-FORCEINLINE float USphereComponent::GetShapeScale() const
+inline float USphereComponent::GetShapeScale() const
 {
 	return GetComponentTransform().GetMinimumAxisScale();
 }

@@ -62,11 +62,11 @@ public:
 		return DebugString;
 	}
 #else
-	FORCEINLINE void SetDebugString(FString DebugStr)
+	inline void SetDebugString(FString DebugStr)
 	{
 
 	}
-	FORCEINLINE FString	GetDebugString() const
+	inline FString	GetDebugString() const
 	{
 		return FString();
 	}

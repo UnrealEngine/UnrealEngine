@@ -70,7 +70,7 @@ public:
 	 * Determine if this annotation is the default
 	 * @return true is this is a default annotation
 	 */
-	FORCEINLINE bool IsDefault()
+	inline bool IsDefault()
 	{
 		return LightMap == DefaultAnnotation.LightMap && ShadowMap == DefaultAnnotation.ShadowMap;
 	}
@@ -94,7 +94,7 @@ public:
 	 * Determine if this annotation is the default
 	 * @return true is this is a default annotation
 	 */
-	FORCEINLINE bool IsDefault()
+	inline bool IsDefault()
 	{
 		return Data.Num() == 0;
 	}
@@ -141,7 +141,7 @@ public:
 	 * Determine if this annotation is the default
 	 * @return true is this is a default annotation
 	 */
-	FORCEINLINE bool IsDefault()
+	inline bool IsDefault()
 	{
 		return Id == FGuid();
 	}
@@ -185,7 +185,7 @@ public:
 	 * Determine if this annotation is the default
 	 * @return true is this is a default annotation
 	 */
-	FORCEINLINE bool IsDefault()
+	inline bool IsDefault()
 	{
 		return Id == FGuid();
 	}
@@ -253,7 +253,7 @@ public:
 	 * Determine if this annotation is the default
 	 * @return true is this is a default annotation
 	 */
-	FORCEINLINE bool IsDefault()
+	inline bool IsDefault()
 	{
 		return CubemapSize == DefaultAnnotation.CubemapSize && FullHDRCapturedData.Num() == DefaultAnnotation.FullHDRCapturedData.Num();
 	}
@@ -278,7 +278,7 @@ public:
 	 * Determine if this annotation is the default
 	 * @return true is this is a default annotation
 	 */
-	FORCEINLINE bool IsDefault()
+	inline bool IsDefault()
 	{
 		return Id == FGuid();
 	}

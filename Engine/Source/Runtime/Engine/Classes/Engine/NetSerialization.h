@@ -412,15 +412,15 @@ struct FVector_NetQuantize : public FVector
 
 	FVector_NetQuantize() = default;
 
-	explicit FORCEINLINE FVector_NetQuantize(EForceInit E)
+	explicit inline FVector_NetQuantize(EForceInit E)
 	: FVector(E)
 	{}
 
-	FORCEINLINE FVector_NetQuantize(double InX, double InY, double InZ)
+	inline FVector_NetQuantize(double InX, double InY, double InZ)
 	: FVector(InX, InY, InZ)
 	{}
 
-	FORCEINLINE FVector_NetQuantize(const FVector &InVec)
+	inline FVector_NetQuantize(const FVector &InVec)
 	{
 		FVector::operator=(InVec);
 	}
@@ -457,15 +457,15 @@ struct FVector_NetQuantize10 : public FVector
 
 	FVector_NetQuantize10() = default;
 
-	explicit FORCEINLINE FVector_NetQuantize10(EForceInit E)
+	explicit inline FVector_NetQuantize10(EForceInit E)
 	: FVector(E)
 	{}
 
-	FORCEINLINE FVector_NetQuantize10(double InX, double InY, double InZ)
+	inline FVector_NetQuantize10(double InX, double InY, double InZ)
 	: FVector(InX, InY, InZ)
 	{}
 
-	FORCEINLINE FVector_NetQuantize10(const FVector &InVec)
+	inline FVector_NetQuantize10(const FVector &InVec)
 	{
 		FVector::operator=(InVec);
 	}
@@ -502,16 +502,16 @@ struct FVector_NetQuantize100 : public FVector
 
 	FVector_NetQuantize100() = default;
 
-	explicit FORCEINLINE FVector_NetQuantize100(EForceInit E)
+	explicit inline FVector_NetQuantize100(EForceInit E)
 	: FVector(E)
 	{}
 
-	FORCEINLINE FVector_NetQuantize100(double InX, double InY, double InZ)
+	inline FVector_NetQuantize100(double InX, double InY, double InZ)
 	: FVector(InX, InY, InZ)
 	{}
 
-	FORCEINLINE FVector_NetQuantize100(const FVector3f& InVec) : FVector(InVec) {}
-	FORCEINLINE FVector_NetQuantize100(const FVector3d& InVec) : FVector(InVec) {}
+	inline FVector_NetQuantize100(const FVector3f& InVec) : FVector(InVec) {}
+	inline FVector_NetQuantize100(const FVector3d& InVec) : FVector(InVec) {}
 
 	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 	{
@@ -543,15 +543,15 @@ struct FVector_NetQuantizeNormal : public FVector
 
 	FVector_NetQuantizeNormal() = default;
 
-	explicit FORCEINLINE FVector_NetQuantizeNormal(EForceInit E)
+	explicit inline FVector_NetQuantizeNormal(EForceInit E)
 	: FVector(E)
 	{}
 
-	FORCEINLINE FVector_NetQuantizeNormal(double InX, double InY, double InZ)
+	inline FVector_NetQuantizeNormal(double InX, double InY, double InZ)
 	: FVector(InX, InY, InZ)
 	{}
 
-	FORCEINLINE FVector_NetQuantizeNormal(const FVector &InVec)
+	inline FVector_NetQuantizeNormal(const FVector &InVec)
 	{
 		FVector::operator=(InVec);
 	}

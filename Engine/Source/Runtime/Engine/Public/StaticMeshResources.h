@@ -919,7 +919,7 @@ public:
 	ENGINE_API int32 GetFirstValidLODIdx(int32 MinLODIdx) const;
 
 	/** Return the current first LODIdx that can be used. */
-	FORCEINLINE int32 GetCurrentFirstLODIdx(int32 MinLODIdx) const
+	inline int32 GetCurrentFirstLODIdx(int32 MinLODIdx) const
 	{
 		return GetFirstValidLODIdx(FMath::Max<int32>(CurrentFirstLODIdx, MinLODIdx));
 	}
@@ -929,7 +929,7 @@ public:
 	 * This takes into account the streaming status from CurrentFirstLODIdx, 
 	 * and MinLODIdx is expected to be UStaticMesh::MinLOD, which is platform specific.
 	 */
-	FORCEINLINE const FStaticMeshLODResources* GetCurrentFirstLOD(int32 MinLODIdx) const
+	inline const FStaticMeshLODResources* GetCurrentFirstLOD(int32 MinLODIdx) const
 	{
 		const int32 LODIdx = GetCurrentFirstLODIdx(MinLODIdx);
 		return LODResources.IsValidIndex(LODIdx) ? &LODResources[LODIdx] : nullptr;
@@ -1124,12 +1124,12 @@ public:
 		InstanceCustomDataPtr = InstanceCustomData->GetDataPointer();
 	}
 
-	FORCEINLINE_DEBUGGABLE int32 IsValidIndex(int32 Index) const
+	inline int32 IsValidIndex(int32 Index) const
 	{
 		return InstanceOriginData->IsValidIndex(Index);
 	}
 
-	FORCEINLINE_DEBUGGABLE void GetInstanceTransform(int32 InstanceIndex, FRenderTransform& Transform) const
+	inline void GetInstanceTransform(int32 InstanceIndex, FRenderTransform& Transform) const
 	{
 		FVector4f TransformVec[3];
 		if (bUseHalfFloat)
@@ -1150,7 +1150,7 @@ public:
 		Transform.Origin = FVector3f(Origin.X, Origin.Y, Origin.Z);
 	}
 
-	FORCEINLINE_DEBUGGABLE void GetInstanceRandomID(int32 InstanceIndex, float& RandomInstanceID) const
+	inline void GetInstanceRandomID(int32 InstanceIndex, float& RandomInstanceID) const
 	{
 		FVector4f Origin;
 		GetInstanceOriginInternal(InstanceIndex, Origin);
@@ -1159,7 +1159,7 @@ public:
 
 
 #if WITH_EDITOR
-	FORCEINLINE_DEBUGGABLE void GetInstanceEditorData(int32 InstanceIndex, FColor& HitProxyColorOut, bool & bSelectedOut) const
+	inline void GetInstanceEditorData(int32 InstanceIndex, FColor& HitProxyColorOut, bool & bSelectedOut) const
 	{
 		// TODO: put this into a sensible format
 		FVector4f InstanceTransform[3];
@@ -1178,17 +1178,17 @@ public:
 	}
 #endif 
 
-	FORCEINLINE_DEBUGGABLE void GetInstanceLightMapData(int32 InstanceIndex, FVector4f& InstanceLightmapAndShadowMapUVBias) const
+	inline void GetInstanceLightMapData(int32 InstanceIndex, FVector4f& InstanceLightmapAndShadowMapUVBias) const
 	{
 		GetInstanceLightMapDataInternal(InstanceIndex, InstanceLightmapAndShadowMapUVBias);
 	}
 
-	FORCEINLINE_DEBUGGABLE void GetInstanceCustomDataValues(int32 InstanceIndex, TArrayView<float> OutCustomData) const
+	inline void GetInstanceCustomDataValues(int32 InstanceIndex, TArrayView<float> OutCustomData) const
 	{
 		GetInstanceCustomDataInternal(InstanceIndex, OutCustomData);
 	}
 	
-	FORCEINLINE_DEBUGGABLE void SetInstance(int32 InstanceIndex, const FMatrix44f& Transform, float RandomInstanceID, const FVector2D& LightmapUVBias, const FVector2D& ShadowmapUVBias)
+	inline void SetInstance(int32 InstanceIndex, const FMatrix44f& Transform, float RandomInstanceID, const FVector2D& LightmapUVBias, const FVector2D& ShadowmapUVBias)
 	{
 		FVector4f Origin(Transform.M[3][0], Transform.M[3][1], Transform.M[3][2], RandomInstanceID);
 		SetInstanceOriginInternal(InstanceIndex, Origin);
@@ -1215,21 +1215,21 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetInstance(int32 InstanceIndex, const FMatrix44f& Transform, float RandomInstanceID)
+	inline void SetInstance(int32 InstanceIndex, const FMatrix44f& Transform, float RandomInstanceID)
 	{
 		const FVector2D& LightmapUVBias  = FVector2D::ZeroVector;
 		const FVector2D& ShadowmapUVBias = FVector2D::ZeroVector;
 		SetInstance(InstanceIndex, Transform, RandomInstanceID, LightmapUVBias, ShadowmapUVBias);
 	}
 
-	FORCEINLINE void SetInstance(int32 InstanceIndex, const FMatrix44f& Transform, const FVector2D& LightmapUVBias, const FVector2D& ShadowmapUVBias)
+	inline void SetInstance(int32 InstanceIndex, const FMatrix44f& Transform, const FVector2D& LightmapUVBias, const FVector2D& ShadowmapUVBias)
 	{
 		float RandomInstanceID;
 		GetInstanceRandomID(InstanceIndex, RandomInstanceID);
 		SetInstance(InstanceIndex, Transform, RandomInstanceID, LightmapUVBias, ShadowmapUVBias);
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetInstance(int32 InstanceIndex, const FMatrix44f& Transform)
+	inline void SetInstance(int32 InstanceIndex, const FMatrix44f& Transform)
 	{
 		const FVector2D& LightmapUVBias = FVector2D::ZeroVector;
 		const FVector2D& ShadowmapUVBias = FVector2D::ZeroVector;
@@ -1238,17 +1238,17 @@ public:
 		SetInstance(InstanceIndex, Transform, RandomInstanceID, LightmapUVBias, ShadowmapUVBias);
 	}
 
-	FORCEINLINE void SetInstanceLightMapData(int32 InstanceIndex, const FVector2D& LightmapUVBias, const FVector2D& ShadowmapUVBias)
+	inline void SetInstanceLightMapData(int32 InstanceIndex, const FVector2D& LightmapUVBias, const FVector2D& ShadowmapUVBias)
 	{
 		SetInstanceLightMapDataInternal(InstanceIndex, FVector4f((float)LightmapUVBias.X, (float)LightmapUVBias.Y, (float)ShadowmapUVBias.X, (float)ShadowmapUVBias.Y));
 	}
 	
-	FORCEINLINE void SetInstanceCustomData(int32 InstanceIndex, int32 Index, float CustomData)
+	inline void SetInstanceCustomData(int32 InstanceIndex, int32 Index, float CustomData)
 	{
 		SetInstanceCustomDataInternal(InstanceIndex, Index, CustomData);
 	}
 	
-	FORCEINLINE_DEBUGGABLE void NullifyInstance(int32 InstanceIndex)
+	inline void NullifyInstance(int32 InstanceIndex)
 	{
 		SetInstanceOriginInternal(InstanceIndex, FVector4f(0, 0, 0, 0));
 
@@ -1274,7 +1274,7 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetInstanceEditorData(int32 InstanceIndex, FColor HitProxyColor, bool bSelected)
+	inline void SetInstanceEditorData(int32 InstanceIndex, FColor HitProxyColor, bool bSelected)
 	{
 		FVector4f InstanceTransform[3];
 		if (bUseHalfFloat)
@@ -1295,7 +1295,7 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void ClearInstanceEditorData(int32 InstanceIndex)
+	inline void ClearInstanceEditorData(int32 InstanceIndex)
 	{
 		FVector4f InstanceTransform[3];
 		if (bUseHalfFloat)
@@ -1316,7 +1316,7 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void SwapInstance(int32 Index1, int32 Index2)
+	inline void SwapInstance(int32 Index1, int32 Index2)
 	{
 		if (bUseHalfFloat)
 		{
@@ -1390,17 +1390,17 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE int32 GetNumInstances() const
+	inline int32 GetNumInstances() const
 	{
 		return NumInstances;
 	}
 
-	FORCEINLINE_DEBUGGABLE int32 GetNumCustomDataFloats() const
+	inline int32 GetNumCustomDataFloats() const
 	{
 		return NumCustomDataFloats;
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetAllowCPUAccess(bool InNeedsCPUAccess)
+	inline void SetAllowCPUAccess(bool InNeedsCPUAccess)
 	{
 		if (InstanceOriginData)
 		{
@@ -1420,52 +1420,52 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE bool GetTranslationUsesHalfs() const
+	inline bool GetTranslationUsesHalfs() const
 	{
 		return bUseHalfFloat;
 	}
 
-	FORCEINLINE_DEBUGGABLE FResourceArrayInterface* GetOriginResourceArray()
+	inline FResourceArrayInterface* GetOriginResourceArray()
 	{
 		return InstanceOriginData->GetResourceArray();
 	}
 
-	FORCEINLINE_DEBUGGABLE FResourceArrayInterface* GetTransformResourceArray()
+	inline FResourceArrayInterface* GetTransformResourceArray()
 	{
 		return InstanceTransformData->GetResourceArray();
 	}
 
-	FORCEINLINE_DEBUGGABLE FResourceArrayInterface* GetLightMapResourceArray()
+	inline FResourceArrayInterface* GetLightMapResourceArray()
 	{
 		return InstanceLightmapData->GetResourceArray();
 	}
 
-	FORCEINLINE_DEBUGGABLE FResourceArrayInterface* GetCustomDataResourceArray()
+	inline FResourceArrayInterface* GetCustomDataResourceArray()
 	{
 		return InstanceCustomData->GetResourceArray();
 	}
 
-	FORCEINLINE_DEBUGGABLE uint32 GetOriginStride()
+	inline uint32 GetOriginStride()
 	{
 		return InstanceOriginData->GetStride();
 	}
 
-	FORCEINLINE_DEBUGGABLE uint32 GetTransformStride()
+	inline uint32 GetTransformStride()
 	{
 		return InstanceTransformData->GetStride();
 	}
 
-	FORCEINLINE_DEBUGGABLE uint32 GetLightMapStride()
+	inline uint32 GetLightMapStride()
 	{
 		return InstanceLightmapData->GetStride();
 	}
 
-	FORCEINLINE_DEBUGGABLE uint32 GetCustomDataStride()
+	inline uint32 GetCustomDataStride()
 	{
 		return InstanceCustomData->GetStride();
 	}
 
-	FORCEINLINE_DEBUGGABLE SIZE_T GetResourceSize() const
+	inline SIZE_T GetResourceSize() const
 	{
 		return	InstanceOriginData->GetResourceSize() + 
 				InstanceTransformData->GetResourceSize() + 
@@ -1475,7 +1475,7 @@ public:
 
 private:
 	template<typename T>
-	FORCEINLINE_DEBUGGABLE void GetInstanceTransformInternal(int32 InstanceIndex, FVector4f (&Transform)[3]) const
+	inline void GetInstanceTransformInternal(int32 InstanceIndex, FVector4f (&Transform)[3]) const
 	{
 		FInstanceTransformMatrix<T>* ElementData = reinterpret_cast<FInstanceTransformMatrix<T>*>(InstanceTransformDataPtr);
 		uint32 CurrentSize = InstanceTransformData->Num() * InstanceTransformData->GetStride();
@@ -1506,7 +1506,7 @@ private:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void GetInstanceOriginInternal(int32 InstanceIndex, FVector4f &Origin) const
+	inline void GetInstanceOriginInternal(int32 InstanceIndex, FVector4f &Origin) const
 	{
 		FVector4f* ElementData = reinterpret_cast<FVector4f*>(InstanceOriginDataPtr);
 		uint32 CurrentSize = InstanceOriginData->Num() * InstanceOriginData->GetStride();
@@ -1522,7 +1522,7 @@ private:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void GetInstanceLightMapDataInternal(int32 InstanceIndex, FVector4f &LightmapData) const
+	inline void GetInstanceLightMapDataInternal(int32 InstanceIndex, FVector4f &LightmapData) const
 	{
 		FInstanceLightMapVector* ElementData = reinterpret_cast<FInstanceLightMapVector*>(InstanceLightmapDataPtr);
 		uint32 CurrentSize = InstanceLightmapData->Num() * InstanceLightmapData->GetStride();
@@ -1544,7 +1544,7 @@ private:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void GetInstanceCustomDataInternal(int32 InstanceIndex, TArrayView<float> OutCustomData) const
+	inline void GetInstanceCustomDataInternal(int32 InstanceIndex, TArrayView<float> OutCustomData) const
 	{
 		check(OutCustomData.Num() == NumCustomDataFloats);
 
@@ -1564,7 +1564,7 @@ private:
 	}
 
 	template<typename T>
-	FORCEINLINE_DEBUGGABLE void SetInstanceTransformInternal(int32 InstanceIndex, FVector4f(Transform)[3]) const
+	inline void SetInstanceTransformInternal(int32 InstanceIndex, FVector4f(Transform)[3]) const
 	{
 		FInstanceTransformMatrix<T>* ElementData = reinterpret_cast<FInstanceTransformMatrix<T>*>(InstanceTransformDataPtr);
 		uint32 CurrentSize = InstanceTransformData->Num() * InstanceTransformData->GetStride();
@@ -1589,7 +1589,7 @@ private:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetInstanceOriginInternal(int32 InstanceIndex, const FVector4f& Origin) const
+	inline void SetInstanceOriginInternal(int32 InstanceIndex, const FVector4f& Origin) const
 	{
 		FVector4f* ElementData = reinterpret_cast<FVector4f*>(InstanceOriginDataPtr);
 		uint32 CurrentSize = InstanceOriginData->Num() * InstanceOriginData->GetStride();
@@ -1601,7 +1601,7 @@ private:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetInstanceLightMapDataInternal(int32 InstanceIndex, const FVector4f& LightmapData) const
+	inline void SetInstanceLightMapDataInternal(int32 InstanceIndex, const FVector4f& LightmapData) const
 	{
 		FInstanceLightMapVector* ElementData = reinterpret_cast<FInstanceLightMapVector*>(InstanceLightmapDataPtr);
 		uint32 CurrentSize = InstanceLightmapData->Num() * InstanceLightmapData->GetStride();
@@ -1618,7 +1618,7 @@ private:
 
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetInstanceCustomDataInternal(int32 InstanceIndex, int32 DataIndex, float CustomData)
+	inline void SetInstanceCustomDataInternal(int32 InstanceIndex, int32 DataIndex, float CustomData)
 	{
 		if (DataIndex >= NumCustomDataFloats)
 		{

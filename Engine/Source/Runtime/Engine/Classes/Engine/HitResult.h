@@ -171,7 +171,7 @@ struct FHitResult
 	}
 
 	/** Initialize empty hit result with given time. */
-	FORCEINLINE void Init()
+	inline void Init()
 	{
 		FMemory::Memzero(this, sizeof(FHitResult));
 		HitObjectHandle = FActorInstanceHandle();
@@ -180,7 +180,7 @@ struct FHitResult
 	}
 
 	/** Initialize empty hit result with given time, TraceStart, and TraceEnd */
-	FORCEINLINE void Init(FVector Start, FVector End)
+	inline void Init(FVector Start, FVector End)
 	{
 		FMemory::Memzero(this, sizeof(FHitResult));
 		HitObjectHandle = FActorInstanceHandle();
@@ -194,7 +194,7 @@ struct FHitResult
 	ENGINE_API FHitResult(AActor* InActor, UPrimitiveComponent* InComponent, FVector const& HitLoc, FVector const& HitNorm);
  
 	/** Reset hit result while optionally saving TraceStart and TraceEnd. */
-	FORCEINLINE void Reset(float InTime = 1.f, bool bPreserveTraceData = true)
+	inline void Reset(float InTime = 1.f, bool bPreserveTraceData = true)
 	{
 		const FVector SavedTraceStart = TraceStart;
 		const FVector SavedTraceEnd = TraceEnd;
@@ -208,23 +208,23 @@ struct FHitResult
 	}
 
 	/** Utility to return the Actor that owns the Component that was hit. */
-	FORCEINLINE AActor* GetActor() const
+	inline AActor* GetActor() const
 	{
 		return HitObjectHandle.FetchActor();
 	}
 
-	FORCEINLINE FActorInstanceHandle GetHitObjectHandle() const
+	inline FActorInstanceHandle GetHitObjectHandle() const
 	{
 		return HitObjectHandle;
 	}
 
-	FORCEINLINE bool HasValidHitObjectHandle() const
+	inline bool HasValidHitObjectHandle() const
 	{
 		return HitObjectHandle.IsValid();
 	}
 
 	/** Utility to return the Component that was hit. */
-	FORCEINLINE UPrimitiveComponent* GetComponent() const
+	inline UPrimitiveComponent* GetComponent() const
 	{
 		return Component.Get();
 	}
@@ -233,7 +233,7 @@ struct FHitResult
 	ENGINE_API bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
 
 	/** Return true if there was a blocking hit that was not caused by starting in penetration. */
-	FORCEINLINE bool IsValidBlockingHit() const
+	inline bool IsValidBlockingHit() const
 	{
 		return bBlockingHit && !bStartPenetrating;
 	}

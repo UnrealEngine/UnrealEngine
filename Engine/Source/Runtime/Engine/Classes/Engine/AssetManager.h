@@ -220,14 +220,14 @@ public:
 
 	/** Templated versions of above */
 	template<class AssetType> 
-	FORCEINLINE AssetType* GetPrimaryAssetObject(const FPrimaryAssetId& PrimaryAssetId) const
+	inline AssetType* GetPrimaryAssetObject(const FPrimaryAssetId& PrimaryAssetId) const
 	{
 		UObject* ObjectReturn = GetPrimaryAssetObject(PrimaryAssetId);
 		return Cast<AssetType>(ObjectReturn);
 	}
 
 	template<class AssetType>
-	FORCEINLINE TSubclassOf<AssetType> GetPrimaryAssetObjectClass(const FPrimaryAssetId& PrimaryAssetId) const
+	inline TSubclassOf<AssetType> GetPrimaryAssetObjectClass(const FPrimaryAssetId& PrimaryAssetId) const
 	{
 		TSubclassOf<AssetType> ReturnClass;
 		ReturnClass = Cast<UClass>(GetPrimaryAssetObject(PrimaryAssetId));

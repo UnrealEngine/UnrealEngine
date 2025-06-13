@@ -25,7 +25,7 @@ enum class EMaterialExpressionConvertType : uint8
 
 namespace MaterialExpressionConvertType
 {
-	static FORCEINLINE int32 GetComponentCount(const EMaterialExpressionConvertType InConvertType)
+	static inline int32 GetComponentCount(const EMaterialExpressionConvertType InConvertType)
 	{
 		switch (InConvertType)
 		{
@@ -37,7 +37,7 @@ namespace MaterialExpressionConvertType
 		}
 	}
 
-	static FORCEINLINE EMaterialValueType ToMaterialValueType(const EMaterialExpressionConvertType InConvertType)
+	static inline EMaterialValueType ToMaterialValueType(const EMaterialExpressionConvertType InConvertType)
 	{
 		switch (InConvertType)
 		{
@@ -49,7 +49,7 @@ namespace MaterialExpressionConvertType
 		}
 	}
 
-	static FORCEINLINE FText ToText(const EMaterialExpressionConvertType InConvertType)
+	static inline FText ToText(const EMaterialExpressionConvertType InConvertType)
 	{
 		switch (InConvertType)
 		{

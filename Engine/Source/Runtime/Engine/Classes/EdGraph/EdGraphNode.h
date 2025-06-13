@@ -447,13 +447,13 @@ public:
 
 #if WITH_EDITOR
 	/** Set this node unrelated or not. */
-	FORCEINLINE void SetNodeUnrelated(bool bNodeUnrelated)
+	inline void SetNodeUnrelated(bool bNodeUnrelated)
 	{
 		bUnrelated = bNodeUnrelated;
 	}
 
 	/** Determines whether this node is unrelated to the selected nodes or not. */
-	FORCEINLINE bool IsNodeUnrelated() const
+	inline bool IsNodeUnrelated() const
 	{
 		return bUnrelated;
 	}

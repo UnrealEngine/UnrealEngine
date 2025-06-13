@@ -115,8 +115,8 @@ public:
 	virtual ~FTextureMipDataProvider() {}
 
 	// Get the next tick state and thread for the mip allocator. Used by FTextureStreamIn to schedule correctly the update between FTextureMipAllocator and FTextureMipDataProvider.
-	FORCEINLINE ETickState GetNextTickState() const { return NextTickState; }
-	FORCEINLINE ETickThread GetNextTickThread() const { return NextTickThread; }
+	inline ETickState GetNextTickState() const { return NextTickState; }
+	inline ETickThread GetNextTickThread() const { return NextTickThread; }
 
 	/**
 	* Initialize data prelimary to the GetMips() step. Can be called several time (it does not have to advance to GetMips immediately). Mostly useful to simplify the logic in GetMips().
@@ -203,7 +203,7 @@ public:
 protected:
 
 	// Helper to set the next tick state and thread. Validates that the progression is coherent.
-	FORCEINLINE void AdvanceTo(ETickState InState, ETickThread InThread)
+	inline void AdvanceTo(ETickState InState, ETickThread InThread)
 	{
 		// State must advance or at least stay to the same step.
 		check((uint32)NextTickState <= (uint32)InState);

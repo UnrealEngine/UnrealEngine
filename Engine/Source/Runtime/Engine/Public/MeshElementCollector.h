@@ -102,21 +102,21 @@ public:
 	}
 	
 	UE_DEPRECATED(5.3, "ShouldUseTasks has been deprecated.")
-	FORCEINLINE bool ShouldUseTasks() const
+	inline bool ShouldUseTasks() const
 	{
 		return false;
 	}
 	
 	UE_DEPRECATED(5.3, "AddTask has been deprecated.")
-	FORCEINLINE void AddTask(TFunction<void()>&& Task) {}
+	inline void AddTask(TFunction<void()>&& Task) {}
 
 	UE_DEPRECATED(5.3, "AddTask has been deprecated.")
-	FORCEINLINE void AddTask(const TFunction<void()>& Task) {}
+	inline void AddTask(const TFunction<void()>& Task) {}
 
 	UE_DEPRECATED(5.3, "ProcessTasks has been deprecated.")
 	void ProcessTasks() {}
 
-	FORCEINLINE ERHIFeatureLevel::Type GetFeatureLevel() const
+	inline ERHIFeatureLevel::Type GetFeatureLevel() const
 	{
 		return FeatureLevel;
 	}

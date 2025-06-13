@@ -28,11 +28,11 @@ struct FStreamableRenderResourceState
 
 	// Manually implement copy operations, because MSVC produces bad codegen for bitfields in unions
 	// (as of the 14.35.32217 toolchain)
-	FORCEINLINE FStreamableRenderResourceState(const FStreamableRenderResourceState& Other)
+	inline FStreamableRenderResourceState(const FStreamableRenderResourceState& Other)
 		: Data(Other.Data)
 	{
 	}
-	FORCEINLINE void operator=(const FStreamableRenderResourceState& Other)
+	inline void operator=(const FStreamableRenderResourceState& Other)
 	{
 		Data = Other.Data;
 	}
@@ -75,36 +75,36 @@ struct FStreamableRenderResourceState
 	};
 
 	/** Considering the given render resource LOD count, return the corresponding first LOD index within the asset LOD array. */
-	FORCEINLINE int32 LODCountToAssetFirstLODIdx(int32 InLODCount) const
+	inline int32 LODCountToAssetFirstLODIdx(int32 InLODCount) const
 	{
 		return AssetLODBias + MaxNumLODs - InLODCount;
 	}
 
 	/** Considering the given render resource LOD count, return the corresponding first LOD index within the render resource LOD array. */
-	FORCEINLINE int32 LODCountToFirstLODIdx(int32 InLODCount) const
+	inline int32 LODCountToFirstLODIdx(int32 InLODCount) const
 	{
 		return MaxNumLODs - InLODCount;
 	}
 
 	/** Return the first resident LOD index within the render resource LOD array. */
-	FORCEINLINE int32 ResidentFirstLODIdx() const
+	inline int32 ResidentFirstLODIdx() const
 	{
 		return LODCountToFirstLODIdx(NumResidentLODs);
 	}
 
 	/** Return the first requested LOD index within the render resource LOD array. */
-	FORCEINLINE int32 RequestedFirstLODIdx() const
+	inline int32 RequestedFirstLODIdx() const
 	{
 		return LODCountToFirstLODIdx(NumRequestedLODs);
 	}
 
 	/** Return whether this has any information to be relied on. */
-	FORCEINLINE bool IsValid() const { return Data != 0; }
+	inline bool IsValid() const { return Data != 0; }
 
-	FORCEINLINE void Clear() { Data = 0; }
+	inline void Clear() { Data = 0; }
 
 	/** Validate that everything is valid and makes sense for a streaming requests. */
-	FORCEINLINE bool IsValidForStreamingRequest() const
+	inline bool IsValidForStreamingRequest() const
 	{
 		return bSupportsStreaming
 			&& NumNonStreamingLODs <= NumNonOptionalLODs && NumNonOptionalLODs <= MaxNumLODs && MaxNumLODs <= MAX_LOD_COUNT 
@@ -114,7 +114,7 @@ struct FStreamableRenderResourceState
 	}
 
 	/** Validate that everything is valid and makes sense for a streaming requests. */
-	FORCEINLINE bool StreamIn(int32 InLODCount)
+	inline bool StreamIn(int32 InLODCount)
 	{
 		// InLODCount can be higher than MaxNumLODs, as long as there are some LODs to yet stream in.
 		if (bSupportsStreaming && InLODCount > NumResidentLODs && NumResidentLODs < MaxNumLODs && NumRequestedLODs == NumResidentLODs)
@@ -129,7 +129,7 @@ struct FStreamableRenderResourceState
 		}
 	}
 
-	FORCEINLINE bool StreamOut(int32 InLODCount)
+	inline bool StreamOut(int32 InLODCount)
 	{
 		// InLODCount can be lower than MaxNumLODs, as long as there are some LODs to yet stream in.
 		if (bSupportsStreaming && InLODCount < NumResidentLODs && NumResidentLODs > NumNonStreamingLODs && NumRequestedLODs == NumResidentLODs)

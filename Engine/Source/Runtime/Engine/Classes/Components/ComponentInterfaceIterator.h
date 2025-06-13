@@ -41,29 +41,29 @@ public:
 	{
 	}
 
-	FORCEINLINE void operator++(int)
+	inline void operator++(int)
 	{		
 		Index++;
 	}	
 
-	FORCEINLINE void operator++()
+	inline void operator++()
 	{		
 		Index++;
 	}
 
 	/** Conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{ 
 		return Interfaces.IsValidIndex(Index); 
 	}
 
 	/** Conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE bool operator !() const 
+	inline bool operator !() const 
 	{
 		return !(bool)*this;
 	}
 
-	FORCEINLINE T* operator*() const
+	inline T* operator*() const
 	{
 		if (Interfaces.IsValidIndex(Index))
 		{
@@ -75,7 +75,7 @@ public:
 		}
 	}
 
-	FORCEINLINE T* operator->() const
+	inline T* operator->() const
 	{
 		if (Interfaces.IsValidIndex(Index))
 		{
@@ -87,8 +87,8 @@ public:
 		}
 	}
 
-	FORCEINLINE bool operator==(const TComponentInterfaceIterator& Rhs) const { return Index == Rhs.Index; }
-	FORCEINLINE bool operator!=(const TComponentInterfaceIterator& Rhs) const { return Index != Rhs.Index; }
+	inline bool operator==(const TComponentInterfaceIterator& Rhs) const { return Index == Rhs.Index; }
+	inline bool operator!=(const TComponentInterfaceIterator& Rhs) const { return Index != Rhs.Index; }
 
 protected:
 	/** Resolved results for all the Results from the GetObjectsOfClass queries */

@@ -447,7 +447,7 @@ public:
 	 * returns nullptr if the Subsystem cannot be found or the GameInstance is null
 	 */
 	template <typename TSubsystemClass>
-	static FORCEINLINE TSubsystemClass* GetSubsystem(const UGameInstance* GameInstance)
+	static inline TSubsystemClass* GetSubsystem(const UGameInstance* GameInstance)
 	{
 		if (GameInstance)
 		{

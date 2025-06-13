@@ -92,31 +92,31 @@ struct FDataRegistryLookup
 	TArray<TTuple<uint8, FName>, TInlineAllocator<1>> SourceLookups;
 
 	/** Resets to default */
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		SourceLookups.Reset();
 	}
 
 	/** Adds a new entry to lookup */
-	FORCEINLINE void AddEntry(uint8 Index, FName ResolvedName)
+	inline void AddEntry(uint8 Index, FName ResolvedName)
 	{
 		SourceLookups.Emplace(Index, ResolvedName);
 	}
 
 	/** True if this lookup could work */
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return SourceLookups.Num() > 0;
 	}
 
 	/** Get number of lookups */
-	FORCEINLINE int32 GetNum() const
+	inline int32 GetNum() const
 	{
 		return SourceLookups.Num();
 	}
 
 	/** Gets a name and num */
-	FORCEINLINE bool GetEntry(uint8& OutIndex, FName& OutResolvedName, int32 NumEntry) const
+	inline bool GetEntry(uint8& OutIndex, FName& OutResolvedName, int32 NumEntry) const
 	{
 		if (SourceLookups.IsValidIndex(NumEntry))
 		{
@@ -130,7 +130,7 @@ struct FDataRegistryLookup
 	/** Generate a debug string */
 	UE_API FString ToString() const;
 
-	friend FORCEINLINE uint32 GetTypeHash(const FDataRegistryLookup& Lookup)
+	friend inline uint32 GetTypeHash(const FDataRegistryLookup& Lookup)
 	{
 		uint32 Hash = GetTypeHash(Lookup.SourceLookups.Num());
 		for (int32 i = 0; i < Lookup.SourceLookups.Num(); i++)
@@ -140,12 +140,12 @@ struct FDataRegistryLookup
 		return Hash;
 	}
 
-	friend FORCEINLINE bool operator==(const FDataRegistryLookup& X, const FDataRegistryLookup& Y)
+	friend inline bool operator==(const FDataRegistryLookup& X, const FDataRegistryLookup& Y)
 	{
 		return X.SourceLookups == Y.SourceLookups;
 	}
 
-	friend FORCEINLINE bool operator!=(const FDataRegistryLookup& X, const FDataRegistryLookup& Y)
+	friend inline bool operator!=(const FDataRegistryLookup& X, const FDataRegistryLookup& Y)
 	{
 		return X.SourceLookups != Y.SourceLookups;
 	}
@@ -182,7 +182,7 @@ struct FDataRegistrySourceItemId
 	/** Gets a unique ID key for this item, or None for invalid cached data */
 	UE_API FString GetDebugString() const;
 
-	friend FORCEINLINE uint32 GetTypeHash(const FDataRegistrySourceItemId& SourceItem)
+	friend inline uint32 GetTypeHash(const FDataRegistrySourceItemId& SourceItem)
 	{
 		uint32 Hash = GetTypeHash(SourceItem.ItemId);
 		Hash = HashCombine(Hash, GetTypeHash(SourceItem.CacheLookup));
@@ -190,12 +190,12 @@ struct FDataRegistrySourceItemId
 		return Hash;
 	}
 
-	friend FORCEINLINE bool operator==(const FDataRegistrySourceItemId& X, const FDataRegistrySourceItemId& Y)
+	friend inline bool operator==(const FDataRegistrySourceItemId& X, const FDataRegistrySourceItemId& Y)
 	{
 		return X.ItemId == Y.ItemId && X.CacheLookup == Y.CacheLookup && X.SourceResolvedName == Y.SourceResolvedName;
 	}
 
-	friend FORCEINLINE bool operator!=(const FDataRegistrySourceItemId& X, const FDataRegistrySourceItemId& Y)
+	friend inline bool operator!=(const FDataRegistrySourceItemId& X, const FDataRegistrySourceItemId& Y)
 	{
 		return !(X.ItemId == Y.ItemId && X.CacheLookup == Y.CacheLookup && X.SourceResolvedName == Y.SourceResolvedName);
 	}
@@ -267,37 +267,37 @@ struct FDataRegistryCacheGetResult
 	{}
 
 	/** Return true if get was successful */
-	FORCEINLINE bool WasFound() const
+	inline bool WasFound() const
 	{
 		return (ItemStatus != EDataRegistryCacheGetStatus::NotFound);
 	}
 
 	/** Returns true if this cached value is safe to persist */
-	FORCEINLINE bool IsPersistent() const
+	inline bool IsPersistent() const
 	{
 		return (ItemStatus == EDataRegistryCacheGetStatus::FoundPersistent);
 	}
 
 	/** Returns true if this cached value is safe to use given the version number */
-	FORCEINLINE bool IsValidForVersion(EDataRegistryCacheVersionSource InVersionSource, int32 InVersion) const
+	inline bool IsValidForVersion(EDataRegistryCacheVersionSource InVersionSource, int32 InVersion) const
 	{
 		return (IsPersistent()) && (InVersionSource == VersionSource) && (InVersion == CacheVersion);
 	}
 
 	/** Returns the success/failure status */
-	FORCEINLINE EDataRegistryCacheGetStatus GetItemStatus() const
+	inline EDataRegistryCacheGetStatus GetItemStatus() const
 	{
 		return ItemStatus;
 	}
 
 	/** Returns the version source, which is used to validate */
-	FORCEINLINE EDataRegistryCacheVersionSource GetVersionSource() const
+	inline EDataRegistryCacheVersionSource GetVersionSource() const
 	{
 		return VersionSource;
 	}
 
 	/** Returns the cache version number */
-	FORCEINLINE int32 GetCacheVersion() const
+	inline int32 GetCacheVersion() const
 	{
 		return CacheVersion;
 	}
@@ -307,12 +307,12 @@ struct FDataRegistryCacheGetResult
 	FDataRegistryCacheGetResult(const FDataRegistryCacheGetResult& Other) = default;
 	FDataRegistryCacheGetResult& operator=(const FDataRegistryCacheGetResult& Other) = default;
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return WasFound();
 	}
 
-	FORCEINLINE bool operator !() const
+	inline bool operator !() const
 	{
 		return !WasFound();
 	}

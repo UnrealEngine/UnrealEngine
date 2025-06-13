@@ -797,7 +797,7 @@ public:
 	/** Starts visual log collecting and recording */
 	ENGINE_API void SetIsRecording(const bool bInIsRecording);
 	/** return information is vlog recording is enabled or not */
-	FORCEINLINE static bool IsRecording() { return !!bIsRecording; }
+	inline static bool IsRecording() { return !!bIsRecording; }
 
 	/** Starts visual log collecting and recording */
 	ENGINE_API void SetIsRecordingToFile(bool InIsRecording);

@@ -707,7 +707,7 @@ struct FActorPriority
 
 struct FCompareFActorPriority
 {
-	FORCEINLINE bool operator()( const FActorPriority& A, const FActorPriority& B ) const
+	inline bool operator()( const FActorPriority& A, const FActorPriority& B ) const
 	{
 		return B.Priority < A.Priority;
 	}
@@ -1029,7 +1029,7 @@ public:
 	TMap<FName, FChannelDefinition> ChannelDefinitionMap;
 
 	/** @return true if the specified channel definition exists. */
-	FORCEINLINE bool IsKnownChannelName(const FName& ChName) const
+	inline bool IsKnownChannelName(const FName& ChName) const
 	{
 		return ChannelDefinitionMap.Contains(ChName);
 	}
@@ -1944,7 +1944,7 @@ public:
 	UReplicationDriver* GetReplicationDriver() const { return ReplicationDriver; }
 
 	/** Returns if this netdriver is initialized to replicate using the Iris replication system or the Legacy replication system. */
-	FORCEINLINE bool IsUsingIrisReplication() const
+	inline bool IsUsingIrisReplication() const
 	{
 #if UE_WITH_IRIS
 		return bIsUsingIris;

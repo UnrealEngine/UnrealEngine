@@ -130,7 +130,7 @@ private:
 	 */
 	ENGINE_API void ReleaseResource();
 
-	FORCEINLINE FVector SampleInternal(int32 SampleIndex) const;
+	inline FVector SampleInternal(int32 SampleIndex) const;
 
 	/** Local copy of the source vector data.  May be stored in half precision if it can be sampled efficiently */
 	TArray<uint8> CPUData;

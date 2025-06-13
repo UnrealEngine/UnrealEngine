@@ -265,7 +265,7 @@ private:
 		 * @param ValueCount - The number of elements to add to the buffer.
 		 * @param Flags - Flag about what data format needs to be bound, see EGPUSortFlags::AnyValueFormat.
 		 */
-		FORCEINLINE void Allocate(FAllocationInfo& OutInfo, int32 ValueCount, EGPUSortFlags Flags);
+		inline void Allocate(FAllocationInfo& OutInfo, int32 ValueCount, EGPUSortFlags Flags);
 	};
 
 	typedef TIndirectArray<FValueBuffer, TInlineAllocator<4>> FValueBufferArray;
@@ -314,9 +314,9 @@ private:
 		/** Release resources */
 		void ReleaseRHI();
 		/** Get currently used size for this frame. */
-		FORCEINLINE int32 GetUsedCount() const { return ValueBuffers.Num() ? ValueBuffers.Last().UsedCount : 0; }
+		inline int32 GetUsedCount() const { return ValueBuffers.Num() ? ValueBuffers.Last().UsedCount : 0; }
 		/** Get the buffer allocated size . */
-		FORCEINLINE int32 GetAllocatedCount() const { return ValueBuffers.Num() ? ValueBuffers.Last().AllocatedCount : 0; }
+		inline int32 GetAllocatedCount() const { return ValueBuffers.Num() ? ValueBuffers.Last().AllocatedCount : 0; }
 	};
 
 	typedef TIndirectArray<FDynamicValueBuffer, TInlineAllocator<4>> FDynamicValueBufferArray;
@@ -386,9 +386,9 @@ private:
 		void SortAndResolve(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type InFeatureLevel);
 
 		/** Get batch currently used size for this frame. */
-		FORCEINLINE int32 GetUsedValueCount() const { return DynamicValueBuffer ? DynamicValueBuffer->GetUsedCount() : 0; }
+		inline int32 GetUsedValueCount() const { return DynamicValueBuffer ? DynamicValueBuffer->GetUsedCount() : 0; }
 		/** Get the batch buffer allocated size. */
-		FORCEINLINE int32 GetAllocatedValueCount() const { return DynamicValueBuffer ? DynamicValueBuffer->GetAllocatedCount() : 0; }
+		inline int32 GetAllocatedValueCount() const { return DynamicValueBuffer ? DynamicValueBuffer->GetAllocatedCount() : 0; }
 	};
 
 	/** Expected that few will be enough, since we only need severals batches when ESortBatchProcessingOrder::KeyGenAfterPreRenderAndSortAfterPostRenderOpaque. */
@@ -462,15 +462,15 @@ public:
 private:
 
 	/** A helper to test that a flag has one and exactly one of A or B. */
-	static FORCEINLINE bool HasEither(EGPUSortFlags Flags, EGPUSortFlags A, EGPUSortFlags B);
+	static inline bool HasEither(EGPUSortFlags Flags, EGPUSortFlags A, EGPUSortFlags B);
 	/** Create the initial batch flags from a task flags. */
-	static FORCEINLINE EGPUSortFlags GetBatchFlags(EGPUSortFlags TaskFlags);
+	static inline EGPUSortFlags GetBatchFlags(EGPUSortFlags TaskFlags);
 	/** Update a batch flags after adding a task into it. */
-	static FORCEINLINE EGPUSortFlags CombineBatchFlags(EGPUSortFlags BatchFlags, EGPUSortFlags TaskFlags);
+	static inline EGPUSortFlags CombineBatchFlags(EGPUSortFlags BatchFlags, EGPUSortFlags TaskFlags);
 	/** Test whether a batch flags are compatible with a given task. Used to know if the task can be merged in the batch.  */
-	static FORCEINLINE bool TestBatchFlags(EGPUSortFlags BatchFlags, EGPUSortFlags TaskFlags);
+	static inline bool TestBatchFlags(EGPUSortFlags BatchFlags, EGPUSortFlags TaskFlags);
 	/** Convert the precision flags into a string, used for GPU markers. */
-	static FORCEINLINE auto GetPrecisionString(EGPUSortFlags BatchFlags) -> TCHAR const(&)[1];
+	static inline auto GetPrecisionString(EGPUSortFlags BatchFlags) -> TCHAR const(&)[1];
 
 	/**
 	 * Find an unused buffer to assign to a newly created FSortBatch. 

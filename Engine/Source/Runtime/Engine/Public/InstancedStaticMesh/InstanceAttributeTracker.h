@@ -40,17 +40,17 @@ struct FBitManip
 	/**
 	 * Make it possible to select the function based on the overloaded type for 32/64-bit use.
 	 */
-	static FORCEINLINE uint32 CountTrailingZeros(ElementType Value);
+	static inline uint32 CountTrailingZeros(ElementType Value);
 };
 
 
 template <>
-FORCEINLINE uint32 FBitManip<uint32>::CountTrailingZeros(uint32 Value)  
+inline uint32 FBitManip<uint32>::CountTrailingZeros(uint32 Value)  
 { 
 	return FMath::CountTrailingZeros(Value); 
 }
 template <>
-FORCEINLINE uint32 FBitManip<uint64>::CountTrailingZeros(uint64 Value)  
+inline uint32 FBitManip<uint64>::CountTrailingZeros(uint64 Value)  
 { 
 	return uint32(FMath::CountTrailingZeros64(Value)); 
 }
@@ -124,7 +124,7 @@ public:
 	 * Lazy allocate bits in the bit vector tracking removed instances and set the flag for the instance ID.
 	 * Also updates the FirstRemovedIdIndex, such that we can start iteration from that bit.
 	 */
-	FORCEINLINE void MarkRemoved(FPrimitiveInstanceId Id)
+	inline void MarkRemoved(FPrimitiveInstanceId Id)
 	{
 		FirstRemovedIdIndex = FMath::Min(FirstRemovedIdIndex, Id.GetAsIndex());
 		// Lazy allocate the memory so there is nothing to move around in case nothing is removed
@@ -142,7 +142,7 @@ public:
 	/**
 	 * Mark removed & update the tracked bits (remove & swap operation)
 	 */
-	FORCEINLINE void RemoveAtSwap(FPrimitiveInstanceId Id, int32 Index, int32 MaxInstanceIndex)
+	inline void RemoveAtSwap(FPrimitiveInstanceId Id, int32 Index, int32 MaxInstanceIndex)
 	{
 		Validate();
 		
@@ -179,7 +179,7 @@ public:
 	 * Mark removed & update the tracked bits (remove & move operation)
 	 * Note: this is not something that should be used really as it forces the tracker to touch all the masks after the removed item...
 	 */
-	FORCEINLINE void RemoveAt(FPrimitiveInstanceId Id, int32 Index, int32 MaxInstanceIndex)
+	inline void RemoveAt(FPrimitiveInstanceId Id, int32 Index, int32 MaxInstanceIndex)
 	{
 		Validate();
 
@@ -242,7 +242,7 @@ public:
 	/**
 	 */
 	template <EFlag Flag>
-	FORCEINLINE void MarkIndex(int32 Index, int32 MaxInstanceIndex)
+	inline void MarkIndex(int32 Index, int32 MaxInstanceIndex)
 	{
 		Validate();
 		
@@ -276,7 +276,7 @@ public:
 	/**
 	 * Get the masked flags for a given index.
 	 */
-	FORCEINLINE ElementType GetFlags(int32 Index) const
+	inline ElementType GetFlags(int32 Index) const
 	{
 		check(Index < MaxIndex);
 		ElementType Element = Data[Index / MasksPerElement];
@@ -288,14 +288,14 @@ public:
 	 * Test a specific flag at a given index.
 	 */
 	template <EFlag Flag>
-	FORCEINLINE bool TestFlag(int32 Index) const
+	inline bool TestFlag(int32 Index) const
 	{
 		return (GetFlags(Index) & FToBit<Flag>::Bit) != 0u;
 	}
 
 	/**
 	 */
-	FORCEINLINE void SetNum(int32 InstanceIndexMax)
+	inline void SetNum(int32 InstanceIndexMax)
 	{
 		Validate();
 
@@ -316,8 +316,8 @@ public:
 	class FAnyValidIterator
 	{
 	public:
-		FORCEINLINE FAnyValidIterator() = default;
-		FORCEINLINE FAnyValidIterator(const FInstanceAttributeTracker *InTracker, int32 StartIndex) : Tracker(InTracker)
+		inline FAnyValidIterator() = default;
+		inline FAnyValidIterator(const FInstanceAttributeTracker *InTracker, int32 StartIndex) : Tracker(InTracker)
 		{
 			ElementIndex = StartIndex / MasksPerElement;
 			ElementOffset = StartIndex % MasksPerElement;
@@ -326,7 +326,7 @@ public:
 			AdvanceUntilAny();
 		}
 
-		FORCEINLINE void AdvanceUntilAny()
+		inline void AdvanceUntilAny()
 		{
 			while(ElementIndex < Tracker->Data.Num())
 			{
@@ -350,25 +350,25 @@ public:
 			}
 		}
 
-		FORCEINLINE void AdvanceToNext()
+		inline void AdvanceToNext()
 		{
 			// Clear the current value (which will cause AdvanceUntilAny to move forwards)
 			CurrentElement &= ~ElementType(Mask);
 			AdvanceUntilAny();
 		}
 
-		FORCEINLINE FAnyValidIterator &operator++()
+		inline FAnyValidIterator &operator++()
 		{
 			AdvanceToNext();
 			return *this;
 		}
 
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{
 			return GetIndex() < FMath::Min(Tracker->MaxIndex, Tracker->LastChangedIndex + 1);
 		}
 
-		FORCEINLINE int32 GetIndex() const
+		inline int32 GetIndex() const
 		{
 			return ElementIndex * MasksPerElement + ElementOffset;
 		}
@@ -377,13 +377,13 @@ public:
 		 * Returns the mask for the current item
 		 * NOTE: does not clear any bits outside the search mask.
 		 */
-		FORCEINLINE uint32 GetMask() const
+		inline uint32 GetMask() const
 		{
 			return CurrentElement;
 		}
 
 		template <EFlag Flag>
-		FORCEINLINE bool TestFlag() const
+		inline bool TestFlag() const
 		{
 			return (CurrentElement & FToBit<Flag>::Bit) != 0u;
 		}
@@ -396,7 +396,7 @@ public:
 	};
 
 	template <uint32 Mask = AnyFlagMask>
-	FORCEINLINE FAnyValidIterator<Mask> GetChangedIterator() const
+	inline FAnyValidIterator<Mask> GetChangedIterator() const
 	{
 		return FAnyValidIterator<Mask>(this, FMath::Min(MaxIndex, FirstChangedIndex));
 	}
@@ -404,7 +404,7 @@ public:
 #if DO_GUARD_SLOW
 	ENGINE_API void Validate() const;
 #else
-	FORCEINLINE void Validate() const { }
+	inline void Validate() const { }
 #endif
 
 	/**
@@ -417,9 +417,9 @@ public:
 	public:
 		static constexpr uint32 IteratorMask = FToBit<Flag>::Bit | FToBit<EFlag::Added>::Bit;
 
-		FORCEINLINE FDeltaRange() = default;
+		inline FDeltaRange() = default;
 
-		FORCEINLINE FDeltaRange(bool bInFullUpdate, int32 InNumItems, const FInstanceAttributeTracker *InInstanceUpdateTracker)
+		inline FDeltaRange(bool bInFullUpdate, int32 InNumItems, const FInstanceAttributeTracker *InInstanceUpdateTracker)
 			: bFullUpdate(bInFullUpdate)
 			, NumItems(InNumItems)
 			, Tracker(InInstanceUpdateTracker)
@@ -434,16 +434,16 @@ public:
 
 		/**
 		 */
-		FORCEINLINE bool IsEmpty() const { return NumItems == 0; }
+		inline bool IsEmpty() const { return NumItems == 0; }
 
 		/**
 		 */
-		FORCEINLINE bool IsDelta() const { return !bFullUpdate; }
+		inline bool IsDelta() const { return !bFullUpdate; }
 
 		/**
 		 * Returns the number of items in this range - i.e., the number of items that need to be copied to collect an update.
 		 */
-		FORCEINLINE int32 GetNumItems() const { return NumItems; }
+		inline int32 GetNumItems() const { return NumItems; }
 
 		/**
 		 * Iterator for traversing the range of Items that need update. Provides two indexes:
@@ -457,14 +457,14 @@ public:
 			int32 MaxNum = 0;
 			FAnyValidIterator<IteratorMask> It;
 
-			FORCEINLINE FConstIterator(int32 InIndex, int32 InMaxNum)
+			inline FConstIterator(int32 InIndex, int32 InMaxNum)
 			:	bUseIterator(false),
 				ItemIndex(InIndex),
 				MaxNum(InMaxNum)
 			{
 			}
 
-			FORCEINLINE FConstIterator(FAnyValidIterator<IteratorMask> &&InIt)
+			inline FConstIterator(FAnyValidIterator<IteratorMask> &&InIt)
 			:	bUseIterator(true),
 				ItemIndex(0),
 				MaxNum(),
@@ -472,7 +472,7 @@ public:
 			{
 			}
 
-			FORCEINLINE void operator++() 
+			inline void operator++() 
 			{ 
 				++ItemIndex;
 				if (bUseIterator)
@@ -484,7 +484,7 @@ public:
 			/**
 			 * Get the index of the data in the source / destination arrays. 
 			 */
-			FORCEINLINE int32 GetIndex() const 
+			inline int32 GetIndex() const 
 			{ 
 				if (bUseIterator)
 				{
@@ -496,12 +496,12 @@ public:
 			/**
 			 * Get the continuous index of the data item in the collected item array.
 			 */
-			FORCEINLINE int32 GetItemIndex() const
+			inline int32 GetItemIndex() const
 			{
 				return ItemIndex;
 			}
 
-			FORCEINLINE explicit operator bool() const 
+			inline explicit operator bool() const 
 			{ 
 				if (bUseIterator)
 				{
@@ -511,7 +511,7 @@ public:
 			}
 		};
 
-		FORCEINLINE FConstIterator GetIterator() const
+		inline FConstIterator GetIterator() const
 		{
 			if (bFullUpdate)
 			{
@@ -527,18 +527,18 @@ public:
 	};
 	
 	template <EFlag Flag>
-	FORCEINLINE FDeltaRange<Flag> GetDeltaRange(bool bForceFullUpdate, int32 InNumItems) const
+	inline FDeltaRange<Flag> GetDeltaRange(bool bForceFullUpdate, int32 InNumItems) const
 	{
 		return FDeltaRange<Flag>(bForceFullUpdate, InNumItems, this);
 
 	}
 
-	FORCEINLINE bool HasAnyChanges() const
+	inline bool HasAnyChanges() const
 	{
 		return MaxIndex > 0 || !Removed.IsEmpty();
 	}
 
-	FORCEINLINE SIZE_T GetAllocatedSize() const
+	inline SIZE_T GetAllocatedSize() const
 	{
 		return Data.GetAllocatedSize() + Removed.GetAllocatedSize();
 	}
@@ -547,7 +547,7 @@ private:
 
 	/**
 	 */
-	FORCEINLINE void SetMaskTo(int32 Index, ElementType Mask)
+	inline void SetMaskTo(int32 Index, ElementType Mask)
 	{
 		check(Index < MaxIndex);
 		check(Mask <= AnyFlagMask);
@@ -563,7 +563,7 @@ private:
 	/**
 	 * Clear the last item & all remaining in element to ensure it is always all zero
 	 */
-	FORCEINLINE void ClearLastElement()
+	inline void ClearLastElement()
 	{
 		int32 LastIndex = MaxIndex - 1;
 		const int32 ElementIndex = LastIndex / MasksPerElement;
@@ -584,7 +584,7 @@ private:
 	/**
 	 */
 	template <EFlag Flag>
-	FORCEINLINE void DecChangedCount(uint32 Flags)
+	inline void DecChangedCount(uint32 Flags)
 	{
 		if (Flags & FToBit<Flag>::Bit)
 		{
@@ -595,7 +595,7 @@ private:
 
 	/**
 	 */
-	FORCEINLINE void DecChangedCounts(int32 Index)
+	inline void DecChangedCounts(int32 Index)
 	{
 		const uint32 PrevFlags = GetFlags(Index);
 		if ((PrevFlags & FToBit<EFlag::Added>::Bit) == 0)
@@ -613,7 +613,7 @@ private:
 
 	/**
 	 */
-	FORCEINLINE void CountMaskChanges(ElementType Element, uint32 Offset, uint32 NumMasksInElement)
+	inline void CountMaskChanges(ElementType Element, uint32 Offset, uint32 NumMasksInElement)
 	{
 		// If the offset is equal to the number of masks then there can't be any changes
 		if (Offset < MasksPerElement)
@@ -632,7 +632,7 @@ private:
 	/**
 	 * Helper to load and count mask changes, returns the element with the IndexChanged applied to all items. Used while moving elements in the compacting RemoveAt 
 	 */
-	FORCEINLINE ElementType LoadCountAndMask(int32 ElementIndex, bool bHasNextElement)
+	inline ElementType LoadCountAndMask(int32 ElementIndex, bool bHasNextElement)
 	{
 		if (bHasNextElement)
 		{

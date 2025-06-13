@@ -51,12 +51,12 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	UE_DEPRECATED(5.5, "Use InitializeFromStaticMeshComponent instead.")
 	void InitializeFrom(const UStaticMeshComponent* InComponent) { InitializeFromStaticMeshComponent(InComponent); }
 
-	FORCEINLINE bool IsReverseCulling() const { return bReverseCulling; }
-	FORCEINLINE bool IsDisallowNanite() const { return bDisallowNanite; }
-	FORCEINLINE bool IsForceDisableNanite() const { return bForceDisableNanite; }
-	FORCEINLINE bool IsForceNaniteForMasked() const { return bForceNaniteForMasked; }
-	FORCEINLINE int32 GetForcedLodModel() const { return ForcedLodModel; }
-	FORCEINLINE bool IsDisplayNaniteFallbackMesh() const { return bDisplayNaniteFallbackMesh; }
+	inline bool IsReverseCulling() const { return bReverseCulling; }
+	inline bool IsDisallowNanite() const { return bDisallowNanite; }
+	inline bool IsForceDisableNanite() const { return bForceDisableNanite; }
+	inline bool IsForceNaniteForMasked() const { return bForceNaniteForMasked; }
+	inline int32 GetForcedLodModel() const { return ForcedLodModel; }
+	inline bool IsDisplayNaniteFallbackMesh() const { return bDisplayNaniteFallbackMesh; }
 
 	UStaticMesh* StaticMesh = nullptr;
 	TArrayView<TObjectPtr<UMaterialInterface>>	OverrideMaterials;

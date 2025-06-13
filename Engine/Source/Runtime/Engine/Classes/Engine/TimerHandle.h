@@ -63,12 +63,12 @@ private:
 		Handle = (SerialNumber << IndexBits) | (uint64)(uint32)Index;
 	}
 
-	FORCEINLINE int32 GetIndex() const
+	inline int32 GetIndex() const
 	{
 		return (int32)(Handle & (uint64)(MaxIndex - 1));
 	}
 
-	FORCEINLINE uint64 GetSerialNumber() const
+	inline uint64 GetSerialNumber() const
 	{
 		return Handle >> IndexBits;
 	}

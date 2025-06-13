@@ -38,12 +38,12 @@ struct FVoidPtrParam
 		return FVoidPtrParam();
 	}
 
-	FORCEINLINE bool operator!() const
+	inline bool operator!() const
 	{
 		return (!Data || DataSize <= 0);
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return (Data && DataSize > 0);
 	}

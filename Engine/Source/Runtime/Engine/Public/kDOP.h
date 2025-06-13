@@ -119,7 +119,7 @@ struct TTraversalHistory
  * @param IntersectionTime	[in/out] Best intersection time so far (0..1), as in: IntersectionPoint = Start + IntersectionTime * Dir.
  * @return			true if the line intersected the triangle
  */
-FORCEINLINE bool appLineCheckTriangle(const FVector4& Start, const FVector4& End, const FVector4& Dir, const FVector4& V0, const FVector4& V1, const FVector4& V2, const FVector4& Normal, float& IntersectionTime)
+inline bool appLineCheckTriangle(const FVector4& Start, const FVector4& End, const FVector4& Dir, const FVector4& V0, const FVector4& V1, const FVector4& V2, const FVector4& Normal, float& IntersectionTime)
 {
 	const float StartDist = FPlane(Normal).PlaneDot(Start);
 	const float EndDist = FPlane(Normal).PlaneDot(End);
@@ -414,7 +414,7 @@ struct TkDOPNode
 	/**
 	 * Inits the data to no child nodes and an inverted volume
 	 */
-	FORCEINLINE TkDOPNode()
+	inline TkDOPNode()
 	{
 		n.LeftNode = ((KDOP_IDX_TYPE) -1);
         n.RightNode = ((KDOP_IDX_TYPE) -1);
@@ -652,7 +652,7 @@ struct TkDOPNode
 	 * @param	Check				Information about the ray to trace
 	 * @param	HitTime	[out]	Time of hit
 	 */
-	FORCEINLINE void LineCheckBounds(TkDOPLineCollisionCheck<COLL_DATA_PROVIDER,KDOP_IDX_TYPE>& Check, FVector4& HitTime, int32 NodeHit[4] ) const
+	inline void LineCheckBounds(TkDOPLineCollisionCheck<COLL_DATA_PROVIDER,KDOP_IDX_TYPE>& Check, FVector4& HitTime, int32 NodeHit[4] ) const
 	{
 #define PLAIN_C 0
 #if PLAIN_C
@@ -1111,7 +1111,7 @@ template <typename COLL_DATA_PROVIDER, typename KDOP_IDX_TYPE> struct TkDOPLineC
 	 * Transforms the local hit normal into a world space normal using the transpose
 	 * adjoint and flips the normal if need be
 	 */
-	FORCEINLINE FVector4 GetHitNormal(void)
+	inline FVector4 GetHitNormal(void)
 	{
 		// Transform the hit back into world space using the transpose adjoint
 		FVector4 Normal = TkDOPCollisionCheck<COLL_DATA_PROVIDER,KDOP_IDX_TYPE>::CollDataProvider.GetLocalToWorldTransposeAdjoint().TransformVector(LocalHitNormal).GetSafeNormal();

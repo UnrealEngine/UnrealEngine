@@ -24,14 +24,14 @@ public:
 	ENGINE_API void RefreshCurrentFrameResolutionFraction_RenderThread();
 
 	/** Returns the view fraction that should be used for current frame. */
-	FORCEINLINE DynamicRenderScaling::TMap<float> QueryCurrentFrameResolutionFractions() const
+	inline DynamicRenderScaling::TMap<float> QueryCurrentFrameResolutionFractions() const
 	{
 		check(IsInParallelRenderingThread());
 		return QueryCurrentFrameResolutionFractions_Internal();
 	}
 
 	/** Returns a non thread safe approximation of the current resolution fraction applied on render thread. */
-	FORCEINLINE DynamicRenderScaling::TMap<float> GetResolutionFractionsApproximation_GameThread() const
+	inline DynamicRenderScaling::TMap<float> GetResolutionFractionsApproximation_GameThread() const
 	{
 		check(IsInGameThread());
 		return QueryCurrentFrameResolutionFractions_Internal();

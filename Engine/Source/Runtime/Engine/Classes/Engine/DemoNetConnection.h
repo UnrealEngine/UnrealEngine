@@ -56,13 +56,13 @@ public:
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 
 	/** @return The DemoRecording driver object */
-	FORCEINLINE class UDemoNetDriver* GetDriver()
+	inline class UDemoNetDriver* GetDriver()
 	{
 		return (UDemoNetDriver*)Driver;
 	}
 
 	/** @return The DemoRecording driver object */
-	FORCEINLINE const class UDemoNetDriver* GetDriver() const
+	inline const class UDemoNetDriver* GetDriver() const
 	{
 		return (UDemoNetDriver*)Driver;
 	}

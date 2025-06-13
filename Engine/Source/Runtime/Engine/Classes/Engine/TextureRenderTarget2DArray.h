@@ -91,7 +91,7 @@ class UTextureRenderTarget2DArray : public UTextureRenderTarget
 	virtual EMaterialValueType GetMaterialType() const override;
 	//~ End UTexture Interface.
 
-	FORCEINLINE int32 GetNumMips() const
+	inline int32 GetNumMips() const
 	{
 		return 1;
 	}

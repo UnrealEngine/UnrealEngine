@@ -1853,7 +1853,7 @@ public:
 	ENGINE_API bool VerifyMembersChecks() const;
 #endif
 
-	FORCEINLINE bool AllowGPUParticleUpdate() const { return !bIsPlanarReflection && !bIsSceneCapture && !bIsReflectionCapture; }
+	inline bool AllowGPUParticleUpdate() const { return !bIsPlanarReflection && !bIsSceneCapture && !bIsReflectionCapture; }
 
 	/** Transforms a point from world-space to the view's screen-space. */
 	ENGINE_API FVector4 WorldToScreen(const FVector& WorldPoint) const;
@@ -2453,26 +2453,26 @@ public:
 	int32 ViewModeParam;
 	FName ViewModeParamName;
 
-	FORCEINLINE EDebugViewShaderMode GetDebugViewShaderMode() const { return DebugViewShaderMode; }
-	FORCEINLINE int32 GetViewModeParam() const { return ViewModeParam; }
-	FORCEINLINE const FName& GetViewModeParamName() const { return ViewModeParamName; }
+	inline EDebugViewShaderMode GetDebugViewShaderMode() const { return DebugViewShaderMode; }
+	inline int32 GetViewModeParam() const { return ViewModeParam; }
+	inline const FName& GetViewModeParamName() const { return ViewModeParamName; }
 	ENGINE_API EDebugViewShaderMode ChooseDebugViewShaderMode() const;
-	FORCEINLINE bool UseDebugViewPS() const { return DebugViewShaderMode != DVSM_None; }
+	inline bool UseDebugViewPS() const { return DebugViewShaderMode != DVSM_None; }
 #else
-	FORCEINLINE EDebugViewShaderMode GetDebugViewShaderMode() const { return DVSM_None; }
-	FORCEINLINE int32 GetViewModeParam() const { return -1; }
-	FORCEINLINE FName GetViewModeParamName() const { return NAME_None; }
-	FORCEINLINE bool UseDebugViewPS() const { return false; }
+	inline EDebugViewShaderMode GetDebugViewShaderMode() const { return DVSM_None; }
+	inline int32 GetViewModeParam() const { return -1; }
+	inline FName GetViewModeParamName() const { return NAME_None; }
+	inline bool UseDebugViewPS() const { return false; }
 #endif
 
 	/** Returns whether the screen percentage show flag is supported or not for this view family. */
 	ENGINE_API bool SupportsScreenPercentage() const;
 
-	FORCEINLINE bool AllowTranslucencyAfterDOF() const { return bAllowTranslucencyAfterDOF; }
+	inline bool AllowTranslucencyAfterDOF() const { return bAllowTranslucencyAfterDOF; }
 
-	FORCEINLINE bool AllowStandardTranslucencySeparated() const { return bAllowStandardTranslucencySeparated; }
+	inline bool AllowStandardTranslucencySeparated() const { return bAllowStandardTranslucencySeparated; }
 
-	FORCEINLINE const ISceneViewFamilyScreenPercentage* GetScreenPercentageInterface() const
+	inline const ISceneViewFamilyScreenPercentage* GetScreenPercentageInterface() const
 	{
 		return ScreenPercentageInterface;
 	}
@@ -2486,14 +2486,14 @@ public:
 	 * The renderer reserves the right to delete and replace the view family's screen percentage interface
 	 * for testing purposes with the r.Test.OverrideScreenPercentageInterface CVar.
 	 */
-	FORCEINLINE void SetScreenPercentageInterface(ISceneViewFamilyScreenPercentage* InScreenPercentageInterface)
+	inline void SetScreenPercentageInterface(ISceneViewFamilyScreenPercentage* InScreenPercentageInterface)
 	{
 		check(InScreenPercentageInterface);
 		checkf(ScreenPercentageInterface == nullptr, TEXT("View family already had a screen percentage interface assigned."));
 		ScreenPercentageInterface = InScreenPercentageInterface;
 	}
 
-	FORCEINLINE void SetScreenPercentageInterface_Unchecked(ISceneViewFamilyScreenPercentage* InScreenPercentageInterface)
+	inline void SetScreenPercentageInterface_Unchecked(ISceneViewFamilyScreenPercentage* InScreenPercentageInterface)
 	{
 		ScreenPercentageInterface = InScreenPercentageInterface;
 	}
@@ -2535,38 +2535,38 @@ public:
 		return ViewExtensionData;
 	}
 
-	FORCEINLINE void SetTemporalUpscalerInterface(UE::Renderer::Private::ITemporalUpscaler* InTemporalUpscalerInterface)
+	inline void SetTemporalUpscalerInterface(UE::Renderer::Private::ITemporalUpscaler* InTemporalUpscalerInterface)
 	{
 		check(InTemporalUpscalerInterface);
 		checkf(TemporalUpscalerInterface == nullptr, TEXT("View family already had a temporal upscaler assigned."));
 		TemporalUpscalerInterface = InTemporalUpscalerInterface;
 	}
 
-	FORCEINLINE const UE::Renderer::Private::ITemporalUpscaler* GetTemporalUpscalerInterface() const
+	inline const UE::Renderer::Private::ITemporalUpscaler* GetTemporalUpscalerInterface() const
 	{
 		return TemporalUpscalerInterface;
 	}
 
-	FORCEINLINE void SetPrimarySpatialUpscalerInterface(ISpatialUpscaler* InSpatialUpscalerInterface)
+	inline void SetPrimarySpatialUpscalerInterface(ISpatialUpscaler* InSpatialUpscalerInterface)
 	{
 		check(InSpatialUpscalerInterface);
 		checkf(PrimarySpatialUpscalerInterface == nullptr, TEXT("View family already had a primary spatial upscaler assigned."));
 		PrimarySpatialUpscalerInterface = InSpatialUpscalerInterface;
 	}
 
-	FORCEINLINE const ISpatialUpscaler* GetPrimarySpatialUpscalerInterface() const
+	inline const ISpatialUpscaler* GetPrimarySpatialUpscalerInterface() const
 	{
 		return PrimarySpatialUpscalerInterface;
 	}
 
-	FORCEINLINE void SetSecondarySpatialUpscalerInterface(ISpatialUpscaler* InSpatialUpscalerInterface)
+	inline void SetSecondarySpatialUpscalerInterface(ISpatialUpscaler* InSpatialUpscalerInterface)
 	{
 		check(InSpatialUpscalerInterface);
 		checkf(SecondarySpatialUpscalerInterface == nullptr, TEXT("View family already had a secondary spatial upscaler assigned."));
 		SecondarySpatialUpscalerInterface = InSpatialUpscalerInterface;
 	}
 
-	FORCEINLINE const ISpatialUpscaler* GetSecondarySpatialUpscalerInterface() const
+	inline const ISpatialUpscaler* GetSecondarySpatialUpscalerInterface() const
 	{
 		return SecondarySpatialUpscalerInterface;
 	}

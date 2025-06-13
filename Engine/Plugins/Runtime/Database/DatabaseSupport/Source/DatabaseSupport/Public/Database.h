@@ -153,22 +153,22 @@ public:
 		}
 
 		/** Conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
+		inline explicit operator bool() const
 		{ 
 			return !RecordSet->IsAtEnd(); 
 		}
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const 
+		inline bool operator !() const 
 		{
 			return !(bool)*this;
 		}
 
 		// Access operators
-		FORCEINLINE FDataBaseRecordSet* operator*() const
+		inline FDataBaseRecordSet* operator*() const
 		{
 			return RecordSet;
 		}
-		FORCEINLINE FDataBaseRecordSet* operator->() const
+		inline FDataBaseRecordSet* operator->() const
 		{
 			return RecordSet;
 		}

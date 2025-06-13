@@ -311,12 +311,12 @@ public:
 	virtual ~FGPUBaseSkinVertexFactory() {}
 
 	/** accessor */
-	FORCEINLINE FShaderDataType& GetShaderData()
+	inline FShaderDataType& GetShaderData()
 	{
 		return ShaderData;
 	}
 
-	FORCEINLINE const FShaderDataType& GetShaderData() const
+	inline const FShaderDataType& GetShaderData() const
 	{
 		return ShaderData;
 	}
@@ -600,12 +600,12 @@ public:
 	virtual ~FGPUBaseSkinAPEXClothVertexFactory() {}
 
 	/** accessor */
-	FORCEINLINE ClothShaderType& GetClothShaderData()
+	inline ClothShaderType& GetClothShaderData()
 	{
 		return ClothShaderData;
 	}
 
-	FORCEINLINE const ClothShaderType& GetClothShaderData() const
+	inline const ClothShaderType& GetClothShaderData() const
 	{
 		return ClothShaderData;
 	}

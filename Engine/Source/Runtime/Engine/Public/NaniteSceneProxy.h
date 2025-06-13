@@ -80,12 +80,12 @@ struct FMaterialAudit
 		, bCompatibleWithLumenCardSharing(false)
 	{}
 
-	FORCEINLINE bool IsValid(bool bAllowMasked) const
+	inline bool IsValid(bool bAllowMasked) const
 	{
 		return !bHasAnyError && !bHasSky && (bAllowMasked || !bHasMasked);
 	}
 
-	FORCEINLINE UMaterialInterface* GetMaterial(int32 MaterialIndex) const
+	inline UMaterialInterface* GetMaterial(int32 MaterialIndex) const
 	{
 		if (Entries.IsValidIndex(MaterialIndex))
 		{
@@ -95,7 +95,7 @@ struct FMaterialAudit
 		return nullptr;
 	}
 
-	FORCEINLINE UMaterialInterface* GetSafeMaterial(int32 MaterialIndex) const
+	inline UMaterialInterface* GetSafeMaterial(int32 MaterialIndex) const
 	{
 		if (Entries.IsValidIndex(MaterialIndex))
 		{
@@ -106,7 +106,7 @@ struct FMaterialAudit
 		return nullptr;
 	}
 
-	FORCEINLINE bool HasPerInstanceRandomID(int32 MaterialIndex) const
+	inline bool HasPerInstanceRandomID(int32 MaterialIndex) const
 	{
 		if (Entries.IsValidIndex(MaterialIndex))
 		{
@@ -116,7 +116,7 @@ struct FMaterialAudit
 		return false;
 	}
 
-	FORCEINLINE bool HasPerInstanceCustomData(int32 MaterialIndex) const
+	inline bool HasPerInstanceCustomData(int32 MaterialIndex) const
 	{
 		if (Entries.IsValidIndex(MaterialIndex))
 		{
@@ -126,7 +126,7 @@ struct FMaterialAudit
 		return false;
 	}
 
-	FORCEINLINE FVector4f GetLocalUVDensities(int32 MaterialIndex) const
+	inline FVector4f GetLocalUVDensities(int32 MaterialIndex) const
 	{
 		if (Entries.IsValidIndex(MaterialIndex))
 		{

@@ -79,7 +79,7 @@ public:
 
 	ENGINE_API void InitLookupTable();
 
-	FORCEINLINE bool HasLookupTable(bool bInitializeIfNeeded = true)
+	inline bool HasLookupTable(bool bInitializeIfNeeded = true)
 	{
 #if WITH_EDITOR
 		if(bInitializeIfNeeded)
@@ -90,7 +90,7 @@ public:
 		return GDistributionType != 0 && !LookupTable.IsEmpty();
 	}
 
-	FORCEINLINE bool OkForParallel()
+	inline bool OkForParallel()
 	{
 		HasLookupTable(); // initialize if required
 		return true; // even if they stay distributions, this should probably be ok as long as nobody is changing them at runtime

@@ -57,42 +57,42 @@ struct FFolder
 		check(ActorFolderGuid.IsValid());
 	}
 
-	FORCEINLINE static UObject* GetRootObjectPtr(const FRootObject& InRootObject)
+	inline static UObject* GetRootObjectPtr(const FRootObject& InRootObject)
 	{
 		return InRootObject.ResolveObjectPtr();
 	}
 
-	FORCEINLINE static bool IsRootObjectValid(const FRootObject& Key)
+	inline static bool IsRootObjectValid(const FRootObject& Key)
 	{
 		return Key != GetInvalidRootObject();
 	}
 
-	FORCEINLINE static FName GetEmptyPath()
+	inline static FName GetEmptyPath()
 	{
 		return NAME_None;
 	}
 
-	FORCEINLINE bool IsRootObjectValid() const
+	inline bool IsRootObjectValid() const
 	{
 		return FFolder::IsRootObjectValid(RootObject);
 	}
 
-	FORCEINLINE ULevel* GetRootObjectAssociatedLevel() const
+	inline ULevel* GetRootObjectAssociatedLevel() const
 	{
 		return FFolder::GetRootObjectAssociatedLevel(RootObject);
 	}
 
-	FORCEINLINE bool IsRootObjectPersistentLevel() const
+	inline bool IsRootObjectPersistentLevel() const
 	{
 		return FFolder::IsRootObjectPersistentLevel(RootObject);
 	}
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return IsRootObjectValid();
 	}
 
-	FORCEINLINE bool IsChildOf(const FFolder& InParent) const
+	inline bool IsChildOf(const FFolder& InParent) const
 	{
 		if (RootObject != InParent.RootObject)
 		{
@@ -101,27 +101,27 @@ struct FFolder
 		return PathIsChildOf(GetPath(), InParent.GetPath());
 	}
 
-	FORCEINLINE bool IsNone() const
+	inline bool IsNone() const
 	{
 		return GetPath().IsNone();
 	}
 
-	FORCEINLINE const FRootObject& GetRootObject() const
+	inline const FRootObject& GetRootObject() const
 	{
 		return RootObject;
 	}
 
-	FORCEINLINE UObject* GetRootObjectPtr() const
+	inline UObject* GetRootObjectPtr() const
 	{
 		return FFolder::GetRootObjectPtr(RootObject);
 	}
 
-	FORCEINLINE const FGuid& GetActorFolderGuid() const
+	inline const FGuid& GetActorFolderGuid() const
 	{
 		return ActorFolderGuid;
 	}
 
-	FORCEINLINE FName GetLeafName() const
+	inline FName GetLeafName() const
 	{
 		FName PathLocal = GetPath();
 		FString PathString = PathLocal.ToString();
@@ -136,22 +136,22 @@ struct FFolder
 		}
 	}
 
-	FORCEINLINE bool operator == (const FFolder& InOther) const
+	inline bool operator == (const FFolder& InOther) const
 	{
 		return (RootObject == InOther.RootObject) && (GetPath() == InOther.GetPath()); // don't check for ActorFolderGuid as it's only used as an accelerator
 	}
 
-	FORCEINLINE bool operator != (const FFolder& InOther) const
+	inline bool operator != (const FFolder& InOther) const
 	{
 		return !operator==(InOther);
 	}
 	
-	FORCEINLINE FString ToString() const
+	inline FString ToString() const
 	{ 
 		return GetPath().ToString();
 	}
 
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FFolder& Folder)
+	inline friend FArchive& operator<<(FArchive& Ar, FFolder& Folder)
 	{
 		check(!Ar.IsPersistent());
 		return Ar << Folder.bPathInitialized << Folder.Path << Folder.RootObject << Folder.ActorFolderGuid;
@@ -197,7 +197,7 @@ private:
 	FRootObject RootObject;
 	mutable FGuid ActorFolderGuid; // Optional : Used to find Level's ActorFolder faster than by using the path
 
-	friend FORCEINLINE uint32 GetTypeHash(const FFolder& InFolder)
+	friend inline uint32 GetTypeHash(const FFolder& InFolder)
 	{
 		return HashCombine(GetTypeHash(InFolder.GetPath()), GetTypeHash(InFolder.GetRootObject()));
 	}

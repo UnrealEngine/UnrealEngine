@@ -43,12 +43,12 @@ struct FInGameCycleHistory
 	int32 FrameIdx = 0;
 
 	/** Adds a number of cycles for the current frame. Thread safe. */
-	FORCEINLINE void AddCycles(uint64 NewCycles)
+	inline void AddCycles(uint64 NewCycles)
 	{
 		CurrFrameCycles += NewCycles;
 	}
 	
-	FORCEINLINE uint64 GetAverageCycles()const
+	inline uint64 GetAverageCycles()const
 	{
 		return CachedAverageCycles.Load();
 	}
@@ -81,12 +81,12 @@ public:
 	ENGINE_API void Tick();
 
 	/** Adds cycles collected from an external helper object. */
-	FORCEINLINE void AddCycles(uint32 Cycles)
+	inline void AddCycles(uint32 Cycles)
 	{
 		return History.AddCycles(Cycles);
 	}
 
-	FORCEINLINE double GetAverageTimeSeconds() const
+	inline double GetAverageTimeSeconds() const
 	{
 		return FPlatformTime::ToSeconds64(History.GetAverageCycles());
 	}
@@ -115,7 +115,7 @@ public:
 	{
 	}
 
-	FORCEINLINE void Begin()
+	inline void Begin()
 	{
 		if (Tracker && FInGamePerformanceTracker::CachedEnabled)
 		{
@@ -130,7 +130,7 @@ public:
 			}
 		}
 	}
-	FORCEINLINE void End()
+	inline void End()
 	{
 		if (Tracker && FInGamePerformanceTracker::CachedEnabled)
 		{

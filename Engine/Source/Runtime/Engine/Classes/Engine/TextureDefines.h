@@ -512,12 +512,12 @@ namespace UE
 namespace TextureDefines
 {
 
-FORCEINLINE bool IsHDR(ETextureSourceFormat Format)
+inline bool IsHDR(ETextureSourceFormat Format)
 {
 	return (Format == TSF_BGRE8 || Format == TSF_RGBA16F || Format == TSF_RGBA32F || Format == TSF_R16F || Format == TSF_R32F);
 }
 
-FORCEINLINE bool IsHDR(TextureCompressionSettings CompressionSettings)
+inline bool IsHDR(TextureCompressionSettings CompressionSettings)
 {
 	switch(CompressionSettings)
 	{
@@ -532,7 +532,7 @@ FORCEINLINE bool IsHDR(TextureCompressionSettings CompressionSettings)
 	}
 }
 
-FORCEINLINE bool IsUncompressed(TextureCompressionSettings CompressionSettings)
+inline bool IsUncompressed(TextureCompressionSettings CompressionSettings)
 {
 	return (CompressionSettings == TC_Grayscale ||
 			CompressionSettings == TC_Displacementmap ||
@@ -546,7 +546,7 @@ FORCEINLINE bool IsUncompressed(TextureCompressionSettings CompressionSettings)
 		);
 }
 
-FORCEINLINE bool ShouldUseGreyScaleEditorVisualization(TextureCompressionSettings CompressionSettings)
+inline bool ShouldUseGreyScaleEditorVisualization(TextureCompressionSettings CompressionSettings)
 {
 	// these formats should do R -> RGB red to gray replication in Editor viz
 	return (CompressionSettings == TC_Grayscale ||

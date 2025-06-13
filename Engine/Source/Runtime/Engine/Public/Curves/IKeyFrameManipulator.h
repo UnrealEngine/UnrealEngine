@@ -26,7 +26,7 @@ public:
 	 * @param InTime		The value of the time to add
 	 * @return A key handle for the new key
 	 */
-	FORCEINLINE FKeyHandle AddKey(TimeTypeRef InTime)
+	inline FKeyHandle AddKey(TimeTypeRef InTime)
 	{
 		return AddKeyImpl(InTime);
 	}
@@ -37,7 +37,7 @@ public:
 	 * @param KeyHandle			Handle to the key to set the time for
 	 * @param NewTime			The time to assign to this key
 	 */
-	FORCEINLINE void SetKeyTime(FKeyHandle KeyHandle, TimeTypeRef NewTime)
+	inline void SetKeyTime(FKeyHandle KeyHandle, TimeTypeRef NewTime)
 	{
 		SetKeyTimeImpl(KeyHandle, NewTime);
 	}
@@ -48,7 +48,7 @@ public:
 	 *
 	 * @param KeyHandle			Handle to the key to remove
 	 */
-	FORCEINLINE void RemoveKey(FKeyHandle KeyHandle)
+	inline void RemoveKey(FKeyHandle KeyHandle)
 	{
 		RemoveKeyImpl(KeyHandle);
 	}
@@ -59,7 +59,7 @@ public:
 	 * @param KeyHandle			Handle to the key to get the time for.
 	 * @return The time that this key exists at, or an empty container if it was not found
 	 */
-	FORCEINLINE TOptional<TimeType> GetKeyTime(FKeyHandle KeyHandle) const
+	inline TOptional<TimeType> GetKeyTime(FKeyHandle KeyHandle) const
 	{
 		return GetKeyTimeImpl(KeyHandle);
 	}
@@ -70,7 +70,7 @@ public:
 	 * @param InPredicate		Predicate function to use when searching
 	 * @return The key's handle if found, or an empty container if not
 	 */
-	FORCEINLINE TOptional<FKeyHandle> FindKey(TimeTypeRef KeyTime, TimeTypeRef KeyTimeTolerance) const
+	inline TOptional<FKeyHandle> FindKey(TimeTypeRef KeyTime, TimeTypeRef KeyTimeTolerance) const
 	{
 		auto Predicate = [=](TimeTypeRef InTime) { return FMath::IsNearlyEqual(KeyTime, KeyTimeTolerance); };
 		return FindKeyImpl(Predicate);
@@ -138,34 +138,34 @@ struct TKeyTimeIterator
 		, Index(0)
 	{}
 
-	FORCEINLINE TKeyTimeIterator& operator++()
+	inline TKeyTimeIterator& operator++()
 	{
 		++Index;
 		return *this;
 	}
 
 	/** conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{ 
 		return Index < Manipulator.KeyTimes->Num();
 	}
 	/** inverse of the "bool" operator */
-	FORCEINLINE bool operator !() const 
+	inline bool operator !() const 
 	{
 		return !(bool)*this;
 	}
 
-	FORCEINLINE bool operator==(const TKeyTimeIterator& RHS) const
+	inline bool operator==(const TKeyTimeIterator& RHS) const
 	{
 		return Manipulator.KeyTimes == RHS.Manipulator.KeyTimes && Index == RHS.Index;
 	}
 
-	FORCEINLINE friend bool operator!=(const TKeyTimeIterator& LHS, const TKeyTimeIterator& RHS)
+	inline friend bool operator!=(const TKeyTimeIterator& LHS, const TKeyTimeIterator& RHS)
 	{
 		return !(LHS == RHS);
 	}
 
-	FORCEINLINE TimeType operator*() const
+	inline TimeType operator*() const
 	{
 		return (*Manipulator.KeyTimes)[Index];
 	}
@@ -185,13 +185,13 @@ struct TKeyTimeIterator
 		return Manipulator.KeyTimes->Num();
 	}
 
-	FORCEINLINE friend TKeyTimeIterator<TimeType> begin(const TKeyTimeIterator<TimeType>& Iter)
+	inline friend TKeyTimeIterator<TimeType> begin(const TKeyTimeIterator<TimeType>& Iter)
 	{
 		TKeyTimeIterator<TimeType> NewIter = Iter;
 		NewIter.Index = Iter.GetStartIndex();
 		return NewIter;
 	}
-	FORCEINLINE friend TKeyTimeIterator<TimeType> end  (const TKeyTimeIterator<TimeType>& Iter)
+	inline friend TKeyTimeIterator<TimeType> end  (const TKeyTimeIterator<TimeType>& Iter)
 	{
 		TKeyTimeIterator<TimeType> NewIter = Iter;
 		NewIter.Index = NewIter.GetEndIndex();

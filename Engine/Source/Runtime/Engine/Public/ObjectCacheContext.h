@@ -47,14 +47,14 @@ public:
 	{
 	}
 
-	FORCEINLINE const int32 IsEmpty() const { return ArrayView.IsEmpty(); }
+	inline const int32 IsEmpty() const { return ArrayView.IsEmpty(); }
 
 	/**
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	FORCEINLINE T** begin() const { return ArrayView.begin(); }
-	FORCEINLINE T** end() const { return ArrayView.end(); }
+	inline T** begin() const { return ArrayView.begin(); }
+	inline T** end() const { return ArrayView.end(); }
 
 protected:
 	/** Sometimes, a copy might be necessary to maintain thread-safety */

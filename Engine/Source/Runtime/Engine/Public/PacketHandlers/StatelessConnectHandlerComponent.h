@@ -266,7 +266,7 @@ public:
 	 * @param Address					The address (including port, for UIpNetDriver) being checked
 	 * @param bOutRestartedHandshake	Whether or not the passed challenge, was a restarted handshake for an existing NetConnection
 	 */
-	FORCEINLINE bool HasPassedChallenge(const TSharedPtr<const FInternetAddr>& Address, bool& bOutRestartedHandshake) const
+	inline bool HasPassedChallenge(const TSharedPtr<const FInternetAddr>& Address, bool& bOutRestartedHandshake) const
 	{
 		bOutRestartedHandshake = bRestartedHandshake;
 
@@ -280,7 +280,7 @@ public:
 	 * @param OutServerSequence		Outputs the initial sequence for the server
 	 * @param OutClientSequence		Outputs the initial sequence for the client
 	 */
-	FORCEINLINE void GetChallengeSequence(int32& OutServerSequence, int32& OutClientSequence) const
+	inline void GetChallengeSequence(int32& OutServerSequence, int32& OutClientSequence) const
 	{
 		OutServerSequence = LastServerSequence;
 		OutClientSequence = LastClientSequence;
@@ -292,7 +292,7 @@ public:
 	 * @param NetConnComponent	The NetConnection StatelessConnectHandlerComponent, which is being checked for a match
 	 * @return					Whether or not the specified component, belongs to the client which restarted the handshake
 	 */
-	FORCEINLINE bool DoesRestartedHandshakeMatch(StatelessConnectHandlerComponent& NetConnComponent) const
+	inline bool DoesRestartedHandshakeMatch(StatelessConnectHandlerComponent& NetConnComponent) const
 	{
 		return FMemory::Memcmp(AuthorisedCookie, NetConnComponent.AuthorisedCookie, COOKIE_BYTE_SIZE) == 0;
 	}
@@ -300,7 +300,7 @@ public:
 	/**
 	 * Used to reset cached handshake success/fail state, when done processing it
 	 */
-	FORCEINLINE void ResetChallengeData()
+	inline void ResetChallengeData()
 	{
 		LastChallengeSuccessAddress = nullptr;
 		bRestartedHandshake = false;

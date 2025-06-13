@@ -108,12 +108,12 @@ public:
 	 * @param NewAxisStyle The new style to draw the axes with.
 	 * @param NewDataStyle The new style to draw the data with.
 	 */
-	FORCEINLINE void SetStyles(EGraphAxisStyle::Type NewAxisStyle, EGraphDataStyle::Type NewDataStyle) { AxisStyle = NewAxisStyle; DataStyle = NewDataStyle; }
+	inline void SetStyles(EGraphAxisStyle::Type NewAxisStyle, EGraphDataStyle::Type NewDataStyle) { AxisStyle = NewAxisStyle; DataStyle = NewDataStyle; }
 
 	/** Set the color of the axes.
 	 * @param NewAxesColor The colour to set the axes to.
 	*/
-	FORCEINLINE void SetAxesColor(FLinearColor NewAxesColor) { AxesColor = NewAxesColor; }
+	inline void SetAxesColor(FLinearColor NewAxesColor) { AxesColor = NewAxesColor; }
 
 	/** Set The size of the graph.
 	 * @param MinX The normalized minimum X extent of the graph.
@@ -152,7 +152,7 @@ public:
 	 * @param NewNumXNotches The number of notches/divisions to display on the graph on the X axis.
 	 * @param NewNumYNotches The number of notches/divisions to display on the graph on the Y axis.
 	 */
-	FORCEINLINE void SetNotchesPerAxis(int NewNumXNotches, int NewNumYNotches) { NumXNotches = NewNumXNotches; NumYNotches = NewNumYNotches; }
+	inline void SetNotchesPerAxis(int NewNumXNotches, int NewNumYNotches) { NumXNotches = NewNumXNotches; NumYNotches = NewNumYNotches; }
 
 	/** Set the number of graph lines.
 	 * @param NumDataLines The number of lines to plot on this graph.

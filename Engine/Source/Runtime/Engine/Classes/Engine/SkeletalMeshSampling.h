@@ -184,12 +184,12 @@ struct FSkeletalMeshSamplingInfo
 	/** True if this LOD is enabled for the whole mesh or a named region. */
 	ENGINE_API bool IsSamplingEnabled(const USkeletalMesh* OwnerMesh, int32 LODIndex)const;
 
-	FORCEINLINE const FSkeletalMeshSamplingLODBuiltData& GetWholeMeshLODBuiltData(int32 LODIndex)const
+	inline const FSkeletalMeshSamplingLODBuiltData& GetWholeMeshLODBuiltData(int32 LODIndex)const
 	{
 		return BuiltData.WholeMeshBuiltData[LODIndex];
 	}
 
-	FORCEINLINE int32 IndexOfRegion(FName RegionName)const
+	inline int32 IndexOfRegion(FName RegionName)const
 	{
 		return Regions.IndexOfByPredicate([&RegionName](const FSkeletalMeshSamplingRegion& CheckRegion)
 		{
@@ -197,12 +197,12 @@ struct FSkeletalMeshSamplingInfo
 		});
 	}
 
-	FORCEINLINE const FSkeletalMeshSamplingRegion& GetRegion(int32 RegionIdx) const
+	inline const FSkeletalMeshSamplingRegion& GetRegion(int32 RegionIdx) const
 	{
 		return Regions[RegionIdx]; 
 	}
 
-	FORCEINLINE const FSkeletalMeshSamplingRegion* GetRegion(FName RegionName) const
+	inline const FSkeletalMeshSamplingRegion* GetRegion(FName RegionName) const
 	{
 		int32 RegionIndex = IndexOfRegion(RegionName);
 		if (RegionIndex != INDEX_NONE)
@@ -212,17 +212,17 @@ struct FSkeletalMeshSamplingInfo
 		return nullptr;
 	}
 
-	FORCEINLINE const FSkeletalMeshSamplingBuiltData& GetBuiltData()const
+	inline const FSkeletalMeshSamplingBuiltData& GetBuiltData()const
 	{
 		return BuiltData;
 	}
 
-	FORCEINLINE const FSkeletalMeshSamplingRegionBuiltData& GetRegionBuiltData(int32 RegionIndex)const
+	inline const FSkeletalMeshSamplingRegionBuiltData& GetRegionBuiltData(int32 RegionIndex)const
 	{
 		return BuiltData.RegionBuiltData[RegionIndex];
 	}
 
-	FORCEINLINE const FSkeletalMeshSamplingRegionBuiltData* GetRegionBuiltData(FName RegionName)const
+	inline const FSkeletalMeshSamplingRegionBuiltData* GetRegionBuiltData(FName RegionName)const
 	{
 		int32 RegionIndex = IndexOfRegion(RegionName);
 		if (RegionIndex != INDEX_NONE)

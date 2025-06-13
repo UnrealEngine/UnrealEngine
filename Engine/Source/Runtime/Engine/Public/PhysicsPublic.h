@@ -174,7 +174,7 @@ void ClearTorques_AssumesLocked(FBodyInstance* BodyInstance, bool bAllowSubstepp
 /**
 * Return true if we should be running in single threaded mode, ala dedicated server
 **/
-FORCEINLINE bool PhysSingleThreadedMode()
+inline bool PhysSingleThreadedMode()
 {
 	if (IsRunningDedicatedServer() || !FApp::ShouldUseThreadingForPerformance() || FPlatformMisc::NumberOfCores() < 3 || !FPlatformProcess::SupportsMultithreading() || FParse::Param(FCommandLine::Get(), TEXT("SingleThreadedPhysics")))
 	{

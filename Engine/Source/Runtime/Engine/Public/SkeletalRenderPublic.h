@@ -267,12 +267,12 @@ public:
 	/**
 	 * Return the ID of the component to which the skeletal mesh object belongs to.
 	 */
-	FORCEINLINE uint32 GetComponentId() const { return ComponentId; }
+	inline uint32 GetComponentId() const { return ComponentId; }
 
-	FORCEINLINE TStatId GetStatId() const { return StatId; }
+	inline TStatId GetStatId() const { return StatId; }
 
 	/** Get the skeletal mesh resource for which this mesh object was created. */
-	FORCEINLINE FSkeletalMeshRenderData& GetSkeletalMeshRenderData() const { return *SkeletalMeshRenderData; }
+	inline FSkeletalMeshRenderData& GetSkeletalMeshRenderData() const { return *SkeletalMeshRenderData; }
 
 	FColor GetSkinCacheVisualizationDebugColor(const FName& GPUSkinCacheVisualizationMode, uint32 SectionIndex) const;
 

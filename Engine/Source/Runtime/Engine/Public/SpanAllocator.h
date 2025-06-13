@@ -60,7 +60,7 @@ public:
 	}
 
 	// Free an already allocated range.  
-	FORCEINLINE void Free(int32 BaseOffset, int32 Num = 1)
+	inline void Free(int32 BaseOffset, int32 Num = 1)
 	{
 		checkSlow(BaseOffset + Num <= CurrentMaxSize);
 		checkSlow(Num <= CurrentSize);
@@ -72,22 +72,22 @@ public:
 
 	ENGINE_API void Empty();
 
-	FORCEINLINE int32 GetSparselyAllocatedSize() const
+	inline int32 GetSparselyAllocatedSize() const
 	{
 		return CurrentSize;
 	}
 
-	FORCEINLINE int32 GetMaxSize() const
+	inline int32 GetMaxSize() const
 	{
 		return bGrowOnly ? PeakMaxSize : CurrentMaxSize;
 	}
 
-	FORCEINLINE int32 GetNumFreeSpans() const
+	inline int32 GetNumFreeSpans() const
 	{
 		return FreeSpans.Num() + PendingFreeSpans.Num();
 	}
 
-	FORCEINLINE int32 GetNumPendingFreeSpans() const
+	inline int32 GetNumPendingFreeSpans() const
 	{
 		return PendingFreeSpans.Num();
 	}

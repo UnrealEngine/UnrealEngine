@@ -318,7 +318,7 @@ struct FCurveTableRowHandle
 	ENGINE_API void PostSerialize(const FArchive& Ar);
 
 	/** Used so we can have a TMap of this struct */
-	FORCEINLINE friend uint32 GetTypeHash(const FCurveTableRowHandle& Handle)
+	inline friend uint32 GetTypeHash(const FCurveTableRowHandle& Handle)
 	{
 		return HashCombine(GetTypeHash(Handle.RowName), PointerHash(Handle.CurveTable));
 	}

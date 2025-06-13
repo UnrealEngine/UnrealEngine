@@ -36,13 +36,13 @@ public:
 	/**
 	Takes two random values (0...1) and returns the corresponding element index.
 	*/
-	FORCEINLINE int32 GetEntryIndex(float R0, float R1)const
+	inline int32 GetEntryIndex(float R0, float R1)const
 	{
 		int32 Idx = (int32)(R0 * float(Prob.Num()));
 		return R1 < Prob[Idx] ? Idx : Alias[Idx];
 	}
 
-	FORCEINLINE float GetTotalWeight()const { return TotalWeight; }
+	inline float GetTotalWeight()const { return TotalWeight; }
 
 	ENGINE_API virtual void Initialize();
 

@@ -61,7 +61,7 @@ public:
 	//~ End UShapeComponent Interface
 
 	// Sets the box extents without triggering a render or physics update.
-	FORCEINLINE void InitBoxExtent(const FVector& InBoxExtent) { BoxExtent = InBoxExtent; }
+	inline void InitBoxExtent(const FVector& InBoxExtent) { BoxExtent = InBoxExtent; }
 
 #if WITH_EDITOR
 	FEngineShowFlags GetShowFlags() const { return ShowFlags; }
@@ -72,12 +72,12 @@ public:
 
 // ----------------- INLINES ---------------
 
-FORCEINLINE FVector UBoxComponent::GetScaledBoxExtent() const
+inline FVector UBoxComponent::GetScaledBoxExtent() const
 {
 	return BoxExtent * GetComponentTransform().GetScale3D();
 }
 
-FORCEINLINE FVector UBoxComponent::GetUnscaledBoxExtent() const
+inline FVector UBoxComponent::GetUnscaledBoxExtent() const
 {
 	return BoxExtent;
 }

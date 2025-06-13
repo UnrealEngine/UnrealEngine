@@ -247,12 +247,12 @@ public:
 	bool StartTravel(UWorld* InCurrentWorld, const FURL& InURL);
 
 	/** @return whether a transition is already in progress */
-	FORCEINLINE bool IsInTransition() const
+	inline bool IsInTransition() const
 	{
 		return bTransitionInProgress;
 	}
 	/** @return if current transition has switched to the default map; returns false if no transition is in progress */
-	FORCEINLINE bool HasSwitchedToDefaultMap() const
+	inline bool HasSwitchedToDefaultMap() const
 	{
 		return IsInTransition() && bSwitchedToDefaultMap;
 	}
@@ -569,11 +569,11 @@ struct FWorldAsyncTraceState
 	UE_API FWorldAsyncTraceState();
 
 	/** Get the Buffer for input Frame */
-	FORCEINLINE AsyncTraceData& GetBufferForFrame        (int32 Frame) { return DataBuffer[ Frame             % 2]; }
+	inline AsyncTraceData& GetBufferForFrame        (int32 Frame) { return DataBuffer[ Frame             % 2]; }
 	/** Get the Buffer for Current Frame */
-	FORCEINLINE AsyncTraceData& GetBufferForCurrentFrame ()            { return DataBuffer[ CurrentFrame      % 2]; }
+	inline AsyncTraceData& GetBufferForCurrentFrame ()            { return DataBuffer[ CurrentFrame      % 2]; }
 	/** Get the Buffer for Previous Frame */
-	FORCEINLINE AsyncTraceData& GetBufferForPreviousFrame()            { return DataBuffer[(CurrentFrame + 1) % 2]; }
+	inline AsyncTraceData& GetBufferForPreviousFrame()            { return DataBuffer[(CurrentFrame + 1) % 2]; }
 
 	/** Async Trace Data Buffer Array. For now we only saves 2 frames. **/
 	AsyncTraceData DataBuffer[2];
@@ -1207,8 +1207,8 @@ private:
 public:
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FORCEINLINE ERHIFeatureLevel::Type GetFeatureLevel() const{ return FeatureLevel; }
-	FORCEINLINE void SetFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel) { FeatureLevel = InFeatureLevel; }
+	inline ERHIFeatureLevel::Type GetFeatureLevel() const{ return FeatureLevel; }
+	inline void SetFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel) { FeatureLevel = InFeatureLevel; }
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** View locations rendered in the previous frame, if any. */
@@ -2624,9 +2624,9 @@ private:
 public:
 
 	/** NavigationSystem getter */
-	FORCEINLINE UNavigationSystemBase* GetNavigationSystem() { return NavigationSystem; }
+	inline UNavigationSystemBase* GetNavigationSystem() { return NavigationSystem; }
 	/** NavigationSystem const getter */
-	FORCEINLINE const UNavigationSystemBase* GetNavigationSystem() const { return NavigationSystem; }
+	inline const UNavigationSystemBase* GetNavigationSystem() const { return NavigationSystem; }
 
 	/** AISystem getter. if AISystem is missing it tries to create one and returns the result.
 	 *	@NOTE the result can be NULL, for example on client games or if no AI module or AISystem class have not been specified
@@ -2634,14 +2634,14 @@ public:
 	UE_API UAISystemBase* CreateAISystem();
 
 	/** AISystem getter */
-	FORCEINLINE UAISystemBase* GetAISystem() { return AISystem; }
+	inline UAISystemBase* GetAISystem() { return AISystem; }
 	/** AISystem const getter */
-	FORCEINLINE const UAISystemBase* GetAISystem() const { return AISystem; }
+	inline const UAISystemBase* GetAISystem() const { return AISystem; }
 	
 	/** Avoidance manager getter */
-	FORCEINLINE class UAvoidanceManager* GetAvoidanceManager() { return AvoidanceManager; }
+	inline class UAvoidanceManager* GetAvoidanceManager() { return AvoidanceManager; }
 	/** Avoidance manager getter */
-	FORCEINLINE const class UAvoidanceManager* GetAvoidanceManager() const { return AvoidanceManager; }
+	inline const class UAvoidanceManager* GetAvoidanceManager() const { return AvoidanceManager; }
 
 	/** Returns an iterator for the controller list. */
 	UE_API FConstControllerIterator GetControllerIterator() const;
@@ -3889,7 +3889,7 @@ public:
 	 * Used to get a net driver object.
 	 * @return a pointer to the net driver or NULL if no driver is available.
 	 */
-	FORCEINLINE_DEBUGGABLE UNetDriver* GetNetDriver() const
+	inline UNetDriver* GetNetDriver() const
 	{
 		return NetDriver;
 	}
@@ -4201,7 +4201,7 @@ public:
 	 * returns nullptr if the Subsystem cannot be found or the GameInstance is null
 	 */
 	template <typename TSubsystemClass>
-	static FORCEINLINE TSubsystemClass* GetSubsystem(const UWorld* World)
+	static inline TSubsystemClass* GetSubsystem(const UWorld* World)
 	{
 		if (World)
 		{
@@ -4224,7 +4224,7 @@ public:
 	 * returns false if the Subsystem cannot be found or the GameInstance is null
 	 */
 	template <typename TSubsystemClass>
-	static FORCEINLINE bool HasSubsystem(const UWorld* World)
+	static inline bool HasSubsystem(const UWorld* World)
 	{
 		return GetSubsystem<TSubsystemClass>(World) != nullptr;
 	}
@@ -4351,7 +4351,7 @@ public:
 	/** If the specified package contains a redirector to a UWorld, that UWorld is returned. Otherwise, nullptr is returned. */
 	static UE_API UWorld* FollowWorldRedirectorInPackage(UPackage* Package, UObjectRedirector** OptionalOutRedirector = nullptr);
 
-	FORCEINLINE FWorldPSCPool& GetPSCPool() { return PSCPool; }
+	inline FWorldPSCPool& GetPSCPool() { return PSCPool; }
 
 	private:
 
@@ -4558,80 +4558,80 @@ private:
 //////////////////////////////////////////////////////////////////////////
 // UWorld inlines:
 
-FORCEINLINE_DEBUGGABLE double UWorld::GetTimeSeconds() const
+inline double UWorld::GetTimeSeconds() const
 {
 	return TimeSeconds;
 }
 
-FORCEINLINE_DEBUGGABLE double UWorld::GetUnpausedTimeSeconds() const
+inline double UWorld::GetUnpausedTimeSeconds() const
 {
 	return UnpausedTimeSeconds;
 }
 
-FORCEINLINE_DEBUGGABLE double UWorld::GetRealTimeSeconds() const
+inline double UWorld::GetRealTimeSeconds() const
 {
 	checkSlow(!IsInActualRenderingThread());
 	return RealTimeSeconds;
 }
 
-FORCEINLINE_DEBUGGABLE double UWorld::GetAudioTimeSeconds() const
+inline double UWorld::GetAudioTimeSeconds() const
 {
 	return AudioTimeSeconds;
 }
 
-FORCEINLINE_DEBUGGABLE float UWorld::GetDeltaSeconds() const
+inline float UWorld::GetDeltaSeconds() const
 {
 	return DeltaTimeSeconds;
 }
 
-FORCEINLINE_DEBUGGABLE FGameTime UWorld::GetTime() const
+inline FGameTime UWorld::GetTime() const
 {
 	return FGameTime::CreateDilated(
 		RealTimeSeconds, DeltaRealTimeSeconds,
 		TimeSeconds, DeltaTimeSeconds);
 }
 
-FORCEINLINE_DEBUGGABLE double UWorld::TimeSince(double Time) const
+inline double UWorld::TimeSince(double Time) const
 {
 	return GetTimeSeconds() - Time;
 }
 
-FORCEINLINE_DEBUGGABLE FConstPhysicsVolumeIterator UWorld::GetNonDefaultPhysicsVolumeIterator() const
+inline FConstPhysicsVolumeIterator UWorld::GetNonDefaultPhysicsVolumeIterator() const
 {
 	auto Result = NonDefaultPhysicsVolumeList.CreateConstIterator();
 	return (const FConstPhysicsVolumeIterator&)Result;
 }
 
-FORCEINLINE_DEBUGGABLE int32 UWorld::GetNonDefaultPhysicsVolumeCount() const
+inline int32 UWorld::GetNonDefaultPhysicsVolumeCount() const
 {
 	return NonDefaultPhysicsVolumeList.Num();
 }
 
-FORCEINLINE_DEBUGGABLE bool UWorld::ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, const class UPrimitiveComponent* PrimComp, const FVector& Pos, const FRotator& Rot, const FComponentQueryParams& Params, const FCollisionObjectQueryParams& ObjectQueryParams) const
+inline bool UWorld::ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, const class UPrimitiveComponent* PrimComp, const FVector& Pos, const FRotator& Rot, const FComponentQueryParams& Params, const FCollisionObjectQueryParams& ObjectQueryParams) const
 {
 	// Pass through to FQuat version.
 	return ComponentOverlapMulti(OutOverlaps, PrimComp, Pos, Rot.Quaternion(), Params, ObjectQueryParams);
 }
 
-FORCEINLINE_DEBUGGABLE bool UWorld::ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOverlaps, const class UPrimitiveComponent* PrimComp, const FVector& Pos, const FRotator& Rot, ECollisionChannel TraceChannel, const FComponentQueryParams& Params /* = FComponentQueryParams::DefaultComponentQueryParams */, const FCollisionObjectQueryParams& ObjectQueryParams/* =FCollisionObjectQueryParams::DefaultObjectQueryParam */) const
+inline bool UWorld::ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOverlaps, const class UPrimitiveComponent* PrimComp, const FVector& Pos, const FRotator& Rot, ECollisionChannel TraceChannel, const FComponentQueryParams& Params /* = FComponentQueryParams::DefaultComponentQueryParams */, const FCollisionObjectQueryParams& ObjectQueryParams/* =FCollisionObjectQueryParams::DefaultObjectQueryParam */) const
 {
 	// Pass through to FQuat version.
 	return ComponentOverlapMultiByChannel(OutOverlaps, PrimComp, Pos, Rot.Quaternion(), TraceChannel, Params, ObjectQueryParams);
 }
 
-FORCEINLINE_DEBUGGABLE bool UWorld::ComponentSweepMulti(TArray<struct FHitResult>& OutHits, class UPrimitiveComponent* PrimComp, const FVector& Start, const FVector& End, const FRotator& Rot, const FComponentQueryParams& Params) const
+inline bool UWorld::ComponentSweepMulti(TArray<struct FHitResult>& OutHits, class UPrimitiveComponent* PrimComp, const FVector& Start, const FVector& End, const FRotator& Rot, const FComponentQueryParams& Params) const
 {
 	// Pass through to FQuat version.
 	return ComponentSweepMulti(OutHits, PrimComp, Start, End, Rot.Quaternion(), Params);
 }
 
-FORCEINLINE_DEBUGGABLE bool UWorld::ComponentSweepMultiByChannel(TArray<struct FHitResult>& OutHits, class UPrimitiveComponent* PrimComp, const FVector& Start, const FVector& End, const FRotator& Rot, ECollisionChannel TraceChannel, const FComponentQueryParams& Params) const
+inline bool UWorld::ComponentSweepMultiByChannel(TArray<struct FHitResult>& OutHits, class UPrimitiveComponent* PrimComp, const FVector& Start, const FVector& End, const FRotator& Rot, ECollisionChannel TraceChannel, const FComponentQueryParams& Params) const
 {
 	// Pass through to FQuat version.
 	return ComponentSweepMultiByChannel(OutHits, PrimComp, Start, End, Rot.Quaternion(), TraceChannel, Params);
 }
 
-FORCEINLINE_DEBUGGABLE ENetMode UWorld::GetNetMode() const
+inline ENetMode UWorld::GetNetMode() const
 {
 	// IsRunningDedicatedServer() is a compile-time check in optimized non-editor builds.
 	if (IsRunningDedicatedServer())
@@ -4642,7 +4642,7 @@ FORCEINLINE_DEBUGGABLE ENetMode UWorld::GetNetMode() const
 	return InternalGetNetMode();
 }
 
-FORCEINLINE_DEBUGGABLE bool UWorld::IsNetMode(ENetMode Mode) const
+inline bool UWorld::IsNetMode(ENetMode Mode) const
 {
 #if UE_EDITOR
 	// Editor builds are special because of PIE, which can run a dedicated server without the app running with -server.

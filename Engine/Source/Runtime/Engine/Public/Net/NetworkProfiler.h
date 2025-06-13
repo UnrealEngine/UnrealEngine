@@ -535,7 +535,7 @@ public:
 	 */
 	ENGINE_API bool Exec( UWorld * InWorld, const TCHAR* Cmd, FOutputDevice & Ar );
 
-	bool FORCEINLINE IsTrackingEnabled() const { return bIsTrackingEnabled || bShouldTrackingBeEnabled; }
+	bool inline IsTrackingEnabled() const { return bIsTrackingEnabled || bShouldTrackingBeEnabled; }
 	bool IsComparisonTrackingEnabled() const { return (bIsTrackingEnabled || bShouldTrackingBeEnabled) && bIsComparisonTrackingEnabled; }
 
 	/** Return the network profile started delegate */

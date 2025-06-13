@@ -39,7 +39,7 @@ public:
 #if WITH_EDITOR
 	ENGINE_API FIntPoint GetImportedSize() const;
 #else // #if WITH_EDITOR
-	FORCEINLINE FIntPoint GetImportedSize() const
+	inline FIntPoint GetImportedSize() const
 	{
 		return ImportedSize;
 	}
@@ -180,7 +180,7 @@ public:
 	/** Returns the minimum number of mips that must be resident in memory (cannot be streamed). 
 	This does not correctly account for NonStreaming mips and other constraints.
 	This function is not correct and should not be used. */
-	FORCEINLINE int32 GetMinTextureResidentMipCount() const
+	inline int32 GetMinTextureResidentMipCount() const
 	{
 		return FMath::Max(GMinTextureResidentMipCount, GetPlatformData() ? (int32)GetPlatformData()->GetNumMipsInTail() : 0);
 	}

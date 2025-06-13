@@ -704,7 +704,7 @@ public:
 	inline FName GetOwnerName() const { return OwnerName; }
 	inline FName GetResourceName() const { return ResourceName; }
 	inline FName GetLevelName() const { return LevelName; }
-	FORCEINLINE TStatId GetStatId() const 
+	inline TStatId GetStatId() const 
 	{ 
 		return StatId; 
 	}	
@@ -1126,7 +1126,7 @@ public:
 	virtual int32 GetLightMapCoordinateIndex() const { return INDEX_NONE; }
 
 	/** Tell us if this proxy is drawn in game.*/
-	FORCEINLINE bool IsDrawnInGame() const { return DrawInGame; }
+	inline bool IsDrawnInGame() const { return DrawInGame; }
 
 	/**
 	 * Set the drawn in game flag, from the render thread.
@@ -1135,7 +1135,7 @@ public:
 	ENGINE_API void SetDrawnInGame_RenderThread(bool bInDrawInGame);
 
 	/** Tell us if this proxy is drawn in editor.*/
-	FORCEINLINE bool IsDrawnInEditor() const { return DrawInEditor; }
+	inline bool IsDrawnInEditor() const { return DrawInEditor; }
 
 	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const { return 0; }
 

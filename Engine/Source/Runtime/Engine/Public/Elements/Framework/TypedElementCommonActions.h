@@ -48,12 +48,12 @@ public:
 	FTypedElementCommonActionsElement(FTypedElementCommonActionsElement&&) = default;
 	FTypedElementCommonActionsElement& operator=(FTypedElementCommonActionsElement&&) = default;
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return IsSet();
 	}
 
-	FORCEINLINE bool IsSet() const
+	inline bool IsSet() const
 	{
 		return ElementWorldHandle.IsSet()
 			&& CommonActionsCustomization;

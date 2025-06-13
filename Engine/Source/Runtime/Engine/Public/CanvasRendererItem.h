@@ -79,7 +79,7 @@ public:
 	* @param SizeV - tile V size
 	* @param return number of tiles added
 	*/
-	FORCEINLINE int32 AddTile(float X, float Y, float SizeX, float SizeY, float U, float V, float SizeU, float SizeV, FHitProxyId HitProxyId, FColor InColor)
+	inline int32 AddTile(float X, float Y, float SizeX, float SizeY, float U, float V, float SizeU, float SizeV, FHitProxyId HitProxyId, FColor InColor)
 	{
 		return Data->AddTile(X, Y, SizeX, SizeY, U, V, SizeU, SizeV, HitProxyId, InColor);
 	};
@@ -219,7 +219,7 @@ public:
 	*
 	* @param return number of triangles added
 	*/
-	FORCEINLINE int32 AddTriangle(const FCanvasUVTri& Tri, FHitProxyId HitProxyId)
+	inline int32 AddTriangle(const FCanvasUVTri& Tri, FHitProxyId HitProxyId)
 	{
 		return Data->AddTriangle(Tri, HitProxyId);
 	};
@@ -229,7 +229,7 @@ public:
 	 *
 	 * @param NumTriangles Additional number of triangles to reserve space for.
 	 */
-	FORCEINLINE void AddReserveTriangles(int32 NumTriangles)
+	inline void AddReserveTriangles(int32 NumTriangles)
 	{
 		Data->AddReserveTriangles(NumTriangles);
 	}
@@ -239,7 +239,7 @@ public:
 	*
 	* @param NumTriangles Additional number of triangles to reserve space for.
 	*/
-	FORCEINLINE void ReserveTriangles(int32 NumTriangles)
+	inline void ReserveTriangles(int32 NumTriangles)
 	{
 		Data->ReserveTriangles(NumTriangles);
 	}
@@ -268,18 +268,18 @@ private:
 
 		~FRenderData();
 
-		FORCEINLINE int32 AddTriangle(const FCanvasUVTri& Tri, FHitProxyId HitProxyId)
+		inline int32 AddTriangle(const FCanvasUVTri& Tri, FHitProxyId HitProxyId)
 		{
 			FTriangleInst NewTri = { Tri, HitProxyId };
 			return Triangles.Add(NewTri);
 		};
 
-		FORCEINLINE void AddReserveTriangles(int32 NumTriangles)
+		inline void AddReserveTriangles(int32 NumTriangles)
 		{
 			Triangles.Reserve(Triangles.Num() + NumTriangles);
 		}
 
-		FORCEINLINE void ReserveTriangles(int32 NumTriangles)
+		inline void ReserveTriangles(int32 NumTriangles)
 		{
 			Triangles.Reserve(NumTriangles);
 		}

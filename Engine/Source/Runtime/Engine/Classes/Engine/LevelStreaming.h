@@ -180,7 +180,7 @@ ENGINE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FLevelAnnotation() {}
 		FLevelAnnotation(ULevelStreaming* InLevelStreaming) : LevelStreaming(InLevelStreaming){}
 	
-		FORCEINLINE bool IsDefault()
+		inline bool IsDefault()
 		{
 			return !LevelStreaming;
 		}

@@ -68,7 +68,7 @@ public:
 
 public:
 	template <typename TPlatformSettingsClass>
-	FORCEINLINE TPlatformSettingsClass* GetSettingsForPlatform() const
+	inline TPlatformSettingsClass* GetSettingsForPlatform() const
 	{
 		return CastChecked<TPlatformSettingsClass>(GetSettingsForPlatform(TPlatformSettingsClass::StaticClass()));
 	}
@@ -77,7 +77,7 @@ public:
 	static DEVELOPERSETTINGS_API TArray<FName> GetKnownAndEnablePlatformIniNames();
 
 	template <typename TPlatformSettingsClass>
-	FORCEINLINE TArray<TObjectPtr<UPlatformSettings>> GetAllPlatformSettings() const
+	inline TArray<TObjectPtr<UPlatformSettings>> GetAllPlatformSettings() const
 	{
 		return GetAllPlatformSettings(TPlatformSettingsClass::StaticClass());
 	}
@@ -85,7 +85,7 @@ public:
 	DEVELOPERSETTINGS_API TArray<TObjectPtr<UPlatformSettings>> GetAllPlatformSettings(TSubclassOf<UPlatformSettings> SettingsClass) const;
 
 	template <typename TPlatformSettingsClass>
-	FORCEINLINE TPlatformSettingsClass* GetSettingsForPlatform(FName TargetIniPlatformName) const
+	inline TPlatformSettingsClass* GetSettingsForPlatform(FName TargetIniPlatformName) const
 	{
 		return Cast<TPlatformSettingsClass>(GetSettingsForPlatform(TPlatformSettingsClass::StaticClass(), TargetIniPlatformName));
 	}

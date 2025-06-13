@@ -182,16 +182,16 @@ public:
 	}
 
 	/** Return the streaming state of the render resources. Mirrors the state and lowers cache misses. Cleared if there are no resources. */
-	FORCEINLINE const FStreamableRenderResourceState& GetStreamableResourceState() const 
+	inline const FStreamableRenderResourceState& GetStreamableResourceState() const 
 	{ 
 		return CachedSRRState; 
 	}
 
 	/** Whether the current asset render resource is streamable from a gamethread timeline.*/
-	FORCEINLINE bool RenderResourceSupportsStreaming() const { return CachedSRRState.bSupportsStreaming && CachedSRRState.MaxNumLODs > CachedSRRState.NumNonStreamingLODs; }
+	inline bool RenderResourceSupportsStreaming() const { return CachedSRRState.bSupportsStreaming && CachedSRRState.MaxNumLODs > CachedSRRState.NumNonStreamingLODs; }
 
 	/** Whether the current asset render resource is streamable from a gamethread timeline.*/
-	FORCEINLINE bool IsStreamable() const { return StreamingIndex != INDEX_NONE; }
+	inline bool IsStreamable() const { return StreamingIndex != INDEX_NONE; }
 
 	/** Links texture to the texture streaming manager. */
 	ENGINE_API void LinkStreaming();
@@ -201,7 +201,7 @@ public:
 	/** Whether all miplevels of this texture have been fully streamed in, LOD settings permitting. Note that if optional mips are not mounted it will always return false. */
 	ENGINE_API bool IsFullyStreamedIn();
 
-	FORCEINLINE int32 GetStreamingIndex() const { return StreamingIndex; }
+	inline int32 GetStreamingIndex() const { return StreamingIndex; }
 
 	/** Wait for any pending operation (like InitResource and Streaming) to complete. */
 	ENGINE_API void WaitForPendingInitOrStreaming(bool bWaitForLODTransition = false, bool bSendCompletionEvents = false);

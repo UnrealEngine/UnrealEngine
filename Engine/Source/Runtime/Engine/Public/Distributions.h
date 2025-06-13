@@ -73,7 +73,7 @@ struct FDistributionLookupTable
 	/**
 	 * Returns true if the lookup table contains no values.
 	 */
-	FORCEINLINE bool IsEmpty() const
+	inline bool IsEmpty() const
 	{
 		return Values.Num() == 0 || EntryCount == 0;
 	}
@@ -81,7 +81,7 @@ struct FDistributionLookupTable
 	/**
 	 * Computes the number of Values per entry in the table.
 	 */
-	FORCEINLINE float GetValuesPerEntry() const
+	inline float GetValuesPerEntry() const
 	{
 		return (float)(EntryStride - SubEntryStride);
 	}
@@ -89,7 +89,7 @@ struct FDistributionLookupTable
 	/**
 	 * Compute the number of values contained in the table.
 	 */
-	FORCEINLINE float GetValueCount() const
+	inline float GetValueCount() const
 	{
 		return (float)(Values.Num());
 	}
@@ -103,7 +103,7 @@ struct FDistributionLookupTable
 	 * @param Entry2 Out variable that is the second entry (for interpolating)
 	 * @param LerpAlpha Out variable that is the alpha for interpolating between Entry1 and Entry2
 	 */
-	FORCEINLINE void GetEntry( float Time, const float*& Entry1, const float*& Entry2, float& LerpAlpha ) const
+	inline void GetEntry( float Time, const float*& Entry1, const float*& Entry2, float& LerpAlpha ) const
 	{
 		// make time relative to start time
 		Time -= TimeBias;
@@ -219,7 +219,7 @@ struct FRawDistribution
 	ENGINE_API void GetValue1Random(float Time, float* Value, struct FRandomStream* InRandomStream) const;
 	ENGINE_API void GetValue3Random(float Time, float* Value, struct FRandomStream* InRandomStream) const;
 
-	FORCEINLINE bool IsSimple() 
+	inline bool IsSimple() 
 	{
 		return LookupTable.Op == RDO_None;
 	}
@@ -260,7 +260,7 @@ public:
 	 * @param Time - Time at which to sample the distribution.
 	 * @param OutValue - Upon return contains the sampled value.
 	 */
-	FORCEINLINE void GetValue( float Time, float* RESTRICT OutValue ) const
+	inline void GetValue( float Time, float* RESTRICT OutValue ) const
 	{
 		checkDistribution( LookupTable.GetValuesPerEntry() == 1 );
 
@@ -278,7 +278,7 @@ public:
 	 * @param OutValue - Upon return contains the sampled value.
 	 * @param RandomStream - Random stream from which to retrieve random fractions.
 	 */
-	FORCEINLINE void GetRandomValue( float Time, float* RESTRICT OutValue, FRandomStream& RandomStream ) const
+	inline void GetRandomValue( float Time, float* RESTRICT OutValue, FRandomStream& RandomStream ) const
 	{
 		checkDistribution( LookupTable.GetValuesPerEntry() == 1 );
 
@@ -329,7 +329,7 @@ public:
 	 * @param Time - Time at which to sample the distribution.
 	 * @param OutValue - Upon return contains the sampled value.
 	 */
-	FORCEINLINE void GetValue( float Time, float* RESTRICT OutValue ) const
+	inline void GetValue( float Time, float* RESTRICT OutValue ) const
 	{
 		checkDistribution( LookupTable.GetValuesPerEntry() == 3 );
 
@@ -349,7 +349,7 @@ public:
 	 * @param OutValue - Upon return contains the sampled value.
 	 * @param RandomStream - Random stream from which to retrieve random fractions.
 	 */
-	FORCEINLINE void GetRandomValue( float Time, float* RESTRICT OutValue, FRandomStream& RandomStream ) const
+	inline void GetRandomValue( float Time, float* RESTRICT OutValue, FRandomStream& RandomStream ) const
 	{
 		checkDistribution( LookupTable.GetValuesPerEntry() == 3 );
 
@@ -420,7 +420,7 @@ public:
 	 * @param Time - Time at which to sample the distribution.
 	 * @param OutValue - Upon return contains the sampled value.
 	 */
-	FORCEINLINE void GetValue( float Time, float* RESTRICT OutValue ) const
+	inline void GetValue( float Time, float* RESTRICT OutValue ) const
 	{
 		checkDistribution( LookupTable.GetValuesPerEntry() == 4 );
 
@@ -441,7 +441,7 @@ public:
 	 * @param OutValue - Upon return contains the sampled value.
 	 * @param RandomStream - Random stream from which to retrieve random fractions.
 	 */
-	FORCEINLINE void GetRandomValue( float Time, float* RESTRICT OutValue, FRandomStream& RandomStream ) const
+	inline void GetRandomValue( float Time, float* RESTRICT OutValue, FRandomStream& RandomStream ) const
 	{
 		checkDistribution( LookupTable.GetValuesPerEntry() == 4 );
 

@@ -63,7 +63,7 @@ struct FSimpleMemberReference
 	}
 };
 
-FORCEINLINE FArchive& operator<<(FArchive& Ar, FSimpleMemberReference& Data)
+inline FArchive& operator<<(FArchive& Ar, FSimpleMemberReference& Data)
 {
 	Ar << Data.MemberParent;
 	Ar << Data.MemberName;
@@ -126,10 +126,10 @@ public:
 	UPROPERTY()
 	uint8 bSerializeAsSinglePrecisionFloat:1;
 
-	FORCEINLINE bool IsContainer() const { return (ContainerType != EPinContainerType::None); }
-	FORCEINLINE bool IsArray() const { return (ContainerType == EPinContainerType::Array); }
-	FORCEINLINE bool IsSet() const { return (ContainerType == EPinContainerType::Set); }
-	FORCEINLINE bool IsMap() const { return (ContainerType == EPinContainerType::Map); }
+	inline bool IsContainer() const { return (ContainerType != EPinContainerType::None); }
+	inline bool IsArray() const { return (ContainerType == EPinContainerType::Array); }
+	inline bool IsSet() const { return (ContainerType == EPinContainerType::Set); }
+	inline bool IsMap() const { return (ContainerType == EPinContainerType::Map); }
 
 public:
 	FEdGraphPinType() 
@@ -421,8 +421,8 @@ public:
 	ENGINE_API void AssignByRefPassThroughConnection(UEdGraphPin* InTargetPin);
 
 	/** Returns the node that owns this pin */
-	FORCEINLINE class UEdGraphNode* GetOwningNode() const { check(OwningNode); return OwningNode; }
-	FORCEINLINE class UEdGraphNode* GetOwningNodeUnchecked() const { return OwningNode; }
+	inline class UEdGraphNode* GetOwningNode() const { check(OwningNode); return OwningNode; }
+	inline class UEdGraphNode* GetOwningNodeUnchecked() const { return OwningNode; }
 
 	/** Shorthand way to access the schema of the graph that owns the node that owns this pin */
 	ENGINE_API const class UEdGraphSchema* GetSchema() const;
@@ -531,7 +531,7 @@ public:
 	ENGINE_API void MarkAsGarbage();
 
 	/** Returns true if InvalidateAndTrash was ever called on this pin. */
-	FORCEINLINE bool WasTrashed() const { return bWasTrashed; }
+	inline bool WasTrashed() const { return bWasTrashed; }
 
 	/** Transition support for UEdGraphPins */
 	ENGINE_API static UEdGraphPin* CreatePinFromDeprecatedPin(class UEdGraphPin_Deprecated* DeprecatedPin);

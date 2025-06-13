@@ -401,7 +401,7 @@ public:
 	ENGINE_API virtual ULocalPlayer* SetupInitialLocalPlayer(FString& OutError);
 
 	/** @return Returns the splitscreen type that is currently being used */
-	FORCEINLINE ESplitScreenType::Type GetCurrentSplitscreenConfiguration() const
+	inline ESplitScreenType::Type GetCurrentSplitscreenConfiguration() const
 	{
 		return ActiveSplitscreenType;
 	}

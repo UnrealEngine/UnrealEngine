@@ -209,7 +209,7 @@ struct FDelayedPacket
 
 public:
 
-	FORCEINLINE FDelayedPacket(uint8* InData, int32 InSizeBits, FOutPacketTraits& InTraits)
+	inline FDelayedPacket(uint8* InData, int32 InSizeBits, FOutPacketTraits& InTraits)
 		: Data()
 		, SizeBits(InSizeBits)
 		, Traits(InTraits)
@@ -1298,7 +1298,7 @@ public:
 	inline int32 SendRawBunch( FOutBunch& Bunch, bool InAllowMerge ) { return SendRawBunch(Bunch, InAllowMerge, nullptr); }
 
 	/** The maximum number of bits allowed within a single bunch. */
-	FORCEINLINE int32 GetMaxSingleBunchSizeBits() const
+	inline int32 GetMaxSingleBunchSizeBits() const
 	{
 		return (MaxPacket * 8) - MAX_BUNCH_HEADER_BITS - MAX_PACKET_TRAILER_BITS - MAX_PACKET_HEADER_BITS - MaxPacketHandlerBits;
 	}
@@ -1393,10 +1393,10 @@ public:
 
 	int32 GetNumTickingChannels() const { return ChannelsToTick.Num(); }
 
-	FORCEINLINE FHistogram GetNetHistogram() const { return NetConnectionHistogram; }
+	inline FHistogram GetNetHistogram() const { return NetConnectionHistogram; }
 
 	/** Whether or not a client packet has been received - used serverside, to delay any packet sends */
-	FORCEINLINE bool HasReceivedClientPacket()
+	inline bool HasReceivedClientPacket()
 	{
 		// The InternalAck and ServerConnection conditions, are only there to exclude demo's and clients from this check,
 		// so that the check is only performed on servers.

@@ -26,12 +26,12 @@ class UNetConnection;
 class UNetDriver;
 class AActor;
 
-bool FORCEINLINE IsCustomDeltaProperty(const FStructProperty* StructProperty)
+bool inline IsCustomDeltaProperty(const FStructProperty* StructProperty)
 {
 	return EnumHasAnyFlags(StructProperty->Struct->StructFlags, STRUCT_NetDeltaSerializeNative);
 }
 
-bool FORCEINLINE IsCustomDeltaProperty(const FProperty* Property)
+bool inline IsCustomDeltaProperty(const FProperty* Property)
 {
 	const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
 	return StructProperty && IsCustomDeltaProperty(StructProperty);
@@ -188,18 +188,18 @@ public:
 
 	ENGINE_API void UpdateUnmappedObjects(bool& bOutHasMoreUnmapped);
 
-	FORCEINLINE TWeakObjectPtr<UObject>	GetWeakObjectPtr() const
+	inline TWeakObjectPtr<UObject>	GetWeakObjectPtr() const
 	{
 		return WeakObjectPtr;
 	}
 
-	FORCEINLINE UObject* GetObject() const
+	inline UObject* GetObject() const
 	{
 		// If this replicator is dormant we have released our strong ref but the object may still be alive.
 		return ObjectPtr ? ObjectPtr : WeakObjectPtr.Get();
 	}
 
-	FORCEINLINE void SetObject(UObject* NewObj)
+	inline void SetObject(UObject* NewObj)
 	{
 		ObjectPtr = NewObj;
 		WeakObjectPtr = NewObj;
@@ -210,7 +210,7 @@ public:
 		ObjectPtr = nullptr;
 	}
 
-	FORCEINLINE void PreNetReceive()
+	inline void PreNetReceive()
 	{ 
 		UObject* Object = GetObject();
 		if ( Object != NULL )
@@ -219,7 +219,7 @@ public:
 		}
 	}
 
-	FORCEINLINE void PostNetReceive()
+	inline void PostNetReceive()
 	{ 
 		UObject* Object = GetObject();
 		if ( Object != NULL )

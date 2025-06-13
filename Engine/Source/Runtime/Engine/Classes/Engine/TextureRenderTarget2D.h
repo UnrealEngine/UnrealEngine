@@ -263,7 +263,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ENGINE_API virtual FString GetDesc() override;
 	//~ End UObject Interface
 
-	FORCEINLINE int32 GetNumMips() const
+	inline int32 GetNumMips() const
 	{
 		return NumMips;
 	}

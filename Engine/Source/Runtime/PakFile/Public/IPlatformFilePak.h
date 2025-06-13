@@ -95,7 +95,7 @@ typedef FSHAHash TPakChunkHash;
 #endif
 
 PAKFILE_API TPakChunkHash ComputePakChunkHash(const void* InData, int64 InDataSizeInBytes);
-FORCEINLINE FString ChunkHashToString(const TPakChunkHash& InHash)
+inline FString ChunkHashToString(const TPakChunkHash& InHash)
 {
 #if PAKHASH_USE_CRC
 	return FString::Printf(TEXT("%08X"), InHash);
@@ -371,7 +371,7 @@ struct FPakCompressedBlock
 	}
 };
 
-FORCEINLINE FArchive& operator<<(FArchive& Ar, FPakCompressedBlock& Block)
+inline FArchive& operator<<(FArchive& Ar, FPakCompressedBlock& Block)
 {
 	Ar << Block.CompressedStart;
 	Ar << Block.CompressedEnd;
@@ -557,7 +557,7 @@ struct FPakEntry
 		}
 	}
 
-	FORCEINLINE void SetFlag( uint8 InFlag, bool bValue )
+	inline void SetFlag( uint8 InFlag, bool bValue )
 	{
 		if( bValue )
 		{
@@ -569,16 +569,16 @@ struct FPakEntry
 		}
 	}
 
-	FORCEINLINE bool GetFlag( uint8 InFlag ) const
+	inline bool GetFlag( uint8 InFlag ) const
 	{
 		return (Flags & InFlag) == InFlag;
 	}
 	
-	FORCEINLINE bool IsEncrypted() const             { return GetFlag(Flag_Encrypted); }
-	FORCEINLINE void SetEncrypted( bool bEncrypted ) { SetFlag( Flag_Encrypted, bEncrypted ); }
+	inline bool IsEncrypted() const             { return GetFlag(Flag_Encrypted); }
+	inline void SetEncrypted( bool bEncrypted ) { SetFlag( Flag_Encrypted, bEncrypted ); }
 
-	FORCEINLINE bool IsDeleteRecord() const                { return GetFlag(Flag_Deleted); }
-	FORCEINLINE void SetDeleteRecord( bool bDeleteRecord ) { SetFlag(Flag_Deleted, bDeleteRecord ); }
+	inline bool IsDeleteRecord() const                { return GetFlag(Flag_Deleted); }
+	inline void SetDeleteRecord( bool bDeleteRecord ) { SetFlag(Flag_Deleted, bDeleteRecord ); }
 
 
 	/**
@@ -683,7 +683,7 @@ private:
 
 	int32 Index;
 };
-FORCEINLINE FArchive& operator<<(FArchive& Ar, FPakEntryLocation& PakEntryLocation)
+inline FArchive& operator<<(FArchive& Ar, FPakEntryLocation& PakEntryLocation)
 {
 	PakEntryLocation.Serialize(Ar);
 	return Ar;
@@ -1728,12 +1728,12 @@ public:
 		Alignment = 1,
 	};
 
-	static FORCEINLINE int64 AlignReadRequest(int64 Size) 
+	static inline int64 AlignReadRequest(int64 Size) 
 	{
 		return Size;
 	}
 
-	static FORCEINLINE void DecryptBlock(void* Data, int64 Size, const FGuid& EncryptionKeyGuid)
+	static inline void DecryptBlock(void* Data, int64 Size, const FGuid& EncryptionKeyGuid)
 	{
 		// Nothing needs to be done here
 	}
@@ -1765,7 +1765,7 @@ public:
 		OffsetToFile = PakEntry.Offset + PakEntry.GetSerializedSize(PakFile.GetInfo().Version);
 	}
 
-	FORCEINLINE int64 FileSize() const 
+	inline int64 FileSize() const 
 	{
 		return PakEntry.Size;
 	}
@@ -1988,7 +1988,7 @@ class FPakPlatformFile : public IPlatformFile
 		uint32					ReadOrder;
 		TRefCountPtr<FPakFile>	PakFile;
 
-		FORCEINLINE bool operator < (const FPakListEntry& RHS) const
+		inline bool operator < (const FPakListEntry& RHS) const
 		{
 			return ReadOrder > RHS.ReadOrder;
 		}
@@ -2036,7 +2036,7 @@ class FPakPlatformFile : public IPlatformFile
 	/**
 	 * Gets mounted pak files
 	 */
-	FORCEINLINE void GetMountedPaks(TArray<FPakListEntry>& Paks)
+	inline void GetMountedPaks(TArray<FPakListEntry>& Paks)
 	{
 		UE::TScopeLock ScopedLock(PakListCritical);
 		Paks.Append(PakFiles);
@@ -2173,7 +2173,7 @@ public:
 	/**
 	* Get a list of all pak files which have been successfully mounted
 	*/
-	FORCEINLINE void GetMountedPakFilenames(TArray<FString>& PakFilenames)
+	inline void GetMountedPakFilenames(TArray<FString>& PakFilenames)
 	{
 		UE::TScopeLock ScopedLock(PakListCritical);
 		PakFilenames.Empty(PakFiles.Num());
@@ -2186,7 +2186,7 @@ public:
 	/**
 	* Get a list of all pak files which have been successfully mounted
 	*/
-	FORCEINLINE void GetMountedPakFilenames(TSet<FString>& PakFilenames)
+	inline void GetMountedPakFilenames(TSet<FString>& PakFilenames)
 	{
 		UE::TScopeLock ScopedLock(PakListCritical);
 		PakFilenames.Empty(PakFiles.Num());
@@ -2199,7 +2199,7 @@ public:
 	/**
 	* Gets a set of the mounted chunk Ids.
 	*/
-	FORCEINLINE void GetMountedChunkIds(TSet<int32>& OutChunkIds)
+	inline void GetMountedChunkIds(TSet<int32>& OutChunkIds)
 	{
 		UE::TScopeLock ScopedLock(PakListCritical);
 		OutChunkIds.Empty(PakFiles.Num());

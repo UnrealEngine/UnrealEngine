@@ -534,7 +534,7 @@ public:
 	/**
 	* @return true if high quality lightmaps are allowed
 	*/
-	FORCEINLINE bool AllowsHighQualityLightmaps() const
+	inline bool AllowsHighQualityLightmaps() const
 	{
 #if ALLOW_LQ_LIGHTMAPS && ALLOW_HQ_LIGHTMAPS
 		return bAllowHighQualityLightMaps;

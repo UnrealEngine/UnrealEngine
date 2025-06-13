@@ -457,7 +457,7 @@ struct FWorldContext
 	/** Collect FWorldContext references for garbage collection */
 	void AddReferencedObjects(FReferenceCollector& Collector, const UObject* ReferencingObject);
 
-	FORCEINLINE UWorld* World() const
+	inline UWorld* World() const
 	{
 		return ThisCurrentWorld;
 	}
@@ -1966,7 +1966,7 @@ public:
 	ENGINE_API void PauseDynamicResolution();
 
 	/** Resume dynamic resolution for this frame. */
-	FORCEINLINE void ResumeDynamicResolution()
+	inline void ResumeDynamicResolution()
 	{
 		#if WITH_DYNAMIC_RESOLUTION
 			bIsDynamicResolutionPaused = false;
@@ -1978,7 +1978,7 @@ public:
 	ENGINE_API void EmitDynamicResolutionEvent(EDynamicResolutionStateEvent Event);
 
 	/** Get's global dynamic resolution state */
-	FORCEINLINE class IDynamicResolutionState* GetDynamicResolutionState()
+	inline class IDynamicResolutionState* GetDynamicResolutionState()
 	{
 		#if !WITH_DYNAMIC_RESOLUTION
 			return nullptr;
@@ -1995,7 +1995,7 @@ public:
 	ENGINE_API void ChangeDynamicResolutionStateAtNextFrame(TSharedPtr< class IDynamicResolutionState > NewState);
 
 	/** Get the user setting for dynamic resolution. */
-	FORCEINLINE bool GetDynamicResolutionUserSetting() const
+	inline bool GetDynamicResolutionUserSetting() const
 	{
 		#if !WITH_DYNAMIC_RESOLUTION
 			return false;
@@ -2005,7 +2005,7 @@ public:
 	}
 
 	/** Set the user setting for dynamic resolution. */
-	FORCEINLINE void SetDynamicResolutionUserSetting(bool Enable)
+	inline void SetDynamicResolutionUserSetting(bool Enable)
 	{
 		#if WITH_DYNAMIC_RESOLUTION
 			bDynamicResolutionEnableUserSetting = Enable;

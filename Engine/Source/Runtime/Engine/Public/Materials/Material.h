@@ -52,7 +52,7 @@ struct FMaterialsWithDirtyUsageFlags
 	 * Determine if this annotation is the default
 	 * @return true is this is a default annotation
 	 */
-	FORCEINLINE bool IsDefault()
+	inline bool IsDefault()
 	{
 		return MaterialFlagsThatHaveChanged == DefaultAnnotation.MaterialFlagsThatHaveChanged;
 	}

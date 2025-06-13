@@ -27,7 +27,7 @@ class UAudioSubsystemCollectionRoot final : public UObject
 public:
 
 	/** Set the ID of the owning audio device */
-	void FORCEINLINE SetAudioDeviceID(Audio::FDeviceId DeviceID) { OwningDeviceID = DeviceID; }
+	void inline SetAudioDeviceID(Audio::FDeviceId DeviceID) { OwningDeviceID = DeviceID; }
 
 	/** Get the ID of the owning audio device */
 	Audio::FDeviceId GetAudioDeviceID() const { return OwningDeviceID; }

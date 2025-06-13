@@ -18,7 +18,7 @@ public:
 	 * @param InName Name of the property.
 	 * @param InValue Optional value to be associated with the property.
 	 */
-	FORCEINLINE void AddProperty(FName InName, FName InValue = NAME_None)
+	inline void AddProperty(FName InName, FName InValue = NAME_None)
 	{
 		Properties.Add(InName, InValue);
 	}
@@ -29,12 +29,12 @@ public:
 	 * @param InName Name of the property.
 	 * @returns True if the property exist in the map.
 	 */
-	FORCEINLINE bool HasProperty(FName InName) const
+	inline bool HasProperty(FName InName) const
 	{
 		return GetProperty(InName);
 	}
 
-	FORCEINLINE bool HasProperty(const TCHAR* InName) const
+	inline bool HasProperty(const TCHAR* InName) const
 	{
 		FName PropertyName(InName, FNAME_Find);
 		return !PropertyName.IsNone() && GetProperty(PropertyName);
@@ -47,7 +47,7 @@ public:
 	 * @out OutValue Value associated with the provided property.
 	 * @returns True if the property exist in the map.
 	 */
-	FORCEINLINE bool GetProperty(FName InName, FName* OutValue = nullptr) const
+	inline bool GetProperty(FName InName, FName* OutValue = nullptr) const
 	{
 		if (const FName* ValuePtr = Properties.Find(InName))
 		{
@@ -60,7 +60,7 @@ public:
 		return false;
 	}
 
-	FORCEINLINE bool GetProperty(const TCHAR* InName, FName* OutValue = nullptr) const
+	inline bool GetProperty(const TCHAR* InName, FName* OutValue = nullptr) const
 	{
 		FName PropertyName(InName, FNAME_Find);
 		return !PropertyName.IsNone() && GetProperty(PropertyName, OutValue);
@@ -89,7 +89,7 @@ public:
 	 * @param InPropertyPairsMap Property map to serialize.
 	 * @returns Archive used to serialize the property map.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& InAr, FPropertyPairsMap& InPropertyPairsMap)
+	inline friend FArchive& operator<<(FArchive& InAr, FPropertyPairsMap& InPropertyPairsMap)
 	{
 		return InAr << InPropertyPairsMap.Properties;
 	}
@@ -100,7 +100,7 @@ public:
 	 * @param InFunc Function to invoke on the properties of the map.
 	 */
 	template <class Func>
-	FORCEINLINE void ForEachProperty(Func InFunc)
+	inline void ForEachProperty(Func InFunc)
 	{
 		TOverrideVoidReturnInvoker Invoker(true, InFunc);
 
@@ -114,13 +114,13 @@ public:
 	}
 
 	/** @returns True if the property map is empty. */
-	FORCEINLINE bool IsEmpty() const
+	inline bool IsEmpty() const
 	{
 		return Properties.IsEmpty();
 	}
 
 	/** @return The number of properties in the map. */
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return Properties.Num();
 	}
@@ -130,7 +130,7 @@ public:
 	 *
 	 * @return The string representation.
 	 */
-	FORCEINLINE FString ToString() const
+	inline FString ToString() const
 	{
 		TStringBuilder<1024> StringBuilder;
 		

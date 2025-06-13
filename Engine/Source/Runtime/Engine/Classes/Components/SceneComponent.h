@@ -352,7 +352,7 @@ public:
 	ENGINE_API void SetRelativeRotationCache(const FRotationConversionCache& InCache);
 	
 	/** Get the RelativeRotationCache.  */
-	FORCEINLINE const FRotationConversionCache& GetRelativeRotationCache() const { return RelativeRotationCache; }
+	inline const FRotationConversionCache& GetRelativeRotationCache() const { return RelativeRotationCache; }
 
 
 #if WITH_STATE_STREAM_ACTOR
@@ -1028,31 +1028,31 @@ public:
 	virtual void OnAttachmentChanged() {}
 
 	/** Return location of the component, in world space */
-	FORCEINLINE FVector GetComponentLocation() const
+	inline FVector GetComponentLocation() const
 	{
 		return GetComponentTransform().GetLocation();
 	}
 
 	/** Return rotation of the component, in world space */
-	FORCEINLINE FRotator GetComponentRotation() const
+	inline FRotator GetComponentRotation() const
 	{
 		return WorldRotationCache.NormalizedQuatToRotator(GetComponentTransform().GetRotation());
 	}
 
 	/** Return rotation quaternion of the component, in world space */
-	FORCEINLINE FQuat GetComponentQuat() const
+	inline FQuat GetComponentQuat() const
 	{
 		return GetComponentTransform().GetRotation();
 	}
 
 	/** Return scale of the component, in world space */
-	FORCEINLINE FVector GetComponentScale() const
+	inline FVector GetComponentScale() const
 	{
 		return GetComponentTransform().GetScale3D();
 	}
 
 	/** Sets the cached component to world directly. This should be used very rarely. */
-	FORCEINLINE void SetComponentToWorld(const FTransform& NewComponentToWorld)
+	inline void SetComponentToWorld(const FTransform& NewComponentToWorld)
 	{
 		bComponentToWorldUpdated = true;
 		ComponentToWorld = NewComponentToWorld;
@@ -1062,13 +1062,13 @@ public:
 	 * Get the current component-to-world transform for this component 
 	 * TODO: probably deprecate this in favor of GetComponentTransform
 	 */
-	FORCEINLINE const FTransform& GetComponentToWorld() const 
+	inline const FTransform& GetComponentToWorld() const 
 	{ 
 		return ComponentToWorld;
 	}
 
 	/** Get the current component-to-world transform for this component */
-	FORCEINLINE const FTransform& GetComponentTransform() const
+	inline const FTransform& GetComponentTransform() const
 	{
 		return ComponentToWorld;
 	}
@@ -1156,7 +1156,7 @@ protected:
 	/** Calculate the new ComponentToWorld transform for this component.
 		Parent is optional and can be used for computing ComponentToWorld based on arbitrary USceneComponent.
 		If Parent is not passed in we use the component's AttachParent*/
-	FORCEINLINE FTransform CalcNewComponentToWorld(const FTransform& NewRelativeTransform, const USceneComponent* Parent = nullptr, FName SocketName = NAME_None) const
+	inline FTransform CalcNewComponentToWorld(const FTransform& NewRelativeTransform, const USceneComponent* Parent = nullptr, FName SocketName = NAME_None) const
 	{
 		SocketName = Parent ? SocketName : GetAttachSocketName();
 		Parent = Parent ? Parent : GetAttachParent();
@@ -1230,19 +1230,19 @@ public:
 	ENGINE_API virtual ECollisionEnabled::Type GetCollisionEnabled() const;
 
 	/** Utility to see if there is any form of collision (query or physics) enabled on this component. */
-	FORCEINLINE_DEBUGGABLE bool IsCollisionEnabled() const
+	inline bool IsCollisionEnabled() const
 	{
 		return GetCollisionEnabled() != ECollisionEnabled::NoCollision;
 	}
 
 	/** Utility to see if there is any query collision enabled on this component. */
-	FORCEINLINE_DEBUGGABLE bool IsQueryCollisionEnabled() const
+	inline bool IsQueryCollisionEnabled() const
 	{
 		return CollisionEnabledHasQuery(GetCollisionEnabled());
 	}
 
 	/** Utility to see if there is any physics collision enabled on this component. */
-	FORCEINLINE_DEBUGGABLE bool IsPhysicsCollisionEnabled() const
+	inline bool IsPhysicsCollisionEnabled() const
 	{
 		return CollisionEnabledHasPhysics(GetCollisionEnabled());
 	}
@@ -1325,7 +1325,7 @@ protected:
 	 * @param bIgnoreStationary Whether or not to ignore stationary mobility when checking. Default is true (i.e. - check for static mobility only).
 	 * @return Whether or not dynamic data is allowed to be changed.
 	 */
-	FORCEINLINE bool AreDynamicDataChangesAllowed(bool bIgnoreStationary = true) const
+	inline bool AreDynamicDataChangesAllowed(bool bIgnoreStationary = true) const
 	{
 		return (IsOwnerRunningUserConstructionScript()) || !(IsRegistered() && (Mobility == EComponentMobility::Static || (!bIgnoreStationary && Mobility == EComponentMobility::Stationary)));
 	}
@@ -1658,22 +1658,22 @@ private:
 //////////////////////////////////////////////////////////////////////////
 // USceneComponent inlines
 
-FORCEINLINE const TArray<TObjectPtr<USceneComponent>>& USceneComponent::GetAttachChildren() const
+inline const TArray<TObjectPtr<USceneComponent>>& USceneComponent::GetAttachChildren() const
 {
 	return AttachChildren;
 }
 
-FORCEINLINE USceneComponent* USceneComponent::GetAttachParent() const
+inline USceneComponent* USceneComponent::GetAttachParent() const
 {
 	return AttachParent;
 }
 
-FORCEINLINE FName USceneComponent::GetAttachSocketName() const
+inline FName USceneComponent::GetAttachSocketName() const
 {
 	return AttachSocketName;
 }
 
-FORCEINLINE_DEBUGGABLE void USceneComponent::ConditionalUpdateComponentToWorld()
+inline void USceneComponent::ConditionalUpdateComponentToWorld()
 {
 	if (!bComponentToWorldUpdated)
 	{
@@ -1681,27 +1681,27 @@ FORCEINLINE_DEBUGGABLE void USceneComponent::ConditionalUpdateComponentToWorld()
 	}
 }
 
-FORCEINLINE_DEBUGGABLE bool USceneComponent::MoveComponent(const FVector& Delta, const FQuat& NewRotation, bool bSweep, FHitResult* Hit, EMoveComponentFlags MoveFlags, ETeleportType Teleport)
+inline bool USceneComponent::MoveComponent(const FVector& Delta, const FQuat& NewRotation, bool bSweep, FHitResult* Hit, EMoveComponentFlags MoveFlags, ETeleportType Teleport)
 {
 	return MoveComponentImpl(Delta, NewRotation, bSweep, Hit, MoveFlags, Teleport);
 }
 
-FORCEINLINE_DEBUGGABLE void USceneComponent::SetRelativeLocation(FVector NewLocation, bool bSweep, FHitResult* OutSweepHitResult, ETeleportType Teleport)
+inline void USceneComponent::SetRelativeLocation(FVector NewLocation, bool bSweep, FHitResult* OutSweepHitResult, ETeleportType Teleport)
 {
 	SetRelativeLocationAndRotation(NewLocation, RelativeRotationCache.RotatorToQuat(GetRelativeRotation()), bSweep, OutSweepHitResult, Teleport);
 }
 
-FORCEINLINE_DEBUGGABLE void USceneComponent::SetRelativeRotation(const FQuat& NewRotation, bool bSweep, FHitResult* OutSweepHitResult, ETeleportType Teleport)
+inline void USceneComponent::SetRelativeRotation(const FQuat& NewRotation, bool bSweep, FHitResult* OutSweepHitResult, ETeleportType Teleport)
 {
 	SetRelativeLocationAndRotation(GetRelativeLocation(), NewRotation, bSweep, OutSweepHitResult, Teleport);
 }
 
-FORCEINLINE_DEBUGGABLE void USceneComponent::AddRelativeLocation(FVector DeltaLocation, bool bSweep, FHitResult* OutSweepHitResult, ETeleportType Teleport)
+inline void USceneComponent::AddRelativeLocation(FVector DeltaLocation, bool bSweep, FHitResult* OutSweepHitResult, ETeleportType Teleport)
 {
 	SetRelativeLocationAndRotation(GetRelativeLocation() + DeltaLocation, RelativeRotationCache.RotatorToQuat(GetRelativeRotation()), bSweep, OutSweepHitResult, Teleport);
 }
 
-FORCEINLINE_DEBUGGABLE void USceneComponent::AddRelativeRotation(FRotator DeltaRotation, bool bSweep, FHitResult* OutSweepHitResult, ETeleportType Teleport)
+inline void USceneComponent::AddRelativeRotation(FRotator DeltaRotation, bool bSweep, FHitResult* OutSweepHitResult, ETeleportType Teleport)
 {
 	SetRelativeRotation(GetRelativeRotation() + DeltaRotation, bSweep, OutSweepHitResult, Teleport);
 }
@@ -1765,7 +1765,7 @@ private:
 	void operator delete[] (void*) = delete;
 };
 
-FORCEINLINE_DEBUGGABLE FScopedMovementUpdate* USceneComponent::GetCurrentScopedMovement() const
+inline FScopedMovementUpdate* USceneComponent::GetCurrentScopedMovement() const
 {
 	if (ScopedMovementStack.Num() > 0)
 	{
@@ -1774,7 +1774,7 @@ FORCEINLINE_DEBUGGABLE FScopedMovementUpdate* USceneComponent::GetCurrentScopedM
 	return nullptr;
 }
 
-FORCEINLINE_DEBUGGABLE bool USceneComponent::IsDeferringMovementUpdates() const
+inline bool USceneComponent::IsDeferringMovementUpdates() const
 {
 	if (ScopedMovementStack.Num() > 0)
 	{
@@ -1784,7 +1784,7 @@ FORCEINLINE_DEBUGGABLE bool USceneComponent::IsDeferringMovementUpdates() const
 	return false;
 }
 
-FORCEINLINE_DEBUGGABLE bool USceneComponent::HasGroupedMovementUpdates() const
+inline bool USceneComponent::HasGroupedMovementUpdates() const
 {
 	if (ScopedMovementStack.Num() > 0)
 	{
@@ -1794,7 +1794,7 @@ FORCEINLINE_DEBUGGABLE bool USceneComponent::HasGroupedMovementUpdates() const
 	return false;
 }
 
-FORCEINLINE_DEBUGGABLE bool USceneComponent::GetShouldUpdatePhysicsVolume() const
+inline bool USceneComponent::GetShouldUpdatePhysicsVolume() const
 {
 	return bShouldUpdatePhysicsVolume;
 }

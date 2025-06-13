@@ -76,17 +76,17 @@ struct FMaterialParameterInfo
 
 	ENGINE_API bool RemapLayerIndex(TArrayView<const int32> IndexRemap, FMaterialParameterInfo& OutResult) const;
 
-	friend FORCEINLINE bool operator==(const FMaterialParameterInfo& Lhs, const FMaterialParameterInfo& Rhs)
+	friend inline bool operator==(const FMaterialParameterInfo& Lhs, const FMaterialParameterInfo& Rhs)
 	{
 		return Lhs.Name.IsEqual(Rhs.Name) && Lhs.Association == Rhs.Association && Lhs.Index == Rhs.Index;
 	}
 
-	friend FORCEINLINE bool operator!=(const FMaterialParameterInfo& Lhs, const FMaterialParameterInfo& Rhs)
+	friend inline bool operator!=(const FMaterialParameterInfo& Lhs, const FMaterialParameterInfo& Rhs)
 	{
 		return !operator==(Lhs, Rhs);
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMaterialParameterInfo& Value)
+	friend inline uint32 GetTypeHash(const FMaterialParameterInfo& Value)
 	{
 		return HashCombine(HashCombine(GetTypeHash(NameToScriptName(Value.Name)), Value.Index), (uint32)Value.Association);
 	}
@@ -120,7 +120,7 @@ public:
 		, Association(Rhs.Association)
 	{}
 
-	FORCEINLINE FName GetName() const { return ScriptNameToName(Name); }
+	inline FName GetName() const { return ScriptNameToName(Name); }
 
 	friend FArchive& operator<<(FArchive& Ar, FMemoryImageMaterialParameterInfo& Ref)
 	{
@@ -136,43 +136,43 @@ public:
 	LAYOUT_FIELD(int32, Index);
 	LAYOUT_FIELD(TEnumAsByte<EMaterialParameterAssociation>, Association);
 
-	friend FORCEINLINE bool operator==(const FMemoryImageMaterialParameterInfo& Lhs, const FMemoryImageMaterialParameterInfo& Rhs)
+	friend inline bool operator==(const FMemoryImageMaterialParameterInfo& Lhs, const FMemoryImageMaterialParameterInfo& Rhs)
 	{
 		return Lhs.Name == Rhs.Name && Lhs.Association == Rhs.Association && Lhs.Index == Rhs.Index;
 	}
 
-	friend FORCEINLINE bool operator!=(const FMemoryImageMaterialParameterInfo& Lhs, const FMemoryImageMaterialParameterInfo& Rhs)
+	friend inline bool operator!=(const FMemoryImageMaterialParameterInfo& Lhs, const FMemoryImageMaterialParameterInfo& Rhs)
 	{
 		return !operator==(Lhs, Rhs);
 	}
 
-	friend FORCEINLINE bool operator==(const FMaterialParameterInfo& Lhs, const FMemoryImageMaterialParameterInfo& Rhs)
+	friend inline bool operator==(const FMaterialParameterInfo& Lhs, const FMemoryImageMaterialParameterInfo& Rhs)
 	{
 		return Lhs.Name == Rhs.Name && Lhs.Index == Rhs.Index && Lhs.Association == Rhs.Association;
 	}
 
-	friend FORCEINLINE bool operator!=(const FMaterialParameterInfo& Lhs, const FMemoryImageMaterialParameterInfo& Rhs)
+	friend inline bool operator!=(const FMaterialParameterInfo& Lhs, const FMemoryImageMaterialParameterInfo& Rhs)
 	{
 		return !operator==(Lhs, Rhs);
 	}
 
-	friend FORCEINLINE bool operator==(const FMemoryImageMaterialParameterInfo& Lhs, const FMaterialParameterInfo& Rhs)
+	friend inline bool operator==(const FMemoryImageMaterialParameterInfo& Lhs, const FMaterialParameterInfo& Rhs)
 	{
 		return Lhs.Name == Rhs.Name && Lhs.Index == Rhs.Index && Lhs.Association == Rhs.Association;
 	}
 
-	friend FORCEINLINE bool operator!=(const FMemoryImageMaterialParameterInfo& Lhs, const FMaterialParameterInfo& Rhs)
+	friend inline bool operator!=(const FMemoryImageMaterialParameterInfo& Lhs, const FMaterialParameterInfo& Rhs)
 	{
 		return !operator==(Lhs, Rhs);
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMemoryImageMaterialParameterInfo& Value)
+	friend inline uint32 GetTypeHash(const FMemoryImageMaterialParameterInfo& Value)
 	{
 		return HashCombine(HashCombine(GetTypeHash(Value.Name), Value.Index), (uint32)Value.Association);
 	}
 };
 
-FORCEINLINE FMaterialParameterInfo::FMaterialParameterInfo(const struct FMemoryImageMaterialParameterInfo& Rhs)
+inline FMaterialParameterInfo::FMaterialParameterInfo(const struct FMemoryImageMaterialParameterInfo& Rhs)
 	: Name(ScriptNameToName(Rhs.Name))
 	, Association(Rhs.Association)
 	, Index(Rhs.Index)

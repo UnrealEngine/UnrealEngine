@@ -187,7 +187,7 @@ struct FTickStats
 	bool bForSummary;
 
 	/** Compare helper for Sort */
-	FORCEINLINE bool operator()( const FTickStats& A, const FTickStats& B	) const
+	inline bool operator()( const FTickStats& A, const FTickStats& B	) const
 	{
 		return (B.TotalTime < A.TotalTime);
 	}

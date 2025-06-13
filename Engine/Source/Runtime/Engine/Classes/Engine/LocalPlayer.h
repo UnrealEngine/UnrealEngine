@@ -66,7 +66,7 @@ struct FLocalPlayerContext
 
 	/** Templated version of GetPlayerController() */
 	template<class T>
-	FORCEINLINE T* GetPlayerController(bool bCastChecked = false) const
+	inline T* GetPlayerController(bool bCastChecked = false) const
 	{
 		if (bCastChecked)
 		{ 
@@ -83,7 +83,7 @@ struct FLocalPlayerContext
 
 	/** Templated Getter for the Game State */
 	template<class T>
-	FORCEINLINE T* GetGameState(bool bCastChecked = false) const
+	inline T* GetGameState(bool bCastChecked = false) const
 	{
 		if (bCastChecked)
 		{
@@ -100,7 +100,7 @@ struct FLocalPlayerContext
 
 	/** Templated Getter for the Player State */
 	template<class T>
-	FORCEINLINE T* GetPlayerState(bool bCastChecked = false) const
+	inline T* GetPlayerState(bool bCastChecked = false) const
 	{
 		if (bCastChecked)
 		{
@@ -117,7 +117,7 @@ struct FLocalPlayerContext
 
 	/** Templated Getter for the HUD */
 	template<class T>
-	FORCEINLINE T* GetHUD(bool bCastChecked = false) const
+	inline T* GetHUD(bool bCastChecked = false) const
 	{
 		if (bCastChecked)
 		{
@@ -134,7 +134,7 @@ struct FLocalPlayerContext
 
 	/** Templated getter for the player's pawn */
 	template<class T>
-	FORCEINLINE T* GetPawn(bool bCastChecked = false) const
+	inline T* GetPawn(bool bCastChecked = false) const
 	{
 		if (bCastChecked)
 		{
@@ -336,7 +336,7 @@ public:
 	 * returns nullptr if the Subsystem cannot be found or the LocalPlayer is null
 	 */
 	template <typename TSubsystemClass>
-	static FORCEINLINE TSubsystemClass* GetSubsystem(const ULocalPlayer* LocalPlayer)
+	static inline TSubsystemClass* GetSubsystem(const ULocalPlayer* LocalPlayer)
 	{
 		if (LocalPlayer)
 		{

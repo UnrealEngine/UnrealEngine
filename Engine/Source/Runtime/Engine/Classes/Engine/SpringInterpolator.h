@@ -108,22 +108,22 @@ extern ENGINE_API int32 RK4_SPRING_INTERPOLATOR_MAX_ITER;
 
 namespace FRK4SpringInterpolatorUtils
 {
-	static FORCEINLINE bool IsValidValue(float Value, float MaxAbsoluteValue = RK4_SPRING_INTERPOLATOR_MAX_VALUE)
+	static inline bool IsValidValue(float Value, float MaxAbsoluteValue = RK4_SPRING_INTERPOLATOR_MAX_VALUE)
 	{
 		return FMath::Abs(Value) < MaxAbsoluteValue;
 	}
 
-	static FORCEINLINE bool IsValidValue(FVector Value, float MaxAbsoluteValue = RK4_SPRING_INTERPOLATOR_MAX_VALUE)
+	static inline bool IsValidValue(FVector Value, float MaxAbsoluteValue = RK4_SPRING_INTERPOLATOR_MAX_VALUE)
 	{
 		return Value.GetAbsMax() < MaxAbsoluteValue;
 	}
 
-	static FORCEINLINE bool AreEqual(float A, float B, float ErrorTolerance = UE_KINDA_SMALL_NUMBER)
+	static inline bool AreEqual(float A, float B, float ErrorTolerance = UE_KINDA_SMALL_NUMBER)
 	{
 		return FMath::IsNearlyEqual(A, B, ErrorTolerance);
 	}
 
-	static FORCEINLINE bool AreEqual(FVector A, FVector B, float ErrorTolerance = UE_KINDA_SMALL_NUMBER)
+	static inline bool AreEqual(FVector A, FVector B, float ErrorTolerance = UE_KINDA_SMALL_NUMBER)
 	{
 		return A.Equals(B, ErrorTolerance);
 	}

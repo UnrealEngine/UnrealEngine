@@ -19,12 +19,12 @@ namespace Audio
 	}
 	
 #if UE_BUILD_SHIPPING
-	FORCEINLINE bool MatchesLogFilter(const TCHAR* InName) { return false; } // Off for shipping.
+	inline bool MatchesLogFilter(const TCHAR* InName) { return false; } // Off for shipping.
 #else
 	ENGINE_API bool MatchesLogFilter(const TCHAR* InName);
 #endif // UE_BUILD_SHIPPING
 	
-	FORCEINLINE bool MatchesLogFilter(const FName& InName)
+	inline bool MatchesLogFilter(const FName& InName)
 	{
 #if UE_BUILD_SHIPPING
 		return false;		// Off for shipping.

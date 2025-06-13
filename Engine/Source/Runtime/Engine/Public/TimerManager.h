@@ -159,33 +159,33 @@ public:
 	 * @param InFirstDelay			The time (in seconds) for the first iteration of a looping timer. If < 0.f InRate will be used.
 	 */
 	template< class UserClass >
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, UserClass* InObj, typename FTimerDelegate::TMethodPtr< UserClass > InTimerMethod, float InRate, bool InbLoop = false, float InFirstDelay = -1.f)
+	inline void SetTimer(FTimerHandle& InOutHandle, UserClass* InObj, typename FTimerDelegate::TMethodPtr< UserClass > InTimerMethod, float InRate, bool InbLoop = false, float InFirstDelay = -1.f)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate( FTimerDelegate::CreateUObject(InObj, InTimerMethod) ), InRate, InbLoop, InFirstDelay);
 	}
 	template< class UserClass >
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, UserClass* InObj, typename FTimerDelegate::TConstMethodPtr< UserClass > InTimerMethod, float InRate, bool InbLoop = false, float InFirstDelay = -1.f)
+	inline void SetTimer(FTimerHandle& InOutHandle, UserClass* InObj, typename FTimerDelegate::TConstMethodPtr< UserClass > InTimerMethod, float InRate, bool InbLoop = false, float InFirstDelay = -1.f)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate( FTimerDelegate::CreateUObject(InObj, InTimerMethod) ), InRate, InbLoop, InFirstDelay);
 	}
 
 	/** Version that takes any generic delegate. */
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, FTimerDelegate const& InDelegate, float InRate, bool InbLoop, float InFirstDelay = -1.f)
+	inline void SetTimer(FTimerHandle& InOutHandle, FTimerDelegate const& InDelegate, float InRate, bool InbLoop, float InFirstDelay = -1.f)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate(InDelegate), InRate, InbLoop, InFirstDelay);
 	}
 	/** Version that takes a dynamic delegate (e.g. for UFunctions). */
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, FTimerDynamicDelegate const& InDynDelegate, float InRate, bool InbLoop, float InFirstDelay = -1.f)
+	inline void SetTimer(FTimerHandle& InOutHandle, FTimerDynamicDelegate const& InDynDelegate, float InRate, bool InbLoop, float InFirstDelay = -1.f)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate(InDynDelegate), InRate, InbLoop, InFirstDelay);
 	}
 	/*** Version that doesn't take a delegate */
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, float InRate, bool InbLoop, float InFirstDelay = -1.f)
+	inline void SetTimer(FTimerHandle& InOutHandle, float InRate, bool InbLoop, float InFirstDelay = -1.f)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate(), InRate, InbLoop, InFirstDelay);
 	}
 	/** Version that takes a TFunction */
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, TFunction<void(void)>&& Callback, float InRate, bool InbLoop, float InFirstDelay = -1.f )
+	inline void SetTimer(FTimerHandle& InOutHandle, TFunction<void(void)>&& Callback, float InRate, bool InbLoop, float InFirstDelay = -1.f )
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate(MoveTemp(Callback)), InRate, InbLoop, InFirstDelay);
 	}
@@ -203,33 +203,33 @@ public:
 	 * @param InTimerParameters		The structure with additional timer looping and delay parameters.
 	 */
 	template <class UserClass>
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, UserClass* InObj, typename FTimerDelegate::TMethodPtr<UserClass> InTimerMethod, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
+	inline void SetTimer(FTimerHandle& InOutHandle, UserClass* InObj, typename FTimerDelegate::TMethodPtr<UserClass> InTimerMethod, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate(FTimerDelegate::CreateUObject(InObj, InTimerMethod)), InRate, InTimerParameters);
 	}
 	template< class UserClass >
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, UserClass* InObj, typename FTimerDelegate::TConstMethodPtr<UserClass> InTimerMethod, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
+	inline void SetTimer(FTimerHandle& InOutHandle, UserClass* InObj, typename FTimerDelegate::TConstMethodPtr<UserClass> InTimerMethod, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate(FTimerDelegate::CreateUObject(InObj, InTimerMethod)), InRate, InTimerParameters);
 	}
 
 	/** Version that takes any generic delegate. */
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, FTimerDelegate const& InDelegate, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
+	inline void SetTimer(FTimerHandle& InOutHandle, FTimerDelegate const& InDelegate, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate(InDelegate), InRate, InTimerParameters);
 	}
 	/** Version that takes a dynamic delegate (e.g. for UFunctions). */
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, FTimerDynamicDelegate const& InDynDelegate, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
+	inline void SetTimer(FTimerHandle& InOutHandle, FTimerDynamicDelegate const& InDynDelegate, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate(InDynDelegate), InRate, InTimerParameters);
 	}
 	/*** Version that doesn't take a delegate */
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
+	inline void SetTimer(FTimerHandle& InOutHandle, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate(), InRate, InTimerParameters);
 	}
 	/** Version that takes a TFunction */
-	FORCEINLINE void SetTimer(FTimerHandle& InOutHandle, TFunction<void(void)>&& Callback, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
+	inline void SetTimer(FTimerHandle& InOutHandle, TFunction<void(void)>&& Callback, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
 	{
 		InternalSetTimer(InOutHandle, FTimerUnifiedDelegate(MoveTemp(Callback)), InRate, InTimerParameters);
 	}
@@ -241,28 +241,28 @@ public:
 	 * @param inTimerMethod			Method to call when timer fires.
 	 */
 	template< class UserClass >
-	FORCEINLINE FTimerHandle SetTimerForNextTick(UserClass* inObj, typename FTimerDelegate::TMethodPtr< UserClass > inTimerMethod)
+	inline FTimerHandle SetTimerForNextTick(UserClass* inObj, typename FTimerDelegate::TMethodPtr< UserClass > inTimerMethod)
 	{
 		return InternalSetTimerForNextTick(FTimerUnifiedDelegate(FTimerDelegate::CreateUObject(inObj, inTimerMethod)));
 	}
 	template< class UserClass >
-	FORCEINLINE FTimerHandle SetTimerForNextTick(UserClass* inObj, typename FTimerDelegate::TConstMethodPtr< UserClass > inTimerMethod)
+	inline FTimerHandle SetTimerForNextTick(UserClass* inObj, typename FTimerDelegate::TConstMethodPtr< UserClass > inTimerMethod)
 	{
 		return InternalSetTimerForNextTick(FTimerUnifiedDelegate(FTimerDelegate::CreateUObject(inObj, inTimerMethod)));
 	}
 
 	/** Version that takes any generic delegate. */
-	FORCEINLINE FTimerHandle SetTimerForNextTick(FTimerDelegate const& InDelegate)
+	inline FTimerHandle SetTimerForNextTick(FTimerDelegate const& InDelegate)
 	{
 		return InternalSetTimerForNextTick(FTimerUnifiedDelegate(InDelegate));
 	}
 	/** Version that takes a dynamic delegate (e.g. for UFunctions). */
-	FORCEINLINE FTimerHandle SetTimerForNextTick(FTimerDynamicDelegate const& InDynDelegate)
+	inline FTimerHandle SetTimerForNextTick(FTimerDynamicDelegate const& InDynDelegate)
 	{
 		return InternalSetTimerForNextTick(FTimerUnifiedDelegate(InDynDelegate));
 	}
 	/** Version that takes a TFunction */
-	FORCEINLINE FTimerHandle SetTimerForNextTick(TFunction<void(void)>&& Callback)
+	inline FTimerHandle SetTimerForNextTick(TFunction<void(void)>&& Callback)
 	{
 		return InternalSetTimerForNextTick(FTimerUnifiedDelegate(MoveTemp(Callback)));
 	}
@@ -273,7 +273,7 @@ public:
 	*
 	* @param InHandle The handle of the timer to clear.
 	*/
-	FORCEINLINE void ClearTimer(FTimerHandle& InHandle)
+	inline void ClearTimer(FTimerHandle& InHandle)
 	{
 		if (const FTimerData* TimerData = FindTimer(InHandle))
 		{
@@ -283,7 +283,7 @@ public:
 	}
 
 	/** Clears all timers that are bound to functions on the given object. */
-	FORCEINLINE void ClearAllTimersForObject(void const* Object)
+	inline void ClearAllTimersForObject(void const* Object)
 	{
 		if (Object)
 		{
@@ -311,7 +311,7 @@ public:
 	 * @param InHandle The handle of the timer to return the rate of.
 	 * @return The current rate or -1.f if timer does not exist.
 	 */
-	FORCEINLINE float GetTimerRate(FTimerHandle InHandle) const
+	inline float GetTimerRate(FTimerHandle InHandle) const
 	{
 		FTimerData const* const TimerData = FindTimer(InHandle);
 		return InternalGetTimerRate(TimerData);
@@ -323,7 +323,7 @@ public:
 	 * @param InHandle The handle of the timer to check for being active.
 	 * @return true if the timer exists and is active, false otherwise.
 	 */
-	FORCEINLINE bool IsTimerActive(FTimerHandle InHandle) const
+	inline bool IsTimerActive(FTimerHandle InHandle) const
 	{
 		FTimerData const* const TimerData = FindTimer( InHandle );
 		return TimerData && TimerData->Status != ETimerStatus::Paused;
@@ -335,7 +335,7 @@ public:
 	* @param InHandle The handle of the timer to check for being paused.
 	* @return true if the timer exists and is paused, false otherwise.
 	*/
-	FORCEINLINE bool IsTimerPaused(FTimerHandle InHandle) const
+	inline bool IsTimerPaused(FTimerHandle InHandle) const
 	{
 		FTimerData const* const TimerData = FindTimer(InHandle);
 		return TimerData && TimerData->Status == ETimerStatus::Paused;
@@ -347,7 +347,7 @@ public:
 	* @param InHandle The handle of the timer to check for being pending.
 	* @return true if the timer exists and is pending, false otherwise.
 	*/
-	FORCEINLINE bool IsTimerPending(FTimerHandle InHandle) const
+	inline bool IsTimerPending(FTimerHandle InHandle) const
 	{
 		FTimerData const* const TimerData = FindTimer(InHandle);
 		return TimerData && TimerData->Status == ETimerStatus::Pending;
@@ -359,7 +359,7 @@ public:
 	* @param InHandle The handle of the timer to check for existence.
 	* @return true if the timer exists, false otherwise.
 	*/
-	FORCEINLINE bool TimerExists(FTimerHandle InHandle) const
+	inline bool TimerExists(FTimerHandle InHandle) const
 	{
 		return FindTimer(InHandle) != nullptr;
 	}
@@ -370,7 +370,7 @@ public:
 	 * @param InHandle The handle of the timer to check the elapsed time of.
 	 * @return The current time elapsed or -1.f if the timer does not exist.
 	 */
-	FORCEINLINE float GetTimerElapsed(FTimerHandle InHandle) const
+	inline float GetTimerElapsed(FTimerHandle InHandle) const
 	{
 		FTimerData const* const TimerData = FindTimer(InHandle);
 		return InternalGetTimerElapsed(TimerData);
@@ -382,13 +382,13 @@ public:
 	 * @param InHandle The handle of the timer to check the remaining time of.
 	 * @return	 The current time remaining, or -1.f if timer does not exist
 	 */
-	FORCEINLINE float GetTimerRemaining(FTimerHandle InHandle) const
+	inline float GetTimerRemaining(FTimerHandle InHandle) const
 	{
 		FTimerData const* const TimerData = FindTimer(InHandle);
 		return InternalGetTimerRemaining(TimerData);
 	}
 
-	bool FORCEINLINE HasBeenTickedThisFrame() const
+	bool inline HasBeenTickedThisFrame() const
 	{
 		return (LastTickedFrame == GFrameCounter);
 	}
@@ -417,7 +417,7 @@ public:
 // These should be private, but need to be protected so IMPLEMENT_GET_PROTECTED_FUNC works for testing.
 protected:
 	/** Will find a timer in the active, paused, or pending list. */
-	FORCEINLINE FTimerData const* FindTimer(FTimerHandle const& InHandle) const
+	inline FTimerData const* FindTimer(FTimerHandle const& InHandle) const
 	{
 		return const_cast<FTimerManager*>(this)->FindTimer(InHandle);
 	}
@@ -434,7 +434,7 @@ private:
 	ENGINE_API float InternalGetTimerRemaining( FTimerData const* const TimerData ) const;
 
 	/** Will get a timer in the active, paused, or pending list.  Expected to be given a valid, non-stale handle */
-	FORCEINLINE const FTimerData& GetTimer(const FTimerHandle& InHandle) const
+	inline const FTimerData& GetTimer(const FTimerHandle& InHandle) const
 	{
 		return const_cast<FTimerManager*>(this)->GetTimer(InHandle);
 	}

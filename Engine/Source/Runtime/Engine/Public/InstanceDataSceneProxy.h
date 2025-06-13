@@ -19,26 +19,26 @@ public:
 	/**
 	 * Returns true if the mapping is an identity mapping. I.e., each instance ID corresponds to the same index.
 	 */
-	FORCEINLINE bool IsIdentity() const { return IndexToIdMap.IsEmpty(); }
+	inline bool IsIdentity() const { return IndexToIdMap.IsEmpty(); }
 
 	/**
 	 * Returms the upper bound on the instance ID represented as an integer, may be larger than the number of instances but is never larger than the max that has ever been allocated.
 	 */
-	FORCEINLINE  int32 GetMaxInstanceId() const { return IsIdentity() ? NumInstances : IdToIndexMap.Num();}
+	inline  int32 GetMaxInstanceId() const { return IsIdentity() ? NumInstances : IdToIndexMap.Num();}
 
 	/**
 	 * Returns the maximum instance index (or rather the maximum valid number plus one), AKA the number of instances represented.
 	 */
-	FORCEINLINE  int32 GetMaxInstanceIndex() const { return IsIdentity() ? NumInstances : IndexToIdMap.Num();}
+	inline  int32 GetMaxInstanceIndex() const { return IsIdentity() ? NumInstances : IndexToIdMap.Num();}
 
 	/**
 	 * Returns true if InstanceId is in the mapped range AND .
 	 */
-	FORCEINLINE  bool IsValidId(FPrimitiveInstanceId InstanceId) const { return InstanceId.Id >= 0 && InstanceId.Id < GetMaxInstanceId() && (IsIdentity() || IdToIndexMap[InstanceId.Id] != INDEX_NONE); }
+	inline  bool IsValidId(FPrimitiveInstanceId InstanceId) const { return InstanceId.Id >= 0 && InstanceId.Id < GetMaxInstanceId() && (IsIdentity() || IdToIndexMap[InstanceId.Id] != INDEX_NONE); }
 	/**
 	 * Translate from FPrimitiveInstanceId to Index
 	 */
-	FORCEINLINE  int32 IdToIndex(FPrimitiveInstanceId InstanceId) const
+	inline  int32 IdToIndex(FPrimitiveInstanceId InstanceId) const
 	{ 
 		return IsIdentity() ? InstanceId.Id : IdToIndexMap[InstanceId.Id]; 
 	}
@@ -46,7 +46,7 @@ public:
 	/**
 	 * Translate from Index to FPrimitiveInstanceId
 	 */
-	FORCEINLINE  FPrimitiveInstanceId IndexToId(int32 InstanceIndex) const
+	inline  FPrimitiveInstanceId IndexToId(int32 InstanceIndex) const
 	{ 
 		check(InstanceIndex < GetMaxInstanceIndex());
 		return IsIdentity() ? FPrimitiveInstanceId{ InstanceIndex } : IndexToIdMap[InstanceIndex]; 
@@ -55,7 +55,7 @@ public:
 	/**
 	 * Set the index mapping for the given InstanceId to INDEX_NONE.
 	 */
-	FORCEINLINE void SetInvalid(FPrimitiveInstanceId InstanceId)
+	inline void SetInvalid(FPrimitiveInstanceId InstanceId)
 	{
 		IdToIndexMap[InstanceId.Id] = INDEX_NONE;
 	}
@@ -64,7 +64,7 @@ public:
 	 * Update the mapping from ID to index (and vice versa).
 	 * Does _not_ reset any previous mapping for the given ID.
 	 */
-	FORCEINLINE void Update(FPrimitiveInstanceId InstanceId, int32 InstanceIndex)
+	inline void Update(FPrimitiveInstanceId InstanceId, int32 InstanceIndex)
 	{
 		IndexToIdMap[InstanceIndex] = InstanceId;
 		IdToIndexMap[InstanceId.Id] = InstanceIndex;
@@ -386,7 +386,7 @@ protected:
 		|| AccessTag.Kind == FAccessTag::EKind::Writer && CurrentWriterTag.Value == AccessTag.WriterTag);
 	}
 #else
-	FORCEINLINE void ValidateAccess(const FAccessTag& AccessTag) const {}
+	inline void ValidateAccess(const FAccessTag& AccessTag) const {}
 #endif
 
 	FInstanceSceneDataImmutablePtr Immutable;

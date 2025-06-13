@@ -131,7 +131,7 @@ public:
 	/**
 	 * Set the uniform buffer for this vertex factory.
 	 */
-	FORCEINLINE void SetUniformBuffer( const FMeshParticleUniformBufferRef& InMeshParticleUniformBuffer )
+	inline void SetUniformBuffer( const FMeshParticleUniformBufferRef& InMeshParticleUniformBuffer )
 	{
 		MeshParticleUniformBuffer = InMeshParticleUniformBuffer;
 	}
@@ -139,7 +139,7 @@ public:
 	/**
 	 * Retrieve the uniform buffer for this vertex factory.
 	 */
-	FORCEINLINE FRHIUniformBuffer* GetUniformBuffer()
+	inline FRHIUniformBuffer* GetUniformBuffer()
 	{
 		return MeshParticleUniformBuffer;
 	}

@@ -253,7 +253,7 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual bool IsCompiling() const override;
 #else
-	FORCEINLINE bool IsCompiling() const { return false; }
+	inline bool IsCompiling() const { return false; }
 #endif
 	/** IInterface_AsyncCompilation end*/
 

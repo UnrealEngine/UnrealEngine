@@ -772,7 +772,7 @@ public:
 
 	float MaxWorldPositionOffsetDisplacement;
 
-	FORCEINLINE bool GetReentrantFlag(bool bIsInGameThread = IsInGameThread()) const
+	inline bool GetReentrantFlag(bool bIsInGameThread = IsInGameThread()) const
 	{
 #if WITH_EDITOR
 		if (!IsInParallelGameThread())
@@ -783,7 +783,7 @@ public:
 		return false;
 	}
 
-	FORCEINLINE void SetReentrantFlag(const bool bValue, bool bIsInGameThread = IsInGameThread())
+	inline void SetReentrantFlag(const bool bValue, bool bIsInGameThread = IsInGameThread())
 	{
 #if WITH_EDITOR
 		if (!IsInParallelGameThread())

@@ -115,7 +115,7 @@ public:
 	 */
 	UE_API TSharedPtr<FAsyncMessageBindingEndpoint> GetBindingEndpoint() const;
 	
-	FORCEINLINE void AddReferencedObjects(FReferenceCollector& Collector)
+	inline void AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		PayloadCopy.AddStructReferencedObjects(Collector);
 	}

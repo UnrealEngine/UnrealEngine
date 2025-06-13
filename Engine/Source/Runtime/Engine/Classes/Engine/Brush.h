@@ -254,19 +254,19 @@ public:
 	 * 
 	 * @return	true if brush is not for client or server
 	 */
-	FORCEINLINE bool IsNotForClientOrServer() const
+	inline bool IsNotForClientOrServer() const
 	{
 		return bNotForClientOrServer;
 	}
 
 	/** Indicate that this brush need not be loaded on client or servers	 */
-	FORCEINLINE void SetNotForClientOrServer()
+	inline void SetNotForClientOrServer()
 	{
 		bNotForClientOrServer = true;
 	}
 
 	/** Indicate that brush need should be loaded on client or servers	 */
-	FORCEINLINE void ClearNotForClientOrServer()
+	inline void ClearNotForClientOrServer()
 	{
 		bNotForClientOrServer = false;
 	}

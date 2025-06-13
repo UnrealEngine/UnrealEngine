@@ -35,7 +35,7 @@ struct FPrimitiveLODStats
 	FPrimitiveLODStats& operator=(const FPrimitiveLODStats& RHS) = default;
 	FPrimitiveLODStats& operator=(FPrimitiveLODStats&& RHS) = default;
 
-	FORCEINLINE int32 GetDrawCount() const
+	inline int32 GetDrawCount() const
 	{
 		return Sections * MaterialIndices.Num();
 	}

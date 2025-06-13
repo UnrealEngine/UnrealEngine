@@ -14,7 +14,7 @@ struct FMeshUVChannelInfo
 	GENERATED_USTRUCT_BODY()
 
 	/** Default constructor (no initialization). */
-	FORCEINLINE FMeshUVChannelInfo() { FMemory::Memzero(*this); }
+	inline FMeshUVChannelInfo() { FMemory::Memzero(*this); }
 
 	/** Constructor which initializes all components to zero. */
 	FMeshUVChannelInfo(ENoInit) { }

@@ -125,27 +125,27 @@ public:
 	virtual const FVirtualTexture2DResource* GetVirtualTexture2DResource() const { return nullptr; }
 
 	// Current mip count. We use "current" to specify that it is not computed from SizeX() which is the size when fully streamed in.
-	FORCEINLINE int32 GetCurrentMipCount() const
+	inline int32 GetCurrentMipCount() const
 	{
 		return TextureRHI.IsValid() ? TextureRHI->GetNumMips() : 0;
 	}
 
-	FORCEINLINE bool IsTextureRHIPartiallyResident() const
+	inline bool IsTextureRHIPartiallyResident() const
 	{
 		return TextureRHI.IsValid() && !!(TextureRHI->GetFlags() & TexCreate_Virtual);
 	}
 
-	FORCEINLINE FRHITexture* GetTexture2DRHI() const
+	inline FRHITexture* GetTexture2DRHI() const
 	{
 		return TextureRHI.IsValid() ? TextureRHI->GetTexture2D() : nullptr;
 	}
 
-	FORCEINLINE FRHITexture* GetTexture3DRHI() const
+	inline FRHITexture* GetTexture3DRHI() const
 	{
 		return TextureRHI.IsValid() ? TextureRHI->GetTexture3D() : nullptr;
 	}
 
-	FORCEINLINE FRHITexture* GetTexture2DArrayRHI() const
+	inline FRHITexture* GetTexture2DArrayRHI() const
 	{
 		return TextureRHI.IsValid() ? TextureRHI->GetTexture2DArray() : nullptr;
 	}
@@ -438,12 +438,12 @@ public:
 	FTextureRenderTarget2DResource(const class UTextureRenderTarget2D* InOwner);
 	virtual ~FTextureRenderTarget2DResource();
 
-	FORCEINLINE FLinearColor GetClearColor()
+	inline FLinearColor GetClearColor()
 	{
 		return ClearColor;
 	}
 
-	FORCEINLINE EPixelFormat GetFormat() const
+	inline EPixelFormat GetFormat() const
 	{
 		return Format;
 	}
@@ -529,7 +529,7 @@ protected:
 	/** Utility function used for resizing of scene texture sized scene capture render targets in the render thread */
 	friend class FScene;
 	friend class FSceneCapturePass;
-	FORCEINLINE void Resize(FRHICommandListBase& RHICmdList, int32 NewSizeX, int32 NewSizeY, bool bAutoGenerateMips)
+	inline void Resize(FRHICommandListBase& RHICmdList, int32 NewSizeX, int32 NewSizeY, bool bAutoGenerateMips)
 	{
 		int32 NewNumMips = bAutoGenerateMips ? FMath::FloorLog2(FMath::Max(NewSizeX, NewSizeY)) + 1 : 1;
 		if (TargetSizeX != NewSizeX || TargetSizeY != NewSizeY || TargetNumMips != NewNumMips)

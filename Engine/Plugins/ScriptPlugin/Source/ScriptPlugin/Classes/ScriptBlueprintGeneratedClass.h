@@ -170,7 +170,7 @@ public:
 	* Gets UScriptBlueprintGeneratedClass from class hierarchy
 	* @return UScriptBlueprintGeneratedClass or NULL
 	*/
-	FORCEINLINE static UScriptBlueprintGeneratedClass* GetScriptGeneratedClass(UClass* InClass)
+	inline static UScriptBlueprintGeneratedClass* GetScriptGeneratedClass(UClass* InClass)
 	{
 		UScriptBlueprintGeneratedClass* ScriptClass = NULL;
 		for (UClass* MyClass = InClass; MyClass && !ScriptClass; MyClass = MyClass->GetSuperClass())

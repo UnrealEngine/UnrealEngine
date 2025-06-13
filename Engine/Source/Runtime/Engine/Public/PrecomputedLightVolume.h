@@ -73,7 +73,7 @@ struct FLightVolumeOctreeSemantics
 	typedef FDefaultAllocator ElementAllocator;
 
 	// LWC_TODO: Update to return FVector::FReal once FVector4 supports doubles
-	FORCEINLINE static const float* GetBoundingBox(const FVolumeLightingSample& Sample)
+	inline static const float* GetBoundingBox(const FVolumeLightingSample& Sample)
 	{
 		FPlatformMisc::Prefetch( &Sample, PLATFORM_CACHE_LINE_SIZE );
 		// here we require that the position and radius are contiguous in memory
@@ -85,7 +85,7 @@ struct FLightVolumeOctreeSemantics
 	{
 	}
 
-	FORCEINLINE static void ApplyOffset(FVolumeLightingSample& Element, FVector Offset)
+	inline static void ApplyOffset(FVolumeLightingSample& Element, FVector Offset)
 	{
 		Element.Position+= FVector3f(Offset);	//LWC_TODO: Precision loss
 	}
@@ -196,7 +196,7 @@ public:
 	ENGINE_API void ApplyWorldOffset(const FVector& InOffset);
 
 	// temporary, for ES 3.1 preview verification.
-	FORCEINLINE bool IsUsingHighQualityLightMap() const
+	inline bool IsUsingHighQualityLightMap() const
 	{
 		return OctreeForRendering == &Data->HighQualityLightmapOctree;
 	}

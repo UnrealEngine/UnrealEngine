@@ -138,7 +138,7 @@ struct FDiffSingleResult
 	FString OwningObjectPath;
 
 	/** Returns true if this is a confirmed difference */
-	FORCEINLINE bool IsRealDifference() const 
+	inline bool IsRealDifference() const 
 	{
 		switch (Diff)
 		{
@@ -152,7 +152,7 @@ struct FDiffSingleResult
 	}
 };
 
-FORCEINLINE bool operator==( const FDiffSingleResult& LHS, const FDiffSingleResult& RHS )
+inline bool operator==( const FDiffSingleResult& LHS, const FDiffSingleResult& RHS )
 {
 	return	LHS.Diff == RHS.Diff &&
 			LHS.Node1 == RHS.Node1 &&

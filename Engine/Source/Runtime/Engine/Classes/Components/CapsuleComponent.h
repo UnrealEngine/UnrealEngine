@@ -179,7 +179,7 @@ public:
 	float GetShapeScale() const;
 
 	// Sets the capsule size without triggering a render or physics update. This is the preferred method when initializing a component in a class constructor.
-	FORCEINLINE void InitCapsuleSize(float InRadius, float InHalfHeight)
+	inline void InitCapsuleSize(float InRadius, float InHalfHeight)
 	{
 		CapsuleRadius = FMath::Max(0.f, InRadius);
 		CapsuleHalfHeight = FMath::Max3(0.f, InHalfHeight, InRadius);
@@ -189,73 +189,73 @@ public:
 
 // ----------------- INLINES ---------------
 
-FORCEINLINE void UCapsuleComponent::SetCapsuleRadius(float Radius, bool bUpdateOverlaps)
+inline void UCapsuleComponent::SetCapsuleRadius(float Radius, bool bUpdateOverlaps)
 {
 	SetCapsuleSize(Radius, GetUnscaledCapsuleHalfHeight(), bUpdateOverlaps);
 }
 
-FORCEINLINE void UCapsuleComponent::SetCapsuleHalfHeight(float HalfHeight, bool bUpdateOverlaps)
+inline void UCapsuleComponent::SetCapsuleHalfHeight(float HalfHeight, bool bUpdateOverlaps)
 {
 	SetCapsuleSize(GetUnscaledCapsuleRadius(), HalfHeight, bUpdateOverlaps);
 }
 
-FORCEINLINE float UCapsuleComponent::GetScaledCapsuleRadius() const
+inline float UCapsuleComponent::GetScaledCapsuleRadius() const
 {
 	const FVector& ComponentScale = GetComponentTransform().GetScale3D();
 	return CapsuleRadius * UE_REAL_TO_FLOAT(ComponentScale.X < ComponentScale.Y ? ComponentScale.X : ComponentScale.Y);
 }
 
-FORCEINLINE float UCapsuleComponent::GetScaledCapsuleHalfHeight() const
+inline float UCapsuleComponent::GetScaledCapsuleHalfHeight() const
 {
 	return CapsuleHalfHeight * UE_REAL_TO_FLOAT(GetComponentTransform().GetScale3D().Z);
 }
 
-FORCEINLINE float UCapsuleComponent::GetScaledCapsuleHalfHeight_WithoutHemisphere() const
+inline float UCapsuleComponent::GetScaledCapsuleHalfHeight_WithoutHemisphere() const
 {
 	return GetScaledCapsuleHalfHeight() - GetScaledCapsuleRadius();
 }
 
-FORCEINLINE void UCapsuleComponent::GetScaledCapsuleSize(float& OutRadius, float& OutHalfHeight) const
+inline void UCapsuleComponent::GetScaledCapsuleSize(float& OutRadius, float& OutHalfHeight) const
 {
 	OutRadius = GetScaledCapsuleRadius();
 	OutHalfHeight = GetScaledCapsuleHalfHeight();
 }
 
-FORCEINLINE void UCapsuleComponent::GetScaledCapsuleSize_WithoutHemisphere(float& OutRadius, float& OutHalfHeightWithoutHemisphere) const
+inline void UCapsuleComponent::GetScaledCapsuleSize_WithoutHemisphere(float& OutRadius, float& OutHalfHeightWithoutHemisphere) const
 {
 	OutRadius = GetScaledCapsuleRadius();
 	OutHalfHeightWithoutHemisphere = GetScaledCapsuleHalfHeight_WithoutHemisphere();
 }
 
 
-FORCEINLINE float UCapsuleComponent::GetUnscaledCapsuleRadius() const
+inline float UCapsuleComponent::GetUnscaledCapsuleRadius() const
 {
 	return CapsuleRadius;
 }
 
-FORCEINLINE float UCapsuleComponent::GetUnscaledCapsuleHalfHeight() const
+inline float UCapsuleComponent::GetUnscaledCapsuleHalfHeight() const
 {
 	return CapsuleHalfHeight;
 }
 
-FORCEINLINE float UCapsuleComponent::GetUnscaledCapsuleHalfHeight_WithoutHemisphere() const
+inline float UCapsuleComponent::GetUnscaledCapsuleHalfHeight_WithoutHemisphere() const
 {
 	return CapsuleHalfHeight - CapsuleRadius;
 }
 
-FORCEINLINE void UCapsuleComponent::GetUnscaledCapsuleSize(float& OutRadius, float& OutHalfHeight) const
+inline void UCapsuleComponent::GetUnscaledCapsuleSize(float& OutRadius, float& OutHalfHeight) const
 {
 	OutRadius = CapsuleRadius;
 	OutHalfHeight = CapsuleHalfHeight;
 }
 
-FORCEINLINE void UCapsuleComponent::GetUnscaledCapsuleSize_WithoutHemisphere(float& OutRadius, float& OutHalfHeightWithoutHemisphere) const
+inline void UCapsuleComponent::GetUnscaledCapsuleSize_WithoutHemisphere(float& OutRadius, float& OutHalfHeightWithoutHemisphere) const
 {
 	OutRadius = CapsuleRadius;
 	OutHalfHeightWithoutHemisphere = CapsuleHalfHeight - CapsuleRadius;
 }
 
-FORCEINLINE float UCapsuleComponent::GetShapeScale() const
+inline float UCapsuleComponent::GetShapeScale() const
 {
 	return GetComponentTransform().GetMinimumAxisScale();
 }
