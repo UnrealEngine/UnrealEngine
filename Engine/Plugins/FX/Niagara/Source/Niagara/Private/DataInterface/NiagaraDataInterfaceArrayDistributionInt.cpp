@@ -17,6 +17,7 @@
 
 namespace NDIArrayDistributionIntPrivate
 {
+	static const FName NAME_GetProbabilityAlias("GetProbabilityAlias");
 	static const FName NAME_GetRandomValue("GetRandomValue");
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
@@ -51,6 +52,16 @@ namespace NDIArrayDistributionIntPrivate
 		const uint8* Data = TableData.GetData() + Offset;
 		OutValue = reinterpret_cast<const int32*>(Data)[2];
 		OutWeight = reinterpret_cast<const float*>(Data)[3];
+	}
+
+	void DecodeTableProbAlias(const TArray<uint8>& TableData, int32 Index, float& OutProb, int32& OutAlias)
+	{
+		const int32 EntrySize = GetBuiltTableEntrySize();
+		const int32 Offset = Index * EntrySize;
+		check(TableData.Num() >= Offset + EntrySize);
+		const uint8* Data = TableData.GetData() + Offset;
+		OutProb = reinterpret_cast<const float*>(Data)[0];
+		OutAlias = reinterpret_cast<const int32*>(Data)[1];
 	}
 
 	void DecodeTableIndirect(const TArray<uint8>& TableData, int32 Index, float Probability, int32& OutValue, float& OutWeight)
@@ -185,6 +196,13 @@ void UNiagaraDataInterfaceArrayDistributionInt::GetFunctionsInternal(TArray<FNia
 	FNiagaraDataInterfaceArrayImplInternal::GetImmutableFunctions(OutFunctions, DefaultImmutableSig, FNiagaraTypeDefinition(FNDIDistributionIntArrayEntry::StaticStruct()));
 	{
 		FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultImmutableSig);
+		Sig.Name = NAME_GetProbabilityAlias;
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Probability"));
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Alias"));
+	}
+	{
+		FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultImmutableSig);
 		Sig.Name = NAME_GetRandomValue;
 		Sig.Inputs.Emplace(FNiagaraTypeDefinition(FNiagaraRandInfo::StaticStruct()), TEXT("RandomInfo"));
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Value"));
@@ -211,6 +229,10 @@ void UNiagaraDataInterfaceArrayDistributionInt::GetVMExternalFunction(const FVME
 	else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_GetName)
 	{
 		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceArrayDistributionInt::VMGet);
+	}
+	else if (BindingInfo.Name == NDIArrayDistributionIntPrivate::NAME_GetProbabilityAlias)
+	{
+		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceArrayDistributionInt::VMGetProbAlias);
 	}
 	else if (BindingInfo.Name == NDIArrayDistributionIntPrivate::NAME_GetRandomValue)
 	{
@@ -390,6 +412,30 @@ void UNiagaraDataInterfaceArrayDistributionInt::VMGet(FVectorVMExternalFunctionC
 
 		OutIndex.SetAndAdvance(EntryValue);
 		OutWeight.SetAndAdvance(EntryWeight);
+	}
+}
+
+void UNiagaraDataInterfaceArrayDistributionInt::VMGetProbAlias(FVectorVMExternalFunctionContext& Context) const
+{
+	using namespace NDIArrayDistributionIntPrivate;
+
+	FNDIInputParam<int32>	InIndex(Context);
+	FNDIOutputParam<float>	OutProb(Context);
+	FNDIOutputParam<int32>	OutAlias(Context);
+
+	UE::TRWScopeLock ScopeLock(BuiltTableDataGuard, SLT_ReadOnly);
+	const int32 LengthMinusOne = GetBuiltTableLength() - 1;
+	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+	{
+		const int32 Index = InIndex.GetAndAdvance();
+		const int32 ClampedIndex = FMath::Clamp(Index, 0, LengthMinusOne);
+
+		float EntryProb = 0.0f;
+		int32 EntryAlias = 0;
+		DecodeTableProbAlias(BuiltTableData, ClampedIndex, EntryProb, EntryAlias);
+
+		OutProb.SetAndAdvance(EntryProb);
+		OutAlias.SetAndAdvance(EntryAlias);
 	}
 }
 

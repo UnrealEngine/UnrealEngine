@@ -27,6 +27,14 @@ void Get_{ParameterName}(in int InIndex, out NDIDistributionIntArrayEntry OutEnt
 	OutEntry.Weight = asfloat(Data.y);
 }
 
+void GetProbabilityAlias_{ParameterName}(in int InIndex, out float Prob, out int Alias)
+{
+	const int ClampedIndex = clamp(InIndex, 0, {ParameterName}_Length - 1);
+	const int Offset = ClampedIndex * 16; 
+	const uint2 Data = {ParameterName}_BuiltTableData.Load2(Offset);
+	Prob = asfloat(Data.x);
+	Alias = asint(Data.y);
+}
 
 void GetRandomValue_{ParameterName}(NiagaraRandInfo RandInfo, out int OutValue)
 {

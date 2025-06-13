@@ -86,6 +86,7 @@ private:
 	void VMIsLastIndex(FVectorVMExternalFunctionContext& Context) const;
 	void VMGetLastIndex(FVectorVMExternalFunctionContext& Context) const;
 	void VMGet(FVectorVMExternalFunctionContext& Context) const;
+	void VMGetProbAlias(FVectorVMExternalFunctionContext& Context) const;
 	void VMGetRandomValue(FVectorVMExternalFunctionContext& Context) const;
 
 private:
