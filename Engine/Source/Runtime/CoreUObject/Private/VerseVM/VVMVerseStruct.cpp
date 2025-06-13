@@ -68,7 +68,7 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
 
-	if (HasAnyFlags(RF_WasLoaded) && (VerseClassFlags & VCLASS_UHTNative) == 0)
+	if (HasAnyFlags(RF_WasLoaded) && (VerseClassFlags & VCLASS_UHTNative) == 0 && (VerseClassFlags & VCLASS_Tuple) == 0)
 	{
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};

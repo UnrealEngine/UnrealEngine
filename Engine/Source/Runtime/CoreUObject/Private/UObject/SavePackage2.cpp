@@ -57,6 +57,7 @@
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMValueObject.h"
+#include "VerseVM/VVMVar.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseStruct.h"
 #endif
@@ -1668,8 +1669,61 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 	return ReturnSuccessOrCancel();
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void GetCellsWithOuter(Verse::FAllocationContext Context, FSaveContext& SaveContext, UObject* Outer, TArray<Verse::VCell*>& Stack, TSet<Verse::VCell*>& Results)
+{
+	struct FSubCellVisitor : UE::SavePackageUtilities::Private::FArchiveSavePackageCollector
+	{
+		TSet<Verse::VCell*>& SubCells;
+		TArray<Verse::VCell*>& SubCellStack;
+
+		FSubCellVisitor(FSaveContext& InContext, TSet<Verse::VCell*>& InSubCells, TArray<Verse::VCell*>& InSubCellStack)
+			: FArchiveSavePackageCollector(InContext.GetArchiveSavePackageData(),
+				InContext.IsFilterEditorOnly(), InContext.IsSaveUnversionedProperties(), InContext.IsCooking())
+			, SubCells(InSubCells)
+			, SubCellStack(InSubCellStack)
+		{
+		}
+
+		virtual FArchive& operator<<(Verse::VCell*& InCell) override
+		{
+			if (InCell != nullptr)
+			{
+				if (InCell->IsA<Verse::VVar>() ||
+					InCell->IsA<Verse::VNativeStruct>() ||
+					InCell->IsA<Verse::VValueObject>() ||
+					InCell->IsA<Verse::VArrayBase>() ||
+					InCell->IsA<Verse::VMapBase>() ||
+					InCell->IsA<Verse::VOption>() ||
+					InCell->IsA<Verse::VFunction>() ||
+					InCell->IsA<Verse::VNativeFunction>())
+				{
+					bool bIsAlreadyInSet = false;
+					SubCells.Add(InCell, &bIsAlreadyInSet);
+					if (!bIsAlreadyInSet)
+					{
+						SubCellStack.Push(InCell);
+					}
+				}
+			}
+			return *this;
+		}
+	} Visitor{SaveContext, Results, Stack};
+	Outer->Serialize(Visitor);
+	while (Stack.Num() > 0)
+	{
+		Verse::VCell* SubCell = Stack.Pop(EAllowShrinking::No);
+		SubCell->Serialize(Context, Visitor);
+	}
+}
+#endif
+
 void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext)
 {
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+#endif
+
 	FLinkerSave* Linker = SaveContext.GetLinker();
 	TArray<UE::SavePackageUtilities::FPreloadDependency>& PreloadDependencies = SaveContext.GetPreloadDependencies();
 
@@ -1747,6 +1801,10 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 
 		TArray<UObject*> Subobjects;
 		TArray<UObject*> Deps;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		TSet<Verse::VCell*> SubCells;
+		TArray<Verse::VCell*> SubCellStack;
+#endif
 		TSet<FPackageIndex> SerializationBeforeCreateDependencies;
 		TSet<FPackageIndex> SerializationBeforeSerializationDependencies;
 		TSet<FPackageIndex> CreateBeforeSerializationDependencies;
@@ -1800,6 +1858,18 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 					{
 						IncludeObjectAsDependency(4, SerializationBeforeSerializationDependencies, Outer, Export.Object, true, false);
 					}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+					// These VCells must be serialized before this CDO is used as an archetype.
+					// This is similar to the GetObjectsWithOuter(CDO) call above. We handle CDO VCells here instead because:
+					//   1) Not all these CDO VCells are importable, but they are all in the CDO's package.
+					//   2) This lets us add these dependency edges once rather than repeated for all instances.
+					GetCellsWithOuter(Context, SaveContext, Export.Object, SubCellStack, SubCells);
+					for (Verse::VCell* SubCell : SubCells)
+					{
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[SubCell]);
+					}
+					SubCells.Reset();
+#endif
 				}
 				if (Export.Object->IsA(UClass::StaticClass()))
 				{
@@ -1837,7 +1907,6 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 				}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 				// TODO: This may make more sense behind something like GetPreloadCellDependencies
-				Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 				Verse::VClass* Class = nullptr;
 				if (UVerseClass* VerseClass = Cast<UVerseClass>(Export.Object))
 				{
