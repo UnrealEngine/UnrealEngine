@@ -3613,8 +3613,15 @@ namespace UnrealBuildTool
 				}
 			}
 
-			void GetPluginDependencies(UEBuildPlugin plugin, ref HashSet<UEBuildPlugin> dependencies, bool recursively = false, bool checkAllPlugins = false)
+			Dictionary<UEBuildPlugin, HashSet<UEBuildPlugin>> globalPluginUserMap = new();
+
+			void GetPluginDependencies(UEBuildPlugin plugin, ref HashSet<UEBuildPlugin> dependencies, bool strictFollowMode = false, bool hasCodeInHierarchy = false)
 			{
+				if (plugin.Modules.Any())
+				{
+					hasCodeInHierarchy = true;
+				}
+
 				foreach (PluginReferenceDescriptor dependency in plugin.Info.Descriptor.Plugins ?? new())
 				{
 					if (!Rules.ShouldIgnorePluginDependency(plugin.Info, dependency))
@@ -3623,13 +3630,20 @@ namespace UnrealBuildTool
 						if (dependentPluginCandidates.Any())
 						{
 							UEBuildPlugin dependentPlugin = dependentPluginCandidates.First();
-							if (!dependencies.Contains(dependentPlugin) && (CanPluginBeMerged(dependentPlugin) || checkAllPlugins))
+
+							bool shouldFollowPlugin = (CanPluginBeMerged(dependentPlugin) && !strictFollowMode) || hasCodeInHierarchy;
+
+							if (!dependencies.Contains(dependentPlugin) && shouldFollowPlugin)
 							{
 								dependencies.Add(dependentPlugin);
-								if (recursively)
+
+								if (!globalPluginUserMap.ContainsKey(dependentPlugin))
 								{
-									GetPluginDependencies(dependentPlugin, ref dependencies, recursively, checkAllPlugins);
+									globalPluginUserMap.Add(dependentPlugin, new());
 								}
+								globalPluginUserMap[dependentPlugin].Add(plugin);
+
+								GetPluginDependencies(dependentPlugin, ref dependencies, strictFollowMode, hasCodeInHierarchy);
 							}
 						}
 					}
@@ -3700,7 +3714,7 @@ namespace UnrealBuildTool
 					{
 						HashSet<UEBuildPlugin> self = new HashSet<UEBuildPlugin> { plugin };
 						HashSet<UEBuildPlugin> dependencies = new();
-						GetPluginDependencies(plugin, ref dependencies, true, false);
+						GetPluginDependencies(plugin, ref dependencies, false);
 
 						pluginGroups.Add(name, self);
 						pluginGroupDependencies.Add(name, dependencies);
@@ -3788,7 +3802,7 @@ namespace UnrealBuildTool
 				foreach (UEBuildPlugin plugin in unmergablePlugins)
 				{
 					HashSet<UEBuildPlugin> dependencies = new();
-					GetPluginDependencies(plugin, ref dependencies, true, true);
+					GetPluginDependencies(plugin, ref dependencies, true);
 
 					foreach (UEBuildPlugin dependency in dependencies)
 					{
@@ -3839,6 +3853,48 @@ namespace UnrealBuildTool
 				HashSet<UEBuildModuleCPP> allLeftoverDependencies = new HashSet<UEBuildModuleCPP>();
 				GetModulesDependenciesRecursively(allLeftoverModules.OfType<UEBuildModuleCPP>(), ref allLeftoverDependencies);
 
+				Dictionary<string, IEnumerable<ModuleRules>> moduleGroups = new();
+				Dictionary<string, IEnumerable<string>> pluginUsageMap = new();
+				Dictionary<string, IEnumerable<string>> rootPluginUsageMap = new();
+				if (Rules.bReportModuleMergingData)
+				{ 
+					// prepare the merged modules group data for validation by the game
+					moduleGroups.Add("", allLeftoverDependencies.Select(x => x.Rules));
+					foreach (UEBuildModuleCPP module in allLeftoverDependencies)
+					{
+						IEnumerable<UEBuildPlugin> pluginCandidates = BuildPlugins.Where(x => x.Modules.Contains(module));
+						if (pluginCandidates.Any())
+						{
+							List<string> userNames = new();
+							UEBuildPlugin plugin = pluginCandidates.First();
+
+							if (globalPluginUserMap.ContainsKey(plugin))
+							{
+								pluginUsageMap.Add(module.Name, globalPluginUserMap[plugin].Select(x => x.Name));
+							}
+
+							void FindRootUsers(UEBuildPlugin plugin, ref HashSet<UEBuildPlugin> roots)
+							{
+								if (globalPluginUserMap.ContainsKey(plugin))
+								{
+									foreach (UEBuildPlugin user in globalPluginUserMap[plugin])
+									{
+										FindRootUsers(user, ref roots);
+									}
+								}
+								else if (!roots.Contains(plugin))
+								{
+									roots.Add(plugin);
+								}
+							}
+
+							HashSet<UEBuildPlugin> roots = new();
+							FindRootUsers(plugin, ref roots);
+							rootPluginUsageMap.Add(module.Name, roots.Select(x => x.Name));
+						}
+					}
+				}
+
 				// Remove all leftover dependencies from plugin modules
 				// then remove remaining plugin modules from all modules set
 				// then merge the module into a binary and update plugin modules in all modules to that binary
@@ -3849,8 +3905,14 @@ namespace UnrealBuildTool
 
 					pluginModules.ExceptWith(allLeftoverDependencies);
 					allModules.ExceptWith(pluginModules);
+					moduleGroups.Add(item.Key, pluginModules.Select(x => x.Rules));
 
 					ConsumeModules(item.Key, pluginModules);
+				}
+
+				if (Rules.bReportModuleMergingData)
+				{
+					Rules.ReportMergedModules(moduleGroups, pluginUsageMap, rootPluginUsageMap);
 				}
 			}
 

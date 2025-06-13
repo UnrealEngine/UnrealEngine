@@ -2477,7 +2477,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Experimental: Whether to merge only game feature plugins, ignoring regular plugins.
 		/// </summary>
-		public bool MergeOnlyGameFeatures { get; set; } = true;
+		public bool bMergeOnlyGameFeatures { get; set; } = true;
+
+		/// <summary>
+		/// Experimental: Whether to report module merging data to the game target.
+		/// </summary>
+		[CommandLine("-MergeModulesReport")]
+		public bool bReportModuleMergingData { get; set; } = false;
 
 		/// <summary>
 		/// Backing storage for the LinkType property.
@@ -2760,6 +2766,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <returns>true if the plugin is allowed</returns>
 		public virtual bool ShouldIgnorePluginDependency(PluginInfo parentInfo, PluginReferenceDescriptor descriptor) => false;
+
+		/// <summary>
+		/// Validate that the merged modules setup is appropriate
+		/// </summary>
+		public virtual void ReportMergedModules(Dictionary<string, IEnumerable<ModuleRules>> ModuleGroups, Dictionary<string, IEnumerable<string>> PluginUsage, Dictionary<string, IEnumerable<string>> RootPluginUsage) { }
 
 		/// <summary>
 		/// Checks if a property has been set with the RequiresUniqueBuildEnvironmentAttribute, and is different from it's base

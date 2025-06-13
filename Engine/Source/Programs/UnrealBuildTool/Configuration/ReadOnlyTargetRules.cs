@@ -521,7 +521,9 @@ namespace UnrealBuildTool
 
 		public IReadOnlyList<string> MergePluginsLaunch => Inner.MergePluginsLaunch;
 
-		public bool MergeOnlyGameFeatures => Inner.MergeOnlyGameFeatures;
+		public bool MergeOnlyGameFeatures => Inner.bMergeOnlyGameFeatures;
+
+		public bool bReportModuleMergingData => Inner.bReportModuleMergingData;
 
 		public IReadOnlyList<string> GlobalDefinitions => Inner.GlobalDefinitions.AsReadOnly();
 
@@ -652,6 +654,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <returns>true if the plugin is allowed</returns>
 		public bool ShouldIgnorePluginDependency(PluginInfo parentInfo, PluginReferenceDescriptor childDescriptor) => Inner.ShouldIgnorePluginDependency(parentInfo, childDescriptor);
+
+		/// <summary>
+		/// Report merged modules structure to the target so that the game may use this information.
+		/// </summary>
+		public virtual void ReportMergedModules(Dictionary<string, IEnumerable<ModuleRules>> ModuleGroups, Dictionary<string, IEnumerable<string>> PluginUsage, Dictionary<string, IEnumerable<string>> RootPluginUsage)
+			=> Inner.ReportMergedModules(ModuleGroups, PluginUsage, RootPluginUsage);
 
 		/// <summary>
 		/// Determines if the automation tests should be compiled based on the current configuration and optional forced settings.
