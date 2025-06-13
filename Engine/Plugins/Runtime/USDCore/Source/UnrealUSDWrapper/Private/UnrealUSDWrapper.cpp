@@ -32,6 +32,10 @@
 
 #include "USDIncludesStart.h"
 
+#if !USE_USD_MEMORY_MANAGER
+#include "pxr/base/arch/memoryOverloads.h"
+#endif
+
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/plug/plugin.h"
 #include "pxr/base/plug/registry.h"
@@ -1055,6 +1059,10 @@ void UnrealUSDWrapper::ClearDiagnosticDelegate()
 {
 }
 
+// Memory wrapper is declared in ModuleBoilerPlate.h
+// Needed for FMemory::Malloc to fit the signature of std::malloc
+void* FMemory_Malloc(size_t Size, size_t Alignment);
+
 class FUnrealUSDWrapperModule : public IUnrealUSDWrapperModule
 {
 public:
@@ -1063,6 +1071,10 @@ public:
 #if USE_USD_SDK
 		LLM_SCOPE_BYTAG(Usd);
 
+#if !USE_USD_MEMORY_MANAGER
+		pxr::MemoryOverloads::RegisterMallocFree(FMemory_Malloc, FMemory::Free);
+#endif
+		
 		// Path to USD base plugins
 		FString UsdPluginsPath = FPaths::Combine(TEXT(".."), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));
 		UsdPluginsPath = FPaths::ConvertRelativePathToFull(UsdPluginsPath);
@@ -1176,7 +1188,9 @@ public:
 
 #endif	  // USE_USD_SDK
 
+#if USE_USD_MEMORY_MANAGER
 		FUsdMemoryManager::Initialize();
+#endif
 
 		UsdUnreal::MaterialUtils::RegisterRenderContext(UnrealIdentifiers::UniversalRenderContext);
 		UsdUnreal::MaterialUtils::RegisterRenderContext(UnrealIdentifiers::UnrealRenderContext);
@@ -1211,7 +1225,9 @@ public:
 		UsdUnreal::MaterialUtils::UnregisterRenderContext(UnrealIdentifiers::UniversalRenderContext);
 		UsdUnreal::MaterialUtils::UnregisterRenderContext(UnrealIdentifiers::UnrealRenderContext);
 
+#if USE_USD_MEMORY_MANAGER
 		FUsdMemoryManager::Shutdown();
+#endif
 	}
 };
 

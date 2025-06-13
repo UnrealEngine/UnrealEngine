@@ -52,6 +52,10 @@ namespace PXR_NS {
 #define PXR_PREFER_SAFETY_OVER_SPEED
 #endif
 
+#if 1
+#define PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
+#endif
+
 #define PXR_USE_INTERNAL_BOOST_PYTHON
 
 #endif //PXR_H

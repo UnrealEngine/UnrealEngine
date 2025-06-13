@@ -16,6 +16,37 @@
 
 LLM_DECLARE_TAG_API(Usd, UNREALUSDWRAPPER_API);
 
+#define USE_USD_MEMORY_MANAGER 1
+
+#if USE_USD_SDK
+#include "USDIncludesStart.h"
+#include "pxr/pxr.h"
+
+#if ENABLE_USD_MEMORY_OVERLOADS
+
+#ifdef PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
+#undef USE_USD_MEMORY_MANAGER
+#define USE_USD_MEMORY_MANAGER 0
+#else
+COMPILE_WARNING("The USD SDK was compiled without the memory overloads enabled. UE will use its USD Memory Manager instead.")
+#endif // PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
+
+#else
+
+// Currently supported on Windows x64
+#if PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
+
+#ifdef PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
+COMPILE_ERROR("The USD SDK was compiled with the memory overloads enabled but the UnrealUSDWrapper module was not. Make sure the memory overloads match between UE and the USD SDK.")
+#endif // PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
+
+#endif // PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
+
+#endif // ENABLE_USD_MEMORY_OVERLOADS
+
+#include "USDIncludesEnd.h"
+#endif	  // #if USE_USD_SDK
+
 /**
  * This file is used to handle memory allocation issues when interacting with the USD SDK.
  *
@@ -60,6 +91,8 @@ enum class EUsdActiveAllocator
 	/** Redirects operator new and delete to FMemory::SystemMalloc and FMemory::SystemFree */
 	System
 };
+
+#if USE_USD_MEMORY_MANAGER
 
 class FUsdMemoryManager
 {
@@ -120,6 +153,8 @@ private:
 	static UE_API FCriticalSection CriticalSection;
 };
 
+#endif // USE_USD_MEMORY_MANAGER
+
 /**
  * Activates an allocator on construction and deactivates it on destruction
  */
@@ -129,6 +164,8 @@ class TScopedAllocs final
 public:
 	TScopedAllocs()
 	{
+#if USE_USD_MEMORY_MANAGER
+
 		// clang-format off
 #if !FORCE_ANSI_ALLOCATOR && !IS_MONOLITHIC && !USD_MERGED_MODULES	  // If we're in a situation where we need the overriden allocators...
 #ifndef SUPPRESS_PER_MODULE_INLINE_FILE	   // ...but we don't have this define (we can't check for whether IMPLEMENT_MODULE_USD is actually used, but
@@ -145,11 +182,14 @@ COMPILE_WARNING("You should only include USDMemory.h when necessary. In order to
 		// clang-format on
 
 		FUsdMemoryManager::ActivateAllocator(AllocatorType);
+#endif // USE_USD_MEMORY_MANAGER
 	}
 
 	~TScopedAllocs()
 	{
+#if USE_USD_MEMORY_MANAGER
 		FUsdMemoryManager::DeactivateAllocator(AllocatorType);
+#endif
 	}
 
 	TScopedAllocs(const TScopedAllocs<AllocatorType>& Other) = delete;
@@ -290,7 +330,7 @@ TSharedRef<ObjectType> MakeSharedUnreal(ArgTypes&&... Args)
 // See comment on UnrealUSDWrapper.Build.cs to understand why we disable these for monolithic builds (everything will still work,
 // they're just unnecessary)
 // clang-format off
-#if !FORCE_ANSI_ALLOCATOR && !IS_MONOLITHIC && !USD_MERGED_MODULES
+#if USE_USD_MEMORY_MANAGER && !FORCE_ANSI_ALLOCATOR && !IS_MONOLITHIC && !USD_MERGED_MODULES
 	#define REPLACEMENT_OPERATOR_NEW_AND_DELETE_USD \
 		OPERATOR_NEW_MSVC_PRAGMA void* operator new  ( size_t Size                        ) OPERATOR_NEW_THROW_SPEC      { return FUsdMemoryManager::Malloc( Size ); } \
 		OPERATOR_NEW_MSVC_PRAGMA void* operator new[]( size_t Size                        ) OPERATOR_NEW_THROW_SPEC      { return FUsdMemoryManager::Malloc( Size ); } \
@@ -308,7 +348,7 @@ TSharedRef<ObjectType> MakeSharedUnreal(ArgTypes&&... Args)
 	#define REPLACEMENT_OPERATOR_NEW_AND_DELETE_USD
 #endif
 
-#if !FORCE_ANSI_ALLOCATOR && !IS_MONOLITHIC && !USD_MERGED_MODULES
+#if USE_USD_MEMORY_MANAGER && !FORCE_ANSI_ALLOCATOR && !IS_MONOLITHIC && !USD_MERGED_MODULES
 	#define IMPLEMENT_MODULE_USD( ModuleImplClass, ModuleName ) \
 		\
 		/**/ \

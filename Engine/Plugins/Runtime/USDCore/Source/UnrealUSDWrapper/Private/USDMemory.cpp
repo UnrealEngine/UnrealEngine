@@ -10,6 +10,8 @@
 
 LLM_DEFINE_TAG(Usd);
 
+#if USE_USD_MEMORY_MANAGER
+
 class UNREALUSDWRAPPER_API FTlsSlot final
 {
 public:
@@ -233,3 +235,5 @@ FActiveAllocatorsStack& FUsdMemoryManager::GetActiveAllocatorsStackForThread()
 
 	return *ActiveAllocatorStack;
 }
+
+#endif // USE_USD_MEMORY_MANAGER

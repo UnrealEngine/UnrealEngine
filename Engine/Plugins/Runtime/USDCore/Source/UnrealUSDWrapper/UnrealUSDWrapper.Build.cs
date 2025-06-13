@@ -24,6 +24,10 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			bool bUseUsdMemoryOverloadsIfSupported = true;
+			bool bEnableUsdMemoryOverloads = bUseUsdMemoryOverloadsIfSupported && Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64;
+			PublicDefinitions.Add("ENABLE_USD_MEMORY_OVERLOADS=" + (bEnableUsdMemoryOverloads ? "1" : "0"));
+
 			// Temporarily disabled runtime USD support until Mac and Linux dynamic linking issues are resolved
 			if (EnableUsdSdk(Target) && (Target.Type == TargetType.Editor || Target.Platform == UnrealTargetPlatform.Win64))
 			{
@@ -165,7 +169,7 @@ namespace UnrealBuildTool.Rules
 			}
 
 			PublicDefinitions.Add("USD_MERGED_MODULES=" + (Target.bMergeModules ? "1" : "0"));
-			if (!Target.bMergeModules)
+			if (!Target.bMergeModules && !bEnableUsdMemoryOverloads)
 			{
 				PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
 			}
