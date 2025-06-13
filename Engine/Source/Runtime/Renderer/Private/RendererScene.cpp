@@ -4122,8 +4122,12 @@ void FScene::UpdateCachedRenderStates(FPrimitiveSceneProxy* SceneProxy)
 
 void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy)
 {
+	check(IsInRenderingThread());
+
 	if (SceneProxy->GetPrimitiveSceneInfo())
 	{
+		SceneProxy->GetPrimitiveSceneInfo()->RemoveCachedRayTracingPrimitives();
+
 		const int32 PrimitiveIndex = SceneProxy->GetPrimitiveSceneInfo()->GetIndex();
 		if (PrimitiveIndex != INDEX_NONE)
 		{
