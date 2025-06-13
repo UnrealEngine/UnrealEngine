@@ -45,7 +45,7 @@ namespace HordeServer
 	/// <summary>
 	/// Entry point for the build plugin
 	/// </summary>
-	[Plugin("Build", GlobalConfigType = typeof(BuildConfig), ServerConfigType = typeof(BuildServerConfig))]
+	[Plugin("Build", GlobalConfigType = typeof(BuildConfig), ServerConfigType = typeof(BuildServerConfig), DependsOn = ["Secrets"])]
 	public class BuildPlugin : IPluginStartup
 	{
 		readonly IServerInfo _serverInfo;

@@ -39,6 +39,7 @@
     <ProjectReference Include="..\..\..\..\Shared\EpicGames.Slack\EpicGames.Slack.csproj" />
     <ProjectReference Include="..\..\..\HordeServer.Shared\HordeServer.Shared.csproj" />
     <ProjectReference Include="..\..\Compute\HordeServer.Compute\HordeServer.Compute.csproj" />
+    <ProjectReference Include="..\..\Secrets\HordeServer.Secrets\HordeServer.Secrets.csproj" />
     <ProjectReference Include="..\..\Tools\HordeServer.Tools\HordeServer.Tools.csproj" />
   </ItemGroup>
 

@@ -132,6 +132,8 @@ namespace HordeServer.Configuration
 		Task<ConfigState> _stateTask;
 		readonly ChangeToken _changeToken = new ChangeToken();
 
+		readonly IServiceProvider _serviceProvider;
+
 		/// <inheritdoc/>
 		string IOptionsChangeTokenSource<GlobalConfig>.Name => String.Empty;
 
@@ -143,7 +145,7 @@ namespace HordeServer.Configuration
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ConfigService(IRedisService redisService, IOptions<ServerSettings> serverSettings, IEnumerable<IConfigSource> sources, IPluginCollection pluginCollection, IEnumerable<IDefaultAclModifier> aclModifiers, IClock clock, IHealthMonitor<ConfigService> health, ILogger<ConfigService> logger)
+		public ConfigService(IRedisService redisService, IOptions<ServerSettings> serverSettings, IEnumerable<IConfigSource> sources, IPluginCollection pluginCollection, IEnumerable<IDefaultAclModifier> aclModifiers, IClock clock, IHealthMonitor<ConfigService> health, ILogger<ConfigService> logger, IServiceProvider serviceProvider)
 		{
 			_redisService = redisService;
 			_serverSettings = serverSettings.Value;
@@ -153,6 +155,7 @@ namespace HordeServer.Configuration
 			_health = health;
 			_health.SetName("GlobalConfig");
 			_logger = logger;
+			_serviceProvider = serviceProvider;
 
 			_jsonOptions = new JsonSerializerOptions();
 			JsonUtils.ConfigureJsonSerializer(_jsonOptions);
@@ -282,7 +285,7 @@ namespace HordeServer.Configuration
 			try
 			{
 				GlobalConfig globalConfig = await ReadGlobalConfigAsync(context, cancellationToken);
-				await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers);
+				await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider, cancellationToken);
 
 				foreach (OverrideConfigFile file in overrideFiles.Values)
 				{
@@ -608,7 +611,7 @@ namespace HordeServer.Configuration
 				}
 
 				// Execute a PostLoad before returning so we can validate that everything is valid
-				await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers);
+				await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider, cancellationToken);
 
 				return snapshot;
 			}
@@ -857,7 +860,7 @@ namespace HordeServer.Configuration
 			globalConfig.Revision = IoHash.Compute(data.Span).ToString();
 
 			// Run the postload callbacks on all the config objects
-			await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers);
+			await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider, CancellationToken.None);
 			return globalConfig;
 		}
 	}

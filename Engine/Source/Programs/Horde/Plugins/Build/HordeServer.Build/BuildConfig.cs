@@ -12,6 +12,7 @@ using EpicGames.Horde.Common;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
+using EpicGames.Horde.Secrets;
 using EpicGames.Horde.Streams;
 using EpicGames.Perforce;
 using HordeServer.Acls;
@@ -25,6 +26,7 @@ using HordeServer.Plugins;
 using HordeServer.Projects;
 using HordeServer.Streams;
 using HordeServer.Utilities;
+using Microsoft.Extensions.DependencyInjection;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
@@ -45,6 +47,11 @@ namespace HordeServer
 		/// List of Perforce clusters
 		/// </summary>
 		public List<PerforceCluster> PerforceClusters { get; set; } = new List<PerforceCluster>();
+
+		/// <summary>
+		/// Whether to enable resolving Perforce passwords and tickets against secrets
+		/// </summary>
+		public bool ResolvePerforceCredentialsWithSecrets { get; set; }
 
 		/// <summary>
 		/// Device configuration
@@ -92,10 +99,12 @@ namespace HordeServer
 		private readonly Dictionary<StreamId, StreamConfig> _streamLookup = new Dictionary<StreamId, StreamConfig>();
 
 		/// <inheritdoc/>
-		public Task PostLoadAsync(PluginConfigOptions configOptions)
+		public async Task PostLoadAsync(PluginConfigOptions configOptions)
 		{
 			Acl = configOptions.ParentAcl;
 			Streams = Projects.SelectMany(x => x.Streams).ToList();
+
+			await UpdatePerforceCredentialsAsync(configOptions.Plugins, configOptions.ServiceProvider, configOptions.CancellationToken);
 
 			_projectLookup.Clear();
 			_streamLookup.Clear();
@@ -116,8 +125,48 @@ namespace HordeServer
 			}
 
 			UpdateWorkspacesForPools(configOptions.Plugins);
+		}
 
-			return Task.CompletedTask;
+		private static async Task<string?> ResolveSecretAsync(string? value, ISecretCollection secretCollection, SecretsConfig secretsConfig, CancellationToken cancellationToken)
+		{
+			if (!String.IsNullOrEmpty(value))
+			{
+				ISecretProperty? newValue = await secretCollection.ResolveAsync(value, secretsConfig, cancellationToken);
+				if (newValue != null)
+				{
+					return newValue.Value;
+				}
+			}
+			return value;
+		}
+
+		private async Task UpdatePerforceCredentialsAsync(IEnumerable<IPluginConfig> plugins, IServiceProvider? serviceProvider, CancellationToken cancellationToken)
+		{
+			if (!ResolvePerforceCredentialsWithSecrets)
+			{
+				return;
+			}
+
+			SecretsConfig? secretsConfig = plugins.OfType<SecretsConfig>().FirstOrDefault();
+			if (secretsConfig == null)
+			{
+				return;
+			}
+
+			ISecretCollection? secretCollection = serviceProvider?.GetService<ISecretCollection>();
+			if (secretCollection == null)
+			{
+				return;
+			}
+
+			foreach (PerforceCluster perforceCluster in PerforceClusters)
+			{
+				foreach (PerforceCredentials credentials in perforceCluster.Credentials)
+				{
+					credentials.Password = await ResolveSecretAsync(credentials.Password, secretCollection, secretsConfig, cancellationToken);
+					credentials.Ticket = await ResolveSecretAsync(credentials.Ticket, secretCollection, secretsConfig, cancellationToken);
+				}
+			}
 		}
 
 		void UpdateWorkspacesForPools(IEnumerable<IPluginConfig> plugins)
