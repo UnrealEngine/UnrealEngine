@@ -85,11 +85,11 @@ public:
 			}
 		}
 
-		FORCEINLINE UObject* GetObject() const { return Object; }
-		FORCEINLINE FName GetTag() const { return Tag; }
-		FORCEINLINE float GetSignificance() const { return Significance; }
+		UObject* GetObject() const { return Object; }
+		FName GetTag() const { return Tag; }
+		float GetSignificance() const { return Significance; }
 		FManagedObjectSignificanceFunction GetSignificanceFunction() const { return SignificanceFunction; }
-		FORCEINLINE EPostSignificanceType GetPostSignificanceType() const { return PostSignificanceType; }
+		EPostSignificanceType GetPostSignificanceType() const { return PostSignificanceType; }
 		FManagedObjectPostSignificanceFunction GetPostSignificanceNotifyDelegate() const { return PostSignificanceFunction; }
 
 	private:
@@ -149,7 +149,7 @@ public:
 
 	// Templated convenience function to return a significance manager cast to a known type
 	template<class T>
-	FORCEINLINE static T* Get(const UWorld* World)
+	static T* Get(const UWorld* World)
 	{
 		return CastChecked<T>(Get(World), ECastCheckedType::NullAllowed);
 	}

@@ -14,14 +14,14 @@ public:
 	}
 
 	// Returns the budget number for the Index-th closest character
-	FORCEINLINE int32 GetBudgetForIndex(int32 Index) const
+	int32 GetBudgetForIndex(int32 Index) const
 	{
 		Index = Index / BudgetValuesScale;
 		return (Index < BudgetValues.Num()) ? BudgetValues[Index] : ValueForOutOfBounds;
 	}
 
 	// Returns the number of items specified in the budget
-	FORCEINLINE int32 GetBudgetLength() const
+	int32 GetBudgetLength() const
 	{
 		return BudgetValues.Num();
 	}
