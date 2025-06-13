@@ -249,7 +249,11 @@ void UMetaHumanCharacterEditorMeshEditingTool::OnClickDrag(const FInputDeviceRay
 
 void UMetaHumanCharacterEditorMeshEditingTool::OnBeginDrag(const FRay& InRay)
 {
-	check(SelectedManipulator != INDEX_NONE);
+	if (SelectedManipulator == INDEX_NONE)
+	{
+		return;
+	}
+
 	SetManipulatorDragState(SelectedManipulator, true);
 
 	MeshStateChangeTransactor->StoreBeginDragState(MetaHumanCharacter);
