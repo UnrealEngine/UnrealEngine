@@ -30,7 +30,7 @@ public:
 	template <
 		typename PtrType
 		UE_REQUIRES(std::is_same_v<PtrType, UClass> || std::is_same_v<PtrType, FFieldClass>)>
-	[[nodiscard]] FORCEINLINE TNonNullSubclassOf(PtrType* From)
+	[[nodiscard]] inline TNonNullSubclassOf(PtrType* From)
 		: Super(From)
 	{
 		checkf(From, TEXT("Initializing TNonNullSubclassOf with null"));
@@ -52,7 +52,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TNonNullSubclassOf& operator=(const TSubclassOf<U>& From)
+	inline TNonNullSubclassOf& operator=(const TSubclassOf<U>& From)
 	{
 		checkf(*From, TEXT("Assigning null to TNonNullSubclassOf"));
 		Super::operator=(From);
@@ -61,7 +61,7 @@ public:
 	
 	/** Assignment operator from UClass, the type is checked on get not on set */
 	template <typename PtrType>
-	FORCEINLINE TNonNullSubclassOf& operator=(PtrType* From)
+	inline TNonNullSubclassOf& operator=(PtrType* From)
 	{
 		checkf(From, TEXT("Assigning null to TNonNullSubclassOf"));
 		Super::operator=(From);

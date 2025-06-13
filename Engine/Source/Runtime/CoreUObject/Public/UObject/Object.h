@@ -1828,7 +1828,7 @@ private:
 
 struct FInternalUObjectBaseUtilityIsValidFlagsChecker
 {
-	FORCEINLINE static bool CheckObjectValidBasedOnItsFlags(const UObject* Test)
+	inline static bool CheckObjectValidBasedOnItsFlags(const UObject* Test)
 	{
 		// Here we don't really check if the flags match but if the end result is the same
 		checkSlow(GUObjectArray.IndexToObject(Test->InternalIndex)->HasAnyFlags(EInternalObjectFlags::Garbage) == Test->HasAnyFlags(RF_MirroredGarbage));
@@ -1868,7 +1868,7 @@ FORCEINLINE bool IsValid(const UObject *Test)
 * @param	Test			The object to test
 * @return	Return true if the object is usable: not pending kill or garbage
 */
-FORCEINLINE bool IsValidChecked(const UObject* Test)
+inline bool IsValidChecked(const UObject* Test)
 {
 	check(Test);
 	return FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Test);

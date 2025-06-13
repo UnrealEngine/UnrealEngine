@@ -19,14 +19,14 @@ struct FObjectKey
 {
 public:
 	/** Default constructor */
-	FORCEINLINE FObjectKey()
+	inline FObjectKey()
 		: ObjectIndex(UE::Core::Private::InvalidWeakObjectIndex)
 		, ObjectSerialNumber(0)
 	{
 	}
 
 	/** Construct from an object pointer */
-	FORCEINLINE FObjectKey(const UObject* Object)
+	inline FObjectKey(const UObject* Object)
 		: ObjectIndex(UE::Core::Private::InvalidWeakObjectIndex)
 		, ObjectSerialNumber(0)
 	{
@@ -50,7 +50,7 @@ public:
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator==(const FObjectKey& Other) const
+	inline bool operator==(const FObjectKey& Other) const
 	{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		return RemoteId == Other.RemoteId;
@@ -60,7 +60,7 @@ public:
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator!=(const FObjectKey& Other) const
+	inline bool operator!=(const FObjectKey& Other) const
 	{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		return RemoteId != Other.RemoteId;
@@ -70,7 +70,7 @@ public:
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator<(const FObjectKey& Other) const
+	inline bool operator<(const FObjectKey& Other) const
 	{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		return RemoteId < Other.RemoteId;
@@ -80,7 +80,7 @@ public:
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator<=(const FObjectKey& Other) const
+	inline bool operator<=(const FObjectKey& Other) const
 	{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		return RemoteId <= Other.RemoteId;
@@ -90,7 +90,7 @@ public:
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator>(const FObjectKey& Other) const
+	inline bool operator>(const FObjectKey& Other) const
 	{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		return RemoteId > Other.RemoteId;
@@ -100,7 +100,7 @@ public:
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator>=(const FObjectKey& Other) const
+	inline bool operator>=(const FObjectKey& Other) const
 	{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		return RemoteId >= Other.RemoteId;
@@ -109,7 +109,7 @@ public:
 #endif
 	}
 
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FObjectKey& Key)
+	inline friend FArchive& operator<<(FArchive& Ar, FObjectKey& Key)
 	{
 		check(!Ar.IsPersistent());
 		return Ar << Key.ObjectIndex << Key.ObjectSerialNumber

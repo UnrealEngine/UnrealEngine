@@ -66,7 +66,7 @@ protected:
 	/** Path to the FField object from the innermost FField to the outermost UObject (UPackage) */
 	TArray<FName> Path;
 
-	FORCEINLINE bool NeedsResolving() const
+	inline bool NeedsResolving() const
 	{
 		if (ResolvedField)
 		{
@@ -87,7 +87,7 @@ protected:
 	}
 
 	/** Clears the cached value so that the next time Get() is called, it will be resolved again */
-	FORCEINLINE void ClearCachedField() const
+	inline void ClearCachedField() const
 	{
 		ResolvedField = nullptr;
 #if WITH_EDITORONLY_DATA
@@ -110,7 +110,7 @@ private:
 	{
 		return ResolvedOwner.Internal_GetObjectItem();
 	}
-	FORCEINLINE void ClearCachedFieldInternal()
+	inline void ClearCachedFieldInternal()
 	{
 		ResolvedField = nullptr;
 		ResolvedOwner.Reset();
@@ -176,7 +176,7 @@ public:
 	 * @param ExpectedClass Expected class of the resolved field
 	 * @param InCurrentStruct Struct that's trying to resolve this field path	 
 	 */
-	FORCEINLINE void ResolveField(FFieldClass* ExpectedClass = FField::StaticClass(), UStruct* InCurrentStruct = nullptr, EPathResolveType InResolveType = FFieldPath::UseStructIfOuterNotFound) const
+	inline void ResolveField(FFieldClass* ExpectedClass = FField::StaticClass(), UStruct* InCurrentStruct = nullptr, EPathResolveType InResolveType = FFieldPath::UseStructIfOuterNotFound) const
 	{
 		FField* FoundField = TryToResolvePath(InCurrentStruct, InResolveType);
 		if (FoundField && FoundField->IsA(ExpectedClass) 
@@ -211,7 +211,7 @@ public:
 	 * @param InCurrentStruct Struct that's trying to resolve this field path
 	 * @return Field represented by this FFieldPath or null if it couldn't be resolved
 	 */
-	FORCEINLINE FField* GetTyped(FFieldClass* ExpectedType, UStruct* InCurrentStruct = nullptr) const
+	inline FField* GetTyped(FFieldClass* ExpectedType, UStruct* InCurrentStruct = nullptr) const
 	{
 		if (NeedsResolving() && Path.Num())
 		{
@@ -267,7 +267,7 @@ public:
 	COREUOBJECT_API friend FArchive& operator<<(FArchive& Ar, FFieldPath& InOutPropertyPath);
 
 	/** Hash function. */
-	[[nodiscard]] FORCEINLINE friend uint32 GetTypeHash(const FFieldPath& InPropertyPath)
+	[[nodiscard]] inline friend uint32 GetTypeHash(const FFieldPath& InPropertyPath)
 	{
 		uint32 HashValue = 0;
 		for (const FName& PathSegment : InPropertyPath.Path)
@@ -289,14 +289,14 @@ private:
 public:
 	TFieldPath()
 	{}
-	FORCEINLINE TFieldPath(const TFieldPath& Other)
+	inline TFieldPath(const TFieldPath& Other)
 	{
 		//  First refresh the serial number from the other path
 		Other.Get();
 		// Now that the Other path is refreshed, we can copy from it
 		FFieldPath::operator=(Other);
 	}
-	FORCEINLINE TFieldPath& operator=(const TFieldPath& Other)
+	inline TFieldPath& operator=(const TFieldPath& Other)
 	{
 		//  First refresh the serial number from the other path
 		Other.Get();
@@ -316,7 +316,7 @@ public:
 	/**
 	* Construct from a string
 	**/
-	FORCEINLINE TFieldPath(const TCHAR* InPath)
+	inline TFieldPath(const TCHAR* InPath)
 		: FFieldPath()
 	{
 		Generate(InPath);
@@ -340,7 +340,7 @@ public:
 		typename OtherPropertyType
 		UE_REQUIRES(std::is_convertible_v<OtherPropertyType*, PropertyType*>)
 	>
-	FORCEINLINE TFieldPath(OtherPropertyType* InProperty, EDummy1 = Dummy1)
+	inline TFieldPath(OtherPropertyType* InProperty, EDummy1 = Dummy1)
 		: FFieldPath((FField*)CastField<PropertyType>(InProperty))
 	{
 		// This static assert is in here rather than in the body of the class because we want
@@ -356,7 +356,7 @@ public:
 		typename OtherPropertyType
 		UE_REQUIRES(std::is_convertible_v<OtherPropertyType*, PropertyType*>)
 	>
-	FORCEINLINE TFieldPath(const TFieldPath<OtherPropertyType>& Other)
+	inline TFieldPath(const TFieldPath<OtherPropertyType>& Other)
 		: FFieldPath(Other)
 	{
 		// This static assert is in here rather than in the body of the class because we want
@@ -372,7 +372,7 @@ public:
 		typename OtherPropertyType
 		UE_REQUIRES(std::is_convertible_v<OtherPropertyType*, PropertyType*>)
 	>
-	FORCEINLINE void operator=(OtherPropertyType* InProperty)
+	inline void operator=(OtherPropertyType* InProperty)
 	{
 		// This (FField*) cast is effectively a const_cast, as we've already validated the convertibility in the
 		// constraint, and that PropertyType is an FField type in the constructors.
@@ -388,7 +388,7 @@ public:
 		typename OtherPropertyType
 		UE_REQUIRES(std::is_convertible_v<OtherPropertyType*, PropertyType*>)
 	>
-	FORCEINLINE void operator=(const TFieldPath<OtherPropertyType>& Other)
+	inline void operator=(const TFieldPath<OtherPropertyType>& Other)
 	{
 		// First make sure the Other path has the serial number up to date, otherwise we'll keep having to
 		// reevealuate this path because it gets the serial number copied from the Other path
@@ -407,7 +407,7 @@ public:
 		return (PropertyType*)GetTyped(PropertyType::StaticClass(), InCurrentStruct);
 	}
 
-	FORCEINLINE PropertyType* ResolveWithRenamedStructPackage(UStruct* InCurrentStruct)
+	inline PropertyType* ResolveWithRenamedStructPackage(UStruct* InCurrentStruct)
 	{
 		ClearCachedField();
 		ResolveField(PropertyType::StaticClass(), InCurrentStruct, FFieldPath::UseStructAlways);

@@ -95,7 +95,7 @@ public:
 	}
 
 	/** Starts a time for the specified package name. */
-	FORCEINLINE static bool PushPostLoad(UObject* PostLoadObject)
+	inline static bool PushPostLoad(UObject* PostLoadObject)
 	{
 #if WITH_LOADPACKAGE_TIME_TRACKER
 		if (PostLoadObject && PostLoadObject->IsAsset())
@@ -116,7 +116,7 @@ public:
 	}
 
 	/** Starts a time for time spent in "EndLoad" */
-	FORCEINLINE static void PushEndLoad()
+	inline static void PushEndLoad()
 	{
 #if WITH_LOADPACKAGE_TIME_TRACKER
 		FExclusiveLoadPackageTimeTracker& Instance = Get();
@@ -149,7 +149,7 @@ public:
 	}
 
 	/** Returns the load time for the specified package, excluding its dependencies */
-	FORCEINLINE static double GetExclusiveLoadTime(FName PackageName)
+	inline static double GetExclusiveLoadTime(FName PackageName)
 	{
 #if WITH_LOADPACKAGE_TIME_TRACKER
 		return Get().InternalGetExclusiveLoadTime(PackageName);
@@ -159,7 +159,7 @@ public:
 	}
 
 	/** Returns the load time for the specified package, including its dependencies */
-	FORCEINLINE static double GetInclusiveLoadTime(FName PackageName)
+	inline static double GetInclusiveLoadTime(FName PackageName)
 	{
 #if WITH_LOADPACKAGE_TIME_TRACKER
 		return Get().InternalGetInclusiveLoadTime(PackageName);

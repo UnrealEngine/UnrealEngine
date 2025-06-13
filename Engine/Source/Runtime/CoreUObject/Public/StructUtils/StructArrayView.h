@@ -353,7 +353,7 @@ struct FStructArrayView
 			return (*Owner)[Index];
 		}
 
-		FORCEINLINE bool operator == (const FIterator& Other) const
+		inline bool operator == (const FIterator& Other) const
 		{
 			return Owner == Other.Owner
 				&& Index == Other.Index;
@@ -471,7 +471,7 @@ struct FConstStructArrayView
 	 * @param Index Starting index of the slice.
 	 * @param InNum Length of the slice.
 	 */
-	FORCEINLINE void SliceRangeCheck(int32 Index, int32 InNum) const
+	inline void SliceRangeCheck(int32 Index, int32 InNum) const
 	{
 		checkf(Index >= 0, TEXT("Invalid index (%d)"), Index);
 		checkf(InNum >= 0, TEXT("Invalid count (%d)"), InNum);
@@ -691,7 +691,7 @@ struct FConstStructArrayView
 			return (*Owner)[Index];
 		}
 
-		FORCEINLINE bool operator == (const FIterator& Other) const
+		inline bool operator == (const FIterator& Other) const
 		{
 			return Owner == Other.Owner
 				&& Index == Other.Index;

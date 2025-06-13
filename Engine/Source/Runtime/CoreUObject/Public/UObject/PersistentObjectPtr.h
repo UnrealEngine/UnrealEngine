@@ -26,7 +26,7 @@ struct TPersistentObjectPtr
 	}
 
 	/** Reset the lazy pointer back to the null state */
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		WeakPtr.Reset();
 		ObjectID.Reset();
@@ -39,14 +39,14 @@ struct TPersistentObjectPtr
 	}
 
 	/** Construct from a unique object identifier */
-	explicit FORCEINLINE TPersistentObjectPtr(const TObjectID& InObjectID)
+	explicit inline TPersistentObjectPtr(const TObjectID& InObjectID)
 		: WeakPtr()
 		, ObjectID(InObjectID)
 	{
 	}
 
 	/** Copy from a unique object identifier */
-	FORCEINLINE void operator=(const TObjectID& InObjectID)
+	inline void operator=(const TObjectID& InObjectID)
 	{
 		WeakPtr.Reset();
 		ObjectID = InObjectID;
@@ -89,7 +89,7 @@ struct TPersistentObjectPtr
 	}
 
 	/** Copy from an existing weak pointer, reserve IDs if required */
-	FORCEINLINE void operator=(const FWeakObjectPtr& Other)
+	inline void operator=(const FWeakObjectPtr& Other)
 	{
 		// If object exists need to make sure it gets registered properly in above function, if it doesn't exist just empty it
 		const UObject* Object = Other.Get();
@@ -117,7 +117,7 @@ struct TPersistentObjectPtr
 	 *
 	 * @return nullptr if this object is gone or the pointer was null, otherwise a valid UObject pointer
 	 */
-	FORCEINLINE UObject* Get() const
+	inline UObject* Get() const
 	{
 		UObject* Object = WeakPtr.Get();
 		
@@ -143,7 +143,7 @@ struct TPersistentObjectPtr
 	 * @param bEvenIfPendingKill, if this is true, pendingkill objects are considered valid
 	 * @return nullptr if this object is gone or the lazy pointer was null, otherwise a valid UObject pointer
 	 */
-	FORCEINLINE UObject* Get(bool bEvenIfPendingKill) const
+	inline UObject* Get(bool bEvenIfPendingKill) const
 	{
 		UObject* Object = WeakPtr.Get(bEvenIfPendingKill);
 

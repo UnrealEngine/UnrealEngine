@@ -634,7 +634,7 @@ public:
 	}
 
 	/** Goes up the outer chain to look for a UObject. This function is used in GC so for performance reasons it has to be inlined */
-	FORCEINLINE UObject* GetOwnerUObject() const
+	inline UObject* GetOwnerUObject() const
 	{
 		FFieldVariant TempOuter = Owner;
 		while (!TempOuter.IsUObject() && TempOuter.IsValid())
@@ -694,7 +694,7 @@ public:
 		return static_cast<T*>(GetTypedOwner(T::StaticClass()));
 	}
 
-	FORCEINLINE FName GetFName() const
+	inline FName GetFName() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (IsThisNotNull(this, "FField::GetFName"))
@@ -708,7 +708,7 @@ public:
 		}
 	}
 
-	FORCEINLINE FString GetName() const
+	inline FString GetName() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (IsThisNotNull(this, "FField::GetName"))
@@ -722,7 +722,7 @@ public:
 		}
 	}
 
-	FORCEINLINE void GetName(FString& OutName) const
+	inline void GetName(FString& OutName) const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (IsThisNotNull(this, "FField::GetName"))
@@ -991,7 +991,7 @@ FORCEINLINE FieldType* ExactCastField(const FField* Src)
 
 template<typename FieldType>
 FUNCTION_NON_NULL_RETURN_START
-FORCEINLINE FieldType* CastFieldChecked(FField* Src)
+inline FieldType* CastFieldChecked(FField* Src)
 FUNCTION_NON_NULL_RETURN_END
 {
 #if !DO_CHECK
@@ -1005,7 +1005,7 @@ FUNCTION_NON_NULL_RETURN_END
 
 template<typename FieldType>
 FUNCTION_NON_NULL_RETURN_START
-FORCEINLINE const FieldType* CastFieldChecked(const FField* Src)
+inline const FieldType* CastFieldChecked(const FField* Src)
 FUNCTION_NON_NULL_RETURN_END
 {
 #if !DO_CHECK
@@ -1018,7 +1018,7 @@ FUNCTION_NON_NULL_RETURN_END
 }
 
 template<typename FieldType>
-FORCEINLINE FieldType* CastFieldCheckedNullAllowed(FField* Src)
+inline FieldType* CastFieldCheckedNullAllowed(FField* Src)
 {
 #if !DO_CHECK
 	return (FieldType*)Src;
@@ -1030,7 +1030,7 @@ FORCEINLINE FieldType* CastFieldCheckedNullAllowed(FField* Src)
 }
 
 template<typename FieldType>
-FORCEINLINE const FieldType* CastFieldCheckedNullAllowed(const FField* Src)
+inline const FieldType* CastFieldCheckedNullAllowed(const FField* Src)
 {
 #if !DO_CHECK
 	return (const FieldType*)Src;

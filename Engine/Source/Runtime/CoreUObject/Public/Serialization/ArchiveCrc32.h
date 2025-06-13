@@ -45,7 +45,7 @@ public:
 		* NOTE: This should be deprecated and removed as soon as possible JIRA: UE-203804. It must be kept as a hidden friend operator to avoid conflict with specializations found in StructuredArchiveAdapter.
 		*/
 	template <typename StructType UE_REQUIRES(TModels_V<CStaticStructProvider, StructType>)>
-	FORCEINLINE friend FArchiveCrc32& operator<<(FArchiveCrc32& Ar, const StructType& Value)
+	inline friend FArchiveCrc32& operator<<(FArchiveCrc32& Ar, const StructType& Value)
 	{
 		StructType* MutableValue = const_cast<StructType*>(&Value);
 		StructType::StaticStruct()->SerializeItem(Ar, MutableValue, nullptr);

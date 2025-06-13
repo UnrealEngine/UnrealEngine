@@ -1032,7 +1032,7 @@ private:
 	 * @param	PrecacheSize	Number of bytes to precache
 	 * @return	false if precache operation is still pending, true otherwise
 	 */
-	FORCEINLINE virtual bool Precache(int64 PrecacheOffset, int64 PrecacheSize) override
+	inline virtual bool Precache(int64 PrecacheOffset, int64 PrecacheSize) override
 	{
 #if WITH_EDITOR
 		checkf(!bDetachedLoader, TEXT("Attempting to call ::Precache on a FLinkerLoad that has previously called ::DetachLoader"));
@@ -1041,7 +1041,7 @@ private:
 		return Loader->Precache(PrecacheOffset, PrecacheSize);
 	}
 
-	FORCEINLINE virtual void Seek(int64 InPos) override
+	inline virtual void Seek(int64 InPos) override
 	{
 #if WITH_EDITOR
 		checkf(!bDetachedLoader, TEXT("Attempting to call ::Seek on a FLinkerLoad that has previously called ::DetachLoader"));
@@ -1050,7 +1050,7 @@ private:
 		Loader->Seek(InPos);
 	}
 
-	FORCEINLINE virtual int64 Tell() override
+	inline virtual int64 Tell() override
 	{
 #if WITH_EDITOR
 		checkf(!bDetachedLoader, TEXT("Attempting to call ::Tell on a FLinkerLoad that has previously called ::DetachLoader"));
@@ -1059,7 +1059,7 @@ private:
 		return Loader->Tell();
 	}
 
-	FORCEINLINE virtual int64 TotalSize() override
+	inline virtual int64 TotalSize() override
 	{
 #if WITH_EDITOR
 		checkf(!bDetachedLoader, TEXT("Attempting to call ::TotalSize on a FLinkerLoad that has previously called ::DetachLoader"));
@@ -1070,7 +1070,7 @@ private:
 
 	// this fixes the warning : 'ULinkerLoad::Serialize' hides overloaded virtual function
 	using FLinker::Serialize;
-	FORCEINLINE virtual void Serialize(void* V, int64 Length) override
+	inline virtual void Serialize(void* V, int64 Length) override
 	{
 #if WITH_EDITOR
 		checkf(!bDetachedLoader, TEXT("Attempting to call ::Serialize on a FLinkerLoad that has previously called ::DetachLoader"));
@@ -1092,7 +1092,7 @@ private:
 	}
 	using FArchiveUObject::operator<<; // For visibility of the overloads we don't override
 	virtual FArchive& operator<<(UObject*& Object) override;
-	FORCEINLINE virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override
+	inline virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override
 	{
 		FArchive& Ar = *this;
 		FUniqueObjectGuid ID;
@@ -1107,7 +1107,7 @@ private:
 	void BadSoftObjectPathError(int32 SoftObjIndex);
 	void BadNameIndexError(int32 NameIndex);
 
-	FORCEINLINE virtual FArchive& operator<<(FName& Name) override
+	inline virtual FArchive& operator<<(FName& Name) override
 	{
 		FArchive& Ar = *this;
 		int32 NameIndex;

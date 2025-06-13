@@ -754,7 +754,7 @@ public:
 	*
 	* @param	NewFlags		New value for package flags
 	*/
-	FORCEINLINE void SetPackageFlagsTo( uint32 NewFlags )
+	inline void SetPackageFlagsTo( uint32 NewFlags )
 	{
 		uint32 OldFlags = GetPackageFlags();
 
@@ -788,7 +788,7 @@ public:
 	*
 	* @param	FlagsToSet		Package flags to enable
 	*/
-	FORCEINLINE void SetPackageFlags( uint32 FlagsToSet )
+	inline void SetPackageFlags( uint32 FlagsToSet )
 	{
 		uint32 OldFlags = GetPackageFlags();
 		uint32 NewFlags = OldFlags | FlagsToSet;
@@ -830,7 +830,7 @@ public:
 	*
 	* @param	FlagsToClear		Package flags to disable
 	*/
-	FORCEINLINE void ClearPackageFlags( uint32 FlagsToClear )
+	inline void ClearPackageFlags( uint32 FlagsToClear )
 	{
 		uint32 OldFlags = GetPackageFlags();
 		uint32 NewFlags = OldFlags & ~FlagsToClear;
@@ -894,7 +894,7 @@ public:
 	*
 	* @return	The package flags.
 	*/
-	FORCEINLINE uint32 GetPackageFlags() const
+	inline uint32 GetPackageFlags() const
 	{
 		uint32 Result = 0;
 
@@ -925,7 +925,7 @@ public:
 	}
 
 	/** Gets how package can be referenced from other plugins and mount points */
-	FORCEINLINE EAssetAccessSpecifier GetAssetAccessSpecifier() const
+	inline EAssetAccessSpecifier GetAssetAccessSpecifier() const
 	{
 		if (HasAnyPackageFlags(PKG_NotExternallyReferenceable))
 		{
@@ -945,7 +945,7 @@ public:
 	* @param InAccessSpecifier	How package can be referenced
 	* @return true if changed
 	*/
-	FORCEINLINE bool SetAssetAccessSpecifier(const EAssetAccessSpecifier InAccessSpecifier)
+	inline bool SetAssetAccessSpecifier(const EAssetAccessSpecifier InAccessSpecifier)
 	{
 		if (GetAssetAccessSpecifier() == InAccessSpecifier)
 		{

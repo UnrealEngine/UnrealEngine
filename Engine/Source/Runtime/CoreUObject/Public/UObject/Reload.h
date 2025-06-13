@@ -79,7 +79,7 @@ public:
  * @return  Returns true if a reload operation is in progress.  Returns false if the duplication is an error.
  */
 
-FORCEINLINE bool ReloadNotifyFunctionRemap(FNativeFuncPtr NewFunctionPointer, FNativeFuncPtr OldFunctionPointer)
+inline bool ReloadNotifyFunctionRemap(FNativeFuncPtr NewFunctionPointer, FNativeFuncPtr OldFunctionPointer)
 {
 #if WITH_RELOAD
 	if (IReload* Reload = GetActiveReloadInterface())

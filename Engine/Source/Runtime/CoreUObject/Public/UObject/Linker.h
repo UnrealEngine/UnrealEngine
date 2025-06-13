@@ -83,7 +83,7 @@ public:
 	 * @param	Index	Package index to get
 	 * @return	the resource corresponding to this index
 	 */
-	FORCEINLINE FObjectResource& ImpExp(FPackageIndex Index)
+	inline FObjectResource& ImpExp(FPackageIndex Index)
 	{
 		check(!Index.IsNull());
 		if (Index.IsImport())
@@ -100,7 +100,7 @@ public:
 	 * @param	Index	Package index to get
 	 * @return	the resource corresponding to this index
 	 */
-	FORCEINLINE FObjectResource const& ImpExp(FPackageIndex Index) const
+	inline FObjectResource const& ImpExp(FPackageIndex Index) const
 	{
 		check(!Index.IsNull());
 		if (Index.IsImport())
@@ -117,7 +117,7 @@ public:
 	 * @param	Index	Package index to get
 	 * @return	the resource corresponding to this index, or NULL if the package index is null
 	 */
-	FORCEINLINE FObjectResource* ImpExpPtr(FPackageIndex Index)
+	inline FObjectResource* ImpExpPtr(FPackageIndex Index)
 	{
 		if (Index.IsImport())
 		{
@@ -134,12 +134,12 @@ public:
 	 * @param	Index	Package index to get, must be an import
 	 * @return	the import corresponding to this index
 	 */
-	FORCEINLINE FObjectImport& Imp(FPackageIndex Index)
+	inline FObjectImport& Imp(FPackageIndex Index)
 	{
 		check(Index.IsImport() && ImportMap.IsValidIndex(Index.ToImport()));
 		return ImportMap[Index.ToImport()];
 	}
-	FORCEINLINE FObjectImport const& Imp(FPackageIndex Index) const
+	inline FObjectImport const& Imp(FPackageIndex Index) const
 	{
 		check(Index.IsImport() && ImportMap.IsValidIndex(Index.ToImport()));
 		return ImportMap[Index.ToImport()];
@@ -149,7 +149,7 @@ public:
 	 * @param	Index	Package index to get
 	 * @return	the import corresponding to this index, or NULL if the package index is null or an export
 	 */
-	FORCEINLINE FObjectImport* ImpPtr(FPackageIndex Index)
+	inline FObjectImport* ImpPtr(FPackageIndex Index)
 	{
 		if (Index.IsImport())
 		{
@@ -164,12 +164,12 @@ public:
 	 * @param	Index	Package index to get, must be an export
 	 * @return	the export corresponding to this index
 	 */
-	FORCEINLINE FObjectExport& Exp(FPackageIndex Index)
+	inline FObjectExport& Exp(FPackageIndex Index)
 	{
 		check(Index.IsExport() && ExportMap.IsValidIndex(Index.ToExport()));
 		return ExportMap[Index.ToExport()];
 	}
-	FORCEINLINE FObjectExport const& Exp(FPackageIndex Index) const
+	inline FObjectExport const& Exp(FPackageIndex Index) const
 	{
 		check(Index.IsExport() && ExportMap.IsValidIndex(Index.ToExport()));
 		return ExportMap[Index.ToExport()];
@@ -179,7 +179,7 @@ public:
 	 * @param	Index	Package index to get
 	 * @return	the export corresponding to this index, or NULL if the package index is null or an import
 	 */
-	FORCEINLINE FObjectExport* ExpPtr(FPackageIndex Index)
+	inline FObjectExport* ExpPtr(FPackageIndex Index)
 	{
 		if (Index.IsExport())
 		{
@@ -603,7 +603,7 @@ FORCEINLINE T* Cast(FLinker* Src)
 }
 
 template<typename T>
-FORCEINLINE T* CastChecked(FLinker* Src)
+inline T* CastChecked(FLinker* Src)
 {
 	T* LinkerCastResult = Src && T::StaticType() == Src->GetType() ? (T*)Src : nullptr;
 	check(LinkerCastResult);

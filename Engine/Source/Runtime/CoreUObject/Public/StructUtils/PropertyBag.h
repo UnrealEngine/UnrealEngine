@@ -216,7 +216,7 @@ struct FPropertyBagPropertyDescMetaData
 		return Key == Other.Key && Value == Other.Value;
 	}
 
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDescMetaData& PropertyDescMetaData)
+	inline friend FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDescMetaData& PropertyDescMetaData)
 	{
 		PropertyDescMetaData.Serialize(Ar);
 		return Ar;
@@ -227,7 +227,7 @@ struct FPropertyBagPropertyDescMetaData
 		return HashCombine(GetTypeHash(PropertyDescMetaData.Key), GetTypeHash(PropertyDescMetaData.Value));
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const TArrayView<const FPropertyBagPropertyDescMetaData>& MetaData)
+	friend inline uint32 GetTypeHash(const TArrayView<const FPropertyBagPropertyDescMetaData>& MetaData)
 	{
 		uint32 Hash = GetTypeHash(MetaData.Num());
 		for (const FPropertyBagPropertyDescMetaData& PropertyDescMetaData : MetaData)
@@ -961,7 +961,7 @@ class FPropertyBagArrayRef : public FScriptArrayHelper
 	}
 
 public:	
-	FORCEINLINE FPropertyBagArrayRef(const FPropertyBagPropertyDesc& InDesc, const void* InArray)
+	inline FPropertyBagArrayRef(const FPropertyBagPropertyDesc& InDesc, const void* InArray)
 		: FScriptArrayHelper(CastField<FArrayProperty>(InDesc.CachedProperty), InArray)
 	{
 		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InDesc.CachedProperty);
@@ -1129,7 +1129,7 @@ public:
 class FPropertyBagSetRef : private FScriptSetHelper
 {
 public:	
-	FORCEINLINE FPropertyBagSetRef(const FPropertyBagPropertyDesc& InDesc, const void* InSet)
+	inline FPropertyBagSetRef(const FPropertyBagPropertyDesc& InDesc, const void* InSet)
 		: FScriptSetHelper(CastField<FSetProperty>(InDesc.CachedProperty), InSet)
 	{
 		const FSetProperty* SetProperty = CastField<FSetProperty>(InDesc.CachedProperty);

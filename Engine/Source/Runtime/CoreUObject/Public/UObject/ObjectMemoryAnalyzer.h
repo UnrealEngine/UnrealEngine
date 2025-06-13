@@ -110,7 +110,7 @@ struct FObjectMemoryAnalyzer
 			: SortKey( InSortKey )
 		{}
 
-		FORCEINLINE bool operator()( const FObjectMemoryUsage& A, const FObjectMemoryUsage& B ) const
+		inline bool operator()( const FObjectMemoryUsage& A, const FObjectMemoryUsage& B ) const
 		{
 			switch (SortKey)
 			{

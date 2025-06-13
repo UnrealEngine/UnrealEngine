@@ -143,7 +143,7 @@ public:
 	FUObjectItem& operator=(FUObjectItem&&) = delete;
 	FUObjectItem& operator=(const FUObjectItem&) = delete;
 
-	FORCEINLINE class UObjectBase* GetObject() const
+	inline class UObjectBase* GetObject() const
 	{
 #if UE_ENABLE_FUOBJECT_ITEM_PACKING
 		const uintptr_t Obj = (uintptr_t((FlagsAndRefCount >> 32) & PtrMask) << (32 + UObjectPtrTrailingZeroes)) | (uintptr_t(ObjectPtrLow) << UObjectPtrTrailingZeroes);
@@ -155,7 +155,7 @@ public:
 #endif
 	}
 
-	FORCEINLINE void SetObject(class UObjectBase* InObject)
+	inline void SetObject(class UObjectBase* InObject)
 	{
 #if UE_ENABLE_FUOBJECT_ITEM_PACKING
 		const uint32 ObjectPtrHi = ((uintptr_t)InObject & 0xFFFF00000000ULL) >> (32 + UObjectPtrTrailingZeroes);
@@ -186,13 +186,13 @@ public:
 	}
 
 	/** Decodes the cluster index from the ClusterRootIndex variable */
-	FORCEINLINE int32 GetClusterIndex() const
+	inline int32 GetClusterIndex() const
 	{
 		checkSlow(ClusterRootIndex < 0);
 		return -ClusterRootIndex - 1;
 	}
 
-	FORCEINLINE int32 GetSerialNumber() const
+	inline int32 GetSerialNumber() const
 	{
 		// AutoRTFM doesn't like atomics even when relaxed, so we need to differentiate the code here
 #if USING_INSTRUMENTATION || USING_THREAD_SANITISER
@@ -220,7 +220,7 @@ public:
 		ThisThreadAtomicallySetFlag(FlagsToSet);
 	}
 
-	FORCEINLINE EInternalObjectFlags GetFlags() const
+	inline EInternalObjectFlags GetFlags() const
 	{
 #if UE_ENABLE_FUOBJECT_ITEM_PACKING
 		return EInternalObjectFlags(GetFlagsInternal() & FlagsMask);
@@ -239,7 +239,7 @@ public:
 	 * @param FlagsToClear
 	 * @return True if this call cleared the flag, false if it has been cleared by another thread.
 	 */
-	FORCEINLINE bool ThisThreadAtomicallyClearedFlag(EInternalObjectFlags FlagToClear)
+	inline bool ThisThreadAtomicallyClearedFlag(EInternalObjectFlags FlagToClear)
 	{
 		checkf((int32(FlagToClear) & ~int32(EInternalObjectFlags_AllFlags)) == 0, TEXT("%d is not a valid internal flag value"), int32(FlagToClear));
 		bool Result = false;
@@ -264,7 +264,7 @@ public:
 	 * @param FlagToSet
 	 * @return True if this call set the flag, false if it has been set by another thread.
 	 */
-	FORCEINLINE bool ThisThreadAtomicallySetFlag(EInternalObjectFlags FlagToSet)
+	inline bool ThisThreadAtomicallySetFlag(EInternalObjectFlags FlagToSet)
 	{
 		checkf((int32(FlagToSet) & ~int32(EInternalObjectFlags_AllFlags)) == 0, TEXT("%d is not a valid internal flag value"), int32(FlagToSet));
 		bool Result = false;
@@ -418,7 +418,7 @@ private:
 	 * @param FlagToSet
 	 * @return True if this call set the flag, false if it has been set by another thread.
 	 */
-	FORCEINLINE bool AtomicallySetFlag_ForGC(EInternalObjectFlags FlagToSet)
+	inline bool AtomicallySetFlag_ForGC(EInternalObjectFlags FlagToSet)
 	{
 		static_assert(sizeof(int64) == sizeof(FlagsAndRefCount), "Flags must be 64-bit for atomics.");
 		bool bIChangedIt = false;
@@ -448,7 +448,7 @@ private:
 	 * @param OldRefCount Set to the previous value of the refcount before the change was made
 	 * @return True if this call set the flag, false if it has been set by another thread.
 	 */
-	FORCEINLINE bool AtomicallySetFlag_ForGC(EInternalObjectFlags FlagToSet, int32& OldFlags, int32& OldRefCount)
+	inline bool AtomicallySetFlag_ForGC(EInternalObjectFlags FlagToSet, int32& OldFlags, int32& OldRefCount)
 	{
 		static_assert(sizeof(int64) == sizeof(FlagsAndRefCount), "Flags must be 64-bit for atomics.");
 		bool bIChangedIt = false;
@@ -480,7 +480,7 @@ private:
 	 * @param FlagsToClear
 	 * @return True if this call cleared the flag, false if it has been cleared by another thread.
 	 */
-	FORCEINLINE bool AtomicallyClearFlag_ForGC(EInternalObjectFlags FlagToClear)
+	inline bool AtomicallyClearFlag_ForGC(EInternalObjectFlags FlagToClear)
 	{
 		static_assert(sizeof(int64) == sizeof(FlagsAndRefCount), "Flags must be 64-bit for atomics.");
 		bool bIChangedIt = false;
@@ -510,7 +510,7 @@ private:
 	 * @param OldRefCount Set to the previous value of the refcount before the change was made
 	 * @return True if this call cleared the flag, false if it has been cleared by another thread.
 	 */
-	FORCEINLINE bool AtomicallyClearFlag_ForGC(EInternalObjectFlags FlagToClear, int32& OldFlags, int32& OldRefCount)
+	inline bool AtomicallyClearFlag_ForGC(EInternalObjectFlags FlagToClear, int32& OldFlags, int32& OldRefCount)
 	{
 		static_assert(sizeof(int64) == sizeof(FlagsAndRefCount), "Flags must be 64-bit for atomics.");
 		bool bIChangedIt = false;
@@ -542,7 +542,7 @@ namespace UE::UObjectArrayPrivate
 {
 	COREUOBJECT_API void FailMaxUObjectCountExceeded(const int32 MaxUObjects, const int32 NewUObjectCount);
 
-	FORCEINLINE void CheckUObjectLimitReached(const int32 NumUObjects, const int32 MaxUObjects, const int32 NewUObjectCount)
+	inline void CheckUObjectLimitReached(const int32 NumUObjects, const int32 MaxUObjects, const int32 NewUObjectCount)
 	{
 		if ((NumUObjects + NewUObjectCount) > MaxUObjects)
 		{
@@ -611,13 +611,13 @@ public:
 		return Result;
 	}
 
-	FORCEINLINE FUObjectItem const* GetObjectPtr(int32 Index) const
+	inline FUObjectItem const* GetObjectPtr(int32 Index) const
 	{
 		check(Index >= 0 && Index < NumElements);
 		return &Objects[Index];
 	}
 
-	FORCEINLINE FUObjectItem* GetObjectPtr(int32 Index)
+	inline FUObjectItem* GetObjectPtr(int32 Index)
 	{
 		check(Index >= 0 && Index < NumElements);
 		return &Objects[Index];
@@ -659,14 +659,14 @@ public:
 	* @return	a reference to the pointer to the element
 	* Thread safe, if it is valid now, it is valid forever. This might return nullptr, but by then, some other thread might have made it non-nullptr.
 	**/
-	FORCEINLINE FUObjectItem const& operator[](int32 Index) const
+	inline FUObjectItem const& operator[](int32 Index) const
 	{
 		FUObjectItem const* ItemPtr = GetObjectPtr(Index);
 		check(ItemPtr);
 		return *ItemPtr;
 	}
 
-	FORCEINLINE FUObjectItem& operator[](int32 Index)
+	inline FUObjectItem& operator[](int32 Index)
 	{
 		FUObjectItem* ItemPtr = GetObjectPtr(Index);
 		check(ItemPtr);
@@ -825,7 +825,7 @@ public:
 	* Return a pointer to the pointer to a given element
 	* @param Index The Index of an element we want to retrieve the pointer-to-pointer for
 	**/
-	FORCEINLINE_DEBUGGABLE FUObjectItem const* GetObjectPtr(int32 Index) const
+	inline FUObjectItem const* GetObjectPtr(int32 Index) const
 	{
 		const uint32 ChunkIndex = (uint32)Index / NumElementsPerChunk;
 		const uint32 WithinChunkIndex = (uint32)Index % NumElementsPerChunk;
@@ -836,7 +836,7 @@ public:
 		check(Chunk);
 		return Chunk + WithinChunkIndex;
 	}
-	FORCEINLINE_DEBUGGABLE FUObjectItem* GetObjectPtr(int32 Index)
+	inline FUObjectItem* GetObjectPtr(int32 Index)
 	{
 		const uint32 ChunkIndex = (uint32)Index / NumElementsPerChunk;
 		const uint32 WithinChunkIndex = (uint32)Index % NumElementsPerChunk;
@@ -848,7 +848,7 @@ public:
 		return Chunk + WithinChunkIndex;
 	}
 
-	FORCEINLINE_DEBUGGABLE void PrefetchObjectPtr(int32 Index) const
+	inline void PrefetchObjectPtr(int32 Index) const
 	{
 		const uint32 ChunkIndex = (uint32)Index / NumElementsPerChunk;
 		const uint32 WithinChunkIndex = (uint32)Index % NumElementsPerChunk;
@@ -862,13 +862,13 @@ public:
 	* @return	a reference to the pointer to the element
 	* Thread safe, if it is valid now, it is valid forever. This might return nullptr, but by then, some other thread might have made it non-nullptr.
 	**/
-	FORCEINLINE FUObjectItem const& operator[](int32 Index) const
+	inline FUObjectItem const& operator[](int32 Index) const
 	{
 		FUObjectItem const* ItemPtr = GetObjectPtr(Index);
 		check(ItemPtr);
 		return *ItemPtr;
 	}
-	FORCEINLINE FUObjectItem& operator[](int32 Index)
+	inline FUObjectItem& operator[](int32 Index)
 	{
 		FUObjectItem* ItemPtr = GetObjectPtr(Index);
 		check(ItemPtr);
@@ -1063,7 +1063,7 @@ public:
 	 * @param Index index of object to return
 	 * @return Object at this index
 	 */
-	FORCEINLINE FUObjectItem* IndexToObject(int32 Index)
+	inline FUObjectItem* IndexToObject(int32 Index)
 	{
 		check(Index >= 0);
 		if (Index < ObjObjects.Num())
@@ -1078,7 +1078,7 @@ public:
 		return const_cast<FUObjectItem*>(&ObjObjects[Index]);
 	}
 
-	FORCEINLINE FUObjectItem* IndexToObject(int32 Index, bool bEvenIfGarbage)
+	inline FUObjectItem* IndexToObject(int32 Index, bool bEvenIfGarbage)
 	{
 		FUObjectItem* ObjectItem = IndexToObject(Index);
 		if (ObjectItem && ObjectItem->GetObject())
@@ -1091,13 +1091,13 @@ public:
 		return ObjectItem;
 	}
 
-	FORCEINLINE FUObjectItem* ObjectToObjectItem(const UObjectBase* Object)
+	inline FUObjectItem* ObjectToObjectItem(const UObjectBase* Object)
 	{
 		FUObjectItem* ObjectItem = IndexToObject(Object->InternalIndex);
 		return ObjectItem;
 	}
 
-	FORCEINLINE bool IsValid(FUObjectItem* ObjectItem, bool bEvenIfGarbage)
+	inline bool IsValid(FUObjectItem* ObjectItem, bool bEvenIfGarbage)
 	{
 		if (ObjectItem)
 		{
@@ -1106,13 +1106,13 @@ public:
 		return false;
 	}
 
-	FORCEINLINE FUObjectItem* IndexToValidObject(int32 Index, bool bEvenIfGarbage)
+	inline FUObjectItem* IndexToValidObject(int32 Index, bool bEvenIfGarbage)
 	{
 		FUObjectItem* ObjectItem = IndexToObject(Index);
 		return IsValid(ObjectItem, bEvenIfGarbage) ? ObjectItem : nullptr;
 	}
 
-	FORCEINLINE bool IsValid(int32 Index, bool bEvenIfGarbage)
+	inline bool IsValid(int32 Index, bool bEvenIfGarbage)
 	{
 		// This method assumes Index points to a valid object.
 		FUObjectItem* ObjectItem = IndexToObject(Index);
@@ -1125,7 +1125,7 @@ public:
 		return bIncludingGarbage ? (ObjectItem->HasAnyFlags(EInternalObjectFlags::Unreachable | EInternalObjectFlags::Garbage)) : (ObjectItem->IsUnreachable());
 	}
 
-	FORCEINLINE bool IsStale(int32 Index, bool bIncludingGarbage)
+	inline bool IsStale(int32 Index, bool bIncludingGarbage)
 	{
 		// This method assumes Index points to a valid object.
 		FUObjectItem* ObjectItem = IndexToObject(Index);
@@ -1275,7 +1275,7 @@ public:
 	* @param Index - UObject Index
 	* @return - the serial number for this UObject
 	*/
-	FORCEINLINE int32 GetSerialNumber(int32 Index)
+	inline int32 GetSerialNumber(int32 Index)
 	{
 		FUObjectItem* ObjectItem = IndexToObject(Index);
 		checkSlow(ObjectItem);
@@ -1289,7 +1289,7 @@ public:
 	* @param Index - UObject Index
 	* @return - the remote id for this UObject
 	*/
-	FORCEINLINE FRemoteObjectId GetRemoteId(int32 Index)
+	inline FRemoteObjectId GetRemoteId(int32 Index)
 	{
 		FUObjectItem* ObjectItem = IndexToObject(Index);
 		checkSlow(ObjectItem);
@@ -1398,7 +1398,7 @@ public:
 		 * Iterator advance with ordinary name for clarity in subclasses
 		 * @return	true if the iterator points to a valid object, false if iteration is complete
 		 */
-		FORCEINLINE bool Advance()
+		inline bool Advance()
 		{
 			//@todo UE check this for LHS on Index on consoles
 			FUObjectItem* NextObject = nullptr;
@@ -1560,7 +1560,7 @@ public:
 
 	COREUOBJECT_API FUObjectClusterContainer();
 
-	FORCEINLINE FUObjectCluster& operator[](int32 Index)
+	inline FUObjectCluster& operator[](int32 Index)
 	{
 		checkf(Index >= 0 && Index < Clusters.Num(), TEXT("Cluster index %d out of range [0, %d]"), Index, Clusters.Num());
 		return Clusters[Index];
@@ -1631,7 +1631,7 @@ extern COREUOBJECT_API FUObjectClusterContainer GUObjectClusters;
 	*/
 struct FIndexToObject
 {
-	static FORCEINLINE class UObjectBase* IndexToObject(int32 Index, bool bEvenIfGarbage)
+	static inline class UObjectBase* IndexToObject(int32 Index, bool bEvenIfGarbage)
 	{
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(Index, bEvenIfGarbage);
 		return ObjectItem ? ObjectItem->GetObject() : nullptr;

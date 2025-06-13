@@ -566,7 +566,7 @@ public:
 		return ImportText_Internal(Buffer, PropertyPtr, EPropertyPointerType::Direct, OwnerObject, PortFlags, ErrorText);
 	}
 
-	FORCEINLINE void SetValue_InContainer(void* OutContainer, const void* InValue) const
+	inline void SetValue_InContainer(void* OutContainer, const void* InValue) const
 	{
 		if (!HasSetter())
 		{
@@ -577,7 +577,7 @@ public:
 			CallSetter(OutContainer, InValue);
 		}
 	}
-	FORCEINLINE void GetValue_InContainer(void const* InContainer, void* OutValue) const
+	inline void GetValue_InContainer(void const* InContainer, void* OutValue) const
 	{
 		if (!HasGetter())
 		{
@@ -664,7 +664,7 @@ public:
 
 private:
 
-	FORCEINLINE void* ContainerVoidPtrToValuePtrInternal(void* ContainerPtr, int32 ArrayIndex) const
+	inline void* ContainerVoidPtrToValuePtrInternal(void* ContainerPtr, int32 ArrayIndex) const
 	{
 		checkf((ArrayIndex >= 0) && (ArrayIndex < ArrayDim), TEXT("Array index out of bounds: %i from an array of size %i"), ArrayIndex, ArrayDim);
 		check(ContainerPtr);
@@ -678,7 +678,7 @@ private:
 		return (uint8*)ContainerPtr + Offset_Internal + static_cast<size_t>(GetElementSize()) * ArrayIndex;
 	}
 
-	FORCEINLINE void* ContainerUObjectPtrToValuePtrInternal(UObject* ContainerPtr, int32 ArrayIndex) const
+	inline void* ContainerUObjectPtrToValuePtrInternal(UObject* ContainerPtr, int32 ArrayIndex) const
 	{
 		checkf((ArrayIndex >= 0) && (ArrayIndex < ArrayDim), TEXT("Array index out of bounds: %i from an array of size %i"), ArrayIndex, ArrayDim);
 		check(ContainerPtr);
@@ -710,7 +710,7 @@ protected:
 	friend const TCHAR* UE::CoreUObject::Private::ImportEnumFromBuffer(UEnum* Enum, const FProperty* PropertyToSet, const FNumericProperty* UnderlyingProp, const TCHAR* PropertyClassName, const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, FOutputDevice* ErrorText);
 	friend void UE::CoreUObject::Private::ExportEnumToBuffer(const UEnum* Enum, const FProperty* Prop, const FNumericProperty* NumericProp, FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope);
 
-	FORCEINLINE void* PointerToValuePtr(void const* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, int32 ArrayIndex = 0) const
+	inline void* PointerToValuePtr(void const* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, int32 ArrayIndex = 0) const
 	{
 		if (PropertyPointerType == EPropertyPointerType::Container)
 		{
@@ -755,7 +755,7 @@ public:
 	// Default variants, these accept and return NULL, and also check the property against the size of the container. 
 	// If we copying from a baseclass (like for a CDO), then this will give NULL for a property that doesn't belong to the baseclass
 	template<typename ValueType>
-	FORCEINLINE ValueType* ContainerPtrToValuePtrForDefaults(UStruct* ContainerClass, UObject* ContainerPtr, int32 ArrayIndex = 0) const
+	inline ValueType* ContainerPtrToValuePtrForDefaults(UStruct* ContainerClass, UObject* ContainerPtr, int32 ArrayIndex = 0) const
 	{
 		if (ContainerPtr && IsInContainer(ContainerClass))
 		{
@@ -764,7 +764,7 @@ public:
 		return NULL;
 	}
 	template<typename ValueType>
-	FORCEINLINE ValueType* ContainerPtrToValuePtrForDefaults(UStruct* ContainerClass, void* ContainerPtr, int32 ArrayIndex = 0) const
+	inline ValueType* ContainerPtrToValuePtrForDefaults(UStruct* ContainerClass, void* ContainerPtr, int32 ArrayIndex = 0) const
 	{
 		if (ContainerPtr && IsInContainer(ContainerClass))
 		{
@@ -773,7 +773,7 @@ public:
 		return NULL;
 	}
 	template<typename ValueType>
-	FORCEINLINE ValueType const* ContainerPtrToValuePtrForDefaults(UStruct* ContainerClass, UObject const* ContainerPtr, int32 ArrayIndex = 0) const
+	inline ValueType const* ContainerPtrToValuePtrForDefaults(UStruct* ContainerClass, UObject const* ContainerPtr, int32 ArrayIndex = 0) const
 	{
 		if (ContainerPtr && IsInContainer(ContainerClass))
 		{
@@ -782,7 +782,7 @@ public:
 		return NULL;
 	}
 	template<typename ValueType>
-	FORCEINLINE ValueType const* ContainerPtrToValuePtrForDefaults(UStruct* ContainerClass, void const* ContainerPtr, int32 ArrayIndex = 0) const
+	inline ValueType const* ContainerPtrToValuePtrForDefaults(UStruct* ContainerClass, void const* ContainerPtr, int32 ArrayIndex = 0) const
 	{
 		if (ContainerPtr && IsInContainer(ContainerClass))
 		{
@@ -812,7 +812,7 @@ public:
 	 * @param	Src					the address of the value to copy from. should be evaluated the same way as Dest
 	 * @param	InstancingParams	contains information about instancing (if any) to perform
 	 */
-	FORCEINLINE void CopySingleValue( void* Dest, void const* Src ) const
+	inline void CopySingleValue( void* Dest, void const* Src ) const
 	{
 		if(Dest != Src)
 		{
@@ -846,7 +846,7 @@ public:
 	 * @param	Src					the address of the value to copy from. should be evaluated the same way as Dest
 	 * @param	InstancingParams	contains information about instancing (if any) to perform
 	 */
-	FORCEINLINE void CopyCompleteValue( void* Dest, void const* Src ) const
+	inline void CopyCompleteValue( void* Dest, void const* Src ) const
 	{
 		if(Dest != Src)
 		{
@@ -921,7 +921,7 @@ public:
 	 *
 	 * @param	Data		the address of the value for this property that should be cleared.
 	 */
-	FORCEINLINE void ClearValue( void* Data ) const
+	inline void ClearValue( void* Data ) const
 	{
 		if (HasAllPropertyFlags(CPF_NoDestructor | CPF_ZeroConstructor))
 		{
@@ -938,7 +938,7 @@ public:
 	 *
 	 * @param	Data		the address of the container of the value for this property that should be cleared.
 	 */
-	FORCEINLINE void ClearValue_InContainer( void* Data, int32 ArrayIndex = 0 ) const
+	inline void ClearValue_InContainer( void* Data, int32 ArrayIndex = 0 ) const
 	{
 		if (HasAllPropertyFlags(CPF_NoDestructor | CPF_ZeroConstructor))
 		{
@@ -958,7 +958,7 @@ public:
 	 *
 	 * @param	Dest		the address of the value for this property that should be destroyed.
 	 */
-	FORCEINLINE void DestroyValue( void* Dest ) const
+	inline void DestroyValue( void* Dest ) const
 	{
 		if (!(PropertyFlags & CPF_NoDestructor))
 		{
@@ -971,7 +971,7 @@ public:
 	 *
 	 * @param	Dest		the address of the container containing the value that should be destroyed.
 	 */
-	FORCEINLINE void DestroyValue_InContainer( void* Dest ) const
+	inline void DestroyValue_InContainer( void* Dest ) const
 	{
 		if (!(PropertyFlags & CPF_NoDestructor))
 		{
@@ -1041,7 +1041,7 @@ public:
 	 *
 	 * @param	Dest		the address of the value for this property that should be cleared.
 	 */
-	FORCEINLINE void InitializeValue( void* Dest ) const
+	inline void InitializeValue( void* Dest ) const
 	{
 		if (PropertyFlags & CPF_ZeroConstructor)
 		{
@@ -1059,7 +1059,7 @@ public:
 	 *
 	 * @param	Dest		the address of the container of value for this property that should be cleared.
 	 */
-	FORCEINLINE void InitializeValue_InContainer( void* Dest ) const
+	inline void InitializeValue_InContainer( void* Dest ) const
 	{
 		if (PropertyFlags & CPF_ZeroConstructor)
 		{
@@ -1457,7 +1457,7 @@ public:
 
 protected:
 	/** Get the property flags corresponding to this C++ type, from the C++ type traits system */
-	static FORCEINLINE EPropertyFlags GetComputedFlagsPropertyFlags()
+	static inline EPropertyFlags GetComputedFlagsPropertyFlags()
 	{
 		return 
 			(TIsPODType<TCppType>::Value ? CPF_IsPlainOldData : CPF_None) 
@@ -1879,7 +1879,7 @@ private:
 	template <typename SameType>
 	struct TConvertAndSet<SameType, SameType>
 	{
-		FORCEINLINE TConvertAndSet(const TProperty_Numeric& Property, FStructuredArchive::FSlot Slot, void* Obj, const FPropertyTag& Tag)
+		inline TConvertAndSet(const TProperty_Numeric& Property, FStructuredArchive::FSlot Slot, void* Obj, const FPropertyTag& Tag)
 		{
 			SameType Value;
 			Slot << Value;
@@ -2441,7 +2441,7 @@ public:
 	// Emulate the CPP type API, see TPropertyTypeFundamentals
 	// this is incomplete as some operations make no sense for bitfields, for example they don't have a usable address
 	typedef bool TCppType;
-	FORCEINLINE bool GetPropertyValue(void const* A) const
+	inline bool GetPropertyValue(void const* A) const
 	{
 		check(FieldSize != 0);
 		uint8* ByteValue = (uint8*)A + ByteOffset;
@@ -2463,7 +2463,7 @@ public:
 	{
 		return B ? GetPropertyValue_InContainer(B, ArrayIndex) : GetDefaultPropertyValue();
 	}
-	FORCEINLINE void SetPropertyValue(void* A, bool Value) const
+	inline void SetPropertyValue(void* A, bool Value) const
 	{
 		check(FieldSize != 0);
 		uint8* ByteValue = (uint8*)A + ByteOffset;
@@ -3880,7 +3880,7 @@ public:
 	 *	Return the number of elements in the array.
 	 *	@return	The number of elements in the array.
 	**/
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		int32 Result = WithScriptArray([](auto* Array) { return Array->Num(); });
 		checkSlow(Result >= 0);
@@ -3891,7 +3891,7 @@ public:
 	 *	Needed to allow reading of the num when the array is 'invalid' during its intrusive unset state.
 	 *	@return	The number of elements in the array.
 	**/
-	FORCEINLINE int32 NumUnchecked() const
+	inline int32 NumUnchecked() const
 	{
 		int32 Result = WithScriptArray([](auto* Array) { return Array->NumUnchecked(); });
 		return Result;
@@ -3901,7 +3901,7 @@ public:
 	 *	@param	Index: index of the item to return a pointer to.
 	 *	@return	Pointer to this element, or NULL if the array is empty
 	**/
-	FORCEINLINE uint8* GetRawPtr(int32 Index = 0)
+	inline uint8* GetRawPtr(int32 Index = 0)
 	{
 		if (!Num())
 		{
@@ -4407,7 +4407,7 @@ public:
 	 *
 	 * @return The number of elements in the map.
 	 */
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		int32 Result = WithScriptMap([](auto* Map) { return Map->Num(); });
 		checkSlow(Result >= 0); 
@@ -4419,7 +4419,7 @@ public:
 	* Needed to allow reading of the num when the map is 'invalid' during its intrusive unset state.
 	* @return The number of elements in the map.
 	*/
-	FORCEINLINE int32 NumUnchecked() const
+	inline int32 NumUnchecked() const
 	{
 		int32 Result = WithScriptMap([](auto* Map) { return Map->NumUnchecked(); });
 		checkSlow(Result >= 0); 
@@ -4431,7 +4431,7 @@ public:
 	 *
 	 * @return The (non-inclusive) maximum index of elements in the map.
 	 */
-	FORCEINLINE int32 GetMaxIndex() const
+	inline int32 GetMaxIndex() const
 	{
 		return WithScriptMap([](auto* Map)
 		{
@@ -4448,7 +4448,7 @@ public:
 	 *
 	 * @return Pointer to the pair, or nullptr if the map is empty.
 	 */
-	FORCEINLINE uint8* GetPairPtr(int32 InternalIndex)
+	inline uint8* GetPairPtr(int32 InternalIndex)
 	{
 		return WithScriptMap([this, InternalIndex](auto* Map) -> uint8*
 		{
@@ -4484,7 +4484,7 @@ public:
 	 *
 	 * @return Pointer to the key, or nullptr if the map is empty.
 	 */
-	FORCEINLINE uint8* GetKeyPtr(int32 InternalIndex)
+	inline uint8* GetKeyPtr(int32 InternalIndex)
 	{
 		return WithScriptMap([this, InternalIndex](auto* Map) -> uint8*
 		{
@@ -4506,7 +4506,7 @@ public:
 	 *
 	 * @return Pointer to the value, or nullptr if the map is empty.
 	 */
-	FORCEINLINE uint8* GetValuePtr(int32 InternalIndex)
+	inline uint8* GetValuePtr(int32 InternalIndex)
 	{
 		return WithScriptMap([this, InternalIndex](auto* Map) -> uint8*
 		{
@@ -4528,7 +4528,7 @@ public:
 	 *
 	 * @return Pointer to the pair, or will fail a check if an invalid iterator is provided.
 	 */
-	FORCEINLINE uint8* GetPairPtr(const FIterator Iterator)
+	inline uint8* GetPairPtr(const FIterator Iterator)
 	{
 		return WithScriptMap([this, Iterator](auto* Map) -> uint8*
 		{
@@ -4558,7 +4558,7 @@ public:
 	 *
 	 * @return Pointer to the key, or will fail a check if an invalid iterator is provided.
 	 */
-	FORCEINLINE uint8* GetKeyPtr(const FIterator Iterator)
+	inline uint8* GetKeyPtr(const FIterator Iterator)
 	{
 		return WithScriptMap([this, Iterator](auto* Map) -> uint8*
 		{
@@ -4588,7 +4588,7 @@ public:
 	 *
 	 * @return Pointer to the value, or will fail a check if an invalid iterator is provided.
 	 */
-	FORCEINLINE uint8* GetValuePtr(const FIterator Iterator)
+	inline uint8* GetValuePtr(const FIterator Iterator)
 	{
 		return WithScriptMap([this, Iterator](auto* Map) -> uint8*
 		{
@@ -4679,7 +4679,7 @@ public:
 	 *
 	 * @return  The index of the added element.
 	 */
-	FORCEINLINE int32 AddUninitializedValue()
+	inline int32 AddUninitializedValue()
 	{
 		return WithScriptMap([this](auto* Map)
 		{
@@ -4911,7 +4911,7 @@ public:
 	 *
 	 * @return A pointer to the found pair, or nullptr if none was found.
 	 */
-	FORCEINLINE uint8* FindMapPairPtrWithKey(const void* PairWithKeyToFind, int32 IndexHint = 0)
+	inline uint8* FindMapPairPtrWithKey(const void* PairWithKeyToFind, int32 IndexHint = 0)
 	{
 		const int32 InternalIndex = FindMapIndexWithKey(PairWithKeyToFind, IndexHint);
 		uint8* Result = (InternalIndex >= 0) ? GetPairPtrWithoutCheck(InternalIndex) : nullptr;
@@ -5094,7 +5094,7 @@ public:
 	}
 
 private:
-	FORCEINLINE FScriptMapHelper(EInternal, FProperty* InKeyProp, FProperty* InValueProp, const void* InMap, const FScriptMapLayout& InMapLayout, EMapPropertyFlags InMapFlags)
+	inline FScriptMapHelper(EInternal, FProperty* InKeyProp, FProperty* InValueProp, const void* InMap, const FScriptMapLayout& InMapLayout, EMapPropertyFlags InMapFlags)
 		: KeyProp  (InKeyProp)
 		, ValueProp(InValueProp)
 		, MapLayout(InMapLayout)
@@ -5371,7 +5371,7 @@ public:
 	*
 	* @return The number of elements in the set.
 	*/
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		const int32 Result = Set->Num();
 		checkSlow(Result >= 0); 
@@ -5383,7 +5383,7 @@ public:
 	*	Needed to allow reading of the num when the set is 'invalid' during its intrusive unset state.
 	* @return The number of elements in the set.
 	*/
-	FORCEINLINE int32 NumUnchecked() const
+	inline int32 NumUnchecked() const
 	{
 		const int32 Result = Set->NumUnchecked();
 		return Result;
@@ -5394,7 +5394,7 @@ public:
 	*
 	* @return The (non-inclusive) maximum index of elements in the set.
 	*/
-	FORCEINLINE int32 GetMaxIndex() const
+	inline int32 GetMaxIndex() const
 	{
 		const int32 Result = Set->GetMaxIndex();
 		checkSlow(Result >= Num());
@@ -5408,7 +5408,7 @@ public:
 	*
 	* @return The number of elements in the set.
 	*/
-	static FORCEINLINE int32 Num(const void* Target)
+	static inline int32 Num(const void* Target)
 	{
 		const int32 Result = ((const FScriptSet*)Target)->Num();
 		checkSlow(Result >= 0); 
@@ -5422,7 +5422,7 @@ public:
 	*
 	* @return Pointer to the element, or nullptr if the set is empty.
 	*/
-	FORCEINLINE uint8* GetElementPtr(int32 InternalIndex)
+	inline uint8* GetElementPtr(int32 InternalIndex)
 	{
 		if (Num() == 0)
 		{
@@ -5453,7 +5453,7 @@ public:
 	 *
 	 * @return Pointer to the element, or will fail a check if an invalid iterator is provided.
 	 */
-	FORCEINLINE uint8* GetElementPtr(const FIterator Iterator)
+	inline uint8* GetElementPtr(const FIterator Iterator)
 	{
 		checkf(Iterator, TEXT("Invalid Iterator. Test Iterator before calling this method."));
 		return (uint8*)Set->GetData(Iterator.GetInternalIndex(), SetLayout);
@@ -5513,7 +5513,7 @@ public:
 	*
 	* @return  The index of the added element.
 	*/
-	FORCEINLINE int32 AddUninitializedValue()
+	inline int32 AddUninitializedValue()
 	{
 		checkSlow(Num() >= 0);
 
@@ -5710,7 +5710,7 @@ public:
 	*
 	* @return A pointer to the found pair, or nullptr if none was found.
 	*/
-	FORCEINLINE uint8* FindElementPtr(const void* ElementToFind, int32 IndexHint = 0)
+	inline uint8* FindElementPtr(const void* ElementToFind, int32 IndexHint = 0)
 	{
 		const int32 InternalIndex = FindElementIndex(ElementToFind, IndexHint);
 		uint8* Result = (InternalIndex >= 0 ? GetElementPtrWithoutCheck(InternalIndex) : nullptr);
@@ -5718,7 +5718,7 @@ public:
 	}
 
 	/** Finds element index from hash, rather than linearly searching */
-	FORCEINLINE int32 FindElementIndexFromHash(const void* ElementToFind) const
+	inline int32 FindElementIndexFromHash(const void* ElementToFind) const
 	{
 		FProperty* LocalElementPropForCapture = ElementProp;
 		return Set->FindIndex(
@@ -5730,7 +5730,7 @@ public:
 	}
 
 	/** Finds element pointer from hash, rather than linearly searching */
-	FORCEINLINE uint8* FindElementPtrFromHash(const void* ElementToFind)
+	inline uint8* FindElementPtrFromHash(const void* ElementToFind)
 	{
 		const int32 InternalIndex = FindElementIndexFromHash(ElementToFind);
 		uint8* Result = (InternalIndex >= 0 ? GetElementPtrWithoutCheck(InternalIndex) : nullptr);
@@ -6288,7 +6288,7 @@ struct FCustomPropertyListNode
 	}
 
 	/** Convenience method to return the next property in the list and advance the given ptr. */
-	FORCEINLINE static FProperty* GetNextPropertyAndAdvance(const FCustomPropertyListNode*& Node)
+	inline static FProperty* GetNextPropertyAndAdvance(const FCustomPropertyListNode*& Node)
 	{
 		if (Node)
 		{
@@ -6996,7 +6996,7 @@ public:
 	}
 
 	/** Conversion to "bool" returning true if the iterator is valid */
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		// If nothing left in the stack, iteration is complete
 		if (PropertyIteratorStack.Num() > 0)
@@ -7017,13 +7017,13 @@ public:
 	}
 
 	/** Returns a TPair containing Property/Value currently being iterated */
-	FORCEINLINE const BasePairType& operator*() const
+	inline const BasePairType& operator*() const
 	{
 		const FPropertyValueStackEntry& Entry = PropertyIteratorStack.Last();
 		return Entry.GetPropertyValue();
 	}
 
-	FORCEINLINE const BasePairType* operator->() const
+	inline const BasePairType* operator->() const
 	{
 		const FPropertyValueStackEntry& Entry = PropertyIteratorStack.Last();
 		return &Entry.GetPropertyValue();

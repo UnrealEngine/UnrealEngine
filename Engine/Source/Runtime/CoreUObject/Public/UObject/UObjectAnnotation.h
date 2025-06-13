@@ -231,7 +231,7 @@ public:
 	 *
 	 * @param Object		Object to return the annotation for
 	 */
-	FORCEINLINE TAnnotation GetAnnotation(const UObjectBase *Object)
+	inline TAnnotation GetAnnotation(const UObjectBase *Object)
 	{
 		check(Object);
 
@@ -915,7 +915,7 @@ public:
 	 *
 	 * @param Object		Object to return the annotation for
 	 */
-	FORCEINLINE TAnnotation GetAnnotation(const UObjectBase *Object)
+	inline TAnnotation GetAnnotation(const UObjectBase *Object)
 	{
 		check(Object);
 		return GetAnnotation(GUObjectArray.ObjectToIndex(Object));
@@ -926,7 +926,7 @@ public:
 	 *
 	 * @param Index		Index of the annotation to return
 	 */
-	FORCEINLINE TAnnotation GetAnnotation(int32 Index)
+	inline TAnnotation GetAnnotation(int32 Index)
 	{
 		check(Index >= 0);
 
@@ -1264,7 +1264,7 @@ public:
 	 *
 	 * @param Object		Object to return the annotation for
 	 */
-	FORCEINLINE TAnnotation GetAnnotation(const UObjectBase *Object)
+	inline TAnnotation GetAnnotation(const UObjectBase *Object)
 	{
 		check(Object);
 		int32 Index = GUObjectArray.ObjectToIndex(Object);
@@ -1281,7 +1281,7 @@ public:
 	 *
 	 * @param Index		Index of the annotation to return
 	 */
-	FORCEINLINE TAnnotation GetAnnotation(int32 Index)
+	inline TAnnotation GetAnnotation(int32 Index)
 	{
 		check(Index >= 0);
 		FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_ReadOnly);
@@ -1298,7 +1298,7 @@ public:
 	 * @param Object		Object to return the annotation for
 	 * @return				Reference to annotation.
 	 */
-	FORCEINLINE TAnnotation& GetAnnotationRef(const UObjectBase *Object)
+	inline TAnnotation& GetAnnotationRef(const UObjectBase *Object)
 	{
 		check(Object);
 		return GetAnnotationRef(GUObjectArray.ObjectToIndex(Object));
@@ -1311,7 +1311,7 @@ public:
 	 * @param Index		Index of the annotation to return
 	 * @return			Reference to the annotation.
 	 */
-	FORCEINLINE TAnnotation& GetAnnotationRef(int32 Index)
+	inline TAnnotation& GetAnnotationRef(int32 Index)
 	{
 		FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 		if (Index >= AnnotationArray.Num())
@@ -1376,7 +1376,7 @@ public:
 	 *
 	 * @param Object		Object to annotate.
 	 */
-	FORCEINLINE void Set(const UObjectBase *Object)
+	inline void Set(const UObjectBase *Object)
 	{
 		checkSlow(Object);
 		int32 Index = GUObjectArray.ObjectToIndex(Object);
@@ -1400,7 +1400,7 @@ public:
 	 *
 	 * @param Object		Object to de-annotate.
 	 */
-	FORCEINLINE void Clear(const UObjectBase *Object)
+	inline void Clear(const UObjectBase *Object)
 	{
 		checkSlow(Object);
 		int32 Index = GUObjectArray.ObjectToIndex(Object);
@@ -1421,7 +1421,7 @@ public:
 	 *
 	 * @param Object		Object to return the bool annotation for
 	 */
-	FORCEINLINE bool Get(const UObjectBase *Object)
+	inline bool Get(const UObjectBase *Object)
 	{
 		checkSlow(Object);
 		int32 Index = GUObjectArray.ObjectToIndex(Object);

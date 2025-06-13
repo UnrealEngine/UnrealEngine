@@ -29,7 +29,7 @@ struct FConstBitSetContainer : TBitArray<>
 	 * Checks if all bits set in the Other bit array are also set in this bitset
 	 * @return True if all bits in Other are set in this bitset
 	 */
-	FORCEINLINE bool HasAll(const TBitArray<>& Other) const
+	inline bool HasAll(const TBitArray<>& Other) const
 	{
 		FConstWordIterator ThisIterator(*this);
 		FConstWordIterator OtherIterator(Other);
@@ -54,7 +54,7 @@ struct FConstBitSetContainer : TBitArray<>
 	 * Checks if any bits in the Other bit array are also set in this bitset
 	 * @return True if any bits in Other are set in this bitset
 	 */
-	FORCEINLINE bool HasAny(const TBitArray<>& Other) const
+	inline bool HasAny(const TBitArray<>& Other) const
 	{
 		FConstWordIterator ThisIterator(*this);
 		FConstWordIterator OtherIterator(Other);
@@ -78,7 +78,7 @@ struct FConstBitSetContainer : TBitArray<>
 	/**
 	 * @return whether the bitset is empty (no bits are set)
 	 */
-	FORCEINLINE bool IsEmpty() const
+	inline bool IsEmpty() const
 	{
 		FConstWordIterator Iterator(*this);
 
@@ -103,7 +103,7 @@ struct FConstBitSetContainer : TBitArray<>
 	 * Computes the hash value for the given bitset
 	 * @return The computed hash value
 	 */
-	FORCEINLINE friend uint32 GetTypeHash(const FConstBitSetContainer& Instance)
+	inline friend uint32 GetTypeHash(const FConstBitSetContainer& Instance)
 	{
 		FConstWordIterator Iterator(Instance);
 		uint32 Hash = 0;
@@ -206,7 +206,7 @@ struct FBitSetContainer : FConstBitSetContainer
 	 * Removes bits set in the Other bit array from this bitset
 	 * @param Other - The bit array to remove
 	 */
-	FORCEINLINE void operator-=(const TBitArray<>& Other)
+	inline void operator-=(const TBitArray<>& Other)
 	{
 		FWordIterator ThisIterator(*this);
 		FConstWordIterator OtherIterator(Other);
@@ -481,7 +481,7 @@ struct TTypeBitSetBase
 	 * Retrieves the base UStruct type used for validation.
 	 * @return Pointer to the base UStruct.
 	 */
-	FORCEINLINE_DEBUGGABLE static const UStruct* GetBaseUStruct()
+	inline static const UStruct* GetBaseUStruct()
 	{
 		if constexpr (bTestInheritanceAtRuntime)
 		{
@@ -665,7 +665,7 @@ struct TTypeBitSetBase
 	 * @param NewElement - The struct type to add.
 	 * @return A new bitset with the added struct type.
 	 */
-	FORCEINLINE TImplementation operator+(const FUStructType& NewElement) const
+	inline TImplementation operator+(const FUStructType& NewElement) const
 	{
 		TImplementation Result = GetImplementation();
 		Result.Add(NewElement);
@@ -677,7 +677,7 @@ struct TTypeBitSetBase
 	 * @param NewElement - The struct type to remove.
 	 * @return A new bitset with the struct type removed.
 	 */
-	FORCEINLINE TImplementation operator-(const FUStructType& NewElement) const
+	inline TImplementation operator-(const FUStructType& NewElement) const
 	{
 		TImplementation Result = GetImplementation();
 		Result.Remove(NewElement);
@@ -981,7 +981,7 @@ public:
 	 * @param T - The struct type to add.
 	 */
 	template<typename T>
-	FORCEINLINE void Add()
+	inline void Add()
 	{
 		static_assert(TIsDerivedFrom<T, TBaseStruct>::IsDerived, "Given struct type doesn't match the expected base struct type.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
@@ -993,7 +993,7 @@ public:
 	 * @param T - The struct type to remove.
 	 */
 	template<typename T>
-	FORCEINLINE void Remove()
+	inline void Remove()
 	{
 		static_assert(TIsDerivedFrom<T, TBaseStruct>::IsDerived, "Given struct type doesn't match the expected base struct type.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
@@ -1015,7 +1015,7 @@ public:
 	 * @return True if the struct type is in the bitset; false otherwise.
 	 */
 	template<typename T>
-	FORCEINLINE bool Contains() const
+	inline bool Contains() const
 	{
 		static_assert(TIsDerivedFrom<T, TBaseStruct>::IsDerived, "Given struct type doesn't match the expected base struct type.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
@@ -1027,7 +1027,7 @@ public:
 	 * @param Other - The other bitset to combine with.
 	 * @return A new bitset representing the union.
 	 */
-	FORCEINLINE TStructTypeBitSet operator+(const TStructTypeBitSet& Other) const
+	inline TStructTypeBitSet operator+(const TStructTypeBitSet& Other) const
 	{
 		TStructTypeBitSet Result;
 		Result.StructTypesBitArray = TBitArray<>::BitwiseOR(StructTypesBitArray, Other.StructTypesBitArray, EBitwiseOperatorFlags::MaxSize);
@@ -1068,7 +1068,7 @@ public:
 	 * @param Other - The other bitset to subtract.
 	 * @return A new bitset representing the difference.
 	 */
-	FORCEINLINE TStructTypeBitSet operator-(const TStructTypeBitSet& Other) const
+	inline TStructTypeBitSet operator-(const TStructTypeBitSet& Other) const
 	{
 		TStructTypeBitSet Result = *this;
 		Result -= Other;
@@ -1162,7 +1162,7 @@ public:
 	 * @param Instance - The bitset instance to hash.
 	 * @return The hash value.
 	 */
-	FORCEINLINE friend uint32 GetTypeHash(const TStructTypeBitSet& Instance)
+	inline friend uint32 GetTypeHash(const TStructTypeBitSet& Instance)
 	{
 		const uint32 StoredTypeHash = PointerHash(GetBaseUStruct());
 		const uint32 BitArrayHash = GetTypeHash(Instance.StructTypesBitArray);
@@ -1184,7 +1184,7 @@ public:
 	 * @param Instance - The bitset instance to serialize.
 	 * @return The archive after serialization.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, TStructTypeBitSet& Instance)
+	inline friend FArchive& operator<<(FArchive& Ar, TStructTypeBitSet& Instance)
 	{
 		Instance.Serialize(Ar);
 		return Ar;

@@ -213,7 +213,7 @@ private:
 
 ENUM_CLASS_FLAGS(FGCObject::EFlags);
 
-FORCEINLINE_DEBUGGABLE FGCObject::FGCObject(EFlags Flags)
+inline FGCObject::FGCObject(EFlags Flags)
 : bCanMakeInitialReferences(EnumHasAllFlags(Flags, EFlags::AddStableNativeReferencesOnly))
 {
 	if (!EnumHasAnyFlags(Flags, EFlags::RegisterLater))

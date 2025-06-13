@@ -614,7 +614,7 @@ public:
 	 * @param	Filename to test. 
 	 * @return	True if the filename ends with a package extension.
 	 */
-	static FORCEINLINE bool IsPackageFilename(FStringView Filename)
+	static inline bool IsPackageFilename(FStringView Filename)
 	{
 		FStringView AssetPackageExtension(LexToString(EPackageExtension::Asset));
 		FStringView MapPackageExtension(LexToString(EPackageExtension::Map));

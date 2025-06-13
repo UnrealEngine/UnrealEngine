@@ -66,7 +66,7 @@ public:
 		typename OtherT
 		UE_REQUIRES(std::is_convertible_v<OtherT*, T*>)
 	>
-	[[nodiscard]] FORCEINLINE TSubclassOf(const TSubclassOf<OtherT>& Other)
+	[[nodiscard]] inline TSubclassOf(const TSubclassOf<OtherT>& Other)
 		: Class(Other.Class)
 	{
 		IWYU_MARKUP_IMPLICIT_CAST(OtherT, T);
@@ -77,7 +77,7 @@ public:
 		typename OtherT
 		UE_REQUIRES(std::is_convertible_v<OtherT*, T*>)
 	>
-	FORCEINLINE TSubclassOf& operator=(const TSubclassOf<OtherT>& Other)
+	inline TSubclassOf& operator=(const TSubclassOf<OtherT>& Other)
 	{
 		IWYU_MARKUP_IMPLICIT_CAST(OtherT, T);
 		Class = Other.Class;
@@ -85,7 +85,7 @@ public:
 	}
 
 	/** Assign from a UClass*. */
-	FORCEINLINE TSubclassOf& operator=(UClass* From)
+	inline TSubclassOf& operator=(UClass* From)
 	{
 		Class = From;
 		return *this;
@@ -99,14 +99,14 @@ public:
 			std::is_convertible_v<U, UClass*>
 		)
 	>
-	FORCEINLINE TSubclassOf& operator=(U&& From)
+	inline TSubclassOf& operator=(U&& From)
 	{
 		Class = From;
 		return *this;
 	}
 
 	/** Dereference back into a UClass*, does runtime type checking. */
-	[[nodiscard]] FORCEINLINE UClass* operator*() const
+	[[nodiscard]] inline UClass* operator*() const
 	{
 		if (!Class || !Class->IsChildOf(T::StaticClass()))
 		{
@@ -138,7 +138,7 @@ public:
 	 *
 	 * @return the CDO, or null if class is null
 	 */
-	[[nodiscard]] FORCEINLINE T* GetDefaultObject() const
+	[[nodiscard]] inline T* GetDefaultObject() const
 	{
 		UObject* Result = nullptr;
 		if (Class)

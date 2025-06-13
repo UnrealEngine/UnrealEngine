@@ -171,7 +171,7 @@ private:
 			KeyHash = HashCombine(KeyHash, GetTypeHash(GatherTextFlags));
 		}
 
-		FORCEINLINE bool operator==(const FObjectAndGatherFlags& Other) const
+		inline bool operator==(const FObjectAndGatherFlags& Other) const
 		{
 			return Object == Other.Object 
 				&& GatherTextFlags == Other.GatherTextFlags;

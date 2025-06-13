@@ -25,14 +25,14 @@ struct FOptionalPropertyLayout
 		return ValueProperty; 
 	}
 
-	FORCEINLINE bool IsSet(const void* Data) const
+	inline bool IsSet(const void* Data) const
 	{
 		checkSlow(Data);
 		return ValueProperty->HasIntrusiveUnsetOptionalState()
 			? ValueProperty->IsIntrusiveOptionalValueSet(Data)
 			: *GetIsSetPointer(Data);
 	}
-	FORCEINLINE void* MarkSetAndGetInitializedValuePointerToReplace(void* Data) const
+	inline void* MarkSetAndGetInitializedValuePointerToReplace(void* Data) const
 	{
 		checkSlow(Data);
 		if (ValueProperty->HasIntrusiveUnsetOptionalState())
@@ -55,7 +55,7 @@ struct FOptionalPropertyLayout
 		}
 		return Data;
 	}
-	FORCEINLINE void MarkUnset(void* Data) const
+	inline void MarkUnset(void* Data) const
 	{
 		checkSlow(Data);
 		if (ValueProperty->HasIntrusiveUnsetOptionalState())
@@ -75,7 +75,7 @@ struct FOptionalPropertyLayout
 
 	// For reading the value of a set optional.
 	// Must be called on a non-null pointer to a set optional.
-	FORCEINLINE const void* GetValuePointerForRead(const void* Data) const 
+	inline const void* GetValuePointerForRead(const void* Data) const 
 	{
 		checkSlow(Data && IsSet(Data));
 		return Data; 
@@ -83,7 +83,7 @@ struct FOptionalPropertyLayout
 	
 	// For replacing the value of a set optional.
 	// Must be called on a non-null pointer to a set optional.
-	FORCEINLINE void* GetValuePointerForReplace(void* Data) const
+	inline void* GetValuePointerForReplace(void* Data) const
 	{
 		checkSlow(Data && IsSet(Data));
 		return Data;
@@ -92,7 +92,7 @@ struct FOptionalPropertyLayout
 	// For reading the value of a set optional.
 	// Must be called on a non-null pointer to an optional.
 	// If called on an unset optional, will return null.
-	FORCEINLINE const void* GetValuePointerForReadIfSet(const void* Data) const
+	inline const void* GetValuePointerForReadIfSet(const void* Data) const
 	{
 		checkSlow(Data);
 		return IsSet(Data) ? Data : nullptr;
@@ -101,7 +101,7 @@ struct FOptionalPropertyLayout
 	// For replacing the value of a set optional.
 	// Must be called on a non-null pointer to an optional.
 	// If called on an unset optional, will return null.
-	FORCEINLINE void* GetValuePointerForReplaceIfSet(void* Data) const
+	inline void* GetValuePointerForReplaceIfSet(void* Data) const
 	{
 		checkSlow(Data);
 		return IsSet(Data) ? Data : nullptr;
@@ -110,12 +110,12 @@ struct FOptionalPropertyLayout
 	// For calling from polymorphic code that doesn't know whether it needs the value pointer for
 	// read or replace, or whether it has a const pointer or not.
 	// Must be called on a non-null pointer to a set optional.
-	FORCEINLINE const void* GetValuePointerForReadOrReplace(const void* Data) const
+	inline const void* GetValuePointerForReadOrReplace(const void* Data) const
 	{
 		checkSlow(Data && IsSet(Data));
 		return Data;
 	}
-	FORCEINLINE void* GetValuePointerForReadOrReplace(void* Data) const
+	inline void* GetValuePointerForReadOrReplace(void* Data) const
 	{
 		checkSlow(Data && IsSet(Data));
 		return Data;
@@ -125,18 +125,18 @@ struct FOptionalPropertyLayout
 	// read or replace, or whether it has a const pointer or not.
 	// Must be called on a non-null pointer to an optional.
 	// If called on an unset optional, will return null.
-	FORCEINLINE const void* GetValuePointerForReadOrReplaceIfSet(const void* Data) const
+	inline const void* GetValuePointerForReadOrReplaceIfSet(const void* Data) const
 	{
 		checkSlow(Data);
 		return IsSet(Data) ? Data : nullptr;
 	}
-	FORCEINLINE void* GetValuePointerForReadOrReplaceIfSet(void* Data) const
+	inline void* GetValuePointerForReadOrReplaceIfSet(void* Data) const
 	{
 		checkSlow(Data);
 		return IsSet(Data) ? Data : nullptr;
 	}
 
-	FORCEINLINE int32 CalcSize() const
+	inline int32 CalcSize() const
 	{
 		if (ValueProperty->HasIntrusiveUnsetOptionalState())
 		{
@@ -155,7 +155,7 @@ protected:
 	// Variables
 	FProperty* ValueProperty; // The type of the inner value
 
-	FORCEINLINE int32 CalcIsSetOffset() const
+	inline int32 CalcIsSetOffset() const
 	{
 		check(!ValueProperty->HasIntrusiveUnsetOptionalState());
 		checkfSlow(

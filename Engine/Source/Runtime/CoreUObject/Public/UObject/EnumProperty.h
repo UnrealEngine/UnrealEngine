@@ -83,7 +83,7 @@ public:
 	 * Set the UEnum of this property.
 	 * @note May only be called once to lazily initialize the property when using the default constructor.
 	 */
-	FORCEINLINE void SetEnum(UEnum* InEnum)
+	inline void SetEnum(UEnum* InEnum)
 	{
 		checkf(!Enum, TEXT("FEnumProperty enum may only be set once"));
 		Enum = InEnum;

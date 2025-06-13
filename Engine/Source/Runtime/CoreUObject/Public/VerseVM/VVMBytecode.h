@@ -194,13 +194,13 @@ struct FValueOperand
 	FORCEINLINE bool IsRegister() const { return Index < UNINITIALIZED; }
 	FORCEINLINE bool IsConstant() const { return UNINITIALIZED < Index; }
 
-	FORCEINLINE FRegisterIndex& AsRegister()
+	inline FRegisterIndex& AsRegister()
 	{
 		checkSlow(IsRegister());
 		return Register;
 	}
 
-	FORCEINLINE FConstantIndex AsConstant() const
+	inline FConstantIndex AsConstant() const
 	{
 		checkSlow(IsConstant());
 		return FConstantIndex{~Index};

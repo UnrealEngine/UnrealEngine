@@ -48,7 +48,7 @@ struct FStructSharedMemory
 
 	struct FStructSharedMemoryDeleter
 	{
-		FORCEINLINE void operator()(FStructSharedMemory* StructSharedMemory) const
+		inline void operator()(FStructSharedMemory* StructSharedMemory) const
 		{
 			checkf(StructSharedMemory != nullptr
 				, TEXT("FStructSharedMemoryDeleter is expected to be used only with a valid FStructSharedMemory. "

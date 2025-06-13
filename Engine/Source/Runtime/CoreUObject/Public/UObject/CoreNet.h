@@ -456,7 +456,7 @@ inline FNetTraceCollector* GetTraceCollector(const FNetBitWriter& BitWriter) { r
 inline void SetTraceCollector(FNetBitWriter& BitWriter, FNetTraceCollector* Collector) {}
 #endif
 
-bool FORCEINLINE NetworkGuidSetsAreSame( const TSet< FNetworkGUID >& A, const TSet< FNetworkGUID >& B )
+bool inline NetworkGuidSetsAreSame( const TSet< FNetworkGUID >& A, const TSet< FNetworkGUID >& B )
 {
 	if ( A.Num() != B.Num() )
 	{

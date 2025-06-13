@@ -719,7 +719,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * To version this data change FAssetRegistryVersion
 	 */
 	template<class Archive>
-	FORCEINLINE void SerializeForCache(Archive&& Ar)
+	inline void SerializeForCache(Archive&& Ar)
 	{
 		SerializeForCacheWithTagsAndBundles(Ar, [](FArchive& Ar, FAssetData& Ad, FAssetRegistryVersion::Type) {
 			static_cast<Archive&>(Ar).SerializeTagsAndBundles(Ad);
@@ -729,7 +729,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Serialize as part of the registry cache using legacy paths (versioned)
 	 */
 	template<class Archive>
-	FORCEINLINE void SerializeForCacheOldVersion(Archive&& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion)
+	inline void SerializeForCacheOldVersion(Archive&& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion)
 	{
 		SerializeForCacheOldVersionWithTagsAndBundles(Ar, Version, [](FArchive& Ar, FAssetData& Ad, FAssetRegistryVersion::Type Version) {
 			static_cast<Archive&>(Ar).SerializeTagsAndBundlesOldVersion(Ad, Version);

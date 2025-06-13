@@ -73,14 +73,14 @@ public:
 		typename OtherT
 		UE_REQUIRES(std::is_convertible_v<OtherT*, T*>)
 	>
-	FORCEINLINE TSubclassOfField& operator=(const TSubclassOfField<OtherT>& Other)
+	inline TSubclassOfField& operator=(const TSubclassOfField<OtherT>& Other)
 	{
 		Class = Other.Class;
 		return *this;
 	}
 
 	/** Assign from a FFieldClass*. */
-	FORCEINLINE TSubclassOfField& operator=(FFieldClass* From)
+	inline TSubclassOfField& operator=(FFieldClass* From)
 	{
 		Class = From;
 		return *this;
@@ -94,14 +94,14 @@ public:
 			std::is_convertible_v<U, FFieldClass*>
 		)
 	>
-	FORCEINLINE TSubclassOfField& operator=(U&& From)
+	inline TSubclassOfField& operator=(U&& From)
 	{
 		Class = From;
 		return *this;
 	}
 
 	/** Dereference back into a FFieldClass*, does runtime type checking. */
-	[[nodiscard]] FORCEINLINE FFieldClass* operator*() const
+	[[nodiscard]] inline FFieldClass* operator*() const
 	{
 		if (!Class || !Class->IsChildOf(T::StaticClass()))
 		{
@@ -133,7 +133,7 @@ public:
 	 *
 	 * @return the CDO, or null if class is null
 	 */
-	[[nodiscard]] FORCEINLINE T* GetDefaultObject() const
+	[[nodiscard]] inline T* GetDefaultObject() const
 	{
 		FField* Result = nullptr;
 		if (Class)

@@ -40,7 +40,7 @@ class FNativeString
 		FUtf8String String;
 		mutable int32 CachedHash = 0;
 
-		FORCEINLINE int32 Hash() const
+		inline int32 Hash() const
 		{
 			if (0 == CachedHash)
 			{
@@ -105,7 +105,7 @@ class FNativeString
 
 		static_assert(TIsZeroConstructType<decltype(Payload)>::Value);
 
-		FORCEINLINE bool SetIfNull()
+		inline bool SetIfNull()
 		{
 			if (UNLIKELY(!Payload.IsValid()))
 			{
@@ -149,7 +149,7 @@ public:
 		typename CharRangeType,
 		typename CharRangeElementType = TElementType_T<CharRangeType>
 			UE_REQUIRES(TIsContiguousContainer<CharRangeType>::Value&& std::is_same_v<ElementType, CharRangeElementType>)>
-	FORCEINLINE FNativeString& operator=(CharRangeType&& Range)
+	inline FNativeString& operator=(CharRangeType&& Range)
 	{
 		Payload = FUtf8String(Forward<CharRangeType>(Range));
 		return *this;
@@ -196,12 +196,12 @@ public:
 		typename CharRangeType,
 		typename CharRangeElementType = TElementType_T<CharRangeType>
 			UE_REQUIRES(TIsContiguousContainer<CharRangeType>::Value&& TIsCharType_V<CharRangeElementType>)>
-	FORCEINLINE FNativeString& operator+=(CharRangeType&& Str)
+	inline FNativeString& operator+=(CharRangeType&& Str)
 	{
 		Payload.Write() += Forward<CharRangeType>(Str);
 		return *this;
 	}
-	FORCEINLINE FNativeString& operator+=(const ANSICHAR* Str)
+	inline FNativeString& operator+=(const ANSICHAR* Str)
 	{
 		Payload.Write() += Str;
 		return *this;
@@ -211,12 +211,12 @@ public:
 		typename CharRangeType,
 		typename CharRangeElementType = TElementType_T<CharRangeType>
 			UE_REQUIRES(TIsContiguousContainer<CharRangeType>::Value&& std::is_same_v<ElementType, CharRangeElementType>)>
-	FORCEINLINE friend FNativeString operator+(FNativeString&& Lhs, CharRangeType&& Rhs)
+	inline friend FNativeString operator+(FNativeString&& Lhs, CharRangeType&& Rhs)
 	{
 		Lhs.Payload.Write() += Forward<CharRangeType>(Rhs);
 		return Lhs;
 	}
-	FORCEINLINE friend FNativeString operator+(FNativeString&& Lhs, const ANSICHAR* Rhs)
+	inline friend FNativeString operator+(FNativeString&& Lhs, const ANSICHAR* Rhs)
 	{
 		Lhs.Payload.Write() += Rhs;
 		return Lhs;

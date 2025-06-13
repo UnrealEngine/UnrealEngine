@@ -179,7 +179,7 @@ struct FPrimaryAssetId
 		return PrimaryAssetType != Other.PrimaryAssetType || PrimaryAssetName != Other.PrimaryAssetName;
 	}
 
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FPrimaryAssetId& Other)
+	inline friend FArchive& operator<<(FArchive& Ar, FPrimaryAssetId& Other)
 	{
         Ar << Other.PrimaryAssetType;
 		Ar << Other.PrimaryAssetName;

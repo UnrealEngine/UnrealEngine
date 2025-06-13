@@ -453,7 +453,7 @@ public:
 		EArrayType ArrayType;
 
 	public:
-		FORCEINLINE VValue operator*() const
+		inline VValue operator*() const
 		{
 			switch (ArrayType)
 			{
@@ -475,7 +475,7 @@ public:
 		FORCEINLINE bool operator==(const FConstIterator& Rhs) const { return Barrier == Rhs.Barrier; }
 		FORCEINLINE bool operator!=(const FConstIterator& Rhs) const { return Barrier != Rhs.Barrier; }
 
-		FORCEINLINE FConstIterator& operator++()
+		inline FConstIterator& operator++()
 		{
 			switch (ArrayType)
 			{
@@ -500,19 +500,19 @@ public:
 
 	private:
 		friend struct VArrayBase;
-		FORCEINLINE FConstIterator(const TWriteBarrier<VValue>* InCurrentValue)
+		inline FConstIterator(const TWriteBarrier<VValue>* InCurrentValue)
 			: Barrier(InCurrentValue)
 			, ArrayType(EArrayType::VValue) {}
-		FORCEINLINE FConstIterator(const int32* InCurrentValue)
+		inline FConstIterator(const int32* InCurrentValue)
 			: Int32(InCurrentValue)
 			, ArrayType(EArrayType::Int32) {}
-		FORCEINLINE FConstIterator(const UTF8CHAR* InCurrentValue)
+		inline FConstIterator(const UTF8CHAR* InCurrentValue)
 			: Char(InCurrentValue)
 			, ArrayType(EArrayType::Char8) {}
-		FORCEINLINE FConstIterator(const UTF32CHAR* InCurrentValue)
+		inline FConstIterator(const UTF32CHAR* InCurrentValue)
 			: Char32(InCurrentValue)
 			, ArrayType(EArrayType::Char32) {}
-		FORCEINLINE FConstIterator(const void* InCurrentValue)
+		inline FConstIterator(const void* InCurrentValue)
 			: None(InCurrentValue)
 			, ArrayType(EArrayType::None) {}
 	};

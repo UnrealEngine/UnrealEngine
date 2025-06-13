@@ -85,7 +85,7 @@ public:
 	/**
 	 * Sets the value of the ObjectPointer for this FScriptInterface
 	 */
-	FORCEINLINE void SetObject( UObject* InObjectPointer )
+	inline void SetObject( UObject* InObjectPointer )
 	{
 		ObjectPointer = InObjectPointer;
 		if ( ObjectPointer == nullptr )
@@ -158,7 +158,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U, UObjectType*>)
 	>
-	FORCEINLINE TScriptInterface(U&& Source)
+	inline TScriptInterface(U&& Source)
 	{
 		// Always set the object
 		UObjectType* SourceObject = ImplicitConv<UObjectType*>(Source);
@@ -185,7 +185,7 @@ public:
 		typename OtherInterfaceType
 		UE_REQUIRES(std::is_convertible_v<OtherInterfaceType*, InInterfaceType*>)
 	>
-	FORCEINLINE TScriptInterface(const TScriptInterface<OtherInterfaceType>& Other)
+	inline TScriptInterface(const TScriptInterface<OtherInterfaceType>& Other)
 	{
 		SetObject(Other.GetObject());
 

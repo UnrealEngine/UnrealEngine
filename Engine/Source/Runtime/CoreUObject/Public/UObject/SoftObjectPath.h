@@ -225,7 +225,7 @@ public:
 	}
 
 	/** Returns string version of asset path, including both package and asset but not sub object */
-	[[nodiscard]] FORCEINLINE FString GetAssetPathString() const
+	[[nodiscard]] inline FString GetAssetPathString() const
 	{
 		if (AssetPath.IsNull())
 		{
@@ -425,7 +425,7 @@ public:
 	/** Fixes soft object path for CoreRedirects to handle renamed native objects, returns true if it was modified */
 	COREUOBJECT_API bool FixupCoreRedirects();
 
-	[[nodiscard]] FORCEINLINE friend uint32 GetTypeHash(FSoftObjectPath const& This)
+	[[nodiscard]] inline friend uint32 GetTypeHash(FSoftObjectPath const& This)
 	{
 		uint32 Hash = GetTypeHash(This.AssetPath);
 			

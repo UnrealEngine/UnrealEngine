@@ -103,7 +103,7 @@ public:
 	 * @return true if the object can be repointed, false otherwise.
 	 */
 	template <typename InObjectType, typename OutObjectType>
-	FORCEINLINE bool GetRepointedObject(InObjectType* InObject, OutObjectType*& OutRepointedObject) const
+	inline bool GetRepointedObject(InObjectType* InObject, OutObjectType*& OutRepointedObject) const
 	{
 		static_assert(TPointerIsConvertibleFromTo<InObjectType, const volatile UObject>::Value && TPointerIsConvertibleFromTo<OutObjectType, const volatile UObject>::Value, "FPackageReloadedEvent::GetRepointedObject can only be used with UObject types");
 		return GetRepointedObjectInternal((const UObject*)InObject, (const UObject*&)OutRepointedObject);
@@ -114,7 +114,7 @@ public:
 	 * @return true if the object was repointed, false otherwise.
 	 */
 	template <typename ObjectType>
-	FORCEINLINE bool RepointObject(ObjectType*& Object) const
+	inline bool RepointObject(ObjectType*& Object) const
 	{
 		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "FPackageReloadedEvent::RepointObject can only be used with UObject types");
 		return GetRepointedObjectInternal((const UObject*)Object, (const UObject*&)Object);

@@ -106,7 +106,7 @@ public:
 
 private:
 
-	FORCEINLINE void* ContainerVoidPtrToValuePtrInternal(void* ContainerPtr, int32 ArrayIndex) const
+	inline void* ContainerVoidPtrToValuePtrInternal(void* ContainerPtr, int32 ArrayIndex) const
 	{
 		check(ArrayIndex < ArrayDim);
 		check(ContainerPtr);
@@ -120,7 +120,7 @@ private:
 		return (uint8*)ContainerPtr + Offset_Internal + ElementSize * ArrayIndex;
 	}
 
-	FORCEINLINE void* ContainerUObjectPtrToValuePtrInternal(UObject* ContainerPtr, int32 ArrayIndex) const
+	inline void* ContainerUObjectPtrToValuePtrInternal(UObject* ContainerPtr, int32 ArrayIndex) const
 	{
 		check(ArrayIndex < ArrayDim);
 		check(ContainerPtr);

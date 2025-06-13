@@ -373,7 +373,7 @@ protected:
 
 	COREUOBJECT_API void ReinitializeBaseChainArray();
 
-	FORCEINLINE bool IsChildOfUsingStructArray(const FStructBaseChain& Parent) const
+	inline bool IsChildOfUsingStructArray(const FStructBaseChain& Parent) const
 	{
 		int32 NumParentStructBasesInChainMinusOne = Parent.NumStructBasesInChainMinusOne;
 		return NumParentStructBasesInChainMinusOne <= NumStructBasesInChainMinusOne && StructBaseChainArray[NumParentStructBasesInChainMinusOne] == &Parent;
@@ -755,7 +755,7 @@ public:
 	}
 
 	/** Deletes the UnresolvedScriptProperties array */
-	FORCEINLINE void DeleteUnresolvedScriptProperties()
+	inline void DeleteUnresolvedScriptProperties()
 	{
 		if (UnresolvedScriptProperties)
 		{
@@ -952,7 +952,7 @@ enum EStructFlags
 	 * Selection of AddStructReferencedObjects check.
 	 */
 	template<class CPPSTRUCT>
-	FORCEINLINE void AddStructReferencedObjectsOrNot(void* A, FReferenceCollector& Collector)
+	inline void AddStructReferencedObjectsOrNot(void* A, FReferenceCollector& Collector)
 	{
 		if constexpr (TStructOpsTypeTraits<CPPSTRUCT>::WithAddStructReferencedObjects)
 		{
@@ -1832,7 +1832,7 @@ public:
 	virtual COREUOBJECT_API void PrepareCppStructOps();
 
 	/** Returns the CppStructOps that can be used to do custom operations */
-	FORCEINLINE ICppStructOps* GetCppStructOps() const
+	inline ICppStructOps* GetCppStructOps() const
 	{
 		checkf(bPrepareCppStructOpsCompleted, TEXT("GetCppStructOps: PrepareCppStructOps() has not been called for class %s"), *GetPathName());
 		return CppStructOps;
@@ -2145,7 +2145,7 @@ public:
 	/**
 	 * Returns the flags that are ignored by default when comparing function signatures.
 	 */
-	FORCEINLINE static uint64 GetDefaultIgnoredSignatureCompatibilityFlags()
+	inline static uint64 GetDefaultIgnoredSignatureCompatibilityFlags()
 	{
 		//@TODO: UCREMOVAL: CPF_ConstParm added as a hack to get blueprints compiling with a const DamageType parameter.
 		const uint64 IgnoreFlags = CPF_PersistentInstance | CPF_ExportObject | CPF_InstancedReference 
@@ -2256,7 +2256,7 @@ public:
 	// It is not safe to cast an Index to a Enum Class, always do that with a Value instead
 
 	/** Gets the internal index for an enum value. Returns INDEX_None if not valid */
-	FORCEINLINE int32 GetIndexByValue(int64 InValue) const
+	inline int32 GetIndexByValue(int64 InValue) const
 	{
 		for (int32 i = 0; i < Names.Num(); ++i)
 		{
@@ -2269,7 +2269,7 @@ public:
 	}
 
 	/** Gets enum value by index in Names array. Asserts on invalid index */
-	FORCEINLINE int64 GetValueByIndex(int32 Index) const
+	inline int64 GetValueByIndex(int32 Index) const
 	{
 		check(Names.IsValidIndex(Index));
 		return Names[Index].Value;
@@ -2554,7 +2554,7 @@ public:
 	 * @return the string associated with the enumerator for the specified enum value for the enum specified by a path.
 	 */
 	template <typename T>
-	FORCEINLINE static FString GetValueAsString( const TCHAR* EnumPath, const T EnumeratorValue)
+	inline static FString GetValueAsString( const TCHAR* EnumPath, const T EnumeratorValue)
 	{
 		// For the C++ enum.
 		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
@@ -2574,7 +2574,7 @@ public:
 	}
 
 	template <typename T>
-	FORCEINLINE static FString GetValueOrBitfieldAsString(const TCHAR* EnumPath, const T EnumeratorValue)
+	inline static FString GetValueOrBitfieldAsString(const TCHAR* EnumPath, const T EnumeratorValue)
 	{
 		// For the C++ enum.
 		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
@@ -2599,7 +2599,7 @@ public:
 	 * @return the localized display string associated with the specified enum value for the enum specified by a path
 	 */
 	template <typename T>
-	FORCEINLINE static FText GetDisplayValueAsText( const TCHAR* EnumPath, const T EnumeratorValue )
+	inline static FText GetDisplayValueAsText( const TCHAR* EnumPath, const T EnumeratorValue )
 	{
 		// For the C++ enum.
 		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
@@ -2624,7 +2624,7 @@ public:
 	 * @return the name associated with the enumerator for the specified enum value for the enum specified by the template type.
 	 */
 	template<typename EnumType>
-	FORCEINLINE static FName GetValueAsName(const EnumType EnumeratorValue)
+	inline static FName GetValueAsName(const EnumType EnumeratorValue)
 	{
 		// For the C++ enum.
 		static_assert(TIsEnum<EnumType>::Value, "Should only call this with enum types");
@@ -2651,7 +2651,7 @@ public:
 	 * @return the string associated with the enumerator for the specified enum value for the enum specified by the template type.
 	 */
 	template<typename EnumType>
-	FORCEINLINE static FString GetValueAsString(const EnumType EnumeratorValue)
+	inline static FString GetValueAsString(const EnumType EnumeratorValue)
 	{
 		// For the C++ enum.
 		static_assert(TIsEnum<EnumType>::Value, "Should only call this with enum types");
@@ -2679,7 +2679,7 @@ public:
 		typename EnumType
 		UE_REQUIRES(TIsEnum<EnumType>::Value)
 	>
-	FORCEINLINE static FString GetValueOrBitfieldAsString(const EnumType EnumeratorValue)
+	inline static FString GetValueOrBitfieldAsString(const EnumType EnumeratorValue)
 	{
 		// For the C++ enum.
 		static_assert(TIsEnum<EnumType>::Value, "Should only call this with enum types");
@@ -2704,7 +2704,7 @@ public:
 		typename IntegralType
 		UE_REQUIRES(TIsEnum<EnumType>::Value && std::is_integral_v<IntegralType>)
 	>
-	FORCEINLINE static FString GetValueOrBitfieldAsString(const IntegralType EnumeratorValue)
+	inline static FString GetValueOrBitfieldAsString(const IntegralType EnumeratorValue)
 	{
 		// For the C++ enum.
 		static_assert(TIsEnum<EnumType>::Value, "Should only call this with enum types");
@@ -2735,7 +2735,7 @@ public:
 	 * @return the localized display string associated with the specified enum value for the enum specified by the template type.
 	 */
 	template<typename EnumType>
-	FORCEINLINE static FText GetDisplayValueAsText(const EnumType EnumeratorValue )
+	inline static FText GetDisplayValueAsText(const EnumType EnumeratorValue )
 	{
 		// For the C++ enum.
 		static_assert(TIsEnum<EnumType>::Value, "Should only call this with enum types");
@@ -2806,21 +2806,21 @@ private:
 	 */
 	static UEnum* LookupAllEnumNamesWithOptions(FName PackageName, EFindFirstObjectOptions Options, TFunctionRef<bool(FName)> CompareNameFunction);
 
-	FORCEINLINE static FString GetValueAsString_Internal( const TCHAR* EnumPath, const int64 EnumeratorValue)
+	inline static FString GetValueAsString_Internal( const TCHAR* EnumPath, const int64 EnumeratorValue)
 	{
 		UEnum* EnumClass = FindObject<UEnum>( nullptr, EnumPath );
 		UE_CLOG( !EnumClass, LogClass, Fatal, TEXT("Couldn't find enum '%s'"), EnumPath );
 		return EnumClass->GetNameStringByValue(EnumeratorValue);
 	}
 
-	FORCEINLINE static FString GetValueOrBitfieldAsString_Internal(const TCHAR* EnumPath, const int64 EnumeratorValue)
+	inline static FString GetValueOrBitfieldAsString_Internal(const TCHAR* EnumPath, const int64 EnumeratorValue)
 	{
 		UEnum* EnumClass = FindObject<UEnum>(nullptr, EnumPath);
 		UE_CLOG(!EnumClass, LogClass, Fatal, TEXT("Couldn't find enum '%s'"), EnumPath);
 		return EnumClass->GetValueOrBitfieldAsString(EnumeratorValue);
 	}
 
-	FORCEINLINE static FText GetDisplayValueAsText_Internal( const TCHAR* EnumPath, const int64 EnumeratorValue )
+	inline static FText GetDisplayValueAsText_Internal( const TCHAR* EnumPath, const int64 EnumeratorValue )
 	{
 		UEnum* EnumClass = FindObject<UEnum>(nullptr, EnumPath);
 		UE_CLOG(!EnumClass, LogClass, Fatal, TEXT("Couldn't find enum '%s'"), EnumPath);
@@ -3062,7 +3062,7 @@ public:
 	 * @param This Object to call ARO on.
 	 * @param Collector Reference collector.
 	 */
-	FORCEINLINE void CallAddReferencedObjects(UObject* This, FReferenceCollector& Collector) const
+	inline void CallAddReferencedObjects(UObject* This, FReferenceCollector& Collector) const
 	{
 		// The object must of this class type.
 		check(This->IsA(this)); 
@@ -3544,7 +3544,7 @@ public:
 	 * @param	AlignmentCheck address alignment to check
 	 * @return	true if the CDO is valid
 	 */
-	FORCEINLINE bool CheckDefaultObjectIsValidLowLevelFast(const int32 AlignmentCheck) const
+	inline bool CheckDefaultObjectIsValidLowLevelFast(const int32 AlignmentCheck) const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return ClassDefaultObject != nullptr && ((UPTRINT)ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObject) & AlignmentCheck) == 0;
@@ -4257,7 +4257,7 @@ inline UFunction* UFunction::GetSuperFunction() const
  * Returns true if this object implements the interface T, false otherwise.
  */
 template<class T>
-FORCEINLINE bool UObject::Implements() const
+inline bool UObject::Implements() const
 {
 	UClass const* const MyClass = GetClass();
 	return MyClass && MyClass->ImplementsInterface(T::StaticClass());

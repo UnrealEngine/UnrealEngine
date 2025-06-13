@@ -78,7 +78,7 @@ struct TWeakInterfacePtr
 	/**
 	 * Reset the weak pointer back to the null state.
 	 */
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		InterfaceInstance = nullptr;
 		ObjectInstance.Reset();
@@ -127,7 +127,7 @@ struct TWeakInterfacePtr
 	/**
 	 * Dereference the weak pointer.
 	 */
-	[[nodiscard]] FORCEINLINE T& operator*() const
+	[[nodiscard]] inline T& operator*() const
 	{
 		check(IsValid());
 		return *InterfaceInstance;
@@ -136,7 +136,7 @@ struct TWeakInterfacePtr
 	/**
 	 * Dereference the weak pointer.
 	 */
-	[[nodiscard]] FORCEINLINE T* operator->() const
+	[[nodiscard]] inline T* operator->() const
 	{
 		check(IsValid());
 		return InterfaceInstance;
@@ -145,7 +145,7 @@ struct TWeakInterfacePtr
 	/**
 	 * Assign from an interface pointer.
 	 */
-	FORCEINLINE TWeakInterfacePtr<T>& operator=(T* Other)
+	inline TWeakInterfacePtr<T>& operator=(T* Other)
 	{
 		*this = TWeakInterfacePtr<T>(Other);
 		return *this;
@@ -154,7 +154,7 @@ struct TWeakInterfacePtr
 	/**
 	 * Assign from a script interface.
 	 */
-	FORCEINLINE TWeakInterfacePtr<T>& operator=(const TScriptInterface<T>& Other)
+	inline TWeakInterfacePtr<T>& operator=(const TScriptInterface<T>& Other)
 	{
 		ObjectInstance = Other.GetObject();
 		InterfaceInstance = (T*)Other.GetInterface();
@@ -181,7 +181,7 @@ struct TWeakInterfacePtr
 		return !(*this == nullptr);
 	}
 
-	[[nodiscard]] FORCEINLINE TScriptInterface<T> ToScriptInterface() const
+	[[nodiscard]] inline TScriptInterface<T> ToScriptInterface() const
 	{
 		UObjectType* Object = ObjectInstance.Get();
 		if (Object)

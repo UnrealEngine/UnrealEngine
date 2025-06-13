@@ -80,13 +80,13 @@ public:
 		return Index == 0;
 	}
 	/** Check that this is an import and return the index into the import map **/
-	FORCEINLINE int32 ToImport() const
+	inline int32 ToImport() const
 	{
 		check(IsImport());
 		return -Index - 1;
 	}
 	/** Check that this is an export and return the index into the export map **/
-	FORCEINLINE int32 ToExport() const
+	inline int32 ToExport() const
 	{
 		check(IsExport());
 		return Index - 1;
@@ -98,13 +98,13 @@ public:
 	}
 
 	/** Create a FPackageIndex from an import index **/
-	FORCEINLINE static FPackageIndex FromImport(int32 ImportIndex)
+	inline static FPackageIndex FromImport(int32 ImportIndex)
 	{
 		check(ImportIndex >= 0);
 		return FPackageIndex(-ImportIndex - 1);
 	}
 	/** Create a FPackageIndex from an export index **/
-	FORCEINLINE static FPackageIndex FromExport(int32 ExportIndex)
+	inline static FPackageIndex FromExport(int32 ExportIndex)
 	{
 		check(ExportIndex >= 0);
 		return FPackageIndex(ExportIndex + 1);
@@ -144,7 +144,7 @@ public:
 	 * @param Ar - The archive to serialize from or to.
 	 * @param Value - The value to serialize.
 	 */
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FPackageIndex& Value)
+	inline friend FArchive& operator<<(FArchive& Ar, FPackageIndex& Value)
 	{
 		FStructuredArchiveFromArchive(Ar).GetSlot() << Value;
 		return Ar;

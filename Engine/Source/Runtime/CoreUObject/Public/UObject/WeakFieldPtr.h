@@ -129,7 +129,7 @@ public:
 	/**
 	* Construct from a null pointer
 	**/
-	FORCEINLINE TWeakFieldPtr(TYPE_OF_NULLPTR)
+	inline TWeakFieldPtr(TYPE_OF_NULLPTR)
 		: Owner((UObject*)nullptr)
 		, Field()
 	{
@@ -143,7 +143,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TWeakFieldPtr(U* InField, EDummy1 = Dummy1)
+	inline TWeakFieldPtr(U* InField, EDummy1 = Dummy1)
 		: Owner(InField ? InField->GetOwnerUObject() : (UObject*)nullptr)
 		, Field(InField)
 	{
@@ -160,7 +160,7 @@ public:
 		typename OtherT
 		UE_REQUIRES(std::is_convertible_v<OtherT*, T*>)
 	>
-	FORCEINLINE TWeakFieldPtr(const TWeakFieldPtr<OtherT>& Other)
+	inline TWeakFieldPtr(const TWeakFieldPtr<OtherT>& Other)
 		: Owner(Other.Owner)
 		, Field(Other.Field)
 	{
@@ -172,7 +172,7 @@ public:
 	/**
 	* Reset the weak pointer back to the NULL state
 	*/
-	FORCEINLINE void Reset()
+	inline void Reset()
 	{
 		Owner.Reset();
 		Field.Reset();
@@ -186,7 +186,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE void operator=(U* InField)
+	inline void operator=(U* InField)
 	{
 		Owner = InField ? InField->GetOwnerUObject() : (UObject*)nullptr;
 		Field = (U*)InField;
@@ -200,7 +200,7 @@ public:
 		typename OtherT
 		UE_REQUIRES(std::is_convertible_v<OtherT*, T*>)
 	>
-	FORCEINLINE void operator=(const TWeakFieldPtr<OtherT>& Other)
+	inline void operator=(const TWeakFieldPtr<OtherT>& Other)
 	{
 		Owner = Other.Owner;
 		Field = Other.Field;
@@ -211,7 +211,7 @@ public:
 	* @param bEvenIfPendingKill, if this is true, pendingkill objects are considered valid
 	* @return NULL if this object is gone or the weak pointer was NULL, otherwise a valid uobject pointer
 	**/
-	FORCEINLINE T* Get(bool bEvenIfPendingKill) const
+	inline T* Get(bool bEvenIfPendingKill) const
 	{
 		if (Owner.Get(bEvenIfPendingKill))
 		{
@@ -228,7 +228,7 @@ public:
 	/**
 	* Dereference the weak pointer. This is an optimized version implying bEvenIfPendingKill=false.
 	*/
-	FORCEINLINE T* Get(/*bool bEvenIfPendingKill = false*/) const
+	inline T* Get(/*bool bEvenIfPendingKill = false*/) const
 	{
 		if (Owner.Get())
 		{
@@ -243,7 +243,7 @@ public:
 	}
 
 	/** Deferences the weak pointer even if its marked RF_Unreachable. This is needed to resolve weak pointers during GC (such as ::AddReferenceObjects) */
-	FORCEINLINE T* GetEvenIfUnreachable() const
+	inline T* GetEvenIfUnreachable() const
 	{
 		if (Owner.GetEvenIfUnreachable())
 		{
@@ -316,7 +316,7 @@ public:
 		return GetTypeHash(WeakObjectPtr.Field);
 	}
 
-	FORCEINLINE void Serialize(FArchive& Ar)
+	inline void Serialize(FArchive& Ar)
 	{
 		Ar << Owner;
 		Ar << Field;

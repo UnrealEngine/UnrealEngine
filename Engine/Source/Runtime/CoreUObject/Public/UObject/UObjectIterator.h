@@ -77,7 +77,7 @@ class TObjectIteratorBase : public FUObjectArray::TIterator
 protected:
 
 	/** Wrapper around FUObjectArray::TIterator::Advance that locks the FUObjectArray mutex before advancing if necessary */
-	FORCEINLINE bool AdvanceIterator()
+	inline bool AdvanceIterator()
 	{
 		bool bResult = false;
 		if (IteratorThreadSafety != EObjectIteratorThreadSafetyOptions::ThreadSafeAdvance)
@@ -191,7 +191,7 @@ public:
 	 * Iterator dereference
 	 * @return	the object pointer pointed at by the iterator
 	 */
-	FORCEINLINE UObject* operator*() const
+	inline UObject* operator*() const
 	{
 		// casting UObjectBase to UObject for clients
 		FUObjectItem* ObjectItem = GetObject();
@@ -201,7 +201,7 @@ public:
 	 * Iterator dereference
 	 * @return	the object pointer pointed at by the iterator
 	 */
-	FORCEINLINE UObject* operator->() const
+	inline UObject* operator->() const
 	{
 		FUObjectItem* ObjectItem = GetObject();
 		return (UObject*)(ObjectItem ? ObjectItem->GetObject() : nullptr);
@@ -337,7 +337,7 @@ protected:
 	 * Iterator advance with ordinary name for clarity in subclasses
 	 * @return	true if the iterator points to a valid object, false if iteration is complete
 	 */
-	FORCEINLINE bool Advance()
+	inline bool Advance()
 	{
 		//@todo UE check this for LHS on Index on consoles
 		while(++Index < ObjectArray.Num())

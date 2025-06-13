@@ -63,7 +63,7 @@ public:
 	-------------------*/
 
 	/** Modifies object flags for a specific object */
-	FORCEINLINE void SetFlags( EObjectFlags NewFlags )
+	inline void SetFlags( EObjectFlags NewFlags )
 	{
 		checkSlow(!(NewFlags & (RF_MarkAsNative | RF_MarkAsRootSet | RF_MirroredGarbage))); // These flags can't be used outside of constructors / internal code
 		checkf(!(NewFlags & RF_MirroredGarbage) || (GetFlags() & (NewFlags & RF_MirroredGarbage)) == (NewFlags & RF_MirroredGarbage), TEXT("RF_MirroredGarbage can not be set through SetFlags function. Use MarkAsGarbage() instead"));
@@ -71,7 +71,7 @@ public:
 	}
 
 	/** Clears subset of flags for a specific object */
-	FORCEINLINE void ClearFlags( EObjectFlags FlagsToClear )
+	inline void ClearFlags( EObjectFlags FlagsToClear )
 	{
 		checkSlow(!(FlagsToClear & (RF_MarkAsNative | RF_MarkAsRootSet | RF_MirroredGarbage)) || FlagsToClear == RF_AllFlags); // These flags can't be used outside of constructors / internal code
 		checkf(!(FlagsToClear & RF_MirroredGarbage) || (GetFlags() & (FlagsToClear & RF_MirroredGarbage)) == RF_NoFlags, TEXT("RF_MirroredGarbage can not be cleared through ClearFlags function. Use ClearGarbage() instead"));
@@ -84,7 +84,7 @@ public:
 	 * @param FlagsToCheck	Object flags to check for.
 	 * @return				true if any of the passed in flags are set, false otherwise  (including no flags passed in).
 	 */
-	FORCEINLINE bool HasAnyFlags( EObjectFlags FlagsToCheck ) const
+	inline bool HasAnyFlags( EObjectFlags FlagsToCheck ) const
 	{
 		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
 		return (GetFlags() & FlagsToCheck) != 0;
@@ -96,7 +96,7 @@ public:
 	 * @param FlagsToCheck	Object flags to check for
 	 * @return true if all of the passed in flags are set (including no flags passed in), false otherwise
 	 */
-	FORCEINLINE bool HasAllFlags( EObjectFlags FlagsToCheck ) const
+	inline bool HasAllFlags( EObjectFlags FlagsToCheck ) const
 	{
 		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
 		return ((GetFlags() & FlagsToCheck) == FlagsToCheck);
@@ -173,7 +173,7 @@ public:
 	/**
 	 * Marks this object as Garbage.
 	 */
-	FORCEINLINE void MarkAsGarbage()
+	inline void MarkAsGarbage()
 	{
 		check(!IsRooted());
 
@@ -193,7 +193,7 @@ public:
 	/**
 	 * Unmarks this object as Garbage.
 	 */
-	FORCEINLINE void ClearGarbage()
+	inline void ClearGarbage()
 	{
 		AtomicallyClearFlags(RF_MirroredGarbage);
 		GUObjectArray.IndexToObject(InternalIndex)->ClearGarbage();
@@ -260,7 +260,7 @@ public:
 	 * @param FlagsToClear	Object flags to clear.
 	 * @return				true if any of the passed in flags are set, false otherwise  (including no flags passed in).
 	 */
-	FORCEINLINE void SetInternalFlags(EInternalObjectFlags FlagsToSet) const
+	inline void SetInternalFlags(EInternalObjectFlags FlagsToSet) const
 	{
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(InternalIndex);
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -297,7 +297,7 @@ public:
 	 * @param FlagsToClear	Object flags to clear.
 	 * @return				true if any of the passed in flags are set, false otherwise  (including no flags passed in).
 	 */
-	FORCEINLINE void ClearInternalFlags(EInternalObjectFlags FlagsToClear) const
+	inline void ClearInternalFlags(EInternalObjectFlags FlagsToClear) const
 	{
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(InternalIndex);
 		checkf(!(FlagsToClear & EInternalObjectFlags::Garbage) || (ObjectItem->GetFlags() & (FlagsToClear & EInternalObjectFlags::Garbage)) == EInternalObjectFlags::None, TEXT("ClearInternalFlags should not clear Garbage flag. Use ClearGarbage() instead"));
@@ -310,7 +310,7 @@ public:
 	 * @param FlagsToClear	Object flags to clear.
 	 * @return				true if any of the passed in flags are set, false otherwise  (including no flags passed in).
 	 */
-	FORCEINLINE bool AtomicallyClearInternalFlags(EInternalObjectFlags FlagsToClear) const
+	inline bool AtomicallyClearInternalFlags(EInternalObjectFlags FlagsToClear) const
 	{
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(InternalIndex);
 		checkf((ObjectItem->GetFlags() & (FlagsToClear & EInternalObjectFlags::Garbage)) == EInternalObjectFlags::None, TEXT("ClearInternalFlags should not clear Garbage flag. Use ClearGarbage() instead"));
@@ -616,7 +616,7 @@ public:
 	 * @param	SomeBase	The base class to check against, UClass* assignable. Cannot be null.
 	 */
 	template <typename OtherClassType>
-	FORCEINLINE bool IsA( OtherClassType SomeBase ) const
+	inline bool IsA( OtherClassType SomeBase ) const
 	{
 		// We have a cyclic dependency between UObjectBaseUtility and UClass,
 		// so we use a template to allow inlining of something we haven't yet seen, because it delays compilation until the function is called.
@@ -778,7 +778,7 @@ public:
 	 * Stats
 	 *******/
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
-	FORCEINLINE void ResetStatID()
+	inline void ResetStatID()
 	{
 		GUObjectArray.IndexToObject(InternalIndex)->StatID = TStatId();
 #if ENABLE_STATNAMEDEVENTS_UOBJECT
@@ -791,7 +791,7 @@ public:
 	  *
 	  * @param bForDeferred If true, a stat ID will be created even if a group is disabled
 	  */
-	FORCEINLINE TStatId GetStatID(bool bForDeferredUse = false) const
+	inline TStatId GetStatID(bool bForDeferredUse = false) const
 	{
 		TStatId Result{};
 		UE_AUTORTFM_OPEN
@@ -844,7 +844,7 @@ public:
 };
 
 /** Returns false if this pointer cannot be a valid pointer to a UObject */
-FORCEINLINE bool IsPossiblyAllocatedUObjectPointer(UObject* Ptr)
+inline bool IsPossiblyAllocatedUObjectPointer(UObject* Ptr)
 {
 	auto CountByteValues = [](UPTRINT Val, UPTRINT ByteVal) -> int32
 	{
@@ -872,7 +872,7 @@ FORCEINLINE bool IsPossiblyAllocatedUObjectPointer(UObject* Ptr)
  * @param Object object to retrieve the name for; null gives NAME_None.
  * @return Name of the object.
 */
-FORCEINLINE FName GetFNameSafe(const UObjectBaseUtility* Object)
+inline FName GetFNameSafe(const UObjectBaseUtility* Object)
 {
 	if (Object == nullptr)
 	{
@@ -889,7 +889,7 @@ FORCEINLINE FName GetFNameSafe(const UObjectBaseUtility* Object)
  * @param Object object to retrieve the name for; null gives "None".
  * @return Name of the object.
 */
-FORCEINLINE FString GetNameSafe(const UObjectBaseUtility* Object)
+inline FString GetNameSafe(const UObjectBaseUtility* Object)
 {
 	if (Object == nullptr)
 	{
@@ -906,7 +906,7 @@ FORCEINLINE FString GetNameSafe(const UObjectBaseUtility* Object)
  * @param Object object to retrieve the path name for; null gives "None".
  * @return path name of the object.
 */
-FORCEINLINE FString GetPathNameSafe(const UObjectBaseUtility* Object)
+inline FString GetPathNameSafe(const UObjectBaseUtility* Object)
 {
 	if (Object == nullptr)
 	{
@@ -923,7 +923,7 @@ FORCEINLINE FString GetPathNameSafe(const UObjectBaseUtility* Object)
  * @param Object object to retrieve the full name for; null (or a null class!) gives "None".
  * @return full name of the object.
 */
-FORCEINLINE FString GetFullNameSafe(const UObjectBaseUtility* Object)
+inline FString GetFullNameSafe(const UObjectBaseUtility* Object)
 {
 	if (!Object || !Object->GetClass())
 	{
@@ -971,7 +971,7 @@ public:
 	/**
 	 * Constructor, starts timing
 	 */
-	FORCEINLINE_STATS FScopeCycleCounterUObject(const UObjectBaseUtility *Object)
+	inline FScopeCycleCounterUObject(const UObjectBaseUtility *Object)
 	{
 		UE_AUTORTFM_OPEN
 		{
@@ -999,7 +999,7 @@ public:
 	/**
 	 * Constructor, starts timing with an alternate enable stat to use high performance disable for only SOME UObject stats
 	 */
-	FORCEINLINE_STATS FScopeCycleCounterUObject(const UObjectBaseUtility *Object, TStatId OtherStat)
+	inline FScopeCycleCounterUObject(const UObjectBaseUtility *Object, TStatId OtherStat)
 	{
 		UE_AUTORTFM_OPEN
 		{
@@ -1035,7 +1035,7 @@ public:
 	/**
 	 * Updates the stat with the time spent
 	 */
-	FORCEINLINE_STATS ~FScopeCycleCounterUObject()
+	inline ~FScopeCycleCounterUObject()
 	{
 		AutoRTFM::PopOnAbortHandler(this);
 		UE_AUTORTFM_OPEN
@@ -1059,7 +1059,7 @@ public:
 	bool bPop;
 #endif
 
-	FORCEINLINE_STATS FScopeCycleCounterUObject(const UObjectBaseUtility *Object)
+	inline FScopeCycleCounterUObject(const UObjectBaseUtility *Object)
 		: ScopeCycleCounter(Object ? Object->GetStatID().StatString : nullptr)
 #if ENABLE_STATNAMEDEVENTS_UOBJECT && CPUPROFILERTRACE_ENABLED
 		, bPop(false)
@@ -1091,7 +1091,7 @@ public:
 	{
 	}
 
-	FORCEINLINE_STATS ~FScopeCycleCounterUObject()
+	inline ~FScopeCycleCounterUObject()
 	{
 #if ENABLE_STATNAMEDEVENTS_UOBJECT && CPUPROFILERTRACE_ENABLED
 		if (bPop)
@@ -1122,7 +1122,7 @@ public:
 		StatObject = GHitchDetected ? nullptr : InStatObject;
 	}
 
-	FORCEINLINE ~FScopeCycleCounterUObject()
+	inline ~FScopeCycleCounterUObject()
 	{
 		if (GHitchDetected &&  StatObject)
 		{

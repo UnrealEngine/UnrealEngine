@@ -2299,7 +2299,7 @@ public:
 		* @param	InClass			if non-null, will only iterate on items IsA this class
 		* @param	InbExactClass	if true, will only iterate on exact matches
 		*/
-	FORCEINLINE TObjectArrayIterator( TArray<TObjectClass*>& InArray, UClass* InClassToCheck = nullptr, EFindObjectFlags InFlags = EFindObjectFlags::None) :	
+	inline TObjectArrayIterator( TArray<TObjectClass*>& InArray, UClass* InClassToCheck = nullptr, EFindObjectFlags InFlags = EFindObjectFlags::None) :	
 		Array(InArray),
 		Index(-1),
 		ClassToCheck(InClassToCheck),
@@ -2335,7 +2335,7 @@ public:
 		* Dereferences the iterator 
 		* @return	the UObject at the iterator
 	*/
-	FORCEINLINE TObjectClass& operator*() const
+	inline TObjectClass& operator*() const
 	{
 		checkSlow(GetObject());
 		return *GetObject();
@@ -2344,7 +2344,7 @@ public:
 		* Dereferences the iterator 
 		* @return	the UObject at the iterator
 	*/
-	FORCEINLINE TObjectClass* operator->() const
+	inline TObjectClass* operator->() const
 	{
 		checkSlow(GetObject());
 		return GetObject();
@@ -2380,7 +2380,7 @@ protected:
 		* Iterator advance with ordinary name for clarity in subclasses
 		* @return	true if the iterator points to a valid object, false if iteration is complete
 	*/
-	FORCEINLINE bool Advance()
+	inline bool Advance()
 	{
 		while(++Index < Array.Num())
 		{
@@ -2497,7 +2497,7 @@ public:
 	COREUOBJECT_API virtual void AddStableReferenceSet(TSet<TObjectPtr<UObject>>* Objects);
 
 	template <typename KeyType, typename ValueType, typename Allocator, typename KeyFuncs>
-	FORCEINLINE_DEBUGGABLE void AddStableReferenceMap(TMapBase<KeyType, ValueType, Allocator, KeyFuncs>& Map)
+	inline void AddStableReferenceMap(TMapBase<KeyType, ValueType, Allocator, KeyFuncs>& Map)
 	{
 #if UE_REFERENCE_COLLECTOR_REQUIRE_OBJECTPTR
 		static constexpr bool bKeyReference = TIsTObjectPtr<KeyType>::Value;
@@ -2538,7 +2538,7 @@ public:
 	
 	template<class UObjectType>
 	UE_REFERENCE_COLLECTOR_REQUIRE_OBJECTPTR_DEPRECATED()	
-	FORCEINLINE void AddStableReference(UObjectType** Object)
+	inline void AddStableReference(UObjectType** Object)
 	{
 		static_assert(sizeof(UObjectType) > 0, "Element must be a pointer to a fully-defined type");
 		static_assert(std::is_convertible_v<UObjectType*, const UObjectBase*>, "Element must be a pointer to a type derived from UObject");
@@ -2547,7 +2547,7 @@ public:
 
 	template<class UObjectType>
 	UE_REFERENCE_COLLECTOR_REQUIRE_OBJECTPTR_DEPRECATED()		
-	FORCEINLINE void AddStableReferenceArray(TArray<UObjectType*>* Objects)
+	inline void AddStableReferenceArray(TArray<UObjectType*>* Objects)
 	{
 		static_assert(sizeof(UObjectType) > 0, "Element must be a pointer to a fully-defined type");
 		static_assert(std::is_convertible_v<UObjectType*, const UObjectBase*>, "Element must be a pointer to a type derived from UObject");
@@ -2556,7 +2556,7 @@ public:
 
 	template<class UObjectType>
 	UE_REFERENCE_COLLECTOR_REQUIRE_OBJECTPTR_DEPRECATED()		
-	FORCEINLINE void AddStableReferenceSet(TSet<UObjectType*>* Objects)
+	inline void AddStableReferenceSet(TSet<UObjectType*>* Objects)
 	{
 		static_assert(sizeof(UObjectType) > 0, "Element must be a pointer to a fully-defined type");
 		static_assert(std::is_convertible_v<UObjectType*, const UObjectBase*>, "Element must be a pointer to a type derived from UObject");

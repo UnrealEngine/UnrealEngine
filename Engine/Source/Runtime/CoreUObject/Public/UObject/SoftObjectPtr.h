@@ -124,7 +124,7 @@ public:
 
 #if WITH_EDITOR
 	/** Overridden to deal with PIE lookups */
-	[[nodiscard]] FORCEINLINE UObject* Get() const
+	[[nodiscard]] inline UObject* Get() const
 	{
 		if (UE::GetPlayInEditorID() != INDEX_NONE)
 		{
@@ -326,7 +326,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TSoftObjectPtr& operator=(U* Object)
+	inline TSoftObjectPtr& operator=(U* Object)
 	{
 		SoftObjectPtr = Object;
 		return *this;
@@ -336,7 +336,7 @@ public:
 		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
 	>
 	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Assigning TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	FORCEINLINE TSoftObjectPtr& operator=(U* Object)
+	inline TSoftObjectPtr& operator=(U* Object)
 	{
 		SoftObjectPtr = Object;
 		return *this;
@@ -348,7 +348,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TSoftObjectPtr& operator=(TNotNull<U*> Object)
+	inline TSoftObjectPtr& operator=(TNotNull<U*> Object)
 	{
 		SoftObjectPtr = Object;
 		return *this;
@@ -358,7 +358,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TSoftObjectPtr& operator=(TNotNull<TObjectPtr<U>> Object)
+	inline TSoftObjectPtr& operator=(TNotNull<TObjectPtr<U>> Object)
 	{
 		SoftObjectPtr = static_cast<TObjectPtr<U>>(Object).Get();
 		return *this;
@@ -370,7 +370,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TSoftObjectPtr& operator=(const TObjectPtr<U> Object)
+	inline TSoftObjectPtr& operator=(const TObjectPtr<U> Object)
 	{
 		SoftObjectPtr = Object.Get();
 		return *this;
@@ -380,21 +380,21 @@ public:
 		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
 	>
 	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Assigning TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	FORCEINLINE TSoftObjectPtr& operator=(const TObjectPtr<U> Object)
+	inline TSoftObjectPtr& operator=(const TObjectPtr<U> Object)
 	{
 		SoftObjectPtr = Object.Get();
 		return *this;
 	}
 
 	/** Assign from a nullptr */
-	FORCEINLINE TSoftObjectPtr& operator=(TYPE_OF_NULLPTR)
+	inline TSoftObjectPtr& operator=(TYPE_OF_NULLPTR)
 	{
 		SoftObjectPtr = nullptr;
 		return *this;
 	}
 
 	/** Copy from a soft object path */
-	FORCEINLINE TSoftObjectPtr& operator=(FSoftObjectPath ObjectPath)
+	inline TSoftObjectPtr& operator=(FSoftObjectPath ObjectPath)
 	{
 		SoftObjectPtr = MoveTemp(ObjectPath);
 		return *this;
@@ -405,7 +405,7 @@ public:
 		class U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TSoftObjectPtr& operator=(const TWeakObjectPtr<U>& Other)
+	inline TSoftObjectPtr& operator=(const TWeakObjectPtr<U>& Other)
 	{
 		SoftObjectPtr = Other;
 		return *this;
@@ -415,7 +415,7 @@ public:
 		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
 	>
 	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Assigning TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	FORCEINLINE TSoftObjectPtr& operator=(const TWeakObjectPtr<U>& Other)
+	inline TSoftObjectPtr& operator=(const TWeakObjectPtr<U>& Other)
 	{
 		SoftObjectPtr = Other;
 		return *this;
@@ -426,7 +426,7 @@ public:
 		class U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TSoftObjectPtr& operator=(TSoftObjectPtr<U> Other)
+	inline TSoftObjectPtr& operator=(TSoftObjectPtr<U> Other)
 	{
 		SoftObjectPtr = MoveTemp(Other.SoftObjectPtr);
 		return *this;
@@ -436,7 +436,7 @@ public:
 		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
 	>
 	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Assigning TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	FORCEINLINE TSoftObjectPtr& operator=(TSoftObjectPtr<U> Other)
+	inline TSoftObjectPtr& operator=(TSoftObjectPtr<U> Other)
 	{
 		SoftObjectPtr = MoveTemp(Other.SoftObjectPtr);
 		return *this;
@@ -825,7 +825,7 @@ public:
 		class TClassA
 		UE_REQUIRES(std::is_convertible_v<TClassA*, TClass*>)
 	>
-	FORCEINLINE TSoftClassPtr& operator=(const TWeakObjectPtr<TClassA>& Other)
+	inline TSoftClassPtr& operator=(const TWeakObjectPtr<TClassA>& Other)
 	{
 		SoftObjectPtr = Other;
 		return *this;
@@ -836,7 +836,7 @@ public:
 		class TClassA
 		UE_REQUIRES(std::is_convertible_v<TClassA*, TClass*>)
 	>
-	FORCEINLINE TSoftClassPtr& operator=(const TSoftObjectPtr<TClassA>& Other)
+	inline TSoftClassPtr& operator=(const TSoftObjectPtr<TClassA>& Other)
 	{
 		SoftObjectPtr = Other.SoftObjectPtr;
 		return *this;
@@ -870,7 +870,7 @@ public:
 	 *
 	 * @return nullptr if this object is gone or the soft pointer was null, otherwise a valid UClass pointer
 	 */
-	[[nodiscard]] FORCEINLINE UClass* Get() const
+	[[nodiscard]] inline UClass* Get() const
 	{
 		UClass* Class = dynamic_cast<UClass*>(SoftObjectPtr.Get());
 		if (!Class || !Class->IsChildOf(TClass::StaticClass()))
