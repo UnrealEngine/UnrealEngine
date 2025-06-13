@@ -336,7 +336,15 @@ public:
 	virtual EDynamicMeshVertexColorTransformMode GetVertexColorSpaceTransformMode() const { return ColorSpaceMode; }
 
 
+	//===============================================================================================================
+	// Two-Sided rendering support. When enabled, triangles will be rendered whether they are facing the camera or not
+public:
+	GEOMETRYFRAMEWORK_API virtual void SetTwoSided(bool bEnable);
+	virtual bool GetTwoSided() const { return bTwoSided; }
 
+protected:
+	UPROPERTY(EditAnywhere, Category = "Dynamic Mesh Component|Rendering");
+	bool bTwoSided = false;
 
 	//===============================================================================================================
 	// Flat shading support. When enabled, per-triangle normals are computed automatically and used in place

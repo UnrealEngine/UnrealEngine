@@ -201,9 +201,14 @@ void UBaseDynamicMeshComponent::SetVertexColorSpaceTransformMode(EDynamicMeshVer
 	}
 }
 
-
-
-
+void UBaseDynamicMeshComponent::SetTwoSided(bool bEnable)
+{
+	if (bTwoSided != bEnable)
+	{
+		bTwoSided = bEnable;
+		OnRenderingStateChanged(false);
+	}
+}
 
 void UBaseDynamicMeshComponent::SetEnableFlatShading(bool bEnable)
 {

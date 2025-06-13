@@ -57,6 +57,9 @@ protected:
 	// use to control access to AllocatedBufferSets 
 	FCriticalSection AllocatedSetsLock;
 
+	// control whether the mesh is rendered two-sided
+	bool bTwoSided = false;
+
 	// control raytracing support
 	bool bEnableRaytracing = false;
 
