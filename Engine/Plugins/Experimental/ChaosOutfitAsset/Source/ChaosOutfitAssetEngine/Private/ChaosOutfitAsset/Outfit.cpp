@@ -137,10 +137,11 @@ namespace UE::Chaos::OutfitAsset::Private
 		const FName BoneName = InSkeleton.GetBoneName(BoneIndex);
 		const int32 ParentBoneIndex = InSkeleton.GetParentIndex(BoneIndex);
 		const int32 ExistingBoneIndex = InOutSkeleton.FindBoneIndex(BoneName);
-		if (ExistingBoneIndex != INDEX_NONE)  // Already exists, update bone map
+		if (ExistingBoneIndex != INDEX_NONE ||  // Already exists or
+			ParentBoneIndex == INDEX_NONE)      // it is the root bone, update the bone map
 		{
 			// Check if the parents matches
-			const int32 ExistingParentBoneIndex = InOutSkeleton.GetParentIndex(ExistingBoneIndex);
+			const int32 ExistingParentBoneIndex = (ExistingBoneIndex != INDEX_NONE) ? InOutSkeleton.GetParentIndex(ExistingBoneIndex) : INDEX_NONE;
 			if (!ensureMsgf((ParentBoneIndex == INDEX_NONE && ExistingParentBoneIndex == INDEX_NONE) ||
 				(InSkeleton.GetBoneName(ParentBoneIndex) == InOutSkeleton.GetBoneName(ExistingParentBoneIndex)),
 				TEXT("Bone parent must match")))

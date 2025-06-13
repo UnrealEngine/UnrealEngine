@@ -49,7 +49,7 @@ private:
 	UPROPERTY(Meta = (DataflowOutput))
 	FManagedArrayCollection OutfitCollection;
 
-	/** The cloth assets/outfits and bidy references to import into as a new sized outfit. */
-	UPROPERTY(EditAnywhere, Category = "MakeSizedOutfit")
+	/** The cloth assets/outfits and body references to import into as a new sized outfit. */
+	UPROPERTY()
 	TArray<FChaosSizedOutfitSourceOrArrayAnyType> SizedOutfitSources;
 };

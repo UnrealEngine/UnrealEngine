@@ -494,11 +494,11 @@ CHAOSCLOTHASSETENGINE_API void FChaosClothSimulationModel::RemapBoneIndices(cons
 	constexpr int32 RootBoneIndex = 0;
 
 	// Remap the reference bone if needed
-	ReferenceBoneIndex = ensure(BoneMap.IsValidIndex(ReferenceBoneIndex)) ? BoneMap[ReferenceBoneIndex] : RootBoneIndex;
+	ReferenceBoneIndex = BoneMap.IsValidIndex(ReferenceBoneIndex) ? BoneMap[ReferenceBoneIndex] : RootBoneIndex;
 
 	// UsedBoneIndices is used to reindex from the subset index to the actual skeleton bone index, so needs updating
 	for (int32& UsedBoneIndex : UsedBoneIndices)
 	{
-		UsedBoneIndex = ensure(BoneMap.IsValidIndex(UsedBoneIndex)) ? BoneMap[UsedBoneIndex] : RootBoneIndex;
+		UsedBoneIndex = BoneMap.IsValidIndex(UsedBoneIndex) ? BoneMap[UsedBoneIndex] : RootBoneIndex;
 	}
 }
