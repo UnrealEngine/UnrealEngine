@@ -7,6 +7,7 @@
 #include "Retargeter/RetargetOps/IKChainsOp.h"
 #include "Retargeter/RetargetOps/RetargetPoseOp.h"
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
+#include "Retargeter/RetargetOps/StretchChainOp.h"
 #include "RigEditor/IKRigStructViewer.h"
 #include "Templates/SharedPointer.h"
 #include "IKRetargetOpDetails.generated.h"
@@ -257,4 +258,33 @@ class URetargetPoseOpSettingsWrapper : public UIKRigStructWrapperBase
 public:
 	UPROPERTY(EditAnywhere, Category = "Retarget Pose Settings")
 	FIKRetargetAdditivePoseOpSettings Settings;
+};
+
+//
+// Stretch Chain Op Customization
+//
+
+class FStretchChainOpCustomization : public FIKRetargetOpBaseSettingsCustomization
+{
+public:
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
+	{
+		return MakeShared<FStretchChainOpCustomization>();
+	}
+
+	// IPropertyTypeCustomization
+	virtual void CustomizeChildren(
+		TSharedRef<IPropertyHandle> StructPropertyHandle,
+		IDetailChildrenBuilder& ChildBuilder,
+		IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	// End IPropertyTypeCustomization
+};
+
+UCLASS(BlueprintType)
+class UStretchChainSettingsWrapper : public UIKRigStructWrapperBase
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category = "Stretch Chain Settings")
+	FRetargetStretchChainSettings Settings;
 };

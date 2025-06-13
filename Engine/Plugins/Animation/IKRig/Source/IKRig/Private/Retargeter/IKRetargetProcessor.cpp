@@ -318,6 +318,55 @@ FTransform FRetargetSkeleton::GetLocalTransformOfSingleBone(
 	return GlobalTransform.GetRelativeTransform(ParentGlobalTransform);
 }
 
+TArray<FTransform> FRetargetSkeleton::GetLocalTransformsOfMultipleBones(
+	const TArray<int32>& InBoneIndices,
+	const TArray<FTransform>& InGlobalPose) const
+{
+	TArray<FTransform> OutputLocalTransforms;
+
+	for (const int32 ChildIndex : InBoneIndices)
+	{
+		const int32 ParentIndex = ParentIndices[ChildIndex];
+		if (ParentIndex == INDEX_NONE)
+		{
+			OutputLocalTransforms.Add(InGlobalPose[ChildIndex]);
+			continue;
+		}
+		const FTransform& ChildGlobalTransform = InGlobalPose[ChildIndex];
+		const FTransform& ParentGlobalTransform = InGlobalPose[ParentIndex];
+		const FTransform LocalTransform = ChildGlobalTransform.GetRelativeTransform(ParentGlobalTransform);
+		OutputLocalTransforms.Add(LocalTransform);
+	}
+	
+	return MoveTemp(OutputLocalTransforms);
+}
+
+void FRetargetSkeleton::UpdateGlobalTransformsOfMultipleBones(
+	const TArray<int32>& InBoneIndices,
+	const TArray<FTransform>& InLocalTransforms,
+	TArray<FTransform>& OutGlobalPose) const
+{
+	if (!ensure(InLocalTransforms.Num() == InBoneIndices.Num()))
+	{
+		return;
+	}
+	
+	for (int32 BoneArrayIndex=0; BoneArrayIndex < InBoneIndices.Num(); ++BoneArrayIndex)
+	{
+		const int32 ChildIndex = InBoneIndices[BoneArrayIndex];
+		const int32 ParentIndex = ParentIndices[ChildIndex];
+		if (ParentIndex == INDEX_NONE)
+		{
+			// root always in global space already, no conversion required
+			OutGlobalPose[ChildIndex] = InLocalTransforms[BoneArrayIndex];
+			continue; 
+		}
+		const FTransform& ChildLocalTransform = InLocalTransforms[BoneArrayIndex];
+		const FTransform& ParentGlobalTransform = OutGlobalPose[ParentIndex];
+		OutGlobalPose[ChildIndex] = ChildLocalTransform * ParentGlobalTransform;
+	}
+}
+
 int32 FRetargetSkeleton::GetCachedEndOfBranchIndex(const int32 InBoneIndex) const
 {
 	if (!CachedEndOfBranchIndices.IsValidIndex(InBoneIndex))

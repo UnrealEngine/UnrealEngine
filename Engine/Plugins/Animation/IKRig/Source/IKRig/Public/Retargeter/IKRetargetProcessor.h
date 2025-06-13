@@ -132,6 +132,15 @@ struct FRetargetSkeleton
 		const int32 BoneIndex,
 		const TArray<FTransform>& InGlobalPose) const;
 
+	UE_API TArray<FTransform> GetLocalTransformsOfMultipleBones(
+		const TArray<int32>& InBoneIndices,
+		const TArray<FTransform>& InGlobalPose) const;
+
+	UE_API void UpdateGlobalTransformsOfMultipleBones(
+		const TArray<int32>& InBoneIndices,
+		const TArray<FTransform>& InLocalTransforms,
+		TArray<FTransform>& OutGlobalPose) const;
+
 	UE_API int32 GetCachedEndOfBranchIndex(const int32 InBoneIndex) const;
 
 	UE_API void GetChildrenIndices(const int32 BoneIndex, TArray<int32>& OutChildren) const;
