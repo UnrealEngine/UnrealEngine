@@ -89,7 +89,7 @@ namespace UnrealBuildTool.Rules
 				PublicDefinitions.Add("DO_USD_CACHING=1");
 
 				bool bUseUsdMemoryOverloadsIfSupported = true;
-				bool bEnableUsdMemoryOverloads = bUseUsdMemoryOverloadsIfSupported && Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64;
+				bool bEnableUsdMemoryOverloads = EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported && Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64;
 				if (!bEnableUsdMemoryOverloads)
 				{
 					PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
