@@ -57,9 +57,9 @@ FDMLevelEditorIntegrationInstance::~FDMLevelEditorIntegrationInstance()
 	UnregisterWithTabManager();
 }
 
-const TSharedPtr<SDMMaterialDesigner>& FDMLevelEditorIntegrationInstance::GetMaterialDesigner() const
+TSharedPtr<SDMMaterialDesigner> FDMLevelEditorIntegrationInstance::GetMaterialDesigner() const
 {
-	return MaterialDesigner;
+	return MaterialDesignerWeak.Pin();
 }
 
 TSharedPtr<SDockTab> FDMLevelEditorIntegrationInstance::InvokeTab() const
@@ -149,10 +149,6 @@ FDMLevelEditorIntegrationInstance::FDMLevelEditorIntegrationInstance(const TShar
 {
 	LevelEditorWeak = InLevelEditor;
 
-	MaterialDesigner = StaticCastSharedRef<SDMMaterialDesigner>(
-		FDynamicMaterialEditorModule::CreateEditor(nullptr, nullptr)
-	);
-
 	RegisterSelectionChange();
 	RegisterWithTabManager();
 }
@@ -225,11 +221,21 @@ void FDMLevelEditorIntegrationInstance::RegisterWithTabManager()
 		FOnSpawnTab::CreateLambda(
 			[this](const FSpawnTabArgs&)
 			{
+				TSharedRef<SDMMaterialDesigner> NewMaterialDesigner = StaticCastSharedRef<SDMMaterialDesigner>(
+					FDynamicMaterialEditorModule::CreateEditor(nullptr, nullptr)
+				);
+				MaterialDesignerWeak = NewMaterialDesigner;
+
+				if (AActor* LastSelectedActor = LastSelectedActorWeak.Get())
+				{
+					NewMaterialDesigner->OnActorSelected(LastSelectedActor);
+				}
+
 				return SNew(SDockTab)
 					.TabRole(ETabRole::PanelTab)
 					.Content()
 					[
-						MaterialDesigner.ToSharedRef()
+						NewMaterialDesigner
 					];
 			}
 		)
@@ -287,11 +293,23 @@ void FDMLevelEditorIntegrationInstance::OnActorSelected(AActor* InActor)
 		return;
 	}
 
-	MaterialDesigner->OnActorSelected(InActor);
+	LastSelectedActorWeak = InActor;
+
+	if (TSharedPtr<SDMMaterialDesigner> MaterialDesigner = GetMaterialDesigner())
+	{
+		MaterialDesigner->OnActorSelected(InActor);
+	}
 }
 
 void FDMLevelEditorIntegrationInstance::OnObjectSelectionChanged(const UTypedElementSelectionSet* InSelectionSet)
 {
+	TSharedPtr<SDMMaterialDesigner> MaterialDesigner = GetMaterialDesigner();
+
+	if (!MaterialDesigner.IsValid())
+	{
+		return;
+	}
+
 	UDynamicMaterialModelBase* NewSelectedMaterialModelBase = nullptr;
 
 	for (UDynamicMaterialModelBase* MaterialModelBase : InSelectionSet->GetSelectedObjects<UDynamicMaterialModelBase>())

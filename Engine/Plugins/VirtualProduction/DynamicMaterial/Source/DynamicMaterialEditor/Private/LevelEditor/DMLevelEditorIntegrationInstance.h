@@ -28,7 +28,7 @@ public:
 
 	~FDMLevelEditorIntegrationInstance();
 
-	const TSharedPtr<SDMMaterialDesigner>& GetMaterialDesigner() const;
+	TSharedPtr<SDMMaterialDesigner> GetMaterialDesigner() const;
 
 	TSharedPtr<SDockTab> InvokeTab() const;
 
@@ -44,8 +44,9 @@ private:
 	TWeakPtr<ILevelEditor> LevelEditorWeak;
 	TWeakObjectPtr<UTypedElementSelectionSet> ActorSelectionSetWeak;
 	TWeakObjectPtr<UTypedElementSelectionSet> ObjectSelectionSetWeak;
-	TSharedPtr<SDMMaterialDesigner> MaterialDesigner;
+	TWeakPtr<SDMMaterialDesigner> MaterialDesignerWeak;
 	FString LastOpenAssetPartialPath;
+	TWeakObjectPtr<AActor> LastSelectedActorWeak;
 
 	FDMLevelEditorIntegrationInstance(const TSharedRef<ILevelEditor>& InLevelEditor);
 
