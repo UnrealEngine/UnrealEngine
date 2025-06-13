@@ -265,7 +265,7 @@ namespace UnrealGameSync.Controls
 			SyncLocalProjects.Anchor = AnchorStyles.Left;
 			SyncLocalProjects.AutoSize = true;
 			SyncLocalProjects.Location = new System.Drawing.Point(491, 3);
-			SyncLocalProjects.Name = "SyncLocalProject";
+			SyncLocalProjects.Name = "SyncLocalProjects";
 			SyncLocalProjects.Size = new System.Drawing.Size(120, 17);
 			SyncLocalProjects.TabIndex = 9;
 			SyncLocalProjects.Text = "Sync local projects";
