@@ -56,7 +56,7 @@ struct FSoundClassProperties
 	GENERATED_USTRUCT_BODY()
 
 	/** Volume multiplier. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = General)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.0"), Category = General)
 	float Volume;
 
 	/** Pitch multiplier. */
