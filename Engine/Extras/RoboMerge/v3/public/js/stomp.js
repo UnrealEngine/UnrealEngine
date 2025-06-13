@@ -18,6 +18,11 @@ function stompVerify() {
         return
     }
 
+    if (!requestedBotName || !requestedBranchName || !targetBranchName) {
+        stompFailure()
+        return
+    }
+
     // Filled in if/when user clicks the stomp button
     let stompOperation = $.Deferred()
     
@@ -46,7 +51,7 @@ function stompVerify() {
 
             // Ensure this node actually has this requested edge
             if (!requestedEdge) {
-                stompFailure(`${requestedBotName}:${requestedNodeName} has no edge for "${targetBranchName}".`)
+                stompFailure(`${requestedBotName}:${requestedBranchName} has no edge for "${targetBranchName}".`)
                 $('#result').append(renderSingleBranchTable(requestedNode))
                 return
             }
@@ -155,7 +160,7 @@ function stompVerify() {
             })
         }
         catch (err) {
-            stompFailure(`Error encountered displaying stomp verification results: ${err}`)
+            stompFailure(`Error encountered displaying stomp verification results: ${err}\n${err.stack}`)
         }
     })
 
@@ -333,13 +338,17 @@ function visualizeStompVerification(requestedBranchCl, stompJson) {
 }
 
 function stompFailure(message) {
-    displayErrorMessage(message, false)
+    if (message) {
+        displayErrorMessage(message, false)
+    }
     $('#loadingDiv').fadeOut("fast", "swing")
     $('#returnbutton').removeClass("initiallyHidden")
 }
 
 function stompSuccess(message) {
-    displaySuccessfulMessage(message, false)
+    if (message) {
+        displaySuccessfulMessage(message, false)
+    }
     $('#loadingDiv').fadeOut("fast", "swing")
     $('#returnbutton').removeClass("initiallyHidden")
 }

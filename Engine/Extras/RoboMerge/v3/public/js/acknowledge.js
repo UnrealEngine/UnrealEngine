@@ -44,7 +44,7 @@ function acknowledge() {
         
             // Ensure this node actually has this requested edge
             if (!requestedEdgeData) {
-                acknowledgeFailure(`${requestedBotName}:${requestedNodeName} has no edge for "${requestedEdgeName}".`)
+                acknowledgeFailure(`${requestedBotName}:${requestedBranchName} has no edge for "${requestedEdgeName}".`)
                 $('#result').append(renderSingleBranchTable(requestedBranchData))
                 return
             }

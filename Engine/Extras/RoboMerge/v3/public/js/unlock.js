@@ -46,7 +46,7 @@ function unlockVerify() {
 
             // Ensure this node actually has this requested edge
             if (!requestedEdge) {
-                unlockFailure(`${requestedBotName}:${requestedNodeName} has no edge for "${targetBranchName}".`)
+                unlockFailure(`${requestedBotName}:${requestedBranchName} has no edge for "${targetBranchName}".`)
                 $('#result').append(renderSingleBranchTable(requestedNode))
                 return
             }

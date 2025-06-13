@@ -130,10 +130,10 @@ function skipVerify() {
 
 // This function takes in requested bot/branch/cl combo (usually from query parameters processed earlier) and 
 // ensures this is a valid request
-function verifySkipRequest(requestedBotName, requestedNodeName, requestedEdgeName, requestedBranchCl, requestedBranchData) {
+function verifySkipRequest(requestedBotName, requestedBranchName, requestedEdgeName, requestedBranchCl, requestedBranchData) {
     // Verify we got a branch
     if (!requestedBranchData.def) {
-        let errText = `Could not find matching branch for ${requestedBotName}:${requestedNodeName}.`
+        let errText = `Could not find matching branch for ${requestedBotName}:${requestedBranchName}.`
         if (requestedBranchData.message) {
             errText += `\n${requestedBranchData.message}`
         }
@@ -150,7 +150,7 @@ function verifySkipRequest(requestedBotName, requestedNodeName, requestedEdgeNam
 
     // Ensure this node actually has this requested edge
     if (!requestedEdgeData) {
-        skipFailure(`${requestedBotName}:${requestedNodeName} has no edge for "${requestedEdgeName}".`)
+        skipFailure(`${requestedBotName}:${requestedBranchName} has no edge for "${requestedEdgeName}".`)
         $('#result').append(renderSingleBranchTable(requestedBranchData))
         return
     }
