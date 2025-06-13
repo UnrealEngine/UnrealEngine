@@ -14,6 +14,7 @@
 #include "Memory/MemoryFwd.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Optional.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/CustomVersion.h"
 #include "Templates/Function.h"
@@ -94,7 +95,11 @@ FPackageDigest CalculatePackageDigest(IAssetRegistry& AssetRegistry, FName Packa
 FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FName PackageName);
 
 /** FindOrAdd class digests for the given class dependencies, and append hashes onto the writer. Returns false if not found. */
-bool TryAppendClassDigests(const TArrayView<UE::Cook::FCookDependency>& Dependencies, FBlake3& Writer, UE::Cook::FCookDependencyContext& Context);
+bool TryAppendClassDigests(const TArrayView<UE::Cook::FCookDependency>& Dependencies, FBlake3& Writer,
+	UE::Cook::FCookDependencyContext& Context, bool bUpdateValues);
+
+/** FindOrAdd class digests for the given class dependencies, and return it. Returns empty optional if not found. */
+TOptional<FBlake3Hash> TryGetClassDigest(FTopLevelAssetPath ClassPath);
 
 /** For any ClassNames not already in ClassDigests, look up their UStruct and add them. */
 void PrecacheClassDigests(TConstArrayView<FTopLevelAssetPath> ClassNames);

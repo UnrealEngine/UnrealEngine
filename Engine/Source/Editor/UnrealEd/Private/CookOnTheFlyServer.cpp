@@ -5781,6 +5781,21 @@ public:
 		return DiffMode != EDiffMode::None;
 	}
 
+	bool IsIncrementallyModifiedDiagnostics() const
+	{
+		switch (DiffMode)
+		{
+		case EDiffMode::None: return false;
+		case EDiffMode::DiffOnly: return false;
+		case EDiffMode::IncrementalValidate: return true;
+		case EDiffMode::IncrementalValidatePhase1: return true;
+		case EDiffMode::IncrementalValidatePhase2: return true;
+		default:
+			checkNoEntry();
+			return false;
+		}
+	}
+
 private:
 	bool bInitialized = false;
 	EDiffMode DiffMode = EDiffMode::None;
@@ -6239,16 +6254,18 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 
 	UE_LOG(LogCook, Display, TEXT("CookSettings for Memory:%s"), *GetCookSettingsForMemoryLogText());
 
+	const TCHAR* CommandLine = FCommandLine::Get();
+
 	// Debugging hidden dependencies
-	bOnlyEditorOnlyDebug = FParse::Param(FCommandLine::Get(), TEXT("OnlyEditorOnlyDebug"));
+	bOnlyEditorOnlyDebug = FParse::Param(CommandLine, TEXT("OnlyEditorOnlyDebug"));
 	bSkipOnlyEditorOnly = false;
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly, GEditorIni);
 	FString ParamText;
-	if (FParse::Value(FCommandLine::Get(), TEXT("-SkipOnlyEditorOnly="), ParamText))
+	if (FParse::Value(CommandLine, TEXT("-SkipOnlyEditorOnly="), ParamText))
 	{
 		LexFromString(bSkipOnlyEditorOnly, *ParamText);
 	}
-	else if (FParse::Param(FCommandLine::Get(), TEXT("SkipOnlyEditorOnly")))
+	else if (FParse::Param(CommandLine, TEXT("SkipOnlyEditorOnly")))
 	{
 		bSkipOnlyEditorOnly = true;
 	}
@@ -6259,7 +6276,7 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 			TEXT("SkipOnlyEditorOnly is enabled, unsolicited packages will not be cooked unless they are referenced from the cooked version of the instigator package."));
 	}
 
-	bHiddenDependenciesDebug = FParse::Param(FCommandLine::Get(), TEXT("HiddenDependenciesDebug"));
+	bHiddenDependenciesDebug = FParse::Param(CommandLine, TEXT("HiddenDependenciesDebug"));
 	if (bHiddenDependenciesDebug)
 	{
 		UE_LOG(LogCook, Display, TEXT("HiddenDependenciesDebug is enabled."));
@@ -6271,11 +6288,11 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 
 		FString ClassPathListStr;
 		TOptional<bool> bAllowList;
-		if (FParse::Value(FCommandLine::Get(), TEXT("-HiddenDependenciesIgnore="), ClassPathListStr))
+		if (FParse::Value(CommandLine, TEXT("-HiddenDependenciesIgnore="), ClassPathListStr))
 		{
 			bAllowList = false;
 		}
-		if (FParse::Value(FCommandLine::Get(), TEXT("-HiddenDependenciesReport="), ClassPathListStr))
+		if (FParse::Value(CommandLine, TEXT("-HiddenDependenciesReport="), ClassPathListStr))
 		{
 			if (bAllowList.IsSet() && !*bAllowList)
 			{
@@ -6320,20 +6337,20 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 
 	ParseCookFilters();
 
-	bCallIsCachedOnSaveCreatedObjects = FParse::Param(FCommandLine::Get(), TEXT("CallIsCachedOnSaveCreatedObjects"));
+	bCallIsCachedOnSaveCreatedObjects = FParse::Param(CommandLine, TEXT("CallIsCachedOnSaveCreatedObjects"));
 
 	bLegacyIterativeIgnoreIni = false;
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("IterativeIgnoreIni"), bLegacyIterativeIgnoreIni, GEditorIni);
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterativeIgnoreIni"), bLegacyIterativeIgnoreIni, GEditorIni);
 	bLegacyIterativeIgnoreIni =
-		!FParse::Param(FCommandLine::Get(), TEXT("iteraterequireini")) &&
-		!FParse::Param(FCommandLine::Get(), TEXT("iterativerequireini")) &&
-		!FParse::Param(FCommandLine::Get(), TEXT("legacyiterativerequireini")) &&
+		!FParse::Param(CommandLine, TEXT("iteraterequireini")) &&
+		!FParse::Param(CommandLine, TEXT("iterativerequireini")) &&
+		!FParse::Param(CommandLine, TEXT("legacyiterativerequireini")) &&
 		(bLegacyIterativeIgnoreIni ||
 			IsCookFlagSet(ECookInitializationFlags::IgnoreIniSettingsOutOfDate) ||
-			FParse::Param(FCommandLine::Get(), TEXT("iterateignoreini")) ||
-			FParse::Param(FCommandLine::Get(), TEXT("iterativeignoreini")) ||
-			FParse::Param(FCommandLine::Get(), TEXT("legacyiterativeignoreini")));
+			FParse::Param(CommandLine, TEXT("iterateignoreini")) ||
+			FParse::Param(CommandLine, TEXT("iterativeignoreini")) ||
+			FParse::Param(CommandLine, TEXT("legacyiterativeignoreini")));
 	bLegacyIterativeCalculateExe = true;
 	bool bConfigSettingSetLegacyIterativeIgnoreExe = false;
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("IterativeIgnoreExe"),
@@ -6341,31 +6358,31 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterativeIgnoreExe"),
 		bConfigSettingSetLegacyIterativeIgnoreExe, GEditorIni);
 	bLegacyIterativeIgnoreExe =
-		!FParse::Param(FCommandLine::Get(), TEXT("iteraterequireexe")) &&
-		!FParse::Param(FCommandLine::Get(), TEXT("iterativerequireexe")) &&
-		!FParse::Param(FCommandLine::Get(), TEXT("legacyiterativerequireexe")) &&
+		!FParse::Param(CommandLine, TEXT("iteraterequireexe")) &&
+		!FParse::Param(CommandLine, TEXT("iterativerequireexe")) &&
+		!FParse::Param(CommandLine, TEXT("legacyiterativerequireexe")) &&
 		(bConfigSettingSetLegacyIterativeIgnoreExe ||
-			FParse::Param(FCommandLine::Get(), TEXT("iterateignoreexe")) ||
-			FParse::Param(FCommandLine::Get(), TEXT("iterativeignoreexe")) ||
-			FParse::Param(FCommandLine::Get(), TEXT("legacyiterativeignoreexe")));
+			FParse::Param(CommandLine, TEXT("iterateignoreexe")) ||
+			FParse::Param(CommandLine, TEXT("iterativeignoreexe")) ||
+			FParse::Param(CommandLine, TEXT("legacyiterativeignoreexe")));
 	// Calculate the exe hash if LegacyIterativeExeInvalidation is required by ini OR required by commandline
 	// It would be better to always calculate it, but we want to avoid the performance cost until it becomes more widely used
 	bLegacyIterativeCalculateExe = !bLegacyIterativeIgnoreIni || !bConfigSettingSetLegacyIterativeIgnoreExe;
 
-	bRunningAsShaderServer = FParse::Param(FCommandLine::Get(), TEXT("odsc"));
+	bRunningAsShaderServer = FParse::Param(CommandLine, TEXT("odsc"));
     ODSCClientData = nullptr;
 	if (bRunningAsShaderServer)
 	{
 		ODSCClientData = MakeUnique<UE::Cook::FODSCClientData>();
 	}
 
-	bSkipSave = FParse::Param(FCommandLine::Get(), TEXT("CookSkipSave"));
+	bSkipSave = FParse::Param(CommandLine, TEXT("CookSkipSave"));
 
 	FString Severity;
 	GConfig->GetString(TEXT("CookSettings"), TEXT("CookerIdleWarningSeverity"), Severity, GEditorIni);
 	CookerIdleWarningSeverity = ParseLogVerbosityFromString(Severity);
 
-	bCookFastStartup = FParse::Param(FCommandLine::Get(), TEXT("cookfaststartup"));
+	bCookFastStartup = FParse::Param(CommandLine, TEXT("cookfaststartup"));
 
 	const UProjectPackagingSettings* PackagingSettings = Cast<UProjectPackagingSettings>(UProjectPackagingSettings::StaticClass()->GetDefaultObject());
 	if (PackagingSettings->bTreatWarningsAsErrorsOnCook)
@@ -6375,14 +6392,16 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 
 	FString GeneratorSplit;
 	GConfig->GetString(TEXT("CookSettings"), TEXT("MPCookGeneratorSplit"), GeneratorSplit, GEditorIni);
-	FParse::Value(FCommandLine::Get(), TEXT("-MPCookGeneratorSplit="), GeneratorSplit);
+	FParse::Value(CommandLine, TEXT("-MPCookGeneratorSplit="), GeneratorSplit);
 	MPCookGeneratorSplit = UE::Cook::ParseMPCookGeneratorSplitFromString(GeneratorSplit);
 
-	bDeterminismDebug = FParse::Param(FCommandLine::Get(), TEXT("cookdeterminism")) ||
-		FParse::Param(FCommandLine::Get(), TEXT("diffonlybase"));
+	bDeterminismDebug = FParse::Param(CommandLine, TEXT("cookdeterminism")) ||
+		FParse::Param(CommandLine, TEXT("diffonlybase"));
 
-	FParse::Value(FCommandLine::Get(), TEXT("-CookCVarControl="), OverrideCookCVarControl);
-	FParse::Value(FCommandLine::Get(), TEXT("-DeviceProfile="), OverrideDeviceProfileName);
+	FParse::Value(CommandLine, TEXT("-CookCVarControl="), OverrideCookCVarControl);
+	FParse::Value(CommandLine, TEXT("-DeviceProfile="), OverrideDeviceProfileName);
+
+	bIncrementallyModifiedDiagnostics = FParse::Param(CommandLine, TEXT("CookIncrementallyModifiedDiagnostics"));
 }
 
 void UCookOnTheFlyServer::ParseCookFilters()
@@ -9993,7 +10012,18 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(WriteReferencedSet);
 			WriteReferencedSet(TargetPlatform, CookedPackageNames.Array());
 		}
+	}
 
+	if (!PlatformManager->GetSessionPlatforms().IsEmpty())
+	{
+		const ITargetPlatform* TargetPlatform = PlatformManager->GetSessionPlatforms()[0];
+		FString MetaDataDirectory = GetMetadataDirectory();
+		MetaDataDirectory = ConvertToFullSandboxPath(MetaDataDirectory, true, TargetPlatform->PlatformName());
+
+		if (IncrementallyModifiedDiagnostics)
+		{
+			IncrementallyModifiedDiagnostics->WriteToFile(MetaDataDirectory);
+		}
 	}
 
 	FString ActualLibraryName = GenerateShaderCodeLibraryName(LibraryName, IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild));
@@ -10898,6 +10928,13 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 	{
 		DeterminismManager = MakeUnique<FDeterminismManager>();
 	}
+	if ((bIncrementallyModifiedDiagnostics || DiffModeHelper->IsIncrementallyModifiedDiagnostics())
+		&& !IncrementallyModifiedDiagnostics
+		&& !IsCookWorkerMode())
+	{
+		IncrementallyModifiedDiagnostics = MakeUnique<UE::Cook::FIncrementallyModifiedDiagnostics>();
+	}
+
 	if (IsUsingZenStore())
 	{
 		TSharedRef<FLayeredCookArtifactReader> LayeredReader = MakeShared<FLayeredCookArtifactReader>();

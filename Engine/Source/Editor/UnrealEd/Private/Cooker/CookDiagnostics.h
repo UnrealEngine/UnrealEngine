@@ -2,14 +2,19 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Containers/StringView.h"
+#include "UObject/TopLevelAssetPath.h"
 
 class ITargetPlatform;
 class UCookOnTheFlyServer;
+namespace UE::Cook { class FPackageArtifacts; }
 namespace UE::Cook { enum class EInstigator : uint8; }
 namespace UE::Cook { struct FPackageData; }
+namespace UE::Cook { struct FGenerationHelper; }
 
 namespace UE::Cook
 {
@@ -29,4 +34,54 @@ public:
 
 };
 
-}
+/** Reasons that CookRequestCluster can find to mark a package as IncrementallyModified. */
+enum class EIncrementallyModifiedReason : uint8
+{
+	None,
+	NotPreviouslyCooked,
+	TargetDomainKey,
+	TransitiveBuildDependency,
+	IncrementalCookDisabled,
+	NoGenerator,
+	GeneratorOtherPlatform,
+	Count,
+};
+const TCHAR* LexToString(UE::Cook::EIncrementallyModifiedReason Reason);
+
+/** Diagnostic data passed in from CookRequestCluster for why a package was found IncrementallyModified. */
+struct FIncrementallyModifiedContext
+{
+	FPackageData* PackageData = nullptr;
+	const ITargetPlatform* TargetPlatform = nullptr;
+	FGenerationHelper* GenerationHelper = nullptr;
+	const FPackageArtifacts* Artifacts = nullptr;
+	FTopLevelAssetPath AssetClass;
+	FName TransitiveBuildDependencyName = NAME_None;
+	EIncrementallyModifiedReason Reason = EIncrementallyModifiedReason::None;
+};
+
+/**
+ * Record diagnostics from CookRequestCluster for which packages were found modified and why, and
+ * write them out to files in MetaData.
+ */
+class FIncrementallyModifiedDiagnostics
+{
+public:
+	void AddPackage(FIncrementallyModifiedContext& Context);
+	void WriteToFile(FStringView OutputDirectory);
+
+private:
+	/** The saved diagnostic data about each reported modified Package. */
+	struct FPackageData
+	{
+		FName PackageName;
+		FTopLevelAssetPath AssetClass;
+		TArray<FString> ReasonLines;
+		bool bSelfModified = false;
+		EIncrementallyModifiedReason Reason = EIncrementallyModifiedReason::None;
+	};
+
+	TArray<FPackageData> PackageDatas;
+};
+
+} // namespace UE::Cook

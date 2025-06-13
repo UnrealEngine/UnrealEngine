@@ -6,6 +6,7 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "HAL/PreprocessorHelpers.h"
+#include "Hash/Blake3.h"
 #include "Logging/LogVerbosity.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
@@ -127,6 +128,7 @@ enum class ECookDependency : uint8
 
 	Count,
 };
+COREUOBJECT_API const TCHAR* LexToString(ECookDependency CookDependency);
 
 namespace ResultProjection
 {
@@ -269,6 +271,9 @@ public:
 	/** FCookDependency is a vararg type. Return the type of this instance. */
 	ECookDependency GetType() const;
 
+	/** Return a string that describes which data is looked up by this CookDependency, within the context of its type. */
+	COREUOBJECT_API FString GetDebugIdentifier() const;
+
 	/** FileName if GetType() == File, else empty. StringView points to null or a null-terminated string. */
 	FStringView GetFileName() const;
 
@@ -307,6 +312,8 @@ public:
 
 	/** Returns the value of the dependency. It's an array of size FCookDependency::VALUE_MAX_BYTES_SIZE */
 	COREUOBJECT_API const uint8* GetRawValue() const;
+	/** Returns the value of the dependency, interpreted as a Blake3Hash. */
+	COREUOBJECT_API const FBlake3Hash& GetHashValue() const;
 
 	/**
 	 * Comparison operator for e.g. deterministic ordering of dependencies.
@@ -317,12 +324,15 @@ public:
 	bool operator==(const FCookDependency& Other) const;
 	bool operator!=(const FCookDependency& Other) const;
 
-	/** Calculate the current hash of this CookDependency, and add it into Context. */
-	COREUOBJECT_API void UpdateHash(FCookDependencyContext& Context);
+	/** Calculate the current hash of this CookDependency, add it into Context, and optionally return it. */
+	COREUOBJECT_API void UpdateHash(FCookDependencyContext& Context, FBlake3Hash* OutCurrentValue = nullptr) const;
 
-	COREUOBJECT_API void SetValue(const FIoHash& Hash);
 	COREUOBJECT_API void SetValue(const FBlake3Hash& Hash);
-	COREUOBJECT_API void SetValue(const FUtf8String& String);
+	void SetValue(const FIoHash& Hash);
+	void SetValue(const FUtf8String& String);
+
+	COREUOBJECT_API static FBlake3Hash ConvertToHash(const FIoHash& Hash);
+	COREUOBJECT_API static FBlake3Hash ConvertToHash(const FUtf8String& String);
 
 	static const uint8 ValueSizeInBytes = 32;
 
@@ -531,6 +541,16 @@ inline const FARFilter* FCookDependency::GetARFilter() const
 	return Type == ECookDependency::AssetRegistryQuery ? ARFilter.Get() : nullptr;
 }
 
+inline const uint8* FCookDependency::GetRawValue() const
+{
+	return RawValue;
+}
+
+inline const FBlake3Hash& FCookDependency::GetHashValue() const
+{
+	return HashedValue;
+}
+
 inline bool FCookDependency::operator<(const FCookDependency& Other) const
 {
 	if (static_cast<uint8>(Type) != static_cast<uint8>(Other.Type))
@@ -688,6 +708,16 @@ inline bool FCookDependency::operator==(const FCookDependency& Other) const
 inline bool FCookDependency::operator!=(const FCookDependency& Other) const
 {
 	return !(*this == Other);
+}
+
+inline void FCookDependency::SetValue(const FIoHash& Hash)
+{
+	SetValue(ConvertToHash(Hash));
+}
+
+inline void FCookDependency::SetValue(const FUtf8String& String)
+{
+	SetValue(ConvertToHash(String));
 }
 
 inline FCookDependencyContext::FCookDependencyContext(void* InHasher,

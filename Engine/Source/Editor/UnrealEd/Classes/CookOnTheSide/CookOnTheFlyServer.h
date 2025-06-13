@@ -184,6 +184,7 @@ namespace UE::Cook
 	class FCookWorkerClient;
 	class FCookWorkerServer;
 	class FDiagnostics;
+	class FIncrementallyModifiedDiagnostics;
 	class FLogHandler;
 	class FODSCClientData;
 	class FPackagePreloader;
@@ -1587,6 +1588,7 @@ private:
 	bool bCookIncremental = true;
 	bool bCookIncrementalAllowAllClasses = false;
 	bool bHiddenDependenciesDebug = false;
+	bool bIncrementallyModifiedDiagnostics = false;
 	bool bOnlyEditorOnlyDebug = false;
 	bool bHiddenDependenciesClassPathFilterListIsAllowList = true;
 	bool bFirstCookInThisProcessInitialized = false;
@@ -1667,6 +1669,8 @@ private:
 	TSharedPtr<FLooseFilesCookArtifactReader> SharedLooseFilesCookArtifactReader;
 	TUniquePtr<UE::Cook::FCookGCDiagnosticContext> GCDiagnosticContext;
 	TUniquePtr<UE::Cook::ILogHandler> LogHandler;
+	// These structs are TUniquePtr both for implementation hiding and because they are only sometimes needed.
+	TUniquePtr<UE::Cook::FIncrementallyModifiedDiagnostics> IncrementallyModifiedDiagnostics;
 
 	TArray<UE::Cook::FCookSavePackageContext*> SavePackageContexts;
 	/**

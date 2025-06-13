@@ -14,6 +14,7 @@
 #include "DerivedDataBuildDefinition.h"
 #include "IO/IoHash.h"
 #include "Logging/LogVerbosity.h"
+#include "Misc/Optional.h"
 #include "Serialization/PackageWriter.h"
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
@@ -102,7 +103,15 @@ public:
 	const FIoHash& GetCurrentKey() const;
 	/** Call TryCalculateCurrentKey if not yet called, and return whether StoredKey == CurrentKey. */
 	bool HasKeyMatch(FName PackageName, const ITargetPlatform* TargetPlatform, FGenerationHelper* GenerationHelper);
-
+	/**
+	 * Report a StringDescriptor for each dependency that was found to be modified, for writing log output
+	 * about why the BuildDependencySet's current key is different than its stored key.
+	 * 
+	 * @return True if data is valid and modified dependencies can be calculated, else false. Will return
+	 *         true but with an empty list if not modified.
+	 */
+	bool TryGetModifiedDependencies(FName PackageName, const ITargetPlatform* TargetPlatform,
+		FGenerationHelper* GenerationHelper, TArray<FString>& OutModifiedDependencies) const;
 	enum class ECurrentKeyResult
 	{
 		Success,
@@ -114,9 +123,11 @@ public:
 	 *
 	 * @param GenerationHelper - If non-null, provides the lookup for the AssetPackageData of generated packages.
 	 *                           Must be provided if any generated packages are in the dependencies.
+	 * @param bUpdateValues - If true, also updates the stored value on each CookDependency.
 	 */
 	ECurrentKeyResult TryCalculateCurrentKey(FName PackageName, const ITargetPlatform* TargetPlatform,
-		FGenerationHelper* GenerationHelper, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
+		FGenerationHelper* GenerationHelper, bool bUpdateValues,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 
 	/** Clear data (except Name) and free memory. */
 	void Empty();
@@ -226,9 +237,11 @@ public:
 	 * @param TargetPlatform - Which targetplatform we are collecting for.
 	 * @param GenerationHelper - If non-null, provides the lookup for the AssetPackageData of generated packages.
 	 *                           Must be provided if any generated packages are in the dependencies.
+	 * @param bUpdateValues - If true, also updates the stored value on each CookDependency.
 	 */
 	FBuildDependencySet::ECurrentKeyResult TryCalculateCurrentKey(const ITargetPlatform* TargetPlatform,
-		FGenerationHelper* GenerationHelper, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
+		FGenerationHelper* GenerationHelper, bool bUpdateValues,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 	void Empty();
 
 	// Construction functions
@@ -257,10 +270,30 @@ public:
 	const FIoHash& GetCurrentKey() const;
 	bool HasKeyMatch(const ITargetPlatform* TargetPlatform, FGenerationHelper* GenerationHelper);
 
+	/**
+	 * Report a StringDescriptor for each dependency that was found to be modified, for writing log output
+	 * about why the HasKeyMatch returned false.
+	 * 
+	 * @return True if data is valid and modified dependencies can be calculated, else false. Will return
+	 *         true but with an empty list if not modified.
+	 */
+	bool TryGetModifiedDependencies(const ITargetPlatform* TargetPlatform, FGenerationHelper* GenerationHelper,
+		TArray<FString>& OutModifiedDependencies) const;
+
+	/**
+	 * Return whether the current Package's PackageSavedHash (from its package header on disk) is different than
+	 * it was during the previous cook that recorded the PackageArtifacts.
+	 *
+	 * @return An optional with true if modified, false if unmodified, and unset if data is invalid and whether
+	 *         it is modified is therefore unknown.
+	 */
+	TOptional<bool> GetIsPackageModified() const;
+
 private:
 	FBuildDependencySet LoadBuildDependencies;
 	FBuildDependencySet SaveBuildDependencies;
 	TArray<FName> RuntimeDependencies;
+	FIoHash StoredPackageSavedHash;
 	FName PackageName;
 	bool bHasSaveResults = false;
 	bool bValid = false;

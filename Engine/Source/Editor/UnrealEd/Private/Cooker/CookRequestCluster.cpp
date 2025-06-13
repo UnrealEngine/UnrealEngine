@@ -10,6 +10,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Async.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookLogPrivate.h"
@@ -1580,13 +1581,22 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 		FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
 
 		UE::Cook::FPackageArtifacts& Artifacts = QueryPlatformData.CookAttachments.Artifacts;
+		bool bPreviouslyCooked =
+			(QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success)
+			| (QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error);
+		FIncrementallyModifiedContext SetModifiedArgs;
+		SetModifiedArgs.Artifacts = &Artifacts;
+		SetModifiedArgs.GenerationHelper = GenerationHelper.GetReference();
+		SetModifiedArgs.TargetPlatform = TargetPlatform;
+
 		if (PackageData->IsGenerated())
 		{
 			if (!GenerationHelper)
 			{
 				// Generated packages for which we do not have the GenerationHelper available are not incrementally
 				// skippable.
-				SetIncrementallyUnmodified(PlatformIndex, false, PackagePlatformData);
+				SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
+					EIncrementallyModifiedReason::NoGenerator, SetModifiedArgs);
 				continue;
 			}
 			check(ParentPackageData); // Set above in the IsGenerated && GenerationHelper case
@@ -1598,14 +1608,17 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 			{
 				if (ParentPlatformData->IsIncrementallyUnmodified())
 				{
-					SetIncrementallyUnmodified(PlatformIndex, true, PackagePlatformData);
+					SetIncrementallyUnmodified(PlatformIndex, PackagePlatformData);
 					continue;
 				}
 			}
 		}
 		if (!Artifacts.HasKeyMatch(TargetPlatform, GenerationHelper.GetReference()))
 		{
-			SetIncrementallyUnmodified(PlatformIndex, false, PackagePlatformData);
+			SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
+				Artifacts.IsValid() ? EIncrementallyModifiedReason::TargetDomainKey
+				: EIncrementallyModifiedReason::NotPreviouslyCooked,
+				 SetModifiedArgs);
 			continue;
 		}
 
@@ -1613,17 +1626,19 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 		// if they would otherwise qualify for incremental on their own. e.g. if worlds are incrementally disallowed,
 		// then streamingobject generated packages of the world are also disallowed.
 		FName PackageNameForIncrementalTest = ParentPackageData ? ParentPackageData->GetPackageName() : PackageName;
-		bool bIncrementalCookEnabled = IsIncrementalCookEnabled(PackageNameForIncrementalTest, Cluster.COTFS.bCookIncrementalAllowAllClasses);
+		bool bIncrementalCookEnabled = IsIncrementalCookEnabled(PackageNameForIncrementalTest,
+			Cluster.COTFS.bCookIncrementalAllowAllClasses);
 		
 		if (!bIncrementalCookEnabled)
 		{
-			SetIncrementallyUnmodified(PlatformIndex, false, PackagePlatformData);
+			SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
+				EIncrementallyModifiedReason::IncrementalCookDisabled, SetModifiedArgs);
 			continue;
 		}
 
 		if (!QueryPlatformData.bTransitiveBuildDependenciesResolvedAsNotModified)
 		{
-			bool bAnyTransitiveBuildDependencyIsModified = false;
+			FName ModifiedTransitiveBuildDependency;
 			UnreadyTransitiveBuildVertices.Reset();
 			TArray<FName, TInlineAllocator<10>> TransitiveBuildDependencies;
 			Artifacts.GetTransitiveBuildDependencies(TransitiveBuildDependencies);
@@ -1643,7 +1658,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 						TEXT(" Package %s will be marked as not incrementally skippable and will be recooked."),
 						*Vertex->GetPackageName().ToString(), *TransitiveBuildPackageName.ToString(),
 						*Vertex->GetPackageName().ToString());
-					bAnyTransitiveBuildDependencyIsModified = true;
+					ModifiedTransitiveBuildDependency = TransitiveBuildPackageName;
 					break;
 				}
 
@@ -1655,14 +1670,16 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 				}
 				if (!TransitivePlatformData.bIncrementallyUnmodified.GetValue())
 				{
-					bAnyTransitiveBuildDependencyIsModified = true;
+					ModifiedTransitiveBuildDependency = TransitiveBuildPackageName;
 					break;
 				}
 			}
 
-			if (bAnyTransitiveBuildDependencyIsModified)
+			if (!ModifiedTransitiveBuildDependency.IsNone())
 			{
-				SetIncrementallyUnmodified(PlatformIndex, false, PackagePlatformData);
+				SetModifiedArgs.TransitiveBuildDependencyName = ModifiedTransitiveBuildDependency;
+				SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
+					EIncrementallyModifiedReason::TransitiveBuildDependency, SetModifiedArgs);
 				continue;
 			}
 			if (!UnreadyTransitiveBuildVertices.IsEmpty())
@@ -1689,7 +1706,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 			}
 		}
 
-		SetIncrementallyUnmodified(PlatformIndex, true, PackagePlatformData);
+		SetIncrementallyUnmodified(PlatformIndex, PackagePlatformData);
 	}
 
 	if (!bAllPlatformsAreReady)
@@ -1725,8 +1742,19 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 				}
 				FFetchPlatformData& FetchPlatformData = GraphSearch.FetchPlatforms[PlatformIndex];
 				const ITargetPlatform* TargetPlatform = FetchPlatformData.Platform;
+				FQueryPlatformData& QueryPlatformData = Vertex->GetPlatformData()[PlatformIndex];
+				bool bPreviouslyCooked =
+					(QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success)
+					| (QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error);
+
+				FIncrementallyModifiedContext SetModifiedArgs;
+				SetModifiedArgs.Artifacts = &QueryPlatformData.CookAttachments.Artifacts;
+				SetModifiedArgs.GenerationHelper = GenerationHelper.GetReference();
+				SetModifiedArgs.TargetPlatform = TargetPlatform;
+
 				FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
-				SetIncrementallyUnmodified(PlatformIndex, false, PackagePlatformData);
+				SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
+					EIncrementallyModifiedReason::GeneratorOtherPlatform, SetModifiedArgs);
 				PackagePlatformData.SetIncrementallyUnmodified(false);
 			}
 		}
@@ -2196,24 +2224,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 			Context.bPreviouslyCooked = bPreviouslyCooked;
 			Context.bInOutShouldIncrementallySkip = bShouldIncrementallySkip;
 			PackageWriter->UpdatePackageModifiedStatus(Context);
-			bShouldIncrementallySkip = Context.bInOutShouldIncrementallySkip;
-		
-#if ENABLE_COOK_STATS
-			if (PlatformIndex == FirstSessionPlatformIndex && QueryPlatformData.bIncrementallyModifiedInstigated &&
-				bPreviouslyCooked)
-			{
-				FTopLevelAssetPath AssetClassPath;
-				FARFilter PackageNameFilter;
-				PackageNameFilter.PackageNames.Add(PackageData->GetPackageName());
-				Cluster.AssetRegistry.EnumerateAssets(PackageNameFilter, [&AssetClassPath](const FAssetData& AssetData)
-					{
-						AssetClassPath = AssetData.AssetClassPath;
-						return false;
-					});
-
-				++DetailedCookStats::NumPackagesIncrementallyModifiedByClass.FindOrAdd(AssetClassPath, 0);
-			}
-#endif
+			bShouldIncrementallySkip = Context.bInOutShouldIncrementallySkip;		
 		}
 
 		TRefCountPtr<FGenerationHelper> ParentGenerationHelper;
@@ -2325,18 +2336,47 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 }
 
 void FRequestCluster::FGraphSearch::FExploreEdgesContext::SetIncrementallyUnmodified(int32 PlatformIndex,
-	bool bIncrementallyUnmodified, FPackagePlatformData& PackagePlatformData)
+	FPackagePlatformData& PackagePlatformData)
 {
 	FQueryPlatformData& ClusterPlatformData = Vertex->GetPlatformData()[PlatformIndex];
-	ClusterPlatformData.bIncrementallyUnmodified.Emplace(bIncrementallyUnmodified);
-	if (bIncrementallyUnmodified)
-	{
-		PackagePlatformData.SetIncrementallyUnmodified(true);
-	}
-	else if (!PackagePlatformData.IsIncrementallyUnmodifiedSet())
+	ClusterPlatformData.bIncrementallyUnmodified.Emplace(true);
+	PackagePlatformData.SetIncrementallyUnmodified(true);
+}
+
+void FRequestCluster::FGraphSearch::FExploreEdgesContext::SetIncrementallyModified(int32 PlatformIndex,
+	FPackagePlatformData& PackagePlatformData, bool bPreviouslyCooked, EIncrementallyModifiedReason Reason,
+	FIncrementallyModifiedContext& Context)
+{
+	FQueryPlatformData& ClusterPlatformData = Vertex->GetPlatformData()[PlatformIndex];
+	ClusterPlatformData.bIncrementallyUnmodified.Emplace(false);
+	if (!PackagePlatformData.IsIncrementallyUnmodifiedSet())
 	{
 		ClusterPlatformData.bIncrementallyModifiedInstigated = true;
 		PackagePlatformData.SetIncrementallyUnmodified(false);
+
+#if ENABLE_COOK_STATS
+		if (PlatformIndex == FirstSessionPlatformIndex && bPreviouslyCooked && Cluster.TraversalMarkCookable())
+		{
+			FTopLevelAssetPath AssetClassPath;
+			FARFilter PackageNameFilter;
+			PackageNameFilter.PackageNames.Add(PackageData->GetPackageName());
+			Cluster.AssetRegistry.EnumerateAssets(PackageNameFilter, [&AssetClassPath](const FAssetData& AssetData)
+				{
+					AssetClassPath = AssetData.AssetClassPath;
+					return false;
+				});
+
+			++DetailedCookStats::NumPackagesIncrementallyModifiedByClass.FindOrAdd(AssetClassPath, 0);
+
+			if (Cluster.COTFS.IncrementallyModifiedDiagnostics)
+			{
+				Context.PackageData = PackageData;
+				Context.Reason = Reason;
+				Context.AssetClass = AssetClassPath;
+				Cluster.COTFS.IncrementallyModifiedDiagnostics->AddPackage(Context);
+			}
+		}
+#endif
 	}
 }
 

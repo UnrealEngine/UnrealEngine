@@ -30,10 +30,13 @@ class IAssetRegistry;
 class ICookedPackageWriter;
 class ITargetPlatform;
 class UCookOnTheFlyServer;
+namespace UE::Cook { class FPackageArtifacts; }
 namespace UE::Cook { class FRequestQueue; }
+namespace UE::Cook { enum class EIncrementallyModifiedReason : uint8; }
 namespace UE::Cook { enum class EReachability : uint8; }
 namespace UE::Cook { struct FDiscoveryQueueElement; }
 namespace UE::Cook { struct FFilePlatformRequest; }
+namespace UE::Cook { struct FIncrementallyModifiedContext; }
 namespace UE::Cook { struct FPackageData; }
 namespace UE::Cook { struct FPackageDatas; }
 namespace UE::Cook { struct FPackagePlatformData; }
@@ -396,8 +399,10 @@ private:
 				FIncrementalCookAttachments& PlatformAttachments, bool bExploreDependencies);
 			void ProcessPlatformDiscoveredDependencies(int32 PlatformIndex, const ITargetPlatform* TargetPlatform);
 
-			void SetIncrementallyUnmodified(int32 PlatformIndex, bool bIncrementallyUnmodified,
-				FPackagePlatformData& PackagePlatformData);
+			void SetIncrementallyUnmodified(int32 PlatformIndex, FPackagePlatformData& PackagePlatformData);
+			void SetIncrementallyModified(int32 PlatformIndex, FPackagePlatformData& PackagePlatformData,
+				bool bPreviouslyCooked, EIncrementallyModifiedReason Reason,
+				FIncrementallyModifiedContext& Context);
 
 		private:
 			FRequestCluster& Cluster;

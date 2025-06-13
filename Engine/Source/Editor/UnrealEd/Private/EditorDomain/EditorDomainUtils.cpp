@@ -459,60 +459,91 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 	return Result;
 }
 
-bool TryAppendClassDigests(const TArrayView<UE::Cook::FCookDependency>& Dependencies, FBlake3& Writer, UE::Cook::FCookDependencyContext& Context)
+static const FBlake3Hash* GetClassDigestInternal(FTopLevelAssetPath ClassPath, FClassDigestMap& ClassDigests)
+{
+	// Caller has read-locked ClassDigests.Lock.
+
+	const FClassDigestData* ExistingData = ClassDigests.Map.Find(ClassPath);
+	if (!ExistingData)
+	{
+		if (!IsInGameThread() || GIsSavingPackage)
+		{
+			return nullptr;
+		}
+
+		// PrecacheClassDigest will try to acquire a write lock. It can't upgrade a read lock to a write lock. That's why
+		// I release the read lock here.
+		ClassDigests.Lock.ReadUnlock();
+
+		PrecacheClassDigest(ClassPath);
+
+		ClassDigests.Lock.ReadLock();
+
+		ExistingData = ClassDigests.Map.Find(ClassPath);
+		if (!ExistingData)
+		{
+			return nullptr;
+		}
+	}
+
+	// We only support hashes for the ClosestNative class
+	const FClassDigestData* NativeData = ExistingData;
+	if (ExistingData->ClosestNative != ClassPath)
+	{
+		NativeData = ClassDigests.Map.Find(ExistingData->ClosestNative);
+		checkf(NativeData, TEXT("Classes are only stored in a ClosestNative field if they exist"));
+	}
+	check(NativeData->bNative);
+
+	return &NativeData->InclusiveSchemaHash;
+}
+
+bool TryAppendClassDigests(const TArrayView<UE::Cook::FCookDependency>& Dependencies, FBlake3& Writer,
+	UE::Cook::FCookDependencyContext& Context, bool bUpdateValues)
 {
 	FClassDigestMap& ClassDigests = GetClassDigests();
-
 	FReadScopeLock ClassDigestsScopeLock(ClassDigests.Lock);
 
 	for (UE::Cook::FCookDependency& ClassDependency : Dependencies)
 	{
-		FStringView ClassPath = ClassDependency.GetClassPath();
-		FTopLevelAssetPath AssetPath(ClassPath);
-		if (!AssetPath.IsValid())
+		FStringView ClassPathStr = ClassDependency.GetClassPath();
+		FTopLevelAssetPath ClassPath(ClassPathStr);
+		if (!ClassPath.IsValid())
 		{
-			Context.LogError(FString::Printf(TEXT("ClassDependency failed: %s is not a valid TopLevelAssetPath."), *AssetPath.ToString()));
+			Context.LogError(FString::Printf(TEXT("ClassDependency failed: %.*s is not a valid TopLevelAssetPath."),
+				ClassPathStr.Len(), ClassPathStr.GetData()));
 			continue;
 		}
 
-		FClassDigestData* ExistingData = ClassDigests.Map.Find(AssetPath);
-		if (!ExistingData && (!IsInGameThread() || GIsSavingPackage))
+		const FBlake3Hash* Hash = GetClassDigestInternal(ClassPath, ClassDigests);
+		if (!Hash)
 		{
-			Context.LogError(FString::Printf(TEXT("%s is not a valid class."), *AssetPath.ToString()));
+			Context.LogError(FString::Printf(TEXT("%s is not a valid class."), *ClassPath.ToString()));
 			return false;
 		}
-		else if (!ExistingData)
+
+		if (bUpdateValues)
 		{
-			// PrecacheClassDigest will try to acquire a write lock. It can't upgrade a read lock to a write lock. That's why
-			// I release the read lock here.
-			ClassDigests.Lock.ReadUnlock();
-
-			PrecacheClassDigest(AssetPath);
-
-			ClassDigests.Lock.ReadLock();
-
-			ExistingData = ClassDigests.Map.Find(AssetPath);
-			if (!ExistingData)
-			{
-				Context.LogError(FString::Printf(TEXT("%s is not a valid class."), *AssetPath.ToString()));
-				return false;
-			}
-		}	
-
-		// We only support hashes for the ClosestNative class
-		FClassDigestData* NativeData = ExistingData;
-		if (ExistingData->ClosestNative != AssetPath)
-		{
-			NativeData = ClassDigests.Map.Find(ExistingData->ClosestNative);
-			checkf(NativeData, TEXT("Classes are only stored in a ClosestNative field if they exist"));
+			ClassDependency.SetValue(*Hash);
 		}
-		check(NativeData->bNative);
-
-		ClassDependency.SetValue(NativeData->InclusiveSchemaHash);
-		Writer.Update(ClassDependency.GetRawValue(), UE::Cook::FCookDependency::ValueSizeInBytes);
+		Writer.Update(Hash->GetBytes(), sizeof(Hash->GetBytes()));
 	}
 
 	return true;
+}
+
+TOptional<FBlake3Hash> TryGetClassDigest(FTopLevelAssetPath ClassPath)
+{
+	if (!ClassPath.IsValid())
+	{
+		return TOptional<FBlake3Hash>();
+	}
+
+	FClassDigestMap& ClassDigests = GetClassDigests();
+	FReadScopeLock ClassDigestsScopeLock(ClassDigests.Lock);
+
+	const FBlake3Hash* Hash = GetClassDigestInternal(ClassPath, ClassDigests);
+	return Hash ? TOptional<FBlake3Hash>(*Hash) : TOptional<FBlake3Hash>();
 }
 
 /**

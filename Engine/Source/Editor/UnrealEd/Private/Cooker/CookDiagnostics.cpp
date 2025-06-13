@@ -1,18 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CookDiagnostics.h"
+#include "Cooker/CookDiagnostics.h"
 
+#include "Algo/Sort.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Containers/RingBuffer.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookRequestCluster.h"
 #include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Logging/LogMacros.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Optional.h"
+#include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/ICookInfo.h"
@@ -437,4 +441,167 @@ void FDiagnostics::AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackag
 	}
 }
 
+const TCHAR* LexToString(UE::Cook::EIncrementallyModifiedReason Reason)
+{
+	static_assert(static_cast<int>(EIncrementallyModifiedReason::Count) == 7);
+	switch (Reason)
+	{
+	case EIncrementallyModifiedReason::None: return TEXT("None");
+	case EIncrementallyModifiedReason::NotPreviouslyCooked: return TEXT("NotPreviouslyCooked");
+	case EIncrementallyModifiedReason::TargetDomainKey:  return TEXT("TargetDomainKey");
+	case EIncrementallyModifiedReason::TransitiveBuildDependency:  return TEXT("TransitiveBuildDependency");
+	case EIncrementallyModifiedReason::IncrementalCookDisabled:  return TEXT("IncrementalCookDisabled");
+	case EIncrementallyModifiedReason::NoGenerator:  return TEXT("NoGenerator");
+	case EIncrementallyModifiedReason::GeneratorOtherPlatform: return TEXT("GeneratorOtherPlatform");
+	default: return TEXT("Invalid");
+	}
 }
+
+void FIncrementallyModifiedDiagnostics::AddPackage(FIncrementallyModifiedContext& Context)
+{
+	check(Context.PackageData);
+	check(Context.Artifacts);
+
+	FPackageData& PackageData = PackageDatas.Emplace_GetRef();
+	PackageData.AssetClass = Context.AssetClass;
+	PackageData.PackageName = Context.PackageData->GetPackageName();
+	PackageData.bSelfModified = Context.Artifacts->GetIsPackageModified().Get(false /* DefaultValue */);
+	PackageData.Reason = Context.Reason;
+
+	switch (Context.Reason)
+	{
+	case EIncrementallyModifiedReason::TargetDomainKey:
+	{
+		TArray<FString>& Lines = PackageData.ReasonLines;
+		TArray<FString> ModifiedDependencies;
+		Context.Artifacts->TryGetModifiedDependencies(Context.TargetPlatform, Context.GenerationHelper,
+			ModifiedDependencies);
+
+		const int32 MaxDependencyCount = 3;
+		for (int32 Index = 0; Index < ModifiedDependencies.Num(); ++Index)
+		{
+			if (Index == MaxDependencyCount)
+			{
+				Lines.Add(TEXT("..."));
+				break;
+			}
+			Lines.Add(ModifiedDependencies[Index]);
+		}
+		if (Lines.Num() == 0)
+		{
+			Lines.Add(TEXT("<UnknownModifiedDependency>"));
+		}
+		break;
+	}
+	case EIncrementallyModifiedReason::TransitiveBuildDependency:
+		PackageData.ReasonLines.Add(Context.TransitiveBuildDependencyName.ToString());
+		break;
+	default:
+		break;
+	}
+}
+
+void FIncrementallyModifiedDiagnostics::WriteToFile(FStringView OutputDirectory)
+{
+	TMap<FTopLevelAssetPath, TArray<const FPackageData*>> PackagesPerClass;
+	for (const FPackageData& PackageData : PackageDatas)
+	{
+		PackagesPerClass.FindOrAdd(PackageData.AssetClass).Add(&PackageData);
+	}
+
+	PackagesPerClass.KeySort([](const FTopLevelAssetPath& A, const FTopLevelAssetPath& B)
+		{
+			return A.Compare(B) < 0;
+		});
+	for (TPair<FTopLevelAssetPath, TArray<const FPackageData*>>& Pair : PackagesPerClass)
+	{
+		Algo::Sort(Pair.Value, [](const FPackageData* A, const FPackageData* B)
+			{
+				return A->PackageName.LexicalLess(B->PackageName);
+			});
+	}
+
+	{
+		FString FilePath = FPaths::Combine(OutputDirectory, TEXT("ModifiedCookedPackages.txt"));
+
+		TArray<FString> Lines;
+		Lines.Reserve(PackageDatas.Num() + PackagesPerClass.Num());
+		const TCHAR* Indent = TEXT("    ");
+
+		// Reserve leading line for the total
+		Lines.Emplace();
+		int32 NumTotalModified = 0;
+
+		for (TPair<FTopLevelAssetPath, TArray<const FPackageData*>>& Pair : PackagesPerClass)
+		{
+			Lines.Add(FString::Printf(TEXT("%s, %d"), *Pair.Key.ToString(), Pair.Value.Num()));
+			NumTotalModified += Pair.Value.Num();
+			for (const FPackageData* PackageData : Pair.Value)
+			{
+				if (PackageData->ReasonLines.Num() == 0)
+				{
+					Lines.Add(FString::Printf(TEXT("%s%s, %s"), Indent, *PackageData->PackageName.ToString(),
+						LexToString(PackageData->Reason)));
+				}
+				else if (PackageData->ReasonLines.Num() == 1)
+				{
+					Lines.Add(FString::Printf(TEXT("%s%s, %s: %s"), Indent, *PackageData->PackageName.ToString(),
+						LexToString(PackageData->Reason), *PackageData->ReasonLines[0]));
+				}
+				else
+				{
+					Lines.Add(FString::Printf(TEXT("%s%s, %s:"), Indent, *PackageData->PackageName.ToString(),
+						LexToString(PackageData->Reason)));
+					for (const FString& ReasonLine : PackageData->ReasonLines)
+					{
+						Lines.Add(FString::Printf(TEXT("%s%s%s"), Indent, Indent, *ReasonLine));
+					}
+				}
+			}
+		}
+
+		Lines[0] = FString::Printf(TEXT("Total, %d"), NumTotalModified);
+		FFileHelper::SaveStringArrayToFile(Lines, *FilePath);
+	}
+
+	{
+		int32 NumTotalModified = 0;
+		FString FilePath = FPaths::Combine(OutputDirectory, TEXT("ModifiedEditorPackages.txt"));
+
+		TArray<FString> Lines;
+		Lines.Reserve(PackageDatas.Num() + PackagesPerClass.Num() + 1);
+		const TCHAR* Indent = TEXT("    ");
+
+		// Reserve leading line for the total
+		Lines.Emplace();
+
+		for (TPair<FTopLevelAssetPath, TArray<const FPackageData*>>& Pair : PackagesPerClass)
+		{
+			int NumClassModified = 0;
+			int32 ClassModifiedIndex = -1;
+			for (const FPackageData* PackageData : Pair.Value)
+			{
+				if (PackageData->bSelfModified)
+				{
+					if (ClassModifiedIndex == -1)
+					{
+						ClassModifiedIndex = Lines.Num();
+						Lines.Emplace();
+					}
+					Lines.Add(FString::Printf(TEXT("%s%s"), Indent, *PackageData->PackageName.ToString()));
+					++NumClassModified;
+				}
+			}
+			if (ClassModifiedIndex != -1)
+			{
+				Lines[ClassModifiedIndex] = FString::Printf(TEXT("%s, %d"), *Pair.Key.ToString(), NumClassModified);
+				NumTotalModified += NumClassModified;
+			}
+		}
+
+		Lines[0] = FString::Printf(TEXT("Total, %d"), NumTotalModified);
+		FFileHelper::SaveStringArrayToFile(Lines, *FilePath);
+	}
+}
+
+} // namespace UE::Cook

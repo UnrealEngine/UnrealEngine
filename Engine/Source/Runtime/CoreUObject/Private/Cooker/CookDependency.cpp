@@ -42,6 +42,25 @@ const TMap<FName, FCookDependencyFunction>& GetCookDependencyFunctions();
 namespace UE::Cook
 {
 
+const TCHAR* LexToString(ECookDependency CookDependency)
+{
+	switch (CookDependency)
+	{
+	case ECookDependency::None: return TEXT("None");
+	case ECookDependency::File: return TEXT("File");
+	case ECookDependency::ConsoleVariable: return TEXT("ConsoleVariable");
+	case ECookDependency::NativeClass: return TEXT("NativeClass");
+	case ECookDependency::Function: return TEXT("Function");
+	case ECookDependency::TransitiveBuild: return TEXT("TransitiveBuild");
+	case ECookDependency::Package: return TEXT("Package");
+	case ECookDependency::Config: return TEXT("Config");
+	case ECookDependency::SettingsObject: return TEXT("SettingsObject");
+	case ECookDependency::AssetRegistryQuery: return TEXT("AssetRegistryQuery");
+	case ECookDependency::RedirectionTarget: return TEXT("RedirectionTarget");
+	default: return TEXT("Invalid");
+	}
+}
+
 namespace ResultProjection
 {
 
@@ -330,6 +349,36 @@ FCookDependency& FCookDependency::operator=(FCookDependency&& Other)
 	return *this;
 }
 
+FString FCookDependency::GetDebugIdentifier() const
+{
+	switch (Type)
+	{
+	case ECookDependency::None:
+		return FString();
+	case ECookDependency::File:
+	case ECookDependency::ConsoleVariable:
+	case ECookDependency::NativeClass:
+		return StringData;
+	case ECookDependency::Function:
+		return FunctionData.Name.ToString();
+	case ECookDependency::TransitiveBuild:
+		return TransitiveBuildData.PackageName.ToString();
+	case ECookDependency::Package:
+		return NameData.ToString();
+	case ECookDependency::Config:
+		return ConfigAccessData.IsValid() ? ConfigAccessData->FullPathToString() : FString();
+	case ECookDependency::SettingsObject:
+		return ObjectPtr ? ObjectPtr->GetPathName() : FString();
+	case ECookDependency::AssetRegistryQuery:
+		return FString();
+	case ECookDependency::RedirectionTarget:
+		return NameData.ToString();
+	default:
+		checkNoEntry();
+		return FString();
+	}
+}
+
 UE::ConfigAccessTracking::FConfigAccessData FCookDependency::GetConfigAccessData() const
 {
 	return Type == ECookDependency::Config && ConfigAccessData.IsValid() ?
@@ -342,17 +391,16 @@ FString FCookDependency::GetConfigPath() const
 		ConfigAccessData->FullPathToString() : FString();
 }
 
-const uint8* FCookDependency::GetRawValue() const
-{
-	return RawValue;
-}
-
-void FCookDependency::UpdateHash(FCookDependencyContext& Context)
+void FCookDependency::UpdateHash(FCookDependencyContext& Context, FBlake3Hash* OutCurrentValue) const
 {
 	switch (GetType())
 	{
 	case ECookDependency::None:
 		// Nothing to add, Nones are never invalidated
+		if (OutCurrentValue)
+		{
+			*OutCurrentValue = FBlake3Hash();
+		}
 		return;
 	case ECookDependency::File:
 	{
@@ -364,6 +412,10 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context)
 			Context.LogError(FString::Printf(
 				TEXT("FCookDependency::File('%s') failed to UpdateHash: could not read file."),
 				LocalFilename));
+			if (OutCurrentValue)
+			{
+				*OutCurrentValue = FBlake3Hash();
+			}
 			return;
 		}
 		TArray64<uint8> Buffer;
@@ -382,8 +434,11 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context)
 		}
 
 		FBlake3Hash Hash = Hasher.Finalize();
-		SetValue(Hash);
-		Context.Update(GetRawValue(), ValueSizeInBytes);
+		if (OutCurrentValue)
+		{
+			*OutCurrentValue = Hash;
+		}
+		Context.Update(Hash.GetBytes(), sizeof(Hash.GetBytes()));
 
 		break;
 	}
@@ -397,6 +452,10 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context)
 			Context.LogError(FString::Printf(
 				TEXT("FCookDependency::Function('%s') failed to UpdateHash: Function not found."),
 				*GetFunctionName().ToString()));
+			if (OutCurrentValue)
+			{
+				*OutCurrentValue = FBlake3Hash();
+			}
 			return;
 		}
 
@@ -413,19 +472,30 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context)
 		Context.SetHasher(OldHasher);
 
 		FBlake3Hash Hash = NewHasher.Finalize();
-		SetValue(Hash);
-		Context.Update(GetRawValue(), ValueSizeInBytes);
+		if (OutCurrentValue)
+		{
+			*OutCurrentValue = Hash;
+		}
+		Context.Update(Hash.GetBytes(), sizeof(Hash.GetBytes()));
 
 		return;
 	}
 	case ECookDependency::TransitiveBuild:
 		// Build dependencies do not impact the hash; they instead operate by marking the package
 		// as invalidated based on the invalidation of other packages, in a separate pass after its hash is compared
+		if (OutCurrentValue)
+		{
+			*OutCurrentValue = FBlake3Hash();
+		}
 		return;
 	case ECookDependency::Package:
 		Context.LogError(FString::Printf(
 			TEXT("FCookDependency::Package('%s') failed to UpdateHash: Package dependencies do not implement UpdateHash and it should not be called on them."),
 			*NameData.ToString()));
+		if (OutCurrentValue)
+		{
+			*OutCurrentValue = FBlake3Hash();
+		}
 		return;
 	case ECookDependency::ConsoleVariable:
 	{
@@ -435,12 +505,20 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context)
 			Context.LogError(FString::Printf(
 				TEXT("FCookDependency::ConsoleVariable('%s') failed to UpdateHash: could not find console variable."),
 				*StringData));
+			if (OutCurrentValue)
+			{
+				*OutCurrentValue = FBlake3Hash();
+			}
 			return;
 		}
 		FString VariableAsString = VariableInstance->GetString();
 
-		SetValue(FUtf8String(VariableAsString));
-		Context.Update(GetRawValue(), ValueSizeInBytes);
+		FBlake3Hash Hash = ConvertToHash(FUtf8String(VariableAsString));
+		if (OutCurrentValue)
+		{
+			*OutCurrentValue = Hash;
+		}
+		Context.Update(Hash.GetBytes(), sizeof(Hash.GetBytes()));
 
 		return;
 	}
@@ -448,16 +526,28 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context)
 		Context.LogError(FString::Printf(
 			TEXT("FCookDependency::Config('%s') failed to UpdateHash: Config dependencies do not implement UpdateHash and it should not be called on them."),
 			*GetConfigPath()));
+		if (OutCurrentValue)
+		{
+			*OutCurrentValue = FBlake3Hash();
+		}
 		return;
 	case ECookDependency::SettingsObject:
 		Context.LogError(FString::Printf(
 			TEXT("FCookDependency::SettingsObject('%s') failed to UpdateHash: SettingsObject dependencies do not implement UpdateHash and it should not be called on them."),
 			ObjectPtr ? *ObjectPtr->GetPathName() : TEXT("<null>")));
+		if (OutCurrentValue)
+		{
+			*OutCurrentValue = FBlake3Hash();
+		}
 		return;
 	case ECookDependency::NativeClass:
 		Context.LogError(FString::Printf(
 			TEXT("FCookDependency::NativeClass('%s') failed to UpdateHash: NativeClass dependencies do not implement UpdateHash and it should not be called on them."),
 			*StringData));
+		if (OutCurrentValue)
+		{
+			*OutCurrentValue = FBlake3Hash();
+		}
 		return;
 	case ECookDependency::AssetRegistryQuery:
 		if (ARFilter.IsValid())
@@ -484,8 +574,11 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context)
 				}
 
 				FBlake3Hash Hash = Hasher.Finalize();
-				SetValue(Hash);
-				Context.Update(GetRawValue(), ValueSizeInBytes);
+				if (OutCurrentValue)
+				{
+					*OutCurrentValue = Hash;
+				}
+				Context.Update(Hash.GetBytes(), sizeof(Hash.GetBytes()));
 			}
 		}
 		return;
@@ -493,21 +586,14 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context)
 		Context.LogError(FString::Printf(
 			TEXT("FCookDependency::RedirectionTarget('%s') failed to UpdateHash: RedirectionTarget dependencies do not implement UpdateHash and it should not be called on them."),
 			*NameData.ToString()));
+		if (OutCurrentValue)
+		{
+			*OutCurrentValue = FBlake3Hash();
+		}
 		return;
 	default:
 		checkNoEntry();
 		return;
-	}
-}
-
-void FCookDependency::SetValue(const FIoHash& Hash)
-{
-	static_assert(sizeof(Hash) <= ValueSizeInBytes);
-	FMemory::Memcpy(RawValue, &Hash, sizeof(Hash));
-
-	if constexpr (sizeof(Hash) < ValueSizeInBytes)
-	{
-		FMemory::Memzero(RawValue + sizeof(Hash), ValueSizeInBytes - sizeof(Hash));
 	}
 }
 
@@ -517,25 +603,43 @@ void FCookDependency::SetValue(const FBlake3Hash& Hash)
 	HashedValue = Hash;
 }
 
-void FCookDependency::SetValue(const FUtf8String& String)
+FBlake3Hash FCookDependency::ConvertToHash(const FIoHash& Hash)
 {
+	FBlake3Hash OutHash;
+	constexpr size_t OutSize = sizeof(OutHash.GetBytes());
+	static_assert(sizeof(Hash) <= OutSize);
+	FMemory::Memcpy(OutHash.GetBytes(), &Hash, OutSize);
+
+	if constexpr (sizeof(Hash) < OutSize)
+	{
+		FMemory::Memzero(OutHash.GetBytes() + sizeof(Hash), OutSize - sizeof(Hash));
+	}
+	return OutHash;
+}
+
+FBlake3Hash FCookDependency::ConvertToHash(const FUtf8String& String)
+{
+	FBlake3Hash OutHash;
+	constexpr size_t OutSize = sizeof(OutHash.GetBytes());
+
 	SIZE_T StringNumBytes = String.NumBytesWithoutNull();
-	if (StringNumBytes > ValueSizeInBytes)
+	if (StringNumBytes > OutSize)
 	{
 		FUtf8StringView View(String);
 
 		FBlake3 Hasher;
-		HashedValue = Hasher.HashBuffer(View.GetData(), View.NumBytes());
+		OutHash = Hasher.HashBuffer(View.GetData(), View.NumBytes());
 	}
 	else
 	{
-		FMemory::Memcpy(RawValue, String.GetCharArray().GetData(), StringNumBytes);
+		FMemory::Memcpy(OutHash.GetBytes(), String.GetCharArray().GetData(), StringNumBytes);
 
-		if (StringNumBytes < ValueSizeInBytes)
+		if (StringNumBytes < OutSize)
 		{
-			FMemory::Memzero(RawValue + StringNumBytes, ValueSizeInBytes - StringNumBytes);
+			FMemory::Memzero(OutHash.GetBytes() + StringNumBytes, OutSize - StringNumBytes);
 		}
 	}
+	return OutHash;
 }
 
 void FCookDependency::Construct()
