@@ -250,7 +250,7 @@ int32 UMaterialExpressionSubstrateShadingModels::CompileCommon(class FMaterialCo
 	int32 TangentCodeChunk = INDEX_NONE;
 	if (bHasAnisotropy)
 	{
-		LEGACY_DIRECT_ATTRIBUTE_MAPPING(TangentCodeChunkTmp, MP_Tangent, CompileWithDefaultTangentWS(Compiler, Normal));
+		LEGACY_DIRECT_ATTRIBUTE_MAPPING(TangentCodeChunkTmp, MP_Tangent, CompileWithDefaultTangentWS(Compiler, Tangent));
 		TangentCodeChunk = TangentCodeChunkTmp;
 	}
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk, TangentCodeChunk);
