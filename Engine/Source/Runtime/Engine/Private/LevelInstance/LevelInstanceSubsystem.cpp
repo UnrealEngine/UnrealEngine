@@ -67,6 +67,12 @@ DEFINE_LOG_CATEGORY(LogLevelInstance);
 
 #if WITH_EDITOR
 bool ULevelInstanceSubsystem::bPrimitiveColorHandlerRegistered = false;
+
+int32 GLevelInstanceShouldAutoUpdatePackedBlueprintsOnCommit = 0;
+static FAutoConsoleVariableRef CVarLevelInstanceShouldAutoUpdatePackedBlueprintsOnCommit(
+	TEXT("levelinstance.ShouldAutoUpdatePackedBlueprintsOnCommit"),
+	GLevelInstanceShouldAutoUpdatePackedBlueprintsOnCommit,
+	TEXT("Enable to automatically update packed blueprints associated with the world asset when committing changes to a level instance."));
 #endif
 
 ULevelInstanceSubsystem::ULevelInstanceSubsystem()
@@ -2680,13 +2686,18 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 	// Notify (Actor might get destroyed by this call if its a packed bp)
 	LevelInstance->OnCommit(bChangesCommitted);
 
+	if (GLevelInstanceShouldAutoUpdatePackedBlueprintsOnCommit && bChangesCommitted)
+	{
+		ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
+		EditorModule.UpdateAllPackedLevelActorsForWorldAsset(LevelInstance->GetWorldAsset());
+	}
+
 	// Update pointer since BP Compilation might have invalidated LevelInstance
 	LevelInstance = GetLevelInstance(LevelInstanceID);
 
 	// Update Registered Container Bounds
 	UActorDescContainerSubsystem::GetChecked().NotifyContainerUpdated(WorldAssetPackage);
 
-	
 	TMap<ULevelInstanceSubsystem*, TArray<FLevelInstanceID>> LevelInstancesToUpdate;
 	// Gather list to update
 	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject, true); It; ++It)

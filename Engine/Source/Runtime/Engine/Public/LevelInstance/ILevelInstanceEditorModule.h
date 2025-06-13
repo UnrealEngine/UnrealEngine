@@ -31,6 +31,9 @@ public:
 
 	virtual bool IsEditInPlaceStreamingEnabled() const = 0;
 	virtual bool IsSubSelectionEnabled() const = 0;
+
+	virtual void UpdateAllPackedLevelActorsForWorldAsset(const TSoftObjectPtr<UWorld>& InWorldAsset, bool bInLoadedOnly = false) = 0;
+
 protected:
 	friend class ULevelInstanceSubsystem;
 	friend class ULevelStreamingLevelInstanceEditorPropertyOverride;

@@ -47,6 +47,9 @@ public:
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("LevelInstanceEditorModule"); }
+
+	virtual void UpdateAllPackedLevelActorsForWorldAsset(const TSoftObjectPtr<UWorld>& InWorldAsset, bool bInLoadedOnly = false) override;
+
 private:
 	virtual void UpdateEditorMode(bool bActivated) override;
 	

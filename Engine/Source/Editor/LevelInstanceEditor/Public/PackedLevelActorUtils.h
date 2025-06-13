@@ -23,6 +23,8 @@ public:
 	static bool CreateOrUpdateBlueprint(TSoftObjectPtr<UWorld> InWorldAsset, TSoftObjectPtr<UBlueprint> InBlueprintAsset, bool bCheckoutAndSave = true, bool bPromptForSave = true);
 	
 	static void UpdateBlueprint(UBlueprint* InBlueprint, bool bCheckoutAndSave = true);
+
+	static void UpdateAllPackedBlueprintsForWorldAssetBlueprint(const TSoftObjectPtr<UWorld>& InWorldAsset, bool bInLoadedOnly = false);
 };
 
 #endif 

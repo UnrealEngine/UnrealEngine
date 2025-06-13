@@ -178,6 +178,21 @@ void FPackedLevelActorUtils::UpdateBlueprint(UBlueprint* InBlueprint, bool bChec
 	FPackedLevelActorBuilder::CreateDefaultBuilder()->UpdateBlueprint(InBlueprint, bCheckoutAndSave);
 }
 
+void FPackedLevelActorUtils::UpdateAllPackedBlueprintsForWorldAssetBlueprint(const TSoftObjectPtr<UWorld>& InWorldAsset, bool bInLoadedOnly)
+{
+	FScopedSlowTask SlowTask(0.0f, LOCTEXT("UpdatePackedBlueprintsProgress", "Updating Packed Blueprints..."));
+	TSet<TSoftObjectPtr<UBlueprint>> BlueprintAssets;
+	FPackedLevelActorUtils::GetPackedBlueprintsForWorldAsset(InWorldAsset, BlueprintAssets, bInLoadedOnly);
+	TSharedPtr<FPackedLevelActorBuilder> Builder = FPackedLevelActorBuilder::CreateDefaultBuilder();
+	for (TSoftObjectPtr<UBlueprint> BlueprintAsset : BlueprintAssets)
+	{
+		if (UBlueprint* Blueprint = BlueprintAsset.Get())
+		{
+			Builder->UpdateBlueprint(Blueprint, false);
+		}
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
 
 #endif

@@ -817,17 +817,7 @@ struct FLevelInstanceMenuUtils
 		});
 		UIAction.ExecuteAction.BindLambda([WorldAsset](const FToolMenuContext& MenuContext)
 		{
-			FScopedSlowTask SlowTask(0.0f, LOCTEXT("UpdatePackedBlueprintsProgress", "Updating Packed Blueprints..."));
-			TSet<TSoftObjectPtr<UBlueprint>> BlueprintAssets;
-			FPackedLevelActorUtils::GetPackedBlueprintsForWorldAsset(TSoftObjectPtr<UWorld>(WorldAsset.GetSoftObjectPath()), BlueprintAssets, false);
-			TSharedPtr<FPackedLevelActorBuilder> Builder = FPackedLevelActorBuilder::CreateDefaultBuilder();
-			for (TSoftObjectPtr<UBlueprint> BlueprintAsset : BlueprintAssets)
-			{
-				if (UBlueprint* Blueprint = BlueprintAsset.Get())
-				{
-					Builder->UpdateBlueprint(Blueprint, false);
-				}
-			}
+			return FPackedLevelActorUtils::UpdateAllPackedBlueprintsForWorldAssetBlueprint(TSoftObjectPtr<UWorld>(WorldAsset.GetSoftObjectPath()));
 		});
 
 		Section.AddMenuEntry(
@@ -1280,4 +1270,11 @@ void FLevelInstanceEditorModule::AddReferencedObjects(FReferenceCollector& Colle
 	DefaultBehaviorSource.AddReferencedObjects(Collector);
 }
 
+void FLevelInstanceEditorModule::UpdateAllPackedLevelActorsForWorldAsset(const TSoftObjectPtr<UWorld>& InWorldAsset, bool bInLoadedOnly)
+{
+	if (FPackedLevelActorUtils::CanPack())
+	{
+		FPackedLevelActorUtils::UpdateAllPackedBlueprintsForWorldAssetBlueprint(InWorldAsset, bInLoadedOnly);
+	}
+}
 #undef LOCTEXT_NAMESPACE
