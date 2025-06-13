@@ -18,7 +18,7 @@ class UObject;
  * @param InInnerArchive The actual FArchive object to serialize normal data types (FStrings, INTs, etc)
  */
 
-GAMEPLAYINSIGHTS_API struct FObjectAsTraceIdProxyArchiveReader : public FObjectAsTraceIdProxyArchive
+struct FObjectAsTraceIdProxyArchiveReader : public FObjectAsTraceIdProxyArchive
 {
 	/**
 	 * Creates and initializes a new instance.

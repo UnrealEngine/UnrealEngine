@@ -22,7 +22,7 @@ class UObject;
  * @param InInnerArchive The actual FArchive object to serialize normal data types (FStrings, INTs, etc)
  */
 
-ENGINE_API struct FObjectAsTraceIdProxyArchive : public FNameAsStringProxyArchive
+struct FObjectAsTraceIdProxyArchive : public FNameAsStringProxyArchive
 {
 	/**
 	 * Creates and initializes a new instance.
