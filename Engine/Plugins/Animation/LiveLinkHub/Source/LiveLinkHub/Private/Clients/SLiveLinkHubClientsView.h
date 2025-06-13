@@ -14,10 +14,12 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Commands/UIAction.h"
 #include "Misc/Guid.h"
+#include "Misc/TextFilter.h"
 #include "LiveLinkClient.h"
 #include "LiveLinkHubClientsModel.h"
 #include "LiveLinkHubUEClientInfo.h"
 #include "Session/LiveLinkHubSessionManager.h"
+#include "SLiveLinkFilterSearchBox.h"
 #include "SPositiveActionButton.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateTypes.h"
@@ -110,6 +112,12 @@ struct FClientTreeViewItem
 
 	/** Get status text for the row. */
 	virtual FText GetStatusText() const = 0;
+
+	/** Transform the client item ptr to a string for filtering purpose. */
+	void GetFilterText(TArray<FString>& OutStrings) const
+	{
+		OutStrings.Add(Name.ToString());
+	}
 	
 public:
 	/** This item's children, in the case of client rows, these represent the livelink subjects. */
@@ -355,26 +363,24 @@ public:
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
-			.Padding(FMargin(10.0, 7.0))
+			.Padding(FMargin(7.0, 10.0, 7.0, 7.0))
 			.AutoHeight()
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(0.f, 5.f, 0.f, 5.f)
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseForeground())
-					.Image(FSlateIcon("LiveLinkStyle", "LiveLinkHub.Clients.Icon").GetIcon())
-				]
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
 				.FillWidth(1.0f)
-				.Padding(FMargin(4.0, 2.0))
 				[
-					SNew(STextBlock)
-					.Font( DEFAULT_FONT( "Regular", 14 ) )
-					.Text(LOCTEXT("ClientsHeaderText", "Clients"))
+					SAssignNew(FilterSearchBox, SLiveLinkFilterSearchBox<FClientTreeItemPtr>)
+					.ItemSource(&Clients)
+					.OnGatherItems_Lambda([this](TArray<FClientTreeItemPtr>& Items)
+						{
+							Items.Append(Clients);
+						})
+					.OnUpdateFilteredList_Lambda([this](const TArray<FClientTreeItemPtr>& FilteredItems)
+						{
+							FilteredList = FilteredItems;
+							TreeView->RequestListRefresh();
+						})
 				]
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Right)
@@ -424,7 +430,7 @@ public:
 			.VAlign(VAlign_Fill)
 			[
 				SAssignNew(TreeView, STreeView<FClientTreeItemPtr>)
-				.TreeItemsSource(&Clients)
+				.TreeItemsSource(&FilteredList)
 				.OnSelectionChanged(this, &SLiveLinkHubClientsView::OnSelectionChanged)
 				.OnGenerateRow(this, &SLiveLinkHubClientsView::OnGenerateClientRow)
 				.OnContextMenuOpening(this, &SLiveLinkHubClientsView::OnContextMenuOpening)
@@ -479,7 +485,8 @@ public:
 	void Reinitialize()
 	{
 		PopulateClients();
-		TreeView->RequestTreeRefresh();
+		FilterSearchBox->Update();
+
 		if (DiscoveredClientsListView)
 		{
 			DiscoveredClientsListView->RequestListRefresh();
@@ -735,7 +742,7 @@ private:
 		InitializeClientItem(*ClientItem);
 		Clients.Add(ClientItem);
 
-		TreeView->RequestTreeRefresh();
+		FilterSearchBox->Update();
 		DiscoveredClientsListView->RequestListRefresh();
 	}
 
@@ -754,7 +761,7 @@ private:
 			DiscoveredClientsListView->RequestListRefresh();
 		}
 
-		TreeView->RequestTreeRefresh();
+		FilterSearchBox->Update();
 	}
 
 	/** Refreshes the data when the current session changes. */
@@ -810,7 +817,7 @@ private:
 			}
 		}
 
-		TreeView->RequestTreeRefresh();
+		FilterSearchBox->Update();
 	}
 
 	/** AnyThread handler for the SubjectRemoved delegate, dispatches handling on the game thread to avoid asserts in Slate. */
@@ -838,7 +845,7 @@ private:
 			}
 		}
 
-		TreeView->RequestTreeRefresh();
+		FilterSearchBox->Update();
 	}
 
 	/** Build the client list. */
@@ -921,7 +928,6 @@ private:
 		return Switcher;
 	}
 
-
 private:
 	/** Delegate called when a client is selected. */
 	FOnClientSelected OnClientSelectedDelegate;
@@ -939,6 +945,10 @@ private:
 	TArray<TSharedPtr<FLiveLinkHubClientId>> DiscoveredClients;
 	/** Model that holds the client data we are displaying. */
 	TSharedPtr<ILiveLinkHubClientsModel> ClientsModel;
+	/** Filtered list resulting from applying the text filter. */
+	TArray<FClientTreeItemPtr> FilteredList;
+	/** Filter search box responsible for keeping the filtered list up to date. */
+	TSharedPtr<SLiveLinkFilterSearchBox<FClientTreeItemPtr>> FilterSearchBox;
 };
 
 #undef LOCTEXT_NAMESPACE /* LiveLinkHub.ClientsView */

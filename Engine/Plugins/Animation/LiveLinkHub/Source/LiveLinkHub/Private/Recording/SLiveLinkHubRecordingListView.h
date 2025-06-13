@@ -174,7 +174,6 @@ private:
 			}
 		}
 
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("ImportRecording_MenuSection", "Import Recording"));
 		{
 			AssetPicker = ContentBrowser.CreateAssetPicker(AssetPickerConfig);
 			TSharedRef<SWidget> PresetPicker = SNew(SBox)
@@ -186,7 +185,6 @@ private:
 
 			MenuBuilder.AddWidget(PresetPicker, FText(), true, false);
 		}
-		MenuBuilder.EndSection();
 
 		return MenuBuilder.MakeWidget();
 	}

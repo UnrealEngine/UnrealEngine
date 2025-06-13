@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "Delegates/Delegate.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Input/Events.h"
@@ -9,7 +10,9 @@
 #include "LiveLinkRole.h"
 #include "LiveLinkSourceSettings.h"
 #include "Misc/Guid.h"
+#include "SLiveLinkFilterSearchBox.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/GCObject.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -34,8 +37,8 @@ typedef TSharedPtr<FLiveLinkSubjectUIEntry> FLiveLinkSubjectUIEntryPtr;
 
 namespace UE::LiveLink
 {
-	TSharedPtr<IDetailsView> LIVELINKEDITOR_API CreateSourcesDetailsView(const TSharedPtr<FLiveLinkSourcesView>& InSourcesView, const TAttribute<bool>& bInReadOnly);
-	TSharedPtr<SLiveLinkDataView> LIVELINKEDITOR_API CreateSubjectsDetailsView(FLiveLinkClient* InLiveLinkClient, const TAttribute<bool>& bInReadOnly);
+	TSharedPtr<IDetailsView> UE_API CreateSourcesDetailsView(const TSharedPtr<FLiveLinkSourcesView>& InSourcesView, const TAttribute<bool>& bInReadOnly);
+	TSharedPtr<SLiveLinkDataView> UE_API CreateSubjectsDetailsView(FLiveLinkClient* InLiveLinkClient, const TAttribute<bool>& bInReadOnly);
 }
 
 // Structure that defines a single entry in the subject UI
@@ -75,6 +78,8 @@ struct FLiveLinkSubjectUIEntry
 	void PauseSubject();
 	// Returns whether a subject is currently paused.
 	bool IsPaused() const;
+	// Get item string representation for filtering.
+	void GetFilterText(TArray<FString>& OutStrings) const { OutStrings.Add(SubjectKey.SubjectName.Name.ToString()); }
 
 private:
 	// Whether the subject is virtual
@@ -109,7 +114,12 @@ public:
 	FText GetDisplayName() const;
 	// Get the tooltip of the source
 	FText GetToolTip() const;
-
+	// Get item string representation for filtering.
+	void GetFilterText(TArray<FString>& OutStrings) const 
+	{ 
+		OutStrings.Add(GetDisplayName().ToString());
+		OutStrings.Add(GetSourceType().ToString());
+	}
 
 private:
 	// GUID of the source
@@ -165,7 +175,6 @@ public:
 	void Construct(const FArguments& InArgs, TAttribute<bool> bInReadOnly)
 	{
 		bReadOnly = bInReadOnly;
-
 		UE::LiveLink::SLiveLinkListView<STreeView<FLiveLinkSubjectUIEntryPtr>, FLiveLinkSubjectUIEntryPtr>::Construct(InArgs);
 	}
 };
@@ -193,36 +202,56 @@ public:
 	UE_API bool CanPauseSubject() const;
 	// Pauses/Unpauses a subject
 	UE_API void HandlePauseSubject();
+	// Get the subjects list widget
+	UE_API TSharedRef<SWidget> GetWidget();
 
 private:
 	// Create the subjects tree view
-	UE_API void CreateSubjectsTreeView(const TSharedPtr<FUICommandList>& InCommandList);
-
-	/** Get the label for the pause subject context menu entry. */
-	UE_API FText GetPauseSubjectLabel() const;
-	/** Get the tooltip for the pause subject context menu entry. */
-	UE_API FText GetPauseSubjectToolTip() const;
-	/** Returns whether the selected subject is paused. */
-	UE_API bool IsSelectedSubjectPaused() const;
+	void CreateSubjectsTreeView(const TSharedPtr<FUICommandList>& InCommandList);
+	// Get the label for the pause subject context menu entry.
+	FText GetPauseSubjectLabel() const;
+	// Get the tooltip for the pause subject context menu entry.
+	FText GetPauseSubjectToolTip() const;
+	// Returns whether the selected subject is paused.
+	bool IsSelectedSubjectPaused() const;
 
 public:
 	// Subject tree widget
 	TSharedPtr<class SLiveLinkSubjectsTreeView> SubjectsTreeView;
 	// Subject tree items
 	TArray<FLiveLinkSubjectUIEntryPtr> SubjectData;
+	// Filtered subject tree items
+	TArray<FLiveLinkSubjectUIEntryPtr> FilteredList;
 	// Subject Selection Changed delegate
 	FOnSubjectSelectionChanged SubjectSelectionChangedDelegate;
 	// Returns whether the panel is in read-only mode.
 	TAttribute<bool> bReadOnly;
+	// Filter search box.
+	TSharedPtr<SLiveLinkFilterSearchBox<FLiveLinkSubjectUIEntryPtr>> FilterSearchBox;
 };
 
-class FLiveLinkSourcesView : public TSharedFromThis<FLiveLinkSourcesView>
+class FLiveLinkSourcesView : public TSharedFromThis<FLiveLinkSourcesView>, public FGCObject
 {
 public:
 	DECLARE_DELEGATE_TwoParams(FOnSourceSelectionChanged, FLiveLinkSourceUIEntryPtr, ESelectInfo::Type);
 
 	FLiveLinkSourcesView(FLiveLinkClient* InLiveLinkClient, TSharedPtr<FUICommandList> InCommandList, TAttribute<bool> bInReadOnly, FOnSourceSelectionChanged InOnSourceSelectionChanged);
+	~FLiveLinkSourcesView();
 
+	//~ Begin FGCObject interface
+	virtual FString GetReferencerName() const override
+	{
+		return TEXT("SLiveLinkClientPanelToolbar");
+	}
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		Collector.AddReferencedObjects(Factories);
+	}
+	//~ End FGCObject interface
+
+	// Get list view widget
+	UE_API TSharedRef<SWidget> GetWidget();
 	// Gather information about all sources and update the list view 
 	void RefreshSourceData(bool bRefreshUI);
 	// Handler that creates a widget row for a given ui entry
@@ -240,6 +269,17 @@ public:
 private:
 	// Create the sources list view
 	void CreateSourcesListView(const TSharedPtr<FUICommandList>& InCommandList);
+	// Populates the source combo menu widget content.
+	TSharedRef<SWidget> OnGenerateSourceMenu();
+	// Spawns a window upon selecting a LiveLink source.
+	void OpenCreateMenuWindow(int32 FactoryIndex);
+	// Invokes the selected source factory to create a livelink source.
+	void ExecuteCreateSource(int32 FactoryIndex);
+	// Completes the source creation process after a source factory was invoked.
+	void OnSourceCreated(TSharedPtr<ILiveLinkSource> NewSource, FString ConnectionString, TSubclassOf<ULiveLinkSourceFactory> Factory);
+	// Creates the virtual subject dialog box.
+	void AddVirtualSubject();
+
 public:
 	// Holds the data that will be displayed in the list view
 	TArray<FLiveLinkSourceUIEntryPtr> SourceData;
@@ -251,6 +291,20 @@ public:
 	FOnSourceSelectionChanged OnSourceSelectionChangedDelegate;
 	// Returns whether the panel is in read-only mode.
 	TAttribute<bool> bReadOnly;
+
+private:
+	// Source creation modal window.
+	TSharedPtr<SWindow> SourceCreationWindow;
+	// Filtered list resulting from applying the text filter.
+	TArray<FLiveLinkSourceUIEntryPtr> FilteredList;
+	// Holds the searchbox widget and the source list.
+	TSharedPtr<SWidget> HostWidget;
+	// Handle to the tick delegate.
+	FTSTicker::FDelegateHandle TickHandle;
+	// Holds all the LiveLink souce factories.
+	TArray<TObjectPtr<ULiveLinkSourceFactory>> Factories;
+	// Filter search box.
+	TSharedPtr<SLiveLinkFilterSearchBox<FLiveLinkSourceUIEntryPtr>> FilterSearchBox;
 };
 
 #undef UE_API

@@ -13,6 +13,7 @@ namespace UE::LiveLinkHub
 	static const FName SourcesTabId = "SourcesTabId";
 	static const FName SourceDetailsTabId = "SourceDetailsTabId";
 	static const FName SubjectsTabId = "SubjectsTabId";
+	static const FName SubjectDetailsTabId = "SubjectDetailsTabId";
 	static const FName PlaybackTabId = "PlaybackBottomTabId";
 	static const FName RecordingListTabId = "RecordingListTabId";
 	static const FName ClientsTabId = "ClientsTabId";

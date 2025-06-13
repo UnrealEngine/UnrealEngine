@@ -83,26 +83,26 @@ struct FLiveLinkHubUEClientInfo
 	FLiveLinkHubClientId Id;
 
 	/** Full name used to identify this client. (ie.UEFN_sessionID_LDN_WSYS_9999) */
-	UPROPERTY(VisibleAnywhere, Category = "Client Details")
+	UPROPERTY(VisibleAnywhere, Category = "Client")
    	FString LongName;
 	
 	/** Status of the client, ie. is it actively doing a take record at the moment? */
 	UPROPERTY(transient)
 	ELiveLinkClientStatus Status = ELiveLinkClientStatus::Disconnected;
 	
-	UPROPERTY(VisibleAnywhere, Category = "Client Details", meta = (DisplayName = "IP Address"))
+	UPROPERTY(VisibleAnywhere, Category = "Client", meta = (DisplayName = "IP Address"))
 	FString IPAddress;
 	
 	/** Name of the host of the UE client */
-	UPROPERTY(VisibleAnywhere, Category = "Client Details")
+	UPROPERTY(VisibleAnywhere, Category = "Client")
 	FString Hostname;
 
 	/** Name of the current project. */
-	UPROPERTY(VisibleAnywhere, Category = "Client Details")
+	UPROPERTY(VisibleAnywhere, Category = "Client")
 	FString ProjectName;
 	
 	/** Name of the current level opened. */
-	UPROPERTY(VisibleAnywhere, Category = "Client Details")
+	UPROPERTY(VisibleAnywhere, Category = "Client")
 	FString CurrentLevel;
 
 	/** If this is representing a LiveLinkHub instance in Hub mode, this holds the LiveLink provider name, otherwise it's empty. */

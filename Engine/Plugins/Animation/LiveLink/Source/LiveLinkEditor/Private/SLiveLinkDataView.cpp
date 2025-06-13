@@ -154,6 +154,7 @@ void SLiveLinkDataView::Construct(const FArguments& Args, FLiveLinkClient* InCli
 			]
 		]
 		+ SVerticalBox::Slot()
+		.Padding(FMargin(0.0, 2.0))
 		[
 			SNew(SWidgetSwitcher)
 			.WidgetIndex(this, &SLiveLinkDataView::GetDetailWidgetIndex)

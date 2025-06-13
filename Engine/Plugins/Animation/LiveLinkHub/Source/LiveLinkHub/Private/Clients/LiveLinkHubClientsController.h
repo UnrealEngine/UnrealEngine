@@ -69,7 +69,7 @@ public:
 		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 		DetailsViewArgs.ViewIdentifier = NAME_None;
 		DetailsViewArgs.bShowOptions = false;
-		DetailsViewArgs.bAllowSearch = false;
+		DetailsViewArgs.bAllowSearch = true;
 
 		FStructureDetailsViewArgs StructDetailsArgs;
 		StructDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructDetailsArgs, UEClientInfo);

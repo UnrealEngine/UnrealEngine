@@ -58,27 +58,8 @@ public:
 		TSharedRef<SWidget> SourcesListView = SNullWidget::NullWidget;
 		if (TSharedPtr<FLiveLinkPanelController> PanelController = WeakPanelController.Pin())
 		{
-			SourcesListView = PanelController->SourcesView->SourcesListView.ToSharedRef();
+			SourcesListView = PanelController->SourcesView->GetWidget();
 		}
-
-		TSharedRef<SWidget> CustomToolbarHeader = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(0.f, 5.f, 0.f, 5.f)
-			[
-				SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseForeground())
-					.Image(FSlateIcon("LiveLinkStyle", "LiveLinkHub.Sources.Icon").GetIcon())
-			]
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.Padding(FMargin(4.0, 2.0))
-			[
-				SNew(STextBlock)
-					.Font(DEFAULT_FONT("Regular", 14))
-					.Text(LOCTEXT("SourcesHeaderText", "Sources"))
-			];
-
 
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -90,7 +71,6 @@ public:
 					.ParentWindow(LiveLinkHubModule.GetLiveLinkHub()->GetRootWindow())
 					.ShowPresetPicker(false)
 					.ShowSettings(false)
-					.CustomHeader(CustomToolbarHeader)
 					.IsEnabled_Lambda([this]()
 						{
 							const FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
@@ -168,22 +148,10 @@ public:
 		TSharedRef<SWidget> SubjectsView = SNullWidget::NullWidget;
 		if (TSharedPtr<FLiveLinkPanelController> PanelController = WeakPanelController.Pin())
 		{
-			SubjectsView = PanelController->SubjectsView->SubjectsTreeView.ToSharedRef();
+			SubjectsView = PanelController->SubjectsView->GetWidget();
+			return SubjectsView;
 		}
-
-		return SNew(SSplitter)
-			.Orientation(EOrientation::Orient_Vertical)
-			+ SSplitter::Slot()
-			.Value(0.5f)
-			[
-				SubjectsView
-			]
-			+
-			SSplitter::Slot()
-			.Value(0.5f)
-			[
-				LiveLinkHubModule.GetSubjectController()->MakeSubjectView()
-			];
+		return SNullWidget::NullWidget;
 	}
 
 	virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override
@@ -194,6 +162,31 @@ public:
 private:
 	/** Panel controller used to get the list of subjects. */
 	TWeakPtr<FLiveLinkPanelController> WeakPanelController;
+};
+
+/** Tab summoner for the subject details tab. */
+struct FLiveLinkHubSubjectDetailsTabSummoner : public FWorkflowTabFactory
+{
+public:
+	FLiveLinkHubSubjectDetailsTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp)
+		: FWorkflowTabFactory(UE::LiveLinkHub::SubjectDetailsTabId, MoveTemp(InHostingApp))
+	{
+		TabLabel = LOCTEXT("SubjectDetailsTabLabel", "Subject Details");
+		TabIcon = FSlateIcon("LiveLinkStyle", "LiveLinkHub.Subjects.Icon");
+
+		bIsSingleton = true;
+	}
+
+	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override
+	{
+		FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		return LiveLinkHubModule.GetSubjectController()->MakeSubjectView();
+	}
+
+	virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override
+	{
+		return LOCTEXT("SubjectDetailsTabToolTip", "View details about the selected subject.");
+	}
 };
 
 
@@ -304,7 +297,7 @@ public:
 		: FLiveLinkHubApplicationMode("CreatorMode", LOCTEXT("CreatorModeLabel", "Live Data"), App)
 	{
 
-		TabLayout = FTabManager::NewLayout("LiveLinkHubCreatorMode_v1.1");
+		TabLayout = FTabManager::NewLayout("LiveLinkHubCreatorMode_v1.4");
 		const TSharedRef<FTabManager::FArea> MainWindowArea = FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal);
 
 		PanelController = MakeShared<FLiveLinkPanelController>(TAttribute<bool>::CreateRaw(this, &FLiveLinkHubCreatorAppMode::IsSourcePanelReadOnly));
@@ -328,7 +321,7 @@ public:
 					(
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.5f)
-						->SetHideTabWell(true)
+						->SetHideTabWell(false)
 						->AddTab(UE::LiveLinkHub::SourcesTabId, ETabState::OpenedTab)
 					)
 					->Split
@@ -351,6 +344,12 @@ public:
 						->AddTab(UE::LiveLinkHub::RecordingListTabId, ETabState::OpenedTab)
 						->SetForegroundTab(UE::LiveLinkHub::SubjectsTabId)
 					)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.5f)
+						->AddTab(UE::LiveLinkHub::SubjectDetailsTabId, ETabState::OpenedTab)
+					)
 				)
 				->Split
 				(
@@ -361,14 +360,14 @@ public:
 					(
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.5f)
-						->SetHideTabWell(true)
+						->SetHideTabWell(false)
 						->AddTab(UE::LiveLinkHub::ClientsTabId, ETabState::OpenedTab)
 					)
 					->Split
 					(
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.5f)
-						->SetHideTabWell(true)
+						->SetHideTabWell(false)
 						->AddTab(UE::LiveLinkHub::ClientDetailsTabId, ETabState::OpenedTab)
 					)
 				)
@@ -384,6 +383,7 @@ public:
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubSourcesTabSummoner>(App, PanelController));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubSourceDetailsTabSummoner>(App, PanelController));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubSubjectsTabSummoner>(App, PanelController));
+		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubSubjectDetailsTabSummoner>(App));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubPlaybackTabSummoner>(App));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubRecordingListTabSummoner>(App));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubClientsTabSummoner>(App));

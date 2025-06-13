@@ -2,6 +2,10 @@
 
 #include "LiveLinkClientPanelViews.h"
 
+#include "Algo/Accumulate.h"
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
+#include "Editor.h"
 #include "EditorFontGlyphs.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Commands/UICommandList.h"
@@ -14,15 +18,20 @@
 #include "LiveLinkSettings.h"
 #include "LiveLinkSubjectSettings.h"
 #include "LiveLinkTypes.h"
+#include "LiveLinkVirtualSubject.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SLiveLinkDataView.h"
+#include "SPositiveActionButton.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Input/STextEntryPopup.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
 
 
 #define LOCTEXT_NAMESPACE "LiveLinkClientPanel.PanelViews"
@@ -74,6 +83,289 @@ TSharedPtr<SLiveLinkDataView> CreateSubjectsDetailsView(FLiveLinkClient* InLiveL
 		.ReadOnly(bInReadOnly);
 }
 } // namespace UE::LiveLink
+
+
+/** Dialog to create a new virtual subject */
+class SVirtualSubjectCreateDialog : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SVirtualSubjectCreateDialog) {}
+
+		/** Pointer to the LiveLinkClient instance. */
+		SLATE_ARGUMENT(FLiveLinkClient*, LiveLinkClient)
+
+	SLATE_END_ARGS()
+
+	/** Constructs this widget with InArgs */
+	void Construct(const FArguments& InArgs)
+	{
+		static const FName DefaultVirtualSubjectName = TEXT("Virtual");
+
+		bOkClicked = false;
+		VirtualSubjectClass = nullptr;
+		LiveLinkClient = InArgs._LiveLinkClient;
+
+		check(LiveLinkClient);
+
+		int32 NumVirtualSubjects = Algo::TransformAccumulate(LiveLinkClient->GetSubjects(true, true), [this](const FLiveLinkSubjectKey& SubjectKey)
+			{
+				return LiveLinkClient->IsVirtualSubject(SubjectKey) ? 1 : 0;
+			}, 0);
+
+		VirtualSubjectName = DefaultVirtualSubjectName;
+
+		if (NumVirtualSubjects > 0)
+		{
+			VirtualSubjectName = *FString::Printf(TEXT("%s %d"), *DefaultVirtualSubjectName.ToString(), NumVirtualSubjects + 1);
+		}
+
+		//Default VirtualSubject Source should always exist
+		TArray<FGuid> Sources = LiveLinkClient->GetVirtualSources();
+		check(Sources.Num() > 0);
+		VirtualSourceGuid = Sources[0];
+
+		TSharedPtr<STextEntryPopup> TextEntry;
+		SAssignNew(TextEntry, STextEntryPopup)
+			.Label(LOCTEXT("AddVirtualSubjectName", "New Virtual Subject Name"))
+			.DefaultText(FText::FromName(VirtualSubjectName))
+			.OnTextChanged(this, &SVirtualSubjectCreateDialog::HandleAddVirtualSubjectChanged);
+
+		VirtualSubjectTextWidget = TextEntry;
+
+		ChildSlot
+			[
+				SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+					[
+						SNew(SBox)
+							[
+								SNew(SVerticalBox)
+								+SVerticalBox::Slot()
+								.HAlign(HAlign_Fill)
+								.AutoHeight()
+								[
+									TextEntry->AsShared()
+								]
+
+								+ SVerticalBox::Slot()
+								.FillHeight(1.0)
+								[
+									SNew(SBorder)
+										.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+										.Content()
+										[
+											SAssignNew(RoleClassPicker, SVerticalBox)
+										]
+								]
+
+								// Ok/Cancel buttons
+								+ SVerticalBox::Slot()
+								.AutoHeight()
+								.HAlign(HAlign_Right)
+								.VAlign(VAlign_Bottom)
+								.Padding(8)
+								[
+									SNew(SUniformGridPanel)
+										.SlotPadding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
+										.MinDesiredSlotWidth(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotWidth"))
+										.MinDesiredSlotHeight(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotHeight"))
+										+ SUniformGridPanel::Slot(0, 0)
+										[
+											SNew(SButton)
+												.HAlign(HAlign_Center)
+												.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
+												.OnClicked(this, &SVirtualSubjectCreateDialog::OkClicked)
+												.Text(LOCTEXT("AddVirtualSubjectAdd", "Add"))
+												.IsEnabled(this, &SVirtualSubjectCreateDialog::IsVirtualSubjectClassSelected)
+										]
+										+ SUniformGridPanel::Slot(1, 0)
+										[
+											SNew(SButton)
+												.HAlign(HAlign_Center)
+												.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
+												.OnClicked(this, &SVirtualSubjectCreateDialog::CancelClicked)
+												.Text(LOCTEXT("AddVirtualSubjectCancel", "Cancel"))
+										]
+								]
+							]
+					]
+			];
+
+		MakeRoleClassPicker();
+	}
+
+	bool IsVirtualSubjectClassSelected() const
+	{
+		return VirtualSubjectClass != nullptr;
+	}
+
+	bool ConfigureVirtualSubject()
+	{
+		TSharedRef<SWindow> Window = SNew(SWindow)
+			.Title(LOCTEXT("CreateVirtualSubjectCreation", "Create Virtual Subject"))
+			.ClientSize(FVector2D(400, 300))
+			.SupportsMinimize(false)
+			.SupportsMaximize(false)
+			[
+				AsShared()
+			];
+
+		PickerWindow = Window;
+
+		GEditor->EditorAddModalWindow(Window);
+
+		return bOkClicked;
+	}
+
+private:
+
+	/** Class filter to display virtual subjects classes for the role class picker.. */
+	class FLiveLinkRoleClassFilter : public IClassViewerFilter
+	{
+	public:
+		FLiveLinkRoleClassFilter() = default;
+
+		virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override
+		{
+			if (InClass->IsChildOf(ULiveLinkVirtualSubject::StaticClass()))
+			{
+				return InClass->GetDefaultObject<ULiveLinkVirtualSubject>()->GetRole() != nullptr && !InClass->HasAnyClassFlags(CLASS_Abstract | CLASS_HideDropDown | CLASS_Deprecated);
+			}
+			return false;
+		}
+
+		virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const IUnloadedBlueprintData > InUnloadedClassData, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override
+		{
+			return InUnloadedClassData->IsChildOf(ULiveLinkVirtualSubject::StaticClass());
+		}
+	};
+
+	/** Creates the combo menu for the role class */
+	void MakeRoleClassPicker()
+	{
+		// Load the classviewer module to display a class picker
+		FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
+
+		// Fill in options
+		FClassViewerInitializationOptions Options;
+		Options.Mode = EClassViewerMode::ClassPicker;
+
+		Options.ClassFilters.Add(MakeShared<FLiveLinkRoleClassFilter>());
+
+		RoleClassPicker->ClearChildren();
+		RoleClassPicker->AddSlot()
+			.AutoHeight()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("VirtualSubjectRole", "Virtual Subject Role:"))
+					.ShadowOffset(FVector2D(1.0f, 1.0f))
+			];
+
+		RoleClassPicker->AddSlot()
+			[
+				ClassViewerModule.CreateClassViewer(Options, FOnClassPicked::CreateSP(this, &SVirtualSubjectCreateDialog::OnClassPicked))
+			];
+	}
+
+	/** Handler for when a parent class is selected */
+	void OnClassPicked(UClass* ChosenClass)
+	{
+		VirtualSubjectClass = ChosenClass;
+	}
+
+	/** Handler for when ok is clicked */
+	FReply OkClicked()
+	{
+		if (LiveLinkClient)
+		{
+			const FLiveLinkSubjectKey NewVirtualSubjectKey(VirtualSourceGuid, VirtualSubjectName);
+			LiveLinkClient->AddVirtualSubject(NewVirtualSubjectKey, VirtualSubjectClass);
+		}
+
+		CloseDialog(true);
+
+		return FReply::Handled();
+	}
+
+	/** Close the role picker window. */
+	void CloseDialog(bool bWasPicked = false)
+	{
+		bOkClicked = bWasPicked;
+		if (PickerWindow.IsValid())
+		{
+			PickerWindow.Pin()->RequestDestroyWindow();
+		}
+	}
+
+	/** Handler for when cancel is clicked */
+	FReply CancelClicked()
+	{
+		CloseDialog();
+		return FReply::Handled();
+	}
+
+	/** Handles closing the role picker window when pressing escape. */
+	FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+	{
+		if (InKeyEvent.GetKey() == EKeys::Escape)
+		{
+			CloseDialog();
+			return FReply::Handled();
+		}
+		return SWidget::OnKeyDown(MyGeometry, InKeyEvent);
+	}
+
+	/** Handles setting the error when changing the name of a new virtual subject. */
+	void HandleAddVirtualSubjectChanged(const FText& NewSubjectName)
+	{
+		TSharedPtr<STextEntryPopup> VirtualSubjectTextWidgetPin = VirtualSubjectTextWidget.Pin();
+		if (VirtualSubjectTextWidgetPin.IsValid())
+		{
+			TArray<FLiveLinkSubjectKey> SubjectKey = LiveLinkClient->GetSubjects(true, true);
+			FName SubjectName = *NewSubjectName.ToString();
+			const FLiveLinkSubjectKey ThisSubjectKey(VirtualSourceGuid, SubjectName);
+
+			if (SubjectName.IsNone())
+			{
+				VirtualSubjectTextWidgetPin->SetError(LOCTEXT("VirtualInvalidName", "Invalid Virtual Subject"));
+			}
+			else if (SubjectKey.FindByPredicate([ThisSubjectKey](const FLiveLinkSubjectKey& Key) { return Key == ThisSubjectKey; }))
+			{
+				VirtualSubjectTextWidgetPin->SetError(LOCTEXT("VirtualExistingName", "Subject already exist"));
+			}
+			else
+			{
+				VirtualSubjectName = SubjectName;
+				VirtualSubjectTextWidgetPin->SetError(FText::GetEmpty());
+			}
+		}
+	}
+
+private:
+	/** Cached livelink client. */
+	FLiveLinkClient* LiveLinkClient;
+
+	/** Holds the text entry widget to name a virtual subject. */
+	TWeakPtr<STextEntryPopup> VirtualSubjectTextWidget;
+
+	/** A pointer to the window that is asking the user to select a role class */
+	TWeakPtr<SWindow> PickerWindow;
+
+	/** The container for the role Class picker */
+	TSharedPtr<SVerticalBox> RoleClassPicker;
+
+	/** The virtual subject's class */
+	TSubclassOf<ULiveLinkVirtualSubject> VirtualSubjectClass;
+
+	/** Selected source guid */
+	FGuid VirtualSourceGuid;
+
+	/** The virtual subject's name */
+	FName VirtualSubjectName;
+
+	/** True if Ok was clicked */
+	bool bOkClicked;
+};
 
 FGuid FLiveLinkSourceUIEntry::GetGuid() const
 {
@@ -471,7 +763,27 @@ FLiveLinkSourcesView::FLiveLinkSourcesView(FLiveLinkClient* InLiveLinkClient, TS
 	, OnSourceSelectionChangedDelegate(MoveTemp(InOnSourceSelectionChanged))
 	, bReadOnly(MoveTemp(bInReadOnly))
 {
+	TArray<UClass*> Results;
+	GetDerivedClasses(ULiveLinkSourceFactory::StaticClass(), Results, true);
+	for (UClass* SourceFactory : Results)
+	{
+		if (!SourceFactory->HasAllClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) && CastChecked<ULiveLinkSourceFactory>(SourceFactory->GetDefaultObject())->IsEnabled())
+		{
+			Factories.Add(NewObject<ULiveLinkSourceFactory>(GetTransientPackage(), SourceFactory));
+		}
+	}
+
+	Algo::StableSort(Factories, [](ULiveLinkSourceFactory* LHS, ULiveLinkSourceFactory* RHS)
+	{
+		return LHS->GetSourceDisplayName().CompareTo(RHS->GetSourceDisplayName()) <= 0;
+	});
+
 	CreateSourcesListView(InCommandList);
+}
+
+FLiveLinkSourcesView::~FLiveLinkSourcesView()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 }
 
 TSharedRef<ITableRow> FLiveLinkSourcesView::MakeSourceListViewWidget(FLiveLinkSourceUIEntryPtr Entry, const TSharedRef<STableViewBase>& OwnerTable) const
@@ -489,28 +801,66 @@ void FLiveLinkSourcesView::OnSourceListSelectionChanged(FLiveLinkSourceUIEntryPt
 
 void FLiveLinkSourcesView::CreateSourcesListView(const TSharedPtr<FUICommandList>& InCommandList)
 {
-	SAssignNew(SourcesListView, SLiveLinkSourceListView, bReadOnly)
-		.ListItemsSource(&SourceData)
-		.SelectionMode(ESelectionMode::Single)
-		.OnGenerateRow_Raw(this, &FLiveLinkSourcesView::MakeSourceListViewWidget)
-		.OnContextMenuOpening_Raw(this, &FLiveLinkSourcesView::OnSourceConstructContextMenu, InCommandList)
-		.OnSelectionChanged_Raw(this, &FLiveLinkSourcesView::OnSourceListSelectionChanged)
-		.HeaderRow
-		(
-			SNew(SHeaderRow)
-			+ SHeaderRow::Column(SourceListUI::TypeColumnName)
-			.FillWidth(25.f)
-			.DefaultLabel(LOCTEXT("TypeColumnHeaderName", "Source Type"))
-			+ SHeaderRow::Column(SourceListUI::MachineColumnName)
-			.FillWidth(25.f)
-			.DefaultLabel(LOCTEXT("MachineColumnHeaderName", "Source Machine"))
-			+ SHeaderRow::Column(SourceListUI::StatusColumnName)
-			.FillWidth(50.f)
-			.DefaultLabel(LOCTEXT("StatusColumnHeaderName", "Status"))
-			+ SHeaderRow::Column(SourceListUI::ActionsColumnName)
-			.ManualWidth(20.f)
-			.DefaultLabel(FText())
-		);
+	SAssignNew(HostWidget, SVerticalBox)
+	+SVerticalBox::Slot()
+	.Padding(FMargin(4.0, 4.0, 4.0, 6.0))
+	.MinHeight(29)
+	.AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(4.0, 2.0))
+		.FillWidth(1.0f)
+		[
+			SAssignNew(FilterSearchBox, SLiveLinkFilterSearchBox<FLiveLinkSourceUIEntryPtr>)
+			.ItemSource(&SourceData)
+			.OnGatherItems_Lambda([this](TArray<FLiveLinkSourceUIEntryPtr>& Items)
+				{
+					Items.Append(SourceData);
+				})
+			.OnUpdateFilteredList_Lambda([this](const TArray<FLiveLinkSourceUIEntryPtr>& FilteredItems)
+				{
+					FilteredList = FilteredItems;
+					SourcesListView->RequestListRefresh();
+				})
+		]
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(4.0, 2.0))
+		.AutoWidth()
+		[
+			SNew(SPositiveActionButton)
+			.OnGetMenuContent_Raw(this, &FLiveLinkSourcesView::OnGenerateSourceMenu)
+			.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
+			.Text(LOCTEXT("AddSource", "Add Source"))
+			.ToolTipText(LOCTEXT("AddSource_ToolTip", "Add a new Live Link source"))
+		]
+	]
+	+SVerticalBox::Slot()
+	.AutoHeight()
+	[
+		SAssignNew(SourcesListView, SLiveLinkSourceListView, bReadOnly)
+			.ListItemsSource(&FilteredList)
+			.SelectionMode(ESelectionMode::Single)
+			.OnGenerateRow_Raw(this, &FLiveLinkSourcesView::MakeSourceListViewWidget)
+			.OnContextMenuOpening_Raw(this, &FLiveLinkSourcesView::OnSourceConstructContextMenu, InCommandList)
+			.OnSelectionChanged_Raw(this, &FLiveLinkSourcesView::OnSourceListSelectionChanged)
+			.HeaderRow
+			(
+				SNew(SHeaderRow)
+				+ SHeaderRow::Column(SourceListUI::TypeColumnName)
+				.FillWidth(25.f)
+				.DefaultLabel(LOCTEXT("TypeColumnHeaderName", "Source Type"))
+				+ SHeaderRow::Column(SourceListUI::MachineColumnName)
+				.FillWidth(25.f)
+				.DefaultLabel(LOCTEXT("MachineColumnHeaderName", "Source Machine"))
+				+ SHeaderRow::Column(SourceListUI::StatusColumnName)
+				.FillWidth(50.f)
+				.DefaultLabel(LOCTEXT("StatusColumnHeaderName", "Status"))
+				+ SHeaderRow::Column(SourceListUI::ActionsColumnName)
+				.ManualWidth(20.f)
+				.DefaultLabel(FText())
+			)
+	];
 }
 
 TSharedPtr<SWidget> FLiveLinkSourcesView::OnSourceConstructContextMenu(TSharedPtr<FUICommandList> InCommandList)
@@ -536,9 +886,15 @@ TSharedPtr<SWidget> FLiveLinkSourcesView::OnSourceConstructContextMenu(TSharedPt
 	return MenuBuilder.MakeWidget();
 }
 
+TSharedRef<SWidget> FLiveLinkSourcesView::GetWidget()
+{
+	return HostWidget.ToSharedRef();
+}
+
 void FLiveLinkSourcesView::RefreshSourceData(bool bRefreshUI)
 {
 	SourceData.Reset();
+	FilteredList.Reset();
 
 	for (FGuid SourceGuid : Client->GetDisplayableSources())
 	{
@@ -546,9 +902,9 @@ void FLiveLinkSourcesView::RefreshSourceData(bool bRefreshUI)
 	}
 	SourceData.Sort([](const FLiveLinkSourceUIEntryPtr& LHS, const FLiveLinkSourceUIEntryPtr& RHS) { return LHS->GetMachineName().CompareTo(RHS->GetMachineName()) < 0; });
 
-	if (bRefreshUI)
+	if (bRefreshUI && FilterSearchBox)
 	{
-		SourcesListView->RequestListRefresh();
+		FilterSearchBox->Update();
 	}
 }
 
@@ -700,7 +1056,10 @@ void FLiveLinkSubjectsView::RefreshSubjects()
 				}
 			}
 
-			SubjectsTreeView->RequestTreeRefresh();
+			if (FilterSearchBox)
+			{
+				FilterSearchBox->Update();
+			}
 		}
 	}
 }
@@ -723,10 +1082,55 @@ void FLiveLinkSubjectsView::HandlePauseSubject()
 	}
 }
 
+TSharedRef<SWidget> FLiveLinkSubjectsView::GetWidget()
+{
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(FMargin(4.0, 8.0, 4.0, 6.0))
+		.MinHeight(29)
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(FMargin(4.0, 2.0))
+				.FillWidth(1.0f)
+				[
+					SAssignNew(FilterSearchBox, SLiveLinkFilterSearchBox<FLiveLinkSubjectUIEntryPtr>)
+						.ItemSource(&SubjectData)
+						.OnGatherItems_Lambda([this](TArray<FLiveLinkSubjectUIEntryPtr>& Items)
+							{
+								for (FLiveLinkSubjectUIEntryPtr Source : SubjectData)
+								{
+									for (FLiveLinkSubjectUIEntryPtr Subject : Source->Children)
+									{
+										Items.Add(Subject);
+									}
+								}
+							})
+						.OnUpdateFilteredList_Lambda([this](const TArray<FLiveLinkSubjectUIEntryPtr>& FilteredItems) 
+							{
+								FilteredList = FilteredItems;
+
+								for (const FLiveLinkSubjectUIEntryPtr& Item : FilteredList)
+								{
+									SubjectsTreeView->SetItemExpansion(Item, true);
+								}
+
+								SubjectsTreeView->RequestListRefresh();
+							})
+				]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SubjectsTreeView.ToSharedRef()
+		];
+}
+
 void FLiveLinkSubjectsView::CreateSubjectsTreeView(const TSharedPtr<FUICommandList>& InCommandList)
 {
 	SAssignNew(SubjectsTreeView, SLiveLinkSubjectsTreeView, bReadOnly)
-		.TreeItemsSource(&SubjectData)
+		.TreeItemsSource(&FilteredList)
 		.OnGenerateRow_Raw(this, &FLiveLinkSubjectsView::MakeTreeRowWidget)
 		.OnGetChildren_Raw(this, &FLiveLinkSubjectsView::GetChildrenForInfo)
 		.OnSelectionChanged_Raw(this, &FLiveLinkSubjectsView::OnSubjectSelectionChanged)
@@ -784,5 +1188,147 @@ bool FLiveLinkSubjectsView::IsSelectedSubjectPaused() const
 	}
 	return false;
 }
+
+TSharedRef<SWidget> FLiveLinkSourcesView::OnGenerateSourceMenu()
+{
+	const bool CloseAfterSelection = true;
+	FMenuBuilder MenuBuilder(CloseAfterSelection, NULL);
+
+	MenuBuilder.BeginSection("SourceSection", LOCTEXT("Sources", "Live Link Sources"));
+
+	for (int32 FactoryIndex = 0; FactoryIndex < Factories.Num(); ++FactoryIndex)
+	{
+		ULiveLinkSourceFactory* FactoryInstance = Factories[FactoryIndex];
+		if (FactoryInstance)
+		{
+			ULiveLinkSourceFactory::EMenuType MenuType = FactoryInstance->GetMenuType();
+
+			if (MenuType == ULiveLinkSourceFactory::EMenuType::SubPanel)
+			{
+				MenuBuilder.AddMenuEntry(
+					FactoryInstance->GetSourceDisplayName(),
+					FactoryInstance->GetSourceTooltip(),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &FLiveLinkSourcesView::OpenCreateMenuWindow, FactoryIndex)
+					),
+					NAME_None,
+					EUserInterfaceActionType::Button);
+			}
+			else if (MenuType == ULiveLinkSourceFactory::EMenuType::MenuEntry)
+			{
+				MenuBuilder.AddMenuEntry(
+					FactoryInstance->GetSourceDisplayName(),
+					FactoryInstance->GetSourceTooltip(),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &FLiveLinkSourcesView::ExecuteCreateSource, FactoryIndex)
+					),
+					NAME_None,
+					EUserInterfaceActionType::Button);
+			}
+			else
+			{
+				MenuBuilder.AddMenuEntry(
+					FactoryInstance->GetSourceDisplayName(),
+					FactoryInstance->GetSourceTooltip(),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction(),
+						FCanExecuteAction::CreateLambda([]() { return false; })
+					),
+					NAME_None,
+					EUserInterfaceActionType::Button);
+			}
+		}
+	}
+
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection("VirtualSourceSection", LOCTEXT("VirtualSources", "Live Link VirtualSubject Sources"));
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("AddVirtualSubject", "Add Virtual Subject"),
+		LOCTEXT("AddVirtualSubject_Tooltip", "Adds a new virtual subject to Live Link. Instead of coming from a source a virtual subject is a combination of 2 or more real subjects"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FLiveLinkSourcesView::AddVirtualSubject)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button);
+
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+void FLiveLinkSourcesView::OpenCreateMenuWindow(int32 FactoryIndex)
+{
+	if (Factories.IsValidIndex(FactoryIndex))
+	{
+		if (ULiveLinkSourceFactory* FactoryInstance = Factories[FactoryIndex])
+		{
+			TSharedPtr<SWidget> Widget = FactoryInstance->BuildCreationPanel(ULiveLinkSourceFactory::FOnLiveLinkSourceCreated::CreateSP(this, &FLiveLinkSourcesView::OnSourceCreated, TSubclassOf<ULiveLinkSourceFactory>(FactoryInstance->GetClass())));
+			if (Widget.IsValid())
+			{
+				FText CreateText = FText::Format(LOCTEXT("CreateSourceLabel", "Create {0} connection"), FactoryInstance->GetSourceDisplayName());
+				SourceCreationWindow = SNew(SWindow)
+					.Title(CreateText)
+					.ClientSize(FVector2D(400, 150))
+					.SizingRule(ESizingRule::Autosized)
+					.SupportsMinimize(false)
+					.SupportsMaximize(false)
+					[
+						Widget.ToSharedRef()
+					];
+
+				GEditor->EditorAddModalWindow(SourceCreationWindow.ToSharedRef());
+			}
+		}
+	}
+}
+
+void FLiveLinkSourcesView::ExecuteCreateSource(int32 FactoryIndex)
+{
+	if (Factories.IsValidIndex(FactoryIndex))
+	{
+		if (ULiveLinkSourceFactory* FactoryInstance = Factories[FactoryIndex])
+		{
+			OnSourceCreated(FactoryInstance->CreateSource(FString()), FString(), FactoryInstance->GetClass());
+		}
+	}
+}
+
+void FLiveLinkSourcesView::OnSourceCreated(TSharedPtr<ILiveLinkSource> NewSource, FString ConnectionString, TSubclassOf<ULiveLinkSourceFactory> Factory)
+{
+	if (NewSource.IsValid())
+	{
+		FGuid NewSourceGuid = Client->AddSource(NewSource);
+		if (NewSourceGuid.IsValid())
+		{
+			if (ULiveLinkSourceSettings* Settings = Client->GetSourceSettings(NewSourceGuid))
+			{
+				Settings->ConnectionString = ConnectionString;
+				Settings->Factory = Factory;
+			}
+		}
+	}
+
+	if (SourceCreationWindow)
+	{
+		SourceCreationWindow->RequestDestroyWindow();
+		SourceCreationWindow.Reset();
+	}
+}
+
+void FLiveLinkSourcesView::AddVirtualSubject()
+{
+	TSharedRef<SVirtualSubjectCreateDialog> Dialog =
+		SNew(SVirtualSubjectCreateDialog)
+		.LiveLinkClient(Client);
+
+	Dialog->ConfigureVirtualSubject();
+}
+
 
 #undef LOCTEXT_NAMESPACE /**LiveLinkClientPanel*/

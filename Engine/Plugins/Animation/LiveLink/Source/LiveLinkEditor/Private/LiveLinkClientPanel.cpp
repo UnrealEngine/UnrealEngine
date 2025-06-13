@@ -86,24 +86,25 @@ void SLiveLinkClientPanel::Construct(const FArguments& Args, FLiveLinkClient* In
 					[
 						SNew(SSplitter)
 						.Orientation(EOrientation::Orient_Vertical)
-						+SSplitter::Slot()
-						.Value(0.25f)
+						+ SSplitter::Slot()
+						.Value(0.5f)
 						[
 							SNew(SBorder)
+							.Clipping(EWidgetClipping::ClipToBounds)
 							.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 							.Padding(FMargin(4.0f, 4.0f))
 							[
-								PanelController->SourcesView->SourcesListView.ToSharedRef()
+								PanelController->SourcesView->GetWidget()
 							]
 						]
-						+SSplitter::Slot()
-						.Value(0.75f)
+						+ SSplitter::Slot()
 						[
 							SNew(SBorder)
+							.Clipping(EWidgetClipping::ClipToBounds)
 							.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 							.Padding(FMargin(4.0f, 4.0f))
 							[
-								PanelController->SubjectsView->SubjectsTreeView.ToSharedRef()
+								PanelController->SubjectsView->GetWidget()
 							]
 						]
 					]
