@@ -89,10 +89,16 @@ private:
 
 #if IAS_WITH_STATISTICS
 
+	void OnApplicationResume();
+
 	void UpdateCSVValues();
 	void PrintPeriodicLogging();
 
 	void PrintOnScreenStatistics(FCoreDelegates::FSeverityMessageMap& OutMessages);
+
+	FDelegateHandle OnApplicationResumeHandle;
+	FDelegateHandle EndFrameDelegateHandle;
+	FDelegateHandle OnScreenDelegateHandle;
 
 	const FBackendStatus& BackendStatus;
 #endif //IAS_WITH_STATISTICS

@@ -292,6 +292,7 @@ FCounterAtomicInt		GCacheReadBytes(TEXT("Ias/CacheReadBytes"), TraceCounterDispl
 FCounterAtomicInt		GCacheRejectBytes(TEXT("Ias/CachePutRejectBytes"), TraceCounterDisplayHint_Memory);
 
 // http stats
+int64					GAppResumeCount = 0;
 bool					GHttpDistributedEndpointResolved = false;
 FCounterInt				GHttpConnectCount(TEXT("Ias/HttpConnectCount"), TraceCounterDisplayHint_None);
 FCounterInt				GHttpDisconnectCount(TEXT("Ias/HttpDisconnectCount"), TraceCounterDisplayHint_None);
@@ -482,8 +483,6 @@ static FInstallCacheAnalytics InstallCacheAnalytics;
 
 ////////////////////////////////////////////////////////////////////////////////
 static FOnDemandIoBackendStats* GStatistics = nullptr;
-static FDelegateHandle GStatisticsEndFrameDelegateHandle;
-static FDelegateHandle GStatisticsOnScreenDelegateHandle;
 
 FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 	: BackendStatus(InStatus)
@@ -492,14 +491,17 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 
 	check(GStatistics == nullptr);
 	GStatistics = this;
-	GStatisticsEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddLambda([this]()
+
+	OnApplicationResumeHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddRaw(this, &FOnDemandIoBackendStats::OnApplicationResume);
+
+	EndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddLambda([this]()
 	{
 		UpdateCSVValues();
 		PrintPeriodicLogging();
 	});
 
 #if UE_ENABLE_ONSCREEN_STATISTICS
-	GStatisticsOnScreenDelegateHandle = FCoreDelegates::OnGetOnScreenMessages.AddLambda(
+	OnScreenDelegateHandle = FCoreDelegates::OnGetOnScreenMessages.AddLambda(
 		[this] (FCoreDelegates::FSeverityMessageMap& OutMessages)
 		{
 			if (!GIasDisplayOnScreenStatistics)
@@ -514,8 +516,10 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 
 FOnDemandIoBackendStats::~FOnDemandIoBackendStats()
 {
-	FCoreDelegates::OnEndFrame.Remove(GStatisticsEndFrameDelegateHandle);
-	FCoreDelegates::OnGetOnScreenMessages.Remove(GStatisticsOnScreenDelegateHandle);
+	FCoreDelegates::OnEndFrame.Remove(OnApplicationResumeHandle);
+	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
+	FCoreDelegates::OnGetOnScreenMessages.Remove(OnScreenDelegateHandle);
+
 	GStatistics = nullptr;
 }
 
@@ -781,9 +785,12 @@ void FOnDemandIoBackendStats::ReportGeneralAnalytics(TArray<FAnalyticsEventAttri
 	// not since with the current system we are unable to specify our own analytics payload.
 
 	AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+		, TEXT("IasAppResumeCount"), GAppResumeCount
 		, TEXT("IasHttpDistributedEndpointResolved"), GHttpDistributedEndpointResolved
 		, TEXT("IasHttpHasEverConnected"), GHttpConnectCount.Get() > 0 // Report if the system has ever actually managed to make a connection
 	);
+
+	GAppResumeCount = 0;
 }
 
 void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
@@ -1202,6 +1209,11 @@ void FOnDemandIoBackendStats::OnHttpRequestStarted()
 void FOnDemandIoBackendStats::OnHttpRequestCompleted()
 {
 	--GHttpNumConcurrentRequests;
+}
+
+void FOnDemandIoBackendStats::OnApplicationResume()
+{
+	++GAppResumeCount;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
