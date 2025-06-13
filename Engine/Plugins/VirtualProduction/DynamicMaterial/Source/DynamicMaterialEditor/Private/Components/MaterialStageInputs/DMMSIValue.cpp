@@ -475,7 +475,11 @@ void UDMMaterialStageInputValue::GenerateExpressions(const TSharedRef<FDMMateria
 	{
 		return;
 	}
-	check(Value);
+	
+	if (!Value)
+	{
+		return;
+	}
 
 	Value->GenerateExpression(InBuildState);
 	InBuildState->AddStageSourceExpressions(this, InBuildState->GetValueExpressions(Value));

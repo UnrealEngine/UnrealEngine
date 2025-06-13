@@ -12,6 +12,7 @@
 #include "Components/MaterialStageInputs/DMMSIValue.h"
 #include "Containers/ArrayView.h"
 #include "DMDefs.h"
+#include "DynamicMaterialEditorModule.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionComponentMask.h"
@@ -19,6 +20,7 @@
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Model/DMMaterialBuildState.h"
 #include "Model/DMMaterialBuildUtils.h"
@@ -759,8 +761,22 @@ int32 UDMMaterialStageThroughput::ResolveInputChannel(const TSharedRef<FDMMateri
 		InputValue->GenerateExpressions(InBuildState);
 
 		OutExpressions.Append(InBuildState->GetStageSourceExpressions(InputValue));
-		check(!OutExpressions.IsEmpty());
-		LastExpression = OutExpressions.Last();
+		
+		if (OutExpressions.IsEmpty())
+		{
+			UE_LOG(LogDynamicMaterialEditor, Error, TEXT("No expressions generated!"));
+
+			UMaterialExpressionScalarParameter* NewExpression = InBuildState->GetBuildUtils().CreateExpression<UMaterialExpressionScalarParameter>(
+				UE_DM_NodeComment_Default
+			);
+
+			NewExpression->DefaultValue = 0.f;
+			LastExpression = NewExpression;
+		}
+		else
+		{
+			LastExpression = OutExpressions.Last();
+		}
 
 		InputSourceOutputConnectors = &(InputValue->GetOutputConnectors());
 		check(InputSourceOutputConnectors->IsValidIndex(OutChannel.OutputIndex));
