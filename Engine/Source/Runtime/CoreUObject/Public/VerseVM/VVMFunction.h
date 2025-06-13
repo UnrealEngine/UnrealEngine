@@ -8,6 +8,7 @@
 #include "VVMFalse.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VVMScope.h"
+#include "VVMVerse.h"
 
 namespace Verse
 {
@@ -32,11 +33,11 @@ struct VFunction : VHeapValue
 	/// The lexical scope that this function is allocated with. This includes all lexical captures, including `(super:)`.
 	TWriteBarrier<VScope> ParentScope;
 
-	FORCEINLINE FOpResult Invoke(FRunningContext Context, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg = nullptr)
+	V_FORCEINLINE FOpResult Invoke(FRunningContext Context, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg = nullptr)
 	{
 		return InvokeWithSelf(Context, Self.Get(), Argument, NamedArg);
 	}
-	FORCEINLINE FOpResult Invoke(FRunningContext Context, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs = nullptr, Args* NamedArgVals = nullptr)
+	V_FORCEINLINE FOpResult Invoke(FRunningContext Context, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs = nullptr, Args* NamedArgVals = nullptr)
 	{
 		return InvokeWithSelf(Context, Self.Get(), MoveTemp(Arguments), NamedArgs, NamedArgVals);
 	}

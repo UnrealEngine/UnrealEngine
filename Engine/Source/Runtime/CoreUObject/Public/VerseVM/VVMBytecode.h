@@ -10,6 +10,7 @@
 #include "VVMBytecodeOps.h"
 #include "VVMLocation.h"
 #include "VVMMarkStackVisitor.h"
+#include "VVMVerse.h"
 
 namespace Verse
 {
@@ -191,16 +192,16 @@ struct FValueOperand
 		check(IsConstant());
 	}
 
-	FORCEINLINE bool IsRegister() const { return Index < UNINITIALIZED; }
-	FORCEINLINE bool IsConstant() const { return UNINITIALIZED < Index; }
+	V_FORCEINLINE bool IsRegister() const { return Index < UNINITIALIZED; }
+	V_FORCEINLINE bool IsConstant() const { return UNINITIALIZED < Index; }
 
-	inline FRegisterIndex& AsRegister()
+	V_FORCEINLINE FRegisterIndex& AsRegister()
 	{
 		checkSlow(IsRegister());
 		return Register;
 	}
 
-	inline FConstantIndex AsConstant() const
+	V_FORCEINLINE FConstantIndex AsConstant() const
 	{
 		checkSlow(IsConstant());
 		return FConstantIndex{~Index};

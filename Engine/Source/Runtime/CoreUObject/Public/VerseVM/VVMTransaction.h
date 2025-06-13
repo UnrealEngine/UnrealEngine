@@ -10,6 +10,7 @@
 #include "VVMContext.h"
 #include "VVMLog.h"
 #include "VVMPtrVariant.h"
+#include "VVMVerse.h"
 #include "VVMWriteBarrier.h"
 #include <Containers/Array.h>
 #include <Containers/Set.h>
@@ -90,9 +91,9 @@ struct FTransactionLog
 	uint32 LogCapacity = InitialCapacity;
 
 private:
-	FORCEINLINE bool IsInline() { return Table == InlineTable; }
+	V_FORCEINLINE bool IsInline() { return Table == InlineTable; }
 
-	FORCEINLINE bool ShouldGrowTable()
+	V_FORCEINLINE bool ShouldGrowTable()
 	{
 		return 2 * Num > TableCapacity;
 	}

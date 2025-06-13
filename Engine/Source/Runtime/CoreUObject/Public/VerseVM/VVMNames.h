@@ -6,6 +6,7 @@
 #include "Containers/Utf8String.h"
 #include "CoreMinimal.h"
 #include "VerseVM/VVMPackageTypes.h"
+#include "VerseVM/VVMVerse.h"
 
 namespace Verse::Names
 {
@@ -45,18 +46,18 @@ COREUOBJECT_API FString DecodeName(FStringView Path);
 //--------------------------------------------------------------------------------------------------------------------
 
 // Create Get methods to return the given constant strings
-#define UE_MAKE_CONSTANT_STRING_METHODS(Name, Text)   \
-	template <typename CharType>                      \
-	const CharType* Get##Name();                      \
-	template <>                                       \
-	FORCEINLINE const UTF8CHAR* Get##Name<UTF8CHAR>() \
-	{                                                 \
-		return UTF8TEXT(Text);                        \
-	}                                                 \
-	template <>                                       \
-	FORCEINLINE const TCHAR* Get##Name<TCHAR>()       \
-	{                                                 \
-		return TEXT(Text);                            \
+#define UE_MAKE_CONSTANT_STRING_METHODS(Name, Text)     \
+	template <typename CharType>                        \
+	const CharType* Get##Name();                        \
+	template <>                                         \
+	V_FORCEINLINE const UTF8CHAR* Get##Name<UTF8CHAR>() \
+	{                                                   \
+		return UTF8TEXT(Text);                          \
+	}                                                   \
+	template <>                                         \
+	V_FORCEINLINE const TCHAR* Get##Name<TCHAR>()       \
+	{                                                   \
+		return TEXT(Text);                              \
 	}
 
 UE_MAKE_CONSTANT_STRING_METHODS(VerseSubPath, "_Verse")

@@ -15,10 +15,11 @@
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMVerse.h"
 
 namespace Verse
 {
-inline VValue VRestValue::Get(FAllocationContext Context)
+V_FORCEINLINE VValue VRestValue::Get(FAllocationContext Context)
 {
 	if (UNLIKELY(Value.Get().IsRoot()))
 	{
@@ -27,7 +28,7 @@ inline VValue VRestValue::Get(FAllocationContext Context)
 	return Value.Get().Follow();
 }
 
-inline VValue VRestValue::GetTransactionally(FAllocationContext Context)
+V_FORCEINLINE VValue VRestValue::GetTransactionally(FAllocationContext Context)
 {
 	if (UNLIKELY(Value.Get().IsRoot()))
 	{
@@ -83,7 +84,7 @@ inline VValue VValue::FromBool(bool Bool)
 	return Bool ? VValue(GlobalTrue()) : VValue(GlobalFalse());
 }
 
-inline VValue VValue::Follow() const
+V_FORCEINLINE VValue VValue::Follow() const
 {
 	checkSlow(!IsRoot());
 	if (UNLIKELY(IsPlaceholder()))

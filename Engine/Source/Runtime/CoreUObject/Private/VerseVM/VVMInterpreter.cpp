@@ -55,6 +55,7 @@
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVar.h"
+#include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseException.h"
 #include <stdio.h>
 
@@ -399,7 +400,7 @@ class FInterpreter
 		return _FailureContext;
 	}
 
-	FORCEINLINE VValue GetOperand(FValueOperand Operand)
+	V_FORCEINLINE VValue GetOperand(FValueOperand Operand)
 	{
 		if (Operand.IsRegister())
 		{
@@ -782,7 +783,7 @@ class FInterpreter
 		return Def(GetOperand(ResultSlot), Value);
 	}
 
-	FORCEINLINE static bool Def(FRunningContext Context, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	V_FORCEINLINE static bool Def(FRunningContext Context, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		// TODO: This needs to consider split depth eventually.
 		if (LIKELY(ResultSlot.CanDefQuickly()))
@@ -793,12 +794,12 @@ class FInterpreter
 		return Def(Context, ResultSlot.Get(Context), Value, SuspensionsToFire);
 	}
 
-	FORCEINLINE bool Def(VRestValue& ResultSlot, VValue Value)
+	V_FORCEINLINE bool Def(VRestValue& ResultSlot, VValue Value)
 	{
 		return Def(Context, ResultSlot, Value, UnblockedSuspensionQueue);
 	}
 
-	FORCEINLINE bool Def(FRegisterIndex ResultSlot, VValue Value)
+	V_FORCEINLINE bool Def(FRegisterIndex ResultSlot, VValue Value)
 	{
 		return Def(State.Frame->Registers[ResultSlot.Index], Value);
 	}

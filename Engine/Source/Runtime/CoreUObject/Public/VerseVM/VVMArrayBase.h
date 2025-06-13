@@ -14,6 +14,7 @@
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMLog.h"
+#include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
@@ -472,8 +473,8 @@ public:
 		}
 
 		// Don't need to worry about the data-type here as we are just doing pointer comparison
-		FORCEINLINE bool operator==(const FConstIterator& Rhs) const { return Barrier == Rhs.Barrier; }
-		FORCEINLINE bool operator!=(const FConstIterator& Rhs) const { return Barrier != Rhs.Barrier; }
+		V_FORCEINLINE bool operator==(const FConstIterator& Rhs) const { return Barrier == Rhs.Barrier; }
+		V_FORCEINLINE bool operator!=(const FConstIterator& Rhs) const { return Barrier != Rhs.Barrier; }
 
 		inline FConstIterator& operator++()
 		{

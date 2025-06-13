@@ -9,6 +9,7 @@
 #include "Templates/Function.h"
 #include "UObject/ReferenceToken.h"
 #include "VerseVM/VVMOpResult.h"
+#include "VerseVM/VVMVerse.h"
 #include <type_traits>
 
 namespace Verse
@@ -186,12 +187,12 @@ struct VCppClassInfo
 		return false;
 	}
 
-	FORCEINLINE void VisitReferences(VCell* This, FMarkStackVisitor& Visitor)
+	V_FORCEINLINE void VisitReferences(VCell* This, FMarkStackVisitor& Visitor)
 	{
 		MarkReferencesImpl(This, Visitor);
 	}
 
-	FORCEINLINE void VisitReferences(VCell* This, FAbstractVisitor& Visitor)
+	V_FORCEINLINE void VisitReferences(VCell* This, FAbstractVisitor& Visitor)
 	{
 		VisitReferencesImpl(This, Visitor);
 	}

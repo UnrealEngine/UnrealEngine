@@ -19,4 +19,15 @@ public:
 	COREUOBJECT_API static void SetEngineEnvironment(IEngineEnvironment* Environment);
 	COREUOBJECT_API static bool IsUHTGeneratedVerseVNIObject(UObject* Object);
 };
+
+// The Verse VM has its own version for FORCEINLINE. The Verse VM is careful about using this
+// in places where inlining measurably improves performance.
+#if UE_BUILD_DEBUG
+#define V_FORCEINLINE inline
+#elif PLATFORM_COMPILER_CLANG
+#define V_FORCEINLINE inline __attribute__((always_inline))
+#else
+#define V_FORCEINLINE __forceinline
+#endif // UE_BUILD_DEBUG
+
 } // namespace Verse
