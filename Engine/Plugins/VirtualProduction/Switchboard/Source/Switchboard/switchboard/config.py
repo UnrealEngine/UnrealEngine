@@ -3268,7 +3268,9 @@ class Config(object):
 
     def get_levels(self) -> list[str]:
         ''' Returns a list with all *.map files from the cache '''
-        project = SBCache().query_or_create_project(self.UPROJECT_PATH.get_value())
+        project = SBCache().query_project(self.UPROJECT_PATH.get_value())
+        if project is None:
+            return []
         maps = SBCache().query_maps(project)
         return [map.gamepath for map in maps]
 

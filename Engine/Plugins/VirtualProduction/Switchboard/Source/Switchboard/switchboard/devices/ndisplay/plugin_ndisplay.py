@@ -188,7 +188,10 @@ class AddnDisplayDialog(AddDeviceDialog):
 
         self.cbConfigs.clear()
 
-        project = SBCache().query_or_create_project(CONFIG.UPROJECT_PATH.get_value())
+        project = SBCache().query_project(CONFIG.UPROJECT_PATH.get_value())
+        if project is None:
+            return
+
         assets = SBCache().query_assets_by_classname(project=project, classnames=DeviceUnreal.NDISPLAY_CLASS_NAMES)
 
         for asset in assets:

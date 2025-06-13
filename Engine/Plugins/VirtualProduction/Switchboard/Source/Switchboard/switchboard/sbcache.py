@@ -1,7 +1,8 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-import sqlite3
 import pathlib
+import sqlite3
+from typing import Iterable
 
 
 ROOT_SBCACHE_PATH = pathlib.Path(__file__).parent.with_name('cache')
@@ -230,7 +231,7 @@ class SBCache:
 
             return Project(id=cur.lastrowid, path=filepath)
 
-    def query_project(self, filepath: str) -> Project:
+    def query_project(self, filepath: str) -> Project | None:
         ''' Returns the project with the given filepath. None if non-existent'''
 
         cur = self.con.execute('''
@@ -304,7 +305,7 @@ class SBCache:
 
             return AssetType(id=cur.lastrowid, classname=classname)
 
-    def query_assets_by_classname(self, project: Project, classnames: list[str]) -> list[Asset]:
+    def query_assets_by_classname(self, project: Project, classnames: Iterable[str]) -> list[Asset]:
         ''' Returns a list of assets that are of any of the given classnames. '''
 
         # Convert the classnames to asset type ids
