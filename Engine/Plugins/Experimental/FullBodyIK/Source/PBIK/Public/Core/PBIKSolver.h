@@ -62,8 +62,8 @@ struct FEffectorSettings
 
 struct FEffector
 {
-	FVector Position;
-	FQuat Rotation;
+	FVector PositionFinal;
+	FQuat RotationFinal;
 
 	FVector PositionOrig;
 	FQuat RotationOrig;
@@ -232,8 +232,8 @@ public:
 
 	PBIK_API void SetEffectorGoal(
 		const int32 Index, 
-		const FVector& InPosition, 
-		const FQuat& InRotation, 
+		const FVector& InGoalPosition, 
+		const FQuat& InGoalRotation, 
 		const PBIK::FEffectorSettings& Settings);
 
 	PBIK_API void GetBoneGlobalTransform(const int32 Index, FTransform& OutTransform);
