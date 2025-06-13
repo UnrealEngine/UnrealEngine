@@ -8,7 +8,7 @@
 #include "Misc/HashBuilder.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Serialization/MemoryWriter.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "ObjectAsTraceIdProxyArchive.h"
 #include "Serialization/ObjectWriter.h"
 
 #if ANIMNEXT_TRACE_ENABLED
@@ -204,7 +204,7 @@ void FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVari
 						PropertyDescriptions = PropertyDescs;	// need to copy since we can't serialize an array view
 
 						FMemoryWriter WriterArchive(ArchiveData);
-						FObjectAndNameAsStringProxyArchive Archive(WriterArchive, /*bInLoadIfFindFails*/true);
+						FObjectAsTraceIdProxyArchive Archive(WriterArchive);
 						Archive.UsingCustomVersion(CustomVersionGUID);
 						Archive.UsingCustomVersion(FPropertyBagCustomVersion::GUID);
 						Archive << PropertyDescriptions;
@@ -217,7 +217,7 @@ void FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVari
 
 				ArchiveData.SetNum(0, EAllowShrinking::No);
 				FMemoryWriter WriterArchive(ArchiveData);
-				FObjectAndNameAsStringProxyArchive Archive(WriterArchive, /*bInLoadIfFindFails*/true);
+				FObjectAsTraceIdProxyArchive Archive(WriterArchive);
 				UPropertyBag* PropertyBag = const_cast<UPropertyBag*>(InstancedPropertyBag.GetPropertyBagStruct());
 				if (PropertyBag != nullptr)
 				{

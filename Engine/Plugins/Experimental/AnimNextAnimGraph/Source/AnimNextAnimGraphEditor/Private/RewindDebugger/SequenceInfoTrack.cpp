@@ -11,7 +11,7 @@
 #include "PropertyEditorModule.h"
 #include "Animation/AnimSequence.h"
 #include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "Widgets/SCanvas.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -307,18 +307,18 @@ bool FSequenceInfoTrack::UpdateInternal()
 					PreviousScrubTime = CurrentScrubTime;
 
 					const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+					const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
 					TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
 					TraceServices::FFrame MarkerFrame;
 					if (FramesProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentScrubTime, MarkerFrame))
 					{
 						Data->EvaluationProgramTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime,
-						[DetailsObject, this] ( double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
+						[DetailsObject, GameplayProvider, this] ( double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
 						{
 							// Why do this if panel is not selected?
 							FMemoryReader Reader(VariableData);
-							FObjectAndNameAsStringProxyArchive Archive(
-							Reader, /*bInLoadIfFindFails*/true);
+							FObjectAsTraceIdProxyArchiveReader Archive(Reader, GameplayProvider);
 
 							static const FSerializableEvaluationProgram Defaults;
 							FSerializableEvaluationProgram Program;

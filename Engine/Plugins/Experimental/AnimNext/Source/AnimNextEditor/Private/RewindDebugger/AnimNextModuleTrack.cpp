@@ -10,7 +10,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "StructUtils/PropertyBag.h"
 #include "Serialization/MemoryReader.h"
 
@@ -156,7 +156,7 @@ bool FAnimNextModuleTrack::UpdateInternal()
 					TraceServices::FFrame MarkerFrame;
 					if(FramesProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentScrubTime, MarkerFrame))
 					{
-						Data->VariablesTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime, [AnimNextProvider, DetailsObject, this](double InStartTime, double InEndTime, uint32 InDepth, const FPropertyVariableData& VariableListData)
+						Data->VariablesTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime, [AnimNextProvider, DetailsObject, AnalysisSession, this](double InStartTime, double InEndTime, uint32 InDepth, const FPropertyVariableData& VariableListData)
 						{
 							// First look up property description
 							const FPropertyDescriptionData* DescriptionData = AnimNextProvider->GetPropertyDescriptionData(VariableListData.DescriptionHash);
@@ -166,10 +166,12 @@ bool FAnimNextModuleTrack::UpdateInternal()
 								return TraceServices::EEventEnumerate::Continue;
 							}
 							
+							const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+							
 							{
 								// Load the property descriptions
 								FMemoryReader Reader(DescriptionData->Data);
-								FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+								FObjectAsTraceIdProxyArchiveReader ReaderProxy(Reader, GameplayProvider);
 								ReaderProxy.UsingCustomVersion(AnimNext::FAnimNextTrace::CustomVersionGUID);
 								ReaderProxy << PropertyDescriptions;
 
@@ -180,7 +182,7 @@ bool FAnimNextModuleTrack::UpdateInternal()
 							{
 								// Load the property values
 								FMemoryReader Reader(VariableListData.ValueData);
-								FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+								FObjectAsTraceIdProxyArchiveReader ReaderProxy(Reader, GameplayProvider);
 
 								UPropertyBag* PropertyBag = const_cast<UPropertyBag*>(DetailsObject->Properties.GetPropertyBagStruct());
 								if (PropertyBag != nullptr)

@@ -7,8 +7,8 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "ObjectTrace.h"
+#include "ObjectAsTraceIdProxyArchive.h"
 #include "Serialization/MemoryWriter.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "TraitCore/ExecutionContext.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/IHierarchy.h"
@@ -104,7 +104,7 @@ namespace UE::AnimNext
 
 		TArray<uint8> ArchiveData;
 		FMemoryWriter WriterArchive(ArchiveData);
-		FObjectAndNameAsStringProxyArchive Archive(WriterArchive, /*bInLoadIfFindFails*/true);
+		FObjectAsTraceIdProxyArchive Archive(WriterArchive);
 		
 		static const FSerializableEvaluationProgram Defaults;
 		FSerializableEvaluationProgram SerializableProgram(Program);

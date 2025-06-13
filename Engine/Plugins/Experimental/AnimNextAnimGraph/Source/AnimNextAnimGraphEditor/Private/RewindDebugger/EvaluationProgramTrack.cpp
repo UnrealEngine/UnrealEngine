@@ -9,7 +9,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "Serialization/ObjectReader.h"
 
 
@@ -126,15 +126,16 @@ bool FEvaluationProgramTrack::UpdateInternal()
 					PreviousScrubTime = CurrentScrubTime;
 					
 					const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+					const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
 					TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
 					TraceServices::FFrame MarkerFrame;
 					if(FramesProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentScrubTime, MarkerFrame))
 					{
-						Data->EvaluationProgramTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime, [DetailsObject](double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
+						Data->EvaluationProgramTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime, [DetailsObject, GameplayProvider](double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
 						{				
 							FMemoryReader Reader(VariableData);
-							FObjectAndNameAsStringProxyArchive Archive(Reader, /*bInLoadIfFindFails*/true);
+							FObjectAsTraceIdProxyArchiveReader Archive(Reader, GameplayProvider);
 
 							static const FSerializableEvaluationProgram Defaults;
 							FSerializableEvaluationProgram::StaticStruct()->SerializeItem(Archive, &DetailsObject->Program, &Defaults);
