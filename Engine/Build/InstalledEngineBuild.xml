@@ -36,7 +36,8 @@
 	<Option Name="ExtraCompileArgsMac" DefaultValue="" Description="Extra arguments to pass to compiles run on Mac platforms"/>
 	<Option Name="ExtraDDCArgs" DefaultValue="" Description="Extra arguments to pass to DDC Generation"/>
 
-	<Option Name="PublishCloudArtifacts" DefaultValue="false" Description="Enable to publish cloud artifacts" />
+	<Option Name="PublishCloudArtifacts" DefaultValue="false" Restrict="true|false" Description="Enable to publish cloud artifacts" />
+	<Option Name="PublishToNetworkOutputDirectory" DefaultValue="$(IsBuildMachine)" Restrict="true|false" Description="Enable to publish artifacts to network output directory" />
 
 	<Option Name="CloudPublishBaseline" DefaultValue="" Description="The baseline branch (your mainline) if incorrectly set your data will not de-dup across branches. Only applies if `PublishCloudArtifacts` is set." />
 	<Option Name="CloudPublishHost" DefaultValue="" Description="The host to publish cloud artifacts to if enabled using `PublishCloudArtifacts`" />
