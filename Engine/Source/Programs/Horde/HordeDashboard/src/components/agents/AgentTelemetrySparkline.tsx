@@ -4,8 +4,10 @@ import { observer } from "mobx-react-lite";
 import { Sparklines, SparklinesLine, SparklinesReferenceLine } from "react-sparklines";
 import backend from "../../backend";
 import { GetAgentResponse, GetAgentTelemetrySampleResponse } from "../../backend/Api";
-import dashboard from "../../backend/Dashboard";
+import dashboard, { StatusColor } from "../../backend/Dashboard";
 import { PollBase } from "../../backend/PollBase";
+
+//  http://localhost:5173/log/6849950e9935f922c0cc2339?batch=e043&agentId=10-99-112-190
 
 const sparkWidth = 1380 / 2;
 const sparkHeight = 64;
@@ -185,22 +187,6 @@ export const AgentTelemetrySparkline: React.FC<{ handler: AgentTelemetryHandler 
       return;
    }
 
-   const ramData = data.map(d => {
-      return d.usedRam / d.totalRam;
-   })
-
-   const cpuData = data.map(d => {
-      return (d.userCpu + d.systemCpu) / 100;
-   })
-
-   const diskData = data.map(d => {
-      if (typeof (d.totalDisk) === "number" && d.totalDisk) {
-         return 1.0 - (d.freeDisk / d.totalDisk)
-      }
-
-      return 0;
-   })
-
    let cpuText = "";
    let ramText = "";
    let diskText = "";
@@ -241,45 +227,70 @@ export const AgentTelemetrySparkline: React.FC<{ handler: AgentTelemetryHandler 
       }
    })
 
+   const ramData = data.map(d => {
+      return 1.0 - (d.freeRam / d.totalRam);
+   })
+
+   const cpuData = data.map(d => {
+      return (d.userCpu + d.systemCpu) / 100;
+   })
+
+   const diskData = data.map(d => {
+      if (typeof (d.totalDisk) === "number" && d.totalDisk) {
+         return 1.0 - (d.freeDisk / d.totalDisk)
+      }
+
+      return 0;
+   })
+
+   const statusColors = dashboard.getStatusColors();
+   const opacity = 0.75;
+
    return <Stack>
       <Stack horizontal horizontalAlign="center" tokens={{ childrenGap: 24 }} style={{ paddingBottom: 8 }}>
          <Stack style={{ width: sparkWidth }}>
             <Stack horizontal>
-               <Label>CPU</Label>
+               <Label>Used CPU</Label>
                <Stack grow></Stack>
                {!!cpuText && <Label>{cpuText}</Label>}
             </Stack>
             <div id="telemetry_cpu">
-               <Sparklines width={sparkWidth} height={sparkHeight} data={cpuData} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
-                  <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
-                  <SparklinesReferenceLine type="avg" />
+               <Sparklines width={sparkWidth} height={sparkHeight} data={cpuData} min={0} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+                  <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} style={{ strokeWidth: 2 }} />
+                  <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
+                  <SparklinesReferenceLine type="custom" value={22} style={{ stroke: statusColors.get(StatusColor.Warnings), opacity: opacity }} />
+                  <SparklinesReferenceLine type="custom" value={44} style={{ stroke: statusColors.get(StatusColor.Success), opacity: opacity }} />
                </Sparklines>
             </div>
          </Stack>
          <Stack style={{ width: sparkWidth }}>
             <Stack horizontal>
-               <Label>RAM</Label>
+               <Label>Used RAM</Label>
                <Stack grow></Stack>
                {!!ramText && <Label>{ramText}</Label>}
             </Stack>
             <div id="telemetry_ram">
-               <Sparklines width={sparkWidth} height={sparkHeight} data={ramData} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
-                  <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
-                  <SparklinesReferenceLine type="avg" />
+               <Sparklines width={sparkWidth} height={sparkHeight} data={ramData} min={0} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+                  <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} style={{ strokeWidth: 2 }} />
+                  <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
+                  <SparklinesReferenceLine type="custom" value={22} style={{ stroke: statusColors.get(StatusColor.Warnings), opacity: opacity }} />
+                  <SparklinesReferenceLine type="custom" value={44} style={{ stroke: statusColors.get(StatusColor.Success), opacity: opacity }} />
                </Sparklines>
             </div>
          </Stack>
       </Stack>
       <Stack style={{ width: sparkWidth, paddingLeft: 4, paddingBottom: 4 }}>
          <Stack horizontal>
-            <Label>Free Disk</Label>
+            <Label>Used Disk</Label>
             <Stack grow></Stack>
             {!!diskText && <Label>{diskText}</Label>}
          </Stack>
-         <div id="telemetry_disk" style={{width: 690}}>
-            <Sparklines width={sparkWidth} height={sparkHeight} data={diskData} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
-               <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
-               <SparklinesReferenceLine type="avg" />
+         <div id="telemetry_disk" style={{ width: 690 }}>
+            <Sparklines width={sparkWidth} height={sparkHeight} data={diskData} min={0} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+               <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} style={{ strokeWidth: 2 }} />
+               <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
+               <SparklinesReferenceLine type="custom" value={22} style={{ stroke: statusColors.get(StatusColor.Warnings), opacity: opacity }} />
+               <SparklinesReferenceLine type="custom" value={44} style={{ stroke: statusColors.get(StatusColor.Success), opacity: opacity }} />
             </Sparklines>
          </div>
       </Stack>

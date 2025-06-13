@@ -9,6 +9,7 @@ type LeaseTooltip = {
    x?: number;
    y?: number;
    frozen?: boolean;
+   sample?: GetAgentTelemetrySampleResponse;
 }
 
 type InfoPanelItem = {
@@ -266,43 +267,7 @@ export class HistoryModalStore {
    @action
    setTelemetryData(telemetryData: GetAgentTelemetrySampleResponse[], sessionData: GetAgentLeaseResponse[]) {
 
-      const linear: GetAgentTelemetrySampleResponse[] = [];
-
-      if (telemetryData.length) {
-
-         let ctime: number = 0;
-
-         telemetryData.forEach(t => {
-
-            if (!ctime) {
-               ctime = t.time.getTime();
-               linear.push(t);
-            } else {
-               const ntime = t.time.getTime();
-               // dependant on agent sample rate!               
-               while ((ntime - ctime) > 60000) {
-
-                  ctime += 30000;
-                  linear.push({
-                     time: new Date(ctime),
-                     userCpu: 0,
-                     idleCpu: 0,
-                     systemCpu: 0,
-                     freeRam: 0,
-                     usedRam: 0,
-                     totalRam: 1,
-                     freeDisk: 0,
-                     totalDisk: 0
-                  });
-               }
-
-               linear.push(t);
-               ctime = ntime;
-            }
-         });
-      }
-
-      this.currentData = [linear, sessionData];
+      this.currentData = [telemetryData, sessionData];
 
    }
 

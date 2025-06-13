@@ -14,6 +14,7 @@ import { getHordeStyling } from "../../styles/Styles";
 import { getHordeTheme } from "../../styles/theme";
 import { BatchStatusIcon, LeaseStatusIcon, StepStatusIcon } from "./../StatusIcon";
 import { historyModalStore } from "./HistoryModalStore";
+import { formatBytes } from "horde/base/utilities/stringUtills";
 
 const historyStyles = mergeStyleSets({
    dialog: {
@@ -36,7 +37,7 @@ const historyStyles = mergeStyleSets({
 
 const state = historyModalStore;
 
-const TelemetryTooltip: React.FC<{ id: string }> = observer(({ id }) => {
+const TelemetryTooltip: React.FC<{ id: "cpu" | "ram" | "disk", cpuKey?: string }> = observer(({ id, cpuKey }) => {
 
    const { modeColors } = getHordeStyling();
 
@@ -117,10 +118,34 @@ const TelemetryTooltip: React.FC<{ id: string }> = observer(({ id }) => {
       elements.push(dataElement("Log:", `Lease`, `/log/${lease.details.logId}`));
    }
 
-
-
    if (tooltip.time) {
       elements.push(dataElement("Time:", getNiceTime(tooltip.time)));
+   }
+
+   if (tooltip.sample) {
+
+      const d = tooltip.sample;
+      let title = "Unknown";
+      let value = "";
+
+      switch (id) {
+         case "cpu":
+            title = "CPU";
+            if (cpuKey == "user") value = `${Math.ceil(d.userCpu)}%`;
+            if (cpuKey == "system") value = `${Math.ceil(d.systemCpu)}%`;
+            if (cpuKey == "combined") value = `${Math.ceil(d.userCpu + d.systemCpu)}%`;
+            break;
+         case "disk":
+            title = "Disk"
+            value = formatBytes((d.totalDisk - d.freeDisk) * 1024 * 1024);
+            break;
+         case "ram":
+            title = "Ram"
+            value = `${formatBytes(d.freeRam * 1024 * 1024)} Free`;
+            break;
+      }
+
+      elements.push(dataElement(`${title}:`, value));
    }
 
 
@@ -250,10 +275,6 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
    const minTime = getShortNiceTime(min, true);
    const maxTime = getShortNiceTime(max, true);
 
-   const ramData = data.map(d => {
-      return d.usedRam / d.totalRam;
-   })
-
    const diskData = data.map(d => {
       if (typeof (d.totalDisk) === "number" && d.totalDisk) {
          return 1.0 - (d.freeDisk / d.totalDisk)
@@ -270,7 +291,6 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
    if (cpuKey == "user") cpuLabel = "CPU - User";
    if (cpuKey == "system") cpuLabel = "CPU - System";
    if (cpuKey == "combined") cpuLabel = "CPU - Combined";
-
 
    const devices = state.selectedAgent?.capabilities?.devices;
    if (devices?.length) {
@@ -307,21 +327,29 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
       })
    }
 
+   const ramData = data.map(d => {
+      return 1.0 - (d.freeRam / d.totalRam);
+   })
+
+
    function relativeCoords(event: any, id: string) {
 
-      if (state.currentLeaseTooltip?.frozen) {
+      if (state.currentLeaseTooltip?.frozen || !data?.length) {
          return;
       }
 
       let bounds = event.target.getBoundingClientRect();
       let x = event.clientX - bounds.left;
-      let y = event.clientY - bounds.top;
+      let y = event.clientY - bounds.top;      
 
-      // interpolate time
+      const percent = ((x) / 1130);
+      const sampleIdx = Math.ceil(data.length * percent);
+      if (sampleIdx < 0 || sampleIdx >= data.length) {
+         return;
+      }
 
-      const percent = ((x - 16) / sparkWidth);
-
-      const time = new Date(min.getTime() + ((max.getTime() - min.getTime()) * percent));
+      const sample = data[sampleIdx];
+      const time = sample.time;
 
       let lease: GetAgentLeaseResponse | undefined;
       leases.forEach(s => {
@@ -343,7 +371,7 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
          }
       }
 
-      state.setLeaseTooltip({ lease: lease, x: x, y: y, id: id, time: time });
+      state.setLeaseTooltip({ lease: lease, x: x, y: y, id: id, time: time, sample: sample });
    };
 
    return <Stack tokens={{ childrenGap: 24 }} style={{ paddingBottom: 32, paddingLeft: 8 }}>
@@ -391,10 +419,10 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
             }
          }}>
             <div style={{ position: "relative" }}>
-               <TelemetryTooltip id={"cpu"} />
+               <TelemetryTooltip id={"cpu"} cpuKey={cpuKey} />
             </div>
 
-            <Sparklines width={sparkWidth} height={128} data={cpuData} max={100} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+            <Sparklines width={sparkWidth} height={128} data={cpuData} min={0} max={100} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
                <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
                <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
                <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
@@ -419,7 +447,7 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
             <div style={{ position: "relative" }}>
                <TelemetryTooltip id="ram" />
             </div>
-            <Sparklines width={sparkWidth} height={128} data={ramData} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+            <Sparklines width={sparkWidth} height={128} data={ramData} min={0} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
                <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
                <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
                <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
@@ -445,7 +473,7 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
             <div style={{ position: "relative" }}>
                <TelemetryTooltip id="disk" />
             </div>
-            <Sparklines width={sparkWidth} height={128} data={diskData} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+            <Sparklines width={sparkWidth} height={128} data={diskData} min={0} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
                <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
                <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
                <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
