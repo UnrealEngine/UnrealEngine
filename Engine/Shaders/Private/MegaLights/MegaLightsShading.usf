@@ -86,7 +86,7 @@ float GetLightSampleWeightRatio(FLightSample LightSample)
 	return LightSample.bGuidedAsVisible ? 1.0f / LightSample.Weight : 0.0f;
 }
 
-void FindNextLocalLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], inout uint NextLocalLightIndex, inout float MissWeightRatioSum)
+void FindNextLocalLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], inout uint NextLocalLightIndex)
 {
 	for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
 	{
@@ -95,31 +95,43 @@ void FindNextLocalLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], 
 		{	
 			NextLocalLightIndex = min(NextLocalLightIndex, LightSample.LocalLightIndex);
 		}
-		else if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
-		{
-			MissWeightRatioSum += GetLightSampleWeightRatio(LightSample);
-		}
 	}
 }
 
-void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], uint LocalLightIndex, inout uint NextLocalLightIndex, inout float SampleWeightSum, inout float WeightRatioSum, inout uint ValidSampleMask)
+void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], uint LocalLightIndex, inout uint NextLocalLightIndex, inout float SampleWeightSum, inout float WeightRatioSum, inout uint ValidSampleMask, inout FShaderPrintContext DebugContext)
 {
+	uint NumMergedSamples = 1;
+
 	for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
 	{
 		FLightSample LightSample = UnpackLightSample(PackedLightSamples[SampleIndex]);
-		if (LightSample.bVisible)
-		{
-			if (LightSample.LocalLightIndex == LocalLightIndex)
-			{
-				SampleWeightSum += LightSample.Weight;
-				WeightRatioSum += GetLightSampleWeightRatio(LightSample);
-				ValidSampleMask |= 1u << SampleIndex;
-			}
 
-			if (LightSample.LocalLightIndex > LocalLightIndex)
+		if (LightSample.LocalLightIndex == LocalLightIndex)
+		{
+			// Identical rays were skipped by marking such samples as weight=0
+			if (LightSample.Weight == 0.0f)
 			{
-				NextLocalLightIndex = min(NextLocalLightIndex, LightSample.LocalLightIndex);
+				++NumMergedSamples;
 			}
+			else
+			{
+				if (LightSample.bVisible)
+				{
+					SampleWeightSum += LightSample.Weight * NumMergedSamples;
+					WeightRatioSum += GetLightSampleWeightRatio(LightSample) * NumMergedSamples;
+					ValidSampleMask |= 1u << SampleIndex;
+				}
+				else
+				{
+					// Decrease confidence on ray miss
+					WeightRatioSum -= GetLightSampleWeightRatio(LightSample) * NumMergedSamples;
+				}
+			}
+		}
+
+		if (LightSample.bVisible && LightSample.LocalLightIndex > LocalLightIndex)
+		{
+			NextLocalLightIndex = min(NextLocalLightIndex, LightSample.LocalLightIndex);
 		}
 	}
 }
@@ -157,7 +169,7 @@ void ShadeLightSamplesCS(
 
 		if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 		{
-			FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.55, 0.05));
+			FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.05));
 
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 			const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
@@ -259,7 +271,7 @@ void ShadeLightSamplesCS(
 					Print(DebugContext, DownsampledScreenWeights, FontValue);
 #endif
 					Newline(DebugContext);
-					Print(DebugContext, TEXT("LightId    | Weight  | Diffuse  | Specular"), FontSilver); 
+					Print(DebugContext, TEXT("LightId    | Weight  | Diffuse                 | Specular"), FontSilver); 
 				}
 
 #if DOWNSAMPLE_FACTOR == 2
@@ -281,10 +293,8 @@ void ShadeLightSamplesCS(
 					#endif
 				}
 
-				float MissWeightRatioSum = 0.0f;
 				uint NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
-				FindNextLocalLightIndex(PackedLightSamples, NextLocalLightIndex, MissWeightRatioSum);
-				WeightRatioSum -= MissWeightRatioSum;
+				FindNextLocalLightIndex(PackedLightSamples, NextLocalLightIndex);
 
 				while (NextLocalLightIndex < MAX_LOCAL_LIGHT_INDEX)
 				{
@@ -294,7 +304,11 @@ void ShadeLightSamplesCS(
 						NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
 						float SampleWeight = 0.0f;
 						uint ValidSampleMask = 0;
-						AccumulateLightSample(PackedLightSamples, LocalLightIndex, NextLocalLightIndex, SampleWeight, WeightRatioSum, ValidSampleMask);
+						AccumulateLightSample(PackedLightSamples, LocalLightIndex, NextLocalLightIndex, SampleWeight, WeightRatioSum, ValidSampleMask, DebugContext);
+
+						// Normalize weight by a number of samples taken
+						SampleWeight /= float(NUM_SAMPLES_PER_PIXEL_1D);
+
 						SampleWeight = min(SampleWeight, MaxShadingWeight);
 
 						const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
@@ -364,8 +378,8 @@ void ShadeLightSamplesCS(
 
 								if (DebugContext.bIsActive)
 								{
-									Print(DebugContext, SplitLighting.DiffuseLighting.xyz, FontValue);
-									Print(DebugContext, SplitLighting.SpecularLighting.xyz, FontValue);
+									Print(DebugContext, SplitLighting.DiffuseLighting.xyz, FontValue, 8, 3);
+									Print(DebugContext, SplitLighting.SpecularLighting.xyz, FontValue, 8, 3);
 								}
 							}				
 						}
@@ -377,12 +391,12 @@ void ShadeLightSamplesCS(
 				SpecularLighting *= View.PreExposure;
 
 				#if INPUT_TYPE != INPUT_TYPE_HAIRSTRANDS
-				DemodulateLighting(Material, TranslatedWorldPosition, DiffuseLighting, SpecularLighting);
+					DemodulateLighting(Material, TranslatedWorldPosition, DiffuseLighting, SpecularLighting);
 				#endif
 			}
 
 			// Normalize weight by a number of samples taken
-			WeightRatioSum /= float(NUM_SAMPLES_PER_PIXEL_1D * NUM_SAMPLES_PER_PIXEL_1D);
+			WeightRatioSum /= float(NUM_SAMPLES_PER_PIXEL_1D);
 
 			if (DebugContext.bIsActive)
 			{

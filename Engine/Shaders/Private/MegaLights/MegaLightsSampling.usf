@@ -223,7 +223,7 @@ void SampleLight(
 		Print(DebugContext, LightTargetPDF.Weight, Select(LightTargetPDF.Weight > MinSampleWeight, FontWhite, FontGrey));
 		Print(DebugContext, LightData.LightFunctionAtlasLightIndex, Select(LightData.LightFunctionAtlasLightIndex != 0, FontWhite, FontGrey));
 		Print(DebugContext, LightData.IESAtlasIndex, Select(LightData.IESAtlasIndex != -1, FontWhite, FontGrey));
-		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(bWasVisibleInLastFrame, FontWhite, FontGrey));
+		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(bWasVisibleInLastFrame, FontWhite, FontGrey), 4, 1);
 
 		if ((DebugVisualizeLight != 0 && LightSceneId == DebugLightId) || DebugVisualizeLight == 2)
 		{
@@ -483,7 +483,7 @@ void GenerateLightSamplesCS(
 				{
 					Newline(DebugContext);
 					Newline(DebugContext);
-					Print(DebugContext, TEXT("LightId    | Weight    | History   | AsVis     | UV"), FontSilver);
+					Print(DebugContext, TEXT("LightId    | Weight    | History | AsVis | Trace | UV"), FontSilver);
 				}
 
 				// Finalize samples
@@ -502,7 +502,11 @@ void GenerateLightSamplesCS(
 					FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 					uint2 SampleCoord = GetSampleCoord(DownsampledScreenCoord, LightSampleIndex);
-					LightSampleRay.UV = BlueNoiseVec2(SampleCoord, MegaLightsStateFrameIndex);
+					const bool bAreaLight = LightData.SourceRadius > 0.01f || LightData.SourceLength > 0.01f;
+					if (bAreaLight)
+					{
+						LightSampleRay.UV = BlueNoiseVec2(SampleCoord, MegaLightsStateFrameIndex);
+					}
 
 					// Disable screen tracing on hair material as it is very noisy and can cause light leak when light and view are opposed.
 					LightSampleRay.bSupportScreenTrace = !Material.bIsHair;
@@ -522,7 +526,6 @@ void GenerateLightSamplesCS(
 						if (GuideByHistoryMode == 2)
 						{
 							// If entire light is fully visible or invisible then no need to guide samples towards the visible parts
-							const bool bAreaLight = LightData.SourceRadius > 0.0f || LightData.SourceLength > 0.0f;
 							if (CandidateLightSample.bLightWasVisible && VisibleInLastFrameMask != 0 && VisibleInLastFrameMask != 0xF && bAreaLight)
 							{
 								// Probabilities of hitting of 2x2 light UV regions based on the visibility from the previous frame
@@ -577,6 +580,30 @@ void GenerateLightSamplesCS(
 					}
 					#endif
 
+					if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
+					{
+						const bool bCastShadows = UnpackCastShadow(ForwardLightData);
+						LightSampleRay.bCompleted = bCastShadows ? false : true;
+						LightSample.Weight = LightSampler.WeightSum / LightSample.Weight;
+					}
+
+					// Skip identical rays
+					if (!bAreaLight)
+					{
+						// Only check next sample for performance reasons
+						// Sometimes due to mixing hidden samples this may not merge all rays, but it should handle almost all of them
+						if (LightSampleIndex + 1 < NUM_SAMPLES_PER_PIXEL_1D)
+						{
+							FCandidateLightSample NextCandidateLightSample = UnpackCandidateLightSample(LightSampler.PackedSamples[LightSampleIndex + 1]);
+							if (NextCandidateLightSample.LocalLightIndex == CandidateLightSample.LocalLightIndex)
+							{
+								LightSample.Weight = 0.0f;
+								LightSample.bVisible = false;
+								LightSampleRay.bCompleted = true;
+							}
+						}
+					}
+
 					if (DebugContext.bIsActive)
 					{						
 						Newline(DebugContext);
@@ -589,9 +616,10 @@ void GenerateLightSamplesCS(
 						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x2 ? 100 : 0;
 						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x4 ? 10 : 0;
 						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x8 ? 1 : 0;
-						Print(DebugContext, VisibleInLastFrameMaskDebug, FontValue);
-						Print(DebugContext, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue);
-						Print(DebugContext, LightSampleRay.UV, FontValue);
+						Print(DebugContext, VisibleInLastFrameMaskDebug, FontValue, 10, 0);
+						Print(DebugContext, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue, 8, 0);
+						Print(DebugContext, LightSampleRay.bCompleted ? 0u : 1u, FontValue, 8, 0);
+						Print(DebugContext, LightSampleRay.UV, Select(bAreaLight, FontValue, FontSilver), 8, 3);
 						if (DebugMode == DEBUG_MODE_VISUALIZE_SAMPLING)
 						{
 							const uint2 SampleCoord = GetSampleCoord(DownsampledScreenCoord, LightSampleIndex);
@@ -599,13 +627,6 @@ void GenerateLightSamplesCS(
 							float4 RayColor = float4(LightData.Color.xyz / Luminance(LightData.Color.xyz), 1.0f);
 							AddLineTWS(DebugContext, TranslatedWorldPosition, TranslatedWorldPosition + LightSampleTrace.Direction * LightSampleTrace.Distance, RayColor);
 						}
-					}
-
-					if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
-					{
-						const bool bCastShadows = UnpackCastShadow(ForwardLightData);
-						LightSampleRay.bCompleted = bCastShadows ? false : true;
-						LightSample.Weight = LightSampler.WeightSum / (NUM_SAMPLES_PER_PIXEL_1D * LightSample.Weight);
 					}
 
 					RWLightSamples[SampleCoord] = PackLightSample(LightSample);
