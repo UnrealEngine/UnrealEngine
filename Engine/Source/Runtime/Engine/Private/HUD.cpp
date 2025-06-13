@@ -386,7 +386,8 @@ void AHUD::ShowDebug(FName DebugType)
 		}
 		if (!bRemoved)
 		{
-			DebugDisplay.Add(DebugType);
+			// Since we prevent removing items when bShowDebugInfo is false, add them only once.
+			DebugDisplay.AddUnique(DebugType);
 		}
 
 		bShowDebugInfo = true;
