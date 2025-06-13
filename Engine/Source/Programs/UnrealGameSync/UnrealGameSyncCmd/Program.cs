@@ -1237,6 +1237,10 @@ namespace UnrealGameSyncCmd
 			[CommandLine("-OnlyCurrent", Value = "false")]
 			public bool? AllProjects { get; set; } = null;
 
+			[CommandLine("-LocalProjects", Value = "true")]
+			[CommandLine("-NoExtraLocalProjects", Value = "false")]
+			public bool? LocalProjects { get; set; } = null;
+
 			[CommandLine("-GpfAllProjects", Value = "true")]
 			[CommandLine("-GpfOnlyCurrent", Value = "false")]
 			public bool? AllProjectsInSln { get; set; } = null;
@@ -1393,6 +1397,7 @@ namespace UnrealGameSyncCmd
 				}
 
 				settings.AllProjects = commandOptions.AllProjects ?? settings.AllProjects;
+				settings.LocalProjects = commandOptions.LocalProjects ?? settings.LocalProjects;
 				settings.AllProjectsInSln = commandOptions.AllProjectsInSln ?? settings.AllProjectsInSln;
 				settings.UprojectSpecificSln = commandOptions.UprojectSpecificSln ?? settings.UprojectSpecificSln;
 			}

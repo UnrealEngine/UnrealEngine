@@ -44,6 +44,7 @@ namespace UnrealGameSync.Controls
 			SyncAllProjects = new CheckBox();
 			IncludeAllProjectsInSolution = new CheckBox();
 			GenerateUprojectSpecificSolution = new CheckBox();
+			SyncLocalProjects = new CheckBox();
 			ViewGroupBox.SuspendLayout();
 			tableLayoutPanel2.SuspendLayout();
 			((System.ComponentModel.ISupportInitialize)ViewDataGrid).BeginInit();
@@ -213,6 +214,7 @@ namespace UnrealGameSync.Controls
 			tableLayoutPanel3.ColumnCount = 2;
 			tableLayoutPanel3.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
 			tableLayoutPanel3.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+			tableLayoutPanel3.Controls.Add(SyncLocalProjects, 1, 0);
 			tableLayoutPanel3.Controls.Add(SyncAllProjects, 0, 0);
 			tableLayoutPanel3.Controls.Add(IncludeAllProjectsInSolution, 0, 1);
 			tableLayoutPanel3.Controls.Add(GenerateUprojectSpecificSolution, 1, 1);
@@ -257,6 +259,17 @@ namespace UnrealGameSync.Controls
 			GenerateUprojectSpecificSolution.TabIndex = 8;
 			GenerateUprojectSpecificSolution.Text = "Generate minimal .uproject specific solution";
 			GenerateUprojectSpecificSolution.UseVisualStyleBackColor = true;
+			// 
+			// SyncLocalProjects
+			// 
+			SyncLocalProjects.Anchor = AnchorStyles.Left;
+			SyncLocalProjects.AutoSize = true;
+			SyncLocalProjects.Location = new System.Drawing.Point(491, 3);
+			SyncLocalProjects.Name = "SyncLocalProject";
+			SyncLocalProjects.Size = new System.Drawing.Size(120, 17);
+			SyncLocalProjects.TabIndex = 9;
+			SyncLocalProjects.Text = "Sync local projects";
+			SyncLocalProjects.UseVisualStyleBackColor = true;
 			// 
 			// SyncFilterControl
 			// 
@@ -304,5 +317,6 @@ namespace UnrealGameSync.Controls
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel3;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel2;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel4;
+		public CheckBox SyncLocalProjects;
 	}
 }

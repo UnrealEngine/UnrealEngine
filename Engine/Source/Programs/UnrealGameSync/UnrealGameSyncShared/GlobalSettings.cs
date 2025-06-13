@@ -14,6 +14,7 @@ namespace UnrealGameSync
 		public List<Guid> ExcludeCategories { get; init; } = new List<Guid>();
 		public List<string> View { get; init; } = new List<string>();
 		public bool? AllProjects { get; set; }
+		public bool? LocalProjects { get; set; }
 		public bool? AllProjectsInSln { get; set; }
 		public bool? UprojectSpecificSln { get; set; }
 
@@ -23,6 +24,7 @@ namespace UnrealGameSync
 			ExcludeCategories.Clear();
 			View.Clear();
 			AllProjects = null;
+			LocalProjects = null;
 			AllProjectsInSln = null;
 			UprojectSpecificSln = null;
 		}

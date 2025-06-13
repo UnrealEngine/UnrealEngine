@@ -19,6 +19,7 @@ using EpicGames.OIDC;
 using EpicGames.Perforce;
 using EpicGames.ProjectStore;
 using Google.Protobuf.WellKnownTypes;
+using Microsoft.Build.Evaluation;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
@@ -45,7 +46,8 @@ namespace UnrealGameSync
 		Refilter = 0x10000,
 		UprojectSpecificSolution = 0x20000,
 		FastSync = 0x40000,
-		ImportSnapshots = 0x80000
+		ImportSnapshots = 0x80000,
+		SyncLocalProjects = 0x100000
 	}
 
 	public enum WorkspaceUpdateResult
@@ -144,6 +146,10 @@ namespace UnrealGameSync
 			if (workspaceSettings.Filter.AllProjects ?? globalSettings.Filter.AllProjects ?? false)
 			{
 				options |= WorkspaceUpdateOptions.SyncAllProjects;
+			}
+			if (workspaceSettings.Filter.LocalProjects ?? globalSettings.Filter.LocalProjects ?? false)
+			{
+				options |= WorkspaceUpdateOptions.SyncLocalProjects;
 			}
 			if (workspaceSettings.Filter.AllProjectsInSln ?? globalSettings.Filter.AllProjectsInSln ?? false)
 			{
@@ -669,7 +675,7 @@ namespace UnrealGameSync
 					}
 
 					// Figure out which paths to sync
-					List<string> relativeSyncPaths = GetRelativeSyncPaths(project, (Context.Options & WorkspaceUpdateOptions.SyncAllProjects) != 0, Context.SyncFilter);
+					List<string> relativeSyncPaths = GetRelativeSyncPaths(project, Context.Options, Context.SyncFilter);
 					List<string> syncPaths = new List<string>(relativeSyncPaths.Select(x => project.ClientRootPath + x));
 
 					// Get the user's sync filter
@@ -1780,14 +1786,17 @@ namespace UnrealGameSync
 			return !records.Any(x => x.IsMapped);
 		}
 
-		public static List<string> GetSyncPaths(ProjectInfo project, bool syncAllProjects, string[] syncFilter)
+		public static List<string> GetSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, string[] syncFilter)
 		{
-			List<string> syncPaths = GetRelativeSyncPaths(project, syncAllProjects, syncFilter);
+			List<string> syncPaths = GetRelativeSyncPaths(project, options, syncFilter);
 			return syncPaths.Select(x => project.ClientRootPath + x).ToList();
 		}
 
-		public static List<string> GetRelativeSyncPaths(ProjectInfo project, bool syncAllProjects, IReadOnlyList<string>? syncFilter)
+		public static List<string> GetRelativeSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, IReadOnlyList<string>? syncFilter)
 		{
+			bool syncAllProjects = (options & WorkspaceUpdateOptions.SyncAllProjects) != 0;
+			bool bSyncLocalProjects = (options & WorkspaceUpdateOptions.SyncLocalProjects) != 0;
+
 			List<string> syncPaths = new List<string>();
 
 			// Check the client path is formatted correctly
@@ -1820,6 +1829,57 @@ namespace UnrealGameSync
 					syncPaths.Add("/Enterprise/...");
 				}
 				syncPaths.Add(project.ClientFileName.Substring(project.ClientRootPath.Length, lastSlashIdx - project.ClientRootPath.Length) + "/...");
+
+				if (bSyncLocalProjects)
+				{
+					DirectoryInfo rootDir = project.LocalRootPath.ToDirectoryInfo();
+					// We don't use EnumerateFiles because we don't want to visit subdirectories of projects, or other directories which we know cannot contain
+					// projects but may be still around in the workspace (Intermediate, Content etc.).
+					Queue<DirectoryInfo> traversalQueue = new Queue<DirectoryInfo>();
+					traversalQueue.Enqueue(rootDir);
+					bool bAddedTemplatesDir = false;
+					while (traversalQueue.Count > 0)
+					{
+						DirectoryInfo currentDir = traversalQueue.Dequeue();
+						bool bIsProjectDir = false;
+						foreach (FileInfo file in currentDir.GetFiles())
+						{
+							if (file.Name.EndsWith(".uproject", System.StringComparison.OrdinalIgnoreCase))
+							{
+								bIsProjectDir = true;
+								string relativeProjectPath = currentDir.FullName.Substring(project.LocalRootPath.FullName.Length).Replace('\\', '/');
+
+								if (relativeProjectPath.StartsWith("/Templates", System.StringComparison.OrdinalIgnoreCase))
+								{
+									// Special handling for /Templates: this directory contains lots of projects and we don't want to add 40 or so individual
+									// template directories to the sync filter. If at least one template is present, sync all of them.
+									if (!bAddedTemplatesDir)
+									{
+										syncPaths.Add("/Templates/...");
+										bAddedTemplatesDir = true;
+									}
+								}
+								else
+								{
+									syncPaths.Add(relativeProjectPath + "/...");
+								}
+								break;
+							}
+						}
+						if (bIsProjectDir)
+						{
+							// Projects cannot have sub-projects.
+							continue;
+						}
+						foreach (DirectoryInfo subDir in currentDir.GetDirectories())
+						{
+							if (subDir.Name != "Engine" && subDir.Name != "Intermediate" && subDir.Name != "Saved" && subDir.Name != "Content" && subDir.Name != "Plugins")
+							{
+								traversalQueue.Enqueue(subDir);
+							}
+						}
+					}
+				}
 			}
 
 			// Apply the sync filter to that list. We only want inclusive rules in the output list, but we can manually apply exclusions to previous entries.

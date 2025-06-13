@@ -677,6 +677,7 @@ namespace UnrealGameSync
 				coreSettingsData.Filter.View.AddRange(configFile.GetValues("General.SyncFilter", Array.Empty<string>()));
 				coreSettingsData.Filter.SetCategories(GetCategorySettings(configFile.FindSection("General"), "SyncIncludedCategories", "SyncExcludedCategories"));
 				coreSettingsData.Filter.AllProjects = configFile.GetValue("General.SyncAllProjects", false);
+				coreSettingsData.Filter.LocalProjects = configFile.GetValue("General.SyncLocalProjects", false);
 				coreSettingsData.Filter.AllProjectsInSln = configFile.GetValue("General.IncludeAllProjectsInSolution", false);
 				coreSettingsData.Filter.UprojectSpecificSln = configFile.GetValue("General.UprojectSpecificSolution", false);
 			}
@@ -1057,6 +1058,9 @@ namespace UnrealGameSync
 
 				int syncAllProjects = workspaceSection.GetValue("SyncAllProjects", -1);
 				currentWorkspace.Filter.AllProjects = (syncAllProjects == 0) ? (bool?)false : (syncAllProjects == 1) ? (bool?)true : (bool?)null;
+
+				int syncLocalProjects = workspaceSection.GetValue("SyncLocalProjects", -1);
+				currentWorkspace.Filter.LocalProjects = (syncLocalProjects == 0) ? (bool?)false : (syncLocalProjects == 1) ? (bool?)true : (bool?)null;
 
 				int includeAllProjectsInSolution = workspaceSection.GetValue("IncludeAllProjectsInSolution", -1);
 				currentWorkspace.Filter.AllProjectsInSln = (includeAllProjectsInSolution == 0) ? (bool?)false : (includeAllProjectsInSolution == 1) ? (bool?)true : (bool?)null;

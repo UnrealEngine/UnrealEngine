@@ -74,6 +74,7 @@ namespace UnrealGameSync
 			GlobalControl.SetView(_roleName, roleViews.ToArray(), GlobalFilter.View.ToArray());
 			SetExcludedCategories(GlobalControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
 			GlobalControl.SyncAllProjects.Checked = GlobalFilter.AllProjects ?? false;
+			GlobalControl.SyncLocalProjects.Checked = GlobalFilter.LocalProjects ?? false;
 			GlobalControl.IncludeAllProjectsInSolution.Checked = GlobalFilter.AllProjectsInSln ?? false;
 			GlobalControl.GenerateUprojectSpecificSolution.Checked = GlobalFilter.UprojectSpecificSln ?? false;
 
@@ -83,11 +84,13 @@ namespace UnrealGameSync
 
 			WorkspaceControl.CategoriesCheckList.ItemCheck += WorkspaceControl_CategoriesCheckList_ItemCheck;
 			WorkspaceControl.SyncAllProjects.Checked = WorkspaceFilter.AllProjects ?? GlobalFilter.AllProjects ?? false;
+			WorkspaceControl.SyncLocalProjects.Checked = WorkspaceFilter.LocalProjects ?? GlobalFilter.LocalProjects ?? false;
 			WorkspaceControl.IncludeAllProjectsInSolution.Checked = WorkspaceFilter.AllProjectsInSln ?? GlobalFilter.AllProjectsInSln ?? false;
 			WorkspaceControl.GenerateUprojectSpecificSolution.Checked = WorkspaceFilter.UprojectSpecificSln ?? GlobalFilter.UprojectSpecificSln ?? false;
 
 			GlobalControl.CategoriesCheckList.ItemCheck += GlobalControl_CategoriesCheckList_ItemCheck;
 			GlobalControl.SyncAllProjects.CheckStateChanged += GlobalControl_SyncAllProjects_CheckStateChanged;
+			GlobalControl.SyncLocalProjects.CheckStateChanged += GlobalControl_SyncLocalProjects_CheckStateChanged;
 			GlobalControl.IncludeAllProjectsInSolution.CheckStateChanged += GlobalControl_IncludeAllProjectsInSolution_CheckStateChanged;
 			GlobalControl.GenerateUprojectSpecificSolution.CheckStateChanged += GlobalControl_GenerateUprojectSpecificSolution_CheckStateChanged;
 		}
@@ -123,6 +126,11 @@ namespace UnrealGameSync
 		private void GlobalControl_SyncAllProjects_CheckStateChanged(object? sender, EventArgs e)
 		{
 			WorkspaceControl.SyncAllProjects.Checked = GlobalControl.SyncAllProjects.Checked;
+		}
+
+		private void GlobalControl_SyncLocalProjects_CheckStateChanged(object? sender, EventArgs e)
+		{
+			WorkspaceControl.SyncLocalProjects.Checked = GlobalControl.SyncLocalProjects.Checked;
 		}
 
 		private void GlobalControl_IncludeAllProjectsInSolution_CheckStateChanged(object? sender, EventArgs e)
@@ -184,6 +192,7 @@ namespace UnrealGameSync
 			newGlobalFilter = new FilterSettings();
 			newGlobalFilter.View.AddRange(GlobalControl.GetView());
 			newGlobalFilter.AllProjects = GlobalControl.SyncAllProjects.Checked;
+			newGlobalFilter.LocalProjects = GlobalControl.SyncLocalProjects.Checked;
 			newGlobalFilter.AllProjectsInSln = GlobalControl.IncludeAllProjectsInSolution.Checked;
 			newGlobalFilter.UprojectSpecificSln = GlobalControl.GenerateUprojectSpecificSolution.Checked;
 
@@ -193,6 +202,7 @@ namespace UnrealGameSync
 			newWorkspaceFilter = new FilterSettings();
 			newWorkspaceFilter.View.AddRange(WorkspaceControl.GetView());
 			newWorkspaceFilter.AllProjects = (WorkspaceControl.SyncAllProjects.Checked == newGlobalFilter.AllProjects) ? (bool?)null : WorkspaceControl.SyncAllProjects.Checked;
+			newWorkspaceFilter.LocalProjects = (WorkspaceControl.SyncLocalProjects.Checked == newGlobalFilter.LocalProjects) ? (bool?)null : WorkspaceControl.SyncLocalProjects.Checked;
 			newWorkspaceFilter.AllProjectsInSln = (WorkspaceControl.IncludeAllProjectsInSolution.Checked == newGlobalFilter.AllProjectsInSln) ? (bool?)null : WorkspaceControl.IncludeAllProjectsInSolution.Checked;
 			newWorkspaceFilter.UprojectSpecificSln = (WorkspaceControl.GenerateUprojectSpecificSolution.Checked == newGlobalFilter.UprojectSpecificSln) ? (bool?)null : WorkspaceControl.GenerateUprojectSpecificSolution.Checked;
 
