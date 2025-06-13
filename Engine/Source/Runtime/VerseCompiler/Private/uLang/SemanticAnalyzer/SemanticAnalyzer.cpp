@@ -17657,6 +17657,20 @@ private:
 
             DataDefAst->_DataMember->_Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Data);
             DataDefAst->_DataMember->SetAccessLevel(GetAccessLevelFromAttributes(*DataDefAst->GetMappedVstNode(), *DataDefAst->_DataMember));
+
+            // @HACK: https://jira.it.epicgames.com/browse/SOL-820 These fields were accidentally marked <public> in 36.00 but should have been <private>.
+            if (VerseFN::UploadedAtFNVersion::ForcePublicInternalTransformsOnTransformComponent(_Context._Package->_UploadedAtFNVersion))
+            {
+                if (DataDefAst->_DataMember->_EnclosingScope.GetScopePath('/', EPathMode::Default) == "Verse.org/SceneGraph/transform_component")
+                {
+                    const CUTF8String DefString = DataDefAst->_DataMember->GetName().AsString();
+                    if (DefString == "GlobalTransformInternal" || DefString == "LocalTransformInternal" || DefString == "OriginInternal")
+                    {
+                        DataDefAst->_DataMember->SetAccessLevel({ SAccessLevel::EKind::Public });
+                    }
+                }
+            }
+
             ValidateExperimentalAttribute(*DataDefAst->_DataMember);
             AnalyzeFinalAttribute(*DataDefAst, *DataDefAst->_DataMember);
 

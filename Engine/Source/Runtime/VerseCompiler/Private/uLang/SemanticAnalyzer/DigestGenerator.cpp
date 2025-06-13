@@ -2094,6 +2094,16 @@ private:
         // is epic_internal and needs to be visible to user code
         bSpecialException |= IsEpicInternalLocalizationDefinition(Definition);
 
+		// @HACK: https://jira.it.epicgames.com/browse/SOL-820 These fields were accidentally marked <public> in 36.00 but should have been <private>.
+		if (Definition._EnclosingScope.GetScopePath('/', EPathMode::Default) == "Verse.org/SceneGraph/transform_component")
+		{
+			const CUTF8String DefString = Definition.GetName().AsString();
+			if (DefString == "GlobalTransformInternal" || DefString == "LocalTransformInternal" || DefString == "OriginInternal")
+			{
+				bSpecialException = true;
+			}
+		}
+
         // If this definition is living under a scoped access level, then we can't be sure it's not being accessed from elsewhere
         bool bWithinAScopedScope = DefinitionSubjectToScopedAccess(Definition);
 
