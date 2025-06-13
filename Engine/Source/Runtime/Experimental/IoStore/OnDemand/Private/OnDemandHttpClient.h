@@ -108,6 +108,7 @@ public:
 
 	void Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
 	void Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse);
+	void Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, TArray<FAnsiString>&& Headers, FOnHttpResponse&& OnResponse);
 
 	bool Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond);
 	bool Tick() { return Tick(-1, 0); }
@@ -127,6 +128,7 @@ private:
 	struct FRequest
 	{
 		FOnHttpResponse		OnResponse;
+		TArray<FAnsiString>	Headers;
 		FAnsiString			RelativeUrl;
 		FIoOffsetAndLength	Range;
 		FConnection&		Connection;
