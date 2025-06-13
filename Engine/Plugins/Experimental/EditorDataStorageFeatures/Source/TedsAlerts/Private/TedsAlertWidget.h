@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
-#include "Elements/Common/TypedElementCommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
 #include "TedsAlertWidget.generated.h"

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Containers/Ticker.h"
 

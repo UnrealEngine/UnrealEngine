@@ -77,9 +77,8 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "SceneInterface.h"
 #include "SDeleteReferencedActorDialog.h"
+#include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 

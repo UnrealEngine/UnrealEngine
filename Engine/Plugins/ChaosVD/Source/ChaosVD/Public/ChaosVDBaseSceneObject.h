@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Templates/SharedPointer.h"

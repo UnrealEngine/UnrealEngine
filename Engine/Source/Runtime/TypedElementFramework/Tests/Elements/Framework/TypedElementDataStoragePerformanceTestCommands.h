@@ -2,9 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
-#include "Elements/Common/TypedElementCommonTypes.h"
 #include "Modules/ModuleManager.h"
 
 #include "TypedElementDataStoragePerformanceTestCommands.generated.h"

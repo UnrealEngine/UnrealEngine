@@ -4,7 +4,7 @@
 
 #include <type_traits>
 #include "Containers/Map.h"
-#include "Elements/Common/TypedElementQueryConditions.h"
+#include "DataStorage/Queries/Conditions.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Logging/LogMacros.h"
 #include "UObject/ObjectMacros.h"

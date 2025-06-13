@@ -2,7 +2,7 @@
 #pragma once
 
 #include "ITedsTableViewer.h"
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "TedsRowFilterNode.h"
 #include "TedsTableViewerModel.h"
 #include "TedsQueryStackInterfaces.h"

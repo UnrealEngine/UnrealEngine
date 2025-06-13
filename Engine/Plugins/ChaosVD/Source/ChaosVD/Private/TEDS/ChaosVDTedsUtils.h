@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 
 /** Set of utility methods to interact with TEDS using CVD types */

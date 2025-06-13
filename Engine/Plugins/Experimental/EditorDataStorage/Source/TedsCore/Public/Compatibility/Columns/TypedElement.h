@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Elements/Common/TypedElementCommonTypes.h"
+#include "DataStorage/CommonTypes.h"
 #include "Elements/Framework/TypedElementHandle.h"
 
 #include "TypedElement.generated.h"

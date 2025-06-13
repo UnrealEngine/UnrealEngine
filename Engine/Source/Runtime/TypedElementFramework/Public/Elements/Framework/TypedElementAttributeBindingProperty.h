@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "DataStorage/Handles.h"
 #include "Containers/Map.h"
-#include "Elements/Common/TypedElementHandles.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"

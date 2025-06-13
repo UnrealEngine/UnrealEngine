@@ -3,10 +3,10 @@
 #pragma once
 
 #include "CB/TagsMetadataCache.h"
+#include "DataStorage/Handles.h"
+#include "DataStorage/CommonTypes.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
-#include "Elements/Common/TypedElementCommonTypes.h"
-#include "Elements/Common/TypedElementHandles.h"
 #include "Interfaces/IPluginManager.h"
 
 class FAssetPackageData;

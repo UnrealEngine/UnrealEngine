@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "DataStorage/Handles.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
-#include "Elements/Common/TypedElementHandles.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 
 #include "RevisionControlProcessors.generated.h"

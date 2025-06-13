@@ -3,8 +3,8 @@
 #pragma once
 
 #include <type_traits>
+#include "DataStorage/Handles.h"
 #include "Containers/StringFwd.h"
-#include "Elements/Common/TypedElementHandles.h"
 #include "Internationalization/Text.h"
 #include "Math/NumericLimits.h"
 #include "Misc/EnumClassFlags.h"

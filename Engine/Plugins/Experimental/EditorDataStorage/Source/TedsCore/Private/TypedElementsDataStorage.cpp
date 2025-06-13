@@ -2,9 +2,9 @@
 
 #include "TypedElementsDataStorage.h"
 
+#include "DataStorage/Features.h"
+#include "DataStorage/Debug/Log.h"
 #include "EditorDataStorageSettings.h"
-#include "Elements/Common/TypedElementDataStorageLog.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Features/IModularFeatures.h"

@@ -4,7 +4,7 @@
 
 #include <utility>
 #include "Algo/Copy.h"
-#include "Elements/Common/TypedElementQueryTypes.h"
+#include "DataStorage/Queries/Types.h"
 #include "MassEntityTypes.h"
 #include "MassEntityView.h"
 #include "MassExecutionContext.h"

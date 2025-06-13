@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 

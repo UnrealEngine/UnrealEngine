@@ -2,6 +2,7 @@
 
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
@@ -9,7 +10,6 @@
 #include "Elements/Columns/WidgetPurposeColumns.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "Math/NumericLimits.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "FTypedElementWidgetConstructor"

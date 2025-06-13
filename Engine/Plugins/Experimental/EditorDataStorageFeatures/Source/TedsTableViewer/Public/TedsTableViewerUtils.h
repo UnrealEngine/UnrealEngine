@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "DataStorage/Handles.h"
 #include "Containers/ArrayView.h"
-#include "Elements/Common/TypedElementHandles.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/Class.h"
 

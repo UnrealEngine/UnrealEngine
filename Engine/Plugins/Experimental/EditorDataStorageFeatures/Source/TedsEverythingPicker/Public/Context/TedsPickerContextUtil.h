@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
 #include "Context/TedsPickerContext.h"
-#include "Elements/Common/TypedElementCommonTypes.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 #include "Widgets/SCompoundWidget.h"

@@ -3,9 +3,9 @@
 #pragma once
 
 #include "AdvancedPreviewScene.h"
+#include "DataStorage/CommonTypes.h"
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowDebugDrawObject.h"
-#include "Elements/Common/TypedElementCommonTypes.h"
 
 #include "DataflowEditorPreviewSceneBase.generated.h"
 

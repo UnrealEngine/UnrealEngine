@@ -2,7 +2,7 @@
 
 #if WITH_TESTS
 
-#include "Elements/Common/TypedElementMapKey.h"
+#include "DataStorage/MapKey.h"
 #include "Tests/TestHarnessAdapter.h"
 
 namespace UE::Editor::DataStorage::Tests::Private

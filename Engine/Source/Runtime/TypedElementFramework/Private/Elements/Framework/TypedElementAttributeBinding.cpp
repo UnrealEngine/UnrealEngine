@@ -2,7 +2,7 @@
 
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 
-#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "DataStorage/Features.h"
 
 namespace UE::Editor::DataStorage
 {

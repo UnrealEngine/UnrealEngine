@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include <Elements/Common/TypedElementCommonTypes.h>
+#include "DataStorage/CommonTypes.h"
 #include "Framework/SlateDelegates.h"
 
 #include "TedsAssetPreviewWidgetColumns.generated.h"

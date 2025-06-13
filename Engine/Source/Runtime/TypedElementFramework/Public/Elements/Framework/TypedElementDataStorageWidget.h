@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "Widgets/SWidget.h"
 
 namespace UE::Editor::DataStorage

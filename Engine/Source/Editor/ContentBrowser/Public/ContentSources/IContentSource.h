@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Elements/Common/TypedElementQueryDescription.h"
+#include "DataStorage/Queries/Description.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "Internationalization/Text.h"

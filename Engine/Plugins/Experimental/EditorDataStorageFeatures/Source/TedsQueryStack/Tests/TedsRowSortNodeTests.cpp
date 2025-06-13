@@ -3,7 +3,7 @@
 #if WITH_TESTS
 
 #include "Algo/StableSort.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementSorter.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Math/UnrealMathUtility.h"

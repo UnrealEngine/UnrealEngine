@@ -4,8 +4,8 @@
 
 #include "Compatibility/TedsTypedElementBridge.h"
 #include "Compatibility/Columns/TypedElement.h"
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementList.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"

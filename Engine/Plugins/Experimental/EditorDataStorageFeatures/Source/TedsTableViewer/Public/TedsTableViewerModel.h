@@ -4,7 +4,7 @@
 
 #include "Containers/Ticker.h"
 #include "Delegates/Delegate.h"
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "TedsQueryStackInterfaces.h"
 #include "Templates/SharedPointer.h"

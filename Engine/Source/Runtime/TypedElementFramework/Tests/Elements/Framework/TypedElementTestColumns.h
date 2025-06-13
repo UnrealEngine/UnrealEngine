@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Elements/Common/TypedElementCommonTypes.h"
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
+#include "DataStorage/CommonTypes.h"
 
 #include "TypedElementTestColumns.generated.h"
 

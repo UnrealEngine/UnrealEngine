@@ -3,7 +3,7 @@
 #include "TypedElementDatabaseIndexTable.h"
 
 #include "Async/ParallelFor.h"
-#include "Elements/Common/TypedElementDataStorageLog.h"
+#include "DataStorage/Debug/Log.h"
 #include "GenericPlatform/GenericPlatformTime.h"
 #include "Hash/CityHash.h"
 #include "TypedElementDatabase.h"

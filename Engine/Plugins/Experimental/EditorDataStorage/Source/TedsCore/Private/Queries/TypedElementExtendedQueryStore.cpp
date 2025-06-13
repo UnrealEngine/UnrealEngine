@@ -6,7 +6,7 @@
 #include "MassProcessor.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "Commands/EditorDataStorageCommandBuffer.h"
-#include "Elements/Common/TypedElementDataStorageLog.h"
+#include "DataStorage/Debug/Log.h"
 #include "Misc/OutputDevice.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
 

@@ -8,7 +8,7 @@
 #include "SSimpleComboButton.h"
 #include "Styling/SlateBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "DataStorage/Features.h"
 #include "Framework/MetaData/DriverMetaData.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "Widgets/Layout/SBox.h"

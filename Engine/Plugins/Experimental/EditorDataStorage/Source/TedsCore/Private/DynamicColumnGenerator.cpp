@@ -4,7 +4,7 @@
 
 #include "AssetDefinitionDefault.h"
 #include "TypedElementDataStorageSharedColumn.h"
-#include "Elements/Common/TypedElementCommonTypes.h"
+#include "DataStorage/CommonTypes.h"
 #include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Kismet2/ReloadUtilities.h"
 #include "Queries/TypedElementExtendedQueryStore.h"

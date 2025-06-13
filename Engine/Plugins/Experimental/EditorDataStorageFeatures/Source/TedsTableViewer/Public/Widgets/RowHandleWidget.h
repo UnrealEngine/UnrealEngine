@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "DataStorage/Queries/Conditions.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
-#include "Elements/Common/TypedElementQueryConditions.h"
 
 #include "RowHandleWidget.generated.h"
 

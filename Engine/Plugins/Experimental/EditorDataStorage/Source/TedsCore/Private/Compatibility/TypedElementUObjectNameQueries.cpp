@@ -2,9 +2,9 @@
 
 #include "TypedElementUObjectNameQueries.h"
 
+#include "DataStorage/Queries/Types.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Common/TypedElementQueryTypes.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 void UObjectNameDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)

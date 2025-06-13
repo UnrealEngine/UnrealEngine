@@ -54,7 +54,7 @@ Level.cpp: Level-related functions
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "PieFixupSerializer.h"
 #include "Editor.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Subsystems/EditorActorSubsystem.h"
 #include "Widgets/Notifications/SNotificationList.h"

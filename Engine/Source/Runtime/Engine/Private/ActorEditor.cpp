@@ -43,8 +43,8 @@
 #include "Algo/RemoveIf.h"
 #include "Misc/DataValidation.h"
 #include "DeletedObjectPlaceholder.h"
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 

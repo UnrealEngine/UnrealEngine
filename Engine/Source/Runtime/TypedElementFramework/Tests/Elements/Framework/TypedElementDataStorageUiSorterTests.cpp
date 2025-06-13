@@ -4,7 +4,7 @@
 
 #include "Algo/Sort.h"
 #include "Containers/AnsiString.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Math/NumericLimits.h"
 #include "Templates/Tuple.h"

@@ -2,7 +2,7 @@
 
 #include "Elements/Framework/TypedElementMetaData.h"
 
-#include "Elements/Common/TypedElementQueryDescription.h"
+#include "DataStorage/Queries/Description.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 

@@ -13,10 +13,10 @@
 #include "TedsOutlinerItem.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "TEDS/ChaosVDParentDataStorageFactory.h"
 #include "Widgets/Docking/SDockTab.h"

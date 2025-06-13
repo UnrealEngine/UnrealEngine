@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "DataStorage/Handles.h"
 #include "Containers/Array.h"
-#include "Elements/Common/TypedElementHandles.h"
 
 class UTedsMementoTranslatorBase;
 

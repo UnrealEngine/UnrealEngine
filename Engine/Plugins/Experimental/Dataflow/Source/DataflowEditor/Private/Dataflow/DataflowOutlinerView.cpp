@@ -6,10 +6,10 @@
 #include "TedsOutlinerImpl.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Dataflow/DataflowContent.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/Queries/Description.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
-#include "Elements/Common/TypedElementQueryDescription.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 FDataflowOutlinerView::FDataflowOutlinerView(FDataflowPreviewSceneBase* InConstructionScene, FDataflowPreviewSceneBase* InSimulationScene, TObjectPtr<UDataflowBaseContent> InContent)

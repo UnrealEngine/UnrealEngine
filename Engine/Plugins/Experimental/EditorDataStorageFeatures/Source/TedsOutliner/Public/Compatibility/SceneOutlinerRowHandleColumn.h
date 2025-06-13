@@ -5,7 +5,7 @@
 #include "SceneOutlinerFwd.h"
 #include "ISceneOutliner.h"
 #include "ISceneOutlinerColumn.h"
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 
 namespace UE::Editor::DataStorage
 {

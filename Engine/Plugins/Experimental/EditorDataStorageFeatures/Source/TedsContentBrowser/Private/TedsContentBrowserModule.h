@@ -3,7 +3,7 @@
 #pragma once
 
 #include "ContentSources/IContentSource.h"
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Experimental/ContentBrowserViewExtender.h"
 #include "Modules/ModuleInterface.h"

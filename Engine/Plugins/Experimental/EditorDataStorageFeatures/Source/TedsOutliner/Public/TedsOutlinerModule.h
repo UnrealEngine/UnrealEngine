@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 #include "Delegates/IDelegateInstance.h"
-#include "Elements/Common/TypedElementQueryDescription.h"
+#include "DataStorage/Queries/Description.h"
 
 class ISceneOutliner;
 struct FSceneOutlinerInitializationOptions;

@@ -4,7 +4,7 @@
 
 #include "Filters/FilterBase.h"
 #include "SceneOutlinerPublicTypes.h"
-#include "Elements/Common/TypedElementQueryDescription.h"
+#include "DataStorage/Queries/Description.h"
 #include "Elements/Framework/TypedElementMetaData.h"
 
 namespace UE::Editor::Outliner

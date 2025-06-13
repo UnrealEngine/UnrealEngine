@@ -3,9 +3,9 @@
 #include "TedsAlertWidget.h"
 
 #include "Columns/SlateHeaderColumns.h"
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "TedsAlertColumns.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"

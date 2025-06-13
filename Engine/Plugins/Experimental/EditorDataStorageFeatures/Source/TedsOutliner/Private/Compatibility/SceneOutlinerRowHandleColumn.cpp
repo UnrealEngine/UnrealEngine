@@ -4,7 +4,7 @@
 
 #include "SortHelper.h"
 #include "TedsOutlinerItem.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "TedsTableViewerColumn.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"

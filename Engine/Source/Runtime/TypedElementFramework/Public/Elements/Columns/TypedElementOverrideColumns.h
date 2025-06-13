@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Elements/Common/TypedElementCommonTypes.h"
+#include "DataStorage/CommonTypes.h"
 #include "UObject/OverridableManager.h"
 
 #include "TypedElementOverrideColumns.generated.h"

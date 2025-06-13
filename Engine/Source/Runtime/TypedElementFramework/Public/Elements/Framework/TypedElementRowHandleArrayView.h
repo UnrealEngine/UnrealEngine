@@ -3,8 +3,8 @@
 #pragma once
 
 #include <initializer_list>
+#include "DataStorage/Handles.h"
 #include "Containers/ArrayView.h"
-#include "Elements/Common/TypedElementHandles.h"
 #include "HAL/Platform.h"
 #include "Misc/EnumClassFlags.h"
 

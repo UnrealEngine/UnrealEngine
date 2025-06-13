@@ -7,13 +7,13 @@
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 
+#include "DataStorage/Features.h"
+#include "DataStorage/Debug/Log.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementRevisionControlColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementViewportColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
-#include "Elements/Common/TypedElementDataStorageLog.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 

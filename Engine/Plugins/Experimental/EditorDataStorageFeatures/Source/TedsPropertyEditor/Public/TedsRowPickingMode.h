@@ -4,7 +4,7 @@
 
 #include "TedsOutlinerMode.h"
 #include "SceneOutlinerFwd.h"
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 
 #define UE_API TEDSPROPERTYEDITOR_API
 

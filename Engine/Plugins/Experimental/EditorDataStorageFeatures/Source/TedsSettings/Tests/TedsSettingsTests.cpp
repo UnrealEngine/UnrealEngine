@@ -5,10 +5,10 @@
 #if WITH_AUTOMATION_TESTS
 
 #include "Containers/Ticker.h"
+#include "DataStorage/Features.h"
 #include "Editor.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ISettingsModule.h"

@@ -5,7 +5,7 @@
 #include "ISceneOutlinerColumn.h"
 #include "TedsTableViewerColumn.h"
 #include "Columns/TedsOutlinerColumns.h"
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
 namespace UE::Editor::Outliner

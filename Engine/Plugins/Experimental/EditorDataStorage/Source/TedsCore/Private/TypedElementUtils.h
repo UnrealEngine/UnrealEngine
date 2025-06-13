@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "DataStorage/Handles.h"
 #include "Containers/ContainersFwd.h"
-#include "Elements/Common/TypedElementHandles.h"
 #include "MassEntityHandle.h"
 
 namespace UE::Editor::DataStorage

@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "DataStorage/Handles.h"
+#include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
-#include "Elements/Common/TypedElementCommonTypes.h"
-#include "Elements/Common/TypedElementHandles.h"
 #include "Elements/Framework/TypedElementMetaData.h"
 #include "Internationalization/Text.h"
 #include "UObject/ObjectMacros.h"

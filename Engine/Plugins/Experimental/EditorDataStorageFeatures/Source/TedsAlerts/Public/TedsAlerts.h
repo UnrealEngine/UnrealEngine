@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "Internationalization/Text.h"
 #include "TedsAlertColumns.h"
 #include "UObject/NameTypes.h"

@@ -4,7 +4,7 @@
 
 #include <type_traits>
 #include "Containers/ContainersFwd.h"
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 #include "UObject/NameTypes.h"
 
 class UScriptStruct;

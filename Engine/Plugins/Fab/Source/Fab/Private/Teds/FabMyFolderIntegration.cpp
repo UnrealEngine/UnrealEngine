@@ -2,9 +2,9 @@
 
 #include "Teds/FabMyFolderIntegration.h"
 
+#include "DataStorage/Features.h"
 #include "Dom/JsonObject.h"
 #include "Elements/Columns/TypedElementWebColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EOSShared.h"
 #include "FabAuthentication.h"

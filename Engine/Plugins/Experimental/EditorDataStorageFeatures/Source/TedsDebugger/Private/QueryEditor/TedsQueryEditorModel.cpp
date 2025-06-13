@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "QueryEditor/TedsQueryEditorModel.h"
 
-#include "Elements/Common/TypedElementCommonTypes.h"
-#include "Elements/Common/TypedElementDataStorageLog.h"
+#include "DataStorage/CommonTypes.h"
+#include "DataStorage/Debug/Log.h"
 #include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "UObject/UObjectIterator.h"

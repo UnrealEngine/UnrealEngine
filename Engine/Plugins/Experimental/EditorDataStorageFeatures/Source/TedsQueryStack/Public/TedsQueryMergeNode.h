@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Elements/Common/TypedElementQueryDescription.h"
+#include "DataStorage/Queries/Description.h"
 #include "TedsQueryNode.h"
 
 namespace UE::Editor::DataStorage

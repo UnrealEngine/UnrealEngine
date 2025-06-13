@@ -10,8 +10,8 @@
 #include "UObject/PropertyBagRepository.h"
 
 #include "Columns/TedsOutlinerColumns.h"
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Common//EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 

@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Async/Mutex.h"
+#include "DataStorage/Handles.h"
 #include "Containers/ArrayView.h"
 #include "Containers/MpscQueue.h"
-#include "Elements/Common/TypedElementHandles.h"
 #include "Misc/Timespan.h"
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"

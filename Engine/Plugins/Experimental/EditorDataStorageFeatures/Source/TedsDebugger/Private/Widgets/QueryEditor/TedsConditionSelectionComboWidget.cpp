@@ -4,7 +4,7 @@
 #include "QueryEditor/TedsQueryEditorModel.h"
 
 #include "Algo/FindSortedStringCaseInsensitive.h"
-#include "Elements/Common/TypedElementDataStorageLog.h"
+#include "DataStorage/Debug/Log.h"
 #include "Filters/SBasicFilterBar.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SSearchBox.h"

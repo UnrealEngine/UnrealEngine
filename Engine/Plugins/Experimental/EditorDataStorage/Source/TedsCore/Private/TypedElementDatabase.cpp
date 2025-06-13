@@ -2,9 +2,9 @@
 
 #include "TypedElementDatabase.h"
 
+#include "DataStorage/Features.h"
 #include "Editor.h"
 #include "EditorDataStorageSettings.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/World.h"

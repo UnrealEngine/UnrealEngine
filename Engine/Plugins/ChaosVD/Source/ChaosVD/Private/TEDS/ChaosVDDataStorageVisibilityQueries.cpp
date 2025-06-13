@@ -4,11 +4,11 @@
 
 #include "ChaosVDParticleEditorDataFactory.h"
 #include "ChaosVDSceneParticle.h"
+#include "DataStorage/Queries/Types.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
-#include "Elements/Common/TypedElementQueryTypes.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 

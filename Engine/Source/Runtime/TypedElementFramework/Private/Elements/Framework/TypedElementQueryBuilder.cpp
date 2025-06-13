@@ -3,7 +3,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 #include "Algo/BinarySearch.h"
-#include "Elements/Common/TypedElementDataStorageLog.h"
+#include "DataStorage/Debug/Log.h"
 #include "Elements/Framework/TypedElementMetaData.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 

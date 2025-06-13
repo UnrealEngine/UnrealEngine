@@ -5,10 +5,10 @@
 #include <utility>
 #include "Templates/IsConst.h"
 #include "Templates/UnrealTypeTraits.h"
+#include "DataStorage/Queries/Description.h"
+#include "DataStorage/Queries/Types.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
-#include "Elements/Common/TypedElementQueryDescription.h"
-#include "Elements/Common/TypedElementQueryTypes.h"
 
 namespace UE::Editor::DataStorage::Queries
 {

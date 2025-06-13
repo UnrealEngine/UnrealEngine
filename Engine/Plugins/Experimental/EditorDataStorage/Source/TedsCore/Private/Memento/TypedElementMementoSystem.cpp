@@ -2,7 +2,7 @@
 
 #include "TypedElementMementoSystem.h"
 
-#include "Elements/Common/TypedElementDataStorageLog.h"
+#include "DataStorage/Debug/Log.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "GlobalLock.h"
 #include "Memento/TypedElementMementoTranslators.h"

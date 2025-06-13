@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "Elements/Actor/ActorElementEditorSelectionInterface.h"
- 
+
+#include "DataStorage/Features.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Elements/Framework/TypedElementList.h"

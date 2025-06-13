@@ -2,7 +2,7 @@
 
 #include "Elements/Framework/EngineElementsLibrary.h"
 
-#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Framework/TypedElementOwnerStore.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"

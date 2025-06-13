@@ -3,8 +3,8 @@
 #pragma once
 
 #include <type_traits>
-#include "Elements/Common/TypedElementCommonTypes.h"
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
+#include "DataStorage/CommonTypes.h"
 #include "MassArchetypeTypes.h"
 #include "Misc/TVariant.h"
 #include "UObject/Class.h"

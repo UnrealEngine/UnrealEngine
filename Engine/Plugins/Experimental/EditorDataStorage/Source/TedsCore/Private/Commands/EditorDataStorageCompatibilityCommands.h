@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Commands/EditorDataStorageCommandBuffer.h"
+#include "DataStorage/Handles.h"
 #include "Delegates/IDelegateInstance.h"
-#include "Elements/Common/TypedElementHandles.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"

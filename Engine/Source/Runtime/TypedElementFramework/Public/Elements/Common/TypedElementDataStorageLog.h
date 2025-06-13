@@ -2,6 +2,8 @@
 
 #pragma once
 
-#include <Logging/LogMacros.h>
+#include "Misc/CoreMiscDefines.h"
 
-TYPEDELEMENTFRAMEWORK_API DECLARE_LOG_CATEGORY_EXTERN(LogEditorDataStorage, Log, All);
+UE_DEPRECATED_HEADER(5.7, "Use DataStorage/Debug/Log.h instead of Elements/Common/TypedElementDataStorageLog.h")
+
+#include "DataStorage/Debug/Log.h"

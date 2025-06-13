@@ -2,10 +2,10 @@
 
 #include "Widgets/AssetPreview/STedsAssetPreviewWidget.h"
 #include "Columns/SlateDelegateColumns.h"
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"

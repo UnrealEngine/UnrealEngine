@@ -4,7 +4,7 @@
 
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
-#include "Elements/Common/TypedElementHandles.h"
+#include "DataStorage/Handles.h"
 
 struct FAssetData;
 

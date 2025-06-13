@@ -3,7 +3,7 @@
 
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #if WITH_TESTS
-#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementTestColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Misc/AutomationTest.h"

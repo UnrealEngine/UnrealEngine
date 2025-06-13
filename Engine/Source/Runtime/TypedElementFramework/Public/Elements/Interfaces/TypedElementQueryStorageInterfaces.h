@@ -3,10 +3,10 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
-#include "Elements/Common/TypedElementCommonTypes.h"
-#include "Elements/Common/TypedElementHandles.h"
-#include "Elements/Common/TypedElementMapKey.h"
-#include "Elements/Common/TypedElementQueryTypes.h"
+#include "DataStorage/CommonTypes.h"
+#include "DataStorage/Handles.h"
+#include "DataStorage/MapKey.h"
+#include "DataStorage/Queries/Types.h"
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Templates/Function.h"
