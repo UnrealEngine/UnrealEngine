@@ -3,12 +3,16 @@
 #include "SceneStateCachedBindingData.h"
 #include "EdGraphSchema_K2.h"
 #include "IPropertyAccessEditor.h"
+#include "Kismet2/StructureEditorUtils.h"
+#include "Misc/EnumerateRange.h"
+#include "PropertyBindingBindableStructDescriptor.h"
 #include "PropertyBindingDataView.h"
 #include "SceneStateBindingDesc.h"
 #include "SceneStateBlueprintPropertyReference.h"
 #include "SceneStatePropertyReference.h"
 #include "SceneStatePropertyReferenceMetadata.h"
 #include "SceneStatePropertyReferenceUtils.h"
+#include "StructUtils/UserDefinedStruct.h"
 
 #define LOCTEXT_NAMESPACE "SceneStateCachedBindingData"
 
@@ -53,6 +57,67 @@ bool FSceneStateCachedBindingData::GetPinTypeAndIconForProperty(const FProperty&
 bool FSceneStateCachedBindingData::IsPropertyReference(const FProperty& InProperty)
 {
 	return UE::SceneState::IsPropertyReference(&InProperty);
+}
+
+void FSceneStateCachedBindingData::UpdateSourcePropertyPath(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, const FPropertyBindingPath& InSourcePath, FString& OutString)
+{
+	const FPropertyBindingBindableStructDescriptor* Descriptor = InDescriptor.GetPtr();
+	if (!Descriptor || !Descriptor->Struct)
+	{
+		return;
+	}
+
+	TArray<FPropertyBindingPathIndirection> Indirections;
+	if (!InSourcePath.ResolveIndirections(Descriptor->Struct, Indirections))
+	{
+		return;
+	}
+
+	FStringBuilderBase Result;
+	for (TEnumerateRef<const FPropertyBindingPathSegment> Segment : EnumerateRange(InSourcePath.GetSegments()))
+	{
+		const int32 SegmentIndex = Segment.GetIndex();
+
+		const FPropertyBindingPathIndirection* Indirection = Indirections.FindByPredicate(
+			[SegmentIndex](const FPropertyBindingPathIndirection& InIndirection)
+			{
+				return InIndirection.GetPathSegmentIndex() == SegmentIndex;
+			});
+
+		if (!ensure(Indirection))
+		{
+			return;
+		}
+
+		if (SegmentIndex > 0)
+		{
+			Result += TEXT(".");
+		}
+
+		if (const UUserDefinedStruct* CurrentUserDefinedStruct = Cast<const UUserDefinedStruct>(Indirection->GetContainerStruct()))
+		{
+			const FString FriendlyName = FStructureEditorUtils::GetVariableFriendlyNameForProperty(CurrentUserDefinedStruct, Indirection->GetProperty());
+			if (!FriendlyName.IsEmpty())
+			{
+				Result += FriendlyName;
+			}
+			else
+			{
+				Result += Segment->GetName().ToString();
+			}
+		}
+		else
+		{
+			Result += Segment->GetName().ToString();
+		}
+
+		if (Segment->GetArrayIndex() >= 0)
+		{
+			Result += FString::Printf(TEXT("[%d]"), Segment->GetArrayIndex());
+		}
+	}
+
+	OutString = Result.ToString();
 }
 
 void FSceneStateCachedBindingData::AddPropertyInfoOverride(const FProperty& InProperty, TArray<TSharedPtr<const UE::PropertyBinding::FPropertyInfoOverride>>& OutPropertyInfoOverrides) const
