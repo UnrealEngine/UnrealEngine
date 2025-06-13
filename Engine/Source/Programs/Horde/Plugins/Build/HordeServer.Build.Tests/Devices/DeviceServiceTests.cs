@@ -790,5 +790,24 @@ namespace HordeServer.Tests.Devices
 			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].MaxConcurrentProblemsPercentage, 37);
 			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].MaxConcurrentProblems, 3);
 		}
+
+		[TestMethod]
+		public async Task TestReservationV2Async()
+		{
+			await SetupDevicesAsync();
+			
+			CreateDeviceReservationRequest request = new CreateDeviceReservationRequest { PoolId = "TestDevicePool1", Devices = new List<DeviceReservationRequest> { new DeviceReservationRequest { PlatformId = "testdeviceplatform1" } } };
+
+			// create a reservation
+			CreateDeviceReservationResponse reservation = (await DeviceController!.CreateDeviceReservationAsync(request)).Value!;
+			Assert.AreEqual(1, reservation.Devices.Count);
+			Assert.AreEqual("testdeviceplatform1", reservation.Devices[0].PlatformId);
+
+			// delete the reservation, would be nice to also test reservation expiration
+			ActionResult deleted = (await DeviceController!.DeleteReservationAsync(reservation.Id));
+
+			Assert.AreEqual((deleted as OkResult)!.StatusCode, 200);
+
+		}
 	}
 }

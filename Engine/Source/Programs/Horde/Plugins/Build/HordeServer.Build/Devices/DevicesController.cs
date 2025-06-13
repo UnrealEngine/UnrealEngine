@@ -556,6 +556,7 @@ namespace HordeServer.Devices
 			CreateDeviceReservationResponse response = new CreateDeviceReservationResponse();
 
 			response.Id = reservation.Id.ToString();
+			response.Devices = new List<GetDeviceResponse>();
 
 			foreach (IDevice device in devices)
 			{
@@ -565,7 +566,7 @@ namespace HordeServer.Devices
 					StepId = u.StepId,
 					ReservationStartUtc = u.ReservationStartUtc,
 					ReservationFinishUtc = u.ReservationFinishUtc
-				}).ToList();
+				}).ToList();				
 				response.Devices.Add(new GetDeviceResponse(device.Id.ToString(), device.PlatformId.ToString(), device.PoolId.ToString(), device.Name, device.Enabled, device.Address, device.ModelId?.ToString(), device.ModifiedByUser, device.Notes, device.ProblemTimeUtc, device.MaintenanceTimeUtc, utilization));
 			}
 
