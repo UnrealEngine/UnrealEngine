@@ -194,14 +194,14 @@ bool FDataLinkExecutor::ValidateRun()
 		{
 			const int32 CurrentPinIndex = PinIndex++;
 
-			if (InPinReference.Pin->Struct && InPinReference.Pin->Struct != Instance.InputData[CurrentPinIndex].GetScriptStruct())
+			if (InPinReference.Pin->Struct && InPinReference.Pin->Struct != Instance.InputData[CurrentPinIndex].Payload.GetScriptStruct())
 			{
 				UE_LOG(LogDataLink, Error, TEXT("[%s] Input pin (%s': input struct '%s', owner '%s') is not compatible with input data view '%s'")
 					, GetContextName().GetData()
 					, *InPinReference.Pin->Name.ToString()
 					, *InPinReference.Pin->Struct->GetName()
 					, *InPinReference.OwningNode->GetName()
-					, *GetNameSafe(Instance.InputData[CurrentPinIndex].GetScriptStruct()));
+					, *GetNameSafe(Instance.InputData[CurrentPinIndex].Payload.GetScriptStruct()));
 				return false;
 			}
 
@@ -247,7 +247,7 @@ bool FDataLinkExecutor::ExecuteEntryNodes()
 	const TArray<FDataLinkPinReference> InputPinsToExecute = Instance.DataLinkGraph->GetInputPins();
 
 	uint16 NodesExecuted = 0;
-	if (!ExecuteInputPins(InputPinsToExecute, TArray<FConstStructView>(Instance.InputData), &NodesExecuted))
+	if (!ExecuteInputPins(InputPinsToExecute, Instance.GetInputDataViews(), &NodesExecuted))
 	{
 		return false;
 	}

@@ -2,10 +2,11 @@
 
 #include "DataLinkInstanceCustomization.h"
 #include "DataLinkGraph.h"
+#include "DataLinkInputDataNodeBuilder.h"
 #include "DataLinkInstance.h"
-#include "DataLinkInstancedStructNodeBuilder.h"
 #include "DataLinkPin.h"
 #include "DataLinkPinReference.h"
+#include "DataLinkUtils.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "PropertyCustomizationHelpers.h"
@@ -61,13 +62,9 @@ void FDataLinkInstanceCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 		, /*DisplayElementNum*/false);
 
 	ArrayBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateLambda(
-		[&InputDisplayNames = InputDisplayNames](TSharedRef<IPropertyHandle> InElementHandle, int32 InIndex, IDetailChildrenBuilder& InChildBuilder)
+		[](TSharedRef<IPropertyHandle> InElementHandle, int32 InIndex, IDetailChildrenBuilder& InChildBuilder)
 		{
-			if (InputDisplayNames.IsValidIndex(InIndex))
-			{
-				InElementHandle->SetPropertyDisplayName(InputDisplayNames[InIndex]);
-			}
-			InChildBuilder.AddCustomBuilder(MakeShared<FDataLinkInstancedStructNodeBuilder>(InElementHandle));
+			InChildBuilder.AddCustomBuilder(MakeShared<FDataLinkInputDataNodeBuilder>(InElementHandle));
 		}));
 
 	InChildBuilder.AddCustomBuilder(ArrayBuilder);
@@ -91,12 +88,12 @@ UDataLinkGraph* FDataLinkInstanceCustomization::GetDataLinkGraph() const
 	return nullptr;
 }
 
-TArray<FInstancedStruct>* FDataLinkInstanceCustomization::GetInputData() const
+TArray<FDataLinkInputData>* FDataLinkInstanceCustomization::GetInputData() const
 {
 	void* RawData = nullptr;
 	if (InputDataHandle.IsValid() && InputDataHandle->GetValueData(RawData) == FPropertyAccess::Success)
 	{
-		return static_cast<TArray<FInstancedStruct>*>(RawData);
+		return static_cast<TArray<FDataLinkInputData>*>(RawData);
 	}
 	return nullptr;
 }
@@ -115,38 +112,8 @@ void FDataLinkInstanceCustomization::OnGraphChanged()
 
 void FDataLinkInstanceCustomization::UpdateInputData()
 {
-	TArray<FInstancedStruct>* InputData = GetInputData();
-	if (!InputData)
+	if (TArray<FDataLinkInputData>* InputData = GetInputData())
 	{
-		return;
+		UE::DataLink::SetInputData(GetDataLinkGraph(), *InputData);
 	}
-
-	UDataLinkGraph* DataLinkGraph = GetDataLinkGraph();
-	if (!DataLinkGraph)
-	{
-		InputDisplayNames.Reset();
-		InputData->Reset();
-		return;
-	}
-
-	const int32 InputPinCount = DataLinkGraph->GetInputPinCount();
-	InputDisplayNames.SetNum(InputPinCount);
-	InputData->SetNum(InputPinCount);
-
-	int32 Index = 0;
-	DataLinkGraph->ForEachInputPin(
-		[InputData, &Index, &InputDisplayNames = InputDisplayNames](const FDataLinkPinReference& InPinReference)->bool
-		{
-			InputDisplayNames[Index] = InPinReference.Pin->GetDisplayName();
-
-			FInstancedStruct& InstanceData = (*InputData)[Index];
-			if (InstanceData.GetScriptStruct() != InPinReference.Pin->Struct)
-			{
-				// Input Struct can be null, FInstancedStruct will just be reset
-				InstanceData.InitializeAs(InPinReference.Pin->Struct);
-			}
-
-			++Index;
-			return true;
-		});
 }

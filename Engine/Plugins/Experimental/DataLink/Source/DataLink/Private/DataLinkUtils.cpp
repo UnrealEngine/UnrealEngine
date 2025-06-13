@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataLinkUtils.h"
+#include "DataLinkGraph.h"
+#include "DataLinkInstance.h"
 #include "DataLinkLog.h"
+#include "DataLinkPin.h"
+#include "DataLinkPinReference.h"
 #include "DataLinkSinkObject.h"
 #include "Engine/Engine.h"
 #include "IDataLinkSinkProvider.h"
@@ -9,7 +13,10 @@
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 
-bool UE::DataLink::ReplaceObject(UObject*& InOutObject, UObject* InOuter, UClass* InClass)
+namespace UE::DataLink
+{
+
+bool ReplaceObject(UObject*& InOutObject, UObject* InOuter, UClass* InClass)
 {
 	// Check if the object class already matches the new class
 	if (InOutObject && InOutObject->GetClass() == InClass)
@@ -55,7 +62,7 @@ bool UE::DataLink::ReplaceObject(UObject*& InOutObject, UObject* InOuter, UClass
 	return true;
 }
 
-TSharedPtr<FDataLinkSink> UE::DataLink::TryGetSink(TScriptInterface<IDataLinkSinkProvider> InSinkProvider)
+TSharedPtr<FDataLinkSink> TryGetSink(TScriptInterface<IDataLinkSinkProvider> InSinkProvider)
 {
 	if (IDataLinkSinkProvider* SinkProvider = InSinkProvider.GetInterface())
 	{
@@ -82,3 +89,34 @@ TSharedPtr<FDataLinkSink> UE::DataLink::TryGetSink(TScriptInterface<IDataLinkSin
 
 	return nullptr;
 }
+
+void SetInputData(UDataLinkGraph* InGraph, TArray<FDataLinkInputData>& OutInputData)
+{
+	if (!InGraph)
+	{
+		OutInputData.Reset();
+		return;
+	}
+
+	const int32 InputPinCount = InGraph->GetInputPinCount();
+	OutInputData.SetNum(InputPinCount);
+
+	int32 Index = 0;
+	InGraph->ForEachInputPin(
+		[&OutInputData, &Index](const FDataLinkPinReference& InPinReference)->bool
+		{
+			FDataLinkInputData& InputEntry = OutInputData[Index];
+			InputEntry.InputDisplayName = InPinReference.Pin->GetDisplayName();
+
+			if (InputEntry.Payload.GetScriptStruct() != InPinReference.Pin->Struct)
+			{
+				// Input Struct can be null, FInstancedStruct will just be reset
+				InputEntry.Payload.InitializeAs(InPinReference.Pin->Struct);
+			}
+
+			++Index;
+			return true;
+		});
+}
+
+} // UE::DataLink

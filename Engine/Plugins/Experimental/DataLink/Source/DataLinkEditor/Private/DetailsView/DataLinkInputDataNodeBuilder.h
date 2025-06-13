@@ -4,10 +4,10 @@
 
 #include "InstancedStructDetails.h"
 
-class FDataLinkInstancedStructNodeBuilder : public FInstancedStructDataDetails
+class FDataLinkInputDataNodeBuilder : public FInstancedStructDataDetails
 {
 public:
-	explicit FDataLinkInstancedStructNodeBuilder(const TSharedRef<IPropertyHandle>& InInputDataElementHandle);
+	explicit FDataLinkInputDataNodeBuilder(const TSharedRef<IPropertyHandle>& InInputDataElementHandle);
 
 	//~ Begin IDetailCustomNodeBuilder
 	virtual void GenerateHeaderRowContent(FDetailWidgetRow& InNodeRow) override;
@@ -16,4 +16,5 @@ public:
 
 private:
 	TSharedRef<IPropertyHandle> InputDataElementHandle;
+	TSharedRef<IPropertyHandle> InputNameHandle;
 };

@@ -5,6 +5,7 @@
 #include "IPropertyTypeCustomization.h"
 
 class UDataLinkGraph;
+struct FDataLinkInputData;
 struct FInstancedStruct;
 
 class FDataLinkInstanceCustomization : public IPropertyTypeCustomization
@@ -29,15 +30,13 @@ protected:
 
 	UDataLinkGraph* GetDataLinkGraph() const;
 
-	TArray<FInstancedStruct>* GetInputData() const;
+	TArray<FDataLinkInputData>* GetInputData() const;
 
 	void OnGraphChanged();
 	void UpdateInputData();
 
 	TSharedPtr<IPropertyHandle> DataLinkGraphHandle;
 	TSharedPtr<IPropertyHandle> InputDataHandle;
-
-	TArray<FText> InputDisplayNames;
 
 	bool bGenerateHeader;
 };

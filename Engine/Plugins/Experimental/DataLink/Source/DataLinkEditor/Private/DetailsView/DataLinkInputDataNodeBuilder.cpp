@@ -1,21 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DataLinkInstancedStructNodeBuilder.h"
+#include "DataLinkInputDataNodeBuilder.h"
+#include "DataLinkInstance.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
-FDataLinkInstancedStructNodeBuilder::FDataLinkInstancedStructNodeBuilder(const TSharedRef<IPropertyHandle>& InInputDataElementHandle)
-	: FInstancedStructDataDetails(InInputDataElementHandle)
+FDataLinkInputDataNodeBuilder::FDataLinkInputDataNodeBuilder(const TSharedRef<IPropertyHandle>& InInputDataElementHandle)
+	: FInstancedStructDataDetails(InInputDataElementHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FDataLinkInputData, Payload)))
 	, InputDataElementHandle(InInputDataElementHandle)
+	, InputNameHandle(InInputDataElementHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FDataLinkInputData, InputDisplayName)).ToSharedRef())
 {
 }
 
-void FDataLinkInstancedStructNodeBuilder::GenerateHeaderRowContent(FDetailWidgetRow& InNodeRow)
+void FDataLinkInputDataNodeBuilder::GenerateHeaderRowContent(FDetailWidgetRow& InNodeRow)
 {
 	FInstancedStructDataDetails::GenerateHeaderRowContent(InNodeRow);
+
+	FText InputName;
+	InputNameHandle->GetValueAsDisplayText(InputName);
 
 	InNodeRow
 		.ShouldAutoExpand(true)
@@ -60,13 +65,13 @@ void FDataLinkInstancedStructNodeBuilder::GenerateHeaderRowContent(FDetailWidget
 			.AutoWidth()
 			[
 				SNew(STextBlock)
-				.Text(InputDataElementHandle->GetPropertyDisplayName())
+				.Text(InputName)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 			]
 		];
 }
 
-void FDataLinkInstancedStructNodeBuilder::Tick(float InDeltaTime)
+void FDataLinkInputDataNodeBuilder::Tick(float InDeltaTime)
 {
 	// TODO: Logic in FInstancedStructDataDetails::Tick calls EnumerateConstRawData which does not check that the underlying handle still has a valid property node
 	if (InputDataElementHandle->IsValidHandle())
