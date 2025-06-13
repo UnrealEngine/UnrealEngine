@@ -898,7 +898,11 @@ bool FMetaHumanCharacterEditorToolkit::CanAutoRigFace() const
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	check(MetaHumanCharacterSubsystem);
 
-	return MetaHumanCharacterSubsystem->GetRiggingState(MetaHumanCharacter) != EMetaHumanCharacterRigState::RigPending; // it is OK to re-autorig even if we are already rigged
+	// Prevent auto-rigging if PIE is running since interchange will fail to import the DNA
+	const bool bIsRunningPIE = GEditor && GEditor->IsPlaySessionInProgress();
+	const bool bIsRigPending = MetaHumanCharacterSubsystem->GetRiggingState(MetaHumanCharacter) == EMetaHumanCharacterRigState::RigPending;
+
+	return !bIsRunningPIE && !bIsRigPending;
 }
 
 

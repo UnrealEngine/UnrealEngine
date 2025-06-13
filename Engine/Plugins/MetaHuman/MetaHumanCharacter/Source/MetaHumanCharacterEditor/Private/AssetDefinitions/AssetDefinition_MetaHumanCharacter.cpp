@@ -6,6 +6,7 @@
 #include "MetaHumanCharacterAssetEditor.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCharacterInstance.h"
@@ -15,7 +16,9 @@
 #include "ContentBrowserMenuContexts.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/UObjectToken.h"
 #include "Logging/StructuredLog.h"
+#include "Logging/MessageLog.h"
 
 #define LOCTEXT_NAMESPACE "AssetDefinition_MetaHumanCharacter"
 
@@ -233,19 +236,57 @@ UThumbnailInfo* UAssetDefinition_MetaHumanCharacter::LoadThumbnailInfo(const FAs
 
 EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAssetOpenArgs& InOpenArgs) const
 {
-	for (UMetaHumanCharacter* MetaHumanCharacter : InOpenArgs.LoadObjects<UMetaHumanCharacter>())
+	const TArray<UMetaHumanCharacter*> LoadedCharacters = InOpenArgs.LoadObjects<UMetaHumanCharacter>();
+
+	const FText FailedToOpenCharacterBaseMessage = LOCTEXT("FailedToOpenCharacter", "Failed to open");
+	bool bHasErrors = false;
+
+	for (UMetaHumanCharacter* MetaHumanCharacter : LoadedCharacters)
 	{
 		if (!MetaHumanCharacter->IsCharacterValid())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to open character asset editor, as %s is not valid"), *MetaHumanCharacter->GetFullName());
+			FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error(FailedToOpenCharacterBaseMessage)
+				->AddToken(FUObjectToken::Create(MetaHumanCharacter))
+				->AddText(LOCTEXT("CharacterInvalid", "is not valid"));
+
+			bHasErrors = true;
+
 			continue;
 		}
 
-		UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
-		if (!Subsystem->TryAddObjectToEdit(MetaHumanCharacter))
+		if (MetaHumanCharacter->HasFaceDNABlendshapes())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create editing state for %s. The asset may be corrupted."), *MetaHumanCharacter->GetFullName());
+			FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+			constexpr uint64 GB = 1024 * 1024 * 1024;
+			if (MemoryStats.AvailableVirtual < (10 * GB))
+			{
+				UE_DEBUG_BREAK();
+			}
+		}
+
+		const bool bIsRunningPIE = GEditor && GEditor->IsPlaySessionInProgress();
+		if (bIsRunningPIE && MetaHumanCharacter->HasFaceDNABlendshapes())
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error(FailedToOpenCharacterBaseMessage)
+				->AddToken(FUObjectToken::Create(MetaHumanCharacter))
+				->AddText(LOCTEXT("PIEIsRunning", "because there is an active PIE session and this character was rigged with blend shapes"));
+
+			bHasErrors = true;
+
+			continue;
+		}
+
+		if (!UMetaHumanCharacterEditorSubsystem::Get()->TryAddObjectToEdit(MetaHumanCharacter))
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error(FailedToOpenCharacterBaseMessage)
+				->AddToken(FUObjectToken::Create(MetaHumanCharacter))
+				->AddText(LOCTEXT("FailedToAdd", "failed to create editing state. The asset may be corrupted"));
+
+			bHasErrors = true;
+			
 			continue;
 		}
 
@@ -254,6 +295,12 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAsset
 		MetaHumanCharacterEditor->Initialize();
 
 		UE::MetaHuman::Analytics::RecordOpenCharacterEditorEvent(MetaHumanCharacter);
+	}
+
+	if (bHasErrors)
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName)
+			.Open();
 	}
 
 	return EAssetCommandResult::Handled;

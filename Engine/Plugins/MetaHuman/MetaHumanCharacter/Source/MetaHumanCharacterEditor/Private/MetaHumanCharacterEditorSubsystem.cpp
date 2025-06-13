@@ -766,6 +766,11 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	USkeletalMesh* BodyMesh = nullptr;
 	GetFaceAndBodySkeletalMeshes(InCharacter, InParams, FaceMesh, BodyMesh);
 
+	if (!FaceMesh || !BodyMesh)
+	{
+		return nullptr;
+	}
+
 	TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
 	const TSharedRef<FDNAToSkelMeshMap> BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
 
