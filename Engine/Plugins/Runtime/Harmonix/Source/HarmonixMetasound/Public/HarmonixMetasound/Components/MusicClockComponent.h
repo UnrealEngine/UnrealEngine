@@ -8,7 +8,9 @@
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
 #include "MusicEnvironmentClockSource.h"
+#include "MusicClockTypes.h"
 #include "Templates/UniquePtr.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "MusicClockComponent.generated.h"
 
@@ -19,7 +21,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogMusicClock, Log, All)
 namespace Metasound { class FMetasoundGenerator; }
 struct FMusicalTimeSpan;
 class UAudioComponent;
-struct FMusicClockDriverBase;
+class FMusicClockDriverBase;
 
 UENUM(BlueprintType)
 enum class EMusicClockState : uint8
@@ -34,6 +36,7 @@ enum class EMusicClockDriveMethod : uint8
 {
 	WallClock,
 	MetaSound,
+	Custom
 };
 
 UENUM(BlueprintType)
@@ -82,14 +85,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "MusicClock")
 	EMusicClockDriveMethod DriveMethod = EMusicClockDriveMethod::MetaSound;
 
-	UPROPERTY(EditAnywhere, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::MetaSound"))
+	UPROPERTY(EditAnywhere, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::MetaSound", EditConditionHides))
 	FName MetasoundOutputName = "MIDI Clock";
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::MetaSound"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::MetaSound", EditConditionHides))
 	TObjectPtr<UAudioComponent> MetasoundsAudioComponent;
 
-	UPROPERTY(EditAnywhere, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::WallClock"))
+	UPROPERTY(EditAnywhere, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::WallClock", EditConditionHides))
 	TObjectPtr<UMidiFile> TempoMap;
+
+	UPROPERTY(EditAnywhere, Category = "MusicClock", NoClear, meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::Custom"))
+	TInstancedStruct<FMusicClockSettingsBase> MusicClockSettings = TInstancedStruct<FMetasoundMusicClockSettings>::Make();
 
 	/**
 	 * Start the clock ticking and tracking music time
@@ -455,12 +461,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MusicClock", meta = (WorldContext = "WorldContextObject", DefaultToSelf = "WorldContextObject"))
 	static UE_API UMusicClockComponent* CreateWallClockDrivenMusicClock(UObject* WorldContextObject, UMidiFile* WithTempoMap, bool Start = true);
 
+	static UE_API UMusicClockComponent* CreateMusicClockWithSettings(UObject* WorldContextObject, TInstancedStruct<FMusicClockSettingsBase> MusicClockSettings, bool Start = true);
+
+	template<typename MusicClockSettingsType = FMusicClockSettingsBase>
+	static UMusicClockComponent* CreateMusicClock(UObject* WorldContextObject, const MusicClockSettingsType& InMusicClockSettings, bool Start = true)
+	{
+		return CreateMusicClockWithSettings(WorldContextObject, TInstancedStruct<FMusicClockSettingsBase>::Make(InMusicClockSettings), Start);
+	}
+
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	UE_API bool ConnectToMetasoundOnAudioComponent(UAudioComponent* InAudioComponent);
 
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	UE_API void ConnectToWallClockForMidi(UMidiFile* InTempoMap);
-
+	
 	UE_API FMidiSongPos CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
 	UE_API const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const;
@@ -497,6 +511,7 @@ private:
 	UE_API void MakeDefaultSongMap();
 	UE_API bool ConnectToMetasound();
 	UE_API void ConnectToWallClock();
+	UE_API void ConnectToCustomClock();
 	UE_API void DisconnectFromClockDriver();
 	
 	UE_API void EnsureClockIsValidForGameFrameFromSubsystem();

@@ -4,12 +4,12 @@
 #include "HarmonixMidi/MidiFile.h"
 #include "UObject/StrongObjectPtr.h"
 
-struct FWallClockMusicClockDriver : public FMusicClockDriverBase
+class FWallClockMusicClockDriver : public FMusicClockDriverBase
 {
 public:
-	FWallClockMusicClockDriver(UObject* WorldContextObj, UMidiFile* InTempoMap, float DefaultTempo, int32 DefaultTimeSigNum, int32 DefaultTimeSigDenom)
-		: FMusicClockDriverBase(WorldContextObj, DefaultTempo, DefaultTimeSigNum, DefaultTimeSigDenom)
-		, TempoMapMidi(InTempoMap)
+	FWallClockMusicClockDriver(UObject* WorldContextObj, const FWallClockMusicClockSettings& Settings)
+		: FMusicClockDriverBase(WorldContextObj, Settings)
+		, TempoMapMidi(Settings.TempoMap)
 	{}
 
 	virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const override;

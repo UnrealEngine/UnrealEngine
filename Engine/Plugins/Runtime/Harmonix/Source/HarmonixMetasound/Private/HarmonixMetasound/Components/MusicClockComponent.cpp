@@ -55,6 +55,47 @@ UMusicClockComponent* UMusicClockComponent::CreateWallClockDrivenMusicClock(UObj
 	return NewClock;
 }
 
+UMusicClockComponent* UMusicClockComponent::CreateMusicClockWithSettings(UObject* WorldContextObject, TInstancedStruct<FMusicClockSettingsBase> MusicClockSettings, bool Start)
+{
+	UMusicClockComponent* NewClock = NewObject<UMusicClockComponent>(WorldContextObject);
+	if (!NewClock->GetOwner())
+	{
+		UE_LOG(LogMusicClock, Warning, TEXT("Can't create a music clock in a non-actor context!"));
+		return nullptr;
+	}
+	NewClock->RegisterComponent();
+	
+	if (const FMetasoundMusicClockSettings* MetasoundClockSettings = MusicClockSettings.GetPtr<FMetasoundMusicClockSettings>())
+	{
+		NewClock->DriveMethod = EMusicClockDriveMethod::MetaSound;
+		NewClock->DefaultTempo = MetasoundClockSettings->DefaultTempo;
+		NewClock->DefaultTimeSignatureNum = MetasoundClockSettings->DefaultTimeSigNumerator;
+		NewClock->DefaultTimeSignatureDenom = MetasoundClockSettings->DefaultTimeSigDenominator;
+		NewClock->MetasoundOutputName = MetasoundClockSettings->MetasoundOutputName;
+		NewClock->ConnectToMetasoundOnAudioComponent(MetasoundClockSettings->AudioComponent);
+	}
+	else if (const FWallClockMusicClockSettings* WallClockSettings = MusicClockSettings.GetPtr<FWallClockMusicClockSettings>())
+	{
+		NewClock->DriveMethod = EMusicClockDriveMethod::WallClock;
+		NewClock->DefaultTempo = WallClockSettings->DefaultTempo;
+		NewClock->DefaultTimeSignatureNum = WallClockSettings->DefaultTimeSigNumerator;
+		NewClock->DefaultTimeSignatureDenom = WallClockSettings->DefaultTimeSigDenominator;
+		NewClock->ConnectToWallClockForMidi(WallClockSettings->TempoMap);
+	}
+	else
+	{
+		NewClock->MusicClockSettings = MusicClockSettings;
+		NewClock->ConnectToCustomClock();	
+	}
+	
+	if (Start)
+	{
+		NewClock->Start();
+	}
+	return NewClock;
+}
+
+
 bool UMusicClockComponent::ConnectToMetasoundOnAudioComponent(UAudioComponent* InAudioComponent)
 {
 	DriveMethod = EMusicClockDriveMethod::MetaSound;
@@ -109,13 +150,22 @@ void UMusicClockComponent::EnsureClockIsValidForGameFrameFromSubsystem()
 
 void UMusicClockComponent::CreateClockDriver()
 {
-	if (DriveMethod == EMusicClockDriveMethod::WallClock || !::IsValid(MetasoundsAudioComponent))
+	if (DriveMethod == EMusicClockDriveMethod::WallClock)
 	{
 		ConnectToWallClock();
 	}
-	else
+	else if (DriveMethod == EMusicClockDriveMethod::MetaSound)
 	{
 		ConnectToMetasound();
+	}
+	else if (DriveMethod == EMusicClockDriveMethod::Custom)
+	{
+		ConnectToCustomClock();
+	}
+
+	if (!ClockDriver)
+	{
+		ConnectToWallClock();
 	}
 }
 
@@ -127,7 +177,13 @@ bool UMusicClockComponent::ConnectToMetasound()
 		return false;
 	}
 	DisconnectFromClockDriver();
-	TSharedPtr<FMetasoundMusicClockDriver> MetasoundClockDriver = MakeShared<FMetasoundMusicClockDriver>(this, DefaultTempo, DefaultTimeSignatureNum, DefaultTimeSignatureDenom);
+	FMetasoundMusicClockSettings MetasoundClockSettings;
+	MetasoundClockSettings.AudioComponent = MetasoundsAudioComponent;
+	MetasoundClockSettings.MetasoundOutputName = MetasoundOutputName;
+	MetasoundClockSettings.DefaultTempo = DefaultTempo;
+	MetasoundClockSettings.DefaultTimeSigNumerator = DefaultTimeSignatureNum;
+	MetasoundClockSettings.DefaultTimeSigDenominator = DefaultTimeSignatureDenom;
+	TSharedPtr<FMetasoundMusicClockDriver> MetasoundClockDriver = MakeShared<FMetasoundMusicClockDriver>(this, MetasoundClockSettings);
 	bool Connected = MetasoundClockDriver->ConnectToAudioComponentsMetasound(
 		MetasoundsAudioComponent,
 		MetasoundOutputName,
@@ -147,7 +203,24 @@ void UMusicClockComponent::ConnectToWallClock()
 	// we don't 'check' that the driver mode is wall clock here because if the driver mode is metasound and we can't 
 	// connect for some reason we will fall back to this clock driver!
 	DisconnectFromClockDriver();
-	ClockDriver = MakeShared<FWallClockMusicClockDriver>(this, TempoMap, DefaultTempo, DefaultTimeSignatureNum, DefaultTimeSignatureDenom);
+	FWallClockMusicClockSettings WallClockSettings;
+	WallClockSettings.TempoMap = TempoMap;
+	WallClockSettings.DefaultTempo = DefaultTempo;
+	WallClockSettings.DefaultTimeSigNumerator = DefaultTimeSignatureNum;
+	WallClockSettings.DefaultTimeSigDenominator = DefaultTimeSignatureDenom;
+	ClockDriver = MakeShared<FWallClockMusicClockDriver>(this, WallClockSettings);
+	if (IsActive())
+	{
+		ClockDriver->Start();
+	}
+}
+
+void UMusicClockComponent::ConnectToCustomClock()
+{
+	check(DriveMethod == EMusicClockDriveMethod::Custom);
+	DisconnectFromClockDriver();
+	const FMusicClockSettingsBase* Settings = MusicClockSettings.GetPtr<FMusicClockSettingsBase>();
+	ClockDriver = Settings->MakeInstance(this);
 	if (IsActive())
 	{
 		ClockDriver->Start();

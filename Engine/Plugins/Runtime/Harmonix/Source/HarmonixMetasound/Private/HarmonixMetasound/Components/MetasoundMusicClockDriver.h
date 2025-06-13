@@ -11,11 +11,11 @@ namespace HarmonixMetasound::Analysis
 	struct FSongMapChain;
 }
 
-struct FMetasoundMusicClockDriver : public FMusicClockDriverBase
+class FMetasoundMusicClockDriver : public FMusicClockDriverBase
 {
 public:
-	FMetasoundMusicClockDriver(UObject* WorldContextObj, float DefaultTempo, int32 DefaultTimeSigNum, int32 DefaultTimeSigDenom)
-		: FMusicClockDriverBase(WorldContextObj, DefaultTempo, DefaultTimeSigNum, DefaultTimeSigDenom) {}
+	FMetasoundMusicClockDriver(UObject* WorldContextObj, const FMetasoundMusicClockSettings& Settings)
+		: FMusicClockDriverBase(WorldContextObj, Settings) {}
 
 	virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const override;
 

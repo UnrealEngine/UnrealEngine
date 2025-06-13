@@ -2,16 +2,20 @@
 #pragma once
 
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
+#include "HarmonixMetasound/Components/MusicClockTypes.h"
 #include "Harmonix/MusicalTimebase.h"
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
 
+struct FMusicClockSettingsBase;
 struct ISongMapEvaluator;
 
-struct FMusicClockDriverBase : public TSharedFromThis<FMusicClockDriverBase>
+#define UE_API HARMONIXMETASOUND_API
+
+class UE_API FMusicClockDriverBase : public TSharedFromThis<FMusicClockDriverBase>
 {
 public:
-	FMusicClockDriverBase(UObject* WorldContextObject, float DefaultTempo, int32 DefaultTimeSigNum, int32 DefaultTimeSigDenom);
+	FMusicClockDriverBase(UObject* WorldContextObject, const FMusicClockSettingsBase& Settings);
 	virtual ~FMusicClockDriverBase();
 
 	void EnsureClockIsValidForGameFrame();
@@ -87,3 +91,5 @@ private:
 
 	TWeakObjectPtr<UObject> ContextObj;
 };
+
+#undef UE_API
