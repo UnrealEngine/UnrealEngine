@@ -9,6 +9,13 @@
 #include "/Engine/Generated/VertexFactory.ush"
 #include "DeferredShadingCommon.ush"
 
+
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
+#define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0 
+#define SUBSTRATE_MATERIAL_EXPORT_REQUESTED 1
+#include "/Engine/Private/Substrate/SubstrateExport.ush"
+#endif
+
 struct FAnisotropyPassVSToPS
 {
 	INVARIANT_OUTPUT float4 Position : SV_POSITION;
@@ -117,8 +124,44 @@ void MainPixelShader(
 	OutCoverage = DiscardMaterialWithPixelCoverage(MaterialParameters, PixelMaterialInputs);
 #endif
 
+#if SUBSTRATE_ENABLED
+#if SUBSTRATE_GBUFFER_FORMAT==0
+		// Write legacy anisotropty data from Substrate
+
+	FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
+	FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();
+
+	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, false /*SubstrateStruct.bRoughDiffuse*/, 0/*SubstrateStruct.PeelLayersAboveDepth*/, false/*SubstrateStruct.bRoughnessTracking*/);
+
+	const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
+	FExportResult Export = SubstrateMaterialExportOut(
+		Settings,
+		SubstratePixelHeader,
+		SubstrateData,
+		SurfaceWorldNormal,
+		MaterialParameters.WorldPosition_CamRelative,
+		0.0f // Curvature
+		);
+
+	float Anisotropy = Export.Anisotropy;
+
+	// Similar to CalculateAnisotropyTangent. SUBSTRATE_TODO: merge the code and account for bottom normal.
+	float3 WorldTangent = normalize(Export.WorldTangent);
+	float3 WorldNormal = normalize(Export.WorldNormal);
+	float3 WorldBiTangent = cross(WorldNormal, WorldTangent);
+	WorldTangent = normalize(cross(WorldBiTangent, WorldNormal));
+
+
+#else // SUBSTRATE_GBUFFER_FORMAT
+	#error Anisotropic shaders should not be enabled when using the full Substrate GBuffer.
+#endif // SUBSTRATE_GBUFFER_FORMAT
+
+#else // SUBSTRATE_ENABLED
+
 	float Anisotropy = GetMaterialAnisotropy(PixelMaterialInputs);
 	float3 WorldTangent = MaterialParameters.WorldTangent;
+
+#endif // SUBSTRATE_ENABLED
 
 	GBufferF = EncodeWorldTangentAndAnisotropy(WorldTangent, Anisotropy);
 }

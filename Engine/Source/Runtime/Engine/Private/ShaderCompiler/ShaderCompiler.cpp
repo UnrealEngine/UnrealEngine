@@ -4738,7 +4738,7 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 		if (Substrate::IsSubstrateEnabled())
 		{
 			// SUBSTRATE_TODO reduce the number of permutation of FDeferredLightPS.
-			PermutationCountLimit = 1304;	// FDeferredLightPS as of today (2023-12-04)
+			PermutationCountLimit = 2200;	// FDeferredLightPS as of today (2025-06-13)
 		}
 		ensureMsgf(
 			PermutationCountToCompile <= PermutationCountLimit,

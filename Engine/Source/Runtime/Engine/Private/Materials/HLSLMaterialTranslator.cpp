@@ -1761,13 +1761,16 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		Chunk[MP_Metallic]		= Material->CompilePropertyAndSetMaterialProperty(MP_Metallic,		this);
 		Chunk[MP_Specular]		= Material->CompilePropertyAndSetMaterialProperty(MP_Specular,		this);
 		Chunk[MP_Roughness]		= Material->CompilePropertyAndSetMaterialProperty(MP_Roughness,		this);
-		Chunk[MP_Anisotropy]	= Material->CompilePropertyAndSetMaterialProperty(MP_Anisotropy,	this);
 		Chunk[MP_Tangent]		= Material->CompilePropertyAndSetMaterialProperty(MP_Tangent,		this);
 
 		// Make sure to compile this property before using ShadingModelsFromCompilation
 		Chunk[MP_ShadingModel]	= Material->CompilePropertyAndSetMaterialProperty(MP_ShadingModel,	this);
 	}
 
+	// This needs to be evaluated here for substrate hidden conversion just to check if we need anisotropy through attribute, code chunk of constant.
+	Chunk[MP_Anisotropy]		= Material->CompilePropertyAndSetMaterialProperty(MP_Anisotropy, this);
+
+	// Other root node inputs always evaluated.
 	Chunk[MP_Opacity]			= Material->CompilePropertyAndSetMaterialProperty(MP_Opacity,		this);
 	Chunk[MP_OpacityMask]		= Material->CompilePropertyAndSetMaterialProperty(MP_OpacityMask,	this);
 	Chunk[MP_WorldPositionOffset]= Material->CompilePropertyAndSetMaterialProperty(MP_WorldPositionOffset, this);

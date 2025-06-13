@@ -993,7 +993,7 @@ class FDeferredLightPS : public FGlobalShader
 		{
 			if (Substrate::IsSubstrateEnabled())
 			{
-				return false;
+				return Substrate::IsSubstrateBlendableGBufferEnabled(Parameters.Platform);
 			}
 
 			// Anisotropic materials do not currently support rect lights
@@ -2744,9 +2744,14 @@ static void RenderLight(
 	const FSphere LightBounds = LightProxy->GetBoundingSphere();
 	const ELightComponentType LightType = (ELightComponentType)LightProxy->GetLightType();
 	const bool bIsRadial = LightType != LightType_Directional;
-	const bool bSupportAnisotropyPermutation = ShouldRenderAnisotropyPass(View) && !Substrate::IsSubstrateEnabled(); // Substrate managed anisotropy differently than legacy path. No need for special permutation.
 	const bool bUseVirtualShadowMapMask = VirtualShadowMapId != INDEX_NONE && ShadowMaskBits;
 	const bool bNeedComplexTransmittanceSupport = View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform());
+
+	bool bSupportAnisotropyPermutation = ShouldRenderAnisotropyPass(View);
+	if (Substrate::IsSubstrateEnabled())
+	{
+		bSupportAnisotropyPermutation = bSupportAnisotropyPermutation && Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform());
+	}
 
 	check(!bUseVirtualShadowMapMask || bIsRadial);		// VSM mask only stores local lights
 
