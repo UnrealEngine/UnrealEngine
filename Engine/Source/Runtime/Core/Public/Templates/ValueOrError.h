@@ -32,13 +32,13 @@ struct TValueOrError_ErrorProxy
 };
 
 template <typename... ArgTypes>
-[[nodiscard]] FORCEINLINE TValueOrError_ValueProxy<ArgTypes...> MakeValue(ArgTypes&&... Args)
+[[nodiscard]] UE_REWRITE TValueOrError_ValueProxy<ArgTypes...> MakeValue(ArgTypes&&... Args)
 {
 	return TValueOrError_ValueProxy<ArgTypes...>(Forward<ArgTypes>(Args)...);
 }
 
 template <typename... ArgTypes>
-[[nodiscard]] FORCEINLINE TValueOrError_ErrorProxy<ArgTypes...> MakeError(ArgTypes&&... Args)
+[[nodiscard]] UE_REWRITE TValueOrError_ErrorProxy<ArgTypes...> MakeError(ArgTypes&&... Args)
 {
 	return TValueOrError_ErrorProxy<ArgTypes...>(Forward<ArgTypes>(Args)...);
 }
@@ -99,13 +99,13 @@ public:
 	}
 
 	/** Check whether a value is set. Prefer HasValue and HasError to this. !IsValid() does *not* imply HasError(). */
-	[[nodiscard]] inline bool IsValid() const
+	[[nodiscard]] UE_REWRITE bool IsValid() const
 	{
 		return Variant.template IsType<ValueType>();
 	}
 
 	/** Whether the error is set. An error does imply no value. No error does *not* imply that a value is set. */
-	[[nodiscard]] inline bool HasError() const
+	[[nodiscard]] UE_REWRITE bool HasError() const
 	{
 		return Variant.template IsType<FWrapErrorType>();
 	}
@@ -115,11 +115,11 @@ public:
 	{
 		return Variant.template Get<FWrapErrorType>().Error;
 	}
-	[[nodiscard]] inline const ErrorType& GetError() const & UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ErrorType& GetError() const & UE_LIFETIMEBOUND
 	{
 		return const_cast<TValueOrError*>(this)->GetError();
 	}
-	[[nodiscard]] inline ErrorType&& GetError() && UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE ErrorType&& GetError() && UE_LIFETIMEBOUND
 	{
 		return MoveTemp(this->GetError());
 	}
@@ -133,7 +133,7 @@ public:
 		}
 		return nullptr;
 	}
-	[[nodiscard]] inline const ErrorType* TryGetError() const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ErrorType* TryGetError() const UE_LIFETIMEBOUND
 	{
 		return const_cast<TValueOrError*>(this)->TryGetError();
 	}
@@ -147,7 +147,7 @@ public:
 	}
 
 	/** Whether the value is set. A value does imply no error. No value does *not* imply that an error is set. */
-	[[nodiscard]] inline bool HasValue() const
+	[[nodiscard]] UE_REWRITE bool HasValue() const
 	{
 		return Variant.template IsType<ValueType>();
 	}
@@ -157,21 +157,21 @@ public:
 	{
 		return Variant.template Get<ValueType>();
 	}
-	[[nodiscard]] inline const ValueType& GetValue() const & UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ValueType& GetValue() const & UE_LIFETIMEBOUND
 	{
 		return const_cast<TValueOrError*>(this)->GetValue();
 	}
-	[[nodiscard]] inline ValueType&& GetValue() && UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE ValueType&& GetValue() && UE_LIFETIMEBOUND
 	{
 		return MoveTemp(this->GetValue());
 	}
 
 	/** Access the value if it is set. */
-	[[nodiscard]] inline ValueType* TryGetValue() UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE ValueType* TryGetValue() UE_LIFETIMEBOUND
 	{
 		return Variant.template TryGet<ValueType>();
 	}
-	[[nodiscard]] inline const ValueType* TryGetValue() const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ValueType* TryGetValue() const UE_LIFETIMEBOUND
 	{
 		return const_cast<TValueOrError*>(this)->TryGetValue();
 	}
@@ -213,13 +213,13 @@ public:
 	}
 
 	/** Whether the error is set. An error does imply no value. */
-	[[nodiscard]] inline bool HasError() const
+	[[nodiscard]] UE_REWRITE bool HasError() const
 	{
 		return !Value.IsSet();
 	}
 
 	/** Whether the value is set. A value does imply no error. */
-	[[nodiscard]] inline bool HasValue() const
+	[[nodiscard]] UE_REWRITE bool HasValue() const
 	{
 		return Value.IsSet();
 	}
@@ -229,11 +229,11 @@ public:
 	{
 		return Value.GetValue();
 	}
-	[[nodiscard]] inline const ValueType& GetValue() const & UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ValueType& GetValue() const & UE_LIFETIMEBOUND
 	{
 		return const_cast<TValueOrError*>(this)->GetValue();
 	}
-	[[nodiscard]] inline ValueType&& GetValue() && UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE ValueType&& GetValue() && UE_LIFETIMEBOUND
 	{
 		return MoveTemp(this->GetValue());
 	}
@@ -243,7 +243,7 @@ public:
 	{
 		return Value.GetPtrOrNull();
 	}
-	[[nodiscard]] inline const ValueType* TryGetValue() const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ValueType* TryGetValue() const UE_LIFETIMEBOUND
 	{
 		return const_cast<TValueOrError*>(this)->TryGetValue();
 	}
@@ -285,13 +285,13 @@ public:
 	}
 
 	/** Whether the value is set. A value does imply no error. */
-	[[nodiscard]] inline bool HasValue() const
+	[[nodiscard]] UE_REWRITE bool HasValue() const
 	{
 		return !Error.IsSet();
 	}
 
 	/** Whether the error is set. An error does imply no value. */
-	[[nodiscard]] inline bool HasError() const
+	[[nodiscard]] UE_REWRITE bool HasError() const
 	{
 		return Error.IsSet();
 	}
@@ -301,11 +301,11 @@ public:
 	{
 		return Error.GetValue();
 	}
-	[[nodiscard]] inline const ErrorType& GetError() const & UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ErrorType& GetError() const & UE_LIFETIMEBOUND
 	{
 		return const_cast<TValueOrError*>(this)->GetError();
 	}
-	[[nodiscard]] inline ErrorType&& GetError() && UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE ErrorType&& GetError() && UE_LIFETIMEBOUND
 	{
 		return MoveTemp(this->GetError());
 	}
@@ -315,7 +315,7 @@ public:
 	{
 		return Error.GetPtrOrNull();
 	}
-	[[nodiscard]] inline const ErrorType* TryGetError() const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ErrorType* TryGetError() const UE_LIFETIMEBOUND
 	{
 		return const_cast<TValueOrError*>(this)->TryGetError();
 	}
@@ -349,13 +349,13 @@ public:
 	}
 
 	/** Whether the error is set. An error does imply no value. */
-	[[nodiscard]] inline bool HasError() const
+	[[nodiscard]] UE_REWRITE bool HasError() const
 	{
 		return !bValue;
 	}
 
 	/** Whether the value is set. A value does imply no error. */
-	[[nodiscard]] inline bool HasValue() const
+	[[nodiscard]] UE_REWRITE bool HasValue() const
 	{
 		return bValue;
 	}

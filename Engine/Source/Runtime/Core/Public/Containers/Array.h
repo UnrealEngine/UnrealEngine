@@ -1009,9 +1009,9 @@ public:
 	 *
 	 * @returns Pointer to first array entry or nullptr if ArrayMax == 0.
 	 */
-	UE_NODEBUG [[nodiscard]] FORCEINLINE const ElementType* GetData() const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ElementType* GetData() const UE_LIFETIMEBOUND
 	{
-		return (const ElementType*)AllocatorInstance.GetAllocation();
+		return const_cast<TArray*>(this)->GetData();
 	}
 
 	/** 
@@ -1105,7 +1105,7 @@ public:
 	 * @returns True if the array is empty.
 	 * @see Num
 	 */
-	[[nodiscard]] bool IsEmpty() const
+	[[nodiscard]] UE_REWRITE bool IsEmpty() const
 	{
 		return ArrayNum == 0;
 	}
@@ -1116,7 +1116,7 @@ public:
 	 * @returns Number of elements in array.
 	 * @see GetSlack
 	 */
-	UE_NODEBUG [[nodiscard]] FORCEINLINE SizeType Num() const
+	[[nodiscard]] UE_REWRITE SizeType Num() const
 	{
 		return ArrayNum;
 	}
@@ -1133,7 +1133,7 @@ public:
 	 * @returns Maximum number of elements in array.
 	 * @see GetSlack
 	 */
-	UE_NODEBUG [[nodiscard]] FORCEINLINE SizeType Max() const
+	[[nodiscard]] UE_REWRITE SizeType Max() const
 	{
 		return ArrayMax;
 	}
@@ -1156,10 +1156,9 @@ public:
 	 *
 	 * @returns Reference to indexed element.
 	 */
-	UE_NODEBUG [[nodiscard]] FORCEINLINE const ElementType& operator[](SizeType Index) const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ElementType& operator[](SizeType Index) const UE_LIFETIMEBOUND
 	{
-		RangeCheck(Index);
-		return GetData()[Index];
+		return (*const_cast<TArray*>(this))[Index];
 	}
 
 	/**
@@ -1224,18 +1223,9 @@ public:
 	{
 		return Last();
 	}
-
-	/**
-	 * Returns the top element, i.e. the last one.
-	 *
-	 * Const version of the above.
-	 *
-	 * @returns Reference to the top element.
-	 * @see Pop, Push
-	 */
-	UE_NODEBUG [[nodiscard]] FORCEINLINE const ElementType& Top() const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ElementType& Top() const UE_LIFETIMEBOUND
 	{
-		return Last();
+		return const_cast<TArray*>(this)->Top();
 	}
 
 	/**
@@ -1249,19 +1239,9 @@ public:
 		RangeCheck(ArrayNum - IndexFromTheEnd - 1);
 		return GetData()[ArrayNum - IndexFromTheEnd - 1];
 	}
-
-	/**
-	 * Returns n-th last element from the array.
-	 *
-	 * Const version of the above.
-	 *
-	 * @param IndexFromTheEnd (Optional) Index from the end of array (default = 0).
-	 * @returns Reference to n-th last element from the array.
-	 */
-	UE_NODEBUG [[nodiscard]] FORCEINLINE const ElementType& Last(SizeType IndexFromTheEnd = 0) const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_REWRITE const ElementType& Last(SizeType IndexFromTheEnd = 0) const UE_LIFETIMEBOUND
 	{
-		RangeCheck(ArrayNum - IndexFromTheEnd - 1);
-		return GetData()[ArrayNum - IndexFromTheEnd - 1];
+		return const_cast<TArray*>(this)->Last(IndexFromTheEnd);
 	}
 
 	/**
@@ -1429,20 +1409,6 @@ public:
 
 	/**
 	 * Finds an item by key (assuming the ElementType overloads operator== for
-	 * the comparison).
-	 *
-	 * @param Key The key to search by.
-	 * @returns Pointer to the first matching element, or nullptr if none is found.
-	 * @see Find
-	 */
-	template <typename KeyType>
-	UE_NODEBUG [[nodiscard]] FORCEINLINE const ElementType* FindByKey(const KeyType& Key) const
-	{
-		return const_cast<TArray*>(this)->FindByKey(Key);
-	}
-
-	/**
-	 * Finds an item by key (assuming the ElementType overloads operator== for
 	 * the comparison). Time Complexity: O(n), starts iteration from the beginning so better performance if Key is in the front
 	 *
 	 * @param Key The key to search by.
@@ -1462,24 +1428,17 @@ public:
 
 		return nullptr;
 	}
+	template <typename KeyType>
+	[[nodiscard]] UE_REWRITE const ElementType* FindByKey(const KeyType& Key) const
+	{
+		return const_cast<TArray*>(this)->FindByKey(Key);
+	}
 
 	/**
 	 * Finds an element which matches a predicate functor.
 	 *
 	 * @param Pred The functor to apply to each element.
 	 * @returns Pointer to the first element for which the predicate returns true, or nullptr if none is found.
-	 * @see FilterByPredicate, ContainsByPredicate
-	 */
-	template <typename Predicate>
-	UE_NODEBUG [[nodiscard]] FORCEINLINE const ElementType* FindByPredicate(Predicate Pred) const
-	{
-		return const_cast<TArray*>(this)->FindByPredicate(Pred);
-	}
-
-	/**
-	 * Finds an element which matches a predicate functor.
-	 *
-	 * @param Pred The functor to apply to each element. true, or nullptr if none is found.
 	 * @see FilterByPredicate, ContainsByPredicate
 	 */
 	template <typename Predicate>
@@ -1494,6 +1453,11 @@ public:
 		}
 
 		return nullptr;
+	}
+	template <typename Predicate>
+	[[nodiscard]] UE_REWRITE const ElementType* FindByPredicate(Predicate Pred) const
+	{
+		return const_cast<TArray*>(this)->FindByPredicate(Pred);
 	}
 
 	/**
@@ -1570,7 +1534,7 @@ public:
 	 * @returns True if this array is NOT the same as OtherArray. False otherwise.
 	 */
 #if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-	UE_NODEBUG [[nodiscard]] FORCEINLINE bool operator!=(const TArray& OtherArray) const
+	[[nodiscard]] UE_REWRITE bool operator!=(const TArray& OtherArray) const
 	{
 		return !(*this == OtherArray);
 	}
@@ -2868,7 +2832,7 @@ public:
 		TContainerElementTypeCompatibility<ElementType>::CopyingFromOtherType();
 		DestructItems(GetData(), ArrayNum);
 		MoveOrCopy(*this, Other, ArrayMax);
-		return *this; 
+		return *this;
 	}
 
 	/**

@@ -704,6 +704,30 @@
 	#define RESTRICT __restrict						/* no alias hint */
 #endif
 
+// UE_REWRITE should be placed on functions which rewrite a function call as another expression. Like a macro,
+// but without using the preprocessor.
+//
+// Its intent is different from FORCEINLINE, which can be used for optimization reasons. UE_REWRITE should be applied
+// to functions which need to exist for API reasons, but where we don't want any interactions with the user experience,
+// like being forced to step through them in the debugger, or having symbols generated for them.
+//
+// Having a dedicated macro for this specific use case, separate from FORCEINLINE, makes it easier to reason about
+// and spot when it's being misapplied. As a rule of thumb, a rewrite function should consist of a single return statement
+// with at most one call to a non-rewrite function.
+//
+// Examples:
+// - Forwarding calls.
+// - Trivial getters.
+// - Iterators.
+// - Related overloads implemented in terms of each other, like const/non-const, lvalue/rvalue, operator==/operator!=.
+// - Lvalue/rvalue overloads where one is implemented in terms of the other.
+// - Cast functions like MoveTemp, Forward or ImplicitConv.
+// - operator-> on smart pointers.
+// - View constructors.
+#ifndef UE_REWRITE
+	#define UE_REWRITE UE_NODEBUG FORCEINLINE
+#endif
+
 /* Use before a function declaration to warn that callers should not ignore the return value */
 #ifdef __has_cpp_attribute
 	#if __has_cpp_attribute(nodiscard)

@@ -378,18 +378,6 @@ struct TGuardValue : private FNoncopyable
 	}
 
 	/**
-	 * Overloaded dereference operator.
-	 * Provides read-only access to the original value of the data being tracked by this struct
-	 *
-	 * @return	a const reference to the original data value
-	 */
-	UE_DEPRECATED(5.5, "Use GetOriginalValue() instead.")
-	FORCEINLINE const AssignedType& operator*() const
-	{
-		return OriginalValue;
-	}
-
-	/**
 	 * Provides read-only access to the original value of the data being tracked by this struct
 	 *
 	 * @return	a const reference to the original data value
@@ -569,7 +557,7 @@ template <typename T> struct TRemovePointer<T*> { typedef T Type; };
  * const object, because we would prefer to be informed when MoveTemp will have no effect.
  */
 template <typename T>
-UE_INTRINSIC_CAST UE_NODEBUG FORCEINLINE constexpr std::remove_reference_t<T>&& MoveTemp(T&& Obj) noexcept
+UE_INTRINSIC_CAST UE_REWRITE constexpr std::remove_reference_t<T>&& MoveTemp(T&& Obj) noexcept
 {
 	using CastType = std::remove_reference_t<T>;
 
@@ -587,7 +575,7 @@ UE_INTRINSIC_CAST UE_NODEBUG FORCEINLINE constexpr std::remove_reference_t<T>&& 
  * where you can but not stop compilation.
  */
 template <typename T>
-UE_INTRINSIC_CAST UE_NODEBUG FORCEINLINE constexpr std::remove_reference_t<T>&& MoveTempIfPossible(T&& Obj) noexcept
+UE_INTRINSIC_CAST UE_REWRITE constexpr std::remove_reference_t<T>&& MoveTempIfPossible(T&& Obj) noexcept
 {
 	using CastType = std::remove_reference_t<T>;
 	return (CastType&&)Obj;
@@ -603,13 +591,13 @@ UE_INTRINSIC_CAST UE_NODEBUG FORCEINLINE constexpr std::remove_reference_t<T>&& 
  * argument is not known in advance.
  */
 template <typename T>
-FORCEINLINE T CopyTemp(T& Val)
+UE_REWRITE T CopyTemp(T& Val)
 {
 	return const_cast<const T&>(Val);
 }
 
 template <typename T>
-FORCEINLINE T CopyTemp(const T& Val)
+UE_REWRITE T CopyTemp(const T& Val)
 {
 	return Val;
 }
@@ -623,7 +611,7 @@ FORCEINLINE T CopyTemp(const T& Val)
  * create a PR value without stopping compilation.
  */
 template <typename T>
-FORCEINLINE constexpr std::decay_t<T> CopyTempIfNecessary(T&& Val)
+UE_REWRITE constexpr std::decay_t<T> CopyTempIfNecessary(T&& Val)
 {
 	return (T&&)Val;
 }
@@ -633,13 +621,13 @@ FORCEINLINE constexpr std::decay_t<T> CopyTempIfNecessary(T&& Val)
  * This is UE's equivalent of std::forward.
  */
 template <typename T>
-UE_INTRINSIC_CAST UE_NODEBUG FORCEINLINE constexpr T&& Forward(std::remove_reference_t<T>& Obj) noexcept
+UE_INTRINSIC_CAST UE_REWRITE constexpr T&& Forward(std::remove_reference_t<T>& Obj) noexcept
 {
 	return (T&&)Obj;
 }
 
 template <typename T>
-UE_INTRINSIC_CAST UE_NODEBUG FORCEINLINE constexpr T&& Forward(std::remove_reference_t<T>&& Obj) noexcept
+UE_INTRINSIC_CAST UE_REWRITE constexpr T&& Forward(std::remove_reference_t<T>&& Obj) noexcept
 {
 	return (T&&)Obj;
 }
@@ -676,7 +664,7 @@ constexpr inline void Swap(T& A, T& B)
 }
 
 template <typename T>
-constexpr void Exchange(T& A, T& B)
+UE_REWRITE constexpr void Exchange(T& A, T& B)
 {
 	Swap(A, B);
 }
@@ -687,7 +675,7 @@ constexpr void Exchange(T& A, T& B)
  * code to be generated.
  */
 template <typename T, typename ArgType>
-FORCEINLINE T StaticCast(ArgType&& Arg)
+UE_REWRITE T StaticCast(ArgType&& Arg)
 {
 	return static_cast<T>(Arg);
 }
@@ -792,7 +780,7 @@ T&& DeclVal();
  * @return The object converted to the specified type.
  */
 template <typename T>
-FORCEINLINE T ImplicitConv(typename TIdentity<T>::Type Obj)
+UE_REWRITE T ImplicitConv(typename TIdentity<T>::Type Obj)
 {
 	return Obj;
 }
@@ -806,7 +794,7 @@ template <
 	typename Base
 	UE_REQUIRES(std::is_convertible_v<std::remove_reference_t<T>*, const volatile Base*>)
 >
-UE_INTRINSIC_CAST UE_NODEBUG FORCEINLINE decltype(auto) ForwardAsBase(std::remove_reference_t<T>& Obj)
+UE_INTRINSIC_CAST UE_REWRITE decltype(auto) ForwardAsBase(std::remove_reference_t<T>& Obj)
 {
 	return (TCopyQualifiersAndRefsFromTo_T<T&&, Base>)Obj;
 }
@@ -816,7 +804,7 @@ template <
 	typename Base
 	UE_REQUIRES(std::is_convertible_v<std::remove_reference_t<T>*, const volatile Base*>)
 >
-UE_INTRINSIC_CAST UE_NODEBUG FORCEINLINE decltype(auto) ForwardAsBase(std::remove_reference_t<T>&& Obj)
+UE_INTRINSIC_CAST UE_REWRITE decltype(auto) ForwardAsBase(std::remove_reference_t<T>&& Obj)
 {
 	return (TCopyQualifiersAndRefsFromTo_T<T&&, Base>)Obj;
 }
