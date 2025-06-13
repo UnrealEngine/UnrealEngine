@@ -635,7 +635,9 @@ TArray<FPCGTaskId> UPCGLandscapeData::PrepareForSpatialQuery(FPCGContext* InCont
 
 	if (LandscapeCache->SerializationMode == EPCGLandscapeCacheSerializationMode::NeverSerialize && PCGHelpers::IsRuntimeOrPIE())
 	{
-		PCGLog::Landscape::LogLandscapeCacheNotAvailableError(InContext);
+		// Hotfix note: commented this error has it could do false positives, esp. in the GPU use case.
+		// @todo_pcg: use a warning here gated with a cvar instead.
+		//PCGLog::Landscape::LogLandscapeCacheNotAvailableError(InContext);
 		return {};
 	}
 
