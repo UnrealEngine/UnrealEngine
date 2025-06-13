@@ -11,8 +11,6 @@
 
 #include "Helpers/TickForTime.h"
 
-#include "Helpers/OnlineSubsystemTestFixtures.h"
-
 #define ACHIEVEMENTS_TAG "[suite_achievements]"
 #define EG_ACHIEVEMENTS_GETCACHEDACHIEMENTDESCRIPTION_TAG ACHIEVEMENTS_TAG "[getcachedachievementdescription]"
 

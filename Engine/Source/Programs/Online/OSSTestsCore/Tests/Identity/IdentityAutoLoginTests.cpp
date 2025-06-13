@@ -4,7 +4,6 @@
 
 #include "Helpers/Identity/IdentityAutoLoginHelper.h"
 #include "Helpers/Identity/IdentityLogoutHelper.h"
-#include "Helpers/OnlineSubsystemTestFixtures.h"
 
 #include "Misc/CommandLine.h"
 #include "OnlineSubsystemCatchHelper.h"
@@ -15,9 +14,7 @@
 
 #define IDENTITY_TEST_CASE(x, ...) ONLINESUBSYSTEM_TEST_CASE(x, IDENTITY_TAG __VA_ARGS__)
 
-#define IDENTITY_LEGACY_AUTOLOGIN_EOS_TEST(x, ...) ONLINESUBSYSTEM_TEST_CASE_FIXTURE(FOnlineSubsystemEOSLegacyTestFixture, x, __VA_ARGS__)
-
-IDENTITY_LEGACY_AUTOLOGIN_EOS_TEST("Verify calling Identity AutoLogin with valid inputs and using legacy login flow returns the expected result(Success Case)", EG_IDENTITY_AUTOLOGIN_LEGACY_EOS_FLOW_TAG)
+IDENTITY_TEST_CASE("Verify calling Identity AutoLogin with valid inputs and using legacy login flow returns the expected result(Success Case)", EG_IDENTITY_AUTOLOGIN_LEGACY_EOS_FLOW_TAG)
 {
 	FTestDriver LocalDriver;
 	int32 LocalUserNum = 0;
