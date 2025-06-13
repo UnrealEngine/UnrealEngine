@@ -99,14 +99,22 @@ namespace AttenuationSettingsUtils
 			{
 				SortOrder += 9;
 			}
+			else if (CategoryName == "AttenuationSourceDataOverride")
+			{
+				SortOrder += 10;
+			}
+			else if (CategoryName == "AttenuationAudioLink")
+			{
+				SortOrder += 11;
+			}
 
 			else
 			{
 				// Add space to any other categories interfering with space for attenuation-related categories
 				const int32 ValueSortOrder = Pair.Value->GetSortOrder();
-				if (ValueSortOrder>= SortOrder && ValueSortOrder <SortOrder + 10)
+				if (ValueSortOrder>= SortOrder)
 				{
-					SortOrder += 10;
+					SortOrder = ValueSortOrder + 12;
 				}
 				// Else, leave current sort order alone
 				else

@@ -18,6 +18,7 @@
 #include "ScopedTransaction.h"
 #include "SlotBase.h"
 #include "Sound/SoundWave.h"
+#include "SoundBaseDetailsUtils.h"
 #include "ISoundWaveCloudStreaming.h"
 #include "Templates/Casts.h"
 #include "Types/SlateEnums.h"
@@ -38,13 +39,45 @@ class SWidget;
 
 static const FName InternalCurveTableName("InternalCurveTable");
 
+namespace SoundWaveDetailsUtils
+{
+	static const TArray<FName> CategoryOrder =
+	{
+		"SoundWave",
+		"Info",
+		"Format",
+		"Loading",
+		"Subtitles",
+		"Waveform Processing",
+		"Sound",
+		"Attenuation",
+		"Effects",
+		"Modulation",
+		"Voice Management",
+		"Audio Properties",
+		"Curves",
+		"Analysis",
+		"Memory",
+		"Advanced",
+		"Developer",
+		"File Path",
+	};
+
+	void SortCategories(const TMap<FName, IDetailCategoryBuilder*>& AllCategoryMap)
+	{
+		FSoundBaseDetailsUtils::SortSoundCategories(AllCategoryMap, SoundWaveDetailsUtils::CategoryOrder);
+	}
+} // namespace SoundWaveDetailsUtils
+
 TSharedRef<IDetailCustomization> FSoundWaveDetails::MakeInstance()
 {
-	return MakeShareable(new FSoundWaveDetails);
+	return MakeShared<FSoundWaveDetails>();
 }
 
 void FSoundWaveDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	DetailBuilder.SortCategories(SoundWaveDetailsUtils::SortCategories);
+
 	CustomizeCurveDetails(DetailBuilder);
 	CustomizeCloudStreamingPlatformDetails(DetailBuilder);
 
