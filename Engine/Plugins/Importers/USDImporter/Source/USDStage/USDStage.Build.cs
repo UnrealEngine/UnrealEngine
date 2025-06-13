@@ -73,7 +73,9 @@ namespace UnrealBuildTool.Rules
 			}
 
 			bool bUseUsdMemoryOverloadsIfSupported = true;
-			bool bEnableUsdMemoryOverloads = EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported && Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64;
+			bool bEnableUsdMemoryOverloads = EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported &&
+				(Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64 ||
+				Target.Platform == UnrealTargetPlatform.Mac);
 			if (!bEnableUsdMemoryOverloads)
 			{
 				PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads

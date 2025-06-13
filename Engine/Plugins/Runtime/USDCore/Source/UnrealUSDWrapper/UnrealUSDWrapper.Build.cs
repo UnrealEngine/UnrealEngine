@@ -25,7 +25,9 @@ namespace UnrealBuildTool.Rules
 			);
 
 			bool bUseUsdMemoryOverloadsIfSupported = true;
-			bool bEnableUsdMemoryOverloads = EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported && Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64;
+			bool bEnableUsdMemoryOverloads = EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported && 
+				(Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64 ||
+				Target.Platform == UnrealTargetPlatform.Mac);
 			PublicDefinitions.Add("ENABLE_USD_MEMORY_OVERLOADS=" + (bEnableUsdMemoryOverloads ? "1" : "0"));
 
 			// Temporarily disabled runtime USD support until Mac and Linux dynamic linking issues are resolved
