@@ -13,7 +13,7 @@
 struct ISongMapEvaluator;
 
 /////////////////////////////////////////////////////////////////////////////
-// Position within a song (midi info)
+ // Position within a song (midi info)
 //
 USTRUCT(BlueprintType, Meta = (DisplayName = "MIDI Song Position"))
 struct FMidiSongPos
@@ -40,7 +40,6 @@ public:
 	/** Tempo in Quarter Notes Per Minute (BPM) */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	float Tempo = 0.0f;
-
 	/** Total bars from the beginning of the song. */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	float BarsIncludingCountIn = 0.0f;
@@ -99,7 +98,10 @@ public:
 		IsSet = false;
 	}
 
-	float GetBeatsPerSecond() const { return Tempo / 60.0f; }
+	/** Tempo converted from Quarter Notes to our Beats, only valid if TimeSigDenominator is set. */
+	UE_API float GetBeatsPerMinute() const;
+
+	UE_API float GetBeatsPerSecond() const { return GetBeatsPerMinute() / 60.0f; }
 
 	// Has this been set by a system yet, or is it in the default state? 
 	bool IsValid() const { return IsSet; }

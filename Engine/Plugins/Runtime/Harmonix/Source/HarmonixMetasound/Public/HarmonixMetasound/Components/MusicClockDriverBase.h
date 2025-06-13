@@ -41,15 +41,19 @@ public:
 	virtual void Disconnect() = 0;
 
 	void UpdateMusicPlaybackRate(float InTempo, float InClockAdvanceRate, int32 InTimeSigNum, int32 InTimeSigDenom);
+
+	// This returns our BeatsPerMinute which is our true beats, not quarter notes.
+	float GetBeatsPerMinute() const;
 	
 	FSongMaps DefaultMaps;
 	
+	// Note that tempo is MidiTempo, quarter notes per minute.
 	float Tempo = 0.0f;
 	int TimeSignatureNum = 0;
 	int TimeSignatureDenom = 0;
 
-	float CurrentBeatDurationSec = 0.0f;
-	float CurrentBarDurationSec = 0.0f;
+	float CurrentBeatsPerSecond = 0.0f;
+	float CurrentBarsPerSecond = 0.0f;
 
 	FMidiSongPos CurrentSmoothedAudioRenderSongPos;
 	FMidiSongPos CurrentVideoRenderSongPos;
@@ -84,6 +88,7 @@ private:
 
 	void ResetDefaultSongMaps(float DefaultTempo, int32 DefaultTimeSigNum, int32 DefaultTimeSigDenom);
 	virtual bool RefreshCurrentSongPos() = 0;
+	void UpdateBeatsAndBarsPerSecond();
 
 	uint64 LastUpdateFrame = 0;
 

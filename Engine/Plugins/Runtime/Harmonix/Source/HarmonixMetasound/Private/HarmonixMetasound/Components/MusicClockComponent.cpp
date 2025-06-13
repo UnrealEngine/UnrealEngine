@@ -129,17 +129,6 @@ void UMusicClockComponent::SetDefaultTimeSignatureDenom(int Denom)
 	DefaultTimeSignatureDenom = Denom;
 }
 
-void UMusicClockComponent::CalculateBarAndBeatDurations(float Tempo, float AdvanceRate, int32 TimeSigNum, int32 TimeSigDenom, float& OutBarDuration, float& OutBeatDuration)
-{
-	OutBeatDuration = 0.0f;
-	OutBarDuration = 0.0f;
-	if (Tempo > 0.0f && AdvanceRate > 0.0f && TimeSigNum > 0 && TimeSigDenom)
-	{
-		OutBeatDuration = (60.0f / Tempo) / AdvanceRate;
-		OutBarDuration = ((TimeSigNum * OutBeatDuration) / (TimeSigDenom / 4.0f)) / AdvanceRate;
-	}
-}
-
 void UMusicClockComponent::EnsureClockIsValidForGameFrameFromSubsystem()
 {
 	if (ClockDriver)
@@ -401,6 +390,15 @@ float UMusicClockComponent::GetCurrentTempo() const
 	return 0.0f;
 }
 
+float UMusicClockComponent::GetCurrentBeatsPerMinute() const
+{
+	if (ClockDriver)
+	{
+		return ClockDriver->GetBeatsPerMinute();
+	}
+	return 0.0f;
+}
+
 void UMusicClockComponent::GetCurrentTimeSignature(int& OutNumerator, int& OutDenominator) const
 {
 	OutNumerator = 0;
@@ -412,20 +410,38 @@ void UMusicClockComponent::GetCurrentTimeSignature(int& OutNumerator, int& OutDe
 	}
 }
 
-float UMusicClockComponent::GetCurrentBarDurationSeconds() const
+float UMusicClockComponent::GetCurrentBarsPerSecond() const
 {
 	if (ClockDriver)
 	{
-		return ClockDriver->CurrentBarDurationSec;
+		return ClockDriver->CurrentBarsPerSecond;
 	}
 	return 0;
 }
 
-float UMusicClockComponent::GetCurrentBeatDurationSeconds() const
+float UMusicClockComponent::GetCurrentSecondsPerBar() const
 {
 	if (ClockDriver)
 	{
-		return ClockDriver->CurrentBeatDurationSec;
+		return (ClockDriver->CurrentBarsPerSecond != 0) ? (1.0f / ClockDriver->CurrentBarsPerSecond) : 0;
+	}
+	return 0;
+}
+
+float UMusicClockComponent::GetCurrentBeatsPerSecond() const
+{
+	if (ClockDriver)
+	{
+		return ClockDriver->CurrentBeatsPerSecond;
+	}
+	return 0;
+}
+
+float UMusicClockComponent::GetCurrentSecondsPerBeat() const
+{
+	if (ClockDriver)
+	{
+		return (ClockDriver->CurrentBeatsPerSecond != 0) ? (1.0f / ClockDriver->CurrentBeatsPerSecond) : 0;
 	}
 	return 0;
 }

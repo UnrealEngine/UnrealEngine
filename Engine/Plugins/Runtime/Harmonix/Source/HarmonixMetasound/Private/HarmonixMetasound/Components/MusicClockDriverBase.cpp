@@ -11,15 +11,22 @@ void FMusicClockDriverBase::ResetDefaultSongMaps(float DefaultTempo, int32 Defau
 	DefaultMaps.GetBarMap().AddTimeSignatureAtBarIncludingCountIn(0, DefaultTimeSigNum, DefaultTimeSigDenom);
 }
 
-FMusicClockDriverBase::FMusicClockDriverBase(UObject* WorldContextObject, const FMusicClockSettingsBase& Settings)
+void FMusicClockDriverBase::UpdateBeatsAndBarsPerSecond()
 {
-	ResetDefaultSongMaps(Settings.DefaultTempo, Settings.DefaultTimeSigNumerator, Settings.DefaultTimeSigDenominator);
+	// Midi quarter note to beat conversion.
+	const float BPM = GetBeatsPerMinute();
+	CurrentBeatsPerSecond = (BPM / 60.0) * CurrentClockAdvanceRate;
+	CurrentBarsPerSecond = (TimeSignatureNum > 0) ? (CurrentBeatsPerSecond / TimeSignatureNum) : 0;
+}
+
+FMusicClockDriverBase::FMusicClockDriverBase(UObject* WorldContextObject, float DefaultTempo, int32 DefaultTimeSigNum, int32 DefaultTimeSigDenom)
+{
+	ResetDefaultSongMaps(DefaultTempo, DefaultTimeSigNum, DefaultTimeSigDenom);
 	ContextObj = TWeakObjectPtr<UObject>(WorldContextObject);
 }
 
 FMusicClockDriverBase::~FMusicClockDriverBase()
 {
-	
 }
 
 double FMusicClockDriverBase::GetWallClockTime() const
@@ -147,8 +154,16 @@ void FMusicClockDriverBase::UpdateMusicPlaybackRate(float InTempo, float InClock
 	// only update bar/beat durations if there have been any other timing changes
 	if (bHasAnyTimingChanges)
 	{
-		UMusicClockComponent::CalculateBarAndBeatDurations(Tempo, CurrentClockAdvanceRate, TimeSignatureNum, TimeSignatureDenom, CurrentBarDurationSec, CurrentBeatDurationSec);
+		UpdateBeatsAndBarsPerSecond();
 	}
+}
+
+float FMusicClockDriverBase::GetBeatsPerMinute() const
+{
+	// if we have a tempo set, we should have a time signature.
+	ensure(TimeSignatureDenom != 0 || Tempo == 0);
+    // Tempo is MidiTempo, which is in quarter notes per minute.
+	return Tempo * TimeSignatureDenom / 4.0f; 
 }
 
 void FMusicClockDriverBase::EnsureClockIsValidForGameFrame()
