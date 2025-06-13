@@ -82,6 +82,19 @@ enum class EMaterialKind : uint8
 	Emissive,
 };
 
+UENUM()
+enum class EMarqueeSelectionMode : uint8
+{
+	/** Selects anything the marquee touches. */
+	Crossing,
+	/** Selects only items the marquee surrounds. */
+	Window,
+	/** When dragging to the left, select anything the marquee touches. To the right, only select items the marquee surrounds. */
+	CrossLeft,
+	/** When dragging to the right, select anything the marquee touches. To the left, only select items the marquee surrounds. */
+	CrossRight
+};
+
 /**
  * Implements the Level Editor's per-instance view port settings.
  */
@@ -530,6 +543,10 @@ public:
 	/** True if viewport box selection requires objects to be fully encompassed by the selection box to be selected */
 	UPROPERTY(config)
 	uint32 bStrictBoxSelection:1;
+	
+	/** Sets how marquee selection should behave. */
+	UPROPERTY(EditAnywhere, Config, Category = Behavior)
+	EMarqueeSelectionMode MarqueeSelectionMode = EMarqueeSelectionMode::Crossing;
 
 	/** True if viewport box selection also selects occluded objects, false if only objects with visible pixels are selected */
 	UPROPERTY(config)

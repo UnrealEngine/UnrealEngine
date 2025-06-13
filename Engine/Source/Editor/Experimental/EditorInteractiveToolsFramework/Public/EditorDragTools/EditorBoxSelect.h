@@ -3,19 +3,18 @@
 #pragma once
 
 #include "EditorDragToolBehaviorTarget.h"
+#include "EditorMarqueeSelect.h"
 
 class FCanvas;
 class UModel;
 
-class FEditorBoxSelect : public FEditorDragToolBehaviorTarget
+class FEditorBoxSelect : public FEditorMarqueeSelect
 {
 public:
 	explicit FEditorBoxSelect(FEditorViewportClient* const InEditorViewportClient)
-		: FEditorDragToolBehaviorTarget(InEditorViewportClient)
+		: FEditorMarqueeSelect(InEditorViewportClient)
 	{
 	}
-
-	virtual void Render(const FSceneView* View, FCanvas* Canvas) override;
 
 	//~ Begin IClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
@@ -57,7 +56,7 @@ private:
 	 * @param OutBox	The created box.
 	 */
 	void CalculateBox(FBox& OutBox) const;
-
+	
 	/** List of BSP models to check for selection */
 	TArray<UModel*> ModelsToCheck;
 };

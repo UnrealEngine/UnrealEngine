@@ -137,22 +137,6 @@ void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 
 } // namespace UE::EditorDragTools
 
-void FEditorFrustumSelect::Render(const FSceneView* View, FCanvas* Canvas)
-{
-	if (!Canvas || !View)
-	{
-		return;
-	}
-
-	FCanvasBoxItem BoxItem(
-		FVector2D(Start.X, Start.Y) / Canvas->GetDPIScale(),
-		FVector2D(End.X - Start.X, End.Y - Start.Y) / Canvas->GetDPIScale()
-	);
-
-	BoxItem.SetColor(FLinearColor::White);
-	Canvas->DrawItem(BoxItem);
-}
-
 FInputRayHit FEditorFrustumSelect::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
 	// Todo: this could be retrieved from a command for customization
@@ -235,7 +219,7 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 	}
 
 	// Does an actor have to be fully contained in the box to be selected
-	const bool bStrictDragSelection = GetDefault<ULevelEditorViewportSettings>()->bStrictBoxSelection;
+	const bool bMustEncompassEntireElement = IsWindowSelection();
 
 	constexpr bool bShouldSelect = true; // bLeftMouseButtonDown
 	// Let the editor mode try to handle the selection.
@@ -255,7 +239,7 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 												 ETypedElementSelectionMethod::Primary,
 												 FTypedElementSelectionOptions(),
 												 &(EditorViewportClient->EngineShowFlags),
-												 bStrictDragSelection,
+												 bMustEncompassEntireElement,
 												 bGeometryMode };
 
 		const int32 ViewportSizeX = Viewport->GetSizeXY().X;
@@ -304,14 +288,14 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 				FTypedElementListRef ElementList = UTypedElementRegistry::GetInstance()->CreateElementList();
 				Viewport->GetElementHandlesInRect(BoxRect, ElementList);
 
-				if (bStrictDragSelection)
+				if (bMustEncompassEntireElement)
 				{
 					ElementList->ForEachElement<ITypedElementWorldInterface>(
-						[bStrictDragSelection, &Frustum, &SelectionSet, &ElementsToSelect](
+						[bMustEncompassEntireElement, &Frustum, &SelectionSet, &ElementsToSelect](
 							const TTypedElement<ITypedElementWorldInterface>& InElement
 						)
 						{
-							if (InElement.IsElementInConvexVolume(Frustum, bStrictDragSelection))
+							if (InElement.IsElementInConvexVolume(Frustum, bMustEncompassEntireElement))
 							{
 								ElementsToSelect.Add(
 									SelectionSet->GetSelectionElement(InElement, ETypedElementSelectionMethod::Primary)
@@ -352,7 +336,7 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 					// Check every node in the model
 					for (int32 NodeIndex = 0; NodeIndex < Model.Nodes.Num(); NodeIndex++)
 					{
-						if (IntersectsFrustum(Model, NodeIndex, Frustum, bStrictDragSelection))
+						if (IntersectsFrustum(Model, NodeIndex, Frustum, bMustEncompassEntireElement))
 						{
 							uint32 SurfaceIndex = Model.Nodes[NodeIndex].iSurf;
 							FBspSurf& Surf = Model.Surfs[SurfaceIndex];
@@ -367,7 +351,7 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 				for (auto It = BSPActors.CreateConstIterator(); It; ++It)
 				{
 					AActor* Actor = *It;
-					if (bStrictDragSelection)
+					if (bMustEncompassEntireElement)
 					{
 						ElementsToSelect.Append(
 							UE::EditorDragTools::Private::GetElementsIntersectingFrustum(

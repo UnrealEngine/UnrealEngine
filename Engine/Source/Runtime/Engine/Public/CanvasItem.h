@@ -789,6 +789,38 @@ private:
 	TArray< FVector > Corners;
 };
 
+/**
+ * A box drawn with dashed lines that wrap at the corners.
+ */
+class FCanvasDashedBoxItem : public FCanvasItem
+{
+public:
+	FCanvasDashedBoxItem( const FVector2D& InPosition, const FVector2D& InSize )
+		: FCanvasItem( InPosition )
+		, Size( InSize )
+		, DashThickness( 0.0f )
+		, DashLength( 1.0f )
+		, DashGap( 1.0f )
+		{};
+	
+	ENGINE_API virtual void Draw( FCanvas* InCanvas ) override;
+	
+	/* Expose the functions defined in the base class. */
+	using FCanvasItem::Draw;
+	
+	/* Size of the box. */	
+	FVector2d Size;
+	
+	/* The thickness of the dashes. */
+	float DashThickness;
+	
+	/* The length of the dashes. */
+	float DashLength;
+	
+	/* The length of the gap between dashes. */
+	float DashGap;
+};
+
 
 class FCanvasTriangleItem : public FCanvasItem
 {
