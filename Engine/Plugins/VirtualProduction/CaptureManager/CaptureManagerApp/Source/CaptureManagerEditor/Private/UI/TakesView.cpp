@@ -725,6 +725,11 @@ void FTakesView::CaptureDeviceAdded(ULiveLinkDevice* InDevice)
 					TArray<FTakeId> TakeIds = { Event->TakeId };
 					TArray<TUniqueObjectPtr<UTakeVirtualAsset>> NewTakeObject = MakeTakeObjects(CaptureDeviceId, { TakeIds });
 
+					if (NewTakeObject.IsEmpty())
+					{
+						return;
+					}
+
 					if (TArray<TUniqueObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(CaptureDeviceId))
 					{
 						TakeObjects->Append(MoveTemp(NewTakeObject));
