@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Elements/Common/TypedElementQueryConditions.h"
+#include "DataStorage/Queries/Conditions.h"
 
 #include "RHIStats.h"
 #include "Elements/Framework/TypedElementColumnUtils.h"

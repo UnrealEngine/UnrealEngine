@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Elements/Common/TypedElementCommonTypes.h"
+#include "DataStorage/CommonTypes.h"
 
 namespace UE
 {

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Elements/Common/TypedElementMapKey.h"
+#include "DataStorage/MapKey.h"
 
 namespace UE::Editor::DataStorage
 {
