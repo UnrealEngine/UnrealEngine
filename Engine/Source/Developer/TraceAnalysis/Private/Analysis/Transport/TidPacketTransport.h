@@ -19,13 +19,14 @@ class FTidPacketTransport
 	: public FTransport
 {
 public:
-	typedef UPTRINT ThreadIter;
-	
 	enum class ETransportResult : uint8
 	{
 		Ok,
 		Error
 	};
+
+							FTidPacketTransport() {}
+	virtual					~FTidPacketTransport() {}
 
 	virtual bool			IsEmpty() const override;
 	virtual void			DebugBegin() override;
@@ -37,8 +38,14 @@ public:
 	uint32					GetThreadId(uint32 Index) const;
 	uint32					GetSyncCount() const;
 
+protected:
+	uint32					Synced = 0x7fff'ffff;
+	uint32					NumPackets = 0;
+#if UE_TRACE_PACKET_VERIFICATION
+	uint64					LastPacketSerial = 0;
+#endif
+
 private:
-	
 	struct FThreadStream
 	{
 		FStreamBuffer		Buffer;
@@ -61,18 +68,10 @@ private:
 								{ {}, ETransportTid::Importants },
 							};
 
-protected:
-	uint32					Synced = 0x7fff'ffff;
-#if UE_TRACE_PACKET_VERIFICATION
-	uint64					LastPacketSerial = 0;
-#endif
-
 #if UE_TRACE_ANALYSIS_DEBUG
-private:
 	uint64					TotalPacketHeaderSize = 0;
 	uint64					TotalPacketSize = 0;
 	uint64					TotalDecodedSize = 0;
-	uint32					NumPackets = 0;
 	uint32					MaxBufferSize = 0;
 	uint32					MaxBufferSizeThreadId = 0;
 	uint32					MaxDataSizePerBuffer = 0;
@@ -98,6 +97,7 @@ public:
 	{
 		Synced = 0;
 	}
+	virtual ~FTidPacketTransportSync() {}
 };
 
 } // namespace Trace

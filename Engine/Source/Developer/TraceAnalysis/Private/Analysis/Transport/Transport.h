@@ -11,6 +11,7 @@ namespace Trace {
 class FTransport
 {
 public:
+							FTransport() {}
 	virtual					~FTransport() {}
 	void					SetReader(FStreamReader& InReader);
 	FStreamReader*			GetReader() const { return Reader; }
@@ -26,7 +27,7 @@ public:
 protected:
 	virtual const uint8*	GetPointerImpl(uint32 BlockSize);
 
-	FStreamReader*			Reader;
+	FStreamReader*			Reader = nullptr;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

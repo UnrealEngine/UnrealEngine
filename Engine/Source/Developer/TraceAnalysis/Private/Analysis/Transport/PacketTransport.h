@@ -12,6 +12,7 @@ class FPacketTransport
 	: public FTransport
 {
 public:
+							FPacketTransport() {}
 	virtual					~FPacketTransport();
 	virtual void			Advance(uint32 BlockSize) override;
 	virtual bool			IsEmpty() const override;
