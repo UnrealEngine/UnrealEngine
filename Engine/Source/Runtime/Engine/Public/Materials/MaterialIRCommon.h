@@ -41,7 +41,7 @@ namespace MIR
 
 /* Types*/
 struct FType;
-struct FPrimitiveType;
+struct FPrimitive;
 struct FObjectType;
 struct FAggregateType;
 
@@ -83,7 +83,6 @@ struct TTemporaryArray : public TArrayView<T>
 		return { TArrayView<T>::GetData(), TArrayView<T>::Num() };
 	}
 };
-
 
 }
 

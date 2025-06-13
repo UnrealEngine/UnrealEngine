@@ -59,7 +59,7 @@ public:
 	TArrayView<const MIR::FSetMaterialOutput* const> GetOutputs(MIR::EStage Stage) const { return Outputs[Stage]; }
 
 	// Retrieves the root block (i.e. the "main" scope) for a specific shader stage.
-	const MIR::FBlock& GetRootBlock(MIR::EStage Stage) const { return *RootBlock[Stage]; }
+	const MIR::FBlock& GetRootBlock(MIR::EStage Stage) const { return RootBlocks[Stage]; }
 
 	// Returns a list of all environment define names this module requires to be enabled for shader compilation.
 	const TSet<FName>& GetEnvironmentDefines() const { return EnvironmentDefines; }
@@ -95,9 +95,6 @@ private:
 	// Compilation output data.
 	FMaterialCompilationOutput CompilationOutput;
 
-	// List of all the dynamic types contained in this module.
-	TArray<MIR::FType*> Types;
-
 	// List of all the IR values contained in this module.
 	TArray<MIR::FValue*> Values;
 
@@ -105,7 +102,7 @@ private:
 	TArray<MIR::FSetMaterialOutput*> Outputs[MIR::NumStages];
 
 	// Root blocks per stage.
-	MIR::FBlock* RootBlock[MIR::NumStages];
+	MIR::FBlock RootBlocks[MIR::NumStages];
 
 	// Compilation statistics.
 	FStatistics Statistics;

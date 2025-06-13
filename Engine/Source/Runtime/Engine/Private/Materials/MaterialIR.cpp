@@ -123,34 +123,6 @@ uint32 FValue::GetSizeInBytes() const
 	return 0;
 }
 
-bool FValue::IsA(EValueKind InKind) const
-{
-	return Kind == InKind;
-}
-
-bool FValue::IsPoison() const
-{
-	return Kind == VK_Poison;
-}
-
-bool FValue::Equals(const FValue* Other) const
-{
-	if (this == Other)
-	{
-		return true;
-	}
-
-	// Get the size of this value in bytes. It should match that of Other, since the value kinds are the same.
-	uint32 SizeInBytes = GetSizeInBytes();
-	if (SizeInBytes != Other->GetSizeInBytes())
-	{
-		return false;
-	}
-
-	// Values are PODs by design, therefore simply comparing bytes is sufficient.
-	return FMemory::Memcmp(this, Other, SizeInBytes) == 0;
-}
-
 TConstArrayView<FValue*> FValue::GetUses() const
 {
 	// Values have no uses by definition.
@@ -246,33 +218,23 @@ TConstArrayView<FValue*> FValue::GetUsesForStage(MIR::EStage Stage) const
 	return GetUses();
 }
 
-bool FValue::IsScalar() const
-{
-	return Type->AsScalar() != nullptr;
-}
-
-bool FValue::IsVector() const
-{
-	return Type->AsVector() != nullptr;
-}
-
 bool FValue::IsTrue() const
 {
 	const MIR::FConstant* Constant = As<MIR::FConstant>();
-	return Constant && Constant->IsBool() && Constant->Boolean == true;
+	return Constant && Constant->Type.IsBoolean() && Constant->Boolean == true;
 }
 
 bool FValue::IsFalse() const
 {
 	const MIR::FConstant* Constant = As<MIR::FConstant>();
-	return Constant && Constant->IsBool() && Constant->Boolean == false;
+	return Constant && Constant->Type.IsBoolean() && Constant->Boolean == false;
 }
 
 bool FValue::AreAllTrue() const
 {
-	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
+	if (const MIR::FComposite* Composite = As<MIR::FComposite>())
 	{
-		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		for (const MIR::FValue* Component : Composite->GetComponents())
 		{
 			if (!Component->IsTrue())
 			{
@@ -289,9 +251,9 @@ bool FValue::AreAllTrue() const
 
 bool FValue::AreAllFalse() const
 {
-	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
+	if (const MIR::FComposite* Composite = As<MIR::FComposite>())
 	{
-		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		for (const MIR::FValue* Component : Composite->GetComponents())
 		{
 			if (!Component->IsFalse())
 			{
@@ -308,9 +270,9 @@ bool FValue::AreAllFalse() const
 
 bool FValue::AreAllExactlyZero() const
 {
-	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
+	if (const MIR::FComposite* Composite = As<MIR::FComposite>())
 	{
-		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		for (const MIR::FValue* Component : Composite->GetComponents())
 		{
 			if (!Component->AreAllExactlyZero())
 			{
@@ -320,17 +282,17 @@ bool FValue::AreAllExactlyZero() const
 	}
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
-		return (Constant->IsInteger() && Constant->Integer == 0)
-			|| (Constant->IsFloat() && Constant->Float == 0.0f);
+		return (Constant->Type.IsInteger() && Constant->Integer == 0)
+			|| (Constant->Type.IsFloat() && Constant->Float == 0.0f);
 	}
 	return false;
 }
 
 bool FValue::AreAllNearlyZero() const
 {
-	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
+	if (const MIR::FComposite* Composite = As<MIR::FComposite>())
 	{
-		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		for (const MIR::FValue* Component : Composite->GetComponents())
 		{
 			if (!Component->AreAllNearlyZero())
 			{
@@ -340,17 +302,17 @@ bool FValue::AreAllNearlyZero() const
 	}
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
-		return (Constant->IsInteger() && Constant->Integer == 0)
-			|| (Constant->IsFloat() && FMath::IsNearlyZero(Constant->Float));
+		return (Constant->Type.IsInteger() && Constant->Integer == 0)
+			|| (Constant->Type.IsFloat() && FMath::IsNearlyZero(Constant->Float));
 	}
 	return false;
 }
 
 bool FValue::AreAllExactlyOne() const
 {
-	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
+	if (const MIR::FComposite* Composite = As<MIR::FComposite>())
 	{
-		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		for (const MIR::FValue* Component : Composite->GetComponents())
 		{
 			if (!Component->AreAllExactlyOne())
 			{
@@ -360,17 +322,17 @@ bool FValue::AreAllExactlyOne() const
 	}
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
-		return (Constant->IsInteger() && Constant->Integer == 1)
-			|| (Constant->IsFloat() && Constant->Float == 1.0f);
+		return (Constant->Type.IsInteger() && Constant->Integer == 1)
+			|| (Constant->Type.IsFloat() && Constant->Float == 1.0f);
 	}
 	return false;
 }
 
 bool FValue::AreAllNearlyOne() const
 {
-	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
+	if (const MIR::FComposite* Composite = As<MIR::FComposite>())
 	{
-		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		for (const MIR::FValue* Component : Composite->GetComponents())
 		{
 			if (!Component->AreAllNearlyOne())
 			{
@@ -380,10 +342,28 @@ bool FValue::AreAllNearlyOne() const
 	}
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
-		return (Constant->IsInteger() && Constant->Integer == 1)
-			|| (Constant->IsFloat() && FMath::IsNearlyEqual(Constant->Float, 1.0f));
+		return (Constant->Type.IsInteger() && Constant->Integer == 1)
+			|| (Constant->Type.IsFloat() && FMath::IsNearlyEqual(Constant->Float, 1.0f));
 	}
 	return false;
+}
+
+bool FValue::Equals(const FValue* Other) const
+{
+	if (this == Other)
+	{
+		return true;
+	}
+
+	// Get the size of this value in bytes. It should match that of Other, since the value kinds are the same.
+	uint32 SizeInBytes = GetSizeInBytes();
+	if (SizeInBytes != Other->GetSizeInBytes())
+	{
+		return false;
+	}
+
+	// Values are PODs by design, therefore simply comparing bytes is sufficient.
+	return FMemory::Memcmp(this, Other, SizeInBytes) == 0;
 }
 
 FInstruction* AsInstruction(FValue* Value)
@@ -401,40 +381,10 @@ FPoison* FPoison::Get()
 	static FPoison Poison = [] {
 		FPoison P;
 		P.Kind = VK_Poison;
-		P.Type = FType::GetPoison();
+		P.Type = FType::MakePoison();
 		return P;
 	} ();
 	return &Poison;
-}
-
-bool FConstant::IsBool() const
-{
-	return Type->IsBoolScalar();
-}
-
-bool FConstant::IsInteger() const
-{
-	return Type == FPrimitiveType::GetInt();
-}
-
-bool FConstant::IsFloat() const
-{
-	return Type == FPrimitiveType::GetFloat();
-}
-
-bool FConstant::IsLWC() const
-{
-	return Type == FPrimitiveType::GetLWC();
-}
-
-bool FConstant::IsLWCRepresentableAsFloat() const
-{
-	if (Type != FPrimitiveType::GetLWC())
-	{
-		return false;
-	}
-	FLargeWorldRenderScalar ConstantLWC(LWCValue);
-	return ConstantLWC.GetTile() == 0.0f;
 }
 
 const TCHAR* LexToString(EExternalInput Input)
@@ -490,17 +440,17 @@ const TCHAR* LexToString(EExternalInput Input)
 	}
 }
 
-const FType* GetExternalInputType(EExternalInput Id)
+FType GetExternalInputType(EExternalInput Id)
 {
 	if (IsExternalInputTexCoordOrPartialDerivative(Id))
 	{
-		return FPrimitiveType::GetFloat2();
+		return FType::MakeFloat(2);
 	}
 	
 	switch (Id)
 	{
-		case EExternalInput::ViewMaterialTextureMipBias: return FPrimitiveType::GetFloat();
-		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return FPrimitiveType::GetFloat();
+		case EExternalInput::ViewMaterialTextureMipBias: return FType::MakeFloat();
+		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return FType::MakeFloat();
 
 		case EExternalInput::ActorPosition_Absolute:
 		case EExternalInput::ObjectPosition_Absolute:
@@ -510,7 +460,7 @@ const FType* GetExternalInputType(EExternalInput Id)
 		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx:		// analytic derivative expressions.  So we cast them to LWC on load.  The shader compiler should
 		case EExternalInput::WorldPosition_Absolute_Ddy:				// be able to optimize the math (the tile offsets will all be zero, cancelling things out).
 		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy:
-			return FPrimitiveType::GetLWC3();
+			return FType::MakeLWC(3);
 
 		case EExternalInput::ActorPosition_CameraRelative:
 		case EExternalInput::ObjectPosition_CameraRelative:
@@ -520,7 +470,7 @@ const FType* GetExternalInputType(EExternalInput Id)
 		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx:
 		case EExternalInput::WorldPosition_CameraRelative_Ddy:
 		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy:
-			return FPrimitiveType::GetFloat3();
+			return FType::MakeFloat(3);
 
 		default: UE_MIR_UNREACHABLE();
 	}
@@ -614,13 +564,13 @@ TComposite<1> GCompositeNatvisPrototype;
 TConstArrayView<FValue*> FComposite::GetComponents() const
 {
 	int32 NumComponents;
-	if (const FPrimitiveType* PrimitiveType = Type->AsPrimitive())
+	if (TOptional<FPrimitive> Primitive = Type.AsPrimitive())
 	{
-		NumComponents = PrimitiveType->NumComponents();
+		NumComponents = Primitive->NumComponents();
 	}
-	else if (const FAggregateType* AggregateType = Type->AsAggregate())
+	else if (const UMaterialAggregate* Aggregate = Type.AsAggregate())
 	{
-		NumComponents = AggregateType->Aggregate->Attributes.Num();
+		NumComponents = Aggregate->Attributes.Num();
 	}
 	else
 	{

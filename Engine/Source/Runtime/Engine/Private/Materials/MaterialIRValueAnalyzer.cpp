@@ -202,11 +202,11 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 
 	Parameter->Analysis_UniformParameterIndex = UniformExpressionSet.FindOrAddNumericParameter(ParameterMetadata.Value.Type, ParameterInfo, DefaultValueOffset);
 
-	// Get the parameter type as primitive
-	const MIR::FPrimitiveType* ParameterType = Parameter->Type->AsPrimitive();
+	// Make sure the parameter type is primitive
+	MIR::FPrimitive PrimitiveType = Parameter->Type.GetPrimitive();
 
-	// Only int and float parameters supported for now (TODO)
-	check(ParameterType->ScalarKind == MIR::ScalarKind_Int || ParameterType->ScalarKind == MIR::ScalarKind_Float || ParameterType->ScalarKind == MIR::ScalarKind_LWC);
+	// Only int, float and LWC parameters supported for now
+	check(PrimitiveType.IsInteger() || PrimitiveType.IsAnyFloat());
 
 	// Following code calculates GlobalComponentOffset.
 	// GlobalComponentOffset is the i-th component in the array of float4s that make the uniform buffer.
@@ -218,8 +218,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	// in the appropriate freelist.
 
 	uint32 GlobalComponentOffset = UINT32_MAX;
-	uint32 NumComponents = ParameterType->NumComponents();
-	check(NumComponents > 0);
+	uint32 NumComponents = PrimitiveType.NumComponents();
 	check(NumComponents <= 4); // Only vectors supported for now
 
 	uint32 UsedNumComponents;
@@ -246,7 +245,8 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	if (UsedNumComponents >= 4)
 	{
 		check(UsedNumComponents == 4); 
-		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(ParameterType->ScalarKind == MIR::ScalarKind_LWC ? 32 : 16) / 4;
+		const uint32 SizeInBytes = PrimitiveType.IsLWC() ? 32 : 16;
+		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(SizeInBytes) / 4;
 	}
 
 	// Finally, check whether in the used slot there's any slack left, and if so, record it in the appropriate free-list.
@@ -269,11 +269,11 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 		ParamInsight.ComponentsCount = NumComponents;
 		ParamInsight.ParameterName = ParameterInfo.Name;
 
-		switch (ParameterType->ScalarKind)
+		switch (PrimitiveType.ScalarKind)
 		{
-			case MIR::ScalarKind_Int: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Int; break;
-			case MIR::ScalarKind_Float: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Float; break;
-			case MIR::ScalarKind_LWC: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_LWC; break;
+			case MIR::EScalarKind::Int:   ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Int; break;
+			case MIR::EScalarKind::Float: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Float; break;
+			case MIR::EScalarKind::Double:   ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_LWC; break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -283,13 +283,13 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 
 static void AnalyzeUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* Parameter)
 {
-	if (Parameter->Type->IsObjectOfKind(MIR::ObjectKind_Texture2D))
+	if (Parameter->Type.IsTexture2D())
 	{
 		AnalyzeTextureUniformParameter(Analyzer, Parameter);
 	}
 	else
 	{
-		check(Parameter->Type->AsPrimitive());
+		check(Parameter->Type.AsPrimitive());
 		AnalyzePrimitiveUniformParameter(Analyzer, Parameter);
 	}
 }

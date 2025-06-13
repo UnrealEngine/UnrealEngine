@@ -1,23 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialIRToHLSLTranslator.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/Texture.h"
+#include "MaterialDomain.h"
+#include "MaterialIRInternal.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
+#include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIR.h"
-#include "Materials/MaterialExternalCodeRegistry.h"
-#include "MaterialIRInternal.h"
-#include "MaterialSharedPrivate.h"
-
-#include "ShaderCore.h"
 #include "MaterialShared.h"
-#include "Materials/MaterialAttributeDefinitionMap.h"
-#include "Materials/Material.h"
-#include "MaterialDomain.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
+#include "MaterialSharedPrivate.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "RenderUtils.h"
-#include "Engine/Texture.h"
+#include "ShaderCore.h"
 
 #include <inttypes.h>
 
@@ -223,8 +222,7 @@ static bool InstructionUsesPhiValue(const MIR::FInstruction* Instr, MIR::EStage 
 {
 	if (auto Branch = Instr->As<MIR::FBranch>())
 	{
-		return Branch->TrueBlock[Stage].Instructions
-			|| Branch->FalseBlock[Stage].Instructions;
+		return Branch->TrueBlock[Stage].Instructions || Branch->FalseBlock[Stage].Instructions;
 	}
 	return false;
 }
@@ -240,10 +238,8 @@ static bool IsFoldable(const MIR::FInstruction* Instr, MIR::EStage Stage)
 	// Don't fold instructions that become very long to improve readability
 	switch (Instr->Kind)
 	{
-	case MIR::VK_VTPageTableRead:
-		return false;
-	default:
-		break;
+		case MIR::VK_VTPageTableRead: return false;
+		default: break;
 	}
 
 	return true;
@@ -400,9 +396,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		return NoOp;
 	}
 	
-	ENoOp LowerValue(MIR::FValue* InValue)
+	ENoOp LowerValue(const MIR::FValue* InValue)
 	{
-		if (MIR::FInstruction* Instr = MIR::AsInstruction(InValue))
+		if (const MIR::FInstruction* Instr = MIR::AsInstruction(InValue))
 		{
 			if (Instr->NumUsers[CurrentStage] <= 1 && IsFoldable(Instr, CurrentStage))
 			{
@@ -452,29 +448,29 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerConstant(const MIR::FConstant* Constant)
 	{
-		const MIR::FPrimitiveType* checkNoEntry = Constant->Type->AsPrimitive();
+		TOptional<MIR::FPrimitive> checkNoEntry = Constant->Type.AsPrimitive();
 		check(checkNoEntry && checkNoEntry->IsScalar());
 
 		switch (checkNoEntry->ScalarKind)
 		{
-			case MIR::ScalarKind_Bool:
+			case MIR::EScalarKind::Bool:
 				Printer.Buffer.Append(Constant->Boolean ? TEXT("true") : TEXT("false"));
 				break;
 				
-			case MIR::ScalarKind_Int:
+			case MIR::EScalarKind::Int:
 				Printer.Buffer.Appendf(TEXT("%") PRId64, Constant->Integer);
 				break;
 			
-			case MIR::ScalarKind_Float:
+			case MIR::EScalarKind::Float:
 				Printer << Constant->Float;
 				break;
-
-			case MIR::ScalarKind_LWC:
-				{
-					FLargeWorldRenderScalar ConstantLWC(Constant->LWCValue);
-					Printer << "MakeLWCScalar(" << ConstantLWC.GetTile() << ", " << ConstantLWC.GetOffset() << ")";
-				}
+			
+			case MIR::EScalarKind::Double:
+			{
+				FLargeWorldRenderScalar ConstantLWC(Constant->Double);
+				Printer << "MakeLWCScalar(" << ConstantLWC.GetTile() << ", " << ConstantLWC.GetOffset() << ")";
 				break;
+			}
 		}
 	}
 
@@ -700,7 +696,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerUniformParameter(const MIR::FUniformParameter* UniformParameter)
 	{
-		if (UniformParameter->Type->IsObjectOfKind(MIR::ObjectKind_Texture2D))
+		if (UniformParameter->Type.IsTexture2D())
 		{
 		 	EMaterialValueType TextureType = Module->GetParameterMetadata(UniformParameter->ParameterIdInModule).Value.Texture->GetMaterialType();
 			LowerTextureReference(TextureType, UniformParameter->Analysis_UniformParameterIndex);
@@ -713,7 +709,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	struct FSubstrateLegacyArgument
 	{
-		const MIR::FType* ParameterType;
+		MIR::FType ParameterType;
 		const TCHAR* ParameterName;
 		EMaterialProperty MaterialProperty;
 		const TCHAR* DefaultInlineHLSL;
@@ -723,31 +719,31 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		static const FSubstrateLegacyArgument LegacyArguments[] =
 		{
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("BaseColor"), MP_BaseColor, nullptr },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("Specular"), MP_SpecularColor, TEXT("0.5f") },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("Metallic"), MP_Metallic, nullptr },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("Roughness"), MP_Roughness, nullptr },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("Anisotropy"), MP_Anisotropy, nullptr },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("SubSurfaceColor"), MP_SubsurfaceColor, TEXT("(float3)1") },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("SubSurfaceProfileId"), MP_MAX, TEXT("0") },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("ClearCoat"), MP_MAX, TEXT("1.0f") },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("ClearCoatRoughness"), MP_MAX, TEXT("0.1f") },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("Emissive"), MP_EmissiveColor, nullptr },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("Opacity"), MP_Opacity, nullptr },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("ThinTranslucentTransmittanceColor"), MP_MAX, TEXT("(float3)0.5f") },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("ThinTranslucentSurfaceCoverage"), MP_MAX, TEXT("1.0f") },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("WaterScatteringCoefficients"), MP_MAX, nullptr },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("WaterAbsorptionCoefficients"), MP_MAX, nullptr },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("WaterPhaseG"), MP_MAX, nullptr },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("ColorScaleBehindWater"), MP_MAX, TEXT("(float3)1.0f") },
-			{ MIR::FPrimitiveType::GetInt(), TEXT("ShadingModel"), MP_MAX, TEXT("1") },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawTangent"), MP_Tangent, TEXT("Parameters.TangentToWorld[0]") },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawClearCoatNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawCustomTangent"), MP_Tangent, TEXT("Parameters.TangentToWorld[0]") },
-			{ MIR::FPrimitiveType::GetInt(), TEXT("SharedLocalBasisIndex"), MP_MAX, nullptr },
-			{ MIR::FPrimitiveType::GetInt(), TEXT("ClearCoatBottomNormal_SharedLocalBasisIndex"), MP_MAX, nullptr },
-			{ MIR::FPrimitiveType::GetInt(), TEXT("SharedLocalBasisTypes"), MP_MAX, TEXT("Parameters.SharedLocalBases.Types") },
+			{ MIR::FType::MakeFloat(3), TEXT("BaseColor"), MP_BaseColor, nullptr },
+			{ MIR::FType::MakeFloat(),  TEXT("Specular"), MP_SpecularColor, TEXT("0.5f") },
+			{ MIR::FType::MakeFloat(),  TEXT("Metallic"), MP_Metallic, nullptr },
+			{ MIR::FType::MakeFloat(),  TEXT("Roughness"), MP_Roughness, nullptr },
+			{ MIR::FType::MakeFloat(),  TEXT("Anisotropy"), MP_Anisotropy, nullptr },
+			{ MIR::FType::MakeFloat(3), TEXT("SubSurfaceColor"), MP_SubsurfaceColor, TEXT("(float3)1") },
+			{ MIR::FType::MakeFloat(),  TEXT("SubSurfaceProfileId"), MP_MAX, TEXT("0") },
+			{ MIR::FType::MakeFloat(),  TEXT("ClearCoat"), MP_MAX, TEXT("1.0f") },
+			{ MIR::FType::MakeFloat(),  TEXT("ClearCoatRoughness"), MP_MAX, TEXT("0.1f") },
+			{ MIR::FType::MakeFloat(3), TEXT("Emissive"), MP_EmissiveColor, nullptr },
+			{ MIR::FType::MakeFloat(),  TEXT("Opacity"), MP_Opacity, nullptr },
+			{ MIR::FType::MakeFloat(3), TEXT("ThinTranslucentTransmittanceColor"), MP_MAX, TEXT("(float3)0.5f") },
+			{ MIR::FType::MakeFloat(),  TEXT("ThinTranslucentSurfaceCoverage"), MP_MAX, TEXT("1.0f") },
+			{ MIR::FType::MakeFloat(3), TEXT("WaterScatteringCoefficients"), MP_MAX, nullptr },
+			{ MIR::FType::MakeFloat(3), TEXT("WaterAbsorptionCoefficients"), MP_MAX, nullptr },
+			{ MIR::FType::MakeFloat(),  TEXT("WaterPhaseG"), MP_MAX, nullptr },
+			{ MIR::FType::MakeFloat(3), TEXT("ColorScaleBehindWater"), MP_MAX, TEXT("(float3)1.0f") },
+			{ MIR::FType::MakeInt(),    TEXT("ShadingModel"), MP_MAX, TEXT("1") },
+			{ MIR::FType::MakeFloat(3), TEXT("RawNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
+			{ MIR::FType::MakeFloat(3), TEXT("RawTangent"), MP_Tangent, TEXT("Parameters.TangentToWorld[0]") },
+			{ MIR::FType::MakeFloat(3), TEXT("RawClearCoatNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
+			{ MIR::FType::MakeFloat(3), TEXT("RawCustomTangent"), MP_Tangent, TEXT("Parameters.TangentToWorld[0]") },
+			{ MIR::FType::MakeInt(),    TEXT("SharedLocalBasisIndex"), MP_MAX, nullptr },
+			{ MIR::FType::MakeInt(),    TEXT("ClearCoatBottomNormal_SharedLocalBasisIndex"), MP_MAX, nullptr },
+			{ MIR::FType::MakeInt(),    TEXT("SharedLocalBasisTypes"), MP_MAX, TEXT("Parameters.SharedLocalBases.Types") },
 		};
 		return LegacyArguments;
 	}
@@ -756,9 +752,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		static const FSubstrateLegacyArgument LegacyArguments[] =
 		{
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("Emissive"), MP_EmissiveColor, nullptr },
-			{ MIR::FPrimitiveType::GetFloat(), TEXT("TransmittanceColor"), MP_MAX, TEXT("(float3)0.0f") },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
+			{ MIR::FType::MakeFloat(3), TEXT("Emissive"), MP_EmissiveColor, nullptr },
+			{ MIR::FType::MakeFloat(), TEXT("TransmittanceColor"), MP_MAX, TEXT("(float3)0.0f") },
+			{ MIR::FType::MakeFloat(3), TEXT("RawNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
 		};
 		return LegacyArguments;
 	}
@@ -793,36 +789,36 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 				default:
 				{
-			if (Argument.MaterialProperty != MP_MAX && SubstrateParameter->PropertyArgs[Argument.MaterialProperty])
-			{
-				LowerValue(SubstrateParameter->PropertyArgs[Argument.MaterialProperty]);
-			}
-			else if (Argument.DefaultInlineHLSL)
-			{
-				Printer << Argument.DefaultInlineHLSL;
-			}
-			else if (const MIR::FPrimitiveType* PrimitiveType = Argument.ParameterType->AsPrimitive())
-			{
-				if (const MIR::FPrimitiveType* ScalarType = Argument.ParameterType->AsScalar())
-				{
-					Printer << TEXT("0.0f");
-				}
-				else
-				{
-					LowerType(Argument.ParameterType);
-					Printer << BeginArgs;
-					for (int32 ComponentIndex = 0; ComponentIndex < PrimitiveType->NumRows; ++ComponentIndex)
+					if (Argument.MaterialProperty != MP_MAX && SubstrateParameter->PropertyArgs[Argument.MaterialProperty])
 					{
-						Printer << ListSeparator << TEXT("0.0f");
+						LowerValue(SubstrateParameter->PropertyArgs[Argument.MaterialProperty]);
 					}
-					Printer << EndArgs;
+					else if (Argument.DefaultInlineHLSL)
+					{
+						Printer << Argument.DefaultInlineHLSL;
+					}
+					else if (TOptional<MIR::FPrimitive> PrimitiveType = Argument.ParameterType.AsPrimitive())
+					{
+						if (PrimitiveType->IsScalar())
+						{
+							Printer << TEXT("0.0f");
+						}
+						else
+						{
+							LowerType(Argument.ParameterType);
+							Printer << BeginArgs;
+							for (int32 ComponentIndex = 0; ComponentIndex < PrimitiveType->NumRows; ++ComponentIndex)
+							{
+								Printer << ListSeparator << TEXT("0.0f");
+							}
+							Printer << EndArgs;
+						}
+					}
+					else
+					{
+						UE_MIR_UNREACHABLE();
+					}
 				}
-			}
-			else
-			{
-				UE_MIR_UNREACHABLE();
-			}
-		}
 				break;
 			}
 		}
@@ -834,11 +830,16 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		Printer << NewLine << EndArgs;
 	}
 
-	void LowerPrimitiveUniformParameter(const MIR::FUniformParameter* UniformParameter)
+	ENoOp LowerPrimitiveUniformParameter(const MIR::FUniformParameter* UniformParameter)
 	{
-		const MIR::FPrimitiveType* PrimitiveType = UniformParameter->Type->AsPrimitive();
-		check(PrimitiveType);
-		check(PrimitiveType->IsScalar() || PrimitiveType->IsVector()); // no matrices yet
+		MIR::FPrimitive PrimitiveType = UniformParameter->Type.GetPrimitive();
+		check(PrimitiveType.IsScalar() || PrimitiveType.IsVector()); // no matrices yet
+
+		// LWC parameters are handled differently, they have their own dedicated function.
+		if (PrimitiveType.IsLWC())
+		{
+			return LowerPrimitiveUniformParameterLWC(UniformParameter, PrimitiveType.NumComponents());
+		}
 
 		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
 		
@@ -850,49 +851,39 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 		// Starting component of the float4 slot
 		uint32 BufferSlotOffset = GlobalComponentOffset % 4;
-
-		if (PrimitiveType->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
+		
+		if (PrimitiveType.IsInteger())
 		{
-			// Currently preshaders store values as DF, but eventually it would be more efficient to store them as LWC to avoid conversion.
-			// LWC parameters are always four element vectors, so we assume the slot offset is zero.
-			check(BufferSlotOffset == 0);
-			Printer << "DFToWS(MakeDFVector4(Material.PreshaderBuffer[" << BufferSlotIndex << "], Material.PreshaderBuffer[" << BufferSlotIndex + 1 << "]))";
+			Printer << TEXT("asint(");
 		}
-		else
+
+		Printer << TEXT("Material.PreshaderBuffer[") << BufferSlotIndex << TEXT("]");
+
+		if (PrimitiveType.NumComponents() < 4)
 		{
-			if (PrimitiveType->ScalarKind == MIR::EScalarKind::ScalarKind_Int)
+			Printer << TEXT(".");
+
+			static const TCHAR* Components = TEXT("xyzw");
+			for (int32 i = 0; i < PrimitiveType.NumComponents(); ++i)
 			{
-				Printer << TEXT("asint(");
-			}
-
-			Printer << TEXT("Material.PreshaderBuffer[") << BufferSlotIndex << TEXT("]");
-
-			if (PrimitiveType->NumComponents() < 4)
-			{
-				Printer << TEXT(".");
-
-				static const TCHAR* Components = TEXT("xyzw");
-				for (int32 i = 0; i < PrimitiveType->NumComponents(); ++i)
-				{
-					check(BufferSlotOffset + i < sizeof(Components));
-					Printer.Buffer.AppendChar(Components[BufferSlotOffset + i]);
-				}
-			}
-
-			if (PrimitiveType->ScalarKind == MIR::EScalarKind::ScalarKind_Int)
-			{
-				Printer << ")"; // close the "asint(" bracket
+				check(BufferSlotOffset + i < sizeof(Components));
+				Printer.Buffer.AppendChar(Components[BufferSlotOffset + i]);
 			}
 		}
+
+		if (PrimitiveType.IsInteger())
+		{
+			Printer << ")"; // close the "asint(" bracket
+		}
+
+		return NoOp;
 	}
 
-	// Variation of LowerPrimitiveUniformParameter specific to LWC, to support fetching a subset of an LWC vector
-	void LowerPrimitiveUniformParameterLWC(const MIR::FUniformParameter* UniformParameter, int32 NumComponents)
+	// Variation of LowerPrimitiveUniformParameter specific to LWC, to support fetching a subset of an LWC vector.
+	ENoOp LowerPrimitiveUniformParameterLWC(const MIR::FUniformParameter* UniformParameter, int32 NumComponents)
 	{
 		check(NumComponents >= 2 && NumComponents <= 4);
-
-		const MIR::FPrimitiveType* PrimitiveType = UniformParameter->Type->AsPrimitive();
-		check(PrimitiveType->IsLWC());
+		check(UniformParameter->Type.IsLWC());
 
 		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
 
@@ -905,37 +896,43 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		Printer << "DFToWS(MakeDFVector" << NumComponents;
 		Printer << "(Material.PreshaderBuffer[" << BufferSlotIndex << "]" << GVector4SwizzleSubset[NumComponents - 1];
 		Printer << ", Material.PreshaderBuffer[" << BufferSlotIndex + 1 << "]" << GVector4SwizzleSubset[NumComponents - 1] << "))";
+	
+		return NoOp;
 	}
 
 	bool HasMatchingScalarComponentCastChain(MIR::FValue* FirstComponent, MIR::FValue* CurrentComponent, int32 Index, int32 NumComponents)
 	{
-		if (FirstComponent->Kind == MIR::VK_Subscript && CurrentComponent->Kind == MIR::VK_Subscript)
+		const MIR::FSubscript* FirstComponentAsSubscript = FirstComponent->As<MIR::FSubscript>();
+		const MIR::FSubscript* CurrentComponentAsSubscript = CurrentComponent->As<MIR::FSubscript>();
+		if (FirstComponentAsSubscript && CurrentComponentAsSubscript)
 		{
-			if (((MIR::FSubscript*)FirstComponent)->Arg == ((MIR::FSubscript*)CurrentComponent)->Arg)
+			if (FirstComponentAsSubscript->Arg == CurrentComponentAsSubscript->Arg // Both subscripts have the same argument
+				&& FirstComponentAsSubscript->Arg->Type.IsVector()
+				&& FirstComponentAsSubscript->Index == 0 && CurrentComponentAsSubscript->Index == Index)
 			{
-				const MIR::FPrimitiveType* PrimitiveType = ((MIR::FSubscript*)FirstComponent)->Arg->Type->AsVector();
-				if (PrimitiveType && ((MIR::FSubscript*)FirstComponent)->Index == 0 && ((MIR::FSubscript*)CurrentComponent)->Index == Index)
-				{
-					// Exact match?
-					if (PrimitiveType->NumRows == NumComponents)
-					{
-						return true;
-					}
+				MIR::FPrimitive ArgPrimitiveType = FirstComponentAsSubscript->Arg->Type.GetPrimitive();
 
-					// Subset of components?  See if we can generate a swizzled vector.
-					if (PrimitiveType->NumRows >= NumComponents)
-					{
-						// Allow swizzle for non-LWC values or uniform parameters (the latter having a special case for LWC)
-						return PrimitiveType->ScalarKind != MIR::ScalarKind_LWC || ((MIR::FSubscript*)FirstComponent)->Arg->Kind == MIR::VK_UniformParameter;
-					}
+				// Exact match?
+				if (ArgPrimitiveType.NumRows == NumComponents)
+				{
+					return true;
+				}
+
+				// Subset of components? See if we can generate a swizzled vector.
+				if (ArgPrimitiveType.NumRows >= NumComponents)
+				{
+					// Allow swizzle for non-LWC values or uniform parameters (the latter having a special case for LWC)
+					return !ArgPrimitiveType.IsLWC() || FirstComponentAsSubscript->Arg->As<MIR::FUniformParameter>();
 				}
 			}
 		}
-		else if (FirstComponent->Kind == MIR::VK_Scalar && CurrentComponent->Kind == MIR::VK_Scalar)
+		else
 		{
-			if (((MIR::FScalar*)FirstComponent)->Type == ((MIR::FScalar*)CurrentComponent)->Type)
+			const MIR::FScalar* FirstComponentAsScalar = FirstComponent->As<MIR::FScalar>();
+			const MIR::FScalar* CurrentComponentAsScalar = CurrentComponent->As<MIR::FScalar>();
+			if (FirstComponentAsScalar && CurrentComponentAsScalar && FirstComponentAsScalar->Type == CurrentComponentAsScalar->Type)
 			{
-				return HasMatchingScalarComponentCastChain(((MIR::FScalar*)FirstComponent)->Arg, ((MIR::FScalar*)CurrentComponent)->Arg, Index, NumComponents);
+				return HasMatchingScalarComponentCastChain(FirstComponentAsScalar->Arg, CurrentComponentAsScalar->Arg, Index, NumComponents);
 			}
 		}
 		return false;
@@ -943,25 +940,24 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	ENoOp LowerVectorCastChain(MIR::FValue* FirstComponent, int32 NumComponents)
 	{
-		if (FirstComponent->Kind == MIR::VK_Scalar)
+		if (const MIR::FScalar* FirstComponentAsScalar = FirstComponent->As<MIR::FScalar>())
 		{
-			MIR::FValue* Arg = ((MIR::FScalar*)FirstComponent)->Arg;
+			MIR::FValue* Arg = FirstComponentAsScalar->Arg;
+			MIR::FPrimitive PrimitiveType = FirstComponent->Type.GetPrimitive();
+			MIR::FPrimitive ArgPrimitiveType = Arg->Type.GetPrimitive();
 
-			const MIR::EScalarKind ScalarKind = ((MIR::FPrimitiveType*)FirstComponent->Type)->ScalarKind;
-			const MIR::EScalarKind ArgScalarKind = ((MIR::FPrimitiveType*)Arg->Type)->ScalarKind;
-
-			if (ArgScalarKind == MIR::ScalarKind_LWC)
+			if (ArgPrimitiveType.IsLWC())
 			{
 				// Cast from LWC
-				if (ScalarKind == MIR::ScalarKind_Bool)
+				if (PrimitiveType.IsBoolean())
 				{
 					// Cast to bool requires a comparison with zero, outside the WSDemote
 					Printer << "(WSDemote(" << LowerVectorCastChain(Arg, NumComponents) << ") != 0)";
 				}
-				else if (ScalarKind != MIR::ScalarKind_Float)
+				else if (!PrimitiveType.IsFloat())
 				{
 					// Cast to non-float (integer) requires a cast to the type, outside the WSDemote
-					const MIR::FPrimitiveType* VectorType = MIR::FPrimitiveType::GetVector(ScalarKind, NumComponents);
+					MIR::FType VectorType = MIR::FType::MakeVector(PrimitiveType.ScalarKind, NumComponents);
 					Printer << LowerType(VectorType) << "(WSDemote(" << LowerVectorCastChain(Arg, NumComponents) << "))";
 				}
 				else
@@ -970,15 +966,15 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 					Printer << "WSDemote(" << LowerVectorCastChain(Arg, NumComponents) << ")";
 				}
 			}
-			else if (ScalarKind == MIR::ScalarKind_LWC)
+			else if (PrimitiveType.IsLWC())
 			{
 				// Cast to LWC
-				if (ArgScalarKind == MIR::ScalarKind_Bool)
+				if (ArgPrimitiveType.IsBoolean())
 				{
 					// Cast from bool requires a select between 1.0f and 0.0f, inside the WSPromote
 					Printer << "WSPromote(select(" << LowerVectorCastChain(Arg, NumComponents) << ", (float" << NumComponents << ")1.0f, (float" << NumComponents << ")0.0f))";
 				}
-				else if (ArgScalarKind != MIR::ScalarKind_Float)
+				else if (!ArgPrimitiveType.IsFloat())
 				{
 					// Cast from non-float (integer) requires a cast to float, inside the WSPromote
 					Printer << "WSPromote(float" << NumComponents << "(" << LowerVectorCastChain(Arg, NumComponents) << "))";
@@ -992,74 +988,71 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			else
 			{
 				// Cast between intrinsic types
-				if (ScalarKind == MIR::ScalarKind_Bool)
+				if (PrimitiveType.IsBoolean())
 				{
 					// Cast to bool requires a comparison with zero
 					Printer << "(" << LowerVectorCastChain(Arg, NumComponents) << " != 0)";
 				}
-				else if (ArgScalarKind == MIR::ScalarKind_Bool)
+				else if (ArgPrimitiveType.IsBoolean())
 				{
 					// Cast from bool requires a select between 1 and 0
-					const MIR::FPrimitiveType* VectorType = MIR::FPrimitiveType::GetVector(ScalarKind, NumComponents);
+					MIR::FType VectorType = MIR::FType::MakeVector(PrimitiveType.ScalarKind, NumComponents);
 					Printer << "select(" << LowerVectorCastChain(Arg, NumComponents) << ", (" << LowerType(VectorType) << ")1, (" << LowerType(VectorType) << ")0)";
 				}
 				else
 				{
 					// Cast between arithmetic types
-					const MIR::FPrimitiveType* VectorType = MIR::FPrimitiveType::GetVector(ScalarKind, NumComponents);
+					MIR::FType VectorType = MIR::FType::MakeVector(PrimitiveType.ScalarKind, NumComponents);
 					Printer << LowerType(VectorType) << "(" << LowerVectorCastChain(Arg, NumComponents) << ")";
 				}
 			}
 		}
-		else
+		else if (auto FirstComponentAsSubscript = FirstComponent->As<MIR::FSubscript>())
 		{
 			// Finally reached the inner subscript, print its vector argument
-			check(FirstComponent->Kind == MIR::VK_Subscript);
-			MIR::FValue* InnerArg = ((MIR::FSubscript*)FirstComponent)->Arg;
-			const MIR::FPrimitiveType* PrimitiveType = InnerArg->Type->AsVector();
-
-			if (PrimitiveType->IsLWC() && InnerArg->Kind == MIR::VK_UniformParameter)
+			const MIR::FValue* Arg = FirstComponentAsSubscript->Arg;
+			if (Arg->Type.IsVector() && Arg->Type.IsLWC() && Arg->As<MIR::FUniformParameter>())
 			{
-				// LWC types support special case swizzling logic for uniform parameters on initial fetch.  See HasMatchingScalarComponentCastChain above.
-				LowerPrimitiveUniformParameterLWC((const MIR::FUniformParameter*)InnerArg, NumComponents);
+				// LWC types support special case swizzling logic for uniform parameters on initial fetch. See HasMatchingScalarComponentCastChain above.
+				LowerPrimitiveUniformParameterLWC(static_cast<const MIR::FUniformParameter*>(Arg), NumComponents);
 			}
 			else
 			{
-				Printer << LowerValue(InnerArg);
-
-				if (PrimitiveType->NumRows > NumComponents)
+				Printer << LowerValue(Arg);
+				if (Arg->Type.GetPrimitive().NumRows > NumComponents)
 				{
 					Printer << GVector4SwizzleSubset[NumComponents - 1];
 				}
 			}
 		}
+		else
+		{
+			UE_MIR_UNREACHABLE();
+		}
 		return NoOp;
 	}
 
 	// Check if we can tidy up casts from non-LWC scalar to LWC vectors (assuming we already know all components are the same and LWC)
-	bool IsScalarToLWCVectorCast(const MIR::FValue* FirstComponent)
+	static bool IsScalarToLWCVectorCast(const MIR::FValue* FirstComponent)
 	{
-		if (FirstComponent->Kind == MIR::VK_Scalar)
+		if (const MIR::FScalar* AsScalar = FirstComponent->As<MIR::FScalar>())
 		{
-			// Check if this is a cast from an arithmetic non-LWC scalar type.  If so, we can cast the scalar to a float vector, and then to LWC.
-			const MIR::FScalar* Scalar = (const MIR::FScalar*)FirstComponent;
-			const MIR::EScalarKind ArgScalarKind = Scalar->Arg->Type->AsPrimitive()->ScalarKind;
-
-			return ArgScalarKind != MIR::ScalarKind_LWC && ArgScalarKind != MIR::ScalarKind_Bool;
+			// Check if this is a cast from an arithmetic non-LWC scalar type. If so, we can cast the scalar to a float vector, and then to LWC.
+			return !AsScalar->Arg->Type.IsBoolean() && !AsScalar->Arg->Type.IsLWC();
 		}
-		else if (FirstComponent->Kind == MIR::VK_Constant)
+		else if (const MIR::FConstant* AsConstant = FirstComponent->As<MIR::FConstant>())
 		{
 			// Check if this is a cast from a constant representable exactly as a non-LWC float
-			return ((const MIR::FConstant*)FirstComponent)->IsLWCRepresentableAsFloat();
+			return AsConstant->Type.IsLWC() && FLargeWorldRenderScalar(AsConstant->Double).GetTile() == 0.0f;
 		}
 		return false;
 	}
 
-	void LowerComposite(const MIR::FComposite* Dimensional) 
+	void LowerComposite(const MIR::FComposite* Composite) 
 	{
-		TArrayView<MIR::FValue* const> Components = Dimensional->GetComponents();
-		const MIR::FPrimitiveType* ArithmeticType = Dimensional->Type->AsPrimitive();
-		check(ArithmeticType && !ArithmeticType->IsScalar());
+		TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
+		MIR::FPrimitive PrimitiveType = Composite->Type.GetPrimitive();
+		check(!PrimitiveType.IsScalar());
 		
 		// In order to generate smaller and tidier HLSL, first check whether all components
 		// of this dimensional are actually the same. If so, we can simply emit the 
@@ -1068,41 +1061,43 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		bool bSameComponents = true;
 
 		// Track if all components are part of a constant vector
-		bool bConstantVector = Components[0]->Kind == MIR::VK_Constant && ArithmeticType->IsVector();
-
+		bool bConstantVector = Components[0]->As<MIR::FConstant>() && PrimitiveType.IsVector();
+		
 		// We can also generate tidier HLSL for cases where casts are done for whole vectors.  This is a frequent case for LWC, where casts happen
 		// in both directions (LWC to float and back), due to operations automatically casting their inputs or outputs.  For example, BO_Sub
 		// automatically downcasts LWC to float, but if you feed that into a BO_Add that has LWC for its other input, it will immediately cast it
 		// back to LWC -- two consecutive casts.  These then get expanded into individual scalar casts, which we would like to do as whole vector
 		// casts for readability.  We only need to consider this special case if the first component is a Scalar, and the type is a Vector.
-		bool bWholeVectorCast = ArithmeticType->IsVector() && (Components[0]->Kind == MIR::VK_Scalar || Components[0]->Kind == MIR::VK_Subscript);
+		bool bWholeVectorCast = PrimitiveType.IsVector() && (Components[0]->As<MIR::FScalar>() || Components[0]->As<MIR::FSubscript>());
 
 		for (int32 i = 1; i < Components.Num(); ++i)
 		{
 			bSameComponents &= (Components[i] == Components[0]);
-			bConstantVector &= Components[i]->Kind == MIR::VK_Constant;
+			bConstantVector &= Components[i]->As<MIR::FConstant>() != nullptr;
 			bWholeVectorCast = bWholeVectorCast && HasMatchingScalarComponentCastChain(Components[0], Components[i], i, Components.Num());
 		}
 		
-		if (bSameComponents && ArithmeticType->ScalarKind != MIR::ScalarKind_LWC)
+		if (bSameComponents && !PrimitiveType.IsLWC())
 		{
-			Printer << TEXT("(") << LowerType(ArithmeticType) << TEXT(")") << LowerValue(Components[0]);
+			Printer << TEXT("(") << LowerType(Composite->Type) << TEXT(")") << LowerValue(Components[0]);
 		}
-		else if (bSameComponents && ArithmeticType->IsVector() && IsScalarToLWCVectorCast(Components[0]))
+		else if (bSameComponents && PrimitiveType.IsVector() && IsScalarToLWCVectorCast(Components[0]))
 		{
 			// Cast scalar to float vector, then promote, for example:  "WSPromote((float3)1.0f)"
-			Printer << "WSPromote" << "((float" << ArithmeticType->NumRows << ")";
-			if (Components[0]->Kind == MIR::VK_Scalar)
+			Printer << "WSPromote" << "((float" << PrimitiveType.NumRows << ")";
+			if (const MIR::FScalar* Scalar = Components[0]->As<MIR::FScalar>())
 			{
 				// Print the inner non-LWC scalar value
-				const MIR::FScalar* Scalar = (const MIR::FScalar*)Components[0];
 				LowerValue(Scalar->Arg);
+			}
+			else if (const MIR::FConstant* Constant = Components[0]->As<MIR::FConstant>())
+			{
+				// Print the inner double constant in its non-LWC form
+				Printer << (float)Constant->Double;
 			}
 			else
 			{
-				// Print the inner double constant in its non-LWC form
-				check(Components[0]->Kind == MIR::VK_Constant)
-				Printer << (float)((const MIR::FConstant*)Components[0])->LWCValue;
+				UE_MIR_UNREACHABLE();
 			}
 			Printer << ")";
 		}
@@ -1110,7 +1105,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			LowerVectorCastChain(Components[0], Components.Num());
 		}
-		else if (bConstantVector && ArithmeticType->ScalarKind == MIR::ScalarKind_LWC)
+		else if (bConstantVector && PrimitiveType.IsLWC())
 		{
 			// Special case for LWC constant vectors
 			bool bAllTileValuesZero = true;
@@ -1118,7 +1113,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			float OffsetValues[4];
 			for (int32 Index = 0; Index < Components.Num(); Index++)
 			{
-				FLargeWorldRenderScalar ConstantLWC(((const MIR::FConstant*)Components[Index])->LWCValue);
+				FLargeWorldRenderScalar ConstantLWC(Components[Index]->As<MIR::FConstant>()->Double);
 				TileValues[Index] = ConstantLWC.GetTile();
 				OffsetValues[Index] = ConstantLWC.GetOffset();
 				bAllTileValuesZero &= TileValues[Index] == 0.0f;
@@ -1150,11 +1145,11 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 		else
 		{
-			if (ArithmeticType->ScalarKind == MIR::ScalarKind_LWC)
+			if (PrimitiveType.IsLWC())
 			{
-				if (ArithmeticType->NumColumns == 1)
+				if (PrimitiveType.IsVector())
 				{
-					Printer << (ArithmeticType->NumRows == 1 ? TEXT("MakeWSScalar") : TEXT("MakeWSVector")) << BeginArgs;
+					Printer << "MakeWSVector" << BeginArgs;
 				}
 				else
 				{
@@ -1165,15 +1160,16 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			}
 			else
 			{
-				Printer << LowerType(ArithmeticType) << BeginArgs;
+				Printer << LowerType(Composite->Type) << BeginArgs;
 			}
-			for (MIR::FValue* Component : Components)
+
+			for (const MIR::FValue* Component : Components)
 			{
 				Printer << ListSeparator << LowerValue(Component);
 			}
+
 			Printer << EndArgs;
 		}
-
 	}
 
 	void LowerSetMaterialOutput(const MIR::FSetMaterialOutput* Output)
@@ -1223,7 +1219,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerOperator(const MIR::FOperator* Operator)
 	{
-		bool bIsLWC = Operator->AArg->Type->IsLWC() || (Operator->Op == MIR::TO_Select && Operator->BArg->Type->IsLWC());
+		bool bIsLWC = Operator->AArg->Type.IsLWC() || (Operator->Op == MIR::TO_Select && Operator->BArg->Type.IsLWC());
 
 		if (IsOperatorInfix(Operator->Op) && !bIsLWC)
 		{
@@ -1386,7 +1382,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		if (IsFoldable(Branch, CurrentStage))
 		{
-			if (Branch->TrueArg->Type->IsLWC())
+			if (Branch->TrueArg->Type.IsLWC())
 			{
 				Printer << TEXT("WSSelect(") << LowerValue(Branch->ConditionArg)
 					<< TEXT(", ") << LowerValue(Branch->TrueArg)
@@ -1416,12 +1412,11 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			
 	void LowerSubscript(const MIR::FSubscript* Subscript)
 	{
-		const MIR::FPrimitiveType* ArgArithmeticType = Subscript->Arg->Type->AsVector();
-
-		if (ArgArithmeticType && ArgArithmeticType->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
+		TOptional<MIR::FPrimitive> ArgVectorType = Subscript->Arg->Type.AsVector();
+		if (ArgVectorType && ArgVectorType->IsLWC())
 		{
 			const TCHAR* LwcComponentsStr[] = { TEXT("WSGetX("), TEXT("WSGetY("), TEXT("WSGetZ("), TEXT("WSGetW(") };
-			check(Subscript->Index <= ArgArithmeticType->NumComponents());
+			check(Subscript->Index <= ArgVectorType->NumComponents());
 
 			Printer << LwcComponentsStr[Subscript->Index] << LowerValue(Subscript->Arg) << TEXT(")");
 		}
@@ -1429,10 +1424,10 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			LowerValue(Subscript->Arg);
 
-			if (ArgArithmeticType)
+			if (ArgVectorType)
 			{
 				const TCHAR* ComponentsStr[] = { TEXT(".x"), TEXT(".y"), TEXT(".z"), TEXT(".w") };
-				check(Subscript->Index <= ArgArithmeticType->NumComponents());
+				check(Subscript->Index <= ArgVectorType->NumComponents());
 
 				Printer << ComponentsStr[Subscript->Index];
 			}
@@ -1441,18 +1436,18 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerScalar(const MIR::FScalar* Scalar)
 	{
-		const MIR::EScalarKind ScalarKind = Scalar->Type->AsPrimitive()->ScalarKind;
-		const MIR::EScalarKind ArgScalarKind = Scalar->Arg->Type->AsPrimitive()->ScalarKind;
+		MIR::FPrimitive PrimitiveType = Scalar->Type.GetPrimitive();
+		MIR::FPrimitive ArgPrimitiveType = Scalar->Arg->Type.GetPrimitive();
 
-		if (ArgScalarKind == MIR::ScalarKind_LWC)
+		if (ArgPrimitiveType.IsLWC())
 		{
 			// Cast from LWC
-			if (ScalarKind == MIR::ScalarKind_Bool)
+			if (PrimitiveType.IsBoolean())
 			{
 				// Cast to bool requires a comparison with zero, outside the WSDemote
 				Printer << "(WSDemote(" << LowerValue(Scalar->Arg) << ") != 0)";
 			}
-			else if (ScalarKind != MIR::ScalarKind_Float)
+			else if (!PrimitiveType.IsFloat())
 			{
 				// Cast to non-float (integer) requires a cast to the type, outside the WSDemote
 				Printer << LowerType(Scalar->Type) << "(WSDemote(" << LowerValue(Scalar->Arg) << "))";
@@ -1463,15 +1458,15 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				Printer << "WSDemote(" << LowerValue(Scalar->Arg) << ")";
 			}
 		}
-		else if (ScalarKind == MIR::ScalarKind_LWC)
+		else if (PrimitiveType.IsLWC())
 		{
 			// Cast to LWC
-			if (ArgScalarKind == MIR::ScalarKind_Bool)
+			if (ArgPrimitiveType.IsBoolean())
 			{
 				// Cast from bool requires a select between 1.0f and 0.0f, inside the WSPromote
 				Printer << "WSPromote(" << LowerValue(Scalar->Arg) << " ? 1.0f : 0.0f)";
 			}
-			else if (ArgScalarKind != MIR::ScalarKind_Float)
+			else if (!ArgPrimitiveType.IsFloat())
 			{
 				// Cast from non-float (integer) requires a cast to float, inside the WSPromote
 				Printer << "WSPromote(float(" << LowerValue(Scalar->Arg) << "))";
@@ -1485,12 +1480,12 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		else
 		{
 			// Cast between intrinsic types
-			if (ScalarKind == MIR::ScalarKind_Bool)
+			if (PrimitiveType.IsBoolean())
 			{
 				// Cast to bool requires a comparison with zero
 				Printer << "(" << LowerValue(Scalar->Arg) << " != 0)";
 			}
-			else if (ArgScalarKind == MIR::ScalarKind_Bool)
+			else if (ArgPrimitiveType.IsBoolean())
 			{
 				// Cast from bool requires a select between 1 and 0
 				Printer << LowerType(Scalar->Type) << "(" << LowerValue(Scalar->Arg) << " ? 1 : 0)";
@@ -1505,9 +1500,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerStandardTextureRead(const MIR::FTextureRead* TextureRead)
 	{
-		switch (TextureRead->TextureObject->Type->AsObject()->ObjectKind)
+		switch (TextureRead->TextureObject->Type.GetKind())
 		{
-			case MIR::ObjectKind_Texture2D: Printer << TEXT("Texture2D"); break;
+			case MIR::ETypeKind::Texture2D: Printer << TEXT("Texture2D"); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -1543,7 +1538,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	void LowerVirtualTextureRead(const MIR::FTextureRead* TextureRead)
 	{
 		checkf(
-			TextureRead->TextureObject->Type->AsObject()->ObjectKind == MIR::ObjectKind_Texture2D,
+			TextureRead->TextureObject->Type.IsTexture2D(),
 			TEXT("Texture object type must be a 2D texture for virtual texture sampling in new material translator")
 		);
 
@@ -1773,7 +1768,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerHardwarePartialDerivative(const MIR::FHardwarePartialDerivative* StageSwitch)
 	{
-		if (StageSwitch->Arg->Type->IsLWC())
+		if (StageSwitch->Arg->Type.IsLWC())
 		{
 			// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
 			Printer << (StageSwitch->Axis == MIR::EDerivativeAxis::X ? "WSPromote(WSDdxDemote(" : "WSPromote(WSDdyDemote(") << LowerValue(StageSwitch->Arg) << "))";
@@ -1888,21 +1883,21 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		Params.Add(TEXT("uniform_material_expressions"), MoveTemp(UniformMaterialExpressions));
 	}
 	
-	ENoOp LowerType(const MIR::FType* Type)
+	ENoOp LowerType(const MIR::FType& Type)
 	{
-		if (const MIR::FPrimitiveType* ArithmeticType = Type->AsPrimitive())
+		if (TOptional<MIR::FPrimitive> PrimitiveType = Type.AsPrimitive())
 		{
-			if (ArithmeticType->ScalarKind == MIR::ScalarKind_LWC)
+			if (PrimitiveType->IsLWC())
 			{
-				if (ArithmeticType->NumRows == 1)
+				if (PrimitiveType->NumRows == 1)
 				{
 					Printer << TEXT("FWSScalar");
 				}
-				else if (ArithmeticType->NumColumns == 1)
+				else if (PrimitiveType->NumColumns == 1)
 				{
-					Printer << TEXT("FWSVector") << ArithmeticType->NumRows;
+					Printer << TEXT("FWSVector") << PrimitiveType->NumRows;
 				}
-				else if (ArithmeticType->bIsLWCInverseMatrix)
+				else if (PrimitiveType->bIsLWCInverseMatrix)
 				{
 					Printer << TEXT("FWSInverseMatrix");
 				}
@@ -1913,32 +1908,31 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			}
 			else
 			{
-				switch (ArithmeticType->ScalarKind)
+				switch (PrimitiveType->ScalarKind)
 				{
-					case MIR::ScalarKind_Bool:	Printer << TEXT("bool"); break;
-					case MIR::ScalarKind_Int: 	Printer << TEXT("int"); break;
-					case MIR::ScalarKind_Float:	Printer << TEXT("MaterialFloat"); break;
+					case MIR::EScalarKind::Bool:  Printer << TEXT("bool"); break;
+					case MIR::EScalarKind::Int:   Printer << TEXT("int"); break;
+					case MIR::EScalarKind::Float: Printer << TEXT("MaterialFloat"); break;
 				}
 
-				if (ArithmeticType->NumRows > 1)
+				if (PrimitiveType->NumRows > 1)
 				{
-					Printer << ArithmeticType->NumRows;
+					Printer << PrimitiveType->NumRows;
 				}
 			
-				if (ArithmeticType->NumColumns > 1)
+				if (PrimitiveType->NumColumns > 1)
 				{
-					Printer << TEXT("x") << ArithmeticType->NumColumns;
+					Printer << TEXT("x") << PrimitiveType->NumColumns;
 				}
 			}
 		}
-		else if (const MIR::FObjectType* ObjectType = Type->AsObject())
+		else if (Type.IsSubstrateData())
 		{
-			switch (ObjectType->ObjectKind)
-			{
-				case MIR::ObjectKind_SubstrateData: Printer << TEXT("FSubstrateData"); break;
-				case MIR::ObjectKind_VTPageTableResult: Printer << TEXT("VTPageTableResult"); break;
-				default: UE_MIR_UNREACHABLE(); break;
-			}
+			Printer << TEXT("FSubstrateData");
+		}
+		else if (Type.IsVTPageTableResult())
+		{
+			Printer << TEXT("VTPageTableResult");
 		}
 		else
 		{

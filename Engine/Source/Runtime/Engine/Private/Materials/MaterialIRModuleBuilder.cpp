@@ -276,7 +276,7 @@ struct FMaterialIRModuleBuilderImpl
 			MIR::FValue* Value = Emitter->Input(Call->GetInput(i));
 			if (Value)
 			{
-				const MIR::FType* Type = MIR::FType::FromMaterialValueType(FunctionInput.ExpressionInput->GetInputValueType(0));
+				MIR::FType Type = MIR::FType::FromMaterialValueType(FunctionInput.ExpressionInput->GetInputValueType(0));
 				CallInputValues[i] = Emitter->Cast(Value, Type);
 			}
 		}
@@ -333,7 +333,7 @@ struct FMaterialIRModuleBuilderImpl
 			MIR::FValue* Value = Emitter->Input(FunctionOutput.ExpressionOutput->GetInput(0));
 
 			// Get the function output type.
-			const MIR::FType* OutputType = MIR::FType::FromMaterialValueType(FunctionOutput.ExpressionOutput->GetOutputValueType(0));
+			MIR::FType OutputType = MIR::FType::FromMaterialValueType(FunctionOutput.ExpressionOutput->GetOutputValueType(0));
 
 			// Cast the value to the expected output type. This may fail (value will be poison). 
 			Value = Emitter->Cast(Value, OutputType);
@@ -372,13 +372,13 @@ struct FMaterialIRModuleBuilderImpl
 					// If this property is the emissive color and we're previewing the material, apply gamma correction to the previewed value.
 					if (Output->Property == MP_EmissiveColor && PreviewInput.IsConnected())
 					{
-						MIR::FValue* Zero = Emitter->ConstantZero(MIR::EScalarKind::ScalarKind_Float);
+						MIR::FValue* Zero = Emitter->ConstantZero(MIR::EScalarKind::Float);
 
 						// Get preview expression back into gamma corrected space, as DrawTile does not do this adjustment.
 						Value = Emitter->Pow(Emitter->Max(Value, Zero), Emitter->ConstantFloat(1.0f / 2.2f));
 
 						// Preview should display scalars as red, so if this is a scalar, create a vector padded with zeroes
-						if (Value->IsScalar())
+						if (Value->Type.IsScalar())
 						{
 							Value = Emitter->Vector3(Value, Zero, Zero);
 						}
@@ -388,7 +388,7 @@ struct FMaterialIRModuleBuilderImpl
 					else
 					{
 						// If a value is flowing in through the connection, cast it to this material attribute type and assign it.
-						const MIR::FType* OutputArgType = MIR::FType::FromShaderType(Input.Type);
+						MIR::FType OutputArgType = MIR::FType::FromShaderType(Input.Type);
 						Output->Arg = Emitter->Cast(Value, OutputArgType);
 					}
 				}
@@ -593,7 +593,7 @@ struct FMaterialIRModuleBuilderImpl
 			// Initialize each output's block in this stage and add it to the instruction stack.
 			for (MIR::FSetMaterialOutput* Output : Module->Outputs[StageIndex])
 			{
-				Output->Block[StageIndex] = Module->RootBlock[StageIndex];
+				Output->Block[StageIndex] = &Module->RootBlocks[StageIndex];
 
 				InstructionStack.Add(Output);
 			}
@@ -673,9 +673,9 @@ struct FMaterialIRModuleBuilderImpl
 	}
 	
 	//
-	void PushConnectionInsight(const UObject* InputObject, int InputIndex, const UMaterialExpression* OutputExpression, int OutputIndex, const MIR::FType* Type)
+	void PushConnectionInsight(const UObject* InputObject, int InputIndex, const UMaterialExpression* OutputExpression, int OutputIndex, MIR::FType Type)
 	{
-		if (!Builder->TargetInsights || !Type || Type->IsPoison())
+		if (!Builder->TargetInsights || Type.IsPoison())
 		{
 			return;
 		}
@@ -685,7 +685,7 @@ struct FMaterialIRModuleBuilderImpl
 			.OutputExpression = OutputExpression,
 			.InputIndex = InputIndex,
 			.OutputIndex = OutputIndex,
-			.ValueType = Type->ToValueType(),
+			.ValueType = Type.ToValueType(),
 		};
 		
 		Builder->TargetInsights->ConnectionInsights.Push(Insight);

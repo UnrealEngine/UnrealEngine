@@ -394,7 +394,7 @@ void UMaterialExpressionVectorParameter::Build(MIR::FEmitter& Em)
 void UMaterialExpressionDoubleVectorParameter::Build(MIR::FEmitter& Em)
 {
 	FValueRef Value = BuildMaterialExpressionParameter(Em, this);
-	Em.Output(0, Em.Cast(Value, MIR::FPrimitiveType::GetLWC3()));
+	Em.Output(0, Em.Cast(Value, MIR::FType::MakeLWC(3)));
 	Em.Output(1, Em.Subscript(Value, 0));
 	Em.Output(2, Em.Subscript(Value, 1));
 	Em.Output(3, Em.Subscript(Value, 2));
@@ -494,10 +494,10 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 
 	UE_MIR_CHECKPOINT(Em);
 
-	const MIR::FPrimitiveType* AType = AVal->Type->AsPrimitive();
-	const MIR::FPrimitiveType* BType = BVal ? BVal->Type->AsPrimitive() : nullptr;
+	MIR::FPrimitive AType = AVal->Type.GetPrimitive();
+	MIR::FPrimitive BType = BVal ? BVal->Type.GetPrimitive() : MIR::FPrimitive{};
 
-	int Dimensions = AType->NumRows + (BType ? BType->NumRows : 0);
+	int Dimensions = AType.NumRows + (BVal ? BType.NumRows : 0);
 	if (Dimensions > 4)
 	{
 		Em.Errorf(TEXT("The resulting vector would have %d component (it can have at most 4)."), Dimensions);
@@ -507,20 +507,20 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 	check(Dimensions >= 2 && Dimensions <= 4);
 
 	// Construct the output vector type.
-	MIR::EScalarKind ResultKind = (AType->ScalarKind == MIR::ScalarKind_LWC || (BType && BType->ScalarKind == MIR::ScalarKind_LWC)) ? MIR::ScalarKind_LWC : MIR::ScalarKind_Float;
-	const MIR::FPrimitiveType* ResultType = MIR::FPrimitiveType::GetVector(ResultKind, Dimensions);
+	MIR::EScalarKind ResultKind = (AType.IsLWC() || (BVal && BType.IsLWC())) ? MIR::EScalarKind::Double : MIR::EScalarKind::Float;
+	MIR::FType ResultType = MIR::FType::MakeVector(ResultKind, Dimensions);
 
 	// Set up each output vector component.  These need CastToScalarKind in case we are appending LWC and non-LWC.
 	FValueRef Components[4] = { nullptr, nullptr, nullptr, nullptr };
 	int ComponentIndex = 0;
-	for (int i = 0; i < AType->NumRows; ++i, ++ComponentIndex)
+	for (int i = 0; i < AType.NumRows; ++i, ++ComponentIndex)
 	{
 		Components[ComponentIndex] = Em.CastToScalarKind(Em.Subscript(AVal, i), ResultKind);
 	}
 
-	if (BType)
+	if (BVal)
 	{
-		for (int i = 0; i < BType->NumRows; ++i, ++ComponentIndex)
+		for (int i = 0; i < BType.NumRows; ++i, ++ComponentIndex)
 		{
 			Components[ComponentIndex] = Em.CastToScalarKind(Em.Subscript(BVal, i), ResultKind);
 		}
@@ -574,9 +574,9 @@ void UMaterialExpressionLength::Build(MIR::FEmitter& Em)
 void UMaterialExpressionNormalize::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloatKind(Em.Input(&VectorInput));
-	if (InputValue->IsScalar())
+	if (InputValue->Type.IsScalar())
 	{
-		Em.Output(0, Em.ConstantOne(MIR::ScalarKind_Float));
+		Em.Output(0, Em.ConstantOne(MIR::EScalarKind::Float));
 	}
 	else
 	{
@@ -682,7 +682,7 @@ static FValueRef PositiveClampedPow(MIR::FEmitter& Em, FValueRef Base, FValueRef
 		return PrimitiveBase.ToPoison();
 	}
 
-	const MIR::FPrimitiveType* ValuePrimitiveType = Base->Type->AsPrimitive();
+	TOptional<MIR::FPrimitive> ValuePrimitiveType = Base->Type.AsPrimitive();
 	return Em.Select(
 				Em.LessThanOrEquals(Base, Em.ConstantFloat(2.980233e-8f)),
 				Em.ConstantZero(ValuePrimitiveType->ScalarKind),
@@ -872,7 +872,7 @@ void UMaterialExpressionOneMinus::Build(MIR::FEmitter& Em)
 	FValueRef Value = Em.InputDefaultFloat(&Input, 0.0f);
 
 	// Make a "One" value of the same type and dimension as input's.
-	FValueRef One = Em.ConstantOne(Value->Type->AsPrimitive()->ScalarKind);
+	FValueRef One = Em.ConstantOne(Value->Type.AsPrimitive()->ScalarKind);
 
 	// And flow the subtraction out of the expression's only output.
 	Em.Output(0, Em.Subtract(One, Value));
@@ -899,7 +899,7 @@ void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Em)
 	FValueRef ThenValue = Em.Input(&True);
 	FValueRef ElseValue = Em.Input(&False);
 	
-	const MIR::FType* CommonType = Em.GetCommonType(ThenValue->Type, ElseValue->Type);
+	MIR::FType CommonType = Em.GetCommonType(ThenValue->Type, ElseValue->Type);
 
 	UE_MIR_CHECKPOINT(Em); // Make sure the common type is valid
 
@@ -933,7 +933,7 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	// Less than comparison -- if equals value isn't present (see below), AGreaterThanBValue will also be returned for the equal case.
 	FValueRef ALessThanBConditionValue = Em.LessThan(AValue, BValue);
 
-	if (ALessThanBConditionValue->Type->IsBoolScalar())
+	if (ALessThanBConditionValue->Type.IsBoolScalar())
 	{
 		OutputValue = Em.Branch(ALessThanBConditionValue, ALessThanBValue, AGreaterThanBValue);
 	}
@@ -945,9 +945,9 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	// Equals value is optional -- if present, generate an additional conditional.
 	if (AEqualsBValue.IsValid())
 	{
-	FValueRef AEqualsBConditionValue = EmitAlmostEquals(Em, AValue, BValue, EqualsThreshold);
+		FValueRef AEqualsBConditionValue = EmitAlmostEquals(Em, AValue, BValue, EqualsThreshold);
 
-		if (AEqualsBConditionValue->Type->IsBoolScalar())
+		if (AEqualsBConditionValue->Type.IsBoolScalar())
 		{
 			OutputValue = Em.Branch(AEqualsBConditionValue, AEqualsBValue, OutputValue);
 		}
@@ -1090,7 +1090,7 @@ static FValueRef BuildTextureObjectParameter(MIR::FEmitter& Em, UMaterialExpress
 	}
 
 	FValueRef ParameterValue = Em.Parameter(Expr->GetParameterName(), Param, Expr->SamplerType);
-	if (!ParameterValue->Type->IsTexture())
+	if (!ParameterValue->Type.IsTexture2D())
 	{
 		Em.Error(TEXT("Parameter is not a texture"));
 		return nullptr;
@@ -1136,7 +1136,7 @@ void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 {
-	const MIR::FType* ScalarFloatType = MIR::FPrimitiveType::GetScalar(MIR::ScalarKind_Float);
+	MIR::FType ScalarFloatType = MIR::FType::MakeScalar(MIR::EScalarKind::Float);
 
 	// When pausing the game is ignored for this time expression, use real-time instead of game-time.
 	const TCHAR* TimeFieldName = bIgnorePause ? TEXT("View.<PREV>RealTime") : TEXT("View.<PREV>GameTime");
@@ -1410,15 +1410,15 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Em)
 				InputValues[InputIndex] = Em.InputDefaultFloat4(&ConvertInput.ExpressionInput, ConvertInput.DefaultValue);
 
 				// Expect type to be primitive.
-				const MIR::FPrimitiveType* InputPrimitiveType = InputValues[InputIndex]->Type->AsPrimitive();
+				TOptional<MIR::FPrimitive> InputPrimitiveType = InputValues[InputIndex]->Type.AsPrimitive();
 				if (!InputPrimitiveType)
 				{
-					Em.Errorf(TEXT("Input `%d` of type `%s` is not primitive."), InputComponentIndex, *InputValues[InputIndex]->Type->GetSpelling());
+					Em.Errorf(TEXT("Input `%d` of type `%s` is not primitive."), InputComponentIndex, *InputValues[InputIndex]->Type.GetSpelling());
 					continue;
 				}
 
 				// Determine the target type.
-				const MIR::FType* InputType = MIR::FPrimitiveType::GetVector(InputPrimitiveType->ScalarKind, MaterialExpressionConvertType::GetComponentCount(ConvertInput.Type));
+				MIR::FType InputType = MIR::FType::MakeVector(InputPrimitiveType->ScalarKind, MaterialExpressionConvertType::GetComponentCount(ConvertInput.Type));
 
 				// Cast the input value to the target type.
 				InputValues[InputIndex] = Em.Cast(InputValues[InputIndex], InputType);
@@ -1467,12 +1467,12 @@ static FValueRef BuildViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProper
 	const bool bHasCustomInverseCode = PropertyMeta.InvPropertyCode != nullptr;
 
 	FString HLSLCode = bInvProperty && bHasCustomInverseCode ? PropertyMeta.InvPropertyCode : PropertyMeta.PropertyCode;
-	const MIR::FType* HLSLCodeType = MIR::FType::FromMaterialValueType(PropertyMeta.Type);
+	MIR::FType HLSLCodeType = MIR::FType::FromMaterialValueType(PropertyMeta.Type);
 
 	FValueRef Result = Em.InlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL);
 
 	// CastToNonLWCIfDisabled
-	const MIR::FPrimitiveType* PrimitiveType = HLSLCodeType->AsPrimitive();
+	TOptional<MIR::FPrimitive> PrimitiveType = HLSLCodeType.AsPrimitive();
 	if (PrimitiveType && PrimitiveType->IsLWC() && !UE::MaterialTranslatorUtils::IsLWCEnabled())
 	{
 		Result = Em.CastToFloatKind(Result);
@@ -1508,7 +1508,7 @@ void UMaterialExpressionCameraPositionWS::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Em)
 {
-	FValueRef Output = Em.InlineHLSL(MIR::FPrimitiveType::GetFloat3(), "Parameters.WorldNormal", {}, MIR::EValueFlags::None, MIR::EGraphProperties::ReadsPixelNormal);
+	FValueRef Output = Em.InlineHLSL(MIR::FType::MakeFloat(3), "Parameters.WorldNormal", {}, MIR::EValueFlags::None, MIR::EGraphProperties::ReadsPixelNormal);
 	Em.Output(0, Output);
 }
 
@@ -1584,8 +1584,8 @@ void UMaterialExpressionTruncateLWC::Build(MIR::FEmitter& Em)
 
 	if (LWCTruncateMode == 1 || LWCTruncateMode == 2)
 	{
-		const MIR::FPrimitiveType* Primitive = InputValue->Type->AsPrimitive();
-		if (Primitive && Primitive->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
+		TOptional<MIR::FPrimitive> Primitive = InputValue->Type.AsPrimitive();
+		if (Primitive && Primitive->ScalarKind == MIR::EScalarKind::Double)
 		{
 			Em.Output(0, Em.CastToFloatKind(Em.Input(&Input)));
 			return;
@@ -1828,7 +1828,7 @@ static FValueRef BlendAggregate(MIR::FEmitter& Em,
 						   FValueRef B,
 						   FValueRef Alpha)
 {
-	const UMaterialAggregate* MaterialAggregate = A->Type->AsAggregate()->Aggregate;
+	const UMaterialAggregate* MaterialAggregate = A->Type.AsAggregate();
 	MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
 
 	for (int32 i = 0; i < MaterialAggregate->Attributes.Num(); ++i)
@@ -1864,7 +1864,7 @@ static FValueRef BlendAggregate(MIR::FEmitter& Em,
 static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributeBlendMode, EMaterialExpressionBlendMode VertexAttributeBlendMode, FValueRef A, FValueRef B, FValueRef Alpha)
 {
 	// Find the common type between arguments
-	if (const MIR::FType* CommonType = Em.GetCommonType(A->Type, B->Type))
+	if (MIR::FType CommonType = Em.GetCommonType(A->Type, B->Type))
 	{
 		// And cast both arguments to the common type
 		A = Em.Cast(A, CommonType);
@@ -1875,24 +1875,24 @@ static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttr
 		return Em.Poison();
 	}
 
-	if (A->Type->IsAnyFloat())
+	if (A->Type.IsAnyFloat())
 	{
 		// Blend floating point values using linear interpolation
 		return Em.Lerp(A, B, Alpha);
 	}
-	else if (A->Type->IsInteger())
+	else if (A->Type.IsInteger())
 	{
 		// "Blend" integer values by selecting A or B based on whether alpha is less than 0.5.
 		return Em.Select(Em.LessThan(Alpha, Em.ConstantFloat(0.5f)), A, B);
 	}
-	else if (const MIR::FAggregateType* AggregateType = A->Type->AsAggregate())
+	else if (A->Type.AsAggregate())
 	{
 		// Arguments are aggregates, so recursively blend each attribute pair.
 		return BlendAggregate(Em, PixelAttributeBlendMode, VertexAttributeBlendMode, A, B, Alpha);
 	}
 	else
 	{
-		Em.Errorf(TEXT("Cannot blend values of type '%s'."), *A->Type->GetSpelling());
+		Em.Errorf(TEXT("Cannot blend values of type '%s'."), *A->Type.GetSpelling());
 		return Em.Poison();
 	}
 }

@@ -179,17 +179,14 @@ public:
 	// As an example, the common type between a float3 and a bool4 will be a float4.
 	// Note; that this may cause a loss of data when casting from int to float.
 	// It returns the common type if it exists, nullptr otherwise.
-	const FType* TryGetCommonType(const FType* A, const FType* B);
+	FType TryGetCommonType(FType A, FType B);
 
 	// Gets the common type between A and B and reports an error if no such type exists.
 	// See TryGetCommonType()
-	const FType* GetCommonType(const FType* A, const FType* B);
-
-	// Returns the type associated to the given material aggregate. 
-	const FAggregateType* GetMaterialAggregateType(const UMaterialAggregate* Aggregate);
+	FType GetCommonType(FType A, FType B);
 
 	// Returns the type of the i-th attribute in the given material aggregate.
-	const FType* GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex);
+	FType GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex);
 
 	/*-------------------------------- Input management --------------------------------*/
 
@@ -233,6 +230,9 @@ public:
 	// Validates that the value is of an arithmetic type (int or float). Reports error and returns poison otherwise.
 	FValueRef CheckIsArithmetic(FValueRef Value);
 
+	// Validates that the value is of a boolean type. If not, reports an error and returns poison.
+	FValueRef CheckIsBoolean(FValueRef Value);
+
 	// Validates that the value is of a integral type. If not, reports an error and returns poison.
 	FValueRef CheckIsInteger(FValueRef Value);
 
@@ -267,7 +267,7 @@ public:
 	FValueRef ConstantFromShaderValue(const UE::Shader::FValue& InValue);
 
 	// Emits a default value of given type (zero initialized).
-	FValueRef ConstantDefault(const FType* Type);
+	FValueRef ConstantDefault(FType Type);
 
 	// Emits a scalar constant value of given kind with value 0 and returns it.
 	FValueRef ConstantZero(EScalarKind Kind);
@@ -276,7 +276,7 @@ public:
 	FValueRef ConstantOne(EScalarKind Kind);
 	
 	// Casts the given float value to the given scalar kind and returns its value.
-	FValueRef ConstantScalar(EScalarKind Kind, TFloat FromFloat);
+	FValueRef ConstantScalar(EScalarKind Kind, TDouble Value);
 
 	// Returns the constant boolean scalar `true`.
 	FValueRef ConstantTrue();
@@ -321,7 +321,7 @@ public:
 	FValueRef ConstantFloat4(UE::Math::TVector4<TFloat> InValue);
 
 	// Returns the given constant LWC scalar.
-	FValueRef ConstantLWC(TDouble InX);
+	FValueRef ConstantDouble(TDouble InX);
 
 	/*--------------------- Other non-instruction values emission ---------------------*/
 
@@ -384,7 +384,7 @@ public:
 	FValueRef Branch(FValueRef Condition, FValueRef True, FValueRef False);
 		
 	// Casts the given value to the specified target type. Returns poison if the cast is invalid.
-	FValueRef Cast(FValueRef Value, const FType* TargetType);
+	FValueRef Cast(FValueRef Value, FType TargetType);
 	
 	// Casts the given primitive value to a scalar. If this is a vector, it will convert to its first component.
 	FValueRef CastToScalar(FValueRef Value);
@@ -415,7 +415,7 @@ public:
 	// Emits a stage switch instruction. Use this instruction to select a different value
 	// in each execution stage.
 	// Note: ValuePerStage must have no more than MIR::NumStages elements.
-	FValueRef StageSwitch(const FType* Type, TConstArrayView<FValueRef> ValuePerStage);
+	FValueRef StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerStage);
 
 	// Emits a texture gather instruction.
 	// 
@@ -500,7 +500,7 @@ public:
 	// @param InputValues An array of input values required by the HLSL code.
 	// @param ValueFlags Flags that specify additional properties for this value (default is None).
 	// @param UsedGraphProperties Properties used during graph processing (default is None).
-	FValueRef InlineHLSL(const FType* Type, FString Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
+	FValueRef InlineHLSL(FType Type, FString Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 
 	// Emit a new HLSL function inline within the material shader based on an external code declaration.
 	// @param InExternalCodeDeclaration The external HLSL code declaration to use for emission.
@@ -625,9 +625,6 @@ private:
 	// values, explointing the strict SSA data-flow paradigm of MIR to efficiently reuse
 	// calculations.
 	TSet<FValue*, FValueKeyFuncs> ValueSet{};
-
-	// Maps aggregate types to their MIR type instance. Used to avoid duplicates.
-	TMap<const UMaterialAggregate*, FAggregateType*> AggregateTypeMap{};
 
 	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;

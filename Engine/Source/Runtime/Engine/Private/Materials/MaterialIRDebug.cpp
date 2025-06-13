@@ -61,7 +61,7 @@ struct FDebugDumpIRUseGraphState
 		Out.Appendf(TEXT("\"%p\" [label=< <b>%s</b>  (%s) <br/> "),
 						Value,
 						LexToString(Value->Kind),
-						Value->Type ? *Value->Type->GetSpelling() : TEXT("???"));
+						Value->Type ? *Value->Type.GetSpelling() : TEXT("???"));
 
 		DumpValueInfo(Value);
 
@@ -111,12 +111,12 @@ struct FDebugDumpIRUseGraphState
 	{
 		if (const FConstant* Constant = Value->As<FConstant>())
 		{
-			switch (Constant->Type->AsPrimitive()->ScalarKind)
+			switch (Constant->Type.GetPrimitive().ScalarKind)
 			{
-				case ScalarKind_Bool:	Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
-				case ScalarKind_Int:	Out.Appendf(TEXT("%lld"), Constant->Integer); break;
-				case ScalarKind_Float:	Out.Appendf(TEXT("%f"), Constant->Float); break;
-				case ScalarKind_LWC:	Out.Appendf(TEXT("%f"), Constant->LWCValue); break;
+				case EScalarKind::Bool:  Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
+				case EScalarKind::Int:	 Out.Appendf(TEXT("%lld"), Constant->Integer); break;
+				case EScalarKind::Float: Out.Appendf(TEXT("%f"), Constant->Float); break;
+				case EScalarKind::Double:   Out.Appendf(TEXT("%f"), Constant->Double); break;
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
@@ -134,7 +134,7 @@ struct FDebugDumpIRUseGraphState
 		}
 		else if (const FSubscript* Subscript = Value->As<FSubscript>())
 		{
-			if (Subscript->Arg->Type->AsVector())
+			if (Subscript->Arg->Type.IsVector())
 			{
 				static const TCHAR* Suffix[] = { TEXT(".x"), TEXT(".y"), TEXT(".z"), TEXT(".w") };
 				check(Subscript->Index < 4); 
@@ -155,7 +155,7 @@ struct FDebugDumpIRUseGraphState
 	{
 		if (const FComposite* Composite = Value->As<FComposite>())
 		{
-			if (Composite->Type->AsPrimitive()->IsVector())
+			if (Composite->Type.IsVector())
 			{
 				check(UseIndex < 4);
 				Out.AppendChar(TEXT("xyzw")[UseIndex]);
@@ -267,7 +267,7 @@ struct FDebugDumpIRState
 				}
 
 				// First the type...
-				Out.Appendf(TEXT("%s "), *Use->Type->GetSpelling());
+				Out.Appendf(TEXT("%s "), *Use->Type.GetSpelling());
 
 				// If this use is in a block different from current's, dump the block in "{}" first.
 				const FBlock* UseBlock = Instr->GetDesiredBlockForUse(CurrentStage, UseIndex);
@@ -307,7 +307,7 @@ struct FDebugDumpIRState
 		}
 		else if (const FSubscript* Subscript = Instr->As<FSubscript>())
 		{
-			if (Subscript->Arg->Type->AsVector())
+			if (Subscript->Arg->Type.IsVector())
 			{
 				check(Subscript->Index < 4);
 				Out.Appendf(TEXT(" .%c"), TEXT("XYZW")[Subscript->Index]);
@@ -356,21 +356,21 @@ struct FDebugDumpIRState
 		}
 		else if (const FConstant* Constant = Value->As<FConstant>())
 		{
-			if (Constant->IsBool())
+			if (Constant->Type.IsBoolScalar())
 			{
 				Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false"));
 			}
-			else if (Constant->IsInteger())
+			else if (Constant->Type.IsInteger())
 			{
 				Out.Appendf(TEXT("%lld"), Constant->Integer);
 			}
-			else if (Constant->IsFloat())
+			else if (Constant->Type.IsFloat())
 			{
 				Out.Appendf(TEXT("%.5ff"), Constant->Float);
 			}
-			else if (Constant->IsLWC())
+			else if (Constant->Type.IsLWC())
 			{
-				Out.Appendf(TEXT("%.8f"), Constant->LWCValue);
+				Out.Appendf(TEXT("%.8f"), Constant->Double);
 			}
 			else
 			{

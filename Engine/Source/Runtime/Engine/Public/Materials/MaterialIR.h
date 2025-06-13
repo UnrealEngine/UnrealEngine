@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Materials/MaterialIRCommon.h"
+#include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialParameters.h"
 #include "Engine/TextureDefines.h"
 
@@ -139,6 +140,9 @@ const TCHAR* LexToString(EValueKind Kind);
 //   derive from FInstruction).
 struct FValue
 {
+	// The runtime type this value has.
+	FType Type;
+
 	// Used to discern the concrete C++ type of this value (e.g. Subscript)
 	EValueKind Kind : 8;
 
@@ -149,9 +153,6 @@ struct FValue
 	// set but some upstream dependency leading to this value and not this value directly.
 	// See `EGraphProperties` for more information.
 	EGraphProperties GraphProperties;
-
-	// The runtime type this value has.
-	const FType* Type;
 
 	// Returns whether this value has been analyzed for specified stage.
 	bool IsAnalyzed(EStage State) const;
@@ -174,9 +175,6 @@ struct FValue
 	// Returns the size in bytes of this value instance.
 	uint32 GetSizeInBytes() const;
 
-	// Returns whether this value is of specified kind.
-	bool IsA(EValueKind InKind) const;
-
 	// Gets the immutable array of all this value uses.
 	// An use is another value referenced by this one (e.g. the operands of a binary expression).
 	// Returns the immutable array of uses.
@@ -187,17 +185,11 @@ struct FValue
 	// Returns the immutable array of uses.
 	TConstArrayView<FValue*> GetUsesForStage(MIR::EStage Stage) const;
 
+	// Returns whether this value is of specified kind.
+	bool IsA(EValueKind InKind) const { return Kind == InKind; }
+
 	// Returns whether this value is poison.
-	bool IsPoison() const;
-
-	// Returns whether this value exactly equals Other.
-	bool Equals(const FValue* Other) const;
-
-	// Returns whether this value is a scalar (its type is Primitive with exactly 1 component).
-	bool IsScalar() const;
-
-	// Returns whether this value is a vector (tis type is Primitive with 1-4 rows and exactly 1 column).
-	bool IsVector() const;
+	bool IsPoison() const { return Kind == VK_Poison; }
 
 	// Returns whether this value is a constant boolean with value true.
 	bool IsTrue() const;
@@ -222,6 +214,9 @@ struct FValue
 
 	// Returns whether this value is arithmetic and all components are approximately one.
 	bool AreAllNearlyOne() const;
+	
+	// Returns whether this value exactly equals Other.
+	bool Equals(const FValue* Other) const;
 
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
 	template <typename T>
@@ -294,23 +289,8 @@ struct FConstant : TValue<VK_Constant>
 		bool  		Boolean;
 		TInteger	Integer;
 		TFloat 		Float;
-		TDouble		LWCValue;
+		TDouble		Double;
 	};
-
-	// Returns whether this constant is a boolean.
-	bool IsBool() const;
-
-	// Returns whether this constant is an integer.
-	bool IsInteger() const;
-
-	// Returns whether this constant is a float.
-	bool IsFloat() const;
-
-	// Returns whether this constant is LWC.
-	bool IsLWC() const;
-
-	// Returns whether this is an LWC type representable as regular float.
-	bool IsLWCRepresentableAsFloat() const;
 
 	// Returns the constant value of given type T. The type must be bool, integral or floating point.
 	template <typename T>
@@ -421,7 +401,7 @@ static constexpr int32 TexCoordMaxNum = 8;
 const TCHAR* LexToString(EExternalInput Input);
 
 // Returns the given external input type.
-const FType* GetExternalInputType(EExternalInput Id);
+FType GetExternalInputType(EExternalInput Id);
 
 // Returns whether the given external input needs to generate non-trivial derivative expressions.
 bool IsExternalInputWithDerivatives(EExternalInput Id);

@@ -8,27 +8,19 @@
 
 FMaterialIRModule::FMaterialIRModule()
 {
-	for (int32 i = 0; i < MIR::NumStages; ++i)
-	{
-		RootBlock[i] = new MIR::FBlock;
-	}
 }
 
 FMaterialIRModule::~FMaterialIRModule()
 {
 	Empty();
-
-	for (int32 i = 0; i < MIR::NumStages; ++i)
-	{
-		delete RootBlock[i];
-	}
 }
 
 void FMaterialIRModule::Empty()
 {
+	FMemory::Memset(RootBlocks, 0, sizeof(RootBlocks));
+
 	for (int32 i = 0; i < MIR::NumStages; ++i)
 	{
-		RootBlock[i]->Instructions = nullptr;
 		Outputs[i].Empty();
 	}
 
@@ -37,12 +29,6 @@ void FMaterialIRModule::Empty()
 		FMemory::Free(Value);
 	}
 	Values.Empty();
-
-	for (MIR::FType* Type : Types)
-	{
-		FMemory::Free(Type);
-	}
-	Types.Empty();
 
 	// Reset module statistics.
 	for (int i = 0; i < MIR::NumStages; ++i)
