@@ -49,14 +49,15 @@ const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, hand
             </Stack>
 }
 
-const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = ({ streams, onClick, selected, disabled }) => {
-
-    const projectItems: Map<string, Map<string, IContextualMenuItem[]>> = new Map();
-
+const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = memo(({ streams, onClick, selected, disabled }) => {
     const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected);
-
-    return <DefaultButton style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }} menuProps={menuProps} text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"} disabled={disabled}/>
-}
+    return <DefaultButton
+                style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }}
+                menuProps={menuProps}
+                text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"}
+                disabled={disabled}
+            />
+});
 
 export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHandler, onClick: SessionCallback  }> = observer(({ test, handler, onClick }) => {
 
@@ -65,6 +66,13 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
     const [selectedMeta, setSelectedMeta] = useState<Set<string>>(new Set());
 
     handler.subscribeToSubQueryLoading();
+
+    const onClickStream = useCallback((targetStream: string) => {
+        setStreams({...streams, toCompare: undefined});
+        handler.query(targetStream, true)
+            .catch((reason) => console.error(reason))
+            .finally(() => setStreams({...streams, toCompare: targetStream}));
+    }, [streams]);
 
     const availableStreams = handler.availableStreams.filter((s) => s !== streams.current);
     let anyFailed = false;
@@ -151,10 +159,7 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
                             updateKeys={(keys) => setSelectedMeta(new Set(keys))} />
                     </Stack>
                     <Stack>
-                        <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={(targetStream: string) => {
-                            setStreams({...streams, toCompare: undefined});
-                            handler.query(targetStream, true).catch((reason) => console.error(reason)).finally(() => setStreams({...streams, toCompare: targetStream}))
-                        }} />
+                        <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={onClickStream} />
                     </Stack>
                 </Stack>
                 <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
