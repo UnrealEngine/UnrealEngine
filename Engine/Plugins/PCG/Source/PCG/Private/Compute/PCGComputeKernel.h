@@ -193,7 +193,7 @@ protected:
 	int32 KernelIndex = INDEX_NONE;
 
 	UPROPERTY()
-	TSoftObjectPtr<const UPCGSettings> Settings;
+	TSoftObjectPtr<const UPCGSettings> SettingsPath;
 
 	UPROPERTY()
 	bool bInitialized = false;

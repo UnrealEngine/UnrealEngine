@@ -47,7 +47,7 @@ namespace PCGComputeKernel
 void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 {
 	ResolvedSettings = InParams.Settings;
-	Settings = ResolvedSettings;
+	SettingsPath = ResolvedSettings;
 
 	if (InParams.bLogDescriptions)
 	{
@@ -70,7 +70,7 @@ const UPCGSettings* UPCGComputeKernel::GetSettings() const
 	if (!ResolvedSettings)
 	{
 		FGCScopeGuard Guard;
-		ResolvedSettings = Settings.Get();
+		ResolvedSettings = SettingsPath.Get();
 	}
 
 	return ResolvedSettings;
@@ -452,6 +452,7 @@ bool UPCGComputeKernel::PerformStaticValidation()
 
 bool UPCGComputeKernel::ValidatePCGNode(TArray<FPCGKernelLogEntry>& OutLogEntries) const
 {
+	const UPCGSettings* Settings = GetSettings();
 	if (!Settings)
 	{
 		return true;

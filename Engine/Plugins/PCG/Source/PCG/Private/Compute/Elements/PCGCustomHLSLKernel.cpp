@@ -681,6 +681,7 @@ void UPCGCustomHLSLKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) 
 #if WITH_EDITOR
 void UPCGCustomHLSLKernel::InitEntryPoint()
 {
+	const UPCGSettings* Settings = GetSettings();
 	check(Settings);
 
 	// Record the node title - used to name the kernel and shows up in profiling.
