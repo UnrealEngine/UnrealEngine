@@ -121,7 +121,7 @@ public:
 	}
 	[[nodiscard]] UE_REWRITE ErrorType&& GetError() && UE_LIFETIMEBOUND
 	{
-		return MoveTemp(this->GetError());
+		return MoveTempIfPossible(this->GetError());
 	}
 
 	/** Access the error if it is set. */
@@ -141,7 +141,7 @@ public:
 	/** Steal the error. Asserts if this does not have an error. This causes the error to be unset. */
 	[[nodiscard]] inline ErrorType StealError()
 	{
-		ErrorType Temp = MoveTemp(GetError());
+		ErrorType Temp = MoveTempIfPossible(GetError());
 		Variant.template Emplace<FEmptyType>();
 		return Temp;
 	}
@@ -163,7 +163,7 @@ public:
 	}
 	[[nodiscard]] UE_REWRITE ValueType&& GetValue() && UE_LIFETIMEBOUND
 	{
-		return MoveTemp(this->GetValue());
+		return MoveTempIfPossible(this->GetValue());
 	}
 
 	/** Access the value if it is set. */
@@ -179,7 +179,7 @@ public:
 	/** Steal the value. Asserts if this does not have a value. This causes the value to be unset. */
 	[[nodiscard]] inline ValueType StealValue()
 	{
-		ValueType Temp = MoveTemp(GetValue());
+		ValueType Temp = MoveTempIfPossible(GetValue());
 		Variant.template Emplace<FEmptyType>();
 		return Temp;
 	}
@@ -235,7 +235,7 @@ public:
 	}
 	[[nodiscard]] UE_REWRITE ValueType&& GetValue() && UE_LIFETIMEBOUND
 	{
-		return MoveTemp(this->GetValue());
+		return MoveTempIfPossible(this->GetValue());
 	}
 
 	/** Access the value if it is set. */
@@ -251,7 +251,7 @@ public:
 	/** Steal the value. Asserts if this does not have a value. This causes the value to be unset. */
 	[[nodiscard]] inline ValueType StealValue()
 	{
-		ValueType Temp = MoveTemp(GetValue());
+		ValueType Temp = MoveTempIfPossible(GetValue());
 		Value.Reset();
 		return Temp;
 	}
@@ -307,7 +307,7 @@ public:
 	}
 	[[nodiscard]] UE_REWRITE ErrorType&& GetError() && UE_LIFETIMEBOUND
 	{
-		return MoveTemp(this->GetError());
+		return MoveTempIfPossible(this->GetError());
 	}
 
 	/** Access the error if it is set. */
@@ -323,7 +323,7 @@ public:
 	/** Steal the error. Asserts if this does not have an error. This causes the error to be unset. */
 	[[nodiscard]] inline ErrorType StealError()
 	{
-		ErrorType Temp = MoveTemp(GetError());
+		ErrorType Temp = MoveTempIfPossible(GetError());
 		Error.Reset();
 		return Temp;
 	}
