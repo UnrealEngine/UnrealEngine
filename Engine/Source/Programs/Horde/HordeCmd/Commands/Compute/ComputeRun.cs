@@ -121,7 +121,7 @@ namespace Horde.Commands.Compute
 				case "NONE": cmr.Encryption = EpicGames.Horde.Compute.Encryption.None; break;
 			}
 
-			await using IComputeLease? lease = await client.TryAssignWorkerAsync(new ClusterId(ClusterId), requirements, null, cmr, logger, CancellationToken.None);
+			await using IComputeLease? lease = await client.TryAssignWorkerAsync(new ClusterId(ClusterId), requirements, null, cmr, null, logger, CancellationToken.None);
 			if (lease == null)
 			{
 				throw new Exception("Unable to create lease");

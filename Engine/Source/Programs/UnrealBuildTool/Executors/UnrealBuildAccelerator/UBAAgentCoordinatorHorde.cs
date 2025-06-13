@@ -282,7 +282,7 @@ namespace UnrealBuildTool
 				};
 				
 				await ResolveClusterIdAsync(hordeConfig, requirements, requestId, cmr, workerLogger, cancellationToken);
-				lease = await _client.TryAssignWorkerAsync(_clusterId, requirements, requestId, cmr, workerLogger, cancellationToken);
+				lease = await _client.TryAssignWorkerAsync(_clusterId, requirements, requestId, cmr, false, workerLogger, cancellationToken);
 				if (lease == null)
 				{
 					_logger.LogDebug("Unable to assign a remote worker");

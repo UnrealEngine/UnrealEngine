@@ -39,6 +39,9 @@ namespace EpicGames.Horde.Compute.Clients
 
 			/// <inheritdoc/>
 			public string Ip => "127.0.0.1";
+			
+			/// <inheritdoc/>
+			public UbaConfig? Uba => null;
 
 			/// <inheritdoc/>
 			public ConnectionMode ConnectionMode => ConnectionMode.Direct;
@@ -83,7 +86,7 @@ namespace EpicGames.Horde.Compute.Clients
 		}
 		
 		/// <inheritdoc/>
-		public async Task<IComputeLease?> TryAssignWorkerAsync(ClusterId? clusterId, Requirements? requirements, string? requestId, ConnectionMetadataRequest? connection, ILogger logger, CancellationToken cancellationToken)
+		public async Task<IComputeLease?> TryAssignWorkerAsync(ClusterId? clusterId, Requirements? requirements, string? requestId, ConnectionMetadataRequest? connection, bool? useUbaCache, ILogger logger, CancellationToken cancellationToken)
 		{
 			logger.LogInformation("** CLIENT **");
 			logger.LogInformation("Launching {Path} to handle remote", _hordeAgentAssembly);
