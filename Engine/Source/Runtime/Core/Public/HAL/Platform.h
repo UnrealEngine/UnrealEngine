@@ -100,7 +100,6 @@
 #endif
 
 #if PLATFORM_APPLE
-	#define _DARWIN_C_SOURCE // include darwin extensions
 	#include <stddef.h> // needed for size_t
 #endif
 

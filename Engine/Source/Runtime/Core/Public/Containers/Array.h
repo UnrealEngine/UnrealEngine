@@ -674,7 +674,7 @@ public:
 	/**
 	 * Constructor, initializes element number counters.
 	 */
-	[[nodiscard]] FORCEINLINE constexpr TArray()
+	[[nodiscard]] FORCEINLINE TArray()
 		: ArrayNum(0)
 		, ArrayMax(AllocatorInstance.GetInitialCapacity())
 	{

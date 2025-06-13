@@ -639,7 +639,9 @@ public:
 
 	public:
 		/** Default constructor. */
-		constexpr ForAnyElementType() = default;
+		ForAnyElementType()
+			: Data(nullptr)
+		{}
 
 		/**
 		 * Moves the state of another allocator into this one.  The allocator can be different.
@@ -780,7 +782,7 @@ public:
 			return !!Data;
 		}
 
-		constexpr SizeType GetInitialCapacity() const
+		SizeType GetInitialCapacity() const
 		{
 			return 0;
 		}
@@ -804,7 +806,7 @@ public:
 		ForAnyElementType& operator=(const ForAnyElementType&);
 
 		/** A pointer to the container's elements. */
-		FScriptContainerElement* Data = nullptr;
+		FScriptContainerElement* Data;
 	};
 	
 	template<typename ElementType>
@@ -868,15 +870,8 @@ public:
 	public:
 
 		/** Default constructor. */
-		constexpr ForElementType()
+		ForElementType()
 		{
-			UE_IF_CONSTEVAL
-			{
-				for (auto& Element : InlineData)
-				{
-					Element.ConstInit();
-				}
-			}
 		}
 
 		/**
@@ -980,7 +975,7 @@ public:
 			return SecondaryData.HasAllocation();
 		}
 
-		constexpr SizeType GetInitialCapacity() const
+		SizeType GetInitialCapacity() const
 		{
 			return NumInlineElements;
 		}
