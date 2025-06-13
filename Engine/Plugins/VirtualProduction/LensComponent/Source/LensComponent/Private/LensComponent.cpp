@@ -14,6 +14,7 @@
 #include "Roles/LiveLinkCameraRole.h"
 #include "Roles/LiveLinkTransformRole.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLensComponent, Log, All);
 
@@ -320,6 +321,25 @@ void ULensComponent::PostLoad()
 		}
 	}
 #endif //WITH_EDITOR
+}
+
+void ULensComponent::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+#if WITH_EDITOR
+	if (Ar.IsLoading())
+	{
+		// For backwards compatibility, preserve the old default value
+		if ((Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::LensComponentDefaultToDistortionSVE)
+			&& !GetArchetype()->IsInBlueprint())
+		{
+			DistortionRenderingMode = EDistortionRenderingMode::PostProcessMaterial;
+		}
+	}
+#endif
+
+	Super::Serialize(Ar);
 }
 
 #if WITH_EDITOR

@@ -65,8 +65,13 @@ enum class EDistortionRenderingMode : uint8
 {
 	/** Use the plugin post process material */
 	PostProcessMaterial,
-	/** Use the experimental lens distortion scene view extension. Further control of where distortion is rendered can be set via the console command r.TSR.LensDistortion */
-	SceneViewExtension UMETA(DisplayName = "Scene View Extension (Experimental)"),
+	/**
+	  * Use the lens distortion scene view extension.
+	  * Use the console command r.TSR.LensDistortion for further control over when distortion occurs in the post-process pipeline.
+	  * r.TSR.LensDistortion = 1, distortion will be applied during TSR (default)
+	  * r.TSR.LensDistortion = 0, distortion will be applied during PrimaryUpscale
+	  */
+	SceneViewExtension,
 };
 
 /** Component for applying a post-process lens distortion effect to a CineCameraComponent on the same actor */
@@ -91,6 +96,8 @@ public:
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void PostEditImport() override;
 	UE_API virtual void PostLoad() override;
+
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -309,7 +316,7 @@ protected:
 
 	/** Specifies how the distortion should be rendered in the post-processing pipeline */
 	UPROPERTY(EditAnywhere, Category = "Distortion", meta = (EditCondition = "bApplyDistortion"))
-	EDistortionRenderingMode DistortionRenderingMode = EDistortionRenderingMode::PostProcessMaterial;
+	EDistortionRenderingMode DistortionRenderingMode = EDistortionRenderingMode::SceneViewExtension;
 
 	/**
 	 * If checked, the camera's overscan value will be driven by the lens component to automatically compensate for distortion. 

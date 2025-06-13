@@ -649,5 +649,8 @@ FORTNITE_MAIN_VERSION(MorphTargetCookedCPUDataCompressed, 211)
 // AnimNext variables converted to references
 FORTNITE_MAIN_VERSION(AnimNextVariableReferences, 212)
 
+// The default distortion rendering mode used by the Lens Component is now the Lens Distortion Scene View Extension
+FORTNITE_MAIN_VERSION(LensComponentDefaultToDistortionSVE, 213)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
