@@ -895,12 +895,9 @@ bool FMetaHumanCharacterEditorToolkit::CanAutoRigFace() const
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter);
 
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(MetaHumanCharacterSubsystem);
-
 	// Prevent auto-rigging if PIE is running since interchange will fail to import the DNA
 	const bool bIsRunningPIE = GEditor && GEditor->IsPlaySessionInProgress();
-	const bool bIsRigPending = MetaHumanCharacterSubsystem->GetRiggingState(MetaHumanCharacter) == EMetaHumanCharacterRigState::RigPending;
+	const bool bIsRigPending = UMetaHumanCharacterEditorSubsystem::Get()->GetRiggingState(MetaHumanCharacter) == EMetaHumanCharacterRigState::RigPending;
 
 	return !bIsRunningPIE && !bIsRigPending;
 }
@@ -911,10 +908,8 @@ void FMetaHumanCharacterEditorToolkit::AutoRigFace(const UE::MetaHuman::ERigType
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter);
 	check(MetaHumanCharacter->IsCharacterValid());
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(MetaHumanCharacterSubsystem);
 
-	MetaHumanCharacterSubsystem->AutoRigFace(MetaHumanCharacter, InRigType);
+	UMetaHumanCharacterEditorSubsystem::Get()->AutoRigFace(MetaHumanCharacter, InRigType);
 }
 
 bool FMetaHumanCharacterEditorToolkit::CanExportCombinedSkelMesh() const
