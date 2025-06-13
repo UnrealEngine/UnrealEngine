@@ -151,7 +151,7 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 
 	const FRotator StartingOrient = StartingSyncState->GetOrientation_WorldSpace();
 	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingOrient, ProposedMove.AngularVelocity, DeltaSeconds);
-	const bool bIsOrientationChanging = (TargetOrient != StartingOrient);
+	const bool bIsOrientationChanging = !StartingOrient.Equals(TargetOrient);
 
 	FQuat TargetOrientQuat = TargetOrient.Quaternion();
 	if (CommonLegacySettings->bShouldRemainVertical)

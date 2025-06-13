@@ -159,7 +159,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 	const FRotator StartingOrient = StartingSyncState->GetOrientation_WorldSpace();
 	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingOrient, ProposedMove.AngularVelocity, DeltaSeconds);
-	const bool bIsOrientationChanging = (TargetOrient != StartingOrient);
+	const bool bIsOrientationChanging = !StartingOrient.Equals(TargetOrient);
 
 	const FQuat StartRotation = StartingOrient.Quaternion();
 

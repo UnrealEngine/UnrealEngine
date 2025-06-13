@@ -102,7 +102,7 @@ void UFlyingMode::SimulationTick_Implementation(const FSimulationTickParams& Par
 	const FRotator StartingOrient = StartingSyncState->GetOrientation_WorldSpace();
 
 	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingOrient, ProposedMove.AngularVelocity, DeltaSeconds);
-	const bool bIsOrientationChanging = (TargetOrient != StartingOrient);
+	const bool bIsOrientationChanging = !StartingOrient.Equals(TargetOrient);
 	
 	FVector MoveDelta = ProposedMove.LinearVelocity * DeltaSeconds;
 
