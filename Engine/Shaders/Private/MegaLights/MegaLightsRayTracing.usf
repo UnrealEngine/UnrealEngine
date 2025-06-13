@@ -418,36 +418,37 @@ void PrintTraceStatsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	{
 		FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.8, 0.3));
 
-		Print(Context, TEXT("Trace Stats: "), FontTitle);
+		Print(Context, TEXT("Trace Stats "), FontTitle);
 		Newline(Context);
 
-		Print(Context, TEXT("VSM: "));
+		Print(Context, TEXT("VSM               : "));
 		Print(Context, VSMIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
 		Newline(Context);
 
-		Print(Context, TEXT("Screen: "));
+		Print(Context, TEXT("Screen            : "));
 		Print(Context, ScreenIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
 		Newline(Context);
 
-		Print(Context, TEXT("World: "));
+		Print(Context, TEXT("World             : "));
 		Print(Context, WorldIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
 		Newline(Context);
 
-		Print(Context, TEXT("World (material retrace): "));
+		Print(Context, TEXT("World Mtrl Retrace: "));
 		Print(Context, WorldMaterialRetraceIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
 		Newline(Context);
 
-		Print(Context, TEXT("Volume: "));
+		Print(Context, TEXT("Volume            : "));
 		Print(Context, VolumeIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
 		Newline(Context);
 
-		Print(Context, TEXT("Translucency Volume Cascade 0: "));
+		Print(Context, TEXT("TLV Cascade 0     : "));
 		Print(Context, TranslucencyVolume0IndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
 		Newline(Context);
 
-		Print(Context, TEXT("Translucency Volume Cascade 1: "));
+		Print(Context, TEXT("TLV Cascade 1     : "));
 		Print(Context, TranslucencyVolume1IndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
-		Newline(Context);
+		
+		AddTextBackground(Context, FontBackground);
 	}
 }
 
