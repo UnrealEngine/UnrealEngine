@@ -175,10 +175,35 @@ public:
 	}
 
 	/**
-	 * Compute the Boolean operation
+	 * Compute the Boolean operation, using winding number for inside/outside tests
 	 * @return true if operation succeeds
 	 */
 	GEOMETRYCORE_API bool Compute();
+
+	// Function type for custom inside/outside query functions
+	// Note: If implementing a custom function that needs to access the underlying mesh, it is accessible via Spatial.GetMesh()
+	using TestInsideFunctionType = TFunctionRef<bool(const FVector3d& TestPosition, const FDynamicMeshAABBTree3& Spatial, const TFastWindingTree<FDynamicMesh3>* OptionalWindingTree)>;
+	struct FCustomInsideMeshTest
+	{
+		TestInsideFunctionType IsPointInsideFn;
+		bool bRequiresWinding = true;
+
+		/**
+		 * Construct a custom class for testing whether a point is inside a mesh.
+		 * Note: This will be called in the local space of the boolean, which is not the initial / world-space of the input meshes
+		 * 
+		 * @param IsPointInsideFn Custom function reference to test if a given point is inside a mesh.
+		 * @param bRequiresWinding Whether the winding tree needs to be computed for the custom function. If false, the OptionalWindingTree passed to IsPointInsideFn will be null.
+		 */
+		FCustomInsideMeshTest(TestInsideFunctionType IsPointInsideFn, bool bRequiresWinding = true)
+			: IsPointInsideFn(IsPointInsideFn), bRequiresWinding(bRequiresWinding)
+		{}
+	};
+
+	/**
+	 * Compute the Boolean operation with a custom function determining if points are inside the given mesh
+	 */
+	GEOMETRYCORE_API bool ComputeWithCustomInside(FCustomInsideMeshTest TestMeshA, FCustomInsideMeshTest TestMeshB);
 
 protected:
 	/** If this returns true, abort computation.  */
