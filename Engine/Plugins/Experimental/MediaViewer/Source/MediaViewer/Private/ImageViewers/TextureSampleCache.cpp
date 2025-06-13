@@ -227,9 +227,23 @@ void FTextureSampleCache::SetPixelColor_RenderTarget(const FIntPoint& InPixelCoo
 				return;
 			}
 
+			constexpr uint32 MinDimension = 3;
+
+			if (SourceResource->GetSizeX() < MinDimension || SourceResource->GetSizeY() < MinDimension)
+			{
+				OnComplete.ExecuteIfBound(false);
+				return;
+			}
+
 			FTextureResource* TargetResource = Target->GetResource();
 
 			if (!TargetResource)
+			{
+				OnComplete.ExecuteIfBound(false);
+				return;
+			}
+
+			if (TargetResource->GetSizeX() < MinDimension || TargetResource->GetSizeY() < MinDimension)
 			{
 				OnComplete.ExecuteIfBound(false);
 				return;

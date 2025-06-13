@@ -163,7 +163,7 @@ UTextureRenderTarget2D* FLevelEditorViewportImageViewer::FItem::CreateRenderTarg
 		return nullptr;
 	}
 
-	const FIntPoint RenderTargetSize = {32, 32};
+	const FIntPoint RenderTargetSize = {128, 128};
 	UTextureRenderTarget2D* RenderTarget = FMediaViewerUtils::CreateRenderTarget(RenderTargetSize, /* Transparent */ false);
 
 	RenderViewport(

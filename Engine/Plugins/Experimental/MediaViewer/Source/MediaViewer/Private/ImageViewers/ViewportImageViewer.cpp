@@ -153,9 +153,23 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 				return;
 			}
 
+			constexpr int32 MinDimension = 3;
+
+			if (InputTexture->Desc.Extent.X < MinDimension || InputTexture->Desc.Extent.Y < MinDimension)
+			{
+				InRenderComplete.ExecuteIfBound(false);
+				return;
+			}
+
 			FRDGTexture* OutputTexture = RenderTargetResource->GetRenderTargetTexture(GraphBuilder);
 
 			if (!OutputTexture)
+			{
+				InRenderComplete.ExecuteIfBound(false);
+				return;
+			}
+
+			if (OutputTexture->Desc.Extent.X < MinDimension || OutputTexture->Desc.Extent.Y < MinDimension)
 			{
 				InRenderComplete.ExecuteIfBound(false);
 				return;
