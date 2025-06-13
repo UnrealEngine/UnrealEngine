@@ -2515,13 +2515,23 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 	};
 
 	FDispatcher Dispatcher;
-	FPhysicsCommand::ExecuteWrite(this, [this, Solver, &Dispatcher](FPhysScene* PhysScene)
+	auto ExecuteCallback = [this, Solver, &Dispatcher]()
 	{
-		Dispatcher.Outer = this;
-		Dispatcher.PhysScene = PhysScene;
-		Dispatcher.Solver = Solver;
-		Solver->PullPhysicsStateForEachDirtyProxy_External(Dispatcher);
-	});
+		FPhysicsCommand::ExecuteWrite(this, [this, Solver, &Dispatcher](FPhysScene* PhysScene)
+		{
+			Dispatcher.Outer = this;
+			Dispatcher.PhysScene = PhysScene;
+			Dispatcher.Solver = Solver;
+			Solver->PullPhysicsStateForEachDirtyProxy_External(Dispatcher);
+		});
+	};
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	static FName TransactionalDispatcherWorkName(TEXT("FPhysScene_Chaos::OnSyncBodies-Dispatcher"));
+	UE::RemoteExecutor::ExecuteTransactional(TransactionalDispatcherWorkName, ExecuteCallback);
+#else
+	ExecuteCallback();
+#endif
 
 	for (const FPhysScenePendingComponentTransform_Chaos& ComponentTransform : Dispatcher.PendingTransforms)
 	{
