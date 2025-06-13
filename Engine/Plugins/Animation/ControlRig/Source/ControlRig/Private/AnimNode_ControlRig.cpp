@@ -422,6 +422,7 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 				if(NewControlRig)
 				{
 					Swap(NewControlRig, ControlRig);
+					SetTargetInstance(ControlRig);
 				}
 			}
 			else
@@ -443,6 +444,7 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 			ControlRig->GetObjectBinding()->BindToObject(InAnimInstance->GetOwningComponent());
 			ControlRig->Initialize(true);
 			ControlRig->RequestInit();
+			SetTargetInstance(ControlRig);
 		}
 
 		ControlRigHierarchyMappings.ResetRefPoseSetterHash();
