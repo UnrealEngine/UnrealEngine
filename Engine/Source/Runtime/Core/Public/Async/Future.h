@@ -13,7 +13,6 @@
 #include "HAL/PooledSyncEvent.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/Models.h"
-#include "Templates/Requires.h"
 #include <type_traits>
 
 template<typename ResultType> class TFuture;
@@ -237,12 +236,6 @@ public:
 	 * @return The result as a const reference, or the same reference if the future holds a reference, or void if the future holds a void.
 	 * @note Not equivalent to std::future::get(). The future remains valid.
 	 */
-#ifndef __cpp_concepts
-	ConstResultType Get() const UE_LIFETIMEBOUND // this will give false positives when getting from an rvalue TFuture<T&> or TFuture<void> until C++20
-	{
-		return this->GetState()->GetResult();
-	}
-#else
 	ConstResultType Get() const
 		requires (!std::is_object_v<ResultType>)
 	{
@@ -253,7 +246,6 @@ public:
 	{
 		return this->GetState()->GetResult();
 	}
-#endif
 
 	/**
 	 * Checks whether this future object has its value set.
@@ -429,12 +421,6 @@ public:
 	 * @return The result as a non-const reference, or the same reference if the future holds a reference, or void if the future holds a void.
 	 * @note Not equivalent to std::future::get(). The future remains valid.
 	 */
-#ifndef __cpp_concepts
-	MutableResultType GetMutable() UE_LIFETIMEBOUND // this will give false positives when getting from an rvalue TFuture<T&> or TFuture<void> until C++20
-	{
-		return (MutableResultType)this->Get();
-	}
-#else
 	MutableResultType GetMutable()
 		requires (!std::is_object_v<ResultType>)
 	{
@@ -445,7 +431,6 @@ public:
 	{
 		return (MutableResultType)this->Get();
 	}
-#endif
 
 	/**
 	 * Consumes the future's result and invalidates the future.
@@ -615,42 +600,18 @@ public:
 	 *
 	 * @param Result The result value to set.
 	 */
-#ifndef __cpp_concepts
-	template <
-		typename DummyResultType = ResultType
-		UE_REQUIRES(!std::is_void_v<DummyResultType>)
-	>
-#endif
 	inline void SetValue(const SetType& Result)
-#ifdef __cpp_concepts
 		requires(!std::is_void_v<ResultType>)
-#endif
 	{
 		EmplaceValue(Result);
 	}
-#ifndef __cpp_concepts
-	template <
-		typename DummyResultType = ResultType
-		UE_REQUIRES(!std::is_void_v<DummyResultType> && !std::is_lvalue_reference_v<DummyResultType>)
-	>
-#endif
 	inline void SetValue(SetType&& Result)
-#ifdef __cpp_concepts
 		requires(!std::is_void_v<ResultType> && !std::is_lvalue_reference_v<ResultType>)
-#endif
 	{
 		EmplaceValue(MoveTemp(Result));
 	}
-#ifndef __cpp_concepts
-	template <
-		typename DummyResultType = ResultType
-		UE_REQUIRES(std::is_void_v<DummyResultType>)
-	>
-#endif
 	inline void SetValue()
-#ifdef __cpp_concepts
 		requires(std::is_void_v<ResultType>)
-#endif
 	{
 		EmplaceValue();
 	}
@@ -769,3 +730,7 @@ TPromise<ResultType> MakeFulfilledPromise(ArgTypes&&... Args)
 	Promise.EmplaceValue(Forward<ArgTypes>(Args)...);
 	return Promise;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "Templates/Requires.h"
+#endif

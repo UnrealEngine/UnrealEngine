@@ -76,9 +76,7 @@ namespace UE::Core::Private::Tuple
 		}
 
 		TTupleBaseElement()
-#ifdef __cpp_concepts // A C++17 fix was deemed too complex
 			requires (std::is_default_constructible_v<T>)
-#endif
 			: Value()
 		{
 		}
@@ -104,9 +102,7 @@ namespace UE::Core::Private::Tuple
 		}
 
 		TTupleBaseElement()
-#ifdef __cpp_concepts // A C++17 fix was deemed too complex
 			requires (std::is_default_constructible_v<T>)
-#endif
 			: Key()
 		{
 		}
