@@ -279,6 +279,11 @@ inline TSharedRef<FUserPresence> ApplyPresenceMutations(const FUserPresence& Bas
 		NewPresence->StatusString = Mutations.StatusString.GetValue();
 	}
 
+	if (Mutations.RichPresenceString.IsSet())
+	{
+		NewPresence->RichPresenceString = Mutations.RichPresenceString.GetValue();
+	}
+
 	// Insert any updated keys / remove from removed
 	for (const TPair<FString, FPresenceVariant>& NewUpdatedProperty : Mutations.UpdatedProperties)
 	{

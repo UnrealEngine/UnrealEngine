@@ -96,9 +96,13 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceNull::PartialUpdatePresenc
 		TSharedRef<FUserPresence> NewPresence = MakeShared<FUserPresence>();
 		const FPartialUpdatePresence::Params::FMutations& Mutations = InAsyncOp.GetParams().Mutations;
 		
-		if (Presences.Contains(InAsyncOp.GetParams().LocalAccountId))
+		if (const TSharedRef<const FUserPresence>* const ExistingPresence = Presences.Find(InAsyncOp.GetParams().LocalAccountId))
 		{
-			*NewPresence = *Presences.FindChecked(InAsyncOp.GetParams().LocalAccountId);
+			*NewPresence = **ExistingPresence;
+		}
+		else
+		{
+			NewPresence->AccountId = InAsyncOp.GetParams().LocalAccountId;
 		}
 
 		TSharedRef<FUserPresence> MutatedPresence = ApplyPresenceMutations(*NewPresence, Mutations);
