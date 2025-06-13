@@ -147,5 +147,47 @@ namespace Metasound::Frontend
 			}
 			return TUniquePtr<INode>(nullptr);
 		}
+
+		FORCENOINLINE void FDataTypeRegistryEntryBase::InitNodeClassesBase(
+			const FNodeClassMetadata& InInputClassMetadata,
+			const FNodeClassMetadata& InOutputClassMetadata,
+			const FNodeClassMetadata& InLiteralPrototypeMetadata,
+			const FNodeClassMetadata& InVariableClassMetadata,
+			const FNodeClassMetadata& InVariableMutatorClassMetadata,
+			const FNodeClassMetadata& InVariableAccessorClassMetadata,
+			const FNodeClassMetadata& InVariableDeferredAccessorClassMetadata
+		)
+		{
+			this->InputClassMetadata = MakeShared<FNodeClassMetadata>(InInputClassMetadata);
+			this->InputClass = Metasound::Frontend::GenerateClass(*this->InputClassMetadata, EMetasoundFrontendClassType::Input);
+
+			this->OutputClassMetadata = MakeShared<FNodeClassMetadata>(InOutputClassMetadata);
+			this->OutputClass = Metasound::Frontend::GenerateClass(*this->OutputClassMetadata, EMetasoundFrontendClassType::Output);
+
+			this->LiteralClass = Metasound::Frontend::GenerateClass(InLiteralPrototypeMetadata, EMetasoundFrontendClassType::Literal);
+
+			this->VariableClassMetadata = MakeShared<FNodeClassMetadata>(InVariableClassMetadata);
+			this->VariableClass = Metasound::Frontend::GenerateClass(*this->VariableClassMetadata, EMetasoundFrontendClassType::Variable);
+
+			this->VariableMutatorClassMetadata = MakeShared<FNodeClassMetadata>(InVariableMutatorClassMetadata);
+			this->VariableMutatorClass = Metasound::Frontend::GenerateClass(*this->VariableMutatorClassMetadata, EMetasoundFrontendClassType::VariableMutator);
+
+			this->VariableAccessorClassMetadata = MakeShared<FNodeClassMetadata>(InVariableAccessorClassMetadata);
+			this->VariableAccessorClass = Metasound::Frontend::GenerateClass(*this->VariableAccessorClassMetadata, EMetasoundFrontendClassType::VariableAccessor);
+
+			this->VariableDeferredAccessorClassMetadata = MakeShared<FNodeClassMetadata>(InVariableDeferredAccessorClassMetadata);
+			this->VariableDeferredAccessorClass = Metasound::Frontend::GenerateClass(*this->VariableDeferredAccessorClassMetadata, EMetasoundFrontendClassType::VariableDeferredAccessor);
+		}
+
+		FORCENOINLINE void FDataTypeRegistryEntryBase::InitNodeClassesBaseConstructor(
+			const FNodeClassMetadata& InConstructorInputClassMetadata,
+			const FNodeClassMetadata& InConstructorOutputClassMetadata
+		)
+		{
+			this->ConstructorInputClassMetadata = MakeShared<FNodeClassMetadata>(InConstructorInputClassMetadata);
+			this->ConstructorInputClass = Metasound::Frontend::GenerateClass(*this->ConstructorInputClassMetadata, EMetasoundFrontendClassType::Input);
+			this->ConstructorOutputClassMetadata = MakeShared<FNodeClassMetadata>(InConstructorOutputClassMetadata);
+			this->ConstructorOutputClass = Metasound::Frontend::GenerateClass(*this->ConstructorOutputClassMetadata, EMetasoundFrontendClassType::Output);
+		}
 	}
 }
