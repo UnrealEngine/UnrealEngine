@@ -368,16 +368,25 @@ namespace Jupiter
 				{
 					builder.AddConsoleExporter();
 				}
-				builder.AddSource("UnrealCloudDDC", traceScyllaRequests ? "ScyllaDB" : "");
+				builder.AddSource("UnrealCloudDDC");
+
+				if (traceScyllaRequests)
+				{
+					builder.AddSource("ScyllaDB");
+				}
 			}).WithMetrics(builder =>
 			{
 				builder
-					.AddMeter("UnrealCloudDDC", traceScyllaRequests ? "ScyllaDB" : "")
+					.AddMeter("UnrealCloudDDC")
 					.AddOtlpExporter()
 					.AddAspNetCoreInstrumentation()
 					.AddHttpClientInstrumentation()
 					.AddRuntimeInstrumentation();
 
+				if (traceScyllaRequests)
+				{
+					builder.AddMeter("ScyllaDB");
+				}
 				if (useConsoleExporter)
 				{
 					builder.AddConsoleExporter();
