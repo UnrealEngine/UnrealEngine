@@ -87,6 +87,7 @@ namespace uba
 			table->GetValueAsBool(forceRemote, TC("ForceRemote"));
 			table->GetValueAsBool(forceNative, TC("ForceNative"));
 			table->GetValueAsU32(maxLocalProcessors, TC("MaxLocalProcessors"));
+			table->GetValueAsU32(maxParallelCacheQueries, TC("MaxParallelCacheQueries"));
 		}
 	}
 
@@ -94,6 +95,7 @@ namespace uba
 	Scheduler::Scheduler(const SchedulerCreateInfo& info)
 	:	m_session(info.session)
 	,	m_maxLocalProcessors(info.maxLocalProcessors != ~0u ? info.maxLocalProcessors : GetLogicalProcessorCount())
+	,	m_maxParallelCacheQueries(info.maxParallelCacheQueries)
 	,	m_updateThreadLoop(false)
 	,	m_enableProcessReuse(info.enableProcessReuse)
 	,	m_forceRemote(info.forceRemote)
@@ -131,6 +133,7 @@ namespace uba
 		m_loop = false;
 		m_updateThreadLoop.Set();
 		m_thread.Wait();
+		m_cacheDownloadThreads.clear();
 		m_session.WaitOnAllTasks();
 		SkipAllQueued();
 		Cleanup();
@@ -148,7 +151,7 @@ namespace uba
 		Vector<ProcessStartInfo2*> skipped;
 		SCOPED_FUTEX(m_processEntriesLock, lock);
 		for (auto& entry : m_processEntries)
-			if (entry.status < ProcessStatus_Running)
+			if (entry.status == ProcessStatus_QueuedForCache || entry.status == ProcessStatus_QueuedForRun)
 			{
 				entry.status = ProcessStatus_Skipped;
 				skipped.push_back(entry.info);
@@ -352,12 +355,8 @@ namespace uba
 
 	void Scheduler::HandleCacheMissed(u32 processIndex)
 	{
-		if (processIndex == ~0u)
-			return;
-
 		SCOPED_FUTEX(m_processEntriesLock, lock);
-		if (m_processEntries[processIndex].status != ProcessStatus_Running)
-			return;
+		UBA_ASSERT(m_processEntries[processIndex].status == ProcessStatus_DownloadingFromCache);
 		m_processEntries[processIndex].status = ProcessStatus_QueuedForRun;
 		m_processEntriesStart = Min(m_processEntriesStart, processIndex);
 		--m_activeCacheQueries;
@@ -408,7 +407,6 @@ namespace uba
 	u32 Scheduler::PopProcess(bool isLocal, ProcessStatus& outPrevStatus)
 	{
 		bool atMaxLocalWeight = m_activeLocalProcessWeight >= float(m_maxLocalProcessors);
-		bool atMaxCacheQueries = m_activeCacheQueries >= 16;
 		auto processEntries = m_processEntries.data();
 		bool allFinished = true;
 
@@ -416,11 +414,13 @@ namespace uba
 		{
 			auto& entry = processEntries[i];
 			auto status = entry.status;
+
+			// Check if we can move search starting point forward
 			if (status != ProcessStatus_QueuedForCache && status != ProcessStatus_QueuedForRun)
 			{
 				if (allFinished)
 				{
-					if (status != ProcessStatus_Running)
+					if (status != ProcessStatus_Running && status != ProcessStatus_DownloadingFromCache)
 						m_processEntriesStart = i;
 					else
 						allFinished = false;
@@ -429,20 +429,25 @@ namespace uba
 			}
 			allFinished = false;
 
-			if (isLocal)
+			
+			if (status == ProcessStatus_DownloadingFromCache)
+				continue;
+
+			if (status == ProcessStatus_QueuedForCache)
+			{
+				if (m_activeCacheQueries >= m_maxParallelCacheQueries)
+					continue;
+			}
+			else if (isLocal)
 			{
 				if (m_forceRemote && entry.canExecuteRemotely)
 					continue;
 				if (status == ProcessStatus_QueuedForRun && atMaxLocalWeight)
 					continue;
-				if (status == ProcessStatus_QueuedForCache && atMaxCacheQueries)
-					continue;
 			}
 			else
 			{
 				if (!entry.canExecuteRemotely)
-					continue;
-				if (status == ProcessStatus_QueuedForCache)
 					continue;
 			}
 
@@ -471,18 +476,65 @@ namespace uba
 			if (!canRun)
 				continue;
 
-			if (isLocal)
+			if (status != ProcessStatus_QueuedForCache)
 			{
-				if (status == ProcessStatus_QueuedForRun)
+				if (isLocal)
 					m_activeLocalProcessWeight += entry.info->weight;
-				else
-					++m_activeCacheQueries;
+
+				outPrevStatus = entry.status;
+				entry.status = ProcessStatus_Running;
+				return i;
 			}
 
-			outPrevStatus = entry.status;
-			entry.status = ProcessStatus_Running;
-			return i;
+			// Clear out existing download threads if they're done
+			FlushFinishedDownloadThreads();
+
+			++m_activeCacheQueries;
+
+			// Start download
+			entry.status = ProcessStatus_DownloadingFromCache;
+
+			m_cacheDownloadThreads.emplace_back([this, processIndex = i, info = entry.info]()
+				{
+					ProcessStartInfo2& si = *info;
+
+					CacheResult cacheResult;
+					bool isHit = false;
+					for (auto& cacheClient : m_cacheClients)
+					{
+						if (!cacheClient->FetchFromCache(cacheResult, si.rootsHandle, si.cacheBucketId, si) || !cacheResult.hit)
+							continue;
+
+						isHit = true;
+						auto process = new CachedProcess(si);
+						process->logLines.swap(cacheResult.logLines);
+						ProcessHandle ph(process);
+						ExitProcessInfo exitInfo;
+						exitInfo.scheduler = this;
+						exitInfo.startInfo = info;
+						exitInfo.isLocal = true;
+						exitInfo.processIndex = processIndex;
+						ExitProcess(exitInfo, *process, 0, true);
+						++m_cacheHitCount;
+						break;
+					}
+
+					if (!isHit)
+					{
+						HandleCacheMissed(processIndex);
+						++m_cacheMissCount;
+					}
+
+					StringBuffer<> str;
+					str.Appendf(TC("Hits %u Misses %u"), m_cacheHitCount.load(), m_cacheMissCount.load());
+					m_session.GetTrace().StatusUpdate(1, 6, str.data, LogEntryType_Info, nullptr);
+					return 0;
+
+				}, TC("UbaScheDlCach"));
+			continue;
 		}
+
+		FlushFinishedDownloadThreads();
 		return ~0u;
 	}
 
@@ -513,48 +565,6 @@ namespace uba
 
 			UpdateActiveProcessCounter(isLocal, 1);
 	
-			if (prevStatus == ProcessStatus_QueuedForCache)
-			{
-				// TODO: This should not use work manager since it is mostly waiting on network
-				m_session.GetServer().AddWork([this, indexToRun, info](const WorkContext&)
-					{
-						ProcessStartInfo2& si = *info;
-
-						CacheResult cacheResult;
-						bool isHit = false;
-						for (auto& cacheClient : m_cacheClients)
-						{
-							if (!cacheClient->FetchFromCache(cacheResult, si.rootsHandle, si.cacheBucketId, si) || !cacheResult.hit)
-								continue;
-
-							isHit = true;
-							auto process = new CachedProcess(si);
-							process->logLines.swap(cacheResult.logLines);
-							ProcessHandle ph(process);
-							ExitProcessInfo exitInfo;
-							exitInfo.scheduler = this;
-							exitInfo.startInfo = info;
-							exitInfo.isLocal = true;
-							exitInfo.processIndex = indexToRun;
-							ExitProcess(exitInfo, *process, 0, true);
-							++m_cacheHitCount;
-							break;
-						}
-
-						if (!isHit)
-						{
-							HandleCacheMissed(indexToRun);
-							++m_cacheMissCount;
-						}
-
-						StringBuffer<> str;
-						str.Appendf(TC("Hits %u Misses %u"), m_cacheHitCount.load(), m_cacheMissCount.load());
-						m_session.GetTrace().StatusUpdate(1, 6, str.data, LogEntryType_Info, nullptr);
-
-					}, 1, TC("DownloadCache"));
-				return true;
-			}
-
 			auto exitInfo = new ExitProcessInfo();
 			exitInfo->scheduler = this;
 			exitInfo->startInfo = info;
@@ -746,6 +756,16 @@ namespace uba
 			m_processFinished(handle);
 		++m_finishedProcesses;
 		m_session.UpdateProgress(m_totalProcesses, m_finishedProcesses, m_errorCount);
+	}
+
+	void Scheduler::FlushFinishedDownloadThreads()
+	{
+		while (!m_cacheDownloadThreads.empty())
+		{
+			if (!m_cacheDownloadThreads.front().Wait(0))
+				break;
+			m_cacheDownloadThreads.pop_front();
+		}
 	}
 
 	bool Scheduler::EnqueueFromFile(const tchar* yamlFilename, const Function<void(EnqueueProcessInfo&)>& enqueued)

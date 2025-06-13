@@ -27,6 +27,7 @@ namespace uba
 		CacheClient** cacheClients = nullptr; // Set cache clients for scheduler to use when building
 		u32 cacheClientCount = 0;
 		u32 maxLocalProcessors = ~0u; // Max local processors to use. ~0u means it will use all processors
+		u32 maxParallelCacheQueries = 16u; // Max number of parallel cache queries allowed
 		bool enableProcessReuse = false; // If this is true, the system will allow processes to be reused when they're asking for it.
 		bool forceRemote = false; // Force all processes that can run remotely to run remotely.
 		bool forceNative = false; // Force all processes to run native (not detoured)
@@ -89,6 +90,7 @@ namespace uba
 		enum ProcessStatus : u8
 		{
 			ProcessStatus_QueuedForCache,
+			ProcessStatus_DownloadingFromCache,
 			ProcessStatus_QueuedForRun,
 			ProcessStatus_Running,
 			ProcessStatus_Success,
@@ -111,9 +113,11 @@ namespace uba
 		void UpdateQueueCounter(int offset);
 		void UpdateActiveProcessCounter(bool isLocal, int offset);
 		void FinishProcess(const ProcessHandle& handle);
+		void FlushFinishedDownloadThreads();
 
 		SessionServer& m_session;
 		u32 m_maxLocalProcessors;
+		u32 m_maxParallelCacheQueries;
 		
 		struct ProcessEntry
 		{
@@ -155,6 +159,8 @@ namespace uba
 		Vector<CacheClient*> m_cacheClients;
 		Vector<RootPaths*> m_rootPaths;
 		bool m_writeToCache;
+
+		List<Thread> m_cacheDownloadThreads;
 
 		Scheduler(const Scheduler&) = delete;
 		void operator=(const Scheduler&) = delete;

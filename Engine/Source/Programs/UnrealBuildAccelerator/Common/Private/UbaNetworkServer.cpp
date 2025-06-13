@@ -893,7 +893,7 @@ namespace uba
 					Crypto::DestroyKey(cryptoKey);
 				done.Set();
 				return 0;
-			});
+			}, TC("UbaAddConSrv"));
 		
 		lock.Leave();
 		done.IsSet();
