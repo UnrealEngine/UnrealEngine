@@ -15,6 +15,8 @@
 #include "Utils.h"
 #include "WriteLog.h"
 
+#include <optional>
+
 namespace AutoRTFM
 {
 class FContext;
@@ -72,7 +74,7 @@ public:
 		Done,
 	};
 
-	void Initialize(FTransaction* Parent, bool bIsScoped, FStackRange StackRange);
+	void Initialize(FTransaction* InParent, bool bInIsStackScoped, FStackRange InStackRange);
 
 	// Clears the tracked transaction state and resets back to the default Uninitialized state.
 	void Reset();
@@ -100,6 +102,7 @@ public:
 
 	void DeferUntilCommit(TTask<void()>&&);
 	void DeferUntilAbort(TTask<void()>&&);
+	void DeferUntilComplete(TTask<void()>&&);
 	void PushDeferUntilCommitHandler(const void* Key, TTask<void()>&&);
 	void PopDeferUntilCommitHandler(const void* Key);
 	void PopAllDeferUntilCommitHandlers(const void* Key);
@@ -208,6 +211,9 @@ private:
 
 	// Abort tasks run on abort in reverse order.
 	FTaskArray AbortTasks;
+
+	// Completion tasks run at the end of the transaction, in forward order.
+	std::optional<FTaskArray> CompletionTasks;
 
 	// If a call to `PopOnCommitHandler` could not find a commit to pop, it is deferred
 	// and tried again on the parent transaction.

@@ -13,11 +13,10 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 
 namespace AutoRTFM
 {
-	
+
 void FTransaction::Resurrect(FContext* const InContext)
 {
 	AUTORTFM_ASSERT(Context == InContext)
@@ -43,8 +42,8 @@ FTransaction** FTransaction::GetIntrusiveAddress()
 	return &Parent;
 }
 
-FTransaction::FTransaction(FContext* Context)
-    : Context(Context)
+FTransaction::FTransaction(FContext* InContext)
+    : Context(InContext)
 	, CommitTasks(Context->GetTaskPool())
 	, AbortTasks(Context->GetTaskPool())
 {
@@ -56,18 +55,23 @@ FTransaction::~FTransaction()
 	Suppress();
 }
 
-void FTransaction::Initialize(FTransaction* Parent_, bool bIsStackScoped_, FStackRange StackRange_)
+void FTransaction::Initialize(FTransaction* InParent, bool bInIsStackScoped, FStackRange InStackRange)
 {
 	AUTORTFM_ASSERT(CurrentState == EState::Uninitialized);
 
-	Parent = Parent_;
-	bIsStackScoped = bIsStackScoped_;
-	StackRange = StackRange_;
+	Parent = InParent;
+	bIsStackScoped = bInIsStackScoped;
+	StackRange = InStackRange;
 
-	// For stats, record the nested depth of the transaction.
 	if (Parent)
 	{
+		// For stats, record the nested depth of the transaction.
 		StatDepth = Parent->StatDepth + 1;
+	}
+	else
+	{
+		// Root-level transactions require a completion task list.
+		CompletionTasks.emplace(Context->GetTaskPool());
 	}
 
 	Stats.Collect<EStatsKind::AverageTransactionDepth>(StatDepth);
@@ -80,6 +84,12 @@ void FTransaction::Reset()
 
 	CommitTasks.Reset();
 	AbortTasks.Reset();
+	if (CompletionTasks != std::nullopt)
+	{
+		CompletionTasks->Reset();
+		CompletionTasks = std::nullopt;
+	}
+
 	HitSet.Reset();
 	NewMemoryTracker.Reset();
 	WriteLog.Reset();
@@ -103,6 +113,7 @@ bool FTransaction::IsFresh() const
         && WriteLog.IsEmpty()
         && CommitTasks.IsEmpty()
         && AbortTasks.IsEmpty()
+		&& (CompletionTasks == std::nullopt || CompletionTasks->IsEmpty())
         && !IsDone()
 		&& DeferredPopOnCommitHandlers.IsEmpty()
 		&& DeferredPopOnAbortHandlers.IsEmpty()
@@ -160,6 +171,12 @@ void FTransaction::AbortWithoutThrowing()
 	}
 	else
 	{
+		// Completion tasks don't use memory validation; by definition, they happen after the transaction is over.
+		CompletionTasks->RemoveEachForward([&](TTask<void()>& Task)
+		{ 
+			Task();
+		});
+
 		AUTORTFM_ASSERT(Context->IsAborting());
 	}
 }
@@ -303,6 +320,7 @@ void FTransaction::Undo()
 void FTransaction::CommitNested()
 {
     AUTORTFM_ASSERT(Parent);
+    AUTORTFM_ASSERT(CompletionTasks == std::nullopt);
 
 	// We need to pass our write log to our parent transaction, but with care!
 	// We need to discard any writes if the memory location is on the parent
@@ -381,6 +399,11 @@ bool FTransaction::AttemptToCommitOuterNest()
     AbortTasks.Reset();
 
     CommitTasks.RemoveEachForward([] (TTask<void()>& Task)
+    { 
+        Task();
+    });
+
+    CompletionTasks->RemoveEachForward([] (TTask<void()>& Task)
     { 
         Task();
     });

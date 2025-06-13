@@ -531,6 +531,7 @@ namespace ForTheRuntime
 	UE_AUTORTFM_API void CascadingRetryTransactionInternal(TTask<void()>&& RunAfterAbortBeforeRetryWork);
 	UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);
 	UE_AUTORTFM_API void OnAbortInternal(TTask<void()>&& Work);
+	UE_AUTORTFM_API void OnCompleteInternal(TTask<void()>&& Work);
 	UE_AUTORTFM_API void PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work);
 	UE_AUTORTFM_API void PopOnCommitHandlerInternal(const void* Key);
 	UE_AUTORTFM_API void PopAllOnCommitHandlersInternal(const void* Key);
@@ -882,9 +883,10 @@ template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void CascadingRetryTr
 #endif
 
 #if UE_AUTORTFM
-// Have some work happen when this transaction commits. For nested transactions,
-// this just adds the work to the work deferred until the outer nest's commit.
-// If this is called outside a transaction or from an open nest then the work
+// Have some work happen when this transaction commits. 
+// In a nested transaction, the work is deferred until the outermost nest is committed;
+// at that point, the worklist is run in FIFO order.
+// If this is called outside a transaction or from an open nest, then the work
 // happens immediately.
 template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnCommit(FunctorType&& Work)
 {
@@ -898,16 +900,13 @@ template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnCommit(Functor
 	}
 }
 #else
-// Have some work happen when this transaction commits. For nested transactions,
-// this just adds the work to the work deferred until the outer nest's commit.
-// If this is called outside a transaction or from an open nest then the work
-// happens immediately.
 template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnCommit(FunctorType&& Work) { Work(); }
 #endif
 
 #if UE_AUTORTFM
-// Have some work happen when this transaction aborts. If this is called
-// outside a transaction or from an open nest then the work is ignored.
+// Have some work happen when this transaction aborts.
+// If an abort occurs, the work list is run in LIFO order.
+// If this is called outside a transaction or from an open nest then the work is ignored.
 template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnAbort(FunctorType&& Work)
 {
 	if (autortfm_is_closed())
@@ -916,9 +915,24 @@ template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnAbort(FunctorT
 	}
 }
 #else
-// Have some work happen when this transaction aborts. If this is called
-// outside a transaction or from an open nest then the work is ignored.
 template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnAbort(FunctorType&&) {}
+#endif
+
+#if UE_AUTORTFM
+// Have some work happen when the transaction completes, whether that transaction is committed or aborted.
+// In a nested transaction, the work is deferred until the very end of the outermost nest, right before
+// the end of the transaction.
+// The worklist is run in FIFO order, after the OnCommit or OnAbort worklist has finished.
+// If this is called outside a transaction or from an open nest, then the work is ignored.
+template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnComplete(FunctorType&& Work)
+{
+	if (autortfm_is_closed())
+	{
+		ForTheRuntime::OnCompleteInternal(std::forward<FunctorType>(Work));
+	}
+}
+#else
+template<typename FunctorType> UE_AUTORTFM_CRITICAL_INLINE void OnComplete(FunctorType&&) {}
 #endif
 
 #if UE_AUTORTFM
