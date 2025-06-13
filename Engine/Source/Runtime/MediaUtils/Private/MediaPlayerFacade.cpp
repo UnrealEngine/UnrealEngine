@@ -2318,7 +2318,9 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 #if !UE_BUILD_SHIPPING
 					Url = Player->GetUrl();
 #endif // !UE_BUILD_SHIPPING
-					UE_LOG(LogMediaUtils, Error, TEXT("Blocking media playback timed out. Disabling it for this playback session. URL:%s"),
+					UE_LOG(LogMediaUtils, Error, TEXT("Blocking media playback timed out on range [%s (seq:%d, loop:%d), %s (seq:%d, loop:%d)]. Disabling it for this playback session. URL:%s"),
+						*TimeRange.GetLowerBoundValue().Time.ToString(TEXT("%h:%m:%s.%t")), TimeRange.GetLowerBoundValue().GetSequenceIndex(), TimeRange.GetLowerBoundValue().GetLoopIndex(),
+						*TimeRange.GetUpperBoundValue().Time.ToString(TEXT("%h:%m:%s.%t")), TimeRange.GetUpperBoundValue().GetSequenceIndex(), TimeRange.GetUpperBoundValue().GetLoopIndex(),
 						*Url);
 					BlockOnRangeDisabled = true;
 					break;
@@ -2609,9 +2611,11 @@ void FMediaPlayerFacade::ExecuteNextSeek()
 {
 	if (NextSeekTime.IsSet() && !IsSeeking())
 	{
+		UE_LOG(LogMediaUtils, Verbose, TEXT("PlayerFacade: Internal Seek at %s."), *NextSeekTime.GetValue().ToString(TEXT("%h:%m:%s.%t")));
+
 		if (!Seek(NextSeekTime.GetValue()))
 		{
-			// todo: signal error for failed seek.
+			UE_LOG(LogMediaUtils, Error, TEXT("PlayerFacade: Failed Internal Seek at %s."), *NextSeekTime.GetValue().ToString(TEXT("%h:%m:%s.%t")));
 		}
 	}
 }
@@ -3276,6 +3280,19 @@ bool FMediaPlayerFacade::ProcessVideoSamples(IMediaSamples& Samples, const TRang
 
 		FMediaTimeStamp SampleTime = Sample->GetTime();
 		TRange<FMediaTimeStamp> SampleTimeRange(SampleTime, SampleTime + Sample->GetDuration());
+
+#if !NO_LOGGING
+		if (VideoSampleSinks.IsEmpty())
+		{
+			UE_LOG(LogMediaUtils, Verbose, TEXT("PlayerFacade: No Video Sample Sinks available, Dropping Sample %s Sequence %d Loop %d"),
+				*SampleTime.GetTime().ToString(TEXT("%h:%m:%s.%t")), SampleTime.GetSequenceIndex(), SampleTime.GetLoopIndex());
+		}
+		else
+		{
+			UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Enqueuing Sample %s Sequence %d Loop %d"),
+				*SampleTime.GetTime().ToString(TEXT("%h:%m:%s.%t")), SampleTime.GetSequenceIndex(), SampleTime.GetLoopIndex());
+		}
+#endif
 
 		// Enqueue the sample to render
 		// (we use a queue to stay compatible with existing structure and older sinks - new sinks will read this single entry right away on the gamethread
