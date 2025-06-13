@@ -46,6 +46,7 @@
 #include "UObject/CoreRedirects.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/RemoteObjectTransfer.h"
+#include "UObject/TestUninitializedScriptStructMembersTest.h"
 #include "Internationalization/PolyglotTextData.h"
 #include "Serialization/ArchiveScriptReferenceCollector.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
@@ -83,8 +84,6 @@
 
 DEFINE_LOG_CATEGORY(LogScriptSerialization);
 DEFINE_LOG_CATEGORY(LogClass);
-
-UE_IMPLEMENT_STRUCT("/Script/CoreUObject", TestUninitializedScriptStructMembersTest);
 
 LLM_DEFINE_TAG(UObject_UClass);
 
@@ -603,12 +602,6 @@ void UField::SetAssociatedFField(FField* InField)
 	check(false); // unsupported for this type
 }
 #endif // WITH_EDITORONLY_DATA
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UField, UObject,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UField, Next) });
-	}
-);
 
 
 
@@ -1352,7 +1345,7 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 		// Resolve any redirects if necessary
 		if (bUseRedirects && !UnderlyingArchive.HasAnyPortFlags(PPF_DuplicateForPIE | PPF_Duplicate))
 		{
-			for (UStruct* CheckStruct = GetOwnerStruct(); CheckStruct; CheckStruct = CheckStruct->GetSuperStruct())
+			for (UStruct* CheckStruct : GetOwnerStruct()->GetSuperStructIterator())
 			{
 				FName NewTagName = FProperty::FindRedirectedPropertyName(CheckStruct, PropertyName);
 				if (!NewTagName.IsNone())
@@ -1684,7 +1677,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 					// No need to check redirects on platforms where everything is cooked. Always check for save games
 					if (bUseRedirects && !UnderlyingArchive.HasAnyPortFlags(PPF_DuplicateForPIE | PPF_Duplicate))
 					{
-						for (UStruct* CheckStruct = GetOwnerStruct(); CheckStruct; CheckStruct = CheckStruct->GetSuperStruct())
+						for (UStruct* CheckStruct : GetOwnerStruct()->GetSuperStructIterator())
 						{
 							FName NewTagName = FProperty::FindRedirectedPropertyName(CheckStruct, Tag.Name);
 							if (!NewTagName.IsNone())
@@ -2283,7 +2276,7 @@ void UStruct::Serialize(FArchive& Ar)
 	UStruct* SuperStructBefore = GetSuperStruct();
 #endif
 
-	Ar << SuperStruct.GetAccessTrackedObjectPtr();
+	Ar << SuperStruct;
 
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
 	if (Ar.IsLoading())
@@ -2515,7 +2508,7 @@ void UStruct::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collect
 	if( GIsEditor )
 	{
 		// Required by the unified GC when running in the editor
-		Collector.AddReferencedObject( This->SuperStruct.GetAccessTrackedObjectPtr(), This );
+		Collector.AddReferencedObject( This->SuperStruct, This );
 		Collector.AddReferencedObject( This->Children, This );
 		Collector.AddReferencedObjects(This->ScriptAndPropertyObjectReferences, This);
 	}
@@ -2556,23 +2549,20 @@ FString UStruct::GetAuthoredNameForField(const FField* Field) const
 bool UStruct::GetBoolMetaDataHierarchical(const FName& Key) const
 {
 	bool bResult = false;
-	const UStruct* TestStruct = this;
-	while( TestStruct )
+	for(const UStruct* TestStruct : GetSuperStructIterator())
 	{
 		if( TestStruct->HasMetaData(Key) )
 		{
 			bResult = TestStruct->GetBoolMetaData(Key);
 			break;
 		}
-
-		TestStruct = TestStruct->SuperStruct;
 	}
 	return bResult;
 }
 
 bool UStruct::GetStringMetaDataHierarchical(const FName& Key, FString* OutValue) const
 {
-	for (const UStruct* TestStruct = this; TestStruct != nullptr; TestStruct = TestStruct->GetSuperStruct())
+	for (const UStruct* TestStruct : GetSuperStructIterator())
 	{
 		if (const FString* FoundMetaData = TestStruct->FindMetaData(Key))
 		{
@@ -2590,7 +2580,7 @@ bool UStruct::GetStringMetaDataHierarchical(const FName& Key, FString* OutValue)
 
 const UStruct* UStruct::HasMetaDataHierarchical(const FName& Key) const
 {
-	for (const UStruct* TestStruct = this; TestStruct != nullptr; TestStruct = TestStruct->GetSuperStruct())
+	for (const UStruct* TestStruct : GetSuperStructIterator())
 	{
 		if (TestStruct->HasMetaData(Key))
 		{
@@ -2711,16 +2701,6 @@ void UStruct::InstanceSubobjectTemplates( TNotNull<void*> Data, void const* Defa
 	}
 }
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UStruct, UField,
-	{
-		Class->CppClassStaticFunctions = UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(UStruct);
-
-		// Note: None of the *Link members need to be emitted, as they only contain properties
-		// that are in the Children chain or SuperStruct->Children chains.
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UStruct, SuperStruct), UE_GC_MEMBER(UStruct, Children), UE_GC_MEMBER(UStruct, ScriptAndPropertyObjectReferences) });
-	}
-);
-
 void UStruct::TagSubobjects(EObjectFlags NewFlags)
 {
 	Super::TagSubobjects(NewFlags);
@@ -2754,7 +2734,8 @@ bool UStruct::IsChildOf( const UStruct* SomeBase ) const
 	}
 
 	bool bOldResult = false;
-	for ( const UStruct* TempStruct=this; TempStruct; TempStruct=TempStruct->GetSuperStruct() )
+	// Avoid access tracking when traversing supers to reduce costs in cooking
+	for (const UStruct* TempStruct : GetSuperStructIterator())
 	{
 		if ( TempStruct == SomeBase )
 		{
@@ -4248,7 +4229,7 @@ int32 FStructUtils::AttemptToFindUninitializedScriptStructMembers()
 
 	int32 UninitializedScriptStructMemberCount = 0;
 	int32 UninitializedObjectPropertyCount = 0;
-	UScriptStruct* TestUninitializedScriptStructMembersTestStruct = TBaseStructure<FTestUninitializedScriptStructMembersTest>::Get();
+	UScriptStruct* TestUninitializedScriptStructMembersTestStruct = StaticStruct<FTestUninitializedScriptStructMembersTest>();
 	check(TestUninitializedScriptStructMembersTestStruct != nullptr);
 	
 	{
@@ -4383,6 +4364,33 @@ bool FAutomationTestAttemptToFindUninitializedScriptStructMembers::RunTest(const
 		return true;
 	}
 }
+
+#if WITH_TESTS
+#include "Tests/TestHarnessAdapter.h"
+#if WITH_LOW_LEVEL_TESTS
+#include "TestCommon/Expectations.h"
+#endif
+
+TEST_CASE_NAMED(FTestUninitializedStructMemberTest, "System::CoreUObject::ScriptStruct::UninitializedMemberTest", "[CoreUObject]")
+{
+	const void* BadPointer = (void*)0xFEFEFEFEFEFEFEFEull;
+	UScriptStruct* TestUninitializedScriptStructMembersTestStruct = StaticStruct<FTestUninitializedScriptStructMembersTest>();
+
+	// First test if the tests aren't broken
+	FScriptStructTestWrapper WrapperFE(TestUninitializedScriptStructMembersTestStruct, 0xFE);
+	const FObjectProperty* UninitializedProperty = CastFieldChecked<const FObjectProperty>(TestUninitializedScriptStructMembersTestStruct->FindPropertyByName(TEXT("UninitializedObjectReference")));
+	const FObjectProperty* InitializedProperty = CastFieldChecked<const FObjectProperty>(TestUninitializedScriptStructMembersTestStruct->FindPropertyByName(TEXT("InitializedObjectReference")));
+	
+	//using reinterpret_cast to avoid any methods of TObjectPtr being invoked
+	const TObjectPtr<UObject>* UninitializedPropValue = UninitializedProperty->GetPropertyValuePtr_InContainer(WrapperFE.GetData());
+	const void* const* RawValue = reinterpret_cast<const void* const*>(UninitializedPropValue);
+	CHECK_MESSAGE("FTestUninitializedScriptStructMembersTest::UninitializedObjectReference should be BadPointer value", *RawValue == BadPointer);
+
+	const TObjectPtr<UObject>* InitializedPropValue = InitializedProperty->GetPropertyValuePtr_InContainer(WrapperFE.GetData());
+	RawValue = reinterpret_cast<const void* const*>(InitializedPropValue);
+	CHECK_MESSAGE("FTestUninitializedScriptStructMembersTest::InitializedObjectReference should be null", *RawValue == nullptr);
+}
+#endif
 
 #if WITH_METADATA
 /** 
@@ -4769,10 +4777,6 @@ bool FTestUndeclaredScriptStructObjectReferencesTest::Serialize(FArchive& Ar)
 	return true;
 }
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UScriptStruct, UStruct,
-	{
-	}
-);
 
 /*-----------------------------------------------------------------------------
 	UClass implementation.
@@ -5692,7 +5696,7 @@ FTopLevelAssetPath UClass::GetReinstancedClassPathName() const
 		delete [] StructBaseChainArray;
 
 		int32 Depth = 0;
-		for (UStruct* Ptr = static_cast<UStruct*>(this); Ptr; Ptr = Ptr->GetSuperStruct())
+		for (UStruct* Ptr : static_cast<UStruct*>(this)->GetSuperStructIterator())
 		{
 			++Depth;
 		}
@@ -5700,7 +5704,7 @@ FTopLevelAssetPath UClass::GetReinstancedClassPathName() const
 		FStructBaseChain** Bases = new FStructBaseChain*[Depth];
 		{
 			FStructBaseChain** Base = Bases + Depth;
-			for (UStruct* Ptr = static_cast<UStruct*>(this); Ptr; Ptr = Ptr->GetSuperStruct())
+			for (UStruct* Ptr : static_cast<UStruct*>(this)->GetSuperStructIterator())
 			{
 				*--Base = Ptr;
 			}
@@ -7331,24 +7335,6 @@ bool UClass::CanCreateInstanceDataObject() const
 }
 #endif
 
-#if WITH_EDITORONLY_DATA
-#define UCLASS_EDITOR_GC_MEMBERS UE_GC_MEMBER(UClass, ClassGeneratedBy)
-#else
-#define UCLASS_EDITOR_GC_MEMBERS
-#endif
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UClass, UStruct,
-	{
-		Class->CppClassStaticFunctions = UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(UClass);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UE::GC::DeclareIntrinsicMembers(Class, {	UE_GC_MEMBER(UClass, ClassDefaultObject),
-													UE_GC_MEMBER(UClass, ClassWithin), 
-													UE_GC_MEMBER(UClass, NetFields),
-													UCLASS_EDITOR_GC_MEMBERS} );
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-);
-
 void GetPrivateStaticClassBody(
 	const TCHAR* PackageName,
 	const TCHAR* Name,
@@ -7917,18 +7903,6 @@ UScriptStruct* TBaseStructure<FInt32Interval>::Get()
 	return ScriptStruct;
 }
 
-UScriptStruct* TBaseStructure<FPrimaryAssetType>::Get()
-{
-	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("PrimaryAssetType"));
-	return ScriptStruct;
-}
-
-UScriptStruct* TBaseStructure<FPrimaryAssetId>::Get()
-{
-	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("PrimaryAssetId"));
-	return ScriptStruct;
-}
-
 UScriptStruct* TBaseStructure<FPolyglotTextData>::Get()
 {
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("PolyglotTextData"));
@@ -7956,13 +7930,6 @@ UScriptStruct* TBaseStructure<FFrameTime>::Get()
 UScriptStruct* TBaseStructure<FFrameRate>::Get()
 {
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("FrameRate"));
-	return ScriptStruct;
-}
-
-
-UScriptStruct* TBaseStructure<FTestUninitializedScriptStructMembersTest>::Get()
-{
-	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("TestUninitializedScriptStructMembersTest"));
 	return ScriptStruct;
 }
 
@@ -8047,11 +8014,6 @@ UE_DEFINE_CORE_VARIANT_TYPE(Ray3,		Ray);
 UE_DEFINE_CORE_VARIANT_TYPE(Sphere3,	Sphere);
 	
 #undef UE_DEFINE_CORE_VARIANT_TYPE
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UFunction, UStruct,
-	{
-	}
-);
 
 UDelegateFunction::UDelegateFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags, SIZE_T ParamsSize)
 	: UFunction(ObjectInitializer, InSuperFunction, InFunctionFlags, ParamsSize)

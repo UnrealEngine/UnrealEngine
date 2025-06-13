@@ -769,6 +769,16 @@ public:
 		Slot << ObjectPtr;
 	}
 
+	TObjectPtr<T>& GetAccessTrackedObjectPtr() 
+	{
+		return *this;
+	}
+
+	const TObjectPtr<T>& GetAccessTrackedObjectPtr() const
+	{
+		return *this;
+	}
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	[[nodiscard]] FORCEINLINE FRemoteObjectId GetRemoteId() const
 	{

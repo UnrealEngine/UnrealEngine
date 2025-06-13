@@ -41,6 +41,8 @@
 #include "Cooker/BuildResultDependenciesMap.h"
 #endif
 
+#include "Package.generated.h"
+
 class Error;
 class FArchive;
 class FLinkerLoad;
@@ -209,9 +211,11 @@ enum class EAssetAccessSpecifier : uint8
 * A package.
 */
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Required for auto-generated functions referencing PackageFlags
+UCLASS(MinimalAPI, Config=Engine)
 class UPackage : public UObject
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_NO_CTOR_NO_VTABLE_CTOR(UPackage, UObject, 0, TEXT("/Script/CoreUObject"), CASTCLASS_UPackage, COREUOBJECT_API)
+	GENERATED_BODY()
+
 	/** DO NOT USE. This constructor is for internal usage only for hot-reload purposes. */
 	UPackage(FVTableHelper& Helper)
 		: Super(Helper)
@@ -222,7 +226,7 @@ class UPackage : public UObject
 
 public:
 
-	UPackage(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get())
+	COREUOBJECT_API UPackage(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get())
 		: Super(ObjectInitializer)
 	{
 	}

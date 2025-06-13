@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/StructOpsTypeTraits.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Object.h"
@@ -20,6 +21,8 @@
 #include "LocalVertexFactory.h"
 #include "Templates/UniquePtr.h"
 #include "StaticMeshResources.h"
+
+#include "Model.generated.h"
 
 class AActor;
 class ABrush;
@@ -203,8 +206,12 @@ struct FLeaf
 // are stored along with Bsp nodes, since several nodes which lie in the
 // same plane may reference the same poly.
 //
+USTRUCT()
 struct FBspSurf
 {
+	GENERATED_BODY()
+
+	UPROPERTY()
 	TObjectPtr<UMaterialInterface>	Material;		// 4 Material.
 	uint32							PolyFlags;		// 4 Polygon flags.
 	int32							pBase;			// 4 Polygon & texture base point index (where U,V==0,0).
@@ -212,6 +219,7 @@ struct FBspSurf
 	int32							vTextureU;		// 4 Texture U-vector index.
 	int32							vTextureV;		// 4 Texture V-vector index.
 	int32							iBrushPoly;		// 4 Editor brush polygon index.
+	UPROPERTY()
 	TObjectPtr<ABrush>				Actor;			// 4 Brush actor owning this Bsp surface.
 	FPlane4f						Plane;			// 16 The plane this surface lies on.
 	float							LightMapScale;	// 4 The number of units/lightmap texel on this surface.
@@ -388,15 +396,16 @@ struct FNodeGroup
 
 enum {MAX_NODES  = 65536};
 enum {MAX_POINTS = 128000};
+UCLASS(MinimalAPI)
 class UModel : public UObject
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_NO_CTOR_NO_VTABLE_CTOR(UModel, UObject, 0, TEXT("/Script/Engine"), CASTCLASS_None, ENGINE_API)
-
-	/** DO NOT USE. This constructor is for internal usage only for hot-reload purposes. */
+	GENERATED_BODY()
+public:
 	UModel(FVTableHelper& Helper);
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	// Arrays and subobjects.
+	UPROPERTY(SkipSerialization)
 	TObjectPtr<UPolys>						Polys;
 #endif // WITH_EDITOR
 
@@ -404,6 +413,8 @@ class UModel : public UObject
 	TArray<FVert>			Verts;
 	TArray<FVector3f>			Vectors;
 	TArray<FVector3f>			Points;
+
+	UPROPERTY(SkipSerialization)
 	TArray<FBspSurf>		Surfs;
 
 #if WITH_EDITOR

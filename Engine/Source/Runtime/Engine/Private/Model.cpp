@@ -601,21 +601,6 @@ void UModel::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	}
 }
 
-#if WITH_EDITOR
-#define UMODEL_EDITOR_GC_MEMBERS UE_GC_MEMBER(UModel, Polys), 
-#else
-#define UMODEL_EDITOR_GC_MEMBERS
-#endif
-
-IMPLEMENT_INTRINSIC_CLASS(UModel, ENGINE_API, UObject, CORE_API, "/Script/Engine",
-	{
-		Class->CppClassStaticFunctions = UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(UModel);
-
-		UE::GC::TSchemaBuilder<FBspSurf> SurfSchema({ UE_GC_MEMBER(FBspSurf, Material), UE_GC_MEMBER(FBspSurf, Actor) });
-		UE::GC::DeclareIntrinsicMembers(Class, { UMODEL_EDITOR_GC_MEMBERS UE_GC_MEMBER(UModel, Surfs, SurfSchema) });
-	}
-);
-
 /*---------------------------------------------------------------------------------------
 	UModel implementation.
 ---------------------------------------------------------------------------------------*/

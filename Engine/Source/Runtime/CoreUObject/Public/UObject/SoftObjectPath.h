@@ -749,20 +749,28 @@ struct FSoftObjectPathSerializationScope
 };
 
 /** Structure for file paths that are displayed in the editor with a picker UI. */
+USTRUCT(BlueprintType)
 struct FFilePath
 {
+	GENERATED_BODY()
+
 	/**
 	 * The path to the file.
 	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = FilePath)
 	FString FilePath;
 };
 
 /** Structure for directory paths that are displayed in the editor with a picker UI. */
+USTRUCT(BlueprintType)
 struct FDirectoryPath
 {
+	GENERATED_BODY()
+
 	/**
 	 * The path to the directory.
 	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Path)
 	FString Path;
 };
 

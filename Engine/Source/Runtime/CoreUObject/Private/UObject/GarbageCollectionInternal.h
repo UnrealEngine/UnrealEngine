@@ -8,8 +8,11 @@
 
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
+#include "UObject/Object.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/GCScopeLock.h"
+
+#include "GarbageCollectionInternal.generated.h"
 
 extern FGCCSyncObject* GGCSingleton;
 
@@ -18,3 +21,11 @@ FORCEINLINE bool IsGarbageCollectionWaiting()
 {
 	return GGCSingleton->IsGCWaiting();
 }
+
+/** Dummy class to represent GC barrier inside of GC history object graph */
+UCLASS(Transient)
+class UGCBarrier : public UObject
+{
+    GENERATED_BODY()
+public:
+};

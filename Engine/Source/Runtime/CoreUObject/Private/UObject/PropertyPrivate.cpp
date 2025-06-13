@@ -116,10 +116,6 @@ void UProperty::SetAssociatedFField(FField* InField)
 #endif // WITH_EDITORONLY_DATA
 
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UProperty, UField,
-	{
-	}
-);
 
 
 
@@ -154,51 +150,16 @@ void UEnumProperty::Serialize(FArchive& Ar)
 	}
 }
 
-void UEnumProperty::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	UEnumProperty* This = CastChecked<UEnumProperty>(InThis);
-	Collector.AddReferencedObject(This->Enum, This);
-	Collector.AddReferencedObject(This->UnderlyingProp, This);
-	Super::AddReferencedObjects(InThis, Collector);
-}
-
-namespace UE::CoreUObject::Private
-{
-	struct FEnumPropertyFriend
-	{
-		static const int32 EnumOffset = STRUCT_OFFSET(UEnumProperty, Enum);
-		static const int32 UnderlyingPropOffset = STRUCT_OFFSET(UEnumProperty, UnderlyingProp);
-	};
-}
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UEnumProperty, UProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UEnumProperty, Enum), UE_GC_MEMBER(UEnumProperty, UnderlyingProp) });
-	}
-);
-
 void UArrayProperty::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar << Inner;
 	checkSlow(Inner || HasAnyFlags(RF_ClassDefaultObject) || !IsValidChecked(this));
 }
-void UArrayProperty::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	UArrayProperty* This = CastChecked<UArrayProperty>(InThis);
-	Collector.AddReferencedObject(This->Inner, This);
-	Super::AddReferencedObjects(This, Collector);
-}
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UArrayProperty, UProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UArrayProperty, Inner) });
-
-		// Ensure that TArray and FScriptArray are interchangeable, as FScriptArray will be used to access a native array property
-		// from script that is declared as a TArray in C++.
-		static_assert(sizeof(FScriptArray) == sizeof(TArray<uint8>), "FScriptArray and TArray<uint8> must be interchangable.");
-	}
-);
+// Ensure that TArray and FScriptArray are interchangeable, as FScriptArray will be used to access a native array property
+// from script that is declared as a TArray in C++.
+static_assert(sizeof(FScriptArray) == sizeof(TArray<uint8>), "FScriptArray and TArray<uint8> must be interchangable.");
 
 
 void UObjectPropertyBase::BeginDestroy()
@@ -245,18 +206,6 @@ void UObjectPropertyBase::SetPropertyClass(UClass* NewPropertyClass)
 }
 #endif // USE_UPROPERTY_LOAD_DEFERRING
 
-void UObjectPropertyBase::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	UObjectPropertyBase* This = CastChecked<UObjectPropertyBase>(InThis);
-	Collector.AddReferencedObject(This->PropertyClass, This);
-	Super::AddReferencedObjects(This, Collector);
-}
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectPropertyBase, UProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UObjectProperty, PropertyClass) });
-	}
-);
 
 
 UBoolProperty::UBoolProperty(const FObjectInitializer& ObjectInitializer)
@@ -346,11 +295,6 @@ void UBoolProperty::Serialize(FArchive& Ar)
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UBoolProperty, UProperty,
-	{
-	}
-);
-
 void UByteProperty::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
@@ -360,18 +304,6 @@ void UByteProperty::Serialize(FArchive& Ar)
 		Ar.Preload(Enum);
 	}
 }
-void UByteProperty::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	UByteProperty* This = CastChecked<UByteProperty>(InThis);
-	Collector.AddReferencedObject(This->Enum, This);
-	Super::AddReferencedObjects(This, Collector);
-}
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UByteProperty, UNumericProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UByteProperty, Enum) });
-	}
-);
 
 void UClassProperty::BeginDestroy()
 {
@@ -429,19 +361,6 @@ void UClassProperty::SetMetaClass(UClass* NewMetaClass)
 }
 #endif // USE_UPROPERTY_LOAD_DEFERRING
 
-void UClassProperty::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	UClassProperty* This = CastChecked<UClassProperty>(InThis);
-	Collector.AddReferencedObject(This->MetaClass, This);
-	Super::AddReferencedObjects(This, Collector);
-}
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UClassProperty, UObjectProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UClassProperty, MetaClass) });
-	}
-);
-
 void UDelegateProperty::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
@@ -471,42 +390,8 @@ void UDelegateProperty::BeginDestroy()
 }
 
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UDelegateProperty, UProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UDelegateProperty, SignatureFunction) });
-	}
-);
 
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UDoubleProperty, UNumericProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UFloatProperty, UNumericProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UIntProperty, UNumericProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UInt8Property, UNumericProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UInt16Property, UNumericProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UInt64Property, UNumericProperty,
-	{
-	}
-);
 
 void UInterfaceProperty::BeginDestroy()
 {
@@ -565,24 +450,6 @@ void UInterfaceProperty::SetInterfaceClass(UClass* NewInterfaceClass)
 }
 #endif // USE_UPROPERTY_LOAD_DEFERRING
 
-void UInterfaceProperty::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	UInterfaceProperty* This = CastChecked<UInterfaceProperty>(InThis);
-	Collector.AddReferencedObject(This->InterfaceClass, This);
-	Super::AddReferencedObjects(This, Collector);
-}
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UInterfaceProperty, UProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UInterfaceProperty, InterfaceClass) });
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(ULazyObjectProperty, UObjectPropertyBase,
-	{
-	}
-);
-
 
 UMapProperty::UMapProperty(const FObjectInitializer& ObjectInitializer, ECppProperty, int32 InOffset, EPropertyFlags InFlags)
 	: UProperty(ObjectInitializer, EC_CppProperty, InOffset, InFlags)
@@ -599,25 +466,9 @@ void UMapProperty::Serialize(FArchive& Ar)
 	Ar << ValueProp;
 }
 
-void UMapProperty::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	UMapProperty* This = CastChecked<UMapProperty>(InThis);
-
-	Collector.AddReferencedObject(This->KeyProp, This);
-	Collector.AddReferencedObject(This->ValueProp, This);
-
-	Super::AddReferencedObjects(This, Collector);
-}
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UMapProperty, UProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UMapProperty, KeyProp), UE_GC_MEMBER(UMapProperty, ValueProp) });
-
-		// Ensure that TArray and FScriptMap are interchangeable, as FScriptMap will be used to access a native array property
-		// from script that is declared as a TArray in C++.
-		static_assert(sizeof(FScriptMap) == sizeof(TMap<uint32, uint8>), "FScriptMap and TMap<uint32, uint8> must be interchangable.");
-	}
-);
+// Ensure that TArray and FScriptMap are interchangeable, as FScriptMap will be used to access a native array property
+// from script that is declared as a TArray in C++.
+static_assert(sizeof(FScriptMap) == sizeof(TMap<uint32, uint8>), "FScriptMap and TMap<uint32, uint8> must be interchangable.");
 
 void UMulticastDelegateProperty::Serialize(FArchive& Ar)
 {
@@ -647,37 +498,6 @@ void UMulticastDelegateProperty::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UMulticastDelegateProperty, UProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UMulticastDelegateProperty, SignatureFunction) });
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UMulticastInlineDelegateProperty, UMulticastDelegateProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UMulticastSparseDelegateProperty, UMulticastDelegateProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UNameProperty, UProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UNumericProperty, UProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectProperty, UObjectPropertyBase,
-	{
-	}
-);
-
 
 USetProperty::USetProperty(const FObjectInitializer& ObjectInitializer, ECppProperty, int32 InOffset, EPropertyFlags InFlags)
 	: UProperty(ObjectInitializer, EC_CppProperty, InOffset, InFlags)
@@ -692,24 +512,9 @@ void USetProperty::Serialize(FArchive& Ar)
 	Ar << ElementProp;
 }
 
-void USetProperty::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	USetProperty* This = CastChecked<USetProperty>(InThis);
-
-	Collector.AddReferencedObject(This->ElementProp, This);
-
-	Super::AddReferencedObjects(This, Collector);
-}
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(USetProperty, UProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(USetProperty, ElementProp) });
-
-		// Ensure that TArray and FScriptMap are interchangeable, as FScriptMap will be used to access a native array property
-		// from script that is declared as a TArray in C++.
-		static_assert(sizeof(FScriptSet) == sizeof(TMap<uint32, uint8>), "FScriptSet and TSet<uint32, uint8> must be interchangable.");
-	}
-);
+// Ensure that TArray and FScriptMap are interchangeable, as FScriptMap will be used to access a native array property
+// from script that is declared as a TArray in C++.
+static_assert(sizeof(FScriptSet) == sizeof(TMap<uint32, uint8>), "FScriptSet and TSet<uint32, uint8> must be interchangable.");
 
 
 void USoftClassProperty::BeginDestroy()
@@ -767,29 +572,6 @@ void USoftClassProperty::SetMetaClass(UClass* NewMetaClass)
 	MetaClass = NewMetaClass;
 }
 #endif // USE_UPROPERTY_LOAD_DEFERRING
-
-void USoftClassProperty::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	USoftClassProperty* This = CastChecked<USoftClassProperty>(InThis);
-	Collector.AddReferencedObject(This->MetaClass, This);
-	Super::AddReferencedObjects(This, Collector);
-}
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(USoftClassProperty, USoftObjectProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(USoftClassProperty, MetaClass) });
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(USoftObjectProperty, UObjectPropertyBase,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UStrProperty, UProperty,
-	{
-	}
-);
 
 
 static inline void PreloadInnerStructMembers(UStructProperty* StructProperty)
@@ -870,55 +652,3 @@ void UStructProperty::Serialize(FArchive& Ar)
 	}
 }
 
-void UStructProperty::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	UStructProperty* This = CastChecked<UStructProperty>(InThis);
-	Collector.AddReferencedObject(This->Struct, This);
-	Super::AddReferencedObjects(This, Collector);
-}
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UStructProperty, UProperty,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UStructProperty, Struct) });
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UUInt16Property, UNumericProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UUInt32Property, UNumericProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UUInt64Property, UNumericProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UWeakObjectProperty, UObjectPropertyBase,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UTextProperty, UProperty,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UPropertyWrapper, UObject,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UMulticastDelegatePropertyWrapper, UPropertyWrapper,
-	{
-	}
-);
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UMulticastInlineDelegatePropertyWrapper, UMulticastDelegatePropertyWrapper,
-	{
-	}
-);

@@ -692,7 +692,10 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override void BindSuperAndBases()
 		{
-			BindSuper(SuperIdentifier, UhtFindOptions.Class);
+			if (this != Session.UObject) // Don't try to find UObjectBaseUtility
+			{
+				BindSuper(SuperIdentifier, UhtFindOptions.Class);
+			}
 			BindBases(BaseIdentifiers, UhtFindOptions.Class);
 			BindVerseInterfaces();       
 			base.BindSuperAndBases();
@@ -984,7 +987,8 @@ namespace EpicGames.UHT.Types
 
 					// Check to see if this class matches an entry in the ClassCastFlags.  If it does, that
 					// becomes our ClassCastFlags.  If not, then we inherit the flags from the super.
-					if (Enum.TryParse<EClassCastFlags>(SourceName, false, out EClassCastFlags found))
+					// Also for legacy UObject-derived property types, try replacing the U with F. e.g. UByteProperty -> FByteProperty
+					if (Enum.TryParse<EClassCastFlags>(SourceName, false, out EClassCastFlags found) || Enum.TryParse($"F{SourceName[1..]}", false, out found))
 					{
 						if (found != EClassCastFlags.None)
 						{
@@ -1678,6 +1682,10 @@ namespace EpicGames.UHT.Types
 				if (ClassType == UhtClassType.Interface)
 				{
 					this.LogError($"Interface '{SourceName}' must derive from an interface or UInterface");
+				}
+				else if (ClassType == UhtClassType.Class && this != Session.UObject)
+				{
+					this.LogError($"UClass '{SourceName}' should derive from UObject or another UClass");
 				}
 			}
 

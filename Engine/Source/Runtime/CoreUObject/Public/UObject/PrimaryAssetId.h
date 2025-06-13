@@ -10,7 +10,10 @@
 #include "Serialization/StructuredArchive.h"
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
+#include "UObject/StructOpsTypeTraits.h"
 #include "UObject/UnrealNames.h"
+
+#include "PrimaryAssetId.generated.h"
 
 class FCbWriter;
 class FOutputDevice;
@@ -20,8 +23,11 @@ class UObject;
  * A primary asset type, represented as an FName internally and implicitly convertible back and forth
  * This exists so the blueprint API can understand it's not a normal FName
  */
+USTRUCT(BlueprintType)
 struct FPrimaryAssetType
 {
+	GENERATED_BODY()
+
 	/** Convert from FName */
 	FPrimaryAssetType() = default;
 	FPrimaryAssetType(FName InName) : Name(InName) {}
@@ -93,22 +99,40 @@ struct FPrimaryAssetType
 	}
 
 private:
-	friend struct Z_Construct_UScriptStruct_FPrimaryAssetType_Statics;
-
 	/** The FName representing this type */
+	UPROPERTY(EditAnywhere, SaveGame, BlueprintReadWrite, Category = PrimaryAssetType, meta=(AllowPrivateAccess))
 	FName Name;
+};
+
+template<>
+struct TStructOpsTypeTraits<FPrimaryAssetType> : public TStructOpsTypeTraitsBase2<FPrimaryAssetType>
+{
+	enum
+	{
+		WithZeroConstructor = true,
+		WithCopy = true,
+		WithIdenticalViaEquality = true,
+		WithExportTextItem = true,
+		WithImportTextItem = true,
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
 };
 
 /**
  * This identifies an object as a "primary" asset that can be searched for by the AssetManager and used in various tools
  */
+USTRUCT(BlueprintType)
 struct FPrimaryAssetId
 {
+	GENERATED_BODY()
+
 	/** An FName describing the logical type of this object, usually the name of a base UClass. For example, any Blueprint derived from APawn will have a Primary Asset Type of "Pawn".
 	"PrimaryAssetType:PrimaryAssetName" should form a unique name across your project. */
+	UPROPERTY(EditAnywhere, SaveGame, BlueprintReadWrite, Category = PrimaryAssetId)
 	FPrimaryAssetType PrimaryAssetType;
 	/** An FName describing this asset. This is usually the short name of the object, but could be a full asset path for things like maps, or objects with GetPrimaryId() overridden.
 	"PrimaryAssetType:PrimaryAssetName" should form a unique name across your project. */
+	UPROPERTY(EditAnywhere, SaveGame, BlueprintReadWrite, Category = PrimaryAssetId)
 	FName PrimaryAssetName;
 
 	/** Static names to represent the AssetRegistry tags for the above data */
@@ -200,10 +224,22 @@ struct FPrimaryAssetId
 		return Hash;
 	}
 
-	friend struct Z_Construct_UScriptStruct_FPrimaryAssetId_Statics;
-
 private:
 	 COREUOBJECT_API void SerializeForLog(FCbWriter& Writer, const FPrimaryAssetId& Value);
+};
+
+template<>
+struct TStructOpsTypeTraits<FPrimaryAssetId> : public TStructOpsTypeTraitsBase2<FPrimaryAssetId>
+{
+	enum
+	{
+		WithZeroConstructor = true,
+		WithCopy = true,
+		WithIdenticalViaEquality = true,
+		WithExportTextItem = true,
+		WithImportTextItem = true,
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
 };
 
 COREUOBJECT_API FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const FPrimaryAssetId& Id);

@@ -14,6 +14,7 @@
 #include "UObject/UObjectBase.h"
 #include "UObject/Object.h"
 #include "UObject/UnrealType.h"
+#include "UObject/GarbageCollectionInternal.h"
 #include "UObject/GCObject.h"
 #include "UObject/GCScopeLock.h"
 #include "UObject/GCVerseCellInfo.h"
@@ -53,19 +54,6 @@ static FAutoConsoleCommand CmdSetHistorySize(
 			}			
 		})
 );
-
-/** Dummy class to represent GC barrier inside of GC history object graph */
-class UGCBarrier : public UObject
-{
-	DECLARE_CLASS_INTRINSIC(UGCBarrier,
-		UObject,
-		CLASS_Transient,
-		TEXT("/Script/CoreUObject"));
-};
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UGCBarrier, UObject,
-	{
-	});
 
 FGCHistory::~FGCHistory()
 {

@@ -75,8 +75,16 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealNames.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/ObjectPtrLinkedListBuilder.h"
+#include "UObject/ObjectPtrLinkedListIterator.h"
 #include <type_traits>
 #include <atomic>
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
+#include "Templates/IsTriviallyDestructible.h"
+#endif
+
+#include "Class.generated.h"
 
 class FArchive;
 class FEditPropertyChain;
@@ -149,17 +157,25 @@ struct FRepRecord
 //
 // Base class of reflection data objects.
 //
+UCLASS(MinimalAPI, Abstract, Config = Engine)
 class UField : public UObject
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UField, UObject, CLASS_Abstract, TEXT("/Script/CoreUObject"), CASTCLASS_UField, COREUOBJECT_API)
+	GENERATED_BODY()
+public:
 
 	typedef UField BaseFieldClass;
 	typedef UClass FieldTypeClass;
 
 	/** Next Field in the linked list */
-	UField*			Next;
+	UPROPERTY(SkipSerialization)
+	TObjectPtr<UField>			Next;
 
 	// Constructors.
+	UField(const FObjectInitializer& ObjectInitializer) 
+	: Super(ObjectInitializer)
+	{
+	}
+
 	UField(EStaticConstructor, EObjectFlags InFlags);
 
 	// UObject interface.
@@ -344,7 +360,7 @@ class UField : public UObject
 	COREUOBJECT_API virtual void SetAssociatedFField(FField* InField);
 #endif // WITH_EDITORONLY_DATA
 
-	using FLinkedListBuilder = TLinkedListBuilder<UField>;
+	using FLinkedListBuilder = TObjectPtrLinkedListBuilder<UField>;
 };
 
 #if WITH_EDITORONLY_DATA
@@ -395,21 +411,25 @@ enum class EStructStateFlags : uint16;
 /**
  * Base class for all UObject types that contain fields.
  */
+UCLASS(MinimalAPI, Config = Engine)
 class UStruct : public UField
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
 	, private FStructBaseChain
 #endif
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UStruct, UField, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"), CASTCLASS_UStruct, COREUOBJECT_API)
+	GENERATED_BODY()
 
 	// Variables.
 protected:
 	friend struct Z_Construct_UClass_UStruct_Statics;
 private:
 	/** Struct this inherits from, may be null */
-	ObjectPtr_Private::TNonAccessTrackedObjectPtr<UStruct> SuperStruct;
+	UPROPERTY(SkipSerialization)
+	TObjectPtr<UStruct> SuperStruct;
+
 public:
 	/** Pointer to start of linked list of child fields */
+	UPROPERTY(SkipSerialization)
 	TObjectPtr<UField> Children;
 	
 	/** Pointer to start of linked list of child fields */
@@ -439,6 +459,7 @@ public:
 	FProperty* PostConstructLink;
 
 	/** Array of object references embedded in script code and referenced by FProperties. Mirrored for easy access by realtime garbage collection code */
+	UPROPERTY(SkipSerialization)
 	TArray<TObjectPtr<UObject>> ScriptAndPropertyObjectReferences;
 
 	typedef TArray<TPair<TFieldPath<FField>, int32>> FUnresolvedScriptPropertiesArray;
@@ -447,6 +468,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** List of wrapper UObjects for FProperties */
+	UPROPERTY(SkipSerialization)
 	TArray<TObjectPtr<UPropertyWrapper>> PropertyWrappers;
 	/** Unique id incremented each time this class properties get destroyed */
 	int32 FieldPathSerialNumber;
@@ -470,7 +492,14 @@ protected:
 #endif
 
 public:
+	using FSuperStructIterator = TObjectPtrLinkedListIterator<UStruct, &UStruct::SuperStruct, true>;
+	using FConstSuperStructIterator = TObjectPtrLinkedListIteratorConst<UStruct, &UStruct::SuperStruct, true>;
+
 	// Constructors.
+	UStruct(const FObjectInitializer& ObjectInitializer) 
+	: Super(ObjectInitializer)
+	{
+	}
 	COREUOBJECT_API UStruct( EStaticConstructor, int32 InSize, int32 InAlignment, EObjectFlags InFlags );
 	COREUOBJECT_API explicit UStruct(UStruct* InSuperStruct, SIZE_T ParamsSize = 0, SIZE_T Alignment = 0);
 	COREUOBJECT_API explicit UStruct(const FObjectInitializer& ObjectInitializer, UStruct* InSuperStruct, SIZE_T ParamsSize = 0, SIZE_T Alignment = 0 );
@@ -667,6 +696,17 @@ public:
 		return (SomeBase ? IsChildOfUsingStructArray(*SomeBase) : false);
 	}
 #endif
+
+	/** Returns an iterate to traverse the super chain without doing TObjectPtr access tracking, starting with this struct */
+	FSuperStructIterator GetSuperStructIterator()
+	{
+		return FSuperStructIterator(this);
+	}
+	/** Returns an iterate to traverse the super chain without doing TObjectPtr access tracking, starting with this struct */
+	FConstSuperStructIterator GetSuperStructIterator() const
+	{
+		return FConstSuperStructIterator(this);
+	}
 
 	/** Struct this inherits from, may be null */
 	UStruct* GetSuperStruct() const
@@ -963,8 +1003,10 @@ enum EStructFlags
 /**
  * Reflection data for a standalone structure declared in a header or as a user defined struct
  */
+UCLASS(MinimalAPI, Config = Engine)
 class UScriptStruct : public UStruct
 {
+	GENERATED_BODY()
 public:
 	/** Interface to template to manage dynamic access to C++ struct construction and destruction **/
 	struct ICppStructOps
@@ -1764,8 +1806,6 @@ public:
 	#define UE_IMPLEMENT_STRUCT(PackageNameText, BaseName) \
 		static UScriptStruct::TAutoCppStructOps<F##BaseName> BaseName##_Ops(FTopLevelAssetPath(TEXT(PackageNameText), TEXT(#BaseName))); 
 
-	DECLARE_CASTED_CLASS_INTRINSIC_NO_CTOR(UScriptStruct, UStruct, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"), CASTCLASS_UScriptStruct, COREUOBJECT_API)
-
 	COREUOBJECT_API UScriptStruct( EStaticConstructor, int32 InSize, int32 InAlignment, EObjectFlags InFlags );
 	COREUOBJECT_API explicit UScriptStruct(const FObjectInitializer& ObjectInitializer, UScriptStruct* InSuperStruct, ICppStructOps* InCppStructOps = nullptr, EStructFlags InStructFlags = STRUCT_NoFlags, SIZE_T ExplicitSize = 0, SIZE_T ExplicitAlignment = 0);
 	COREUOBJECT_API explicit UScriptStruct(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
@@ -2014,10 +2054,10 @@ public:
 //
 // Reflection data for a replicated or Kismet callable function.
 //
+UCLASS(MinimalAPI, Within=Class, Config = Engine)
 class UFunction : public UStruct
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UFunction, UStruct, 0, TEXT("/Script/CoreUObject"), CASTCLASS_UFunction, COREUOBJECT_API)
-	DECLARE_WITHIN(UClass)
+	GENERATED_BODY()
 public:
 	// Persistent variables.
 
@@ -2088,6 +2128,10 @@ public:
 	COREUOBJECT_API void Invoke(UObject* Obj, FFrame& Stack, RESULT_DECL);
 
 	// Constructors.
+	UFunction(const FObjectInitializer& ObjectInitializer) 
+	: Super(ObjectInitializer)
+	{
+	}
 	COREUOBJECT_API explicit UFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags = FUNC_None, SIZE_T ParamsSize = 0 );
 	COREUOBJECT_API explicit UFunction(UFunction* InSuperFunction, EFunctionFlags InFunctionFlags = FUNC_None, SIZE_T ParamsSize = 0);
 
@@ -2233,12 +2277,14 @@ ENUM_CLASS_FLAGS(EGetByNameFlags)
 //
 // Reflection data for an enumeration.
 //
+UCLASS(MinimalAPI, Config = Engine)
 class UEnum : public UField
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_NO_CTOR(UEnum, UField, 0, TEXT("/Script/CoreUObject"), CASTCLASS_UEnum, COREUOBJECT_API)
-	COREUOBJECT_API UEnum(const FObjectInitializer& ObjectInitialzer);
+	GENERATED_BODY()
 
 public:
+	COREUOBJECT_API UEnum(const FObjectInitializer& ObjectInitialzer);
+
 	/** How this enum is declared in C++, affects the internal naming of enum values */
 	enum class ECppForm : uint8
 	{
@@ -2974,10 +3020,10 @@ enum class EGetSparseClassDataMethod : uint8
 /**
  * An object class.
  */
+UCLASS(MinimalAPI, Within=Package, Config = Engine)
 class UClass : public UStruct
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_NO_CTOR(UClass, UStruct, 0, TEXT("/Script/CoreUObject"), CASTCLASS_UClass, COREUOBJECT_API)
-	DECLARE_WITHIN_UPACKAGE()
+	GENERATED_BODY()
 
 public:
 	friend class FRestoreClassInfo;
@@ -3012,10 +3058,12 @@ public:
 	EClassCastFlags ClassCastFlags;
 
 	/** The required type for the outer of instances of this class */
+	UPROPERTY(SkipSerialization)
 	TObjectPtr<UClass> ClassWithin;
 
 #if WITH_EDITORONLY_DATA
 	/** This is the blueprint that caused the generation of this class, or null if it is a native compiled-in class */
+	UPROPERTY(SkipSerialization)
 	TObjectPtr<UObject> ClassGeneratedBy;
 
 	/** Linked list of properties to be destroyed when this class is destroyed that couldn't be destroyed in PurgeClass **/
@@ -3041,7 +3089,8 @@ public:
 	TArray<FRepRecord> ClassReps;
 
 	/** List of network relevant fields (functions) */
-	TArray<UField*> NetFields;
+	UPROPERTY(SkipSerialization)
+	TArray<TObjectPtr<UField>> NetFields;
 
 #if WITH_EDITOR
 	// Editor only properties
@@ -3096,6 +3145,7 @@ public:
 
 	/** The class default object; used for delta serialization and object initialization */
 	UE_DEPRECATED(5.6, "ClassDefaultObject will be made private in the next release. For general purpose access to the CDO consider using the global GetDefault<>() or GetMutableDefault<>() functions.")
+	UPROPERTY(SkipSerialization)
 	TObjectPtr<UObject> ClassDefaultObject;
 
 protected:
@@ -4321,14 +4371,6 @@ struct FStructUtils
 #endif // !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
 };
 
-// Helper struct to test if member initialization tests work properly
-struct FTestUninitializedScriptStructMembersTest
-{
-	UObject* UninitializedObjectReference;
-	UObject* InitializedObjectReference = nullptr;
-	float UnusedValue;
-};
-
 /*-----------------------------------------------------------------------------
 	Mirrors of mirror structures in Object.h. These are used by generated code 
 	to facilitate correct offsets and alignments for structures containing these
@@ -4529,18 +4571,7 @@ struct FSoftObjectPath;
 struct FSoftClassPath;
 
 struct FPrimaryAssetType;
-
-template<> struct TBaseStructure<FPrimaryAssetType>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
 struct FPrimaryAssetId;
-
-template<> struct TBaseStructure<FPrimaryAssetId>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
 
 struct FDateTime;
 
@@ -4557,12 +4588,6 @@ template<> struct TBaseStructure<FPolyglotTextData>
 };
 
 struct FAssetBundleData;
-
-template<> struct TBaseStructure<FTestUninitializedScriptStructMembersTest>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
 struct FTopLevelAssetPath;
 
 template<> struct TBaseStructure<FRemoteObjectId>
@@ -4656,6 +4681,3 @@ UE_DECLARE_CORE_VARIANT_TYPE(Sphere3, Sphere);
 
 #undef UE_DECLARE_CORE_VARIANT_TYPE
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Templates/IsTriviallyDestructible.h"
-#endif

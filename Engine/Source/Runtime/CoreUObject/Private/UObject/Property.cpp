@@ -600,35 +600,6 @@ struct TStructOpsTypeTraits<FTimecode> : public TStructOpsTypeTraitsBase2<FTimec
 };
 UE_IMPLEMENT_STRUCT("/Script/CoreUObject", Timecode);
 
-template<>
-struct TStructOpsTypeTraits<FPrimaryAssetType> : public TStructOpsTypeTraitsBase2<FPrimaryAssetType>
-{
-	enum
-	{
-		WithZeroConstructor = true,
-		WithCopy = true,
-		WithIdenticalViaEquality = true,
-		WithExportTextItem = true,
-		WithImportTextItem = true,
-		WithStructuredSerializeFromMismatchedTag = true,
-	};
-};
-UE_IMPLEMENT_STRUCT("/Script/CoreUObject", PrimaryAssetType);
-
-template<>
-struct TStructOpsTypeTraits<FPrimaryAssetId> : public TStructOpsTypeTraitsBase2<FPrimaryAssetId>
-{
-	enum
-	{
-		WithZeroConstructor = true,
-		WithCopy = true,
-		WithIdenticalViaEquality = true,
-		WithExportTextItem = true,
-		WithImportTextItem = true,
-		WithStructuredSerializeFromMismatchedTag = true,
-	};
-};
-UE_IMPLEMENT_STRUCT("/Script/CoreUObject", PrimaryAssetId);
 
 
 template<>

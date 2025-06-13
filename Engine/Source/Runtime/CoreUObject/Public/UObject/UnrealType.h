@@ -7260,50 +7260,6 @@ static_assert(sizeof(bool) == sizeof(uint8), "Bool is not one byte.");
 #define CPP_ARRAY_DIM(ArrayName, ClassName) \
 	(sizeof(((ClassName*)0)->ArrayName) / sizeof(((ClassName*)0)->ArrayName[0]))
 
-
-/**
- * FProperty wrapper object.
- * The purpose of this object is to provide a UObject wrapper for native FProperties that can
- * be used by property editors (grids).
- * Specialized wrappers can be used to allow specialized editors for specific property types.
- * Property wrappers are owned by UStruct that owns the property they wrap and are tied to its lifetime
- * so that weak object pointer functionality works as expected.
- */
-class UPropertyWrapper : public UObject
-{
-	DECLARE_CLASS_INTRINSIC_API(UPropertyWrapper, UObject, CLASS_Transient, TEXT("/Script/CoreUObject"), UE_API);
-
-protected:
-	/** Cached property object */
-	FProperty* DestProperty;
-public:
-	/** Sets the property this object wraps */
-	void SetProperty(FProperty* InProperty)
-	{
-		DestProperty = InProperty;
-	}
-	/* Gets property wrapped by this object */
-	FProperty* GetProperty()
-	{
-		return DestProperty;
-	}
-	/* Gets property wrapped by this object */
-	const FProperty* GetProperty() const
-	{
-		return DestProperty;
-	}
-};
-
-class UMulticastDelegatePropertyWrapper : public UPropertyWrapper
-{
-	DECLARE_CLASS_INTRINSIC_API(UMulticastDelegatePropertyWrapper, UPropertyWrapper, CLASS_Transient, TEXT("/Script/CoreUObject"), UE_API);
-};
-
-class UMulticastInlineDelegatePropertyWrapper : public UMulticastDelegatePropertyWrapper
-{
-	DECLARE_CLASS_INTRINSIC_API(UMulticastInlineDelegatePropertyWrapper, UMulticastDelegatePropertyWrapper, CLASS_Transient, TEXT("/Script/CoreUObject"), UE_API);
-};
-
 #undef UE_API
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
@@ -7319,3 +7275,6 @@ class UMulticastInlineDelegatePropertyWrapper : public UMulticastDelegatePropert
 
 // This should really be included everywhere that FStrProperty is used, but that would require a lot of fixup
 #include "UObject/StrProperty.h"
+
+// Types extracted from UnrealType.h that need to be in their own header because of the rule that .generated.h must be the last included file 
+#include "PropertyWrapper.h"

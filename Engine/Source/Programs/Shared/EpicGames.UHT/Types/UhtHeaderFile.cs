@@ -271,8 +271,12 @@ namespace EpicGames.UHT.Types
 		/// <param name="referenceType">How is the include in question referenced</param>
 		public void AddReferencedHeader(string id, UhtHeaderReferenceType referenceType)
 		{
-			UhtHeaderFile? headerFile = Session.FindHeaderFile(Path.GetFileName(id));
-			if (headerFile != null)
+			string shortPath = Path.GetFileName(id);
+			UhtHeaderFile? headerFile = Session.FindHeaderFile(shortPath);
+			// Check that the found header file matches the path fragment from the include
+			// directive as the session currently only maps header files by their leaf file name
+			// and does not mimic full C++ include paths
+			if (headerFile != null && headerFile.ModuleRelativeFilePath.EndsWith(id, StringComparison.Ordinal))
 			{
 				AddReferencedHeader(headerFile, referenceType);
 			}

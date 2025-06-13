@@ -1072,10 +1072,6 @@ int64 UEnum::ParseEnum(const TCHAR*& Str)
 	}
 }
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UEnum, UField,
-	{
-	}
-);
 
 #if WITH_DEV_AUTOMATION_TESTS 
 

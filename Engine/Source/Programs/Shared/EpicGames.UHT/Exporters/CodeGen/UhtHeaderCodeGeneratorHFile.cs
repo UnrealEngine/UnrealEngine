@@ -1567,7 +1567,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			// export the class's config name
 			UhtClass? superClass = classObj.SuperClass;
-			if (superClass != null && classObj.Config.Length > 0 && classObj.Config != superClass.Config)
+			if (classObj.Config.Length > 0 && (superClass == null || classObj.Config != superClass.Config))
 			{
 				builder.Append("\tstatic const TCHAR* StaticConfigName() {return TEXT(\"").Append(classObj.Config).Append("\");} \\\r\n \\\r\n");
 			}
@@ -1624,7 +1624,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				.Append("\tDECLARE_CLASS2(")
 				.Append(classObj)
 				.Append(", ")
-				.Append(superClass != null ? superClass.SourceName : "None")
+				.Append(superClass != null ? superClass.SourceName : classObj.SourceName) // UObject passes itself as super to the macro
 				.Append(", COMPILED_IN_FLAGS(")
 				.Append(classObj.ClassFlags.HasAnyFlags(EClassFlags.Abstract) ? "CLASS_Abstract" : "0");
 
@@ -1634,7 +1634,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder
 					.Append("CASTCLASS_")
-					.Append(classObj.SourceName);
+					.Append(classObj.ClassCastFlags.ToString());
 			}
 			else
 			{
@@ -1642,7 +1642,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			builder.Append(", TEXT(\"").Append(classObj.Package.SourceName).Append("\"), ").Append(info.UnregisteredSingletonName).Append(") \\\r\n");
 
-			builder.Append("\tDECLARE_SERIALIZER(").Append(classObj.SourceName).Append(") \\\r\n");
+			if (classObj != Session.UObject)
+			{
+				builder.Append("\tDECLARE_SERIALIZER(").Append(classObj.SourceName).Append(") \\\r\n");
+			}
 
 			// Add the serialization function declaration if we generated one
 			if (classObj.SerializerArchiveType != UhtSerializerArchiveType.None && classObj.SerializerArchiveType != UhtSerializerArchiveType.All)
@@ -1652,7 +1655,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (superClass != null && classObj.ClassWithin != superClass.ClassWithin)
 			{
-				builder.Append("\tDECLARE_WITHIN(").Append(classObj.ClassWithin.SourceName).Append(") \\\r\n");
+				if (classObj.ClassWithin == Session.UPackage)
+				{
+					builder.Append("\tDECLARE_WITHIN_UPACKAGE() \\\r\n");
+
+				}
+				else
+				{
+					builder.Append("\tDECLARE_WITHIN(").Append(classObj.ClassWithin.SourceName).Append(") \\\r\n");
+				}
 			}
 			return builder;
 		}

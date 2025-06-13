@@ -14,6 +14,8 @@
 #include "UObject/PrimaryAssetId.h"
 #include "Containers/VersePathFwd.h"
 
+#include "Object.generated.h"
+
 struct FAssetData;
 class FAssetRegistryTagsContext;
 namespace UE::AssetRegistry { class FAssetRegistryImpl; }
@@ -90,23 +92,13 @@ ENUM_CLASS_FLAGS(EEditChangePropagationFlags);
  * 
  * @see https://docs.unrealengine.com/ProgrammingAndScripting/ProgrammingWithCPP/UnrealArchitecture/Objects
  */
+UCLASS(Abstract, MinimalAPI, Config = Engine)
 class UObject : public UObjectBaseUtility
 {
-	// Declarations, normally created by UnrealHeaderTool boilerplate code
-	DECLARE_CLASS(UObject,UObject,CLASS_Abstract|CLASS_Intrinsic|CLASS_MatchedSerializers,CASTCLASS_None,TEXT("/Script/CoreUObject"),COREUOBJECT_API)
-	DEFINE_DEFAULT_OBJECT_INITIALIZER_CONSTRUCTOR_CALL(UObject)
+	GENERATED_BODY()
+
+public:
 	typedef UObject WithinClass;
-	static UObject* __VTableCtorCaller(FVTableHelper& Helper)
-	{
-		return new (EC_InternalUseOnlyConstructor, (UObject*)GetTransientPackage(), NAME_None, RF_NeedLoad | RF_ClassDefaultObject | RF_TagGarbageTemp) UObject(Helper);
-	}
-	static const TCHAR* StaticConfigName() 
-	{
-		return TEXT("Engine");
-	}
-	static void StaticRegisterNativesUObject() 
-	{
-	}
 
 	/** Default constructor */
 	COREUOBJECT_API UObject();
@@ -930,9 +922,9 @@ public:
 
 #if WITH_EDITOR
 
-	UE_DEPRECATED(5.5, "This function is no longer called. If you require this functionality, please implement ThreadedPostLoadAssetRegistryTagsOverride. \
-Note that this function MUST be safe to call on a background thread. If you have functionality that doesn't meet that requirement, \
-consider using the AssetRegistry's AssetAddedEvent which fires on the game thread.")
+	UE_DEPRECATED(5.5, "This function is no longer called. If you require this functionality, please implement ThreadedPostLoadAssetRegistryTagsOverride. " \
+		"Note that this function MUST be safe to call on a background thread. If you have functionality that doesn't meet that requirement, " \
+		"consider using the AssetRegistry's AssetAddedEvent which fires on the game thread.")
 	virtual void PostLoadAssetRegistryTags(const FAssetData& InAssetData, TArray<FAssetRegistryTag>& OutTagsAndValuesToUpdate) const final {}
 
 	/** Contains an AssetData referencing the asset to be processed and an array of tags and values to be updated on that asset */
@@ -1742,19 +1734,14 @@ public:
 	DECLARE_FUNCTION(execAutoRtfmStopTransact);
 	DECLARE_FUNCTION(execAutoRtfmAbortIfNot);
 
-	/** Wrapper struct to hold the entrypoint in the right memory address */
-	struct Object_eventExecuteUbergraph_Parms
-	{
-		int32 EntryPoint;
-	};
 
-	/** Execute the ubergraph from a specific entry point */
-	void ExecuteUbergraph(int32 EntryPoint)
-	{
-		Object_eventExecuteUbergraph_Parms Parms;
-		Parms.EntryPoint=EntryPoint;
-		ProcessEvent(FindFunctionChecked(NAME_ExecuteUbergraph),&Parms);
-	}
+	/**
+	 * Executes some portion of the ubergraph.
+	 *
+	 * @param	EntryPoint	The entry point to start code execution at.
+	 */
+	UFUNCTION(BlueprintImplementableEvent, meta=(BlueprintInternalUseOnly = "true"))
+	void ExecuteUbergraph(int32 EntryPoint);
 
 protected: 
 	/** Checks it's ok to perform subobjects check at this time. */

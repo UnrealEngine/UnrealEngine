@@ -891,9 +891,9 @@ namespace EpicGames.UHT.Types
 
 			if (ScriptStructFlags.HasAnyFlags(EStructFlags.Immutable))
 			{
-				if (HeaderFile != Session.UObject.HeaderFile)
+				if (HeaderFile != Session.NoExportTypesHeader)
 				{
-					this.LogError("Immutable is being phased out in favor of SerializeNative, and is only legal on the mirror structs declared in UObject");
+					this.LogError("Immutable is being phased out in favor of SerializeNative, and is only legal on the mirror structs declared in NoExportTypes.h");
 				}
 			}
 

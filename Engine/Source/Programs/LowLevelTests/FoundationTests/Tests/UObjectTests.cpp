@@ -54,3 +54,16 @@ TEST_CASE("CoreUObject::Interface::Basic", "[CoreUObject]")
     Obj->ProcessEvent(Function, &Params);
     CHECK_EQUALS("BP call", Params.Result, FName(Params.BaseName, Params.Number));
 }
+
+TEST_CASE("CoreUObject::Class::SuperStructIterator", "[CoreUObject]")
+{
+    UClass* TestObjectClass = UTestObject::StaticClass();
+    TArray<UClass*> Supers;
+    for (UStruct* Struct : TestObjectClass->GetSuperStructIterator())
+    {
+        Supers.Add(CastChecked<UClass>(Struct));
+    }
+    REQUIRE_MESSAGE("Two supers", Supers.Num() == 2);
+    CHECK_MESSAGE("Self first", Supers[0] == TestObjectClass);
+    CHECK_MESSAGE("UObject second", Supers[1] == UObject::StaticClass());
+}

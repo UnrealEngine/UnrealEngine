@@ -430,8 +430,3 @@ void UPackage::SetSavedHash(const FIoHash& InSavedHash)
 }
 
 #endif
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UPackage, UObject,
-	{
-	}
-);

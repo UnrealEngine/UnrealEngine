@@ -834,6 +834,21 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
+		/// After headers are parsed, returns the UPackage class.
+		/// </summary>
+		public UhtClass UPackage
+		{
+			get
+			{
+				if (_upackage == null)
+				{
+					throw new UhtIceException("UPackage was not defined.");
+				}
+				return _upackage;
+			}
+		}
+
+		/// <summary>
 		/// After headers are parsed, returns the UClass class.
 		/// </summary>
 		public UhtClass UClass
@@ -908,6 +923,11 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public UhtEnum? EVerseNativeCallResult { get; set; } = null;
 
+		/// <summary>
+		/// NoExportTypes.h header in CoreUObject module.
+		/// </summary>
+		public UhtHeaderFile? NoExportTypesHeader { get; private set; } = null;
+
 		private readonly List<UhtModule> _modules = [];
 		private readonly List<UhtHeaderFile> _headerFiles = [];
 		private readonly List<UhtHeaderFile> _sortedHeaderFiles = [];
@@ -918,6 +938,7 @@ namespace EpicGames.UHT.Utils
 		private readonly List<UhtMessage> _messages = [];
 		private Task? _messageTask = null;
 		private UhtClass? _uobject = null;
+		private UhtClass? _upackage = null;
 		private UhtClass? _uclass = null;
 		private UhtClass? _uinterface = null;
 		private UhtClass? _iinterface = null;
@@ -2159,6 +2180,7 @@ namespace EpicGames.UHT.Utils
 				// Locate the NoExportTypes.h file and add it to every other header file
 				if (_headerFileDictionary.TryGetValue("NoExportTypes.h", out UhtHeaderFile? noExportTypes))
 				{
+					NoExportTypesHeader = noExportTypes;
 					foreach (UhtHeaderFile headerFile in _headerFiles)
 					{
 						if (headerFile != noExportTypes)
@@ -2199,6 +2221,7 @@ namespace EpicGames.UHT.Utils
 				PopulateSymbolTable();
 
 				_uobject = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UObject");
+				_upackage = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UPackage");
 				_uclass = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UClass");
 				_uinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UInterface");
 				_iinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "IInterface");
