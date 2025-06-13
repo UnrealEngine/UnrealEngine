@@ -129,6 +129,12 @@ namespace UnrealBuildTool
 		/// Enables compressing the debug sections if the platform supports this
 		/// </summary>
 		CompressDebugFile = 1 << 20,
+
+		/// <summary>
+		/// Disable Symbol stripping, for use when an external part of the build pipeline requires symbols to be present
+		/// and will strip them in a later step
+		/// </summary>
+		DisableStripSymbols = 1 << 21,
 	}
 
 	abstract class ClangToolChain : ISPCToolChain

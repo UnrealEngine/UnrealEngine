@@ -103,6 +103,13 @@ namespace UnrealBuildTool
 		public bool bDisableDumpSyms = false;
 
 		/// <summary>
+		/// Whether to globally skip symbol stripping
+		/// </summary>
+		[CommandLine("-NoStripSymbols")]
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bDisableStripSymbols")]
+		public bool bDisableStripSymbols = false;
+
+		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxTargetPlatform.LinuxTargetSettings")]
@@ -149,6 +156,7 @@ namespace UnrealBuildTool
 
 		public bool bEnableRayTracing => Inner.bEnableRayTracing;
 
+		public bool bDisableStripSymbols => Inner.bDisableStripSymbols;
 #pragma warning restore CS1591
 		#endregion
 	}
@@ -652,6 +660,10 @@ namespace UnrealBuildTool
 			if (Target.LinuxPlatform.bDisableDumpSyms)
 			{
 				Options |= ClangToolChainOptions.DisableDumpSyms;
+			}
+			if (Target.LinuxPlatform.bDisableStripSymbols)
+			{
+				Options |= ClangToolChainOptions.DisableStripSymbols;
 			}
 			if (Target.LinuxPlatform.bEnableLibFuzzer)
 			{

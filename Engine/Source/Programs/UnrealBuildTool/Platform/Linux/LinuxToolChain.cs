@@ -217,7 +217,7 @@ namespace UnrealBuildTool
 
 			action.ProducedItems.Add(EncodedBinarySymbolsFile);
 
-			if (LinkEnvironment.bCreateDebugInfo)
+			if (LinkEnvironment.bCreateDebugInfo && !Options.HasFlag(ClangToolChainOptions.DisableStripSymbols))
 			{
 				if (MaxBinarySizeOverrideForObjcopy > 0 && bUseCmdExe)
 				{
