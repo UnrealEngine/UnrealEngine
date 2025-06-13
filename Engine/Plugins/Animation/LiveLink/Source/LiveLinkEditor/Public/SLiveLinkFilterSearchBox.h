@@ -52,7 +52,7 @@ public:
 	}
 
 	/** Trigger a deferred update of the filtered items. */
-	LIVELINKEDITOR_API void Update()
+	void Update()
 	{
 		bUpdateFilteredItems = true;
 	}
