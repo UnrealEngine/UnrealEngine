@@ -129,7 +129,7 @@ namespace ReportItemizedExecutableCode.Automation
 				return SourcePath;
 			}
 
-			string[] NamesThatCannotBeModuleNames = { "..", "src", "lib", "float" };
+			string[] NamesThatCannotBeModuleNames = { "..", "src", "lib", "float", "core" };
 
 			for (int IdxElem = PathElements.Length - 2; IdxElem >= 0; --IdxElem)
 			{
