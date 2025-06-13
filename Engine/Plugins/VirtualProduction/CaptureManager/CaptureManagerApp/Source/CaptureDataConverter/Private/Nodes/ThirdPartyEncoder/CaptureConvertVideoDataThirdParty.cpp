@@ -168,7 +168,11 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 		if (!bSuccess)
 		{
 			UE_LOG(LogCaptureConvertVideoDataThirdParty, Error, TEXT("Failed to create directory: %s"), *DestinationDirectory);
-			FText Message = LOCTEXT("CaptureConvertVideoNodeTP_FailedToCreateDirectory", "Failed to create encoder output directory: " + DestinationDirectory);
+			FText Message = FText::Format(
+				LOCTEXT("CaptureConvertVideoNodeTP_FailedToCreateDirectory", "Failed to create encoder output directory: {0}"),
+				FText::FromString(DestinationDirectory)
+			);
+
 			return MakeError(MoveTemp(Message));
 		}
 	}

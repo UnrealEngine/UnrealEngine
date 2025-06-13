@@ -1242,6 +1242,11 @@ FText FText::AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& K
 		: FTextCache::Get().FindOrCache(MoveTemp(String), FTextId(Namespace, Key));
 }
 
+FText FText::AsLocalizable_Advanced_LocText(const TCHAR* Namespace, const TCHAR* Key, const TCHAR* String)
+{
+	return FText::AsLocalizable_Advanced(Namespace, Key, FStringView(String));
+}
+
 bool FText::FindTextInLiveTable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FText& OutText, const FString* const SourceString)
 {
 	FTextConstDisplayStringPtr FoundString = FTextLocalizationManager::Get().FindDisplayString(Namespace, Key, SourceString);
