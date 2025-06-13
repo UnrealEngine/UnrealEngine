@@ -1380,10 +1380,7 @@ void FRigVMEditorBase::OnNodeTitleCommitted(const FText& NewText, ETextCommit::T
 				const FString NewNodeName = NewText.ToString();
 				if(!ModelNode->GetName().Equals(NewNodeName, ESearchCase::CaseSensitive))
 				{
-					if(Controller->RenameNode(ModelNode, *NewText.ToString(), true, true))
-					{
-						RigVMNodeBeingChanged->InvalidateNodeTitle();
-					}
+					Controller->SetNodeTitle(ModelNode, *NewText.ToString(), true, true, true);
 				}
 			}
 		}
