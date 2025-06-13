@@ -6631,6 +6631,13 @@ void APlayerController::ClientAckTimeDilation_Implementation(float TimeDilation,
 	}
 }
 
+ANoPawnPlayerController::ANoPawnPlayerController(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	bReplicates = true;
+	SetRole(ROLE_Authority);
+}
+
 void ANoPawnPlayerController::PostInitializeComponents()
 {
 	// Don't call APlayerController::PostInitializeComponents() because it will spawn an instance of APlayerState

@@ -2349,6 +2349,7 @@ class ANoPawnPlayerController : public APlayerController
 public:
 
 	GENERATED_BODY()
+	ANoPawnPlayerController(const FObjectInitializer& ObjectInitializer);
 
 	virtual void PostInitializeComponents() override;
 	virtual class AActor* GetViewTarget() const override;

@@ -7463,8 +7463,6 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 					SpawnInfo.bDeferConstruction = true;
 					
 					Connection->PlayerController = GetWorld()->SpawnActor<APlayerController>(ANoPawnPlayerController::StaticClass(), FVector(), FRotator(), SpawnInfo);
-					Connection->PlayerController->SetRole(ROLE_Authority);
-					Connection->PlayerController->SetReplicates(true);
 					Connection->PlayerController->SetAutonomousProxy(true);
 					Connection->PlayerController->FinishSpawning(FTransform());
 					Connection->PlayerController->NetPlayerIndex = 0;
