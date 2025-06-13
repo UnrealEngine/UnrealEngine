@@ -44,7 +44,7 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovi
 	UPROPERTY(EditAnywhere, Category="Animation", meta = (AllowedType = "FAnimNextAnimGraph"))
 	FAnimNextVariableReference InjectionSite;
 
-	FORCEINLINE friend uint32 GetTypeHash(const FMovieSceneAnimNextInjectionTarget& Target)
+	inline friend uint32 GetTypeHash(const FMovieSceneAnimNextInjectionTarget& Target)
 	{
 		return HashCombine(GetTypeHash(FMovieSceneAnimNextInjectionTarget::StaticStruct()), GetTypeHash(Target.InjectionSite));
 	}

@@ -40,7 +40,7 @@ struct FMovieSceneAudioTriggerChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to manipulate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<bool> GetData()
+	inline TMovieSceneChannelData<bool> GetData()
 	{
 		return TMovieSceneChannelData<bool>(&Times, &Values, this, &KeyHandles);
 	}
@@ -50,7 +50,7 @@ struct FMovieSceneAudioTriggerChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to interrogate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<const bool> GetData() const
+	inline TMovieSceneChannelData<const bool> GetData() const
 	{
 		return TMovieSceneChannelData<const bool>(&Times, &Values);
 	}
@@ -58,7 +58,7 @@ struct FMovieSceneAudioTriggerChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's times
 	 */
-	FORCEINLINE TArrayView<const FFrameNumber> GetTimes() const
+	inline TArrayView<const FFrameNumber> GetTimes() const
 	{
 		return Times;
 	}
@@ -66,7 +66,7 @@ struct FMovieSceneAudioTriggerChannel : public FMovieSceneChannel
 	/**
 	 * Check whether this channel has any data
 	 */
-	FORCEINLINE bool HasAnyData() const
+	inline bool HasAnyData() const
 	{
 		return Times.Num() != 0;
 	}

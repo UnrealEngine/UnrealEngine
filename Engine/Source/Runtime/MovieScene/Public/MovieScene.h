@@ -215,11 +215,11 @@ public:
 	 * We only need these for being stored in a container, to check if it's the same object.
 	 * Not intended for direct use.
 	 */
-	FORCEINLINE bool operator==(const FMovieSceneSectionGroup& Other) const
+	inline bool operator==(const FMovieSceneSectionGroup& Other) const
 	{
 		return &Sections == &Other.Sections;
 	}
-	FORCEINLINE bool operator!=(const FMovieSceneSectionGroup& Other) const
+	inline bool operator!=(const FMovieSceneSectionGroup& Other) const
 	{
 		return &Sections != &Other.Sections;
 	}
@@ -228,10 +228,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	FORCEINLINE TArray<TWeakObjectPtr<UMovieSceneSection> >::RangedForIteratorType      begin() { return Sections.begin(); }
-	FORCEINLINE TArray<TWeakObjectPtr<UMovieSceneSection> >::RangedForConstIteratorType begin() const { return Sections.begin(); }
-	FORCEINLINE TArray<TWeakObjectPtr<UMovieSceneSection> >::RangedForIteratorType      end() { return Sections.end(); }
-	FORCEINLINE TArray<TWeakObjectPtr<UMovieSceneSection> >::RangedForConstIteratorType end() const { return Sections.end(); }
+	inline TArray<TWeakObjectPtr<UMovieSceneSection> >::RangedForIteratorType      begin() { return Sections.begin(); }
+	inline TArray<TWeakObjectPtr<UMovieSceneSection> >::RangedForConstIteratorType begin() const { return Sections.begin(); }
+	inline TArray<TWeakObjectPtr<UMovieSceneSection> >::RangedForIteratorType      end() { return Sections.end(); }
+	inline TArray<TWeakObjectPtr<UMovieSceneSection> >::RangedForConstIteratorType end() const { return Sections.end(); }
 };
 
 /**
@@ -282,11 +282,11 @@ private:
 	 * We only need these for being stored in a container, to check if it's the same object.
 	 * Not intended for direct use.
 	 */
-	FORCEINLINE bool operator==(const UMovieSceneNodeGroup& Other) const
+	inline bool operator==(const UMovieSceneNodeGroup& Other) const
 	{
 		return &Nodes == &Other.Nodes;
 	}
-	FORCEINLINE bool operator!=(const UMovieSceneNodeGroup& Other) const
+	inline bool operator!=(const UMovieSceneNodeGroup& Other) const
 	{
 		return &Nodes != &Other.Nodes;
 	}
@@ -342,10 +342,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	FORCEINLINE auto begin()	{ return NodeGroups.begin(); }
-	FORCEINLINE auto begin()	const { return NodeGroups.begin(); }
-	FORCEINLINE auto end()	{ return NodeGroups.end(); }
-	FORCEINLINE auto end()	const { return NodeGroups.end(); }
+	inline auto begin()	{ return NodeGroups.begin(); }
+	inline auto begin()	const { return NodeGroups.begin(); }
+	inline auto end()	{ return NodeGroups.end(); }
+	inline auto end()	const { return NodeGroups.end(); }
 #endif
 };
 

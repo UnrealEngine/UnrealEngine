@@ -648,7 +648,7 @@ public:
 			TimeDilation = 1.f;
 		}
 
-		FORCEINLINE bool IsTimeDilated() const { return !FMath::IsNearlyEqual(TimeDilation, 1.f); }
+		inline bool IsTimeDilated() const { return !FMath::IsNearlyEqual(TimeDilation, 1.f); }
 	};
 
 	FMoviePipelineFrameOutputState()
@@ -668,8 +668,8 @@ public:
 	}
 
 	/** Is this the first temporal sample for the output frame? */
-	FORCEINLINE bool IsFirstTemporalSample() const { return TemporalSampleIndex == 0; }
-	FORCEINLINE bool IsLastTemporalSample() const { return TemporalSampleIndex == (TemporalSampleCount - 1); }
+	inline bool IsFirstTemporalSample() const { return TemporalSampleIndex == 0; }
+	inline bool IsLastTemporalSample() const { return TemporalSampleIndex == (TemporalSampleCount - 1); }
 
 	/**
 	* The expected output frame count that the render is working towards creating.
@@ -979,12 +979,12 @@ public:
 
 
 	/** Get a 0-(TileCount-1) version of TileIndex. */
-	FORCEINLINE int32 GetTileIndex() const
+	inline int32 GetTileIndex() const
 	{
 		return (TileIndexes.Y * TileCounts.Y) + TileIndexes.X;
 	}
 
-	FORCEINLINE int32 GetTileCount() const
+	inline int32 GetTileCount() const
 	{
 		return (TileCounts.X * TileCounts.Y);
 	}
@@ -1180,25 +1180,25 @@ struct FImagePixelDataPayload : IImagePixelDataPayload, public TSharedFromThis<F
 	}
 
 	/** Is this the first tile of an image and we should start accumulating? */
-	FORCEINLINE bool IsFirstTile() const
+	inline bool IsFirstTile() const
 	{
 		return SampleState.TileIndexes.X == 0 && SampleState.TileIndexes.Y == 0 && SampleState.SpatialSampleIndex == 0;
 	}
 
 	/** Is this the last tile of an image and we should finish accumulating? */
-	FORCEINLINE bool IsLastTile() const
+	inline bool IsLastTile() const
 	{
 		return SampleState.TileIndexes.X == SampleState.TileCounts.X - 1 &&
 			   SampleState.TileIndexes.Y == SampleState.TileCounts.Y - 1 &&
 			   SampleState.SpatialSampleIndex == SampleState.SpatialSampleCount - 1;
 	}
 
-	FORCEINLINE bool IsFirstTemporalSample() const
+	inline bool IsFirstTemporalSample() const
 	{
 		return SampleState.TemporalSampleIndex == 0;
 	}
 
-	FORCEINLINE bool IsLastTemporalSample() const
+	inline bool IsLastTemporalSample() const
 	{
 		return SampleState.TemporalSampleIndex == SampleState.TemporalSampleCount - 1;
 	}

@@ -50,12 +50,12 @@ public:
 	/**
 	 * Check whether this entity requires set up when it is first evaluated
 	 */
-	FORCEINLINE bool RequiresSetup() const { return (OverrideMask & RequiresSetupFlag) != 0; }
+	inline bool RequiresSetup() const { return (OverrideMask & RequiresSetupFlag) != 0; }
 
 	/**
 	 * Check whether this entity requires tear up when it no longer being evaluated
 	 */
-	FORCEINLINE bool RequiresTearDown() const { return (OverrideMask & RequiresTearDownFlag) != 0; }
+	inline bool RequiresTearDown() const { return (OverrideMask & RequiresTearDownFlag) != 0; }
 
 	/**
 	 * Called before this template is evaluated for the first time, or since OnEndEvaluation has been called
@@ -63,7 +63,7 @@ public:
 	 * @param PersistentData		Persistent data proxy that may contain data pertaining to this entity
 	 * @param Player				The player that is responsible for playing back this template
 	 */
-	FORCEINLINE void OnBeginEvaluation(FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) const
+	inline void OnBeginEvaluation(FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) const
 	{
 		if (RequiresSetup())
 		{
@@ -77,7 +77,7 @@ public:
 	 * @param PersistentData		Persistent data proxy that may contain data pertaining to this entity
 	 * @param Player				The player that is responsible for playing back this template
 	 */
-	FORCEINLINE void OnEndEvaluation(FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) const
+	inline void OnEndEvaluation(FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) const
 	{
 		if (RequiresTearDown())
 		{

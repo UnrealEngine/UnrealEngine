@@ -33,7 +33,7 @@ struct MOVIESCENETEXTTRACK_API FMovieSceneTextChannel : public FMovieSceneChanne
 	 * Access a mutable interface for this channel's data
 	 * @return An object that is able to manipulate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<FText> GetData()
+	inline TMovieSceneChannelData<FText> GetData()
 	{
 		return TMovieSceneChannelData<FText>(&Times, &Values, this, &KeyHandles);
 	}
@@ -42,18 +42,18 @@ struct MOVIESCENETEXTTRACK_API FMovieSceneTextChannel : public FMovieSceneChanne
 	 * Access a constant interface for this channel's data
 	 * @return An object that is able to interrogate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<const FText> GetData() const
+	inline TMovieSceneChannelData<const FText> GetData() const
 	{
 		return TMovieSceneChannelData<const FText>(&Times, &Values);
 	}
 
-	FORCEINLINE TConstArrayView<FFrameNumber> GetTimes() const
+	inline TConstArrayView<FFrameNumber> GetTimes() const
 	{
 		return Times;
 	}
 
 	/** Returns whether this channel has any values */
-	FORCEINLINE bool HasAnyData() const
+	inline bool HasAnyData() const
 	{
 		return Times.Num() != 0 || bHasDefaultValue == true;
 	}
@@ -70,7 +70,7 @@ struct MOVIESCENETEXTTRACK_API FMovieSceneTextChannel : public FMovieSceneChanne
 	 * @param InTimes Times to add
 	 * @param InValues Values to add
 	 */
-	FORCEINLINE void AddKeys(const TArray<FFrameNumber>& InTimes, const TArray<FText>& InValues)
+	inline void AddKeys(const TArray<FFrameNumber>& InTimes, const TArray<FText>& InValues)
 	{
 		check(InTimes.Num() == InValues.Num());
 		Times.Append(InTimes);
@@ -81,7 +81,7 @@ struct MOVIESCENETEXTTRACK_API FMovieSceneTextChannel : public FMovieSceneChanne
 	 * Set this channel's default value that should be used when no keys are present
 	 * @param InDefaultValue The desired default value
 	 */
-	FORCEINLINE void SetDefault(FText InDefaultValue)
+	inline void SetDefault(FText InDefaultValue)
 	{
 		bHasDefaultValue = true;
 		DefaultValue = InDefaultValue;
@@ -91,13 +91,13 @@ struct MOVIESCENETEXTTRACK_API FMovieSceneTextChannel : public FMovieSceneChanne
 	 * Get this channel's default value that will be used when no keys are present
 	 * @return (Optional) The channel's default value
 	 */
-	FORCEINLINE TOptional<FText> GetDefault() const
+	inline TOptional<FText> GetDefault() const
 	{
 		return bHasDefaultValue ? TOptional<FText>(DefaultValue) : TOptional<FText>();
 	}
 
 	/** Remove this channel's default value causing the channel to have no effect where no keys are present */
-	FORCEINLINE void RemoveDefault()
+	inline void RemoveDefault()
 	{
 		bHasDefaultValue = false;
 	}

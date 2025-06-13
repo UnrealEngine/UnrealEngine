@@ -109,7 +109,7 @@ struct FMovieSceneChannelData
 	/**
 	 * Read-only access to this channel's key times.
 	 */
-	FORCEINLINE TArrayView<const FFrameNumber> GetTimes() const
+	inline TArrayView<const FFrameNumber> GetTimes() const
 	{
 		return *Times;
 	}
@@ -118,7 +118,7 @@ struct FMovieSceneChannelData
 	 * Mutable access to this channel's key times.
 	 * @note: *Warning*: any usage *must* keep times sorted. Any reordering of times will not be reflected in the values array.
 	 */
-	FORCEINLINE TArrayView<FFrameNumber> GetTimes()
+	inline TArrayView<FFrameNumber> GetTimes()
 	{
 		return *Times;
 	}
@@ -294,7 +294,7 @@ struct TMovieSceneChannelData : FMovieSceneChannelData
 	/**
 	 * Read-only access to this channel's values
 	 */
-	FORCEINLINE TArrayView<const ValueType> GetValues() const
+	inline TArrayView<const ValueType> GetValues() const
 	{
 		return *Values;
 	}
@@ -302,7 +302,7 @@ struct TMovieSceneChannelData : FMovieSceneChannelData
 	/**
 	 * Mutable access to this channel's values
 	 */
-	FORCEINLINE TArrayView<ValueType> GetValues()
+	inline TArrayView<ValueType> GetValues()
 	{
 		return *Values;
 	}
@@ -722,7 +722,7 @@ struct TMovieSceneChannelData<const ValueType>
 	/**
 	 * Read-only access to this channel's key times.
 	 */
-	FORCEINLINE TArrayView<const FFrameNumber> GetTimes() const
+	inline TArrayView<const FFrameNumber> GetTimes() const
 	{
 		return *Times;
 	}
@@ -730,7 +730,7 @@ struct TMovieSceneChannelData<const ValueType>
 	/**
 	 * Read-only access to this channel's values
 	 */
-	FORCEINLINE TArrayView<const ValueType> GetValues() const
+	inline TArrayView<const ValueType> GetValues() const
 	{
 		return *Values;
 	}

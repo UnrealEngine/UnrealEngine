@@ -318,7 +318,7 @@ public:
 	 * @param InTokenType		Unique marker that identifies the originating token type
 	 * @param InProducer		Producer implementation that defines how to create the preanimated token, if it doesn't already exist
 	 */
-	FORCEINLINE void SavePreAnimatedState(UObject& InObject, FMovieSceneAnimTypeID InTokenType, const IMovieScenePreAnimatedTokenProducer& InProducer)
+	inline void SavePreAnimatedState(UObject& InObject, FMovieSceneAnimTypeID InTokenType, const IMovieScenePreAnimatedTokenProducer& InProducer)
 	{
 		PreAnimatedState.SavePreAnimatedState(InObject, InTokenType, InProducer);
 	}
@@ -330,7 +330,7 @@ public:
 	 * @param InTokenType		Unique marker that identifies the originating token type
 	 * @param InProducer		Producer implementation that defines how to create the preanimated token, if it doesn't already exist
 	 */
-	FORCEINLINE void SavePreAnimatedState(FMovieSceneAnimTypeID InTokenType, const IMovieScenePreAnimatedGlobalTokenProducer& InProducer)
+	inline void SavePreAnimatedState(FMovieSceneAnimTypeID InTokenType, const IMovieScenePreAnimatedGlobalTokenProducer& InProducer)
 	{
 		PreAnimatedState.SavePreAnimatedState(InTokenType, InProducer);
 	}

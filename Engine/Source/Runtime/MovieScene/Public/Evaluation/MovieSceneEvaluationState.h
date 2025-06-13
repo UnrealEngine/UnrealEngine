@@ -265,15 +265,15 @@ private:
 		typedef typename TTypeTraits<FGuid>::ConstPointerType KeyInitType;
 		typedef const TPairInitializer<typename TTypeTraits<FGuid>::ConstInitType, typename TTypeTraits<ValueType>::ConstInitType>& ElementInitType;
 
-		static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
+		static inline KeyInitType GetSetKey(ElementInitType Element)
 		{
 			return Element.Key;
 		}
-		static FORCEINLINE bool Matches(KeyInitType A,KeyInitType B)
+		static inline bool Matches(KeyInitType A,KeyInitType B)
 		{
 			return A == B;
 		}
-		static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+		static inline uint32 GetKeyHash(KeyInitType Key)
 		{
 			return Key.A ^ Key.B ^ Key.C ^ Key.D;
 		}
@@ -370,7 +370,7 @@ struct FMovieSceneEvaluationState : public UE::MovieScene::IPlaybackCapability
 	 *
 	 * @param InSequenceID		The sequence ID to lookup
 	 */
-	FORCEINLINE FMovieSceneObjectCache* FindObjectCache(FMovieSceneSequenceIDRef SequenceID)
+	inline FMovieSceneObjectCache* FindObjectCache(FMovieSceneSequenceIDRef SequenceID)
 	{
 		if (FVersionedObjectCache* Cache = ObjectCaches.Find(SequenceID))
 		{
@@ -384,7 +384,7 @@ struct FMovieSceneEvaluationState : public UE::MovieScene::IPlaybackCapability
 	 *
 	 * @param InSequenceID		The sequence ID to lookup
 	 */
-	FORCEINLINE const FMovieSceneObjectCache* FindObjectCache(FMovieSceneSequenceIDRef SequenceID) const
+	inline const FMovieSceneObjectCache* FindObjectCache(FMovieSceneSequenceIDRef SequenceID) const
 	{
 		if (const FVersionedObjectCache* Cache = ObjectCaches.Find(SequenceID))
 		{
@@ -398,7 +398,7 @@ struct FMovieSceneEvaluationState : public UE::MovieScene::IPlaybackCapability
 	 *
 	 * @param InSequenceID		The sequence ID to lookup
 	 */
-	FORCEINLINE FMovieSceneObjectCache& GetObjectCache(FMovieSceneSequenceIDRef SequenceID)
+	inline FMovieSceneObjectCache& GetObjectCache(FMovieSceneSequenceIDRef SequenceID)
 	{
 		FVersionedObjectCache* Cache = ObjectCaches.Find(SequenceID);
 		if (!Cache)

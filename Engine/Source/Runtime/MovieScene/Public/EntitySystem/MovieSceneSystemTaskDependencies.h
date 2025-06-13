@@ -59,7 +59,7 @@ struct FSystemTaskPrerequisites
 		return &AllTasks;
 	}
 
-	FORCEINLINE void FilterByComponent(FGraphEventArray& OutArray, FComponentTypeID ComponentType) const
+	inline void FilterByComponent(FGraphEventArray& OutArray, FComponentTypeID ComponentType) const
 	{
 		FilterByComponent(OutArray, { ComponentType });
 	}

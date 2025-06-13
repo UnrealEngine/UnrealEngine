@@ -32,17 +32,17 @@ struct FMovieSceneBindingProxy
 		, Sequence(InSequence)
 	{}
 
-	FORCEINLINE friend bool operator==(const FMovieSceneBindingProxy &LHS, const FMovieSceneBindingProxy &RHS)
+	inline friend bool operator==(const FMovieSceneBindingProxy &LHS, const FMovieSceneBindingProxy &RHS)
 	{
 		return LHS.BindingID == RHS.BindingID && LHS.Sequence == RHS.Sequence;
 	}
 
-	FORCEINLINE friend bool operator!=(const FMovieSceneBindingProxy &LHS, const FMovieSceneBindingProxy &RHS)
+	inline friend bool operator!=(const FMovieSceneBindingProxy &LHS, const FMovieSceneBindingProxy &RHS)
 	{
 		return LHS.BindingID != RHS.BindingID || LHS.Sequence != RHS.Sequence;
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash(const FMovieSceneBindingProxy& In)
+	inline friend uint32 GetTypeHash(const FMovieSceneBindingProxy& In)
 	{
 		return HashCombine(GetTypeHash(In.BindingID), GetTypeHash(In.Sequence));
 	}

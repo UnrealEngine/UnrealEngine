@@ -155,7 +155,7 @@ struct FMediaTextureTilingDescription
 	FIntPoint TileSize = FIntPoint::ZeroValue;
 	int32 TileBorderSize = 0;
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return TileNum.X > 0 && TileNum.Y > 0 && TileSize.X > 0 && TileSize.Y > 0;
 	}

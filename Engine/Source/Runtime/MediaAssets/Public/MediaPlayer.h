@@ -154,7 +154,7 @@ public:
 		return(PlayerFacade.Pin());
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FMediaPlayerProxy& InProxy)
+	friend inline uint32 GetTypeHash(const FMediaPlayerProxy& InProxy)
 	{
 		return InProxy.TypeHash;
 	}

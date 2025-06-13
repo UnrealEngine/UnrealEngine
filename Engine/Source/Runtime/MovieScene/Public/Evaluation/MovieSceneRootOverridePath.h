@@ -64,7 +64,7 @@ struct FSubSequencePath
 	 * @param SequenceID			The sequence ID to find a template for
 	 * @return Pointer to a template instance, or nullptr if the ID was not found
 	 */
-	/*FORCEINLINE_DEBUGGABLE*/ FMovieSceneSequenceID ResolveChildSequenceID(FMovieSceneSequenceID SequenceID) const
+	/*inline*/ FMovieSceneSequenceID ResolveChildSequenceID(FMovieSceneSequenceID SequenceID) const
 	{
 		if (LIKELY(PathToRoot.Num() == 0))
 		{

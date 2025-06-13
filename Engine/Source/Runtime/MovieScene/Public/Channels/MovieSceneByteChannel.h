@@ -54,7 +54,7 @@ struct FMovieSceneByteChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to manipulate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<uint8> GetData()
+	inline TMovieSceneChannelData<uint8> GetData()
 	{
 		return TMovieSceneChannelData<uint8>(&Times, &Values, this, &KeyHandles);
 	}
@@ -64,7 +64,7 @@ struct FMovieSceneByteChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to interrogate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<const uint8> GetData() const
+	inline TMovieSceneChannelData<const uint8> GetData() const
 	{
 		return TMovieSceneChannelData<const uint8>(&Times, &Values);
 	}
@@ -72,7 +72,7 @@ struct FMovieSceneByteChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's times
 	 */
-	FORCEINLINE TArrayView<const FFrameNumber> GetTimes() const
+	inline TArrayView<const FFrameNumber> GetTimes() const
 	{
 		return Times;
 	}
@@ -80,7 +80,7 @@ struct FMovieSceneByteChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's values
 	 */
-	FORCEINLINE TArrayView<const uint8> GetValues() const
+	inline TArrayView<const uint8> GetValues() const
 	{
 		return Values;
 	}
@@ -88,7 +88,7 @@ struct FMovieSceneByteChannel : public FMovieSceneChannel
 	/**
 	 * Check whether this channel has any data
 	 */
-	FORCEINLINE bool HasAnyData() const
+	inline bool HasAnyData() const
 	{
 		return Times.Num() != 0 || bHasDefaultValue == true;
 	}
@@ -107,7 +107,7 @@ struct FMovieSceneByteChannel : public FMovieSceneChannel
 	 * @param InTimes Times to add
 	 * @param InValues Values to add
 	 */
-	FORCEINLINE void AddKeys(const TArray<FFrameNumber>& InTimes, const TArray<uint8>& InValues)
+	inline void AddKeys(const TArray<FFrameNumber>& InTimes, const TArray<uint8>& InValues)
 	{
 		check(InTimes.Num() == InValues.Num());
 		Times.Append(InTimes);
@@ -138,7 +138,7 @@ public:
 	 *
 	 * @param InDefaultValue The desired default value
 	 */
-	FORCEINLINE void SetDefault(uint8 InDefaultValue)
+	inline void SetDefault(uint8 InDefaultValue)
 	{
 		bHasDefaultValue = true;
 		DefaultValue = InDefaultValue;
@@ -149,7 +149,7 @@ public:
 	 *
 	 * @return (Optional) The channel's default value
 	 */
-	FORCEINLINE TOptional<uint8> GetDefault() const
+	inline TOptional<uint8> GetDefault() const
 	{
 		return bHasDefaultValue ? TOptional<uint8>(DefaultValue) : TOptional<uint8>();
 	}
@@ -157,7 +157,7 @@ public:
 	/**
 	 * Remove this channel's default value causing the channel to have no effect where no keys are present
 	 */
-	FORCEINLINE void RemoveDefault()
+	inline void RemoveDefault()
 	{
 		bHasDefaultValue = false;
 	}

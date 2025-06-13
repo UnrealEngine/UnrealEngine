@@ -145,7 +145,7 @@ struct FMovieSceneDoubleChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to manipulate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<FMovieSceneDoubleValue> GetData()
+	inline TMovieSceneChannelData<FMovieSceneDoubleValue> GetData()
 	{
 		return TMovieSceneChannelData<FMovieSceneDoubleValue>(&Times, &Values, this, &KeyHandles);
 	}
@@ -155,7 +155,7 @@ struct FMovieSceneDoubleChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to interrogate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<const FMovieSceneDoubleValue> GetData() const
+	inline TMovieSceneChannelData<const FMovieSceneDoubleValue> GetData() const
 	{
 		return TMovieSceneChannelData<const FMovieSceneDoubleValue>(&Times, &Values);
 	}
@@ -163,7 +163,7 @@ struct FMovieSceneDoubleChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's times
 	 */
-	FORCEINLINE TArrayView<const FFrameNumber> GetTimes() const
+	inline TArrayView<const FFrameNumber> GetTimes() const
 	{
 		return Times;
 	}
@@ -171,7 +171,7 @@ struct FMovieSceneDoubleChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's values
 	 */
-	FORCEINLINE TArrayView<const FMovieSceneDoubleValue> GetValues() const
+	inline TArrayView<const FMovieSceneDoubleValue> GetValues() const
 	{
 		return Values;
 	}
@@ -277,7 +277,7 @@ public:
 	/**
 	 * Check whether this channel has any data
 	 */
-	FORCEINLINE bool HasAnyData() const
+	inline bool HasAnyData() const
 	{
 		return Times.Num() != 0 || bHasDefaultValue == true;
 	}
@@ -287,7 +287,7 @@ public:
 	 *
 	 * @param InDefaultValue The desired default value
 	 */
-	FORCEINLINE void SetDefault(double InDefaultValue)
+	inline void SetDefault(double InDefaultValue)
 	{
 		bHasDefaultValue = true;
 		DefaultValue = InDefaultValue;
@@ -298,7 +298,7 @@ public:
 	 *
 	 * @return (Optional) The channel's default value
 	 */
-	FORCEINLINE TOptional<double> GetDefault() const
+	inline TOptional<double> GetDefault() const
 	{
 		return bHasDefaultValue ? TOptional<double>(DefaultValue) : TOptional<double>();
 	}
@@ -306,7 +306,7 @@ public:
 	/**
 	 * Remove this channel's default value causing the channel to have no effect where no keys are present
 	 */
-	FORCEINLINE void RemoveDefault()
+	inline void RemoveDefault()
 	{
 		bHasDefaultValue = false;
 	}

@@ -136,7 +136,7 @@ struct FMovieSceneFloatChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to manipulate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<FMovieSceneFloatValue> GetData()
+	inline TMovieSceneChannelData<FMovieSceneFloatValue> GetData()
 	{
 		return TMovieSceneChannelData<FMovieSceneFloatValue>(&Times, &Values, this, &KeyHandles);
 	}
@@ -146,7 +146,7 @@ struct FMovieSceneFloatChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to interrogate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<const FMovieSceneFloatValue> GetData() const
+	inline TMovieSceneChannelData<const FMovieSceneFloatValue> GetData() const
 	{
 		return TMovieSceneChannelData<const FMovieSceneFloatValue>(&Times, &Values);
 	}
@@ -154,7 +154,7 @@ struct FMovieSceneFloatChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's times
 	 */
-	FORCEINLINE TArrayView<const FFrameNumber> GetTimes() const
+	inline TArrayView<const FFrameNumber> GetTimes() const
 	{
 		return Times;
 	}
@@ -162,7 +162,7 @@ struct FMovieSceneFloatChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's values
 	 */
-	FORCEINLINE TArrayView<const FMovieSceneFloatValue> GetValues() const
+	inline TArrayView<const FMovieSceneFloatValue> GetValues() const
 	{
 		return Values;
 	}
@@ -216,7 +216,7 @@ public:
 	/**
 	 * Check whether this channel has any data
 	 */
-	FORCEINLINE bool HasAnyData() const
+	inline bool HasAnyData() const
 	{
 		return Times.Num() != 0 || bHasDefaultValue == true;
 	}
@@ -226,7 +226,7 @@ public:
 	 *
 	 * @param InDefaultValue The desired default value
 	 */
-	FORCEINLINE void SetDefault(float InDefaultValue)
+	inline void SetDefault(float InDefaultValue)
 	{
 		bHasDefaultValue = true;
 		DefaultValue = InDefaultValue;
@@ -237,7 +237,7 @@ public:
 	 *
 	 * @return (Optional) The channel's default value
 	 */
-	FORCEINLINE TOptional<float> GetDefault() const
+	inline TOptional<float> GetDefault() const
 	{
 		return bHasDefaultValue ? TOptional<float>(DefaultValue) : TOptional<float>();
 	}
@@ -245,7 +245,7 @@ public:
 	/**
 	 * Remove this channel's default value causing the channel to have no effect where no keys are present
 	 */
-	FORCEINLINE void RemoveDefault()
+	inline void RemoveDefault()
 	{
 		bHasDefaultValue = false;
 	}

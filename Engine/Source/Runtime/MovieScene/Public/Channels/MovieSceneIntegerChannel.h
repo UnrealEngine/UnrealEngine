@@ -53,7 +53,7 @@ struct FMovieSceneIntegerChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to manipulate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<int32> GetData()
+	inline TMovieSceneChannelData<int32> GetData()
 	{
 		return TMovieSceneChannelData<int32>(&Times, &Values, this, &KeyHandles);
 	}
@@ -63,7 +63,7 @@ struct FMovieSceneIntegerChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to interrogate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<const int32> GetData() const
+	inline TMovieSceneChannelData<const int32> GetData() const
 	{
 		return TMovieSceneChannelData<const int32>(&Times, &Values);
 	}
@@ -71,7 +71,7 @@ struct FMovieSceneIntegerChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's times
 	 */
-	FORCEINLINE TArrayView<const FFrameNumber> GetTimes() const
+	inline TArrayView<const FFrameNumber> GetTimes() const
 	{
 		return Times;
 	}
@@ -79,7 +79,7 @@ struct FMovieSceneIntegerChannel : public FMovieSceneChannel
 	/**
 	 * Const access to this channel's values
 	 */
-	FORCEINLINE TArrayView<const int32> GetValues() const
+	inline TArrayView<const int32> GetValues() const
 	{
 		return Values;
 	}
@@ -87,7 +87,7 @@ struct FMovieSceneIntegerChannel : public FMovieSceneChannel
 	/**
 	 * Check whether this channel has any data
 	 */
-	FORCEINLINE bool HasAnyData() const
+	inline bool HasAnyData() const
 	{
 		return Times.Num() != 0 || bHasDefaultValue == true;
 	}
@@ -113,7 +113,7 @@ struct FMovieSceneIntegerChannel : public FMovieSceneChannel
 	/**
 	 * Set the channel's times and values to the requested values
 	 */
-	FORCEINLINE void Set(TArray<FFrameNumber> InTimes, TArray<int32> InValues)
+	inline void Set(TArray<FFrameNumber> InTimes, TArray<int32> InValues)
 	{
 		check(InTimes.Num() == InValues.Num());
 
@@ -132,7 +132,7 @@ struct FMovieSceneIntegerChannel : public FMovieSceneChannel
 	 * @param InTimes Times to add
 	 * @param InValues Values to add
 	 */
-	FORCEINLINE void AddKeys(const TArray<FFrameNumber>& InTimes, const TArray<int32>& InValues)
+	inline void AddKeys(const TArray<FFrameNumber>& InTimes, const TArray<int32>& InValues)
 	{
 		check(InTimes.Num() == InValues.Num());
 		int32 Index = Times.Num();
@@ -170,7 +170,7 @@ public:
 	 *
 	 * @param InDefaultValue The desired default value
 	 */
-	FORCEINLINE void SetDefault(int32 InDefaultValue)
+	inline void SetDefault(int32 InDefaultValue)
 	{
 		bHasDefaultValue = true;
 		DefaultValue = InDefaultValue;
@@ -181,7 +181,7 @@ public:
 	 *
 	 * @return (Optional) The channel's default value
 	 */
-	FORCEINLINE TOptional<int32> GetDefault() const
+	inline TOptional<int32> GetDefault() const
 	{
 		return bHasDefaultValue ? TOptional<int32>(DefaultValue) : TOptional<int32>();
 	}
@@ -189,7 +189,7 @@ public:
 	/**
 	 * Remove this channel's default value causing the channel to have no effect where no keys are present
 	 */
-	FORCEINLINE void RemoveDefault()
+	inline void RemoveDefault()
 	{
 		bHasDefaultValue = false;
 	}

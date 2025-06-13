@@ -73,53 +73,53 @@ struct FComponentMask
 		return Bits.CompareSetBits(Other.Bits, false);
 	}
 
-	FORCEINLINE FComponentMask& CombineWithBitwiseOR(const FComponentMask& Other, EBitwiseOperatorFlags InFlags)
+	inline FComponentMask& CombineWithBitwiseOR(const FComponentMask& Other, EBitwiseOperatorFlags InFlags)
 	{
 		Bits.CombineWithBitwiseOR(Other.Bits, InFlags);
 		return *this;
 	}
 
-	FORCEINLINE FComponentMask& CombineWithBitwiseXOR(const FComponentMask& Other, EBitwiseOperatorFlags InFlags)
+	inline FComponentMask& CombineWithBitwiseXOR(const FComponentMask& Other, EBitwiseOperatorFlags InFlags)
 	{
 		Bits.CombineWithBitwiseXOR(Other.Bits, InFlags);
 		return *this;
 	}
 	
-	FORCEINLINE FComponentMask& CombineWithBitwiseAND(const FComponentMask& Other, EBitwiseOperatorFlags InFlags)
+	inline FComponentMask& CombineWithBitwiseAND(const FComponentMask& Other, EBitwiseOperatorFlags InFlags)
 	{
 		Bits.CombineWithBitwiseAND(Other.Bits, InFlags);
 		return *this;
 	}
 
-	FORCEINLINE static FComponentMask BitwiseAND(const FComponentMask& A, const FComponentMask& B, EBitwiseOperatorFlags InFlags)
+	inline static FComponentMask BitwiseAND(const FComponentMask& A, const FComponentMask& B, EBitwiseOperatorFlags InFlags)
 	{
 		FComponentMask Result;
 		Result.Bits = TBitArray<FComponentMaskAllocator>::BitwiseAND(A.Bits, B.Bits, InFlags);
 		return Result;
 	}
 
-	FORCEINLINE static FComponentMask BitwiseOR(const FComponentMask& A, const FComponentMask& B, EBitwiseOperatorFlags InFlags)
+	inline static FComponentMask BitwiseOR(const FComponentMask& A, const FComponentMask& B, EBitwiseOperatorFlags InFlags)
 	{
 		FComponentMask Result;
 		Result.Bits = TBitArray<FComponentMaskAllocator>::BitwiseOR(A.Bits, B.Bits, InFlags);
 		return Result;
 	}
 
-	FORCEINLINE static FComponentMask BitwiseXOR(const FComponentMask& A, const FComponentMask& B, EBitwiseOperatorFlags InFlags)
+	inline static FComponentMask BitwiseXOR(const FComponentMask& A, const FComponentMask& B, EBitwiseOperatorFlags InFlags)
 	{
 		FComponentMask Result;
 		Result.Bits = TBitArray<FComponentMaskAllocator>::BitwiseXOR(A.Bits, B.Bits, InFlags);
 		return Result;
 	}
 
-	FORCEINLINE static FComponentMask BitwiseNOT(const FComponentMask& A)
+	inline static FComponentMask BitwiseNOT(const FComponentMask& A)
 	{
 		FComponentMask Result = A;
 		Result.Bits.BitwiseNOT();
 		return Result;
 	}
 
-	FORCEINLINE void BitwiseNOT()
+	inline void BitwiseNOT()
 	{
 		Bits.BitwiseNOT();
 	}
@@ -139,27 +139,27 @@ struct FComponentMask
 	 */
 	FComponentTypeID First() const;
 
-	FORCEINLINE void  Reset()
+	inline void  Reset()
 	{
 		Bits.Reset();
 	}
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return Bits.Num();
 	}
 
-	FORCEINLINE int32 Find(bool bValue) const
+	inline int32 Find(bool bValue) const
 	{
 		return Bits.Find(bValue);
 	}
 
-	FORCEINLINE int32 NumComponents() const
+	inline int32 NumComponents() const
 	{
 		return Bits.CountSetBits();
 	}
 
-	FORCEINLINE void PadToNum(int32 Num, bool bPadValue)
+	inline void PadToNum(int32 Num, bool bPadValue)
 	{
 		Bits.PadToNum(Num, bPadValue);
 	}

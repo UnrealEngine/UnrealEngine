@@ -112,10 +112,10 @@ struct FSectionEvaluationData
 	}
 
 	/** Check if this is a preroll eval */
-	FORCEINLINE bool IsPreRoll() const { return (Flags & ESectionEvaluationFlags::PreRoll) != ESectionEvaluationFlags::None; }
+	inline bool IsPreRoll() const { return (Flags & ESectionEvaluationFlags::PreRoll) != ESectionEvaluationFlags::None; }
 
 	/** Check if this is a postroll eval */
-	FORCEINLINE bool IsPostRoll() const { return (Flags & ESectionEvaluationFlags::PostRoll) != ESectionEvaluationFlags::None; }
+	inline bool IsPostRoll() const { return (Flags & ESectionEvaluationFlags::PostRoll) != ESectionEvaluationFlags::None; }
 
 	friend FArchive& operator<<(FArchive& Ar, FSectionEvaluationData& Data)
 	{

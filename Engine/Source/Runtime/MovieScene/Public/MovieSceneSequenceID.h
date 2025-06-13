@@ -21,54 +21,54 @@ struct FMovieSceneSequenceID
 		: Value(InValue)
 	{}
 
-	FORCEINLINE friend bool operator==(FMovieSceneSequenceID LHS, FMovieSceneSequenceID RHS)
+	inline friend bool operator==(FMovieSceneSequenceID LHS, FMovieSceneSequenceID RHS)
 	{
 		return LHS.Value == RHS.Value;
 	}
 	
-	FORCEINLINE friend bool operator!=(FMovieSceneSequenceID LHS, FMovieSceneSequenceID RHS)
+	inline friend bool operator!=(FMovieSceneSequenceID LHS, FMovieSceneSequenceID RHS)
 	{
 		return LHS.Value != RHS.Value;
 	}
 
-	FORCEINLINE friend bool operator<(FMovieSceneSequenceID LHS, FMovieSceneSequenceID RHS)
+	inline friend bool operator<(FMovieSceneSequenceID LHS, FMovieSceneSequenceID RHS)
 	{
 		return LHS.Value < RHS.Value;
 	}
 
-	FORCEINLINE friend bool operator>(FMovieSceneSequenceID LHS, FMovieSceneSequenceID RHS)
+	inline friend bool operator>(FMovieSceneSequenceID LHS, FMovieSceneSequenceID RHS)
 	{
 		return LHS.Value > RHS.Value;
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash(FMovieSceneSequenceID In)
+	inline friend uint32 GetTypeHash(FMovieSceneSequenceID In)
 	{
 		return GetTypeHash(In.Value);
 	}
 
-	FORCEINLINE FMovieSceneSequenceID AccumulateParentID(FMovieSceneSequenceID InParentID) const
+	inline FMovieSceneSequenceID AccumulateParentID(FMovieSceneSequenceID InParentID) const
 	{
 		return Value == 0 ? InParentID : FMovieSceneSequenceID(HashCombine(Value, InParentID.Value));
 	}
 
-	FORCEINLINE bool Serialize(FArchive& Ar)
+	inline bool Serialize(FArchive& Ar)
 	{
 		Ar << Value;
 		return true;
 	}
 
-	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FMovieSceneSequenceID& SequenceID)
+	inline friend FArchive& operator<<(FArchive& Ar, FMovieSceneSequenceID& SequenceID)
 	{
 		SequenceID.Serialize(Ar);
 		return Ar;
 	}
 
-	FORCEINLINE uint32 GetInternalValue() const
+	inline uint32 GetInternalValue() const
 	{
 		return Value;
 	}
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return Value != -1;
 	}

@@ -76,7 +76,7 @@ public:
 	/**
 	 * Get the object binding ID that this track belongs to
 	 */
-	FORCEINLINE const FGuid& GetObjectBindingID() const
+	inline const FGuid& GetObjectBindingID() const
 	{
 		return ObjectBindingID;
 	}
@@ -86,7 +86,7 @@ public:
 	 * NOTE that this is intended for use during the compilation phase in-editor.
 	 * Beware of using this to modify templates afterwards as it will almost certainly break evaluation.
 	 */
-	FORCEINLINE TArrayView<FMovieSceneEvalTemplatePtr> GetChildTemplates()
+	inline TArrayView<FMovieSceneEvalTemplatePtr> GetChildTemplates()
 	{
 		return TArrayView<FMovieSceneEvalTemplatePtr>(ChildTemplates.GetData(), ChildTemplates.Num());
 	}
@@ -94,7 +94,7 @@ public:
 	/**
 	 * Get this track's child templates
 	 */
-	FORCEINLINE TArrayView<const FMovieSceneEvalTemplatePtr> GetChildTemplates() const
+	inline TArrayView<const FMovieSceneEvalTemplatePtr> GetChildTemplates() const
 	{
 		return TArrayView<const FMovieSceneEvalTemplatePtr>(ChildTemplates.GetData(), ChildTemplates.Num());
 	}
@@ -102,7 +102,7 @@ public:
 	/**
 	 * Get the template from the given template index
 	 */
-	FORCEINLINE const FMovieSceneEvalTemplate& GetChildTemplate(int32 TemplateIndex) const
+	inline const FMovieSceneEvalTemplate& GetChildTemplate(int32 TemplateIndex) const
 	{
 		return *ChildTemplates[TemplateIndex];
 	}
@@ -110,7 +110,7 @@ public:
 	/**
 	 * Check whether we have a valid child template for the specified index
 	 */
-	FORCEINLINE bool HasChildTemplate(int32 TemplateIndex) const
+	inline bool HasChildTemplate(int32 TemplateIndex) const
 	{
 		return ChildTemplates.IsValidIndex(TemplateIndex) && ChildTemplates[TemplateIndex].IsValid();
 	}
@@ -365,7 +365,7 @@ public:
 	 * @param PersistentData		Persistent data proxy that may contain data pertaining to this entity
 	 * @param Player				The player that is responsible for playing back this template
 	 */
-	FORCEINLINE void OnBeginEvaluation(FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) const
+	inline void OnBeginEvaluation(FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) const
 	{
 		if (!TrackTemplate.IsValid())
 		{

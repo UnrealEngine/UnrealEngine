@@ -118,7 +118,7 @@ public:
 	 * @param UpperBound		The upper bound of times to check.
 	 * @param RolloverModulus	Rollover frame value.
 	 */
-	FORCEINLINE static bool IsFrameBetweenWithRolloverModulus(const FFrameTime& ToCheck, const FFrameTime& LowerBound, const FFrameTime& UpperBound, const FFrameTime& RolloverModulus)
+	inline static bool IsFrameBetweenWithRolloverModulus(const FFrameTime& ToCheck, const FFrameTime& LowerBound, const FFrameTime& UpperBound, const FFrameTime& RolloverModulus)
 	{
 		if (LowerBound <= UpperBound)
 		{
@@ -131,7 +131,7 @@ public:
 	}
 
 	/** Convenience method to convert a FrameTime and FrameRate to a timecode value. */
-	FORCEINLINE static FTimecode ConvertFrameTimeToTimecode(const FFrameTime& FrameTime, const FFrameRate& FrameRate)
+	inline static FTimecode ConvertFrameTimeToTimecode(const FFrameTime& FrameTime, const FFrameRate& FrameRate)
 	{
 		return FTimecode::FromFrameNumber(FrameTime.GetFrame(), FrameRate);
 	}
@@ -144,7 +144,7 @@ public:
 	 * @param Offset			The offset to add.
 	 * @param RolloverModulus	Rollover frame value.
 	 */
-	FORCEINLINE static FFrameTime AddOffsetWithRolloverModulus(const FFrameTime& FrameTime, const int32 Offset, const FFrameTime& RolloverModulus)
+	inline static FFrameTime AddOffsetWithRolloverModulus(const FFrameTime& FrameTime, const int32 Offset, const FFrameTime& RolloverModulus)
 	{
 		const FFrameTime WithOffset = FrameTime + Offset;
 		const int32 RolloverFrameValue = RolloverModulus.GetFrame().Value;

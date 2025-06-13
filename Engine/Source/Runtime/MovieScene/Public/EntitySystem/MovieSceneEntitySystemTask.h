@@ -108,17 +108,17 @@ struct TEntityTaskTraits : TDefaultEntityTaskTraits<T>
 struct FEntityIterationResult
 {
 	template<typename T>
-	friend FORCEINLINE FEntityIterationResult operator,(T, FEntityIterationResult)
+	friend inline FEntityIterationResult operator,(T, FEntityIterationResult)
 	{
 		return FEntityIterationResult { true };
 	}
 
-	friend FORCEINLINE FEntityIterationResult operator,(bool In, FEntityIterationResult)
+	friend inline FEntityIterationResult operator,(bool In, FEntityIterationResult)
 	{
 		return FEntityIterationResult{ In };
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return Value;
 	}
@@ -961,7 +961,7 @@ public:
 	 * Get the accessor for a specific index within this task
 	 */
 	template<int Index>
-	FORCEINLINE auto GetAccessor() const
+	inline auto GetAccessor() const
 	{
 		static_assert(Index < sizeof...(T), "Invalid component index specified");
 		return Accessors.template Get<Index>();
@@ -1006,11 +1006,11 @@ public:
 struct FNoopTask
 {
 	template<typename... T>
-	FORCEINLINE static void ForEachAllocation(T&&...)
+	inline static void ForEachAllocation(T&&...)
 	{}
 
 	template<typename... T>
-	FORCEINLINE static void ForEachEntity(T&&...)
+	inline static void ForEachEntity(T&&...)
 	{}
 };
 
@@ -1926,19 +1926,19 @@ template<int32 NumComponents>
 struct TEntityTaskCaller<NumComponents, false>
 {
 	template<typename TaskImpl>
-	FORCEINLINE static void ForEachEntityImpl(TaskImpl& TaskImplInstance, ...)
+	inline static void ForEachEntityImpl(TaskImpl& TaskImplInstance, ...)
 	{
 		static_assert(!std::is_same_v<TaskImpl, TaskImpl>, "non-expanded entity iteration is not supported");
 	}
 
 	template<typename TaskImpl, typename... AccessorTypes>
-	FORCEINLINE static void ForEachAllocationImpl(TaskImpl& TaskImplInstance, FEntityAllocationIteratorItem Item, TArrayView<const FPreLockedDataPtr> PreLockedData, FEntityAllocationWriteContext WriteContext, const TEntityTaskComponents<AccessorTypes...>& Components)
+	inline static void ForEachAllocationImpl(TaskImpl& TaskImplInstance, FEntityAllocationIteratorItem Item, TArrayView<const FPreLockedDataPtr> PreLockedData, FEntityAllocationWriteContext WriteContext, const TEntityTaskComponents<AccessorTypes...>& Components)
 	{
 		TaskImplInstance.ForEachAllocation(Item, Components, PreLockedData);
 	}
 
 	template<typename TaskImpl, typename... AccessorTypes>
-	FORCEINLINE static void ForEachAllocationImpl(TaskImpl& TaskImplInstance, FEntityAllocationIteratorItem Item, const TEntityTaskComponents<AccessorTypes...>& Components)
+	inline static void ForEachAllocationImpl(TaskImpl& TaskImplInstance, FEntityAllocationIteratorItem Item, const TEntityTaskComponents<AccessorTypes...>& Components)
 	{
 		TaskImplInstance.ForEachAllocation(Item, Components);
 	}

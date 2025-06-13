@@ -30,32 +30,32 @@ struct FEntityOutputAggregate
 
 struct FGarbageTraits
 {
-	FORCEINLINE static constexpr bool IsGarbage(...)
+	inline static constexpr bool IsGarbage(...)
 	{
 		return false;
 	}
 	template<typename T>
-	FORCEINLINE static std::enable_if_t<TPointerIsConvertibleFromTo<T, const UObject>::Value, bool> IsGarbage(T* InObject)
+	inline static std::enable_if_t<TPointerIsConvertibleFromTo<T, const UObject>::Value, bool> IsGarbage(T* InObject)
 	{
 		constexpr bool bTypeDependentFalse = !std::is_same_v<T, T>;
 		static_assert(bTypeDependentFalse, "Raw object pointers are no longer supported. Please use TObjectPtr<T> instead.");
 	}
-	FORCEINLINE static bool IsGarbage(FObjectKey InObject)
+	inline static bool IsGarbage(FObjectKey InObject)
 	{
 		return FBuiltInComponentTypes::IsBoundObjectGarbage(InObject.ResolveObjectPtr());
 	}
 	template<typename T>
-	FORCEINLINE static bool IsGarbage(TObjectPtr<T>& InObject)
+	inline static bool IsGarbage(TObjectPtr<T>& InObject)
 	{
 		return FBuiltInComponentTypes::IsBoundObjectGarbage(InObject);
 	}
-	FORCEINLINE static bool IsGarbage(FObjectComponent& InComponent)
+	inline static bool IsGarbage(FObjectComponent& InComponent)
 	{
 		return FBuiltInComponentTypes::IsBoundObjectGarbage(InComponent.GetObject());
 	}
 	
 	template<typename T>
-	FORCEINLINE static void AddReferencedObjects(FReferenceCollector& ReferenceCollector, T* In)
+	inline static void AddReferencedObjects(FReferenceCollector& ReferenceCollector, T* In)
 	{
 		if constexpr (THasAddReferencedObjectForComponent<T>::Value)
 		{

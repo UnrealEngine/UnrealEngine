@@ -49,7 +49,7 @@ struct FCachedEntityManagerState
 	/**
 	 * Retrieve the serial number for this cache
 	 */
-	FORCEINLINE uint64 GetSerial() const
+	inline uint64 GetSerial() const
 	{
 		return LastSystemVersion;
 	}

@@ -22,7 +22,7 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimInstanceTarget : public FMovieScen
 {
 	GENERATED_BODY() 
 
-	FORCEINLINE friend uint32 GetTypeHash(const FMovieSceneAnimInstanceTarget& Target)
+	inline friend uint32 GetTypeHash(const FMovieSceneAnimInstanceTarget& Target)
 	{
 		return GetTypeHash(FMovieSceneAnimInstanceTarget::StaticStruct());
 	}

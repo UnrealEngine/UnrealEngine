@@ -78,12 +78,12 @@ struct FMovieSceneObjectPathChannel : public FMovieSceneChannel
 		: PropertyClass(nullptr)
 	{}
 
-	FORCEINLINE void SetPropertyClass(UClass* InPropertyClass)
+	inline void SetPropertyClass(UClass* InPropertyClass)
 	{
 		PropertyClass = InPropertyClass;
 	}
 
-	FORCEINLINE UClass* GetPropertyClass() const
+	inline UClass* GetPropertyClass() const
 	{
 		return PropertyClass;
 	}
@@ -93,7 +93,7 @@ struct FMovieSceneObjectPathChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to manipulate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<FMovieSceneObjectPathChannelKeyValue> GetData()
+	inline TMovieSceneChannelData<FMovieSceneObjectPathChannelKeyValue> GetData()
 	{
 		return TMovieSceneChannelData<FMovieSceneObjectPathChannelKeyValue>(&Times, &Values, this, &KeyHandles);
 	}
@@ -103,7 +103,7 @@ struct FMovieSceneObjectPathChannel : public FMovieSceneChannel
 	 *
 	 * @return An object that is able to interrogate this channel's data
 	 */
-	FORCEINLINE TMovieSceneChannelData<const FMovieSceneObjectPathChannelKeyValue> GetData() const
+	inline TMovieSceneChannelData<const FMovieSceneObjectPathChannelKeyValue> GetData() const
 	{
 		return TMovieSceneChannelData<const FMovieSceneObjectPathChannelKeyValue>(&Times, &Values);
 	}
@@ -143,12 +143,12 @@ public:
 	 *
 	 * @param InDefaultValue The desired default value
 	 */
-	FORCEINLINE void SetDefault(UObject* InDefaultValue)
+	inline void SetDefault(UObject* InDefaultValue)
 	{
 		DefaultValue = InDefaultValue;
 	}
 
-	FORCEINLINE void SetDefault(FMovieSceneObjectPathChannelKeyValue InDefaultValue)
+	inline void SetDefault(FMovieSceneObjectPathChannelKeyValue InDefaultValue)
 	{
 		DefaultValue = InDefaultValue;
 	}
@@ -158,7 +158,7 @@ public:
 	 *
 	 * @return (Optional) The channel's default value
 	 */
-	FORCEINLINE const FMovieSceneObjectPathChannelKeyValue& GetDefault() const
+	inline const FMovieSceneObjectPathChannelKeyValue& GetDefault() const
 	{
 		return DefaultValue;
 	}
@@ -166,7 +166,7 @@ public:
 	/**
 	 * Remove this channel's default value causing the channel to have no effect where no keys are present
 	 */
-	FORCEINLINE void RemoveDefault()
+	inline void RemoveDefault()
 	{
 		DefaultValue = nullptr;
 	}

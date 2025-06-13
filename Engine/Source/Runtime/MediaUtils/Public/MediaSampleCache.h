@@ -34,17 +34,17 @@ class FMediaSampleCache
 	struct TSampleKeyFuncs
 		: BaseKeyFuncs<TSharedPtr<SampleType, ESPMode::ThreadSafe>, FTimespan, false>
 	{
-		static FORCEINLINE FTimespan GetSetKey(const TSharedPtr<SampleType, ESPMode::ThreadSafe>& Element)
+		static inline FTimespan GetSetKey(const TSharedPtr<SampleType, ESPMode::ThreadSafe>& Element)
 		{
 			return Element->GetTime().Time;
 		}
 
-		static FORCEINLINE bool Matches(FTimespan A, FTimespan B)
+		static inline bool Matches(FTimespan A, FTimespan B)
 		{
 			return A == B;
 		}
 
-		static FORCEINLINE uint32 GetKeyHash(FTimespan Key)
+		static inline uint32 GetKeyHash(FTimespan Key)
 		{
 			return GetTypeHash(Key);
 		}

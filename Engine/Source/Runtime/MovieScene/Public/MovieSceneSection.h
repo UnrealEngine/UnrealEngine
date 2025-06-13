@@ -190,11 +190,11 @@ struct FMovieSceneTimecodeSource
 		: Timecode(FTimecode())
 	{}
 
-	FORCEINLINE bool operator==(const FMovieSceneTimecodeSource& Other) const
+	inline bool operator==(const FMovieSceneTimecodeSource& Other) const
 	{
 		return Timecode == Other.Timecode;
 	}
-	FORCEINLINE bool operator!=(const FMovieSceneTimecodeSource& Other) const
+	inline bool operator!=(const FMovieSceneTimecodeSource& Other) const
 	{
 		return Timecode != Other.Timecode;
 	}

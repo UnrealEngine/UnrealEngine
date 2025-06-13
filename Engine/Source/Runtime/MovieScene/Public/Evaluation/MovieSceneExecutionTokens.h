@@ -48,7 +48,7 @@ struct FMovieSceneExecutionTokens
 	 * Add a new IMovieSceneExecutionToken derived token to the stack
 	 */
 	template<typename T>
-	FORCEINLINE typename TEnableIf<TPointerIsConvertibleFromTo<typename TRemoveReference<T>::Type, const IMovieSceneExecutionToken>::Value>::Type Add(T&& InToken)
+	inline typename TEnableIf<TPointerIsConvertibleFromTo<typename TRemoveReference<T>::Type, const IMovieSceneExecutionToken>::Value>::Type Add(T&& InToken)
 	{
 		check(Scope.Key.IsValid() && Operand.IsValid());
 		OrderedTokens.Add(FEntry(Operand, Scope, Context, Forward<T>(InToken)));
@@ -58,7 +58,7 @@ struct FMovieSceneExecutionTokens
 	* Add a new shared execution token to the sorted array of tokens
 	*/
 	template<typename T>
-	FORCEINLINE typename TEnableIf<TPointerIsConvertibleFromTo<typename TRemoveReference<T>::Type, const IMovieSceneSharedExecutionToken>::Value>::Type AddShared(FMovieSceneSharedDataId ID, T&& InToken)
+	inline typename TEnableIf<TPointerIsConvertibleFromTo<typename TRemoveReference<T>::Type, const IMovieSceneSharedExecutionToken>::Value>::Type AddShared(FMovieSceneSharedDataId ID, T&& InToken)
 	{
 		checkf(!SharedTokens.Contains(ID), TEXT("Already added a shared token of this type"));
 		SharedTokens.Add(ID, MoveTemp(InToken));
@@ -116,7 +116,7 @@ public:
 	/**
 	 * Internal: Set the operand we're currently operating on
 	 */
-	FORCEINLINE void SetOperand(const FMovieSceneEvaluationOperand& InOperand)
+	inline void SetOperand(const FMovieSceneEvaluationOperand& InOperand)
 	{
 		Operand = InOperand;
 	}
@@ -124,7 +124,7 @@ public:
 	/**
 	 * Internal: Set the current scope
 	 */
-	FORCEINLINE void SetCurrentScope(const FMovieSceneEvaluationScope& InScope)
+	inline void SetCurrentScope(const FMovieSceneEvaluationScope& InScope)
 	{
 		Scope = InScope;
 	}
@@ -132,7 +132,7 @@ public:
 	/**
 	 * Internal: Set the current context
 	 */
-	FORCEINLINE void SetContext(const FMovieSceneContext& InContext)
+	inline void SetContext(const FMovieSceneContext& InContext)
 	{
 		Context = InContext;
 	}
@@ -140,7 +140,7 @@ public:
 	/**
 	 * Get the current evaluation scope
 	 */
-	FORCEINLINE FMovieSceneEvaluationScope GetCurrentScope() const
+	inline FMovieSceneEvaluationScope GetCurrentScope() const
 	{
 		return Scope;
 	}

@@ -157,47 +157,47 @@ public:
 	/** Updates the internal state of this source, returning whether or not the source is ready (e.g. IsReady() == true). */
 	const bool UpdateSourceState(const FFrameRate& SynchronizerFrameRate);
 
-	FORCEINLINE const UTimeSynchronizationSource* GetInputSource() const
+	inline const UTimeSynchronizationSource* GetInputSource() const
 	{
 		return InputSource;
 	}
 
-	FORCEINLINE bool IsInputSourceValid() const
+	inline bool IsInputSourceValid() const
 	{
 		return nullptr != InputSource;
 	}
 
-	FORCEINLINE FString GetDisplayName() const
+	inline FString GetDisplayName() const
 	{
 		return InputSource->GetDisplayName();
 	}
 
 	/** Whether or not this source is ready. */
-	FORCEINLINE bool IsReady() const
+	inline bool IsReady() const
 	{
 		return bIsReady;
 	}
 
 	/** Whether or not this source can be synchronized. */
-	FORCEINLINE bool CanBeSynchronized() const
+	inline bool CanBeSynchronized() const
 	{
 		return bCanBeSynchronized;
 	}
 
 	/** Gets the FrameRate of the source. */
-	FORCEINLINE const FFrameRate& GetFrameRate() const
+	inline const FFrameRate& GetFrameRate() const
 	{
 		return FrameRate;
 	}
 
 	/** Gets the state of the Source relative to its own frame rate. */
-	FORCEINLINE const FTimecodeSourceState& GetInputSourceState() const
+	inline const FTimecodeSourceState& GetInputSourceState() const
 	{
 		return InputSourceState;
 	}
 
 	/** Gets the state of the Source relative to the Synchronizer's frame rate. */
-	FORCEINLINE const FTimecodeSourceState& GetSynchronizerRelativeState() const
+	inline const FTimecodeSourceState& GetSynchronizerRelativeState() const
 	{
 		return SynchronizerRelativeState;
 	}
@@ -370,7 +370,7 @@ private:
 		Synchronized,								// all sources are running and synchronized
 	};
 
-	FORCEINLINE static FString SynchronizationStateToString(ESynchronizationState InState)
+	inline static FString SynchronizationStateToString(ESynchronizationState InState)
 	{
 		switch (InState)
 		{

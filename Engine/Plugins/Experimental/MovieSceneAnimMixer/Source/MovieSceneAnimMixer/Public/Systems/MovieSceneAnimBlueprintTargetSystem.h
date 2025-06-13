@@ -20,7 +20,7 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBlueprintTarget : public FMovieSce
 	UPROPERTY(EditAnywhere, Category="Animation")
 	FName BlueprintNodeName;
 
-	FORCEINLINE friend uint32 GetTypeHash(const FMovieSceneAnimBlueprintTarget& Target)
+	inline friend uint32 GetTypeHash(const FMovieSceneAnimBlueprintTarget& Target)
 	{
 		return HashCombine(GetTypeHash(FMovieSceneAnimBlueprintTarget::StaticStruct()), GetTypeHash(Target.BlueprintNodeName));
 	}

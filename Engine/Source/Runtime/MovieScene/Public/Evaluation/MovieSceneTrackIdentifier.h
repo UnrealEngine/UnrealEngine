@@ -29,27 +29,27 @@ struct FMovieSceneTrackIdentifier
 		return *this;
 	}
 
-	FORCEINLINE friend bool operator==(FMovieSceneTrackIdentifier A, FMovieSceneTrackIdentifier B)
+	inline friend bool operator==(FMovieSceneTrackIdentifier A, FMovieSceneTrackIdentifier B)
 	{
 		return A.Value == B.Value;
 	}
 
-	FORCEINLINE friend bool operator!=(FMovieSceneTrackIdentifier A, FMovieSceneTrackIdentifier B)
+	inline friend bool operator!=(FMovieSceneTrackIdentifier A, FMovieSceneTrackIdentifier B)
 	{
 		return A.Value != B.Value;
 	}
 
-	FORCEINLINE friend bool operator<(FMovieSceneTrackIdentifier A, FMovieSceneTrackIdentifier B)
+	inline friend bool operator<(FMovieSceneTrackIdentifier A, FMovieSceneTrackIdentifier B)
 	{
 		return A.Value < B.Value;
 	}
 
-	FORCEINLINE friend bool operator>(FMovieSceneTrackIdentifier A, FMovieSceneTrackIdentifier B)
+	inline friend bool operator>(FMovieSceneTrackIdentifier A, FMovieSceneTrackIdentifier B)
 	{
 		return A.Value > B.Value;
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash(FMovieSceneTrackIdentifier In)
+	inline friend uint32 GetTypeHash(FMovieSceneTrackIdentifier In)
 	{
 		return In.Value;
 	}

@@ -41,45 +41,45 @@ struct TComponentPtr
 		return *this;
 	}
 
-	FORCEINLINE explicit operator bool() const
+	inline explicit operator bool() const
 	{
 		return IsValid();
 	}
 
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return ComponentPtr != nullptr;
 	}
 
 	/** Explicitly convert this component data to its underlying pointer type */
-	FORCEINLINE T* AsPtr() const
+	inline T* AsPtr() const
 	{
 		return ComponentPtr;
 	}
 
 	/** Retrieve this component data as an array view of the specified size (usually the size will be FEntityAllocation::Num()) */
-	FORCEINLINE TArrayView<T> AsArray(int32 Num) const
+	inline TArrayView<T> AsArray(int32 Num) const
 	{
 		return MakeArrayView(ComponentPtr, Num);
 	}
 
 	/** Retrieve a slice of this component data as an array view of the specified size and offset (usually the size will be FEntityAllocation::Num()) */
-	FORCEINLINE TArrayView<T> Slice(int32 StartIndex, int32 Num) const
+	inline TArrayView<T> Slice(int32 StartIndex, int32 Num) const
 	{
 		return MakeArrayView(ComponentPtr + StartIndex, Num);
 	}
 
-	FORCEINLINE T* operator->() const
+	inline T* operator->() const
 	{
 		return ComponentPtr;
 	}
 
-	FORCEINLINE ValueType operator*() const
+	inline ValueType operator*() const
 	{
 		return *ComponentPtr;
 	}
 
-	FORCEINLINE ValueType operator[](int32 Index) const
+	inline ValueType operator[](int32 Index) const
 	{
 		return ComponentPtr[Index];
 	}
@@ -89,7 +89,7 @@ struct TComponentPtr
 		return (*this)[Index];
 	}
 
-	FORCEINLINE operator T*() const
+	inline operator T*() const
 	{
 		return ComponentPtr;
 	}
@@ -137,19 +137,19 @@ struct FReadErased
 		, Sizeof(InHeader->Sizeof)
 	{}
 
-	FORCEINLINE const void* AsPtr() const
+	inline const void* AsPtr() const
 	{
 		return ComponentPtr;
 	}
-	FORCEINLINE const void* operator[](int32 Index) const
+	inline const void* operator[](int32 Index) const
 	{
 		return ComponentPtr + Sizeof*Index;
 	}
-	FORCEINLINE const void* ComponentAtIndex(int32 Index) const
+	inline const void* ComponentAtIndex(int32 Index) const
 	{
 		return ComponentPtr + Sizeof*Index;
 	}
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return ComponentPtr != nullptr;
 	}
@@ -236,15 +236,15 @@ struct FWriteErased
 		: ComponentPtr(InHeader->Components + ComponentOffset*InHeader->Sizeof)
 		, Sizeof(InHeader->Sizeof)
 	{}
-	FORCEINLINE void* AsPtr() const
+	inline void* AsPtr() const
 	{
 		return ComponentPtr;
 	}
-	FORCEINLINE void* operator[](int32 Index) const
+	inline void* operator[](int32 Index) const
 	{
 		return ComponentPtr + Sizeof*Index;
 	}
-	FORCEINLINE bool IsValid() const
+	inline bool IsValid() const
 	{
 		return ComponentPtr != nullptr;
 	}

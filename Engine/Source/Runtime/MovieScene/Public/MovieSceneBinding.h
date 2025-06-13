@@ -133,9 +133,9 @@ struct FMovieSceneBinding
 	MOVIESCENE_API void SetTracks(TArray<UMovieSceneTrack*>&& InTracks, UMovieScene* Owner);
 
 	/* For sorts so we can search quickly by Guid */
-	FORCEINLINE bool operator<(const FMovieSceneBinding& RHS) const { return ObjectGuid < RHS.ObjectGuid; }
-	FORCEINLINE bool operator<(const FGuid& InGuid) const { return ObjectGuid < InGuid; }
-	FORCEINLINE friend bool operator<(const FGuid& InGuid, const FMovieSceneBinding& RHS) { return InGuid < RHS.GetObjectGuid(); }
+	inline bool operator<(const FMovieSceneBinding& RHS) const { return ObjectGuid < RHS.ObjectGuid; }
+	inline bool operator<(const FGuid& InGuid) const { return ObjectGuid < InGuid; }
+	inline friend bool operator<(const FGuid& InGuid, const FMovieSceneBinding& RHS) { return InGuid < RHS.GetObjectGuid(); }
 
 #if WITH_EDITORONLY_DATA
 	/**

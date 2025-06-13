@@ -31,7 +31,7 @@ struct FComponentAccess
 {
 	FComponentTypeID ComponentType;
 
-	FORCEINLINE void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
+	inline void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
 	{
 		// Always relative to the component data which is a separate allocation
 		const FComponentHeader& Header = Allocation->GetComponentHeaderChecked(ComponentType);
@@ -53,7 +53,7 @@ struct FOptionalComponentAccess
 	FComponentTypeID ComponentType;
 	FComponentTypeIDFilter Condition;
 
-	FORCEINLINE void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
+	inline void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
 	{
 		if (!Condition.Passes(Item.GetAllocationType()))
 		{
@@ -86,18 +86,18 @@ struct FEntityIDAccess
 	static constexpr int32 PreLockedDataNum = 1;
 
 
-	FORCEINLINE void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
+	inline void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
 	{
 		// Must be relative to the base allocation ptr
 		PrelockedComponentData->Reset(Allocation, Allocation->GetRawEntityIDs());
 	}
-	FORCEINLINE TRead<FMovieSceneEntityID> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
+	inline TRead<FMovieSceneEntityID> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
 	{
 		// Resolve using the same base ptr as PreLockComponentData
 		return TRead<FMovieSceneEntityID>(Ptr->Resolve<FMovieSceneEntityID>(Allocation));
 	}
 
-	FORCEINLINE TRead<FMovieSceneEntityID> LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
+	inline TRead<FMovieSceneEntityID> LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
 	{
 		return TRead<FMovieSceneEntityID>(Allocation->GetRawEntityIDs());
 	}
@@ -108,7 +108,7 @@ struct FFilterMatchPassthrough
 	using AccessType = bool;
 	//static constexpr int32 PreLockedDataNum = 1;
 
-	FORCEINLINE void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
+	inline void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
 	{
 		// Must be relative to the base allocation ptr
 		const bool bFilterMatch = Filter.Match(Item.GetAllocationType());
@@ -124,12 +124,12 @@ struct FFilterMatchPassthrough
 			PrelockedComponentData->Reset(Allocation, Allocation);
 		}
 	}
-	FORCEINLINE bool ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
+	inline bool ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
 	{
 		return Ptr->Resolve<FEntityAllocation>(Allocation) != nullptr;
 	}
 
-	FORCEINLINE bool LockComponentData(FEntityAllocationIteratorItem Item, FEntityAllocationWriteContext WriteContext) const
+	inline bool LockComponentData(FEntityAllocationIteratorItem Item, FEntityAllocationWriteContext WriteContext) const
 	{
 		return Filter.Match(Item.GetAllocationType());
 	}
@@ -147,12 +147,12 @@ struct TReadAccess : FReadAccess
 		: FReadAccess{ InComponentTypeID }
 	{}
 
-	FORCEINLINE TRead<T> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
+	inline TRead<T> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
 	{
 		// Resolve using the same base ptr as PreLockComponentData
 		return TRead<T>(Ptr->Resolve<const T>(Allocation->GetComponentDataAddress()));
 	}
-	FORCEINLINE TComponentLock<TRead<T>> LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
+	inline TComponentLock<TRead<T>> LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
 	{
 		return Allocation->ReadComponents(ComponentType.ReinterpretCast<T>());
 	}
@@ -167,18 +167,18 @@ struct FErasedReadAccess : FReadAccess
 		: FReadAccess{ InComponentTypeID }
 	{}
 
-	FORCEINLINE void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
+	inline void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
 	{
 		// Erased reads always pass the header since they need the size information
 		const FComponentHeader& Header = Allocation->GetComponentHeaderChecked(ComponentType);
 		PrelockedComponentData->Reset(Allocation, &Header);
 	}
-	FORCEINLINE FReadErased ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
+	inline FReadErased ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
 	{
 		// Resolve using the same base ptr as PreLockComponentData
 		return FReadErased(Ptr->Resolve<const FComponentHeader>(Allocation));
 	}
-	FORCEINLINE FComponentReader LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
+	inline FComponentReader LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
 	{
 		return Allocation->ReadComponentsErased(ComponentType);
 	}
@@ -194,7 +194,7 @@ struct FErasedOptionalReadAccess : FReadAccess
 		, Condition(InCondition)
 	{}
 
-	FORCEINLINE void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
+	inline void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
 	{
 		if (!Condition.Passes(Item.GetAllocationType()))
 		{
@@ -209,12 +209,12 @@ struct FErasedOptionalReadAccess : FReadAccess
 			PrelockedComponentData->Reset(Allocation, Header);
 		}
 	}
-	FORCEINLINE FReadErasedOptional ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
+	inline FReadErasedOptional ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
 	{
 		// Resolve using the same base ptr as PreLockComponentData
 		return FReadErasedOptional(Ptr->Resolve<const FComponentHeader>(Allocation));
 	}
-	FORCEINLINE FOptionalComponentReader LockComponentData(FEntityAllocationIteratorItem Item, FEntityAllocationWriteContext WriteContext) const
+	inline FOptionalComponentReader LockComponentData(FEntityAllocationIteratorItem Item, FEntityAllocationWriteContext WriteContext) const
 	{
 		if (!Condition.Passes(Item.GetAllocationType()))
 		{
@@ -233,18 +233,18 @@ struct FErasedWriteAccess : FWriteAccess
 		: FWriteAccess{ InComponentTypeID }
 	{}
 
-	FORCEINLINE void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
+	inline void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
 	{
 		const FComponentHeader& Header = Allocation->GetComponentHeaderChecked(ComponentType);
 		// Erased writes always pass the header since they need the size information
 		PrelockedComponentData->Reset(Allocation, &Header);
 	}
-	FORCEINLINE FWriteErased ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
+	inline FWriteErased ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
 	{
 		// Resolve using the same base ptr as PreLockComponentData
 		return FWriteErased(Ptr->Resolve<FComponentHeader>(Allocation));
 	}
-	FORCEINLINE FComponentWriter LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
+	inline FComponentWriter LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
 	{
 		return Allocation->WriteComponentsErased(ComponentType, WriteContext);
 	}
@@ -263,12 +263,12 @@ struct TWriteAccess : FWriteAccess
 		: FWriteAccess{ InComponentTypeID }
 	{}
 
-	FORCEINLINE TWrite<T> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
+	inline TWrite<T> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
 	{
 		// Resolve using the same base ptr as PreLockComponentData
 		return TWrite<T>(Ptr->Resolve<T>(Allocation->GetComponentDataAddress()));
 	}
-	FORCEINLINE TComponentLock<TWrite<T>> LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
+	inline TComponentLock<TWrite<T>> LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
 	{
 		return Allocation->WriteComponents(ComponentType.ReinterpretCast<T>(), WriteContext);
 	}
@@ -287,12 +287,12 @@ struct TOptionalReadAccess : FOptionalReadAccess
 		: FOptionalReadAccess{InComponentTypeID, InConditionType}
 	{}
 
-	FORCEINLINE TReadOptional<T> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
+	inline TReadOptional<T> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
 	{
 		// Resolve using the same base ptr as PreLockComponentData
 		return TReadOptional<T>(Ptr->Resolve<T>(Allocation->GetComponentDataAddress()));
 	}
-	FORCEINLINE TComponentLock<TReadOptional<T>> LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
+	inline TComponentLock<TReadOptional<T>> LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
 	{
 		return Allocation->TryReadComponents(ComponentType.ReinterpretCast<T>());
 	}
@@ -311,12 +311,12 @@ struct TOptionalWriteAccess : FOptionalWriteAccess
 		: FOptionalWriteAccess{ InComponentTypeID, InConditionType }
 	{}
 
-	FORCEINLINE TWriteOptional<T> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
+	inline TWriteOptional<T> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
 	{
 		// Resolve using the same base ptr as PreLockComponentData
 		return TWriteOptional<T>(Ptr->Resolve<T>(Allocation->GetComponentDataAddress()));
 	}
-	FORCEINLINE TComponentLock<TWriteOptional<T>> LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
+	inline TComponentLock<TWriteOptional<T>> LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
 	{
 		return Allocation->TryWriteComponents(ComponentType.ReinterpretCast<T>(), WriteContext);
 	}

@@ -267,7 +267,7 @@ public:
 	 * @return true if the media is being paused, false otherwise.
 	 * @see Play, Stop
 	 */
-	FORCEINLINE bool Pause()
+	inline bool Pause()
 	{
 		return SetRate(0.0f);
 	}
@@ -280,7 +280,7 @@ public:
 	 * @return true if playback is starting, false otherwise.
 	 * @see Pause, Stop
 	 */
-	FORCEINLINE bool Play()
+	inline bool Play()
 	{
 		return SetRate(1.0f);
 	}

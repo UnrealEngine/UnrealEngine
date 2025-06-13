@@ -808,7 +808,7 @@ public:
 
 	static MOVIESCENE_API FBuiltInComponentTypes* Get();
 
-	FORCEINLINE static bool IsBoundObjectGarbage(UObject* InObject)
+	inline static bool IsBoundObjectGarbage(UObject* InObject)
 	{
 		return InObject == nullptr || !IsValidChecked(InObject) || InObject->IsUnreachable();
 	}

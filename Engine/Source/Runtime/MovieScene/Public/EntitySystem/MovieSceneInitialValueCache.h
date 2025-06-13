@@ -355,7 +355,7 @@ private:
 		}
 	};
 
-	FORCEINLINE void CleanupStaleEntries()
+	inline void CleanupStaleEntries()
 	{
 		if (!bLUTContainsInvalidEntries)
 		{

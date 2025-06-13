@@ -72,20 +72,20 @@ struct FCycleParams
 		, bMirrorCurve(false)
 	{}
 
-	FORCEINLINE void ComputePreValueOffset(double FirstValue, double LastValue)
+	inline void ComputePreValueOffset(double FirstValue, double LastValue)
 	{
 		// CycleCount is negative for pre-extrap
 		ValueOffset = (LastValue - FirstValue) * CycleCount;
 	}
-	FORCEINLINE void ComputePostValueOffset(double FirstValue, double LastValue)
+	inline void ComputePostValueOffset(double FirstValue, double LastValue)
 	{
 		ValueOffset = (LastValue - FirstValue) * CycleCount;
 	}
-	FORCEINLINE bool ShouldMirrorCurve() const
+	inline bool ShouldMirrorCurve() const
 	{
 		return bMirrorCurve;
 	}
-	FORCEINLINE void Oscillate(int32 MinFrame, int32 MaxFrame)
+	inline void Oscillate(int32 MinFrame, int32 MaxFrame)
 	{
 		if (FMath::Abs(CycleCount) % 2 == 1)
 		{

@@ -43,7 +43,7 @@ struct FMovieSceneAnimMixerEntry
 	UE::MovieScene::FInstanceHandle InstanceHandle;
 
 
-	FORCEINLINE bool operator<(const FMovieSceneAnimMixerEntry& RHS) const
+	inline bool operator<(const FMovieSceneAnimMixerEntry& RHS) const
 	{
 		if (Priority == RHS.Priority)
 		{

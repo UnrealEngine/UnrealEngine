@@ -386,7 +386,7 @@ private:
 	template<typename, typename>
 	friend struct TFixedSparseBitSet;
 
-	FORCEINLINE void CheckIndex(uint32 BitIndex) const
+	inline void CheckIndex(uint32 BitIndex) const
 	{
 		checkfSlow(BitIndex < MaxNumBits, TEXT("Invalid index (%d) specified for a sparse bitset of maximum size (%d)"), BitIndex, MaxNumBits);
 	}

@@ -59,7 +59,7 @@ struct FMovieSceneEvaluationRange
 	/**
 	 * Get the range that we should be evaluating
 	 */
-	FORCEINLINE TRange<FFrameTime> GetRange() const
+	inline TRange<FFrameTime> GetRange() const
 	{
 		return EvaluationRange;
 	}
@@ -67,7 +67,7 @@ struct FMovieSceneEvaluationRange
 	/**
 	 * Get the range of frame numbers traversed over this evaluation range, not including partial frames
 	 */
-	FORCEINLINE TRange<FFrameNumber> GetFrameNumberRange() const
+	inline TRange<FFrameNumber> GetFrameNumberRange() const
 	{
 		return TimeRangeToNumberRange(EvaluationRange);
 	}
@@ -81,7 +81,7 @@ struct FMovieSceneEvaluationRange
 	/**
 	 * Get the direction to evaluate our range
 	 */
-	FORCEINLINE EPlayDirection GetDirection() const 
+	inline EPlayDirection GetDirection() const 
 	{
 		return Direction;
 	}
@@ -89,7 +89,7 @@ struct FMovieSceneEvaluationRange
 	/**
 	 * Get the current time of evaluation.
 	 */
-	FORCEINLINE FFrameTime GetTime() const
+	inline FFrameTime GetTime() const
 	{
 		if (TimeOverride != TNumericLimits<int32>::Lowest())
 		{
@@ -103,7 +103,7 @@ struct FMovieSceneEvaluationRange
 	 * Get the current time to use for looking up within an evaluation field.
 	 * Subtly different from GetTime in that it returns the previous tick for exclusive boundaries
 	 */
-	FORCEINLINE FFrameNumber GetEvaluationFieldTime() const
+	inline FFrameNumber GetEvaluationFieldTime() const
 	{
 		TRange<FFrameNumber> Range = GetFrameNumberRange();
 
@@ -120,7 +120,7 @@ struct FMovieSceneEvaluationRange
 	/**
 	 * Get the absolute amount of time that has passed since the last update (will always be >= 0)
 	 */
-	FORCEINLINE FFrameTime GetDelta() const
+	inline FFrameTime GetDelta() const
 	{
 		return EvaluationRange.Size<FFrameTime>();
 	}
@@ -128,7 +128,7 @@ struct FMovieSceneEvaluationRange
 	/**
 	 * Get the previous time of evaluation. Should not generally be used. Prefer GetRange instead.
 	 */
-	FORCEINLINE FFrameTime GetPreviousTime() const
+	inline FFrameTime GetPreviousTime() const
 	{
 		return Direction == EPlayDirection::Forwards ? EvaluationRange.GetLowerBoundValue() : EvaluationRange.GetUpperBoundValue();
 	}
@@ -136,7 +136,7 @@ struct FMovieSceneEvaluationRange
 	/**
 	 * Get the current time offset by the specified amount in the direction of play
 	 */
-	FORCEINLINE FFrameTime GetOffsetTime(FFrameTime InOffset) const
+	inline FFrameTime GetOffsetTime(FFrameTime InOffset) const
 	{
 		FFrameTime Now = GetTime();
 		return Direction == EPlayDirection::Forwards ? Now + InOffset : Now - InOffset;
@@ -145,7 +145,7 @@ struct FMovieSceneEvaluationRange
 	/**
 	 * Override the time that we're actually evaluating at
 	 */
-	FORCEINLINE void OverrideTime(FFrameNumber InTimeOverride)
+	inline void OverrideTime(FFrameNumber InTimeOverride)
 	{
 		TimeOverride = InTimeOverride;
 	}
@@ -154,7 +154,7 @@ struct FMovieSceneEvaluationRange
 	 * Get the framerate that this context's times are in
 	 * @return The framerate that all times are relative to
 	 */
-	FORCEINLINE FFrameRate GetFrameRate() const
+	inline FFrameRate GetFrameRate() const
 	{
 		return CurrentFrameRate;
 	}
@@ -233,7 +233,7 @@ struct FMovieSceneContext : FMovieSceneEvaluationRange
 	/**
 	 * Get the playback status
 	 */
-	FORCEINLINE EMovieScenePlayerStatus::Type GetStatus() const
+	inline EMovieScenePlayerStatus::Type GetStatus() const
 	{
 		return Status;
 	}
@@ -241,7 +241,7 @@ struct FMovieSceneContext : FMovieSceneEvaluationRange
 	/**
 	 * Check whether we've just jumped to a different time
 	 */
-	FORCEINLINE bool HasJumped() const
+	inline bool HasJumped() const
 	{
 		return bHasJumped;
 	}
@@ -249,7 +249,7 @@ struct FMovieSceneContext : FMovieSceneEvaluationRange
 	/**
 	 * Check whether we're evaluating in silent mode (no audio or mutating eval)
 	 */
-	FORCEINLINE bool IsSilent() const
+	inline bool IsSilent() const
 	{
 		return bSilent;
 	}
@@ -257,7 +257,7 @@ struct FMovieSceneContext : FMovieSceneEvaluationRange
 	/**
 	 * Get the current root to sequence transform for the current sub sequence
 	 */
-	FORCEINLINE const FMovieSceneSequenceTransform& GetRootToSequenceTransform() const
+	inline const FMovieSceneSequenceTransform& GetRootToSequenceTransform() const
 	{
 		return RootToSequenceTransform;
 	}
@@ -265,7 +265,7 @@ struct FMovieSceneContext : FMovieSceneEvaluationRange
 	/**
 	 * Get the current root to sequence warp counter for the current sub sequence
 	 */
-	FORCEINLINE const FMovieSceneWarpCounter& GetRootToSequenceWarpCounter() const
+	inline const FMovieSceneWarpCounter& GetRootToSequenceWarpCounter() const
 	{
 		return RootToSequenceWarpCounter;
 	}
@@ -287,7 +287,7 @@ struct FMovieSceneContext : FMovieSceneEvaluationRange
 	 * @param bInLeadingRegion			Whether we are considered to be in the section's leading (aka preroll) region
 	 * @param bInTrailingRegion			Whether we are considered to be in the section's trailing (aka postroll) region
 	 */
-	FORCEINLINE void ApplySectionPrePostRoll(bool bInLeadingRegion, bool bInTrailingRegion)
+	inline void ApplySectionPrePostRoll(bool bInLeadingRegion, bool bInTrailingRegion)
 	{
 		if (Direction == EPlayDirection::Forwards)
 		{
@@ -490,7 +490,7 @@ struct FMovieScenePlaybackPosition
 	/**
 	 * @return Whether we are evaluating with sub frames, or frame-locked
 	 */
-	FORCEINLINE EMovieSceneEvaluationType GetEvaluationType() const
+	inline EMovieSceneEvaluationType GetEvaluationType() const
 	{
 		return EvaluationType;
 	}
@@ -498,7 +498,7 @@ struct FMovieScenePlaybackPosition
 	/**
 	 * @return The input frame rate that all frame times provided to this class will be interpreted as
 	 */
-	FORCEINLINE FFrameRate GetInputRate() const
+	inline FFrameRate GetInputRate() const
 	{
 		return InputRate;
 	}
@@ -506,7 +506,7 @@ struct FMovieScenePlaybackPosition
 	/**
 	 * @return The output frame rate that all frame times returned from this class will be interpreted as
 	 */
-	FORCEINLINE FFrameRate GetOutputRate() const
+	inline FFrameRate GetOutputRate() const
 	{
 		return OutputRate;
 	}

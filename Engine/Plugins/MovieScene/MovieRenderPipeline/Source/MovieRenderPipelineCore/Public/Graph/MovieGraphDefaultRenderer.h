@@ -266,7 +266,7 @@ namespace UE::MovieGraph::DefaultRenderer
 			return LastCompletionEvent;
 		}
 
-		FORCEINLINE TStatId GetStatId() const
+		inline TStatId GetStatId() const
 		{
 			RETURN_QUICK_DECLARE_CYCLE_STAT(FMovieGraphAccumulationTask, STATGROUP_ThreadPoolAsyncTasks);
 		}

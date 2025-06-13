@@ -18,7 +18,7 @@ namespace MovieScene
 {
 
 template<typename CompositeType>
-FORCEINLINE void PatchComposite(uint8* OutValueBase, const CompositeType* Composite, uint16 PtrOffset)
+inline void PatchComposite(uint8* OutValueBase, const CompositeType* Composite, uint16 PtrOffset)
 {
 	if (Composite)
 	{
@@ -27,7 +27,7 @@ FORCEINLINE void PatchComposite(uint8* OutValueBase, const CompositeType* Compos
 }
 
 template<typename... CompositeTypes, int ...CompositeIndices>
-FORCEINLINE void PatchCompositeValueImpl(const TIntegerSequence<int, CompositeIndices...>&, TArrayView<const FPropertyCompositeDefinition> CompositeDefinitions, uint8* OutValueBase, const CompositeTypes*... Composites)
+inline void PatchCompositeValueImpl(const TIntegerSequence<int, CompositeIndices...>&, TArrayView<const FPropertyCompositeDefinition> CompositeDefinitions, uint8* OutValueBase, const CompositeTypes*... Composites)
 {
 	int Tmp[] = {
 		( PatchComposite(OutValueBase, Composites, CompositeDefinitions[CompositeIndices].CompositeOffset), 0 )..., 0
