@@ -5,6 +5,8 @@
 #include "PCGInstancedActorsInteropModule.h"
 #include "InstancedActorsSubsystem.h"
 
+#include "Helpers/PCGHelpers.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGInstancedActorsResource)
 
 void UPCGInstancedActorsManagedResource::PostEditImport()
@@ -21,6 +23,13 @@ bool UPCGInstancedActorsManagedResource::Release(bool bHardRelease, TSet<TSoftOb
 	// Note: this type of resource does not support soft reset because we don't have a good way to target specific instances wrt to raycasts (for rejection).
 
 #if WITH_EDITOR
+	// Implementation note: this will prevent any change on the resource when something changes at runtime - cleanup or refresh.
+	// It's the lesser of multiple evils since this will not trigger ensures and preserves data as the user would expect it.
+	if (PCGHelpers::IsRuntimeOrPIE())
+	{
+		return false;
+	}
+
 	for (const FInstancedActorsInstanceHandle& Handle : Handles)
 	{
 		UInstancedActorsSubsystem* IASubsystem = UInstancedActorsSubsystem::Get(Handle.GetManager());
