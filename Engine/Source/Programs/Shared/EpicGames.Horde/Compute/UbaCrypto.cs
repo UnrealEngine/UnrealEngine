@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Threading;
 
@@ -13,6 +14,8 @@ namespace EpicGames.Horde.Compute;
 public class UbaCrypto : IDisposable
 {
 	private const int AesBlockSize = 16;
+	private static readonly byte[] s_fixedIvLe = [0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x00, 0x0F, 0x0E, 0x0D, 0x0C, 0x0B, 0x0A, 0x09, 0x08];
+	
 	private readonly ThreadLocal<Aes> _aes;
 	private bool _disposed;
 	
@@ -46,34 +49,7 @@ public class UbaCrypto : IDisposable
 	/// A byte array containing the encrypted data. The array length matches the input length.
 	/// Only complete 16-byte blocks are encrypted; remaining bytes are left unmodified.
 	/// </returns>
-	public byte[] Encrypt(byte[] data)
-	{
-		if (data == null || data.Length == 0)
-		{
-			throw new ArgumentException("Data cannot be null or empty");
-		}
-		
-		byte[] result = new byte[data.Length];
-		Array.Copy(data, result, data.Length);
-		
-		int alignedSize = (data.Length / AesBlockSize) * AesBlockSize;
-		if (alignedSize > 0)
-		{
-			Aes aes = _aes.Value ?? throw new Exception("Failed to acquire thread-local AES instance");
-
-			// Use zero IV to match BCrypt behavior with nullptr IV
-			aes.IV = new byte[AesBlockSize]; // All zeros
-			
-			using ICryptoTransform encryptor = aes.CreateEncryptor();
-			byte[] alignedData = new byte[alignedSize];
-			Array.Copy(result, alignedData, alignedSize);
-			
-			byte[] encrypted = encryptor.TransformFinalBlock(alignedData, 0, alignedSize);
-			Array.Copy(encrypted, result, alignedSize);
-		}
-		
-		return result;
-	}
+	public byte[] Encrypt(byte[] data) => Transform(data, encrypt: true);
 	
 	/// <summary>
 	/// Decrypts the specified data.
@@ -83,33 +59,66 @@ public class UbaCrypto : IDisposable
 	/// A byte array containing the decrypted data. The array length matches the input length.
 	/// Only complete 16-byte blocks are decrypted; remaining bytes are left unmodified.
 	/// </returns>
-	public byte[] Decrypt(byte[] data)
+	public byte[] Decrypt(byte[] data) => Transform(data, encrypt: false);
+	
+	/// <summary>
+	/// Decrypt/encrypt method ported from C++ UBA
+	/// </summary>
+	/// <param name="src">Input buffer to operate on</param>
+	/// <param name="encrypt">Whether to encrypt (if false, decrypt)</param>
+	/// <returns>A new byte array with encrypted/decrypted data</returns>
+	[SuppressMessage("Security", "CA5401:Do not use CreateEncryptor with non-default IV")]
+	private byte[] Transform(byte[] src, bool encrypt)
 	{
-		if (data == null || data.Length == 0)
+		if (src.Length == 0)
 		{
-			throw new ArgumentException("Data cannot be null or empty");
+			return [];
 		}
 		
-		byte[] result = new byte[data.Length];
-		Array.Copy(data, result, data.Length);
+		// Avoid modifying caller's buffer
+		byte[] buf = (byte[])src.Clone();
+		int size = buf.Length;
 		
-		int alignedSize = (data.Length / AesBlockSize) * AesBlockSize;
-		if (alignedSize > 0)
+		// Messages smaller than one block -> XOR with length and return
+		if (size < AesBlockSize)
 		{
-			Aes aes = _aes.Value ?? throw new Exception("Failed to acquire thread-local AES instance");
-			
-			// Use zero IV to match BCrypt behavior with nullptr IV
-			aes.IV = new byte[AesBlockSize]; // All zeros
-			
-			using ICryptoTransform decryptor = aes.CreateDecryptor();
-			byte[] alignedData = new byte[alignedSize];
-			Array.Copy(result, alignedData, alignedSize);
-			
-			byte[] decrypted = decryptor.TransformFinalBlock(alignedData, 0, alignedSize);
-			Array.Copy(decrypted, result, alignedSize);
+			byte len = (byte)size;
+			for (int i = 0; i < size; ++i)
+			{
+				buf[i] ^= len;
+			}
+			return buf;
 		}
 		
-		return result;
+		int aligned = size / AesBlockSize * AesBlockSize;
+		int overflow = size - aligned;
+		
+		// If encrypting and we have overflowing bytes, XOR them
+		if (overflow > 0 && encrypt)
+		{
+			for (int i = 0; i < overflow; ++i)
+			{
+				buf[aligned + i] ^= buf[i];
+			}
+		}
+		
+		// AES-CBC on the aligned prefix
+		Aes aes = _aes.Value!;
+		byte[] clonedId = (byte[])s_fixedIvLe.Clone();
+		using ICryptoTransform tr = encrypt ? aes.CreateEncryptor(aes.Key, clonedId) : aes.CreateDecryptor(aes.Key, clonedId);
+		byte[] prefix = tr.TransformFinalBlock(buf, 0, aligned);
+		Buffer.BlockCopy(prefix, 0, buf, 0, aligned);
+		
+		// If decrypting and we have overflowing bytes, XOR them
+		if (overflow > 0 && !encrypt)
+		{
+			for (int i = 0; i < overflow; ++i)
+			{
+				buf[aligned + i] ^= buf[i];
+			}
+		}
+		
+		return buf;
 	}
 	
 	/// <inheritdoc />
