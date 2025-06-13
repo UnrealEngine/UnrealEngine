@@ -623,8 +623,6 @@ void UNiagaraSpriteRendererProperties::GetRendererFeedback(const FVersionedNiaga
 {
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
 
-	GetMaterialUsageFeedback(MATUSAGE_NiagaraSprites, OutWarnings);
-
 	if (MaterialParameters.HasAnyBindings())
 	{
 		TArray<UMaterialInterface*> Materials;
@@ -661,6 +659,12 @@ void UNiagaraSpriteRendererProperties::GetRendererTooltipWidgets(const FNiagaraE
 			.Text(LOCTEXT("SpriteRendererNoMat", "Sprite Renderer (No Material Set)"));
 		OutWidgets.Add(SpriteTooltip);
 	}
+}
+
+void UNiagaraSpriteRendererProperties::GetRendererMaterialUsageFeedback(TArray<FNiagaraRendererFeedback>& OutFeedback) const
+{
+	Super::GetRendererMaterialUsageFeedback(OutFeedback);
+	GetMaterialUsageFeedback(MATUSAGE_NiagaraSprites, OutFeedback);
 }
 
 void UNiagaraSpriteRendererProperties::UpdateCutoutTexture()

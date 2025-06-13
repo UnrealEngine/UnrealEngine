@@ -867,6 +867,8 @@ void UNiagaraRendererProperties::GetRendererFeedback(const FVersionedNiagaraEmit
 	{
 		OutInfo.Add(FNiagaraRendererFeedback(InfoText));
 	}
+
+	GetRendererMaterialUsageFeedback(OutWarnings);
 }
 
 void UNiagaraRendererProperties::GetMaterialUsageFeedback(EMaterialUsage Usage, TConstArrayView<EMaterialDomain> InvalidMaterialDomains, TArray<FNiagaraRendererFeedback>& OutFeedback) const

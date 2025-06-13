@@ -1210,8 +1210,6 @@ void UNiagaraMeshRendererProperties::GetRendererFeedback(const FVersionedNiagara
 {
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
 
-	GetMaterialUsageFeedback(MATUSAGE_NiagaraMeshParticles, { MD_Volume }, OutWarnings);
-
 	if (MaterialParameters.HasAnyBindings())
 	{
 		TArray<UMaterialInterface*> Materials;
@@ -1220,6 +1218,12 @@ void UNiagaraMeshRendererProperties::GetRendererFeedback(const FVersionedNiagara
 	}
 
 	// TODO: Check if Nanite fallback mesh was generated
+}
+
+void UNiagaraMeshRendererProperties::GetRendererMaterialUsageFeedback(TArray<FNiagaraRendererFeedback>& OutFeedback) const
+{
+	Super::GetRendererMaterialUsageFeedback(OutFeedback);
+	GetMaterialUsageFeedback(MATUSAGE_NiagaraMeshParticles, { MD_Volume }, OutFeedback);
 }
 
 void UNiagaraMeshRendererProperties::BeginDestroy()

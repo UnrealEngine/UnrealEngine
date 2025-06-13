@@ -565,3 +565,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = Validation)
 	ENiagaraSimTarget SupportedSimTarget = ENiagaraSimTarget::CPUSim;
 };
+
+/** Checks that the materials assigned to renderers have the correct usage with flags enabled. */
+UCLASS(Category = "Validation", DisplayName = "Material Usage")
+class UNiagaraValidationRule_MaterialUsage : public UNiagaraValidationRule
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = Validation)
+	ENiagaraValidationSeverity FailedUsageSeverity = ENiagaraValidationSeverity::Error;
+
+	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
+};

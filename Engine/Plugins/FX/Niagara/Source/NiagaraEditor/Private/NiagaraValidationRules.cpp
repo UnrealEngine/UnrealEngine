@@ -1697,4 +1697,31 @@ void UNiagaraValidationRule_ModuleSimTargetRestriction::CheckValidity(const FNia
 	}
 }
 
+void UNiagaraValidationRule_MaterialUsage::CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const
+{
+	TArray<TSharedRef<FNiagaraEmitterHandleViewModel>> EmitterHandleViewModels = Context.ViewModel->GetEmitterHandleViewModels();
+	for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleModel : EmitterHandleViewModels)
+	{
+		FVersionedNiagaraEmitterData* EmitterData = EmitterHandleModel.Get().GetEmitterHandle()->GetEmitterData();
+		EmitterData->ForEachRenderer(
+			[&OutResults, EmitterHandleModel, this](UNiagaraRendererProperties* RendererProperties)
+			{
+				TArray<FNiagaraRendererFeedback> Feedback;
+				RendererProperties->GetRendererMaterialUsageFeedback(Feedback);
+				if (Feedback.Num() == 0)
+				{
+					return;
+				}
+
+				OutResults.Emplace(
+					FailedUsageSeverity,
+					LOCTEXT("MissingMaterialUsage", "Material usage flags are not set correctly."),
+					FText::Format(LOCTEXT("MissingMaterialUsage", "Materials on renderer {0} are missing the usage flag required to render with."), FText::FromName(RendererProperties->GetFName())),
+					NiagaraValidation::GetRendererStackItem(EmitterHandleModel.Get().GetEmitterStackViewModel(), RendererProperties)
+				);
+			}
+		);
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

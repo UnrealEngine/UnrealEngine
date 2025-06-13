@@ -643,8 +643,6 @@ void UNiagaraRibbonRendererProperties::GetRendererFeedback(const FVersionedNiaga
 {
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
 
-	GetMaterialUsageFeedback(MATUSAGE_NiagaraRibbons, OutWarnings);
-
 	const FVersionedNiagaraEmitterData* EmitterData = InEmitter.GetEmitterData();
 
 	// If this is a renderer made before we used UniqueID give the user an option to switch into the new mode
@@ -709,6 +707,12 @@ void UNiagaraRibbonRendererProperties::GetRendererFeedback(const FVersionedNiaga
 		GetUsedMaterials(nullptr, Materials);
 		MaterialParameters.GetFeedback(Materials, OutWarnings);
 	}
+}
+
+void UNiagaraRibbonRendererProperties::GetRendererMaterialUsageFeedback(TArray<FNiagaraRendererFeedback>& OutFeedback) const
+{
+	Super::GetRendererMaterialUsageFeedback(OutFeedback);
+	GetMaterialUsageFeedback(MATUSAGE_NiagaraRibbons, OutFeedback);
 }
 
 void UNiagaraRibbonRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter)
