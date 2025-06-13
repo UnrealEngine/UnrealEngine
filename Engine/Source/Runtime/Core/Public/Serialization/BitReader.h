@@ -42,7 +42,7 @@ public:
 	CORE_API void ResetData(FBitReader& Src, int64 CountBits, int64 CountBitsWithSlack=0);
 
 // Disable false positive buffer overrun warning during pgoprofile linking step
-PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
+PGO_LINK_DISABLE_WARNINGS
 	inline void SerializeBits( void* Dest, int64 LengthBits )
 	{
 		//@TODO: FLOATPRECISION: This function/class pretends it is 64-bit aware, e.g., in the type of LengthBits and the Pos member, but it is not as appBitsCpy is only 32 bits, the inner Buffer is a 32 bit TArray, etc...
@@ -73,9 +73,9 @@ PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
 			Pos += LengthBits;
 		}
 	}
-CORE_API PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
+PGO_LINK_ENABLE_WARNINGS
 
-	virtual void SerializeBitsWithOffset( void* Dest, int32 DestBit, int64 LengthBits ) override;
+	CORE_API virtual void SerializeBitsWithOffset( void* Dest, int32 DestBit, int64 LengthBits ) override;
 
 	// OutValue < ValueMax
 	inline void SerializeInt(uint32& OutValue, uint32 ValueMax)

@@ -2,7 +2,7 @@
 
 #pragma once
 
-PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
+PGO_LINK_DISABLE_WARNINGS
 
 inline void FRDGSubresourceState::SetPass(ERHIPipeline Pipeline, FRDGPassHandle PassHandle)
 {
@@ -261,4 +261,4 @@ inline FGraphicsPipelineRenderTargetsInfo ExtractRenderTargetsInfo(const FRender
 	return RenderTargetsInfo;
 }
 
-PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
+PGO_LINK_ENABLE_WARNINGS

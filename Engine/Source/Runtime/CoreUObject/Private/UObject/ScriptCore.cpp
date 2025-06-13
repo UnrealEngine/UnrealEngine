@@ -3446,13 +3446,13 @@ DEFINE_FUNCTION(UObject::execFloatConst)
 IMPLEMENT_VM_FUNCTION( EX_FloatConst, execFloatConst );
 
 // Disable false positive buffer overrun warning during pgoprofile linking step
-PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
+PGO_LINK_DISABLE_WARNINGS
 DEFINE_FUNCTION(UObject::execDoubleConst)
 {
 	*(double*)RESULT_PARAM = Stack.ReadInt<double>();
 }
 IMPLEMENT_VM_FUNCTION( EX_DoubleConst, execDoubleConst );
-PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
+PGO_LINK_ENABLE_WARNINGS
 
 DEFINE_FUNCTION(UObject::execStringConst)
 {

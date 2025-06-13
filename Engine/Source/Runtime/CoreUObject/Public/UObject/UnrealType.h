@@ -2669,7 +2669,7 @@ protected:
 	UE_API UObject* ConstructDefaultObjectValueIfNecessary(UObject* ExistingValue, FString* OutFailureReason = nullptr, const void* Defaults = nullptr) const;
 
 	// Disable false positive buffer overrun warning during pgoprofile linking step
-	PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
+	PGO_LINK_DISABLE_WARNINGS
 	/* Helper functions for UObject property types that wrap the object pointer in a smart pointer */
 	template <typename T, typename OutType>
 	void GetWrappedUObjectPtrValues(OutType* OutObjects, const void* SrcAddress, EPropertyMemoryAccess SrcAccess, int32 ArrayIndex, int32 ArrayCount) const
@@ -2727,7 +2727,7 @@ protected:
 		}
 	}
 	// Enable back buffer overrun warning
-	PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
+	PGO_LINK_ENABLE_WARNINGS
 
 	template <typename T, typename ValueType>
 	void SetWrappedUObjectPtrValues(void* DestAddress, EPropertyMemoryAccess DestAccess, ValueType* InValues, int32 ArrayIndex, int32 ArrayCount) const

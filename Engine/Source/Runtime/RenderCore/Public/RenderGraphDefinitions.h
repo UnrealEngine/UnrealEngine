@@ -337,7 +337,7 @@ inline int32 GetResourceTransitionPlaneForMetadataAccess(ERDGTextureMetaDataAcce
 
 /** Handle helper class for internal tracking of RDG types. */
 // Disable false positive buffer overrun warning during pgo linking step
-PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
+PGO_LINK_DISABLE_WARNINGS
 template <typename LocalObjectType, typename LocalIndexType>
 class TRDGHandle
 {
@@ -431,7 +431,7 @@ private:
 		return Handle.GetIndex();
 	}
 };
-PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
+PGO_LINK_ENABLE_WARNINGS
 
 enum class ERDGHandleRegistryDestructPolicy
 {

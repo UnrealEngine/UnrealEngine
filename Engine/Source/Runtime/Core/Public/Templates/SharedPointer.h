@@ -922,6 +922,8 @@ public:
 		return *this;
 	}
 
+	// Disable false positive buffer overrun warning during pgo linking step
+	PGO_LINK_DISABLE_WARNINGS
 	inline TSharedPtr& operator=( TSharedPtr&& InSharedPtr )
 	{
 		if (this != &InSharedPtr)
@@ -932,6 +934,7 @@ public:
 		}
 		return *this;
 	}
+	PGO_LINK_ENABLE_WARNINGS
 
 	/**
 	 * Assignment operator replaces this shared pointer with the specified shared pointer.  The object

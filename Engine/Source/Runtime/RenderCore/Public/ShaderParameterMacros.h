@@ -17,7 +17,7 @@
 #include "RHICommandList.h"
 #include "RenderGraphTextureSubresource.h"
 
-PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
+PGO_LINK_DISABLE_WARNINGS
 
 class FRDGTexture;
 class FRDGTextureSRV;
@@ -2028,4 +2028,4 @@ constexpr uint32 CalcPackedComponentIndex(uint32 ElementIndex)	{ return (Element
 #define GET_SCALAR_ARRAY_ELEMENT(PackedArray, ElementIndex) \
 	PackedArray[CalcPackedArrayIndex(ElementIndex)][CalcPackedComponentIndex(ElementIndex)]
 
-PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
+PGO_LINK_ENABLE_WARNINGS

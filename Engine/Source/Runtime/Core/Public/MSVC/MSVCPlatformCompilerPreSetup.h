@@ -280,4 +280,12 @@
 
 	#define EMIT_CUSTOM_ERROR_AT_LINE(Line, Error) \
 		__pragma(message(WARNING_LOCATION(Line) ": error C4996: " Error))
+
+	#ifndef PGO_LINK_DISABLE_WARNINGS
+		#define PGO_LINK_DISABLE_WARNINGS PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
+	#endif
+
+	#ifndef PGO_LINK_ENABLE_WARNINGS
+		#define PGO_LINK_ENABLE_WARNINGS PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
+	#endif
 #endif // defined(__clang__)
