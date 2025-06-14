@@ -111,7 +111,7 @@ namespace uba
 		CasKeyHasher temp(hasher);
 		uint8_t output[BLAKE3_OUT_LEN];
 		blake3_hasher_finalize((blake3_hasher*)&temp.hasher, output, BLAKE3_OUT_LEN);
-		output[19] = compressed ? 1 : 0;
+		output[19] = compressed ? IsCompressedMask : EmptyMask;
 		return (CasKey&)output;
 	}
 

@@ -5,20 +5,25 @@
 
 namespace uba
 {
-	bool CreateTestFile(Logger& logger, StringView testRootDir, StringView fileName, StringView content)
+	bool CreateTestFile(Logger& logger, StringView testRootDir, StringView fileName, StringView content, u32 attributes)
 	{
 		StringBuffer<> testFileName;
-		testFileName.Append(testRootDir).EnsureEndsWithSlash().Append(fileName).FixPathSeparators();
+		return CreateTestFile(testFileName, logger, testRootDir, fileName, content, attributes);
+	}
+
+	bool CreateTestFile(StringBufferBase& outFile, Logger& logger, StringView testRootDir, StringView fileName, StringView content, u32 attributes)
+	{
+		outFile.Clear().Append(testRootDir).EnsureEndsWithSlash().Append(fileName).FixPathSeparators();
 
 		if (fileName.Contains(PathSeparator) || fileName.Contains(NonPathSeparator))
 		{
 			StringBuffer<> testFileDir;
-			testFileDir.AppendDir(testFileName);
+			testFileDir.AppendDir(outFile);
 			DirectoryCache().CreateDirectory(logger, testFileDir.data);
 		}
 
-		FileAccessor file(logger, testFileName.data);
-		if (!file.CreateMemoryWrite(false, DefaultAttributes(), content.count))
+		FileAccessor file(logger, outFile.data);
+		if (!file.CreateMemoryWrite(false, attributes, content.count))
 			return logger.Error(TC("Failed to create file for write"));
 		memcpy(file.GetData(), content.data, content.count);
 		return file.Close();

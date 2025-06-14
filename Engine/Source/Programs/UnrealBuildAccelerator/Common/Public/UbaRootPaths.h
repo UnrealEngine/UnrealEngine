@@ -157,7 +157,7 @@ namespace uba
 	inline bool IsNormalized(const CasKey& key)
 	{
 		UBA_ASSERT(key != CasKeyZero);
-		return (((u8*)&key)[19] & 2) == 2;
+		return (((u8*)&key)[19] & IsNormalizedMask) == IsNormalizedMask;
 	}
 
 	inline CasKey AsNormalized(const CasKey& key, bool normalized)
@@ -165,7 +165,7 @@ namespace uba
 		UBA_ASSERT(key != CasKeyZero);
 		CasKey newKey = key;
 		u8 flagField = ((u8*)&key)[19];
-		((u8*)&newKey)[19] = normalized ? (flagField | 2) : (flagField & ~2);
+		((u8*)&newKey)[19] = normalized ? (flagField | IsNormalizedMask) : (flagField & ~IsNormalizedMask);
 		return newKey;
 	}
 }

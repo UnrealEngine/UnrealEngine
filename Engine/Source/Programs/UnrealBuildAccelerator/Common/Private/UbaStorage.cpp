@@ -15,7 +15,9 @@
 
 namespace uba
 {
-	constexpr u32 CasTableVersion = IsWindows ? 32 : 34;
+	constexpr u32 CasTableVersionWithoutIsExecutable = 34;
+
+	constexpr u32 CasTableVersion = IsWindows ? 32 : 35;
 	constexpr u32 MaxWorkItemsPerAction = 128; // Cap this to not starve other things
 
     CasKey EmptyFileKey = []() { CasKeyHasher hasher; return ToCasKey(hasher, false); }();
@@ -845,6 +847,8 @@ namespace uba
 		if (!m_writeToDisk)
 			m_casCapacityBytes = 0;
 
+		m_casTableVersion = CasTableVersion;
+
 		m_exclusiveMutex = info.exclusiveMutex;
 
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
@@ -993,11 +997,24 @@ namespace uba
 			return false;
 
 		BinaryReader reader(buffer);
-		u32 version = reader.ReadU32();
-		if (version != CasTableVersion)
+		m_casTableVersion = reader.ReadU32();
+
+
+		#if UBA_TRACK_IS_EXECUTABLE
+		bool checkExecutableBit = true;
+		if (m_casTableVersion == CasTableVersionWithoutIsExecutable)
+		{
+			// We don't want to upgrade cas table version automatically since this machine might swap between branches
+			checkExecutableBit = false;
+		}
+		else
+		#endif
+			
+		if (m_casTableVersion != CasTableVersion)
 		{
 			fileGuard.Execute();
-			m_logger.Info(TC("New CasTable version (%u). Deleting all cas files..."), CasTableVersion);
+			m_logger.Info(TC("New CasTable version v%u (Old %u). Deleting all cas files..."), CasTableVersion, m_casTableVersion);
+			m_casTableVersion = CasTableVersion;
 			DeleteAllCas();
 			loadSaveLock.Leave();
 			if (!SaveCasTable(false, false)) // Save it just to get the version down
@@ -1033,6 +1050,15 @@ namespace uba
 
 				auto insres = m_fileTableLookup.try_emplace(fileNameKey);
 				FileEntry& fileEntry = insres.first->second;
+
+				#if UBA_TRACK_IS_EXECUTABLE
+				if (checkExecutableBit && IsExecutable(casKey))
+				{
+					casKey = AsExecutable(casKey, false);
+					fileEntry.isExecutable = true;
+				}
+				#endif
+
 				fileEntry.verified = false;
 				fileEntry.size = size;
 				fileEntry.lastWritten = lastWritten;
@@ -1106,7 +1132,7 @@ namespace uba
 		if (logStats)
 		{
 			u64 duration = GetTime() - startTime;
-			m_logger.Detail(TC("Database loaded from %s (v%u) in %s (contained %llu entries estimated to %s)"), fileName.data, version, TimeToText(duration).str, m_casLookup.size(), BytesToText(m_casTotalBytes).str);
+			m_logger.Detail(TC("Database loaded from %s (v%u) in %s (contained %llu entries estimated to %s)"), fileName.data, m_casTableVersion, TimeToText(duration).str, m_casLookup.size(), BytesToText(m_casTotalBytes).str);
 		}
 
 		return true;
@@ -1167,16 +1193,28 @@ namespace uba
 			}
 			else
 			{
+				#if UBA_TRACK_IS_EXECUTABLE
+				bool useExecutableBit = m_casTableVersion != CasTableVersionWithoutIsExecutable;
+				#endif
+
 				for (auto& pair : m_fileTableLookup)
 				{
 					FileEntry& fileEntry = pair.second;
+					CasKey casKey = fileEntry.casKey;
 					//SCOPED_READ_LOCK(fileEntry.lock, entryLock); // TODO: Remove this? tsan complains about it
-					if (fileEntry.casKey == CasKeyZero || fileEntry.lastWritten == 0 || fileEntry.isTemp || fileEntry.casKey == CasKeyInvalid)
+					if (casKey == CasKeyZero || fileEntry.lastWritten == 0 || fileEntry.isTemp || casKey == CasKeyInvalid)
 						continue;
+
+					#if UBA_TRACK_IS_EXECUTABLE
+					if (fileEntry.isExecutable && useExecutableBit)
+						casKey = AsExecutable(casKey, true);
+					#endif
+
+
 					writer.WriteStringKey(pair.first);
 					writer.WriteU64(fileEntry.size);
 					writer.WriteU64(fileEntry.lastWritten);
-					writer.WriteCasKey(fileEntry.casKey);
+					writer.WriteCasKey(casKey);
 					++fileTableSize;
 				}
 			}
@@ -1573,6 +1611,14 @@ namespace uba
 			fileSize = info.size;
 			storedSize = fileSize;
 			lastWriteTime = info.lastWriteTime;
+
+			#if UBA_TRACK_IS_EXECUTABLE
+			#if PLATFORM_WINDOWS
+			fileEntry.isExecutable = ToView(fileName).EndsWith(TCV(".exe"));
+			#else
+			fileEntry.isExecutable = IsExecutable(info.attributes);
+			#endif
+			#endif
 		}
 
 		if (fileEntry.casKey != CasKeyZero)
@@ -2295,7 +2341,7 @@ namespace uba
 
 	}
 
-	bool StorageImpl::FakeCopy(const CasKey& casKey, const tchar* destination, u64 size, u64 lastWritten, bool deleteExisting)
+	bool StorageImpl::FakeCopy(const CasKey& casKey, const tchar* destination, u64 size, u64 lastWritten, u32 fileAttributes, bool deleteExisting)
 	{
 		if (deleteExisting) 
 			DeleteFileW(destination);
@@ -2311,7 +2357,15 @@ namespace uba
 		fileEntry.lastWritten = lastWritten;
 		fileEntry.size = size;
 		fileEntry.verified = true;
-		fileEntry.isTemp = true;
+		fileEntry.isTemp = deleteExisting; // For now, keep entries created by cache client downloads
+
+		#if UBA_TRACK_IS_EXECUTABLE
+		#if PLATFORM_WINDOWS
+		fileEntry.isExecutable = ToView(destination).EndsWith(TCV(".exe"));
+		#else
+		fileEntry.isExecutable = IsExecutable(fileAttributes);
+		#endif
+		#endif
 		return true;
 	}
 

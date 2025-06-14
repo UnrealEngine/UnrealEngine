@@ -1053,6 +1053,10 @@ namespace uba
 								CasKey casKey;
 								bucket.m_casKeyTable.GetKey(casKey, offset);
 								UBA_ASSERT(IsCompressed(casKey));
+
+								if (IsExecutable(casKey))
+									casKey = AsExecutable(casKey, false);
+
 								if (auto value = existingCas.Find(casKey))
 								{
 									touchedCas.push_back(&value->isUsed);
@@ -1997,6 +2001,8 @@ namespace uba
 				u64 offset = outputsReader.Read7BitEncoded();
 				CasKey casKey;
 				bucket.m_casKeyTable.GetKey(casKey, offset);
+				if (IsExecutable(casKey))
+					casKey = AsExecutable(casKey, false);
 				casKeysUsed.push_back(casKey);
 			}
 

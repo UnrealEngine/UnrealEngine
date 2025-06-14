@@ -2754,7 +2754,7 @@ namespace uba
 						if (file.start < playTime)
 							time = playTime - file.start;
 
-						if ((((u8*)&file.key)[19] & 4) != 0)
+						if ((((u8*)&file.key)[19] & IsProxyMask) != 0)
 							drawText(L"%s (proxy) %s", file.hint.c_str(), TimeToText(time, true).str);
 						else if (file.size == 0)
 							drawText(L"%s (calc) %s", file.hint.c_str(), TimeToText(time, true).str);

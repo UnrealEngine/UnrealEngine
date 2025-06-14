@@ -114,10 +114,16 @@ namespace uba
 	constexpr inline u64 AlignUp(u64 v, u64 a) { return ((v + a - 1)/a) * a; }
 	constexpr u64 InvalidValue = 0x7ffffffff; // ~34gb - the largest number that can 7bit encode to 5 bytes
 
+	constexpr u8 EmptyMask = 0;
+	constexpr u8 IsCompressedMask = 1;
+	constexpr u8 IsNormalizedMask = 2;
+	constexpr u8 IsProxyMask = 4;
+	constexpr u8 IsExecutableMask = 8;
+
 	inline bool IsCompressed(const CasKey& key)
 	{
 		UBA_ASSERT(key != CasKeyZero);
-		return (((u8*)&key)[19] & 1) == 1;
+		return (((u8*)&key)[19] & IsCompressedMask) == IsCompressedMask;
 	}
 
 	inline CasKey AsCompressed(const CasKey& key, bool compressed)
@@ -126,7 +132,25 @@ namespace uba
 		CasKey newKey = key;
 		#ifndef __clang_analyzer__
 		u8 flagField = ((u8*)&key)[19];
-		((u8*)&newKey)[19] = compressed ? (flagField | u8(1)) : (flagField & ~u8(1));
+		((u8*)&newKey)[19] = compressed ? (flagField | IsCompressedMask) : (flagField & ~IsCompressedMask);
+		#endif
+		return newKey;
+	}
+
+	// For posix we need to set +x on file so we track this on the cas key because it is easier in terms of downloading from cache server etc
+	inline bool IsExecutable(const CasKey& key)
+	{
+		UBA_ASSERT(key != CasKeyZero);
+		return (((u8*)&key)[19] & IsExecutableMask) == IsExecutableMask;
+	}
+
+	inline CasKey AsExecutable(const CasKey& key, bool executable)
+	{
+		UBA_ASSERT(key != CasKeyZero);
+		CasKey newKey = key;
+		#ifndef __clang_analyzer__
+		u8 flagField = ((u8*)&key)[19];
+		((u8*)&newKey)[19] = executable ? (flagField | IsExecutableMask) : (flagField & ~IsExecutableMask);
 		#endif
 		return newKey;
 	}

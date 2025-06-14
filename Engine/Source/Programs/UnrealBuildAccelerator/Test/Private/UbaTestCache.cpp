@@ -289,7 +289,6 @@ namespace uba
 	}
 
 	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out);
-	bool CreateTextFile(StringBufferBase& outPath, LoggerWithWriter& logger, const tchar* workingDir, const tchar* fileName, const char* text);
 	StringKey GetKeyAndFixedName(StringBuffer<>& fixedFilePath, const tchar* filePath);
 	void InvalidateCachedInfo(StorageImpl& storage, StringBufferBase& fileName)
 	{
@@ -513,165 +512,153 @@ namespace uba
 		LogWriter& logWriter = logger.m_writer;
 		NetworkBackendTcp tcpBackend(logWriter);
 
-		bool ctorSuccess = true;
-		NetworkServer server(ctorSuccess, { logWriter });
-
 		StringBuffer<MaxPath> rootDir;
 		rootDir.Append(testRootDir).Append(TCV("Uba"));
-		if (!DeleteAllFiles(logger, rootDir.data))
-			return false;
-
-		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logWriter);
-		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
-		auto& storageServer = *new StorageServer(storageServerInfo);
-		auto ssg = MakeGuard([&]() { delete &storageServer; });
-
-		{
-		CacheServerCreateInfo csci(storageServer, rootDir.data, logWriter);
-		CacheServer cacheServer(csci);
-		if (!cacheServer.Load(false))
-			return false;
-
-
-		SessionServerCreateInfo sessionInfo(storageServer, server, logWriter);
-		sessionInfo.rootDir = rootDir.data;
-		auto& session = *new SessionServer(sessionInfo);
-		auto sg = MakeGuard([&]() { delete &session; });
-
-		u16 port = 1356;
-		if (!server.StartListen(tcpBackend, port))
-			return logger.Error(TC("Failed to listen"));
-		auto disconnectServer = MakeGuard([&]() { server.DisconnectClients(); });
-
-		StringBuffer<MaxPath> workingDir;
-		workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
-		if (!DeleteAllFiles(logger, workingDir.data))
-			return false;
-		if (!storageServer.CreateDirectory(workingDir.data))
-			return false;
-		if (!DeleteAllFiles(logger, workingDir.data, false))
-			return false;
-
-		StringBuffer<> testApp;
-		GetTestAppPath(logger, testApp);
 
 		StringBuffer<MaxPath> inputFile;
-		if (!CreateTextFile(inputFile, logger, workingDir.data, TC("Input.txt"), "Foo"))
-			return false;
 		StringBuffer<MaxPath> outputFile;
-		if (!CreateTextFile(outputFile, logger, workingDir.data, TC("Output.txt"), "Foo"))
-			return false;
-
-		StackBinaryWriter<256> inputs;
-		inputs.WriteString(inputFile);
-
-		StackBinaryWriter<256> outputs;
-		outputs.WriteString(outputFile);
-
-		StackBinaryWriter<256> logLines;
-		logLines.WriteString(TC("Hello"));
-		logLines.WriteByte(1);
-
-		ProcessStartInfo psi;
-		psi.application = testApp.data;
 
 		{
-			NetworkClient client(ctorSuccess, { logWriter });
-			CacheClientCreateInfo ccci(logWriter, storageServer, client, session);
-			ccci.useRoots = false;
-			CacheClient cacheClient(ccci);
+			bool ctorSuccess = true;
+			NetworkServer server(ctorSuccess, { logWriter });
 
-			if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
-				return logger.Error(TC("Failed to connect"));
-			auto disconnectClient = MakeGuard([&]() { client.Disconnect(); });
+			CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
 
-			//cacheClient.RegisterPathHash(workingDir.data, CasKey(1, 2, 3));
+			StorageServerCreateInfo storageServerInfo(server, rootDir.data, logWriter);
+			storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+			auto& storageServer = *new StorageServer(storageServerInfo);
+			auto ssg = MakeGuard([&]() { delete &storageServer; });
+
+			CacheServerCreateInfo csci(storageServer, rootDir.data, logWriter);
+			CacheServer cacheServer(csci);
+			CHECK_TRUE(cacheServer.Load(false));
+
+			SessionServerCreateInfo sessionInfo(storageServer, server, logWriter);
+			sessionInfo.rootDir = rootDir.data;
+			auto& session = *new SessionServer(sessionInfo);
+			auto sg = MakeGuard([&]() { delete &session; });
+
+			u16 port = 1356;
+			CHECK_TRUE(server.StartListen(tcpBackend, port));
+			auto disconnectServer = MakeGuard([&]() { server.DisconnectClients(); });
+
+			StringBuffer<MaxPath> workingDir;
+			workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
+			CHECK_TRUE(DeleteAllFiles(logger, workingDir.data));
+			CHECK_TRUE(storageServer.CreateDirectory(workingDir.data));
+			CHECK_TRUE(DeleteAllFiles(logger, workingDir.data, false));
+
+			StringBuffer<> testApp;
+			GetTestAppPath(logger, testApp);
+
+			CHECK_TRUE(CreateTestFile(inputFile, logger, workingDir, TCV("Input.txt"), TCV("Foo")));
+			CHECK_TRUE(CreateTestFile(outputFile, logger, workingDir, TCV("Output.exe"), TCV("Foo"), DefaultAttributes(true)));
+
+			StackBinaryWriter<256> inputs;
+			inputs.WriteString(inputFile);
+
+			StackBinaryWriter<256> outputs;
+			outputs.WriteString(outputFile);
+
+			StackBinaryWriter<256> logLines;
+			logLines.WriteString(TC("Hello"));
+			logLines.WriteByte(1);
+
+			ProcessStartInfo psi;
+			psi.application = testApp.data;
 
 			{
-				CacheResult result;
-				if (cacheClient.FetchFromCache(result, RootPaths(), 0, psi) || result.hit)
-					return false;
+				NetworkClient client(ctorSuccess, { logWriter });
+				CacheClientCreateInfo ccci(logWriter, storageServer, client, session);
+				ccci.useRoots = false;
+				CacheClient cacheClient(ccci);
 
-				if (!cacheClient.WriteToCache(RootPaths(), 0, psi, inputs.GetData(), inputs.GetPosition(), outputs.GetData(), outputs.GetPosition(), logLines.GetData(), logLines.GetPosition()))
-					return false;
+				CHECK_TRUE(client.Connect(tcpBackend, TC("127.0.0.1"), port));
+				auto disconnectClient = MakeGuard([&]() { client.Disconnect(); });
 
-				if (!DeleteFileW(outputFile.data))
-					return false;
-				if (FileExists(logger, outputFile.data))
-					return false;
-				if (!cacheClient.FetchFromCache(result, RootPaths(), 0, psi))
-					return false;
-				if (!FileExists(logger, outputFile.data))
-					return false;
-				if (result.logLines.size() != 1)
-					return false;
-				if (result.logLines[0].text != TC("Hello"))
-					return false;
+				//cacheClient.RegisterPathHash(workingDir.data, CasKey(1, 2, 3));
+
+				{
+					CacheResult result;
+					CHECK_TRUE(!cacheClient.FetchFromCache(result, RootPaths(), 0, psi) && !result.hit);
+					CHECK_TRUE(cacheClient.WriteToCache(RootPaths(), 0, psi, inputs.GetData(), inputs.GetPosition(), outputs.GetData(), outputs.GetPosition(), logLines.GetData(), logLines.GetPosition()));
+					CHECK_TRUE(DeleteFileW(outputFile.data));
+					CHECK_TRUE(!FileExists(logger, outputFile.data));
+					CHECK_TRUE(cacheClient.FetchFromCache(result, RootPaths(), 0, psi));
+					CHECK_TRUE(FileExists(logger, outputFile.data));
+					CHECK_TRUE(result.logLines.size() == 1);
+					CHECK_TRUE(result.logLines[0].text == TC("Hello"));
+				}
+
+				{
+					CHECK_TRUE(DeleteFileW(inputFile.data));
+					CHECK_TRUE(CreateTestFile(inputFile, logger, workingDir, TCV("Input.txt"), TCV("Bar")));
+					InvalidateCachedInfo(storageServer, inputFile);
+
+					CacheResult result;
+					CHECK_TRUE(!cacheClient.FetchFromCache(result, RootPaths(), 0, psi) && !result.hit);
+
+					CHECK_TRUE(cacheClient.WriteToCache(RootPaths(), 0, psi, inputs.GetData(), inputs.GetPosition(), outputs.GetData(), outputs.GetPosition(), logLines.GetData(), logLines.GetPosition()));
+
+					CHECK_TRUE(DeleteFileW(outputFile.data));
+					CHECK_TRUE(!FileExists(logger, outputFile.data));
+					CHECK_TRUE(cacheClient.FetchFromCache(result, RootPaths(), 0, psi));
+					CHECK_TRUE(FileExists(logger, outputFile.data));
+
+					#if !PLATFORM_WINDOWS
+					CHECK_TRUE(IsExecutable(GetFileAttributesW(outputFile.data)));
+					#endif
+
+					CHECK_TRUE(result.logLines.size() == 1);
+					CHECK_TRUE(result.logLines[0].text == TC("Hello"));
+				}
 			}
+
+			CHECK_TRUE(cacheServer.RunMaintenance(true, true, []() { return false; }));
 
 			{
-				if (!DeleteFileW(inputFile.data))
-					return false;
-				if (!CreateTextFile(inputFile, logger, workingDir.data, TC("Input.txt"), "Bar"))
-					return false;
-				InvalidateCachedInfo(storageServer, inputFile);
+				NetworkClient client(ctorSuccess, { logWriter });
+				CacheClientCreateInfo ccci(logWriter, storageServer, client, session);
+				ccci.useRoots = false;
+				CacheClient cacheClient(ccci);
 
-				CacheResult result;
-				if (cacheClient.FetchFromCache(result, RootPaths(), 0, psi) || result.hit)
-					return false;
+				CHECK_TRUE(client.Connect(tcpBackend, TC("127.0.0.1"), port));
+				auto disconnectClient = MakeGuard([&]() { client.Disconnect(); });
 
-				if (!cacheClient.WriteToCache(RootPaths(), 0, psi, inputs.GetData(), inputs.GetPosition(), outputs.GetData(), outputs.GetPosition(), logLines.GetData(), logLines.GetPosition()))
-					return false;
-
-				if (!DeleteFileW(outputFile.data))
-					return false;
-				if (FileExists(logger, outputFile.data))
-					return false;
-				if (!cacheClient.FetchFromCache(result, RootPaths(), 0, psi))
-					return false;
-				if (!FileExists(logger, outputFile.data))
-					return false;
-				if (result.logLines.size() != 1)
-					return false;
-				if (result.logLines[0].text != TC("Hello"))
-					return false;
+				{
+					CacheResult result;
+					CHECK_TRUE(cacheClient.FetchFromCache(result, RootPaths(), 0, psi));
+					CHECK_TRUE(result.logLines.size() == 1);
+					CHECK_TRUE(result.logLines[0].text == TC("Hello"));
+				}
 			}
+
+			CHECK_TRUE(cacheServer.Save());
+			CHECK_TRUE(storageServer.SaveCasTable(true));
 		}
-
-		if (!cacheServer.RunMaintenance(true, true, []() { return false; }))
-			return false;
 
 		{
-			NetworkClient client(ctorSuccess, { logWriter });
-			CacheClientCreateInfo ccci(logWriter, storageServer, client, session);
-			ccci.useRoots = false;
-			CacheClient cacheClient(ccci);
+			bool ctorSuccess = true;
+			NetworkServer server(ctorSuccess, { logWriter });
+			StorageServerCreateInfo storageServerInfo(server, rootDir.data, logWriter);
+			storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+			StorageServer storageServer(storageServerInfo);
+			storageServer.LoadCasTable();
 
-			if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
-				return logger.Error(TC("Failed to connect"));
-			auto disconnectClient = MakeGuard([&]() { client.Disconnect(); });
+			StorageImpl::FileEntry* inputFileEntry;
+			StorageImpl::FileEntry* outputFileEntry;
+			CHECK_TRUE(storageServer.GetFileEntry(inputFileEntry, inputFile.data));
+			CHECK_TRUE(storageServer.GetFileEntry(outputFileEntry, outputFile.data));
 
-			{
-				CacheResult result;
-				if (!cacheClient.FetchFromCache(result, RootPaths(), 0, psi))
-					return false;
-				if (result.logLines.size() != 1)
-					return false;
-				if (result.logLines[0].text != TC("Hello"))
-					return false;
-			}
+			#if UBA_TRACK_IS_EXECUTABLE
+			CHECK_TRUE(!inputFileEntry->isExecutable);
+			CHECK_TRUE(outputFileEntry->isExecutable);
+			#endif
+
+			CacheServerCreateInfo csci(storageServer, rootDir.data, logWriter);
+			CacheServer cacheServer(csci);
+			CHECK_TRUE(cacheServer.Load(false));
 		}
-
-		if (!cacheServer.Save())
-			return false;
-
-		}
-
-		CacheServerCreateInfo csci(storageServer, rootDir.data, logWriter);
-		CacheServer cacheServer(csci);
-		if (!cacheServer.Load(false))
-			return false;
-
 		return true;
 	}
 

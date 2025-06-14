@@ -483,7 +483,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool FileFetcher::RetrieveFile(Logger& logger, NetworkClient& client, const CasKey& casKey, const tchar* destination, bool writeCompressed, MemoryBlock* destinationMem)
+	bool FileFetcher::RetrieveFile(Logger& logger, NetworkClient& client, const CasKey& casKey, const tchar* destination, bool writeCompressed, MemoryBlock* destinationMem, u32 attributes)
 	{
 		TimerScope ts(m_stats.recvCas);
 		u8* slot = m_bufferSlots.Pop();
@@ -547,13 +547,13 @@ namespace uba
 		{
 			if (useFileMapping)
 			{
-				if (!destinationFile.CreateMemoryWrite(false, DefaultAttributes(), sizeOnDisk))
+				if (!destinationFile.CreateMemoryWrite(false, attributes, sizeOnDisk))
 					return false;
 				fileMappingMem = destinationFile.GetData();
 			}
 			else
 			{
-				if (!destinationFile.CreateWrite(false, DefaultAttributes(), sizeOnDisk, m_tempPath.data))
+				if (!destinationFile.CreateWrite(false, attributes, sizeOnDisk, m_tempPath.data))
 					return false;
 			}
 		}

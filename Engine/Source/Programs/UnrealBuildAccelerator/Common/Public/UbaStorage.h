@@ -10,6 +10,8 @@
 #include "UbaPathUtils.h"
 #include "UbaStats.h"
 
+#define UBA_TRACK_IS_EXECUTABLE !PLATFORM_WINDOWS
+
 namespace uba
 {
 	class Config;
@@ -54,7 +56,7 @@ namespace uba
 
 		using FormattingFunc = Function<bool(MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)>;
 		virtual bool CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed = false, const FormattingFunc& formattingFunc = {}, bool isTemp = false, bool allowHardLink = true) = 0;
-		virtual bool FakeCopy(const CasKey& casKey, const tchar* destination, u64 size = 0, u64 lastWritten = 0, bool deleteExisting = true) = 0;
+		virtual bool FakeCopy(const CasKey& casKey, const tchar* destination, u64 size, u64 lastWritten, u32 fileAttributes, bool deleteExisting = true) = 0;
 		virtual bool GetCasFileName(StringBufferBase& out, const CasKey& casKey) = 0;
 
 		virtual MappedView MapView(const CasKey& casKey, const tchar* hint) = 0;
@@ -165,7 +167,7 @@ namespace uba
 		virtual bool ReportBadCasFile(const CasKey& casKey) override;
 		virtual bool CalculateCasKey(CasKey& out, const tchar* fileName) override;
 		virtual bool CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed = false, const FormattingFunc& formattingFunc = {}, bool isTemp = false, bool allowHardLink = true) override;
-		virtual bool FakeCopy(const CasKey& casKey, const tchar* destination, u64 size = 0, u64 lastWritten = 0, bool deleteExisting = true) override;
+		virtual bool FakeCopy(const CasKey& casKey, const tchar* destination, u64 size, u64 lastWritten, u32 fileAttributes, bool deleteExisting = true) override;
 		virtual bool GetCasFileName(StringBufferBase& out, const CasKey& casKey) override;
 		virtual MappedView MapView(const CasKey& casKey, const tchar* hint) override;
 		virtual void UnmapView(const MappedView& view, const tchar* hint) override;
@@ -231,6 +233,10 @@ namespace uba
 			u64 lastWritten = 0;
 			bool verified = false;
 			bool isTemp = false;
+
+			#if UBA_TRACK_IS_EXECUTABLE
+			bool isExecutable = false;
+			#endif
 		};
 		UnorderedMap<StringKey, FileEntry> m_fileTableLookup;
 
@@ -284,6 +290,7 @@ namespace uba
 
 		Futex m_casTableLoadSaveLock;
 		bool m_casTableLoaded = false;
+		u32 m_casTableVersion = 0;
 
 		FileMappingBuffer m_casDataBuffer;
 

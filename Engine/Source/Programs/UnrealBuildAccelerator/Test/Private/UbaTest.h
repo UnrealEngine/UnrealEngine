@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaFile.h"
 #include "UbaStringBuffer.h"
 
 #define CHECK_TRUE(x) \
@@ -17,7 +18,8 @@ namespace uba
 	class SessionServer;
 	struct ProcessStartInfo;
 
-	bool CreateTestFile(Logger& logger, StringView testRootDir, StringView fileName, StringView content);
+	bool CreateTestFile(Logger& logger, StringView testRootDir, StringView fileName, StringView content, u32 attributes = DefaultAttributes());
+	bool CreateTestFile(StringBufferBase& outFile, Logger& logger, StringView testRootDir, StringView fileName, StringView content, u32 attributes = DefaultAttributes());
 	bool DeleteTestFile(Logger& logger, StringView testRootDir, StringView fileName);
 	bool FileExists(Logger& logger, StringView dir, StringView fileName);
 

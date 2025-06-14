@@ -18,7 +18,7 @@ namespace uba
 		CasKey newKey = key;
 		#ifndef __clang_analyzer__
 		u8 flagField = ((u8*)&key)[19];
-		((u8*)&newKey)[19] = (flagField | u8(4));
+		((u8*)&newKey)[19] = (flagField | IsProxyMask);
 		#endif
 		return newKey;
 	}
