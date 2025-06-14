@@ -438,7 +438,7 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context, FBlake3Hash* O
 		{
 			*OutCurrentValue = Hash;
 		}
-		Context.Update(Hash.GetBytes(), sizeof(Hash.GetBytes()));
+		Context.Update(&Hash.GetBytes(), sizeof(Hash.GetBytes()));
 
 		break;
 	}
@@ -476,7 +476,7 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context, FBlake3Hash* O
 		{
 			*OutCurrentValue = Hash;
 		}
-		Context.Update(Hash.GetBytes(), sizeof(Hash.GetBytes()));
+		Context.Update(&Hash.GetBytes(), sizeof(Hash.GetBytes()));
 
 		return;
 	}
@@ -518,7 +518,7 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context, FBlake3Hash* O
 		{
 			*OutCurrentValue = Hash;
 		}
-		Context.Update(Hash.GetBytes(), sizeof(Hash.GetBytes()));
+		Context.Update(&Hash.GetBytes(), sizeof(Hash.GetBytes()));
 
 		return;
 	}
@@ -578,7 +578,7 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context, FBlake3Hash* O
 				{
 					*OutCurrentValue = Hash;
 				}
-				Context.Update(Hash.GetBytes(), sizeof(Hash.GetBytes()));
+				Context.Update(&Hash.GetBytes(), sizeof(Hash.GetBytes()));
 			}
 		}
 		return;

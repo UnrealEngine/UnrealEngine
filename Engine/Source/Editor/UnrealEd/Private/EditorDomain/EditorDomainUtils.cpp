@@ -526,7 +526,7 @@ bool TryAppendClassDigests(const TArrayView<UE::Cook::FCookDependency>& Dependen
 		{
 			ClassDependency.SetValue(*Hash);
 		}
-		Writer.Update(Hash->GetBytes(), sizeof(Hash->GetBytes()));
+		Writer.Update(&Hash->GetBytes(), sizeof(Hash->GetBytes()));
 	}
 
 	return true;
