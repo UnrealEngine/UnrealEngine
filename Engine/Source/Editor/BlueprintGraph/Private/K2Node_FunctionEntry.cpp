@@ -58,6 +58,11 @@
 
 #define LOCTEXT_NAMESPACE "K2Node_FunctionEntry"
 
+namespace UE::Private
+{
+extern KISMET_API bool GRecordingBlueprintDependencies;
+}
+
 //////////////////////////////////////////////////////////////////////////
 // FKCHandler_FunctionEntry
 
@@ -270,7 +275,7 @@ void UK2Node_FunctionEntry::Serialize(FArchive& Ar)
 
 	if (Ar.IsSaving())
 	{		
-		if (Ar.IsObjectReferenceCollector() || Ar.Tell() < 0)
+		if ((Ar.IsObjectReferenceCollector() || Ar.Tell() < 0) && !UE::Private::GRecordingBlueprintDependencies)
 		{
 			// If this is explicitly a reference collector, or it's a save with no backing archive, then we want to use the function variable cache if it exists
 			// It's not safe to regenerate the cache at this point as we could be in GIsSaving

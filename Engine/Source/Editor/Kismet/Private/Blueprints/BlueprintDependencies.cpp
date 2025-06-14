@@ -44,6 +44,7 @@
 
 namespace UE::Private
 {
+KISMET_API bool GRecordingBlueprintDependencies = false;
 constexpr int32 BlueprintCookDependenciesVersion = 3;
 
 // gathering helpers:
@@ -661,6 +662,7 @@ void UE::Private::SaveBPCookDepenenciesImpl(FCbWriter& Writer, const FBlueprintD
 
 UE::Cook::FCookDependency UE::Private::BlueprintDependencies::RecordCookDependencies(const UBlueprint* BP)
 {
+	TGuardValue<bool> RecordDeps(GRecordingBlueprintDependencies, true);
 	if(!BP->ParentClass || 
 		!BP->GeneratedClass ||
 		!BP->GeneratedClass->IsChildOf(UObject::StaticClass()))
