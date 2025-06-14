@@ -831,6 +831,18 @@ namespace uba
 		return m_logger.Warning(TC("Failed to delete %s (%s)"), isRunningName.data, LastErrorToText(lastError).data);
 	}
 
+	bool StorageImpl::TouchIsRunningFile()
+	{
+		StringBuffer<256> isRunningName;
+		isRunningName.Append(m_rootDir).Append(TCV(".isRunning"));
+		FileHandle fh = uba::CreateFileW(isRunningName.data, FILE_WRITE_ATTRIBUTES, FILE_SHARE_ALL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
+		if (fh == InvalidFileHandle)
+			return false;
+		SetFileLastWriteTime(fh, GetSystemTimeAsFileTime());
+		uba::CloseFile(isRunningName.data, fh);
+		return true;
+	}
+
 	StorageImpl::StorageImpl(const StorageCreateInfo& info, const tchar* logPrefix)
 	:	m_logger(info.writer, logPrefix)
 	,	m_workManager(info.workManager)
@@ -1102,7 +1114,7 @@ namespace uba
 		if (wasTerminated)
 		{
 			u64 fileTime = 0;
-			FileHandle fh = uba::CreateFileW(isRunningName, 0, 0x00000007, 0x00000003, FILE_FLAG_BACKUP_SEMANTICS);
+			FileHandle fh = uba::CreateFileW(isRunningName, 0, FILE_SHARE_ALL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
 			auto fhg = MakeGuard([&]() { uba::CloseFile(isRunningName, fh); });
 			if (fh != InvalidFileHandle)
 				GetFileLastWriteTime(fileTime, fh);
@@ -1267,6 +1279,8 @@ namespace uba
 
 		if (deleteIsRunningfile)
 			DeleteIsRunningFile();
+		else
+			TouchIsRunningFile();
 
 		if (m_overflowReported)
 			m_logger.Info(TC("Session needs at least %s to not overflow."), BytesToText(m_casMaxBytes).str);

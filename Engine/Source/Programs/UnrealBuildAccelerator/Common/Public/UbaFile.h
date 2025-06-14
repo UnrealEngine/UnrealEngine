@@ -15,20 +15,27 @@ namespace uba
 	inline constexpr u32 ERROR_ACCESS_DENIED = EACCES;
 	inline constexpr u32 ERROR_DIRECTORY = ENOTDIR;
 	inline constexpr u32 MOVEFILE_REPLACE_EXISTING = 0x00000001;
-	inline constexpr u32 FILE_FLAG_NO_BUFFERING = 0;
-	inline constexpr u32 FILE_FLAG_OVERLAPPED = 0;
 	inline constexpr u32 INVALID_FILE_ATTRIBUTES = (u32)-1;
-	inline constexpr u32 CREATE_ALWAYS = 2;
+
 	inline constexpr u32 GENERIC_WRITE = 0x40000000L;
 	inline constexpr u32 DELETE = 0x00010000L;
 	inline constexpr u32 GENERIC_READ = 0x80000000L;
-	inline constexpr u32 FILE_SHARE_WRITE = 0x00000002;
+	inline constexpr u32 FILE_WRITE_ATTRIBUTES = 0x100L;
+
 	inline constexpr u32 FILE_SHARE_READ = 0x00000001;
+	inline constexpr u32 FILE_SHARE_WRITE = 0x00000002;
+	inline constexpr u32 FILE_SHARE_DELETE = 0x00000004;
+
+	inline constexpr u32 FILE_FLAG_NO_BUFFERING = 0;
+	inline constexpr u32 FILE_FLAG_OVERLAPPED = 0;
 	inline constexpr u32 FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
 	inline constexpr u32 FILE_FLAG_SEQUENTIAL_SCAN = 0;
+
+	inline constexpr u32 CREATE_ALWAYS = 2;
 	inline constexpr u32 OPEN_EXISTING = 3;
 	inline constexpr u32 PAGE_READONLY = 0x02;
 	#endif
+	inline constexpr u32 FILE_SHARE_ALL = 0x00000007;
 
 	inline constexpr u64 FileHandleFlagMask = 0x0000'0000'ffff'ffff;
 

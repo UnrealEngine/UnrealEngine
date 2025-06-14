@@ -539,7 +539,7 @@ namespace uba
 
 		if ((desiredAccess & (GENERIC_WRITE | GENERIC_READ)) == (GENERIC_WRITE | GENERIC_READ))
 			flags |= O_RDWR;
-		else if (desiredAccess & GENERIC_WRITE)
+		else if (desiredAccess & GENERIC_WRITE || desiredAccess == FILE_WRITE_ATTRIBUTES)
 			flags |= O_WRONLY;
 		else if (desiredAccess & GENERIC_READ)
 			flags |= O_RDONLY;
@@ -705,17 +705,17 @@ namespace uba
 #endif
 	}
 
-	bool GetFileLastWriteTime(u64& outTime, FileHandle hFile)
+	bool GetFileLastWriteTime(u64& outTime, FileHandle fileHandle)
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileTime);
 #if PLATFORM_WINDOWS
 		FILETIME lastWriteTime;
-		auto res = ::GetFileTime(asHANDLE(hFile), NULL, NULL, &lastWriteTime);
+		auto res = ::GetFileTime(asHANDLE(fileHandle), NULL, NULL, &lastWriteTime);
 		outTime = (u64&)lastWriteTime;
 		return res;
 #else
 		struct stat attr;
-		int res = fstat(asFileDescriptor(hFile), &attr);
+		int res = fstat(asFileDescriptor(fileHandle), &attr);
 		if (res != 0)
 		{
 			UBA_ASSERTF(errno == ENOENT, TC("GetFileLastWriteTime (fstat) error handling not implemented: %s"), strerror(errno));
@@ -732,7 +732,12 @@ namespace uba
 #if PLATFORM_WINDOWS
 		return SetFileTime(asHANDLE(fileHandle), (FILETIME*)&writeTime, NULL, (FILETIME*)&writeTime);
 #else
-		return true;
+		struct timespec times[2];
+		times[0] = times[1] = ToTimeSpec(writeTime);
+		if (futimens(asFileDescriptor(fileHandle), times) == 0)
+			return true;
+		UBA_ASSERTF(false, TC("SetFileLastWriteTime (futimens) error handling not implemented: %s"), strerror(errno));
+		return false;
 #endif
 	}
 
