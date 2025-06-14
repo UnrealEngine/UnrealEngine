@@ -207,16 +207,6 @@ using namespace UE::Geometry;
 
 bool FMeshBoolean::Compute()
 {
-	FCustomInsideMeshTest WindingTest(
-		[this](FVector3d Pt, const FDynamicMeshAABBTree3& Spatial, const TFastWindingTree<FDynamicMesh3>* WindingTree) -> bool
-		{
-			return WindingTree->IsInside(Pt, WindingThreshold);
-		}, true);
-	return ComputeWithCustomInside(WindingTest, WindingTest);
-}
-
-bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FCustomInsideMeshTest InsideMeshB)
-{
 	// copy meshes
 	FDynamicMesh3 CutMeshB(*Meshes[1]);
 	if (Result != Meshes[0])
@@ -246,10 +236,7 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 	}
 
 	// build spatial data and use it to find intersections
-	// Use a copy of the meshes that won't be cut to build the spatial data, so we can re-use it later w/out
-	// needing to recompute it and without numerical issues from the cut
-	FDynamicMesh3 InitialMeshes[2]{ *CutMesh[0], *CutMesh[1] };
-	FDynamicMeshAABBTree3 Spatial[2]{ &InitialMeshes[0], &InitialMeshes[1] };
+	FDynamicMeshAABBTree3 Spatial[2]{ CutMesh[0], CutMesh[1] };
 	Spatial[0].SetTolerance(SnapTolerance);
 	Spatial[1].SetTolerance(SnapTolerance);
 	MeshIntersection::FIntersectionsQueryResult Intersections
@@ -377,10 +364,7 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 		}
 		for (int MeshIdx = 0; MeshIdx < NumMeshesToProcess; MeshIdx++)
 		{
-			FCustomInsideMeshTest& UseInsideTest = MeshIdx == 0 ? InsideMeshB : InsideMeshA;
-			TFastWindingTree<FDynamicMesh3> LocalWinding(&Spatial[1 - MeshIdx], UseInsideTest.bRequiresWinding);
-			TFastWindingTree<FDynamicMesh3>* UseWinding = UseInsideTest.bRequiresWinding ? &LocalWinding : nullptr;
-			
+			TFastWindingTree<FDynamicMesh3> Winding(&Spatial[1 - MeshIdx]);
 			FDynamicMeshAABBTree3& OtherSpatial = Spatial[1 - MeshIdx];
 			FDynamicMesh3& ProcessMesh = *CutMesh[MeshIdx];
 			int MaxTriID = ProcessMesh.MaxTriangleID();
@@ -466,7 +450,8 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 					}
 
 					// didn't already return a coplanar result; use the winding number
-					KeepTri[MeshIdx][TID] = (UseInsideTest.IsPointInsideFn(Centroid, OtherSpatial, UseWinding)) != bRemoveInside;
+					double WindingNum = Winding.FastWindingNumber(Centroid);
+					KeepTri[MeshIdx][TID] = (WindingNum > WindingThreshold) != bRemoveInside;
 				});
 		}
 
