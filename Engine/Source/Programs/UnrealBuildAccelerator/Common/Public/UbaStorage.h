@@ -103,6 +103,7 @@ namespace uba
 		WorkManager& workManager;
 		const tchar* rootDir;
 		u64 casCapacityBytes = 20llu * 1024 * 1024 * 1024;
+		u32 fileEntryTableWipeThreshold = 1'000'000;
 		u32 maxParallelCopyOrLink = 1000;
 		bool storeCompressed = true;
 		bool manuallyHandleOverflow = false;
@@ -267,6 +268,7 @@ namespace uba
 		u32 m_casEvictedCount = 0;
 		u64 m_casDroppedBytes = 0;
 		u32 m_casDroppedCount = 0;
+		u32 m_fileEntryTableWipeThreshold = 0;
 		bool m_overflowReported = false;
 		bool m_storeCompressed = false;
 		bool m_manuallyHandleOverflow = false;

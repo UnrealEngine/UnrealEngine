@@ -111,11 +111,6 @@ namespace uba
 				|| fileName.EndsWith(TCV(".dll"));
 		}
 
-		virtual bool IsCacheable() const override
-		{
-			return true;
-		}
-
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const override
 		{
 			return fileName.EndsWith(TCV(".obj"));
@@ -199,11 +194,6 @@ namespace uba
 			return fileName.EndsWith(TCV(".pdb"))
 				|| fileName.EndsWith(TCV(".exe"))
 				|| fileName.EndsWith(TCV(".dll"));
-		}
-
-		virtual bool IsCacheable() const override
-		{
-			return true;
 		}
 
 		virtual bool CanDependOnCompressedFiles() override
@@ -340,11 +330,6 @@ namespace uba
 		}
 
 		virtual bool AllowMiMalloc() const override
-		{
-			return true;
-		}
-
-		virtual bool IsCacheable() const override
 		{
 			return true;
 		}
@@ -588,11 +573,6 @@ namespace uba
 			if (file.EndsWith(TCV(".obj")) || file.EndsWith(TCV(".o")))
 				return 128ull * 1024 * 1024;
 			return Super::FileTypeMaxSize(file, isSystemOrTempFile);
-		}
-
-		virtual bool IsCacheable() const override
-		{
-			return true;
 		}
 
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const override

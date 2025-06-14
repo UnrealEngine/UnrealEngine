@@ -92,6 +92,8 @@ namespace uba
 		table.GetValueAsU64(casCapacityBytes, TC("CasCapacityBytes"));
 		table.GetValueAsBool(keepTransientDataMapped, TC("KeepTransientDataMapped"));
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
+		table.GetValueAsU32(fileEntryTableWipeThreshold, TC("FileEntryTableWipeThreshold"));
+		table.GetValueAsU32(maxParallelCopyOrLink, TC("MaxParallelCopyOrLink"));
 
 		const tchar* compressor;
 		if (table.GetValueAsString(compressor, TC("Compressor")))
@@ -834,6 +836,7 @@ namespace uba
 	,	m_casDataBuffer(m_logger, &info.workManager)
 	{
 		m_casCapacityBytes = info.casCapacityBytes;
+		m_fileEntryTableWipeThreshold = info.fileEntryTableWipeThreshold;
 		m_storeCompressed = info.storeCompressed;
 		m_manuallyHandleOverflow = info.manuallyHandleOverflow;
 		m_asyncUnmapViewOfFile = info.asyncUnmapViewOfFile;
@@ -1124,6 +1127,9 @@ namespace uba
 		tempFileName.Append(fileName).Append(TCV(".tmp"));
 
 		u32 deleteCount = 0;
+		u32 fileTableSize = 0;
+		u32 casTableSize = 0;
+
 		{
 			FileAccessor tempFile(m_logger, tempFileName.data);
 			if (!tempFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
@@ -1150,23 +1156,33 @@ namespace uba
 			auto casLookupSizePtr = (u32*)writer.AllocWrite(4);
 
 			// File table
-			u32 fileTableSize = 0;
-			for (auto& pair : m_fileTableLookup)
+
+			// If we have a million entries in here we likely have lots of old entries we don't care about.
+			// These accumulate over time and never clean up (since there is no way to know what entry belong to what file.
+			// Best is to just wipe it when it gets too big and start from the beginning..
+			// It will force all files cas to be recalculated but it should be really rare.
+			if (m_fileEntryTableWipeThreshold && m_fileEntryTableWipeThreshold < m_fileTableLookup.size())
 			{
-				FileEntry& fileEntry = pair.second;
-				//SCOPED_READ_LOCK(fileEntry.lock, entryLock); // TODO: Remove this? tsan complains about it
-				if (fileEntry.casKey == CasKeyZero || fileEntry.lastWritten == 0 || fileEntry.isTemp || fileEntry.casKey == CasKeyInvalid)
-					continue;
-				writer.WriteStringKey(pair.first);
-				writer.WriteU64(fileEntry.size);
-				writer.WriteU64(fileEntry.lastWritten);
-				writer.WriteCasKey(fileEntry.casKey);
-				++fileTableSize;
+				m_logger.Info(TC("File entry table larger than threshold (%llu/%u), wiping... (Threshold can be tweaked in config)"), m_casLookup.size(), m_fileEntryTableWipeThreshold);
+			}
+			else
+			{
+				for (auto& pair : m_fileTableLookup)
+				{
+					FileEntry& fileEntry = pair.second;
+					//SCOPED_READ_LOCK(fileEntry.lock, entryLock); // TODO: Remove this? tsan complains about it
+					if (fileEntry.casKey == CasKeyZero || fileEntry.lastWritten == 0 || fileEntry.isTemp || fileEntry.casKey == CasKeyInvalid)
+						continue;
+					writer.WriteStringKey(pair.first);
+					writer.WriteU64(fileEntry.size);
+					writer.WriteU64(fileEntry.lastWritten);
+					writer.WriteCasKey(fileEntry.casKey);
+					++fileTableSize;
+				}
 			}
 			*fileTableSizePtr = fileTableSize;
 
 			// Cas table
-			u32 casTableSize = 0;
 			CasEntry* last = nullptr;
 			for (CasEntry* it = m_newestAccessed; it; it = it->nextAccessed)
 			{
@@ -1218,7 +1234,7 @@ namespace uba
 			m_logger.Info(TC("Session needs at least %s to not overflow."), BytesToText(m_casMaxBytes).str);
 
 		u64 duration = GetTime() - startTime;
-		m_logger.Detail(TC("Database saved in %s (deleted %u dropped cas files)"), TimeToText(duration).str, deleteCount);
+		m_logger.Detail(TC("Database saved in %s (%u file entries, %u cas entries. deleted %u dropped cas files)"), TimeToText(duration).str, fileTableSize, casTableSize, deleteCount);
 		return true;
 	}
 

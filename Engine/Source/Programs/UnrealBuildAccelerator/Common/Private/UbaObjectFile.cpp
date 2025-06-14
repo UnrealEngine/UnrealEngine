@@ -9,6 +9,7 @@
 #include "UbaObjectFileImportLib.h"
 #include "UbaObjectFileLLVMIR.h"
 #include <oodle2.h>
+#include <algorithm>
 
 namespace uba
 {
@@ -153,13 +154,24 @@ namespace uba
 		write(&m_type, 1);
 		write(&verbose, 1);
 
-		// Write all imports
-		for (auto& symbol : m_imports)
 		{
-			write(symbol.c_str(), symbol.size());
+			// Sort imports based on name
+			Vector<const std::string*> sortedImports;
+			sortedImports.resize(m_imports.size());
+			u32 i = 0;
+			for (auto& symbol : m_imports)
+				sortedImports[i++] = &symbol;
+			std::sort(sortedImports.begin(), sortedImports.end(), [](const std::string* a, const std::string* b) { return *a < *b; });
+
+			// Write all imports
+			for (auto symbol : sortedImports)
+			{
+				write(symbol->c_str(), symbol->size());
+				write("\n", 1);
+			}
 			write("\n", 1);
 		}
-		write("\n", 1);
+
 
 		if (verbose)
 		{
@@ -175,12 +187,22 @@ namespace uba
 		}
 		else
 		{
-			u32 count = u32(m_exports.size());
-			write(&count, sizeof(count));
+			// Sort exports based on stringkey
+			struct SortedExport { const StringKey* key; u8 isData; };
+			Vector<SortedExport> sortedExports;
+			sortedExports.resize(m_exports.size());
+			u32 i = 0;
 			for (auto& kv : m_exports)
+				sortedExports[i++] = { &kv.first, kv.second.isData };
+			std::sort(sortedExports.begin(), sortedExports.end(), [](const SortedExport& a, const SortedExport& b) { return *a.key < *b.key; });
+
+			// Write all exports
+			u32 count = u32(sortedExports.size());
+			write(&count, sizeof(count));
+			for (auto& e : sortedExports)
 			{
-				write(&kv.first, sizeof(StringKey));
-				write(&kv.second.isData, 1);
+				write(e.key, sizeof(StringKey));
+				write(&e.isData, 1);
 			}
 		}
 		return true;

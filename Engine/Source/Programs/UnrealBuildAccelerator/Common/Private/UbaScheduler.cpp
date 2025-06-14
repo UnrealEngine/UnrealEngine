@@ -210,7 +210,7 @@ namespace uba
 		const ApplicationRules* rules = m_session.GetRules(*info2);
 		info2->rules = rules;
 
-		bool useCache = info.cacheBucketId && !m_cacheClients.empty() && !m_writeToCache && rules->IsCacheable();
+		bool useCache = info.cacheBucketId && !m_cacheClients.empty() && rules->IsCacheable();
 		bool canDetour = info.canDetour;
 		bool canExecuteRemotely = info.canExecuteRemotely && info.canDetour;
 
@@ -573,7 +573,7 @@ namespace uba
 
 			ProcessStartInfo si = *info;
 			si.userData = exitInfo;
-			si.trackInputs = m_writeToCache && si.rules->IsCacheable();
+			//si.trackInputs = m_writeToCache && info->cacheBucketId && !m_cacheClients.empty() && info->rules->IsCacheable();
 			si.exitedFunc = [](void* userData, const ProcessHandle& handle, ProcessExitedResponse& response)
 				{
 					auto ei = (ExitProcessInfo*)userData;

@@ -139,10 +139,10 @@ namespace uba
 			// Do nothing
 		}
 
-		// Is used by uba scheduler to decide if application can be cached. (This is not used by UBT)
+		// Is used by uba scheduler to decide if application can be cached.
 		virtual bool IsCacheable() const
 		{
-			return false;
+			return true;
 		}
 
 		virtual bool CanDependOnCompressedFiles()

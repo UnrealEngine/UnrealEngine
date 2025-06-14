@@ -33,7 +33,7 @@
 namespace uba
 {
 	const tchar*	Version = GetVersionString();
-	u32				DefaultCapacityGb = 20;
+	u32				DefaultCapacityGb = 0;
 	const tchar*	DefaultRootDir = []() {
 		static tchar buf[256];
 		if constexpr (IsWindows)
@@ -1322,8 +1322,6 @@ namespace uba
 			info.cacheClientCount = cacheClient ? 1 : 0;
 			info.writeToCache = populateCache;
 			Scheduler scheduler(info);
-
-			sessionServer.SetOuterScheduler(&scheduler);
 
 			if (StringView(app).EndsWith(TCV(".yaml")))
 			{
