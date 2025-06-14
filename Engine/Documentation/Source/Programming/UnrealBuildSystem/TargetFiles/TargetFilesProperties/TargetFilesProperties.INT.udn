@@ -548,7 +548,9 @@ $ bStripExports (Boolean): Experimental: Strip unused exports from libraries. On
 
 $ bMergeModules (Boolean): Experimental: Merge modular modules into combined libraries. Sets LinkType to Modular and enables bStripExports
 
-$ MergeOnlyGameFeatures (Boolean): Experimental: Whether to merge only game feature plugins, ignoring regular plugins.
+$ bMergeOnlyGameFeatures (Boolean): Experimental: Whether to merge only game feature plugins, ignoring regular plugins.
+
+$ bReportModuleMergingData (Boolean): Experimental: Whether to report module merging data to the game target.
 
 $ LaunchModuleName (String): Specifies the name of the launch module. For modular builds, this is the module that is compiled into the target's executable.
 

@@ -283,6 +283,8 @@ $ bTuneDebugInfoForLLDB : Turns on tuning of debug info for LLDB
 
 $ bDisableDumpSyms : Whether to globally disable calling dump_syms
 
+$ bDisableStripSymbols : Whether to globally skip symbol stripping
+
 $ bEnableInstrumentation : Enables instrumentation.
 
 $ bWriteSolutionOptionFile : Whether to write a solution option (suo) file for the sln.
