@@ -888,9 +888,7 @@ bool SMediaImageViewerOverlay::CanAddToLibrary() const
 		return false;
 	}
 
-	TSharedRef<FMediaViewerLibrary> Library = Delegates->GetLibrary.Execute();
-
-	return !Library->FindItemByValue(CachedItem->GetItemType(), CachedItem->GetStringValue()).IsValid();
+	return !Delegates->GetLibrary.Execute()->GetItemGroup(CachedItem->GetId()).IsValid();
 }
 
 void SMediaImageViewerOverlay::AddToLibrary()

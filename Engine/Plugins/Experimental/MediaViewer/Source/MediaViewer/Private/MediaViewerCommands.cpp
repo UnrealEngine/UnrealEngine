@@ -267,8 +267,8 @@ void FMediaViewerCommands::RegisterCommands()
 
 	UI_COMMAND(
 		AddToLibrary,
-		"Add to Library",
-		"Save this image to the default group in the Library.",
+		"Pin Image",
+		"Add this image to the Pinned group in the Library.",
 		EUserInterfaceActionType::Button,
 		FInputChord(EKeys::S, EModifierKey::Control)
 	);

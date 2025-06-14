@@ -38,11 +38,11 @@ const FGuid& FMediaViewerLibrary::GetSnapshotsGroupId() const
 FMediaViewerLibrary::FMediaViewerLibrary(const FArgs& InArgs)
 {
 	const FText DefaultTitle = InArgs.DefaultGroupName.IsEmpty()
-		? LOCTEXT("DefaultGroup", "Saved")
+		? LOCTEXT("DefaultGroup", "Pinned")
 		: InArgs.DefaultGroupName;
 
 	const FText DefaultToolTip = InArgs.DefaultGroupToolTip.IsEmpty()
-		? LOCTEXT("DefaultGroupTooltip", "Saved items.")
+		? LOCTEXT("DefaultGroupTooltip", "Pinned items.")
 		: InArgs.DefaultGroupToolTip;
 
 	Groups.Add(MakeShared<FMediaViewerLibraryGroup>(
