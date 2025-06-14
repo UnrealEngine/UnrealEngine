@@ -34,6 +34,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Preview")
 	bool bPreviewCheckerBoard = false;
 
+	/** Automatically start the currently selected preview broadcast channel when a preview playback starts. */
+	UPROPERTY(Config, EditAnywhere, Category="Preview")
+	bool bAutoStartPreviewBroadcastChannel = true;
+
 	/** Whether to show controller properties in Rundown Page Details */
 	UPROPERTY(Config, EditAnywhere, Category = "Page Details", meta = (DisplayName = "Show RC Controlled Properties"))
 	bool bPageDetailsShowProperties = false;

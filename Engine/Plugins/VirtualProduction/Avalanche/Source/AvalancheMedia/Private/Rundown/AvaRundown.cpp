@@ -1940,11 +1940,9 @@ UTextureRenderTarget2D* UAvaRundown::GetPreviewRenderTarget(const FName& InPrevi
 
 FName UAvaRundown::GetDefaultPreviewChannelName()
 {
-	// Even if the user selected preview channel is empty, we need a default
-	// name as a key for the playback manager.
-	static FName DefaultPreviewChannelFName = TEXT("_Preview");
+	// Even if the user selected preview channel is empty, we need a default name as a key for the playback manager.
 	const UAvaMediaSettings& Settings = UAvaMediaSettings::Get();
-	return !Settings.PreviewChannelName.IsEmpty() ? FName(Settings.PreviewChannelName) : DefaultPreviewChannelFName;
+	return !Settings.PreviewChannelName.IsEmpty() ? FName(Settings.PreviewChannelName) : UE::AvaMedia::Playback::DefaultPreviewChannelName;
 }
 
 void UAvaRundown::OnParentWordBeginTearDown()

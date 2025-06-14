@@ -262,7 +262,7 @@ void SAvaRundownChannelLayerStatusList::RefreshList()
 		constexpr int32 ColumnPageId = 2;
 		constexpr int32 ColumnCount = 3;
 
-		static const FName PreviewChannelName = "_Preview";
+		const FName PreviewChannelName =  UE::AvaMedia::Playback::DefaultPreviewChannelName;
 		static const FText PreviewChannelDescription = LOCTEXT("Preview", "Preview");
 
 		int32 RowIndex = 0;

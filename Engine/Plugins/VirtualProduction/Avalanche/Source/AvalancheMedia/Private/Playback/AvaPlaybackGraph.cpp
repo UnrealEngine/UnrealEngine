@@ -1027,10 +1027,13 @@ int32 FAvaPlaybackGraphBuilder::GetPinIndexForChannel(const FString& InChannelNa
 	// the most sensible thing is to just connect to first index and continue
 	if (ConnectionPinIndex == INDEX_NONE)
 	{
-		UE_LOG(LogAvaPlayback, Warning
-			, TEXT("No channel with name (%s) was found. Connecting player node to first channel available")
-			, *InChannelName);
-	
+		// For the default channel key, we expect it to not have a broadcast channel, so we don't give the warning.
+		if (InChannelName != UE::AvaMedia::Playback::DefaultPreviewChannelName.ToString())
+		{
+			UE_LOG(LogAvaPlayback, Warning
+				, TEXT("No channel with name (%s) was found. Connecting player node to first channel available")
+				, *InChannelName);
+		}
 		ConnectionPinIndex = 0;
 	}
 	return ConnectionPinIndex;

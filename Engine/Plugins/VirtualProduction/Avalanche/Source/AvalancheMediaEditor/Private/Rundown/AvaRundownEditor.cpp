@@ -1007,11 +1007,24 @@ void FAvaRundownEditor::HandleOnPagePlayerAdded(UAvaRundown* InRundown, UAvaRund
 		return;
 	}
 
-	// TODO: this should have an editor setting to enable it. "EnablePreviewAutoBroadcast" or something...
 	// Auto start preview channel.
 	if (InPagePlayer->bIsPreview)
 	{
-		UAvaBroadcast::Get().ConditionalStartBroadcastChannel(InPagePlayer->ChannelFName);
+		const UAvaRundownEditorSettings* Settings = UAvaRundownEditorSettings::Get();
+		if (Settings && Settings->bAutoStartPreviewBroadcastChannel)
+		{
+			UAvaBroadcast& Broadcast = UAvaBroadcast::Get();
+			if (Broadcast.GetCurrentProfile().GetChannel(InPagePlayer->ChannelFName).IsValidChannel())
+			{
+				Broadcast.ConditionalStartBroadcastChannel(InPagePlayer->ChannelFName);
+			}
+			else if (InPagePlayer->ChannelFName != UE::AvaMedia::Playback::DefaultPreviewChannelName)
+			{
+				UE_LOG(LogAvaBroadcast, Warning,
+					TEXT("Start Broadcast failed: Channel \"%s\" of Profile \"%s\" is not valid."),
+					*InPagePlayer->ChannelFName.ToString(), *GetCurrentProfileName().ToString());
+			}
+		}
 	}
 }
 
