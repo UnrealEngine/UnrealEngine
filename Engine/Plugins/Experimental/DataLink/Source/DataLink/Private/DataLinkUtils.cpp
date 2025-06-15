@@ -106,12 +106,12 @@ void SetInputData(UDataLinkGraph* InGraph, TArray<FDataLinkInputData>& OutInputD
 		[&OutInputData, &Index](const FDataLinkPinReference& InPinReference)->bool
 		{
 			FDataLinkInputData& InputEntry = OutInputData[Index];
-			InputEntry.InputDisplayName = InPinReference.Pin->GetDisplayName();
+			InputEntry.DisplayName = InPinReference.Pin->GetDisplayName();
 
-			if (InputEntry.Payload.GetScriptStruct() != InPinReference.Pin->Struct)
+			if (InputEntry.Data.GetScriptStruct() != InPinReference.Pin->Struct)
 			{
 				// Input Struct can be null, FInstancedStruct will just be reset
-				InputEntry.Payload.InitializeAs(InPinReference.Pin->Struct);
+				InputEntry.Data.InitializeAs(InPinReference.Pin->Struct);
 			}
 
 			++Index;

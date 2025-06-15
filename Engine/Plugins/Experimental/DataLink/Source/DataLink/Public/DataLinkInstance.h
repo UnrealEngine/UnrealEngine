@@ -20,11 +20,11 @@ struct FDataLinkInputData
 
 	/** The display name of the input data */
 	UPROPERTY(VisibleAnywhere, Category="Data Link")
-	FText InputDisplayName;
+	FText DisplayName;
 
 	/** The input data to feed into the data link graph */
-	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintReadWrite, Category="Data Link")
-	FInstancedStruct Payload;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Data Link", meta=(StructTypeConst))
+	FInstancedStruct Data;
 };
 
 template<>
@@ -50,7 +50,7 @@ struct FDataLinkInstance
 	TObjectPtr<UDataLinkGraph> DataLinkGraph;
 
 	/** The initial input data to feed into the data link graph */
-	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintReadWrite, Category="Data Link")
+	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintReadWrite, Category="Data Link", meta=(EditFixedOrder))
 	TArray<FDataLinkInputData> InputData;
 };
 

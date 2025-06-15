@@ -7,7 +7,7 @@ bool FDataLinkInputData::SerializeFromMismatchedTag(const FPropertyTag& InProper
 {
 	if (InPropertyTag.GetType().IsStruct(FInstancedStruct::StaticStruct()->GetFName()))
 	{
-		FInstancedStruct::StaticStruct()->SerializeItem(InSlot, &Payload, nullptr);
+		FInstancedStruct::StaticStruct()->SerializeItem(InSlot, &Data, nullptr);
 		return true;
 	}
 	return false;
@@ -20,7 +20,7 @@ TArray<FConstStructView> FDataLinkInstance::GetInputDataViews() const
 
 	for (const FDataLinkInputData& InputDataEntry : InputData)
 	{
-		StructViews.Emplace(InputDataEntry.Payload);
+		StructViews.Emplace(InputDataEntry.Data);
 	}
 
 	return StructViews;

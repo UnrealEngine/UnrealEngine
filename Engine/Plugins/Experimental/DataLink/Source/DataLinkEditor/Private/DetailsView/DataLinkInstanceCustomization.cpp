@@ -2,7 +2,6 @@
 
 #include "DataLinkInstanceCustomization.h"
 #include "DataLinkGraph.h"
-#include "DataLinkInputDataNodeBuilder.h"
 #include "DataLinkInstance.h"
 #include "DataLinkPin.h"
 #include "DataLinkPinReference.h"
@@ -64,7 +63,7 @@ void FDataLinkInstanceCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 	ArrayBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateLambda(
 		[](TSharedRef<IPropertyHandle> InElementHandle, int32 InIndex, IDetailChildrenBuilder& InChildBuilder)
 		{
-			InChildBuilder.AddCustomBuilder(MakeShared<FDataLinkInputDataNodeBuilder>(InElementHandle));
+			InChildBuilder.AddProperty(InElementHandle);
 		}));
 
 	InChildBuilder.AddCustomBuilder(ArrayBuilder);

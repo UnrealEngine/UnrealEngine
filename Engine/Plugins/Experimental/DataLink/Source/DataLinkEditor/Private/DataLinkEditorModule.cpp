@@ -4,6 +4,7 @@
 #include "DataLinkEditorLog.h"
 #include "DataLinkGraphCommands.h"
 #include "DataLinkInstance.h"
+#include "DetailsView/DataLinkInputDataCustomization.h"
 #include "DetailsView/DataLinkInstanceCustomization.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -27,6 +28,9 @@ void FDataLinkEditorModule::ShutdownModule()
 void FDataLinkEditorModule::RegisterDetailCustomizations()
 {
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(CustomizedTypes.Add_GetRef(FDataLinkInputData::StaticStruct()->GetFName())
+		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataLinkInputDataCustomization::MakeInstance));
 
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(CustomizedTypes.Add_GetRef(FDataLinkInstance::StaticStruct()->GetFName())
 		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataLinkInstanceCustomization::MakeInstance, /*bGenerateHeader*/true));
