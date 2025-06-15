@@ -156,6 +156,11 @@ void FDisplayClusterConfiguratorModule::ShutdownModule()
 	MenuExtensibilityManager.Reset();
 	ToolBarExtensibilityManager.Reset();
 
+	if (GEditor)
+	{
+		FDisplayClusterConfiguratorBlueprintEditor::UnregisterPanelExtensionFactory();
+	}
+
 	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::GetModuleChecked<IKismetCompilerInterface>("KismetCompiler");
 	KismetCompilerModule.GetCompilers().Remove(&BlueprintCompiler);
 
@@ -168,6 +173,11 @@ void FDisplayClusterConfiguratorModule::ShutdownModule()
 
 void FDisplayClusterConfiguratorModule::OnPostEngineInit()
 {
+	if (GEditor)
+	{
+		FDisplayClusterConfiguratorBlueprintEditor::RegisterPanelExtensionFactory();
+	}
+
 	ToolbarExtensions->RegisterToolbarExtensions();
 }
 
