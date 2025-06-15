@@ -2,6 +2,7 @@
 
 #include "SceneStatePropertyBindingExtension.h"
 #include "GameFramework/Actor.h"
+#include "SceneStateBindingMetadata.h"
 #include "SceneStateBlueprintEditorUtils.h"
 #include "SceneStateCachedBindingData.h"
 #include "SceneStatePropertyReference.h"
@@ -19,6 +20,29 @@ void FBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, const IDe
 		InWidgetRow.IsValueEnabled(false);
 	}
 	FPropertyBindingExtension::ExtendWidgetRow(InWidgetRow, InDetailBuilder, InObjectClass, InPropertyHandle);
+}
+
+bool FBindingExtension::IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const
+{
+	// Disallow if property has 'NoBindingSelfOnly'.
+	// Unlike 'NoBinding', this only checks 'self' and does not recurse check parent handles.
+	if (InPropertyHandle.HasMetaData(Metadata::NoBindingSelfOnly))
+	{
+		return false;
+	}
+
+	// Version of 'NoBindingSelfOnly' for containers to only apply it on the container property, not its inner properties.
+	if (InPropertyHandle.HasMetaData(Metadata::NoBindingContainerSelfOnly))
+	{
+		// Container and its Inner properties carry this same meta-data so check if the property is the container, and not the inner property.
+		const FProperty* Property = InPropertyHandle.GetProperty();
+		if (!Property || Property->IsA<FArrayProperty>() || Property->IsA<FSetProperty>() || Property->IsA<FMapProperty>())
+		{
+			return false;
+		}
+	}
+
+	return FPropertyBindingExtension::IsPropertyExtendable(InObjectClass, InPropertyHandle);
 }
 
 TSharedPtr<UE::PropertyBinding::FCachedBindingData> FBindingExtension::CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner

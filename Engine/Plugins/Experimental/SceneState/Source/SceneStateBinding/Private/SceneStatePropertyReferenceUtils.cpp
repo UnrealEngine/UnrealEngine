@@ -29,6 +29,7 @@ static const FLazyName TYPE_Double(TEXT("double"));
 static const FLazyName TYPE_Name(TEXT("Name"));
 static const FLazyName TYPE_String(TEXT("String"));
 static const FLazyName TYPE_Text(TEXT("Text"));
+static const FLazyName TYPE_AnyStruct(TEXT("AnyStruct"));
 
 struct FReferenceTypeInfo
 {
@@ -104,6 +105,10 @@ bool IsPropertyCompatible(const FString& InTargetType, const FProperty* InTestPr
 	if (TargetTypeName == TYPE_Wildcard)
 	{
 		return true;
+	}
+	if (TargetTypeName == TYPE_AnyStruct)
+	{
+		return InTestProperty->IsA<FStructProperty>();
 	}
 	if (TargetTypeName == TYPE_Bool)
 	{
@@ -187,6 +192,10 @@ FEdGraphPinType GetTargetPinType(const FString& InTargetType, EPinContainerType 
 	PinType.ContainerType = InContainerType;
 
 	if (TargetTypeName == Private::TYPE_Wildcard)
+	{
+		PinType.PinCategory = UEdGraphSchema_K2::PC_Wildcard;
+	}
+	else if (TargetTypeName == Private::TYPE_AnyStruct)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Wildcard;
 	}
