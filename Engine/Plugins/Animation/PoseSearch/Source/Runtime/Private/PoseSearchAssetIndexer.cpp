@@ -855,11 +855,16 @@ int32 FAssetIndexer::GetNumIndexedPoses() const
 
 int32 FAssetIndexer::GetVectorIdx(int32 SampleIdx) const
 {
-	return SampleIdx - GetBeginSampleIdx();
+	check(SampleIdx >= 0);
+	const int32 BeginSampleIdx = GetBeginSampleIdx();
+	check(BeginSampleIdx >= 0);
+	check(SampleIdx >= BeginSampleIdx);
+	return SampleIdx - BeginSampleIdx;
 }
 
 TArrayView<float> FAssetIndexer::GetPoseVector(int32 SampleIdx) const
 {
+	check(Schema.SchemaCardinality > 0);
 	return MakeArrayView(&FeatureVectorTable[GetVectorIdx(SampleIdx) * Schema.SchemaCardinality], Schema.SchemaCardinality);
 }
 

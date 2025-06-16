@@ -1104,7 +1104,12 @@ TArrayView<float> FSearchContext::EditFeatureVector()
 {
 	// CachedQueries.Last is the query we're building 
 	check(!CachedQueries.IsEmpty());
-	return CachedQueries.Last().EditValues();
+	FCachedQuery& CachedQuery = CachedQueries.Last();
+	TArrayView<float> FeatureVector = CachedQuery.EditValues();
+	check(CachedQuery.GetSchema());
+	check(FeatureVector.GetData());
+	check(CachedQuery.GetSchema()->SchemaCardinality == FeatureVector.Num());
+	return FeatureVector;
 }
 
 const UPoseSearchFeatureChannel* FSearchContext::GetCachedChannelData(uint32 ChannelUniqueIdentifier, const UPoseSearchFeatureChannel* Channel, TConstArrayView<float>& CachedChannelData)

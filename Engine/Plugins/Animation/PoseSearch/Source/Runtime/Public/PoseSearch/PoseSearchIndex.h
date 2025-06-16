@@ -540,9 +540,6 @@ struct FSearchIndexBase
 
 	bool operator==(const FSearchIndexBase& Other) const;
 
-	// Experimental, this feature might be removed without warning, not for production use
-	TArray<int32> GetPosesWithEvent(const FGameplayTag& GameplayTag) const;
-
 	friend FArchive& operator<<(FArchive& Ar, FSearchIndexBase& Index);
 };
 
