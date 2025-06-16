@@ -72,6 +72,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
+TSet<FName> USplineComponent::GetSplinePropertyNames()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return {GET_MEMBER_NAME_CHECKED(USplineComponent, SplineCurves), GET_MEMBER_NAME_CHECKED(USplineComponent, Spline)};
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 USplineComponent::USplineComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 #if WITH_EDITORONLY_DATA
@@ -2665,9 +2672,13 @@ void USplineComponent::ApplyComponentInstanceData(FSplineInstanceData* SplineIns
 
 			// If we are restoring the saved state, unmark the SplineCurves property as 'modified'.
 			// We don't want to consider that these changes have been made through the UCS.
-			TArray<FProperty*> Properties;
-			Properties.Emplace(FindFProperty<FProperty>(StaticClass(), GetSplinePropertyName()));
-			RemoveUCSModifiedProperties(Properties);
+			TArray<FProperty*> SplineProperties;
+			for (const FName& Property : GetSplinePropertyNames())
+			{
+				SplineProperties.Add(FindFProperty<FProperty>(StaticClass(), Property));
+			}
+			
+			RemoveUCSModifiedProperties(SplineProperties);
 		}
 	}
 	else
@@ -2705,9 +2716,13 @@ void USplineComponent::ApplyComponentInstanceData(struct FSplineComponentInstanc
 
 			// If we are restoring the saved state, unmark the SplineCurves property as 'modified'.
 			// We don't want to consider that these changes have been made through the UCS.
-			TArray<FProperty*> Properties;
-			Properties.Emplace(FindFProperty<FProperty>(StaticClass(), GetSplinePropertyName()));
-			RemoveUCSModifiedProperties(Properties);
+			TArray<FProperty*> SplineProperties;
+			for (const FName& Property : GetSplinePropertyNames())
+			{
+				SplineProperties.Add(FindFProperty<FProperty>(StaticClass(), Property));
+			}
+			
+			RemoveUCSModifiedProperties(SplineProperties);
 		}
 	}
 	else
