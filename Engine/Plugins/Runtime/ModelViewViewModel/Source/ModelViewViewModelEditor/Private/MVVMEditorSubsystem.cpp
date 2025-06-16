@@ -1451,13 +1451,20 @@ namespace Private
 		, FText TransactionName
 		, TFunctionRef<bool(const UEdGraphSchema_K2*, UEdGraphPin*)> Test, TFunctionRef<void(const UEdGraphSchema_K2*, UEdGraphPin*)> Action)
 	{
-		if (ViewEvent == nullptr && Binding == nullptr)
+		UEdGraphPin* GraphPin;
+		if (ViewEvent)
+		{
+			GraphPin = Private::GetGraphPin(WidgetBlueprint, ViewEvent, ParameterId);
+		}
+		else if (Binding)
+		{
+			GraphPin = Private::GetGraphPin(Subsystem, WidgetBlueprint, *Binding, ParameterId, bSourceToDestination);
+		}
+		else
 		{
 			return;
 		}
-		UEdGraphPin* GraphPin = ViewEvent
-			? Private::GetGraphPin(WidgetBlueprint, ViewEvent, ParameterId)
-			: Private::GetGraphPin(Subsystem, WidgetBlueprint, *Binding, ParameterId, bSourceToDestination);
+
 		const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
 		if (!Test(K2Schema, GraphPin))
 		{
@@ -1473,7 +1480,7 @@ namespace Private
 			ViewEvent->SavePinValues();
 			UE::MVVM::Private::OnEventPostEditChange(ViewEvent, NAME_SavedPin);
 		}
-		else
+		else if (Binding)
 		{
 			FName NAME_Conversion = GET_MEMBER_NAME_CHECKED(FMVVMBlueprintViewBinding, Conversion);
 			UMVVMBlueprintView* View = Subsystem->GetView(WidgetBlueprint);

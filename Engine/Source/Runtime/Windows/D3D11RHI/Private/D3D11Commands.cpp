@@ -826,6 +826,7 @@ void FD3D11DynamicRHI::SetRenderTargets(
 	ID3D11RenderTargetView* NewRenderTargetViews[MaxSimultaneousRenderTargets];
 	for(uint32 RenderTargetIndex = 0;RenderTargetIndex < MaxSimultaneousRenderTargets;++RenderTargetIndex)
 	{
+		check(NewRenderTargetsRHI);
 		ID3D11RenderTargetView* RenderTargetView = NULL;
 		if(RenderTargetIndex < NewNumSimultaneousRenderTargets && NewRenderTargetsRHI[RenderTargetIndex].Texture != nullptr)
 		{
