@@ -455,7 +455,7 @@ struct FHairVertexFactoryTypesPerMaterialData
  * Implements an asset that can be used to store hair strands
  */
 UCLASS(BlueprintType, AutoExpandCategories = ("HairRendering", "HairPhysics", "HairInterpolation", "HairDataflow"), hidecategories = (Object, "Hidden"), MinimalAPI)
-class UGroomAsset : public UObject, public IInterface_AssetUserData, public IDataflowContentOwner
+class UGroomAsset : public UObject, public IInterface_AssetUserData, public IDataflowContentOwner, public IDataflowInstanceInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -479,19 +479,19 @@ private:
 
 public:
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.")
-	UPROPERTY(EditAnywhere, EditFixedSize, EditFixedSize, Category = "HairInfo", meta = (DisplayName = "Group"))
+	UPROPERTY(EditAnywhere, EditFixedSize, EditFixedSize, Category = "HairInfo", meta = (DisplayName = "Group", TitleProperty = "{GroupName}"))
 	TArray<FHairGroupInfoWithVisibility> HairGroupsInfo;
 
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.")
-	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintGetter = GetHairGroupsRendering, BlueprintSetter = SetHairGroupsRendering, Category = "HairRendering", meta = (DisplayName = "Group"))
+	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintGetter = GetHairGroupsRendering, BlueprintSetter = SetHairGroupsRendering, Category = "HairRendering", meta = (DisplayName = "Group", TitleProperty = "{GroupName}"))
 	TArray<FHairGroupsRendering> HairGroupsRendering;
 
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.")
-	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintGetter = GetHairGroupsPhysics, BlueprintSetter = SetHairGroupsPhysics, Category = "HairPhysics", meta = (DisplayName = "Group"))
+	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintGetter = GetHairGroupsPhysics, BlueprintSetter = SetHairGroupsPhysics, Category = "HairPhysics", meta = (DisplayName = "Group", TitleProperty = "{GroupName}"))
 	TArray<FHairGroupsPhysics> HairGroupsPhysics;
 
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.")
-	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintGetter = GetHairGroupsInterpolation, BlueprintSetter = SetHairGroupsInterpolation, Category = "HairInterpolation", meta = (DisplayName = "Group"))
+	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintGetter = GetHairGroupsInterpolation, BlueprintSetter = SetHairGroupsInterpolation, Category = "HairInterpolation", meta = (DisplayName = "Group", TitleProperty = "{GroupName}"))
 	TArray<FHairGroupsInterpolation> HairGroupsInterpolation;
 
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.")
@@ -680,6 +680,11 @@ public:
 	UE_API virtual void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
 	UE_API virtual void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override;
 	//~ End IDataflowContentOwner interface
+
+	/** Begin IDataflowInstanceInterface Interface */
+	UE_API virtual const FDataflowInstance& GetDataflowInstance() const override { return DataflowSettings; }
+	UE_API virtual FDataflowInstance& GetDataflowInstance() override { return DataflowSettings; }
+	/** End UAssetDefinition Interface */
 
 #if WITH_EDITOR
 	FOnGroomAssetChanged& GetOnGroomAssetChanged() { return OnGroomAssetChanged;  }

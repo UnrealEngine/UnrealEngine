@@ -891,7 +891,7 @@ void UGroomAsset::Serialize(FArchive& Ar)
 }
 
 UGroomAsset::UGroomAsset(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+	: Super(ObjectInitializer), DataflowSettings(this, nullptr, TEXT("GroomAssetTerminal"))
 {
 	bIsInitialized = false;
 
@@ -1222,6 +1222,34 @@ void UGroomAsset::UpdateHairGroupsInfo()
 	}
 }
 
+static void SyncHairGroupsName(UGroomAsset* In)
+{
+#if WITH_EDITORONLY_DATA
+	check(In);
+
+	uint32 GroupIndex = 0;
+	for (FHairGroupInfoWithVisibility& Info : In->GetHairGroupsInfo())
+	{
+		if (In->GetHairGroupsPhysics().IsValidIndex(GroupIndex))
+		{
+			In->GetHairGroupsPhysics()[GroupIndex].GroupName = Info.GroupName;
+		}
+
+		if (In->GetHairGroupsRendering().IsValidIndex(GroupIndex))
+		{
+			In->GetHairGroupsRendering()[GroupIndex].GroupName = Info.GroupName;
+		}
+
+		if (In->GetHairGroupsInterpolation().IsValidIndex(GroupIndex))
+		{
+			In->GetHairGroupsInterpolation()[GroupIndex].GroupName = Info.GroupName;
+		}
+
+		++GroupIndex;
+	}
+#endif
+}
+
 static bool UpdateHairGroupsName(UGroomAsset* In)
 {
 	bool bNeedResaved = false;
@@ -1241,6 +1269,7 @@ static bool UpdateHairGroupsName(UGroomAsset* In)
 				bNeedResaved = true;
 			}
 		}
+		SyncHairGroupsName(In);
 
 		++GroupIndex;
 	}
@@ -1497,6 +1526,7 @@ void UGroomAsset::PostLoad()
 	UpdateHairGroupsInfo();
 #if WITH_EDITORONLY_DATA
 	UpdateCachedSettings();
+	SyncHairGroupsName(this);
 #endif // #if WITH_EDITORONLY_DATA
 
 	if (IsResourcePSOPrecachingEnabled())
@@ -4051,7 +4081,7 @@ void UGroomAsset::WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& D
 	if(const TObjectPtr<UDataflowGroomContent> GroomContent = Cast<UDataflowGroomContent>(DataflowContent))
 	{
 		GroomContent->SetDataflowAsset(DataflowSettings.GetDataflowAsset());
-		GroomContent->SetDataflowTerminal(DataflowSettings.GetDataflowTerminal());
+		GroomContent->SetDataflowTerminal(DataflowSettings.GetDataflowTerminal().ToString());
 
 #if WITH_EDITORONLY_DATA
 		GroomContent->SetAnimationAsset(DataflowSettings.GetPreviewAnimationAsset());

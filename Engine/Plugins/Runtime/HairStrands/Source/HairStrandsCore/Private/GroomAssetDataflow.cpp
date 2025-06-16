@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GroomAssetDataflow.h"
 #include "GroomBindingAsset.h"
@@ -82,7 +82,7 @@ UAnimationAsset* FGroomDataflowSettings::GetPreviewAnimationAsset() const
 
 #endif
 
-FGroomDataflowSettings::FGroomDataflowSettings()
+FGroomDataflowSettings::FGroomDataflowSettings(UObject* InOwner, UDataflow* InDataflowAsset, FName InTerminalNodeName) : FDataflowInstance(InOwner, InDataflowAsset, InTerminalNodeName)
 {
 	RestCollection = MakeShared<FManagedArrayCollection>();
 }

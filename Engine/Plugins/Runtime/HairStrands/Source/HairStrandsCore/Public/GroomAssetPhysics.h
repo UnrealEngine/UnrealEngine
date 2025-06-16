@@ -286,6 +286,12 @@ struct FHairGroupsPhysics
 	UPROPERTY(EditAnywhere, Category = "GroupsPhysics", meta = (ToolTip = "Strands Parameters for the hair physics"))
 	FHairStrandsParameters StrandsParameters;
 
+#if WITH_EDITORONLY_DATA
+	/** Group name to be displayed in the array list */
+	UPROPERTY(VisibleDefaultsOnly, Transient, Category=AlwaysHidden, Meta=(EditCondition=False, EditConditionHides))
+	FName GroupName = NAME_None;
+#endif
+
 	UE_API bool operator==(const FHairGroupsPhysics& A) const;
 
 	/** Build DDC key */

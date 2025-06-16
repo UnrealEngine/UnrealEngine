@@ -15,6 +15,8 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"GeometryCache",
 					"HairStrandsCore",
+					"DataflowCore",
+					"DataflowEngine",
 					"InputCore",
 					"MainFrame",
 					"Slate",
@@ -43,6 +45,7 @@ namespace UnrealBuildTool.Rules
 					"JsonUtilities",
 					"Json",
 					"ApplicationCore",
+					"ToolWidgets",
 				});
 
 			PrivateIncludePathModuleNames.AddRange(

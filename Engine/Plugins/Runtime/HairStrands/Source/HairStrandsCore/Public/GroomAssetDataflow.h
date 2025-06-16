@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Dataflow/DataflowContent.h"
+#include "Dataflow/DataflowInstance.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "GroomAssetDataflow.generated.h"
@@ -46,23 +47,17 @@ protected:
 };
 
 USTRUCT()
-struct FGroomDataflowSettings
+struct FGroomDataflowSettings : public FDataflowInstance
 {
 	GENERATED_BODY()
 
-	UE_API FGroomDataflowSettings();
+	UE_API explicit FGroomDataflowSettings(UObject* InOwner = nullptr, UDataflow* InDataflowAsset = nullptr, FName InTerminalNodeName = NAME_None);
 
 	/** Return the Dataflow asset name. */
 	static UE_API FName GetDataflowAssetMemberName();
 
 	/** Return the Dataflow terminal name. */
 	static UE_API FName GetDataflowTerminalMemberName();
-
-	/** Return the Dataflow asset associated to this groom asset if any, const version. */
-	UDataflow* GetDataflowAsset() const { return DataflowAsset; }
-	
-	/** Return the Dataflow terminal associated to this groom asset if any. */
-	const FString& GetDataflowTerminal() const { return DataflowTerminal; }
 
 	/** Return the skeletal mesh associated to this groom asset if any. */
 	USkeletalMesh* GetSkeletalMesh(const int32 GroupIndex) const { return !SkeletalMeshes.IsValidIndex(GroupIndex) ? nullptr : SkeletalMeshes[GroupIndex]; }
@@ -72,12 +67,6 @@ struct FGroomDataflowSettings
 	
 	/** Return the groom asset dataflow settings rest collection . */
 	const FManagedArrayCollection* GetRestCollection() const { return RestCollection.Get(); }
-	
-	/** Set the Dataflow asset associated to this groom asset if any */
-	void SetDataflowAsset(UDataflow* InDataflowAsset) { DataflowAsset = InDataflowAsset; }
-	
-	/** Set the Dataflow terminal associated to this groom asset if any. */
-	void SetDataflowTerminal(const FString& InDataflowTerminal) { DataflowTerminal = InDataflowTerminal; }
 	
 	/** Init the skeletal mesh associated to this groom asset if any. */
 	void InitSkeletalMeshes(const int32 NumGroups) { SkeletalMeshes.Init(nullptr, NumGroups); MeshLODs.Init(INDEX_NONE, NumGroups); }
@@ -116,19 +105,11 @@ struct FGroomDataflowSettings
 
 private :
 
-	/** Dataflow asset. */
-    UPROPERTY(EditAnywhere, Category = "HairDataflow")
-    TObjectPtr<UDataflow> DataflowAsset;
-
-    /** Dataflow terminal. */
-    UPROPERTY(EditAnywhere, Category = "HairDataflow")
-    FString DataflowTerminal = "GroomAssetTerminal";
-
     /** Hair geometry that could describe external cards and meshes. */
     UPROPERTY()
     TArray<TObjectPtr<USkeletalMesh>> SkeletalMeshes;
 
-	/** LOD indices of the hair geometry used to transfer the skinnign weights */
+	/** LOD indices of the hair geometry used to transfer the skinning weights */
 	UPROPERTY()
 	TArray<int32> MeshLODs;
 

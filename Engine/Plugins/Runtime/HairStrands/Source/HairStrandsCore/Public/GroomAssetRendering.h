@@ -104,6 +104,12 @@ struct FHairGroupsRendering
 	UPROPERTY(EditAnywhere, Category = "MiscSettings", meta = (ToolTip = "Advanced rendering settings "))
 	FHairAdvancedRenderingSettings AdvancedSettings;
 
+#if WITH_EDITORONLY_DATA
+	/** Group name to be displayed in the array list */
+	UPROPERTY(VisibleDefaultsOnly, Transient, Category=AlwaysHidden, Meta=(EditCondition=False, EditConditionHides))
+	FName GroupName = NAME_None;
+#endif
+
 	UE_API bool operator==(const FHairGroupsRendering& A) const;
 
 };
