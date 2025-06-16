@@ -48,6 +48,8 @@ public:
 	static FTSSimpleMulticastDelegate OnPostRuntimeValidationInstanceData;
 #endif
 
+	static TArray<UStateTree*> HackStateTreeAssets;
+
 private:
 #if WITH_EDITOR
 	void HandleObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
