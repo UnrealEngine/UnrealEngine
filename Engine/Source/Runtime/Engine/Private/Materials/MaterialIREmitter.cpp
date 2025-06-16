@@ -134,7 +134,7 @@ static FValueRef EmitNew(FEmitter& Emitter, FValue* Value)
 template <typename T>
 static T MakePrototype(FType InType)
 {
-	static_assert(std::is_trivially_constructible_v<T> && std::is_trivially_destructible_v<T> &&  std::is_trivially_copy_constructible_v<T> && std::is_trivially_copy_assignable_v<T>,
+	static_assert(std::is_trivially_destructible_v<T> && std::is_trivially_copy_constructible_v<T> && std::is_trivially_copy_assignable_v<T>,
 		"FValues are expected to be trivial types.");
 
 	T Value;
@@ -710,7 +710,7 @@ FValueRef FEmitter::ConstantFloat4(UE::Math::TVector4<TFloat> InValue)
 
 FValueRef FEmitter::ConstantDouble(TDouble InX)
 {
-	FConstant Scalar = MakePrototype<FConstant>(FType::MakeLWC());
+	FConstant Scalar = MakePrototype<FConstant>(FType::MakeDouble());
 	Scalar.Double = InX;
 	return EmitPrototype(*this, Scalar);
 }
@@ -3264,8 +3264,7 @@ static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialEx
 	}
 	else
 	{
-		Prototype.Code = Code.GetData();
-		Prototype.CodeLen = Code.Len();
+		Prototype.Code = Code;
 	}
 
 	if (!InputValues.IsEmpty())

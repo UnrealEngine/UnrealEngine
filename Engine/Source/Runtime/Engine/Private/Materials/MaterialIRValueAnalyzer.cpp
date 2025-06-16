@@ -43,7 +43,7 @@ static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage St
 	return EMaterialShaderFrequency::Any;
 }
 
-static void PropagateStateInStageInlineHLSL(FMaterialIRValueAnalyzer& Analyzer, MIR::FInlineHLSL* InlineHLSL, MIR::EStage Stage)
+static void AnalyzeInStageInlineHLSL(FMaterialIRValueAnalyzer& Analyzer, MIR::FInlineHLSL* InlineHLSL, MIR::EStage Stage)
 {
 	if (!InlineHLSL->HasFlags(MIR::EValueFlags::HasDynamicHLSLCode))
 	{
@@ -102,7 +102,7 @@ static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPag
 	return Analyzer.CompilationOutput->UniformExpressionSet.AddVTStack(INDEX_NONE);
 }
 
-static void PropagateStateInStageVTPageTableRead(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
+static void AnalyzeInStageVTPageTableRead(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
 {
 	check(VTPageTableRead->TextureObject);
 	MIR::FTextureObject* Texture = VTPageTableRead->TextureObject->As<MIR::FTextureObject>();
@@ -305,13 +305,22 @@ static void AnalyzeSetMaterialOutput(FMaterialIRValueAnalyzer& Analyzer, MIR::FS
 	}
 }
 
+//////////////////////////////////////////////////////////////////////////////////////////
+// FMaterialIRValueAnalyzer
+//////////////////////////////////////////////////////////////////////////////////////////
 
 void FMaterialIRValueAnalyzer::Setup(UMaterial* InMaterial, FMaterialIRModule* InModule, FMaterialCompilationOutput* InCompilationOutput, FMaterialInsights* InInsights)
 {
 	Material = InMaterial;
 	Module = InModule;
-	CompilationOutput = InCompilationOutput;
 	Insights = InInsights;
+	CompilationOutput = InCompilationOutput;
+	UniformDefaultValueOffsets = {};
+	FreeOffsetsPerNumComponents[0] = {};
+	FreeOffsetsPerNumComponents[1] = {};
+	FreeOffsetsPerNumComponents[2] = {};
+	EnvironmentDefines = {};
+	VTStacks = {};
 }
 
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
@@ -331,6 +340,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		break; \
 	}
 
+	// IMPORTANT: Before adding a case here, read the FMaterialIRValueAnalyzer documentation.
 	switch (Value->Kind)
 	{
 		EXPAND_CASE(ExternalInput);
@@ -344,15 +354,16 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 	#undef EXPAND_CASE
 }
 
-void FMaterialIRValueAnalyzer::PropagateStateInStage(MIR::FValue* Value, MIR::EStage Stage)
+void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage)
 {
 	#define EXPAND_CASE(ValueType) \
 	case MIR::VK_##ValueType: \
 	{ \
-		PropagateStateInStage##ValueType(*this, static_cast<MIR::F##ValueType*>(Value), Stage); \
+		AnalyzeInStage##ValueType(*this, static_cast<MIR::F##ValueType*>(Value), Stage); \
 		break; \
 	}
 
+	// IMPORTANT: Before adding a case here, read the FMaterialIRValueAnalyzer documentation.
 	switch (Value->Kind)
 	{
 		EXPAND_CASE(InlineHLSL);

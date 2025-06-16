@@ -138,8 +138,8 @@ struct FType
 	// Returns a float type with the specified dimensions (scalar, vector, or matrix).
 	static FType MakeFloat(int NumRows = 1, int NumColumns = 1);
 
-	// Returns an LWC type with the specified dimensions (scalar, vector, or matrix).
-	static FType MakeLWC(int NumRows = 1, int NumColumns = 1);
+	// Returns an double precision type with the specified dimensions (scalar, vector, or matrix).
+	static FType MakeDouble(int NumRows = 1, int NumColumns = 1);
 
 	// Returns a scalar type of the given scalar kind.
 	static FType MakeScalar(EScalarKind InScalarKind);
@@ -176,64 +176,34 @@ struct FType
 	bool IsPoison() const { return Kind == ETypeKind::Poison; }
 	
 	// Returns true if the given type is a primitive that supports arithmetic operations.
-	bool IsPrimitive() const
-	{
-		return Is(ETypeKind::Primitive);
-	}
+	bool IsPrimitive() const { return Is(ETypeKind::Primitive); }
 
 	// Returns true if the given type is a primitive that supports arithmetic operations.
-	bool IsArithmetic() const
-	{
-		return Is(ETypeKind::Primitive) && Primitive.IsArithmetic();
-	}
+	bool IsArithmetic() const { return Is(ETypeKind::Primitive) && Primitive.IsArithmetic(); }
 
 	// Returns true if the given type is a primitive with a boolean scalar kind.
-	bool IsBoolean() const
-	{
-		return Is(ETypeKind::Primitive) && Primitive.IsBoolean();
-	}
+	bool IsBoolean() const { return Is(ETypeKind::Primitive) && Primitive.IsBoolean(); }
 
 	// Returns true if the given type is a primitive with an integer scalar kind.
-	bool IsInteger() const
-	{
-		return Is(ETypeKind::Primitive) && Primitive.IsInteger();
-	}
+	bool IsInteger() const { return Is(ETypeKind::Primitive) && Primitive.IsInteger(); }
 
 	// Returns true if the given type is a primitive with a float scalar kind.
-	bool IsFloat() const
-	{
-		return Is(ETypeKind::Primitive) && Primitive.IsFloat();
-	}
+	bool IsFloat() const { return Is(ETypeKind::Primitive) && Primitive.IsFloat(); }
 
 	// Returns true if the given type is a primitive with an LWC scalar kind.
-	bool IsLWC() const
-	{
-		return IsPrimitive() && Primitive.IsLWC();
-	}
+	bool IsLWC() const { return IsPrimitive() && Primitive.IsLWC(); }
 
 	// Returns true if the given type is a primitive with any float-based scalar kind (e.g. float, LWC).
-	bool IsAnyFloat() const
-	{
-		return Is(ETypeKind::Primitive) && Primitive.IsAnyFloat();
-	}
+	bool IsAnyFloat() const { return Is(ETypeKind::Primitive) && Primitive.IsAnyFloat(); }
 
 	// Returns true if the given type is a scalar primitive.
-	bool IsScalar() const
-	{
-		return Is(ETypeKind::Primitive) && Primitive.IsScalar();
-	}
+	bool IsScalar() const { return Is(ETypeKind::Primitive) && Primitive.IsScalar(); }
 
 	// Returns true if the given type is a boolean scalar primitive.
-	bool IsBoolScalar() const
-	{
-		return Is(ETypeKind::Primitive) && Primitive.IsBoolScalar();
-	}
+	bool IsBoolScalar() const { return Is(ETypeKind::Primitive) && Primitive.IsBoolScalar(); }
 
 	// Returns true if the given type is a vector primitive.
-	bool IsVector() const
-	{
-		return Is(ETypeKind::Primitive) && Primitive.IsVector();
-	}
+	bool IsVector() const { return Is(ETypeKind::Primitive) && Primitive.IsVector(); }
 
 	// Returns whether this type is a Texture2D object.
 	bool IsTexture2D() const { return Kind == ETypeKind::Texture2D; }

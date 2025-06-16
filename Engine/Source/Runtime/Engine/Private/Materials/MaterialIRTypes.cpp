@@ -180,7 +180,7 @@ FType FType::MakeFloat(int NumRows, int NumColumns)
 	return MakePrimitive(EScalarKind::Float, NumRows, NumColumns);
 }
 
-FType FType::MakeLWC(int NumRows, int NumColumns)
+FType FType::MakeDouble(int NumRows, int NumColumns)
 {
 	return MakePrimitive(EScalarKind::Double, NumRows, NumColumns);
 }

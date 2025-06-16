@@ -327,7 +327,7 @@ struct FDebugDumpIRState
 		{
 			if (InlineHLSL->HasFlags(EValueFlags::HasDynamicHLSLCode))
 			{
-				Out.Appendf(TEXT(" \"%s\""), InlineHLSL->Code);
+				Out.Appendf(TEXT(" \"%.*s\""), InlineHLSL->Code.Len, InlineHLSL->Code.Ptr);
 			}
 			else
 			{

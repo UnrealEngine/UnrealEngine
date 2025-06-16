@@ -514,7 +514,7 @@ struct FMaterialIRModuleBuilderImpl
 					ValueAnalyzer.Analyze(Value);
 				}
 
-				ValueAnalyzer.PropagateStateInStage(Value, CurrentStage);
+				ValueAnalyzer.AnalyzeInStage(Value, CurrentStage);
 
 				// Mark the used instruction as analyzed for this stage.
 				Value->Flags |= MIR::EValueFlags(1 << StageIndex);

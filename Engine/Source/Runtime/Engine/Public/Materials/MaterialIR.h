@@ -13,6 +13,18 @@ struct FMaterialExternalCodeDeclaration;
 namespace MIR
 {
 
+// A simple string view without constructors, to be used inside FValues.
+struct FSimpleStringView
+{
+	const TCHAR* Ptr; // The string characters
+	int32        Len; // The string length (excluding null byte)
+
+	FStringView ToView() const { return { Ptr, Len }; }
+	FString ToString() const { return FString{ ToView() }; }
+	operator FStringView() const { return ToView(); }
+	FSimpleStringView& operator=(FStringView View) { Ptr = View.GetData(); Len = View.Len(); return *this; }
+};
+
 // Identifies the block of execution in which an instruction runs.
 // Note: If you introduce a new stage, make sure you update EValueFlags accordingly.
 enum EStage
@@ -579,11 +591,7 @@ struct FInlineHLSL : TInstruction<VK_InlineHLSL, 0>
 		const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration;
 
 		// The arbitrary inlined HLSL code snippet
-		struct
-		{
-			const TCHAR* Code; // The string
-			uint32 CodeLen;    // The string length (excluding null byte)
-		};
+		FSimpleStringView Code;
 	};
 };
 

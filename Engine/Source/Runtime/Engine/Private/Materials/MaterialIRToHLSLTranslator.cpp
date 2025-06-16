@@ -662,12 +662,12 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 		if (ExternalCode->HasFlags(MIR::EValueFlags::HasDynamicHLSLCode))
 		{
-			check(ExternalCode->Code != nullptr);
+			check(ExternalCode->Code.Ptr);
 
 			// Substitute placeholder tokens now unless disabled for custom nodes
 			if (ExternalCode->HasFlags(MIR::EValueFlags::SubstituteTagsInInlineHLSL))
 			{
-				FString Code = ExternalCode->Code;
+				FString Code = ExternalCode->Code.ToString();
 
 				// @todo-laura.hermanns - Must be replaced as soon as this state is available in MIR
 				constexpr bool bCompilingPreviousFrame = false;
