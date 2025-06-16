@@ -142,6 +142,9 @@ public:
 		*/
 		bool bAllowParallelTasks = false;
 
+		/** If true we will only do a minimal update if there are no valid connections */
+		bool bAllowMinimalUpdateIfNoConnections = true;
+
 		/** Delegate that receives every RPC executed locally. */
 		UE::Net::FForwardNetRPCCallDelegate ForwardNetRPCCallDelegate;
 

@@ -156,6 +156,10 @@ void FReplicationSystemTestNode::Setup(bool bIsServer, const TCHAR* Name, const 
 		Params.NetObjectListGrowCount = ParamsOverride->NetObjectListGrowCount > 0 ? ParamsOverride->NetObjectListGrowCount : Params.NetObjectListGrowCount;
 		Params.bUseRemoteObjectReferences = ParamsOverride->bUseRemoteObjectReferences;
 		Params.bAllowParallelTasks = ParamsOverride->bAllowParallelTasks;
+		if (ParamsOverride->bAllowMinimalUpdateIfNoConnections.IsSet())
+		{
+			Params.bAllowMinimalUpdateIfNoConnections = ParamsOverride->bAllowMinimalUpdateIfNoConnections.GetValue();
+		}
 	}
 
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);

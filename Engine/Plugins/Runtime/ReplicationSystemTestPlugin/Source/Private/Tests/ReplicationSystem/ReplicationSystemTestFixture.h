@@ -58,6 +58,9 @@ protected:
 		Params.bAllowObjectReplication = true;
 		Params.NetTokenStore =  NetTokenStore.Get();
 
+		// The types of tests using this type of fixture expects a full update
+		Params.bAllowMinimalUpdateIfNoConnections = false;
+
 		// In a testing environment without configs the creation of the ReplicationSystem can be quite spammy
 		ELogVerbosity::Type IrisLogVerbosity = UE_GET_LOG_VERBOSITY(LogIris);
 		LogIris.SetVerbosity(ELogVerbosity::Error);

@@ -975,6 +975,9 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DynamicFilterAddObjectAndRemoveObject
 
 	Server->DestroyObject(ServerObject);
 
+	// Late join a client and verify that everything works as expected.
+	FReplicationSystemTestClient* Client = CreateClient();
+
 	Server->NetUpdate();
 	// Filter needs to be cleared now.
 	{

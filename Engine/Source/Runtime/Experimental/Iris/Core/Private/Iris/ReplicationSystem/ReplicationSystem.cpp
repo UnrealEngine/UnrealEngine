@@ -80,6 +80,7 @@ public:
 	FName MetricNameMaxPendingDependentObjectCount;
 	FName MetricNameAvgHugeObjectSendQueue;
 	FName MetricNameMaxHugeObjectSendQueue;
+	bool bHadValidConnectionsLastUpdate = false;
 
 	explicit FReplicationSystemImpl(UReplicationSystem* InReplicationSystem, const UReplicationSystem::FReplicationSystemParams& Params)
 	: ReplicationSystem(InReplicationSystem)
@@ -93,6 +94,7 @@ public:
 			.MaxReplicationWriterObjectCount = Params.MaxReplicationWriterObjectCount,
 			.bUseRemoteObjectReferences = Params.bUseRemoteObjectReferences,
 			.bAllowParallelTasks = Params.bAllowParallelTasks,
+			.bAllowMinimalUpdateIfNoConnections = Params.bAllowMinimalUpdateIfNoConnections,
 		}))
 	{
 		MetricNameTotalRootObjects = TEXT("TotalSubObjects");
@@ -599,6 +601,23 @@ public:
 		NetBlobManager.ResetNetObjectAttachmentSendQueue();
 	}
 
+	bool ShouldUpdateForConnections()
+	{
+		if (ReplicationSystemInternal.GetInitParams().bAllowMinimalUpdateIfNoConnections)
+		{
+			// Make sure that we do a complete update after closing the last connection
+			const bool bHasValidConnections = ReplicationSystemInternal.GetConnections().GetValidConnections().IsAnyBitSet();
+			const bool bUpdateConnections = bHadValidConnectionsLastUpdate || bHasValidConnections;
+			bHadValidConnectionsLastUpdate = bHasValidConnections;
+
+			return bUpdateConnections;
+		}
+		else
+		{
+			return true;
+		}
+	}
+
 	void AddConnection(uint32 ConnectionId)
 	{
 		LLM_SCOPE_BYTAG(IrisConnection);
@@ -879,6 +898,9 @@ void UReplicationSystem::NetUpdate(float DeltaSeconds)
 	UDataStream::FUpdateParameters DataStreamUpdateParams = { .UpdateType = UDataStream::EUpdateType::PreSendUpdate };
 	Impl->UpdateDataStreams(DataStreamUpdateParams);
 
+	// If we no longer have any valid connections we can skip part of the update.
+	const bool bUpdateConnectionSpecifics = Impl->ShouldUpdateForConnections();
+
 	if (bAllowObjectReplication)
 	{
 		UE_NET_TRACE_FRAME_STATSCOUNTER(GetId(), ReplicationSystem.ReplicatedObjectCount, InternalSys.GetNetRefHandleManager().GetActiveObjectCount(), ENetTraceVerbosity::Verbose);
@@ -889,39 +911,42 @@ void UReplicationSystem::NetUpdate(float DeltaSeconds)
 		// Refresh the dirty objects we were told about.
 		Impl->UpdateDirtyObjectList();
 
-		// Update world locations. We need this to happen before both filtering and prioritization.
-		Impl->UpdateWorldLocations();
+		if (bUpdateConnectionSpecifics)
+		{
+			// Update world locations. We need this to happen before both filtering and prioritization.
+			Impl->UpdateWorldLocations();
 
-		// Update filters, reduce the top-level scoped object list and set each connection's scope.
-		Impl->UpdateFiltering();
+			// Update filters, reduce the top-level scoped object list and set each connection's scope.
+			Impl->UpdateFiltering();
 
-		// Invoke any operations we need to do before copying state data
-		Impl->CallPreSendUpdate(DeltaSeconds);
+			// Invoke any operations we need to do before copying state data
+			Impl->CallPreSendUpdate(DeltaSeconds);
 
-		// Finalize the dirty list with objects set dirty during the poll phase
-		Impl->UpdateDirtyListPostPoll();
+			// Finalize the dirty list with objects set dirty during the poll phase
+			Impl->UpdateDirtyListPostPoll();
 
-		// Update conditionals
-		Impl->UpdateConditionals();
+			// Update conditionals
+			Impl->UpdateConditionals();
 
-		// Quantize dirty state data. We need this to happen before both filtering and prioritization
-		Impl->QuantizeDirtyStateData();
+			// Quantize dirty state data. We need this to happen before both filtering and prioritization
+			Impl->QuantizeDirtyStateData();
 
-		// We must process all attachments to objects going out of scope before we update the scope
-		Impl->ProcessNetObjectAttachmentSendQueue(FNetBlobManager::EProcessMode::ProcessObjectsGoingOutOfScope);
+			// We must process all attachments to objects going out of scope before we update the scope
+			Impl->ProcessNetObjectAttachmentSendQueue(FNetBlobManager::EProcessMode::ProcessObjectsGoingOutOfScope);
 
-		// Update scope for all connections
-		Impl->UpdateObjectScopes();
+			// Update scope for all connections
+			Impl->UpdateObjectScopes();
 
-		// Propagate dirty changes to all connections
-		Impl->PropagateDirtyChanges();
+			// Propagate dirty changes to all connections
+			Impl->PropagateDirtyChanges();
+		}
 	}
 
 	// Forward attachments to the connections after scope update
 	Impl->ProcessNetObjectAttachmentSendQueue(FNetBlobManager::EProcessMode::ProcessObjectsInScope);
 	Impl->ResetNetObjectAttachmentSendQueue();
 
-	if (bAllowObjectReplication)
+	if (bAllowObjectReplication && bUpdateConnectionSpecifics)
 	{
 		// Update object priorities
 		Impl->UpdatePrioritization(ReplicatingConnections);

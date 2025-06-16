@@ -39,6 +39,7 @@ struct FReplicationSystemInternalInitParams
 	uint32 MaxReplicationWriterObjectCount;
 	bool bUseRemoteObjectReferences;
 	bool bAllowParallelTasks;
+	bool bAllowMinimalUpdateIfNoConnections;
 };
 
 class FReplicationSystemInternal

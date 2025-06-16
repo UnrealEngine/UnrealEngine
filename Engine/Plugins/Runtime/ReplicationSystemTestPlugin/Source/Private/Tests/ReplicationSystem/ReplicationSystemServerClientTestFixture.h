@@ -17,6 +17,7 @@
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 
 #include "Net/Core/Misc/ResizableCircularQueue.h"
+#include "Misc/Optional.h"
 
 namespace UE::Net
 {
@@ -101,6 +102,7 @@ public:
 		uint32 NetObjectListGrowCount = 0;
 		bool bUseRemoteObjectReferences = false;
 		bool bAllowParallelTasks = false;
+		TOptional<bool> bAllowMinimalUpdateIfNoConnections;
 	};
 
 	enum EDelaySetup { DelaySetup=0 };

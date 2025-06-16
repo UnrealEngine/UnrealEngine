@@ -1054,7 +1054,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 	}
 	FSimpleScopeSecondsCounter ScopedTimer(GTickFlushGameDriverTimeSeconds, bEnableTimer);
 
-	if (IsServer() && ClientConnections.Num() > 0 && !bSkipServerReplicateActors)
+	if (IsServer() && !bSkipServerReplicateActors)
 	{
 		// Update all clients.
 #if WITH_SERVER_CODE
@@ -1069,6 +1069,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 		}
 		else
 #endif // UE_WITH_IRIS
+		if (ClientConnections.Num() > 0)
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			if (bReplicateTransactionally)
@@ -1104,7 +1105,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 	ProcessQueuedBunchesCurrentFrameMilliseconds = 0.0f;
 
 	// Poll all sockets.
-	if( ServerConnection )
+	if (ServerConnection)
 	{
 		// Queue client voice packets in the server's voice channel
 		ProcessLocalClientPackets();
@@ -1534,7 +1535,7 @@ void UNetDriver::PostTickFlush()
 	{
 		TGuardValue<bool> GuardInNetTick(bInTick, true);
 #if UE_WITH_IRIS
-		if (ReplicationSystem && (ServerConnection != nullptr || ClientConnections.Num() > 0))
+		if (ReplicationSystem && (ServerConnection != nullptr || IsServer()))
 		{
 			ReplicationSystem->PostSendUpdate();
 		}

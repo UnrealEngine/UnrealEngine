@@ -145,6 +145,9 @@ public:
 
 	virtual void SetUp() override
 	{
+		// These tests rely on full update being executed.
+		ServerParamsOverride.bAllowMinimalUpdateIfNoConnections = false;
+
 		FReplicationSystemServerClientTestFixture::SetUp();
 
 		// Create objects
