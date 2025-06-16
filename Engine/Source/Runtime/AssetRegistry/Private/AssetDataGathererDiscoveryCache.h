@@ -155,7 +155,7 @@ public:
 
 private:
 	bool TryReadCacheFile();
-	void SerializeReadCacheFile(FArchive& Ar);
+	void SerializeReadCacheFile(FArchive& Ar, bool& bOutCacheVersionMismatch);
 	void SerializeWriteCacheFile(FArchive& Ar);
 
 	bool FindOrAddIsReparsePoint(FStringView DirName, FCachedVolumeInfo& CachedVolume);
