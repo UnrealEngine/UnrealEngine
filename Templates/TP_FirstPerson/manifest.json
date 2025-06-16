@@ -21,7 +21,7 @@
 	"Description": [
 		{
 			"Language": "en",
-			"Text": "The first person template features a player character (represented by a pair of arms) which is viewed from first person perspective. The character can be moved around the level using keyboard, controller or virtual joystick on a touch device. Additionally the player can look around using mouse, controller or virtual joystick on a touch device. The character can also pick up a gun that, using mouse, controller or virtual joystick on a touch device will fire a simple sphere projectile that will affect some physics objects in the level, whilst bounce off the arena walls."
+			"Text": "This pack features a player character which is viewed from first person perspective. The player can look and move around using mouse, controller or virtual joystick on a touch device."
 		},
 		{
 			"Language": "ko",
@@ -39,7 +39,7 @@
 	"AssetTypes": [
 		{
 			"Language": "en",
-			"Text": "Animation Sequence, Animation Montage, Sound Wave, Skeletal Mesh, Animation Blueprint, Skeleton, Static Mesh."
+			"Text": "Animation Sequence, Skeletal Mesh, Animation Blueprint, Skeleton, Static Mesh"
 		}
 	],
 	"SearchTags": [
@@ -48,7 +48,7 @@
 			"Text": "First Person,Shoot,Fire,Aim"
 		}
 	],
-	"ClassTypes": "Actor, Character, GameMode",
+	"ClassTypes": "Actor, Character, GameMode, PlayerController",
 	"Category": "CodeFeature",
 	"FocusAsset": "/Game/FirstPerson/Blueprints/BP_FirstPersonCharacter.BP_FirstPersonCharacter",
 	"Thumbnail": "TP_FirstPerson.png",
@@ -57,9 +57,9 @@
 	],
 	"AdditionalFeaturePacks": [
 		{
-			"MountName": "FPWeapon",
+			"MountName": "Characters",
 			"DetailLevels": [
-				"Standard"
+				"High"
 			]
 		},
 		{
@@ -69,7 +69,13 @@
 			]
 		},
 		{
-			"MountName": "FirstPersonArms",
+			"MountName": "Input",
+			"DetailLevels": [
+				"High"
+			]
+		},
+		{
+			"MountName": "Weapons",
 			"DetailLevels": [
 				"Standard"
 			]

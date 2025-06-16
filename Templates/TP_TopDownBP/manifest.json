@@ -21,7 +21,7 @@
 	"Description": [
 		{
 			"Language": "en",
-			"Text": "The top down template features a playable character where the camera is positioned behind and above the avatar at greater distance than in third person perspective. The player is controlled by using the mouse, gamepad, or touchscreen and moves the character by clicking on a destination, or following the cursor if input is held. This perspective is often used in action role playing games."
+			"Text": "This pack features a playable character and a top-down camera perspective at a greater distance. The player can control the character by clicking or touching on a destination, or following the cursor if input is held."
 		},
 		{
 			"Language": "ko",
@@ -48,7 +48,7 @@
 			"Text": "RPG,Role Playing,Top Down"
 		}
 	],
-	"ClassTypes": "Character, PlayerController, CameraComponent, SpringArmComponent, GameMode",
+	"ClassTypes": "GameMode, Character, CameraComponent, SpringArmComponent, PlayerController",
 	"Category": "BlueprintFeature",
 	"FocusAsset": "/Game/TopDown/Blueprints/BP_TopDownCharacter.BP_TopDownCharacter",
 	"Thumbnail": "TP_TopDownBP.png",

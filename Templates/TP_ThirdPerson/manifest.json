@@ -21,7 +21,7 @@
 	"Description": [
 		{
 			"Language": "en",
-			"Text": "The third person pack features a playable character where the camera is positioned behind and slightly above the character. As the character moves using mouse, keyboard, controller or virtual joystick on a touch device, the camera follows the character, observing from an over-the-shoulder point of view. This perspective emphasizes the main character and is popular in action and adventure games. The template map contains several objects that the player can jump upon, and push around."
+			"Text": "This pack features a playable character where the camera observes an over-the-shoulder point of view. The player can rotate the camera and move around using keyboard, mouse, controller or virtual joystick on a touch device."
 		},
 		{
 			"Language": "ko",
@@ -39,7 +39,7 @@
 	"AssetTypes": [
 		{
 			"Language": "en",
-			"Text": "Animation Sequence, Animation Blueprint, Skeleton, Skeletal Mesh, Control Rig, IK Rig, Retargeter"
+			"Text": "Animation Sequence, Animation Blueprint, Skeleton, Skeletal Mesh, Control Rig"
 		}
 	],
 	"SearchTags": [
@@ -48,7 +48,7 @@
 			"Text": "Action, Adventure, Third"
 		}
 	],
-	"ClassTypes": "Character, SpringArmComponent, GameMode",
+	"ClassTypes": "Character, SpringArmComponent, PlayerController, GameMode",
 	"Category": "CodeFeature",
 	"FocusAsset": "/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter.BP_ThirdPersonCharacter",
 	"Thumbnail": "TP_ThirdPerson.png",
@@ -64,6 +64,12 @@
 		},
 		{
 			"MountName": "Characters",
+			"DetailLevels": [
+				"High"
+			]
+		},
+		{
+			"MountName": "Input",
 			"DetailLevels": [
 				"High"
 			]

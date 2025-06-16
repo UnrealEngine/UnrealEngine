@@ -23,7 +23,7 @@
 	[
 		{
 			"Language": "en",
-			"Text": "The vehicle pack features both a regular vehicle and a more complex vehicle. Vehicle movement can be controlled with either keyboard, controller or virtual joystick on a touch device. The advanced vehicle itself features working double wishbone suspension. There is also an engine sound in this template. There is also a HUD that shows the current gear and speed."
+			"Text": "This pack features a sports car and an offroad vehicle with a double wishbone suspension, as well as a HUD displaying the current gear and speed. Vehicle movement can be controlled with keyboard, controller, steering wheel, or virtual joystick on a touch device."
 		},
 		{
 			"Language": "ja",
@@ -42,7 +42,7 @@
 	[
 		{
 			"Language": "en",
-			"Text": "Static Mesh, Landscape Layer, Material, Instance, Physical Material, Sound Attenuation, Sound cue, Sound Wave, Texture, Skeletal Mesh, Skeleton, Physics Asset, Animation blueprint, Data Asset, Vehicle Wheel"
+			"Text": "Static Mesh, Landscape, Material, Instance, Physical Material, Texture, Skeletal Mesh, Skeleton, Physics Asset, Animation Blueprint, Data Asset, Vehicle Wheel"
 		}
 	],	
 	"SearchTags":
@@ -52,7 +52,7 @@
 			"Text": "Tyre,Suspension,Wheel,Racing,Vehicle,Car"
 		}
 	],
-	"ClassTypes": "GameMode, WheeledVehiclePawn, HUD, SpringArmComponent, Font, CameraComponent, TextRenderComponent, InputComponent, PhysicalMaterial, AudioComponent",
+	"ClassTypes": "GameMode, WheeledVehicle, HUD, SpringArmComponent, CameraComponent, PhysicalMaterial",
 	"Category": "CodeFeature",
 	"FocusAsset": "/Game/VehicleAdvCPP/AdvancedVehicleOverview.AdvancedVehicleOverview",
 	"Thumbnail": "TP_VehicleAdv.png",
@@ -71,16 +71,8 @@
 			]
 		},
 		{
-			"MountName": "Track",
-			"DetailLevels":
-			[
-				"High"
-			]
-		},
-		{
-			"MountName": "LevelPrototyping",
-			"DetailLevels":
-			[
+			"MountName": "Input",
+			"DetailLevels": [
 				"High"
 			]
 		}
