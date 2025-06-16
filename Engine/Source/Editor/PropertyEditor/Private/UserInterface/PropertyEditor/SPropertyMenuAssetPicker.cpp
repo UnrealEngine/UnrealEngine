@@ -352,18 +352,36 @@ void SPropertyMenuAssetPicker::SetValue( const FAssetData& AssetData )
 
 void SPropertyMenuAssetPicker::OnCreateNewAssetSelected(TWeakObjectPtr<UFactory> FactoryPtr)
 {
-	if (FactoryPtr.IsValid())
+	if (!FactoryPtr.IsValid())
 	{
-		UFactory* FactoryInstance = DuplicateObject<UFactory>(FactoryPtr.Get(), GetTransientPackage());
-		// Ensure this object is not GC for the duration of CreateAssetWithDialog
-		FactoryInstance->AddToRoot();
-		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
+		return;
+	}
+
+	UFactory* FactoryInstance = DuplicateObject<UFactory>(FactoryPtr.Get(), GetTransientPackage());
+	// Ensure this object is not GC for the duration of CreateAssetWithDialog
+	TStrongObjectPtr<UFactory> FactoryStrong(FactoryInstance);
+	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
+
+	if (EnumHasAnyFlags(FactoryInstance->GetSupportedWorkflows(), EFactoryCreateWorkflow::Asynchronous))
+	{
+		AssetToolsModule.Get().CreateAssetWithDialogAsync(
+			FactoryInstance->GetSupportedClass(), 
+			FactoryInstance,
+			FAssetCreateComplete::CreateSPLambda(
+				this,
+				[this](UFactory* Factory, UObject* InObject)
+				{
+					SetValue(InObject);
+				})
+		);
+	}
+	else if (EnumHasAnyFlags(FactoryInstance->GetSupportedWorkflows(), EFactoryCreateWorkflow::Default))
+	{
 		UObject* NewAsset = AssetToolsModule.Get().CreateAssetWithDialog(FactoryInstance->GetSupportedClass(), FactoryInstance);
 		if (NewAsset != nullptr)
 		{
 			SetValue(NewAsset);
 		}
-		FactoryInstance->RemoveFromRoot();
 	}
 }
 

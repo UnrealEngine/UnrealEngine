@@ -275,6 +275,11 @@ class UAssetTools : public UInterface
 	GENERATED_UINTERFACE_BODY()
 };
 
+DECLARE_DYNAMIC_DELEGATE_TwoParams(FAssetCreateCompleteDynamic, UFactory*, Factory, UObject*, NewObject);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FAssetCreateCancelledDynamic, UFactory*, Factory);
+DECLARE_DELEGATE_TwoParams(FAssetCreateComplete, UFactory* /* Factory */, UObject* /* NewObject */);
+DECLARE_DELEGATE_OneParam(FAssetCreateCancelled, UFactory* /* Factory */);
+
 class IAssetTools
 {
 	GENERATED_IINTERFACE_BODY()
@@ -343,6 +348,34 @@ public:
 	virtual UObject* CreateAsset(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FName CallingContext = NAME_None) = 0;
 
 	/**
+	 * Creates an asset with the specified name, path, and factory asynchronously
+	 *
+	 * @param AssetName the name of the new asset
+	 * @param PackagePath the package that will contain the new asset
+	 * @param AssetClass the class of the new asset
+	 * @param Factory the factory that will build the new asset
+	 * @param OnComplete called when the factory has successfully created the asset
+	 * @param OnCancelled called if the asynchronous method is cancelled
+	 * @param CallingContext optional name of the module or method calling CreateAsset() - this is passed to the factory
+	 * @return the new asset or NULL if it fails
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset Tools")
+	virtual bool CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateCompleteDynamic OnComplete, FAssetCreateCancelledDynamic OnCancelled, FName CallingContext = NAME_None)
+	{
+		return CreateAssetAsync(
+			AssetName, 
+			PackagePath, 
+			AssetClass, 
+			Factory,
+			FAssetCreateComplete::CreateLambda([OnComplete](UFactory* Factory, UObject* NewObject) { OnComplete.ExecuteIfBound(Factory, NewObject); }),
+			FAssetCreateCancelled::CreateLambda([OnCancelled](UFactory* Factory) { OnCancelled.ExecuteIfBound(Factory); }),
+			CallingContext
+		);
+	}
+
+	virtual bool CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateComplete OnComplete = FAssetCreateComplete(), FAssetCreateCancelled OnCancelled = FAssetCreateCancelled(), FName CallingContext = NAME_None) = 0;
+
+	/**
 	 * Creates one or more assets using the source objects as the basis for the next type.  This is a common enough operation
 	 * it needed a utility.  In the case that you only have a single SourceObject, we'll lean on the content browser
 	 * to create the asset and focus you to it so you can rename it inline.  However in the case that multiple assets
@@ -372,6 +405,32 @@ public:
 
 	/** Opens an asset picker dialog and creates an asset with the path chosen in the dialog */
 	virtual UObject* CreateAssetWithDialog(UClass* AssetClass, UFactory* Factory, FName CallingContext = NAME_None) = 0;
+
+	/**
+	 * Opens an async dialog to create an asset.
+	 * @returns true if the process was started successfully.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset Tools")
+	virtual bool CreateAssetWithDialogAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateCompleteDynamic OnComplete, FAssetCreateCancelledDynamic OnCancelled, FName CallingContext = NAME_None)
+	{
+		return CreateAssetWithDialogAsync(
+			AssetName, 
+			PackagePath, 
+			AssetClass, 
+			Factory,
+			FAssetCreateComplete::CreateLambda([OnComplete](UFactory* Factory, UObject* NewObject) { OnComplete.ExecuteIfBound(Factory, NewObject); }),
+			FAssetCreateCancelled::CreateLambda([OnCancelled](UFactory* Factory) { OnCancelled.ExecuteIfBound(Factory); }),
+			CallingContext
+		);
+	}
+
+	virtual bool CreateAssetWithDialogAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateComplete OnComplete = FAssetCreateComplete(), FAssetCreateCancelled OnCancelled = FAssetCreateCancelled(), FName CallingContext = NAME_None) = 0;
+
+	/**
+	 * Opens an async dialog to create an asset.
+	 * @returns true if the process was started successfully.
+	 */
+	virtual bool CreateAssetWithDialogAsync(UClass* AssetClass, UFactory* Factory, FAssetCreateComplete OnComplete = FAssetCreateComplete(), FAssetCreateCancelled OnCancelled = FAssetCreateCancelled(), FName CallingContext = NAME_None) = 0;
 
 	/** Opens an asset picker dialog and creates an asset with the specified name and path. Uses OriginalObject as the duplication source. */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset Tools")

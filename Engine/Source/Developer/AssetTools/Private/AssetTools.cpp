@@ -1726,6 +1726,13 @@ UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& P
 		return nullptr;
 	}
 
+	// This is the class default and this should not fail for all current factories.
+	if (Factory && !EnumHasAnyFlags(Factory->GetSupportedWorkflows(), EFactoryCreateWorkflow::Default))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, UE::Private::GetInvalidFactoryMessage());
+		return nullptr;
+	}
+
 	// Verify the factory supports the asset class
 	if (AssetClass && Factory && 
 		((Factory->SupportedClass != nullptr && !ensure(AssetClass->IsChildOf(Factory->GetSupportedClass()))) || 
@@ -1772,6 +1779,58 @@ UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& P
 	}
 
 	return NewObj;
+}
+
+bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory,
+	FAssetCreateComplete OnComplete, FAssetCreateCancelled OnCancelled, FName CallingContext)
+{
+	// Verify the factory class
+	if (!ensure(AssetClass && Factory))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("MustSupplyClassOrFactory", "The new asset wasn't created due to a problem finding the appropriate factory or class for the new asset."));
+		OnCancelled.ExecuteIfBound(Factory);
+		return false;
+	}
+
+	if (!EnumHasAnyFlags(Factory->GetSupportedWorkflows(), EFactoryCreateWorkflow::Asynchronous))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, UE::Private::GetInvalidFactoryMessage());
+		OnCancelled.ExecuteIfBound(Factory);
+		return false;
+	}
+
+	// Verify the factory supports the asset class
+	if (((Factory->SupportedClass != nullptr && !ensure(AssetClass->IsChildOf(Factory->GetSupportedClass()))) ||
+			(Factory->SupportedClass == nullptr && !ensure(Factory->DoesSupportClass(AssetClass)))))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, UE::Private::GetInvalidFactoryMessage());
+		OnCancelled.ExecuteIfBound(Factory);
+		return false;
+	}
+
+	const FString PackageName = UPackageTools::SanitizePackageName(PackagePath + TEXT("/") + AssetName);
+
+	// Make sure we can create the asset without conflicts
+	if (!CanCreateAsset(AssetName, PackageName, LOCTEXT("CreateANewObject", "Create a new object")))
+	{
+		OnCancelled.ExecuteIfBound(Factory);
+		return false;
+	}
+
+	UClass* ClassToUse = AssetClass ? AssetClass : (Factory ? Factory->GetSupportedClass() : nullptr);
+
+	UPackage* Pkg = CreatePackage(*PackageName);
+	EObjectFlags Flags = RF_Public | RF_Standalone | RF_Transactional;
+
+	FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(Factory);
+
+	TStrongObjectPtr<UPackage> DontGCPackage(Pkg);
+
+	return Factory->ConfigurePropertiesAsync(
+		FFactoryConfigurePropertiesComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetAsync_OnComplete, DontGCPackage, ClassToUse, 
+			AssetName, Flags, CallingContext, PackageName, OnComplete, OnCancelled),
+		FFactoryConfigurePropertiesCancelled()
+	);
 }
 
 void UAssetToolsImpl::CreateAssetsFrom(TConstArrayView<UObject*> SourceObjects, UClass* CreateAssetType, const FString& DefaultSuffix, TFunctionRef<UFactory*(UObject*)> FactoryConstructor, FName CallingContext)
@@ -1836,6 +1895,33 @@ void UAssetToolsImpl::CreateAssetsFrom(TConstArrayView<UObject*> SourceObjects, 
 	}
 }
 
+void UAssetToolsImpl::CreateAssetAsync_OnComplete(UFactory* Factory, TStrongObjectPtr<UPackage> Package, UClass* AssetClass, FString AssetName,
+	EObjectFlags Flags, FName CallingContext, FString PackageName, FAssetCreateComplete OnComplete, FAssetCreateCancelled OnCancelled)
+{
+	UPackage* Pkg = Package.Get();
+	UObject* NewObj = Factory->FactoryCreateNew(AssetClass, Pkg, FName(*AssetName), Flags, nullptr, GWarn, CallingContext);
+
+	if (NewObj)
+	{
+		Pkg->SetIsExternallyReferenceable(ShouldCreateAssetsAsExternallyReferenceableForPath(PackageName));
+
+		// Notify the asset registry
+		FAssetRegistryModule::AssetCreated(NewObj);
+
+		// analytics create record
+		UAssetToolsImpl::OnNewCreateRecord(AssetClass, false);
+
+		// Mark the package dirty...
+		Pkg->MarkPackageDirty();
+
+		OnComplete.ExecuteIfBound(Factory, NewObj);
+	}
+	else
+	{
+		OnCancelled.ExecuteIfBound(Factory);
+	}
+}
+
 UObject* UAssetToolsImpl::CreateAssetWithDialog(UClass* AssetClass, UFactory* Factory, FName CallingContext)
 {
 	if (Factory != nullptr)
@@ -1868,6 +1954,7 @@ UObject* UAssetToolsImpl::CreateAssetWithDialog(UClass* AssetClass, UFactory* Fa
 UObject* UAssetToolsImpl::CreateAssetWithDialog(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FName CallingContext, const bool bCallConfigureProperties)
 {
 	FGCObjectScopeGuard DontGCFactory(Factory);
+
 	if(Factory)
 	{
 		FSaveAssetDialogConfig SaveAssetDialogConfig;
@@ -1887,11 +1974,11 @@ UObject* UAssetToolsImpl::CreateAssetWithDialog(const FString& AssetName, const 
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, UE::Private::GetInvalidFactoryMessage());
 			return nullptr;
-		}
-		
+		}		
 
 		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 		FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+
 		if (!SaveObjectPath.IsEmpty())
 		{
 			bool bCreateAsset = true;
@@ -1914,6 +2001,105 @@ UObject* UAssetToolsImpl::CreateAssetWithDialog(const FString& AssetName, const 
 	}
 
 	return nullptr;
+}
+
+bool UAssetToolsImpl::CreateAssetWithDialogAsync(UClass* AssetClass, UFactory* Factory, FAssetCreateComplete OnComplete,
+	FAssetCreateCancelled OnCancelled, FName CallingContext)
+{
+	if (!Factory)
+	{
+		OnCancelled.ExecuteIfBound(Factory);
+		return false;
+	}
+
+	// Determine the starting path. Try to use the most recently used directory
+	FString AssetPath;
+
+	const FString DefaultFilesystemDirectory = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::NEW_ASSET);
+	if (DefaultFilesystemDirectory.IsEmpty() || !FPackageName::TryConvertFilenameToLongPackageName(DefaultFilesystemDirectory, AssetPath))
+	{
+		// No saved path, just use the game content root
+		AssetPath = TEXT("/Game");
+	}
+
+	FString PackageName;
+	FString AssetName;
+	CreateUniqueAssetName(AssetPath / Factory->GetDefaultNewAssetName(), TEXT(""), PackageName, AssetName);
+
+	return CreateAssetWithDialogAsync(AssetName, AssetPath, AssetClass, Factory, OnComplete, OnCancelled, CallingContext);
+}
+
+bool UAssetToolsImpl::CreateAssetWithDialogAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory,
+	FAssetCreateComplete OnComplete, FAssetCreateCancelled OnCancelled, FName CallingContext)
+{
+	if (!Factory)
+	{
+		OnCancelled.ExecuteIfBound(Factory);
+		return false;
+	}
+
+	if (!EnumHasAnyFlags(Factory->GetSupportedWorkflows(), EFactoryCreateWorkflow::Asynchronous))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, UE::Private::GetInvalidFactoryMessage());
+		OnCancelled.ExecuteIfBound(Factory);
+		return false;
+	}
+
+	FSaveAssetDialogConfig SaveAssetDialogConfig;
+	SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("SaveAssetDialogTitle", "Save Asset As");
+	SaveAssetDialogConfig.DefaultPath = PackagePath;
+	SaveAssetDialogConfig.DefaultAssetName = AssetName;
+	SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
+
+	if (Factory->GetSupportedClass() != nullptr)
+	{
+		SaveAssetDialogConfig.AssetClassNames.Add(Factory->GetSupportedClass()->GetClassPathName());
+	}
+	else if (AssetClass && Factory->DoesSupportClass(AssetClass))
+	{
+		SaveAssetDialogConfig.AssetClassNames.Add(AssetClass->GetClassPathName());
+	}
+	else
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, UE::Private::GetInvalidFactoryMessage());
+		OnCancelled.ExecuteIfBound(Factory);
+		return false;
+	}
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+
+	if (SaveObjectPath.IsEmpty())
+	{
+		OnCancelled.ExecuteIfBound(Factory);
+		return false;
+	}
+
+	FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(Factory);
+
+	return Factory->ConfigurePropertiesAsync(
+		FFactoryConfigurePropertiesComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetWithDialogAsync_OnComplete,
+			AssetClass, CallingContext, SaveObjectPath, OnComplete, OnCancelled),
+		FFactoryConfigurePropertiesCancelled()
+	);
+}
+
+void UAssetToolsImpl::CreateAssetWithDialogAsync_OnComplete(UFactory* Factory, UClass* AssetClass, FName CallingContext, FString SaveObjectPath,
+	FAssetCreateComplete OnComplete, FAssetCreateCancelled OnCancelled)
+{
+	const FString SavePackageName = FPackageName::ObjectPathToPackageName(SaveObjectPath);
+	const FString SavePackagePath = FPaths::GetPath(SavePackageName);
+	const FString SaveAssetName = FPaths::GetBaseFilename(SavePackageName);
+	FEditorDirectories::Get().SetLastDirectory(ELastDirectory::NEW_ASSET, SavePackagePath);
+
+	if (UObject* NewObj = CreateAsset(SaveAssetName, SavePackagePath, AssetClass, Factory, CallingContext))
+	{
+		OnComplete.ExecuteIfBound(Factory, NewObj);
+	}
+	else
+	{
+		OnCancelled.ExecuteIfBound(Factory);
+	}
 }
 
 UObject* UAssetToolsImpl::DuplicateAssetWithDialog(const FString& AssetName, const FString& PackagePath, UObject* OriginalObject)
