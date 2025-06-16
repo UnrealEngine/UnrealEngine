@@ -252,3 +252,13 @@ IMPLEMENT_RIGVMSTRUCT_AUTOMATION_TEST(FRigVMFunction_Contains)
 	return true;
 }
 #endif
+
+FRigVMFunction_IsNone_Execute()
+{
+	Result = Name.IsNone();
+}
+
+FRigVMFunction_IsNameValid_Execute()
+{
+	Result = !Value.IsNone();
+}
