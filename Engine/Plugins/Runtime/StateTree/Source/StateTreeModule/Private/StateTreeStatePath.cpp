@@ -188,7 +188,7 @@ namespace UE::StateTree
 					bNewTree = false;
 				}
 
-				if (CurrentTree->GetStates().IsValidIndex(Element.GetStateHandle().Index))
+				if (!CurrentTree->GetStates().IsValidIndex(Element.GetStateHandle().Index))
 				{
 					return MakeError();
 				}
