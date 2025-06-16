@@ -180,20 +180,6 @@ class UPoseSearchLibrary : public UBlueprintFunctionLibrary
 		TraceMotionMatching(SearchContext, CurrentState.CurrentSearchResult, CurrentState.ElapsedPoseSearchTime, DeltaTime, bSearch, CurrentState.WantedPlayRate, EPoseSearchInterruptMode::DoNotInterrupt);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	
-	UE_DEPRECATED(5.5, "Use TraceMotionMatching with different signature instead.")
-	static void TraceMotionMatching(
-		UE::PoseSearch::FSearchContext& SearchContext,
-		const UE::PoseSearch::FSearchResult& CurrentResult,
-		float ElapsedPoseSearchTime,
-		const FTransform& RootMotionTransformDelta,
-		float DeltaTime,
-		bool bSearch,
-		float RecordingTime)
-	{
-		TraceMotionMatching(SearchContext, CurrentResult, ElapsedPoseSearchTime, DeltaTime, bSearch, 1.f, EPoseSearchInterruptMode::DoNotInterrupt);
-	}
-
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 
 public:
@@ -331,15 +317,6 @@ public:
 		const FPoseSearchContinuingProperties& ContinuingProperties,
 		const float DesiredPermutationTimeOffset,
 		const FPoseSearchEvent& EventToSearch);
-
-	UE_DEPRECATED(5.5, "Use other MotionMatch signatures instead")
-	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
-		const TArrayView<UAnimInstance*> AnimInstances,
-		const TArrayView<const UE::PoseSearch::FRole> Roles,
-		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
-		const TArrayView<const UObject*> AssetsToSearch,
-		const FPoseSearchContinuingProperties& ContinuingProperties,
-		const FPoseSearchFutureProperties& Future);
 
 	static UE_API const FAnimNode_PoseSearchHistoryCollector_Base* FindPoseHistoryNode(
 		const FName PoseHistoryName,

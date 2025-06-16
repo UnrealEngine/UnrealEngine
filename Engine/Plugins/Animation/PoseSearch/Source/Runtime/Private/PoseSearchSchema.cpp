@@ -378,27 +378,6 @@ void UPoseSearchSchema::PostLoad()
 {
 	Super::PostLoad();
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (Skeleton_DEPRECATED)
-	{
-		Skeletons.AddDefaulted_GetRef().Skeleton = Skeleton_DEPRECATED;
-		Skeleton_DEPRECATED = nullptr;
-	}
-
-	if (MirrorDataTable_DEPRECATED)
-	{
-		if (Skeletons.IsEmpty())
-		{
-			Skeletons.AddDefaulted_GetRef().MirrorDataTable = MirrorDataTable_DEPRECATED;
-		}
-		else
-		{
-			Skeletons[0].MirrorDataTable = MirrorDataTable_DEPRECATED;
-		}
-		MirrorDataTable_DEPRECATED = nullptr;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	for (FPoseSearchRoledSkeleton& Skeleton : Skeletons)
 	{
 		if (Skeleton.MirrorDataTable)

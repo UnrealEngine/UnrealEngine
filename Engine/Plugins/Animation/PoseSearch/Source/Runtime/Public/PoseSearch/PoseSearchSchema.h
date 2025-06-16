@@ -72,10 +72,6 @@ class UPoseSearchSchema : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	UE_DEPRECATED(5.5, "Use Skeletons[i].Skeleton instead")
-	UPROPERTY()
-	TObjectPtr<USkeleton> Skeleton_DEPRECATED;
-	
 	// The update rate at which we sample the animation data in the database. The higher the SampleRate the more refined your searches will be, but the more memory will be required
 	UPROPERTY(EditAnywhere, Category = "Schema", meta = (DisplayPriority = 3, ClampMin = "1", ClampMax = "240"))
 	int32 SampleRate = 30;
@@ -93,10 +89,6 @@ private:
 	TArray<TObjectPtr<UPoseSearchFeatureChannel>> FinalizedChannels;
 
 public:
-	UE_DEPRECATED(5.5, "Use Skeletons[i].MirrorDataTable instead")
-	UPROPERTY()
-	TObjectPtr<UMirrorDataTable> MirrorDataTable_DEPRECATED;
-
 #if WITH_EDITORONLY_DATA
 	// Type of operation performed to the full pose features dataset
 	UPROPERTY(EditAnywhere, Category = "Schema", meta = (DisplayPriority = 2))

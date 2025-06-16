@@ -178,21 +178,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 // Deprecated
 void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
 	FPoseSearchQueryTrajectory& Trajectory,
-	const FPoseSearchTrajectoryData& TrajectoryData,
-	const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived,
-	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	float DeltaTime)
-{
-	InitTrajectorySamples(
-		Trajectory,
-		TrajectoryDataDerived.Position, TrajectoryDataDerived.Facing,
-		TrajectoryDataSampling, 
-		DeltaTime );
-}
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
-	FPoseSearchQueryTrajectory& Trajectory,
 	const FPoseSearchTrajectoryData& TrajectoryData,	// Unused parameter
 	FVector DefaultPosition, FQuat DefaultFacing,
 	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
@@ -393,28 +378,11 @@ FVector UPoseSearchTrajectoryLibrary::RemapVectorMagnitudeWithCurve(
 	return Vector;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(
-	FPoseSearchQueryTrajectory& Trajectory,
-	const FPoseSearchTrajectoryData& TrajectoryData,
-	const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived,
-	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	float DeltaTime)
-{
-	FTransformTrajectory TransformTrajectory = Trajectory;
-	UpdatePrediction_SimulateCharacterMovement(TransformTrajectory, TrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, DeltaTime);
-	Trajectory = TransformTrajectory;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void UPoseSearchTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(FTransformTrajectory& Trajectory,
 	const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived,
 	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, float DeltaTime)
 {
-		FVector CurrentPositionWS = TrajectoryDataDerived.Position;
+	FVector CurrentPositionWS = TrajectoryDataDerived.Position;
 	FVector CurrentVelocityWS = RemapVectorMagnitudeWithCurve(TrajectoryDataDerived.Velocity, TrajectoryData.bUseSpeedRemappingCurve, TrajectoryData.SpeedRemappingCurve);
 	FVector CurrentAccelerationWS = RemapVectorMagnitudeWithCurve(TrajectoryDataDerived.Acceleration, TrajectoryData.bUseAccelerationRemappingCurve, TrajectoryData.AccelerationRemappingCurve);
 
