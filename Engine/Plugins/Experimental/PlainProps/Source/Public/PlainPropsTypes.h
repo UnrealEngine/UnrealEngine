@@ -332,6 +332,11 @@ public:
 		return FromIdx<T>(Idx);
 	}
 
+	T GetOr(T Fallback) const
+	{
+		return *this ? FromIdx<T>(Idx) : Fallback;
+	}
+
 	friend bool operator==(TOptionalId A, TOptionalId B) { return A.Idx == B.Idx;}
 	friend bool operator!=(TOptionalId A, TOptionalId B) { return A.Idx != B.Idx;}
 };
@@ -538,7 +543,7 @@ public:
 class FDebugIds
 {
 public:
-	PLAINPROPS_API explicit	FDebugIds(const FIds& InIds) : Ids(InIds) {}
+	explicit FDebugIds(const FIds& InIds) : Ids(InIds) {}
 
 	PLAINPROPS_API FString			Print(FNameId Name) const;
 	PLAINPROPS_API FString			Print(FMemberId Name) const;

@@ -10,8 +10,10 @@
 namespace PlainProps
 {
 	
-inline FRangeSchema GetSchema(FRangeView Range) { return Range.Schema; }
-inline FMemoryView GetValues(FRangeView Range) { return Range.Values; }
+inline FUnpackedLeafType	GetType(FLeafRangeView Range)		{ return { Range.Type, Range.Width }; }
+inline const uint8*			GetValues(FLeafRangeView Range)		{ return Range.Values; }
+inline FRangeSchema			GetSchema(FRangeView Range)			{ return Range.Schema; }
+inline FMemoryView			GetValues(FRangeView Range)			{ return Range.Values; }
 
 template<typename MemberType, typename IndexType>
 TConstArrayView<MemberType> GrabInnerRangeTypes(TConstArrayView<MemberType> InnerRangeTypes, IndexType& InOutIdx)
@@ -140,5 +142,14 @@ inline FMemoryView GetSchemaData(const FSchemaBatch& Batch)
 										: CalculateSize(GetStructSchemas(Batch).Last());
 	return FMemoryView(BatchPtr + Offsets[0], Offsets.Last() + LastSchemaSize - Offsets[0]);
 }
+
+//////////////////////////////////////////////////////////////////////////
+
+template<typename T>
+auto GetEnd(T&& Container)
+{
+	return Container.GetData() + Container.Num();
+}
+
 
 } // namespace PlainProps

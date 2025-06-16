@@ -518,6 +518,9 @@ private:
 	FOptionalEnumSchemaId			Enum;
 	uint64							NumItems;
 	const uint8*					Values;
+
+	friend FUnpackedLeafType GetType(FLeafRangeView Range);
+	friend const uint8* GetValues(FLeafRangeView Range);
 };
 
 //////////////////////////////////////////////////////////////////////////

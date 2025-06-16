@@ -388,6 +388,12 @@ private:
 
 } // namespace PlainProps
 
+
+inline void* operator new(std::size_t Size, PlainProps::FScratchAllocator& Scratch)
+{
+	return Scratch.Allocate(Size, 8);
+}
+
 inline void* operator new(std::size_t Size, std::align_val_t Align, PlainProps::FScratchAllocator& Scratch)
 {
 	return Scratch.Allocate(Size, static_cast<uint32>(Align));
