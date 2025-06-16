@@ -132,14 +132,17 @@ FSkeletalMeshUpdateChannel::FBackend::FGlobalList& FSkeletalMeshUpdateChannel::F
 FSkeletalMeshUpdateChannel::FBackend::FBackend()
 {
 	FGlobalList& GlobalList = GetGlobalList();
-	checkf(!GlobalList.NumPipeRefs, TEXT("A backend is being registered while a SkeletalMeshUpdateChannel is active. Only use DEFINE_SKELETAL_MESH_UPDATE_BACKEND to create backends statically."));
 	GlobalList.List.AddTail(this);
 	GlobalListIndex = GlobalList.Num++;
 }
 
 FSkeletalMeshUpdateChannel::FBackend::~FBackend()
 {
-	checkf(!GetGlobalList().NumPipeRefs, TEXT("A backend is being unregistered while a SkeletalMeshUpdateChannel is still alive."));
+	for (FSkeletalMeshUpdateChannel* Channel : Channels)
+	{
+		Channel->Backend = nullptr;
+	}
+	Channels.Empty();
 	Reset();
 }
 
@@ -182,16 +185,22 @@ TArray<FSkeletalMeshUpdateChannel> FSkeletalMeshUpdateChannel::GetChannels()
 	return Channels;
 }
 
-FSkeletalMeshUpdateChannel::FSkeletalMeshUpdateChannel(const FBackend* InBackend)
+FSkeletalMeshUpdateChannel::FSkeletalMeshUpdateChannel(FBackend* InBackend)
 	: OpQueue(new FOpQueue)
 	, Backend(InBackend)
 {
-	++FBackend::GetGlobalList().NumPipeRefs;
+	check(Backend);
+	Backend->Channels.Emplace(this);
 }
 
 FSkeletalMeshUpdateChannel::~FSkeletalMeshUpdateChannel()
 {
-	--FBackend::GetGlobalList().NumPipeRefs;
+	// Backend can be nulled out first.
+	if (Backend)
+	{
+		Backend->Channels.Remove(this);
+	}
+
 	check(!OpQueue);
 	check(OpStream.Ops.IsEmpty());
 

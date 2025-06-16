@@ -567,7 +567,6 @@ class FSkeletalMeshUpdateChannel
 		{
 			TIntrusiveDoubleLinkedList<FBackend> List;
 			int32 Num = 0;
-			int32 NumPipeRefs = 0;
 		};
 
 		static FGlobalList& GetGlobalList();
@@ -579,6 +578,7 @@ class FSkeletalMeshUpdateChannel
 		virtual void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdateChannel& Channel, FSkeletalMeshUpdatePacket& Packet) const = 0;
 
 		int32 GlobalListIndex = INDEX_NONE;
+		TArray<FSkeletalMeshUpdateChannel*> Channels;
 	};
 
 	template <typename T>
@@ -638,7 +638,7 @@ public:
 	}
 
 	static TArray<FSkeletalMeshUpdateChannel> GetChannels();
-	FSkeletalMeshUpdateChannel(const FBackend* InBackend);
+	FSkeletalMeshUpdateChannel(FBackend* InBackend);
 	ENGINE_API ~FSkeletalMeshUpdateChannel();
 	
 	FSkeletalMeshUpdateHandle Create(FSkeletalMeshObject* MeshObject);
@@ -648,11 +648,13 @@ public:
 private:
 	TUniquePtr<FSkeletalMeshUpdatePacket> CreatePacket()
 	{
+		checkf(Backend, TEXT("Backend was released but the channel is still being used."));
 		return Backend->CreatePacket();
 	}
 
 	void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdatePacket& Packet)
 	{
+		checkf(Backend, TEXT("Backend was released but the channel is still being used."));
 		Backend->Replay(RHICmdList, *this, Packet);
 	}
 
@@ -679,7 +681,7 @@ private:
 	TUniquePtr<FOpQueue> OpQueue;
 	FOpStream OpStream;
 	FSlotRegistry SlotRegistry;
-	const FBackend* Backend = nullptr;
+	FBackend* Backend = nullptr;
 	int32 ChannelIndex;
 
 	friend FSkeletalMeshUpdater;
