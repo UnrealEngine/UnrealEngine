@@ -782,6 +782,11 @@ void FSlateApplication::Shutdown(bool bShutdownPlatform)
 		CurrentApplication->OnPreShutdown().Broadcast();
 
 		FAsyncTaskNotificationFactory::Get().UnregisterFactory(TEXT("Slate"));
+		
+		PlatformApplication->SetMessageHandler(MakeShareable(new FGenericApplicationMessageHandler()));
+#if WITH_ACCESSIBILITY
+		PlatformApplication->SetAccessibleMessageHandler(MakeShareable(new FGenericAccessibleMessageHandler()));
+#endif
 
 		CurrentApplication->OnShutdown();
 		CurrentApplication->DestroyRenderer();

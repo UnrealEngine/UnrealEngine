@@ -30,6 +30,8 @@ void FActorPickerModeModule::ShutdownModule()
 		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(OnApplicationDeactivatedHandle);
 		OnApplicationDeactivatedHandle.Reset();
 	}
+	
+	EndActorPickingMode();
 
 	FEditorModeRegistry::Get().UnregisterMode(FBuiltinEditorModes::EM_ActorPicker);
 }
@@ -79,13 +81,11 @@ bool FActorPickerModeModule::IsInActorPickingMode() const
 
 FEditorModeTools* FActorPickerModeModule::GetLevelEditorModeManager()
 {
-	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor();
+	if (FirstLevelEditor.IsValid())
 	{
-		TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule->GetFirstLevelEditor();
-		if (FirstLevelEditor.IsValid())
-		{
-			return &FirstLevelEditor->GetEditorModeManager();
-		}
+		return &FirstLevelEditor->GetEditorModeManager();
 	}
 
 	return nullptr;
