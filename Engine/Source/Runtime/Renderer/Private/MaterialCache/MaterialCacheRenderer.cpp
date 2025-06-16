@@ -738,7 +738,7 @@ static void MaterialCacheCreateABuffer(FRDGBuilder& GraphBuilder, FMaterialCache
 	FIntPoint RenderTileSize = GetMaterialCacheRenderTileSize();
 
 	TArray<EPixelFormat, TInlineAllocator<MaterialCacheMaxABuffers>> Formats;
-	GetMaterialCacheABufferFormats({}, Formats);
+	GetMaterialCacheABufferRenderFormats({}, Formats);
 
 	ETextureCreateFlags Flags =
 		ETextureCreateFlags::ShaderResource | 
@@ -1556,6 +1556,10 @@ static void MaterialCacheFinalizePages(FSceneRendererBase* Renderer, FRDGBuilder
 		PageWriteDataArray.NumBytes()
 	);
 
+	const uint32 BlockSH = 2;
+	const uint32 TexelThreadCountX = GetMaterialCacheTileWidth() + GetMaterialCacheTileBorderWidth();
+	const uint32 BlockThreadCountX = TexelThreadCountX >> BlockSH;
+	
 	FMaterialCacheABufferWritePagesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMaterialCacheABufferWritePagesCS::FParameters>();
 	PassParameters->PageWriteData = GraphBuilder.CreateSRV(PageWriteData);
 	PassParameters->ABuffer0 = GraphBuilder.CreateSRV(RenderData.ABuffer.ABufferTextures[0]);
@@ -1564,8 +1568,9 @@ static void MaterialCacheFinalizePages(FSceneRendererBase* Renderer, FRDGBuilder
 	PassParameters->RWVTLayer0 = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(SceneExtension.PendingEntries[0].Setup.PhysicalRenderTargets[0], ERDGTextureFlags::ForceImmediateFirstBarrier));
 	PassParameters->RWVTLayer1 = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(SceneExtension.PendingEntries[0].Setup.PhysicalRenderTargets[1], ERDGTextureFlags::ForceImmediateFirstBarrier));
 	PassParameters->RWVTLayer2 = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(SceneExtension.PendingEntries[0].Setup.PhysicalRenderTargets[2], ERDGTextureFlags::ForceImmediateFirstBarrier));
-	PassParameters->TileParams = GetMaterialCacheTileParams();
-	PassParameters->TileOrderingParams = GetMaterialCacheTileOrderingParams();
+	PassParameters->TextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+	PassParameters->BlockCount = BlockThreadCountX;
+	PassParameters->TexelSize = FVector2f(1.0f / RenderData.ABuffer.ABufferTextures[0]->Desc.Extent.X, 1.0f / RenderData.ABuffer.ABufferTextures[0]->Desc.Extent.Y);
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("WritePages"),
@@ -1574,13 +1579,13 @@ static void MaterialCacheFinalizePages(FSceneRendererBase* Renderer, FRDGBuilder
 		[Renderer, &RenderData, PassParameters](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 	{
 		FComputeShaderUtils::Dispatch(
-			RHICmdList, 
+			RHICmdList,
 			Renderer->Views[0].ShaderMap->GetShader<FMaterialCacheABufferWritePagesCS>(),
 			*PassParameters,
 			FIntVector(
-				FMath::DivideAndRoundUp(GetMaterialCacheTileThreadCount(), 64u),
-				RenderData.ABuffer.Pages.Num(),
-				1
+				FMath::DivideAndRoundUp(PassParameters->BlockCount, 8u),
+				FMath::DivideAndRoundUp(PassParameters->BlockCount, 8u),
+				RenderData.ABuffer.Pages.Num()
 			)
 		);
 	});

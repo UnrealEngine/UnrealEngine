@@ -139,9 +139,11 @@ public:
 		, TileSize(InTileSize)
 		, TileBorderSize(InTileBorderSize)
 	{
+		TextureName = TEXT("MaterialCacheVirtualTexture");
+		
 		MaxLevel = FMath::CeilLogTwo(FMath::Max(InTileCount.X, InTileCount.Y));
 		
-		GetMaterialCacheABufferFormats({}, ABufferFormats);
+		GetMaterialCacheABufferPhysicalFormats({}, ABufferFormats);
 
 		// Share the page table across all physical textures
 		bSinglePhysicalSpace = true;
@@ -154,7 +156,7 @@ public:
 	
 	virtual EPixelFormat GetFormat(uint32 LayerIndex) const override
 	{
-		return ABufferFormats[LayerIndex];
+		return ABufferFormats[LayerIndex].Format;
 	}
 	
 	virtual uint32 GetTileSize() const override
@@ -211,9 +213,9 @@ public:
 
 		for (int32 LayerIndex = 0; LayerIndex < ABufferFormats.Num(); LayerIndex++)
 		{
-			ProducerDesc.LayerFormat[LayerIndex] = ABufferFormats[LayerIndex];
+			ProducerDesc.LayerFormat[LayerIndex] = ABufferFormats[LayerIndex].Format;
+			ProducerDesc.bIsLayerSRGB[LayerIndex] = ABufferFormats[LayerIndex].bIsSRGB;
 			ProducerDesc.PhysicalGroupIndex[LayerIndex] = 0;
-			ProducerDesc.bIsLayerSRGB[LayerIndex] = false;
 		}
 		
 		// Register producer on page feedback
@@ -229,7 +231,7 @@ private:
 	FPrimitiveComponentId PrimitiveComponentId;
 	
 	/** Physical formats */
-	TArray<EPixelFormat, TInlineAllocator<MaterialCacheMaxABuffers>> ABufferFormats;
+	TArray<EMaterialCacheFormat, TInlineAllocator<MaterialCacheMaxABuffers>> ABufferFormats;
 
 	/** Tiled properties */
 	FIntPoint TileCount;

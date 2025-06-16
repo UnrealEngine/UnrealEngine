@@ -134,6 +134,8 @@ bool FMaterialCacheABufferWritePagesCS::ShouldCompilePermutation(const FGlobalSh
 
 void FMaterialCacheABufferWritePagesCS::ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	OutEnvironment.SetDefine(TEXT("BLOCK_COMPRESS_SRC_TEXTURE_ARRAY"), 1);
+	
 	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 }
 
