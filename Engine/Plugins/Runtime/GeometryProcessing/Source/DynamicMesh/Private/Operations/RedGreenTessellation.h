@@ -17,9 +17,6 @@ namespace Geometry
 * 
 * Each "triangle level" is the number of times to repeatedly apply red subdivision (1 to 4 triangle splits). We must simultaneously apply green subdivision on
 * neighboring triangles with lower levels to resolve T-junctions.
-* 
-* NOTE: Triangle tessellation levels cannot vary by more than one between neighboring triangles. E.g. you cannot have a triangle with level 4 adjacent to a triangle with level 2.
-*       Support for this could be added in a future version.
 */
 
 class FRedGreenTessellationPattern : public FTessellationPattern
