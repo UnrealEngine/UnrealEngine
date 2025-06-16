@@ -4461,7 +4461,7 @@ static TAutoConsoleVariable<int32> CVarMobileDefaultAntiAliasing(
 		 " 3: MSAA \n"
 		 " 4: TSR(it will fallback to TAA if SupportsGen5TAA is disabled) \n"
 		 " 5: SMAA"),
-	ECVF_RenderThreadSafe | ECVF_Preview);
+	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<int32> CVarMobileSupportsGen4TAA(
 	TEXT("r.Mobile.SupportsGen4TAA"),
