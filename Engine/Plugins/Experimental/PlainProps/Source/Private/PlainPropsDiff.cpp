@@ -255,7 +255,7 @@ static bool DiffStructSchema(const FStructSchema& A, const FStructSchema& B)
 	check(EqualItems(
 		MakeArrayView(A.GetInnerSchemas(), A.NumInnerSchemas),
 		MakeArrayView(B.GetInnerSchemas(), B.NumInnerSchemas)));
-	check(A.GetSuperSchema() == B.GetSuperSchema());
+	check(A.GetSuper() == B.GetSuper());
 	check(A == B);
 #endif
 	return Diff;

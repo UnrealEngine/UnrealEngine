@@ -28,7 +28,7 @@ uint32 FSchemaBinding::CalculateSize() const
 {
 	uint32 Out = sizeof(FSchemaBinding) + (NumMembers + NumInnerRanges) * sizeof(FMemberBindType);
 	Out = Align(Out + NumMembers * sizeof(uint32), sizeof(uint32));
-	Out = Align(Out + NumInnerSchemas * sizeof(FInnerId), sizeof(FInnerId));
+	Out = Align(Out + NumInnerIds * sizeof(FInnerId), sizeof(FInnerId));
 	Out = Align(Out + NumInnerRanges * sizeof(FRangeBinding), sizeof(FRangeBinding));
 	return Out;
 }
@@ -116,11 +116,11 @@ void FMemberVisitor::SkipMember()
 	if (Type.IsRange())
 	{
 		FMemberBindTypeRange InnerTypes = GrabInnerTypes();
-		InnerSchemaIdx += HasSchema(InnerTypes.Last());
+		InnerIdIdx += HasSchema(InnerTypes.Last());
 	}
 	else
 	{
-		InnerSchemaIdx += HasSchema(Type);
+		InnerIdIdx += HasSchema(Type);
 	}
 	
 	++MemberIdx;
@@ -131,14 +131,14 @@ FBindId FMemberVisitor::GrabSuper()
 	check(MemberIdx == 0);
 	checkSlow(Schema.Members[0].AsByte() == SuperStructType.AsByte());
 	MemberIdx = 1;
-	InnerSchemaIdx = 1;
-	return Schema.GetInnerSchemas()[0].AsStructBindId();
+	InnerIdIdx = 1;
+	return Schema.GetInnerIds()[0].AsStructBindId();
 }
 
 FInnerId FMemberVisitor::GrabInnerSchema()
 {
-	check(InnerSchemaIdx < Schema.NumInnerSchemas);
-	return Schema.GetInnerSchemas()[InnerSchemaIdx++];
+	check(InnerIdIdx < Schema.NumInnerIds);
+	return Schema.GetInnerIds()[InnerIdIdx++];
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -442,7 +442,7 @@ struct FMemberBinder : FMemberBinderBase
 {
 	FMemberBinder(FSchemaBinding& InSchema)
 	: FMemberBinderBase(InSchema)
-	, InnerSchemaIt(const_cast<FInnerId*>(InSchema.GetInnerSchemas()))
+	, InnerSchemaIt(const_cast<FInnerId*>(InSchema.GetInnerIds()))
 	{}
 	
 	~FMemberBinder()
@@ -487,7 +487,7 @@ static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TCon
 		check(Out->Version == Info.Version);
 		check(Out->Occupancy == Info.Occupancy);
 		check(Algo::Compare(Out->GetMemberOrder(), Info.MemberNames));
-		check(Out->NumInnerIds == Binding.NumInnerSchemas);
+		check(Out->NumInnerIds == Binding.NumInnerIds);
 		check(Out->NumInnerRanges == Binding.NumInnerRanges);
 		// Todo: check Out->GetTypes() matches Binding.Members
 		IncRef(Out);
@@ -495,7 +495,7 @@ static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TCon
 	}
 
 	// Make header and allocate
-	FStructDeclaration Header = { 1, Info.Id, Info.Super, Info.Version, Num, Binding.NumInnerRanges, Binding.NumInnerSchemas, Info.Occupancy };
+	FStructDeclaration Header = { 1, Info.Id, Info.Super, Info.Version, Num, Binding.NumInnerRanges, Binding.NumInnerIds, Info.Occupancy };
 	FStructDeclaration* Ptr = new (FMemory::MallocZeroed(Header.CalculateSize())) FStructDeclaration;
 	FMemory::Memcpy(Ptr, &Header, sizeof(Header));
 
@@ -566,7 +566,7 @@ void FSchemaBindings::BindStruct(FBindId Id, TConstArrayView<FMemberBinding> Mem
 {
 	FSchemaBinding* Schema = Bind(Id, Members, Spec.Id);
 
-	// Extract declared struct ids, Binding::GetInnerSchemas() can contain unlowered FBindIds
+	// Extract declared struct ids, Binding::GetInnerIds() can contain unlowered FBindIds
 	TArray<FInnerId, TInlineAllocator<16>> InnerIds;
 	for (FMemberSpecView Member : Spec.MemberTypes)
 	{
@@ -575,7 +575,7 @@ void FSchemaBindings::BindStruct(FBindId Id, TConstArrayView<FMemberBinding> Mem
 			InnerIds.Emplace(Member.InnermostId.Get());
 		}
 	}
-	check(InnerIds.Num() == Schema->NumInnerSchemas);
+	check(InnerIds.Num() == Schema->NumInnerIds);
 	DeclareOrValidate(/* in-out */ At(Spec.Id), Spec, InnerIds, *Schema);
 }
 

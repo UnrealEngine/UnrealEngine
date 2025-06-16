@@ -1603,8 +1603,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(Names[Schema0.Type.Name] == "B6");
 			CHECK(Names[Schema1.Type.Name] == "B5");
 			CHECK(Names[Schema2.Type.Name] == "B6");
-			CHECK(Schema0.GetSuperSchema() == Objects[1].Schema.Id);
-			CHECK(Schema2.GetSuperSchema() == Objects[1].Schema.Id);
+			CHECK(Schema0.GetSuper() == Objects[1].Schema.Id);
+			CHECK(Schema2.GetSuper() == Objects[1].Schema.Id);
 
 			CHECK(Names[FMemberReader(Objects[0]).GrabStruct().Schema.Resolve().Type.Name]  == "B5");
 			CHECK(Names[FMemberReader(Objects[1]).GrabStruct().Schema.Resolve().Type.Name]  == "B4");
@@ -1612,12 +1612,12 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 			FSchemaBatchId BatchId = Objects[0].Schema.Batch;
 			const FStructSchema& B6 = Objects[0].Schema.Resolve();
-			const FStructSchema& B5 = ResolveStructSchema(BatchId, B6.GetSuperSchema().Get());
-			const FStructSchema& B4 = ResolveStructSchema(BatchId, B5.GetSuperSchema().Get());
-			const FStructSchema& B3 = ResolveStructSchema(BatchId, B4.GetSuperSchema().Get());
-			const FStructSchema& B2 = ResolveStructSchema(BatchId, B3.GetSuperSchema().Get());
-			const FStructSchema& B1 = ResolveStructSchema(BatchId, B2.GetSuperSchema().Get());
-			const FStructSchema& B0 = ResolveStructSchema(BatchId, B1.GetSuperSchema().Get());
+			const FStructSchema& B5 = ResolveStructSchema(BatchId, B6.GetSuper().Get());
+			const FStructSchema& B4 = ResolveStructSchema(BatchId, B5.GetSuper().Get());
+			const FStructSchema& B3 = ResolveStructSchema(BatchId, B4.GetSuper().Get());
+			const FStructSchema& B2 = ResolveStructSchema(BatchId, B3.GetSuper().Get());
+			const FStructSchema& B1 = ResolveStructSchema(BatchId, B2.GetSuper().Get());
+			const FStructSchema& B0 = ResolveStructSchema(BatchId, B1.GetSuper().Get());
 			// Super usage									A	B	C 	Decl
 			CHECK(B0.Inheritance == ESuper::No);		//	-	-	-	-
 			CHECK(B1.Inheritance == ESuper::Unused);	//	0	0	0	B0

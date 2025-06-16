@@ -139,16 +139,16 @@ struct alignas(/*FRangeBinding*/ 8) FSchemaBinding
 {
 	FDeclId					DeclId;
 	uint16					NumMembers;
-	uint16					NumInnerSchemas;
+	uint16					NumInnerIds;
 	uint16					NumInnerRanges;
 	FMemberBindType			Members[0];
 
 	const FMemberBindType*	GetInnerRangeTypes() const	{ return Members + NumMembers; }
 	const uint32*			GetOffsets() const			{ return AlignPtr<uint32>(GetInnerRangeTypes() + NumInnerRanges); }
-	const FInnerId*			GetInnerSchemas() const		{ return AlignPtr<FInnerId>(GetOffsets() + NumMembers); }
-	const FRangeBinding*	GetRangeBindings() const	{ return AlignPtr<FRangeBinding>(GetInnerSchemas() + NumInnerSchemas); }
+	const FInnerId*			GetInnerIds() const			{ return AlignPtr<FInnerId>(GetOffsets() + NumMembers); }
+	const FRangeBinding*	GetRangeBindings() const	{ return AlignPtr<FRangeBinding>(GetInnerIds() + NumInnerIds); }
 	uint32					CalculateSize() const;
-	bool					HasSuper() const			{ return NumInnerSchemas > 0 && Members[0].IsStruct() && Members[0].AsStruct().IsSuper; }
+	bool					HasSuper() const			{ return NumInnerIds > 0 && Members[0].IsStruct() && Members[0].AsStruct().IsSuper; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

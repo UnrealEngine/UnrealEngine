@@ -28,7 +28,7 @@ struct FSchemaLoadPlan
 
 	TConstArrayView<FMemberBindType>	GetMembers() const			{ return MakeArrayView(Clone.Members, Clone.NumMembers); }
 	const uint32*						GetOffsets() const			{ return Clone.GetOffsets(); }
-	TConstArrayView<FStructSchemaId>	GetInnerSchemas() const		{ return MakeArrayView(reinterpret_cast<const FStructSchemaId*>(Clone.GetInnerSchemas()), Clone.NumInnerSchemas); }
+	TConstArrayView<FStructSchemaId>	GetInnerSchemas() const		{ return MakeArrayView(reinterpret_cast<const FStructSchemaId*>(Clone.GetInnerIds()), Clone.NumInnerIds); }
 	TConstArrayView<FMemberBindType>	GetInnerRangeTypes() const	{ return MakeArrayView(Clone.GetInnerRangeTypes(), Clone.NumInnerRanges); }
 	const FRangeBinding*				GetRangeBindings() const	{ return Clone.GetRangeBindings(); }
 
@@ -163,8 +163,8 @@ static bool HasDifferentSupers(const FStructSchema& From, const FSchemaBinding& 
 	}
 	else if (To.HasSuper())
 	{
-		FStructId FromSuper = ToStructIds[From.GetSuperSchema().Get().Idx];
-		FStructId ToSuper = To.GetInnerSchemas()[0].AsStruct();
+		FStructId FromSuper = ToStructIds[From.GetSuper().Get().Idx];
+		FStructId ToSuper = To.GetInnerIds()[0].AsStruct();
 		return FromSuper == ToSuper;
 	}
 
@@ -407,8 +407,8 @@ static void CloneBindingWithReplacedStructIds(const FSchemaId* FromIds, const FS
 
 	// Replace inner bind ids with batch load ids
 	const FStructSchemaId* ReadIdIt = static_cast<const FStructSchemaId*>(FromIds);
-	FInnerId* InnerIt = const_cast<FInnerId*>(Schema->GetInnerSchemas());
-	for (FInnerId& Inner : MakeArrayView(InnerIt, To.NumInnerSchemas))
+	FInnerId* InnerIt = const_cast<FInnerId*>(Schema->GetInnerIds());
+	for (FInnerId& Inner : MakeArrayView(InnerIt, To.NumInnerIds))
 	{
 		FBindId MemcopiedBindId = Inner.AsStructBindId();
 		reinterpret_cast<FStructSchemaId&>(Inner) = LoadIds.BindLoadId(*ReadIdIt++, MemcopiedBindId);
@@ -426,7 +426,7 @@ template<class LoadIdBinder>
 	else
 	{
 		check(From.NumMembers == To.NumMembers);
-		check(From.NumInnerSchemas == To.NumInnerSchemas);
+		check(From.NumInnerSchemas == To.NumInnerIds);
 		check(From.NumRangeTypes == To.NumInnerRanges);
 
 		if (From.NumInnerSchemas > 0)

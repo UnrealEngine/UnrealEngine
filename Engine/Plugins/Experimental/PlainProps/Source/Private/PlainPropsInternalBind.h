@@ -31,7 +31,7 @@ protected: // for unit tests
 	const uint16				NumMembers;
 	uint16						MemberIdx = 0;
 	uint16						InnerRangeIdx = 0;		// Types of [nested] ranges
-	uint16						InnerSchemaIdx = 0;		// Types of static structs and enums
+	uint16						InnerIdIdx = 0;			// Types of static structs and enums
 
 	using FMemberBindTypeRange = TConstArrayView<FMemberBindType>;
 
@@ -59,7 +59,7 @@ struct FMemberBinderBase
 	{
 		check(MemberIt == Schema.GetInnerRangeTypes());
 		check(Align(RangeTypeIt, alignof(uint32)) == (const void*)Schema.GetOffsets());
-		check(OffsetIt == (const void*)Schema.GetInnerSchemas());
+		check(OffsetIt == (const void*)Schema.GetInnerIds());
 		check(Schema.NumInnerRanges == RangeBindingIt - Schema.GetRangeBindings());
 	}
 
