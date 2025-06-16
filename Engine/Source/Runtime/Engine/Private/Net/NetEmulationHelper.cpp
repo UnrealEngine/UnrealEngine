@@ -367,6 +367,7 @@ FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic([](const TArra
 
 } // end namespace UE::Net::Private::NetEmulationHelper
 
+#endif //#if DO_ENABLE_NET_TEST
 
 class FPacketSimulationConsoleCommandVisitor
 {
@@ -642,5 +643,3 @@ bool FPacketSimulationSettings::ParseHelper(const TCHAR* Cmd, const TCHAR* Name,
 #endif
 	return false;
 }
-
-#endif //#if DO_ENABLE_NET_TEST
