@@ -5,10 +5,13 @@
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanStyleSet.h"
 
+#include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
 #include "Components/HorizontalBox.h"
 #include "ContentBrowserModule.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "IContentBrowserSingleton.h"
 #include "Misc/FileHelper.h"
 #include "Widgets/Images/SImage.h"
@@ -113,6 +116,7 @@ void SMetaHumanAssetReportView::Construct(const FArguments& InArgs)
 		.OnGetChildren_Static(SReportDataItem::GetChildren)
 		.OnGenerateRow_Static(SReportDataItem::GenerateRow)
 		.OnMouseButtonClick(this, &SMetaHumanAssetReportView::OnClickItem)
+		.OnContextMenuOpening(this, &SMetaHumanAssetReportView::OnContextMenu)
 		.HeaderRow(SNew(SHeaderRow)
 			.Style(&FMetaHumanStyleSet::Get().GetWidgetStyle<FHeaderRowStyle>("MetaHumanManager.TreeHeaderRowStyle"))
 			+ SHeaderRow::Column("")
@@ -162,6 +166,56 @@ void SMetaHumanAssetReportView::OnClickItem(TSharedPtr<SReportDataItem> Item) co
 		// Temporarily cast away const as SyncBrowserToAssets does not take const UObjects
 		ContentBrowserModule.Get().SyncBrowserToAssets(TArray{const_cast<UObject*>(Item->ItemTarget)});
 	}
+}
+
+TSharedPtr<SWidget> SMetaHumanAssetReportView::OnContextMenu() const
+{
+	const TArray<TSharedPtr<SReportDataItem>>& SelectedItems = ReportItemsTreeView->GetSelectedItems();
+	if (Algo::AllOf(SelectedItems, [](const TSharedPtr<SReportDataItem>& Item) { return Item->Children.Num() != 0; }))
+	{
+		// No context menu for clicks that are not on an item or where the selection consists solely of group headings.
+		return nullptr;
+	}
+
+	FMenuBuilder MenuBuilder(true, nullptr);
+	MenuBuilder.BeginSection(TEXT("Selection"), LOCTEXT("Selection", "Selection"));
+
+	// If there are any navigable items, add the Browse To Assets option.
+	if (Algo::AnyOf(SelectedItems, [](const TSharedPtr<SReportDataItem>& Item) { return Item->ItemTarget != nullptr; }))
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("BrowseToAssets", "Browse To Asset(s)"),
+			LOCTEXT("BrowseToAssetsTooltip", "Browse to the selected assets in the Content Browser."),
+			FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "Icons.BrowseContent"),
+			FUIAction(
+				FExecuteAction::CreateSPLambda(this, [SelectedItems]()
+				{
+					FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+					TArray<UObject*> ToSync;
+					Algo::TransformIf(SelectedItems, ToSync,
+									[](const TSharedPtr<SReportDataItem>& Item) { return Item->ItemTarget != nullptr; },
+									// Temporarily cast away const as SyncBrowserToAssets does not take const UObjects
+									[](const TSharedPtr<SReportDataItem>& Item) { return const_cast<UObject*>(Item->ItemTarget); });
+					ContentBrowserModule.Get().SyncBrowserToAssets(ToSync);
+				})
+			)
+		);
+	}
+
+	// Select any message text. This will include Headers if they are selected
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("CopyItemText", "Copy Selected Message(s) Text"),
+		LOCTEXT("CopyItemTextTooltip", "Copy the selected message(s) text to the clipboard"),
+		FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+		FUIAction(
+			FExecuteAction::CreateSPLambda(this, [SelectedItems]()
+			{
+				FString AllMessages = FString::JoinBy(SelectedItems, TEXT("\n"), [](const TSharedPtr<SReportDataItem>& Item) { return Item->Name.ToString(); });
+				FPlatformApplicationMisc::ClipboardCopy(*AllMessages);
+			})
+		)
+	);
+	return MenuBuilder.MakeWidget();
 }
 
 EVisibility SMetaHumanAssetReportView::GetSaveButtonVisibility() const

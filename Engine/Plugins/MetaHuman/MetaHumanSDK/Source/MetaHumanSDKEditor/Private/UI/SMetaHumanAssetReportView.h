@@ -32,6 +32,7 @@ public:
 
 private:
 	void OnClickItem(TSharedPtr<SReportDataItem> Item) const;
+	TSharedPtr<SWidget>  OnContextMenu() const;
 	EVisibility GetSaveButtonVisibility() const;
 	FReply OnSaveButtonClicked();
 	const FSlateBrush* GetIconForHeader() const;
