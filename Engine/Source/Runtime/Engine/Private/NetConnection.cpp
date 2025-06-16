@@ -115,6 +115,13 @@ static FAutoConsoleVariableRef CVarLogAllConnectionCleanup(TEXT("net.Connection.
 
 static TAutoConsoleVariable<bool> CVarSkipMissingLevelDisconnect( TEXT("net.SkipMissingLevelDisconnect"), false, TEXT("If true skip disconnecting a player if they have a level that doesn't exist on server"));
 
+int32 BufferBloatCooldownTimeInMS = 1000;
+static FAutoConsoleVariableRef CVarBufferBloatCooldownTimeInMS(
+	TEXT("netEmulation.BufferBloatCooldownTimeInMS"),
+	BufferBloatCooldownTimeInMS,
+	TEXT("Cooldown time in milliseconds during which buffer bloat won't be active."),
+	ECVF_Default);
+
 extern int32 GNetDormancyValidate;
 extern bool GbNetReuseReplicatorsForDormantObjects;
 
@@ -2364,14 +2371,13 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 
 		// Send now.
 #if DO_ENABLE_NET_TEST
-
 		bool bWasPacketEmulated(false);
 
 		// if the connection is closing/being destroyed/etc we need to send immediately regardless of settings
 		// because we won't be around to send it delayed
 		if (GetConnectionState() != USOCK_Closed && !IsGarbageCollecting() && !bIgnoreSimulation && !IsInternalAck())
 		{
-			bWasPacketEmulated = CheckOutgoingPacketEmulation(Traits);
+			bWasPacketEmulated = CheckOutgoingPacketEmulation(PacketSentTimeInS, Traits);
 		}
 
 		if (!bWasPacketEmulated)
@@ -2463,16 +2469,26 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 }
 
 #if DO_ENABLE_NET_TEST
-bool UNetConnection::CheckOutgoingPacketEmulation(FOutPacketTraits& Traits)
+bool UNetConnection::CheckOutgoingPacketEmulation(double CurrentTimeInS, FOutPacketTraits& Traits)
 {
 	if (ShouldDropOutgoingPacketForLossSimulation(SendBuffer.GetNumBits()))
 	{
-		UE_LOG(LogNet, VeryVerbose, TEXT("Dropping outgoing packet at %f"), FPlatformTime::Seconds());
+		UE_LOG(LogNet, VeryVerbose, TEXT("Dropping outgoing packet at %f"), CurrentTimeInS);
 		return true;
 	}
-	else if (PacketSimulationSettings.PktOrder)
+
+	if (PacketSimulationSettings.PktFrameDelay > 0)
 	{
-		FDelayedPacket& B = *(new(Delayed)FDelayedPacket(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits));
+		FDelayedPacket& DelayedPacket = Delayed.Emplace_GetRef(FDelayedPacket(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits));
+		DelayedPacket.DelayFrameCount = PacketSimulationSettings.PktFrameDelay;
+
+		// No more emulation applied
+		return true;
+	}
+
+	if (PacketSimulationSettings.PktOrder)
+	{
+		Delayed.Emplace(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits);
 
 		for (int32 i = Delayed.Num() - 1; i >= 0; i--)
 		{
@@ -2490,11 +2506,14 @@ bool UNetConnection::CheckOutgoingPacketEmulation(FOutPacketTraits& Traits)
 
 		return true;
 	}
-	else if (PacketSimulationSettings.PktJitter != 0)
+
+	FDelayedPacket* DelayedPacket = nullptr;
+
+	if (PacketSimulationSettings.PktJitter != 0)
 	{
 		bSendDelayedPacketsOutofOrder = true;
 
-		FDelayedPacket& B = *(new(Delayed)FDelayedPacket(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits));
+		DelayedPacket = &(Delayed.Emplace_GetRef(FDelayedPacket(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits)));
 
 		// In order to cause jitter, send one packet at min latency and the next packet at high latency
 		bool bIsLowLatency = (OutPacketId % 2) == 0;
@@ -2504,48 +2523,55 @@ bool UNetConnection::CheckOutgoingPacketEmulation(FOutPacketTraits& Traits)
 			// ExtraLag goes from [PktLagMin, PktLagMin+PktLagVariance]
 			const double LagVariance = 2.0f * (FMath::FRand() - 0.5f) * double(PacketSimulationSettings.PktLagVariance);
 			const double ExtraLag = (double(PacketSimulationSettings.PktLagMin) + LagVariance) / 1000.f;
-			B.SendTime = FPlatformTime::Seconds() + ExtraLag;
+			DelayedPacket->SendTime = CurrentTimeInS + ExtraLag;
 		}
 		else
 		{
 			// ExtraLag goes from [PktLagMin+PktJitter, PktLagMin+PktJitter+PktLagVariance]
 			const double LagVariance = 2.0f * (FMath::FRand() - 0.5f) * double(PacketSimulationSettings.PktLagVariance);
 			const double ExtraLag = (double(PacketSimulationSettings.PktLagMin + PacketSimulationSettings.PktJitter) + LagVariance) / 1000.f;
-			B.SendTime = FPlatformTime::Seconds() + ExtraLag;
+			DelayedPacket->SendTime = CurrentTimeInS + ExtraLag;
 		}
 	}
 	else if (PacketSimulationSettings.PktLag)
 	{
-		FDelayedPacket& B = *(new(Delayed)FDelayedPacket(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits));
+		DelayedPacket = &(Delayed.Emplace_GetRef(FDelayedPacket(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits)));
 
 		// ExtraLag goes from PktLag + [-PktLagVariance, PktLagVariance]
 		const double LagVariance = 2.0f * (FMath::FRand() - 0.5f) * double(PacketSimulationSettings.PktLagVariance);
 		const double ExtraLag = (double(PacketSimulationSettings.PktLag) + LagVariance) / 1000.f;
-		B.SendTime = FPlatformTime::Seconds() + ExtraLag;
-
-		return true;
-
+		DelayedPacket->SendTime = CurrentTimeInS + ExtraLag;
 	}
 	else if (PacketSimulationSettings.PktLagMin > 0 || PacketSimulationSettings.PktLagMax > 0)
 	{
-		FDelayedPacket& B = *(new(Delayed)FDelayedPacket(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits));
+		DelayedPacket = &(Delayed.Emplace_GetRef(FDelayedPacket(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits)));
 
 		// ExtraLag goes from [PktLagMin, PktLagMax]
 		const double LagVariance = FMath::FRand() * double(PacketSimulationSettings.PktLagMax - PacketSimulationSettings.PktLagMin);
 		const double ExtraLag = (double(PacketSimulationSettings.PktLagMin) + LagVariance) / 1000.f;
-		B.SendTime = FPlatformTime::Seconds() + ExtraLag;
-		
-		return true;
-	}
-	else if (PacketSimulationSettings.PktFrameDelay > 0)
-	{
-		FDelayedPacket& B = *(new(Delayed)FDelayedPacket(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits));
-		B.DelayFrameCount = PacketSimulationSettings.PktFrameDelay;
-		
-		return true;
+		DelayedPacket->SendTime = CurrentTimeInS + ExtraLag;
 	}
 
-	return false;
+	// Delay the packet until the next buffer flush or later
+	if (PacketSimulationSettings.PktBufferBloatInMS > 0)
+	{
+		if (!DelayedPacket)
+		{
+			DelayedPacket = &(Delayed.Emplace_GetRef(FDelayedPacket(SendBuffer.GetData(), SendBuffer.GetNumBits(), Traits)));
+		}
+
+		if (NextBufferBloatFlushOut < CurrentTimeInS && CurrentTimeInS >= NextBufferBloatActiveTimeOut)
+		{
+			// Find the time at which we flush all delayed packets, and the next time we restart the buffer bloat accumulation
+			NextBufferBloatFlushOut = CurrentTimeInS + (PacketSimulationSettings.PktBufferBloatInMS/ 1000.0);
+			NextBufferBloatActiveTimeOut = NextBufferBloatFlushOut + (BufferBloatCooldownTimeInMS / 1000.0);
+		}
+
+		// Only keep the latest delayed time
+		DelayedPacket->SendTime = FMath::Max(NextBufferBloatFlushOut, DelayedPacket->SendTime);
+	}
+	
+	return DelayedPacket != nullptr;
 }
 #endif
 
@@ -2973,6 +2999,69 @@ FNetworkGUID UNetConnection::GetActorGUIDFromOpenBunch(FInBunch& Bunch)
 	return ActorGUID;
 }
 
+#if DO_ENABLE_NET_TEST
+bool UNetConnection::CheckIncomingPacketEmulation(double CurrentTimeInS, FBitReader& Reader)
+{
+	if (PacketSimulationSettings.PktIncomingLoss)
+	{
+		if (FMath::FRand() * 100.f < PacketSimulationSettings.PktIncomingLoss)
+		{
+			UE_LOG(LogNet, VeryVerbose, TEXT("Dropped incoming packet at %f"), CurrentTimeInS);
+			return true;
+		}
+	}
+
+	FDelayedIncomingPacket* DelayedPacket = nullptr;
+
+	if (PacketSimulationSettings.PktIncomingLagMin > 0 || PacketSimulationSettings.PktIncomingLagMax > 0)
+	{
+		// ExtraLagInSec goes from [PktIncomingLagMin, PktIncomingLagMax]
+		const double LagVarianceInMS = FMath::FRand() * double(PacketSimulationSettings.PktIncomingLagMax - PacketSimulationSettings.PktIncomingLagMin);
+		const double ExtraLagInSec = (double(PacketSimulationSettings.PktIncomingLagMin) + LagVarianceInMS) / 1000.f;
+
+		DelayedPacket = &(DelayedIncomingPackets.AddDefaulted_GetRef());
+
+		DelayedPacket->PacketData = MakeUnique<FBitReader>(Reader);
+		DelayedPacket->ReinjectionTime = CurrentTimeInS + ExtraLagInSec;
+
+		UE_LOG(LogNet, VeryVerbose, TEXT("Delaying incoming packet for %f seconds"), ExtraLagInSec);
+	}
+	else if (PacketSimulationSettings.PktIncomingFrameDelay)
+	{
+		DelayedPacket = &(DelayedIncomingPackets.AddDefaulted_GetRef());
+
+		DelayedPacket->PacketData = MakeUnique<FBitReader>(Reader);
+		DelayedPacket->ReinjectionFrameCount = PacketSimulationSettings.PktIncomingFrameDelay;
+
+		UE_LOG(LogNet, VeryVerbose, TEXT("Delaying incoming packet for %u frames"), PacketSimulationSettings.PktIncomingFrameDelay);
+
+		// Not compatible with BufferBloat
+		return true;
+	}
+
+	if (PacketSimulationSettings.PktIncomingBufferBloatInMS > 0)
+	{
+		if (!DelayedPacket)
+		{
+			DelayedPacket = &(DelayedIncomingPackets.AddDefaulted_GetRef());
+			DelayedPacket->PacketData = MakeUnique<FBitReader>(Reader);
+		}
+
+		if (NextBufferBloatFlushIn < CurrentTimeInS && CurrentTimeInS >= NextBufferBloatActiveTimeIn)
+		{
+			NextBufferBloatFlushIn = CurrentTimeInS + (PacketSimulationSettings.PktIncomingBufferBloatInMS / 1000.f);
+			NextBufferBloatActiveTimeIn = NextBufferBloatFlushIn + (BufferBloatCooldownTimeInMS / 1000.0);
+		}
+
+		// Only keep the latest delayed time
+		DelayedPacket->ReinjectionTime = FMath::Max(NextBufferBloatFlushIn, DelayedPacket->ReinjectionTime);
+	}
+
+	return DelayedPacket != nullptr;
+
+}
+#endif //DO_ENABLE_NET_TEST
+
 void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacket, bool bDispatchPacket )
 {
 	using namespace UE::Net;
@@ -2987,42 +3076,17 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 		return;
 	}
 
+	// Record the packet time to the histogram
+	const double CurrentReceiveTimeInS = FPlatformTime::Seconds();
+
 #if DO_ENABLE_NET_TEST
 	if (!IsInternalAck() && !bIsReinjectingDelayedPackets)
 	{
-		if (PacketSimulationSettings.PktIncomingLoss)
+		const bool bIsPackedEmulated = CheckIncomingPacketEmulation(CurrentReceiveTimeInS, Reader);
+
+		if (bIsPackedEmulated)
 		{
-			if (FMath::FRand() * 100.f < PacketSimulationSettings.PktIncomingLoss)
-			{
-				UE_LOG(LogNet, VeryVerbose, TEXT("Dropped incoming packet at %f"), FPlatformTime::Seconds());
-				return;
-			}
-
-		}
-		if (PacketSimulationSettings.PktIncomingLagMin > 0 || PacketSimulationSettings.PktIncomingLagMax > 0)
-		{
-			// ExtraLagInSec goes from [PktIncomingLagMin, PktIncomingLagMax]
-			const double LagVarianceInMS = FMath::FRand() * double(PacketSimulationSettings.PktIncomingLagMax - PacketSimulationSettings.PktIncomingLagMin);
-			const double ExtraLagInSec = (double(PacketSimulationSettings.PktIncomingLagMin) + LagVarianceInMS) / 1000.f;
-
-			FDelayedIncomingPacket DelayedPacket;
-			DelayedPacket.PacketData = MakeUnique<FBitReader>(Reader);
-			DelayedPacket.ReinjectionTime = FPlatformTime::Seconds() + ExtraLagInSec;
-
-			DelayedIncomingPackets.Emplace(MoveTemp(DelayedPacket));
-
-			UE_LOG(LogNet, VeryVerbose, TEXT("Delaying incoming packet for %f seconds"), ExtraLagInSec);
-			return;
-		}
-		else if (PacketSimulationSettings.PktIncomingFrameDelay)
-		{
-			FDelayedIncomingPacket DelayedPacket;
-			DelayedPacket.PacketData = MakeUnique<FBitReader>(Reader);
-			DelayedPacket.ReinjectionFrameCount = PacketSimulationSettings.PktIncomingFrameDelay;
-
-			DelayedIncomingPackets.Emplace(MoveTemp(DelayedPacket));
-
-			UE_LOG(LogNet, VeryVerbose, TEXT("Delaying incoming packet for %u frames"), PacketSimulationSettings.PktIncomingFrameDelay);
+			// Packet was delayed or dropped, nothing to do here anymore
 			return;
 		}
 	}
@@ -3032,9 +3096,6 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 	FBitReaderMark ResetReaderMark(Reader);
 
 	ValidateSendBuffer();
-
-	// Record the packet time to the histogram
-	const double CurrentReceiveTimeInS = FPlatformTime::Seconds();
 
 	if (!bIsReinjectedPacket)
 	{

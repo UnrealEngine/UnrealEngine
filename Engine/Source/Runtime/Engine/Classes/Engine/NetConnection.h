@@ -899,6 +899,15 @@ private:
 	/** set to true when already delayed packets are reinjected */
 	bool bIsReinjectingDelayedPackets = false;
 
+	/** Time when the next flush of outgoing delayed packets will occur. */
+	double NextBufferBloatFlushOut = 0.0;
+	/** Time when the next flush of incoming delayed packets will occur. */
+	double NextBufferBloatFlushIn = 0.0;
+	
+	/** Time at which we restart the buffer bloat emulation. */
+	double NextBufferBloatActiveTimeOut = 0.0;
+	double NextBufferBloatActiveTimeIn = 0.0;
+
 	/** Process incoming packets that have been delayed for long enough */
 	void ReinjectDelayedPackets();
 
@@ -1688,7 +1697,8 @@ private:
 	*	Returns true if the packet was emulated and false when the packet must be sent via the normal path
 	*/
 #if DO_ENABLE_NET_TEST
-	bool CheckOutgoingPacketEmulation(FOutPacketTraits& Traits);
+	bool CheckOutgoingPacketEmulation(double CurrentTimeInS, FOutPacketTraits& Traits);
+	bool CheckIncomingPacketEmulation(double CurrentTimeInS, FBitReader& Reader);
 #endif
 
 	/** Write packetHeader */

@@ -572,6 +572,14 @@ struct FPacketSimulationSettings
 	UPROPERTY(EditAnywhere, Category = "Simulation Settings")
 	int32	PktIncomingFrameDelay = 0;
 
+	/** Time in milliseconds during which outgoing packets will get delayed before being sent all at once. */
+	UPROPERTY(EditAnywhere, Category = "Simulation Settings")
+	int32 PktBufferBloatInMS = 0;
+
+	/** Time in milliseconds during which incoming packets will get delayed before being processed all at once. */
+	UPROPERTY(EditAnywhere, Category = "Simulation Settings")
+	int32 PktIncomingBufferBloatInMS = 0;
+
 	/** reads in settings from the .ini file 
 	 * @note: overwrites all previous settings
 	 */

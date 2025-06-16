@@ -4,11 +4,14 @@
 
 #include "Engine/Engine.h"
 #include "Engine/NetworkSettings.h"
+#include "Engine/NetDriver.h"
+#include "Misc/ConfigCacheIni.h"
 
 #if DO_ENABLE_NET_TEST
 
 namespace UE::Net::Private::NetEmulationHelper
 {
+
 /** Global that stores the network emulation values outside the NetDriver lifetime */
 static TOptional<FPacketSimulationSettings> PersistentPacketSimulationSettings;
 
@@ -358,8 +361,286 @@ FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic([](const TArra
 	BUILD_NETEMULATION_CONSOLE_COMMAND(PktIncomingLagMax, "Sets maximum incoming packet latency");
 	BUILD_NETEMULATION_CONSOLE_COMMAND(PktIncomingLoss, "Simulates incoming packet loss");
 	BUILD_NETEMULATION_CONSOLE_COMMAND(PktJitter, "Simulates outgoing packet jitter");
+	BUILD_NETEMULATION_CONSOLE_COMMAND(PktBufferBloatInMS, "Simulates outgoing buffer bloat");
+	BUILD_NETEMULATION_CONSOLE_COMMAND(PktIncomingBufferBloatInMS, "Simulates incoming buffer bloat");
 
 
 } // end namespace UE::Net::Private::NetEmulationHelper
+
+
+class FPacketSimulationConsoleCommandVisitor
+{
+public:
+	static void OnPacketSimulationConsoleCommand(const TCHAR* Name, IConsoleObject* CVar, TArray<IConsoleObject*>& Sink)
+	{
+		Sink.Add(CVar);
+	}
+};
+
+/** reads in settings from the .ini file
+ * @note: overwrites all previous settings
+ */
+void FPacketSimulationSettings::LoadConfig(const TCHAR* OptionalQualifier)
+{
+#if DO_ENABLE_NET_TEST
+	ConfigHelperInt(TEXT("PktLoss"), PktLoss, OptionalQualifier);
+
+	ConfigHelperInt(TEXT("PktLossMinSize"), PktLossMinSize, OptionalQualifier);
+	ConfigHelperInt(TEXT("PktLossMaxSize"), PktLossMaxSize, OptionalQualifier);
+
+	bool InPktOrder = !!PktOrder;
+	ConfigHelperBool(TEXT("PktOrder"), InPktOrder, OptionalQualifier);
+	PktOrder = int32(InPktOrder);
+
+	ConfigHelperInt(TEXT("PktLag"), PktLag, OptionalQualifier);
+	ConfigHelperInt(TEXT("PktLagVariance"), PktLagVariance, OptionalQualifier);
+
+	ConfigHelperInt(TEXT("PktLagMin"), PktLagMin, OptionalQualifier);
+	ConfigHelperInt(TEXT("PktLagMax"), PktLagMax, OptionalQualifier);
+
+	ConfigHelperInt(TEXT("PktDup"), PktDup, OptionalQualifier);
+
+	ConfigHelperInt(TEXT("PktIncomingLagMin"), PktIncomingLagMin, OptionalQualifier);
+	ConfigHelperInt(TEXT("PktIncomingLagMax"), PktIncomingLagMax, OptionalQualifier);
+	ConfigHelperInt(TEXT("PktIncomingLoss"), PktIncomingLoss, OptionalQualifier);
+
+	ConfigHelperInt(TEXT("PktJitter"), PktJitter, OptionalQualifier);
+	
+	ConfigHelperInt(TEXT("PktBufferBloatInMS"), PktBufferBloatInMS, OptionalQualifier);
+	ConfigHelperInt(TEXT("PktIncomingBufferBloatInMS"), PktIncomingBufferBloatInMS, OptionalQualifier);
+
+	ValidateSettings();
+#endif //DO_ENABLE_NET_TEST
+}
+
+bool FPacketSimulationSettings::LoadEmulationProfile(const TCHAR* ProfileName)
+{
+#if DO_ENABLE_NET_TEST
+	const FString SectionName = FString::Printf(TEXT("%s.%s"), TEXT("PacketSimulationProfile"), ProfileName);
+
+	TArray<FString> SectionConfigs;
+	bool bSectionExists = GConfig->GetSection(*SectionName, SectionConfigs, GEngineIni);
+	if (!bSectionExists)
+	{
+		UE_LOG(LogNet, Log, TEXT("EmulationProfile [%s] was not found in %s. Packet settings were not changed"), *SectionName, *GEngineIni);
+		return false;
+	}
+
+	ResetSettings();
+
+	UScriptStruct* ThisStruct = FPacketSimulationSettings::StaticStruct();
+
+	for (const FString& ConfigVar : SectionConfigs)
+	{
+		FString VarName;
+		FString VarValue;
+		if (ConfigVar.Split(TEXT("="), &VarName, &VarValue))
+		{
+			// If using the one line struct definition
+			if (VarName.Equals(TEXT("PacketSimulationSettings"), ESearchCase::IgnoreCase))
+			{
+				ThisStruct->ImportText(*VarValue, this, nullptr, 0, (FOutputDevice*)GWarn, TEXT("FPacketSimulationSettings"));
+			}
+			else if (FProperty* StructProperty = ThisStruct->FindPropertyByName(FName(*VarName, FNAME_Find)))
+			{
+				StructProperty->ImportText_InContainer(*VarValue, this, nullptr, 0);
+			}
+			else
+			{
+				UE_LOG(LogNet, Warning, TEXT("FPacketSimulationSettings::LoadEmulationProfile could not find property named %s"), *VarName);
+			}
+		}
+	}
+
+	ValidateSettings();
+#endif //DO_ENABLE_NET_TEST
+	return true;
+}
+
+void FPacketSimulationSettings::ResetSettings()
+{
+#if DO_ENABLE_NET_TEST
+	* this = FPacketSimulationSettings();
+#endif
+}
+
+void FPacketSimulationSettings::ValidateSettings()
+{
+#if DO_ENABLE_NET_TEST
+
+	PktLoss = FMath::Clamp<int32>(PktLoss, 0, 100);
+
+	PktOrder = FMath::Clamp<int32>(PktOrder, 0, 1);
+
+	PktLagMin = FMath::Max(PktLagMin, 0);
+	PktLagMax = FMath::Max(PktLagMin, PktLagMax);
+
+	PktDup = FMath::Clamp<int32>(PktDup, 0, 100);
+
+	PktIncomingLagMin = FMath::Max(PktIncomingLagMin, 0);
+	PktIncomingLagMax = FMath::Max(PktIncomingLagMin, PktIncomingLagMax);
+	PktIncomingLoss = FMath::Clamp<int32>(PktIncomingLoss, 0, 100);
+
+	PktBufferBloatInMS = FMath::Max(PktBufferBloatInMS, 0);
+	PktIncomingBufferBloatInMS = FMath::Max(PktIncomingBufferBloatInMS, 0);
+#endif
+}
+
+bool FPacketSimulationSettings::ConfigHelperInt(const TCHAR* Name, int32& Value, const TCHAR* OptionalQualifier)
+{
+#if DO_ENABLE_NET_TEST
+
+	if (OptionalQualifier)
+	{
+		if (GConfig->GetInt(TEXT("PacketSimulationSettings"), *FString::Printf(TEXT("%s%s"), OptionalQualifier, Name), Value, GEngineIni))
+		{
+			return true;
+		}
+	}
+
+	if (GConfig->GetInt(TEXT("PacketSimulationSettings"), Name, Value, GEngineIni))
+	{
+		return true;
+	}
+#endif
+	return false;
+}
+
+bool FPacketSimulationSettings::ConfigHelperBool(const TCHAR* Name, bool& Value, const TCHAR* OptionalQualifier)
+{
+#if DO_ENABLE_NET_TEST
+	if (OptionalQualifier)
+	{
+		if (GConfig->GetBool(TEXT("PacketSimulationSettings"), *FString::Printf(TEXT("%s%s"), OptionalQualifier, Name), Value, GEngineIni))
+		{
+			return true;
+		}
+	}
+
+	if (GConfig->GetBool(TEXT("PacketSimulationSettings"), Name, Value, GEngineIni))
+	{
+		return true;
+	}
+#endif
+	return false;
+}
+
+/**
+ * Reads the settings from a string: command line or an exec
+ *
+ * @param Stream the string to read the settings from
+ */
+bool FPacketSimulationSettings::ParseSettings(const TCHAR* Cmd, const TCHAR* OptionalQualifier)
+{
+	// note that each setting is tested.
+	// this is because the same function will be used to parse the command line as well
+	bool bParsed = false;
+
+#if DO_ENABLE_NET_TEST
+	FString EmulationProfileName;
+	if (FParse::Value(Cmd, TEXT("PktEmulationProfile="), EmulationProfileName))
+	{
+		UE_LOG(LogNet, Log, TEXT("Applying EmulationProfile %s"), *EmulationProfileName);
+		bParsed = LoadEmulationProfile(*EmulationProfileName);
+	}
+	if (ParseHelper(Cmd, TEXT("PktLoss="), PktLoss, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktLoss set to %d"), PktLoss);
+	}
+	if (ParseHelper(Cmd, TEXT("PktLossMinSize="), PktLossMinSize, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktLossMinSize set to %d"), PktLossMinSize);
+	}
+	if (ParseHelper(Cmd, TEXT("PktLossMaxSize="), PktLossMaxSize, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktLossMaxSize set to %d"), PktLossMaxSize);
+	}
+	if (ParseHelper(Cmd, TEXT("PktOrder="), PktOrder, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktOrder set to %d"), PktOrder);
+	}
+	if (ParseHelper(Cmd, TEXT("PktLag="), PktLag, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktLag set to %d"), PktLag);
+	}
+	if (ParseHelper(Cmd, TEXT("PktDup="), PktDup, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktDup set to %d"), PktDup);
+	}
+	if (ParseHelper(Cmd, TEXT("PktLagVariance="), PktLagVariance, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktLagVariance set to %d"), PktLagVariance);
+	}
+	if (ParseHelper(Cmd, TEXT("PktLagMin="), PktLagMin, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktLagMin set to %d"), PktLagMin);
+	}
+	if (ParseHelper(Cmd, TEXT("PktLagMax="), PktLagMax, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktLagMax set to %d"), PktLagMax);
+	}
+	if (ParseHelper(Cmd, TEXT("PktIncomingLagMin="), PktIncomingLagMin, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktIncomingLagMin set to %d"), PktIncomingLagMin);
+	}
+	if (ParseHelper(Cmd, TEXT("PktIncomingLagMax="), PktIncomingLagMax, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktIncomingLagMax set to %d"), PktIncomingLagMax);
+	}
+	if (ParseHelper(Cmd, TEXT("PktIncomingLoss="), PktIncomingLoss, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktIncomingLoss set to %d"), PktIncomingLoss);
+	}
+	if (ParseHelper(Cmd, TEXT("PktJitter="), PktJitter, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktJitter set to %d"), PktJitter);
+	}
+	if (ParseHelper(Cmd, TEXT("PktBufferBloatInMS="), PktBufferBloatInMS, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktBufferBloatInMS set to %d"), PktBufferBloatInMS);
+	}
+	if (ParseHelper(Cmd, TEXT("PktIncomingBufferBloatInMS="), PktIncomingBufferBloatInMS, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOG(LogNet, Log, TEXT("PktIncomingBufferBloatInMS set to %d"), PktIncomingBufferBloatInMS);
+	}
+
+	ValidateSettings();
+#endif //DO_ENABLE_NET_TEST
+	return bParsed;
+}
+
+bool FPacketSimulationSettings::ParseHelper(const TCHAR* Cmd, const TCHAR* Name, int32& Value, const TCHAR* OptionalQualifier)
+{
+#if DO_ENABLE_NET_TEST
+	if (OptionalQualifier)
+	{
+		if (FParse::Value(Cmd, *FString::Printf(TEXT("%s%s"), OptionalQualifier, Name), Value))
+		{
+			return true;
+		}
+	}
+
+	if (FParse::Value(Cmd, Name, Value))
+	{
+		return true;
+	}
+#endif
+	return false;
+}
 
 #endif //#if DO_ENABLE_NET_TEST
