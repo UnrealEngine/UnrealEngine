@@ -1,0 +1,69 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataLinkInstance.h"
+#include "SceneStatePropertyReference.h"
+#include "Tasks/SceneStateTask.h"
+#include "Tasks/SceneStateTaskInstance.h"
+#include "SceneStateDataLinkRequestTask.generated.h"
+
+class FDataLinkExecutor;
+class UDataLinkGraph;
+enum class EDataLinkExecutionResult : uint8;
+
+namespace UE::SceneState
+{
+	struct FTaskExecutionContext;
+}
+
+USTRUCT()
+struct FSceneStateDataLinkRequestTaskInstance : public FSceneStateTaskInstance
+{
+	GENERATED_BODY()
+
+	/** Creates a FDataLinkInstance from this Task Instance */
+	FDataLinkInstance CreateDataLinkInstance() const;
+
+	/** The data link graph to execute */
+	UPROPERTY(EditAnywhere, Category="Data Link", meta=(NoBinding))
+	TObjectPtr<UDataLinkGraph> DataLinkGraph;
+
+	/**
+	 * Input data required to run the Data Link Graph.
+	 * The type of input data is determined by the Task's Data Link Graph property
+	 */
+	UPROPERTY(EditAnywhere, EditFixedSize, Category="Data Link", meta=(EditFixedOrder, NoBindingSelfOnly))
+	TArray<FDataLinkInputData> InputData;
+
+	/**
+	 * The output struct reference to write the data link results to.
+	 * NOTE: Must match the data link output struct type, or will fail to write!
+	 */
+	UPROPERTY(EditAnywhere, Category="Data Link", meta=(RefType="AnyStruct"))
+	FSceneStatePropertyReference OutputTarget;
+
+	/** The object handling the execution */
+	TSharedPtr<FDataLinkExecutor> Executor;
+};
+
+USTRUCT(DisplayName="Data Link Request", Category="Data Link", meta=(ToolTip="Requests data via a Data Link Graph"))
+struct FSceneStateDataLinkRequestTask : public FSceneStateTask
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FSceneStateDataLinkRequestTaskInstance;
+
+protected:
+	//~ Begin FSceneStateTask
+#if WITH_EDITOR
+	virtual const UScriptStruct* OnGetTaskInstanceType() const override;
+	virtual void OnBuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const override;
+#endif
+	virtual void OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const override;
+	//~ End FSceneStateTask
+
+private:
+	/** Called when a data link request has completed */
+	static void OnExecutionFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InResult, FConstStructView InOutputDataView, UE::SceneState::FTaskExecutionContext InTaskContext);
+};
