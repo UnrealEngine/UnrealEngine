@@ -33,8 +33,6 @@ USTRUCT(meta = (DisplayName = "Fab distribution method", EditorDataStorage_Dynam
 struct FFabDistributionMethodTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
-
-	struct EditorDataStorage_DynamicColumnTemplate{};
 };
 
 USTRUCT(meta = (DisplayName = "Name"))

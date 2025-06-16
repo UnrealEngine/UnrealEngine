@@ -42,8 +42,6 @@ USTRUCT(meta = (DisplayName = "Dataflow scene object", EditorDataStorage_Dynamic
 struct FDataflowSceneObjectTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
-
-	struct EditorDataStorage_DynamicColumnTemplate{};
 };
 
 /**
@@ -53,8 +51,6 @@ USTRUCT(meta = (DisplayName = "Dataflow scene struct", EditorDataStorage_Dynamic
 struct FDataflowSceneStructTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
-
-	struct EditorDataStorage_DynamicColumnTemplate{};
 };
 
 /**

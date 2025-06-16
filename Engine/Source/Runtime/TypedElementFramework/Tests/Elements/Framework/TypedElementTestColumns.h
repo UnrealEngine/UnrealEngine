@@ -53,8 +53,6 @@ USTRUCT(meta = (DisplayName = "ColumnDynamic", EditorDataStorage_DynamicColumnTe
 struct FTestColumnDynamic final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
-
-	struct EditorDataStorage_DynamicColumnTemplate {};
 };
 
 USTRUCT(meta = (DisplayName = "ColumnInt"))
