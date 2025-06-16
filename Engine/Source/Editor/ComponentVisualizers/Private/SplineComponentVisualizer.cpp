@@ -362,15 +362,8 @@ FSplineComponentVisualizer::FSplineComponentVisualizer()
 
 	SplineComponentVisualizerActions = MakeShareable(new FUICommandList);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SplineCurvesProperty = nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	for (const FName& Property : USplineComponent::GetSplinePropertyNames())
-	{
-		SplineProperties.Add(FindFProperty<FProperty>(USplineComponent::StaticClass(), Property));
-	}
-	
+	SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), USplineComponent::GetSplinePropertyName());
+
 	SelectionState = NewObject<USplineComponentVisualizerSelectionState>(GetTransientPackage(), TEXT("SelectionState"), RF_Transactional);
 }
 
@@ -1502,7 +1495,7 @@ bool FSplineComponentVisualizer::TransformSelectedTangent(EPropertyChangeType::T
 		SplineComp->UpdateSpline();
 		SplineComp->bSplineHasBeenEdited = true;
 
-		NotifyPropertiesModified(SplineComp, SplineProperties, InPropertyChangeType);
+		NotifyPropertyModified(SplineComp, SplineCurvesProperty, InPropertyChangeType);
 
 		return true;
 	}
@@ -1572,7 +1565,7 @@ bool FSplineComponentVisualizer::TransformSelectedKeys(EPropertyChangeType::Type
 		SplineComp->UpdateSpline();
 		SplineComp->bSplineHasBeenEdited = true;
 
-		NotifyPropertiesModified(SplineComp, SplineProperties, InPropertyChangeType);
+		NotifyPropertyModified(SplineComp, SplineCurvesProperty, InPropertyChangeType);
 
 		if (!InDeltaRotate.IsZero())
 		{
@@ -1622,7 +1615,7 @@ bool FSplineComponentVisualizer::TransformSelectedAttribute(EPropertyChangeType:
 		SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplineInputKey(NewParam, ESplineCoordinateSpace::World));
 
 		SplineComp->bSplineHasBeenEdited = true;
-		NotifyPropertiesModified(SplineComp, SplineProperties, InPropertyChangeType);
+		NotifyPropertyModified(SplineComp, SplineCurvesProperty, InPropertyChangeType);
 		GEditor->RedrawLevelEditingViewports(true);
 
 		return true;
@@ -1960,7 +1953,7 @@ bool FSplineComponentVisualizer::HandleSnapTo(const bool bInAlign, const bool bI
 				SplineComp->UpdateSpline();
 				SplineComp->bSplineHasBeenEdited = true;
 
-				NotifyPropertiesModified(SplineComp, SplineProperties);
+				NotifyPropertyModified(SplineComp, SplineCurvesProperty);
 				if (AActor* Owner = SplineComp->GetOwner())
 				{
 					Owner->PostEditMove(true);
@@ -1988,7 +1981,7 @@ void FSplineComponentVisualizer::TrackingStopped(FEditorViewportClient* InViewpo
 	{
 		// After dragging, notify that the spline curves property has changed one last time, this time as a EPropertyChangeType::ValueSet :
 		USplineComponent* SplineComp = GetEditedSplineComponent();
-		NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
+		NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::ValueSet);
 		if (AActor* Owner = SplineComp->GetOwner())
 		{
 			Owner->PostEditMove(true);
@@ -2245,7 +2238,7 @@ void FSplineComponentVisualizer::SnapKeyToTransform(const ESplineComponentSnapMo
 	SplineComp->UpdateSpline();
 	SplineComp->bSplineHasBeenEdited = true;
 
-	NotifyPropertiesModified(SplineComp, SplineProperties);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty);
 	if (AActor* Owner = SplineComp->GetOwner())
 	{
 		Owner->PostEditMove(true);
@@ -2334,7 +2327,7 @@ void FSplineComponentVisualizer::OnStraightenKey(int32 Direction)
 	SplineComp->UpdateSpline();
 	SplineComp->bSplineHasBeenEdited = true;
 
-	NotifyPropertiesModified(SplineComp, SplineProperties);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty);
 	if (AActor* OwnerActor = SplineComp->GetOwner())
 	{
 		OwnerActor->PostEditMove(true);
@@ -2374,7 +2367,8 @@ void FSplineComponentVisualizer::OnToggleSnapTangentAdjustment()
 
 	SplineComp->bAdjustTangentsOnSnap = !SplineComp->bAdjustTangentsOnSnap;
 
-	TArray<FProperty*> Properties = SplineProperties;
+	TArray<FProperty*> Properties;
+	Properties.Add(SplineCurvesProperty);
 	Properties.Add(FindFProperty<FProperty>(USplineComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(USplineComponent, bAdjustTangentsOnSnap)));
 	NotifyPropertiesModified(SplineComp, Properties);
 
@@ -2435,7 +2429,7 @@ void FSplineComponentVisualizer::SnapKeysToLastSelectedAxisPosition(const EAxis:
 	SplineComp->UpdateSpline();
 	SplineComp->bSplineHasBeenEdited = true;
 
-	NotifyPropertiesModified(SplineComp, SplineProperties);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty);
 	if (AActor* Owner = SplineComp->GetOwner())
 	{
 		Owner->PostEditMove(true);
@@ -2545,7 +2539,7 @@ void FSplineComponentVisualizer::OnDuplicateKey()
 	SplineComp->UpdateSpline();
 	SplineComp->bSplineHasBeenEdited = true;
 
-	NotifyPropertiesModified(SplineComp, SplineProperties);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty);
 	if (AActor* Owner = SplineComp->GetOwner())
 	{
 		Owner->PostEditMove(true);
@@ -2788,7 +2782,7 @@ void FSplineComponentVisualizer::SplitSegment(const FVector& InWorldPos, int32 I
 	SplineComp->UpdateSpline();
 	SplineComp->bSplineHasBeenEdited = true;
 
-	NotifyPropertiesModified(SplineComp, SplineProperties);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty);
 	if (AActor* Owner = SplineComp->GetOwner())
 	{
 		Owner->PostEditMove(true);
@@ -2884,7 +2878,7 @@ void FSplineComponentVisualizer::UpdateSplitSegment(const FVector& InDrag)
 	SplineComp->bSplineHasBeenEdited = true;
 
 	// Transform the spline keys using an EPropertyChangeType::Interactive change. Later on, at the end of mouse tracking, a non-interactive change will be notified via void TrackingStopped :
-	NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::Interactive);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::Interactive);
 
 	GEditor->RedrawLevelEditingViewports(true);
 }
@@ -2934,7 +2928,7 @@ void FSplineComponentVisualizer::AddSegment(const FVector& InWorldPos, bool bApp
 	SplineComp->UpdateSpline();
 	SplineComp->bSplineHasBeenEdited = true;
 
-	NotifyPropertiesModified(SplineComp, SplineProperties);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty);
 
 	GEditor->RedrawLevelEditingViewports(true);
 }
@@ -2967,7 +2961,7 @@ void FSplineComponentVisualizer::UpdateAddSegment(const FVector& InDrag)
 	SplineComp->bSplineHasBeenEdited = true;
 
 	// Transform the spline keys using an EPropertyChangeType::Interactive change. Later on, at the end of mouse tracking, a non-interactive change will be notified via void TrackingStopped :
-	NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::Interactive);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::Interactive);
 
 	GEditor->RedrawLevelEditingViewports(true);
 }
@@ -3025,7 +3019,7 @@ void FSplineComponentVisualizer::OnDeleteKey()
 	SplineComp->UpdateSpline();
 	SplineComp->bSplineHasBeenEdited = true;
 
-	NotifyPropertiesModified(SplineComp, SplineProperties);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty);
 	if (AActor* OwnerActor = SplineComp->GetOwner())
 	{
 		OwnerActor->PostEditMove(true);
@@ -3102,7 +3096,7 @@ void FSplineComponentVisualizer::OnResetToAutomaticTangent(EInterpCurveMode Mode
 		SplineComp->UpdateSpline();
 		SplineComp->bSplineHasBeenEdited = true;
 
-		NotifyPropertiesModified(SplineComp, SplineProperties);
+		NotifyPropertyModified(SplineComp, SplineCurvesProperty);
 		if (AActor* OwnerActor = SplineComp->GetOwner())
 		{
 			OwnerActor->PostEditMove(true);
@@ -3162,7 +3156,7 @@ void FSplineComponentVisualizer::OnSetKeyType(EInterpCurveMode Mode)
 		SplineComp->UpdateSpline();
 		SplineComp->bSplineHasBeenEdited = true;
 
-		NotifyPropertiesModified(SplineComp, SplineProperties);
+		NotifyPropertyModified(SplineComp, SplineCurvesProperty);
 		if (AActor* OwnerActor = SplineComp->GetOwner())
 		{
 			OwnerActor->PostEditMove(true);
@@ -3252,7 +3246,8 @@ void FSplineComponentVisualizer::OnSetDiscontinuousSpline()
 		}
 	}
 
-	TArray<FProperty*> Properties = SplineProperties;
+	TArray<FProperty*> Properties;
+	Properties.Add(SplineCurvesProperty);
 	Properties.Add(FindFProperty<FProperty>(USplineComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(USplineComponent, bAllowDiscontinuousSpline)));
 	NotifyPropertiesModified(SplineComp, Properties);
 
@@ -3283,7 +3278,8 @@ void FSplineComponentVisualizer::OnToggleClosedLoop()
 
 	SplineComp->SetClosedLoop(!SplineComp->IsClosedLoop());
 
-	TArray<FProperty*> Properties = SplineProperties;
+	TArray<FProperty*> Properties;
+	Properties.Add(SplineCurvesProperty);
 	Properties.Add(FindFProperty<FProperty>(USplineComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(USplineComponent, bClosedLoop)));
 	NotifyPropertiesModified(SplineComp, Properties);
 
@@ -3373,7 +3369,7 @@ void FSplineComponentVisualizer::OnAddAttributeKey()
 	SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplineInputKey(NearestParam, ESplineCoordinateSpace::World));
 
 	SplineComp->bSplineHasBeenEdited = true;
-	NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ArrayAdd);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::ArrayAdd);
 }
 
 bool FSplineComponentVisualizer::CanAddAttributeKey() const
@@ -3419,7 +3415,7 @@ void FSplineComponentVisualizer::OnDeleteAttributeKey()
 	}
 
 	SplineComp->bSplineHasBeenEdited = true;
-	NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ArrayRemove);
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::ArrayRemove);
 	
 	// Necessary because the attribute proxies store invalid indices, we must redraw them.
 	GEditor->RedrawAllViewports();
@@ -3876,7 +3872,7 @@ TSharedPtr<SWidget> FSplineComponentVisualizer::GenerateAttributeEditorWidget() 
 					}
 
 					LocalSplineComp->bSplineHasBeenEdited = true;
-					NotifyPropertiesModified(LocalSplineComp, SplineProperties, EPropertyChangeType::ValueSet);
+					NotifyPropertyModified(LocalSplineComp, SplineCurvesProperty, EPropertyChangeType::ValueSet);
 					GEditor->RedrawAllViewports();
 				}
 			}
@@ -3919,7 +3915,7 @@ TSharedPtr<SWidget> FSplineComponentVisualizer::GenerateAttributeEditorWidget() 
 				LocalSplineComp->SetFloatPropertyAtIndex(AttributeIndex, NewValue, AttributeName);
 				
 				LocalSplineComp->bSplineHasBeenEdited = true;
-				NotifyPropertiesModified(LocalSplineComp, SplineProperties, EPropertyChangeType::ValueSet);
+				NotifyPropertyModified(LocalSplineComp, SplineCurvesProperty, EPropertyChangeType::ValueSet);
 				GEditor->RedrawAllViewports();
 			}
 		}

@@ -525,12 +525,8 @@ protected:
 	/** Snap: Snap to actor mode. */
 	ESplineComponentSnapMode SnapToActorMode;
 
-	UE_DEPRECATED(5.7, "SplineCurvesProperty is deprecated, please use SplineProperties.")
 	FProperty* SplineCurvesProperty;
 
-	/** The set of properties to mark as dirty when manipulating the target spline component. */
-	TArray<FProperty*> SplineProperties;
-	
 	FDelegateHandle DeselectedInEditorDelegateHandle;
 
 	void UpdateSharedAttributeNames() const

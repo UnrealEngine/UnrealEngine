@@ -90,14 +90,9 @@ void USplineGeneratorBase::Reset()
 		SelectedSplineComponent->UpdateSpline();
 		SelectedSplineComponent->bSplineHasBeenEdited = true;
 
-		TArray<FProperty*> SplineProperties;
-		for (const FName& Property : USplineComponent::GetSplinePropertyNames())
-		{
-			SplineProperties.Add(FindFProperty<FProperty>(USplineComponent::StaticClass(), Property));
-		}
-		
-		FComponentVisualizer::NotifyPropertiesModified(SelectedSplineComponent.Get(), SplineProperties);
-		
+		FProperty* SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), USplineComponent::GetSplinePropertyName());
+		FComponentVisualizer::NotifyPropertyModified(SelectedSplineComponent.Get(), SplineCurvesProperty);
+
 		GEditor->RedrawLevelEditingViewports(true);
 	}
 }
@@ -125,13 +120,8 @@ void USplineGeneratorBase::PreviewCurve()
 		SelectedSplineComponent->UpdateSpline();
 		SelectedSplineComponent->bSplineHasBeenEdited = true;
 
-		TArray<FProperty*> SplineProperties;
-		for (const FName& Property : USplineComponent::GetSplinePropertyNames())
-		{
-			SplineProperties.Add(FindFProperty<FProperty>(USplineComponent::StaticClass(), Property));
-		}
-		
-		FComponentVisualizer::NotifyPropertiesModified(SelectedSplineComponent.Get(), SplineProperties);
+		FProperty* SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), USplineComponent::GetSplinePropertyName());
+		FComponentVisualizer::NotifyPropertyModified(SelectedSplineComponent.Get(), SplineCurvesProperty);
 
 		GEditor->RedrawLevelEditingViewports(true);
 	}

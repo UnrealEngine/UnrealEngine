@@ -219,11 +219,9 @@ public:
 	UFUNCTION(CallInEditor, Category="Spline")
 	void PopulateFromLegacy();
 
-	/** Return the name of the authoritative spline property. */
+	// Gives the name of the backing spline property to allow users
+	// the ability to correctly trigger property change events.
 	ENGINE_API static FName GetSplinePropertyName();
-
-	/** Return the set of names of the backing spline properties. */
-	ENGINE_API static TSet<FName> GetSplinePropertyNames();
 	
 	UPROPERTY(EditAnywhere, Replicated, Category=Points)
 	FSplineCurves SplineCurves;

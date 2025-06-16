@@ -80,13 +80,9 @@ void UCineSplineComponent::ApplyComponentInstanceData(FCineSplineInstanceData* S
 
 			// If we are restoring the saved state, unmark the SplineCurves property as 'modified'.
 			// We don't want to consider that these changes have been made through the UCS.
-			TArray<FProperty*> SplineProperties;
-			for (const FName& Property : GetSplinePropertyNames())
-			{
-				SplineProperties.Add(FindFProperty<FProperty>(StaticClass(), Property));
-			}
-
-			RemoveUCSModifiedProperties(SplineProperties);
+			TArray<FProperty*> Properties;
+			Properties.Emplace(FindFProperty<FProperty>(UCineSplineComponent::StaticClass(), GetSplinePropertyName()));
+			RemoveUCSModifiedProperties(Properties);
 		}
 	}
 	else
