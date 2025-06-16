@@ -1765,6 +1765,9 @@ struct FRHITextureDesc
 		Hash = HashCombine(Hash, GetTypeHash(Desc.ClearValue));
 		Hash = HashCombine(Hash, GetTypeHash(Desc.ExtData   ));
 		Hash = HashCombine(Hash, GetTypeHash(Desc.GPUMask.GetNative()));
+		// Add BlockBytes to the hash computation to handle cases where PixelFormat changes at runtime (e.g., PF_SceneDepth).
+		// This ensures the hash correctly reflects changes in block size, preventing potential mismatches or incorrect caching when the pixel format varies dynamically.
+		Hash = HashCombine(Hash, GetTypeHash(GPixelFormats[Desc.Format].BlockBytes));
 		return Hash;
 	}
 
