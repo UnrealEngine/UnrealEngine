@@ -96,6 +96,7 @@ namespace UE::Private::WorldPartition
 
 		ENGINE_API void DumpStateLog(FHierarchicalLogArchive& Ar);
 		ENGINE_API static bool GenerateStreamingDescriptor(UWorld* InWorld, FStreamingDescriptor& OutStreamingDescriptor, const FStreamingDescriptorParams& Params = FStreamingDescriptorParams());
+		ENGINE_API static TMap<FName, TArray<FName>> GenerateWorldPluginPackagesList(UWorld* InWorld);
 	};
 };
 

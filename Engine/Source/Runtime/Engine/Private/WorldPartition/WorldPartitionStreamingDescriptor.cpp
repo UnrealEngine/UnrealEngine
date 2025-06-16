@@ -231,7 +231,7 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 						StreamingCell.bIsAlwaysLoaded = Cell->IsAlwaysLoaded();
 						StreamingCell.bIsSpatiallyLoaded = Cell->IsSpatiallyLoaded();
 						StreamingCell.DataLayers = Cell->GetDataLayers();
-						StreamingCell.CellPackage = FName(Cell->GetName());
+						StreamingCell.CellPackage = Cell->GetLevelPackageName();
 
 						if (DataLayerManager)
 						{
@@ -277,6 +277,28 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 
 	return false;
 }
+
+TMap<FName, TArray<FName>> FStreamingDescriptor::GenerateWorldPluginPackagesList(UWorld* InWorld)
+{
+	TMap<FName, TArray<FName>> PluginPackages;
+
+	FStreamingDescriptor Descriptor;
+	FStreamingDescriptor::GenerateStreamingDescriptor(InWorld, Descriptor);
+
+	for (FStreamingDescriptor::FStreamingGrid& Grid : Descriptor.StreamingGrids)
+	{
+		for (FStreamingDescriptor::FStreamingCell& Cell : Grid.StreamingCells)
+		{
+			FName PluginName = FName(FPathViews::GetMountPointNameFromPath(Cell.CellPackage.ToString()));
+			FName PackageName = Cell.CellPackage;
+
+			PluginPackages.FindOrAdd(PluginName).Add(PackageName);
+		}
+	}
+
+	return PluginPackages;
+}
+
 
 };
 

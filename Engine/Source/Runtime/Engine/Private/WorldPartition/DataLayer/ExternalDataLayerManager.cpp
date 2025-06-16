@@ -824,6 +824,11 @@ bool UExternalDataLayerManager::UnregisterExternalDataLayerInstance(UExternalDat
 	return true;
 }
 
+URuntimeHashExternalStreamingObjectBase* UExternalDataLayerManager::GetExternalStreamingObjectForDataLayerAsset(const UExternalDataLayerAsset* InAsset) const
+{
+	return ExternalStreamingObjects.FindChecked(InAsset);
+}
+
 void UExternalDataLayerManager::ForEachExternalStreamingObjects(TFunctionRef<bool(URuntimeHashExternalStreamingObjectBase*)> Func) const
 {
 	for (auto& [ExternalDataLayerAsset, ExternalStreamingObject] : ExternalStreamingObjects)

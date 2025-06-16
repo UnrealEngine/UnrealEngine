@@ -86,6 +86,7 @@ private:
 	UE_API FString GetActorPackageName(const UExternalDataLayerAsset* InExternalDataLayerAsset, const ULevel* InDestinationLevel, const FString& InActorPath) const;
 	UE_API URuntimeHashExternalStreamingObjectBase* CreateExternalStreamingObjectUsingStreamingGeneration(const UExternalDataLayerAsset* InExternalDataLayerAsset);
 	bool HasInjectedExternalDataLayerAssets() const { return InjectedExternalDataLayerAssets.Num() > 0; }
+	UE_API URuntimeHashExternalStreamingObjectBase* GetExternalStreamingObjectForDataLayerAsset(const UExternalDataLayerAsset* InAsset) const;
 
 	// Used for PIE/-game
 	UE_API void PrepareEditorGameWorld();
@@ -130,6 +131,7 @@ private:
 	friend class UContentBundleEditingSubmodule;
 	friend class UWorldPartitionRuntimeLevelStreamingCell;
 	friend class UGameFeatureActionConvertContentBundleWorldPartitionBuilder;
+	friend struct FWorldPartitionUtils;
 };
 
 #undef UE_API

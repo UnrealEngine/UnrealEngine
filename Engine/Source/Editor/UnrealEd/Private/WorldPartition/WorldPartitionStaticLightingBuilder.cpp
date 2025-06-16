@@ -628,8 +628,19 @@ void FStaticLightingDescriptors::InitializeFromWorld(UWorld* InWorld)
 	{
 		for (FStreamingDescriptor::FStreamingCell& Cell : Grid.StreamingCells)
 		{
-			FLightingCellDesc& CellDesc = LightingCellsDescs.Add(Cell.CellPackage);
-			CellDesc.CellLevelPackage = Cell.CellPackage;
+			FString CellPackageNameStr = Cell.CellPackage.ToString();
+			
+			// Trim the path only keep the name
+			int32 LastSlash = 0;
+			if (CellPackageNameStr.FindLastChar('/', LastSlash))
+			{
+				CellPackageNameStr.RightChopInline(LastSlash + 1);
+			}
+
+			FName CellPackageName(CellPackageNameStr);
+
+			FLightingCellDesc& CellDesc = LightingCellsDescs.Add(CellPackageName);
+			CellDesc.CellLevelPackage = CellPackageName;
 			CellDesc.Bounds = Cell.Bounds;
 			CellDesc.DataLayers = Cell.DataLayers;
 			CellDesc.RuntimeGrid = Grid.Name;
@@ -638,7 +649,7 @@ void FStaticLightingDescriptors::InitializeFromWorld(UWorld* InWorld)
 			{
 				check(!ActorGuidsToDesc.Find(Actor.ActorGuid));
 
-				UE_LOG(LogWorldPartitionStaticLightingBuilder, Verbose, TEXT("Discovered ActorInstance Guid %s, Cell %s / Grid %s"), *Actor.ActorGuid.ToString(), *Cell.CellPackage.ToString(), *Grid.Name.ToString());
+				UE_LOG(LogWorldPartitionStaticLightingBuilder, Verbose, TEXT("Discovered ActorInstance Guid %s, Cell %s / Grid %s"), *Actor.ActorGuid.ToString(), *CellPackageNameStr, *Grid.Name.ToString());
 
 				FLightingActorDesc& LightingActorDesc = ActorGuidsToDesc.Add(Actor.ActorGuid);
 				LightingActorDesc.ActorGuid = Actor.ActorGuid;
@@ -777,14 +788,9 @@ bool FStaticLightingDescriptors::CreateAndUpdateActors()
 			if (!DataActor)
 			{
 				// Generate Actor Name/Label
-
-				// Trim path from CellLevelPackage 
 				FString CellPackageName = CellDesc.CellLevelPackage.ToString();
 				int32 LastSlash = 0;
-				if (CellPackageName.FindLastChar('/', LastSlash))
-				{
-					CellPackageName.RightChopInline(LastSlash+1);
-				}
+				check(!CellPackageName.FindLastChar('/', LastSlash))
 				
 				FString DataActorName = FString::Printf(TEXT("%s_MapBuildData_%s"), *World->GetName(), *CellPackageName);
 

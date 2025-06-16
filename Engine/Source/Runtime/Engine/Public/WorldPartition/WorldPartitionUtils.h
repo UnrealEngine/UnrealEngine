@@ -16,6 +16,7 @@ class IWorldPartitionCell;
 class FWorldPartitionCookPackageContext;
 struct FWorldPartitionStreamingQuerySource;
 class AActor;
+class URuntimeHashExternalStreamingObjectBase;
 
 struct FWorldPartitionUtils
 {
@@ -38,6 +39,7 @@ struct FWorldPartitionUtils
 	private:
 		ENGINE_API bool SimulateCook(const FSimulateCookSessionParams& Params);
 
+		TArray<TObjectPtr<URuntimeHashExternalStreamingObjectBase>> InjectedStreamingObjects;
 		FWorldPartitionCookPackageContext* CookContext;
 		TWeakObjectPtr<UWorldPartition> WorldPartition;
 	};

@@ -8,6 +8,8 @@
 #include "WorldPartition/Cook/WorldPartitionCookPackageContext.h"
 #include "WorldPartition/ContentBundle/ContentBundleEditor.h"
 #include "WorldPartition/ContentBundle/ContentBundleWorldSubsystem.h"
+#include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
 #include "WorldPartition/WorldPartitionLog.h"
 #include "Engine/World.h"
 
@@ -62,7 +64,21 @@ bool FWorldPartitionUtils::FSimulateCookedSession::SimulateCook(const FSimulateC
 	{
 		if (ContentBundle->HasCookedContent())
 		{
-			WorldPartition->RuntimeHash->InjectExternalStreamingObject(ContentBundle->GetStreamingObject());
+			URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject = ContentBundle->GetStreamingObject();
+			WorldPartition->RuntimeHash->InjectExternalStreamingObject(ExternalStreamingObject);
+			InjectedStreamingObjects.Add(ExternalStreamingObject);
+		}
+	}
+
+	// Simulate EDL injection
+	UExternalDataLayerManager* EDLManager = WorldPartition->GetExternalDataLayerManager();
+	for (const UDataLayerInstance* Instance : WorldPartition->GetWorld()->GetDataLayerManager()->GetDataLayerInstances())
+	{	
+		if (const UExternalDataLayerInstance* ExternalInstance = Cast<const UExternalDataLayerInstance>(Instance))
+		{
+			URuntimeHashExternalStreamingObjectBase* EDLStreamingObject = EDLManager->GetExternalStreamingObjectForDataLayerAsset(CastChecked<const UExternalDataLayerAsset>(ExternalInstance->GetAsset()));
+			WorldPartition->RuntimeHash->InjectExternalStreamingObject(EDLStreamingObject);
+			InjectedStreamingObjects.Add(EDLStreamingObject);
 		}
 	}
 
@@ -73,19 +89,13 @@ FWorldPartitionUtils::FSimulateCookedSession::~FSimulateCookedSession()
 {
 	if (CookContext)
 	{
-		// Simulate Content Bundles injection
-		TArray<TSharedPtr<FContentBundleEditor>> ContentBundles;
-		WorldPartition->GetWorld()->ContentBundleManager->GetEditorContentBundle(ContentBundles);
-		for (TSharedPtr<FContentBundleEditor>& ContentBundle : ContentBundles)
+		// Clean-up External Streaming Objects injection
+		for(URuntimeHashExternalStreamingObjectBase* InjectedStreamingObject : InjectedStreamingObjects)
 		{
-			if (ContentBundle->HasCookedContent())
-			{
-				URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject = ContentBundle->GetStreamingObject();
-				WorldPartition->RuntimeHash->RemoveExternalStreamingObject(ExternalStreamingObject);
-				// Trash external streaming object
-				ExternalStreamingObject->Rename(*MakeUniqueObjectName(GetTransientPackage(), URuntimeHashExternalStreamingObjectBase::StaticClass()).ToString(), GetTransientPackage(), REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
-			}
-		}
+			WorldPartition->RuntimeHash->RemoveExternalStreamingObject(InjectedStreamingObject);
+			// Trash external streaming object
+			InjectedStreamingObject->Rename(*MakeUniqueObjectName(GetTransientPackage(), URuntimeHashExternalStreamingObjectBase::StaticClass()).ToString(), GetTransientPackage(), REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
+		}		
 
 		WorldPartition->EndCook(*CookContext);
 		delete CookContext;
