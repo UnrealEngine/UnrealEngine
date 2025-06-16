@@ -58,7 +58,7 @@ namespace UE::PoseSearch
 			}
 			else
 			{
-				const TArray<FBlendSample>& BlendSamples = BlendSpace->GetBlendSamples();
+				const TConstArrayView<FBlendSample> BlendSamples = BlendSpace->GetBlendSamples();
 				for (int i = 0; i < BlendSamples.Num() - 1; ++i)
 				{
 					const FBlendSample& CurrSample = BlendSamples[i];
@@ -862,8 +862,6 @@ namespace UE::PoseSearch
 				ViewModelPtr->SetDisableReselection(AssetTreeNode->SourceAssetIdx, NewCheckboxState == ECheckBoxState::Checked ? true : false);
 
 				SkeletonView.Pin()->RefreshTreeView(false, true);
-
-				// no need to rebuild the SearchIndex (ViewModelPtr->BuildSearchIndex()), since bDisableReselection is a runtime only parameter
 			}
 		}
 	}

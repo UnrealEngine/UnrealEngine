@@ -199,7 +199,7 @@ struct FSearchContext
 	const FPoseIndicesHistory* GetPoseIndicesHistory() const { return PoseIndicesHistory; }
 	
 	UE_API bool ArePoseHistoriesValid() const;
-	const TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>>& GetPoseHistories() const { return PoseHistories; }
+	TConstArrayView<const IPoseHistory*> GetPoseHistories() const { return PoseHistories; }
 	UE_API const IPoseHistory* GetPoseHistory(const FRole& Role) const;
 
 	float GetDesiredPermutationTimeOffset() const { return DesiredPermutationTimeOffset; }

@@ -231,7 +231,7 @@ FReply SCostTimelineView::OnMouseMove(const FGeometry& MyGeometry, const FPointe
 		const double TargetTime = RangeToScreen.LocalXToInput(HitPosition.X);
 
 		// Get curve value at given time
-		const TArray<FCurvePoint>& CurvePoints = BestCostView->CurveData->Points;
+		const TConstArrayView<FCurvePoint> CurvePoints = BestCostView->CurveData->Points;
 		const int32 NumPoints = CurvePoints.Num();
 
 		if (NumPoints > 0)

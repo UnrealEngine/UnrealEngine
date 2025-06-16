@@ -87,7 +87,7 @@ public:
 		}
 	}
 
-	bool AreLabelsEqualTo(const TArray<FText>& OtherLabels) const
+	bool AreLabelsEqualTo(const TConstArrayView<FText> OtherLabels) const
 	{
 		if (LabelToChannels.Num() != OtherLabels.Num())
 		{

@@ -66,8 +66,7 @@ public:
 	void PreviewForwardEnd();
 	const UPoseSearchInteractionAsset* GetInteractionAsset() const { return InteractionAssetPtr.Get(); }
 	void Tick(float DeltaSeconds);
-	const TArray<FInteractionAssetPreviewActor>& GetPreviewActors() const { return PreviewActors; }
-	TArray<FInteractionAssetPreviewActor>& GetPreviewActors() { return PreviewActors; }
+	TConstArrayView<FInteractionAssetPreviewActor> GetPreviewActors() const { return PreviewActors; }
 	TRange<double> GetPreviewPlayRange() const;
 	void SetPlayTime(float NewPlayTime, bool bInTickPlayTime);
 	float GetPlayTime() const { return PlayTime; }

@@ -187,7 +187,7 @@ namespace UE::AnimNext
 #endif
 
 		bool bIsInteraction = false;
-		const TArray<FPoseSearchInteractionAvailability>& Availabilities = SharedData->GetAvailabilities(Binding);
+		const TArrayView<const FPoseSearchInteractionAvailability> Availabilities = SharedData->GetAvailabilities(Binding);
 		if (!Availabilities.IsEmpty())
 		{
 			// WIP motion matched interactions

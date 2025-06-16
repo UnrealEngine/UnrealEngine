@@ -12,7 +12,7 @@
 #include "Chooser/Internal/Chooser.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
-#include "StructUtils/InstancedStruct.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreDelegates.h"
 #if ENABLE_ANIM_DEBUG
 #include "Misc/FileHelper.h"
@@ -29,9 +29,9 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "ScopedTransaction.h"
 #include "Serialization/BulkDataRegistry.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/NoExportTypes.h"
 #include "UObject/PackageReload.h"
-#include "Interfaces/ITargetPlatformManagerModule.h"
 
 #define LOCTEXT_NAMESPACE "PoseSearchDerivedData"
 
@@ -1946,7 +1946,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 								}
 								else
 								{
-									const TArray<FBlendSample>& BlendSamples = BlendSpace->GetBlendSamples();
+									const TConstArrayView<FBlendSample> BlendSamples = BlendSpace->GetBlendSamples();
 									for (int i = 0; i < BlendSamples.Num() - 1; ++i)
 									{
 										const FBlendSample& CurrSample = BlendSamples[i];
