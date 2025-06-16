@@ -221,28 +221,12 @@ public:
 	 * @param Filter filter to apply to the assets in the AssetRegistry
 	 * @param PackageNamesToSkip explicit list of packages to skip, because they were already added
 	 * @param Callback function to call for each asset data enumerated
-	 * @param bARFiltering Whether to apply filtering from UE::AssetRegistry::FFiltering (false by default)
-	 */
-	UE_DEPRECATED(5.5, "Use EnumerateAssets with InEnumerateFlags instead.")
-	ASSETREGISTRY_API bool EnumerateAssets(const FARCompiledFilter& Filter, const TSet<FName>& PackageNamesToSkip,
-		TFunctionRef<bool(const FAssetData&)> Callback, bool bARFiltering) const;
-	ASSETREGISTRY_API bool EnumerateAssets(const FARCompiledFilter& Filter, const TSet<FName>& PackageNamesToSkip,
-		TFunctionRef<bool(const FAssetData&)> Callback) const;
-
-	/**
-	 * Enumerate asset data for all assets that match the filter.
-	 * Assets returned must satisfy every filter component if there is at least one element in the component's array.
-	 * Assets will satisfy a component if they match any of the elements in it.
-	 *
-	 * @param Filter filter to apply to the assets in the AssetRegistry
-	 * @param PackageNamesToSkip explicit list of packages to skip, because they were already added
-	 * @param Callback function to call for each asset data enumerated
 	 * @param InEnumerateFlags flags to control enumeration and filtering.
 	 *        @see EEnumerateAssetsFlags.
 	 */
 	ASSETREGISTRY_API bool EnumerateAssets(const FARCompiledFilter& Filter, const TSet<FName>& PackageNamesToSkip, 
 		TFunctionRef<bool(const FAssetData&)> Callback,
-		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags) const;
+		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets) const;
 
 	/**
 	 * Gets asset data for all assets in the registry state.
@@ -259,27 +243,14 @@ public:
 	 *
 	 * @param PackageNamesToSkip explicit list of packages to skip, because they were already added
 	 * @param Callback function to call for each asset data enumerated
-	 * @param bARFiltering Whether to apply filtering from UE::AssetRegistry::FFiltering (false by default)
-	 */
-	UE_DEPRECATED(5.5, "Use EnumerateAllAssets with InEnumerateFlags instead.")
-	ASSETREGISTRY_API bool EnumerateAllAssets(const TSet<FName>& PackageNamesToSkip,
-		TFunctionRef<bool(const FAssetData&)> Callback, bool bARFiltering) const;
-	ASSETREGISTRY_API void EnumerateAllAssets(TFunctionRef<void(const FAssetData&)> Callback) const;
-	ASSETREGISTRY_API bool EnumerateAllAssets(const TSet<FName>& PackageNamesToSkip,
-		TFunctionRef<bool(const FAssetData&)> Callback) const;
-
-	/**
-	 * Enumerates asset data for all assets in the registry state.
-	 *
-	 * @param PackageNamesToSkip explicit list of packages to skip, because they were already added
-	 * @param Callback function to call for each asset data enumerated
 	 * @param InEnumerateFlags flags to control enumeration and filtering.
 	 *        @see EEnumerateAssetsFlags.
 	 */
 	ASSETREGISTRY_API bool EnumerateAllAssets(const TSet<FName>& PackageNamesToSkip,
 		TFunctionRef<bool(const FAssetData&)> Callback,
-		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags) const;
-	
+		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets) const;
+	ASSETREGISTRY_API void EnumerateAllAssets(TFunctionRef<void(const FAssetData&)> Callback) const;
+
 
 	/**
 	 * Calls the callback with the LongPackageName of each path that has assets as direct children.
@@ -374,15 +345,11 @@ public:
 	const FAssetData* GetAssetByObjectPath(const UE::AssetRegistry::Private::FCachedAssetKey& Key) const;
 
 	/**
-	 * Gets the asset data for the specified package name
+	 * Enumerates the asset datas for the specified package name
 	 *
 	 * @param PackageName the path of the package to be looked up
-	 * @return an array of AssetData*, empty if nothing found
+	 * Calls the callback once for each AssetData* in the package; callback is not called if nothing found.
 	 */
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	UE_DEPRECATED(5.5, "Use EnumerateAssetsByPackageName or CopyAssetsByPackageName instead.")
-	TArrayView<FAssetData const* const> GetAssetsByPackageName(const FName PackageName) const;
-#endif
 	void EnumerateAssetsByPackageName(const FName PackageName,
 		TFunctionRef<bool(const FAssetData* AssetData)> Callback) const;
 	/** Gets the array of AssetData pointers for the package; does not copy the AssetDatas, just the pointers. */
@@ -393,15 +360,11 @@ public:
 		TFunctionRef<bool(const FAssetData* AssetData)> Callback) const;
 
 	/**
-	 * Gets the asset data for the specified asset class
+	 * Enumerates the asset datas for the specified asset class
 	 *
 	 * @param ClassPathName the class path name of the assets to look for
-	 * @return An array of AssetData*, empty if nothing found
+	 * Calls the callback once with each AssetData*, callback is not called if nothing found
 	 */
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	UE_DEPRECATED(5.5, "Use EnumerateAssetsByClassPathName instead.")
-	const TArray<const FAssetData*>& GetAssetsByClassPathName(const FTopLevelAssetPath ClassPathName) const;
-#endif
 	void EnumerateAssetsByClassPathName(const FTopLevelAssetPath ClassPathName,
 		TFunctionRef<bool(const FAssetData* AssetData)> Callback) const;
 
@@ -416,21 +379,10 @@ public:
 	bool ContainsTag(FName TagName) const;
 
 	/**
-	 * Gets the asset data for the specified asset tag
+	 * Enumerates the asset datas with the specified asset tag
 	 *
 	 * @param TagName the tag name to search for
-	 * @return An array of AssetData*, empty if nothing found
-	 */
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	UE_DEPRECATED(5.5, "Use EnumerateAssetsByTagName instead.")
-	const TArray<const FAssetData*>& GetAssetsByTagName(const FName TagName) const;
-#endif
-
-	/**
-	 * Enumerates the asset data for the specified asset tag
-	 *
-	 * @param TagName the tag name to search for
-	 * @param Callback the function called for each asset data
+	 * Callst he callback once with each AssetData*, callback is not called if nothing found
 	 */
 	ASSETREGISTRY_API void EnumerateAssetsByTagName(const FName TagName,
 		TFunctionRef<bool(const FAssetData* AssetData)> Callback) const;
@@ -443,18 +395,6 @@ public:
 	 */
 	ASSETREGISTRY_API void EnumerateTagToAssetDatas(
 		TFunctionRef<bool(FName TagName, IAssetRegistry::FEnumerateAssetDatasFunc EnumerateAssets)> Callback) const;
-
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	/** Returns const version of internal ObjectPath->AssetData map for fast iteration */
-	UE_DEPRECATED(5.5, "FAssetDataMap is a complicated implementation detail of FAssetRegistryState. Use the enumeration functions on FAssetRegistryState instead of using it directly.")
-	const FConstAssetDataMap& GetAssetDataMap() const;
-#endif
-
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	/** Returns const version of internal Tag->AssetDatas map for fast iteration */
-	UE_DEPRECATED(5.5, "Use EnumerateTags or EnumerateTagToAssetDatas instead.")
-	const TMap<FName, const TArray<const FAssetData*>> GetTagToAssetDatasMap() const;
-#endif
 
 	/** Returns const version of internal PackageName->PackageData map for fast iteration */
 	const TMap<FName, const FAssetPackageData*>& GetAssetPackageDataMap() const;
@@ -874,18 +814,6 @@ inline FAssetData* FAssetRegistryState::GetMutableAssetByObjectPath(
 	return FoundAsset ? *FoundAsset : nullptr;
 }
 
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-inline TArrayView<FAssetData const* const> FAssetRegistryState::GetAssetsByPackageName(const FName PackageName) const
-{
-	if (const TArray<FAssetData*, TInlineAllocator<1>>*FoundAssetArray = CachedAssetsByPackageName.Find(PackageName))
-	{
-		return MakeArrayView(*FoundAssetArray);
-	}
-
-	return TArrayView<FAssetData* const>();
-}
-#endif
-
 inline void FAssetRegistryState::EnumerateAssetsByPackageName(const FName PackageName,
 	TFunctionRef<bool(const FAssetData* AssetData)> Callback) const
 {
@@ -990,21 +918,6 @@ inline void FAssetRegistryState::EnumerateMutableAssetsByPackagePath(FName LongP
 #endif
 }
 
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-inline const TArray<const FAssetData*>& FAssetRegistryState::GetAssetsByClassPathName(
-	const FTopLevelAssetPath ClassPathName) const
-{
-	static TArray<const FAssetData*> InvalidArray;
-	const TArray<FAssetData*>* FoundAssetArray = CachedAssetsByClass.Find(ClassPathName);
-	if (FoundAssetArray)
-	{
-		return reinterpret_cast<const TArray<const FAssetData*>&>(*FoundAssetArray);
-	}
-
-	return InvalidArray;
-}
-#endif
-
 inline void FAssetRegistryState::EnumerateAssetsByClassPathName(
 	const FTopLevelAssetPath ClassPathName, TFunctionRef<bool(const FAssetData* AssetData)> Callback) const
 {
@@ -1055,32 +968,6 @@ inline bool FAssetRegistryState::ContainsTag(FName TagName) const
 	return CachedClassesByTag.Contains(TagName);
 #endif
 }
-
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-inline const TArray<const FAssetData*>& FAssetRegistryState::GetAssetsByTagName(const FName TagName) const
-{
-	ensureMsgf(false, TEXT("GetAssetsByTagName has been deprecated. Please use EnumerateAssetsByTagName"));
-	static TArray<const FAssetData*> InvalidArray;
-	return InvalidArray;
-}
-#endif
-
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-inline const FAssetRegistryState::FConstAssetDataMap& FAssetRegistryState::GetAssetDataMap() const
-{
-	return reinterpret_cast<const FConstAssetDataMap&>(CachedAssets);
-}
-#endif
-
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-inline const TMap<FName, const TArray<const FAssetData*>> FAssetRegistryState::GetTagToAssetDatasMap() const
-{
-	ensureMsgf(false,
-		TEXT("GetTagToAssetDatasMap has been deprecated. Please use EnumerateTags or EnumerateTagToAssetDatas"));
-	static TMap<FName, const TArray<const FAssetData*>> InvalidMap;
-	return InvalidMap;
-}
-#endif
 
 inline const TMap<FName, const FAssetPackageData*>& FAssetRegistryState::GetAssetPackageDataMap() const
 {

@@ -364,32 +364,14 @@ public:
 	 *
 	 * @param Filter filter to apply to the assets in the AssetRegistry
 	 * @param Callback function to call for each asset data enumerated
-	 * @param bSkipARFilteredAssets If true, skips Objects that return true for IsAsset but are not assets in the current platform.
-	 */
-	UE_DEPRECATED(5.5, "Use EnumerateAssets with InEnumerateFlags instead.")
-	virtual bool EnumerateAssets(const FARFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback,
-		bool bSkipARFilteredAssets) const = 0;
-	UE_DEPRECATED(5.5, "Use EnumerateAssets with InEnumerateFlags instead.")
-	virtual bool EnumerateAssets(const FARCompiledFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback,
-		bool bSkipARFilteredAssets) const = 0;
-
-	/**
-	 * Enumerate asset data for all assets that match the filter.
-	 * Assets returned must satisfy every filter component if there is at least one element in the component's array.
-	 * Assets will satisfy a component if they match any of the elements in it.
-	 *
-	 * @param Filter filter to apply to the assets in the AssetRegistry
-	 * @param Callback function to call for each asset data enumerated
 	 * @param InEnumerateFlags flags to control enumeration and filtering.
 	 *        @see EEnumerateAssetsFlags.
 	 * @return False if filter is invalid, otherwise true.
 	 */
-	virtual bool EnumerateAssets(const FARFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback) const = 0;
-	virtual bool EnumerateAssets(const FARCompiledFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback) const = 0;
 	virtual bool EnumerateAssets(const FARFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback,
-		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags) const = 0;
+		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::None) const = 0;
 	virtual bool EnumerateAssets(const FARCompiledFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback,
-		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags) const = 0;
+		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::None) const = 0;
 
 	UE_DEPRECATED(5.6, "Asset path FNames have been deprecated, use Soft Object Path instead.")
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="AssetRegistry", meta=(DeprecatedFunction="Note", DeprecationMessage="Use other version that takes a SoftObjectPath"))
@@ -462,18 +444,6 @@ public:
 	virtual bool GetAllAssets(TArray<FAssetData>& OutAssetData, bool bIncludeOnlyOnDiskAssets = false) const = 0;
 
 	/**
-	 * Enumerate asset data for all assets in the registry.
-	 * This method may be slow, use a filter if possible to avoid iterating over the entire registry.
-	 *
-	 * @param Callback function to call for each asset data enumerated
-	 * @param bIncludeOnlyOnDiskAssets If true, use only DiskGatheredData, do not calculate from UObjects.
-	 *        @see IAssetRegistry class header for bIncludeOnlyOnDiskAssets.
-	 */
-	UE_DEPRECATED(5.5, "Use EnumerateAllAssets with InEnumerateFlags instead.")
-	virtual bool EnumerateAllAssets(TFunctionRef<bool(const FAssetData&)> Callback,
-		bool bIncludeOnlyOnDiskAssets) const = 0;
-
-	/**
 	 * Enumerate asset data for all assets currently cached in the asset registry. 
 	 * This method may be slow, use a filter if possible to avoid iterating over the entire registry.
 	 * 
@@ -481,9 +451,8 @@ public:
 	 * @param InEnumerateFlags flags to control enumeration and filtering.
 	 *        @see IAssetRegistry class header for EEnumerateAssetsFlags.
 	 */
-	virtual bool EnumerateAllAssets(TFunctionRef<bool(const FAssetData&)> Callback) const = 0;
 	virtual bool EnumerateAllAssets(TFunctionRef<bool(const FAssetData&)> Callback,
-		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags) const = 0;
+		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::None) const = 0;
 
 	/**
 	 * Gets the LongPackageName for all packages with the given PackageName.
@@ -903,8 +872,6 @@ public:
 	 * SavePackage.
 	 */
 	virtual void AssetUpdateTags(UObject* Object, EAssetRegistryTagsCaller Caller) = 0;
-	UE_DEPRECATED(5.4, "Call AssetUpdateTags with EAssetRegistryTagsCaller::Fast")
-	virtual void AssetFullyUpdateTags(UObject* Object) = 0;
 
 	/** Informs the asset registry that a Verse file has been created on disk */
 	virtual bool VerseCreated(const FString& FilePathOnDisk) = 0;
@@ -1115,14 +1082,6 @@ public:
 	/** Load FAssetData from the specified package filename */
 	virtual void LoadPackageRegistryData(const FString& PackageFilename, FLoadPackageRegistryData& InOutData) const = 0;
 
-	/**
-	 * Enumerate all pairs in State->TagToAssetDataMapAssetRegistry and call a callback on each pair.
-	 * To avoid copies, the callback is called from within the ReadLock.
-	 * DO NOT CALL AssetRegistry functions from the callback; doing so will create a deadlock.
-	 */
-	UE_DEPRECATED(5.5, "ReadLockEnumerateTagToAssetDatas with TArray has been deprecated. Use ReadLockEnumerateTagToAssetDatas with EnumerateAssets callback instead.")
-	virtual void ReadLockEnumerateTagToAssetDatas(TFunctionRef<void(FName TagName, const TArray<const FAssetData*>& Assets)> Callback) const = 0;
-
 	typedef TFunctionRef<bool(const FAssetData* AssetData)> FAssetDataFunc;
 	typedef TFunctionRef<bool(FAssetDataFunc AssetCallback)> FEnumerateAssetDatasFunc;
 
@@ -1258,9 +1217,6 @@ namespace UE::AssetRegistry
 		int64 AssetRegistryDependencyDataSize = 0;
 	};
 	ASSETREGISTRY_API bool ReadPackageDataDependencies(FReadPackageDataDependenciesArgs& Args);
-	UE_DEPRECATED(5.5, "Use version that takes FReadPackageDataArgs")
-	ASSETREGISTRY_API bool ReadPackageDataDependencies(FArchive& BinaryArchive, TBitArray<>& OutImportUsedInGame,
-		TBitArray<>& OutSoftPackageUsedInGame);
 
 	/**
 	 * Given a list of packages, gather the most important assets for each package.

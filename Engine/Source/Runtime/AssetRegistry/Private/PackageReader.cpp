@@ -1848,13 +1848,6 @@ namespace UE::AssetRegistry
 		return true;
 	}
 
-	bool ReadPackageDataDependencies(FArchive& BinaryArchive, TBitArray<>& OutImportUsedInGame, TBitArray<>& OutSoftPackageUsedInGame)
-	{
-		UE_LOG(LogAssetRegistry, Error,
-			TEXT("This version of ReadPackageDataDependencies is no longer supported since it does not include enough information to know the package's AssetRegistryVersion. Read will be marked as failed."));
-		return false;
-	}
-
 	// See the corresponding WriteAssetRegistryPackageData defined in SavePackageUtilities.cpp in CoreUObject module
 	bool ReadPackageDataDependencies(FReadPackageDataDependenciesArgs& Args)
 	{

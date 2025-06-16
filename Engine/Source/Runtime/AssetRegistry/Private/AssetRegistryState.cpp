@@ -1297,22 +1297,6 @@ void FilterAssetsByCachedClassesByTag(TArray<const FAssetData*>& InOutResults,
 } // namespace UE::AssetRegistry::Private
 
 bool FAssetRegistryState::EnumerateAssets(const FARCompiledFilter& Filter, const TSet<FName>& PackageNamesToSkip,
-	TFunctionRef<bool(const FAssetData&)> Callback, bool bSkipARFilteredAssets) const
-{
-	const UE::AssetRegistry::EEnumerateAssetsFlags Flags = bSkipARFilteredAssets
-		? UE::AssetRegistry::EEnumerateAssetsFlags::None
-		: UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets;
-	return EnumerateAssets(Filter, PackageNamesToSkip, Callback, Flags);
-}
-
-bool FAssetRegistryState::EnumerateAssets(const FARCompiledFilter& Filter, const TSet<FName>& PackageNamesToSkip,
-	TFunctionRef<bool(const FAssetData&)> Callback) const
-{
-	return EnumerateAssets(Filter, PackageNamesToSkip, Callback,
-		UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets);
-}
-
-bool FAssetRegistryState::EnumerateAssets(const FARCompiledFilter& Filter, const TSet<FName>& PackageNamesToSkip,
 	TFunctionRef<bool(const FAssetData&)> Callback, UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags) const
 {
 	using namespace UE::AssetRegistry::Private;
@@ -1533,22 +1517,6 @@ bool FAssetRegistryState::GetAllAssets(const TSet<FName>& PackageNamesToSkip, TA
 		return true;
 	},
 	EnumerateFlags);
-}
-
-bool FAssetRegistryState::EnumerateAllAssets(const TSet<FName>& PackageNamesToSkip,
-	TFunctionRef<bool(const FAssetData&)> Callback, bool bSkipARFilteredAssets) const
-{
-	const UE::AssetRegistry::EEnumerateAssetsFlags EnumerateFlags = bSkipARFilteredAssets
-		? UE::AssetRegistry::EEnumerateAssetsFlags::None
-		: UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets;
-	return EnumerateAllAssets(PackageNamesToSkip, Callback, EnumerateFlags);
-}
-
-bool FAssetRegistryState::EnumerateAllAssets(const TSet<FName>& PackageNamesToSkip,
-	TFunctionRef<bool(const FAssetData&)> Callback) const
-{
-	return EnumerateAllAssets(PackageNamesToSkip, Callback,
-		UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets);
 }
 
 void FAssetRegistryState::EnumerateAllAssets(TFunctionRef<void(const FAssetData&)> Callback) const
