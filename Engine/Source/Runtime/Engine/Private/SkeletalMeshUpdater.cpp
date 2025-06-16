@@ -15,7 +15,7 @@ static FAutoConsoleVariableRef CVarUseSkeletalMeshUpdater(
 	TEXT(" 1: Use the skeletal mesh updater system, which processes and parallelizes the skeletal mesh work more efficiently. (default)\n"),
 	ECVF_Default);
 
-int32 GSkeletalMeshDynamicDataPoolBudget = 256;
+int32 GSkeletalMeshDynamicDataPoolBudget = 4 * 1024;
 static FAutoConsoleVariableRef CVarSkeletalMeshDynamicDataPoolSize(
 	TEXT("r.SkeletalMesh.DynamicDataPoolBudget"),
 	GSkeletalMeshDynamicDataPoolBudget,
@@ -29,7 +29,7 @@ bool FSkeletalMeshUpdater::IsEnabled()
 
 int64 FSkeletalMeshDynamicDataPool::GetPoolBudget()
 {
-	return GSkeletalMeshDynamicDataPoolBudget * 1024;
+	return FMath::Max(0, GSkeletalMeshDynamicDataPoolBudget * 1024);
 }
 
 ///////////////////////////////////////////////////////////////////////////////

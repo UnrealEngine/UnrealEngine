@@ -27,24 +27,23 @@ static FAutoConsoleVariableRef CVarSkeletalMeshThrottleNaniteRayTracingUpdates(
 
 int32 FDynamicSkelMeshObjectDataNanite::Reset()
 {
-	int32 Size = 0;
+	int32 Size = sizeof(FDynamicSkelMeshObjectDataNanite);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	ComponentSpaceTransforms.Reset();
-	Size += ComponentSpaceTransforms.Max();
+	Size += ComponentSpaceTransforms.GetAllocatedSize();
 #endif
 
+	PreviousReferenceToLocal.Empty();
+
 	ReferenceToLocal.Reset();
-	Size += ReferenceToLocal.Max();
+	Size += ReferenceToLocal.GetAllocatedSize();
 
 	PreviousBoneTransforms.Reset();
-	Size += PreviousBoneTransforms.Max();
-
-	PreviousReferenceToLocal.Reset();
-	Size += PreviousReferenceToLocal.Max();
+	Size += PreviousBoneTransforms.GetAllocatedSize();
 
 	CurrentBoneTransforms.Reset();
-	Size += CurrentBoneTransforms.Max();
+	Size += CurrentBoneTransforms.GetAllocatedSize();
 
 	return Size;
 }
@@ -142,7 +141,6 @@ void FDynamicSkelMeshObjectDataNanite::BuildBoneTransforms(FDynamicSkelMeshObjec
 	{
 		PreviousBoneTransforms.AddUninitialized(PreviousReferenceToLocal.Num());
 		TransposeTransforms(PreviousBoneTransforms.GetData(), PreviousReferenceToLocal.GetData(), PreviousReferenceToLocal.Num());
-		PreviousReferenceToLocal.Empty();
 	}
 
 	if (PreviousBoneTransforms.IsEmpty())

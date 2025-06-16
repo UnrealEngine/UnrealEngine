@@ -163,9 +163,8 @@ public:
 	void Trim()
 	{
 		int32 PoolBucketIndex = 0;
-		bool bPoolEmpty = false;
 
-		while (!bPoolEmpty && NumFreeBytes.load(std::memory_order_relaxed) > GetPoolBudget())
+		while (NumFreeBytes.load(std::memory_order_relaxed) > GetPoolBudget())
 		{
 			int32 NumFreeItemBytes = 0;
 
@@ -177,7 +176,6 @@ public:
 				DynamicDataType* DynamicData = GetBucket(PoolBucketIndex).Pop();
 				if (!DynamicData)
 				{
-					bPoolEmpty = true;
 					break;
 				}
 				NumFreeItemBytes += DynamicData->PoolBucketSize;
@@ -186,9 +184,13 @@ public:
 
 			if (NumFreeItemBytes > 0)
 			{
+#if COUNTERSTRACE_ENABLED
+				AddStatsMemory(PoolBucketIndex, -NumFreeItemBytes);
+#endif
 				NumFreeBytes.fetch_sub(NumFreeItemBytes, std::memory_order_relaxed);
-				PoolBucketIndex = (PoolBucketIndex + 1) % NumPoolBuckets;
 			}
+
+			PoolBucketIndex = (PoolBucketIndex + 1) % NumPoolBuckets;
 		}
 	}
 

@@ -2613,17 +2613,20 @@ int32 FDynamicSkelMeshObjectDataGPUSkin::Reset()
 #endif
 	LocalToWorld = FMatrix::Identity;
 
-	int32 Size = 0;
+	PreviousReferenceToLocal.Empty();
+	PreviousReferenceToLocalForRayTracing.Empty();
+
+	int32 Size = sizeof(FDynamicSkelMeshObjectDataGPUSkin);
 
 	ReferenceToLocal.Reset();
-	Size += ReferenceToLocal.Max();
+	Size += ReferenceToLocal.GetAllocatedSize();
 
 	ReferenceToLocalForRayTracing.Reset();
-	Size += ReferenceToLocalForRayTracing.Max();
+	Size += ReferenceToLocalForRayTracing.GetAllocatedSize();
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	MeshComponentSpaceTransforms.Reset();
-	Size += MeshComponentSpaceTransforms.Max();
+	Size += MeshComponentSpaceTransforms.GetAllocatedSize();
 #endif
 
 	return Size;
