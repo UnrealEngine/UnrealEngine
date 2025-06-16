@@ -1563,6 +1563,11 @@ TSharedPtr<TSplineInterface<FVector>> FSpline::GetSplineInterface() const
 	return nullptr;
 }
 
+bool FSpline::IsEnabledStatic()
+{
+	return UE::Spline::GImplementation != 0;
+}
+
 #if WITH_EDITOR
 void FSpline::OnSplineImplementationChanged()
 {

@@ -184,6 +184,11 @@ private:
 	void OnSplineImplementationChanged();
 	FDelegateHandle OnSplineImplementationChangedHandle;
 #endif
+
+public:
+
+	// True if a given FSpline will actually be implemented when instantiated.
+	static bool IsEnabledStatic();
 };
 
 template<>
