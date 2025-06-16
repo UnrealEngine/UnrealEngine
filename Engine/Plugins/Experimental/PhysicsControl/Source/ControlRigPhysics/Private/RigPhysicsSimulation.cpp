@@ -969,8 +969,13 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 
 	if (SolverComponent->TrackInputCounter > 0)
 	{
-		BodyData.MovementType = EPhysicsMovementType::Kinematic;
-		KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::IgnoreTarget;
+		// If the body is already kinematic, then we don't want to make it start ignoring a target.
+		// However, dynamic objects should avoid using a target if they are just tracking due to a reset.
+		if (BodyData.MovementType != EPhysicsMovementType::Kinematic)
+		{
+			BodyData.MovementType = EPhysicsMovementType::Kinematic;
+			KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::IgnoreTarget;
+		}
 	}
 
 	UpdateBodyFromModifierData(
@@ -982,7 +987,7 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 
 		// If the target is already in component space, then that's all we need
 		FTransform KinematicTargetCS;
-		switch (PhysicsComponent->KinematicTargetSpace)
+		switch (KinematicTargetSpace)
 		{
 		case ERigPhysicsKinematicTargetSpace::Component:
 		{
@@ -1007,7 +1012,7 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 			}
 			if (SourceKey.IsValid())
 			{
-				switch (PhysicsComponent->KinematicTargetSpace)
+				switch (KinematicTargetSpace)
 				{
 				case ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace:
 				{
@@ -1471,7 +1476,10 @@ void FRigPhysicsSimulation::UpdateControlPrePhysics(
 // Note that we read back into a target bone, which may have been specified explicitly, or will
 // otherwise default to the physics element parent.
 void FRigPhysicsSimulation::UpdatePostPhysics(
-	FRigPhysicsSolverComponent* SolverComponent, const float Alpha, const float DeltaTime)
+	FRigPhysicsSolverComponent* SolverComponent, 
+	const float                 Alpha, 
+	const float                 DeltaTime,
+	const bool                  bUsingFixedStep)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdatePostPhysics);
@@ -1579,13 +1587,30 @@ void FRigPhysicsSimulation::UpdatePostPhysics(
 		for (const FRigComponentKey& ComponentKey : SortedBodyComponentKeys)
 		{
 			const FRigBodyRecord& Record = *BodyRecords.Find(ComponentKey);
-			if (Record.ActorHandle && Record.TargetElementKey.IsValid())
+			if (Record.ActorHandle)
 			{
-				// Note that we set bAffectChildren = true (i.e. don't counter-animate
-				// children), so that attached animation bones will follow physics, but we
-				// rely on our bodies being sorted so we work out from the leaf nodes so as
-				// not to disturb previously set bodies.
-				Hierarchy->SetGlobalTransform(Record.TargetElementKey, Record.TargetComponentSpaceTM, false, true);
+				// Kinematic velocities will be incorrect when using a fixed timestep, because of
+				// the rewind. Overwrite them here, since we know exactly what they should be, in
+				// case they are subsequently made dynamic. This is particularly important when
+				// warming up velocities following a reset.
+				if (bUsingFixedStep && Record.ActorHandle->GetIsKinematic())
+				{
+					FVector V = ConvertComponentSpaceVectorToSimSpace(
+						SolverSettings, Record.SourceComponentSpaceVelocity);
+					FVector W = ConvertComponentSpaceVectorToSimSpace(
+						SolverSettings, Record.SourceComponentSpaceAngularVelocity);
+					Record.ActorHandle->SetLinearVelocity(V);
+					Record.ActorHandle->SetAngularVelocity(W);
+				}
+
+				if (Record.TargetElementKey.IsValid())
+				{
+					// Note that we set bAffectChildren = true (i.e. don't counter-animate
+					// children), so that attached animation bones will follow physics, but we
+					// rely on our bodies being sorted so we work out from the leaf nodes so as
+					// not to disturb previously set bodies.
+					Hierarchy->SetGlobalTransform(Record.TargetElementKey, Record.TargetComponentSpaceTM, false, true);
+				}
 			}
 		}
 	}
@@ -1703,7 +1728,7 @@ void FRigPhysicsSimulation::StepSimulation(
 	}
 
 	// Always do a read-back, even for zero Dt
-	UpdatePostPhysics(SolverComponent, FMath::Clamp(Alpha, 0.0f, 1.0f), PhysicsDeltaTime);
+	UpdatePostPhysics(SolverComponent, FMath::Clamp(Alpha, 0.0f, 1.0f), PhysicsDeltaTime, FixedTimeStep > 0);
 
 	if (SolverComponent->TrackInputCounter > 0)
 	{

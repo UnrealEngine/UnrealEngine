@@ -282,7 +282,8 @@ private:
 	void UpdatePostPhysics(
 		FRigPhysicsSolverComponent* SolverComponent, 
 		const float                 Alpha, 
-		const float                 DeltaTime);
+		const float                 DeltaTime,
+		const bool                  bUsingFixedStep);
 
 	void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
 
@@ -300,6 +301,9 @@ private:
 	// simulation space
 	FTransform ConvertComponentSpaceTransformToSimSpace(
 		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const;
+
+	FVector ConvertComponentSpaceVectorToSimSpace(
+		const FRigPhysicsSolverSettings& SolverSettings, const FVector& V) const;
 
 	// Converts a transform from the simulation space to component space (e.g. for writing back to
 	// the owning control rig)

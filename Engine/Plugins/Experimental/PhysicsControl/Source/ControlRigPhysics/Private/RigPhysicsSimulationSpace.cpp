@@ -71,6 +71,19 @@ FTransform FRigPhysicsSimulation::ConvertComponentSpaceTransformToSimSpace(
 }
 
 //======================================================================================================================
+FVector FRigPhysicsSimulation::ConvertComponentSpaceVectorToSimSpace(
+	const FRigPhysicsSolverSettings& SolverSettings, const FVector& V) const
+{
+	switch (SolverSettings.SimulationSpace)
+	{
+	case ERigPhysicsSimulationSpace::Component: return V;
+	case ERigPhysicsSimulationSpace::World:  return SimulationSpaceState.ComponentTM.TransformVector(V);
+	case ERigPhysicsSimulationSpace::SpaceBone: return SimulationSpaceState.BoneRelComponentTM.InverseTransformVector(V);
+	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return V;
+	}
+}
+
+//======================================================================================================================
 FTransform FRigPhysicsSimulation::ConvertSimSpaceTransformToComponentSpace(
 	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
 {

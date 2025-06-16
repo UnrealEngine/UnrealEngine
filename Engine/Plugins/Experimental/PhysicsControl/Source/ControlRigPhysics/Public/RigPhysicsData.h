@@ -345,14 +345,14 @@ struct FRigPhysicsSimulationSpaceSettings
 	// simulation state.
 	// A value of zero will disable this detection
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
-	float LinearAccelerationThresholdForTeleport = 10000;
+	float LinearAccelerationThresholdForTeleport = 100000;
 
 	// If the angular acceleration (deg/s/s) is above this threshold, the movement is treated as a teleport.
 	// The calculated accelerations and velocities will be set to zero, without resetting the
 	// simulation state.
 	// A value of zero will disable this detection
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
-	float AngularAccelerationThresholdForTeleport = 10000;
+	float AngularAccelerationThresholdForTeleport = 100000;
 
 	// If the linear position change is above this threshold, the movement is treated as a teleport.
 	// The calculated accelerations and velocities will be set to zero, without resetting the
@@ -547,9 +547,10 @@ struct FRigPhysicsSolverSettings
 
 	// If any kinematic object in the simulation exceeds this acceleration, we will reset the
 	// velocities of all objects in the simulation.This is to detect problems - for example if the
-	// target animation has teleports etc. Disabled when the value is zero.
+	// target animation has teleports etc. Disabled when the value is zero. A value of around 100000
+	// will typically be a good place to start.
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
-	float KinematicAccelerationThresholdForReset = 40000.0f;
+	float KinematicAccelerationThresholdForReset = 0.0f;
 };
 
 /**
