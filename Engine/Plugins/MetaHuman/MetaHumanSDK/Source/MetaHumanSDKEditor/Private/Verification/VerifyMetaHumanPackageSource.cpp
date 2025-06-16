@@ -201,16 +201,9 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 		FName WardrobeItemPackage = UMetaHumanAssetManager::GetWardrobeItemPackage(ThisPackage);
 		if (!WardrobeItemPackage.IsNone())
 		{
-			UObject* WardrobeItemObject = GetMainObjectFromPackageName(WardrobeItemPackage);
-			if (WardrobeItemObject && UE::MetaHuman::FMetaHumanCharacterVerification::Get().IsWardrobeItem(WardrobeItemObject))
-			{
-				ToProcess.Enqueue(WardrobeItemPackage);
-				Seen.Add(WardrobeItemPackage);
-			}
-			else
-			{
-				Report->AddError({FText::Format(LOCTEXT("NotAWardrobeItem", "The File {AdditionalFileName} is not a valid wardrobe item."), Args), ToVerify});
-			}
+			// Simply accept the first WI found as part of the potential package. Validity tests are carried out in the package-specific verification so are not required here.
+			ToProcess.Enqueue(WardrobeItemPackage);
+			Seen.Add(WardrobeItemPackage);
 		}
 	}
 
