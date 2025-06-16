@@ -516,7 +516,7 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 
 FOnDemandIoBackendStats::~FOnDemandIoBackendStats()
 {
-	FCoreDelegates::OnEndFrame.Remove(OnApplicationResumeHandle);
+	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(OnApplicationResumeHandle);
 	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
 	FCoreDelegates::OnGetOnScreenMessages.Remove(OnScreenDelegateHandle);
 
