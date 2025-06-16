@@ -567,7 +567,7 @@ protected:
 	void UpgradeDataInterfaces();
 
 	/** All entries in this asset - not saved, discovered at load time and also contains InternalEntries */
-	UPROPERTY(transient)
+	UPROPERTY(Transient, DuplicateTransient)
 	TArray<TObjectPtr<UAnimNextRigVMAssetEntry>> Entries;
 
 	/** Internal entries in this asset */

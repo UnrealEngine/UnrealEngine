@@ -112,12 +112,6 @@ void UAnimNextRigVMAssetEditorData::Serialize(FArchive& Ar)
 	RigVMClient.SetDefaultSchemaClass(UAnimNextRigVMAssetSchema::StaticClass());
 	RigVMClient.SetOuterClientHost(this, GET_MEMBER_NAME_CHECKED(UAnimNextRigVMAssetEditorData, RigVMClient));
 
-	const bool bIsDuplicating = (Ar.GetPortFlags() & PPF_Duplicate) != 0;
-	if (bIsDuplicating)
-	{
-		Ar << Entries;
-	}
-
 	Super::Serialize(Ar);
 
 	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
