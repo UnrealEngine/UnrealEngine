@@ -131,11 +131,6 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 	int32 SolverState = InPipelineData->GetData<int32>(RealtimeMonoSolver->Name + TEXT(".State Out"));
 	SolverStates[SolverState]++;
 
-	if (InPipelineData->GetData<bool>(VideoSource->Name + TEXT(".Dropped Frame Out")))
-	{
-		DroppedFrames++;
-	}
-
 	Animation = InPipelineData->MoveData<FFrameAnimationData>(RealtimeMonoSolver->Name + TEXT(".Animation Out"));
 
 	if (!bHeadOrientation)

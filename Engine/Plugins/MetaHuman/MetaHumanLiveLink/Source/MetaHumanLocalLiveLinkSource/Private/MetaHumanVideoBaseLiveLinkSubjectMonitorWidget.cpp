@@ -131,24 +131,32 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::Me
 
 		double Now = FPlatformTime::Seconds();
 
-		if (bIsDropping)
+		if (DroppedCount == -1)
 		{
-			if (Now - DropStart > 2)
-			{
-				bIsDropping = false;
-			}
+			DroppedStart = Now;
+			DroppedCount = 0;
 		}
 
-		if (!bIsDropping)
+		DroppedCount += InPipelineData->GetData<int32>(DroppedFramePin);
+
+		if (Now - DroppedStart > 2)
 		{
-			if (InPipelineData->GetData<bool>(DroppedFramePin))
-			{
-				bIsDropping = true;
-				DropStart = Now;
-			}
+			Dropped = DroppedCount;
+			DroppedCount = -1;
 		}
 
-		Settings->Dropping = FString::Printf(TEXT("%s"), bIsDropping ? TEXT("Yes") : TEXT("No"));
+		if (Dropped == -1)
+		{
+			Settings->Dropping = TEXT("Calculating...");
+		}
+		else if (Dropped == 0)
+		{
+			Settings->Dropping = TEXT("No");
+		}
+		else
+		{ 
+			Settings->Dropping = FString::Printf(TEXT("Yes (%i frame%s)"), Dropped, Dropped == 1 ? TEXT("") : TEXT("s"));
+		}
 
 		FTimecode Timecode = InPipelineData->GetData<FQualifiedFrameTime>(ImageSampleTimePin).ToTimecode();
 		Timecode.Subframe = 0; // For the purpose of display, ignore subframe - just looks wrong

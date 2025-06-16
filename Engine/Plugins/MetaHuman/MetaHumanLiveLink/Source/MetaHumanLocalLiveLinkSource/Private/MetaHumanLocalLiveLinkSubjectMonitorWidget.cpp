@@ -59,6 +59,13 @@ void SMetaHumanLocalLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::MetaHu
 		if (FPS > 0)
 		{
 			Settings->FPS = FString::Printf(TEXT("%0.2f"), FPS);
+
+			const float CaptureFPS = InPipelineData->GetData<float>("MediaPlayer.Capture FPS");
+
+			if (CaptureFPS > 0 && FMath::Abs(FPS - CaptureFPS) > 2)
+			{
+				Settings->FPS += FString::Printf(TEXT(" (Capture FPS %0.2f)"), CaptureFPS);
+			}
 		}
 		else
 		{

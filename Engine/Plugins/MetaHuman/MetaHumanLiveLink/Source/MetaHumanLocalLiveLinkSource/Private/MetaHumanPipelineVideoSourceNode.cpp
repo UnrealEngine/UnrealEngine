@@ -11,8 +11,9 @@ FVideoSourceNode::FVideoSourceNode(const FString& InName) : FNode("VideoSource",
 {
 	Pins.Add(FPin("UE Image Out", EPinDirection::Output, EPinType::UE_Image));
 	Pins.Add(FPin("UE Image Sample Time Out", EPinDirection::Output, EPinType::QualifiedFrameTime));
-	Pins.Add(FPin("Dropped Frame Out", EPinDirection::Output, EPinType::Bool));
+	Pins.Add(FPin("Dropped Frame Out", EPinDirection::Output, EPinType::Int));
 	Pins.Add(FPin("UE Image Sample Time Source Out", EPinDirection::Output, EPinType::Int));
+	Pins.Add(FPin("Capture FPS", EPinDirection::Output, EPinType::Float));
 }
 
 bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
@@ -20,7 +21,8 @@ bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 	FUEImageDataType Image;
 	FQualifiedFrameTime ImageSampleTime;
 	FMetaHumanLocalLiveLinkSubject::ETimeSource ImageSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
-	bool bDroppedFrame = false;
+	int32 NumDroppedFrames = -1;
+	float FPSCopy = -1;
 
 	int32 NumSamples = 0;
 
@@ -35,6 +37,7 @@ bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 			FScopeLock Lock(&Mutex);
 
 			NumSamples = VideoSamples.Num();
+			FPSCopy = FPS;
 
 			if (!ErrorMessage.IsEmpty())
 			{
@@ -57,7 +60,7 @@ bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 	}
 	else
 	{
-		bDroppedFrame = NumSamples > 1;
+		NumDroppedFrames = NumSamples - 1;
 
 		FScopeLock Lock(&Mutex);
 
@@ -70,8 +73,9 @@ bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 
 	InPipelineData->SetData<FUEImageDataType>(Pins[0], MoveTemp(Image));
 	InPipelineData->SetData<FQualifiedFrameTime>(Pins[1], ImageSampleTime);
-	InPipelineData->SetData<bool>(Pins[2], bDroppedFrame);
+	InPipelineData->SetData<int32>(Pins[2], NumDroppedFrames);
 	InPipelineData->SetData<int32>(Pins[3], static_cast<uint8>(ImageSampleTimeSource));
+	InPipelineData->SetData<float>(Pins[4], FPSCopy);
 
 	return true;
 }
@@ -88,7 +92,22 @@ bool FVideoSourceNode::End(const TSharedPtr<FPipelineData>& InPipelineData)
 
 void FVideoSourceNode::AddVideoSample(FVideoSample&& InVideoSample)
 {
+	double Now = FPlatformTime::Seconds();
+
+	if (FPSCount == 0)
+	{
+		FPSStart = Now;
+	}
+
+	FPSCount++;
+
 	FScopeLock Lock(&Mutex);
+
+	if (Now - FPSStart > 2)
+	{
+		FPS = (FPSCount - 1) / (Now - FPSStart);
+		FPSCount = 0;
+	}
 
 	VideoSamples.Add(MoveTemp(InVideoSample));
 }

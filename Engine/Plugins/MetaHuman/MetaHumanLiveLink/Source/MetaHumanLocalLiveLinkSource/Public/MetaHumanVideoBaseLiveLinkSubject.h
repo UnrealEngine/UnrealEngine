@@ -58,7 +58,6 @@ private:
 
 	FString MonitorImageHistory;
 	TArray<int32> SolverStates;
-	int32 DroppedFrames = 0;
 
 	TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame;
 	TSharedPtr<UE::MetaHuman::Pipeline::FVideoSourceNode> VideoSource;

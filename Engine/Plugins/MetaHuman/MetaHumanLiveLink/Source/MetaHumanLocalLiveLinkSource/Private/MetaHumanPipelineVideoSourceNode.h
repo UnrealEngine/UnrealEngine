@@ -41,6 +41,10 @@ private:
 	FCriticalSection Mutex;
 	TArray<FVideoSample> VideoSamples;
 	FString ErrorMessage;
+
+	float FPS = -1;
+	int32 FPSCount = 0;
+	double FPSStart = 0;
 };
 
 }

@@ -42,8 +42,9 @@ private:
 	FSlateBrush ImageViewerBrush;
 	TObjectPtr<UTexture2D> ImageTexture;
 
-	bool bIsDropping = false;
-	double DropStart = 0;
+	int32 Dropped = -1;
+	int32 DroppedCount = -1;
+	double DroppedStart = 0;
 
 	void FillTexture(const UE::MetaHuman::Pipeline::FUEImageDataType& InImage);
 	void ClearTexture();
