@@ -5441,6 +5441,11 @@ bool UMaterialInstance::Equivalent(const UMaterialInstance* CompareTo) const
 
 bool UMaterialInstance::IsRedundant() const
 {
+	if (!Parent)
+	{
+		return false;
+	}
+		 
 	if (NaniteOverrideMaterial.bEnableOverride)
 	{
 		// Check if we resolve to a different material to our parent 
