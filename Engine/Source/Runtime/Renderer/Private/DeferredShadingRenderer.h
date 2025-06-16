@@ -672,7 +672,6 @@ private:
 	/** Dispatch async Lumen work if possible. */
 	void DispatchAsyncLumenIndirectLightingWork(
 		FRDGBuilder& GraphBuilder,
-		class FCompositionLighting& CompositionLighting,
 		FSceneTextures& SceneTextures,
 		FInstanceCullingManager& InstanceCullingManager,
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
@@ -753,6 +752,7 @@ private:
 		ERDGPassFlags ComputePassFlags,
 		FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters);
 
+	bool RequiresStochasticLightingPass();
 	void StochasticLightingTileClassificationMark(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneTextures& SceneTextures);
 
 	/** Extract current frame opaque (no water) depth and normal scene textures to use as history data. */
