@@ -190,6 +190,18 @@ private:
 	};
 	class FRetractionHandler;
 
+	struct FMachineResourceValues
+	{
+		uint64 MemoryMaxUsedPhysical = 0;
+		uint64 MemoryMaxUsedVirtual = 0;
+		uint64 MemoryMinFreeVirtual = 0;
+		uint64 MemoryMinFreePhysical = 0;
+		FGenericPlatformMemoryStats::EMemoryPressureStatus MemoryTriggerGCAtPressureLevel
+			= FGenericPlatformMemoryStats::EMemoryPressureStatus::Unknown;
+		int32 NumberOfCores = 0;
+		int32 HyperThreadCount = 0;
+	};
+
 private:
 	/** Helper for constructor parsing. */
 	void ParseConfig(int32 CookProcessCount, bool& bOutValid);
@@ -209,6 +221,8 @@ private:
 	void RecreateWorkers();
 	/** Reduce memory settings, cpusettings, and anything else that needs to be shared with CookWorkers. */
 	void ActivateMachineResourceReduction();
+	/** Restore the settings that were reduced in ActivateMachineResourceReduction. */
+	void DeactivateMachineResourceReduction();
 	/** Start the communication thread if not already started. */
 	void LaunchCommunicationThread();
 	/** Signal the communication thread to stop, wait for it to finish, and deallocate it. */
@@ -283,6 +297,7 @@ private:
 	TUniquePtr<FCookWorkerProfileData> LocalWorkerProfileData;
 	TArray<TPair<UE::CompactBinaryTCP::FMarshalledMessage, ECookBroadcastTiming>> QueuedBroadcasts;
 	UCookOnTheFlyServer& COTFS;
+	FMachineResourceValues SavedResources;
 	double WorkersStalledStartTimeSeconds = 0.;
 	double WorkersStalledWarnTimeSeconds = 0.;
 	double LastTickTimeSeconds = 0.;
