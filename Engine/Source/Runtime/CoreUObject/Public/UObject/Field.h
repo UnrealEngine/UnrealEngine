@@ -1108,7 +1108,7 @@ COREUOBJECT_API FString GetFullNameSafe(const FField* InField);
 /**
  * Gets the path name of the provided field. If the field pointer is null, the result is "none"
  */
-COREUOBJECT_API FString GetPathNameSafe(const FField* InField);
+COREUOBJECT_API FString GetPathNameSafe(const FField* InField, const UObject* StopOuter = nullptr);
 /** 
  * Finds a field given a path to the field (Package.Class[:Subobject:...]:FieldName)
  */

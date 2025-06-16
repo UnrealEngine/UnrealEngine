@@ -1126,11 +1126,11 @@ FString GetFullNameSafe(const FField* InField)
 	}
 }
 
-FString GetPathNameSafe(const FField* InField)
+FString GetPathNameSafe(const FField* InField, const UObject* StopOuter /*= nullptr*/)
 {
 	if (InField)
 	{
-		return InField->GetPathName();
+		return InField->GetPathName(StopOuter);
 	}
 	else
 	{
