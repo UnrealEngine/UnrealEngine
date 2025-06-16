@@ -106,28 +106,6 @@ void FTemporalLODState::UpdateTemporalLODTransition(const FSceneView& View, floa
 	}
 }
 
-FFrozenSceneViewMatricesGuard::FFrozenSceneViewMatricesGuard(FSceneView& SV)
-	: SceneView(SV)
-{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (SceneView.State)
-	{
-		SceneView.State->ActivateFrozenViewMatrices(SceneView);
-	}
-#endif
-}
-
-FFrozenSceneViewMatricesGuard::~FFrozenSceneViewMatricesGuard()
-{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (SceneView.State)
-	{
-		SceneView.State->RestoreUnfrozenViewMatrices(SceneView);
-	}
-#endif
-}
-
-
 IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(WorkingColorSpace);
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FWorkingColorSpaceShaderParameters, "WorkingColorSpace", WorkingColorSpace);
 

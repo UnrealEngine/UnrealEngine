@@ -3397,6 +3397,20 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 		{
 			Schedule = EVisibilityTaskSchedule::RenderThread;
 		}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		for (FViewInfo* View : Views)
+		{
+			auto* ViewState = static_cast<FSceneViewState*>(View->State);
+
+			// Frozen matrices require modifying the view matrices which does not support the async path.
+			if (ViewState && ViewState->bIsFrozen)
+			{
+				Schedule = EVisibilityTaskSchedule::RenderThread;
+				break;
+			}
+		}
+#endif
 	}
 
 	NumTestedPrimitives = uint32(Scene.Primitives.Num());
@@ -4611,6 +4625,13 @@ void FVisibilityTaskData::ProcessRenderThreadTasks()
 	{
 		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
 		{
+		#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (ViewPacket.ViewState)
+			{
+				ViewPacket.ViewState->ActivateFrozenViewMatrices(ViewPacket.View);
+			}
+		#endif
+
 			ViewPacket.BeginInitVisibility();
 			UpdatePrimitiveFading(Scene, ViewPacket.View, ViewPacket.ViewState, PrimitiveRange);
 		}
@@ -4654,6 +4675,16 @@ void FVisibilityTaskData::ProcessRenderThreadTasks()
 
 		check(DynamicMeshElements.PrimitiveViewMasks);
 		GatherDynamicMeshElements(*DynamicMeshElements.PrimitiveViewMasks);
+
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
+		{
+			if (ViewPacket.ViewState)
+			{
+				ViewPacket.ViewState->RestoreUnfrozenViewMatrices(ViewPacket.View);
+			}
+		}
+	#endif
 	}
 	else
 	{

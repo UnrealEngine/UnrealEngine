@@ -275,16 +275,12 @@ private:
 	friend class FScene;
 };
 
-class FFrozenSceneViewMatricesGuard
+class UE_DEPRECATED(5.7, "FFrozenSceneViewMatricesGuard is no longer used.") FFrozenSceneViewMatricesGuard
 {
 public:
-	ENGINE_API FFrozenSceneViewMatricesGuard(FSceneView& SV);
-	ENGINE_API ~FFrozenSceneViewMatricesGuard();
-
-private:
-	FSceneView& SceneView;
+	FFrozenSceneViewMatricesGuard(FSceneView& SV) {}
+	~FFrozenSceneViewMatricesGuard() {}
 };
-
 
 /**
  * Global working color space shader parameters (color space conversion matrices).

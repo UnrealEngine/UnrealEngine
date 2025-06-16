@@ -85,8 +85,6 @@ namespace ViewAdjustedStaticMeshGizmoComponentLocals
 					continue;
 				}
 
-				FFrozenSceneViewMatricesGuard FrozenMatricesGuard(*const_cast<FSceneView*>(Views[ViewIndex]));
-
 				// We can calculate our adjusted transform at this point, now that we have the view
 				const TUniformBuffer<FPrimitiveUniformShaderParameters>* AdjustedTransformBuffer = nullptr;
 				bool bAdjustedTransformDeterminantIsNegative = IsLocalToWorldDeterminantNegative();
