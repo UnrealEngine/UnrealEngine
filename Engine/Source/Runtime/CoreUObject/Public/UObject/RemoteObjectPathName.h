@@ -74,6 +74,7 @@ struct FRemoteObjectPathName : public FRemoteObjectTables
 	FRemoteObjectPathName() = default;
 	FRemoteObjectPathName(FRemoteObjectPathName&&) = default;
 	COREUOBJECT_API explicit FRemoteObjectPathName(UObject* InObject);
+	COREUOBJECT_API explicit FRemoteObjectPathName(FRemoteObjectId RemoteId);
 	FRemoteObjectPathName& operator=(FRemoteObjectPathName&&) = default;
 
 	FRemoteObjectPathName(const FRemoteObjectPathName&) = default;

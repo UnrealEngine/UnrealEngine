@@ -192,7 +192,7 @@ public:
 	// @TODO OBJPTR: Deprecate this.
 	[[nodiscard]] FString GetPath() const { return GetPathName(); }
 
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
 	// Gets the PathName of the object without resolving the object reference.
 	[[nodiscard]] COREUOBJECT_API FString GetPathName() const;
 

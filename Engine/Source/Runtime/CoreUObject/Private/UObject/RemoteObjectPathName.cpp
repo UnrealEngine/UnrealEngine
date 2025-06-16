@@ -131,14 +131,53 @@ FString FPackedRemoteObjectPathName::ToString(const FRemoteObjectTables& InTable
 	return RemotePathNameToString(*this, InTables, InMinPathSegmentIndex);
 }
 
-
-
-FRemoteObjectPathName::FRemoteObjectPathName(UObject* InObject)
+void AppendObjectToPathName(UObject* InObject, FRemoteObjectPathName& OutPathName)
 {
 	for (UObject* PathNameObject = InObject; PathNameObject; PathNameObject = PathNameObject->GetOuter())
 	{
-		Names.Add(PathNameObject->GetFName());
-		RemoteIds.Add(FRemoteObjectId(PathNameObject));
+		OutPathName.Names.Add(PathNameObject->GetFName());
+		OutPathName.RemoteIds.Add(FRemoteObjectId(PathNameObject));
+	}
+}
+
+FRemoteObjectPathName::FRemoteObjectPathName(UObject* InObject)
+{
+	AppendObjectToPathName(InObject, *this);
+}
+
+FRemoteObjectPathName::FRemoteObjectPathName(FRemoteObjectId RemoteId)
+{
+	using namespace UE::RemoteObject::Private;
+	using namespace UE::RemoteObject::Handle;
+
+	while (RemoteId.IsValid())
+	{
+		UObject* Object = StaticFindObjectFastInternal(RemoteId);
+		if (Object)
+		{
+			AppendObjectToPathName(Object, *this);
+			// We can abort now because once we encounter an existing object in the outer chain we can fully construct the pathname
+			break;
+		}
+		else
+		{
+			FRemoteObjectStub* Stub = FindRemoteObjectStub(RemoteId);
+			if (Stub && !Stub->Name.IsNone() && Stub->OuterId.IsValid())
+			{
+				Names.Add(Stub->Name);
+				RemoteIds.Add(Stub->Id);
+				RemoteId = Stub->OuterId;
+			}
+			else
+			{
+				// If the object could not be found by its id and the object does not have a stub, we can't fully construct the pathname so reset everything and abort
+				// We also need to early out if the OuterId of a stub is invalid because at the moment we can distinguish between a stub that represents a package or an incomplete stub
+				// and since we don't normally migrate packages (yet) we must assume it's the latter
+				Names.Empty();
+				RemoteIds.Empty();
+				break;
+			}
+		}
 	}
 }
 
