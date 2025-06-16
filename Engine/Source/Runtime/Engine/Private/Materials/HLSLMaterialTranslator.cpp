@@ -5615,17 +5615,17 @@ int32 FHLSLMaterialTranslator::ViewProperty(EMaterialExposedViewProperty Propert
 {
 	const FMaterialExposedViewPropertyMeta& PropertyMeta = MaterialExternalCodeRegistry::Get().GetExternalViewPropertyCode(Property);
 
-	FString Code = PropertyMeta.PropertyCode;
+	FString Code = FString{ PropertyMeta.PropertyCode };
 
-	if (InvProperty && PropertyMeta.InvPropertyCode)
+	if (InvProperty && !PropertyMeta.InvPropertyCode.IsEmpty())
 	{
-		Code = PropertyMeta.InvPropertyCode;
+		Code = FString{ PropertyMeta.InvPropertyCode };
 	}
 
 	// Resolved templated code
 	Code.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
 		
-	if (InvProperty && !PropertyMeta.InvPropertyCode)
+	if (InvProperty && PropertyMeta.InvPropertyCode.IsEmpty())
 	{
 		// fall back to compute the property's inverse from PropertyCode
 		return Div(Constant(1.f), AddCodeChunkZeroDeriv(PropertyMeta.Type, *Code));

@@ -82,17 +82,17 @@ struct FEmitter::FPrivate
 	}
 
 	// Allocates a block of memory.
-	static uint8* Allocate(FEmitter& Emitter, int32 Size, int32 Alignment)
+	static void* Allocate(FEmitter& Emitter, int32 Size, int32 Alignment)
 	{
-		// TODO: use a linear allocator inside the module instead.
-		uint8* Bytes = (uint8*)FMemory::Malloc(Size, Alignment); 
+		void* Bytes = (void*)Emitter.Module->Allocator.PushBytes(Size, Alignment);
 		FMemory::Memzero(Bytes, Size);
 		return Bytes;
 	}
 
+	//
 	static void Deallocate(FEmitter& Emitter, void* Ptr)
 	{
-		FMemory::Free(Ptr);
+		// This is a NOOP, only there for code robustness.
 	}
 
 	// Pushes a new value to the list of values.
@@ -108,7 +108,7 @@ static FComposite* NewCompositeValue(FEmitter& Emitter, FType Type, int NumCompo
 {
 	int32 SizeInBytes = sizeof(FComposite) + sizeof(FValue*) * NumComponents;
 
-	uint8* Bytes = FEmitter::FPrivate::Allocate(Emitter, SizeInBytes, alignof(FComposite));
+	void* Bytes = FEmitter::FPrivate::Allocate(Emitter, SizeInBytes, alignof(FComposite));
 
 	FComposite* Value = new (Bytes) FComposite{};
 	Value->Kind = VK_Composite;
@@ -155,7 +155,7 @@ static FValueRef EmitPrototype(FEmitter& Emitter, const TValueType& Prototype)
 		return Existing;
 	}
 
-	uint8* Bytes = FEmitter::FPrivate::Allocate(Emitter, sizeof(TValueType), alignof(TValueType));
+	void* Bytes = FEmitter::FPrivate::Allocate(Emitter, sizeof(TValueType), alignof(TValueType));
 	TValueType* Value = new (Bytes) TValueType{ Prototype };
 
 	FEmitter::FPrivate::PushNewValue(Emitter, Value);
@@ -2476,7 +2476,7 @@ static FValue* CastConstant(FEmitter& Emitter, FConstant* Constant, EScalarKind 
 	UE_MIR_UNREACHABLE();
 }
 
-static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, FType TargetType)
+static FValue* CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType TargetType)
 {
 	if (!Value->Type.AsPrimitive())
 	{
@@ -2616,7 +2616,7 @@ FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 	FValue* Result;
 	if (TargetType.AsPrimitive())
 	{
-		Result = CastValueToPrimitiveType(*this, Value, TargetType);
+		Result = CastToPrimitive(*this, Value, TargetType);
 	}
 	else
 	{
@@ -3250,7 +3250,7 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 	}
 }
 
-static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, const TCHAR* Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
+static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, FStringView Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
 {
 	FInlineHLSL Prototype = MakePrototype<FInlineHLSL>(Type);
 	Prototype.Type = Type;
@@ -3259,12 +3259,13 @@ static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialEx
 	
 	if (InExternalCodeDeclaration)
 	{
-		check(!Code);
+		check(Code.IsEmpty());
 		Prototype.ExternalCodeDeclaration = InExternalCodeDeclaration;
 	}
 	else
 	{
-		Prototype.Code = Code;
+		Prototype.Code = Code.GetData();
+		Prototype.CodeLen = Code.Len();
 	}
 
 	if (!InputValues.IsEmpty())
@@ -3281,14 +3282,14 @@ static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialEx
 	return EmitPrototype(Emitter, Prototype);
 }
 
-FValueRef FEmitter::InlineHLSL(FType Type, FString Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
+FValueRef FEmitter::InlineHLSL(FType Type, FStringView Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
 {
 	if (IsAnyNotValid(InputValues))
 	{
 		return Poison();
 	}
 	
-	return EmitInlineHLSL(*this, Type, nullptr, Module->PushUserString(MoveTemp(Code)), InputValues, ValueFlags | EValueFlags::HasDynamicHLSLCode, UsedGraphProperties);
+	return EmitInlineHLSL(*this, Type, nullptr, Module->InternString(Code), InputValues, ValueFlags | EValueFlags::HasDynamicHLSLCode, UsedGraphProperties);
 }
 
 FValueRef FEmitter::InlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
@@ -3300,7 +3301,7 @@ FValueRef FEmitter::InlineHLSL(const FMaterialExternalCodeDeclaration* InExterna
 
 	check(InExternalCodeDeclaration != nullptr);
 	FType ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
-	return EmitInlineHLSL(*this, ReturnType, InExternalCodeDeclaration, nullptr, InputValues, ValueFlags, UsedGraphProperties);
+	return EmitInlineHLSL(*this, ReturnType, InExternalCodeDeclaration, {}, InputValues, ValueFlags, UsedGraphProperties);
 }
 
 FValueRef FEmitter::PromoteSubstrateParameter()

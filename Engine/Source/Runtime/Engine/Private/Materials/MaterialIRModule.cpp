@@ -17,6 +17,7 @@ FMaterialIRModule::~FMaterialIRModule()
 
 void FMaterialIRModule::Empty()
 {
+	Allocator.Flush();
 	FMemory::Memset(RootBlocks, 0, sizeof(RootBlocks));
 
 	for (int32 i = 0; i < MIR::NumStages; ++i)
@@ -24,10 +25,6 @@ void FMaterialIRModule::Empty()
 		Outputs[i].Empty();
 	}
 
-	for (MIR::FValue* Value : Values)
-	{
-		FMemory::Free(Value);
-	}
 	Values.Empty();
 
 	// Reset module statistics.
@@ -40,10 +37,18 @@ void FMaterialIRModule::Empty()
 	Statistics.NumPixelTexCoords = 0;
 }
 
-const TCHAR* FMaterialIRModule::PushUserString(FString InString)
+FStringView FMaterialIRModule::InternString(FStringView InString)
 {
-	UserStrings.Add(MoveTemp(InString));
-	return GetData(UserStrings.Last());
+	// Allocate the buffer to contain the string
+	FStringView::ElementType* String = (FStringView::ElementType*)Allocator.PushBytes(InString.NumBytes() + sizeof(FStringView::ElementType), alignof(FStringView::ElementType));
+
+	// Copy the string over to the interned location
+	FMemory::Memcpy(String, InString.GetData(), InString.NumBytes());
+
+	// Mark the null-character at the end
+	String[InString.Len()] = 0;
+
+	return { String, InString.Len() };
 }
 
 void FMaterialIRModule::AddError(UMaterialExpression* Expression, FString Message)

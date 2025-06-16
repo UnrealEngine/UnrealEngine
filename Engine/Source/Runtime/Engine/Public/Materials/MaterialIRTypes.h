@@ -60,7 +60,7 @@ struct FPrimitive
 	// Number of columns. For a vector or scalar, this is 1. For a matrix, this is > 1.
 	int8 NumColumns;
 
-	// If true, this represents an LWC inverse matrix. Only supported for EScalarKind::Double and 4x4 dimensions.
+	// If true, this represents an LWC inverse matrix. Only supported for EScalarKind::LWC and 4x4 dimensions.
 	bool bIsLWCInverseMatrix;
 
 	// Returns whether this primitive type is arithmetic (it supports arithmetic operations like addition).
@@ -296,6 +296,7 @@ private:
 
 // To avoid the compiler adding automatic padding, we must make sure that its size is a multiple of maximum alignment.
 static_assert(sizeof(MIR::FType) % alignof(void*) == 0);
+static_assert(sizeof(MIR::FType) == 16);
 
 } // namespace MIR
 

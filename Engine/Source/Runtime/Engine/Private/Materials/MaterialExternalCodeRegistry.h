@@ -170,8 +170,8 @@ struct FMaterialExposedViewPropertyMeta
 {
 	EMaterialExposedViewProperty EnumValue;
 	EMaterialValueType Type;
-	const TCHAR* PropertyCode;
-	const TCHAR* InvPropertyCode;
+	FStringView PropertyCode;
+	FStringView InvPropertyCode;
 };
 
 /** Singleton class to register external HLSL function and input declarations for material IR modules. */

@@ -579,7 +579,11 @@ struct FInlineHLSL : TInstruction<VK_InlineHLSL, 0>
 		const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration;
 
 		// The arbitrary inlined HLSL code snippet
-		const TCHAR* Code;
+		struct
+		{
+			const TCHAR* Code; // The string
+			uint32 CodeLen;    // The string length (excluding null byte)
+		};
 	};
 };
 
@@ -767,7 +771,7 @@ struct FSubscript : TInstruction<VK_Subscript, 1>
 	FValue* Arg;
 
 	// The subscript index, i.e. the index of the component to extract.
-	int Index;
+	int32 Index;
 };
 
 // A scalar construction instruction.

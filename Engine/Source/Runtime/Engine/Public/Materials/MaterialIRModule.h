@@ -3,6 +3,7 @@
 
 #include "Materials/MaterialIR.h"
 #include "MaterialShared.h"
+#include "Misc/MemStack.h"
 
 #if WITH_EDITOR
 
@@ -76,8 +77,8 @@ public:
 	// Retrieves parameter metadata for a given parameter ID.
 	const FMaterialParameterMetadata& GetParameterMetadata(uint32 ParameterId) const { return ParameterIdToData[ParameterId].Value; }
 
-	// Stores a user-defined string and returns a pointer to it.
-	const TCHAR* PushUserString(FString InString);
+	// Stores a user-defined string and returns a view of it.
+	FStringView InternString(FStringView InString);
 
 	// Checks if the module is valid (i.e., contains no errors).
 	bool IsValid() const { return Errors.IsEmpty(); }
@@ -89,6 +90,9 @@ public:
 	void AddError(UMaterialExpression* Expression, FString Message);
 
 private:
+	// The chunk allocator used to contain child allocations (e.g., values, interned strings, etc)
+	FMemStackBase Allocator;
+
 	// Target shader platform.
 	EShaderPlatform ShaderPlatform;
 
