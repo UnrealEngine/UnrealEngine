@@ -11,7 +11,6 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "ContentBrowserDataUtils.h"
 #include "DataStorage/Queries/Types.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Factories/Factory.h"
@@ -264,7 +263,7 @@ void FTedsAssetDataCBDataSource::AddAssetDataColumns(UE::Editor::DataStorage::IQ
 	AssetClassColumn.ClassPath = AssetData.AssetClassPath;
 	Context.AddColumn(Row, MoveTemp(AssetClassColumn));
 
-	FNameColumn ItemNameColumn;
+	FAssetNameColumn ItemNameColumn;
 	ItemNameColumn.Name = AssetData.AssetName;
 	Context.AddColumn(Row, MoveTemp(ItemNameColumn));
 

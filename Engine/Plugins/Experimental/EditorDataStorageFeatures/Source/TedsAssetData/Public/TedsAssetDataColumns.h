@@ -76,6 +76,17 @@ struct FPublicAssetTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+// Column to store the name of an asset
+USTRUCT(meta = (DisplayName = "Name"))
+struct FAssetNameColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	// The name of the asset
+	UPROPERTY()
+	FName Name;
+};
+
 // Column to store the type of an asset
 USTRUCT(meta = (DisplayName = "Type"))
 struct FAssetClassColumn final : public FEditorDataStorageColumn

@@ -191,7 +191,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 									SNew(STextBlock)
 									.ColorAndOpacity(FStyleColors::White)
 									.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-									.Text(RowBinder.BindData(&FNameColumn::Name, [] (FName InName)
+									.Text(RowBinder.BindData(&FAssetNameColumn::Name, [] (FName InName)
 									{
 										return FText::FromString(TedsAssetDataHelper::RemoveSlashFromStart(InName.ToString()));
 									}))
@@ -219,7 +219,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 									[
 										SNew(SInlineEditableTextBlock)
 											.Font(GetThumbnailFont())
-											.Text(RowBinder.BindData(&FNameColumn::Name, [] (FName InName)
+											.Text(RowBinder.BindData(&FAssetNameColumn::Name, [] (FName InName)
 											{
 												return FText::FromString(TedsAssetDataHelper::RemoveSlashFromStart(InName.ToString()));
 											}))

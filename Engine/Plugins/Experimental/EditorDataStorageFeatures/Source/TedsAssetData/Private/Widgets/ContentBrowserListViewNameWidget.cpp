@@ -40,7 +40,7 @@ void UContentBrowserListViewNameWidgetFactory::RegisterWidgetConstructors(UE::Ed
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FContentBrowserListViewNameWidgetConstructor>(
 		DataStorageUi.FindPurpose(WidgetPurpose),
-		TColumn<FNameColumn>() && (TColumn<FAssetTag>() || TColumn<FFolderTag>()));
+		TColumn<FAssetNameColumn>() && (TColumn<FAssetTag>() || TColumn<FFolderTag>()));
 }
 
 FContentBrowserListViewNameWidgetConstructor::FContentBrowserListViewNameWidgetConstructor()
@@ -180,7 +180,7 @@ TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(U
 
 TArray<TWeakObjectPtr<const UScriptStruct>> FContentBrowserListViewNameWidgetConstructor::GetLabelColumns()
 {
-	static TArray<TWeakObjectPtr<const UScriptStruct>> LabelColumns({ TWeakObjectPtr(FNameColumn::StaticStruct()) });
+	static TArray<TWeakObjectPtr<const UScriptStruct>> LabelColumns({ TWeakObjectPtr(FAssetNameColumn::StaticStruct()) });
 	return LabelColumns;
 }
 

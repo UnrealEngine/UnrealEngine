@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetPreviewBaseInfoWidget.h"
 
@@ -25,7 +25,7 @@ void UAssetPreviewBaseInfoWidgetFactory::RegisterWidgetConstructors(UE::Editor::
 
 	DataStorageUi.RegisterWidgetFactory<FAssetPreviewBaseInfoWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("AssetPreview", "Default", NAME_None).GeneratePurposeID()),
-		(TColumn<FAssetTag>() || TColumn<FFolderTag>()) && TColumn<FNameColumn>());
+		(TColumn<FAssetTag>() || TColumn<FFolderTag>()) && TColumn<FAssetNameColumn>());
 }
 
 FAssetPreviewBaseInfoWidgetConstructor::FAssetPreviewBaseInfoWidgetConstructor()
@@ -43,7 +43,7 @@ TSharedPtr<SWidget> FAssetPreviewBaseInfoWidgetConstructor::CreateWidget(UE::Edi
 
 	// Asset Name
 	TSharedRef<SVerticalBox> BaseInfoBox = SNew(SVerticalBox);
-	if (DataStorage->HasColumns<FNameColumn>(TargetRow))
+	if (DataStorage->HasColumns<FAssetNameColumn>(TargetRow))
 	{
 		const FName NamePurposeTableName = TEXT("Editor_WidgetTable");
 
@@ -142,7 +142,7 @@ TSharedPtr<SWidget> FAssetPreviewBaseInfoWidgetConstructor::CreateWidget(UE::Edi
 
 TArray<TWeakObjectPtr<const UScriptStruct>> FAssetPreviewBaseInfoWidgetConstructor::GetLabelColumns()
 {
-	static TArray<TWeakObjectPtr<const UScriptStruct>> LabelColumns({ TWeakObjectPtr(FNameColumn::StaticStruct()) });
+	static TArray<TWeakObjectPtr<const UScriptStruct>> LabelColumns({ TWeakObjectPtr(FAssetNameColumn::StaticStruct()) });
 	return LabelColumns;
 }
 

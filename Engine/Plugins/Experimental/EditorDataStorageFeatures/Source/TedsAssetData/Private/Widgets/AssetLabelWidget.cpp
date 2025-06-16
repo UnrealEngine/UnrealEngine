@@ -5,7 +5,6 @@
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FAssetLabelWidgetConstructor"
@@ -16,7 +15,7 @@ void UAssetLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorag
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FAssetLabelWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "RowLabel", NAME_None).GeneratePurposeID()),
-		TColumn<FNameColumn>());
+		TColumn<FAssetNameColumn>());
 }
 
 FAssetLabelWidgetConstructor::FAssetLabelWidgetConstructor()
@@ -38,7 +37,7 @@ TSharedPtr<SWidget> FAssetLabelWidgetConstructor::CreateWidget(UE::Editor::DataS
 
 	TAttribute<FText> AssetName;
 
-	if (const FNameColumn* AssetNameColumn = DataStorage->GetColumn<FNameColumn>(TargetRow))
+	if (const FAssetNameColumn* AssetNameColumn = DataStorage->GetColumn<FAssetNameColumn>(TargetRow))
 	{
 		const FString AssetNameString = TedsAssetDataHelper::RemoveSlashFromStart(AssetNameColumn->Name.ToString());
 		AssetName = FText::FromString(AssetNameString);
@@ -50,7 +49,7 @@ TSharedPtr<SWidget> FAssetLabelWidgetConstructor::CreateWidget(UE::Editor::DataS
 				.ToolTipText(Binder.BindTextFormat(
 								LOCTEXT("AssetLabelTooltip", 
 									"{Name}\n\nVirtual path: {VirtualPath}\n  Asset path: {AssetPath}\n  Verse path: {VersePath}"))
-								.Arg(TEXT("Name"), &FNameColumn::Name)
+								.Arg(TEXT("Name"), &FAssetNameColumn::Name)
 								.Arg(TEXT("VirtualPath"), &FVirtualPathColumn_Experimental::VirtualPath, LOCTEXT("PathNotSet", "<not set>"))
 								.Arg(TEXT("AssetPath"), &FAssetPathColumn_Experimental::Path, LOCTEXT("PathNotSet", "<not set>"))
 								.Arg(TEXT("VersePath"), &FVersePathColumn::VersePath, 

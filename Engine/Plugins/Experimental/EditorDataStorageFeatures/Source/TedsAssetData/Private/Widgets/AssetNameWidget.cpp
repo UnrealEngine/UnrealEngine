@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/NameWidget.h"
+#include "Widgets/AssetNameWidget.h"
 
+#include "TedsAssetDataColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Internationalization/Internationalization.h"
 #include "Widgets/Text/STextBlock.h"
 
-#define LOCTEXT_NAMESPACE "NameWidget"
+#define LOCTEXT_NAMESPACE "AssetNameWidget"
 
 namespace UE::Editor::DataStorage
 {
@@ -15,70 +15,67 @@ namespace UE::Editor::DataStorage
 	// No slash
 	//
 
-	FText FNameWidgetSorter_NoSlash::GetShortName() const
+	FText FAssetNameWidgetSorter_NoSlash::GetShortName() const
 	{
-		return LOCTEXT("FNameWidgetSorter_NoSlashName", "No slash");
+		return LOCTEXT("FAssetNameWidgetSorter_NoSlashName", "No slash");
 	}
 	
-	int32 FNameWidgetSorter_NoSlash::Compare(const FNameColumn& Left, const FNameColumn& Right) const
+	int32 FAssetNameWidgetSorter_NoSlash::Compare(const FAssetNameColumn& Left, const FAssetNameColumn& Right) const
 	{
 		return TSortNameView(TSortByName<ESortByNameFlags::RemoveLeadingSlash>{}, Left.Name).Compare(Right.Name);
 	}
 
-	FPrefixInfo FNameWidgetSorter_NoSlash::CalculatePrefix(const FNameColumn& Column, uint32 ByteIndex) const
+	FPrefixInfo FAssetNameWidgetSorter_NoSlash::CalculatePrefix(const FAssetNameColumn& Column, uint32 ByteIndex) const
 	{
 		return CreateSortPrefix(ByteIndex, TSortNameView(TSortByName<ESortByNameFlags::RemoveLeadingSlash>{}, Column.Name));
 	}
-
-
-
 
 	//
 	// With slash
 	//
 
-	FText FNameWidgetSorter_WithSlash::GetShortName() const
+	FText FAssetNameWidgetSorter_WithSlash::GetShortName() const
 	{
-		return LOCTEXT("FNameWidgetSorter_WithSlashName", "With slash");
+		return LOCTEXT("FAssetNameWidgetSorter_WithSlashName", "With slash");
 	}
 	
-	int32 FNameWidgetSorter_WithSlash::Compare(const FNameColumn& Left, const FNameColumn& Right) const
+	int32 FAssetNameWidgetSorter_WithSlash::Compare(const FAssetNameColumn& Left, const FAssetNameColumn& Right) const
 	{
 		return TSortNameView(TSortByName<>{}, Left.Name).Compare(Right.Name);
 	}
 
-	FPrefixInfo FNameWidgetSorter_WithSlash::CalculatePrefix(const FNameColumn& Column, uint32 ByteIndex) const
+	FPrefixInfo FAssetNameWidgetSorter_WithSlash::CalculatePrefix(const FAssetNameColumn& Column, uint32 ByteIndex) const
 	{
 		return CreateSortPrefix(ByteIndex, TSortNameView(TSortByName<>{}, Column.Name));
 	}
 } // namespace UE::Editor::DataStorage
 
-void UNameWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+void UAssetNameWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FNameWidgetConstructor>(
+	DataStorageUi.RegisterWidgetFactory<FAssetNameWidgetConstructor>(
 		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
-		TColumn<FNameColumn>());
+		TColumn<FAssetNameColumn>());
 }
 
-FNameWidgetConstructor::FNameWidgetConstructor()
+FAssetNameWidgetConstructor::FAssetNameWidgetConstructor()
 	: FSimpleWidgetConstructor(StaticStruct())
 {
 }
 
-TSharedPtr<SWidget> FNameWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+TSharedPtr<SWidget> FAssetNameWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
 
 	return SNew(STextBlock)
-				.Text(Binder.BindText(&FNameColumn::Name))
-				.ToolTipText(Binder.BindText(&FNameColumn::Name));
+				.Text(Binder.BindText(&FAssetNameColumn::Name))
+				.ToolTipText(Binder.BindText(&FAssetNameColumn::Name));
 }
 
-TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FNameWidgetConstructor::ConstructColumnSorters(
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FAssetNameWidgetConstructor::ConstructColumnSorters(
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
@@ -86,8 +83,8 @@ TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FNameW
 	using namespace UE::Editor::DataStorage;
 	return TArray<TSharedPtr<const FColumnSorterInterface>>(
 		{
-			MakeShared<FNameWidgetSorter_NoSlash>(),
-			MakeShared<FNameWidgetSorter_WithSlash>()
+			MakeShared<FAssetNameWidgetSorter_NoSlash>(),
+			MakeShared<FAssetNameWidgetSorter_WithSlash>()
 		});
 }
 

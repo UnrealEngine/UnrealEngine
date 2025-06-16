@@ -312,7 +312,7 @@ TArray<TWeakObjectPtr<const UScriptStruct>> STedsAssetPreviewWidget::GetBasicInf
 	{
 		TWeakObjectPtr(FAssetTag::StaticStruct()),
 		TWeakObjectPtr(FFolderTag::StaticStruct()),
-		TWeakObjectPtr(FNameColumn::StaticStruct())
+		TWeakObjectPtr(FAssetNameColumn::StaticStruct())
 	});
 	return BasicInfoColumns;
 }

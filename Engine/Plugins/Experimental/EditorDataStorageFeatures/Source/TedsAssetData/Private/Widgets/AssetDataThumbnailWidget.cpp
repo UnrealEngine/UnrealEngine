@@ -11,7 +11,6 @@
 #include "Columns/SlateDelegateColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Interfaces/IPluginManager.h"
 #include "Styling/StyleColors.h"
@@ -139,7 +138,7 @@ namespace Private
 						.VAlign(VAlign_Center)
 						[
 							SNew(STextBlock)
-							.Text(Binder.BindData(&FNameColumn::Name, [] (FName InName)
+							.Text(Binder.BindData(&FAssetNameColumn::Name, [] (FName InName)
 							{
 								return FText::FromString(TedsAssetDataHelper::RemoveSlashFromStart(InName.ToString()));
 							}))

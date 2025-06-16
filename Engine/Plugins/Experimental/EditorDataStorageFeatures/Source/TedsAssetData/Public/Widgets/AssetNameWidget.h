@@ -2,62 +2,62 @@
 
 #pragma once
 
-#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "TedsAssetDataColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Internationalization/Text.h"
 #include "UObject/ObjectMacros.h"
 
-#include "NameWidget.generated.h"
+#include "AssetNameWidget.generated.h"
 
 class IEditorDataStorageProvider;
 class UScriptStruct;
 
 namespace UE::Editor::DataStorage
 {
-	class FNameWidgetSorter_NoSlash final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FNameColumn>
+	class FAssetNameWidgetSorter_NoSlash final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FAssetNameColumn>
 	{
 	public:
 		virtual FText GetShortName() const override;
 
 	protected:
-		virtual int32 Compare(const FNameColumn& Left, const FNameColumn& Right) const override;
-		virtual FPrefixInfo CalculatePrefix(const FNameColumn& Column, uint32 ByteIndex) const override;
+		virtual int32 Compare(const FAssetNameColumn& Left, const FAssetNameColumn& Right) const override;
+		virtual FPrefixInfo CalculatePrefix(const FAssetNameColumn& Column, uint32 ByteIndex) const override;
 	};
 
-	class FNameWidgetSorter_WithSlash final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FNameColumn>
+	class FAssetNameWidgetSorter_WithSlash final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FAssetNameColumn>
 	{
 	public:
 		virtual FText GetShortName() const override;
 
 	protected:
-		virtual int32 Compare(const FNameColumn& Left, const FNameColumn& Right) const override;
-		virtual FPrefixInfo CalculatePrefix(const FNameColumn& Column, uint32 ByteIndex) const override;
+		virtual int32 Compare(const FAssetNameColumn& Left, const FAssetNameColumn& Right) const override;
+		virtual FPrefixInfo CalculatePrefix(const FAssetNameColumn& Column, uint32 ByteIndex) const override;
 	};
 }
 
 UCLASS()
-class UNameWidgetFactory : public UEditorDataStorageFactory
+class UAssetNameWidgetFactory : public UEditorDataStorageFactory
 {
 	GENERATED_BODY()
 
 public:
-	virtual ~UNameWidgetFactory() override = default;
+	virtual ~UAssetNameWidgetFactory() override = default;
 
-	TEDSUI_API virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	TEDSASSETDATA_API virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 // Label for assets in TEDS
 USTRUCT()
-struct FNameWidgetConstructor : public FSimpleWidgetConstructor
+struct FAssetNameWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	TEDSUI_API FNameWidgetConstructor();
+	TEDSASSETDATA_API FAssetNameWidgetConstructor();
 
-	TEDSUI_API virtual TSharedPtr<SWidget> CreateWidget(
+	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
