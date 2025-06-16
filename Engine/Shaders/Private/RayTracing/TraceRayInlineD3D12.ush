@@ -61,8 +61,8 @@ FTriangleBaseAttributes LoadInlineRayTracingTriangleAttributes(
 	const uint IndexBufferHandle = Params.BindlessHitGroupSystemIndexBuffer;
 	const uint VertexBufferHandle = Params.BindlessHitGroupSystemVertexBuffer;
 
-	ByteAddressBuffer IndexBuffer = ResourceDescriptorHeap[NonUniformResourceIndex(IndexBufferHandle)];
-	ByteAddressBuffer VertexBuffer = ResourceDescriptorHeap[NonUniformResourceIndex(VertexBufferHandle)];	
+	ByteAddressBuffer IndexBuffer = ResourceDescriptorHeap[IndexBufferHandle];
+	ByteAddressBuffer VertexBuffer = ResourceDescriptorHeap[VertexBufferHandle];	
 
 	return LoadTriangleBaseAttributes(IndexBuffer, IndexBufferOffsetInBytes, IndexBufferStride, VertexBuffer, VertexBufferOffsetInBytes, VertexStride, PrimitiveIndex);
 }
