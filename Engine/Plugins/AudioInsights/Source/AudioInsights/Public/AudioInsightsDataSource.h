@@ -20,6 +20,8 @@ namespace UE::Audio::Insights
 		virtual ~IDashboardDataTreeViewEntry() = default;
 
 		virtual bool IsValid() const = 0;
+		virtual int32 GetEntryID() const = 0;
+		virtual const FText& GetDisplayName() const = 0;
 		virtual bool HasSetInitExpansion() const = 0;
 		virtual void ResetHasSetInitExpansion() = 0;
 

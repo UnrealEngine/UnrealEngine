@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "Settings/SoundDashboardSettings.h"
+#include "Views/SoundPlotsWidgetView.h"
 #include "Views/TreeDashboardViewFactory.h"
 
 #include "Filters/GenericFilter.h"
@@ -87,6 +89,8 @@ namespace UE::Audio::Insights
 
 		UE_API bool EntryIsValid() const;
 
+		UE_API TSharedPtr<IDashboardDataTreeViewEntry> FindOriginalEntryInChildren(const TSharedPtr<IDashboardDataTreeViewEntry>& RootPinnedEntry);
+
 		TArray<TSharedPtr<FPinnedSoundEntryWrapper>> PinnedWrapperChildren;
 
 	private:
@@ -106,6 +110,11 @@ namespace UE::Audio::Insights
 		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 		UE_API virtual void ProcessEntries(FTraceTreeDashboardViewFactory::EProcessReason Reason) override;
+
+		UE_API TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo> GetPlotColumnInfo();
+
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnProcessPlotData, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*DataViewEntries*/);
+		FOnProcessPlotData OnProcessPlotData;
 
 	private:
 		UE_API void BindCommands();
@@ -127,6 +136,7 @@ namespace UE::Audio::Insights
 		UE_API virtual const TMap<FName, FTraceTreeDashboardViewFactory::FColumnData>& GetColumns() const override;
 
 		UE_API virtual void SortTable() override;
+		UE_API virtual bool IsColumnSortable(const FName& ColumnId) const override;
 		virtual TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& GetTreeItemsSource() override { return FullTree; }
 		UE_API virtual bool ResetTreeData() override;
 
@@ -165,6 +175,18 @@ namespace UE::Audio::Insights
 
 		UE_API TArray<TObjectPtr<UObject>> GetSelectedEditableAssets() const;
 #endif // WITH_EDITOR
+
+		UE_API TSharedRef<SWidget> MakeShowPlotWidget();
+
+		UE_API TSharedRef<SWidget> CreateShowPlotColumnButton(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget,
+			const TSharedRef<IDashboardDataTreeViewEntry>& InRowData,
+			const FName& InColumn,
+			TFunction<void(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*InEntries*/, const bool /*bActivatePlot*/)> ShowPlotToggleFunc,
+			TFunctionRef<bool(const IDashboardDataTreeViewEntry& /*InEntry*/)> IsPlotActiveFunc);
+
+		UE_API void ToggleShowPlotEntries(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bShowPlot, const bool bIgnoreCategories = false);
+		UE_API void SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot);
+		UE_API void SetShowPlot(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot);
 
 		UE_API bool SelectedItemsIncludesAnAsset() const;
 		UE_API bool SelectionIncludesUnpinnedItem() const;

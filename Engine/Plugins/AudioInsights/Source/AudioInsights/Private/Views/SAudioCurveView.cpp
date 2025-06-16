@@ -166,7 +166,7 @@ void SAudioCurveView::UpdateYDataRange()
 	};
 
 	float MinValue = TNumericLimits<float>::Max();
-	float MaxValue = TNumericLimits<float>::Min();
+	float MaxValue = TNumericLimits<float>::Lowest();
 	for (auto Iter = PointDataPerCurve->CreateConstIterator(); Iter; ++Iter)
 	{
 		const TArray<FCurvePoint>& CurvePoints = Iter->Value;
@@ -179,8 +179,16 @@ void SAudioCurveView::UpdateYDataRange()
 		MinValue = MinPoint ? FMath::Min(MinValue, MinPoint->Value) : 0.0f;
 		MaxValue = MaxPoint ? FMath::Max(MaxValue, MaxPoint->Value) : 1.0f;
 	}
-	YDataRange.X = MinValue;
-	YDataRange.Y = MaxValue;
+
+	if (MinValue < TNumericLimits<float>::Max())
+	{
+		YDataRange.X = MinValue;
+	}
+	
+	if (MaxValue > TNumericLimits<float>::Lowest())
+	{
+		YDataRange.Y = MaxValue;
+	}
 }
 
 #if !WITH_EDITOR
@@ -192,7 +200,7 @@ void SAudioCurveView::UpdateYDataRangeFromTimestampRange(const double InLowerBou
 		};
 
 	float MinValue = TNumericLimits<float>::Max();
-	float MaxValue = TNumericLimits<float>::Min();
+	float MaxValue = TNumericLimits<float>::Lowest();
 
 	if (PointDataPerCurve.IsValid())
 	{
@@ -231,7 +239,7 @@ void SAudioCurveView::UpdateYDataRangeFromTimestampRange(const double InLowerBou
 		MinValue = 0.0f;
 	}
 
-	if (MaxValue == TNumericLimits<float>::Min() || FMath::Abs(MaxValue - MinValue) < Epsilon)
+	if (MaxValue == TNumericLimits<float>::Lowest() || FMath::Abs(MaxValue - MinValue) < Epsilon)
 	{
 		MaxValue = MinValue + Epsilon;
 	}
@@ -255,6 +263,11 @@ void SAudioCurveView::SetCurvesMetadata(TSharedPtr<TMap<int32, FCurveMetadata>> 
 void SAudioCurveView::SetYValueFormattingOptions(const FNumberFormattingOptions InYValueFormattingOptions)
 {
 	YValueFormattingOptions = InYValueFormattingOptions;
+}
+
+void SAudioCurveView::SetInitYAxisRange(const FVector2f& InRange)
+{
+	YDataRange = InRange;
 }
 
 float SAudioCurveView::ValueToLocalY(const FVector2f AllottedLocalSize, const float Value) const

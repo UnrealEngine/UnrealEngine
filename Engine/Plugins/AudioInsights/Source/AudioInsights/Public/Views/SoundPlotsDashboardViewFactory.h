@@ -1,0 +1,37 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Templates/SharedPointer.h"
+#include "Views/DashboardViewFactory.h"
+#include "Views/SoundPlotsWidgetView.h"
+
+#define UE_API AUDIOINSIGHTS_API
+
+namespace UE::Audio::Insights
+{
+	class FSoundDashboardViewFactory;
+	class IDashboardDataTreeViewEntry;
+
+	class FSoundPlotsDashboardViewFactory : public IDashboardViewFactory, public TSharedFromThis<FSoundPlotsDashboardViewFactory>
+	{
+	public:
+		UE_API virtual ~FSoundPlotsDashboardViewFactory() = default;
+
+		UE_API virtual FName GetName() const override;
+		UE_API virtual FText GetDisplayName() const override;
+		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
+		UE_API virtual FSlateIcon GetIcon() const override;
+		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+
+		UE_API void InitPlots(const TSharedRef<FSoundDashboardViewFactory> SoundsDashboard);
+
+	private:
+		TSharedPtr<FSoundPlotsWidgetView> PlotsWidget;
+
+		void ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries);
+
+		FDelegateHandle OnProcessPlotData;
+	};
+} // namespace UE::Audio::Insights
+
+#undef UE_API

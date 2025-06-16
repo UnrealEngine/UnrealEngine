@@ -135,6 +135,47 @@ namespace UE::Audio::Insights
 			}
 		};
 
+		TSharedRef<SBox> CreateButtonContentWidget(const FName& InIconName = FName(), const FText& InLabel = FText::GetEmpty(), const FName& InTextStyle = TEXT("ButtonText"))
+		{
+			TSharedRef<SHorizontalBox> ButtonContainerWidget = SNew(SHorizontalBox);
+
+			// Button icon (optional)
+			if (!InIconName.IsNone())
+			{
+				ButtonContainerWidget->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.Image(FSlateStyle::Get().GetBrush(InIconName))
+					];
+			}
+
+			// Button text (optional)
+			if (!InLabel.IsEmpty())
+			{
+				const float LeftPadding = InIconName.IsNone() ? 0.0f : 4.0f;
+
+				ButtonContainerWidget->AddSlot()
+					.VAlign(VAlign_Center)
+					.Padding(LeftPadding, 0.0f, 0.0f, 0.0f)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+							.TextStyle(&FSlateStyle::Get().GetWidgetStyle<FTextBlockStyle>(InTextStyle))
+							.Justification(ETextJustify::Center)
+							.Text(InLabel)
+					];
+			}
+
+			return SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					ButtonContainerWidget
+				];
+		};
+
 		void CacheInitExpandStateRecursive(FSoundDashboardEntry& SoundEntry)
 		{
 			for (TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : SoundEntry.Children)
@@ -418,6 +459,54 @@ namespace UE::Audio::Insights
 		const FText SoundWaveCategoryName = LOCTEXT("SoundDashboard_Filter_SoundWaveNameText", "Sound Wave");
 		const FText SoundCueTemplateCategoryName = LOCTEXT("SoundDashboard_Filter_SoundCueTemplateNameText", "Sound Cue Template");
 		const FText PinnedCategoryName = LOCTEXT("SoundDashboard_Filter_PinnedNameText", "Pinned");
+
+		const FName MuteColumnName = "Mute";
+		const FText MuteColumnDisplayName = LOCTEXT("SoundDashboard_MuteColumnDisplayName", "Mute");
+
+		const FName SoloColumnName = "Solo";
+		const FText SoloColumnDisplayName = LOCTEXT("SoundDashboard_SoloColumnDisplayName", "Solo");
+
+		const FName PlotColumnName = "Plot";
+		const FText PlotColumnDisplayName = LOCTEXT("SoundDashboard_PlotColumnDisplayName", "Plot");
+
+		const FName NameColumnName = "Name";
+		const FText NameColumnDisplayName = LOCTEXT("SoundDashboard_NameColumnDisplayName", "Name");
+
+		const FName PlayOrderColumnName = "PlayOrder";
+		const FText PlayOrderColumnDisplayName = LOCTEXT("SoundDashboard_PlayOrderColumnDisplayName", "Play Order");
+
+		const FName PriorityColumnName = "Priority";
+		const FText PriorityColumnDisplayName = LOCTEXT("SoundDashboard_PriorityColumnDisplayName", "Priority");
+
+		const FName DistanceColumnName = "Distance";
+		const FText DistanceColumnDisplayName = LOCTEXT("SoundDashboard_DistanceColumnDisplayName", "Distance");
+
+		const FName DistanceAttenuationColumnName = "DistanceAttenuation";
+		const FText DistanceAttenuationColumnDisplayName = LOCTEXT("SoundDashboard_DistanceAttenuationColumnDisplayName", "Distance Attenuation");
+
+		const FName AmplitudeColumnName = "Amplitude";
+		const FText AmplitudeColumnDisplayName = LOCTEXT("SoundDashboard_AmplitudeColumnDisplayName", "Amp (Peak)");
+
+		const FName VolumeColumnName = "Volume";
+		const FText VolumeColumnDisplayName = LOCTEXT("SoundDashboard_VolumeColumnDisplayName", "Volume");
+
+		const FName LPFFreqColumnName = "LPFFreq";
+		const FText LPFFreqColumnDisplayName = LOCTEXT("SoundDashboard_LPFFreqColumnDisplayName", "LPF Freq (Hz)");
+
+		const FName HPFFreqColumnName = "HPFFreq";
+		const FText HPFFreqColumnDisplayName = LOCTEXT("SoundDashboard_HPFFreqColumnDisplayName", "HPF Freq (Hz)");
+
+		const FName PitchColumnName = "Pitch";
+		const FText PitchColumnDisplayName = LOCTEXT("SoundDashboard_PitchColumnDisplayName", "Pitch");
+
+		const FName RelativeRenderCostColumnName = "RelativeRenderCost";
+		const FText RelativeRenderCostColumnDisplayName = LOCTEXT("SoundDashboard_RelativeRenderCostColumnDisplayName", "Rel. Render Cost");
+
+		const FName ActorColumnName = "Actor";
+		const FText ActorColumnDisplayName = LOCTEXT("SoundDashboard_ActorColumnDisplayName", "Actor");
+
+		const FName CategoryColumnName = "Category";
+		const FText CategoryColumnDisplayName = LOCTEXT("SoundDashboard_CategoryColumnDisplayName", "Category");
 	} // namespace FSoundDashboardViewFactoryPrivate
 
 	/////////////////////////////////////////////////////////////////////////////////////////
@@ -593,6 +682,29 @@ namespace UE::Audio::Insights
 		return PinnedSectionEntry.IsValid() && (OriginalDataEntry.IsValid() || FSoundDashboardViewFactoryPrivate::IsCategoryItem(*PinnedSectionEntry));
 	}
 
+	TSharedPtr<IDashboardDataTreeViewEntry> FPinnedSoundEntryWrapper::FindOriginalEntryInChildren(const TSharedPtr<IDashboardDataTreeViewEntry>& PinnedEntry)
+	{
+		if (!PinnedEntry.IsValid())
+		{
+			return nullptr;
+		}
+
+		if (GetPinnedSectionEntry() == PinnedEntry)
+		{
+			return GetOriginalDataEntry();
+		}
+
+		for (const TSharedPtr<FPinnedSoundEntryWrapper>& ChildPinnedEntryWrapper : PinnedWrapperChildren)
+		{
+			TSharedPtr<IDashboardDataTreeViewEntry> FoundEntry = ChildPinnedEntryWrapper->FindOriginalEntryInChildren(PinnedEntry);
+			if (FoundEntry.IsValid())
+			{
+				return FoundEntry;
+			}
+		}
+		return nullptr;
+	}
+
 	/////////////////////////////////////////////////////////////////////////////////////////
 	// FSoundDashboardViewFactory
 	FSoundDashboardViewFactory::FSoundDashboardViewFactory()
@@ -703,47 +815,6 @@ namespace UE::Audio::Insights
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
 
-		const auto CreateButtonContentWidget = [](const FName& InIconName = FName(), const FText& InLabel = FText::GetEmpty(), const FName& InTextStyle = TEXT("ButtonText"))
-        {
-        	TSharedRef<SHorizontalBox> ButtonContainerWidget = SNew(SHorizontalBox);
-
-			// Button icon (optional)
-        	if (!InIconName.IsNone())
-        	{
-				ButtonContainerWidget->AddSlot()
-	        	.AutoWidth()
-	            .VAlign(VAlign_Center)
-	            [
-	                SNew(SImage)
-	                .ColorAndOpacity(FSlateColor::UseForeground())
-	                .Image(FSlateStyle::Get().GetBrush(InIconName))
-	            ];
-        	}
-
-			// Button text (optional)
-        	if (!InLabel.IsEmpty())
-        	{
-				const float LeftPadding = InIconName.IsNone() ? 0.0f : 4.0f;
-
-				ButtonContainerWidget->AddSlot()
-        		.VAlign(VAlign_Center)
-	            .Padding(LeftPadding, 0.0f, 0.0f, 0.0f)
-	            .AutoWidth()
-	            [
-	                SNew(STextBlock)
-	                .TextStyle(&FSlateStyle::Get().GetWidgetStyle<FTextBlockStyle>(InTextStyle))
-	                .Justification(ETextJustify::Center)
-	                .Text(InLabel)
-	            ];
-        	}
-
-        	return SNew(SBox)
-				.HeightOverride(16.0f)
-				[
-					ButtonContainerWidget
-				];
-        };
-
 		return SNew(SHorizontalBox)
 			// Mute button
 			+ SHorizontalBox::Slot()
@@ -804,16 +875,6 @@ namespace UE::Audio::Insights
 				[
 					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Mutes/Solos"), "SmallButtonText")
 				]
-			]
-			// Empty Spacing
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			// Settings button
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Right)
-			.AutoWidth()
-			[
-				MakeSettingsButtonWidget()
 			];
 	}
 #endif // WITH_EDITOR
@@ -942,15 +1003,53 @@ namespace UE::Audio::Insights
 			.HAlign(HAlign_Fill)
 			.Padding(0.0f, 2.0f, 0.0f, 0.0f)
 			[
-				MakeMuteSoloWidget()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					MakeMuteSoloWidget()
+				]
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					MakeShowPlotWidget()
+				]
+				
+				// Empty Spacing
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				// Settings button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.AutoWidth()
+				[
+					MakeSettingsButtonWidget()
+				]
 			]
 #else
 			+ SVerticalBox::Slot()
 			.AutoHeight()
-			.HAlign(HAlign_Right)
+			.HAlign(HAlign_Fill)
 			.Padding(0.0f, 2.0f, 0.0f, 0.0f)
 			[
-				MakeSettingsButtonWidget()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.AutoWidth()
+				[
+					MakeShowPlotWidget()
+				]
+				// Empty Spacing
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				// Settings button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.AutoWidth()
+				[
+					MakeSettingsButtonWidget()
+				]
 			]
 #endif // WITH_EDITOR
 			+ SVerticalBox::Slot()
@@ -966,7 +1065,7 @@ namespace UE::Audio::Insights
 
 		const FColumnData& ColumnData = GetColumns()[InColumn];
 
-		if (InColumn == "Name")
+		if (InColumn == NameColumnName)
 		{
 			const FName IconName = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
 
@@ -1053,7 +1152,7 @@ namespace UE::Audio::Insights
 		}
 
 #if WITH_EDITOR
-		if (InColumn == "Mute")
+		if (InColumn == MuteColumnName)
 		{
 			return CreateMuteSoloButton(InRowWidget, InRowData, InColumn,
 				[this](const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries)
@@ -1070,7 +1169,7 @@ namespace UE::Audio::Insights
 #endif // ENABLE_AUDIO_DEBUG
 				});
 		}
-		else if (InColumn == "Solo")
+		else if (InColumn == SoloColumnName)
 		{
 			return CreateMuteSoloButton(InRowWidget, InRowData, InColumn,
 				[this](const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries)
@@ -1089,7 +1188,19 @@ namespace UE::Audio::Insights
 		}
 		else
 #endif // WITH_EDITOR
-		if (InColumn == "Name")
+		if (InColumn == PlotColumnName)
+		{
+			return CreateShowPlotColumnButton(InRowWidget, InRowData, InColumn,
+				[this](const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bActivatePlot)
+				{
+					ToggleShowPlotEntries(InEntries, bActivatePlot);
+				},
+				[](const IDashboardDataTreeViewEntry& InEntry)
+				{
+					return CastEntry(InEntry).bIsPlotActive;
+				});
+		}
+		else if (InColumn == NameColumnName)
 		{
 			if (IsRootItem(InRowData))
 			{
@@ -1265,6 +1376,11 @@ namespace UE::Audio::Insights
 
 			return bEntryTypePassesFilter;
 		});
+
+		if (InReason == FTraceTreeDashboardViewFactory::EProcessReason::EntriesUpdated)
+		{
+			OnProcessPlotData.Broadcast(DataViewEntries);
+		}
 	}
 
 	void FSoundDashboardViewFactory::ChangeTreeViewingMode(const ESoundDashboardTreeViewingOptions SelectedMode, const bool bUpdateEditorSettings /*= true*/)
@@ -1430,13 +1546,15 @@ namespace UE::Audio::Insights
 
 	const TMap<FName, FTraceTreeDashboardViewFactory::FHeaderRowColumnData>& FSoundDashboardViewFactory::GetHeaderRowColumns() const
 	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
 		static const TMap<FName, FTraceTreeDashboardViewFactory::FHeaderRowColumnData> HeaderRowColumnData =
 		{
 #if WITH_EDITOR
 			{
-				"Mute",
+				MuteColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_MuteColumnDisplayName", "Mute"),
+					.DisplayName      = MuteColumnDisplayName,
 					.IconName         = "AudioInsights.Icon.SoundDashboard.Mute",
 					.bShowDisplayName = false,
 					.bDefaultHidden   = false,
@@ -1445,9 +1563,9 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"Solo",
+				SoloColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_SoloColumnDisplayName", "Solo"),
+					.DisplayName      = SoloColumnDisplayName,
 					.IconName         = "AudioInsights.Icon.SoundDashboard.Solo",
 					.bShowDisplayName = false,
 					.bDefaultHidden   = false,
@@ -1457,9 +1575,20 @@ namespace UE::Audio::Insights
 			},
 #endif
 			{
-				"Name",
+				PlotColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_NameColumnDisplayName", "Name"),
+					.DisplayName = PlotColumnDisplayName,
+					.IconName = "AudioInsights.Icon.SoundDashboard.Plots",
+					.bShowDisplayName = false,
+					.bDefaultHidden = false,
+					.FillWidth = 0.05f,
+					.Alignment = EHorizontalAlignment::HAlign_Center
+				}
+			},
+			{
+				NameColumnName,
+				{
+					.DisplayName      = NameColumnDisplayName,
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
 					.bDefaultHidden   = false,
@@ -1468,20 +1597,20 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"PlayOrder",
+				PlayOrderColumnName,
 				{
-					.DisplayName = LOCTEXT("SoundDashboard_PlayOrderColumnDisplayName", "Play Order"),
-					.IconName = NAME_None,
+					.DisplayName	  = PlayOrderColumnDisplayName,
+					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden = true,
-					.FillWidth = 0.1f,
-					.Alignment = EHorizontalAlignment::HAlign_Left
+					.bDefaultHidden   = true,
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
-				"Priority",
+				PriorityColumnName,
 				{
-					.DisplayName	  = LOCTEXT("SoundDashboard_PriorityColumnDisplayName", "Priority"),
+					.DisplayName	  = PriorityColumnDisplayName,
 					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
 					.bDefaultHidden	  = false,
@@ -1490,9 +1619,9 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"Distance",
+				DistanceColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_DistanceColumnDisplayName", "Distance"),
+					.DisplayName      = DistanceColumnDisplayName,
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
 					.bDefaultHidden   = false,
@@ -1501,20 +1630,20 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"DistanceAttenuation",
+				DistanceAttenuationColumnName,
 				{
-					.DisplayName = LOCTEXT("SoundDashboard_DistanceAttenuationColumnDisplayName", "Distance Attenuation"),
-					.IconName = NAME_None,
+					.DisplayName	  = DistanceAttenuationColumnDisplayName,
+					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden = true,
-					.FillWidth = 0.1f,
-					.Alignment = EHorizontalAlignment::HAlign_Left
+					.bDefaultHidden   = true,
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
-				"Amplitude",
+				AmplitudeColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_AmplitudeColumnDisplayName", "Amp (Peak)"),
+					.DisplayName      = AmplitudeColumnDisplayName,
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
 					.bDefaultHidden   = false,
@@ -1523,9 +1652,9 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"Volume",
+				VolumeColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_VolumeColumnDisplayName", "Volume"),
+					.DisplayName      = VolumeColumnDisplayName,
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
 					.bDefaultHidden   = false,
@@ -1534,31 +1663,31 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"LPFFreq",
+				LPFFreqColumnName,
 				{
-					.DisplayName = LOCTEXT("SoundDashboard_LPFFreqColumnDisplayName", "LPF Freq (Hz)"),
-					.IconName = NAME_None,
+					.DisplayName	  = LPFFreqColumnDisplayName,
+					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden = true,
-					.FillWidth = 0.1f,
-					.Alignment = EHorizontalAlignment::HAlign_Left
+					.bDefaultHidden   = true,
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
-				"HPFFreq",
+				HPFFreqColumnName,
 				{
-					.DisplayName = LOCTEXT("SoundDashboard_HPFFreqColumnDisplayName", "HPF Freq (Hz)"),
-					.IconName = NAME_None,
+					.DisplayName	  = HPFFreqColumnDisplayName,
+					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden = true,
-					.FillWidth = 0.1f,
-					.Alignment = EHorizontalAlignment::HAlign_Left
+					.bDefaultHidden   = true,
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
-				"Pitch",
+				PitchColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_PitchColumnDisplayName", "Pitch"),
+					.DisplayName      = PitchColumnDisplayName,
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
 					.bDefaultHidden   = false,
@@ -1567,9 +1696,9 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"RelativeRenderCost",
+				RelativeRenderCostColumnName,
 				{
-					.DisplayName = LOCTEXT("SoundDashboard_RelativeRenderCostColumnDisplayName", "Rel. Render Cost"),
+					.DisplayName = RelativeRenderCostColumnDisplayName,
 					.IconName = NAME_None,
 					.bShowDisplayName = true,
 					.bDefaultHidden = true,
@@ -1579,9 +1708,9 @@ namespace UE::Audio::Insights
 			},
 #if WITH_EDITOR
 			{
-				"Actor",
+				ActorColumnName,
 				{
-					.DisplayName = LOCTEXT("SoundDashboard_ActorColumnDisplayName", "Actor"),
+					.DisplayName = ActorColumnDisplayName,
 					.IconName = NAME_None,
 					.bShowDisplayName = true,
 					.bDefaultHidden = true,
@@ -1591,7 +1720,7 @@ namespace UE::Audio::Insights
 			},
 #endif // WITH_EDITOR
 			{
-				"Category",
+				CategoryColumnName,
 				{
 					.DisplayName = LOCTEXT("SoundDashboard_CategoryColumnDisplayName", "Category"),
 					.IconName = NAME_None,
@@ -1614,7 +1743,7 @@ namespace UE::Audio::Insights
 		{
 #if WITH_EDITOR
 			{
-				"Mute",
+				MuteColumnName,
 				{
 					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1623,7 +1752,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"Solo",
+				SoloColumnName,
 				{
 					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1633,7 +1762,16 @@ namespace UE::Audio::Insights
 			},
 #endif
 			{
-				"Name",
+				PlotColumnName,
+				{
+					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData)
+					{
+						return "AudioInsights.Icon.SoundDashboard.Plots";
+					}
+				}
+			},
+			{
+				NameColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1669,7 +1807,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"PlayOrder",
+				PlayOrderColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1684,7 +1822,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"Priority",
+				PriorityColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1706,7 +1844,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"Distance",
+				DistanceColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1721,7 +1859,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"DistanceAttenuation",
+				DistanceAttenuationColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1736,7 +1874,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"Amplitude",
+				AmplitudeColumnName,
 				{
 					.GetDisplayValue = [this](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1755,7 +1893,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"Volume",
+				VolumeColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1770,7 +1908,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"LPFFreq",
+				LPFFreqColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1785,7 +1923,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"HPFFreq",
+				HPFFreqColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1800,7 +1938,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"Pitch",
+				PitchColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1815,7 +1953,7 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
-				"RelativeRenderCost",
+				RelativeRenderCostColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1831,7 +1969,7 @@ namespace UE::Audio::Insights
 			},
 #if WITH_EDITOR
 			{
-				"Actor",
+				ActorColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1843,7 +1981,7 @@ namespace UE::Audio::Insights
 			},
 #endif // WITH_EDITOR
 			{
-				"Category",
+				CategoryColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -2005,57 +2143,57 @@ namespace UE::Audio::Insights
 			return Comparison < 0;
 		};
 
-		if (SortByColumn == "Name")
+		if (SortByColumn == NameColumnName)
 		{
 			SortByPredicate(SortByName);
 		}
-		else if (SortByColumn == "PlayOrder")
+		else if (SortByColumn == PlayOrderColumnName)
 		{
 			SortByPredicate(SortByPlayOrder);
 		}
-		else if (SortByColumn == "Priority")
+		else if (SortByColumn == PriorityColumnName)
 		{
 			SortByPredicate(SortByPriority);
 		}
-		else if (SortByColumn == "Distance")
+		else if (SortByColumn == DistanceColumnName)
 		{
 			SortByPredicate(SortByDistance);
 		}
-		else if (SortByColumn == "DistanceAttenuation")
+		else if (SortByColumn == DistanceAttenuationColumnName)
 		{
 			SortByPredicate(SortByDistanceAttenuation);
 		}
-		else if (SortByColumn == "Amplitude")
+		else if (SortByColumn == AmplitudeColumnName)
 		{
 			SortByPredicate(SortByAmplitude);
 		}
-		else if (SortByColumn == "Volume")
+		else if (SortByColumn == VolumeColumnName)
 		{
 			SortByPredicate(SortByVolume);
 		}
-		else if (SortByColumn == "LPFFreq")
+		else if (SortByColumn == LPFFreqColumnName)
 		{
 			SortByPredicate(SortByLPFFreq);
 		}
-		else if (SortByColumn == "HPFFreq")
+		else if (SortByColumn == HPFFreqColumnName)
 		{
 			SortByPredicate(SortByHPFFreq);
 		}
-		else if (SortByColumn == "Pitch")
+		else if (SortByColumn == PitchColumnName)
 		{
 			SortByPredicate(SortByPitch);
 		}
-		else if (SortByColumn == "RelativeRenderCost")
+		else if (SortByColumn == RelativeRenderCostColumnName)
 		{
 			SortByPredicate(SortByRelativeRenderCost);
 		}
 #if WITH_EDITOR
-		else if (SortByColumn == "Actor")
+		else if (SortByColumn == ActorColumnName)
 		{
 			SortByPredicate(SortByActor);
 		}
 #endif // WITH_EDITOR
-		else if (SortByColumn == "Category")
+		else if (SortByColumn == CategoryColumnName)
 		{
 			SortByPredicate(SortByCategory);
 		}
@@ -2074,6 +2212,15 @@ namespace UE::Audio::Insights
 			FilteredEntriesListView->RebuildList();
 			bTreeViewModeChanged = false;
 		}
+	}
+
+	bool FSoundDashboardViewFactory::IsColumnSortable(const FName& ColumnId) const
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		return ColumnId != SoloColumnName
+			&& ColumnId != MuteColumnName
+			&& ColumnId != PlotColumnName;
 	}
 
 	bool FSoundDashboardViewFactory::ResetTreeData()
@@ -2567,6 +2714,282 @@ namespace UE::Audio::Insights
 		return Objects;
 	}
 #endif // WITH_EDITOR
+
+	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowPlotWidget()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		return SNew(SHorizontalBox)
+			// Toggle Selected Plots button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 6.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundDashboard_SelectedPlotsToggleText", "Toggles whether plots are enabled on the selected items."))
+				.OnClicked_Lambda([this]()
+				{
+					if (FilteredEntriesListView.IsValid())
+					{
+						bool bToggleOn = false;
+						for (const TSharedPtr<IDashboardDataTreeViewEntry>& SelectedEntry : FilteredEntriesListView->GetSelectedItems())
+						{
+							if (!SelectedEntry.IsValid())
+							{
+								continue;
+							}
+
+							const FSoundDashboardEntry& SoundEntry = CastEntry(*SelectedEntry);
+
+							if (!SoundEntry.bIsPlotActive)
+							{
+								bToggleOn = true;
+								break;
+							}
+						}
+
+						const bool bIgnoreCategories = SelectedItemsIncludesAnAsset();
+						ToggleShowPlotEntries(FilteredEntriesListView->GetSelectedItems(), bToggleOn, bIgnoreCategories);
+					}
+
+					return FReply::Handled();
+				})
+				[
+					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Plots", LOCTEXT("SoundDashboard_PlotsButtonText", "Plot Selected"), "SmallButtonText")
+				]
+			]
+			// Clear All Plots button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 6.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundsDashboard_ClearPlotsTooltipText", "Clears all enabled plots."))
+				.OnClicked_Lambda([this]()
+				{
+					for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+					{
+						SetShowPlotRecursive(Entry, false);
+					}
+
+					return FReply::Handled();
+				})
+				[
+					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Plots"), "SmallButtonText")
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FSoundDashboardViewFactory::CreateShowPlotColumnButton(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn, TFunction<void(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>&, const bool)> ShowPlotToggleFunc, TFunctionRef<bool(const IDashboardDataTreeViewEntry&)> IsPlotActiveFunc)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		return SNew(SHorizontalBox)
+			.Visibility_Lambda([this, InRowWidget, InRowData]()
+			{
+				return InRowWidget->GetVisibility();
+			})
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.HAlign(EHorizontalAlignment::HAlign_Center)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.IsChecked(ECheckBoxState::Unchecked)
+				.IsChecked_Lambda([this, InRowData]()
+				{
+					return CastEntry(*InRowData).bIsPlotActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this, InRowData, ShowPlotToggleFunc](ECheckBoxState NewState)
+				{
+					ShowPlotToggleFunc({ InRowData }, NewState == ECheckBoxState::Checked);
+				})
+				[
+					SNew(SImage)
+					.Image_Lambda([this, InRowData, InColumn, IsPlotActiveFunc]()
+					{
+						const FColumnData& ColumnData = GetColumns()[InColumn];
+						const FName IconName = IsPlotActiveFunc(*InRowData) ? ColumnData.GetIconName(InRowData.Get()) : "AudioInsights.Icon.SoundDashboard.Transparent";
+
+						return FSlateStyle::Get().GetBrush(IconName);
+					})
+				]
+			];
+	}
+
+	void FSoundDashboardViewFactory::ToggleShowPlotEntries(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bShowPlot, const bool bIgnoreCategories /*= false*/)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : InEntries)
+		{
+			if (!Entry.IsValid())
+			{
+				continue;
+			}
+
+			FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+			if (SoundEntry.bIsCategory)
+			{
+				if (bIgnoreCategories)
+				{
+					continue;
+				}
+
+				SetShowPlotRecursive(Entry, bShowPlot);
+			}
+			else
+			{
+				SetShowPlot(Entry, bShowPlot);
+			}
+		}
+	}
+
+	void FSoundDashboardViewFactory::SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		SetShowPlot(Entry, bShowPlot);
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
+		{
+			SetShowPlotRecursive(ChildEntry, bShowPlot);
+		}
+	}
+
+	void FSoundDashboardViewFactory::SetShowPlot(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+		// Special case: do not enable toggling plots on the Pinned category header
+		if (SoundEntry.EntryType == ESoundDashboardEntryType::Pinned)
+		{
+			return;
+		}
+
+		SoundEntry.bIsPlotActive = bShowPlot;
+
+		// If this is a Pinned entry, make sure to replicate the value in the original copy
+		if (PinnedItemEntries.IsValid() && SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::PinnedCopy)
+		{
+			const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry = PinnedItemEntries->FindOriginalEntryInChildren(Entry);
+			if (OriginalEntry.IsValid())
+			{
+				FSoundDashboardEntry& OriginalSoundEntry = CastEntry(*OriginalEntry);
+
+				OriginalSoundEntry.bIsPlotActive = bShowPlot;
+			}
+		}
+	}
+
+	TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo> FSoundDashboardViewFactory::GetPlotColumnInfo()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		auto CreatePlotColumnInfo = [this]()
+		{
+			return TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo>
+			{
+				{
+					AmplitudeColumnName,
+					{
+						AmplitudeColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).AmplitudeDataPoints; },
+						[this](const float InValue) { return bDisplayAmpPeakInDb ? ::Audio::ConvertToDecibels(InValue) : InValue; },
+						[this]() { return bDisplayAmpPeakInDb ? FSlateStyle::Get().GetAmpFloatFormat() : FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
+						[this]() { return bDisplayAmpPeakInDb ? FVector2f(-160.0f, 0.0f) : FVector2f(0.0f, 1.0f); }
+					}
+				},
+				{
+					VolumeColumnName,
+					{
+						VolumeColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).VolumeDataPoints; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
+						[this]() { return FVector2f(0.0f, 1.0f); }
+					}
+				},
+				{
+					DistanceColumnName,
+					{
+						DistanceColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).DistanceDataPoints; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
+						[this]() { return FVector2f(10000.0f, 0.0f); }
+					}
+				},
+				{
+					DistanceAttenuationColumnName,
+					{
+						DistanceAttenuationColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).DistanceAttenuationDataPoints; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
+						[this]() { return FVector2f(0.0f, 1.0f); }
+					}
+				},
+				{
+					PitchColumnName,
+					{
+						PitchColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).PitchDataPoints; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetPitchFloatFormat(); },
+						[this]() { return FVector2f(0.0f, 1.0f); }
+					}
+				},
+				{
+					PriorityColumnName,
+					{
+						PriorityColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).PriorityDataPoints; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
+						[this]() { return FVector2f(0.0f, 1.0f); }
+					}
+				},
+				{
+					LPFFreqColumnName,
+					{
+						LPFFreqColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).LPFFreqDataPoints; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
+						[this]() { return FVector2f(20.0f, 20000.0f); }
+					}
+				},
+				{
+					HPFFreqColumnName,
+					{
+						HPFFreqColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).HPFFreqDataPoints; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
+						[this]() { return FVector2f(20.0f, 20000.0f); }
+					}
+				}
+			};
+		};
+
+		return CreatePlotColumnInfo();
+	}
 
 	bool FSoundDashboardViewFactory::SelectedItemsIncludesAnAsset() const
 	{

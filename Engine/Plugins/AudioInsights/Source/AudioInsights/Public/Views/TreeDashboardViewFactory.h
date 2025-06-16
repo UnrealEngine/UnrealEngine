@@ -26,8 +26,6 @@ namespace UE::Audio::Insights
 
 		virtual TObjectPtr<UObject> GetObject() = 0;
 		virtual const TObjectPtr<UObject> GetObject() const = 0;
-
-		virtual const FText& GetDisplayName() const = 0;
 	};
 
 	/** 
@@ -106,6 +104,7 @@ namespace UE::Audio::Insights
 
 		virtual void ProcessEntries(EProcessReason Reason) = 0;
 		virtual void SortTable() = 0;
+		virtual bool IsColumnSortable(const FName& ColumnId) const { return true; }
 
 		virtual TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& GetTreeItemsSource() { return DataViewEntries; }
 

@@ -58,6 +58,7 @@ public:
 	void Construct( const FArguments& InArgs );
 
 	void SetYValueFormattingOptions(const FNumberFormattingOptions InValueFormattingOptions);
+	void SetInitYAxisRange(const FVector2f& InRange);
 	void SetCurvesPointData(TSharedPtr<TMap<int32, TArray<FCurvePoint>>> InCurvesPointData);
 	void SetCurvesMetadata(TSharedPtr<TMap<int32, FCurveMetadata>> InMetadataPerCurve);
 

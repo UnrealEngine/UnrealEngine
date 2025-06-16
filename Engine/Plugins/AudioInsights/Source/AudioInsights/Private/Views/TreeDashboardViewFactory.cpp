@@ -274,8 +274,8 @@ namespace UE::Audio::Insights
 
 	void FTraceTreeDashboardViewFactory::OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode)
 	{
-		// Disable sorting by the solo/mute columns
-		if (InColumnId == "Solo" || InColumnId == "Mute")
+		// Sorting can be disabled on specified columns
+		if (!IsColumnSortable(InColumnId))
 		{
 			return;
 		}

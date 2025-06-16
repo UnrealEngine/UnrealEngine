@@ -602,6 +602,7 @@ namespace UE::Audio::Insights
 
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.Pitch, SoundEntry->PitchDataPoints, EntriesWithPoppedDataPoints);
 		});
+		EntriesWithPoppedDataPoints.Reset();
 
 		ProcessMessageQueue<FMixerSourceRelativeRenderCostMessage>(TraceMessages.RelativeRenderCostMessages, GetActiveSoundEntryFromParameterMessage,
 		[this, &EntriesWithPoppedDataPoints](const FMixerSourceRelativeRenderCostMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
@@ -621,6 +622,7 @@ namespace UE::Audio::Insights
 
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.RelativeRenderCost, SoundEntry->RelativeRenderCostDataPoints, EntriesWithPoppedDataPoints);
 		});
+		EntriesWithPoppedDataPoints.Reset();
 
 		ProcessMessageQueue<FSoundStopMessage>(TraceMessages.StopMessages, GetSoundEntryFromStopMessage,
 		[this](const FSoundStopMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)

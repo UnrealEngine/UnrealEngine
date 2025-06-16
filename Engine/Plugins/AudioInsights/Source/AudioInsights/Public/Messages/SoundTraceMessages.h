@@ -187,6 +187,7 @@ namespace UE::Audio::Insights
 		}
 
 		virtual bool IsValid() const override { return PlayOrder != INDEX_NONE; }
+		virtual int32 GetEntryID() const override { return PlayOrder; }
 
 		virtual bool HasSetInitExpansion() const override { return bHasSetInitExpansion; }
 		virtual void ResetHasSetInitExpansion() override { bHasSetInitExpansion = true; }
@@ -208,6 +209,7 @@ namespace UE::Audio::Insights
 		bool bIsCategory = false;
 		bool bHasSetInitExpansion = false;
 		bool bIsVisible = false;
+		bool bIsPlotActive = false;
 
 		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> DistanceDataPoints;

@@ -1,0 +1,109 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "AudioInsightsDataSource.h"
+#include "Messages/MixerSourceTraceMessages.h"
+#include "Templates/Function.h"
+#include "Views/SAudioCurveView.h"
+
+#define UE_API AUDIOINSIGHTS_API
+
+namespace UE::Audio::Insights
+{
+	class FSoundPlotsWidgetView : public TSharedFromThis<FSoundPlotsWidgetView>
+	{
+	public:
+		// Main information about what data is being plotted in this widget, along with functions to gather information.
+		// This data is passed into the constructor of this widget in a TMap of Column name -> Plot Column Info
+		struct FPlotColumnInfo
+		{
+			const FText ColumnDisplayName;
+			const TFunction<const ::Audio::TCircularAudioBuffer<FDataPoint>& (const IDashboardDataTreeViewEntry& InData)> DataFunc;
+			const TFunction<float(const float)> UnitConversionFunc;
+			const TFunction<const FNumberFormattingOptions*()> GetFormatOptionsFunc;
+			const TFunction<FVector2f()> GetDefaultYDataRangeFunc;
+		};
+
+		UE_API FSoundPlotsWidgetView(TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo>&& InColumnInfo, const TFunctionRef<bool(const IDashboardDataTreeViewEntry& InEntry)> InIsPlotEnabledForEntryFunc);
+		UE_API virtual ~FSoundPlotsWidgetView();
+
+		UE_API TSharedRef<SWidget> MakeWidget();
+		UE_API void ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries);
+
+	private:
+		using FPlotCurvePoint = SAudioCurveView::FCurvePoint;
+		using FPointDataPerCurveMap = TMap<int32, TArray<FPlotCurvePoint>>; // Map of source id to data point array 
+		using FLatestTimestampPerCurveMap = TMap<int32, double>; // Map of source id to most recent timestamp associated with any data
+		using FPlotCurveMetadata = SAudioCurveView::FCurveMetadata;
+
+		void OnAnalysisStarting(const double Timestamp);
+#if WITH_EDITOR
+		void OnPIEStarted(bool bSimulating);
+		void OnPIEStopped(bool bSimulating);
+		void OnPIEPaused(bool bSimulating);
+		void OnPIEResumed(bool bSimulating);
+#else
+		void OnAudioInsightsComponentTabSpawn();
+		void OnSessionAnalysisCompleted();
+		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
+#endif // WITH_EDITOR
+
+		TSharedRef<SWidget> MakePlotsWidget();
+
+		void CollectDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, bool& bOutHasNewMetadata);
+		void ResetPlots();
+
+		// Column information used by plot widgets, keyed by column name. These keys should be a subset of the keys in GetColumns(). 
+		const TFunction<const ::Audio::TCircularAudioBuffer<FDataPoint>& (const IDashboardDataTreeViewEntry& InEntry)> GetPlotColumnDataFunc(const FName& ColumnName);
+		const TFunction<float (const float)> GetPlotColumnUnitConversionFunc(const FName& ColumnName);
+		const FNumberFormattingOptions* GetPlotColumnNumberFormat(const FName& ColumnName);
+		const FVector2f GetPlotColumnDefaultYRange(const FName& ColumnName);
+		const FText GetPlotColumnDisplayName(const FName& ColumnName);
+
+		TRange<double> GetViewRange();
+
+		// Maximum amount of data history kept for plots (in seconds)
+		inline static constexpr double MaxPlotHistorySeconds = 5.0;
+
+		// Curve points per timestamp per source id per column name 
+		TMap<FName, TSharedPtr<FPointDataPerCurveMap>> PlotWidgetCurveIdToPointDataMapPerColumn;
+
+		// Map to track the latest timestamp for each column's data points.
+		// Used to avoid adding duplicate data to the plot if this widget view is updated at a higher rate than the data is received
+		TMap<FName, TSharedPtr<FLatestTimestampPerCurveMap>> ColumnNameToLatestTimestamp;
+
+		// SourceId to metadata for the corresponding curve
+		TSharedPtr<TMap<int32, FPlotCurveMetadata>> PlotWidgetMetadataPerCurve;
+
+		// Column names for plot selector widget 
+		TArray<FName> ColumnNames;
+
+		// Func to access column data from the dashboard using this Plots view
+		const TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo> ColumnInfo;
+
+		// Func to enquire whether plotting is enabled for an entry
+		const TFunctionRef<bool(const IDashboardDataTreeViewEntry& InEntry)> IsPlotEnabledForEntryFunc;
+
+		double BeginTimestamp = TNumericLimits<double>::Max();
+		double CurrentTimestamp = TNumericLimits<double>::Lowest();
+
+		enum class EGameState : uint8
+		{
+			Running,
+			Stopped,
+			Paused
+		};
+
+		EGameState GameState = EGameState::Stopped;
+
+		TSharedPtr<SAudioCurveView> PlotWidget;
+		FName SelectedPlotColumnName;
+
+#if !WITH_EDITOR
+		double PreviousTime = 0.0;
+		double CurrentRangeUpperBound = 0.0;
+#endif // !WITH_EDITOR
+	};
+} // namespace UE::Audio::Insights
+
+#undef UE_API

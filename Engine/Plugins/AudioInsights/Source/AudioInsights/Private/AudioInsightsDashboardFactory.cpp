@@ -171,7 +171,9 @@ namespace UE::Audio::Insights
 					);
 
 					if (const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
-						DefaultTabStack == EDefaultDashboardTabStack::Log || DefaultTabStack == EDefaultDashboardTabStack::AudioMeters)
+						DefaultTabStack == EDefaultDashboardTabStack::Log 
+						|| DefaultTabStack == EDefaultDashboardTabStack::AudioMeters
+						|| DefaultTabStack == EDefaultDashboardTabStack::Plots)
 					{
 						MenuBuilder.AddMenuSeparator();
 					}
@@ -189,6 +191,7 @@ namespace UE::Audio::Insights
 
 		TSharedRef<FTabManager::FStack> LogTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AnalysisTabStack = FTabManager::NewStack();
+		TSharedRef<FTabManager::FStack> PlotsTabStack = FTabManager::NewStack();
 
 		for (const auto& [FactoryName, Factory] : DashboardViewFactories)
 		{
@@ -205,6 +208,12 @@ namespace UE::Audio::Insights
 				case EDefaultDashboardTabStack::Analysis:
 				{
 					AnalysisTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+				}
+				break;
+
+				case EDefaultDashboardTabStack::Plots:
+				{
+					PlotsTabStack->AddTab(FactoryName, ETabState::OpenedTab);
 				}
 				break;
 				
@@ -231,8 +240,27 @@ namespace UE::Audio::Insights
 				)
 				->Split
 				(
-					AnalysisTabStack
-					->SetSizeCoefficient(0.75f)
+					// Top
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
+					->SetSizeCoefficient(0.6f) // Column width
+					->Split
+					(
+						FTabManager::NewSplitter()
+						->SetOrientation(Orient_Vertical)
+						->SetSizeCoefficient(0.6f) // Row width
+						->Split
+						(
+							AnalysisTabStack
+							->SetSizeCoefficient(0.58f)
+						)
+						// Bottom
+						->Split
+						(
+							PlotsTabStack
+							->SetSizeCoefficient(0.42f)
+						)
+					)
 				)
 			)
 		);
