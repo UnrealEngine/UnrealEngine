@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "Templates/Function.h"
 #include "ParameterizedTypes.h"
-#include "Spline.h"
 #include "SplineTypeId.h"
 
 namespace UE

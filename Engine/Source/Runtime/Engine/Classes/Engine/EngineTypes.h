@@ -14,6 +14,7 @@
 #include "Templates/SubclassOf.h"
 #include "Engine/TimerHandle.h"
 #include "Engine/NaniteAssemblyData.h"
+#include "UObject/StrProperty.h"
 #include "EngineTypes.generated.h"
 
 class AActor;

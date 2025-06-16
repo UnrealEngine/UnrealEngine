@@ -3,12 +3,13 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Sequencer/MovieSceneControlRigParameterBuffer.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
+#include "UObject/WeakObjectPtr.h"
 
 struct FMovieSceneControlRigSpaceChannel;
 struct FMovieSceneControlRigSpaceBaseKey;
 
+class UControlRig;
 class UMovieSceneControlRigParameterTrack;
 class UMovieSceneControlRigParameterSection;
 

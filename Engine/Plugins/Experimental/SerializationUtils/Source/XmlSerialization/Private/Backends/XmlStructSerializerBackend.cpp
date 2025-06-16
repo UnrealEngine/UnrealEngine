@@ -2,6 +2,7 @@
 
 #include "Backends/XmlStructSerializerBackend.h"
 
+#include "UObject/StrProperty.h"
 #include "XmlSerializationModule.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyPortFlags.h"

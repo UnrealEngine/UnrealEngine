@@ -9,6 +9,7 @@
 // IWYU pragma: begin_keep
 #include "UObject/Script.h"
 #include "UObject/ScriptInterface.h"
+#include "UObject/StrProperty.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Stack.h"
 #include "UObject/FieldPathProperty.h"

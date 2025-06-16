@@ -15,6 +15,7 @@
 #include "UObject/ScriptInterface.h"
 #include "UObject/Script.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/StrProperty.h"
 #include "UObject/UObjectBaseUtility.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/Object.h"

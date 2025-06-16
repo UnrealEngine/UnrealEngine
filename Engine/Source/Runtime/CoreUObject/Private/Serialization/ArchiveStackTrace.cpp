@@ -4,6 +4,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/StrProperty.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
 #include "HAL/PlatformStackWalk.h"

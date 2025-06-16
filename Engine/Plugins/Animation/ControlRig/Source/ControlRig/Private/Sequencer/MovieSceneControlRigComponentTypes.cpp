@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sequencer/MovieSceneControlRigComponentTypes.h"
+#include "Sequencer/MovieSceneControlRigParameterBuffer.h"
 #include "Sequencer/MovieSceneControlRigSpaceChannel.h"
 
 #include "EntitySystem/BuiltInComponentTypes.h"

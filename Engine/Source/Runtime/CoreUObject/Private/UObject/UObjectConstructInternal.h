@@ -6,6 +6,7 @@
 #include "UObject/Class.h"
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectHash.h"
 #include "Modules/ModuleManager.h"
 
 namespace UECodeGen_Private

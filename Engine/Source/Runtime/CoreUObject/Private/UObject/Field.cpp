@@ -16,6 +16,7 @@ Field.cpp: Defines FField property system fundamentals
 #include "Misc/FeedbackContext.h"
 #include "Misc/OutputDeviceConsole.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/StrProperty.h"
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"

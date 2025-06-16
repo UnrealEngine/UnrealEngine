@@ -138,7 +138,7 @@
 // Include main platform setup header (XXX/XXXPlatform.h)
 //---------------------------------------------------------
 
-#include COMPILED_PLATFORM_HEADER(Platform.h) // IWYU pragma: export
+#include COMPILED_PLATFORM_HEADER(Platform.h)
 
 //------------------------------------------------------------------
 // Finalize define setup
@@ -1261,7 +1261,7 @@ namespace TypeTests
 }
 
 // Platform specific compiler setup.
-#include COMPILED_PLATFORM_HEADER(PlatformCompilerSetup.h)// IWYU pragma: export
+#include COMPILED_PLATFORM_HEADER(PlatformCompilerSetup.h)
 
 
 #define UTF8TEXT_PASTE(x)  u8 ## x

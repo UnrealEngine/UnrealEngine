@@ -2,7 +2,11 @@
 
 #pragma once
 
-#include "D3D12Submission.h"
+// HEADER_UNIT_SKIP - Must be included through D3D12Submission.h
+
+#ifndef PLATFORM_COMPILER_IWYU
+#include "D3D12Submission.h" // Circular include
+#endif
 
 // Standard Windows implementation, used to mark the type as 'final'.
 struct FD3D12Payload final : public FD3D12PayloadBase

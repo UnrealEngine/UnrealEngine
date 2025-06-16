@@ -44,6 +44,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Serialization/SerializedPropertyScope.h"
 #include "UObject/UnrealType.h"
 #include "UObject/EnumProperty.h"
+#include "UObject/StrProperty.h"
 #include "UObject/TextProperty.h"
 #include "UObject/FieldPathProperty.h"
 #include "UObject/Stack.h"

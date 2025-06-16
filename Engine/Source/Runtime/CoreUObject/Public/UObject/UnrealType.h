@@ -7271,10 +7271,8 @@ static_assert(sizeof(bool) == sizeof(uint8), "Bool is not one byte.");
 #include "Templates/IsFloatingPoint.h"
 #include "Templates/IsIntegral.h"
 #include "Templates/IsSigned.h"
-#endif
-
-// This should really be included everywhere that FStrProperty is used, but that would require a lot of fixup
 #include "UObject/StrProperty.h"
+#endif
 
 // Types extracted from UnrealType.h that need to be in their own header because of the rule that .generated.h must be the last included file 
 #include "PropertyWrapper.h"

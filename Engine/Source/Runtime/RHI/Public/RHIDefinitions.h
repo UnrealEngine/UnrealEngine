@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include "GpuProfilerTrace.h" // TODO Move defines into RHIDefinitions
 #include "Math/NumericLimits.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
@@ -64,6 +63,20 @@ static_assert(sizeof(void*) <= SHADER_PARAMETER_POINTER_ALIGNMENT, "The alignmen
 
 #ifndef RHI_RAYTRACING
 #define RHI_RAYTRACING 0
+#endif
+
+#ifndef RHI_NEW_GPU_PROFILER
+#define RHI_NEW_GPU_PROFILER 1
+#endif
+
+#ifndef GPUPROFILERTRACE_ENABLED
+#if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
+// The trace implementation for the old GPU Profiler (FGpuProfilerTrace API) is deprecated in UE 5.6.
+// The new GPU Profiler has a different trace implementation (see UE_TRACE_GPU_PROFILER_ENABLED and FGPUProfilerSink_Trace).
+#define GPUPROFILERTRACE_ENABLED !RHI_NEW_GPU_PROFILER
+#else
+#define GPUPROFILERTRACE_ENABLED 0
+#endif
 #endif
 
 #ifndef HAS_GPU_STATS

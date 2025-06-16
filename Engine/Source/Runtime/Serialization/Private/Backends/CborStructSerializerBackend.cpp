@@ -6,6 +6,7 @@
 #include "UObject/AnsiStrProperty.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/StrProperty.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Utf8StrProperty.h"

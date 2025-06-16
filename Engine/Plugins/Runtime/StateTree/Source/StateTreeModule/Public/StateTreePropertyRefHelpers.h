@@ -2,6 +2,7 @@
 
 #pragma once
 #include "UObject/Field.h"
+#include "UObject/StrProperty.h"
 #include "UObject/TextProperty.h"
 #include "UObject/EnumProperty.h"
 

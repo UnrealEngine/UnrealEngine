@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Rendering/NaniteResourcesHelper.h"
 #include "NaniteSceneProxy.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"

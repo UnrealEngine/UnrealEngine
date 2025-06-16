@@ -3,7 +3,7 @@
 #pragma once
 
 // Include StrProperty.h.inl's includes before defining the macros, in case the macros 'poison' other headers or there are re-entrant includes.
-#include "UObject/StrPropertyIncludes.h.inl"
+#include "UObject/StrPropertyIncludes.h.inl" // IWYU pragma: export
 
 #include "Containers/AnsiString.h"
 
@@ -11,7 +11,7 @@
 #define UE_STRPROPERTY_STRINGTYPE           FAnsiString
 #define UE_STRPROPERTY_CASTCLASSFLAG        CASTCLASS_FAnsiStrProperty
 #define UE_STRPROPERTY_PROPERTYPARAMSSTRUCT FAnsiStrPropertyParams
-	#include "UObject/StrProperty.h.inl"
+	#include "UObject/StrProperty.h.inl" // IWYU pragma: export
 #undef UE_STRPROPERTY_PROPERTYPARAMSSTRUCT
 #undef UE_STRPROPERTY_CASTCLASSFLAG
 #undef UE_STRPROPERTY_STRINGTYPE

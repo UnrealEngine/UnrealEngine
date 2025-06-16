@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Traits/IsTEnumAsByte.h"
 #include "UObject/Class.h"
+#include "UObject/StrProperty.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "UObject/EnumProperty.h"

@@ -12,6 +12,7 @@
 #include "Serialization/JsonReader.h"
 
 #include "UObject/Class.h"
+#include "UObject/StrProperty.h"
 #include "UObject/UnrealType.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/TextProperty.h"

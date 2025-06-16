@@ -18,6 +18,7 @@
 #include "UObject/CoreNet.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/StrProperty.h"
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
