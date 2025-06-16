@@ -24,10 +24,11 @@ public class OpenXR : ModuleRules
 			PublicDelayLoadDLLs.Add("openxr_loader.dll");
 			RuntimeDependencies.Add(Path.Combine("$(EngineDir)/Binaries/ThirdParty/OpenXR", PlatformDir, "openxr_loader.dll"));
 		}
-		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		else if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
 		{
-			string OpenXRPath = "$(EngineDir)/Binaries/ThirdParty/OpenXR/linux/x86_64-unknown-linux-gnu/libopenxr_loader.so";
-
+			string OpenXRPath = (Target.Platform == UnrealTargetPlatform.Linux) ? "$(EngineDir)/Binaries/ThirdParty/OpenXR/linux/x86_64-unknown-linux-gnu/libopenxr_loader.so"
+																				: "$(EngineDir)/Binaries/ThirdParty/OpenXR/linuxarm64/aarch64-unknown-linux-gnueabi/libopenxr_loader.so";
+																				
 			PublicAdditionalLibraries.Add(OpenXRPath);
 			RuntimeDependencies.Add(OpenXRPath);
 		}

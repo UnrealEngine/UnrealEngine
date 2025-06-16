@@ -433,7 +433,12 @@ PFN_xrGetInstanceProcAddr FOpenXRHMDModule::GetDefaultLoader()
 	LoaderHandle = FPlatformProcess::GetDllHandle(*LoaderName);
 	FPlatformProcess::PopDllDirectory(*BinariesPath);
 #elif PLATFORM_LINUX
+
+#if PLATFORM_LINUXARM64
+	FString BinariesPath = FPaths::EngineDir() / FString(TEXT("Binaries/ThirdParty/OpenXR/linuxarm64/aarch64-unknown-linux-gnueabi"));
+#else
 	FString BinariesPath = FPaths::EngineDir() / FString(TEXT("Binaries/ThirdParty/OpenXR/linux/x86_64-unknown-linux-gnu"));
+#endif
 	FString LoaderName = "libopenxr_loader.so";
 	LoaderHandle = FPlatformProcess::GetDllHandle(*(BinariesPath / LoaderName)); 
 #elif PLATFORM_ANDROID
