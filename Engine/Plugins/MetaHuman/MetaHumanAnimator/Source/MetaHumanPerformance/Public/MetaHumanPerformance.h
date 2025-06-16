@@ -264,7 +264,7 @@ public:
 	bool bSkipFiltering = false;
 
 	/* Flag indicating if tongue solving should be skipped */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bSkipTongueSolve = false;
 
 	/* Flag indicating if per-vertex solve (which is slow to process but gives slightly better animation results) should be skipped */
@@ -479,7 +479,7 @@ private:
 	METAHUMANPERFORMANCE_API void ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 
 	METAHUMANPERFORMANCE_API void AddSpeechToAnimSolveToPipeline(UE::MetaHuman::Pipeline::FPipeline& InPipeline, TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> InSpeechAnimNode, FString& OutAnimationResultsPinName);
-	METAHUMANPERFORMANCE_API void AddTongueSolveToPipeline(UE::MetaHuman::Pipeline::FPipeline& InPipeline, TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> InTongueSolveNode, TSharedPtr<UE::MetaHuman::Pipeline::FNode> InInputNode, TSharedPtr<UE::MetaHuman::Pipeline::FDropFrameNode> InDropFrameNode, FString& OutAnimationResultsPinName);
+	METAHUMANPERFORMANCE_API void AddTongueSolveToPipeline(UE::MetaHuman::Pipeline::FPipeline& InPipeline, TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> InTongueSolveNode, TSharedPtr<UE::MetaHuman::Pipeline::FNode> InInputNode, TSharedPtr<UE::MetaHuman::Pipeline::FDropFrameNode> InDropFrameNode, TSharedPtr<UE::MetaHuman::Pipeline::FNode>& OutAnimationResultsNode, FString& OutAnimationResultsPinName);
 #endif
 
 	METAHUMANPERFORMANCE_API void ResetOutput(bool bInWholeSequence);

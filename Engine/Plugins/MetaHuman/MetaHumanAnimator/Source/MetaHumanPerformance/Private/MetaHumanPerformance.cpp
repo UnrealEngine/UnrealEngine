@@ -697,7 +697,7 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 			SpeechToAnimSolver->SetOutputControls(AudioDrivenAnimationOutputControls);
 		}
 	}
-	else if (InputType == EDataInputType::DepthFootage && !bSkipTongueSolve && GetAudioForProcessing() != nullptr)
+	else if ((InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage) && !bSkipTongueSolve && GetAudioForProcessing() != nullptr)
 	{
 		TongueSolver = MakeShared<UE::MetaHuman::Pipeline::FTongueTrackerNode>("TongueSolver");
 		TongueSolver->LoadModels();
@@ -844,19 +844,20 @@ void UMetaHumanPerformance::StartPipelineStage()
 
 		Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
 
+		AnimationResultsPinName = RealtimeMonoSolver->Name + ".Animation Out";
+
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode = RealtimeMonoSolver;
+		AddTongueSolveToPipeline(Pipeline, TongueSolver, RealtimeMonoSolver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
+
 		if (MonoSmoothingParams)
 		{
 			TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode> Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
 			Smoothing->Parameters = MonoSmoothingParams->Parameters;
 			Smoothing->DeltaTime = GetFrameRate().AsInterval();
 
-			Pipeline.MakeConnection(RealtimeMonoSolver, Smoothing);
+			Pipeline.MakeConnection(AnimationResultsNode, Smoothing);
 
 			AnimationResultsPinName = Smoothing->Name + ".Animation Out";
-		}
-		else
-		{
-			AnimationResultsPinName = RealtimeMonoSolver->Name + ".Animation Out";
 		}
 	}
 	else if (PipelineStage == 0)
@@ -1073,7 +1074,8 @@ void UMetaHumanPerformance::StartPipelineStage()
 
 		if (SolveType == ESolveType::Preview && bSkipFiltering) // No more stages so do tongue here
 		{
-			AddTongueSolveToPipeline(Pipeline, TongueSolver, Solver, DropFrame, AnimationResultsPinName);
+			TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode;
+			AddTongueSolveToPipeline(Pipeline, TongueSolver, Solver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
 		}
 	}
 	else if (PipelineStage == 1)
@@ -1135,7 +1137,8 @@ void UMetaHumanPerformance::StartPipelineStage()
 
 		if (bSkipFiltering) // No more stages so do tongue here
 		{
-			AddTongueSolveToPipeline(Pipeline, TongueSolver, PostProcessing, DropFrame, AnimationResultsPinName);
+			TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode;
+			AddTongueSolveToPipeline(Pipeline, TongueSolver, PostProcessing, DropFrame, AnimationResultsNode, AnimationResultsPinName);
 		}
 	}
 	else if (PipelineStage == 2)
@@ -1175,7 +1178,8 @@ void UMetaHumanPerformance::StartPipelineStage()
 
 		AnimationResultsPinName = PostProcessingFilter->Name + ".Animation Out";
 
-		AddTongueSolveToPipeline(Pipeline, TongueSolver, PostProcessingFilter, DropFrame, AnimationResultsPinName);
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode;
+		AddTongueSolveToPipeline(Pipeline, TongueSolver, PostProcessingFilter, DropFrame, AnimationResultsNode, AnimationResultsPinName);
 	}
 
 	UE::MetaHuman::Pipeline::FFrameComplete OnFrameComplete;
@@ -1328,6 +1332,7 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 
 	if (InputType == EDataInputType::MonoFootage)
 	{
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SkipTongueSolve"), bSkipTongueSolve));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HeadStabilization"), bHeadStabilization));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FocalLength"), FocalLength));
 	}
@@ -1463,7 +1468,7 @@ void UMetaHumanPerformance::AddSpeechToAnimSolveToPipeline(UE::MetaHuman::Pipeli
 	}
 }
 
-void UMetaHumanPerformance::AddTongueSolveToPipeline(UE::MetaHuman::Pipeline::FPipeline& InPipeline, TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> InTongueSolveNode, TSharedPtr<UE::MetaHuman::Pipeline::FNode> InInputNode, TSharedPtr<UE::MetaHuman::Pipeline::FDropFrameNode> InDropFrameNode, FString& OutAnimationResultsPinName)
+void UMetaHumanPerformance::AddTongueSolveToPipeline(UE::MetaHuman::Pipeline::FPipeline& InPipeline, TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> InTongueSolveNode, TSharedPtr<UE::MetaHuman::Pipeline::FNode> InInputNode, TSharedPtr<UE::MetaHuman::Pipeline::FDropFrameNode> InDropFrameNode, TSharedPtr<UE::MetaHuman::Pipeline::FNode>& OutAnimationResultsNode, FString& OutAnimationResultsPinName)
 {
 	if (!bSkipTongueSolve && GetAudioForProcessing() != nullptr)
 	{
@@ -1476,6 +1481,7 @@ void UMetaHumanPerformance::AddTongueSolveToPipeline(UE::MetaHuman::Pipeline::FP
 		InPipeline.MakeConnection(InInputNode, AnimationMerge, 0, 0);
 		InPipeline.MakeConnection(InTongueSolveNode, AnimationMerge, 0, 1);
 
+		OutAnimationResultsNode = AnimationMerge;
 		OutAnimationResultsPinName = AnimationMerge->Name + ".Animation Out";
 	}
 }
