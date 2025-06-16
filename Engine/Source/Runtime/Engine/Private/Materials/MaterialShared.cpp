@@ -1634,7 +1634,8 @@ bool FMaterialResource::IsVariableRateShadingAllowed() const {
 
 	return Material->bAllowVariableRateShading
 		&& !IsMasked()								// When using pixel discard, coarse shading causes the whole block to get discarded resulting in noticeable artifacts
-		&& !bDisableForCustomPrimitiveData;			// When using custom primitive data, Nanite can't determine which primitive ID to use for shading clusters, leading to edge artifacts
+		&& !bDisableForCustomPrimitiveData			// When using custom primitive data, Nanite can't determine which primitive ID to use for shading clusters, leading to edge artifacts
+		&& !HasPixelDepthOffsetConnected();			// When using pixel depth offset, coarse shading causes the whole block to output the same depth value resulting in noticeable artifacts
 }
 FString FMaterialResource::GetBaseMaterialPathName() const { return Material->GetPathName(); }
 FString FMaterialResource::GetDebugName() const
