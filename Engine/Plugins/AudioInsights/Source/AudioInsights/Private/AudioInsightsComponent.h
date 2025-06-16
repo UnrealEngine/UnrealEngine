@@ -2,6 +2,7 @@
 
 #pragma once
 
+#if !WITH_EDITOR
 #include "Containers/Ticker.h"
 #include "Insights/IUnrealInsightsModule.h"
 
@@ -52,3 +53,4 @@ namespace UE::Audio::Insights
 		inline static TSharedPtr<FAudioInsightsComponent> Instance;
 	};
 } // namespace UE::Audio::Insights
+#endif // !WITH_EDITOR

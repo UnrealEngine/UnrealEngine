@@ -93,8 +93,7 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		// For now we only retrieve information from AudioDeviceId 1 (main device in standalone games)
-		const FDeviceData* DeviceData = DeviceDataMap.Find(1);
+		const FDeviceData* DeviceData = FindFilteredDeviceData();
 		if (DeviceData)
 		{
 			// Collect messages (volume, pitch, etc.) from active sounds (based on active sounds's PlayOrder)

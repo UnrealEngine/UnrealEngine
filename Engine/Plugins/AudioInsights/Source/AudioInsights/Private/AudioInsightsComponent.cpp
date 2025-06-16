@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+#if !WITH_EDITOR
 #include "AudioInsightsComponent.h"
 
 #include "AudioInsightsModule.h"
@@ -72,10 +73,8 @@ namespace UE::Audio::Insights
 
 		FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
 
-#if !WITH_EDITOR
 		IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
 		TraceModule.ResetTicker();
-#endif // !WITH_EDITOR
 
 		Instance.Reset();
 	}
@@ -93,7 +92,7 @@ namespace UE::Audio::Insights
 				FOnSpawnTab::CreateRaw(this,  &FAudioInsightsComponent::SpawnTab), 
 				FCanSpawnTab::CreateRaw(this, &FAudioInsightsComponent::CanSpawnTab))
 				.SetDisplayName(Config.TabLabel.IsSet()   ? Config.TabLabel.GetValue()   : LOCTEXT("AudioInsights_TabTitle", "Audio Insights"))
-				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("AudioInsights_TooltipText", "Open the Audio Insights tab (Only available for standalone game traces)."))
+				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("AudioInsights_TooltipText", "Open the Audio Insights tab."))
 				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateStyle::Get().CreateIcon("AudioInsights.Icon.Submix"));
 
 			const TSharedRef<FWorkspaceItem>* FoundWorkspace = FGlobalTabmanager::Get()->GetLocalWorkspaceMenuRoot()->GetChildItems().FindByPredicate(
@@ -121,10 +120,9 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SDockTab> FAudioInsightsComponent::SpawnTab(const FSpawnTabArgs& Args)
 	{
-#if !WITH_EDITOR
 		IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
 		TraceModule.RequestChannelUpdate();
-#endif // !WITH_EDITOR
+
 		const TSharedRef<SDockTab> DockTab = FAudioInsightsModule::GetChecked().CreateDashboardTabWidget(Args);
 
 		OnTabSpawn.Broadcast();
@@ -187,17 +185,11 @@ namespace UE::Audio::Insights
 
 					bIsEditorTrace = TraceServicesSessionInfo.TargetType == EBuildTargetType::Editor;
 
-#if !WITH_EDITOR
 					IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
 					TraceModule.InitializeSessionInfo(TraceServicesSessionInfo);
-#endif // !WITH_EDITOR
 				}
 
-				// Allow to spawn tab if non-editor trace
-				if (!bIsEditorTrace)
-				{
-					bCanSpawnTab = true;
-				}
+				bCanSpawnTab = true;
 			}
 		}
 
@@ -206,3 +198,5 @@ namespace UE::Audio::Insights
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE
+
+#endif // !WITH_EDITOR

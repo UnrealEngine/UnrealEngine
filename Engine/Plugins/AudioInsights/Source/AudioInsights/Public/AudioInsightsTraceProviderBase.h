@@ -166,8 +166,7 @@ namespace UE::Audio::Insights
 			const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetEditorChecked();
 			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
 #else
-			const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetChecked();
-			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
+			const ::Audio::FDeviceId AudioDeviceId = GetAudioDeviceIdFromDeviceDataMap();
 #endif // WITH_EDITOR
 
 			return DeviceDataMap.Find(AudioDeviceId);
@@ -229,8 +228,7 @@ namespace UE::Audio::Insights
 			const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetEditorChecked();
 			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
 #else
-			const IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetChecked();
-			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsModule.GetDeviceId();
+			const ::Audio::FDeviceId AudioDeviceId = GetAudioDeviceIdFromDeviceDataMap();
 #endif // WITH_EDITOR
 
 			return DeviceDataMap.Find(AudioDeviceId);
@@ -292,7 +290,26 @@ namespace UE::Audio::Insights
 		{
 			DeviceDataMap.Remove(InDeviceId);
 		}
+#else
+		const uint32 GetAudioDeviceIdFromDeviceDataMap() const
+		{
+			// In Audio Insights for Unreal Insights we don't have access to the Audio Device Manager, 
+			// we need to extract the AudioDeviceId from the already recorded trace info stored in DeviceDataMap
+			uint32 AudioDeviceId = 1; // 1 is the default audio device id
+			
+			for (const auto& [DeviceId, DeviceData] : DeviceDataMap)
+			{
+				if (DeviceId > AudioDeviceId)
+				{
+					AudioDeviceId = DeviceId;
+				}
+			}
 
+			return AudioDeviceId;
+		}
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
 		bool bIsTraceActive = false;
 #endif // WITH_EDITOR
 
