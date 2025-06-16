@@ -26,6 +26,11 @@
 			"LoadingPhase": "PreDefault"
 		},
 		{
+			"Name": "StateTreeDeveloper",
+			"Type": "DeveloperTool",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "StateTreeEditorModule",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"

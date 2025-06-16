@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 		{
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
+			bAllowUETypesInNamespaces = true;
+
 			PublicIncludePaths.AddRange(
 			new string[] {
 			}
@@ -26,6 +28,7 @@ namespace UnrealBuildTool.Rules
 				"SlateCore",
 				"EditorStyle",
 				"PropertyEditor",
+				"StateTreeDeveloper",
 				"StateTreeModule",
 				"SourceControl",
 				"Projects",
@@ -70,8 +73,16 @@ namespace UnrealBuildTool.Rules
 				"MessageLog",
 			});
 
-			PublicDefinitions.Add("WITH_STATETREE_TRACE=1");
-			PublicDefinitions.Add("WITH_STATETREE_TRACE_DEBUGGER=1");
+			// Allow debugger trace analysis tools on all non-shipping desktop targets and shipping editors
+			if ((Target.Configuration != UnrealTargetConfiguration.Shipping || Target.bBuildEditor)
+				&& Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
+			{
+				PublicDefinitions.Add("WITH_STATETREE_TRACE_DEBUGGER=1");
+			}
+			else
+			{
+				PublicDefinitions.Add("WITH_STATETREE_TRACE_DEBUGGER=0");
+			}
 		}
 	}
 }

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeRewindDebuggerTrack.h"
-
+#include "Debugger/SCompactTreeDebuggerView.h"
 #include "Debugger/StateTreeDebugger.h"
 #include "Debugger/StateTreeTraceProvider.h"
 #include "Editor.h"
@@ -82,11 +82,6 @@ FRewindDebuggerTrack::FRewindDebuggerTrack(const RewindDebugger::FObjectId& InOb
 	, Icon(FSlateIconFinder::FindIconForClass(UStateTree::StaticClass()))
 	, ObjectId(InObjectId)
 {
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-
 	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
 	{
 		if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
@@ -99,13 +94,23 @@ FRewindDebuggerTrack::FRewindDebuggerTrack(const RewindDebugger::FObjectId& InOb
 	}
 
 	check(Descriptor.IsValid());
+	SAssignNew(DebugTreeView, UE::StateTree::SCompactTreeDebuggerView, Descriptor->StateTree.Get())
+		.ActiveStates_Lambda([WeakTrackHelper = InstanceTrackHelper->AsWeak()]
+			{
+				if (const TSharedPtr<FInstanceTrackHelper> TrackHelper = WeakTrackHelper.Pin())
+				{
+					return TrackHelper->GetActiveStates();
+				}
+				return FStateTreeTraceActiveStates{};
+			});
 }
 
 FText FRewindDebuggerTrack::GetDisplayNameInternal() const
 {
 	if (Descriptor.IsValid())
 	{
-		return FText::FromString(FString::Printf(TEXT("StateTree (%s)")
+		return FText::FromString(FString::Printf(TEXT("%s StateTree (%s)")
+			, *Descriptor->Name
 			, *GetNameSafe(Descriptor->StateTree.Get())));
 	}
 
@@ -163,7 +168,25 @@ bool FRewindDebuggerTrack::UpdateInternal()
 			, FTraceFilter(InstanceTrackHelper.Get().GetInstanceId())
 			, LastTraceReadTime);
 
-		return InstanceTrackHelper.Get().RebuildEventData(StateTree, EventCollection, RewindDebugger->GetScrubTime());
+		FStateTreeTraceActiveStates ActiveStates;
+		const bool bTimelineDataChanged = InstanceTrackHelper.Get().RebuildEventData(StateTree
+			, EventCollection
+			, RewindDebugger->GetRecordingDuration()
+			, RewindDebugger->GetScrubTime()
+			, &ActiveStates);
+
+		const bool bActivateStatesChanged = ActiveStates != InstanceTrackHelper.Get().GetActiveStates();
+		if (bActivateStatesChanged)
+		{
+			InstanceTrackHelper.Get().SetActiveStates(ActiveStates);
+		}
+
+		if (bTimelineDataChanged
+			|| bActivateStatesChanged)
+		{
+			DebugTreeView->Refresh();
+			return true;
+		}
 	}
 
 	return false;
@@ -176,7 +199,7 @@ TSharedPtr<SWidget> FRewindDebuggerTrack::GetTimelineViewInternal()
 
 TSharedPtr<SWidget> FRewindDebuggerTrack::GetDetailsViewInternal()
 {
-	return DetailsView;
+	return DebugTreeView;
 }
 
 bool FRewindDebuggerTrack::HandleDoubleClickInternal()

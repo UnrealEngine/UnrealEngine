@@ -294,9 +294,13 @@ struct FStateTreeTraceActiveStates
 {
 	struct FAssetActiveStates
 	{
+		bool operator==(const FAssetActiveStates& Other) const = default;
+
 		TWeakObjectPtr<const UStateTree> WeakStateTree;
 		TArray<FStateTreeStateHandle> ActiveStates;
 	};
+
+	bool operator==(const FStateTreeTraceActiveStates& Other) const = default;
 
 	TArray<FAssetActiveStates> PerAssetStates;
 };

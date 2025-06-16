@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,10 +7,14 @@
 
 class UStateTree;
 class FStateTreeViewModel;
-class SCompactStateTreeView;
 struct FPropertyChangedEvent;
 class UStateTreeState;
 class FUICommandList;
+
+namespace UE::StateTree
+{
+class SCompactTreeEditorView;
+}
 
 class SStateTreeOutliner : public SCompoundWidget
 {
@@ -35,7 +39,6 @@ private:
 	void HandleVisualThemeChanged(const UStateTree& StateTree);
 
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	
 	TSharedPtr<SWidget> HandleContextMenuOpening();
 
 	// Action handlers
@@ -61,8 +64,8 @@ private:
 
 	TSharedPtr<FStateTreeViewModel> StateTreeViewModel;
 
-	TSharedPtr<SCompactStateTreeView> CompactStateTreeView;
-	
+	TSharedPtr<UE::StateTree::SCompactTreeEditorView> CompactTreeView;
+
 	TSharedPtr<FUICommandList> CommandList;
 
 	bool bItemsDirty = false;

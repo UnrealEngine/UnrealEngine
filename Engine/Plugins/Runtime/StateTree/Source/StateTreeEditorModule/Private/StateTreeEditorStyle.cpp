@@ -38,30 +38,15 @@ private:
 }; // UE::StateTree::Editor
 
 FStateTreeEditorStyle::FStateTreeEditorStyle()
-	: FSlateStyleSet(TEXT("StateTreeEditorStyle"))
+	: FStateTreeStyle(TEXT("StateTreeEditorStyle"))
 {
-	const FString EngineSlateContentDir = FPaths::EngineContentDir() / TEXT("Slate");
 	const FString EngineEditorSlateContentDir = FPaths::EngineContentDir() / TEXT("Editor/Slate");
-	SetCoreContentRoot(EngineSlateContentDir);
-
-	const FString StateTreePluginContentDir = FPaths::EnginePluginsDir() / TEXT("Runtime/StateTree/Resources");
-	SetContentRoot(StateTreePluginContentDir);
 
 	const FScrollBarStyle ScrollBar = FAppStyle::GetWidgetStyle<FScrollBarStyle>("ScrollBar");
 	const FTextBlockStyle& NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
 
 	// State
 	{
-		const FTextBlockStyle StateIcon = FTextBlockStyle(NormalText)
-			.SetFont(FAppStyle::Get().GetFontStyle("FontAwesome.12"))
-			.SetColorAndOpacity(FLinearColor(230.0f / 255.0f, 230.0f / 255.0f, 230.0f / 255.0f, 0.5f));
-		Set("StateTree.Icon", StateIcon);
-
-		const FTextBlockStyle StateTitle = FTextBlockStyle(NormalText)
-			.SetFont(DEFAULT_FONT("Bold", 12))
-			.SetColorAndOpacity(FLinearColor(230.0f / 255.0f, 230.0f / 255.0f, 230.0f / 255.0f, 0.9f));
-		Set("StateTree.State.Title", StateTitle);
-
 		const FEditableTextBoxStyle StateTitleEditableText = FEditableTextBoxStyle()
 			.SetTextStyle(NormalText)
 			.SetFont(DEFAULT_FONT("Bold", 12))
@@ -75,12 +60,8 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		Set("StateTree.State.TitleEditableText", StateTitleEditableText);
 
 		Set("StateTree.State.TitleInlineEditableText", FInlineEditableTextBlockStyle()
-			.SetTextStyle(StateTitle)
+			.SetTextStyle(GetWidgetStyle<FTextBlockStyle>(StateTitleTextStyleName))
 			.SetEditableTextBoxStyle(StateTitleEditableText));
-
-		Set("StateTree.State.Border", new FSlateBorderBrush(NAME_None, FMargin(2.0f)));
-
-		Set("StateTree.State", new FSlateRoundedBoxBrush(FLinearColor::White, 2.0f));
 	}
 
 	// Details
@@ -136,25 +117,6 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		Set("Details.Subdued", FTextBlockStyle(NormalText)
 			.SetColorAndOpacity(FSlateColor::UseSubduedForeground())
 			.SetFont(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont"))));
-	}
-
-	// Normal rich text
-	{
-		Set("Normal.Normal", FTextBlockStyle(NormalText)
-			.SetColorAndOpacity(FSlateColor::UseForeground())
-			.SetFont(DEFAULT_FONT("Regular", 10)));
-
-		Set("Normal.Bold", FTextBlockStyle(NormalText)
-			.SetColorAndOpacity(FSlateColor::UseForeground())
-			.SetFont(DEFAULT_FONT("Bold", 10)));
-
-		Set("Normal.Italic", FTextBlockStyle(NormalText)
-			.SetColorAndOpacity(FSlateColor::UseForeground())
-			.SetFont(DEFAULT_FONT("Italic", 10)));
-
-		Set("Normal.Subdued", FTextBlockStyle(NormalText)
-			.SetColorAndOpacity(FSlateColor::UseSubduedForeground())
-			.SetFont(DEFAULT_FONT("Regular", 10)));
 	}
 
 	// Transition rich text
@@ -375,16 +337,11 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		Set("ClassIcon.StateTree", new IMAGE_BRUSH_SVG("Icons/StateTree", CoreStyleConstants::Icon16x16));
 
 		Set("StateTreeEditor.AddSiblingState", new IMAGE_BRUSH_SVG("Icons/Sibling_State", CoreStyleConstants::Icon16x16));
-		Set("StateTreeditor.AddChildState", new IMAGE_BRUSH_SVG("Icons/Child_State", CoreStyleConstants::Icon16x16));
+		Set("StateTreeEditor.AddChildState", new IMAGE_BRUSH_SVG("Icons/Child_State", CoreStyleConstants::Icon16x16));
 
 		Set("StateTreeEditor.PasteStatesAsSiblings", new IMAGE_BRUSH_SVG("Icons/Sibling_State", CoreStyleConstants::Icon16x16));
 		Set("StateTreeEditor.PasteStatesAsChildren", new IMAGE_BRUSH_SVG("Icons/Child_State", CoreStyleConstants::Icon16x16));
 
-		Set("StateTreeEditor.SelectNone", new IMAGE_BRUSH_SVG("Icons/Select_None", CoreStyleConstants::Icon16x16));
-		Set("StateTreeEditor.TryEnterState", new IMAGE_BRUSH_SVG("Icons/Try_Enter_State", CoreStyleConstants::Icon16x16));
-		Set("StateTreeEditor.TrySelectChildrenInOrder", new IMAGE_BRUSH_SVG("Icons/Try_Select_Children_In_Order", CoreStyleConstants::Icon16x16));
-		Set("StateTreeEditor.TrySelectChildrenAtRandom", new IMAGE_BRUSH_SVG("Icons/Try_Select_Children_At_Random", CoreStyleConstants::Icon16x16));
-		Set("StateTreeEditor.TryFollowTransitions", new IMAGE_BRUSH_SVG("Icons/Try_Follow_Transitions", CoreStyleConstants::Icon16x16));
 		Set("StateTreeEditor.StateConditions", new IMAGE_BRUSH_SVG("Icons/State_Conditions", CoreStyleConstants::Icon16x16));
 
 		Set("StateTreeEditor.Conditions", new IMAGE_BRUSH_SVG("Icons/Conditions", CoreStyleConstants::Icon16x16));
@@ -419,7 +376,6 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		Set("Node.Text", new IMAGE_BRUSH_SVG("Icons/Text", CoreStyleConstants::Icon16x16));
 		Set("Node.Function", new IMAGE_BRUSH_SVG("Icons/Function", CoreStyleConstants::Icon16x16));
 
-
 		// Runtime flag
 		Set("StateTreeEditor.Flags.Tick", new IMAGE_BRUSH_SVG("Icons/Tick", CoreStyleConstants::Icon16x16));
 		Set("StateTreeEditor.Flags.TickOnEvent", new IMAGE_BRUSH_SVG("Icons/TickEvent", CoreStyleConstants::Icon16x16));
@@ -446,39 +402,9 @@ FStateTreeEditorStyle& FStateTreeEditorStyle::Get()
 	return Instance;
 }
 
-const FSlateBrush* FStateTreeEditorStyle::GetBrushForSelectionBehaviorType(EStateTreeStateSelectionBehavior InBehaviour, bool bHasChildren, EStateTreeStateType StateType)
-{	
-	if (InBehaviour == EStateTreeStateSelectionBehavior::None)
-	{
-		return Get().GetBrush("StateTreeEditor.SelectNone");
-	}
-	else if (InBehaviour == EStateTreeStateSelectionBehavior::TryEnterState)
-	{
-		return Get().GetBrush("StateTreeEditor.TryEnterState");			
-	}
-	else if (InBehaviour == EStateTreeStateSelectionBehavior::TrySelectChildrenInOrder
-		|| InBehaviour == EStateTreeStateSelectionBehavior::TrySelectChildrenWithHighestUtility
-		|| InBehaviour == EStateTreeStateSelectionBehavior::TrySelectChildrenAtRandomWeightedByUtility)
-	{
-		if (!bHasChildren
-			|| StateType == EStateTreeStateType::Linked
-			|| StateType == EStateTreeStateType::LinkedAsset)
-		{
-			return Get().GetBrush("StateTreeEditor.TryEnterState");			
-		}
-		else
-		{
-			return Get().GetBrush("StateTreeEditor.TrySelectChildrenInOrder");
-		}
-	}
-	else if (InBehaviour == EStateTreeStateSelectionBehavior::TrySelectChildrenAtRandom)
-	{
-		return Get().GetBrush("StateTreeEditor.TrySelectChildrenAtRandom");
-	}
-	else if (InBehaviour == EStateTreeStateSelectionBehavior::TryFollowTransitions)
-	{
-		return Get().GetBrush("StateTreeEditor.TryFollowTransitions");
-	}
-
-	return nullptr;
+const FSlateBrush* FStateTreeEditorStyle::GetBrushForSelectionBehaviorType(const EStateTreeStateSelectionBehavior InSelectionBehavior, const bool bInHasChildren, const EStateTreeStateType InStateType)
+{
+	// Simply redirecting to the base class.
+	// Keeping the method in the derived class otherwise other modules that were already calling it will have a missing module dependency to StateTreeDeveloper otherwise.
+	return FStateTreeStyle::GetBrushForSelectionBehaviorType(InSelectionBehavior, bInHasChildren, InStateType);
 }

@@ -7,7 +7,7 @@
 #include "StateTreeEditorData.h"
 #include "StateTreeState.h"
 #include "StateTreeViewModel.h"
-#include "Customizations/Widgets/SCompactStateTreeView.h"
+#include "Customizations/Widgets/SCompactTreeEditorView.h"
 #include "Debugger/StateTreeDebuggerTypes.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -49,7 +49,7 @@ void SStateTreeOutliner::Construct(const FArguments& InArgs, TSharedRef<FStateTr
 
 	ChildSlot
 	[
-		SAssignNew(CompactStateTreeView, SCompactStateTreeView, StateTreeViewModel)
+		SAssignNew(CompactTreeView, UE::StateTree::SCompactTreeEditorView, StateTreeViewModel)
 		.SelectionMode(ESelectionMode::Multi)
 		.StateTreeEditorData(StateTreeViewModel->GetStateTreeEditorData())
 		.OnSelectionChanged(this, &SStateTreeOutliner::HandleTreeViewSelectionChanged)
@@ -186,9 +186,9 @@ void SStateTreeOutliner::HandleModelAssetChanged()
 {
 	bItemsDirty = true;
 
-	if (CompactStateTreeView && StateTreeViewModel)
+	if (CompactTreeView && StateTreeViewModel)
 	{
-		CompactStateTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
+		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
 	}
 }
 
@@ -196,9 +196,9 @@ void SStateTreeOutliner::HandleModelStatesRemoved(const TSet<UStateTreeState*>& 
 {
 	bItemsDirty = true;
 	
-	if (CompactStateTreeView && StateTreeViewModel)
+	if (CompactTreeView && StateTreeViewModel)
 	{
-		CompactStateTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
+		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
 	}
 }
 
@@ -206,9 +206,9 @@ void SStateTreeOutliner::HandleModelStatesMoved(const TSet<UStateTreeState*>& Af
 {
 	bItemsDirty = true;
 	
-	if (CompactStateTreeView && StateTreeViewModel)
+	if (CompactTreeView && StateTreeViewModel)
 	{
-		CompactStateTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
+		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
 	}
 }
 
@@ -216,9 +216,9 @@ void SStateTreeOutliner::HandleModelStateAdded(UStateTreeState* ParentState, USt
 {
 	bItemsDirty = true;
 	
-	if (CompactStateTreeView && StateTreeViewModel)
+	if (CompactTreeView && StateTreeViewModel)
 	{
-		CompactStateTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
+		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
 	}
 }
 
@@ -237,9 +237,9 @@ void SStateTreeOutliner::HandleModelStatesChanged(const TSet<UStateTreeState*>& 
 	{
 	}
 
-	if (CompactStateTreeView && StateTreeViewModel)
+	if (CompactTreeView && StateTreeViewModel)
 	{
-		CompactStateTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
+		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
 	}
 }
 
@@ -250,7 +250,7 @@ void SStateTreeOutliner::HandleModelSelectionChanged(const TArray<TWeakObjectPtr
 		return;
 	}
 
-	if (CompactStateTreeView && StateTreeViewModel)
+	if (CompactTreeView && StateTreeViewModel)
 	{
 		TArray<FGuid> StateIDs;
 		for (const TWeakObjectPtr<UStateTreeState>& WeakState : SelectedStates)
@@ -261,7 +261,7 @@ void SStateTreeOutliner::HandleModelSelectionChanged(const TArray<TWeakObjectPtr
 			}
 		}
 	
-		CompactStateTreeView->SetSelection(StateIDs);
+		CompactTreeView->SetSelection(StateIDs);
 	}
 }
 
@@ -291,7 +291,7 @@ void SStateTreeOutliner::HandleVisualThemeChanged(const UStateTree& StateTree)
 	if (StateTreeViewModel
 		&& StateTreeViewModel->GetStateTree() == &StateTree)
 	{
-		CompactStateTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
+		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
 	}
 }
 

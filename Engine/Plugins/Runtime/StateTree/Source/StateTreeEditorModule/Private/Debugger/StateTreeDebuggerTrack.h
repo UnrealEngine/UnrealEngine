@@ -26,15 +26,32 @@ struct FInstanceTrackHelper : public TSharedFromThis<FInstanceTrackHelper>
 		return TimelineData;
 	}
 
+	/**
+	 * Rebuild the timeline data from the provided Event collection
+	 * @return Whether the number of points, or windows, in the timeline data
+	 * changed since the last update.
+	 * */
 	bool RebuildEventData(
 		TNotNull<const UStateTree*> InStateTree
 		, const FInstanceEventCollection& InEventCollection
-		, const double InInstanceLastActiveTime
+		, const double InRecordingDuration
+		, const double InScrubTime
+		, FStateTreeTraceActiveStates* OutLastActiveStates = nullptr
 		, const bool bInIsStaleTrack = false) const;
 
 	FStateTreeInstanceDebugId GetInstanceId() const
 	{
 		return InstanceId;
+	}
+
+	const FStateTreeTraceActiveStates& GetActiveStates() const
+	{
+		return ActiveStates;
+	}
+
+	void SetActiveStates(const FStateTreeTraceActiveStates& InActiveStates)
+	{
+		ActiveStates = InActiveStates;
 	}
 
 	TSharedPtr<SWidget> CreateTimelineView()
@@ -63,6 +80,7 @@ protected:
 	FStateTreeInstanceDebugId InstanceId;
 	TSharedPtr<SStateTreeDebuggerEventTimelineView::FTimelineEventData> TimelineData;
 	const TRange<double>& ViewRange;
+	FStateTreeTraceActiveStates ActiveStates;
 };
 
 } // UE::StateTreeDebugger

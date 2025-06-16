@@ -7,7 +7,10 @@
 #include "RewindDebuggerTrack.h"
 #include "StateTreeDebuggerTrack.h"
 
-class IDetailsView;
+namespace UE::StateTree
+{
+class SCompactTreeDebuggerView;
+}
 
 namespace UE::StateTreeDebugger
 {
@@ -56,9 +59,10 @@ private:
 	FInstanceEventCollection EventCollection;
 	TSharedRef<FInstanceTrackHelper> InstanceTrackHelper;
 	TSharedPtr<const FInstanceDescriptor> Descriptor;
-	TSharedPtr<IDetailsView> DetailsView;
+	TSharedPtr<UE::StateTree::SCompactTreeDebuggerView> DebugTreeView;
 	FSlateIcon Icon;
 	RewindDebugger::FObjectId ObjectId;
+
 	/** Last time in the recording that we used to fetch events, and that we will use for the next read. */
 	double LastTraceReadTime = 0;
 };

@@ -22,7 +22,9 @@ FInstanceTrackHelper::FInstanceTrackHelper(const FStateTreeInstanceDebugId InIns
 bool FInstanceTrackHelper::RebuildEventData(
 	const TNotNull<const UStateTree*> InStateTree
 	, const FInstanceEventCollection& InEventCollection
-	, const double InInstanceLastActiveTime
+	, const double InRecordingDuration
+	, const double InScrubTime
+	, FStateTreeTraceActiveStates* OutLastActiveStates
 	, const bool bInIsStaleTrack) const
 {
 	if (InEventCollection.IsInvalid())
@@ -83,6 +85,14 @@ bool FInstanceTrackHelper::RebuildEventData(
 
 			FString StatePath = Event.GetValueString(*InStateTree);
 			FFrameSpan Span = InEventCollection.FrameSpans[SpanIndex];
+
+			// Only update active states with the last received even before timeline scrub time
+			if (OutLastActiveStates
+				&& Span.GetWorldTimeStart() <= InScrubTime)
+			{
+				*OutLastActiveStates = Event.ActiveStates;
+			}
+
 			SStateTreeDebuggerEventTimelineView::FTimelineEventData::EventWindow& Window = TimelineData->Windows.AddDefaulted_GetRef();
 			Window.Color = MakeRandomColor(CityHash32(reinterpret_cast<const char*>(*StatePath), StatePath.Len() * sizeof(FString::ElementType)));
 			Window.Description = FText::FromString(StatePath);
@@ -91,7 +101,7 @@ bool FInstanceTrackHelper::RebuildEventData(
 			// For the last received event we use either the current recording duration if the instance is still active or the last recorded frame time
 			if (StateChangeIndex == (NumStateChanges - 1))
 			{
-				Window.TimeEnd = InInstanceLastActiveTime;
+				Window.TimeEnd = InRecordingDuration;
 			}
 			else
 			{
@@ -168,6 +178,8 @@ bool FStateTreeDebuggerInstanceTrack::UpdateInternal()
 	const bool bChanged = InstanceTrackHelper.Get().RebuildEventData(Debugger.GetAsset()
 		, Debugger.GetEventCollection(InstanceTrackHelper.Get().GetInstanceId())
 		, InstanceLastActiveTime
+		, StateTreeDebugger->GetScrubTime()
+		, /*OutLastActiveStates*/ nullptr
 		, bIsStaleTrack);
 
 	// Tracks can be reactivated when multiple recordings are made in a single PIE session.
