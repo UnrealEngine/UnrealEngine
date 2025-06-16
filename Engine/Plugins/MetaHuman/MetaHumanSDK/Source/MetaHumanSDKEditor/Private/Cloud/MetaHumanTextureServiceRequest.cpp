@@ -272,10 +272,15 @@ namespace UE::MetaHuman
 		HighFrequencyData = RequestTexturesAsyncImpl<ERequestCategory::Face, EFaceTextureType, FFaceHighFrequencyData>(HighFrequencyIndices,
 			TexturesToRequestParams,
 			MetaHumanServiceRequestProgressDelegate,
-			FExecuteRequestDelegate::CreateSP(this, &FFaceTextureSynthesisServiceRequest::ExecuteRequestAsync),
-			FOnUnauthorizedDelegate::CreateLambda([this]() {
-				FTextureSynthesisServiceRequestBase::OnRequestFailed(EMetaHumanServiceRequestResult::Unauthorized, nullptr);
-			}));
+			FExecuteRequestDelegate::CreateSPLambda(this, [this](FRequestContextBasePtr Context)
+				{
+					FFaceTextureSynthesisServiceRequest::ExecuteRequestAsync(Context);
+				}),
+			FOnUnauthorizedDelegate::CreateSPLambda(this, [this]()
+				{
+					FTextureSynthesisServiceRequestBase::OnRequestFailed(EMetaHumanServiceRequestResult::Unauthorized, nullptr);
+				}
+			));
 		if (HighFrequencyData.IsValid())
 		{
 			FaceTextureSynthesisRequestCompleteDelegate.ExecuteIfBound(HighFrequencyData);
@@ -382,10 +387,16 @@ namespace UE::MetaHuman
 		BaseHighFrequencyData = RequestTexturesAsyncImpl<ERequestCategory::Body, EBodyTextureType, FBodyHighFrequencyData>(TextureRequestIndices,
 			TexturesToRequestParams,
 			MetaHumanServiceRequestProgressDelegate,
-			FExecuteRequestDelegate::CreateSP(this, &FBodyTextureSynthesisServiceRequest::ExecuteRequestAsync),
-			FOnUnauthorizedDelegate::CreateLambda([this]() {
-				FTextureSynthesisServiceRequestBase::OnRequestFailed(EMetaHumanServiceRequestResult::Unauthorized, nullptr);
-			}));
+			FExecuteRequestDelegate::CreateSPLambda(this, [this](FRequestContextBasePtr Context)
+				{
+					FBodyTextureSynthesisServiceRequest::ExecuteRequestAsync(Context);
+				}
+			),
+			FOnUnauthorizedDelegate::CreateSPLambda(this, [this]() 
+				{
+					FTextureSynthesisServiceRequestBase::OnRequestFailed(EMetaHumanServiceRequestResult::Unauthorized, nullptr);
+				}
+			));
 		if (BaseHighFrequencyData.IsValid())
 		{
 			BodyTextureSynthesisRequestCompleteDelegate.ExecuteIfBound(BaseHighFrequencyData);

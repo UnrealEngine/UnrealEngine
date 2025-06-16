@@ -337,10 +337,9 @@ namespace UE::MetaHuman::Authentication
 
 	void FClientState::CheckIfLoggedInAsync(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate)
 	{
-		if (CheckedGetAuthHandle())
-		{
-			OnCheckLoggedInCompletedDelegate.ExecuteIfBound(false);
-		}		
+		OnCheckLoggedInCompletedDelegate.ExecuteIfBound(CheckedGetAuthHandle() && EOS_Auth_GetLoggedInAccountsCount(AuthHandle) > 0);
+
+#if USE_EOS_LOGGED_IN_CHECK
 		if (EOS_Auth_GetLoggedInAccountsCount(AuthHandle) == 0)
 		{
 			EOS_Auth_Credentials Credentials = { 0 };
@@ -367,10 +366,7 @@ namespace UE::MetaHuman::Authentication
 				});
 			EOS_Auth_Login(AuthHandle, &LoginOptions, CallbackContext, LoginPersistCompleteCallbackFn);
 		}
-		else
-		{
-			OnCheckLoggedInCompletedDelegate.ExecuteIfBound(true);
-		}
+#endif // USE_EOS_LOGGED_IN_CHECK
 	}
 
 	FClient::FClient(FPrivateToken)

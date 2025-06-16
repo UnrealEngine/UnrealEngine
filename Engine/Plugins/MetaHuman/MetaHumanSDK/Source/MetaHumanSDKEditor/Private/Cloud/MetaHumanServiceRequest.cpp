@@ -345,13 +345,19 @@ namespace UE::MetaHuman
 	
 	void FMetaHumanServiceRequestBase::ExecuteRequestAsync(FRequestContextBasePtr Context)
 	{
-		TSharedPtr<IHttpRequest> HttpRequest = CreateRequest(Context);
-		OnMetaHumanServiceRequestBeginDelegate.ExecuteIfBound();
-		SetAuthHeader(HttpRequest);
-		HttpRequest->ProcessRequest();
+		// situations might occur where the request object is being destroyed when we get here through a lambda, so guard against it
+		if (!DoesSharedInstanceExist())
+		{
+			return;
+		}
+		if (TSharedPtr<IHttpRequest> HttpRequest = CreateRequest(Context))
+		{
+			OnMetaHumanServiceRequestBeginDelegate.ExecuteIfBound();
+			SetAuthHeader(HttpRequest);
+			HttpRequest->ProcessRequest();
+		}
 	}
 
-	
 	TSharedPtr<IHttpRequest> FMetaHumanServiceRequestBase::CreateRequest(FRequestContextBasePtr Context)
 	{
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
