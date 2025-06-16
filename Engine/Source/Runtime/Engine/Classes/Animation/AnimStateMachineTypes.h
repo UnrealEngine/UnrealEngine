@@ -389,7 +389,7 @@ public:
 
 #if STATS
 	/** Get the StatID for timing this state machine */
-	FORCEINLINE TStatId GetStatID() const
+	inline TStatId GetStatID() const
 	{
 		if (!StatID.IsValidStat())
 		{

@@ -22,31 +22,31 @@ struct FTransformNoScale
 	 */
 	static ANIMATIONCORE_API const FTransformNoScale Identity;
 
-	FORCEINLINE_DEBUGGABLE FTransformNoScale()
+	inline FTransformNoScale()
 		: Location(ForceInitToZero)
 		, Rotation(ForceInitToZero)
 	{
 	}
 
-	FORCEINLINE_DEBUGGABLE FTransformNoScale(const FVector& InLocation, const FQuat& InRotation)
+	inline FTransformNoScale(const FVector& InLocation, const FQuat& InRotation)
 		: Location(InLocation)
 		, Rotation(InRotation)
 	{
 	}
 
-	FORCEINLINE_DEBUGGABLE FTransformNoScale(const FTransform& InTransform)
+	inline FTransformNoScale(const FTransform& InTransform)
 		: Location(InTransform.GetLocation())
 		, Rotation(InTransform.GetRotation())
 	{
 	}
 
-	FORCEINLINE_DEBUGGABLE FTransformNoScale& operator =(const FTransform& InTransform)
+	inline FTransformNoScale& operator =(const FTransform& InTransform)
 	{
 		FromFTransform(InTransform);
 		return *this;
 	}
 
-	FORCEINLINE_DEBUGGABLE operator FTransform() const
+	inline operator FTransform() const
 	{
 		return ToFTransform();
 	}
@@ -60,13 +60,13 @@ struct FTransformNoScale
 	FQuat Rotation;
 
 	/** Convert to an FTransform */
-	FORCEINLINE_DEBUGGABLE FTransform ToFTransform() const
+	inline FTransform ToFTransform() const
 	{
 		return FTransform(Rotation, Location, FVector::OneVector);
 	}
 
 	/** Convert from an FTransform */
-	FORCEINLINE_DEBUGGABLE void FromFTransform(const FTransform& InTransform)
+	inline void FromFTransform(const FTransform& InTransform)
 	{
 		Location = InTransform.GetLocation();
 		Rotation = InTransform.GetRotation();

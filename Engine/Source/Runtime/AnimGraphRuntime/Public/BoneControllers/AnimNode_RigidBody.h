@@ -559,7 +559,7 @@ struct TStructOpsTypeTraits<FAnimNode_RigidBody> : public TStructOpsTypeTraitsBa
 };
 #endif
 
-FORCEINLINE_DEBUGGABLE FTransform SpaceToWorldTransform(
+inline FTransform SpaceToWorldTransform(
 	ESimulationSpace Space, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
 {
 	switch (Space)
@@ -571,7 +571,7 @@ FORCEINLINE_DEBUGGABLE FTransform SpaceToWorldTransform(
 	}
 }
 
-FORCEINLINE_DEBUGGABLE FVector WorldVectorToSpaceNoScale(
+inline FVector WorldVectorToSpaceNoScale(
 	ESimulationSpace Space, const FVector& WorldDir, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
 {
 	switch (Space)
@@ -584,7 +584,7 @@ FORCEINLINE_DEBUGGABLE FVector WorldVectorToSpaceNoScale(
 	}
 }
 
-FORCEINLINE_DEBUGGABLE FVector WorldPositionToSpace(
+inline FVector WorldPositionToSpace(
 	ESimulationSpace Space, const FVector& WorldPoint, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
 {
 	switch (Space)
@@ -597,7 +597,7 @@ FORCEINLINE_DEBUGGABLE FVector WorldPositionToSpace(
 	}
 }
 
-FORCEINLINE_DEBUGGABLE FTransform ConvertCSTransformToSimSpace(
+inline FTransform ConvertCSTransformToSimSpace(
 	ESimulationSpace Space, const FTransform& InCSTransform, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
 {
 	switch (Space)

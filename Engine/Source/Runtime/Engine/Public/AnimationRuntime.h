@@ -48,14 +48,14 @@ template<int32>
 ENGINE_API void BlendTransform(const FTransform& Source, FTransform& Dest, const float BlendWeight);
 
 template<>
-FORCEINLINE void BlendTransform<ETransformBlendMode::Overwrite>(const FTransform& Source, FTransform& Dest, const float BlendWeight)
+inline void BlendTransform<ETransformBlendMode::Overwrite>(const FTransform& Source, FTransform& Dest, const float BlendWeight)
 {
 	const ScalarRegister VBlendWeight(BlendWeight);
 	Dest = Source * VBlendWeight;
 }
 
 template<>
-FORCEINLINE void BlendTransform<ETransformBlendMode::Accumulate>(const FTransform& Source, FTransform& Dest, const float BlendWeight)
+inline void BlendTransform<ETransformBlendMode::Accumulate>(const FTransform& Source, FTransform& Dest, const float BlendWeight)
 {
 	const ScalarRegister VBlendWeight(BlendWeight);
 	Dest.AccumulateWithShortestRotation(Source, VBlendWeight);
@@ -647,8 +647,8 @@ public:
 #endif
 
 	/* Weight utility functions */
-	static FORCEINLINE bool IsFullWeight(float Weight) { return FAnimWeight::IsFullWeight(Weight); }
-	static FORCEINLINE bool HasWeight(float Weight) { return FAnimWeight::IsRelevant(Weight); }
+	static inline bool IsFullWeight(float Weight) { return FAnimWeight::IsFullWeight(Weight); }
+	static inline bool HasWeight(float Weight) { return FAnimWeight::IsRelevant(Weight); }
 	
 	/**
 	* Combine CurveKeys (that reference morph targets by name) and ActiveAnims (that reference morphs by reference) into the ActiveMorphTargets array.

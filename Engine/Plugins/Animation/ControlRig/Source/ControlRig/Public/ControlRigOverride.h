@@ -361,7 +361,7 @@ private:
 	UE_API void RebuildLookup();
 	UE_API void InvalidateCache() const;
 	
-	FORCEINLINE uint32 GetLookupHash(const FString& InPath, const FName& InSubjectKey) const
+	inline uint32 GetLookupHash(const FString& InPath, const FName& InSubjectKey) const
 	{
 		const uint32 PathHash = CityHash32(
 				(const char*)InPath.GetCharArray().GetData(),

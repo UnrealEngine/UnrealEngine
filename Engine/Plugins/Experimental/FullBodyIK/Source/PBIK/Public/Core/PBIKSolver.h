@@ -20,11 +20,11 @@ static float GLOBAL_UNITS = 100.0f; // (1.0f = meters), (100.0f = centimeters)
 static float MIN_MASS = 0.5f;
 
 // A long tail ease out function. Input range, 0-1. 
-FORCEINLINE static float QuarticEaseOut(const float& Input){ return (FMath::Pow(Input-1.0f, 4.0f) * -1.0f) + 1.0f; };
+inline static float QuarticEaseOut(const float& Input){ return (FMath::Pow(Input-1.0f, 4.0f) * -1.0f) + 1.0f; };
 // A C2 continuous ease out function. Input range, 0-1
-FORCEINLINE static float CircularEaseOut(const float& Input){ return FMath::Sqrt(1.0f - FMath::Pow(Input - 1.0f, 2.0f)); };
+inline static float CircularEaseOut(const float& Input){ return FMath::Sqrt(1.0f - FMath::Pow(Input - 1.0f, 2.0f)); };
 // An ease out function. Input range, 0-1.
-FORCEINLINE static float SquaredEaseOut(const float& Input){ return (FMath::Pow(Input-1.0f, 2.0f) * -1.0f) + 1.0f; };
+inline static float SquaredEaseOut(const float& Input){ return (FMath::Pow(Input-1.0f, 2.0f) * -1.0f) + 1.0f; };
 
 struct FRigidBody;
 

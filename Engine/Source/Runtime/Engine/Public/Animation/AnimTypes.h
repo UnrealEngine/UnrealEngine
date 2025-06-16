@@ -470,7 +470,7 @@ template<> struct TStructOpsTypeTraits<FAnimNotifyEvent> : public TStructOpsType
 #endif
 
 // Used by UAnimSequenceBase::SortNotifies() to sort its Notifies array
-FORCEINLINE bool FAnimNotifyEvent::operator<(const FAnimNotifyEvent& Other) const
+inline bool FAnimNotifyEvent::operator<(const FAnimNotifyEvent& Other) const
 {
 	float ATime = GetTriggerTime();
 	float BTime = Other.GetTriggerTime();
@@ -675,19 +675,19 @@ typedef TMemStackAllocator<> FAnimStackAllocator;
 struct FAnimWeight
 {
 	/** Helper function to determine if a weight is relevant. */
-	static FORCEINLINE bool IsRelevant(float InWeight)
+	static inline bool IsRelevant(float InWeight)
 	{
 		return (InWeight > ZERO_ANIMWEIGHT_THRESH);
 	}
 
 	/** Helper function to determine if a normalized weight is considered full weight. */
-	static FORCEINLINE bool IsFullWeight(float InWeight)
+	static inline bool IsFullWeight(float InWeight)
 	{
 		return (InWeight >= (1.f - ZERO_ANIMWEIGHT_THRESH));
 	}
 
 	/** Get a small relevant weight for ticking */
-	static FORCEINLINE float GetSmallestRelevantWeight()
+	static inline float GetSmallestRelevantWeight()
 	{
 		return 2.f * ZERO_ANIMWEIGHT_THRESH;
 	}

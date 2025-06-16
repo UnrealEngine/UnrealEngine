@@ -60,7 +60,7 @@ namespace AnimationCompressionUtils
 	* Used in the FilterLinearKeysTemplate function below
 	*/
 	template <typename T>
-	FORCEINLINE T Interpolate(const T& A, const T& B, float Alpha)
+	inline T Interpolate(const T& A, const T& B, float Alpha)
 	{
 		// only the custom instantiations below are valid
 		check(0);
@@ -68,24 +68,24 @@ namespace AnimationCompressionUtils
 	}
 
 	/** custom instantiation of Interpolate for FVectors */
-	template <> FORCEINLINE FVector3f Interpolate<FVector3f>(const FVector3f& A, const FVector3f& B, float Alpha)
+	template <> inline FVector3f Interpolate<FVector3f>(const FVector3f& A, const FVector3f& B, float Alpha)
 	{
 		return FMath::Lerp(A, B, Alpha);
 	}
-	template <> FORCEINLINE FVector3d Interpolate<FVector3d>(const FVector3d& A, const FVector3d& B, float Alpha)	// LWC_TODO: double Alpha?
+	template <> inline FVector3d Interpolate<FVector3d>(const FVector3d& A, const FVector3d& B, float Alpha)	// LWC_TODO: double Alpha?
 	{
 		return FMath::Lerp(A, B, Alpha);
 	}
 
 	/** custom instantiation of Interpolate for FQuats */
-	template <> FORCEINLINE FQuat4d Interpolate<FQuat4d>(const FQuat4d& A, const FQuat4d& B, float Alpha)
+	template <> inline FQuat4d Interpolate<FQuat4d>(const FQuat4d& A, const FQuat4d& B, float Alpha)
 	{
 		FQuat4d result = FQuat4d::FastLerp(A, B, Alpha);
 		result.Normalize();
 
 		return result;
 	}
-    template <> FORCEINLINE FQuat4f Interpolate<FQuat4f>(const FQuat4f& A, const FQuat4f& B, float Alpha)
+    template <> inline FQuat4f Interpolate<FQuat4f>(const FQuat4f& A, const FQuat4f& B, float Alpha)
     {
     	FQuat4f result = FQuat4f::FastLerp(A, B, Alpha);
     	result.Normalize();
@@ -563,7 +563,7 @@ public:
  * @return	None. 
  */
 template <int32 FORMAT, bool bIsDataAligned = true>
-FORCEINLINE void DecompressRotation(FQuat4f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
+inline void DecompressRotation(FQuat4f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
 {
 	// this if-else stack gets compiled away to a single result based on the template parameter
 	if ( FORMAT == ACF_None )
@@ -619,7 +619,7 @@ FORCEINLINE void DecompressRotation(FQuat4f& Out, const uint8* RESTRICT TopOfStr
  * @return	None. 
  */
 template <int32 FORMAT, bool bIsDataAligned = true>
-FORCEINLINE void DecompressTranslation(FVector3f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
+inline void DecompressTranslation(FVector3f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
 {
 	if ( (FORMAT == ACF_None) || (FORMAT == ACF_Float96NoW) )
 	{
@@ -656,7 +656,7 @@ FORCEINLINE void DecompressTranslation(FVector3f& Out, const uint8* RESTRICT Top
  * @return	None. 
  */
 template <int32 FORMAT, bool bIsDataAligned = true>
-FORCEINLINE void DecompressScale(FVector3f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
+inline void DecompressScale(FVector3f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
 {
 	if ( (FORMAT == ACF_None) || (FORMAT == ACF_Float96NoW) )
 	{
@@ -786,7 +786,7 @@ public:
 		}
 	}
 
-	static FORCEINLINE void GetByteSizesFromFormat(int32 KeyFormat, int32 FormatFlags, int32& BytesPerKey, int32& FixedBytes)
+	static inline void GetByteSizesFromFormat(int32 KeyFormat, int32 FormatFlags, int32& BytesPerKey, int32& FixedBytes)
 	{
 		int32 FixedComponentSize = 0;
 		int32 FixedComponentCount = 0;
@@ -806,7 +806,7 @@ public:
 	 *   @param	NumKeys	[OUT]		The number of keys in this track
 	 *   @param FormatFlags [OUT]	Three bits of format-specific information and a single bit to indicate if a key->frame table follows the keys
 	 */
-	static FORCEINLINE void DecomposeHeader(int32 Header, int32& KeyFormat, int32& NumKeys, int32& FormatFlags)
+	static inline void DecomposeHeader(int32 Header, int32& KeyFormat, int32& NumKeys, int32& FormatFlags)
 	{
 		NumKeys = Header & 0x00FFFFFF;
 		FormatFlags = (Header >> 24) & 0x0F;
@@ -824,7 +824,7 @@ public:
 	 *   @param	BytesPerKey [OUT]	The number of bytes each key takes up
 	 *   @param	FixedBytes [OUT]	The number of fixed bytes at the head of the track stream
 	 */
-	static FORCEINLINE void DecomposeHeader(int32 Header, int32& KeyFormat, int32& NumKeys, int32& FormatFlags, int32& BytesPerKey, int32& FixedBytes)
+	static inline void DecomposeHeader(int32 Header, int32& KeyFormat, int32& NumKeys, int32& FormatFlags, int32& BytesPerKey, int32& FixedBytes)
 	{
 		NumKeys = Header & 0x00FFFFFF;
 		FormatFlags = (Header >> 24) & 0x0F;
@@ -836,7 +836,7 @@ public:
 
 	/** Decompress a single translation key from a single track that was compressed with the PerTrack codec (scalar) */
 	template<bool bIsDataAligned = true>
-	static FORCEINLINE_DEBUGGABLE void DecompressTranslation(int32 Format, int32 FormatFlags, FVector3f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
+	static inline void DecompressTranslation(int32 Format, int32 FormatFlags, FVector3f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
 	{
 		if( Format == ACF_Float96NoW )
 		{
@@ -946,7 +946,7 @@ public:
 
 	/** Decompress a single rotation key from a single track that was compressed with the PerTrack codec (scalar) */
 	template<bool bIsDataAligned = true>
-	static FORCEINLINE_DEBUGGABLE void DecompressRotation(int32 Format, int32 FormatFlags, FQuat4f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
+	static inline void DecompressRotation(int32 Format, int32 FormatFlags, FQuat4f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
 	{
 		if (Format == ACF_Fixed48NoW)
 		{
@@ -1019,7 +1019,7 @@ public:
 
 	/** Decompress a single Scale key from a single track that was compressed with the PerTrack codec (scalar) */
 	template<bool bIsDataAligned = true>
-	static FORCEINLINE_DEBUGGABLE void DecompressScale(int32 Format, int32 FormatFlags, FVector3f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
+	static inline void DecompressScale(int32 Format, int32 FormatFlags, FVector3f& Out, const uint8* RESTRICT TopOfStream, const uint8* RESTRICT KeyData)
 	{
 		if( Format == ACF_Float96NoW )
 		{

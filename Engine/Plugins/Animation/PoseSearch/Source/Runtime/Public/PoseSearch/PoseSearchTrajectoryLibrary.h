@@ -201,7 +201,7 @@ public:
 	                                           float DeltaTime,
 	                                           float CurrentTime);
 
-	static FORCEINLINE void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
+	static inline void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
 	                                                       FVector CurrentPosition,
 	                                                       FVector CurrentVelocity,
 	                                                       const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,

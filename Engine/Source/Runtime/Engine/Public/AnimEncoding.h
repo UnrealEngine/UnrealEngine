@@ -396,7 +396,7 @@ public:
  * @param	PosIndex1Out	Output value for the closest key index after the RelativePos specified.
  * @return	The rate at which to interpolate the two keys returned to obtain the final result.
  */
-FORCEINLINE float AnimEncoding::TimeToIndex(
+inline float AnimEncoding::TimeToIndex(
 	float SequenceLength,
 	float RelativePos,
 	int32 NumKeys,
@@ -455,7 +455,7 @@ FORCEINLINE float AnimEncoding::TimeToIndex(
  * @return	The index of the first key immediately below the specified search frame.
  */
 template <typename TABLE_TYPE>
-FORCEINLINE_DEBUGGABLE int32 FindLowKeyIndex(
+inline int32 FindLowKeyIndex(
 	const TABLE_TYPE* FrameTable, 
 	int32 NumKeys, 
 	int32 SearchFrame, 
@@ -511,7 +511,7 @@ FORCEINLINE_DEBUGGABLE int32 FindLowKeyIndex(
  * @param	PosIndex1Out	Output value for the closest key index after the RelativePos specified.
  * @return	The rate at which to interpolate the two keys returned to obtain the final result.
  */
-FORCEINLINE float AnimEncoding::TimeToIndex(
+inline float AnimEncoding::TimeToIndex(
 	EAnimInterpolationType Interpolation,
 	int32 NumberOfFrames,
 	const uint8* FrameTable,

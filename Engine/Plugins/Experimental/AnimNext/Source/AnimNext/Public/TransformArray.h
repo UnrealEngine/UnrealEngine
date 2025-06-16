@@ -45,7 +45,7 @@ struct TTransformArrayAoS
 		Transforms.SetNum(NumTransforms, AllowShrinking);
 	}
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNum")
-	FORCEINLINE void SetNum(int32 NumTransforms, bool bAllowShrinking)
+	inline void SetNum(int32 NumTransforms, bool bAllowShrinking)
 	{
 		SetNum(NumTransforms, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
@@ -55,7 +55,7 @@ struct TTransformArrayAoS
 		Transforms.SetNumUninitialized(NumTransforms, AllowShrinking);
 	}
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNumUninitialized")
-	FORCEINLINE void SetNumUninitialized(int32 NumTransforms, bool bAllowShrinking)
+	inline void SetNumUninitialized(int32 NumTransforms, bool bAllowShrinking)
 	{
 		SetNumUninitialized(NumTransforms, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
@@ -212,7 +212,7 @@ struct TTransformArrayAoS
 
 private:
 #if ENABLE_NAN_DIAGNOSTIC
-	FORCEINLINE static void DiagnosticCheckNaN_Rotate(const FQuat& Rotation)
+	inline static void DiagnosticCheckNaN_Rotate(const FQuat& Rotation)
 	{
 		if (Rotation.ContainsNaN())
 		{
@@ -220,7 +220,7 @@ private:
 		}
 	}
 
-	FORCEINLINE static void DiagnosticCheckNaN_Scale3D(const FVector& Scale3D)
+	inline static void DiagnosticCheckNaN_Scale3D(const FVector& Scale3D)
 	{
 		if (Scale3D.ContainsNaN())
 		{
@@ -228,7 +228,7 @@ private:
 		}
 	}
 
-	FORCEINLINE static void DiagnosticCheckNaN_Translate(const FVector& Translation)
+	inline static void DiagnosticCheckNaN_Translate(const FVector& Translation)
 	{
 		if (Translation.ContainsNaN())
 		{
@@ -236,7 +236,7 @@ private:
 		}
 	}
 
-	FORCEINLINE void DiagnosticCheckNaN_All() const
+	inline void DiagnosticCheckNaN_All() const
 	{
 		for (const auto& Transform : Transforms)
 		{
@@ -246,7 +246,7 @@ private:
 		}
 	}
 
-	FORCEINLINE void DiagnosticCheck_IsValid() const
+	inline void DiagnosticCheck_IsValid() const
 	{
 		DiagnosticCheckNaN_All();
 		if (!IsValid())
@@ -256,11 +256,11 @@ private:
 	}
 
 #else
-	FORCEINLINE static void DiagnosticCheckNaN_Translate(const FVector& Translation) {}
-	FORCEINLINE static void DiagnosticCheckNaN_Rotate(const FQuat& Rotation) {}
-	FORCEINLINE static void DiagnosticCheckNaN_Scale3D(const FVector& Scale3D) {}
-	FORCEINLINE void DiagnosticCheckNaN_All() const {}
-	FORCEINLINE void DiagnosticCheck_IsValid() const {}
+	inline static void DiagnosticCheckNaN_Translate(const FVector& Translation) {}
+	inline static void DiagnosticCheckNaN_Rotate(const FQuat& Rotation) {}
+	inline static void DiagnosticCheckNaN_Scale3D(const FVector& Scale3D) {}
+	inline void DiagnosticCheckNaN_All() const {}
+	inline void DiagnosticCheck_IsValid() const {}
 #endif
 };
 
@@ -490,7 +490,7 @@ struct TTransformArraySoA
 		}
 	}
 
-	FORCEINLINE int32 Num() const
+	inline int32 Num() const
 	{
 		return Translations.Num();
 	}
@@ -598,7 +598,7 @@ private:
 	}
 
 #if ENABLE_NAN_DIAGNOSTIC
-	FORCEINLINE static void DiagnosticCheckNaN_Scale3D(const FVector& Scale3D)
+	inline static void DiagnosticCheckNaN_Scale3D(const FVector& Scale3D)
 	{
 		if (Scale3D.ContainsNaN())
 		{
@@ -606,7 +606,7 @@ private:
 		}
 	}
 
-	FORCEINLINE static void DiagnosticCheckNaN_Translate(const FVector& Translation)
+	inline static void DiagnosticCheckNaN_Translate(const FVector& Translation)
 	{
 		if (Translation.ContainsNaN())
 		{
@@ -614,7 +614,7 @@ private:
 		}
 	}
 
-	FORCEINLINE static void DiagnosticCheckNaN_Rotate(const FQuat& Rotation)
+	inline static void DiagnosticCheckNaN_Rotate(const FQuat& Rotation)
 	{
 		if (Rotation.ContainsNaN())
 		{
@@ -622,7 +622,7 @@ private:
 		}
 	}
 
-	FORCEINLINE void DiagnosticCheckNaN_All() const
+	inline void DiagnosticCheckNaN_All() const
 	{
 		for (const FQuat& Rotation : Rotations)
 		{
@@ -638,7 +638,7 @@ private:
 		}
 	}
 
-	FORCEINLINE void DiagnosticCheck_IsValid() const
+	inline void DiagnosticCheck_IsValid() const
 	{
 		DiagnosticCheckNaN_All();
 		if (!IsValid())
@@ -648,11 +648,11 @@ private:
 	}
 
 #else
-	FORCEINLINE static void DiagnosticCheckNaN_Translate(const FVector& Translation) {}
-	FORCEINLINE static void DiagnosticCheckNaN_Rotate(const FQuat& Rotation) {}
-	FORCEINLINE static void DiagnosticCheckNaN_Scale3D(const FVector& Scale3D) {}
-	FORCEINLINE void DiagnosticCheckNaN_All() const {}
-	FORCEINLINE void DiagnosticCheck_IsValid() const {}
+	inline static void DiagnosticCheckNaN_Translate(const FVector& Translation) {}
+	inline static void DiagnosticCheckNaN_Rotate(const FQuat& Rotation) {}
+	inline static void DiagnosticCheckNaN_Scale3D(const FVector& Scale3D) {}
+	inline void DiagnosticCheckNaN_All() const {}
+	inline void DiagnosticCheck_IsValid() const {}
 #endif
 
 };

@@ -93,7 +93,7 @@ namespace Optimus
 
 	FName GetSanitizedNameForHlsl(FName InName);
 
-	FORCEINLINE_DEBUGGABLE FMatrix44f ConvertFTransformToFMatrix44f(const FTransform& InTransform)
+	inline FMatrix44f ConvertFTransformToFMatrix44f(const FTransform& InTransform)
 	{
 		return TransformConverter<FMatrix44f>::Convert<FMatrix44d>(InTransform.ToMatrixWithScale());	
 	};

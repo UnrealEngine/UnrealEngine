@@ -71,7 +71,7 @@ void DecomposeTransformations(const TArray<FTransform>& Transforms, TArray<FVect
 
 // LowPrecision
 template<>
-FORCEINLINE void AnimToTexture_Private::VectorToColor(const FVector3f& Vector, FColor& Color)
+inline void AnimToTexture_Private::VectorToColor(const FVector3f& Vector, FColor& Color)
 {
 	const float ClampedX = FMath::Clamp(Vector.X, 0.f, 1.f);
 	const float ClampedY = FMath::Clamp(Vector.Y, 0.f, 1.f);
@@ -85,7 +85,7 @@ FORCEINLINE void AnimToTexture_Private::VectorToColor(const FVector3f& Vector, F
 
 // LowPrecision
 template<>
-FORCEINLINE void AnimToTexture_Private::VectorToColor(const FVector4f& Vector, FColor& Color)
+inline void AnimToTexture_Private::VectorToColor(const FVector4f& Vector, FColor& Color)
 {
 	const float ClampedX = FMath::Clamp(Vector.X, 0.f, 1.f);
 	const float ClampedY = FMath::Clamp(Vector.Y, 0.f, 1.f);
@@ -100,7 +100,7 @@ FORCEINLINE void AnimToTexture_Private::VectorToColor(const FVector4f& Vector, F
 
 // HighPrecision
 template<>
-FORCEINLINE void AnimToTexture_Private::VectorToColor(const FVector3f& Vector, FVector4u16& Color)
+inline void AnimToTexture_Private::VectorToColor(const FVector3f& Vector, FVector4u16& Color)
 {
 	Color.X = FMath::RoundToInt(FMath::Clamp(Vector.X, 0.f, 1.f) * TNumericLimits<uint16>::Max());
 	Color.Y = FMath::RoundToInt(FMath::Clamp(Vector.Y, 0.f, 1.f) * TNumericLimits<uint16>::Max());
@@ -110,7 +110,7 @@ FORCEINLINE void AnimToTexture_Private::VectorToColor(const FVector3f& Vector, F
 
 // HighPrecision
 template<>
-FORCEINLINE void AnimToTexture_Private::VectorToColor(const FVector4f& Vector, FVector4u16& Color)
+inline void AnimToTexture_Private::VectorToColor(const FVector4f& Vector, FVector4u16& Color)
 {
 	Color.X = FMath::RoundToInt(FMath::Clamp(Vector.X, 0.f, 1.f) * TNumericLimits<uint16>::Max());
 	Color.Y = FMath::RoundToInt(FMath::Clamp(Vector.Y, 0.f, 1.f) * TNumericLimits<uint16>::Max());
@@ -119,7 +119,7 @@ FORCEINLINE void AnimToTexture_Private::VectorToColor(const FVector4f& Vector, F
 }
 
 template<class V, class TextureSettings>
-FORCEINLINE_DEBUGGABLE bool AnimToTexture_Private::WriteVectorsToTexture(const TArray<V>& Vectors,
+inline bool AnimToTexture_Private::WriteVectorsToTexture(const TArray<V>& Vectors,
 	const int32 NumFrames, const int32 RowsPerFrame,
 	const int32 Height, const int32 Width, UTexture2D* Texture)
 {
@@ -155,7 +155,7 @@ FORCEINLINE_DEBUGGABLE bool AnimToTexture_Private::WriteVectorsToTexture(const T
 }
 
 template<class TextureSettings>
-FORCEINLINE_DEBUGGABLE bool AnimToTexture_Private::WriteSkinWeightsToTexture(const TArray<AnimToTexture_Private::VertexSkinWeightFour>& SkinWeights, const int32 NumBones,
+inline bool AnimToTexture_Private::WriteSkinWeightsToTexture(const TArray<AnimToTexture_Private::VertexSkinWeightFour>& SkinWeights, const int32 NumBones,
 	const int32 RowsPerFrame, const int32 Height, const int32 Width, UTexture2D* Texture)
 {
 	check(Texture);
@@ -202,7 +202,7 @@ FORCEINLINE_DEBUGGABLE bool AnimToTexture_Private::WriteSkinWeightsToTexture(con
 }
 
 template<class TextureSettings>
-FORCEINLINE_DEBUGGABLE bool AnimToTexture_Private::WriteToTexture(
+inline bool AnimToTexture_Private::WriteToTexture(
 	UTexture2D* Texture,
 	const uint32 Height, const uint32 Width,
 	const TArray<typename TextureSettings::ColorType>& Pixels)

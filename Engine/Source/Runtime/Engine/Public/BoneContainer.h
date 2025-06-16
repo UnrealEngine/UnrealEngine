@@ -534,27 +534,27 @@ public:
 		IterType end() { return BoneContainer.MakeEndIterReverse(); }
 	};
 	
-	FORCEINLINE FRangedForSupport<FCompactPoseBoneIndexIterator> ForEachCompactPoseBoneIndex() const
+	inline FRangedForSupport<FCompactPoseBoneIndexIterator> ForEachCompactPoseBoneIndex() const
 	{
 		return FRangedForSupport<FCompactPoseBoneIndexIterator>(*this);
 	}
-	FORCEINLINE FRangedForReverseSupport<FCompactPoseBoneIndexReverseIterator> ForEachCompactPoseBoneIndexReverse() const
+	inline FRangedForReverseSupport<FCompactPoseBoneIndexReverseIterator> ForEachCompactPoseBoneIndexReverse() const
 	{
 		return FRangedForReverseSupport<FCompactPoseBoneIndexReverseIterator>(*this);
 	}
-	FORCEINLINE FCompactPoseBoneIndexIterator MakeBeginIter() const
+	inline FCompactPoseBoneIndexIterator MakeBeginIter() const
 	{
 		return FCompactPoseBoneIndexIterator(0);
 	}
-	FORCEINLINE FCompactPoseBoneIndexIterator MakeEndIter() const
+	inline FCompactPoseBoneIndexIterator MakeEndIter() const
 	{
 		return FCompactPoseBoneIndexIterator(GetCompactPoseNumBones());
 	}
-	FORCEINLINE FCompactPoseBoneIndexReverseIterator MakeBeginIterReverse() const
+	inline FCompactPoseBoneIndexReverseIterator MakeBeginIterReverse() const
 	{
 		return FCompactPoseBoneIndexReverseIterator(GetCompactPoseNumBones() - 1);
 	}
-	FORCEINLINE FCompactPoseBoneIndexReverseIterator MakeEndIterReverse() const
+	inline FCompactPoseBoneIndexReverseIterator MakeEndIterReverse() const
 	{
 		return FCompactPoseBoneIndexReverseIterator(-1);
 	}

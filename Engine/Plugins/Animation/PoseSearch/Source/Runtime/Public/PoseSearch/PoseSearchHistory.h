@@ -309,7 +309,7 @@ struct FHistoricalPoseIndex
 		return PoseIndex == Index.PoseIndex && DatabaseKey == Index.DatabaseKey;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FHistoricalPoseIndex& Index)
+	friend inline uint32 GetTypeHash(const FHistoricalPoseIndex& Index)
 	{
 		return HashCombineFast(::GetTypeHash(Index.PoseIndex), GetTypeHash(Index.DatabaseKey));
 	}

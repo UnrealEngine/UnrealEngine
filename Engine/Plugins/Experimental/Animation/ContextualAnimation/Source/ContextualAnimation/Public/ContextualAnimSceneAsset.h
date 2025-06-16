@@ -63,7 +63,7 @@ public:
 		return Roles.FindByPredicate([Name](const FContextualAnimRoleDefinition& RoleDef) { return RoleDef.Name == Name; });
 	}
 
-	FORCEINLINE int32 GetNumRoles() const { return Roles.Num(); }
+	inline int32 GetNumRoles() const { return Roles.Num(); }
 };
 
 /**
@@ -113,10 +113,10 @@ public:
 
 	UE_API const FContextualAnimTrack* FindFirstAnimTrackForRoleThatPassesSelectionCriteria(const FName& Role, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const;
 
-	FORCEINLINE FName GetName() const { return Name; }
-	FORCEINLINE const TArray<FContextualAnimWarpPointDefinition>& GetWarpPointDefinitions() const { return WarpPointDefinitions; }
-	FORCEINLINE int32 GetNumAnimSets() const { return AnimSets.Num(); }
-	FORCEINLINE bool ShouldSyncAnimations() const { return bSyncAnimations; }
+	inline FName GetName() const { return Name; }
+	inline const TArray<FContextualAnimWarpPointDefinition>& GetWarpPointDefinitions() const { return WarpPointDefinitions; }
+	inline int32 GetNumAnimSets() const { return AnimSets.Num(); }
+	inline bool ShouldSyncAnimations() const { return bSyncAnimations; }
 
 protected:
 
@@ -234,13 +234,13 @@ public:
 	
 	UE_API void ForEachAnimTrack(FForEachAnimTrackFunction Function) const;
 
-	FORCEINLINE const FName& GetPrimaryRole() const { return PrimaryRole; }
-	FORCEINLINE EContextualAnimCollisionBehavior GetCollisionBehavior() const { return CollisionBehavior; }
-	FORCEINLINE int32 GetSampleRate() const { return SampleRate; }
-	FORCEINLINE float GetRadius() const { return Radius; }
-	FORCEINLINE bool ShouldPrecomputeAlignmentTracks() const { return bPrecomputeAlignmentTracks; }
-	FORCEINLINE bool ShouldIgnoreClientMovementErrorChecksAndCorrection() const { return bIgnoreClientMovementErrorChecksAndCorrection; }
-	FORCEINLINE bool ShouldDisableMovementReplicationForSimulatedProxy() const { return bDisableMovementReplicationForSimulatedProxy; }
+	inline const FName& GetPrimaryRole() const { return PrimaryRole; }
+	inline EContextualAnimCollisionBehavior GetCollisionBehavior() const { return CollisionBehavior; }
+	inline int32 GetSampleRate() const { return SampleRate; }
+	inline float GetRadius() const { return Radius; }
+	inline bool ShouldPrecomputeAlignmentTracks() const { return bPrecomputeAlignmentTracks; }
+	inline bool ShouldIgnoreClientMovementErrorChecksAndCorrection() const { return bIgnoreClientMovementErrorChecksAndCorrection; }
+	inline bool ShouldDisableMovementReplicationForSimulatedProxy() const { return bDisableMovementReplicationForSimulatedProxy; }
 
 	UE_API const TArray<TEnumAsByte<ECollisionChannel>>& GetCollisionChannelsToIgnoreForRole(FName Role) const;
 	

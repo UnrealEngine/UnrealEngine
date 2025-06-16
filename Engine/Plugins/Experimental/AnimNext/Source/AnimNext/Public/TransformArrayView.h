@@ -21,60 +21,60 @@ namespace UE::AnimNext
 		{
 		}
 
-		FORCEINLINE RotationType& GetRotation() const
+		inline RotationType& GetRotation() const
 		{
 			return Rotation;
 		}
 
-		FORCEINLINE void SetRotation(const FQuat& InRotation)
+		inline void SetRotation(const FQuat& InRotation)
 		{
 			Rotation = InRotation;
 		}
 
-		FORCEINLINE TranslationType& GetTranslation() const
+		inline TranslationType& GetTranslation() const
 		{
 			return Translation;
 		}
 
-		FORCEINLINE void SetTranslation(const FVector& InTranslation)
+		inline void SetTranslation(const FVector& InTranslation)
 		{
 			Translation = InTranslation;
 		}
 
-		FORCEINLINE ScaleType& GetScale3D() const
+		inline ScaleType& GetScale3D() const
 		{
 			return Scale3D;
 		}
 
-		FORCEINLINE void SetScale3D(const FVector& InScale3D)
+		inline void SetScale3D(const FVector& InScale3D)
 		{
 			Scale3D = InScale3D;
 		}
 
-		FORCEINLINE operator FTransform()
+		inline operator FTransform()
 		{
 			return FTransform(Rotation, Translation, Scale3D);
 		}
 
-		FORCEINLINE operator FTransform() const
+		inline operator FTransform() const
 		{
 			return FTransform(Rotation, Translation, Scale3D);
 		}
 
-		FORCEINLINE void operator= (const FTransform& Transform)
+		inline void operator= (const FTransform& Transform)
 		{
 			Rotation = Transform.GetRotation();
 			Translation = Transform.GetTranslation();
 			Scale3D = Transform.GetScale3D();
 		}
 
-		FORCEINLINE void ScaleTranslation(const FVector::FReal& Scale)
+		inline void ScaleTranslation(const FVector::FReal& Scale)
 		{
 			Translation *= Scale;
 			//DiagnosticCheckNaN_Translate();
 		}
 
-		FORCEINLINE void NormalizeRotation()
+		inline void NormalizeRotation()
 		{
 			Rotation.Normalize();
 			//DiagnosticCheckNaN_Rotate();

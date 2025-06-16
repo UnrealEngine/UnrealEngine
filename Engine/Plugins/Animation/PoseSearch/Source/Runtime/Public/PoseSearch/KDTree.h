@@ -187,7 +187,7 @@ struct FKDTree
 			float Distance;
 			AccessorType Index;
 
-			FORCEINLINE bool operator()(const FResult& A, const FResult& B) const
+			inline bool operator()(const FResult& A, const FResult& B) const
 			{
 				// making it a max heap
 				return A.Distance > B.Distance;

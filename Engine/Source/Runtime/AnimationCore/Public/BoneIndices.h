@@ -11,38 +11,38 @@ struct FBoneIndexBase
 {
 	FBoneIndexBase() : BoneIndex(INDEX_NONE) {}
 
-	FORCEINLINE int32 GetInt() const { return BoneIndex; }
+	inline int32 GetInt() const { return BoneIndex; }
 
-	FORCEINLINE bool IsRootBone() const { return BoneIndex == 0; }
+	inline bool IsRootBone() const { return BoneIndex == 0; }
 
-	FORCEINLINE bool IsValid() const { return BoneIndex != INDEX_NONE; }
+	inline bool IsValid() const { return BoneIndex != INDEX_NONE; }
 
-	FORCEINLINE explicit operator int32() const { return BoneIndex; }
+	inline explicit operator int32() const { return BoneIndex; }
 
-	FORCEINLINE explicit operator bool() const { return IsValid(); }
+	inline explicit operator bool() const { return IsValid(); }
 
-	friend FORCEINLINE uint32 GetTypeHash(const FBoneIndexBase& Index) { return GetTypeHash(Index.BoneIndex); }
+	friend inline uint32 GetTypeHash(const FBoneIndexBase& Index) { return GetTypeHash(Index.BoneIndex); }
 
 protected:
 	int32 BoneIndex;
 };
 
-FORCEINLINE int32 GetIntFromComp(const int32 InComp)
+inline int32 GetIntFromComp(const int32 InComp)
 {
 	return InComp;
 }
 
-FORCEINLINE int32 GetIntFromComp(const FBoneIndexBase& InComp)
+inline int32 GetIntFromComp(const FBoneIndexBase& InComp)
 {
 	return InComp.GetInt();
 }
 
 #define UE_BONE_INDEX_COMPARE_OPERATORS(LhsType, RhsType) \
-	FORCEINLINE friend bool operator==(LhsType Lhs, RhsType Rhs) { return GetIntFromComp(Lhs) == GetIntFromComp(Rhs); } \
-	FORCEINLINE friend bool operator>(LhsType Lhs, RhsType Rhs) { return GetIntFromComp(Lhs) > GetIntFromComp(Rhs); } \
-	FORCEINLINE friend bool operator>=(LhsType Lhs, RhsType Rhs) { return GetIntFromComp(Lhs) >= GetIntFromComp(Rhs); } \
-	FORCEINLINE friend bool operator<(LhsType Lhs, RhsType Rhs) { return GetIntFromComp(Lhs) < GetIntFromComp(Rhs); } \
-	FORCEINLINE friend bool operator<=(LhsType Lhs, RhsType Rhs) { return GetIntFromComp(Lhs) <= GetIntFromComp(Rhs); } \
+	inline friend bool operator==(LhsType Lhs, RhsType Rhs) { return GetIntFromComp(Lhs) == GetIntFromComp(Rhs); } \
+	inline friend bool operator>(LhsType Lhs, RhsType Rhs) { return GetIntFromComp(Lhs) > GetIntFromComp(Rhs); } \
+	inline friend bool operator>=(LhsType Lhs, RhsType Rhs) { return GetIntFromComp(Lhs) >= GetIntFromComp(Rhs); } \
+	inline friend bool operator<(LhsType Lhs, RhsType Rhs) { return GetIntFromComp(Lhs) < GetIntFromComp(Rhs); } \
+	inline friend bool operator<=(LhsType Lhs, RhsType Rhs) { return GetIntFromComp(Lhs) <= GetIntFromComp(Rhs); } \
 
 #if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
 	#define UE_BONE_INDEX_COMPARE_OPERATORS_INVERTED UE_BONE_INDEX_COMPARE_OPERATORS(const int32, const Type&)
@@ -85,7 +85,7 @@ public:
 template <typename ValueType>
 struct TCompactPoseBoneIndexMapKeyFuncs : public TDefaultMapKeyFuncs<const FCompactPoseBoneIndex, ValueType, false>
 {
-	static FORCEINLINE FCompactPoseBoneIndex			GetSetKey(TPair<FCompactPoseBoneIndex, ValueType> const& Element) { return Element.Key; }
-	static FORCEINLINE uint32							GetKeyHash(FCompactPoseBoneIndex const& Key) { return GetTypeHash(Key.GetInt()); }
-	static FORCEINLINE bool								Matches(FCompactPoseBoneIndex const& A, FCompactPoseBoneIndex const& B) { return (A.GetInt() == B.GetInt()); }
+	static inline FCompactPoseBoneIndex			GetSetKey(TPair<FCompactPoseBoneIndex, ValueType> const& Element) { return Element.Key; }
+	static inline uint32							GetKeyHash(FCompactPoseBoneIndex const& Key) { return GetTypeHash(Key.GetInt()); }
+	static inline bool								Matches(FCompactPoseBoneIndex const& A, FCompactPoseBoneIndex const& B) { return (A.GetInt() == B.GetInt()); }
 };

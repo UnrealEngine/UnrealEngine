@@ -460,17 +460,17 @@ struct FContextualAnimSceneBinding
 	FContextualAnimSceneBinding() {}
 	UE_API FContextualAnimSceneBinding(const FContextualAnimSceneBindingContext& InContext, const FContextualAnimTrack& InAnimTrack);
 
-	FORCEINLINE const FContextualAnimSceneBindingContext& GetContext() const { return Context; }
-	FORCEINLINE FContextualAnimSceneBindingContext& GetContext() { return Context; }
-	FORCEINLINE AActor* GetActor() const { return GetContext().GetActor(); }
-	FORCEINLINE FTransform GetTransform() const { return GetContext().GetTransform(); }
-	FORCEINLINE FVector GetVelocity()  const { return GetContext().GetVelocity(); }
-	FORCEINLINE UAnimInstance* GetAnimInstance() const { return Context.GetAnimInstance(); }
-	FORCEINLINE USkeletalMeshComponent* GetSkeletalMeshComponent() const { return Context.GetSkeletalMeshComponent(); }
-	FORCEINLINE UContextualAnimSceneActorComponent* GetSceneActorComponent() const { return Context.GetSceneActorComponent(); }
-	FORCEINLINE UCharacterMovementComponent* GetCharacterMovementComponent() const { return Context.GetCharacterMovementComponent(); }
-	FORCEINLINE UMotionWarpingComponent* GetMotionWarpingComponent() const { return Context.GetMotionWarpingComponent(); }
-	FORCEINLINE int32 GetAnimTrackIdx() const { return AnimTrackIdx; }
+	inline const FContextualAnimSceneBindingContext& GetContext() const { return Context; }
+	inline FContextualAnimSceneBindingContext& GetContext() { return Context; }
+	inline AActor* GetActor() const { return GetContext().GetActor(); }
+	inline FTransform GetTransform() const { return GetContext().GetTransform(); }
+	inline FVector GetVelocity()  const { return GetContext().GetVelocity(); }
+	inline UAnimInstance* GetAnimInstance() const { return Context.GetAnimInstance(); }
+	inline USkeletalMeshComponent* GetSkeletalMeshComponent() const { return Context.GetSkeletalMeshComponent(); }
+	inline UContextualAnimSceneActorComponent* GetSceneActorComponent() const { return Context.GetSceneActorComponent(); }
+	inline UCharacterMovementComponent* GetCharacterMovementComponent() const { return Context.GetCharacterMovementComponent(); }
+	inline UMotionWarpingComponent* GetMotionWarpingComponent() const { return Context.GetMotionWarpingComponent(); }
+	inline int32 GetAnimTrackIdx() const { return AnimTrackIdx; }
 	
 	UE_API void SetAnimTrack(const FContextualAnimTrack& InAnimTrack);
 
@@ -518,18 +518,18 @@ struct FContextualAnimSceneBindings
 
 	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
-	FORCEINLINE uint8 GetID() const { return Id; }
-	FORCEINLINE const UContextualAnimSceneAsset* GetSceneAsset() const { return SceneAsset; }
-	FORCEINLINE int32 GetSectionIdx() const { return SectionIdx; }
-	FORCEINLINE int32 GetAnimSetIdx() const { return AnimSetIdx; }
-	FORCEINLINE int32 Num() const { return Data.Num(); }
-	FORCEINLINE int32 Add(const FContextualAnimSceneBinding& NewData) { return Data.Add(NewData); }
-	FORCEINLINE const TArray<FContextualAnimSceneBinding>& GetBindings() const { return Data; }
+	inline uint8 GetID() const { return Id; }
+	inline const UContextualAnimSceneAsset* GetSceneAsset() const { return SceneAsset; }
+	inline int32 GetSectionIdx() const { return SectionIdx; }
+	inline int32 GetAnimSetIdx() const { return AnimSetIdx; }
+	inline int32 Num() const { return Data.Num(); }
+	inline int32 Add(const FContextualAnimSceneBinding& NewData) { return Data.Add(NewData); }
+	inline const TArray<FContextualAnimSceneBinding>& GetBindings() const { return Data; }
 
-	FORCEINLINE TArray<FContextualAnimSceneBinding>::RangedForIteratorType      begin() { return Data.begin(); }
-	FORCEINLINE TArray<FContextualAnimSceneBinding>::RangedForConstIteratorType begin() const { return Data.begin(); }
-	FORCEINLINE TArray<FContextualAnimSceneBinding>::RangedForIteratorType      end() { return Data.end(); }
-	FORCEINLINE TArray<FContextualAnimSceneBinding>::RangedForConstIteratorType end() const { return Data.end(); }
+	inline TArray<FContextualAnimSceneBinding>::RangedForIteratorType      begin() { return Data.begin(); }
+	inline TArray<FContextualAnimSceneBinding>::RangedForConstIteratorType begin() const { return Data.begin(); }
+	inline TArray<FContextualAnimSceneBinding>::RangedForIteratorType      end() { return Data.end(); }
+	inline TArray<FContextualAnimSceneBinding>::RangedForConstIteratorType end() const { return Data.end(); }
 
 	static UE_API bool CheckConditions(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, int32 AnimSetIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params);
 	static UE_API bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, int32 AnimSetIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params, FContextualAnimSceneBindings& OutBindings);
@@ -658,7 +658,7 @@ struct FContextualAnimQueryResult
 		AnimSetIdx = INDEX_NONE;
 	}
 
-	FORCEINLINE bool IsValid() const { return AnimSetIdx != INDEX_NONE; }
+	inline bool IsValid() const { return AnimSetIdx != INDEX_NONE; }
 };
 
 /** 

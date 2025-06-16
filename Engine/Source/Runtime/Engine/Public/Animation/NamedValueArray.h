@@ -148,7 +148,7 @@ protected:
 	// Sort by FName - Note: this is not stable across serialization
 	struct FElementSortPredicate
 	{
-		FORCEINLINE bool operator()(const ElementType& InElement0, const ElementType& InElement1) const
+		inline bool operator()(const ElementType& InElement0, const ElementType& InElement1) const
 		{
 			return InElement0.Name.FastLess(InElement1.Name);
 		}

@@ -133,7 +133,7 @@ public:
 	UE_API ACharacter* GetCharacterOwner() const;
 
 	/** Returns the list of root motion modifiers */
-	FORCEINLINE const TArray<URootMotionModifier*>& GetModifiers() const { return Modifiers; }
+	inline const TArray<URootMotionModifier*>& GetModifiers() const { return Modifiers; }
 
 	/** Check if we contain a RootMotionModifier for the supplied animation and time range */
 	UE_API bool ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime) const;
@@ -148,7 +148,7 @@ public:
 	UE_API URootMotionModifier* AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime);
 
 	/** Find the target associated with a specified name */
-	FORCEINLINE const FMotionWarpingTarget* FindWarpTarget(const FName& WarpTargetName) const 
+	inline const FMotionWarpingTarget* FindWarpTarget(const FName& WarpTargetName) const 
 	{ 
 		return WarpTargets.FindByPredicate([&WarpTargetName](const FMotionWarpingTarget& WarpTarget){ return WarpTarget.Name == WarpTargetName; });
 	}

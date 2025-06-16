@@ -195,7 +195,7 @@ private:
 		// Comparison Operator for Sorting
 		struct FCompareBoneIndex
 		{
-			FORCEINLINE bool operator()(const FOrientationWarpingSpineBoneData& A, const FOrientationWarpingSpineBoneData& B) const
+			inline bool operator()(const FOrientationWarpingSpineBoneData& A, const FOrientationWarpingSpineBoneData& B) const
 			{
 				return A.BoneIndex < B.BoneIndex;
 			}

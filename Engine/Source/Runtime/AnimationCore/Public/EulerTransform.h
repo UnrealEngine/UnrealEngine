@@ -39,28 +39,28 @@ struct FEulerTransform
 	 */
 	static ANIMATIONCORE_API const FEulerTransform Identity;
 
-	FORCEINLINE FEulerTransform()
+	inline FEulerTransform()
 		: Location(ForceInitToZero)
 		, Rotation(ForceInitToZero)
 		, Scale(FVector::OneVector)
 	{
 	}
 
-	FORCEINLINE FEulerTransform(const FVector& InLocation, const FRotator& InRotation, const FVector& InScale)
+	inline FEulerTransform(const FVector& InLocation, const FRotator& InRotation, const FVector& InScale)
 		: Location(InLocation)
 		, Rotation(InRotation)
 		, Scale(InScale)
 	{
 	}
 
-	FORCEINLINE FEulerTransform(const FRotator& InRotation, const FVector& InLocation, const FVector& InScale)
+	inline FEulerTransform(const FRotator& InRotation, const FVector& InLocation, const FVector& InScale)
 		: Location(InLocation)
 		, Rotation(InRotation)
 		, Scale(InScale)
 	{
 	}
 
-	FORCEINLINE explicit FEulerTransform(const FTransform& InTransform)
+	inline explicit FEulerTransform(const FTransform& InTransform)
 		: Location(InTransform.GetLocation())
 		, Rotation(InTransform.GetRotation().Rotator())
 		, Scale(InTransform.GetScale3D())
@@ -81,13 +81,13 @@ struct FEulerTransform
 	FVector Scale;
 
 	/** Convert to an FTransform */
-	FORCEINLINE FTransform ToFTransform() const
+	inline FTransform ToFTransform() const
 	{
 		return FTransform(Rotation.Quaternion(), Location, Scale);
 	}
 
 	/** Convert from an FTransform */
-	FORCEINLINE void FromFTransform(const FTransform& InTransform)
+	inline void FromFTransform(const FTransform& InTransform)
 	{
 		Location = InTransform.GetLocation();
 		Rotation = InTransform.GetRotation().Rotator();
@@ -95,22 +95,22 @@ struct FEulerTransform
 	}
 
 	// Test if all components of the transforms are equal, within a tolerance.
-	FORCEINLINE bool Equals(const FEulerTransform& Other, FReal Tolerance = KINDA_SMALL_NUMBER) const
+	inline bool Equals(const FEulerTransform& Other, FReal Tolerance = KINDA_SMALL_NUMBER) const
 	{
 		return Location.Equals(Other.Location, Tolerance) &&
 			Rotation.Equals(Other.Rotation, Tolerance) &&
 			Scale.Equals(Other.Scale, Tolerance);
 	}
 
-	FORCEINLINE const FVector& GetLocation() const { return Location; }
-	FORCEINLINE FQuat GetRotation() const { return Rotation.Quaternion(); }
-	FORCEINLINE const FRotator& Rotator() const { return Rotation; }
-	FORCEINLINE const FVector& GetScale3D() const { return Scale; }
-	FORCEINLINE void SetLocation(const FVector& InValue) { Location = InValue; }
-	FORCEINLINE void SetRotation(const FQuat& InValue) { Rotation = InValue.Rotator(); }
-	FORCEINLINE void SetRotator(const FRotator& InValue) { Rotation = InValue; }
-	FORCEINLINE void SetScale3D(const FVector& InValue) { Scale = InValue; }
-	FORCEINLINE void NormalizeRotation() {}
+	inline const FVector& GetLocation() const { return Location; }
+	inline FQuat GetRotation() const { return Rotation.Quaternion(); }
+	inline const FRotator& Rotator() const { return Rotation; }
+	inline const FVector& GetScale3D() const { return Scale; }
+	inline void SetLocation(const FVector& InValue) { Location = InValue; }
+	inline void SetRotation(const FQuat& InValue) { Rotation = InValue.Rotator(); }
+	inline void SetRotator(const FRotator& InValue) { Rotation = InValue; }
+	inline void SetScale3D(const FVector& InValue) { Scale = InValue; }
+	inline void NormalizeRotation() {}
 };
 
 template<> struct TBaseStructure<FEulerTransform>

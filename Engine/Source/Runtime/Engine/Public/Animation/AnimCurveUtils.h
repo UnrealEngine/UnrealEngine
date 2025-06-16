@@ -130,7 +130,7 @@ private:
 
 	// Helper function for building curves
 	template<typename NamePredicateType, typename ValuePredicateType, typename CurveAllocatorType, typename CurveElementType>
-	FORCEINLINE_DEBUGGABLE static void BuildLinearUnfiltered(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, int32 InNumElements, NamePredicateType InNamePredicate, ValuePredicateType InValuePredicate)
+	inline static void BuildLinearUnfiltered(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, int32 InNumElements, NamePredicateType InNamePredicate, ValuePredicateType InValuePredicate)
 	{
 		OutCurve.Empty();
 		OutCurve.Reserve(InNumElements);
@@ -145,7 +145,7 @@ private:
 
 	// Helper function for building curves
 	template<typename NamePredicateType, typename ValuePredicateType, typename ValidityPredicateType, typename CurveAllocatorType, typename CurveElementType>
-	FORCEINLINE_DEBUGGABLE static void BuildLinearUnfiltered(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, int32 InNumElements, NamePredicateType InNamePredicate, ValuePredicateType InValuePredicate, ValidityPredicateType InValidityPredicate)
+	inline static void BuildLinearUnfiltered(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, int32 InNumElements, NamePredicateType InNamePredicate, ValuePredicateType InValuePredicate, ValidityPredicateType InValidityPredicate)
 	{
 		OutCurve.Empty();
 		OutCurve.Reserve(InNumElements);
@@ -165,7 +165,7 @@ public:
 	// Helper function for building curves, applying any filtering
 	// Assumes (and enforces in debug builds) elements being built are in FName sorted order
 	template<typename NamePredicateType, typename ValuePredicateType, typename CurveAllocatorType, typename CurveElementType>
-	FORCEINLINE_DEBUGGABLE static void BuildSorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, int32 InNumElements, NamePredicateType InNamePredicate, ValuePredicateType InValuePredicate, const FCurveFilter* InFilter = nullptr)
+	inline static void BuildSorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, int32 InNumElements, NamePredicateType InNamePredicate, ValuePredicateType InValuePredicate, const FCurveFilter* InFilter = nullptr)
 	{
 		CURVE_PROFILE_CYCLE_COUNTER(FCurveUtils_BuildSorted);
 		
@@ -185,7 +185,7 @@ public:
 
 	// Helper function for building curves
 	template<typename NamePredicateType, typename ValuePredicateType, typename CurveAllocatorType, typename CurveElementType>
-	FORCEINLINE_DEBUGGABLE static void BuildUnsortedUnfiltered(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, int32 InNumElements, NamePredicateType InNamePredicate, ValuePredicateType InValuePredicate)
+	inline static void BuildUnsortedUnfiltered(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, int32 InNumElements, NamePredicateType InNamePredicate, ValuePredicateType InValuePredicate)
 	{
 		CURVE_PROFILE_CYCLE_COUNTER(FCurveUtils_BuildUnsortedUnfiltered);
 
@@ -194,7 +194,7 @@ public:
 
 	// Helper function for building curves from a map
 	template<typename CurveAllocatorType, typename CurveElementType>
-	FORCEINLINE_DEBUGGABLE static void BuildUnsorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, const TMap<FName, float>& InMap)
+	inline static void BuildUnsorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, const TMap<FName, float>& InMap)
 	{
 		CURVE_PROFILE_CYCLE_COUNTER(FCurveUtils_BuildUnsortedFromMap);
 
@@ -209,7 +209,7 @@ public:
 
 	// Helper function for building curves from an array view of name/value pairs
 	template<typename CurveAllocatorType, typename CurveElementType>
-	FORCEINLINE_DEBUGGABLE static void BuildUnsorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, TConstArrayView<TTuple<FName, float>> InInputArrayView)
+	inline static void BuildUnsorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, TConstArrayView<TTuple<FName, float>> InInputArrayView)
 	{
 		CURVE_PROFILE_CYCLE_COUNTER(FCurveUtils_BuildUnsortedFromArrayView);
 
@@ -226,7 +226,7 @@ public:
 
 	// Helper function for building curves from an initializer list of name/value pairs
 	template<typename CurveAllocatorType, typename CurveElementType>
-	FORCEINLINE_DEBUGGABLE static void BuildUnsorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, std::initializer_list<TTuple<FName, float>> InInputArgs)
+	inline static void BuildUnsorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, std::initializer_list<TTuple<FName, float>> InInputArgs)
 	{
 		CURVE_PROFILE_CYCLE_COUNTER(FCurveUtils_BuildUnsortedFromArrayView);
 
@@ -243,7 +243,7 @@ public:
 
 	// Helper function for building curves from an initializer list of name/flag pairs
 	template<typename CurveAllocatorType, typename CurveElementType>
-	FORCEINLINE_DEBUGGABLE static void BuildUnsorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, std::initializer_list<TTuple<FName, UE::Anim::ECurveElementFlags>> InInputArgs)
+	inline static void BuildUnsorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, std::initializer_list<TTuple<FName, UE::Anim::ECurveElementFlags>> InInputArgs)
 	{
 		CURVE_PROFILE_CYCLE_COUNTER(FCurveUtils_BuildUnsortedFromArrayView);
 
@@ -260,7 +260,7 @@ public:
 
 	// Helper function for building curves from an initializer list of name/value/flag tuples
 	template<typename CurveAllocatorType, typename CurveElementType>
-	FORCEINLINE_DEBUGGABLE static void BuildUnsorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, std::initializer_list<TTuple<FName, float, UE::Anim::ECurveElementFlags>> InInputArgs)
+	inline static void BuildUnsorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, std::initializer_list<TTuple<FName, float, UE::Anim::ECurveElementFlags>> InInputArgs)
 	{
 		CURVE_PROFILE_CYCLE_COUNTER(FCurveUtils_BuildUnsortedFromArrayView);
 

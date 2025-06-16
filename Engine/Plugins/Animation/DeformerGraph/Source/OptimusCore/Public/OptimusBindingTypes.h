@@ -113,9 +113,9 @@ struct FOptimusParameterBindingArray
 	bool IsValidIndex(int32 Index) const { return Index < InnerArray.Num() && Index >= 0; }
 	const FOptimusParameterBinding& operator[](int32 InIndex) const { return InnerArray[InIndex]; }
 	FOptimusParameterBinding& operator[](int32 InIndex) { return InnerArray[InIndex]; }
-	FORCEINLINE	TArray<FOptimusParameterBinding>::RangedForIteratorType      begin()       { return InnerArray.begin(); }
-	FORCEINLINE	TArray<FOptimusParameterBinding>::RangedForConstIteratorType begin() const { return InnerArray.begin(); }
-	FORCEINLINE	TArray<FOptimusParameterBinding>::RangedForIteratorType      end()         { return InnerArray.end();   }
-	FORCEINLINE	TArray<FOptimusParameterBinding>::RangedForConstIteratorType end() const   { return InnerArray.end();   }
+	inline	TArray<FOptimusParameterBinding>::RangedForIteratorType      begin()       { return InnerArray.begin(); }
+	inline	TArray<FOptimusParameterBinding>::RangedForConstIteratorType begin() const { return InnerArray.begin(); }
+	inline	TArray<FOptimusParameterBinding>::RangedForIteratorType      end()         { return InnerArray.end();   }
+	inline	TArray<FOptimusParameterBinding>::RangedForConstIteratorType end() const   { return InnerArray.end();   }
 };
 

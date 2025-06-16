@@ -133,7 +133,7 @@ public:
 	UE_API void SetState(ERootMotionModifierState NewState);
 
 	/** Returns the state of the modifier */
-	FORCEINLINE ERootMotionModifierState GetState() const { return State; }
+	inline ERootMotionModifierState GetState() const { return State; }
 
 	/** Returns a pointer to the component that owns this modifier */
 	UE_API UMotionWarpingComponent* GetOwnerComponent() const;
@@ -151,7 +151,7 @@ public:
 	UE_API virtual void Update(const FMotionWarpingUpdateContext& Context);
 	virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) { return FTransform::Identity; }
 
-	FORCEINLINE const UAnimSequenceBase* GetAnimation() const { return Animation.Get(); }
+	inline const UAnimSequenceBase* GetAnimation() const { return Animation.Get(); }
 
 #if WITH_EDITOR	
 	virtual void DrawInEditor(class FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* InAnimation, const FAnimNotifyEvent& NotifyEvent) const {}
@@ -250,17 +250,17 @@ struct FMotionWarpingTarget
 	UE_API void CacheOffset(const FTransform& InTransform);
 	UE_API void RecalculateOffset(FTransform& InTransform) const;
 
-	FORCEINLINE FVector GetLocation() const { return GetTargetTrasform().GetLocation(); }
-	FORCEINLINE FQuat GetRotation() const { return GetTargetTrasform().GetRotation(); }
-	FORCEINLINE FRotator Rotator() const { return GetTargetTrasform().Rotator(); }
+	inline FVector GetLocation() const { return GetTargetTrasform().GetLocation(); }
+	inline FQuat GetRotation() const { return GetTargetTrasform().GetRotation(); }
+	inline FRotator Rotator() const { return GetTargetTrasform().Rotator(); }
 
-	FORCEINLINE bool operator==(const FMotionWarpingTarget& Other) const
+	inline bool operator==(const FMotionWarpingTarget& Other) const
 	{
 		return Other.Name == Name && Other.Location.Equals(Location) && Other.Rotation.Equals(Rotation) && Other.Component == Component && Other.BoneName == BoneName && Other.bFollowComponent == bFollowComponent && 
 			Other.LocationOffsetDirection == LocationOffsetDirection && Other.LocationOffset.Equals(LocationOffset) && Other.RotationOffset.Equals(RotationOffset) && Other.AvatarActor.Get() == AvatarActor.Get();
 	}
 
-	FORCEINLINE bool operator!=(const FMotionWarpingTarget& Other) const
+	inline bool operator!=(const FMotionWarpingTarget& Other) const
 	{
 		return Other.Name != Name || !Other.Location.Equals(Location) || !Other.Rotation.Equals(Rotation) || Other.Component != Component || Other.BoneName != BoneName || Other.bFollowComponent != bFollowComponent || 
 			Other.LocationOffsetDirection != LocationOffsetDirection || !Other.LocationOffset.Equals(LocationOffset) || !Other.RotationOffset.Equals(RotationOffset) || Other.AvatarActor.Get() != AvatarActor.Get();
@@ -395,8 +395,8 @@ public:
 	UE_API void PrintLog(const FString& Name, const FTransform& OriginalRootMotion, const FTransform& WarpedRootMotion) const;
 #endif
 
-	FORCEINLINE FVector GetTargetLocation() const { return CachedTargetTransform.GetLocation(); }
-	FORCEINLINE FRotator GetTargetRotator() const { return GetTargetRotation().Rotator(); }
+	inline FVector GetTargetLocation() const { return CachedTargetTransform.GetLocation(); }
+	inline FRotator GetTargetRotator() const { return GetTargetRotation().Rotator(); }
 	UE_API FQuat GetTargetRotation() const;
 
 	UE_API FQuat WarpRotation(const FTransform& RootMotionDelta, const FTransform& RootMotionTotal, float DeltaSeconds);

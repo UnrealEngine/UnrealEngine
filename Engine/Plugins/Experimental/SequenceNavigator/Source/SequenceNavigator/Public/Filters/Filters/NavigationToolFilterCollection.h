@@ -90,10 +90,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	FORCEINLINE TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForIteratorType      begin()       { return ChildFilters.begin(); }
-	FORCEINLINE TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForConstIteratorType begin() const { return ChildFilters.begin(); }
-	FORCEINLINE TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForIteratorType      end()	      { return ChildFilters.end(); }
-	FORCEINLINE TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForConstIteratorType end()   const { return ChildFilters.end(); }
+	inline TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForIteratorType      begin()       { return ChildFilters.begin(); }
+	inline TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForConstIteratorType begin() const { return ChildFilters.begin(); }
+	inline TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForIteratorType      end()	      { return ChildFilters.end(); }
+	inline TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForConstIteratorType end()   const { return ChildFilters.end(); }
 };
 
 } // namespace UE::SequenceNavigator

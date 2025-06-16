@@ -104,7 +104,7 @@ struct FRigVMTemplateArgumentType
 		return CPPType != InOther.CPPType;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FRigVMTemplateArgumentType& InType)
+	friend inline uint32 GetTypeHash(const FRigVMTemplateArgumentType& InType)
 	{
 		return GetTypeHash(InType.CPPType.ToString());
 	}

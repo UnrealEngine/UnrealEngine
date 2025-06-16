@@ -355,7 +355,7 @@ public:
 	}
 
 #define AnimToTextureDataAsset_ASSET_ACCESSOR(ClassName, PropertyName) \
-	FORCEINLINE ClassName* Get##PropertyName() const { return GetAsset(PropertyName); }
+	inline ClassName* Get##PropertyName() const { return GetAsset(PropertyName); }
 
 	AnimToTextureDataAsset_ASSET_ACCESSOR(UStaticMesh, StaticMesh);
 	AnimToTextureDataAsset_ASSET_ACCESSOR(USkeletalMesh, SkeletalMesh);

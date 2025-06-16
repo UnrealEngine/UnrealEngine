@@ -122,7 +122,7 @@ private:
 	//~ End Message bus message handlers
 
 	// Threadsafe update of the last active time
-	UE_API FORCEINLINE void UpdateConnectionLastActive();
+	UE_API inline void UpdateConnectionLastActive();
 
 	// Start discovering sources
 	UE_API void StartDiscovering();

@@ -33,7 +33,7 @@ struct FBoneTransform
 // Comparison Operator for Sorting.
 struct FCompareBoneTransformIndex
 {
-	FORCEINLINE bool operator()(const FBoneTransform& A, const FBoneTransform& B) const
+	inline bool operator()(const FBoneTransform& A, const FBoneTransform& B) const
 	{
 		return A.BoneIndex < B.BoneIndex;
 	}
@@ -44,26 +44,26 @@ template<class BoneIndexType, typename InAllocator>
 struct FBasePose
 {
 public:
-	FORCEINLINE void InitBones(int32 NumBones) { Bones.Reset(NumBones); Bones.AddUninitialized(NumBones); }
+	inline void InitBones(int32 NumBones) { Bones.Reset(NumBones); Bones.AddUninitialized(NumBones); }
 
-	FORCEINLINE int32 GetNumBones() const { return Bones.Num(); }
+	inline int32 GetNumBones() const { return Bones.Num(); }
 
-	FORCEINLINE bool IsValidIndex(const BoneIndexType& BoneIndex) const
+	inline bool IsValidIndex(const BoneIndexType& BoneIndex) const
 	{
 		return Bones.IsValidIndex(BoneIndex.GetInt());
 	}
 
-	FORCEINLINE FTransform& operator[](const BoneIndexType& BoneIndex)
+	inline FTransform& operator[](const BoneIndexType& BoneIndex)
 	{ 
 		return Bones[BoneIndex.GetInt()];
 	}
 
-	FORCEINLINE const FTransform& operator[] (const BoneIndexType& BoneIndex) const
+	inline const FTransform& operator[] (const BoneIndexType& BoneIndex) const
 	{
 		return Bones[BoneIndex.GetInt()];
 	}
 
-	FORCEINLINE TArrayView<FTransform> GetMutableBones()
+	inline TArrayView<FTransform> GetMutableBones()
 	{
 		return TArrayView<FTransform>(Bones);
 	}
@@ -115,23 +115,23 @@ public:
 	typedef typename FBasePose<FCompactPoseBoneIndex, Allocator>::template FRangedForSupport<FBaseCompactPose, FCompactPoseBoneIndexIterator> RangedForBoneIndexFwd;
 	typedef typename FBasePose<FCompactPoseBoneIndex, Allocator>::template FRangedForReverseSupport<FBaseCompactPose, FCompactPoseBoneIndexReverseIterator> RangedForBoneIndexBwd;
 
-	FORCEINLINE RangedForBoneIndexFwd ForEachBoneIndex() const
+	inline RangedForBoneIndexFwd ForEachBoneIndex() const
 	{
 		return RangedForBoneIndexFwd(*this);
 	}
 
-	FORCEINLINE RangedForBoneIndexBwd ForEachBoneIndexReverse() const
+	inline RangedForBoneIndexBwd ForEachBoneIndexReverse() const
 	{
 		return RangedForBoneIndexBwd(*this);
 	}
 
-	FORCEINLINE FCompactPoseBoneIndexIterator MakeBeginIter() const { return FCompactPoseBoneIndexIterator(0); }
+	inline FCompactPoseBoneIndexIterator MakeBeginIter() const { return FCompactPoseBoneIndexIterator(0); }
 
-	FORCEINLINE FCompactPoseBoneIndexIterator MakeEndIter() const { return FCompactPoseBoneIndexIterator(this->GetNumBones()); }
+	inline FCompactPoseBoneIndexIterator MakeEndIter() const { return FCompactPoseBoneIndexIterator(this->GetNumBones()); }
 
-	FORCEINLINE FCompactPoseBoneIndexReverseIterator MakeBeginIterReverse() const { return FCompactPoseBoneIndexReverseIterator(this->GetNumBones() - 1); }
+	inline FCompactPoseBoneIndexReverseIterator MakeBeginIterReverse() const { return FCompactPoseBoneIndexReverseIterator(this->GetNumBones() - 1); }
 
-	FORCEINLINE FCompactPoseBoneIndexReverseIterator MakeEndIterReverse() const { return FCompactPoseBoneIndexReverseIterator(-1); }
+	inline FCompactPoseBoneIndexReverseIterator MakeEndIterReverse() const { return FCompactPoseBoneIndexReverseIterator(-1); }
 	//--------------------------------------------------------------------------
 
 	const FBoneContainer& GetBoneContainer() const 
@@ -392,7 +392,7 @@ public:
 	bool ContainsNaN() const;
 
 
-	FORCEINLINE BoneIndexType GetParentBone(const BoneIndexType& BoneIndex)
+	inline BoneIndexType GetParentBone(const BoneIndexType& BoneIndex)
 	{
 		return BoneIndexType(BoneContainer->GetParentBoneIndex(BoneIndex.GetInt()));
 	}
@@ -493,7 +493,7 @@ struct FCSPose
 	* But the blending is done in Local Space. Also we need to refresh any Children they have
 	* that has been previously converted to Component Space.
 	*/
-	FORCEINLINE_DEBUGGABLE void LocalBlendCSBoneTransforms(TConstArrayView<FBoneTransform> BoneTransforms, float Alpha);
+	inline void LocalBlendCSBoneTransforms(TConstArrayView<FBoneTransform> BoneTransforms, float Alpha);
 
 	/** This function convert component space to local space to OutPose 
 	 *
@@ -503,7 +503,7 @@ struct FCSPose
 	 *
 	 * If a part of chain hasn't been converted, it will trigger ensure. 
 	 */
-	FORCEINLINE_DEBUGGABLE static void ConvertComponentPosesToLocalPoses(FCSPose<PoseType>&& InPose, PoseType& OutPose);
+	inline static void ConvertComponentPosesToLocalPoses(FCSPose<PoseType>&& InPose, PoseType& OutPose);
 	
 	/** This function convert component space to local space to OutPose 
 	 *
@@ -512,7 +512,7 @@ struct FCSPose
 	 *
 	 * If a part of chain hasn't been converted, it will trigger ensure. 
 	 */
-	FORCEINLINE_DEBUGGABLE static void ConvertComponentPosesToLocalPoses(const FCSPose<PoseType>& InPose, PoseType& OutPose);
+	inline static void ConvertComponentPosesToLocalPoses(const FCSPose<PoseType>& InPose, PoseType& OutPose);
 
 	/**
 	 * This function convert component space to local space to OutPose
@@ -525,7 +525,7 @@ struct FCSPose
 	 *
 	 * However it is more expensive as a result. 
 	 */
-	FORCEINLINE_DEBUGGABLE static void ConvertComponentPosesToLocalPosesSafe(FCSPose<PoseType>& InPose, PoseType& OutPose);
+	inline static void ConvertComponentPosesToLocalPosesSafe(FCSPose<PoseType>& InPose, PoseType& OutPose);
 protected:
 	PoseType Pose;
 

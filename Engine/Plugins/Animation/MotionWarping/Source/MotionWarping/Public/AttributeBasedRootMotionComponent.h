@@ -67,7 +67,7 @@ public:
 	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	
 	/** Gets the character this component belongs to */
-	FORCEINLINE ACharacter* GetCharacterOwner() const { return CharacterOwner.Get(); }
+	inline ACharacter* GetCharacterOwner() const { return CharacterOwner.Get(); }
 
 	UPROPERTY(BlueprintReadWrite, Category = "Runtime")
 	bool bEnableRootMotion = true;

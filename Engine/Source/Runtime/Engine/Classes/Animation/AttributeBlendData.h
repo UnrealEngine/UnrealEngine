@@ -156,13 +156,13 @@ namespace UE
 			/** Bone level weight data */
 			TArrayView<const FPerBoneBlendWeight> PerBoneWeights;
 			TArray<int32> HighestBoneWeightedIndices;
-			FORCEINLINE const TArrayView<const float>& GetBoneWeights() const { return Weights; }
+			inline const TArrayView<const float>& GetBoneWeights() const { return Weights; }
 			bool bPerBoneFilter = false;
 			
 			/** Blend sample weight data */
 			TArrayView<const int32> PerBoneInterpolationIndices;
 			TArrayView<const FBlendSampleData> BlendSampleDataCache;
-			FORCEINLINE const TArrayView<const int32>& GetBlendSampleDataCacheIndices() const { return WeightIndices; }
+			inline const TArrayView<const int32>& GetBlendSampleDataCacheIndices() const { return WeightIndices; }
 		public:
 			template<typename AttributeType>
 			struct TAttributeSetIterator

@@ -1541,7 +1541,7 @@ public:
 	ENGINE_API void RecalcRequiredCurves(const FCurveEvaluationOption& CurveEvalOption);
 
 	/** Returns the associated skeletal mesh component. This will always be non-NULL. */
-	FORCEINLINE USkeletalMeshComponent* GetSkelMeshComponent() const
+	inline USkeletalMeshComponent* GetSkelMeshComponent() const
 	{
 		return GetSkelMeshComponentChecked();
 	}
@@ -1658,7 +1658,7 @@ protected:
 	 *	This is protected static member for allowing derived to access
 	 */
 	template <typename T /*= FAnimInstanceProxy*/>	// @TODO: Cant default parameters to this function on Xbox One until we move off the VS2012 compiler
-	FORCEINLINE static T* GetProxyOnGameThreadStatic(UAnimInstance* InAnimInstance)
+	inline static T* GetProxyOnGameThreadStatic(UAnimInstance* InAnimInstance)
 	{
 		if (InAnimInstance)
 		{
@@ -1679,14 +1679,14 @@ protected:
 	}
 	/** Access the proxy but block if a task is currently in progress as it wouldn't be safe to access it */
 	template <typename T /*= FAnimInstanceProxy*/>	// @TODO: Cant default parameters to this function on Xbox One until we move off the VS2012 compiler
-	FORCEINLINE T& GetProxyOnGameThread()
+	inline T& GetProxyOnGameThread()
 	{
 		return *GetProxyOnGameThreadStatic<T>(this);
 	}
 
 	/** Access the proxy but block if a task is currently in progress as it wouldn't be safe to access it */
 	template <typename T/* = FAnimInstanceProxy*/>	// @TODO: Cant default parameters to this function on Xbox One until we move off the VS2012 compiler
-	FORCEINLINE const T& GetProxyOnGameThread() const
+	inline const T& GetProxyOnGameThread() const
 	{
 		check(IsInGameThread());
 		if(IsSkeletalMeshComponent(GetOuter()))
@@ -1702,7 +1702,7 @@ protected:
 
 	/** Access the proxy but block if a task is currently in progress (and we are on the game thread) as it wouldn't be safe to access it */
 	template <typename T/* = FAnimInstanceProxy*/>	// @TODO: Cant default parameters to this function on Xbox One until we move off the VS2012 compiler
-	FORCEINLINE T& GetProxyOnAnyThread()
+	inline T& GetProxyOnAnyThread()
 	{
 		if(IsSkeletalMeshComponent(GetOuter()))
 		{
@@ -1720,7 +1720,7 @@ protected:
 
 	/** Access the proxy but block if a task is currently in progress (and we are on the game thread) as it wouldn't be safe to access it */
 	template <typename T/* = FAnimInstanceProxy*/>	// @TODO: Cant default parameters to this function on Xbox One until we move off the VS2012 compiler
-	FORCEINLINE const T& GetProxyOnAnyThread() const
+	inline const T& GetProxyOnAnyThread() const
 	{
 		if(IsSkeletalMeshComponent(GetOuter()))
 		{

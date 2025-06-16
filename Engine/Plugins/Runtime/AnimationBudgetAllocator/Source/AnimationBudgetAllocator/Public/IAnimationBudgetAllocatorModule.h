@@ -18,7 +18,7 @@ public:
 	virtual IAnimationBudgetAllocator* GetBudgetAllocatorForWorld(UWorld* World) = 0;
 
 	/** Get a budgeter for a specific world. Fairly expensive as it calls into module manager and performs a map lookup. */
-	FORCEINLINE static IAnimationBudgetAllocator* Get(UWorld* World)
+	inline static IAnimationBudgetAllocator* Get(UWorld* World)
 	{
 		IAnimationBudgetAllocatorModule& AnimationBudgetAllocatorModule = FModuleManager::LoadModuleChecked<IAnimationBudgetAllocatorModule>("AnimationBudgetAllocator");
 		return AnimationBudgetAllocatorModule.GetBudgetAllocatorForWorld(World);
