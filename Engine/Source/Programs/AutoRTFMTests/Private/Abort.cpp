@@ -98,7 +98,7 @@ TEST_CASE("Abort.TransactionInOnCommit")
 				bDidSomething = true;
 			});
 
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactInOnCommit == Result);
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit == Result);
 			REQUIRE(false == bDidSomething);
 		});
 	});
@@ -118,7 +118,7 @@ TEST_CASE("Abort.TransactionInOnAbort")
 				bDidSomething = true;
 			});
 
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactInOnAbort == InnerResult);
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort == InnerResult);
 			REQUIRE(false == bDidSomething);
 		});
 
@@ -126,6 +126,57 @@ TEST_CASE("Abort.TransactionInOnAbort")
 	});
 
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+}
+
+TEST_CASE("Abort.TransactionInAbortedOnComplete")
+{
+	AutoRTFM::Testing::Abort([&]
+	{
+		AutoRTFM::OnComplete([&]
+		{
+			bool bDidSomething = false;
+
+			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
+			{
+				bDidSomething = true;
+			});
+
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort);
+			REQUIRE(!bDidSomething);
+		});
+
+		AutoRTFM::AbortTransaction();
+	});
+}
+
+TEST_CASE("Abort.TransactionInCommittedOnComplete")
+{
+	bool bGotAbortedDuringCommit = false;
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		AutoRTFM::OnComplete([&]
+		{
+			bool bDidSomething = false;
+
+			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
+			{
+				bDidSomething = true;
+			});
+
+			// The test harness will abort this transaction and retry it when `ShouldRetryNonNestedTransactions` 
+			// is set, which unfortunately muddles the test result here since we'd normally expect "transact during
+			// commit" here, not "transact during abort."
+			REQUIRE((InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit ||
+			         InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort));
+
+			bGotAbortedDuringCommit |= (InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit);
+			REQUIRE(!bDidSomething);
+		});
+	});
+
+	// The test only passes if we actually got aborted during commit, so verify that this really happened.
+	REQUIRE(bGotAbortedDuringCommit);
 }
 
 TEST_CASE("Abort.AbortInInnerTransaction")

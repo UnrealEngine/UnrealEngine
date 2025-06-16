@@ -377,8 +377,9 @@ TEST_CASE("API.IsTransactional")
     bool InOpenNest = false;
 	bool InAbort = true;
 	bool InCommit = true;
+	bool InComplete = true;
 
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
         InTransaction = AutoRTFM::IsTransactional();
 
@@ -387,26 +388,32 @@ TEST_CASE("API.IsTransactional")
             InOpenNest = AutoRTFM::IsTransactional();
         });
 
-		AutoRTFM::Transact([&]
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::OnAbort([&]
 			{
-				AutoRTFM::OnAbort([&]
-					{
-						InAbort = AutoRTFM::IsTransactional();
-					});
-
-				AutoRTFM::AbortTransaction();
+				InAbort = AutoRTFM::IsTransactional();
 			});
+
+			AutoRTFM::AbortTransaction();
+		});
 
 		AutoRTFM::OnCommit([&]
-			{
-				InCommit = AutoRTFM::IsTransactional();
-			});
+		{
+			InCommit = AutoRTFM::IsTransactional();
+		});
+
+		AutoRTFM::OnComplete([&]
+		{
+			InComplete = AutoRTFM::IsTransactional();
+		});
     });
 
     REQUIRE(true == InTransaction);
     REQUIRE(true == InOpenNest);
 	REQUIRE(false == InAbort);
 	REQUIRE(false == InCommit);
+	REQUIRE(false == InComplete);
 }
 
 TEST_CASE("API.IsClosed")
@@ -419,25 +426,31 @@ TEST_CASE("API.IsClosed")
     bool InClosedNestInOpenNest = false;
 	bool InAbort = true;
 	bool InCommit = true;
+	bool InComplete = true;
 
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
         InTransaction = AutoRTFM::IsClosed();
 
-		AutoRTFM::Transact([&]
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::OnAbort([&]
 			{
-				AutoRTFM::OnAbort([&]
-					{
-						InAbort = AutoRTFM::IsClosed();
-					});
-
-				AutoRTFM::AbortTransaction();
+				InAbort = AutoRTFM::IsClosed();
 			});
+
+			AutoRTFM::AbortTransaction();
+		});
 
 		AutoRTFM::OnCommit([&]
-			{
-				InCommit = AutoRTFM::IsClosed();
-			});
+		{
+			InCommit = AutoRTFM::IsClosed();
+		});
+
+		AutoRTFM::OnComplete([&]
+		{
+			InComplete = AutoRTFM::IsClosed();
+		});
 
         AutoRTFM::Open([&]
         {
@@ -455,6 +468,7 @@ TEST_CASE("API.IsClosed")
     REQUIRE(true == InClosedNestInOpenNest);
 	REQUIRE(false == InAbort);
 	REQUIRE(false == InCommit);
+	REQUIRE(false == InComplete);
 }
 
 TEST_CASE("API.IsCommittingOrAborting")
@@ -467,42 +481,49 @@ TEST_CASE("API.IsCommittingOrAborting")
 	bool InClosedNestInOpenNest = true;
 	bool InAbort = false;
 	bool InCommit = false;
+	bool InComplete = false;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
+	{
+		InTransaction = AutoRTFM::IsCommittingOrAborting();
+
+		AutoRTFM::Testing::Abort([&]
 		{
-			InTransaction = AutoRTFM::IsCommittingOrAborting();
+			AutoRTFM::OnAbort([&]
+			{
+				InAbort = AutoRTFM::IsCommittingOrAborting();
+			});
 
-			AutoRTFM::Transact([&]
-				{
-					AutoRTFM::OnAbort([&]
-						{
-							InAbort = AutoRTFM::IsCommittingOrAborting();
-						});
-
-					AutoRTFM::AbortTransaction();
-				});
-
-			AutoRTFM::OnCommit([&]
-				{
-					InCommit = AutoRTFM::IsCommittingOrAborting();
-				});
-
-			AutoRTFM::Open([&]
-				{
-					InOpenNest = AutoRTFM::IsCommittingOrAborting();
-
-					REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]
-						{
-							InClosedNestInOpenNest = AutoRTFM::IsCommittingOrAborting();
-						}));
-				});
+			AutoRTFM::AbortTransaction();
 		});
+
+		AutoRTFM::OnCommit([&]
+		{
+			InCommit = AutoRTFM::IsCommittingOrAborting();
+		});
+
+		AutoRTFM::OnComplete([&]
+		{
+			InComplete = AutoRTFM::IsCommittingOrAborting();
+		});
+
+		AutoRTFM::Open([&]
+		{
+			InOpenNest = AutoRTFM::IsCommittingOrAborting();
+
+			REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]
+			{
+				InClosedNestInOpenNest = AutoRTFM::IsCommittingOrAborting();
+			}));
+		});
+	});
 
 	REQUIRE(false == InTransaction);
 	REQUIRE(false == InOpenNest);
 	REQUIRE(false == InClosedNestInOpenNest);
 	REQUIRE(true == InAbort);
 	REQUIRE(true == InCommit);
+	REQUIRE(true == InComplete);
 }
 
 TEST_CASE("API.Transact")
@@ -748,6 +769,118 @@ TEST_CASE("API.OnCommit")
     REQUIRE(true == InnerOpenNest);
 }
 
+TEST_CASE("API.OnComplete")
+{
+	bool bTriggered = false;
+
+	SECTION("Commit(OnComplete)")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			// We reset `bTriggered` at the top of each transaction, because our retry testing can 
+			// cause us to rerun the transaction after `bTriggered` has been set via OnComplete.
+			bTriggered = false;
+			AutoRTFM::OnComplete([&]
+			{
+				bTriggered = true;
+			});
+			REQUIRE(!bTriggered);
+		});
+		REQUIRE(bTriggered);
+	}
+
+	SECTION("Abort(OnComplete)")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			bTriggered = false;
+			AutoRTFM::OnComplete([&]
+			{
+				bTriggered = true;
+			});
+			REQUIRE(!bTriggered);
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(bTriggered);
+	}
+
+	SECTION("Commit(Commit(OnComplete))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			bTriggered = false;
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::OnComplete([&]
+				{
+					bTriggered = true;
+				});
+				REQUIRE(!bTriggered);
+			});
+			REQUIRE(!bTriggered);
+		});
+		REQUIRE(bTriggered);
+	}
+
+	SECTION("Abort(Abort(OnComplete))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			bTriggered = false;
+			AutoRTFM::Testing::Abort([&]
+			{
+				AutoRTFM::OnComplete([&]
+				{
+					bTriggered = true;
+				});
+				REQUIRE(!bTriggered);
+				AutoRTFM::AbortTransaction();
+			});
+			REQUIRE(!bTriggered);
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(bTriggered);
+	}
+
+	SECTION("Commit(Abort(OnComplete))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			bTriggered = false;
+			AutoRTFM::Testing::Abort([&]
+			{
+				AutoRTFM::OnComplete([&]
+				{
+					bTriggered = true;
+				});
+				REQUIRE(!bTriggered);
+				AutoRTFM::AbortTransaction();
+			});
+			REQUIRE(!bTriggered);
+		});
+		REQUIRE(bTriggered);
+	}
+
+	SECTION("Abort(Commit(OnComplete))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			bTriggered = false;
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::OnComplete([&]
+				{
+					bTriggered = true;
+				});
+				REQUIRE(!bTriggered);
+			});
+			REQUIRE(!bTriggered);
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(bTriggered);
+	}
+}
+
 TEST_CASE("API.OnCommit_MutableCapture")
 {
 	FString Message = "Hello";
@@ -755,6 +888,20 @@ TEST_CASE("API.OnCommit_MutableCapture")
 	AutoRTFM::Transact([&]
 	{
 		AutoRTFM::OnCommit([MessageCopy = Message]() mutable
+		{
+			MessageCopy += " World!";
+			REQUIRE(MessageCopy == "Hello World!");
+		});
+	});
+}
+
+TEST_CASE("API.OnComplete_MutableCapture")
+{
+	FString Message = "Hello";
+
+	AutoRTFM::Transact([&]
+	{
+		AutoRTFM::OnComplete([MessageCopy = Message]() mutable
 		{
 			MessageCopy += " World!";
 			REQUIRE(MessageCopy == "Hello World!");

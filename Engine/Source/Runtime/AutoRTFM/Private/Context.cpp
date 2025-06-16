@@ -414,12 +414,12 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 {
     if (AUTORTFM_UNLIKELY(EContextStatus::Committing == Status))
     {
-    	return ETransactionResult::AbortedByTransactInOnCommit;
+    	return ETransactionResult::AbortedByTransactDuringCommit;
     }
 
     if (AUTORTFM_UNLIKELY(IsAborting()))
     {
-    	return ETransactionResult::AbortedByTransactInOnAbort;
+    	return ETransactionResult::AbortedByTransactDuringAbort;
     }
     
     AUTORTFM_ASSERT(Status == EContextStatus::Idle || Status == EContextStatus::OnTrack);

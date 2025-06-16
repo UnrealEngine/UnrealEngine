@@ -45,8 +45,8 @@ typedef enum
     autortfm_aborted_by_request = 0,
     autortfm_aborted_by_language,
     autortfm_committed,
-	autortfm_aborted_by_transact_in_on_commit,
-	autortfm_aborted_by_transact_in_on_abort,
+	autortfm_aborted_by_transact_during_commit,
+	autortfm_aborted_by_transact_during_abort,
 	autortfm_aborted_by_cascade,
 } autortfm_result;
 
@@ -452,11 +452,13 @@ enum class ETransactionResult
 	// cannot be undone later if the parent transaction is aborted for any reason.
     Committed = autortfm_committed,
 
-	// The transaction aborted because in a call to OnCommit, a new transaction nest was attempted which is not allowed.
-	AbortedByTransactInOnCommit = autortfm_aborted_by_transact_in_on_commit,
+	// The transaction aborted because a new transaction nest was attempted (via OnCommit or OnComplete) while the 
+	// current transaction was being committed.
+	AbortedByTransactDuringCommit = autortfm_aborted_by_transact_during_commit,
 
-	// The transaction aborted because in a call to OnAbort, a new transaction nest was attempted which is not allowed.
-	AbortedByTransactInOnAbort = autortfm_aborted_by_transact_in_on_abort,
+	// The transaction aborted because a new transaction nest was attempted (via OnAbort or OnComplete) while the 
+	// current transaction was being aborted.
+	AbortedByTransactDuringAbort = autortfm_aborted_by_transact_during_abort,
 
 	// The transaction aborted because of an explicit call to CascadingAbortTransaction.
 	AbortedByCascade = autortfm_aborted_by_cascade
