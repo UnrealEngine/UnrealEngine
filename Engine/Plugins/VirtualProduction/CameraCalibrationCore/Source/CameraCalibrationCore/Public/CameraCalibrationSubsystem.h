@@ -126,6 +126,9 @@ public:
 	/** Removes all distortion state from the Lens Distortion Scene View Extension for the input camera actor */
 	UE_API void ClearLensDistortionSVEState(ACameraActor* CameraActor);
 
+	/** Get lens distortion scene view extension. */
+	UE_API const TSharedPtr<FLensDistortionSceneViewExtension, ESPMode::ThreadSafe>& GetSceneViewExtension() const;
+
 private:
 	/** Default lens file to use when no override has been provided */
 	UPROPERTY(Transient)

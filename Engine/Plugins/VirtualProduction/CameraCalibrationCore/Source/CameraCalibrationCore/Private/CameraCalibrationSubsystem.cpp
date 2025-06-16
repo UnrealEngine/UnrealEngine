@@ -186,6 +186,11 @@ void UCameraCalibrationSubsystem::ClearLensDistortionSVEState(ACameraActor* Came
 	SceneViewExtension->ClearDistortionState_AnyThread(CameraActor);
 }
 
+const TSharedPtr<FLensDistortionSceneViewExtension, ESPMode::ThreadSafe>& UCameraCalibrationSubsystem::GetSceneViewExtension() const
+{
+	return SceneViewExtension;
+}
+
 void UCameraCalibrationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
