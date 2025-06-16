@@ -491,15 +491,15 @@ TStaticArray<FMemberSpec, N> Respec(FMemberSpec Spec)
 	return MakeUniformStaticArray<FMemberSpec, N>(Spec);
 }
 
-static FMemberSpec UniRange(FMemberSpec Item)	{ return FMemberSpec(ERangeSizeType::Uni, Item); }
-static FMemberSpec S8Range(FMemberSpec Item)	{ return FMemberSpec(ERangeSizeType::S8, Item); }
-static FMemberSpec U8Range(FMemberSpec Item)	{ return FMemberSpec(ERangeSizeType::U8, Item); }
-static FMemberSpec S16Range(FMemberSpec Item)	{ return FMemberSpec(ERangeSizeType::S16, Item); }
-static FMemberSpec U16Range(FMemberSpec Item)	{ return FMemberSpec(ERangeSizeType::U16, Item); }
-static FMemberSpec S32Range(FMemberSpec Item)	{ return FMemberSpec(ERangeSizeType::S32, Item); }
-static FMemberSpec U32Range(FMemberSpec Item)	{ return FMemberSpec(ERangeSizeType::U32, Item); }
-static FMemberSpec S64Range(FMemberSpec Item)	{ return FMemberSpec(ERangeSizeType::S64, Item); }
-static FMemberSpec U64Range(FMemberSpec Item)	{ return FMemberSpec(ERangeSizeType::U64, Item); }
+static FMemberSpec UniRange(FMemberSpec Item)	{ return FMemberSpec(ESizeType::Uni, Item); }
+static FMemberSpec S8Range(FMemberSpec Item)	{ return FMemberSpec(ESizeType::S8, Item); }
+static FMemberSpec U8Range(FMemberSpec Item)	{ return FMemberSpec(ESizeType::U8, Item); }
+static FMemberSpec S16Range(FMemberSpec Item)	{ return FMemberSpec(ESizeType::S16, Item); }
+static FMemberSpec U16Range(FMemberSpec Item)	{ return FMemberSpec(ESizeType::U16, Item); }
+static FMemberSpec S32Range(FMemberSpec Item)	{ return FMemberSpec(ESizeType::S32, Item); }
+static FMemberSpec U32Range(FMemberSpec Item)	{ return FMemberSpec(ESizeType::U32, Item); }
+static FMemberSpec S64Range(FMemberSpec Item)	{ return FMemberSpec(ESizeType::S64, Item); }
+static FMemberSpec U64Range(FMemberSpec Item)	{ return FMemberSpec(ESizeType::U64, Item); }
 
 inline FMemberSpec Enum8(FEnumId Id)			{ return FMemberSpec({ELeafType::Enum, ELeafWidth::B8}, Id); }
 inline FMemberSpec Enum16(FEnumId Id)			{ return FMemberSpec({ELeafType::Enum, ELeafWidth::B16}, Id); }
@@ -1211,28 +1211,28 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			XYs[0].Add(Batch.NameMember("Y"), 2.f);
 			XYs[1].Add(Batch.NameMember("X"), 3.f);
 			XYs[1].Add(Batch.NameMember("Y"), 4.f);
-			FNestedRangeBuilder StructRs(MakeStructRangeSchema(ERangeSizeType::U64, XY), 1);
+			FNestedRangeBuilder StructRs(MakeStructRangeSchema(ESizeType::U64, XY), 1);
 			StructRs.Add(XYs.BuildAndReset(Scratch, Batch.Get(XY), Batch.GetDebug()));
 
 			FStructRangeBuilder ZWs(int16(3));
 			ZWs[0].Add(Batch.NameMember("Z"), 1.5f);
 			ZWs[2].Add(Batch.NameMember("Z"), 2.5f);
 			ZWs[2].Add(Batch.NameMember("W"), 3.5f);
-			FMemberSchema ZWRangeSchema = MakeStructRangeSchema(ERangeSizeType::S16, ZW);
+			FMemberSchema ZWRangeSchema = MakeStructRangeSchema(ESizeType::S16, ZW);
 			FNestedRangeBuilder ZWRs(ZWRangeSchema, 1);
 			ZWRs.Add(ZWs.BuildAndReset(Scratch, Batch.Get(ZW), Batch.GetDebug()));
-			FNestedRangeBuilder StructRRs(MakeNestedRangeSchema(Scratch, ERangeSizeType::U32, ZWRangeSchema), 1);
-			StructRRs.Add(ZWRs.BuildAndReset(Scratch, ERangeSizeType::U32));
+			FNestedRangeBuilder StructRRs(MakeNestedRangeSchema(Scratch, ESizeType::U32, ZWRangeSchema), 1);
+			StructRRs.Add(ZWRs.BuildAndReset(Scratch, ESizeType::U32));
 
 			FMemberBuilder Members;
-			Members.AddRange(Batch.NameMember("IntRs"), IntRs.BuildAndReset(Scratch, ERangeSizeType::S32));
-			Members.AddRange(Batch.NameMember("EmptyRs"), IntRs.BuildAndReset(Scratch, ERangeSizeType::S32));
-			Members.AddRange(Batch.NameMember("FloatRs"), FloatRs.BuildAndReset(Scratch, ERangeSizeType::S64));
-			Members.AddRange(Batch.NameMember("EnumRs"), EnumRs.BuildAndReset(Scratch, ERangeSizeType::U8));
-			Members.AddRange(Batch.NameMember("UnusedEnumRs"), UnusedEnumRs.BuildAndReset(Scratch, ERangeSizeType::U8));
-			Members.AddRange(Batch.NameMember("UnicodeRs"), UnicodeRs.BuildAndReset(Scratch, ERangeSizeType::S32));
-			Members.AddRange(Batch.NameMember("StructRs"), StructRs.BuildAndReset(Scratch, ERangeSizeType::U64));
-			Members.AddRange(Batch.NameMember("StructRRs"), StructRRs.BuildAndReset(Scratch, ERangeSizeType::U32));
+			Members.AddRange(Batch.NameMember("IntRs"), IntRs.BuildAndReset(Scratch, ESizeType::S32));
+			Members.AddRange(Batch.NameMember("EmptyRs"), IntRs.BuildAndReset(Scratch, ESizeType::S32));
+			Members.AddRange(Batch.NameMember("FloatRs"), FloatRs.BuildAndReset(Scratch, ESizeType::S64));
+			Members.AddRange(Batch.NameMember("EnumRs"), EnumRs.BuildAndReset(Scratch, ESizeType::U8));
+			Members.AddRange(Batch.NameMember("UnusedEnumRs"), UnusedEnumRs.BuildAndReset(Scratch, ESizeType::U8));
+			Members.AddRange(Batch.NameMember("UnicodeRs"), UnicodeRs.BuildAndReset(Scratch, ESizeType::S32));
+			Members.AddRange(Batch.NameMember("StructRs"), StructRs.BuildAndReset(Scratch, ESizeType::U64));
+			Members.AddRange(Batch.NameMember("StructRRs"), StructRRs.BuildAndReset(Scratch, ESizeType::U32));
 
 			Batch.AddObject(Object, MoveTemp(Members));
 		}, 
@@ -1314,10 +1314,10 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			Structs[7].AddRange(Batch.NameMember("MaybeB"), BuildLeafRange(Scratch, &True, true));
 			Structs[7].AddRange(Batch.NameMember("Bs"),		BuildLeafRange(Scratch, MakeArrayView({true, true, false, false, true, true, false, false, true, true})));
 			MaybeBs.Add(BuildLeafRange(Scratch, &True, true));
-			Structs[7].AddRange(Batch.NameMember("MaybeBs"), MaybeBs.BuildAndReset(Scratch, ERangeSizeType::Uni));
+			Structs[7].AddRange(Batch.NameMember("MaybeBs"), MaybeBs.BuildAndReset(Scratch, ESizeType::Uni));
 			Structs[7].Add(Batch.NameMember("B"), true);
 			MaybeBs.Add(BuildLeafRange(Scratch, &True, false));
-			Structs[8].AddRange(Batch.NameMember("MaybeBs"), MaybeBs.BuildAndReset(Scratch, ERangeSizeType::Uni));
+			Structs[8].AddRange(Batch.NameMember("MaybeBs"), MaybeBs.BuildAndReset(Scratch, ESizeType::Uni));
 			Structs[9].Add(Batch.NameMember("B"), false);
 
 			FMemberBuilder Members;
@@ -1429,9 +1429,9 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			O1.AddRange(Batch.NameMember("Diff"), BuildStructRange(SA, 12));
 			O1.AddRange(Batch.NameMember("SameEmpty"), BuildStructRange(SA, 13));
 			O1.AddRange(Batch.NameMember("DiffEmpty"), BuildStructRange(SA, 14));
-			FNestedRangeBuilder NestedSA(MakeStructRangeSchema(ERangeSizeType::S32, SA), 1);
+			FNestedRangeBuilder NestedSA(MakeStructRangeSchema(ESizeType::S32, SA), 1);
 			NestedSA.Add(BuildStructRange(SA, 100));
-			O1.AddRange(Batch.NameMember("DiffNested"), NestedSA.BuildAndReset(Scratch, ERangeSizeType::S32));
+			O1.AddRange(Batch.NameMember("DiffNested"), NestedSA.BuildAndReset(Scratch, ESizeType::S32));
 			
 			FMemberBuilder O2;
 			O2.AddRange(Batch.NameMember("Same"), BuildStructRange(SA, 20));
@@ -1439,9 +1439,9 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			O2.AddRange(Batch.NameMember("SameEmpty"), FStructRangeBuilder(0).BuildAndReset(Scratch, Batch.Get(SA), Batch.GetDebug()));
 			// PP-TEXT: Handle DiffEmpty in DynamicStructRange Test by printing dynamic type for empty ranges
 			// O2.AddRange(Batch.NameMember("DiffEmpty"), FStructRangeBuilder(0).BuildAndReset(Scratch, Batch.Get(SB), Batch.GetDebug()));
-			FNestedRangeBuilder NestedSB(MakeStructRangeSchema(ERangeSizeType::S32, SB), 1);
+			FNestedRangeBuilder NestedSB(MakeStructRangeSchema(ESizeType::S32, SB), 1);
 			NestedSB.Add(BuildStructRange(SB, 200.f));
-			O2.AddRange(Batch.NameMember("DiffNested"), NestedSB.BuildAndReset(Scratch, ERangeSizeType::S32));
+			O2.AddRange(Batch.NameMember("DiffNested"), NestedSB.BuildAndReset(Scratch, ESizeType::S32));
 			
 			Batch.AddObject(Object, MoveTemp(O1));
 			Batch.AddObject(Object, MoveTemp(O2));

@@ -100,7 +100,7 @@ TConstArrayView<FMemberBindType> FMemberVisitor::GrabInnerTypes()
 
 FRangeMemberBinding FMemberVisitor::GrabRange()
 {
-	ERangeSizeType MaxSize = PeekType().AsRange().MaxSize;
+	ESizeType MaxSize = PeekType().AsRange().MaxSize;
 	const FRangeBinding* RangeBindings = Schema.GetRangeBindings() + InnerRangeIdx;
 	check(MaxSize == RangeBindings[0].GetSizeType());
 	FMemberBindTypeRange InnerTypes = GrabInnerTypes();
@@ -143,14 +143,14 @@ FInnerId FMemberVisitor::GrabInnerSchema()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FRangeBinding::FRangeBinding(const IItemRangeBinding& Binding, ERangeSizeType SizeType)
+FRangeBinding::FRangeBinding(const IItemRangeBinding& Binding, ESizeType SizeType)
 : Handle(uint64(&Binding) | uint8(SizeType))
 {
 	check(&Binding == &AsItemBinding());
 	check(SizeType == GetSizeType());
 }
 
-FRangeBinding::FRangeBinding(const ILeafRangeBinding& Binding, ERangeSizeType SizeType)
+FRangeBinding::FRangeBinding(const ILeafRangeBinding& Binding, ESizeType SizeType)
 : Handle(uint64(&Binding) | uint8(SizeType) | LeafMask)
 {
 	check(&Binding == &AsLeafBinding());

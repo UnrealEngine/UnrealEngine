@@ -733,7 +733,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 {
 	using Type = SetType;
 	using ElemType = typename SetType::ElementType;
-	static constexpr ERangeSizeType MaxSize = ERangeSizeType::S32;
+	static constexpr ESizeType MaxSize = ESizeType::S32;
 	static constexpr bool bIsSet = std::is_same_v<KeyType, ElemType>;
 	
 	const TMemberSerializer<ElemType> Elems;

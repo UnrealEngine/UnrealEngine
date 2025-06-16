@@ -140,7 +140,7 @@ struct FTypedRange
 };
 
 template<Arithmetic T>
-FMemberSchema MakeLeafRangeSchema(ERangeSizeType MaxSize)
+FMemberSchema MakeLeafRangeSchema(ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), ReflectArithmetic<T>.Pack(), 1, NoId, nullptr };
 }
@@ -152,7 +152,7 @@ FMemberSchema MakeLeafRangeSchema()
 }
 
 template<Enumeration T>
-FMemberSchema MakeEnumRangeSchema(FEnumId Id, ERangeSizeType MaxSize)
+FMemberSchema MakeEnumRangeSchema(FEnumId Id, ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), ReflectEnum<T>.Pack(), 1, FInnerId(Id), nullptr };
 }
@@ -164,7 +164,7 @@ FMemberSchema MakeEnumRangeSchema(FEnumId Id)
 }
 
 template<UnsignedIntegral T>
-FMemberSchema MakeEnumRangeSchema(FEnumId Id, ERangeSizeType MaxSize)
+FMemberSchema MakeEnumRangeSchema(FEnumId Id, ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), FMemberType(ELeafType::Enum, ReflectArithmetic<T>.Width), 1, FInnerId(Id), nullptr };
 }
@@ -174,24 +174,24 @@ inline constexpr FMemberType SuperStructType =		FMemberType(FStructType{EMemberK
 inline constexpr FMemberType DynamicStructType =	FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 1, /* IsSuper */ 0});
 
 
-inline FMemberSchema MakeStructRangeSchema(ERangeSizeType SizeType, FStructId Id)
+inline FMemberSchema MakeStructRangeSchema(ESizeType SizeType, FStructId Id)
 {
 	return { FMemberType(SizeType), DefaultStructType, 1, FInnerId(Id), nullptr };
 }
 
-inline FMemberSchema MakeDynamicStructRangeSchema(ERangeSizeType SizeType)
+inline FMemberSchema MakeDynamicStructRangeSchema(ESizeType SizeType)
 {
 	return { FMemberType(SizeType), DynamicStructType, 1, NoId, nullptr };
 }
 
-PLAINPROPS_API FMemberSchema MakeNestedRangeSchema(FScratchAllocator& Scratch, ERangeSizeType SizeType, FMemberSchema InnerRangeSchema);
+PLAINPROPS_API FMemberSchema MakeNestedRangeSchema(FScratchAllocator& Scratch, ESizeType SizeType, FMemberSchema InnerRangeSchema);
 
 //////////////////////////////////////////////////////////////////////////
 
 [[nodiscard]] PLAINPROPS_API FBuiltRange* CloneLeaves(FScratchAllocator& Scratch, uint64 Num, const void* Data, SIZE_T LeafSize);
 
 template<Arithmetic T>
-[[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, ERangeSizeType SizeType, const T* Values, uint64 Num)
+[[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, ESizeType SizeType, const T* Values, uint64 Num)
 {
 	// todo: detect invalid floats
 	return { MakeLeafRangeSchema<T>(SizeType), CloneLeaves(Scratch, Num, Values, sizeof(T)) };
@@ -204,7 +204,7 @@ template<Arithmetic T, typename SizeType>
 }
 
 template<Arithmetic T>
-[[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, ERangeSizeType SizeType, TConstArrayView<T> Values)
+[[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, ESizeType SizeType, TConstArrayView<T> Values)
 {
 	return BuildLeafRange(Scratch, SizeType, Values.GetData(), Values.Num());
 }
@@ -222,12 +222,12 @@ template<Enumeration T, typename SizeType>
 }
 
 template<UnsignedIntegral T>
-[[nodiscard]] FTypedRange BuildEnumRange(FScratchAllocator& Scratch, FEnumId Enum, ERangeSizeType SizeType, TConstArrayView<T> Values)
+[[nodiscard]] FTypedRange BuildEnumRange(FScratchAllocator& Scratch, FEnumId Enum, ESizeType SizeType, TConstArrayView<T> Values)
 {
 	return { MakeEnumRangeSchema<T>(Enum, SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
-[[nodiscard]] inline FTypedRange MakeStructRange(FStructId Id, ERangeSizeType SizeType, FBuiltRange* Values )
+[[nodiscard]] inline FTypedRange MakeStructRange(FStructId Id, ESizeType SizeType, FBuiltRange* Values )
 {
 	return { MakeStructRangeSchema(SizeType, Id), Values };
 }
@@ -340,7 +340,7 @@ private:
 class FStructRangeBuilder
 {
 public:
-	FStructRangeBuilder(uint64 Num, ERangeSizeType InSizeType)
+	FStructRangeBuilder(uint64 Num, ESizeType InSizeType)
 	: SizeType(InSizeType)
 	{
 		Structs.SetNum(Num);
@@ -357,7 +357,7 @@ public:
 
 private:
 	TArray64<FMemberBuilder> Structs; 
-	ERangeSizeType SizeType;
+	ESizeType SizeType;
 };
 
 
@@ -379,7 +379,7 @@ public:
 		Ranges.Add(Range.Values);
 	}
 
-	[[nodiscard]] FTypedRange BuildAndReset(FScratchAllocator& Scratch, ERangeSizeType SizeType);
+	[[nodiscard]] FTypedRange BuildAndReset(FScratchAllocator& Scratch, ESizeType SizeType);
 
 private:
 	TArray64<FBuiltRange*> Ranges; 

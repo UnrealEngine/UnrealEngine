@@ -23,7 +23,7 @@ static constexpr bool PrintWithComments = true;
 
 const FLiterals GLiterals;
 
-FAnsiStringView ToString(ERangeSizeType Width)
+FAnsiStringView ToString(ESizeType Width)
 {
 	return GLiterals.Ranges[(uint8)Width];
 }

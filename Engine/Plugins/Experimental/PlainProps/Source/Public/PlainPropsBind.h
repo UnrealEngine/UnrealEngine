@@ -108,7 +108,7 @@ union FMemberBindType
 	constexpr explicit FMemberBindType(FLeafBindType In) : Leaf(In) {}
 	constexpr explicit FMemberBindType(FBitfieldBoolBindType In) : Leaf(In) {}
 	constexpr explicit FMemberBindType(FRangeType In) : Range(In) {}
-	constexpr explicit FMemberBindType(ERangeSizeType MaxSize) : Range({EMemberKind::Range, MaxSize}) {}
+	constexpr explicit FMemberBindType(ESizeType MaxSize) : Range({EMemberKind::Range, MaxSize}) {}
 	constexpr explicit FMemberBindType(FStructType In) : Struct(In) {}
 	
 	bool					IsLeaf() const		{ return Kind == EMemberKind::Leaf; }
@@ -572,13 +572,13 @@ class FRangeBinding
 	uint64						Handle;
 
 public:
-	PLAINPROPS_API FRangeBinding(const IItemRangeBinding& Binding, ERangeSizeType SizeType);
-	PLAINPROPS_API FRangeBinding(const ILeafRangeBinding& Binding, ERangeSizeType SizeType);
+	PLAINPROPS_API FRangeBinding(const IItemRangeBinding& Binding, ESizeType SizeType);
+	PLAINPROPS_API FRangeBinding(const ILeafRangeBinding& Binding, ESizeType SizeType);
 	
 	bool						IsLeafBinding() const					{ return !!(LeafMask & Handle); }
 	const IItemRangeBinding&	AsItemBinding() const					{ check(!IsLeafBinding()); return *reinterpret_cast<IItemRangeBinding*>(Handle & BindMask); }
 	const ILeafRangeBinding&	AsLeafBinding() const					{ check( IsLeafBinding()); return *reinterpret_cast<ILeafRangeBinding*>(Handle & BindMask); }
-	ERangeSizeType				GetSizeType() const						{ return static_cast<ERangeSizeType>(Handle & SizeMask); }
+	ESizeType					GetSizeType() const						{ return static_cast<ESizeType>(Handle & SizeMask); }
 	FConcreteTypenameId			GetBindName() const						{ return IsLeafBinding() ? AsLeafBinding().BindName : AsItemBinding().BindName; }
 	inline bool	operator==(FRangeBinding O) const { return Handle == O.Handle; }
 };

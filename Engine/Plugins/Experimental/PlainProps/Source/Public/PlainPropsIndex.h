@@ -57,7 +57,7 @@ public:
 	PLAINPROPS_API FType				MakeParametricType(FType Type, TConstArrayView<FType> Params);
 	PLAINPROPS_API FType				MakeAnonymousParametricType(TConstArrayView<FType> Params);
 	FType								MakeLeafParameter(FUnpackedLeafType Leaf)			{ return { NoId, FTypenameId(Leaves[uint8(Leaf.Type)][uint8(Leaf.Width)]) }; }
-	FType								MakeRangeParameter(ERangeSizeType SizeType)			{ return { NoId, FTypenameId(Ranges[uint8(SizeType)]) }; }
+	FType								MakeRangeParameter(ESizeType SizeType)				{ return { NoId, FTypenameId(Ranges[uint8(SizeType)]) }; }
 
 	PLAINPROPS_API FEnumId				IndexEnum(FType Type);
 	PLAINPROPS_API FStructId			IndexStruct(FType Type);

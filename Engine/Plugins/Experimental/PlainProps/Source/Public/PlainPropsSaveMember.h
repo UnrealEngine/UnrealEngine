@@ -81,7 +81,7 @@ struct TStructSerializer : FBothStructId
 		return SaveStruct(&Value, BindId, Ctx);
 	}
 
-	FMemberSchema MakeMemberRangeSchema(ERangeSizeType MaxSize) const
+	FMemberSchema MakeMemberRangeSchema(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), DefaultStructType, 1, FInnerId(BindId), nullptr };
 	}
@@ -135,7 +135,7 @@ struct TRangeSerializer
 	{
 		for (uint16 Idx = 0; Idx < NumRanges; ++Idx)
 		{
-			ERangeSizeType MaxSize = Bindings[Idx].GetSizeType();
+			ESizeType MaxSize = Bindings[Idx].GetSizeType();
 			Types[Idx] = FMemberType(MaxSize);
 			BindTypes[Idx].Value = FMemberBindType(MaxSize);
 		}
@@ -231,7 +231,7 @@ struct TRangeSerializer
 
 	using BuiltItemType = FBuiltRange*;
 
-	FMemberSchema MakeMemberRangeSchema(ERangeSizeType MaxSize) const
+	FMemberSchema MakeMemberRangeSchema(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), Types[0], NumTypes, InnermostId, Types };
 	}
@@ -307,7 +307,7 @@ struct TArithmeticSerializer : TLeafSerializer<T>
 
 	////////// TRangeSaver API //////////
 
-	FMemberSchema MakeMemberRangeSchema(ERangeSizeType MaxSize) const
+	FMemberSchema MakeMemberRangeSchema(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), MemberType, 1, NoId, nullptr };
 	}
@@ -345,7 +345,7 @@ struct TEnumSerializer : TLeafSerializer<T>
 
 	////////// TRangeSaver API //////////
 
-	FMemberSchema MakeMemberRangeSchema(ERangeSizeType MaxSize) const
+	FMemberSchema MakeMemberRangeSchema(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), MemberType, 1, FInnerId(Id), nullptr };
 	}
@@ -432,7 +432,7 @@ public:
 		FRangeSaverBase::AddBuiltItem(Schema.SaveItem(Item, Ctx));
 	}
 
-	[[nodiscard]] FTypedRange Finalize(ERangeSizeType MaxSize)
+	[[nodiscard]] FTypedRange Finalize(ESizeType MaxSize)
 	{
 		return FRangeSaverBase::Finalize(Schema.MakeMemberRangeSchema(MaxSize));
 	}

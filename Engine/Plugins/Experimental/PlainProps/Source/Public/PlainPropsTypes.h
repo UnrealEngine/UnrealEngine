@@ -15,7 +15,7 @@ namespace PlainProps
 enum class EMemberKind : uint8 { Leaf, Struct, Range };
 enum class ELeafType : uint8 { Bool, IntS, IntU, Float, Hex, Enum, Unicode };
 enum class ELeafWidth : uint8 { B8, B16, B32, B64 };
-enum class ERangeSizeType : uint8 { Uni, S8, U8, S16, U16, S32, U32, S64, U64 };
+enum class ESizeType : uint8 { Uni, S8, U8, S16, U16, S32, U32, S64, U64 };
 
 inline constexpr SIZE_T SizeOf(ELeafWidth Width)
 {
@@ -28,13 +28,13 @@ inline ELeafWidth WidthOf(SIZE_T Size)
 	return static_cast<ELeafWidth>(FMath::FloorLog2NonZero_64(Size));
 }
 
-inline SIZE_T SizeOf(ERangeSizeType Width)
+inline SIZE_T SizeOf(ESizeType Width)
 {
-	check(Width != ERangeSizeType::Uni);
+	check(Width != ESizeType::Uni);
     return SIZE_T(1) << ((uint8)Width - 1) / 2; 
 }
 
-inline constexpr uint64 Max(ERangeSizeType Width)
+inline constexpr uint64 Max(ESizeType Width)
 {
     const uint8_t LeadingZeroes[] = {63, 57, 56, 49, 48, 33, 32, 1, 0};
     return ~uint64_t(0) >> LeadingZeroes[(uint8)Width]; 
@@ -66,7 +66,7 @@ struct FLeafType
 struct FRangeType
 {
 	EMemberKind		_ : 2;
-	ERangeSizeType	MaxSize : 4;
+	ESizeType		MaxSize : 4;
 	uint8			_Pad : 2;
 };
 
@@ -85,7 +85,7 @@ union FMemberType
 	constexpr explicit FMemberType(FLeafType InLeaf) : Leaf(InLeaf) {}
 	constexpr explicit FMemberType(ELeafType Type, ELeafWidth Width) : Leaf({EMemberKind::Leaf, Width, Type}) {}
 	constexpr explicit FMemberType(FRangeType InRange) : Range(InRange) {}
-	constexpr explicit FMemberType(ERangeSizeType MaxSize) : Range({EMemberKind::Range, MaxSize}) {}
+	constexpr explicit FMemberType(ESizeType MaxSize) : Range({EMemberKind::Range, MaxSize}) {}
 	constexpr explicit FMemberType(FStructType InStruct) : Struct(InStruct) {}
 
 	bool			IsLeaf() const		{ return Kind == EMemberKind::Leaf; }
@@ -476,15 +476,15 @@ inline constexpr FUnpackedLeafType ReflectLeaf = MakeLeafType<T>();
 
 //////////////////////////////////////////////////////////////////////////
 
-inline constexpr ERangeSizeType RangeSizeOf(bool)	{ return ERangeSizeType::Uni; }
-inline constexpr ERangeSizeType RangeSizeOf(int8)	{ return ERangeSizeType::S8; }
-inline constexpr ERangeSizeType RangeSizeOf(int16)	{ return ERangeSizeType::S16; }
-inline constexpr ERangeSizeType RangeSizeOf(int32)	{ return ERangeSizeType::S32; }
-inline constexpr ERangeSizeType RangeSizeOf(int64)	{ return ERangeSizeType::S64; }
-inline constexpr ERangeSizeType RangeSizeOf(uint8)	{ return ERangeSizeType::U8; }
-inline constexpr ERangeSizeType RangeSizeOf(uint16)	{ return ERangeSizeType::U16; }
-inline constexpr ERangeSizeType RangeSizeOf(uint32)	{ return ERangeSizeType::U32; }
-inline constexpr ERangeSizeType RangeSizeOf(uint64)	{ return ERangeSizeType::U64; }
+inline constexpr ESizeType RangeSizeOf(bool)	{ return ESizeType::Uni; }
+inline constexpr ESizeType RangeSizeOf(int8)	{ return ESizeType::S8; }
+inline constexpr ESizeType RangeSizeOf(int16)	{ return ESizeType::S16; }
+inline constexpr ESizeType RangeSizeOf(int32)	{ return ESizeType::S32; }
+inline constexpr ESizeType RangeSizeOf(int64)	{ return ESizeType::S64; }
+inline constexpr ESizeType RangeSizeOf(uint8)	{ return ESizeType::U8; }
+inline constexpr ESizeType RangeSizeOf(uint16)	{ return ESizeType::U16; }
+inline constexpr ESizeType RangeSizeOf(uint32)	{ return ESizeType::U32; }
+inline constexpr ESizeType RangeSizeOf(uint64)	{ return ESizeType::U64; }
 
 //////////////////////////////////////////////////////////////////////////
 

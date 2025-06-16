@@ -187,7 +187,7 @@ FStructDeclarationPtr Declare(FStructSpec In)
 		if (int32 NumRanges = Member.Ranges.Num())
 		{
 			*TypeIt++ = FMemberType(Member.Ranges[0]);
-			for (ERangeSizeType Range : Member.Ranges.RightChop(1))
+			for (ESizeType Range : Member.Ranges.RightChop(1))
 			{
 				*RangeIt++ = FMemberType(Range);
 			}
@@ -207,7 +207,7 @@ FStructDeclarationPtr Declare(FStructSpec In)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FMemberSpec::FMemberSpec(ERangeSizeType MaxSize, FMemberSpec Inner)
+FMemberSpec::FMemberSpec(ESizeType MaxSize, FMemberSpec Inner)
 : FMemberSpec(Inner)
 {
 	RangeWrap(MaxSize);

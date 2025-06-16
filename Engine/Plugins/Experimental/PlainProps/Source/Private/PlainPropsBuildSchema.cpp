@@ -55,7 +55,7 @@ struct FStructSchemaBuilder
 	TBitArray<>									NotedMembers;
 
 	void										NoteMembersRecursively(const FBuiltStruct& Struct);
-	void										NoteRangeRecursively(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, void* InnermostSchemaBuilder, const FBuiltRange* Range, FMemberId Member);
+	void										NoteRangeRecursively(ESizeType NumType, TConstArrayView<FMemberType> Types, void* InnermostSchemaBuilder, const FBuiltRange* Range, FMemberId Member);
 	FBuiltStructSchema							Build() const;
 };
 
@@ -334,7 +334,7 @@ static void NoteEnumRange(FEnumSchemaBuilder& Out, FLeafType Leaf, const FBuiltR
 	}
 }
 
-static void NoteEmptyRange(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, void* InnermostSchema)
+static void NoteEmptyRange(ESizeType NumType, TConstArrayView<FMemberType> Types, void* InnermostSchema)
 {
 	FMemberType InnermostType = Types.Last();
 	if (IsEnum(InnermostType))
@@ -343,7 +343,7 @@ static void NoteEmptyRange(ERangeSizeType NumType, TConstArrayView<FMemberType> 
 	}
 }
 
-void FStructSchemaBuilder::NoteRangeRecursively(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, void* InnermostSchema, const FBuiltRange* Range, FMemberId Member)
+void FStructSchemaBuilder::NoteRangeRecursively(ESizeType NumType, TConstArrayView<FMemberType> Types, void* InnermostSchema, const FBuiltRange* Range, FMemberId Member)
 {
 	if (Range == nullptr)
 	{

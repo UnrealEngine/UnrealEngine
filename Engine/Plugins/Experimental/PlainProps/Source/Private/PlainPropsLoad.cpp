@@ -854,7 +854,7 @@ inline void SetBit(uint8& Out, uint8 Idx, bool bValue)
 
 struct FLoadRangePlan
 {
-	ERangeSizeType MaxSize;
+	ESizeType MaxSize;
 	FOptionalStructSchemaId InnermostStruct;
 	TConstArrayView<FMemberBindType> InnerTypes;
 	const FRangeBinding* Bindings = nullptr;
@@ -892,7 +892,7 @@ public:
 		check(Bindings.Num() == InnerTypes.Num());
 			
 		FOptionalStructSchemaId InnermostStruct = InnerTypes.Last().IsStruct() ? static_cast<FOptionalStructSchemaId>(Src.Schema.InnermostId) : NoId;
-		ERangeSizeType Unused = ERangeSizeType::Uni;
+		ESizeType Unused = ESizeType::Uni;
 		FLoadRangePlan Plan = { Unused, InnermostStruct, InnerTypes, Bindings.GetData() };
 		
 		LoadRangePlan(Member, Src.NumItems, Src.Values, Src.Schema.Batch, Plan);
@@ -947,7 +947,7 @@ public:
 	static void LoadRangeValues(uint8* Member, uint64 Num, const IItemRangeBinding& Binding, FMemoryView Values, const FLoadBatch& Batch, SchemaType&& Schema)
 	{
 		FByteReader ValueIt(Values);
-		FBitCacheReader BitIt; // Only used by ranges of ERangeSizeType::Uni ranges
+		FBitCacheReader BitIt; // Only used by ranges of ESizeType::Uni ranges
 		FLoadRangeContext Ctx{.Request = {Member, Num}};
 		
 		while (Ctx.Request.Index < Num)
@@ -1287,7 +1287,7 @@ void LoadRange(void* Dst, FRangeLoadView Src, TConstArrayView<FRangeBinding> Bin
 	FRangeLoader::LoadView(static_cast<uint8*>(Dst), Src, Bindings);
 }
 
-void LoadRange(void* Dst, FByteReader& SrcBytes, FBitCacheReader& SrcBits, ERangeSizeType MaxSize, FRangeLoadSchema Schema, TConstArrayView<FRangeBinding> Bindings)
+void LoadRange(void* Dst, FByteReader& SrcBytes, FBitCacheReader& SrcBits, ESizeType MaxSize, FRangeLoadSchema Schema, TConstArrayView<FRangeBinding> Bindings)
 {
 	if (uint64 Num = GrabRangeNum(MaxSize, SrcBytes, SrcBits))
 	{

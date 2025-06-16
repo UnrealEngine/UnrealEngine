@@ -87,7 +87,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPlainPropsUObject, Log, All);
 namespace PlainProps::UE
 {
 
-static constexpr ERangeSizeType DefaultRangeMax = RangeSizeOf(FDefaultAllocator::SizeType{});
+static constexpr ESizeType DefaultRangeMax = RangeSizeOf(FDefaultAllocator::SizeType{});
 
 inline FMemberSpec DefaultRangeOf(FMemberSpec Item) { return FMemberSpec(DefaultRangeMax, Item); }
 
@@ -1181,7 +1181,7 @@ struct TLeafArrayBinding : ILeafRangeBinding
 // Reusable cache of FArrayProperty range bindings
 class FArrayPropertyBindings
 {
-	static constexpr ERangeSizeType SizeType = DefaultRangeMax;
+	static constexpr ESizeType SizeType = DefaultRangeMax;
 	
 	const TLeafArrayBinding<ELeafType::Bool, ELeafWidth::B8>	Bool;
 	const TLeafArrayBinding<ELeafType::Float, ELeafWidth::B32>	Float;
@@ -1270,7 +1270,7 @@ static FRangeBinding AllocateArrayBinding(FArrayProperty* Property)
 	// Todo: Ownership / memory leak, try make non-trivial case cacheable by making FProperty ctor/dtor extractable
 	IItemRangeBinding* Out = Info.bFreezable	? CreateAndLeak<FFreezableScriptArray>(Info, Inner)
 												: CreateAndLeak<FScriptArray>(Info, Inner);
-	return FRangeBinding(*Out, ERangeSizeType::S32);
+	return FRangeBinding(*Out, ESizeType::S32);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2875,7 +2875,7 @@ public:
 
 		// Todo: Ownership / memory leak
 		const IItemRangeBinding* Out = bIntrusive ? new FIntrusiveOptionalBinding(Inner) : BindNew(Inner);
-		return Bindings.Emplace(Key, FRangeBinding(*Out, ERangeSizeType::Uni));
+		return Bindings.Emplace(Key, FRangeBinding(*Out, ESizeType::Uni));
 	}
 };
 
@@ -3261,7 +3261,7 @@ private:
 
 			// Todo: Ownership / memory leak
 			const FStaticArrayBinding& ItemBinding = *new FStaticArrayBinding(ArrayDim, ElementSize);
-			ERangeSizeType SizeType = ArrayDim < 256 ? ERangeSizeType::U8 : ((ArrayDim < 65536) ? ERangeSizeType::U16 : ERangeSizeType::U32);
+			ESizeType SizeType = ArrayDim < 256 ? ESizeType::U8 : ((ArrayDim < 65536) ? ESizeType::U16 : ESizeType::U32);
 			Out.RangeBindings =	AllocateRangeBindings(FRangeBinding(ItemBinding, SizeType), Out.RangeBindings);
 		}
 		else

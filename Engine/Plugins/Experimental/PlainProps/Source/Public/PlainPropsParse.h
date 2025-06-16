@@ -10,7 +10,7 @@ namespace PlainProps
 
 template<typename T>	PLAINPROPS_API TOptional<T>						Parse(FUtf8StringView String);
 
-template<>				PLAINPROPS_API TOptional<ERangeSizeType>		Parse(FUtf8StringView String);
+template<>				PLAINPROPS_API TOptional<ESizeType>				Parse(FUtf8StringView String);
 template<>				PLAINPROPS_API TOptional<ELeafWidth>			Parse(FUtf8StringView String);
 
 template<>				PLAINPROPS_API TOptional<FUnpackedLeafType>		Parse(FUtf8StringView String);

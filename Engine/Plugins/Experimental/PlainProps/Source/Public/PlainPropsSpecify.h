@@ -21,7 +21,7 @@ struct FMemberSpecView
 {
 	FMemberType						InnermostType;
 	FOptionalInnerId				InnermostId;
-	TConstArrayView<ERangeSizeType>	Ranges;
+	TConstArrayView<ESizeType>		Ranges;
 };
 
 // Specifies the type of a member before declaring it
@@ -45,17 +45,17 @@ public:
 	FMemberSpec(FDeclId Id)			: FMemberSpec(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0}, FInnerId(Id)) {}
 	FMemberSpec(ESpecDynamicStruct) : FMemberSpec(FStructType{EMemberKind::Struct, /* IsDynamic */ 1, /* IsSuper */ 0}, NoId) {}
 
-	PLAINPROPS_API FMemberSpec(ERangeSizeType MaxSize, FMemberSpec Inner);
+	PLAINPROPS_API FMemberSpec(ESizeType MaxSize, FMemberSpec Inner);
 	PLAINPROPS_API FMemberSpec(TConstArrayView<FMemberType> Members, FOptionalInnerId InInnermostId);
 	PLAINPROPS_API FMemberSpec(FMemberType Type, TConstArrayView<FMemberType> InnerRangeTypes, FOptionalInnerId InInnermostId);
 	
-	void RangeWrap(ERangeSizeType MaxSize)	{ Ranges.Emplace(MaxSize); }
+	void RangeWrap(ESizeType MaxSize)		{ Ranges.Emplace(MaxSize); }
 	void RangeWrap(FMemberType Range)		{ Ranges.Emplace(Range.AsRange().MaxSize); }
 
 	operator FMemberSpecView() const UE_LIFETIMEBOUND;
 	
 private:
-	using RangeSizeArray = TArray<ERangeSizeType, TInlineAllocator<8>>;
+	using RangeSizeArray = TArray<ESizeType, TInlineAllocator<8>>;
 	
 	bool							bSpecified = true;						
 	FMemberType						InnermostType;

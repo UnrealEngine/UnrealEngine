@@ -71,7 +71,7 @@ static constexpr FUnpackedLeafType GLeaves[] = {
 };
 
 template<>
-TOptional<ERangeSizeType> Parse(FUtf8StringView String)
+TOptional<ESizeType> Parse(FUtf8StringView String)
 {
 	if (String.Len() >= 2)
 	{
@@ -80,7 +80,7 @@ TOptional<ERangeSizeType> Parse(FUtf8StringView String)
 		{
 			if (String == GLiterals.Ranges[I])
 			{
-				return ERangeSizeType{ I };
+				return ESizeType{ I };
 			}
 		}
 	}
@@ -649,7 +649,7 @@ private:
 		FScopedTokenReader InnerTokens);
 
 	[[nodiscard]] FTypedRange	ParseUnicodeLeafValueAsRange(
-		ERangeSizeType NumType,
+		ESizeType NumType,
 		FUnpackedLeafType Leaf,
 		FUtf8StringView String);
 
@@ -1225,7 +1225,7 @@ FParsedStructSchema FStructSchemaParser::ParseMembersAndDeclare(
 	return { Id, Version, DeclaredSuper, UsedSuper, Declarations[Id.Idx]->GetMemberOrder(), MoveTemp(MemberSchemas) };
 }
 
-static TOptional<ERangeSizeType> GrabRangeSize(FUtf8StringView& String)
+static TOptional<ESizeType> GrabRangeSize(FUtf8StringView& String)
 {
 	if (String.Len() > 2 && OpenRangeSet.Contains(String[0]))
 	{
@@ -1236,7 +1236,7 @@ static TOptional<ERangeSizeType> GrabRangeSize(FUtf8StringView& String)
 		Remainder.RightChopInline(SizeStr.Len());
 		Skip = FAsciiSet::FindPrefixWith(Remainder, WhitespaceSet | CloseRangeSet);
 		Remainder.RightChopInline(Skip.Len());
-		if (TOptional<ERangeSizeType> MaxSize = Parse<ERangeSizeType>(SizeStr))
+		if (TOptional<ESizeType> MaxSize = Parse<ESizeType>(SizeStr))
 		{
 			String = Remainder;
 			return MaxSize;
@@ -1288,7 +1288,7 @@ bool FStructSchemaParser::ParseMemberSchema(FParsedMemberSchema& Out, FUtf8Strin
 	{
 		FUtf8StringView RangeSizes = String.RightChop(TypeOrLeaf.Len());
 		FMemberType InnermostType = Out.Type;
-		if (TOptional<ERangeSizeType> RangeSize = GrabRangeSize(RangeSizes))
+		if (TOptional<ESizeType> RangeSize = GrabRangeSize(RangeSizes))
 		{
 			Out.Type = FMemberType(RangeSize.GetValue());
 			while ((RangeSize = GrabRangeSize(RangeSizes)))
@@ -1604,7 +1604,7 @@ FBuiltStruct* FMemberParser::BuildAndReset(FDeclId Id)
 template<Arithmetic T>
 [[nodiscard]] static FTypedRange ParseLeafRangeValues(
 	FScratchAllocator& Scratch,
-	ERangeSizeType MaxSize,
+	ESizeType MaxSize,
 	FScopedTokenReader& RangeTokens)
 {
 	TArray<T, TInlineAllocator64<64>> Values;
@@ -1623,7 +1623,7 @@ template<Arithmetic T>
 [[nodiscard]] static FTypedRange ParseEnumRange(
 	FScratchAllocator& Scratch,
 	FEnumId Enum,
-	ERangeSizeType MaxSize,
+	ESizeType MaxSize,
 	FScopedTokenReader& RangeTokens)
 {
 	TArray<T, TInlineAllocator64<64>> Values;
@@ -1643,7 +1643,7 @@ FTypedRange FMemberParser::ParseLeaves(const FMemberSchema& RangeSchema, FScoped
 	const FOptionalEnumId Enum = ToOptionalEnum(RangeSchema.InnerSchema);
 	const FMemberType InnermostType = RangeSchema.GetInnerRangeTypes().Last();
 	const FUnpackedLeafType Leaf = InnermostType.AsLeaf();
-	const ERangeSizeType NumType = RangeSchema.Type.AsRange().MaxSize;
+	const ESizeType NumType = RangeSchema.Type.AsRange().MaxSize;
 
 	FTypedRange TypedRange;
 	switch (Leaf.Type)
@@ -1708,7 +1708,7 @@ FTypedRange FMemberParser::ParseLeaves(const FMemberSchema& RangeSchema, FScoped
 FTypedRange FMemberParser::ParseStructs(const FMemberSchema& RangeSchema, FScopedTokenReader RangeTokens)
 {
 	check(RangeSchema.NumInnerRanges == 1);
-	ERangeSizeType NumType = RangeSchema.Type.AsRange().MaxSize;
+	ESizeType NumType = RangeSchema.Type.AsRange().MaxSize;
 	const FStructType StructType = RangeSchema.InnerRangeType.AsStruct();
 	check(!StructType.IsSuper);
 	check(RangeSchema.InnerSchema || StructType.IsDynamic);
@@ -1764,7 +1764,7 @@ FTypedRange FMemberParser::ParseRanges(const FMemberSchema& RangeSchema, FScoped
 	check(RangeSchema.NumInnerRanges > 1);
 	check(RangeSchema.NestedRangeTypes);
 
-	const ERangeSizeType NumType = RangeSchema.Type.AsRange().MaxSize;
+	const ESizeType NumType = RangeSchema.Type.AsRange().MaxSize;
 	const bool IsDynamic = RangeSchema.GetInnermostType() == DynamicStructType;
 	const FMemberSchema InnerRangeSchema
 	{
@@ -1873,7 +1873,7 @@ static FUtf8StringView ParseString(TArray<UTF8CHAR>& Out, FUtf8StringView String
 }
 
 FTypedRange FMemberParser::ParseUnicodeLeafValueAsRange(
-	ERangeSizeType NumType,
+	ESizeType NumType,
 	FUnpackedLeafType Leaf,
 	FUtf8StringView String)
 {

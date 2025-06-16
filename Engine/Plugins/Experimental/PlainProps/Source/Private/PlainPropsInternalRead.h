@@ -26,19 +26,19 @@ TConstArrayView<MemberType> GrabInnerRangeTypes(TConstArrayView<MemberType> Inne
 	return MakeArrayView(&InnerRangeTypes[StartIdx], Idx - StartIdx);
 }
 
-inline uint64 GrabRangeNum(ERangeSizeType MaxSize, FByteReader& ByteIt, FBitCacheReader& BitIt)
+inline uint64 GrabRangeNum(ESizeType MaxSize, FByteReader& ByteIt, FBitCacheReader& BitIt)
 {
 	switch(MaxSize)
 	{
-	case ERangeSizeType::Uni:	return BitIt.GrabNext(/* in-out */ ByteIt) ? 1 : 0;
-	case ERangeSizeType::S8:	return IntCastChecked<uint64>(	ByteIt.Grab<int8>());
-	case ERangeSizeType::U8:	return							ByteIt.Grab<uint8>();
-	case ERangeSizeType::S16:	return IntCastChecked<uint64>(	ByteIt.Grab<int16>());
-	case ERangeSizeType::U16:	return							ByteIt.Grab<uint16>();
-	case ERangeSizeType::S32:	return IntCastChecked<uint64>(	ByteIt.Grab<int32>());
-	case ERangeSizeType::U32:	return							ByteIt.Grab<uint32>();
-	case ERangeSizeType::S64:	return IntCastChecked<uint64>(	ByteIt.Grab<int64>());
-	case ERangeSizeType::U64:	return							ByteIt.Grab<uint64>();
+	case ESizeType::Uni:	return BitIt.GrabNext(/* in-out */ ByteIt) ? 1 : 0;
+	case ESizeType::S8:		return IntCastChecked<uint64>(	ByteIt.Grab<int8>());
+	case ESizeType::U8:		return							ByteIt.Grab<uint8>();
+	case ESizeType::S16:	return IntCastChecked<uint64>(	ByteIt.Grab<int16>());
+	case ESizeType::U16:	return							ByteIt.Grab<uint16>();
+	case ESizeType::S32:	return IntCastChecked<uint64>(	ByteIt.Grab<int32>());
+	case ESizeType::U32:	return							ByteIt.Grab<uint32>();
+	case ESizeType::S64:	return IntCastChecked<uint64>(	ByteIt.Grab<int64>());
+	case ESizeType::U64:	return							ByteIt.Grab<uint64>();
 	}
 	check(false);
 	return 0;

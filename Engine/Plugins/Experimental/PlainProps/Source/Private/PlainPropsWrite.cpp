@@ -736,7 +736,7 @@ private:
 		Tmp.Reset();
 	}
 
-	void WriteRange(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, FOptionalInnerId InnermostSchema, const FBuiltRange* Range)
+	void WriteRange(ESizeType NumType, TConstArrayView<FMemberType> Types, FOptionalInnerId InnermostSchema, const FBuiltRange* Range)
 	{
 		check(Types.Num() > 0);
 		check((Types.Num() > 1) == (Types[0].GetKind() == EMemberKind::Range));
@@ -744,7 +744,7 @@ private:
 
 		// Write Num
 		uint64 Num = Range ? Range->Num : 0;
-		if (NumType == ERangeSizeType::Uni)
+		if (NumType == ESizeType::Uni)
 		{
 			Bits.WriteBit(Num == 1);
 		}
@@ -805,7 +805,7 @@ private:
 		WriteSkippableItems(Structs, [=](FMemberWriter& Out, const FBuiltStruct* Struct) { Out.WriteStruct(StructType, BuiltId, *Struct); });
 	}
 	
-	void WriteRanges(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, FOptionalInnerId InnermostSchema, TConstArrayView64<const FBuiltRange*> Ranges)
+	void WriteRanges(ESizeType NumType, TConstArrayView<FMemberType> Types, FOptionalInnerId InnermostSchema, TConstArrayView64<const FBuiltRange*> Ranges)
 	{	
 		WriteSkippableItems(Ranges, [=](FMemberWriter& Out, const FBuiltRange* Range) { Out.WriteRange(NumType, Types, InnermostSchema, Range); });
 	}
