@@ -243,6 +243,7 @@ bool UCEClonerCollisionExtension::InitVisualizerComponent()
 	CollisionVisualizerComponent->SetIsVisualizationComponent(true);
 	CollisionVisualizerComponent->SetHiddenInGame(true);
 	CollisionVisualizerComponent->SetCastShadow(false);
+	CollisionVisualizerComponent->SetCollisionEnabled(ECollisionEnabled::Type::NoCollision);
 
 	// Setup Mesh
 	if (UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/Engine/BasicShapes/Cube.Cube'")))
