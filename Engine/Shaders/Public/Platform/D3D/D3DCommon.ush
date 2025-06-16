@@ -144,7 +144,7 @@ void UEReportAssertWithPayload(uint AssertID, uint4 Payload)
 #endif
 
 #if PLATFORM_SUPPORTS_BINDLESS
-	#if (RAYCALLABLESHADER || RAYHITGROUPSHADER || RAYGENSHADER || RAYMISSSHADER)
+	#if (RAYCALLABLESHADER || RAYHITGROUPSHADER || RAYGENSHADER || RAYMISSSHADER || PLATFORM_SUPPORTS_INLINE_RAY_TRACING)
 		// Bindless index can be divergent in hit, miss and callable shaders
 		#define UE_BINDLESS_INDEX(Index) NonUniformResourceIndex(Index)
 	#else
