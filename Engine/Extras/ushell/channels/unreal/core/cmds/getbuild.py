@@ -97,12 +97,14 @@ If you find multiple builds that match you will be given the option to pick one,
     def complete_buildtype(self, prefix):
         return ["packaged", "staged"]
 
+    def is_server_platform(self, platform):
+        server_platforms = ("win64", "windows", "linux", "mac")
+        return platform in server_platforms
+
     def complete_platforms(self, prefix):
-        server_platforms = ("win64", "linux", "mac")
         for platform in unrealcmd.Cmd.complete_platform(self, prefix):
             yield platform
-            yield platform + "-client"
-            if platform in server_platforms:
+            if self.is_server_platform(platform):
                 yield platform + "-server"
 
     def complete_dest(self, prefix):
@@ -112,19 +114,13 @@ If you find multiple builds that match you will be given the option to pick one,
                 yield item.name + "/"
 
     def convert_platform(self, platform):
-        wasClient = False
         wasServer = False
-        if platform.endswith("-client"):
-            platform = platform[0:-7]
-            wasClient = True
         if platform.endswith("-server"):
             platform = platform[0:-7]
             wasServer = True
 
         try:
             convertedPlatform = self.get_platform(platform).get_config_name()
-            if wasClient:
-                return convertedPlatform + "-client"
             if wasServer:
                 return convertedPlatform + "-server"
             return convertedPlatform
@@ -161,12 +157,16 @@ If you find multiple builds that match you will be given the option to pick one,
             return build_id_arg
         return None
 
-    def build_query(self, search_request):
+    def build_query(self, search_request, build_type, branch, platforms):
         search_changelist = None
         if search_request.isnumeric():
             search_changelist = search_request
             print("Searching for build closest to changelist: " + str(search_changelist))
             search_request = "" # we special case handle the search for changelists
+
+        build_id = self.get_build_id(search_request)
+        if build_id:
+            search_request = "" # special case handling the build_id filtering
 
         query = {}
         for statement in search_request.split(";"):
@@ -177,14 +177,37 @@ If you find multiple builds that match you will be given the option to pick one,
         if search_changelist:
             query["commit"] = {"$lte": search_changelist}
 
+        if build_id:
+            query["buildId"] = {"$eq": str(build_id)}
+
+        if build_type:
+            query["type"] = {"$eq": str(build_type)}
+
+        if branch:
+            query["branch"] = {"$eq": str(branch.lower())}
+
+        if platforms:
+            platform_filters = []
+
+            for platform in platforms:
+                p = platform.lower()
+                platform_filters.append(p)
+                if not p.endswith("-server"):
+                    platform_filters.append(f"{p}-client")
+
+                if self.is_server_platform(p):
+                    platform_filters.append(f"{p}-server")
+
+            query["platform"] =  {"$in": platform_filters}
+
         return query
 
-    def search_build(self, host, override_host, namespace, bucket, query):
+    def search_build(self, host, override_host, namespace, request):
         # Run a search against the api to find builds that matches the request
         temp_dir = tempfile.TemporaryDirectory()
         query_file_path = f"{temp_dir.name}/query.json"
         with open(query_file_path, "w") as query_file:
-            json.dump(query, query_file)
+            json.dump(request, query_file)
 
         result_file_path = f"{temp_dir.name}/result.json"
 
@@ -193,7 +216,6 @@ If you find multiple builds that match you will be given the option to pick one,
             "list",
             "--host=" + str(host) if host != None else "--override-host=" + str(override_host),
             "--namespace=" + str(namespace),
-            "--bucket=" + bucket,
             "--oidctoken-exe-path=" + self.get_oidc_token_path(),
             "--query-path=" + query_file_path,
             "--result-path=" + result_file_path
@@ -206,7 +228,7 @@ If you find multiple builds that match you will be given the option to pick one,
         with open(result_file_path, "r") as result_fd:
             results = json.load(result_fd)["results"]
 
-        return [{"name" : r["metadata"]["name"], "platforms": {r["metadata"]["platform"]: r["buildId"]}, "commit": r["metadata"].get("commit", "")} for r in results]
+        return [{"name" : r["metadata"]["name"], "bucket": r["bucketId"], "platforms": {r["metadata"]["platform"]: r["buildId"]}, "commit": r["metadata"].get("commit", "")} for r in results]
 
     def _show_select_build_prompt(self, branch_cl, builds):
         closest_cl = 1 << 30
@@ -224,6 +246,9 @@ If you find multiple builds that match you will be given the option to pick one,
                     closest_cl = int(cl)
 
         def abbreviate(x):
+            x = x.replace("-client", "-c")
+            x = x.replace("-server", "-s")
+            x = x.replace("-game", "-g")
             vowels_plus = ("a", "e", "i", "o", "u", "y")
             x = "".join(x for x in x if x not in vowels_plus)
             return x[:7]
@@ -294,7 +319,6 @@ If you find multiple builds that match you will be given the option to pick one,
         if dest == "" and project_path:
             dest = os.path.join(project_path, self.args.buildtype.capitalize())
 
-        build_id = self.get_build_id(self.args.match)
         branch = self._get_p4_stream()
 
         branch_cl = ue_context.get_engine().get_info()["Changelist"]
@@ -320,72 +344,59 @@ If you find multiple builds that match you will be given the option to pick one,
             return False
 
         platforms_to_download = [self.convert_platform(p) for p in self.args.platforms]
-
         builds_to_download = []
-        if build_id:
-            # a single build id was specified, this can only be used wit ha single platform as well
-            if len(platforms_to_download) != 1:
-                self.print_error("Only a single platform can be specified when specifying a build id")
-                return False
+        found_builds = {}
 
-            platform = platforms_to_download[0]
-            bucket = f"{project}.{build_type}.{branch}.{platform}".lower()
-            builds_to_download = [(bucket, build_id, platforms_to_download[0])]
-        else:
-            # we need to search
-            found_builds = {}
+        query = self.build_query(self.args.match, build_type, branch, platforms_to_download)
+        bucket_regex = f"{project}.{build_type}.*".lower()
+        request = {
+            "bucketRegex": bucket_regex,
+            "query": query
+        }
 
-            query = self.build_query(self.args.match)
-            # Scan all platforms to see which ones have a build that matches
-            for platform in platforms_to_download:
-                self.print_info(f"Enumerating builds for platform {platform}")
-                bucket = f"{project}.{build_type}.{branch}.{platform}".lower()
+        builds = self.search_build(host, override_host, namespace, request)
+        print(f"Found {len(builds)} builds")
+        for build in builds:
+            build_name = build["name"]
+            commit_str = str(build.get("commit", ""))
+            build_key = build_name + commit_str
 
-                builds = self.search_build(host, override_host, namespace, bucket, query)
-                print(f"Found {len(builds)} builds")
-                for build in builds:
-                    build_name = build["name"]
-                    commit_str = str(build.get("commit", ""))
-                    build_key = build_name + commit_str
-                    if build_name in found_builds:
-                        # this build already existed but a new platform was found add it to the list if it didn't already exist
-                        for platform in build["platforms"].keys():
-                            if platform not in found_builds[build_key]["platforms"]:
-                                found_builds[build_key]["platforms"][platform] = build["platforms"][platform]
-                            else:
-                                self.print_info(f"Multiple builds for platform {platform} found for build {build_name}. Using newer build.")
-
+            if build_key in found_builds:
+                # this build already existed but a new platform was found add it to the list if it didn't already exist
+                for platform in build["platforms"].keys():
+                    if platform not in found_builds[build_key]["platforms"]:
+                        found_builds[build_key]["platforms"][platform] = build["platforms"][platform]
                     else:
-                        found_builds[build_key] = build
+                        # Multiple builds found but just using the newer build without any output as it can get very spammy
+                        pass
+            else:
+                found_builds[build_key] = build
 
-            # remove builds that only have some of the platforms we want
-            found_builds = {k:v for k, v in found_builds.items() if len(v["platforms"]) == len(platforms_to_download)}
+        if found_builds == None or len(found_builds) == 0:
+            self.print_error(f"Failed to find any build that matches query {request} in namespace {namespace}")
+            return False
 
-            if found_builds == None or len(found_builds) == 0:
-                self.print_error(f"Failed to find any build that matches query {query} in namespace {namespace} and bucket {bucket}")
+        selected_build = None
+        if len(found_builds) == 1:
+            selected_build = next(iter(found_builds.values()))
+            selected_build_name = selected_build["name"]
+            print(f"Single build found, using build {selected_build_name}")
+        else:
+            # Ask the user to select a build
+            print("Select build to fetch:", end="")
+            selected_build_id = self._show_select_build_prompt(branch_cl, found_builds)
+            if not selected_build_id:
+                self.print_error("No build was selected")
                 return False
 
-            selected_build = None
-            if len(found_builds) == 1:
-                selected_build = next(iter(found_builds.values()))
-                selected_build_name = selected_build["name"]
-                print(f"Single build found, using build {selected_build_name}")
-            else:
-                # Ask the user to select a build
-                print("Select build to fetch:", end="")
-                selected_build_id = self._show_select_build_prompt(branch_cl, found_builds)
-                if not selected_build_id:
-                    self.print_error("No build was selected")
-                    return False
+            selected_build = found_builds[selected_build_id]
+            selected_build_name = selected_build["name"]
+            print(f"Using build {selected_build_name}")
 
-                selected_build = found_builds[selected_build_id]
-                selected_build_name = selected_build["name"]
-                print(f"Using build {selected_build_name}")
-
-            # build the selection of build ids to download from which buckets
-            for platform, build_id in selected_build["platforms"].items():
-                bucket = f"{project}.{build_type}.{branch}.{platform}".lower()
-                builds_to_download.extend([(bucket, build_id, platform)])
+        # build the selection of build ids to download from which buckets
+        for platform, build_id in selected_build["platforms"].items():
+            bucket = selected_build["bucket"]
+            builds_to_download.extend([(bucket, build_id, platform)])
 
         result = 0
         for bucket, build_id, build_platform in builds_to_download:

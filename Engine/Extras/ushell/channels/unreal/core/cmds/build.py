@@ -179,6 +179,7 @@ class _PrettyPrinter(prettyprinter.Printer):
         out = ""
         if self._section != None:
             out = flow.cmd.text.grey("%3d%%" % self._percent) + " "
+            self.set_progress(self._percent)
 
         source = self._source_re.search(line)
         if source:

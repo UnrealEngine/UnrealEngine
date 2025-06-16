@@ -144,7 +144,10 @@ def _set_scheme(scheme):
     bg = scheme.get_bg()
     _send_osc(fg, 10)
     _send_osc(bg, 11)
-    _send_osc(fg, 12)
+
+    cursor = _Colour(0xff, 0x00, 0xff) if True else fg
+    _send_osc(cursor, 12)
+
     if not _is_winterm():
         swatches[0] = bg
         swatches[7] = fg

@@ -7,8 +7,8 @@ goto:eof
 ::------------------------------------------------------------------------------
 :main
 
-set _pyver=3.13.1
-set _pysha=7b7923ff0183a8b8fca90f6047184b419b108cb437f75fc1c002f9d2f8bcec16
+set _pyver=3.13.3
+set _pysha=59ff76e16e6597de47474fb22be69e7191a89116910d728ab735079b078e52db
 set _pytag=313
 set _pymark=%_pyver%.version
 

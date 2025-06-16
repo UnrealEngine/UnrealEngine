@@ -2,6 +2,9 @@
 
 #-------------------------------------------------------------------------------
 class Printer(object):
+    def __del__(self):
+        print("\x1b]9;4;0;0\x07", end="")
+
     def _thread(self):
         try:
             for line in self._stdout:
@@ -22,3 +25,7 @@ class Printer(object):
         thread = threading.Thread(target=self._thread, daemon=True)
         thread.start()
         runnable.wait()
+
+    def set_progress(self, percent):
+        percent = int(max(0, min(percent, 100)))
+        print(f"\x1b]9;4;1;{percent}\x07", end="")

@@ -33,6 +33,6 @@ goto:eof
 :build
 echo.
 echo shim.cpp / %2 / %1
-cl ../shim.cpp /Fo%2.obj /DSHIM_BUILD=%1 /nologo /FC /Zi /Zl /EHs-c- /O1 /c %_cl%
+cl ../shim.cpp /Fo%2.obj /DSHIM_BUILD=%1 /nologo /FC /Zi /Zl /EHs-c- /O1 /GS- /c %_cl%
 link %_link% /nologo /nodefaultlib /align:16 /entry:%2 /out:%2.exe /subsystem:console %2.obj kernel32.lib user32.lib shell32.lib
 goto:eof

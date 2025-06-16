@@ -70,7 +70,8 @@ Vt100Scope::Vt100Scope()
         return;
 
     _con_mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-    SetConsoleMode(handle, _con_mode);
+    if (!SetConsoleMode(handle, _con_mode))
+        return;
 
     _stdout_handle = handle;
 }
@@ -80,6 +81,14 @@ Vt100Scope::~Vt100Scope()
 {
     if (intptr_t(_stdout_handle) <= 0)
         return;
+
+    DWORD unused;
+    const wchar_t restore[] =
+        L"\x1b[0 q"             // restore cursor to user's preference
+        L"\x1b" L"1049l"        // switch back to main buffer
+        L"\x1b]9;4;0;50\x07"    // disables progress bar
+        ;
+    WriteFile(_stdout_handle, restore, sizeof(restore) - sizeof(restore[0]), &unused, nullptr);
 
     // Restore modifications to the terminal's mode
     SetConsoleMode(_stdout_handle, _con_mode);
