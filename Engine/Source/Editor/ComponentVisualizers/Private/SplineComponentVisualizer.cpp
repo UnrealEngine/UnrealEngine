@@ -680,8 +680,7 @@ void FSplineComponentVisualizer::DrawVisualization(const UActorComponent* Compon
 
 						const FVector Location = SplineComp->GetLocationAtSplinePoint(SelectedKey, ESplineCoordinateSpace::World);
 						const FVector LeaveTangent = SplineComp->GetLeaveTangentAtSplinePoint(SelectedKey, ESplineCoordinateSpace::World) * TangentScale;
-						const FVector ArriveTangent = SplineComp->bAllowDiscontinuousSpline ?
-							SplineComp->GetArriveTangentAtSplinePoint(SelectedKey, ESplineCoordinateSpace::World) * TangentScale : LeaveTangent;
+						const FVector ArriveTangent = SplineComp->GetArriveTangentAtSplinePoint(SelectedKey, ESplineCoordinateSpace::World) * TangentScale;
 
 						PDI->SetHitProxy(NULL);
 
