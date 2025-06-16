@@ -2908,7 +2908,7 @@ void FProjectedShadowInfo::ClearTransientArrays()
 	DynamicSubjectHeterogeneousVolumeMeshElements.Empty();
 
 	ShadowDepthPassVisibleCommands.Empty();
-	ShadowDepthPass.WaitForTasksAndEmpty();
+	ShadowDepthPass.Cleanup();
 
 	SubjectMeshCommandBuildRequests.Empty();
 	SubjectMeshCommandBuildFlags.Empty();

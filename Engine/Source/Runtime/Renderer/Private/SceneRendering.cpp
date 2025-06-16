@@ -1023,13 +1023,13 @@ FParallelMeshDrawCommandPass* FViewInfo::CreateMeshPass(EMeshPass::Type MeshPass
 	return ParallelMeshDrawCommandPasses[MeshPass] = Allocator.Create<FParallelMeshDrawCommandPass>();
 }
 
-void FViewInfo::WaitForTasks()
+void FViewInfo::Cleanup()
 {
 	for (int32 MeshDrawIndex = 0; MeshDrawIndex < EMeshPass::Num; MeshDrawIndex++)
 	{
 		if (auto* Pass = ParallelMeshDrawCommandPasses[MeshDrawIndex])
 		{
-			Pass->WaitForTasksAndEmpty();
+			Pass->Cleanup();
 		}
 	}
 }

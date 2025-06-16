@@ -295,7 +295,7 @@ static void DestroySplitScreenDebugViewFamilies(TConstArrayView<const FSceneView
 
 //////////////////////////////////////////////////////////////////////////
 
-static int32 GSceneRenderCleanUpMode = 0;
+static int32 GSceneRenderCleanUpMode = 1;
 static FAutoConsoleVariableRef CVarSceneRenderCleanUpMode(
 	TEXT("r.SceneRender.CleanUpMode"),
 	GSceneRenderCleanUpMode,
@@ -705,12 +705,12 @@ static void CleanupSceneRenderer(FSceneRenderer* Renderer)
 
 	for (auto* Pass : Renderer->DispatchedShadowDepthPasses)
 	{
-		Pass->WaitForTasksAndEmpty();
+		Pass->Cleanup();
 	}
 
 	for (FViewInfo* View : Renderer->AllViews)
 	{
-		View->WaitForTasks();
+		View->Cleanup();
 	}
 
 	ViewSnapshotCache::Destroy();
@@ -725,57 +725,66 @@ void FSceneRenderProcessor::Cleanup(FRHICommandListImmediate& RHICmdList, FScene
 
 	const ESceneRenderCleanUpMode SceneRenderCleanUpMode = GetSceneRenderCleanUpMode();
 
-	if (SceneRenderCleanUpMode == ESceneRenderCleanUpMode::Immediate)
+	if (SceneRenderCleanUpMode == ESceneRenderCleanUpMode::Async)
+	{
+		Renderer->GPUSceneDynamicContext.Release();
+	}
+	else // Immediate
 	{
 		WaitForAsyncDeleteTask(); // This is to handle cases where as switch from async to immediate.
 		RHICmdList.ImmediateFlush(EImmediateFlushType::WaitForOutstandingTasksOnly);
-		ViewSnapshotCache::Deallocate();
-		CleanupSceneRenderer(Renderer);
 	}
-	else
+
+	FGraphEventArray TasksToWait;
+
+	// Wait on all setup tasks now to ensure that no additional render commands are enqueued which
+	// might mess with render state, since setup tasks are working with high-level render objects.
+	for (FParallelMeshDrawCommandPass* DispatchedShadowDepthPass : Renderer->DispatchedShadowDepthPasses)
 	{
-		FGraphEventArray Prereqs;
-		Renderer->GPUSceneDynamicContext.Release();
-
-		// Wait on all setup tasks now to ensure that no additional render commands are enqueued which
-		// might mess with render state, since setup tasks are working with high-level render objects.
-		for (FParallelMeshDrawCommandPass* DispatchedShadowDepthPass : Renderer->DispatchedShadowDepthPasses)
+		if (FGraphEventRef Event = DispatchedShadowDepthPass->AcquireTaskEvent())
 		{
-			if (DispatchedShadowDepthPass->GetTaskEvent())
-			{
-				Prereqs.Add(DispatchedShadowDepthPass->GetTaskEvent());
-			}
+			TasksToWait.Emplace(MoveTemp(Event));
 		}
+	}
 
-		for (const FViewInfo& View : Renderer->Views)
+	for (const FViewInfo* View : Renderer->AllViews)
+	{
+		for (FParallelMeshDrawCommandPass* Pass : View->ParallelMeshDrawCommandPasses)
 		{
-			for (const FParallelMeshDrawCommandPass* Pass : View.ParallelMeshDrawCommandPasses)
+			if (Pass)
 			{
-				if (Pass && Pass->GetTaskEvent())
+				if (FGraphEventRef Event = Pass->AcquireTaskEvent())
 				{
-					Prereqs.Add(Pass->GetTaskEvent());
+					TasksToWait.Emplace(MoveTemp(Event));
 				}
 			}
 		}
+	}
 
-		// Wait for the last renderer's cleanup tasks so that snapshot deallocation and destruction don't overlap.
-		if (AsyncTasks.Cleanup)
-		{
-			Prereqs.Add(AsyncTasks.Cleanup);
-		}
+	// Wait for the last renderer's cleanup tasks so that snapshot deallocation and destruction don't overlap.
+	if (AsyncTasks.Cleanup)
+	{
+		TasksToWait.Emplace(MoveTemp(AsyncTasks.Cleanup));
+	}
 
-		if (!Prereqs.IsEmpty())
-		{
-			FTaskGraphInterface::Get().WaitUntilTasksComplete(Prereqs, ENamedThreads::GetRenderThread_Local());
-		}
+	if (!TasksToWait.IsEmpty())
+	{
+		FTaskGraphInterface::Get().WaitUntilTasksComplete(TasksToWait, ENamedThreads::GetRenderThread_Local());
+	}
 
-		ViewSnapshotCache::Deallocate();
+	ViewSnapshotCache::Deallocate();
 
+	if (SceneRenderCleanUpMode == ESceneRenderCleanUpMode::Async)
+	{
 		AsyncTasks.Cleanup = FFunctionGraphTask::CreateAndDispatchWhenReady([Renderer]
 		{
 			CleanupSceneRenderer(Renderer);
 
 		}, TStatId(), &GRHICommandList.WaitOutstandingTasks);
+	}
+	else // Immediate
+	{
+		CleanupSceneRenderer(Renderer);
 	}
 
 	GlobalDynamicBuffer::GarbageCollect();
