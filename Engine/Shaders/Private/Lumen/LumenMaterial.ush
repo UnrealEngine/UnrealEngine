@@ -435,7 +435,6 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 		FSubstrateAddressing SubstrateAddressing			= GetSubstratePixelDataByteOffset(InCoord, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 		const FSubstratePixelHeader SubstratePixelHeader	= UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 
-		if (InClosureIndex < SubstratePixelHeader.ClosureCount)
 		{
 			// Move data read address to the requested BDSF
 			#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
@@ -446,33 +445,31 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 			}
 			#endif
 
-			const FSubstrateSubsurfaceHeader SSSHeader			= SubstrateLoadSubsurfaceHeader(Substrate.MaterialTextureArray, Substrate.FirstSliceStoringSubstrateSSSData, InCoord);
 			FSubstrateBSDF BSDF									= UnpackSubstrateBSDFIn(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
 			const FSubstrateIrradianceAndOcclusion IrradianceAO	= SubstrateGetIrradianceAndAO(SubstratePixelHeader);
 
-			const uint BSDFType = SubstrateGetBSDFType(BSDF);
+			const bool bIsValid	= InClosureIndex < SubstratePixelHeader.ClosureCount && SubstratePixelHeader.IsSubstrateMaterial();
+			const uint BSDFType = bIsValid ? SubstrateGetBSDFType(BSDF) : SUBSTRATE_BSDF_TYPE_UNLIT;
 
 			Out.DiffuseAlbedo 					= SubstrateGetBSDFDiffuseColor(BSDF);
 			Out.SceneDepth						= ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(InCoord, 0)).r);
 			Out.TangentBasis					= SubstrateGetBSDFSharedBasis(SubstratePixelHeader, BSDF, SubstrateAddressing);
 			Out.WorldNormal						= Out.TangentBasis[2];
 			Out.MaterialAO						= IrradianceAO.MaterialAO;
-			Out.ShadingID						= SHADINGMODELID_SUBSTRATE;
+			Out.bIsValid						= bIsValid;
+			Out.ShadingID						= bIsValid ? SHADINGMODELID_SUBSTRATE : SHADINGMODELID_UNLIT;
 			Out.DiffuseIndirectSampleOcclusion	= IrradianceAO.DiffuseIndirectSampleOcclusion;
-			Out.bNeedsSeparateLightAccumulation = SubstrateSubSurfaceHeaderGetUseDiffusion(SSSHeader);
+			Out.bNeedsSeparateLightAccumulation = BSDFType == SUBSTRATE_BSDF_TYPE_SLAB ? BSDF.HasSSSDiffusion() : false;
 			Out.bIsSLW							= BSDFType == SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER;
-			Out.bIsValid						= SubstratePixelHeader.IsSubstrateMaterial();
-			Out.bIsSimple						= SubstratePixelHeader.IsSimpleMaterial();
-			Out.bIsSingle						= SubstratePixelHeader.IsSingleMaterial();
-			Out.bIsComplexSpecial				= SubstratePixelHeader.IsComplexSpecialMaterial();
+			Out.bIsSimple						= bIsValid && SubstratePixelHeader.IsSimpleMaterial();
+			Out.bIsSingle						= bIsValid && SubstratePixelHeader.IsSingleMaterial();
+			Out.bIsComplexSpecial				= bIsValid && SubstratePixelHeader.IsComplexSpecialMaterial();
 			Out.bIsHair							= BSDFType == SUBSTRATE_BSDF_TYPE_HAIR;
 			Out.bHasBackfaceDiffuse				= BSDFType == SUBSTRATE_BSDF_TYPE_SLAB ? BSDF.HasBackScattering() : false;
 			Out.bRequiresBxDFImportanceSampling = Out.bIsHair;
 			Out.bIsFrontLayerTranslucency		= false;
 			Out.Anisotropy						= SubstrateGetBSDFAnisotropy(BSDF);
-			Out.bIsValid 						= true;
 			Out.ClosureIndex					= InClosureIndex;
-
 
 			Out.Roughness				= SubstrateGetBSDFRoughness(BSDF);
 			Out.TopLayerRoughness		= Out.Roughness;
