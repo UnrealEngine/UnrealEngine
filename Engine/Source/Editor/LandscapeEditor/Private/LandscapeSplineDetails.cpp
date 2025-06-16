@@ -309,7 +309,7 @@ FText FLandscapeSplineDetails::OnGetSplineOwningLandscapeText() const
 		}
 	}
 	
-	return FText::FromString("Owner: " + SplineOwnersStr);
+	return FText::Format(LOCTEXT("SplineOwner", "Owner: {0}"), FText::FromString(SplineOwnersStr));
 }
 
 FReply FLandscapeSplineDetails::OnSelectAdjacentLinearSplineElementButtonClicked(ESplineNavigationFlags Flags) const
