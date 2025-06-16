@@ -404,28 +404,3 @@ bool UsdUnreal::ObjectUtils::RemoveNumberedSuffix(FString& Prefix)
 
 	return bRemoved;
 }
-
-FString UsdUnreal::ObjectUtils::GetUniqueName(FString Name, const TSet<FString>& UsedNames)
-{
-	if (!UsedNames.Contains(Name))
-	{
-		return Name;
-	}
-
-	const bool bRemoved = RemoveNumberedSuffix(Name);
-
-	// Its possible that removing the suffix made it into a unique name already
-	if (bRemoved && !UsedNames.Contains(Name))
-	{
-		return Name;
-	}
-
-	int32 Suffix = 0;
-	FString Result;
-	do
-	{
-		Result = FString::Printf(TEXT("%s_%d"), *Name, Suffix++);
-	} while (UsedNames.Contains(Result));
-
-	return Result;
-}

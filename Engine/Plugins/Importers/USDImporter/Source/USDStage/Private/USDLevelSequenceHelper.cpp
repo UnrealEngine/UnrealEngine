@@ -864,7 +864,7 @@ private:
 																 // that each Sequence is only present once in the hierarchy.
 
 	// Sequence Name to Layer Identifier Map. Relationship: N Sequences to 1 Layer.
-	TMap<FName, FString> LayerIdentifierByLevelSequenceName;
+	TMap<FString, FString> LayerIdentifierByLevelSequenceName;
 
 	// Sections handling
 private:
@@ -1451,6 +1451,8 @@ ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(
 	const FString& SequenceDisplayName
 )
 {
+	using namespace UsdUnreal::ObjectUtils;
+
 	if (!Layer)
 	{
 		return nullptr;
@@ -1460,21 +1462,30 @@ ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(
 
 	if (!Sequence)
 	{
-		// This needs to be unique, or else when we reload the stage we will end up with a new ULevelSequence with the same class, outer and name as
-		// the previous one. Also note that the previous level sequence, even though unreferenced by the stage actor, is likely still alive and valid
-		// due to references from the transaction buffer, so we would basically end up creating a identical new object on top of an existing one (the
-		// new object has the same address as the existing one). When importing we don't actually want to do this though, because we want these assets
-		// name to conflict so that we can publish/replace old assets if desired. The stage importer will make these names unique later if needed. We
-		// only get a PrimLinkCache when importing (from UUsdStageImporter::ImportFromFile) or when BindToUsdStageActor is called, which also gives us
+		// We only get a PrimLinkCache when importing (from UUsdStageImporter::ImportFromFile) or when BindToUsdStageActor is called, which also gives us
 		// a stage actor. So if we don't have an actor but have a cache, we're importing
-
 		const bool bIsImporting = StageActor.IsExplicitlyNull() && PrimLinkCache.IsValid();
-		FName UniqueSequenceName = bIsImporting ? *UsdUnreal::ObjectUtils::SanitizeObjectName(FPaths::GetBaseFilename(SequenceDisplayName))
+
+		// Names need to be globally unique when opening the stage, or else when we reload the stage we will end up with a new ULevelSequence with the
+		// same class, outer and name as the previous one and would otherwise stomp it. The old LevelSequence is likely still alive and valid due to
+		// references from the transaction buffer, so we could run into trouble.
+		//
+		// When importing we don't want unique names across the whole transient package though, because we may randomly have old LevelSequences in the
+		// transient package already which would give us random suffixes. Instead, want these asset names to be consistent between different imports
+		// in order to replace previously imported assets, if desired. The stage importer will make the actual published asset names unique later if
+		// needed though.
+		//
+		// We still never want the LevelSequences to collide *within the same import* however, as we'd just end up stomping the same LevelSequences
+		// we're currently importing (see UE-283920), so here we use GetUniqueName instead
+		FName UniqueSequenceName = bIsImporting ? *GetUniqueName(
+													*SanitizeObjectName(FPaths::GetBaseFilename(SequenceDisplayName)),
+													LayerIdentifierByLevelSequenceName
+												)
 												: MakeUniqueObjectName(
-													  GetTransientPackage(),
-													  ULevelSequence::StaticClass(),
-													  *UsdUnreal::ObjectUtils::SanitizeObjectName(FPaths::GetBaseFilename(SequenceDisplayName))
-												  );
+													GetTransientPackage(),
+													ULevelSequence::StaticClass(),
+													*SanitizeObjectName(FPaths::GetBaseFilename(SequenceDisplayName))
+												);
 
 		Sequence = NewObject<ULevelSequence>(GetTransientPackage(), UniqueSequenceName, FUsdLevelSequenceHelperImpl::DefaultObjFlags);
 		Sequence->Initialize();
@@ -1485,7 +1496,7 @@ ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(
 			return nullptr;
 		}
 
-		LayerIdentifierByLevelSequenceName.Add(Sequence->GetFName(), Layer.GetIdentifier());
+		LayerIdentifierByLevelSequenceName.Add(Sequence->GetName(), Layer.GetIdentifier());
 		LevelSequencesByIdentifier.Add(SequenceIdentifier, Sequence);
 		IdentifierByLevelSequence.Add(Sequence, SequenceIdentifier);
 
@@ -1573,8 +1584,8 @@ void FUsdLevelSequenceHelperImpl::CreateSubSequenceSection(ULevelSequence& Seque
 		SubTrack = MovieScene->AddTrack<UMovieSceneSubTrack>();
 	}
 
-	const FString* LayerIdentifier = LayerIdentifierByLevelSequenceName.Find(Sequence.GetFName());
-	const FString* SubLayerIdentifier = LayerIdentifierByLevelSequenceName.Find(SubSequence.GetFName());
+	const FString* LayerIdentifier = LayerIdentifierByLevelSequenceName.Find(Sequence.GetName());
+	const FString* SubLayerIdentifier = LayerIdentifierByLevelSequenceName.Find(SubSequence.GetName());
 
 	if (!LayerIdentifier || !SubLayerIdentifier)
 	{
@@ -3914,8 +3925,8 @@ void FUsdLevelSequenceHelperImpl::UpdateUsdLayerOffsetFromSection(const UMovieSc
 		return;
 	}
 
-	const FString* LayerIdentifier = LayerIdentifierByLevelSequenceName.Find(Sequence->GetFName());
-	const FString* SubLayerIdentifier = LayerIdentifierByLevelSequenceName.Find(SubSequence->GetFName());
+	const FString* LayerIdentifier = LayerIdentifierByLevelSequenceName.Find(Sequence->GetName());
+	const FString* SubLayerIdentifier = LayerIdentifierByLevelSequenceName.Find(SubSequence->GetName());
 
 	if (!LayerIdentifier || !SubLayerIdentifier)
 	{
@@ -4381,7 +4392,7 @@ void FUsdLevelSequenceHelperImpl::HandleMovieSceneChange(UMovieScene& MovieScene
 		return;
 	}
 
-	const FString LayerIdentifier = LayerIdentifierByLevelSequenceName.FindRef(Sequence->GetFName());
+	const FString LayerIdentifier = LayerIdentifierByLevelSequenceName.FindRef(Sequence->GetName());
 	FLayerTimeInfo* LayerTimeInfo = LayerTimeInfosByLayerIdentifier.Find(LayerIdentifier);
 	if (!LayerTimeInfo)
 	{

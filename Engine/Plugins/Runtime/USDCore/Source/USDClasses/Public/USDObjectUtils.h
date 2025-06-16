@@ -70,8 +70,32 @@ namespace UsdUnreal::ObjectUtils
 	 * Appends numbered suffixes to Name until the result is not contained in UsedNames, and returns it.
 	 * Does not add the result to UsedNames before returning (as it is const).
 	 * @param Name - Received string to make unique (e.g. "MyName")
-	 * @param UsedNames - Strings that cannot be used for the result
+	 * @param UsedNames - Strings that cannot be used for the result. Should have a .Contains() function that receives FString
 	 * @return Modified Name so that it doesn't match anything in UsedNames (e.g. "MyName" again, or "MyName_0" or "MyName_423")
 	 */
-	USDCLASSES_API FString GetUniqueName(FString Name, const TSet<FString>& UsedNames);
+	template<typename StringContainer>
+	inline FString GetUniqueName(FString Name, const StringContainer& UsedNames)
+	{
+		if (!UsedNames.Contains(Name))
+		{
+			return Name;
+		}
+
+		const bool bRemoved = RemoveNumberedSuffix(Name);
+
+		// It's possible that removing the suffix made it into a unique name already
+		if (bRemoved && !UsedNames.Contains(Name))
+		{
+			return Name;
+		}
+
+		int32 Suffix = 0;
+		FString Result;
+		do
+		{
+			Result = FString::Printf(TEXT("%s_%d"), *Name, Suffix++);
+		} while (UsedNames.Contains(Result));
+
+		return Result;
+	}
 };	  // namespace UsdUnreal::ObjectUtils
