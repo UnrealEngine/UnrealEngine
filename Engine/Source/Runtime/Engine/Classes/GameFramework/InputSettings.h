@@ -80,16 +80,6 @@ class UInputSettings
 	uint8 bFilterInputByPlatformUser:1;
 
 	/**
-	 * If true, then the input device subsystem will be allowed to Initalize when the engine boots.
-	 * NOTE: For this setting to take effect, and editor restart is required.
-	 * 
-	 * @see UInputDeviceSubsystem
-	 */
-	UE_DEPRECATED(5.5, "bEnableInputDeviceSubsystem is deprecated, ths input device subsystem will now always be created.")
-	UPROPERTY(config, meta = (DeprecatedProperty, DeprecationMessage = "bEnableInputDeviceSubsystem is deprecated, ths input device subsystem will now always be created."))
-	uint8 bEnableInputDeviceSubsystem:1;
-
-	/**
 	 * If true, then the Player Controller will have it's Pressed Keys flushed when the input mode is changed
 	 * to Game and UI mode or the game viewport loses focus. The default behavior is true.
 	 * 
@@ -103,7 +93,8 @@ class UInputSettings
 	 * Should components that are dynamically added via the 'AddComponent' function at runtime have input delegates bound to them?
 	 * @see AActor::FinishAddComponent
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Input")
+	UE_DEPRECATED(5.7, "bEnableDynamicComponentInputBinding is deprecated.")
+	UPROPERTY(config, meta = (DeprecatedProperty, DeprecationMessage = "bEnableDynamicComponentInputBinding is deprecated, it will be treated as always being true."))
 	uint8 bEnableDynamicComponentInputBinding:1;
 	
 	/** Should the touch input interface be shown always, or only when the platform has a touch screen? */

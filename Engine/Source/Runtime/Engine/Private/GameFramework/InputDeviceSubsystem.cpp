@@ -221,17 +221,6 @@ bool UInputDeviceSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	{
 		return false;
 	}
-
-	// As of 5.5 this option is disabled. Some input interfaces depend on this subsystem to get info about
-	// the currently connected devices, so we are enforcing it as a requirement from now on.
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// There is a setting to turn off this subsystem entirely.
-	const bool bShouldCreate = GetDefault<UInputSettings>()->bEnableInputDeviceSubsystem;
-	if (!bShouldCreate)
-	{
-		UE_LOG(LogInputDeviceProperties, Error, TEXT("UInputSettings::bEnableInputDeviceSubsystem is false, but it is required to be true as of 5.5. Ignoring..."));
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	return Super::ShouldCreateSubsystem(Outer);
 }

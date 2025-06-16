@@ -1962,8 +1962,8 @@ void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterCompo
 		}
 
 	}
-
-	if (MyOwner && MyOwner->InputComponent && GetDefault<UInputSettings>()->bEnableDynamicComponentInputBinding)
+	
+	if (MyOwner && MyOwner->InputComponent)
 	{
 		UInputDelegateBinding::BindInputDelegates(GetClass(), MyOwner->InputComponent, this);
 	}

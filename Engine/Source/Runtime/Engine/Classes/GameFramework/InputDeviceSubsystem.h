@@ -126,9 +126,6 @@ public:
 
 	/**
 	 * Returns a pointer to the Input Device Engine Subsystem if it is available.
-	 * 
-	 * NOTE: This may be null if the bEnableInputDeviceSubsystem flag in UInputSettings
-	 * is set to false!
 	 */
 	static ENGINE_API UInputDeviceSubsystem* Get();
 
