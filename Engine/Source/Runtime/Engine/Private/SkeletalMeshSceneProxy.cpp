@@ -998,6 +998,8 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 			
 	const bool bIgnorePreviewFilter = true;
 
+	bool bVFsSupportRayTracingDynamicGeometry = true;
+
 	for (FSkeletalMeshSectionIter Iter(LODIndex, *MeshObject, LODData, LODSection, bIgnorePreviewFilter); Iter; ++Iter)
 	{
 		const FSkelMeshRenderSection& Section = Iter.GetSection();
@@ -1008,18 +1010,26 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		CreateBaseMeshBatch(Collector.GetReferenceView(), LODData, LODIndex, SectionIndex, SectionElementInfo, MeshBatch, ESkinVertexFactoryMode::RayTracing);
 
 		RayTracingInstance.Materials.Add(MeshBatch);
+
+		if (bAnySegmentUsesWorldPositionOffset && !Section.bDisabled)
+		{
+			const FVertexFactoryType* VertexFactoryType = MeshBatch.VertexFactory->GetType();
+
+			if (!ensureMsgf(VertexFactoryType->SupportsRayTracingDynamicGeometry(),
+				TEXT("Mesh uses world position offset, but the vertex factory does not support ray tracing dynamic geometry. ")
+				TEXT("MeshObject: %s, VertexFactory: %s."), *MeshObject->GetDebugName().ToString(), VertexFactoryType->GetName()))
+			{
+				bVFsSupportRayTracingDynamicGeometry = false;
+			}
+		}
 	}
 
 	RayTracingInstance.InstanceTransforms.Add(GetLocalToWorld());
+
 	const uint32 VertexBufferNumVertices = LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 	const uint32 VertexBufferStride = LODData.StaticVertexBuffers.PositionVertexBuffer.GetStride();
 
-	const FVertexFactory* VertexFactory = MeshObject->GetSkinVertexFactory(Collector.GetReferenceView(), LODIndex, 0, ESkinVertexFactoryMode::RayTracing);
-	const FVertexFactoryType* VertexFactoryType = VertexFactory->GetType();
-	if (bAnySegmentUsesWorldPositionOffset
-		&& ensureMsgf(VertexFactoryType->SupportsRayTracingDynamicGeometry(),
-		              TEXT("Mesh uses world position offset, but the vertex factory does not support ray tracing dynamic geometry. ")
-		              TEXT("MeshObject: %s, VertexFactory: %s."), *MeshObject->GetDebugName().ToString(), VertexFactoryType->GetName()))
+	if (bAnySegmentUsesWorldPositionOffset && bVFsSupportRayTracingDynamicGeometry)
 	{
 		TArray<FRayTracingGeometrySegment> GeometrySections;
 		GeometrySections.Reserve(LODData.RenderSections.Num());
