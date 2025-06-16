@@ -3,7 +3,7 @@
 import { CommandBar, CommandBarButton, ICommandBarItemProps, IContextualMenuItem, Stack } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArtifactContextType, JobState, JobStepOutcome, JobStepState, StepData } from '../../backend/Api';
 import { getSiteConfig } from '../../backend/Config';
 import dashboard from '../../backend/Dashboard';
@@ -34,7 +34,9 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
    const [abortShown, setAbortShown] = useState(false);
    const [editShown, setEditShown] = useState(false);
    const [retryStepsShown, setRetryStepsShown] = useState(false);
-   const [findJobsShown, setFindJobsShown] = useState(false);
+
+   const [searchParams] = useSearchParams();
+   const [findJobsShown, setFindJobsShown] = useState(searchParams.has("search"));
 
    const [parametersState, setParametersState] = useState(query.get("newbuild") ? ParameterState.Clone : ParameterState.Hidden);
 
