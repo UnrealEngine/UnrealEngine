@@ -300,7 +300,7 @@ public:
 							AutoRTFM::PopOnAbortHandler(this);
 						}
 
-						AutoRTFM::CascadingRetryTransaction([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
+						AutoRTFM::OnComplete([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
 						{
 							UE_LOG(LogStreaming, Display, TEXT("A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry."));
 							DrainTransactionallyDeferredLoadPackages(false, &RequestIdsClone, true);
@@ -308,6 +308,7 @@ public:
 							WrappedPackageLoader->FlushLoading(RequestIdsClone);
 							UE_LOG(LogStreaming, Display, TEXT("`FlushLoading` has completed after Verse aborted, and we are now retrying."));
 						});
+						AutoRTFM::CascadingRetryTransaction();
 					});
 					ensure(Status == AutoRTFM::EContextStatus::AbortedByCascadingRetry);
 				}

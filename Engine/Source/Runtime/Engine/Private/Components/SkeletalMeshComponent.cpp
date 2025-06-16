@@ -4776,19 +4776,20 @@ bool USkeletalMeshComponent::HandleExistingParallelEvaluationTask(bool bBlockOnT
 			// If we try and complete existing parallel evaluation in a transaction, we have to abort the transaction
 			// and retry up to this point. This is because we can only have started parallel evaluation outside of a
 			// transaction, and thus it is only safe to complete the work outside of a transaction too! For instance
-			// if the paralle animation evaluation task depended on something that was trying to take a mutex that we
+			// if the parallel animation evaluation task depended on something that was trying to take a mutex that we
 			// had also taken in the transaction, we'd have caused a deadlock if we didn't have this here.
 			if (AutoRTFM::IsTransactional())
 			{
 				(void)AutoRTFM::Close([&]
 				{
-					AutoRTFM::CascadingRetryTransaction([strong_this = TObjectPtr<USkeletalMeshComponent>(this), bPerformPostAnimEvaluation]
+					AutoRTFM::OnComplete([strong_this = TObjectPtr<USkeletalMeshComponent>(this), bPerformPostAnimEvaluation]
 					{
 						UE_LOG(LogSkeletalMesh, Display, TEXT("A call to `HandleExistingParallelEvaluationTask` that is blocking is causing Verse to abort and retry."));
 						const bool bBlockOnTask = true; // Was true from the if block above!
 						strong_this->HandleExistingParallelEvaluationTask(bBlockOnTask, bPerformPostAnimEvaluation);
 						UE_LOG(LogSkeletalMesh, Display, TEXT("`HandleExistingParallelEvaluationTask` has completed after Verse aborted, and we are now retrying."));
 					});
+					AutoRTFM::CascadingRetryTransaction();
 				});
 				return true;
 			}

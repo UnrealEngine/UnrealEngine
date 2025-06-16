@@ -43,7 +43,6 @@ public:
 
 	ETransactionResult CommitTransaction();
 	[[noreturn]] void AbortTransaction(EContextStatus NewStatus);
-	[[noreturn]] void AbortTransactionWithPostAbortCallback(EContextStatus NewStatus, TTask<void()>&& InCallback);
 	void ClearTransactionStatus();
 	bool IsAborting() const;
 	bool IsTransactional() const;
@@ -176,7 +175,6 @@ private:
     EContextStatus Status{EContextStatus::Idle};
 	FThreadID CurrentThreadId;
 	uint32_t StackLocalInitializerDepth = 0;
-	TTask<void()> PostAbortCallback;
 	FTaskPool TaskPool;
 	FTransactionPool TransactionPool;
 	FOpenHashThrottler OpenHashThrottler{

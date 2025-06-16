@@ -244,7 +244,7 @@ TEST_CASE("Abort.Cascade")
 	REQUIRE(false == bTouched);
 }
 
-TEST_CASE("Abort.CascadeWithPostAbortCallback")
+TEST_CASE("Abort.CascadeWithOnCompleteCallback")
 {
 	bool bTouched = false;
 	bool bPostAbortCallbackWasExecuted = false;
@@ -254,11 +254,12 @@ TEST_CASE("Abort.CascadeWithPostAbortCallback")
 		bTouched = true;
 		AutoRTFM::Transact([&]
 		{
-			AutoRTFM::CascadingAbortTransaction([&]
+			AutoRTFM::OnComplete([&]
 			{
 				REQUIRE(!bTouched);  // Rollbacks must occur before the post-abort callback is invoked.
 				bPostAbortCallbackWasExecuted = true;
 			});
+			AutoRTFM::CascadingAbortTransaction();
 		});
 
 		FAIL("Execution should never reach this point");
@@ -269,7 +270,7 @@ TEST_CASE("Abort.CascadeWithPostAbortCallback")
 	REQUIRE(bPostAbortCallbackWasExecuted);
 }
 
-TEST_CASE("Abort.CascadingAbortMustRunOnAbortsBeforePostAbort")
+TEST_CASE("Abort.CascadingAbortMustRunOnAbortsBeforeOnComplete")
 {
 	bool bOnAbortWasCalled = false;
 	bool bPostAbortCallbackWasExecuted = false;
@@ -280,12 +281,12 @@ TEST_CASE("Abort.CascadingAbortMustRunOnAbortsBeforePostAbort")
 		{
 			bOnAbortWasCalled = true;
 		});
-
-		AutoRTFM::CascadingAbortTransaction([&]
+		AutoRTFM::OnComplete([&]
 		{
 			REQUIRE(bOnAbortWasCalled);  // OnAborts must before the post-abort callback is invoked.
 			bPostAbortCallbackWasExecuted = true;
 		});
+		AutoRTFM::CascadingAbortTransaction();
 	});
 
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
@@ -342,10 +343,10 @@ TEST_CASE("Abort.CascadeThroughOpen")
 	REQUIRE(false == bTouched);
 }
 
-TEST_CASE("Abort.CascadeWithCallbackThroughOpen")
+TEST_CASE("Abort.CascadeWithOnCompleteThroughOpen")
 {
 	bool bTouched = false;
-	bool bPostAbortCallbackWasExecuted = false;
+	bool bOnCompleteCallbackWasExecuted = false;
 
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
@@ -357,11 +358,12 @@ TEST_CASE("Abort.CascadeWithCallbackThroughOpen")
 			{
 				AutoRTFM::Transact([&]
 				{
-					AutoRTFM::CascadingAbortTransaction([&]
+					AutoRTFM::OnComplete([&]
 					{
 						REQUIRE(!bTouched);  // Rollbacks must occur before the post-abort callback is invoked.
-						bPostAbortCallbackWasExecuted = true;
+						bOnCompleteCallbackWasExecuted = true;
 					});
+					AutoRTFM::CascadingAbortTransaction();
 				});
 			});
 
@@ -371,12 +373,12 @@ TEST_CASE("Abort.CascadeWithCallbackThroughOpen")
 
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
 	REQUIRE(!bTouched);
-	REQUIRE(bPostAbortCallbackWasExecuted);
+	REQUIRE(bOnCompleteCallbackWasExecuted);
 }
 
 TEST_CASE("Abort.CascadeThroughManualTransaction")
 {
-	bool bPostAbortCallbackWasExecuted = false;
+	bool bOnCompleteCallbackWasExecuted = false;
 	bool bTouched = false;
 
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
@@ -389,11 +391,12 @@ TEST_CASE("Abort.CascadeThroughManualTransaction")
 
 			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
 			{
-				AutoRTFM::CascadingAbortTransaction([&]
+				AutoRTFM::OnComplete([&]
 				{
 					REQUIRE(!bTouched);  // Rollbacks must occur before the post-abort callback is invoked.
-					bPostAbortCallbackWasExecuted = true;
+					bOnCompleteCallbackWasExecuted = true;
 				});
+				AutoRTFM::CascadingAbortTransaction();
 			});
 
 			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
@@ -408,7 +411,7 @@ TEST_CASE("Abort.CascadeThroughManualTransaction")
 
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
 	REQUIRE(!bTouched);
-	REQUIRE(bPostAbortCallbackWasExecuted);
+	REQUIRE(bOnCompleteCallbackWasExecuted);
 }
 
 static int SAbortKey;

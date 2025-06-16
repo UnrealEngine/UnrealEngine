@@ -1150,13 +1150,16 @@ TEST_CASE("API.IsOnCurrentTransactionStack")
 	});
 }
 
-TEST_CASE("API.CascadingRetryTransaction")
+TEST_CASE("API.OnCompleteIgnoredOutsideTransaction")
 {
 	SECTION("Callback not called outside transaction")
 	{
-		AutoRTFM::CascadingRetryTransaction([&] { FAIL("Unreachable"); });
+		AutoRTFM::OnComplete([&] { FAIL("Unreachable"); });
 	}
+}
 
+TEST_CASE("API.CascadingRetryTransaction")
+{
 	SECTION("Non-nested committed transaction")
 	{
 		bool bFirst = true;
@@ -1165,12 +1168,13 @@ TEST_CASE("API.CascadingRetryTransaction")
 			if (bFirst)
 			{
 				bFirst = false;
-				AutoRTFM::CascadingRetryTransaction([&]
+				AutoRTFM::OnComplete([&]
 				{
 					// The write above would have been undone.
 					REQUIRE(bFirst);
 					bFirst = false;
 				});
+				AutoRTFM::CascadingRetryTransaction();
 			}
 		});
 		REQUIRE(!bFirst);
@@ -1184,12 +1188,13 @@ TEST_CASE("API.CascadingRetryTransaction")
 			if (bFirst)
 			{
 				bFirst = false;
-				AutoRTFM::CascadingRetryTransaction([&]
+				AutoRTFM::OnComplete([&]
 				{
 					// The write above would have been undone.
 					REQUIRE(bFirst);
 					bFirst = false;
 				});
+				AutoRTFM::CascadingRetryTransaction();
 			}
 
 			AutoRTFM::AbortTransaction();
@@ -1207,12 +1212,13 @@ TEST_CASE("API.CascadingRetryTransaction")
 				if (bFirst)
 				{
 					bFirst = false;
-					AutoRTFM::CascadingRetryTransaction([&]
+					AutoRTFM::OnComplete([&]
 					{
 						// The write above would have been undone.
 						REQUIRE(bFirst);
 						bFirst = false;
 					});
+					AutoRTFM::CascadingRetryTransaction();
 				}
 			});
 		});
@@ -1229,12 +1235,13 @@ TEST_CASE("API.CascadingRetryTransaction")
 				if (bFirst)
 				{
 					bFirst = false;
-					AutoRTFM::CascadingRetryTransaction([&]
+					AutoRTFM::OnComplete([&]
 					{
 						// The write above would have been undone.
 						REQUIRE(bFirst);
 						bFirst = false;
 					});
+					AutoRTFM::CascadingRetryTransaction();
 				}
 
 				AutoRTFM::AbortTransaction();
@@ -1250,11 +1257,12 @@ TEST_CASE("API.CascadingRetryTransaction")
 		{
 			if (bFirst)
 			{
-				AutoRTFM::CascadingRetryTransaction([&]
+				AutoRTFM::OnComplete([&]
 				{
 					REQUIRE(!AutoRTFM::IsTransactional());
 					bFirst = false;
 				});
+				AutoRTFM::CascadingRetryTransaction();
 			}
 		});
 		REQUIRE(!bFirst);
@@ -1267,11 +1275,12 @@ TEST_CASE("API.CascadingRetryTransaction")
 		{
 			if (bFirst)
 			{
-				AutoRTFM::CascadingRetryTransaction([&]
+				AutoRTFM::OnComplete([&]
 				{
 					REQUIRE(!AutoRTFM::IsClosed());
 					bFirst = false;
 				});
+				AutoRTFM::CascadingRetryTransaction();
 			}
 		});
 		REQUIRE(!bFirst);

@@ -34,8 +34,6 @@ inline const char* GetContextStatusName(EContextStatus Status)
         return "AbortedByCascadingRetry";
     case EContextStatus::InStaticLocalInitializer:
         return "InStaticLocalInitializer";
-    case EContextStatus::InPostAbort:
-        return "InPostAbort";
     }
 }
 

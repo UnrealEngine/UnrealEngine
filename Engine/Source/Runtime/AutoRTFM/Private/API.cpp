@@ -598,18 +598,18 @@ AUTORTFM_INTERNAL void RTFM_autortfm_record_open_write_err(void*, size_t)
 	AUTORTFM_FATAL("The function `autortfm_record_open_write` was called from closed code");
 }
 
-AUTORTFM_INTERNAL void RTFM_CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort)
+AUTORTFM_INTERNAL void RTFM_CascadingAbortTransactionInternal()
 {
 	FContext* const Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingAbort, std::move(RunAfterAbort));
+	Context->AbortTransaction(EContextStatus::AbortedByCascadingAbort);
 }
 
-AUTORTFM_INTERNAL void RTFM_CascadingRetryTransactionInternal(TTask<void()> && RunAfterAbortBeforeRetryWork)
+AUTORTFM_INTERNAL void RTFM_CascadingRetryTransactionInternal()
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, std::move(RunAfterAbortBeforeRetryWork));
+	Context->AbortTransaction(EContextStatus::AbortedByCascadingRetry);
 }
 
 AUTORTFM_INTERNAL void RTFM_OnCommitInternal(TTask<void()> && Work)
@@ -1052,17 +1052,17 @@ void ForTheRuntime::Initialize(const ForTheRuntime::FExternAPI& ExternAPI)
 	autortfm_initialize(&ExternAPI);
 }
 
-void ForTheRuntime::CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort)
+void ForTheRuntime::CascadingAbortTransactionInternal()
 {
 	AUTORTFM_ASSERT(autortfm_is_closed());
-	RTFM_CascadingAbortTransactionInternal(std::move(RunAfterAbort));
+	RTFM_CascadingAbortTransactionInternal();
 }
 
-void ForTheRuntime::CascadingRetryTransactionInternal(TTask<void()>&& RunAfterAbortBeforeRetryWork)
+void ForTheRuntime::CascadingRetryTransactionInternal()
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_CascadingRetryTransactionInternal(std::move(RunAfterAbortBeforeRetryWork));
+		return RTFM_CascadingRetryTransactionInternal();
 	}
 }
 

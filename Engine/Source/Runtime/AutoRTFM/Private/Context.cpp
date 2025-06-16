@@ -206,27 +206,6 @@ void FContext::AbortTransaction(EContextStatus NewStatus)
 	Throw();
 }
 
-void FContext::AbortTransactionWithPostAbortCallback(EContextStatus NewStatus, TTask<void()>&& InCallback)
-{
-	// The callback parameter is only honored by the cascading aborts.
-	AUTORTFM_ASSERT(NewStatus == EContextStatus::AbortedByCascadingAbort ||
-		   NewStatus == EContextStatus::AbortedByCascadingRetry);
-
-	// We must explicitly copy the passed-in callback here, because the original may have been
-	// allocated within a transactional context; if so, its memory was allocated under
-	// transactionalized conditions. By copying, we create an open copy of the callback.
-	if (!PostAbortCallback.IsSet())
-	{
-		PostAbortCallback = InCallback;
-	}
-	else if (InCallback.IsSet())
-	{
-		AUTORTFM_FATAL("Only one post-abort callback at a time is supported");
-	}
-
-	AbortTransaction(NewStatus);
-}
-
 bool FContext::IsAborting() const
 {
 	switch (Status)
@@ -543,7 +522,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				break;
 
 			case EContextStatus::AbortedByRequest:
-				AUTORTFM_ASSERT(!PostAbortCallback.IsSet());
 				Result = ETransactionResult::AbortedByRequest;
 				break;
 
@@ -552,39 +530,15 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				break;
 
 			case EContextStatus::AbortedByCascadingAbort:
-				if (PostAbortCallback.IsSet())
-				{
-					// Call the post-abort callback to do whatever work the user
-					// required be done before throwing.
-					Status = EContextStatus::InPostAbort;
-
-					PostAbortCallback();
-					PostAbortCallback.Reset();
-
-					AUTORTFM_ASSERT(Status == EContextStatus::InPostAbort);
-					Status = EContextStatus::AbortedByCascadingAbort;
-				}
-
 				Result = ETransactionResult::AbortedByCascade;
 				break;
 
 			case EContextStatus::AbortedByCascadingRetry:
-				AUTORTFM_ASSERT(PostAbortCallback.IsSet());
-			
 				// Clean up the transaction to get it ready for re-execution.
 				ClearTransactionStatus();
 				CurrentTransaction->Reset();
 
 				AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-				Status = EContextStatus::InPostAbort;
-
-				// Call the post-abort callback to do whatever work the user
-				// required be done before we attempt to re-execute.
-				PostAbortCallback();
-				PostAbortCallback.Reset();
-				
-				AUTORTFM_ASSERT(Status == EContextStatus::InPostAbort);
-				Status = EContextStatus::OnTrack;
 
 				// Then get rolling!
 				CurrentTransaction->SetClosedActive();

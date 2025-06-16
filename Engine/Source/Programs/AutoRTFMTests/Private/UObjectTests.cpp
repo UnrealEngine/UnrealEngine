@@ -859,7 +859,11 @@ TEST_CASE("UObject.ReleaseRef")
 
 			if (bFirst)
 			{
-				AutoRTFM::CascadingRetryTransaction([&] { bFirst = false; });
+				AutoRTFM::OnComplete([&] 
+				{ 
+					bFirst = false; 
+				});
+				AutoRTFM::CascadingRetryTransaction();
 			}
 		});
 	}

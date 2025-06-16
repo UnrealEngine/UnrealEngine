@@ -95,17 +95,23 @@ UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* File, int
 		}
 	}
 
-	if (FContext* const Context = FContext::Get())
+	switch (InternalAbortAction)
 	{
-		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort)
-		{
-			Context->AbortByLanguageAndThrow();
-		}
-		else
-		{
-			TTask<void()> Task = [] { AUTORTFM_ENSURE(ForTheRuntime::SetAutoRTFMRuntime(ForTheRuntime::AutoRTFM_ForcedDisabled)); };
-			Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, std::move(Task));
-		}
+		case ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort:
+			if (FContext* const Context = FContext::Get())
+			{
+				Context->AbortByLanguageAndThrow();
+			}
+			break;
+
+		case ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash:
+			// The `autortfm_log_fatal` lines above probably triggered a crash already, but if we made it this far, force the crash.
+			__builtin_trap();
+			break;
+
+		default:
+			::AutoRTFM::EnsureFailure(File, Line, ProgramCounter, "Unexpected InternalAbortAction", "InternalAbortAction = %d", int(InternalAbortAction));
+			break;
 	}
 }
 
