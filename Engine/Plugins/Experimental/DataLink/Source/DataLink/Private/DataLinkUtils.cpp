@@ -9,9 +9,11 @@
 #include "DataLinkSinkObject.h"
 #include "Engine/Engine.h"
 #include "IDataLinkSinkProvider.h"
+#include "StructUtils/StructView.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyAccessUtil.h"
 
 namespace UE::DataLink
 {
@@ -88,6 +90,85 @@ TSharedPtr<FDataLinkSink> TryGetSink(TScriptInterface<IDataLinkSinkProvider> InS
 	}
 
 	return nullptr;
+}
+
+FConstPropertyView ResolveConstPropertyView(FConstStructView InBaseStructView, const FString& InPropertyPath, FString* OutError)
+{
+	if (!InBaseStructView.IsValid())
+	{
+		if (OutError)
+		{
+			*OutError = FString::Printf(TEXT("FindPropertyByPath Error. Invalid base struct data"));
+		}
+		return FConstPropertyView();
+	}
+
+	TArray<FString> PathSegments;
+	InPropertyPath.ParseIntoArray(PathSegments, TEXT("."), /*bInCullEmpty*/true);
+	if (PathSegments.IsEmpty())
+	{
+		if (OutError)
+		{
+			*OutError = FString::Printf(TEXT("FindPropertyByPath Error. Path '%s' is not properly formatted. No path segments (defined by delimiter '.') found."), *InPropertyPath);
+		}
+		return FConstPropertyView();
+	}
+
+	const UStruct* CurrentStruct = InBaseStructView.GetScriptStruct();
+
+	FConstPropertyView Current;
+	Current.Memory = InBaseStructView.GetMemory();
+
+	for (const FString& PathSegment : PathSegments)
+	{
+		if (!CurrentStruct)
+		{
+			if (OutError)
+			{
+				*OutError = FString::Printf(TEXT("FindPropertyByPath Error. Path could not find property '%s' as previous property was not a struct. Path: %s")
+					, *PathSegment
+					, *InPropertyPath);
+			}
+			return FConstPropertyView();
+		}
+
+		Current.Property = PropertyAccessUtil::FindPropertyByName(*PathSegment, CurrentStruct);
+		if (!Current.Property)
+		{
+			if (OutError)
+			{
+				*OutError = FString::Printf(TEXT("FindPropertyByPath Error. Property '%s' could not be found in struct '%s'. Path: %s.")
+					, *PathSegment
+					, *CurrentStruct->GetName()
+					, *InPropertyPath);
+			}
+			return FConstPropertyView();
+		}
+
+		Current.Memory = Current.Property->ContainerPtrToValuePtr<uint8>(Current.Memory);
+
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Current.Property))
+		{
+			CurrentStruct = StructProperty->Struct;
+		}
+		else
+		{
+			CurrentStruct = nullptr;
+		}
+	}
+
+	return Current;
+}
+
+FPropertyView ResolvePropertyView(FStructView InBaseStructView, const FString& InPropertyPath, FString* OutError)
+{
+	FPropertyView Result;
+
+	const FConstPropertyView ResolvedProperty = ResolveConstPropertyView(InBaseStructView, InPropertyPath, OutError);
+	Result.Property = const_cast<FProperty*>(ResolvedProperty.Property);
+	Result.Memory = const_cast<uint8*>(ResolvedProperty.Memory);
+
+	return Result;
 }
 
 void SetInputData(UDataLinkGraph* InGraph, TArray<FDataLinkInputData>& OutInputData)

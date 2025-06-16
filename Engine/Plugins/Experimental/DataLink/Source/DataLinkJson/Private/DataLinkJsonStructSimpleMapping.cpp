@@ -3,24 +3,21 @@
 #include "DataLinkJsonStructSimpleMapping.h"
 #include "DataLinkJsonLog.h"
 #include "DataLinkJsonUtils.h"
+#include "DataLinkUtils.h"
 #include "JsonObjectConverter.h"
 #include "StructUtils/StructView.h"
-#include "UObject/PropertyAccessUtil.h"
 
 bool UDataLinkJsonStructSimpleMapping::Apply(const TSharedRef<FJsonObject>& InSourceJson, const FStructView& InTargetStructView) const
 {
-	const UScriptStruct* const TargetStruct = InTargetStructView.GetScriptStruct();
-
-	uint8* const TargetMemory = InTargetStructView.GetMemory();
-
 	for (const TPair<FString, FName>& FieldMapping : FieldMappings)
 	{
-		FProperty* const TargetProperty = PropertyAccessUtil::FindPropertyByName(FieldMapping.Value, TargetStruct);
-		if (!TargetProperty)
+		FString ErrorMessage;
+		const UE::DataLink::FPropertyView TargetPropertyView = UE::DataLink::ResolvePropertyView(InTargetStructView, FieldMapping.Value.ToString(), &ErrorMessage);
+		if (!TargetPropertyView.Property)
 		{
-			UE_LOG(LogDataLinkJson, Error, TEXT("Field '%s' not found in struct '%s'")
+			UE_LOG(LogDataLinkJson, Error, TEXT("Field '%s' not found. %s")
 				, *FieldMapping.Value.ToString()
-				, *TargetStruct->GetName());
+				, *ErrorMessage);
 			continue;
 		}
 
@@ -32,13 +29,12 @@ bool UDataLinkJsonStructSimpleMapping::Apply(const TSharedRef<FJsonObject>& InSo
 			continue;
 		}
 
-		uint8* const TargetPropertyValue = TargetProperty->ContainerPtrToValuePtr<uint8>(TargetMemory);
-		if (!FJsonObjectConverter::JsonValueToUProperty(JsonValue, TargetProperty, TargetPropertyValue))
+		if (!FJsonObjectConverter::JsonValueToUProperty(JsonValue, TargetPropertyView.Property, TargetPropertyView.Memory))
 		{
 			UE_LOG(LogDataLinkJson, Error, TEXT("Could not copy Json Value with key '%s' to property '%s' in struct '%s'")
 				, *FieldMapping.Key
-				, *TargetProperty->GetName()
-				, *TargetStruct->GetName());
+				, *TargetPropertyView.Property->GetName()
+				, *GetNameSafe(InTargetStructView.GetScriptStruct()));
 		}
 	}
 

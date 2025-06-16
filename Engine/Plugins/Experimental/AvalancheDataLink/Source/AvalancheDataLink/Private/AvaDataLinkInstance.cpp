@@ -174,17 +174,18 @@ void UAvaDataLinkInstance::OnExecutionFinished(const FDataLinkExecutor& InExecut
 		ForEachResolvedController(InExecutor, Preset, TargetDataView,
 			[&InOutputDataView, &ModifiedControllers, &InExecutor](const FResolvedController& InResolvedController)
 			{
-				const FProperty* SourceProperty = PropertyAccessUtil::FindPropertyByName(*InResolvedController.Mapping->OutputFieldName, InOutputDataView.GetScriptStruct());
-				if (!SourceProperty)
+				FString ErrorMessage;
+				const UE::DataLink::FConstPropertyView SourceView = UE::DataLink::ResolveConstPropertyView(InOutputDataView, InResolvedController.Mapping->OutputFieldName, &ErrorMessage);
+				if (!SourceView.Property)
 				{
-					UE_LOG(LogAvaDataLink, Warning, TEXT("[%s] Data Link output field name '%s' could not be applied as it was not found in output data struct '%s'")
+					UE_LOG(LogAvaDataLink, Warning, TEXT("[%s] Data Link output field name '%s' could not be applied: %s")
 						, InExecutor.GetContextName().GetData()
 						, *InResolvedController.Mapping->OutputFieldName
-						, *GetNameSafe(InOutputDataView.GetScriptStruct()));
+						, *ErrorMessage);
 					return;
 				}
 
-				const UE::PropertyBinding::EPropertyCompatibility Compatibility = UE::PropertyBinding::GetPropertyCompatibility(SourceProperty, InResolvedController.TargetProperty);
+				const UE::PropertyBinding::EPropertyCompatibility Compatibility = UE::PropertyBinding::GetPropertyCompatibility(SourceView.Property, InResolvedController.TargetProperty);
 				if (Compatibility == UE::PropertyBinding::EPropertyCompatibility::Incompatible)
 				{
 					UE_LOG(LogAvaDataLink, Warning, TEXT("[%s] Data Link output '%s' could not be applied to controller '%s' as types are incompatible")
@@ -194,18 +195,17 @@ void UAvaDataLinkInstance::OnExecutionFinished(const FDataLinkExecutor& InExecut
 					return;
 				}
 
-				const uint8* SourceMemory = SourceProperty->ContainerPtrToValuePtr<uint8>(InOutputDataView.GetMemory());
 				switch (Compatibility)
 				{
 				case UE::PropertyBinding::EPropertyCompatibility::Compatible:
-					InResolvedController.TargetProperty->CopyCompleteValue(InResolvedController.TargetMemory, SourceMemory);
+					InResolvedController.TargetProperty->CopyCompleteValue(InResolvedController.TargetMemory, SourceView.Memory);
 					ModifiedControllers.AddUnique(InResolvedController.Controller);
 					break;
 
 				case UE::PropertyBinding::EPropertyCompatibility::Promotable:
 					ensureMsgf(UE::AvaDataLink::Private::PromoteCopy({
-						.SourceProperty = SourceProperty,
-						.SourceMemory = SourceMemory,
+						.SourceProperty = SourceView.Property,
+						.SourceMemory = SourceView.Memory,
 						.TargetProperty = InResolvedController.TargetProperty,
 						.TargetMemory = InResolvedController.TargetMemory
 					}), TEXT("Promotion failed even though compatibility was deemed as 'promotable'."));
@@ -273,8 +273,8 @@ void UAvaDataLinkInstance::ForEachResolvedController(const FDataLinkExecutor& In
 			continue;
 		}
 
-		ResolvedMapping.TargetProperty = PropertyAccessUtil::FindPropertyByName(ResolvedMapping.Controller->PropertyName, InTargetDataView.GetScriptStruct());
-		if (!ResolvedMapping.TargetProperty)
+		const UE::DataLink::FPropertyView TargetPropertyView = UE::DataLink::ResolvePropertyView(InTargetDataView, ResolvedMapping.Controller->PropertyName.ToString());
+		if (!TargetPropertyView.Property)
 		{
 			UE_LOG(LogAvaDataLink, Warning, TEXT("[%s] Data Link output '%s' could not be applied to controller '%s'. Controller property '%s' in preset '%s' was not found!")
 				, InExecutor.GetContextName().GetData()
@@ -285,7 +285,8 @@ void UAvaDataLinkInstance::ForEachResolvedController(const FDataLinkExecutor& In
 			continue;
 		}
 
-		ResolvedMapping.TargetMemory = ResolvedMapping.TargetProperty->ContainerPtrToValuePtr<uint8>(InTargetDataView.GetMemory());
+		ResolvedMapping.TargetProperty = TargetPropertyView.Property;
+		ResolvedMapping.TargetMemory = TargetPropertyView.Memory;
 		InFunction(ResolvedMapping);
 	}
 }
