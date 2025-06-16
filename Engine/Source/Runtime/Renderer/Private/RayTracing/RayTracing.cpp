@@ -95,8 +95,6 @@ static FAutoConsoleCommand UpdateCachedRayTracingStateCmd(
 	TEXT("Update cached ray tracing state (mesh commands and instances)."),
 	FConsoleCommandDelegate::CreateStatic([] { bUpdateCachedRayTracingState = true; }));
 
-static bool bRefreshRayTracingInstances = false;
-
 static ERayTracingProxyType ActiveRayTracingProxyTypes = ERayTracingProxyType::All;
 
 static_assert(sizeof(FScene::FPrimitiveRayTracingData) == 8, "FScene::FPrimitiveRayTracingData is packed to 8 bytes to be cache efficient during GatherRelevantPrimitives");
@@ -411,20 +409,8 @@ namespace RayTracing
 			// In some situations, we need to refresh the cached ray tracing mesh commands because they contain data about the currently bound shader. 
 			// This operation is a bit expensive but only happens once as we transition between RT types which should be rare.
 			Scene.CachedRayTracingMeshCommandsType = CurrentType;
-			Scene.RefreshRayTracingMeshCommandCache();
+			Scene.RefreshCachedRayTracingData();
 			bUpdateCachedRayTracingState = false;
-		}
-
-		if (bRefreshRayTracingInstances)
-		{
-			Scene.WaitForCacheRayTracingPrimitivesTask();
-
-			// In some situations, we need to refresh the cached ray tracing instance.
-			// This assumes that cached instances will keep using the same LOD since CachedRayTracingMeshCommands is not recalculated
-			// eg: Need to update PrimitiveRayTracingFlags
-			// This operation is a bit expensive but only happens once as we transition between RT types which should be rare.
-			Scene.RefreshRayTracingInstances();
-			bRefreshRayTracingInstances = false;
 		}
 
 		if (bNaniteRayTracingModeChanged)

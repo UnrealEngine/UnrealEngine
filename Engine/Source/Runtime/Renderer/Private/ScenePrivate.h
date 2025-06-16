@@ -2900,9 +2900,7 @@ public:
 
 #if RHI_RAYTRACING
 	/** Force a refresh of all cached ray tracing data in the scene (when path tracing mode changes or coarse mesh streaming for example). */
-	void RefreshRayTracingMeshCommandCache();
-	
-	void RefreshRayTracingInstances();
+	void RefreshCachedRayTracingData();
 #endif
 
 	/** Nanite shading material commands. These are stored on the scene as they are computed at FPrimitiveSceneInfo::AddToScene time. */
