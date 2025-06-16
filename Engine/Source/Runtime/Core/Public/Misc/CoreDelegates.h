@@ -496,6 +496,9 @@ public:
 	// Should return True of resolution occured.
 	static CORE_API TArray<TDelegate<bool(const FString&, FString&)>> PackageNameResolvers;
 
+	/** Callback to allow for rare specialized situations where manual clearing of references is necessary */
+	static CORE_API TMulticastDelegate<void(const TArrayView<UObject*>)> CleanupUnloadingObjects;
+
 	// Called to request that systems free whatever memory they are able to. Called early in LoadMap.
 	// Caller is responsible for flushing rendering etc. See UEngine::TrimMemory
 	static CORE_API FSimpleMulticastDelegate& GetMemoryTrimDelegate();

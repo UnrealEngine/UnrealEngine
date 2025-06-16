@@ -413,6 +413,8 @@ void FRigVMRegistry_NoLock::InitializeBaseTypes_NoLock()
 			IPluginManager::Get().OnPluginUnmounted().RemoveAll(this);
 
 			UE::Anim::AttributeTypes::GetOnAttributeTypesChanged().RemoveAll(this);
+
+			FCoreDelegates::CleanupUnloadingObjects.RemoveAll(this);
 		});
 	}
 	else
@@ -747,6 +749,24 @@ bool FRigVMRegistry_NoLock::RefreshFunctionsAndDispatches_NoLock()
 		}
 	}
 	return bRegistryChanged; 
+}
+
+bool FRigVMRegistry_NoLock::OnCleanupUnloadingObjects_NoLock(const TArrayView<UObject*> InObjects)
+{
+	bool bRemoved = false;
+	for (UObject* Obj : InObjects)
+	{
+		const UObject* ObjectOuter = Obj ? Obj->GetOuter() : nullptr;
+		if (ObjectOuter && (ObjectOuter->GetClass() == UPackage::StaticClass()))
+		{
+			if (RemoveType_NoLock(FSoftObjectPath(Obj), Obj->GetClass()))
+			{
+				bRemoved = true;
+			}
+		}
+	}
+
+	return bRemoved;
 }
 
 void FRigVMRegistry_NoLock::OnAssetRenamed_NoLock(const FAssetData& InAssetData, const FString& InOldObjectPath)
@@ -1297,6 +1317,20 @@ FRigVMRegistry_RWLock& FRigVMRegistry_RWLock::Get()
 {
 	static FRigVMRegistry_RWLock s_RigVMRegistry(true /* global */);
 	return s_RigVMRegistry;
+}
+
+void FRigVMRegistry_RWLock::OnCleanupUnloadingObjects(const TArrayView<UObject*> InObjects)
+{
+	bool bAssetRemoved = false;
+	{
+		FConditionalWriteScopeLock _(*this);
+		bAssetRemoved = Super::OnCleanupUnloadingObjects_NoLock(InObjects);
+	}
+
+	if (bAssetRemoved)
+	{
+		OnRigVMRegistryChangedDelegate.Broadcast();
+	}
 }
 
 void FRigVMRegistry_RWLock::OnAssetRemoved(const FAssetData& InAssetData)
@@ -2519,6 +2553,8 @@ void FRigVMRegistry_RWLock::Initialize_NoLock()
 	IPluginManager::Get().OnPluginUnmounted().AddRaw(this, &FRigVMRegistry_RWLock::OnPluginUnloaded);
 	
 	UE::Anim::AttributeTypes::GetOnAttributeTypesChanged().AddRaw(this, &FRigVMRegistry_RWLock::OnAnimationAttributeTypesChanged);
+
+	FCoreDelegates::CleanupUnloadingObjects.AddRaw(this, &FRigVMRegistry_RWLock::OnCleanupUnloadingObjects);
 }
 
 void FRigVMRegistry_RWLock::EnsureLocked(ELockType InLockType)

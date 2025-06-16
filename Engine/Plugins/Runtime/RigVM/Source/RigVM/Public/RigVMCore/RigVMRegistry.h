@@ -109,6 +109,9 @@ public:
 	// based on the names.
 	UE_API virtual void RefreshEngineTypesIfRequired_NoLock();
 	
+	// Update the registry when old types are being unloaded
+	UE_API virtual bool OnCleanupUnloadingObjects_NoLock(const TArrayView<UObject*> InObjects);
+
 	// Update the registry when types are renamed
 	UE_API virtual void OnAssetRenamed_NoLock(const FAssetData& InAssetData, const FString& InOldObjectPath);
 	
@@ -639,6 +642,9 @@ public:
 		FConditionalWriteScopeLock _(*this);
 		Super::OnAssetRenamed_NoLock(InAssetData, InOldObjectPath);
 	}
+
+	// Update the registry when old types are being unloaded
+	RIGVM_API void OnCleanupUnloadingObjects(const TArrayView<UObject*> InObjects);
 	
 	// Update the registry when old types are removed
     RIGVM_API void OnAssetRemoved(const FAssetData& InAssetData);
@@ -1000,6 +1006,13 @@ protected:
 	virtual void RefreshEngineTypesIfRequired_NoLock() override
 	{
 		Super::RefreshEngineTypesIfRequired_NoLock();
+	}
+
+	// Update the registry when old types are being unloaded
+	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
+	virtual bool OnCleanupUnloadingObjects_NoLock(const TArrayView<UObject*> InObjects) override
+	{
+		return Super::OnCleanupUnloadingObjects_NoLock(InObjects);
 	}
 
 	// Update the registry when types are renamed

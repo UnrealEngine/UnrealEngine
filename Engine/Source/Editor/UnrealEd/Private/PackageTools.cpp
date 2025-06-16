@@ -495,6 +495,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 
 				GetObjectsWithPackage(PackageBeingUnloaded, ObjectsInPackage, true, RF_Transient, EInternalObjectFlags::Garbage);
 				// Notify any Blueprints and other systems that are about to be unloaded, also destroy any leftover worlds.
+				FCoreDelegates::CleanupUnloadingObjects.Broadcast(ObjectsInPackage);
 				for (UObject* Obj : ObjectsInPackage)
 				{
 					// Asset manager can hold hard references to this object and prevent GC

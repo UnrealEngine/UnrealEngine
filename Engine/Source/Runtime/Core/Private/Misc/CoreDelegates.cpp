@@ -11,6 +11,7 @@
 
 TArray<TDelegate<void(void*, int32)>> FCoreDelegates::HotFixDelegates;
 TArray<TDelegate<bool(const FString&, FString&)>> FCoreDelegates::PackageNameResolvers;
+TMulticastDelegate<void(const TArrayView<UObject*>)> FCoreDelegates::CleanupUnloadingObjects;
 
 TDelegate<void(void*, int32)>& FCoreDelegates::GetHotfixDelegate(EHotfixDelegates::Type HotFix)
 {
