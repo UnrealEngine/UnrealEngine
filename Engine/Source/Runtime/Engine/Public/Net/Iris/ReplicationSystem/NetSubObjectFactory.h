@@ -104,7 +104,7 @@ public:
 
 	virtual FString ToString() const override;
 
-	FNetObjectReference ArchetypeReference;
+	FNetObjectReference TemplateReference;
 	FNetObjectReference OuterReference;
 	uint8 bUsePersistentLevel : 1 = false;
 	uint8 bOuterIsTransientLevel : 1 = false;	// When set the OuterReference was not sent because the Outer is the default transient level.

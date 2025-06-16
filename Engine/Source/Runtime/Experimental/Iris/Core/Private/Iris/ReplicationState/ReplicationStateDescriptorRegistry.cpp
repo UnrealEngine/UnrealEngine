@@ -24,18 +24,17 @@ void FReplicationStateDescriptorRegistry::Init(const FReplicationStateDescriptor
 	ProtocolManager = Params.ProtocolManager;
 }
 
-void FReplicationStateDescriptorRegistry::Register(const FFieldVariant& Object, const UObject* ObjectForPruning, const FDescriptors& Descriptors)
+void FReplicationStateDescriptorRegistry::Register(const FFieldVariant& DescriptorKey, const UObject* ObjectForPruning, const FDescriptors& Descriptors)
 {
-	const FRegisteredDescriptors* Entry = RegisteredDescriptorsMap.Find(Object);
-	
 	check(ObjectForPruning != nullptr);
 
-	if (Entry)
+	// Make sure the object isn't already registered
+	if (const FRegisteredDescriptors* Entry = RegisteredDescriptorsMap.Find(DescriptorKey))
 	{
 		// We do not want to overwrite descriptors for valid objects.
 		if (Entry->WeakPtrForPruning.Get() == ObjectForPruning)
 		{
-			if (Entry->OwnerKey == FObjectKey(GetObjectForPruning(Object)))
+			if (Entry->OwnerKey == FObjectKey(GetObjectForPruning(DescriptorKey)))
 			{
 				checkf(false, TEXT("FReplicationStateDescriptorRegistry::Trying to register descriptors for the same UObject %s"), ToCStr(ObjectForPruning->GetName()));
 				return;
@@ -43,32 +42,31 @@ void FReplicationStateDescriptorRegistry::Register(const FFieldVariant& Object, 
 		}
 
 		// We found an invalid entry, invalidate it before registering new descriptors.
-		UE_LOG(LogIris, VeryVerbose, TEXT("FReplicationStateDescriptorRegistry::Register invalidate descriptors for ptr: 0x%p"), Object.GetRawPointer());
+		UE_LOG(LogIris, VeryVerbose, TEXT("FReplicationStateDescriptorRegistry::Register invalidate descriptors for ptr: 0x%p"), DescriptorKey.GetRawPointer());
+
 		// Notify protocol manager about pruned descriptors
 		InvalidateDescriptors(Entry->Descriptors);
-		RegisteredDescriptorsMap.Remove(Object);
+		RegisteredDescriptorsMap.Remove(DescriptorKey);
 	}
 
-	// We found an invalid entry, invalidate it before registering new descriptors.
 	FRegisteredDescriptors NewEntry;
-	NewEntry.OwnerKey = FObjectKey(GetObjectForPruning(Object));
+	NewEntry.OwnerKey = FObjectKey(GetObjectForPruning(DescriptorKey));
 	NewEntry.WeakPtrForPruning = TWeakObjectPtr<const UObject>(ObjectForPruning);
 	NewEntry.Descriptors = Descriptors;
-	RegisteredDescriptorsMap.Add(Object, NewEntry);
+	RegisteredDescriptorsMap.Add(DescriptorKey, NewEntry);
 }
 
-void FReplicationStateDescriptorRegistry::Register(const FFieldVariant& Object, const UObject* ObjectForPruning, const TRefCountPtr<const FReplicationStateDescriptor>& Descriptor)
+void FReplicationStateDescriptorRegistry::Register(const FFieldVariant& DescriptorKey, const UObject* ObjectForPruning, const TRefCountPtr<const FReplicationStateDescriptor>& Descriptor)
 {
-	const FRegisteredDescriptors* Entry = RegisteredDescriptorsMap.Find(Object);
-
 	check(ObjectForPruning != nullptr);
 
-	if (Entry)
+	// Make sure the descriptor isn't already registered
+	if (const FRegisteredDescriptors* Entry = RegisteredDescriptorsMap.Find(DescriptorKey))
 	{
 		// We do not want to overwrite descriptors for valid objects.
 		if (Entry->WeakPtrForPruning.Get() == ObjectForPruning)
 		{
-			if (Entry->OwnerKey == FObjectKey(GetObjectForPruning(Object)))
+			if (Entry->OwnerKey == FObjectKey(GetObjectForPruning(DescriptorKey)))
 			{
 				checkf(false, TEXT("FReplicationStateDescriptorRegistry::Trying to register descriptor for the same UObject %s"), ToCStr(ObjectForPruning->GetName()));
 				return;
@@ -76,14 +74,14 @@ void FReplicationStateDescriptorRegistry::Register(const FFieldVariant& Object, 
 		}
 
 		// We found an invalid entry, invalidate it before registering new descriptors.
-		UE_LOG(LogIris, VeryVerbose, TEXT("FReplicationStateDescriptorRegistry::Register invalidate descriptor for ptr: 0x%p"), Object.GetRawPointer());
+		UE_LOG(LogIris, VeryVerbose, TEXT("FReplicationStateDescriptorRegistry::Register invalidate descriptor for ptr: 0x%p"), DescriptorKey.GetRawPointer());
 		// Notify protocol manager about pruned descriptors
 		InvalidateDescriptors(Entry->Descriptors);
-		RegisteredDescriptorsMap.Remove(Object);
+		RegisteredDescriptorsMap.Remove(DescriptorKey);
 	}
 
-	FRegisteredDescriptors& NewEntry = RegisteredDescriptorsMap.Emplace(Object);
-	NewEntry.OwnerKey = FObjectKey(GetObjectForPruning(Object));
+	FRegisteredDescriptors& NewEntry = RegisteredDescriptorsMap.Emplace(DescriptorKey);
+	NewEntry.OwnerKey = FObjectKey(GetObjectForPruning(DescriptorKey));
 	NewEntry.WeakPtrForPruning = TWeakObjectPtr<const UObject>(ObjectForPruning);
 	NewEntry.Descriptors.Add(Descriptor);
 }

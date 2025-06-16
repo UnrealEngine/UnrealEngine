@@ -44,16 +44,16 @@ public:
 	const FDescriptors* Find(const FFieldVariant& Object) const { return Find(Object, GetObjectForPruning(Object)); }
 
 	/** Register created Descriptors for ClassObject */
-	void Register(const FFieldVariant& ObjectKey, const UObject* ObjectForPruning, const FDescriptors& Descriptors);
+	void Register(const FFieldVariant& DescriptorKey, const UObject* ObjectForPruning, const FDescriptors& Descriptors);
 
 	/** Register created Descriptors for ClassObject */
-	void Register(const FFieldVariant& ObjectKey, const FDescriptors& Descriptors) { Register(ObjectKey, GetObjectForPruning(ObjectKey), Descriptors); }
+	void Register(const FFieldVariant& DescriptorKey, const FDescriptors& Descriptors) { Register(DescriptorKey, GetObjectForPruning(DescriptorKey), Descriptors); }
 
 	/** Register a single Descriptor for ClassObject */
-	void Register(const FFieldVariant& ObjectKey, const UObject* ObjectForPruning, const TRefCountPtr<const FReplicationStateDescriptor>& Descriptor);
+	void Register(const FFieldVariant& DescriptorKey, const UObject* ObjectForPruning, const TRefCountPtr<const FReplicationStateDescriptor>& Descriptor);
 
 	/** Register a single Descriptor for ClassObject */
-	void Register(const FFieldVariant& ObjectKey, const TRefCountPtr<const FReplicationStateDescriptor>& Descriptor) { Register(ObjectKey, GetObjectForPruning(ObjectKey), Descriptor); }
+	void Register(const FFieldVariant& DescriptorKey, const TRefCountPtr<const FReplicationStateDescriptor>& Descriptor) { Register(DescriptorKey, GetObjectForPruning(DescriptorKey), Descriptor); }
 
 	/** Invoked on PostGarbageCollect to prune descriptors for stale weak ptrs */
 	void PruneStaleDescriptors();

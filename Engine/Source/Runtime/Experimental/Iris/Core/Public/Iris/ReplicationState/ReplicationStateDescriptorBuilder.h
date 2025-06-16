@@ -25,27 +25,31 @@ public:
 		IRISCORE_API FParameters();
 
 		Private::FReplicationStateDescriptorRegistry* DescriptorRegistry;
-		UReplicationSystem* ReplicationSystem;
-		// If provided we use this to source our default state, if not provided we source default state from the CDO instead
-		UObject* DefaultStateSource;
+		UReplicationSystem* ReplicationSystem = nullptr;
+
+		// The template to build the state source from
+		const UObject* DefaultStateSource = nullptr;
+
 		 // Include super class when building descriptor.
-		uint32 IncludeSuper : 1;
+		bool IncludeSuper : 1 = true;
 		// Get the lifetime properties for conditionals if applicable. This applies only to classes.
-		uint32 GetLifeTimeProperties : 1;
+		bool GetLifeTimeProperties : 1 = true;
 		// If EnableFastArrayHandling is true and the struct inherits from FFastArraySerializer then special logic will be applied which allows it to be bound to a FastArrayReplicationFragment.
-		uint32 EnableFastArrayHandling : 1;
+		bool EnableFastArrayHandling : 1 = true;
 		// If AllowFastArrayWithExtraReplicatedProperties is set to true, we will allow building descriptors for fastarrays with more than a single property.
-		uint32 AllowFastArrayWithExtraReplicatedProperties : 1;
+		bool AllowFastArrayWithExtraReplicatedProperties : 1 = false;
 		// In SkipCheckForCustomNetSerializer is true the descriptor will be built using the underlying representation even if a CustomNetSerializer is registered for the struct
-		uint32 SkipCheckForCustomNetSerializerForStruct : 1;
+		bool SkipCheckForCustomNetSerializerForStruct : 1 = false;
 		 // If SinglePropertyIndex != -1 we will create a state that only includes the specified property.
-		int32 SinglePropertyIndex;
+		int32 SinglePropertyIndex = -1;
 	};
 
 	typedef TArray<TRefCountPtr<const FReplicationStateDescriptor>> FResult;
 
 	/**
-		Create ReplicationDescriptor(s) for Class by processing reflection information at runtime for existing replicated properties.
+		Create the descriptors from an optional template or the class CDO.
+
+		Done by processing reflection information at runtime for existing replicated properties.
 
 		Since we want to allow ReplicationStates to be shared as much as possible between different connection we do split them up based on
 		feature requirements, filtering, conditionals etc. We also keep Init states separate.

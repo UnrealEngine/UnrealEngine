@@ -3,7 +3,10 @@
 #pragma once
 
 #include "CoreTypes.h"
+
 #include "Containers/Array.h"
+#include "Containers/Map.h"
+
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/EnumClassFlags.h"
 
@@ -240,9 +243,10 @@ typedef TArray<FReplicationFragmentInfo, TInlineAllocator<32>> FReplicationFragm
 class FFragmentRegistrationContext
 {
 public:
-	explicit FFragmentRegistrationContext(Private::FReplicationStateDescriptorRegistry* InReplicationStateRegistry, UReplicationSystem* InReplicationSystem, const EReplicationFragmentTraits InFragmentTraits)
+	explicit FFragmentRegistrationContext(Private::FReplicationStateDescriptorRegistry* InReplicationStateRegistry, UReplicationSystem* InReplicationSystem, const EReplicationFragmentTraits InFragmentTraits, UObject* MainObject)
 		: ReplicationStateRegistry(InReplicationStateRegistry)
 		, ReplicationSystem(InReplicationSystem)
+		, MainObjectInstance(MainObject)
 		, FragmentTraits(InFragmentTraits)
 	{
 	}
@@ -251,7 +255,10 @@ public:
 	const EReplicationFragmentTraits GetFragmentTraits() const { return FragmentTraits; }
 
 	/** Register ReplicationFragment */
-	void RegisterReplicationFragment(FReplicationFragment* Fragment, const FReplicationStateDescriptor* Descriptor, void* SrcReplicationStateBuffer) { Fragments.Add({ Descriptor, SrcReplicationStateBuffer, Fragment }); }
+	void RegisterReplicationFragment(FReplicationFragment* Fragment, const FReplicationStateDescriptor* Descriptor, void* SrcReplicationStateBuffer)
+	{ 
+		Fragments.Add({ Descriptor, SrcReplicationStateBuffer, Fragment }); 
+	}
 
 	/** Call this when you have a netobject that is replicated but will never contain any RPCs or replicated properties. Prevents the registration code from complaining about potential errors. */
 	void SetIsFragmentlessNetObject(bool bIsFragmentless) { bIsAFragmentlessNetObject = bIsFragmentless; }
@@ -271,11 +278,24 @@ public:
 	friend Private::FFragmentRegistrationContextPrivateAccessor;
 
 private:
+
 	FReplicationFragments Fragments;
 	Private::FReplicationStateDescriptorRegistry* ReplicationStateRegistry;
 	UReplicationSystem* ReplicationSystem;
+
+	/** The main object used to pull most fragments from. Used as the basic for the default state source */
+	UObject* MainObjectInstance = nullptr;
+
+	/** The externally provided template used to clone the main object instance from */
+	const UObject* Template = nullptr;
+
+	/** The final reference we used to build the default state for the main object. Since Template is optional this lets callers know what was used from a template, archetype or cdo. */
+	const UObject* MainObjectDefaultStateSource = nullptr;
+
 	const EReplicationFragmentTraits FragmentTraits;
+
 	bool bIsAFragmentlessNetObject = false;
+
 };
 
 }

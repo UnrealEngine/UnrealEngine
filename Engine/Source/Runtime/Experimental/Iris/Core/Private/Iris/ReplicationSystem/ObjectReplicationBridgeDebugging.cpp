@@ -1107,9 +1107,10 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 	};
 
 	TArray<FPushBasedInfo> PushBasedInfos;
-	ProtocolManager->ForEachProtocol([&](const FReplicationProtocol* Protocol, const UObject* ArchetypeOrCDOUsedAsKey)
+	ProtocolManager->ForEachProtocol([&](const FReplicationProtocol* Protocol, const FObjectKey TemplateKey)
 	{
-		if (!ArchetypeOrCDOUsedAsKey)
+		UObject* Template = TemplateKey.ResolveObjectPtr();
+		if (!Template)
 		{
 			return;
 		}
@@ -1118,12 +1119,12 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 		{
 			if (!EnumHasAnyFlags(StateDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness))
 			{
-				PushBasedInfos.Add({ArchetypeOrCDOUsedAsKey->GetClass(), Protocol->GetRefCount(), false});
+				PushBasedInfos.Add({ Template->GetClass(), Protocol->GetRefCount(), false});
 				return;
 			}
 		}
 
-		PushBasedInfos.Add({ArchetypeOrCDOUsedAsKey->GetClass(), Protocol->GetRefCount(), true});
+		PushBasedInfos.Add({ Template->GetClass(), Protocol->GetRefCount(), true});
 	});
 
 	// Print by push-based status (not push-based first), then by ref count, then by name.

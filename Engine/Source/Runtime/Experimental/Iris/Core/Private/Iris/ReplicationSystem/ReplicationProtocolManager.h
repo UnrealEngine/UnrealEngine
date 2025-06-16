@@ -4,6 +4,8 @@
 
 #include "CoreTypes.h"
 #include "Containers/Map.h"
+#include "UObject/ObjectKey.h"
+
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
 #include "Iris/ReplicationSystem/ReplicationProtocol.h"
@@ -13,8 +15,9 @@ namespace UE::Net::Private
 
 struct FCreateReplicationProtocolParameters
 {
-	const UObject* ArchetypeOrCDOUsedAsKey = nullptr;
+	const UObject* TemplateKey = nullptr;
 	bool bValidateProtocolId = false;
+	bool bHasTemplateKey = true;
 	int32 TypeStatsIndex = INDEX_NONE;
 };
 
@@ -27,7 +30,7 @@ public:
 	IRISCORE_API const FReplicationProtocol* CreateReplicationProtocol(const FReplicationProtocolIdentifier ProtocolId, const FReplicationFragments& Fragments, const TCHAR* DebugName, const FCreateReplicationProtocolParameters& Params = FCreateReplicationProtocolParameters());
 
 	/* Get an existing replication protocol */
-	IRISCORE_API const FReplicationProtocol* GetReplicationProtocol(FReplicationProtocolIdentifier ProtocolId, const UObject* ArchetypeOrCDOUsedAsKey = nullptr);
+	IRISCORE_API const FReplicationProtocol* GetReplicationProtocol(FReplicationProtocolIdentifier ProtocolId, FObjectKey TemplateKey);
 
 	/** Iterate over all protocols matching the ProtocolId, mostly used by debug functionality with no sideeffects */
 	template<typename T>
@@ -69,9 +72,9 @@ private:
 	struct FRegisteredProtocolInfo
 	{
 		const FReplicationProtocol* Protocol;
-		const UObject* ArchetypeOrCDOUsedAsKey;
+		FObjectKey TemplateKey;
 	
-		bool operator==(const FRegisteredProtocolInfo& Other) const { return Protocol == Other.Protocol && ArchetypeOrCDOUsedAsKey == Other.ArchetypeOrCDOUsedAsKey; };
+		bool operator==(const FRegisteredProtocolInfo& Other) const { return Protocol == Other.Protocol && TemplateKey == Other.TemplateKey; };
 	};
 
 	TMultiMap<FReplicationProtocolIdentifier, FRegisteredProtocolInfo> RegisteredProtocols;
@@ -89,7 +92,7 @@ void FReplicationProtocolManager::ForEachProtocol(FReplicationProtocolIdentifier
 	for (auto It = RegisteredProtocols.CreateConstKeyIterator(ProtocolId); It; ++It)
 	{
 		const FRegisteredProtocolInfo& Info = It.Value();
-		Functor(Info.Protocol, Info.ArchetypeOrCDOUsedAsKey);
+		Functor(Info.Protocol, Info.TemplateKey);
 	}
 }
 
@@ -99,7 +102,7 @@ void FReplicationProtocolManager::ForEachProtocol(T&& Functor) const
 	for (auto It = RegisteredProtocols.CreateConstIterator(); It; ++It)
 	{
 		const FRegisteredProtocolInfo& Info = It.Value();
-		Functor(Info.Protocol, Info.ArchetypeOrCDOUsedAsKey);
+		Functor(Info.Protocol, Info.TemplateKey);
 	}
 }
 

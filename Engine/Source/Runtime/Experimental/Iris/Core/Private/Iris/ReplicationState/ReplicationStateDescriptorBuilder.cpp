@@ -2475,15 +2475,7 @@ namespace UE::Net
 {
 
 FReplicationStateDescriptorBuilder::FParameters::FParameters()
-: DescriptorRegistry(nullptr),
-  ReplicationSystem(nullptr),
-  DefaultStateSource(nullptr),
-  IncludeSuper(1U),
-  GetLifeTimeProperties(1U),
-  EnableFastArrayHandling(1U),
-  AllowFastArrayWithExtraReplicatedProperties(0U),
-  SkipCheckForCustomNetSerializerForStruct(0U),
-  SinglePropertyIndex(-1)
+	: DescriptorRegistry(nullptr)
 {
 }
 
@@ -2754,14 +2746,15 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 	// Just to make sure we don't mess up the parameters when building descriptor for single property
 	//check(Parameters.SinglePropertyIndex == -1 || Parameters.DescriptorRegistry == nullptr)
 
-	const UObject* ObjectClassOrArchetypeUsedAsKey = Parameters.DefaultStateSource ? Parameters.DefaultStateSource : InObjectClass;
+	// Use the template as the default key or the class CDO if there is no template.
+	const UObject* DefaultStateSource = Parameters.DefaultStateSource ? Parameters.DefaultStateSource : InObjectClass->GetDefaultObject();
 
 	// Check registry first to see if we already have created descriptors for this class
 	if (Parameters.DescriptorRegistry)
 	{
-		if (const FReplicationStateDescriptorRegistry::FDescriptors* Result = Parameters.DescriptorRegistry->Find(ObjectClassOrArchetypeUsedAsKey, InObjectClass))
+		if (const FReplicationStateDescriptorRegistry::FDescriptors* Result = Parameters.DescriptorRegistry->Find(DefaultStateSource, InObjectClass))
 		{
-			UE_LOG_DESCRIPTORBUILDER(VeryVerbose, TEXT("Found existing descriptors for Class %s : ArcheTypeOrKey: %s ptr: 0x%p"), *InObjectClass->GetName(), *ObjectClassOrArchetypeUsedAsKey->GetPathName(), ObjectClassOrArchetypeUsedAsKey);
+			UE_LOG_DESCRIPTORBUILDER(VeryVerbose, TEXT("Found existing descriptors for Class %s : DescriptorKey: %s ptr: 0x%p"), *InObjectClass->GetName(), *DefaultStateSource->GetPathName(), DefaultStateSource);
 			CreatedDescriptors.Insert(*Result, 0);
 			return CreatedDescriptors.Num();
 		}
@@ -2977,7 +2970,7 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 	// Build state descriptors
 	FLazyGetPathNameHelper LazyPathName;
 
-	const uint8* DefaultStateSourceData = reinterpret_cast<const uint8*>(Parameters.DefaultStateSource ? Parameters.DefaultStateSource : InObjectClass->GetDefaultObject());
+	const uint8* DefaultStateSourceData = reinterpret_cast<const uint8*>(DefaultStateSource);
 	for (uint32 BuilderTypeIndex = 0; BuilderTypeIndex < BuilderTypeCount; ++BuilderTypeIndex)
 	{
 		if (Builders[BuilderTypeIndex].HasDataToBuild())
@@ -3049,8 +3042,8 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 	// If we have a registry, register the created descriptors
 	if (bRegisterCreatedDescriptors && CreatedDescriptors.Num())
 	{
-		UE_LOG_DESCRIPTORBUILDER(VeryVerbose, TEXT("Registering descriptors for  Class %s : ArcheTypeOrKey: %s ptr: 0x%p"), *InObjectClass->GetName(), *ObjectClassOrArchetypeUsedAsKey->GetPathName(), ObjectClassOrArchetypeUsedAsKey);
-		Parameters.DescriptorRegistry->Register(ObjectClassOrArchetypeUsedAsKey, InObjectClass, CreatedDescriptors);
+		UE_LOG_DESCRIPTORBUILDER(VeryVerbose, TEXT("Registering descriptors for Class %s : DescriptorKey: %s ptr: 0x%p"), *InObjectClass->GetName(), *DefaultStateSource->GetPathName(), DefaultStateSource);
+		Parameters.DescriptorRegistry->Register(DefaultStateSource, InObjectClass, CreatedDescriptors);
 	}
 	
 	return CreatedDescriptors.Num();

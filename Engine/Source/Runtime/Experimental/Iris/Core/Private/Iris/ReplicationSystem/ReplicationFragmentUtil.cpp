@@ -14,36 +14,77 @@ namespace UE::Net
 
 uint32 FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(UObject* Object, FFragmentRegistrationContext& Context, EFragmentRegistrationFlags RegistrationFlags, TArray<FReplicationFragment*>* OutCreatedFragments)
 {
+	const FCreateFragmentParams CreateParams
+	{
+		.ObjectInstance = Object,
+		.RegistrationFlags = RegistrationFlags,
+	};
+
+	return CreateAndRegisterFragmentsForObject(CreateParams, Context, OutCreatedFragments);
+}
+
+uint32 FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(const FCreateFragmentParams& Params, FFragmentRegistrationContext& Context, TArray<FReplicationFragment*>* OutCreatedFragments)
+{
+	using namespace UE::Net::Private;
+
 	IRIS_PROFILER_SCOPE(FReplicationFragmentUtil_CreateAndRegisterFragmentsForObject);
 
 	FReplicationStateDescriptorBuilder::FParameters BuilderParameters;
-	BuilderParameters.DescriptorRegistry = UE::Net::Private::FFragmentRegistrationContextPrivateAccessor::GetReplicationStateRegistry(Context);
-	BuilderParameters.ReplicationSystem = UE::Net::Private::FFragmentRegistrationContextPrivateAccessor::GetReplicationSystem(Context);
+	BuilderParameters.DescriptorRegistry = FFragmentRegistrationContextPrivateAccessor::GetReplicationStateRegistry(Context);
+	BuilderParameters.ReplicationSystem = FFragmentRegistrationContextPrivateAccessor::GetReplicationSystem(Context);
 
-	// By default we use the archetype for our default values, but if InitializeDefaultStateFromClassDefaults is set we 
-	// use the class default instead
-	if (!EnumHasAnyFlags(RegistrationFlags, EFragmentRegistrationFlags::InitializeDefaultStateFromClassDefaults))
+	UClass* ObjectClass = Params.ObjectInstance->GetClass();
+
+	const bool bIsMainObject = FFragmentRegistrationContextPrivateAccessor::IsMainObject(Context, Params.ObjectInstance);
+
+	// Find the state source needed by some fragments
 	{
-		BuilderParameters.DefaultStateSource = Object->GetArchetype();
+		const UObject* DefaultStateSource = nullptr;
 
-		if (BuilderParameters.DefaultStateSource == nullptr)
+		// Some objects want to always build the init state from the CDO
+		if (EnumHasAnyFlags(Params.RegistrationFlags, EFragmentRegistrationFlags::InitializeDefaultStateFromClassDefaults))
 		{
-			UE_LOG(LogIris, Error, TEXT("FPropertyReplicationFragment::CreateAndRegisterFragmentsForObject: Invalid object archetype for object %s, default state will be used from CDO:"), *GetFullNameSafe(Object));
+			DefaultStateSource = ObjectClass->GetDefaultObject();
 		}
+		// For the main object look if a template was provided
+		else if (bIsMainObject)
+		{
+			DefaultStateSource = FFragmentRegistrationContextPrivateAccessor::GetTemplate(Context);
+		}
+	
+		// Default to use the archetype otherwise
+		if (DefaultStateSource == nullptr)
+		{
+			DefaultStateSource = Params.ObjectInstance->GetArchetype();
+		}
+
+		if (!IsValid(DefaultStateSource))
+		{
+			UE_LOG(LogIris, Error, TEXT("FPropertyReplicationFragment::CreateAndRegisterFragmentsForObject: Invalid object archetype for object %s, default state will use the CDO"), *GetFullNameSafe(Params.ObjectInstance));
+			DefaultStateSource = ObjectClass->GetDefaultObject();
+		}
+
+		if (bIsMainObject)
+		{
+			// Store the state source so the bridge can retrieve it
+			FFragmentRegistrationContextPrivateAccessor::SetDefaultStateSource(Context, DefaultStateSource);
+		}
+
+		BuilderParameters.DefaultStateSource = DefaultStateSource;
 	}
 
 	// Pass-on that we allow FastAarrays with extra replicated properties for this object.
 	// NOTE: this is not perfect as it allows this for all FastArray properties of the object but as there 
 	// is further validation in the actual ReplicationStateFragment implementation for FastArrays it is good enough.
-	if (EnumHasAnyFlags(RegistrationFlags, EFragmentRegistrationFlags::AllowFastArraysWithAdditionalProperties))
+	if (EnumHasAnyFlags(Params.RegistrationFlags, EFragmentRegistrationFlags::AllowFastArraysWithAdditionalProperties))
 	{
 		BuilderParameters.AllowFastArrayWithExtraReplicatedProperties = 1U;
 	}
 
 	FReplicationStateDescriptorBuilder::FResult Result;
-	FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(Result, Object->GetClass(), BuilderParameters);
+	FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(Result, ObjectClass, BuilderParameters);
 
-	const bool bRegisterFunctionsOnly = EnumHasAnyFlags(RegistrationFlags, EFragmentRegistrationFlags::RegisterRPCsOnly);
+	const bool bRegisterFunctionsOnly = EnumHasAnyFlags(Params.RegistrationFlags, EFragmentRegistrationFlags::RegisterRPCsOnly);
 
 	uint32 NumCreatedReplicationFragments = 0U;
 	// create fragments and let the instance protocol own them.
@@ -58,11 +99,11 @@ uint32 FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(UObject* Ob
 		// If descriptor provides CreateAndRegisterReplicationFragment function we use that to instantiate fragment
 		if (Desc->CreateAndRegisterReplicationFragmentFunction)
 		{
-			Fragment = Desc->CreateAndRegisterReplicationFragmentFunction(Object, Desc.GetReference(), Context);
+			Fragment = Desc->CreateAndRegisterReplicationFragmentFunction(Params.ObjectInstance, Desc.GetReference(), Context);
 		}
 		else
 		{
-			Fragment = FPropertyReplicationFragment::CreateAndRegisterFragment(Object, Desc.GetReference(), Context);
+			Fragment = FPropertyReplicationFragment::CreateAndRegisterFragment(Params.ObjectInstance, Desc.GetReference(), Context);
 		}
 		if (Fragment && OutCreatedFragments)
 		{

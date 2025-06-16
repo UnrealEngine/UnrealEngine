@@ -138,8 +138,10 @@ namespace UE::Net::Private
 {
 	void CallRegisterReplicationFragments(UObject* Object, FFragmentRegistrationContext& Context, EFragmentRegistrationFlags RegistrationFlags)
 	{
+		// Try the user implementation first
 		Object->RegisterReplicationFragments(Context, RegistrationFlags);
 
+		// If no user implementations exist, create fragments automatically
 		if (!Context.WasRegistered())
 		{
 			FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(Object, Context, RegistrationFlags);
@@ -358,7 +360,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 
 	IRIS_PROFILER_SCOPE(StartReplicatingNetObject);
 	
-	FFragmentRegistrationContext FragmentRegistrationContext(GetReplicationStateDescriptorRegistry(), GetReplicationSystem(), Traits);
+	FFragmentRegistrationContext FragmentRegistrationContext(GetReplicationStateDescriptorRegistry(), GetReplicationSystem(), Traits, Instance);
 
 	// For everything derived from UObject we can call the virtual function RegisterReplicationFragments	
 	CallRegisterReplicationFragments(Instance, FragmentRegistrationContext, EFragmentRegistrationFlags::None);
@@ -388,8 +390,15 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	}
 #endif
 
-	// We currently identify protocols by local archetype or CDO pointer and verified the protocol id received from server and the hash of the default state
-	const UObject* ArchetypeOrCDOUsedAsKey = Instance->GetArchetype();
+	// Some fragments may be bound to a default source (e.g. template or archetype or cdo)
+	// Find the state source used for this instance and use it to bind the protocol to.
+    const UObject* TemplateKey = FFragmentRegistrationContextPrivateAccessor::GetDefaultStateSource(FragmentRegistrationContext);
+	
+	// Fallback to using the archetype or cdo here if the main object register any state source. This only happens for special unit tests
+	if (!TemplateKey)
+	{
+		TemplateKey = Instance->GetArchetype();
+	}
 
 	// Create Protocols
 	FReplicationProtocolManager* ProtocolManager = GetReplicationProtocolManager();
@@ -397,10 +406,14 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	FReplicationInstanceProtocolPtr InstanceProtocol(ProtocolManager->CreateInstanceProtocol(RegisteredFragments, FragmentRegistrationContext.GetFragmentTraits()));
 		
 	FReplicationProtocolIdentifier ProtocolIdentifier = FReplicationProtocolManager::CalculateProtocolIdentifier(RegisteredFragments);
-	const FReplicationProtocol* ReplicationProtocol = ProtocolManager->GetReplicationProtocol(ProtocolIdentifier, ArchetypeOrCDOUsedAsKey);
+	const FReplicationProtocol* ReplicationProtocol = ProtocolManager->GetReplicationProtocol(ProtocolIdentifier, TemplateKey);
 	if (!ReplicationProtocol)
 	{
-		FCreateReplicationProtocolParameters CreateProtocolParams {.ArchetypeOrCDOUsedAsKey = ArchetypeOrCDOUsedAsKey, .TypeStatsIndex = GetTypeStatsIndex(Instance->GetClass()) };
+		const FCreateReplicationProtocolParameters CreateProtocolParams
+		{
+			.TemplateKey = TemplateKey,
+			.TypeStatsIndex = GetTypeStatsIndex(Instance->GetClass()) 
+		};
 		ReplicationProtocol = ProtocolManager->CreateReplicationProtocol(ProtocolIdentifier, RegisteredFragments, *Instance->GetClass()->GetName(), CreateProtocolParams);
 	}
 #if UE_IRIS_VALIDATE_PROTOCOLS
@@ -975,10 +988,6 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 
 	const FReplicationProtocolIdentifier ReceivedProtocolId = Header->GetProtocolId();	
 
-	// Currently remote objects can only receive replicated data
-	FFragmentRegistrationContext FragmentRegistrationContext(GetReplicationStateDescriptorRegistry(), GetReplicationSystem(), EReplicationFragmentTraits::CanReceive);
-	FReplicationProtocolManager* ProtocolManager = GetReplicationProtocolManager();
-
 	if (UE_LOG_ACTIVE(LogIris, Verbose))
 	{
 		if (RootObjectOfSubObject.IsValid())
@@ -1024,29 +1033,50 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	InstancePtr = Result.Instance;
 	CreateResult.Flags |= Result.Flags;
 
+	// Currently remote objects can only receive replicated data
+	FFragmentRegistrationContext FragmentRegistrationContext(GetReplicationStateDescriptorRegistry(), GetReplicationSystem(), EReplicationFragmentTraits::CanReceive, InstancePtr);
+
+	// Set the optional template provided by the Factory
+	FFragmentRegistrationContextPrivateAccessor::SetTemplate(FragmentRegistrationContext, Result.Template);
+
 	// Register all fragments
 	CallRegisterReplicationFragments(InstancePtr, FragmentRegistrationContext, EFragmentRegistrationFlags::None);
 
+	// Find the final template assigned to the instance during fragment creation
+	const UObject* TemplateKey = FFragmentRegistrationContextPrivateAccessor::GetDefaultStateSource(FragmentRegistrationContext);
+
+	// If no templates were registered
+	if (!TemplateKey)
+	{
+		// Use the template provided by the factory or the object's archetype
+		TemplateKey = Result.Template ? Result.Template : InstancePtr->GetArchetype();
+	}
+
+	FReplicationProtocolManager* ProtocolManager = GetReplicationProtocolManager();
 	const FReplicationFragments& RegisteredFragments = FFragmentRegistrationContextPrivateAccessor::GetReplicationFragments(FragmentRegistrationContext);
 
-	// We currently identify protocols by local archetype or CDO pointer and verified the protocol id received from server
-	// We also should verify the default state that we use for delta compression
-	const UObject* ArchetypeOrCDOUsedAsKey = InstancePtr->GetArchetype();
-
-	// Create Protocols
+	// Create Protocol instance
 	FReplicationInstanceProtocolPtr InstanceProtocol(ProtocolManager->CreateInstanceProtocol(RegisteredFragments, FragmentRegistrationContext.GetFragmentTraits()));
 
-	// See if the protocol already is known
-	const FReplicationProtocol* ReplicationProtocol = ProtocolManager->GetReplicationProtocol(ReceivedProtocolId, ArchetypeOrCDOUsedAsKey);
+	// See if the protocol is known
+	const FReplicationProtocol* ReplicationProtocol = ProtocolManager->GetReplicationProtocol(ReceivedProtocolId, TemplateKey);
 	if (!ReplicationProtocol)
 	{
-		FCreateReplicationProtocolParameters CreateProtocolParams {.ArchetypeOrCDOUsedAsKey = ArchetypeOrCDOUsedAsKey, .bValidateProtocolId = true};
+		// Create the protocol and compare the received hash ID to make sure it is identical to the one on the server
+		const FCreateReplicationProtocolParameters CreateProtocolParams 
+		{
+			.TemplateKey = TemplateKey, 
+			.bValidateProtocolId = true, // Make sure the local protocol hash matches the one sent by the server
+		};
 		ReplicationProtocol = ProtocolManager->CreateReplicationProtocol(ReceivedProtocolId, RegisteredFragments, *(InstancePtr->GetClass()->GetName()), CreateProtocolParams);
 	}
 	else
 	{
-		constexpr bool bDoNotLogErrors = false; // Don't log errors because it would spam for every individual object of the same class. 
-		bool bIsValid = FReplicationProtocolManager::ValidateReplicationProtocol(ReplicationProtocol, RegisteredFragments, bDoNotLogErrors);
+		// Don't log errors because it would spam for every individual object of the same class. 
+		constexpr bool bDoNotLogErrors = false;
+
+		// Confirm that the found protocol works with the fragments
+		const bool bIsValid = FReplicationProtocolManager::ValidateReplicationProtocol(ReplicationProtocol, RegisteredFragments, bDoNotLogErrors);
 		if (!bIsValid)
 		{
 			ReplicationProtocol = nullptr;
@@ -1055,11 +1085,11 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 
 	if (!ReplicationProtocol)
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Protocol mismatch prevents binding %s to instanced object %s (CDO: %s)."), *WantedNetHandle.ToString(), *GetNameSafe(InstancePtr), *GetPathNameSafe(ArchetypeOrCDOUsedAsKey));
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Protocol mismatch prevents binding %s to instanced object %s (Template: %s)."), *WantedNetHandle.ToString(), *GetNameSafe(InstancePtr), *GetPathNameSafe(TemplateKey));
 
 		if (UE_LOG_ACTIVE(LogIris, Error))
 		{
-			UE::Net::Private::ObjectBridgeDebugging::RemoteProtocolMismatchDetected(ArchetypesAlreadyPrinted, ReplicationSystem, Context.ConnectionId, RegisteredFragments, ArchetypeOrCDOUsedAsKey, InstancePtr);
+			UE::Net::Private::ObjectBridgeDebugging::RemoteProtocolMismatchDetected(ArchetypesAlreadyPrinted, ReplicationSystem, Context.ConnectionId, RegisteredFragments, TemplateKey, InstancePtr);
 		}
 
 		FIrisDelegates::GetCriticalErrorDetectedDelegate().Broadcast(ReplicationSystem);
@@ -1075,16 +1105,22 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 		.ReplicationProtocol = ReplicationProtocol,
 	};
 
-	FNetRefHandle Handle = InternalCreateNetObjectFromRemote(WantedNetHandle, CreateNetObjectParams);
-	CreateResult.NetRefHandle = Handle;
-	if (Handle.IsValid())
+	CreateResult.NetRefHandle = InternalCreateNetObjectFromRemote(WantedNetHandle, CreateNetObjectParams);
+
+	if (CreateResult.NetRefHandle.IsValid())
 	{
-		RegisterRemoteInstance(Handle, InstancePtr, ReplicationProtocol, InstanceProtocol.Get(), Context.ConnectionId);
+		RegisterRemoteInstance(CreateResult.NetRefHandle, InstancePtr, ReplicationProtocol, InstanceProtocol.Get(), Context.ConnectionId);
 
 		// Release instance protocol from the uniquePtr as it is now successfully bound to the handle
 		(void)InstanceProtocol.Release();
 
-		Factory->PostInstantiation(UNetObjectFactory::FPostInstantiationContext{ .Instance = InstancePtr, .Header = Header.Get(), .ConnectionId = Context.ConnectionId });
+		const UNetObjectFactory::FPostInstantiationContext PostContext
+		{ 
+			.Instance = InstancePtr, 
+			.Header = Header.Get(), 
+			.ConnectionId = Context.ConnectionId 
+		};
+		Factory->PostInstantiation(PostContext);
 	}
 
 	return CreateResult;

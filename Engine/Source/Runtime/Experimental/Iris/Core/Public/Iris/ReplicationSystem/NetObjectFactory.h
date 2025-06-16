@@ -180,6 +180,8 @@ public:
 	{
 		/** The instantiated object represented by the header */
 		UObject* Instance = nullptr;
+		/** The template used to instantiate the object with. Only set this when the template is different from the object's archetype. */
+		UObject* Template = nullptr;
 		/** Flags to pass back to the bridge */
 		EReplicationBridgeCreateNetRefHandleResultFlags Flags = EReplicationBridgeCreateNetRefHandleResultFlags::None;
 	};

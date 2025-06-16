@@ -26,6 +26,7 @@
 
 #if UE_WITH_IRIS
 
+//$IRIS TODO: Temp cvar can be removed later
 static bool bUseArchetypeInSubObjectCreation = true;
 static FAutoConsoleVariableRef CVarUseArchetype(
 	TEXT("net.Iris.SubObjectSupportArchetype"),
@@ -60,7 +61,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetSubObjectFactory::CreateAndFil
 	check(SubObject->NeedsLoadForClient() ); // We have no business sending this unless the client can load
 	check(SubObject->GetClass()->NeedsLoadForClient());	// We have no business sending this unless the client can load
 
-	// Set the archetype to spawn the object from
+	// Set the template to clone the object from
 	{
 		UObject* Archetype = nullptr;
 		if (bUseArchetypeInSubObjectCreation)
@@ -72,9 +73,9 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetSubObjectFactory::CreateAndFil
 			Archetype = SubObject->GetClass();
 		}
 
-		SubObjectHeader->ArchetypeReference = Bridge->GetOrCreateObjectReference(Archetype);
+		SubObjectHeader->TemplateReference = Bridge->GetOrCreateObjectReference(Archetype);
 
-		ensureMsgf(SubObjectHeader->ArchetypeReference.GetRefHandle().IsStatic(), TEXT("Archetype %s for subobject %s (%s) should be a stable name otherwise the client can't use it"), 
+		ensureMsgf(SubObjectHeader->TemplateReference.GetRefHandle().IsStatic(), TEXT("Archetype %s for subobject %s (%s) should be a stable name otherwise the client can't use it"),
 			*GetNameSafe(Archetype), *Bridge->PrintObjectFromNetRefHandle(Handle), *GetNameSafe(SubObject->GetClass()->GetAuthoritativeClass()));
 	}
 
@@ -157,8 +158,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 
 		UE_LOG(LogIris, Verbose, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader %s: Found static or stable name SubObject using path %s"), *Context.Handle.ToString(), ToCStr(SubObject->GetPathName()));
 
-		FInstantiateResult Result { .Instance = SubObject };
-		return Result;
+		return FInstantiateResult{ .Instance = SubObject };
 	}
 
 	// For dynamic objects we have to spawn them
@@ -191,11 +191,11 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 	}
 
 	// Find the archetype of the subobject
-	UObject* Archetype = Bridge->ResolveObjectReference(SubObjectHeader->ArchetypeReference, Context.ResolveContext);
-	if (!Archetype)
+	UObject* Template = Bridge->ResolveObjectReference(SubObjectHeader->TemplateReference, Context.ResolveContext);
+	if (!Template)
 	{
-		UE_LOG(LogIris, Error, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Unable to resolve archetype: %s, cannot instantiate dynamic subobject %s"), *Bridge->DescribeObjectReference(SubObjectHeader->ArchetypeReference, Context.ResolveContext), *Context.Handle.ToString());
-		ensure(Archetype);
+		UE_LOG(LogIris, Error, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Unable to resolve template: %s, cannot instantiate dynamic subobject %s"), *Bridge->DescribeObjectReference(SubObjectHeader->TemplateReference, Context.ResolveContext), *Context.Handle.ToString());
+		ensure(Template);
 		return FInstantiateResult();
 	}
 
@@ -204,23 +204,26 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 	 UClass* SubObjClass = nullptr;
 
 	// Only if bUseArchetypeInSubObjectCreation is false on the server. Remove along with the cvar later
-	if (Archetype->IsA<UClass>())
+	if (Template->IsA<UClass>())
 	{
-		SubObjClass = CastChecked<UClass>(Archetype);
+		SubObjClass = CastChecked<UClass>(Template);
 		SubObj = NewObject<UObject>(OuterObject, SubObjClass);
 	}
 	else
 	{
-		SubObjClass = Archetype->GetClass();
-		SubObj = NewObject<UObject>(OuterObject, SubObjClass, NAME_None, RF_NoFlags, Archetype);
+		SubObjClass = Template->GetClass();
+		SubObj = NewObject<UObject>(OuterObject, SubObjClass, NAME_None, RF_NoFlags, Template);
 	}
-	
 
 	// Sanity check some things
 	checkf(SubObj != nullptr, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader: Subobject is NULL after instantiating. Class: %s, Outer %s, Actor %s"), *GetNameSafe(SubObjClass), *GetNameSafe(OuterObject), *GetNameSafe(RootObject));
 	checkf(!OuterObject || SubObj->IsIn(OuterObject), TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader: Subobject is not in Outer. SubObject: %s, Outer %s, Actor %s"), *SubObj->GetName(), *GetNameSafe(OuterObject), *GetNameSafe(RootObject));
 
-	FInstantiateResult Result { .Instance = SubObj };
+	FInstantiateResult Result
+	{ 
+		.Instance = SubObj,
+		.Template = Template, // Force the template to be used as the default init state source. It's possible GetArchetype() will be different then the template
+	};
 
 	// We must defer call OnSubObjectCreatedFromReplication after the state has been applied to the owning actor in order to behave like old system.
 	Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication;
@@ -320,13 +323,13 @@ bool FNetStaticSubObjectCreationHeader::Deserialize(const FCreationHeaderContext
 FString FNetDynamicSubObjectCreationHeader::ToString() const
 {
 	return FString::Printf(TEXT("\n\tFNetDynamicSubObjectCreationHeader (ProtocolId:0x%x):\n\t"
-								"ArchetypeReference=%s\n\t"
+								"TemplateReference=%s\n\t"
 								"OuterReference=%s\n\t"
 								"bUsePersistenLevel=%u\n\t"
 								"bOuterIsTransientLevel=%u\n\t"
 								"bOuterIsRootObject=%u\n\t"),
 								GetProtocolId(),
-								*ArchetypeReference.ToString(),
+								*TemplateReference.ToString(),
 								*OuterReference.ToString(),
 								bUsePersistentLevel,
 								bOuterIsTransientLevel,
@@ -338,7 +341,7 @@ bool FNetDynamicSubObjectCreationHeader::Serialize(const FCreationHeaderContext&
 {
 	FNetBitStreamWriter* Writer = Context.Serialization.GetBitStreamWriter();
 
-	WriteFullNetObjectReference(Context.Serialization, ArchetypeReference);
+	WriteFullNetObjectReference(Context.Serialization, TemplateReference);
 
 	if (!Writer->WriteBool(bOuterIsTransientLevel))
 	{
@@ -355,7 +358,7 @@ bool FNetDynamicSubObjectCreationHeader::Deserialize(const FCreationHeaderContex
 {
 	FNetBitStreamReader* Reader = Context.Serialization.GetBitStreamReader();
 
-	ReadFullNetObjectReference(Context.Serialization, ArchetypeReference);
+	ReadFullNetObjectReference(Context.Serialization, TemplateReference);
 
 	bOuterIsTransientLevel = Reader->ReadBool();
 	if (!bOuterIsTransientLevel)

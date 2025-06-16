@@ -225,13 +225,12 @@ bool FReplicationProtocolManager::ValidateReplicationProtocol(const FReplication
 	return bResult;
 }
 
-const FReplicationProtocol* FReplicationProtocolManager::GetReplicationProtocol(FReplicationProtocolIdentifier ProtocolId, const UObject* ArchetypeOrCDOUsedAsKey)
+const FReplicationProtocol* FReplicationProtocolManager::GetReplicationProtocol(FReplicationProtocolIdentifier ProtocolId, FObjectKey TemplateKey)
 {
-	// Find protocols using the descriptor being invalidated
 	for (auto It = RegisteredProtocols.CreateConstKeyIterator(ProtocolId); It; ++It)
 	{
 		const FRegisteredProtocolInfo& Info = It.Value();
-		if (Info.ArchetypeOrCDOUsedAsKey == ArchetypeOrCDOUsedAsKey)
+		if (Info.TemplateKey == TemplateKey)
 		{
 			return Info.Protocol;
 		}
@@ -274,7 +273,11 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 		}
 	}
 
-	check(GetReplicationProtocol(ProtocolId, Params.ArchetypeOrCDOUsedAsKey) == nullptr);
+	// Template key should be valid unless the protocol doesn't use one.
+	check(Params.bHasTemplateKey == false || IsValid(Params.TemplateKey));
+
+	// Protocol should not exist already
+	check(GetReplicationProtocol(ProtocolId, Params.TemplateKey) == nullptr);
 
 	// Create the protocol
 	const uint32 FragmentCount = Fragments.Num();
@@ -505,7 +508,7 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 
 	// Register protocol
 	FRegisteredProtocolInfo Info;
-	Info.ArchetypeOrCDOUsedAsKey = Params.ArchetypeOrCDOUsedAsKey;
+	Info.TemplateKey = Params.TemplateKey;
 	Info.Protocol = Protocol;
 
 	RegisteredProtocols.AddUnique(ProtocolId, Info);

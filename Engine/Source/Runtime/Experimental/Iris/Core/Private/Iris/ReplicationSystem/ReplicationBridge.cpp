@@ -380,8 +380,14 @@ void UReplicationBridge::Initialize(UReplicationSystem* InReplicationSystem)
 	// Create destruction info protocol
 	{
 		const FReplicationFragments RegisteredFragments;
-		FCreateReplicationProtocolParameters CreateProtocolParams {.bValidateProtocolId = false, .TypeStatsIndex =  GetReplicationSystem()->GetReplicationSystemInternal()->GetNetTypeStats().GetOrCreateTypeStats(FName("DestructionInfo"))};
-		DestructionInfoProtocol = ReplicationProtocolManager->CreateReplicationProtocol(FReplicationProtocolManager::CalculateProtocolIdentifier(RegisteredFragments), RegisteredFragments, TEXT("InternalDestructionInfo"), CreateProtocolParams);
+		const FReplicationProtocolIdentifier ProtocolId = FReplicationProtocolManager::CalculateProtocolIdentifier(RegisteredFragments);
+		const FCreateReplicationProtocolParameters CreateProtocolParams
+		{
+			.bValidateProtocolId = false,
+			.bHasTemplateKey = false, // Destruction info protocol doesn't need a TemplateKey
+			.TypeStatsIndex =  GetReplicationSystem()->GetReplicationSystemInternal()->GetNetTypeStats().GetOrCreateTypeStats(FName("DestructionInfo")),
+		};
+		DestructionInfoProtocol = ReplicationProtocolManager->CreateReplicationProtocol(ProtocolId, RegisteredFragments, TEXT("InternalDestructionInfo"), CreateProtocolParams);
 		// Explicit refcount
 		DestructionInfoProtocol->AddRef();
 	}
