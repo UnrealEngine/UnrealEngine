@@ -352,7 +352,7 @@ namespace UE::AnimNext
 		return false;
 	}
 
-	void FTraitStackBinding::SnapshotLatentProperties(bool bIsFrozen)
+	void FTraitStackBinding::SnapshotLatentProperties(bool bIsFrozen, bool bJustBecameRelevant)
 	{
 		if (!IsValid())
 		{
@@ -367,7 +367,7 @@ namespace UE::AnimNext
 		{
 			return;	// All latent properties are inline, nothing to snapshot
 		}
-		else if (bIsFrozen && LatentHeader.bCanAllPropertiesFreeze)
+		else if ((bIsFrozen && LatentHeader.bCanAllPropertiesFreeze) || (!bJustBecameRelevant && LatentHeader.bAllLatentPropertiesOnBecomeRelevant))
 		{
 			return;	// We are frozen and all latent properties support freezing, nothing to snapshot
 		}
@@ -379,11 +379,11 @@ namespace UE::AnimNext
 
 		if (LatentHeader.bAreAllPropertiesVariableAccesses)
 		{
-			GraphInstance.CopyVariablesToLatentPins(TConstArrayView<FLatentPropertyHandle>(LatentHandles, NumLatentHandles), NodeInstance, bIsFrozen);
+			GraphInstance.CopyVariablesToLatentPins(TConstArrayView<FLatentPropertyHandle>(LatentHandles, NumLatentHandles), NodeInstance, bIsFrozen, bJustBecameRelevant);
 		}
 		else
 		{
-			GraphInstance.ExecuteLatentPins(TConstArrayView<FLatentPropertyHandle>(LatentHandles, NumLatentHandles), NodeInstance, bIsFrozen);
+			GraphInstance.ExecuteLatentPins(TConstArrayView<FLatentPropertyHandle>(LatentHandles, NumLatentHandles), NodeInstance, bIsFrozen, bJustBecameRelevant);
 		}
 	}
 }

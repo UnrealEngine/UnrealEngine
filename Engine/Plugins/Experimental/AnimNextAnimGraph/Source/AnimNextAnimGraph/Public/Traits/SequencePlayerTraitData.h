@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,19 +13,19 @@ struct FAnimNextSequencePlayerTraitSharedData : public FAnimNextTraitSharedData
 	GENERATED_BODY()
 
 	/** The sequence to play. */
-	UPROPERTY(EditAnywhere, Category = "Sequence Player", meta=(ExportAsReference="true", FactorySource))
+	UPROPERTY(EditAnywhere, Category = "Sequence Player", meta=(ExportAsReference="true", FactorySource, OnBecomeRelevant))
 	TObjectPtr<const UAnimSequence> AnimSequence;
 
 	/** The play rate multiplier at which this sequence plays. */
-	UPROPERTY(EditAnywhere, Category = "Sequence Player")
+	UPROPERTY(EditAnywhere, Category = "Sequence Player", meta = (OnBecomeRelevant))
 	float PlayRate = 1.0f;
 
 	/** The time at which we should start playing this sequence. */
-	UPROPERTY(EditAnywhere, Category = "Sequence Player")
+	UPROPERTY(EditAnywhere, Category = "Sequence Player", meta = (OnBecomeRelevant))
 	float StartPosition = 0.0f;
 
 	/** Whether or not this sequence playback will loop. */
-	UPROPERTY(EditAnywhere, Category = "Sequence Player")
+	UPROPERTY(EditAnywhere, Category = "Sequence Player", meta = (OnBecomeRelevant))
 	bool bLoop = false;
 
 	// Latent pin support boilerplate

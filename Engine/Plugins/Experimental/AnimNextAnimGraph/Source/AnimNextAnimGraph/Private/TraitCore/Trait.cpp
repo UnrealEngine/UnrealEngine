@@ -189,6 +189,7 @@ namespace UE::AnimNext
 
 				// Always false for now, we don't support freezing yet
 				Metadata.bCanFreeze = false;
+				Metadata.bOnBecomeRelevant = Property->HasMetaData("OnBecomeRelevant");
 
 				OutLatentPropertyHandles.Add(Metadata);
 				NumHandlesAdded++;

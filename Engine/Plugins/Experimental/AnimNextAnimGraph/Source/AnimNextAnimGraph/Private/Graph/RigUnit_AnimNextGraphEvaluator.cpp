@@ -34,6 +34,7 @@ void FRigUnit_AnimNextGraphEvaluator::StaticExecute(FRigVMExtendedExecuteContext
 	const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& LatentHandles = LatentPropertiesContextData.GetLatentHandles();
 	uint8* DestinationBasePtr = (uint8*)LatentPropertiesContextData.GetDestinationBasePtr();
 	const bool bIsFrozen = LatentPropertiesContextData.IsFrozen();
+	const bool bJustBecameRelevant = LatentPropertiesContextData.JustBecameRelevant();
 
 	for (UE::AnimNext::FLatentPropertyHandle Handle : LatentHandles)
 	{
@@ -49,7 +50,7 @@ void FRigUnit_AnimNextGraphEvaluator::StaticExecute(FRigVMExtendedExecuteContext
 			continue;
 		}
 
-		if (bIsFrozen && Handle.CanFreeze())
+		if ((bIsFrozen && Handle.CanFreeze()) || (!bJustBecameRelevant && Handle.OnBecomeRelevant()))
 		{
 			// This handle can freeze and we are frozen, no need to update it
 			continue;

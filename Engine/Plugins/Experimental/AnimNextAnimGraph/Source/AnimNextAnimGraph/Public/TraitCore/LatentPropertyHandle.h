@@ -28,7 +28,11 @@ namespace UE::AnimNext
 
 		// Whether or not the property is a simple variable copy
 		bool bUsesVariableCopy = false;
+		
+		// Whether or not the property evaluates only once on become relevant
+		bool bOnBecomeRelevant = false;
 	};
+	
 
 	// Serializes latent property metadata
 	inline FArchive& operator<<(FArchive& Ar, FLatentPropertyMetadata& Metadata)
@@ -37,6 +41,7 @@ namespace UE::AnimNext
 		Ar << Metadata.RigVMIndex;
 		Ar << Metadata.bCanFreeze;
 		Ar << Metadata.bUsesVariableCopy;
+		Ar << Metadata.bOnBecomeRelevant;
 		return Ar;
 	}
 
@@ -53,6 +58,9 @@ namespace UE::AnimNext
 
 		// Whether or not this base trait has all its latent properties support freezing
 		uint8 bCanAllPropertiesFreeze : 1 = false;
+		
+		// Whether or not this base trait has all its latent properties only evaluate on first frame
+		uint8 bAllLatentPropertiesOnBecomeRelevant : 1 = false;
 
 		// Whether the latent properties for this trait are all simple variable accesses
 		uint8 bAreAllPropertiesVariableAccesses : 1 = false;
@@ -98,11 +106,14 @@ namespace UE::AnimNext
 		// Returns whether or not the latent property supports freezing during snapshots
 		// Latent properties that do not support freezing always update in a snapshot
 		constexpr bool CanFreeze() const noexcept { return IsIndexValid() ? !!(PackedIndexCanFreezeValue & HANDLE_CAN_FREEZE_MASK) : false; }
+		
+		// Returns whether or not the latent property evaluates only on become relevant
+		constexpr bool OnBecomeRelevant() const noexcept { return IsIndexValid() ? !!(PackedIndexCanFreezeValue & HANDLE_ON_BECOME_RELEVANT_MASK) : false; }
 
 	private:
 		// Constructs a FLatentPropertyHandle instance
-		FLatentPropertyHandle(uint16 InRigRMIndex, uint32 InPropertyOffset, bool bInCanFreeze)
-			: PackedIndexCanFreezeValue((InRigRMIndex & HANDLE_INDEX_MASK) | (uint16(bInCanFreeze) << HANDLE_CAN_FREEZE_SHIFT_OFFSET))
+		FLatentPropertyHandle(uint16 InRigRMIndex, uint32 InPropertyOffset, bool bInCanFreeze, bool bInOnBecomeRelevant)
+			: PackedIndexCanFreezeValue((InRigRMIndex & HANDLE_INDEX_MASK) | (uint16(bInCanFreeze) << HANDLE_CAN_FREEZE_SHIFT_OFFSET) | (uint16(bInOnBecomeRelevant) << HANDLE_ON_BECOME_RELEVANT_SHIFT_OFFSET))
 			, OffsetValue(uint16(InPropertyOffset))
 		{
 			check(InRigRMIndex <= INVALID_HANDLE_VALUE || InRigRMIndex == MAX_uint16);	// Must fit on 15 bits when valid
@@ -110,16 +121,18 @@ namespace UE::AnimNext
 		}
 
 		// A mask for the RigVM index portion of the packed value
-		static constexpr uint16 HANDLE_INDEX_MASK = 0x7FFF;
+		static constexpr uint16 HANDLE_INDEX_MASK = 0x3FFF;
 
 		// A mask for the CanFreeze metadata flag in the packed value
 		static constexpr uint16 HANDLE_CAN_FREEZE_MASK = 0x8000;
+		static constexpr uint16 HANDLE_ON_BECOME_RELEVANT_MASK = 0x4000;
 
 		// A shift offset for the CanFreeze metadata flag in the packed value
 		static constexpr uint16 HANDLE_CAN_FREEZE_SHIFT_OFFSET = 15;
+		static constexpr uint16 HANDLE_ON_BECOME_RELEVANT_SHIFT_OFFSET = 14;
 
 		// Latent property handles are a 15 bit index and a 1 bit flag to denote if the property can freeze, ~0 is invalid
-		static constexpr uint16 INVALID_HANDLE_VALUE = 0x7FFF;
+		static constexpr uint16 INVALID_HANDLE_VALUE = 0x3FFF;
 
 		// Latent property offsets are relative to the start of the node instance data, 0 is invalid
 		static constexpr uint16 INVALID_OFFSET_VALUE = 0;

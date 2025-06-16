@@ -44,7 +44,7 @@ namespace UE::AnimNext
 		// Takes a snapshot of all latent properties on this trait stack.
 		// Properties can be marked as always updating or as supporting freezing (e.g. when a branch of the graph blends out).
 		// A freezable property does not update when a snapshot is taken of a frozen stack.
-		UE_API void SnapshotLatentProperties(bool bIsFrozen);
+		UE_API void SnapshotLatentProperties(bool bIsFrozen, bool bIsFirstUpdate);
 
 		// Returns a trait pointer to the base of the trait stack.
 		FWeakTraitPtr GetBaseTraitPtr() const { return FWeakTraitPtr(NodeInstance, BaseTraitIndex); }

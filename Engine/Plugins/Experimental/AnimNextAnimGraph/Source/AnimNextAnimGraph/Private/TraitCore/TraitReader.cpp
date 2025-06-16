@@ -150,6 +150,7 @@ namespace UE::AnimNext
 					LatentHeader.bHasValidLatentProperties = false;
 					LatentHeader.bCanAllPropertiesFreeze = true;
 					LatentHeader.bAreAllPropertiesVariableAccesses = true;
+					LatentHeader.bAllLatentPropertiesOnBecomeRelevant = true;
 				}
 
 				if (NumLatentProperties == 0)
@@ -160,6 +161,7 @@ namespace UE::AnimNext
 				bool bHasValidLatentProperties = !!LatentHeader.bHasValidLatentProperties;
 				bool bCanAllPropertiesFreeze = !!LatentHeader.bCanAllPropertiesFreeze;
 				bool bAreAllPropertiesVariableAccesses = !!LatentHeader.bAreAllPropertiesVariableAccesses;
+				bool bAllLatentPropertiesOnBecomeRelevant = !!LatentHeader.bAllLatentPropertiesOnBecomeRelevant;
 
 				const FTraitRegistryHandle TraitHandle = TraitTemplate.GetRegistryHandle();
 				const FTrait* Trait = TraitRegistry.Find(TraitHandle);
@@ -172,6 +174,7 @@ namespace UE::AnimNext
 					uint16 RigVMIndex = MAX_uint16;
 					uint32 CurrentLatentPropertyOffset = 0;
 					bool bCanFreeze = true;
+					bool bOnBecomeRelevant = true;
 
 					if (Trait != nullptr)
 					{
@@ -188,6 +191,8 @@ namespace UE::AnimNext
 							RigVMIndex = Metadata.RigVMIndex;
 							CurrentLatentPropertyOffset = LatentPropertyOffset;
 							bCanFreeze = Metadata.bCanFreeze;
+							bOnBecomeRelevant = Metadata.bOnBecomeRelevant;
+							bAllLatentPropertiesOnBecomeRelevant &= Metadata.bOnBecomeRelevant;
 
 							bHasValidLatentProperties = true;
 							bCanAllPropertiesFreeze &= bCanFreeze;
@@ -198,12 +203,13 @@ namespace UE::AnimNext
 						}
 					}
 
-					LatentHandles[LatentPropertyIndex] = FLatentPropertyHandle(RigVMIndex, CurrentLatentPropertyOffset, bCanFreeze);
+					LatentHandles[LatentPropertyIndex] = FLatentPropertyHandle(RigVMIndex, CurrentLatentPropertyOffset, bCanFreeze, bOnBecomeRelevant);
 				}
 
 				LatentHeader.bHasValidLatentProperties = bHasValidLatentProperties;
 				LatentHeader.bCanAllPropertiesFreeze = bCanAllPropertiesFreeze;
 				LatentHeader.bAreAllPropertiesVariableAccesses = bAreAllPropertiesVariableAccesses;
+				LatentHeader.bAllLatentPropertiesOnBecomeRelevant = bAllLatentPropertiesOnBecomeRelevant;
 			}
 
 			// Set our final node instance data size that factors in our latent properties

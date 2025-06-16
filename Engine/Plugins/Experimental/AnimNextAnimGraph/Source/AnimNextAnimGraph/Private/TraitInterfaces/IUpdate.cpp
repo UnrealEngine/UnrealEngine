@@ -550,7 +550,8 @@ namespace UE::AnimNext
 				// When a trait stack is blending out, its properties are frozen by default
 				// unless a property opts to always update regardless.
 				const bool bIsFrozen = Entry->TraitState.IsBlendingOut();
-				Entry->TraitStack.SnapshotLatentProperties(bIsFrozen);
+				const bool bJustBecameRelevant = Entry->TraitState.IsNewlyRelevant();
+				Entry->TraitStack.SnapshotLatentProperties(bIsFrozen, bJustBecameRelevant);
 
 				const bool bImplementsIUpdate = Entry->TraitStack.GetInterface(Entry->UpdateTrait);
 
