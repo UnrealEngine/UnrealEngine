@@ -363,6 +363,9 @@
 		<!-- TechSoft -->
 		Engine/Binaries/ThirdParty/TechSoft/Win64/...
 
+		Engine/Binaries/DotNET/SwarmCommonUtils.dll
+		Engine/Binaries/DotNET/UnrealControls.dll
+		Engine/Binaries/DotNET/UnrealWindowsForms.deps.json
 	</Property>
 
 	<Property Name="CopyEditorExceptionsWin64" Value="$(CopyEditorExceptions)">
