@@ -795,7 +795,7 @@ static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuild
 		if (bNeedDownsample && bNeedClearTiles)
 		{
 			DownsampledClearTileListDataBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), DownsampledViewResInTiles.X * DownsampledViewResInTiles.Y), TEXT("SLW.DownsampledClearTileListDataBuffer"));
-			Result.TiledReflection.DownsampledClearTileListDataBufferSRV = GraphBuilder.CreateSRV(ClearTileListDataBuffer, PF_R32_UINT);
+			Result.TiledReflection.DownsampledClearTileListDataBufferSRV = GraphBuilder.CreateSRV(DownsampledClearTileListDataBuffer, PF_R32_UINT);
 		}
 
 		FRDGBufferUAVRef DrawIndirectParametersBufferUAV = GraphBuilder.CreateUAV(Result.TiledReflection.DrawIndirectParametersBuffer);
