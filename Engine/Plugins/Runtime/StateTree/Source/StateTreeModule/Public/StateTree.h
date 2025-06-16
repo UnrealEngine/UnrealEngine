@@ -359,14 +359,14 @@ private:
 	/** Default node instance data (e.g. evaluators, tasks). */
 	UPROPERTY()
 	FStateTreeInstanceData DefaultInstanceData;
-public:
+
 	/** Shared node instance data (e.g. conditions, considerations). */
 	UPROPERTY()
 	FStateTreeInstanceData SharedInstanceData;
 
 	mutable FTransactionallySafeRWLock PerThreadSharedInstanceDataLock;
 	mutable TArray<TSharedPtr<FStateTreeInstanceData>> PerThreadSharedInstanceData;
-private:
+	
 	/** List of names external data enforced by the schema, created at compilation. */
 	UPROPERTY()
 	TArray<FStateTreeExternalDataDesc> ContextDataDescs;
@@ -503,9 +503,6 @@ private:
 	void HandleRuntimeValidationPreGC();
 	void HandleRuntimeValidationPostGC();
 #endif
-
-public:
-	void LogSharedInstanceDataStatus() const;
 
 	friend struct FStateTreeInstance;
 	friend struct FStateTreeExecutionContext;

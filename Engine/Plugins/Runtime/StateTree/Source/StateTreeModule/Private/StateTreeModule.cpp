@@ -39,8 +39,6 @@
 
 #define LOCTEXT_NAMESPACE "StateTree"
 
-TArray<UStateTree*> FStateTreeModule::HackStateTreeAssets;
-
 #if WITH_EDITOR
 FStateTreeModule::FOnObjectsReinstanced FStateTreeModule::OnObjectsReinstanced;
 FStateTreeModule::FOnPIEEvent FStateTreeModule::OnPreBeginPIE;
@@ -94,90 +92,6 @@ FStateTreeModule::FStateTreeModule()
 			})))
 #endif // WITH_STATETREE_TRACE
 {
-}
-
-namespace UE::StateTree::Hack
-{
-	FDelegateHandle HackPreGCHandle;
-	FDelegateHandle HackPostGCHandle;
-	FDelegateHandle HackParentPreForkHandle;
-	FDelegateHandle HackPostForkHandle;
-
-	TArray<FWeakObjectPtr> HackWeakStateTreeAssets;
-	TArray<FWeakObjectPtr> HackWeakPerThreadStateTreeAssets;
-
-	void HandleHackPreGC()
-	{
-		UE_LOG(LogStateTree, Verbose, TEXT("Pre Garbage Collection."));
-		for (UStateTree* Spire : FStateTreeModule::HackStateTreeAssets)
-		{
-			HackWeakStateTreeAssets.Reset();
-			HackWeakPerThreadStateTreeAssets.Reset();
-			for (int32 Index = 0; Index < Spire->SharedInstanceData.Num(); ++Index)
-			{
-				if (Spire->SharedInstanceData.IsObject(Index))
-				{
-					HackWeakStateTreeAssets.Add(FWeakObjectPtr(Spire->SharedInstanceData.GetObject(Index)));
-				}
-			}
-			for (int32 ThreadIndex = 0; ThreadIndex < Spire->PerThreadSharedInstanceData.Num(); ThreadIndex)
-			{
-				for (int32 Index = 0; Index < Spire->PerThreadSharedInstanceData[ThreadIndex]->Num(); ++Index)
-				{
-					if (Spire->PerThreadSharedInstanceData[ThreadIndex]->IsObject(Index))
-					{
-						HackWeakPerThreadStateTreeAssets.Add(FWeakObjectPtr(Spire->PerThreadSharedInstanceData[ThreadIndex]->GetObject(Index)));
-					}
-				}
-			}
-			Spire->LogSharedInstanceDataStatus();
-		}
-	}
-
-	void HandleHackPostGC()
-	{
-		UE_LOG(LogStateTree, Verbose, TEXT("Post Garbage Collection."));
-
-		for (FWeakObjectPtr& Weak : HackWeakStateTreeAssets)
-		{
-			if (Weak.IsStale())
-			{
-				UE_LOG(LogStateTree, Error, TEXT("Object is stale in SharedInstanceData!"));
-			}
-		}
-		for (FWeakObjectPtr& Weak : HackWeakPerThreadStateTreeAssets)
-		{
-			if (Weak.IsStale())
-			{
-				UE_LOG(LogStateTree, Error, TEXT("Object is stale in PerThreadSharedInstanceData!"));
-			}
-		}
-		HackWeakStateTreeAssets.Reset();
-		HackWeakPerThreadStateTreeAssets.Reset();
-		for (UStateTree* Spire : FStateTreeModule::HackStateTreeAssets)
-		{
-			Spire->LogSharedInstanceDataStatus();
-		}
-	}
-
-	void HandleParentPreFork()
-	{
-		UE_LOG(LogStateTree, Verbose, TEXT("Parent Process Pre Fork."));
-		for (UStateTree* Spire : FStateTreeModule::HackStateTreeAssets)
-		{
-			Spire->LogSharedInstanceDataStatus();
-		}
-		
-	}
-
-	void HandleHackPostFork(EForkProcessRole ProcessRole)
-	{
-		UE_LOG(LogStateTree, Verbose, TEXT("%s Post Fork."), (ProcessRole == EForkProcessRole::Child) ? TEXT("Child Process") : TEXT("Parent Process"));
-		for (UStateTree* Spire : FStateTreeModule::HackStateTreeAssets)
-		{
-			Spire->LogSharedInstanceDataStatus();
-		}
-	}
 }
 
 void FStateTreeModule::StartupModule()
@@ -238,21 +152,10 @@ void FStateTreeModule::StartupModule()
 	 PreGCHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FStateTreeModule::HandlePreGC);
 	 PostGCHandle = FCoreUObjectDelegates::GetPostPurgeGarbageDelegate().AddRaw(this, &FStateTreeModule::HandlePostGC);
 #endif
-
-	 UE::StateTree::Hack::HackPreGCHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddStatic(&UE::StateTree::Hack::HandleHackPreGC);
-	 UE::StateTree::Hack::HackPostGCHandle = FCoreUObjectDelegates::GetPostPurgeGarbageDelegate().AddStatic(&UE::StateTree::Hack::HandleHackPostGC);
-
-	 UE::StateTree::Hack::HackParentPreForkHandle = FCoreDelegates::OnParentPreFork.AddStatic(&UE::StateTree::Hack::HandleParentPreFork);
-	 UE::StateTree::Hack::HackPostForkHandle = FCoreDelegates::OnPostFork.AddStatic(&UE::StateTree::Hack::HandleHackPostFork);
 }
 
 void FStateTreeModule::ShutdownModule()
 {
-	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(UE::StateTree::Hack::HackPreGCHandle);
-	FCoreUObjectDelegates::GetPostPurgeGarbageDelegate().Remove(UE::StateTree::Hack::HackPostGCHandle);
-	FCoreDelegates::OnParentPreFork.Remove(UE::StateTree::Hack::HackParentPreForkHandle);
-	FCoreDelegates::OnPostFork.Remove(UE::StateTree::Hack::HackPostForkHandle);
-
 #if WITH_STATETREE_DEBUG
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGCHandle);
 	FCoreUObjectDelegates::GetPostPurgeGarbageDelegate().Remove(PostGCHandle);

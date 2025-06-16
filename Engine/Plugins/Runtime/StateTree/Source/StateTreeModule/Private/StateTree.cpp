@@ -30,15 +30,9 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTree)
 
 const FGuid FStateTreeCustomVersion::GUID(0x28E21331, 0x501F4723, 0x8110FA64, 0xEA10DA1E);
-
-namespace UE::StateTree::Hack
-{
-	const FName StateTreeAssetName = "ST_Juno_Spire";
-}
-
 namespace UE::StateTree::Private
-{	
-	FCustomVersionRegistration GRegisterStateTreeCustomVersion(FStateTreeCustomVersion::GUID, FStateTreeCustomVersion::LatestVersion, TEXT("StateTreeAsset"));
+{
+FCustomVersionRegistration GRegisterStateTreeCustomVersion(FStateTreeCustomVersion::GUID, FStateTreeCustomVersion::LatestVersion, TEXT("StateTreeAsset"));
 }
 
 bool UStateTree::IsReadyToRun() const
@@ -131,11 +125,6 @@ TSharedPtr<FStateTreeInstanceData> UStateTree::GetSharedInstanceData() const
 		UE::TReadScopeLock ReadLock(PerThreadSharedInstanceDataLock);
 		if (ThreadIndex < PerThreadSharedInstanceData.Num())
 		{
-			if (UE::StateTree::Hack::StateTreeAssetName == GetFName())
-			{
-				UE_LOG(LogStateTree, Verbose, TEXT("%s status: Access PerThreadInstanceData[%d]."), *GetPathName(), ThreadIndex);
-				LogSharedInstanceDataStatus();
-			}
 			return PerThreadSharedInstanceData[ThreadIndex];
 		}
 	}
@@ -156,12 +145,6 @@ TSharedPtr<FStateTreeInstanceData> UStateTree::GetSharedInstanceData() const
 		TSharedPtr<FStateTreeInstanceData> SharedData = MakeShared<FStateTreeInstanceData>();
 		SharedData->CopyFrom(*NonConstThis, SharedInstanceData);
 		PerThreadSharedInstanceData.Add(SharedData);
-	}
-
-	if (UE::StateTree::Hack::StateTreeAssetName == GetFName())
-	{
-		UE_LOG(LogStateTree, Verbose, TEXT("%s status: Allocate PerThreadInstanceData[%d]."), *GetPathName(), ThreadIndex);
-		LogSharedInstanceDataStatus();
 	}
 
 	return PerThreadSharedInstanceData[ThreadIndex];
@@ -211,14 +194,6 @@ void UStateTree::PostInitProperties()
 		PostGCHandle = FStateTreeModule::OnPostRuntimeValidationInstanceData.AddUObject(this, &UStateTree::HandleRuntimeValidationPostGC);
 	}
 #endif
-
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		if (UE::StateTree::Hack::StateTreeAssetName == GetFName())
-		{
-			FStateTreeModule::HackStateTreeAssets.Add(this);
-		}
-	}
 }
 
 void UStateTree::BeginDestroy()
@@ -233,16 +208,6 @@ void UStateTree::BeginDestroy()
 	FStateTreeModule::OnPreRuntimeValidationInstanceData.Remove(PreGCHandle);
 	FStateTreeModule::OnPostRuntimeValidationInstanceData.Remove(PostGCHandle);
 #endif
-
-	if (UE::StateTree::Hack::StateTreeAssetName == GetFName())
-	{
-		UE_LOG(LogStateTree, Verbose, TEXT("%s status: Asset Begins Destroy."), *GetPathName());
-
-		if (!HasAnyFlags(RF_ClassDefaultObject))
-		{
-			FStateTreeModule::HackStateTreeAssets.RemoveSingleSwap(this);
-		}
-	}
 
 	Super::BeginDestroy();
 }
@@ -538,12 +503,6 @@ void UStateTree::PostLoad()
 	if (!Link())
 	{
 		UE_LOG(LogStateTree, Log, TEXT("%s failed to link. Asset will not be usable at runtime."), *GetPathName());
-	}
-
-	if (UE::StateTree::Hack::StateTreeAssetName == GetFName())
-	{
-		UE_LOG(LogStateTree, Verbose, TEXT("%s status: Asset Loaded."), *GetPathName());
-		LogSharedInstanceDataStatus();
 	}
 }
 
@@ -1677,77 +1636,3 @@ void UStateTree::HandleRuntimeValidationPostGC()
 	GCObjectDatas.Reset();
 }
 #endif
-
-void UStateTree::LogSharedInstanceDataStatus() const
-{
-	/** the index of Blueprint condition causing the crash */
-
-	// Log SharedInstanceData
-	UE_LOG(LogStateTree, Verbose,
-		TEXT("%s SharedInstanceData InstanceDataStorage Address: %p"),
-		*GetPathName(), &SharedInstanceData.GetStorage());
-	for (int32 Index = 0; Index < SharedInstanceData.Num(); ++Index)
-	{
-		// Log SharedInstanceDataObject
-		const FConstStructView ObjectWrapperStructView = SharedInstanceData.GetStruct(Index);
-		if (ObjectWrapperStructView.IsValid())
-		{
-			const FStateTreeInstanceObjectWrapper* ObjectWrapper = ObjectWrapperStructView.GetPtr<const FStateTreeInstanceObjectWrapper>();
-			if (ObjectWrapper && ObjectWrapper->InstanceObject)
-			{
-				UE_LOG(LogStateTree, Verbose,
-					TEXT("(%d) %s Object Wrapper struct memory in SharedInstanceData: %p\tObject memory: %p\tObject Class memory: %p"),
-					Index, *GetPathName(), ObjectWrapper, ObjectWrapper->InstanceObject.Get(), ObjectWrapper->InstanceObject->GetClass());
-			}
-			else if (!ObjectWrapper)
-			{
-				UE_LOG(LogStateTree, Verbose, TEXT("(%d) %s Object Wrapper struct memory is null in SharedInstanceData!"), Index, *GetPathName());
-			}
-			else
-			{
-				UE_LOG(LogStateTree, Verbose, TEXT("(%d) %s Object memory is null in SharedInstanceData!"), Index, *GetPathName());
-			}
-		}
-		else
-		{
-			UE_LOG(LogStateTree, Verbose, TEXT("(%d) %s ObjectWrapperStructView is invalid in SharedInstanceData!"), Index, *GetPathName());
-		}
-	}
-
-	for (int32 ThreadIndex = 0; ThreadIndex < PerThreadSharedInstanceData.Num(); ++ThreadIndex)
-	{
-		UE_LOG(LogStateTree, Verbose,
-			TEXT("(%d) %s PerThreadSharedInstanceData Num: %d\tData Address: %p\n"
-				"PerThreadSharedInstanceData[X] InstanceData Address: %p\tInstanceDataStorage Address: %p"),
-			ThreadIndex, *GetPathName(), PerThreadSharedInstanceData.Num(), PerThreadSharedInstanceData.GetData(),
-			PerThreadSharedInstanceData[ThreadIndex].Get(), &PerThreadSharedInstanceData[ThreadIndex]->GetStorage());
-
-		for (int32 Index = 0; Index < PerThreadSharedInstanceData[ThreadIndex]->Num(); ++Index)
-		{
-			// Log PerThreadSharedInstanceDataObject
-			const FConstStructView PerThreadObjectWrapperStructView = PerThreadSharedInstanceData[ThreadIndex]->GetStruct(Index);
-			if (PerThreadObjectWrapperStructView.IsValid())
-			{
-				const FStateTreeInstanceObjectWrapper* PerThreadObjectWrapper = PerThreadObjectWrapperStructView.GetPtr<const FStateTreeInstanceObjectWrapper>();
-				if (PerThreadObjectWrapper && PerThreadObjectWrapper->InstanceObject)
-				{
-					UE_LOG(LogStateTree, Verbose,
-						TEXT("(%d) %s Object Wrapper struct memory in PerThreadSharedInstanceData[X]: %p\tObject memory: %p\tObject Class memory: %p"),
-						Index, *GetPathName(), PerThreadObjectWrapper, PerThreadObjectWrapper->InstanceObject.Get(), PerThreadObjectWrapper->InstanceObject->GetClass());
-				}
-				else if (!PerThreadObjectWrapper)
-				{
-					UE_LOG(LogStateTree, Verbose, TEXT("(%d) %s Object struct memory is null in PerThreadSharedInstanceData[X]!"), Index, *GetPathName());
-				}
-				else
-				{
-					UE_LOG(LogStateTree, Verbose, TEXT("(%d) %s Object memory is null in PerThreadSharedInstanceData[X]!"), Index, *GetPathName());
-				}
-			}
-			else
-			{
-				UE_LOG(LogStateTree, Verbose, TEXT("(%d) %s PerThreadObjectWrapperStructView is invalid in PerThreadSharedInstanceData[X]!"), Index, *GetPathName());
-			}
-		}
-	}
-}
