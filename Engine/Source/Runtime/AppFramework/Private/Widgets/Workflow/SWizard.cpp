@@ -174,7 +174,7 @@ void SWizard::Construct( const FArguments& InArgs )
 				+ SUniformGridPanel::Slot(2,0)
 				[
 					// 'Finish' button
-					SNew(SButton)
+					SAssignNew(FinishButton, SButton)
 					.ButtonStyle(InArgs._FinishButtonStyle)
 					.TextStyle(InArgs._ButtonTextStyle)
 					.HAlign(HAlign_Center)
@@ -346,6 +346,11 @@ void SWizard::AdvanceToPage(int32 PageIndex)
 	}
 
 	ShowPage(PageIndex);
+}
+
+TSharedPtr<SWidget> SWizard::GetWidgetToFocusOnActivate()
+{
+	return FinishButton;
 }
 
 FReply SWizard::HandleNextButtonClicked()

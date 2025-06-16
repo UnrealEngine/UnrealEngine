@@ -45,6 +45,7 @@
 #include "Widgets/Input/SSegmentedControl.h"
 #include "ClassIconFinder.h"
 #include "SWarningOrErrorBox.h"
+#include "Dialog/DialogCommands.h"
 
 #define LOCTEXT_NAMESPACE "GameProjectGeneration"
 
@@ -781,22 +782,9 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-FReply SNewClassDialog::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+TSharedPtr<SWidget> SNewClassDialog::GetWidgetToFocusOnActivate()
 {
-	if (InKeyEvent.GetKey() == EKeys::Escape)
-	{
-		// Pressing Escape returns as if the user clicked Cancel
-		CancelClicked();
-		return FReply::Handled();
-	}
-	else if (InKeyEvent.GetKey() == EKeys::Enter)
-	{
-		// Pressing Enter move to the next page like a double-click or the Next button
-		OnParentClassItemDoubleClicked(TSharedPtr<FParentClassItem>());
-		return FReply::Handled();
-	}
-
-	return FReply::Unhandled();
+	return MainWizard->GetWidgetToFocusOnActivate();
 }
 
 void SNewClassDialog::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
@@ -1380,6 +1368,21 @@ TSharedRef<SWidget> SNewClassDialog::MakeWidgetForSelectedModuleCombo(TSharedPtr
 	Args.Add(TEXT("ModuleType"), FText::FromString(EHostType::ToString(Value->ModuleType)));
 	return SNew(STextBlock)
 		.Text(FText::Format(LOCTEXT("ModuleComboEntry", "{ModuleName} ({ModuleType})"), Args));
+}
+
+void SNewClassDialog::OnConfirmHotkeyPressed()
+{
+	// Advance to the name page
+	constexpr int32 NamePageIdx = 1;
+	if (MainWizard->CanShowPage(NamePageIdx))
+	{
+		MainWizard->ShowPage(NamePageIdx);
+	}
+	// Otherwise finish
+	else if (CanFinish())
+	{
+		FinishClicked();
+	}
 }
 
 FSlateColor SNewClassDialog::GetClassLocationTextColor(GameProjectUtils::EClassLocation InLocation) const

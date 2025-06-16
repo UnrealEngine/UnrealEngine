@@ -77,6 +77,7 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "Async/ParallelFor.h"
+#include "Dialog/SCustomDialog.h"
 
 #if WITH_LIVE_CODING
 #include "ILiveCodingModule.h"
@@ -1120,12 +1121,10 @@ void GameProjectUtils::OpenAddToProjectDialog(const FAddToProjectConfig& Config,
 		WindowTitle = InDomain == EClassDomain::Native ? LOCTEXT("AddCodeWindowHeader_Native", "Add C++ Class") : LOCTEXT("AddCodeWindowHeader_Blueprint", "Add Blueprint Class");
 	}
 
-	TSharedRef<SWindow> AddCodeWindow =
-		SNew(SWindow)
+	TSharedRef<SCustomDialog> AddCodeWindow =
+		SNew(SCustomDialog)
 		.Title( WindowTitle )
-		.ClientSize( WindowSize )
-		.SizingRule( ESizingRule::UserSized )
-		.SupportsMinimize(false) .SupportsMaximize(false);
+		.ClientSize( WindowSize );
 
 	TSharedRef<SNewClassDialog> NewClassDialog =
 		SNew(SNewClassDialog)
@@ -1141,6 +1140,9 @@ void GameProjectUtils::OpenAddToProjectDialog(const FAddToProjectConfig& Config,
 		.SyncContentBrowserToNewClass(Config._SyncContentBrowserToNewClass);
 
 	AddCodeWindow->SetContent( NewClassDialog );
+	AddCodeWindow->SetOnCancelHotkeyPressed(FExecuteAction::CreateSP(NewClassDialog, &SNewClassDialog::CancelClicked));
+	AddCodeWindow->SetOnConfirmHotkeyPressed(FExecuteAction::CreateSP(NewClassDialog, &SNewClassDialog::OnConfirmHotkeyPressed));
+	AddCodeWindow->SetWidgetToFocusOnActivate(NewClassDialog->GetWidgetToFocusOnActivate());
 
 	TSharedPtr<SWindow> ParentWindow = Config._ParentWindow;
 	if (!ParentWindow.IsValid())

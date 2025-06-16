@@ -90,10 +90,16 @@ public:
 	/** Constructs this widget with InArgs */
 	void Construct( const FArguments& InArgs );
 
-	/** Interpret Escape and Enter key press as Cancel or double-click/Next */
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	/** Get the widget to focus on activation */
+	TSharedPtr<SWidget> GetWidgetToFocusOnActivate();
 
 	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+
+	/** Handler for when cancel is clicked */
+	void CancelClicked();
+
+	/** Handler for when the Confirm hotkey is pressed */
+	void OnConfirmHotkeyPressed();
 
 private:
 
@@ -115,7 +121,7 @@ private:
 	/** Whether the document link anchor should be visible */
 	EVisibility GetDocLinkVisibility() const;
 	
-	/** Handler for when the seleted parent class's filename is clicked */
+	/** Handler for when the selected parent class's filename is clicked */
 	void OnEditCodeClicked();
 
 	/** Handler for when a parent class item is double clicked */
@@ -180,9 +186,6 @@ private:
 
 	/** Returns the text for the calculated source file name */
 	FText OnGetClassSourceFileText() const;
-
-	/** Handler for when cancel is clicked */
-	void CancelClicked();
 
 	/** Returns true if Finish is allowed */
 	bool CanFinish() const;

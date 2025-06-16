@@ -316,6 +316,9 @@ public:
 	/** Shows the page with the specified index, but preserves page history. */
 	APPFRAMEWORK_API void AdvanceToPage( int32 PageIndex );
 
+	/** Get the widget to focus on activation */
+	APPFRAMEWORK_API TSharedPtr<SWidget> GetWidgetToFocusOnActivate();
+
 public:
 
 	// SCompoundWidget interface
@@ -399,6 +402,8 @@ private:
 
 	// Whether to show the "Previous" and "Next" buttons
 	bool bShowHistoryButtons;
+
+	TSharedPtr<SWidget> FinishButton;
 
 private:
 
