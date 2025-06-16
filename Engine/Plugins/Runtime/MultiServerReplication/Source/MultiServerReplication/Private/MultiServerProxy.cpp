@@ -122,7 +122,7 @@ FNetworkGUID FProxyNetGUIDCache::LookupNetGUIDFromBackendCache(UObject *Object)
 					// This can occur when the proxy receives an RPC from the client with an RPC argument that is a static object reference. In this case the proxy 
 					// hasn't heard about this object from the game server yet so it wouldn't know the NetGUID. Since static object references use a path rather than
 					// a NetGUID the object will still be successfully found by the package map and forwarded to the game server.
-					UE_LOG(LogNetProxy, Log, TEXT("NetGUID: Static object %s in not in the shared NetGUID cache yet."), *Object->GetName());
+					UE_LOG(LogNetProxy, Verbose, TEXT("NetGUID: Static object %s in not in the shared NetGUID cache yet."), *Object->GetName());
 					return FNetworkGUID::GetDefault();
 				}
 			}
