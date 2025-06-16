@@ -99,7 +99,7 @@ private:
 	// NoTe: we don't need a full FCompactHeapPose, since we use StoredBoneContainer to cache the bone container
 	TArray<FTransform> StoredBones;
 	FBlendedHeapCurve StoredCurve;
-	UE::Anim::FHeapAttributeContainer StoredAttributes;
+	UE::Anim::FMeshAttributeContainer StoredAttributes;
 	// We need to store the bone container, in case we have a LOD swap during a blend that uses the stored pose.
 	FBoneContainer StoredBoneContainer;
 

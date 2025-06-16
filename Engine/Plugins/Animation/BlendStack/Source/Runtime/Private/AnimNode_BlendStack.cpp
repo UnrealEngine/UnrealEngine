@@ -164,7 +164,7 @@ void FBlendStackAnimPlayer::StorePoseContext(const FPoseContext& PoseContext)
 	}
 
 	StoredCurve.CopyFrom(PoseContext.Curve);
-	StoredAttributes.CopyFrom(PoseContext.CustomAttributes);
+	StoredAttributes.CopyFrom(PoseContext.CustomAttributes, PoseContext.Pose.GetBoneContainer());
 }
 
 bool FBlendStackAnimPlayer::HasValidPoseContext() const
@@ -230,9 +230,8 @@ void FBlendStackAnimPlayer::RestorePoseContext(FPoseContext& PoseContext) const
 	}
 	
 	PoseContext.Curve.CopyFrom(StoredCurve);
-	PoseContext.CustomAttributes.CopyFrom(StoredAttributes);
+	PoseContext.CustomAttributes.CopyFrom(StoredAttributes, PoseContext.Pose.GetBoneContainer());
 }
-
 
 // @todo: maybe implement copy/move constructors and assignment operator do so (or use a list instead of an array)
 // since we're making copies and moving this object in memory, we're using this method to set the MirrorNode SourceLinkNode when necessary
