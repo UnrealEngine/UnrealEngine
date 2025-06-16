@@ -379,7 +379,7 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 				.FillWidth( 1.0f )
 				.Padding( 6, 0 )
 				[
-					SNew( SBorder )
+					SAssignNew( ForceDeleteButton, SBorder )
 					.BorderImage( FAppStyle::GetBrush( "NoBorder" ) )
 					.Visibility( this, &SDeleteAssetsDialog::GetForceDeleteVisibility )
 					[
@@ -395,7 +395,7 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 					.BorderImage( FAppStyle::GetBrush( "NoBorder" ) )
 					.Visibility( this, &SDeleteAssetsDialog::GetDeleteVisibility )
 					[
-						SNew( SButton )
+						SAssignNew(DeleteButton, SButton )
 						.HAlign( HAlign_Center )
 						.Text( LOCTEXT( "Delete", "Delete" ) )
 						.ToolTipText( LOCTEXT( "DeleteTooltipText", "Perform the delete" ) )
@@ -583,20 +583,41 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildForceDeleteWidget()
 
 FReply SDeleteAssetsDialog::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
 {
-	if( InKeyEvent.GetKey() == EKeys::Escape )
-	{
-		if (TSharedPtr<SWindow> OwningWindow = ParentWindow.Pin())
-		{
-			OwningWindow->RequestDestroyWindow();
-		}
-		return FReply::Handled();
-	}
-
 	if ( ReferencerCommands->ProcessCommandBindings(InKeyEvent) )
 	{
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();
+}
+
+void SDeleteAssetsDialog::OnCancelHotkeyPressed()
+{
+	Cancel();
+}
+
+void SDeleteAssetsDialog::OnConfirmHotkeyPressed()
+{
+	// If we're already in the process of deleting, we don't want to do anything
+	if (DeleteModel->GetState() != FAssetDeleteModel::Finished)
+	{
+		return;
+	}
+
+	// If Force Delete is available, trigger that
+	if (CanForceDelete())
+	{
+		ForceDelete();
+	}
+	// Otherwise trigger the normal Delete
+	else
+	{
+		Delete();
+	}
+}
+
+TSharedPtr<SWidget> SDeleteAssetsDialog::GetWidgetToFocusOnActivate()
+{
+	return CanForceDelete() ? ForceDeleteButton : DeleteButton;
 }
 
 EActiveTimerReturnType SDeleteAssetsDialog::TickDeleteModel( double InCurrentTime, float InDeltaTime )

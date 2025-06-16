@@ -54,6 +54,15 @@ public:
 
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 
+	// Function to be hooked up to the Cancel hotkey (Escape) for the dialog window
+	void OnCancelHotkeyPressed();
+
+	// Function to be hooked up to the Confirm hotkey (Enter) for the dialog window
+	void OnConfirmHotkeyPressed();
+
+	// Function to get the appropriate widget to focus when the parent window is activated
+	TSharedPtr<SWidget> GetWidgetToFocusOnActivate();
+
 private:
 	TSharedRef<SWidget> CreateThumbnailWidget();
 	TSharedRef<SWidget> MakeAssetViewForReferencerAssets();
@@ -155,6 +164,8 @@ private:
 	TSharedPtr< SBorder > AssetReferenceNameBorderWidget;
 	TSharedPtr< SComboButton > ConsolidationPickerComboButton;
 	TSharedPtr< SCheckBox > DeleteSourceFilesCheckbox;
+	TSharedPtr<SWidget> ForceDeleteButton;
+	TSharedPtr<SWidget> DeleteButton;
 
 	/** The selected asset we're going to consolidate the would be deleted assets into. */
 	FAssetData ConsolidationAsset;

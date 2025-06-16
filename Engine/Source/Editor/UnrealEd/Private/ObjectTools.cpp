@@ -3134,9 +3134,10 @@ namespace ObjectTools
 			const FVector2D DEFAULT_WINDOW_SIZE = FVector2D( 600, 700 );
 
 			/** Create the window to host our package dialog widget */
-			TSharedRef< SWindow > DeleteAssetsWindow = SNew( SWindow )
-				.Title( FText::FromString( "Delete Assets" ) )
-				.ClientSize( DEFAULT_WINDOW_SIZE );
+			TSharedRef<SCustomDialog> DeleteAssetsWindow = SNew(SCustomDialog)
+				.Title(FText::FromString("Delete Assets"))
+				.ClientSize(DEFAULT_WINDOW_SIZE)
+				.AutoCloseOnButtonPress(false);
 
 			/** Set the content of the window to our package dialog widget */
 			TSharedRef< SDeleteAssetsDialog > DeleteDialog =
@@ -3144,6 +3145,9 @@ namespace ObjectTools
 				.ParentWindow( DeleteAssetsWindow );
 
 			DeleteAssetsWindow->SetContent( DeleteDialog );
+			DeleteAssetsWindow->SetOnCancelHotkeyPressed(FExecuteAction::CreateSP(DeleteDialog, &SDeleteAssetsDialog::OnCancelHotkeyPressed));
+			DeleteAssetsWindow->SetOnConfirmHotkeyPressed(FExecuteAction::CreateSP(DeleteDialog, &SDeleteAssetsDialog::OnConfirmHotkeyPressed));
+			DeleteAssetsWindow->SetGetWidgetToFocusOnActivate(FGetFocusWidget::CreateSP(DeleteDialog, &SDeleteAssetsDialog::GetWidgetToFocusOnActivate));
 
 			/** Show the package dialog window as a modal window */
 			GEditor->EditorAddModalWindow( DeleteAssetsWindow );
