@@ -165,28 +165,28 @@ struct FChaosPathedMovementModeDebugData : public FMoverDataStructBase
 	FChaosPathedMovementState PostSimMoveState;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FVector PreviousRelativeTranslation;
+	FVector PreviousRelativeTranslation = FVector::ZeroVector;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FRotator PreviousRelativeRotation;
+	FRotator PreviousRelativeRotation = FRotator::ZeroRotator;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FVector PreviousWorldTranslation;
+	FVector PreviousWorldTranslation = FVector::ZeroVector;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FRotator PreviousWorldRotation;
+	FRotator PreviousWorldRotation = FRotator::ZeroRotator;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FVector NewRelativeTranslation;
+	FVector NewRelativeTranslation = FVector::ZeroVector;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FRotator NewRelativeRotation;
+	FRotator NewRelativeRotation = FRotator::ZeroRotator;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FVector NewWorldTranslation;
+	FVector NewWorldTranslation = FVector::ZeroVector;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FRotator NewWorldRotation;
+	FRotator NewWorldRotation = FRotator::ZeroRotator;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
 	bool bPlaybackStartedThisFrame = false;

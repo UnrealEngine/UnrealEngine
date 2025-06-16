@@ -27,27 +27,27 @@ public:
 
 	/** Height of the modified capsule */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
-	float ModifiedCapsuleHalfHeight;
+	float ModifiedCapsuleHalfHeight = 60.0f;
 
 	/** Radius of the modified capsule */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
-	float ModifiedCapsuleRadius;
+	float ModifiedCapsuleRadius = 30.0f;
 
 	/** Ground clearance of the modified capsule */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
-	float ModifiedCapsuleGroundClearance;
+	float ModifiedCapsuleGroundClearance = 10.0f;
 
 	/** Height of the default unmodified capsule */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
-	float DefaultCapsuleHalfHeight;
+	float DefaultCapsuleHalfHeight = 80.0f;
 
 	/** Radius of the default unmodified capsule */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
-	float DefaultCapsuleRadius;
+	float DefaultCapsuleRadius = 30.0f;
 
 	/** Ground clearance of the default unmodified capsule */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
-	float DefaultCapsuleGroundClearance;
+	float DefaultCapsuleGroundClearance = 10.0f;
 
 	/** Override Max Speed */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
