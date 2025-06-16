@@ -17,7 +17,6 @@
 #include "ContentBrowserItemPath.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/ObjectSaveContext.h"
-#include "Containers/ConsumeAllMpmcQueue.h"
 #include "Factories/Factory.h"
 #include "HAL/FileManager.h"
 #include "Editor.h"
@@ -3340,41 +3339,23 @@ void UContentBrowserAssetDataSource::OnAssetsAdded(TConstArrayView<FAssetData> I
 	LLM_SCOPE_BYNAME(TEXT("UContentBrowserAssetDataSource"))
 
 	FAssetPropertyTagCache& Cache = FAssetPropertyTagCache::Get();
-
-	struct FUpdate
+	for (const FAssetData& InAssetData : InAssets)
 	{
-		int32 Index;
-		FContentBrowserItemDataUpdate ItemDataUpdate;
-	};
-	UE::TConsumeAllMpmcQueue<FUpdate> Updates;
+		UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetsAdded: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 
-	ParallelFor(InAssets.Num(),
-		[this, &Cache, &InAssets, &Updates](int32 Index)
+		if (InAssetData.GetOptionalOuterPathName().IsNone())
 		{
-			const FAssetData& InAssetData = InAssets[Index];
-			UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetsAdded: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
-
-			if (InAssetData.GetOptionalOuterPathName().IsNone())
-			{
-				Cache.TryCacheClass(InAssetData.AssetClassPath);
-			}
-
-			if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
-			{
-				Updates.ProduceItem(Index, FContentBrowserItemDataUpdate::MakeItemAddedUpdate(CreateAssetFileItem(InAssetData)));
-			}
+			Cache.TryCacheClass(InAssetData.AssetClassPath);
 		}
-	);
 
-	Updates.ConsumeAllLifo(
-		[this, &InAssets](FUpdate&& Update)
+		if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 		{
 			// The owner folder of this asset is no longer considered empty
-			OnPathPopulated(InAssets[Update.Index]);
+			OnPathPopulated(InAssetData);
 
-			QueueItemDataUpdate(MoveTemp(Update.ItemDataUpdate));
+			QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemAddedUpdate(CreateAssetFileItem(InAssetData)));
 		}
-	);
+	}
 }
 
 void UContentBrowserAssetDataSource::OnAssetRemoved(const FAssetData& InAssetData)
