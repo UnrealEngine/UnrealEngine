@@ -2159,6 +2159,12 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	{
 		EnableScreenSaver( false );
 	}
+	
+	// enforce disabling screen saver when it's requested from commandline
+	if (FParse::Param(FCommandLine::Get(), TEXT("keepscreenawake")))
+	{
+		FPlatformApplicationMisc::ControlScreensaver(FPlatformApplicationMisc::EScreenSaverAction::Disable);
+	}
 
 	if (!IsRunningDedicatedServer() && !IsRunningCommandlet())
 	{

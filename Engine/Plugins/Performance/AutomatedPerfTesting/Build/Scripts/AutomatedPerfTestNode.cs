@@ -785,8 +785,11 @@ namespace AutomatedPerfTest
 			// the controller will be added by the subclasses
 
 			ClientRole.CommandLineParams.AddOrAppendParamValue("logcmds", "LogHttp Verbose, LogAutomatedPerfTest Verbose");
+
+			// force the screen to stay awake during the test
+			ClientRole.CommandLineParams.Add("keepscreenawake");
 			
-			ClientRole.CommandLineParams.Add("-deterministic");
+			ClientRole.CommandLineParams.Add("deterministic");
 
 			Log.Info("AutomatedPerfTestNode<>.GetConfiguration(): Config.DoFPSChart={0}, Config.DoCSVProfiler={1}, Config.DoVideoCapture={2}, Config.DoInsightsTrace={3}, Config.DoLLM={4}", 
 				Config.DoFPSChart, Config.DoCSVProfiler, Config.DoVideoCapture, Config.DoInsightsTrace, Config.DoLLM);
