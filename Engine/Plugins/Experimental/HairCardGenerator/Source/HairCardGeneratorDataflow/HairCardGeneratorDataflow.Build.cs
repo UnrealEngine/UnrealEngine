@@ -23,9 +23,11 @@ namespace UnrealBuildTool.Rules
 					"DataflowNodes",
 					"HairStrandsCore",
 					"HairStrandsDataflow",
+					"HairStrandsEditor",
 					"HairCardGeneratorEditor",
 					"HairCardGeneratorFramework",
 					"Engine",
+					"GeometryCore"
 				}
 			);
 		}

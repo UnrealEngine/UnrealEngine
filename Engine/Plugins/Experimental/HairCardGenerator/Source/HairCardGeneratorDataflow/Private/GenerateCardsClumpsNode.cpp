@@ -4,6 +4,9 @@
 #include "GroomCollectionFacades.h"
 #include "HairCardGeneratorEditorModule.h"
 #include "Dataflow/DataflowDebugDrawInterface.h"
+#include "Dataflow/DataflowDebugDrawObject.h"
+#include "Dataflow/DataflowRenderingViewMode.h"
+#include "Generators/MinimalBoxMeshGenerator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateCardsClumpsNode)
 
@@ -30,7 +33,7 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 						{
 							if((OverideSettings.FilterName != NAME_None && FilterSettings->GetFilterName() == OverideSettings.FilterName) || OverideSettings.FilterName == NAME_None)
 							{
-								FilterSettings->TargetNumberOfCards = OverideSettings.NumCards;
+								FilterSettings->TargetNumberOfCards = OverideSettings.NumCards * 3;
 								FilterSettings->MaxNumberOfFlyaways = OverideSettings.NumFlyaways;
 							}
 						}

@@ -28,23 +28,25 @@ namespace UE::CardGen::Private
 		virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State) override;
 		virtual void ComputeVertexColors(const FManagedArrayCollection& Collection, const int32 CardIndex, TArray<FLinearColor>& VertexColors) const {}
 	};
-
-	class FCardsClumpsRenderingCallbacks : public UE::Groom::FGroomStrandsRenderingCallbacks
+	
+	class FCardsClumpsRenderingCallbacks : public Dataflow::FRenderingFactory::ICallbackInterface
 	{
-	public :
-		static Dataflow::FRenderKey RenderKey;
+		public :
+			static Dataflow::FRenderKey RenderKey;
 		
-	private:
+	protected:
 
 		virtual Dataflow::FRenderKey GetRenderKey() const override
 		{
 			return RenderKey;
 		}
-		
-		virtual void ComputeVertexColors(const UE::Groom::FGroomStrandsFacade& StrandsFacade, TArray<FLinearColor>& VertexColors) const override;
-		
-		/** Get the group attribute used to create each geometry groups */
-		virtual int32 GetGroupAttribute(const UE::Groom::FGroomStrandsFacade& StrandsFacade, FString& GroupAttribute, FString& GroupName) const override;
+
+		virtual bool CanRender(const Dataflow::IDataflowConstructionViewMode& ViewMode) const override
+		{
+			return (ViewMode.GetName() == Dataflow::FDataflowConstruction3DViewMode::Name);
+		}
+
+		virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State) override;
 	};
 
 	class FCardsTextureRenderingCallbacks : public FCardsGeometryRenderingCallbacks
