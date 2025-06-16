@@ -67,7 +67,7 @@ public:
 	};
 
 public:
-	FJavaAndroidMediaPlayer(bool swizzlePixels, bool vulkanRenderer, bool needTrackInfo);
+	FJavaAndroidMediaPlayer(bool swizzlePixels, bool vulkanRenderer, bool needTrackInfo, bool forceBitmapRenderLegacy = false);
 	virtual ~FJavaAndroidMediaPlayer();
 	int32 GetDuration();
 	void Reset();

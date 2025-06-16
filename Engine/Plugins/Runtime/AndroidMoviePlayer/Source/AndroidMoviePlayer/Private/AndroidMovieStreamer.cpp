@@ -28,10 +28,7 @@ FAndroidMediaPlayerStreamer::FAndroidMediaPlayerStreamer()
 	: JavaMediaPlayer(nullptr)
 	, CurrentPosition(-1)
 {
-	JavaMediaPlayer = MakeShareable(new FJavaAndroidMediaPlayer(false, FAndroidMisc::ShouldUseVulkan(), false));
-	// temp hack for restoring the feature of loading movie
-	extern bool ForceAndroidBitmapRendererLegacy;
-	ForceAndroidBitmapRendererLegacy = true;
+	JavaMediaPlayer = MakeShareable(new FJavaAndroidMediaPlayer(false, FAndroidMisc::ShouldUseVulkan(), false, true));
 	MovieViewport = MakeShareable(new FMovieViewport());
 }
 

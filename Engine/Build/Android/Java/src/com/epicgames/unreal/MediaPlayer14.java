@@ -853,7 +853,7 @@ public class MediaPlayer14
 			BitmapRendererImageReader.FrameData data = mBitmapRenderer.updateFrameData(updateParam);
 
 			WaitOnBitmapRender = false;
-			return data.binaryBuffer;
+			return data != null ? data.binaryBuffer : null;
 		}
 		else
 		{
