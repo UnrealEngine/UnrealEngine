@@ -14,7 +14,6 @@
 
 #if !WITH_EDITOR
 #include "AudioInsightsComponent.h"
-#include "Views/MixerSourceDashboardViewFactory.h"
 #include "Views/SoundDashboardViewFactory.h"
 #include "Views/SoundPlotsDashboardViewFactory.h"
 #include "Views/VirtualLoopDashboardViewFactory.h"
@@ -48,7 +47,6 @@ namespace UE::Audio::Insights
 			TSharedRef<FSoundPlotsDashboardViewFactory> PlotsDashboard = MakeShared<FSoundPlotsDashboardViewFactory>();
 
 			DashboardFactory->RegisterViewFactory(SoundsDashboard);
-			DashboardFactory->RegisterViewFactory(MakeShared<FMixerSourceDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FVirtualLoopDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(PlotsDashboard);
 
