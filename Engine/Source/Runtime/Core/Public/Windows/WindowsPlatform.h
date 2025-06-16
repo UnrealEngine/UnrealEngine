@@ -11,7 +11,7 @@
 #elif defined(__clang__)
 	#include "Clang/ClangPlatform.h"
 #else
-	#include "MSVC/MSVCPlatform.h"
+	#include "Microsoft/MSVCPlatform.h"
 #endif
 
 #if WINVER <= 0x600
