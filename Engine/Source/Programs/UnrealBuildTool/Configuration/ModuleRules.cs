@@ -1302,6 +1302,11 @@ namespace UnrealBuildTool
 		public List<string> PublicDefinitions = new();
 
 		/// <summary>
+		/// AutoRTFM external open -> closed mapping files
+		/// </summary>
+		public List<string> AutoRTFMExternalMappingFiles = new();
+
+		/// <summary>
 		/// Append (or create)
 		/// </summary>
 		/// <param name="definition"></param>

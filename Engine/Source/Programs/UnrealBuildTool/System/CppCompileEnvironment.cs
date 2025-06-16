@@ -338,6 +338,11 @@ namespace UnrealBuildTool
 		public bool bEnableAutoRTFMVerification = false;
 
 		/// <summary>
+		/// AutoRTFM external open -> closed mapping files
+		/// </summary>
+		public HashSet<FileItem> AutoRTFMExternalMappingFiles = new();
+
+		/// <summary>
 		/// Whether we should run an extra LLVM verification pass after the AutoRTFM compiler pass.
 		/// </summary>
 		public bool bAutoRTFMVerify = false;
@@ -844,6 +849,7 @@ namespace UnrealBuildTool
 			bUseAutoRTFMCompiler = Other.bUseAutoRTFMCompiler;
 			bDisableAutoRTFMInstrumentation = Other.bDisableAutoRTFMInstrumentation;
 			bEnableAutoRTFMVerification = Other.bEnableAutoRTFMVerification;
+			AutoRTFMExternalMappingFiles = new HashSet<FileItem>(Other.AutoRTFMExternalMappingFiles);
 			bAutoRTFMVerify = Other.bAutoRTFMVerify;
 			bAutoRTFMClosedStaticLinkage = Other.bAutoRTFMClosedStaticLinkage;
 			bCodeCoverage = Other.bCodeCoverage;

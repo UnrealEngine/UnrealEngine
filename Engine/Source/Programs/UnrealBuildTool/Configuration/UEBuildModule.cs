@@ -206,6 +206,11 @@ namespace UnrealBuildTool
 		public HashSet<FileItem> NatvisFiles = new();
 
 		/// <summary>
+		/// AutoRTFM function-map definition files
+		/// </summary>
+		public HashSet<FileItem> PublicAutoRTFMExternalMappingFiles = new();
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="Rules">Rules for this module</param>
@@ -230,6 +235,7 @@ namespace UnrealBuildTool
 			PublicSystemLibraries = HashSetFromOptionalEnumerableStringParameter(Rules.PublicSystemLibraries);
 			PublicFrameworks = HashSetFromOptionalEnumerableStringParameter(Rules.PublicFrameworks);
 			PublicWeakFrameworks = HashSetFromOptionalEnumerableStringParameter(Rules.PublicWeakFrameworks);
+			PublicAutoRTFMExternalMappingFiles = new HashSet<FileItem>(Rules.AutoRTFMExternalMappingFiles.Select(x => FileItem.GetItemByPath(x)));
 
 			foreach (string LibraryName in PublicAdditionalLibraries)
 			{
@@ -638,6 +644,7 @@ namespace UnrealBuildTool
 			HashSet<DirectoryReference> ModuleInterfacePaths,
 			List<string> Definitions,
 			List<UEBuildFramework> AdditionalFrameworks,
+			HashSet<FileItem> AutoRTFMExternalMappingFiles,
 			List<FileItem> AdditionalPrerequisites,
 			bool bLegacyPublicIncludePaths,
 			bool bLegacyParentIncludePaths
@@ -715,6 +722,8 @@ namespace UnrealBuildTool
 					}
 				}
 			}
+
+			AutoRTFMExternalMappingFiles.UnionWith(PublicAutoRTFMExternalMappingFiles);
 		}
 
 		/// <summary>
@@ -726,6 +735,7 @@ namespace UnrealBuildTool
 			HashSet<DirectoryReference> ModuleInterfacePaths,
 			List<string> Definitions,
 			List<UEBuildFramework> AdditionalFrameworks,
+			HashSet<FileItem> AutoRTFMExternalMappingFiles,
 			List<FileItem> AdditionalPrerequisites,
 			bool bWithLegacyPublicIncludePaths,
 			bool bWithLegacyParentIncludePaths
@@ -741,7 +751,7 @@ namespace UnrealBuildTool
 			// Now set up the compile environment for the modules in the original order that we encountered them
 			foreach (UEBuildModule Module in ModuleToIncludePathsOnlyFlag.Keys)
 			{
-				Module.AddModuleToCompileEnvironment(this, Binary, IncludePaths, SystemIncludePaths, ModuleInterfacePaths, Definitions, AdditionalFrameworks, AdditionalPrerequisites, bWithLegacyPublicIncludePaths, bWithLegacyParentIncludePaths);
+				Module.AddModuleToCompileEnvironment(this, Binary, IncludePaths, SystemIncludePaths, ModuleInterfacePaths, Definitions, AdditionalFrameworks, AutoRTFMExternalMappingFiles, AdditionalPrerequisites, bWithLegacyPublicIncludePaths, bWithLegacyParentIncludePaths);
 			}
 		}
 
@@ -1495,6 +1505,8 @@ namespace UnrealBuildTool
 			ExportJsonStringArray(Writer, "PublicWeakFrameworks", PublicWeakFrameworks);
 			ExportJsonStringArray(Writer, "PublicDelayLoadDLLs", PublicDelayLoadDLLs);
 			ExportJsonStringArray(Writer, "PublicDefinitions", PublicDefinitions);
+
+			ExportJsonStringArray(Writer, "AutoRTFMExternalMappingFiles", PublicAutoRTFMExternalMappingFiles.Select(x => x.FullName));
 
 			Writer.WriteArrayStart("CircularlyReferencedModules");
 			foreach (string ModuleName in Rules.CircularlyReferencedDependentModules)

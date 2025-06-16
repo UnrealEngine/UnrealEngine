@@ -776,6 +776,9 @@ namespace UnrealBuildTool
 			{
 				if (Module.Binary == null || Module.Binary == this)
 				{
+					// Add the module's AutoRTFM external mapping files to the compile environment
+					BinaryCompileEnvironment.AutoRTFMExternalMappingFiles.UnionWith(Module.PublicAutoRTFMExternalMappingFiles);
+
 					// Compile each module.
 					Logger.LogTrace("Compile module: {ModuleName}", Module.Name);
 					List<FileItem> LinkInputFiles = Module.Compile(Target, ToolChain, BinaryCompileEnvironment, WorkingSet, Graph, Logger);

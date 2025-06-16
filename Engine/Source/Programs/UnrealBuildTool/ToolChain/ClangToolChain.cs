@@ -1285,18 +1285,24 @@ namespace UnrealBuildTool
 			Action CompileAction = Graph.CreateAction(ActionType.Compile);
 			CompileAction.RootPaths = CompileEnvironment.RootPaths;
 
-			// If we are using the AutoRTFM compiler, we make the compile action depend on the version of the compiler itself.
-			// This lets us update the compiler (which might not cause a version update of the compiler, which instead tracks
-			// the LLVM versioning scheme that Clang uses), but ensure that we rebuild the source if the compiler has changed.
-			if (CompileEnvironment.bUseAutoRTFMCompiler)
-			{
-				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Info.Clang));
-			}
-
 			CompileAction.Weight = CompileActionWeight;
 
 			// copy the global arguments into the file arguments, so GetCompileArguments_FileType can remove entries if needed (special case but can be important)
 			List<string> FileArguments = new(GlobalArguments);
+
+			// If we are using the AutoRTFM compiler, we make the compile action depend on the version of the compiler itself.
+			// This lets us update the compiler (which might not cause a version update of the compiler, which instead tracks
+			// the LLVM versioning scheme that Clang uses), but ensure that we rebuild the source if the compiler has changed.
+			// AutoRTFM also depends on external mapping files, which requires a full rebuild when changed.
+			if (CompileEnvironment.bUseAutoRTFMCompiler)
+			{
+				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Info.Clang));
+				foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
+				{
+					CompileAction.PrerequisiteItems.Add(File);
+					FileArguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
+				}
+			}
 
 			// Add C or C++ specific compiler arguments and get the target file so we can get the correct output path.
 			FileItem TargetFile = GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, FileArguments, CompileAction, Result);

@@ -2171,12 +2171,18 @@ namespace UnrealBuildTool
 					// If we are using the AutoRTFM compiler, we make the compile action depend on the version of the compiler itself.
 					// This lets us update the compiler (which might not cause a version update of the compiler, which instead tracks
 					// the LLVM versioning scheme that Clang uses), but ensure that we rebuild the source if the compiler has changed.
+					// AutoRTFM also depends on external mapping files, which requires a full rebuild when changed.
 					if (CompileEnvironment.bUseAutoRTFMCompiler)
 					{
 						FileReference? CompilerPath = GetCppCompilerPath();
 						if (null != CompilerPath)
 						{
 							CompileAction.AdditionalPrerequisiteItems.Add(FileItem.GetItemByFileReference(CompilerPath));
+							foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
+							{
+								CompileAction.AdditionalPrerequisiteItems.Add(File);
+								CompileAction.Arguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
+							}
 						}
 					}
 				}
