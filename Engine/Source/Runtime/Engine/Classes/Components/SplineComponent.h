@@ -367,6 +367,9 @@ public:
 	ENGINE_API FSpline GetSpline() const;
 	ENGINE_API void SetSpline(const FSpline& InSpline);
 	ENGINE_API void SetSpline(const FSplineCurves& InSplineCurves);
+
+	UE_EXPERIMENTAL(5.7, TEXT("Spline change notification is experimental while the API is under active development."))
+	FSimpleMulticastDelegate& GetOnSplineSet() { return OnSplineSet; }
 	
 	/** Reset all spline data to match the current state of SplineCurves */
 	void SynchronizeSplines() { SetSpline(WarninglessSplineCurves()); }
@@ -961,6 +964,8 @@ protected:
 
 	/** Returns the length of the specified spline segment up to the parametric value given */
 	ENGINE_API float GetSegmentLength(const int32 Index, const float Param = 1.0f) const;
+
+	FSimpleMulticastDelegate OnSplineSet;
 	
 private:
 	

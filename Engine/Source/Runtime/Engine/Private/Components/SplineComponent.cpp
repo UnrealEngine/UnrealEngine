@@ -2590,12 +2590,16 @@ void USplineComponent::SetSpline(const FSpline& InSpline)
 {
 	WarninglessSplineCurves() = FSplineCurves::FromSplineInterface(InSpline);
 	Spline = InSpline;
+	
+	OnSplineSet.Broadcast();
 }
 
 void USplineComponent::SetSpline(const FSplineCurves& InSplineCurves)
 {
 	WarninglessSplineCurves() = InSplineCurves;
 	Spline = InSplineCurves;
+
+	OnSplineSet.Broadcast();
 }
 
 int32 USplineComponent::GetVersion() const
