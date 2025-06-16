@@ -98,7 +98,7 @@ namespace uba
 			ProcessStatus_Skipped,
 		};
 
-		void ThreadLoop();
+		UBA_NOINLINE void ThreadLoop();
 		void SkipAllQueued();
 		void Cleanup();
 		void RemoteProcessReturned(Process& process);
