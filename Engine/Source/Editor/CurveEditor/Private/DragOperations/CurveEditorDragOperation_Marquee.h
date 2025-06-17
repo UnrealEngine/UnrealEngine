@@ -7,7 +7,7 @@
 #include "ICurveEditorDragOperation.h"
 #include "Layout/SlateRect.h"
 #include "Math/Vector2D.h"
-#include "Modification/Utils/ScopedSelectionTransaction.h"
+#include "Modification/Utils/ScopedSelectionChange.h"
 
 class FCurveEditor;
 class FSlateWindowElementList;
@@ -30,7 +30,7 @@ public:
 private:
 
 	/** Makes this change undo / redo able. */
-	const UE::CurveEditor::FScopedSelectionTransaction SelectionChange;
+	const UE::CurveEditor::FScopedSelectionChange SelectionChange;
 
 	/** The current marquee rectangle */
 	FSlateRect Marquee;

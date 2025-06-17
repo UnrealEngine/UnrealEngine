@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CurveEditorSelection.h"
-#include "Modification/Utils/SelectionChangeUtils.h"
+#include "Modification/Selection/SelectionChangeUtils.h"
 
 namespace UE::CurveEditor::KeySelection 
 {

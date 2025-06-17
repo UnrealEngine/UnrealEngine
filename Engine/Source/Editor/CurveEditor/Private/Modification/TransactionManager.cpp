@@ -3,6 +3,7 @@
 #include "Modification/TransactionManager.h"
 
 #include "CurveEditorTransactionObject.h"
+#include "ScopedTransaction.h"
 #include "Misc/ITransaction.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -15,9 +16,11 @@ FTransactionManager::FTransactionManager(TWeakPtr<FCurveEditor> InCurveEditor)
 	DummyTransactionObject->OwningCurveEditor = MoveTemp(InCurveEditor);
 }
 
-void FTransactionManager::AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange) const
+void FTransactionManager::AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange, const FText& InDescription) const
 {
-	if (ensureAlways(GUndo) && ensure(DummyTransactionObject) && ensure(InChange))
+	FScopedTransaction Transaction(InDescription);
+	if (GUndo // GUndo can be reset by external systems, e.g. during world tear down.
+		&& ensure(DummyTransactionObject) && ensure(InChange))
 	{
 		GUndo->StoreUndo(DummyTransactionObject, MoveTemp(InChange));
 		OnCommandAppendedDelegate.Broadcast(*InChange);

@@ -4,7 +4,7 @@
 
 #include "CurveEditorSelection.h"
 #include "CurveEditorSelectionPrivate.h"
-#include "Modification/Changes/SelectionDeltaChange.h"
+#include "Modification/Selection/SelectionDeltaChange.h"
 
 #include <type_traits>
 

@@ -20,7 +20,7 @@
 #include "Sequencer.h"
 #include "SequencerCommands.h"
 #include "Menus/SequencerToolbarUtils.h"
-#include "Modification/Utils/ScopedSelectionTransaction.h"
+#include "Modification/Utils/ScopedSelectionChange.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Tree/SCurveEditorTree.h"
 #include "Tree/SCurveEditorTreeFilterStatusBar.h"
@@ -627,9 +627,15 @@ void FCurveEditorExtension::RequestSyncSelection()
 
 	// Key selection supports undo. If RequestSyncSelection is called as part of an ongoing transaction, record the key selection change for undo.
 	const bool bShouldRecord = GUndo != nullptr;
-	TSharedPtr<CurveEditor::FScopedSelectionTransaction> SelectionChange = MakeShared<CurveEditor::FScopedSelectionTransaction>(CurveEditorModel, bShouldRecord);
+	// The current transaction needs to be extended until next tick...
+	TSharedPtr<FScopedTransaction> Transaction = bShouldRecord
+		? MakeShared<FScopedTransaction>(FText::GetEmpty(), bShouldRecord).ToSharedPtr() : nullptr;
+	// ... at which point we'll diff the changes.
+	TSharedPtr<CurveEditor::FScopedSelectionChange> SelectionChange = bShouldRecord
+		? MakeShared<CurveEditor::FScopedSelectionChange>(CurveEditorModel).ToSharedPtr() : nullptr;
 	
-	GEditor->GetTimerManager()->SetTimerForNextTick([WeakRootViewModel, SelectionChange = MoveTemp(SelectionChange)]() mutable
+	GEditor->GetTimerManager()->SetTimerForNextTick(
+	[WeakRootViewModel, Transaction = MoveTemp(Transaction), SelectionChange = MoveTemp(SelectionChange)]() mutable
 	{
 		bSyncSelectionRequested = false;
 	
@@ -650,7 +656,10 @@ void FCurveEditorExtension::RequestSyncSelection()
 			This->SyncSelection();
 		}
 
+		// Order matters: this appends a sub-transaction for the selection change...
 		SelectionChange.Reset();
+		// ... and only then can the parent transaction be closed. 
+		Transaction.Reset();
 	});
 }
 

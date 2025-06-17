@@ -29,8 +29,9 @@ public:
 	 * - system 2 could coniditonally snap the keys to full frames after checking that the user has toggled auto-snapping
 	 * 
 	 * @param InChange The change to associate with the currently open transaction
+	 * @param InDescription Description of the change
 	 */
-	UE_API void AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange) const;
+	UE_API void AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange, const FText& InDescription) const;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCommandAppended, const FCurveEditorCommandChange&);
 	/** Invoked after a command has been appended to the undo stack. */

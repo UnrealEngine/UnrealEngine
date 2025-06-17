@@ -3,7 +3,7 @@
 #include "SelectionChangeCommand.h"
 
 #include "CurveEditor.h"
-#include "Modification/Utils/SelectionChangeUtils.h"
+#include "Modification/Selection/SelectionChangeUtils.h"
 
 namespace UE::CurveEditor
 {

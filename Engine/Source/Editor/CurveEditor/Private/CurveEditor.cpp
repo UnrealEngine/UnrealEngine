@@ -60,7 +60,7 @@
 #include "UObject/UnrealNames.h"
 #include "UnrealExporter.h"
 #include "Misc/SmartSnap.h"
-#include "Modification/Utils/ScopedSelectionTransaction.h"
+#include "Modification/Utils/ScopedSelectionChange.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -1047,7 +1047,7 @@ void FCurveEditor::ClearSelectionRange()
 
 void FCurveEditor::SelectAllKeys()
 {
-	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("SelectAllKeys", "Select all keys"));
+	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SelectAllKeys", "Select all keys"));
 	for (FCurveModelID ID : GetEditedCurves())
 	{
 		if (FCurveModel* Curve = FindCurve(ID))
@@ -1061,7 +1061,7 @@ void FCurveEditor::SelectAllKeys()
 
 void FCurveEditor::SelectForward()
 {
-	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("SelectForward", "Select forward"));
+	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SelectForward", "Select forward"));
 	Selection.Clear();
 
 	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
@@ -1087,7 +1087,7 @@ void FCurveEditor::SelectForward()
 
 void FCurveEditor::SelectBackward()
 {
-	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("SelectBackward", "Select backward"));
+	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SelectBackward", "Select backward"));
 	Selection.Clear();
 
 	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
@@ -1113,13 +1113,13 @@ void FCurveEditor::SelectBackward()
 
 void FCurveEditor::SelectNone()
 {
-	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this));
+	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this));
 	Selection.Clear();
 }
 
 void FCurveEditor::InvertSelection()
 {
-	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("InvertSelection", "Invert selection"));
+	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("InvertSelection", "Invert selection"));
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
 	{
 		FCurveModelID CurveModelID = Pair.Key;
@@ -1846,7 +1846,7 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 		}
 	}
 
-	const UE::CurveEditor::FScopedSelectionTransaction KeyChange(SharedThis(this), LOCTEXT("PasteKeys", "Paste Keys"));
+	const UE::CurveEditor::FScopedSelectionChange KeyChange(SharedThis(this), LOCTEXT("PasteKeys", "Paste Keys"));
 	Selection.Clear();
 
 
@@ -1976,7 +1976,7 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 
 void FCurveEditor::DeleteSelection()
 {
-	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("DeleteKeys", "Delete Keys"));
+	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("DeleteKeys", "Delete Keys"));
 
 	double CurrentTime = 0.0;
 	if (TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin())
@@ -2143,7 +2143,7 @@ bool FCurveEditor::CanFlattenOrStraightenSelection() const
 
 void FCurveEditor::SmartSnapSelection()
 {
-	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("SmartSnapKeys", "Smart Snap"));
+	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SmartSnapKeys", "Smart Snap"));
 	
 	TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
 	UE::CurveEditor::EnumerateSmartSnappableKeys(*this, Selection.GetAll(), OutKeysToSelect,
