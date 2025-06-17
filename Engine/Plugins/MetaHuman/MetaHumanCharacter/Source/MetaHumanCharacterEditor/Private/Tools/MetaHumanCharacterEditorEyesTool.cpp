@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHUmanCharacterEditorEyesTool.h"
+#include "MetaHumanCharacterEditorEyesTool.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"

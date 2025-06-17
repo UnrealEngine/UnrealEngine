@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHUmanCharacterEditorPresetsTool.h"
+#include "MetaHumanCharacterEditorPresetsTool.h"
 
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
