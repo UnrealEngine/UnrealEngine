@@ -121,16 +121,18 @@ void UTG_Expression_MaterialBase::GenerateMaterialAttributeOptions()
 		UMaterial* RefMaterial = GetMaterial()->GetMaterial();
 		for (int i = MP_EmissiveColor; i < MP_MAX; ++i)
 		{
-			if (RefMaterial->IsPropertyConnected(EMaterialProperty(i)))
+			EMaterialProperty MP = EMaterialProperty(i);
+			if (RefMaterial->IsPropertyConnected(MP))
 			{
-				EDrawMaterialAttributeTarget Attribute = ConvertEMaterialPropertyToEDrawMaterialAttributeTarget(EMaterialProperty(i));
+				if (MP == MP_DiffuseColor && !RefMaterial->IsPropertyConnected(MP_BaseColor))
+				{
+					MP = MP_BaseColor;
+				}
+				EDrawMaterialAttributeTarget Attribute = ConvertEMaterialPropertyToEDrawMaterialAttributeTarget(MP);
 				if (Attribute != EDrawMaterialAttributeTarget::Count)
 				{
-					
 					AvailableMaterialAttributeIds.Add(Attribute);
-					
 					FName AttributeName = AttribNames[static_cast<uint8>(Attribute)];
-
 					AvailableMaterialAttributeNames.Add(AttributeName);
 				}
 			}
