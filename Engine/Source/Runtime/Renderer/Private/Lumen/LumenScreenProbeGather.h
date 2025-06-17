@@ -249,7 +249,7 @@ extern FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	const FSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture,
 	const FBlueNoise& BlueNoise,
-	float MaxScreenTraceFraction,
+	FVector2f MaxScreenTraceFraction,
 	float ScreenTraceNoFallbackThicknessScale,
 	ERDGPassFlags ComputePassFlags);
 

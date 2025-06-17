@@ -39,7 +39,12 @@ RWTexture2D<uint> RWScreenProbeSceneDepth;
 RWTexture2D<uint> RWScreenProbeWorldSpeed;
 RWTexture2D<UNORM float2> RWScreenProbeWorldNormal;
 RWTexture2D<float4> RWScreenProbeTranslatedWorldPosition;
-Texture2DArray<uint> ShortRangeAOTexture;
+
+#if SHORT_RANGE_AO_BENT_NORMAL
+	Texture2DArray<uint> ShortRangeAOTexture;
+#else
+	Texture2DArray<UNORM float> ShortRangeAOTexture;
+#endif
 
 float ScreenProbeInterpolationDepthWeight;
 float ScreenProbeInterpolationDepthWeightForFoliage;
@@ -929,7 +934,10 @@ float InterpolateScreenProbeExtraAO(FScreenProbeSample ScreenProbeSample, float3
 uint ApplyMaterialAO;
 float MaxAOMultibounceAlbedo;
 float LumenFoliageOcclusionStrength;
-uint LumenReflectionInputIsSSR;
+uint ShortRangeGI;
+
+// Whether to integrate the SH along the reflection direction for rough specular, which has better view dependence but samples values below the visible horizon
+#define ROUGH_SPECULAR_ALONG_REFLECTION_DIRECTION 0
 
 float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, FLumenMaterialData Material, float3 RoughSpecularMainDirection, bool bHasBackfaceDiffuse, float3 UnitBentNormal, float AO, inout float3 BackfaceDiffuseLighting, inout float3 RoughSpecularLighting)
 {
@@ -938,7 +946,7 @@ float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, FLumenMaterialData 
 
 	float3 ProbeLightingNormal = Material.WorldNormal;
 
-#if SHORT_RANGE_AO 
+#if SHORT_RANGE_AO_BENT_NORMAL 
 	// Material normal is a better bent normal approximation when there's no occlusion
 	ProbeLightingNormal = normalize(lerp(UnitBentNormal, Material.WorldNormal, AO));
 #endif
@@ -952,11 +960,18 @@ float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, FLumenMaterialData 
 			LightingSH = AddSH(LightingSH, GetScreenProbeSH(ScreenProbeSample.AtlasCoord[2], ScreenProbeSample.Weights.z));
 			LightingSH = AddSH(LightingSH, GetScreenProbeSH(ScreenProbeSample.AtlasCoord[3], ScreenProbeSample.Weights.w));
 		#endif
+		
+		#define SH_DIRECTIONAL_OCCLUSION 1
+		#if SH_DIRECTIONAL_OCCLUSION
+			float3 SHDiffuseLighting = EvaluateSHIrradiance(ProbeLightingNormal, AO, LightingSH);
+		#else
+			FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(ProbeLightingNormal, 1);
+			float3 SHDiffuseLighting = max(float3(0.0f, 0.0f, 0.0f), DotSH3(LightingSH, DiffuseTransferSH)) * AO;
+		#endif
 
-		float3 SHDiffuseLighting = EvaluateSHIrradiance(ProbeLightingNormal, AO, LightingSH);
 		DiffuseLighting += 4 * PI * SHDiffuseLighting;
 
-	#if ROUGH_SPECULAR_SAMPLING_MODE == 1
+	#if ROUGH_SPECULAR_ALONG_REFLECTION_DIRECTION
 		// We do not have any valid bent normal / AO for the reflection so assuming a fully open cone.
 		//@todo - replace with SH fit of GGX
 		const float3 SHRoughSpecularLighting = EvaluateSHIrradiance(RoughSpecularMainDirection, AO, LightingSH);
@@ -1233,17 +1248,23 @@ void ScreenProbeIntegrateCS(
 			float3 BackfaceDiffuseLighting = 0;
 
 			#if SHORT_RANGE_AO
-			{
-				float3 BentNormal = UnpackScreenBentNormal(ShortRangeAOTexture[IntegrateCoord]);
-				AO = length(BentNormal);
-				UnitBentNormal = AO > 0 ? BentNormal / AO : Material.WorldNormal;
-				AO = saturate(AO);
+				#if SHORT_RANGE_AO_BENT_NORMAL
+				{
+					float3 BentNormal = UnpackScreenBentNormal(ShortRangeAOTexture[IntegrateCoord]);
+					AO = length(BentNormal);
+					UnitBentNormal = AO > 0 ? BentNormal / AO : Material.WorldNormal;
+					AO = saturate(AO);
+				}
+				#else
+				{
+					AO = ShortRangeAOTexture[IntegrateCoord];
+				}
+				#endif
 
 				if (Material.bHasBackfaceDiffuse)
 				{
 					AO = lerp(1, AO, LumenFoliageOcclusionStrength);
 				}
-			}
 			#endif // SHORT_RANGE_AO
 
 			#if SCREEN_PROBE_EXTRA_AO
@@ -1438,6 +1459,11 @@ void ScreenProbeIntegrateCS(
 				DiffuseIndirectOutput = TileClassificationColoring;
 			#endif
 
+			#define DEBUG_VISUALIZE_AO 0
+			#if DEBUG_VISUALIZE_AO
+				DiffuseIndirectOutput = AO * View.PreExposure;
+			#endif
+
 			// FDiffuseIndirectCompositePS applies DiffuseColor
 			RWDiffuseIndirect[IntegrateCoord] = DiffuseIndirectOutput;
 			RWLightIsMoving[IntegrateCoord] = EncodedAlpha;
@@ -1446,7 +1472,7 @@ void ScreenProbeIntegrateCS(
 				RWBackfaceDiffuseIndirect[IntegrateCoord] = BackfaceDiffuseLighting;
 			#endif
 
-		#if ROUGH_SPECULAR_SAMPLING_MODE == 1
+		#if ROUGH_SPECULAR_ALONG_REFLECTION_DIRECTION
 			float3 SpecularLighting = RoughSpecularLighting;
 		#else
 			float3 SpecularLighting = DiffuseLighting / PI;

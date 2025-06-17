@@ -2,8 +2,6 @@
 
 #pragma once
 
-uint UseShortRangeAO;
-
 float IrradianceBounce0Rescale(float AO)
 {
 	return AO * (1 + (1 - AO) / (2 * sqrt(sqrt(1 - AO))));
@@ -17,6 +15,7 @@ float IrradianceBounce1Rescale(float AO)
 }
 
 // From "2018 Patapom - Improved Ambient Occlusion"
+// This version applies AO, remapped to approximate energy lost due to multibounce, assuming the surface causing the occlusion has the same albedo as our albedo
 float3 DistantIlluminationRescale(float3 DiffuseColor, float AO)
 {
 	float F0 = IrradianceBounce0Rescale(min(AO, .999f));

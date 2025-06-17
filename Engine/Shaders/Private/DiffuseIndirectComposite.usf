@@ -160,6 +160,19 @@ struct FShadingOcclusion
 	Texture2DArray<UNORM float> ShortRangeAOTexture;
 #endif
 
+Texture2DArray<float3> ShortRangeGITexture;
+
+float3 GetShortRangeGI(uint2 PixelPos)
+{
+	float3 Lighting = 0;
+
+#if DIM_SHORT_RANGE_GI
+	Lighting = ShortRangeGITexture[uint3(PixelPos, 0)];
+#endif
+
+	return Lighting;
+}
+
 FShadingOcclusion GetShadingOcclusion(uint2 InPixelPos, uint InBSDFIndex, float3 V, float3 N, float Roughness, float3 DiffuseColor, float InAO)
 {
 	FShadingOcclusion Out = (FShadingOcclusion)0;
@@ -171,12 +184,12 @@ FShadingOcclusion GetShadingOcclusion(uint2 InPixelPos, uint InBSDFIndex, float3
 	const float3 BentNormal = UnpackScreenBentNormal(ShortRangeAOTexture[uint3(InPixelPos, InBSDFIndex)]);
 	const float AO = saturate(length(BentNormal));
 	Out.SpecularOcclusion = CalculateSpecularOcclusion(N, Roughness, AO, V, BentNormal);
-	Out.DiffuseOcclusion = DistantIlluminationRescale(min(DiffuseColor, LumenMaxAOMultibounceAlbedo), AO);
+	Out.DiffuseOcclusion = AOMultiBounce(min(DiffuseColor, LumenMaxAOMultibounceAlbedo), AO);
   #elif DIM_SCREEN_BENT_NORMAL_MODE == 1
 	const float3 BentNormal = N;
 	const float AO = ShortRangeAOTexture[uint3(InPixelPos, InBSDFIndex)];
 	Out.SpecularOcclusion = CalculateSpecularOcclusion(N, Roughness, AO, V, BentNormal);
-	Out.DiffuseOcclusion = DistantIlluminationRescale(min(DiffuseColor, LumenMaxAOMultibounceAlbedo), AO);
+	Out.DiffuseOcclusion = AOMultiBounce(min(DiffuseColor, LumenMaxAOMultibounceAlbedo), AO);
   #else
 	Out.SpecularOcclusion = InAO;
 	Out.DiffuseOcclusion = InAO;
@@ -297,9 +310,10 @@ FSubstrateDeferredLighting SubstrateIndirectLighting(
 
 		const float3 InGlossyLighting = MixSpecularAndRoughReflections(Roughness, bHasBackfaceDiffuse, InSpecularLighting, InRoughSpecularLighting * Occlusion.SpecularOcclusion);
 
+		float3 ShortRangeGI = GetShortRangeGI(PixelPos);
 
 		FDirectLighting OutBSDF = (FDirectLighting)0;
-		OutBSDF.Diffuse  += BSDFThroughput * InDiffuseLighting * SubstrateEnvLight.DiffuseWeight * Occlusion.DiffuseOcclusion;
+		OutBSDF.Diffuse  += BSDFThroughput * SubstrateEnvLight.DiffuseWeight * (InDiffuseLighting * Occlusion.DiffuseOcclusion + ShortRangeGI);
 		OutBSDF.Specular += BSDFThroughput * InGlossyLighting  * SubstrateEnvLight.SpecularWeight; // Note: Occlusion.SpecularOcclusion is only applied on the rough specular part, as in legacy path.
 
 		#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
@@ -585,7 +599,9 @@ void MainPS(
 				float EnergyPreservationFactor = 1.0;
 			#endif
 
-				IndirectLighting.Diffuse = (DiffuseIndirectLighting * DiffuseColor + BackfaceDiffuseIndirectLighting) * Occlusion.DiffuseOcclusion * EnergyPreservationFactor;
+				float3 ShortRangeGI = GetShortRangeGI(PixelPos);
+
+				IndirectLighting.Diffuse = (DiffuseIndirectLighting * DiffuseColor + BackfaceDiffuseIndirectLighting) * Occlusion.DiffuseOcclusion * EnergyPreservationFactor + ShortRangeGI * DiffuseColor;
 				IndirectLighting.Transmission = 0;
 
 				#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER

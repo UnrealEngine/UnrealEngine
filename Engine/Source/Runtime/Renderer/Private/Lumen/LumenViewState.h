@@ -47,6 +47,7 @@ public:
 	TRefCountPtr<IPooledRenderTarget> RoughSpecularIndirectHistoryRT; 
 	TRefCountPtr<IPooledRenderTarget> FastUpdateMode_NumFramesAccumulatedHistoryRT;
 	TRefCountPtr<IPooledRenderTarget> ShortRangeAOHistoryRT;
+	TRefCountPtr<IPooledRenderTarget> ShortRangeGIHistoryRT;
 	FIntRect ProbeHistoryViewRect;
 	FVector4f ProbeHistoryScreenPositionScaleBias;
 	TRefCountPtr<IPooledRenderTarget> HistoryScreenProbeSceneDepth;
@@ -74,6 +75,7 @@ public:
 		RoughSpecularIndirectHistoryRT.SafeRelease();
 		FastUpdateMode_NumFramesAccumulatedHistoryRT.SafeRelease();
 		ShortRangeAOHistoryRT.SafeRelease();
+		ShortRangeGIHistoryRT.SafeRelease();
 		HistoryScreenProbeSceneDepth.SafeRelease();
 		HistoryScreenProbeTranslatedWorldPosition.SafeRelease();
 		ProbeHistoryScreenProbeRadiance.SafeRelease();
@@ -90,6 +92,7 @@ public:
 		TRANSFER_LUMEN_RESOURCE(RoughSpecularIndirectHistoryRT);
 		TRANSFER_LUMEN_RESOURCE(FastUpdateMode_NumFramesAccumulatedHistoryRT);
 		TRANSFER_LUMEN_RESOURCE(ShortRangeAOHistoryRT);
+		TRANSFER_LUMEN_RESOURCE(ShortRangeGIHistoryRT);
 		TRANSFER_LUMEN_RESOURCE(HistoryScreenProbeSceneDepth);
 		TRANSFER_LUMEN_RESOURCE(HistoryScreenProbeTranslatedWorldPosition);
 		TRANSFER_LUMEN_RESOURCE(ProbeHistoryScreenProbeRadiance);
