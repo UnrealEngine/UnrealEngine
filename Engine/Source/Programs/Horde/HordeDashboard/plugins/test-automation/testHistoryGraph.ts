@@ -1,5 +1,4 @@
 import * as d3 from "d3";
-import moment from 'moment';
 import { TestDataHandler, TestNameRef, MetadataRef, TestMetaStatus, TestSessionResult } from './testData';
 import dashboard, { StatusColor } from 'horde/backend/Dashboard';
 import { getHumanTime, getShortNiceTime, msecToElapsed } from 'horde/base/utilities/timeUtils';
@@ -194,6 +193,7 @@ export class TestHistoryGraph {
             .append("g")
             .attr("class", "circleScale")
             .attr("id", i => `circleScale${sessions[i as any].id}`)
+            .style("cursor", "pointer")
             .each((d, i, nodes) => SessionConcentricCircle(nodes[i], sessions[d as any], 5));
 
         const tooltip = this.tooltip = d3.select(container)
@@ -268,7 +268,7 @@ export class TestHistoryGraph {
                 let desc = "";
                 if (!!cmeta) desc += `# ${cmeta} <br/>`;
                 desc += `Commit ${closest.commitId} <br/>`;
-                desc += `Duration ${msecToElapsed(moment.duration(closest.duration).asMilliseconds(), true, true)} <br/>`;
+                desc += `Duration ${msecToElapsed(closest.duration * 1000, true, true)} <br/>`;
                 desc += `${date} <br/>`;
                 if (closest.phasesSucceededCount + closest.phasesFailedCount + closest.phasesUnspecifiedCount > 1)
                     desc += renderToString(SessionValues(closest, {fontSize: 9}));

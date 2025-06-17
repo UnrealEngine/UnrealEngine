@@ -147,6 +147,7 @@ export class PhaseHistoryGraph {
             .append("g")
             .attr("class", "circleScale")
             .attr("id", i => `circleScale${sessions[i as any].id}`)
+            .style("cursor", "pointer")
             .each((d, i, nodes) => SessionCircle(nodes[i], sessions[d as any], 5, !!this.phaseSessionId && sessions[d as any].id === this.phaseSessionId));
 
         const tooltip = this.tooltip = d3.select(container)

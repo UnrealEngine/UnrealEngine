@@ -204,7 +204,7 @@ export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?:
                                 <Checkbox styles={styles.defaultCheckbox} label="Info" checked={filterInfo} onChange={(_: any, checked?: boolean) => setFilterInfo(!!checked)} disabled={!events.length}/>
                             </Stack>
                             <Stack horizontalAlign="end">
-                                <DefaultButton disabled={true} style={{ fontSize: 11, padding: 0, height: 18, backgroundColor: styles.defaultButton.backgroundColor, color: 'white' }}
+                                <DefaultButton disabled={true} style={{ fontSize: 11, padding: 0, height: 18, color: 'white' }} title="Unavailable"
                                     onClick={(ev) => {
                                         ev.stopPropagation();
                                     }}>Artifacts</DefaultButton>
