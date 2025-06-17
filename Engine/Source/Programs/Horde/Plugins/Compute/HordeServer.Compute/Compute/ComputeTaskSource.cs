@@ -16,13 +16,16 @@ using Microsoft.Extensions.Options;
 namespace HordeServer.Compute
 {
 	/// <inheritdoc cref="UbaConfig" />
-	public class UbaComputeResource(string cacheEndpoint, string cacheSessionKey)
+	public class UbaComputeResource(string cacheEndpoint, string cacheSessionKey, bool writeAccess)
 	{
 		/// <inheritdoc cref="UbaConfig.CacheEndpoint" />
 		public string CacheEndpoint { get; } = cacheEndpoint;
 		
 		/// <inheritdoc cref="UbaConfig.CacheSessionKey" />
 		public string CacheSessionKey { get; } = cacheSessionKey;
+		
+		/// <inheritdoc cref="UbaConfig.WriteAccess" />
+		public bool WriteAccess { get; } = writeAccess;
 	}
 	
 	/// <summary>

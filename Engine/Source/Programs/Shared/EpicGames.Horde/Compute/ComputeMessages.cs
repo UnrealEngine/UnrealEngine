@@ -47,7 +47,7 @@ namespace EpicGames.Horde.Compute
 	/// Configuration settings for Unreal Build Accelerator (UBA) for a compute task invocation
 	/// Contains cache server connectivity and other UBA-related settings.
 	/// </summary>
-	public class UbaConfig(string cacheEndpoint, string cacheSessionKey)
+	public class UbaConfig(string cacheEndpoint, string cacheSessionKey, bool writeAccess)
 	{
 		/// <summary>
 		/// Network endpoint (IP address and port) for connecting to the UBA cache server
@@ -58,6 +58,11 @@ namespace EpicGames.Horde.Compute
 		/// AES encryption key used for secure client-server communication with the UBA cache server
 		/// </summary>
 		public string CacheSessionKey { get; } = cacheSessionKey;
+		
+		/// <summary>
+		/// Session has write access to cache
+		/// </summary>
+		public bool WriteAccess { get; } = writeAccess;
 	}
 
 	/// <summary>

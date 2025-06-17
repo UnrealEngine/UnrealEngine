@@ -2,6 +2,7 @@
 
 using System.Diagnostics.Metrics;
 using System.Net;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -88,6 +89,11 @@ namespace HordeServer.Compute
 		/// <summary>
 		/// User allocating the resource
 		/// </summary>
+		public ClaimsPrincipal User { get; init; }
+
+		/// <summary>
+		/// User ID allocating the resource
+		/// </summary>
 		public UserId? UserId { get; init; }
 
 		/// <summary>
@@ -139,9 +145,10 @@ namespace HordeServer.Compute
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public AllocateResourceParams(ClusterId clusterId, ComputeProtocol protocol, Requirements? requirements = null)
+		public AllocateResourceParams(ClusterId clusterId, ClaimsPrincipal user, ComputeProtocol protocol, Requirements? requirements = null)
 		{
 			ClusterId = clusterId;
+			User = user;
 			Protocol = protocol;
 			Requirements = requirements ?? new Requirements();
 		}
@@ -423,12 +430,21 @@ namespace HordeServer.Compute
 				{
 					throw new ComputeServiceException($"No UBA cache server defined for compute cluster {arp.ClusterId}") { ShowToUser = true };
 				}
+				
+				bool hasReadAccess = clusterConfig.Authorize(ComputeAclAction.UbaCacheRead, arp.User);
+				bool hasWriteAccess = clusterConfig.Authorize(ComputeAclAction.UbaCacheWrite, arp.User);
+				bool hasAccess = hasReadAccess || hasWriteAccess;
+				if (!hasAccess)
+				{
+					throw new ComputeServiceException($"User does not have UBA cache server access (check {ComputeAclAction.UbaCacheRead} or {ComputeAclAction.UbaCacheWrite})") { ShowToUser = true };
+				}
+				
 				// Allocate UBA cache session key in the background, await the task later
 				// Validate the config above as the method call below is not awaited and exceptions would not immediately be thrown
 				ubaCache = AllocateUbaCacheServerAsync(_httpClient,
 					clusterConfig.Uba.CacheEndpoint,
 					clusterConfig.Uba.CacheHttpEndpoint,
-					clusterConfig.Uba.CacheHttpCrypto, false, 120, cancellationToken);
+					clusterConfig.Uba.CacheHttpCrypto, !hasWriteAccess, 120, cancellationToken);
 			}
 
 			try
@@ -907,7 +923,7 @@ namespace HordeServer.Compute
 				HttpResponseMessage res = await httpClient.GetAsync(uri, timeoutCts.Token);
 				res.EnsureSuccessStatusCode();
 
-				return new UbaComputeResource(ubaCacheEndpoint, sessionKeyHex);
+				return new UbaComputeResource(ubaCacheEndpoint, sessionKeyHex, !readOnly);
 			}
 			catch (TaskCanceledException ex)
 			{

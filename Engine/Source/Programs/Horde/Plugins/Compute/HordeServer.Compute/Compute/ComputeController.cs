@@ -109,7 +109,7 @@ namespace HordeServer.Compute
 				return Forbid(ComputeAclAction.AddComputeTasks, clusterId);
 			}
 
-			AllocateResourceParams arp = new(clusterId, (ComputeProtocol)request.Protocol, request.Requirements)
+			AllocateResourceParams arp = new(clusterId, User, (ComputeProtocol)request.Protocol, request.Requirements)
 			{
 				RequestId = request.RequestId,
 				RequesterIp = HttpContext.Connection.RemoteIpAddress,
@@ -155,7 +155,7 @@ namespace HordeServer.Compute
 				Nonce = StringUtils.FormatHexString(computeResource.Task.Nonce.Span),
 				Key = StringUtils.FormatHexString(computeResource.Task.Key.Span),
 				Certificate = StringUtils.FormatHexString(computeResource.Task.Certificate.Span),
-				Uba = computeResource.Uba == null ? null : new UbaConfig(computeResource.Uba.CacheEndpoint, computeResource.Uba.CacheSessionKey),
+				Uba = computeResource.Uba == null ? null : new UbaConfig(computeResource.Uba.CacheEndpoint, computeResource.Uba.CacheSessionKey, computeResource.Uba.WriteAccess),
 				ClusterId = clusterId,
 				AgentId = computeResource.AgentId,
 				AgentVersion = computeResource.AgentVersion,
