@@ -137,7 +137,8 @@ FSlateBrush const* FPCGEditorGraphSchemaAction_NewNativeElement::GetPaletteIcon(
 				checkNoEntry();
 		}
 
-		if (BaseBrush)
+		// Brush is expected to be set and have a valid resource.
+		if (BaseBrush && ensure(BaseBrush->IsSet() && BaseBrush->GetResourceName() != NAME_None))
 		{
 			PaletteIcon = MakeShared<FSlateBrush>(*BaseBrush);
 			PaletteIcon->TintColor = TintColor;
