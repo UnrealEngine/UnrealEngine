@@ -289,18 +289,6 @@ void ADaySequenceActor::PostLoad()
 		LocalSpriteComponent->SetupAttachment(RootComponent);
 	}
 #endif
-	
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Transfer DaySequenceCollection (deprecated) to DaySequenceCollections
-	if (DaySequenceCollection)
-	{
-		// When transferring to DaySequenceCollections, clear the array to preserve
-		// child class override behavior of DaySequenceCollection.
-		DaySequenceCollections.Reset();
-		DaySequenceCollections.Add(DaySequenceCollection);
-		DaySequenceCollection = nullptr;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void ADaySequenceActor::BeginDestroy()
@@ -387,6 +375,27 @@ void ADaySequenceActor::Destroyed()
 
 	Super::Destroyed();
 }
+
+void ADaySequenceActor::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	
+	if (Ar.IsLoading())
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Transfer DaySequenceCollection (deprecated) to DaySequenceCollections
+		if (DaySequenceCollection)
+		{
+			// When transferring to DaySequenceCollections, clear the array to preserve
+			// child class override behavior of DaySequenceCollection.
+			DaySequenceCollections.Reset();
+			DaySequenceCollections.Add(DaySequenceCollection);
+			DaySequenceCollection = nullptr;
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+
 
 bool ADaySequenceActor::RetrieveBindingOverrides(const FGuid& InBindingId, FMovieSceneSequenceID InSequenceID, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const
 {
