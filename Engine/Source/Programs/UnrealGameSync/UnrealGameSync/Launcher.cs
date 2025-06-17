@@ -155,7 +155,7 @@ namespace UnrealGameSync
 				{
 					if (String.IsNullOrEmpty(launcherSettings.HordeServer))
 					{
-						throw new Exception("No Horde server is configured");
+						launcherSettings.HordeServer = DeploymentSettings.Instance.HordeUrl;
 					}
 
 					Uri hordeServerUrl = new Uri(launcherSettings.HordeServer);
