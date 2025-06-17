@@ -1330,9 +1330,10 @@ namespace Vst
             Set
         };
 
-        Mutation(const SLocus& Whence, const TSRef<Node>& Child, EKeyword Keyword)
+        Mutation(const SLocus& Whence, const TSRef<Node>& Child, EKeyword Keyword, bool bLive)
             : Node(StaticType, Whence)
             , _Keyword(Keyword)
+            , _bLive(bLive)
         {
             _Children.Reserve(1);
             AppendChildInternal(Child);
@@ -1344,6 +1345,8 @@ namespace Vst
         }
 
         EKeyword _Keyword;
+
+        bool _bLive;
     };
 
     struct TypeSpec : public Node

@@ -116,6 +116,11 @@ public:
         _bIsVar = true;
     }
 
+    void SetIsLive(bool bIsLive)
+    {
+        _bIsLive = bIsLive;
+    }
+
     const TOptional<SAccessLevel>& SelfVarAccessLevel() const
     {
         ULANG_ASSERT(IsVar());
@@ -126,6 +131,12 @@ public:
     {
         return GetPrototypeDefinition()->_bIsVar;
     }
+
+    bool IsLive() const
+    {
+        return GetPrototypeDefinition()->_bIsLive;
+    }
+
     SAccessLevel DerivedVarAccessLevel() const
     {
         ULANG_ASSERT(IsVar());
@@ -160,6 +171,7 @@ private:
     const CTypeBase* _Type{nullptr};
     mutable bool _bPersistenceCompatConstraint{false};
     bool _bIsVar{false};
+    bool _bIsLive{false};
     bool _bHasInitializer{false};
 };
 

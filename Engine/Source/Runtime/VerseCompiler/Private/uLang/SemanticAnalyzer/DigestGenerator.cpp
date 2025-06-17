@@ -748,7 +748,7 @@ private:
         const CTypeBase* Type = DataDefinition.GetType();
         if (DataDefinition.IsVar())
         {
-            DecoratedNode = TSRef<Mutation>::New(NullWhence(), NameNode, Mutation::EKeyword::Var);
+            DecoratedNode = TSRef<Mutation>::New(NullWhence(), NameNode, Mutation::EKeyword::Var, DataDefinition.IsLive());
             GenerateForAttributesGeneric({ }, DataDefinition.SelfVarAccessLevel(), [&DecoratedNode] (const CClass*) { return DecoratedNode.AsRef(); });
             Type = Type->GetNormalType().AsChecked<CPointerType>().PositiveValueType();
         }

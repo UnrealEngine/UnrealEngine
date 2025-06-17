@@ -2174,9 +2174,10 @@ private:
 				return nothing{};
 			}
 			case token(u8"var"): case token(u8"set"): case token(u8"ref"): case token(u8"alias"): {
-				// Var := (("var" [Space '<' Space Choose Space '>'])|"set"|"ref"|"alias") Key Space Choose
+				// Var := (("var" [Space '<' Space Choose Space '>'] [Space "live"])|("set" [Space "live"])|"ref"|"alias") Key Space Choose
 				// Def := (Or | (In|Var) Space (('='|':='|'+='|'*='|'/=') Space (BraceInd | Def) | !'=' !':=')) {&In Def | ..}
 				bool bIsVar = Cursor.Token == token(u8"var");
+                bool bIsSet = Cursor.Token == token(u8"set");
 				EatToken();
 				syntaxes_t Attributes;
 #if !TIM /* This syntax will evolve from var<specifier> x:t=v to x:t<specifier>=v. */
@@ -2191,25 +2192,36 @@ private:
 						}
 
 						EatToken();
-						GRAMMAR_LET(MiddleSpace,Space());
+						GRAMMAR_RUN(Space());
 						GRAMMAR_RUN(WhenExpr(u8"<",prec::Choose,prec::Less,&Target,StartingSpace,[&](expr& Expr)->result_t<nothing> {
 							ApplyTrailing(Expr,true);
 							Gen.SyntaxesAppend(Attributes,*Expr);
 							return nothing{};
 						}));
-						GRAMMAR_LET(EndingSpace,Space());
+						GRAMMAR_RUN(Space());
 						GRAMMAR_RUN(RequireClose(Cursor,u8"<",u8">",&parser::S85));
 					}
 				}
 #endif
-				auto ChooseStart=Cursor;
-				GRAMMAR_LET(Middle,Space());
+                auto ChooseStart = Cursor;
+                GRAMMAR_LET(Middle, Space());
+                bool bLive = false;
+				if (bIsVar || bIsSet)
+				{
+                    if (Cursor.Token == token(u8"live"))
+                    {
+                        EatToken();
+                        bLive = true;
+                        ChooseStart = Cursor;
+                        GRAMMAR_RUN(Space());
+                    }
+				}
 				return WhenExpr(BaseToken->Symbol,prec::Choose,prec::Choose,&Target,Middle,[&](expr& Choose)->result_t<nothing> {
 					auto ChooseBlock=SingletonBlock(ChooseStart,Choose);
 					GRAMMAR_RUN(UpdateFrom(Target,ChooseBlock.BlockTrailing,Gen.PrefixToken(
 						SnipFinished(Target.Start,Choose),
 						BaseToken->PrefixMode,BaseToken->Symbol,
-						ChooseBlock,false,Attributes)));
+						ChooseBlock, false, Attributes, bLive)));
 					if(DefPostfixes.Has(Cursor.Token)) // Translate "set x=3" to "set{x}:=3".
 						return DefPostfix(Target);
 					return nothing{};

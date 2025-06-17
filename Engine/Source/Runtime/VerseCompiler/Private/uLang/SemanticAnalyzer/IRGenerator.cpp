@@ -1886,13 +1886,15 @@ private:
 
     TSRef<CExprSet> GenSet(CExprSet& AstNode)
     {
-        return NewIrNode<CExprSet>(GenNode(*AstNode.Operand()));
+        return NewIrNode<CExprSet>(AstNode._bIsLive, GenNode(*AstNode.Operand()));
     }
 
     TSRef<CExprNewPointer> GenNewPointer(CExprNewPointer& AstNode)
     {
-        TSRef<CExprNewPointer> IrNode = NewIrNode<CExprNewPointer>(static_cast<const CPointerType*>(AstNode.GetResultType(_Program)), GenNode(*AstNode._Value));
-        return IrNode;
+        return NewIrNode<CExprNewPointer>(
+            static_cast<const CPointerType*>(AstNode.GetResultType(_Program)),
+            AstNode._bIsLive,
+            GenNode(*AstNode._Value));
     }
 
     TSRef<CExprReferenceToValue> GenReferenceToValue(CExprReferenceToValue& AstNode)
@@ -2639,7 +2641,7 @@ private:
 
     TSRef<CExprVar> GenVar(CExprVar& AstNode)
     {
-        return NewIrNode<CExprVar>(GenNode(*AstNode.Operand()));
+        return NewIrNode<CExprVar>(AstNode._bIsLive, GenNode(*AstNode.Operand()));
     }
 
     TSRef<CExpressionBase> GenMakeNamed(CExprMakeNamed& AstNode)

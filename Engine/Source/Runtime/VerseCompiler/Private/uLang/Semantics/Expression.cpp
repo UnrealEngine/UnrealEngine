@@ -895,6 +895,10 @@ bool CExprSet::operator==(const CExpressionBase& Other) const
         return false;
     }
     const CExprSet& OtherSet = static_cast<const CExprSet&>(Other);
+    if (_bIsLive != OtherSet._bIsLive)
+    {
+        return false;
+    }
     if (!IsSubExprEqual(Operand(), OtherSet.Operand()))
     {
         return false;
@@ -916,6 +920,11 @@ bool CExprNewPointer::operator==(const CExpressionBase& Other) const
     const CExprNewPointer& OtherNewPointer = static_cast<const CExprNewPointer&>(Other);
 
     if (_Report != OtherNewPointer._Report)
+    {
+        return false;
+    }
+
+    if (_bIsLive != OtherNewPointer._bIsLive)
     {
         return false;
     }
@@ -1841,6 +1850,10 @@ bool CExprVar::operator==(const CExpressionBase& Other) const
         return false;
     }
     const CExprVar& OtherVar = static_cast<const CExprVar&>(Other);
+    if (_bIsLive != OtherVar._bIsLive)
+    {
+        return false;
+    }
     if (!IsSubExprEqual(Operand(), OtherVar.Operand()))
     {
         return false;

@@ -1602,6 +1602,52 @@ class FInterpreter
 		return {FOpResult::Return};
 	}
 
+	FOpResult VarSetImpl(bool bIsLive, VVar& Var, VValue Value)
+	{
+		if (VTask* LiveTask = Var.GetLiveTask(); LiveTask && LiveTask != Task)
+		{
+			FOpResult Result = Spawn(Context, [&] { return LiveTask->Cancel(Context); });
+			switch (Result.Kind)
+			{
+				case FOpResult::Return:
+				case FOpResult::Block:
+				case FOpResult::Yield:
+					break;
+				case FOpResult::Fail:
+					V_DIE("Illegal failure at `live` right-hand side");
+				case FOpResult::Error:
+					return Result;
+				default:
+					VERSE_UNREACHABLE();
+			}
+		}
+		if (bIsLive)
+		{
+			Var.SetLiveTask(Context, Task);
+		}
+		Var.Set(Context, Value);
+		bool bAwaitRuntimeError = Var.AnyAwaitTask([&](VTask& AwaitTask) {
+			switch (Resume(Context, GlobalFalse(), FailureContext(), AwaitTask, AwaitTask.ResumePC))
+			{
+				case FOpResult::Return:
+				case FOpResult::Block:
+				case FOpResult::Yield:
+					return false;
+				case FOpResult::Fail:
+					V_DIE("Illegal failure after `await`");
+				case FOpResult::Error:
+					return true;
+				default:
+					VERSE_UNREACHABLE();
+			}
+		});
+		if (bAwaitRuntimeError)
+		{
+			RUNTIME_ERROR();
+		}
+		return {FOpResult::Return};
+	}
+
 	template <typename OpType>
 	FOpResult VarSetImpl(OpType& Op)
 	{
@@ -1610,37 +1656,27 @@ class FInterpreter
 		REQUIRE_CONCRETE(Var);
 		if (VVar* VarPtr = Var.DynamicCast<VVar>())
 		{
-			VarPtr->Set(Context, Value);
-			bool bAwaitRuntimeError = VarPtr->AnyAwaitTasks([&](VTask& AwaitTask) {
-				switch (Resume(Context, GlobalFalse(), FailureContext(), AwaitTask, AwaitTask.ResumePC))
-				{
-					case FOpResult::Return:
-					case FOpResult::Block:
-					case FOpResult::Yield:
-						return false;
-					case FOpResult::Fail:
-						V_DIE("Illegal failure after `await`");
-					case FOpResult::Error:
-						return true;
-					default:
-						VERSE_UNREACHABLE();
-				}
-			});
-			if (bAwaitRuntimeError)
-			{
-				RUNTIME_ERROR();
-			}
+			return VarSetImpl(false, *VarPtr, Value);
 		}
 		else if (VNativeRef* Ref = Var.DynamicCast<VNativeRef>())
 		{
-			FOpResult Result = Ref->Set(Context, Value);
-			OP_RESULT_HELPER(Result);
+			return Ref->Set(Context, Value);
 		}
 		else
 		{
 			V_DIE("Unexpected ref type %s", *Value.AsCell().DebugName());
 		}
 		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult VarSetLiveImpl(OpType& Op)
+	{
+		VValue VarValue = GetOperand(Op.Var);
+		VValue Value = GetOperand(Op.Value);
+		REQUIRE_CONCRETE(VarValue);
+		VVar& Var = VarValue.StaticCast<VVar>();
+		return VarSetImpl(true, Var, Value);
 	}
 
 	template <typename OpType>
@@ -3230,6 +3266,7 @@ class FInterpreter
 
 				OP_IMPL_THREAD_EFFECTS(VarGet)
 				OP_IMPL_THREAD_EFFECTS(VarSet)
+				OP_IMPL_THREAD_EFFECTS(VarSetLive)
 				OP_IMPL_THREAD_EFFECTS(SetField)
 				OP(CreateField)
 				OP(UnwrapNativeConstructorWrapper)
@@ -3885,6 +3922,7 @@ class FInterpreter
 
 						OP_IMPL_THREAD_EFFECTS(VarGet)
 						OP_IMPL_THREAD_EFFECTS(VarSet)
+						OP_IMPL_THREAD_EFFECTS(VarSetLive)
 						OP_IMPL_THREAD_EFFECTS(SetField)
 						OP(CreateField)
 						OP(UnwrapNativeConstructorWrapper)
@@ -4208,6 +4246,40 @@ public:
 		return {Result, Result == FOpResult::Return ? ReturnSlot.Get(Context) : VValue()};
 	}
 
+	template <typename TFunction>
+	static FOpResult Spawn(FRunningContext Context, TFunction F)
+	{
+		// This function expects to be run in the open
+		check(!AutoRTFM::IsClosed());
+
+		const FNativeFrame* NativeFrame = Context.NativeFrame();
+		V_DIE_UNLESS(NativeFrame);
+
+		VTask* Task = &VTask::New(Context, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+
+		VTask::FCallerSpec CallerSpec = VTask::MakeFrameForSpawn(Context);
+
+		FOpResult::EKind Result = FOpResult::Return;
+
+		Task->Suspend(Context); // So that Call.Return invokes Task->Resume()
+		Task->SetResumePCTransactionally(CallerSpec.PC);
+		Task->ResumeFrame.SetTransactionally(Context, CallerSpec.Frame);
+		Task->ResumeSlot.SetTransactionally(Context, CallerSpec.ReturnSlot);
+
+		Context.PushNativeFrame(
+			NativeFrame->FailureContext,
+			NativeFrame->Callee,
+			CallerSpec.PC,
+			CallerSpec.Frame,
+			Task,
+			NativeFrame->AwaitPC,
+			[&] {
+				Result = F().Kind;
+			});
+
+		return {Result, *Task};
+	}
+
 	static FOpResult Spawn(FRunningContext Context, VValue CalleeValue, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
 	{
 		// This function expects to be run in the open
@@ -4267,7 +4339,7 @@ public:
 			Task->ResumeFrame.SetTransactionally(Context, CallerSpec.Frame);
 			Task->ResumeSlot.SetTransactionally(Context, CallerSpec.ReturnSlot);
 
-			FAccessContext(Context).PushNativeFrame(
+			Context.PushNativeFrame(
 				NativeFrame->FailureContext,
 				NativeCallee,
 				CallerSpec.PC,

@@ -107,6 +107,8 @@ struct VTask : VValueObject
 	COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 	COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 
+	FOpResult Cancel(FRunningContext Context);
+
 	void SetPhaseTransactionally(EPhase NewPhase)
 	{
 		AutoRTFM::RecordOpenWrite(&Phase);

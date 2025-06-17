@@ -13,49 +13,54 @@ namespace Verse
 enum class EValueStringFormat;
 struct VTask;
 
-struct VVarAwaitTasks : VCell
+struct VVarRareData : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> EmergentType;
 
-	static VVarAwaitTasks& New(FAllocationContext Context)
+	static VVarRareData& New(FAllocationContext Context)
 	{
-		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VVarAwaitTasks))) VVarAwaitTasks{Context};
+		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VVarRareData))) VVarRareData{Context};
 	}
 
-	void Add(FAccessContext, VTask&, const FOp&);
+	VTask* GetLiveTask() const;
+
+	void SetLiveTask(FAllocationContext, VTask*);
+
+	void AddAwaitTask(FAccessContext, VTask&, const FOp&);
 
 	template <typename UnaryFunction>
-	bool Any(UnaryFunction) const;
+	bool AnyAwaitTask(UnaryFunction) const;
 
 	size_t GetAllocatedSize() const
 	{
-		return Tasks.GetAllocatedSize();
+		return AwaitTasks.GetAllocatedSize();
 	}
 
 private:
-	explicit VVarAwaitTasks(FAllocationContext Context)
+	explicit VVarRareData(FAllocationContext Context)
 		: VCell{Context, &EmergentType.Get(Context)}
 	{
 		FHeap::ReportAllocatedNativeBytes(GetAllocatedSize());
 	}
 
-	VVarAwaitTasks(const VVarAwaitTasks&) = delete;
+	VVarRareData(const VVarRareData&) = delete;
 
-	VVarAwaitTasks(VVarAwaitTasks&&) = delete;
+	VVarRareData(VVarRareData&&) = delete;
 
-	VVarAwaitTasks& operator=(const VVarAwaitTasks&) = delete;
+	VVarRareData& operator=(const VVarRareData&) = delete;
 
-	VVarAwaitTasks& operator=(VVarAwaitTasks&&) = delete;
+	VVarRareData& operator=(VVarRareData&&) = delete;
 
-	~VVarAwaitTasks()
+	~VVarRareData()
 	{
 		FHeap::ReportDeallocatedNativeBytes(GetAllocatedSize());
 	}
 
-	static bool ContainsEntry(VTask&, const FOp&);
+	static bool ContainsAwaitTask(VTask&, const FOp&);
 
-	TMap<TWriteBarrier<VTask>, const FOp*> Tasks;
+	TWriteBarrier<VTask> LiveTask;
+	TMap<TWriteBarrier<VTask>, const FOp*> AwaitTasks;
 };
 
 struct VVar : VHeapValue
@@ -84,17 +89,21 @@ struct VVar : VHeapValue
 	static void SerializeLayout(FAllocationContext Context, VVar*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
+	VTask* GetLiveTask() const;
+
+	void SetLiveTask(FAllocationContext, VTask*);
+
 	void AddAwaitTask(FAllocationContext, VTask&, const FOp&);
 
 	template <typename UnaryFunction>
-	bool AnyAwaitTasks(UnaryFunction F) const
+	bool AnyAwaitTask(UnaryFunction F) const
 	{
-		return AwaitTasks && AwaitTasks->Any(F);
+		return RareData && RareData->AnyAwaitTask(F);
 	}
 
 private:
 	VRestValue Value;
-	TWriteBarrier<VVarAwaitTasks> AwaitTasks;
+	TWriteBarrier<VVarRareData> RareData;
 
 	explicit VVar(FAllocationContext Context)
 		: VHeapValue{Context, &GlobalTrivialEmergentType.Get(Context)}

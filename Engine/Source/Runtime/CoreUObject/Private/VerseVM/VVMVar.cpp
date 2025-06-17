@@ -8,6 +8,7 @@
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMWriteBarrierInline.h"
+#include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMTask.h"
@@ -15,10 +16,66 @@
 
 namespace Verse
 {
-DEFINE_DERIVED_VCPPCLASSINFO(VVarAwaitTasks);
-TGlobalTrivialEmergentTypePtr<&VVarAwaitTasks::StaticCppClassInfo> VVarAwaitTasks::EmergentType;
+DEFINE_DERIVED_VCPPCLASSINFO(VVarRareData);
+TGlobalTrivialEmergentTypePtr<&VVarRareData::StaticCppClassInfo> VVarRareData::EmergentType;
 
-bool VVarAwaitTasks::ContainsEntry(VTask& Task, const FOp& AwaitPC)
+COREUOBJECT_API extern FOpErr StopInterpreterSentry;
+
+template <typename TVisitor>
+void VVarRareData::VisitReferencesImpl(TVisitor& Visitor)
+{
+	if (LiveTask)
+	{
+		if (LiveTask->ResumePC == &StopInterpreterSentry)
+		{
+			LiveTask.Reset();
+		}
+		else
+		{
+			Visitor.Visit(LiveTask, TEXT("LiveTask"));
+		}
+	}
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex{Mutex};
+	UE::TUniqueLock Lock{ExternalMutex};
+	for (auto I = AwaitTasks.CreateIterator(); I; ++I)
+	{
+		if (ContainsAwaitTask(*I->Key, *I->Value))
+		{
+			Visitor.Visit(I->Key, TEXT("Tasks"));
+		}
+		else
+		{
+			I.RemoveCurrent();
+		}
+	}
+	Visitor.ReportNativeBytes(GetAllocatedSize());
+}
+
+void VVarRareData::SetLiveTask(FAllocationContext Context, VTask* Task)
+{
+	LiveTask.SetTransactionally(Context, Task);
+}
+
+VTask* VVarRareData::GetLiveTask() const
+{
+	return LiveTask.Get();
+}
+
+void VVarRareData::AddAwaitTask(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
+{
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
+	UE::TUniqueLock Lock(ExternalMutex);
+	TNativeAllocationGuard NativeAllocationGuard{this};
+	// `Emplace` invalidates iterators, even when the added element is
+	// already in the set.
+	TWriteBarrier Key{Context, Task};
+	if (!AwaitTasks.Contains(Key))
+	{
+		AwaitTasks.Emplace(::MoveTemp(Key), &AwaitPC);
+	}
+}
+
+bool VVarRareData::ContainsAwaitTask(VTask& Task, const FOp& AwaitPC)
 {
 	if (Task.bRunning)
 	{
@@ -34,39 +91,6 @@ bool VVarAwaitTasks::ContainsEntry(VTask& Task, const FOp& AwaitPC)
 	return true;
 }
 
-template <typename TVisitor>
-void VVarAwaitTasks::VisitReferencesImpl(TVisitor& Visitor)
-{
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex{Mutex};
-	UE::TUniqueLock Lock{ExternalMutex};
-	for (auto I = Tasks.CreateIterator(); I; ++I)
-	{
-		if (ContainsEntry(*I->Key, *I->Value))
-		{
-			Visitor.Visit(I->Key, TEXT("Tasks"));
-		}
-		else
-		{
-			I.RemoveCurrent();
-		}
-	}
-	Visitor.ReportNativeBytes(GetAllocatedSize());
-}
-
-void VVarAwaitTasks::Add(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
-{
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
-	TNativeAllocationGuard NativeAllocationGuard{this};
-	// `Emplace` invalidates iterators, even when the added element is
-	// already in the set.
-	TWriteBarrier Key{Context, Task};
-	if (!Tasks.Contains(Key))
-	{
-		Tasks.Emplace(::MoveTemp(Key), &AwaitPC);
-	}
-}
-
 DEFINE_DERIVED_VCPPCLASSINFO(VVar);
 TGlobalTrivialEmergentTypePtr<&VVar::StaticCppClassInfo> VVar::GlobalTrivialEmergentType;
 
@@ -74,16 +98,16 @@ template <typename TVisitor>
 void VVar::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Value, TEXT("Value"));
-	Visitor.Visit(AwaitTasks, TEXT("AwaitTasks"));
+	Visitor.Visit(RareData, TEXT("RareData"));
 }
 
 void VVar::AddAwaitTask(FAllocationContext Context, VTask& AwaitTask, const FOp& AwaitPC)
 {
-	if (!AwaitTasks)
+	if (!RareData)
 	{
-		AwaitTasks.Set(Context, VVarAwaitTasks::New(Context));
+		RareData.Set(Context, VVarRareData::New(Context));
 	}
-	AwaitTasks->Add(Context, AwaitTask, AwaitPC);
+	RareData->AddAwaitTask(Context, AwaitTask, AwaitPC);
 }
 
 void VVar::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
@@ -101,7 +125,21 @@ void VVar::SerializeLayout(FAllocationContext Context, VVar*& This, FStructuredA
 void VVar::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
 	Visitor.Visit(Value, TEXT("Value"));
+	Visitor.Visit(RareData, TEXT("RareData"));
 }
 
+VTask* VVar::GetLiveTask() const
+{
+	return RareData ? RareData->GetLiveTask() : nullptr;
+}
+
+void VVar::SetLiveTask(FAllocationContext Context, VTask* Task)
+{
+	if (!RareData)
+	{
+		RareData.Set(Context, VVarRareData::New(Context));
+	}
+	RareData->SetLiveTask(Context, Task);
+}
 } // namespace Verse
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

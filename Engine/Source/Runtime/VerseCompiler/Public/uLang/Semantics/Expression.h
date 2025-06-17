@@ -2005,12 +2005,19 @@ public:
  */
 class CExprSet : public CExprUnaryOp
 {
-    using CExprUnaryOp::CExprUnaryOp;
+public:
+    CExprSet(bool bIsLive, TSPtr<CExpressionBase> Operand, EVstMappingType VstMappingType = EVstMappingType::Ast)
+        : CExprUnaryOp{Move(Operand), VstMappingType}
+        , _bIsLive{bIsLive}
+    {
+    }
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Set; }
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override { return "set"; }
     UE_API virtual bool operator==(const CExpressionBase& Other) const override;
+
+    bool _bIsLive;
 };
 
 /**
@@ -2019,12 +2026,15 @@ class CExprSet : public CExprUnaryOp
 class CExprNewPointer : public CExpressionBase
 {
 public:
+    bool _bIsLive;
     const TSRef<CExpressionBase> _Value;
     
-    CExprNewPointer(const CPointerType* PointerType, TSRef<CExpressionBase> Value)
+    CExprNewPointer(const CPointerType* PointerType, bool bIsLive, TSRef<CExpressionBase> Value)
         : CExpressionBase(PointerType)
+        , _bIsLive(bIsLive)
         , _Value(Move(Value))
-    {}
+    {
+    }
 
     //~ Begin CExpressionBase interface
     virtual bool CanFail(const CAstPackage* Package) const override { return _Value->CanFail(Package); }
@@ -3345,12 +3355,19 @@ private:
 
 class CExprVar : public CExprUnaryOp
 {
-    using CExprUnaryOp::CExprUnaryOp;
+public:
+    CExprVar(bool bIsLive, TSPtr<CExpressionBase> Operand, EVstMappingType VstMappingType = EVstMappingType::Ast)
+        : CExprUnaryOp{Move(Operand), VstMappingType}
+        , _bIsLive{bIsLive}
+    {
+    }
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition_Var; }
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override { return "var"; }
     UE_API virtual bool operator==(const CExpressionBase& Other) const override;
+
+    bool _bIsLive;
 };
 
 /**

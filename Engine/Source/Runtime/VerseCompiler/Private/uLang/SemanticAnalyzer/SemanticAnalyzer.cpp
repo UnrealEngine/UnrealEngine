@@ -205,11 +205,12 @@ private:
     SConditionalSkipFlags _DominatingSkips;
 
     SReachabilityAnalysisVisitor(SReachabilityAnalysisVisitor& Parent)
-    : _Program(Parent._Program)
-    , _Diagnostics(Parent._Diagnostics)
-    , _VstNode(Parent._VstNode)
-    , _DominatingSkips(Parent._DominatingSkips)
-    {}
+        : _Program(Parent._Program)
+        , _Diagnostics(Parent._Diagnostics)
+        , _VstNode(Parent._VstNode)
+        , _DominatingSkips(Parent._DominatingSkips)
+    {
+    }
     
     void ProduceWarningIfUnreachable()
     {
@@ -9874,6 +9875,26 @@ private:
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfArchetype);
                 return true;
             }
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Concurrent_When)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfWhen);
+                return true;
+            }
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Concurrent_Upon)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfUpon);
+                return true;
+            }
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Assignment)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfSetLive);
+                return true;
+            }
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Definition_Data)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfVarLive);
+                return true;
+            }
         }
 
         return false;
@@ -12932,13 +12953,31 @@ private:
 
     TSPtr<CExpressionBase> AnalyzeSet(const TSRef<CExprSet>& Set, SExprCtx ExprCtx)
     {
+        if (Set->_bIsLive)
+        {
+            if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+            {
+                AppendGlitch(
+                    *Set,
+                    EDiagnostic::ErrSemantic_UnknownIdentifier,
+                    CUTF8String("Unknown identifier `live`."));
+                return ReplaceNodeWithError(Set);
+            }
+            if (_Context._Loop)
+            {
+                AppendGlitch(
+                    *Set,
+                    EDiagnostic::ErrSemantic_Unsupported,
+                    "'live' is not currently supported in loops.");
+                return ReplaceNodeWithError(Set);
+            }
+        }
         if (VerseFN::UploadedAtFNVersion::DisallowSetExprOutsideAssignment(_Context._Package->_UploadedAtFNVersion))
         {
             // disallow `set` outside of assignment:
             //
             //   set X = 5  # ok
             //   set X      # not ok
-
             if (!ExprCtx.bOuterIsAssignmentLhs)
             {
                 AppendGlitch(
@@ -12948,10 +12987,8 @@ private:
                                 "left-hand side of an assignment, e.g. `set X = 2`"));
                 return ReplaceNodeWithError(Set);
             }
-
             ExprCtx = ExprCtx.WithOuterIsAssignmentLhs(false);
         }
-
         if (auto NewOperand = AnalyzeExpressionAst(Set->Operand().AsRef(), ExprCtx.With(InReferenceableContext)))
         {
             Set->SetOperand(Move(NewOperand));
@@ -16019,16 +16056,16 @@ private:
 
     TSRef<CExpressionBase> AnalyzeMacroCall_Await(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
-        if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCall))
-        {
-            return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
-        }
-        if (!_Context._Scope->CanAccessEpicInternal())
+        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
         {
             AppendGlitch(
                 MacroCall,
                 EDiagnostic::ErrSemantic_UnknownIdentifier,
                 CUTF8String("Unknown identifier `await`."));
+            return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
+        }
+        if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCall))
+        {
             return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
         }
         RequireEffects(MacroCall, EEffect::suspends, ExprCtx.AllowedEffects, "'await' macro");
@@ -16054,18 +16091,15 @@ private:
     }
 
     template <typename T, typename UnaryFunction>
-    TSRef<CExpressionBase> AnalyzeLiveMacro(
+    TSRef<CExpressionBase> AnalyzeBinaryAwaitMacro(
         CExprMacroCall& MacroCall,
         const SExprCtx& ExprCtx,
         char const* UnknownIdentifierErrorMessage,
+        char const* LoopErrorMessage,
         char const* EffectErrorMessage,
         UnaryFunction TransformRangeResultType)
     {
-        if (!ValidateMacroForm<ESimpleMacroForm::m2>(MacroCall))
-        {
-            return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
-        }
-        if (!_Context._Scope->CanAccessEpicInternal())
+        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
         {
             AppendGlitch(
                 MacroCall,
@@ -16073,10 +16107,23 @@ private:
                 UnknownIdentifierErrorMessage);
             return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
         }
+        if (!ValidateMacroForm<ESimpleMacroForm::m2>(MacroCall))
+        {
+            return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
+        }
+        if (_Context._Loop)
+        {
+            AppendGlitch(
+                MacroCall,
+                EDiagnostic::ErrSemantic_Unsupported,
+                LoopErrorMessage);
+            return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
+        }
         RequireEffects(MacroCall, EffectSets::Transacts & ~EffectSets::Dictates | EffectSets::NoRollback, ExprCtx.AllowedEffects, EffectErrorMessage);
         const TArray<TSRef<CExpressionBase>>& DomainExprs = MacroCall.Clauses()[0].Exprs();
         const TArray<TSRef<CExpressionBase>>& RangeExprs = MacroCall.Clauses()[1].Exprs();
         TSRef<T> NewExpr = TSRef<T>::New(DomainExprs.Num(), RangeExprs.Num());
+        TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, NewExpr.Get()};
         TSRef<CControlScope> DomainControlScope = _Context._Scope->CreateNestedControlScope();
         TGuardValue<CScope*> DomainCurrentScopeGuard(_Context._Scope, DomainControlScope.Get());
         {
@@ -16121,20 +16168,22 @@ private:
 
     TSRef<CExpressionBase> AnalyzeMacroCall_Upon(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
-        return AnalyzeLiveMacro<CExprUpon>(
+        return AnalyzeBinaryAwaitMacro<CExprUpon>(
             MacroCall,
             ExprCtx,
             "Unknown identifier `upon`.",
+            "'upon' is not currently supported in loops.",
             "'upon' macro",
             [](const CTypeBase* RangeResultType) { return RangeResultType; });
     }
 
     TSRef<CExpressionBase> AnalyzeMacroCall_When(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
-        return AnalyzeLiveMacro<CExprWhen>(
+        return AnalyzeBinaryAwaitMacro<CExprWhen>(
             MacroCall,
             ExprCtx,
             "Unknown identifier `when`.",
+            "'when' is not currently supported in loops.",
             "'when' macro",
             [this](const CTypeBase* RangeResultType) { return &_Program->_voidType; });
     }
@@ -17395,6 +17444,31 @@ private:
         if (ElementAnalysis.VarAst != nullptr)
         {
             DataDefinition->SetIsVar();
+            if (ElementAnalysis.VarAst->_bIsLive)
+            {
+                if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+                {
+                    AppendGlitch(
+                        *ElementAnalysis.VarAst,
+                        EDiagnostic::ErrSemantic_UnknownIdentifier,
+                        CUTF8String("Unknown identifier `live`."));
+                }
+                if (_Context._Loop)
+                {
+                    AppendGlitch(
+                        *ElementAnalysis.VarAst,
+                        EDiagnostic::ErrSemantic_Unsupported,
+                        "'live' is not currently supported in loops.");
+                }
+                if (_Context._Scope->GetKind() == CScope::EKind::Class)
+                {
+                    AppendGlitch(
+                        *ElementAnalysis.VarAst,
+                        EDiagnostic::ErrSemantic_Unsupported,
+                        "`var live` is not supported on `class` definitions.");
+                }
+                DataDefinition->SetIsLive(true);
+            }
         }
 
         // Data definitions in interfaces need special care
@@ -17438,7 +17512,12 @@ private:
             {
                 // <varies> implies <allocates> now, so we don't need to version the use of <allocates> here to cover
                 //  Verse version V0 -> V1
-                RequireEffects(*DataDefAst, EEffect::allocates, ExprCtx.AllowedEffects, "mutable data definition");
+                SEffectSet RequiredEffects = EEffect::allocates;
+                if (DataDefinition->IsLive())
+                {
+                    RequiredEffects |= EffectSets::NoRollback;
+                }
+                RequireEffects(*DataDefAst, RequiredEffects, ExprCtx.AllowedEffects, "mutable data definition");
                 if (_Context._Scope->GetKind() == CScope::EKind::Class)
                 {
                     const CClass* Class = static_cast<const CClass*>(_Context._Scope);
@@ -17560,15 +17639,23 @@ private:
                 }
 
                 {
-                    SExprCtx Ctx{ExprCtx};
+                    SExprCtx RightCtx{ExprCtx};
                     if (DataDefAst->_DataMember->_OptionalAccessors)
                     {
                         // optional accessors must be initialized with `= external{}` regardless
                         // of package role
-                        Ctx.bAllowExternalMacroCallInNonExternalRole = true;
+                        RightCtx.bAllowExternalMacroCallInNonExternalRole = true;
                     }
                     // Analyze the value expression.
-                    if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(DataDefAst->Value().AsRef(), Ctx.WithResultIsUsed(DesiredValueType)))
+                    RightCtx = RightCtx.WithResultIsUsed(DesiredValueType);
+                    if (DataDefAst->_DataMember->IsLive())
+                    {
+                        RightCtx = RightCtx.With(EffectSets::Computes | EffectSets::Reads);
+                    }
+                    TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, DataDefAst->_DataMember->IsLive()?
+                        DataDefAst.Get() :
+                        _Context._Breakable};
+                    if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(DataDefAst->Value().AsRef(), RightCtx))
                     {
                         DataDefAst->SetValue(Move(NewValueAst.AsRef()));
                     }
@@ -17606,11 +17693,24 @@ private:
                         DataDefAst->SetValue(Move(NewValue.AsRef()));
                     }
 
+                    if (DataDefAst->_DataMember->IsLive())
+                    {
+                        const CTypeBase* ValueType = DataDefAst->Value()->GetResultType(*_Program);
+                        if (!Constrain(DataDefAst->Value()->GetResultType(*_Program), &_Program->_comparableType))
+                        {
+                            AppendGlitch(
+                                *DataDefAst,
+                                EDiagnostic::ErrSemantic_IncompatibleArgument,
+                                CUTF8String("`var live` requires a `comparable` right-hand side.  This right-hand side is of type %s.", *ValueType->AsCode()));
+                        }
+                    }
+
                     // If the data member is a unique pointer, wrap the value in a CExprNewPointer.
                     if (DataDefAst->_DataMember->IsVar())
                     {
                         DataDefAst->SetValue(TSRef<CExprNewPointer>::New(
                             &DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>(),
+                            DataDefAst->_DataMember->IsLive(),
                             DataDefAst->Value().AsRef()));
                     }
 
@@ -18628,7 +18728,7 @@ private:
     TSRef<CExprPointerToReference> MakeFreshLocalVar(CExprCodeBlock& Block, const CTypeBase* NegativeDataType, const CTypeBase* PositiveDataType, TSRef<CExpressionBase> Value)
     {
         CSymbol VarName = GenerateUniqueName("fresh", *Block._AssociatedScope);
-        TSRef<CExprVar> Element = TSRef<CExprVar>::New(TSRef<CExprIdentifierUnresolved>::New(VarName));
+        TSRef<CExprVar> Element = TSRef<CExprVar>::New(false, TSRef<CExprIdentifierUnresolved>::New(VarName));
 
         TSRef<CDataDefinition> Definition = Block._AssociatedScope->CreateDataDefinition(VarName);
         Definition->SetIsVar();
@@ -18649,6 +18749,7 @@ private:
         const CTypeBase* ValueType = Value->GetResultType(*_Program);
         TSRef<CExprNewPointer> Pointer = TSRef<CExprNewPointer>::New(
             static_cast<const CPointerType*>(ValueType),
+            false,
             Move(Value));
         DefinitionAst->SetValue(Move(Pointer));
 
@@ -18837,13 +18938,28 @@ private:
                 "Expressions with side effects cannot be used when defining data-members.");
         }
 
+        SExprCtx RightExprCtx{ExprCtx};
+        bool bIsLive = false;
+        if (ULANG_ENSURE(Assignment.Lhs()->GetNodeType() == EAstNodeType::Invoke_Set))
+        {
+            bIsLive = static_cast<CExprSet&>(*Assignment.Lhs())._bIsLive;
+        }
+
+        if (bIsLive)
+        {
+            RightExprCtx = RightExprCtx.With(EffectSets::Computes | EffectSets::Reads);
+        }
+
         // If the op is =, just set the CExprAssignment's result type and use it as is.
         if (Assignment.Op() == CExprAssignment::EOp::assign)
         {
             // Analyze the RHS subexpression.
-            if (TSPtr<CExpressionBase> NewRhs = AnalyzeExpressionAst(Assignment.Rhs().AsRef(), ExprCtx.WithResultIsUsed(LhsReferenceType->NegativeValueType())))
             {
-                Assignment.SetRhs(Move(NewRhs));
+                TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, bIsLive ? &Assignment : _Context._Breakable};
+                if (TSPtr<CExpressionBase> NewRhs = AnalyzeExpressionAst(Assignment.Rhs().AsRef(), RightExprCtx.WithResultIsUsed(LhsReferenceType->NegativeValueType())))
+                {
+                    Assignment.SetRhs(Move(NewRhs));
+                }
             }
 
             // If the RHS might fail, warn that the current behavior is deprecated and will eventually change.
@@ -18870,7 +18986,23 @@ private:
                 Assignment.SetRhs(Move(NewRhs));
             }
 
+            if (bIsLive)
+            {
+                const CTypeBase* RhsType = Assignment.Rhs()->GetResultType(*_Program);
+                if (!Constrain(RhsType, &_Program->_comparableType))
+                {
+                    AppendGlitch(
+                        Assignment,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        CUTF8String("`set live` requires a `comparable` right-hand side.  This right-hand side is of type %s.", *RhsType->AsCode()));
+                }
+            }
+
             SEffectSet RequiredEffects = EffectSets::Transacts;
+            if (bIsLive)
+            {
+                RequiredEffects |= EffectSets::NoRollback;
+            }
             if (IsPredictsVarLhs(Assignment))
             {
                 RequiredEffects &= ~EffectSets::Dictates;
@@ -18882,7 +19014,15 @@ private:
         }
         else
         {
-            auto&& SynthesizeAssignOpCall = [this, &Assignment, &ExprCtx](TSPtr<CExpressionBase> Lhs, TSPtr<CExpressionBase> Rhs) -> TSPtr<CExpressionBase> {
+            if (bIsLive)
+            {
+                AppendGlitch(
+                    Assignment,
+                    EDiagnostic::ErrSemantic_Unsupported,
+                    "`set live` may only be used with `=`.");
+            }
+
+            auto SynthesizeAssignOpCall = [this, &Assignment, &ExprCtx](TSPtr<CExpressionBase> Lhs, TSPtr<CExpressionBase> Rhs) -> TSPtr<CExpressionBase> {
                 // Determine the name of the function to call for this assignment op.
                 CSymbol OpFunctionName = _Program->_IntrinsicSymbols.GetAssignmentOpName(Assignment.Op());
 
@@ -18905,10 +19045,7 @@ private:
                 {
                     return Result;
                 }
-                else
-                {
-                    return InvocationAst;
-                }
+                return InvocationAst;
             };
 
             // VerseVM performs a similar lowering for all AssignOp calls in its code generator.
@@ -18950,7 +19087,7 @@ private:
                     LhsReferenceType->PositiveValueType(),
                     ToValue(ClassVarLhs->PointerToReference.AsRef()));
 
-                TSPtr<CExprSet> OpLhs = TSPtr<CExprSet>::New(AssignOpResult);
+                TSPtr<CExprSet> OpLhs = TSPtr<CExprSet>::New(false, AssignOpResult);
                 OpLhs->SetResultType(LhsReferenceType);
                 Block->AppendSubExpr(SynthesizeAssignOpCall(OpLhs, Assignment.Rhs()));
 

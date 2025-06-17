@@ -295,9 +295,9 @@ private:
         switch (MutationVst._Keyword)
         {
         case Vst::Mutation::EKeyword::Var:
-            return AddMapping(MutationVst, TSRef<CExprVar>::New(DesugarExpressionVst(*MutationVst.Child())));
+            return AddMapping(MutationVst, TSRef<CExprVar>::New(MutationVst._bLive, DesugarExpressionVst(*MutationVst.Child())));
         case Vst::Mutation::EKeyword::Set:
-            return AddMapping(MutationVst, TSRef<CExprSet>::New(DesugarExpressionVst(*MutationVst.Child())));
+            return AddMapping(MutationVst, TSRef<CExprSet>::New(MutationVst._bLive, DesugarExpressionVst(*MutationVst.Child())));
         default:
             ULANG_UNREACHABLE();
         }

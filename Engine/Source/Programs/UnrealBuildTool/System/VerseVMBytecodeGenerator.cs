@@ -897,6 +897,11 @@ namespace UnrealBuildTool
 				.Arg("Value", Role.Use)
 				.CapturesEffectToken()
 				.Suspends();
+			Inst("VarSetLive")
+				.Arg("Var", Role.Use)
+				.Arg("Value", Role.Use)
+				.CapturesEffectToken()
+				.Suspends();
 
 			Inst("Freeze")
 				.Arg("Dest", Role.UnifyDef)

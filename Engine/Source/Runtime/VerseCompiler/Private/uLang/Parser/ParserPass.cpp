@@ -1299,7 +1299,7 @@ namespace uLang
         }
 
         //-------------------------------------------------------------------------------------------------
-        result_t PrefixToken(const snippet& Snippet, mode Mode, text Symbol, const block_t& RightBlock, bool bLift, const syntaxes_t& Specifiers = {}) const
+        result_t PrefixToken(const snippet& Snippet, mode Mode, text Symbol, const block_t& RightBlock, bool bLift, const syntaxes_t& Specifiers = {}, bool bLive = false) const
         {
             const CUTF8String SymbolStr(AsStringView(Symbol));
             const SLocus      Whence = AsLocus(Snippet);
@@ -1420,11 +1420,11 @@ namespace uLang
                     return TSRef<PrefixOpLogicalNot>::New(Whence, RightExpr);
 
                 case token(u8"set"):
-                    return TSRef<Mutation>::New(Whence, RightExpr, Mutation::EKeyword::Set);
+                    return TSRef<Mutation>::New(Whence, RightExpr, Mutation::EKeyword::Set, bLive);
 
                 case token(u8"var"):
                 {
-                    TSRef<Mutation> Result = TSRef<Mutation>::New(Whence, RightExpr, Mutation::EKeyword::Var);
+                    TSRef<Mutation> Result = TSRef<Mutation>::New(Whence, RightExpr, Mutation::EKeyword::Var, bLive);
                     for (const syntax_t& Specifier : Specifiers)
                     {
                         Result->AppendAux(MakeSpecifier(Specifier));

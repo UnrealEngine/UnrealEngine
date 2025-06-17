@@ -163,25 +163,24 @@ FOpResult VTask::AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunctio
 FOpResult VTask::CancelImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
-	VTask* Self = &Scope.StaticCast<VTask>();
+	return Scope.StaticCast<VTask>().Cancel(Context);
+}
 
-	if (Self->Phase < EPhase::Canceled && !Self->Result)
+FOpResult VTask::Cancel(FRunningContext Context)
+{
+	if (Phase < EPhase::Canceled && !Result)
 	{
-		if (!Self->RequestCancel(Context))
+		if (!RequestCancel(Context))
 		{
-			VTask* Task = Context.NativeFrame()->Task;
-
-			Task->Park(Context, Self->LastCancel);
-			Task->Defer(Context, [Self](FAllocationContext Context, VTask* Task) {
-				AutoRTFM::Open([&] { Task->Unpark(Context, Self->LastCancel); });
+			VTask* CurrentTask = Context.NativeFrame()->Task;
+			CurrentTask->Park(Context, LastCancel);
+			CurrentTask->Defer(Context, [this](FAllocationContext Context, VTask* CurrentTask) {
+				AutoRTFM::Open([&] { CurrentTask->Unpark(Context, LastCancel); });
 			});
-
 			V_YIELD();
 		}
-
-		Self->Unwind(Context);
+		Unwind(Context);
 	}
-
 	V_RETURN(GlobalFalse());
 }
 

@@ -18,11 +18,11 @@ inline void VRestValue::SetTransactionally(FAllocationContext Context, VValue Ne
 }
 
 template <typename UnaryFunction>
-inline bool VVarAwaitTasks::Any(UnaryFunction F) const
+inline bool VVarRareData::AnyAwaitTask(UnaryFunction F) const
 {
-	for (auto I = Tasks.CreateConstIterator(); I; ++I)
+	for (auto I = AwaitTasks.CreateConstIterator(); I; ++I)
 	{
-		if (!ContainsEntry(*I->Key, *I->Value))
+		if (!ContainsAwaitTask(*I->Key, *I->Value))
 		{
 			continue;
 		}
