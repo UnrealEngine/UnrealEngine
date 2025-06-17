@@ -485,7 +485,7 @@ void UAnimGraphNode_ControlRig::PreloadRequiredAssets()
 		{
 			ModularRig->ModularRigModel.ForEachModule([this](const FRigModuleReference* Module) -> bool
 			{
-				PreloadObject(Module->Class.Get());
+				(void) Module->Class.LoadSynchronous();
 				return true;
 			});
 		}
