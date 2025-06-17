@@ -210,6 +210,7 @@ public:
 	/**
 	 * Get the currently active Media Playlist
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
 	UE_API UMediaPlaylist* GetMediaPlaylist() const;
 
 	/**
