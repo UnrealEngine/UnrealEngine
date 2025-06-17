@@ -47,6 +47,7 @@ namespace UE::AssetRegistry::Impl { struct FTickContext; }
 namespace UE::AssetRegistry::Impl { struct FClassInheritanceContext; }
 namespace UE::AssetRegistry::Private { class FRWLockWithPriority; }
 namespace UE::AssetRegistry::Private { using FInterfaceRWLock = FRWLockWithPriority; }
+namespace UE::AssetRegistry::DependsNode { struct FGatherDependencyDataScratchpad; }
 namespace UE::AssetRegistry { template <typename TScopeLockType> class TRWScopeLockWithPriority; }
 namespace UE::AssetRegistry { using FInterfaceReadScopeLock = TRWScopeLockWithPriority<UE::TReadScopeLock<Private::FRWLockWithPriority>>; }
 namespace UE::AssetRegistry { using FInterfaceWriteScopeLock = TRWScopeLockWithPriority<UE::TWriteScopeLock<Private::FRWLockWithPriority>>; }
@@ -841,6 +842,7 @@ private:
 	friend UE::AssetRegistry::Impl::FClassInheritanceContext;
 	friend UE::AssetRegistry::Impl::FTickContext;
 
+	TUniquePtr<UE::AssetRegistry::DependsNode::FGatherDependencyDataScratchpad> GatherDependencyDataScratchPad = nullptr;
 };
 
 namespace Impl
