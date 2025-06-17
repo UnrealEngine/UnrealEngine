@@ -216,18 +216,21 @@ private:
 				PathBuilder << TEXT('/');
 				PathBuilder << AssetNameBuilder.ToView();
 				PackageName = FName(PathBuilder.ToView());
+
+				PathBuilder << TEXT('.');
+				PathBuilder << AssetNameBuilder.ToView();
+				InternalPath = FName(PathBuilder.ToView());
 			}
-			ObjectPath = FSoftObjectPath(FTopLevelAssetPath(PackageName, FName(AssetNameBuilder.ToView())));
 		}
 
 		/** The source asset for this alias */
 		FAssetData AssetData;
 		/** The folder path that contains the alias, /MyAliases */
 		FName PackagePath;
-		/** PackagePath/SourceAssetName, /MyAliases/SomeAsset  */
+		/** PackagePath/SourceAssetName, /MyAliases/SomeAsset_Hash  */
 		FName PackageName;
-		/** PackageName.SourceAssetName, /MyAliases/SomeAsset.SomeAsset */
-		FSoftObjectPath ObjectPath;
+		/** PackageName.SourceAssetName, /MyAliases/SomeAsset_Hash.SomeAsset_Hash */
+		FName InternalPath;
 		/** A non-unique display name for this alias */
 		FText AliasDisplayName;
 		/** Whether this alias was generated from package metadata or manually through the C++ interface */
@@ -243,6 +246,8 @@ private:
 	TMap<FSoftObjectPath, TArray<FName>> AliasesForObjectPath;
 	/** A list of alias paths to display for each folder, eg /Game/MyData/Aliases */
 	TMap<FName, TArray<FContentBrowserUniqueAlias>> AliasesInPackagePath;
+	/** The alias path to display for each file */
+	TMap<FName, FContentBrowserUniqueAlias> AliasForInternalPath;
 	/** Alias folder display names keyed against their alias path, eg /Game/MyData/Aliases/ */
 	TMap<FName, FText> AliasFolderDisplayNames;
 	/** A set used for removing duplicate aliases in the same query, stored here to avoid constant reallocation */
