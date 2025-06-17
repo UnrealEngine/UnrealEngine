@@ -608,7 +608,7 @@ void GenerateLightSamplesCS(
 					{						
 						Newline(DebugContext);
 						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
-						Print(DebugContext, LightSample.Weight, FontValue);
+						Print(DebugContext, CandidateLightSample.Weight, FontValue);
 
 						const uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, ForwardLightData.PrevLocalLightIndex);
 						uint VisibleInLastFrameMaskDebug = 0;

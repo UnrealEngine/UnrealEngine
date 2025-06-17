@@ -15,8 +15,9 @@
 // DiffuseColor/SpecularColor to write specular & diffuse lighting in checkerboard pattern
 #define ALLOW_SSS_MATERIAL_OVERRIDE 1
 
-Texture2D<float4> DiffuseLightingAndSecondMomentTexture;
-Texture2D<float4> SpecularLightingAndSecondMomentTexture;
+Texture2D<float3> DiffuseLightingTexture;
+Texture2D<float3> SpecularLightingTexture;
+Texture2D<float4> LightingMomentsTexture;
 Texture2D<UNORM float> NumFramesAccumulatedTexture;
 Texture2D<UNORM float> ShadingConfidenceTexture;
 RWTexture2D<float4> RWSceneColor;
@@ -56,15 +57,17 @@ void DenoiserSpatialCS(
 	{
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 
-		float4 CenterDiffuseLightingAndSecondMoment = DiffuseLightingAndSecondMomentTexture[ScreenCoord];
-		if (IsLightingValid(CenterDiffuseLightingAndSecondMoment.xyz))
+		float3 CenterDiffuseLighting = DiffuseLightingTexture[ScreenCoord];
+		if (IsLightingValid(CenterDiffuseLighting))
 		{
 			// For hair, we don't apply proper spatial filtering at the moment.
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
 			if (Material.bIsValid)
 			{
 				float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
-				float CenterDiffuseStdDev = sqrt(max(CenterDiffuseLightingAndSecondMoment.w - Pow2(Luminance(CenterDiffuseLightingAndSecondMoment.xyz)), 0.0f));
+
+				float4 CenterLightingMoments = LightingMomentsTexture[ScreenCoord];
+				float CenterDiffuseStdDev = sqrt(max(CenterLightingMoments.y - Pow2(CenterLightingMoments.x), 0.0f));
 	
 				// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
 				float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
@@ -75,7 +78,7 @@ void DenoiserSpatialCS(
 					CenterDiffuseStdDev = lerp(CenterDiffuseStdDev, 1.0f, DisocclusionFactor);
 				}
 
-				float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLightingAndSecondMoment.xyz, DisocclusionFactor);
+				float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLighting, DisocclusionFactor);
 				float DiffuseLightingWeightSum = 1.0f;
 
 				uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).xy;
@@ -117,16 +120,17 @@ void DenoiserSpatialCS(
 	{
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 
-		float4 CenterDiffuseLightingAndSecondMoment = DiffuseLightingAndSecondMomentTexture[ScreenCoord];
-		float4 CenterSpecularLightingAndSecondMoment = SpecularLightingAndSecondMomentTexture[ScreenCoord];
-
-		if (IsLightingValid(CenterDiffuseLightingAndSecondMoment.xyz))
+		float3 CenterDiffuseLighting = DiffuseLightingTexture[ScreenCoord];
+		float3 CenterSpecularLighting = SpecularLightingTexture[ScreenCoord];
+		if (IsLightingValid(CenterDiffuseLighting))
 		{
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
 
 			float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
-			float CenterDiffuseStdDev = sqrt(max(CenterDiffuseLightingAndSecondMoment.w - Pow2(Luminance(CenterDiffuseLightingAndSecondMoment.xyz)), 0.0f));
-			float CenterSpecularStdDev = sqrt(max(CenterSpecularLightingAndSecondMoment.w - Pow2(Luminance(CenterSpecularLightingAndSecondMoment.xyz)), 0.0f));
+
+			float4 CenterLightingMoments = LightingMomentsTexture[ScreenCoord];
+			float CenterDiffuseStdDev = sqrt(max(CenterLightingMoments.y - Pow2(CenterLightingMoments.x), 0.0f));
+			float CenterSpecularStdDev = sqrt(max(CenterLightingMoments.w - Pow2(CenterLightingMoments.z), 0.0f));
 	
 			// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
 			float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
@@ -137,8 +141,8 @@ void DenoiserSpatialCS(
 				CenterDiffuseStdDev = lerp(CenterDiffuseStdDev, 1.0f, DisocclusionFactor);
 			}
 
-			float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLightingAndSecondMoment.xyz, DisocclusionFactor);
-			float3 SpecularLightingSum = TonemapLighting(CenterSpecularLightingAndSecondMoment.xyz, DisocclusionFactor);
+			float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLighting, DisocclusionFactor);
+			float3 SpecularLightingSum = TonemapLighting(CenterSpecularLighting, DisocclusionFactor);
 			float DiffuseLightingWeightSum = 1.0f;
 			float SpecularLightingWeightSum = 1.0f;
 
@@ -151,19 +155,26 @@ void DenoiserSpatialCS(
 			bool bFilterSpecular = false;
 
 			// #ml_todo: expose as CVars
-			if (ShadingConfidence <= 0.2f || DisocclusionFactor > 0.01f)
+			if (ShadingConfidence <= 0.2f)
 			{
 				// Don't run any filtering if relative error isn't big enough. TSR can clean it up without adding extra blur.
-				bFilterDiffuse = CenterDiffuseStdDev / max(Luminance(CenterDiffuseLightingAndSecondMoment.xyz), 0.1f) > 0.5f;
-				bFilterSpecular = CenterSpecularStdDev / max(Luminance(CenterSpecularLightingAndSecondMoment.xyz), 0.1f) > 0.5f;
+				bFilterDiffuse = CenterDiffuseStdDev / max(Luminance(CenterDiffuseLighting), 0.1f) > 0.5f;
+				bFilterSpecular = CenterSpecularStdDev / max(Luminance(CenterSpecularLighting), 0.1f) > 0.5f;
 			}
+
+			if (DisocclusionFactor > 0.01f)
+			{
+				bFilterDiffuse = true;
+			}
+
+			const uint NumSamples = lerp(SpatialFilterNumSamples, 2 * SpatialFilterNumSamples, DisocclusionFactor);
 
 			#if SPATIAL_FILTER
 			if (Material.bAllowSpatialFilter && SpatialFilterKernelRadius > 0.0f && (bFilterDiffuse || bFilterSpecular))
 			{
-				for (uint NeighborIndex = 0; NeighborIndex < SpatialFilterNumSamples; ++NeighborIndex)
+				for (uint NeighborIndex = 0; NeighborIndex < NumSamples; ++NeighborIndex)
 				{
-					float2 NeighborOffsetInRect = Hammersley16(NeighborIndex, SpatialFilterNumSamples, RandomSeed);
+					float2 NeighborOffsetInRect = Hammersley16(NeighborIndex, NumSamples, RandomSeed);
 					float2 NeighborOffset = UniformSampleDiskConcentric(NeighborOffsetInRect) * SpatialFilterKernelRadius;
 					int2 NeighborCoord = (int2)(ScreenCoord + NeighborOffset);
 
@@ -185,15 +196,15 @@ void DenoiserSpatialCS(
 						// Diffuse
 						if (bFilterDiffuse)
 						{
-							float4 NeighborDiffuseLightingAndSecondMoment = DiffuseLightingAndSecondMomentTexture[NeighborCoord];
+							float3 NeighborDiffuseLighting = DiffuseLightingTexture[NeighborCoord];
 
-							if (IsLightingValid(NeighborDiffuseLightingAndSecondMoment.xyz))
+							if (IsLightingValid(NeighborDiffuseLighting))
 							{
-								float LuminanceDelta = abs(Luminance(CenterDiffuseLightingAndSecondMoment.xyz) - Luminance(NeighborDiffuseLightingAndSecondMoment.xyz));
+								float LuminanceDelta = abs(Luminance(CenterDiffuseLighting) - Luminance(NeighborDiffuseLighting));
 								float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterDiffuseStdDev, 0.001f)) * saturate(1.0f - DisocclusionFactor));
 
 								const float DiffuseNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
-								DiffuseLightingSum += TonemapLighting(NeighborDiffuseLightingAndSecondMoment.xyz, DisocclusionFactor) * DiffuseNeighborWeight;
+								DiffuseLightingSum += TonemapLighting(NeighborDiffuseLighting, DisocclusionFactor) * DiffuseNeighborWeight;
 								DiffuseLightingWeightSum += DiffuseNeighborWeight;
 							}
 						}
@@ -201,15 +212,15 @@ void DenoiserSpatialCS(
 						// Specular
 						if (bFilterSpecular)
 						{
-							float4 NeighborSpecularLightingAndSecondMoment = SpecularLightingAndSecondMomentTexture[NeighborCoord];
+							float3 NeighborSpecularLighting = SpecularLightingTexture[NeighborCoord];
 
-							if (IsLightingValid(NeighborSpecularLightingAndSecondMoment.xyz))
+							if (IsLightingValid(NeighborSpecularLighting))
 							{
-								float LuminanceDelta = abs(Luminance(CenterSpecularLightingAndSecondMoment.xyz) - Luminance(NeighborSpecularLightingAndSecondMoment.xyz));
+								float LuminanceDelta = abs(Luminance(CenterSpecularLighting) - Luminance(NeighborSpecularLighting));
 								float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterSpecularStdDev, 0.001f)) * saturate(1.0f - DisocclusionFactor));
 
 								const float SpecularNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
-								SpecularLightingSum += TonemapLighting(NeighborSpecularLightingAndSecondMoment.xyz, DisocclusionFactor) * SpecularNeighborWeight;
+								SpecularLightingSum += TonemapLighting(NeighborSpecularLighting, DisocclusionFactor) * SpecularNeighborWeight;
 								SpecularLightingWeightSum += SpecularNeighborWeight;
 							}
 						}
@@ -236,9 +247,6 @@ void DenoiserSpatialCS(
 				Print(DebugContext, TEXT("AccumulatedSceneColor : "));
 				Print(DebugContext, AccumulatedSceneColor, FontValue);
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("CenterSpecLit+2nd Mmt : "));
-				Print(DebugContext, CenterSpecularLightingAndSecondMoment, FontValue);
-				Newline(DebugContext);
 				Print(DebugContext, TEXT("CenterDiffuseStdDev   : "));
 				Print(DebugContext, CenterDiffuseStdDev, FontValue);
 				Newline(DebugContext);
@@ -261,17 +269,19 @@ void DenoiserSpatialCS(
 			}
 
 			// Visualize where spatial filter gets applied
-/*
-			if (bFilterDiffuse || bFilterSpecular)
+			if (false)
 			{
-				float4 DebugColor = 0;
-				if (bFilterDiffuse)
-					DebugColor.x = 1.0f;
-				if (bFilterSpecular)
-					DebugColor.y = 1.0f;
+				if (bFilterDiffuse || bFilterSpecular)
+				{
+					float4 DebugColor = 0;
+					if (bFilterDiffuse)
+						DebugColor.x = 1.0f;
+					if (bFilterSpecular)
+						DebugColor.y = 1.0f;
 
-				AccumulatedSceneColor = DebugColor;
-			}*/
+					AccumulatedSceneColor = DebugColor;
+				}
+			}
 
 			RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
 		}

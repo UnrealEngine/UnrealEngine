@@ -329,8 +329,9 @@ uint64 FLumenSceneData::GetGPUSizeBytes(bool bLogSizes) const
 uint64 FMegaLightsViewState::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
-		GetRenderTargetGPUSizeBytes(DiffuseLightingAndSecondMomentHistory, bLogSizes)
-		+ GetRenderTargetGPUSizeBytes(SpecularLightingAndSecondMomentHistory, bLogSizes)
+		GetRenderTargetGPUSizeBytes(DiffuseLightingHistory, bLogSizes)
+		+ GetRenderTargetGPUSizeBytes(SpecularLightingHistory, bLogSizes)
+		+ GetRenderTargetGPUSizeBytes(LightingMomentsHistory, bLogSizes)
 		+ GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(VisibleLightHashHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(VisibleLightMaskHashHistory, bLogSizes)

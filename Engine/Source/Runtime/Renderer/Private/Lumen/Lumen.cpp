@@ -53,7 +53,7 @@ static TAutoConsoleVariable<int32> CVarLumenLightingDataFormat(
 	0,
 	TEXT("Data format for surfaces storing lighting information (e.g. radiance, irradiance).\n")
 	TEXT("0 - Float_R11G11B10 (fast default)\n")
-	TEXT("1 - Float16_RGBA (slow, but higher precision)\n")
+	TEXT("1 - Float16_RGBA (slow, but higher precision, mostly for testing)\n")
 	TEXT("2 - Float32_RGBA (reference for testing)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );

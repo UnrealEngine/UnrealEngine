@@ -9,8 +9,9 @@
 class FMegaLightsViewState
 {
 public:
-	TRefCountPtr<IPooledRenderTarget> DiffuseLightingAndSecondMomentHistory;
-	TRefCountPtr<IPooledRenderTarget> SpecularLightingAndSecondMomentHistory;
+	TRefCountPtr<IPooledRenderTarget> DiffuseLightingHistory;
+	TRefCountPtr<IPooledRenderTarget> SpecularLightingHistory;
+	TRefCountPtr<IPooledRenderTarget> LightingMomentsHistory;
 	TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistory;
 	TRefCountPtr<FRDGPooledBuffer> VisibleLightHashHistory;
 	TRefCountPtr<FRDGPooledBuffer> VisibleLightMaskHashHistory;
@@ -30,8 +31,9 @@ public:
 
 	void SafeRelease()
 	{
-		DiffuseLightingAndSecondMomentHistory.SafeRelease();
-		SpecularLightingAndSecondMomentHistory.SafeRelease();
+		DiffuseLightingHistory.SafeRelease();
+		SpecularLightingHistory.SafeRelease();
+		LightingMomentsHistory.SafeRelease();
 		NumFramesAccumulatedHistory.SafeRelease();
 		VisibleLightHashHistory.SafeRelease();
 		VisibleLightMaskHashHistory.SafeRelease();
