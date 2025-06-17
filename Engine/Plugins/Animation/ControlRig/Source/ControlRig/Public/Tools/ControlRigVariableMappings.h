@@ -133,7 +133,7 @@ struct FControlRigVariableMappings
 	}
 
 private:
-	using PropertyUpdateFunction = TFunction<void(const UObject*)>;
+	using PropertyUpdateFunction = TFunction<void(URigHierarchy*, const UObject*)>;
 	using CustomPropertyUpdateFunction = TFunction<void()>;
 
 	/*
