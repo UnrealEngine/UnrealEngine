@@ -971,6 +971,9 @@ namespace UnrealBuildTool
 					else
 					{
 						Arguments.Add("-fprofile-generate");
+
+						// generate minimal debugging information for profiling
+						Arguments.Add("-gline-tables-only");
 					}
 				}
 				else if (CompileEnvironment.bPGOOptimize)
@@ -3547,6 +3550,11 @@ namespace UnrealBuildTool
 						if (ThinLTOCacheDir != null)
 						{
 							Arguments.Add($"/lldltocache:\"{ThinLTOCacheDir}\"");
+							string? thinLTOCachePruningArgs = LinkEnvironment.ThinLTOCachePruningArguments;
+							if (thinLTOCachePruningArgs != null)
+							{
+								Arguments.Add($"/lldltocachepolicy:{thinLTOCachePruningArgs}");
+							}
 						}
 					}
 					else

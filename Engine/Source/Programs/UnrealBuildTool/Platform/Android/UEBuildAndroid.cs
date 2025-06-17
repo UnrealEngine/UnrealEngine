@@ -533,7 +533,7 @@ namespace UnrealBuildTool
 				if (Target.bPGOOptimize)
 				{
 					CompileEnvironment.PGODirectory = DirectoryReference.Combine(Target.ProjectFile?.Directory ?? Unreal.WritableEngineDirectory, "Platforms", "Android", "Build", "PGO").FullName;
-					CompileEnvironment.PGOFilenamePrefix = String.Format("{0}-Android", Target.Name);
+					CompileEnvironment.PGOFilenamePrefix = String.Format("{0}-Android.profdata", Target.Name);
 
 					LinkEnvironment.PGODirectory = CompileEnvironment.PGODirectory;
 					LinkEnvironment.PGOFilenamePrefix = CompileEnvironment.PGOFilenamePrefix;

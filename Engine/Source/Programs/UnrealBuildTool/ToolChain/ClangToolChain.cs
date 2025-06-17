@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -24,12 +24,12 @@ namespace UnrealBuildTool
 		None = 0,
 
 		/// <summary>
-		/// Enable address sanitzier
+		/// Enable address sanitizer
 		/// </summary>
 		EnableAddressSanitizer = 1 << 0,
 
 		/// <summary>
-		/// Enable hardware address sanitzier
+		/// Enable hardware address sanitizer
 		/// </summary>
 		EnableHWAddressSanitizer = 1 << 1,
 
@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 		DisableStripSymbols = 1 << 21,
 	}
 
-	abstract class ClangToolChain : ISPCToolChain
+	abstract partial class ClangToolChain : ISPCToolChain
 	{
 		protected class ClangToolChainInfo
 		{
@@ -257,6 +257,15 @@ namespace UnrealBuildTool
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
 			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+
+			if (Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile)
+			{
+				Options |= ClangToolChainOptions.EnableLinkTimeOptimization;
+				if (Target.bPreferThinLTO)
+				{
+					Options |= ClangToolChainOptions.EnableThinLTO;
+				}
+			}
 
 			if (LazyInfo.Value.BasePath != null)
 			{
@@ -676,7 +685,7 @@ namespace UnrealBuildTool
 			{
 				if (DirectoryReference.Exists(CrashDiagnosticDirectory))
 				{
-					Arguments.Add($"-fcrash-diagnostics-dir=\"{NormalizeCommandLinePath(CrashDiagnosticDirectory)}\"");
+					Arguments.Add($"-fcrash-diagnostics-dir=\"{NormalizeCommandLinePath(CrashDiagnosticDirectory, CompileEnvironment.RootPaths)}\"");
 				}
 				else
 				{
@@ -720,12 +729,29 @@ namespace UnrealBuildTool
 		/// <param name="Arguments"></param>
 		protected virtual void GetCompileArguments_Optimizations(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
+			bool bLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization) || CompileEnvironment.bAllowLTCG || CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile;
+
+			// Link Time Optimization (LTO)
+			if (bLTOEnabled)
+			{
+				if (Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
+				{
+					Log.TraceInformationOnce("Enabling Thin Link Time Optimization (ThinLTO). Linking may take a while.");
+				}
+				else
+				{
+					Log.TraceInformationOnce("Enabling Full Link Time Optimization (LTO). Linking will take a long time.");
+				}
+
+				Arguments.Add(Options.HasFlag(ClangToolChainOptions.EnableThinLTO) ? "-flto=thin" : "-flto");
+			}
+
 			// Profile Guided Optimization (PGO) and Link Time Optimization (LTO)
 			if (CompileEnvironment.bPGOOptimize)
 			{
 				Log.TraceInformationOnce("Enabling Profile Guided Optimization (PGO). Linking will take a while.");
 				DirectoryReference? PGODir = DirectoryReference.FromString(CompileEnvironment.PGODirectory!);
-				Arguments.Add($"-fprofile-instr-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir!, CompileEnvironment.PGOFilenamePrefix!), CompileEnvironment.RootPaths)}\"");
+				Arguments.Add($"-fprofile-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir!, CompileEnvironment.PGOFilenamePrefix!), CompileEnvironment.RootPaths)}\"");
 			}
 			else if (CompileEnvironment.bPGOProfile)
 			{
@@ -739,11 +765,8 @@ namespace UnrealBuildTool
 				Arguments.Add("-fno-inline-functions");
 			}
 
-			if (CompilerVersionGreaterOrEqual(12, 0, 0))
-			{
-				// We have 'this' vs nullptr comparisons that get optimized away for newer versions of Clang, which is undesirable until we refactor these checks.
-				Arguments.Add("-fno-delete-null-pointer-checks");
-			}
+			// We have 'this' vs nullptr comparisons that get optimized away for newer versions of Clang, which is undesirable until we refactor these checks.
+			Arguments.Add("-fno-delete-null-pointer-checks");
 		}
 
 		/// <summary>

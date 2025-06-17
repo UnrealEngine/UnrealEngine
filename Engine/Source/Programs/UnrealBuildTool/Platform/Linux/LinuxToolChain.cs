@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -305,44 +305,10 @@ namespace UnrealBuildTool
 			Arguments.Add("-Wno-undefined-bool-conversion"); // hides checking if 'this' pointer is null
 		}
 
-		private void AddLTOFlags(List<string> Arguments, bool bForLinker)
-		{
-			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization))
-			{
-				if (Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
-				{
-					if (bForLinker)
-					{
-						Arguments.Add( "-flto=thin -Wl,--thinlto-jobs=all, -Wl,-mllvm,-disable-auto-upgrade-debug-info, -Wl,-mllvm,-enable-ext-tsp-block-placement=1");
-					}
-					else
-					{
-						Arguments.Add("-flto=thin");
-					}
-				}
-				else
-				{
-					Arguments.Add("-flto");
-				}
-			}
-		}
-
-		private void AddCompilerLTOFlags(List<string> Arguments)
-		{
-			AddLTOFlags(Arguments, false);
-		}
-
-		private void AddLinkerLTOFlags(List<string> Arguments)
-		{
-			AddLTOFlags(Arguments, true);
-		}
-
 		/// <inheritdoc/>
 		protected override void GetCompileArguments_Optimizations(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			base.GetCompileArguments_Optimizations(CompileEnvironment, Arguments);
-
-			AddCompilerLTOFlags(Arguments);
 
 			if (CompileEnvironment.bCodeCoverage)
 			{
@@ -484,12 +450,6 @@ namespace UnrealBuildTool
 				// -fsanitize-memory-track-origins adds a 1.5x-2.5x slow down ontop of MSan normal amount of overhead
 				// -fsanitize-memory-track-origins=1 is faster but collects only allocation points but not intermediate stores
 				Arguments.Add("-fsanitize-memory-track-origins");
-			}
-
-			// LibFuzzer
-			if (Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer))
-			{
-				Arguments.Add("-fsanitize=fuzzer");
 			}
 		}
 
@@ -677,8 +637,64 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected virtual void GetLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		protected override void GetLinkArguments_Optimizations(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
+			base.GetLinkArguments_Optimizations(linkEnvironment, arguments);
+
+			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization) && Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
+			{
+				arguments.Add("-Wl,-mllvm,-disable-auto-upgrade-debug-info, -Wl,-mllvm,-enable-ext-tsp-block-placement=1");
+			}
+		}
+
+		protected override void GetLinkArguments_Sanitizers(LinkEnvironment linkEnvironment, List<string> arguments)
+		{
+			base.GetLinkArguments_Sanitizers(linkEnvironment, arguments);
+
+			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ||
+				Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) ||
+				Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer) ||
+				Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ||
+				Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer))
+			{
+				arguments.Add("-g");
+
+				if (Options.HasFlag(ClangToolChainOptions.EnableSharedSanitizer))
+				{
+					arguments.Add("-shared-libsan");
+
+					// LLVM 15 compiler-rt introduced a new bug causing ASan to crash when going over net code
+					// https://github.com/llvm/llvm-project/issues/59007
+					// adding this fixes it, may be required now?
+					arguments.Add("-lresolv");
+				}
+
+				if (Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer))
+				{
+					// -fsanitize-memory-track-origins adds a 1.5x-2.5x slow ontop of MSan normal amount of overhead
+					// -fsanitize-memory-track-origins=1 is faster but collects only allocation points but not intermediate stores
+					arguments.Add("-fsanitize-memory-track-origins");
+				}
+
+				if (CrossCompiling())
+				{
+					// x64 only replaced the linux folder with arch, while on arm64 its still linux
+					if (linkEnvironment.Architecture == UnrealArch.Arm64)
+					{
+						arguments.Add($"-Wl,-rpath=\"{LinuxInfo.BaseLinuxPath}/lib/clang/{Info.ClangVersion.Major}/lib/linux\"");
+					}
+					else
+					{
+						arguments.Add($"-Wl,-rpath=\"{LinuxInfo.BaseLinuxPath}/lib/clang/{Info.ClangVersion.Major}/lib/x86_64-unknown-linux-gnu\"");
+					}
+				}
+			}
+		}
+
+		protected override void GetLinkArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		{
+			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
+
 			// always select the driver g++ in-case we are using a different binary for clang, such as clang/clang-cl
 			Arguments.Add("--driver-mode=g++");
 			Arguments.Add((BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? "-fuse-ld=lld.exe" : "-fuse-ld=lld");
@@ -700,67 +716,6 @@ namespace UnrealBuildTool
 			{
 				// ignore unresolved symbols in shared libs
 				Arguments.Add("-Wl,--unresolved-symbols=ignore-in-shared-libs");
-			}
-
-			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer))
-			{
-				Arguments.Add("-g");
-
-				if (Options.HasFlag(ClangToolChainOptions.EnableSharedSanitizer))
-				{
-					Arguments.Add("-shared-libsan");
-
-					// LLVM 15 compiler-rt introduced a new bug causing ASan to crash when going over net code
-					// https://github.com/llvm/llvm-project/issues/59007
-					// adding this fixes it, may be required now?
-					Arguments.Add("-lresolv");
-				}
-
-				if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
-				{
-					Arguments.Add("-fsanitize=address");
-					Arguments.Add("-fsanitize-recover=address"); 
-				}
-				else if (Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer))
-				{
-					Arguments.Add("-fsanitize=thread");
-				}
-				else if (Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer))
-				{
-					Arguments.Add("-fsanitize=undefined");
-				}
-				else if (Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer))
-				{
-					// -fsanitize-memory-track-origins adds a 1.5x-2.5x slow ontop of MSan normal amount of overhead
-					// -fsanitize-memory-track-origins=1 is faster but collects only allocation points but not intermediate stores
-					Arguments.Add("-fsanitize=memory -fsanitize-memory-track-origins");
-				}
-
-				if (Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer))
-				{
-					Arguments.Add("-fsanitize=fuzzer");
-				}
-
-				if (CrossCompiling())
-				{
-					string ClangVersionFolder = (Info.ClangVersion.Major < 16) ? String.Format("{0}.{1}.{2}", Info.ClangVersion.Major, Info.ClangVersion.Minor, Info.ClangVersion.Build) : String.Format("{0}", Info.ClangVersion.Major);
-
-					// x64 only replaced the linux folder with arch, while on arm64 its still linux
-					if (LinkEnvironment.Architecture == UnrealArch.Arm64)
-					{
-						Arguments.Add(String.Format("-Wl,-rpath=\"{0}/lib/clang/{1}/lib/linux\"",
-								LinuxInfo.BaseLinuxPath, ClangVersionFolder));
-					}
-					else
-					{
-						Arguments.Add(String.Format("-Wl,-rpath=\"{0}/lib/clang/{1}/lib/x86_64-unknown-linux-gnu\"",
-								LinuxInfo.BaseLinuxPath, ClangVersionFolder));
-					}
-				}
 			}
 
 			if (LinkEnvironment.bCreateDebugInfo && bGdbIndexSection)
@@ -827,30 +782,6 @@ namespace UnrealBuildTool
 					Arguments.Add("-Wl,-no-pie");
 				}
 			}
-
-			// Profile Guided Optimization (PGO) and Link Time Optimization (LTO)
-			// Whether we actually can enable that is checked in CanUseAdvancedLinkerFeatures() earlier
-			if (LinkEnvironment.bPGOOptimize)
-			{
-				//
-				// Clang emits a warning for each compiled function that doesn't have a matching entry in the profile data.
-				// This can happen when the profile data is older than the binaries we're compiling.
-				//
-				// Disable this warning. It's far too verbose.
-				//
-				Arguments.Add("-Wno-backend-plugin");
-
-				DirectoryReference? PGODir = DirectoryReference.FromString(LinkEnvironment.PGODirectory!);
-				Arguments.Add($"-fprofile-instr-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir!, LinkEnvironment.PGOFilenamePrefix!))}\"");
-			}
-			else if (LinkEnvironment.bPGOProfile)
-			{
-				Log.TraceInformationOnce("Enabling Profile Guided Instrumentation (PGI). Linking will take a while.");
-				Arguments.Add("-fprofile-generate");
-			}
-
-			// whether we actually can do that is checked in CanUseAdvancedLinkerFeatures() earlier
-			AddLinkerLTOFlags(Arguments);
 
 			if (CrossCompiling())
 			{
@@ -1090,7 +1021,7 @@ namespace UnrealBuildTool
 
 			// Get link arguments.
 			List<string> LinkArguments = new List<string>();
-			GetLinkArguments(LinkEnvironment, LinkArguments);
+			GetLinkArguments_Global(LinkEnvironment, LinkArguments);
 			LinkCommandString += " " + String.Join(' ', LinkArguments);
 
 			// Tell the action that we're building an import library here and it should conditionally be

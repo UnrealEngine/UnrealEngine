@@ -685,11 +685,6 @@ namespace UnrealBuildTool
 					Options |= ClangToolChainOptions.EnableThinLTO;
 				}
 			}
-			else if (Target.bPreferThinLTO)
-			{
-				// warn about ThinLTO not being useful on its own
-				Logger.LogWarning("Warning: bPreferThinLTO is set, but LTO is disabled. Flag will have no effect");
-			}
 
 			if (Target.bUseAutoRTFMCompiler)
 			{

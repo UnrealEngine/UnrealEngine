@@ -846,8 +846,10 @@ namespace UnrealBuildTool
 			return OutputFiles;
 		}
 
-		protected virtual void GetLinkArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		protected override void GetLinkArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
 		{
+			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
+
 			VersionNumber AppleClangVersion = ((AppleToolChainInfo)Info).AppleClangVersion;
 			// Temp solution for UE-191350
 			if (AppleClangVersion >= new VersionNumber(15) && AppleClangVersion < new VersionNumber(16))
@@ -864,6 +866,12 @@ namespace UnrealBuildTool
 			}
 
 			Arguments.Add("-L/usr/lib/swift");
+		}
+
+		protected override void GetArchiveArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		{
+			base.GetArchiveArguments_Global(LinkEnvironment, Arguments);
+			Arguments.Add("-static");
 		}
 
 		#region Stub Xcode Projects

@@ -2078,8 +2078,9 @@ namespace UnrealBuildTool
 		/// prefer using the lighter weight version on supported platforms.
 		/// </summary>
 		[CommandLine("-ThinLTO")]
+		[CommandLine("-NoThinLTO", Value = "false")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bPreferThinLTO { get; set; }
+		public bool bPreferThinLTO { get; set; } = true;
 
 		/// <summary>
 		/// Directory where to put the ThinLTO cache on supported platforms.

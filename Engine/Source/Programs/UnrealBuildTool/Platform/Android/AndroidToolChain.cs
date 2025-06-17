@@ -497,7 +497,7 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		protected override void GetCompileArguments_Optimizations(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			// @todo the base has PGO options that are a little different than what we want - it would be nice to merge these
+			base.GetCompileArguments_Optimizations(CompileEnvironment, Arguments);
 
 			// optimization level
 			if (!CompileEnvironment.bOptimizeCode)
@@ -522,47 +522,6 @@ namespace UnrealBuildTool
 				{
 					Arguments.Add("-O3");
 				}
-			}
-
-			if (CompileEnvironment.bAllowLTCG)
-			{
-				if ((Options & ClangToolChainOptions.EnableThinLTO) != 0)
-				{
-					Arguments.Add("-flto=thin");
-				}
-				else
-				{
-					Arguments.Add("-flto");
-				}
-			}
-
-			// Profile Guided Optimization (PGO) and Link Time Optimization (LTO)
-			if (CompileEnvironment.bPGOOptimize)
-			{
-				//
-				// Clang emits warnings for each compiled object file that doesn't have a matching entry in the profile data.
-				// This can happen when the profile data is older than the binaries we're compiling.
-				//
-				// Disable these warnings. They are far too verbose.
-				//
-				Arguments.Add("-Wno-profile-instr-out-of-date");
-				Arguments.Add("-Wno-profile-instr-unprofiled");
-				// apparently there can be hashing conflicts with PGO which can result in:
-				// 'Function control flow change detected (hash mismatch)' warnings. 
-				Arguments.Add("-Wno-backend-plugin");
-				Arguments.Add(String.Format(" -fprofile-use=\"{0}.profdata\"", Path.Combine(CompileEnvironment.PGODirectory!, CompileEnvironment.PGOFilenamePrefix!).Replace("\\", "/")));
-			}
-			else if (CompileEnvironment.bPGOProfile)
-			{
-				// Android supports only LLVM IR-based for instrumentation-based PGO.
-				Arguments.Add("-fprofile-generate");
-				//  for sampling-based profile collection to generate minimal debug information:
-				Arguments.Add("-gline-tables-only");
-			}
-
-			if (!CompileEnvironment.bUseInlining)
-			{
-				Arguments.Add("-fno-inline-functions");
 			}
 
 			Arguments.Add("-fdebug-types-section");
@@ -735,6 +694,15 @@ namespace UnrealBuildTool
 			return TargetFile;
 		}
 
+		protected override void GetLinkArguments_Sanitizers(LinkEnvironment linkEnvironment, List<string> arguments)
+		{
+			ClangSanitizer Sanitizer = BuildWithSanitizer();
+			if (Sanitizer != ClangSanitizer.None)
+			{
+				arguments.Add($"-fsanitize={GetCompilerOption(Sanitizer)}");
+			}
+		}
+
 		protected virtual string GetLinkArguments(LinkEnvironment LinkEnvironment, UnrealArch Architecture)
 		{
 			string Result = string.Join(' ', AdditionalPaths(LinkEnvironment.RootPaths));
@@ -805,48 +773,8 @@ namespace UnrealBuildTool
 
 			Result += " -Wl,--build-id=sha1";               // add build-id to make debugging easier
 
-			if (LinkEnvironment.bPGOOptimize)
-			{
-				//
-				// Clang emits warnings for each compiled object file that doesn't have a matching entry in the profile data.
-				// This can happen when the profile data is older than the binaries we're compiling.
-				//
-				// Disable these warnings. They are far too verbose.
-				//
-				Result += " -Wno-profile-instr-out-of-date";
-				Result += " -Wno-profile-instr-unprofiled";
-
-				Result += String.Format(" -fprofile-use=\"{0}.profdata\"", Path.Combine(LinkEnvironment.PGODirectory!, LinkEnvironment.PGOFilenamePrefix!).Replace("\\", "/"));
-			}
-			else if (LinkEnvironment.bPGOProfile)
-			{
-				// Android supports only LLVM IR-based for instrumentation-based PGO.
-				Result += " -fprofile-generate";
-				//  for sampling-based profile collection to generate minimal debug information:
-				Result += " -gline-tables-only";
-			}
-
-			if (LinkEnvironment.bAllowLTCG)
-			{
-				if ((Options & ClangToolChainOptions.EnableThinLTO) != 0)
-				{
-					Result += " -flto=thin";
-					Result += " -Wl,--thinlto-jobs=all";
-				}
-				else
-				{
-					Result += " -flto";
-				}
-			}
-
 			// verbose output from the linker
 			// Result += " -v";
-
-			ClangSanitizer Sanitizer = BuildWithSanitizer();
-			if (Sanitizer != ClangSanitizer.None)
-			{
-				Result += " -fsanitize=" + GetCompilerOption(Sanitizer);
-			}
 
 			if (EnableAdvancedBinaryCompression())
 			{
@@ -869,6 +797,16 @@ namespace UnrealBuildTool
 
 			// Enable support for non-4k virtual page sizes
 			Result += " -z max-page-size=16384";
+
+			{
+				List<string> globalArguments = [];
+				GetLinkArguments_Global(LinkEnvironment, globalArguments);
+				if (globalArguments.Count > 0)
+				{
+					Result += " ";
+					Result += String.Join(' ', globalArguments);
+				}
+			}
 
 			return Result;
 		}

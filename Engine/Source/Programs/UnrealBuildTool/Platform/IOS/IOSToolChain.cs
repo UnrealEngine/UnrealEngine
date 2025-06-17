@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Ionic.Zip;
+using Ionic.Zlib;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -7,10 +11,6 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using EpicGames.Core;
-using Ionic.Zip;
-using Ionic.Zlib;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -153,18 +153,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_Optimizations(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
-		{
-			base.GetCompileArguments_Optimizations(CompileEnvironment, Arguments);
-
-			// use LTO if desired (like VCToolchain does)
-			if (CompileEnvironment.bAllowLTCG)
-			{
-				Arguments.Add("-flto");
-			}
-		}
-
-		/// <inheritdoc/>
 		protected override void GetCompileArguments_Debugging(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			base.GetCompileArguments_Debugging(CompileEnvironment, Arguments);
@@ -176,27 +164,16 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		protected override void GetCompilerArguments_Sanitizers(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			// TODO: Reconcile with base
-			//base.GetCompilerArguments_Sanitizers(CompileEnvironment, Arguments);
+			base.GetCompilerArguments_Sanitizers(CompileEnvironment, Arguments);
 
 			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
 			{
-				Arguments.Add("-fsanitize=address -fno-omit-frame-pointer");
+				Arguments.Add("-fno-omit-frame-pointer");
 			}
 
 			if (Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer))
 			{
-				Arguments.Add("-fsanitize=undefined -fno-sanitize=bounds,enum,return,float-divide-by-zero");
-			}
-
-			if (Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer))
-			{
-				Arguments.Add("-fsanitize=thread");
-			}
-
-			if (Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer))
-			{
-				Arguments.Add("-fsanitize=memory");
+				Arguments.Add("-fno-sanitize=bounds,enum,return,float-divide-by-zero");
 			}
 		}
 
@@ -304,6 +281,26 @@ namespace UnrealBuildTool
 			}
 		}
 
+		protected override void GetLinkArguments_Sanitizers(LinkEnvironment linkEnvironment, List<string> arguments)
+		{
+			base.GetLinkArguments_Sanitizers(linkEnvironment, arguments);
+
+			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
+			{
+				arguments.Add("-rpath \"@executable_path/Frameworks\"");
+			}
+
+			if (Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer))
+			{
+				arguments.Add("-rpath \"@executable_path/libclang_rt.ubsan_ios_dynamic.dylib\"");
+			}
+
+			if (Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer))
+			{
+				arguments.Add("-rpath \"@executable_path/libclang_rt.tsan_ios_dynamic.dylib\"");
+			}
+		}
+
 		protected override void GetLinkArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
 		{
 			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
@@ -349,30 +346,6 @@ namespace UnrealBuildTool
 
 			//Arguments.Add("-Wl,-O3");
 
-			// use LTO if desired (like VCToolchain does)
-			if (LinkEnvironment.bAllowLTCG)
-			{
-				Arguments.Add("-flto");
-			}
-
-			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
-			{
-				Arguments.Add("-rpath \"@executable_path/Frameworks\"");
-				Arguments.Add("-fsanitize=address");
-			}
-
-			if (Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer))
-			{
-				Arguments.Add("-rpath \"@executable_path/libclang_rt.ubsan_ios_dynamic.dylib\"");
-				Arguments.Add("-fsanitize=undefined");
-			}
-
-			if (Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer))
-			{
-				Arguments.Add("-rpath \"@executable_path/libclang_rt.tsan_ios_dynamic.dylib\"");
-				Arguments.Add("-fsanitize=thread");
-			}
-
 			// need to tell where to load Framework dylibs
 			Arguments.Add("-rpath @executable_path/Frameworks");
 
@@ -409,11 +382,6 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("-weak_framework " + Framework);
 			}
-		}
-
-		void GetArchiveArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
-		{
-			Arguments.Add("-static");
 		}
 
 		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)

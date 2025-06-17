@@ -2197,6 +2197,11 @@ namespace UnrealBuildTool
 				return;
 			}
 
+			if (Target.bPGOProfile)
+			{
+				Result.bDebugLineTablesOnly = true;
+			}
+
 			if (Rules.Target.ProjectFile != null && Rules.File.IsUnderDirectory(Rules.Target.ProjectFile.Directory))
 			{
 				if (Target.DebugInfoLineTablesOnly.HasFlag(DebugInfoMode.ProjectPlugins) && Rules.Plugin != null)
@@ -2290,7 +2295,7 @@ namespace UnrealBuildTool
 			}
 
 			// Disable debug info for modules if requested
-			if (!Target.bUsePDBFiles || !Target.Platform.IsInGroup("Microsoft"))
+			if (!Target.bUsePDBFiles || !Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 			{
 				if (Rules.Target.ProjectFile != null && Rules.File.IsUnderDirectory(Rules.Target.ProjectFile.Directory))
 				{
