@@ -1100,6 +1100,7 @@ public:
 	bool TryCancelCache();
 	void CancelCache();
 	ENGINE_API bool TryInlineMipData(int32 FirstMipToLoad = 0, FStringView DebugContext=FStringView());
+	void TouchStreamingMipDDCData(int32 InMipCount, FStringView DebugContext);
 	ENGINE_API TFuture<TTuple<uint64, uint64>> LaunchEstimateOnDiskSizeTask(
 		FOodleDataCompression::ECompressor InOodleCompressor,
 		FOodleDataCompression::ECompressionLevel InOodleCompressionLevel,
