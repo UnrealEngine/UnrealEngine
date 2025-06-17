@@ -345,6 +345,7 @@ namespace UE::MLDeformer
 					}
 				}
 
+				EditorModel->UpdateEditorInputInfo();
 				RefreshTree();
 
 				// Trigger the input widgets events.

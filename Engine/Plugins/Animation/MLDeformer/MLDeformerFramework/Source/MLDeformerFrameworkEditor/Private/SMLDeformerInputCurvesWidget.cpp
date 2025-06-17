@@ -275,6 +275,7 @@ namespace UE::MLDeformer
 					}
 				}
 
+				EditorModel->UpdateEditorInputInfo();
 				RefreshList();
 
 				// Trigger the input widgets events.
