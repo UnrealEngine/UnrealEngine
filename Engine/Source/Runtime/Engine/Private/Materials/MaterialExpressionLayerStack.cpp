@@ -332,7 +332,7 @@ bool UMaterialExpressionLayerStack::PollFunctionExpressionsForLayerUsage(FMateri
 
 	if (Tracker.MAOutputCount != AcceptableNumLayerBlendMAOutputs)
 	{
-		LogError(Compiler, TEXT("Function %i: %s, must have exactly %d Material Attributes type output node. It has %d"), *CurrentFunction->GetName(), AcceptableNumLayerBlendMAOutputs, Tracker.MAOutputCount);
+		LogError(Compiler, TEXT("Function %s, must have exactly %d Material Attributes type output node. It has %d"), *CurrentFunction->GetName(), AcceptableNumLayerBlendMAOutputs, Tracker.MAOutputCount);
 		bResult = false;
 	}
 

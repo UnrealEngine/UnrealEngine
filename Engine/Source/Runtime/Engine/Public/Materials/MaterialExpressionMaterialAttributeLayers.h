@@ -18,9 +18,9 @@ struct FMaterialParameterInfo;
 * These defines are for tracking the required number of inputs / outputs for blends rather than the values being
 * hard coded throughout the layer functions and expressions code
 */
-constexpr uint8 AcceptableNumLayerMAInputs = 1;
-constexpr uint8 AcceptableNumBlendMAInputs = 2;
-constexpr uint8 AcceptableNumLayerBlendMAOutputs = 1;
+constexpr int8 AcceptableNumLayerMAInputs = 1;
+constexpr int8 AcceptableNumBlendMAInputs = 2;
+constexpr int8 AcceptableNumLayerBlendMAOutputs = 1;
 
 UCLASS(hidecategories=Object, MinimalAPI)
 class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
