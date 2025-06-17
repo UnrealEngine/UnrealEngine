@@ -342,9 +342,8 @@ namespace UnrealGameSync
 					control.BackColor = Theme.InputBackgroundColor;
 					control.ForeColor = control.Enabled ? Theme.TextColor : Theme.DimmedText;
 
-					if (control.Focused == false)
+					if (control.Focused == false && comboBox.DropDownStyle != ComboBoxStyle.DropDownList)
 					{
-						comboBox.SelectionStart = 0;
 						comboBox.SelectionLength = 0;
 					}
 
