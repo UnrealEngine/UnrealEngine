@@ -2485,7 +2485,12 @@ FSoftObjectPath FStreamableManager::ResolveRedirects(const FSoftObjectPath& Targ
 		UE_LOG(LogStreamableManager, Verbose, TEXT("Redirected %s -> %s"), *Target.ToString(), *Redir->NewPath.ToString());
 		return Redir->NewPath;
 	}
-	return Target;
+
+	// If it wasn't an asset redirect, try applying CoreRedirects
+	FSoftObjectPath ReturnPath = Target;
+	ReturnPath.FixupCoreRedirects();
+	
+	return ReturnPath;
 }
 
 FSoftObjectPath FStreamableManager::HandleLoadedRedirector(UObjectRedirector* LoadedRedirector, FSoftObjectPath RequestedPath, FStreamable* RequestedStreamable)
