@@ -58,11 +58,6 @@
 
 #define LOCTEXT_NAMESPACE "K2Node_FunctionEntry"
 
-namespace UE::Private
-{
-extern KISMET_API bool GRecordingBlueprintDependencies;
-}
-
 //////////////////////////////////////////////////////////////////////////
 // FKCHandler_FunctionEntry
 
@@ -275,7 +270,7 @@ void UK2Node_FunctionEntry::Serialize(FArchive& Ar)
 
 	if (Ar.IsSaving())
 	{		
-		if ((Ar.IsObjectReferenceCollector() || Ar.Tell() < 0) && !UE::Private::GRecordingBlueprintDependencies)
+		if (Ar.IsObjectReferenceCollector() || Ar.Tell() < 0)
 		{
 			// If this is explicitly a reference collector, or it's a save with no backing archive, then we want to use the function variable cache if it exists
 			// It's not safe to regenerate the cache at this point as we could be in GIsSaving
@@ -349,6 +344,17 @@ void UK2Node_FunctionEntry::Serialize(FArchive& Ar)
 			}
 		}
 	}
+}
+
+void UK2Node_FunctionEntry::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	UK2Node_FunctionEntry* This = CastChecked<UK2Node_FunctionEntry>(InThis);
+	TSharedPtr<FStructOnScope> FunctionVariableCache = This->FunctionVariableCache;
+	if(FunctionVariableCache.IsValid())
+	{
+		Collector.AddPropertyReferences(FunctionVariableCache->GetStruct(), FunctionVariableCache->GetStructMemory());
+	}
+	return UK2Node_FunctionTerminator::AddReferencedObjects(InThis, Collector);
 }
 
 FText UK2Node_FunctionEntry::GetNodeTitle(ENodeTitleType::Type TitleType) const
