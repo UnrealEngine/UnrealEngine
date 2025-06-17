@@ -57,10 +57,10 @@ bool CreateRequests(FMassEntityManager& InEntityManager
 				, CustomInterpolationSpeed
 			})});
 
-		UE_VLOG_UELOG(InEntityManager.GetOwner(), LogMassBehavior, Log, TEXT("Created LookAt Request '%s', Target '%s', Priority=%s")
+		UE_VLOG_UELOG(InEntityManager.GetOwner(), LogMassBehavior, Log, TEXT("Created LookAt Request '%s', Target '%s', Priority=%u")
 			, *LexToString(Requests[Index])
 			, *LexToString(TargetEntity)
-			, *LexToString(Priority.Get()))
+			, Priority.Get());
 	}
 
 	return true;
