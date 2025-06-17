@@ -69,6 +69,11 @@ int32 UMovieSceneTimeWarpTrack::GetTimeWarpSortOrder() const
 
 FMovieSceneNestedSequenceTransform UMovieSceneTimeWarpTrack::GenerateTransform() const
 {
+	if (IsEvalDisabled())
+	{
+		return FMovieSceneNestedSequenceTransform();
+	}
+
 	for (UMovieSceneSection* Section : GetAllSections())
 	{
 		UMovieSceneTimeWarpSection* TimeWarpSection = Cast<UMovieSceneTimeWarpSection>(Section);
