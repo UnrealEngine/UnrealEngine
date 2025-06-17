@@ -2369,6 +2369,8 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	// Nanite always uses GPUScene, so we can skip expensive primitive uniform buffer updates.
 	bVFRequiresPrimitiveUniformBuffer = false;
 
+	PixelProgrammableDistance = InMeshDesc.NanitePixelProgrammableDistance;
+
 	bCompatibleWithLumenCardSharing = MaterialAudit.bCompatibleWithLumenCardSharing;
 
 	// Indicates if 1 or more materials contain settings not supported by Nanite.

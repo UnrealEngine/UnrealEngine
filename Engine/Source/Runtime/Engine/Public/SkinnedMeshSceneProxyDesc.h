@@ -77,6 +77,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	/* SkeletalMesh Archetype Data Begin */
 	FVector ComponentScale = FVector::OneVector;
 	float StreamingDistanceMultiplier = 1.0f;
+	float NanitePixelProgrammableDistance = 0.0f;
 	float CapsuleIndirectShadowMinVisibility = 0.0f;
 	float OverlayMaterialMaxDrawDistance = 0.0f;
 

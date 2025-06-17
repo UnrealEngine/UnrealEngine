@@ -42,6 +42,7 @@ void FFastGeoSkinnedMeshComponentBase::Serialize(FArchive& Ar)
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bCastCapsuleIndirectShadow);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bCPUSkinning);
 	Ar << SceneProxyDesc.StreamingDistanceMultiplier;
+	Ar << SceneProxyDesc.NanitePixelProgrammableDistance;
 	Ar << SceneProxyDesc.CapsuleIndirectShadowMinVisibility;
 	Ar << SceneProxyDesc.OverlayMaterialMaxDrawDistance;
 	Ar << SceneProxyDesc.PredictedLODLevel;
