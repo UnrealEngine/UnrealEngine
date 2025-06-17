@@ -79,7 +79,7 @@ void FViewportImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams
 {
 	if (RenderState == ERenderState::NotRendered || ViewportSettings.bRealTime)
 	{
-		RequestRender(/* Update render target size */ false);
+		RequestRender(/* Update render target size */ true);
 	}
 
 	FMediaImageViewer::PaintImage(InPaintParams, InPaintGeometry);

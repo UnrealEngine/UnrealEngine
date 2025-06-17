@@ -170,7 +170,7 @@ UTextureRenderTarget2D* FLevelEditorViewportImageViewer::FItem::CreateRenderTarg
 		TNotNull<FViewport*>(Viewport.Get()),
 		TNotNull<UTextureRenderTarget2D*>(RenderTarget),
 		FRenderComplete(),
-		/* Resize render target */ false
+		/* Resize render target */ true
 	);
 
 	return RenderTarget;
