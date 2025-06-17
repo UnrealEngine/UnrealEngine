@@ -84,19 +84,19 @@ bool AllowLumenCardGenerationForSkeletalMeshes(EShaderPlatform Platform)
  * @param	Component - skeletal mesh primitive being added
  */
 FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Component, FSkeletalMeshRenderData* InSkelMeshRenderData)
-	: FSkeletalMeshSceneProxy(FSkinnedMeshSceneProxyDesc(Component), InSkelMeshRenderData, Component->ComputeMinLOD())
+	: FSkeletalMeshSceneProxy(FSkinnedMeshSceneProxyDesc(Component), InSkelMeshRenderData, Component->GetValidMinLOD(Component->GetSkinnedAsset()->GetMinLodIdx()))
 { }
 
 FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData)
 	: FSkeletalMeshSceneProxy(InMeshDesc, InSkelMeshRenderData, 0)
 { }
 
-FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, int32 MinLODIndex)
+FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, int32 InClampedLODIndex)
 		:	FPrimitiveSceneProxy(InMeshDesc, InMeshDesc.GetSkinnedAsset()->GetFName())
 		,	Owner(Cast<AActor>(InMeshDesc.GetOwner()))
 		,	MeshObject(InMeshDesc.MeshObject)
 		,	SkeletalMeshRenderData(InSkelMeshRenderData)
-		,	ClampedLODIndex(MinLODIndex)
+		,	ClampedLODIndex(InClampedLODIndex)
 		,	SkeletalMeshForDebug(InMeshDesc.GetSkinnedAsset())
 		,	PhysicsAssetForDebug(InMeshDesc.GetPhysicsAsset())
 		,	OverlayMaterial(InMeshDesc.GetOverlayMaterial())
@@ -488,8 +488,7 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 
 		int32 NumLODs = SkeletalMeshRenderData->LODRenderData.Num();
 
-		// TODO: Use ClampedLODIndex but without meshes disappearing
-		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		for (int32 LODIndex = ClampedLODIndex; LODIndex < NumLODs; ++LODIndex)
 		{
 			const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIndex];
 

@@ -287,7 +287,8 @@ FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinne
 			}
 			else
 			{
-				Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData, MinLODIndex);
+				// TODO: MinLODIndex could work for InClampedLODIndex if it's the true minimum. Otherwise we could pass another parameter. Using 0 for now to ensure meshes render.
+				Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData, 0);
 			}
 		}
 	}
