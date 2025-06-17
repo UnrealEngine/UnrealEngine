@@ -53,7 +53,7 @@ FArchive& operator<<(FArchive& Ar, FTG_Texture& T)
 	int32 Version = Ar.CustomVer(FTG_CustomVersion::GUID);
 		
 	if (Ar.IsSaving() ||
-		Ar.IsLoading() && Version >= FTG_CustomVersion::TGTextureAddedTexturePath)
+		(Ar.IsLoading() && Version >= FTG_CustomVersion::TGTextureAddedTexturePath))
 	{
 		Ar << T.TexturePath;
 	}

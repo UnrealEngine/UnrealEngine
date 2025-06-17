@@ -196,5 +196,5 @@ public:
 	static CHashPtrVec				CalculateMipHashes(CHashPtr MainHash, CHashPtr ParentHash, int32 Level);
 };
 
-typedef T_BlobRef<Blob>				BlobRef;
+
 typedef T_Tiles<BlobPtr>			BlobPtrTiles;

@@ -62,7 +62,7 @@ TexDescriptor::TexDescriptor(uint32 InWidth, uint32 InHeight, EPixelFormat InFor
 	: Name(Util::RandomID())
 	, Width(InWidth)
 	, Height(InHeight)
-	, Format(Format)
+	, Format(InFormat)
 	, NumChannels(TextureHelper::GetChannelsFromPixelFormat(InFormat))
 {
 }

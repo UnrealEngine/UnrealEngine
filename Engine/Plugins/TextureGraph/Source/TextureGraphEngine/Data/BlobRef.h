@@ -2,6 +2,7 @@
 #pragma once
 
 #include "TextureGraphEngine.h"
+#include "Blob.h"
 #include "Device/DeviceBuffer.h"
 #include <memory>
 
@@ -212,3 +213,4 @@ public:
 	bool							IsNull() const { return !get(); }
 };
 
+typedef T_BlobRef<Blob>				BlobRef;

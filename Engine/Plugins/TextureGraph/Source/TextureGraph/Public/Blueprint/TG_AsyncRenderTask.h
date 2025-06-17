@@ -26,6 +26,8 @@ public:
 	virtual void FinishDestroy() override;
 	virtual void SetReadyToDestroy() override;
 
+	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool CleanupResources);
+
 protected:
 	AsyncBool FinalizeAllOutputBlobs();
 	JobBatchPtr PrepareActivate(JobBatchPtr Batch, bool bIsAsync);
@@ -33,7 +35,6 @@ protected:
 	void GatherAllRenderTargets();
 	AsyncBool GetRenderTextures();
 
-	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool CleanupResources);
 
 	TArray<UTextureRenderTarget2D*> OutputRts;
 	TArray<BlobPtr> OutputBlobs;

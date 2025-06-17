@@ -169,7 +169,7 @@ FTG_Texture FTG_Variant::GetTexture(FTG_EvaluationContext* InContext, FTG_Textur
 
 	/// Special handling for black, white and gray textures as they are quite common in the system
 	/// both in vector, color as well as scalar forms
-	if (!DesiredDesc || DesiredDesc->Width <= 1 && DesiredDesc->Height <= 1)
+	if (!DesiredDesc || (DesiredDesc->Width <= 1 && DesiredDesc->Height <= 1))
 	{
 		if (ColorUtil::IsColorBlack(Color))
 			return FTG_Texture::GetBlack();

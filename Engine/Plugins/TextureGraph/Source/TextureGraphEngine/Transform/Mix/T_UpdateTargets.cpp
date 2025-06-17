@@ -65,7 +65,7 @@ JobUPtr T_UpdateTargets::CreateJob(MixUpdateCyclePtr Cycle, int32 TargetId, bool
 	UpdateTargetsTransform->SetShouldUpdate(ShouldUpdate);
 	BlobTransformPtr Transform = std::static_pointer_cast<BlobTransform>(UpdateTargetsTransform);
 	JobUPtr job = std::make_unique<Job>(Cycle->GetMix(), TargetId, Transform);
-	return std::move(job);
+	return job;
 }
 
 void T_UpdateTargets::Create(MixUpdateCyclePtr Cycle, int32 TargetId, bool ShouldUpdate)

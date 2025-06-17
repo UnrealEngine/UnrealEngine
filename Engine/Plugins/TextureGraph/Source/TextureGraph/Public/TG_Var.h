@@ -8,6 +8,8 @@
 
 #include "TG_Var.generated.h"
 
+class UTG_Expression;
+
 template <typename T>
 void TG_Var_SetValueFromString(T& Value, const FString& StrVal)
 {
