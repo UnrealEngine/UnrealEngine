@@ -1350,22 +1350,25 @@ void ULightComponent::SetUseRayTracedDistanceFieldShadows(bool bNewValue)
 	}
 }
 
-void ULightComponent::SetMaxDrawDistance(float bNewValue)
+void ULightComponent::SetMaxDrawDistance(float NewValue)
 {
+	// Negative max draw distance has no meaning. We only process positive distances in the lighting code anyway. Clamping here to avoid marking render state dirty in case of negative input value.
+	const float ClampedNewValue = FMath::Max(NewValue, 0.0f);
+
 	if (AreDynamicDataChangesAllowed() &&
-		bNewValue != MaxDrawDistance)
+		ClampedNewValue != MaxDrawDistance)
 	{
-		MaxDrawDistance = bNewValue;
+		MaxDrawDistance = ClampedNewValue;
 		MarkRenderStateDirty();
 	}
 }
 
-void ULightComponent::SetMaxDistanceFadeRange(float bNewValue)
+void ULightComponent::SetMaxDistanceFadeRange(float NewValue)
 {
 	if (AreDynamicDataChangesAllowed() &&
-		bNewValue != MaxDistanceFadeRange)
+		NewValue != MaxDistanceFadeRange)
 	{
-		MaxDistanceFadeRange = bNewValue;
+		MaxDistanceFadeRange = NewValue;
 		MarkRenderStateDirty();
 	}
 }
