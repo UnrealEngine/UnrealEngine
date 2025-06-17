@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 FNiagaraStatelessBuiltDistributionType	ScaleColor_Distribution;
 
 void ScaleColor_Simulate(inout FStatelessParticle Particle)

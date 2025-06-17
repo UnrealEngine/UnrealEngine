@@ -1,42 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraStatelessCommon.ush"
 #include "/Engine/Private/ComputeShaderUtils.ush"
-//#include "WaveOpUtil.ush"
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-#define PARTICLE_ATTRIBUTE_OUTPUT(TYPE, NAME) int Permutation_##NAME##Component;
-#define PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT(TYPE, NAME) int Permutation_##NAME##Component;
-#define PARTICLE_ATTRIBUTE_TRANSIENT(TYPE, NAME)
-	PARTICLE_ATTRIBUTES
-#undef PARTICLE_ATTRIBUTE
-#undef PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT
-#undef PARTICLE_ATTRIBUTE_TRANSIENT
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// TBD this might produce sub optimal code, needs investigate and is temporary
-#include "Modules/NiagaraStatelessModule_CalculateAccurateVelocity.ush"
-#include "Modules/NiagaraStatelessModule_CameraOffset.ush"
-#include "Modules/NiagaraStatelessModule_DynamicMaterialParameters.ush"
-#include "Modules/NiagaraStatelessModule_InitializeParticle.ush"
-#include "Modules/NiagaraStatelessModule_InitialMeshOrientation.ush"
-#include "Modules/NiagaraStatelessModule_MeshIndex.ush"
-#include "Modules/NiagaraStatelessModule_MeshRotationRate.ush"
-#include "Modules/NiagaraStatelessModule_RotateAroundPoint.ush"
-#include "Modules/NiagaraStatelessModule_ShapeLocation.ush"
-#include "Modules/NiagaraStatelessModule_ScaleColor.ush"
-#include "Modules/NiagaraStatelessModule_ScaleRibbonWidth.ush"
-#include "Modules/NiagaraStatelessModule_ScaleSpriteSize.ush"
-#include "Modules/NiagaraStatelessModule_ScaleSpriteSizeBySpeed.ush"
-#include "Modules/NiagaraStatelessModule_ScaleMeshSize.ush"
-#include "Modules/NiagaraStatelessModule_ScaleMeshSizebySpeed.ush"
-#include "Modules/NiagaraStatelessModule_SolveVelocitiesAndForces.ush"
-#include "Modules/NiagaraStatelessModule_SpriteFacingAndAlignment.ush"
-#include "Modules/NiagaraStatelessModule_SpriteRotationRate.ush"
-#include "Modules/NiagaraStatelessModule_SubUVAnimation.ush"
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 uint	Common_RandomSeed;
 float	Common_SimulationTime;
@@ -56,12 +20,6 @@ DECLARE_SCALAR_ARRAY(float,	SpawnInfo_LifetimeBias, NIAGARA_MAX_GPU_SPAWN_INFOS)
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void Null_Simulate(inout FStatelessParticle Particle)
-{
-}
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void StatelessMain(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIndex)
 {
@@ -69,7 +27,7 @@ void StatelessMain(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIn
 	uint LinearThreadId = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
 
 	// Initialize our particle data
-	FStatelessParticle Particle = (FStatelessParticle)0;;
+	FStatelessParticle Particle = (FStatelessParticle)0;
 	Particle.Age = -1.0f;	
 
 	// Find which spawn info we belong to and fill out details
@@ -88,9 +46,9 @@ void StatelessMain(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIn
 			if ( SpawnInfoIndex < SpawnInfoNumActive )
 			{
 				const uint SpawnParticleIndex = SpawnInfoIndex + SpawnInfoParticleOffset;
-				Particle.UniqueIndex	= SpawnInfoIndex + SpawnInfoUniqueOffset + SpawnInfoParticleOffset;
+				Particle.UniqueID		= SpawnInfoIndex + SpawnInfoUniqueOffset + SpawnInfoParticleOffset;
 				Particle.Age			= Common_SimulationTime - (SpawnInfoTime + float(SpawnParticleIndex) * SpawnInfoRate);
-				GRandomSeedInternal		= FNiagaraStatelessDefinitions::MakeRandomSeed(Common_RandomSeed, Particle.UniqueIndex, ModuleSeedOffset++, 0);
+				GRandomSeedInternal		= FNiagaraStatelessDefinitions::MakeRandomSeed(Common_RandomSeed, Particle.UniqueID, ModuleSeedOffset++, 0);
 				Particle.Lifetime		= RandomScaleBiasFloat(0, SpawnInfoLifetimeScale, SpawnInfoLifetimeBias);
 				break;
 			}
@@ -123,7 +81,7 @@ void StatelessMain(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIn
 	
 	// Run Particle Simulate
 	#define PARTICLE_MODULE(NAME) \
-		GRandomSeedInternal = FNiagaraStatelessDefinitions::MakeRandomSeed(Common_RandomSeed, Particle.UniqueIndex, ModuleSeedOffset++, 0); \
+		GRandomSeedInternal = FNiagaraStatelessDefinitions::MakeRandomSeed(Common_RandomSeed, Particle.UniqueID, ModuleSeedOffset++, 0); \
 		##NAME##_Simulate(Particle);
 
 		PARTICLE_MODULES

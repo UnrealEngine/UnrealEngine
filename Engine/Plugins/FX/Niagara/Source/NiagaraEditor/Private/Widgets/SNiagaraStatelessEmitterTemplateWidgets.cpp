@@ -4,14 +4,18 @@
 #include "Stateless/NiagaraStatelessCommon.h"
 #include "Stateless/NiagaraStatelessEmitterTemplate.h"
 #include "ViewModels/NiagaraStatelessEmitterTemplateViewModel.h"
+#include "Widgets/NiagaraHLSLSyntaxHighlighter.h"
 #include "Widgets/SNiagaraParameterName.h"
 #include "NiagaraEditorUtilities.h"
 
 #include "Components/VerticalBox.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Layout/SGridPanel.h"
+#include "Widgets/Text/SMultiLineEditableText.h"
 #include "DetailsViewArgs.h"
 #include "IDetailsView.h"
 #include "PropertyEditorModule.h"
+
 
 #define LOCTEXT_NAMESPACE "NiagaraStatelessEmitterTemplateWidgets"
 
@@ -139,7 +143,11 @@ void SNiagaraStatelessEmitterTemplateOutputVariables::Construct(const FArguments
 
 	ChildSlot
 	[
-		SAssignNew(GridPanel, SGridPanel)
+		SNew(SScrollBox)
+		+SScrollBox::Slot().Padding(5)
+		[
+			SAssignNew(GridPanel, SGridPanel)
+		]
 	];
 
 	OnRebuildWidget();
@@ -149,16 +157,119 @@ void SNiagaraStatelessEmitterTemplateOutputVariables::OnRebuildWidget()
 {
 	GridPanel->ClearChildren();
 
-	int32 NumSlots = 0;
-
-	for (const FNiagaraVariableBase& Variable : ViewModel->GetOututputComponents())
+	int32 iRow = 0;
 	{
-		GridPanel->AddSlot(0, NumSlots++)
-		//.Padding(5)
+		int32 iColumn = 0;
+		GridPanel->AddSlot(iColumn++, iRow)
+		.Padding(5)
 		[
-			FNiagaraParameterUtilities::GetParameterWidget(FNiagaraVariable(Variable), true, false)
+			SNew(STextBlock)
+			.Text(LOCTEXT("Variable", "Variable"))
+		];
+		GridPanel->AddSlot(iColumn++, iRow)
+		.Padding(5)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("Implicit", "Implicit"))
+		];
+		GridPanel->AddSlot(iColumn++, iRow)
+		.Padding(5)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("Module", "Module"))
+		];
+		GridPanel->AddSlot(iColumn++, iRow)
+		.Padding(5)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("GPU", "GPU"))
 		];
 	}
+	++iRow;
+
+	const FText TextTrue = LOCTEXT("True", "True");
+	const FText TextFalse = LOCTEXT("False", "False");
+
+	for (const FNiagaraStatelessEmitterTemplateViewModel::FOutputVariable& OutputVariable : ViewModel->GetOututputVariables())
+	{
+		int32 iColumn = 0;
+
+		GridPanel->AddSlot(iColumn++, iRow)
+		[
+			FNiagaraParameterUtilities::GetParameterWidget(FNiagaraVariable(OutputVariable.Variable), true, false)
+		];
+		GridPanel->AddSlot(iColumn++, iRow)
+		[
+			SNew(STextBlock).Text(OutputVariable.bIsImplicit ? TextTrue : TextFalse)
+		];
+		GridPanel->AddSlot(iColumn++, iRow)
+		[
+			SNew(STextBlock).Text(OutputVariable.bIsModule ? TextTrue : TextFalse)
+		];
+		GridPanel->AddSlot(iColumn++, iRow)
+		[
+			SNew(STextBlock).Text(OutputVariable.bIsShader ? TextTrue : TextFalse)
+		];
+		++iRow;
+	}
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////// 
+
+void SNiagaraStatelessEmitterTemplateCodeView::Construct(const FArguments& InArgs)
+{
+	ViewModel = InArgs._ViewModel;
+	ViewModel->OnTemplateChanged().AddSP(this, &SNiagaraStatelessEmitterTemplateCodeView::OnRebuildWidget);
+
+	SyntaxHighlighter = FNiagaraHLSLSyntaxHighlighter::Create();
+
+	ChildSlot
+	[
+		SNew(SVerticalBox)
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("CopyToClipboard", "Copy To Clipboard"))
+				.OnPressed(this, &SNiagaraStatelessEmitterTemplateCodeView::OnCopyToClipboard)
+			]
+		]
+		+ SVerticalBox::Slot()
+		.FillHeight(1)
+		[
+			SNew(SScrollBox)
+			+SScrollBox::Slot().Padding(5)
+			[
+				SNew(SMultiLineEditableText)
+				.Text(this, &SNiagaraStatelessEmitterTemplateCodeView::GetHlslText)
+				.TextStyle(FAppStyle::Get(), "MessageLog")
+				.IsReadOnly(true)
+				.Marshaller(SyntaxHighlighter)
+			]
+		]
+	];
+
+	OnRebuildWidget();
+}
+
+void SNiagaraStatelessEmitterTemplateCodeView::OnRebuildWidget()
+{
+	HlslAsString = ViewModel->GenerateComputeTemplateHLSL();
+	HlslAsText = FText::FromString(HlslAsString);
+}
+
+FText SNiagaraStatelessEmitterTemplateCodeView::GetHlslText() const
+{
+	return HlslAsText;
+}
+
+void SNiagaraStatelessEmitterTemplateCodeView::OnCopyToClipboard()
+{
+	FPlatformApplicationMisc::ClipboardCopy(*HlslAsString);
 }
 
 #undef LOCTEXT_NAMESPACE

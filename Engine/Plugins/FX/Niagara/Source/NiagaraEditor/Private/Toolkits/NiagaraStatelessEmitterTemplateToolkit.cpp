@@ -7,6 +7,7 @@
 #include "Widgets/SNiagaraStatelessEmitterTemplateWidgets.h"
 
 #include "Framework/Docking/TabManager.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraStatelessEmitterTemplateToolkit"
@@ -16,6 +17,7 @@ namespace NiagaraStatelessEmitterTemplateToolkitPrivate
 	const FName FeaturesTabID(TEXT("NiagaraStatelessEmitterTemplateEditor_Features"));
 	const FName ModulesTabID(TEXT("NiagaraStatelessEmitterTemplateEditor_Modules"));
 	const FName OutputVariablesTabID(TEXT("NiagaraStatelessEmitterTemplateEditor_OutputVariables"));
+	const FName CodeViewTabID(TEXT("NiagaraStatelessEmitterTemplateEditor_CodeView"));
 }
 
 FNiagaraStatelessEmitterTemplateToolkit::FNiagaraStatelessEmitterTemplateToolkit()
@@ -39,7 +41,7 @@ void FNiagaraStatelessEmitterTemplateToolkit::Initialize(const EToolkitMode::Typ
 	ViewModel = MakeShared<FNiagaraStatelessEmitterTemplateViewModel>(EmitterTemplate);
 		
 	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout =
-		FTabManager::NewLayout("Standalone_Niagara_StatelessEmitterTemplateLayout_V1_Dev")
+		FTabManager::NewLayout("Standalone_Niagara_StatelessEmitterTemplateLayout_V2_Dev")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
@@ -62,6 +64,7 @@ void FNiagaraStatelessEmitterTemplateToolkit::Initialize(const EToolkitMode::Typ
 			(
 				FTabManager::NewStack()
 				->SetSizeCoefficient(0.8f)
+				->AddTab(CodeViewTabID, ETabState::OpenedTab)
 				->AddTab(ModulesTabID, ETabState::OpenedTab)
 			)
 		);
@@ -100,6 +103,12 @@ void FNiagaraStatelessEmitterTemplateToolkit::RegisterTabSpawners(const TSharedR
 		.SetDisplayName(LOCTEXT("TemplateOutputVariables", "Output Variables"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef()
 	);
+	InTabManager->RegisterTabSpawner(
+		CodeViewTabID,
+		FOnSpawnTab::CreateSP(this, &FNiagaraStatelessEmitterTemplateToolkit::SpawnTab_CodeView))
+		.SetDisplayName(LOCTEXT("TemplateCodeView", "Code View"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef()
+	);
 }
 
 void FNiagaraStatelessEmitterTemplateToolkit::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -135,6 +144,24 @@ FLinearColor FNiagaraStatelessEmitterTemplateToolkit::GetWorldCentricTabColorSca
 
 void FNiagaraStatelessEmitterTemplateToolkit::ExtendToolbar()
 {
+	struct Local
+	{
+		static void FillToolbar(FToolBarBuilder& ToolbarBuilder, TSharedRef<FNiagaraStatelessEmitterTemplateViewModel> ViewModel)
+		{
+		//	ToolbarBuilder.BeginSection("Export");
+		//	ToolbarBuilder.EndSection();
+		}
+	};
+	
+	TSharedPtr<FExtender> ToolbarExtender = MakeShareable(new FExtender);
+	ToolbarExtender->AddToolBarExtension(
+		"Asset",
+		EExtensionHook::After,
+		GetToolkitCommands(),
+		FToolBarExtensionDelegate::CreateStatic(&Local::FillToolbar, ViewModel->AsShared())
+	);
+
+	AddToolbarExtender(ToolbarExtender);
 }
 
 TSharedRef<SDockTab> FNiagaraStatelessEmitterTemplateToolkit::SpawnTab_Features(const FSpawnTabArgs& Args)
@@ -167,5 +194,14 @@ TSharedRef<SDockTab> FNiagaraStatelessEmitterTemplateToolkit::SpawnTab_OutputVar
 		];
 }
 
+TSharedRef<SDockTab> FNiagaraStatelessEmitterTemplateToolkit::SpawnTab_CodeView(const FSpawnTabArgs& Args)
+{
+	return
+		SNew(SDockTab)
+		[
+			SNew(SNiagaraStatelessEmitterTemplateCodeView)
+			.ViewModel(ViewModel)
+		];
+}
 
 #undef LOCTEXT_NAMESPACE

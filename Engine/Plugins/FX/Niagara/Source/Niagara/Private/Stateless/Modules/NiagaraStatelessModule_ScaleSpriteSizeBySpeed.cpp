@@ -118,7 +118,12 @@ void UNiagaraStatelessModule_ScaleSpriteSizeBySpeed::SetShaderParameters(const F
 }
 
 #if WITH_EDITORONLY_DATA
-void UNiagaraStatelessModule_ScaleSpriteSizeBySpeed::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const
+const TCHAR* UNiagaraStatelessModule_ScaleSpriteSizeBySpeed::GetShaderTemplatePath() const
+{
+	return TEXT("/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_ScaleSpriteSizeBySpeed.ush");
+}
+
+void UNiagaraStatelessModule_ScaleSpriteSizeBySpeed::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const
 {
 	const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
 	OutVariables.AddUnique(StatelessGlobals.SpriteSizeVariable);

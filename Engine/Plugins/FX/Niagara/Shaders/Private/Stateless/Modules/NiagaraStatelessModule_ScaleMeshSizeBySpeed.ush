@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 float3	ScaleMeshSizeBySpeed_ScaleFactorBias;
 float3	ScaleMeshSizeBySpeed_ScaleFactorScale;
 uint2	ScaleMeshSizeBySpeed_ScaleDistribution;

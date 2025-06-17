@@ -168,7 +168,12 @@ public:
 	}
 
 #if WITH_EDITORONLY_DATA
-	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const override
+	virtual const TCHAR* GetShaderTemplatePath() const override
+	{
+		return TEXT("/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_InitializeParticle.ush");
+	}
+
+	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const override
 	{
 		const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
 		OutVariables.AddUnique(StatelessGlobals.PositionVariable);
@@ -182,7 +187,7 @@ public:
 		OutVariables.AddUnique(StatelessGlobals.PreviousSpriteRotationVariable);
 		OutVariables.AddUnique(StatelessGlobals.PreviousScaleVariable);
 
-		if (bWriteRibbonWidth)
+		if (bWriteRibbonWidth || Filter == EVariableFilter::None)
 		{
 			OutVariables.AddUnique(StatelessGlobals.RibbonWidthVariable);
 			OutVariables.AddUnique(StatelessGlobals.PreviousRibbonWidthVariable);

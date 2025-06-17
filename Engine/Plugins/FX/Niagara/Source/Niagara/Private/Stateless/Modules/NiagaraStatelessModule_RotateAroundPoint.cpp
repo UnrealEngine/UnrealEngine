@@ -153,7 +153,12 @@ void UNiagaraStatelessModule_RotateAroundPoint::DrawDebug(const FNiagaraStateles
 #endif
 
 #if WITH_EDITORONLY_DATA
-void UNiagaraStatelessModule_RotateAroundPoint::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const
+const TCHAR* UNiagaraStatelessModule_RotateAroundPoint::GetShaderTemplatePath() const
+{
+	return TEXT("/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_RotateAroundPoint.ush");
+}
+
+void UNiagaraStatelessModule_RotateAroundPoint::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const
 {
 	using namespace NSMRotateAroundPointPrivate;
 

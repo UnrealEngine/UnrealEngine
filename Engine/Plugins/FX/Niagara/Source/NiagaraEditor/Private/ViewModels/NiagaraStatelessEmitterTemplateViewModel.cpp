@@ -3,6 +3,7 @@
 #include "ViewModels/NiagaraStatelessEmitterTemplateViewModel.h"
 
 #include "Stateless/NiagaraStatelessEmitterTemplate.h"
+#include "Stateless/NiagaraStatelessEmitterTranslator.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessModule.h"
 
@@ -21,6 +22,8 @@ FNiagaraStatelessEmitterTemplateViewModel::FNiagaraStatelessEmitterTemplateViewM
 	EmitterTemplateForEdit.Reset(Cast<UNiagaraStatelessEmitterTemplate>(StaticDuplicateObjectEx(DuplicateParameters)));
 
 	FEditorDelegates::PostUndoRedo.AddRaw(this, &FNiagaraStatelessEmitterTemplateViewModel::PostUndoRedo);
+
+	BuildOutputVariables();
 }
 
 FNiagaraStatelessEmitterTemplateViewModel::~FNiagaraStatelessEmitterTemplateViewModel()
@@ -40,12 +43,15 @@ void FNiagaraStatelessEmitterTemplateViewModel::NotifyPreChange(FProperty* Prope
 void FNiagaraStatelessEmitterTemplateViewModel::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
 {
 	EmitterTemplate->ModifyTemplate(EmitterTemplateForEdit.Get());
+
+	BuildOutputVariables();
+
 	OnTemplateChangedDelegate.Broadcast();
 }
 
-TConstArrayView<FNiagaraVariableBase> FNiagaraStatelessEmitterTemplateViewModel::GetOututputComponents() const
+TConstArrayView<FNiagaraStatelessEmitterTemplateViewModel::FOutputVariable> FNiagaraStatelessEmitterTemplateViewModel::GetOututputVariables() const
 {
-	return EmitterTemplate->GetOututputComponents();
+	return OutputVariables;
 }
 
 TPair<ENiagaraStatelessFeatureMask, ENiagaraStatelessFeatureMask> FNiagaraStatelessEmitterTemplateViewModel::GetFeatureMaskRange() const
@@ -76,6 +82,59 @@ TPair<ENiagaraStatelessFeatureMask, ENiagaraStatelessFeatureMask> FNiagaraStatel
 	}
 
 	return {MinMask, MaxMask};
+}
+
+FString FNiagaraStatelessEmitterTemplateViewModel::GenerateComputeTemplateHLSL() const
+{
+	FString HlslOutput;
+	FNiagaraStatelessEmitterTranslator::TranslateToCompute(HlslOutput, EmitterTemplate.Get());
+	return MoveTemp(HlslOutput);
+}
+
+void FNiagaraStatelessEmitterTemplateViewModel::BuildOutputVariables()
+{
+	auto FindOrAddOutputVariable =
+		[this](const FNiagaraVariableBase& Variable) -> FOutputVariable&
+		{
+			for (FOutputVariable& Existing : OutputVariables)
+			{
+				if (Existing.Variable == Variable)
+				{
+					return Existing;
+				}
+			}
+			FOutputVariable& NewOutput = OutputVariables.AddDefaulted_GetRef();
+			NewOutput.Variable = Variable;
+			return NewOutput;
+		};
+
+	// Gather output variables
+	OutputVariables.Reset();
+	for (const FNiagaraVariableBase& Variable : EmitterTemplate->GetImplicitVariables())
+	{
+		FOutputVariable& Output = FindOrAddOutputVariable(Variable);
+		Output.bIsImplicit = true;
+	}
+
+	for (const FNiagaraVariableBase& Variable : EmitterTemplate->GetModuleVariables())
+	{
+		FOutputVariable& Output = FindOrAddOutputVariable(Variable);
+		Output.bIsModule = true;
+	}
+
+	for (const FNiagaraVariableBase& Variable : EmitterTemplate->GetShaderOutputVariables())
+	{
+		FOutputVariable& Output = FindOrAddOutputVariable(Variable);
+		Output.bIsShader = true;
+	}
+
+	Algo::Sort(
+		OutputVariables,
+		[](const FOutputVariable& Lhs, const FOutputVariable& Rhs)
+		{
+			return Lhs.Variable.GetName().LexicalLess(Rhs.Variable.GetName());
+		}
+	);
 }
 
 #undef LOCTEXT_NAMESPACE

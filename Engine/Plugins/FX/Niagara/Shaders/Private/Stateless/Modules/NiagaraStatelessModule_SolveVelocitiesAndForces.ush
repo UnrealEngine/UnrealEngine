@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 float	SolveVelocitiesAndForces_MassScale;
 float	SolveVelocitiesAndForces_MassBias;
 float	SolveVelocitiesAndForces_DragScale;

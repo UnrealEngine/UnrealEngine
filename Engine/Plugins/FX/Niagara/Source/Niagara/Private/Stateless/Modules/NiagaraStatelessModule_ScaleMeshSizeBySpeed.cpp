@@ -120,7 +120,12 @@ void UNiagaraStatelessModule_ScaleMeshSizeBySpeed::SetShaderParameters(const FNi
 }
 
 #if WITH_EDITORONLY_DATA
-void UNiagaraStatelessModule_ScaleMeshSizeBySpeed::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const
+const TCHAR* UNiagaraStatelessModule_ScaleMeshSizeBySpeed::GetShaderTemplatePath() const
+{
+	return TEXT("/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_ScaleMeshSizebySpeed.ush");
+}
+
+void UNiagaraStatelessModule_ScaleMeshSizeBySpeed::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const
 {
 	const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
 	OutVariables.AddUnique(StatelessGlobals.ScaleVariable);

@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 float3	SpriteFacingAndAlignment_SpriteFacing;
 float3	SpriteFacingAndAlignment_SpriteAlignment;
 

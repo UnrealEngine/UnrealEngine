@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-#include "/Plugin/FX/Niagara/Private/NiagaraQuaternionUtils.ush"
-
 float	RotateAroundPoint_RateScale;
 float	RotateAroundPoint_RateBias;
 float	RotateAroundPoint_RadiusScale;

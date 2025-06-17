@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 int MeshIndex_Index;
 int MeshIndex_TableOffset;
 int MeshIndex_TableNumElements;	// -1 to avoid added instructions

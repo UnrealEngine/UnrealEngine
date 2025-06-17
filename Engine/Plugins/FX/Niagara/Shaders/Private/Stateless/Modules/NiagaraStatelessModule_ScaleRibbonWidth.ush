@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 FNiagaraStatelessBuiltDistributionType	ScaleRibbonWidth_Distribution;
 float	ScaleRibbonWidth_CurveScale;
 

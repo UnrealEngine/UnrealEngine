@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 float2	ScaleSpriteSizeBySpeed_ScaleFactorBias;
 float2	ScaleSpriteSizeBySpeed_ScaleFactorScale;
 uint2	ScaleSpriteSizeBySpeed_ScaleDistribution;

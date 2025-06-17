@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 int										MeshRotationRate_ModuleEnabled;
 float3									MeshRotationRate_Scale;
 float3									MeshRotationRate_Bias;

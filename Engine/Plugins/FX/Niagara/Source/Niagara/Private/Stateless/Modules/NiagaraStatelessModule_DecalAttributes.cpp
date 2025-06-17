@@ -20,17 +20,18 @@ namespace NSMDecalAttributesPrivate
 		Num
 	};
 
-	const FNiagaraVariableBase* GetAttributeVariable(EModuleAttribute Attribute, const UNiagaraStatelessModule_DecalAttributes* Module)
+	const FNiagaraVariableBase* GetAttributeVariable(EModuleAttribute Attribute, const UNiagaraStatelessModule_DecalAttributes* Module, UNiagaraStatelessModule::EVariableFilter Filter)
 	{
 		static const FNiagaraVariableBase DecalOrientationVariable = NiagaraStatelessCommon::ConvertParticleVariableToStateless(UNiagaraDecalRendererProperties::GetDecalOrientationVariable());
 		static const FNiagaraVariableBase DecalSizeVariable = NiagaraStatelessCommon::ConvertParticleVariableToStateless(UNiagaraDecalRendererProperties::GetDecalSizeVariable());
 		static const FNiagaraVariableBase DecalFadeVariable = NiagaraStatelessCommon::ConvertParticleVariableToStateless(UNiagaraDecalRendererProperties::GetDecalFadeVariable());
 
+		const bool bIgnoreFilter = Filter == UNiagaraStatelessModule::EVariableFilter::None;
 		switch (Attribute)
 		{
-			case EModuleAttribute::Orientation:		return Module->bApplyOrientation ? &DecalOrientationVariable : nullptr;
-			case EModuleAttribute::Size:			return Module->bApplySize ? &DecalSizeVariable : nullptr;
-			case EModuleAttribute::Fade:			return Module->bApplyFade ? &DecalFadeVariable : nullptr;
+			case EModuleAttribute::Orientation:		return bIgnoreFilter || Module->bApplyOrientation ? &DecalOrientationVariable : nullptr;
+			case EModuleAttribute::Size:			return bIgnoreFilter || Module->bApplySize ? &DecalSizeVariable : nullptr;
+			case EModuleAttribute::Fade:			return bIgnoreFilter || Module->bApplyFade ? &DecalFadeVariable : nullptr;
 		}
 		return nullptr;
 	}
@@ -106,7 +107,7 @@ void UNiagaraStatelessModule_DecalAttributes::BuildEmitterData(const FNiagaraSta
 		bool bAnyValidAttributes = false;
 		for (int i = 0; i < int(EModuleAttribute::Num); ++i)
 		{
-			if (const FNiagaraVariableBase* Variable = GetAttributeVariable(EModuleAttribute(i), this))
+			if (const FNiagaraVariableBase* Variable = GetAttributeVariable(EModuleAttribute(i), this, EVariableFilter::Used))
 			{
 				BuiltData->AttributeOffset[i] = BuildContext.FindParticleVariableIndex(*Variable);
 				bAnyValidAttributes |= BuiltData->AttributeOffset[i] != INDEX_NONE;
@@ -145,13 +146,13 @@ void UNiagaraStatelessModule_DecalAttributes::SetShaderParameters(const FNiagara
 }
 
 #if WITH_EDITORONLY_DATA
-void UNiagaraStatelessModule_DecalAttributes::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const
+void UNiagaraStatelessModule_DecalAttributes::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const
 {
 	using namespace NSMDecalAttributesPrivate;
 
 	for (int i = 0; i < int(EModuleAttribute::Num); ++i)
 	{
-		if (const FNiagaraVariableBase* Variable = GetAttributeVariable(EModuleAttribute(i), this))
+		if (const FNiagaraVariableBase* Variable = GetAttributeVariable(EModuleAttribute(i), this, Filter))
 		{
 			OutVariables.AddUnique(*Variable);
 		}

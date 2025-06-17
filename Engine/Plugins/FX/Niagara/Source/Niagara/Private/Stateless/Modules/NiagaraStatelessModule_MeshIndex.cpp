@@ -148,3 +148,16 @@ void UNiagaraStatelessModule_MeshIndex::SetShaderParameters(const FNiagaraStatel
 	Parameters->MeshIndex_TableOffset		= ModuleBuiltData->TableOffset;
 	Parameters->MeshIndex_TableNumElements	= ModuleBuiltData->TableNumElements;
 }
+
+#if WITH_EDITORONLY_DATA
+const TCHAR* UNiagaraStatelessModule_MeshIndex::GetShaderTemplatePath() const
+{
+	return TEXT("/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_MeshIndex.ush");
+}
+
+void UNiagaraStatelessModule_MeshIndex::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const
+{
+	const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
+	OutVariables.AddUnique(StatelessGlobals.MeshIndexVariable);
+}
+#endif

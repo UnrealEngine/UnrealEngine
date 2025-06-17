@@ -34,7 +34,7 @@ struct FNiagaraStatelessEmitterData
 #endif
 
 	TSharedPtr<FNiagaraDataSetCompiledData>			ParticleDataSetCompiledData;
-	TArray<int32>									ComponentOffsets;
+	TArray<int32>									ShaderOutputVariableOffsets;
 
 	bool											bCanEverExecute = false;
 	bool											bDeterministic = false;

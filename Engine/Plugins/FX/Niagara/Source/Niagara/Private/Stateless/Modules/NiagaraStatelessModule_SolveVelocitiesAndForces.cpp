@@ -240,7 +240,12 @@ void UNiagaraStatelessModule_SolveVelocitiesAndForces::SetShaderParameters(const
 }
 
 #if WITH_EDITORONLY_DATA
-void UNiagaraStatelessModule_SolveVelocitiesAndForces::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const
+const TCHAR* UNiagaraStatelessModule_SolveVelocitiesAndForces::GetShaderTemplatePath() const
+{
+	return TEXT("/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_SolveVelocitiesAndForces.ush");
+}
+
+void UNiagaraStatelessModule_SolveVelocitiesAndForces::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const
 {
 	const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
 	OutVariables.AddUnique(StatelessGlobals.PositionVariable);

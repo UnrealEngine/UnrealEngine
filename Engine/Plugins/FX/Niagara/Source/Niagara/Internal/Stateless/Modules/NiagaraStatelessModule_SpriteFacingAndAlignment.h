@@ -114,15 +114,20 @@ public:
 	virtual bool CanDisableModule() const override { return true; }
 #endif
 #if WITH_EDITORONLY_DATA
-	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const override
+	virtual const TCHAR* GetShaderTemplatePath() const override
+	{
+		return TEXT("/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_SpriteFacingAndAlignment.ush");
+	}
+
+	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const override
 	{
 		const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
-		if (bSpriteFacingEnabled)
+		if (bSpriteFacingEnabled || Filter == EVariableFilter::None)
 		{
 			OutVariables.AddUnique(StatelessGlobals.SpriteFacingVariable);
 			OutVariables.AddUnique(StatelessGlobals.PreviousSpriteFacingVariable);
 		}
-		if (bSpriteAlignmentEnabled)
+		if (bSpriteAlignmentEnabled || Filter == EVariableFilter::None)
 		{
 			OutVariables.AddUnique(StatelessGlobals.SpriteAlignmentVariable);
 			OutVariables.AddUnique(StatelessGlobals.PreviousSpriteAlignmentVariable);

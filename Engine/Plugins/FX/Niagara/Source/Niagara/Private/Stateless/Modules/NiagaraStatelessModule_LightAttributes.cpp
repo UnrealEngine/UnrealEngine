@@ -21,7 +21,7 @@ namespace NSMLightAttributesPrivate
 		Num
 	};
 
-	const FNiagaraVariableBase* GetAttributeVariable(EModuleAttribute Attribute, const UNiagaraStatelessModule_LightAttributes* Module)
+	const FNiagaraVariableBase* GetAttributeVariable(EModuleAttribute Attribute, const UNiagaraStatelessModule_LightAttributes* Module, UNiagaraStatelessModule::EVariableFilter Filter)
 	{
 		static const FNiagaraVariableBase LightRadiusVariable = NiagaraStatelessCommon::ConvertParticleVariableToStateless(SYS_PARAM_PARTICLES_LIGHT_RADIUS);
 		static const FNiagaraVariableBase LightFalloffExponent = NiagaraStatelessCommon::ConvertParticleVariableToStateless(SYS_PARAM_PARTICLES_LIGHT_EXPONENT);
@@ -29,13 +29,14 @@ namespace NSMLightAttributesPrivate
 		static const FNiagaraVariableBase LightSpecularScale = NiagaraStatelessCommon::ConvertParticleVariableToStateless(SYS_PARAM_PARTICLES_LIGHT_SPECULAR_SCALE);
 		static const FNiagaraVariableBase LightVolumetricScattering = NiagaraStatelessCommon::ConvertParticleVariableToStateless(SYS_PARAM_PARTICLES_LIGHT_VOLUMETRIC_SCATTERING);
 
+		const bool bIgnoreFilter = Filter == UNiagaraStatelessModule::EVariableFilter::None;
 		switch (Attribute)
 		{
-			case EModuleAttribute::Radius:			return Module->bApplyRadius ? &LightRadiusVariable : nullptr;
-			case EModuleAttribute::Falloff:			return Module->bApplyFalloffExponent ? &LightFalloffExponent : nullptr;
-			case EModuleAttribute::DiffuseScale:	return Module->bApplyDiffuseScale ? &LightDiffuseScale : nullptr;
-			case EModuleAttribute::SpecularScale:	return Module->bApplySpecularScale ? &LightSpecularScale : nullptr;
-			case EModuleAttribute::VolumetricScale:	return Module->bApplyVolumetricScattering ? &LightVolumetricScattering : nullptr;
+			case EModuleAttribute::Radius:			return bIgnoreFilter || Module->bApplyRadius ? &LightRadiusVariable : nullptr;
+			case EModuleAttribute::Falloff:			return bIgnoreFilter || Module->bApplyFalloffExponent ? &LightFalloffExponent : nullptr;
+			case EModuleAttribute::DiffuseScale:	return bIgnoreFilter || Module->bApplyDiffuseScale ? &LightDiffuseScale : nullptr;
+			case EModuleAttribute::SpecularScale:	return bIgnoreFilter || Module->bApplySpecularScale ? &LightSpecularScale : nullptr;
+			case EModuleAttribute::VolumetricScale:	return bIgnoreFilter || Module->bApplyVolumetricScattering ? &LightVolumetricScattering : nullptr;
 		}
 		return nullptr;
 	}
@@ -110,7 +111,7 @@ void UNiagaraStatelessModule_LightAttributes::BuildEmitterData(const FNiagaraSta
 		bool bAnyValidAttributes = false;
 		for (int i = 0; i < int(EModuleAttribute::Num); ++i)
 		{
-			if (const FNiagaraVariableBase* Variable = GetAttributeVariable(EModuleAttribute(i), this))
+			if (const FNiagaraVariableBase* Variable = GetAttributeVariable(EModuleAttribute(i), this, EVariableFilter::Used))
 			{
 				BuiltData->AttributeOffset[i] = BuildContext.FindParticleVariableIndex(*Variable);
 				bAnyValidAttributes |= BuiltData->AttributeOffset[i] != INDEX_NONE;
@@ -144,13 +145,13 @@ void UNiagaraStatelessModule_LightAttributes::SetShaderParameters(const FNiagara
 }
 
 #if WITH_EDITORONLY_DATA
-void UNiagaraStatelessModule_LightAttributes::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const
+void UNiagaraStatelessModule_LightAttributes::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const
 {
 	using namespace NSMLightAttributesPrivate;
 
 	for (int i = 0; i < int(EModuleAttribute::Num); ++i)
 	{
-		if (const FNiagaraVariableBase* Variable = GetAttributeVariable(EModuleAttribute(i), this))
+		if (const FNiagaraVariableBase* Variable = GetAttributeVariable(EModuleAttribute(i), this, Filter))
 		{
 			OutVariables.AddUnique(*Variable);
 		}

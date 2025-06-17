@@ -7,6 +7,7 @@
 
 class FNiagaraStatelessEmitterTemplateViewModel;
 class SGridPanel;
+class ITextLayoutMarshaller;
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////// 
 
@@ -57,5 +58,29 @@ public:
 private:
 	TSharedPtr<FNiagaraStatelessEmitterTemplateViewModel>	ViewModel;
 	TSharedPtr<SGridPanel>									GridPanel;
+};
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////// 
+
+class SNiagaraStatelessEmitterTemplateCodeView : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SNiagaraStatelessEmitterTemplateCodeView) {}
+		SLATE_ARGUMENT(TSharedPtr<FNiagaraStatelessEmitterTemplateViewModel>, ViewModel)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	void OnRebuildWidget();
+
+	FText GetHlslText() const;
+
+	void OnCopyToClipboard();
+
+private:
+	TSharedPtr<FNiagaraStatelessEmitterTemplateViewModel>	ViewModel;
+	TSharedPtr<ITextLayoutMarshaller>						SyntaxHighlighter;
+	FString													HlslAsString;
+	FText													HlslAsText;
 };
 

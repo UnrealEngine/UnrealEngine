@@ -12,6 +12,14 @@ class UNiagaraStatelessEmitterTemplate;
 class FNiagaraStatelessEmitterTemplateViewModel : public TSharedFromThis<FNiagaraStatelessEmitterTemplateViewModel>, public FNotifyHook
 {
 public:
+	struct FOutputVariable
+	{
+		FNiagaraVariableBase	Variable;
+		bool					bIsImplicit = false;
+		bool					bIsModule = false;
+		bool					bIsShader = false;
+	};
+
 	DECLARE_MULTICAST_DELEGATE(FOnTemplateChanged)
 
 	explicit FNiagaraStatelessEmitterTemplateViewModel(UNiagaraStatelessEmitterTemplate* EmitterTemplate);
@@ -25,13 +33,19 @@ public:
 	//- End: FNotifyHook
 
 	UNiagaraStatelessEmitterTemplate* GetTemplateForEdit() { return EmitterTemplateForEdit.Get(); }
-	TConstArrayView<FNiagaraVariableBase> GetOututputComponents() const;
+	TConstArrayView<FOutputVariable> GetOututputVariables() const;
 	TPair<ENiagaraStatelessFeatureMask, ENiagaraStatelessFeatureMask> GetFeatureMaskRange() const;
+
+	FString GenerateComputeTemplateHLSL() const;
 
 	FOnTemplateChanged& OnTemplateChanged() { return OnTemplateChangedDelegate; }
 
 private:
+	void BuildOutputVariables();
+
+private:
 	TStrongObjectPtr<UNiagaraStatelessEmitterTemplate>	EmitterTemplate;
 	TStrongObjectPtr<UNiagaraStatelessEmitterTemplate>	EmitterTemplateForEdit;
+	TArray<FOutputVariable>								OutputVariables;
 	FOnTemplateChanged									OnTemplateChangedDelegate;
 };

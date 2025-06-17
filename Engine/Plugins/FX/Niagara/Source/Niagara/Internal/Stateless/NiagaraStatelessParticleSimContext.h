@@ -25,7 +25,7 @@ enum class EParticleComponent
 	NormalizedAge,
 	PreviousAge,
 	PreviousNormalizedAge,
-	UniqueIndex,
+	UniqueID,
 	MaterialRandom,
 	Num
 };
@@ -63,7 +63,7 @@ public:
 	float* GetParticleNormalizedAge() { return static_cast<float*>(RequiredComponents[int32(EParticleComponent::NormalizedAge)]); }
 	float* GetParticlePreviousAge() { return static_cast<float*>(RequiredComponents[int32(EParticleComponent::PreviousAge)]); }
 	float* GetParticlePreviousNormalizedAge() { return static_cast<float*>(RequiredComponents[int32(EParticleComponent::PreviousNormalizedAge)]); }
-	int32* GetParticleUniqueIndex() { return static_cast<int32*>(RequiredComponents[int32(EParticleComponent::UniqueIndex)]); }
+	int32* GetParticleUniqueID() { return static_cast<int32*>(RequiredComponents[int32(EParticleComponent::UniqueID)]); }
 	float* GetParticleMaterialRandom() { return static_cast<float*>(RequiredComponents[int32(EParticleComponent::MaterialRandom)]); }
 
 	const float* GetParticleLifetime() const { return static_cast<float*>(RequiredComponents[int32(EParticleComponent::Lifetime)]); }
@@ -71,7 +71,7 @@ public:
 	const float* GetParticleNormalizedAge() const { return static_cast<float*>(RequiredComponents[int32(EParticleComponent::NormalizedAge)]); }
 	const float* GetParticlePreviousAge() const { return static_cast<float*>(RequiredComponents[int32(EParticleComponent::PreviousAge)]); }
 	const float* GetParticlePreviousNormalizedAge() const { return static_cast<float*>(RequiredComponents[int32(EParticleComponent::PreviousNormalizedAge)]); }
-	const int32* GetParticleUniqueIndex() const { return static_cast<int32*>(RequiredComponents[int32(EParticleComponent::UniqueIndex)]); }
+	const int32* GetParticleUniqueID() const { return static_cast<int32*>(RequiredComponents[int32(EParticleComponent::UniqueID)]); }
 
 	// Get a pointer to an optional particle component (i.e. one not required in the data set)
 	float* GetParticleVariableFloat(int32 iVariable) const { return iVariable >= 0 ? reinterpret_cast<float*>(VariableComponents[iVariable]) : nullptr; }

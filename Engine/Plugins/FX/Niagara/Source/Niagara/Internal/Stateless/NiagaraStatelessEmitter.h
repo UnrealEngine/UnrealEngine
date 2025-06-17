@@ -209,7 +209,7 @@ protected:
 	FNiagaraDataSetCompiledData ParticleDataSetCompiledData;
 
 	UPROPERTY()
-	TArray<int32> ComponentOffsets;
+	TArray<int32> ShaderOutputVariableOffsets;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UNiagaraParameterCollection>> CachedParameterCollectionReferences;

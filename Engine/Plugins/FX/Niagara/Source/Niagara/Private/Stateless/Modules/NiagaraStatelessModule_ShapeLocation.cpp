@@ -394,6 +394,20 @@ void UNiagaraStatelessModule_ShapeLocation::DrawDebug(const FNiagaraStatelessDra
 		}
 	}
 }
+#endif
+
+#if WITH_EDITORONLY_DATA
+const TCHAR* UNiagaraStatelessModule_ShapeLocation::GetShaderTemplatePath() const
+{
+	return TEXT("/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_ShapeLocation.ush");
+}
+
+void UNiagaraStatelessModule_ShapeLocation::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const
+{
+	const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
+	OutVariables.AddUnique(StatelessGlobals.PositionVariable);
+	OutVariables.AddUnique(StatelessGlobals.PreviousPositionVariable);
+}
 
 void UNiagaraStatelessModule_ShapeLocation::PostLoad()
 {

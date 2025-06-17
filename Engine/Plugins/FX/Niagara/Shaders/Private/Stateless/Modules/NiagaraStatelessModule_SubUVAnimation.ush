@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 int		SubUVAnimation_Mode;
 float	SubUVAnimation_NumFrames;
 float	SubUVAnimation_InitialFrameScale;

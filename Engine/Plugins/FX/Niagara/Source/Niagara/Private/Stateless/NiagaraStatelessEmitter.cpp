@@ -513,35 +513,23 @@ void UNiagaraStatelessEmitter::BuildCompiledDataSet()
 	{
 		// Gather a list of all the output variables from the modules, this can change based on what is enabled / disabled
 		TArray<FNiagaraVariableBase> AvailableVariables;
+		AvailableVariables.Append(EmitterTemplate->GetImplicitVariables());
 
-		// Implicitly defined variables
-		const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
-		if ( EmitterTemplate->GetOututputComponents().Contains(StatelessGlobals.UniqueIDVariable) )
-		{
-			AvailableVariables.AddUnique(StatelessGlobals.UniqueIDVariable);
-		}
-		if (EmitterTemplate->GetOututputComponents().Contains(StatelessGlobals.MaterialRandomVariable))
-		{
-			AvailableVariables.AddUnique(StatelessGlobals.MaterialRandomVariable);
-		}
-
-		// Module based variables
 		for (UNiagaraStatelessModule* Module : Modules)
 		{
 			if (Module->IsModuleEnabled())
 			{
-				Module->GetOutputVariables(AvailableVariables);
+				Module->GetOutputVariables(AvailableVariables, UNiagaraStatelessModule::EVariableFilter::Used);
 			}
 		}
 
-		// Remove any variables we don't output
-		// Note: We only need to do this for GPU path as it can't vary the outputs
-		TConstArrayView<FNiagaraVariableBase> OutputComponents = EmitterTemplate->GetOututputComponents();
+		// Validate and remove any variables that are not compatible with the GPU path (if enabled)
+		TConstArrayView<FNiagaraVariableBase> ShaderOutputVariables = EmitterTemplate->GetShaderOutputVariables();
 		if (EnumHasAnyFlags(StatelessEmitterData->FeatureMask, ENiagaraStatelessFeatureMask::ExecuteGPU))
 		{
-			for (auto it = AvailableVariables.CreateIterator(); it; ++it)
+			for (auto it=AvailableVariables.CreateIterator(); it; ++it)
 			{
-				if (!OutputComponents.Contains(*it))
+				if (!ShaderOutputVariables.Contains(*it))
 				{
 					UE_LOG(LogNiagara, Log, TEXT("Removed variable '%s' for emitter '%s' as it's not part of the output components"), *it->GetName().ToString(), *GetFullName());
 					it.RemoveCurrent();
@@ -600,23 +588,23 @@ void UNiagaraStatelessEmitter::BuildCompiledDataSet()
 		ParticleDataSetCompiledData.BuildLayout();
 
 		// Create mapping from output components to data set for the shader to output
-		ComponentOffsets.Empty(OutputComponents.Num());
-		for (const FNiagaraVariableBase& OutputComponent : OutputComponents)
+		ShaderOutputVariableOffsets.Empty(ShaderOutputVariables.Num());
+		for (const FNiagaraVariableBase& OutputVariable : ShaderOutputVariables)
 		{
-			if (OutputComponent.GetType() == FNiagaraTypeDefinition::GetIntDef())
+			if (OutputVariable.GetType() == FNiagaraTypeDefinition::GetIntDef())
 			{
-				ComponentOffsets.Add(NiagaraStatelessInternal::GetDataSetIntOffset(ParticleDataSetCompiledData, OutputComponent));
+				ShaderOutputVariableOffsets.Add(NiagaraStatelessInternal::GetDataSetIntOffset(ParticleDataSetCompiledData, OutputVariable));
 			}
 			else
 			{
-				ComponentOffsets.Add(NiagaraStatelessInternal::GetDataSetFloatOffset(ParticleDataSetCompiledData, OutputComponent));
+				ShaderOutputVariableOffsets.Add(NiagaraStatelessInternal::GetDataSetFloatOffset(ParticleDataSetCompiledData, OutputVariable));
 			}
 		}
-		ComponentOffsets.Shrink();
+		ShaderOutputVariableOffsets.Shrink();
 	}
 #endif
 	StatelessEmitterData->ParticleDataSetCompiledData = MakeShared<FNiagaraDataSetCompiledData>(ParticleDataSetCompiledData);
-	StatelessEmitterData->ComponentOffsets = ComponentOffsets;
+	StatelessEmitterData->ShaderOutputVariableOffsets = ShaderOutputVariableOffsets;
 }
 
 void UNiagaraStatelessEmitter::ResolveScalabilitySettings()
@@ -700,7 +688,7 @@ NiagaraStateless::FCommonShaderParameters* UNiagaraStatelessEmitter::AllocateSha
 	}
 
 	//-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables
-	GetEmitterTemplate()->SetShaderParameters(static_cast<uint8*>(UntypedShaderParameters), StatelessEmitterData->ComponentOffsets);
+	GetEmitterTemplate()->SetShaderParameters(static_cast<uint8*>(UntypedShaderParameters), StatelessEmitterData->ShaderOutputVariableOffsets);
 
 	return CommonParameters;
 }

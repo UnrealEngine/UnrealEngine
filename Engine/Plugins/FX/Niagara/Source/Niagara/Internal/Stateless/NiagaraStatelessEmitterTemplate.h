@@ -36,22 +36,30 @@ public:
 
 	TConstArrayView<TObjectPtr<UClass>> GetModules() const { return Modules; }
 #if WITH_EDITORONLY_DATA
-	TConstArrayView<FNiagaraVariableBase> GetOututputComponents() const { return OutputComponents; }
+	TConstArrayView<FNiagaraVariableBase> GetImplicitVariables() const { return ImplicitVariables; }
+	TConstArrayView<FNiagaraVariableBase> GetModuleVariables() const { return ModuleVariables; }
+	TConstArrayView<FNiagaraVariableBase> GetShaderOutputVariables() const { return ShaderOutputVariables; }
 #endif
 
 	virtual const FShaderParametersMetadata* GetShaderParametersMetadata() const { check(ShaderParametersMetadata.IsValid()); return ShaderParametersMetadata.Get(); }
 	virtual TShaderRef<NiagaraStateless::FSimulationShader> GetSimulationShader() const { return TShaderRef<NiagaraStateless::FSimulationShader>(); }
-	virtual void SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ComponentOffsets) const;
+	virtual void SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ShaderOutputVariableOffsets) const;
 
 protected:
-	UPROPERTY(EditAnywhere, Category="Modules", meta = (DisallowCreateNew, AllowedClasses = "/Script/Niagara.NiagaraStatelessModule"))
+	NIAGARA_API void BuildVariables();
+	NIAGARA_API void BuildShaderParameters();
+
+protected:
+	UPROPERTY(EditAnywhere, Category = "Modules", meta = (DisallowCreateNew, AllowedClasses = "/Script/Niagara.NiagaraStatelessModule"))
 	TArray<TObjectPtr<UClass>> Modules;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category="Modules")
 	bool bExposedToLibrary = true;
 
-	TArray<FNiagaraVariableBase> OutputComponents;
+	TArray<FNiagaraVariableBase> ImplicitVariables;				// Variables that are implicit to this template (i.e. are not from modules)
+	TArray<FNiagaraVariableBase> ModuleVariables;				// All available variables from modules
+	TArray<FNiagaraVariableBase> ShaderOutputVariables;			// Variables that can be output from the shader, this is tied into the mappings sent into the shader.  A subset or exact match of ImplicitVariables & ModuleVariables.
 #endif
 	TSharedPtr<FShaderParametersMetadata> ShaderParametersMetadata;
 };
@@ -67,6 +75,6 @@ class UNiagaraStatelessEmitterDefault : public UNiagaraStatelessEmitterTemplate
 	virtual TShaderRef<NiagaraStateless::FSimulationShader> GetSimulationShader() const override;
 
 	//-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables
-	virtual void SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ComponentOffsets) const override;
+	virtual void SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ShaderOutputVariableOffsets) const override;
 	//-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables
 };

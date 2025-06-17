@@ -267,13 +267,18 @@ public:
 	virtual bool CanDisableModule() const override { return true; }
 #endif
 #if WITH_EDITORONLY_DATA
-	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const override
+	virtual const TCHAR* GetShaderTemplatePath() const override
+	{
+		return TEXT("/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_DynamicMaterialParameters.ush");
+	}
+
+	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const override
 	{
 		const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
 
 		for (int32 i = 0; i < NumParameters; ++i)
 		{
-			if (GetParameterChannelMask(i) != 0)
+			if (GetParameterChannelMask(i) != 0 || Filter == EVariableFilter::None)
 			{
 				OutVariables.AddUnique(GetParameterVariable(i));
 			}

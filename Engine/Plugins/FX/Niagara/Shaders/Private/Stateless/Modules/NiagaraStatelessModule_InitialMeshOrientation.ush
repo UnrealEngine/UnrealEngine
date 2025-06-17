@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 float3	InitialMeshOrientation_RotationScale;
 float3	InitialMeshOrientation_RotationBias;
 

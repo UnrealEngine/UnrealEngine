@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 static const uint EInitializeParticleModuleFlag_UniformSpriteSize	= 1 << 0;
 static const uint EInitializeParticleModuleFlag_UniformMeshScale	= 1 << 1;
 

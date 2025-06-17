@@ -99,12 +99,8 @@ public:
 	virtual void DrawDebug(const FNiagaraStatelessDrawDebugContext& DrawDebugContext) const override;
 #endif
 #if WITH_EDITORONLY_DATA
-	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const override
-	{
-		const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
-		OutVariables.AddUnique(StatelessGlobals.PositionVariable);
-		OutVariables.AddUnique(StatelessGlobals.PreviousPositionVariable);
-	}
+	virtual const TCHAR* GetShaderTemplatePath() const override;
+	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const override;
 
 	virtual void PostLoad() override;
 #endif

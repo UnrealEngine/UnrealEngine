@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../NiagaraStatelessCommon.ush"
-
 int										SpriteRotationRate_Enabled;
 float									SpriteRotationRate_Scale;
 float									SpriteRotationRate_Bias;

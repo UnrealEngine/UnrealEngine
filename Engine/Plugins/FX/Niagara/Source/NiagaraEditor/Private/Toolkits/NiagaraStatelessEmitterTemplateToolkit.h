@@ -37,6 +37,7 @@ protected:
 	TSharedRef<SDockTab> SpawnTab_Features(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Modules(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_OutputVariables(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_CodeView(const FSpawnTabArgs& Args);
 
 private:
 	TWeakObjectPtr<UNiagaraStatelessEmitterTemplate>		WeakEmitterTemplate;

@@ -20,6 +20,13 @@ class UNiagaraStatelessModule : public UNiagaraMergeable
 {
 	GENERATED_BODY()
 
+public:
+	enum class EVariableFilter
+	{
+		None,
+		Used,
+	};
+
 protected:
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayPriority = 0, HideInStack))
 	uint32 bModuleEnabled : 1 = true;
@@ -56,7 +63,13 @@ public:
 #endif
 
 #if WITH_EDITORONLY_DATA
-	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const {}
+	// Optional virtual path to shader template
+	// Not required for CPU modules or GPU modules that aggregate into another module and build time
+	virtual const TCHAR* GetShaderTemplatePath() const { return nullptr; }
+
+	// Gather the output variables for this module
+	// EVariableFilter specifies if we should filter to used variables or not
+	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables, EVariableFilter Filter) const {}
 #endif
 
 	//~UObject interface Begin
