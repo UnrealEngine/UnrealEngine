@@ -158,7 +158,7 @@ static FAutoConsoleCommand CCmdGFPPrintActionUsageStats(
 						FName ActionName = Pair.Key->GetFName();
 						for (const FString& PluginName : Pair.Value)
 						{
-							Msg << ActionName << TEXT(",") << PluginName << TEXT("\n");
+							Msg << PluginName << TEXT(",") << ActionName << TEXT("\n");
 						}
 					}
 				}
