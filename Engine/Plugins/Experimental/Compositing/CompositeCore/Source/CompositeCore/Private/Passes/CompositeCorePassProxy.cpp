@@ -122,7 +122,7 @@ FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBu
 
 bool FCompositeCorePassProxy::ValidateInputs(const UE::CompositeCore::FPassInputArray& Inputs) const
 {
-	return Inputs.Num() >= PassDeclaredInputs.Num();
+	return Inputs.Num() >= FMath::Max(1, PassDeclaredInputs.Num());
 }
 
 UE::CompositeCore::FPassInputArray::FPassInputArray(
