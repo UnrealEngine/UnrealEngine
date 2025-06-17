@@ -126,7 +126,7 @@ namespace UE::MeshPaintingToolset
 	class FDefaultTextureOverride final
 	{
 	public:
-		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, const UTexture* SourceTexture, UTexture* OverrideTexture) const;
+		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture) const;
 
 		UE_API ~FDefaultTextureOverride();
 
