@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "ISoundfieldFormat.h"
-#include "SphericalHarmonicCalculator.h"
+#include "DSP/SphericalHarmonicCalculator.h"
 #include "DSP/BufferVectorOperations.h"
 
 SOUNDFIELDRENDERING_API FName GetUnrealAmbisonicsFormatName();
