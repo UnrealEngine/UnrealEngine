@@ -34,7 +34,9 @@
 	"AdditionalFiles": {
 		"DestinationFilesFolder": "Variant_Timetrial",
 		"AdditionalFilesList": [
-			"Templates/TemplateResources/Standard/Variant_Timetrial/Content/*.*"
+			"Templates/TemplateResources/Standard/Variant_Timetrial/Content/*.*",
+			"Templates/TemplateResources/Standard/Variant_Timetrial/__ExternalActors__/*.*",
+			"Templates/TemplateResources/Standard/Variant_Timetrial/__ExternalObjects__/*.*"
 		]
 	}
 }

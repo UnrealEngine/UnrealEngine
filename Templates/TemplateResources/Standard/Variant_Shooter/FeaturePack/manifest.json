@@ -34,7 +34,9 @@
 	"AdditionalFiles": {
 		"DestinationFilesFolder": "Variant_Shooter",
 		"AdditionalFilesList": [
-			"Templates/TemplateResources/Standard/Variant_Shooter/Content/*.*"
+			"Templates/TemplateResources/Standard/Variant_Shooter/Content/*.*",
+			"Templates/TemplateResources/Standard/Variant_Shooter/__ExternalActors__/*.*",
+			"Templates/TemplateResources/Standard/Variant_Shooter/__ExternalObjects__/*.*"
 		]
 	}
 }

@@ -34,7 +34,9 @@
 	"AdditionalFiles": {
 		"DestinationFilesFolder": "Variant_Offroad",
 		"AdditionalFilesList": [
-			"Templates/TemplateResources/Standard/Variant_Offroad/Content/*.*"
+			"Templates/TemplateResources/Standard/Variant_Offroad/Content/*.*",
+			"Templates/TemplateResources/Standard/Variant_Offroad/__ExternalActors__/*.*",
+			"Templates/TemplateResources/Standard/Variant_Offroad/__ExternalObjects__/*.*"
 		]
 	}
 }

@@ -39,9 +39,10 @@
 	"AdditionalFiles":
 	{
 		"DestinationFilesFolder": "Variant_TwinStick",
-		"AdditionalFilesList":
-		[
-			"Templates/TemplateResources/Standard/Variant_TwinStick/Content/*.*"
+		"AdditionalFilesList": [
+			"Templates/TemplateResources/Standard/Variant_TwinStick/Content/*.*",
+			"Templates/TemplateResources/Standard/Variant_TwinStick/__ExternalActors__/*.*",
+			"Templates/TemplateResources/Standard/Variant_TwinStick/__ExternalObjects__/*.*"
 		]
 	}
 }

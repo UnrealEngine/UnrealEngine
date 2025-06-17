@@ -39,9 +39,10 @@
 	"AdditionalFiles":
 	{
 		"DestinationFilesFolder": "Variant_Strategy",
-		"AdditionalFilesList":
-		[
-			"Templates/TemplateResources/Standard/Variant_Strategy/Content/*.*"
+		"AdditionalFilesList": [
+			"Templates/TemplateResources/Standard/Variant_Strategy/Content/*.*",
+			"Templates/TemplateResources/Standard/Variant_Strategy/__ExternalActors__/*.*",
+			"Templates/TemplateResources/Standard/Variant_Strategy/__ExternalObjects__/*.*"
 		]
 	}
 }

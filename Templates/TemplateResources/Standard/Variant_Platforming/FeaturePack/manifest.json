@@ -39,9 +39,10 @@
 	"AdditionalFiles":
 	{
 		"DestinationFilesFolder": "Variant_Platforming",
-		"AdditionalFilesList":
-		[
-			"Templates/TemplateResources/Standard/Variant_Platforming/Content/*.*"
+		"AdditionalFilesList": [
+			"Templates/TemplateResources/Standard/Variant_Platforming/Content/*.*",
+			"Templates/TemplateResources/Standard/Variant_Platforming/__ExternalActors__/*.*",
+			"Templates/TemplateResources/Standard/Variant_Platforming/__ExternalObjects__/*.*"
 		]
 	}
 }

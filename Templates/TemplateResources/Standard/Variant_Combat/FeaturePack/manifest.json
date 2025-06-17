@@ -39,9 +39,10 @@
 	"AdditionalFiles":
 	{
 		"DestinationFilesFolder": "Variant_Combat",
-		"AdditionalFilesList":
-		[
-			"Templates/TemplateResources/Standard/Variant_Combat/Content/*.*"
+		"AdditionalFilesList": [
+			"Templates/TemplateResources/Standard/Variant_Combat/Content/*.*",
+			"Templates/TemplateResources/Standard/Variant_Combat/__ExternalActors__/*.*",
+			"Templates/TemplateResources/Standard/Variant_Combat/__ExternalObjects__/*.*"
 		]
 	}
 }
