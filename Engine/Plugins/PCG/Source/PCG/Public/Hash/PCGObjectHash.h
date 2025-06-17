@@ -95,7 +95,7 @@ public:
 	using FHash = FXxHash64;
 
 	explicit FPCGObjectHash(FPCGObjectHashContext* InContext);
-	virtual ~FPCGObjectHash();
+	~FPCGObjectHash();
 
 	FHash GetHash(bool bVerbose = false) const;
 
