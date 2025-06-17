@@ -143,7 +143,17 @@ const TCHAR* DelegatePropertyTools::ImportDelegateFromText( FScriptDelegate& Del
 	{
 		++Buffer;
 	}
-	const TCHAR* NameEnd = FAsciiSet::FindFirstOrEnd(Buffer, ".),");
+
+	// Find the function name separator before finding the rest of the object name.
+	const TCHAR* DelegatePathEnd = FAsciiSet::FindFirstOrEnd(Buffer, ",)");
+	const TCHAR* NameEnd = FAsciiSet::FindLastOrEnd(Buffer, ".");
+
+	if (NameEnd > DelegatePathEnd || *NameEnd != TEXT('.'))
+	{
+		// Didn't find the separator before the end - probably malformed text
+		return nullptr;
+	}
+
 	FStringView ObjNameView(Buffer, UE_PTRDIFF_TO_INT32(NameEnd - Buffer));
 	Buffer += ObjNameView.Len();
 

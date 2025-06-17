@@ -141,10 +141,10 @@ void FDelegateProperty::ExportText_Internal( FString& ValueStr, const void* Prop
 		check(ScriptDelegate != NULL);
 		bool bDelegateHasValue = ScriptDelegate->GetFunctionName() != NAME_None;
 		ValueStr += FString::Printf(TEXT("%s.%s"),
-			ScriptDelegate->GetUObject() != NULL ? *ScriptDelegate->GetUObject()->GetName() : TEXT("(null)"),
+			ScriptDelegate->GetUObject() != NULL ? *ScriptDelegate->GetUObject()->GetPathName() : TEXT("(null)"),
 			*ScriptDelegate->GetFunctionName().ToString());
 	};
-	
+
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
 	{
 		FScriptDelegate LocalScriptDelegate;
