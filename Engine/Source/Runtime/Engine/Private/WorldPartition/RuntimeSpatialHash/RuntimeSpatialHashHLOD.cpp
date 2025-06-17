@@ -211,6 +211,7 @@ static TArray<FGuid> GenerateHLODActorsForGrid(UWorldPartition* WorldPartition, 
 
 				FHLODCreationParams CreationParams;
 				CreationParams.WorldPartition = WorldPartition;
+				CreationParams.TargetWorld = WorldPartition->GetWorld();
 				CreationParams.CellGuid = CellGuid;
 				CreationParams.CellName = CellName;
 				CreationParams.CellBounds = CellBounds;
