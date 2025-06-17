@@ -344,6 +344,7 @@ namespace UnrealGameSync
 
 					if (control.Focused == false)
 					{
+						comboBox.SelectionStart = 0;
 						comboBox.SelectionLength = 0;
 					}
 
