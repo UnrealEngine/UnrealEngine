@@ -206,7 +206,7 @@ namespace UE::Chaos::OutfitAsset::Private
 		{
 			const FString IndentedName = IndentString + MeshBoneInfos[ChildIndex].Name.ToString();
 
-			UE_LOG(LogChaosOutfitAsset, Verbose, TEXT("%d - %s"), ChildIndex, *IndentedName);
+			UE_LOG(LogChaosOutfitAsset, VeryVerbose, TEXT("%d - %s"), ChildIndex, *IndentedName);
 			
 			LogHierachy(MeshBoneInfos, ChildIndex, Indent + 1);
 		}
@@ -245,14 +245,14 @@ namespace UE::Chaos::OutfitAsset::Private
 			BonesToProcess[BoneIndex] = false;
 		}
 
-		UE_LOG(LogChaosOutfitAsset, Verbose, TEXT("------- Outfit Reference Skseleton Merging --------"));
+		UE_LOG(LogChaosOutfitAsset, VeryVerbose, TEXT("------- Outfit Reference Skseleton Merging --------"));
 		LogHierachy(InOutSkeleton.GetRefBoneInfo());
-		UE_LOG(LogChaosOutfitAsset, Verbose, TEXT("---------------------------------------------------"));
+		UE_LOG(LogChaosOutfitAsset, VeryVerbose, TEXT("---------------------------------------------------"));
 		for (int32 Index = 0; Index < OutBoneMap.Num(); ++Index)
 		{
-			UE_LOG(LogChaosOutfitAsset, Verbose, TEXT("%d -> %d"), Index, OutBoneMap[Index]);
+			UE_LOG(LogChaosOutfitAsset, VeryVerbose, TEXT("%d -> %d"), Index, OutBoneMap[Index]);
 		}
-		UE_LOG(LogChaosOutfitAsset, Verbose, TEXT("---------------------------------------------------"));
+		UE_LOG(LogChaosOutfitAsset, VeryVerbose, TEXT("---------------------------------------------------"));
 	}
 
 	static TArray<uint32> GetIndices(const FMultiSizeIndexContainer& MultiSizeIndexContainer, int32 VertexOffset = 0)

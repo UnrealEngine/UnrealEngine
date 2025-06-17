@@ -208,7 +208,11 @@ namespace UE::Chaos::OutfitAsset
 					true)
 				{
 					// Protruding
-					bIsProtruding = (Bust - Underbust) >= 15.f;
+					constexpr float MaxProtrudingRatio = 0.88f;
+					bIsProtruding = (Underbust / Bust) <= MaxProtrudingRatio;
+					UE_LOG(LogChaosOutfitAsset, Verbose,
+						TEXT("BodyMatchParameters: Bust = %.3f, Underbust = %.3f, ProtrudingRatio = %.3f, bIsProtruding = %d"),
+						Bust, Underbust, Underbust / Bust, (int)bIsProtruding);
 
 					// Torso shape
 					const float HipBust = Hip / Bust;
