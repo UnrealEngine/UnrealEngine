@@ -28,7 +28,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void STableTreeViewCell::Construct(const FArguments& InArgs, const TSharedRef<ITableRow>& InTableRow)
 {
-	TableRow = InTableRow;
+	WeakTableRow = InTableRow.ToWeakPtr();
 
 	TablePtr = InArgs._TablePtr;
 	ColumnPtr = InArgs._ColumnPtr;
@@ -64,8 +64,13 @@ TSharedRef<SWidget> STableTreeViewCell::GenerateWidgetForColumn(const FArguments
 
 TSharedRef<SWidget> STableTreeViewCell::GenerateWidgetForNameColumn(const FArguments& InArgs)
 {
-	TSharedPtr<STableTreeViewRow> Row = StaticCastSharedPtr<STableTreeViewRow, ITableRow>(TableRow);
-	TSharedPtr<IToolTip> RowToolTip = Row->GetRowToolTip();
+	TSharedPtr<IToolTip> RowToolTip;
+	TSharedPtr<ITableRow> TableRow = WeakTableRow.Pin();
+	if (TableRow.IsValid())
+	{
+		TSharedPtr<STableTreeViewRow> Row = StaticCastSharedPtr<STableTreeViewRow, ITableRow>(TableRow);
+		RowToolTip = Row->GetRowToolTip();
+	}
 
 	return
 		SNew(SHorizontalBox)
@@ -172,7 +177,8 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 bool STableTreeViewCell::IsSelected() const
 {
-	return TableRow->IsItemSelected();
+	TSharedPtr<ITableRow> TableRow = WeakTableRow.Pin();
+	return TableRow.IsValid() && TableRow->IsItemSelected();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

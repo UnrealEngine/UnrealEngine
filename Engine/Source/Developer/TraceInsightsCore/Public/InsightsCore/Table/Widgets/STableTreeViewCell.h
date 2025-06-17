@@ -134,7 +134,8 @@ protected:
 	UE_API FLinearColor GetShadowColorAndOpacity() const;
 
 protected:
-	TSharedPtr<ITableRow> TableRow;
+	/** A weak pointer to the parent table row widget. */
+	TWeakPtr<ITableRow> WeakTableRow;
 
 	/** A shared pointer to the table view model. */
 	TSharedPtr<FTable> TablePtr;

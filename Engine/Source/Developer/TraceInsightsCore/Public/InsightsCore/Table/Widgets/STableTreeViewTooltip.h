@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
 #include "Widgets/IToolTip.h"
 #include "Widgets/SToolTip.h"
 
@@ -40,9 +39,9 @@ class STableTreeRowToolTip : public IToolTip
 {
 public:
 	STableTreeRowToolTip(const TSharedPtr<FTableTreeNode> InTreeNodePtr) : TreeNodePtr(InTreeNodePtr) {}
-	virtual ~STableTreeRowToolTip() { }
+	virtual ~STableTreeRowToolTip() {}
 
-	virtual TSharedRef<class SWidget> AsWidget()
+	virtual TSharedRef<SWidget> AsWidget()
 	{
 		CreateToolTipWidget();
 		return ToolTipWidget.ToSharedRef();
@@ -76,6 +75,7 @@ private:
 		if (!ToolTipWidget.IsValid())
 		{
 			ToolTipWidget = STableTreeViewTooltip::GetRowTooltip(TreeNodePtr);
+			check(ToolTipWidget.IsValid());
 		}
 	}
 
