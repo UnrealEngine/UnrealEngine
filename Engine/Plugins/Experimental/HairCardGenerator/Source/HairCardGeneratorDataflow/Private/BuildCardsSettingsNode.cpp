@@ -4,6 +4,7 @@
 
 #include "GroomCollectionFacades.h"
 #include "HairCardGeneratorEditorModule.h"
+#include "Dataflow/DataflowDebugDrawInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BuildCardsSettingsNode)
 
@@ -31,7 +32,29 @@ namespace UE::CardGen::Private
 			}
 		}
 	}
+	
+	static FString DisplayCardsGroups(const UGroomAsset* GroomAsset)
+	{
+		TArray<FName> GroupNames;
+		FHairCardGeneratorUtils::BuildCardsGroups(GroomAsset, GroupNames);
+		
+		bool bFirstGroup = true;
+		FString CardsGroups;
+		CardsGroups += "[";
+		for(const FName& GroupName : GroupNames)
+		{
+			if(!bFirstGroup)
+			{
+				CardsGroups +=  ",";
+			}
+			CardsGroups += GroupName.ToString();
+			bFirstGroup = false;
+		}
+		CardsGroups += "]";
+		return CardsGroups;
+	}
 }
+
 void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
@@ -87,7 +110,36 @@ void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 				}
 			}
 		}
+		else
+		{
+			SetError(Context, &CardsSettings, TEXT("No valid groom cards groups. Please add a new group in the groom hair cards tab"));
+		}
 		SetValue(Context, MoveTemp(OutputSettings), &CardsSettings);
 	}
 }
+
+
+#if WITH_EDITOR
+void FBuildCardsSettingsNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		UGroomAsset* LocalAsset = const_cast<UGroomAsset*>(GroomAsset.Get());
+		if (!LocalAsset)
+		{
+			if (const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
+			{
+				LocalAsset = Cast<UGroomAsset>(EngineContext->Owner);
+			}
+		}
+		if(LocalAsset)
+		{
+			FString CardsInfos = FString("Groom Asset Name : ") + LocalAsset->GetName() + FString("\n");
+			CardsInfos += FString("Cards Groups Names : ") + UE::CardGen::Private::DisplayCardsGroups(LocalAsset) + FString("\n");
+			CardsInfos +=  FString("Num Cards Generations : ") + FString::FromInt(LocalAsset->GetHairGroupsCards().Num());
+			DataflowRenderingInterface.DrawOverlayText(CardsInfos);
+		}
+	}
+}
+#endif
 

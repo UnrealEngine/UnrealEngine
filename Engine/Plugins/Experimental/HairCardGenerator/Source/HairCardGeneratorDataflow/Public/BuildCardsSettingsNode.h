@@ -75,6 +75,11 @@ public:
 
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+#if WITH_EDITOR
+	virtual bool CanDebugDraw() const override { return true; }
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override {return true;}
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
 	//~ End FDataflowNode interface
 
 	/** Groom asset to build the cards settings from */
@@ -89,7 +94,7 @@ public:
 	UPROPERTY(meta = (DataflowOutput));
 	TArray<FGroomCardsSettings> CardsSettings;
 	
-	/** List of filter setings to override */
+	/** List of filter settings to override */
 	UPROPERTY(EditAnywhere, Category = "Groom Cards")
 	TArray<FGroomFilterSettings> FilterSettings;
 };

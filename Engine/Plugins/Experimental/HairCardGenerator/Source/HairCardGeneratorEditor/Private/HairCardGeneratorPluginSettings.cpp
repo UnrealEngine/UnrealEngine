@@ -100,8 +100,6 @@ namespace HairCardSettings_Helpers
 	void ResetSettingsFromTemplate(TObjectPtr<UObject> SettingsObject, TObjectPtr<const UObject> TemplateObject);
 	uint8 PipelineSettingsDiff(TObjectPtr<const UObject> SettingsObject, TObjectPtr<UObject> DiffObject);
 	bool IsWriteableSettingsProperty(FProperty* Property);
-
-    void GetStrandCardGroupInfo(TObjectPtr<const UGroomAsset> GroomAsset, TArray<FName>& OutGrpIds);
 };
 
 

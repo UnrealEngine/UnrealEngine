@@ -10,6 +10,11 @@
 
 class FJsonObject;
 
+namespace HairCardSettings_Helpers
+{
+	void GetStrandCardGroupInfo(TObjectPtr<const UGroomAsset> GroomAsset, TArray<FName>& OutGrpIds);
+};
+
 UENUM(BlueprintType)
 enum class EHairCardAtlasSize : uint8
 {

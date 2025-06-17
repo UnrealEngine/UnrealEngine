@@ -241,7 +241,6 @@ namespace UE::CardGen::Private
 					if (StrandsFacade.IsValid())
 					{
 						const TManagedArray<int32>& CurveClumpIndices = Collection.GetAttribute<int32>(FName(ClumpIndicesLOD), UE::Groom::FGroomStrandsFacade::CurvesGroup);
-						const TManagedArray<int32>& ObjectNumClumps = Collection.GetAttribute<int32>(FName(NumClumpsLOD), UE::Groom::FGroomStrandsFacade::ObjectsGroup);
 
 						int32 NumClumps = 0;
 						for(int32 CurveIndex = 0, NumCurves = CurveClumpIndices.Num(); CurveIndex < NumCurves; ++CurveIndex)
@@ -267,7 +266,7 @@ namespace UE::CardGen::Private
 						// Fill the clump curve indices
 						for(int32 CurveIndex = 0, NumCurves = CurveClumpIndices.Num(); CurveIndex < NumCurves; ++CurveIndex)
 						{
-							if (ClumpCurveIndices.IsValidIndex(CurveClumpIndices[CurveIndex]))
+							if ((CurveClumpIndices[CurveIndex] >= 0) && ClumpCurveIndices.IsValidIndex(CurveClumpIndices[CurveIndex]))
 							{
 								ClumpCurveIndices[CurveClumpIndices[CurveIndex]].Add(CurveIndex);
 							}
@@ -284,19 +283,28 @@ namespace UE::CardGen::Private
 							ClumpMeshPoints[ClumpIndex].SetNum(NumMeshes+1);
 							for (const int32& CurveIndex : ClumpCurveIndices[ClumpIndex])
 							{
-								const float PointStart = (CurveIndex > 0) ? StrandsFacade.GetCurvePointOffsets()[CurveIndex - 1] : 0;
-								const float PointEnd = StrandsFacade.GetCurvePointOffsets()[CurveIndex]-1;
-
-								ClumpMeshPoints[ClumpIndex][0].Add(FVector(StrandsFacade.GetPointRestPositions()[PointStart]));
-								ClumpMeshPoints[ClumpIndex][NumMeshes].Add(FVector(StrandsFacade.GetPointRestPositions()[PointEnd]));
-
-								for(int32 MeshIndex = 1; MeshIndex < NumMeshes; ++MeshIndex)
+								if(StrandsFacade.GetCurvePointOffsets().IsValidIndex(CurveIndex) && StrandsFacade.GetCurvePointOffsets().IsValidIndex(CurveIndex - 1))
 								{
-									const float PointParam = PointStart + (PointEnd - PointStart) * MeshIndex / NumMeshes;
-									const int32 ParamIndex = FMath::FloorToInt(PointParam);
-									const float ParamAlpha = PointParam - ParamIndex;
+									const float PointStart = (CurveIndex > 0) ? StrandsFacade.GetCurvePointOffsets()[CurveIndex - 1] : 0;
+									const float PointEnd = StrandsFacade.GetCurvePointOffsets()[CurveIndex]-1;
 
-									ClumpMeshPoints[ClumpIndex][MeshIndex].Add(FVector(StrandsFacade.GetPointRestPositions()[ParamIndex] * (1.0 - ParamAlpha) + StrandsFacade.GetPointRestPositions()[ParamIndex+1] * ParamAlpha));
+									if(StrandsFacade.GetPointRestPositions().IsValidIndex(PointStart) && StrandsFacade.GetPointRestPositions().IsValidIndex(PointEnd))
+									{
+										ClumpMeshPoints[ClumpIndex][0].Add(FVector(StrandsFacade.GetPointRestPositions()[PointStart]));
+										ClumpMeshPoints[ClumpIndex][NumMeshes].Add(FVector(StrandsFacade.GetPointRestPositions()[PointEnd]));
+
+										for(int32 MeshIndex = 1; MeshIndex < NumMeshes; ++MeshIndex)
+										{
+											const float PointParam = PointStart + (PointEnd - PointStart) * MeshIndex / NumMeshes;
+											const int32 ParamIndex = FMath::FloorToInt(PointParam);
+											const float ParamAlpha = PointParam - ParamIndex;
+
+											if(StrandsFacade.GetPointRestPositions().IsValidIndex(ParamIndex) && StrandsFacade.GetPointRestPositions().IsValidIndex(ParamIndex+1))
+											{
+												ClumpMeshPoints[ClumpIndex][MeshIndex].Add(FVector(StrandsFacade.GetPointRestPositions()[ParamIndex] * (1.0 - ParamAlpha) + StrandsFacade.GetPointRestPositions()[ParamIndex+1] * ParamAlpha));
+											}
+										}
+									}
 								}
 							}
 
