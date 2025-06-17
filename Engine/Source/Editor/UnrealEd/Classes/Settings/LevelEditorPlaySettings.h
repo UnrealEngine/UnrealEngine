@@ -11,6 +11,7 @@
 #include "Misc/App.h"
 #include "Settings/LevelEditorPlayNetworkEmulationSettings.h"
 #include "ToolMenuContext.h"
+#include "GenericPlatform/InputDeviceMappingPolicy.h"
 #include "LevelEditorPlaySettings.generated.h"
 
 class SWindow;
@@ -231,6 +232,27 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=PlayInEditor)
 	bool UseMouseForTouch;
 
+protected:
+	
+	UPROPERTY(config, EditAnywhere, Category=PlayInEditor, meta = (InlineEditConditionToggle))
+	bool bSimulateDeviceMappingPolicy = false;
+	
+	/**
+	 * If enabled, then this simulated device mapping policy will be used instead of the one set in the Project Settings.
+	 * Simulating this device mapping policy may be useful to test different controller connection and login flows
+	 * in the editor which would otherwise require you to deploy to a console to test.
+	 */
+	UPROPERTY(config, EditAnywhere, Category=PlayInEditor, meta=(EditCondition=bSimulateDeviceMappingPolicy))
+	EInputDeviceMappingPolicy SimulatedDeviceMappingPolicy = EInputDeviceMappingPolicy::UseManagedPlatformLogin;
+
+public:
+
+	bool IsSimulateDeviceMappingPolicy() const { return bSimulateDeviceMappingPolicy; }
+
+	EInputDeviceMappingPolicy GetSimulatedDeviceMappingPolicy() const { return SimulatedDeviceMappingPolicy; }
+
+	TMulticastDelegate<void()> SimulatedDeviceMappingPolicyPostEditChange;
+	
 	/** Whether to show a label for mouse control gestures in the PIE view. */
 	UPROPERTY(config, EditAnywhere, Category=PlayInEditor)
 	bool ShowMouseControlLabel;

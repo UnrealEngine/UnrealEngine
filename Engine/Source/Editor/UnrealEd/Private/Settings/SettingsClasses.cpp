@@ -10,6 +10,7 @@
 #include "AI/NavigationSystemBase.h"
 #include "Model.h"
 #include "ISourceControlModule.h"
+#include "GameFramework/InputSettings.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -554,7 +555,9 @@ void ULevelEditorPlaySettings::PostEditChangeProperty(struct FPropertyChangedEve
 		BuildGameBeforeLaunch = EPlayOnBuildMode::PlayOnBuild_Never;
 	}
 
-	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ULevelEditorPlaySettings, bOnlyLoadVisibleLevelsInPIE))
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ULevelEditorPlaySettings, bOnlyLoadVisibleLevelsInPIE))
 	{
 		for (TObjectIterator<UWorld> WorldIt; WorldIt; ++WorldIt)
 		{
@@ -567,6 +570,11 @@ void ULevelEditorPlaySettings::PostEditChangeProperty(struct FPropertyChangedEve
 		NetworkEmulationSettings.OnPostEditChange(PropertyChangedEvent);
 	}
 
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ULevelEditorPlaySettings, SimulatedDeviceMappingPolicy) || PropertyName == GET_MEMBER_NAME_CHECKED(ULevelEditorPlaySettings, bSimulateDeviceMappingPolicy))
+	{
+		SimulatedDeviceMappingPolicyPostEditChange.Broadcast();
+	}
+	
 	PushDebugDrawingSettings();
 	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ULevelEditorPlaySettings, bShowServerDebugDrawingByDefault))
 	{
