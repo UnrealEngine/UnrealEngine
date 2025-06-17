@@ -3824,7 +3824,7 @@ public:
 			ShaderPrint::IsSupported(Platform) && 
 			!IsHlslccShaderPlatform(Platform) &&
 			!IsMobilePlatform(Platform) && 
-			!Substrate::IsSubstrateEnabled();
+			(!Substrate::IsSubstrateEnabled() || Substrate::IsSubstrateBlendableGBufferEnabled(Platform));
 	}
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
