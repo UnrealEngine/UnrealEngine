@@ -22,7 +22,7 @@ struct FMaterialExpressionAggregateEntry
 	GENERATED_BODY()
 
 	UPROPERTY()
-	int32 AttributeIndex;
+	int32 AttributeIndex{};
 
 	UPROPERTY()
 	FExpressionInput Input;
