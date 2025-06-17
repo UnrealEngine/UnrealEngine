@@ -18,6 +18,8 @@
 #include "MuR/OpMeshSmoothing.h"
 #include "MuR/OpMeshComputeNormals.h"
 
+#include "PackedNormal.h"
+
 #include "Algo/AnyOf.h" 
 
 
@@ -39,9 +41,9 @@ namespace mu
 
 	struct FShapeMeshDescriptorApply
 	{
-		TArray<FVector3f> Positions;
+		TArrayView<const FVector3f> Positions;
 		TArray<FVector3f> Normals;
-		TArray<UE::Geometry::FIndex3i> Triangles;
+		TArrayView<const UE::Geometry::FIndex3i> Triangles;
 	};
 
 	// Methods to actually deform a point
@@ -374,7 +376,9 @@ namespace mu
 		check(Mesh);
 		check(Mesh->GetVertexCount() == BindingData.Num());
 		
-		const UntypedMeshBufferIterator PositionIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+		MeshBufferIterator<EMeshBufferFormat::Float32, float, 3> PositionIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+		TArrayView<FVector3f> Positions = TArrayView<FVector3f>(reinterpret_cast<FVector3f*>(PositionIter.ptr()), Mesh->GetVertexCount());
+
 		const UntypedMeshBufferIterator NormalIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
 		const UntypedMeshBufferIterator TangentIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Tangent);
 		const UntypedMeshBufferIterator BiNormalIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Binormal);
@@ -416,21 +420,17 @@ namespace mu
 				
 				GetDeform(Shape, Binding, NewPosition, NewNormalPosition);
 
-				const FVector3f OldPosition = (PositionIter + VertexIndex).GetAsVec3f();
+				const FVector3f& OldPosition = Positions[VertexIndex];
   
-                FVector3f PositionDisplacement;
-                if ((OldPosition - Binding.AttachmentPoint).IsNearlyZero())
-                {
-				    PositionDisplacement = (NewPosition - OldPosition) * Binding.Weight;
+				if ((OldPosition - Binding.AttachmentPoint).IsNearlyZero())
+				{
+					Positions[VertexIndex] += (NewPosition - OldPosition) * Binding.Weight;
 				}
-                else
-                {
-				    PositionDisplacement = (NewPosition - Binding.AttachmentPoint) * Binding.Weight;
-                }
+				else
+				{
+					Positions[VertexIndex] += (NewPosition - Binding.AttachmentPoint) * Binding.Weight;
+				}
 
-				// TODO: Separeat rigid from not rigid processing.
-				(PositionIter + VertexIndex).SetFromVec3f(OldPosition + PositionDisplacement);
-				
 				if (bComputeNormal)
 				{
 					const FVector3f OldNormal = (NormalIter + VertexIndex).GetAsVec3f();
@@ -815,44 +815,56 @@ namespace mu
 
 		// Generate the temp vertex query data for the shape
 		// TODO: Vertex data copy may be saved in most cases.
-		TArray<FVector3f> ShapePositions;
 		FShapeMeshDescriptorApply ShapeDescriptor;
 		{
-			MUTABLE_CPUPROFILER_SCOPE(GenerateVertexQueryData);
-
-			ShapeDescriptor.Positions.SetNum(ShapeVertexCount);
-			ShapeDescriptor.Normals.SetNum(ShapeVertexCount);
-
-			// \TODO: Simple but inefficient
 			const UntypedMeshBufferIteratorConst ItPosition(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
-			const UntypedMeshBufferIteratorConst ItNormal(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
-			for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
-			{
-				FVector3f Position = (ItPosition + ShapeVertexIndex).GetAsVec3f();
-				ShapeDescriptor.Positions[ShapeVertexIndex] = Position;
+			ShapeDescriptor.Positions = TArrayView<const FVector3f>(reinterpret_cast<const FVector3f*>(ItPosition.ptr()), ShapeVertexCount);
 
-				FVector3f Normal = (ItNormal + ShapeVertexIndex).GetAsVec3f();
-				ShapeDescriptor.Normals[ShapeVertexIndex] = Normal;
+
+			const UntypedMeshBufferIteratorConst ItNormal(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
+			ShapeDescriptor.Normals.SetNumUninitialized(ShapeVertexCount);
+			
+			if (ItNormal.GetFormat() == EMeshBufferFormat::PackedDirS8_W_TangentSign)
+			{
+				for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
+				{
+					const FPackedNormal* PackedNormal = reinterpret_cast<const FPackedNormal*>((ItNormal + ShapeVertexIndex).ptr());
+					ShapeDescriptor.Normals[ShapeVertexIndex] = PackedNormal->ToFVector3f();
+				}
+			}
+			else
+			{
+				for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
+				{
+					ShapeDescriptor.Normals[ShapeVertexIndex] = (ItNormal + ShapeVertexIndex).GetAsVec3f();
+				}
 			}
 		}
 
 		// Generate the temp face query data for the shape
 		// TODO: Index data copy may be saved in most cases.
+
+		TArray<UE::Geometry::FIndex3i> FormattedTriangles;
+
 		{
-			MUTABLE_CPUPROFILER_SCOPE(GenerateTriangleQueryData);
-
-			ShapeDescriptor.Triangles.SetNum(ShapeTriangleCount);
-
-			// \TODO: Simple but inefficient
 			const UntypedMeshBufferIteratorConst ItIndices(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-			for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
+			if (ItIndices.GetFormat() == EMeshBufferFormat::UInt32)
 			{
-				UE::Geometry::FIndex3i Triangle;
-				Triangle.A = int32((ItIndices + TriangleIndex*3 + 0).GetAsUINT32());
-				Triangle.B = int32((ItIndices + TriangleIndex*3 + 1).GetAsUINT32());
-				Triangle.C = int32((ItIndices + TriangleIndex*3 + 2).GetAsUINT32());
+				ShapeDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(reinterpret_cast<const UE::Geometry::FIndex3i*>(ItIndices.ptr()), ShapeTriangleCount);
+			}
+			else
+			{
+				FormattedTriangles.SetNumUninitialized(ShapeTriangleCount);
+				for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
+				{
+					UE::Geometry::FIndex3i Triangle;
+					Triangle.A = int32((ItIndices + TriangleIndex * 3 + 0).GetAsUINT32());
+					Triangle.B = int32((ItIndices + TriangleIndex * 3 + 1).GetAsUINT32());
+					Triangle.C = int32((ItIndices + TriangleIndex * 3 + 2).GetAsUINT32());
 
-				ShapeDescriptor.Triangles[TriangleIndex] = Triangle;
+					FormattedTriangles[TriangleIndex] = Triangle;
+				}
+				ShapeDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(FormattedTriangles);
 			}
 		}
 

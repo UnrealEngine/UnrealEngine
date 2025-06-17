@@ -14,6 +14,8 @@
 #include "MuR/Operations.h"
 #include "Spatial/MeshAABBTree3.h"
 
+#include "PackedNormal.h"
+
 #include "MuR/OpMeshSmoothing.h"
 
 // TODO: Make the handling of rotations an option. It is more expensive on CPU and memory, and for some
@@ -36,7 +38,7 @@ namespace mu
 	{
 		TArray<UE::Math::TVector<PositionCompType>> Positions;
 		TArray<UE::Math::TVector<NormalCompType>> Normals;
-		TArray<UE::Geometry::FIndex3i> Triangles;
+		TArrayView<const UE::Geometry::FIndex3i> Triangles;
 	};
 
 	using FShapeMeshDescriptorBind = FShapeMeshDescriptor<double, float>;
@@ -728,7 +730,9 @@ namespace mu
 
 			BindData.SetNum(MeshVertexCount);
 
-			const UntypedMeshBufferIteratorConst ItPositionBase(BaseMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+			MeshBufferIteratorConst<EMeshBufferFormat::Float32, float, 3> PositionIter(BaseMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+			TArrayView<const FVector3f> Positions = TArrayView<const FVector3f>(reinterpret_cast<const FVector3f*>(PositionIter.ptr()), BaseMesh->GetVertexCount());
+
 			const UntypedMeshBufferIteratorConst ItNormalBase(BaseMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
 
 			// Disable vertex color reads if the color is not used for mask weights.
@@ -743,14 +747,33 @@ namespace mu
 			if (NonRigidClusterIdx < 0)
 			{
 				const int32 VertexCount = BaseMesh->GetVertexCount();
-				for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
-				{
-					const FVector3f VertexPosition = (ItPositionBase + VertexIndex).GetAsVec3f();
-					const FVector3f VertexNormal = ItNormalBase.ptr() ? (ItNormalBase + VertexIndex).GetAsVec3f() : FVector3f::ZAxisVector;
-					const float MaskWeight = ItColorBase.ptr() ? GetVertexMaskWeight(ItColorBase + VertexIndex, ColorUsageMasks) : 1.0f;
 
-					BindReshapePoint(ShapeMeshTree, VertexPosition, VertexNormal, MaskWeight, BindData[VertexIndex], BindValidityTolerance);
+				constexpr int32 NumBatchElems = 1 << 5; // Small batches perform better.
+				const int32 NumBatches = FMath::DivideAndRoundUp<int32>(VertexCount, NumBatchElems);
+
+				TArrayView<const FPackedNormal> PackedNormals;
+				if (ItNormalBase.ptr())
+				{
+					PackedNormals = TArrayView<const FPackedNormal>(reinterpret_cast<const FPackedNormal*>(ItNormalBase.ptr()), VertexCount);
 				}
+
+				auto ProcessVertexBatch = [
+					Positions, PackedNormals, ItColorBase, &ShapeMeshTree, &BindData, BindValidityTolerance, &ColorUsageMasks, VertexCount, NumBatchElems
+				] (int32 BatchId)
+					{
+						const int32 BatchBeginVertexIndex = BatchId * NumBatchElems;
+						const int32 BatchEndVertexIndex = FMath::Min(BatchBeginVertexIndex + NumBatchElems, VertexCount);
+
+						for (int32 VertexIndex = BatchBeginVertexIndex; VertexIndex < BatchEndVertexIndex; ++VertexIndex)
+						{
+							const FVector3f VertexNormal = PackedNormals.Num() ? PackedNormals[VertexIndex].ToFVector3f() : FVector3f::ZAxisVector;
+							const float MaskWeight = ItColorBase.ptr() ? GetVertexMaskWeight(ItColorBase + VertexIndex, ColorUsageMasks) : 1.0f;
+
+							BindReshapePoint(ShapeMeshTree, Positions[VertexIndex], VertexNormal, MaskWeight, BindData[VertexIndex], BindValidityTolerance);
+						}
+					};
+
+				ParallelFor(NumBatches, ProcessVertexBatch);
 			}
 			else
 			{
@@ -760,11 +783,10 @@ namespace mu
 				for (int32 I = 0; I < NonRigidVertexCount; ++I)
 				{
 					const int32 VertexIndex = NonRigidCluster[I];
-					const FVector3f VertexPosition = (ItPositionBase + VertexIndex).GetAsVec3f();
 					const FVector3f VertexNormal = ItNormalBase.ptr() ? (ItNormalBase + VertexIndex).GetAsVec3f() : FVector3f::ZAxisVector;
 					const float MaskWeight = ItColorBase.ptr() ? GetVertexMaskWeight(ItColorBase + VertexIndex, ColorUsageMasks) : 1.0f;
 					
-					BindReshapePoint(ShapeMeshTree, VertexPosition, VertexNormal, MaskWeight, BindData[VertexIndex], BindValidityTolerance);
+					BindReshapePoint(ShapeMeshTree, Positions[VertexIndex], VertexNormal, MaskWeight, BindData[VertexIndex], BindValidityTolerance);
 				}
 
 				// Remove data form the non rigid cluster so it ios not processed in the rigid parts binding step.
@@ -1065,21 +1087,28 @@ namespace mu
 			}
 		}
 		// Generate the temp face query data for the shape
-		// TODO: Index data copy may be saved in most cases.
-		{
-			MUTABLE_CPUPROFILER_SCOPE(GenerateTrianglesQueryData);	
-			ShapeMeshDescriptor.Triangles.SetNum(ShapeTriangleCount);
-			// \TODO: Simple but inefficient
-			const UntypedMeshBufferIteratorConst ItIndices(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-			for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
-			{
-				UE::Geometry::FIndex3i Triangle;
-				Triangle.A = int32((ItIndices + TriangleIndex*3 + 0).GetAsUINT32());
-				Triangle.B = int32((ItIndices + TriangleIndex*3 + 1).GetAsUINT32());
-				Triangle.C = int32((ItIndices + TriangleIndex*3 + 2).GetAsUINT32());
+		TArray<UE::Geometry::FIndex3i> FormattedTriangles;
 
-				ShapeMeshDescriptor.Triangles[TriangleIndex] = Triangle;
-			}	
+		{
+			const UntypedMeshBufferIteratorConst ItIndices(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
+			if (ItIndices.GetFormat() == EMeshBufferFormat::UInt32 || ItIndices.GetFormat() == EMeshBufferFormat::Int32)
+			{
+				ShapeMeshDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(reinterpret_cast<const UE::Geometry::FIndex3i*>(ItIndices.ptr()), ShapeTriangleCount);
+			}
+			else
+			{
+				FormattedTriangles.SetNumUninitialized(ShapeTriangleCount);
+				for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
+				{
+					UE::Geometry::FIndex3i Triangle;
+					Triangle.A = int32((ItIndices + TriangleIndex * 3 + 0).GetAsUINT32());
+					Triangle.B = int32((ItIndices + TriangleIndex * 3 + 1).GetAsUINT32());
+					Triangle.C = int32((ItIndices + TriangleIndex * 3 + 2).GetAsUINT32());
+
+					FormattedTriangles[TriangleIndex] = Triangle;
+				}
+				ShapeMeshDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(FormattedTriangles);
+			}
 		}
 
 		FShapeMeshAdapter ShapeMeshAdapter(ShapeMeshDescriptor);
@@ -1489,21 +1518,28 @@ namespace mu
 			}
 		}
 		// Generate the temp face query data for the shape
-		// TODO: Index data copy may be saved in most cases.
-		{
-			MUTABLE_CPUPROFILER_SCOPE(GenerateTrianglesQueryData);	
-			ShapeMeshDescriptor.Triangles.SetNum(ShapeTriangleCount);
-			// \TODO: Simple but inefficient
-			const UntypedMeshBufferIteratorConst ItIndices(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-			for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
-			{
-				UE::Geometry::FIndex3i Triangle;
-				Triangle.A = int32((ItIndices + TriangleIndex*3 + 0).GetAsUINT32());
-				Triangle.B = int32((ItIndices + TriangleIndex*3 + 1).GetAsUINT32());
-				Triangle.C = int32((ItIndices + TriangleIndex*3 + 2).GetAsUINT32());
+		TArray<UE::Geometry::FIndex3i> FormattedTriangles;
 
-				ShapeMeshDescriptor.Triangles[TriangleIndex] = Triangle;
-			}	
+		{
+			const UntypedMeshBufferIteratorConst ItIndices(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
+			if (ItIndices.GetFormat() == EMeshBufferFormat::UInt32 || ItIndices.GetFormat() == EMeshBufferFormat::Int32)
+			{
+				ShapeMeshDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(reinterpret_cast<const UE::Geometry::FIndex3i*>(ItIndices.ptr()), ShapeTriangleCount);
+			}
+			else
+			{
+				FormattedTriangles.SetNumUninitialized(ShapeTriangleCount);
+				for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
+				{
+					UE::Geometry::FIndex3i Triangle;
+					Triangle.A = int32((ItIndices + TriangleIndex * 3 + 0).GetAsUINT32());
+					Triangle.B = int32((ItIndices + TriangleIndex * 3 + 1).GetAsUINT32());
+					Triangle.C = int32((ItIndices + TriangleIndex * 3 + 2).GetAsUINT32());
+
+					FormattedTriangles[TriangleIndex] = Triangle;
+				}
+				ShapeMeshDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(FormattedTriangles);
+			}
 		}
 
 		FShapeMeshAdapter ShapeMeshAdapter(ShapeMeshDescriptor);
