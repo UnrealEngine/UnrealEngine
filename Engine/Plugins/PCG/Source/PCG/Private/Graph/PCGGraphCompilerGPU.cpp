@@ -293,6 +293,21 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 			continue;
 		}
 
+		// Wire up overridden parameters for any kernels that require them.
+		for (UPCGComputeKernel* NodeKernel : NodeKernels)
+		{
+			if (NodeKernel->RequiresOverridableParams())
+			{
+				for (const FPCGSettingsOverridableParam& OverridableParam : Settings->OverridableParamsForGPU())
+				{
+					if (Settings->IsPropertyOverriddenByPin(OverridableParam.Label))
+					{
+						NodeKernelEdges.Emplace(FPCGPinReference(OverridableParam.Label), FPCGPinReference(NodeKernel, OverridableParam.Label));
+					}
+				}
+			}
+		}
+
 		if (NodeKernelEdges.IsEmpty())
 		{
 			continue;
@@ -420,7 +435,7 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 						return TaskInput.DownstreamPin && TaskInput.DownstreamPin->Label == NodePinLabel;
 					});
 
-					if (ensure(OriginalTaskInput))
+					if (OriginalTaskInput)
 					{
 						// Match - add a new input wire to the new task.
 						FPCGGraphTaskInput& NewTaskInput = NewKernelTask.Inputs.Add_GetRef(*OriginalTaskInput);
@@ -1359,7 +1374,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			InputDataInterfaces.Emplace(KernelDIIndex, /*Prefix=*/NAME_None, /*PinLabel=*/NAME_None);
 		}
 
-		// Additional DIs created by settings.
+		// Additional DIs created by kernels.
 		{
 			TArray<TObjectPtr<UComputeDataInterface>> AdditionalInputDIs, AdditionalOutputDIs;
 			KernelWithBindings.Kernel->CreateAdditionalInputDataInterfaces(InOutContext, InOutComputeGraph, AdditionalInputDIs);

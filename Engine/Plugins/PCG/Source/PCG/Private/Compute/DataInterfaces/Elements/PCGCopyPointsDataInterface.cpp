@@ -18,6 +18,7 @@
 #include "ShaderCore.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "SystemTextures.h"
+#include "ComputeFramework/ComputeKernelPermutationSet.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 
@@ -25,21 +26,16 @@
 
 void UPCGCopyPointsDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("CopyPoints_GetRotationInheritance"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
+	const UPCGSettings* Settings = ProducerKernel->GetSettings();
+	check(Settings);
 
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("CopyPoints_GetApplyTargetRotationToPositions"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("CopyPoints_GetScaleInheritance"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("CopyPoints_GetApplyTargetScaleToPositions"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
+	// @todo_pcg: Pull this into the base class or elsewhere to make supporting overrides easier.
+	for (const FPCGSettingsOverridableParam& OverridableParam : Settings->OverridableParamsForGPU())
+	{
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(FString::Format(TEXT("CopyPoints_Get{0}Internal"), { OverridableParam.Label.ToString()}))
+			.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint)); // @todo_pcg: Determine the correct type from the overridable param
+	}
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("CopyPoints_GetColorInheritance"))
@@ -68,9 +64,9 @@ void UPCGCopyPointsDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefin
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGCopyPointsDataInterfaceParameters,)
 	SHADER_PARAMETER(uint32, RotationInheritance)
-	SHADER_PARAMETER(uint32, ApplyTargetRotationToPositions)
+	SHADER_PARAMETER(uint32, bApplyTargetRotationToPositions)
 	SHADER_PARAMETER(uint32, ScaleInheritance)
-	SHADER_PARAMETER(uint32, ApplyTargetScaleToPositions)
+	SHADER_PARAMETER(uint32, bApplyTargetScaleToPositions)
 	SHADER_PARAMETER(uint32, ColorInheritance)
 	SHADER_PARAMETER(uint32, SeedInheritance)
 	SHADER_PARAMETER(uint32, AttributeInheritance)
@@ -88,28 +84,47 @@ void UPCGCopyPointsDataInterface::GetPermutations(FComputeKernelPermutationVecto
 	OutPermutationVector.AddPermutation(TEXT("USE_INPUT_DATA_INDICES_BUFFER"), 2);
 }
 
+void UPCGCopyPointsDataInterface::GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const
+{
+	Super::GetDefines(OutDefinitionSet);
+
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_COPY_POINTS_INHERITANCE_MODE_Relative"), FString::FromInt(static_cast<int32>(EPCGCopyPointsInheritanceMode::Relative))));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_COPY_POINTS_INHERITANCE_MODE_Source"), FString::FromInt(static_cast<int32>(EPCGCopyPointsInheritanceMode::Source))));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_COPY_POINTS_INHERITANCE_MODE_Target"), FString::FromInt(static_cast<int32>(EPCGCopyPointsInheritanceMode::Target))));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_COPY_POINTS_METADATA_INHERITANCE_MODE_SourceFirst"), FString::FromInt(static_cast<int32>(EPCGCopyPointsMetadataInheritanceMode::SourceFirst))));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_COPY_POINTS_METADATA_INHERITANCE_MODE_TargetFirst"), FString::FromInt(static_cast<int32>(EPCGCopyPointsMetadataInheritanceMode::TargetFirst))));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_COPY_POINTS_METADATA_INHERITANCE_MODE_SourceOnly"), FString::FromInt(static_cast<int32>(EPCGCopyPointsMetadataInheritanceMode::SourceOnly))));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_COPY_POINTS_METADATA_INHERITANCE_MODE_TargetOnly"), FString::FromInt(static_cast<int32>(EPCGCopyPointsMetadataInheritanceMode::TargetOnly))));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_COPY_POINTS_METADATA_INHERITANCE_MODE_None"), FString::FromInt(static_cast<int32>(EPCGCopyPointsMetadataInheritanceMode::None))));
+}
+
 void UPCGCopyPointsDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
 		{ TEXT("DataInterfaceName"), InDataInterfaceName },
 	};
+	
+	const UPCGSettings* Settings = ProducerKernel->GetSettings();
+	check(Settings);
+
+	// @todo_pcg: Pull this into the base class or elsewhere to make supporting overrides easier.
+	for (const FPCGSettingsOverridableParam& OverridableParam : Settings->OverridableParamsForGPU())
+	{
+		// @todo_pcg: Determine the correct type from the overridable param
+		OutHLSL += FString::Format(TEXT(
+				"uint {0}_{1};\n"
+				"uint CopyPoints_Get{1}Internal_{0}() { return {0}_{1}; }\n"
+			), { InDataInterfaceName, OverridableParam.Label.ToString() });
+	}
 
 	OutHLSL += FString::Format(TEXT(
-		"uint {DataInterfaceName}_RotationInheritance;\n"
-		"uint {DataInterfaceName}_ApplyTargetRotationToPositions;\n"
-		"uint {DataInterfaceName}_ScaleInheritance;\n"
-		"uint {DataInterfaceName}_ApplyTargetScaleToPositions;\n"
 		"uint {DataInterfaceName}_ColorInheritance;\n"
 		"uint {DataInterfaceName}_SeedInheritance;\n"
 		"uint {DataInterfaceName}_AttributeInheritance;\n"
 		"uint {DataInterfaceName}_CopyEachSourceOnEveryTarget;\n"
 		"StructuredBuffer<uint2> {DataInterfaceName}_SourceAndTargetDataIndices;\n"
 		"\n"
-		"uint CopyPoints_GetRotationInheritance_{DataInterfaceName}() { return {DataInterfaceName}_RotationInheritance; }\n"
-		"uint CopyPoints_GetApplyTargetRotationToPositions_{DataInterfaceName}() { return {DataInterfaceName}_ApplyTargetRotationToPositions; }\n"
-		"uint CopyPoints_GetScaleInheritance_{DataInterfaceName}() { return {DataInterfaceName}_ScaleInheritance; }\n"
-		"uint CopyPoints_GetApplyTargetScaleToPositions_{DataInterfaceName}() { return {DataInterfaceName}_ApplyTargetScaleToPositions; }\n"
 		"uint CopyPoints_GetColorInheritance_{DataInterfaceName}() { return {DataInterfaceName}_ColorInheritance; }\n"
 		"uint CopyPoints_GetSeedInheritance_{DataInterfaceName}() { return {DataInterfaceName}_SeedInheritance; }\n"
 		"uint CopyPoints_GetAttributeInheritance_{DataInterfaceName}() { return {DataInterfaceName}_AttributeInheritance; }\n"
@@ -247,9 +262,9 @@ FComputeDataProviderRenderProxy* UPCGCopyPointsDataProvider::GetRenderProxy()
 
 	FPCGCopyPointsDataProviderProxy::FCopyPointsData_RenderThread ProxyData;
 	ProxyData.RotationInheritance = static_cast<uint32>(Settings->RotationInheritance);
-	ProxyData.ApplyTargetRotationToPositions = static_cast<uint32>((Settings->RotationInheritance != EPCGCopyPointsInheritanceMode::Source || Settings->bApplyTargetRotationToPositions) ? 1 : 0);
+	ProxyData.ApplyTargetRotationToPositions = Settings->bApplyTargetRotationToPositions ? 1u : 0u;
 	ProxyData.ScaleInheritance = static_cast<uint32>(Settings->ScaleInheritance);
-	ProxyData.ApplyTargetScaleToPositions = static_cast<uint32>((Settings->ScaleInheritance != EPCGCopyPointsInheritanceMode::Source || Settings->bApplyTargetScaleToPositions) ? 1 : 0);
+	ProxyData.ApplyTargetScaleToPositions = Settings->bApplyTargetScaleToPositions ? 1u : 0u;
 	ProxyData.ColorInheritance = static_cast<uint32>(Settings->ColorInheritance);
 	ProxyData.SeedInheritance = static_cast<uint32>(Settings->SeedInheritance);
 	ProxyData.AttributeInheritance = static_cast<uint32>(Settings->AttributeInheritance);
@@ -323,9 +338,9 @@ void FPCGCopyPointsDataProviderProxy::GatherDispatchData(FDispatchData const& In
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.RotationInheritance = Data.RotationInheritance;
-		Parameters.ApplyTargetRotationToPositions = Data.ApplyTargetRotationToPositions;
+		Parameters.bApplyTargetRotationToPositions = Data.ApplyTargetRotationToPositions;
 		Parameters.ScaleInheritance = Data.ScaleInheritance;
-		Parameters.ApplyTargetScaleToPositions = Data.ApplyTargetScaleToPositions;
+		Parameters.bApplyTargetScaleToPositions = Data.ApplyTargetScaleToPositions;
 		Parameters.ColorInheritance = Data.ColorInheritance;
 		Parameters.SeedInheritance = Data.SeedInheritance;
 		Parameters.AttributeInheritance = Data.AttributeInheritance;

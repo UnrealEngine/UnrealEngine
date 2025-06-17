@@ -31,6 +31,11 @@ enum class EPCGComputeKernelFlags : uint32
 	LogDataDescriptions = 1 << 1,
 	/** Dispatch compute graph containing this kernel every frame to allow profiling. Has no effect unless PCG_GPU_KERNEL_PROFILING defined. */
 	RepeatDispatchForProfiling = 1 << 2,
+	/**
+	 * Indicates that this kernel will use parameters which are marked as OverridableGPU on the settings.
+	 * This is necessary to correctly wire up the kernel and provide code generated functions for reading the overridden values.
+	 */
+	RequiresOverridableParams = 1 << 3,
 };
 ENUM_CLASS_FLAGS(EPCGComputeKernelFlags);
 
@@ -66,6 +71,7 @@ struct FPCGComputeKernelParams
 {
 	const UPCGSettings* Settings = nullptr;
 	bool bLogDescriptions = false;
+	bool bRequiresOverridableParams = false;
 };
 #endif
 
@@ -160,6 +166,8 @@ public:
 
 	bool HasStaticValidationErrors() const { return !!(PCGKernelFlags & EPCGComputeKernelFlags::HasStaticValidationErrors); }
 
+	bool RequiresOverridableParams() const { return !!(PCGKernelFlags & EPCGComputeKernelFlags::RequiresOverridableParams); }
+
 #ifdef PCG_GPU_KERNEL_PROFILING
 	void EnableRepeatDispatch() { PCGKernelFlags |= EPCGComputeKernelFlags::RepeatDispatchForProfiling; }
 
@@ -183,6 +191,9 @@ protected:
 	/** Validate input edges, for example checking connected pin types are compatible. */
 	bool AreInputEdgesValid(TArray<FPCGKernelLogEntry>& OutLogEntries) const;
 #endif
+
+	/** Collects all param pins which are overridable on the GPU. */
+	void FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins) const;
 
 protected:
 	UPROPERTY()

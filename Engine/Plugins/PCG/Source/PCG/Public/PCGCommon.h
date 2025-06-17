@@ -229,6 +229,7 @@ namespace Icons
 namespace PCGObjectMetadata
 {
 	const FName Overridable = TEXT("PCG_Overridable");
+	const FName OverridableGPU = TEXT("PCG_OverridableGPU");
 	const FName NotOverridable = TEXT("PCG_NotOverridable");
 	const FName OverrideAliases = TEXT("PCG_OverrideAliases");
 	const FName DiscardPropertySelection = TEXT("PCG_DiscardPropertySelection");
@@ -240,6 +241,9 @@ namespace PCGObjectMetadata
 	{
 		/// [PropertyMetadata] Indicates that the property is overridable by params.
 		PCG_Overridable,
+
+		/// [PropertyMetadata] Indicates that the property is overridable by params on the GPU.
+		PCG_OverridableGPU,
 
 		/// [PropertyMetadata] Indicates that the property is not-overridable by params. Used in structs to hide some parameters
 		PCG_NotOverridable,

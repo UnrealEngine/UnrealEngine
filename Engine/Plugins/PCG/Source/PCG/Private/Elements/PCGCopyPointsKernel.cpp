@@ -196,9 +196,39 @@ int UPCGCopyPointsKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 #if WITH_EDITOR
 FString UPCGCopyPointsKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
 {
+	FString OverridableParamFunctions = "";
+
+	if (const UPCGSettings* Settings = GetSettings())
+	{
+		for (const FPCGSettingsOverridableParam& OverridableParam : Settings->OverridableParamsForGPU())
+		{
+			// @todo_pcg: Support overriding more than just Int/Uint. Should be able to get the type from the property.
+
+			if (Settings->IsPropertyOverriddenByPin(OverridableParam.Label))
+			{
+				OverridableParamFunctions += FString::Format(TEXT(
+					"uint {0}_GetOverridableValue()\n"
+					"{\n"
+					"	return (uint){0}_GetFirstAttributeAsInt();\n"
+					"}\n"
+					"\n"), { OverridableParam.Label.ToString() });
+			}
+			else
+			{
+				OverridableParamFunctions += FString::Format(TEXT(
+					"uint {0}_GetOverridableValue()\n"
+					"{\n"
+					"	return CopyPoints_Get{0}Internal();\n"
+					"}\n"
+					"\n"), { OverridableParam.Label.ToString() });
+			}
+		}
+	}
+
 	FString TemplateFile;
 	ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGCopyPoints.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
-	return TemplateFile;
+
+	return OverridableParamFunctions + TemplateFile;
 }
 
 void UPCGCopyPointsKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
@@ -224,6 +254,8 @@ void UPCGCopyPointsKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) cons
 		// One bool flag per output data that signals if the output data should be computed or not.
 		OutPins.Emplace(PCGCopyPointsConstants::SelectedFlagsPinLabel, EPCGDataType::Param);
 	}
+
+	FillOverridableParamsPins(OutPins);
 }
 
 void UPCGCopyPointsKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const

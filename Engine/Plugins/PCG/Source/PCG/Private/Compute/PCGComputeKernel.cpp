@@ -6,12 +6,14 @@
 #include "PCGEdge.h"
 #include "PCGModule.h"
 #include "PCGNode.h"
+#include "PCGPin.h"
 #include "PCGSettings.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGComputeSource.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
+#include "Helpers/PCGSettingsHelpers.h"
 
 #include "ShaderCompilerCore.h"
 #include "Async/Async.h"
@@ -25,7 +27,7 @@ namespace PCGComputeKernel
 	static TAutoConsoleVariable<bool> CVarWarnOnOverridePinUsage(
 		TEXT("pcg.Graph.GPU.WarnOnOverridePinUsage"),
 		true,
-		TEXT("Enables warnings when parameters are overidden on GPU nodes."));
+		TEXT("Enables warnings when unsupported parameters are overidden on GPU nodes."));
 
 	static const TStaticArray<FSoftObjectPath, 3> DefaultAdditionalSourcePaths =
 	{
@@ -52,6 +54,11 @@ void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 	if (InParams.bLogDescriptions)
 	{
 		PCGKernelFlags |= EPCGComputeKernelFlags::LogDataDescriptions;
+	}
+
+	if (InParams.bRequiresOverridableParams)
+	{
+		PCGKernelFlags |= EPCGComputeKernelFlags::RequiresOverridableParams;
 	}
 
 	bInitialized = true;
@@ -99,9 +106,13 @@ bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 		{
 			PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), StaticLogEntry.Message);
 		}
-		else
+		else if (StaticLogEntry.Verbosity == EPCGKernelLogVerbosity::Warning)
 		{
 			PCG_KERNEL_VALIDATION_WARN(InContext, GetSettings(), StaticLogEntry.Message);
+		}
+		else
+		{
+			ensure(false);
 		}
 	}
 #endif
@@ -458,23 +469,44 @@ bool UPCGComputeKernel::ValidatePCGNode(TArray<FPCGKernelLogEntry>& OutLogEntrie
 		return true;
 	}
 
+#if PCG_KERNEL_LOGGING_ENABLED
 	if (PCGComputeKernel::CVarWarnOnOverridePinUsage.GetValueOnAnyThread())
 	{
-		for (const FPCGSettingsOverridableParam& Param : Settings->OverridableParams())
-		{
-			if (ensure(!Param.PropertiesNames.IsEmpty()))
-			{
-				const FName PropertyName = Param.PropertiesNames[0];
+		// @todo_pcg: There are three classes of properties that still do not support overrides:
+		// 1. Properties which must be known at dispatch time (e.g. UPCGCopyPointsSettings::bCopyEachSourceToEveryTarget), so to support them we will need injected graph splits when they are overridden.
+		// 2. Properties which must be known at compile time (e.g. UPCGCopyPointsSettings::bMatchBasedOnAttribute), which would require compiling two versions of the kernel graph and branching dynamically at execution time.
+		// 3. Generic 'Overrides' pin available on all nodes with override pins.
+		// Note, nothing currently validates that params of this nature are not overridden, so implement new overrides with caution.
 
+		const UPCGNode* Node = Cast<UPCGNode>(Settings->GetOuter());
+		const UPCGPin* Pin = Node ? Node->GetInputPin(PCGPinConstants::DefaultParamsLabel) : nullptr;
+
+		if (Pin && Pin->IsConnected())
+		{
+			OutLogEntries.Emplace(FText::Format(
+				LOCTEXT("InvalidOverridesPin", "Unsupported use of pin '{0}' on node '{1}'. Use a direct override pin instead."),
+				FText::FromName(PCGPinConstants::DefaultParamsLabel),
+				Node->GetNodeTitle(EPCGNodeTitleType::ListView)),
+				EPCGKernelLogVerbosity::Warning);
+		}
+
+		for (TFieldIterator<FProperty> PropIt(Settings->GetClass()); PropIt; ++PropIt)
+		{
+			const FName PropertyName = (*PropIt)->GetFName();
+
+			if (!Settings->OverridableParamsForGPU().ContainsByPredicate([PropertyName](const FPCGSettingsOverridableParam& OverridableParam) { return OverridableParam.Label == PropertyName; }))
+			{
 				if (Settings->IsPropertyOverriddenByPin(PropertyName))
 				{
-#if PCG_KERNEL_LOGGING_ENABLED
-					OutLogEntries.Emplace(FText::Format(LOCTEXT("ParamOverrideGPU", "Tried to override pin '{0}', but overrides are not supported on GPU nodes."), FText::FromName(PropertyName)), EPCGKernelLogVerbosity::Warning);
-#endif
+					OutLogEntries.Emplace(FText::Format(
+						LOCTEXT("UnsupportedOverrideError", "Tried to override parameter '{0}', but this parameter does not support overrides when executing on the GPU at this time."),
+						FText::FromName(PropertyName)),
+						EPCGKernelLogVerbosity::Warning);
 				}
 			}
 		}
 	}
+#endif
 
 	// Validate types of incident edges to make sure we catch invalid cases like Spatial -> Point.
 	return AreInputEdgesValid(OutLogEntries);
@@ -516,5 +548,20 @@ bool UPCGComputeKernel::AreInputEdgesValid(TArray<FPCGKernelLogEntry>& OutLogEnt
 	return bAllEdgesValid;
 }
 #endif
+
+void UPCGComputeKernel::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins) const
+{
+	if (const UPCGSettings* Settings = GetSettings())
+	{
+		for (const FPCGSettingsOverridableParam& OverridableParam : Settings->OverridableParamsForGPU())
+		{
+			if (Settings->IsPropertyOverriddenByPin(OverridableParam.Label))
+			{
+				FPCGPinProperties& ParamPin = OutPins.Emplace_GetRef(OverridableParam.Label, EPCGDataType::Param, /*bInAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
+				ParamPin.SetOverrideOrUserParamPin();
+			}
+		}
+	}
+}
 
 #undef LOCTEXT_NAMESPACE

@@ -340,7 +340,7 @@ public:
 	virtual bool IsInputPinRequiredByExecution(const UPCGPin* InPin) const { return InPin && InPin->Properties.IsRequiredPin(); }
 
 	/** Returns true if InPin is in use by node (assuming node enabled). Can be used to communicate when a pin is not in use to user. */
-	virtual bool IsPinUsedByNodeExecution(const UPCGPin* InPin) const { return true; }
+	UE_API virtual bool IsPinUsedByNodeExecution(const UPCGPin* InPin) const;
 
 	/** True if we know prior to execution that the given pin will be active (not on inactive branch). */
 	virtual bool IsPinStaticallyActive(const FName& OutputPinLabel) const { return true; }
@@ -466,6 +466,9 @@ public:
 	/** List of all the overridable params available for these settings. */
 	virtual const TArray<FPCGSettingsOverridableParam>& OverridableParams() const { return CachedOverridableParams; }
 
+	/** List of all the overridable params available for these settings on the GPU. */
+	const TArray<FPCGSettingsOverridableParam>& OverridableParamsForGPU() const { return CachedOverridableParamsGPU; }
+
 	/** Check if we have some override. Can be overriden to force params pin for example */
 	virtual bool HasOverridableParams() const { return !CachedOverridableParams.IsEmpty(); }
 
@@ -482,6 +485,7 @@ protected:
 #if WITH_EDITOR
 	/** Can be overridden to add more custom params (like in BP). */
 	UE_API virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const;
+	TArray<FPCGSettingsOverridableParam> GatherOverridableParamsGPU() const;
 #endif // WITH_EDITOR
 
 	/** Called after intialization to construct the list of all overridable params. 
@@ -500,6 +504,10 @@ protected:
 	/** Needs to be serialized since property metadata (used to populate this array) is not available at runtime. */
 	UPROPERTY(meta = (PCGNoHash))
 	TArray<FPCGSettingsOverridableParam> CachedOverridableParams;
+
+	/** Needs to be serialized since property metadata (used to populate this array) is not available at runtime. */
+	UPROPERTY()
+	TArray<FPCGSettingsOverridableParam> CachedOverridableParamsGPU;
 
 	// We need to make sure that if we have hard references that are overridable, and they are overriden by paths
 	// on objects that are not yet loaded, that we are loading it on the main thread.

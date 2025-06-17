@@ -28,6 +28,7 @@ void UPCGCopyPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutConte
 	FPCGComputeKernelParams KernelParams;
 	KernelParams.Settings = this;
 	KernelParams.bLogDescriptions = bDumpDataDescriptions;
+	KernelParams.bRequiresOverridableParams = true;
 
 	UPCGCopyPointsKernel* CopyKernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsKernel>(InObjectOuter);
 	CopyKernel->Initialize(KernelParams);
@@ -39,6 +40,9 @@ void UPCGCopyPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutConte
 
 	if (bMatchBasedOnAttribute)
 	{
+		// Analysis kernel does not require any of the overridden properties used by the CopyPoints settings.
+		KernelParams.bRequiresOverridableParams = false;
+		
 		UPCGCopyPointsAnalysisKernel* AnalysisKernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsAnalysisKernel>(InObjectOuter);
 		AnalysisKernel->Initialize(KernelParams);
 		OutKernels.Add(AnalysisKernel);

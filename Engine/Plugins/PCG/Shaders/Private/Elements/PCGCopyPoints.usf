@@ -1,17 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Mirrors EPCGCopyPointsInheritanceMode
-#define COPY_POINTS_INHERITANCE_MODE_Relative 0
-#define COPY_POINTS_INHERITANCE_MODE_Source 1
-#define COPY_POINTS_INHERITANCE_MODE_Target 2
-
-// Mirrors EPCGCopyPointsMetadataInheritanceMode
-#define COPY_POINTS_METADATA_INHERITANCE_MODE_SourceFirst 0
-#define COPY_POINTS_METADATA_INHERITANCE_MODE_TargetFirst 1
-#define COPY_POINTS_METADATA_INHERITANCE_MODE_SourceOnly 2
-#define COPY_POINTS_METADATA_INHERITANCE_MODE_TargetOnly 3
-#define COPY_POINTS_METADATA_INHERITANCE_MODE_None 4
-
 [numthreads(64, 1, 1)]
 void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
@@ -33,6 +21,8 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 
 	const uint SourceNumData = Source_GetNumData();
 	const uint TargetNumData = Target_GetNumData();
+
+	// @todo_pcg: Must be known statically, so graph splits are required in order to support overriding this property.
 	const uint CopyEachSourceOnEveryTarget = CopyPoints_GetCopyEachSourceOnEveryTarget();
 
 	// Get source and target data indices for this output data index.
@@ -62,10 +52,12 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 	const float4 TargetColor = Target_GetColor(TargetDataIndex, TargetPointIndexInData);
 	const uint TargetSeed = Target_GetSeed(TargetDataIndex, TargetPointIndexInData);
 
-	const uint RotationInheritance = CopyPoints_GetRotationInheritance();
-	const uint ApplyTargetRotationToPositions = CopyPoints_GetApplyTargetRotationToPositions();
-	const uint ScaleInheritance = CopyPoints_GetScaleInheritance();
-	const uint ApplyTargetScaleToPositions = CopyPoints_GetApplyTargetScaleToPositions();
+	const uint RotationInheritance = RotationInheritance_GetOverridableValue();
+	const uint ApplyTargetRotationToPositions = (RotationInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source) ? bApplyTargetRotationToPositions_GetOverridableValue() : 1;
+	const uint ScaleInheritance = ScaleInheritance_GetOverridableValue();
+	const uint ApplyTargetScaleToPositions = (ScaleInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source) ? bApplyTargetScaleToPositions_GetOverridableValue() : 1;
+
+	// @todo_pcg: Must be known statically, so graph splits are required in order to support overriding these properties.
 	const uint ColorInheritance = CopyPoints_GetColorInheritance();
 	const uint SeedInheritance = CopyPoints_GetSeedInheritance();
 	const uint AttributeInheritance = CopyPoints_GetAttributeInheritance();
@@ -79,54 +71,54 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 	float4 OutColor = (float4)0;
 	uint OutSeed = 0;
 
-	if (RotationInheritance == COPY_POINTS_INHERITANCE_MODE_Relative)
+	if (RotationInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Relative)
 	{
 		OutRotation = QuatMultiply(TargetRotation, SourceRotation);
 	}
-	else if (RotationInheritance == COPY_POINTS_INHERITANCE_MODE_Source)
+	else if (RotationInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source)
 	{
 		OutRotation = SourceRotation;
 	}
-	else if (RotationInheritance == COPY_POINTS_INHERITANCE_MODE_Target)
+	else if (RotationInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Target)
 	{
 		OutRotation = TargetRotation;
 	}
 
-	if (ScaleInheritance == COPY_POINTS_INHERITANCE_MODE_Relative)
+	if (ScaleInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Relative)
 	{
 		OutScale = SourceScale * TargetScale;
 	}
-	else if (ScaleInheritance == COPY_POINTS_INHERITANCE_MODE_Source)
+	else if (ScaleInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source)
 	{
 		OutScale = SourceScale;
 	}
-	else if (ScaleInheritance == COPY_POINTS_INHERITANCE_MODE_Target)
+	else if (ScaleInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Target)
 	{
 		OutScale = TargetScale;
 	}
 
-	if (ColorInheritance == COPY_POINTS_INHERITANCE_MODE_Relative)
+	if (ColorInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Relative)
 	{
 		OutColor = SourceColor * TargetColor;
 	}
-	else if (ColorInheritance == COPY_POINTS_INHERITANCE_MODE_Source)
+	else if (ColorInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source)
 	{
 		OutColor = SourceColor;
 	}
-	else if (ColorInheritance == COPY_POINTS_INHERITANCE_MODE_Target)
+	else if (ColorInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Target)
 	{
 		OutColor = TargetColor;
 	}
 
-	if (SeedInheritance == COPY_POINTS_INHERITANCE_MODE_Relative)
+	if (SeedInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Relative)
 	{
 		OutSeed = ComputeSeed(SourceSeed, TargetSeed);
 	}
-	else if (SeedInheritance == COPY_POINTS_INHERITANCE_MODE_Source)
+	else if (SeedInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source)
 	{
 		OutSeed = SourceSeed;
 	}
-	else if (SeedInheritance == COPY_POINTS_INHERITANCE_MODE_Target)
+	else if (SeedInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Target)
 	{
 		OutSeed = TargetSeed;
 	}
@@ -145,22 +137,22 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 	Out_SetSteepness(Out_DataIndex, Out_ElemIndex, Source_GetSteepness(SourceDataIndex, SourcePointIndexInData));
 
 	// Copy attributes
-	if (AttributeInheritance == COPY_POINTS_METADATA_INHERITANCE_MODE_SourceOnly)
+	if (AttributeInheritance == PCG_COPY_POINTS_METADATA_INHERITANCE_MODE_SourceOnly)
 	{
 		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Source, Out_DataIndex, Out_ElemIndex, SourceDataIndex, SourcePointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
 	}
-	else if (AttributeInheritance == COPY_POINTS_METADATA_INHERITANCE_MODE_TargetOnly)
+	else if (AttributeInheritance == PCG_COPY_POINTS_METADATA_INHERITANCE_MODE_TargetOnly)
 	{
 		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Target, Out_DataIndex, Out_ElemIndex, TargetDataIndex, TargetPointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
 	}
-	else if (AttributeInheritance == COPY_POINTS_METADATA_INHERITANCE_MODE_SourceFirst)
+	else if (AttributeInheritance == PCG_COPY_POINTS_METADATA_INHERITANCE_MODE_SourceFirst)
 	{
 		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Target, Out_DataIndex, Out_ElemIndex, TargetDataIndex, TargetPointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
 
 		// Don't allow Source to initialize non-copied attributes in the output, otherwise it will overwrite attributes from Target.
 		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Source, Out_DataIndex, Out_ElemIndex, SourceDataIndex, SourcePointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/false);
 	}
-	else if (AttributeInheritance == COPY_POINTS_METADATA_INHERITANCE_MODE_TargetFirst)
+	else if (AttributeInheritance == PCG_COPY_POINTS_METADATA_INHERITANCE_MODE_TargetFirst)
 	{
 		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Source, Out_DataIndex, Out_ElemIndex, SourceDataIndex, SourcePointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
 

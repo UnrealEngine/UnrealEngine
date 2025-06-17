@@ -898,6 +898,25 @@ bool UPCGSettings::IsPropertyOverriddenByPin(const TArrayView<const FName>& Prop
 	return false;
 }
 
+bool UPCGSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) const
+{
+#if WITH_EDITOR
+	if (InPin && ShouldExecuteOnGPU())
+	{
+		auto MatchesPinLabel = [PinLabel = InPin->Properties.Label](const FPCGSettingsOverridableParam& OverridableParam) { return OverridableParam.Label == PinLabel; };
+
+		// Pin is not in use if we are in GPU execution mode and the pin is an OverridableParam that doesn't support GPU overrides.
+		// Generic overrides pin is also not supported.
+		if ((OverridableParams().ContainsByPredicate(MatchesPinLabel) && !OverridableParamsForGPU().ContainsByPredicate(MatchesPinLabel)) || InPin->Properties.Label == PCGPinConstants::DefaultParamsLabel)
+		{
+			return false;
+		}
+	}
+#endif
+
+	return true;
+}
+
 bool UPCGSettings::DoesPinSupportPassThrough(UPCGPin* InPin) const
 {
 	return InPin && !InPin->Properties.IsAdvancedPin();
@@ -926,6 +945,15 @@ TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParams() con
 	PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
 	Config.bUseSeed = UseSeed();
 	Config.IncludeMetadataValues.Add(PCGObjectMetadata::Overridable);
+	Config.ExcludeMetadataValues.Add(PCGObjectMetadata::NotOverridable);
+
+	return PCGSettingsHelpers::GetAllOverridableParams(GetClass(), Config);
+}
+
+TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParamsGPU() const
+{
+	PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
+	Config.IncludeMetadataValues.Add(PCGObjectMetadata::OverridableGPU);
 	Config.ExcludeMetadataValues.Add(PCGObjectMetadata::NotOverridable);
 
 	return PCGSettingsHelpers::GetAllOverridableParams(GetClass(), Config);
@@ -986,6 +1014,11 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 				}
 			}
 		}
+	}
+
+	if (CachedOverridableParamsGPU.IsEmpty() || bReset)
+	{
+		CachedOverridableParamsGPU = GatherOverridableParamsGPU();
 	}
 #endif // WITH_EDITOR
 

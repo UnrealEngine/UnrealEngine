@@ -246,6 +246,53 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 			.AddParam(EShaderFundamentalType::Uint, 2); // Name represented by 2 uints
 	}
 
+	// First Attribute Getters. Useful for overridable params. Currently not exposed to declarations and only called from compiler generated code.
+	{
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsBool"))
+			.AddReturnType(EShaderFundamentalType::Bool);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsInt"))
+			.AddReturnType(EShaderFundamentalType::Int);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsFloat"))
+			.AddReturnType(EShaderFundamentalType::Float);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsFloat2"))
+			.AddReturnType(EShaderFundamentalType::Float, 2);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsFloat3"))
+			.AddReturnType(EShaderFundamentalType::Float, 3);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsFloat4"))
+			.AddReturnType(EShaderFundamentalType::Float, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsRotator"))
+			.AddReturnType(EShaderFundamentalType::Float, 3);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsQuat"))
+			.AddReturnType(EShaderFundamentalType::Float, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsTransform"))
+			.AddReturnType(EShaderFundamentalType::Float, 4, 4);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsStringKey"))
+			.AddReturnType(EShaderFundamentalType::Int); // String key represented by int
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsName"))
+			.AddReturnType(EShaderFundamentalType::Uint, 2); // Name represented by 2 uints
+	}
+
 	// Atomics
 	{
 		OutFunctions.AddDefaulted_GetRef()

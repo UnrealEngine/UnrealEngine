@@ -141,6 +141,21 @@ uint GetElementAddressInternal_{DataInterfaceName}(uint InDataIndex, uint InElem
 	return InElementIndex * AttributeStride + FirstElementAddress;
 }
 
+uint GetFirstAttributeAddressInternal_{DataInterfaceName}()
+{
+	for (int AttributeId = 0; AttributeId < PCG_MAX_NUM_ATTRS; ++AttributeId)
+	{
+		const uint AttributeAddress = GetFirstElementAddressInternal_{DataInterfaceName}(/*DataIndex=*/0, AttributeId);
+
+		if (AttributeAddress > 0)
+		{
+			return AttributeAddress;
+		}
+	}
+
+	return 0;
+}
+
 uint GetDataNumAttributesInternal_{DataInterfaceName}(uint InDataIndex)
 {
 	const uint ReadAddress =
@@ -355,6 +370,83 @@ void SetName_{DataInterfaceName}(uint DataIndex, uint ElementIndex, int Attribut
 {
 	// Names are represented as ints.
 	SetInt_{DataInterfaceName}(DataIndex, ElementIndex, AttributeId, (int)Value.x);
+}
+
+// #################### FIRST ATTRIBUTE GETTERS ##########################
+
+bool GetFirstAttributeAsBool_{DataInterfaceName}()
+{
+	const uint AttributeAddress = GetFirstAttributeAddressInternal_{DataInterfaceName}();
+	return AttributeAddress > 0 && {DataInterfaceName}_DataCollectionBuffer.Load(AttributeAddress) != 0;
+}
+
+int GetFirstAttributeAsInt_{DataInterfaceName}()
+{
+	const uint AttributeAddress = GetFirstAttributeAddressInternal_{DataInterfaceName}();
+	return AttributeAddress > 0 ? asint({DataInterfaceName}_DataCollectionBuffer.Load(AttributeAddress)) : 0;
+}
+
+float GetFirstAttributeAsFloat_{DataInterfaceName}()
+{
+	const uint AttributeAddress = GetFirstAttributeAddressInternal_{DataInterfaceName}();
+	return AttributeAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load(AttributeAddress)) : 0.0f;
+}
+
+float2 GetFirstAttributeAsFloat2_{DataInterfaceName}()
+{
+	const uint AttributeAddress = GetFirstAttributeAddressInternal_{DataInterfaceName}();
+	return AttributeAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load2(AttributeAddress)) : (float2)0;
+}
+
+float3 GetFirstAttributeAsFloat3_{DataInterfaceName}()
+{
+	const uint AttributeAddress = GetFirstAttributeAddressInternal_{DataInterfaceName}();
+	return AttributeAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load3(AttributeAddress)) : (float3)0;
+}
+
+float4 GetFirstAttributeAsFloat4_{DataInterfaceName}()
+{
+	const uint AttributeAddress = GetFirstAttributeAddressInternal_{DataInterfaceName}();
+	return AttributeAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress)) : (float4)0;
+}
+
+float3 GetFirstAttributeAsRotator_{DataInterfaceName}()
+{
+	return GetFirstAttributeAsFloat3_{DataInterfaceName}();
+}
+
+float4 GetFirstAttributeAsQuat_{DataInterfaceName}()
+{
+	return GetFirstAttributeAsFloat4_{DataInterfaceName}();
+}
+
+float4x4 GetFirstAttributeAsTransform_{DataInterfaceName}()
+{
+	const uint AttributeAddress = GetFirstAttributeAddressInternal_{DataInterfaceName}();
+	if (AttributeAddress == 0)
+	{
+		return (float4x4)0;
+	}
+
+	return float4x4(
+		asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress)),
+		asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress + 4 * 4)),
+		asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress + 8 * 4)),
+		asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress + 12 * 4))
+	);
+}
+
+int GetFirstAttributeAsStringKey_{DataInterfaceName}()
+{
+	// String keys are represented as ints.
+	return GetFirstAttributeAsInt_{DataInterfaceName}();
+}
+
+// @todo_pcg: Left as uint2 which we locked into for 5.5.0. Future version should change this to int.
+uint2 GetFirstAttributeAsName_{DataInterfaceName}()
+{
+	// Names are represented as ints.
+	return uint2((uint)GetFirstAttributeAsInt_{DataInterfaceName}(), 0u);
 }
 
 // #################### ATOMICS ##########################
