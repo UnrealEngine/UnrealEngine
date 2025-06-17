@@ -202,7 +202,7 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 			{
 				// get bone name, and find reverse mapping
 				const FSkeletonPoseBoneIndex BoneIndex = InRequiredBones.GetSkeletonPoseIndexFromCompactPoseIndex(FCompactPoseBoneIndex(Index));
-				if (BoneIndex.IsValid())
+				if (BoneIndex.IsValid() && RefSkeleton->IsValidIndex(BoneIndex.GetInt()))
 				{
 					FName TargetNodeName = RefSkeleton->GetBoneName(BoneIndex.GetInt());
 					FName* SourceName = TargetToSourceMappingTable.Find(TargetNodeName);
@@ -233,7 +233,7 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 			for (uint16 Index = 0; Index < NumBonesInPose; ++Index)
 			{
 				const FSkeletonPoseBoneIndex BoneIndex = InRequiredBones.GetSkeletonPoseIndexFromCompactPoseIndex(FCompactPoseBoneIndex(Index));
-				if (BoneIndex.IsValid())
+				if (BoneIndex.IsValid() && RefSkeleton->IsValidIndex(BoneIndex.GetInt()))
 				{
 					const FName& BoneName = RefSkeleton->GetBoneName(BoneIndex.GetInt());
 					if (NodeNames.Contains(BoneName))
