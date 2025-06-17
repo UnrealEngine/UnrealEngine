@@ -1350,6 +1350,26 @@ void ULightComponent::SetUseRayTracedDistanceFieldShadows(bool bNewValue)
 	}
 }
 
+void ULightComponent::SetMaxDrawDistance(float bNewValue)
+{
+	if (AreDynamicDataChangesAllowed() &&
+		bNewValue != MaxDrawDistance)
+	{
+		MaxDrawDistance = bNewValue;
+		MarkRenderStateDirty();
+	}
+}
+
+void ULightComponent::SetMaxDistanceFadeRange(float bNewValue)
+{
+	if (AreDynamicDataChangesAllowed() &&
+		bNewValue != MaxDistanceFadeRange)
+	{
+		MaxDistanceFadeRange = bNewValue;
+		MarkRenderStateDirty();
+	}
+}
+
 // GetDirection
 FVector ULightComponent::GetDirection() const 
 { 
