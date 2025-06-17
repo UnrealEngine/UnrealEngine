@@ -176,17 +176,21 @@ void FStateTreeExecutionState::CacheScheduledTickRequest()
 // FStateTreeExecutionFrame
 //----------------------------------------------------------------------//
 //Deprecated
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FStateTreeExecutionFrame::FStateTreeExecutionFrame(const FRecordedStateTreeExecutionFrame& RecordedExecutionFrame)
 {
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 //----------------------------------------------------------------------//
 // FRecordedStateTreeExecutionFrame
 //----------------------------------------------------------------------//
 //Deprecated
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FRecordedStateTreeExecutionFrame::FRecordedStateTreeExecutionFrame(const FStateTreeExecutionFrame& ExecutionFrame)
 {
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 //Deprecated
 //----------------------------------------------------------------------//

@@ -137,6 +137,9 @@ public:
 
 	/** @return true if the other StateTree has compatible context data. */
 	UE_API bool HasCompatibleContextData(const UStateTree& Other) const;
+
+	/** @return true if the other StateTree has compatible context data. */
+	UE_API bool HasCompatibleContextData(TNotNull<const UStateTree*> Other) const;
 	
 	/** @return List of default parameters of the state tree. Default parameter values can be overridden at runtime by the execution context. */
 	const FInstancedPropertyBag& GetDefaultParameters() const

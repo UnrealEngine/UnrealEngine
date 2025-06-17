@@ -1189,9 +1189,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif //WITH_EDITORONLY_DATA
 };
 
-//@todo deprecate once ForceTransition is fixed
 /** Contains StateTree events used during State Selection for a single execution frame. */
-struct FStateTreeFrameStateSelectionEvents
+struct
+UE_DEPRECATED(5.7, "Use the StateTreeExecutionContext.RequestTransitionResult.Selection.SelectionEvents instead.")
+FStateTreeFrameStateSelectionEvents
 {
 	TStaticArray<FStateTreeSharedEvent, FStateTreeActiveStates::MaxStates> Events;
 };
@@ -1222,15 +1223,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		*this = FStateTreeTransitionResult();
 	}
 
-	//@todo deprecate once ForceTransition is fixed
-	/** States selected as result of the transition. */
-	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
-	TArray<FStateTreeExecutionFrame> NextActiveFrames;
-
-	//@todo deprecate once ForceTransition is fixed
-	/** Events used in state selection. */
-	TArray<FStateTreeFrameStateSelectionEvents> NextActiveFrameEvents;
-
 	/** Frame that was active when the transition was requested. */
 	UE::StateTree::FActiveFrameID SourceFrameID;
 
@@ -1239,11 +1231,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * It can be invalid if the transition is requested outside the Tick.
 	 */
 	UE::StateTree::FActiveStateID SourceStateID;
-
-	UE_DEPRECATED(5.6, "Use SourceStateID instead. The value is valid for Blueprint backward compatibility.")
-	/** Transition source state. */
-	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
-	FStateTreeStateHandle SourceState = FStateTreeStateHandle::Invalid;
 
 	/** Transition target state. It can be a completion state. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
@@ -1265,15 +1252,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::None;
 
-	UE_DEPRECATED(5.6, "Use SourceFrameID instead. The value is valid for Blueprint backward compatibility.")
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.7, "Use the StateTreeExecutionContext.RequestTransitionResult.Selection.SelectedState instead.")
+	/** States selected as result of the transition. */
+	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly, meta = (DeprecatedProperty))
+	TArray<FStateTreeExecutionFrame> NextActiveFrames;
+
+	UE_DEPRECATED(5.7, "Use the StateTreeExecutionContext.RequestTransitionResult.Selection.SelectionEvents instead.")
+	/** Events used in state selection. */
+	TArray<FStateTreeFrameStateSelectionEvents> NextActiveFrameEvents;
+
+	UE_DEPRECATED(5.6, "Use SourceFrameID instead")
 	/** StateTree asset that was active when the transition was requested. */
-	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
+	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly, meta = (DeprecatedProperty))
 	TObjectPtr<const UStateTree> SourceStateTree = nullptr;
 
-	UE_DEPRECATED(5.6, "Use SourceFrameID instead. The value is valid for Blueprint backward compatibility.")
+	UE_DEPRECATED(5.6, "Use SourceFrameID instead.")
 	/** Root state the execution frame where the transition was requested. */
-	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
+	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly, meta = (DeprecatedProperty))
 	FStateTreeStateHandle SourceRootState = FStateTreeStateHandle::Invalid;
+
+	UE_DEPRECATED(5.6, "Use SourceStateID instead")
+	/** Transition source state. */
+	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly, meta=(DeprecatedProperty))
+	FStateTreeStateHandle SourceState = FStateTreeStateHandle::Invalid;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 /*
@@ -1288,11 +1291,13 @@ enum class EStateTreeRecordTransitions : uint8
 };
 
 /*
-* Captured state tree execution frame that can be cached for recording purposes.
-* Held in FRecordedStateTreeTransitionResult for its NextActiveFrames.
-*/
+ * Captured state tree execution frame that can be cached for recording purposes.
+ * Held in FRecordedStateTreeTransitionResult for its NextActiveFrames.
+ */
 USTRUCT()
-struct FRecordedStateTreeExecutionFrame
+struct
+UE_DEPRECATED(5.7, "FRecordedStateTreeExecutionFrame is not used anymore.")
+FRecordedStateTreeExecutionFrame
 {
 	GENERATED_BODY()
 
@@ -1320,9 +1325,30 @@ struct FRecordedStateTreeExecutionFrame
 	TStaticArray<uint8, FStateTreeActiveStates::MaxStates> EventIndices;
 };
 
+/** Captured state cached for recording purposes. */
+USTRUCT()
+struct FRecordedActiveState
+{
+	GENERATED_BODY()
+
+	FRecordedActiveState() = default;
+
+	/** The state tree that owns the state handle. */
+	UPROPERTY()
+	TObjectPtr<const UStateTree> StateTree;
+
+	/** The active state. */
+	UPROPERTY()
+	FStateTreeStateHandle State;
+
+	/** Captured events from the transition that we've recorded */
+	UPROPERTY()
+	int32 EventIndex = INDEX_NONE;
+};
+
 /*
  * Captured state tree transition result that can be cached for recording purposes.
- * Primarily, when transitions are recorded through this structure, we can replicate them down
+ * when transitions are recorded through this structure, we can replicate them down
  * to clients to keep our state tree in sync.
  */
 USTRUCT()
@@ -1330,37 +1356,62 @@ struct FRecordedStateTreeTransitionResult
 {
 	GENERATED_BODY()
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRecordedStateTreeTransitionResult() = default;
+	FRecordedStateTreeTransitionResult(const FRecordedStateTreeTransitionResult&) = default;
+	FRecordedStateTreeTransitionResult(FRecordedStateTreeTransitionResult&&) = default;
+	FRecordedStateTreeTransitionResult& operator=(const FRecordedStateTreeTransitionResult&) = default;
+	FRecordedStateTreeTransitionResult& operator=(FRecordedStateTreeTransitionResult&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	UE_DEPRECATED(5.6, "Use FStateTreeExecutionContext::MakeRecordedTransitionResult to create a new recorded transition.")
 	UE_API FRecordedStateTreeTransitionResult(const FStateTreeTransitionResult& Transition);
-
-   	/** States selected as result of the transition. */
+	
+	/** The selected states. */
 	UPROPERTY()
-	TArray<FRecordedStateTreeExecutionFrame> NextActiveFrames;
+	TArray<FRecordedActiveState> States;
 
-	/** Captured events from the transition that we've recorded */
+	/** The selected states. */
 	UPROPERTY()
-	TArray<FStateTreeEvent> NextActiveFrameEvents;
-
-	/** Transition source state. */
-	UPROPERTY()
-	FStateTreeStateHandle SourceState = FStateTreeStateHandle::Invalid;
-
-	/** Transition target state. */
-	UPROPERTY()
-	FStateTreeStateHandle TargetState = FStateTreeStateHandle::Invalid;
+	TArray<FStateTreeEvent> Events;
 	
 	/** Priority of the transition that caused the state change. */
 	UPROPERTY()
 	EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::None;
 
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.7, "The recorded transition doesn't record the frame. ForceTransition will recreated them if needed.")
+	/** States selected as result of the transition. */
+	UPROPERTY()
+	TArray<FRecordedStateTreeExecutionFrame> NextActiveFrames;
+
+	UE_DEPRECATED(5.7, "The event are recorded in SelectedStates.")
+	/** Captured events from the transition that we've recorded */
+	UPROPERTY()
+	TArray<FStateTreeEvent> NextActiveFrameEvents;
+
+	UE_DEPRECATED(5.7, "We can't assumed that the recorded has the same active states. The source won't be set.")
+	/** Transition source state. */
+	UPROPERTY()
+	FStateTreeStateHandle SourceState = FStateTreeStateHandle::Invalid;
+
+	UE_DEPRECATED(5.7, "The TargetState is always the last item. We can't assumed that the recorded has the same active states.")
+	/** Transition target state. */
+	UPROPERTY()
+	FStateTreeStateHandle TargetState = FStateTreeStateHandle::Invalid;
+
+	UE_DEPRECATED(5.7, "We can't assumed that the recorded has the same active states. The source won't be set.")
 	/** StateTree asset that was active when the transition was requested. */
 	UPROPERTY()
 	TObjectPtr<const UStateTree> SourceStateTree = nullptr;
 
+	UE_DEPRECATED(5.7, "We can't assumed that the recorded has the same active states. The source won't be set.")
 	/** Root state the execution frame where the transition was requested. */
 	UPROPERTY()
 	FStateTreeStateHandle SourceRootState = FStateTreeStateHandle::Invalid;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif //WITH_EDITORONLY_DATA
 };
 
 #undef UE_API

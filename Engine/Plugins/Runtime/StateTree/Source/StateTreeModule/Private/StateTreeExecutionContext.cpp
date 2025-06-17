@@ -58,6 +58,14 @@ namespace UE::StateTree::ExecutionContext::Private
 		TEXT("You should upgrade your asset. This option is to help migrate to the new behavior.")
 	);
 
+	bool bSetDeprecatedTransitionResultProperties = false;
+	FAutoConsoleVariableRef CVarSetDeprecatedTransitionResultProperties(
+		TEXT("StateTree.SetDeprecatedTransitionResultProperties"),
+		bSetDeprecatedTransitionResultProperties,
+		TEXT("If true, set the FStateTreeTransitionResult deprecated properties when a transition occurs.\n")
+		TEXT("The information is not relevant and not valid but can be needed for backward compatibility.")
+	);
+
 	const FLazyName Name_Tick = "Tick";
 	const FLazyName Name_Start = "Start";
 	const FLazyName Name_Stop = "Stop";
@@ -2468,9 +2476,142 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecu
 	return GetDataView(ParentFrame, CurrentFrame, Handle);
 }
 
-//@todo should return TOptional or TValueOrError. We should not trust what is coming from FRecordedStateTreeTransitionResult.
-//@todo recorded should use something else to identify the frame and state. We should not thrust what is coming from FRecordedStateTreeTransitionResult.
-EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedStateTreeTransitionResult& Transition)
+EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedStateTreeTransitionResult& RecordedTransition)
+{
+	using namespace UE::StateTree;
+	using namespace UE::StateTree::ExecutionContext;
+	using namespace UE::StateTree::ExecutionContext::Private;
+
+	TArray<FStateHandleContext> StateContexts;
+	StateContexts.Reserve(RecordedTransition.States.Num());
+	for (const FRecordedActiveState& RecordedActiveState : RecordedTransition.States)
+	{
+		if (RecordedActiveState.StateTree == nullptr)
+		{
+			return EStateTreeRunStatus::Unset;
+		}
+		StateContexts.Add(FStateHandleContext(RecordedActiveState.StateTree, RecordedActiveState.State));
+	}
+
+	FSelectStateResult SelectStateResult;
+	if (!ForceTransitionInternal(StateContexts, SelectStateResult))
+	{
+		UE_STATETREE_DEBUG_LOG_EVENT(this, Verbose, TEXT("The force transition failed."));
+		return EStateTreeRunStatus::Unset;
+	}
+
+	if (SelectStateResult.SelectedStates.Num() != StateContexts.Num())
+	{
+		UE_STATETREE_DEBUG_LOG_EVENT(this, Verbose, TEXT("The force transition failed to find the target."));
+		return EStateTreeRunStatus::Unset;
+	}
+
+	TArray<FStateTreeSharedEvent> SharedEvents;
+	SharedEvents.Reserve(RecordedTransition.Events.Num());
+	for (const FStateTreeEvent& SelectedEvent : RecordedTransition.Events)
+	{
+		SharedEvents.Add(FStateTreeSharedEvent(SelectedEvent));
+	}
+	check(RecordedTransition.Events.Num() == SharedEvents.Num());
+	for (int32 RecordedStateIndex = 0; RecordedStateIndex < RecordedTransition.States.Num(); ++RecordedStateIndex)
+	{
+		const FRecordedActiveState& RecordedActiveState = RecordedTransition.States[RecordedStateIndex];
+		if (SharedEvents.IsValidIndex(RecordedActiveState.EventIndex))
+		{
+			const FActiveState& SelectedState = SelectStateResult.SelectedStates[RecordedStateIndex];
+			SelectStateResult.SelectionEvents.Add(FSelectionEventWithID{.State = SelectedState, .Event= SharedEvents[RecordedActiveState.EventIndex]});
+		}
+	}
+
+	FStateTreeTransitionResult TransitionResult;
+	// The SourceFrameID and SourceStateID are left uninitialized on purpose.
+	TransitionResult.TargetState = StateContexts.Last().StateHandle;
+	TransitionResult.CurrentState = FStateTreeStateHandle::Invalid;
+	TransitionResult.CurrentRunStatus = GetExecState().LastTickStatus;
+	TransitionResult.ChangeType = EStateTreeStateChangeType::Changed;
+	TransitionResult.Priority = RecordedTransition.Priority;
+
+	ExitState(SelectStateResult, TransitionResult);
+	return EnterState(SelectStateResult, TransitionResult);
+}
+
+namespace UE::StateTree::ExecutionContext::Private
+{
+	bool TestStateContextPath(TNotNull<const FStateTreeExecutionContext*> ExecutionContext, const TArrayView<const FStateHandleContext> StateContexts)
+	{
+		const UStateTree* PreviousStateTree = ExecutionContext->GetStateTree();
+		bool bNewTree = true;
+		bool bNewFrame = true;
+		for (int32 Index = 0; Index < StateContexts.Num(); ++Index)
+		{
+			const FStateHandleContext& StateContext = StateContexts[Index];
+			if (StateContext.StateTree == nullptr || StateContext.StateTree != PreviousStateTree)
+			{
+				// Child state has to have the same state tree.
+				return false;
+			}
+
+			const FCompactStateTreeState* State = StateContext.StateTree->GetStateFromHandle(StateContext.StateHandle);
+			if (State == nullptr)
+			{
+				// The handle do not exist in the asset.
+				return false;
+			}
+			if (bNewFrame || bNewTree)
+			{
+				if (StateContext.StateTree->GetFrameFromHandle(StateContext.StateHandle) == nullptr)
+				{
+					// The state is a new frame (from a linked or linked asset) but is not compiled as a frame.
+					return false;
+				}
+			}
+			if (!bNewFrame)
+			{
+				if (State->Parent != StateContexts[Index - 1].StateHandle)
+				{
+					// Current state is not a child of previous state.
+					return false;
+				}
+			}
+			bNewFrame = false;
+			bNewTree = false;
+
+			if (State->Type == EStateTreeStateType::LinkedAsset)
+			{
+				bNewTree = true;
+				bNewFrame = true;
+				if (Index + 1 >= StateContexts.Num())
+				{
+					// The path cannot end with a linked asset state.
+					return false;
+				}
+				const FStateHandleContext& NextStateContext = StateContexts[Index + 1];
+				if (NextStateContext.StateTree == nullptr
+					|| !NextStateContext.StateTree->IsReadyToRun()
+					|| !NextStateContext.StateTree->HasCompatibleContextData(ExecutionContext->GetStateTree())
+					|| NextStateContext.StateTree->GetSchema()->GetClass() != ExecutionContext->GetStateTree()->GetSchema()->GetClass())
+				{
+					// The trees have to be compatible.
+					return false;
+				}
+				PreviousStateTree = NextStateContext.StateTree;
+			}
+			if (State->Type == EStateTreeStateType::Linked)
+			{
+				bNewFrame = true;
+			}
+		}
+		if (bNewFrame || bNewTree)
+		{
+			// The path cannot end with a linked or linked asset state.
+			return false;
+		}
+
+		return true;
+	}
+}
+
+bool FStateTreeExecutionContext::ForceTransitionInternal(const TArrayView<const UE::StateTree::ExecutionContext::FStateHandleContext> StateContexts, FSelectStateResult& OutSelectionResult)
 {
 	using namespace UE::StateTree;
 	using namespace UE::StateTree::ExecutionContext;
@@ -2480,7 +2621,19 @@ EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedS
 	{
 		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return EStateTreeRunStatus::Failed;
+		return false;
+	}
+
+	if (StateContexts.IsEmpty())
+	{
+		UE_STATETREE_DEBUG_LOG_EVENT(this, Verbose, TEXT("There are no states in the transition."));
+		return false;
+	}
+
+	if (!TestStateContextPath(this, StateContexts))
+	{
+		UE_STATETREE_DEBUG_LOG_EVENT(this, Verbose, TEXT("The StateContexts is invalid."));
+		return false;
 	}
 
 	const FStateTreeExecutionState& Exec = GetExecState();
@@ -2489,80 +2642,43 @@ EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedS
 	if (Exec.CurrentPhase != EStateTreeUpdatePhase::Unset)
 	{
 		UE_STATETREE_DEBUG_LOG_EVENT(this, Warning, TEXT("Can't force a transition while %s"), *UEnum::GetDisplayValueAsText(Exec.CurrentPhase).ToString());
-		return EStateTreeRunStatus::Unset;
+		return false;
 	}
 
 	if (!CollectActiveExternalData())
 	{
 		STATETREE_LOG(Warning, TEXT("%hs: Failed to collect external data ('%s' using StateTree '%s')"),
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return EStateTreeRunStatus::Failed;
+		return false;
 	}
 
-	TOptional<FStateTreeTransitionResult> FoundTransitionResult = MakeTransitionResult(Transition);
-	if (!FoundTransitionResult.IsSet())
+	TArray<FActiveState, TInlineAllocator<ExpectedActiveStatePathLength>> CurrentActiveStatePath;
+	GetActiveStatePath(Exec.ActiveFrames, CurrentActiveStatePath);
+	if (CurrentActiveStatePath.Num() == 0)
 	{
-		return EStateTreeRunStatus::Unset;
+		UE_STATETREE_DEBUG_LOG_EVENT(this, Verbose, TEXT("The tree needs active states to transition from."));
+		return false;
 	}
-	FStateTreeTransitionResult& TransitionResult = FoundTransitionResult.GetValue();
 
-	// Create the state argument
-	FSelectStateResult Args;
+	FSelectStateArguments SelectStateArgs;
+	SelectStateArgs.ActiveStates = MakeConstArrayView(CurrentActiveStatePath);
+	SelectStateArgs.SourceState = SelectStateArgs.ActiveStates[0];
+	SelectStateArgs.TargetState = StateContexts.Last();
+	SelectStateArgs.Behavior = ESelectStateBehavior::Forced;
 
-	int32 CurrentActiveFrameIndex = 0;
-	for (FStateTreeExecutionFrame& Frame : TransitionResult.NextActiveFrames)
+	FSelectStateInternalArguments InternalArgs;
+	InternalArgs.MissingActiveStates = MakeConstArrayView(CurrentActiveStatePath);
+	InternalArgs.MissingSourceFrameID = Exec.ActiveFrames[0].FrameID;
+	InternalArgs.MissingSourceStates = MakeConstArrayView(CurrentActiveStatePath).Left(1);
+	InternalArgs.MissingStatesToReachTarget = MakeConstArrayView(StateContexts);
+
+	FSelectStateResult SelectStateResult;
+	if (!SelectStateInternal(SelectStateArgs, InternalArgs, OutSelectionResult))
 	{
-		// reuse or new temporary
-		if (Exec.ActiveFrames.IsValidIndex(CurrentActiveFrameIndex)
-			&& Exec.ActiveFrames[CurrentActiveFrameIndex].HasSameRoot(Frame))
-		{
-			Frame.FrameID = Exec.ActiveFrames[CurrentActiveFrameIndex].FrameID;
-			++CurrentActiveFrameIndex;
-		}
-		else
-		{
-			Frame.FrameID = FActiveFrameID(Storage.GenerateUniqueId());
-			Args.TemporaryFrames.Add_GetRef(Frame).ActiveStates = FStateTreeActiveStates();
-			CurrentActiveFrameIndex = INDEX_NONE;
-		}
-
-		Args.SelectedFrames.Add(Frame.FrameID);
+		UE_STATETREE_DEBUG_LOG_EVENT(this, Verbose, TEXT("The force selection to target failed."));
+		return false;
 	}
-	{
-		TArray<FActiveState, TInlineAllocator<ExpectedActiveStatePathLength>> NewActiveStates;
-		GetActiveStatePath(TransitionResult.NextActiveFrames, NewActiveStates);
-		Args.SelectedStates.Append(NewActiveStates);
-	}
-
-	int32 SelectedStateIndex = 0;
-	for (FStateTreeFrameStateSelectionEvents& SelectionEvent : TransitionResult.NextActiveFrameEvents)
-	{
-		for (FStateTreeSharedEvent& Event : SelectionEvent.Events)
-		{
-			// Event should be valid but they might come from replication and we don't thrust anything that comes from the network.
-			if (Event.IsValid())
-			{
-				if (Args.SelectedStates.IsValidIndex(SelectedStateIndex))
-				{
-					Args.SelectionEvents.Add(FSelectionEventWithID{.State = Args.SelectedStates[SelectedStateIndex], .Event = Event});
-				}
-			}
-		}
-		++SelectedStateIndex;
-	}
-
-	const FActiveState* FoundActiveState = Args.SelectedStates.FindByPredicate([&TransitionResult](const FActiveState& ActiveState)
-		{
-			return (ActiveState.GetFrameID() == TransitionResult.SourceFrameID
-				&& ActiveState.GetStateHandle() == TransitionResult.TargetState);
-		});
-	if (FoundActiveState != nullptr)
-	{
-		Args.TargetState = *FoundActiveState;
-	}
-
-	ExitState(Args, TransitionResult);
-	return EnterState(Args, TransitionResult);
+	return true;
 }
 
 const FStateTreeExecutionFrame* FStateTreeExecutionContext::FindFrame(const UStateTree* StateTree, FStateTreeStateHandle RootState, TConstArrayView<FStateTreeExecutionFrame> Frames, const FStateTreeExecutionFrame*& OutParentFrame)
@@ -2938,9 +3054,11 @@ bool FStateTreeExecutionContext::SetGlobalParameters(const FInstancedPropertyBag
 }
 
 // Deprecated
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FStateTreeExecutionContext::CaptureNewStateEvents(TConstArrayView<FStateTreeExecutionFrame> PrevFrames, TConstArrayView<FStateTreeExecutionFrame> NewFrames, TArrayView<FStateTreeFrameStateSelectionEvents> FramesStateSelectionEvents)
 {
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FStateTreeExecutionContext::CaptureNewStateEvents(FSelectStateResult& Args)
 {
@@ -3038,7 +3156,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FSelectStateResult& A
 
 	if (bRecordTransitions)
 	{
-		RecordedTransitions.Add(MakeRecordedTransitionResult(Transition));
+		RecordedTransitions.Add(MakeRecordedTransitionResult(Args, Transition));
 	}
 
 	UpdateInstanceData(Args);
@@ -4746,9 +4864,10 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 		SetupNextTransition(SourceFrame, SourceStateID, TargetState, Priority);
 		RequestedTransition->Selection = MoveTemp(StateSelectionResult);
 
-		//@todo remove this when NextActiveFrames & NextActiveFrameEvents are deprecated
-		// Fill NextActiveFrames & NextActiveFrameEvents for backward compatibility with ForceTransition
+		// Fill NextActiveFrames & NextActiveFrameEvents for backward compatibility
+		if (bSetDeprecatedTransitionResultProperties)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			RequestedTransition->Transition.NextActiveFrames.Reset();
 			RequestedTransition->Transition.NextActiveFrameEvents.Reset();
 			FActiveFrameID PreviousFrameID;
@@ -4788,6 +4907,7 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 				}
 			}
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		//@todo In TriggerTransitions, the events are processed bottom up. If an event with a higher priority is process after, the event will already be consumed.
 		// Consume events from states, if required. The transition might also want to consume the event. (Not a bug.)
@@ -4804,7 +4924,6 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 			}
 		}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UE_SUPPRESS(LogStateTree, Verbose,
 		{
 			check(RequestedTransition->Selection.SelectedStates.Num() > 0);
@@ -4817,7 +4936,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				*GetSafeStateName(*SelectedFrame, LastSelectedState.GetStateHandle())
 			);
 		})
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return true;
 	}
@@ -4856,35 +4974,37 @@ void FStateTreeExecutionContext::SetupNextTransition(
 
 	OutTransitionResult.SourceFrameID = SourceFrame.FrameID;
 	OutTransitionResult.SourceStateID = SourceStateID;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (SourceStateID.IsValid())
-	{
-		OutTransitionResult.SourceState = SourceFrame.ActiveStates.FindStateHandle(SourceStateID);
-	}
-	OutTransitionResult.SourceStateTree = SourceFrame.StateTree;
-	OutTransitionResult.SourceRootState = SourceFrame.RootState;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	OutTransitionResult.TargetState = TargetState.StateHandle;
 	OutTransitionResult.CurrentState = FStateTreeStateHandle::Invalid;
 	OutTransitionResult.CurrentRunStatus = Exec.LastTickStatus;
 	OutTransitionResult.ChangeType = EStateTreeStateChangeType::Changed;
 	OutTransitionResult.Priority = Priority;
 
-	//@todo remove this when NextActiveFrames is deprecated
-	//For backward compatibility with ForceTransition
-	FStateTreeExecutionFrame& NewFrame = OutTransitionResult.NextActiveFrames.AddDefaulted_GetRef();
-	NewFrame.StateTree = SourceFrame.StateTree;
-	NewFrame.RootState = SourceFrame.RootState;
-	NewFrame.ActiveTasksStatus = SourceFrame.ActiveTasksStatus;
-	if (TargetState.StateHandle == FStateTreeStateHandle::Invalid)
+	// Fill NextActiveFrames & NextActiveFrameEvents for backward compatibility
+	if (UE::StateTree::ExecutionContext::Private::bSetDeprecatedTransitionResultProperties)
 	{
-		NewFrame.ActiveStates = {};
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (SourceStateID.IsValid())
+		{
+			OutTransitionResult.SourceState = SourceFrame.ActiveStates.FindStateHandle(SourceStateID);
+		}
+		OutTransitionResult.SourceStateTree = SourceFrame.StateTree;
+		OutTransitionResult.SourceRootState = SourceFrame.RootState;
+
+		FStateTreeExecutionFrame& NewFrame = OutTransitionResult.NextActiveFrames.AddDefaulted_GetRef();
+		NewFrame.StateTree = SourceFrame.StateTree;
+		NewFrame.RootState = SourceFrame.RootState;
+		NewFrame.ActiveTasksStatus = SourceFrame.ActiveTasksStatus;
+		if (TargetState.StateHandle == FStateTreeStateHandle::Invalid)
+		{
+			NewFrame.ActiveStates = {};
+		}
+		else
+		{
+			NewFrame.ActiveStates = FStateTreeActiveStates(TargetState.StateHandle, UE::StateTree::FActiveStateID::Invalid);
+		}
 	}
-	else
-	{
-		NewFrame.ActiveStates = FStateTreeActiveStates(TargetState.StateHandle, UE::StateTree::FActiveStateID::Invalid);
-	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FStateTreeExecutionContext::TriggerTransitions()
@@ -5507,10 +5627,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return RequestedTransition.IsValid();
 }
 
+// Deprecated
 TOptional<FStateTreeTransitionResult> FStateTreeExecutionContext::MakeTransitionResult(const FRecordedStateTreeTransitionResult& RecordedTransition) const
 {
 	FStateTreeTransitionResult Result;
 
+#if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (int32 RecordedFrameIndex = 0; RecordedFrameIndex < RecordedTransition.NextActiveFrames.Num(); RecordedFrameIndex++)
 	{
 		const FRecordedStateTreeExecutionFrame& RecordedExecutionFrame = RecordedTransition.NextActiveFrames[RecordedFrameIndex];
@@ -5584,22 +5707,22 @@ TOptional<FStateTreeTransitionResult> FStateTreeExecutionContext::MakeTransition
 	}
 	Result.TargetState = RecordedTransition.TargetState;
 	Result.Priority = RecordedTransition.Priority;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Result.SourceState = RecordedTransition.SourceState;
 	Result.SourceStateTree = RecordedTransition.SourceStateTree;
 	Result.SourceRootState = RecordedTransition.SourceRootState;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif //WITH_EDITOR
 
 	return Result;
 }
 
+// Deprecated
 FRecordedStateTreeTransitionResult FStateTreeExecutionContext::MakeRecordedTransitionResult(const FStateTreeTransitionResult& Transition) const
 {
-	check(Transition.NextActiveFrames.Num() == Transition.NextActiveFrameEvents.Num());
-
 	FRecordedStateTreeTransitionResult Result;
 
+#if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (int32 FrameIndex = 0; FrameIndex < Transition.NextActiveFrames.Num(); FrameIndex++)
 	{
 		const FStateTreeExecutionFrame& ExecutionFrame = Transition.NextActiveFrames[FrameIndex];
@@ -5635,16 +5758,56 @@ FRecordedStateTreeTransitionResult FStateTreeExecutionContext::MakeRecordedTrans
 	}
 	else
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Result.SourceStateTree = Transition.SourceStateTree;
 		Result.SourceRootState = Transition.SourceRootState;
 		Result.SourceState = Transition.SourceState;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	Result.TargetState = Transition.TargetState;
 	Result.Priority = Transition.Priority;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif //WITH_EDITOR
 
 	return Result;
+}
+
+FRecordedStateTreeTransitionResult FStateTreeExecutionContext::MakeRecordedTransitionResult(const FSelectStateResult& SelectStateResult, const FStateTreeTransitionResult& TransitionResult) const
+{
+	using namespace UE::StateTree;
+	using namespace UE::StateTree::ExecutionContext;
+	using namespace UE::StateTree::ExecutionContext::Private;
+
+	const FStateTreeExecutionState& Exec = GetExecState();
+
+	FRecordedStateTreeTransitionResult Recorded;
+	Recorded.States.Reserve(SelectStateResult.SelectedStates.Num());
+	for (const UE::StateTree::FActiveState& SelectedState : SelectStateResult.SelectedStates)
+	{
+		const FStateTreeExecutionFrame* ProcessFrame = FindExecutionFrame(SelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(SelectStateResult.TemporaryFrames));
+		if (ProcessFrame == nullptr)
+		{
+			return FRecordedStateTreeTransitionResult();
+		}
+		FRecordedActiveState& RecordedState = Recorded.States.AddDefaulted_GetRef();
+		RecordedState.StateTree = ProcessFrame->StateTree;
+		RecordedState.State = SelectedState.GetStateHandle();
+	}
+
+	Recorded.Events.Reserve(SelectStateResult.SelectionEvents.Num());
+	for (const FSelectionEventWithID& SelectedEvent : SelectStateResult.SelectionEvents)
+	{
+		if (SelectedEvent.Event.IsValid())
+		{
+			const int32 RecordedEventIndex = Recorded.Events.Add(*SelectedEvent.Event.Get());
+			if (const int32 SeletedStateIndex = FActiveStatePath::IndexOf(SelectStateResult.SelectedStates, SelectedEvent.State); SeletedStateIndex != INDEX_NONE)
+			{
+				Recorded.States[SeletedStateIndex].EventIndex = RecordedEventIndex;
+			}
+		}
+	}
+
+	Recorded.Priority = TransitionResult.Priority;
+
+	return Recorded;
 }
 
 // Deprecated
@@ -6694,7 +6857,9 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 
 	FStateTreeExecutionState& Exec = GetExecState();
 
-	if (NextLinkedStateAsset == nullptr || NextLinkedStateAsset->States.Num() == 0)
+	if (NextLinkedStateAsset == nullptr
+		|| NextLinkedStateAsset->States.Num() == 0
+		|| !NextLinkedStateAsset->IsReadyToRun())
 	{
 		STATETREE_LOG(Error, TEXT("%hs: The linked State Tree is invalid. '%s' using StateTree '%s'."),
 			__FUNCTION__,

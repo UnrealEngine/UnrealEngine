@@ -95,7 +95,7 @@ public:
 	}
 
 	/** @return The owner of the context */
-	UObject* GetOwner() const
+	TNotNull<UObject*> GetOwner() const
 	{
 		return &Owner;
 	}
@@ -107,7 +107,7 @@ public:
 	}
 
 	/** @return the StateTree asset in use by the instance. It is the root asset. */
-	const UStateTree* GetStateTree() const
+	TNotNull<const UStateTree*> GetStateTree() const
 	{
 		return &RootStateTree;
 	}
@@ -733,13 +733,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
-	* Forces transition to a state from a previously recorded state tree transition result.
-	* Primarily used for replication purposes so that a client state tree stay in sync with its server counterpart.
-	* @param Recorded state transition to run on the state tree.
-	* @return The new run status for the state tree.
-	*/
+	 * Forces transition to a state. It will skip all conditions.
+	 * Primarily used for replication purposes so that a client state tree stays in sync with its server counterpart.
+	 * It has to be a running instance. It will not work if you didn't call Start or if the execution previously failed.
+	 * @param Recorded state transition to run on the state tree.
+	 * @return The new run status for the state tree.
+	 */
 	UE_API EStateTreeRunStatus ForceTransition(const FRecordedStateTreeTransitionResult& Transition);
-
+	
 	/** Returns the recorded transitions for this context. */
 	TConstArrayView<FRecordedStateTreeTransitionResult> GetRecordedTransitions() const
 	{
@@ -787,6 +788,7 @@ protected:
 		UE_API FStateTreeExecutionFrame& MakeAndAddTemporaryFrameWithNewRoot(UE::StateTree::FActiveFrameID FrameID, const UE::StateTree::FExecutionFrameKey& FrameKey, FStateTreeExecutionFrame& OtherFrame);
 	};
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	struct
 	UE_DEPRECATED(5.7, "The selection result changed to include the state ID and frame ID")
 	FStateSelectionResult
@@ -847,6 +849,7 @@ protected:
 		TArray<FStateTreeExecutionFrame, TFixedAllocator<MaxExecutionFrames>> SelectedFrames;
 		TArray<FStateTreeFrameStateSelectionEvents, TFixedAllocator<MaxExecutionFrames>> FramesStateSelectionEvents;
 	};
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** The result of the RequestTransition function. */
 	struct FRequestTransitionResult
@@ -1114,11 +1117,16 @@ protected:
 	/** Tick the states transitions. */
 	UE_API bool TriggerTransitions();
 
+	UE_DEPRECATED(5.7, "Use ForceTransition")
 	/** Create a new transition result from a recorded transition result. It will fail if the recorded transition is malformed. */
 	UE_API TOptional<FStateTreeTransitionResult> MakeTransitionResult(const FRecordedStateTreeTransitionResult& Transition) const;
 
+	UE_DEPRECATED(5.7, "Use MakeRecordedTransitionResult with the FSelectStateResult argument.")
 	/** Create a new recorded transition from a transition result. */
 	UE_API FRecordedStateTreeTransitionResult MakeRecordedTransitionResult(const FStateTreeTransitionResult& Transition) const;
+
+	/** Create a new recorded transition from a select state result. */
+	UE_API FRecordedStateTreeTransitionResult MakeRecordedTransitionResult(const FSelectStateResult& Args, const FStateTreeTransitionResult& Transition) const;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
@@ -1146,6 +1154,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
 	/** In the list of completed states, returns the run status when it's completed by a global task. */
 	UE_API EStateTreeRunStatus GetGlobalTasksCompletedStatesStatus() const;
+
+	/** Forces transition to a state. It will skip all conditions. */
+	UE_API bool ForceTransitionInternal(const TArrayView<const UE::StateTree::ExecutionContext::FStateHandleContext> States, FSelectStateResult& OutSelectionResult);
 
 	UE_DEPRECATED(5.7, "Use the SelectState with the FSelectStateArguments argument.")
 	UE_API bool SelectState(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, FSelectStateResult& OutSelectionResult, const FStateTreeSharedEvent* TransitionEvent = nullptr, const EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
@@ -1372,8 +1383,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	UE_API bool SetGlobalParameters(const FInstancedPropertyBag& Parameters);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Use the CaptureNewStateEvents with the FSelectStateResult argument.")
 	void CaptureNewStateEvents(TConstArrayView<FStateTreeExecutionFrame> PrevFrames, TConstArrayView<FStateTreeExecutionFrame> NewFrames, TArrayView<FStateTreeFrameStateSelectionEvents> FramesStateSelectionEvents);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Captures StateTree events used during the state selection.

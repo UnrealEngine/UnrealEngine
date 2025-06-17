@@ -155,7 +155,12 @@ TSharedPtr<FStateTreeInstanceData> UStateTree::GetSharedInstanceData() const
 
 bool UStateTree::HasCompatibleContextData(const UStateTree& Other) const
 {
-	if (ContextDataDescs.Num() != Other.ContextDataDescs.Num())
+	return HasCompatibleContextData(&Other);
+}
+
+bool UStateTree::HasCompatibleContextData(TNotNull<const UStateTree*> Other) const
+{
+	if (ContextDataDescs.Num() != Other->ContextDataDescs.Num())
 	{
 		return false;
 	}
@@ -164,7 +169,7 @@ bool UStateTree::HasCompatibleContextData(const UStateTree& Other) const
 	for (int32 Index = 0; Index < Num; Index++)
 	{
 		const FStateTreeExternalDataDesc& Desc = ContextDataDescs[Index];
-		const FStateTreeExternalDataDesc& OtherDesc = Other.ContextDataDescs[Index];
+		const FStateTreeExternalDataDesc& OtherDesc = Other->ContextDataDescs[Index];
 		
 		if (!OtherDesc.Struct 
 			|| !OtherDesc.Struct->IsChildOf(Desc.Struct))
