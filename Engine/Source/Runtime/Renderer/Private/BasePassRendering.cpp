@@ -1588,6 +1588,10 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 						Pass->Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
 					});
 				}
+				else
+				{
+					InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
+				}
 
 				const bool bShouldRenderViewForNanite = bNaniteEnabled
 					&& !View.bHasNoVisiblePrimitive
