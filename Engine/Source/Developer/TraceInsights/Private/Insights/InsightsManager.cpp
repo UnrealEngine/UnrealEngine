@@ -843,6 +843,8 @@ uint16 FInsightsManager::ListenForDirectTrace()
 	TUniquePtr<UE::Trace::FDirectSocketStream> TraceData = MakeUnique<UE::Trace::FDirectSocketStream>();
 	const uint16 Port = TraceData->StartListening();
 	
+	ResetSession();
+
 	Session = AnalysisService->StartAnalysis(TraceId, *TraceName, MoveTemp(TraceData));
 
 	if (Session)
