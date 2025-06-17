@@ -314,17 +314,23 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 		unsigned int jumpOverCol0 = duLerpCol(duColor::lightGrey, duColor::white, 200);
 		unsigned int jumpOverCol1 = duColor::lightGrey;
 
-		auto selectColors = [&](dtNavLinkBuilder::JumpLinkFlag flag, dtNavLinkAction action, unsigned int& col0, unsigned int& col1)
+		auto selectColors = [&](dtNavLinkBuilder::JumpLinkFlag flag, const uint8 configIndex, unsigned int& col0, unsigned int& col1)
 		{
-			if (action == DT_LINK_ACTION_JUMP_DOWN)
+			// Predefined "nice" colors for the first two configs. Random colors for the others.
+			if (configIndex == 0)
 			{
 				col0 = jumpDownCol0;
 				col1 = jumpDownCol1;
 			}
-			else if (action == DT_LINK_ACTION_JUMP_OVER)
+			else if (configIndex == 1)
 			{
 				col0 = jumpOverCol0;
 				col1 = jumpOverCol1;
+			}
+			else
+			{
+				col1 = duIntToCol(configIndex, 255);
+				col0 = duLerpCol(col1, duColor::white, 200);
 			}
 
 			if (flag == dtNavLinkBuilder::FILTERED)
@@ -346,7 +352,7 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 				if (!drawFilteredLinks && link.flags == dtNavLinkBuilder::FILTERED)
 					continue;
 
-				selectColors(link.flags, link.action, col0, col1);
+				selectColors(link.flags, link.configIndex, col0, col1);
 				
 				for (int j = 0; j < link.nspine-1; ++j)
 				{
@@ -367,7 +373,7 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 				if (!drawFilteredLinks && link.flags == dtNavLinkBuilder::FILTERED)
 					continue;
 
-				selectColors(link.flags, link.action, col0, col1);
+				selectColors(link.flags, link.configIndex, col0, col1);
 				
 				for (int j = 0; j < link.nspine-1; ++j)
 				{
@@ -393,7 +399,7 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 				if (link.flags == dtNavLinkBuilder::FILTERED)
 					continue;
 
-				selectColors(link.flags, link.action, col0, col1);
+				selectColors(link.flags, link.configIndex, col0, col1);
 				
 				dd->vertex(&link.spine0[0], duDarkenCol(col1));
 				dd->vertex(&link.spine1[0], duDarkenCol(col1));
@@ -419,7 +425,7 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 
 	if (drawFlags & DRAW_SELECTED_EDGE)
 	{
-		if (es && es->action != DT_LINK_ACTION_UNSET)
+		if (es && es->configIndex != dtNavLinkBuilder::INVALID_CONFIG_INDEX)
 		{
 			dd->begin(DU_DRAW_LINES, 2.0f);
 

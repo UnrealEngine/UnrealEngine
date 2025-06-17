@@ -3,7 +3,7 @@
 
 #include "Detour/DetourCommon.h"
 
-void dtNavLinkBuilderJumpDownConfig::init()
+void dtNavLinkBuilderJumpConfig::init()
 {
 	check(jumpHeight >= 0.f);
 	check(jumpMaxDepth >= 0.f);

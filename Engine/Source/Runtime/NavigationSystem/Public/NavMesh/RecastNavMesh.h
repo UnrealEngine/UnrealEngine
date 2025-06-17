@@ -814,7 +814,7 @@ class ARecastNavMesh : public ANavigationData
 	uint32 bIsWorldPartitioned : 1;
 
 	/** Experimental: if set, navlinks will be automatically generated.
-	 * @see FNavLinkGenerationJumpDownConfig */ 
+	 * @see FNavLinkGenerationJumpConfig */ 
 	UPROPERTY(EditAnywhere, Category=Generation, config)
 	uint32 bGenerateNavLinks : 1;
 	
@@ -890,10 +890,19 @@ protected:
 	uint32 bAllowWorldPartitionedNavMesh : 1;
 #endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Experimental configuration to generate vertical links. */
-	UPROPERTY(EditAnywhere, Category=Generation, config)
+	UE_DEPRECATED(5.7, "Use the NavLinkJumpConfigs array instead.")
+	UPROPERTY(config)
 	FNavLinkGenerationJumpDownConfig NavLinkJumpDownConfig;
-	
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+
+	/** Experimental configurations to generate jump links. */
+	UPROPERTY(EditAnywhere, Category=Generation, config)
+	TArray<FNavLinkGenerationJumpConfig> NavLinkJumpConfigs;
+
 private:
 	/** @returns true if there were no tiles when the navmesh was loaded. */
 	bool bHasNoTileData : 1 = false;
@@ -1472,7 +1481,14 @@ public:
 	NAVIGATIONSYSTEM_API const TMap<FIntPoint, struct FRecastInternalDebugData>* GetDebugDataMap() const;
 #endif
 
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.7, "Use GetNavLinkJumpConfigs instead.")
 	const FNavLinkGenerationJumpDownConfig& GetNavLinkJumpDownConfig() const { return NavLinkJumpDownConfig; }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+
+	const TArray<FNavLinkGenerationJumpConfig>& GetNavLinkJumpConfigs() const { return NavLinkJumpConfigs; }
 
 protected:
 
@@ -1491,8 +1507,12 @@ protected:
 	void UnregisterGeneratedLinksProxy();
 
 	/* Create and register links proxy. It's expected to be called on load or when the navmesh is rebuilt. */
+	UE_DEPRECATED(5.7, "Use the override using an FNavLinkGenerationJumpConfig instead.")
 	void CreateAndRegisterJumpDownLinksProxy(const FNavLinkId LinkProxyId = FNavLinkId::GenerateUniqueId());
 
+	/* Create and register links proxy. It's expected to be called on load or when the navmesh is rebuilt. */
+	void CreateAndRegisterJumpLinksProxy(FNavLinkGenerationJumpConfig& InOutNavLinkJumpConfig, const FNavLinkId LinkProxyId = FNavLinkId::GenerateUniqueId());
+	
 private:
 	friend struct FRecastGraphWrapper;
 	friend FRecastNavMeshGenerator;

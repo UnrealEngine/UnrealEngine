@@ -7,17 +7,10 @@
 #include "Detour/DetourNavLinkBuilderConfig.h"
 
 //@UE BEGIN
-enum dtNavLinkAction
-{
-	DT_LINK_ACTION_UNSET,
-	DT_LINK_ACTION_JUMP_DOWN,
-	DT_LINK_ACTION_JUMP_OVER,
-};
 
 struct dtLinkBuilderConfig
 {
-	dtNavLinkBuilderJumpDownConfig jumpDownConfig;
-	dtNavLinkBuilderJumpOverConfig jumpOverConfig;
+	TArray<dtNavLinkBuilderJumpConfig> jumpConfigs;
 	
 	dtReal agentRadius = 0;
 	dtReal agentHeight = 0;
@@ -113,6 +106,8 @@ private:
 	};
 	
 public:
+	static constexpr uint8 INVALID_CONFIG_INDEX = 0xFF;
+	
 	struct EdgeSampler
 	{
 		Trajectory2D trajectory;
@@ -124,8 +119,7 @@ public:
 		dtReal ax[3], ay[3], az[3];		// axis along edge
 
 		float groundRange;
-		
-		dtNavLinkAction action = DT_LINK_ACTION_UNSET;
+		uint8 configIndex = INVALID_CONFIG_INDEX;
 	};
 
 	enum JumpLinkFlag : unsigned char
@@ -140,7 +134,7 @@ public:
 		dtReal spine1[MAX_SPINE*3];
 		int nspine = 0;
 		JumpLinkFlag flags = VALID;
-		dtNavLinkAction action = DT_LINK_ACTION_UNSET;
+		uint8 configIndex = INVALID_CONFIG_INDEX;
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)		
 		short debugSourceEdge = -1;
 #endif
@@ -162,9 +156,9 @@ public:
 							   const rcHeightfield* solidHF, const rcCompactHeightfield* compactHF);
 
 	// For all edges, sample edges (sampleEdge) and add links to m_links
-	NAVMESH_API void buildForAllEdges(rcContext& ctx, const dtLinkBuilderConfig& acfg, dtNavLinkAction action);
+	NAVMESH_API void buildForAllEdges(rcContext& ctx, const dtLinkBuilderConfig& acfg, const dtNavLinkBuilderJumpConfig& jumpConfig);
 
-	NAVMESH_API void debugBuildEdge(const dtLinkBuilderConfig& acfg, dtNavLinkAction action, int edgeIndex, EdgeSampler& sampler);
+	NAVMESH_API void debugBuildEdge(const dtLinkBuilderConfig& acfg, int edgeIndex, EdgeSampler& sampler, const dtNavLinkBuilderJumpConfig& jumpConfig);
 	
 private:
 	void initTrajectorySamples(const float groundRange, Trajectory2D* trajectory) const;
@@ -174,12 +168,8 @@ private:
 								   const float depthRange, const float heightRange,
 								   dtReal* outSegs, const int maxOutSegs) const;
 	
-	void initJumpDownRig(EdgeSampler* es, const dtReal* sp, const dtReal* sq,
-						 const dtNavLinkBuilderJumpDownConfig& config) const;
-
-	static void initJumpOverRig(EdgeSampler* es, const dtReal* sp, const dtReal* sq,
-						 const float jumpStartDist, const float jumpEndDist,
-						 const float jumpHeight, const float groundRange);
+	void initJumpRig(EdgeSampler* es, const dtReal* sp, const dtReal* sq,
+						 const dtNavLinkBuilderJumpConfig& config) const;
 
 	bool getCompactHeightfieldHeight(const dtReal* pt, const dtReal hrange, dtReal* height) const;
 	bool checkHeightfieldCollision(const dtReal x, const dtReal ymin, const dtReal ymax, const dtReal z) const;
@@ -194,7 +184,7 @@ private:
 	
 	void filterOverlappingLinks(const float edgeDistanceThreshold);
 
-	bool sampleEdge(const dtLinkBuilderConfig& builderConfig, dtNavLinkAction desiredAction, const dtReal* sp, const dtReal* sq, dtNavLinkBuilder::EdgeSampler* sampler) const;
+	bool sampleEdge(const dtNavLinkBuilderJumpConfig& jumpConfig, const dtReal* sp, const dtReal* sq, dtNavLinkBuilder::EdgeSampler* sampler) const;
 	void addEdgeLinks(const dtLinkBuilderConfig& builderConfig, const EdgeSampler* es, const int edgeIndex);
 };
 //@UE END

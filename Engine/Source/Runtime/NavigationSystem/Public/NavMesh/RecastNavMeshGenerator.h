@@ -52,7 +52,6 @@ class UNavigationSystemV1;
 
 #define MAX_VERTS_PER_POLY	6
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 struct FRecastBuildConfig : public rcConfig
 {
 	/** controls whether voxel filtering will be applied (via FRecastTileGenerator::ApplyVoxelFilter) */
@@ -83,8 +82,7 @@ struct FRecastBuildConfig : public rcConfig
 	int32 MaxPolysPerTile;
 
 	/** NavLink building configuration */
-	dtNavLinkBuilderJumpDownConfig JumpDownConfig;
-	dtNavLinkBuilderJumpOverConfig JumpOverConfig;
+	TArray<dtNavLinkBuilderJumpConfig> JumpConfigs;
 	
 	/** Actual agent height (in uu)*/
 	float AgentHeight;
@@ -119,10 +117,8 @@ struct FRecastBuildConfig : public rcConfig
 		bFilterLowSpanSequences = false;
 		bFilterLowSpanFromTileCache = false;
 		bGenerateLinks = false;
-		// Still initializing, even though the property is deprecated, to avoid static analysis warnings
 		MaxPolysPerTile = -1;
-		JumpDownConfig = dtNavLinkBuilderJumpDownConfig();
-		JumpOverConfig = dtNavLinkBuilderJumpOverConfig();
+		JumpConfigs.Empty();
 		AgentIndex = 0;
 		TileResolution = ENavigationDataResolution::Default;
 		LedgeSlopeFilterMode = ENavigationLedgeSlopeFilterMode::Recast;
@@ -135,8 +131,6 @@ struct FRecastBuildConfig : public rcConfig
 	/** Detects if we are using big cell size values in relation to the walkableClimb and walkableSlopeAngle. */
 	bool IsUsingCoarseCellSize() const;
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 struct FRecastVoxelCache
 {
