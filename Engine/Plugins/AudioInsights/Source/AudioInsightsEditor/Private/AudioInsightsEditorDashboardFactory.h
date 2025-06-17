@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Framework/Docking/TabManager.h"
 #include "IAudioInsightsDashboardFactory.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Templates/SharedPointer.h"
 #include "Views/DashboardViewFactory.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -35,8 +36,7 @@ namespace UE::Audio::Insights
 		void OnDeviceCreated(::Audio::FDeviceId InDeviceId);
 		void OnDeviceDestroyed(::Audio::FDeviceId InDeviceId);
 
-		void OnPIEStarted(bool bSimulating);
-		void OnPIEStopped(bool bSimulating);
+		void OnTraceStarted(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination);
 
 		void RefreshDeviceSelector();
 		void ResetDelegates();
@@ -44,7 +44,7 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> MakeMenuBarWidget();
 		TSharedRef<SWidget> MakeMainToolbarWidget();
 
-		void StartTraceAnalysis(const TObjectPtr<const UWorld> InWorld, const ::Audio::FDeviceId InDeviceId);
+		void SetActiveDeviceId(const ::Audio::FDeviceId InDeviceId);
 		void InitDelegates();
 		TSharedRef<FTabManager::FLayout> GetDefaultTabLayout();
 
@@ -60,8 +60,7 @@ namespace UE::Audio::Insights
 		FDelegateHandle OnDeviceCreatedHandle;
 		FDelegateHandle OnDeviceDestroyedHandle;
 
-		FDelegateHandle OnPIEStartedHandle;
-		FDelegateHandle OnPIEStoppedHandle;
+		FDelegateHandle OnTraceStartedHandle;
 
 		bool bOnlyTraceAudioChannels = false;
 

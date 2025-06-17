@@ -6,7 +6,6 @@
 #include "Insights/IUnrealInsightsModule.h"
 #include "ISessionServicesModule.h"
 #include "Misc/App.h"
-#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Providers/MixerSourceTraceProvider.h"
 #include "Providers/VirtualLoopTraceProvider.h"
 #include "Templates/SharedPointer.h"
@@ -14,6 +13,9 @@
 #include "TraceServices/Model/Channel.h"
 #include "TraceServices/Model/Diagnostics.h"
 
+#if WITH_EDITOR
+#include "AudioInsightsLog.h"
+#endif // WITH_EDITOR
 
 namespace UE::Audio::Insights
 {
@@ -38,7 +40,16 @@ namespace UE::Audio::Insights
 		, EmptyArray()
 #endif
 	{
+#if WITH_EDITOR
+		FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FTraceModule::OnTraceStopped);
+#endif // WITH_EDITOR
+	}
 
+	FTraceModule::~FTraceModule()
+	{
+#if WITH_EDITOR
+		FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
+#endif // WITH_EDITOR
 	}
 
 	void FTraceModule::GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo)
@@ -276,10 +287,6 @@ namespace UE::Audio::Insights
 		}
 
 #if WITH_EDITOR
-		// We don't want to stop any traces that were started prior to running Audio Insights
-		// Check the original state here
-		bStopTracingAfterAudioInsightsIsFinished = !FTraceAuxiliary::IsConnected();
-		
 		CacheCurrentlyEnabledTraceChannels();
 
 		if (bOnlyTraceAudioChannels)
@@ -287,42 +294,101 @@ namespace UE::Audio::Insights
 			DisableAllTraceChannels();
 		}
 
-		bTraceAnalysisHasStarted = EnableAudioInsightsTraceChannels();
+		bAudioTraceChannelsEnabled = EnableAudioInsightsTraceChannels();
 
-		if (!FTraceAuxiliary::IsConnected())
+		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+		if (FTraceAuxiliary::IsConnected())
 		{
+			// Start analysis with already connected live session
+			const FString& TraceDestination = FTraceAuxiliary::GetTraceDestinationString();
+
+			if (TraceDestination == "localhost" || TraceDestination == "127.0.0.1")
+			{
+				UnrealInsightsModule.StartAnalysisForLastLiveSession();
+			}
+		}
+		else
+		{
+			// Start analysis with a direct trace
+			const FString DirectTraceHost = "127.0.0.1";
+			const uint32 DirectTracePort  = UnrealInsightsModule.StartAnalysisWithDirectTrace();
+			const FString DirectTraceAddress = FString::Printf(TEXT("%s:%u"), *DirectTraceHost, DirectTracePort);
+
 			// Clear all buffered data and prevent data from previous recordings from leaking into the new recording
 			FTraceAuxiliary::FOptions Options;
 			Options.bExcludeTail = true;
 
-			FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), TEXT(""), &Options);
-		}
+			FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceAddress, TEXT(""), &Options);
 
-		// Even if a trace was already active, we still need to notify Audio Insights that analysis has begun
-		IUnrealInsightsModule& InsightsModule = FModuleManager::GetModuleChecked<IUnrealInsightsModule>("TraceInsights");
-		InsightsModule.StartAnalysisForLastLiveSession();
+			bIsAudioInsightsTrace = true;
+		}
 #else
-		bTraceAnalysisHasStarted = EnableAudioInsightsTraceChannels();
+		bAudioTraceChannelsEnabled = EnableAudioInsightsTraceChannels();
 #endif // WITH_EDITOR
+
+		bTraceAnalysisHasStarted = true;
 	}
 
 	void FTraceModule::StopTraceAnalysis()
 	{
 		if (FTraceAuxiliary::IsConnected())
 		{
-			DisableAudioInsightsTraceChannels();
+			FTraceAuxiliary::Stop();
+		}
+	}
 
-			if (bStopTracingAfterAudioInsightsIsFinished)
-			{
-				FTraceAuxiliary::Stop();
-			}
-
-			RestoreCachedChannels();
+#if WITH_EDITOR
+	void FTraceModule::OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
+	{
+		if (bIsAudioInsightsTrace)
+		{
+			bIsAudioInsightsTrace = false;
 		}
 
-		ChannelsToRestore.Empty();
+		if (bAudioTraceChannelsEnabled)
+		{
+			DisableAudioInsightsTraceChannels();
+			RestoreCachedChannels();
+			ChannelsToRestore.Empty();
+
+			bAudioTraceChannelsEnabled = false;
+		}
+
 		bTraceAnalysisHasStarted = false;
 	}
+
+	void FTraceModule::SaveTraceSnapshot()
+	{
+		bool bSnapshotSaved = false;
+
+		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+		if (const UE::Trace::FStoreClient* StoreClient = UnrealInsightsModule.GetStoreClient())
+		{
+			if (const UE::Trace::FStoreClient::FStatus* Status = StoreClient->GetStatus())
+			{
+				const FString TraceStorePath = FString(Status->GetStoreDir());
+				FString SnapshotFileName = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_AudioInsights.utrace"));
+
+				FString SnapshotFilePath = FPaths::Combine(TraceStorePath, SnapshotFileName);
+				FPaths::NormalizeFilename(SnapshotFilePath);
+
+				bSnapshotSaved = FTraceAuxiliary::WriteSnapshot(*SnapshotFilePath);
+
+				if (bSnapshotSaved)
+				{
+					UE_LOG(LogAudioInsights, Log, TEXT("Audio Insights snapshot has been saved in %s"), *SnapshotFilePath);
+				}
+			}
+		}
+
+		if (!bSnapshotSaved)
+		{
+			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot"));
+		}
+	}
+#endif // WITH_EDITOR
 
 	void FTraceModule::OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels)
 	{
@@ -355,7 +421,7 @@ namespace UE::Audio::Insights
 		return false;
 #else
 		// When attaching to a packaged build, we need to check whether we're connected and the audio channels are enabled
-		return !bTraceAnalysisHasStarted && GetCurrentAnalysisSessionInfo() != nullptr && !GetAudioTracesAreEnabled();
+		return !bTraceAnalysisHasStarted && !bAudioTraceChannelsEnabled && GetCurrentAnalysisSessionInfo() != nullptr && !GetAudioTracesAreEnabled();
 #endif // WITH_EDITOR
 	}
 

@@ -5,6 +5,7 @@
 #include "Containers/Ticker.h"
 #include "IAudioInsightsTraceModule.h"
 #include "ITraceController.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/StoreClient.h"
@@ -25,7 +26,7 @@ namespace UE::Audio::Insights
 	{
 	public:
 		UE_API FTraceModule();
-		virtual ~FTraceModule() = default;
+		virtual ~FTraceModule();
 
 		//~ Begin TraceServices::IModule interface
 		UE_API virtual void GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo) override;
@@ -55,7 +56,10 @@ namespace UE::Audio::Insights
 		UE_API virtual void RequestChannelUpdate() override;
 		UE_API virtual void ResetTicker() override;
 		UE_API virtual bool TraceControllerIsAvailable() const override;
-#endif
+#else
+		UE_API virtual void SaveTraceSnapshot() override;
+		UE_API virtual bool IsAudioInsightsTrace() const override { return bIsAudioInsightsTrace; }
+#endif // !WITH_EDITOR
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAnalysisStarting, const double /*Timestamp*/);
 		FOnAnalysisStarting OnAnalysisStarting;
@@ -77,14 +81,17 @@ namespace UE::Audio::Insights
 		UE_API void SendDiscoveryRequestToTraceController() const;
 
 		UE_API bool Tick(float DeltaTime);
-#endif
+#else
+		UE_API void OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination);
+#endif // !WITH_EDITOR
 
 		TMap<FName, TSharedPtr<FTraceProviderBase>> TraceProviders;
 		TArray<FString> ChannelsToRestore;
 		FRewindDebuggerAudioInsightsRuntime RewindDebugger;
 
 		bool bTraceAnalysisHasStarted = false;
-		bool bStopTracingAfterAudioInsightsIsFinished = false;
+		bool bAudioTraceChannelsEnabled = false;
+		bool bIsAudioInsightsTrace = false;
 
 #if !WITH_EDITOR
 		FGuid InstanceID;
@@ -94,7 +101,7 @@ namespace UE::Audio::Insights
 
 		const TArray<FString> AudioChannels;
 		const TArray<FString> EmptyArray;
-#endif
+#endif // !WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights
 
