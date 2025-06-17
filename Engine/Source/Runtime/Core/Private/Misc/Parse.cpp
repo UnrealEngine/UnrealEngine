@@ -62,27 +62,6 @@ ConsoleCommandLibrary::~ConsoleCommandLibrary()
 	GConsoleCommandLibrary = 0;
 }
 
-
-
-class FConsoleCommandDumpVisitor
-{
-public:
-	/**
-	 * @param Name must not be null
-	 * @param Object must not be null
-	 * @param Sink must not be null
-	 */
-	static void OnConsoleObject(const TCHAR *Name, IConsoleObject* Object, TSet<FString>* Sink)
-	{
-		if (!Object->AsCommand() || Object->TestFlags(ECVF_Unregistered))
-		{
-			return;
-		}
-
-		Sink->Add(Name);
-	}
-};
-
 bool ConsoleCommandLibrary_DumpLibrary(UWorld* InWorld, FExec& SubSystem, const FString& Pattern, FOutputDevice& Ar)
 {
 	TStringBuilder<32> Prefix;
@@ -105,12 +84,16 @@ bool ConsoleCommandLibrary_DumpLibrary(UWorld* InWorld, FExec& SubSystem, const 
 		bExecuted = SubSystem.Exec(InWorld, *FakeCmd, Null);
 	}
 
+	auto VisitConsoleCommand = [&Sink = LocalConsoleCommandLibrary.KnownNames](const TCHAR *Name, IConsoleObject* Object)
+	{
+		if (!Object->TestFlags(ECVF_Unregistered) && Object->AsCommand())
+		{
+			Sink.Add(Name);
+		}
+	};
+
 	// Gather registered commands
-	IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(
-		FConsoleObjectVisitor::CreateStatic(
-			&FConsoleCommandDumpVisitor::OnConsoleObject,
-			&LocalConsoleCommandLibrary.KnownNames),
-		Prefix);
+	IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(FConsoleObjectVisitor::CreateLambda(VisitConsoleCommand), Prefix);
 
 	LocalConsoleCommandLibrary.KnownNames.Sort( TLess<FString>() );
 
@@ -148,11 +131,16 @@ bool ConsoleCommandLibrary_DumpLibraryHTML(UWorld* InWorld, FExec& SubSystem, co
 		bExecuted = SubSystem.Exec(InWorld, FakeCmd, Null);
 	}
 
+	auto VisitConsoleObject = [&Sink = LocalConsoleCommandLibrary.KnownNames](const TCHAR *Name, IConsoleObject* Object)
+	{
+		if (!Object->TestFlags(ECVF_Unregistered))
+		{
+			Sink.Add(Name);
+		}
+	};
+
 	// Gather registered variables and commands
-	IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(
-		FConsoleObjectVisitor::CreateStatic(
-			&FConsoleCommandDumpVisitor::OnConsoleObject,
-			&LocalConsoleCommandLibrary.KnownNames));
+	IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(FConsoleObjectVisitor::CreateLambda(VisitConsoleObject));
 
 	LocalConsoleCommandLibrary.KnownNames.Sort( TLess<FString>() );
 

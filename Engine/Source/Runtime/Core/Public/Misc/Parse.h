@@ -235,9 +235,9 @@ ENUM_CLASS_FLAGS(FParse::ELineExtendedFlags)
 UE_DEPRECATED("5.6", "Use the overload that takes the entire command instead of a pattern.")
 CORE_API bool ConsoleCommandLibrary_DumpLibrary(class UWorld* InWorld, FExec& SubSystem, const FString& Cmd, FOutputDevice& Ar);
 
-/** Needed for the console command "DumpConsoleCommands" */
+/** Needed for the console command "DumpConsoleCommands". Outputs registered and unregistered console commands to the supplied device. */
 CORE_API bool ConsoleCommandLibrary_DumpLibrary(class UWorld* InWorld, FExec& SubSystem, const TCHAR* Cmd, FOutputDevice& Ar);
 
-/** Needed for the console command "Help" */
+/** Needed for the console command "Help". Outputs registered and unregistered console commands and console variables the supplied file path. */
 CORE_API bool ConsoleCommandLibrary_DumpLibraryHTML(class UWorld* InWorld, FExec& SubSystem, const FString& OutPath);
 #endif // !UE_BUILD_SHIPPING
