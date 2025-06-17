@@ -1199,6 +1199,7 @@ bool UNiagaraRendererProperties::NeedsLoadForTargetPlatform(const ITargetPlatfor
 
 void UNiagaraRendererProperties::PostLoadBindings(ENiagaraRendererSourceDataMode InSourceMode)
 {
+	RendererEnabledBinding.PostLoad(ENiagaraRendererSourceDataMode::Emitter);
 	for (int32 i = 0; i < AttributeBindings.Num(); i++)
 	{
 		FNiagaraVariableAttributeBinding* Binding = const_cast<FNiagaraVariableAttributeBinding*>(AttributeBindings[i]);

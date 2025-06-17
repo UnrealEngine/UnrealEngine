@@ -253,6 +253,10 @@ void UNiagaraSimulationStageGeneric::PostLoad()
 		ParticleIterationStateBinding.Setup(GetDefaultParticleStateBinding(), GetDefaultParticleStateBinding(), ENiagaraRendererSourceDataMode::Particles);
 	}
 
+	// Make sure we post load all FNiagaraVariableAttributeBinding
+	EnabledBinding.PostLoad(ENiagaraRendererSourceDataMode::Emitter);
+	ParticleIterationStateBinding.PostLoad(ENiagaraRendererSourceDataMode::Particles);
+
 	// Handle Deprecated Properties
 	if (ElementCountBinding_DEPRECATED.IsValid())
 	{
