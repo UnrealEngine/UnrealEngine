@@ -24,6 +24,17 @@ class FMultiEndpointHttpClient;
 struct FHttpRequest;
 struct FOnDemandChunkInfo;
 
+extern int32 GIasHttpHealthCheckWaitTime;
+extern int32 GOnDemandBackendThreadPriorityIndex;
+extern int32 GIasHttpConnectionCount;
+extern int32 GIasHttpRecvBufKiB;
+extern int32 GIasHttpRetryCount;
+extern int32 GIasHttpFailTimeOutMs; 
+extern int32 GIasHttpConcurrentRequests; 
+extern int32 GIasHttpRateLimitKiBPerSecond; 
+extern int32 GIasHttpPollTimeoutMs; 
+extern bool GIasHttpAllowChunkedXfer; 
+
 /** Describes the system making the request */
 enum class EHttpRequestType : uint8
 {

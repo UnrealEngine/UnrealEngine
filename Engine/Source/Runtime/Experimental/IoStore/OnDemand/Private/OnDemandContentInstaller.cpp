@@ -354,7 +354,11 @@ void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInst
 			{
 				for (FChunkHttpRequestHandle& PendingHttpRequest : Install.HttpRequestHandles)
 				{
-					if (PendingHttpRequest.Handle != nullptr)
+					if (PendingHttpRequest.IoHandle.IsValid())
+					{
+						PendingHttpRequest.IoHandle.UpdatePriorty(Request.Priority);
+					}
+					else if (PendingHttpRequest.Handle != nullptr)
 					{
 						HttpClient.ReprioritizeRequest(PendingHttpRequest.Handle, Request.Priority);
 					}
@@ -694,32 +698,75 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request, bool bR
 
 	NotifyInstallProgress(Request);
 
-	for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
+	if (FHttpIoDispatcher::IsInitialized())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::IssueRequest);
-		FSharedOnDemandContainer& Container		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
-		const FOnDemandChunkEntry& ChunkEntry	= Container->ChunkEntries[HttpRequest.EntryIndex];
+		const int32 HttpRetryCount = 2;
+		FIoHttpBatch Batch = FHttpIoDispatcher::NewBatch();
+		for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::IssueRequest);
+			FSharedOnDemandContainer& Container		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
+			FOnDemandChunkInfo ChunkInfo			= FOnDemandChunkInfo(Container, Container->ChunkEntries[HttpRequest.EntryIndex]);
+			const uint8 HttpCategory				= 1; // see FOnDemandHttpThread
 
-		HttpRequest.Handle = HttpClient.IssueRequest(
-			FOnDemandChunkInfo(Container, ChunkEntry),
-			FIoOffsetAndLength(),
-			Request.Priority,
-			[this, &Request, &HttpRequest](uint32 HttpStatusCode, FStringView ErrorReason, FIoBuffer&& Chunk)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::Callback);
+			// Setting HTTP flags to None to not use the HTTP cache
+			FIoHttpOptions HttpOptions = FIoHttpOptions(Request.Priority, HttpRetryCount, EIoHttpFlags::None);
+			HttpOptions.SetCategory(HttpCategory);
+
+			HttpRequest.IoHandle = Batch.Get(
+				ChunkInfo.HostGroupName(),
+				ChunkInfo.RelativeUrl(),
+				FIoHttpHeaders(),
+				HttpOptions,
+				ChunkInfo.ChunkEntry().Hash,
+			[this, &Request, &HttpRequest](FIoHttpResponse&& HttpResponse)
+			{ 
 				InstallerPipe.Launch(
 					TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
-					[this, &Request, &HttpRequest, HttpStatusCode, ErrorReason = FString(ErrorReason), Chunk = MoveTemp(Chunk)]() mutable
+					[this, &Request, &HttpRequest, HttpResponse = MoveTemp(HttpResponse)]() mutable
 					{
+						FIoBuffer Chunk = HttpResponse.GetBody();
 						ProcessDownloadedChunk(
 							Request,
 							HttpRequest,
-							HttpStatusCode,
-							MoveTemp(ErrorReason),
+							HttpResponse.GetStatusCode(),
+							FString(),
 							MoveTemp(Chunk));
 					},
 					UE::Tasks::ETaskPriority::BackgroundLow);
-			}, EHttpRequestType::Installed);
+			});
+		}
+		Batch.Issue();
+	}
+	else
+	{
+		for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::IssueRequest);
+			FSharedOnDemandContainer& Container		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
+			const FOnDemandChunkEntry& ChunkEntry	= Container->ChunkEntries[HttpRequest.EntryIndex];
+
+			HttpRequest.Handle = HttpClient.IssueRequest(
+				FOnDemandChunkInfo(Container, ChunkEntry),
+				FIoOffsetAndLength(),
+				Request.Priority,
+				[this, &Request, &HttpRequest](uint32 HttpStatusCode, FStringView ErrorReason, FIoBuffer&& Chunk)
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::Callback);
+					InstallerPipe.Launch(
+						TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
+						[this, &Request, &HttpRequest, HttpStatusCode, ErrorReason = FString(ErrorReason), Chunk = MoveTemp(Chunk)]() mutable
+						{
+							ProcessDownloadedChunk(
+								Request,
+								HttpRequest,
+								HttpStatusCode,
+								MoveTemp(ErrorReason),
+								MoveTemp(Chunk));
+						},
+						UE::Tasks::ETaskPriority::BackgroundLow);
+				}, EHttpRequestType::Installed);
+		}
 	}
 	
 	InstallRequest.bHttpRequestsIssued = true;
@@ -877,7 +924,12 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 			int32 NumCancelled = 0;
 			for (FChunkHttpRequestHandle& PendingHttpRequest : InstallRequest.HttpRequestHandles)
 			{
-				if (PendingHttpRequest.Handle != nullptr)
+				if (PendingHttpRequest.IoHandle.IsValid())
+				{
+					PendingHttpRequest.IoHandle.Cancel();
+					++NumCancelled;
+				}
+				else if (PendingHttpRequest.Handle != nullptr)
 				{
 					HttpClient.CancelRequest(PendingHttpRequest.Handle);
 					++NumCancelled;

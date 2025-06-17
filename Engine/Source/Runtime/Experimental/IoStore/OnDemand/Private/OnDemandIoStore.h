@@ -7,6 +7,7 @@
 #include "Async/Mutex.h"
 #include "Containers/AnsiString.h"
 #include "Containers/BitArray.h"
+#include "IO/HttpIoDispatcher.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoChunkId.h"
@@ -34,6 +35,7 @@ enum class ELogOnDemandCacheUsage : uint8;
 using FSharedStreamingBackend		= TSharedPtr<class IOnDemandIoDispatcherBackend>;
 using FSharedPackageStoreBackend	= TSharedPtr<class IOnDemandPackageStoreBackend>;
 using FSharedInstallCache			= TSharedPtr<class IOnDemandInstallCache>;
+using FSharedHttpIoBackend			= TSharedPtr<class IOnDemandHttpIoDispatcherBackend>;
 
 ///////////////////////////////////////////////////////////////////////////////
 enum class EOnDemandContainerFlags : uint8
@@ -117,6 +119,7 @@ struct FOnDemandContainer
 	TArrayView<FIoChunkId>					ChunkIds;
 	TArrayView<FOnDemandChunkEntry> 		ChunkEntries;
 	TArray<FOnDemandChunkEntryReferences>	ChunkEntryReferences;
+	UE::FIoRelativeUrl						RelativeUrl;
 	FIoContainerId							ContainerId;
 	uint32									BlockSize = 0;
 	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
@@ -241,8 +244,10 @@ struct FOnDemandChunkInfo
 	inline TConstArrayView<uint32>			Blocks() const;
 	inline TConstArrayView<FIoBlockHash>	BlockHashes() const;
 	FAnsiStringView							ChunksDirectory() const { return SharedContainer->ChunksDirectory; }
+	UE::FIoRelativeUrl						RelativeUrl() const { return SharedContainer->RelativeUrl; }
 	const FOnDemandChunkEntry&				ChunkEntry() const { return Entry; }
 	inline const FIASHostGroup&				HostGroup() const;
+	FName									HostGroupName() const { return SharedContainer->HostGroupName; }
 
 	bool									IsValid() const { return SharedContainer.IsValid(); }
 	operator								bool() const { return IsValid(); }
@@ -376,18 +381,21 @@ private:
 	FIoStatus							TickMountRequest(FMountRequest& MountRequest);
 	void								CompleteMountRequest(FMountRequest& MountRequest, FOnDemandMountResult&& MountResult);
 	void								OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey& Key);
+	void								OnHostGroupRegistered(const FName& HostGroup);
 	static void							CreateContainersFromToc(
 											FStringView MountId,
 											FStringView TocPath,
 											FOnDemandToc& Toc,
 											const TArray<FString>& ExistingContainers,
 											TArray<FSharedOnDemandContainer>& Out);
+	static FIoStatus						SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs);
 
 	TUniquePtr<FOnDemandHttpThread>			HttpClient;
 	TUniquePtr<FOnDemandContentInstaller>	Installer;
 	FSharedInstallCache						InstallCache;
 	FSharedPackageStoreBackend				PackageStoreBackend;
 	FSharedStreamingBackend					StreamingBackend;
+	FSharedHttpIoBackend					HttpIoBackend;
 	FDelegateHandle							OnMountPakHandle;
 	FDelegateHandle							OnServerPostForkHandle;
 	TArray<FSharedOnDemandContainer>		Containers;

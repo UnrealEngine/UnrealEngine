@@ -8,6 +8,7 @@
 #include "IO/PackageId.h"
 #include "IO/IoStoreOnDemandInternals.h"
 #include "IO/IoAllocators.h"
+#include "IO/HttpIoDispatcher.h"
 #include "Misc/TVariant.h"
 #include "OnDemandIoStore.h"
 #include "Tasks/Pipe.h"
@@ -59,9 +60,10 @@ class FOnDemandContentInstaller
 {
 	struct FChunkHttpRequestHandle
 	{
-		void*	Handle = nullptr;
-		int32	ContainerIndex = INDEX_NONE;
-		int32	EntryIndex = INDEX_NONE;
+		void*			Handle = nullptr;
+		FIoHttpRequest	IoHandle;
+		int32			ContainerIndex = INDEX_NONE;
+		int32			EntryIndex = INDEX_NONE;
 	};
 
 	struct FRequest
