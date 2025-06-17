@@ -190,7 +190,7 @@ protected:
 	}
 
 public:
-	void SetEmergentType(FAccessContext, VEmergentType* EmergentType);
+	COREUOBJECT_API void SetEmergentType(FAccessContext, VEmergentType* EmergentType);
 
 	// Override this if your cell subtype has a destructor.
 	//

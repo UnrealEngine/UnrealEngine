@@ -19,7 +19,8 @@ template <typename TVisitor>
 void VNativeConstructorWrapper::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(NativeObject, TEXT("NativeObject"));
-	Visitor.Visit(FieldsCreated, TEXT("FieldsCreated"));
+	Visitor.Visit(SelfPlaceholder, TEXT("SelfPlaceholder"));
+	Visitor.Visit(FieldPlaceholders, TEXT("FieldPlaceholders"));
 }
 
 void VNativeConstructorWrapper::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
@@ -59,22 +60,26 @@ uint32 VNativeConstructorWrapper::GetNumProperties(VShape& Shape)
 
 VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context, VNativeStruct& NativeStruct)
 	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+	, SelfPlaceholder(0)
 	, NativeObject(Context, NativeStruct)
 {
 	if (VShape* Shape = NativeStruct.GetEmergentType()->Shape.Get())
 	{
-		FieldsCreated.Set(Context, &VMapBase::New<VMutableMap>(Context, GetNumProperties(*Shape)));
+		VBitMap BitMap(Context, GetNumProperties(*Shape));
+		SetEmergentType(Context, VEmergentType::New(Context, GetEmergentType(), &BitMap));
 	}
 }
 
 VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context, UObject& UEObject)
 	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+	, SelfPlaceholder(0)
 	, NativeObject(Context, &UEObject)
 {
 	if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject.GetClass()))
 	{
 		VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
-		FieldsCreated.Set(Context, &VMapBase::New<VMutableMap>(Context, GetNumProperties(Shape)));
+		VBitMap BitMap(Context, GetNumProperties(Shape));
+		SetEmergentType(Context, VEmergentType::New(Context, GetEmergentType(), &BitMap));
 	}
 }
 } // namespace Verse

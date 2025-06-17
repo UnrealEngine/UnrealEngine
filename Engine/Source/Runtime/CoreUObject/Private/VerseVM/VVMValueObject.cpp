@@ -240,7 +240,7 @@ void VValueObject::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 		}
 		for (TPair<TWriteBarrier<VUniqueString>, TWriteBarrier<VValue>>& Field : Fields)
 		{
-			bool bCreated = CreateField(*Field.Key);
+			bool bCreated = CreateField(Context, *Field.Key);
 			V_DIE_UNLESS(bCreated);
 			Verse::FOpResult Result = SetField(Context, *Field.Key, Field.Value.Get());
 			V_DIE_UNLESS(Result.IsReturn());

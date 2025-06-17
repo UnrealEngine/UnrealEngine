@@ -1044,7 +1044,7 @@ VValue VClass::ConstructNativeDefaultObject(FRunningContext Context)
 		VShape* Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
 		for (auto It = Shape->CreateFieldsIterator(); It; ++It)
 		{
-			if (It->Value.IsProperty() && Wrapper.IsFieldCreated(Context, *It->Key))
+			if (It->Value.IsProperty() && Wrapper.IsFieldCreated(It->Value.UProperty->GetIndexInOwner()))
 			{
 				VerseClass->PropertiesWrittenByInitCDO.Add(It->Value.UProperty);
 			}

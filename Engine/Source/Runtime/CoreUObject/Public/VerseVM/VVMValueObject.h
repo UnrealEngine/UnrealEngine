@@ -19,7 +19,7 @@ struct VValueObject : VObject
 	/// Allocate a new object with the given shape, populated with placeholders
 	static VValueObject& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
 
-	bool CreateField(const VUniqueString& Name);
+	bool CreateField(FAllocationContext Context, const VUniqueString& Name);
 
 protected:
 	friend class FInterpreter;

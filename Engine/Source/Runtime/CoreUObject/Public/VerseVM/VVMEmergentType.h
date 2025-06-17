@@ -3,15 +3,17 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VVMCell.h"
-#include "VVMEmergentTypeCreator.h"
-#include "VVMGlobalHeapPtr.h"
+#include "VerseVM/VVMBitMap.h"
+#include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMEmergentTypeCreator.h"
+#include "VerseVM/VVMGlobalHeapPtr.h"
 #include <new>
 
 namespace Verse
 {
 struct VShape;
 struct VType;
+struct VMap;
 
 struct VEmergentType final : VCell
 {
@@ -22,6 +24,12 @@ struct VEmergentType final : VCell
 	TWriteBarrier<VEmergentType> MeltTransition;
 	VCppClassInfo* CppClassInfo = nullptr;
 
+	// We use this to track what fields have been created for objects
+	VBitMap CreatedFields;
+
+	// A cache of types made when calling `MarkFieldAsCreated`
+	TWriteBarrier<VMap> CachedFieldTransitions;
+
 	static VEmergentType* New(FAllocationContext Context, VType* Type, VCppClassInfo* CppClassInfo)
 	{
 		return new (Context.AllocateEmergentType(sizeof(VEmergentType))) VEmergentType(Context, VEmergentTypeCreator::EmergentTypeForEmergentType.Get(), Type, CppClassInfo);
@@ -30,6 +38,11 @@ struct VEmergentType final : VCell
 	static VEmergentType* New(FAllocationContext Context, VShape* InShape, VType* Type, VCppClassInfo* CppClassInfo)
 	{
 		return new (Context.AllocateEmergentType(sizeof(VEmergentType))) VEmergentType(Context, InShape, VEmergentTypeCreator::EmergentTypeForEmergentType.Get(), Type, CppClassInfo);
+	}
+
+	static VEmergentType* New(FAllocationContext Context, const VEmergentType* Other, const VBitMap* InCreatedFields)
+	{
+		return new (Context.AllocateEmergentType(sizeof(VEmergentType))) VEmergentType(Context, Other, InCreatedFields);
 	}
 
 	VEmergentType& GetOrCreateMeltTransition(FAllocationContext Context)
@@ -51,12 +64,18 @@ struct VEmergentType final : VCell
 		return EmergentType.Shape.Get() == InShape && EmergentType.Type.Get() == Type && EmergentType.CppClassInfo == CppClassInfo;
 	}
 
+	static bool Equals(FAllocationContext Context, const VEmergentType& EmergentType, const VEmergentType* Other, const VBitMap* InCreatedFields);
+
 	friend uint32 GetTypeHash(const VEmergentType& EmergentType)
 	{
 		uint32 Hash = HashCombineFast(::GetTypeHash(EmergentType.Shape.Get()), ::GetTypeHash(EmergentType.Type.Get()));
 		Hash = HashCombineFast(Hash, ::GetTypeHash(EmergentType.CppClassInfo));
+		Hash = HashCombineFast(Hash, GetTypeHash(EmergentType.CreatedFields));
 		return Hash;
 	}
+
+	COREUOBJECT_API bool IsFieldCreated(uint32 FieldIndex);
+	COREUOBJECT_API VEmergentType* MarkFieldAsCreated(FAllocationContext Context, uint32 FieldIndex);
 
 	// Emergent types are not serialized; this also prevents them from being recorded.
 	static constexpr bool SerializeIdentity = false;
@@ -90,13 +109,9 @@ private:
 	{
 	}
 
-	VEmergentType(FAllocationContext Context, VShape* InShape, VEmergentType* EmergentType, VType* InType, VCppClassInfo* InCppClassInfo)
-		: VCell(Context, EmergentType)
-		, Shape(Context, InShape)
-		, Type(Context, InType)
-		, CppClassInfo(InCppClassInfo)
-	{
-	}
+	VEmergentType(FAllocationContext Context, VShape* InShape, VEmergentType* EmergentType, VType* InType, VCppClassInfo* InCppClassInfo);
+
+	VEmergentType(FAllocationContext Context, const VEmergentType* Other, const VBitMap* InCreatedFields);
 };
 
 }; // namespace Verse

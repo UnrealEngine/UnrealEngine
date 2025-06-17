@@ -686,13 +686,15 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 		Context.EnterVM([&] {
 			Verse::VNativeConstructorWrapper& WrappedObject = Verse::VNativeConstructorWrapper::New(Context, *InObj);
 			Verse::VShape& ClassShape = Shape.Get(Context).StaticCast<Verse::VShape>();
+			Verse::VBitMap CreatedFields(Context, Verse::VNativeConstructorWrapper::GetNumProperties(ClassShape));
 			for (auto It = ClassShape.CreateFieldsIterator(); It; ++It)
 			{
 				if (It->Value.IsProperty())
 				{
-					WrappedObject.MarkFieldAsCreated(Context, *It->Key);
+					CreatedFields.SetBit(Context, It->Value.UProperty->GetIndexInOwner());
 				}
 			}
+			WrappedObject.SetEmergentType(Context, Verse::VEmergentType::New(Context, WrappedObject.GetEmergentType(), &CreatedFields));
 			OpResult = Class->GetConstructor().InvokeWithSelf(Context, Verse::VValue(WrappedObject), {/*SkipSupers = */ {}, /*SkipBlocks = */ {}});
 		});
 	});

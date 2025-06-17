@@ -230,7 +230,7 @@ TOptional<VValue> VNativeRef::GetStruct(FAllocationContext Context, const void* 
 		VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);
 		for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
 		{
-			bool bCreated = ValueStruct.CreateField(*ShapeEntry->Key);
+			bool bCreated = ValueStruct.CreateField(Context, *ShapeEntry->Key);
 			V_DIE_UNLESS(bCreated);
 			V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
 			FOpResult Value = VNativeRef::Get(Context, Data, ShapeEntry->Value.UProperty);

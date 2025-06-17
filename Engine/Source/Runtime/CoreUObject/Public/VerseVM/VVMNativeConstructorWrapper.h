@@ -3,6 +3,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "VerseVM/VVMBitMap.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMMap.h"
@@ -13,15 +14,14 @@ struct VUniqueString;
 struct VNativeStruct;
 
 /*
-  This is a wrapper around a native object for us to know what fields have been initialized or not in the object.
-  We only need this for native objects. For pure-Verse objects, we rely on checking if the `VValue` itself in the
-  object is/isn't initialized. But native objects don't always have a 1:1 `VObject` representation, and the data
-  lives in the `UObject` itself, so that approach doesn't work.
+  This is a wrapper around a native object for us to know what fields have been initialized or not in the object. Why?
+  - For pure-Verse objects, we rely on our emergent type to track field initialization and can directly store placeholders for uninitialized fields.
+  - Native objects don't have an emergent type and since the data lives in the `UObject` itself we can't directly store placeholders for unintialized fields.
 
-  To handle this, we wrap native objects in a `VNativeConstructorWrapper` object that contains a bitmap of the fields
-  initialized instead, and keep track of the fields that way instead. When we are done with archetype construction, we
-  unwrap the native object using a special opcode and return it as part of `NewObject`, and let the wrapper object get
-  GC'ed during the next collection.
+  To handle this, we wrap native objects in a `VNativeConstructorWrapper` object uses its emergent types bitmap of the fields
+  created and placeholders for self/fields used before they are created. When we are done with archetype construction,
+  we unify any placeholders then unwrap the native object using a special opcode and return it as part of `NewObject`.
+  The wrapper object then gets GC'ed during the next collection.
 
   By convention, non-native Verse objects are not wrapped; the unwrap opcode just no-ops and returns the
   object itself when it encounters it (this is so we can avoid allocating an extra wrapper object in the common
@@ -43,32 +43,66 @@ struct VNativeConstructorWrapper : VCell
 
 	bool CreateField(FAllocationContext Context, VUniqueString& FieldName);
 
-	/// Record that the field has already been initialized, bypassing CreateField.
-	void MarkFieldAsCreated(FAllocationContext Context, VUniqueString& FieldName);
-
-	bool IsFieldCreated(FAllocationContext Context, VUniqueString& FieldName)
+	bool IsFieldCreated(uint32 FieldIndex)
 	{
-		return !FieldsCreated->Find(Context, FieldName).IsUninitialized();
+		return GetEmergentType()->IsFieldCreated(FieldIndex);
+	}
+
+	VValue UnifyFieldPlaceholder(FAllocationContext Context, VUniqueString& FieldName)
+	{
+		if (!FieldPlaceholders)
+		{
+			return VValue();
+		}
+		VValue Placeholder = FieldPlaceholders->Find(Context, VInt(GetFieldIndex(Context, FieldName)));
+		return Placeholder.Follow().IsPlaceholder() ? Placeholder : VValue();
+	}
+
+	// If `FieldName` is that of an uncreated field, returns an existing/new placeholder for it
+	VValue LoadFieldPlaceholder(FAllocationContext Context, VUniqueString& FieldName)
+	{
+		int32 FieldIndex = GetFieldIndex(Context, FieldName);
+		if (FieldIndex == -1 || IsFieldCreated(FieldIndex))
+		{
+			return VValue();
+		}
+
+		if (!FieldPlaceholders)
+		{
+			FieldPlaceholders.Set(Context, VMapBase::New<VMap>(Context, 1));
+		}
+
+		VValue Placeholder = FieldPlaceholders->Find(Context, VInt(FieldIndex));
+		if (!Placeholder)
+		{
+			Placeholder = VValue::Placeholder(VPlaceholder::New(Context, 0));
+			FieldPlaceholders->Add(Context, VInt(FieldIndex), Placeholder);
+		}
+		return Placeholder;
 	}
 
 	VValue WrappedObject() const;
 
-private:
-	VNativeConstructorWrapper(FAllocationContext Context, VNativeStruct& NativeStruct);
-	VNativeConstructorWrapper(FAllocationContext Context, UObject& UEObject);
+	/// Placeholder for self that we pass to anything attempting to unwrap this before its fully created
+	VRestValue SelfPlaceholder;
 
 	static uint32 GetNumProperties(VShape& Shape);
 
-	void InitializeField(FAllocationContext Context, VUniqueString& FieldName);
+private:
+	// returns:
+	//  the index of the field if its created
+	//  -1 if its not a field
+	//  -2 if its an uncreated field
+	int32 GetFieldIndex(FAllocationContext Context, VUniqueString& FieldName);
+
+	VNativeConstructorWrapper(FAllocationContext Context, VNativeStruct& NativeStruct);
+	VNativeConstructorWrapper(FAllocationContext Context, UObject& UEObject);
 
 	/// This should either be a `VNativeStruct`/`UObject` wrapped in a `VValue`.
 	TWriteBarrier<VValue> NativeObject;
 
-	/// If the entry does not yet exist in the map, the field is considered uninitialized, and vice versa, regardless of what
-	/// value is associated with the entry.
-	// TODO: For now, this is a set of the fields that are already initialized. Eventually this should just be a bitmap that is
-	// key-ed off the fields' offset indices in the object.
-	TWriteBarrier<VMapBase> FieldsCreated;
+	/// A map of indexes to placeholders tracking lenient uses of our wrapped object
+	TWriteBarrier<VMapBase> FieldPlaceholders;
 
 	friend class FInterpreter;
 };

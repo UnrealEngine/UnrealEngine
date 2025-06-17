@@ -1554,6 +1554,10 @@ class FInterpreter
 
 	// TODO (SOL-5813) : Optimize melt to start at the value it suspended on rather
 	// than re-doing the entire melt Op again which is what we do currently.
+	//
+	// When we implement FOX we need to examine whether this should thread effects
+	// Currently we leave it un-ordered as we use it in conjunction with `InitializeVar`
+	// for class construction which doesn't want to suspend on the effect token.
 	template <typename OpType>
 	FOpResult MeltImpl(OpType& Op)
 	{
@@ -2323,15 +2327,21 @@ class FInterpreter
 	{
 		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
+		VUniqueString& FieldName = *Op.Name.Get();
 
 		// NOTE: (yiliang.siew) We handle both the case where the native operand may be wrapped or not.
 		// It would be wrapped if we tried to load a field during construction. (i.e. in a `block` of a constructor.)
-		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); ObjectWrapper)
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); Wrapper)
 		{
-			ObjectOperand = ObjectWrapper->WrappedObject();
+			ObjectOperand = Wrapper->WrappedObject();
+			V_DIE_UNLESS(ObjectOperand.IsUObject() || ObjectOperand.IsCellOfType<VNativeStruct>());
+			if (VValue Placeholder = Wrapper->LoadFieldPlaceholder(Context, FieldName))
+			{
+				DEF(Op.Dest, Placeholder);
+				return {FOpResult::Return};
+			}
 		}
 
-		VUniqueString& FieldName = *Op.Name.Get();
 		if (VObject* Object = ObjectOperand.DynamicCast<VObject>(); Object) // Handles both `VValueObject`s and `VNativeStruct`s.
 		{
 			VCell& Cell = ObjectOperand.AsCell();
@@ -2529,10 +2539,15 @@ class FInterpreter
 		VValue ValueOperand = GetOperand(Op.Value);
 
 		VValue UnwrappedObject = ObjectOperand;
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); Wrapper)
 		{
 			UnwrappedObject = Wrapper->WrappedObject();
 			V_DIE_UNLESS(UnwrappedObject.IsUObject() || UnwrappedObject.IsCellOfType<VNativeStruct>());
+			if (VValue Placeholder = Wrapper->UnifyFieldPlaceholder(Context, FieldName))
+			{
+				// Unify the field placeholder with the ValueOperand we are going to set ourselves to
+				DEF(Placeholder, ValueOperand);
+			}
 		}
 
 		bool bSucceeded = false;
@@ -2629,11 +2644,18 @@ class FInterpreter
 		VValue ValueOperand = GetOperand(Op.Value);
 
 		VValue UnwrappedObject = ObjectOperand;
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>();
+		if (Wrapper)
 		{
 			UnwrappedObject = Wrapper->WrappedObject();
 			V_DIE_UNLESS(UnwrappedObject.IsUObject() || UnwrappedObject.IsCellOfType<VNativeStruct>());
 		}
+
+		// Note: For VNativeRef's we are unifying after we set the value as
+		// we have no way to split-up setting the VNativeRef and Unifying its value atm
+		auto UnifyFieldPlaceholder = [this, &Wrapper, &FieldName]() -> VValue {
+			return Wrapper ? Wrapper->UnifyFieldPlaceholder(Context, FieldName) : VValue();
+		};
 
 		bool bSucceeded = false;
 		if (VObject* Object = UnwrappedObject.DynamicCast<VObject>())
@@ -2660,6 +2682,10 @@ class FInterpreter
 					checkSlow(Object->IsA<VNativeStruct>());
 					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object->GetData(*EmergentType->CppClassInfo), Field->UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
+					if (VValue Placeholder = UnifyFieldPlaceholder())
+					{
+						DEF(Placeholder, VNativeRef::New(Context, &Object->StaticCast<VNativeStruct>(), Field->UProperty));
+					}
 					bSucceeded = true;
 					break;
 				}
@@ -2669,6 +2695,10 @@ class FInterpreter
 					checkSlow(Object->IsA<VNativeStruct>());
 					VVar& Var = VVar::New(Context);
 					Var.SetNonTransactionally(Context, ValueOperand);
+					if (VValue Placeholder = UnifyFieldPlaceholder())
+					{
+						DEF(Placeholder, Var);
+					}
 					bSucceeded = Def(*Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), Var);
 					break;
 				}
@@ -2691,6 +2721,10 @@ class FInterpreter
 				{
 					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, NativeObject, Field->UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
+					if (VValue Placeholder = UnifyFieldPlaceholder())
+					{
+						DEF(Placeholder, VNativeRef::New(Context, NativeObject, Field->UProperty));
+					}
 					bSucceeded = true;
 					break;
 				}
@@ -2699,6 +2733,10 @@ class FInterpreter
 				{
 					VVar& Var = VVar::New(Context);
 					Var.SetNonTransactionally(Context, ValueOperand);
+					if (VValue Placeholder = UnifyFieldPlaceholder())
+					{
+						DEF(Placeholder, Var);
+					}
 
 					VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(NativeObject);
 					if (LIKELY(Slot.CanDefQuickly()) && GUObjectArray.IsDisregardForGC(NativeObject))
@@ -2814,7 +2852,7 @@ class FInterpreter
 		}
 		else if (VValueObject* Object = ObjectOperand.DynamicCast<VValueObject>())
 		{
-			if (Object->CreateField(FieldName))
+			if (Object->CreateField(Context, FieldName))
 			{
 				DEF(Op.Dest, VValue());
 			}
@@ -2840,6 +2878,18 @@ class FInterpreter
 
 		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
+			if (Op.bIsConstructing)
+			{
+				// We can't pass ourselves in as `self` until we are fully created, so pass in a placeholder for self instead
+				DEF(Op.Dest, Wrapper->SelfPlaceholder.Get(Context));
+				return FOpResult{FOpResult::Return};
+			}
+			else if (Wrapper->SelfPlaceholder.Get(Context).IsPlaceholder())
+			{
+				// unify our self placeholder if we have one as we are done constructing
+				DEF(Wrapper->SelfPlaceholder, Wrapper->WrappedObject());
+			}
+
 			DEF(Op.Dest, Wrapper->WrappedObject());
 		}
 		else if (VObject* VerseObject = ObjectOperand.DynamicCast<VObject>())
@@ -2856,7 +2906,6 @@ class FInterpreter
 		}
 		// The wrapper object should naturally get GC'ed after this in the next cycle, since it's only referenced when
 		// we first create the native object.
-
 		return FOpResult{FOpResult::Return};
 	}
 
@@ -3261,7 +3310,7 @@ class FInterpreter
 
 				OP(Query)
 
-				OP_IMPL_THREAD_EFFECTS(Melt)
+				OP(Melt)
 				OP_IMPL_THREAD_EFFECTS(Freeze)
 
 				OP_IMPL_THREAD_EFFECTS(VarGet)
@@ -3917,7 +3966,7 @@ class FInterpreter
 
 						OP(Query)
 
-						OP_IMPL_THREAD_EFFECTS(Melt)
+						OP(Melt)
 						OP_IMPL_THREAD_EFFECTS(Freeze)
 
 						OP_IMPL_THREAD_EFFECTS(VarGet)

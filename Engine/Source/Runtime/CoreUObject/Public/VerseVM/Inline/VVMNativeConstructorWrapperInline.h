@@ -10,22 +10,24 @@
 
 namespace Verse
 {
-inline void VNativeConstructorWrapper::InitializeField(FAllocationContext Context, VUniqueString& FieldName)
+
+inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, VUniqueString& FieldName)
 {
-	if (VNativeStruct* NativeStruct = WrappedObject().DynamicCast<VNativeStruct>())
+	if (VNativeStruct* NativeStruct = WrappedObject().template DynamicCast<VNativeStruct>())
 	{
-		VEmergentType* EmergentType = NativeStruct->GetEmergentType();
-		if (VShape* Shape = EmergentType->Shape.Get())
+		if (VShape* Shape = NativeStruct->GetEmergentType()->Shape.Get())
 		{
 			const VShape::VEntry* Field = Shape->GetField(FieldName);
 			if (Field->IsProperty())
 			{
-				Field->UProperty->InitializeValue_InContainer(NativeStruct->GetData(*EmergentType->CppClassInfo));
+				if (IsFieldCreated(Field->UProperty->GetIndexInOwner()))
+				{
+					return false;
+				}
+				Field->UProperty->InitializeValue_InContainer(NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo));
+				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, Field->UProperty->GetIndexInOwner()));
+				return true;
 			}
-		}
-		else
-		{
-			V_DIE("Cannot initialize a field of an imported struct");
 		}
 	}
 	else if (UObject* UEObject = WrappedObject().ExtractUObject(); UEObject)
@@ -36,31 +38,47 @@ inline void VNativeConstructorWrapper::InitializeField(FAllocationContext Contex
 			const VShape::VEntry* Field = Shape.GetField(FieldName);
 			if (Field->IsProperty())
 			{
+				if (IsFieldCreated(Field->UProperty->GetIndexInOwner()))
+				{
+					return false;
+				}
 				Field->UProperty->InitializeValue_InContainer(UEObject);
+				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, Field->UProperty->GetIndexInOwner()));
+				return true;
 			}
 		}
-		else
-		{
-			V_DIE("Cannot initialize a field of an imported class");
-		}
 	}
-}
-
-inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, VUniqueString& FieldName)
-{
-	VValue Entry = FieldsCreated->Find(Context, FieldName);
-	if (Entry.IsUninitialized())
-	{
-		MarkFieldAsCreated(Context, FieldName);
-		InitializeField(Context, FieldName);
-		return true;
-	}
+	V_DIE("Could not create field for imported class/struct!");
 	return false;
 }
 
-inline void VNativeConstructorWrapper::MarkFieldAsCreated(FAllocationContext Context, VUniqueString& FieldName)
+inline int32 VNativeConstructorWrapper::GetFieldIndex(FAllocationContext Context, VUniqueString& FieldName)
 {
-	FieldsCreated->Add(Context, FieldName, GlobalTrue());
+	if (VNativeStruct* NativeStruct = WrappedObject().DynamicCast<VNativeStruct>())
+	{
+		VEmergentType* EmergentType = NativeStruct->GetEmergentType();
+		if (VShape* Shape = EmergentType->Shape.Get())
+		{
+			const VShape::VEntry* Field = Shape->GetField(FieldName);
+			if (Field->IsProperty())
+			{
+				return Field->UProperty->GetIndexInOwner();
+			}
+		}
+	}
+	else if (UObject* UEObject = WrappedObject().ExtractUObject(); UEObject)
+	{
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject->GetClass()))
+		{
+			VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
+			const VShape::VEntry* Field = Shape.GetField(FieldName);
+			if (Field->IsProperty())
+			{
+				return Field->UProperty->GetIndexInOwner();
+			}
+		}
+	}
+	return -1;
 }
 
 inline VValue VNativeConstructorWrapper::WrappedObject() const

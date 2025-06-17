@@ -114,6 +114,30 @@ struct VHeapInt final : VHeapValue
 	static void SerializeLayout(FAllocationContext Context, VHeapInt*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
+	enum class InitializationType
+	{
+		None,
+		WithZero
+	};
+	void Initialize(InitializationType);
+	void SetDigit(const uint32 Index, Digit Value); // Use only when initializing.
+	static VHeapInt* CreateWithLength(FAllocationContext, uint32 length);
+	static VHeapInt* Copy(FAllocationContext, const VHeapInt& X);
+	inline Digit* DataStorage()
+	{
+		return Digits;
+	}
+
+	// The maximum length that the current implementation supports would be
+	// MaxInt / DigitBits. However, we use A lower limit for now, because
+	// raising it later is easier than lowering it.
+	// Support up to 1 million bits.
+	static constexpr unsigned BitsPerByte = 8;
+	static constexpr unsigned DigitBits = sizeof(Digit) * BitsPerByte;
+	static constexpr unsigned MaxLengthBits = 1024 * 1024;
+	static constexpr unsigned MaxLength = MaxLengthBits / DigitBits;
+	static_assert(MaxLengthBits % DigitBits == 0);
+
 private:
 	explicit VHeapInt(FAllocationContext Context, uint32 NumWords)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
@@ -121,37 +145,18 @@ private:
 	{
 	}
 
-	enum class InitializationType
-	{
-		None,
-		WithZero
-	};
-	void Initialize(InitializationType);
-
-	static VHeapInt* CreateWithLength(FAllocationContext, uint32 length);
 	COREUOBJECT_API static VHeapInt* CreateFrom(FAllocationContext, int64 Value);
 	static VHeapInt* CreateWithDigits(FAllocationContext, bool Sign, TArrayView<Digit> Digits);
 
 	void SetSign(bool NewSign) { Sign = NewSign; }
 
-	void SetDigit(const uint32 Index, Digit Value); // Use only when initializing.
 	VHeapInt* RightTrim(FAllocationContext);
 
 	static VHeapInt* CreateFromImpl(FAllocationContext, uint64 Value, bool sign);
 
-	static constexpr unsigned BitsPerByte = 8;
-	static constexpr unsigned DigitBits = sizeof(Digit) * BitsPerByte;
 	static constexpr unsigned HalfDigitBits = DigitBits / 2;
 	static constexpr Digit HalfDigitMask = (1ull << HalfDigitBits) - 1;
 	static constexpr int MaxInt = 0x7FFFFFFF;
-
-	// The maximum length that the current implementation supports would be
-	// MaxInt / DigitBits. However, we use A lower limit for now, because
-	// raising it later is easier than lowering it.
-	// Support up to 1 million bits.
-	static constexpr unsigned MaxLengthBits = 1024 * 1024;
-	static constexpr unsigned MaxLength = MaxLengthBits / DigitBits;
-	static_assert(MaxLengthBits % DigitBits == 0);
 
 	static ComparisonResult AbsoluteCompare(const VHeapInt& X, const VHeapInt& Y);
 	static ComparisonResult AbsoluteCompare(const VHeapInt&, Digit);
@@ -161,8 +166,6 @@ private:
 	static Digit DigitAdd(Digit A, Digit B, Digit& Carry);
 	static Digit DigitSub(Digit A, Digit B, Digit& Borrow);
 	static Digit DigitMul(Digit A, Digit B, Digit& High);
-
-	static VHeapInt* Copy(FAllocationContext, const VHeapInt& X);
 
 	static VHeapInt* AbsoluteAdd(FAllocationContext, VHeapInt& X, VHeapInt& Y, bool ResultSign);
 	static VHeapInt* AbsoluteSub(FAllocationContext, VHeapInt& X, VHeapInt& Y, bool ResultSign);
@@ -185,11 +188,6 @@ private:
 	inline static bool ProductGreaterThan(Digit Factor1, Digit Factor2, Digit High, Digit Low);
 
 	static void InternalMultiplyAdd(const VHeapInt& Source, Digit Factor, Digit Summand, uint32 N, VHeapInt* Result);
-
-	inline Digit* DataStorage()
-	{
-		return Digits;
-	}
 
 	inline const Digit* DataStorage() const
 	{

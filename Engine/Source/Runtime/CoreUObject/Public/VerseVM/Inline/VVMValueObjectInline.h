@@ -5,6 +5,8 @@
 
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
+#include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMValueObject.h"
 
 namespace Verse
@@ -29,20 +31,18 @@ inline VValueObject::VValueObject(FAllocationContext Context, VEmergentType& InE
 	const uint64 NumIndexedFields = InEmergentType.Shape->NumIndexedFields;
 	for (uint64 Index = 0; Index < NumIndexedFields; ++Index)
 	{
-		// NOTE: (yiliang.siew) We are allocating this uninitialized since we need to rely on the invariant of
-		// checking "is this field uninitialized" rather than "is this field a root" when determining the shape
-		// of the object.
-		new (&Data[Index]) VRestValue();
+		// We map whether this field has been created in the emergent shape
+		new (&Data[Index]) VRestValue(0);
 	}
 }
 
-inline bool VValueObject::CreateField(const VUniqueString& Name)
+inline bool VValueObject::CreateField(FAllocationContext Context, const VUniqueString& Name)
 {
 	// TODO: (yiliang.siew) In the future, when the emergent type cache is not limited to the class, this will also need
 	// to consider the type of the field, not just the name of the field itself, because a field being checked if it's
 	// in the shape versus in the object should not be considered the same field when checking if it's already been
 	// initialized.
-	const VEmergentType* EmergentType = GetEmergentType();
+	VEmergentType* EmergentType = GetEmergentType();
 	V_DIE_UNLESS(EmergentType);
 	const VShape* Shape = EmergentType->Shape.Get();
 	V_DIE_UNLESS(Shape);
@@ -58,11 +58,9 @@ inline bool VValueObject::CreateField(const VUniqueString& Name)
 	}
 	else if (Field->Type == EFieldType::Offset) // Field data lives in the object
 	{
-		// For a `VValueObject` this should have been an uninitialized `VRestValue` when the object was first created.
-		VRestValue& Datum = GetFieldData(*EmergentType->CppClassInfo)[Field->Index];
-		if (Datum.IsUninitialized())
+		if (!EmergentType->IsFieldCreated(Field->Index))
 		{
-			Datum.Reset(0); // Reset to be a root placeholder so that it can be unified with now that the field is created.
+			SetEmergentType(Context, EmergentType->MarkFieldAsCreated(Context, Field->Index));
 			return true;
 		}
 		else

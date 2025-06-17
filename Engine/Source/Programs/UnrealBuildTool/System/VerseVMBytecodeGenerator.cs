@@ -912,7 +912,6 @@ namespace UnrealBuildTool
 			Inst("Melt")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Value", Role.Use)
-				.CapturesEffectToken()
 				.Suspends();
 
 			Inst("Length")
@@ -1070,6 +1069,7 @@ namespace UnrealBuildTool
 			Inst("UnwrapNativeConstructorWrapper")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)
+				.Const("bIsConstructing", "bool")
 				.Suspends();
 
 			Inst("NewScope")
