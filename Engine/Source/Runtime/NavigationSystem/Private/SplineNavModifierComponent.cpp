@@ -102,7 +102,11 @@ void USplineNavModifierComponent::GetNavigationData(FNavigationRelevantData& Dat
 		}
 
 		// From the tube construct a convex hull whose volume will be used to mark the nav mesh with the selected AreaClass
-		const FAreaNavModifier NavModifier(Tube, ENavigationCoordSystem::Type::Unreal, ComponentTransform, AreaClass);
+		FAreaNavModifier NavModifier(Tube, ENavigationCoordSystem::Type::Unreal, ComponentTransform, AreaClass);
+		if (AreaClassToReplace)
+		{
+			NavModifier.SetAreaClassToReplace(AreaClassToReplace);
+		}
 		Data.Modifiers.Add(NavModifier);
 
 		PrevIndex = SubdivisionIndex;
