@@ -41,6 +41,8 @@
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
 #include "Misc/UObjectToken.h"
+#include "PackageTools.h"
+#include "BlueprintCompilationManager.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -49,6 +51,9 @@ namespace UE::MetaHuman::Private
 	static void SavePackageDirect(TNotNull<UObject*> InObject)
 	{
 		UPackage* Package = InObject->GetPackage();
+
+		// Wait for the package to fully load
+		Package->ConditionalPostLoad();
 
 		const FString PackageFilename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
 
@@ -296,6 +301,77 @@ namespace UE::MetaHuman::Private
 		UE::MetaHuman::Private::RemovePathTracingQualitySwitches(TargetObject);
 		UE::MetaHuman::Private::SavePackageDirect(TargetObject);
 	}
+
+	// Adds the UEFN MH Component to the input BP, and set its properties from the input base MH Component
+	static void AddUEFNMetaHumanComponent(
+		TNotNull<const UMetaHumanComponentBase*> MetaHumanComponentBase, 
+		const FSubobjectDataHandle& ParentHandle, 
+		TNotNull<UBlueprint*> Blueprint, 
+		int32 BodyLODThreshold)
+	{
+		USubobjectDataSubsystem* SubobjectDataSubsystem = USubobjectDataSubsystem::Get();
+		if (!SubobjectDataSubsystem)
+		{
+			return;
+		}
+
+		// Create a class that replicates the MetaHumanComponent for UEFN. This will then be added to the blueprint to be loaded by UEFN
+		UPackage* MetaHumanUEFNRuntimePackage = CreatePackage(TEXT("/Script/MetaHumanUEFNRuntime"));
+		UClass* MetaHumanComponentUEFNClass = NewObject<UClass>(MetaHumanUEFNRuntimePackage, TEXT("MetaHumanComponent"), RF_Public);
+
+		// Prevent the object from being deleted while we edit the blueprint
+		TGCObjectsScopeGuard GCGuard{ TArray<const UObject*>{ MetaHumanComponentBase, MetaHumanComponentUEFNClass } };
+
+		// The MetaHuman Component Base will be used as the template for the UEFN component class
+		UClass* MetaHumanComponentBaseClass = UMetaHumanComponentBase::StaticClass();
+
+		MetaHumanComponentUEFNClass->SetSuperStruct(MetaHumanComponentBaseClass);
+		MetaHumanComponentUEFNClass->ClassConfigName = MetaHumanComponentBaseClass->ClassConfigName;
+		MetaHumanComponentUEFNClass->ClassWithin = MetaHumanComponentBaseClass->ClassWithin;
+		MetaHumanComponentUEFNClass->ClassFlags |= CLASS_Hidden;
+		MetaHumanComponentUEFNClass->ClassConstructor = MetaHumanComponentBaseClass->ClassConstructor;
+		MetaHumanComponentUEFNClass->ClassVTableHelperCtorCaller = MetaHumanComponentBaseClass->ClassVTableHelperCtorCaller;
+		MetaHumanComponentUEFNClass->CppClassStaticFunctions = MetaHumanComponentBaseClass->CppClassStaticFunctions;
+		MetaHumanComponentUEFNClass->PropertyLink = MetaHumanComponentBaseClass->PropertyLink;
+
+		// Add an extra property for the BodyLODThreshold that is specific to the MetaHuman Component for UEFN
+		FIntProperty* BodyLODThresholdProperty = new FIntProperty(MetaHumanComponentUEFNClass, TEXT("BodyLODThreshold"), EObjectFlags::RF_NoFlags);
+		MetaHumanComponentUEFNClass->AddCppProperty(BodyLODThresholdProperty);
+		MetaHumanComponentUEFNClass->SetPropertiesSize(MetaHumanComponentBaseClass->PropertiesSize + sizeof(int32));
+
+		// Update the class
+		MetaHumanComponentUEFNClass->Bind();
+
+		// This is required for GC to work properly
+		MetaHumanComponentUEFNClass->StaticLink(true);
+		MetaHumanComponentUEFNClass->AssembleReferenceTokenStream();
+
+		FAddNewSubobjectParams Params;
+		Params.ParentHandle = ParentHandle;
+		Params.NewClass = MetaHumanComponentUEFNClass;
+		Params.BlueprintContext = Blueprint;
+
+		FText FailReason;
+		FSubobjectDataHandle NewHandle = SubobjectDataSubsystem->AddNewSubobject(Params, FailReason);
+
+		if (!NewHandle.IsValid() && !FailReason.IsEmptyOrWhitespace())
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("FailToAddMetaHumanUEFNComponent", "Failed to add MetaHuman Component for UEFN"))
+				->AddToken(FTextToken::Create(FailReason));
+		}
+		else
+		{
+			// Copy all the properties to the new object
+			const UMetaHumanComponentBase* NewMetaHumanComponent = NewHandle.GetData()->GetObject<UMetaHumanComponentBase>();
+			for (TFieldIterator<FProperty> PropertyIt(UMetaHumanComponentBase::StaticClass()); PropertyIt; ++PropertyIt)
+			{
+				FProperty* Property = *PropertyIt;
+				Property->CopyCompleteValue_InContainer((void*)NewMetaHumanComponent, MetaHumanComponentBase);
+			}
+
+			BodyLODThresholdProperty->SetValue_InContainer((void*)NewMetaHumanComponent, BodyLODThreshold);
+		}
+	}
 }
 
 UMetaHumanDefaultEditorPipelineUEFN::UMetaHumanDefaultEditorPipelineUEFN()
@@ -414,8 +490,9 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FStri
 
 	if (FoundHandle != nullptr)
 	{
-		FSubobjectDataHandle MetaHumanComponentUEHandle = *FoundHandle;
+		// If there a UE MetaHuman Component then it needs to be replaced by the UEFN MH Component
 
+		FSubobjectDataHandle MetaHumanComponentUEHandle = *FoundHandle;
 		if (MetaHumanComponentUEHandle.IsValid())
 		{
 			// Reference to the MetaHuman Component object to copy properties from
@@ -427,62 +504,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FStri
 				const int32 NumObjectsRemoved = SubobjectDataSubsystem->DeleteSubobject(SubobjectHandles[0], MetaHumanComponentUEHandle, Blueprint);
 				check(NumObjectsRemoved == 1);
 
-				// Create a class that replicates the MetaHumanComponent for UEFN. This will then be added to the blueprint to be loaded by UEFN
-				UPackage* MetaHumanUEFNRuntimePackage = CreatePackage(TEXT("/Script/MetaHumanUEFNRuntime"));
-				UClass* MetaHumanComponentUEFNClass = NewObject<UClass>(MetaHumanUEFNRuntimePackage, TEXT("MetaHumanComponent"), RF_Public);
-
-				// Prevent the object from being deleted while we edit the blueprint
-				TGCObjectsScopeGuard GCGuard{ TArray<const UObject*>{ MetaHumanComponentBase, MetaHumanComponentUEFNClass } };
-
-				// The MetaHuman Component Base will be used as the template for the UEFN component class
-				UClass* MetaHumanComponentBaseClass = UMetaHumanComponentBase::StaticClass();
-
-				MetaHumanComponentUEFNClass->SetSuperStruct(MetaHumanComponentBaseClass);
-				MetaHumanComponentUEFNClass->ClassConfigName = MetaHumanComponentBaseClass->ClassConfigName;
-				MetaHumanComponentUEFNClass->ClassWithin = MetaHumanComponentBaseClass->ClassWithin;
-				MetaHumanComponentUEFNClass->ClassFlags |= CLASS_Hidden;
-				MetaHumanComponentUEFNClass->ClassConstructor = MetaHumanComponentBaseClass->ClassConstructor;
-				MetaHumanComponentUEFNClass->ClassVTableHelperCtorCaller = MetaHumanComponentBaseClass->ClassVTableHelperCtorCaller;
-				MetaHumanComponentUEFNClass->CppClassStaticFunctions = MetaHumanComponentBaseClass->CppClassStaticFunctions;
-				MetaHumanComponentUEFNClass->PropertyLink = MetaHumanComponentBaseClass->PropertyLink;
-
-				// Add an extra property for the BodyLODThreshold that is specific to the MetaHuman Component for UEFN
-				FIntProperty* BodyLODThresholdProperty = new FIntProperty(MetaHumanComponentUEFNClass, TEXT("BodyLODThreshold"), EObjectFlags::RF_NoFlags);
-				MetaHumanComponentUEFNClass->AddCppProperty(BodyLODThresholdProperty);
-				MetaHumanComponentUEFNClass->SetPropertiesSize(MetaHumanComponentBaseClass->PropertiesSize + sizeof(int32));
-
-				// Update the class
-				MetaHumanComponentUEFNClass->Bind();
-
-				// This is required for GC to work properly
-				MetaHumanComponentUEFNClass->StaticLink(true);
-				MetaHumanComponentUEFNClass->AssembleReferenceTokenStream();
-
-				FAddNewSubobjectParams Params;
-				Params.ParentHandle = SubobjectHandles[0];
-				Params.NewClass = MetaHumanComponentUEFNClass;
-				Params.BlueprintContext = Blueprint;
-
-				FText FailReason;
-				FSubobjectDataHandle NewHandle = SubobjectDataSubsystem->AddNewSubobject(Params, FailReason);
-
-				if (!NewHandle.IsValid() && !FailReason.IsEmptyOrWhitespace())
-				{
-					FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("FailToAddMetaHumanUEFNComponent", "Failed to add MetaHuman Component for UEFN"))
-						->AddToken(FTextToken::Create(FailReason));
-				}
-				else
-				{
-					// Copy all the properties to the new object
-					const UMetaHumanComponentBase* NewMetaHumanComponent = NewHandle.GetData()->GetObject<UMetaHumanComponentBase>();
-					for (TFieldIterator<FProperty> PropertyIt(UMetaHumanComponentBase::StaticClass()); PropertyIt; ++PropertyIt)
-					{
-						FProperty* Property = *PropertyIt;
-						Property->CopyCompleteValue_InContainer((void*) NewMetaHumanComponent, MetaHumanComponentBase);
-					}
-
-					BodyLODThresholdProperty->SetValue_InContainer((void*) NewMetaHumanComponent, BodyLODThreshold);
-				}
+				UE::MetaHuman::Private::AddUEFNMetaHumanComponent(MetaHumanComponentBase, SubobjectHandles[0], Blueprint, BodyLODThreshold);
 			}
 		}
 
@@ -492,6 +514,71 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FStri
 		FBlueprintEditorUtils::RemoveGraphs(Blueprint, Graphs);
 
 		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+	}
+	else
+	{
+		// No UE MetaHuman Component, search if the BP contains UEFN MetaHuman Component
+		const FSubobjectDataHandle* FoundMHComponentUEFNHandle = SubobjectHandles.FindByPredicate(
+			[](const FSubobjectDataHandle& CandidateHandle)
+			{
+				if (FSubobjectData* SubobjectData = CandidateHandle.GetData())
+				{
+					if (const UActorComponent* TemplateComponent = SubobjectData->GetComponentTemplate())
+					{
+						return TemplateComponent->GetClass()->GetFName() == TEXT("MetaHumanComponent");
+					}
+				}
+
+				return false;
+			}
+		);
+
+		if (!FoundMHComponentUEFNHandle)
+		{
+			// Add the UEFN MH Component if not present, setting its properties from the UE MH Component of the input BP (i.e. default values for this pipeline)
+			
+			// Get the base component from the BP
+			const FString BlueprintShortName = FPackageName::GetShortName(InBlueprintPath);
+			UBlueprint* SourceBlueprint = Cast<UBlueprint>(TemplateClass->ClassGeneratedBy);
+
+			TArray<FSubobjectDataHandle> SourceBPSubobjectHandles;
+			SubobjectDataSubsystem->GatherSubobjectData(SourceBlueprint->GeneratedClass->GetDefaultObject(), SourceBPSubobjectHandles);
+
+			// Search for the UMetaHumanComponentUE handle in the source BP
+			FoundHandle = SourceBPSubobjectHandles.FindByPredicate(
+				[](const FSubobjectDataHandle& CandidateHandle)
+				{
+					if (FSubobjectData* SubobjectData = CandidateHandle.GetData())
+					{
+						if (const UActorComponent* TemplateComponent = SubobjectData->GetComponentTemplate())
+						{
+							return TemplateComponent->IsA<UMetaHumanComponentUE>();
+						}
+					}
+
+					return false;
+				}
+			);
+
+			if (FoundHandle != nullptr)
+			{
+				FSubobjectDataHandle MetaHumanComponentUEHandle = *FoundHandle;
+				if (MetaHumanComponentUEHandle.IsValid())
+				{
+					if (const UMetaHumanComponentBase* MetaHumanComponentBase = MetaHumanComponentUEHandle.GetData()->GetObject<UMetaHumanComponentBase>())
+					{
+						UE::MetaHuman::Private::AddUEFNMetaHumanComponent(MetaHumanComponentBase, SubobjectHandles[0], Blueprint, BodyLODThreshold);
+					}
+				}
+
+				// Remove all graphs from the blueprint to prevent validation issues in UEFN
+				TArray<UEdGraph*> Graphs;
+				Blueprint->GetAllGraphs(Graphs);
+				FBlueprintEditorUtils::RemoveGraphs(Blueprint, Graphs);
+
+				FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+			}
+		}
 	}
 
 	return Blueprint;
@@ -504,6 +591,10 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 		return false;
 	}
 
+	// Keep track of any objects in the assembly output that have been duplicated to the target UEFN project 
+	// This is typically for user created Skeletal Mesh assets assigned as clothing; Grooms & Outfit pipelines always generate new assets to unpack
+	TMap<UObject*, UObject*> DuplicatedRootObjects;
+
 	// Collect the dependencies of all objects in the assembly output and save both the assembly output and its dependencies to the UEFN project
 	// See FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter() for the UE reference implementation
 	{
@@ -515,7 +606,19 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 		const FInstancedStruct& AssemblyOutput = InCharacterInstance->GetAssemblyOutput();
 		FMetaHumanCharacterEditorBuild::CollectUObjectReferencesFromStruct(AssemblyOutput.GetScriptStruct(), AssemblyOutput.GetMemory(), RootObjects);
 
-		UnpackCommonDependencies(RootObjects, InCharacterInstance->GetMetaHumanCollection());
+		UnpackCommonDependencies(RootObjects, InCharacterInstance->GetMetaHumanCollection(), DuplicatedRootObjects);
+	}
+
+	// The BP update only replaces duplicated skeletal meshes, so check if there are any non Skeletal Meshes in the duplicated objects
+	// TODO: support more types of assets 
+	for (const TPair<UObject*, UObject*>& Pair : DuplicatedRootObjects)
+	{
+		if (Pair.Key == nullptr || !Pair.Key->IsA<USkeletalMesh>())
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Warning(LOCTEXT("UEFNExportWarning_InvalidDuplicateRootObject", 
+				"Assembly output contains user generated asset that is not of a Skeletal Mesh type and may fail exporting to the UEFN project."))
+				->AddToken(FUObjectToken::Create(Pair.Key));
+		}
 	}
 
 	if (!Super::UpdateActorBlueprint(InCharacterInstance, InBlueprint))
@@ -554,7 +657,16 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 
 			if (USkeletalMesh* SkeletalMesh = SkelMeshComponent->GetSkeletalMeshAsset())
 			{
+				// Replace with the duplicated object if needed
+				if (DuplicatedRootObjects.Contains(SkeletalMesh))
+				{
+					USkeletalMesh* OrigSkeletalMesh = SkeletalMesh;
+					SkeletalMesh = Cast<USkeletalMesh>(DuplicatedRootObjects[SkeletalMesh]);
+					SkelMeshComponent->SetSkeletalMeshAsset(SkeletalMesh);
+				}
+
 				// Check if the referenced skel mesh is mounted to the UEFN project
+				// NOTE: this check should never fail now that non mounted skel meshes are duplicated but leaving it as a fallback
 				if (!(SkeletalMesh->GetPackage() && FPackageName::GetPackageMountPoint(SkeletalMesh->GetPackage()->GetName(), /*InWithoutSlashes =*/ false).ToString() == MountingPoint))
 				{
 					// Invalid skeletal mesh package
@@ -680,7 +792,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMa
 	}
 }
 
-void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObject*> InRootObjects, TNotNull<const UMetaHumanCollection*> InCollection) const
+void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObject*> InRootObjects, TNotNull<const UMetaHumanCollection*> InCollection, TMap<UObject*, UObject*>& OutDuplicatedRootObjects) const
 {
 	// Similar implementation to FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter
 
@@ -716,12 +828,21 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 	TSet<UObject*> PluginDependencies;
 	TSet<UObject*> UnpackedDependencies;
 
-	// Select the packages of the objects that are in the plugin content
+	// Select the packages of the objects that are in the plugin content or in the user's project
 	Algo::CopyIf(AllAssetDependencies, PluginDependencies,
 		[](const UObject* Obj) -> bool
 		{
 			const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
-			return PackageRoot == UE_PLUGIN_NAME;
+			return PackageRoot == UE_PLUGIN_NAME
+					|| PackageRoot == TEXT("Game");
+		});
+
+	// Add any root objects that are not in the unpack folder, typically user generated, so that they are duplicated
+	Algo::CopyIf(InRootObjects, PluginDependencies,
+		[](const UObject* Obj) -> bool
+		{
+			const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
+			return PackageRoot == TEXT("Game");
 		});
 
 	// Select the packages of the objects that are in the plugin content
@@ -735,7 +856,12 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 		});
 
 	// Add the root objects to get the full array of everything unpacked by the assembly
-	UnpackedDependencies.Append(InRootObjects);
+	Algo::CopyIf(InRootObjects, UnpackedDependencies,
+		[UnpackFolder](const UObject* Obj) -> bool
+		{
+			const FString PackageName = Obj->GetPackage()->GetName();
+			return PackageName.StartsWith(UnpackFolder);
+		});
 
 	// Get the common dependencies path for UEFN export
 	const FString CommonFolderPath = MountingPoint / TEXT("MetaHumans/Common");
@@ -771,6 +897,18 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 
 			// Compile the blueprint to register the changes before saving
 			FKismetEditorUtilities::CompileBlueprint(DuplicatedAnimPreset, EBlueprintCompileOptions::SkipGarbageCollection);
+		}
+	}
+
+	// Update the output root objects that have been duplicated
+	for (UObject* RootObject : InRootObjects)
+	{
+		if (UObject** DuplicatedRootPtr = DuplicatedDependencies.Find(RootObject))
+		{
+			if (*DuplicatedRootPtr)
+			{
+				OutDuplicatedRootObjects.Add(RootObject, *DuplicatedRootPtr);
+			}
 		}
 	}
 
