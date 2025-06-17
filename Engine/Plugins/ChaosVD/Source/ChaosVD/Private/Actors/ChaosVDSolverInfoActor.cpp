@@ -68,7 +68,10 @@ void AChaosVDSolverInfoActor::UpdateFromNewGameFrameData(const FChaosVDGameFrame
 
 void AChaosVDSolverInfoActor::UpdateFromNewSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData)
 {
-	FindAndUpdateFromCorrectGameFrameData(InSolverFrameData);
+	if (!EnumHasAnyFlags(InSolverFrameData.GetAttributes(), EChaosVDSolverFrameAttributes::HasGTDataToReRoute))
+	{
+		FindAndUpdateFromCorrectGameFrameData(InSolverFrameData);
+	}
 
 	SetSimulationTransform(InSolverFrameData.SimulationTransform);
 	Super::UpdateFromNewSolverFrameData(InSolverFrameData);

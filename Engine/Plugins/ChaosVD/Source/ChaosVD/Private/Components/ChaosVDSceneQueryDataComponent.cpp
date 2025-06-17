@@ -33,6 +33,8 @@ void UChaosVDSceneQueryDataComponent::ProccessSQData(const TMap<int32, TSharedPt
 {
 	if (!RecordedQueriesByQueryID)
 	{
+		ClearSceneQuerySelection();
+		ClearData();
 		return;
 	}
 	

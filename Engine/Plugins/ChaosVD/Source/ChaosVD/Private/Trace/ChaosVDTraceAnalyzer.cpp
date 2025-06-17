@@ -45,7 +45,7 @@ void FChaosVDTraceAnalyzer::OnAnalysisEnd()
 
 void FChaosVDTraceAnalyzer::PushSimulatedSolverTrackForGTData(const UE::Trace::IAnalyzer::FOnEventContext& Context, const UE::Trace::IAnalyzer::FEventData& EventData)
 {
-	FChaosVDSolverFrameData NewFrameData;
+	FChaosVDSolverFrameData NewSimulatedSolverFrameData;
 
 	int32 CurrentGTTrackID = ChaosVDTraceProvider->GetCurrentGameThreadTrackID();
 	if (CurrentGTTrackID == INDEX_NONE)
@@ -54,29 +54,38 @@ void FChaosVDTraceAnalyzer::PushSimulatedSolverTrackForGTData(const UE::Trace::I
 		ChaosVDTraceProvider->SetCurrentGameThreadTrackID(CurrentGTTrackID);
 	}
 
-	NewFrameData.SolverID = CurrentGTTrackID;
-	NewFrameData.FrameCycle = EventData.GetValue<uint64>("Cycle");
-	NewFrameData.bIsKeyFrame = true;
-	NewFrameData.bIsResimulated = false;
-	NewFrameData.StartTime = Context.EventTime.AsSeconds(NewFrameData.FrameCycle);
+	NewSimulatedSolverFrameData.SolverID = CurrentGTTrackID;
+	NewSimulatedSolverFrameData.FrameCycle = EventData.GetValue<uint64>("Cycle");
+	NewSimulatedSolverFrameData.bIsKeyFrame = true;
+	NewSimulatedSolverFrameData.bIsResimulated = false;
+	NewSimulatedSolverFrameData.StartTime = Context.EventTime.AsSeconds(NewSimulatedSolverFrameData.FrameCycle);
 
 	static FString GeneratedStageName = TEXT("Stage 0");
-	NewFrameData.SolverSteps.AddDefaulted_GetRef().StepName = GeneratedStageName;
+	NewSimulatedSolverFrameData.SolverSteps.AddDefaulted_GetRef().StepName = GeneratedStageName;
 
-	NewFrameData.GetCustomData().GetOrAddDefaultData<FChaosVDGameFrameDataWrapper>()->FrameData = MakeShared<FChaosVDGameFrameData>();
+	TSharedPtr<FChaosVDGameFrameData> NewGameFrameData = MakeShared<FChaosVDGameFrameData>();
+	NewSimulatedSolverFrameData.GetCustomData().GetOrAddDefaultData<FChaosVDGameFrameDataWrapper>()->FrameData = NewGameFrameData;
 
-	NewFrameData.DebugFName = FName(TEXT("Additional Game Frame Data Track"));
+	if (TSharedPtr<FChaosVDGameFrameDataWrapperContext> FrameDataContext = NewGameFrameData->GetCustomDataHandler().GetOrAddDefaultData<FChaosVDGameFrameDataWrapperContext>())
+	{
+		for (const TPair<int32, int32>& RemappedID : ChaosVDTraceProvider->RemappedSolversIDs)
+		{
+			FrameDataContext->SupportedSolverIDs.Emplace(RemappedID.Value);
+		}
+	}
+
+	NewSimulatedSolverFrameData.DebugFName = FName(TEXT("Additional Game Frame Data Track"));
 	
-	NewFrameData.AddAttributes(EChaosVDSolverFrameAttributes::HasGTDataToReRoute);
+	NewSimulatedSolverFrameData.AddAttributes(EChaosVDSolverFrameAttributes::HasGTDataToReRoute);
 
 	{
 		if (FChaosVDSolverFrameData* PrevFrameData = ChaosVDTraceProvider->GetCurrentSolverFrame(CurrentGTTrackID))
 		{
-			PrevFrameData->EndTime = NewFrameData.StartTime;
+			PrevFrameData->EndTime = NewSimulatedSolverFrameData.StartTime;
 		}
 	}
 					
-	ChaosVDTraceProvider->StartSolverFrame(NewFrameData.SolverID, MoveTemp(NewFrameData));
+	ChaosVDTraceProvider->StartSolverFrame(NewSimulatedSolverFrameData.SolverID, MoveTemp(NewSimulatedSolverFrameData));
 }
 
 bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)

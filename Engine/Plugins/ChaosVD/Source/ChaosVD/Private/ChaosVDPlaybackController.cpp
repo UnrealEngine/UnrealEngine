@@ -1414,7 +1414,12 @@ void FChaosVDPlaybackController::UpdateSolverTracksData()
 		{
 			SolverTrackInfo = CreateTrackInfo();
 			// Solver frame tracks only holding GT Data, these should not be shown in the timeline controls UI
-			SolverTrackInfo->bCanShowTrackControls = !SolverIDPair.Value.IsEmpty() ? !EnumHasAnyFlags(SolverIDPair.Value[0].GetAttributes(), EChaosVDSolverFrameAttributes::HasGTDataToReRoute) : true;
+			// TODO: The following is being commented out because although the comment above is correct, we can end up with two or more source files whose game thread
+			// ticked at different rates. The main game frames timeline controls are populated from the first loaded file, therefore this means that if that recording had its GT ticking slower
+			// , when you scrub forward, the other GT tracks might skip multiple frames (correctly) but you will miss data without having anything in the UI telling you what happened.
+			// This will be addressed when we fully remove the game thread data tracks as unique type in the next release (UE-277464), but for now it means we need to keep these track timeline controls enabled
+			//SolverTrackInfo->bCanShowTrackControls = !SolverIDPair.Value.IsEmpty() ? !EnumHasAnyFlags(SolverIDPair.Value[0].GetAttributes(), EChaosVDSolverFrameAttributes::HasGTDataToReRoute) : true;
+			SolverTrackInfo->bCanShowTrackControls = true;
 			SolverTrackInfo->CurrentFrame = 0;
 			SolverTrackInfo->CurrentStage = 0;
 		}

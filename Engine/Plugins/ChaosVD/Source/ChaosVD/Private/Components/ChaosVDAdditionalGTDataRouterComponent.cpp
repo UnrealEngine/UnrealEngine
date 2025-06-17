@@ -19,11 +19,7 @@ void UChaosVDAdditionalGTDataRouterComponent::UpdateFromSolverFrameData(const FC
 		{
 			if (TSharedPtr<FChaosVDGameFrameDataWrapper> GTFrameDataWrapper = InSolverFrameData.GetCustomData().GetData<FChaosVDGameFrameDataWrapper>())
 			{
-				for (const TObjectPtr<AChaosVDDataContainerBaseActor>& DataContainerActor : CVDScene->GetDataContainerActorsView())
-				{
-					AChaosVDDataContainerBaseActor::FScopedGameFrameDataReRouting ScopedGTDataUpdate(DataContainerActor.Get());
-					DataContainerActor->UpdateFromNewGameFrameData(*GTFrameDataWrapper->FrameData);
-				}
+				CVDScene->OnSceneUpdated().AddUObject(this, &UChaosVDAdditionalGTDataRouterComponent::ApplyDelayedSolverFrameDataUpdate, GTFrameDataWrapper);
 			}
 		}
 	}
@@ -31,4 +27,52 @@ void UChaosVDAdditionalGTDataRouterComponent::UpdateFromSolverFrameData(const FC
 
 void UChaosVDAdditionalGTDataRouterComponent::ClearData()
 {
+	AChaosVDSolverInfoActor* Owner = Cast<AChaosVDSolverInfoActor>(GetOwner());
+	TSharedPtr<FChaosVDScene> CVDScene = Owner ? Owner->GetScene().Pin() : nullptr;
+	if (!CVDScene)
+	{
+		return;
+	}
+
+	CVDScene->OnSceneUpdated().RemoveAll(this);
+}
+
+void UChaosVDAdditionalGTDataRouterComponent::ApplyDelayedSolverFrameDataUpdate(TSharedPtr<FChaosVDGameFrameDataWrapper> PendingFrameUpdate)
+{
+	AChaosVDSolverInfoActor* Owner = Cast<AChaosVDSolverInfoActor>(GetOwner());
+	TSharedPtr<FChaosVDScene> CVDScene = Owner ? Owner->GetScene().Pin() : nullptr;
+	if (!CVDScene)
+	{
+		return;
+	}
+
+	CVDScene->OnSceneUpdated().RemoveAll(this);
+
+	if (PendingFrameUpdate)
+	{
+		if (TSharedPtr<FChaosVDGameFrameDataWrapperContext> FrameDataContext = PendingFrameUpdate->FrameData->GetCustomDataHandler().GetData<FChaosVDGameFrameDataWrapperContext>())
+		{
+			bool bHasNewData = false;
+			for (int32 SupportedSolverID : FrameDataContext->SupportedSolverIDs)
+			{
+				if (AChaosVDSolverInfoActor* SolverInfoActor = CVDScene->GetSolverInfoActor(SupportedSolverID))
+				{
+					AChaosVDDataContainerBaseActor::FScopedGameFrameDataReRouting ScopedGTDataUpdate(SolverInfoActor);
+					SolverInfoActor->UpdateFromNewGameFrameData(*PendingFrameUpdate->FrameData);
+					bHasNewData = true;
+				}
+				else
+				{
+					AChaosVDDataContainerBaseActor::FScopedGameFrameDataReRouting ScopedGTDataUpdate(Owner);
+					Owner->UpdateFromNewGameFrameData(*PendingFrameUpdate->FrameData);
+					bHasNewData = true;
+				}
+			}
+
+			if (bHasNewData)
+			{
+				CVDScene->RequestUpdate();
+			}
+		}
+	}
 }

@@ -5,6 +5,8 @@
 #include "Components/ChaosVDSolverDataComponent.h"
 #include "ChaosVDAdditionalGTDataRouterComponent.generated.h"
 
+struct FChaosVDGameFrameDataWrapper;
+
 /** Helper component used to re-route GT data loaded as a Solver Frame.
  * This is part of a compatibility layer to support GT data from multiple files
  * Until we refactor CVD to either support multiple GT Tracks, or remove the difference between GT track and solver track
@@ -17,4 +19,6 @@ class UChaosVDAdditionalGTDataRouterComponent : public UChaosVDSolverDataCompone
 	virtual void UpdateFromSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData) override;
 
 	virtual void ClearData() override;
+
+	void ApplyDelayedSolverFrameDataUpdate(TSharedPtr<FChaosVDGameFrameDataWrapper> PendingFrameUpdate);
 };
