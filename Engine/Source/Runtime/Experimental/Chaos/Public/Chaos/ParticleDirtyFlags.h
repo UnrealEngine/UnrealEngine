@@ -460,10 +460,12 @@ public:
 		// @todo(chaos): add this
 		//Ar << MInitialOverlapDepenetrationVelocity;
 		//Ar << MSleepThresholdMultiplier;
+		//Ar << MIterationSettings
 		if (Ar.IsLoading())
 		{
 			MInitialOverlapDepenetrationVelocity = 0;
 			MSleepThresholdMultiplier = 1.0f;
+			MIterationSettings.Empty();
 		}
 
 		if (bAddControlFlags)
@@ -486,6 +488,7 @@ public:
 		SetSleepType(Other.SleepType());
 		SetCollisionConstraintFlags(Other.CollisionConstraintFlags());
 		SetControlFlags(Other.ControlFlags());
+		SetIterationSettings(Other.IterationSettings());
 		SetDisabled(Other.Disabled());
 	}
 
@@ -503,6 +506,7 @@ public:
 			&& SleepType() == Other.SleepType()
 			&& CollisionConstraintFlags() == Other.CollisionConstraintFlags()
 			&& ControlFlags() == Other.ControlFlags()
+			&& IterationSettings() == Other.IterationSettings()
 			&& Disabled() == Other.Disabled();
 	}
 
