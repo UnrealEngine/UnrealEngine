@@ -523,6 +523,12 @@ struct TTypeBitSetBase
 		StructTypesBitArray.AddAtIndex(StructTypeIndex);
 	}
 
+	/** Sets the bit at index StructTypeIndex */
+	void AddAtIndex(const int32 StructTypeIndex)
+	{
+		StructTypesBitArray.AddAtIndex(StructTypeIndex);
+	}
+
 	/**
 	 * Removes a struct type from the bitset.
 	 * @param InStructType - The struct type to remove.
@@ -540,6 +546,12 @@ struct TTypeBitSetBase
 		}
 
 		const int32 StructTypeIndex = GetImplementation().GetStructTracker().FindOrAddStructTypeIndex(InStructType);
+		StructTypesBitArray.RemoveAtIndex(StructTypeIndex);
+	}
+
+	/** Clears the bit at index StructTypeIndex */
+	void RemoveAtIndex(const int32 StructTypeIndex)
+	{
 		StructTypesBitArray.RemoveAtIndex(StructTypeIndex);
 	}
 

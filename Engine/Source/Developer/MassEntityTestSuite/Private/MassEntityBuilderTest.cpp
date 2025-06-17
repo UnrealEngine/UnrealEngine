@@ -611,15 +611,24 @@ namespace UE::Mass::Test::EntityBuilder
 
 				FInstancedStruct ElementInstance;
 
+				// adding "wrong value" first to verify that the last "add" will hold
+				ElementInstance.InitializeAs<FTestFragment_Int>();
+				Builder.Add(ElementInstance);
 				ElementInstance.InitializeAs<FTestFragment_Int>(TestIntValue);
 				Builder.Add(ElementInstance);
 				
+				ElementInstance.InitializeAs<FTestFragment_Float>();
+				Builder.Add(MoveTemp(ElementInstance));
 				ElementInstance.InitializeAs<FTestFragment_Float>(TestFloatValue);
 				Builder.Add(MoveTemp(ElementInstance));
 
+				ElementInstance.InitializeAs<FTestSharedFragment_Float>();
+				Builder.Add(MoveTemp(ElementInstance));
 				ElementInstance.InitializeAs<FTestSharedFragment_Float>(TestSharedFloatValue);
 				Builder.Add(MoveTemp(ElementInstance));
 
+				ElementInstance.InitializeAs<FTestConstSharedFragment_Int>();
+				Builder.Add(ElementInstance);
 				ElementInstance.InitializeAs<FTestConstSharedFragment_Int>(TestSharedIntValue);
 				Builder.Add(ElementInstance);
 

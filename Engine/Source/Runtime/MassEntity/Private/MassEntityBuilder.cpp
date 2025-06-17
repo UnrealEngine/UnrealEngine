@@ -282,6 +282,10 @@ FMassEntityHandle FEntityBuilder::Commit()
 		EntityManager->Defer().PushCommand<FMassDeferredCreateCommand>(
 					[ReservedEntityHandle = EntityHandle, SharedFragmentValues = CachedSharedFragmentValues, ArchetypeHandle = CachedArchetypeHandle, FragmentsCopy = Fragments](FMassEntityManager& Manager)
 					{
+						// creating creation context to block observers from triggering until the
+						// values are set with SetEntityFragmentValues. The lock gets auto-released at the end of the scope
+						// or persists, if anyone else has a shared ptr to it
+						TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = Manager.GetOrMakeCreationContext();
 						Manager.BuildEntity(ReservedEntityHandle, ArchetypeHandle, SharedFragmentValues);
 						Manager.SetEntityFragmentValues(ReservedEntityHandle, FragmentsCopy);
 					});
@@ -473,24 +477,52 @@ void FEntityBuilder::CacheSharedFragmentValue()
 }
 
 template<typename T>
-FORCEINLINE FEntityBuilder& FEntityBuilder::AddInternal(T&& ElementInstance)
+bool FEntityBuilder::HandleTypeInstance(const UScriptStruct* Type, TArray<FInstancedStruct>*& OutTargetContainer, bool& bOutAlreadyInComposition)
+{
+	if (UE::Mass::IsA<T>(Type))
+	{
+		auto& BitSet = Composition.GetContainer<T>();
+		const int32 TypeIndex = BitSet.GetTypeIndex(*Type);
+		OutTargetContainer = &GetInstancedStructContainerInternal<T>();
+		if (BitSet.IsBitSet(TypeIndex) == false)
+		{
+			BitSet.AddAtIndex(TypeIndex);
+		}
+		else
+		{
+			bOutAlreadyInComposition = true;
+		}
+		return true;
+	}
+	return false;
+}
+
+template<typename TInstancedStruct>
+FEntityBuilder& FEntityBuilder::AddInternal(TInstancedStruct&& ElementInstance)
 {
 	if (const UScriptStruct* Type = ElementInstance.GetScriptStruct())
 	{
-		if (Type->IsChildOf(FMassFragment::StaticStruct()))
+		TArray<FInstancedStruct>* TargetContainer = nullptr;
+
+		bool bAlreadyInComposition = false;
+		HandleTypeInstance<FMassFragment>(Type, TargetContainer, bAlreadyInComposition)
+		|| HandleTypeInstance<FMassSharedFragment>(Type, TargetContainer, bAlreadyInComposition)
+		|| HandleTypeInstance<FMassConstSharedFragment>(Type, TargetContainer, bAlreadyInComposition);
+
+		if (TargetContainer)
 		{
-			Composition.Fragments.Add(*Type);
-			Fragments.Add(Forward<T>(ElementInstance));
-		}
-		else if (Type->IsChildOf(FMassSharedFragment::StaticStruct()))
-		{
-			Composition.SharedFragments.Add(*Type);
-			SharedFragments.Add(Forward<T>(ElementInstance));
-		}
-		else if (Type->IsChildOf(FMassConstSharedFragment::StaticStruct()))
-		{
-			Composition.ConstSharedFragments.Add(*Type);
-			ConstSharedFragments.Add(Forward<T>(ElementInstance));
+			auto* FoundElement = bAlreadyInComposition
+				? TargetContainer->FindByPredicate(FStructInstanceFindingPredicate{Type})
+				: nullptr;
+
+			if (FoundElement)
+			{
+				*FoundElement = Forward<TInstancedStruct>(ElementInstance);
+			}
+			else
+			{
+				TargetContainer->Add(Forward<TInstancedStruct>(ElementInstance));
+			}
 		}
 	}
 
@@ -505,6 +537,36 @@ FEntityBuilder& FEntityBuilder::Add(const FInstancedStruct& ElementInstance)
 FEntityBuilder& FEntityBuilder::Add(FInstancedStruct&& ElementInstance)
 {
 	return AddInternal(ElementInstance);
+}
+
+FEntityBuilder& FEntityBuilder::Add(TNotNull<const UScriptStruct*> ElementType)
+{
+	if (UE::Mass::IsA<FMassTag>(ElementType))
+	{
+		Composition.Tags.Add(*ElementType);
+	}
+	else if (UE::Mass::IsA<FMassFragment>(ElementType))
+	{
+		Composition.Fragments.Add(*ElementType);
+	}
+	else if (UE::Mass::IsA<FMassSharedFragment>(ElementType))
+	{
+		Composition.SharedFragments.Add(*ElementType);
+	}
+	else if (UE::Mass::IsA<FMassConstSharedFragment>(ElementType))
+	{
+		Composition.ConstSharedFragments.Add(*ElementType);
+	}
+	else if (ensureMsgf(UE::Mass::IsA<FMassChunkFragment>(ElementType)
+		, TEXT("Unhandled element type %s"), *ElementType->GetName()))
+	{
+		Composition.ChunkFragments.Add(*ElementType);
+	}
+
+	State = EState::ReadyToCommit;
+	CachedArchetypeHandle = FMassArchetypeHandle();
+	
+	return *this;
 }
 
 } // namespace UE::Mass

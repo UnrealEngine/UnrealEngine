@@ -177,6 +177,9 @@ struct FEntityBuilder
 	UE_API FEntityBuilder& Add(const FInstancedStruct& ElementInstance);
 	UE_API FEntityBuilder& Add(FInstancedStruct&& ElementInstance);
 
+	/** Adds the ElementType to the target archetype's composition */
+	UE_API FEntityBuilder& Add(TNotNull<const UScriptStruct*> ElementType);
+
 	/**
 	 * Finds and retrieves a pointer to a fragment of type T if it exists.
 	 * @param T - The type of fragment to find.
@@ -216,9 +219,22 @@ protected:
 	UE_API void CacheArchetypeHandle();
 	UE_API void InvalidateCachedData();
 
+	struct FStructInstanceFindingPredicate
+	{
+		template<typename TInstancedStruct>
+		bool operator()(const TInstancedStruct& Instance) const
+		{
+			return Instance.GetScriptStruct() == SearchedType;
+		}
+		const UScriptStruct* SearchedType = nullptr;
+	};
+
 private:
+	template<typename TInstancedStruct>
+	FEntityBuilder& AddInternal(TInstancedStruct&& ElementInstance);
+
 	template<typename T>
-	FEntityBuilder& AddInternal(T&& ElementInstance);
+	bool HandleTypeInstance(const UScriptStruct* Type, TArray<FInstancedStruct>*& OutTargetContainer, bool& bOutAlreadyInComposition);
 
 	TSharedRef<FMassEntityManager> EntityManager;
 	mutable FMassEntityHandle EntityHandle;
@@ -338,10 +354,8 @@ T& FEntityBuilder::Add_GetRef(TArgs&&... InArgs) requires (CElement<T> && !(CTag
 		return GetInstancedStructContainerInternal<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...)).template GetMutable<T>();
 	}
 
-	return GetInstancedStructContainerInternal<T>().FindByPredicate([](const FInstancedStruct& ExistingElement)
-		{
-			return ExistingElement.GetScriptStruct() == T::StaticStruct();
-		})->template GetMutable<T>();
+	return GetInstancedStructContainerInternal<T>().FindByPredicate(FStructInstanceFindingPredicate{T::StaticStruct()})
+		->template GetMutable<T>();
 }
 
 template<typename T, typename... TArgs>
@@ -355,10 +369,7 @@ T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTa
 	if (GetBitSetBuilder<FElementType>().template Contains<T>())
 	{
 		// replace
-		ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate([](const FInstancedStruct& ExistingElement)
-		{
-			return ExistingElement.GetScriptStruct() == T::StaticStruct();
-		});
+		ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate(FStructInstanceFindingPredicate{T::StaticStruct()});
 
 		checkf(ElementFound, TEXT("We expect the element to be found since we already tested the Composition"));
 		ElementFound->GetMutable<T>() = T(InArgs...);
@@ -381,10 +392,7 @@ T* FEntityBuilder::Find() requires (CElement<T> && !(CTag<T> || CChunkFragment<T
 
 	if (GetBitSetBuilder<FElementType>().template Contains<T>())
 	{
-		FInstancedStruct* ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate([](const FInstancedStruct& Element)
-		{
-			return Element.GetScriptStruct() == T::StaticStruct();
-		});
+		FInstancedStruct* ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate(FStructInstanceFindingPredicate{T::StaticStruct()});
 
 		checkf(ElementFound, TEXT("We expect the element to be found since we already tested the Composition"));
 		return ElementFound->GetMutablePtr<T>();
