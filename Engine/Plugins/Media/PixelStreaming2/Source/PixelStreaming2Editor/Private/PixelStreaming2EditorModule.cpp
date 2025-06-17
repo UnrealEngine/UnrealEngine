@@ -587,6 +587,11 @@ namespace UE::EditorPixelStreaming2
 
 	void FPixelStreaming2EditorModule::OnEndPIE(bool bIsSimulating)
 	{
+		if (!PIEStreamer)
+		{
+			return;
+		}
+		
 		PIEStreamer->StopStreaming();
 
 		IPixelStreaming2Module::Get().DeleteStreamer(PIEStreamer);
