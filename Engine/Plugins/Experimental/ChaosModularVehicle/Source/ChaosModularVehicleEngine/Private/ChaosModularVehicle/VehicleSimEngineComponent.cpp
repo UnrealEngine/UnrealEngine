@@ -4,7 +4,6 @@
 #include "SimModule/SimModulesInclude.h"
 #include "VehicleUtility.h"
 
-
 UVehicleSimEngineComponent::UVehicleSimEngineComponent()
 {
 	// set defaults
@@ -42,4 +41,9 @@ Chaos::ISimulationModuleBase* UVehicleSimEngineComponent::CreateNewCoreModule() 
 
 	Chaos::ISimulationModuleBase* Engine = new Chaos::FEngineSimModule(Settings);
 	return Engine;
+}
+
+void UVehicleSimEngineComponent::OnOutputReady(const Chaos::FSimOutputData* OutputData)
+{
+
 }

@@ -27,6 +27,16 @@ public:
 	UE_API UVehicleSimTransmissionComponent();
 	virtual ~UVehicleSimTransmissionComponent() = default;
 
+	// native (fast, low overhead) versions 
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnGearChangeNative, int, int);
+	FOnGearChangeNative OnGearChangeNativeEvent;
+
+	// standard events
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnGearChange, int, Guid, int, CurrentGear);
+	UPROPERTY(BlueprintAssignable, Category = "Events")
+	FOnGearChange OnGearChangeEvent;
+
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Attributes)
 	TArray<float> ForwardRatios;
 
@@ -58,6 +68,7 @@ public:
 	bool AutoReverse;
 
 	virtual ESimModuleType GetModuleType() const override { return ESimModuleType::Transmission; }
+	virtual void OnOutputReady(const Chaos::FSimOutputData* OutputData) override;
 
 	UE_API virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
 

@@ -96,6 +96,8 @@ namespace Chaos
 
 	void FEngineOutputData::Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha)
 	{
+		FSimOutputData::Lerp(InCurrent, InNext, Alpha);
+
 		const FEngineOutputData& Current = static_cast<const FEngineOutputData&>(InCurrent);
 		const FEngineOutputData& Next = static_cast<const FEngineOutputData&>(InNext);
 

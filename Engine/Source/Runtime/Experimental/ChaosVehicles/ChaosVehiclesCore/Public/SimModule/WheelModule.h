@@ -37,6 +37,13 @@ namespace Chaos
 
 	};
 
+	struct FWheelTouchChangeEvent
+	{
+		FWheelTouchChangeEvent(bool IsInContact) : bIsInContact(IsInContact) {}
+
+		bool bIsInContact = 0;
+	};
+
 	struct FWheelOutputData
 		: public FSimOutputData
 		, public Chaos::TSimulationModuleTypeable<class FWheelSimModule,FWheelOutputData>
@@ -58,8 +65,7 @@ namespace Chaos
 		float AngularPositionDegrees;
 		float SteeringAngleDegrees;
 
-		//HitLocation
-		//PhysMaterial
+		TArray<FWheelTouchChangeEvent> WheelTouchEvents;
 	};
 
 	struct FWheelSettings
@@ -187,6 +193,7 @@ namespace Chaos
 
 		// for output
 		bool bTouchingGround;
+		mutable bool bPrevTouchingGround;
 		float SlipAngle;
 	};
 

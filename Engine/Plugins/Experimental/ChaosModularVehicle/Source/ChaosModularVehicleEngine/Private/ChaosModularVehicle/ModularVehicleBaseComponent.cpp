@@ -19,6 +19,7 @@
 #include "GameFramework/Pawn.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "SimModule/SimModuleTree.h"
+#include "SimModule/SimulationModuleBase.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
@@ -942,7 +943,7 @@ void UModularVehicleBaseComponent::ParallelUpdate(float DeltaTime)
 					{
 						Chaos::FSimOutputData* CurrentSimData = CurrentOutput->VehicleSimOutput.SimTreeOutputData[I];
 						PVehicleOutput->SimTreeOutputData.EmplaceAt(I, CurrentSimData->MakeNewData());
-						*PVehicleOutput->SimTreeOutputData[I] = *CurrentSimData;
+						PVehicleOutput->SimTreeOutputData[I]->Lerp(*CurrentSimData, *CurrentSimData, 0);
 					}
 				}
 			}
@@ -952,13 +953,38 @@ void UModularVehicleBaseComponent::ParallelUpdate(float DeltaTime)
 				{
 					Chaos::FSimOutputData* CurrentSimData = CurrentOutput->VehicleSimOutput.SimTreeOutputData[I];
 					PVehicleOutput->SimTreeOutputData.EmplaceAt(I, CurrentSimData->MakeNewData());
-					*PVehicleOutput->SimTreeOutputData[I] = *CurrentSimData;
+					PVehicleOutput->SimTreeOutputData[I]->Lerp(*CurrentSimData, *CurrentSimData, 0);
 				}
 			}
 
 
 			for (int I = 0; I < NumItems; I++)
 			{
+				if (PVehicleOutput->SimTreeOutputData[I])
+				{
+					// pass output data to modules originating components
+					{
+						int32 Guid = PVehicleOutput->SimTreeOutputData[I]->ModuleGuid;
+						ensure(Guid != INDEX_NONE);
+
+						// PhysicsGuidToComponent only applies to traditional actor component setups, not UEFN entity components
+						if (const TWeakObjectPtr<USceneComponent>* Component = PhysicsGuidToComponent.Find(Guid))
+						{
+							if (Component->IsValid())
+							{
+								if (UVehicleSimBaseSceneComponent* BaseSceneComponent = Cast<UVehicleSimBaseSceneComponent>(Component->Get()))
+								{
+									BaseSceneComponent->OnOutputReady(PVehicleOutput->SimTreeOutputData[I]);
+								}
+								else if (UVehicleSimBaseComponent* BaseComponent = Cast<UVehicleSimBaseComponent>(Component->Get()))
+								{
+									BaseComponent->OnOutputReady(PVehicleOutput->SimTreeOutputData[I]);
+								}
+							}
+						}
+					}
+				}
+				
 				// extract/cache some generally useful values as we go as trying to locate this data later requires a search
 				if (PVehicleOutput->SimTreeOutputData[I]->IsSimType<Chaos::FTransmissionSimModule>())
 				{
@@ -1184,6 +1210,17 @@ void UModularVehicleBaseComponent::OnModuleRemoved(const FName& SimType, int Gui
 		}
 	}
 }
+
+const Chaos::FSimOutputData* UModularVehicleBaseComponent::GetOutputData(int ModuleGuid)
+{
+	if (PVehicleOutput)
+	{
+		return PVehicleOutput->GetOutputData(ModuleGuid);
+	}
+
+	return nullptr;
+}
+
 
 void UModularVehicleBaseComponent::AddComponentToSimulation(UPrimitiveComponent* InComponent, const TArray<FClusterUnionBoneData>& BonesData, const TArray<FClusterUnionBoneData>& RemovedBoneIDs, bool bIsNew)
 {

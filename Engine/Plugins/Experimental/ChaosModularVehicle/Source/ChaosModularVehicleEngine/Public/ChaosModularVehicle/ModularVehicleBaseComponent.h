@@ -25,6 +25,7 @@ class UClusterUnionComponent;
 namespace Chaos
 {
 	class FSimTreeUpdates;
+	struct FSimOutputData;
 }
 
 USTRUCT()
@@ -326,6 +327,8 @@ public:
 
 	TArray<FModuleAnimationSetup>& AccessModuleAnimationSetups() { return ModuleAnimationSetups; }
 	const TArray<FModuleAnimationSetup>& GetModuleAnimationSetups() const { return ModuleAnimationSetups; }
+
+	UE_API const Chaos::FSimOutputData* GetOutputData(int ModuleGuid);
 
 	void SetPhysicsProxy(IPhysicsProxyBase* PhysicsProxy) { CachedPhysicsProxy = PhysicsProxy; }
 	void SetPhysicsProxyIfNotAlreadySpecified(IPhysicsProxyBase* PhysicsProxy)

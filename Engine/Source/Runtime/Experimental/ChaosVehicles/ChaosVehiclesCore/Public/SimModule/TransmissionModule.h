@@ -45,6 +45,13 @@ namespace Chaos
 		float CurrentGearChangeTime = 0.0f;
 	};
 
+	struct FGearChangeEvent
+	{
+		FGearChangeEvent(int32 InGear) : ChangedToGear(InGear) {}
+
+		int32 ChangedToGear = 0;
+	};
+
 	struct FTransmissionOutputData
 		: public FSimOutputData
 		, public Chaos::TSimulationModuleTypeable<FTransmissionSimModule,FTransmissionOutputData>
@@ -60,6 +67,7 @@ namespace Chaos
 #endif
 
 		int32 CurrentGear;
+		TArray<FGearChangeEvent> GearChangeEvents;
 	};
 
 	struct FTransmissionSettings
@@ -176,6 +184,7 @@ namespace Chaos
 		int32 CurrentGear; // <0 reverse gear(s), 0 neutral, >0 forward gears
 		int32 TargetGear;  // <0 reverse gear(s), 0 neutral, >0 forward gears
 		float CurrentGearChangeTime; // Time to change gear, no power transmitted to the wheels during change
+		mutable int32 PreviousGear;
 
 		bool AllowedToChangeGear; // conditions are ok for an automatic gear change
 		float GearHysteresisTimer;

@@ -200,6 +200,26 @@ struct FPhysicsVehicleOutput
 		SimTreeOutputData.Empty();
 	}
 
+	const Chaos::FSimOutputData* GetOutputData(int InModuleGuid)
+	{
+		if (!SimTreeOutputData.IsEmpty())
+		{
+			int NumItems = SimTreeOutputData.Num();
+			for (int I = 0; I < NumItems; I++)
+			{
+				if (SimTreeOutputData[I])
+				{
+					if (InModuleGuid == SimTreeOutputData[I]->ModuleGuid)
+					{
+						return SimTreeOutputData[I];
+					}
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
 	TArray<Chaos::FSimOutputData*> SimTreeOutputData;
 };
 

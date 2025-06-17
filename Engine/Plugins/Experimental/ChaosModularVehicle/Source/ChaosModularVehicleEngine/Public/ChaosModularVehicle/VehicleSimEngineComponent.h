@@ -39,6 +39,7 @@ public:
 	float EngineInertia;		// [Kg.m-2] How hard it is to turn the engine
 
 	virtual ESimModuleType GetModuleType() const override { return ESimModuleType::Engine; }
+	virtual void OnOutputReady(const Chaos::FSimOutputData* OutputData) override;
 
 	UE_API virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
 

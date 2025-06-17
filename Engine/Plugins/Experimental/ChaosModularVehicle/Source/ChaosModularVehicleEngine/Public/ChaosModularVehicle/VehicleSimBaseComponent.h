@@ -15,6 +15,7 @@
 namespace Chaos
 {
 	class ISimulationModuleBase;
+	struct FSimOutputData;
 }
 
 UENUM()
@@ -64,6 +65,7 @@ public:
 	virtual int32 GetTreeIndex() const { return INDEX_NONE; }
 	virtual void OnAdded() {}
 	virtual void OnRemoved() {}
+	virtual void OnOutputReady(const Chaos::FSimOutputData* OutputData) {}
 };
 
 /** This if for sim components that need scene component properties along with rendering and collision. */

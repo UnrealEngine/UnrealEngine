@@ -160,6 +160,9 @@ void FSimOutputData::FillOutputState(const ISimulationModuleBase* SimModule)
 
 void FSimOutputData::Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha)
 {
+	bEnabled = InNext.bEnabled;
+	ModuleGuid = InNext.ModuleGuid;
+
 	AnimationData.AnimationSetupIndex = InNext.AnimationData.AnimationSetupIndex;
 	AnimationData.AnimFlags = InNext.AnimationData.AnimFlags;
 	AnimationData.CombinedRotation = InNext.AnimationData.CombinedRotation;

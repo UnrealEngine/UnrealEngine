@@ -16,6 +16,9 @@ namespace Chaos
 		, ForceFromFriction(FVector::ZeroVector)
 		, MassPerWheel(500.0f)
 		, SteerAngleDegrees(0.0f)
+		, bTouchingGround(false)
+		, bPrevTouchingGround(false)
+		, SlipAngle(0.0f)
 	{
 	}
 
@@ -245,6 +248,12 @@ namespace Chaos
 			RPM = Sim->GetRPM();
 			AngularPositionDegrees = -Sim->AngularPosition * 180.0f / PI;
 			SteeringAngleDegrees = Sim->SteerAngleDegrees;
+
+			if (Sim->bPrevTouchingGround != Sim->bTouchingGround)
+			{
+				WheelTouchEvents.Add(FWheelTouchChangeEvent(bTouchingGround));
+				Sim->bPrevTouchingGround = Sim->bTouchingGround;
+			}
 		}
 	}
 
@@ -259,6 +268,8 @@ namespace Chaos
 		ForceIntoSurface = FMath::Lerp(Current.ForceIntoSurface, Next.ForceIntoSurface, Alpha);
 		SlipAngle = FMath::Lerp(Current.SlipAngle, Next.SlipAngle, Alpha);
 		RPM = FMath::Lerp(Current.RPM, Next.RPM, Alpha);
+
+		WheelTouchEvents = Next.WheelTouchEvents;
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

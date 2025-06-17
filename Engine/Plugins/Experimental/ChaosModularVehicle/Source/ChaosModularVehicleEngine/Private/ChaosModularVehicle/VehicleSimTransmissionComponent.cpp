@@ -46,3 +46,16 @@ Chaos::ISimulationModuleBase* UVehicleSimTransmissionComponent::CreateNewCoreMod
 	Chaos::ISimulationModuleBase* Transmission = new Chaos::FTransmissionSimModule(Settings);
 	return Transmission;
 }
+
+void UVehicleSimTransmissionComponent::OnOutputReady(const Chaos::FSimOutputData* OutputData)
+{
+	if (OutputData)
+	{
+		const Chaos::FTransmissionOutputData* TransOutData = static_cast<const Chaos::FTransmissionOutputData*>(OutputData);
+
+		for (const Chaos::FGearChangeEvent& Event : TransOutData->GearChangeEvents)
+		{
+			OnGearChangeNativeEvent.Broadcast(TransOutData->ModuleGuid, Event.ChangedToGear);
+		}
+	}
+}

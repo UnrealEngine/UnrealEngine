@@ -16,6 +16,7 @@ namespace Chaos
 		, CurrentGear(1)
 		, TargetGear(1)
 		, CurrentGearChangeTime(0.f)
+		, PreviousGear(1)
 		, AllowedToChangeGear(true)
 		, GearHysteresisTimer(0.f)
 	{
@@ -215,15 +216,24 @@ namespace Chaos
 		if (const FTransmissionSimModule* Sim = SimModule->Cast<const FTransmissionSimModule>())
 		{
 			CurrentGear = Sim->CurrentGear;
+		
+			if (Sim->CurrentGear != Sim->PreviousGear)
+			{
+				GearChangeEvents.Add(FGearChangeEvent(CurrentGear));
+				Sim->PreviousGear = Sim->CurrentGear;
+			}
 		}
 	}
 
 	void FTransmissionOutputData::Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha)
 	{
+		FSimOutputData::Lerp(InCurrent, InNext, Alpha);
+
 		const FTransmissionOutputData& Current = static_cast<const FTransmissionOutputData&>(InCurrent);
 		const FTransmissionOutputData& Next = static_cast<const FTransmissionOutputData&>(InNext);
 
 		CurrentGear = Current.CurrentGear;
+		GearChangeEvents = Next.GearChangeEvents;
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

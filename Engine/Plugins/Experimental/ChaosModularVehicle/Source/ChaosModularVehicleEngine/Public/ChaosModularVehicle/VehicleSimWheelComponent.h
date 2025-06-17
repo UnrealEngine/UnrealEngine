@@ -27,6 +27,15 @@ public:
 	UE_API UVehicleSimWheelComponent();
 	virtual ~UVehicleSimWheelComponent() = default;
 
+	// native (fast, low overhead) versions 
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWheelTouchChangeNative, int, bool);
+	FOnWheelTouchChangeNative OnWheelTouchChangeNativeEvent;
+
+	// standard events
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnWheelTouchChange, int, Guid, bool, IsInContact);
+	UPROPERTY(BlueprintAssignable, Category = "Events")
+	FOnWheelTouchChange OnWheelTouchChangeEvent;
+
 	// - Wheel --------------------------------------------------------
 	//UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Attributes)
 	//float WheelMass;			// Mass of wheel [Kg]
@@ -89,6 +98,8 @@ public:
 	bool ReverseDirection;
 
 	virtual ESimModuleType GetModuleType() const override { return ESimModuleType::Wheel; }
+	virtual void OnOutputReady(const Chaos::FSimOutputData* OutputData) override;
+
 	UE_API virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
 };
 

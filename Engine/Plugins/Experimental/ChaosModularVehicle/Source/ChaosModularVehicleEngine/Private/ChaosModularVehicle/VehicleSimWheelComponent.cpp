@@ -56,3 +56,16 @@ Chaos::ISimulationModuleBase* UVehicleSimWheelComponent::CreateNewCoreModule() c
 
 	return Wheel;
 }
+
+void UVehicleSimWheelComponent::OnOutputReady(const Chaos::FSimOutputData* OutputData)
+{
+	if (OutputData)
+	{
+		const Chaos::FWheelOutputData* WheelOutData = static_cast<const Chaos::FWheelOutputData*>(OutputData);
+
+		for (const Chaos::FWheelTouchChangeEvent& Event : WheelOutData->WheelTouchEvents)
+		{
+			OnWheelTouchChangeNativeEvent.Broadcast(WheelOutData->ModuleGuid, Event.bIsInContact);
+		}
+	}
+}
