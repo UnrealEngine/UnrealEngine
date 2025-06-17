@@ -20,7 +20,7 @@ namespace HordeServer
 		readonly Dictionary<NotificationConfigId, NotificationConfig> _notificationConfigLookup = new Dictionary<NotificationConfigId, NotificationConfig>();
 
 		/// <inheritdoc/>
-		public Task PostLoadAsync(PluginConfigOptions configOptions)
+		public Task PostLoadAsync(PluginConfigOptions configOptions, CancellationToken cancellationToken = default)
 		{
 			_notificationConfigLookup.Clear();
 			foreach (NotificationConfig config in Notifications)

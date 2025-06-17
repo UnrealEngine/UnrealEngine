@@ -156,10 +156,10 @@ namespace HordeServer.Server
 				pluginConfigs = sortedPluginConfigs;
 			}
 
-			PluginConfigOptions pluginConfigOptions = new PluginConfigOptions(VersionEnum, Plugins.Values, Acl, serviceProvider, cancellationToken);
+			PluginConfigOptions pluginConfigOptions = new PluginConfigOptions(VersionEnum, Plugins.Values, Acl, serviceProvider);
 			foreach (IPluginConfig pluginConfig in pluginConfigs)
 			{
-				await pluginConfig.PostLoadAsync(pluginConfigOptions);
+				await pluginConfig.PostLoadAsync(pluginConfigOptions, cancellationToken);
 			}
 
 			foreach (ScheduledDowntime downtime in Downtime)

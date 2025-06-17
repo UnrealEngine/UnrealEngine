@@ -74,7 +74,7 @@ namespace HordeServer.Storage
 		/// <summary>
 		/// Called after the config has been read from disk
 		/// </summary>
-		public Task PostLoadAsync(PluginConfigOptions configOptions)
+		public Task PostLoadAsync(PluginConfigOptions configOptions, CancellationToken cancellationToken = default)
 		{
 			Acl = configOptions.ParentAcl;
 

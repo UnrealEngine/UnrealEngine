@@ -31,7 +31,7 @@ namespace HordeServer
 		private readonly Dictionary<SecretId, Dictionary<string, SecretProviderConfig>> _providerConfigLookup = new();
 
 		/// <inheritdoc/>
-		public Task PostLoadAsync(PluginConfigOptions configOptions)
+		public Task PostLoadAsync(PluginConfigOptions configOptions, CancellationToken cancellationToken = default)
 		{
 			_secretLookup.Clear();
 			foreach (SecretConfig secret in Secrets)

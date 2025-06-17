@@ -99,12 +99,12 @@ namespace HordeServer
 		private readonly Dictionary<StreamId, StreamConfig> _streamLookup = new Dictionary<StreamId, StreamConfig>();
 
 		/// <inheritdoc/>
-		public async Task PostLoadAsync(PluginConfigOptions configOptions)
+		public async Task PostLoadAsync(PluginConfigOptions configOptions, CancellationToken cancellationToken = default)
 		{
 			Acl = configOptions.ParentAcl;
 			Streams = Projects.SelectMany(x => x.Streams).ToList();
 
-			await UpdatePerforceCredentialsAsync(configOptions.Plugins, configOptions.ServiceProvider, configOptions.CancellationToken);
+			await UpdatePerforceCredentialsAsync(configOptions.Plugins, configOptions.ServiceProvider, cancellationToken);
 
 			_projectLookup.Clear();
 			_streamLookup.Clear();
