@@ -2875,7 +2875,7 @@ bool FOnlineSessionEOS::JoinSession(int32 PlayerNum, FName SessionName, const FO
 				}
 				else
 				{
-					Return = JoinEOSSession(PlayerNum, Session, &DesiredSession.Session);
+					Return = JoinEOSSession(PlayerNum, Session);
 				}
 			}
 			else
@@ -2939,7 +2939,7 @@ struct FJoinSessionOptions :
 
 typedef TEOSCallback<EOS_Sessions_OnJoinSessionCallback, EOS_Sessions_JoinSessionCallbackInfo, FOnlineSessionEOS> FJoinSessionCallback;
 
-uint32 FOnlineSessionEOS::JoinEOSSession(int32 PlayerNum, FNamedOnlineSession* Session, const FOnlineSession* SearchSession)
+uint32 FOnlineSessionEOS::JoinEOSSession(int32 PlayerNum, FNamedOnlineSession* Session)
 {
 	if (!Session->SessionInfo.IsValid())
 	{
@@ -2958,10 +2958,6 @@ uint32 FOnlineSessionEOS::JoinEOSSession(int32 PlayerNum, FNamedOnlineSession* S
 		UE_LOG_ONLINE_SESSION(Error, TEXT("Session (%s) has invalid session id"), *Session->SessionName.ToString());
 		return ONLINE_FAIL;
 	}
-
-	// Copy the session info over
-	TSharedPtr<const FOnlineSessionInfoEOS> SearchSessionInfo = StaticCastSharedPtr<const FOnlineSessionInfoEOS>(SearchSession->SessionInfo);
-	EOSSessionInfo->HostAddr = SearchSessionInfo->HostAddr->Clone();
 
 	Session->SessionState = EOnlineSessionState::Pending;
 
@@ -2996,6 +2992,7 @@ uint32 FOnlineSessionEOS::JoinEOSSession(int32 PlayerNum, FNamedOnlineSession* S
 	FJoinSessionOptions Options(TCHAR_TO_UTF8(*Session->SessionName.ToString()));
 	Options.LocalUserId = ProductUserId;
 	Options.SessionHandle = EOSSessionInfo->SessionHandle->SessionDetailsHandle;
+	Options.bPresenceEnabled = Session->SessionSettings.bUsesPresence;
 	EOS_Sessions_JoinSession(EOSSubsystem->SessionsHandle, &Options, CallbackObj, CallbackObj->GetCallbackPtr());
 
 	return ONLINE_IO_PENDING;

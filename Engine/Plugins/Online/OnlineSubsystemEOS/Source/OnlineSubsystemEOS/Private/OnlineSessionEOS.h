@@ -285,7 +285,7 @@ private:
 	TArray<TSharedRef<FSessionDetailsEOS>> SessionSearchResultsPendingIdResolution;
 
 	uint32 CreateEOSSession(int32 HostingPlayerNum, FNamedOnlineSession* Session);
-	uint32 JoinEOSSession(int32 PlayerNum, FNamedOnlineSession* Session, const FOnlineSession* SearchSession);
+	uint32 JoinEOSSession(int32 PlayerNum, FNamedOnlineSession* Session);
 	uint32 StartEOSSession(FNamedOnlineSession* Session);
 	uint32 UpdateEOSSession(FNamedOnlineSession* Session);
 	uint32 EndEOSSession(FNamedOnlineSession* Session);
