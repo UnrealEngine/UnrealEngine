@@ -321,7 +321,7 @@ private:
 	TSharedValue<ESplinePointType::Type> PointType;
 
 	TSharedPtr<FSplineComponentVisualizer> SplineVisualizer;
-	FProperty* SplineCurvesProperty;
+	TArray<FProperty*> SplineProperties;
 	TArray<TSharedPtr<FString>> SplinePointTypes;
 	TSharedPtr<ISplineMetadataDetails> SplineMetaDataDetails;
 	FSimpleDelegate OnRegenerateChildren;
@@ -341,8 +341,11 @@ FSplinePointDetails::FSplinePointDetails(USplineComponent* InOwningSplineCompone
 	SplineVisualizer = StaticCastSharedPtr<FSplineComponentVisualizer>(Visualizer);
 	check(SplineVisualizer.IsValid());
 
-	SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), USplineComponent::GetSplinePropertyName());
-
+	for (const FName& Property : USplineComponent::GetSplinePropertyNames())
+	{
+		SplineProperties.Add(FindFProperty<FProperty>(USplineComponent::StaticClass(), Property));
+	}
+	
 	const TArray<ESplinePointType::Type> EnabledSplinePointTypes = InOwningSplineComponent->GetEnabledSplinePointTypes();
 
 	UEnum* SplinePointTypeEnum = StaticEnum<ESplinePointType::Type>();
@@ -978,7 +981,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	SplineComp->UpdateSpline();
 	SplineComp->bSplineHasBeenEdited = true;
-	FComponentVisualizer::NotifyPropertyModified(SplineComp, SplineCurvesProperty);
+	FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties);
 	if (AActor* Owner = SplineComp->GetOwner())
 	{
 		Owner->PostEditMove(true);
@@ -1024,7 +1027,7 @@ void FSplinePointDetails::OnSetPosition(FVector::FReal NewValue, ETextCommit::Ty
 	{
 		SplineComp->UpdateSpline();
 		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::ValueSet);
+		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
 		if (AActor* Owner = SplineComp->GetOwner())
 		{
 			Owner->PostEditMove(true);
@@ -1071,7 +1074,7 @@ void FSplinePointDetails::OnSetArriveTangent(FVector::FReal NewValue, ETextCommi
 	{
 		SplineComp->UpdateSpline();
 		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::ValueSet);
+		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
 		if (AActor* Owner = SplineComp->GetOwner())
 		{
 			Owner->PostEditMove(true);
@@ -1117,7 +1120,7 @@ void FSplinePointDetails::OnSetLeaveTangent(FVector::FReal NewValue, ETextCommit
 	{
 		SplineComp->UpdateSpline();
 		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::ValueSet);
+		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
 		if (AActor* Owner = SplineComp->GetOwner())
 		{
 			Owner->PostEditMove(true);
@@ -1192,7 +1195,7 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 	{
 		SplineComp->UpdateSpline();
 		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::ValueSet);
+		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
 		if (AActor* Owner = SplineComp->GetOwner())
 		{
 			Owner->PostEditMove(true);
@@ -1235,7 +1238,7 @@ void FSplinePointDetails::OnSetScale(FVector::FReal NewValue, ETextCommit::Type 
 	{
 		SplineComp->UpdateSpline();
 		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::ValueSet);
+		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ValueSet);
 		if (AActor* Owner = SplineComp->GetOwner())
 		{
 			Owner->PostEditMove(true);
@@ -1305,7 +1308,7 @@ void FSplinePointDetails::OnSplinePointTypeChanged(TSharedPtr<FString> NewValue,
 	{
 		SplineComp->UpdateSpline();
 		SplineComp->bSplineHasBeenEdited = true;
-		FComponentVisualizer::NotifyPropertyModified(SplineComp, SplineCurvesProperty);
+		FComponentVisualizer::NotifyPropertiesModified(SplineComp, SplineProperties);
 		if (AActor* Owner = SplineComp->GetOwner())
 		{
 			Owner->PostEditMove(true);
@@ -1808,10 +1811,12 @@ TSharedRef<IDetailCustomization> FSplineComponentDetails::MakeInstance()
 
 void FSplineComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	// Hide the SplineCurves property
-	TSharedPtr<IPropertyHandle> SplineCurvesProperty = DetailBuilder.GetProperty(USplineComponent::GetSplinePropertyName());
-	SplineCurvesProperty->MarkHiddenByCustomization();
-
+	// Hide all spline properties
+	for (FName& PropertyName : USplineComponent::GetSplinePropertyNames())
+	{
+		TSharedPtr<IPropertyHandle> Property = DetailBuilder.GetProperty(PropertyName);
+		Property->MarkHiddenByCustomization();
+	}
 
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
