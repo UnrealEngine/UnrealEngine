@@ -597,22 +597,26 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 			}
 #endif // WITH_EDITORONLY_DATA
 
-			EEdgeFlags ChangedEdges = EdgeFixup->UpdateEdgeSnapshotFromHeightmapSource(LandscapeGridScale);
-			SnapshotsCaptured++;
-			SnapshotEdgesChanged += FGenericPlatformMath::CountBits((uint64)ChangedEdges);
-
-			GROUP_DEBUG_LOG_DETAIL(TEXT("-- Snap Component %p (%d,%d) -------- UPDATED, Changed edges: %s"), EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y, *DirectionFlagsToString(ChangedEdges));
-			if (ChangedEdges != EEdgeFlags::None)
+			bool bSuccess = false;
+			EEdgeFlags ChangedEdges = EdgeFixup->UpdateEdgeSnapshotFromHeightmapSource(LandscapeGridScale, false, &bSuccess);
+			if (bSuccess)
 			{
-				// if any edges were changed -- queue it for texture edge patching
-				HeightmapsNeedingEdgeTexturePatching.Add(EdgeFixup);
+				SnapshotsCaptured++;
+				SnapshotEdgesChanged += FGenericPlatformMath::CountBits((uint64)ChangedEdges);
 
-				ENeighborFlags AffectedNeighbors = EdgesToAffectedNeighbors(ChangedEdges);
+				GROUP_DEBUG_LOG_DETAIL(TEXT("-- Snap Component %p (%d,%d) -------- UPDATED, Changed edges: %s"), EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y, *DirectionFlagsToString(ChangedEdges));
+				if (ChangedEdges != EEdgeFlags::None)
+				{
+					// if any edges were changed -- queue it for texture edge patching
+					HeightmapsNeedingEdgeTexturePatching.Add(EdgeFixup);
 
-				// and also mark the affected neighbors for potential texture edge patching
-				EdgeFixup->RequestEdgeTexturePatchingForNeighbors(AffectedNeighbors);
+					ENeighborFlags AffectedNeighbors = EdgesToAffectedNeighbors(ChangedEdges);
+
+					// and also mark the affected neighbors for potential texture edge patching
+					EdgeFixup->RequestEdgeTexturePatchingForNeighbors(AffectedNeighbors);
+				}
+				It.RemoveCurrent();
 			}
-			It.RemoveCurrent();
 		}
 	}
 #endif // WITH_EDITOR

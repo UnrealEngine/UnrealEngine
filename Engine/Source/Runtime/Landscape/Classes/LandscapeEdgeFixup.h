@@ -167,7 +167,7 @@ public:
 
 #if WITH_EDITOR
 	// Create a snapshot from the heightmap source
-	static TSharedRef<FHeightmapTextureEdgeSnapshot> CreateEdgeSnapshotFromHeightmapSource(UTexture2D* InHeightmap, const FVector& LandscapeGridScale);
+	static TSharedPtr<FHeightmapTextureEdgeSnapshot> CreateEdgeSnapshotFromHeightmapSource(UTexture2D* InHeightmap, const FVector& LandscapeGridScale);
 #endif // WITH_EDITOR
 	// Create a snapshot from an explicit byte array (in heightmap source standard layout)
 	static TSharedRef<FHeightmapTextureEdgeSnapshot> CreateEdgeSnapshotFromTextureData(const TArrayView64<UE::Landscape::FHeightmapTexel>& InHeightmapTextureData, int32 InEdgeLength, const FVector& LandscapeGridScale);
@@ -189,11 +189,8 @@ public:
 private:
 	void ResizeForEdgeLength(const int32 InEdgeLength);
 
-#if WITH_EDITOR
-	// These CaptureEdgeData* functions are NOT THREAD SAFE --
-	// they stomp existing data and should only be used on newly allocated FHeightmapTextureEdgeSnapshot
-	void CaptureEdgeDataFromHeightmapSource_Internal(UTexture2D* InHeightmap, const FVector& LandscapeGridScale);
-#endif // WITH_EDITOR
+	// This function is not thread safe to call on existing snapshots
+	// it should only be used on a newly allocated FHeightmapTextureEdgeSnapshot
 	void CaptureEdgeDataFromTextureData_Internal(const TArrayView64<UE::Landscape::FHeightmapTexel>& InHeightmapTextureData, int32 InEdgeLength, const FVector& LandscapeGridScale);
 	
 	// must call ResizeForEdgeLength to set the texture size before calling CopyTextureEdgeDataAndRecomputeNormals
@@ -277,7 +274,7 @@ public:
 	void RequestEdgeSnapshotUpdateFromHeightmapSource(bool bUpdateGPUEdgeHashes = false);
 
 	// Update the edge snapshot from heightmap source.  Returns the set of edges that changed since the previous snapshot.
-	UE::Landscape::EEdgeFlags UpdateEdgeSnapshotFromHeightmapSource(const FVector& LandscapeGridScale, bool bForceUpdate = false);
+	UE::Landscape::EEdgeFlags UpdateEdgeSnapshotFromHeightmapSource(const FVector& LandscapeGridScale, bool bForceUpdate = false, bool* bOutSuccess = nullptr);
 #endif // WITH_EDITOR
 
 	// Patch the GPU texture edges if needed, using the current snapshot and corresponding neighbor snapshots as source data.
