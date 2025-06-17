@@ -2064,11 +2064,13 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				FName ParentControlName = NAME_None;
 				FText Group;
 
+				bool bParentIsEnabled = true;
 				if (Hierarchy->ShouldBeGrouped(ControlElement))
 				{
 					if (const FRigControlElement* ParentControlElement = Cast<FRigControlElement>(Hierarchy->GetFirstParent(ControlElement)))
 					{
 						ParentControlName = ParentControlElement->GetFName();
+						bParentIsEnabled = GetControlNameMask(ParentControlName);
 						if (FText* Found = ControlToGroupName.Find(ParentControlElement))
 						{
 							Group = *Found;
@@ -2080,7 +2082,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 					}
 				}
 
-				bool bEnabled = GetControlNameMask(ControlElement->GetFName());
+				const bool bEnabled = GetControlNameMask(ControlElement->GetFName()) && bParentIsEnabled;
 
 #if WITH_EDITOR
 				switch (ControlElement->Settings.ControlType)
