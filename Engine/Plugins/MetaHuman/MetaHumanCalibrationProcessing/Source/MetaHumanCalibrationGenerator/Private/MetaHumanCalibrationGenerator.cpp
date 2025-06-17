@@ -48,9 +48,9 @@ public:
 		else
 		{
 			ExecuteOnGameThread(TEXT("CalibrationNotificationOnBegin"), [This = AsShared(), InInfoText]()
-			{
-				This->NotificationOnBegin_GameThread(InInfoText);
-			});
+								{
+									This->NotificationOnBegin_GameThread(InInfoText);
+								});
 		}
 	}
 
@@ -63,9 +63,9 @@ public:
 		else
 		{
 			ExecuteOnGameThread(TEXT("CalibrationNotificationOnEnd"), [This = AsShared(), bIsSuccess]()
-			{
-				This->NotificationOnEnd_GameThread(bIsSuccess);
-			});
+								{
+									This->NotificationOnEnd_GameThread(bIsSuccess);
+								});
 		}
 	}
 
@@ -132,13 +132,13 @@ UCameraCalibration* CreateCameraCalibrationAsset(const FString& InTargetPackageP
 		ObjectPathToCheck = InTargetPackagePath / (AssetName + FString(TEXT(".")) + AssetName);
 		AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPathToCheck));
 	}
-	
+
 	return Cast<UCameraCalibration>(AssetTools.CreateAsset(AssetName, InTargetPackagePath, UCameraCalibration::StaticClass(), nullptr));
 }
 
 TArray64<uint8> GetGrayscaleImage(const FString& InFullImagePath)
 {
-	IImageWrapperModule& ImageWrapperModule = 
+	IImageWrapperModule& ImageWrapperModule =
 		FModuleManager::Get().LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
 
 	EImageFormat ImageFormat = ImageWrapperModule.GetImageFormatFromExtension(*InFullImagePath);
@@ -194,37 +194,62 @@ void SaveCalibrationProcessCreatedAssets(const FString& InAssetPath)
 	UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
 }
 
+void CreateCalibrationAsset_GameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
+									   TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
+									   TArray<FCameraCalibration> InCameraCalibrations,
+									   TSharedPtr<FCalibrationNotificationManager> InNotificationManager,
+									   TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
+{
+	TObjectPtr<UCameraCalibration> CalibrationAsset =
+		UE::MetaHuman::Private::CreateCameraCalibrationAsset(InOptions->PackagePath.Path, InOptions->AssetName);
+	CalibrationAsset->CameraCalibrations.Reset();
+	CalibrationAsset->StereoPairs.Reset();
+	CalibrationAsset->ConvertFromTrackerNodeCameraModels(InCameraCalibrations, false);
+
+	OutCaptureData->CameraCalibrations.Add(MoveTemp(CalibrationAsset));
+
+	OutCaptureData->MarkPackageDirty();
+
+	if (InOptions->bAutoSaveAssets)
+	{
+		SaveCalibrationProcessCreatedAssets(InOptions->PackagePath.Path);
+	}
+}
+
 void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
 										TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
 										TArray<FCameraCalibration> InCameraCalibrations,
 										TSharedPtr<FCalibrationNotificationManager> InNotificationManager,
 										TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
 {
-	// UMetaHumanCalibrationGenerated, UFootageCaptureData and FCalibrationNotificationManager are captured here to protect their lifecycle. 
-	ExecuteOnGameThread(TEXT("CalibrationAssetCreation"), 
-					[Owner = MoveTemp(InOwner),
-					Options = MoveTemp(InOptions),
-					CaptureData = MoveTemp(OutCaptureData),
-					CameraCalibrations = MoveTemp(InCameraCalibrations),
-					NotificationManager = MoveTemp(InNotificationManager)]()
+	if (IsInGameThread())
 	{
-		TObjectPtr<UCameraCalibration> CalibrationAsset = 
-			UE::MetaHuman::Private::CreateCameraCalibrationAsset(Options->PackagePath.Path, Options->AssetName);
-		CalibrationAsset->CameraCalibrations.Reset();
-		CalibrationAsset->StereoPairs.Reset();
-		CalibrationAsset->ConvertFromTrackerNodeCameraModels(CameraCalibrations, false);
-
-		CaptureData->CameraCalibrations.Add(MoveTemp(CalibrationAsset));
-
-		CaptureData->MarkPackageDirty();
-
-		if (Options->bAutoSaveAssets)
-		{
-			SaveCalibrationProcessCreatedAssets(Options->PackagePath.Path);
-		}
-	});
+		CreateCalibrationAsset_GameThread(
+			MoveTemp(InOwner),
+			MoveTemp(InOptions),
+			MoveTemp(InCameraCalibrations),
+			MoveTemp(InNotificationManager),
+			MoveTemp(OutCaptureData));
+	}
+	else
+	{
+		// UMetaHumanCalibrationGenerated, UFootageCaptureData and FCalibrationNotificationManager are captured here to protect their lifecycle. 
+		ExecuteOnGameThread(TEXT("CalibrationAssetCreation"),
+							[Owner = MoveTemp(InOwner),
+							Options = MoveTemp(InOptions),
+							CaptureData = MoveTemp(OutCaptureData),
+							CameraCalibrations = MoveTemp(InCameraCalibrations),
+							NotificationManager = MoveTemp(InNotificationManager)]() mutable
+							{
+								CreateCalibrationAsset_GameThread(
+									MoveTemp(Owner),
+									MoveTemp(Options),
+									MoveTemp(CameraCalibrations),
+									MoveTemp(NotificationManager),
+									MoveTemp(CaptureData));
+							});
+	}
 }
-
 }
 
 UMetaHumanCalibrationGenerator::UMetaHumanCalibrationGenerator()
