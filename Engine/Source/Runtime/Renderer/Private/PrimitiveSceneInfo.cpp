@@ -1041,7 +1041,6 @@ struct FDeferredRayTracingMeshCommandData
 {
 	FPrimitiveSceneInfo* SceneInfo;
 	TArray<TArray<int32, TInlineAllocator<2>>, TInlineAllocator<1>> CommandIndicesPerLOD;
-
 };
 
 template<class T>
@@ -1316,7 +1315,7 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingInstance(FPrimitiveSceneInfo* Sc
 
 		if (RayTracingInstance.GetMaterials().IsEmpty())
 		{
-		 	// If the material list is empty, explicitly set the mask to 0 so it will not be added in the raytracing scene
+			// If the material list is empty, explicitly set the mask to 0 so it will not be added in the raytracing scene
 			InstanceMaskAndFlags.Mask = 0;
 		}
 		else
@@ -1324,21 +1323,26 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingInstance(FPrimitiveSceneInfo* Sc
 			InstanceMaskAndFlags = BuildRayTracingInstanceMaskAndFlags(RayTracingInstance, *SceneProxy);
 		}
 
-		SceneInfo->UpdateCachedRayTracingInstanceMaskAndFlags(InstanceMaskAndFlags);
-	}
-	else
-	{
-		SceneInfo->CachedRayTracingInstance.Mask = 0xFF;
-		SceneInfo->CachedRayTracingInstance.Flags = ERayTracingInstanceFlags::None;
-		SceneInfo->bCachedRayTracingInstanceAnySegmentsDecal = false;
-		SceneInfo->bCachedRayTracingInstanceAllSegmentsDecal = false;
-		SceneInfo->bCachedRayTracingInstanceAllSegmentsTranslucent = false;
+		SceneInfo->CachedRayTracingInstance.Mask = InstanceMaskAndFlags.Mask;
 
-		SceneInfo->bCachedRayTracingInstanceMaskAndFlagsDirty = true;
+		if (InstanceMaskAndFlags.bForceOpaque)
+		{
+			SceneInfo->CachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::ForceOpaque;
+		}
+
+		if (InstanceMaskAndFlags.bDoubleSided)
+		{
+			SceneInfo->CachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
+		}
+
+		if (InstanceMaskAndFlags.bReverseCulling)
+		{
+			SceneInfo->CachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
+		}
 	}
 }
 
-void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* Geometry)
+void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI)
 {
 	// no cached RT LOD data?
 	if (RayTracingLODData.IsEmpty())
@@ -1361,36 +1365,10 @@ void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingG
 		check(CachedRayTracingInstance.GeometryRHI == nullptr);
 	}
 
-	CachedRayTracingInstance.GeometryRHI = Geometry;
+	CachedRayTracingInstance.GeometryRHI = GeometryRHI;
 
 	AllocateRayTracingSBT();
 	CacheRayTracingShaderBindingData();
-}
-
-void FPrimitiveSceneInfo::UpdateCachedRayTracingInstanceMaskAndFlags(FRayTracingMaskAndFlags& InstanceMaskAndFlags)
-{	
-	CachedRayTracingInstance.Mask = InstanceMaskAndFlags.Mask; // When no cached command is found, InstanceMask == 0 and the instance is effectively filtered out
-
-	if (InstanceMaskAndFlags.bForceOpaque)
-	{
-		CachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::ForceOpaque;
-	}
-
-	if (InstanceMaskAndFlags.bDoubleSided)
-	{
-		CachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
-	}
-
-	if (InstanceMaskAndFlags.bReverseCulling)
-	{
-		CachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
-	}
-
-	bCachedRayTracingInstanceAnySegmentsDecal = InstanceMaskAndFlags.bAnySegmentsDecal;
-	bCachedRayTracingInstanceAllSegmentsDecal = InstanceMaskAndFlags.bAllSegmentsDecal;
-	bCachedRayTracingInstanceAllSegmentsTranslucent = InstanceMaskAndFlags.bAllSegmentsTranslucent;
-
-	bCachedRayTracingInstanceMaskAndFlagsDirty = false;
 }
 
 void FPrimitiveSceneInfo::RemoveCachedRayTracingPrimitives()

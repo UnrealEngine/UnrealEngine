@@ -643,10 +643,27 @@ public:
 
 #if RHI_RAYTRACING
 	bool bIsRelevantToPathTracing : 1;
+	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
 	bool bCachedRayTracingInstanceMaskAndFlagsDirty : 1;
+	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
 	bool bCachedRayTracingInstanceAnySegmentsDecal : 1;
+	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
 	bool bCachedRayTracingInstanceAllSegmentsDecal : 1;
+	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
 	bool bCachedRayTracingInstanceAllSegmentsTranslucent : 1;
+
+	struct FDynamicRayTracingInstanceCachedData
+	{
+		uint8 Mask = 0;
+		uint8 bForceOpaque : 1 = false;
+		uint8 bDoubleSided : 1 = false;
+		uint8 bReverseCulling : 1 = false;
+		uint8 bAnySegmentsDecal : 1 = false;
+		uint8 bAllSegmentsDecal : 1 = false;
+		uint8 bAllSegmentsTranslucent : 1 = false;
+	};
+	bool bDynamicRayTracingInstanceCachedDataDirty : 1 = true;
+	FDynamicRayTracingInstanceCachedData DynamicRayTracingInstanceCachedData;
 
 	struct FRayTracingLODData
 	{
@@ -682,8 +699,10 @@ public:
 		RayTracingLODData = MoveTemp(LODData);
 	}
 
-	void SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* Geometry);
-	void UpdateCachedRayTracingInstanceMaskAndFlags(FRayTracingMaskAndFlags& InstanceMaskAndFlags);
+	void SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI);
+
+	UE_DEPRECATED(5.7, "No longer necessary.")
+	void UpdateCachedRayTracingInstanceMaskAndFlags(FRayTracingMaskAndFlags& InstanceMaskAndFlags) {}
 
 private:
 
