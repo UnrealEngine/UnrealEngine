@@ -346,7 +346,7 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 
 					// TODO: Mutate in-place if bMutable?
 					auto InstanceElement = [bMutable, Array, DefaultArray, &InstanceValue](uint32 Index) {
-						return InstanceValue(InstanceValue, bMutable, Array->GetValue(Index), DefaultArray ? DefaultArray->GetValue(Index) : Verse::VValue());
+						return InstanceValue(InstanceValue, bMutable, Array->GetValue(Index), (DefaultArray && Index < DefaultArray->Num()) ? DefaultArray->GetValue(Index) : Verse::VValue());
 					};
 					if (bMutable)
 					{
