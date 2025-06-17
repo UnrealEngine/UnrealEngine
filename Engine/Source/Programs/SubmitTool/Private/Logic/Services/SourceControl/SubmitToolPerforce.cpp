@@ -172,7 +172,7 @@ const TUniquePtr<ISourceControlProvider>& FSubmitToolPerforce::GetProvider() con
 	return SCCProvider;
 }
 
-UE::Tasks::TTask<bool> FSubmitToolPerforce::GetStream(const FString& InStream, bool bRequestHierarchy)
+UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::GetStream(const FString& InStream, bool bRequestHierarchy)
 {
 	TArray<FString> Args = { TEXT("-o") };
 
@@ -181,7 +181,7 @@ UE::Tasks::TTask<bool> FSubmitToolPerforce::GetStream(const FString& InStream, b
 		Args.Add(InStream);
 	}
 
-	return RunCommand(TEXT("stream"), Args, FOnSCCCommandComplete::CreateLambda(
+	return RunCommand(TEXT("stream"), Args, FOnSCCCommandCompleteNoRet::CreateLambda(
 		[this, bRequestHierarchy, InStream](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
 		{
 			FScopeLock StreamLock(&StreamMutex);
@@ -264,7 +264,7 @@ void FSubmitToolPerforce::GetUsers(const FOnUsersGet::FDelegate& Callback)
 
 	if(!UserTask.IsValid())
 	{
-		UserTask = RunCommand(TEXT("users"), {}, FOnSCCCommandComplete::CreateLambda(
+		UserTask = RunCommand(TEXT("users"), {}, FOnSCCCommandCompleteNoRet::CreateLambda(
 			[this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
 			{
 				for(const TMap<FString, FString>& Record : InResultValues)
@@ -710,9 +710,9 @@ const FString FSubmitToolPerforce::GetRecentGroupsFilepath() const
 	return FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("recent_groups.dat"));
 }
 
-UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFiles(const FString& InFilepath, TArray<FSharedBuffer>& OutFileBuffers)
+UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::DownloadFiles(const FString& InFilepath, TArray<FSharedBuffer>& OutFileBuffers)
 {
-	return RunCommand(TEXT("print"), { TEXT("-q"), InFilepath }, nullptr, &OutFileBuffers);
+	return RunCommand(TEXT("print"), { TEXT("-q"), InFilepath }, &OutFileBuffers);
 }
 
 void FSubmitToolPerforce::GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback)
@@ -732,21 +732,12 @@ void FSubmitToolPerforce::GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegat
 	GetGroups(FOnGroupsGet::FDelegate::CreateLambda([OnUsersAndGroupsReady, this](TArray<TSharedPtr<FString>>&) { bGroupsReady = true; OnUsersAndGroupsReady(); }));
 }
 
-UE::Tasks::TTask<bool> FSubmitToolPerforce::RunCommand(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback, TArray<FSharedBuffer>* OutData)
+bool FSubmitToolPerforce::RunCommandInternal(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FSCCRecordSet& OutResultValues, FSourceControlResultInfo& OutResultInfo, TArray<FSharedBuffer>* OutData)
 {
-	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InCommand, InAdditionalArgs, InCompleteCallback, OutData] {
-		FSCCRecordSet ResultValues;
-		FSourceControlResultInfo ResultInfo;
-
-		EP4ClientUserFlags Flags = DefaultFlags;
-		Flags |= bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None;
-
-		bool bResult = RunP4Command(InCommand, InAdditionalArgs, ResultValues, ResultInfo, Flags, OutData);
-
-		InCompleteCallback.ExecuteIfBound(bResult, ResultValues, ResultInfo);
-
-		return bResult;
-		});
+	EP4ClientUserFlags Flags = DefaultFlags;
+	Flags |= bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None;
+	
+	return RunP4Command(InCommand, InAdditionalArgs, OutResultValues, OutResultInfo, Flags, OutData);
 }
 
 const TArray<FSCCStream*>& FSubmitToolPerforce::GetClientStreams() const
@@ -764,7 +755,7 @@ const FSCCStream* FSubmitToolPerforce::GetSCCStream(const FString& InStreamName)
 	}
 	else
 	{
-		if(GetStream(InStreamName, false).GetResult() && Streams.Contains(InStreamName))
+		if(GetStream(InStreamName, false).GetResult().bRequestSucceed && Streams.Contains(InStreamName))
 		{
 			FScopeLock Stream(&StreamMutex);
 			return Streams[InStreamName].Get();
@@ -812,7 +803,7 @@ const size_t FSubmitToolPerforce::GetDepotStreamLength(const FString& InDepotNam
 {
 	if(!DepotStreamLengths.Contains(InDepotName))
 	{
-		RunCommand(TEXT("depot"), { TEXT("-o"), InDepotName }, FOnSCCCommandComplete::CreateLambda(
+		RunCommand(TEXT("depot"), { TEXT("-o"), InDepotName }, FOnSCCCommandCompleteNoRet::CreateLambda(
 			[this, InDepotName](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
 			{
 				if(bSuccess)

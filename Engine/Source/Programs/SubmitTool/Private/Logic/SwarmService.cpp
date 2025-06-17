@@ -297,7 +297,7 @@ const FString& FSwarmService::GetSwarmURL()
 {
 	if(SwarmURL.IsEmpty())
 	{
-		ServiceProvider.Pin()->GetService<ISTSourceControlService>()->RunCommand(TEXT("property"), { "-l", "-n", "P4.Swarm.URL" }, FOnSCCCommandComplete::CreateLambda(
+		ServiceProvider.Pin()->GetService<ISTSourceControlService>()->RunCommand(TEXT("property"), { "-l", "-n", "P4.Swarm.URL" }, FOnSCCCommandCompleteNoRet::CreateLambda(
 			[this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
 			{
 				if(bSuccess && InResultValues.Num() > 0 && InResultValues[0].Contains(TEXT("value")))

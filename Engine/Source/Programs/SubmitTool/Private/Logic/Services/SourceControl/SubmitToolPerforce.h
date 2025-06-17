@@ -82,7 +82,7 @@ public:
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) override;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) override;
 
-	virtual UE::Tasks::TTask<bool> DownloadFiles(const FString& InFilepath, TArray<FSharedBuffer>& OutFileBuffers) override;
+	virtual UE::Tasks::TTask<FSCCResultNoRet> DownloadFiles(const FString& InFilepath, TArray<FSharedBuffer>& OutFileBuffers) override;
 
 	virtual bool IsAvailable() const override
 	{
@@ -96,8 +96,6 @@ public:
 	virtual const TArray<TSharedPtr<FString>>& GetRecentGroups() const override;
 	virtual void AddRecentGroup(TSharedPtr<FString>& Group) override;
 
-	virtual UE::Tasks::TTask<bool> RunCommand(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback = nullptr, TArray<FSharedBuffer>* OutData = nullptr) override;
-
 	virtual TSharedPtr<FUserData> GetUserDataFromCache(const FString& Username) const override;
 
 	virtual const TArray<FSCCStream*>& GetClientStreams() const override;
@@ -106,16 +104,19 @@ public:
 	virtual const FString GetCurrentStreamName() override;
 	virtual const size_t GetDepotStreamLength(const FString& InDepotName) override;
 	virtual const FAuthTicket& GetAuthTicket() override;
-								  
+			
+protected:
+	virtual bool RunCommandInternal(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FSCCRecordSet& OutResultValues, FSourceControlResultInfo& OutResultInfo, TArray<FSharedBuffer>* OutData = nullptr) override;
+
 private:
 	bool RunP4Command(const FString& InCommand, const TArray<FString>& InAdditionalArgs, TArray<TMap<FString, FString>>& OutResultValues, FSourceControlResultInfo& OutResults, EP4ClientUserFlags InCmdFlags, TArray<FSharedBuffer>* OutData = nullptr);
 
 	const FSubmitToolParameters& Parameters;
-	UE::Tasks::TTask<bool> GetStream(const FString& InStream = FString(), bool bRequestHierarchy = true);
+	UE::Tasks::TTask<FSCCResultNoRet> GetStream(const FString& InStream = FString(), bool bRequestHierarchy = true);
 	TMap<FString, TSharedPtr<FUserData>> CachedUsers;
 	TArray<TSharedPtr<FUserData>> CachedUsersArray;
 	TArray<TSharedPtr<FString>> CachedGroupsArray;
-	UE::Tasks::TTask<bool> UserTask;
+	UE::Tasks::TTask<FSCCResultNoRet> UserTask;
 	UE::Tasks::TTask<bool> GroupTask;
 	bool bUsersReady = false;
 	bool bGroupsReady = false;

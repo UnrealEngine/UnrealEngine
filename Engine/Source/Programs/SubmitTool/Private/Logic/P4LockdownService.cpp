@@ -172,7 +172,7 @@ FP4LockdownService::FPathLockdownResult FP4LockdownService::IsPathInLockdown(con
 bool FP4LockdownService::GetConfigFile(const FString& InConfigId, const FString& InDepotPath)
 {
 	TArray<FSharedBuffer> FileBuffers;
-	if(ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(InDepotPath, FileBuffers).GetResult() && FileBuffers.Num() > 0)
+	if(ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(InDepotPath, FileBuffers).GetResult().bRequestSucceed && FileBuffers.Num() > 0)
 	{
 		FScopeLock Scope(&FileMutex);
 		

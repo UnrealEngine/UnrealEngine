@@ -75,12 +75,24 @@ public:
 	TArray<const FString> AdditionalImportPaths;
 };
 
+template<typename UserType>
+struct FSCCResultRetVal
+{
+	bool bRequestSucceed;
+	TSharedPtr<UserType> UserData;
+};
+
+using FSCCResultNoRet = FSCCResultRetVal<void>;
+
 using FSCCRecordSet = TArray<TMap<FString, FString>>;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnUsersGet, TArray<TSharedPtr<FUserData>>& /*Users*/)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGroupsGet, TArray<TSharedPtr<FString>>& /*Groups*/)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnUsersAndGroupsGet, TArray<TSharedPtr<FUserData>>& /*Users*/, TArray<TSharedPtr<FString>>& /*Groups*/)
-DECLARE_DELEGATE_ThreeParams(FOnSCCCommandComplete, bool /*bSuccess*/, const FSCCRecordSet& /*InResultValues*/, const FSourceControlResultInfo& /*InResultsInfo*/)
+
+template<typename Type>
+using FOnSCCCommandCompleteRetVal = TDelegate<Type(bool /*bSuccess*/, const FSCCRecordSet& /*InResultValues*/, const FSourceControlResultInfo& /*InResultsInfo*/)>;
+using FOnSCCCommandCompleteNoRet = FOnSCCCommandCompleteRetVal<void>;
 
 class ISTSourceControlService : public ISubmitToolService
 {
@@ -90,7 +102,7 @@ public:
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) = 0;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) = 0;
 
-	virtual UE::Tasks::TTask<bool> DownloadFiles(const FString& InFilepath, TArray<FSharedBuffer>& OutFileBuffers) = 0;
+	virtual UE::Tasks::TTask<FSCCResultNoRet> DownloadFiles(const FString& InFilepath, TArray<FSharedBuffer>& OutFileBuffers) = 0;
 
 	virtual bool IsAvailable() const = 0;
 
@@ -101,8 +113,6 @@ public:
 	virtual const TArray<TSharedPtr<FString>>& GetRecentGroups() const = 0;
 	virtual void AddRecentGroup(TSharedPtr<FString>& Group) = 0;
 
-	virtual UE::Tasks::TTask<bool> RunCommand(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback = nullptr, TArray<FSharedBuffer>* OutData = nullptr) = 0;
-
 	virtual TSharedPtr<FUserData> GetUserDataFromCache(const FString& Username) const = 0;
 
 	virtual const TArray<FSCCStream*>& GetClientStreams() const = 0;
@@ -111,6 +121,43 @@ public:
 	virtual const FString GetCurrentStreamName() = 0;
 	virtual const size_t GetDepotStreamLength(const FString& InDepotName) = 0;
 	virtual const FAuthTicket& GetAuthTicket() = 0;
+
+
+	template<typename T>
+	UE::Tasks::TTask<FSCCResultRetVal<T>> RunCommand(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FOnSCCCommandCompleteRetVal<T> InCompleteCallback, TArray<FSharedBuffer>* OutData = nullptr)
+	{
+		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InCommand, InAdditionalArgs, InCompleteCallback, OutData] {
+			FSCCRecordSet ResultValues;
+			FSourceControlResultInfo ResultInfo;
+
+			bool bResult = RunCommandInternal(InCommand, InAdditionalArgs, ResultValues, ResultInfo, OutData);
+
+			TSharedPtr<T> UserTypeResult;
+
+			if (InCompleteCallback.IsBound())
+			{
+				if constexpr (!std::is_same<T, void>::value)
+				{
+					UserTypeResult = MakeShared<T>(InCompleteCallback.Execute(bResult, ResultValues, ResultInfo));
+				}
+				else
+				{
+					InCompleteCallback.Execute(bResult, ResultValues, ResultInfo);
+				}
+			}
+
+			return FSCCResultRetVal<T>(bResult, MoveTemp(UserTypeResult));
+			});
+	};
+
+	UE::Tasks::TTask<FSCCResultNoRet> RunCommand(const FString& InCommand, const TArray<FString>& InAdditionalArgs, TArray<FSharedBuffer>* OutData = nullptr)
+	{
+		return RunCommand<void>(InCommand, InAdditionalArgs, nullptr, OutData);
+	}
+
+protected:
+	virtual bool RunCommandInternal(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FSCCRecordSet& OutResultValues, FSourceControlResultInfo& OutResultInfo, TArray<FSharedBuffer>* OutData = nullptr) = 0;
+
 };
 
 Expose_TNameOf(ISTSourceControlService);
