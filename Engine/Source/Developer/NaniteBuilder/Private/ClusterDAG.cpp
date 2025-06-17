@@ -4,6 +4,7 @@
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "GraphPartitioner.h"
+#include "NaniteRayTracingScene.h"
 #include "BVHCluster.h"
 #include "MeshSimplify.h"
 
