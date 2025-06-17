@@ -91,7 +91,7 @@ public:
 		}
 		else
 		{
-			const uint32 BitMask = (1 << NumBits) - 1;
+			const uint32 BitMask = (1ull << NumBits) - 1;
 			return (Buffer[BaseIndex] >> BitOffset) & BitMask;
 		}
 	}
