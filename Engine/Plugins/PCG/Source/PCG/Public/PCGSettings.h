@@ -162,7 +162,7 @@ public:
 	bool bDebug = false;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (ShowOnlyInnerProperties, PCGNoHash))
 	FPCGDebugVisualizationSettings DebugSettings;
 
 	/** If a debugger is attached, a breakpoint will be triggered in the execution code to enable debugging. Only applies when inspecting a debug object. Transient and Editor-only. */
@@ -183,7 +183,7 @@ class UPCGSettings : public UPCGSettingsInterface
 {
 	GENERATED_BODY()
 
-	friend class FPCGSettingsObjectCrc;
+	friend class FPCGSettingsHashPolicy;
 	friend class UPCGSettingsInterface;
 	friend struct FPCGContext;
 
@@ -378,16 +378,16 @@ public:
 	UPROPERTY()
 	EPCGSettingsExecutionMode ExecutionMode_DEPRECATED = EPCGSettingsExecutionMode::Enabled;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, AdvancedDisplay, meta = (DisplayName="Determinism", NoResetToDefault))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, AdvancedDisplay, meta = (DisplayName="Determinism", NoResetToDefault, PCGNoHash))
 	FPCGDeterminismSettings DeterminismSettings;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash))
 	bool bExposeToLibrary = true;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash))
 	FText Category;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash))
 	FText Description;
 #endif
 
@@ -498,7 +498,7 @@ protected:
 	UE_API virtual void FixingOverridableParamPropertyClass(FPCGSettingsOverridableParam& Param) const;
 
 	/** Needs to be serialized since property metadata (used to populate this array) is not available at runtime. */
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	TArray<FPCGSettingsOverridableParam> CachedOverridableParams;
 
 	// We need to make sure that if we have hard references that are overridable, and they are overriden by paths

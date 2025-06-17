@@ -4,6 +4,7 @@
 
 #include "PCGDataVisualizationRegistry.h"
 #include "Data/PCGGetDataFunctionRegistry.h"
+#include "Hash/PCGObjectHash.h"
 #include "Metadata/Accessors/PCGAttributeAccessorFactory.h"
 #include "Utils/PCGLogErrors.h"
 
@@ -48,6 +49,11 @@ public:
 	static const FPCGAttributeAccessorFactory& GetConstAttributeAccessorFactory() { return GetPCGModuleChecked().AttributeAccessorFactory; }
 	static FPCGAttributeAccessorFactory& GetMutableAttributeAccessorFactory() { return GetPCGModuleChecked().AttributeAccessorFactory; }
 	
+#if WITH_EDITOR
+	static const FPCGObjectHashFactory& GetConstObjectHashFactory() { return GetPCGModuleChecked().ObjectHashFactory; }
+	static FPCGObjectHashFactory& GetMutableObjectHashFactory() { return GetPCGModuleChecked().ObjectHashFactory; }
+#endif
+
 	PCG_API static bool IsPCGModuleLoaded();
 	
 	PCG_API void ExecuteNextTick(TFunction<void()> TickFunction);
@@ -66,6 +72,10 @@ private:
 
 	FPCGGetDataFunctionRegistry GetDataFunctionRegistry;
 	FPCGAttributeAccessorFactory AttributeAccessorFactory;
+
+#if WITH_EDITOR
+	FPCGObjectHashFactory ObjectHashFactory;
+#endif
 
 	FTSTicker::FDelegateHandle	TickDelegateHandle;
 

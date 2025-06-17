@@ -31,6 +31,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Hash/PCGSettingsHashContext.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "PCGSettings"
@@ -63,7 +64,7 @@ public:
 		const bool bSkipUID = !OriginalSettings->GetPackage()->HasAnyPackageFlags(PKG_TransientFlags) && OriginalSettings->GetPackage() != GetTransientPackage();
 		const uint32 SettingsPathOrUIDCrc = bSkipUID ? FCrc::StrCrc32(*OriginalSettings->GetPathName()) : FCrc::TypeCrc32(OriginalSettings->GetStableUID());
 				
-		FPCGSettingsObjectCrc Ar;
+		FPCGSettingsObjectCrc Ar(PCGSettings);
 		uint32 ArCrc = Ar.Crc32(const_cast<UPCGSettings*>(PCGSettings), SettingsPathOrUIDCrc);
 		return FPCGCrc(ArCrc);
 	}
@@ -71,27 +72,18 @@ public:
 #if WITH_EDITOR
 	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override
 	{
-		// Omit CRC'ing data collections here as it is very slow. Rely instead on UID/ObjectPath.
-		const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty);
-		if (StructProperty && StructProperty->Struct && StructProperty->Struct->IsChildOf(FPCGDataCollection::StaticStruct()))
-		{
-			return true;
-		}
-
-		const bool bSkip = InProperty && (
-			InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGSettings, UID)
-			|| InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGSettings, DebugSettings)
-			|| InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGSettings, DeterminismSettings)
-			|| InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGSettings, bDebug)
-			|| InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGSettings, Category)
-			|| InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGSettings, Description)
-			|| InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGSettings, bExposeToLibrary)
-			|| InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGSettings, CachedOverridableParams)
-			);
-
-		return bSkip;
+		static FPCGSettingsHashPolicy Policy;
+		return !Policy.ShouldHashProperty(PCGSettings, InProperty);
 	}
 #endif // WITH_EDITOR
+
+private: 
+	FPCGSettingsObjectCrc(const UPCGSettings* InPCGSettings)
+		: PCGSettings(InPCGSettings)
+	{
+	}
+
+	const UPCGSettings* PCGSettings = nullptr;
 };
 
 FString FPCGSettingsOverridableParam::GetPropertyPath() const

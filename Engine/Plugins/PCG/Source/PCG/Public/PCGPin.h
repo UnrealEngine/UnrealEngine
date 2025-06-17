@@ -250,7 +250,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = Properties)
 	TObjectPtr<UPCGNode> Node = nullptr;
 
-	UPROPERTY()
+	UPROPERTY(meta=(PCGNoHash))
 	FName Label_DEPRECATED = NAME_None;
 
 	UPROPERTY(BlueprintReadOnly, TextExportTransient, Category = Properties)

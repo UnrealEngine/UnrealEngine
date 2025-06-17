@@ -173,15 +173,15 @@ public:
 #endif
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	TObjectPtr<UPCGSettings> DefaultSettings_DEPRECATED; 
 #endif
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Node)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Node, meta = (PCGNoHash))
 	FName NodeTitle = NAME_None;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Node)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Node, meta = (PCGNoHash))
 	FLinearColor NodeTitleColor = FLinearColor::White;
 #endif // WITH_EDITORONLY_DATA
 
@@ -190,19 +190,19 @@ public:
 #endif
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	int32 PositionX;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	int32 PositionY;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	FString NodeComment;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	uint8 bCommentBubblePinned : 1;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	uint8 bCommentBubbleVisible : 1;
 #endif // WITH_EDITORONLY_DATA
 
@@ -229,13 +229,13 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Node)
 	TObjectPtr<UPCGSettingsInterface> SettingsInterface;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	TArray<TObjectPtr<UPCGNode>> OutboundNodes_DEPRECATED;
 
-	UPROPERTY(TextExportTransient)
+	UPROPERTY(TextExportTransient, meta = (PCGNoHash))
 	TArray<TObjectPtr<UPCGEdge>> InboundEdges_DEPRECATED;
 
-	UPROPERTY(TextExportTransient)
+	UPROPERTY(TextExportTransient, meta = (PCGNoHash))
 	TArray<TObjectPtr<UPCGEdge>> OutboundEdges_DEPRECATED;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Node)

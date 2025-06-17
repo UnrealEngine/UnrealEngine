@@ -21,16 +21,16 @@ public:
 	UE_API virtual void PostLoad() override;
 	// ~End UObject interface
 
-	UPROPERTY()
+	UPROPERTY(meta=(PCGNoHash))
 	FName InboundLabel_DEPRECATED = NAME_None;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	TObjectPtr<UPCGNode> InboundNode_DEPRECATED;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	FName OutboundLabel_DEPRECATED = NAME_None;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PCGNoHash))
 	TObjectPtr<UPCGNode> OutboundNode_DEPRECATED;
 
 	/** Pin at upstream end of edge. */
