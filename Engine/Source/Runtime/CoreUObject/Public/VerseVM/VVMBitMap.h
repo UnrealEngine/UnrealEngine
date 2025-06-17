@@ -14,7 +14,6 @@ namespace Verse
 struct VBitMap
 {
 	static const uint32 NumDigitBits = 32;
-	static const uint32 NumVValueBits = 31; // we ignore the 32nd bit of int32 to avoid annoyance when constructing VInt's etc...
 
 	TWriteBarrier<VInt> Storage;
 
@@ -36,7 +35,16 @@ struct VBitMap
 
 	void Init(FAllocationContext Context, uint32 InSize, bool bSet = false)
 	{
-		if (InSize > NumVValueBits)
+		if (InSize < NumDigitBits)
+		{
+			int32 Int32 = 0;
+			if (bSet)
+			{
+				Int32 = (1 << InSize) - 1;
+			}
+			Storage.Set(Context, VInt(Int32));
+		}
+		else
 		{
 			uint64 Size = FMath::DivideAndRoundUp<uint64>(InSize, NumDigitBits);
 			VHeapInt* HeapInt = VHeapInt::CreateWithLength(Context, Size);
@@ -47,18 +55,9 @@ struct VBitMap
 				{
 					HeapInt->SetDigit(Index, UINT32_MAX);
 				}
-				HeapInt->SetDigit(HeapInt->GetLength() - 1, (1 << InSize % NumDigitBits) - 1);
+				HeapInt->SetDigit(HeapInt->GetLength() - 1, InSize % NumDigitBits == 0 ? UINT32_MAX : (1 << InSize % NumDigitBits) - 1);
 			}
 			Storage.Set(Context, VInt(VValue(*HeapInt))); // We need to construct this way to avoid having the VInt ctor convert the heap int into a plain VValue
-		}
-		else
-		{
-			int32 Int32 = 0;
-			if (bSet)
-			{
-				Int32 = (1 << InSize) - 1;
-			}
-			Storage.Set(Context, VInt(Int32));
 		}
 	}
 
@@ -73,7 +72,7 @@ struct VBitMap
 
 	void SetBit(FAllocationContext Context, uint32 BitIndex)
 	{
-		checkSlow(BitIndex <= Size());
+		checkSlow(BitIndex < Size());
 		if (IsInt32())
 		{
 			Storage.Set(Context, VInt(AsInt32() | (1 << BitIndex)));
@@ -86,7 +85,7 @@ struct VBitMap
 
 	void UnsetBit(FAllocationContext Context, uint32 BitIndex)
 	{
-		checkSlow(BitIndex <= Size());
+		checkSlow(BitIndex < Size());
 		if (IsInt32())
 		{
 			Storage.Set(Context, VInt(AsInt32() & ~(1 << BitIndex)));
@@ -100,7 +99,7 @@ struct VBitMap
 	// returns true if bit is set
 	bool CheckBit(uint32 BitIndex)
 	{
-		checkSlow(BitIndex <= Size());
+		checkSlow(BitIndex < Size());
 		if (IsInt32())
 		{
 			return AsInt32() & (1 << BitIndex);
@@ -133,7 +132,7 @@ struct VBitMap
 	{
 		if (IsInt32())
 		{
-			return NumVValueBits;
+			return NumDigitBits;
 		}
 		else
 		{
@@ -159,7 +158,7 @@ private:
 		return Storage.Get().AsInt32();
 	}
 
-	int32 IsInt32()
+	bool IsInt32()
 	{
 		return Storage.Get().IsInt32();
 	}
