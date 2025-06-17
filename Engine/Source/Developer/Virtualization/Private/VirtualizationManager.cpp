@@ -474,15 +474,15 @@ namespace Profiling
 
 	void LogStats()
 	{
-		UE_LOG(LogVirtualization, Display, TEXT(""));
-		UE_LOG(LogVirtualization, Display, TEXT("Virtualization ProfileData"));
-		UE_LOG(LogVirtualization, Display, TEXT("============================================================================================="));
-
 		if (!HasProfilingData())
 		{
 			UE_LOG(LogVirtualization, Display, TEXT("Skipping profile data as there was no activity to report"));
 			return; // Early out if we have no data
 		}
+
+		UE_LOG(LogVirtualization, Display, TEXT(""));
+		UE_LOG(LogVirtualization, Display, TEXT("Virtualization ProfileData"));
+		UE_LOG(LogVirtualization, Display, TEXT("============================================================================================="));
 
 		auto PrintStats = [](const TCHAR* Name, const TMap<FString, FCookStats::CallStats>& Stats)
 			{
