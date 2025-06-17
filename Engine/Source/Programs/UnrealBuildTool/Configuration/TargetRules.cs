@@ -1862,6 +1862,44 @@ namespace UnrealBuildTool
 		public HashSet<string> DebugInfoLineTablesOnlyPlugins { get; } = [];
 
 		/// <summary>
+		/// True if debug line number tables should be omitted in debug information for inline functions, compilers that support doing so.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-DebugInfoNoInlineLineTables=")]
+		public DebugInfoMode DebugInfoNoInlineLineTables { get; set; } = DebugInfoMode.None;
+
+		/// <summary>
+		/// Modules that should omit line number tables for inline functions for compilers that support doing so. 
+		/// </summary>
+		[CommandLine("-DebugInfoNoInlineLineTablesModules=", ListSeparator = '+')]
+		public HashSet<string> DebugInfoNoInlineLineTablesModules { get; } = [];
+
+		/// <summary>
+		/// Plugins that should omit line number tables for inline functions for compilers that support doing so. 
+		/// </summary>
+		[CommandLine("-DebugInfoNoInlineLineTablesPlugins=", ListSeparator = '+')]
+		public HashSet<string> DebugInfoNoInlineLineTablesPlugins { get; } = [];
+
+		/// <summary>
+		/// True if template type names should be simplified to reduce the size of debug info for compilers that support doing so.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-DebugInfoSimpleTemplateNames=")]
+		public DebugInfoMode DebugInfoSimpleTemplateNames { get; set; } = DebugInfoMode.None;
+
+		/// <summary>
+		/// Modules for which template type names should be simplified to reduce the size of debug info for compilers that support doing so.
+		/// </summary>
+		[CommandLine("-DebugInfoSimpleTemplateNamesModules=", ListSeparator = '+')]
+		public HashSet<string> DebugInfoSimpleTemplateNamesModules { get; } = [];
+
+		/// <summary>
+		/// Plugins for which template type names should be simplified to reduce the size of debug info for compilers that support doing so.
+		/// </summary>
+		[CommandLine("-DebugInfoSimpleTemplateNamesPlugins=", ListSeparator = '+')]
+		public HashSet<string> DebugInfoSimpleTemplateNamesPlugins { get; } = [];
+
+		/// <summary>
 		/// Whether to disable debug info generation for generated files. This improves link times and reduces pdb size for modules that have a lot of generated glue code.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]

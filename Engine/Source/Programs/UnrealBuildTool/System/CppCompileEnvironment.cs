@@ -480,6 +480,18 @@ namespace UnrealBuildTool
 		public bool bDebugLineTablesOnly = false;
 
 		/// <summary>
+		/// If true, omits line tables for inlined functions at their callsites, and only includes line information 
+		/// for the caller.
+		/// </summary>
+		public bool bDebugNoInlineLineTables = false;
+
+		/// <summary>
+		/// If true, use simple names for templates in debug type info. i.e. just TArray without template parameters.
+		/// Template argument information is still present in the type information. 
+		/// </summary>
+		public bool bDebugSimpleTemplateNames = false;
+
+		/// <summary>
 		/// True if we're compiling .cpp files that will go into a library (.lib file)
 		/// </summary>
 		public bool bIsBuildingLibrary = false;
@@ -857,6 +869,8 @@ namespace UnrealBuildTool
 			FPSemantics = Other.FPSemantics;
 			bCreateDebugInfo = Other.bCreateDebugInfo;
 			bDebugLineTablesOnly = Other.bDebugLineTablesOnly;
+			bDebugNoInlineLineTables = Other.bDebugNoInlineLineTables;
+			bDebugSimpleTemplateNames = Other.bDebugSimpleTemplateNames;
 			bIsBuildingLibrary = Other.bIsBuildingLibrary;
 			bIsBuildingDLL = Other.bIsBuildingDLL;
 			bUseStaticCRT = Other.bUseStaticCRT;

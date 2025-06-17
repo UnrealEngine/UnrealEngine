@@ -836,6 +836,19 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("-fextend-lifetimes");
 			}
+
+			if (CompileEnvironment.bCreateDebugInfo)
+			{
+				if (CompileEnvironment.bDebugNoInlineLineTables)
+				{
+					Arguments.Add("-gno-inline-line-tables");
+				}
+
+				if (CompileEnvironment.bDebugSimpleTemplateNames)
+				{
+					Arguments.Add("-gsimple-template-names");
+				}
+			}
 		}
 
 		/// <summary>

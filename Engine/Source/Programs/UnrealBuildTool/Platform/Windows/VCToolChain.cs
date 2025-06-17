@@ -1126,6 +1126,16 @@ namespace UnrealBuildTool
 						Arguments.Add("-fstandalone-debug");
 					}
 
+					if (CompileEnvironment.bDebugNoInlineLineTables)
+					{
+						Arguments.Add("-Xclang -gno-inline-line-tables");
+					}
+
+					if (CompileEnvironment.bDebugSimpleTemplateNames)
+					{
+						Arguments.Add("-Xclang -gsimple-template-names");
+					}
+
 					// https://clang.llvm.org/docs/UsersManual.html#cmdoption-feliminate-unused-debug-types
 					// Intel ICX 2024.2 does not have this option, but reports Clang 19, so turn it off here
 					if (ClangVersion >= new VersionNumber(19) && !Target.WindowsPlatform.Compiler.IsIntel())

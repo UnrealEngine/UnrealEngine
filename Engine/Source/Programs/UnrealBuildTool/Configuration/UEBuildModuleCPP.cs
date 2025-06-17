@@ -2207,6 +2207,24 @@ namespace UnrealBuildTool
 				{
 					Result.bDebugLineTablesOnly = true;
 				}
+
+				if (Target.DebugInfoNoInlineLineTables.HasFlag(DebugInfoMode.ProjectPlugins) && Rules.Plugin != null)
+				{
+					Result.bDebugNoInlineLineTables = true;
+				}
+				else if (Target.DebugInfoNoInlineLineTables.HasFlag(DebugInfoMode.Project) && Rules.Plugin == null)
+				{
+					Result.bDebugNoInlineLineTables = true;
+				}
+
+				if (Target.DebugInfoSimpleTemplateNames.HasFlag(DebugInfoMode.ProjectPlugins) && Rules.Plugin != null)
+				{
+					Result.bDebugSimpleTemplateNames = true;
+				}
+				else if (Target.DebugInfoSimpleTemplateNames.HasFlag(DebugInfoMode.Project) && Rules.Plugin == null)
+				{
+					Result.bDebugSimpleTemplateNames = true;
+				}
 			}
 			else
 			{
@@ -2218,6 +2236,24 @@ namespace UnrealBuildTool
 				{
 					Result.bDebugLineTablesOnly = true;
 				}
+
+				if (Target.DebugInfoNoInlineLineTables.HasFlag(DebugInfoMode.EnginePlugins) && Rules.Plugin != null)
+				{
+					Result.bDebugNoInlineLineTables = true;
+				}
+				else if (Target.DebugInfoNoInlineLineTables.HasFlag(DebugInfoMode.Engine) && Rules.Plugin == null)
+				{
+					Result.bDebugNoInlineLineTables = true;
+				}
+
+				if (Target.DebugInfoSimpleTemplateNames.HasFlag(DebugInfoMode.EnginePlugins) && Rules.Plugin != null)
+				{
+					Result.bDebugSimpleTemplateNames = true;
+				}
+				else if (Target.DebugInfoSimpleTemplateNames.HasFlag(DebugInfoMode.Engine) && Rules.Plugin == null)
+				{
+					Result.bDebugSimpleTemplateNames = true;
+				}
 			}
 
 			if (Rules.Plugin != null && Rules.Target.DebugInfoLineTablesOnlyPlugins.Contains(Rules.Plugin.Name))
@@ -2227,6 +2263,24 @@ namespace UnrealBuildTool
 			else if (Rules.Target.DebugInfoLineTablesOnlyModules.Contains(Name))
 			{
 				Result.bDebugLineTablesOnly = true;
+			}
+
+			if (Rules.Plugin != null && Rules.Target.DebugInfoNoInlineLineTablesPlugins.Contains(Rules.Plugin.Name))
+			{
+				Result.bDebugNoInlineLineTables = true;
+			}
+			else if (Rules.Target.DebugInfoNoInlineLineTablesModules.Contains(Name))
+			{
+				Result.bDebugNoInlineLineTables = true;
+			}
+
+			if (Rules.Plugin != null && Rules.Target.DebugInfoSimpleTemplateNamesPlugins.Contains(Rules.Plugin.Name))
+			{
+				Result.bDebugSimpleTemplateNames = true;
+			}
+			else if (Rules.Target.DebugInfoSimpleTemplateNamesModules.Contains(Name))
+			{
+				Result.bDebugSimpleTemplateNames = true;
 			}
 
 			if (Result.bDebugLineTablesOnly)
