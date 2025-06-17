@@ -20,6 +20,7 @@
 
 #include "LandscapeEditorDetailCustomization_NewLandscape.h"
 #include "LandscapeEditorDetailCustomization_ImportExport.h"
+#include "LandscapeEditorDetailCustomization_MiscTools.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -65,6 +66,7 @@ namespace LandscapeTestUtils
 		GLevelEditorModeTools().ActivateMode(FBuiltinEditorModes::EM_Landscape);
 		FEdModeLandscape* LandscapeEdMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape);
 
+		TSharedPtr<FLandscapeEditorDetailCustomization_MiscTools> Customization_MiscTools = MakeShareable(new FLandscapeEditorDetailCustomization_MiscTools);
 		TSharedPtr<FLandscapeEditorDetailCustomization_ImportExport> Customization_ImportExportLandscape = MakeShareable(new FLandscapeEditorDetailCustomization_ImportExport);
 
 		LandscapeEdMode->UISettings->ImportLandscape_HeightmapFilename = HeightMapFilename;
@@ -72,8 +74,7 @@ namespace LandscapeTestUtils
 		LandscapeEdMode->UISettings->ImportExportMode = ELandscapeImportExportMode::All;
 		LandscapeEdMode->UISettings->ImportType = ELandscapeImportTransformType::Resample;
 
-		Customization_ImportExportLandscape->OnOriginResetButtonClicked();
-
+		Customization_MiscTools->ResetGizmoToOrigin();
 		Customization_ImportExportLandscape->OnImportExportButtonClicked();
 	}
 

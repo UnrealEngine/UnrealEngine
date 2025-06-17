@@ -667,7 +667,7 @@ public:
 	virtual void EnterBrush() override
 	{
 		// Make sure gizmo actor is selected
-		ALandscapeGizmoActiveActor* Gizmo = EdMode->CurrentGizmoActor.Get();
+		ALandscapeGizmoActiveActor* Gizmo = EdMode->UISettings->CurrentGizmoActor.Get();
 		if (Gizmo)
 		{
 			GEditor->SelectNone(false, true);
@@ -692,7 +692,7 @@ public:
 	{
 		if (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo || GLandscapeEditRenderMode & ELandscapeEditRenderMode::Select)
 		{
-			ALandscapeGizmoActiveActor* Gizmo = EdMode->CurrentGizmoActor.Get();
+			ALandscapeGizmoActiveActor* Gizmo = EdMode->UISettings->CurrentGizmoActor.Get();
 
 			if (Gizmo && Gizmo->TargetLandscapeInfo && (Gizmo->TargetLandscapeInfo == EdMode->CurrentToolTarget.LandscapeInfo.Get()) && Gizmo->GizmoTexture && Gizmo->GetRootComponent())
 			{
@@ -730,8 +730,8 @@ public:
 						);
 					BrushMaterial->SetVectorParameterValue(FName(TEXT("AlphaScaleBias")), AlphaScaleBias);
 
-					float Angle = static_cast<float>(-EdMode->CurrentGizmoActor->GetActorRotation().Euler().Z * PI / 180.0f);
-					FVector4 LandscapeLocation(EdMode->CurrentGizmoActor->GetActorLocation().X, EdMode->CurrentGizmoActor->GetActorLocation().Y, EdMode->CurrentGizmoActor->GetActorLocation().Z, Angle);
+					float Angle = static_cast<float>(-EdMode->UISettings->CurrentGizmoActor->GetActorRotation().Euler().Z * PI / 180.0f);
+					FVector4 LandscapeLocation(EdMode->UISettings->CurrentGizmoActor->GetActorLocation().X, EdMode->UISettings->CurrentGizmoActor->GetActorLocation().Y, EdMode->UISettings->CurrentGizmoActor->GetActorLocation().Z, Angle);
 
 					BrushMaterial->SetDoubleVectorParameterValue(FName(TEXT("LandscapeLocation")), LandscapeLocation);
 					BrushMaterial->SetTextureParameterValue(FName(TEXT("AlphaTexture")), DataTexture);
@@ -788,7 +788,7 @@ public:
 	virtual FLandscapeBrushData ApplyBrush(const TArray<FLandscapeToolInteractorPosition>& InteractorPositions) override
 	{
 		// Selection Brush only works for 
-		ALandscapeGizmoActiveActor* Gizmo = EdMode->CurrentGizmoActor.Get();
+		ALandscapeGizmoActiveActor* Gizmo = EdMode->UISettings->CurrentGizmoActor.Get();
 		ULandscapeInfo* LandscapeInfo = EdMode->CurrentToolTarget.LandscapeInfo.Get();
 
 		if (!Gizmo || !Gizmo->GetRootComponent())

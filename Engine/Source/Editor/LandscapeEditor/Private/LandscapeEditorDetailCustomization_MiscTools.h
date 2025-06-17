@@ -10,12 +10,20 @@
 
 class IDetailLayoutBuilder;
 
+namespace LandscapeTestUtils
+{
+	struct LandscapeTestCommands;
+} //namespace LandscapeTestUtils
+
 /**
  * Slate widgets customizer for the smaller tools that need little customization
  */
 
 class FLandscapeEditorDetailCustomization_MiscTools : public FLandscapeEditorDetailCustomization_Base
 {
+	// Give tests access to private members
+	friend struct LandscapeTestUtils::LandscapeTestCommands;
+
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static TSharedRef<IDetailCustomization> MakeInstance();
@@ -64,4 +72,8 @@ protected:
 	// Common Error handling
 	EVisibility GetMiscLandscapeErrorVisibility() const;
 	FText GetMiscLandscapeErrorText() const;
+
+	// Current Gizmo customization (Import, Copy tools)
+	static bool IsResetGizmoButtonShown(TSharedPtr<IPropertyHandle> InProperty = nullptr);
+	static void ResetGizmoToOrigin(TSharedPtr<IPropertyHandle> InProperty = nullptr);
 };

@@ -1020,7 +1020,7 @@ public:
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeToolStrokeCopy_Apply);
 
 		//ULandscapeInfo* LandscapeInfo = EdMode->CurrentToolTarget.LandscapeInfo;
-		ALandscapeGizmoActiveActor* Gizmo = EdMode->CurrentGizmoActor.Get();
+		ALandscapeGizmoActiveActor* Gizmo = EdMode->UISettings->CurrentGizmoActor.Get();
 		if (LandscapeInfo && Gizmo && Gizmo->GizmoTexture && Gizmo->GetRootComponent())
 		{
 			Gizmo->TargetLandscapeInfo = LandscapeInfo;
@@ -1377,7 +1377,7 @@ public:
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeToolStrokePaste_Apply);
 
 		//ULandscapeInfo* LandscapeInfo = EdMode->CurrentToolTarget.LandscapeInfo;
-		ALandscapeGizmoActiveActor* Gizmo = EdMode->CurrentGizmoActor.Get();
+		ALandscapeGizmoActiveActor* Gizmo = EdMode->UISettings->CurrentGizmoActor.Get();
 		// Cache and copy in Gizmo's region...
 		if (LandscapeInfo && Gizmo && Gizmo->GetRootComponent())
 		{
@@ -1731,7 +1731,7 @@ public:
 	virtual void EnterTool() override
 	{
 		// Make sure gizmo actor is selected
-		ALandscapeGizmoActiveActor* Gizmo = this->EdMode->CurrentGizmoActor.Get();
+		ALandscapeGizmoActiveActor* Gizmo = this->EdMode->UISettings->CurrentGizmoActor.Get();
 		if (Gizmo)
 		{
 			Gizmo->bFollowTerrainHeight = false;
@@ -1742,7 +1742,7 @@ public:
 
 	virtual void ExitTool() override
 	{
-		if (ALandscapeGizmoActiveActor* Gizmo = this->EdMode->CurrentGizmoActor.Get())
+		if (ALandscapeGizmoActiveActor* Gizmo = this->EdMode->UISettings->CurrentGizmoActor.Get())
 		{
 			Gizmo->bFollowTerrainHeight = true;
 		}
@@ -1774,10 +1774,10 @@ void FEdModeLandscape::CopyDataToGizmo()
 	{
 		CopyPasteTool->Copy();
 	}
-	if (CurrentGizmoActor.IsValid())
+	if (UISettings->CurrentGizmoActor.IsValid())
 	{
 		GEditor->SelectNone(false, true);
-		GEditor->SelectActor(CurrentGizmoActor.Get(), true, true, true);
+		GEditor->SelectActor(UISettings->CurrentGizmoActor.Get(), true, true, true);
 	}
 }
 
@@ -1788,10 +1788,10 @@ void FEdModeLandscape::PasteDataFromGizmo()
 	{
 		CopyPasteTool->Paste();
 	}
-	if (CurrentGizmoActor.IsValid())
+	if (UISettings->CurrentGizmoActor.IsValid())
 	{
 		GEditor->SelectNone(false, true);
-		GEditor->SelectActor(CurrentGizmoActor.Get(), true, true, true);
+		GEditor->SelectActor(UISettings->CurrentGizmoActor.Get(), true, true, true);
 	}
 }
 
@@ -2408,9 +2408,9 @@ public:
 		
 		if (EdMode->UISettings->ImportType != ELandscapeImportTransformType::Resample)
 		{
-			if (ALandscapeGizmoActiveActor* GizmoActor = EdMode->CurrentGizmoActor.Get())
+			if (ALandscapeGizmoActiveActor* GizmoActor = EdMode->UISettings->CurrentGizmoActor.Get())
 			{
-				return EdMode->CurrentGizmoActor->GetActorLocation();
+				return EdMode->UISettings->CurrentGizmoActor->GetActorLocation();
 			}	
 		}
 		return MinLocation;
@@ -2443,7 +2443,7 @@ public:
 				FVector LocalPosition(EdMode->UISettings->ImportLandscape_GizmoLocalPosition.X, EdMode->UISettings->ImportLandscape_GizmoLocalPosition.Y, 0.0f);
 				FVector GizmoPosition = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld().TransformPosition(LocalPosition);
 				
-				if (ALandscapeGizmoActiveActor* GizmoActor = EdMode->CurrentGizmoActor.Get())
+				if (ALandscapeGizmoActiveActor* GizmoActor = EdMode->UISettings->CurrentGizmoActor.Get())
 				{
 					GizmoActor->SetActorLocation(GizmoPosition);
 				}
@@ -2480,7 +2480,7 @@ public:
 			// Resample Gizmo can't move
 			if (EdMode && EdMode->UISettings->ImportType != ELandscapeImportTransformType::Resample)
 			{
-				if (ALandscapeGizmoActiveActor* GizmoActor = EdMode->CurrentGizmoActor.Get())
+				if (ALandscapeGizmoActiveActor* GizmoActor = EdMode->UISettings->CurrentGizmoActor.Get())
 				{
 					GEditor->ApplyDeltaToActor(
 						GizmoActor,

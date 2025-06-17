@@ -57,8 +57,6 @@ private:
 	static FText GetImportExportButtonText();
 	static FReply OnImportExportButtonClicked();
 	static bool GetImportExportButtonIsEnabled();
-	
-	static FReply OnOriginResetButtonClicked();
 
 	EVisibility GetImportExportLandscapeErrorVisibility() const;
 	EVisibility GetImportingVisibility() const;

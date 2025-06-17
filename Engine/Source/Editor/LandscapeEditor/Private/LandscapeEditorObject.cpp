@@ -340,17 +340,6 @@ void ULandscapeEditorObject::Load()
 	SetbUseSelectedRegion(bUseSelectedRegion);
 	SetbUseNegativeMask(bUseNegativeMask);
 
-	// Gizmo History (not saved!)
-	GizmoHistories.Empty();
-	for (TActorIterator<ALandscapeGizmoActor> It(ParentMode->GetWorld()); It; ++It)
-	{
-		ALandscapeGizmoActor* Gizmo = *It;
-		if (!Gizmo->IsEditable())
-		{
-			new(GizmoHistories) FGizmoHistory(Gizmo);
-		}
-	}
-
 	FString NewLandscapeMaterialName;
 
 	// If NewLandscape_Material is not null, we will try to use it
@@ -509,24 +498,24 @@ void ULandscapeEditorObject::SetGizmoSnapMode(ELandscapeGizmoSnapType InSnapMode
 {
 	SnapMode = InSnapMode;
 
-	if (ParentMode->CurrentGizmoActor.IsValid())
+	if (CurrentGizmoActor.IsValid())
 	{
-		ParentMode->CurrentGizmoActor->SnapType = SnapMode;
+		CurrentGizmoActor->SnapType = SnapMode;
 	}
 
 	if (SnapMode != ELandscapeGizmoSnapType::None)
 	{
 		// Ignore gizmo updates if landscape info is invalid (Ex. landscape is deleted after using Copy Tool)
-		if (ParentMode->CurrentGizmoActor.IsValid() && ParentMode->CurrentGizmoActor->TargetLandscapeInfo)
+		if (CurrentGizmoActor.IsValid() && CurrentGizmoActor->TargetLandscapeInfo)
 		{
-			const FVector WidgetLocation = ParentMode->CurrentGizmoActor->GetActorLocation();
-			const FRotator WidgetRotation = ParentMode->CurrentGizmoActor->GetActorRotation();
+			const FVector WidgetLocation = CurrentGizmoActor->GetActorLocation();
+			const FRotator WidgetRotation = CurrentGizmoActor->GetActorRotation();
 
-			const FVector SnappedWidgetLocation = ParentMode->CurrentGizmoActor->SnapToLandscapeGrid(WidgetLocation);
-			const FRotator SnappedWidgetRotation = ParentMode->CurrentGizmoActor->SnapToLandscapeGrid(WidgetRotation);
+			const FVector SnappedWidgetLocation = CurrentGizmoActor->SnapToLandscapeGrid(WidgetLocation);
+			const FRotator SnappedWidgetRotation = CurrentGizmoActor->SnapToLandscapeGrid(WidgetRotation);
 
-			ParentMode->CurrentGizmoActor->SetActorLocation(SnappedWidgetLocation, false);
-			ParentMode->CurrentGizmoActor->SetActorRotation(SnappedWidgetRotation);
+			CurrentGizmoActor->SetActorLocation(SnappedWidgetLocation, false);
+			CurrentGizmoActor->SetActorRotation(SnappedWidgetRotation);
 		}
 	}
 }

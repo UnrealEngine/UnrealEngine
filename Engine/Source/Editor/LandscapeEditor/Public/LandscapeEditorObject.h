@@ -480,6 +480,10 @@ class ULandscapeEditorObject : public UObject
 	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, meta=(DisplayName="Gizmo copy/paste all layers", ShowForTools="CopyPaste"))
 	bool bApplyToAllTargets;
 
+	// The current gizmo actor. Only the gizmo location is revealed to the user interface
+	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, Transient, meta=(ShowForTools="ImportExport,CopyPaste"))
+	TWeakObjectPtr<ALandscapeGizmoActiveActor> CurrentGizmoActor;
+
 	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, meta=(DisplayName="Snap Gizmo to Landscape grid", ShowForTools="CopyPaste,ImportExport"))
 	ELandscapeGizmoSnapType SnapMode;
 
@@ -495,8 +499,6 @@ class ULandscapeEditorObject : public UObject
 
 	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, AdvancedDisplay, meta=(DisplayName="Layers", ShowForTools="CopyPaste"))
 	TArray<FGizmoImportLayer> GizmoImportLayers;
-
-	TArray<FGizmoHistory> GizmoHistories;
 
 	// Mirror Tool
 

@@ -171,7 +171,36 @@ void FLandscapeEditorDetailCustomization_ImportExport::CustomizeDetails(IDetailL
 					.Text(NSLOCTEXT("UnrealEd", "GenericOpenDialog", "..."))
 					.OnClicked_Static(&OnBrowseFilenameButtonClicked, PropertyHandle_HeightmapFilename)
 				]
-			];
+			]
+			// Override the ResetToDefault so we can clear the file path and the check box on reset
+			.OverrideResetToDefault(FResetToDefaultOverride::Create(
+				FIsResetToDefaultVisible::CreateLambda([this, PropertyHandle_HeightmapFilename](TSharedPtr<IPropertyHandle> InProperty)
+				{
+					FString FilePathValue;
+					PropertyHandle_HeightmapFilename->GetValue(FilePathValue);
+
+					FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+					if (LandscapeEdMode && LandscapeEdMode->UISettings)
+					{
+						// If the checkbox is selected or the file path is set show the reset button
+						return !FilePathValue.IsEmpty() || LandscapeEdMode->UISettings->bHeightmapSelected;
+					}
+
+					return false;
+				}),
+				FResetToDefaultHandler::CreateLambda([this, PropertyHandle_HeightmapFilename](TSharedPtr<IPropertyHandle> InProperty)
+				{
+					// Reset the file path 
+					PropertyHandle_HeightmapFilename->SetValue(FString());
+
+					// Reset the selected check box
+					FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+					if (LandscapeEdMode && LandscapeEdMode->UISettings)
+					{
+						LandscapeEdMode->UISettings->bHeightmapSelected = false;
+					}
+				})
+			));
 	};
 
 	AddHeightmapFileName(PropertyHandle_ExportHeightmapFilename, MakeAttributeLambda([]() { return FLandscapeEditorDetailCustomization_ImportExport::GetImportExportVisibility(false); }));
@@ -296,21 +325,6 @@ void FLandscapeEditorDetailCustomization_ImportExport::CustomizeDetails(IDetailL
 		.AutoWidth()
 		[
 			SNew(SButton)
-			.Text(LOCTEXT("OriginReset", "Reset Import Location"))
-			.OnClicked_Static(&OnOriginResetButtonClicked)
-		]
-	]
-	.Visibility(TAttribute<EVisibility>(this, &FLandscapeEditorDetailCustomization_ImportExport::GetImportingVisibility));
-	
-	ImportExportCategory.AddCustomRow(FText::GetEmpty())
-	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.FillWidth(1)
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(SButton)
 			.Text_Static(&GetImportExportButtonText)
 			.OnClicked_Static(&OnImportExportButtonClicked)
 			.IsEnabled_Static(&GetImportExportButtonIsEnabled)
@@ -408,7 +422,7 @@ void FLandscapeEditorDetailCustomization_ImportExport::OnModeChanged(ECheckBoxSt
 			{
 				FVector LocalPosition(LandscapeEdMode->UISettings->ImportLandscape_GizmoLocalPosition.X, LandscapeEdMode->UISettings->ImportLandscape_GizmoLocalPosition.Y, 0.0f);
 				FVector GizmoPosition = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld().TransformPosition(LocalPosition);
-				if (ALandscapeGizmoActiveActor* GizmoActor = LandscapeEdMode->CurrentGizmoActor.Get())
+				if (ALandscapeGizmoActiveActor* GizmoActor = LandscapeEdMode->UISettings->CurrentGizmoActor.Get())
 				{
 					GizmoActor->SetActorLocation(GizmoPosition);
 				}
@@ -491,7 +505,8 @@ FReply FLandscapeEditorDetailCustomization_ImportExport::OnBrowseFilenameButtonC
 	const FString DialogTitle = bIsImporting ? LOCTEXT("ImportHeightmap", "Import Heightmap").ToString() : LOCTEXT("ExportHeightmap", "Export Heightmap").ToString();
 
 	TOptional<FString> OptionalFilename = LandscapeEditorUtils::GetImportExportFilename(DialogTitle, LandscapeEdMode->UISettings->LastImportPath, DialogType, bIsImporting);
-	if (OptionalFilename.IsSet())
+	// If the user canceled the dialog (Filename is empty), don't clear the path
+	if (OptionalFilename.IsSet() && !OptionalFilename->IsEmpty())
 	{
 		const FString& Filename = OptionalFilename.GetValue();
 
@@ -546,32 +561,6 @@ FText FLandscapeEditorDetailCustomization_ImportExport::GetImportExportButtonTex
 	return LOCTEXT("Export", "Export");
 }
 
-FReply FLandscapeEditorDetailCustomization_ImportExport::OnOriginResetButtonClicked()
-{
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();	
-	if (!LandscapeEdMode)
-	{
-		return FReply::Handled();
-	}
-
-	FScopedTransaction Transaction(LOCTEXT("LandscapeEdResetImportLocation", "Reset Import Location"));
-		
-	TWeakObjectPtr<ULandscapeInfo> LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo;
-	TWeakObjectPtr<ALandscapeGizmoActiveActor> CurrentGizmoActor = LandscapeEdMode->CurrentGizmoActor;
-
-	check(LandscapeInfo.Get());
-	check(CurrentGizmoActor.Get());
-	
-	FIntRect LandscapeExtent; 
-	LandscapeInfo->GetLandscapeExtent(LandscapeExtent);
-	const FTransform LandscapeToWorldTransform = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld();
-	const FVector LandscapeOrigin = LandscapeToWorldTransform.TransformPosition(FVector(LandscapeExtent.Min.X,LandscapeExtent.Min.Y,0.0f));
-
-	CurrentGizmoActor->SetActorLocation(LandscapeOrigin, false);
-	
-	return FReply::Handled();
-}
-
 FReply FLandscapeEditorDetailCustomization_ImportExport::OnImportExportButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();	
@@ -596,7 +585,7 @@ FReply FLandscapeEditorDetailCustomization_ImportExport::OnImportExportButtonCli
 						
 			ELandscapeImportTransformType TransformType = LandscapeEdMode->UISettings->ImportType;
 									
-			FVector LocalGizmoPosition = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld().InverseTransformPosition(LandscapeEdMode->CurrentGizmoActor->GetActorLocation());
+			FVector LocalGizmoPosition = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld().InverseTransformPosition(LandscapeEdMode->UISettings->CurrentGizmoActor->GetActorLocation());
 			FIntPoint LocalGizmoPoint = FIntPoint(FMath::FloorToInt32(LocalGizmoPosition.X), FMath::FloorToInt32(LocalGizmoPosition.Y));
 			
 			// Update Gizmo Position if we exit and comeback into tool

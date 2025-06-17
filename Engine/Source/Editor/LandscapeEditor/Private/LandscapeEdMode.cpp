@@ -108,7 +108,6 @@ FEdModeLandscape::FEdModeLandscape()
 	, PendingRenameTargetLayerIndex(INDEX_NONE)
 	, NewLandscapePreviewMode(ENewLandscapePreviewMode::None)
 	, ImportExportMode(EImportExportMode::Import)
-	, CurrentGizmoActor(nullptr)
 	, CopyPasteTool(nullptr)
 	, SplinesTool(nullptr)
 	, TargetLayerStartingIndex(0)
@@ -466,17 +465,18 @@ void FEdModeLandscape::Enter()
 		ALandscapeGizmoActiveActor* GizmoActor = *It;
 		if (GizmoActor->HasAnyFlags(RF_Transient))
 		{
-			CurrentGizmoActor = *It;
+			UISettings->CurrentGizmoActor = *It;
 			break;
 		}
 	}
 
-	if (!CurrentGizmoActor.IsValid())
+
+	if (!UISettings->CurrentGizmoActor.IsValid())
 	{
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.ObjectFlags |= RF_Transient;
-		CurrentGizmoActor = GetWorld()->SpawnActor<ALandscapeGizmoActiveActor>(SpawnParams);
-		CurrentGizmoActor->ImportFromClipboard();
+		UISettings->CurrentGizmoActor = GetWorld()->SpawnActor<ALandscapeGizmoActiveActor>(SpawnParams);
+		UISettings->CurrentGizmoActor->ImportFromClipboard();
 	}
 
 	// Update list of landscapes and layers
@@ -506,6 +506,7 @@ void FEdModeLandscape::Enter()
 		}
 	}
 
+	TWeakObjectPtr<ALandscapeGizmoActiveActor> CurrentGizmoActor = UISettings->CurrentGizmoActor;
 	if (CurrentGizmoActor.IsValid())
 	{
 		CurrentGizmoActor->SetTargetLandscape(CurrentToolTarget.LandscapeInfo.Get());
@@ -748,7 +749,7 @@ void FEdModeLandscape::Exit()
 	GLandscapeEditRenderMode = ELandscapeEditRenderMode::None;
 	GLandscapeEditModeActive = false;
 
-	CurrentGizmoActor = nullptr;
+	UISettings->CurrentGizmoActor = nullptr;
 
 	GEditor->SelectNone(false, true);
 
@@ -860,7 +861,7 @@ void FEdModeLandscape::Tick(FEditorViewportClient* ViewportClient, float DeltaTi
 					CurrentBrush->Tick(ViewportClient, DeltaTime);
 				}
 			
-				if (CurrentBrush != GizmoBrush && CurrentGizmoActor.IsValid() && GizmoBrush && (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo))
+				if (CurrentBrush != GizmoBrush && UISettings->CurrentGizmoActor.IsValid() && GizmoBrush && (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo))
 				{
 					GizmoBrush->Tick(ViewportClient, DeltaTime);
 				}
@@ -1107,7 +1108,7 @@ bool FEdModeLandscape::StartTracking(FEditorViewportClient* InViewportClient, FV
 {
 	using namespace UE::Landscape::Editor::Private;
 
-	if (CurrentGizmoActor.IsValid() && CurrentGizmoActor->IsSelected() && GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo)
+	if (UISettings->CurrentGizmoActor.IsValid() && UISettings->CurrentGizmoActor->IsSelected() && GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo)
 	{
 		GIsGizmoDragging = true;
 		return true;
@@ -1453,13 +1454,13 @@ EEditAction::Type FEdModeLandscape::GetActionEditDelete()
 		if (Result == EEditAction::Skip)
 		{
 			// Prevent deleting Gizmo during LandscapeEdMode
-			if (CurrentGizmoActor.IsValid())
+			if (UISettings->CurrentGizmoActor.IsValid())
 			{
-				if (CurrentGizmoActor->IsSelected())
+				if (UISettings->CurrentGizmoActor->IsSelected())
 				{
 					if (GEditor->GetSelectedActors()->Num() > 1)
 					{
-						GEditor->GetSelectedActors()->Deselect(CurrentGizmoActor.Get());
+						GEditor->GetSelectedActors()->Deselect(UISettings->CurrentGizmoActor.Get());
 						Result = EEditAction::Skip;
 					}
 					else
@@ -1511,7 +1512,7 @@ EEditAction::Type FEdModeLandscape::GetActionEditCopy()
 		{
 			if (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo || GLandscapeEditRenderMode & (ELandscapeEditRenderMode::Select))
 			{
-				if (CurrentGizmoActor.IsValid() && GizmoBrush && CurrentGizmoActor->TargetLandscapeInfo)
+				if (UISettings->CurrentGizmoActor.IsValid() && GizmoBrush && UISettings->CurrentGizmoActor->TargetLandscapeInfo)
 				{
 					Result = EEditAction::Process;
 				}
@@ -1537,7 +1538,7 @@ EEditAction::Type FEdModeLandscape::GetActionEditPaste()
 		{
 			if (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo || GLandscapeEditRenderMode & (ELandscapeEditRenderMode::Select))
 			{
-				if (CurrentGizmoActor.IsValid() && GizmoBrush && CurrentGizmoActor->TargetLandscapeInfo)
+				if (UISettings->CurrentGizmoActor.IsValid() && GizmoBrush && UISettings->CurrentGizmoActor->TargetLandscapeInfo)
 				{
 					Result = EEditAction::Process;
 				}
@@ -1638,15 +1639,15 @@ bool FEdModeLandscape::ProcessEditCopy()
 
 			if (!CurrentlySelectedBPBrush)
 			{
-				bool IsSlowTask = IsSlowSelect(CurrentGizmoActor->TargetLandscapeInfo);
+				bool IsSlowTask = IsSlowSelect(UISettings->CurrentGizmoActor->TargetLandscapeInfo);
 				if (IsSlowTask)
 				{
 					GWarn->BeginSlowTask(LOCTEXT("BeginFitGizmoAndCopy", "Fit Gizmo to Selected Region and Copy Data..."), true);
 				}
 
 				FScopedTransaction Transaction(LOCTEXT("LandscapeGizmo_Copy", "Copy landscape data to Gizmo"));
-				CurrentGizmoActor->Modify();
-				CurrentGizmoActor->FitToSelection();
+				UISettings->CurrentGizmoActor->Modify();
+				UISettings->CurrentGizmoActor->FitToSelection();
 				CopyDataToGizmo();
 				SetCurrentTool(FName("CopyPaste"));
 
@@ -1707,7 +1708,7 @@ bool FEdModeLandscape::ProcessEditPaste()
 
 			if (!CurrentlySelectedBPBrush)
 			{
-				bool IsSlowTask = IsSlowSelect(CurrentGizmoActor->TargetLandscapeInfo);
+				bool IsSlowTask = IsSlowSelect(UISettings->CurrentGizmoActor->TargetLandscapeInfo);
 				if (IsSlowTask)
 				{
 					GWarn->BeginSlowTask(LOCTEXT("BeginPasteGizmoDataTask", "Paste Gizmo Data..."), true);
@@ -2004,7 +2005,7 @@ bool FEdModeLandscape::InputKey(FEditorViewportClient* ViewportClient, FViewport
 				return true;
 			}
 
-			if (CurrentGizmoActor.IsValid() && CurrentGizmoActor->IsSelected() && (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo) && IsAltDown(Viewport))
+			if (UISettings->CurrentGizmoActor.IsValid() && UISettings->CurrentGizmoActor->IsSelected() && (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo) && IsAltDown(Viewport))
 			{ 
 				// When manipulating the gizmo with Alt down, don't do anything but return true to indicate it's on purpose and prevent the editor from doing the usual thing
 				//  (alt-drag is usually "duplicate actor" and we want to prevent duplicating the gizmo actor) 
@@ -2250,9 +2251,9 @@ void FEdModeLandscape::SetCurrentTool(int32 ToolIndex, FName TargetLayerName)
 	}
 
 	// Update GizmoActor Landscape Target (is this necessary?)
-	if (CurrentGizmoActor.IsValid() && CurrentToolTarget.LandscapeInfo.IsValid())
+	if (UISettings->CurrentGizmoActor.IsValid() && CurrentToolTarget.LandscapeInfo.IsValid())
 	{
-		CurrentGizmoActor->SetTargetLandscape(CurrentToolTarget.LandscapeInfo.Get());
+		UISettings->CurrentGizmoActor->SetTargetLandscape(CurrentToolTarget.LandscapeInfo.Get());
 	}
 
 	if (Toolkit.IsValid())
@@ -2390,7 +2391,7 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 		return FirstLevelEditor && Actor && FirstLevelEditor->GetEditorModeManager().IsEditingDisallowed(Actor);
 	};
 
-	if (!CurrentGizmoActor.IsValid())
+	if (!UISettings->CurrentGizmoActor.IsValid())
 	{
 		ALandscapeGizmoActiveActor* GizmoActor = nullptr;
 		if (TActorIterator<ALandscapeGizmoActiveActor> It(GetWorld()); It)
@@ -2422,9 +2423,9 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 					CurrentIndex = Index;
 
 					// Update GizmoActor Landscape Target (is this necessary?)
-					if (CurrentGizmoActor.IsValid())
+					if (UISettings->CurrentGizmoActor.IsValid())
 					{
-						CurrentGizmoActor->SetTargetLandscape(LandscapeInfo);
+						UISettings->CurrentGizmoActor->SetTargetLandscape(LandscapeInfo);
 					}
 				}
 
@@ -2545,9 +2546,9 @@ void FEdModeLandscape::SetTargetLandscape(const TWeakObjectPtr<ULandscapeInfo>& 
 	SetLandscapeInfo(InLandscapeInfo.Get());
 	// force a Leave and Enter the current tool, in case it has something about the current landscape cached
 	SetCurrentTool(CurrentToolIndex);
-	if (CurrentGizmoActor.IsValid())
+	if (UISettings->CurrentGizmoActor.IsValid())
 	{
-		CurrentGizmoActor->SetTargetLandscape(CurrentToolTarget.LandscapeInfo.Get());
+		UISettings->CurrentGizmoActor->SetTargetLandscape(CurrentToolTarget.LandscapeInfo.Get());
 	}
 
 	// register to new one
@@ -3034,7 +3035,7 @@ bool FEdModeLandscape::UsesTransformWidget() const
 		return true;
 	}
 
-	return (CurrentGizmoActor.IsValid() && CurrentGizmoActor->IsSelected() && (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo));
+	return (UISettings->CurrentGizmoActor.IsValid() && UISettings->CurrentGizmoActor->IsSelected() && (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo));
 }
 
 bool FEdModeLandscape::ShouldDrawWidget() const
@@ -3073,16 +3074,16 @@ FVector FEdModeLandscape::GetWidgetLocation() const
 		return UISettings->NewLandscape_Location;
 	}
 
-	if (CurrentGizmoActor.IsValid() && (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo) && CurrentGizmoActor->IsSelected())
+	if (UISettings->CurrentGizmoActor.IsValid() && (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo) && UISettings->CurrentGizmoActor->IsSelected())
 	{
-		if (CurrentGizmoActor->TargetLandscapeInfo && CurrentGizmoActor->TargetLandscapeInfo->GetLandscapeProxy())
+		if (UISettings->CurrentGizmoActor->TargetLandscapeInfo && UISettings->CurrentGizmoActor->TargetLandscapeInfo->GetLandscapeProxy())
 		{
 			// Apply Landscape transformation when it is available
-			ULandscapeInfo* LandscapeInfo = CurrentGizmoActor->TargetLandscapeInfo;
-			return CurrentGizmoActor->GetActorLocation()
-				+ FQuatRotationMatrix(LandscapeInfo->GetLandscapeProxy()->GetActorQuat()).TransformPosition(FVector(0, 0, CurrentGizmoActor->GetLength()));
+			ULandscapeInfo* LandscapeInfo = UISettings->CurrentGizmoActor->TargetLandscapeInfo;
+			return UISettings->CurrentGizmoActor->GetActorLocation()
+				+ FQuatRotationMatrix(LandscapeInfo->GetLandscapeProxy()->GetActorQuat()).TransformPosition(FVector(0, 0, UISettings->CurrentGizmoActor->GetLength()));
 		}
-		return CurrentGizmoActor->GetActorLocation();
+		return UISettings->CurrentGizmoActor->GetActorLocation();
 	}
 
 	// Override Widget for Splines Tool
@@ -3195,10 +3196,10 @@ bool FEdModeLandscape::IsSelectionAllowed(AActor* InActor, bool bInSelection) co
 /** FEdMode: Called when the currently selected actor has changed */
 void FEdModeLandscape::ActorSelectionChangeNotify()
 {
-	if (CurrentGizmoActor.IsValid() && CurrentGizmoActor->IsSelected() && (GEditor->GetSelectedActors()->CountSelections<AActor>() != 1))
+	if (UISettings->CurrentGizmoActor.IsValid() && UISettings->CurrentGizmoActor->IsSelected() && (GEditor->GetSelectedActors()->CountSelections<AActor>() != 1))
 	{
 		GEditor->SelectNone(false, true);
-		GEditor->SelectActor(CurrentGizmoActor.Get(), true, false, true);
+		GEditor->SelectActor(UISettings->CurrentGizmoActor.Get(), true, false, true);
 	}
 }
 

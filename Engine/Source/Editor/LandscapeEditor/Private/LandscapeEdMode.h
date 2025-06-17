@@ -233,26 +233,6 @@ struct FLandscapeListInfo
 	}
 };
 
-struct FGizmoHistory
-{
-	ALandscapeGizmoActor* Gizmo;
-	FString GizmoName;
-
-	FGizmoHistory(ALandscapeGizmoActor* InGizmo)
-		: Gizmo(InGizmo)
-	{
-		GizmoName = Gizmo->GetPathName();
-	}
-
-	FGizmoHistory(ALandscapeGizmoActiveActor* InGizmo)
-	{
-		// handle for ALandscapeGizmoActiveActor -> ALandscapeGizmoActor
-		// ALandscapeGizmoActor is only for history, so it has limited data
-		Gizmo = InGizmo->SpawnGizmoActor();
-		GizmoName = Gizmo->GetPathName();
-	}
-};
-
 enum class ENewLandscapePreviewMode : uint8
 {
 	None,
@@ -306,7 +286,6 @@ public:
 	ENewLandscapePreviewMode NewLandscapePreviewMode;
 	EImportExportMode ImportExportMode;
 
-	TWeakObjectPtr<ALandscapeGizmoActiveActor> CurrentGizmoActor;
 	// UI callbacks for copy/paste tool
 	FLandscapeToolCopyPaste<FHeightmapToolTarget>* CopyPasteTool;
 	void CopyDataToGizmo();
