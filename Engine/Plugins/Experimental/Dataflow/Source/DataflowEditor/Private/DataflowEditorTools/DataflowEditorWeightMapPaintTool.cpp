@@ -769,7 +769,8 @@ bool UDataflowEditorWeightMapPaintTool::UpdateStampPosition(const FRay& WorldRay
 		break;
 	}
 
-	if (UseBrushOp->GetAlignStampToView())
+	const bool bVolumetric = (FilterProperties->BrushAreaMode == EMeshVertexPaintBrushAreaType::Volumetric);
+	if (UseBrushOp->GetAlignStampToView() || bVolumetric)
 	{
 		AlignBrushToView();
 	}
@@ -1392,7 +1393,7 @@ bool UDataflowEditorWeightMapPaintTool::UpdateBrushPosition(const FRay& WorldRay
 	{
 	case ESculptBrushOpTargetType::SculptMesh:
 	case ESculptBrushOpTargetType::TargetMesh:
-		bHit = UpdateBrushPositionOnSculptMesh(WorldRay, false);
+		bHit = UpdateBrushPositionOnSculptMesh(WorldRay, false);  
 		break;
 	case ESculptBrushOpTargetType::ActivePlane:
 		check(false);
@@ -1400,7 +1401,8 @@ bool UDataflowEditorWeightMapPaintTool::UpdateBrushPosition(const FRay& WorldRay
 		break;
 	}
 
-	if (bHit && UseBrushOp->GetAlignStampToView())
+	const bool bVolumetric = (FilterProperties->BrushAreaMode == EMeshVertexPaintBrushAreaType::Volumetric);
+	if (bHit && (UseBrushOp->GetAlignStampToView() || bVolumetric))
 	{
 		AlignBrushToView();
 	}
@@ -1494,12 +1496,6 @@ void UDataflowEditorWeightMapPaintTool::UpdateMaterialMode(EMeshEditingMaterialM
 	}
 }
 
-void UDataflowEditorWeightMapPaintTool::UpdateStampPendingState()
-{
-	if (InStroke() == false) return;
-	bIsStampPending = true;
-}
-
 void UDataflowEditorWeightMapPaintTool::OnTick(float DeltaTime)
 {
 	UMeshSculptToolBase::OnTick(DeltaTime);
@@ -1513,7 +1509,7 @@ void UDataflowEditorWeightMapPaintTool::OnTick(float DeltaTime)
 
 	check(!(bIsLasso && bIsGradient));
 
-	ConfigureIndicator(false);
+	ConfigureIndicator(FilterProperties->BrushAreaMode == EMeshVertexPaintBrushAreaType::Volumetric);
 	SetIndicatorVisibility(!bIsLasso && !bIsGradient);
 
 	if (bHavePendingAction)
