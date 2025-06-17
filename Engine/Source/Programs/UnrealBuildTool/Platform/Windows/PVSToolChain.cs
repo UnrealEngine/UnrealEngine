@@ -956,7 +956,12 @@ namespace UnrealBuildTool
 
 			// Collect the sourcefile items off of the Compile action added in CompileCPPFiles so that in SingleFileCompile mode the PVSGather step is also not filtered out
 			IEnumerable<FileItem> compileSourceFiles = [.. makefile.Actions.OfType<VCCompileAction>().Select(x => x.SourceFile!)];
-			CppRootPaths rootPaths = makefile.Actions.OfType<VCCompileAction>().LastOrDefault(x => x.RootPaths.Any())?.RootPaths ?? new();
+			IEnumerable<CppRootPaths> allRootPaths = makefile.Actions.OfType<VCCompileAction>().Where(x => x.RootPaths.Any()).Select(x => x.RootPaths);
+			CppRootPaths rootPaths = allRootPaths.FirstOrDefault() ?? new();
+			foreach (CppRootPaths item in allRootPaths.Except([rootPaths]))
+			{
+				rootPaths.Merge(item);
+			}
 
 			// Store list of system paths that should be excluded
 			IEnumerable<DirectoryReference> systemIncludePaths = [.. makefile.Actions.OfType<VCCompileAction>().SelectMany(x => x.SystemIncludePaths)];

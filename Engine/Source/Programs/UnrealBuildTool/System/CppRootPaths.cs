@@ -207,6 +207,26 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Merge in entries from another root paths object, discarding duplicates
+		/// </summary>
+		/// <param name="other">The paths to merge from</param>
+		public void Merge(CppRootPaths other)
+		{
+			foreach (KeyValuePair<CppRootPathFolder, (DirectoryReference vfs, DirectoryReference local)> lookup in other._lookup.Where(x => !_lookup.ContainsKey(x.Key)))
+			{
+				this[lookup.Key] = lookup.Value.local;
+			}
+			foreach (KeyValuePair<string, (DirectoryReference vfs, DirectoryReference local)> extra in other._extras.Where(x => !_extras.ContainsKey(x.Key)))
+			{
+				AddExtraPath((extra.Key, extra.Value.local.FullName));
+			}
+			foreach (KeyValuePair<CppRootPathFolder, string> name in other._folderNames.Where(x => !_folderNames.ContainsKey(x.Key)))
+			{
+				AddFolderName(name.Key, name.Value);
+			}
+		}
+
+		/// <summary>
 		/// Get a virtual filesystem overlay path if in use for a local path
 		/// </summary>
 		/// <param name="reference">The path to convert</param>
