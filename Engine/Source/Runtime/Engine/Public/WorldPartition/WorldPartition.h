@@ -340,6 +340,7 @@ public:
 	ENGINE_API FBox GetRuntimeWorldBounds() const;
 
 	ENGINE_API void ApplyRuntimeCellsTransformerStack(ULevel* InLevel);
+	ENGINE_API bool HasRuntimeCellTransformerOfType(const UClass* InCellTransformerClass);
 	
 	UHLODLayer* GetDefaultHLODLayer() const { return DefaultHLODLayer; }
 	void SetDefaultHLODLayer(UHLODLayer* InDefaultHLODLayer) { DefaultHLODLayer = InDefaultHLODLayer; }

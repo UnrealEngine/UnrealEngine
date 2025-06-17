@@ -2513,6 +2513,19 @@ void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 		ApplyTransformPhase([](const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level) { TransformerInstance.PostTransform(Level); });
 	}
 }
+
+bool UWorldPartition::HasRuntimeCellTransformerOfType(const UClass* InCellTransformerClass)
+{
+	for (const FRuntimeCellTransformerInstance& TransformerInstance : RuntimeCellsTransformerStack)
+	{
+		if (TransformerInstance.Class.Get() == InCellTransformerClass)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 #endif
 
 bool UWorldPartition::SupportsWorldAssetStreaming(const FName& InTargetGrid)
