@@ -166,6 +166,9 @@ public:
 	/** Returns true if the system is enabled via any config scan settings, will optionally warn if not enabled */
 	UE_API bool IsConfigEnabled(bool bWarnIfNotEnabled = false) const;
 
+	/** Returns true if the system is ready for initialization, if it hasn't started already */
+	UE_API bool IsReadyForInitialization() const;
+
 	/** Accesses the delegate called when the subsystem has finished scanning for and initializing all known data registries */
 	UE_API FDataRegistrySubsystemInitializedCallback& OnSubsystemInitialized();
 
@@ -241,6 +244,11 @@ public:
 
 	/** Dumps out a text representation of every item in the registry */
 	static UE_API void DumpCachedItems(const TArray<FString>& Args);
+
+#if WITH_EDITOR
+	/** Returns true if the system will wait until first access to process pending Data Registry loads */
+	UE_API bool WantsDelayedDataRegistryLoadingUntilPIE() const;
+#endif
 
 protected:
 	typedef TPair<FName, TObjectPtr<UDataRegistry>> FRegistryMapPair;

@@ -418,6 +418,15 @@ bool UDataRegistrySubsystem::IsConfigEnabled(bool bWarnIfNotEnabled /*= false*/)
 	return true;
 }
 
+bool UDataRegistrySubsystem::IsReadyForInitialization() const
+{
+#if WITH_EDITOR
+	return bReadyForInitialization || bLoadAllRegistriesOnNextPIE;
+#else
+	return bReadyForInitialization;
+#endif
+}
+
 FDataRegistrySubsystemInitializedCallback& UDataRegistrySubsystem::OnSubsystemInitialized()
 {
 	return OnSubsystemInitializedCallback;
@@ -952,7 +961,7 @@ void UDataRegistrySubsystem::PostAssetManager()
 	bReadyForInitialization = true;
 
 #if WITH_EDITOR
-	if (GIsEditor && !IsRunningCommandlet() && GetDefault<UDataRegistrySettings>()->bDelayLoadingDataRegistriesUntilPIE)
+	if (WantsDelayedDataRegistryLoadingUntilPIE())
 	{
 		bReadyForInitialization = false;
 		bLoadAllRegistriesOnNextPIE = true;
@@ -1025,6 +1034,11 @@ void UDataRegistrySubsystem::AddReferencedObjects(UObject* InThis, FReferenceCol
 }
 
 #if WITH_EDITOR
+
+bool UDataRegistrySubsystem::WantsDelayedDataRegistryLoadingUntilPIE() const
+{
+	return GIsEditor && !IsRunningCommandlet() && GetDefault<UDataRegistrySettings>()->bDelayLoadingDataRegistriesUntilPIE;
+}
 
 void UDataRegistrySubsystem::PreBeginPIE(bool bStartSimulate)
 {
