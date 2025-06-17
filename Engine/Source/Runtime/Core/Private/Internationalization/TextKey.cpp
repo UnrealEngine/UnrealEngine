@@ -33,7 +33,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogTextKey, Log, All);
 #endif
 
 #ifndef UE_TEXTKEY_USE_INLINE_ALLOCATOR
-	#define UE_TEXTKEY_USE_INLINE_ALLOCATOR 1 //(0)
+	#define UE_TEXTKEY_USE_INLINE_ALLOCATOR (0)
 #endif
 
 #ifndef UE_TEXTKEY_MAX_SIZE_BYTES
@@ -101,6 +101,14 @@ public:
 	uint32 Num() const
 	{
 		return Count;
+	}
+	
+	~TChunkedPackedArray()
+	{
+		for(uint8* Chunk : Chunks)
+		{
+			FMemory::Free(Chunk);
+		}
 	}
 	
 private:
