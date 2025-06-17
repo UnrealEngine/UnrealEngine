@@ -654,7 +654,7 @@ void FStaticLightingDescriptors::InitializeFromWorld(UWorld* InWorld)
 				FLightingActorDesc& LightingActorDesc = ActorGuidsToDesc.Add(Actor.ActorGuid);
 				LightingActorDesc.ActorGuid = Actor.ActorGuid;
 				LightingActorDesc.ActorPackage = Actor.Package;
-				LightingActorDesc.CellLevelPackage = Cell.CellPackage;
+				LightingActorDesc.CellLevelPackage = CellPackageName;
 
 				CellDesc.ActorInstanceGuids.Add(Actor.ActorGuid);
 			}
