@@ -1035,7 +1035,7 @@ namespace UE::Editor::DataStorage::Queries
 			Query.Callback.Phase = Processor.Phase;
 			Query.Callback.Group = Processor.Group;
 			Query.Callback.ActivationName = Processor.ActivationName;
-			Query.Callback.ActivationCount = Processor.ActivationName.IsNone() ? 255 : 0;
+			Query.Callback.Active = Processor.ActivationName.IsNone();
 			if (!Processor.BeforeGroup.IsNone())
 			{
 				Query.Callback.BeforeGroups.Add(Processor.BeforeGroup);
@@ -1061,7 +1061,7 @@ namespace UE::Editor::DataStorage::Queries
 				break;
 			}
 			Query.Callback.ActivationName = Observer.ActivationName;
-			Query.Callback.ActivationCount = Observer.ActivationName.IsNone() ? 255 : 0;
+			Query.Callback.Active = Observer.ActivationName.IsNone();
 			Query.Callback.MonitoredType = Observer.Monitor;
 			Query.Callback.ExecutionMode = Observer.ExecutionMode;
 		}
@@ -1078,7 +1078,7 @@ namespace UE::Editor::DataStorage::Queries
 				break;
 			}
 			Query.Callback.ActivationName = PhaseAmble.ActivationName;
-			Query.Callback.ActivationCount = PhaseAmble.ActivationName.IsNone() ? 255 : 0;
+			Query.Callback.Active = PhaseAmble.ActivationName.IsNone();
 			Query.Callback.Phase = PhaseAmble.Phase;
 			Query.Callback.ExecutionMode = PhaseAmble.ExecutionMode;
 		}

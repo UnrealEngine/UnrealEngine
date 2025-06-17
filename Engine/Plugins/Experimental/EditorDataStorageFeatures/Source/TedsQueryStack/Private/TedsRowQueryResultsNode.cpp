@@ -82,7 +82,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		TargetRows.Reserve(Result.Count);
 
 		Storage.RunQuery(QueryNode->GetQuery(), 
-			EDirectQueryExecutionFlags::AllowBoundQueries | EDirectQueryExecutionFlags::IgnoreActivationCount,
+			EDirectQueryExecutionFlags::AllowBoundQueries | EDirectQueryExecutionFlags::IgnoreActiveState,
 			CreateDirectQueryCallbackBinding(
 				[&TargetRows](IDirectQueryContext& Context)
 				{

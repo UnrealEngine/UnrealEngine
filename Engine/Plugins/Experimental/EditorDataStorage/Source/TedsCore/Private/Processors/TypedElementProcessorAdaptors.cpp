@@ -2,18 +2,15 @@
 
 #include "Processors/TypedElementProcessorAdaptors.h"
 
-#include <utility>
-#include "Algo/Copy.h"
 #include "DataStorage/Queries/Types.h"
 #include "MassEntityTypes.h"
 #include "MassEntityView.h"
 #include "MassExecutionContext.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
+#include "StructUtils/StructTypeBitSet.h"
 #include "TypedElementDatabase.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "TypedElementUtils.h"
-#include "Algo/Copy.h"
-#include "StructUtils/StructTypeBitSet.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -1324,7 +1321,7 @@ protected:
 		FMassEntityQuery& NativeQuery,
 		QueryCallbackRef Callback)
 	{
-		if (Description.Callback.ActivationCount > 0)
+		if (Description.Callback.Active)
 		{
 			NativeQuery.ForEachEntityChunk(Context,
 				[&Callback, &QueryStore, &Environment, &Description](FMassExecutionContext& ExecutionContext)
@@ -1544,28 +1541,25 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	
 	if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AllowBoundQueries) || !Description.Callback.Function)
 	{
-		if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::IgnoreActivationCount) || Description.Callback.ActivationCount > 0)
+		FMassExecutionContext Context(EntityManager);
+		auto ExecuteFunction = [&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
+			{
+				// No need to cache any subsystem dependencies as these are not accessible from a direct query.
+				UE::Editor::DataStorage::Processors::Private::FMassDirectContextForwarder QueryContext(Context, Environment);
+				Callback(Description, QueryContext);
+				Result.Count += Context.GetNumEntities();
+			};
+		if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::ParallelizeChunks))
 		{
-			FMassExecutionContext Context(EntityManager);
-			auto ExecuteFunction = [&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
-				{
-					// No need to cache any subsystem dependencies as these are not accessible from a direct query.
-					UE::Editor::DataStorage::Processors::Private::FMassDirectContextForwarder QueryContext(Context, Environment);
-					Callback(Description, QueryContext);
-					Result.Count += Context.GetNumEntities();
-				};
-			if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::ParallelizeChunks))
-			{
-				FMassEntityQuery::EParallelExecutionFlags Mode =
-					EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AutoBalanceParallelChunkProcessing)
-					? FMassEntityQuery::EParallelExecutionFlags::AutoBalance
-					: FMassEntityQuery::EParallelExecutionFlags::Default;
-				NativeQuery.ParallelForEachEntityChunk(Context, ExecuteFunction, Mode);
-			}
-			else
-			{
-				NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
-			}
+			FMassEntityQuery::EParallelExecutionFlags Mode =
+				EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AutoBalanceParallelChunkProcessing)
+				? FMassEntityQuery::EParallelExecutionFlags::AutoBalance
+				: FMassEntityQuery::EParallelExecutionFlags::Default;
+			NativeQuery.ParallelForEachEntityChunk(Context, ExecuteFunction, Mode);
+		}
+		else
+		{
+			NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
 		}
 	}
 	else
@@ -1588,25 +1582,22 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	FQueryResult Result;
 	Result.Completed = FQueryResult::ECompletion::Fully;
 
-	if (Description.Callback.ActivationCount > 0)
-	{
-		checkf(Description.Callback.ExecutionMode != EExecutionMode::ThreadedChunks,
-			TEXT("TEDS Sub-queries do not support parallel chunk processing."));
-		
-		FMassExecutionContext Context(EntityManager);
-		Context.SetDeferredCommandBuffer(ParentContext.GetSharedDeferredCommandBuffer());
-		Context.SetFlushDeferredCommands(false);
+	checkf(Description.Callback.ExecutionMode != EExecutionMode::ThreadedChunks,
+		TEXT("TEDS Sub-queries do not support parallel chunk processing."));
 
-		NativeQuery.ForEachEntityChunk(Context,
-			[&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
-			{
-				// No need to cache any subsystem dependencies as these are not accessible from a subquery.
-				UE::Editor::DataStorage::Processors::Private::FMassSubqueryContextForwarder QueryContext(Context, Environment, Description.bShouldBatchModifications);
-				Callback(Description, QueryContext);
-				Result.Count += Context.GetNumEntities();
-			}
-		);
-	}
+	FMassExecutionContext Context(EntityManager);
+	Context.SetDeferredCommandBuffer(ParentContext.GetSharedDeferredCommandBuffer());
+	Context.SetFlushDeferredCommands(false);
+
+	NativeQuery.ForEachEntityChunk(Context,
+		[&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
+		{
+			// No need to cache any subsystem dependencies as these are not accessible from a subquery.
+			UE::Editor::DataStorage::Processors::Private::FMassSubqueryContextForwarder QueryContext(Context, Environment, Description.bShouldBatchModifications);
+			Callback(Description, QueryContext);
+			Result.Count += Context.GetNumEntities();
+		}
+	);
 	return Result;
 }
 
@@ -1625,7 +1616,7 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	Result.Completed = FQueryResult::ECompletion::Fully;
 
 	FMassEntityHandle NativeEntity = FMassEntityHandle::FromNumber(RowHandle);
-	if (Description.Callback.ActivationCount > 0 && EntityManager.IsEntityActive(NativeEntity))
+	if (EntityManager.IsEntityActive(NativeEntity))
 	{
 		checkf(Description.Callback.ExecutionMode != EExecutionMode::ThreadedChunks,
 			TEXT("TEDS Sub-queries do not support parallel chunk processing."));
@@ -1659,25 +1650,22 @@ void FTypedElementQueryProcessorData::Execute(FMassEntityManager& EntityManager,
 	checkf(StoredQuery, TEXT("A query callback was registered for execution without an associated query. Processor: [%s]"), *GetProcessorName());
 	
 	FQueryDescription& Description = StoredQuery->Description;
-	if (Description.Callback.ActivationCount > 0)
-	{
-		auto ExceteFunction = [this, &Description](FMassExecutionContext& Context)
+	auto ExecuteFunction = [this, &Description](FMassExecutionContext& Context)
+		{
+			if (PrepareCachedDependenciesOnQuery(Description, Context))
 			{
-				if (PrepareCachedDependenciesOnQuery(Description, Context))
-				{
-					Processors::Private::FMassContextForwarder QueryContext(Description, Context, *QueryStore, *Environment);
-					Description.Callback.Function(Description, QueryContext);
-				}
-			};
-		
-		if (StoredQuery->Description.Callback.ExecutionMode != EExecutionMode::ThreadedChunks)
-		{
-			NativeQuery.ForEachEntityChunk(Context, ExceteFunction);
-		}
-		else
-		{
-			NativeQuery.ParallelForEachEntityChunk(Context, ExceteFunction);
-		}
+				Processors::Private::FMassContextForwarder QueryContext(Description, Context, *QueryStore, *Environment);
+				Description.Callback.Function(Description, QueryContext);
+			}
+		};
+
+	if (StoredQuery->Description.Callback.ExecutionMode != EExecutionMode::ThreadedChunks)
+	{
+		NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
+	}
+	else
+	{
+		NativeQuery.ParallelForEachEntityChunk(Context, ExecuteFunction);
 	}
 }
 

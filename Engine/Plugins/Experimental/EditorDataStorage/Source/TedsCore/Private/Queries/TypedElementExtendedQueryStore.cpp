@@ -5,7 +5,6 @@
 #include "MassProcessingPhaseManager.h"
 #include "MassProcessor.h"
 #include "TypedElementDatabaseEnvironment.h"
-#include "Commands/EditorDataStorageCommandBuffer.h"
 #include "DataStorage/Debug/Log.h"
 #include "Misc/OutputDevice.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
@@ -156,14 +155,14 @@ namespace UE::Editor::DataStorage
 
 		FMassEntityQuery& NativeQuery = SetupNativeQuery(StoredQuery.Description, StoredQuery, Environment);
 
-		bool bContinueSetup =               SetupDynamicColumns(StoredQuery.Description, Environment);
-		bContinueSetup = bContinueSetup &&	SetupSelectedColumns(StoredQuery.Description, NativeQuery);
+		bool bContinueSetup =              SetupDynamicColumns(StoredQuery.Description, Environment);
+		bContinueSetup = bContinueSetup && SetupSelectedColumns(StoredQuery.Description, NativeQuery);
 		bContinueSetup = bContinueSetup && SetupChunkFilters(Result, StoredQuery.Description, Environment, NativeQuery);
 		bContinueSetup = bContinueSetup && SetupConditions(StoredQuery.Description, Environment, NativeQuery);
 		bContinueSetup = bContinueSetup && SetupDependencies(StoredQuery.Description, NativeQuery);
 		bContinueSetup = bContinueSetup && SetupTickGroupDefaults(StoredQuery.Description);
 		bContinueSetup = bContinueSetup && SetupProcessors(Result, StoredQuery, Environment, EntityManager, PhaseManager);
-		bContinueSetup = bContinueSetup && SetupActivatable(Result, Query);
+		bContinueSetup = bContinueSetup && SetupActivatable(Result, StoredQuery);
 
 		if (!bContinueSetup)
 		{
@@ -286,9 +285,7 @@ namespace UE::Editor::DataStorage
 		for (Handle Query : ActiveActivatables)
 		{
 			FExtendedQuery& QueryData = Queries.GetMutable(Query);
-			checkf(QueryData.Description.Callback.ActivationCount > 0,
-				TEXT("Attempting to decrement the query '%s' which is already at zero."), *QueryData.Description.Callback.Name.ToString());
-			QueryData.Description.Callback.ActivationCount--;
+			QueryData.Description.Callback.Active = false;
 		}
 		ActiveActivatables.Reset();
 
@@ -296,10 +293,19 @@ namespace UE::Editor::DataStorage
 		for (Handle Query : PendingActivatables)
 		{
 			FExtendedQuery& QueryData = Queries.GetMutable(Query);
-			if (QueryData.Description.Callback.ActivationCount == 0)
+			if (!QueryData.Description.Callback.Active)
 			{
-				QueryData.Description.Callback.ActivationCount = 1;
+				QueryData.Description.Callback.Active = true;
 				ActiveActivatables.Add(Query);
+
+				if (QueryData.Description.Callback.Type != EQueryCallbackType::PhasePreparation &&
+					QueryData.Description.Callback.Type != EQueryCallbackType::PhaseFinalization)
+				{
+					if (ensure(QueryData.Processor.IsValid()))
+					{
+						QueryData.Processor->MakeOneShot();
+					}
+				}
 			}
 		}
 		PendingActivatables.Reset();
@@ -1093,11 +1099,20 @@ namespace UE::Editor::DataStorage
 		return true;
 	}
 
-	bool FExtendedQueryStore::SetupActivatable(Handle QueryHandle, FQueryDescription& Query)
+	bool FExtendedQueryStore::SetupActivatable(Handle QueryHandle, FExtendedQuery& StoredQuery)
 	{
-		if (!Query.Callback.ActivationName.IsNone())
+		if (!StoredQuery.Description.Callback.ActivationName.IsNone())
 		{
-			ActivatableMapping.Add(Query.Callback.ActivationName, QueryHandle);
+			ActivatableMapping.Add(StoredQuery.Description.Callback.ActivationName, QueryHandle);
+
+			if (StoredQuery.Description.Callback.Type != EQueryCallbackType::PhasePreparation &&
+				StoredQuery.Description.Callback.Type != EQueryCallbackType::PhaseFinalization)
+			{
+				if (ensure(StoredQuery.Processor.IsValid()))
+				{
+					StoredQuery.Processor->MakeInactive();
+				}
+			}
 		}
 		return true;
 	}

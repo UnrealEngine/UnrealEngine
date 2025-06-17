@@ -181,7 +181,7 @@ namespace UE::Editor::DataStorage
 			FEnvironment& Environment,
 			FMassExecutionContext* ParentContext,
 			Handle Query,
-		EDirectQueryExecutionFlags ExecutionFlags,
+			EDirectQueryExecutionFlags ExecutionFlags,
 			CallbackReference Callback);
 
 		FMassEntityQuery& SetupNativeQuery(FQueryDescription& Query, FExtendedQuery& StoredQuery, FEnvironment& Environment);
@@ -193,7 +193,7 @@ namespace UE::Editor::DataStorage
 		bool SetupTickGroupDefaults(FQueryDescription& Query);
 		bool SetupProcessors(Handle QueryHandle, FExtendedQuery& StoredQuery, FEnvironment& Environment,
 			FMassEntityManager& EntityManager, FMassProcessingPhaseManager& PhaseManager);
-		bool SetupActivatable(Handle QueryHandle, FQueryDescription& Query);
+		bool SetupActivatable(Handle QueryHandle, FExtendedQuery& StoredQuery);
 
 		EMassFragmentAccess ConvertToNativeAccessType(EQueryAccessType AccessType);
 		EMassFragmentPresence ConvertToNativePresenceType(EQueryAccessType AccessType);
@@ -219,4 +219,4 @@ namespace UE::Editor::DataStorage
 		TArray<Handle> ActiveActivatables;
 		FDynamicColumnGenerator* DynamicColumnGenerator;
 	};
-} // namepsace UE::Editor::DataStorage
+} // namespace UE::Editor::DataStorage

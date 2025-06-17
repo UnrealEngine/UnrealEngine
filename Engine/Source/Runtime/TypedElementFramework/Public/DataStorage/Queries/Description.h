@@ -71,21 +71,34 @@ namespace UE::Editor::DataStorage
 
 		struct FCallbackData
 		{
+			// Necessary to avoid deprecation warnings in clang when using compiler generated copy and move ctors. Can
+			// be removed when ActivationCount is removed. Also causes spurious warnings in msvc, hence the conditional
+			// compilation.
+			#ifdef __clang__
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FCallbackData() = default;
+			FCallbackData(const FCallbackData&) = default;
+			FCallbackData& operator=(const FCallbackData&) = default;
+			FCallbackData(FCallbackData&&) = default;
+			FCallbackData& operator=(FCallbackData&&) = default;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			#endif
+
 			TArray<FName, TInlineAllocator<NumInlineGroups>> BeforeGroups;
 			TArray<FName, TInlineAllocator<NumInlineGroups>> AfterGroups;
 			QueryCallback Function;
 			FName Name;
 			FName Group;
-			/** If a name is set, it indicates the query callback will not be run unless the ActivationCount is greater than zero. */
+			/** If a name is set, it indicates the query callback will not be run unless explicitly activated with ActivateQueries. */
 			FName ActivationName;
 			const UScriptStruct* MonitoredType{ nullptr };
 			EQueryCallbackType Type{ EQueryCallbackType::None };
 			EQueryTickPhase Phase{ EQueryTickPhase::FrameEnd };
-			/**
-			 * The number of remaining iterations for a activatable query callback. If this is higher than 0, the query callback will be 
-			 * called. If ActivationName is set, this value will be decremented by one at the end of the update cycle.
-			 */
-			uint8 ActivationCount = 255;
+			bool Active = true;
+
+			UE_DEPRECATED("5.7", "Activation counts are no longer supported.")
+			uint8 ActivationCount;
+
 			EExecutionMode ExecutionMode = EExecutionMode::Default;
 		};
 		FCallbackData Callback;

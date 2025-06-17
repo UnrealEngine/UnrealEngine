@@ -323,8 +323,10 @@ namespace UE::Editor::DataStorage
 		 * distributed among threads, but comes at additional scheduling cost. Add this flag if the processing time per chunk varies.
 		 */
 		AutoBalanceParallelChunkProcessing = 1 << 1,
-		IgnoreActivationCount = 1 << 2, //< If set, a direct call will not check activatable queries if they're set.
+		IgnoreActiveState = 1 << 2, //< If set, a direct call will not check activatable queries if they're set.
 		AllowBoundQueries = 1 << 3, //< Stops checking if queries are bound when set, otherwise bound queries will assert.
+
+		IgnoreActivationCount UE_DEPRECATED("5.7", "Activation counts are no longer supported.") = IgnoreActiveState,
 	};
 	ENUM_CLASS_FLAGS(EDirectQueryExecutionFlags);
 
