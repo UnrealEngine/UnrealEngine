@@ -151,7 +151,7 @@ public:
 			// Spin up to the spin limit while there are no waiting threads.
 			if (LIKELY(!(CurrentState & MayHaveWaitingLockFlag) && SpinCount < SpinLimit))
 			{
-				FPlatformProcess::YieldThread();
+				FPlatformProcess::Yield();
 				++SpinCount;
 				CurrentState = State.load(std::memory_order_relaxed);
 				continue;

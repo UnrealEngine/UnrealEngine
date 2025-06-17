@@ -45,7 +45,7 @@ void FWordMutex::LockSlow()
 		// Spin up to the spin limit while there is no queue.
 		if (!(CurrentState & QueueMask) && SpinCount < SpinLimit)
 		{
-			FPlatformProcess::YieldThread();
+			FPlatformProcess::Yield();
 			++SpinCount;
 			continue;
 		}
