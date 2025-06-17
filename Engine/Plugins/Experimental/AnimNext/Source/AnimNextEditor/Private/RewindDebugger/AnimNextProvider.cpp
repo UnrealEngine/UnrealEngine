@@ -34,7 +34,7 @@ void FAnimNextProvider::AppendInstance(uint64 InstanceId, uint64 HostInstanceId,
 	ChildList.AddUnique(Data);
 }
 
-void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime, uint64 DataInterfaceId, uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableData)
+void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime, uint64 DataInterfaceId, EPropertyVariableDataType PropertyVariableDataType, uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableData)
 {
 	Session.WriteAccessCheck();
 	
@@ -42,7 +42,7 @@ void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime
 	{
 		if (!VariableData.IsEmpty())
 		{
-			(*Data)->VariablesTimeline.AppendEvent(ProfileTime, FPropertyVariableData(PropertyDescriptionHash, VariableData));
+			(*Data)->VariablesTimeline.AppendEvent(ProfileTime, FPropertyVariableData(PropertyVariableDataType, PropertyDescriptionHash, VariableData));
 		}
 		(*Data)->EndTime = RecordingTime;
 		if ((*Data)->StartTime < 0)

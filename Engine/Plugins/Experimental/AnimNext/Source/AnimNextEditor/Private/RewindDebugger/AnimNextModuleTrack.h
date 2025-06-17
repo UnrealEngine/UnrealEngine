@@ -20,8 +20,11 @@ class UPropertyBagDetailsObject : public UObject
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category=Details, meta=(ShowOnlyInnerProperties))
-	FInstancedPropertyBag Properties;
+	UPROPERTY(EditAnywhere, Category=Details)
+	TArray<FInstancedPropertyBag> Properties;
+
+	UPROPERTY(EditAnywhere, Category=Details)
+	TArray<FInstancedStruct> NativeProperties;
 };
 
 #if ANIMNEXT_TRACE_ENABLED

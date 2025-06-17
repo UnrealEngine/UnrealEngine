@@ -38,7 +38,7 @@ struct FAnimNextTrace
 	ANIMNEXT_API static void OutputAnimNextVariables(const FUAFAssetInstance* DataInterface, const UObject* OuterObject);
 
 private:
-	ANIMNEXT_API static void OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVariableContainer>& VariableSet, uint64 InstanceId, const UObject* OuterObject);
+	ANIMNEXT_API static bool OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVariableContainer>& VariableSet, uint64 InstanceId, const UObject* OuterObject);
 };
 
 }

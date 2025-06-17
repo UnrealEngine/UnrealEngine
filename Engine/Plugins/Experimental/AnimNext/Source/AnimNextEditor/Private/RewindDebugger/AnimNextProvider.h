@@ -20,11 +20,18 @@ struct FPropertyDescriptionData
 	TArray<uint8> Data;
 };
 
+enum class EPropertyVariableDataType
+{
+	PropertyBag,
+	InstancedStruct,
+};
+
 struct FPropertyVariableData
 {
-	FPropertyVariableData(uint32 DescriptionHash, TConstArrayView<uint8> Data)
-		: DescriptionHash(DescriptionHash) , ValueData(Data) {}
-	
+	FPropertyVariableData(EPropertyVariableDataType VariableDataType, uint32 DescriptionHash, TConstArrayView<uint8> Data)
+		: ValueType (VariableDataType), DescriptionHash(DescriptionHash) , ValueData(Data) {}
+
+	EPropertyVariableDataType ValueType;
 	uint32 DescriptionHash;
 	TArray<uint8> ValueData;
 };
@@ -59,7 +66,7 @@ public:
 	FAnimNextProvider(TraceServices::IAnalysisSession& InSession);
 
 	void AppendInstance(uint64 InstanceId, uint64 HostInstanceId,  uint64 AssetId, uint64 OuterObjectId);
-	void AppendVariables(double ProfileTime, double RecordingTime, uint64 InModuleInstanceId, uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableData);
+	void AppendVariables(double ProfileTime, double RecordingTime, uint64 InModuleInstanceId, EPropertyVariableDataType PropertyVariableDataType, uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableData);
 	void AppendVariableDescriptions(uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableDescriptionData);
 
 	bool GetModuleId(uint64 ComponentId, uint64& OutModuleId) const;

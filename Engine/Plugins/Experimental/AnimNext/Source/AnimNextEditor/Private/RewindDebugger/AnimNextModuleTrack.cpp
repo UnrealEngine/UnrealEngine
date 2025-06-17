@@ -153,42 +153,54 @@ bool FAnimNextModuleTrack::UpdateInternal()
 					const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
 					TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
+					
+					DetailsObject->Properties.SetNum(0, EAllowShrinking::No);
+					DetailsObject->NativeProperties.SetNum(0, EAllowShrinking::No);
+
 					TraceServices::FFrame MarkerFrame;
 					if(FramesProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentScrubTime, MarkerFrame))
 					{
 						Data->VariablesTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime, [AnimNextProvider, DetailsObject, AnalysisSession, this](double InStartTime, double InEndTime, uint32 InDepth, const FPropertyVariableData& VariableListData)
 						{
-							// First look up property description
-							const FPropertyDescriptionData* DescriptionData = AnimNextProvider->GetPropertyDescriptionData(VariableListData.DescriptionHash);
-							if (DescriptionData == nullptr)
-							{
-								// Can't do anything without a description
-								return TraceServices::EEventEnumerate::Continue;
-							}
-							
 							const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-							
+							if (VariableListData.ValueType == EPropertyVariableDataType::PropertyBag)
 							{
+								// First look up property description
+								const FPropertyDescriptionData* DescriptionData = AnimNextProvider->GetPropertyDescriptionData(VariableListData.DescriptionHash);
+								if (DescriptionData == nullptr)
+								{
+									// Can't do anything without a description
+									return TraceServices::EEventEnumerate::Continue;
+								}
+								
 								// Load the property descriptions
-								FMemoryReader Reader(DescriptionData->Data);
-								FObjectAsTraceIdProxyArchiveReader ReaderProxy(Reader, GameplayProvider);
-								ReaderProxy.UsingCustomVersion(AnimNext::FAnimNextTrace::CustomVersionGUID);
-								ReaderProxy << PropertyDescriptions;
-
-								DetailsObject->Properties.Reset();
-								DetailsObject->Properties.AddProperties(PropertyDescriptions);
-							}
-
-							{
+								FMemoryReader DescriptionReader(DescriptionData->Data);
+								FObjectAsTraceIdProxyArchiveReader DescriptionReaderProxy(DescriptionReader, GameplayProvider);
+								DescriptionReaderProxy.UsingCustomVersion(AnimNext::FAnimNextTrace::CustomVersionGUID);
+								DescriptionReaderProxy << PropertyDescriptions;
+								DetailsObject->Properties.SetNum(DetailsObject->Properties.Num()+1);
+								FInstancedPropertyBag &PropertyBag = DetailsObject->Properties.Last();
+								PropertyBag.AddProperties(PropertyDescriptions);
+							
 								// Load the property values
 								FMemoryReader Reader(VariableListData.ValueData);
 								FObjectAsTraceIdProxyArchiveReader ReaderProxy(Reader, GameplayProvider);
 
-								UPropertyBag* PropertyBag = const_cast<UPropertyBag*>(DetailsObject->Properties.GetPropertyBagStruct());
-								if (PropertyBag != nullptr)
+								UPropertyBag* PropertyBagStruct = const_cast<UPropertyBag*>(DetailsObject->Properties.Last().GetPropertyBagStruct());
+								if (PropertyBagStruct != nullptr)
 								{
-									PropertyBag->SerializeItem(ReaderProxy, DetailsObject->Properties.GetMutableValue().GetMemory(), nullptr);
+									PropertyBagStruct->SerializeItem(ReaderProxy, PropertyBag.GetMutableValue().GetMemory(), nullptr);
 								}
+							}
+							else //(VariableListData.ValueType == EPropertyVariableDataType::InstancedStruct)
+							{
+								FMemoryReader Reader(VariableListData.ValueData);
+								FObjectAsTraceIdProxyArchiveReader ReaderProxy(Reader, GameplayProvider);
+								
+								DetailsObject->NativeProperties.SetNum(DetailsObject->NativeProperties.Num()+1);
+								FInstancedStruct& InstancedStruct = DetailsObject->NativeProperties.Last();
+								
+								FInstancedStruct::StaticStruct()->SerializeItem(ReaderProxy, &InstancedStruct, nullptr);
 							}
 
 							return TraceServices::EEventEnumerate::Stop;

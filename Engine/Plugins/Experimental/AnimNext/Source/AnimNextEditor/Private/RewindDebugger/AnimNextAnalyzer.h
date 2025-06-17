@@ -24,6 +24,7 @@ private:
 	{
 		RouteId_Module,
 		RouteId_InstanceVariables,
+		RouteId_InstanceVariablesStruct,
 		RouteId_InstanceVariableDescriptions
 	};
 

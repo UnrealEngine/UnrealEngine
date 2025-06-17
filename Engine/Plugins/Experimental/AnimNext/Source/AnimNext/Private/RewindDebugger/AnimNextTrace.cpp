@@ -29,6 +29,13 @@ UE_TRACE_EVENT_BEGIN(UAF, InstanceVariables)
 	UE_TRACE_EVENT_FIELD(uint8[], VariableData)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(UAF, InstanceVariablesStruct)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
+	UE_TRACE_EVENT_FIELD(uint64, InstanceId)
+	UE_TRACE_EVENT_FIELD(uint8[], VariableData)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(UAF, InstanceVariableDescriptions)
 	UE_TRACE_EVENT_FIELD(uint32, VariableDescriptionHash)
 	UE_TRACE_EVENT_FIELD(uint8[], VariableDescriptionData)
@@ -151,15 +158,21 @@ void FAnimNextTrace::OutputAnimNextVariables(const FUAFAssetInstance* Instance, 
 
 	OutputAnimNextInstance(Instance, OuterObject);
 
+	bool bVariablesOutput = false;
 	if (Instance->Variables.OwnedVariableContainers.Num() > 0)
 	{
 		for (const TSharedRef<FUAFInstanceVariableContainer>& OwnedVariableSet : Instance->Variables.OwnedVariableContainers)
 		{
-			OutputAnimNextVariableSet(OwnedVariableSet, InstanceId, OuterObject);
+			if (OutputAnimNextVariableSet(OwnedVariableSet, InstanceId, OuterObject))
+			{
+				bVariablesOutput = true;
+			}
 		}
 	}
-	else
+
+	if (!bVariablesOutput)
 	{
+		// trace an empty InstanceVariables message, as it's used for lifetime tracking currently
 		UE_TRACE_LOG(UAF, InstanceVariables, UAFChannel)
 				<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
 				<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
@@ -167,8 +180,9 @@ void FAnimNextTrace::OutputAnimNextVariables(const FUAFAssetInstance* Instance, 
 	}
 }
 
-void FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVariableContainer>& InVariableSet, uint64 InstanceId, const UObject* OuterObject)
+bool FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVariableContainer>& InVariableSet, uint64 InstanceId, const UObject* OuterObject)
 {
+	bool bOutputAnything = false;
 	switch (InVariableSet->VariablesContainer.GetIndex())
 	{
 	case FUAFInstanceVariableContainer::FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
@@ -224,6 +238,7 @@ void FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVari
 					PropertyBag->SerializeItem(Archive, InstancedPropertyBag.GetMutableValue().GetMemory(), nullptr);
 				}
 
+				bOutputAnything = true;
 				UE_TRACE_LOG(UAF, InstanceVariables, UAFChannel)
 						<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
 						<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
@@ -235,13 +250,33 @@ void FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVari
 		}
 		case FUAFInstanceVariableContainer::FVariablesContainerType::IndexOfType<FInstancedStruct>():
 		{
-			// TODO: Trace native instanced structs
+			TArray<uint8> ArchiveData;
+			ArchiveData.Reserve(1024 * 10);
+
+			FMemoryWriter WriterArchive(ArchiveData);
+			FObjectAsTraceIdProxyArchive Archive(WriterArchive);
+
+			FInstancedStruct& InstancedStruct = InVariableSet->VariablesContainer.Get<FInstancedStruct>();
+			
+			if (InstancedStruct.IsValid())
+			{
+				FInstancedStruct::StaticStruct()->SerializeItem(Archive, &InstancedStruct, nullptr);
+			}
+
+			bOutputAnything = true;
+			UE_TRACE_LOG(UAF, InstanceVariablesStruct, UAFChannel)
+					<< InstanceVariablesStruct.Cycle(FPlatformTime::Cycles64())
+					<< InstanceVariablesStruct.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
+					<< InstanceVariablesStruct.InstanceId(InstanceId)
+					<< InstanceVariablesStruct.VariableData(ArchiveData.GetData(), ArchiveData.Num());
 			break;
 		}
 	default:
 		checkNoEntry();
 		break;
 	}
+
+	return bOutputAnything;
 }
 
 }
