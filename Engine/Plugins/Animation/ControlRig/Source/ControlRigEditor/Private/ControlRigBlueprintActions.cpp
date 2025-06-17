@@ -320,9 +320,9 @@ USkeletalMesh* FControlRigBlueprintActions::GetSkeletalMeshFromControlRigBluepri
 
 	if (const UControlRigBlueprintGeneratedClass* Class = Cast<UControlRigBlueprintGeneratedClass>(InAsset.GetAsset()))
 	{
-		if(Class->PreviewMeshPath.IsValid())
+		if(Class->PreviewSkeletalMesh.IsValid())
 		{
-			return Cast<USkeletalMesh>(Class->PreviewMeshPath.TryLoad());
+			return Cast<USkeletalMesh>(Class->PreviewSkeletalMesh.TryLoad());
 		}
 	}
 	

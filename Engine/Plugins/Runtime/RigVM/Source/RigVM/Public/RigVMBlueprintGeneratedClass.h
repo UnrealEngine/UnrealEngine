@@ -44,6 +44,9 @@ public:
 
 	UPROPERTY()
 	FRigVMGraphFunctionStore GraphFunctionStore;
+
+	UPROPERTY(AssetRegistrySearchable)
+	TArray<FName> SupportedEventNames;
 };
 
 #undef UE_API

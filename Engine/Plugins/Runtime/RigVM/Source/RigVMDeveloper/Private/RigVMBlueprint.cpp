@@ -305,6 +305,10 @@ UClass* URigVMBlueprint::RegenerateClass(UClass* ClassToRegenerate, UObject* Pre
 	{
 		TGuardValue<bool> NotificationGuard(bSuspendAllNotifications, true);
 		Result = Super::RegenerateClass(ClassToRegenerate, PreviousCDO);
+		if (URigVMBlueprintGeneratedClass* Generated = Cast<URigVMBlueprintGeneratedClass>(Result))
+		{
+			Generated->SupportedEventNames = SupportedEventNames;
+		}
 	}
 	return Result;
 }
@@ -860,6 +864,7 @@ void URigVMBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		if (const URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */)))
 		{
 			SupportedEventNames = CDO->GetSupportedEvents();
+			RigClass->SupportedEventNames = SupportedEventNames;
 		}
 
 		PublicGraphFunctions.Reset();

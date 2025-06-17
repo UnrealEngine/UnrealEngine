@@ -24,7 +24,10 @@ public:
 	UE_API void Serialize(FArchive& Ar);
 
 	UPROPERTY(AssetRegistrySearchable)
-	FSoftObjectPath PreviewMeshPath;
+	FSoftObjectPath PreviewSkeletalMesh;
+
+	UPROPERTY(AssetRegistrySearchable)
+	bool bExposesAnimatableControls;
 
 	UPROPERTY()
 	bool bAllowMultipleInstances;

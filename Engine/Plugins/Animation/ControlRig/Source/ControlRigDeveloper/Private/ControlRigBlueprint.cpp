@@ -86,8 +86,9 @@ UClass* UControlRigBlueprint::RegenerateClass(UClass* ClassToRegenerate, UObject
 	UClass* Result = Super::RegenerateClass(ClassToRegenerate, PreviousCDO);
 	if (UControlRigBlueprintGeneratedClass* Generated = Cast<UControlRigBlueprintGeneratedClass>(Result))
 	{
-		Generated->PreviewMeshPath = PreviewSkeletalMesh.ToSoftObjectPath();
+		Generated->PreviewSkeletalMesh = PreviewSkeletalMesh.ToSoftObjectPath();
 		Generated->bAllowMultipleInstances = bAllowMultipleInstances;
+		Generated->bExposesAnimatableControls = bExposesAnimatableControls;
 	}
 	Hierarchy->CleanupInvalidCaches();
 	PropagateHierarchyFromBPToInstances();
@@ -954,6 +955,10 @@ void UControlRigBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		}
 		return true;
 	});
+	if (UControlRigBlueprintGeneratedClass* Generated = Cast<UControlRigBlueprintGeneratedClass>(GeneratedClass))
+	{
+		Generated->bExposesAnimatableControls = bExposesAnimatableControls;
+	}
 
 	if(IsControlRigModule())
 	{

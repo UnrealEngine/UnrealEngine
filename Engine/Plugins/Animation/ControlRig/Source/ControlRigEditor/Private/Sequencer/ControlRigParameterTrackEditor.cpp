@@ -5447,7 +5447,7 @@ bool FControlRigParameterTrackEditor::HandleAssetAdded(UObject* Asset, const FGu
 	else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(Asset))
 	{
 		RigClass = GeneratedClass;
-		const FSoftObjectPath Path(GeneratedClass->PreviewMeshPath);
+		const FSoftObjectPath Path(GeneratedClass->PreviewSkeletalMesh);
 		SkeletalMesh = Cast<USkeletalMesh>(Path.TryLoad());
 	}
 	else
