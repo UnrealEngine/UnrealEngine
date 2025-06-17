@@ -337,7 +337,9 @@ bool UseFarFieldForRadianceCache(const FSceneViewFamily& ViewFamily)
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCache(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseHardwareRayTracedRadianceCache(*View.Family) && LumenRadianceCache::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod))
+	const bool bUseHitLighting = LumenRadianceCache::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
+
+	if (Lumen::UseHardwareRayTracedRadianceCache(*View.Family) && bUseHitLighting)
 	{
 		for (int32 BatchSize = 1; BatchSize <= LumenRadianceCache::MaxBatchSize; ++BatchSize)
 		{
@@ -358,11 +360,15 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCache(
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCacheLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseHardwareRayTracedRadianceCache(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
+	const bool bUseHitLighting = LumenRadianceCache::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
+	const bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family) && !bUseHitLighting;
+
+	if (Lumen::UseHardwareRayTracedRadianceCache(*View.Family) && !bInlineRayTracing)
 	{
 		for (int32 BatchSize = 1; BatchSize <= LumenRadianceCache::MaxBatchSize; ++BatchSize)
 		{
 			// Default trace
+			if(!bUseHitLighting)
 			{
 				FLumenRadianceCacheHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FRayTracingPass>(LumenRadianceCache::ERayTracingPass::Default);
@@ -377,6 +383,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCacheL
 				OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 			}
 
+			// Far-field trace
 			if (UseFarFieldForRadianceCache(*View.Family))
 			{
 				FLumenRadianceCacheHardwareRayTracingRGS::FPermutationDomain PermutationVector;
