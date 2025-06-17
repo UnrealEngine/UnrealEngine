@@ -1465,7 +1465,8 @@ void FArchiveState::SetEngineVer(const FEngineVersionBase& InVer)
 
 void FArchiveState::SetEngineNetVer(const uint32 InEngineNetVer)
 {
-	SetCustomVersion(FEngineNetworkCustomVersion::Guid, InEngineNetVer, TEXT("EngineNetworkVersion"));
+	static const FName EngineNetworkVersionName("EngineNetworkVersion");
+	SetCustomVersion(FEngineNetworkCustomVersion::Guid, InEngineNetVer, EngineNetworkVersionName);
 }
 
 uint32 FArchiveState::EngineNetVer() const
@@ -1475,7 +1476,8 @@ uint32 FArchiveState::EngineNetVer() const
 
 void FArchiveState::SetGameNetVer(const uint32 InGameNetVer)
 {
-	SetCustomVersion(FGameNetworkCustomVersion::Guid, InGameNetVer, TEXT("GameNetworkVersion"));
+	static const FName GameNetworkVersionName("GameNetworkVersion");
+	SetCustomVersion(FGameNetworkCustomVersion::Guid, InGameNetVer, GameNetworkVersionName);
 }
 
 uint32 FArchiveState::GameNetVer() const
