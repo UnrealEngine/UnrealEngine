@@ -271,7 +271,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 		}
 
 		FRDGBufferUAVRef InstanceExtraDataBufferUAV = nullptr;
-		if (bNeedsInstanceExtraDataBuffer || bTracingFeedbackEnabled || bInstanceDebugDataEnabled)
+		if (bInstanceExtraDataBufferEnabled || bTracingFeedbackEnabled || bInstanceDebugDataEnabled)
 		{
 			FRDGBufferDesc InstanceExtraDataBufferDesc;
 			InstanceExtraDataBufferDesc.Usage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
@@ -860,13 +860,15 @@ void FRayTracingScene::SetInstance(FInstanceRange InstanceRange, uint32 Instance
 	}
 }
 
-void FRayTracingScene::Reset(bool bInInstanceDebugDataEnabled)
+void FRayTracingScene::Reset()
 {
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 
 	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 	{
 		FLayer& Layer = Layers[LayerIndex];
+
+		Layer.InstanceBufferBuilder = {};
 
 		Layer.Instances.Reset();
 		Layer.InstancesDebugData.Reset();
@@ -883,7 +885,7 @@ void FRayTracingScene::Reset(bool bInInstanceDebugDataEnabled)
 		Layer.InstanceHitCountBuffer = nullptr;
 		Layer.AccelerationStructureIndexBuffer = nullptr;
 		Layer.GeometryHandleBuffer = nullptr;
-		Layer.GeometryHandles.Reset();		
+		Layer.GeometryHandles.Reset();
 	}
 
 	InstanceStatsBuffer = nullptr;
@@ -893,13 +895,11 @@ void FRayTracingScene::Reset(bool bInInstanceDebugDataEnabled)
 	Allocator.Flush();
 
 	bUsesLightingChannels = false;
-
-	bInstanceDebugDataEnabled = bInInstanceDebugDataEnabled;
 }
 
 void FRayTracingScene::EndFrame()
 {
-	Reset(false);
+	Reset();
 
 	// Release the resources if ray tracing wasn't used
 	if (!bUsedThisFrame)
@@ -919,6 +919,53 @@ void FRayTracingScene::EndFrame()
 
 	bUsedThisFrame = false;
 	bInitializationDataBuilt = false;
+}
+
+bool FRayTracingScene::SetInstanceExtraDataBufferEnabled(bool bInEnabled)
+{
+	bInstanceExtraDataBufferEnabled = bInEnabled;
+
+	return false;
+}
+
+bool FRayTracingScene::SetTracingFeedbackEnabled(bool bInEnabled)
+{
+	bool bChanged = (bTracingFeedbackEnabled != bInEnabled);
+
+	bTracingFeedbackEnabled = bInEnabled;
+
+	if (bChanged)
+	{
+		const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
+
+		for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+		{
+			FLayer& Layer = Layers[LayerIndex];
+			checkf(Layer.Instances.IsEmpty(), TEXT("Can't change bTracingFeedbackEnabled when there are already instances."));
+		}
+	}
+
+	return bChanged;
+}
+
+bool FRayTracingScene::SetInstanceDebugDataEnabled(bool bInEnabled)
+{
+	bool bChanged = (bInstanceDebugDataEnabled != bInEnabled);
+
+	bInstanceDebugDataEnabled = bInEnabled;
+
+	if (bChanged)
+	{
+		const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
+
+		for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+		{
+			FLayer& Layer = Layers[LayerIndex];
+			checkf(Layer.Instances.IsEmpty(), TEXT("Can't change bInstanceDebugDataEnabled when there are already instances."));
+		}
+	}
+
+	return bChanged;
 }
 
 void FRayTracingScene::ReleaseReadbackBuffers()

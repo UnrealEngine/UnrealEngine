@@ -196,7 +196,7 @@ void GenerateRayTracingScene(
 	FRayTracingScene& RayTracingScene
 )
 {
-	RayTracingScene.Reset(false);
+	RayTracingScene.Reset();
 
 	TArray<FRayTracingGeometryBuildParams> BuildParams;
 	uint32 BLASScratchSize = 0;

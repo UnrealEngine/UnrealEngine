@@ -113,9 +113,15 @@ public:
 	void PostRender(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
 
 	// Resets the instance list and reserves memory for this frame.
-	void Reset(bool bInstanceDebugDataEnabled);
+	void Reset();
 
 	void EndFrame();
+
+	bool SetInstanceExtraDataBufferEnabled(bool bEnabled);
+	bool SetTracingFeedbackEnabled(bool bEnabled);
+	bool SetInstanceDebugDataEnabled(bool bEnabled);
+
+	bool IsRayTracingFeedbackEnabled() const { return bTracingFeedbackEnabled; }
 
 	// Allocates temporary memory that will be valid until the next Reset().
 	// Can be used to store temporary instance transforms, user data, etc.
@@ -163,9 +169,6 @@ public:
 
 	// Geometries which still have a pending build request but are used this frame and require a force build.
 	TArray<const FRayTracingGeometry*> GeometriesToBuild;
-
-	bool bNeedsInstanceExtraDataBuffer = false;
-	bool bTracingFeedbackEnabled = false;
 
 	bool bUsesLightingChannels = false;
 
@@ -223,6 +226,8 @@ private:
 	// Transient memory allocator
 	FMemStackBase Allocator;
 
+	bool bInstanceExtraDataBufferEnabled = false;
+	bool bTracingFeedbackEnabled = false;
 	bool bInstanceDebugDataEnabled = false;
 
 	bool bInitializationDataBuilt = false;

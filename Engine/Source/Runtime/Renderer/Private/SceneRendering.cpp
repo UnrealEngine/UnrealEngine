@@ -1347,9 +1347,9 @@ void FViewInfo::SetupUniformBufferParameters(
 		}
 
 #if RHI_RAYTRACING
-		const FDFVector3& PreViewTranslation = Scene->RayTracingScene.PreViewTranslation;
-		ViewUniformShaderParameters.TLASPreViewTranslationHigh = PreViewTranslation.High;
-		ViewUniformShaderParameters.TLASPreViewTranslationLow = PreViewTranslation.Low;
+		const FDFVector3& RayTracingScenePreViewTranslation = Scene->RayTracingScene.PreViewTranslation;
+		ViewUniformShaderParameters.TLASPreViewTranslationHigh = RayTracingScenePreViewTranslation.High;
+		ViewUniformShaderParameters.TLASPreViewTranslationLow = RayTracingScenePreViewTranslation.Low;
 #endif
 
 		// Set default atmosphere lights parameters

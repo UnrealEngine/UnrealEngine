@@ -4888,19 +4888,12 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 #endif
 
 #if RHI_RAYTRACING
-		if (Scene && Views.Num())
+		if (Scene)
 		{
-			const int32 ReferenceViewIndex = 0;
-			const FViewInfo& ReferenceView = Views[ReferenceViewIndex];
-
-			Scene->RayTracingScene.InitPreViewTranslation(ReferenceView.ViewMatrices);
-			Scene->RayTracingScene.bNeedsInstanceExtraDataBuffer = IsRayTracingInstanceOverlapEnabled(ReferenceView);
-			Scene->RayTracingScene.bTracingFeedbackEnabled = IsRayTracingFeedbackEnabled(ViewFamily);
-
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
 				FViewInfo& View = Views[ViewIndex];
-				View.bRayTracingFeedbackEnabled = Scene->RayTracingScene.bTracingFeedbackEnabled;
+				View.bRayTracingFeedbackEnabled = Scene->RayTracingScene.IsRayTracingFeedbackEnabled();
 			}
 		}
 #endif

@@ -938,7 +938,7 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, GRayTracingMultiGpuTLASMask ? GraphBuilder.RHICmdList.GetGPUMask() : FRHIGPUMask::All());
 
 	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = Scene->GetRayTracingDynamicGeometryUpdateManager();
-	DynamicGeometryUpdateManager->AddDynamicGeometryUpdatePass(GraphBuilder, ComputePassFlags, GetSceneUniformBufferRef(GraphBuilder), RayTracingScene.bTracingFeedbackEnabled, ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
+	DynamicGeometryUpdateManager->AddDynamicGeometryUpdatePass(GraphBuilder, ComputePassFlags, GetSceneUniformBufferRef(GraphBuilder), RayTracingScene.IsRayTracingFeedbackEnabled(), ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
 
 	((FRayTracingGeometryManager*)GRayTracingGeometryManager)->ResetVisibleGeometries();
 
@@ -1633,6 +1633,17 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		GRayTracingGeometryManager->ProcessBuildRequests(GraphBuilder.RHICmdList);
 	}
+
+	const int32 ReferenceViewIndex = 0;
+	FViewInfo& ReferenceView = Views[ReferenceViewIndex];
+
+	FRayTracingShaderBindingTable& RayTracingSBT = Scene->RayTracingSBT;
+	FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
+	RayTracingSBT.ResetMissAndCallableShaders();
+
+	RayTracingScene.Reset(); // Resets the internal arrays, but does not release any resources.
+	RayTracingScene.InitPreViewTranslation(ReferenceView.ViewMatrices);
+
 #endif
 
 	FInitViewTaskDatas InitViewTaskDatas = OnRenderBegin(GraphBuilder, SceneUpdateInputs);
@@ -1798,9 +1809,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 		if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 		{
-			const int32 ReferenceViewIndex = 0;
-			FViewInfo& ReferenceView = Views[ReferenceViewIndex];
-
 			InitViewTaskDatas.RayTracingGatherInstances = RayTracing::CreateGatherInstancesTaskData(
 				Allocator,
 				*Scene,
@@ -1924,21 +1932,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 	}
 
-#if RHI_RAYTRACING
-	const int32 ReferenceViewIndex = 0;
-	FViewInfo& ReferenceView = Views[ReferenceViewIndex];
-	FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
-	FRayTracingShaderBindingTable& RayTracingSBT = Scene->RayTracingSBT;
-#endif
-
 	if (RendererOutput == ERendererOutput::FinalSceneColor)
 	{
-#if RHI_RAYTRACING
 		// Prepare the scene for rendering this frame.
-		RayTracingScene.Reset(IsRayTracingInstanceDebugDataEnabled(ReferenceView)); // Resets the internal arrays, but does not release any resources.
-		
-		RayTracingSBT.ResetMissAndCallableShaders();
 
+#if RHI_RAYTRACING
 		if (ViewFamily.EngineShowFlags.PathTracing)
 		{
 			if (ShouldPrepareRayTracingDecals(*Scene, ViewFamily))

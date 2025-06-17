@@ -406,6 +406,27 @@ namespace RayTracing
 
 		FScene& Scene = *SceneUpdateInputs.Scene;
 
+		bool bAnyViewNeedsInstanceExtraDataBuffer = false;
+		bool bAnyViewNeedsRayTracingInstanceDebugData = false;
+
+		for (const FViewInfo* View : SceneUpdateInputs.Views)
+		{
+			bAnyViewNeedsInstanceExtraDataBuffer |= IsRayTracingInstanceOverlapEnabled(*View);
+			bAnyViewNeedsRayTracingInstanceDebugData |= IsRayTracingInstanceDebugDataEnabled(*View);
+		}
+
+		Scene.RayTracingScene.SetInstanceExtraDataBufferEnabled(bAnyViewNeedsInstanceExtraDataBuffer);
+		Scene.RayTracingScene.SetInstanceDebugDataEnabled(bAnyViewNeedsRayTracingInstanceDebugData);
+
+		bool bAnyViewFamilyUsingRayTracingFeedback = false;
+
+		for (const FViewFamilyInfo* ViewFamily : SceneUpdateInputs.ViewFamilies)
+		{
+			bAnyViewFamilyUsingRayTracingFeedback |= IsRayTracingFeedbackEnabled(*ViewFamily);
+		}
+
+		Scene.RayTracingScene.SetTracingFeedbackEnabled(bAnyViewFamilyUsingRayTracingFeedback);
+
 		if (CurrentType != Scene.CachedRayTracingMeshCommandsType
 			|| bNaniteCoarseMeshStreamingModeChanged
 			|| bNaniteRayTracingModeChanged
