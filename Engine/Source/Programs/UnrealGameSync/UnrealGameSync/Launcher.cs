@@ -155,6 +155,11 @@ namespace UnrealGameSync
 				{
 					if (String.IsNullOrEmpty(launcherSettings.HordeServer))
 					{
+						if (String.IsNullOrEmpty(DeploymentSettings.Instance.HordeUrl))
+						{
+							throw new Exception("No Horde server is configured");
+						}
+
 						launcherSettings.HordeServer = DeploymentSettings.Instance.HordeUrl;
 					}
 
