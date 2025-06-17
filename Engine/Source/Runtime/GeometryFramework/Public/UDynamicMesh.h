@@ -412,4 +412,9 @@ protected:
 	/** All meshes the pool has allocated */
 	UPROPERTY()
 	TArray<TObjectPtr<UDynamicMesh>> AllCreatedMeshes;
+
+private:
+	// Typically the mesh pool is used from the game thread, but 
+	// in case it is not, we protect pool access w/ this critical section
+	mutable FCriticalSection PoolAccessCs;
 };
