@@ -373,7 +373,7 @@ public:
 	 * Fetches FArchetypeGroupType instance (copy) associated with the given GroupName. A new group type
 	 * is created if GroupName has not been used in the past.
 	 */
-	UE_API UE::Mass::FArchetypeGroupType FinOrAddArchetypeGroupType(const FName GroupName);
+	UE_API UE::Mass::FArchetypeGroupType FindOrAddArchetypeGroupType(const FName GroupName);
 
 	UE_API const UE::Mass::FArchetypeGroups& GetGroupsForArchetype(const FMassArchetypeHandle& ArchetypeHandle) const;
 

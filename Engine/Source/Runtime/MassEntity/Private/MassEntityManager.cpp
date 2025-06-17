@@ -963,7 +963,7 @@ UE::Mass::FArchetypeGroupHandle FMassEntityManager::GetGroupForEntity(FMassEntit
 	return UE::Mass::FArchetypeGroupHandle();
 }
 
-UE::Mass::FArchetypeGroupType FMassEntityManager::FinOrAddArchetypeGroupType(const FName GroupName)
+UE::Mass::FArchetypeGroupType FMassEntityManager::FindOrAddArchetypeGroupType(const FName GroupName)
 {
 	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 	const int32* FoundGroupIndex = GroupNameToTypeIndex.Find(GroupName);
