@@ -44,6 +44,13 @@ namespace EpicGames.Horde.Compute
 	}
 	
 	/// <summary>
+	/// Request for allocating a UBA cache server/session
+	/// </summary>
+	public class AllocateUbaCacheServerRequest
+	{
+	}
+	
+	/// <summary>
 	/// Configuration settings for Unreal Build Accelerator (UBA) for a compute task invocation
 	/// Contains cache server connectivity and other UBA-related settings.
 	/// </summary>

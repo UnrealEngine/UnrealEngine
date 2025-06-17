@@ -173,6 +173,25 @@ namespace HordeServer.Compute
 		}
 
 		/// <summary>
+		/// Request a UBA cache server session
+		/// </summary>
+		/// <param name="clusterId">ID of the compute cluster</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		[HttpPost]
+		[Authorize]
+		[Route("/api/v2/compute/{clusterId}/uba-cache")]
+		public async Task<ActionResult<UbaConfig>> AllocateUbaCacheServerAsync(ClusterId clusterId, CancellationToken cancellationToken)
+		{
+			if (!_computeConfig.Value.TryGetComputeCluster(clusterId, out ComputeClusterConfig? clusterConfig))
+			{
+				return NotFound(clusterId);
+			}
+			
+			UbaComputeResource ucr = await _computeService.AllocateUbaCacheServerAsync(User, clusterConfig, 120, cancellationToken);
+			return new UbaConfig(ucr.CacheEndpoint, ucr.CacheSessionKey, ucr.WriteAccess);
+		}
+
+		/// <summary>
 		/// Get current resource needs for active sessions
 		/// </summary>
 		/// <param name="clusterId">ID of the compute cluster</param>
