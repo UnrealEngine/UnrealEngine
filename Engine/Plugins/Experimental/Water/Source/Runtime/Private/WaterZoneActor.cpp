@@ -685,7 +685,7 @@ bool AWaterZone::UpdateWaterInfoTexture()
 					});
 
 				// Only consider landscapes which this zone intersects with in XY and if the landscape volume is not zero sized
-				if (WaterZoneBounds.IntersectXY(LandscapeBox) && LandscapeBox.GetVolume() > 0.0)
+				if (LandscapeBox.IsValid && (LandscapeBox.GetVolume() > 0.0) && WaterZoneBounds.IntersectXY(LandscapeBox))
 				{
 					GroundZMin = FMath::Min(GroundZMin, LandscapeBox.Min.Z);
 					GroundZMax = FMath::Max(GroundZMax, LandscapeBox.Max.Z);
