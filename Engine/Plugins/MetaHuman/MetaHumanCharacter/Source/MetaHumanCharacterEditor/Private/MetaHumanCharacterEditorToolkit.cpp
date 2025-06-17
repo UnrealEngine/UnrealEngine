@@ -274,6 +274,9 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 		// OnClose is called twice for the same character, so only remove if currently editing it
 		if (UMetaHumanCharacterEditorSubsystem::Get()->IsObjectAddedForEditing(MetaHumanCharacter))
 		{
+			// Deactivate the current active tool before removing object to ensure tool can commit its changes
+			GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Left, EToolShutdownType::Completed);
+
 			UMetaHumanCharacterEditorSubsystem::Get()->RemoveObjectToEdit(MetaHumanCharacter);
 		}
 	}
