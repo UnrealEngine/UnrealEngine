@@ -17,7 +17,6 @@
 	"SupportedTargetPlatforms": [
 		"Win64",
 		"Linux",
-		"LinuxArm64",
 		"Android"
 	],
 	"Modules": [
@@ -28,7 +27,6 @@
 			"PlatformAllowList": [
 				"Win64",
 				"Linux",
-				"LinuxArm64",
 				"Android",
 				"Mac"
 			]
@@ -40,7 +38,6 @@
 			"PlatformAllowList": [
 				"Win64",
 				"Linux",
-				"LinuxArm64",
 				"Android",
 				"Mac"
 			]
@@ -52,7 +49,6 @@
 			"PlatformAllowList": [
 				"Win64",
 				"Linux",
-				"LinuxArm64",
 				"Android",
 				"Mac"
 			]
