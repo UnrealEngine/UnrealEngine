@@ -811,7 +811,7 @@ public:
 				TRACE_PLATFORMFILE_END_READ(&OverlappedIO, TotalNumRead);
 				return false;
 			}
-		} while (BytesToRead > 0);
+		} while (BytesToRead > 0 && FilePos < FileSize);
 		TRACE_PLATFORMFILE_END_READ(&OverlappedIO, TotalNumRead);
 		return true;
 	}
