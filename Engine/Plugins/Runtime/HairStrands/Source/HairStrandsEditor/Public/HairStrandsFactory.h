@@ -8,6 +8,38 @@
 #include "HairStrandsFactory.generated.h"
 
 class IGroomTranslator;
+class UGroomAsset;
+
+namespace UE::Groom
+{
+	HAIRSTRANDSEDITOR_API struct FGroomDataflowTemplateData
+	{
+		/** Dataflow template name */
+		FString TemplateName;
+
+		/** Dataflow template title */
+		FString TemplateTitle;
+
+		/** Dataflow template tooltip */
+		FString TemplateTooltip;
+
+		/** Dataflow template asset path */
+		FString TemplatePath;
+
+		/** Template primary flag */
+		bool bIsPrimaryTemplate = false;
+	};
+
+	/** Register dataflow template to the manager */
+	HAIRSTRANDSEDITOR_API void RegisterGroomDataflowTemplate(const FGroomDataflowTemplateData& DataflowTemplate);
+
+
+	/** Unregister dataflow template to the manager */
+	HAIRSTRANDSEDITOR_API void UnregisterGroomDataflowTemplate(const FString& TemplateName);
+
+	/** Build groom dataflow asset from templates */
+	HAIRSTRANDSEDITOR_API void BuildGroomDataflowAsset(UGroomAsset* GroomAsset);
+}
 
 /**
  * Implements a factory for UHairStrands objects.
@@ -15,16 +47,19 @@ class IGroomTranslator;
 UCLASS(hidecategories = Object)
 class UHairStrandsFactory : public UFactory
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
 
-	//~ UFactory Interface
+	UHairStrandsFactory(const FObjectInitializer& ObjectInitializer);
+
+	//~ Begin UFactory interface
 	virtual UObject* FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags,
 		const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled) override;
 	virtual bool FactoryCanImport(const FString& Filename) override;
 	virtual void GetSupportedFileExtensions(TArray<FString>& OutExtensions) const override;
 	virtual void CleanUp() override;
+	//~ End UFactory interface
 
 protected:
 	void InitTranslators();

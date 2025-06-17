@@ -13,17 +13,133 @@
 #include "GroomCacheImportOptions.h"
 #include "GroomBuilder.h"
 #include "GroomImportOptionsWindow.h"
+#include "Dataflow/DataflowObject.h"
+#include "Dialog/SMessageDialog.h"
 #include "HairDescription.h"
 #include "HairStrandsEditor.h"
 #include "HairStrandsImporter.h"
 #include "HairStrandsTranslator.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HairStrandsFactory)
 
 #define LOCTEXT_NAMESPACE "HairStrandsFactory"
+
+namespace UE::Groom
+{ 
+	struct FGroomDataflowTemplateManager
+	{
+		/** Singleton dataflow template manager*/
+		static FGroomDataflowTemplateManager& GetInstance()
+		{
+			static FGroomDataflowTemplateManager TemplateManager;
+			return TemplateManager;
+		}
+
+		/** Build dataflow template buttons from data*/
+		TArray<SMessageDialog::FButton> BuildDataflowTemplateButtons() const
+		{
+			TArray<SMessageDialog::FButton> DataflowButtons;
+			DataflowButtons.Reserve(TemplateData.Num());
+
+			for(int32 Index = 0; Index < 10; ++Index)
+			{ 
+			for(const FGroomDataflowTemplateData& DataflowTemplate : TemplateData)
+			{
+				const FString DataflowTitleID = DataflowTemplate.TemplateName + FString("Title");
+				const FString DataflowTooltipID = DataflowTemplate.TemplateName + FString("Tooltip");
+				DataflowButtons.Add(SMessageDialog::FButton(FText::AsLocalizable_Advanced(TEXT(LOCTEXT_NAMESPACE), *DataflowTitleID, *DataflowTemplate.TemplateTitle))
+					.SetToolTipText(FText::AsLocalizable_Advanced(TEXT(LOCTEXT_NAMESPACE), *DataflowTooltipID, *DataflowTemplate.TemplateTooltip))
+					.SetPrimary(DataflowTemplate.bIsPrimaryTemplate));
+			}
+			}
+			return DataflowButtons;
+		}
+
+		/** Get the template path given an index */
+		FString GetDataflowTemplatePath(const int32 TemplateIndex) const
+		{
+			return TemplateData.IsValidIndex(TemplateIndex) ? TemplateData[TemplateIndex].TemplatePath : "";
+		}
+
+		/** Add dataflow template data to the manager */
+		void AddDataflowTemplateData(const FGroomDataflowTemplateData& DataflowTemplate)
+		{
+			TemplateData.Add(DataflowTemplate);
+		}
+
+		/** Add dataflow template data to the manager */
+		void RemoveDataflowTemplateData(const FString& TemplateName)
+		{
+			for(int32 TemplateIndex = TemplateData.Num()-1; TemplateIndex >= 0; --TemplateIndex)
+			{ 
+				if (TemplateData[TemplateIndex].TemplateName == TemplateName)
+				{
+					TemplateData.RemoveAt(TemplateIndex);
+				}
+			}
+		}
+
+	private:
+
+		/** List of dataflow template data*/
+		TArray<FGroomDataflowTemplateData>	TemplateData;
+	};
+
+	void RegisterGroomDataflowTemplate(const FGroomDataflowTemplateData& DataflowTemplate)
+	{
+		FGroomDataflowTemplateManager::GetInstance().AddDataflowTemplateData(DataflowTemplate);
+	}
+
+	void UnregisterGroomDataflowTemplate(const FString& TemplateName)
+	{
+		FGroomDataflowTemplateManager::GetInstance().RemoveDataflowTemplateData(TemplateName);
+	}
+
+	void BuildGroomDataflowAsset(UGroomAsset* GroomAsset)
+	{
+		// Create a new Dataflow asset
+		const FString DataflowPath = FPackageName::GetLongPackagePath(GroomAsset->GetOutermost()->GetName());
+		const FString GroomAssetName = GroomAsset->GetName();
+		FString DataflowName = FString(TEXT("DF_")) + (GroomAssetName.StartsWith(TEXT("GA_")) ? GroomAssetName.RightChop(3) : GroomAssetName);
+		FString DataflowPackageName = FPaths::Combine(DataflowPath, DataflowName);
+		if (FindPackage(nullptr, *DataflowPackageName))
+		{
+			// If a Dataflow asset already exists with this name, make a unique name from it to avoid clobbering it
+			MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(DataflowPackageName)).ToString(DataflowPackageName);
+			DataflowName = FPaths::GetBaseFilename(DataflowPackageName);
+		}
+		UPackage* const DataflowPackage = CreatePackage(*DataflowPackageName);
+
+		// Select the template
+		TSharedRef<SMessageDialog> SelectTemplateMessageDialog = SNew(SMessageDialog)
+			.Title(FText(LOCTEXT("SelectTemplateTitle", "Select a Groom Dataflow Template")))
+			.Message(LOCTEXT("SelectTemplateMessage", "Select a template for this groom asset:"))
+			.Buttons(
+				{ 
+					FGroomDataflowTemplateManager::GetInstance().BuildDataflowTemplateButtons()
+				});
+
+		const FString GroomDataflowTemplate = FGroomDataflowTemplateManager::GetInstance().GetDataflowTemplatePath(SelectTemplateMessageDialog->ShowModal());
+
+		// Load the dataflow template into the groom asset
+		UDataflow* const Template = GroomDataflowTemplate.IsEmpty() ? nullptr : LoadObject<UDataflow>(DataflowPackage, *GroomDataflowTemplate);
+		if (UDataflow* const Dataflow = Template ? DuplicateObject(Template, DataflowPackage, FName(DataflowName)) : nullptr)
+		{
+			Dataflow->MarkPackageDirty();
+
+			// Notify the asset registry
+			FAssetRegistryModule::AssetCreated(Dataflow);
+
+			// Set the Dataflow to the groom asset
+			GroomAsset->GetDataflowSettings().SetDataflowAsset(Dataflow);
+		}
+	}
+}
 
 UHairStrandsFactory::UHairStrandsFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -267,6 +383,11 @@ UObject* UHairStrandsFactory::FactoryCreateFile(UClass* InClass, UObject* InPare
 		{
 			CurrentAsset = GroomCaches[0];
 		}
+	} 
+	
+	if(CurrentAsset)
+	{
+		UE::Groom::BuildGroomDataflowAsset(Cast<UGroomAsset>(CurrentAsset));
 	}
 
 	return CurrentAsset;

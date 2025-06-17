@@ -2,6 +2,7 @@
 
 #include "GroomFactory.h"
 #include "GroomAsset.h"
+#include "HairStrandsFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GroomFactory)
 
@@ -32,6 +33,13 @@ UObject* UGroomFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FNa
 	Groom->UpdateCachedSettings();
 	Groom->InitResources();
 
+	UE::Groom::BuildGroomDataflowAsset(Groom);
+
 	return Groom;
+}
+
+FString UGroomFactory::GetDefaultNewAssetName() const
+{
+	return FString(TEXT("GA_NewGroomAsset"));
 }
 
