@@ -4,7 +4,7 @@
 
 #include "Modules/ModuleManager.h"
 #include "ChaosModularVehicle/ChaosSimModuleManager.h"
-
+#include "PhysicsPublic.h"
 
 class FChaosModularVehicleEnginePlugin : public IChaosModularVehicleEnginePlugin
 {

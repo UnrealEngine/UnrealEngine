@@ -14,6 +14,7 @@ namespace UnrealBuildTool.Rules
 		public VisualStudioDTE(ReadOnlyTargetRules Target) : base(Target)
 		{
 			Type = ModuleType.External;
+			IWYUSupport = IWYUSupport.None;
 
 			PublicSystemIncludePaths.Add(ModuleDirectory);
 

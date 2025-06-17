@@ -372,6 +372,25 @@ void FNetworkModularVehicleInputs::DecayData(float DecayAmount)
 	VehicleInputs.Container.Decay(DecayAmount);
 }
 
+uint64 FNetworkModularVehicleStateNetTokenData::GetUniqueKey() const
+{
+	uint64 HashOfHashes = CityHash64((const char*)Hashes.GetData(),sizeof(uint32)*Hashes.Num());
+	uint64 HashOfIndexes = CityHash64((const char*)Indexes.GetData(),sizeof(int32)*Indexes.Num());
+	uint64 HashOfShouldSerialize = CityHash64((const char*)ModuleShouldSerialize.GetData(),sizeof(bool)*ModuleShouldSerialize.Num());
+	return HashOfHashes ^ HashOfIndexes ^ HashOfShouldSerialize;
+}
+
+void FNetworkModularVehicleStateNetTokenData::Init(const Chaos::FModuleNetDataArray& ModuleData)
+{
+	for (int32 Idx = 0; Idx < ModuleData.Num(); Idx++)
+	{
+		uint32 Hash = Chaos::FModuleFactoryRegister::GetModuleHash(ModuleData[Idx]->GetSimType());
+		Hashes.Add(Hash);
+		Indexes.Add(ModuleData[Idx]->SimArrayIndex);
+		ModuleShouldSerialize.Add(!ModuleData[Idx]->IsDefaultState());
+	}
+}
+
 bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	if (ChaosModularVehicleCVars::bEnableStateReducedBandwidth && DeltaSourceData != nullptr)

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "SimulationModuleBase.h"
 #include "Templates/SharedPointer.h"
 #include "Hash/CityHash.h"
 

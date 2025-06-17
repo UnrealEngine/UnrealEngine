@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AudioInsightsTraceProviderBase.h"
+//#include "AudioInsightsTraceProviderBase.h"
 #include "TraceServices/ModuleService.h"
 
 namespace UE::Audio::Insights

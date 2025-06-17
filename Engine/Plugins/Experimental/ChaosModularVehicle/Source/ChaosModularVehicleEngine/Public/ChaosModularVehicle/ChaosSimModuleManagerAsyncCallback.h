@@ -121,24 +121,8 @@ struct FNetworkModularVehicleStateNetTokenData
 	
 	UE_NET_NETTOKEN_GENERATED_BODY(NetworkModularVehicleStateNetTokenData, CHAOSMODULARVEHICLEENGINE_API);
 
-	uint64 GetUniqueKey() const
-	{
-		uint64 HashOfHashes = CityHash64((const char*)Hashes.GetData(),sizeof(uint32)*Hashes.Num());
-		uint64 HashOfIndexes = CityHash64((const char*)Indexes.GetData(),sizeof(int32)*Indexes.Num());
-		uint64 HashOfShouldSerialize = CityHash64((const char*)ModuleShouldSerialize.GetData(),sizeof(bool)*ModuleShouldSerialize.Num());
-		return HashOfHashes ^ HashOfIndexes ^ HashOfShouldSerialize;
-	}
-
-	void Init(const Chaos::FModuleNetDataArray& ModuleData)
-	{
-		for (int32 Idx = 0; Idx < ModuleData.Num(); Idx++)
-		{
-			uint32 Hash = Chaos::FModuleFactoryRegister::GetModuleHash(ModuleData[Idx]->GetSimType());
-			Hashes.Add(Hash);
-			Indexes.Add(ModuleData[Idx]->SimArrayIndex);
-			ModuleShouldSerialize.Add(!ModuleData[Idx]->IsDefaultState());
-		}
-	}
+	UE_API uint64 GetUniqueKey() const;
+	UE_API void Init(const Chaos::FModuleNetDataArray& ModuleData);
 };
 
 UE_NET_DECLARE_NAMED_NETTOKEN_STRUCT_SERIALIZERS(NetworkModularVehicleStateNetTokenData, CHAOSMODULARVEHICLEENGINE_API);

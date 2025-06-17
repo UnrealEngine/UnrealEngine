@@ -2,7 +2,11 @@
 
 #pragma once
 
-#include "uLang/Common/Common.h"
+// HEADER_UNIT_SKIP - Can not be compiled in isolation since it cause circular includes
+
+#if !PLATFORM_COMPILER_IWYU
+#include "uLang/Common/Common.h" // Circular include
+#endif
 
 extern "C" { __declspec(dllimport) int __stdcall IsDebuggerPresent(); }
 extern "C" { __declspec(dllimport) void __stdcall OutputDebugStringA(_In_opt_ const char*); }

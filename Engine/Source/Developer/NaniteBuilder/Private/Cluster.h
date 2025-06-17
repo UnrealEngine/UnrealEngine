@@ -7,7 +7,6 @@
 #include "Math/Bounds.h"
 #include "MeshSimplify.h"
 #include "TriangleUtil.h"
-#include "NaniteRayTracingScene.h"
 
 #define RAY_TRACE_VOXELS	1
 

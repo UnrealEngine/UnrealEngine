@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "riglogic/joints/cpu/bpcm/CalculationStrategy.h"
 #include "riglogic/joints/cpu/bpcm/JointGroup.h"
 #include "riglogic/joints/cpu/bpcm/Storage.h"
 #include "riglogic/system/simd/SIMD.h"

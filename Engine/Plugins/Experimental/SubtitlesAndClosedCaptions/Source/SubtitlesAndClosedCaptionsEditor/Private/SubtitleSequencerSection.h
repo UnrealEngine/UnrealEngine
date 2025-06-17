@@ -3,7 +3,6 @@
 #pragma once
 
 #include "ISequencerSection.h"
-#include "SubtitleSequencerSection.h"
 
 class FSequencerSectionPainter;
 

@@ -2,6 +2,7 @@
 
 #include "Cluster.h"
 #include "GraphPartitioner.h"
+#include "NaniteRayTracingScene.h"
 #include "Rasterizer.h"
 #include "VectorUtil.h"
 #include "MatrixUtil.h"

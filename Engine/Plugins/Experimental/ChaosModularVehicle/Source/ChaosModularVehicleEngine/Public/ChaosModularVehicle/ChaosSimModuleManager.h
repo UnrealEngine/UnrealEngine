@@ -8,14 +8,15 @@
 
 #include "Chaos/SimCallbackInput.h"
 #include "Chaos/SimCallbackObject.h"
-#include "ChaosModularVehicle/ChaosSimModuleManagerAsyncCallback.h"
 
 #define UE_API CHAOSMODULARVEHICLEENGINE_API
 
+class FChaosSimModuleManagerAsyncCallback;
 class UModularVehicleComponent;
 class UModularVehicleBaseComponent;
 class AHUD;
 class FPhysScene_Chaos;
+struct FChaosSimModuleManagerAsyncOutput;
 
 class FChaosSimModuleManager
 {

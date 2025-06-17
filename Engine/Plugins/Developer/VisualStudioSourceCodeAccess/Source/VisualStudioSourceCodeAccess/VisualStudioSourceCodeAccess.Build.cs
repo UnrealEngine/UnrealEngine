@@ -8,7 +8,9 @@ namespace UnrealBuildTool.Rules
 	{
         public VisualStudioSourceCodeAccess(ReadOnlyTargetRules Target) : base(Target)
 		{
-            PrivateDependencyModuleNames.AddRange(
+			IWYUSupport = IWYUSupport.None;
+
+			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Core",
