@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/FrameRate.h"
+#include "UObject/StrProperty.h"
 #include "UObject/UnrealType.h"
 #include "UObject/EnumProperty.h"
 #include "MovieSceneSectionSerialization.h"
