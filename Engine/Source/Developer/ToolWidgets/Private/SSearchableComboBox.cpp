@@ -109,6 +109,7 @@ void SSearchableComboBox::Construct(const FArguments& InArgs)
 void SSearchableComboBox::ClearSelection()
 {
 	ComboListView->ClearSelection();
+	SelectedItem = nullptr;
 }
 
 void SSearchableComboBox::SetSelectedItem(TSharedPtr<FString> InSelectedItem, ESelectInfo::Type InSelectInfo)
