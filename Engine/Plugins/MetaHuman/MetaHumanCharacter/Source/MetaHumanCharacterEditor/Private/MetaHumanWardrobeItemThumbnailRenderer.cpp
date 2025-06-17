@@ -13,6 +13,13 @@ bool UMetaHumanWardrobeItemThumbnailRenderer::CanVisualizeAsset(UObject* InObjec
 	{
 		if (UObject* PrincipalAsset = WardrobeItem->PrincipalAsset.Get())
 		{
+			// Using WI for principal asset can create cyclic dependencies and cause infinite recursion,
+			// so it's not allowed.
+			if (PrincipalAsset->IsA<UMetaHumanWardrobeItem>())
+			{
+				return false;
+			}
+
 			if (FThumbnailRenderingInfo* Info = UThumbnailManager::Get().GetRenderingInfo(PrincipalAsset))
 			{
 				if (UThumbnailRenderer* ThumbnailRenderer = Info->Renderer)
