@@ -4,7 +4,7 @@
 
 #include "D3D12ThirdParty.h"
 
-constexpr uint32 GD3D12RHINumBackBuffers = 3;
+#define D3D12RHI_DEFAULT_NUM_BACKBUFFER 3
 
 // Windows uses the graphics command list interface for the copy queue.
 typedef ID3D12GraphicsCommandList ID3D12CopyCommandList;

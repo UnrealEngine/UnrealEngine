@@ -33,6 +33,13 @@ namespace D3D12RHI
 		);
 #endif
 	};
+
+	int32 GD3D12NumViewportBuffers = D3D12RHI_DEFAULT_NUM_BACKBUFFER;
+	static FAutoConsoleVariableRef CVarD3D12NumViewportBuffers(
+		TEXT("r.D3D12.NumViewportBuffers"),
+		GD3D12NumViewportBuffers,
+		TEXT("The number of viewport buffers to allocate for the RHI viewport."),
+		ECVF_ReadOnly);
 }
 using namespace D3D12RHI;
 
@@ -686,7 +693,9 @@ FViewportRHIRef FD3D12DynamicRHI::RHICreateViewport(void* WindowHandle, uint32 S
 		PreferredPixelFormat = GetDefaultBackBufferPixelFormat();
 	}
 
-	FD3D12Viewport* RenderingViewport = new FD3D12Viewport(&GetAdapter(), (HWND)WindowHandle, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+	const uint32 InNumBackBuffers = GD3D12NumViewportBuffers;
+
+	FD3D12Viewport* RenderingViewport = new FD3D12Viewport(&GetAdapter(), (HWND)WindowHandle, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat, InNumBackBuffers);
 	RenderingViewport->Init();
 	return RenderingViewport;
 }

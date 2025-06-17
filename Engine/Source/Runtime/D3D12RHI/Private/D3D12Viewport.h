@@ -29,7 +29,7 @@ public:
 	// Reported & known problem in DXGI and will be fixed with future release but DXGI is not part of the Agility SDK so a code side fix is needed for now.
 	static FCriticalSection DXGIBackBufferLock;
 
-	FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPixelFormat);
+	FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPixelFormat, uint32 InNumBackBuffers);
 
 	void Init();
 
@@ -249,8 +249,8 @@ private:
 #endif
 	};
 
-	static constexpr uint32 NumBackBuffers = GD3D12RHINumBackBuffers;
-	TStaticArray<FBackBufferData, NumBackBuffers> BackBuffers;
+	uint32 NumBackBuffers = 0;
+	TArray<FBackBufferData, TInlineAllocator<D3D12RHI_DEFAULT_NUM_BACKBUFFER>> BackBuffers;
 
 #if D3D12RHI_USE_DUMMY_BACKBUFFER
 	// Dummy back buffer texture which always references the current back buffer on the RHI thread

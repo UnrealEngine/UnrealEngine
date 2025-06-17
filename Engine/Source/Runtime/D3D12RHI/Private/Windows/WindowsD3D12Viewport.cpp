@@ -23,7 +23,7 @@ static FAutoConsoleVariableRef CVarD3DUseAllowTearing(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
-FD3D12Viewport::FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat)
+FD3D12Viewport::FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat, uint32 InNumBackBuffers)
 	: FD3D12AdapterChild(InParent)
 	, WindowHandle(InWindowHandle)
 	, SizeX(InSizeX)
@@ -31,7 +31,10 @@ FD3D12Viewport::FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandl
 	, PixelFormat(InPreferredPixelFormat)
 	, bIsFullscreen(bInIsFullscreen)
 	, bNeedSwapChain(!FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
+	, NumBackBuffers(InNumBackBuffers)
 {
+	check(NumBackBuffers > 0);
+	BackBuffers.SetNum(NumBackBuffers);
 	check(IsInGameThread());
 	GetParentAdapter()->GetViewports().Add(this);
 }
