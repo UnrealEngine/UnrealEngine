@@ -97,8 +97,7 @@ namespace UE::Audio::Insights
 
 		if (!bIsSubmixAssetAlreadAdded)
 		{
-			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
-			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+			const ::Audio::FDeviceId AudioDeviceId = FAudioInsightsEditorModule::GetChecked().GetDeviceId();
 
 			TSharedPtr<FSoundSubmixAssetDashboardEntry>& SoundSubmixAssetDashboardEntry = SubmixDataViewEntries.Add_GetRef(MakeShared<FSoundSubmixAssetDashboardEntry>());
 			SoundSubmixAssetDashboardEntry->DeviceId    = AudioDeviceId;
@@ -122,8 +121,7 @@ namespace UE::Audio::Insights
 
 		if (FoundSubmixAssetNameIndex != INDEX_NONE)
 		{
-			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
-			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+			const ::Audio::FDeviceId AudioDeviceId = FAudioInsightsEditorModule::GetChecked().GetDeviceId();
 
 			const uint32 SubmixId = SubmixDataViewEntries[FoundSubmixAssetNameIndex]->SubmixId;
 
@@ -175,8 +173,7 @@ namespace UE::Audio::Insights
 		// Process messages
 		if (bAssetEntriesNeedRefreshing)
 		{
-			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
-			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+			const ::Audio::FDeviceId AudioDeviceId = FAudioInsightsEditorModule::GetChecked().GetDeviceId();
 
 			for (const TSharedPtr<FSoundSubmixAssetDashboardEntry>& SubmixDataViewEntry : SubmixDataViewEntries)
 			{

@@ -119,8 +119,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		const FAudioInsightsEditorModule& AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
-		const FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+		const FDeviceId AudioDeviceId = FAudioInsightsEditorModule::GetChecked().GetDeviceId();
 
 		const FMixerDevice* MixerDevice = static_cast<const FMixerDevice*>(AudioDeviceManager->GetAudioDeviceRaw(AudioDeviceId));
 		if (!MixerDevice)
@@ -177,8 +176,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		const FAudioInsightsEditorModule& AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
-		const FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+		const FDeviceId AudioDeviceId = FAudioInsightsEditorModule::GetChecked().GetDeviceId();
 
 		const FMixerDevice* MixerDevice = static_cast<const FMixerDevice*>(AudioDeviceManager->GetAudioDeviceRaw(AudioDeviceId));
 		if (!MixerDevice)

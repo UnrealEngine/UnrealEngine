@@ -97,8 +97,7 @@ namespace UE::Audio::Insights
 
 		if (!bIsAudioBusAssetAlreadAdded)
 		{
-			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
-			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+			const ::Audio::FDeviceId AudioDeviceId = FAudioInsightsEditorModule::GetChecked().GetDeviceId();
 
 			TSharedPtr<FAudioBusAssetDashboardEntry> AudioBusAssetDashboardEntry = MakeShared<FAudioBusAssetDashboardEntry>();
 			AudioBusAssetDashboardEntry->DeviceId   = AudioDeviceId;
@@ -126,8 +125,7 @@ namespace UE::Audio::Insights
 
 		if (FoundAudioBusAssetNameIndex != INDEX_NONE)
 		{
-			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
-			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+			const ::Audio::FDeviceId AudioDeviceId = FAudioInsightsEditorModule::GetChecked().GetDeviceId();
 
 			RemoveDeviceEntry(AudioDeviceId, AudioBusDataViewEntries[FoundAudioBusAssetNameIndex]->AudioBus->GetUniqueID());
 
@@ -198,8 +196,7 @@ namespace UE::Audio::Insights
 		// Process messages
 		if (bAssetEntriesNeedRefreshing)
 		{
-			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
-			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+			const ::Audio::FDeviceId AudioDeviceId = FAudioInsightsEditorModule::GetChecked().GetDeviceId();
 
 			for (const TSharedPtr<FAudioBusAssetDashboardEntry>& AudioBusDataViewEntry : AudioBusDataViewEntries)
 			{

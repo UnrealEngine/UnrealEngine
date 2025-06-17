@@ -17,8 +17,12 @@ namespace UE::Audio::Insights
 	{
 	public:
 		FAudioInsightsEditorModule() = default;
-
 		virtual ~FAudioInsightsEditorModule() = default;
+
+		FAudioInsightsEditorModule(const FAudioInsightsEditorModule&) = delete;
+		FAudioInsightsEditorModule& operator=(const FAudioInsightsEditorModule&) = delete;
+		FAudioInsightsEditorModule(FAudioInsightsEditorModule&&) = delete;
+		FAudioInsightsEditorModule& operator=(FAudioInsightsEditorModule&&) = delete;
 
 		virtual void StartupModule() override;
 		virtual void ShutdownModule() override;
