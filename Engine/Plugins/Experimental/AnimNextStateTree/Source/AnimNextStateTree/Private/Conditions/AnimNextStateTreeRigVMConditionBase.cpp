@@ -150,7 +150,6 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticFunctionHeaders(FAnimN
 	
 	StateName = State->Name;
 	NodeId = Desc.ID;
-	ResultIndex = INDEX_NONE;
 	InternalEventName = FName(FUtils::MakeFunctionWrapperEventName(RigVMFunctionHeader.Name));
 
 	FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};

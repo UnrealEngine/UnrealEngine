@@ -808,9 +808,13 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNext
 		const FRigVMGraphFunctionHeader& FunctionHeader = ProgrammaticFunctionHeader.FunctionHeader;
 		for (const FRigVMGraphFunctionArgument& Argument : FunctionHeader.Arguments)
 		{
-			FRigVMGraphFunctionArgument InternallyNamedArgument = Argument;
-			InternallyNamedArgument.Name = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
-			InContext.ProgrammaticVariables.Add(FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument(InternallyNamedArgument));
+			// Don't create internal variables for execution IO, visible only, or hidden pins. Those types do not need variable nodes in the graph.
+			if (Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output)
+			{
+				FRigVMGraphFunctionArgument InternallyNamedArgument = Argument;
+				InternallyNamedArgument.Name = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
+				InContext.ProgrammaticVariables.Add(FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument(InternallyNamedArgument));
+			}
 		}
 	}
 }
