@@ -115,8 +115,8 @@ bool UAnimDetailsProxyManager::UpdateSequencer()
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (EditMode &&
 		!EditMode->OnControlRigAddedOrRemoved().IsBoundToObject(this) &&
-		EditMode->OnControlRigShapeActorsRecreated().IsBoundToObject(this) &&
-		EditMode->OnControlRigSelected().IsBoundToObject(this))
+		!EditMode->OnControlRigShapeActorsRecreated().IsBoundToObject(this) &&
+		!EditMode->OnControlRigSelected().IsBoundToObject(this))
 	{
 		EditMode->OnControlRigAddedOrRemoved().AddUObject(this, &UAnimDetailsProxyManager::OnControlRigControlAdded);
 		EditMode->OnControlRigShapeActorsRecreated().AddUObject(this, &UAnimDetailsProxyManager::OnControlRigShapeActorsRecreated);
