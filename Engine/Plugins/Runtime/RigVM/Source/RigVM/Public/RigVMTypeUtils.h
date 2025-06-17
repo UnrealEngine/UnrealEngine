@@ -463,6 +463,15 @@ namespace RigVMTypeUtils
 			// Uses redirectors and updates the CPPType if necessary
 			ObjectFromCPPType(CPPType, true, InResolvalInfo);
 		}
+
+		// make sure to clean up spacing errors with templated types
+		if (CPPType.Contains(TEXT("<")) || CPPType.Contains(TEXT(">")))
+		{
+			CPPType = CPPType.Replace(TEXT("< "), TEXT("<"));
+			CPPType = CPPType.Replace(TEXT(" >"), TEXT(">"));
+			CPPType = CPPType.Replace(TEXT(" <"), TEXT("<"));
+			CPPType = CPPType.Replace(TEXT("> "), TEXT(">"));
+		}
 	
 		return CPPType;
 	}
