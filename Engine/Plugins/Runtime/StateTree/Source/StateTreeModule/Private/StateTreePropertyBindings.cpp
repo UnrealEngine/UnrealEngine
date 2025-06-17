@@ -348,13 +348,6 @@ const FStateTreePropertyAccess* FStateTreePropertyBindings::GetPropertyAccess(co
 	return &PropertyAccesses[InPropertyReference.GetRefAccessIndex().Get()];
 }
 
-void FStateTreePropertyBindings::DebugPrintInternalLayout(FString& OutString) const
-{
-#if WITH_EDITOR || WITH_PROPERTYBINDINGUTILS_DEBUG
-	OutString += DebugAsString();
-#endif
-}
-
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 int32 FStateTreePropertyBindings::GetSourceStructNum() const
 {

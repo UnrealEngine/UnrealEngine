@@ -161,7 +161,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bTransitionEnabled = true;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "Use RequiredEvent.Tag instead.")
+	UE_DEPRECATED(all, "Use RequiredEvent.Tag instead.")
 	UPROPERTY()
 	FGameplayTag EventTag_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA

@@ -46,7 +46,7 @@ private:
 
 
 /**
- * A reference to a task that can be retreive. Similar to StrongPtr and WeakPtr.
+ * A reference to a task that can be retrieve. Similar to StrongPtr and WeakPtr.
  */
 struct UE_DEPRECATED(5.6, "FStateTreeWeakTaskRef is deprecated. We now use TaskIndex in WeakExecutionContext.") FStateTreeWeakTaskRef
 {

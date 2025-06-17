@@ -1039,9 +1039,6 @@ public:
 	/** @return the unique path of all the active states of all the active execution frames. */
 	UE_API UE::StateTree::FActiveStatePath GetActiveStatePath() const;
 
-	UE_DEPRECATED(5.5, "Use FindAndRemoveExpiredDelayedTransitions() instead or search through DelayedTransitions directly.")
-	FStateTreeTransitionDelayedState* FindDelayedTransition(const UStateTree* OwnerStateTree, const FStateTreeIndex16 TransitionIndex) { return nullptr; }
-
 	UE_DEPRECATED(5.6, "FindAndRemoveExpiredDelayedTransitions is not used anymore.")
 	/** Finds all delayed transition states for a specific transition and removes them. Returns their copies. */
 	TArray<FStateTreeTransitionDelayedState, TInlineAllocator<8>> FindAndRemoveExpiredDelayedTransitions(const UStateTree* OwnerStateTree, const FStateTreeIndex16 TransitionIndex)

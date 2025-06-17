@@ -539,9 +539,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Consumes and removes the specified event from the event queue. */
 	UE_API void ConsumeEvent(const FStateTreeSharedEvent& Event);
 
-	UE_DEPRECATED(5.5, "Use GetEventsToProcessView() instead.")
-	TConstArrayView<FStateTreeEvent> GetEventsToProcess() const { return {}; }
-
 	FStateTreeIndex16 GetCurrentlyProcessedNodeIndex() const
 	{
 		return FStateTreeIndex16(CurrentNodeIndex);
@@ -725,12 +722,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	//@todo deprecate in favor of a find with frameID
 	/** Looks for a frame in provided list of frames. */
 	static UE_API const FStateTreeExecutionFrame* FindFrame(const UStateTree* StateTree, FStateTreeStateHandle RootState, TConstArrayView<FStateTreeExecutionFrame> Frames, const FStateTreeExecutionFrame*& OutParentFrame);
-
-	UE_DEPRECATED(5.5, "Use UE::StateTree::InstanceData::GetDataView instead.")
-	static FStateTreeDataView GetDataView(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, TConstArrayView<FStateTreeDataView> ContextAndExternalDataViews, const FStateTreeDataHandle Handle)
-	{
-		return UE::StateTree::InstanceData::GetDataView(InstanceDataStorage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
-	}
 
 	/**
 	 * Forces transition to a state. It will skip all conditions.

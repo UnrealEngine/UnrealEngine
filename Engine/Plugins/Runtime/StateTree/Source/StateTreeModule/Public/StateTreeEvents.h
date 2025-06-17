@@ -215,9 +215,6 @@ struct FStateTreeEventQueue
 		}
 	}
 
-	UE_DEPRECATED(5.5, "Use GetEventsView() instead.")
-	TConstArrayView<FStateTreeEvent> GetEvents() const { return {};	}
-
 protected:
 	// Used by FStateTreeExecutionState to implement deprecated functionality.
 	TArray<FStateTreeSharedEvent>& GetEventsArray() { return SharedEvents; };

@@ -143,14 +143,6 @@ struct FStateTreeBindableStructDesc : public FPropertyBindingBindableStructDescr
 	{
 	}
 
-	UE_DEPRECATED(5.5, "Use constructor with StatePath instead.")
-	FStateTreeBindableStructDesc(const FName InName, const UStruct* InStruct, const FStateTreeDataHandle InDataHandle, const EStateTreeBindableStructSource InDataSource, const FGuid InGuid)
-		: FPropertyBindingBindableStructDescriptor(InName, InStruct, InGuid)
-		, DataHandle(InDataHandle)
-		, DataSource(InDataSource)
-	{
-	}
-
 	virtual FString GetSection() const override
 	{
 		return StatePath;
@@ -537,9 +529,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingPathIndirection instead")
 	[[nodiscard]] static UE_API bool ResolveCopyType(const FStateTreePropertyPathIndirection& SourceIndirection, const FStateTreePropertyPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy);
-
-	UE_DEPRECATED(5.5, "DebugPrintInternalLayout is deprecated. Use DebugAsString instead.")
-	UE_API void DebugPrintInternalLayout(FString& OutString) const;
 
 private:
 	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPropertyIndirection instead.")

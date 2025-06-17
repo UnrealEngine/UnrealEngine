@@ -164,16 +164,6 @@ int32 FStateTreeEditorPropertyBindings::GetNumBindings() const
 	return PropertyBindings.Num();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FStateTreeEditorPropertyBindings::GetPropertyBindingsFor(const FGuid StructID, TArray<FStateTreePropertyPathBinding>& OutBindings) const
-{
-	TArray<const FPropertyBindingBinding*> NodeBindings;
-	FPropertyBindingBindingCollection::GetBindingsFor(StructID, NodeBindings);
-	Algo::Transform(NodeBindings, OutBindings, [](const FPropertyBindingBinding* BindingPtr) { return *static_cast<const FStateTreePropertyPathBinding*>(BindingPtr); });
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-
 //////////////////////////////////////////////////////////////////////////
 
 FStateTreeBindingLookup::FStateTreeBindingLookup(const IStateTreeEditorPropertyBindingsOwner* InBindingOwner)

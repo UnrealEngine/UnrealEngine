@@ -25,11 +25,6 @@ struct FStateTreeEvent;
 
 namespace UE::StateTree
 {
-#if WITH_EDITOR
-	UE_DEPRECATED(5.5, "Use MaxExpressionIndent instead.")
-	inline constexpr int32 MaxConditionIndent = 4;
-#endif //WITH_EDITOR
-
 	inline constexpr int32 MaxExpressionIndent = 4;
 
 	inline const FName SchemaTag(TEXT("Schema"));
@@ -126,10 +121,6 @@ enum class EStateTreeExpressionOperand : uint8
 	Or,
 };
 
-#if WITH_EDITOR
-	using EStateTreeConditionOperand UE_DEPRECATED(5.5, "Use EStateTreeExpressionOperand instead.") = EStateTreeExpressionOperand;
-#endif //WITH_EDITOR
-
 UENUM()
 enum class EStateTreeStateType : uint8
 {
@@ -174,8 +165,8 @@ enum class EStateTreeStateSelectionBehavior : uint8
 	TryFollowTransitions UMETA(DisplayName = "Try Follow Transitions"),
 
 	// Olds names that needs to be kept forever to ensure asset serialization to work correctly when UENUM() switched from serializing int to names.
-	TrySelectChildrenAtUniformRandom UE_DEPRECATED(5.5, "Use TrySelectChildrenAtRandom Instead") = TrySelectChildrenAtRandom UMETA(Hidden),
-	TrySelectChildrenBasedOnRelativeUtility UE_DEPRECATED(5.5, "Use TrySelectChildrenAtRandomWeightedByUtility Instead") = TrySelectChildrenAtRandomWeightedByUtility UMETA(Hidden)
+	TrySelectChildrenAtUniformRandom UE_DEPRECATED(all, "Use TrySelectChildrenAtRandom Instead") = TrySelectChildrenAtRandom UMETA(Hidden),
+	TrySelectChildrenBasedOnRelativeUtility UE_DEPRECATED(all, "Use TrySelectChildrenAtRandomWeightedByUtility Instead") = TrySelectChildrenAtRandomWeightedByUtility UMETA(Hidden)
 };
 
 
@@ -522,13 +513,6 @@ struct FStateTreeRandomTimeDuration
 		const int32 MinVal = FMath::Max(0, static_cast<int32>(Duration) - static_cast<int32>(RandomVariance));
 		const int32 MaxVal = static_cast<int32>(Duration) + static_cast<int32>(RandomVariance);
 		return static_cast<decltype(Scale)>(RandomStream.RandRange(MinVal, MaxVal)) / Scale;
-	}
-
-	UE_DEPRECATED(5.5, "Use the version with random stream instead.")
-	float GetRandomDuration() const
-	{
-		const FRandomStream RandomStream((int32)FPlatformTime::Cycles());
-		return GetRandomDuration(RandomStream);
 	}
 
 protected:

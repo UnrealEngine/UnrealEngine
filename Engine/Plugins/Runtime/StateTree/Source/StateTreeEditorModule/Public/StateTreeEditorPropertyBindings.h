@@ -142,9 +142,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void RemoveUnusedBindings(const TMap<FGuid, const FStateTreeDataView>& ValidStructs)
 	{
 	}
-
-	UE_DEPRECATED(5.5, "Use GetPropertyBindingsFor returning pointers instead.")
-	UE_API void GetPropertyBindingsFor(const FGuid StructID, TArray<FStateTreePropertyPathBinding>& OutBindings) const;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:

@@ -68,23 +68,6 @@ struct FStateTreeEditorNode
 
 	UPROPERTY(EditDefaultsOnly, Category = Node)
 	EStateTreeExpressionOperand ExpressionOperand = EStateTreeExpressionOperand::And;
-
-#if WITH_EDITOR
-	UE_DEPRECATED(5.5, "Use ExpressionIndent instead.")
-	uint8 ConditionIndent = 0;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.5, "Use ExpressionOperand instead.")
-	EStateTreeConditionOperand ConditionOperand = EStateTreeConditionOperand::And;
-
-	FStateTreeEditorNode() = default;
-	FStateTreeEditorNode(const FStateTreeEditorNode&) = default;
-	FStateTreeEditorNode(FStateTreeEditorNode&&) = default;
-	FStateTreeEditorNode& operator=(const FStateTreeEditorNode&) = default;
-	FStateTreeEditorNode& operator=(FStateTreeEditorNode&&) = default;
-	~FStateTreeEditorNode() = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif //WITH_EDITOR
 };
 
 template <typename T>
