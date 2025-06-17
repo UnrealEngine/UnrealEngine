@@ -24,6 +24,7 @@
 #include "Materials/MaterialInsights.h"
 #include "Engine/Texture.h"
 #include "Misc/FileHelper.h"
+#include "PostProcess/PostProcessMaterialInputs.h"
 #include "RenderUtils.h"
 
 static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
@@ -91,6 +92,7 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		Module->Empty();
 		Module->ShaderPlatform = Builder->ShaderPlatform;
+		Module->FeatureLevel = Builder->FeatureLevel;
 		
 		Emitter->Initialize();
 		AnalysisContextStack.Emplace();
@@ -650,6 +652,12 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		FMaterialCompilationOutput& CompilationOutput = Module->CompilationOutput;
 		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumPixelTexCoords * 2;
+
+		int32 NumPostProcessInputs = CompilationOutput.GetNumPostProcessInputsUsed();
+		if (NumPostProcessInputs > kPostProcessMaterialInputCountMax)
+		{
+			Module->AddError(nullptr, FString::Printf(TEXT("Maximum Scene Texture post process inputs exceeded (%d > %d), between SceneTexture nodes with PostProcessInputs or UserSceneTexture nodes."), NumPostProcessInputs, kPostProcessMaterialInputCountMax));
+		}
 	}
 	
 	/* Other functions */

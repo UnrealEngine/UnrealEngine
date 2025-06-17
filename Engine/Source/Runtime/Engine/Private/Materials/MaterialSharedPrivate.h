@@ -59,6 +59,9 @@ namespace UE::MaterialTranslatorUtils
 	bool IsLWCEnabled();
 	int32 GetLWCTruncateMode();
 
+	FString GenerateUserSceneTextureRemapHLSLDefines(const FMaterialCompilationOutput& CompilationOutput);
+	FString SceneTextureIdToHLSLString(ESceneTextureId TexId);
+
 } // /namespace UE::MaterialTranslatorUtils
 
 ///////////////////////////////////////////////////////

@@ -425,6 +425,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		{
 			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(InValue)); break;
 			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(InValue)); break;
+			case MIR::VK_ScreenTexture: LowerScreenTexture(static_cast<const MIR::FScreenTexture*>(InValue)); break;
 			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(InValue)); break;
 			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(InValue)); break;
 			default: UE_MIR_UNREACHABLE();
@@ -695,6 +696,23 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			{
 				PrintHLSLCode(ExternalCode->ExternalCodeDeclaration->Definition);
 			}
+		}
+	}
+
+	void LowerScreenTexture(const MIR::FScreenTexture* ScreenTexture)
+	{
+		// Types besides the following aren't directly printed in HLSL, and don't need to do anything here
+		switch (ScreenTexture->TextureKind)
+		{
+		case MIR::EScreenTexture::SceneTexture:
+			Printer << UE::MaterialTranslatorUtils::SceneTextureIdToHLSLString(ScreenTexture->Id);
+			break;
+		case MIR::EScreenTexture::UserSceneTexture:
+			Printer << UE::MaterialTranslatorUtils::SceneTextureIdToHLSLString((ESceneTextureId)Module->GetCompilationOutput().FindUserSceneTexture(ScreenTexture->UserSceneTexture));
+			break;
+		case MIR::EScreenTexture::DBufferTexture:
+			Printer << (int32)ScreenTexture->DBufferId;
+			break;
 		}
 	}
 
@@ -1848,6 +1866,8 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			);
 		}
 		Params.Add(TEXT("uniform_material_expressions"), MoveTemp(UniformMaterialExpressions));
+
+		Params.Add(TEXT("user_scene_texture_remap"), UE::MaterialTranslatorUtils::GenerateUserSceneTextureRemapHLSLDefines(Module->GetCompilationOutput()));
 	}
 	
 	ENoOp LowerType(const MIR::FType& Type)

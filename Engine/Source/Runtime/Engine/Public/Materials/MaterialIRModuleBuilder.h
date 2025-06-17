@@ -11,6 +11,7 @@ struct FMaterialIRModuleBuilder
 	UMaterial* Material;
 	EShaderPlatform ShaderPlatform;
 	const ITargetPlatform* TargetPlatform;
+	ERHIFeatureLevel::Type FeatureLevel;
 	const FStaticParameterSet& StaticParameters;
 	FMaterialInsights* TargetInsights{};
 	UMaterialExpression* PreviewExpression;

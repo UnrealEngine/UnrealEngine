@@ -818,6 +818,9 @@ public:
 	// Returns Id for a user scene texture input, or INDEX_NONE if allocation fails.
 	int32 FindOrAddUserSceneTexture(FName UserSceneTexture);
 
+	// Returns Id for a user scene texture input, or INDEX_NONE if not found.
+	int32 FindUserSceneTexture(FName UserSceneTexture) const;
+
 	// Returns number of post process inputs used, between PostProcessInput SceneTexture nodes and UserSceneTexture nodes.  If this exceeds
 	// kPostProcessMaterialInputCountMax, compile should be failed (number is returned rather than bool for error reporting purposes).
 	int32 GetNumPostProcessInputsUsed() const;
@@ -831,29 +834,35 @@ public:
 	/** Indicates whether the material uses scene color. */
 	bool RequiresSceneColorCopy() const { return IsSceneTextureUsed(PPI_SceneColor); }
 
+	/** Returns mask for all scene textures that are from the GBuffer */
+	static uint32 GetGBufferMask()
+	{
+		return
+			(1u << PPI_DiffuseColor) |
+			(1u << PPI_SpecularColor) |
+			(1u << PPI_SubsurfaceColor) |
+			(1u << PPI_BaseColor) |
+			(1u << PPI_Specular) |
+			(1u << PPI_Metallic) |
+			(1u << PPI_WorldNormal) |
+			(1u << PPI_WorldTangent) |
+			(1u << PPI_Opacity) |
+			(1u << PPI_Roughness) |
+			(1u << PPI_Anisotropy) |
+			(1u << PPI_MaterialAO) |
+			(1u << PPI_DecalMask) |
+			(1u << PPI_ShadingModelColor) |
+			(1u << PPI_ShadingModelID) |
+			(1u << PPI_StoredBaseColor) |
+			(1u << PPI_StoredSpecular) |
+			(1u << PPI_Velocity) |
+			(1u << PPI_IsFirstPerson);
+	}
+
 	/** true if the material uses any GBuffer textures */
 	bool NeedsGBuffer() const
 	{
-		return
-			IsSceneTextureUsed(PPI_DiffuseColor) ||
-			IsSceneTextureUsed(PPI_SpecularColor) ||
-			IsSceneTextureUsed(PPI_SubsurfaceColor) ||
-			IsSceneTextureUsed(PPI_BaseColor) ||
-			IsSceneTextureUsed(PPI_Specular) ||
-			IsSceneTextureUsed(PPI_Metallic) ||
-			IsSceneTextureUsed(PPI_WorldNormal) ||
-			IsSceneTextureUsed(PPI_WorldTangent) ||
-			IsSceneTextureUsed(PPI_Opacity) ||
-			IsSceneTextureUsed(PPI_Roughness) ||
-			IsSceneTextureUsed(PPI_Anisotropy) ||
-			IsSceneTextureUsed(PPI_MaterialAO) ||
-			IsSceneTextureUsed(PPI_DecalMask) ||
-			IsSceneTextureUsed(PPI_ShadingModelColor) ||
-			IsSceneTextureUsed(PPI_ShadingModelID) ||
-			IsSceneTextureUsed(PPI_StoredBaseColor) ||
-			IsSceneTextureUsed(PPI_StoredSpecular) ||
-			IsSceneTextureUsed(PPI_Velocity) ||
-			IsSceneTextureUsed(PPI_IsFirstPerson);
+		return UsedSceneTextures & GetGBufferMask();
 	}
 
 	/** true if the material uses the SceneDepth lookup */

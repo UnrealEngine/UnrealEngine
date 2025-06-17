@@ -7521,6 +7521,11 @@ bool UMaterial::IsCompatibleWithLumenCardSharing() const
 	return bCompatibleWithLumenCardSharing;
 }
 
+bool UMaterial::IsMobileSeparateTranslucencyEnabled() const
+{
+	return bEnableMobileSeparateTranslucency && !IsUIMaterial() && !IsDeferredDecal();
+}
+
 void UMaterial::SetShadingModel(EMaterialShadingModel NewModel)
 {
 	ensure(ShadingModel < MSM_NUM);

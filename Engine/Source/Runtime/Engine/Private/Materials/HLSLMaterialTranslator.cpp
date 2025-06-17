@@ -204,10 +204,6 @@ UE::DerivedData::FValueId MaterialCompilationOutputId = UE::DerivedData::FValueI
 UE::DerivedData::FValueId MaterialResultsOutputId = UE::DerivedData::FValueId::FromName("FHLSLMaterialTranslator_Results");
 UE::DerivedData::FValueId EnvironmentDefinesId = UE::DerivedData::FValueId::FromName("FHLSLMaterialTranslator_EnvironmentDefines");
 
-/** HLSL generating utility functions */
-extern FString GenerateUserSceneTextureRemapHLSLDefines(FMaterialCompilationOutput& CompilationOutput);
-extern FString SceneTextureIdToHLSLString(ESceneTextureId TexId);
-
 /** Data structure used to cache a part of material translation results. It contains all the generated
  *  defines that will be declared during the compilation of the generated material shader.
  *  Note: if you make a change to this structure, remember to bump FDevSystemGuids::MaterialTranslationDDCVersion.
@@ -8361,7 +8357,7 @@ int32 FHLSLMaterialTranslator::SceneTextureLookup(int32 ViewportUV, uint32 InSce
 		return Constant4(0.0f, 0.0f, 0.0f, 0.0f);
 	}
 
-	FString SceneTextureIdString = SceneTextureIdToHLSLString(SceneTextureId);
+	FString SceneTextureIdString = UE::MaterialTranslatorUtils::SceneTextureIdToHLSLString(SceneTextureId);
 
 	int32 BufferUV;
 	if (ViewportUV != INDEX_NONE)
@@ -8421,7 +8417,7 @@ int32 FHLSLMaterialTranslator::SceneTextureLookup(int32 ViewportUV, uint32 InSce
 
 int32 FHLSLMaterialTranslator::GetSceneTextureViewSize(int32 SceneTextureId, bool InvProperty)
 {
-	FString SceneTextureIdString = SceneTextureIdToHLSLString((ESceneTextureId)SceneTextureId);
+	FString SceneTextureIdString = UE::MaterialTranslatorUtils::SceneTextureIdToHLSLString((ESceneTextureId)SceneTextureId);
 
 	if (InvProperty)
 	{
@@ -16956,7 +16952,7 @@ void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()
 		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), PixelMembersSetupAndAssignments[CompiledPDV_Analytic] });
 	}
 
-	MaterialSourceTemplateParams.Add({ TEXT("user_scene_texture_remap"), GenerateUserSceneTextureRemapHLSLDefines(MaterialCompilationOutput) });
+	MaterialSourceTemplateParams.Add({ TEXT("user_scene_texture_remap"), UE::MaterialTranslatorUtils::GenerateUserSceneTextureRemapHLSLDefines(MaterialCompilationOutput) });
 }
 
 int32 FHLSLMaterialTranslator::SparseVolumeTexture(USparseVolumeTexture* Texture, int32& TextureReferenceIndex, EMaterialSamplerType SamplerType)

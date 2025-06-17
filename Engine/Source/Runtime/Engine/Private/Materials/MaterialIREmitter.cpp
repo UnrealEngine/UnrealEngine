@@ -879,6 +879,43 @@ FValueRef FEmitter::CustomPrimitiveData(uint32 PrimitiveDataIndex)
 	return {};
 }
 
+// Emit a scene texture value with the given Id
+FValueRef FEmitter::SceneTexture(ESceneTextureId SceneTextureId)
+{
+	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeInt(1));
+	Proto.TextureKind = EScreenTexture::SceneTexture;
+	Proto.Id = SceneTextureId;
+	return EmitPrototype(*this, Proto);
+}
+
+// Emit a user scene texture value with the given name
+FValueRef FEmitter::UserSceneTexture(FName UserSceneTexture)
+{
+	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeInt(1));
+	Proto.TextureKind = EScreenTexture::UserSceneTexture;
+	Proto.Id = PPI_UserSceneTexture0;				// Actual ID determined later during HLSL generation
+	Proto.UserSceneTexture = UserSceneTexture;
+	return EmitPrototype(*this, Proto);
+}
+
+// Emit a DBuffer texture value with the given Id
+FValueRef FEmitter::DBufferTexture(EDBufferTextureId DBufferId)
+{
+	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeInt(1));
+	Proto.TextureKind = EScreenTexture::DBufferTexture;
+	Proto.DBufferId = DBufferId;
+	return EmitPrototype(*this, Proto);
+}
+
+FValueRef FEmitter::ScreenTexture(EScreenTexture TextureKind)
+{
+	check(TextureKind != EScreenTexture::SceneTexture && TextureKind != EScreenTexture::UserSceneTexture && TextureKind != EScreenTexture::DBufferTexture);
+	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeInt(1));
+	Proto.TextureKind = TextureKind;
+	Proto.Id = PPI_SceneColor;					// Ignored
+	return EmitPrototype(*this, Proto);
+}
+
 /*------------------------------ Instruction emission ------------------------------*/
 
 FSetMaterialOutput* FEmitter::SetMaterialOutput(EMaterialProperty InProperty, FValue* Arg)

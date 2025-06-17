@@ -4,6 +4,8 @@
 #include "Materials/MaterialIRCommon.h"
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialParameters.h"
+#include "Materials/MaterialExpressionDBufferTexture.h"
+#include "MaterialSceneTextureId.h"
 #include "Engine/TextureDefines.h"
 
 #if WITH_EDITOR
@@ -101,6 +103,7 @@ enum EValueKind
 	VK_Poison,
 	VK_Constant,
 	VK_ExternalInput,
+	VK_ScreenTexture,
 	VK_TextureObject,
 	VK_UniformParameter,
 
@@ -439,6 +442,9 @@ bool IsExternalInputTexCoordDdy(EExternalInput Id);
 // Returns whether the given external is a texture coordinate, a ddx or ddy.
 bool IsExternalInputTexCoordOrPartialDerivative(EExternalInput Id);
 
+// Returns whether the given external is a world position, including a ddx or ddy.
+bool IsExternalInputWorldPosition(EExternalInput Id);
+
 // It represents an external input (like texture coordinates) value.
 struct FExternalInput : TValue<VK_ExternalInput>
 {
@@ -471,6 +477,30 @@ struct FUniformParameter: TValue<VK_UniformParameter>
 	// Index of this parameter in the uniform expression set
 	// Note: This field is automatically set by the builder.
 	uint32 Analysis_UniformParameterIndex;
+};
+
+enum class EScreenTexture : uint8
+{
+	SceneTexture,
+	UserSceneTexture,
+	SceneColor,
+	SceneDepth,
+	SceneDepthWithoutWater,
+	DBufferTexture,
+};
+
+// Reference to various types of full screen textures accessible by expressions.  These
+// generally involve custom code to set data in the compilation output, extensive validation
+// logic, and HLSL generation deferred to the analyzer for the case of UserSceneTextures.
+struct FScreenTexture : TValue<VK_ScreenTexture>
+{
+	EScreenTexture TextureKind;
+	union
+	{
+		ESceneTextureId Id;
+		EDBufferTextureId DBufferId;
+	};
+	FName UserSceneTexture;
 };
 
 /*------------------------------------ Instructions ------------------------------------*/

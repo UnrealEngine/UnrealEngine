@@ -42,6 +42,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Poison: return TEXT("Poison");
 		case VK_Constant: return TEXT("Constant");
 		case VK_ExternalInput: return TEXT("ExternalInput");
+		case VK_ScreenTexture: return TEXT("ScreenTexture");
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_UniformParameter: return TEXT("UniformParameter");
 		case VK_Composite: return TEXT("Composite");
@@ -101,6 +102,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Poison: return sizeof(FPoison);
 		case VK_Constant: return sizeof(FConstant);
 		case VK_ExternalInput: return sizeof(FExternalInput);
+		case VK_ScreenTexture: return sizeof(FScreenTexture);
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_UniformParameter: return sizeof(FUniformParameter);
 		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
@@ -528,6 +530,14 @@ bool IsExternalInputTexCoordDdy(EExternalInput Id)
 bool IsExternalInputTexCoordOrPartialDerivative(EExternalInput Id)
 {
 	return IsExternalInputTexCoord(Id) || IsExternalInputTexCoordDdx(Id) || IsExternalInputTexCoordDdy(Id);
+}
+
+bool IsExternalInputWorldPosition(EExternalInput Id)
+{
+	return
+		(Id >= EExternalInput::WorldPosition_Absolute && Id <= EExternalInput::WorldPosition_CameraRelativeNoOffsets) ||
+		(Id >= EExternalInput::WorldPosition_Absolute_Ddx && Id <= EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx) ||
+		(Id >= EExternalInput::WorldPosition_Absolute_Ddy && Id <= EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy);
 }
 
 FBlock* FBlock::FindCommonParentWith(MIR::FBlock* Other)

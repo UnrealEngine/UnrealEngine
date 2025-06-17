@@ -53,6 +53,9 @@ public:
 	// Returns the shader platform associated with this module.
 	EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
 
+	// Returns the feature level associated with this module.
+	ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
+
 	// Retrieves the material compilation output.
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return CompilationOutput; }
 
@@ -95,6 +98,9 @@ private:
 
 	// Target shader platform.
 	EShaderPlatform ShaderPlatform;
+
+	// Target feature level.
+	ERHIFeatureLevel::Type FeatureLevel;
 
 	// Compilation output data.
 	FMaterialCompilationOutput CompilationOutput;

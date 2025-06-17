@@ -224,6 +224,7 @@
 #include "Materials/MaterialExpressionTruncate.h"
 #include "Materials/MaterialExpressionTruncateLWC.h"
 #include "Materials/MaterialExpressionTwoSidedSign.h"
+#include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
@@ -960,6 +961,98 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	Em.Output(0, OutputValue);
 }
 
+// If DefaultOffset is not null, Coordinates are treated as an offset (or DefaultOffset if unset), rather than absolute coordinates.  Clamping is
+// automatically applied for custom or offset fetches -- the "bClamped" parameter only controls clamping for default texture coordinate fetches,
+// and is only needed when fetching from lower resolution User Scene Textures.  A zero constant can be passed in for "SceneTextureInput" for
+// cases where the default view rect should be used for UV calculations.
+static FValueRef SceneTextureExpressionTexCoords(MIR::FEmitter& Em, FValueRef SceneTextureInput, const FExpressionInput& Coordinates, const FVector2D* DefaultOffset = nullptr, bool bClamped = false)
+{
+	FValueRef TexCoords;
+	if (DefaultOffset)
+	{
+		TexCoords = Em.InputDefaultFloat2(&Coordinates, { (float)DefaultOffset->X, (float)DefaultOffset->Y });
+		TexCoords = Em.InlineHLSL(MIR::FType::MakeFloat(2), TEXTVIEW("CalcScreenUVFromOffsetFraction(GetScreenPosition(Parameters), $0)"), { TexCoords });
+	}
+	else
+	{
+		TexCoords = Em.TryInput(&Coordinates);
+		if (TexCoords)
+		{
+			// Convert raw TexCoords expression to Float2, then convert from viewport to scene texture space
+			TexCoords = Em.Cast(TexCoords, MIR::FType::MakeFloat(2));
+			TexCoords = Em.InlineHLSL(MIR::FType::MakeFloat(2), TEXTVIEW("ClampSceneTextureUV(ViewportUVToSceneTextureUV($0, $1), $1)"), { TexCoords, SceneTextureInput });
+		}
+		else
+		{
+			FStringView TexCoordsCode = bClamped ?
+				TEXTVIEW("ClampSceneTextureUV(GetDefaultSceneTextureUV(Parameters, $0), $0)") :
+				TEXTVIEW("GetDefaultSceneTextureUV(Parameters, $0)");
+
+			TexCoords = Em.InlineHLSL(MIR::FType::MakeFloat(2), TexCoordsCode, { SceneTextureInput });
+		}
+	}
+	return TexCoords;
+}
+
+static void SceneTextureExpressionBuild(MIR::FEmitter& Em, FValueRef SceneTextureInput, const FExpressionInput& Coordinates, const FVector2D* DefaultOffset, bool bClamped, bool bFiltered)
+{
+	FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, SceneTextureInput, Coordinates, DefaultOffset, bClamped);
+
+	FStringView SceneTextureLookupCode = bFiltered ?
+		TEXTVIEW("SceneTextureLookup(Parameters, $0, $1, true)") :
+		TEXTVIEW("SceneTextureLookup(Parameters, $0, $1, false)");
+
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloat(4), SceneTextureLookupCode, { TexCoords, SceneTextureInput }));
+	Em.Output(1, Em.InlineHLSL(MIR::FType::MakeFloat(2), TEXTVIEW("GetSceneTextureViewSize($0).xy"), { SceneTextureInput }));
+	Em.Output(2, Em.InlineHLSL(MIR::FType::MakeFloat(2), TEXTVIEW("GetSceneTextureViewSize($0).zw"), { SceneTextureInput }));
+}
+
+void UMaterialExpressionSceneTexture::Build(MIR::FEmitter& Em)
+{
+	const bool bClamped = false;
+	SceneTextureExpressionBuild(Em, Em.SceneTexture(SceneTextureId), Coordinates, nullptr, bClamped, bFiltered);
+}
+
+void UMaterialExpressionUserSceneTexture::Build(MIR::FEmitter& Em)
+{
+	SceneTextureExpressionBuild(Em, Em.UserSceneTexture(UserSceneTexture), Coordinates, nullptr, bClamped, bFiltered);
+}
+
+void UMaterialExpressionSceneColor::Build(MIR::FEmitter& Em)
+{
+	FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, Em.ConstantInt(0), Input, this->InputMode == EMaterialSceneAttributeInputMode::OffsetFraction ? &ConstInput : nullptr);
+
+	// We need a dependency on ScreenTexture as a second argument, so the value analyzer can see it, even though it's technically not used in the code.
+	FValueRef ScreenTexture = Em.ScreenTexture(MIR::EScreenTexture::SceneColor);
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloat(4), TEXTVIEW("DecodeSceneColorAndAlpharForMaterialNode($0)"), { TexCoords, ScreenTexture }));;
+}
+
+void UMaterialExpressionSceneDepth::Build(MIR::FEmitter& Em)
+{
+	FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, Em.ConstantInt(0), Input, this->InputMode == EMaterialSceneAttributeInputMode::OffsetFraction ? &ConstInput : nullptr);
+
+	// We need a dependency on ScreenTexture as a second argument, so the value analyzer can see it, even though it's technically not used in the code.
+	FValueRef ScreenTexture = Em.ScreenTexture(MIR::EScreenTexture::SceneDepth);
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloat(1), TEXTVIEW("CalcSceneDepth($0)"), { TexCoords, ScreenTexture }));;
+}
+
+void UMaterialExpressionSceneDepthWithoutWater::Build(MIR::FEmitter& Em)
+{
+	FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, Em.ConstantInt(0), Input, this->InputMode == EMaterialSceneAttributeInputMode::OffsetFraction ? &ConstInput : nullptr);
+
+	// We need a dependency on ScreenTexture as a third argument, so the value analyzer can see it, even though it's technically not used in the code.
+	FValueRef ScreenTexture = Em.ScreenTexture(MIR::EScreenTexture::SceneDepthWithoutWater);
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloat(1), TEXTVIEW("MaterialExpressionSceneDepthWithoutWater($0, $1)"), { TexCoords, Em.ConstantFloat(FallbackDepth), ScreenTexture }));;
+}
+
+void UMaterialExpressionDBufferTexture::Build(MIR::FEmitter& Em)
+{
+	FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, Em.ConstantInt(0), Coordinates);
+
+	FValueRef ScreenTexture = Em.DBufferTexture(DBufferTextureId);
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloat(4), TEXTVIEW("MaterialExpressionDBufferTextureLookup(Parameters, $0, $1)"), { TexCoords, ScreenTexture }));;
+}
+
 void UMaterialExpressionSphericalParticleOpacity::Build(MIR::FEmitter& Em)
 {
 	FValueRef DensityValue = Em.InputDefaultFloat(&Density, ConstantDensity);
@@ -1500,6 +1593,13 @@ void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Em)
 void UMaterialExpressionViewSize::Build(MIR::FEmitter& Em)
 {
 	Em.Output(0, BuildViewProperty(Em, MEVP_ViewSize));
+}
+
+void UMaterialExpressionSceneTexelSize::Build(MIR::FEmitter& Em)
+{
+	// To make sure any material that were correctly handling BufferUV != ViewportUV, we just lie to material
+	// to make it believe ViewSize == BufferSize, so they are still compatible with SceneTextureLookup().
+	Em.Output(0, BuildViewProperty(Em, MEVP_ViewSize, true));
 }
 
 void UMaterialExpressionCameraPositionWS::Build(MIR::FEmitter& Em)

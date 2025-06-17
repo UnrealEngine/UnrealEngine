@@ -1292,6 +1292,8 @@ public:
 	ENGINE_API virtual bool HasSubstrateRoughnessTracking() const override;
 	ENGINE_API virtual bool IsCompatibleWithLumenCardSharing() const override;
 
+	ENGINE_API bool IsMobileSeparateTranslucencyEnabled() const;
+
 	ENGINE_API virtual FGraphEventArray PrecachePSOs(const FPSOPrecacheVertexFactoryDataList& VertexFactoryDataList, const FPSOPrecacheParams& PreCacheParams, EPSOPrecachePriority Priority, TArray<FMaterialPSOPrecacheRequestID>& OutMaterialPSORequestIDs) override;
 
 	ENGINE_API void SetShadingModel(EMaterialShadingModel NewModel);

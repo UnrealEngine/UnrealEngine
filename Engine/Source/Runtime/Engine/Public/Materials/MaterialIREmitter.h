@@ -339,7 +339,19 @@ public:
 
 	// Emits a custom primitive data value with given index.
 	FValueRef CustomPrimitiveData(uint32 PrimitiveDataIndex);
-	
+
+	// Emit a screen texture with the given Scene Texture id.
+	FValueRef SceneTexture(ESceneTextureId SceneTextureId);
+
+	// Emit a screen texture with the given User Scene Texture name.
+	FValueRef UserSceneTexture(FName UserSceneTexture);
+
+	// Emit a screen texture with the given DBuffer Texture id.
+	FValueRef DBufferTexture(EDBufferTextureId DBufferId);
+
+	// Emit another type of screen texture (not one of the three types above).
+	FValueRef ScreenTexture(EScreenTexture TextureKind);
+
 	/*----------------------------- Instructions emission -----------------------------*/
 
 	// Emits an instruction that sets the material attribute with given property to given argument.
