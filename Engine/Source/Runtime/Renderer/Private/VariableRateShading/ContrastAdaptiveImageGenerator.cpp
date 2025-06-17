@@ -369,12 +369,6 @@ static EDisplayOutputFormat GetDisplayOutputFormat(const FSceneView& View)
 	return (EDisplayOutputFormat)Parameters.OutputDevice;
 }
 
-static bool IsHDR10(const EDisplayOutputFormat& OutputFormat)
-{
-	return OutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 ||
-		OutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084;
-}
-
 void AddCreateShadingRateImagePass(
 	FRDGBuilder& GraphBuilder,
 	const FSceneViewFamily& ViewFamily,
@@ -401,14 +395,20 @@ void AddCreateShadingRateImagePass(
 
 			TShaderMapRef<FCalculateShadingRateImageCS> ComputeShader(ViewInfo.ShaderMap, PermutationVector);
 			auto* PassParameters = GraphBuilder.AllocParameters<FCalculateShadingRateImageCS::FParameters>();
-			EDisplayOutputFormat OutputDisplayFormat = GetDisplayOutputFormat(ViewInfo);
+
+			const FTonemapperOutputDeviceParameters OutputDeviceParameters = GetTonemapperOutputDeviceParameters(*ViewInfo.Family);
+			const EDisplayOutputFormat OutputFormat = (EDisplayOutputFormat) OutputDeviceParameters.OutputDevice;
+			const bool bIsHDR10 = OutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 
+				|| OutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084;
+
 			FCalculateShadingRateImageCS::InitParameters(
 				*PassParameters,
 				LuminanceTexture,
 				LuminanceRect,
-				IsHDR10(OutputDisplayFormat),
+				bIsHDR10,
 				bCreateHardwareImages ? GraphBuilder.CreateUAV(ImageData.HardwareImages.ConstructedSRIArray[Index]) : nullptr,
 				bCreateSoftwareImages ? GraphBuilder.CreateUAV(ImageData.SoftwareImages.ConstructedSRIArray[Index]) : nullptr);
+
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("CreateShadingRateImage"),
@@ -540,9 +540,8 @@ bool FContrastAdaptiveImageGenerator::IsEnabled() const
 
 bool FContrastAdaptiveImageGenerator::IsSupportedByView(const FSceneView& View) const
 {
-	EDisplayOutputFormat DisplayOutputFormat = GetDisplayOutputFormat(View);
-	const bool bCompatibleWithOutputType = (DisplayOutputFormat == EDisplayOutputFormat::SDR_sRGB) || IsHDR10(DisplayOutputFormat);
-	return !View.bIsSceneCapture && bCompatibleWithOutputType && !IsMobilePlatform(View.GetShaderPlatform());
+	// See also the requirments under FVariableRateShadingImageManager::IsVRSCompatibleWithView
+	return !IsMobilePlatform(View.GetShaderPlatform());
 }
 
 FRDGTextureRef FContrastAdaptiveImageGenerator::GetDebugImage(FRDGBuilder& GraphBuilder, const FViewInfo& ViewInfo, FVariableRateShadingImageManager::EVRSImageType ImageType, bool bGetSoftwareImage)
