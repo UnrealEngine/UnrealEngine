@@ -54,7 +54,7 @@ namespace FNiagaraStatelessEmitterTranslator
 		{
 			return TEXT("float3");
 		}
-		else if (TypeDef == FNiagaraTypeDefinition::GetVec4Def() || TypeDef == FNiagaraTypeDefinition::GetColorDef() || TypeDef == FNiagaraTypeDefinition::GetColorDef() || TypeDef == FNiagaraTypeDefinition::GetQuatDef())
+		else if (TypeDef == FNiagaraTypeDefinition::GetVec4Def() || TypeDef == FNiagaraTypeDefinition::GetColorDef() || TypeDef == FNiagaraTypeDefinition::GetQuatDef())
 		{
 			return TEXT("float4");
 		}
@@ -115,7 +115,7 @@ namespace FNiagaraStatelessEmitterTranslator
 		HlslOutput.Append(TEXT("\tfloat Lifetime;					// Overall lifetime for the particle\n"));
 		HlslOutput.Append(TEXT("\tfloat Age;						// Current age for the particle\n"));
 		HlslOutput.Append(TEXT("\tfloat NormalizedAge;			// Current normalized age for the particle\n"));
-		HlslOutput.Append(TEXT("\tloat PreviousAge;				// Previous age for the particle\n"));
+		HlslOutput.Append(TEXT("\tfloat PreviousAge;				// Previous age for the particle\n"));
 		HlslOutput.Append(TEXT("\tfloat PreviousNormalizedAge;	// Previous normalized age for the particle\n"));
 		HlslOutput.Append(TEXT("\tfloat DeltaTime;				// Simulation DT\n"));
 		HlslOutput.Append(TEXT("\tfloat InvDeltaTime;				// Simulation Inverse DT\n"));

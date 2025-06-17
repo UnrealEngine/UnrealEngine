@@ -3,8 +3,6 @@
 #pragma once
 
 #include "Stateless/NiagaraStatelessModule.h"
-#include "Stateless/NiagaraStatelessEmitterDataBuildContext.h"
-#include "Stateless/NiagaraStatelessModuleShaderParameters.h"
 #include "Stateless/Modules/NiagaraStatelessModuleCommon.h"
 
 #include "NiagaraStatelessModule_Drag.generated.h"
@@ -21,16 +19,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Drag", DisableBindingDistribution))
 	FNiagaraDistributionRangeFloat DragDistribution = FNiagaraDistributionRangeFloat(DefaultDrag);
 
-	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override
-	{
-		if (!IsModuleEnabled())
-		{
-			return;
-		}
-
-		NiagaraStateless::FPhysicsBuildData& PhysicsBuildData = BuildContext.GetTransientBuildData<NiagaraStateless::FPhysicsBuildData>();
-		PhysicsBuildData.DragRange = DragDistribution.CalculateRange(DefaultDrag);
-	}
+	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
 
 #if WITH_EDITOR
 	virtual bool CanDisableModule() const override { return true; }

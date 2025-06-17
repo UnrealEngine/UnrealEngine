@@ -3,8 +3,6 @@
 #pragma once
 
 #include "Stateless/NiagaraStatelessModule.h"
-#include "Stateless/NiagaraStatelessEmitterDataBuildContext.h"
-#include "Stateless/NiagaraStatelessModuleShaderParameters.h"
 #include "Stateless/Modules/NiagaraStatelessModuleCommon.h"
 
 #include "NiagaraStatelessModule_AccelerationForce.generated.h"
@@ -22,20 +20,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (SegmentedDisplay))
 	ENiagaraCoordinateSpace CoordinateSpace = ENiagaraCoordinateSpace::Local;
 
-	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override
-	{
-		if (!IsModuleEnabled())
-		{
-			return;
-		}
-
-		const FNiagaraStatelessRangeVector3 AccelerationRange = AccelerationDistribution.CalculateRange(FVector3f::ZeroVector);
-
-		NiagaraStateless::FPhysicsBuildData& PhysicsBuildData = BuildContext.GetTransientBuildData<NiagaraStateless::FPhysicsBuildData>();
-		PhysicsBuildData.AccelerationCoordinateSpace = CoordinateSpace;
-		PhysicsBuildData.AccelerationRange.Min += AccelerationRange.Min;
-		PhysicsBuildData.AccelerationRange.Max += AccelerationRange.Max;
-	}
+	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
 
 #if WITH_EDITOR
 	virtual bool CanDisableModule() const override { return true; }

@@ -3,9 +3,6 @@
 #pragma once
 
 #include "Stateless/NiagaraStatelessModule.h"
-#include "Stateless/NiagaraStatelessEmitterDataBuildContext.h"
-#include "Stateless/NiagaraStatelessModuleShaderParameters.h"
-#include "Stateless/Modules/NiagaraStatelessModuleCommon.h"
 
 #include "NiagaraStatelessModule_GravityForce.generated.h"
 
@@ -19,18 +16,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Gravity", DisableUniformDistribution, DisableBindingDistribution))
 	FNiagaraDistributionRangeVector3 GravityDistribution = FNiagaraDistributionRangeVector3(GetDefaultValue());
 
-	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override
-	{
-		if (!IsModuleEnabled())
-		{
-			return;
-		}
-		const FNiagaraStatelessRangeVector3 GravityRange = GravityDistribution.CalculateRange(GetDefaultValue());
-
-		NiagaraStateless::FPhysicsBuildData& PhysicsBuildData = BuildContext.GetTransientBuildData<NiagaraStateless::FPhysicsBuildData>();
-		PhysicsBuildData.GravityRange.Min = GravityRange.Min;
-		PhysicsBuildData.GravityRange.Max = GravityRange.Max;
-	}
+	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
 
 	static FVector3f GetDefaultValue() { return FVector3f(0.0f, 0.0f, -980.0f); }
 
