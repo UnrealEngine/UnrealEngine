@@ -159,8 +159,7 @@ public class DatasmithSDKTarget : TargetRules
 			(@"$(EngineDir)\Source\Runtime\Core\Public\", Path.Combine(DstDatasmithSDK,"Private\\"), "*.inl"),
 			(@"$(EngineDir)\Source\Runtime\CoreUObject\Public\", Path.Combine(DstDatasmithSDK,"Private\\"), "*.h"),
 			(@"$(EngineDir)\Source\Runtime\CoreUObject\Public\", Path.Combine(DstDatasmithSDK,"Private\\"), "*.inl"),
-			(@"$(EngineDir)\Intermediate\Build\Win64\DatasmithSDK\Inc\CoreUObject\UHT\", Path.Combine(DstDatasmithSDK,"Private\\UObject\\"), "TopLevelAssetPath.generated.h"),
-			(@"$(EngineDir)\Intermediate\Build\Win64\DatasmithSDK\Inc\CoreUObject\UHT\", Path.Combine(DstDatasmithSDK,"Private\\UObject\\"), "GCObject.generated.h"),
+			(@"$(EngineDir)\Intermediate\Build\Win64\DatasmithSDK\Inc\CoreUObject\UHT\", Path.Combine(DstDatasmithSDK,"Private\\UObject\\"), "*.generated.h"),
 		};
 
 		foreach ((string, string, string) ToCopy in FilesToCopy)
