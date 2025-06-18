@@ -819,9 +819,9 @@ namespace UnrealBuildTool
 				{
 					return PCHUsageMode.NoPCHs;
 				}
-				else if (Target.bIWYU || DefaultBuildSettings >= BuildSettingsVersion.V2)
+				else if (DefaultBuildSettings >= BuildSettingsVersion.V2)
 				{
-					// Use shared or explicit PCHs, and enable IWYU
+					// Use shared or explicit PCHs
 					return PCHUsageMode.UseExplicitOrSharedPCHs;
 				}
 				else if (Plugin != null)

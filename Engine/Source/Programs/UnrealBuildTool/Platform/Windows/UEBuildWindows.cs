@@ -2089,6 +2089,11 @@ namespace UnrealBuildTool
 			{
 				return new PVSToolChain(Target, toolchain, Logger);
 			}
+			else if (Target.bIWYU)
+			{
+				return new IWYUToolChain(Target, toolchain, Logger);
+			}
+				
 			return toolchain;
 		}
 

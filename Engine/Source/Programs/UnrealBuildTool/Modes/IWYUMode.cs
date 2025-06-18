@@ -905,6 +905,10 @@ namespace UnrealBuildTool
 					Info.ForwardDeclarations.RemoveAll(Entry =>
 					{
 						int LastSpace = Entry.Printable.LastIndexOf(' ');
+						if (LastSpace == -1)
+						{
+							throw new BuildException($"{Info.Source?.Name} contains ForwardDeclaration that is empty");
+						}
 						string TypeName = Entry.Printable.Substring(LastSpace + 1, Entry.Printable.Length - LastSpace - 2);
 						IWYUIncludeEntry? IncludeEntry;
 						ForwardingHeaders.TryGetValue(TypeName, out IncludeEntry);
@@ -936,32 +940,7 @@ namespace UnrealBuildTool
 						}
 					}
 				}
-				/*
-				if (Info.IncludesSeenInFile.Count == 0)
-				{
-					if (Info.File.EndsWith(".inl"))
-					{
-						Info.Includes.Clear();
-						Info.ForwardDeclarations.Clear();
-					}
-				}
-				*/
-				// Definitions.h is automatically added in the reponse file and iwyu sees it as not included
-				// If there are no includes but we depend on Definitions.h (which is missing) we add Platform.h because it is most likely a <module>_API entry in the file
-				/*
-				if (Info.Includes.Count == 0)
-				{
-					bool IsUsingDefinitionsH = false;
-					foreach (var Missing in Info.MissingIncludes)
-					{
-						IsUsingDefinitionsH = IsUsingDefinitionsH || Missing.Full.Contains("Definitions.h");
-					}
-					if (IsUsingDefinitionsH)
-					{
-						Info.Includes.Add(new IWYUIncludeEntry() { Full = PlatformInfo!.File, Printable = "HAL/Platform.h", Resolved = PlatformInfo });
-					}
-				}
-				*/
+
 				foreach (IWYUIncludeEntry Include in Info.Includes)
 				{
 					if (Include.Resolved == null)
@@ -984,6 +963,29 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+
+				foreach (IWYUMissingInclude MissingInclude in Info.MissingIncludes)
+				{
+					if (Info.TransitiveIncludes.ContainsKey(MissingInclude.Full))
+					{
+						continue;
+					}
+					if (Infos.TryGetValue(MissingInclude.Full, out IWYUInfo? value) && value.Module != null)
+					{
+						string fixedPath = value.File.Replace('/', '\\');
+						foreach (DirectoryReference? Dir in value.Module.PublicIncludePaths.Union(value.Module.PrivateIncludePaths).Union(value.Module.PublicSystemIncludePaths))
+						{
+							if (fixedPath.StartsWith(Dir.FullName))
+							{
+								string printable = value.File.Substring(Dir.FullName.Length + 1);
+								var entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
+								Info.Includes.Add(entry);
+								break;
+							}
+						}
+					}
+				}
+
 			});
 
 			int InfosCount = Infos.Count;
@@ -1081,6 +1083,10 @@ namespace UnrealBuildTool
 					{
 						if (!Include.Full.Contains("/ThirdParty/") && !Include.Full.StartsWith(SystemPath))
 						{
+							if (Include.Resolved == null)
+							{
+								Infos.TryGetValue(Include.Full, out Include.Resolved);
+							}
 							IncluderInfo.Includes.Add(Include);
 						}
 					}
@@ -2181,10 +2187,22 @@ namespace UnrealBuildTool
 				return Size + "b";
 			};
 
+			int PrintCount = 20;
+
 			Logger.LogInformation("");
-			Logger.LogInformation("Top 20 most reduction in bytes parsed by compiler frontend");
+			Logger.LogInformation($"Top {PrintCount} most reduction in bytes parsed by compiler frontend");
 			Logger.LogInformation("----------------------------------------------------------");
-			for (int I = 0; I != Math.Min(20, ByteSizeDiffList.Count); ++I)
+			int End = Math.Min(20, ByteSizeDiffList.Count);
+
+
+			int LongestName = 0;
+			for (int I = 0; I != End; ++I)
+			{
+				IWYUInfo File = ByteSizeDiffList[I].Item2;
+				LongestName = Math.Max(LongestName, Path.GetFileName(File.File).Length);
+			}
+
+			for (int I = 0; I != End; ++I)
 			{
 				long Saved = ByteSizeDiffList[I].Item1;
 				IWYUInfo File = ByteSizeDiffList[I].Item2;
@@ -2195,21 +2213,16 @@ namespace UnrealBuildTool
 				}
 
 				float Percent = 100.0f - (((float)OptimizedSize) / (OptimizedSize + Saved) * 100.0f);
-				Logger.LogInformation($"{Path.GetFileName(File.File)}   {PrettySize(OptimizedSize + Saved)} -> {PrettySize(OptimizedSize)}  (Saved {PrettySize(Saved)} or {Percent:0.0}%)");
+				string Name = Path.GetFileName(File.File);
+				Logger.LogInformation($"{Name.PadRight(LongestName)}   {PrettySize(OptimizedSize + Saved).PadRight(8)} -> {PrettySize(OptimizedSize).PadRight(8)}  (Saved {PrettySize(Saved).PadRight(7)} or {Percent:0.0}%)");
 			}
 			Logger.LogInformation("");
 
-			/*
-			RatioList.Sort((a, b) =>
-			{
-				if (a.Item1 == b.Item1)
-					return 0;
-				if (a.Item1 < b.Item1)
-					return -1;
-				return 1;
-			});
-			*/
-
+			DirectoryReference iwyuDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU");
+			Directory.CreateDirectory(iwyuDir.FullName);
+			string resultFile = DirectoryReference.Combine(iwyuDir, "CompareToplist.txt").FullName;
+			File.WriteAllLines(resultFile, ByteSizeDiffList.Take(200).Select(Item => Item.Item2.File));
+			Logger.LogInformation($"Sorted top list written to {resultFile} (Can be used as input to -PathToUpdateFile=<file>)");
 			return 0;
 		}
 	}

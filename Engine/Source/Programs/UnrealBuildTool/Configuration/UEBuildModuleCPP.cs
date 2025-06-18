@@ -743,7 +743,7 @@ namespace UnrealBuildTool
 
 			// The operator new/delete overrides need to exist in all modules.
 			// We put these overrides in a separate file in order to be able to ensure only one file is added per binary for the primary module
-			if (Target.LinkType == TargetLinkType.Modular && bCreatePerModuleFile)
+			if (Target.LinkType == TargetLinkType.Modular && bCreatePerModuleFile && !Target.bDisableLinking)
 			{
 				FileReference NewDeleteOverrides = FileReference.Combine(IntermediateDirectory, "PerModuleInline.gen.cpp");
 				List<string> Content =
@@ -1096,10 +1096,20 @@ namespace UnrealBuildTool
 				List<FileItem> HeaderFileItems = GetCompilableHeaders(InputFiles, CppCompileEnvironment);
 				if (HeaderFileItems.Count > 0)
 				{
-					CppCompileEnvironment HeaderCompileEnvironment = new CppCompileEnvironment(ModuleCompileEnvironment);
-					HeaderCompileEnvironment.bUseUnity = false;
-					DirectoryReference HeaderIntermediateDirectory = DirectoryReference.Combine(IntermediateDirectory, "H");
+					CppCompileEnvironment HeaderCompileEnvironment;
 
+					if (Target.bIWYU)
+					{
+						// We want to use CppCompileEnvironment with shared rsp etc in iwyu case
+						HeaderCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
+					}
+					else
+					{
+						HeaderCompileEnvironment = new CppCompileEnvironment(ModuleCompileEnvironment);
+						HeaderCompileEnvironment.bUseUnity = false;
+					}
+
+					DirectoryReference HeaderIntermediateDirectory = DirectoryReference.Combine(IntermediateDirectory, "H");
 					CreateHeaderForDefinitions(HeaderCompileEnvironment, HeaderIntermediateDirectory, "h", Graph);
 
 					// Duplicate named headers are allowed, so adjust the IntermediateDirectory to compensate for this by using an index
@@ -1110,20 +1120,28 @@ namespace UnrealBuildTool
 						List<FileItem> HeadersToCompile = new();
 						foreach (FileItem Header in HeaderFileItems.Where(x => x.Directory == ParentDir))
 						{
-							string IncludeFileString = Header.AbsolutePath;
-							if (HeaderCompileEnvironment.RootPaths.GetVfsOverlayPath(Header.Location, out string? VfsPath))
+							if (Target.bIWYU)
 							{
-								IncludeFileString = VfsPath;
+								// IWYU needs the actual headers as main file input
+								HeadersToCompile.Add(Header);
 							}
-							else if (Header.Location.IsUnderDirectory(Unreal.RootDirectory))
+							else
 							{
-								IncludeFileString = Header.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
-							}
+								string IncludeFileString = Header.AbsolutePath;
+								if (HeaderCompileEnvironment.RootPaths.GetVfsOverlayPath(Header.Location, out string? VfsPath))
+								{
+									IncludeFileString = VfsPath;
+								}
+								else if (Header.Location.IsUnderDirectory(Unreal.RootDirectory))
+								{
+									IncludeFileString = Header.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
+								}
 
-							List<string> GeneratedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(Header.Name, IncludeFileString);
-							FileItem GeneratedHeaderCpp = FileItem.GetItemByFileReference(FileReference.Combine(HeaderSubIntermediateDirectory, $"{Header.Name}.cpp"));
-							Graph.CreateIntermediateTextFile(GeneratedHeaderCpp, GeneratedHeaderCppContents);
-							HeadersToCompile.Add(GeneratedHeaderCpp);
+								List<string> GeneratedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(Header.Name, IncludeFileString);
+								FileItem GeneratedHeaderCpp = FileItem.GetItemByFileReference(FileReference.Combine(HeaderSubIntermediateDirectory, $"{Header.Name}.cpp"));
+								Graph.CreateIntermediateTextFile(GeneratedHeaderCpp, GeneratedHeaderCppContents);
+								HeadersToCompile.Add(GeneratedHeaderCpp);
+							}
 						}
 
 						// Add the compile actions

@@ -3113,6 +3113,17 @@ namespace UnrealBuildTool
 				}
 			}
 
+			if (bIWYU)
+			{
+				WindowsPlatform.Compiler = WindowsCompiler.Clang;
+				bDisableLinking = true; // No linking in iwyu builds
+				CppCompileWarningSettings.UnusedWarningLevel = WarningLevel.Off; // Disable warnings to avoid extra noise
+				bUsePCHFiles = false; // No pch for iwyu
+				bUseVFS = false; // Do not use vfs because IWYUMode can't handle virtual paths (yet)
+				bUseUnityBuild = false; // No unity for iwyu
+				// bAlwaysUseUnityForGeneratedFiles = false; // This should be used but adds too many extra files atm.
+			}
+
 			// Set the default build version
 			if (String.IsNullOrEmpty(BuildVersion))
 			{

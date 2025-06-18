@@ -13,8 +13,10 @@ namespace UnrealBuildTool
 	class IWYUToolChain : ClangToolChain
 	{
 		private List<string> CrossCompilingArguments = new();
-		private FileReference IWYUMappingFile;
+		private string IWYUMappingFile;
 		private string RelativePathToIWYUDirectory = @"Binaries\ThirdParty\IWYU";
+		private UnrealTargetPlatform TargetPlatform;
+		private ISPCToolChain InnerToolChain;
 
 		public static void ValidateTarget(TargetRules Target)
 		{
@@ -26,10 +28,13 @@ namespace UnrealBuildTool
 			Target.bCompileISPC = false;
 		}
 
-		public IWYUToolChain(ReadOnlyTargetRules Target, ILogger InLogger) : base(ClangToolChainOptions.None, InLogger)
+		public IWYUToolChain(ReadOnlyTargetRules target, ISPCToolChain internalToolChain, ILogger InLogger) : base(ClangToolChainOptions.None, InLogger)
 		{
+			TargetPlatform = target.Platform;
+			InnerToolChain = internalToolChain;
+
 			// set up the path to our toolchains
-			IWYUMappingFile = FileReference.Combine(Unreal.EngineDirectory, RelativePathToIWYUDirectory, "ue_mapping.imp");
+			IWYUMappingFile = FileReference.Combine(Unreal.EngineDirectory, RelativePathToIWYUDirectory, "ue_mapping.imp").ToNormalizedPath();
 			if (IWYUMappingFile == null)
 			{
 				throw new BuildException("It seems you don't have access to NotForLicensees folder.\n" +
@@ -40,25 +45,27 @@ namespace UnrealBuildTool
 
 		protected override ClangToolChainInfo GetToolChainInfo()
 		{
-			LinuxPlatformSDK PlatformSDK = new LinuxPlatformSDK(Logger);
-			DirectoryReference? BaseLinuxPath = PlatformSDK.GetBaseLinuxPathForArchitecture(LinuxPlatform.DefaultHostArchitecture);
+			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			{
+				LinuxPlatformSDK PlatformSDK = new LinuxPlatformSDK(Logger);
+				DirectoryReference? BaseLinuxPath = PlatformSDK.GetBaseLinuxPathForArchitecture(LinuxPlatform.DefaultHostArchitecture);
 
-			SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
-			CppCompileEnvironment CrossCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Linux, CppConfiguration.Development, new(LinuxPlatform.DefaultHostArchitecture), MetadataCache);
+				SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
+				CppCompileEnvironment CrossCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Linux, CppConfiguration.Development, new(LinuxPlatform.DefaultHostArchitecture), MetadataCache);
 
-			CrossCompilingArguments.Add($"--sysroot=\"{NormalizeCommandLinePath(BaseLinuxPath!)}\"");
+				CrossCompilingArguments.Add($"--sysroot=\"{NormalizeCommandLinePath(BaseLinuxPath!)}\"");
 
-			FileReference ClangPath = FileReference.Combine(BaseLinuxPath!, "bin", $"clang++{BuildHostPlatform.Current.BinarySuffix}");
-			ClangToolChainInfo CompilerToolChainInfo = new ClangToolChainInfo(BaseLinuxPath, ClangPath, null!, Logger);
+				FileReference ClangPath = FileReference.Combine(BaseLinuxPath!, "bin", $"clang++{BuildHostPlatform.Current.BinarySuffix}");
+				ClangToolChainInfo CompilerToolChainInfo = new ClangToolChainInfo(BaseLinuxPath, ClangPath, null!, Logger);
 
-			// starting with clang 16.x the directory naming changed to include major version only
-			string ClangVersionString = (CompilerToolChainInfo.ClangVersion.Major >= 16) ? CompilerToolChainInfo.ClangVersion.Major.ToString() : CompilerToolChainInfo.ClangVersion.ToString();
-			DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath!, "lib", "clang", ClangVersionString, "include");
-			CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath, CrossCompileEnvironment));
+				// starting with clang 16.x the directory naming changed to include major version only
+				string ClangVersionString = (CompilerToolChainInfo.ClangVersion.Major >= 16) ? CompilerToolChainInfo.ClangVersion.Major.ToString() : CompilerToolChainInfo.ClangVersion.ToString();
+				DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath!, "lib", "clang", ClangVersionString, "include");
+				CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath, CrossCompileEnvironment));
+			}
 
-			string DevPath = ""; //@"include-what-you-use-0.19\vs_projects\bin\RelWithDebInfo";
-
-			FileReference IWYUPath = FileReference.Combine(Unreal.EngineDirectory, RelativePathToIWYUDirectory, DevPath, @"include-what-you-use.exe");
+			FileReference IWYUPath = FileReference.Combine(Unreal.EngineDirectory, RelativePathToIWYUDirectory, @"include-what-you-use.exe");
+			//FileReference IWYUPath = FileReference.FromString(@"e:\dev\fn\Engine\Restricted\NotForLicensees\Source\ThirdParty\IWYU\iwyu-0.23\vs_projects\bin\RelWithDebInfo\include-what-you-use.exe");
 			return new ClangToolChainInfo(IWYUPath.Directory, IWYUPath, IWYUPath, Logger);
 		}
 
@@ -73,68 +80,6 @@ namespace UnrealBuildTool
 
 			return FileName + Extension;
 		}
-
-		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
-		{
-			if (!InputFiles.Any())
-			{
-				return new CPPOutput();
-			}
-
-			Dictionary<FileItem, List<FileItem>> GenCppLookup = CompileEnvironment.FileInlineGenCPPMap;
-
-			List<string> GlobalArguments = new();
-			if (CompileEnvironment.UserIncludePaths.Count != 0)
-			{
-				GetCompileArguments_Global(CompileEnvironment, GlobalArguments);
-			}
-
-			// Need to add these on cmd line.. IWYU is not parsing commands after response file expansion.
-			string CommonCommandLineArgs = " -Xiwyu --mapping_file=" + IWYUMappingFile.FullName +
-										   " -Xiwyu --prefix_header_includes=keep" +
-										   //										   " -Xiwyu --transitive_includes_only" +  // Since we are building headers separately (not together with their cpp) we don't need this
-										   " -Xiwyu --no_check_matching_header" +
-										   " -Xiwyu --cxx17ns";
-
-			// Create a compile action for each source file.
-			List<FileItem> IwyuFiles = new List<FileItem>();
-			foreach (FileItem SourceFile in InputFiles)
-			{
-				//if (SourceFile.HasExtension(".cpp") || !SourceFile.FullName.Contains("\\Runtime\\Engine\\"))
-				//	continue;
-
-				Action Action = CompileCPPFile(CompileEnvironment, SourceFile, OutputDir, ModuleName, Graph, GlobalArguments, new CPPOutput());
-
-				FileItem IwyuItem = Action.ProducedItems.First(i => i.Name.EndsWith(".iwyu"));
-
-				string CommandLineArgs = CommonCommandLineArgs + " -Xiwyu --write_json_path=\"" + IwyuItem + "\" ";
-				if (SourceFile.HasExtension(".cpp"))
-				{
-					List<FileItem>? InlinedFiles;
-					if (GenCppLookup.TryGetValue(SourceFile, out InlinedFiles))
-					{
-						foreach (FileItem InlinedFile in InlinedFiles)
-						{
-							CommandLineArgs += $"-Xiwyu --check_also={InlinedFile.FullName.Replace('\\', '/')} ";
-						}
-					}
-				}
-				else
-				{
-					// We want to build header files first
-					Action.bIsHighPriority = true;
-				}
-
-				Action.CommandArguments = CommandLineArgs + Action.CommandArguments;
-				IwyuFiles.Add(IwyuItem);
-			}
-
-			return new CPPOutput() { ObjectFiles = IwyuFiles };
-		}
-
-        // Include paths must be absolute because we have code gen that can produce includes that looks like this: "../../../Source/Foo/Bar.h"
-        // IWYU combines include path and include and then try to normalize the result. This could result in a path that can't be normalized because there are more
-        // ".." than there are directories to reduce. This silently fails in odd ways
 
         /// <inheritdoc/>
         public override string NormalizeCommandLinePath(FileSystemReference Reference, CppRootPaths RootPath)
@@ -164,54 +109,74 @@ namespace UnrealBuildTool
 
 		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
+			if (CompileEnvironment.bHasSharedResponseFile)
+			{
+				return;
+			}
+
 			Arguments.Add(GetPreprocessorDefinitionArgument("UE_DIRECT_HEADER_COMPILE=1"));
 			Arguments.Add(GetPreprocessorDefinitionArgument("PLATFORM_COMPILER_IWYU=1"));
 
-			base.GetCompileArguments_Global(CompileEnvironment, Arguments);
+			Arguments.Add("-Xiwyu --mapping_file=" + IWYUMappingFile);
+			Arguments.Add("-Xiwyu --no_default_mappings");
+			//Arguments.Add("-Xiwyu --delayed_template_parsing");
+			Arguments.Add("-Xiwyu --prefix_header_includes=keep");
+			// Arguments.Add("-Xiwyu --transitive_includes_only");  // Since we are building headers separately (not together with their cpp) we don't need this
+			// Arguments.Add("-Xiwyu --no_check_matching_header");
+			Arguments.Add("-Xiwyu --cxx17ns");
 
-			if (ShouldUseLibcxx(CompileEnvironment.Architecture))
+			Arguments.Add("-Wno-delete-incomplete");
+			Arguments.Add("-Wno-unknown-warning-option");
+
+			if (TargetPlatform == UnrealTargetPlatform.Win64)
 			{
-				Arguments.Add("-nostdinc++");
-				Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include"), CompileEnvironment));
-				Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include", "c++", "v1"), CompileEnvironment));
+				Arguments.Add("--driver-mode=cl");
+				VCToolChain vcToolChain = (VCToolChain)InnerToolChain;
+				vcToolChain.AppendCLArguments_GlobalIWYU(CompileEnvironment, Arguments);
 			}
-
-			Arguments.Add("-fno-math-errno");               // do not assume that math ops have side effects
-
-			Arguments.Add(GetRTTIFlag(CompileEnvironment)); // flag for run-time type info
-
-			if (true)//CrossCompiling())
+			else
 			{
-				Arguments.Add($"-target {CompileEnvironment.Architecture.LinuxName}");        // Set target triple
-				Arguments.AddRange(CrossCompilingArguments);
-			}
+				base.GetCompileArguments_Global(CompileEnvironment, Arguments);
 
-			if (CompileEnvironment.bHideSymbolsByDefault)
-			{
-				Arguments.Add("-fvisibility-ms-compat");
-				Arguments.Add("-fvisibility-inlines-hidden");
+				if (TargetPlatform == UnrealTargetPlatform.Linux)
+				{
+					if (ShouldUseLibcxx(CompileEnvironment.Architecture))
+					{
+						Arguments.Add("-nostdinc++");
+						Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include"), CompileEnvironment));
+						Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include", "c++", "v1"), CompileEnvironment));
+					}
+
+					Arguments.Add("-fno-math-errno");               // do not assume that math ops have side effects
+
+					Arguments.Add(GetRTTIFlag(CompileEnvironment)); // flag for run-time type info
+
+					if (true)//CrossCompiling())
+					{
+						Arguments.Add($"-target {CompileEnvironment.Architecture.LinuxName}");        // Set target triple
+						Arguments.AddRange(CrossCompilingArguments);
+					}
+
+					if (CompileEnvironment.bHideSymbolsByDefault)
+					{
+						Arguments.Add("-fvisibility-ms-compat");
+						Arguments.Add("-fvisibility-inlines-hidden");
+					}
+				}
 			}
 		}
 
 		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel = WarningLevel.Off;
-			base.GetCompileArguments_WarningsAndErrors(CompileEnvironment, Arguments);
-			Arguments.Add("-Wno-undefined-bool-conversion");
-			Arguments.Add("-Wno-deprecated-anon-enum-enum-conversion");
-			Arguments.Add("-Wno-ambiguous-reversed-operator");
-			ClangWarnings.GetHeaderDisabledWarnings(Arguments);
-		}
-
-		// Skip ISPC headers
-		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
-		{
-			return new CPPOutput();
-		}
-
-		protected override CPPOutput CompileISPCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
-		{
-			return new CPPOutput();
+			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			{
+				CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel = WarningLevel.Off;
+				base.GetCompileArguments_WarningsAndErrors(CompileEnvironment, Arguments);
+				Arguments.Add("-Wno-undefined-bool-conversion");
+				Arguments.Add("-Wno-deprecated-anon-enum-enum-conversion");
+				Arguments.Add("-Wno-ambiguous-reversed-operator");
+				ClangWarnings.GetHeaderDisabledWarnings(Arguments);
+			}
 		}
 
 		// IWYU can't link
@@ -219,5 +184,97 @@ namespace UnrealBuildTool
 		{
 			throw new BuildException("Unable to link with IWYU toolchain.");
 		}
+
+		protected override void GetCompileArguments_H(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			{
+				base.GetCompileArguments_H(CompileEnvironment, Arguments);
+			}
+			else
+			{
+				((VCToolChain)InnerToolChain).AppendCLArguments_H(CompileEnvironment, Arguments);
+			}
+		}
+
+		protected override void GetCompileArguments_CPP(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			{
+				base.GetCompileArguments_CPP(CompileEnvironment, Arguments);
+			}
+			else
+			{
+				((VCToolChain)InnerToolChain).AppendCLArguments_CPP(CompileEnvironment, Arguments);
+			}
+		}
+
+		protected override void GetCompileArguments_C(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			{
+				base.GetCompileArguments_C(CompileEnvironment, Arguments);
+			}
+			else
+			{
+				((VCToolChain)InnerToolChain).AppendCLArguments_C(CompileEnvironment, Arguments);
+			}
+		}
+
+		protected override string GetForceIncludeFileArgument(FileReference ForceIncludeFile, CppCompileEnvironment CompileEnvironment)
+		{
+			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			{
+				return GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment);
+			}
+			else
+			{
+				return $"/FI\"{NormalizeCommandLinePath(ForceIncludeFile, CompileEnvironment.RootPaths)}\"";
+			}
+		}
+
+		protected override FileItem GetCompileArguments_FileType(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, List<string> Arguments, Action CompileAction, CPPOutput CompileResult)
+		{
+			FileItem fileItem = base.GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, Arguments, CompileAction, CompileResult);
+
+			Arguments.Add("-Xiwyu --write_json_path=\"" + fileItem.AbsolutePath.Replace('\\', '/') + "\" ");
+			if (SourceFile.HasExtension(".cpp"))
+			{
+				List<FileItem>? InlinedFiles;
+				if (CompileEnvironment.FileInlineGenCPPMap.TryGetValue(SourceFile, out InlinedFiles))
+				{
+					foreach (FileItem InlinedFile in InlinedFiles)
+					{
+						Arguments.Add($"-Xiwyu --check_also={InlinedFile.FullName.Replace('\\', '/')} ");
+					}
+				}
+			}
+			else
+			{
+				// We want to build header files first
+				CompileAction.bIsHighPriority = true;
+			}
+			return fileItem;
+		}
+
+		protected override string GetDepencenciesListFileArgument(FileItem DependencyListFile, CppCompileEnvironment CompileEnvironment)
+		{
+			string result = base.GetDepencenciesListFileArgument(DependencyListFile, CompileEnvironment);
+
+			if (TargetPlatform == UnrealTargetPlatform.Win64)
+			{
+				result = result.Replace("-MD", "/clang:-MD").Replace("-MF", "/clang:-MF");
+			}
+			return result;
+		}
+
+		public override void SetEnvironmentVariables() => InnerToolChain.SetEnvironmentVariables();
+		public override void GenerateTypeLibraryHeader(CppCompileEnvironment CompileEnvironment, ModuleRules.TypeLibrary TypeLibrary, FileReference OutputFile, FileReference? OutputHeader, IActionGraphBuilder Graph) => InnerToolChain.GenerateTypeLibraryHeader(CompileEnvironment, TypeLibrary, OutputFile, OutputHeader, Graph);
+		public override List<string> GetISPCCompileTargets(UnrealTargetPlatform Platform, UnrealArch Arch) => InnerToolChain.GetISPCCompileTargets(Platform, Arch);
+		public override string GetISPCOSTarget(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCOSTarget(Platform);
+		public override string GetISPCArchTarget(UnrealTargetPlatform Platform, UnrealArch Arch) => InnerToolChain.GetISPCArchTarget(Platform, Arch);
+		public override string? GetISPCCpuTarget(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCCpuTarget(Platform);
+		public override string GetISPCObjectFileFormat(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCObjectFileFormat(Platform);
+		public override string GetISPCObjectFileSuffix(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCObjectFileSuffix(Platform);
 	}
 }

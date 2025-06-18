@@ -405,6 +405,30 @@ namespace UnrealBuildTool
 			return new FileReference(ProfDataFiles.First());
 		}
 
+		private void AddExceptionArguments(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			// Enable C++ exceptions when building with the editor or when building UHT.
+			if (CompileEnvironment.bEnableExceptions)
+			{
+				// Enable C++ exception handling, but not C exceptions.
+				Arguments.Add("/EHsc");
+				Arguments.Add("/DPLATFORM_EXCEPTIONS_DISABLED=0");
+			}
+			else
+			{
+				// This is required to disable exception handling in VC platform headers.
+				AddDefinition(Arguments, "_HAS_EXCEPTIONS=0");
+				Arguments.Add("/DPLATFORM_EXCEPTIONS_DISABLED=1");
+			}
+		}
+
+		private void AddClangResourceDirArgument(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			VersionNumber ClangVersion = Target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
+			DirectoryReference ResourceDir = DirectoryReference.Combine(EnvVars.CompilerDir!, "lib", "clang", ClangVersion.GetComponent(0).ToString());
+			Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(ResourceDir, CompileEnvironment.RootPaths)}\"");
+		}
+
 		protected virtual void AppendCLArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			// Workaround for MSVC 14.31 compiler crash
@@ -518,9 +542,7 @@ namespace UnrealBuildTool
 				}
 
 				// Resource dir is for built-in includes. We need it for vfs but also for uba include crawler to find includes to transfer
-				VersionNumber ClangVersion = Target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
-				DirectoryReference ResourceDir = DirectoryReference.Combine(EnvVars.CompilerDir!, "lib", "clang", ClangVersion.GetComponent(0).ToString());
-				Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(ResourceDir, CompileEnvironment.RootPaths)}\"");
+				AddClangResourceDirArgument(CompileEnvironment, Arguments);
 
 			}
 			else if (Target.StaticAnalyzer == StaticAnalyzer.Default && !CompileEnvironment.bDisableStaticAnalysis)
@@ -1058,19 +1080,7 @@ namespace UnrealBuildTool
 			// Prompt the user before reporting internal errors to Microsoft.
 			Arguments.Add("/errorReport:prompt");
 
-			// Enable C++ exceptions when building with the editor or when building UHT.
-			if (CompileEnvironment.bEnableExceptions)
-			{
-				// Enable C++ exception handling, but not C exceptions.
-				Arguments.Add("/EHsc");
-				Arguments.Add("/DPLATFORM_EXCEPTIONS_DISABLED=0");
-			}
-			else
-			{
-				// This is required to disable exception handling in VC platform headers.
-				AddDefinition(Arguments, "_HAS_EXCEPTIONS=0");
-				Arguments.Add("/DPLATFORM_EXCEPTIONS_DISABLED=1");
-			}
+			AddExceptionArguments(CompileEnvironment, Arguments);
 
 			// If enabled, create debug information.
 			if (CompileEnvironment.bCreateDebugInfo)
@@ -1272,7 +1282,44 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected virtual void AppendCLArguments_H(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		private void AddIncludePathArguments(CppCompileEnvironment CompileEnvironment, WindowsCompiler Compiler, List<string> Arguments)
+		{
+			foreach (DirectoryReference IncludePath in CompileEnvironment.UserIncludePaths)
+			{
+				AddIncludePath(Arguments, IncludePath, Compiler, CompileEnvironment.RootPaths);
+			}
+
+			foreach (DirectoryReference IncludePath in CompileEnvironment.SystemIncludePaths)
+			{
+				AddSystemIncludePath(Arguments, IncludePath, Compiler, CompileEnvironment.RootPaths);
+			}
+
+			foreach (DirectoryReference IncludePath in EnvVars.IncludePaths)
+			{
+				AddSystemIncludePath(Arguments, IncludePath, Compiler, CompileEnvironment.RootPaths);
+			}
+		}
+
+		internal void AppendCLArguments_GlobalIWYU(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			AddIncludePathArguments(CompileEnvironment, Target.WindowsPlatform.Compiler, Arguments);
+
+			Arguments.Add($"-fms-compatibility-version=19.{EnvVars.ToolChainVersion.GetComponent(1)}");
+			Arguments.Add("-Wno-invalid-constexpr");
+
+			AddDefinition(Arguments, "_CRT_USE_BUILTIN_OFFSETOF");
+			AddDefinition(Arguments, "_CRT_SECURE_NO_WARNINGS");
+
+			AddExceptionArguments(CompileEnvironment, Arguments);
+
+			// This is a bit messed up. Since include-what-you-use exe and this path does not really match.
+			// But some code includes cpuid.h behind #if PLATFORM_COMPILER_CLANG so we need this folder to find that file
+			AddClangResourceDirArgument(CompileEnvironment, Arguments);
+
+			AppendCLArguments_CompileWarnings(CompileEnvironment, Arguments);
+		}
+
+		internal virtual void AppendCLArguments_H(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			AppendCLArguments_CPP(CompileEnvironment, Arguments);
 			
@@ -1282,7 +1329,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected virtual void AppendCLArguments_CPP(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		internal virtual void AppendCLArguments_CPP(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			// Explicitly compile the file as C++.
 			Arguments.Add("/TP");
@@ -1395,7 +1442,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		void AppendCLArguments_C(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		internal void AppendCLArguments_C(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			// Explicitly compile the file as C.
 			Arguments.Add("/TC");
@@ -2772,20 +2819,7 @@ namespace UnrealBuildTool
 				$"/Fo\"{NormalizeCommandLinePath(ObjectFile, RootPaths)}\""
 			};
 
-			foreach (DirectoryReference IncludePath in CompileEnvironment.UserIncludePaths)
-			{
-				AddIncludePath(Arguments, IncludePath, EnvVars.ToolChain, RootPaths);
-			}
-
-			foreach (DirectoryReference IncludePath in CompileEnvironment.SystemIncludePaths)
-			{
-				AddSystemIncludePath(Arguments, IncludePath, EnvVars.ToolChain, RootPaths);
-			}
-
-			foreach (DirectoryReference IncludePath in EnvVars.IncludePaths)
-			{
-				AddSystemIncludePath(Arguments, IncludePath, EnvVars.ToolChain, RootPaths);
-			}
+			AddIncludePathArguments(CompileEnvironment, EnvVars.ToolChain, Arguments);
 
 			FileItem ResponseFile = Graph.CreateIntermediateTextFile(OutputFile.ChangeExtension(ResponseExt), Arguments);
 
@@ -2864,20 +2898,7 @@ namespace UnrealBuildTool
 			CppCompileEnvironment NewCompileEnvironment = new CppCompileEnvironment(CompileEnvironment);
 			List<string> Arguments = new List<string>();
 
-			foreach (DirectoryReference IncludePath in NewCompileEnvironment.UserIncludePaths)
-			{
-				AddIncludePath(Arguments, IncludePath, Target.WindowsPlatform.Compiler, NewCompileEnvironment.RootPaths);
-			}
-
-			foreach (DirectoryReference IncludePath in NewCompileEnvironment.SystemIncludePaths)
-			{
-				AddSystemIncludePath(Arguments, IncludePath, Target.WindowsPlatform.Compiler, NewCompileEnvironment.RootPaths);
-			}
-
-			foreach (DirectoryReference IncludePath in EnvVars.IncludePaths)
-			{
-				AddSystemIncludePath(Arguments, IncludePath, Target.WindowsPlatform.Compiler, NewCompileEnvironment.RootPaths);
-			}
+			AddIncludePathArguments(NewCompileEnvironment, Target.WindowsPlatform.Compiler, Arguments);
 
 			// Stash shared include paths for validation purposes
 			NewCompileEnvironment.SharedUserIncludePaths = new(NewCompileEnvironment.UserIncludePaths);

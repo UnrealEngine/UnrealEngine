@@ -614,11 +614,6 @@ namespace UnrealBuildTool
 		/// <returns>New toolchain instance.</returns>
 		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
 		{
-			if (Target.bIWYU)
-			{
-				return new IWYUToolChain(Target, Logger);
-			}
-
 			ClangToolChainOptions Options = ClangToolChainOptions.None;
 
 			if (Target.LinuxPlatform.bEnableAddressSanitizer)
@@ -712,7 +707,14 @@ namespace UnrealBuildTool
 				Log.ColorConsoleOutput = false;
 			}
 
-			return new LinuxToolChain(Target.Architecture, SDK, Options, Logger);
+			LinuxToolChain toolChain = new LinuxToolChain(Target.Architecture, SDK, Options, Logger);
+
+			if (Target.bIWYU)
+			{
+				return new IWYUToolChain(Target, toolChain, Logger);
+			}
+
+			return toolChain;
 		}
 
 		/// <inheritdoc/>
