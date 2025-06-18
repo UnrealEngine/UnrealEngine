@@ -9,7 +9,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public ADOSupport(ReadOnlyTargetRules Target) : base(Target)
 		{
-			if (OperatingSystem.IsWindows() && Target.Platform == UnrealTargetPlatform.Win64)
+			if (OperatingSystem.IsWindows() && Target.Platform == UnrealTargetPlatform.Win64 && !Target.bIWYU)
 			{
 				string AdoFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles), "System", "ADO");
 				PublicSystemIncludePaths.Add(AdoFolder);

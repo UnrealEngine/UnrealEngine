@@ -4,7 +4,6 @@
 
 #include "ClientReplicationWidgetDelegates.h"
 #include "Replication/PropertyTreeFactory.h"
-#include "Replication/ClientReplicationWidgetFactories.h"
 #include "Templates/SharedPointer.h"
 
 struct FConcertStreamObjectAutoBindingRules;

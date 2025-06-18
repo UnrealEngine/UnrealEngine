@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_TESTS
+#if WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)
 
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsCtti.h"
