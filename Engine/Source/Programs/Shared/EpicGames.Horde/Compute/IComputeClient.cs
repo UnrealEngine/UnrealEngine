@@ -45,6 +45,13 @@ namespace EpicGames.Horde.Compute
 		/// <param name="resourceNeeds">Properties with a target amount of each, such as CPU or RAM</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public Task DeclareResourceNeedsAsync(ClusterId clusterId, string pool, Dictionary<string, int> resourceNeeds, CancellationToken cancellationToken = default);
+		
+		/// <summary>
+		/// Allocate a session for the UBA cache associated with the given cluster
+		/// </summary>
+		/// <param name="clusterId">Cluster to execute the request</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public Task<UbaConfig> AllocateUbaCacheServerAsync(ClusterId clusterId, CancellationToken cancellationToken = default);
 	}
 
 	/// <summary>

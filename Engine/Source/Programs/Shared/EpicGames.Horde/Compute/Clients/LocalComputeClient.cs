@@ -108,5 +108,11 @@ namespace EpicGames.Horde.Compute.Clients
 		{
 			return Task.CompletedTask;
 		}
+		
+		/// <inheritdoc/>
+		public Task<UbaConfig> AllocateUbaCacheServerAsync(ClusterId clusterId, CancellationToken cancellationToken = default)
+		{
+			throw new NotImplementedException();
+		}
 	}
 }

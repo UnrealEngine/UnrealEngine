@@ -107,7 +107,13 @@ namespace EpicGames.Horde.Compute.Clients
 		{
 			return Task.CompletedTask;
 		}
-
+		
+		/// <inheritdoc/>
+		public Task<UbaConfig> AllocateUbaCacheServerAsync(ClusterId clusterId, CancellationToken cancellationToken = default)
+		{
+			throw new System.NotImplementedException();
+		}
+		
 		async IAsyncEnumerable<RemoteComputeSocket> ConnectAsync(ILogger logger, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
 			using Socket listener = new Socket(SocketType.Stream, ProtocolType.IP);

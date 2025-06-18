@@ -269,7 +269,36 @@ namespace EpicGames.Horde.Compute.Clients
 			using HttpResponseMessage response = await HordeHttpRequest.PostAsync(_httpClient, $"api/v2/compute/{clusterId}/resource-needs", request, _cancellationSource.Token);
 			response.EnsureSuccessStatusCode();
 		}
-
+		
+		/// <inheritdoc/>
+		public async Task<UbaConfig> AllocateUbaCacheServerAsync(ClusterId clusterId, CancellationToken cancellationToken = default)
+		{
+			AllocateUbaCacheServerRequest request = new();
+			using HttpResponseMessage httpResponse = await HordeHttpRequest.PostAsync(_httpClient, $"api/v2/compute/{clusterId}/uba-cache", request, _cancellationSource.Token);
+			if (httpResponse.StatusCode == HttpStatusCode.InternalServerError)
+			{
+				string? content;
+				try
+				{
+					content = await httpResponse.Content.ReadAsStringAsync(cancellationToken);
+				}
+				catch
+				{
+					content = "None";
+				}
+				throw new ComputeClientException($"InternalServerError requesting compute resources: \"{content}\"");
+			}
+			
+			httpResponse.EnsureSuccessStatusCode();
+			UbaConfig? response = await httpResponse.Content.ReadFromJsonAsync<UbaConfig>(HordeHttpClient.JsonSerializerOptions, cancellationToken);
+			if (response == null)
+			{
+				throw new InvalidOperationException();
+			}
+			
+			return response;
+		}
+		
 		async IAsyncEnumerable<LeaseInfo> ConnectAsync(ClusterId? clusterId, Requirements? requirements, string? requestId, ConnectionMetadataRequest? connection, bool? useUbaCache, ILogger workerLogger, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
 			_logger.LogDebug("Requesting compute resource");
