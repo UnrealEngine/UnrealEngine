@@ -2032,6 +2032,7 @@ void FTextureCacheDerivedDataWorker::DoWork()
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCacheDerivedDataWorker::DoWork);
 	COOK_STAT(auto Timer = TextureCookStats::TaskUsageStats.TimeSyncWork());
+	COOK_STAT(Timer.AddHit(0));	//	Register as a DDC hit, but no bytes processed. Purely tracking processing overhead, not DDC transformation work
 
 	const bool bAllowAsyncBuild = EnumHasAnyFlags(CacheFlags, ETextureCacheFlags::AllowAsyncBuild);
 	const bool bAllowAsyncLoading = EnumHasAnyFlags(CacheFlags, ETextureCacheFlags::AllowAsyncLoading);
