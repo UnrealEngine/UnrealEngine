@@ -4528,8 +4528,10 @@ bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecu
 				if (!bBatchCopied)
 				{
 					// If the source data cannot be accessed, the whole expression evaluates to false.
+					static constexpr TCHAR Message[] = TEXT("Evaluation forced to false: source data cannot be accessed (e.g. enter conditions trying to access inactive parent state)");
 					UE_STATETREE_DEBUG_CONDITION_EVENT(this, ConditionIndex, ConditionInstanceView, EStateTreeTraceEventType::InternalForcedFailure);
-					UE_STATETREE_DEBUG_LOG_EVENT(this, Warning, TEXT("Evaluation forced to false: source data cannot be accessed (e.g. enter conditions trying to access inactive parent state)"));
+					UE_STATETREE_DEBUG_LOG_EVENT(this, Warning, Message);
+					STATETREE_LOG(Warning, TEXT("%s"), Message);
 					Values[0] = false;
 					break;
 				}
@@ -5551,7 +5553,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (!RequestedTransition.IsValid())
 			{
 				STATETREE_LOG(Verbose, TEXT("Could not trigger completion transition, jump back to root state."));
-				UE_STATETREE_DEBUG_LOG_EVENT(this, Warning, TEXT("Could not trigger completion transition, jump back to root state."));
+				UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Could not trigger completion transition, jump back to root state."));
 
 				check(!Exec.ActiveFrames.IsEmpty());
 				FStateTreeExecutionFrame& RootFrame = Exec.ActiveFrames[0];
@@ -6652,6 +6654,9 @@ TOptional<bool> FStateTreeExecutionContext::SelectStateFromSourceInternal(
 						*GetNameSafe(&Owner),
 						*GetFullNameSafe(NextFrame.StateTree)
 					);
+
+					UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Selection fails because parent state '%s' is completed."), *NextState.Name.ToString());
+
 					bSucceededToSelectState = false;
 				}
 			}
