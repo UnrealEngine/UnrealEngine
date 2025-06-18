@@ -2,28 +2,38 @@
 
 package com.epicgames.unreal;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.Application;
-import android.content.res.AssetFileDescriptor;
-import android.content.res.AssetManager;
+import android.content.Context;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
-import android.graphics.Rect;
+import android.hardware.camera2.params.StreamConfigurationMap;
+import android.media.Image;
+import android.media.ImageReader;
 import android.opengl.*;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.Surface;
-import java.io.File;
-import java.io.IOException;
-import java.io.FileOutputStream;
 import java.io.FileNotFoundException;
-import java.io.RandomAccessFile;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.lang.RuntimeException;
-import android.hardware.Camera;
+import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.ArrayList;
-import java.util.Random;
-import android.util.Log;
+import java.util.concurrent.Executor;
+
+import android.graphics.ImageFormat;
+import android.hardware.camera2.*;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.util.Range;
+import android.util.SparseIntArray;
+import android.view.Surface;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.core.app.ActivityCompat;
 
 // from permission_library
 import com.google.vr.sdk.samples.permission.PermissionHelper;
@@ -40,10 +50,23 @@ public class CameraPlayer14
 
 	private boolean CameraSupported = false;
 	private boolean mVideoEnabled = true;
-	
-	private Camera mCamera = null;
+
+    private HandlerThread mBackgroundThread;
+    private Handler mBackgroundHandler;
+
+	private CameraManager mCameraManager = null;
+	private CameraDevice mCamera = null;
+	private CaptureRequest.Builder mPreviewRequestBuilder = null;
+	private boolean mAutoStartPreview = false;
+	private CameraCaptureSession mCameraCaptureSession = null;
+	private final int mCameraFormat = ImageFormat.YUV_420_888; //ImageFormat.JPEG;
+
+	private int DesiredCameraWidth = 0;
+	private int DesiredCameraHeight = 0;
+	private int DesiredCameraFPS = 0;
+	private String DesiredCameraId;
+
 	private CameraStates CameraState = CameraStates.PREINIT;
-	private int CameraId = 0;
 	private int CameraWidth = 0;
 	private int CameraHeight = 0;
 	private int CameraFPS = 0;
@@ -52,8 +75,9 @@ public class CameraPlayer14
 	private int CameraOrientation = 0;
 	private int CameraRotationOffset = 0;
 
-	private int iFrontId = 0;
-	private int iBackId = 0;
+	private String CameraId;
+	private String CameraFrontId;
+	private String CameraBackId;
 
 	private boolean SwizzlePixels = true;
 	private boolean VulkanRenderer = false;
@@ -66,6 +90,7 @@ public class CameraPlayer14
 	private OESTextureRenderer mOESTextureRenderer = null;
 
 	public class FrameUpdateInfo {
+		public BitmapRenderer.FrameData BRFrameData = null;
 		public java.nio.Buffer Buffer;
 		public int CurrentPosition;
 		public boolean FrameReady;
@@ -149,90 +174,91 @@ public class CameraPlayer14
 			CameraSupported = false;
 			GameActivity.Log.debug("Camera permission not granted");
 			return;
-		}
-		
+		}		
+
 		// discover available cameras and remember front and back IDs if available
-		Camera.CameraInfo cameraInfo = new Camera.CameraInfo();
-		int cameraCount = Camera.getNumberOfCameras();
-		for (int index = 0; index < cameraCount; index++) {
-			Camera.getCameraInfo(index, cameraInfo);
-			if (cameraInfo.facing == Camera.CameraInfo.CAMERA_FACING_FRONT)
+		mCameraManager = (CameraManager) GameActivity.Get().getSystemService(Context.CAMERA_SERVICE);
+		try {
+			String[] ids = mCameraManager.getCameraIdList();
+			if (ids.length <= 0)
 			{
-				iFrontId = index;
-			} else if (cameraInfo.facing == Camera.CameraInfo.CAMERA_FACING_BACK)
+				CameraSupported = false;
+				GameActivity.Log.debug("CameraPlayer14: No camera is in the device.");
+				return;
+			}
+
+			CameraFrontId = null;
+			CameraBackId = null;
+			for (String id : ids)
 			{
-				iBackId = index;
+				CameraCharacteristics characteristics = mCameraManager.getCameraCharacteristics(id);
+				int facing = characteristics.get(CameraCharacteristics.LENS_FACING);
+				switch (facing)
+				{
+					case CameraCharacteristics.LENS_FACING_FRONT:
+						CameraFrontId = id;
+						break;
+					case CameraCharacteristics.LENS_FACING_BACK:
+						CameraBackId = id;
+						break;
+				}
+				if (CameraFrontId != null && CameraBackId != null)
+				{
+					break;
+				}
+			}
+			
+			if (CameraFrontId == null && CameraBackId == null)
+			{
+				CameraSupported = false;
+				GameActivity.Log.debug("CameraPlayer14: No camera was found suitable for use.");
+				return;
 			}
 		}
-
-		GameActivity.Log.debug("CameraPlayer14: frontId=" + iFrontId + ", backId=" + iBackId);
-
-		// not really necessary, but just in case...
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.ICE_CREAM_SANDWICH)
+		catch (CameraAccessException e)
 		{
-			// register lifecycle callbacks to unlock / reconnect to camera if application goes to background
-			GameActivity.Get().getApplication().registerActivityLifecycleCallbacks(
-				new Application.ActivityLifecycleCallbacks() {
-					@Override
-					public void onActivityCreated(Activity activity, Bundle savedInstanceState) {}
-					@Override
-					public void onActivityStarted(Activity activity) {}
-					@Override
-					public void onActivitySaveInstanceState(Activity activity, Bundle outState) {}
-					@Override
-					public void onActivityPaused(Activity activity)
-					{
-						if (null != mCamera)
-						{
-							try {
-								if (CameraState == CameraStates.START)
-								{
-									GameActivity.Log.debug("CameraPlayer14: onPause: stop preview");
-									mCamera.stopPreview();
-								}
-								mCamera.release();
-								mCamera = null;
-								GameActivity.Log.debug("CameraPlayer14: onPause: released camera");
-							}
-							catch (RuntimeException e)
-							{
-								GameActivity.Log.debug("CameraPlayer14: onPause: failed to unlocked camera: " + e);
-							}
-						}
-					}
-					@Override
-					public void onActivityResumed(Activity activity)
-					{
-						if (CameraState == CameraStates.START || CameraState == CameraStates.PAUSE)
-						{
-							try {
-								mCamera = Camera.open(CameraId);
-								GameActivity.Log.debug("CameraPlayer14: onResume: opened camera");
+			CameraSupported = false;
+			GameActivity.Log.error("CameraPlayer14: furtherInit exception - " + e.getLocalizedMessage());
+			return;
+		}
 
-								if (CameraState == CameraStates.START)
-								{
-									setVideoEnabled(mVideoEnabled);
-								}
-							}
-							catch (Exception e)
-							{
-								GameActivity.Log.debug("CameraPlayer14: onResume: failed to reconnect camera: " + e);
-							}
-						}
-					}
-					@Override
-					public void onActivityStopped(Activity activity) 
-					{ 
-					}
-					@Override
-					public void onActivityDestroyed(Activity activity)
-					{
-                    }
-				});
+		GameActivity.Log.debug("CameraPlayer14: frontId=" + CameraFrontId + ", backId=" + CameraBackId);
+	}
+
+	private void startBackgroundThread()
+	{
+		/* this is to allow the camera opperations to run on a separate thread and avoid blocking the UI*/
+		if (mBackgroundThread == null)
+		{
+			mBackgroundThread = new HandlerThread("Camera2Handler");
+			mBackgroundThread.start();
+			mBackgroundHandler = new Handler(mBackgroundThread.getLooper());
 		}
 	}
 
-	public int getVideoWidth()
+	private void stopBackgroundThread()
+	{
+		if (mBackgroundThread == null)
+		{
+			mBackgroundHandler = null;
+			return;
+		}
+		
+		mBackgroundThread.quitSafely();
+		try
+		{
+			mBackgroundThread.join();
+		}
+		catch (InterruptedException e)
+		{
+			e.printStackTrace();
+		}
+
+		mBackgroundThread = null;
+		mBackgroundHandler = null;
+	}
+	
+	public synchronized int getVideoWidth()
 	{
 //		GameActivity.Log.debug("CameraPlayer14: getVideoWidth: " + CameraWidth);
 		return (CameraState == CameraStates.PREPARED ||
@@ -241,7 +267,7 @@ public class CameraPlayer14
 				CameraState == CameraStates.STOP) ? CameraWidth : 0;
 	}
 
-	public int getVideoHeight()
+	public synchronized int getVideoHeight()
 	{
 //		GameActivity.Log.debug("CameraPlayer14: getVideoHeight: " + CameraHeight);
 		return (CameraState == CameraStates.PREPARED ||
@@ -256,7 +282,7 @@ public class CameraPlayer14
 		return CameraFPS;
 	}
 
-	public void prepare()
+	public synchronized void prepare()
 	{
 		if (null == mCamera)
 		{
@@ -268,7 +294,7 @@ public class CameraPlayer14
 		Prepared = true;
 	}
 
-	public void prepareAsync()
+	public synchronized void prepareAsync()
 	{
 		if (null == mCamera)
 		{
@@ -280,7 +306,7 @@ public class CameraPlayer14
 		Prepared = true;
 	}
 	
-	public boolean isPlaying()
+	public synchronized boolean isPlaying()
 	{
 		return CameraState == CameraStates.START;
 	}
@@ -338,25 +364,14 @@ public class CameraPlayer14
 	{
 		if (!CameraSupported)
 		{
+			GameActivity.Log.error("CameraPlayer14: setDataSourceURL - CameraSupported is false.");
 			return false;
 		}
 
 //		GameActivity.Log.debug("setDataSource: Url = " + Url);
-		stop();
-		releaseOESTextureRenderer();
-		releaseBitmapRenderer();
-
-		synchronized(this)
-		{
-			Prepared = false;
-			Completed = false;
-		}
-		Looping = false;
-		audioTracks.clear();
-		videoTracks.clear();
-
-		// defaults		
-		int cameraId = 0;
+		
+		// defaults
+		String cameraId = "";
 		int width = 320;
 		int height = 480;
 		int fps = 30;
@@ -371,28 +386,44 @@ public class CameraPlayer14
 		if (UrlParts.length > 0)
 		{
 //			GameActivity.Log.debug("setDataSource: camera=" + UrlParts[0]);
-			if (UrlParts[0].equals("front"))
+			if (UrlParts[0].equals("front") && CameraFrontId != null)
 			{
-				cameraId = iFrontId;
+				cameraId = CameraFrontId;
 //				GameActivity.Log.debug("setDataSource: front=" + iFrontId);
 			}
-			else if (UrlParts[0].equals("back") || UrlParts[0].equals("rear"))
+			else if ((UrlParts[0].equals("back") || UrlParts[0].equals("rear")) && CameraBackId != null)
 			{
-				cameraId = iBackId;
+				cameraId = CameraBackId;
 //				GameActivity.Log.debug("setDataSource: back=" + iBackId);
 			}
 			else
 			{
 				try
 				{
-					cameraId = Integer.parseInt(UrlParts[0]);
+					int expectingCameraIndex = Integer.parseInt(UrlParts[0]);
+					String[] ids = mCameraManager.getCameraIdList();
+					if (expectingCameraIndex >= 0 && expectingCameraIndex < ids.length)
+					{
+						cameraId = ids[expectingCameraIndex];
+					}
+					else if (CameraBackId != null)
+					{
+						cameraId = CameraBackId;
+					}
 				}
-				catch (NumberFormatException e)
+				catch (NumberFormatException | CameraAccessException e)
 				{
+					throw new RuntimeException(e);
 				}
 //				GameActivity.Log.debug("setDataSource: back=" + iBackId);
 			}
 
+			if (cameraId.length() <= 0 && CameraBackId == null)
+			{
+				GameActivity.Log.error("CameraPlayer14: setDataSourceURL - Couldn't locate the camera specified in the URL.");
+				return false;
+			}
+			
 			for (int UrlPartIndex=1; UrlPartIndex < UrlParts.length; UrlPartIndex++)
 			{
 				String[] KeyValue = UrlParts[UrlPartIndex].split("=", 2);
@@ -422,73 +453,164 @@ public class CameraPlayer14
 				}
 			}
 		}
+
+		DesiredCameraId = cameraId;
+		DesiredCameraWidth = width;
+		DesiredCameraHeight = height;
+		DesiredCameraFPS = fps;
 		
-		try {
-			mCamera = Camera.open(cameraId);
-		}
-		catch (Exception e)
+		return openCamera();
+	}
+
+	public boolean openCamera()
+	{
+		reset();
+
+		startBackgroundThread();
+
+		try
 		{
-			mCamera = null;
-			GameActivity.Log.debug("setDataSource: could not open camera: " + cameraId);
+			if (!CameraSupported)
+			{
+				GameActivity.Log.error("CameraPlayer14: openCamera - Camera is not supported.");
+				return false;
+			}
+
+			if (ActivityCompat.checkSelfPermission(GameActivity.Get(), Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+			{
+				GameActivity.Log.error("CameraPlayer14: openCamera - Camera permission is not granted.");
+				return false;
+			}
+
+			GameActivity.Log.debug("CameraPlayer14: openCamera - id=" + DesiredCameraId);
+
+			CameraDevice.StateCallback CameraDeviceStateCallback = new CameraDevice.StateCallback()
+				{
+					@Override
+					public void onOpened(@NonNull CameraDevice camera)
+					{
+						mCamera = camera;
+						configureCamera(DesiredCameraId, DesiredCameraFPS, DesiredCameraWidth, DesiredCameraHeight);
+						prepare();
+					}
+
+					@Override
+					public void onDisconnected(@NonNull CameraDevice camera)
+					{
+						GameActivity.Log.error("CameraPlayer14: CameraDeviceStateCallback - Camera device disconnected.");
+					}
+
+					@Override
+					public void onError(@NonNull CameraDevice camera, int error)
+					{
+						GameActivity.Log.error("CameraPlayer14: CameraDeviceStateCallback - Camera device is in error state - code: " + error);
+					}
+				};
+
+			mCameraManager.openCamera(DesiredCameraId, CameraDeviceStateCallback, mBackgroundHandler);
+		}
+		catch (CameraAccessException e)
+		{
+			GameActivity.Log.error("CameraPlayer14: openCamera - Camera access exception - " + e.getLocalizedMessage());
 			return false;
 		}
-		
-//		GameActivity.Log.debug("setDataSource: id=" + cameraId + ", width=" + width + ", height=" + height + ", fps=" + fps);
-		
-		Camera.Parameters param = mCamera.getParameters();
+
+		return true;
+	}
+
+	private boolean configureCamera(String cameraId, int fpsDesired, int widthDesired, int heightDesired)
+	{
+		Range<Integer>[] previewFPSRanges;
+		android.util.Size[] previewSizes;
+
+		try
+		{
+			mPreviewRequestBuilder = mCamera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+
+			CameraCharacteristics cameraChar = mCameraManager.getCameraCharacteristics(cameraId);
+
+			StreamConfigurationMap configs = cameraChar.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+			previewSizes = configs.getOutputSizes(mCameraFormat);
+
+			previewFPSRanges = cameraChar.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+
+			// fixup for orientation depends on camera facing
+			CameraRotationOffset = 0;
+			CameraOrientation = cameraChar.get(CameraCharacteristics.SENSOR_ORIENTATION);
+			int facing = cameraChar.get(CameraCharacteristics.LENS_FACING);
+			if (facing == CameraCharacteristics.LENS_FACING_FRONT)
+			{
+				CameraRotationOffset = (CameraOrientation + 90) % 360;
+			}
+			else if (facing == CameraCharacteristics.LENS_FACING_BACK)
+			{
+				CameraRotationOffset = (450 - CameraOrientation) % 360;
+			}
+		}
+		catch (CameraAccessException e)
+		{
+			GameActivity.Log.error("CameraPlayer14: configureCamera - camera access exception: " + e.getLocalizedMessage());
+			return false;
+		}
+
+		if (mPreviewRequestBuilder == null || previewFPSRanges == null || previewSizes == null)
+		{
+			GameActivity.Log.error("CameraPlayer14: configureCamera - unable to retrieve camera characteristics : " + cameraId);
+			return false;
+		}
+
+		GameActivity.Log.debug("CameraPlayer14: configureCamera - id=" + cameraId + ", width=" + widthDesired + ", height=" + heightDesired + ", fps=" + fpsDesired);
 
 		// find min and max fps allowed and matched frame rate range
-		float floatFps = fps;
-		fps *= 1000;
-		int fpsMin = fps;
-		int fpsMax = fps;
+		CameraFPS = fpsDesired;
+		CameraFPSMin = fpsDesired * 1000;
+		CameraFPSMax = CameraFPSMin;
 		float floatMinFps = 10000;
 		float floatMaxFps = -10000;
-		List<int[]> previewRates = param.getSupportedPreviewFpsRange();
 		boolean found = false;
 
 		// first look for an exact match
-		for (index = 0; index < previewRates.size(); ++index)
+		for (Range<Integer> range : previewFPSRanges)
 		{
-			int[] rates = previewRates.get(index);
-//			GameActivity.Log.debug("setDataSource: previewRates " + index + ": " + rates[0] + " - " + rates[1]);
-			float previewMin = (float)rates[0] / 1000.0f;
-			float previewMax = (float)rates[1] / 1000.0f;
+			//GameActivity.Log.debug("setDataSource: FPS Range: " + range.getLower() + " - " + range.getUpper());
+			float previewMin = range.getLower().floatValue() / 1000.0f;
+			float previewMax = range.getUpper().floatValue() / 1000.0f;
 			floatMinFps = previewMin < floatMinFps ? previewMin : floatMinFps;
 			floatMaxFps = previewMax > floatMaxFps ? previewMax : floatMaxFps;
-			if ((fps == rates[0] && fps == rates[1]))
+			if (fpsDesired == range.getLower() && fpsDesired == range.getUpper())
 			{
 				found = true;
-				fpsMin = rates[0];
-				fpsMax = rates[1];
+				CameraFPSMin = range.getLower();
+				CameraFPSMax = range.getUpper();
 			}
 		}
 		if (!found)
 		{
 			// look for range containing desired frame rate
-			for (index = 0; index < previewRates.size(); ++index)
+			for (Range<Integer> range : previewFPSRanges)
 			{
-				int[] rates = previewRates.get(index);
-				if (!found || (fps >= rates[0] && fps <= rates[1]))
+				if (!found || range.contains(fpsDesired))
 				{
 					found = true;
-					fpsMin = rates[0];
-					fpsMax = rates[1];
+					CameraFPSMin = range.getLower();
+					CameraFPSMax = range.getUpper();
 				}
 			}
 		}
 
 		// find best matched preview size and add track info
-		List<Camera.Size> previewSizes = param.getSupportedPreviewSizes();
-		if (previewSizes.size() > 0)
+		audioTracks.clear();
+		videoTracks.clear();
+
+		if (previewSizes.length > 0)
 		{
 			int bestWidth = -1;
 			int bestHeight = -1;
 			int bestScore = 0;
-			for (index = 0; index < previewSizes.size(); ++index)
+			for (int index = 0; index < previewSizes.length; ++index)
 			{
-				Camera.Size camSize = previewSizes.get(index);
-//				GameActivity.Log.debug("setDataSource: previewSize " + index + ": " + camSize.width + " x " + camSize.height);
+				android.util.Size camSize = previewSizes[index];
+				//GameActivity.Log.debug("CameraPlayer14: configureCamera - available previewSize " + index + ": " + camSize.getWidth() + " x " + camSize.getHeight());
 
 				VideoTrackInfo videoTrack = new VideoTrackInfo();
 				videoTrack.Index = index;
@@ -496,67 +618,129 @@ public class CameraPlayer14
 				videoTrack.DisplayName = "Video Track " + index + " (Stream " + index + ")";
 				videoTrack.Language = "und";
 				videoTrack.BitRate = 0;
-				videoTrack.Width = camSize.width;
-				videoTrack.Height = camSize.height;
-				videoTrack.FrameRate = floatFps;
+				videoTrack.Width = camSize.getWidth();
+				videoTrack.Height = camSize.getHeight();
+				videoTrack.FrameRate = fpsDesired;
 				videoTrack.FrameRateLow = floatMinFps;
 				videoTrack.FrameRateHigh = floatMaxFps;
 				videoTracks.add(videoTrack);
 
-				int diffWidth = camSize.width - width;
-				int diffHeight = camSize.height - height;
+				int diffWidth = camSize.getWidth() - widthDesired;
+				int diffHeight = camSize.getHeight() - heightDesired;
 				int score = diffWidth * diffWidth + diffHeight * diffHeight;
 				if (bestWidth == -1 || score < bestScore)
 				{
-					bestWidth = camSize.width;
-					bestHeight = camSize.height;
+					bestWidth = camSize.getWidth();
+					bestHeight = camSize.getHeight();
 					bestScore = score;
 				}
 			}
-			width = bestWidth;
-			height = bestHeight;
+			CameraWidth = bestWidth;
+			CameraHeight = bestHeight;
+			
+			GameActivity.Log.debug("CameraPlayer14: configureCamera - The preview size best matched: " + CameraWidth + " x " + CameraHeight);
 		}
 
 		// set camera parameters
-		param.setPreviewSize(width, height);
-		param.setPreviewFpsRange(fpsMin, fpsMax);
-		param.set("orientation", "landscape");
-		mCamera.setDisplayOrientation(0);
-		mCamera.setParameters(param);
-
-		Camera.CameraInfo camInfo = new Camera.CameraInfo();
-		Camera.getCameraInfo(cameraId, camInfo);
-		CameraOrientation = camInfo.orientation;
-		CameraRotationOffset = 0;
-
-		// fixup for orientation depends on camera facing
-		if (camInfo.facing == Camera.CameraInfo.CAMERA_FACING_FRONT)
-		{
-			CameraRotationOffset = (CameraOrientation + 90) % 360;
-		}
-		else if (camInfo.facing == Camera.CameraInfo.CAMERA_FACING_BACK)
-		{
-			CameraRotationOffset = (450 - CameraOrientation) % 360;
-		}
+		mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(CameraFPSMin, CameraFPSMax));
 
 		// store our picks
 		CameraId = cameraId;
-		CameraWidth = width;
-		CameraHeight = height;
-		CameraFPSMin = fpsMin;
-		CameraFPSMax = fpsMax;
-		CameraFPS = fps / 1000;
 
-		GameActivity.Log.debug("setDataSource: id=" + cameraId + ", width=" + CameraWidth + ", height=" + CameraHeight + ", fps=" + CameraFPS + ", min=" + fpsMin + " max=" + fpsMax + " orientation=" + CameraOrientation);
+		GameActivity.Log.debug("CameraPlayer14: Camera configured - id=" + cameraId + ", width=" + CameraWidth + ", height=" + CameraHeight + ", fps=" + CameraFPS +
+				", min=" + CameraFPSMin + " max=" + CameraFPSMax + " orientation=" + CameraOrientation);
 
-		CameraState = CameraStates.PREPARED;
+		synchronized (this)
+		{
+			CameraState = CameraStates.PREPARED;
+		}
 		return true;
+	}
+
+	private void CreatePreviewSession(Surface previewSurface)
+	{
+		mPreviewRequestBuilder.addTarget(previewSurface);
+
+		List<Surface> listSurfaces = new ArrayList<Surface>();
+		listSurfaces.add(previewSurface);
+		try
+		{
+			GameActivity.Log.debug("CameraPlayer14: creating capture session...");
+
+			mCamera.createCaptureSession(listSurfaces, new CameraCaptureSession.StateCallback()
+			{
+				@Override
+				public void onConfigured(@NonNull CameraCaptureSession session)
+				{
+					assert (session.getDevice() == mCamera);
+
+					synchronized (this)
+					{
+						mCameraCaptureSession = session;
+					}
+
+					GameActivity.Log.debug("CameraPlayer14: capture session created!");
+
+					if (mAutoStartPreview)
+					{
+						mAutoStartPreview = false;
+						startPreview();
+					}
+				}
+
+				@Override
+				public void onConfigureFailed(@NonNull CameraCaptureSession session)
+				{
+					GameActivity.Log.warn("CameraPlayer14: capture session creating failed!");
+				}
+			}, mBackgroundHandler);
+		}
+		catch (CameraAccessException e)
+		{
+			GameActivity.Log.error("CameraPlayer14: CreatePreviewSession - " + e.getLocalizedMessage());
+		}
+	}
+
+	private void startPreview()
+	{
+		if (mCameraCaptureSession == null)
+		{
+			GameActivity.Log.warn("CameraPlayer14: startPreview - Null CaptureSession");
+			return;
+		}
+		try
+		{
+			GameActivity.Log.debug("CameraPlayer14: Preview starting...");
+			mCameraCaptureSession.setRepeatingRequest(mPreviewRequestBuilder.build(), null, mBackgroundHandler);
+		}
+		catch (CameraAccessException e)
+		{
+			GameActivity.Log.error("CameraPlayer14: startPreview - " + e.getLocalizedMessage());
+		}
+	}
+
+	private void stopPreview()
+	{
+		if (mCameraCaptureSession == null)
+		{
+			GameActivity.Log.warn("CameraPlayer14: stopPreview - Null CaptureSession");
+			return;
+		}
+		try
+		{
+			mCameraCaptureSession.stopRepeating();
+			GameActivity.Log.debug("CameraPlayer14: Preview stopped");
+		}
+		catch (CameraAccessException e)
+		{
+			GameActivity.Log.error("CameraPlayer14: stopPreview - " + e.getLocalizedMessage());
+		}
 	}
 
 	public String getDataSourceURL()
 	{
-		String URL = "vidcap://" + ((CameraId == iFrontId) ? "front" : "rear") + "?width=" + CameraWidth + "?height=" + CameraHeight + "?fps=" + CameraFPS;
-		GameActivity.Log.debug("getDataSource: " + URL);
+		String URL = "vidcap://" + ((CameraId == CameraFrontId) ? "front" : "rear") + "?width=" + CameraWidth + "?height=" + CameraHeight + "?fps=" + CameraFPS;
+		GameActivity.Log.debug("CameraPlayer14: getDataSource - " + URL);
 		return URL;
 	}
 
@@ -567,7 +751,7 @@ public class CameraPlayer14
 			return;
 		}
 
-//		GameActivity.Log.debug("CameraPlayer14: setVideoEnabled: " + enabled);
+		GameActivity.Log.debug("CameraPlayer14: setVideoEnabled: " + enabled);
 		WaitOnBitmapRender = true;
 
 		mVideoEnabled = enabled;
@@ -575,45 +759,26 @@ public class CameraPlayer14
 		{
 			if (null != mOESTextureRenderer && null != mOESTextureRenderer.getSurface())
 			{
-				try
-				{
-					mCamera.setPreviewTexture(mOESTextureRenderer.getSurfaceTexture());
-				}
-				catch (IOException e)
-				{
-				}
+				CreatePreviewSession(mOESTextureRenderer.getSurface());
 			}
 
 			if (null != mBitmapRenderer && null != mBitmapRenderer.getSurface())
 			{
-				try
-				{
-					mCamera.setPreviewTexture(mBitmapRenderer.getSurfaceTexture());
-				}
-				catch (IOException e)
-				{
-				}
+				CreatePreviewSession(mBitmapRenderer.getSurface());
 			}
 		}
 		else
 		{
-			try
-			{
-				mCamera.setPreviewTexture(null);
-			}
-			catch (IOException e)
-			{
-			}
+			stopPreview();
 		}
 
 		WaitOnBitmapRender = false;
-		mCamera.startPreview();
 	}
-	
+
 	public void setAudioEnabled(boolean enabled)
 	{
 	}
-	
+
 	public boolean didResolutionChange()
 	{
 		if (null != mOESTextureRenderer)
@@ -633,14 +798,14 @@ public class CameraPlayer14
 		{
 			return mOESTextureRenderer.getExternalTextureId();
 		}
-		if (null != mBitmapRenderer)
+		if (null != mBitmapRenderer && (mBitmapRenderer instanceof BitmapRendererLegacy))
 		{
-			return mBitmapRenderer.getExternalTextureId();
+			return ((BitmapRendererLegacy)mBitmapRenderer).getExternalTextureId();
 		}
 		return -1;
 	}
 
-	public void start()
+	public synchronized void start()
 	{
 //		GameActivity.Log.debug("CameraPlayer14: start: " + CameraState);
 		if (CameraState == CameraStates.PREPARED)
@@ -650,33 +815,27 @@ public class CameraPlayer14
 
 		if (CameraState == CameraStates.PAUSE)
 		{
-			mCamera.startPreview();
+			startPreview();
 			CameraState = CameraStates.START;
 		}
 	}
 
-	public void pause()
+	public synchronized void pause()
 	{
 //		GameActivity.Log.debug("CameraPlayer14: pause: " + CameraState);
 		if (CameraState == CameraStates.START)
 		{
-			mCamera.stopPreview();
-			CameraState = CameraStates.PAUSE;
+			stopPreview();
 		}
+		CameraState = CameraStates.PAUSE;
 	}
 
-	public void stop()
+	public synchronized void stop()
 	{
 //		GameActivity.Log.debug("CameraPlayer14: stop: " + CameraState);
 		if (CameraState == CameraStates.START)
 		{
-			mCamera.stopPreview();
-			reset();
-		}
-		if (null != mCamera)
-		{
-			mCamera.release();
-			mCamera = null;
+			stopPreview();
 		}
 		CameraState = CameraStates.STOP;
 	}
@@ -695,31 +854,36 @@ public class CameraPlayer14
 		Looping = looping;
 	}
 
-	public void release()
+	public synchronized void release()
 	{
-//		GameActivity.Log.debug("CameraPlayer14: release");
-		if (null != mOESTextureRenderer)
-		{
-			while (WaitOnBitmapRender) ;
-			releaseOESTextureRenderer();
-		}
-		if (null != mBitmapRenderer)
-		{
-			while (WaitOnBitmapRender) ;
-			releaseBitmapRenderer();
-		}
-
+		GameActivity.Log.debug("CameraPlayer14: release");
 		if (null != mCamera)
 		{
-			mCamera.stopPreview();
-			mCamera.release();
+			stopPreview();
+			mCamera.close();
 			mCamera = null;
+			mCameraCaptureSession = null;
 		}
+
+		Prepared = false;
+		
+		audioTracks.clear();
+		videoTracks.clear();
+
+		stopBackgroundThread();
+
+		CameraState = CameraStates.RELEASED;
 	}
 
-	public void reset()
+	public synchronized void reset()
 	{
-//		GameActivity.Log.debug("CameraPlayer14: reset");
+		GameActivity.Log.debug("CameraPlayer14: reset");
+
+		release();
+		
+		Completed = false;
+		Looping = false;
+
 		if (null != mOESTextureRenderer)
 		{
 			while (WaitOnBitmapRender) ;
@@ -730,15 +894,37 @@ public class CameraPlayer14
 			while (WaitOnBitmapRender) ;
 			releaseBitmapRenderer();
 		}
+
+		CameraState = CameraStates.PREINIT;
 	}
 
 	// ======================================================================================
+
+	private boolean usingBitmapRendererImageReader = false;
+	private static final int ImageReaderQueueLength = 16;
+	private BitmapRenderer.UpdateParam updateParam = new BitmapRenderer.UpdateParam();
+
+	public void setUsingBitmapRendererImageReader(boolean enabled)
+	{
+		usingBitmapRendererImageReader = enabled;
+	}
 
 	private boolean CreateBitmapRenderer()
 	{
 		releaseBitmapRenderer();
 
-		mBitmapRenderer = new BitmapRenderer(SwizzlePixels, VulkanRenderer);
+		GameActivity.Log.debug("CameraPlayer - CREATE BitmapRenderer, VIDEO SIZE: " + getVideoWidth() + " x " + getVideoHeight() + ", BRIR: " + usingBitmapRendererImageReader + ", Vulkan: " + VulkanRenderer);
+		
+		if (usingBitmapRendererImageReader)
+		{
+			mBitmapRenderer = new BitmapRendererImageReader(SwizzlePixels, VulkanRenderer,
+					getVideoWidth(), getVideoHeight(), ImageReaderQueueLength);
+		}
+		else
+		{
+			mBitmapRenderer = new BitmapRendererLegacy(SwizzlePixels, VulkanRenderer, false);
+		}
+
 		if (!mBitmapRenderer.isValid())
 		{
 			mBitmapRenderer = null;
@@ -747,6 +933,8 @@ public class CameraPlayer14
 		
 		// set this here as the size may have been set before the GL resources were created.
 		mBitmapRenderer.setSize(getVideoWidth(),getVideoHeight());
+
+		mAutoStartPreview = true;
 
 		setVideoEnabled(true);
 		setAudioEnabled(true);
@@ -759,17 +947,6 @@ public class CameraPlayer14
 		{
 			mBitmapRenderer.release();
 			mBitmapRenderer = null;
-
-			if (null != mCamera)
-			{
-				try
-				{
-					mCamera.setPreviewTexture(null);
-				}
-				catch (IOException e)
-				{
-				}
-			}
 		}
 	}
 
@@ -781,14 +958,97 @@ public class CameraPlayer14
 		{
 			if (!CreateBitmapRenderer())
 			{
-				GameActivity.Log.warn("initBitmapRenderer failed to alloc mBitmapRenderer ");
+				GameActivity.Log.warn("CameraPlayer14: initBitmapRenderer - failed to alloc mBitmapRenderer");
 				reset();
-			  }
+			}
+		}
+	}
+
+	private float[] mTransformMatrix = new float[16];
+
+	private void UpdateUVTransformation(FrameUpdateInfo updateInfo)
+	{
+		if (usingBitmapRendererImageReader)
+		{
+			return;
+		}
+
+		android.graphics.SurfaceTexture surfaceTexture = mBitmapRenderer.getSurfaceTexture();
+		surfaceTexture.getTransformMatrix(mTransformMatrix);
+
+		int degrees = (GameActivity.Get().getCurrentDeviceRotationDegree() + CameraRotationOffset) % 360;
+		if (degrees == 0) 
+		{
+			updateInfo.ScaleRotation00 = mTransformMatrix[1];
+			updateInfo.ScaleRotation01 = mTransformMatrix[5];
+			updateInfo.ScaleRotation10 = -mTransformMatrix[0];
+			updateInfo.ScaleRotation11 = -mTransformMatrix[4];
+			updateInfo.UOffset = mTransformMatrix[13];
+			updateInfo.VOffset = 1.0f - mTransformMatrix[12];
+			if (CameraId == CameraBackId)
+			{
+				updateInfo.ScaleRotation00 = -updateInfo.ScaleRotation00;
+				updateInfo.ScaleRotation01 = -updateInfo.ScaleRotation01;
+				updateInfo.UOffset = 1.0f - updateInfo.UOffset;
+			}
+		}
+		else if (degrees == 90) 
+		{
+			updateInfo.ScaleRotation00 = mTransformMatrix[0];
+			updateInfo.ScaleRotation01 = mTransformMatrix[4];
+			updateInfo.ScaleRotation10 = mTransformMatrix[1];
+			updateInfo.ScaleRotation11 = mTransformMatrix[5];
+			updateInfo.UOffset = mTransformMatrix[12];
+			updateInfo.VOffset = mTransformMatrix[13];
+			if (CameraId == CameraFrontId)
+			{
+				updateInfo.ScaleRotation00 = -updateInfo.ScaleRotation00;
+				updateInfo.ScaleRotation01 = -updateInfo.ScaleRotation01;
+				updateInfo.UOffset = 1.0f - updateInfo.UOffset;
+			}
+			updateInfo.ScaleRotation10 = -updateInfo.ScaleRotation10;
+			updateInfo.ScaleRotation11 = -updateInfo.ScaleRotation11;
+			updateInfo.VOffset = 1.0f - updateInfo.VOffset;
+		}
+		else if (degrees == 180) 
+		{
+			updateInfo.ScaleRotation00 = mTransformMatrix[1];
+			updateInfo.ScaleRotation01 = mTransformMatrix[5];
+			updateInfo.ScaleRotation10 = mTransformMatrix[0];
+			updateInfo.ScaleRotation11 = mTransformMatrix[4];
+			updateInfo.UOffset = mTransformMatrix[13];
+			updateInfo.VOffset = mTransformMatrix[12];
+			if (CameraId == CameraFrontId)
+			{
+				updateInfo.ScaleRotation00 = -updateInfo.ScaleRotation00;
+				updateInfo.ScaleRotation01 = -updateInfo.ScaleRotation01;
+				updateInfo.UOffset = 1.0f - updateInfo.UOffset;
+			}
+		}
+		else 
+		{
+			updateInfo.ScaleRotation00 = mTransformMatrix[0];
+			updateInfo.ScaleRotation01 = mTransformMatrix[4];
+			updateInfo.ScaleRotation10 = mTransformMatrix[1];
+			updateInfo.ScaleRotation11 = mTransformMatrix[5];
+			updateInfo.UOffset = mTransformMatrix[12];
+			updateInfo.VOffset = mTransformMatrix[13];
+			if (CameraId == CameraBackId)
+			{
+				updateInfo.ScaleRotation00 = -updateInfo.ScaleRotation00;
+				updateInfo.ScaleRotation01 = -updateInfo.ScaleRotation01;
+				updateInfo.UOffset = 1.0f - updateInfo.UOffset;
+			}
 		}
 	}
 
 	public FrameUpdateInfo getVideoLastFrameData()
 	{
+		if (usingBitmapRendererImageReader)
+		{
+			return null;
+		}
+
 		if (null == mCamera)
 		{
 			return null;
@@ -798,18 +1058,32 @@ public class CameraPlayer14
 		if (null != mBitmapRenderer)
 		{
 			WaitOnBitmapRender = true;
-			FrameUpdateInfo frameInfo = mBitmapRenderer.updateFrameData();
+			updateParam.destTexture = 0;
+			BitmapRenderer.FrameData data = mBitmapRenderer.updateFrameData(updateParam);
 			WaitOnBitmapRender = false;
-			return frameInfo;
+			if (data != null)
+			{
+				FrameUpdateInfo frameUpdateInfo = new FrameUpdateInfo();
+				frameUpdateInfo.Buffer = data.binaryBuffer;
+				frameUpdateInfo.BRFrameData = null;
+				frameUpdateInfo.FrameReady = true;
+				frameUpdateInfo.RegionChanged = false;
+
+				UpdateUVTransformation(frameUpdateInfo);
+				
+				return frameUpdateInfo;
+			}
 		}
-		else
-		{
-			return null;
-		}
+		return null;
 	}
 
 	public FrameUpdateInfo getVideoLastFrame(int destTexture)
 	{
+		if (usingBitmapRendererImageReader)
+		{
+			return null;
+		}
+
 		if (null == mCamera)
 		{
 			return null;
@@ -820,895 +1094,48 @@ public class CameraPlayer14
 		if (null != mBitmapRenderer)
 		{
 			WaitOnBitmapRender = true;
-			FrameUpdateInfo frameInfo = mBitmapRenderer.updateFrameData(destTexture);
+			updateParam.destTexture = destTexture;
+			BitmapRenderer.FrameData data = mBitmapRenderer.updateFrameData(updateParam);
 			WaitOnBitmapRender = false;
-			return frameInfo;
+			if (data != null)
+			{
+				FrameUpdateInfo frameUpdateInfo = new FrameUpdateInfo();
+				frameUpdateInfo.BRFrameData = null;
+				frameUpdateInfo.Buffer = null;
+				frameUpdateInfo.FrameReady = true;
+				frameUpdateInfo.RegionChanged = false;
+				
+				UpdateUVTransformation(frameUpdateInfo);
+
+				return frameUpdateInfo;
+			}
 		}
-		else
-		{
-			return null;
-		}
+		return null;
 	}
 
-	/*
-		All this internal surface view does is manage the
-		offscreen bitmap that the media player decoding can
-		render into for eventual extraction to the UE4 buffers.
-	*/
-	class BitmapRenderer
-		implements android.graphics.SurfaceTexture.OnFrameAvailableListener
+	public FrameUpdateInfo getVideoLastMediaFrameData()
 	{
-		private java.nio.Buffer mFrameData = null;
-		private int mLastFramePosition = -1;
-		private android.graphics.SurfaceTexture mSurfaceTexture = null;
-		private int mTextureWidth = -1;
-		private int mTextureHeight = -1;
-		private android.view.Surface mSurface = null;
-		private boolean mFrameAvailable = false;
-		private int mTextureID = -1;
-		private int mFBO = -1;
-		private int mBlitVertexShaderID = -1;
-		private int mBlitFragmentShaderID = -1;
-		private float[] mTransformMatrix = new float[16];
-		private boolean mTriangleVerticesDirty = true;
-		private boolean mTextureSizeChanged = true;
-		private boolean mUseOwnContext = true;
-		private boolean mVulkanRenderer = false;
-		private boolean mSwizzlePixels = false;
-
-		private float mScaleRotation00 = 1.0f;
-		private float mScaleRotation01 = 0.0f;
-		private float mScaleRotation10 = 0.0f;
-		private float mScaleRotation11 = 1.0f;
-		private float mUOffset = 0.0f;
-		private float mVOffset = 0.0f;
-
-		private int GL_TEXTURE_EXTERNAL_OES = 0x8D65;
-
-		private EGLDisplay mEglDisplay;
-		private EGLContext mEglContext;
-		private EGLSurface mEglSurface;
-
-		private EGLDisplay mSavedDisplay;
-		private EGLContext mSavedContext;
-		private EGLSurface mSavedSurfaceDraw;
-		private EGLSurface mSavedSurfaceRead;
-
-		private boolean mCreatedEGLDisplay = false;
-
-		public BitmapRenderer(boolean swizzlePixels, boolean isVulkan)
+		if (usingBitmapRendererImageReader)
 		{
-			mSwizzlePixels = swizzlePixels;
-			mVulkanRenderer = isVulkan;
-
-			mEglSurface = EGL14.EGL_NO_SURFACE;
-			mEglContext = EGL14.EGL_NO_CONTEXT;
-			mEglDisplay = EGL14.EGL_NO_DISPLAY;
-			mUseOwnContext = true;
-
-			if (mVulkanRenderer)
+			initBitmapRenderer();
+			if (mBitmapRenderer != null)
 			{
-				mSwizzlePixels = true;
-			}
-			else
-			{
-				String RendererString = GLES20.glGetString(GLES20.GL_RENDERER);
-
-				// Do not use shared context if Adreno before 400 or on older Android than Marshmallow
-				if (RendererString.contains("Adreno (TM) "))
+				WaitOnBitmapRender = true;
+				BitmapRenderer.FrameData data = mBitmapRenderer.updateFrameData(updateParam);
+				WaitOnBitmapRender = false;
+				if (data != null)
 				{
-					java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("Adreno \\(TM\\) (\\d*)");
-					java.util.regex.Matcher matcher = pattern.matcher(RendererString);
-					if (matcher.find() && matcher.groupCount() >= 1)
-					{
-						int AdrenoVersion = Integer.parseInt(matcher.group(1));
-						if (AdrenoVersion < 400 || android.os.Build.VERSION.SDK_INT < 22)
-						{
-							GameActivity.Log.debug("CameraPlayer14: disabled shared GL context on " + RendererString);
-							mUseOwnContext = false;
-						}
-					}
-				}
-			}
-
-			if (mUseOwnContext)
-			{
-				initContext();
-				saveContext();
-				makeCurrent();
-				initSurfaceTexture();
-				restoreContext();
-			}
-			else
-			{
-				initSurfaceTexture();
-			}
-		}
-
-		private void initContext()
-		{
-			mEglDisplay = EGL14.EGL_NO_DISPLAY;
-			EGLContext shareContext = EGL14.EGL_NO_CONTEXT;
-
-			if (!mVulkanRenderer)
-			{
-				mEglDisplay = EGL14.eglGetCurrentDisplay();
-				shareContext = EGL14.eglGetCurrentContext();
-			}
-			else
-			{
-				mEglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
-				if (mEglDisplay == EGL14.EGL_NO_DISPLAY)
-				{
-					GameActivity.Log.error("unable to get EGL14 display");
-					return;
-				}
-				int[] version = new int[2];
-				if (!EGL14.eglInitialize(mEglDisplay, version, 0, version, 1))
-				{
-					mEglDisplay = null;
-					GameActivity.Log.error("unable to initialize EGL14 display");
-					return;
-				}				
-				
-				mCreatedEGLDisplay = true;
-			}
-
-			int[] configSpec = new int[]
-			{
-				EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-				EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
-				EGL14.EGL_NONE
-			};
-			EGLConfig[] configs = new EGLConfig[1];
-			int[] num_config = new int[1];
-			EGL14.eglChooseConfig(mEglDisplay, configSpec, 0, configs, 0, 1, num_config, 0);
-			int[] contextAttribs = new int[]
-			{
-				EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
-				EGL14.EGL_NONE
-			};
-			mEglContext = EGL14.eglCreateContext(mEglDisplay, configs[0], shareContext, contextAttribs, 0);
-
-			if (EGL14.eglQueryString(mEglDisplay, EGL14.EGL_EXTENSIONS).contains("EGL_KHR_surfaceless_context"))
-			{
-				mEglSurface = EGL14.EGL_NO_SURFACE;
-			}
-			else
-			{
-				int[] pbufferAttribs = new int[]
-				{
-					EGL14.EGL_NONE
-				};
-				mEglSurface = EGL14.eglCreatePbufferSurface(mEglDisplay, configs[0], pbufferAttribs, 0);
-			}
-		}
-
-		private void saveContext()
-		{
-			mSavedDisplay = EGL14.eglGetCurrentDisplay();
-			mSavedContext = EGL14.eglGetCurrentContext();
-			mSavedSurfaceDraw = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW);
-			mSavedSurfaceRead = EGL14.eglGetCurrentSurface(EGL14.EGL_READ);
-		}
-
-		private void makeCurrent()
-		{
-			EGL14.eglMakeCurrent(mEglDisplay, mEglSurface, mEglSurface, mEglContext);
-		}
-
-		private void restoreContext()
-		{
-			EGL14.eglMakeCurrent(mSavedDisplay, mSavedSurfaceDraw, mSavedSurfaceRead, mSavedContext);
-		}
-
-		private void initSurfaceTexture()
-		{
-			int[] textures = new int[1];
-			GLES20.glGenTextures(1, textures, 0);
-			mTextureID = textures[0];
-			if (mTextureID <= 0)
-			{
-				GameActivity.Log.error("mTextureID <= 0");
-				release();
-				return;
-			}
-			mSurfaceTexture = new android.graphics.SurfaceTexture(mTextureID);
-			mSurfaceTexture.setOnFrameAvailableListener(this);
-			mSurface = new android.view.Surface(mSurfaceTexture);
-
-			int[] glInt = new int[1];
-
-			GLES20.glGenFramebuffers(1,glInt,0);
-			mFBO = glInt[0];
-			if (mFBO <= 0)
-			{
-				GameActivity.Log.error("mFBO <= 0");
-				release();
-				return;
-			}
-
-			// Special shaders for blit of movie texture.
-			mBlitVertexShaderID = createShader(GLES20.GL_VERTEX_SHADER, mBlitVextexShader);
-			if (mBlitVertexShaderID == 0)
-			{
-				GameActivity.Log.error("mBlitVertexShaderID == 0");
-				release();
-				return;
-			}
-			int mBlitFragmentShaderID = createShader(GLES20.GL_FRAGMENT_SHADER,
-				mSwizzlePixels ? mBlitFragmentShaderBGRA : mBlitFragmentShaderRGBA);
-			if (mBlitFragmentShaderID == 0)
-			{
-				GameActivity.Log.error("mBlitFragmentShaderID == 0");
-				release();
-				return;
-			}
-			mProgram = GLES20.glCreateProgram();
-			if (mProgram <= 0)
-			{
-				GameActivity.Log.error("mProgram <= 0");
-				release();
-				return;
-			}
-			GLES20.glAttachShader(mProgram, mBlitVertexShaderID);
-			GLES20.glAttachShader(mProgram, mBlitFragmentShaderID);
-			GLES20.glLinkProgram(mProgram);
-			int[] linkStatus = new int[1];
-			GLES20.glGetProgramiv(mProgram, GLES20.GL_LINK_STATUS, linkStatus, 0);
-			if (linkStatus[0] != GLES20.GL_TRUE)
-			{
-				GameActivity.Log.error("Could not link program: ");
-				GameActivity.Log.error(GLES20.glGetProgramInfoLog(mProgram));
-				GLES20.glDeleteProgram(mProgram);
-				mProgram = 0;
-				release();
-				return;
-			}
-			mPositionAttrib = GLES20.glGetAttribLocation(mProgram, "Position");
-			mTexCoordsAttrib = GLES20.glGetAttribLocation(mProgram, "TexCoords");
-			mTextureUniform = GLES20.glGetUniformLocation(mProgram, "VideoTexture");
-
-			GLES20.glGenBuffers(1,glInt,0);
-			mBlitBuffer = glInt[0];
-			if (mBlitBuffer <= 0)
-			{
-				GameActivity.Log.error("mBlitBuffer <= 0");
-				release();
-				return;
-			}
-
-			// Create blit mesh.
-			mTriangleVertices = java.nio.ByteBuffer.allocateDirect(
-				mTriangleVerticesData.length * FLOAT_SIZE_BYTES)
-					.order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();
-			mTriangleVerticesDirty = true;
-
-			// Set up GL state
-			if (mUseOwnContext)
-			{
-				GLES20.glDisable(GLES20.GL_BLEND);
-				GLES20.glDisable(GLES20.GL_CULL_FACE);
-				GLES20.glDisable(GLES20.GL_SCISSOR_TEST);
-				GLES20.glDisable(GLES20.GL_STENCIL_TEST);
-				GLES20.glDisable(GLES20.GL_DEPTH_TEST);
-				GLES20.glDisable(GLES20.GL_DITHER);
-				GLES20.glColorMask(true,true,true,true);
-			}
-		}
-		
-		private void UpdateVertexData()
-		{
-			if (!mTriangleVerticesDirty || mBlitBuffer <= 0)
-			{
-				return;
-			}
-
-			// fill it in
-			mTriangleVertices.position(0);
-			mTriangleVertices.put(mTriangleVerticesData).position(0);
-
-			// save VBO state
-			int[] glInt = new int[1];
-			GLES20.glGetIntegerv(GLES20.GL_ARRAY_BUFFER_BINDING, glInt, 0);
-			int previousVBO = glInt[0];
-			
-			GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, mBlitBuffer);
-			GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER,
-				mTriangleVerticesData.length*FLOAT_SIZE_BYTES,
-				mTriangleVertices, GLES20.GL_STATIC_DRAW);
-
-			// restore VBO state
-			GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, previousVBO);
-			
-			mTriangleVerticesDirty = false;
-		}
-
-		public boolean isValid()
-		{
-			return mSurfaceTexture != null;
-		}
-
-		private int createShader(int shaderType, String source)
-		{
-			int shader = GLES20.glCreateShader(shaderType);
-			if (shader != 0)
-			{
-				GLES20.glShaderSource(shader, source);
-				GLES20.glCompileShader(shader);
-				int[] compiled = new int[1];
-				GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, compiled, 0);
-				if (compiled[0] == 0)
-				{
-					GameActivity.Log.error("Could not compile shader " + shaderType + ":");
-					GameActivity.Log.error(GLES20.glGetShaderInfoLog(shader));
-					GLES20.glDeleteShader(shader);
-					shader = 0;
-				}
-			}
-			return shader;
-		}
-
-		public void onFrameAvailable(android.graphics.SurfaceTexture st)
-		{
-			synchronized(this)
-			{
-				mFrameAvailable = true;
-			}
-		}
-
-		public android.graphics.SurfaceTexture getSurfaceTexture()
-		{
-			return mSurfaceTexture;
-		}
-
-		public android.view.Surface getSurface()
-		{
-			return mSurface;
-		}
-
-		public int getExternalTextureId()
-		{
-			return mTextureID;
-		}
-
-		// NOTE: Synchronized with updateFrameData to prevent frame
-		// updates while the surface may need to get reallocated.
-		public void setSize(int width, int height)
-		{
-			synchronized(this)
-			{
-				if (width != mTextureWidth ||
-					height != mTextureHeight)
-				{
-					mTextureWidth = width;
-					mTextureHeight = height;
-					mFrameData = null;
-					mTextureSizeChanged = true;
-
+					FrameUpdateInfo frameUpdateInfo = new FrameUpdateInfo();
+					frameUpdateInfo.BRFrameData = data;
+					frameUpdateInfo.Buffer = null;
+					frameUpdateInfo.FrameReady = true;
+					frameUpdateInfo.RegionChanged = false;
+					return frameUpdateInfo;
 				}
 			}
 		}
-
-		public boolean resolutionChanged()
-		{
-			boolean changed;
-			synchronized(this)
-			{
-				changed = mTextureSizeChanged;
-				mTextureSizeChanged = false;
-			}
-			return changed;
-		}
-
-		private static final int FLOAT_SIZE_BYTES = 4;
-		private static final int TRIANGLE_VERTICES_DATA_STRIDE_BYTES = 4 * FLOAT_SIZE_BYTES;
-		private static final int TRIANGLE_VERTICES_DATA_POS_OFFSET = 0;
-		private static final int TRIANGLE_VERTICES_DATA_UV_OFFSET = 2;
-		private float[] mTriangleVerticesData = {
-			// X, Y, U, V
-			-1.0f, -1.0f, 0.f, 0.f,
-			1.0f, -1.0f, 1.f, 0.f,
-			-1.0f, 1.0f, 0.f, 1.f,
-			1.0f, 1.0f, 1.f, 1.f,
-			};
-
-		private java.nio.FloatBuffer mTriangleVertices;
-
-		private final String mBlitVextexShader =
-			"attribute vec2 Position;\n" +
-			"attribute vec2 TexCoords;\n" +
-			"varying vec2 TexCoord;\n" +
-			"void main() {\n" +
-			"	TexCoord = TexCoords;\n" +
-			"	gl_Position = vec4(Position, 0.0, 1.0);\n" +
-			"}\n";
-
-		// NOTE: We read the fragment as BGRA so that in the end, when
-		// we glReadPixels out of the FBO, we get them in that order
-		// and avoid having to swizzle the pixels in the CPU.
-		private final String mBlitFragmentShaderBGRA =
-			"#extension GL_OES_EGL_image_external : require\n" +
-			"uniform samplerExternalOES VideoTexture;\n" +
-			"varying highp vec2 TexCoord;\n" +
-			"void main()\n" +
-			"{\n" +
-			"	gl_FragColor = texture2D(VideoTexture, TexCoord).bgra;\n" +
-			"}\n";
-		private final String mBlitFragmentShaderRGBA =
-			"#extension GL_OES_EGL_image_external : require\n" +
-			"uniform samplerExternalOES VideoTexture;\n" +
-			"varying highp vec2 TexCoord;\n" +
-			"void main()\n" +
-			"{\n" +
-			"	gl_FragColor = texture2D(VideoTexture, TexCoord).rgba;\n" +
-			"}\n";
-
-		private int mProgram;
-		private int mPositionAttrib;
-		private int mTexCoordsAttrib;
-		private int mBlitBuffer;
-		private int mTextureUniform;
-
-		public FrameUpdateInfo updateFrameData()
-		{
-			synchronized(this)
-			{
-				if (null == mFrameData && mTextureWidth > 0 && mTextureHeight > 0)
-				{
-					mFrameData = java.nio.ByteBuffer.allocateDirect(mTextureWidth*mTextureHeight*4);
-				}
-				// Copy surface texture to frame data.
-				if (!copyFrameTexture(0, mFrameData))
-				{
-					return null;
-				}
-			}
-
-			FrameUpdateInfo frameUpdateInfo = new FrameUpdateInfo();
-
-			frameUpdateInfo.Buffer = mFrameData;
-			frameUpdateInfo.CurrentPosition = getCurrentPosition();
-			frameUpdateInfo.FrameReady = true;
-			frameUpdateInfo.RegionChanged = false;
-
-			frameUpdateInfo.ScaleRotation00 = mScaleRotation00;
-			frameUpdateInfo.ScaleRotation01 = mScaleRotation01;
-			frameUpdateInfo.ScaleRotation10 = mScaleRotation10;
-			frameUpdateInfo.ScaleRotation11 = mScaleRotation11;
-
-			frameUpdateInfo.UOffset = mUOffset;
-			frameUpdateInfo.VOffset = mVOffset;
-
-			return frameUpdateInfo;
-		}
-
-		public FrameUpdateInfo updateFrameData(int destTexture)
-		{
-			synchronized(this)
-			{
-				// Copy surface texture to destination texture.
-				if (!copyFrameTexture(destTexture, null))
-				{
-					return null;
-				}
-			}
-
-			FrameUpdateInfo frameUpdateInfo = new FrameUpdateInfo();
-
-			frameUpdateInfo.Buffer = null;
-			frameUpdateInfo.CurrentPosition = getCurrentPosition();
-			frameUpdateInfo.FrameReady = true;
-			frameUpdateInfo.RegionChanged = false;
-
-			frameUpdateInfo.ScaleRotation00 = mScaleRotation00;
-			frameUpdateInfo.ScaleRotation01 = mScaleRotation01;
-			frameUpdateInfo.ScaleRotation10 = mScaleRotation10;
-			frameUpdateInfo.ScaleRotation11 = mScaleRotation11;
-
-			frameUpdateInfo.UOffset = mUOffset;
-			frameUpdateInfo.VOffset = mVOffset;
-
-			return frameUpdateInfo;
-		}
-
-		// Copy the surface texture to another texture, or to raw data.
-		// Note: copying to raw data creates a temporary FBO texture.
-		private boolean copyFrameTexture(int destTexture, java.nio.Buffer destData)
-		{
-			if (!mFrameAvailable)
-			{
-				// We only return fresh data when we generate it. At other
-				// time we return nothing to indicate that there was nothing
-				// new to return. The media player deals with this by keeping
-				// the last frame around and using that for rendering.
-				return false;
-			}
-			mFrameAvailable = false;
-			int current_frame_position = getCurrentPosition();
-			mLastFramePosition = current_frame_position;
-			if (null == mSurfaceTexture)
-			{
-				// Can't update if there's no surface to update into.
-				return false;
-			}
-
-			int[] glInt = new int[1];
-			boolean[] glBool = new boolean[1];
-
-			// Either use own context or save states
-			boolean previousBlend=false, previousCullFace=false, previousScissorTest=false, previousStencilTest=false, previousDepthTest=false, previousDither=false;
-			int previousFBO=0, previousVBO=0, previousMinFilter=0, previousMagFilter=0;
-			int[] previousViewport = new int[4];
-			if (mUseOwnContext)
-			{
-				// Received reports of these not being preserved when changing contexts
-				GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-				GLES20.glGetTexParameteriv(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, glInt, 0);
-				previousMinFilter = glInt[0];
-				GLES20.glGetTexParameteriv(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, glInt, 0);
-				previousMagFilter = glInt[0];
-
-				saveContext();
-				makeCurrent();
-			}
-			else
-			{
-				// Clear gl errors as they can creep in from the UE4 renderer.
-				GLES20.glGetError();
-
-				previousBlend = GLES20.glIsEnabled(GLES20.GL_BLEND);
-				previousCullFace = GLES20.glIsEnabled(GLES20.GL_CULL_FACE);
-				previousScissorTest = GLES20.glIsEnabled(GLES20.GL_SCISSOR_TEST);
-				previousStencilTest = GLES20.glIsEnabled(GLES20.GL_STENCIL_TEST);
-				previousDepthTest = GLES20.glIsEnabled(GLES20.GL_DEPTH_TEST);
-				previousDither = GLES20.glIsEnabled(GLES20.GL_DITHER);
-				GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, glInt, 0);
-				previousFBO = glInt[0];
-				GLES20.glGetIntegerv(GLES20.GL_ARRAY_BUFFER_BINDING, glInt, 0);
-				previousVBO = glInt[0];
-				GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, previousViewport, 0);
-
-				GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-				GLES20.glGetTexParameteriv(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, glInt, 0);
-				previousMinFilter = glInt[0];
-				GLES20.glGetTexParameteriv(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, glInt, 0);
-				previousMagFilter = glInt[0];
-
-				glVerify("save state");
-			}
-
-			// Get the latest video texture frame.
-			mSurfaceTexture.updateTexImage();
-
-			mSurfaceTexture.getTransformMatrix(mTransformMatrix);
-
-			int degrees = (GameActivity.Get().getCurrentDeviceRotationDegree() + CameraRotationOffset) % 360;
-			if (degrees == 0) {
-				mScaleRotation00 = mTransformMatrix[1];
-				mScaleRotation01 = mTransformMatrix[5];
-				mScaleRotation10 = -mTransformMatrix[0];
-				mScaleRotation11 = -mTransformMatrix[4];
-				mUOffset = mTransformMatrix[13];
-				mVOffset = 1.0f - mTransformMatrix[12];
-				if (CameraId == iBackId)
-				{
-					mScaleRotation00 = -mScaleRotation00;
-					mScaleRotation01 = -mScaleRotation01;
-					mUOffset = 1.0f - mUOffset;
-				}
-			}
-			else if (degrees == 90) {
-				mScaleRotation00 = mTransformMatrix[0];
-				mScaleRotation01 = mTransformMatrix[4];
-				mScaleRotation10 = mTransformMatrix[1];
-				mScaleRotation11 = mTransformMatrix[5];
-				mUOffset = mTransformMatrix[12];
-				mVOffset = mTransformMatrix[13];
-				if (CameraId == iFrontId)
-				{
-					mScaleRotation00 = -mScaleRotation00;
-					mScaleRotation01 = -mScaleRotation01;
-					mUOffset = 1.0f - mUOffset;
-				}
-				mScaleRotation10 = -mScaleRotation10;
-				mScaleRotation11 = -mScaleRotation11;
-				mVOffset = 1.0f - mVOffset;
-			}
-			else if (degrees == 180) {
-				mScaleRotation00 = mTransformMatrix[1];
-				mScaleRotation01 = mTransformMatrix[5];
-				mScaleRotation10 = mTransformMatrix[0];
-				mScaleRotation11 = mTransformMatrix[4];
-				mUOffset = mTransformMatrix[13];
-				mVOffset = mTransformMatrix[12];
-				if (CameraId == iFrontId)
-				{
-					mScaleRotation00 = -mScaleRotation00;
-					mScaleRotation01 = -mScaleRotation01;
-					mUOffset = 1.0f - mUOffset;
-				}
-			}
-			else {
-				mScaleRotation00 = mTransformMatrix[0];
-				mScaleRotation01 = mTransformMatrix[4];
-				mScaleRotation10 = mTransformMatrix[1];
-				mScaleRotation11 = mTransformMatrix[5];
-				mUOffset = mTransformMatrix[12];
-				mVOffset = mTransformMatrix[13];
-				if (CameraId == iBackId)
-				{
-					mScaleRotation00 = -mScaleRotation00;
-					mScaleRotation01 = -mScaleRotation01;
-					mUOffset = 1.0f - mUOffset;
-				}
-			}
-
-			if (null != destData)
-			{
-				// Rewind data so that we can write to it.
-				destData.position(0);
-			}
-
-			if (!mUseOwnContext)
-			{
-				GLES20.glDisable(GLES20.GL_BLEND);
-				GLES20.glDisable(GLES20.GL_CULL_FACE);
-				GLES20.glDisable(GLES20.GL_SCISSOR_TEST);
-				GLES20.glDisable(GLES20.GL_STENCIL_TEST);
-				GLES20.glDisable(GLES20.GL_DEPTH_TEST);
-				GLES20.glDisable(GLES20.GL_DITHER);
-				GLES20.glColorMask(true,true,true,true);
-
-				glVerify("reset state");
-			}
-
-			GLES20.glViewport(0, 0, mTextureWidth, mTextureHeight);
-
-			glVerify("set viewport");
-
-			// Set-up FBO target texture..
-			int FBOTextureID = 0;
-			if (null != destData)
-			{
-				// Create temporary FBO for data copy.
-				GLES20.glGenTextures(1,glInt,0);
-				FBOTextureID = glInt[0];
-			}
-			else
-			{
-				// Use the given texture as the FBO.
-				FBOTextureID = destTexture;
-			}
-			// Set the FBO to draw into the texture one-to-one.
-			GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, FBOTextureID);
-			GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
-				GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST);
-			GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
-				GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST);
-			GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
-				GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
-			GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
-				GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-			// Create the temp FBO data if needed.
-			if (null != destData)
-			{
-				//int w = 1<<(32-Integer.numberOfLeadingZeros(mTextureWidth-1));
-				//int h = 1<<(32-Integer.numberOfLeadingZeros(mTextureHeight-1));
-				GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0,
-					GLES20.GL_RGBA,
-					mTextureWidth, mTextureHeight,
-					0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
-			}
-
-			glVerify("set-up FBO texture");
-
-			// Set to render to the FBO.
-			GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, mFBO);
-
-			GLES20.glFramebufferTexture2D(
-				GLES20.GL_FRAMEBUFFER,
-				GLES20.GL_COLOR_ATTACHMENT0,
-				GLES20.GL_TEXTURE_2D, FBOTextureID, 0);
-
-			// check status
-			int status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
-			if (status != GLES20.GL_FRAMEBUFFER_COMPLETE)
-			{
-				GameActivity.Log.warn("Failed to complete framebuffer attachment ("+status+")");
-			}
-
-			// The special shaders to render from the video texture.
-			GLES20.glUseProgram(mProgram);
-
-			// Set the mesh that renders the video texture.
-			UpdateVertexData();
-			GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, mBlitBuffer);
-			GLES20.glEnableVertexAttribArray(mPositionAttrib);
-			GLES20.glVertexAttribPointer(mPositionAttrib, 2, GLES20.GL_FLOAT, false,
-				TRIANGLE_VERTICES_DATA_STRIDE_BYTES, 0);
-			GLES20.glEnableVertexAttribArray(mTexCoordsAttrib);
-			GLES20.glVertexAttribPointer(mTexCoordsAttrib, 2, GLES20.GL_FLOAT, false,
-				TRIANGLE_VERTICES_DATA_STRIDE_BYTES,
-				TRIANGLE_VERTICES_DATA_UV_OFFSET*FLOAT_SIZE_BYTES);
-
-			glVerify("setup movie texture read");
-
-			GLES20.glClear( GLES20.GL_COLOR_BUFFER_BIT);
-
-			// connect 'VideoTexture' to video source texture (mTextureID).
-			// mTextureID is bound to GL_TEXTURE_EXTERNAL_OES in updateTexImage
-			GLES20.glUniform1i(mTextureUniform, 0);
-			GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-			GLES20.glBindTexture(GL_TEXTURE_EXTERNAL_OES, mTextureID);
-
-			// Draw the video texture mesh.
-			GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-
-			GLES20.glFlush();
-
-			// Read the FBO texture pixels into raw data.
-			if (null != destData)
-			{
-				GLES20.glReadPixels(
-					0, 0, mTextureWidth, mTextureHeight,
-					GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE,
-					destData);
-			}
-
-			glVerify("draw & read movie texture");
-
-			// Restore state and cleanup.
-			if (mUseOwnContext)
-			{
-				GLES20.glFramebufferTexture2D(
-					GLES20.GL_FRAMEBUFFER,
-					GLES20.GL_COLOR_ATTACHMENT0,
-					GLES20.GL_TEXTURE_2D, 0, 0);
-
-				if (null != destData && FBOTextureID > 0)
-				{
-					glInt[0] = FBOTextureID;
-					GLES20.glDeleteTextures(1, glInt, 0);
-				}
-
-				restoreContext();
-
-				// Restore previous texture filtering
-				GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, previousMinFilter);
-				GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, previousMagFilter);
-			}
-			else
-			{
-				GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, previousFBO);
-				if (null != destData && FBOTextureID > 0)
-				{
-					glInt[0] = FBOTextureID;
-					GLES20.glDeleteTextures(1, glInt, 0);
-				}
-				GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, previousVBO);
-
-				GLES20.glViewport(previousViewport[0], previousViewport[1],	previousViewport[2], previousViewport[3]);
-				if (previousBlend) GLES20.glEnable(GLES20.GL_BLEND);
-				if (previousCullFace) GLES20.glEnable(GLES20.GL_CULL_FACE);
-				if (previousScissorTest) GLES20.glEnable(GLES20.GL_SCISSOR_TEST);
-				if (previousStencilTest) GLES20.glEnable(GLES20.GL_STENCIL_TEST);
-				if (previousDepthTest) GLES20.glEnable(GLES20.GL_DEPTH_TEST);
-				if (previousDither) GLES20.glEnable(GLES20.GL_DITHER);
-
-				GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, previousMinFilter);
-				GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, previousMagFilter);
-
-				// invalidate cached state in RHI
-				GLES20.glDisableVertexAttribArray(mPositionAttrib);
-				GLES20.glDisableVertexAttribArray(mTexCoordsAttrib);
-				nativeClearCachedAttributeState(mPositionAttrib, mTexCoordsAttrib);
-			}
-
-			return true;
-		}
-
-		private void showGlError(String op, int error)
-		{
-			switch (error)
-			{
-				case GLES20.GL_INVALID_ENUM:						GameActivity.Log.error("CameraPlayer$BitmapRenderer: " + op + ": glGetError GL_INVALID_ENUM");  break;
-				case GLES20.GL_INVALID_OPERATION:					GameActivity.Log.error("CameraPlayer$BitmapRenderer: " + op + ": glGetError GL_INVALID_OPERATION");  break;
-				case GLES20.GL_INVALID_FRAMEBUFFER_OPERATION:		GameActivity.Log.error("CameraPlayer$BitmapRenderer: " + op + ": glGetError GL_INVALID_FRAMEBUFFER_OPERATION");  break;
-				case GLES20.GL_INVALID_VALUE:						GameActivity.Log.error("CameraPlayer$BitmapRenderer: " + op + ": glGetError GL_INVALID_VALUE");  break;
-				case GLES20.GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT:	GameActivity.Log.error("CameraPlayer$BitmapRenderer: " + op + ": glGetError GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT");  break;
-				case GLES20.GL_FRAMEBUFFER_INCOMPLETE_DIMENSIONS:	GameActivity.Log.error("CameraPlayer$BitmapRenderer: " + op + ": glGetError GL_FRAMEBUFFER_INCOMPLETE_DIMENSIONS");  break;
-				case GLES20.GL_FRAMEBUFFER_UNSUPPORTED:				GameActivity.Log.error("CameraPlayer$BitmapRenderer: " + op + ": glGetError GL_FRAMEBUFFER_UNSUPPORTED");  break;
-				case GLES20.GL_OUT_OF_MEMORY:						GameActivity.Log.error("CameraPlayer$BitmapRenderer: " + op + ": glGetError GL_OUT_OF_MEMORY");  break;
-				default:											GameActivity.Log.error("CameraPlayer$BitmapRenderer: " + op + ": glGetError " + error);
-			}
-		}
-
-		private void glVerify(String op)
-		{
-			int error;
-			while ((error = GLES20.glGetError()) != GLES20.GL_NO_ERROR)
-			{
-				showGlError(op, error);
-				throw new RuntimeException(op + ": glGetError " + error);
-			}
-		}
-
-		private void glWarn(String op)
-		{
-			int error;
-			while ((error = GLES20.glGetError()) != GLES20.GL_NO_ERROR)
-			{
-				showGlError(op, error);
-			}
-		}
-
-		public void release()
-		{
-			if (null != mSurface)
-			{
-				mSurface.release();
-				mSurface = null;
-			}
-			if (null != mSurfaceTexture)
-			{
-				mSurfaceTexture.release();
-				mSurfaceTexture = null;
-			}
-			int[] glInt = new int[1];
-			if (mBlitBuffer > 0)
-			{
-				glInt[0] = mBlitBuffer;
-				GLES20.glDeleteBuffers(1,glInt,0);
-				mBlitBuffer = -1;
-			}
-			if (mProgram > 0)
-			{
-				GLES20.glDeleteProgram(mProgram);
-				mProgram = -1;
-			}
-			if (mBlitVertexShaderID > 0)
-			{
-				GLES20.glDeleteShader(mBlitVertexShaderID);
-				mBlitVertexShaderID = -1;
-			}
-			if (mBlitFragmentShaderID > 0)
-			{
-				GLES20.glDeleteShader(mBlitFragmentShaderID);
-				mBlitFragmentShaderID = -1;
-			}
-			if (mFBO > 0)
-			{
-				glInt[0] = mFBO;
-				GLES20.glDeleteFramebuffers(1,glInt,0);
-				mFBO = -1;
-			}
-			if (mTextureID > 0)
-			{
-				glInt[0] = mTextureID;
-				GLES20.glDeleteTextures(1,glInt,0);
-				mTextureID = -1;
-			}
-			if (mEglSurface != EGL14.EGL_NO_SURFACE)
-			{
-				EGL14.eglDestroySurface(mEglDisplay, mEglSurface);
-				mEglSurface = EGL14.EGL_NO_SURFACE;
-			}
-			if (mEglContext != EGL14.EGL_NO_CONTEXT)
-			{
-				EGL14.eglDestroyContext(mEglDisplay, mEglContext);
-				mEglContext = EGL14.EGL_NO_CONTEXT;
-			}
-			if (mCreatedEGLDisplay)
-			{
-				EGL14.eglTerminate(mEglDisplay);
-				mEglDisplay = EGL14.EGL_NO_DISPLAY;
-				mCreatedEGLDisplay = false;	
-			}
-		}
-	};
-
-	public native void nativeClearCachedAttributeState(int PositionAttrib, int TexCoordsAttrib);
+		return null;
+	}
 
 	// ======================================================================================
 
@@ -1716,6 +1143,8 @@ public class CameraPlayer14
 	{
 		releaseOESTextureRenderer();
 
+		GameActivity.Log.debug("CameraPlayer - CREATE OESTextureRenderer, TextureId: " + OESTextureId);
+		
 		mOESTextureRenderer = new OESTextureRenderer(OESTextureId);
 		if (!mOESTextureRenderer.isValid())
 		{
@@ -1725,6 +1154,8 @@ public class CameraPlayer14
 		
 		// set this here as the size may have been set before the GL resources were created.
 		mOESTextureRenderer.setSize(getVideoWidth(),getVideoHeight());
+
+		mAutoStartPreview = true;
 
 		setVideoEnabled(true);
 		setAudioEnabled(true);
@@ -1737,17 +1168,6 @@ public class CameraPlayer14
 		{
 			mOESTextureRenderer.release();
 			mOESTextureRenderer = null;
-
-			if (null != mCamera)
-			{
-				try
-				{
-					mCamera.setPreviewTexture(null);
-				}
-				catch (IOException e)
-				{
-				}
-			}
 		}
 	}
 	
@@ -1757,7 +1177,7 @@ public class CameraPlayer14
 		{
 			if (!CreateOESTextureRenderer(externalTextureId))
 			{
-				GameActivity.Log.warn("updateVideoFrame failed to alloc mOESTextureRenderer ");
+				GameActivity.Log.warn("CameraPlayer14: updateVideoFrame - failed to alloc mOESTextureRenderer");
 				reset();
 				return null;
 			}
@@ -1931,7 +1351,7 @@ public class CameraPlayer14
 				mScaleRotation11 = -mTransformMatrix[4];
 				mUOffset = mTransformMatrix[13];
 				mVOffset = 1.0f - mTransformMatrix[12];
-				if (CameraId == iBackId)
+				if (CameraId == CameraBackId)
 				{
 					mScaleRotation00 = -mScaleRotation00;
 					mScaleRotation01 = -mScaleRotation01;
@@ -1945,7 +1365,7 @@ public class CameraPlayer14
 				mScaleRotation11 = mTransformMatrix[5];
 				mUOffset = mTransformMatrix[12];
 				mVOffset = mTransformMatrix[13];
-				if (CameraId == iFrontId)
+				if (CameraId == CameraFrontId)
 				{
 					mScaleRotation00 = -mScaleRotation00;
 					mScaleRotation01 = -mScaleRotation01;
@@ -1962,7 +1382,7 @@ public class CameraPlayer14
 				mScaleRotation11 = mTransformMatrix[4];
 				mUOffset = mTransformMatrix[13];
 				mVOffset = mTransformMatrix[12];
-				if (CameraId == iFrontId)
+				if (CameraId == CameraFrontId)
 				{
 					mScaleRotation00 = -mScaleRotation00;
 					mScaleRotation01 = -mScaleRotation01;
@@ -1976,7 +1396,7 @@ public class CameraPlayer14
 				mScaleRotation11 = mTransformMatrix[5];
 				mUOffset = mTransformMatrix[12];
 				mVOffset = mTransformMatrix[13];
-				if (CameraId == iBackId)
+				if (CameraId == CameraBackId)
 				{
 					mScaleRotation00 = -mScaleRotation00;
 					mScaleRotation01 = -mScaleRotation01;
@@ -2050,7 +1470,7 @@ public class CameraPlayer14
 				VideoTracks[TrackIndex].FrameRate = track.FrameRate;
 				VideoTracks[TrackIndex].FrameRateLow = track.FrameRateLow;
 				VideoTracks[TrackIndex].FrameRateHigh = track.FrameRateHigh;
-//				GameActivity.Log.debug(TrackIndex + " (" + Index + ") Video: Mime=" + VideoTracks[TrackIndex].MimeType + ", Lang=" + VideoTracks[TrackIndex].Language + ", Width=" + VideoTracks[TrackIndex].Width + ", Height=" + VideoTracks[TrackIndex].Height + ", FrameRate=" + VideoTracks[TrackIndex].FrameRate);
+				//GameActivity.Log.debug(TrackIndex + "Video: Mime=" + VideoTracks[TrackIndex].MimeType + ", Lang=" + VideoTracks[TrackIndex].Language + ", Width=" + VideoTracks[TrackIndex].Width + ", Height=" + VideoTracks[TrackIndex].Height + ", FrameRate=" + VideoTracks[TrackIndex].FrameRate);
 				TrackIndex++;
 			}
 
@@ -2075,72 +1495,169 @@ public class CameraPlayer14
 		}
 
 		VideoTrackInfo[] VideoTracks = new VideoTrackInfo[0];
+		GameActivity.Log.error("CameraPlayer14: Empty video tracks.");
 
 		return VideoTracks;
 	}
 
 	// ======================================================================================
 
+	private static final SparseIntArray ORIENTATIONS = new SparseIntArray();
+
+	static {
+		ORIENTATIONS.append(Surface.ROTATION_0, 0);
+		ORIENTATIONS.append(Surface.ROTATION_90, 90);
+		ORIENTATIONS.append(Surface.ROTATION_180, 180);
+		ORIENTATIONS.append(Surface.ROTATION_270, 270);
+	}
+	
+	private int sensorToDeviceRotation(String cameraId, int deviceOrientation)
+	{
+		try
+		{
+			CameraCharacteristics cameraChar = mCameraManager.getCameraCharacteristics(cameraId);
+			int sensorOrientation = cameraChar.get(CameraCharacteristics.SENSOR_ORIENTATION);
+			// Get device orientation in degrees
+			deviceOrientation = ORIENTATIONS.get(deviceOrientation);
+			// Reverse device orientation for front-facing cameras
+			if (cameraChar.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT)
+			{
+				deviceOrientation = -deviceOrientation;
+			}
+			// Calculate desired JPEG orientation relative to camera orientation to make
+			// the image upright relative to the device orientation
+			return (sensorOrientation + deviceOrientation + 360) % 360;
+		}
+		catch (CameraAccessException e)
+		{
+			throw new RuntimeException(e);
+		}
+	}
+
 	public boolean takePicture(String Filename, int width, int height)
 	{
-		if (null == mCamera || CameraState != CameraStates.START)
+		synchronized (this)
 		{
-			return false;
+			if (null == mCamera || CameraState != CameraStates.START)
+			{
+				GameActivity.Log.error("CameraPlayer14: takePicture - Camera not ready!");
+				return false;
+			}
 		}
 
-		if (width != 0 && height != 0)
+		if (width <= 0 || height <= 0)
+		{
+			width = CameraWidth;
+			height = CameraHeight;
+			GameActivity.Log.warn("CameraPlayer14: takePicture - invalid width or height, using current camera size: " + width + "x" + height);
+		}
+
+		try
 		{
 			// find best matched picture size
-			Camera.Parameters param = mCamera.getParameters();
-			List<Camera.Size> pictureSizes = param.getSupportedPictureSizes();
-			if (pictureSizes.size() > 0)
+			int bestWidth = -1;
+			int bestHeight = -1;
+			CameraCharacteristics cameraChar = mCameraManager.getCameraCharacteristics(CameraId);
+			StreamConfigurationMap configs = cameraChar.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+			android.util.Size[] pictureSizes = configs.getOutputSizes(ImageFormat.JPEG);
+			if (pictureSizes.length > 0)
 			{
-				int bestWidth = -1;
-				int bestHeight = -1;
 				int bestScore = 0;
-				for (int index = 0; index < pictureSizes.size(); ++index)
+				for (int index = 0; index < pictureSizes.length; ++index)
 				{
-					Camera.Size camSize = pictureSizes.get(index);
-					GameActivity.Log.debug("takePicture: pictureSize " + index + ": " + camSize.width + " x " + camSize.height);
-					int diffWidth = camSize.width - width;
-					int diffHeight = camSize.height - height;
+					android.util.Size camSize = pictureSizes[index];
+					int diffWidth = camSize.getWidth() - width;
+					int diffHeight = camSize.getHeight() - height;
 					int score = diffWidth * diffWidth + diffHeight * diffHeight;
 					if (bestWidth == -1 || score < bestScore)
 					{
-						bestWidth = camSize.width;
-						bestHeight = camSize.height;
+						bestWidth = camSize.getWidth();
+						bestHeight = camSize.getHeight();
 						bestScore = score;
 					}
 				}
-				GameActivity.Log.debug("takePicture: using " + bestWidth + " x " + bestHeight);
-				param.setPictureSize(bestWidth, bestHeight);
-				mCamera.setParameters(param);
+				GameActivity.Log.debug("CameraPlayer14: takePicture - final size: " + bestWidth + " x " + bestHeight);
 			}
-		}
-		
-		final String OutFilename = Filename;
-		mCamera.takePicture(null, null, new Camera.PictureCallback()
+			else
+			{
+				bestWidth = width;
+				bestHeight = height;
+			}
+
+			stopPreview();
+
+			final ImageReader.OnImageAvailableListener readerListener = reader -> {
+				Image image = reader.acquireNextImage();
+				ByteBuffer buffer = image.getPlanes()[0].getBuffer();
+				byte[] bytes = new byte[buffer.capacity()];
+				buffer.get(bytes);
+				try
+				{
+					FileOutputStream outStream = new FileOutputStream(Filename);
+					outStream.write(bytes);
+					outStream.close();
+				}
+				catch (IOException e)
+				{
+					throw new RuntimeException(e);
+				}
+				finally
+				{
+					image.close();
+				}
+			};
+
+			ImageReader reader = ImageReader.newInstance(bestWidth, bestHeight, ImageFormat.JPEG, 1);
+			reader.setOnImageAvailableListener(readerListener, mBackgroundHandler);
+
+			CaptureRequest.Builder captureRequestBuilder = mCamera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+			captureRequestBuilder.addTarget(reader.getSurface());
+			captureRequestBuilder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
+			int rotation = GameActivity.Get().getDisplay().getRotation();
+			int totalRotation = sensorToDeviceRotation(CameraId, rotation);
+			captureRequestBuilder.set(CaptureRequest.JPEG_ORIENTATION, totalRotation);			
+
+			final CameraCaptureSession.CaptureCallback captureListener = new CameraCaptureSession.CaptureCallback()
 			{
 				@Override
-				public void onPictureTaken(byte[] data, Camera camera) {
-					FileOutputStream outStream = null;
-					try {
-						outStream = new FileOutputStream(OutFilename);
-						outStream.write(data);
-						outStream.close();
-					}
-					catch (FileNotFoundException e) {
-						e.printStackTrace();
-					}
-					catch (IOException e) {
-						e.printStackTrace();
-					}
-					finally {
+				public void onCaptureCompleted(CameraCaptureSession session, CaptureRequest request, TotalCaptureResult result)
+				{
+					super.onCaptureCompleted(session, request, result);
+					synchronized (this)
+					{
+						CameraState = CameraStates.PAUSE;
+						mCameraCaptureSession = null;
+						setVideoEnabled(true);
 					}
 				}
-			});
-		CameraState = CameraStates.PAUSE;
-		
+			};
+
+			List<Surface> outputSurfaces = new ArrayList<Surface>(1);
+			outputSurfaces.add(reader.getSurface());
+			mCamera.createCaptureSession(outputSurfaces, new CameraCaptureSession.StateCallback()
+			{
+				@Override
+				public void onConfigured(CameraCaptureSession session)
+				{
+					try
+					{
+						session.capture(captureRequestBuilder.build(), captureListener, mBackgroundHandler);
+					}
+					catch (CameraAccessException e)
+					{
+						e.printStackTrace();
+					}
+				}
+
+				@Override
+				public void onConfigureFailed(CameraCaptureSession session) {}
+			}, mBackgroundHandler);
+		}
+		catch (CameraAccessException e)
+		{
+			throw new RuntimeException(e);
+		}
+
 		return true;
 	}
 }

@@ -618,7 +618,8 @@ void VYUConvertPS(
 	float2 InUV : TEXCOORD0,
 	out float4 OutColor : SV_Target0)
 {
-	float2 ScaledUV = InUV * VYUConvertUB.UVScale;
+	float2 RotatedUV = float2(dot(InUV, VYUConvertUB.UVRotation.xy), dot(InUV, VYUConvertUB.UVRotation.zw)) + VYUConvertUB.UVRotOffsetAndScale.xy;
+	float2 ScaledUV = RotatedUV * VYUConvertUB.UVRotOffsetAndScale.zw;
 	float3 YUV = VYUConvertUB.Texture.Sample(VYUConvertUB.Sampler, ScaledUV).gbr;
 
 	// Output with solid alpha

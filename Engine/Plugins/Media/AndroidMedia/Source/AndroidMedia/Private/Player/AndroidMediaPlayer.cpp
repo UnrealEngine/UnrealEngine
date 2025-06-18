@@ -849,7 +849,16 @@ void FAndroidMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan /*Timecode*/)
 			ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
 				[Params](FRHICommandListImmediate& RHICmdList)
 				{
-					DoUpdateMediaFrameDataMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.Samples, Params.VideoSample);
+					if (IsRunningRHIInSeparateThread())
+					{
+						new (RHICmdList.AllocCommand<FRHICommandUpdateMediaFrameDataMediaSample>()) FRHICommandUpdateMediaFrameDataMediaSample(Params.JavaMediaPlayerPtr, Params.Samples, Params.VideoSample);
+						// wait for DoUpdateExternalMediaSampleExecute to complete.
+						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+					}
+					else
+					{
+						DoUpdateMediaFrameDataMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.Samples, Params.VideoSample);
+					}
 				});
 		}
 	}
@@ -937,7 +946,7 @@ void FAndroidMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan /*Timecode*/)
 			{
 				if (IsRunningRHIInSeparateThread())
 				{
-					new (RHICmdList.AllocCommand<FRHICommandUpdateHardwareBufferMediaSample>()) FRHICommandUpdateHardwareBufferMediaSample(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample);
+					new (RHICmdList.AllocCommand<FRHICommandUpdateMediaFrameDataMediaSample>()) FRHICommandUpdateMediaFrameDataMediaSample(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample);
 				}
 				else
 				{

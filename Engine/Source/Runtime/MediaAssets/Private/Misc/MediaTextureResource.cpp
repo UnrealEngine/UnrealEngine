@@ -1480,22 +1480,28 @@ void FMediaTextureResource::CopySample(FRHICommandListImmediate& RHICmdList, con
 		}
 		else
 		{
-			// Copy sample data (from CPU mem) to output render target
-			const FIntPoint SampleDim = Sample->GetDim();
-			const uint8* Data = (const uint8*)Sample->GetBuffer();
-			const FPixelFormatInfo& FormatInfo = GPixelFormats[MediaTextureResourceHelpers::GetPixelFormat(Sample)];
-
-			for (uint8 MipLevel = 0; MipLevel < SampleNumMips; ++MipLevel)
+			IMediaTextureSampleConverter::FConversionHints Hints;
+			Hints.NumMips = NumMips;
+			IMediaTextureSampleConverter* Converter = Sample->GetMediaTextureSampleConverter();
+			if (!Converter || !Converter->Convert(RHICmdList, RenderTargetTextureRHI, Hints))
 			{
-				uint32 Width = SampleDim.X >> MipLevel;
-				uint32 Height = SampleDim.Y >> MipLevel;
-				uint32 Stride = Sample->GetStride() >> MipLevel;
+				// Copy sample data (from CPU mem) to output render target
+				const FIntPoint SampleDim = Sample->GetDim();
+				const uint8* Data = (const uint8*)Sample->GetBuffer();
+				const FPixelFormatInfo& FormatInfo = GPixelFormats[MediaTextureResourceHelpers::GetPixelFormat(Sample)];
 
-				FUpdateTextureRegion2D Region(0, 0, 0, 0, Width, Height);
-				RHIUpdateTexture2D(RenderTargetTextureRHI, MipLevel, Region, Stride, Data);
-				
-				uint32 HeightUnit = (Height + FormatInfo.BlockSizeY - 1) / FormatInfo.BlockSizeY;
-				Data += Stride * HeightUnit;
+				for (uint8 MipLevel = 0; MipLevel < SampleNumMips; ++MipLevel)
+				{
+					uint32 Width = SampleDim.X >> MipLevel;
+					uint32 Height = SampleDim.Y >> MipLevel;
+					uint32 Stride = Sample->GetStride() >> MipLevel;
+
+					FUpdateTextureRegion2D Region(0, 0, 0, 0, Width, Height);
+					RHIUpdateTexture2D(RenderTargetTextureRHI, MipLevel, Region, Stride, Data);
+
+					uint32 HeightUnit = (Height + FormatInfo.BlockSizeY - 1) / FormatInfo.BlockSizeY;
+					Data += Stride * HeightUnit;
+				}
 			}
 
 			// Make sure resource is in SRV mode again

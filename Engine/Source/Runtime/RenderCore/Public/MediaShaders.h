@@ -740,5 +740,8 @@ public:
 		: FGlobalShader(Initializer)
 	{ }
 
-	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> VYUTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> VYUTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, 
+		MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None,
+		const FLinearColor& UVRotation = FLinearColor(1.0f, 0.0f, 0.0f, 1.0f),
+		const FLinearColor& UVRotOffset = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
 };

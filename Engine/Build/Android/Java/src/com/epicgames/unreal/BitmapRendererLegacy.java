@@ -31,6 +31,7 @@ class BitmapRendererLegacy implements BitmapRenderer, SurfaceTexture.OnFrameAvai
     private boolean mUseOwnContext = true;
     private boolean mVulkanRenderer = false;
     private boolean mSwizzlePixels = false;
+	private boolean mCorrectUV = false;
 
     private int GL_TEXTURE_EXTERNAL_OES = 0x8D65;
 
@@ -45,10 +46,11 @@ class BitmapRendererLegacy implements BitmapRenderer, SurfaceTexture.OnFrameAvai
 
     private boolean mCreatedEGLDisplay = false;
 
-    public BitmapRendererLegacy(boolean swizzlePixels, boolean isVulkan)
+    public BitmapRendererLegacy(boolean swizzlePixels, boolean isVulkan, boolean correctUV)
     {
         mSwizzlePixels = swizzlePixels;
         mVulkanRenderer = isVulkan;
+		mCorrectUV = correctUV;
 
         mEglSurface = EGL14.EGL_NO_SURFACE;
         mEglContext = EGL14.EGL_NO_CONTEXT;
@@ -543,29 +545,32 @@ class BitmapRendererLegacy implements BitmapRenderer, SurfaceTexture.OnFrameAvai
 
         mSurfaceTexture.getTransformMatrix(mTransformMatrix);
 
-        float UMin = mTransformMatrix[12];
-        float UMax = UMin + mTransformMatrix[0];
-        float VMin = mTransformMatrix[13];
-        float VMax = VMin + mTransformMatrix[5];
+		if (mCorrectUV)
+		{
+			float UMin = mTransformMatrix[12];
+			float UMax = UMin + mTransformMatrix[0];
+			float VMin = mTransformMatrix[13];
+			float VMax = VMin + mTransformMatrix[5];
 
-        if (mTriangleVerticesData[2] != UMin ||
-                mTriangleVerticesData[6] != UMax ||
-                mTriangleVerticesData[11] != VMin ||
-                mTriangleVerticesData[3] != VMax)
-        {
-            //GameActivity.Log.debug("Matrix:");
-            //GameActivity.Log.debug(mTransformMatrix[0] + " " + mTransformMatrix[1] + " " + mTransformMatrix[2] + " " + mTransformMatrix[3]);
-            //GameActivity.Log.debug(mTransformMatrix[4] + " " + mTransformMatrix[5] + " " + mTransformMatrix[6] + " " + mTransformMatrix[7]);
-            //GameActivity.Log.debug(mTransformMatrix[8] + " " + mTransformMatrix[9] + " " + mTransformMatrix[10] + " " + mTransformMatrix[11]);
-            //GameActivity.Log.debug(mTransformMatrix[12] + " " + mTransformMatrix[13] + " " + mTransformMatrix[14] + " " + mTransformMatrix[15]);
-            mTriangleVerticesData[ 2] = mTriangleVerticesData[10] = UMin;
-            mTriangleVerticesData[ 6] = mTriangleVerticesData[14] = UMax;
-            mTriangleVerticesData[11] = mTriangleVerticesData[15] = VMin;
-            mTriangleVerticesData[ 3] = mTriangleVerticesData[ 7] = VMax;
-            mTriangleVerticesDirty = true;
-            //GameActivity.Log.debug("U = " + mTriangleVerticesData[2] + ", " + mTriangleVerticesData[6]);
-            //GameActivity.Log.debug("V = " + mTriangleVerticesData[11] + ", " + mTriangleVerticesData[3]);
-        }
+			if (mTriangleVerticesData[2] != UMin ||
+					mTriangleVerticesData[6] != UMax ||
+					mTriangleVerticesData[11] != VMin ||
+					mTriangleVerticesData[3] != VMax)
+			{
+				//GameActivity.Log.debug("Matrix:");
+				//GameActivity.Log.debug(mTransformMatrix[0] + " " + mTransformMatrix[1] + " " + mTransformMatrix[2] + " " + mTransformMatrix[3]);
+				//GameActivity.Log.debug(mTransformMatrix[4] + " " + mTransformMatrix[5] + " " + mTransformMatrix[6] + " " + mTransformMatrix[7]);
+				//GameActivity.Log.debug(mTransformMatrix[8] + " " + mTransformMatrix[9] + " " + mTransformMatrix[10] + " " + mTransformMatrix[11]);
+				//GameActivity.Log.debug(mTransformMatrix[12] + " " + mTransformMatrix[13] + " " + mTransformMatrix[14] + " " + mTransformMatrix[15]);
+				mTriangleVerticesData[ 2] = mTriangleVerticesData[10] = UMin;
+				mTriangleVerticesData[ 6] = mTriangleVerticesData[14] = UMax;
+				mTriangleVerticesData[11] = mTriangleVerticesData[15] = VMin;
+				mTriangleVerticesData[ 3] = mTriangleVerticesData[ 7] = VMax;
+				mTriangleVerticesDirty = true;
+				//GameActivity.Log.debug("U = " + mTriangleVerticesData[2] + ", " + mTriangleVerticesData[6]);
+				//GameActivity.Log.debug("V = " + mTriangleVerticesData[11] + ", " + mTriangleVerticesData[3]);
+			}
+		}
 
         if (null != destData)
         {

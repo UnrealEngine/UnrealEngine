@@ -22,6 +22,13 @@ static jfieldID FindField(JNIEnv* JEnv, jclass Class, const ANSICHAR* FieldName,
 	return Field;
 }
 
+bool AndroidEnableCameraPlayerBRIR = true;
+static FAutoConsoleVariableRef CVarAndroidEnableCameraPlayerBRIR(
+	TEXT("Android.EnableCameraPlayerBRIR"),
+	AndroidEnableCameraPlayerBRIR,
+	TEXT("Determines how the Android Camera Player handles video frame data. True for using ImageReader/HardwareBuffer. False for copying data through the CPU memory. (Default: true)"),
+	ECVF_Default);
+
 FJavaAndroidCameraPlayer::FJavaAndroidCameraPlayer(bool swizzlePixels, bool vulkanRenderer)
 	: FJavaClassObject(GetClassName(), "(ZZ)V", swizzlePixels, vulkanRenderer)
 	, GetDurationMethod(GetClassMethod("getDuration", "()I"))
@@ -33,10 +40,9 @@ FJavaAndroidCameraPlayer::FJavaAndroidCameraPlayer(bool swizzlePixels, bool vulk
 	, IsPreparedMethod(GetClassMethod("isPrepared", "()Z"))
 	, SetDataSourceURLMethod(GetClassMethod("setDataSourceURL", "(Ljava/lang/String;)Z"))
 	, GetDataSourceURLMethod(GetClassMethod("getDataSourceURL", "()Ljava/lang/String;"))
-	, PrepareMethod(GetClassMethod("prepare", "()V"))
-	, PrepareAsyncMethod(GetClassMethod("prepareAsync", "()V"))
 	, SeekToMethod(GetClassMethod("seekTo", "(I)V"))
 	, SetLoopingMethod(GetClassMethod("setLooping", "(Z)V"))
+	, OpenCameraMethod(GetClassMethod("openCamera", "()Z"))
 	, ReleaseMethod(GetClassMethod("release", "()V"))
 	, GetVideoHeightMethod(GetClassMethod("getVideoHeight", "()I"))
 	, GetVideoWidthMethod(GetClassMethod("getVideoWidth", "()I"))
@@ -55,6 +61,8 @@ FJavaAndroidCameraPlayer::FJavaAndroidCameraPlayer(bool swizzlePixels, bool vulk
 	, GetExternalTextureIdMethod(GetClassMethod("getExternalTextureId", "()I"))
 	, UpdateVideoFrameMethod(GetClassMethod("updateVideoFrame", "(I)Lcom/epicgames/unreal/CameraPlayer14$FrameUpdateInfo;"))
 	, TakePictureMethod(GetClassMethod("takePicture", "(Ljava/lang/String;II)Z"))
+	, SetUsingBitmapRendererImageReaderMethod(GetClassMethod("setUsingBitmapRendererImageReader", "(Z)V"))
+	, GetVideoLastMediaFrameDataMethod(GetClassMethod("getVideoLastMediaFrameData", "()Lcom/epicgames/unreal/CameraPlayer14$FrameUpdateInfo;"))
 {
 	VideoTexture = nullptr;
 	bVideoTextureValid = false;
@@ -77,6 +85,9 @@ FJavaAndroidCameraPlayer::FJavaAndroidCameraPlayer(bool swizzlePixels, bool vulk
 		SelectTrackMethod = GetClassMethod("selectTrack", "(I)V");
 	}
 
+	BRSelection = BitmapRendererSelection::Unknown;
+	UsingVulkanRenderer = vulkanRenderer && FAndroidMisc::ShouldUseVulkan();
+
 	JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
 
 	// get field IDs for FrameUpdateInfo class members
@@ -91,6 +102,7 @@ FJavaAndroidCameraPlayer::FJavaAndroidCameraPlayer(bool swizzlePixels, bool vulk
 	FrameUpdateInfo_ScaleRotation11 = FindField(JEnv, FrameUpdateInfoClass, "ScaleRotation11", "F", false);
 	FrameUpdateInfo_UOffset = FindField(JEnv, FrameUpdateInfoClass, "UOffset", "F", false);
 	FrameUpdateInfo_VOffset = FindField(JEnv, FrameUpdateInfoClass, "VOffset", "F", false);
+	FrameUpdateInfo_BRFrameData = FindField(JEnv, FrameUpdateInfoClass, "BRFrameData", "Lcom/epicgames/unreal/BitmapRenderer$FrameData;", false);
 
 	// get field IDs for AudioTrackInfo class members
 	AudioTrackInfoClass = FAndroidApplication::FindJavaClassGlobalRef("com/epicgames/unreal/CameraPlayer14$AudioTrackInfo");
@@ -249,6 +261,11 @@ void FJavaAndroidCameraPlayer::SetLooping(bool Looping)
 	CallMethod<void>(SetLoopingMethod, Looping);
 }
 
+bool FJavaAndroidCameraPlayer::RestoreCamera()
+{
+	return CallMethod<bool>(OpenCameraMethod);
+}
+
 void FJavaAndroidCameraPlayer::Release()
 {
 	CallMethod<void>(ReleaseMethod);
@@ -279,8 +296,41 @@ void FJavaAndroidCameraPlayer::SetAudioEnabled(bool enabled /*= true*/)
 	CallMethod<void>(SetAudioEnabledMethod, enabled);
 }
 
+void FJavaAndroidCameraPlayer::UpdateScaleRotationOffset()
+{
+	static TMap<EDeviceScreenOrientation, const FVector2f/*X->Sin, Y->Cos*/> OrientationFactorsMap;
+	if (OrientationFactorsMap.IsEmpty())
+	{
+		OrientationFactorsMap.Add(EDeviceScreenOrientation::Portrait, FVector2f(-1.0f, 0.0f));
+		OrientationFactorsMap.Add(EDeviceScreenOrientation::PortraitUpsideDown, FVector2f(1.0f, 0.0f));
+		OrientationFactorsMap.Add(EDeviceScreenOrientation::LandscapeRight, FVector2f(0.0f, -1.0f));
+		OrientationFactorsMap.Add(EDeviceScreenOrientation::LandscapeLeft, FVector2f(0.0f, 1.0f));
+	}
+
+	EDeviceScreenOrientation DeviceOrientation = FAndroidMisc::GetDeviceOrientation();
+	const FVector2f* SinCos = OrientationFactorsMap.Find(DeviceOrientation);
+	if (SinCos != nullptr)
+	{
+		ScaleRotation.Set(SinCos->Y, -SinCos->X, SinCos->X, SinCos->Y);
+		FVector2f TranslationOffset(-0.5f, -0.5f);
+		Offset.X = TranslationOffset.Dot(FVector2f(ScaleRotation.X, ScaleRotation.Y)) - TranslationOffset.X;
+		Offset.Y = TranslationOffset.Dot(FVector2f(ScaleRotation.Z, ScaleRotation.W)) - TranslationOffset.Y;
+		Offset.Z = Offset.W = 0.0f;
+	}
+	else
+	{
+		ScaleRotation.Set(1.0f, 0.0f, 0.0f, 1.0f);
+		Offset.Set(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+}
+
 bool FJavaAndroidCameraPlayer::GetVideoLastFrameData(void* & outPixels, int64 & outCount, int32 *CurrentPosition, bool *bRegionChanged)
 {
+	if (IsUsingBitmapRendererImageReader())
+	{
+		return false;
+	}
+
 	// This can return an exception in some cases
 	JNIEnv*	JEnv = FAndroidApplication::GetJavaEnv();
 	auto Result = NewScopedJavaObject(JEnv, JEnv->CallObjectMethod(Object, GetVideoLastFrameDataMethod.Method));
@@ -304,12 +354,8 @@ bool FJavaAndroidCameraPlayer::GetVideoLastFrameData(void* & outPixels, int64 & 
 		*CurrentPosition = (int32)JEnv->GetIntField(*Result, FrameUpdateInfo_CurrentPosition);
 		bool bFrameReady = (bool)JEnv->GetBooleanField(*Result, FrameUpdateInfo_FrameReady);
 		*bRegionChanged = (bool)JEnv->GetBooleanField(*Result, FrameUpdateInfo_RegionChanged);
-		ScaleRotation.X = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation00);
-		ScaleRotation.Y = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation01);
-		ScaleRotation.Z = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation10);
-		ScaleRotation.W = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation11);
-		Offset.X = (float)JEnv->GetFloatField(*Result, FrameUpdateInfo_UOffset);
-		Offset.Y = (float)JEnv->GetFloatField(*Result, FrameUpdateInfo_VOffset);
+
+		UpdateScaleRotationOffset();
 
 		outPixels = JEnv->GetDirectBufferAddress(*buffer);
 		outCount = JEnv->GetDirectBufferCapacity(*buffer);
@@ -318,6 +364,83 @@ bool FJavaAndroidCameraPlayer::GetVideoLastFrameData(void* & outPixels, int64 & 
 	}
 	
 	return false;
+}
+
+/** This function has to be called before calling any GetVideoLastXXXXXXX() functions */
+void FJavaAndroidCameraPlayer::SelectBitmapRenderer()
+{
+	if (BRSelection == BitmapRendererSelection::Unknown)
+	{
+		if (UsingVulkanRenderer)
+		{
+			if (AndroidEnableCameraPlayerBRIR && FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded())
+			{
+				BRSelection = BitmapRendererSelection::ImageReader;
+			}
+			else
+			{
+				BRSelection = BitmapRendererSelection::Legacy;
+			}
+		}
+		else
+		{
+			if (AndroidEnableCameraPlayerBRIR)
+			{
+				BRSelection = BitmapRendererSelection::ImageReader;
+			}
+			else
+			{
+				BRSelection = BitmapRendererSelection::Legacy;
+			}
+		}
+
+		JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
+		JEnv->CallVoidMethod(Object, SetUsingBitmapRendererImageReaderMethod.Method, (BRSelection == BitmapRendererSelection::ImageReader));
+	}
+}
+
+bool FJavaAndroidCameraPlayer::IsUsingBitmapRendererImageReader()
+{
+	SelectBitmapRenderer();
+	return (BRSelection == BitmapRendererSelection::ImageReader);
+}
+
+jobject FJavaAndroidCameraPlayer::GetVideoLastMediaFrameData(int32& CurrentPosition, bool& bRegionChanged)
+{
+	bRegionChanged = false;
+
+	if (!IsUsingBitmapRendererImageReader())
+	{
+		return nullptr;
+	}
+
+	JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
+	jobject FrameData = JEnv->CallObjectMethod(Object, GetVideoLastMediaFrameDataMethod.Method);
+	auto FrameUpdateInfo = NewScopedJavaObject(JEnv, FrameData);
+	if (JEnv->ExceptionCheck())
+	{
+		JEnv->ExceptionDescribe();
+		JEnv->ExceptionClear();
+		return nullptr;
+	}
+
+	if (FrameUpdateInfo)
+	{
+		jobject BRFrameData = JEnv->GetObjectField(*FrameUpdateInfo, FrameUpdateInfo_BRFrameData);
+		if (BRFrameData)
+		{
+			CurrentPosition = (int32)JEnv->GetIntField(*FrameUpdateInfo, FrameUpdateInfo_CurrentPosition);
+			bool bFrameReady = (bool)JEnv->GetBooleanField(*FrameUpdateInfo, FrameUpdateInfo_FrameReady);
+			bRegionChanged = (bool)JEnv->GetBooleanField(*FrameUpdateInfo, FrameUpdateInfo_RegionChanged);
+
+			UpdateScaleRotationOffset();
+
+			jobject GlobalBRFrameData = FAndroidApplication::GetJavaEnv()->NewGlobalRef(BRFrameData);
+			return GlobalBRFrameData;
+		}
+	}
+
+	return nullptr;
 }
 
 void FJavaAndroidCameraPlayer::Start()
@@ -364,18 +487,19 @@ bool FJavaAndroidCameraPlayer::UpdateVideoFrame(int32 ExternalTextureId, int32 *
 	*CurrentPosition = (int32)JEnv->GetIntField(*Result, FrameUpdateInfo_CurrentPosition);
 	bool bFrameReady = (bool)JEnv->GetBooleanField(*Result, FrameUpdateInfo_FrameReady);
 	*bRegionChanged = (bool)JEnv->GetBooleanField(*Result, FrameUpdateInfo_RegionChanged);
-	ScaleRotation.X = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation00);
-	ScaleRotation.Y = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation01);
-	ScaleRotation.Z = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation10);
-	ScaleRotation.W = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation11);
-	Offset.X = (float)JEnv->GetFloatField(*Result, FrameUpdateInfo_UOffset);
-	Offset.Y = (float)JEnv->GetFloatField(*Result, FrameUpdateInfo_VOffset);
+
+	UpdateScaleRotationOffset();
 
 	return bFrameReady;
 }
 
 bool FJavaAndroidCameraPlayer::GetVideoLastFrame(int32 destTexture)
 {
+	if (IsUsingBitmapRendererImageReader())
+	{
+		return false;
+	}
+
 	// This can return an exception in some cases
 	JNIEnv*	JEnv = FAndroidApplication::GetJavaEnv();
 	auto Result = NewScopedJavaObject(JEnv, JEnv->CallObjectMethod(Object, GetVideoLastFrameMethod.Method, destTexture));
@@ -392,12 +516,8 @@ bool FJavaAndroidCameraPlayer::GetVideoLastFrame(int32 destTexture)
 	}
 
 	bool bFrameReady = (bool)JEnv->GetBooleanField(*Result, FrameUpdateInfo_FrameReady);
-	ScaleRotation.X = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation00);
-	ScaleRotation.Y = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation01);
-	ScaleRotation.Z = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation10);
-	ScaleRotation.W = (float)(float)JEnv->GetFloatField(*Result, FrameUpdateInfo_ScaleRotation11);
-	Offset.X = (float)JEnv->GetFloatField(*Result, FrameUpdateInfo_UOffset);
-	Offset.Y = (float)JEnv->GetFloatField(*Result, FrameUpdateInfo_VOffset);
+
+	UpdateScaleRotationOffset();
 	
 	return bFrameReady;
 }

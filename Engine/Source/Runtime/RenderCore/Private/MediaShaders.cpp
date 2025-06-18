@@ -973,7 +973,8 @@ SHADER_PARAMETER(FMatrix44f, ColorTransform)
 SHADER_PARAMETER(FMatrix44f, CSTransform)
 SHADER_PARAMETER(uint32, EOTF)
 SHADER_PARAMETER(uint32, ToneMapMethod)
-SHADER_PARAMETER(FVector2f, UVScale)
+SHADER_PARAMETER(FLinearColor, UVRotation)
+SHADER_PARAMETER(FLinearColor, UVRotOffsetAndScale)
 SHADER_PARAMETER_TEXTURE(Texture2D, Texture)
 SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
@@ -982,7 +983,8 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FVYUConvertUB, "VYUConvertUB");
 IMPLEMENT_SHADER_TYPE(, FVYUConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("VYUConvertPS"), SF_Pixel);
 
 
-void FVYUConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> VYUTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod)
+void FVYUConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> VYUTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform,
+	MediaShaders::EToneMapMethod ToneMapMethod, const FLinearColor& UVRotation, const FLinearColor& UVRotOffset)
 {
 	FVYUConvertUB UB;
 	{
@@ -990,7 +992,8 @@ void FVYUConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters
 		UB.CSTransform = CSTransform;
 		UB.EOTF = static_cast<uint32>(Encoding);
 		UB.ToneMapMethod = static_cast<uint32>(ToneMapMethod);
-		UB.UVScale = FVector2f((float)OutputDimensions.X / (float)VYUTexture->GetSizeX(), (float)OutputDimensions.Y / (float)VYUTexture->GetSizeY());
+		UB.UVRotation = UVRotation;
+		UB.UVRotOffsetAndScale = FLinearColor(UVRotOffset.R, UVRotOffset.G, (float)OutputDimensions.X / (float)VYUTexture->GetSizeX(), (float)OutputDimensions.Y / (float)VYUTexture->GetSizeY());
 		UB.Texture = VYUTexture;
 		UB.Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	}

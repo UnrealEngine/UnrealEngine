@@ -21,7 +21,6 @@
 #include "AndroidCameraTextureSample.h"
 
 #define ANDROIDCAMERAPLAYER_USE_EXTERNALTEXTURE 1
-#define ANDROIDCAMERAPLAYER_USE_PREPAREASYNC 0
 #define ANDROIDCAMERAPLAYER_USE_NATIVELOGGING 1
 
 #define LOCTEXT_NAMESPACE "FAndroidCameraPlayer"
@@ -46,6 +45,10 @@ FAndroidCameraPlayer::FAndroidCameraPlayer(IMediaEventSink& InEventSink)
 	, SelectedVideoTrack(INDEX_NONE)
 	, VideoSamplePool(new FAndroidCameraTextureSamplePool)
 	, bOpenWithoutEvents(false)
+	, IsInBackground(false)
+	, DeferredSetRateThread()
+	, IsSetRateThreadRunning(false)
+	, StopSetRateThread(false)
 {
 	check(JavaCameraPlayer.IsValid());
 	check(Samples.IsValid());
@@ -264,24 +267,8 @@ bool FAndroidCameraPlayer::Open(const FString& Url, const IMediaOptions* /*Optio
 	// prepare media
 	MediaUrl = JavaCameraPlayer->GetDataSource();
 
-#if ANDROIDCAMERAPLAYER_USE_PREPAREASYNC
-	if (!JavaCameraPlayer->PrepareAsync())
-	{
-		UE_LOG(LogAndroidCamera, Warning, TEXT("Failed to prepare media source %s"), *Url);
-		return false;
-	}
-
 	CurrentState = EMediaState::Preparing;
 	return true;
-#else
-	if (!JavaCameraPlayer->Prepare())
-	{
-		UE_LOG(LogAndroidCamera, Warning, TEXT("Failed to prepare media source %s"), *Url);
-		return false;
-	}
-
-	return InitializePlayer();
-#endif
 }
 
 
@@ -332,7 +319,7 @@ static void ConditionalInitializeVideoTexture_RenderThread(TWeakPtr<FJavaAndroid
 		PinnedJavaCameraPlayer->SetVideoTextureValid(false);
 
 #if ANDROIDCAMERAPLAYER_USE_NATIVELOGGING
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Fetch RT: Created VideoTexture: %d - %s"), *reinterpret_cast<int32*>(VideoTexture->GetNativeResource()), *PlayerGuid.ToString());
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Fetch RT: Created VideoTexture: %s"), *PlayerGuid.ToString());
 #endif
 	}
 }
@@ -512,6 +499,60 @@ struct FRHICommandUpdateBufferCameraSample final : public FRHICommand<FRHIComman
 	}
 };
 
+static void DoUpdateMediaFrameDataCameraSampleExecute(TWeakPtr<FJavaAndroidCameraPlayer, ESPMode::ThreadSafe> JavaCameraPlayerPtr, TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> SamplesPtr,
+	TSharedRef<FAndroidCameraTextureSample, ESPMode::ThreadSafe> VideoSample, FTimespan SampleTime)
+{
+	auto PinnedJavaCameraPlayer = JavaCameraPlayerPtr.Pin();
+	auto PinnedSamples = SamplesPtr.Pin();
+
+	if (!PinnedJavaCameraPlayer.IsValid() || !PinnedSamples.IsValid())
+	{
+		return;
+	}
+
+	int32 CurrentFramePosition = 0;
+	bool bRegionChanged = false;
+
+	jobject MediaFrameData = PinnedJavaCameraPlayer->GetVideoLastMediaFrameData(CurrentFramePosition, bRegionChanged);
+	if (MediaFrameData == nullptr)
+	{
+		return;
+	}
+
+	if (PinnedJavaCameraPlayer->IsActive())
+	{
+		VideoSample->InitializeMediaFrameData(MediaFrameData, SampleTime);
+
+		FVector4 ScaleRotation = PinnedJavaCameraPlayer->GetScaleRotation();
+		FVector4 Offset = PinnedJavaCameraPlayer->GetOffset();
+		VideoSample->SetScaleRotationOffset(ScaleRotation, Offset);
+
+		PinnedSamples->AddVideo(VideoSample);
+	}
+}
+
+struct FRHICommandUpdateMediaFrameDataCameraSample final : public FRHICommand<FRHICommandUpdateMediaFrameDataCameraSample>
+{
+	TWeakPtr<FJavaAndroidCameraPlayer, ESPMode::ThreadSafe> JavaCameraPlayerPtr;
+	TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> SamplesPtr;
+	TSharedRef<FAndroidCameraTextureSample, ESPMode::ThreadSafe> VideoSample;
+	FTimespan SampleTime;
+
+	FORCEINLINE_DEBUGGABLE FRHICommandUpdateMediaFrameDataCameraSample(TWeakPtr<FJavaAndroidCameraPlayer, ESPMode::ThreadSafe> InJavaCameraPlayerPtr, TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> InSamplesPtr,
+		TSharedRef<FAndroidCameraTextureSample, ESPMode::ThreadSafe> InVideoSample, FTimespan InSampleTime)
+		: JavaCameraPlayerPtr(InJavaCameraPlayerPtr)
+		, SamplesPtr(InSamplesPtr)
+		, VideoSample(InVideoSample)
+		, SampleTime(InSampleTime)
+	{
+	}
+	void Execute(FRHICommandListBase& CmdList)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FRHICommandUpdateBufferCameraSample_Execute);
+		DoUpdateMediaFrameDataCameraSampleExecute(JavaCameraPlayerPtr, SamplesPtr, VideoSample, SampleTime);
+	}
+};
+
 // ==============================================================
 
 void FAndroidCameraPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
@@ -562,6 +603,16 @@ void FAndroidCameraPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 		}
 		Params = { JavaCameraPlayer, Samples, VideoSample, (int32)(VideoTrack.Dimensions.X * VideoTrack.Dimensions.Y * sizeof(int32)), CurrentTime };
 
+		if (JavaCameraPlayer->IsUsingBitmapRendererImageReader())
+		{
+			ENQUEUE_RENDER_COMMAND(AndroidCameraPlayerWriteVideoSample)(
+				[Params](FRHICommandListImmediate& RHICmdList)
+				{
+					DoUpdateMediaFrameDataCameraSampleExecute(Params.JavaCameraPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleTime);
+				});
+			return;
+		}
+
 		ENQUEUE_RENDER_COMMAND(AndroidCameraPlayerWriteVideoSample)(
 			[Params](FRHICommandListImmediate& RHICmdList)
 			{
@@ -610,9 +661,38 @@ void FAndroidCameraPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 		{
 			TWeakPtr<FJavaAndroidCameraPlayer, ESPMode::ThreadSafe> JavaCameraPlayerPtr;
 			FGuid PlayerGuid;
+			TSharedRef<FAndroidCameraTextureSample, ESPMode::ThreadSafe> VideoSample;
+			TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> Samples;
+			FTimespan SampleTime;
 		};
 
-		FWriteVideoSampleParams Params = { JavaCameraPlayer, PlayerGuid };
+		auto VideoSample = VideoSamplePool->AcquireShared();
+		const FJavaAndroidCameraPlayer::FVideoTrack VideoTrack = VideoTracks[SelectedVideoTrack];
+		if (!VideoSample->Initialize(VideoTrack.Dimensions, FTimespan::FromSeconds(1.0 / VideoTrack.FrameRate)))
+		{
+			return;
+		}
+
+		FWriteVideoSampleParams Params = { JavaCameraPlayer, PlayerGuid, VideoSample, Samples, CurrentTime };
+
+		if (JavaCameraPlayer->IsUsingBitmapRendererImageReader())
+		{
+
+			ENQUEUE_RENDER_COMMAND(AndroidCameraPlayerWriteVideoSample)(
+				[Params](FRHICommandListImmediate& RHICmdList)
+				{
+					if (IsRunningRHIInSeparateThread())
+					{
+						new (RHICmdList.AllocCommand<FRHICommandUpdateMediaFrameDataCameraSample>()) FRHICommandUpdateMediaFrameDataCameraSample(Params.JavaCameraPlayerPtr, Params.Samples, Params.VideoSample, Params.SampleTime);
+						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+					}
+					else
+					{
+						DoUpdateMediaFrameDataCameraSampleExecute(Params.JavaCameraPlayerPtr, Params.Samples, Params.VideoSample, Params.SampleTime);
+					}
+				});
+			return;
+		}
 
 		ENQUEUE_RENDER_COMMAND(AndroidCameraPlayerWriteVideoSample)(
 			[Params](FRHICommandListImmediate& RHICmdList)
@@ -629,8 +709,9 @@ void FAndroidCameraPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 				}
 
 				auto PinnedJavaCameraPlayer = Params.JavaCameraPlayerPtr.Pin();
+				auto PinnedSamples = Params.Samples.Pin();
 
-				if (!PinnedJavaCameraPlayer.IsValid())
+				if (!PinnedJavaCameraPlayer.IsValid() || !PinnedSamples.IsValid())
 				{
 					return;
 				}
@@ -659,6 +740,25 @@ void FAndroidCameraPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 
 					PinnedJavaCameraPlayer->SetVideoTextureValid(true);
 				}
+
+				Params.VideoSample->InitializeExternalTexture(Params.SampleTime);
+				
+				// Update the associated data of the registered external texture
+				FTextureRHIRef SampleTexture;
+				FSamplerStateRHIRef SamplerState;
+				if (FExternalTextureRegistry::Get().GetExternalTexture(nullptr, Params.PlayerGuid, SampleTexture, SamplerState))
+				{
+					FVector4 ScaleRotation = PinnedJavaCameraPlayer->GetScaleRotation();
+					FVector4 Offset = PinnedJavaCameraPlayer->GetOffset();
+					FExternalTextureRegistry::Get().RegisterExternalTexture(Params.PlayerGuid, SampleTexture, SamplerState,
+						FLinearColor(ScaleRotation.X, ScaleRotation.Y, ScaleRotation.Z, ScaleRotation.W),
+						FLinearColor(Offset.X, Offset.Y, Offset.Z, Offset.W));
+					PinnedJavaCameraPlayer->SetVideoTextureValid(true);
+				}
+				
+				// Add a dummy video sample
+				// (actual data flows "on the side" via external texture mechanism)
+				PinnedSamples->AddVideo(Params.VideoSample);
 			});
 	}
 	else
@@ -724,6 +824,24 @@ void FAndroidCameraPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 	}
 	Params = { JavaCameraPlayer, Samples, VideoSample, (int32)(VideoTrack.Dimensions.X * VideoTrack.Dimensions.Y * sizeof(int32)), CurrentTime };
 
+	if (JavaCameraPlayer->IsUsingBitmapRendererImageReader())
+	{
+		ENQUEUE_RENDER_COMMAND(AndroidCameraPlayerWriteVideoSample)(
+			[Params](FRHICommandListImmediate& RHICmdList)
+			{
+				if (IsRunningRHIInSeparateThread())
+				{
+					new (RHICmdList.AllocCommand<FRHICommandUpdateMediaFrameDataCameraSample>()) FRHICommandUpdateMediaFrameDataCameraSample(Params.JavaCameraPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleTime);
+					RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+				}
+				else
+				{
+					DoUpdateBufferCameraSampleExecute(Params.JavaCameraPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleTime);
+				}
+			});
+		return;
+	}
+
 	ENQUEUE_RENDER_COMMAND(AndroidCameraPlayerWriteVideoSample)(
 		[Params](FRHICommandListImmediate& RHICmdList)
 		{
@@ -746,7 +864,7 @@ void FAndroidCameraPlayer::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 	if (CurrentState != EMediaState::Playing)
 	{
 		// remove delegates if registered
-		if (ResumeHandle.IsValid())
+		if (ResumeHandle.IsValid() && !IsInBackground)
 		{
 			FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(ResumeHandle);
 			ResumeHandle.Reset();
@@ -757,22 +875,6 @@ void FAndroidCameraPlayer::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 			FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(PauseHandle);
 			PauseHandle.Reset();
 		}
-
-#if ANDROIDCAMERAPLAYER_USE_PREPAREASYNC
-		// if preparing, see if finished
-		if (CurrentState == EMediaState::Preparing)
-		{
-			if (!JavaCameraPlayer.IsValid())
-			{
-				return;
-			}
-
-			if (JavaCameraPlayer->IsPrepared())
-			{
-				InitializePlayer();
-			}
-		}
-#endif
 
 		return;
 	}
@@ -838,17 +940,17 @@ bool FAndroidCameraPlayer::InitializePlayer()
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FAndroidCamera::InitializePlayer %s"), *PlayerGuid.ToString());
 	#endif
 
-	if (ResumeHandle.IsValid())
-	{
-		FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(ResumeHandle);
-		ResumeHandle.Reset();
-	}
+		if (ResumeHandle.IsValid())
+		{
+			FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(ResumeHandle);
+			ResumeHandle.Reset();
+		}
 
-	if (PauseHandle.IsValid())
-	{
-		FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(PauseHandle);
-		PauseHandle.Reset();
-	}
+		if (PauseHandle.IsValid())
+		{
+			FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(PauseHandle);
+			PauseHandle.Reset();
+		}
 
 	JavaCameraPlayer->GetAudioTracks(AudioTracks);
 	JavaCameraPlayer->GetCaptionTracks(CaptionTracks);
@@ -1507,11 +1609,55 @@ bool FAndroidCameraPlayer::SetLooping(bool Looping)
 bool FAndroidCameraPlayer::SetRate(float Rate)
 {
 	if ((CurrentState == EMediaState::Closed) ||
-		(CurrentState == EMediaState::Error) ||
-		(CurrentState == EMediaState::Preparing))
+		(CurrentState == EMediaState::Error))
 	{
 		UE_LOG(LogAndroidCamera, Warning, TEXT("Cannot set rate while closed, preparing, or in error state"));
 		return false;
+	}
+
+	if (CurrentState == EMediaState::Preparing && Rate == 1.0f)
+	{
+		if (IsSetRateThreadRunning)
+		{
+			UE_LOG(LogAndroidCamera, Warning, TEXT("It's unnecessary to Play the camera player repeatedly."));
+			return true;
+		}
+
+		UE_LOG(LogAndroidCamera, Log, TEXT("Camera is under preparation."));
+
+		StopSetRateThread = false;
+
+		int ret = pthread_create(&DeferredSetRateThread, NULL, [] (void* arg) -> void* {
+			FAndroidCameraPlayer* Player = (FAndroidCameraPlayer*)arg;
+			Player->SetSetRateThreadStatus(true);
+			UE_LOG(LogAndroidCamera, Log, TEXT("Waiting for camera ready..."));
+			float ExitTime = FPlatformTime::Seconds() + 3.0f;
+			while (true)
+			{
+				if (FPlatformTime::Seconds() > ExitTime)
+				{
+					UE_LOG(LogAndroidCamera, Log, TEXT("Timed out after waiting for camera preparation for 3 seconds."));
+					break;
+				}
+				if (Player->IsStoppingSetRateThread())
+				{
+					UE_LOG(LogAndroidCamera, Log, TEXT("Stopped waiting for camera preparation."));
+					break;
+				}
+				if (Player->JavaCameraPlayer->IsPrepared())
+				{
+					UE_LOG(LogAndroidCamera, Log, TEXT("Camera is ready."));
+					Player->InitializePlayer();
+					Player->SetRate(1.0f);
+					break;
+				}
+				usleep(100);
+			}
+			Player->SetSetRateThreadStatus(false);
+			return nullptr;
+		}, this);
+		
+		return (ret == 0);
 	}
 
 	if (Rate == GetRate())
@@ -1523,6 +1669,14 @@ bool FAndroidCameraPlayer::SetRate(float Rate)
 
 	if (Rate == 0.0f)
 	{
+		if (IsSetRateThreadRunning)
+		{
+			StopSetRateThread = true;
+			pthread_join(DeferredSetRateThread, nullptr);
+			StopSetRateThread = false;
+			IsSetRateThreadRunning = false;
+		}
+
 		JavaCameraPlayer->Pause();
 		CurrentState = EMediaState::Paused;
 		EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackSuspended);
@@ -1548,25 +1702,35 @@ bool FAndroidCameraPlayer::SetRate(float Rate)
 
 void FAndroidCameraPlayer::HandleApplicationWillEnterBackground()
 {
-	/*
+	// prevent the HandleApplicationHasEnteredForeground from removed in TickInput()
+	IsInBackground = true;
+
 	// check state in case changed before ticked
-	if ((CurrentState == EMediaState::Playing) && JavaCameraPlayer.IsValid())
+	if (JavaCameraPlayer.IsValid())
 	{
-		JavaCameraPlayer->Pause();
+		JavaCameraPlayer->Release();
+		CurrentState = EMediaState::Closed;
 	}
-	*/
 }
 
 
 void FAndroidCameraPlayer::HandleApplicationHasEnteredForeground()
 {
-	/*
+	IsInBackground = false;
+
 	// check state in case changed before ticked
-	if ((CurrentState == EMediaState::Playing) && JavaCameraPlayer.IsValid())
+	if (JavaCameraPlayer.IsValid() && CurrentState == EMediaState::Closed)
 	{
-		JavaCameraPlayer->Start();
+		if (JavaCameraPlayer->RestoreCamera())
+		{
+			CurrentState = EMediaState::Preparing;
+			SetRate(1.0f);
+		}
+		else
+		{
+			UE_LOG(LogAndroidCamera, Warning, TEXT("HandleApplicationHasEnteredForeground - RestoreCamera failed."));
+		}
 	}
-	*/
 }
 
 

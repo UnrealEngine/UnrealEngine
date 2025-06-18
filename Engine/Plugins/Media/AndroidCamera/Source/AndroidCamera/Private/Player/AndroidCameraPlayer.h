@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include <pthread.h>
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Guid.h"
@@ -62,6 +63,9 @@ public:
 	virtual void SetGuid(const FGuid& Guid) override;
 	virtual void TickFetch(FTimespan DeltaTime, FTimespan Timecode) override;
 	virtual void TickInput(FTimespan DeltaTime, FTimespan Timecode) override;
+
+	bool IsStoppingSetRateThread() { return StopSetRateThread; }
+	void SetSetRateThreadStatus(bool IsRunning) { IsSetRateThreadRunning = IsRunning; }
 
 protected:
 
@@ -173,4 +177,14 @@ private:
 
 	/** Whether or not the current open request should send events on completion. */
 	bool bOpenWithoutEvents;
+
+	/** Identify the game is in background */
+	bool IsInBackground;
+
+	/** The thread of delaying the SetRate until the camera is prepared */
+	pthread_t DeferredSetRateThread;
+	TAtomic<bool> IsSetRateThreadRunning;
+	
+	/** The flag for exiting the SetRate thread */
+	TAtomic<bool> StopSetRateThread;
 };

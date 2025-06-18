@@ -73,7 +73,7 @@ bool FAndroidJavaMediaFrameData::Set(jobject InFrameData)
 	return (FrameDataGlobalRef != nullptr);
 }
 
-jobject FAndroidJavaMediaFrameData::Extract(FVector2f& OutScale, FVector2f& OutOffset)
+jobject FAndroidJavaMediaFrameData::Extract()
 {
 	if (FrameDataGlobalRef == nullptr)
 	{
@@ -81,11 +81,6 @@ jobject FAndroidJavaMediaFrameData::Extract(FVector2f& OutScale, FVector2f& OutO
 	}
 
 	JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
-	OutScale.X = JEnv->GetFloatField(FrameDataGlobalRef, FrameData_UScale);
-	OutScale.Y = JEnv->GetFloatField(FrameDataGlobalRef, FrameData_VScale);
-	OutOffset.X = JEnv->GetFloatField(FrameDataGlobalRef, FrameData_UOffset);
-	OutOffset.Y = JEnv->GetFloatField(FrameDataGlobalRef, FrameData_VOffset);
-
 	jobject HardwareBufferObj = JEnv->GetObjectField(FrameDataGlobalRef, FrameData_HardwareBufferHandle);
 	check(HardwareBufferObj != nullptr);
 
@@ -115,10 +110,8 @@ bool FAndroidJavaMediaFrameData::ExtractToTextureVulkan(FRHICommandListImmediate
 	check(IsInRenderingThread());
 
 	bool Converted = false;
-	FVector2f FrameDataScale;
-	FVector2f FrameDataOffset;
 
-	jobject HardwareBufferObj = Extract(FrameDataScale, FrameDataOffset);
+	jobject HardwareBufferObj = Extract();
 	AHardwareBuffer* HardwareBuffer = AHardwareBuffer_fromHardwareBuffer(FAndroidApplication::GetJavaEnv(), HardwareBufferObj);
 	if (HardwareBuffer != nullptr)
 	{
@@ -182,7 +175,8 @@ bool FAndroidJavaMediaFrameData::ExtractToTextureVulkan(FRHICommandListImmediate
 				TShaderMapRef<FVYUConvertPS> ConvertShader(ShaderMap);
 				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
 				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-				SetShaderParametersLegacyPS(RHICmdList, ConvertShader, SrcTexture, Dim, YUVMtx, TextureSample->GetEncodingType(), ColorSpaceMtx);
+				SetShaderParametersLegacyPS(RHICmdList, ConvertShader, SrcTexture, Dim, YUVMtx, TextureSample->GetEncodingType(), ColorSpaceMtx, 
+					MediaShaders::EToneMapMethod::None, TextureSample->GetScaleRotation(), TextureSample->GetOffset());
 
 				// draw full size quad into render target
 				FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(RHICmdList);
@@ -218,10 +212,8 @@ bool FAndroidJavaMediaFrameData::ExtractToTextureOES(FRHICommandListImmediate& R
 	check(IsInRenderingThread());
 
 	bool Converted = false;
-	FVector2f FrameDataScale;
-	FVector2f FrameDataOffset;
 
-	jobject HardwareBufferObj = Extract(FrameDataScale, FrameDataOffset);
+	jobject HardwareBufferObj = Extract();
 	AHardwareBuffer* HardwareBuffer = AHardwareBuffer_fromHardwareBuffer(FAndroidApplication::GetJavaEnv(), HardwareBufferObj);
 	if (HardwareBuffer != nullptr)
 	{
@@ -231,10 +223,6 @@ bool FAndroidJavaMediaFrameData::ExtractToTextureOES(FRHICommandListImmediate& R
 		FTextureRHIRef SrcTexture = RHI->RHICreateTexture2DFromAndroidHardwareBuffer(RHICmdList, HardwareBuffer);
 		if (SrcTexture.IsValid())
 		{
-			FLinearColor Offset = { FrameDataOffset.X, FrameDataOffset.Y, 0.f, 0.f };
-			//FLinearColor ScaleRotation = { FrameDataScale.X, 0.f, 0.f, FrameDataScale.Y };
-			FLinearColor ScaleRotation = { 1.f, 0.f, 0.f, 1.f };
-
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			FRHITexture* RenderTarget = InDstTexture.GetReference();
 
@@ -266,7 +254,7 @@ bool FAndroidJavaMediaFrameData::ExtractToTextureOES(FRHICommandListImmediate& R
 				TShaderMapRef<FReadTextureExternalPS> CopyShader(ShaderMap);
 				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = CopyShader.GetPixelShader();
 				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-				SetShaderParametersLegacyPS(RHICmdList, CopyShader, SrcTexture, InSamplerState, ScaleRotation, Offset);
+				SetShaderParametersLegacyPS(RHICmdList, CopyShader, SrcTexture, InSamplerState, TextureSample->GetScaleRotation(), TextureSample->GetOffset());
 
 				// draw full size quad into render target
 				FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(RHICmdList);

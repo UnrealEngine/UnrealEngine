@@ -77,12 +77,15 @@ public:
 	bool PrepareAsync();
 	void SeekTo(int32 Milliseconds);
 	void SetLooping(bool Looping);
+	bool RestoreCamera();
 	void Release();
 	int32 GetVideoHeight();
 	int32 GetVideoWidth();
 	float GetFrameRate();
 	void SetVideoEnabled(bool enabled = true);
 	void SetAudioEnabled(bool enabled = true);
+	bool IsUsingBitmapRendererImageReader();
+	jobject GetVideoLastMediaFrameData(int32& CurrentPosition, bool& bRegionChanged);
 	bool GetVideoLastFrameData(void* & outPixels, int64 & outCount, int32 *CurrentPosition, bool *bRegionChanged);
 	void Start();
 	void Pause();
@@ -118,6 +121,7 @@ private:
 	FJavaClassMethod PrepareAsyncMethod;
 	FJavaClassMethod SeekToMethod;
 	FJavaClassMethod SetLoopingMethod;
+	FJavaClassMethod OpenCameraMethod;
 	FJavaClassMethod ReleaseMethod;
 	FJavaClassMethod GetVideoHeightMethod;
 	FJavaClassMethod GetVideoWidthMethod;
@@ -137,6 +141,10 @@ private:
 	FJavaClassMethod UpdateVideoFrameMethod;
 	FJavaClassMethod TakePictureMethod;
 
+	// interfaces of getting video frame data through ImageReader
+	FJavaClassMethod SetUsingBitmapRendererImageReaderMethod;
+	FJavaClassMethod GetVideoLastMediaFrameDataMethod;
+
 	// FrameUpdateInfo member field ids
 	jclass FrameUpdateInfoClass;
 	jfieldID FrameUpdateInfo_Buffer;
@@ -149,6 +157,7 @@ private:
 	jfieldID FrameUpdateInfo_ScaleRotation11;
 	jfieldID FrameUpdateInfo_UOffset;
 	jfieldID FrameUpdateInfo_VOffset;
+	jfieldID FrameUpdateInfo_BRFrameData;
 
 	// AudioDeviceInfo member field ids
 	jclass AudioTrackInfoClass;
@@ -184,6 +193,19 @@ private:
 
 	FVector4 ScaleRotation;
 	FVector4 Offset;
+
+	enum BitmapRendererSelection
+	{
+		Unknown,
+		Legacy,
+		ImageReader
+	};
+
+	BitmapRendererSelection BRSelection; // BR - BitmapRenderer
+	bool UsingVulkanRenderer;
+
+	void SelectBitmapRenderer();
+	void UpdateScaleRotationOffset();
 
 public:
 	FTextureRHIRef GetVideoTexture()

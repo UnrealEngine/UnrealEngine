@@ -757,7 +757,7 @@ public class MediaPlayer14
 	{
 		releaseBitmapRenderer();
 
-		GameActivity.Log.debug("CREATE BITMAPRENDERER, VIDEO SIZE: " + getVideoWidth() + " x " + getVideoHeight() + ", BRIR: " + usingBitmapRendererImageReader + ", Vulkan: " + VulkanRenderer);
+		GameActivity.Log.debug("MediaPlayer - CREATE BITMAPRENDERER, VIDEO SIZE: " + getVideoWidth() + " x " + getVideoHeight() + ", BRIR: " + usingBitmapRendererImageReader + ", Vulkan: " + VulkanRenderer);
 		
 		if (usingBitmapRendererImageReader)
 		{
@@ -766,7 +766,7 @@ public class MediaPlayer14
 		}
 		else
 		{
-			mBitmapRenderer = new BitmapRendererLegacy(SwizzlePixels, VulkanRenderer);
+			mBitmapRenderer = new BitmapRendererLegacy(SwizzlePixels, VulkanRenderer, true);
 		}
 
 		if (!mBitmapRenderer.isValid())
@@ -821,7 +821,7 @@ public class MediaPlayer14
 		}
 	}
 
-	public BitmapRendererImageReader.FrameData getVideoLastMediaFrameData()
+	public BitmapRenderer.FrameData getVideoLastMediaFrameData()
 	{
 		if (usingBitmapRendererImageReader)
 		{
@@ -829,7 +829,7 @@ public class MediaPlayer14
 			if (mBitmapRenderer != null)
 			{
 				WaitOnBitmapRender = true;
-				BitmapRendererImageReader.FrameData data = mBitmapRenderer.updateFrameData(updateParam);
+				BitmapRenderer.FrameData data = mBitmapRenderer.updateFrameData(updateParam);
 				WaitOnBitmapRender = false;
 				return data;
 			}
@@ -850,15 +850,12 @@ public class MediaPlayer14
 			WaitOnBitmapRender = true;
 
 			updateParam.destTexture = 0;
-			BitmapRendererImageReader.FrameData data = mBitmapRenderer.updateFrameData(updateParam);
+			BitmapRenderer.FrameData data = mBitmapRenderer.updateFrameData(updateParam);
 
 			WaitOnBitmapRender = false;
 			return data != null ? data.binaryBuffer : null;
 		}
-		else
-		{
-			return null;
-		}
+		return null;
 	}
 
 	public boolean getVideoLastFrame(int destTexture)
@@ -875,15 +872,12 @@ public class MediaPlayer14
 			WaitOnBitmapRender = true;
 
 			updateParam.destTexture = destTexture;
-			BitmapRendererImageReader.FrameData data = mBitmapRenderer.updateFrameData(updateParam);
+			BitmapRenderer.FrameData data = mBitmapRenderer.updateFrameData(updateParam);
 
 			WaitOnBitmapRender = false;
-			return data.frameReady;
+			return data != null ? data.frameReady : false;
 		}
-		else
-		{
-			return false;
-		}
+		return false;
 	}
 
 	// ======================================================================================
