@@ -770,6 +770,21 @@
 					]
 				},
 				{
+					"name": "Submit Tool",
+					"charts": [
+						{
+							"name": "Session Count",
+							"display": "Value",
+							"min": 0,
+							"metrics": [
+								{
+									"id": "submit-tool-session-count"
+								}
+							]
+						}
+					]
+				},
+				{
 					"name": "Debug",
 					"charts": [
 						{
