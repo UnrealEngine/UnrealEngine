@@ -2008,6 +2008,13 @@ void FBuildPatchFileConstructor::Run()
 					FileSystem->DeleteFile(*(Configuration.StagingDirectory / FileToConstruct));
 				}
 			}
+
+			if (Configuration.bConstructInMemory)
+			{
+				UE_LOG(LogBuildPatchServices, Log, TEXT("Emptying Resume Data FilesStarted: construct in memory"));
+				ResumeData.FilesStarted.Empty();
+			}
+
 		}
 
 		// Save for started versions
