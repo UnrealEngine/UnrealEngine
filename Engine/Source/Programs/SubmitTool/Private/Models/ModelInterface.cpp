@@ -14,6 +14,7 @@
 #include "Async/Async.h"
 #include "Misc/StringOutputDevice.h"
 
+#include "Logic/Validators/CoreRedirectsValidator.h"
 #include "Logic/Validators/PreflightValidator.h"
 #include "Logic/Validators/TagValidator.h"
 #include "Logic/Validators/UBTValidator.h"
@@ -251,6 +252,10 @@ void FModelInterface::ParseValidators() const
 		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::JsonValidator, ESearchCase::IgnoreCase))
 		{
 			Tasks.Add(MakeShared<FJsonValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
+		}
+		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::CoreRedirectsValidator, ESearchCase::IgnoreCase))
+		{
+			Tasks.Add(MakeShared<FCoreRedirectsValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
 		}
 		else
 		{

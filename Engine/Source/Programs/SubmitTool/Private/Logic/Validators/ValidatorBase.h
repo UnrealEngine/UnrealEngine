@@ -33,6 +33,7 @@ namespace SubmitToolParseConstants
 	const FString JsonValidator = TEXT("JsonValidator");
 	const FString InvalidateNode = TEXT("Invalidated");
 	const FString VirtualizationToolOp = TEXT("VirtualizationTool");
+	const FString CoreRedirectsValidator = TEXT("CoreRedirectsValidator");
 };
 
 UENUM()
