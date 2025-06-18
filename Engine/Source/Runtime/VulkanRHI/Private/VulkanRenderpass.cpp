@@ -52,10 +52,8 @@ FVulkanRenderPassManager::~FVulkanRenderPassManager()
 	Framebuffers.Reset();
 }
 
-FVulkanFramebuffer* FVulkanRenderPassManager::GetOrCreateFramebuffer(const FRHISetRenderTargetsInfo& RenderTargetsInfo, const FVulkanRenderTargetLayout& RTLayout, FVulkanRenderPass* RenderPass)
+FVulkanFramebuffer* FVulkanRenderPassManager::GetOrCreateFramebuffer(const FRHISetRenderTargetsInfo& RenderTargetsInfo, const FVulkanRenderTargetLayout& RTLayout, FVulkanRenderPass& RenderPass)
 {
-	// todo-jn: threadsafe?
-
 	uint32 RTLayoutHash = RTLayout.GetRenderPassCompatibleHash();
 
 	uint64 MipsAndSlicesValues[MaxSimultaneousRenderTargets];
@@ -121,7 +119,7 @@ FVulkanFramebuffer* FVulkanRenderPassManager::GetOrCreateFramebuffer(const FRHIS
 		}
 	}
 
-	FVulkanFramebuffer* Framebuffer = new FVulkanFramebuffer(Device, RenderTargetsInfo, RTLayout, *RenderPass);
+	FVulkanFramebuffer* Framebuffer = new FVulkanFramebuffer(Device, RenderTargetsInfo, RTLayout, RenderPass);
 	FramebufferList->Framebuffer.Add(Framebuffer);
 	return Framebuffer;
 }

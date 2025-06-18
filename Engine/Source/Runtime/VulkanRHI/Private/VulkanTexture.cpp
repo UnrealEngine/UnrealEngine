@@ -581,7 +581,6 @@ static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bI
 
 void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& DestAllocation)
 {
-
 	FImageCreateInfo ImageCreateInfo;
 	const FRHITextureDesc& Desc = GetDesc();
 	FVulkanTexture::GenerateImageCreateInfo(ImageCreateInfo, InDevice, Desc, &StorageFormat, &ViewFormat);
@@ -966,17 +965,18 @@ void FVulkanDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdLis
 				const FRHITextureDesc& Desc = NewVulkanTexture->GetDesc();
 
 				VulkanTextureRefSRV->Invalidate();
-				VulkanTextureRefSRV->InitAsTextureView(
-					NewVulkanTexture->Image
-					, NewVulkanTexture->GetViewType()
-					, NewVulkanTexture->GetPartialAspectMask()
-					, Desc.Format
-					, NewVulkanTexture->ViewFormat
-					, 0u
-					, FMath::Max(Desc.NumMips, (uint8)1u)
-					, 0u
-					, NewVulkanTexture->GetNumberOfArrayLevels()
-					, !NewVulkanTexture->SupportsSampling());
+
+				FVulkanTextureViewDesc VulkanViewDesc;
+				VulkanViewDesc.ViewType = NewVulkanTexture->GetViewType();
+				VulkanViewDesc.AspectFlags = NewVulkanTexture->GetPartialAspectMask();
+				VulkanViewDesc.UEFormat = Desc.Format;
+				VulkanViewDesc.Format = NewVulkanTexture->ViewFormat;
+				VulkanViewDesc.FirstMip = 0u;
+				VulkanViewDesc.NumMips = FMath::Max(Desc.NumMips, (uint8)1u);
+				VulkanViewDesc.ArraySliceIndex = 0u;
+				VulkanViewDesc.NumArraySlices = NewVulkanTexture->GetNumberOfArrayLevels();
+				VulkanViewDesc.bUseIdentitySwizzle = !NewVulkanTexture->SupportsSampling();
+				VulkanTextureRefSRV->InitAsTextureView(NewVulkanTexture->Image, VulkanViewDesc);
 			}
 		});
 	}
@@ -1691,45 +1691,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 		checkf(StorageFormat != VK_FORMAT_UNDEFINED, TEXT("Pixel Format %d not defined!"), (int32)InCreateDesc.Format);
 	}
 
-	const VkDescriptorType DescriptorType = SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-	const bool bHasUAVFormat = (InCreateDesc.UAVFormat != PF_Unknown && InCreateDesc.UAVFormat != InCreateDesc.Format);
-	const VkImageUsageFlags SRVUsage = (bIsSRGB || bHasUAVFormat) ? (ImageCreateInfo.ImageCreateInfo.usage & ~VK_IMAGE_USAGE_STORAGE_BIT) : ImageCreateInfo.ImageCreateInfo.usage;
-	if (ViewType != VK_IMAGE_VIEW_TYPE_MAX_ENUM) //-V547
-	{
-		DefaultView = (new FVulkanView(InDevice, DescriptorType))->InitAsTextureView(
-			Image
-			, ViewType
-			, GetFullAspectMask()
-			, InCreateDesc.Format
-			, ViewFormat
-			, 0
-			, FMath::Max(InCreateDesc.NumMips, (uint8)1u)
-			, 0
-			, GetNumberOfArrayLevels()
-			, !SupportsSampling()
-			, SRVUsage
-		);
-	}
-
-	if (FullAspectMask == PartialAspectMask)
-	{
-		PartialView = DefaultView;
-	}
-	else
-	{
-		PartialView = (new FVulkanView(InDevice, DescriptorType))->InitAsTextureView(
-			Image
-			, ViewType
-			, PartialAspectMask
-			, InCreateDesc.Format
-			, ViewFormat
-			, 0
-			, FMath::Max(InCreateDesc.NumMips, (uint8)1u)
-			, 0
-			, GetNumberOfArrayLevels()
-			, false
-		);
-	}
+	InitViews(ImageUsageFlags);
 }
 
 FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, VkImage InImage, const FVulkanRHIExternalImageDeleteCallbackInfo& InExternalImageDeleteCallbackInfo)
@@ -1771,52 +1733,13 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 
 			if (!EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_Presentable))
 			{
-			FRHICommandList& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-			SetInitialImageState(RHICmdList, InitialLayout, bDoInitialClear, InCreateDesc.ClearValue, false);
+				FRHICommandList& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
+				SetInitialImageState(RHICmdList, InitialLayout, bDoInitialClear, InCreateDesc.ClearValue, false);
+			}
 		}
 	}
-	}
 
-	const VkImageViewType ViewType = GetViewType();
-	const VkDescriptorType DescriptorType = SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-	const bool bUseIdentitySwizzle = (DescriptorType != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE) ||
-									(ViewFormat == VK_FORMAT_UNDEFINED); // External buffer textures also require identity swizzle
-
-	if (Image != VK_NULL_HANDLE)
-	{
-		DefaultView = (new FVulkanView(InDevice, DescriptorType))->InitAsTextureView(
-			Image
-			, ViewType
-			, GetFullAspectMask()
-			, InCreateDesc.Format
-			, ViewFormat
-			, 0
-			, FMath::Max(InCreateDesc.NumMips, (uint8)1u)
-			, 0
-			, GetNumberOfArrayLevels()
-			, bUseIdentitySwizzle
-		);
-	}
-
-	if (FullAspectMask == PartialAspectMask)
-	{
-		PartialView = DefaultView;
-	}
-	else
-	{
-		PartialView = (new FVulkanView(InDevice, DescriptorType))->InitAsTextureView(
-			Image
-			, ViewType
-			, PartialAspectMask
-			, InCreateDesc.Format
-			, ViewFormat
-			, 0
-			, FMath::Max(InCreateDesc.NumMips, (uint8)1u)
-			, 0
-			, GetNumberOfArrayLevels()
-			, false
-		);
-	}
+	InitViews(DefaultImageUsageFlags);
 }
 
 #if PLATFORM_ANDROID
@@ -2013,52 +1936,96 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 		}
 	}
 
-	const VkImageViewType ViewType = GetViewType();
-	const VkDescriptorType DescriptorType = SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-	const bool bUseIdentitySwizzle = (DescriptorType != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE) ||
-									(ViewFormat == VK_FORMAT_UNDEFINED); // External buffer textures also require identity swizzle
-
-	if (Image != VK_NULL_HANDLE)
-	{
-		DefaultView = (new FVulkanView(InDevice, DescriptorType))->InitAsTextureView(
-			Image
-			, ViewType
-			, GetFullAspectMask()
-			, InCreateDesc.Format
-			, ViewFormat
-			, 0
-			, FMath::Max(InCreateDesc.NumMips, (uint8)1u)
-			, 0
-			, GetNumberOfArrayLevels()
-			, bUseIdentitySwizzle
-			, 0
-			, SamplerYcbcrConversion
-		);
-	}
-
-	if (FullAspectMask == PartialAspectMask)
-	{
-		PartialView = DefaultView;
-	}
-	else
-	{
-		PartialView = (new FVulkanView(InDevice, DescriptorType))->InitAsTextureView(
-			Image
-			, ViewType
-			, PartialAspectMask
-			, InCreateDesc.Format
-			, ViewFormat
-			, 0
-			, FMath::Max(InCreateDesc.NumMips, (uint8)1u)
-			, 0
-			, GetNumberOfArrayLevels()
-			, false
-		);
-	}
+	InitViews(DefaultImageUsageFlags, SamplerYcbcrConversion);
 }
 
 #endif // PLATFORM_ANDROID
 
+
+void FVulkanTexture::InitViews(VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrConversion SamplerYcbcrConversion)
+{
+	const FRHITextureDesc& Desc = GetDesc();
+	const VkImageViewType ViewType = GetViewType();
+	const VkDescriptorType DescriptorType = SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+	const bool bIsSRGB = EnumHasAllFlags(Desc.Flags, TexCreate_SRGB);
+	const bool bHasUAVFormat = (Desc.UAVFormat != PF_Unknown) && (Desc.UAVFormat != Desc.Format);
+	const bool bRemoveStorageBit = (bIsSRGB || (bHasUAVFormat && !UE::PixelFormat::HasCapabilities(Desc.Format, EPixelFormatCapabilities::UAV)));
+	if (bRemoveStorageBit)
+	{
+		ViewUsageFlags = (ViewUsageFlags & ~VK_IMAGE_USAGE_STORAGE_BIT);
+	}
+
+	const bool bUseIdentitySwizzle = 
+		(DescriptorType != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE) ||
+		(ViewFormat == VK_FORMAT_UNDEFINED); // External buffer textures also require identity swizzle
+
+	FVulkanTextureViewDesc ViewDesc;
+	ViewDesc.ViewType = GetViewType();
+	ViewDesc.AspectFlags = FullAspectMask;
+	ViewDesc.UEFormat = Desc.Format;
+	ViewDesc.Format = ViewFormat;
+	ViewDesc.FirstMip = 0;
+	ViewDesc.NumMips = FMath::Max(Desc.NumMips, (uint8)1u);
+	ViewDesc.ArraySliceIndex = 0;
+	ViewDesc.NumArraySlices = GetNumberOfArrayLevels();
+	ViewDesc.bUseIdentitySwizzle = bUseIdentitySwizzle;
+	ViewDesc.ImageUsageFlags = ViewUsageFlags;
+	ViewDesc.SamplerYcbcrConversion = SamplerYcbcrConversion;
+
+	if ((Image != VK_NULL_HANDLE) && (ViewType != VK_IMAGE_VIEW_TYPE_MAX_ENUM))
+	{
+		if (DefaultView)
+		{
+			DefaultView->Invalidate();
+			DefaultView->InitAsTextureView(Image, ViewDesc);
+		}
+		else
+		{
+			DefaultView = (new FVulkanView(*Device, DescriptorType))->InitAsTextureView(Image, ViewDesc);
+		}
+
+		if (FullAspectMask == PartialAspectMask)
+		{
+			PartialView = DefaultView;
+		}
+		else
+		{
+			ViewDesc.AspectFlags = PartialAspectMask;
+			ViewDesc.bUseIdentitySwizzle = false;
+			ViewDesc.SamplerYcbcrConversion = VK_NULL_HANDLE;
+
+			if (PartialView)
+			{
+				PartialView->Invalidate();
+				PartialView->InitAsTextureView(Image, ViewDesc);
+			}
+			else
+			{
+				PartialView = (new FVulkanView(*Device, DescriptorType))->InitAsTextureView(Image, ViewDesc);
+			}
+		}
+	}
+}
+
+static FRWLock GInternalViewRWLock; // Use single global lock for now
+FVulkanView* FVulkanTexture::FindOrAddInternalView(const FVulkanTextureViewDesc& ViewDesc)
+{
+	{
+		FRWScopeLock ScopedLock(GInternalViewRWLock, SLT_ReadOnly);
+		if (FVulkanView** VulkanView = InternalViews.Find(ViewDesc.GetHash()))
+		{
+			return *VulkanView;
+		}
+	}
+
+	FRWScopeLock ScopedLock(GInternalViewRWLock, SLT_Write);
+	FVulkanView*& VulkanView = InternalViews.FindOrAdd(ViewDesc.GetHash(), nullptr);
+	if (!VulkanView)
+	{
+		VulkanView = (new FVulkanView(*Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE))->InitAsTextureView(Image, ViewDesc);
+	}
+	return VulkanView;
+}
 
 FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, FTextureRHIRef& SrcTextureRHI)
 	: FRHITexture(InCreateDesc)
@@ -2102,6 +2069,13 @@ FVulkanTexture::~FVulkanTexture()
 		}
 
 		delete DefaultView;
+
+		for (auto& Pair : InternalViews)
+		{
+			delete Pair.Value;
+		}
+		InternalViews.Reset();
+		
 		DestroySurface();
 	}
 }
@@ -2119,22 +2093,19 @@ void FVulkanTexture::AliasTextureResources(FTextureRHIRef& SrcTextureRHI)
 
 void FVulkanTexture::UpdateLinkedViews()
 {
-	DefaultView->Invalidate();
+	InitViews(ImageUsageFlags);
 
-	const FRHITextureDesc& Desc = GetDesc();
-	const uint32 NumMips = Desc.NumMips;
-	const VkImageViewType ViewType = GetViewType();
-	const uint32 ArraySize = GetNumberOfArrayLevels();
+	const bool bRenderTarget = EnumHasAnyFlags(GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable);
+	if (bRenderTarget)
+	{
+		Device->NotifyDeletedImage(Image, true);
+	}
 
-	if (ViewType != VK_IMAGE_VIEW_TYPE_MAX_ENUM) //-V547
+	for (auto& Pair : InternalViews)
 	{
-		DefaultView->InitAsTextureView(Image, ViewType, GetFullAspectMask(), GetDesc().Format, ViewFormat, 0, FMath::Max(NumMips, 1u), 0, ArraySize, !SupportsSampling());
+		delete Pair.Value;
 	}
-	if (PartialView != DefaultView)
-	{
-		PartialView->Invalidate();
-		PartialView->InitAsTextureView(Image, ViewType, PartialAspectMask, GetDesc().Format, ViewFormat, 0, FMath::Max(NumMips, 1u), 0, ArraySize, false);
-	}
+	InternalViews.Reset();
 
 	FVulkanViewableResource::UpdateLinkedViews();
 }

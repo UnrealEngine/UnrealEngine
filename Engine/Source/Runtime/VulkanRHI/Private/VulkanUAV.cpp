@@ -7,6 +7,26 @@
 #include "ClearReplacementShaders.h"
 #include "VulkanRayTracing.h"
 
+
+uint32 FVulkanTextureViewDesc::GetHash() const
+{
+	uint32 Hash = 0;
+	Hash = FCrc::TypeCrc32(ViewType, Hash);
+	Hash = FCrc::TypeCrc32(AspectFlags, Hash);
+	Hash = FCrc::TypeCrc32(UEFormat, Hash);
+	Hash = FCrc::TypeCrc32(Format, Hash);
+	Hash = FCrc::TypeCrc32(FirstMip, Hash);
+	Hash = FCrc::TypeCrc32(NumMips, Hash);
+	Hash = FCrc::TypeCrc32(ArraySliceIndex, Hash);
+	Hash = FCrc::TypeCrc32(NumArraySlices, Hash);
+	Hash = FCrc::TypeCrc32(bUseIdentitySwizzle, Hash);
+	Hash = FCrc::TypeCrc32(ImageUsageFlags, Hash);
+	Hash = FCrc::TypeCrc32(SamplerYcbcrConversion, Hash);
+	return Hash;
+}
+
+
+
 FVulkanView::FVulkanView(FVulkanDevice& InDevice, VkDescriptorType InDescriptorType)
 	: Device(InDevice)
 	, DescriptorType(InDescriptorType)
@@ -112,19 +132,7 @@ FVulkanView* FVulkanView::InitAsTypedBufferView(FVulkanBuffer* Buffer, EPixelFor
 	return this;
 }
 
-FVulkanView* FVulkanView::InitAsTextureView(
-	  VkImage InImage
-	, VkImageViewType ViewType
-	, VkImageAspectFlags AspectFlags
-	, EPixelFormat UEFormat
-	, VkFormat Format
-	, uint32 FirstMip
-	, uint32 NumMips
-	, uint32 ArraySliceIndex
-	, uint32 NumArraySlices
-	, bool bUseIdentitySwizzle
-	, VkImageUsageFlags ImageUsageFlags
-	, VkSamplerYcbcrConversion SamplerYcbcrConversion)
+FVulkanView* FVulkanView::InitAsTextureView(VkImage InImage, const FVulkanTextureViewDesc& ViewDesc)
 {
 	// We will need a deferred update if the descriptor was already in use
 	const bool bImmediateUpdate = !IsInitialized();
@@ -138,12 +146,12 @@ FVulkanView* FVulkanView::InitAsTextureView(
 	VkImageViewCreateInfo ViewInfo;
 	ZeroVulkanStruct(ViewInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
 	ViewInfo.image = InImage;
-	ViewInfo.viewType = ViewType;
-	ViewInfo.format = Format;
+	ViewInfo.viewType = ViewDesc.ViewType;
+	ViewInfo.format = ViewDesc.Format;
 
 #if VULKAN_SUPPORTS_ASTC_DECODE_MODE
 	VkImageViewASTCDecodeModeEXT DecodeMode;
-	if (Device.GetOptionalExtensions().HasEXTASTCDecodeMode && IsAstcLdrFormat(Format) && !IsAstcSrgbFormat(Format))
+	if (Device.GetOptionalExtensions().HasEXTASTCDecodeMode && IsAstcLdrFormat(ViewDesc.Format) && !IsAstcSrgbFormat(ViewDesc.Format))
 	{
 		ZeroVulkanStruct(DecodeMode, VK_STRUCTURE_TYPE_IMAGE_VIEW_ASTC_DECODE_MODE_EXT);
 		DecodeMode.decodeMode = VK_FORMAT_R8G8B8A8_UNORM;
@@ -153,15 +161,15 @@ FVulkanView* FVulkanView::InitAsTextureView(
 #endif
 
 	VkSamplerYcbcrConversionInfo SamplerYcbcrConversionInfo;
-	if (SamplerYcbcrConversion)
+	if (ViewDesc.SamplerYcbcrConversion)
 	{
 		ZeroVulkanStruct(SamplerYcbcrConversionInfo, VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO);
-		SamplerYcbcrConversionInfo.conversion = SamplerYcbcrConversion;
+		SamplerYcbcrConversionInfo.conversion = ViewDesc.SamplerYcbcrConversion;
 		SamplerYcbcrConversionInfo.pNext = ViewInfo.pNext;
 		ViewInfo.pNext = &SamplerYcbcrConversionInfo;
 	}
 
-	if (bUseIdentitySwizzle)
+	if (ViewDesc.bUseIdentitySwizzle)
 	{
 		ViewInfo.components.a = VK_COMPONENT_SWIZZLE_IDENTITY;
 		ViewInfo.components.r = VK_COMPONENT_SWIZZLE_IDENTITY;
@@ -170,23 +178,23 @@ FVulkanView* FVulkanView::InitAsTextureView(
 	}
 	else
 	{
-		ViewInfo.components = Device.GetFormatComponentMapping(UEFormat);
+		ViewInfo.components = Device.GetFormatComponentMapping(ViewDesc.UEFormat);
 	}
 
-	ViewInfo.subresourceRange.aspectMask = AspectFlags;
-	ViewInfo.subresourceRange.baseMipLevel = FirstMip;
-	ensure(NumMips != 0xFFFFFFFF);
-	ViewInfo.subresourceRange.levelCount = NumMips;
+	ViewInfo.subresourceRange.aspectMask = ViewDesc.AspectFlags;
+	ViewInfo.subresourceRange.baseMipLevel = ViewDesc.FirstMip;
+	ensure(ViewDesc.NumMips != 0xFFFFFFFF);
+	ViewInfo.subresourceRange.levelCount = ViewDesc.NumMips;
 
-	ensure(ArraySliceIndex != 0xFFFFFFFF);
-	ensure(NumArraySlices != 0xFFFFFFFF);
-	ViewInfo.subresourceRange.baseArrayLayer = ArraySliceIndex;
-	ViewInfo.subresourceRange.layerCount = NumArraySlices;
+	ensure(ViewDesc.ArraySliceIndex != 0xFFFFFFFF);
+	ensure(ViewDesc.NumArraySlices != 0xFFFFFFFF);
+	ViewInfo.subresourceRange.baseArrayLayer = ViewDesc.ArraySliceIndex;
+	ViewInfo.subresourceRange.layerCount = ViewDesc.NumArraySlices;
 
 	//HACK.  DX11 on PC currently uses a D24S8 depthbuffer and so needs an X24_G8 SRV to visualize stencil.
 	//So take that as our cue to visualize stencil.  In the future, the platform independent code will have a real format
 	//instead of PF_DepthStencil, so the cross-platform code could figure out the proper format to pass in for this.
-	if (UEFormat == PF_X24_G8)
+	if (ViewDesc.UEFormat == PF_X24_G8)
 	{
 		ensure((ViewInfo.format == (VkFormat)GPixelFormats[PF_DepthStencil].PlatformFormat) && (ViewInfo.format != VK_FORMAT_UNDEFINED));
 		ViewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
@@ -194,10 +202,10 @@ FVulkanView* FVulkanView::InitAsTextureView(
 
 	// Inform the driver the view will only be used with a subset of usage flags (to help performance and/or compatibility)
 	VkImageViewUsageCreateInfo ImageViewUsageCreateInfo;
-	if (ImageUsageFlags != 0)
+	if (ViewDesc.ImageUsageFlags != 0)
 	{
 		ZeroVulkanStruct(ImageViewUsageCreateInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO);
-		ImageViewUsageCreateInfo.usage = ImageUsageFlags;
+		ImageViewUsageCreateInfo.usage = ViewDesc.ImageUsageFlags;
 
 		ImageViewUsageCreateInfo.pNext = (void*)ViewInfo.pNext;
 		ViewInfo.pNext = &ImageViewUsageCreateInfo;
@@ -213,7 +221,7 @@ FVulkanView* FVulkanView::InitAsTextureView(
 		TV.ViewId = ++GVulkanImageViewHandleIdCounter;
 	}
 
-	const bool bDepthOrStencilAspect = (AspectFlags & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
+	const bool bDepthOrStencilAspect = (ViewDesc.AspectFlags & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
 	Device.GetBindlessDescriptorManager()->UpdateImage(BindlessHandle, DescriptorType, TV.View, bDepthOrStencilAspect, bImmediateUpdate);
 
 	return this;
@@ -450,19 +458,18 @@ void FVulkanShaderResourceView::UpdateView()
 		// Remove storage bit from usage flags for SRVs
 		const VkImageUsageFlags ImageUsageFlags = Texture->ImageUsageFlags & ~VK_IMAGE_USAGE_STORAGE_BIT;
 
-		InitAsTextureView(
-			  Texture->Image
-			, GetVkImageViewTypeForDimensionSRV(Info.Dimension, Texture->GetViewType())
-			, Texture->GetPartialAspectMask()
-			, Info.Format
-			, UEToVkTextureFormat(Info.Format, Info.bSRGB)
-			, Info.MipRange.First
-			, Info.MipRange.Num
-			, ArrayFirst
-			, ArrayNum
-			, false
-			, ImageUsageFlags
-		);
+		FVulkanTextureViewDesc VulkanViewDesc;
+		VulkanViewDesc.ViewType = GetVkImageViewTypeForDimensionSRV(Info.Dimension, Texture->GetViewType());
+		VulkanViewDesc.AspectFlags = Texture->GetPartialAspectMask();
+		VulkanViewDesc.UEFormat = Info.Format;
+		VulkanViewDesc.Format = UEToVkTextureFormat(Info.Format, Info.bSRGB);
+		VulkanViewDesc.FirstMip = Info.MipRange.First;
+		VulkanViewDesc.NumMips = Info.MipRange.Num;
+		VulkanViewDesc.ArraySliceIndex = ArrayFirst;
+		VulkanViewDesc.NumArraySlices = ArrayNum;
+		VulkanViewDesc.bUseIdentitySwizzle = false;
+		VulkanViewDesc.ImageUsageFlags = ImageUsageFlags;
+		InitAsTextureView(Texture->Image, VulkanViewDesc);
 	}
 }
 
@@ -541,18 +548,17 @@ void FVulkanUnorderedAccessView::UpdateView()
 			checkf((ArrayFirst + ArrayNum) <= Texture->GetNumberOfArrayLevels(), TEXT("View extends beyond original cube texture level count!"));
 		}
 
-		InitAsTextureView(
-			  Texture->Image
-			, GetVkImageViewTypeForDimensionUAV(Info.Dimension, Texture->GetViewType())
-			, Texture->GetPartialAspectMask()
-			, Info.Format
-			, UEToVkTextureFormat(Info.Format, false)
-			, Info.MipLevel
-			, 1
-			, ArrayFirst
-			, ArrayNum
-			, true
-		);
+		FVulkanTextureViewDesc VulkanViewDesc;
+		VulkanViewDesc.ViewType = GetVkImageViewTypeForDimensionUAV(Info.Dimension, Texture->GetViewType());
+		VulkanViewDesc.AspectFlags = Texture->GetPartialAspectMask();
+		VulkanViewDesc.UEFormat = Info.Format;
+		VulkanViewDesc.Format = UEToVkTextureFormat(Info.Format, false);
+		VulkanViewDesc.FirstMip = Info.MipLevel;
+		VulkanViewDesc.NumMips = 1;
+		VulkanViewDesc.ArraySliceIndex = ArrayFirst;
+		VulkanViewDesc.NumArraySlices = ArrayNum;
+		VulkanViewDesc.bUseIdentitySwizzle = true;
+		InitAsTextureView(Texture->Image, VulkanViewDesc);
 	}
 }
 

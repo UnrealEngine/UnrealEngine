@@ -405,6 +405,24 @@ struct FVulkanCpuReadbackBuffer
 	uint32 MipOffsets[MAX_TEXTURE_MIP_COUNT];
 };
 
+
+struct FVulkanTextureViewDesc
+{
+	VkImageViewType ViewType = VK_IMAGE_VIEW_TYPE_MAX_ENUM;
+	VkImageAspectFlags AspectFlags = VK_IMAGE_ASPECT_NONE;
+	EPixelFormat UEFormat = PF_Unknown;
+	VkFormat Format = VK_FORMAT_UNDEFINED;
+	uint32 FirstMip = 0;
+	uint32 NumMips = VK_REMAINING_MIP_LEVELS;
+	uint32 ArraySliceIndex = 0;
+	uint32 NumArraySlices = VK_REMAINING_ARRAY_LAYERS;
+	VkImageUsageFlags ImageUsageFlags = 0;
+	VkSamplerYcbcrConversion SamplerYcbcrConversion = VK_NULL_HANDLE;
+	bool bUseIdentitySwizzle = false;
+
+	uint32 GetHash() const;
+};
+
 class FVulkanView
 {
 public:
@@ -486,19 +504,7 @@ public:
 		, uint32 InOffset
 		, uint32 InSize);
 
-	FVulkanView* InitAsTextureView(
-		  VkImage InImage
-		, VkImageViewType ViewType
-		, VkImageAspectFlags AspectFlags
-		, EPixelFormat UEFormat
-		, VkFormat Format
-		, uint32 FirstMip
-		, uint32 NumMips
-		, uint32 ArraySliceIndex
-		, uint32 NumArraySlices
-		, bool bUseIdentitySwizzle = false
-		, VkImageUsageFlags ImageUsageFlags = 0
-		, VkSamplerYcbcrConversion SamplerYcbcrConversion = nullptr);
+	FVulkanView* InitAsTextureView(VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
 
 	// NOTE: The InOffset applies to the FVulkanBuffer (it does not include any internal Allocation offsets that may exist)
 	FVulkanView* InitAsStructuredBufferView(
@@ -610,6 +616,8 @@ public:
 
 	// View with all mips/layers, but if it's a Depth/Stencil, only the Depth view
 	FVulkanView* PartialView = nullptr;
+
+	FVulkanView* FindOrAddInternalView(const FVulkanTextureViewDesc& ViewDesc);
 
 	FTextureRHIRef AliasedTexture;
 
@@ -783,12 +791,18 @@ public:
 private:
 	void InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& DestAllocation);
 
+	static const VkImageUsageFlags DefaultImageUsageFlags = 0;
+	void InitViews(VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrConversion SamplerYcbcrConversion = VK_NULL_HANDLE);
+
 	VkImageTiling Tiling = VK_IMAGE_TILING_MAX_ENUM;
 	VulkanRHI::FVulkanAllocation Allocation;
 	VkImageAspectFlags FullAspectMask = 0;
 	VkImageAspectFlags PartialAspectMask = 0;
 	FVulkanCpuReadbackBuffer* CpuReadbackBuffer = nullptr;
 	VkImageLayout DefaultLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+	// Views with lifetime tied to this image
+	TMap<uint32, FVulkanView*> InternalViews;
 
 protected:
 	EImageOwnerType ImageOwnerType;

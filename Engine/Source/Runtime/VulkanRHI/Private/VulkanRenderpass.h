@@ -865,7 +865,7 @@ public:
 	FVulkanRenderPassManager(FVulkanDevice& InDevice) : Device(InDevice) {}
 	~FVulkanRenderPassManager();
 
-	FVulkanFramebuffer* GetOrCreateFramebuffer(const FRHISetRenderTargetsInfo& RenderTargetsInfo, const FVulkanRenderTargetLayout& RTLayout, FVulkanRenderPass* RenderPass);
+	FVulkanFramebuffer* GetOrCreateFramebuffer(const FRHISetRenderTargetsInfo& RenderTargetsInfo, const FVulkanRenderTargetLayout& RTLayout, FVulkanRenderPass& RenderPass);
 	FVulkanRenderPass* GetOrCreateRenderPass(const FVulkanRenderTargetLayout& RTLayout)
 	{
 		const uint32 RenderPassHash = RTLayout.GetRenderPassFullHash();

@@ -274,7 +274,6 @@ public:
 		return PartialDepthTextureView->GetTextureView();
 	}
 
-	TIndirectArray<FVulkanView> OwnedTextureViews;
 	TArray<FVulkanView const*> AttachmentTextureViews;
 
 	// Copy from the Depth render target partial view
@@ -305,6 +304,13 @@ public:
 	{
 		return RenderArea;
 	}
+
+	// Expose the view creation logic so it can be reused for dynamic rendering
+	static FVulkanView* GetColorRenderTargetViewDesc(FVulkanTexture* Texture, uint32 MipIndex, int32 ArraySliceIndex, uint32 MultiViewCount, uint32& InOutNumLayers);
+	static FVulkanView* GetColorResolveTargetViewDesc(FVulkanTexture* ResolveTexture, uint32 MipIndex, int32 ArraySliceIndex);
+	static FVulkanView* GetDepthStencilTargetViewDesc(FVulkanTexture* Texture, uint32 NumColorAttachments, uint32 MipIndex, uint32& InOutNumLayers);
+	static FVulkanView* GetDepthStencilResolveTargetViewDesc(FVulkanTexture* ResolveTexture, uint32 MipIndex);
+	static FVulkanView* GetFragmentDensityAttachmentViewDesc(FVulkanTexture* Texture, uint32 MipIndex);
 
 private:
 	VkFramebuffer Framebuffer;
