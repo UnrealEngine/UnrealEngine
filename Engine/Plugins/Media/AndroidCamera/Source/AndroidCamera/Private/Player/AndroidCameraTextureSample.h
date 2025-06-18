@@ -12,6 +12,7 @@
 #include "RHI.h"
 #include "RHIUtilities.h"
 #include "Templates/SharedPointer.h"
+#include "PipelineStateCache.h"
 #include "RHIStaticStates.h"
 
 #if !WITH_ENGINE
@@ -408,10 +409,6 @@ private:
 			if (FAndroidMisc::ShouldUseVulkan())
 			{
 				return RotateBinaryBufferTexture(RHICmdList, InDstTexture, Hints);
-			}
-			else
-			{
-				UE_LOG(LogAndroidCamera, Warning, TEXT("The binary buffer path for AndroidCameraTextureSample doesn't work without Vulkan."));
 			}
 		}
 
