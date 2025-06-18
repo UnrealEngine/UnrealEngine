@@ -143,6 +143,12 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 				{
 					continue;
 				}
+
+				// There might be composites across multiple branches; pick out the composites specific to this branch.
+				if (RenderPassData.Key.RootBranchName != CompositePass.Key.RootBranchName)
+				{
+					continue;
+				}
 				
 				// Match them up by camera name so multiple passes intended for different camera names work.
 				if (RenderPassData.Key.CameraName == CompositePass.Key.CameraName)

@@ -68,8 +68,9 @@ void UMoviePipelineAppleProResOutput::WriteFrame_EncodeThread(MovieRenderPipelin
 	ProResPayload->ReferenceFrameNumber = PipelinePayload->SampleState.OutputState.SourceFrameNumber;
 
 	// ProRes can handle either 16 or 8 bit input internally, but expects Rec709 input which has a sRGB curve applied.
-	constexpr bool bConvertTosRGB = true;
-	TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, 16, ProResPayload, bConvertTosRGB);
+	const bool bConvertTosRGB = InWriter->bConvertToSrgb;
+	constexpr int32 TargetBitDepth = 16;
+	const TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, TargetBitDepth, ProResPayload, bConvertTosRGB);
 
 	// Do a quick composite of renders/burn-ins.
 	TArray<FPixelPreProcessor> PixelPreProcessors;

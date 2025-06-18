@@ -61,7 +61,9 @@ void UMoviePipelineMP4EncoderOutput::WriteFrame_EncodeThread(MovieRenderPipeline
 	FMP4CodecWriter* CodecWriter = static_cast<FMP4CodecWriter*>(InWriter);
 	
 	// Quantize our 16 bit float data to 8 bit.
-	TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, 8);
+	const bool bConvertTosRGB = InWriter->bConvertToSrgb;
+	constexpr int32 TargetBitDepth = 8;
+	const TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, TargetBitDepth, nullptr, bConvertTosRGB);
 
 	// Do a quick composite of renders/burn-ins.
 	TArray<FPixelPreProcessor> PixelPreProcessors;

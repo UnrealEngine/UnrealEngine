@@ -144,15 +144,20 @@ void UMovieGraphAppleProResNode::WriteFrame_EncodeThread(MovieRenderGraph::IVide
 		ProResPayload->ReferenceFrameNumber = GraphPayload->TraversalContext.Time.RootFrameNumber.Value;
 	}
 
-	// ProRes can handle quantization internally but expects sRGB to be applied to the incoming data (Rec 709)
-	const bool bConvertToSrgb = !CodecWriter->bSkipColorConversions;
-	const TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, 8, ProResPayload, bConvertToSrgb);
-
 	TArray<FPixelPreProcessor> PixelPreProcessors;
 
+	// Run OCIO before quantizing. For highest accuracy, OCIO should run on the non-quantized pixel data.
 #if WITH_OCIO
-	FMovieGraphOCIOHelper::GenerateOcioPixelPreProcessor(GraphPayload, CachedPipeline.Get(), InEvaluatedConfig, EvaluatedNode->OCIOConfiguration, EvaluatedNode->OCIOContext, PixelPreProcessors);
+	if (FMovieGraphOCIOHelper::GenerateOcioPixelPreProcessor(GraphPayload, CachedPipeline.Get(), InEvaluatedConfig, EvaluatedNode->OCIOConfiguration, EvaluatedNode->OCIOContext, PixelPreProcessors))
+	{
+		PixelPreProcessors.Pop()(InPixelData);
+	}
 #endif
+
+	// ProRes can handle quantization to 8bit internally if necessary; apply sRGB if needed.
+	constexpr int32 TargetBitDepth = 16;
+	const bool bConvertToSrgb = !CodecWriter->bSkipColorConversions;
+	const TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, TargetBitDepth, ProResPayload, bConvertToSrgb);
 
 	// Do a quick composite of renders/burn-ins.
 	for (const FMovieGraphPassData& CompositePass : InCompositePasses)

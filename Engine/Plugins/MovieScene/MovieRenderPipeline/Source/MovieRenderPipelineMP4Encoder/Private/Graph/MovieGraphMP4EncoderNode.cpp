@@ -134,14 +134,19 @@ void UMovieGraphMP4EncoderNode::WriteFrame_EncodeThread(MovieRenderGraph::IVideo
 	
 	const UE::MovieGraph::FMovieGraphSampleState* GraphPayload = InPixelData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 	
-	const bool bConvertToSrgb = !CodecWriter->bSkipColorConversions;
-	const TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, 8, nullptr, bConvertToSrgb);
-
 	TArray<FPixelPreProcessor> PixelPreProcessors;
 
+	// Run OCIO before quantizing. For highest accuracy, OCIO should run on the non-quantized pixel data.
 #if WITH_OCIO
-	FMovieGraphOCIOHelper::GenerateOcioPixelPreProcessor(GraphPayload, CachedPipeline.Get(), InEvaluatedConfig, EvaluatedNode->OCIOConfiguration, EvaluatedNode->OCIOContext, PixelPreProcessors);
+	if (FMovieGraphOCIOHelper::GenerateOcioPixelPreProcessor(GraphPayload, CachedPipeline.Get(), InEvaluatedConfig, EvaluatedNode->OCIOConfiguration, EvaluatedNode->OCIOContext, PixelPreProcessors))
+	{
+		PixelPreProcessors.Pop()(InPixelData);
+	}
 #endif
+
+	constexpr int32 TargetBitDepth = 8;
+	const bool bConvertToSrgb = !CodecWriter->bSkipColorConversions;
+	const TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, TargetBitDepth, nullptr, bConvertToSrgb);
 
 	// Do a quick composite of renders/burn-ins.
 	for (const FMovieGraphPassData& CompositePass : InCompositePasses)
