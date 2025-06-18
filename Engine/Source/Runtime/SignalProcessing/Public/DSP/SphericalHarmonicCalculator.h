@@ -36,7 +36,7 @@ public:
 	static void AdjustUESphericalCoordinatesForAmbisonics(UE::Math::TVector2<T>& InOutVector)
 	{
 		InOutVector.X = -(InOutVector.X - HALF_PI);
-		InOutVector.Y *= -1.0f;
+		//InOutVector.Y *= -1.0f;
 		Swap(InOutVector.X,InOutVector.Y);
 	}
 	
@@ -45,4 +45,6 @@ public:
 		check(InOrder >= 0);
 		return (InOrder+1) * (InOrder+1);
 	}
+
+	static SIGNALPROCESSING_API void NormalizeGains(TArrayView<float> Gains);
 };

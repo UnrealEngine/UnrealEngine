@@ -1087,3 +1087,18 @@ void FSphericalHarmonicCalculator::GenerateFirstOrderRotationMatrixGivenDegrees(
 	constexpr const float DEG_2_RAD = PI / 180.0f;
 	GenerateFirstOrderRotationMatrixGivenRadians(RotXDegrees * DEG_2_RAD, RotYDegrees * DEG_2_RAD, RotZDegrees * DEG_2_RAD, OutMatrix);
 }
+
+void FSphericalHarmonicCalculator::NormalizeGains(TArrayView<float> Gains)
+{
+	// Normalize. gains.
+	float SumSqr = 0.f;
+	for (int32 i = 0; i < Gains.Num(); ++i)
+	{
+		SumSqr+=Gains[i]*Gains[i];
+	}
+	const float InverseLength = 1.0f / FMath::Sqrt(SumSqr);
+	for (int32 i = 0; i < Gains.Num(); ++i)
+	{
+		Gains[i]*=InverseLength;
+	}
+}

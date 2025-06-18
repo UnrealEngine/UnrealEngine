@@ -65,7 +65,15 @@ namespace Audio
 	class FDiscreteChannelTypeFamily;
 	class FAmbisonicsChannelTypeFamily;
 	class FPackedChannelTypeFamily;
-		
+	
+	class IChannelTypeVisitor
+	{
+	public:
+		virtual ~IChannelTypeVisitor() = default;
+		virtual void Visit(const FDiscreteChannelTypeFamily&) = 0;
+		virtual void Visit(const FAmbisonicsChannelTypeFamily&) = 0;
+	};
+	
 	// Base type for all "channel" based types.
 	class FChannelTypeFamily : public FTypeFamily
 	{
@@ -143,10 +151,7 @@ namespace Audio
 		 * Get the function used for translating/transcoding between this and the "To" type.
 		 * @return The Function Object. (this will be not be set if a function wasn't returned)
 		 */
-		virtual FTranscoder GetTranscoder(const FGetTranscoderParams& InParam) const
-		{
-			return InParam.ToType.GetTranscoder(InParam);
-		}
+		AUDIOEXPERIMENTALRUNTIME_API FTranscoder GetTranscoder(const FGetTranscoderParams& InParam) const;
 
 		/**
 		 * Returns the family name (C++ type) of this ChannelType. This allows us to safely downcast (if necessary).
@@ -179,15 +184,15 @@ namespace Audio
 		template<typename T>
 		const T* Cast() const { return const_cast<FChannelTypeFamily*>(this)->Cast<T>(); }
 
+		virtual void Accept(IChannelTypeVisitor& InVisitor) const
+		{
+			checkNoEntry();
+		};
+
 	protected:
 		// Both are friends so we can hide the api.
 		friend class FDiscreteChannelTypeFamily;
 		friend class FAmbisonicsChannelTypeFamily;
-		
-		// Visitor like access for transcoder matching.
-		virtual FTranscoder GetTranscoder(const FChannelTypeFamily&, const FGetTranscoderParams&) const  { return {}; }
-		virtual FTranscoder GetTranscoder(const FDiscreteChannelTypeFamily&, const FGetTranscoderParams&) const  { return {}; }
-		virtual FTranscoder GetTranscoder(const FAmbisonicsChannelTypeFamily& , const FGetTranscoderParams&) const  { return {}; }
 		
 	private:
 		bool bIsAbstract = false;
@@ -196,13 +201,20 @@ namespace Audio
 		int32 NumChannelsPrivate = 0;
 		FName FamilyType; 
 	};
-
-	class FDiscreteChannelTypeFamily : public FChannelTypeFamily 
+	
+	class FDiscreteChannelTypeFamily final: public FChannelTypeFamily 
 	{
 	public:
 		UE_NONCOPYABLE(FDiscreteChannelTypeFamily);
 		using Super = FChannelTypeFamily;
 
+		struct FSpeaker
+		{
+			ESpeakerShortNames Speaker;		// Enum of speaker types.
+			float AzimuthDegrees = 0.f;
+			float ElevationDegrees = 0.f;
+		};
+		
 		static FName GetFamilyTypeName()
 		{
 			static const FName Name = TEXT("Discrete");
@@ -210,7 +222,7 @@ namespace Audio
 		}
 			
 		FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName,
-			const TArray<ESpeakerShortNames>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract);
+			const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract);
 
 		/**
 		 * Find the index in the list of Channels for speaker.
@@ -219,7 +231,7 @@ namespace Audio
 		 */
 		int32 FindSpeakerIndex(const ESpeakerShortNames InSpeaker) const
 		{
-			return Order.IndexOfByKey(InSpeaker);
+			return Order.IndexOfByPredicate([InSpeaker](const FSpeaker& i) { return InSpeaker == i.Speaker; });
 		}
 
 		/**
@@ -244,21 +256,21 @@ namespace Audio
 		 * Get the order of the speakers defined on this discrete format.
 		 * @return Array of speakers in order.
 		 */
-		const TArray<ESpeakerShortNames>& GetSpeakerOrder() const { return Order; }
+		//const TArray<ESpeakerShortNames>& GetSpeakerOrder() const { return Order; }
+
+		const TArray<FSpeaker>& GetSpeakerOrder() const { return Order; }
+
+		virtual void Accept(IChannelTypeVisitor& InVisitor) const override
+		{
+			InVisitor.Visit(*this);
+		}
 
 	protected:
-		// Visit "to" Type.
-		virtual FTranscoder GetTranscoder(const FGetTranscoderParams& InParams) const override
-		{
-			return InParams.ToType.GetTranscoder(*this, InParams);
-		}
-		// Visitor accept.
-		virtual FTranscoder GetTranscoder(const FDiscreteChannelTypeFamily&, const FGetTranscoderParams&) const override;		
-		TArray<ESpeakerShortNames> Order;
+		TArray<FSpeaker> Order;
 	};
 
 	// Ambisonics.
-	class FAmbisonicsChannelTypeFamily : public FChannelTypeFamily 
+	class FAmbisonicsChannelTypeFamily final : public FChannelTypeFamily 
 	{
 	public:
 		UE_NONCOPYABLE(FAmbisonicsChannelTypeFamily);
@@ -270,16 +282,19 @@ namespace Audio
 			return Name;
 		}
 
-		static int32 OrderToNumChannels(const int32 InOrder)
-		{
-			// placeholder.
-			return 0;
-		}
+		static int32 OrderToNumChannels(const int32 InOrder);
 
 		explicit FAmbisonicsChannelTypeFamily(const FName& InUniqueName, const int32 InOrder, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault, const bool InbIsAbstract)
 			: Super(InUniqueName, GetFamilyTypeName(), OrderToNumChannels(InOrder), InParentType, InFriendlyName, bIsParentsDefault, InbIsAbstract)
 			, Order(InOrder)
 		{}
+
+		int32 GetAmbisonicsOrder() const { return Order; }
+
+		virtual void Accept(IChannelTypeVisitor& InVisitor) const override
+		{
+			InVisitor.Visit(*this);
+		}
 	private:
 		int32 Order = 0;
 	};
@@ -333,9 +348,6 @@ namespace Audio
 			}
 			return Channel;
 		}
-
-		// Find a channel type with a specific channel count. (this is best guess)
-		virtual const FChannelTypeFamily* FindChannelType(const int32 InNumChannels) = 0;
 
 		/**
 		 * Returns every registered format as an array.
