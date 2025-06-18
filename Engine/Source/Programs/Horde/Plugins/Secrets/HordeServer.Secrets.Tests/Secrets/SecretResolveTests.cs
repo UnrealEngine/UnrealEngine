@@ -6,9 +6,7 @@ using HordeServer.Plugins;
 using HordeServer.Secrets;
 using HordeServer.Server;
 using HordeServer.Utilities;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Moq;
 
 namespace HordeServer.Tests.Secrets
 {
@@ -17,7 +15,6 @@ namespace HordeServer.Tests.Secrets
 	{
 		private static ISecretCollection s_secretCollection = default!;
 		private static GlobalConfig s_globalConfig = default!;
-		private static readonly Mock<ILogger<SecretCollectionInternal>> s_logger = new();
 
 		private class OptionsSnapshotStub<T>(T value) : IOptionsSnapshot<T> where T : class
 		{
@@ -40,7 +37,7 @@ namespace HordeServer.Tests.Secrets
 				}
 			""";
 			SecretsConfig secretsConfig = JsonSerializer.Deserialize<SecretsConfig>(json, JsonUtils.DefaultSerializerOptions)!;
-			SecretCollection secretCollection = new(new SecretCollectionInternal([], s_logger.Object), new OptionsSnapshotStub<SecretsConfig>(secretsConfig));
+			SecretCollection secretCollection = new(new SecretCollectionInternal([]), new OptionsSnapshotStub<SecretsConfig>(secretsConfig));
 			GlobalConfig config = new();
 			config.Plugins.AddSecretsConfig(secretsConfig);
 			config.PostLoad(new ServerSettings(), [], []);
@@ -81,8 +78,6 @@ namespace HordeServer.Tests.Secrets
 		[DataRow("", DisplayName = "Empty string")]
 		[DataRow(null, DisplayName = "Null string")]
 		[DataRow("invalid string", DisplayName = "Incorrect format")]
-		[DataRow("horde:secret:doesNotExist.password", DisplayName = "Secret does not exist")]
-		[DataRow("horde:secret:mySecret.doesNotExist", DisplayName = "Secret property does not exist")]
 		public async Task ResolveInvalidSecretAsync(string value)
 		{
 			ISecretProperty? secret = await s_secretCollection.ResolveAsync(value);
@@ -90,19 +85,19 @@ namespace HordeServer.Tests.Secrets
 		}
 
 		[TestMethod]
+		[ExpectedException(typeof(KeyNotFoundException))]
+		[DataRow("horde:secret:doesNotExist.password", DisplayName = "Secret does not exist")]
+		[DataRow("horde:secret:mySecret.doesNotExist", DisplayName = "Secret property does not exist")]
+		public async Task ResolveSecretNotFoundAsync(string value)
+		{
+			_ = await s_secretCollection.ResolveAsync(value);
+		}
+
+		[TestMethod]
+		[ExpectedException(typeof(KeyNotFoundException))]
 		public async Task ResolveSecretWithMisconfiguredConfigAsync()
 		{
-			ISecretProperty? secret = await s_secretCollection.ResolveAsync("horde:secret:misconfiguredSecret.property");
-			Assert.IsNull(secret);
-			s_logger.Verify(x =>
-				x.Log(
-					LogLevel.Error,
-					It.IsAny<EventId>(),
-					It.Is<It.IsAnyType>((value, _) => value.ToString()!.Contains("Unable to resolve the string")),
-					It.IsAny<KeyNotFoundException>(),
-					It.IsAny<Func<It.IsAnyType, Exception?, string>>()
-				)
-			);
+			_ = await s_secretCollection.ResolveAsync("horde:secret:misconfiguredSecret.property");
 		}
 	}
 }

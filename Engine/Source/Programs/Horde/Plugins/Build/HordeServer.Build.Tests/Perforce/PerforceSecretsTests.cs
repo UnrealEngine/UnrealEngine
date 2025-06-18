@@ -73,18 +73,25 @@ public class PerforceSecretsTests : BuildTestSetup
 	}
 
 	[TestMethod]
+	[ExpectedException(typeof(KeyNotFoundException))]
 	[DataRow("horde:secret:notfound.property", DisplayName = "Resolve Perforce Secret, secret not found")]
 	[DataRow("horde:secret:p4secret.notfound", DisplayName = "Resolve Perforce Secret, property not found")]
 	public async Task ResolvePerforceCredentialsWithSecretNotFoundAsync(string value)
 	{
 		PerforceCredentials credentials = new() { Password = value, Ticket = value };
 		SecretConfig secret = new() { Id = new SecretId("p4secret") };
-		await AddCredentialsAsync(credentials, secret);
-		Assert.AreEqual(credentials.Password, value);
-		Assert.AreEqual(credentials.Ticket, value);
+		try
+		{
+			await AddCredentialsAsync(credentials, secret);
+		}
+		catch (AggregateException ae)
+		{
+			throw ae.InnerExceptions[0];
+		}
 	}
 
 	[TestMethod]
+	[ExpectedException(typeof(KeyNotFoundException))]
 	public async Task ResolvePerforceCredentialsWithSecretMisconfigurationAsync()
 	{
 		PerforceCredentials credentials = new() { Password = "horde:secret:p4secret.property" };
@@ -93,7 +100,13 @@ public class PerforceSecretsTests : BuildTestSetup
 			Id = new SecretId("p4secret"),
 			Sources = [ new ExternalSecretConfig() { Provider = "SecretProviderKeyNotFound" } ]
 		};
-		await AddCredentialsAsync(credentials, secret);
-		Assert.AreEqual(credentials.Password, "horde:secret:p4secret.property");
+		try
+		{
+			await AddCredentialsAsync(credentials, secret);
+		}
+		catch (AggregateException ae)
+		{
+			throw ae.InnerExceptions[0];
+		}
 	}
 }

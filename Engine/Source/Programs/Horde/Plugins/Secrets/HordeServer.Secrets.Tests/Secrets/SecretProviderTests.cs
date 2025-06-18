@@ -50,7 +50,7 @@ namespace HordeServer.Tests.Secrets
 			SecretCollectionInternal secretCollectionInternal = new([
 				new InMemoryProvider(),
 				new HcpVaultSecretProvider(new StubHttpClientFactory(), NullLogger<HcpVaultSecretProvider>.Instance)
-			], NullLogger<SecretCollectionInternal>.Instance);
+			]);
 			string json = """
 				{
 					"secrets": [
@@ -279,7 +279,7 @@ namespace HordeServer.Tests.Secrets
 				}
 			""";
 			SecretsConfig secretsConfig = JsonSerializer.Deserialize<SecretsConfig>(json, JsonUtils.DefaultSerializerOptions)!;
-			SecretCollectionInternal secretCollectionInternal = new([], NullLogger<SecretCollectionInternal>.Instance);
+			SecretCollectionInternal secretCollectionInternal = new([]);
 			SecretCollection secretCollection = new(secretCollectionInternal, new OptionsSnapshotStub<SecretsConfig>(secretsConfig));
 			GlobalConfig config = new();
 			config.Plugins.AddSecretsConfig(secretsConfig);

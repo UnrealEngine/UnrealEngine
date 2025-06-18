@@ -3,7 +3,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using EpicGames.Horde.Secrets;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace HordeServer.Secrets
@@ -77,15 +76,13 @@ namespace HordeServer.Secrets
 		}
 
 		readonly Dictionary<string, ISecretProvider> _providers;
-		readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public SecretCollectionInternal(IEnumerable<ISecretProvider> providers, ILogger<SecretCollectionInternal> logger)
+		public SecretCollectionInternal(IEnumerable<ISecretProvider> providers)
 		{
 			_providers = providers.ToDictionary(x => x.Name, x => x);
-			_logger = logger;
 		}
 
 		/// <summary>
@@ -185,24 +182,17 @@ namespace HordeServer.Secrets
 			}
 
 			SecretId secretId = new(match.Groups["SecretId"].Value);
-			ISecret? secret = null;
-			try
-			{
-				secret = await GetAsync(secretId, secretsConfig, cancellationToken);
-			}
-			catch (Exception e)
-			{
-				_logger.LogError(e, "Unable to resolve the string '{Value}'. The string was not recognized as a valid secret. Check the configuration of the secrets config: '{Message}'", value, e.Message);
-			}
+
+			ISecret? secret = await GetAsync(secretId, secretsConfig, cancellationToken);
 			if (secret == null)
 			{
-				return null;
+				throw new KeyNotFoundException($"The given secret '{secretId}' was not found");
 			}
 
 			string propertyName = match.Groups["PropertyName"].Value;
 			if (!secret.Data.TryGetValue(propertyName, out string? propertyValue))
 			{
-				return null;
+				throw new KeyNotFoundException($"The given property '{propertyName}' for the secret '{secretId}' was not found");
 			}
 
 			ISecretProperty secretProperty = new SecretProperty(secretId, propertyName, propertyValue);
