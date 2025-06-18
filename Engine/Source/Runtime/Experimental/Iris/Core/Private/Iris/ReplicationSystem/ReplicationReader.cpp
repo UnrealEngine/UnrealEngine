@@ -607,6 +607,11 @@ uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContex
 			{
 				// If we did not find the object or associated bridge, the packet that would have created the object may have been lost.
 				UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::Read Tried to destroy object %s. This can occur if the server sends destroy for an object that has not yet been confirmed as created."), *IncompleteHandle.ToString());
+				// Remove from broken list, so that we can try again if the server asks us to instantiate to object again.
+				BrokenObjects.SetNum(Algo::RemoveIf(BrokenObjects, [&IncompleteHandle](const FNetRefHandle& Handle)
+				{
+					return Handle.GetId() == IncompleteHandle.GetId();
+				}));
 			}
 		}
 	}

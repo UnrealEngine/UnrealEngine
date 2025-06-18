@@ -514,6 +514,9 @@ void UReplicationBridge::InternalDestroyNetObject(FNetRefHandle Handle)
 		FWorldLocations& WorldLocations = ReplicationSystemInternal->GetWorldLocations();
 		WorldLocations.RemoveObjectInfoCache(ObjectInternalIndex);
 
+		// Remove from handles to stop replicating as we might respawn the same object again in a later packet
+		HandlesToStopReplicating.Remove(Handle);
+
 		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectInternalIndex);
 
 		// At this point we can no longer instantiate objects and must explicitly clear out objects pending create from ReplicationWriter
