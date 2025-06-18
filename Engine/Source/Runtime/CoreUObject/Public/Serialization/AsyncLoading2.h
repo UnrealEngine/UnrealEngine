@@ -434,4 +434,4 @@ COREUOBJECT_API void FindAllRuntimeScriptPackages(FRuntimeScriptPackages& OutPac
  *
  * @return The async package loader.
  */
-IAsyncPackageLoader* MakeAsyncPackageLoader2(FIoDispatcher& InIoDispatcher, IAsyncPackageLoader* UncookedPackageLoader = nullptr);
+IAsyncPackageLoader* MakeAsyncPackageLoader2(FIoDispatcher& InIoDispatcher);

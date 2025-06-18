@@ -4,7 +4,6 @@
 #include "HAL/IConsoleManager.h"
 #include "Serialization/AsyncLoadingThread.h"
 #include "Serialization/AsyncLoading2.h"
-#include "Serialization/EditorPackageLoader.h"
 #include "Serialization/TransactionallySafeAsyncLoading.h"
 #include "UObject/GCObject.h"
 #include "UObject/LinkerLoad.h"
@@ -247,17 +246,10 @@ void InitAsyncThread()
 		{
 			GPackageLoader.Reset(MakeAsyncPackageLoader2(IoDispatcher));
 		}
-#if WITH_EDITOR
-		else if (bHasScriptObjectsChunk || bHasUseIoStoreParamInEditor)
-		{
-			GPackageLoader = MakeEditorPackageLoader(IoDispatcher);
-		}
-#else
 		else if (bHasScriptObjectsChunk)
 		{
 			GPackageLoader.Reset(MakeAsyncPackageLoader2(IoDispatcher));
 		}
-#endif
 	}
 	if (!GPackageLoader.IsValid())
 	{
