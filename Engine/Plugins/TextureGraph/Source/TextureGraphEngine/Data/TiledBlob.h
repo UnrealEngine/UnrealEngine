@@ -2,7 +2,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Blob.h"
+#include "BlobRef.h"
+
+#define UE_API TEXTUREGRAPHENGINE_API
 
 class Job;
 typedef std::weak_ptr<Job>			JobPtrW;
@@ -14,7 +16,7 @@ typedef T_Tiles<BlobPtr>			BlobPtrTiles;
 /// are always late bound i.e. they will not allocate any buffers 
 /// unless they absolutely need to. 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API TiledBlob : public Blob
+class TiledBlob : public Blob
 {
 	friend class Blobber;
 	friend class TiledBlob_Promise;
@@ -28,79 +30,79 @@ protected:
 	JobPtrW							JobObj;					/// The job that is potentially generating this tiled BlobObj
 	BlobPtr							SingleBlob;			/// Single BlobObj pointer that we keep to prevent going out of Ref
 
-	void							CalcHashNow() const;
-	virtual void					ResetBuffer() override;
+	UE_API void							CalcHashNow() const;
+	UE_API virtual void					ResetBuffer() override;
 
-	virtual void					TouchTiles(uint64 BatchId);
-	virtual void					Touch(uint64 BatchId) override;
-	virtual void					MakeSingleBlob_Internal();
-	TiledBlob&						operator = (const TiledBlob& RHS);
-	virtual void					SetHash(CHashPtr Hash) override;
+	UE_API virtual void					TouchTiles(uint64 BatchId);
+	UE_API virtual void					Touch(uint64 BatchId) override;
+	UE_API virtual void					MakeSingleBlob_Internal();
+	UE_API TiledBlob&					operator = (const TiledBlob& RHS);
+	UE_API virtual void					SetHash(CHashPtr Hash) override;
 
-	virtual void					AddLinkedBlob(BlobPtr LinkedBlob) override;
-	virtual void					FinaliseFrom(Blob* RHS) override;
-
-public:
-	static AsyncBufferResultPtr		TileBuffer(DeviceBufferRef Buffer, BlobPtrTiles& Tiles);
-	AsyncBufferResultPtr			CombineTiles(bool bTouch, bool bIsArray, uint64 BatchId = 0);
-
-									TiledBlob(const BufferDescriptor& Desc, const BlobPtrTiles& Tiles);
+	UE_API virtual void					AddLinkedBlob(BlobPtr LinkedBlob) override;
+	UE_API virtual void					FinaliseFrom(Blob* RHS) override;
 
 public:
-									TiledBlob(const BufferDescriptor& Desc, size_t NumTilesX, size_t NumTilesY, CHashPtr HashValue);
-									TiledBlob(DeviceBufferRef Buffer);
-									TiledBlob(BlobRef BlobObj);
-	virtual							~TiledBlob() override;
+	UE_API static AsyncBufferResultPtr	TileBuffer(DeviceBufferRef Buffer, BlobPtrTiles& Tiles);
+	UE_API AsyncBufferResultPtr			CombineTiles(bool bTouch, bool bIsArray, uint64 BatchId = 0);
 
-	static std::shared_ptr<TiledBlob> InitFromTiles(const BufferDescriptor& Desc, BlobPtrTiles& Tiles);
+	UE_API 								TiledBlob(const BufferDescriptor& Desc, const BlobPtrTiles& Tiles);
 
-	virtual AsyncBufferResultPtr	Bind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo) override;
-	virtual AsyncBufferResultPtr	Unbind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo) override;
+public:
+	UE_API 								TiledBlob(const BufferDescriptor& Desc, size_t NumTilesX, size_t NumTilesY, CHashPtr HashValue);
+	UE_API 								TiledBlob(DeviceBufferRef Buffer);
+	UE_API 								TiledBlob(BlobRef BlobObj);
+	UE_API virtual						~TiledBlob() override;
 
-	virtual bool					IsValid() const override;
-	virtual bool					IsNull() const override;
-	virtual AscynCHashPtr			CalcHash() override;	/// SLOW: Because calls Raw() underneath. Don't use directly
+	UE_API static std::shared_ptr<TiledBlob> InitFromTiles(const BufferDescriptor& Desc, BlobPtrTiles& Tiles);
 
-	virtual CHashPtr				Hash() const override;
-	virtual AsyncBufferResultPtr	Flush(const ResourceBindInfo& BindInfo) override;
-	virtual AsyncPrepareResult		PrepareForWrite(const ResourceBindInfo& BindInfo) override;
-	virtual FString					DisplayName() const override;
-	virtual bool					IsTiled() const override { return true; }
-	virtual bool					IsPromise() const { return false; }
-	virtual bool					CanCalculateHash() const override;
-	virtual void					SetTile(int32 X, int32 Y, BlobRef Tile);
-	virtual void					SetTiles(const BlobPtrTiles& InTiles);
+	UE_API virtual AsyncBufferResultPtr	Bind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual AsyncBufferResultPtr	Unbind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo) override;
 
-	virtual FString&				Name() override { return Desc.Name; }
-	virtual const FString&			Name() const override { return Desc.Name; }
-	virtual const BufferDescriptor& GetDescriptor() const override { return Desc; }
+	UE_API virtual bool					IsValid() const override;
+	UE_API virtual bool					IsNull() const override;
+	UE_API virtual AscynCHashPtr		CalcHash() override;	/// SLOW: Because calls Raw() underneath. Don't use directly
 
-	virtual AsyncBufferResultPtr	MakeSingleBlob();
+	UE_API virtual CHashPtr				Hash() const override;
+	UE_API virtual AsyncBufferResultPtr	Flush(const ResourceBindInfo& BindInfo) override;
+	UE_API virtual AsyncPrepareResult	PrepareForWrite(const ResourceBindInfo& BindInfo) override;
+	UE_API virtual FString				DisplayName() const override;
+	virtual bool						IsTiled() const override { return true; }
+	virtual bool						IsPromise() const { return false; }
+	UE_API virtual bool					CanCalculateHash() const override;
+	UE_API virtual void					SetTile(int32 X, int32 Y, BlobRef Tile);
+	UE_API virtual void					SetTiles(const BlobPtrTiles& InTiles);
 
-	virtual AsyncDeviceBufferRef	TransferTo(Device* Target) override;
-	virtual DeviceBufferRef			GetBufferRef() const override;
+	virtual FString&					Name() override { return Desc.Name; }
+	virtual const FString&				Name() const override { return Desc.Name; }
+	virtual const BufferDescriptor&		GetDescriptor() const override { return Desc; }
 
-	virtual void					ResolveLateBound(BlobPtr Ref);
-	virtual void					ResolveLateBound(const BufferDescriptor& Desc, bool bOverrideExisting = false);
-	virtual void					CopyResolveLateBound(BlobPtr RHS);
-	virtual void					SetTransient();
-	virtual void					FinaliseNow(bool bNoCalcHash, CHashPtr FixedHash) override;
+	UE_API virtual AsyncBufferResultPtr	MakeSingleBlob();
+
+	UE_API virtual AsyncDeviceBufferRef	TransferTo(Device* Target) override;
+	UE_API virtual DeviceBufferRef		GetBufferRef() const override;
+
+	UE_API virtual void					ResolveLateBound(BlobPtr Ref);
+	UE_API virtual void					ResolveLateBound(const BufferDescriptor& Desc, bool bOverrideExisting = false);
+	UE_API virtual void					CopyResolveLateBound(BlobPtr RHS);
+	UE_API virtual void					SetTransient();
+	UE_API virtual void					FinaliseNow(bool bNoCalcHash, CHashPtr FixedHash) override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Min/Max related
 	//////////////////////////////////////////////////////////////////////////
-	virtual void					SetMinMax(BlobPtr MinMax_) override;
+	UE_API virtual void					SetMinMax(BlobPtr MinMax_) override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// LOD/MipMaps related
 	//////////////////////////////////////////////////////////////////////////
-	virtual void					SetLODLevel(int32 Level_, BlobPtr BlobObj, BlobPtrW LODParent_, BlobPtrW LODSource_, bool AddToBlobber) override;
+	UE_API virtual void					SetLODLevel(int32 Level_, BlobPtr BlobObj, BlobPtrW LODParent_, BlobPtrW LODSource_, bool AddToBlobber) override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Ownership related
 	//////////////////////////////////////////////////////////////////////////
 #if DEBUG_BLOB_REF_KEEPING == 1
-	virtual bool					HasBlobAsTile(Blob* BlobObj) const override;
+	UE_API virtual bool					HasBlobAsTile(Blob* BlobObj) const override;
 #endif 
 
 	//////////////////////////////////////////////////////////////////////////
@@ -111,7 +113,7 @@ public:
 	/// it does nothing. Otherwise it creates a new TiledBlob with 1x1 tile that contains
 	/// the passed BlobObj.
 	/// Just a simple helper function, used in places that always require a TiledBlob.
-	static std::shared_ptr<TiledBlob>	AsTiledBlob(BlobPtr BlobObj);
+	UE_API static std::shared_ptr<TiledBlob>	AsTiledBlob(BlobPtr BlobObj);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -155,41 +157,41 @@ typedef std::weak_ptr<TiledBlob>	TiledBlobPtrW;
 /// This is a promised TiledBlob that will be the result of the job.
 /// These are lazy evaluated.
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API TiledBlob_Promise : public TiledBlob
+class TiledBlob_Promise : public TiledBlob
 {
 protected:
 	mutable std::vector<BlobReadyCallback> Callbacks;		/// The callbacks to call when the promised tiled BlobObj is ready
 	bool							bMakeSingleBlob = false;/// Make single BlobObj on finalise
 	std::weak_ptr<TiledBlob_Promise> CachedBlob;			/// The cached blob that this is derived off
 
-	virtual void					OnFinaliseInternal(BlobReadyCallback Callback) const override;
-	TiledBlob_Promise&				operator = (const TiledBlob_Promise& RHS);
-	TiledBlob_Promise&				operator = (const TiledBlob& RHS);
-	virtual void					NotifyCallbacks();
+	UE_API virtual void					OnFinaliseInternal(BlobReadyCallback Callback) const override;
+	UE_API TiledBlob_Promise&			operator = (const TiledBlob_Promise& RHS);
+	UE_API TiledBlob_Promise&			operator = (const TiledBlob& RHS);
+	UE_API virtual void					NotifyCallbacks();
 
-	virtual void					AddLinkedBlob(BlobPtr LinkedBlob) override;
-	virtual void					FinaliseFrom(Blob* RHS) override;
+	UE_API virtual void					AddLinkedBlob(BlobPtr LinkedBlob) override;
+	UE_API virtual void					FinaliseFrom(Blob* RHS) override;
 
 public:
-									TiledBlob_Promise(TiledBlobPtr Source);
-									TiledBlob_Promise(const BufferDescriptor& Desc, size_t NumTilesX, size_t NumTilesY, CHashPtr HashValue);
-									TiledBlob_Promise(DeviceBufferRef Buffer);
-	virtual							~TiledBlob_Promise();
+	UE_API 								TiledBlob_Promise(TiledBlobPtr Source);
+	UE_API 								TiledBlob_Promise(const BufferDescriptor& Desc, size_t NumTilesX, size_t NumTilesY, CHashPtr HashValue);
+	UE_API 								TiledBlob_Promise(DeviceBufferRef Buffer);
+	UE_API virtual						~TiledBlob_Promise();
 
-	virtual AsyncBufferResultPtr	Bind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo) override;
-	virtual AsyncBufferResultPtr	Unbind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo) override;
-	virtual AsyncBufferResultPtr	Flush(const ResourceBindInfo& BindInfo) override;
-	virtual bool					IsFinalised() const override { return bIsFinalised; }
-	virtual void					SetTile(int32 RowId, int32 ColId, BlobRef Tile) override;
-	virtual AsyncBufferResultPtr	MakeSingleBlob() override;
-	virtual void					CopyResolveLateBound(BlobPtr RHS) override;
-	virtual bool					IsPromise() const override { return true; }
+	UE_API virtual AsyncBufferResultPtr	Bind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual AsyncBufferResultPtr	Unbind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual AsyncBufferResultPtr	Flush(const ResourceBindInfo& BindInfo) override;
+	virtual bool						IsFinalised() const override { return bIsFinalised; }
+	UE_API virtual void					SetTile(int32 RowId, int32 ColId, BlobRef Tile) override;
+	UE_API virtual AsyncBufferResultPtr	MakeSingleBlob() override;
+	UE_API virtual void					CopyResolveLateBound(BlobPtr RHS) override;
+	virtual bool						IsPromise() const override { return true; }
 
-	virtual void					FinaliseNow(bool bNoCalcHash, CHashPtr FixedHash) override;
-	virtual AsyncBufferResultPtr	Finalise(bool bNoCalcHash, CHashPtr FixedHash) override;
-	void							FinaliseFrom(TiledBlobPtr RHS);
+	UE_API virtual void					FinaliseNow(bool bNoCalcHash, CHashPtr FixedHash) override;
+	UE_API virtual AsyncBufferResultPtr	Finalise(bool bNoCalcHash, CHashPtr FixedHash) override;
+	UE_API void							FinaliseFrom(TiledBlobPtr RHS);
 
-	void							ResetForReplay(); /// For debug purpose, reset the state of the tile as a promise to NOT finalised, increment the replayCount
+	UE_API void							ResetForReplay(); /// For debug purpose, reset the state of the tile as a promise to NOT finalised, increment the replayCount
 
 	//////////////////////////////////////////////////////////////////////////
 	FORCEINLINE bool				IsSingleBlob() const { return bMakeSingleBlob; }
@@ -199,3 +201,5 @@ typedef std::shared_ptr<TiledBlob_Promise>	TiledBlob_PromisePtr;
 typedef std::weak_ptr<TiledBlob_Promise>	TiledBlob_PromisePtrW;
 typedef T_BlobRef<TiledBlob>				TiledBlobRef;
 typedef cti::continuable<TiledBlobRef>		AsyncTiledBlobRef;
+
+#undef UE_API

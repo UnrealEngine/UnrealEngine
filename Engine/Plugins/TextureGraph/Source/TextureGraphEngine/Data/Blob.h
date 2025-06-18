@@ -4,9 +4,10 @@
 #include "CoreMinimal.h"
 #include "RawBuffer.h"
 #include "Device/DeviceBuffer.h"
-#include "BlobRef.h"
 #include "Helper/DataUtil.h"
 #include "2D/TextureHelper.h"
+
+#define UE_API TEXTUREGRAPHENGINE_API
 
 class Device;
 class RawBuffer;
@@ -32,14 +33,14 @@ public:
 };
 #endif 
 
-class TEXTUREGRAPHENGINE_API Blob : public std::enable_shared_from_this<Blob>
+class Blob : public std::enable_shared_from_this<Blob>
 {
 	friend class Blobber;
 	friend class TiledBlob;
 	friend class TiledBlob_Promise;
 
 public:
-	static const char*				LODTransformName;	
+	UE_API static const char*				LODTransformName;	
 	typedef std::vector<BlobPtrW>	OwnerList;
 	typedef std::vector<std::weak_ptr<Blob>> LinkedBlobsVec;
 
@@ -70,93 +71,93 @@ protected:
 																	/// but we need to ensure that it works correctly for all blobs
 
 #if DEBUG_BLOB_REF_KEEPING == 1
-	OwnerList						_owners;						/// The TiledBlobs that contain this blob as a tile
-	virtual void					AddTiledOwner(BlobPtrW owner);
+	OwnerList							_owners;					/// The TiledBlobs that contain this blob as a tile
+	UE_API virtual void					AddTiledOwner(BlobPtrW owner);
 #endif 
 
-									Blob();
-	virtual void					OnFinaliseInternal(BlobReadyCallback callback) const;
-	virtual void					ResetBuffer();
-	virtual void					Touch(uint64 BatchId);
-	virtual void					UpdateAccessInfo(uint64 batchId);
-	virtual void					SetHash(CHashPtr Hash);
+	UE_API 								Blob();
+	UE_API virtual void					OnFinaliseInternal(BlobReadyCallback callback) const;
+	UE_API virtual void					ResetBuffer();
+	UE_API virtual void					Touch(uint64 BatchId);
+	UE_API virtual void					UpdateAccessInfo(uint64 batchId);
+	UE_API virtual void					SetHash(CHashPtr Hash);
 
-	virtual void					UpdateLinkedBlobs(bool bDoFinalise);
-	virtual void					AddLinkedBlob(BlobPtr LinkedBlob);
+	UE_API virtual void					UpdateLinkedBlobs(bool bDoFinalise);
+	UE_API virtual void					AddLinkedBlob(BlobPtr LinkedBlob);
 
-	virtual void					FinaliseFrom(Blob* RHS);
-	virtual void					SyncWith(Blob* RHS);
+	UE_API virtual void					FinaliseFrom(Blob* RHS);
+	UE_API virtual void					SyncWith(Blob* RHS);
 
 public:
-									Blob(DeviceBufferRef InBuffer);
-									Blob(const BufferDescriptor& InDesc, CHashPtr InHash);
-									Blob(const Blob& InBlob) = delete; /// non-copyable
+	UE_API 								Blob(DeviceBufferRef InBuffer);
+	UE_API 								Blob(const BufferDescriptor& InDesc, CHashPtr InHash);
+		 								Blob(const Blob& InBlob) = delete; /// non-copyable
 
-	virtual							~Blob();
+	UE_API virtual						~Blob();
 
-	virtual AsyncBufferResultPtr	Bind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo);
-	virtual AsyncBufferResultPtr	Unbind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo);
-	virtual bool					IsValid() const;
-	virtual bool					IsNull() const;
-	virtual CHashPtr				Hash() const;
-	//virtual void					SetHash(CHashPtr hash);
-	virtual AsyncBufferResultPtr	Flush(const ResourceBindInfo& BindInfo);
-	virtual AsyncPrepareResult		PrepareForWrite(const ResourceBindInfo& BindInfo);
+	UE_API virtual AsyncBufferResultPtr	Bind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo);
+	UE_API virtual AsyncBufferResultPtr	Unbind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo);
+	UE_API virtual bool					IsValid() const;
+	UE_API virtual bool					IsNull() const;
+	UE_API virtual CHashPtr				Hash() const;
+	//UE_API virtual void				SetHash(CHashPtr hash);
+	UE_API virtual AsyncBufferResultPtr	Flush(const ResourceBindInfo& BindInfo);
+	UE_API virtual AsyncPrepareResult	PrepareForWrite(const ResourceBindInfo& BindInfo);
 
 #if 0 /// TODO /// Do we really need this?
-	virtual AsyncBufferResultPtr	PrepareForWrite(const ResourceBindInfo& BindInfo);
+	UE_API virtual AsyncBufferResultPtr	PrepareForWrite(const ResourceBindInfo& BindInfo);
 #endif 
 
-	virtual FString					DisplayName() const;
-	virtual bool					IsFinalised() const { return bIsFinalised; }
-	virtual bool					IsTiled() const { return false; }
-	virtual bool					CanCalculateHash() const { return IsFinalised(); }
+	UE_API virtual FString				DisplayName() const;
+	virtual bool						IsFinalised() const { return bIsFinalised; }
+	virtual bool						IsTiled() const { return false; }
+	virtual bool						CanCalculateHash() const { return IsFinalised(); }
 
-	virtual void					FinaliseNow(bool bNoCalcHash, CHashPtr FixedHash);
-	virtual AsyncBufferResultPtr	Finalise(bool bNoCalcHash, CHashPtr FixedHash);
+	UE_API virtual void					FinaliseNow(bool bNoCalcHash, CHashPtr FixedHash);
+	UE_API virtual AsyncBufferResultPtr	Finalise(bool bNoCalcHash, CHashPtr FixedHash);
 
-	virtual AsyncRawBufferPtr		Raw();			/// SLOW: Read doc for DeviceBuffer::Raw() in DeviceBuffer.h
-	virtual AscynCHashPtr			CalcHash();		/// SLOW: Because calls Raw() underneath. Don't use directly
+	UE_API virtual AsyncRawBufferPtr	Raw();			/// SLOW: Read doc for DeviceBuffer::Raw() in DeviceBuffer.h
+	UE_API virtual AscynCHashPtr		CalcHash();		/// SLOW: Because calls Raw() underneath. Don't use directly
 
-	virtual FString&				Name() { check(Buffer); return Buffer->GetName(); }
-	virtual const FString&			Name() const { check(Buffer); return Buffer->GetName(); }
-	virtual const BufferDescriptor& GetDescriptor() const { /*check(_buffer);*/ return Buffer->Descriptor(); }
+	virtual FString&					Name() { check(Buffer); return Buffer->GetName(); }
+	virtual const FString&				Name() const { check(Buffer); return Buffer->GetName(); }
+	virtual const BufferDescriptor&		GetDescriptor() const { /*check(_buffer);*/ return Buffer->Descriptor(); }
 	
-	virtual AsyncBlobResultPtr		OnFinalise() const;
+	UE_API virtual AsyncBlobResultPtr	OnFinalise() const;
 
-	virtual AsyncDeviceBufferRef	TransferTo(Device* TargetDevice);
-	virtual DeviceBufferRef			GetBufferRef() const;
+	UE_API virtual AsyncDeviceBufferRef	TransferTo(Device* TargetDevice);
+	UE_API virtual DeviceBufferRef		GetBufferRef() const;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Min/Max related
 	//////////////////////////////////////////////////////////////////////////
-	virtual BlobPtr					GetMinMaxBlob();
-	virtual void					SetMinMax(BlobPtr InMinMax);
-	virtual float					GetMinValue() const;
-	virtual float					GetMaxValue() const;
-	virtual bool					HasMinMax() const;
+	UE_API virtual BlobPtr				GetMinMaxBlob();
+	UE_API virtual void					SetMinMax(BlobPtr InMinMax);
+	UE_API virtual float				GetMinValue() const;
+	UE_API virtual float				GetMaxValue() const;
+	UE_API virtual bool					HasMinMax() const;
 	//////////////////////////////////////////////////////////////////////////
 	/// LOD/MipMaps related
 	//////////////////////////////////////////////////////////////////////////
-	virtual BlobPtrW				GetLODLevel(int32 Level);
-	virtual bool					HasLODLevels() const;
-	virtual bool					HasLODLevel(int32 Index) const;
-	virtual int32					NumLODLevels() const;
-	virtual void					SetLODLevel(int32 Level, BlobPtr LODBlob, BlobPtrW LODParentBlob, BlobPtrW LODSourceBlob, bool bAddToBlobber); 
-	BlobPtr							GetHistogram() const; 
+	UE_API virtual BlobPtrW				GetLODLevel(int32 Level);
+	UE_API virtual bool					HasLODLevels() const;
+	UE_API virtual bool					HasLODLevel(int32 Index) const;
+	UE_API virtual int32				NumLODLevels() const;
+	UE_API virtual void					SetLODLevel(int32 Level, BlobPtr LODBlob, BlobPtrW LODParentBlob, BlobPtrW LODSourceBlob, bool bAddToBlobber); 
+	UE_API BlobPtr						GetHistogram() const; 
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Ownership related
 	//////////////////////////////////////////////////////////////////////////
 #if DEBUG_BLOB_REF_KEEPING == 1
-	virtual void					AddOwner(BlobPtrW owner);
-	virtual void					RemoveOwner(BlobPtrW owner);
-	void							RemoveOwner(Blob* owner);
-	virtual bool					HasOwner(BlobPtrW owner);
-	bool							HasOwner(Blob* owner);
-	virtual OwnerList::iterator		FindOwner(BlobPtrW owner);
-	OwnerList::iterator				FindOwner(Blob* owner);
-	virtual bool					HasBlobAsTile(Blob* blob) const { return false; };
+	UE_API virtual void					AddOwner(BlobPtrW owner);
+	UE_API virtual void					RemoveOwner(BlobPtrW owner);
+	UE_API void							RemoveOwner(Blob* owner);
+	UE_API virtual bool					HasOwner(BlobPtrW owner);
+	UE_API bool							HasOwner(Blob* owner);
+	UE_API virtual OwnerList::iterator	FindOwner(BlobPtrW owner);
+	UE_API OwnerList::iterator			FindOwner(Blob* owner);
+	virtual bool						HasBlobAsTile(Blob* blob) const { return false; };
 #endif
 
 	//////////////////////////////////////////////////////////////////////////
@@ -192,9 +193,11 @@ public:
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 
-	static CHashPtr					CalculateMipHash(CHashPtr MainHash, int32 Level);
-	static CHashPtrVec				CalculateMipHashes(CHashPtr MainHash, CHashPtr ParentHash, int32 Level);
+	UE_API static CHashPtr			CalculateMipHash(CHashPtr MainHash, int32 Level);
+	UE_API static CHashPtrVec		CalculateMipHashes(CHashPtr MainHash, CHashPtr ParentHash, int32 Level);
 };
 
 
 typedef T_Tiles<BlobPtr>			BlobPtrTiles;
+
+#undef UE_API
