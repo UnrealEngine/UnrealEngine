@@ -1,35 +1,45 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using UnrealBuildTool;
+using System.Collections.Generic;
 using System.IO;
+using UnrealBuildTool;
 
 public class gRPC : ModuleRules
 {
 	protected readonly string Version = "1.72.0";
-	
-	protected string[] Libraries = [
-        "address_sorting",
-        "gpr",
-        "grpc_authorization_provider",
-        "grpc_plugin_support",
-        "grpc_unsecure",
-        "grpc",
-        "grpc++_alts",
-        "grpc++_error_details",
-        "grpc++_reflection",
-        "grpc++_unsecure",
-        "grpc++",
-        "grpcpp_channelz",
-        "upb_base_lib",
-        "upb_json_lib",
-        "upb_mem_lib",
-        "upb_message_lib",
-        "upb_mini_descriptor_lib",
-        "upb_textformat_lib",
-        "upb_wire_lib",
-        "utf8_range_lib",
-	];
+
+	protected string LibraryPath
+	{
+		get
+		{
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
+			{
+				return Path.Combine("lib", "Unix", Target.Architecture.LinuxName, "Release");
+			}
+			else if (Target.Platform == UnrealTargetPlatform.Mac)
+			{
+				return Path.Combine("lib", "Mac", "Release");
+			}
+			else if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				return Path.Combine("lib", "Win64", Target.WindowsPlatform.Architecture.ToString().ToLowerInvariant(), "Release");
+			}
+			else
+			{
+				throw new BuildException("Platform {0} not supported.", Target.Platform);
+			}
+		}
+	}
+
+	protected string GetFullLibraryName(string Library)
+	{
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			return Library + ".lib";
+		}
+		return "lib" + Library + ".a";
+	}
 
 	public gRPC(ReadOnlyTargetRules Target) : base(Target)
 	{
@@ -46,34 +56,42 @@ public class gRPC : ModuleRules
 		string VersionPath = Path.Combine(ModuleDirectory, Version);
 
 		PublicSystemIncludePaths.Add(Path.Combine(VersionPath, "include"));
-		
-		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
+
+		var Libraries = new List<string>();
+		Libraries.AddRange(new string[]
 		{
-			string LibraryPath = Path.Combine(VersionPath, "lib", "Unix", Target.Architecture.LinuxName, "Release");
-			foreach (string Library in Libraries)
+			"address_sorting",
+			"gpr",
+			"grpc_authorization_provider",
+			"grpc_plugin_support",
+			"grpc_unsecure",
+			"grpc",
+			"grpc++_alts",
+			"grpc++_error_details",
+			"grpc++_unsecure",
+			"grpc++",
+			"upb_base_lib",
+			"upb_json_lib",
+			"upb_mem_lib",
+			"upb_message_lib",
+			"upb_mini_descriptor_lib",
+			"upb_textformat_lib",
+			"upb_wire_lib",
+			"utf8_range_lib"
+		});
+
+		if (!Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
+		{
+			Libraries.AddRange(new string[]
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "lib" + Library + ".a"));
-			}
+				"grpc++_reflection",
+				"grpcpp_channelz"
+			});
 		}
-		else if (Target.Platform == UnrealTargetPlatform.Mac)
+
+		foreach (string Library in Libraries)
 		{
-			string LibraryPath = Path.Combine(VersionPath, "lib", "Mac", "Release");
-			foreach (string Library in Libraries)
-			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "lib" + Library + ".a"));
-			}
-		}
-		else if (Target.Platform == UnrealTargetPlatform.Win64)
-		{
-			string LibraryPath = Path.Combine(VersionPath, "lib", "Win64", Target.WindowsPlatform.Architecture.ToString().ToLowerInvariant(), "Release");
-			foreach (string Library in Libraries)
-			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, Library + ".lib"));
-			}
-		}
-		else
-		{
-			throw new BuildException("Platform {0} not supported.", Target.Platform);
+			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, LibraryPath, GetFullLibraryName(Library)));
 		}
 	}
 }
