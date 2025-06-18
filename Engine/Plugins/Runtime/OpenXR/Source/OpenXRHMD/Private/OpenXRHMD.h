@@ -511,6 +511,9 @@ private:
 	void ConfigureLayerSwapchains(const struct FLayerToUpdateSwapchain& Update, FOpenXRLayer& Layer);
 	void AddLayersToHeaders(TArray<XrCompositionLayerBaseHeader*>& Headers);
 
+	// Gets the user path corresponding to the input EControllerHand value
+	static XrPath GetUserPathForControllerHand(EControllerHand Hand);
+
 	bool					bStereoEnabled;
 	TAtomic<bool>			bIsRunning;
 	TAtomic<bool>			bIsReady;
