@@ -3,31 +3,34 @@
 #include "MeshTexturePaintingTool.h"
 
 #include "AssetRegistry/AssetData.h"
-#include "InteractiveToolManager.h"
-#include "Components/MeshComponent.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "IMeshPaintComponentAdapter.h"
-#include "Materials/MaterialInterface.h"
-#include "ToolDataVisualizer.h"
-#include "Engine/Texture2D.h"
+#include "BaseGizmos/BrushStampIndicator.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "Components/MeshComponent.h"
+#include "Components/RuntimeVirtualTextureComponent.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/TransBuffer.h"
+#include "Editor/UnrealEdEngine.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "IMeshPaintComponentAdapter.h"
+#include "InteractiveToolManager.h"
+#include "Materials/MaterialInterface.h"
 #include "MeshPaintHelpers.h"
 #include "MeshVertexPaintingTool.h"
-#include "ScopedTransaction.h"
-#include "BaseGizmos/BrushStampIndicator.h"
+#include "ObjectCacheContext.h"
 #include "RenderingThread.h"
 #include "RHIUtilities.h"
+#include "ScopedTransaction.h"
 #include "TextureCompiler.h"
 #include "TexturePaintToolset.h"
 #include "TextureResource.h"
-#include "Editor/TransBuffer.h"
-#include "Editor/UnrealEdEngine.h"
+#include "ToolDataVisualizer.h"
 #include "VT/VirtualTextureAdapter.h"
 #include "VT/VirtualTextureBuildSettings.h"
 #include "UnrealEdGlobals.h"
+#include "UObject/UObjectIterator.h"
 
-#include "Editor/EditorEngine.h"
 extern UNREALED_API class UEditorEngine* GEditor;
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshTexturePaintingTool)
@@ -678,6 +681,7 @@ void UMeshTexturePaintingTool::FinishPainting()
 {
 	PaintingTransaction.Reset();
 	bArePainting = false;
+	bRequiresRuntimeVirtualTextureUpdates = false;
 }
 
 FPaintTexture2DData* UMeshTexturePaintingTool::GetPaintTargetData(const UTexture2D* InTexture)
@@ -873,6 +877,16 @@ void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshCompon
 		if (TextureProperties->PaintBrush != nullptr && TextureData->PaintBrushRenderTargetTexture != nullptr)
 		{
 			UTexturePaintToolset::SetupInitialRenderTargetData(TextureProperties->PaintBrush, TextureData->PaintBrushRenderTargetTexture);
+		}
+	}
+
+	{
+		// Set flag for whether to update runtime virtual textures while painting.
+		bRequiresRuntimeVirtualTextureUpdates = false;
+		FObjectCacheContextScope ObjectCacheScope;
+		for (UMaterialInterface* Material : ObjectCacheScope.GetContext().GetMaterialsAffectedByTexture(Texture2D))
+		{
+			bRequiresRuntimeVirtualTextureUpdates |= Material->WritesToRuntimeVirtualTexture();
 		}
 	}
 }
@@ -1213,6 +1227,15 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 	if (TextureData->PaintRenderTargetTextureAdapter)
 	{
 		TextureData->PaintRenderTargetTextureAdapter->Flush(FBox2f(FVector2f(0, 0), FVector2f(1, 1)));
+	}
+
+	// Need to invalidate runtime virtual textures if paint texture is used in a material that writes to one.
+	if (bRequiresRuntimeVirtualTextureUpdates)
+	{
+		for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			It->Invalidate(It->Bounds, EVTInvalidatePriority::High);
+		}
 	}
 }
 

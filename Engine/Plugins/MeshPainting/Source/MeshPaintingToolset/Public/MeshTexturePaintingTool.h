@@ -218,6 +218,7 @@ private:
 	bool bStampPending = false;
 	bool bInDrag = false;
 	bool bRequestPaintBucketFill = false;
+	bool bRequiresRuntimeVirtualTextureUpdates = false;
 
 	bool bCachedClickRay = false;
 	FRay PendingStampRay;
