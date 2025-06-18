@@ -140,16 +140,29 @@ MTL::CounterSampleBuffer* FMetalCounterSampler::SwapOrAllocateBuffer(uint32_t Sa
 		BufferDesc->setCounterSet(CounterSet);
 		BufferDesc->setStorageMode(MTL::StorageModeShared);
 		
-		Offset = 0;
-		OutOffset = 0;
-		
 		BufferDesc->setSampleCount(Size);
 		
 		NS::Error* DeviceError;
 		SampleBuffer = Device->GetDevice()->newCounterSampleBuffer(BufferDesc, &DeviceError);
-		check(SampleBuffer);
 		
 		BufferDesc->release();
+		
+		if(SampleBuffer)
+		{
+			Offset = 0;
+			OutOffset = 0;
+		}
+		else
+		{
+			static bool bLoggedWarning = false;
+			if (!bLoggedWarning)
+			{
+				UE_LOG(LogMetal, Warning, TEXT("We have run out of Metal counter samplers which will negatively affect the GPU stats, you can try disabling Blit counter samplers with rhi.Metal.SampleBlitEncoderTimings=0"));
+				bLoggedWarning = true;
+			}
+		}
+		
+		return SampleBuffer;
 	}
 	
 	check(Offset <= Size);
@@ -161,7 +174,10 @@ FMetalCounterSamplePtr FMetalCounterSampler::SetupStageCounters(MTL::ComputePass
 {
 	uint32_t OutOffset;
 	MTL::CounterSampleBuffer* Buffer = SwapOrAllocateBuffer(2, OutOffset);
-	check(Buffer);
+	if(!Buffer)
+	{
+		return nullptr;
+	}
 	
 	FMetalCounterSamplePtr Sample = FMetalCounterSamplePtr(new FMetalCounterSample(EMetalCounterSampleType::ComputeStage, Buffer, OutOffset));
 	MTL::ComputePassSampleBufferAttachmentDescriptor* SampleDesc = ComputePassDesc->sampleBufferAttachments()->object(0);
@@ -177,7 +193,10 @@ FMetalCounterSamplePtr FMetalCounterSampler::SetupStageCounters(MTL::BlitPassDes
 {
 	uint32_t OutOffset;
 	MTL::CounterSampleBuffer* Buffer = SwapOrAllocateBuffer(2, OutOffset);
-	check(Buffer);
+	if(!Buffer)
+	{
+		return nullptr;
+	}
 	
 	FMetalCounterSamplePtr Sample = FMetalCounterSamplePtr(new FMetalCounterSample(EMetalCounterSampleType::BlitStage, Buffer, OutOffset));
 	MTL::BlitPassSampleBufferAttachmentDescriptor* SampleDesc = BlitPassDesc->sampleBufferAttachments()->object(0);
@@ -193,7 +212,10 @@ FMetalCounterSamplePtr FMetalCounterSampler::SetupStageCounters(MTL::RenderPassD
 {
 	uint32_t OutOffset;
 	MTL::CounterSampleBuffer* Buffer = SwapOrAllocateBuffer(2, OutOffset);
-	check(Buffer);
+	if(!Buffer)
+	{
+		return nullptr;
+	}
 	
 	FMetalCounterSamplePtr Sample = FMetalCounterSamplePtr(new FMetalCounterSample(EMetalCounterSampleType::RenderStage, Buffer, OutOffset));
 	MTL::RenderPassSampleBufferAttachmentDescriptor* SampleDesc = InRenderPassDesc->sampleBufferAttachments()->object(0);
@@ -209,7 +231,10 @@ FMetalCounterSamplePtr FMetalCounterSampler::SetupBoundaryCounters(MTL::RenderCo
 {
 	uint32_t OutOffset;
 	MTL::CounterSampleBuffer* Buffer = SwapOrAllocateBuffer(1, OutOffset);
-	check(Buffer);
+	if(!Buffer)
+	{
+		return nullptr;
+	}
 	
 	FMetalCounterSamplePtr Sample = FMetalCounterSamplePtr(new FMetalCounterSample(EMetalCounterSampleType::DrawBoundary, Buffer, OutOffset));
 	
@@ -222,7 +247,10 @@ FMetalCounterSamplePtr FMetalCounterSampler::SetupBoundaryCounters(MTL::ComputeC
 {
 	uint32_t OutOffset;
 	MTL::CounterSampleBuffer* Buffer = SwapOrAllocateBuffer(1, OutOffset);
-	check(Buffer);
+	if(!Buffer)
+	{
+		return nullptr;
+	}
 	
 	FMetalCounterSamplePtr Sample = FMetalCounterSamplePtr(new FMetalCounterSample(EMetalCounterSampleType::DispatchBoundary, Buffer, OutOffset));
 	
@@ -235,7 +263,10 @@ FMetalCounterSamplePtr FMetalCounterSampler::SetupBoundaryCounters(MTL::BlitComm
 {
 	uint32_t OutOffset;
 	MTL::CounterSampleBuffer* Buffer = SwapOrAllocateBuffer(1, OutOffset);
-	check(Buffer);
+	if(!Buffer)
+	{
+		return nullptr;
+	}
 	
 	FMetalCounterSamplePtr Sample = FMetalCounterSamplePtr(new FMetalCounterSample(EMetalCounterSampleType::BlitBoundary, Buffer, OutOffset));
 	

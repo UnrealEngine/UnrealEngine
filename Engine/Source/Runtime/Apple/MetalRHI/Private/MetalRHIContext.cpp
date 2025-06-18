@@ -13,6 +13,18 @@
 #import <CompositorServices/CompositorServices.h>
 #endif
 
+static int32 GMetalSampleBlitEncoderTimings = 1;
+static FAutoConsoleVariableRef CVarMetalSampleBlitEncoderTimings(
+	TEXT("rhi.Metal.SampleBlitEncoderTimings"),
+	GMetalSampleBlitEncoderTimings,
+	TEXT("Whether to include Blit Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders: on"));
+
+static int32 GMetalSampleComputeEncoderTimings = 1;
+static FAutoConsoleVariableRef CVarMetalSampleComputeEncoderTimings(
+	TEXT("rhi.Metal.SampleComputeEncoderTimings"),
+	GMetalSampleComputeEncoderTimings,
+	TEXT("Whether to include Compute Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders: on"));
+
 void METALRHI_API SafeReleaseMetalObject(NS::Object* Object)
 {
 	if(GIsMetalInitialized && GDynamicRHI && Object)
@@ -134,7 +146,7 @@ void FMetalRHICommandContext::BeginComputeEncoder()
 		{
 			CurrentEncoderFence = CurrentEncoder.EndEncoding();
 		}
-		bool bUseStageCounterSamples = Device.SupportsFeature(EMetalFeaturesStageCounterSampling);
+		bool bUseStageCounterSamples = Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleComputeEncoderTimings;
 		CurrentEncoder.BeginComputeCommandEncoding(MTL::DispatchTypeSerial,
 												   bUseStageCounterSamples ? Device.GetCounterSampler() : nullptr);
 	}
@@ -153,11 +165,15 @@ void FMetalRHICommandContext::EndComputeEncoder()
 	check(CurrentEncoder.IsComputeCommandEncoderActive());
 	
 	// If we are using breadcrumbs then end the encoding here so that our stat tracking is correct
-#if WITH_RHI_BREADCRUMBS
-	CurrentEncoderFence = CurrentEncoder.EndEncoding();
+#if WITH_PROFILEGPU
+	if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleComputeEncoderTimings)
+	{
+		CurrentEncoderFence = CurrentEncoder.EndEncoding();
+	}
 #endif
 	StateCache.SetRenderTargetsActive(false);
 }
+
 
 void FMetalRHICommandContext::BeginBlitEncoder()
 {
@@ -178,7 +194,8 @@ void FMetalRHICommandContext::BeginBlitEncoder()
 		{
 			CurrentEncoderFence = CurrentEncoder.EndEncoding();
 		}
-		bool bUseStageCounterSamples = Device.SupportsFeature(EMetalFeaturesStageCounterSampling);
+
+		bool bUseStageCounterSamples = Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleBlitEncoderTimings;
 		CurrentEncoder.BeginBlitCommandEncoding(bUseStageCounterSamples ? Device.GetCounterSampler() : nullptr);
 	}
 	
@@ -195,8 +212,11 @@ void FMetalRHICommandContext::EndBlitEncoder()
 {
 	check(CurrentEncoder.IsBlitCommandEncoderActive());
 	
-#if WITH_RHI_BREADCRUMBS
-	CurrentEncoderFence = CurrentEncoder.EndEncoding();
+#if WITH_PROFILEGPU
+	if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleBlitEncoderTimings)
+	{
+		CurrentEncoderFence = CurrentEncoder.EndEncoding();
+	}
 #endif
 	
 	StateCache.SetRenderTargetsActive(false);

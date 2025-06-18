@@ -68,6 +68,11 @@ public:
     
 	void AddCounterSample(FMetalCounterSamplePtr CounterSample)
 	{
+		if(!CounterSample)
+		{
+			return;
+		}
+		
 #if RHI_NEW_GPU_PROFILER == 0
 		for(FMetalEventNode* Node : ActiveEventNodes)
 		{
