@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -16,7 +16,7 @@ struct FAnimNextSoftVariableReference
 	FAnimNextSoftVariableReference() = default;
 
 	// Construct a soft reference to an asset/struct variable
-	ANIMNEXT_API explicit FAnimNextSoftVariableReference(FName InName, const FSoftObjectPath& InSoftObjectPath)
+	explicit FAnimNextSoftVariableReference(FName InName, const FSoftObjectPath& InSoftObjectPath)
 		: Name(InName)
 		, SoftObjectPath(InSoftObjectPath)
 	{}

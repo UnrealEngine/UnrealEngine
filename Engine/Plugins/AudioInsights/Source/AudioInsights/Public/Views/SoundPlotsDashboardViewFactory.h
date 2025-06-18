@@ -15,7 +15,7 @@ namespace UE::Audio::Insights
 	class FSoundPlotsDashboardViewFactory : public IDashboardViewFactory, public TSharedFromThis<FSoundPlotsDashboardViewFactory>
 	{
 	public:
-		UE_API virtual ~FSoundPlotsDashboardViewFactory() = default;
+		virtual ~FSoundPlotsDashboardViewFactory() = default;
 
 		UE_API virtual FName GetName() const override;
 		UE_API virtual FText GetDisplayName() const override;
