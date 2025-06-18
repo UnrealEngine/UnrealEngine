@@ -417,7 +417,7 @@ bool FNiagaraScalabilityManager::ApplyScalabilityState(int32 ComponentIndex, ENi
 			{
 				bContinueIteration = false;
 #if WITH_NIAGARA_DEBUGGER
-				WorldMan->GetSystemScalabilityKillCounts(System).Add(CompState);
+				WorldMan->GetSystemScalabilityKillCounts(System).Add(Component->DebugCachedScalabilityState);
 #endif
 			}
 		}
