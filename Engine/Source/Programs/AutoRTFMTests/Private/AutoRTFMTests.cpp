@@ -99,6 +99,10 @@ int RunTests(int ArgC, const char* ArgV[])
 		AutoRTFM::ForTheRuntime::SetRetryTransaction(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNonNested);
 	}
 
+	// Initialize the garbage collector. (Otherwise, if no active test uses garbage collection, 
+	// the call to `CollectGarbage` below might fail.)
+	FGCObject::StaticInit();
+
 	// Enable AutoRTFM.
 	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault);
 
