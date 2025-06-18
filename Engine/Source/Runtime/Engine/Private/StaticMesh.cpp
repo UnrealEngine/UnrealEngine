@@ -8805,6 +8805,18 @@ bool UStaticMesh::GetPhysicsTriMeshDataCheckComplex(struct FTriMeshCollisionData
 	return CollisionData->Vertices.Num() > 0 && CollisionData->Indices.Num() > 0;
 }
 
+bool UStaticMesh::PollAsyncPhysicsTriMeshDataCheckComplex(bool InUseAllTriData, bool bInCheckComplexCollisionMesh) const
+{
+#if WITH_EDITORONLY_DATA
+	if(ComplexCollisionMesh && ComplexCollisionMesh != this && bInCheckComplexCollisionMesh)
+	{
+		// Match GetPhysicsTriMeshDataCheck recursion limits on complex mesh to avoid loops
+		return ComplexCollisionMesh->PollAsyncPhysicsTriMeshDataCheckComplex(InUseAllTriData, false);
+	}
+#endif
+	return !IsCompiling();
+}
+
 bool UStaticMesh::ContainsPhysicsTriMeshData(bool bInUseAllTriData) const
 {
 	bool bInCheckComplexCollisionMesh = true;
@@ -8906,14 +8918,8 @@ bool UStaticMesh::SectionHasCollisionEnabled(const FStaticMeshSection& Section, 
 
 bool UStaticMesh::PollAsyncPhysicsTriMeshData(bool InUseAllTriData) const
 {
-#if WITH_EDITORONLY_DATA
 	bool bInCheckComplexCollisionMesh = true;
-	if (ComplexCollisionMesh && ComplexCollisionMesh != this && bInCheckComplexCollisionMesh)
-	{
-		return true;
-	}
-#endif
-	return !IsCompiling();
+	return PollAsyncPhysicsTriMeshDataCheckComplex(InUseAllTriData, bInCheckComplexCollisionMesh);
 }
 
 void UStaticMesh::GetMeshId(FString& OutMeshId)
