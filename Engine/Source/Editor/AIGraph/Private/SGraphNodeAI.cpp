@@ -171,6 +171,10 @@ FReply SGraphNodeAI::OnMouseDown(const FGeometry& SenderGeometry, const FPointer
 		UAIGraphNode* TestNode = Cast<UAIGraphNode>(GraphNode);
 		if (TestNode && TestNode->IsSubNode())
 		{
+			// First unfocus any detail panel property so that changes done to them can be applied. Normally MouseDown
+			// unfocuses and MouseUp selects the new node, but since here we select instantly, we need to unfocus manually.
+			FSlateApplication::Get().SetUserFocus(MouseEvent.GetUserIndex(), AsShared(), EFocusCause::Mouse);
+
 			GetOwnerPanel()->SelectionManager.ClickedOnNode(GraphNode, MouseEvent);
 			return FReply::Handled();
 		}
