@@ -16,6 +16,7 @@ struct FOutPacketTraits;
 */
 class FAESGCMHandlerComponent : public FEncryptionComponent
 {
+	friend class FAESGCMHandlerComponentTests;
 public:
 	/**
 	 * Default constructor that leaves the Key empty, and encryption disabled.

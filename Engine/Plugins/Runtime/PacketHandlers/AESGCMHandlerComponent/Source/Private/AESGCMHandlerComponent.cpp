@@ -7,13 +7,6 @@
 
 IMPLEMENT_MODULE( FAESGCMHandlerComponentModule, AESGCMHandlerComponent )
 
-static int32 GPacketHandlerLegacyBufferSize = 0;
-
-static FAutoConsoleVariableRef CVarPacketHandlerLegacyBufferSize(
-	TEXT("net.PacketHandlerLegacyBufferSize"),
-	GPacketHandlerLegacyBufferSize,
-	TEXT("Enables legacy packet handler buffer size for backwards compatibility"));
-
 const int32 FAESGCMHandlerComponent::KeySizeInBytes;
 const int32 FAESGCMHandlerComponent::BlockSizeInBytes;
 const int32 FAESGCMHandlerComponent::IVSizeInBytes;
@@ -183,44 +176,21 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 			TArrayView<uint8> CipherText { PacketData, static_cast<int32>(PacketBytes) };
 
 			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("AESGCM packet handler received %d bytes before decryption."), CipherText.Num());
+			uint8 PlainText[MAX_PACKET_SIZE];
 
-			if (GPacketHandlerLegacyBufferSize)
+			// Decrypt payload and verify AuthTag
+			EPlatformCryptoResult DecryptResult = Decrypt(PlainText, CipherText, IV, AuthTag);
+			if (DecryptResult == EPlatformCryptoResult::Failure)
 			{
-				uint8 PlainText[MAX_PACKET_SIZE];
+				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: failed to decrypt packet."));
 
-				// Decrypt payload and verify AuthTag
-				EPlatformCryptoResult DecryptResult = Decrypt(PlainText, CipherText, IV, AuthTag);
-				if (DecryptResult == EPlatformCryptoResult::Failure)
-				{
-					UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: failed to decrypt packet."));
+				Packet.SetError();
+				AddToChainResultPtr(Traits.ExtendedError, EAESGCMNetResult::AESDecryptionFailed);
 
-					Packet.SetError();
-					AddToChainResultPtr(Traits.ExtendedError, EAESGCMNetResult::AESDecryptionFailed);
-
-					return;
-				}
-
-				Packet.SetData(PlainText, CipherText.Num() * 8);
+				return;
 			}
-			else
-			{
-				// Temporary increase by two blocks because platfrom crypto module might want bigger buffer (but it will never actually write more data)
-				uint8 PlainText[MAX_PACKET_SIZE + 2 * BlockSizeInBytes];
 
-				// Decrypt payload and verify AuthTag
-				EPlatformCryptoResult DecryptResult = Decrypt(PlainText, CipherText, IV, AuthTag);
-				if (DecryptResult == EPlatformCryptoResult::Failure)
-				{
-					UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: failed to decrypt packet."));
-
-					Packet.SetError();
-					AddToChainResultPtr(Traits.ExtendedError, EAESGCMNetResult::AESDecryptionFailed);
-
-					return;
-				}
-
-				Packet.SetData(PlainText, CipherText.Num() * 8);
-			}
+			Packet.SetData(PlainText, CipherText.Num() * 8);
 		}
 		else
 		{
@@ -256,81 +226,39 @@ void FAESGCMHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Tra
 			}
 
 			TArrayView<uint8> PlainText = { Packet.GetData(), static_cast<int32>(Packet.GetNumBytes()) };
+			uint8 CipherText[MAX_PACKET_SIZE];
 
-			if (GPacketHandlerLegacyBufferSize)
+			// Encrypt payload & write AuthTag
+			EPlatformCryptoResult EncryptResult = Encrypt(CipherText, PlainText, OutIV, AuthTag);
+			if (EncryptResult == EPlatformCryptoResult::Failure)
 			{
-				// Temporary increase by two blocks because platfrom crypto module might want bigger buffer (but it will never actually write more data)
-				uint8 CipherText[MAX_PACKET_SIZE];
-
-				// Encrypt payload & write AuthTag
-				EPlatformCryptoResult EncryptResult = Encrypt(CipherText, PlainText, OutIV, AuthTag);
-				if (EncryptResult == EPlatformCryptoResult::Failure)
-				{
-					UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Outgoing: failed to encrypt packet."));
-					Packet.SetError();
-					return;
-				}
-
-				// Make sure there is enough space allocated for outgoing packet memory
-				int64 NewPacketByteCount = IVSizeInBytes + AuthTagSizeInBytes + PlainText.Num();
-				if (NewPacketByteCount * 8 > Packet.GetMaxBits())
-				{
-					// Allocate max MAX_PACKET_SIZE bytes, just like PacketHandler does, so packet memory can be reused later
-					check(NewPacketByteCount <= MAX_PACKET_SIZE);
-					Packet = FBitWriter(MAX_PACKET_SIZE * 8);
-				}
-
-				uint8* NewPacketData = Packet.GetData();
-
-				// Copy the IV, AuthTag and encrypted payload to new packet
-				FPlatformMemory::Memcpy(NewPacketData, OutIV.GetData(), OutIV.Num());
-				NewPacketData += OutIV.Num();
-
-				FPlatformMemory::Memcpy(NewPacketData, AuthTag.GetData(), AuthTag.Num());
-				NewPacketData += AuthTag.Num();
-
-				FPlatformMemory::Memcpy(NewPacketData, CipherText, PlainText.Num());
-
-				// Set how many valid bits there are in the new packet
-				Packet.SetNumBits(NewPacketByteCount * 8);
+				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Outgoing: failed to encrypt packet."));
+				Packet.SetError();
+				return;
 			}
-			else
+
+			// Make sure there is enough space allocated for outgoing packet memory
+			int64 NewPacketByteCount = IVSizeInBytes + AuthTagSizeInBytes + PlainText.Num();
+			if (NewPacketByteCount * 8 > Packet.GetMaxBits())
 			{
-				// Temporary increase by two blocks because platfrom crypto module might want bigger buffer (but it will never actually write more data)
-				uint8 CipherText[MAX_PACKET_SIZE + 2 * BlockSizeInBytes];
-
-				// Encrypt payload & write AuthTag
-				EPlatformCryptoResult EncryptResult = Encrypt(CipherText, PlainText, OutIV, AuthTag);
-				if (EncryptResult == EPlatformCryptoResult::Failure)
-				{
-					UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Outgoing: failed to encrypt packet."));
-					Packet.SetError();
-					return;
-				}
-
-				// Make sure there is enough space allocated for outgoing packet memory
-				int64 NewPacketByteCount = IVSizeInBytes + AuthTagSizeInBytes + PlainText.Num();
-				if (NewPacketByteCount * 8 > Packet.GetMaxBits())
-				{
-					// Allocate max MAX_PACKET_SIZE bytes, just like PacketHandler does, so packet memory can be reused later
-					check(NewPacketByteCount <= MAX_PACKET_SIZE);
-					Packet = FBitWriter(MAX_PACKET_SIZE * 8);
-				}
-
-				uint8* NewPacketData = Packet.GetData();
-
-				// Copy the IV, AuthTag and encrypted payload to new packet
-				FPlatformMemory::Memcpy(NewPacketData, OutIV.GetData(), OutIV.Num());
-				NewPacketData += OutIV.Num();
-
-				FPlatformMemory::Memcpy(NewPacketData, AuthTag.GetData(), AuthTag.Num());
-				NewPacketData += AuthTag.Num();
-
-				FPlatformMemory::Memcpy(NewPacketData, CipherText, PlainText.Num());
-
-				// Set how many valid bits there are in the new packet
-				Packet.SetNumBits(NewPacketByteCount * 8);
+				// Allocate max MAX_PACKET_SIZE bytes, just like PacketHandler does, so packet memory can be reused later
+				check(NewPacketByteCount <= MAX_PACKET_SIZE);
+				Packet = FBitWriter(MAX_PACKET_SIZE * 8);
 			}
+
+			uint8* NewPacketData = Packet.GetData();
+
+			// Copy the IV, AuthTag and encrypted payload to new packet
+			FPlatformMemory::Memcpy(NewPacketData, OutIV.GetData(), OutIV.Num());
+			NewPacketData += OutIV.Num();
+
+			FPlatformMemory::Memcpy(NewPacketData, AuthTag.GetData(), AuthTag.Num());
+			NewPacketData += AuthTag.Num();
+
+			FPlatformMemory::Memcpy(NewPacketData, CipherText, PlainText.Num());
+
+			// Set how many valid bits there are in the new packet
+			Packet.SetNumBits(NewPacketByteCount * 8);
 
 			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("  AESGCM packet handler sending %" INT64_FMT " bytes after encryption."), Packet.GetNumBytes());
 		}
@@ -372,7 +300,7 @@ EPlatformCryptoResult FAESGCMHandlerComponent::Decrypt(TArrayView<uint8> OutPlai
 		return Result;
 	}
 
-	if (OutPlaintext.Num() < Decryptor->GetUpdateBufferSizeBytes(InCiphertext) + Decryptor->GetFinalizeBufferSizeBytes())
+	if (OutPlaintext.Num() < InCiphertext.Num())
 	{
 		// not enough space in plaintext output array
 		return EPlatformCryptoResult::Failure;
@@ -410,7 +338,7 @@ EPlatformCryptoResult FAESGCMHandlerComponent::Encrypt(TArrayView<uint8> OutCiph
 		return Result;
 	}
 
-	if (OutCipherText.Num() < Encryptor->GetUpdateBufferSizeBytes(InPlaintext) + Encryptor->GetFinalizeBufferSizeBytes())
+	if (OutCipherText.Num() < InPlaintext.Num())
 	{
 		// not enough space in ciphertext output array
 		return EPlatformCryptoResult::Failure;

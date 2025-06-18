@@ -316,12 +316,14 @@ int32 FPlatformCryptoEncryptor_AES_256_GCM_OpenSSL::GetCipherAuthTagSizeBytes() 
 
 int32 FPlatformCryptoEncryptor_AES_256_GCM_OpenSSL::GetUpdateBufferSizeBytes(const TArrayView<const uint8> Plaintext) const
 {
-	return Plaintext.Num() + GetCipherBlockSizeBytes() - 1;
+	// GCM always encrypts to the same amount of ciphertext bytes as input plaintext
+	return Plaintext.Num();
 }
 
 int32 FPlatformCryptoEncryptor_AES_256_GCM_OpenSSL::GetFinalizeBufferSizeBytes() const
 {
-	return GetCipherBlockSizeBytes();
+	// GCM finalization will always output 0 bytes, it only finalizes authentication part
+	return 0;
 }
 
 // Undef what we defined above
