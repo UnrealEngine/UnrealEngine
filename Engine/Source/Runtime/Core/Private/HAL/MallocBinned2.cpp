@@ -638,6 +638,9 @@ void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 		}
 
 		Pool = Internal::GetOrCreatePoolInfo(*this, Result, FPoolInfo::ECanary::FirstFreeBlockIsOSAllocSize);
+#if BINNED2_FORK_SUPPORT
+		Pool->bAllocatedPreFork = CurrentCanary == EBlockCanary::PreFork ? 1 : 0;
+#endif
 	}
 
 	UE_CLOG(!IsAligned(Result, Alignment) ,LogMemory, Fatal, TEXT("FMallocBinned2 alignment was too large for OS. Alignment=%d   Ptr=%p"), Alignment, Result);
@@ -713,6 +716,17 @@ void* FMallocBinned2::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 		bUseSmallMalloc = PromoteToLargerBin(NewSize, Alignment, *this);
 	}
 
+#if BINNED2_FORK_SUPPORT
+	if (Pool->bAllocatedPreFork)
+	{
+		// Can't dirty this page, should create a new allocation instead
+		void* Result = MallocExternalLarge(NewSize, Alignment);
+		ExternalAllocMutex.Unlock();
+		FMemory::Memcpy(Result, Ptr, FMath::Min(NewSize, PoolOSRequestedBytes));
+		return Result;
+	}
+	else
+#endif
 	if (NewSize > PoolOsBytes || // can't fit in the old block
 		bUseSmallMalloc || // can switch to the small bin allocator
 		Align(NewSize, OsAllocationGranularity) < PoolOsBytes) // we can get some pages back
@@ -809,6 +823,13 @@ void FMallocBinned2::FreeExternal(void* Ptr)
 		{
 			UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned2 Attempt to free an unrecognized pointer %p"), Ptr);
 		}
+#if BINNED2_FORK_SUPPORT
+		if (Pool->bAllocatedPreFork)
+		{
+			// avoid freeing it as it might increase unique memory
+			return;
+		}
+#endif
 		const UPTRINT PoolOsBytes = Pool->GetOsAllocatedBytes();
 		const SIZE_T PoolOSRequestedBytes = Pool->GetOSRequestedBytes();
 

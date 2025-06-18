@@ -83,12 +83,17 @@ public:
 			FirstFreeBlockIsPtr = 0xf317
 		};
 
-		uint16      Taken;          // Number of allocated elements in this pool, when counts down to zero can free the entire pool	
-		ECanary     Canary;         // See ECanary
-		uint32      AllocSize;      // Number of bytes allocated
-		FFreeBlock* FirstFreeBlock; // Pointer to first free memory in this pool or the OS Allocation Size in bytes if this allocation is not binned
-		FPoolInfo*  Next;           // Pointer to next pool
-		FPoolInfo** PtrToPrevNext;  // Pointer to whichever pointer points to this pool
+		uint16      Taken;					// Number of allocated elements in this pool, when counts down to zero can free the entire pool	
+		ECanary     Canary;					// See ECanary
+#if BINNED2_FORK_SUPPORT
+		uint32      AllocSize : 31;			// Number of bytes allocated
+		bool		bAllocatedPreFork : 1;	// Set to true if this was allocated pre fork, so we don't free it post fork
+#else
+		uint32      AllocSize;				// Number of bytes allocated
+#endif
+		FFreeBlock* FirstFreeBlock;			// Pointer to first free memory in this pool or the OS Allocation Size in bytes if this allocation is not binned
+		FPoolInfo*  Next;					// Pointer to next pool
+		FPoolInfo** PtrToPrevNext;			// Pointer to whichever pointer points to this pool
 
 		FPoolInfo();
 
