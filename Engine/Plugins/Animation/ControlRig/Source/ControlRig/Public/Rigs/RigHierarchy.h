@@ -5438,6 +5438,7 @@ private:
 	friend class FControlRigHierarchyShrinkElementStorage;
 	friend class FControlRigHierarchyRelinkElementStorage;
 	friend class FRigHierarchyPoseAdapter;
+	friend class UControlRigGraph;
 };
 
 struct FRigHierarchyInteractionBracket

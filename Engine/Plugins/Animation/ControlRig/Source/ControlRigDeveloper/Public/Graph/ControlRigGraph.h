@@ -88,6 +88,7 @@ private:
 	void CacheNameListForHierarchy(UControlRig* InControlRig, URigHierarchy* InHierarchy, TArray<TSharedPtr<FRigVMStringWithTag>>& OutNameList, bool bFilter = true)
 	{
         TArray<FRigVMStringWithTag> Names;
+		UE::TScopeLock Lock(InHierarchy->ElementsLock);
 		for (auto Element : *InHierarchy)
 		{
 			if(Element->IsA<T>())
