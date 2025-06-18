@@ -42,11 +42,19 @@ static FAutoConsoleVariableRef CVarStreamableFlushAllAsyncLoadRequestsOnWait(
 	ECVF_Default
 );
 
+static bool GStreamableStripDebugName = false;
+static FAutoConsoleVariableRef CVarStreamableStripDebugName(
+	TEXT("s.StreamableStripDebugName"),
+	GStreamableStripDebugName,
+	TEXT("Whether to strip the bundle names DebugName when changing bundle. Saves memory when disabled, provides more debug information when enabled."),
+	ECVF_Default
+);
+
 static bool GStreamableStripDebugNameInShipping = false;
 static FAutoConsoleVariableRef CVarStreamableStripDebugNameInShipping(
 	TEXT("s.StreamableStripDebugNameInShipping"),
 	GStreamableStripDebugNameInShipping,
-	TEXT("Whether to strip the bundle names DebugName when changing bundle. Saves memory when disabled, provides more debug information when enabled."),
+	TEXT("Whether to strip the bundle names DebugName when changing bundle. Saves memory when disabled, provides more debug information when enabled. Only applied to shipping builds."),
 	ECVF_Default
 );
 
@@ -1748,11 +1756,9 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 
 bool FStreamableManager::ShouldStripDebugName()
 {
-	bool bShouldStripDebugName = false;
-#if (PLATFORM_IOS || PLATFORM_ANDROID)
-	bShouldStripDebugName = true;
-#elif UE_BUILD_SHIPPING
-	bShouldStripDebugName = GStreamableStripDebugNameInShipping;
+	bool bShouldStripDebugName = GStreamableStripDebugName;
+#if UE_BUILD_SHIPPING
+	bShouldStripDebugName = bShouldStripDebugName || GStreamableStripDebugNameInShipping;
 #endif
 	return bShouldStripDebugName;
 }
