@@ -10,17 +10,17 @@ namespace UE::DiffWriter
 {
 
 FDiffWriterZenHeader::FDiffWriterZenHeader(FAccumulatorGlobals& InGlobals,
-	const FMessageCallback& InMessageCallback, bool bInUseZenStoreForImports,
+	const FDiffOutputRecorder& InDiffOutputRecorder, bool bInUseZenStoreForImports,
 	const FPackageData& Package, const FString& AssetFilename, const TCHAR* WhichComparisonPackage)
 	: Globals(InGlobals)
-	, MessageCallback(InMessageCallback)
+	, DiffOutputRecorder(InDiffOutputRecorder)
 	, bUseZenStoreForImports(bInUseZenStoreForImports)
 {
 	FString ErrorMessage;
 	PackageHeader = FZenPackageHeader::MakeView(FMemoryView(Package.Data, Package.Size), ErrorMessage);
 	if (!ErrorMessage.IsEmpty())
 	{
-		InMessageCallback(ELogVerbosity::Warning, FString::Printf(
+		DiffOutputRecorder.GetMessageCallback()(ELogVerbosity::Warning, FString::Printf(
 			TEXT("%s: header is different, but cannot display differences. Package data for %s is invalid: %s"),
 			*AssetFilename, WhichComparisonPackage, *ErrorMessage));
 		PackageHeader = FZenPackageHeader();
@@ -432,7 +432,7 @@ FString FDiffWriterZenHeader::ConvertDependencyBundleToText(int32 Index)
 
 void FDiffWriterZenHeader::LogMessage(ELogVerbosity::Type Verbosity, FStringView Message)
 {
-	MessageCallback(Verbosity, Message);
+	DiffOutputRecorder.GetMessageCallback()(Verbosity, Message);
 }
 
 void FZenPackageExportsForDiff::Initialize(FAccumulatorGlobals& Globals, FName InPackageName, bool bUseZenStore)

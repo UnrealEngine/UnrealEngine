@@ -17,8 +17,10 @@
 #include "Misc/Parse.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceHelper.h"
+#include "Misc/App.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "Serialization/JsonWriter.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/LinkerSave.h"
@@ -27,6 +29,319 @@
 #include "UObject/UObjectIterator.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDiff, Log, All);
+
+
+static const TCHAR* const CallstackCutoffString = TEXT("UEditorEngine::Save()");
+
+namespace UE::DiffWriter
+{
+extern const TCHAR* const IndentToken;
+class FJsonDetailRecorder : public IDetailRecorder
+{
+public:
+	FJsonDetailRecorder( const FString& InFilename )
+	{
+		FString JsonFilename = InFilename;
+		if (UE::GetMultiprocessId() > 0)
+		{
+			FString JsonUniqueFilename = FString::Printf(TEXT("%s-%d.%s"), *FPaths::GetBaseFilename(InFilename), 
+				UE::GetMultiprocessId(), *FPaths::GetExtension(InFilename));
+			JsonFilename = FPaths::Combine( FPaths::GetPath(InFilename), JsonUniqueFilename);
+		}
+		UE_LOG(LogDiff, Display, TEXT("Using Json details file %s"), *JsonFilename);
+
+		JsonFile.Reset(IFileManager::Get().CreateFileWriter(*JsonFilename));
+		JsonWriter = TJsonWriterFactory<ANSICHAR>::Create(JsonFile.Get());
+
+		JsonWriter->WriteObjectStart(); // global
+		JsonWriter->WriteValue("ProjectName", FApp::GetProjectName());
+		JsonWriter->WriteValue("BuildVersion", FApp::GetBuildVersion());
+
+		JsonWriter->WriteArrayStart("Packages");
+	}
+
+	virtual ~FJsonDetailRecorder()
+	{
+		if (JsonFile.IsValid())
+		{
+			JsonWriter->WriteArrayEnd(); // "Packages"
+			JsonWriter->WriteObjectEnd(); // global
+			JsonWriter->Close();
+			JsonWriter.Reset();
+
+			JsonFile.Reset();
+		}
+	}
+
+	virtual void BeginPackage() override
+	{
+		check(State == EState::Idle);
+		State = EState::InPackage;
+	}
+
+	virtual void BeginSection(const TCHAR* SectionFilename, EDiffWriterSectionType SectionType, 
+		const FPackageData& SourceSection, const FPackageData& DestSection) override
+	{
+		check(State == EState::InPackage);
+
+		CurrentPackage.CurrentSectionIndex = (int32)SectionType;
+		State = EState::InSection;
+
+		FSection& Section = GetSection();
+		Section.SectionFilename = SectionFilename;
+		Section.SourceSize = SourceSection.Size;
+		Section.DestSize = DestSection.Size;
+
+		GetSection().SectionFilename = SectionFilename;
+	}
+		 
+	virtual void RecordDiff( int64 LocalOffset, 
+		const FCallstacks::FCallstackData* DifferenceCallstackData ) override
+	{
+		check(State == EState::InSection);
+		FDiff& Diff = GetSection().Diffs.AddDefaulted_GetRef();
+
+		Diff.LocalOffset = LocalOffset;
+		Diff.Size = 1;
+		if (DifferenceCallstackData)
+		{
+			Diff.ObjectName = DifferenceCallstackData->SerializedObjectName;
+			Diff.PropertyName = DifferenceCallstackData->SerializedPropertyName;
+			Diff.Callstack = DifferenceCallstackData->ToString(CallstackCutoffString);
+		}
+		CurrentPackage.bHasDiffs = true;
+	}
+
+	virtual void ExtendPreviousDiff( int64 LocalOffset ) override
+	{
+		check(State == EState::InSection);
+		check(CurrentPackage.bHasDiffs);
+		FDiff& Diff = GetSection().Diffs.Last();
+
+		check(Diff.LocalOffset <= LocalOffset);
+		Diff.Size = (LocalOffset - Diff.LocalOffset) + 1;
+	}
+
+	virtual void IncrementPreviousDiff() override
+	{
+		check(State == EState::InSection);
+		check(CurrentPackage.bHasDiffs);
+		FDiff& Diff = GetSection().Diffs.Last();
+		Diff.Count++;
+	}
+
+	virtual void RecordUndiagnosedDiff() override
+	{
+		check(State == EState::InSection);
+
+		CurrentPackage.bHasDiffs = true;
+		GetSection().bUndiagnosedDiff = true;
+	}
+
+	virtual void RecordUnreportedDiffs(int32 NumUnreportedDiffs) override
+	{
+		check(State == EState::InSection);
+
+		CurrentPackage.bHasDiffs = true;
+		GetSection().NumUnreportedDiffs = NumUnreportedDiffs;
+	}
+
+	virtual void RecordDetermismDiagnostics(const TCHAR* DeterminismLines) override
+	{
+		check(State == EState::InPackage);			
+		CurrentPackage.DeterminismDiagnostics = DeterminismLines;
+	}
+
+	virtual void RecordTableDifferences(const TCHAR* ItemName, const TCHAR* HumanReadableString) override
+	{
+		check(State == EState::InSection);
+		FTableDiff& TableDiff = GetSection().TableDiffs.AddDefaulted_GetRef();
+		TableDiff.ItemName = ItemName;
+		TableDiff.HumanReadableString = HumanReadableString;
+		CurrentPackage.bHasDiffs = true;
+	}
+
+
+	virtual void EndSection() override
+	{
+		check(State == EState::InSection);
+		CurrentPackage.CurrentSectionIndex = -1;
+		State = EState::InPackage;
+	}
+
+	virtual void EndPackage(const TCHAR* Filename, const FPackageData& SourcePackage, 
+		const FPackageData& DestPackage, const TCHAR* ClassName) override
+	{
+		static const TCHAR* SectionNames[(int32)EDiffWriterSectionType::MAX] =
+		{
+			TEXT("Header"),
+			TEXT("Exports"),
+		};
+
+		check(State == EState::InPackage);
+
+		if (CurrentPackage.bHasDiffs)
+		{
+			JsonWriter->WriteObjectStart();
+			JsonWriter->WriteValue("Filename",  GetSanitizedPaths(Filename));
+			JsonWriter->WriteValue("ClassName", ClassName);
+
+			for (int32 SectionIndex = 0; SectionIndex < (int32)EDiffWriterSectionType::MAX; SectionIndex++)
+			{
+				FSection& Section = CurrentPackage.Sections[SectionIndex];
+				if (Section.Diffs.Num() > 0 || Section.TableDiffs.Num() > 0 || Section.bUndiagnosedDiff || Section.NumUnreportedDiffs)
+				{
+					JsonWriter->WriteObjectStart( SectionNames[SectionIndex] );
+					if (SectionIndex != (int32)EDiffWriterSectionType::Header || Section.SectionFilename != Filename)
+					{
+						JsonWriter->WriteValue("Filename", GetSanitizedPaths(Section.SectionFilename));
+					}
+					JsonWriter->WriteValue("SourceSize",      Section.SourceSize);
+					JsonWriter->WriteValue("DestSize",        Section.DestSize);
+
+					if (Section.bUndiagnosedDiff)
+					{
+						JsonWriter->WriteValue("UndiagnosedDiff", true);
+					}
+					if (Section.NumUnreportedDiffs > 0)
+					{
+						JsonWriter->WriteValue("UnreportedDiffs", Section.NumUnreportedDiffs);
+					}
+					if (Section.Diffs.Num() > 0)
+					{
+						JsonWriter->WriteArrayStart("Diffs");
+						for (const FDiff& Diff : Section.Diffs)
+						{
+							JsonWriter->WriteObjectStart();
+							JsonWriter->WriteValue("LocalOffset", Diff.LocalOffset);
+							JsonWriter->WriteValue("Size",        Diff.Size);
+							if (Diff.Count > 1)
+							{
+								JsonWriter->WriteValue("Count", Diff.Count);
+							}
+							if (!Diff.Callstack.IsEmpty())
+							{
+								JsonWriter->WriteValue("ObjectName",   Diff.ObjectName);
+								JsonWriter->WriteValue("PropertyName", Diff.PropertyName);
+								JsonWriter->WriteValue("Callstack",    GetSanitizedCallstack(Diff));
+							}
+							JsonWriter->WriteObjectEnd();
+						}
+						JsonWriter->WriteArrayEnd();
+					}
+					if (Section.TableDiffs.Num() > 0)
+					{
+						JsonWriter->WriteArrayStart("TableDiffs");
+						for (const FTableDiff& TableDiff : Section.TableDiffs)
+						{
+							JsonWriter->WriteObjectStart();
+							JsonWriter->WriteValue("ItemName", TEXT("Map") + TableDiff.ItemName);
+							JsonWriter->WriteValue("Detail", 
+								TableDiff.HumanReadableString.Replace(IndentToken,TEXT("")));
+							JsonWriter->WriteObjectEnd();
+						}
+						JsonWriter->WriteArrayEnd();
+
+					}
+
+					JsonWriter->WriteObjectEnd();
+				}
+			}
+
+			if (!CurrentPackage.DeterminismDiagnostics.IsEmpty())
+			{
+				JsonWriter->WriteValue("Diagnostics", CurrentPackage.DeterminismDiagnostics);
+			}
+			JsonWriter->WriteObjectEnd();
+		}
+
+		CurrentPackage = FCurrentPackage();
+		State = EState::Idle;
+	}
+
+protected:
+	TUniquePtr<FArchive> JsonFile;
+	TSharedPtr<TJsonWriter<ANSICHAR>> JsonWriter;
+
+	enum class EState : uint8
+	{
+		Idle,
+		InPackage,
+		InSection,
+	};
+	EState State = EState::Idle;
+
+	struct FDiff
+	{
+		int64 LocalOffset = 0;
+		int64 Size = 0;
+		FString ObjectName;
+		FString PropertyName;
+		FString Callstack;
+		int32 Count = 1;
+	};
+
+	struct FTableDiff
+	{
+		FString ItemName;
+		FString HumanReadableString;
+	};
+
+	struct FSection
+	{
+		FString SectionFilename;
+		uint64 SourceSize = 0;
+		uint64 DestSize = 0;
+		bool bUndiagnosedDiff = false;
+		int32 NumUnreportedDiffs = 0;
+		TArray<FDiff> Diffs;
+		TArray<FTableDiff> TableDiffs;
+	};
+
+	struct FCurrentPackage
+	{
+		FString DeterminismDiagnostics;
+		FSection Sections[(int32)EDiffWriterSectionType::MAX];
+
+		bool bHasDiffs = false;
+		int32 CurrentSectionIndex = -1;
+	};
+	FCurrentPackage CurrentPackage;
+
+	FSection& GetSection()
+	{
+		check(CurrentPackage.CurrentSectionIndex != -1);
+		check(State == EState::InSection);
+		return CurrentPackage.Sections[CurrentPackage.CurrentSectionIndex];
+	}
+
+	FString GetSanitizedPaths( const FString& Path ) const
+	{
+		FStringView RelativePath;
+		if (FPathViews::TryMakeChildPathRelativeTo(Path, FPaths::RootDir(), RelativePath))
+		{
+			return FString(RelativePath);
+		}
+		else
+		{
+			// this is used for the absolute file paths embedded in the callstack strings
+			FString Result = Path;
+
+			Result.ReplaceCharInline('\\', '/');
+			Result.ReplaceInline(*FPaths::RootDir(), TEXT(""));		
+			return Result;
+		}
+	}
+
+
+	FString GetSanitizedCallstack(const FDiff& Diff) const
+	{
+		FString Result = Diff.Callstack.Replace(IndentToken, TEXT("")).Replace(TEXT("%DWA%"), TEXT(""));
+		return GetSanitizedPaths(Result);
+	}
+};
+} // namespace UE::DiffWriter
+
 
 FDiffPackageWriter::FDiffPackageWriter(TUniquePtr<ICookedPackageWriter>&& InInner,
 	UE::Cook::FDeterminismManager* InDeterminismManager)
@@ -51,6 +366,13 @@ FDiffPackageWriter::FDiffPackageWriter(TUniquePtr<ICookedPackageWriter>&& InInne
 	{
 		bIgnoreHeaderDiffs = FParse::Param(FCommandLine::Get(), TEXT("IgnoreHeaderDiffs"));
 	}
+
+	FString JsonFile;
+	if (FParse::Value(FCommandLine::Get(), TEXT("CookDiffJson="), JsonFile))
+	{
+		AccumulatorGlobals->DetailRecorder = MakeUnique<UE::DiffWriter::FJsonDetailRecorder>(JsonFile);
+	}
+
 
 	ParseCmds();
 
@@ -212,9 +534,8 @@ void FDiffPackageWriter::WritePackageData(const FPackageInfo& Info, FLargeMemory
 		Accumulator.OnSecondSaveComplete(LocalInfo.HeaderSize);
 
 		TMap<FName, FArchiveDiffStats> PackageDiffStats;
-		const TCHAR* CutoffString = TEXT("UEditorEngine::Save()");
 		Accumulator.SetDeterminismManager(*DeterminismManager);
-		Accumulator.CompareWithPrevious(CutoffString, PackageDiffStats);
+		Accumulator.CompareWithPrevious(CallstackCutoffString, PackageDiffStats);
 
 		//COOK_STAT(FSavePackageStats::NumberOfDifferentPackages++);
 		//COOK_STAT(FSavePackageStats::MergeStats(PackageDiffStats));
@@ -287,9 +608,13 @@ UE::DiffWriter::FAccumulator& FDiffPackageWriter::ConstructAccumulator(FName Pac
 	TRefCountPtr<UE::DiffWriter::FAccumulator>& Accumulator = Accumulators[MultiOutputIndex];
 	if (!Accumulator.IsValid())
 	{
+		TSharedPtr<UE::DiffWriter::FDiffOutputRecorder> DiffOutputRecorder = 
+			MakeShared<UE::DiffWriter::FDiffOutputRecorder>(GetDiffWriterMessageCallback(), 
+				AccumulatorGlobals->DetailRecorder.Get());
+
 		check(!bHasStartedSecondSave); // Accumulator should already exist from CreateLinkerArchive in the first save
 		Accumulator = new UE::DiffWriter::FAccumulator(*AccumulatorGlobals, Asset, *PackageName.ToString(), MaxDiffsToLog,
-			bIgnoreHeaderDiffs, GetDiffWriterMessageCallback(), Inner->GetCookCapabilities().HeaderFormat);
+			bIgnoreHeaderDiffs, DiffOutputRecorder, Inner->GetCookCapabilities().HeaderFormat);
 	}
 	return *Accumulator;
 }

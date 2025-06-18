@@ -7,9 +7,9 @@
 namespace UE::DiffWriter
 {
 
-FDiffWriterLinkerLoadHeader::FDiffWriterLinkerLoadHeader(FLinkerLoad* InLinker, const FMessageCallback& InMessageCallback)
+FDiffWriterLinkerLoadHeader::FDiffWriterLinkerLoadHeader(FLinkerLoad* InLinker, const FDiffOutputRecorder& InDiffOutputRecorder)
 	: Linker(InLinker)
-	, MessageCallback(InMessageCallback)
+	, DiffOutputRecorder(InDiffOutputRecorder)
 {
 	Linker = InLinker;
 }
@@ -251,7 +251,7 @@ bool FDiffWriterLinkerLoadHeader::IsExportMapIdentical(FDiffWriterLinkerLoadHead
 
 void FDiffWriterLinkerLoadHeader::LogMessage(ELogVerbosity::Type Verbosity, FStringView Message)
 {
-	MessageCallback(Verbosity, Message);
+	DiffOutputRecorder.GetMessageCallback()(Verbosity, Message);
 }
 
 }

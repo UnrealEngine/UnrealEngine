@@ -15,11 +15,11 @@ struct FDiffWriterLinkerLoadHeader
 {
 public:
 	FLinkerLoad* Linker = nullptr;
-	const FMessageCallback& MessageCallback;
+	const FDiffOutputRecorder& DiffOutputRecorder;
 
 public:
 	// Constructor
-	FDiffWriterLinkerLoadHeader(FLinkerLoad* InLinker, const FMessageCallback& InMessageCallback);
+	FDiffWriterLinkerLoadHeader(FLinkerLoad* InLinker, const FDiffOutputRecorder& InDiffOutputRecorder);
 
 	// API for DumpTableDifferences
 	FString GetTableKey(const FObjectExport& Export);

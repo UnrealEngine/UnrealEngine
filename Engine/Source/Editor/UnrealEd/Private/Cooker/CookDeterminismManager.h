@@ -32,6 +32,8 @@ public:
 	virtual const ITargetPlatform* GetTargetPlatform() override;
 	virtual void AddDiagnostic(FUtf8StringView DiagnosticName, const FCbField& Value) override;
 
+	virtual bool FullDDCKeysRequested() const override;
+
 public:
 	FExportDeterminismData& ExportData;
 };

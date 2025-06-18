@@ -37,6 +37,13 @@ ICookedPackageWriter::FPreviousCookedBytesData ToPackageData(FLargeMemoryWriter&
 	};
 }
 
+TSharedPtr<FDiffOutputRecorder> MakeOutputRecorder()
+{
+	auto EmptyCallback = [](ELogVerbosity::Type Verbosity, FStringView Message) {};
+
+	return MakeShared<FDiffOutputRecorder>(EmptyCallback, nullptr);
+}
+
 } // namespace UE::DiffWriter::Tests
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDiffWriterArchiveTestsCallstacks, "System.Core.Cooker.DiffWriterArchive.Callstacks",
@@ -54,7 +61,7 @@ bool FDiffWriterArchiveTestsCallstacks::RunTest(const FString& Parameters)
 	UE::DiffWriter::FAccumulatorGlobals AccumulatorGlobals;
 
 	TRefCountPtr<FAccumulator> Accumulator = new FAccumulator(AccumulatorGlobals, nullptr, PackageName, MaxDiffsToLog,
-		bIgnoreHeaderDiffs, [](ELogVerbosity::Type Verbosity, FStringView Message) {}, HeaderFormat);
+		bIgnoreHeaderDiffs, UE::DiffWriter::Tests::MakeOutputRecorder(), HeaderFormat);
 	FBasicDiffState State = FBasicDiffState{ 1,2,3 };
 	FDiffArchiveForLinker Ar(*Accumulator);
 
@@ -94,7 +101,7 @@ bool FDiffWriterArchiveTestsBasic::RunTest(const FString& Parameters)
 	{
 		TRefCountPtr<FAccumulator> Accumulator = new FAccumulator(AccumulatorGlobals, nullptr, PackageName,
 			MaxDiffsToLog, bIgnoreHeaderDiffs,
-			[](ELogVerbosity::Type Verbosity, FStringView Message) {}, HeaderFormat);
+			UE::DiffWriter::Tests::MakeOutputRecorder(), HeaderFormat);
 
 		FLargeMemoryWriter InitialState;
 		{
@@ -118,7 +125,7 @@ bool FDiffWriterArchiveTestsBasic::RunTest(const FString& Parameters)
 	{
 		TRefCountPtr<FAccumulator> Accumulator = new FAccumulator(AccumulatorGlobals, nullptr, PackageName,
 			MaxDiffsToLog, bIgnoreHeaderDiffs,
-			[](ELogVerbosity::Type Verbosity, FStringView Message) {}, HeaderFormat);
+			UE::DiffWriter::Tests::MakeOutputRecorder(), HeaderFormat);
 
 		FLargeMemoryWriter InitialState;
 		{
@@ -142,7 +149,7 @@ bool FDiffWriterArchiveTestsBasic::RunTest(const FString& Parameters)
 	{
 		TRefCountPtr<FAccumulator> Accumulator = new FAccumulator(AccumulatorGlobals, nullptr, PackageName,
 			MaxDiffsToLog, bIgnoreHeaderDiffs,
-			[](ELogVerbosity::Type Verbosity, FStringView Message) {}, HeaderFormat);
+			UE::DiffWriter::Tests::MakeOutputRecorder(), HeaderFormat);
 
 		FBasicDiffState InitialState = FBasicDiffState {1,2,3};
 		FLargeMemoryWriter InitialMemory;

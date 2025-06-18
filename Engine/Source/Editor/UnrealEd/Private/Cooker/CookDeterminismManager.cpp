@@ -258,6 +258,11 @@ void FDeterminismConstructDiagnosticsContext::AddDiagnostic(FUtf8StringView Diag
 	ExportData.AddNewDiagnostic(DiagnosticName, Value);
 }
 
+bool FDeterminismConstructDiagnosticsContext::FullDDCKeysRequested() const
+{
+	return false;
+}
+
 FExportDeterminismData::FExportDeterminismData(FPackageDeterminismData& InPackageData, UObject* InExport)
 	: PackageData(InPackageData)
 	, Export(InExport)

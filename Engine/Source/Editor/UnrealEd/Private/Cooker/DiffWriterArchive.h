@@ -183,7 +183,7 @@ public:
 	void Append(const FCallstacks& Other, int64 OtherStartOffset);
 
 	/** Finds a callstack associated with data at the specified offset */
-	int32 GetCallstackIndexAtOffset(int64 Offset, int32 MinOffsetIndex = 0) const;
+	int32 GetCallstackIndexAtOffset(int64 Offset, int32 MinOffsetIndex = 0, int64* OutOffsetEnd = nullptr) const;
 
 	/** Finds a callstack associated with data at the specified offset */
 	const FCallstackAtOffset& GetCallstack(int32 CallstackIndex) const
@@ -221,6 +221,84 @@ private:
 	int64 EndOffset;
 };
 
+
+enum class EDiffWriterSectionType : uint8
+{
+	Header,
+	Exports,
+
+	MAX
+};
+
+
+
+/** Diff detail serialization interface. Used for generating additional report artifacts */
+class IDetailRecorder
+{
+public:
+	virtual void BeginPackage() = 0;
+	virtual void BeginSection(const TCHAR* SectionFilename, EDiffWriterSectionType SectionType, const FPackageData& SourceSection, 
+		const FPackageData& DestSection) = 0;
+	virtual void RecordDiff(int64 LocalOffset, const FCallstacks::FCallstackData* DifferenceCallstackData) = 0;
+	virtual void ExtendPreviousDiff(int64 LocalOffset) = 0;
+	virtual void IncrementPreviousDiff() = 0;
+	virtual void RecordUndiagnosedDiff() = 0;
+	virtual void RecordUnreportedDiffs(int32 NumUnreportedDiffs) = 0;
+	virtual void RecordTableDifferences(const TCHAR* ItemName, const TCHAR* HumanReadableString) = 0;
+	virtual void RecordDetermismDiagnostics(const TCHAR* DeterminismLines) = 0;
+	virtual void EndSection() = 0;
+	virtual void EndPackage(const TCHAR* Filename, const FPackageData& SourcePackage, const FPackageData& DestPackage, 
+		const TCHAR* ClassName) = 0;
+
+	virtual ~IDetailRecorder() = default;
+};
+
+/** Manages all output from the diff process */
+class FDiffOutputRecorder
+{
+public:
+	FDiffOutputRecorder(FMessageCallback&& InMessageCallback, IDetailRecorder* InDetailRecorder);
+
+	void RecordNewPackage(const TCHAR* Filename);
+
+	void BeginPackage(const TCHAR* Filename, const TCHAR* ClassName);
+	void BeginSection(const TCHAR* SectionFilename, EDiffWriterSectionType SectionType, const FPackageData& SourceSection, 
+		const FPackageData& DestSection);
+	void EndSection();
+	void EndPackage(const TCHAR* Filename, const FPackageData& SourcePackage, const FPackageData& DestPackage, const TCHAR* ClassName);
+
+	void RecordHeaderSizeMismatch(const TCHAR* Filename, int64 FirstHeaderSize, int64 SecondHeaderSize);
+	void RecordUndiagnosedHeaderDifference(const TCHAR* Filename);
+	void RecordTableDifferences(const TCHAR* Filename, const TCHAR* ItemName, int32 SourceTableNum, int32 DestTableNum, 
+		const TCHAR* HumanReadableString);
+	void RecordTableDifferences(const TCHAR* Filename, const TCHAR* ItemName, const TCHAR* HumanReadableString);
+	void RecordSectionSizeMismatch(const TCHAR* SectionFilename, int64 SourceSize, int64 DestSize);
+	void RecordDiff(const TCHAR* SectionFilename, int64 LocalOffset, int64 DestAbsoluteOffset, uint8 SourceByte, uint8 DestByte, 
+		bool bHasOptimizedHeader);
+	void RecordDiff(const TCHAR* SectionFilename, int64 LocalOffset, int64 DestAbsoluteOffset, uint8 SourceByte, uint8 DestByte, 
+		int64 DifferenceOffset, const TCHAR* LastDifferenceCallstackDataText, const FString& BeforePropertyVal, const FString& AfterPropertyVal, 
+		const FCallstacks::FCallstackData& DifferenceCallstackData);
+	void ExtendPreviousDiff(int64 LocalOffset);
+	void IncrementPreviousDiff();
+
+	void RecordDiffBytes(const TCHAR* SectionFilename, int32 BytesToLog, int64 LocalOffset, const FPackageData& SourcePackage, 
+		const FPackageData& DestPackage);
+	void RecordUnreportedDiffs(const TCHAR* SectionFilename, int32 NumUnreportedDiffs, int32 FirstUnreportedDiffIndex);
+
+	void RecordDeterminismDiagnostics(const FString& DeterminismLines);
+
+	const FMessageCallback& GetMessageCallback() const;
+	IDetailRecorder* GetDetailRecorder() const;
+
+protected:
+	FMessageCallback MessageCallback;
+	IDetailRecorder* DetailRecorder;
+};
+
+
+
+
+
 /** Global data (e.g. the FPackageId of every object in /Script) used during diffing */
 struct FAccumulatorGlobals
 {
@@ -232,6 +310,8 @@ public:
 	ICookedPackageWriter* PackageWriter = nullptr;
 	EPackageHeaderFormat Format = EPackageHeaderFormat::PackageFileSummary;
 	bool bInitialized = false;
+
+	TUniquePtr<IDetailRecorder> DetailRecorder;
 
 public:
 	FAccumulatorGlobals(ICookedPackageWriter* InnerPackageWriter = nullptr);
@@ -251,7 +331,7 @@ class FAccumulator : public FRefCountBase
 {
 public:
 	FAccumulator(FAccumulatorGlobals& InGlobals, UObject* InAsset, FName InPackageName, int32 InMaxDiffsToLog,
-		bool bInIgnoreHeaderDiffs, FMessageCallback&& InMessageCallback, EPackageHeaderFormat InPackageHeaderFormat);
+		bool bInIgnoreHeaderDiffs, TSharedPtr<FDiffOutputRecorder> InDiffOutputRecorder, EPackageHeaderFormat InPackageHeaderFormat);
 	virtual ~FAccumulator();
 
 	void OnFirstSaveComplete(FStringView InLooseFilePath, int64 InHeaderSize, int64 InPreTransformHeaderSize,
@@ -289,7 +369,7 @@ private:
 	UE::Cook::FDeterminismManager* DeterminismManager = nullptr;
 
 	FDiffMap DiffMap;
-	FMessageCallback MessageCallback;
+	TSharedPtr<FDiffOutputRecorder> DiffOutputRecorder;
 	FName PackageName;
 	FString Filename;
 	UObject* Asset = nullptr;

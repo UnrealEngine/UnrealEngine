@@ -38,6 +38,9 @@ struct IDeterminismConstructDiagnosticsContext
 
 	/** Output function; call this to add a diagnostic with the given value. */
 	virtual void AddDiagnostic(FUtf8StringView DiagnosticName, const FCbField& Value) = 0;
+
+	/** Whether full DDC keys are required in the diagnostic */
+	virtual bool FullDDCKeysRequested() const = 0;
 };
 
 /**
