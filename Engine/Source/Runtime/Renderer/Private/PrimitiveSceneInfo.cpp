@@ -2082,7 +2082,7 @@ void FPrimitiveSceneInfo::FlushRuntimeVirtualTexture()
 
 	if (FMaterialCacheVirtualTextureRenderProxyInterface* MaterialCacheProxy = Proxy->GetMaterialCacheRenderProxy())
 	{
-		MaterialCacheProxy->Flush();
+		MaterialCacheProxy->Flush(Scene);
 	}
 }
 

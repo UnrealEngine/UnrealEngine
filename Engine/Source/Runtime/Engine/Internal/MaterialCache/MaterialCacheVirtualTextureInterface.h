@@ -5,6 +5,8 @@
 #include "Engine/Texture.h"
 #include "MaterialCacheVirtualTextureInterface.generated.h"
 
+class FSceneInterface;
+
 class FMaterialCacheVirtualTextureRenderProxyInterface
 {
 public:
@@ -18,7 +20,7 @@ public:
 	}
 
 	/** Flush all pages */
-	virtual void Flush()
+	virtual void Flush(FSceneInterface* Scene)
 	{
 		checkNoEntry();
 	}

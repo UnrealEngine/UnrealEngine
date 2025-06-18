@@ -301,7 +301,7 @@ FMaterialCacheVirtualTextureRenderProxyInterface* UMaterialCacheVirtualTexture::
 	}
 	
 	UMaterialCacheVirtualTextureRenderProxy* Proxy = new UMaterialCacheVirtualTextureRenderProxy();
-	Proxy->TextureResource   = VTResource;
+	Proxy->PrimitiveCID      = OwningComponent->GetSceneData().PrimitiveSceneId;
 	Proxy->UVCoordinateIndex = UVCoordinateIndex;
 
 	// Stack providers are optional
@@ -311,9 +311,9 @@ FMaterialCacheVirtualTextureRenderProxyInterface* UMaterialCacheVirtualTexture::
 	}
 
 	// Render thread initialization
-	ENQUEUE_RENDER_COMMAND(GetBackbufferFormatCmd)([Proxy](FRHICommandListImmediate&)
+	ENQUEUE_RENDER_COMMAND(GetBackbufferFormatCmd)([Proxy, VTResource](FRHICommandListImmediate&)
 	{
-		Proxy->TextureDescriptor = PackMaterialCacheTextureDescriptor(Proxy->TextureResource, Proxy->UVCoordinateIndex);
+		Proxy->TextureDescriptor = PackMaterialCacheTextureDescriptor(VTResource, Proxy->UVCoordinateIndex);
 	});
 
 	return Proxy;
@@ -516,10 +516,23 @@ FScene* UMaterialCacheVirtualTexture::GetRenderScene()
 	return Scene->GetRenderScene();
 }
 
-void UMaterialCacheVirtualTextureRenderProxy::Flush()
+void UMaterialCacheVirtualTextureRenderProxy::Flush(FSceneInterface* Scene)
 {
-	if (IAllocatedVirtualTexture* AllocatedVT = TextureResource->GetAllocatedVT())
+	// May not exist if headless
+	FScene* RenderScene = Scene->GetRenderScene();
+	if (!RenderScene)
 	{
-		GetRendererModule().FlushVirtualTextureCache(AllocatedVT, FVector2f(0, 0), FVector2f(1, 1));
+		return;
+	}
+
+	FMaterialCacheSceneExtension& SceneExtension = RenderScene->SceneExtensions.GetExtension<FMaterialCacheSceneExtension>();
+
+	// Ignore missing registrations, not fatal
+	if (FMaterialCachePrimitiveData* Data = SceneExtension.GetPrimitiveData(PrimitiveCID))
+	{
+		if (IAllocatedVirtualTexture* AllocatedVT = Data->Provider.Texture)
+		{
+			GetRendererModule().FlushVirtualTextureCache(AllocatedVT, FVector2f(0, 0), FVector2f(1, 1));
+		}
 	}
 }
