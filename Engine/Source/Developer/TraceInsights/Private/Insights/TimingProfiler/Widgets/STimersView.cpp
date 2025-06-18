@@ -313,23 +313,6 @@ void STimersView::Construct(const FArguments& InArgs)
 					GetToggleButtonForTimerType(ETimerNodeType::CpuScope)
 				]
 
-				// Adjust the ratio of threads being used in aggregation calculations
-				+ SHorizontalBox::Slot()
-				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SSpinBox<double>)
-					.ToolTipText(LOCTEXT("ThreadsAggregation_Tooltip", "Ratio of Threads being used for Aggregation.\n" "Using higher values may cause systems to freeze."))
-					.MinValue(this, &STimersView::GetMinimumThreadRatio)
-					.MaxValue(1.0)
-					.MaxFractionalDigits(2)
-					.MinFractionalDigits(2)
-					.Value(this, &STimersView::GetThreadRatio)
-					.OnValueChanged(this, &STimersView::OnThreadRatioChanged)
-					.OnValueCommitted(this, &STimersView::OnThreadRatioCommited)
-				]
-
 				// Filter out timers with zero instance count
 				+ SHorizontalBox::Slot()
 				.Padding(2.0f)
@@ -735,6 +718,15 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 
 	MenuBuilder.BeginSection("Misc", LOCTEXT("ContextMenu_Section_Misc", "Miscellaneous"));
 	{
+		MenuBuilder.AddSubMenu
+		(
+			LOCTEXT("ContextMenu_Settings_SubMenu", "Settings"),
+			LOCTEXT("ContextMenu_Settings_SubMenu_Desc", "Options to adjust timer-related settings."),
+			FNewMenuDelegate::CreateSP(this, &STimersView::TreeView_BuildSettingsMenu),
+			false,
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Toolbar.Settings")
+		);
+
 		MenuBuilder.AddMenuEntry
 		(
 			FTimersViewCommands::Get().Command_CopyToClipboard,
@@ -1172,6 +1164,33 @@ void STimersView::TreeView_FindMenu(FMenuBuilder& MenuBuilder)
 		TAttribute<FText>(),
 		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.FindMinInstance")
 	);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::TreeView_BuildSettingsMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.SetSearchable(false);
+
+	MenuBuilder.BeginSection("Settings");
+	{
+		MenuBuilder.AddEditableText
+		(
+			LOCTEXT("ThreadsAggregation", "Number of Threads"),
+			LOCTEXT("ThreadsAggregation_Tooltip",
+				"Number of threads being used for Aggregation.\n"
+				"Using higher values may cause systems to freeze.\n"
+				"This value is persistent to the UnrealInsightsSettings.ini file."),
+			FSlateIcon(),
+			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &STimersView::GetThreadRatio)),
+			FOnTextCommitted::CreateLambda([this](const FText& NewValue, ETextCommit::Type)
+			{
+				double Ratio = FCString::Atof(*NewValue.ToString());
+				OnThreadRatioCommited(Ratio);
+			})
+		);
+	}
+	MenuBuilder.EndSection();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1751,14 +1770,14 @@ void STimersView::SearchBox_OnTextChanged(const FText& InFilterText)
 // Aggregation Performance
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TOptional<double> STimersView::GetMinimumThreadRatio() const
+double STimersView::GetMinimumThreadRatio() const
 {
 	return 1.0f / (double)GThreadPool->GetNumThreads();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-double STimersView::GetThreadRatio() const
+FText STimersView::GetThreadRatio() const
 {
 	if (Session.IsValid())
 	{
@@ -1767,36 +1786,34 @@ double STimersView::GetThreadRatio() const
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 			
-			return TimingProfilerProvider->GetRatioOfThreadsToUse();
+			return FText::AsNumber((int)(TimingProfilerProvider->GetRatioOfThreadsToUse() * GThreadPool->GetNumThreads()));
 		}
 	}
-	return 0.75;
+	return FText::AsNumber((int)(0.75 * GThreadPool->GetNumThreads()));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimersView::OnThreadRatioChanged(double InNewValue)
+void STimersView::OnThreadRatioCommited(double InNewValue)
 {
-	OnThreadRatioCommited(InNewValue, ETextCommit::Default);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void STimersView::OnThreadRatioCommited(double InNewValue, ETextCommit::Type CommitType)
-{
+	double ClampedNewValue = FMath::Clamp(
+		InNewValue / GThreadPool->GetNumThreads(),
+		GetMinimumThreadRatio(),
+		1.0);
+	
 	if (Session.IsValid())
 	{
 		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
 		if (TimingProfilerProvider)
 		{
 			TraceServices::FAnalysisSessionEditScope SessionEditScope(*const_cast<TraceServices::IAnalysisSession*>(Session.Get()));
-			
-			TimingProfilerProvider->SetRatioOfThreadsToUse(InNewValue);
+
+			TimingProfilerProvider->SetRatioOfThreadsToUse(ClampedNewValue);
 		}
 	}
 	
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-	Settings.SetAndSaveThreadRatio(InNewValue);
+	Settings.SetAndSaveThreadRatio(ClampedNewValue);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -199,7 +199,12 @@ private:
 
 	bool ContextMenu_FindInstanceInSelection_CanExecute() const;
 	void ContextMenu_FindInstanceInSelection_Execute(bool bFindMax) const;
+	
+	//////////////////////////////////////////////////
+	// Settings
 
+	void TreeView_BuildSettingsMenu(FMenuBuilder& MenuBuilder);
+	
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Columns' Header
 
@@ -265,10 +270,9 @@ private:
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Aggregation Performance
 	
-	TOptional<double> GetMinimumThreadRatio() const;
-	double GetThreadRatio() const;
-	void OnThreadRatioChanged(double InNewValue);
-	void OnThreadRatioCommited(double InNewValue, ETextCommit::Type CommitType);
+	double GetMinimumThreadRatio() const;
+	FText GetThreadRatio() const;
+	void OnThreadRatioCommited(double InNewValue);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Grouping
