@@ -276,7 +276,10 @@ public:
 	/** Sets the tab manager of the hosting toolkit (can be nullptr if the details panel is not hosted within a tab) */
 	virtual void SetHostTabManager(TSharedPtr<FTabManager> InTabManager) = 0;
 
-	/** Force refresh */
+	/** Request the details view to be refreshed (new widgets generated) with the current set of objects on the next Tick */
+	virtual void RequestForceRefresh() = 0;
+
+	/** Causes the details view to be refreshed (new widgets generated) with the current set of objects */
 	virtual void ForceRefresh() = 0;
 
 	/** Invalidates any cached state without necessarily doing a complete rebuild. */
