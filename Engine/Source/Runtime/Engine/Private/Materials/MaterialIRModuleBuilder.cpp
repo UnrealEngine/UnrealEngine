@@ -141,6 +141,7 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		while (true)
 		{
+			FMemMark MemMark { FMemStack::Get() };
 			FAnalysisContext& Context = AnalysisContextStack.Last();
 
 			if (!Context.ExpressionStack.IsEmpty())
@@ -702,6 +703,7 @@ struct FMaterialIRModuleBuilderImpl
 
 bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 {
+	FMemMark MemMark { FMemStack::Get() };
 	FMaterialIRModuleBuilderImpl Impl{ this, TargetModule };
 
 	// Setup the emitter

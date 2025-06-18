@@ -98,29 +98,29 @@ EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMaterialV
 	}
 }
 
-uint32 HashBytes(const char* Ptr, uint32 Size)
+uint32 HashBytes(const void* InPtr, uint32 Size)
 {
+	check((uintptr_t)InPtr % 4 == 0); // Require the pointer to be 4-byte aligned
+
 	uint32 Hash = 0;
 
-	const uint32* UPtr = (const uint32*)Ptr;
-	uint32 i = 0; 
-	for (uint32 SizeIn32Bits = Size / 4; i < SizeIn32Bits; ++i)
+	const uint32* WordPtr = (const uint32*)InPtr;
+	uint32 NumWords = Size / 4;
+	for (uint32 i = 0; i < NumWords; ++i)
 	{
-		Hash = HashCombineFast(Hash, UPtr[i]);
+		Hash = HashCombineFast(Hash, WordPtr[i]);
 	}
 
-	uint32 Modulo = Size % 4;
-	if (Modulo == 1)
+	const uint8* EndPtr = (const uint8*)(WordPtr + NumWords);
+
+	uint32 End = 0;
+	switch (Size % 4)
 	{
-		Hash = HashCombineFast(Hash, UPtr[i] & 0xff000000);
-	}
-	else if (Modulo == 2)
-	{
-		Hash = HashCombineFast(Hash, UPtr[i] & 0xffff0000);
-	}
-	else if (Modulo == 3)
-	{
-		Hash = HashCombineFast(Hash, UPtr[i] & 0xffffff00);
+		case 3: End |= uint32(EndPtr[2]) << 16; // fallthrough
+		case 2: End |= uint32(EndPtr[1]) << 8;  // fallthrough
+		case 1: End |= uint32(EndPtr[0]);       // fallthrough
+			Hash = HashCombineFast(Hash, End);
+		default: break;
 	}
 
 	return Hash;

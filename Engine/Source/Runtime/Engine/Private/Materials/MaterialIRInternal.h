@@ -29,8 +29,8 @@ void BindValueToExpressionInput(FMaterialIRModuleBuilderImpl* Builder, const FEx
 // Flows a value int given expression output.
 void BindValueToExpressionOutput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value);
 
-//
-uint32 HashBytes(const char* Ptr, uint32 Size);
+// Computes the hash of a blob of memory. Note: Ptr must be 4 bytes aligned.
+uint32 HashBytes(const void* Ptr, uint32 Size);
 
 /* Other helper functions */
 

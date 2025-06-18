@@ -259,9 +259,6 @@ private:
 
 	// Identifies the high-level kind of this type.
 	ETypeKind Kind : 8;
-
-	// Manual padding to fit FType size to a multiple of alignof(void*). This storage may be used in the future.
-	uint8 	  Unused[7];
 };
 
 // To avoid the compiler adding automatic padding, we must make sure that its size is a multiple of maximum alignment.

@@ -160,7 +160,7 @@ FType FType::MakePoison()
 
 FType FType::MakeVoid()
 {
-	FType Type;
+	FType Type{};
 	Type.Kind = ETypeKind::Void;
 	return Type;
 }
@@ -203,7 +203,7 @@ FType FType::MakePrimitive(EScalarKind InScalarKind, int NumRows, int NumColumns
 	// LWC inverse matrix flag only supported for EScalarKind::LWC and 4x4 dimensions.
 	check(!bIsLWCInverseMatrix || (InScalarKind == EScalarKind::Double && NumRows == 4 && NumColumns == 4));
 	
-	FType Type;
+	FType Type{};
 	Type.Kind = ETypeKind::Primitive;
 	Type.Primitive.ScalarKind = InScalarKind;
 	Type.Primitive.NumRows = NumRows;
@@ -214,7 +214,7 @@ FType FType::MakePrimitive(EScalarKind InScalarKind, int NumRows, int NumColumns
 
 FType FType::MakeAggregate(const UMaterialAggregate* InAggregate)
 {
-	FType Type;
+	FType Type{};
 	Type.Kind = ETypeKind::Aggregate;
 	Type.Aggregate = InAggregate;
 	return Type;
@@ -222,21 +222,21 @@ FType FType::MakeAggregate(const UMaterialAggregate* InAggregate)
 
 FType FType::MakeTexture2D()
 {
-	FType Type;
+	FType Type{};
 	Type.Kind = ETypeKind::Texture2D;
 	return Type;
 }
 
 FType FType::MakeSubstrateData()
 {
-	FType Type;
+	FType Type{};
 	Type.Kind = ETypeKind::SubstrateData;
 	return Type;
 }
 
 FType FType::MakeVTPageTableResult()
 {
-	FType Type;
+	FType Type{};
 	Type.Kind = ETypeKind::VTPageTableResult;
 	return Type;}
 
