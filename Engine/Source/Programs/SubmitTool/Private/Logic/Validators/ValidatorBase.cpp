@@ -51,6 +51,12 @@ FValidatorBase::~FValidatorBase()
 
 void FValidatorBase::StartValidation()
 {
+	if (Definition->bIsDisabled)
+	{
+		State = EValidationStates::Disabled;
+		return;
+	}
+
 	RunTime = 0;
 	Start = FDateTime::UtcNow();
 	State = EValidationStates::Running;
@@ -128,6 +134,22 @@ void FValidatorBase::StartValidation()
 	}
 }
 
+void FValidatorBase::ToggleEnabled()
+{
+	FValidatorDefinition* ModifiableDefinition = const_cast<FValidatorDefinition*>(Definition.Get());
+	ModifiableDefinition->bIsDisabled = !ModifiableDefinition->bIsDisabled;
+
+	CancelValidation();
+
+	if(ModifiableDefinition->bIsDisabled)
+	{
+		State = EValidationStates::Disabled;
+	}
+	else
+	{
+		State = EValidationStates::Not_Run;
+	}
+}
 
 void FValidatorBase::Tick(float InDeltaTime)
 {
@@ -381,12 +403,19 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 		return true;
 	}
 
+	FString Filename = InFile->GetFilename();
+	FPaths::NormalizeFilename(Filename);
+	uint32 FileHash = GetTypeHash(InFile->GetFilename());
+
+	if (FileHashes.Contains(FileHash))
+	{
+		bIncluded = FileHashes[FileHash];
+	}
+	else
+	{
 	if(!InFile->IsDeleted()
 		|| (InFile->IsDeleted() && Definition->bAcceptDeletedFiles))
 	{
-		FString Filename = InFile->GetFilename();
-		FPaths::NormalizeFilename(Filename);
-
 		if (!Definition->AppliesToCLRegex.IsEmpty())
 		{
 			const FString RegexPat = FConfiguration::Substitute(Definition->AppliesToCLRegex);
@@ -461,11 +490,15 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 				}
 			}
 		}
+		}
+
+		FileHashes.FindOrAdd(FileHash, bIncluded);
+	}
 
 		if(InbAllowIncremental && bIncluded)
 		{
 			FFileManagerGeneric FileManager;
-			FDateTime LastValidation = ServiceProvider.Pin()->GetService<ICacheDataService>()->GetLastValidationDate(ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), InFile->GetFilename());
+		FDateTime LastValidation = ServiceProvider.Pin()->GetService<ICacheDataService>()->GetLastValidationDate(ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), Filename);
 			FFileStatData FileModifiedDate = FileManager.GetStatData(*Filename);
 			if(LastValidation != FDateTime::MinValue() && FileModifiedDate.ModificationTime < LastValidation)
 			{
@@ -473,7 +506,6 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 				bIncluded = false;
 			}
 		}
-	}
 
 	return bIncluded;
 }

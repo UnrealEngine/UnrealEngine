@@ -50,10 +50,16 @@ struct FValidatorDefinition
 	FString Type;
 
 	///
-	///	If true, this validator will be disabled and not loaded, useful for config overriding a parent validator
+	///	If true, this validator will be disabled
 	/// 
 	UPROPERTY()
 	bool bIsDisabled = false;
+
+	///
+	///	If false, this validator won't have the disable button available
+	/// 
+	UPROPERTY()
+	bool bCanBeDisabledByUser = true;
 
 	/// 
 	/// Whether the validator is required to allow submission or not, a failing required validation will always block submission

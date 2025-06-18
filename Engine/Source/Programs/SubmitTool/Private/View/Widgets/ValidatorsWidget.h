@@ -38,6 +38,7 @@ public:
 	void Construct(const FArguments& InArgs);
 	virtual ~SValidatorsWidget();
 
+	void ReevaluateValidatorSection();
 private:
 
 	TSharedRef<SWidget> BuildValidatorsView(bool bListPreSubmitOperations = false);
@@ -52,10 +53,13 @@ private:
 	TArray<FValidatorColumn> Columns;
 
 	TSharedRef<SHeaderRow> ConstructHeadersRow(const FName& GroupName);
-	TSharedRef<ITableRow> GenerateRow(TWeakPtr<const FValidatorBase> InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
+	TSharedRef<ITableRow> GenerateRow(TWeakPtr<const FValidatorBase> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 	
 	void OnColumnSort(const FName& GroupName, EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection);
 	EColumnSortMode::Type GetSortMode(const FName ColumnId) const;
+
+	FName ActiveSection;
+	FName InactiveSection;
 
 	FName SortByColumn;
     EColumnSortMode::Type SortMode;

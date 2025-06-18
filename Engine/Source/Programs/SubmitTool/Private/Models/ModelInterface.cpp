@@ -353,6 +353,67 @@ bool FModelInterface::CanLaunchPreflight() const
 	return true;
 }
 
+void FModelInterface::EvaluateDisabledValidatorsTag()
+{
+	bool bUpdateDescription = false;
+
+	FString DescriptionCopy = ChangelistService->GetCLDescription();
+	const FString DisabledTag = TEXT("#DisabledValidations ");
+
+	int32 Loc = DescriptionCopy.Find(DisabledTag);
+	if (Loc != INDEX_NONE)
+	{
+		size_t EndPos = Loc + DisabledTag.Len();
+		while (EndPos < DescriptionCopy.Len())
+		{
+			if (DescriptionCopy[EndPos] == TCHAR('\n'))
+			{
+				++EndPos;
+				break;
+			}
+			++EndPos;
+		}
+
+		if (Loc != 0 && DescriptionCopy[Loc - 1] == '\n' && (EndPos - DescriptionCopy.Len()) < 2)
+		{
+			Loc--;
+		}
+
+		UE_LOG(LogSubmitToolDebug, Log, TEXT("Removed Disabled Validations tag %s"), *DescriptionCopy.Mid(Loc, EndPos - Loc));
+		DescriptionCopy.RemoveAt(Loc, EndPos - Loc);
+		bUpdateDescription = true;
+	}
+
+
+	TStringBuilder<256> DisabledValidatorsString;
+	for (const TWeakPtr<const FValidatorBase> Validator : ValidationService->GetTasks())
+	{
+		if (Validator.Pin()->Definition->bIsDisabled)
+		{
+			if (DisabledValidatorsString.Len() != 0)
+			{
+				DisabledValidatorsString << TEXT(", ");
+			}
+
+			DisabledValidatorsString << Validator.Pin()->GetValidatorNameId();
+		}
+	}
+
+	if (DisabledValidatorsString.Len() != 0)
+	{
+		DisabledValidatorsString.InsertAt(0, DisabledTag);
+		const FString FinalString = DisabledValidatorsString.ToString();
+		UE_LOG(LogSubmitToolDebug, Log, TEXT("Added Disabled validators tag %s"), *FinalString);
+		DescriptionCopy.Append(TEXT("\n") + FinalString);
+	}
+
+	if (Loc != INDEX_NONE || DisabledValidatorsString.Len() != 0)
+	{
+		ChangelistService->SetCLDescription(DescriptionCopy, true);
+		TagService->ParseCLDescription();
+	}
+}
+
 void FModelInterface::ReevaluateSubmitToolTag()
 {
 	UpdateSubmitToolTag(ValidationService->GetIsRunSuccessful(!IsIntegrationRequired()));
@@ -361,7 +422,7 @@ void FModelInterface::ReevaluateSubmitToolTag()
 void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
 {
 	// add a special tag to the CL description
-	FString SubmitToolTag = FString::Format(TEXT("#submittool {0}\n"), { FAppVersion::GetVersion() });
+	FString SubmitToolTag = FString::Format(TEXT("#submittool {0}"), { FAppVersion::GetVersion() });
 	FString DescriptionCopy = ChangelistService->GetCLDescription();
 
 	if (InbAdd)
@@ -489,6 +550,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 			PrepareSubmitCallBack.Broadcast();
 		}
 
+		EvaluateDisabledValidatorsTag();
 		UpdateSubmitToolTag(true);
 
 		if (Parameters.IncompatibleFilesParams.IncompatibleFileGroups.Num() > 0)
@@ -1042,4 +1104,10 @@ void FModelInterface::OnSwarmCreateCompleted(bool InResult, const FString& InErr
 		OnGetUsersFromSwarmCompleted(SwarmService->GetReview(), InErrorMessage);
 		ShowSwarmReview();
 	}
+}
+
+void FModelInterface::ToggleValidator(const FName& ValidatorId)
+{
+	ValidationService->ToggleEnabled(ValidatorId);
+	EvaluateDisabledValidatorsTag();	
 }

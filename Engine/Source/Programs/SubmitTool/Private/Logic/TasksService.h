@@ -31,11 +31,13 @@ public:
 	virtual void InvalidateForChanges(ETaskArea InChangeType);
 	virtual void CheckForLocalFileEdit();
 	virtual void CheckForTagSkips();
+	virtual void ToggleEnabled(const FName& InTaskId);
 
 	virtual bool GetIsRunSuccessful(bool bWaitForOptionalCompletes = true) const;
 	virtual bool GetIsAnyTaskRunning() const;
 	virtual bool AreTasksPendingQueue() const;
 
+	virtual const TWeakPtr<const FValidatorBase> GetTask(const FName& InId) const;
 	virtual const TArray<TWeakPtr<const FValidatorBase>>& GetTasks() const;
 	virtual const TArray<TWeakPtr<const FValidatorBase>> GetTasksOfType(const FString& TaskType) const;
 

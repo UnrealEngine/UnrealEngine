@@ -45,7 +45,8 @@ enum class EValidationStates : uint8
 	Valid,
 	Failed,
 	Timeout,
-	Queued
+	Queued,
+	Disabled
 };
 
 template<class T>
@@ -78,8 +79,15 @@ public:
 
 	virtual void StartValidation();
 
+	virtual void ToggleEnabled();
+
 	void Invalidate(bool bForce = false)
 	{
+		if (State == EValidationStates::Disabled)
+		{
+			return;
+		}
+
 		if(State == EValidationStates::Running)
 		{
 			CancelValidation();
@@ -92,7 +100,7 @@ public:
 
 	bool GetHasPassed() const
 	{
-		return State == EValidationStates::Valid || State == EValidationStates::Skipped || State == EValidationStates::Not_Applicable;
+		return State == EValidationStates::Valid || State == EValidationStates::Skipped || State == EValidationStates::Not_Applicable || State == EValidationStates::Disabled;
 	}
 
 	bool GetIsRunningOrQueued() const
@@ -124,6 +132,11 @@ public:
 
 	virtual void CancelValidation(bool InbAsFailed = false)
 	{
+		if (State == EValidationStates::Disabled)
+		{
+			return;
+		}
+
 		if(State == EValidationStates::Running)
 		{
 			StopInternalValidations();
@@ -248,6 +261,8 @@ protected:
 private:
 	EValidationStates State = EValidationStates::Not_Run;
 
+
+	mutable TMap<uint32, bool> FileHashes;
 	mutable FCriticalSection Mutex;
 };
 

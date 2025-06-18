@@ -119,9 +119,9 @@ void FTasksService::QueueByArea(const ETaskArea& InArea)
 bool FTasksService::QueueForExecution(const TSharedPtr<FValidatorBase>& InTask, bool InbForceRun, TSet<FName>& InOutVisitedTasks)
 {
 	InOutVisitedTasks.Add(InTask->GetValidatorNameId());
-	if(InTask->GetIsQueued())
+	if(InTask->GetIsQueued() || InTask->Definition->bIsDisabled)
 	{
-		// If already queued
+		// If already queued or disabled
 		return false;
 	}
 
@@ -234,6 +234,14 @@ void FTasksService::CheckForTagSkips()
 	{
 		// If we have a tag in the CL that validates this validator, mark it as valid
 		TaskPair.Value->EvaluateTagSkip();
+	}
+}
+
+void FTasksService::ToggleEnabled(const FName& InTaskId)
+{
+	if (Tasks.Contains(InTaskId))
+	{
+		Tasks[InTaskId]->ToggleEnabled();
 	}
 }
 
@@ -490,5 +498,17 @@ void FTasksService::StopTasksByArea(const ETaskArea& InArea)
 		{
 			TaskPair.Value->CancelValidation();
 		}
+	}
+}
+
+const TWeakPtr<const FValidatorBase> FTasksService::GetTask(const FName& InId) const
+{
+	if (Tasks.Contains(InId))
+	{
+		return Tasks[InId];
+	}
+	else
+	{
+		return nullptr;
 	}
 }
