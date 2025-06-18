@@ -102,6 +102,8 @@ $ PrivateDefinitions (List&lt;String&gt;): Private compiler definitions for this
 
 $ PublicDefinitions (List&lt;String&gt;): Public compiler definitions for this module
 
+$ AutoRTFMExternalMappingFiles (List&lt;String&gt;): AutoRTFM external open -> closed mapping files
+
 $ DynamicallyLoadedModuleNames (List&lt;String&gt;): Addition modules this module may require at run-time
 
 $ RuntimeDependencies (RuntimeDependencyList): List of files which this module depends on at runtime. These files will be staged along with the target.

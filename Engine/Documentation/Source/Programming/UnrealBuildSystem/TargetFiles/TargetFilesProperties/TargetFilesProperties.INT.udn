@@ -26,6 +26,14 @@ $ DebugInfoLineTablesOnlyModules (HashSet&lt;String&gt;): Modules that should em
 
 $ DebugInfoLineTablesOnlyPlugins (HashSet&lt;String&gt;): Plugins that should emit line number tables instead of full debug information for compilers that support doing so. Overrides DisableDebugInfoPlugins
 
+$ DebugInfoNoInlineLineTablesModules (HashSet&lt;String&gt;): Modules that should omit line number tables for inline functions for compilers that support doing so.
+
+$ DebugInfoNoInlineLineTablesPlugins (HashSet&lt;String&gt;): Plugins that should omit line number tables for inline functions for compilers that support doing so.
+
+$ DebugInfoSimpleTemplateNamesModules (HashSet&lt;String&gt;): Modules for which template type names should be simplified to reduce the size of debug info for compilers that support doing so.
+
+$ DebugInfoSimpleTemplateNamesPlugins (HashSet&lt;String&gt;): Plugins for which template type names should be simplified to reduce the size of debug info for compilers that support doing so.
+
 $ MergeAdditionalCommonModules (HashSet&lt;String&gt;): Experimental: List of modules to exclude from Engine to be placed in Common
 
 $ MergePlugins (List&lt;String&gt;): Experimental: List of plugins (and their dependencies) to each merge into separate libraries. Requires bMergeModules to be enabled
@@ -393,6 +401,10 @@ $ bForceDebugInfo (Boolean): Whether to force debug info to be generated.
 $ DebugInfo (DebugInfoMode): How much debug info should be generated. See DebugInfoMode enum for more details
 
 $ DebugInfoLineTablesOnly (DebugInfoMode): True if only debug line number tables should be emitted in debug information for compilers that support doing so. Overrides TargetRules.DebugInfo See https://clang.llvm.org/docs/UsersManual.html#cmdoption-gline-tables-only for more information
+
+$ DebugInfoNoInlineLineTables (DebugInfoMode): True if debug line number tables should be omitted in debug information for inline functions, compilers that support doing so.
+
+$ DebugInfoSimpleTemplateNames (DebugInfoMode): True if template type names should be simplified to reduce the size of debug info for compilers that support doing so.
 
 $ bDisableDebugInfoForGeneratedCode (Boolean): Whether to disable debug info generation for generated files. This improves link times and reduces pdb size for modules that have a lot of generated glue code.
 
