@@ -174,12 +174,23 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 
 	const auto Test = [&Fields](const TCHAR* Format, FUtf8StringView Expected, const FLogTemplateOptions& Options = {})
 	{
-		FInlineLogTemplate Template(Format, Options);
-		TUtf8StringBuilder<1024> Message;
-		Template.FormatTo(Message, Fields);
-		// TODO: Requires a fix for CaptureExpressionsAndValues in LowLevelTestAdapter.h
-		//CAPTURE(Format, Expected, Message);
-		CHECK(Message.ToView().Equals(Expected));
+		{
+			FInlineLogTemplate Template(Format, Options);
+			TUtf8StringBuilder<1024> Message;
+			Template.FormatTo(Message, Fields);
+			// TODO: Requires a fix for CaptureExpressionsAndValues in LowLevelTestAdapter.h
+			//CAPTURE(Format, Expected, Message);
+			CHECK(Message.ToView().Equals(Expected));
+		}
+		{
+			TUtf8StringBuilder<64> Utf8Format(InPlace, Format);
+			FInlineLogTemplate Template(*Utf8Format, Options);
+			TUtf8StringBuilder<1024> Message;
+			Template.FormatTo(Message, Fields);
+			// TODO: Requires a fix for CaptureExpressionsAndValues in LowLevelTestAdapter.h
+			//CAPTURE(Format, Expected, Message);
+			CHECK(Message.ToView().Equals(Expected));
+		}
 	};
 
 	// Invalid
