@@ -80,6 +80,12 @@ public:
 	// Retrieves parameter metadata for a given parameter ID.
 	const FMaterialParameterMetadata& GetParameterMetadata(uint32 ParameterId) const { return ParameterIdToData[ParameterId].Value; }
 
+	// Find existing or add a material parameter collection -- may return INDEX_NONE if too many have already been added.
+	int32 FindOrAddParameterCollection(UMaterialParameterCollection* ParameterCollection);
+
+	// Returns the list of material parameter collections used by this material.
+	TConstArrayView<UMaterialParameterCollection*> GetParameterCollections() const { return ParameterCollections; }
+
 	// Stores a user-defined string and returns a view of it.
 	FStringView InternString(FStringView InString);
 
@@ -128,6 +134,9 @@ private:
 
 	// Environment define names for shader compilation.
 	TSet<FName> EnvironmentDefines;
+
+	// Parameter collections used by this material.
+	TArray<UMaterialParameterCollection*> ParameterCollections;
 
 	// List of compilation errors.
 	TArray<FError> Errors;

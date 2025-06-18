@@ -40,6 +40,7 @@ enum class EMaterialExpressionOperatorKind
 	Logarithm,
 	Logarithm10,
 	Logarithm2,
+	LWCTile,
 	Reciprocal,
 	Round,
 	Rsqrt,

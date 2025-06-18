@@ -331,6 +331,9 @@ public:
 	// Emits an external input value of given input Id and returns it.
 	FValueRef ExternalInput(EExternalInput Id);
 
+	// Emits a material parameter collection.
+	FValueRef MaterialParameterCollection(UMaterialParameterCollection* Collection);
+
 	// Emits a texture object value of fiven sampler type and returns it.
 	FValueRef TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType);
 
@@ -546,6 +549,7 @@ public:
 	FValueRef Logarithm(FValueRef A) { return Operator(UO_Logarithm, A); }
 	FValueRef Logarithm2(FValueRef A) { return Operator(UO_Logarithm2, A); }
 	FValueRef Logarithm10(FValueRef A) { return Operator(UO_Logarithm10, A); }
+	FValueRef LWCTile(FValueRef A) { return Operator(UO_LWCTile, A); }
 	FValueRef Reciprocal(FValueRef A) { return Operator(UO_Reciprocal, A); }
 	FValueRef Round(FValueRef A) { return Operator(UO_Round, A); }
 	FValueRef Rsqrt(FValueRef A) { return Operator(UO_Rsqrt, A); }

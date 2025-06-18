@@ -21,9 +21,10 @@ enum class ETypeKind : uint8
 
 	// Opaque Objects
 	
-	Texture2D,			// A 2D texture object.
-	SubstrateData,		// Substrate-specific data structure.
-	VTPageTableResult,	// A virtual texture page table lookup result.
+	ParameterCollection,	// Material parameter collection object.
+	Texture2D,				// A 2D texture object.
+	SubstrateData,			// Substrate-specific data structure.
+	VTPageTableResult,		// A virtual texture page table lookup result.
 };
 
 // Returns the string representation of a ETypeKind.
@@ -154,6 +155,9 @@ struct FType
 	// Returns the aggregate type associated with the given material aggregate definition.
 	static FType MakeAggregate(const UMaterialAggregate* Aggregate);
 
+	// Returns the Material Parameter Collection object type.
+	static FType MakeParameterCollection();
+
 	// Returns the Texture2D object type.
 	static FType MakeTexture2D();
 	
@@ -204,6 +208,9 @@ struct FType
 
 	// Returns true if the given type is a vector primitive.
 	bool IsVector() const { return Is(ETypeKind::Primitive) && Primitive.IsVector(); }
+
+	// Returns whether this type is a Material Parameter Collection object.
+	bool IsParameterCollection() const { return Kind == ETypeKind::ParameterCollection; }
 
 	// Returns whether this type is a Texture2D object.
 	bool IsTexture2D() const { return Kind == ETypeKind::Texture2D; }

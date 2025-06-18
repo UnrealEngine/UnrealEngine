@@ -3,6 +3,7 @@
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
+#include "ParameterCollection.h"
 
 #if WITH_EDITOR
 
@@ -54,6 +55,26 @@ FStringView FMaterialIRModule::InternString(FStringView InString)
 void FMaterialIRModule::AddError(UMaterialExpression* Expression, FString Message)
 {
 	Errors.Push({ Expression, MoveTemp(Message) });
+}
+
+int32 FMaterialIRModule::FindOrAddParameterCollection(UMaterialParameterCollection* ParameterCollection)
+{
+	int32 CollectionIndex = ParameterCollections.Find(ParameterCollection);
+
+	if (CollectionIndex == INDEX_NONE)
+	{
+		if (ParameterCollections.Num() >= MaxNumParameterCollectionsPerMaterial)
+		{
+			return INDEX_NONE;
+		}
+		else
+		{
+			ParameterCollections.Add(ParameterCollection);
+			CollectionIndex = ParameterCollections.Num() - 1;
+		}
+	}
+
+	return CollectionIndex;
 }
 
 #endif // #if WITH_EDITOR

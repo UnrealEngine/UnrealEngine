@@ -12,9 +12,11 @@
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRTypes.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
 #include "Misc/LargeWorldRenderPosition.h"
+#include "ParameterCollection.h"
 #include "RenderUtils.h"
 #include "ShaderCore.h"
 
@@ -425,6 +427,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		{
 			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(InValue)); break;
 			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(InValue)); break;
+			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(InValue)); break;
 			case MIR::VK_ScreenTexture: LowerScreenTexture(static_cast<const MIR::FScreenTexture*>(InValue)); break;
 			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(InValue)); break;
 			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(InValue)); break;
@@ -568,6 +571,11 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			}
 			Printer << Code;
 		}
+	}
+
+	void LowerMaterialParameterCollection(const MIR::FMaterialParameterCollection* MaterialParameterCollection)
+	{
+		Printer << MaterialParameterCollection->Analysis_CollectionIndex;
 	}
 
 	void LowerInlineHLSLWithArgumentsInternal(FStringView Code, const TConstArrayView<MIR::FValue*>& InArguments)
@@ -1235,6 +1243,14 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 	void LowerOperator(const MIR::FOperator* Operator)
 	{
+		// LWCTile operator is special in that it has an extra zero parameter, so it can't go through the normal operator code path
+		if (Operator->Op == MIR::UO_LWCTile)
+		{
+			// Given input float3, generate LWC3 type with the given tile value and zero offset.
+			Printer << TEXTVIEW("MakeLWCVector3(") << LowerValue(Operator->AArg) << TEXTVIEW(", 0)");
+			return;
+		}
+
 		bool bIsLWC = Operator->AArg->Type.IsLWC() || (Operator->Op == MIR::TO_Select && Operator->BArg->Type.IsLWC());
 
 		if (IsOperatorInfix(Operator->Op) && !bIsLWC)
@@ -1417,11 +1433,11 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			Printer << EndOfStatement;
 			Printer << TEXTVIEW("if (") << LowerValue(Branch->ConditionArg) << TEXTVIEW(")") << NewLine << OpenBrace;
 			Printer << LowerBlock(Branch->TrueBlock[CurrentStage]);
-			Printer << InstrToLocalIndex[Branch] << TEXTVIEW(" = ") << LowerValue(Branch->TrueArg) << EndOfStatement;
+			Printer << TEXTVIEW("_") << InstrToLocalIndex[Branch] << TEXTVIEW(" = ") << LowerValue(Branch->TrueArg) << EndOfStatement;
 			Printer << CloseBrace << NewLine;
 			Printer << TEXTVIEW("else") << NewLine << OpenBrace;
 			Printer << LowerBlock(Branch->FalseBlock[CurrentStage]);
-			Printer << InstrToLocalIndex[Branch] << TEXTVIEW(" = ") << LowerValue(Branch->FalseArg) << EndOfStatement;
+			Printer << TEXTVIEW("_") << InstrToLocalIndex[Branch] << TEXTVIEW(" = ") << LowerValue(Branch->FalseArg) << EndOfStatement;
 			Printer << CloseBrace;
 		}
 	}
@@ -2074,6 +2090,41 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			// Setup page table uniform defines.
 			FString PageTableUniformValue = FString::Printf(TEXT("Material.VTPackedPageTableUniform[%d*2], Material.VTPackedPageTableUniform[%d*2+1]"), VTStackIndex, VTStackIndex);
 			OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), VTStackIndex), *PageTableUniformValue);
+		}
+
+		TConstArrayView<UMaterialParameterCollection*> ParameterCollections = Module->GetParameterCollections();
+		for (int32 CollectionIndex = 0; CollectionIndex < ParameterCollections.Num(); CollectionIndex++)
+		{
+			// Add uniform buffer declarations for any parameter collections referenced
+			static_assert(MaxNumParameterCollectionsPerMaterial == 2);
+			static const TCHAR* CollectionNames[MaxNumParameterCollectionsPerMaterial] =
+			{
+				TEXT("MaterialCollection0"),
+				TEXT("MaterialCollection1"),
+			};
+
+			// Check that the parameter collection loaded successfully.
+			UMaterialParameterCollection* ParameterCollection = ParameterCollections[CollectionIndex];
+			if (!ParameterCollection)
+			{
+				UE_LOG(LogMaterial, Warning, TEXT("Null parameter collection found in environment defines while translating material."));
+				continue;
+			}
+
+			// Ensure PostLoad is called so the uniform buffers are created in case the parameter collection was loaded async 
+			ParameterCollection->ConditionalPostLoad();
+
+			// Check that the parameter collection uniform buffer structure is valid
+			if (!ParameterCollection->HasValidUniformBufferStruct())
+			{
+				UE_LOG(LogMaterial, Warning, TEXT("Invalid parameter collection uniform buffer struct found in environment defines while translating material."));
+				continue;
+			}
+
+			// This can potentially become an issue for MaterialCollection Uniform Buffers if they ever get non-numeric resources (eg Textures), as
+			// OutEnvironment.ResourceTableMap has a map by name, and the N ParameterCollection Uniform Buffers ALL are names "MaterialCollection"
+			// (and the hlsl cbuffers are named MaterialCollection0, etc, so the names don't match the layout)
+			FShaderUniformBufferParameter::ModifyCompilationEnvironment(CollectionNames[CollectionIndex], ParameterCollection->GetUniformBufferStruct(), Module->GetShaderPlatform(), OutEnvironment);
 		}
 	}
 };

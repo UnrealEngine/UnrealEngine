@@ -103,6 +103,7 @@ enum EValueKind
 	VK_Poison,
 	VK_Constant,
 	VK_ExternalInput,
+	VK_MaterialParameterCollection,
 	VK_ScreenTexture,
 	VK_TextureObject,
 	VK_UniformParameter,
@@ -451,6 +452,16 @@ struct FExternalInput : TValue<VK_ExternalInput>
 	EExternalInput Id;
 };
 
+// It represents a Material Parameter Collection object value.
+struct FMaterialParameterCollection : TValue<VK_MaterialParameterCollection>
+{
+	UMaterialParameterCollection* Collection;
+
+	// Index of this collection in the list of collections referenced by the material.
+	// Note: This field is automatically set by the builder.
+	uint32 Analysis_CollectionIndex;
+};
+
 // It represents a texture object value.
 struct FTextureObject : TValue<VK_TextureObject>
 {
@@ -678,6 +689,7 @@ enum EOperator
 	UO_Logarithm,
 	UO_Logarithm10,
 	UO_Logarithm2,
+	UO_LWCTile,
 	UO_Reciprocal,
 	UO_Round,
 	UO_Rsqrt,

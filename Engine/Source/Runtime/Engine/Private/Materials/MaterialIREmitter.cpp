@@ -726,6 +726,13 @@ FValueRef FEmitter::ExternalInput(EExternalInput Id)
 	return EmitPrototype(*this, Prototype);
 }
 
+FValueRef FEmitter::MaterialParameterCollection(UMaterialParameterCollection* Collection)
+{
+	FMaterialParameterCollection Prototype = MakePrototype<FMaterialParameterCollection>(FType::MakeParameterCollection());
+	Prototype.Collection = Collection;
+	return EmitPrototype(*this, Prototype);
+}
+
 FValueRef FEmitter::TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType)
 {
 	switch (Texture->GetMaterialType())
@@ -1661,6 +1668,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_Logarithm] 				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
 		S[UO_Logarithm10]				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
 		S[UO_Logarithm2] 				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
+		S[UO_LWCTile]					= { };		// UNUSED
 		S[UO_Reciprocal]				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
 		S[UO_Round] 					= UnaryFloatLWC;
 		S[UO_Rsqrt]						= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
@@ -1735,6 +1743,17 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 	if (!Emitter.CheckIsPrimitive(A).IsValid())
 	{
 		return FType::MakePoison();
+	}
+
+	// Given input float3, generates LWC3 type with the given tile value and zero offset.  Caller must pass in float3.
+	if (Op == UO_LWCTile)
+	{
+		if (!A->Type.GetPrimitive().IsFloat() || !A->Type.GetPrimitive().IsVector() || A->Type.GetPrimitive().NumComponents() != 3)
+		{
+			Emitter.Errorf(A, TEXT("Argument of LWCTile operator expected to be a 3D float vector."));
+			return FType::MakePoison();
+		}
+		return FType::MakeDouble(3);
 	}
 
 	// For Clamp, we do a special case and demote the first LWC argument if the second and third arguments (min / max) are non-LWC.
@@ -3187,6 +3206,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		case UO_IsFinite:
 		case UO_IsInf:
 		case UO_IsNan:
+		case UO_LWCTile:
 		case UO_Sign:
 		case BO_Modulo:
 		case BO_BitwiseAnd:

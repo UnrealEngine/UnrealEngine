@@ -16,6 +16,7 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		case ETypeKind::Void: return TEXT("Void");
 		case ETypeKind::Primitive: return TEXT("Primitive");
 		case ETypeKind::Aggregate: return TEXT("Aggregate");
+		case ETypeKind::ParameterCollection: return TEXT("ParameterCollection");
 		case ETypeKind::Texture2D: return TEXT("Texture2D");
 		case ETypeKind::SubstrateData: return TEXT("SubstrateData");
 		case ETypeKind::VTPageTableResult: return TEXT("VTPageTableResult");
@@ -217,6 +218,13 @@ FType FType::MakeAggregate(const UMaterialAggregate* InAggregate)
 	FType Type{};
 	Type.Kind = ETypeKind::Aggregate;
 	Type.Aggregate = InAggregate;
+	return Type;
+}
+
+FType FType::MakeParameterCollection()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::ParameterCollection;
 	return Type;
 }
 

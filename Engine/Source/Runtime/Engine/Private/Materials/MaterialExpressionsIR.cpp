@@ -40,6 +40,7 @@
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionCloudLayer.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionCollectionTransform.h"
 #include "Materials/MaterialExpressionColorRamp.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
@@ -2090,6 +2091,180 @@ void UMaterialExpressionBlend::Build(MIR::FEmitter& Em)
 	// Blend the input values.
 	FValueRef Result = Blend(Em, PixelAttributesBlendMode, VertexAttributesBlendMode, AValue, BValue, AlphaValue);
 	
+	Em.Output(0, Result);
+}
+
+static FValueRef EmitParameterCollectionVectorInlineHLSL(MIR::FEmitter& Em, MIR::FValueRef CollectionValue, int32 ParameterIndex)
+{
+	return Em.InlineHLSL(MIR::FType::MakeFloat(4), TEXTVIEW("MaterialCollection$0.Vectors[$1]"), { CollectionValue, Em.ConstantInt(ParameterIndex) });
+}
+
+static bool GetExpressionCollectionParameter(MIR::FEmitter& Em, UMaterialParameterCollection* Collection, FName ParameterName, const FGuid& ParameterId, int32& OutParamIndex, int32& OutComponentIndex)
+{
+	if (!Collection)
+	{
+		Em.Errorf(TEXT("CollectionParameter has invalid Collection!"));
+		return false;
+	}
+
+	Collection->GetParameterIndex(ParameterId, OutParamIndex, OutComponentIndex);
+	if (OutParamIndex == INDEX_NONE)
+	{
+		Em.Errorf(TEXT("CollectionParameter has invalid parameter %s"), *ParameterName.ToString());
+		return false;
+	}
+
+	return true;
+}
+
+void UMaterialExpressionCollectionParameter::Build(MIR::FEmitter& Em)
+{
+	int32 ParameterIndex = INDEX_NONE;
+	int32 ComponentIndex = INDEX_NONE;
+	if (!GetExpressionCollectionParameter(Em, Collection, ParameterName, ParameterId, ParameterIndex, ComponentIndex))
+	{
+		return;
+	}
+
+	FValueRef Result = EmitParameterCollectionVectorInlineHLSL(Em, Em.MaterialParameterCollection(Collection), ParameterIndex);
+	if (ComponentIndex != INDEX_NONE)
+	{
+		Result = Em.Subscript(Result, ComponentIndex % 4);
+	}
+	Em.Output(0, Result);
+}
+
+void UMaterialExpressionCollectionTransform::Build(MIR::FEmitter& Em)
+{
+	int32 ParameterIndex = INDEX_NONE;
+	int32 ComponentIndex = INDEX_NONE;
+	if (!GetExpressionCollectionParameter(Em, Collection, ParameterName, ParameterId, ParameterIndex, ComponentIndex))
+	{
+		return;
+	}
+
+	if (ComponentIndex != INDEX_NONE)
+	{
+		Em.Errorf(TEXT("CollectionTransform parameter %s is scalar, vectors are required"), *ParameterName.ToString());
+		return;
+	}
+
+	FValueRef Value = Em.TryInput(&Input);
+	if (!Value)
+	{
+		Em.Error(TEXT("CollectionTransform missing input"));
+		return;
+	}
+
+	if (!Value->Type.IsAnyFloat() || Value->Type.GetPrimitive().NumRows < 3 || Value->Type.GetPrimitive().NumColumns != 1)
+	{
+		Em.Error(TEXT("CollectionTransform requires float vector input"));
+		return;
+	}
+
+	int32 NumVectors = 0;
+	if (TransformType == EParameterCollectionTransformType::Position || TransformType == EParameterCollectionTransformType::Projection)
+	{
+		if (ParameterIndex + 4 > Collection->GetTotalVectorStorage())
+		{
+			Em.Errorf(TEXT("CollectionTransform parameter %s requires 4 vectors for Position or Projection matrix"), *ParameterName.ToString());
+			return;
+		}
+		NumVectors = 4;
+	}
+	else if (TransformType == EParameterCollectionTransformType::Vector)
+	{
+		if (ParameterIndex + 3 > Collection->GetTotalVectorStorage())
+		{
+			Em.Errorf(TEXT("CollectionTransform parameter %s requires 3 vectors for Vector matrix"), *ParameterName.ToString());
+			return;
+		}
+		NumVectors = 3;
+	}
+	else
+	{
+		check(TransformType == EParameterCollectionTransformType::LocalToWorld || TransformType == EParameterCollectionTransformType::WorldToLocal);
+
+		if (ParameterIndex + 5 > Collection->GetTotalVectorStorage())
+		{
+			Em.Errorf(TEXT("CollectionTransform parameter %s requires 5 vectors for LWC Matrix"), *ParameterName.ToString());
+			return;
+		}
+		NumVectors = 5;
+	}
+
+	FValueRef CollectionValue = Em.MaterialParameterCollection(Collection);
+	TArray<FValueRef, TFixedAllocator<5>> CollectionParameters;
+
+	for (int32 i = 0; i < NumVectors; i++)
+	{
+		CollectionParameters.Add(EmitParameterCollectionVectorInlineHLSL(Em, CollectionValue, ParameterIndex + i));
+	}
+
+	MIR::FValueRef Result;
+
+	// Matrix transforms cobbled together from primitive ops (rather than using mul or LWCMultiply), so analytic derivatives are supported for free
+	if (TransformType == EParameterCollectionTransformType::Vector)
+	{
+		// Treat input as a direction vector (w = 0)
+		Value = Em.Cast(Value, MIR::FType::MakeFloat(3));
+
+		Result =        Em.Multiply(Em.Subscript(Value, 0), Em.Swizzle(CollectionParameters[0], MIR::FSwizzleMask::XYZ()));
+		Result = Em.Add(Em.Multiply(Em.Subscript(Value, 1), Em.Swizzle(CollectionParameters[1], MIR::FSwizzleMask::XYZ())), Result);
+		Result = Em.Add(Em.Multiply(Em.Subscript(Value, 2), Em.Swizzle(CollectionParameters[2], MIR::FSwizzleMask::XYZ())), Result);
+	}
+	else if (TransformType == EParameterCollectionTransformType::Projection)
+	{
+		// Optimized to save many ALU for a standard perspective or orthographic projection matrix, where most of the elements of the matrix are zero.
+		Result = Em.Vector4(
+			Em.Multiply(Em.Subscript(Value, 0), Em.Subscript(CollectionParameters[0], 0)),														// Value.x * Matrix._00
+			Em.Multiply(Em.Subscript(Value, 1), Em.Subscript(CollectionParameters[1], 1)),														// Value.y * Matrix._11
+			Em.Add(Em.Multiply(Em.Subscript(Value, 2), Em.Subscript(CollectionParameters[2], 2)), Em.Subscript(CollectionParameters[3], 2)),	// Value.z * Matrix._22 + Matrix._32
+			Em.Add(Em.Multiply(Em.Subscript(Value, 2), Em.Subscript(CollectionParameters[2], 3)), Em.Subscript(CollectionParameters[3], 3)));	// Value.z * Matrix._23 + Matrix._33
+	}
+	else
+	{
+		// Position, LocalToWorld, WorldToLocal
+		if (TransformType == EParameterCollectionTransformType::WorldToLocal)
+		{
+			// Pre subtract tile value, to convert this to float (LWC inverse matrices have their tile negated, so adding means we are subtracting the tile value).
+			// The tile value only applies to XYZ -- if the input Value has a fourth component, the Add operation will pad the tile argument with zero if needed.
+			Value = Em.Add(Em.CastToScalarKind(Value, MIR::EScalarKind::Double), Em.LWCTile(Em.Swizzle(CollectionParameters[4], MIR::FSwizzleMask::XYZ())));
+		}
+
+		Value = Em.CastToFloatKind(Value);
+
+		// If a 3-element vector is provided as input, we want to generate a 3-element vector as output.  Swizzle the collection parameters to achieve this.
+		if (Value->Type.GetPrimitive().NumRows == 3)
+		{
+			for (int32 i = 0; i < 4; i++)
+			{
+				CollectionParameters[i] = Em.Swizzle(CollectionParameters[i], MIR::FSwizzleMask::XYZ());
+			}
+		}
+
+		Result =        Em.Multiply(Em.Subscript(Value, 0), CollectionParameters[0]);
+		Result = Em.Add(Em.Multiply(Em.Subscript(Value, 1), CollectionParameters[1]), Result);
+		Result = Em.Add(Em.Multiply(Em.Subscript(Value, 2), CollectionParameters[2]), Result);
+
+		if (Value->Type.GetPrimitive().NumRows == 3)
+		{
+			// Treat input as a translation vector (w = 1)
+			Result = Em.Add(CollectionParameters[3], Result);
+		}
+		else
+		{
+			// Treat input as a homogenous vector (w = user specified)
+			Result = Em.Add(Em.Multiply(Em.Subscript(Value, 3), CollectionParameters[3]), Result);
+		}
+
+		if (TransformType == EParameterCollectionTransformType::LocalToWorld)
+		{
+			// Post add tile value, to convert this to LWC
+			Result = Em.Add(Em.CastToScalarKind(Result, MIR::EScalarKind::Double), Em.LWCTile(Em.Swizzle(CollectionParameters[4], MIR::FSwizzleMask::XYZ())));
+		}
+	}
+
 	Em.Output(0, Result);
 }
 

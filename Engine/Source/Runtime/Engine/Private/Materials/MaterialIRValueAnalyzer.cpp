@@ -18,6 +18,7 @@
 #include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
+#include "ParameterCollection.h"
 #include "Engine/Texture.h"
 #include "UObject/Package.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
@@ -601,6 +602,18 @@ static void AnalyzeSetMaterialOutput(FMaterialIRValueAnalyzer& Analyzer, MIR::FS
 	}
 }
 
+static void AnalyzeMaterialParameterCollection(FMaterialIRValueAnalyzer& Analyzer, MIR::FMaterialParameterCollection* MaterialParameterCollection)
+{
+	int32 CollectionIndex = Analyzer.Module->FindOrAddParameterCollection(MaterialParameterCollection->Collection);
+		
+	if (CollectionIndex == INDEX_NONE)
+	{
+		Analyzer.Module->AddError(nullptr, TEXT("Material references too many MaterialParameterCollections!  A material may only reference 2 different collections."));
+	}
+
+	MaterialParameterCollection->Analysis_CollectionIndex = CollectionIndex;
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////
 // FMaterialIRValueAnalyzer
 //////////////////////////////////////////////////////////////////////////////////////////
@@ -640,6 +653,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 	switch (Value->Kind)
 	{
 		EXPAND_CASE(ExternalInput);
+		EXPAND_CASE(MaterialParameterCollection);
 		EXPAND_CASE(TextureObject);
 		EXPAND_CASE(UniformParameter);
 		EXPAND_CASE(SetMaterialOutput);

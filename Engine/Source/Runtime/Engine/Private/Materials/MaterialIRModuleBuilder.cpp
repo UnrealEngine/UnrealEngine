@@ -543,7 +543,7 @@ struct FMaterialIRModuleBuilderImpl
 		// Derive additional defines from the final state of the IR analysis
 		DeriveEnvironmentDefinesFromAnalysisState();
 
-		// Move final environemnt defines from analyzer into output module
+		// Move final environment defines from analyzer into output module
 		Module->EnvironmentDefines = MoveTemp(ValueAnalyzer.EnvironmentDefines);
 	}
 
@@ -653,6 +653,8 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		FMaterialCompilationOutput& CompilationOutput = Module->CompilationOutput;
 		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumPixelTexCoords * 2;
+
+		CompilationOutput.UniformExpressionSet.SetParameterCollections(Module->ParameterCollections);
 
 		int32 NumPostProcessInputs = CompilationOutput.GetNumPostProcessInputsUsed();
 		if (NumPostProcessInputs > kPostProcessMaterialInputCountMax)

@@ -42,6 +42,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Poison: return TEXT("Poison");
 		case VK_Constant: return TEXT("Constant");
 		case VK_ExternalInput: return TEXT("ExternalInput");
+		case VK_MaterialParameterCollection: return TEXT("MaterialParameterCollection");
 		case VK_ScreenTexture: return TEXT("ScreenTexture");
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_UniformParameter: return TEXT("UniformParameter");
@@ -102,6 +103,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Poison: return sizeof(FPoison);
 		case VK_Constant: return sizeof(FConstant);
 		case VK_ExternalInput: return sizeof(FExternalInput);
+		case VK_MaterialParameterCollection: return sizeof(FMaterialParameterCollection);
 		case VK_ScreenTexture: return sizeof(FScreenTexture);
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_UniformParameter: return sizeof(FUniformParameter);
@@ -701,6 +703,7 @@ const TCHAR* LexToString(EOperator Op)
 		case UO_Logarithm: return TEXT("Logarithm");
 		case UO_Logarithm10: return TEXT("Logarithm10");
 		case UO_Logarithm2: return TEXT("Logarithm2");
+		case UO_LWCTile: return TEXT("LWCTile");
 		case UO_Negate: return TEXT("Negate");
 		case UO_Not: return TEXT("Not");
 		case UO_Reciprocal: return TEXT("Reciprocal");
