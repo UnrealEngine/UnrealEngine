@@ -138,7 +138,7 @@ public:
 
 #if !UE_BUILD_SHIPPING
 			constexpr int32 MaxIterationsBeforeStall = 100000;
-			if (LocalIterationNumber >= MaxIterationsBeforeStall && (LocalIterationNumber % MaxIterationsBeforeStall))
+			if (LocalIterationNumber >= MaxIterationsBeforeStall && !(LocalIterationNumber % MaxIterationsBeforeStall))
 			{
 				bPrintStall = true;
 				UE_SET_LOG_VERBOSITY(LogRemoteExec, VeryVerbose);
