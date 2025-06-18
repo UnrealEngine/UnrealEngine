@@ -716,11 +716,6 @@ void FNavRegenTimeSliceManager::LogTileStatistics(const TArray<TObjectPtr<ANavig
 //----------------------------------------------------------------------//
 bool UNavigationSystemV1::bNavigationAutoUpdateEnabled = true;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TMap<INavLinkCustomInterface*, FWeakObjectPtr> UNavigationSystemV1::PendingCustomLinkRegistration;
-FCriticalSection UNavigationSystemV1::CustomLinkRegistrationSection;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 FNavigationSystemExec UNavigationSystemV1::ExecHandler;
 #endif // !UE_BUILD_SHIPPING
@@ -4010,23 +4005,6 @@ void UNavigationSystemV1::UpdateNavOctreeParentChain(UObject* ElementOwner, bool
 }
 
 // Deprecated
-bool UNavigationSystemV1::UpdateNavOctreeElementBounds(UActorComponent* Comp, const FBox& NewBounds, const FBox& DirtyArea)
-{
-	if (Repository == nullptr)
-	{
-		return false;
-	}
-
-	const FNavigationElementHandle Handle = Repository->GetNavigationElementHandleForUObject(Comp);
-	if (Handle.IsValid())
-	{
-		return UpdateNavOctreeElementBounds(Handle, NewBounds, { DirtyArea });
-	}
-
-	return false;
-}
-
-// Deprecated
 bool UNavigationSystemV1::UpdateNavOctreeElementBounds(UObject& Object, const FBox& NewBounds, TConstArrayView<FBox> DirtyAreas)
 {
 	if (Repository == nullptr)
@@ -4474,18 +4452,6 @@ void UNavigationSystemV1::GatherNavigationBounds()
 
 			AddNavigationBounds(NavBounds);
 		}
-	}
-}
-
-// Deprecated
-void UNavigationSystemV1::GetInvokerSeedLocations(const UWorld& InWorld, TArray<FVector2D, TInlineAllocator<32>>& OutSeedLocations)
-{
-	TArray<FVector, TInlineAllocator<32>> Locations;
-	GetInvokerSeedLocations(InWorld, Locations);
-
-	for (const FVector Location : Locations)
-	{
-		OutSeedLocations.Add(FVector2D(Location));
 	}
 }
 

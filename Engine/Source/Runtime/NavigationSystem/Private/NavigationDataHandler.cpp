@@ -498,12 +498,6 @@ bool FNavigationDataHandler::UpdateNavOctreeElementBounds(const FNavigationEleme
 	return false;
 }
 
-// Deprecated
-bool FNavigationDataHandler::UpdateNavOctreeElementBounds(UObject& Object, const FBox& NewBounds, const FBox& DirtyArea)
-{
-	return UpdateNavOctreeElementBounds(FNavigationElementHandle(&Object), NewBounds, TConstArrayView<FBox>{DirtyArea});
-}
-
 void FNavigationDataHandler::FindElementsInNavOctree(const FBox& QueryBox, const FNavigationOctreeFilter& Filter, TArray<FNavigationOctreeElement>& Elements)
 {
 	if (OctreeController.IsValid() == false)

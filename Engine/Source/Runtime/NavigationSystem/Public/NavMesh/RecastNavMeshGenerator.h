@@ -862,34 +862,6 @@ public:
 	NAVIGATIONSYSTEM_API virtual void GrabDebugSnapshot(struct FVisualLogEntry* Snapshot, const FBox& BoundingBox, const FName& CategoryName, ELogVerbosity::Type Verbosity) const override;
 #endif
 
-	UE_DEPRECATED(5.4, "Use FRecastGeometryExport::ExportElementGeometry")
-	static NAVIGATIONSYSTEM_API void ExportComponentGeometry(UActorComponent* InOutComponent, FNavigationRelevantData& OutData);
-
-	UE_DEPRECATED(5.4, "Use FRecastGeometryExport::ExportRigidBodyGeometry.")
-	static NAVIGATIONSYSTEM_API void ExportRigidBodyGeometry(
-		UBodySetup& InOutBodySetup,
-		TNavStatArray<FVector>& OutVertexBuffer,
-		TNavStatArray<int32>& OutIndexBuffer,
-		const FTransform& LocalToWorld = FTransform::Identity);
-
-	UE_DEPRECATED(5.4, "Use FRecastGeometryExport::ExportRigidBodyGeometry.")
-	static NAVIGATIONSYSTEM_API void ExportRigidBodyGeometry(
-		UBodySetup& InOutBodySetup,
-		TNavStatArray<FVector>& OutTriMeshVertexBuffer,
-		TNavStatArray<int32>& OutTriMeshIndexBuffer,
-		TNavStatArray<FVector>& OutConvexVertexBuffer,
-		TNavStatArray<int32>& OutConvexIndexBuffer,
-		TNavStatArray<int32>& OutShapeBuffer,
-		const FTransform& LocalToWorld = FTransform::Identity);
-
-	UE_DEPRECATED(5.4, "Use FRecastGeometryExport::ExportAggregatedGeometry.")
-	static NAVIGATIONSYSTEM_API void ExportAggregatedGeometry(
-		const FKAggregateGeom& AggGeom,
-		TNavStatArray<FVector>& OutConvexVertexBuffer,
-		TNavStatArray<int32>& OutConvexIndexBuffer,
-		TNavStatArray<int32>& OutShapeBuffer,
-		const FTransform& LocalToWorld = FTransform::Identity);
-
 	UE_DEPRECATED(5.5, "Use FRecastGeometryExport::ExportElementGeometry.")
 	static NAVIGATIONSYSTEM_API void ExportNavRelevantObjectGeometry(INavRelevantInterface& InOutNavRelevantInterface, FNavigationRelevantData& OutData);
 	UE_DEPRECATED(5.5, "Use FRecastGeometryExport::ExportVertexSoupGeometry.")
@@ -1080,9 +1052,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FNavigationDirtyArea DirtyArea;
 		bool bTileWasAlreadyAdded = false;
 	};
-
-	UE_DEPRECATED(5.4, "Use new version with ARecastNavMesh owner instead.")
-	NAVIGATIONSYSTEM_API void LogDirtyAreas(const TMap<FPendingTileElement, TArray<FNavigationDirtyAreaPerTileDebugInformation>>& DirtyAreasDebuggingInformation) const; 
 	
 	/** Used internally, when LogNavigationDirtyArea is VeryVerbose, to log the number of tiles a dirty area is requesting. */
 	NAVIGATIONSYSTEM_API void LogDirtyAreas(const UObject& OwnerNav,
@@ -1142,11 +1111,6 @@ protected:
 	/** List of tiles that were recently regenerated */
 	TNavStatArray<FTileTimestamp> RecentlyBuiltTiles;
 #endif// WITH_EDITOR
-
-#if WITH_EDITORONLY_DATA	
-	UE_DEPRECATED(5.4, "Use ActiveTileSet instead.")
-	TArray<FIntPoint> ActiveTiles;
-#endif // WITH_EDITORONLY_DATA
 	
 	TSet<FIntPoint> ActiveTileSet;
 

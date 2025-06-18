@@ -73,9 +73,6 @@ struct FNavigationDataHandler
 
 	NAVIGATIONSYSTEM_API void DemandLazyDataGathering(FNavigationRelevantData& ElementData);
 
-	UE_DEPRECATED(5.4, "Use the overloaded version taking a list of areas as parameter instead.")
-	NAVIGATIONSYSTEM_API bool UpdateNavOctreeElementBounds(UObject& Object, const FBox& NewBounds, const FBox& DirtyArea);
-
 private:
 	void UpdateNavOctreeParentChain(const TSharedRef<const FNavigationElement>& Element, bool bSkipElementOwnerUpdate = false);
 };

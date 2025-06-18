@@ -1111,28 +1111,6 @@ void ARecastNavMesh::SortAreasForGenerator(TArray<FRecastAreaNavModifierElement>
 	Modifiers.Sort(FNavAreaSortPredicate());
 }
 
-#if WITH_EDITORONLY_DATA
-// Deprecated
-const TArray<FIntPoint>& ARecastNavMesh::GetActiveTiles() const
-{
-	const FRecastNavMeshGenerator* MyGenerator = static_cast<const FRecastNavMeshGenerator*>(GetGenerator());
-	check(MyGenerator);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return MyGenerator->ActiveTiles;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-// Deprecated
-TArray<FIntPoint>& ARecastNavMesh::GetActiveTiles()
-{
-	FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
-	check(MyGenerator);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS	
-	return MyGenerator->ActiveTiles;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-#endif // WITH_EDITORONLY_DATA
-
 const TSet<FIntPoint>& ARecastNavMesh::GetActiveTileSet() const
 {
 	const FRecastNavMeshGenerator* MyGenerator = static_cast<const FRecastNavMeshGenerator*>(GetGenerator());

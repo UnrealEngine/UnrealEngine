@@ -6161,11 +6161,6 @@ bool FRecastNavMeshGenerator::IsAllowedToAddTileLayers(const FIntPoint Tile) con
 }
 
 #if !UE_BUILD_SHIPPING
-// Deprecated
-void FRecastNavMeshGenerator::LogDirtyAreas(const TMap<FPendingTileElement, TArray<FNavigationDirtyAreaPerTileDebugInformation>>& DirtyAreasDebuggingInformation) const
-{
-}
-
 void FRecastNavMeshGenerator::LogDirtyAreas(const UObject& OwnerNav,
 	const TMap<FPendingTileElement, TArray<FNavigationDirtyAreaPerTileDebugInformation>>& DirtyAreasDebuggingInformation) const
 {
@@ -7424,16 +7419,6 @@ void FRecastNavMeshGenerator::GetDebugGeometry(const FNavigationRelevantData& En
 #endif // !UE_BUILD_SHIPPING
 
 // Deprecated
-void FRecastNavMeshGenerator::ExportComponentGeometry(UActorComponent* InOutComponent, FNavigationRelevantData& OutData)
-{
-	if (INavRelevantInterface* NavRelevantInterface = Cast<INavRelevantInterface>(InOutComponent))
-	{
-		const TSharedRef<const FNavigationElement> TmpElement = FNavigationElement::CreateFromNavRelevantInterface(*NavRelevantInterface);
-		FRecastGeometryExport::ExportElementGeometry(TmpElement.Get(), OutData);
-	}
-}
-
-// Deprecated
 void FRecastNavMeshGenerator::ExportNavRelevantObjectGeometry(INavRelevantInterface& InOutNavRelevantInterface, FNavigationRelevantData& OutData)
 {
 	const TSharedRef<const FNavigationElement> TmpElement = FNavigationElement::CreateFromNavRelevantInterface(InOutNavRelevantInterface);
@@ -7471,16 +7456,6 @@ void FRecastGeometryExport::ExportVertexSoupGeometry(const TArray<FVector>& InVe
 	RecastGeometryExport::StoreCollisionCache(GeomExport);
 }
 
-// Deprecated
-void FRecastNavMeshGenerator::ExportRigidBodyGeometry(
-	UBodySetup& InOutBodySetup,
-	TNavStatArray<FVector>& OutVertexBuffer,
-	TNavStatArray<int32>& OutIndexBuffer,
-	const FTransform& LocalToWorld)
-{
-	FBox TempBounds;
-	FRecastGeometryExport::ExportRigidBodyGeometry(InOutBodySetup, OutVertexBuffer, OutIndexBuffer, TempBounds, LocalToWorld);
-}
 
 // Deprecated
 void FRecastNavMeshGenerator::ExportRigidBodyGeometry(
@@ -7505,27 +7480,6 @@ void FRecastGeometryExport::ExportRigidBodyGeometry(UBodySetup& InOutBodySetup, 
 	}
 }
 
-// Deprecated
-void FRecastNavMeshGenerator::ExportRigidBodyGeometry(
-	UBodySetup& InOutBodySetup,
-	TNavStatArray<FVector>& OutTriMeshVertexBuffer,
-	TNavStatArray<int32>& OutTriMeshIndexBuffer,
-	TNavStatArray<FVector>& OutConvexVertexBuffer,
-	TNavStatArray<int32>& OutConvexIndexBuffer,
-	TNavStatArray<int32>& OutShapeBuffer,
-	const FTransform& LocalToWorld)
-{
-	FBox TempBounds;
-	FRecastGeometryExport::ExportRigidBodyGeometry(
-		InOutBodySetup,
-		OutTriMeshVertexBuffer,
-		OutTriMeshIndexBuffer,
-		OutConvexVertexBuffer,
-		OutConvexIndexBuffer,
-		OutShapeBuffer,
-		TempBounds,
-		LocalToWorld);
-}
 
 // Deprecated
 void FRecastNavMeshGenerator::ExportRigidBodyGeometry(
@@ -7574,18 +7528,6 @@ void FRecastGeometryExport::ExportRigidBodyGeometry(UBodySetup& InOutBodySetup, 
 	{
 		OutConvexVertexBuffer.Add(FVector(VertCoords[i + 0], VertCoords[i + 1], VertCoords[i + 2]));
 	}
-}
-
-// Deprecated
-void FRecastNavMeshGenerator::ExportAggregatedGeometry(
-	const FKAggregateGeom& AggGeom,
-	TNavStatArray<FVector>& OutConvexVertexBuffer,
-	TNavStatArray<int32>& OutConvexIndexBuffer,
-	TNavStatArray<int32>& OutShapeBuffer,
-	const FTransform& LocalToWorld)
-{
-	FBox TempBounds;
-	FRecastGeometryExport::ExportAggregatedGeometry(AggGeom, OutConvexVertexBuffer, OutConvexIndexBuffer, OutShapeBuffer, TempBounds, LocalToWorld);
 }
 
 // Deprecated
