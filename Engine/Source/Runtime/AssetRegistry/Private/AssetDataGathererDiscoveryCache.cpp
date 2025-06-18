@@ -608,7 +608,7 @@ void FCachedVolumeInfo::InitializePlatformData()
 		if (NextJournalEntryToScan == FileJournalEntryHandleInvalid)
 		{
 			JournalId = JournalIdOnDisk;
-			check(NextJournalEntryOnDisk != FileJournalEntryHandleInvalid);
+			check(!bJournalAvailable || NextJournalEntryOnDisk != FileJournalEntryHandleInvalid);
 			NextJournalEntryToScan = NextJournalEntryOnDisk;
 		}
 	}
