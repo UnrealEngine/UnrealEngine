@@ -174,12 +174,11 @@ inline bool IsObjectHandleResolved(FObjectHandle Handle)
  */
 inline bool IsObjectHandleResolved_ForGC(FObjectHandle Handle)
 {
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-	return !(Handle.PointerOrRef & 1);
-#elif UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Unlike the non-GC version we don't check if the object (if still exists locally) is marked as Remote
 	return !(Handle.PointerOrHandle & 1);
 #else
-	return true;
+	return IsObjectHandleResolved(Handle);
 #endif
 }
 

@@ -2805,7 +2805,7 @@ public:
 									!(std::is_pointer_v<ValueType> && std::is_convertible_v<ValueType, const UObjectBase*>));
 		for (auto& It : Map)
 		{
-			if (It.Key.IsResolved())
+			if (IsObjectHandleResolved_ForGC(It.Key.GetHandle()))
 			{
 				HandleObjectReference(*reinterpret_cast<UObject**>(&It.Key), ReferencingObject, ReferencingProperty);
 			}
@@ -2820,7 +2820,7 @@ public:
 									!(std::is_pointer_v<KeyType> && std::is_convertible_v<KeyType, const UObjectBase*>));
 		for (auto& It : Map)
 		{
-			if (It.Value.IsResolved())
+			if (IsObjectHandleResolved_ForGC(It.Value.GetHandle()))
 			{
 				HandleObjectReference(*reinterpret_cast<UObject**>(&It.Value), ReferencingObject, ReferencingProperty);
 			}
@@ -2835,11 +2835,11 @@ public:
 		static_assert(TPointerIsConvertibleFromTo<ValueType, const UObjectBase>::Value, "AddReferencedObjects: Values must be pointers to a type derived from UObject");
 		for (auto& It : Map)
 		{
-			if (It.Key.IsResolved())
+			if (IsObjectHandleResolved_ForGC(It.Key.GetHandle()))
 			{
 				HandleObjectReference(*reinterpret_cast<UObject**>(&It.Key), ReferencingObject, ReferencingProperty);
 			}
-			if (It.Value.IsResolved())
+			if (IsObjectHandleResolved_ForGC(It.Value.GetHandle()))
 			{
 				HandleObjectReference(*reinterpret_cast<UObject**>(&It.Value), ReferencingObject, ReferencingProperty);
 			}
