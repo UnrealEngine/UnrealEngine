@@ -2798,8 +2798,9 @@ namespace LevelAssetRegistryHelper
 	{
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 
-		// Always ask for scan in case no initial scan was done (Commandlets, IsRunningGame) or if AssetRegistry isn't done scanning
-		AssetRegistry.ScanSynchronous({ }, { LevelPackage.ToString()});
+		// Always ask for scan in case no initial scan was done (Commandlets, IsRunningGame) or if AssetRegistry isn't done scanning.
+		// Also ignore the invalid path warning as we just want to return false for unmounted level paths.
+		AssetRegistry.ScanSynchronous({ }, { LevelPackage.ToString()}, UE::AssetRegistry::EScanFlags::IgnoreInvalidPathWarning);
 		
 		TArray<FAssetData> LevelPackageAssets;
 		AssetRegistry.GetAssetsByPackageName(LevelPackage, LevelPackageAssets, true);
