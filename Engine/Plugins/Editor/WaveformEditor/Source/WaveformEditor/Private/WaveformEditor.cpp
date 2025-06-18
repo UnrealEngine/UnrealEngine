@@ -105,6 +105,11 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 			check(TransportCoordinator != nullptr);
 			TransportCoordinator->SetProgressRatio(0.0f);
 
+			if (GetMarkerTransformation())
+			{
+				bMarkerTransformationIsActive = true;
+			}
+
 			OnMapOpenedHandle = FEditorDelegates::OnMapOpened.AddLambda([this, SoundWaveToEdit](const FString&, bool)
 				{
 					CloseWindow(EAssetEditorCloseReason::EditorRefreshRequested);
@@ -173,6 +178,11 @@ FWaveformEditor::~FWaveformEditor()
 	{
 		FEditorDelegates::OnMapOpened.Remove(OnMapOpenedHandle);
 		OnMapOpenedHandle.Reset();
+	}
+
+	if (ChangeCuePointOriginNotificationItem.IsValid())
+	{
+		ChangeCuePointOriginNotificationItem->Fadeout();
 	}
 
 	if (FReimportManager::Instance())
@@ -309,12 +319,13 @@ TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetOrAddMarkerTransf
 	if (MarkersTransformation == nullptr)
 	{
 		MarkersTransformation = AddMarkerTransformation();
+		PromptToChangeCuePointOrigin();
 	}
 
 	return MarkersTransformation;
 }
 
-TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetMarkerTransformation()
+TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetMarkerTransformation() const
 {
 	if (SoundWave == nullptr)
 	{
@@ -591,6 +602,98 @@ void FWaveformEditor::CycleMarkerLoopRegion(ELoopModificationControls Modificati
 	check(MarkersTransformation);
 
 	MarkersTransformation->CycleMarkerLoopRegion(Modification);
+}
+
+void FWaveformEditor::SetCuePointOrigin(TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation)
+{
+	if (GEditor)
+	{
+		if (MarkerTransformation && SoundWave->GetCuePointOrigin() == ESoundWaveCuePointOrigin::WaveFile)
+		{
+			GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SettingCuePointOrigin", "SetCuePointOrigin"), SoundWave);
+			SoundWave->Modify();
+			SoundWave->SetCuePointOrigin(ESoundWaveCuePointOrigin::MarkerTransformation);
+			SoundWave->PostEditChange();
+			GEditor->EndTransaction();
+		}
+		else if (SoundWave->GetCuePointOrigin() != ESoundWaveCuePointOrigin::WaveFile)
+		{
+			GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SettingCuePointOrigin", "SetCuePointOrigin"), SoundWave);
+			SoundWave->Modify();
+			SoundWave->SetCuePointOrigin(ESoundWaveCuePointOrigin::WaveFile);
+			SoundWave->PostEditChange();
+			GEditor->EndTransaction();
+		}
+	}
+}
+
+void FWaveformEditor::PromptToChangeCuePointOrigin()
+{
+	if (bMarkerTransformationIsActive)
+	{
+		return; // Marker transformation already exists, do not prompt user
+	}
+
+	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation(); // if marker transformation is valid, it is newly created
+
+	// Checking if the notification item is valid will only allow the user to be prompted once while the waveform editor is open (resets when closed)
+	if (MarkerTransformation && SoundWave->GetCuePointOrigin() == ESoundWaveCuePointOrigin::WaveFile && !ChangeCuePointOriginNotificationItem.IsValid())
+	{
+		bMarkerTransformationIsActive = true;
+
+		FNotificationInfo Info(FText::FromString(TEXT("Do you want to set your soundwave to use cues and loops from your WaveformTransformations?")));
+		Info.bFireAndForget = true;
+		Info.ExpireDuration = 15.0f;
+
+		Info.ButtonDetails.Add(FNotificationButtonInfo(
+			FText::FromString(TEXT("Yes")),
+			FText::FromString(TEXT("Set Cue Point Origin to Waveform Transformation Markers")),
+			FSimpleDelegate::CreateLambda([this]()
+				{
+					bool bSuccess = false;
+					if (GEditor && SoundWave)
+					{
+						if (TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation())
+						{
+							SetCuePointOrigin(MarkerTransformation);
+							bSuccess = true;
+						}
+					}
+					if (ChangeCuePointOriginNotificationItem.IsValid())
+					{
+						if (bSuccess)
+						{
+							ChangeCuePointOriginNotificationItem->SetCompletionState(SNotificationItem::CS_Success);
+						}
+						else
+						{
+							ChangeCuePointOriginNotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+						}
+						ChangeCuePointOriginNotificationItem->Fadeout();
+					}
+				})
+		));
+
+		Info.ButtonDetails.Add(FNotificationButtonInfo(
+			FText::FromString(TEXT("No")),
+			FText::FromString(TEXT("Dismiss this message")),
+			FSimpleDelegate::CreateLambda([this]()
+				{
+					if (ChangeCuePointOriginNotificationItem.IsValid())
+					{
+						ChangeCuePointOriginNotificationItem->SetCompletionState(SNotificationItem::CS_None);
+						ChangeCuePointOriginNotificationItem->Fadeout();
+					}
+				})
+		));
+
+		ChangeCuePointOriginNotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+
+		if (ChangeCuePointOriginNotificationItem.IsValid())
+		{
+			ChangeCuePointOriginNotificationItem->SetCompletionState(SNotificationItem::CS_Pending);
+		}
+	}
 }
 
 bool FWaveformEditor::InitializeAudioComponent()
@@ -1087,6 +1190,10 @@ bool FWaveformEditor::CanExecuteReimport() const
 
 bool FWaveformEditor::BindCommands()
 {
+	check(TransportController.IsValid());
+	check(ZoomManager.IsValid());
+	check(WaveWriter.IsValid());
+
 	const FWaveformEditorCommands& Commands = FWaveformEditorCommands::Get();
 
 	ToolkitCommands->MapAction(
@@ -1371,12 +1478,6 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 	WaveformView.DataProvider->UpdateRenderElements();
 	TransformationChainConfig = SoundWave->GetTransformationChainConfig();
 
-	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
-	{
-		UpdateTransportState();
-
-		bIsInteractingWithTransformations = false;
-	}
 	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation();
 
 	if (MarkerTransformation != nullptr && !bCueChangeRegisteredByWaveformEditor)
@@ -1387,6 +1488,16 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 	else if (MarkerTransformation == nullptr)
 	{
 		bCueChangeRegisteredByWaveformEditor = false;
+		bMarkerTransformationIsActive = false;
+	}
+
+	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+	{
+		UpdateTransportState();
+
+		bIsInteractingWithTransformations = false;
+
+		PromptToChangeCuePointOrigin();
 	}
 }
 

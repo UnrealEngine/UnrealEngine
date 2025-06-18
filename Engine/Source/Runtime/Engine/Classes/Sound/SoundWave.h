@@ -493,6 +493,9 @@ public:
 #if WITH_EDITOR
 	ENGINE_API TArray<FSoundWaveCuePoint> GetSoundWaveCuePoints() const;
 	ENGINE_API void SetSoundWaveCuePoints(const TArray<FSoundWaveCuePoint>& InCuePoints);
+
+	ENGINE_API const ESoundWaveCuePointOrigin GetCuePointOrigin() const;
+	ENGINE_API void SetCuePointOrigin(const ESoundWaveCuePointOrigin InCuePointOrigin);
 #endif //WITH_EDITOR
 
 	/** Filters for the cue points that _are_ loop regions and returns those as a new array */

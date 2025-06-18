@@ -995,7 +995,7 @@ USoundWave::USoundWave(const FObjectInitializer& ObjectInitializer)
 	EnvelopeFollowerReleaseTime = 100;
 	bEnableCloudStreaming = false;
 
-	CuePointOrigin = ESoundWaveCuePointOrigin::WaveFile;
+	CuePointOrigin = ESoundWaveCuePointOrigin::MarkerTransformation;
 #endif
 
 	bCachedSampleRateFromPlatformSettings = false;
@@ -1536,6 +1536,16 @@ void USoundWave::SetSoundWaveCuePoints(const TArray<FSoundWaveCuePoint>& InCuePo
 {
 	CuePoints = InCuePoints;
 	SetAllCuePoints(InCuePoints);
+}
+
+const ESoundWaveCuePointOrigin USoundWave::GetCuePointOrigin() const
+{
+	return CuePointOrigin;
+}
+
+void USoundWave::SetCuePointOrigin(const ESoundWaveCuePointOrigin InCuePointOrigin)
+{
+	CuePointOrigin = InCuePointOrigin;
 }
 #endif //WITH_EDITOR
 

@@ -109,7 +109,7 @@ private:
 	UE_API TObjectPtr<UWaveformTransformationTrimFade> GetOrAddTrimFadeTransformation();
 
 	UE_API TObjectPtr<UWaveformTransformationMarkers> GetOrAddMarkerTransformation();
-	UE_API TObjectPtr<UWaveformTransformationMarkers> GetMarkerTransformation();
+	UE_API TObjectPtr<UWaveformTransformationMarkers> GetMarkerTransformation() const;
 	UE_API TObjectPtr<UWaveformTransformationMarkers> AddMarkerTransformation();
 	UE_API void ToggleFadeIn();
 	UE_API bool CanFadeIn();
@@ -124,6 +124,9 @@ private:
 
 	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification);
+
+	UE_API void SetCuePointOrigin(TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation);
+	UE_API void PromptToChangeCuePointOrigin();
 
 	FTransformedWaveformView  WaveformView;
 
@@ -190,7 +193,10 @@ private:
 	UE_API FText GetExportButtonToolTip() const;
 
 	FDelegateHandle OnMapOpenedHandle;
-	TSharedPtr<SNotificationItem> ReopenNotificationItem;
+	TSharedPtr<SNotificationItem> ReopenNotificationItem = nullptr;
+	TSharedPtr<SNotificationItem> ChangeCuePointOriginNotificationItem = nullptr;
+	
+	bool bMarkerTransformationIsActive = false;
 };
 
 #undef UE_API

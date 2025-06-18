@@ -662,11 +662,6 @@ UObject* USoundFactory::CreateObject
 		// Store the current file path and timestamp for re-import purposes
 		Sound->AssetImportData->Update(CurrentFilename);
 
-#if WITH_EDITORONLY_DATA
-		// Setup the cue points
-		Sound->CuePointOrigin = ESoundWaveCuePointOrigin::WaveFile;
-#endif //WITH_EDITORONLY_DATA
-
 		int TotalNum = WaveInfo.WaveCues.Num() + WaveInfo.WaveSampleLoops.Num();
 		Sound->CuePoints.Reset(TotalNum);
 		TSet<int32> WaveCuePointIDs;
@@ -723,6 +718,11 @@ UObject* USoundFactory::CreateObject
 				Sound->CuePoints.Add(NewCuePoint);
 			}
 		}
+
+#if WITH_EDITORONLY_DATA
+		// Setup the cue points
+		Sound->CuePointOrigin = Sound->CuePoints.IsEmpty() ? ESoundWaveCuePointOrigin::MarkerTransformation : ESoundWaveCuePointOrigin::WaveFile;
+#endif //WITH_EDITORONLY_DATA
 
 		// fail import if we found invalid sample loops
 		// each invalid sample loop is logged
