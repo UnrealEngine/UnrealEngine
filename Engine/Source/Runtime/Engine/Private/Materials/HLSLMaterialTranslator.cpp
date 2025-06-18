@@ -311,6 +311,7 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 	uint8 NumCustomizedUVs;
 	bool bTextureSampleDebug;
 	bool bSubstrateRoughnessTracking;
+	ESubstrateBsdfFeature SubstrateMaterialBsdfFeatures;
 	bool bMaterialEnableTranslucentLocalLightShadow;
 	bool bMaterialEnableTranslucentHighQualityLocalLightShadow;
 	bool bMaterialEnableTranslucentHighQualityDirectionalLightShadow;
@@ -416,6 +417,7 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 		Ar << bTextureSampleDebug;
 		Ar << SubstrateDefines;
 		Ar << bSubstrateRoughnessTracking;
+		Ar << SubstrateMaterialBsdfFeatures;
 		Ar << bMaterialEnableTranslucentLocalLightShadow;
 		Ar << bMaterialEnableTranslucentHighQualityLocalLightShadow;
 		Ar << bMaterialEnableTranslucentHighQualityDirectionalLightShadow;
@@ -3019,17 +3021,17 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_DEFAULT_LIT"), TEXT("1"));
 		}
 
-		if (EnvironmentDefines->HasShadingModel(MSM_Subsurface))
+		if (EnvironmentDefines->HasShadingModel(MSM_Subsurface) || EnumHasAnyFlags(EnvironmentDefines->SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::SSS))
 		{
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_SUBSURFACE"), TEXT("1"));
 		}
 
-		if (EnvironmentDefines->HasShadingModel(MSM_PreintegratedSkin))
+		if (EnvironmentDefines->HasShadingModel(MSM_PreintegratedSkin) || EnumHasAnyFlags(EnvironmentDefines->SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::SSS))
 		{
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_PREINTEGRATED_SKIN"), TEXT("1"));
 		}
 
-		if (EnvironmentDefines->HasShadingModel(MSM_SubsurfaceProfile))
+		if (EnvironmentDefines->HasShadingModel(MSM_SubsurfaceProfile) || EnumHasAnyFlags(EnvironmentDefines->SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::SSS))
 		{
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_SUBSURFACE_PROFILE"), TEXT("1"));
 		}
@@ -3039,27 +3041,27 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SUBSURFACE_PROFILE_USE_CURVATURE"), TEXT("1"));
 		}
 
-		if (EnvironmentDefines->HasShadingModel(MSM_ClearCoat))
+		if (EnvironmentDefines->HasShadingModel(MSM_ClearCoat) || EnumHasAnyFlags(EnvironmentDefines->SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat))
 		{
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_CLEAR_COAT"), TEXT("1"));
 		}
 
-		if (EnvironmentDefines->HasShadingModel(MSM_TwoSidedFoliage))
+		if (EnvironmentDefines->HasShadingModel(MSM_TwoSidedFoliage) || EnumHasAnyFlags(EnvironmentDefines->SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::SSS))
 		{
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE"), TEXT("1"));
 		}
 
-		if (EnvironmentDefines->HasShadingModel(MSM_Hair))
+		if (EnvironmentDefines->HasShadingModel(MSM_Hair) || EnumHasAnyFlags(EnvironmentDefines->SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::Hair))
 		{
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_HAIR"), TEXT("1"));
 		}
 
-		if (EnvironmentDefines->HasShadingModel(MSM_Cloth))
+		if (EnvironmentDefines->HasShadingModel(MSM_Cloth) || EnumHasAnyFlags(EnvironmentDefines->SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::Fuzz))
 		{
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_CLOTH"), TEXT("1"));
 		}
 
-		if (EnvironmentDefines->HasShadingModel(MSM_Eye))
+		if (EnvironmentDefines->HasShadingModel(MSM_Eye) || EnumHasAnyFlags(EnvironmentDefines->SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::Eye))
 		{
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_EYE"), TEXT("1"));
 		}
@@ -16657,6 +16659,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 
 		EnvironmentDefines->bSubstrateLegacyIrisNormal = EyeIrisNormalPluggedIn;
 		EnvironmentDefines->bSubstrateLegacyIrisTangent = EyeIrisTangentPluggedIn;
+		EnvironmentDefines->SubstrateMaterialBsdfFeatures = MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures;
 	}
 
 	EnvironmentDefines->bTextureSampleDebug = IsDebugTextureSampleEnabled();
