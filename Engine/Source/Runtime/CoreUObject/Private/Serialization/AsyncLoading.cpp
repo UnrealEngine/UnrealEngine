@@ -7480,13 +7480,6 @@ int32 FAsyncLoadingThread::LoadPackage(const FPackagePath& InPackagePath, FName 
 	FName PackageName = InCustomName.IsNone() ? InPackagePath.GetPackageFName() : InCustomName;
 	UE_SCOPED_COOK_STAT(PackageName, EPackageEventStatType::LoadPackage);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if ( FCoreDelegates::OnAsyncLoadPackage.IsBound() )
-	{
-		FCoreDelegates::OnAsyncLoadPackage.Broadcast(PackageName.ToString());
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	if (FCoreDelegates::GetOnAsyncLoadPackage().IsBound())
 	{
 		FCoreDelegates::GetOnAsyncLoadPackage().Broadcast(PackageName.ToString());

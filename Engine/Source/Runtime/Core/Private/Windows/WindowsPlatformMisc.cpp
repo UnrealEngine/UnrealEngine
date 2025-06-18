@@ -992,10 +992,6 @@ static BOOL WINAPI ConsoleCtrlHandler(DWORD CtrlType)
 	{
 		RequestEngineExit(TEXT("ConsoleCtrl RequestExit"));
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FCoreDelegates::ApplicationWillTerminateDelegate.Broadcast();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
 
 		AppTermDelegateBroadcast = true;
@@ -1366,10 +1362,6 @@ void FWindowsPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, c
 #else
 
 	RequestEngineExit(TEXT("Win RequestExit"));
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FCoreDelegates::ApplicationWillTerminateDelegate.Broadcast();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
 

@@ -6122,15 +6122,6 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 				{
 					FScopedDurationTimer Timer(OnPakFileMounted2Time);
 
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					if (FCoreDelegates::OnPakFileMounted2.IsBound())
-					{
-						// Avoid calling Broadcast if not in use; Broadcast even on an unsubscribed
-						// non-threadsafe delegate is not threadsafe.
-						FCoreDelegates::OnPakFileMounted2.Broadcast(*Pak);
-					}
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 					FCoreDelegates::GetOnPakFileMounted2().Broadcast(*Pak);
 				}
 
@@ -6600,9 +6591,6 @@ IFileHandle* FPakPlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWrite)
 
 		if (Result)
 		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			FCoreDelegates::OnFileOpenedForReadFromPakFile.Broadcast(*PakFile->GetFilename(), Filename);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FCoreDelegates::GetOnFileOpenedForReadFromPakFile().Broadcast(*PakFile->GetFilename(), Filename);
 		}
 	}

@@ -36,10 +36,6 @@ TDelegate<int32(const FString&)> FCoreDelegates::PakChunkIdOverrideDelegate;
 
 TDelegate<void()> FCoreDelegates::OnOptimizeMemoryUsageForMountedPaks;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TMulticastDelegate<void(const IPakFile&)> FCoreDelegates::OnPakFileMounted2;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 TTSMulticastDelegate<void(const IPakFile&)>& FCoreDelegates::GetOnPakFileMounted2()
 {
 	static TTSMulticastDelegate<void(const IPakFile&)> Singleton;
@@ -48,10 +44,6 @@ TTSMulticastDelegate<void(const IPakFile&)>& FCoreDelegates::GetOnPakFileMounted
 
 TMulticastDelegate<void(const FString&)> FCoreDelegates::NewFileAddedDelegate;
 TMulticastDelegate<void()> FCoreDelegates::NoPakFilesMountedDelegate;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TMulticastDelegate<void(const TCHAR*, const TCHAR*), FNotThreadSafeNotCheckedDelegateUserPolicy> FCoreDelegates::OnFileOpenedForReadFromPakFile;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TTSMulticastDelegate<void(const TCHAR*, const TCHAR*)>& FCoreDelegates::GetOnFileOpenedForReadFromPakFile()
 {
@@ -77,10 +69,6 @@ FCurrentlyMountedPaksDelegate& FCoreInternalDelegates::GetCurrentlyMountedPaksDe
 //} // namespace UE::Core
 
 TMulticastDelegate<void(bool, int32, int32)> FCoreDelegates::OnUserLoginChangedEvent;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TMulticastDelegate<void(bool, FPlatformUserId, int32)> FCoreDelegates::OnControllerConnectionChange;
-TMulticastDelegate<void(int32, FPlatformUserId, FPlatformUserId)> FCoreDelegates::OnControllerPairingChange;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 TMulticastDelegate<void()> FCoreDelegates::OnSafeFrameChangedEvent;
 TMulticastDelegate<void()> FCoreDelegates::OnHandleSystemEnsure;
 TMulticastDelegate<void()> FCoreDelegates::OnHandleSystemError;
@@ -148,10 +136,6 @@ TMulticastDelegate<void()> FCoreDelegates::ApplicationWillDeactivateDelegate;
 TMulticastDelegate<void()> FCoreDelegates::ApplicationHasReactivatedDelegate;
 TMulticastDelegate<void()> FCoreDelegates::ApplicationWillEnterBackgroundDelegate;
 TMulticastDelegate<void()> FCoreDelegates::ApplicationHasEnteredForegroundDelegate;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TMulticastDelegate<void()> FCoreDelegates::ApplicationWillTerminateDelegate;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TTSMulticastDelegate<void()>& FCoreDelegates::GetApplicationWillTerminateDelegate()
 {
@@ -276,10 +260,6 @@ TMulticastDelegate<void(bool)> FCoreDelegates::IsVanillaProductChanged;
 TMulticastDelegate<void()> FCoreDelegates::OnAsyncLoadingFlush;
 TMulticastDelegate<void()> FCoreDelegates::OnAsyncLoadingFlushUpdate;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TMulticastDelegate<void(const FString&)> FCoreDelegates::OnAsyncLoadPackage;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 TTSMulticastDelegate<void(FStringView)>& FCoreDelegates::GetOnAsyncLoadPackage()
 {
 	static TTSMulticastDelegate<void(FStringView)> Singleton;
@@ -316,10 +296,6 @@ TTSMulticastDelegate<void(FCoreDelegates::FExtraBinaryConfigData&)>& FCoreDelega
 TDelegate<void(TArrayView<const FSHAHash>, FCoreDelegates::FAttachShaderReadRequestFunc)> FCoreDelegates::PreloadPackageShaderMaps;
 TDelegate<void(TArrayView<const FSHAHash>)> FCoreDelegates::ReleasePreloadedPackageShaderMaps;
 TMulticastDelegate<void(const FLogCategoryName&, ELogVerbosity::Type, ELogVerbosity::Type)> FCoreDelegates::OnLogVerbosityChanged;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TDelegate<TSharedPtr<class IPackageStore>()> FCoreDelegates::CreatePackageStore;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TMulticastDelegate<void(bool)> FCoreDelegates::ApplicationNetworkInitializationChanged;
 TMulticastDelegate<void(ENetworkConnectionStatus, ENetworkConnectionStatus)> FCoreDelegates::OnNetworkConnectionStatusChanged;

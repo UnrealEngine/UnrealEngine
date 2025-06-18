@@ -11411,15 +11411,6 @@ int32 FAsyncLoadingThread2::LoadPackageInternal(const FPackagePath& InPackagePat
 	SCOPED_CUSTOM_LOADTIMER(LoadAsyncPackageInternal)
 		ADD_CUSTOM_LOADTIMER_META(LoadAsyncPackageInternal, PackageName, *WriteToString<256>(PackageNameToLoad));
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (FCoreDelegates::OnAsyncLoadPackage.IsBound())
-	{
-		checkf(IsInGameThread(), TEXT("FCoreDelegates::OnAsyncLoadPackage is not thread-safe and deprecated, update the callees to be thread-safe and register to FCoreDelegates::GetOnAsyncLoadPackage() instead before calling LoadPackageAsync from any other thread than the game-thread."));
-		const FName PackageName = InCustomName.IsNone() ? PackageNameToLoad : InCustomName;
-		FCoreDelegates::OnAsyncLoadPackage.Broadcast(PackageName.ToString());
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	if (FCoreDelegates::GetOnAsyncLoadPackage().IsBound())
 	{
 		const FName PackageName = InCustomName.IsNone() ? PackageNameToLoad : InCustomName;
