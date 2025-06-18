@@ -770,7 +770,7 @@
 					]
 				},
 				{
-					"name": "Submit Tool",
+					"name": "Submit",
 					"charts": [
 						{
 							"name": "Session Count",
