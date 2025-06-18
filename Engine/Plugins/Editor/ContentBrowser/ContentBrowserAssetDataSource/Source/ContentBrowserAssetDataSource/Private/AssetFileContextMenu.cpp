@@ -446,7 +446,7 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 			Section.AddMenuEntry(
 				"ReloadUncooked",
 				LOCTEXT("ReloadUncooked", "Reload Uncooked Version"),
-				LOCTEXT("ReloadTooltip", "Reload the selected assets from their uncooked file on disk."),
+				LOCTEXT("ReloadUncookedTooltip", "Reload the selected assets from their uncooked file on disk."),
 				FSlateIcon(),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteReloadUncooked),
