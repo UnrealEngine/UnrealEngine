@@ -275,7 +275,7 @@ namespace Chaos
 	
 
 #define DEFINE_CHAOSSIMTYPENAME(cls) \
-	 static FName _CHAOSTYPENAMERETRIVAL_() { return FName(#cls); }
+	 static FName _CHAOSTYPENAMERETRIVAL_() { static FName Name(#cls); return Name; }
 	
 	//FName TSimulationModuleTypeName<class cls>::SimModuleTypeName = FName(#cls); 
 
