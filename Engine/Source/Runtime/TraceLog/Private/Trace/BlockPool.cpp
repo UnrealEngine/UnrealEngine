@@ -67,7 +67,7 @@ void Writer_UnsetBlockPoolLimit()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static FPoolBlockList Writer_AllocateBlockList(uint32 PageSize)
+static FPoolBlockList Writer_AllocateBlockList(uint32 PageSize, uint32& OutBlockCount)
 {
 	// The free list is empty so we have to populate it with some new blocks.
 	uint8* PageBase = (uint8*)Writer_MemoryAllocate(PageSize, PLATFORM_CACHE_LINE_SIZE);
@@ -84,7 +84,8 @@ static FPoolBlockList Writer_AllocateBlockList(uint32 PageSize)
 	// Link subsequent blocks together
 	uint8* FirstBlock = PageBase + GPoolBlockSize - sizeof(FWriteBuffer);
 	uint8* Block = FirstBlock;
-	for (int i = 1, n = PageSize / GPoolBlockSize; ; ++i)
+	const uint32 BlockCount = PageSize / GPoolBlockSize;
+	for (int i = 1, n = BlockCount; ; ++i)
 	{
 		auto* Buffer = (FWriteBuffer*)Block;
 		Buffer->Size = uint16(BufferSize);
@@ -96,6 +97,9 @@ static FPoolBlockList Writer_AllocateBlockList(uint32 PageSize)
 		AtomicStoreRelaxed(&(Buffer->NextBuffer), (FWriteBuffer*)(Block + GPoolBlockSize));
 		Block += GPoolBlockSize;
 	}
+
+	AtomicAddRelaxed(&GTraceStatistics.BlockPoolAllocatedBlocks, BlockCount);
+	OutBlockCount = BlockCount;
 
 	// Keep track of allocation base so we can free it on shutdown
 	FWriteBuffer* NextBuffer = (FWriteBuffer*)FirstBlock;
@@ -149,6 +153,7 @@ FWriteBuffer* Writer_AllocateBlockFromPool()
 		// If we didn't fetch the sentinal then we've taken a block we can use
 		if (Owned != nullptr)
 		{
+			AtomicSubRelaxed(&GTraceStatistics.BlockPoolFreeBlocks, 1u);
 			Ret = (FWriteBuffer*)Owned;
 			break;
 		}
@@ -171,7 +176,8 @@ FWriteBuffer* Writer_AllocateBlockFromPool()
 			continue;
 		}
 
-		FPoolBlockList BlockList = Writer_AllocateBlockList(GPoolPageSize);
+		uint32 BlockCount = 0;
+		FPoolBlockList BlockList = Writer_AllocateBlockList(GPoolPageSize, BlockCount);
 		Ret = BlockList.Head;
 
 		// And insert the block list into the freelist. 'Block' is now the last block
@@ -182,6 +188,8 @@ FWriteBuffer* Writer_AllocateBlockFromPool()
 
 			if (AtomicCompareExchangeRelease(&GPoolFreeList, Ret->NextBuffer, FreeListValue))
 			{
+				AtomicAddRelaxed(&GTraceStatistics.BlockPoolFreeBlocks, BlockCount - 1);
+				
 				break;
 			}
 		}

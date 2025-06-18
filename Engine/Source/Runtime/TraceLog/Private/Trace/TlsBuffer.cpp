@@ -231,6 +231,7 @@ void Writer_DrainBuffers()
 	}
 
 	FRetireList RetireList;
+	uint32 RetiredCount = 0;
 
 	FWriteBuffer* __restrict ActiveThreadList = GActiveThreadList;
 	GActiveThreadList = nullptr;
@@ -289,6 +290,7 @@ void Writer_DrainBuffers()
 			// Retire the buffer.
 			NextBuffer = AtomicLoadAcquire(&(Buffer->NextBuffer));
 			RetireList.Insert(Buffer);
+			++RetiredCount;
 		}
 
 		if (Buffer != nullptr)
@@ -302,6 +304,7 @@ void Writer_DrainBuffers()
 	if (RetireList.Head != nullptr)
 	{
 		Writer_FreeBlockListToPool(RetireList.Head, RetireList.Tail);
+		AtomicAddRelaxed(&GTraceStatistics.BlockPoolFreeBlocks, RetiredCount);
 	}
 }
 
@@ -329,6 +332,7 @@ void Writer_DrainLocalBuffers()
 	};
 
 	FRetireList RetireList;
+	uint32 RetiredCount = 0;
 
 	FWriteBuffer* __restrict ActiveThreadList = GActiveThreadList;
 	GActiveThreadList = nullptr;
@@ -356,6 +360,7 @@ void Writer_DrainLocalBuffers()
 					// Retire the buffer
 					NextBuffer = AtomicLoadAcquire(&(Buffer->NextBuffer));
 					RetireList.Insert(Buffer);
+					++RetiredCount;
 				}
 			}
 
@@ -371,6 +376,7 @@ void Writer_DrainLocalBuffers()
 	if (RetireList.Head != nullptr)
 	{
 		Writer_FreeBlockListToPool(RetireList.Head, RetireList.Tail);
+		AtomicAddRelaxed(&GTraceStatistics.BlockPoolFreeBlocks, RetiredCount);
 	}
 }
 

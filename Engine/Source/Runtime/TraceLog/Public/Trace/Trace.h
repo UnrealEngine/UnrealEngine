@@ -218,6 +218,8 @@ struct FStatistics
 	uint64	BytesEmitted			= 0;	// Bytes emitted but potentially not yet written
 	uint64	MemoryUsed				= 0;	// Memory allocated by TraceLog allocator functions
 	uint64	BlockPoolAllocated		= 0;	// Memory allocated for the (TLS) block pool.
+	uint32  BlockPoolFreeBlocks		= 0;	// Number of available blocks
+	uint32	BlockPoolAllocatedBlocks= 0;	// Number of allocated blocks
 	uint32	SharedBufferAllocated	= 0;	// Memory allocated for shared buffers
 	uint32	FixedBufferAllocated	= 0;	// Memory allocated for fixed buffers (tail, send)
 	uint32	CacheAllocated			= 0;	// Total memory allocated in cache buffers
