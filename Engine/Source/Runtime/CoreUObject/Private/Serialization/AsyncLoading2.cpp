@@ -2116,7 +2116,7 @@ public:
 
 	inline UObject* FindPublicExportObjectUnchecked(const FPublicExportKey& Key)
 	{
-		FReadScopeLock ScopeLock(PackagesLock);
+		FReadScopeLock ScopeLock(ScriptObjectsLock);
 		return FindPublicExportObjectUncheckedNoLock(Key);
 	}
 
