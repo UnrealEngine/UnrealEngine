@@ -126,6 +126,12 @@ namespace EpicGames.UHT.Types
 		public UhtNamespace Namespace { get; set; }
 
 		/// <summary>
+		/// Fully qualified name of the field in source, i.e. Namespace and SourceName concatenated.
+		/// </summary>
+		public string FullyQualifiedSourceName => _fullyQualifiedSourceName ??= $"{Namespace.FullSourceName}{SourceName}";
+		private string? _fullyQualifiedSourceName = null;
+
+		/// <summary>
 		/// Construct a new field
 		/// </summary>
 		/// <param name="headerFile">Header file being parsed</param>

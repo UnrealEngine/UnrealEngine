@@ -109,26 +109,26 @@ namespace EpicGames.UHT.Types
 						(!isTemplateArgument && (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm) || 
 						!property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm))))
 					{
-						builder.Append(enumObj.CppType);
+						builder.Append(enumObj.FullyQualifiedCppType);
 					}
 					else
 					{
-						builder.Append("TEnumAsByte<").Append(enumObj.CppType).Append('>');
+						builder.Append("TEnumAsByte<").Append(enumObj.FullyQualifiedCppType).Append('>');
 					}
 					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
-					builder.Append(enumObj.SourceName);
+					builder.Append(enumObj.FullyQualifiedSourceName);
 					break;
 
 				case UhtPropertyTextType.RigVMType:
 					if (enumObj.CppForm == UhtEnumCppForm.EnumClass || !isTemplateArgument)
 					{
-						builder.Append(enumObj.CppType);
+						builder.Append(enumObj.FullyQualifiedCppType);
 					}
 					else
 					{
-						builder.Append("TEnumAsByte<").Append(enumObj.CppType).Append('>');
+						builder.Append("TEnumAsByte<").Append(enumObj.FullyQualifiedCppType).Append('>');
 					}
 					break;
 
@@ -143,11 +143,11 @@ namespace EpicGames.UHT.Types
 				default:
 					if (enumObj.CppForm == UhtEnumCppForm.EnumClass)
 					{
-						builder.Append(enumObj.CppType);
+						builder.Append(enumObj.FullyQualifiedCppType);
 					}
 					else
 					{
-						builder.Append("TEnumAsByte<").Append(enumObj.CppType).Append('>');
+						builder.Append("TEnumAsByte<").Append(enumObj.FullyQualifiedCppType).Append('>');
 					}
 					break;
 			}
@@ -165,15 +165,15 @@ namespace EpicGames.UHT.Types
 		{
 			if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm))
 			{
-				builder.Append(enumObj.CppType).Append('(').AppendFunctionThunkParameterName(property).Append(')');
+				builder.Append(enumObj.FullyQualifiedCppType).Append('(').AppendFunctionThunkParameterName(property).Append(')');
 			}
 			else if (enumObj.CppForm == UhtEnumCppForm.EnumClass)
 			{
-				builder.Append('(').Append(enumObj.CppType).Append("&)(").AppendFunctionThunkParameterName(property).Append(')');
+				builder.Append($"({enumObj.FullyQualifiedCppType}&)(").AppendFunctionThunkParameterName(property).Append(')');
 			}
 			else
 			{
-				builder.Append("(TEnumAsByte<").Append(enumObj.CppType).Append(">&)(").AppendFunctionThunkParameterName(property).Append(')');
+				builder.Append($"(TEnumAsByte<{enumObj.FullyQualifiedCppType}>&)(").AppendFunctionThunkParameterName(property).Append(')');
 			}
 			return builder;
 		}

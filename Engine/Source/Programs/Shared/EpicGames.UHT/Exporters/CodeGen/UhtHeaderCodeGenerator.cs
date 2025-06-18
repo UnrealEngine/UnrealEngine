@@ -225,7 +225,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append(' ');
 			if (!isDeclaration && outerClass != null)
 			{
-				builder.AppendClassSourceNameOrInterfaceName(outerClass).Append("::");
+				builder.Append(outerClass.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceName(outerClass).Append("::");
 			}
 
 			if (alternateFunctionName != null)

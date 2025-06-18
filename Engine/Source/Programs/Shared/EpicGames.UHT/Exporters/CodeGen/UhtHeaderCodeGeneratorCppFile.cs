@@ -574,21 +574,19 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (scriptStruct.SuperScriptStruct != null)
 				{
 					builder.Append("static_assert(std::is_polymorphic<")
-						.Append(scriptStruct.Namespace.FullSourceName)
-						.Append(scriptStruct.SourceName)
+						.Append(scriptStruct.FullyQualifiedSourceName)
 						.Append(">() == std::is_polymorphic<")
-						.Append(scriptStruct.SuperScriptStruct.Namespace.FullSourceName)
-						.Append(scriptStruct.SuperScriptStruct.SourceName)
+						.Append(scriptStruct.SuperScriptStruct.FullyQualifiedSourceName)
 						.Append(">(), \"USTRUCT ")
-						.Append(scriptStruct.SourceName)
+						.Append(scriptStruct.FullyQualifiedSourceName)
 						.Append(" cannot be polymorphic unless super ")
-						.Append(scriptStruct.SuperScriptStruct.SourceName)
+						.Append(scriptStruct.SuperScriptStruct.FullyQualifiedSourceName)
 						.Append(" is polymorphic\");\r\n");
 				}
 
 				// Outer singleton
 				builder.Append("static FStructRegistrationInfo ").Append(registrationName).Append(";\r\n");
-				builder.Append("class UScriptStruct* ").Append(scriptStruct.Namespace.FullSourceName).Append(scriptStruct.SourceName).Append("::StaticStruct()\r\n");
+				builder.Append($"class UScriptStruct* {scriptStruct.FullyQualifiedSourceName}::StaticStruct()\r\n");
 				builder.Append("{\r\n");
 				builder.Append("\tif (!").Append(registrationName).Append(".OuterSingleton)\r\n");
 				builder.Append("\t{\r\n");

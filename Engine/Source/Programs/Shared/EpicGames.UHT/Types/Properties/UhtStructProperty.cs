@@ -124,7 +124,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				default:
-					builder.Append(ScriptStruct.SourceName);
+					builder.Append(ScriptStruct.FullyQualifiedSourceName);
 					break;
 			}
 			return builder;

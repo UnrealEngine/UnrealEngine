@@ -41,6 +41,8 @@ public class FoundationTests : TestModuleRules
 	}
 	public FoundationTests(ReadOnlyTargetRules Target) : base(Target, true)
 	{
+		bAllowUETypesInNamespaces = true;
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
