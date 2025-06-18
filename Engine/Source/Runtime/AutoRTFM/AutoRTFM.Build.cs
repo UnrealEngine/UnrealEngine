@@ -16,6 +16,25 @@ namespace UnrealBuildTool.Rules
 			);
 			PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
 
+			AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Common.aem");
+			
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Windows.aem");
+				if (Target.WindowsPlatform.bEnableAddressSanitizer)
+				{
+					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");
+				}
+			}
+			if (Target.Platform == UnrealTargetPlatform.Linux)
+			{
+				AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Linux.aem");
+				if (Target.LinuxPlatform.bEnableAddressSanitizer)
+				{
+					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");
+				}
+			}
+
 			// Enable (almost) all warnings as errors
 			CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
