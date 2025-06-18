@@ -224,7 +224,7 @@ float4 Sample_{DataInterfaceName}(uint InDataIndex, float2 InTextureUV)
 #define PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(Index) \
 	if (BindingIndex == Index) \
 	{ \
-		const float2 TextureUV = GetTexCoords_{DataInterfaceName}(WorldPos, {DataInterfaceName}_TextureBounds[Index].xy, {DataInterfaceName}_TextureBounds[Index].zw); \
+		const float2 TextureUV = GetTexCoords_{DataInterfaceName}(Index, WorldPos); \
 		if (TextureDimension == PCG_TextureDimension_Texture2D) \
 		{ \
 			if (PointSample == 0) \
@@ -254,7 +254,7 @@ float4 Sample_{DataInterfaceName}(uint InDataIndex, float2 InTextureUV)
 	} \
 	else
 
-float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float2 WorldPos)
+float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float3 WorldPos)
 {
 	uint BindingIndex = 0;
 	uint SliceIndex = 0;
@@ -276,7 +276,7 @@ float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float2 WorldPos)
 		return (float4)0;
 	}
 #else
-	const float2 TextureUV = GetTexCoords_{DataInterfaceName}(WorldPos, {DataInterfaceName}_TextureBounds[0].xy, {DataInterfaceName}_TextureBounds[0].zw);
+	const float2 TextureUV = GetTexCoords_{DataInterfaceName}(0, WorldPos);
 
 	if (TextureDimension == PCG_TextureDimension_Texture2D)
 	{
@@ -408,7 +408,7 @@ float4 Sample_{DataInterfaceName}(float2 TexCoords)
 // Deprecated (5.6). Fallback to using first data.
 float4 SampleWorldPos_{DataInterfaceName}(float2 WorldPos)
 {
-	return SampleWorldPos_{DataInterfaceName}(/*InDataIndex=*/0, WorldPos);
+	return SampleWorldPos_{DataInterfaceName}(/*InDataIndex=*/0, float3(WorldPos, 0.0f));
 }
 
 // Deprecated (5.7). Does not take data index, and assumes axis-aligned Z projection.
@@ -424,6 +424,12 @@ float2 GetTexCoords_{DataInterfaceName}(float2 WorldPos, float2 Min, float2 Max)
 	}
 
 	return Pos / Extents;
+}
+
+// Deprecated (5.7). Switched to using 3D world pos to support any texture orientation.
+float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float2 InWorldPos)
+{
+	return SampleWorldPos_{DataInterfaceName}(InDataIndex, float3(InWorldPos, 0.0f));
 }
 
 #undef PCG_TextureDimension_Texture2D

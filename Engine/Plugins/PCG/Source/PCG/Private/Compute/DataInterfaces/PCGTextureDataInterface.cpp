@@ -118,7 +118,7 @@ void UPCGTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefiniti
 		.SetName(TEXT("SampleWorldPos"))
 		.AddReturnType(EShaderFundamentalType::Float, 4)
 		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
-		.AddParam(EShaderFundamentalType::Float, 2); // WorldPos
+		.AddParam(EShaderFundamentalType::Float, 3); // WorldPos
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("Load"))
@@ -145,6 +145,13 @@ void UPCGTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefiniti
 		.AddParam(EShaderFundamentalType::Float, 2) // WorldPos
 		.AddParam(EShaderFundamentalType::Float, 2) // Min
 		.AddParam(EShaderFundamentalType::Float, 2); // Max
+
+	// Deprecated 5.7. Switch to using 3D world pos to support any texture orientation.
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("SampleWorldPos"))
+		.AddReturnType(EShaderFundamentalType::Float, 4)
+		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+		.AddParam(EShaderFundamentalType::Float, 2); // WorldPos
 }
 
 void UPCGTextureDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
