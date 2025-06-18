@@ -221,14 +221,29 @@ struct FText3DTypeFaceMetrics
 	float FontDescender = 0.f;
 };
 
-namespace UE::Text3D::Metrics
+namespace UE::Text3D
 {
-	/** Original value to match size across different Text3D version */
-	static constexpr float FontSize = 64;
-	/** Value used to match size across Text3D implementation */
-	static constexpr float SlateFontSize = 48;
-	/** Scale used to transform freetype face result to get normalized values */
-	static constexpr float FontSizeInverse = 1.0f / FontSize;
-	/** DPI used to match slate */
-	static constexpr float FontDPI = 96.f;
+	namespace Metrics
+	{
+		/** Original value to match size across different Text3D version */
+		static constexpr float FontSize = 64;
+		/** Value used to match size across Text3D implementation */
+		static constexpr float SlateFontSize = 48;
+		/** Scale used to transform freetype face result to get normalized values */
+		static constexpr float FontSizeInverse = 1.0f / FontSize;
+		/** DPI used to match slate */
+		static constexpr float FontDPI = 96.f;
+	}
+
+	namespace Renderer
+	{
+		struct FUpdateParameters
+		{
+			/** All dirty flags for this update */
+			EText3DRendererFlags UpdateFlags = EText3DRendererFlags::None;
+
+			/** Current flag being updated */
+			EText3DRendererFlags CurrentFlag = EText3DRendererFlags::None;
+		};
+	}
 }

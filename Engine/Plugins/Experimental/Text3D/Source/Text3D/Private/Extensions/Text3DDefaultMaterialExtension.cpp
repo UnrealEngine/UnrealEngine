@@ -276,9 +276,9 @@ void UText3DDefaultMaterialExtension::SetBackMaterial(UMaterialInterface* InMate
 	OnCustomMaterialChanged();
 }
 
-EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(EText3DRendererFlags InFlag)
+EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
-	if (InFlag != EText3DRendererFlags::Material)
+	if (InParameters.CurrentFlag != EText3DRendererFlags::Material)
 	{
 		return EText3DExtensionResult::Active;
 	}
@@ -368,7 +368,7 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(EText3
 	return EText3DExtensionResult::Finished;
 }
 
-EText3DExtensionResult UText3DDefaultMaterialExtension::PostRendererUpdate(EText3DRendererFlags InFlag)
+EText3DExtensionResult UText3DDefaultMaterialExtension::PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
 	return EText3DExtensionResult::Active;
 }
@@ -421,7 +421,8 @@ UMaterialInstanceDynamic* UText3DDefaultMaterialExtension::FindOrAdd(EText3DGrou
 		return *Material;
 	}
 
-	UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, GetTransientPackage());
+	UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, this);
+	DynamicMaterial->SetFlags(RF_Transient | RF_Public);
 	GroupDynamicMaterials.Emplace(GroupKey, DynamicMaterial);
 
 	return DynamicMaterial;

@@ -3,7 +3,6 @@
 #include "Renderers/StaticMeshes/Text3DStaticMeshesRenderer.h"
 
 #include "Algo/Accumulate.h"
-#include "Algo/Count.h"
 #include "Characters/Text3DCharacterBase.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -12,11 +11,6 @@
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
-#include "LayoutBuilders/Text3DShapedGlyphText.h"
-#include "LayoutBuilders/Text3DLayoutShaper.h"
-#include "Logs/Text3DLogs.h"
-#include "Misc/EnumerateRange.h"
-#include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
 
@@ -25,18 +19,18 @@ void UText3DStaticMeshesRenderer::OnCreate()
 	if (!TextRoot)
 	{
 		UText3DComponent* TextComponent = GetText3DComponent();
-		TextRoot = NewObject<USceneComponent>(TextComponent, TEXT("TextRoot"), RF_Transient);
+		TextRoot = NewObject<USceneComponent>(this, TEXT("TextRoot"));
 		TextRoot->SetupAttachment(TextComponent);
 	}
 }
 
-void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
+void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
 	const UText3DComponent* TextComponent = GetText3DComponent();
 
-	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Geometry))
+	if (InParameters.CurrentFlag == EText3DRendererFlags::Geometry)
 	{
-		AllocateCharacterComponents(TextComponent->GetCharacterCount());
+		AllocateComponents(TextComponent->GetCharacterCount());
 
 		const UText3DGeometryExtensionBase* GeometryExtension = TextComponent->GetGeometryExtension();
 
@@ -48,8 +42,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 
 		RefreshBounds();
 	}
-
-	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Layout))
+	else if (InParameters.CurrentFlag == EText3DRendererFlags::Layout)
 	{
 		const UText3DLayoutExtensionBase* LayoutExtension = TextComponent->GetLayoutExtension();
 
@@ -59,14 +52,12 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 		{
 			constexpr bool bReset = false;
 			const FTransform& CharacterTransform = InCharacter->GetTransform(bReset);
-			CharacterKernings[InIndex]->SetRelativeTransform(FTransform::Identity);
 			CharacterMeshes[InIndex]->SetRelativeTransform(CharacterTransform);
 		});
 
 		RefreshBounds();
 	}
-
-	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Material))
+	else if (InParameters.CurrentFlag == EText3DRendererFlags::Material)
 	{
 		using namespace UE::Text3D::Materials;
 
@@ -93,8 +84,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 			}
 		});
 	}
-
-	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Visibility))
+	else if (InParameters.CurrentFlag == EText3DRendererFlags::Visibility)
 	{
 		const UText3DRenderingExtensionBase* RenderingExtension = TextComponent->GetRenderingExtension();
 
@@ -114,46 +104,30 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 
 void UText3DStaticMeshesRenderer::OnClear()
 {
+	AllocateComponents(0);
+}
+
+void UText3DStaticMeshesRenderer::OnDestroy()
+{
 	for (UStaticMeshComponent* MeshComponent : CharacterMeshes)
 	{
 		if (MeshComponent)
 		{
 			MeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
-			MeshComponent->SetStaticMesh(nullptr);
 			MeshComponent->DestroyComponent();
 		}
 	}
 	CharacterMeshes.Reset();
 
-	for (USceneComponent* KerningComponent : CharacterKernings)
+	for (UStaticMeshComponent* MeshComponent : CharacterMeshesPool)
 	{
-		if (KerningComponent)
+		if (MeshComponent)
 		{
-			KerningComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
-			KerningComponent->DestroyComponent();
+			MeshComponent->DestroyComponent();
 		}
 	}
-	CharacterKernings.Reset();
+	CharacterMeshes.Reset();
 
-	if (TextRoot)
-	{
-		TArray<USceneComponent*> ChildComponents;
-		constexpr bool bIncludeChildDescendants = true;
-		TextRoot->GetChildrenComponents(bIncludeChildDescendants, ChildComponents);
-
-		for (USceneComponent* ChildComponent : ChildComponents)
-		{
-			if (IsValid(ChildComponent))
-			{
-				ChildComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
-				ChildComponent->DestroyComponent();
-			}
-		}
-	}
-}
-
-void UText3DStaticMeshesRenderer::OnDestroy()
-{
 	if (TextRoot)
 	{
 		TextRoot->DestroyComponent();
@@ -161,7 +135,7 @@ void UText3DStaticMeshesRenderer::OnDestroy()
 	}
 }
 
-FName UText3DStaticMeshesRenderer::GetName() const
+FName UText3DStaticMeshesRenderer::GetFriendlyName() const
 {
 	static const FName Name(TEXT("StaticMeshesRenderer"));
 	return Name;
@@ -179,64 +153,55 @@ FBox UText3DStaticMeshesRenderer::OnCalculateBounds() const
 	return Box;
 }
 
-bool UText3DStaticMeshesRenderer::AllocateCharacterComponents(int32 Num)
+void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 {
-	int32 DeltaNum = Num - CharacterMeshes.Num();
-	if (DeltaNum == 0)
+	if (CharacterMeshes.Num() == InCount)
 	{
-		return false;
+		return;
 	}
 
-	// Add characters
-	if (FMath::Sign(DeltaNum) > 0)
+	CharacterMeshes.Reserve(InCount);
+
+	const int32 RemainingCharacterCount = CharacterMeshes.Num() - InCount;
+
+	AActor* Actor = GetTypedOuter<AActor>();
+	if (RemainingCharacterCount > 0)
 	{
-		int32 GlyphId = CharacterMeshes.Num() - 1;
-		for(int32 CharacterIndex = 0; CharacterIndex < DeltaNum; ++CharacterIndex)
+		for (int32 CharacterIndex = InCount; CharacterIndex < CharacterMeshes.Num(); CharacterIndex++)
 		{
-			GlyphId++;
-
-			const FName CharacterKerningComponentName = MakeUniqueObjectName(this, USceneComponent::StaticClass(), FName(*FString::Printf(TEXT("CharacterKerning%d"), GlyphId)));
-			USceneComponent* CharacterKerningComponent = NewObject<USceneComponent>(this, CharacterKerningComponentName, RF_Transient);
-			CharacterKerningComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::KeepRelativeTransform);
-			CharacterKerningComponent->RegisterComponent();
-			CharacterKernings.Add(CharacterKerningComponent);
-
-			const FName StaticMeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), FName(*FString::Printf(TEXT("StaticMeshComponent%d"), GlyphId)));
-			UStaticMeshComponent* StaticMeshComponent = NewObject<UStaticMeshComponent>(this, StaticMeshComponentName, RF_Transient);
-			StaticMeshComponent->AttachToComponent(CharacterKerningComponent, FAttachmentTransformRules::KeepRelativeTransform);
-			StaticMeshComponent->RegisterComponent();
-			CharacterMeshes.Add(StaticMeshComponent);
-		}
-	}
-	// Remove characters
-	else
-	{
-		DeltaNum = FMath::Abs(DeltaNum);
-		for(int32 CharacterIndex = CharacterKernings.Num() - 1 - DeltaNum; CharacterIndex < CharacterKernings.Num(); ++CharacterIndex)
-		{
-			USceneComponent* CharacterKerningComponent = CharacterKernings[CharacterIndex];
-			// If called in quick succession, may already be pending destruction
-			if (IsValid(CharacterKerningComponent))
+			if (UStaticMeshComponent* MeshComponent = CharacterMeshes[CharacterIndex])
 			{
-				CharacterKerningComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
-				CharacterKerningComponent->UnregisterComponent();
-				CharacterKerningComponent->DestroyComponent();
-			}
-
-			UStaticMeshComponent* StaticMeshComponent = CharacterMeshes[CharacterIndex];
-			if (IsValid(StaticMeshComponent))
-			{
-				StaticMeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
-				StaticMeshComponent->UnregisterComponent();
-				StaticMeshComponent->DestroyComponent();
+				MeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+				MeshComponent->UnregisterComponent();
+				MeshComponent->SetStaticMesh(nullptr);
+				Actor->RemoveInstanceComponent(MeshComponent);
+				Actor->RemoveOwnedComponent(MeshComponent);
+				CharacterMeshesPool.Add(MeshComponent);
 			}
 		}
+	}
+	else if (RemainingCharacterCount < 0)
+	{
+		for (int32 CharacterIndex = 0; CharacterIndex < FMath::Abs(RemainingCharacterCount); ++CharacterIndex)
+		{
+			UStaticMeshComponent* MeshComponent = nullptr;
+			if (!CharacterMeshesPool.IsEmpty())
+			{
+				MeshComponent = CharacterMeshes.Add_GetRef(CharacterMeshesPool.Pop());
+			}
+			else
+			{
+				const FName StaticMeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), FName(TEXT("CharacterMesh")));
+				MeshComponent = NewObject<UStaticMeshComponent>(this, StaticMeshComponentName);
+				CharacterMeshes.Add(MeshComponent);
+			}
 
-		CharacterKernings.RemoveAt(CharacterKernings.Num() - 1 - DeltaNum, DeltaNum);
-		CharacterMeshes.RemoveAt(CharacterMeshes.Num() - 1 - DeltaNum, DeltaNum);
+			MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::KeepRelativeTransform);
+			MeshComponent->RegisterComponent();
+		}
 	}
 
-	return true;
+	CharacterMeshes.SetNum(InCount);
 }
 
 int32 UText3DStaticMeshesRenderer::GetGlyphCount()
@@ -247,21 +212,6 @@ int32 UText3DStaticMeshesRenderer::GetGlyphCount()
 	}
 
 	return TextRoot->GetNumChildrenComponents();
-}
-
-USceneComponent* UText3DStaticMeshesRenderer::GetGlyphKerningComponent(int32 Index)
-{
-	if (!CharacterKernings.IsValidIndex(Index))
-	{
-		return nullptr;
-	}
-
-	return CharacterKernings[Index];
-}
-
-const TArray<USceneComponent*>& UText3DStaticMeshesRenderer::GetGlyphKerningComponents()
-{
-	return CharacterKernings;
 }
 
 UStaticMeshComponent* UText3DStaticMeshesRenderer::GetGlyphMeshComponent(int32 Index)

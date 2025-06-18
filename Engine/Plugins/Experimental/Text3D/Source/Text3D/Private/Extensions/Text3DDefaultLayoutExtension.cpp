@@ -181,9 +181,9 @@ FVector UText3DDefaultLayoutExtension::GetTextScale() const
 	return TextScale;
 }
 
-EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DRendererFlags InFlag)
+EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
-	if (InFlag != EText3DRendererFlags::Geometry && InFlag != EText3DRendererFlags::Layout)
+	if (InParameters.CurrentFlag != EText3DRendererFlags::Geometry && InParameters.CurrentFlag != EText3DRendererFlags::Layout)
 	{
 		return EText3DExtensionResult::Active;
 	}
@@ -210,7 +210,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 		FontStyle = MakeShared<FTextBlockStyle>();
 	}
 
-	if (EnumHasAnyFlags(Text3DComponent->GetUpdateFlags(), EText3DRendererFlags::Geometry))
+	if (EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
 	{
 		UFont* Font = Text3DComponent->GetFont();
 		FSlateFontInfo FontInfo(Font, UE::Text3D::Metrics::SlateFontSize);
@@ -230,7 +230,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 		});
 	},0);
 
-	if (EnumHasAnyFlags(Text3DComponent->GetUpdateFlags(), EText3DRendererFlags::Geometry))
+	if (EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
 	{
 		UText3DCharacterExtensionBase* CharacterExtension = Text3DComponent->GetCharacterExtension();
 		CharacterExtension->AllocateCharacters(CharacterCount);
@@ -277,7 +277,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 		}
 	}
 
-	if (EnumHasAnyFlags(Text3DComponent->GetUpdateFlags(), EText3DRendererFlags::Geometry))
+	if (EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
 	{
 		FTypefaceFontData* TypefaceFontData = GeometryExtension->GetTypefaceFontData();
 		if (!TypefaceFontData)
@@ -319,7 +319,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 				const uint16 Index = bIsRTL ? CharacterCount - 1 - CharacterIndex : CharacterIndex;
 				UText3DCharacterBase* Character = Text3DComponent->GetCharacter(Index);
 
-				if (EnumHasAnyFlags(Text3DComponent->GetUpdateFlags(), EText3DRendererFlags::Geometry))
+				if (EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
 				{
 					Character->SetGlyphIndex(ShapedGlyph->GlyphIndex);
 					GeometryExtension->FindOrLoadGlyphMesh(Character);
@@ -359,7 +359,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 	return EText3DExtensionResult::Finished;
 }
 
-EText3DExtensionResult UText3DDefaultLayoutExtension::PostRendererUpdate(EText3DRendererFlags InFlag)
+EText3DExtensionResult UText3DDefaultLayoutExtension::PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
 	return EText3DExtensionResult::Active;
 }

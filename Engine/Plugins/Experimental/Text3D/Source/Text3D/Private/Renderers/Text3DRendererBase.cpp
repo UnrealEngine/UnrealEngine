@@ -37,11 +37,13 @@ void UText3DRendererBase::Create()
 
 	OnCreate();
 	bInitialized = true;
-	UE_LOG(LogText3D, Log, TEXT("%s : Text3DRenderer %s Created"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetName().ToString())
+	UE_LOG(LogText3D, Log, TEXT("%s : Text3DRenderer %s Created"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetFriendlyName().ToString())
 }
 
 void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 {
+	using namespace UE::Text3D::Renderer;
+
 	if (!bInitialized)
 	{
 		return;
@@ -81,13 +83,19 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 	{
 		const EText3DRendererFlags FlagCasted = static_cast<EText3DRendererFlags>(Flag);
 
+		const FUpdateParameters Parameters
+		{
+			.UpdateFlags = InFlags,
+			.CurrentFlag = FlagCasted
+		};
+
 		if (EnumHasAnyFlags(InFlags, FlagCasted))
 		{
 			for (int32 Index = Extensions.Num() - 1; Index >= 0; --Index)
 			{
 				if (UText3DExtensionBase* Extension = Extensions[Index])
 				{
-					const EText3DExtensionResult ExtensionStatus = Extension->PreRendererUpdate(FlagCasted);
+					const EText3DExtensionResult ExtensionStatus = Extension->PreRendererUpdate(Parameters);
 
 					if (ExtensionStatus == EText3DExtensionResult::Failed)
 					{
@@ -101,13 +109,13 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 				}
 			}
 
-			OnUpdate(FlagCasted);
+			OnUpdate(Parameters);
 
 			for (int32 Index = Extensions.Num() - 1; Index >= 0; --Index)
 			{
 				if (UText3DExtensionBase* Extension = Extensions[Index])
 				{
-					const EText3DExtensionResult ExtensionStatus = Extension->PostRendererUpdate(FlagCasted);
+					const EText3DExtensionResult ExtensionStatus = Extension->PostRendererUpdate(Parameters);
 
 					if (ExtensionStatus == EText3DExtensionResult::Failed)
 					{
@@ -125,7 +133,7 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 		Flag <<= 1;
 	}
 
-	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Updated with flags %i"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetName().ToString(), InFlags)
+	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Updated with flags %i"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetFriendlyName().ToString(), InFlags)
 }
 
 void UText3DRendererBase::Clear()
@@ -145,7 +153,7 @@ void UText3DRendererBase::Clear()
 	CachedBounds.Reset();
 
 	const AActor* Owner = Text3DComponent->GetOwner();
-	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Cleared"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetName().ToString())
+	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Cleared"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetFriendlyName().ToString())
 }
 
 void UText3DRendererBase::Destroy()
@@ -166,7 +174,7 @@ void UText3DRendererBase::Destroy()
 	bInitialized = false;
 
 	const AActor* Owner = Text3DComponent->GetOwner();
-	UE_LOG(LogText3D, Log, TEXT("%s : Text3DRenderer %s Destroyed"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetName().ToString())
+	UE_LOG(LogText3D, Log, TEXT("%s : Text3DRenderer %s Destroyed"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetFriendlyName().ToString())
 }
 
 FBox UText3DRendererBase::GetBounds() const

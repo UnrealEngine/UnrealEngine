@@ -17,12 +17,11 @@ class UText3DComponent;
  * Kerning is done through a scene component containing the current character
  * Text3DComponent
  * - Text3DRoot (Root)
- * -- Text3DSceneComponent (Kerning)
  * --- Text3DStaticMeshComponent (Character)
  *
  * Eg: The text "Hello" will be rendered using 5 SceneComponents and 5 StaticMeshComponents
  */
-UCLASS(DisplayName="StaticMeshesRenderer", ClassGroup="Text3D")
+UCLASS(DisplayName="StaticMeshesRenderer", ClassGroup="Text3D", HideCategories=(Renderer))
 class UText3DStaticMeshesRenderer : public UText3DRendererBase
 {
 	GENERATED_BODY()
@@ -31,14 +30,6 @@ public:
 	/** Gets the number of font glyphs that are currently used */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
 	int32 GetGlyphCount();
-
-	/** Gets the USceneComponent that a glyph is attached to */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	USceneComponent* GetGlyphKerningComponent(int32 Index);
-
-	/** Gets all the glyph kerning components */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	const TArray<USceneComponent*>& GetGlyphKerningComponents();
 
 	/** Gets the StaticMeshComponent of a glyph */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
@@ -51,25 +42,24 @@ public:
 protected:
 	//~ Begin UText3DRendererBase
 	virtual void OnCreate() override;
-	virtual void OnUpdate(EText3DRendererFlags InFlags) override;
+	virtual void OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
 	virtual void OnClear() override;
 	virtual void OnDestroy() override;
-	virtual FName GetName() const override;
+	virtual FName GetFriendlyName() const override;
 	virtual FBox OnCalculateBounds() const override;
 	//~ End UText3DRendererBase
 
-	/** Allocates, or shrinks existing components to match the input number. Returns false if nothing modified. */
-	bool AllocateCharacterComponents(int32 Num);
+	void AllocateComponents(int32 InCount);
 
 	/** Holds all character components */
-	UPROPERTY(Transient)
+	UPROPERTY(VisibleAnywhere, DuplicateTransient, TextExportTransient, Category="Renderer", meta=(EditCondition="false", EditConditionHides))
 	TObjectPtr<USceneComponent> TextRoot;
 
-	/** Each character kerning is held in these components */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<USceneComponent>> CharacterKernings;
-
 	/** Each character mesh is held in these components */
-	UPROPERTY(Transient)
+	UPROPERTY(VisibleAnywhere, DuplicateTransient, TextExportTransient, Category="Renderer", meta=(EditCondition="false", EditConditionHides))
 	TArray<TObjectPtr<UStaticMeshComponent>> CharacterMeshes;
+
+	/** Reusable components to avoid creating and destroying them, recycle components or create new ones when pool is empty */
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
+	TArray<TObjectPtr<UStaticMeshComponent>> CharacterMeshesPool;
 };

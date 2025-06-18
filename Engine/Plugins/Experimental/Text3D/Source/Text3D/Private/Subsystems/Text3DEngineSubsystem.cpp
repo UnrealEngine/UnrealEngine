@@ -327,7 +327,7 @@ FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGly
 	const FName StrokeShapeUniqueName = MakeUniqueObjectName(Subsystem, UStaticMesh::StaticClass(), FName(*StaticMeshName));
 
 	FText3DCachedMesh& CachedMesh = CachedMeshes.Glyphs.FindOrAdd(InGlyphIndex);
-	CachedMesh.Mesh = NewObject<UStaticMesh>(Subsystem, StrokeShapeUniqueName);
+	CachedMesh.Mesh = NewObject<UStaticMesh>(Subsystem, StrokeShapeUniqueName, RF_Transient | RF_Public);
 
 	FText3DGlyphMeshBuilder MeshCreator;
 	MeshCreator.CreateMeshes(Root, InParameters.Extrude, InParameters.Bevel, InParameters.BevelType, InParameters.BevelSegments, InParameters.bOutline, InParameters.OutlineExpand);

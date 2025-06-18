@@ -3,9 +3,9 @@
 #include "Extensions/Text3DEffectExtensionBase.h"
 #include "Text3DComponent.h"
 
-EText3DExtensionResult UText3DEffectExtensionBase::PreRendererUpdate(EText3DRendererFlags InFlag)
+EText3DExtensionResult UText3DEffectExtensionBase::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
-	if (InFlag != EText3DRendererFlags::Layout)
+	if (InParameters.CurrentFlag != EText3DRendererFlags::Layout)
 	{
 		return EText3DExtensionResult::Active;
 	}
@@ -24,7 +24,7 @@ EText3DExtensionResult UText3DEffectExtensionBase::PreRendererUpdate(EText3DRend
 	return EText3DExtensionResult::Finished;
 }
 
-EText3DExtensionResult UText3DEffectExtensionBase::PostRendererUpdate(EText3DRendererFlags InFlag)
+EText3DExtensionResult UText3DEffectExtensionBase::PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
 	return EText3DExtensionResult::Active;
 }

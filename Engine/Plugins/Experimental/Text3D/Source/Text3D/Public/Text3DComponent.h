@@ -260,15 +260,13 @@ public:
 		return Statistics;
 	}
 
-	EText3DRendererFlags GetUpdateFlags() const;
-
 	TEXT3D_API void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate = false);
 
 	uint32 GetTypeFaceIndex() const;
 
 	const FTypefaceEntry* GetTypeFaceEntry() const;
 	
-	UText3DRendererBase* GetTextRenderer() const;
+	TEXT3D_API UText3DRendererBase* GetTextRenderer() const;
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
 	UText3DLayoutExtensionBase* GetLayoutExtension(TSubclassOf<UText3DLayoutExtensionBase> InExtensionClass);
@@ -422,9 +420,6 @@ protected:
 	/** Called when font options are changed */
 	void OnFontPropertiesChanged();
 
-	/** Todo: Remove for 5.7. Kept here for ABI Compatibility */
-	void ScheduleTextUpdateNextTick();
-
 	/** The renderer class to use to create the text geometry */
 	UPROPERTY(EditAnywhere, Setter, Getter, Category="Text", NoClear, meta=(ShowDisplayNames, AllowPrivateAccess="true"))
 	TSubclassOf<UText3DRendererBase> TextRendererClass;
@@ -469,10 +464,10 @@ protected:
 
 private:
 	/** Active renderer in charge of generating text geometry */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Instanced, NoClear, Category="Text", meta=(AllowPrivateAccess="true", NoResetToDefault))
 	TObjectPtr<UText3DRendererBase> TextRenderer;
 
-	UPROPERTY(BlueprintAssignable, Category = Events, meta = (AllowPrivateAccess = "true", DisplayName = "On Text Generated"))
+	UPROPERTY(BlueprintAssignable, Category=Events, meta=(AllowPrivateAccess="true", DisplayName="On Text Generated"))
 	FTextGenerated TextGeneratedDelegate;
 
 	FTextGeneratedNative TextGeneratedNativeDelegate;
@@ -495,17 +490,11 @@ private:
 	/** Planned update requested */
 	FTSTicker::FDelegateHandle TextUpdateHandle;
 
-	/** Todo: Remove for 5.7. Kept here for ABI Compatibility */
-	void RebuildInternal(bool bCleanCache = false);
-
 	/** Queues text rebuild for the next tick */
 	void QueueRebuild(EText3DRendererFlags InFlags);
 
 	/** Partially or fully rebuilds text depending on the given update flags */
 	void Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCache);
-
-	/** Todo: Remove for 5.7. Kept here for ABI Compatibility */
-	void ClearUpdateFlags();
 
 	bool IsTypefaceAvailable(FName InTypeface) const;
 	TArray<FTypefaceEntry> GetAvailableTypefaces() const;
@@ -514,6 +503,8 @@ private:
 	void UpdateStatistics();
 
 	void OnComponentTransformed(USceneComponent*, EUpdateTransformFlags, ETeleportType);
+
+	bool bZeroScaled = false;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Use Material Extension instead")

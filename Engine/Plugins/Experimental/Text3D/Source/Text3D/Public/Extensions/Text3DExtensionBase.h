@@ -36,13 +36,13 @@ public:
 	{}
 
 	/** Perform an update of the extension behavior before renderer execute based on condition above */
-	virtual EText3DExtensionResult PreRendererUpdate(EText3DRendererFlags InFlag)
+	virtual EText3DExtensionResult PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 	{
 		return EText3DExtensionResult::Finished;
 	}
 
 	/** Perform an update of the extension behavior after renderer execute based on condition above */
-	virtual EText3DExtensionResult PostRendererUpdate(EText3DRendererFlags InFlag)
+	virtual EText3DExtensionResult PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 	{
 		return EText3DExtensionResult::Finished;
 	}

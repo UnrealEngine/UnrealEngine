@@ -19,17 +19,14 @@
 #include "Misc/EnumerateRange.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/TransactionObjectEvent.h"
-#include "Renderers/Text3DRendererBase.h"
 #include "Renderers/StaticMeshes/Text3DStaticMeshesRenderer.h"
+#include "Renderers/Text3DRendererBase.h"
 #include "Settings/Text3DProjectSettings.h"
 #include "Styling/StyleDefaults.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
-#include "Text3DModule.h"
 #include "Text3DComponentVersion.h"
-#include "Text3DModule.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectGlobals.h"
-#include "Utilities/Text3DUtilities.h"
 
 #define LOCTEXT_NAMESPACE "Text3D"
 
@@ -89,11 +86,6 @@ void UText3DComponent::PostLoad()
 	Super::PostLoad();
 
 	OnTextRendererClassChanged();
-}
-
-EText3DRendererFlags UText3DComponent::GetUpdateFlags() const
-{
-	return UpdateFlags;
 }
 
 void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate)
@@ -233,14 +225,10 @@ void UText3DComponent::UpdateStatistics()
 
 void UText3DComponent::OnComponentTransformed(USceneComponent*, EUpdateTransformFlags, ETeleportType)
 {
-	static TMap<FObjectKey, bool> TextComponentScale;
-
 	/*
-	 * Find previous zero scaled status or initialize it to false
 	 * TransformUpdated gets broadcasted when component is registered first time so it will have the correct starting value (see UpdateComponentToWorld in UActorComponent::OnRegister)
 	 * Further calls affecting transform value, will have the proper zero scaled status
 	 */
-	bool& bZeroScaled = TextComponentScale.FindOrAdd(this, /** Default */false);
 	const bool bIsZeroScaled = FMath::IsNearlyZero(GetComponentScale().GetMin(), UE_KINDA_SMALL_NUMBER);
 
 	if (bIsZeroScaled)
@@ -900,18 +888,10 @@ void UText3DComponent::SetTextRendererClass(const TSubclassOf<UText3DRendererBas
 	OnTextRendererClassChanged();
 }
 
-void UText3DComponent::RebuildInternal(bool bCleanCache)
-{
-}
-
 void UText3DComponent::QueueRebuild(EText3DRendererFlags InFlags)
 {
-	// Hotfix: To not break ABI compatibility, keep track of the queued flags here
-	static TMap<FObjectKey, EText3DRendererFlags> QueuedUpdateFlags;
-
 	// Add the given flags to the current queued flags in case a text update is already queued
-	EText3DRendererFlags& CurrentUpdateFlags = QueuedUpdateFlags.FindOrAdd(this, EText3DRendererFlags::None);
-	EnumAddFlags(CurrentUpdateFlags, InFlags);
+	EnumAddFlags(UpdateFlags, InFlags);
 
 	if (!TextUpdateHandle.IsValid())
 	{
@@ -930,10 +910,10 @@ void UText3DComponent::QueueRebuild(EText3DRendererFlags InFlags)
 					// New rebuild requests should only happen when, while building text, existing 'built data' becomes outdated.
 					TextUpdateHandle.Reset();
 
-					EText3DRendererFlags LatestUpdateFlags = EText3DRendererFlags::None;
-					QueuedUpdateFlags.RemoveAndCopyValue(this, LatestUpdateFlags);
+					const EText3DRendererFlags CurrentUpdateFlags = UpdateFlags;
+					UpdateFlags = EText3DRendererFlags::None;
 
-					Rebuild(LatestUpdateFlags, /*bCleanCache*/false);
+					Rebuild(CurrentUpdateFlags, /*bCleanCache*/false);
 
 					// Executes only once
 					return false;
@@ -945,9 +925,7 @@ void UText3DComponent::QueueRebuild(EText3DRendererFlags InFlags)
 
 void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCache)
 {
-	EnumAddFlags(UpdateFlags, InUpdateFlags);
-
-	if (UpdateFlags == EText3DRendererFlags::None)
+	if (InUpdateFlags == EText3DRendererFlags::None)
 	{
 		return;
 	}
@@ -999,26 +977,23 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCa
 	ON_SCOPE_EXIT
 	{
 		bIsUpdatingText = false;
-		EnumRemoveFlags(UpdateFlags, InUpdateFlags);
 	};
 
-	TextPreUpdateDelegate.Broadcast(this, UpdateFlags);
+	TextPreUpdateDelegate.Broadcast(this, InUpdateFlags);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DComponent::RebuildInternal);
 
 	bool bBroadcastEvent = false;
 
-	if (EnumHasAnyFlags(UpdateFlags,EText3DRendererFlags::Geometry))
+	if (EnumHasAnyFlags(InUpdateFlags,EText3DRendererFlags::Geometry))
 	{
 		FormattedText = Text;
 		FormatText(FormattedText.GetValue());
 
-		TextRenderer->Clear();
-
 		bBroadcastEvent = true;
 	}
 
-	TextRenderer->Update(UpdateFlags);
+	TextRenderer->Update(InUpdateFlags);
 
 	if (bBroadcastEvent)
 	{
@@ -1028,7 +1003,7 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCa
 		TextGeneratedDelegate.Broadcast();
 	}
 
-	if (EnumHasAnyFlags(UpdateFlags,EText3DRendererFlags::Visibility))
+	if (EnumHasAnyFlags(InUpdateFlags,EText3DRendererFlags::Visibility))
 	{
 		MarkRenderStateDirty();
 	}
@@ -1041,11 +1016,7 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCa
 		}
 	}
 
-	TextPostUpdateDelegate.Broadcast(this, UpdateFlags);
-}
-
-void UText3DComponent::ClearUpdateFlags()
-{
+	TextPostUpdateDelegate.Broadcast(this, InUpdateFlags);
 }
 
 void UText3DComponent::OnTextRendererClassChanged()
@@ -1071,7 +1042,7 @@ void UText3DComponent::OnTextRendererClassChanged()
 			return;
 		}
 
-		OldRendererName = TextRenderer->GetName();
+		OldRendererName = TextRenderer->GetFriendlyName();
 
 		TextRenderer->Clear();
 		TextRenderer->Destroy();
@@ -1079,10 +1050,10 @@ void UText3DComponent::OnTextRendererClassChanged()
 		TextRenderer = nullptr;
 	}
 
-	TextRenderer = NewObject<UText3DRendererBase>(this, TextRendererClass.Get(), RendererCDO->GetName(), RF_Transient);
+	TextRenderer = NewObject<UText3DRendererBase>(this, TextRendererClass.Get(), RendererCDO->GetFriendlyName(), RF_Public);
 
 	const AActor* ContextActor = GetOwner();
-	UE_LOG(LogText3D, Log, TEXT("%s : Text3D renderer changed : old %s - new %s"), !!ContextActor ? *ContextActor->GetActorNameOrLabel() : TEXT("Invalid owner"), *OldRendererName.ToString(), *TextRenderer->GetName().ToString());
+	UE_LOG(LogText3D, Log, TEXT("%s : Text3D renderer changed : old %s - new %s"), !!ContextActor ? *ContextActor->GetActorNameOrLabel() : TEXT("Invalid owner"), *OldRendererName.ToString(), *TextRenderer->GetFriendlyName().ToString());
 
 	if (IsRegistered())
 	{
@@ -1103,10 +1074,6 @@ void UText3DComponent::OnFontPropertiesChanged()
 	RefreshTypeface();
 
 	RequestUpdate(EText3DRendererFlags::All);
-}
-
-void UText3DComponent::ScheduleTextUpdateNextTick()
-{
 }
 
 TArray<FName> UText3DComponent::GetTypefaceNames() const

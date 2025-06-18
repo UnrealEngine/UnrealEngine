@@ -169,9 +169,9 @@ FTypefaceFontData* UText3DDefaultGeometryExtension::GetTypefaceFontData() const
 	return nullptr;
 }
 
-EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(EText3DRendererFlags InFlag)
+EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
-	if (InFlag != EText3DRendererFlags::Geometry)
+	if (InParameters.CurrentFlag != EText3DRendererFlags::Geometry)
 	{
 		return EText3DExtensionResult::Active;
 	}
@@ -205,7 +205,7 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(EText3
 	return EText3DExtensionResult::Active;
 }
 
-EText3DExtensionResult UText3DDefaultGeometryExtension::PostRendererUpdate(EText3DRendererFlags InFlag)
+EText3DExtensionResult UText3DDefaultGeometryExtension::PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
 	CachedFontData = nullptr;
 	return EText3DExtensionResult::Finished;

@@ -34,14 +34,14 @@ public:
 	FBox GetBounds() const;
 
 	/** Get the implementation name for debug purposes */
-	virtual FName GetName() const PURE_VIRTUAL(UText3DRenderingImplementationBase::GetName, return NAME_None; );
+	virtual FName GetFriendlyName() const PURE_VIRTUAL(UText3DRenderingImplementationBase::GetFriendlyName, return NAME_None; );
 	
 protected:
 	/** Create and setup the implementation components, called on load or creation */
 	virtual void OnCreate() PURE_VIRTUAL(UText3DRenderingImplementationBase::OnCreate, );
 
 	/** Update rendering state of text characters, called when render state is outdated */
-	virtual void OnUpdate(EText3DRendererFlags InFlags) PURE_VIRTUAL(UText3DRenderingImplementationBase::OnUpdate, );
+	virtual void OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) PURE_VIRTUAL(UText3DRenderingImplementationBase::OnUpdate, );
 
 	/** Clear rendering state and remove all visible characters */
 	virtual void OnClear() PURE_VIRTUAL(UText3DRenderingImplementationBase::OnClear, );
