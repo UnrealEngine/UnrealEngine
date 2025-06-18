@@ -35,12 +35,22 @@ void SCompactTreeEditorView::Construct(const FArguments& InArgs, const TSharedPt
 	bSelectableStatesOnly = InArgs._SelectableStatesOnly;
 	bShowLinkedStates = InArgs._ShowLinkedStates;
 
-	SCompactTreeView::Construct(
-		SCompactTreeView::FArguments()
-		.SelectionMode(InArgs._SelectionMode)
-		.OnSelectionChanged(InArgs._OnSelectionChanged)
-		.OnContextMenuOpening(InArgs._OnContextMenuOpening)
-		, InViewModel->GetStateTree());
+	const UStateTree* StateTreeAsset = InViewModel
+		? InViewModel->GetStateTree()
+		: InArgs._StateTreeEditorData
+			? InArgs._StateTreeEditorData->GetTypedOuter<UStateTree>()
+			: nullptr;
+
+	if (ensureMsgf(StateTreeAsset != nullptr
+		, TEXT("Expecting either a valid StateTreeViewModel or StateTreeEditorData to construct the view")))
+	{
+		SCompactTreeView::Construct(
+			SCompactTreeView::FArguments()
+			.SelectionMode(InArgs._SelectionMode)
+			.OnSelectionChanged(InArgs._OnSelectionChanged)
+			.OnContextMenuOpening(InArgs._OnContextMenuOpening)
+			, StateTreeAsset);
+	}
 }
 
 void SCompactTreeEditorView::CacheStatesInternal()

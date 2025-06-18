@@ -14,7 +14,6 @@
 #include "StateTreePropertyHelpers.h"
 #include "TextStyleDecorator.h"
 #include "Widgets/SCompactTreeEditorView.h"
-#include "Widgets/SCompactTreeView.h"
 #include "Widgets/Text/SRichTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
