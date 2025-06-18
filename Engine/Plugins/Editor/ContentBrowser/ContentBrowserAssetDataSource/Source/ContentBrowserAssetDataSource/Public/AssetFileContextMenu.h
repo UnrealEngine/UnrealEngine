@@ -141,6 +141,9 @@ private:
 	/** Handler for when "Show MetaData" is selected */
 	UE_API void ExecuteShowAssetMetaData();
 
+	/** Handler for when "Copy Asset Registry Tags" is selected */
+	void ExecuteCopyAssetRegistryTags();
+
 	/** Handler for when "Diff Selected" is selected */
 	UE_API void ExecuteDiffSelected() const;
 

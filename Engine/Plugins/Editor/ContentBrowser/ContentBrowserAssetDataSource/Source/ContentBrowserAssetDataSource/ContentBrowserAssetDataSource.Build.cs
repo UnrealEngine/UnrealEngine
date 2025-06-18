@@ -42,6 +42,7 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"SlateCore",
 					"InputCore",
+					"Json",
 					"SourceControl",
 					"SourceControlWindows",
 				}

@@ -41,6 +41,7 @@
 #include "ReferencedAssetsUtils.h"
 #include "Internationalization/PackageLocalizationUtil.h"
 #include "Internationalization/TextLocalizationResource.h"
+#include "Serialization/JsonSerializer.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
 
 #include "Kismet2/KismetEditorUtilities.h"
@@ -524,6 +525,17 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 				LOCTEXT("ShowAssetMetaDataTooltip", "Show the asset metadata dialog."),
 				FSlateIcon(),
 				FUIAction( FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteShowAssetMetaData) )
+			);
+		}
+
+		if (bCanBeModified)
+		{
+			Section.AddMenuEntry(
+				"CopyAssetRegistryTags",
+				LOCTEXT("CopyAssetRegistryTags", "Copy Asset Registry Tags"),
+				LOCTEXT("CopyAssetRegistryTagsTooltip", "Copies to clipboard all asset registry tags that belong to this asset."),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteCopyAssetRegistryTags))
 			);
 		}
 
@@ -1593,6 +1605,40 @@ void FAssetFileContextMenu::ExecuteShowAssetMetaData()
 			}
 		}
 	}
+}
+
+void FAssetFileContextMenu::ExecuteCopyAssetRegistryTags()
+{
+	const TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+	for (const FAssetData& AssetData : SelectedAssets)
+	{
+		TSharedPtr<FJsonObject> AssetObject;
+
+		if (SelectedAssets.Num() != 1)
+		{
+			AssetObject = MakeShared<FJsonObject>();
+			JsonObject->SetObjectField(AssetData.PackageName.ToString(), AssetObject);
+		}
+		else
+		{
+			AssetObject = JsonObject;
+		}
+
+		AssetData.EnumerateTags([&AssetObject](const TPair<FName, FAssetTagValueRef>& TagPair)
+		{
+			AssetObject->SetStringField(TagPair.Key.ToString(), TagPair.Value.AsString());
+		});
+	}
+
+	FString JsonString;
+	const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
+	FJsonSerializer::Serialize(JsonObject, JsonWriter);
+
+	FPlatformApplicationMisc::ClipboardCopy(*JsonString);
+
+	FNotificationInfo Info(LOCTEXT("CopyAssetRegistryTagsNotification", "Asset Registry Tags have been copied to clipboard."));
+	Info.ExpireDuration = 3.0f;
+	FSlateNotificationManager::Get().AddNotification(Info);
 }
 
 bool FAssetFileContextMenu::CanModifyPath(const FString& InPath) const
