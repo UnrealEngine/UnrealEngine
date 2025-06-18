@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public DNACalibLib(ReadOnlyTargetRules Target) : base(Target)
 		{
+			IWYUSupport = IWYUSupport.None;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
