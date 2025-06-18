@@ -1875,6 +1875,10 @@ namespace AutomationScripts
 							}
 						}
 					}
+					else if (ShouldCreateIoStoreContainerFiles(Params, SC))
+					{
+						throw new AutomationException(String.Format("A package store manifest or project store is required when staging to IoStore. Expected to find cooked directory {0}. Ensure that cooking was successful.", SC.PlatformCookDir));
+					}
 
 					SC.StageVulkanValidationLayerFiles(Params, StagedFileType.NonUFS, DirectoryReference.Combine(SC.EngineRoot, "Binaries", "ThirdParty", "Vulkan", SC.PlatformDir), StageFilesSearch.AllDirectories);
 
