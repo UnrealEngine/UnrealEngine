@@ -1660,6 +1660,13 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchContinuingPose(UE::Pose
 		SearchContext.Track(this, ContinuingPoseIdx, EPoseCandidateFlags::Valid_ContinuingPose, Result.PoseCost);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 	}
+	else
+	{
+#if UE_POSE_SEARCH_TRACE_ENABLED
+		// in case we skipped the search, we still have to track we requested to evaluate this database, so we keep track of this
+		SearchContext.Track(this);
+#endif // UE_POSE_SEARCH_TRACE_ENABLED
+	}
 
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 	if (GVarMotionMatchCompareAgainstBruteForce)

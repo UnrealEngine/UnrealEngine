@@ -838,6 +838,22 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 		// @todo: for blendspaces ElapsedPoseSearchTime should be incremented by a normalized DeltaTime, also didn't we already synchronized the result???
 		InOutMotionMatchingState.ElapsedPoseSearchTime += DeltaTime;
 		InternalSearchResult.bIsContinuingPoseSearch = true;
+
+#if UE_POSE_SEARCH_TRACE_ENABLED
+		// in case we skipped the search, we still have to track we would have requested to evaluate Databases and CurrentResultDatabase
+		for (const TObjectPtr<const UPoseSearchDatabase>& Database : Databases)
+		{
+			if (Database)
+			{
+				SearchContext.Track(Database);
+			}
+		}
+
+		if (CurrentResultDatabase)
+		{
+			SearchContext.Track(CurrentResultDatabase);
+		}
+#endif // UE_POSE_SEARCH_TRACE_ENABLED
 	}
 
 	// @todo: consider moving this into if (bSearch) to avoid calling SearchContext.GetCachedQuery if no search is required
