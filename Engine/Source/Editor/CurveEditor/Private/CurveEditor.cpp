@@ -1845,8 +1845,9 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 			TimeOffset = SourceBuffer->TimeOffset;
 		}
 	}
-
-	const UE::CurveEditor::FScopedSelectionChange KeyChange(SharedThis(this), LOCTEXT("PasteKeys", "Paste Keys"));
+	
+	const FScopedTransaction Transaction(LOCTEXT("PasteKeys", "Paste Keys")); // Selection and key change should be part of same undo / redo op.
+	const UE::CurveEditor::FScopedSelectionChange KeyChange(SharedThis(this));
 	Selection.Clear();
 
 
@@ -1976,7 +1977,8 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 
 void FCurveEditor::DeleteSelection()
 {
-	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("DeleteKeys", "Delete Keys"));
+	const FScopedTransaction Transaction(LOCTEXT("DeleteKeys", "Delete Keys")); // Selection and key change should be part of same undo / redo op.
+	const UE::CurveEditor::FScopedSelectionChange SelectionChange(SharedThis(this));
 
 	double CurrentTime = 0.0;
 	if (TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin())
@@ -2143,7 +2145,8 @@ bool FCurveEditor::CanFlattenOrStraightenSelection() const
 
 void FCurveEditor::SmartSnapSelection()
 {
-	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SmartSnapKeys", "Smart Snap"));
+	const FScopedTransaction Transaction(LOCTEXT("SmartSnapKeys", "Smart Snap")); // Selection and key change should be part of same undo / redo op.
+	const UE::CurveEditor::FScopedSelectionChange SelectionChange(SharedThis(this));
 	
 	TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
 	UE::CurveEditor::EnumerateSmartSnappableKeys(*this, Selection.GetAll(), OutKeysToSelect,
