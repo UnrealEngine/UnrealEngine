@@ -481,14 +481,7 @@ UAnimDetailsProxyBase* UAnimDetailsProxyManager::GetOrCreateSequencerProxy(UObje
 			ControlType == ERigControlType::Transform ||
 			ControlType == ERigControlType::TransformNoScale ||
 			ControlType == ERigControlType::EulerTransform);
-
-		// Reevaluate constraints
 		Proxy->Modify();
-		UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
-		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-		Controller.EvaluateAllConstraints();
-		
-		Proxy->UpdateProxyValues();
 
 		Proxies.Add(Proxy);
 	}
