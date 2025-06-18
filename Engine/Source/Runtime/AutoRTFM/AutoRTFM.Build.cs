@@ -34,6 +34,18 @@ namespace UnrealBuildTool.Rules
 					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");
 				}
 			}
+			if (Target.Platform == UnrealTargetPlatform.Linux)
+			{
+				AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Linux.aem");
+				if (Target.LinuxPlatform.bEnableAddressSanitizer)
+				{
+					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");
+				}
+				if (Target.StaticAllocator == StaticAllocatorType.Ansi)
+				{
+					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/NewDelete.Linux.aem");
+				}
+			}
 
 			// Enable (almost) all warnings as errors
 			CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Error;
