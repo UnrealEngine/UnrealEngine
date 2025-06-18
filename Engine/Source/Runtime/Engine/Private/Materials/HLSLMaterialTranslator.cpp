@@ -13280,7 +13280,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 			{
 				// Disable all optional features for now to fit.
 				// SUBSTRATE_TODO we will need to refine that to account for platforms supporting SSS for instance.
-				It.BSDFFeatures = 0;
+				It.BSDFFeatures = ESubstrateBsdfFeature::None;
 			}
 			SubstrateSimplificationStatus.bSlabSimplificationStepHasBeenRun = true;
 		}
@@ -13650,6 +13650,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 			SubstrateMaterialComplexity.bIsSimple = SubstrateMaterialEffectiveClosureCount == 1;
 			SubstrateMaterialComplexity.bIsSingle = SubstrateMaterialEffectiveClosureCount == 1;
 			SubstrateMaterialComplexity.bIsComplexSpecial = false;
+			ESubstrateBsdfFeature SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::None;
 			bool bIsFastWaterPath = false;
 			bool bCustomEncoding = false;
 			bool bMayHaveCoverageLessThan1 = false;
@@ -13675,19 +13676,22 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 					// From the compiler side, we can only assume the top layer has gray scale luminance weight.
 					const bool bMayHaveColoredWeight = !It.bIsTop;
 
+					// Aggregate all BSDFs features used by the material
+					SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature(It.BSDFFeatures);
+
 					switch (It.BSDFType)
 					{
 					case SUBSTRATE_BSDF_TYPE_SLAB:
 					{
 						bool bIsComplexSpecial = false;
-						if (It.Has(ESubstrateBsdfFeature_ComplexSpecialMask))
+						if (It.Has(ESubstrateBsdfFeature::ComplexSpecialMask))
 						{
 							// We need to check each features if really enabled for a platofrms
-							bIsComplexSpecial = It.Has(ESubstrateBsdfFeature_Glint) && Substrate::IsGlintEnabled(ShaderPlatform);
+							bIsComplexSpecial = It.Has(ESubstrateBsdfFeature::Glint) && Substrate::IsGlintEnabled(ShaderPlatform);
 						}
 
-						SubstrateMaterialComplexity.bIsSimple = SubstrateMaterialComplexity.bIsSimple && !bMayHaveColoredWeight && !It.Has(ESubstrateBsdfFeature_ComplexMask) && !bIsComplexSpecial && !It.Has(ESubstrateBsdfFeature_SingleMask);
-						SubstrateMaterialComplexity.bIsSingle = SubstrateMaterialComplexity.bIsSingle && !bMayHaveColoredWeight && !It.Has(ESubstrateBsdfFeature_ComplexMask) && !bIsComplexSpecial;
+						SubstrateMaterialComplexity.bIsSimple = SubstrateMaterialComplexity.bIsSimple && !bMayHaveColoredWeight && !It.Has(ESubstrateBsdfFeature::ComplexMask) && !bIsComplexSpecial && !It.Has(ESubstrateBsdfFeature::SingleMask);
+						SubstrateMaterialComplexity.bIsSingle = SubstrateMaterialComplexity.bIsSingle && !bMayHaveColoredWeight && !It.Has(ESubstrateBsdfFeature::ComplexMask) && !bIsComplexSpecial;
 						SubstrateMaterialComplexity.bIsComplexSpecial |= bIsComplexSpecial;
 						break;
 					}
@@ -13821,13 +13825,13 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 					case SUBSTRATE_BSDF_TYPE_SLAB:
 					{
 						// Compute values closer to the reality for HasSSS and IsSimpleVolume, now that we know that we know the topology of the material.
-						const bool bIsSimpleVolume = !It.bIsBottom && It.Has(ESubstrateBsdfFeature_MFPPluggedIn);
-						const bool bHasSSS = It.bIsBottom && It.Has(ESubstrateBsdfFeature_SSS);
+						const bool bIsSimpleVolume = !It.bIsBottom && It.Has(ESubstrateBsdfFeature::MFPPluggedIn);
+						const bool bHasSSS = It.bIsBottom && It.Has(ESubstrateBsdfFeature::SSS);
 
 						SubstrateMaterialRequestedSizeByte += UintByteSize;
 						SubstrateMaterialRequestedSizeByte += UintByteSize;
 
-						if (It.Has(ESubstrateBsdfFeature_EdgeColor | ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat))
+						if (It.Has(ESubstrateBsdfFeature::EdgeColor | ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat))
 						{
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 						}
@@ -13835,27 +13839,27 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 						{
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 						}
-						if (It.Has(ESubstrateBsdfFeature_Fuzz))
+						if (It.Has(ESubstrateBsdfFeature::Fuzz))
 						{
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 						}
-						if (It.Has(ESubstrateBsdfFeature_Glint) && Substrate::IsGlintEnabled(ShaderPlatform))
+						if (It.Has(ESubstrateBsdfFeature::Glint) && Substrate::IsGlintEnabled(ShaderPlatform))
 						{
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 						}
-						if (It.Has(ESubstrateBsdfFeature_SpecularProfile))
+						if (It.Has(ESubstrateBsdfFeature::SpecularProfile))
 						{
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 						}
-						if (It.Has(ESubstrateBsdfFeature_Eye))
+						if (It.Has(ESubstrateBsdfFeature::Eye))
 						{
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 						}
-						if (It.Has(ESubstrateBsdfFeature_Hair))
+						if (It.Has(ESubstrateBsdfFeature::Hair))
 						{
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
@@ -16523,6 +16527,8 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 		FString SubstrateMaterialDescription;
 		for (uint32 SubstrateCompilationContextIndex = 0; SubstrateCompilationContextIndex < ESubstrateCompilationContext::SCC_MAX; ++SubstrateCompilationContextIndex)
 		{
+			ESubstrateBsdfFeature MaterialBsdfFeatures = ESubstrateBsdfFeature::None;
+
 			FSubstrateCompilationContext& SubstrateCtx = SubstrateCompilationContext[SubstrateCompilationContextIndex];
 			const FSubstrateSimplificationStatus& SubstrateSimplificationStatus = SubstrateCtx.SubstrateSimplificationStatus;
 
@@ -16581,8 +16587,8 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 				{
 					FSubstrateOperator& BSDFOperator = SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators[OpIt];
 
-					EyeIrisNormalPluggedIn |= !!(BSDFOperator.BSDFFeatures & ESubstrateBsdfFeature_EyeIrisNormalPluggedIn);
-					EyeIrisTangentPluggedIn |= !!(BSDFOperator.BSDFFeatures & ESubstrateBsdfFeature_EyeIrisTangentPluggedIn);
+					EyeIrisNormalPluggedIn  = EyeIrisNormalPluggedIn  || BSDFOperator.Has(ESubstrateBsdfFeature::EyeIrisNormalPluggedIn);
+					EyeIrisTangentPluggedIn = EyeIrisTangentPluggedIn || BSDFOperator.Has(ESubstrateBsdfFeature::EyeIrisTangentPluggedIn);
 
 					if (BSDFOperator.BSDFIndex == INDEX_NONE || BSDFOperator.IsDiscarded())
 					{
@@ -16612,17 +16618,20 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 								SubstrateMaterialContextDescription += FString::Printf(TEXT("\tIdx=%d Op=%s ParentIdx=%d LeftIndex=%d RightIndex=%d BSDFIdx=%d LayerDepth=%d IsTop=%d IsBot=%d BSDFType=%s SSS=%d MFP=%d F90=%d Rough2=%d Fuzz=%d Aniso=%d Glint=%d SpecularProfile=%d Eye=%d Hair=%d\n GUID=%s\n"),
 									It.Index, GetSubstrateOperatorStr(It.OperatorType), It.ParentIndex, It.LeftIndex, It.RightIndex, It.BSDFIndex, It.LayerDepth, It.bIsTop, It.bIsBottom,
 									*GetSubstrateBSDFName(It.BSDFType), 
-									It.Has(ESubstrateBsdfFeature_SSS), 
-									It.Has(ESubstrateBsdfFeature_MFPPluggedIn), 
-									It.Has(ESubstrateBsdfFeature_EdgeColor), 
-									It.Has(ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat), 
-									It.Has(ESubstrateBsdfFeature_Fuzz), 
-									It.Has(ESubstrateBsdfFeature_Anisotropy), 
-									It.Has(ESubstrateBsdfFeature_Glint), 
-									It.Has(ESubstrateBsdfFeature_SpecularProfile), 
-									It.Has(ESubstrateBsdfFeature_Eye), 
-									It.Has(ESubstrateBsdfFeature_Hair),
+									It.Has(ESubstrateBsdfFeature::SSS), 
+									It.Has(ESubstrateBsdfFeature::MFPPluggedIn), 
+									It.Has(ESubstrateBsdfFeature::EdgeColor), 
+									It.Has(ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat), 
+									It.Has(ESubstrateBsdfFeature::Fuzz), 
+									It.Has(ESubstrateBsdfFeature::Anisotropy), 
+									It.Has(ESubstrateBsdfFeature::Glint), 
+									It.Has(ESubstrateBsdfFeature::SpecularProfile), 
+									It.Has(ESubstrateBsdfFeature::Eye), 
+									It.Has(ESubstrateBsdfFeature::Hair),
 									*It.MaterialExpressionGuid.ToString());
+
+								// Aggregate all the features used within the material
+								MaterialBsdfFeatures |= ESubstrateBsdfFeature(It.BSDFFeatures);
 							}
 						}
 					}

@@ -47,7 +47,7 @@ FSubstrateOperator::FSubstrateOperator()
 	BSDFIndex = INDEX_NONE;
 	BSDFType = 0;
 	BSDFRegisteredSharedLocalBasis = FSubstrateRegisteredSharedLocalBasis();
-	BSDFFeatures = 0;
+	BSDFFeatures = ESubstrateBsdfFeature::None;
 	SubUsage = SUBSTRATE_OPERATOR_SUBUSAGE_NONE;
 	SubSurfaceType = uint8(EMaterialSubSurfaceType::MSS_None);
 

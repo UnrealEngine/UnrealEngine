@@ -596,11 +596,11 @@ FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerate
 	// Note Thickness has no meaning/usage in the context of SubstrateLegacyConversionNode
 	int32 ThicknessIndex = Compiler->SubstrateThicknessStackGetThicknessIndex();
 
-	auto AddDefaultWorstCase = [&](uint32 In)
+	auto AddDefaultWorstCase = [&](ESubstrateBsdfFeature In)
 		{
 			FSubstrateOperator& SlabOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF_LEGACY, Compiler->SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 			SlabOperator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
-			SlabOperator.BSDFFeatures = In | (Anisotropy.IsConnected() ? ESubstrateBsdfFeature_Anisotropy : ESubstrateBsdfFeature_None);
+			SlabOperator.BSDFFeatures = In | (Anisotropy.IsConnected() ? ESubstrateBsdfFeature::Anisotropy : ESubstrateBsdfFeature::None);
 			SlabOperator.SubSurfaceType = uint8(EMaterialSubSurfaceType::MSS_None);
 			SlabOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
 			SlabOperator.ThicknessIndex = ThicknessIndex;
@@ -615,8 +615,8 @@ FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerate
 	bool bEyeIrisTangentPluggedIn = CustomTangent.IsConnected();
 	auto ApplyEyeIrisUsedFeatures = [&](FSubstrateOperator* Operator)
 	{
-		if (bEyeIrisNormalPluggedIn)	Operator->BSDFFeatures |= ESubstrateBsdfFeature_EyeIrisNormalPluggedIn;
-		if (bEyeIrisTangentPluggedIn)	Operator->BSDFFeatures |= ESubstrateBsdfFeature_EyeIrisTangentPluggedIn;
+		if (bEyeIrisNormalPluggedIn)	Operator->BSDFFeatures |= ESubstrateBsdfFeature::EyeIrisNormalPluggedIn;
+		if (bEyeIrisTangentPluggedIn)	Operator->BSDFFeatures |= ESubstrateBsdfFeature::EyeIrisTangentPluggedIn;
 	};
 
 	// Logic about shading models and complexity should match UMaterialExpressionSubstrateShadingModels::Compile.
@@ -634,9 +634,9 @@ FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerate
 
 		// Be sure to track eye/hair feature, even though they are not part of Slab BSDF. This is important later for issuing 
 		// the correct material complexity, as hair/eye requires 'complex' complexity (not 'simple') for correct packing
-		uint32 BsdfFeatures = ESubstrateBsdfFeature_SSS | ESubstrateBsdfFeature_Fuzz;
-		if (ShadingModels.HasShadingModel(MSM_Eye))  { BsdfFeatures |= ESubstrateBsdfFeature_Eye; }
-		if (ShadingModels.HasShadingModel(MSM_Hair)) { BsdfFeatures |= ESubstrateBsdfFeature_Hair; }
+		ESubstrateBsdfFeature BsdfFeatures = ESubstrateBsdfFeature::SSS | ESubstrateBsdfFeature::Fuzz;
+		if (ShadingModels.HasShadingModel(MSM_Eye))  { BsdfFeatures |= ESubstrateBsdfFeature::Eye; }
+		if (ShadingModels.HasShadingModel(MSM_Hair)) { BsdfFeatures |= ESubstrateBsdfFeature::Hair; }
 		FSubstrateOperator* Operator = AddDefaultWorstCase(BsdfFeatures);
 		if (ShadingModels.HasShadingModel(MSM_Eye) || bHasShadingModelFromExpression)
 		{
@@ -658,38 +658,38 @@ FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerate
 		}
 		else if (ShadingModels.HasShadingModel(MSM_DefaultLit))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_None);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::None);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_ThinTranslucent))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_MFPPluggedIn);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::MFPPluggedIn);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_SubsurfaceProfile))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_SSS);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::SSS);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_Subsurface))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_SSS);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::SSS);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_TwoSidedFoliage))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_SSS);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::SSS);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_PreintegratedSkin))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_SSS);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::SSS);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_Cloth))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_Fuzz);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::Fuzz);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_ClearCoat))
 		{
 			FSubstrateOperator& Operator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF_LEGACY, Compiler->SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 			Operator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
 			Operator.ThicknessIndex = ThicknessIndex;
-			Operator.BSDFFeatures = ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat | (Anisotropy.IsConnected() ? ESubstrateBsdfFeature_Anisotropy : ESubstrateBsdfFeature_None);
+			Operator.BSDFFeatures = ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat | (Anisotropy.IsConnected() ? ESubstrateBsdfFeature::Anisotropy : ESubstrateBsdfFeature::None);
 			Operator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
 			return &Operator;
 		}
@@ -697,7 +697,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerate
 		{
 			FSubstrateOperator& Operator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF_LEGACY, Compiler->SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 			Operator.BSDFType = SUBSTRATE_BSDF_TYPE_HAIR;
-			Operator.BSDFFeatures = ESubstrateBsdfFeature_Hair;
+			Operator.BSDFFeatures = ESubstrateBsdfFeature::Hair;
 			Operator.ThicknessIndex = ThicknessIndex;
 			Operator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
 			return &Operator;
@@ -706,7 +706,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerate
 		{
 			FSubstrateOperator& Operator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF_LEGACY, Compiler->SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 			Operator.BSDFType = SUBSTRATE_BSDF_TYPE_EYE;
-			Operator.BSDFFeatures = ESubstrateBsdfFeature_Eye;
+			Operator.BSDFFeatures = ESubstrateBsdfFeature::Eye;
 			ApplyEyeIrisUsedFeatures(&Operator);
 
 			Operator.ThicknessIndex = ThicknessIndex;
@@ -795,10 +795,10 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 
 	// We also cannot ignore the tangent when using the default Tangent because GetTangentBasis
 	// used in SubstrateGetBSDFSharedBasis cannot be relied on for smooth tangent used for lighting on any mesh.
-	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature_Anisotropy);
+	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
 
 	int32 SSSProfileCodeChunk = INDEX_NONE;
-	if (SubstrateOperator.Has(ESubstrateBsdfFeature_SSS) && SubsurfaceProfile)
+	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SSS) && SubsurfaceProfile)
 	{
 		SSSProfileCodeChunk = CreateSubsurfaceProfileParameter(Compiler, SubsurfaceProfile);
 	}
@@ -808,7 +808,7 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 	}
 
 	int32 SpecularProfileCodeChunk = INDEX_NONE;
-	if (SubstrateOperator.Has(ESubstrateBsdfFeature_SpecularProfile))
+	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SpecularProfile))
 	{
 		const FName SpecularProfileParameterName = SpecularProfile::CreateSpecularProfileParameterName(SpecularProfile);
 		SpecularProfileCodeChunk = Compiler->ForceCast(Compiler->ScalarParameter(SpecularProfileParameterName, 1.0f), MCT_Float1);
@@ -852,31 +852,31 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 	int32 GlintUVCodeChunk = CompileWithDefaultFloat2(Compiler, GlintUV, 0.0f, 0.0f);
 
 	// Disable some features if requested by the simplification process
-	if (!SubstrateOperator.Has(ESubstrateBsdfFeature_MFPPluggedIn))
+	if (!SubstrateOperator.Has(ESubstrateBsdfFeature::MFPPluggedIn))
 	{
 		SSSMFPCodeChunk = Compiler->Constant3(0.0f, 0.0f, 0.0f);
 	}
-	if (!SubstrateOperator.Has(ESubstrateBsdfFeature_EdgeColor))
+	if (!SubstrateOperator.Has(ESubstrateBsdfFeature::EdgeColor))
 	{
 		F90CodeChunk = Compiler->Constant3(1.0f, 1.0f, 1.0f);
 	}
-	if (!SubstrateOperator.Has(ESubstrateBsdfFeature_Fuzz))
+	if (!SubstrateOperator.Has(ESubstrateBsdfFeature::Fuzz))
 	{
 		FuzzAmountCodeChunk = Compiler->Constant(0.0f);
 	}
-	if (!SubstrateOperator.Has(ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat))
+	if (!SubstrateOperator.Has(ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat))
 	{
 		SecondRoughnessWeightCodeChunk = Compiler->Constant(0.0f);
 	}
-	if (!SubstrateOperator.Has(ESubstrateBsdfFeature_Anisotropy))
+	if (!SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy))
 	{
 		AnisotropyCodeChunk = Compiler->Constant(0.0f);
 	}
-	if (!SubstrateOperator.Has(ESubstrateBsdfFeature_Glint))
+	if (!SubstrateOperator.Has(ESubstrateBsdfFeature::Glint))
 	{
 		GlintValueCodeChunk = Compiler->Constant(1.0f);
 	}
-	if (!SubstrateOperator.Has(ESubstrateBsdfFeature_SpecularProfile))
+	if (!SubstrateOperator.Has(ESubstrateBsdfFeature::SpecularProfile))
 	{
 		SpecularProfileCodeChunk = INDEX_NONE;
 	}
@@ -987,27 +987,27 @@ FSubstrateMaterialComplexity UMaterialExpressionSubstrateSlabBSDF::GetHighestCom
 	// This function returns the highest complexity of a materials.
 	// It will be lowered depending on features enabled per platform.
 
-	uint32 FeatureMask = ESubstrateBsdfFeature_None;
-	if (HasGlint()) 			{ FeatureMask |= ESubstrateBsdfFeature_Glint; } 
-	if (HasAnisotropy()) 		{ FeatureMask |= ESubstrateBsdfFeature_Anisotropy; } 
-	if (HasSpecularProfile()) 	{ FeatureMask |= ESubstrateBsdfFeature_SpecularProfile; } 
-	if (HasEdgeColor()) 		{ FeatureMask |= ESubstrateBsdfFeature_EdgeColor; } 
-	if (HasFuzz()) 				{ FeatureMask |= ESubstrateBsdfFeature_Fuzz; } 
-	if (HasSecondRoughness()) 	{ FeatureMask |= ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat; } 
-	if (HasMFPPluggedIn()) 		{ FeatureMask |= ESubstrateBsdfFeature_MFPPluggedIn; } 
-	if (HasSSS()) 				{ FeatureMask |= ESubstrateBsdfFeature_SSS; } 
+	ESubstrateBsdfFeature FeatureMask = ESubstrateBsdfFeature::None;
+	if (HasGlint()) 			{ FeatureMask |= ESubstrateBsdfFeature::Glint; } 
+	if (HasAnisotropy()) 		{ FeatureMask |= ESubstrateBsdfFeature::Anisotropy; } 
+	if (HasSpecularProfile()) 	{ FeatureMask |= ESubstrateBsdfFeature::SpecularProfile; } 
+	if (HasEdgeColor()) 		{ FeatureMask |= ESubstrateBsdfFeature::EdgeColor; } 
+	if (HasFuzz()) 				{ FeatureMask |= ESubstrateBsdfFeature::Fuzz; } 
+	if (HasSecondRoughness()) 	{ FeatureMask |= ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat; } 
+	if (HasMFPPluggedIn()) 		{ FeatureMask |= ESubstrateBsdfFeature::MFPPluggedIn; } 
+	if (HasSSS()) 				{ FeatureMask |= ESubstrateBsdfFeature::SSS; } 
 
 	FSubstrateMaterialComplexity Out;
 	Out.Reset();
-	if ((FeatureMask & ESubstrateBsdfFeature_ComplexSpecialMask) != 0)
+	if (EnumHasAnyFlags(FeatureMask,ESubstrateBsdfFeature::ComplexSpecialMask))
 	{
 		Out.bIsComplexSpecial = true;
 	}
-	else if ((FeatureMask & ESubstrateBsdfFeature_ComplexMask) != 0)
+	else if (EnumHasAnyFlags(FeatureMask,ESubstrateBsdfFeature::ComplexMask))
 	{
 		// Nothing
 	}
-	else if ((FeatureMask & ESubstrateBsdfFeature_SingleMask) != 0)
+	else if (EnumHasAnyFlags(FeatureMask,ESubstrateBsdfFeature::SingleMask))
 	{
 		Out.bIsSingle = true;
 	}
@@ -1257,15 +1257,15 @@ FSubstrateOperator* UMaterialExpressionSubstrateSlabBSDF::SubstrateGenerateMater
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, Compiler->SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
 
-	if (HasEdgeColor())			{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_EdgeColor; }
-	if (HasFuzz())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_Fuzz; }
-	if (HasSecondRoughness())	{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat; }
-	if (HasSSS())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_SSS; }
-	if (HasMFPPluggedIn())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_MFPPluggedIn; }
-	if (HasAnisotropy())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_Anisotropy; }
-	if (HasGlint())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_Glint; }
-	if (HasSpecularProfile())	{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_SpecularProfile; }
-	if (HasSSSProfile())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat; } // If a Slab has a subsurface profile, it will have haziness in order to to support the dual-specular lobe from the profile.
+	if (HasEdgeColor())			{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::EdgeColor; }
+	if (HasFuzz())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Fuzz; }
+	if (HasSecondRoughness())	{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat; }
+	if (HasSSS())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SSS; }
+	if (HasMFPPluggedIn())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::MFPPluggedIn; }
+	if (HasAnisotropy())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Anisotropy; }
+	if (HasGlint())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Glint; }
+	if (HasSpecularProfile())	{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SpecularProfile; }
+	if (HasSSSProfile())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat; } // If a Slab has a subsurface profile, it will have haziness in order to to support the dual-specular lobe from the profile.
 
 	SubstrateOperator.SubSurfaceType = SubSurfaceType;
 	SubstrateOperator.ThicknessIndex = Compiler->SubstrateThicknessStackGetThicknessIndex();
@@ -1529,7 +1529,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateSimpleClearCoatBSDF::SubstrateGe
 {
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, Compiler->SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
-	SubstrateOperator.BSDFFeatures = ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat; // This node explicitly requires simple clear coat
+	SubstrateOperator.BSDFFeatures = ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat; // This node explicitly requires simple clear coat
 	SubstrateOperator.ThicknessIndex = Compiler->SubstrateThicknessStackGetThicknessIndex();
 	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
 	return &SubstrateOperator;
@@ -2207,7 +2207,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateHairBSDF::SubstrateGenerateMater
 {
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, Compiler->SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_HAIR;
-	SubstrateOperator.BSDFFeatures = ESubstrateBsdfFeature_Hair;
+	SubstrateOperator.BSDFFeatures = ESubstrateBsdfFeature::Hair;
 	SubstrateOperator.ThicknessIndex = Compiler->SubstrateThicknessStackGetThicknessIndex();
 	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
 	return &SubstrateOperator;
@@ -2328,14 +2328,14 @@ FSubstrateOperator* UMaterialExpressionSubstrateEyeBSDF::SubstrateGenerateMateri
 {
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, Compiler->SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_EYE;
-	SubstrateOperator.BSDFFeatures = ESubstrateBsdfFeature_Eye;
+	SubstrateOperator.BSDFFeatures = ESubstrateBsdfFeature::Eye;
 	if (IrisNormal.IsConnected())
 	{
-		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_EyeIrisNormalPluggedIn;
+		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::EyeIrisNormalPluggedIn;
 	}
 	if (IrisPlaneNormal.IsConnected())
 	{
-		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_EyeIrisTangentPluggedIn;
+		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::EyeIrisTangentPluggedIn;
 	}
 
 	SubstrateOperator.ThicknessIndex = Compiler->SubstrateThicknessStackGetThicknessIndex();
@@ -4111,11 +4111,11 @@ FSubstrateOperator* UMaterialExpressionSubstrateConvertMaterialAttributes::Subst
 
 	const bool bHasAnisotropy = FMaterialAttributeDefinitionMap::IsAttributeInBitmask(CachedConnectedMaterialAttributesInputs, MP_Anisotropy);
 
-	auto AddDefaultWorstCase = [&](uint32 In)
+	auto AddDefaultWorstCase = [&](ESubstrateBsdfFeature In)
 		{
 			FSubstrateOperator& SlabOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF_LEGACY, Compiler->SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 			SlabOperator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
-			SlabOperator.BSDFFeatures = In | (bHasAnisotropy ? ESubstrateBsdfFeature_Anisotropy : ESubstrateBsdfFeature_None);
+			SlabOperator.BSDFFeatures = In | (bHasAnisotropy ? ESubstrateBsdfFeature::Anisotropy : ESubstrateBsdfFeature::None);
 			SlabOperator.ThicknessIndex = ThicknessIndex;
 
 			return &SlabOperator;
@@ -4128,9 +4128,9 @@ FSubstrateOperator* UMaterialExpressionSubstrateConvertMaterialAttributes::Subst
 	const bool bHasShadingModelFromExpression = FMaterialAttributeDefinitionMap::IsAttributeInBitmask(CachedConnectedMaterialAttributesInputs, MP_ShadingModel) || bShadingModelFromMaterialExpression; // We keep HasShadingModelFromExpression in case all shading models cannot be safely recovered from material functions.
 	if ((ShadingModels.CountShadingModels() > 1) || bHasShadingModelFromExpression)
 	{
-		uint32 Features = ESubstrateBsdfFeature_SSS | ESubstrateBsdfFeature_Fuzz;
-		if (ShadingModels.HasShadingModel(MSM_Eye)) { Features |= ESubstrateBsdfFeature_Eye; }
-		if (ShadingModels.HasShadingModel(MSM_Hair)) { Features |= ESubstrateBsdfFeature_Hair; }
+		ESubstrateBsdfFeature Features = ESubstrateBsdfFeature::SSS | ESubstrateBsdfFeature::Fuzz;
+		if (ShadingModels.HasShadingModel(MSM_Eye)) { Features |= ESubstrateBsdfFeature::Eye; }
+		if (ShadingModels.HasShadingModel(MSM_Hair)) { Features |= ESubstrateBsdfFeature::Hair; }
 		return AddDefaultWorstCase(Features);
 	}
 	else
@@ -4146,45 +4146,45 @@ FSubstrateOperator* UMaterialExpressionSubstrateConvertMaterialAttributes::Subst
 		}
 		else if (ShadingModels.HasShadingModel(MSM_DefaultLit))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_None);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::None);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_ThinTranslucent))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_None);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::None);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_SubsurfaceProfile))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_SSS);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::SSS);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_Subsurface))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_SSS);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::SSS);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_TwoSidedFoliage))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_SSS);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::SSS);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_PreintegratedSkin))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_SSS);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::SSS);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_Cloth))
 		{
-			return AddDefaultWorstCase(ESubstrateBsdfFeature_Fuzz);
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::Fuzz);
 		}
 		else if (ShadingModels.HasShadingModel(MSM_ClearCoat))
 		{
 			FSubstrateOperator& Operator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF_LEGACY, Compiler->SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 			Operator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
 			Operator.ThicknessIndex = ThicknessIndex;
-			Operator.BSDFFeatures = ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat | (bHasAnisotropy ? ESubstrateBsdfFeature_Anisotropy : ESubstrateBsdfFeature_None);
+			Operator.BSDFFeatures = ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat | (bHasAnisotropy ? ESubstrateBsdfFeature::Anisotropy : ESubstrateBsdfFeature::None);
 			return &Operator;
 		}
 		else if (ShadingModels.HasShadingModel(MSM_Hair))
 		{
 			FSubstrateOperator& Operator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF_LEGACY, Compiler->SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 			Operator.BSDFType = SUBSTRATE_BSDF_TYPE_HAIR;
-			Operator.BSDFFeatures = ESubstrateBsdfFeature_Hair;
+			Operator.BSDFFeatures = ESubstrateBsdfFeature::Hair;
 			Operator.ThicknessIndex = ThicknessIndex;
 			return &Operator;
 		}
@@ -4192,7 +4192,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateConvertMaterialAttributes::Subst
 		{
 			FSubstrateOperator& Operator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF_LEGACY, Compiler->SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 			Operator.BSDFType = SUBSTRATE_BSDF_TYPE_EYE;
-			Operator.BSDFFeatures = ESubstrateBsdfFeature_Eye;
+			Operator.BSDFFeatures = ESubstrateBsdfFeature::Eye;
 			Operator.ThicknessIndex = ThicknessIndex;
 			return &Operator;
 		}

@@ -6,6 +6,7 @@
 #include "SubstrateDefinitions.h"
 #include "Serialization/MemoryImage.h"
 
+#include "SubstrateMaterialShared.generated.h"
 
 // Structures in this files are only used a compilation result return by the compiler.
 // They are also used to present material information in the editor UI.
@@ -24,39 +25,42 @@ public:
 	LAYOUT_FIELD_EDITORONLY(uint8, GraphSharedLocalBasisIndex);
 };
 
-enum ESubstrateBsdfFeature
+UENUM()
+enum class ESubstrateBsdfFeature : uint16
 {
-	ESubstrateBsdfFeature_None                             = 0u,
-	ESubstrateBsdfFeature_SSS                              = 1u<<0u,
-	ESubstrateBsdfFeature_MFPPluggedIn                     = 1u<<1u,
-	ESubstrateBsdfFeature_EdgeColor                        = 1u<<2u,
-	ESubstrateBsdfFeature_Fuzz                             = 1u<<3u,
-	ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat = 1u<<4u,
-	ESubstrateBsdfFeature_Anisotropy                       = 1u<<5u,
-	ESubstrateBsdfFeature_Glint                            = 1u<<6u,
-	ESubstrateBsdfFeature_SpecularProfile                  = 1u<<7u,
-	ESubstrateBsdfFeature_Eye                              = 1u<<8u,
-	ESubstrateBsdfFeature_EyeIrisNormalPluggedIn           = 1u<<9u,
-	ESubstrateBsdfFeature_EyeIrisTangentPluggedIn          = 1u<<10u,
-	ESubstrateBsdfFeature_Hair                             = 1u<<11u,
+	None                             = 0u,
+	SSS                              = 1u<<0u,
+	MFPPluggedIn                     = 1u<<1u,
+	EdgeColor                        = 1u<<2u,
+	Fuzz                             = 1u<<3u,
+	SecondRoughnessOrSimpleClearCoat = 1u<<4u,
+	Anisotropy                       = 1u<<5u,
+	Glint                            = 1u<<6u,
+	SpecularProfile                  = 1u<<7u,
+	Eye                              = 1u<<8u,
+	EyeIrisNormalPluggedIn           = 1u<<9u,
+	EyeIrisTangentPluggedIn          = 1u<<10u,
+	Hair                             = 1u<<11u,
 
 	// Complexity masks
-	ESubstrateBsdfFeature_SingleMask =	
-		  ESubstrateBsdfFeature_EdgeColor
-		| ESubstrateBsdfFeature_Fuzz
-		| ESubstrateBsdfFeature_SSS
-		| ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat
-		| ESubstrateBsdfFeature_MFPPluggedIn,
+	SingleMask =	
+		  EdgeColor
+		| Fuzz
+		| SSS
+		| SecondRoughnessOrSimpleClearCoat
+		| MFPPluggedIn,
 
-	ESubstrateBsdfFeature_ComplexMask = 
-		  ESubstrateBsdfFeature_Anisotropy
-		| ESubstrateBsdfFeature_SpecularProfile
-		| ESubstrateBsdfFeature_Eye
-		| ESubstrateBsdfFeature_Hair,
+	ComplexMask = 
+		  Anisotropy
+		| SpecularProfile
+		| Eye
+		| Hair,
 
-	ESubstrateBsdfFeature_ComplexSpecialMask = 
-		  ESubstrateBsdfFeature_Glint
+	ComplexSpecialMask = 
+		  Glint
 };
+ENUM_CLASS_FLAGS(ESubstrateBsdfFeature)
+DECLARE_INTRINSIC_TYPE_LAYOUT(ESubstrateBsdfFeature);
 
 struct FSubstrateOperator
 {
@@ -82,7 +86,7 @@ public:
 	LAYOUT_FIELD_EDITORONLY(int32, BSDFIndex);		// Index in the array of BSDF if a BSDF operator
 	LAYOUT_FIELD_EDITORONLY(int32, BSDFType);
 	LAYOUT_FIELD_EDITORONLY(FSubstrateRegisteredSharedLocalBasis, BSDFRegisteredSharedLocalBasis);
-	LAYOUT_FIELD_EDITORONLY(uint32,BSDFFeatures);
+	LAYOUT_FIELD_EDITORONLY(ESubstrateBsdfFeature, BSDFFeatures);
 	LAYOUT_FIELD_EDITORONLY(uint8, SubUsage);		// Sometimes, Unlit or Weight operators are used to transport data for other meaning (e.g. Light Function or ConvertToDecal)
 	LAYOUT_FIELD_EDITORONLY(uint8, SubSurfaceType);
 
@@ -108,16 +112,7 @@ public:
 	bool Has(ESubstrateBsdfFeature In) const 
 	{ 
 	#if WITH_EDITOR
-		return (BSDFFeatures & In) != 0; 
-	#else
-		return false;
-	#endif
-	}
-
-	bool Has(uint32 In) const 
-	{ 
-	#if WITH_EDITOR
-		return (BSDFFeatures & In) != 0; 
+		return EnumHasAnyFlags(BSDFFeatures, In); 
 	#else
 		return false;
 	#endif

@@ -167,8 +167,8 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 			auto GetEyeDesc = [&Op]()
 			{
 				FString EyeDesc = TEXT("Eye");
-				const bool bIrisN = Op.Has(ESubstrateBsdfFeature_EyeIrisNormalPluggedIn);
-				const bool bIrisT = Op.Has(ESubstrateBsdfFeature_EyeIrisTangentPluggedIn);
+				const bool bIrisN = Op.Has(ESubstrateBsdfFeature::EyeIrisNormalPluggedIn);
+				const bool bIrisT = Op.Has(ESubstrateBsdfFeature::EyeIrisTangentPluggedIn);
 				if (bIrisN || bIrisT)
 				{
 					EyeDesc += TEXT("Iris");
@@ -188,16 +188,16 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 			FString BSDFDesc = OutputType == ESubstrateWidgetOutputType::Node ? 
 											 FString(TEXT("BSDF")) : 
 											 FString::Printf(TEXT("BSDF (%s%s%s%s%s%s%s%s%s%s)")
-											, Op.Has(ESubstrateBsdfFeature_EdgeColor) ? TEXT("F90 ") : TEXT("")
-											, Op.Has(ESubstrateBsdfFeature_SSS) ? TEXT("SSS ") : TEXT("")
-											, Op.Has(ESubstrateBsdfFeature_MFPPluggedIn) ? TEXT("MFP ") : TEXT("")
-											, Op.Has(ESubstrateBsdfFeature_Anisotropy) ? TEXT("Ani ") : TEXT("")
-											, Op.Has(ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat) ? TEXT("2Ro ") : TEXT("")
-											, Op.Has(ESubstrateBsdfFeature_Fuzz) ? TEXT("Fuz ") : TEXT("")
-											, Op.Has(ESubstrateBsdfFeature_Glint) ? TEXT("Gli ") : TEXT("")
-											, Op.Has(ESubstrateBsdfFeature_SpecularProfile) ? TEXT("Spc ") : TEXT("")
-											, Op.Has(ESubstrateBsdfFeature_Eye) ? *GetEyeDesc() : TEXT("")
-											, Op.Has(ESubstrateBsdfFeature_Hair) ? TEXT("Hai ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::EdgeColor) ? TEXT("F90 ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::SSS) ? TEXT("SSS ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::MFPPluggedIn) ? TEXT("MFP ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::Anisotropy) ? TEXT("Ani ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat) ? TEXT("2Ro ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::Fuzz) ? TEXT("Fuz ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::Glint) ? TEXT("Gli ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::SpecularProfile) ? TEXT("Spc ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::Eye) ? *GetEyeDesc() : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::Hair) ? TEXT("Hai ") : TEXT("")
 											);
 
 			static FString ToolTip;
@@ -223,20 +223,20 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				{
 					SubSurfaceType = EMaterialSubSurfaceType::MSS_SimpleVolume;
 				}
-				else if (!Op.Has(ESubstrateBsdfFeature_SSS))
+				else if (!Op.Has(ESubstrateBsdfFeature::SSS))
 				{
 					SubSurfaceType = EMaterialSubSurfaceType::MSS_None;
 				}
 
-				const uint32 DisplayedFeatureMask = 
-					ESubstrateBsdfFeature::ESubstrateBsdfFeature_EdgeColor |
-					ESubstrateBsdfFeature::ESubstrateBsdfFeature_Fuzz |
-					ESubstrateBsdfFeature::ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat |
-					ESubstrateBsdfFeature::ESubstrateBsdfFeature_Anisotropy |
-					ESubstrateBsdfFeature::ESubstrateBsdfFeature_Glint |
-					ESubstrateBsdfFeature::ESubstrateBsdfFeature_SpecularProfile;
+				const ESubstrateBsdfFeature DisplayedFeatureMask = 
+					ESubstrateBsdfFeature::EdgeColor |
+					ESubstrateBsdfFeature::Fuzz |
+					ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat |
+					ESubstrateBsdfFeature::Anisotropy |
+					ESubstrateBsdfFeature::Glint |
+					ESubstrateBsdfFeature::SpecularProfile;
 
-				const bool bHasFeatures = (Op.BSDFFeatures & DisplayedFeatureMask) != 0;
+				const bool bHasFeatures = EnumHasAnyFlags(Op.BSDFFeatures, DisplayedFeatureMask);
 
 				if (bHasFeatures || SubSurfaceType != EMaterialSubSurfaceType::MSS_None)
 				{
@@ -277,27 +277,27 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 							];
 						};
 
-						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_EdgeColor))
+						if (Op.Has(ESubstrateBsdfFeature::EdgeColor))
 						{
 							AddFeatureSlot(FText::FromString(TEXT("F90")));
 						}
-						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_Fuzz))
+						if (Op.Has(ESubstrateBsdfFeature::Fuzz))
 						{
 							AddFeatureSlot(FText::FromString(TEXT("Fuzz")));
 						}
-						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat))
+						if (Op.Has(ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat))
 						{
 							AddFeatureSlot(FText::FromString(TEXT("Dual Spec.")));
 						}
-						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_Anisotropy))
+						if (Op.Has(ESubstrateBsdfFeature::Anisotropy))
 						{
 							AddFeatureSlot(FText::FromString(TEXT("Aniso")));
 						}
-						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_Glint))
+						if (Op.Has(ESubstrateBsdfFeature::Glint))
 						{
 							AddFeatureSlot(FText::FromString(TEXT("Glints")));
 						}
-						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_SpecularProfile))
+						if (Op.Has(ESubstrateBsdfFeature::SpecularProfile))
 						{
 							AddFeatureSlot(FText::FromString(TEXT("Spec. Profile")));
 						}
