@@ -9,6 +9,7 @@ FSubstrateMaterialCompilationOutput::FSubstrateMaterialCompilationOutput()
 	: SubstrateMaterialType(0)
 	, SubstrateClosureCount(0)
 	, SubstrateUintPerPixel(0)
+	, SubstrateMaterialBsdfFeatures(ESubstrateBsdfFeature::None)
 #if WITH_EDITOR
 	, SubstrateMaterialDescription()
 	, SharedLocalBasesCount(0)

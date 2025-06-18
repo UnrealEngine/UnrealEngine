@@ -154,6 +154,9 @@ public:
 	/** Substrate uint per pixel, at compile time (0-255) */
 	LAYOUT_FIELD(uint8, SubstrateUintPerPixel);
 
+	/** Substrate feature used across the material (Aniso, SSS, Fuzz, ...)*/
+	LAYOUT_FIELD(ESubstrateBsdfFeature, SubstrateMaterialBsdfFeatures);
+
 	////
 	//// The following data is only needed when compiling with the editor.
 	////
