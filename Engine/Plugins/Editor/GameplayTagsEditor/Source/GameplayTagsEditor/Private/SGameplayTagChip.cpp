@@ -117,6 +117,7 @@ void SGameplayTagChip::Construct(const FArguments& InArgs)
 						[
 							SNew(STextBlock)
 							.Font(FAppStyle::GetFontStyle( TEXT("PropertyWindow.NormalFont")))
+							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 							.Text_Lambda([WeakSelf]()
 							{
 								const TSharedPtr<SGameplayTagChip> Self = WeakSelf.Pin();
