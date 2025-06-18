@@ -7203,7 +7203,7 @@ static void ConformInterfaceByName(UBlueprint* Blueprint, FBPInterfaceDescriptio
 				continue;
 			}
 
-			UFunction* InterfaceFunction = EventNode->EventReference.ResolveMember<UFunction>(CurrentInterfaceDesc.Interface);
+			UFunction* InterfaceFunction = EventNode->EventReference.ResolveMember<UFunction>(FBlueprintEditorUtils::GetMostUpToDateClass(CurrentInterfaceDesc.Interface));
 			// if the function is still ok as an event, no need to try and fix it up
 			if (UEdGraphSchema_K2::FunctionCanBePlacedAsEvent(InterfaceFunction))
 			{
