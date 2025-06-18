@@ -754,6 +754,9 @@ extern CORE_API bool IsInActualRenderingThread();
 /** @return True if called from the async loading thread if it's enabled, otherwise if called from game thread while is async loading code. */
 extern CORE_API bool (*IsInAsyncLoadingThread)();
 
+/** @return True only if called from the async loading thread if it's enabled. */
+extern CORE_API bool IsInActualLoadingThread();
+
 /** Thread used for rendering */
 UE_DEPRECATED(4.26, "Please use `GIsThreadedRendering` or `IsInActualRenderingThread()`")
 extern CORE_API FRunnableThread* GRenderingThread;

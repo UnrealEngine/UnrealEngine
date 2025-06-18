@@ -352,6 +352,11 @@ static bool IsInAsyncLoadingThreadCoreInternal()
 }
 bool(*IsInAsyncLoadingThread)() = &IsInAsyncLoadingThreadCoreInternal;
 
+CORE_API bool IsInActualLoadingThread()
+{
+	return IsInAsyncLoadingThread() && !IsInGameThread();
+}
+
 /**
  * Fake thread created when multi-threading is disabled.
  */

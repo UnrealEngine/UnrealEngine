@@ -259,7 +259,7 @@ void FDaySequenceActorPreview::ClosePreviewToolkit()
 
 void FDaySequenceActorPreview::OnBlueprintPreCompile(UBlueprint* Blueprint)
 {
-	if (IsInAsyncLoadingThread() && !IsInGameThread())
+	if (IsInActualLoadingThread())
 	{
 		return;
 	}
