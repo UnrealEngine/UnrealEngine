@@ -9,7 +9,7 @@
 
 namespace Audio
 {
-	int32 DirectProceduralRenderingCVar = 0;
+	int32 DirectProceduralRenderingCVar = 1;
 	FAutoConsoleVariableRef CVarDirectProceduralRendering(
 		TEXT("au.DirectProceduralRendering"),
 		DirectProceduralRenderingCVar,

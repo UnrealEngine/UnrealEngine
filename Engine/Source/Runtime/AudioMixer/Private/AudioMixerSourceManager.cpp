@@ -31,7 +31,7 @@
 
 // Link to "Audio" profiling category
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(AUDIOMIXERCORE_API, Audio);
-static int32 DisableParallelSourceProcessingCvar = 1;
+static int32 DisableParallelSourceProcessingCvar = 0;
 FAutoConsoleVariableRef CVarDisableParallelSourceProcessing(
 	TEXT("au.DisableParallelSourceProcessing"),
 	DisableParallelSourceProcessingCvar,
@@ -180,7 +180,7 @@ static FAutoConsoleCommand GModulationSetMaxPitchRange(
 	)
 );
 
-static int32 PerSourceResampling = 0;
+static int32 PerSourceResampling = 1;
 FAutoConsoleVariableRef CVarAudioMixerPerSourceResampling(
 	TEXT("au.PerSourceResampling"),
 	PerSourceResampling,
