@@ -27,11 +27,19 @@
 	"Plugins": [
 		{
 			"Name": "ConcertMain",
-			"Enabled": true
+			"Enabled": true,
+			"TargetDenyList": [
+				"Client",
+				"Server"
+			]
 		},
 		{
 			"Name": "SQLiteCore",
-			"Enabled": true
+			"Enabled": true,
+			"TargetDenyList": [
+				"Client",
+				"Server"
+			]
 		}
 	]
 }
