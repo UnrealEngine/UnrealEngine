@@ -8,7 +8,8 @@
 #include "TP_FirstPersonCameraManager.h"
 #include "HorrorCharacter.h"
 #include "HorrorUI.h"
-#include "../TP_FirstPerson.h"
+#include "TP_FirstPerson.h"
+#include "Widgets/Input/SVirtualJoystick.h"
 
 AHorrorPlayerController::AHorrorPlayerController()
 {
@@ -21,7 +22,7 @@ void AHorrorPlayerController::BeginPlay()
 	Super::BeginPlay();
 
 	// only spawn touch controls on local player controllers
-	if (bUseMobileControlsWidget && IsLocalPlayerController())
+	if (SVirtualJoystick::ShouldDisplayTouchInterface() && IsLocalPlayerController())
 	{
 		// spawn the mobile controls widget
 		MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
@@ -79,7 +80,7 @@ void AHorrorPlayerController::SetupInputComponent()
 			}
 
 			// only add these IMCs if we're not using mobile touch input
-			if (!bUseMobileControlsWidget)
+			if (!SVirtualJoystick::ShouldDisplayTouchInterface())
 			{
 				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
 				{

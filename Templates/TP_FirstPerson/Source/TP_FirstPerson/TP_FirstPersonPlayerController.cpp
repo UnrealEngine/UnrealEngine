@@ -8,6 +8,7 @@
 #include "TP_FirstPersonCameraManager.h"
 #include "Blueprint/UserWidget.h"
 #include "TP_FirstPerson.h"
+#include "Widgets/Input/SVirtualJoystick.h"
 
 ATP_FirstPersonPlayerController::ATP_FirstPersonPlayerController()
 {
@@ -19,8 +20,9 @@ void ATP_FirstPersonPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 
+	
 	// only spawn touch controls on local player controllers
-	if (bUseMobileControlsWidget && IsLocalPlayerController())
+	if (SVirtualJoystick::ShouldDisplayTouchInterface() && IsLocalPlayerController())
 	{
 		// spawn the mobile controls widget
 		MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
@@ -55,7 +57,7 @@ void ATP_FirstPersonPlayerController::SetupInputComponent()
 			}
 
 			// only add these IMCs if we're not using mobile touch input
-			if (!bUseMobileControlsWidget)
+			if (!SVirtualJoystick::ShouldDisplayTouchInterface())
 			{
 				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
 				{

@@ -10,6 +10,7 @@
 #include "TP_VehicleAdv.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerStart.h"
+#include "Widgets/Input/SVirtualJoystick.h"
 
 void ATP_VehicleAdvPlayerController::BeginPlay()
 {
@@ -18,7 +19,7 @@ void ATP_VehicleAdvPlayerController::BeginPlay()
 	// only spawn UI on local player controllers
 	if (IsLocalPlayerController())
 	{
-		if (bUseMobileControlsWidget)
+		if (SVirtualJoystick::ShouldDisplayTouchInterface())
 		{
 			// spawn the mobile controls widget
 			MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
@@ -67,7 +68,7 @@ void ATP_VehicleAdvPlayerController::SetupInputComponent()
 			}
 
 			// only add these IMCs if we're not using mobile touch input
-			if (!bUseMobileControlsWidget)
+			if (!SVirtualJoystick::ShouldDisplayTouchInterface())
 			{
 				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
 				{

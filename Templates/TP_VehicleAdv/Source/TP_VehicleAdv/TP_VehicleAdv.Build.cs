@@ -16,7 +16,8 @@ public class TP_VehicleAdv : ModuleRules
 			"EnhancedInput",
 			"ChaosVehicles",
 			"PhysicsCore",
-			"UMG"
+			"UMG",
+			"Slate"
 		});
 
 		PublicIncludePaths.AddRange(new string[] {
