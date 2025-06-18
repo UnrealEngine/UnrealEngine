@@ -35,7 +35,7 @@ struct FD3D12ResourceInitConfig
 	bool operator==(const FD3D12ResourceInitConfig& InOther) const
 	{
 		return HeapType == InOther.HeapType &&
-			HeapFlags && InOther.HeapFlags &&
+			HeapFlags == InOther.HeapFlags &&
 			ResourceFlags == InOther.ResourceFlags &&
 			InitialResourceState == InOther.InitialResourceState;
 	}
