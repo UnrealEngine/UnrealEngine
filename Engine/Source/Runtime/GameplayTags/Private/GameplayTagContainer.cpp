@@ -980,6 +980,7 @@ bool FGameplayTagContainer::Serialize(FStructuredArchive::FSlot Slot)
 FString FGameplayTagContainer::ToString() const
 {
 	FString ExportString;
+	ExportString.Reserve(2048);
 	FGameplayTagContainer::StaticStruct()->ExportText(ExportString, this, this, nullptr, 0, nullptr);
 
 	return ExportString;
