@@ -62,7 +62,7 @@ uint4 InSourcePixelOffsets[4];  // For each channel, offset to add to the pixel'
 uint2 InSubsectionPixelOffset; // Offset of the subsection currently being rendered
 uint InIsAdditive; // = 1 if some channels of this texture have been packed in a previous draw, 0 otherwise
 
-Texture2DArray<float2> InSourceWeightmaps; // Source, single-channel (we don't care about the alpha flags at this point), texture to pack
+Texture2DArray<float4> InSourceWeightmaps; // Source, single-channel (we don't care about the alpha flags at this point), texture to pack
 Texture2D<float4> InWeightmapBeingPacked; // The weightmap being packed, in case the packing operation is additive, i.e. it occurs across multiple draws (contains the channels that have previously been packed)
 #endif // PACK_WEIGHTMAP
 
