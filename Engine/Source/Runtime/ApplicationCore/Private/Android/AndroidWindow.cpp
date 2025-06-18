@@ -162,8 +162,7 @@ void FAndroidWindow::SetOSWindowHandle(void* InWindow)
 static bool GAndroidIsPortrait = false;
 static EDeviceScreenOrientation GDeviceScreenOrientation = EDeviceScreenOrientation::Unknown;
 static int GAndroidDepthBufferPreference = 0;
-static FVector4 GAndroidPortraitSafezone = FVector4(-1.0f, -1.0f, -1.0f, -1.0f);
-static FVector4 GAndroidLandscapeSafezone = FVector4(-1.0f, -1.0f, -1.0f, -1.0f);
+static FVector4 GAndroidPortraitSafezone(-1.0f, -1.0f, -1.0f, -1.0f), GAndroidLandscapeSafezone(-1.0f, -1.0f, -1.0f, -1.0f), *GAndroidLastSafezone = nullptr;
 #if USE_ANDROID_JNI
 JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetWindowInfo(JNIEnv* jenv, jobject thiz, jboolean bIsPortrait, jint DepthBufferPreference, jint PropagateAlpha)
 {
@@ -190,22 +189,17 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetSurfaceViewInfo(
 
 JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetSafezoneInfo(JNIEnv* jenv, jobject thiz, jboolean bIsPortrait, jfloat left, jfloat top, jfloat right, jfloat bottom)
 {
-	if (bIsPortrait)
-	{
-		GAndroidPortraitSafezone.X = left;
-		GAndroidPortraitSafezone.Y = top;
-		GAndroidPortraitSafezone.Z = right;
-		GAndroidPortraitSafezone.W = bottom;
-	}
-	else
-	{
-		GAndroidLandscapeSafezone.X = left;
-		GAndroidLandscapeSafezone.Y = top;
-		GAndroidLandscapeSafezone.Z = right;
-		GAndroidLandscapeSafezone.W = bottom;
-	}
+	FVector4 NewSafezone(left, top, right, bottom);
+	FVector4& TargetSafezone = bIsPortrait ? GAndroidPortraitSafezone : GAndroidLandscapeSafezone;
+	bool SafezoneUpdated = TargetSafezone != NewSafezone || GAndroidLastSafezone != &TargetSafezone;
+	GAndroidLastSafezone = &TargetSafezone;
+	TargetSafezone = NewSafezone;
+	
 #if USE_ANDROID_EVENTS
-	FAppEventManager::GetInstance()->EnqueueAppEvent(APP_EVENT_STATE_SAFE_ZONE_UPDATED);
+	if( SafezoneUpdated )
+	{
+		FAppEventManager::GetInstance()->EnqueueAppEvent(APP_EVENT_STATE_SAFE_ZONE_UPDATED);
+	}
 #endif
 	UE_LOG(LogAndroid, Log, TEXT("nativeSetSafezoneInfo bIsPortrait=%d, left=%f, top=%f, right=%f, bottom=%f"), bIsPortrait ? 1 : 0, left, top, right, bottom);
 }

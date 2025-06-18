@@ -148,6 +148,7 @@ import android.media.AudioManager;
 import android.util.DisplayMetrics;
 
 import android.view.DisplayCutout;
+import android.view.RoundedCorner;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.Gravity;
@@ -279,7 +280,7 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 
 	private Rect safezone = new Rect(0, 0, 0, 0);
 	private RectF safezoneF = new RectF(0.0f, 0.0f, 0.0f, 0.0f);
-
+	
 	private final float[] rotationMatrix = new float[9];
 	private final float[] orientationAngles = new float[3];
 
@@ -527,6 +528,8 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	
 	private boolean SplashScreenLaunch = false;
 	private boolean UseDisplayCutout = false;
+	private enum RoundedEdgeSafeZoneDirection { None, Horizontal, Vertical, Both };
+	private RoundedEdgeSafeZoneDirection RoundedEdgeSafeZone = RoundedEdgeSafeZoneDirection.None;
 	private boolean ShouldHideUI = false;
 
 	/** Whether this application is for distribution */
@@ -4429,6 +4432,16 @@ Trace.endSection();
 				}
 			}
 
+			if (bundle.containsKey("com.epicgames.unreal.GameActivity.RoundedEdgeSafeZone"))
+			{
+				RoundedEdgeSafeZone = RoundedEdgeSafeZoneDirection.valueOf( bundle.getString("com.epicgames.unreal.GameActivity.RoundedEdgeSafeZone") );
+				Log.debug( "RoundedEdgeSafeZone set to " + RoundedEdgeSafeZone);
+			}
+			else
+			{
+				Log.debug( "RoundedEdgeSafeZone not found. Leaving as " + RoundedEdgeSafeZone);
+			}
+
 			if (bundle.containsKey("com.epicgames.unreal.GameActivity.bPublicLogFiles"))
             {
                 PublicLogFiles = bundle.getBoolean("com.epicgames.unreal.GameActivity.bPublicLogFiles");
@@ -4690,7 +4703,7 @@ Trace.beginSection("UI Building");
 
 			mainDecorView = getWindow().getDecorView();
 			mainDecorViewRect = new Rect();
-		
+
 			// check for display cutouts to set safe zone
 			View mainRootView = mainDecorView.findViewById(android.R.id.content).getRootView();
 			if (Build.VERSION.SDK_INT > 19)
@@ -4698,28 +4711,19 @@ Trace.beginSection("UI Building");
 				mainRootView.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
 					@Override
        				public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+						safezone.set(0,0,0,0);
+		
 						if (Build.VERSION.SDK_INT >= 28)
 						{
 							DisplayCutout cutout = insets.getDisplayCutout();
+				
 							if (cutout != null)
 							{
-								Rect fullViewRect = new Rect();
-								mainDecorView.getDrawingRect( mainDecorViewRect );
-
-								android.view.Display display = getWindowManager().getDefaultDisplay();
-								android.graphics.Point displaySize = new android.graphics.Point();
-								display.getRealSize(displaySize);
-
-								// store safezone independent of resolution
-								float invX = 1.0f / (displaySize.x != 0.0f ? displaySize.x : 1.0f);
-								float invY = 1.0f / (displaySize.y != 0.0f ? displaySize.y : 1.0f);
-								safezoneF.left = (safezone.left = cutout.getSafeInsetLeft()) * invX;
-								safezoneF.top = (safezone.top = cutout.getSafeInsetTop()) * invY;
-								safezoneF.right = (safezone.right = cutout.getSafeInsetRight()) * invX;
-								safezoneF.bottom = (safezone.bottom = cutout.getSafeInsetBottom()) *invY;
-								nativeSetSafezoneInfo(displaySize.y > displaySize.x, safezoneF.left, safezoneF.top, safezoneF.right, safezoneF.bottom);
-
-								//Log.debug("FullViewRect: " + fullViewRect.toString());	
+								safezone.left = cutout.getSafeInsetLeft();
+								safezone.top = cutout.getSafeInsetTop();
+								safezone.right = cutout.getSafeInsetRight();
+								safezone.bottom = cutout.getSafeInsetBottom();
+								
 								//Log.debug("DisplayCutout: " + cutout.toString());
 								//Log.debug("SafeTop: " + cutout.getSafeInsetTop());
 								//Log.debug("SafeBottom: " + cutout.getSafeInsetBottom());
@@ -4731,11 +4735,45 @@ Trace.beginSection("UI Building");
 								//	Log.debug("Rect: " + r.toString());
 								//}
 							}
+					
+							if (Build.VERSION.SDK_INT >= 31 && RoundedEdgeSafeZone != RoundedEdgeSafeZoneDirection.None)
+							{
+								final RoundedCorner topLeft = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT);
+								final RoundedCorner bottomRight = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT);
+								
+								if (topLeft != null && bottomRight != null)
+								{
+									float bothMult = RoundedEdgeSafeZone == RoundedEdgeSafeZoneDirection.Both ? 0.5f : 0.0f; 
+									float horizMult = RoundedEdgeSafeZone == RoundedEdgeSafeZoneDirection.Horizontal ? 1.0f : bothMult;
+									float vertMult = RoundedEdgeSafeZone == RoundedEdgeSafeZoneDirection.Vertical ? 1.0f : bothMult;
+									int leftInset = (int)(horizMult * topLeft.getRadius());
+									int topInset = (int)(vertMult * topLeft.getRadius());
+									int rightInset = (int)(horizMult * bottomRight.getRadius());
+									int bottomInset = (int)(vertMult * bottomRight.getRadius());
+									
+									safezone.set( Math.max( safezone.left, leftInset ), Math.max( safezone.top, topInset ), Math.max( safezone.right, rightInset ), Math.max( safezone.bottom, bottomInset ) );
+								}
+							}
 						}
+				
+						// store safezone independent of resolution
+						android.graphics.Point displaySize = new android.graphics.Point();
+						displaySize.set( mainDecorViewRect.right - mainDecorViewRect.left, mainDecorViewRect.bottom - mainDecorViewRect.top );
+						if (displaySize.x == 0 || displaySize.y == 0)
+						{
+							android.view.Display display = getWindowManager().getDefaultDisplay();
+							display.getRealSize(displaySize);
+						}
+						float invX = 1.0f / displaySize.x;
+						float invY = 1.0f / displaySize.y;
+						safezoneF.set(safezone.left * invX, safezone.top * invY, safezone.right * invX, safezone.bottom * invY);
+						nativeSetSafezoneInfo(displaySize.y > displaySize.x, safezoneF.left, safezoneF.top, safezoneF.right, safezoneF.bottom);
+
 						return insets;
 					}
 				});
 			}
+			
 		
 			createVirtualKeyboardInput();
 		
@@ -4831,6 +4869,8 @@ Trace.beginSection("UI Building");
 							AndroidThunkJava_ResizeKeyboard(false, keyboardRect, visibleRect);
 						}
         			}
+        			
+        			mainView.requestApplyInsets();
         		}
 			});
 		}

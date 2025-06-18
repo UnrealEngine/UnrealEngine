@@ -45,6 +45,19 @@ namespace EAndroidScreenOrientation
 	};
 }
 
+/** Rounded edge safe zone preferences */
+UENUM()
+namespace EAndroidRoundedEdgeSafeZoneDirection
+{
+	enum Type : int
+	{
+		None,
+		Horizontal,
+		Vertical,
+		Both
+	};
+}
+
 /** Depth buffer precision preferences */
 UENUM()
 namespace EAndroidDepthBufferPreference
@@ -291,6 +304,10 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "APK Packaging", Meta = (DisplayName = "Use display cutout region?"))
 	bool bUseDisplayCutout;
 
+	// Enables limiting safe zone away from rounded edges on Android 12+
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = "APK Packaging", Meta = (DisplayName = "Limit safe zone to screen rounded edges."))
+	TEnumAsByte<EAndroidRoundedEdgeSafeZoneDirection::Type> RoundedEdgeSafeZone;
+	
 	// Allow resizing of the window on Android devices with splitscreen
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "APK Packaging", Meta = (DisplayName = "Allow splitscreen resizing?"))
 	bool bAllowResizing;
