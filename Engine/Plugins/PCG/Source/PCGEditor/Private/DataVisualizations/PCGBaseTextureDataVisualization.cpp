@@ -94,24 +94,23 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 
 		static const FTransform MeshTransform(FRotator(0.0, -90.0, 0.0), FVector::ZeroVector, FVector::OneVector);
 		InOutParams.Scene->AddComponent(MeshComponent, MeshTransform);
+
+		// @todo_pcg: These settings should all be exposed through InOutParams. Textures should probably have their own preview scene profile that gets selected automatically.
 		InOutParams.Scene->SetFloorVisibility(false);
 		InOutParams.Scene->SetEnvironmentVisibility(false);
 		InOutParams.EditorViewportClient->SetViewportType(ELevelViewportType::LVT_OrthoTop);
 		InOutParams.EditorViewportClient->SetViewMode(EViewModeIndex::VMI_Unlit);
-		InOutParams.EditorViewportClient->SetViewLocation(FVector::UpVector);
 
 		const FIntPoint ViewportSize = InOutParams.EditorViewportClient->Viewport->GetSizeXY();
 
 		if (ViewportSize.X > 0 && ViewportSize.Y > 0)
 		{
 			// Bounds will be updated already by SetStaticMesh() call.
-			const FBoxSphereBounds Bounds = MeshComponent->Bounds;
+			InOutParams.FocusBounds = MeshComponent->Bounds;
 
 			// Fit the orthographic zoom to the mesh. 0.8f is chosen arbitrarily to add some padding around the mesh.
-			const float MeshUnitsPerPixel = FMath::Max(Bounds.BoxExtent.X / ViewportSize.X, Bounds.BoxExtent.Y / ViewportSize.Y) * 2.0f;
-			const float OrthoZoom = FMath::Clamp(MeshUnitsPerPixel * DEFAULT_ORTHOZOOM * 0.8f, MIN_ORTHOZOOM, MAX_ORTHOZOOM);
-
-			InOutParams.EditorViewportClient->SetOrthoZoom(OrthoZoom);
+			const float MeshUnitsPerPixel = FMath::Max(InOutParams.FocusBounds.BoxExtent.X / ViewportSize.X, InOutParams.FocusBounds.BoxExtent.Y / ViewportSize.Y) * 2.0f;
+			InOutParams.FocusOrthoZoom = FMath::Clamp(MeshUnitsPerPixel * DEFAULT_ORTHOZOOM * 0.8f, MIN_ORTHOZOOM, MAX_ORTHOZOOM);
 		}
 	};
 }

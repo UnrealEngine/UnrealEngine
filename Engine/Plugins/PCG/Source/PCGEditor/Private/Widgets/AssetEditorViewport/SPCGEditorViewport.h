@@ -40,14 +40,25 @@ protected:
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
+	virtual void BindCommands() override;
+	virtual void OnFocusViewportToSelection() override;
 	//~ End SEditorViewport Interface
 
 	void ReleaseManagedResources();
 
-private:
+	void ToggleAutoFocusViewport();
+	bool IsAutoFocusViewportChecked() const;
+
+protected:
 	TSharedPtr<FPCGEditorViewportClient> EditorViewportClient = nullptr;
 	TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene = nullptr;
 
 	/** Objects used by the scene. Must be managed for GC. */
 	TArray<TObjectPtr<UObject>> ManagedResources;
+
+	/** Used when focusing the data viewport to the visualization. */
+	FBoxSphereBounds FocusBounds = FBoxSphereBounds(EForceInit::ForceInit);
+
+	/** Used when focusing the data viewport to the visualization for orthographic views. */
+	float FocusOrthoZoom = DEFAULT_ORTHOZOOM;
 };

@@ -164,15 +164,7 @@ FPCGSetupSceneFunc IPCGSplineDataVisualization::GetViewportSetupFunc(const UPCGD
 
 		InOutParams.ManagedResources.Add(SplineComponent);
 		InOutParams.Scene->AddComponent(SplineComponent, SplineComponent->GetComponentToWorld());
-
-		FBoxSphereBounds Bounds = SplineComponent->CalcBounds(SplineComponent->GetComponentToWorld());
-
-		InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
-
-		if (Bounds.SphereRadius > 0.0f)
-		{
-			InOutParams.EditorViewportClient->SetViewLocationForOrbiting(Bounds.Origin, Bounds.SphereRadius * 2.0f);
-		}
+		InOutParams.FocusBounds = SplineComponent->CalcBounds(SplineComponent->GetComponentToWorld());
 	};
 }
 

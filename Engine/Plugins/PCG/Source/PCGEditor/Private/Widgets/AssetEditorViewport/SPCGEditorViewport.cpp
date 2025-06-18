@@ -2,6 +2,10 @@
 
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 
+#include "PCGEditorCommands.h"
+#include "PCGEditorSettings.h"
+#include "Widgets/AssetEditorViewport/PCGEditorViewportToolbarSections.h"
+
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
 #include "AssetViewerSettings.h"
@@ -127,9 +131,6 @@ void FPCGEditorViewportClient::Reset()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorViewportClient::Reset);
 
 	SetViewportType(ELevelViewportType::LVT_Perspective);
-	SetViewLocation(PCGEditorViewportConstants::DefaultViewLocation);
-	SetViewRotation(PCGEditorViewportConstants::DefaultViewRotation);
-	SetViewLocationForOrbiting(PCGEditorViewportConstants::DefaultViewLocation, PCGEditorViewportConstants::DefaultOrbitDistance);
 
 	Invalidate();
 }
@@ -187,6 +188,13 @@ void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const F
 		SetupFunc(SceneSetupParams);
 
 		ManagedResources = MoveTemp(SceneSetupParams.ManagedResources);
+		FocusBounds = MoveTemp(SceneSetupParams.FocusBounds);
+		FocusOrthoZoom = SceneSetupParams.FocusOrthoZoom;
+
+		if (IsAutoFocusViewportChecked())
+		{
+			OnFocusViewportToSelection();
+		}
 
 		EditorViewportClient->Invalidate();
 	}
@@ -213,6 +221,14 @@ void SPCGEditorViewport::ResetScene()
 	}
 
 	ReleaseManagedResources();
+
+	FocusBounds = FBoxSphereBounds(EForceInit::ForceInit);
+	FocusOrthoZoom = DEFAULT_ORTHOZOOM;
+
+	if (IsAutoFocusViewportChecked())
+	{
+		OnFocusViewportToSelection();
+	}
 }
 
 TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()
@@ -250,7 +266,12 @@ TSharedPtr<SWidget> SPCGEditorViewport::BuildViewportToolbar()
 		RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 		RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
 		RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
-		UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings("PCG.ViewportToolbar.AssetViewerProfile");
+		UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(
+			"PCG.ViewportToolbar.AssetViewerProfile",
+			UE::AdvancedPreviewScene::Menus::FSettingsOptions().ShowToggleGrid(false)
+		);
+
+		RightSection.AddEntry(UE::PCGEditor::CreatePCGViewportSubmenu());
 	}
 
 	FToolMenuContext Context;
@@ -269,6 +290,36 @@ TSharedPtr<IPreviewProfileController> SPCGEditorViewport::CreatePreviewProfileCo
 	return MakeShared<FPreviewProfileController>();
 }
 
+void SPCGEditorViewport::BindCommands()
+{
+	SAssetEditorViewport::BindCommands();
+
+	const FPCGEditorCommands& Commands = FPCGEditorCommands::Get();
+
+	CommandList->MapAction(
+		Commands.AutoFocusViewport,
+		FExecuteAction::CreateSP(this, &SPCGEditorViewport::ToggleAutoFocusViewport),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SPCGEditorViewport::IsAutoFocusViewportChecked));
+}
+
+void SPCGEditorViewport::OnFocusViewportToSelection()
+{
+	check(EditorViewportClient.IsValid());
+
+	if (FocusBounds != FBoxSphereBounds(EForceInit::ForceInit))
+	{
+		// In some cases the focus is a little bit too close, so expanding the bounds slightly is helpful.
+		const FBoxSphereBounds ExpandedFocusBounds = FocusBounds.ExpandBy(FocusBounds.SphereRadius * 0.1f);
+		EditorViewportClient->FocusViewportOnBox(ExpandedFocusBounds.GetBox());
+
+		if (EditorViewportClient->IsOrtho())
+		{
+			EditorViewportClient->SetOrthoZoom(FocusOrthoZoom);
+		}
+	}
+}
+
 void SPCGEditorViewport::ReleaseManagedResources()
 {
 	ManagedResources.Empty();
@@ -277,4 +328,15 @@ void SPCGEditorViewport::ReleaseManagedResources()
 void SPCGEditorViewport::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(ManagedResources);
+}
+
+void SPCGEditorViewport::ToggleAutoFocusViewport()
+{
+	UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
+	PCGEditorSettings->bAutoFocusViewport = !PCGEditorSettings->bAutoFocusViewport;
+}
+
+bool SPCGEditorViewport::IsAutoFocusViewportChecked() const
+{
+	return GetDefault<UPCGEditorSettings>()->bAutoFocusViewport;
 }

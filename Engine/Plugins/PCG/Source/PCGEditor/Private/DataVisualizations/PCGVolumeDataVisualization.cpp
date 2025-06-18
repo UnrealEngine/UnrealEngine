@@ -97,15 +97,7 @@ FPCGSetupSceneFunc FPCGPrimitiveDataVisualization::GetViewportSetupFunc(const UP
 			}
 		}
 
-		if (bHasBounds)
-		{
-			InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
-
-			if (Bounds.SphereRadius > 0.0f)
-			{
-				InOutParams.EditorViewportClient->SetViewLocationForOrbiting(Bounds.Origin, Bounds.SphereRadius * 2.0f);
-			}
-		}
+		InOutParams.FocusBounds = Bounds;
 	};
 }
 

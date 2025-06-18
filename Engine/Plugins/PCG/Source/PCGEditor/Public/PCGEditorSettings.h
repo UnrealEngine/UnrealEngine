@@ -282,6 +282,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Graph UI")
 	bool bShowNodeDeterminismActionsRightClickContext = true;
 
+	/** When inspection updates the viewport will re-focus to the data. */
+	UPROPERTY(EditAnywhere, config, Category = "Viewport")
+	bool bAutoFocusViewport = true;
+
 	// Begin deprecated properties
 	UE_DEPRECATED(5.6, "bEnableNavigateToNativeNodes has been replaced by NodeDoubleClickAction.")
 	UPROPERTY()

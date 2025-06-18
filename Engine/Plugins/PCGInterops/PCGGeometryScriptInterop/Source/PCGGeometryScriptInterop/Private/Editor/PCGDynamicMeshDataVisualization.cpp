@@ -61,15 +61,7 @@ FPCGSetupSceneFunc FPCGDynamicMeshDataVisualization::GetViewportSetupFunc(const 
 		}
 
 		InOutParams.Scene->AddComponent(DynamicMeshComponent, FTransform::Identity);
-
-		const FBoxSphereBounds Bounds = DynamicMeshComponent->CalcLocalBounds();
-
-		InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
-
-		if (Bounds.SphereRadius > 0.0f)
-		{
-			InOutParams.EditorViewportClient->SetViewLocationForOrbiting(Bounds.Origin, Bounds.SphereRadius * 2.0f);
-		}
+		InOutParams.FocusBounds = DynamicMeshComponent->CalcLocalBounds();
 	};
 }
 

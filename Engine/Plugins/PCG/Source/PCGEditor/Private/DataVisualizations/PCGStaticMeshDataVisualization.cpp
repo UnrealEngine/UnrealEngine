@@ -57,13 +57,6 @@ FPCGSetupSceneFunc IPCGStaticMeshDataVisualization::GetViewportSetupFunc(const U
 		MeshComponent->SetStaticMesh(StaticMesh);
 
 		// Bounds will be updated already by SetStaticMesh() call.
-		const FBoxSphereBounds Bounds = MeshComponent->Bounds;
-
-		InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
-
-		if (Bounds.SphereRadius > 0.0f)
-		{
-			InOutParams.EditorViewportClient->SetViewLocationForOrbiting(Bounds.Origin, Bounds.SphereRadius * 2.0f);
-		}
+		InOutParams.FocusBounds = MeshComponent->Bounds;
 	};
 }

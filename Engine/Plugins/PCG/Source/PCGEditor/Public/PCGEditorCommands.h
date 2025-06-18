@@ -42,6 +42,7 @@ public:
 	TSharedPtr<FUICommandInfo> SelectNamedRerouteUsages;
 	TSharedPtr<FUICommandInfo> SelectNamedRerouteDeclaration;
 	TSharedPtr<FUICommandInfo> JumpToSource;
+	TSharedPtr<FUICommandInfo> AutoFocusViewport;
 };
 
 struct FPCGSpawnNodeCommandInfo

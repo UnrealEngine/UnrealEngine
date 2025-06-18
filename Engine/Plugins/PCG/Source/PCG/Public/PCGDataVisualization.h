@@ -7,6 +7,8 @@
 #include "Metadata/PCGMetadataCommon.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 
+#include "EngineDefines.h"
+
 #if WITH_EDITOR
 class AActor;
 class UPCGData;
@@ -27,6 +29,12 @@ struct FPCGSceneSetupParams
 
 	/** Any UObjects created during scene setup should be tracked here to be kept visible for GC. */
 	TArray<TObjectPtr<UObject>> ManagedResources;
+
+	/** Used when focusing the data viewport to the visualization. */
+	FBoxSphereBounds FocusBounds = FBoxSphereBounds(EForceInit::ForceInit);
+
+	/** Used when focusing the data viewport to the visualization for orthographic views. */
+	float FocusOrthoZoom = DEFAULT_ORTHOZOOM;
 };
 
 using FPCGSetupSceneFunc = TFunction<void(FPCGSceneSetupParams& InOutParams)>;
