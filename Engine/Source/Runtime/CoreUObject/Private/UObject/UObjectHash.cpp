@@ -826,8 +826,7 @@ public:
 		if (!(IsGarbageCollectingAndLockingUObjectHashTables() && IsInGameThread()))
 		{
 			Tables = &InTables;
-			UE_AUTORTFM_OPEN{ InTables.Lock(); };
-			AutoRTFM::PushOnAbortHandler(this, [this](){ if (this->Tables){ this->Tables->Unlock(); }});
+			InTables.Lock();
 		}
 		else
 		{
@@ -842,8 +841,7 @@ public:
 #if THREADSAFE_UOBJECTS
 		if (Tables)
 		{
-			UE_AUTORTFM_OPEN{ Tables->Unlock(); };
-			AutoRTFM::PopOnAbortHandler(this);
+			Tables->Unlock();
 		}
 #endif
 	}
