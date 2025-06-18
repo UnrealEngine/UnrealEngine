@@ -781,6 +781,16 @@ public:
 
 		TocFilePath = ContainerPathAndBaseFileName + TEXT(".utoc");
 		
+		FString PakChunkName = FPaths::GetBaseFilename(ContainerPathAndBaseFileName);
+
+		const uint64* MaxPartitionSizeOverrideValue = WriterContext->WriterSettings.MaxPartitionSizeOverride.Find(PakChunkName);
+		MaxPartitionSize =  MaxPartitionSizeOverrideValue ? *MaxPartitionSizeOverrideValue : WriterContext->WriterSettings.MaxPartitionSize;
+
+		if (MaxPartitionSize > 0)
+		{
+			UE_LOG(LogIoStore, Display, TEXT("FIoStoreWriter: using a max partition size of %llu bytes for %s"), MaxPartitionSize, *PakChunkName);
+		}
+
 		IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
 		Ipf.CreateDirectoryTree(*FPaths::GetPath(TocFilePath));
 
@@ -1284,7 +1294,7 @@ public:
 				ContainerSettings.IsEncrypted() ? ContainerSettings.EncryptionKey : FAES::FAESKey());
 		}
 
-		TIoStatusOr<uint64> TocSize = FIoStoreTocResource::Write(*TocFilePath, TocResource, static_cast<uint32>(WriterSettings.CompressionBlockSize), WriterSettings.MaxPartitionSize, ContainerSettings);
+		TIoStatusOr<uint64> TocSize = FIoStoreTocResource::Write(*TocFilePath, TocResource, static_cast<uint32>(WriterSettings.CompressionBlockSize), MaxPartitionSize, ContainerSettings);
 		checkf(TocSize.IsOk(), TEXT("FIoStoreTocResource::Write failed with error %s"), *TocSize.Status().ToString());
 		
 		Result.ContainerId = ContainerSettings.ContainerId;
@@ -1905,7 +1915,7 @@ private:
 		const FIoStoreWriterSettings& WriterSettings = WriterContext->WriterSettings;
 		bHasMemoryMappedEntry |= Entry->Options.bIsMemoryMapped;
 		const uint64 ChunkAlignment = Entry->Options.bIsMemoryMapped ? WriterSettings.MemoryMappingAlignment : 0;
-		const uint64 PartitionSizeLimit = WriterSettings.MaxPartitionSize > 0 ? WriterSettings.MaxPartitionSize : MAX_uint64;
+		const uint64 PartitionSizeLimit = MaxPartitionSize > 0 ? MaxPartitionSize : MAX_uint64;
 		checkf(Entry->DiskSize <= PartitionSizeLimit, TEXT("Chunk is too large, increase max partition size!"));
 		for (;;)
 		{
@@ -1968,7 +1978,7 @@ private:
 		for (const FChunkBlock& ChunkBlock : Entry->ChunkBlocks)
 		{
 			FIoStoreTocCompressedBlockEntry& BlockEntry = TocBuilder.AddCompressionBlockEntry();
-			BlockEntry.SetOffset(TargetPartition->Index * WriterSettings.MaxPartitionSize + TargetPartition->Offset + OffsetInChunk);
+			BlockEntry.SetOffset(TargetPartition->Index * MaxPartitionSize + TargetPartition->Offset + OffsetInChunk);
 			OffsetInChunk += ChunkBlock.DiskSize;
 			BlockEntry.SetCompressedSize(uint32(ChunkBlock.CompressedSize));
 			BlockEntry.SetUncompressedSize(uint32(ChunkBlock.UncompressedSize));
@@ -2059,6 +2069,7 @@ private:
 	uint64						TotalPaddingSize = 0;
 	uint64						UncompressedContainerSize = 0; // this is the size the container would be if it were uncompressed.
 	uint64						CompressedContainerSize = 0; // this is the size of the container with the given compression (which may be none).
+	uint64 						MaxPartitionSize = 0;
 	int32						CurrentPartitionIndex = 0;
 	bool						bHasMemoryMappedEntry = false;
 	bool						bHasFlushed = false;

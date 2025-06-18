@@ -22,6 +22,7 @@ struct FIoStoreWriterSettings
 	int32 CompressionMinSizeToConsiderDDC = 0;
 	uint64 MemoryMappingAlignment = 0;
 	uint64 MaxPartitionSize = 0;
+	TMap<FString, uint64> MaxPartitionSizeOverride;
 	bool bEnableFileRegions = false;
 	bool bCompressionEnableDDC = false;
 	bool bValidateChunkHashes = false;

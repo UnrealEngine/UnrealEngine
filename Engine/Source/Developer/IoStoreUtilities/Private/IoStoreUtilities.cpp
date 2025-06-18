@@ -9337,6 +9337,47 @@ static bool ParseOrderFileArguments(FIoStoreArguments& Arguments)
 	return true;
 }
 
+static TMap<FString, uint64> GetMaxIoStorePartitionSizeOverride(TConstArrayView<FString> MaxIoStorePartitionSizeOverrideMB)
+{
+	TMap<FString, uint64> MaxPartitionSizeOverrideMap;
+	for (const FString& ConfigString : MaxIoStorePartitionSizeOverrideMB)
+	{
+		FStringView ConfigStringView(ConfigString);
+		ConfigStringView = ConfigStringView.TrimStartAndEnd();
+		if (ConfigStringView.IsEmpty() || ConfigStringView[0] != TEXT('(') || ConfigStringView[ConfigStringView.Len() - 1] != TEXT(')'))
+		{
+			continue;
+		}
+		ConfigStringView.RemovePrefix(1);
+		ConfigStringView.RemoveSuffix(1);
+
+		TArray<FStringView> ConfigStringArrayNameSize;
+		UE::String::ParseTokens(ConfigStringView, TEXTVIEW(","), [&](FStringView Element)
+		{
+			ConfigStringArrayNameSize.Add(Element);
+		});
+
+		if (ConfigStringArrayNameSize.Num() != 2 || ConfigStringArrayNameSize[0].Len() == 0 || ConfigStringArrayNameSize[1].Len() == 0)
+		{
+			continue;
+		}
+
+		const TCHAR* ConfigSizeStringViewEnd = ConfigStringArrayNameSize[1].GetData();
+		uint64 ConfigSize = FCString::Strtoui64(ConfigStringArrayNameSize[1].GetData(), (TCHAR**)&ConfigSizeStringViewEnd, 10);
+
+		if (ConfigSizeStringViewEnd == ConfigStringArrayNameSize[1].GetData())
+		{
+			continue;
+		}
+
+		ConfigSize = ConfigSize << 20; // MiB to bytes
+
+		MaxPartitionSizeOverrideMap.Add(FString(ConfigStringArrayNameSize[0]), ConfigSize);
+	}
+
+	return MaxPartitionSizeOverrideMap;
+}
+
 bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWriterSettings& WriterSettings)
 {
 	IOSTORE_CPU_SCOPE(ParseContainerGenerationArguments);
@@ -9450,6 +9491,12 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		WriterSettings.MaxPartitionSize = MaxPartitionSize;
 	}
 
+	TArray<FString> MaxIoStorePartitionSizeOverrideMB;
+	if (GConfig->GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("MaxIoStorePartitionSizeOverrideMB"), MaxIoStorePartitionSizeOverrideMB, GGameIni))
+	{
+		WriterSettings.MaxPartitionSizeOverride = GetMaxIoStorePartitionSizeOverride(MaxIoStorePartitionSizeOverrideMB);
+	}
+
 	int32 CompressionMinBytesSaved = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-compressionMinBytesSaved="), CompressionMinBytesSaved))
 	{
@@ -9482,6 +9529,11 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 	UE_LOG(LogIoStore, Display, TEXT("Using compression min bytes saved '%d'"), WriterSettings.CompressionMinBytesSaved);
 	UE_LOG(LogIoStore, Display, TEXT("Using compression min percent saved '%d'"), WriterSettings.CompressionMinPercentSaved);
 	UE_LOG(LogIoStore, Display, TEXT("Using max partition size '%lld'"), WriterSettings.MaxPartitionSize);
+	for (const TPair<FString, uint64>& MaxPartitionSizeOverrideIter : WriterSettings.MaxPartitionSizeOverride)
+	{
+		UE_LOG(LogIoStore, Display, TEXT("Using max partition size override %s -> '%lld'"), *MaxPartitionSizeOverrideIter.Key, MaxPartitionSizeOverrideIter.Value);
+	}
+
 	if (WriterSettings.bCompressionEnableDDC)
 	{
 		UE_LOG(LogIoStore, Display, TEXT("Using DDC for compression with min size '%d'"), WriterSettings.CompressionMinSizeToConsiderDDC);
