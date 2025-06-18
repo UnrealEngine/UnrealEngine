@@ -15,6 +15,9 @@ namespace PCGDataVisualizationConstants
 
 	/** Labels of the columns. */
 	const FText TEXT_Index = LOCTEXT("Index", "$Index");
+
+	/** Text to flag an attribute as being full-width allocated, instead of representing the range of elements with a single value. */
+	const FText TEXT_ConstantValueCompressedAttribute = LOCTEXT("ConstantValueCompressedAttribute", "Utilizes constant value compression - a single value is shared by all entries.");
 }
 
 namespace PCGDataVisualizationHelpers
@@ -30,17 +33,28 @@ namespace PCGDataVisualizationHelpers
 		{
 			const uint16 Type = Overrides.TypeOverride == EPCGMetadataTypes::Unknown ? ColumnInfo.Accessor->GetUnderlyingType() : static_cast<uint16>(Overrides.TypeOverride);
 
-			if (Overrides.bAddTypeToTooltip && !Overrides.TooltipOverride.IsEmpty())
-			{
-				ColumnInfo.Tooltip = FText::Format(INVTEXT("{0} ({1})"), Overrides.TooltipOverride, PCG::Private::GetTypeNameText(Type));
-			}
-			else if (!Overrides.TooltipOverride.IsEmpty())
+			if (!Overrides.TooltipOverride.IsEmpty())
 			{
 				ColumnInfo.Tooltip = Overrides.TooltipOverride;
 			}
-			else
+
+			if (Overrides.bIsConstantValueCompressed)
 			{
-				ColumnInfo.Tooltip = PCG::Private::GetTypeNameText(Type);
+				ColumnInfo.Tooltip = FText::Format(INVTEXT("{0} {1}"), ColumnInfo.Tooltip, PCGDataVisualizationConstants::TEXT_ConstantValueCompressedAttribute);
+			}
+
+			if (Overrides.bAddTypeToTooltip)
+			{
+				const FText TypeNameText = PCG::Private::GetTypeNameText(Type);
+
+				if (!ColumnInfo.Tooltip.IsEmpty())
+				{
+					ColumnInfo.Tooltip = FText::Format(INVTEXT("{0} ({1})"), ColumnInfo.Tooltip, TypeNameText);
+				}
+				else
+				{
+					ColumnInfo.Tooltip = TypeNameText;
+				}
 			}
 
 			if (PCG::Private::IsOfTypes<FString>(Type))

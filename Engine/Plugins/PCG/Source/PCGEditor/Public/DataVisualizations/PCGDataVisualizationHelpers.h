@@ -20,6 +20,7 @@ namespace PCGDataVisualizationHelpers
 		FText LabelOverride;
 		FText TooltipOverride;
 		bool bAddTypeToTooltip = true;
+		bool bIsConstantValueCompressed = false;
 		EPCGMetadataTypes TypeOverride = EPCGMetadataTypes::Unknown;
 		TFunction<TSharedPtr<const IPCGAttributeAccessor>()> CreateAccessorFuncOverride;
 		TFunction<TSharedPtr<const IPCGAttributeAccessorKeys>()> CreateAccessorKeysFuncOverride;
@@ -96,7 +97,7 @@ namespace PCGDataVisualizationHelpers
 	{
 		const UEnum* EnumClass = StaticEnum<EnumType>();
 		check(EnumClass);
-		AddPropertyEnumColumnInfo<T>(OutInfo, Data, EnumClass, static_cast<int64>(EnumValue));
+		AddPropertyEnumColumnInfo<T>(OutInfo, Data, EnumClass, static_cast<int64>(EnumValue), Overrides);
 	}
 
 	template <> PCGEDITOR_API void AddTypedColumnInfo_Impl<FVector2D>(FPCGTableVisualizerInfo& OutInfo, const UPCGData* Data, const FPCGAttributePropertySelector& InSelector, const FColumnInfoOverrides& Overrides);
