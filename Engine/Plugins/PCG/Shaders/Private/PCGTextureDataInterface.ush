@@ -35,6 +35,7 @@ PCG_TEXTURE_UAV_DECLARATION(0);
 SamplerState {DataInterfaceName}_Sampler_Linear;
 SamplerState {DataInterfaceName}_Sampler_Point;
 
+// todo_pcg: Change to using texture transform matrix so we support different orientations.
 float4 {DataInterfaceName}_TextureBounds[PCG_MAX_NUM_SRV_BINDINGS];
 
 /** Layout of TextureInfos buffer:
@@ -119,18 +120,20 @@ bool GetThreadData_{DataInterfaceName}(uint InThreadIndex, out uint OutDataIndex
 
 // #################### INPUT FUNCTIONS ##########################
 
-float2 GetTexCoords_{DataInterfaceName}(float2 WorldPos, float2 Min, float2 Max)
+float2 GetTexCoords_{DataInterfaceName}(uint InDataIndex, float3 InWorldPos)
 {
-	// Inverse lerp
-	const float2 Pos = WorldPos - Min;
+	const float2 Min = {DataInterfaceName}_TextureBounds[InDataIndex].xy;
+	const float2 Max = {DataInterfaceName}_TextureBounds[InDataIndex].zw;
+
 	const float2 Extents = Max - Min;
 
-	if (!all(Extents))
+	if (!all(Extents > 0.0f))
 	{
 		return (float2)0;
 	}
 
-	return Pos / Extents;
+	// Inverse lerp
+	return (InWorldPos.xy - Min) / Extents;
 }
 
 #define PCG_CONDITIONAL_TEXTURE_SAMPLE(Index) \
@@ -406,6 +409,21 @@ float4 Sample_{DataInterfaceName}(float2 TexCoords)
 float4 SampleWorldPos_{DataInterfaceName}(float2 WorldPos)
 {
 	return SampleWorldPos_{DataInterfaceName}(/*InDataIndex=*/0, WorldPos);
+}
+
+// Deprecated (5.7). Does not take data index, and assumes axis-aligned Z projection.
+float2 GetTexCoords_{DataInterfaceName}(float2 WorldPos, float2 Min, float2 Max)
+{
+	// Inverse lerp
+	const float2 Pos = WorldPos - Min;
+	const float2 Extents = Max - Min;
+
+	if (!all(Extents))
+	{
+		return (float2)0;
+	}
+
+	return Pos / Extents;
 }
 
 #undef PCG_TextureDimension_Texture2D

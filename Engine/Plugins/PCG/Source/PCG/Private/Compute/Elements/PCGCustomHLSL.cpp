@@ -549,8 +549,8 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 		InputDeclarations += FString::Format(TEXT(
 			"uint {0}_GetNumData();\n"
 			"uint2 {0}_GetNumElements(uint DataIndex);\n"
-			"// Computes a texture coordinate as if WorldPos lies in a UV plane defined by WorldMin and WorldMax.\n"
-			"float2 {0}_GetTexCoords(float2 WorldPos, float2 WorldMin, float2 WorldMax);\n"
+			"// Computes an unclamped texture coordinate.\n"
+			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
 			"float4 {0}_Sample(uint DataIndex, float2 TexCoords);\n"
 			"// Computes sample coordinates of the WorldPos relative to the texture data's bounds.\n"
 			"float4 {0}_SampleWorldPos(uint DataIndex, float2 WorldPos);\n"

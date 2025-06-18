@@ -105,9 +105,8 @@ void UPCGTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefiniti
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("GetTexCoords"))
 		.AddReturnType(EShaderFundamentalType::Float, 2)
-		.AddParam(EShaderFundamentalType::Float, 2) // WorldPos
-		.AddParam(EShaderFundamentalType::Float, 2) // Min
-		.AddParam(EShaderFundamentalType::Float, 2); // Max
+		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+		.AddParam(EShaderFundamentalType::Float, 3); // InWorldPos
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("Sample"))
@@ -127,18 +126,25 @@ void UPCGTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefiniti
 		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
 		.AddParam(EShaderFundamentalType::Uint, 2); // InElementIndex
 
-	{
-		// Pseudo-deprecated. Assumes data index is 0.
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("Sample"))
-			.AddReturnType(EShaderFundamentalType::Float, 4)
-			.AddParam(EShaderFundamentalType::Float, 2); // InTextureUV
+	// Deprecated 5.6. Assumes data index is 0.
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("Sample"))
+		.AddReturnType(EShaderFundamentalType::Float, 4)
+		.AddParam(EShaderFundamentalType::Float, 2); // InTextureUV
 
-		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SampleWorldPos"))
-			.AddReturnType(EShaderFundamentalType::Float, 4)
-			.AddParam(EShaderFundamentalType::Float, 2); // WorldPos
-	}
+	// Deprecated 5.6. Assumes data index is 0.
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("SampleWorldPos"))
+		.AddReturnType(EShaderFundamentalType::Float, 4)
+		.AddParam(EShaderFundamentalType::Float, 2); // WorldPos
+
+	// Deprecated 5.7. Does not take data index, and assumes axis-aligned Z projection.
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("GetTexCoords"))
+		.AddReturnType(EShaderFundamentalType::Float, 2)
+		.AddParam(EShaderFundamentalType::Float, 2) // WorldPos
+		.AddParam(EShaderFundamentalType::Float, 2) // Min
+		.AddParam(EShaderFundamentalType::Float, 2); // Max
 }
 
 void UPCGTextureDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
