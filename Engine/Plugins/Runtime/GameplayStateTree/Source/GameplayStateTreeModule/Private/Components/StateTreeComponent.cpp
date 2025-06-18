@@ -49,7 +49,11 @@ void UStateTreeComponent::InitializeComponent()
 {
 	// Skipping UBrainComponent
 	UActorComponent::InitializeComponent();
-	ValidateStateTreeReference();
+
+	if (bStartLogicAutomatically)
+	{
+		ValidateStateTreeReference();
+	}
 }
 
 #if WITH_EDITOR
