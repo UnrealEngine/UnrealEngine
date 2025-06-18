@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Concepts/CharType.h"
+#include "Concepts/CompatibleCharType.h"
 #include "Containers/StringFwd.h" // IWYU pragma: export
 #include "HAL/UnrealMemory.h"
 #include "Math/NumericLimits.h"
@@ -123,8 +124,7 @@ public:
 	}
 
 	/** Construct a view of the null-terminated string pointed to by InData. */
-	template <UE::CCharType OtherCharType>
-		requires (TIsCharEncodingCompatibleWith<OtherCharType, CharType>::Value)
+	template <UE::CCompatibleCharType<CharType> OtherCharType>
 	[[nodiscard]] inline TStringView(const OtherCharType* InData UE_LIFETIMEBOUND)
 		: DataPtr((const CharType*)InData)
 		, Size(UE::Core::Private::StringLength((const CharType*)InData))
@@ -132,8 +132,7 @@ public:
 	}
 
 	/** Construct a view of InSize characters beginning at InData. */
-	template <UE::CCharType OtherCharType>
-		requires (TIsCharEncodingCompatibleWith<OtherCharType, CharType>::Value)
+	template <UE::CCompatibleCharType<CharType> OtherCharType>
 	[[nodiscard]] constexpr inline TStringView(const OtherCharType* InData UE_LIFETIMEBOUND, int32 InSize)
 		: DataPtr((const CharType*)InData)
 		, Size(InSize)
