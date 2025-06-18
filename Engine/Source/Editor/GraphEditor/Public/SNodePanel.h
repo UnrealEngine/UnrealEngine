@@ -391,7 +391,7 @@ public:
 			{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Size_Deprecated = MoveTemp(InSize);
-				Offset.BindLambda([this]()
+				Size.BindLambda([this]()
 				{
 					return UE::Slate::CastToVector2f(Size_Deprecated.Get());
 				});
