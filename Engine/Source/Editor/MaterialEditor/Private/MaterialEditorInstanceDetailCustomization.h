@@ -36,9 +36,6 @@ public:
 	/** IDetailCustomization interface */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 
-	static TOptional<float> OnGetValue(TSharedRef<IPropertyHandle> PropertyHandle);
-	static void OnValueCommitted(float NewValue, ETextCommit::Type CommitType, TSharedRef<IPropertyHandle> PropertyHandle);
-
 private:
 	/** Returns the function parent path */
 	FString GetFunctionParentPath() const;
@@ -51,25 +48,6 @@ private:
 
 	/** Enable/Disable all parameter properties in a group */
 	static void EnableGroupParameters(struct FEditorParameterGroup& ParameterGroup, bool ShouldEnable);
-
-	/** This method generates a PropertyRow with all of the standard settings for any parameter. */
-	IDetailPropertyRow& CreateParameterPropertyRow(UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup, TOptional<FResetToDefaultOverride> ResetToDefaultOverride = TOptional<FResetToDefaultOverride>());
-
-	/** These methods generate the custom widgets for the various parameter types */
-	void CreateParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup);
-	void CreateMaskParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup);
-	void CreateVectorChannelMaskParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup);
-	void CreateScalarAtlasPositionParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup);
-	void CreateLabeledTextureParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup);
-	void CreateParameterCollectionParameterValueWidget(class UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, IDetailGroup& DetailGroup, class UMaterialParameterCollection* BaseParameterCollection, TArray<TSharedRef<IPropertyHandle>>&& AllPropertyHandles);
-
-	FString GetCurvePath(class UDEditorScalarParameterValue * Parameter) const;
-
-	/** Returns true if the parameter is in the visible expressions list */
-	bool IsVisibleExpression(class UDEditorParameterValue* Parameter);
-
-	/** Returns true if the parameter should be displayed */
-	EVisibility ShouldShowExpression(class UDEditorParameterValue* Parameter) const;
 
 	/** Called to check if an asset can be set as a parent */
 	bool OnShouldSetAsset(const FAssetData& InAssetData) const;

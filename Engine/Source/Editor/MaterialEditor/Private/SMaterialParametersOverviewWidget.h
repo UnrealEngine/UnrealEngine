@@ -46,8 +46,6 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
 
 private:
-	FString GetCurvePath(class UDEditorScalarParameterValue* Parameter) const;
-
 	const FSlateBrush* GetBorderImage() const;
 
 	FSlateColor GetOuterBackgroundColor(TSharedPtr<FSortedParamData> InParamData) const;

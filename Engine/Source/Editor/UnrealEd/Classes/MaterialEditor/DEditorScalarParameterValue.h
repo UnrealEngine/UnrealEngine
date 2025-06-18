@@ -66,5 +66,7 @@ public:
 		}
 		return false;
 	}
+
+	FString GetAtlasCurvePath() const { return AtlasData.Curve.ToString(); }
 };
 

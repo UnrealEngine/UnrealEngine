@@ -1,47 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMaterialParametersOverviewWidget.h"
-#include "MaterialEditor/DEditorFontParameterValue.h"
-#include "MaterialEditor/DEditorMaterialLayersParameterValue.h"
-#include "MaterialEditor/DEditorScalarParameterValue.h"
-#include "MaterialEditor/DEditorStaticComponentMaskParameterValue.h"
-#include "MaterialEditor/DEditorStaticSwitchParameterValue.h"
-#include "MaterialEditor/DEditorTextureParameterValue.h"
-#include "MaterialEditor/DEditorVectorParameterValue.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "Materials/Material.h"
 #include "PropertyHandle.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "ISinglePropertyView.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Styling/AppStyle.h"
-#include "PropertyCustomizationHelpers.h"
-#include "ScopedTransaction.h"
 #include "IPropertyRowGenerator.h"
 #include "Widgets/Views/STreeView.h"
 #include "IDetailTreeNode.h"
 #include "AssetThumbnail.h"
-#include "MaterialEditorInstanceDetailCustomization.h"
 #include "MaterialPropertyHelpers.h"
 #include "DetailWidgetRow.h"
-#include "Widgets/Input/SCheckBox.h"
 #include "EditorSupportDelegates.h"
 #include "Widgets/Images/SImage.h"
 #include "MaterialEditor/MaterialEditorPreviewParameters.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Materials/MaterialFunction.h"
-#include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialFunctionInterface.h"
-#include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Framework/Application/SlateApplication.h"
 
-#include "Widgets/Input/SEditableTextBox.h"
-#include "Curves/CurveLinearColor.h"
-#include "Curves/CurveLinearColorAtlas.h"
 #include "Widgets/Views/SExpanderArrow.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "MaterialEditor/DEditorRuntimeVirtualTextureParameterValue.h"
 #include "MaterialEditor/DEditorSparseVolumeTextureParameterValue.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
@@ -50,12 +31,6 @@
 
 
 #define LOCTEXT_NAMESPACE "MaterialLayerCustomization"
-
-FString SMaterialParametersOverviewTreeItem::GetCurvePath(UDEditorScalarParameterValue* Parameter) const
-{
-	FString Path = Parameter->AtlasData.Curve->GetPathName();
-	return Path;
-}
 
 const FSlateBrush* SMaterialParametersOverviewTreeItem::GetBorderImage() const
 {
@@ -90,6 +65,7 @@ void SMaterialParametersOverviewTreeItem::Construct(const FArguments& InArgs, co
 	TSharedRef<SWidget> RightSideWidget = SNullWidget::NullWidget;
 	FText NameOverride;
 	TSharedRef<SVerticalBox> WrapperWidget = SNew(SVerticalBox);
+	FMargin RightSidePadding;
 
 // GROUP --------------------------------------------------
 	if (StackParameterData->StackDataType == EStackDataType::Group)
@@ -104,358 +80,23 @@ void SMaterialParametersOverviewTreeItem::Construct(const FArguments& InArgs, co
 // END GROUP
 
 // PROPERTY ----------------------------------------------
-	bool bisPaddedProperty = false;
 	if (StackParameterData->StackDataType == EStackDataType::Property)
 	{
-		UDEditorStaticComponentMaskParameterValue* CompMaskParam = Cast<UDEditorStaticComponentMaskParameterValue>(StackParameterData->Parameter);
-		UDEditorVectorParameterValue* VectorParam = Cast<UDEditorVectorParameterValue>(StackParameterData->Parameter);
-		UDEditorScalarParameterValue* ScalarParam = Cast<UDEditorScalarParameterValue>(StackParameterData->Parameter);
-		UDEditorTextureParameterValue* TextureParam = Cast<UDEditorTextureParameterValue>(StackParameterData->Parameter);
-
-		TAttribute<bool> IsParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateStatic(&FMaterialPropertyHelpers::IsOverriddenExpression, StackParameterData->Parameter));
 		NameOverride = FText::FromName(StackParameterData->Parameter->ParameterInfo.Name);
 
 		IDetailTreeNode& Node = *StackParameterData->ParameterNode;
+		TSharedPtr<IPropertyHandle> PropertyHandle = Node.CreatePropertyHandle();
 		TSharedPtr<IDetailPropertyRow> GeneratedRow = StaticCastSharedPtr<IDetailPropertyRow>(Node.GetRow());
 		IDetailPropertyRow& Row = *GeneratedRow.Get();
 		Row.DisplayName(NameOverride);
 
-		if (VectorParam && VectorParam->bIsUsedAsChannelMask)
-		{
-			FOnGetPropertyComboBoxStrings GetMaskStrings = FOnGetPropertyComboBoxStrings::CreateStatic(&FMaterialPropertyHelpers::GetVectorChannelMaskComboBoxStrings);
-			FOnGetPropertyComboBoxValue GetMaskValue = FOnGetPropertyComboBoxValue::CreateStatic(&FMaterialPropertyHelpers::GetVectorChannelMaskValue, StackParameterData->Parameter);
-			FOnPropertyComboBoxValueSelected SetMaskValue = FOnPropertyComboBoxValueSelected::CreateStatic(&FMaterialPropertyHelpers::SetVectorChannelMaskValue, StackParameterData->ParameterNode->CreatePropertyHandle(), StackParameterData->Parameter, (UObject*)MaterialEditorInstance);
-
-			FDetailWidgetRow& CustomWidget = Row.CustomWidget();
-			CustomWidget
-			.FilterString(NameOverride)
-			.NameContent()
-			[
-				SNew(STextBlock)
-				.Text(NameOverride)
-				.ToolTipText(FMaterialPropertyHelpers::GetParameterExpressionDescription(StackParameterData->Parameter, MaterialEditorInstance))
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-			]
-			.ValueContent()
-			.MaxDesiredWidth(200.0f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.AutoWidth()
-					[
-						PropertyCustomizationHelpers::MakePropertyComboBox(StackParameterData->ParameterNode->CreatePropertyHandle(), GetMaskStrings, GetMaskValue, SetMaskValue)
-					]
-				]
-			];
-		}
-		else if (ScalarParam && ScalarParam->AtlasData.bIsUsedAsAtlasPosition)
-		{
-			const FText ParameterName = FText::FromName(StackParameterData->Parameter->ParameterInfo.Name);
-
-			FDetailWidgetRow& CustomWidget = Row.CustomWidget();
-			CustomWidget
-				.FilterString(ParameterName)
-				.NameContent()
-				[
-					SNew(STextBlock)
-					.Text(ParameterName)
-					.ToolTipText(FMaterialPropertyHelpers::GetParameterExpressionDescription(StackParameterData->Parameter, MaterialEditorInstance))
-					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				]
-				.ValueContent()
-				.HAlign(HAlign_Fill)
-				.MaxDesiredWidth(400.0f)
-				[
-					SNew(SObjectPropertyEntryBox)
-					.ObjectPath(this, &SMaterialParametersOverviewTreeItem::GetCurvePath, ScalarParam)
-					.AllowedClass(UCurveLinearColor::StaticClass())
-					.NewAssetFactories(TArray<UFactory*>())
-					.DisplayThumbnail(true)
-					.ThumbnailPool(Tree.Pin()->GetTreeThumbnailPool())
-					.OnShouldFilterAsset(FOnShouldFilterAsset::CreateStatic(&FMaterialPropertyHelpers::OnShouldFilterCurveAsset, ScalarParam->AtlasData.Atlas))
-					.OnShouldSetAsset(FOnShouldSetAsset::CreateStatic(&FMaterialPropertyHelpers::OnShouldSetCurveAsset, ScalarParam->AtlasData.Atlas))
-					.OnObjectChanged(FOnSetObject::CreateStatic(&FMaterialPropertyHelpers::SetPositionFromCurveAsset, ScalarParam->AtlasData.Atlas, ScalarParam, StackParameterData->ParameterHandle, (UObject*)MaterialEditorInstance))
-					.DisplayCompactSize(true)
-				];
-			
-		}
-		else if (TextureParam)
-		{
-			UMaterial *Material = MaterialEditorInstance->PreviewMaterial;
-			if (Material != nullptr)
-			{
-				UMaterialExpressionTextureSampleParameter* Expression = Material->FindExpressionByGUID<UMaterialExpressionTextureSampleParameter>(TextureParam->ExpressionId);
-				if (Expression != nullptr)
-				{
-					TWeakObjectPtr<UMaterialExpressionTextureSampleParameter> SamplerExpression = Expression;
-					TSharedPtr<SWidget> NameWidget;
-					TSharedPtr<SWidget> ValueWidget;
-					FDetailWidgetRow DefaultRow;
-					Row.GetDefaultWidgets(NameWidget, ValueWidget, DefaultRow);
-
-					FDetailWidgetRow &DetailWidgetRow = Row.CustomWidget();
-					TSharedPtr<SVerticalBox> NameVerticalBox;
-					DetailWidgetRow.NameContent()
-						[
-							SAssignNew(NameVerticalBox, SVerticalBox)
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							[
-								SNew(STextBlock)
-								.Text(FText::FromName(StackParameterData->Parameter->ParameterInfo.Name))
-								.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-							]
-						];
-
-					DetailWidgetRow.ValueContent()
-						.MinDesiredWidth(DefaultRow.ValueWidget.MinWidth)
-						.MaxDesiredWidth(DefaultRow.ValueWidget.MaxWidth)
-						[
-							SNew(SObjectPropertyEntryBox)
-							.PropertyHandle(StackParameterData->ParameterNode->CreatePropertyHandle())
-							.AllowedClass(UTexture::StaticClass())
-							.ThumbnailPool(Tree.Pin()->GetTreeThumbnailPool())
-							.OnShouldFilterAsset_Lambda([SamplerExpression](const FAssetData& AssetData)
-							{
-								if (SamplerExpression.Get())
-								{
-									bool VirtualTextured = false;
-									AssetData.GetTagValue<bool>("VirtualTextureStreaming", VirtualTextured);
-
-									bool ExpressionIsVirtualTextured = IsVirtualSamplerType(SamplerExpression->SamplerType);
-
-									return VirtualTextured != ExpressionIsVirtualTextured;
-								}
-								else
-								{
-									return false;
-								}
-							})
-						];
-
-					static const FName Red("R");
-					static const FName Green("G");
-					static const FName Blue("B");
-					static const FName Alpha("A");
-
-					if (!TextureParam->ChannelNames.R.IsEmpty())
-					{
-						NameVerticalBox->AddSlot()
-							[
-								SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.Padding(20.0, 2.0, 4.0, 2.0)
-								[
-									SNew(STextBlock)
-									.Text(FText::FromName(Red))
-									.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")))
-								]
-								+ SHorizontalBox::Slot()
-								.HAlign(HAlign_Left)
-								.Padding(4.0, 2.0)
-								[
-									SNew(STextBlock)
-									.Text(TextureParam->ChannelNames.R)
-									.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-								]
-							];
-					}
-					if (!TextureParam->ChannelNames.G.IsEmpty())
-					{
-						NameVerticalBox->AddSlot()
-							[
-								SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.Padding(20.0, 2.0, 4.0, 2.0)
-								.AutoWidth()
-								[
-									SNew(STextBlock)
-									.Text(FText::FromName(Green))
-									.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")))
-								]
-								+ SHorizontalBox::Slot()
-								.HAlign(HAlign_Left)
-								.Padding(4.0, 2.0)
-								[
-									SNew(STextBlock)
-									.Text(TextureParam->ChannelNames.G)
-									.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-								]
-							];
-					}
-					if (!TextureParam->ChannelNames.B.IsEmpty())
-					{
-						NameVerticalBox->AddSlot()
-							[
-								SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.Padding(20.0, 2.0, 4.0, 2.0)
-								.AutoWidth()
-								[
-									SNew(STextBlock)
-									.Text(FText::FromName(Blue))
-									.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")))
-								]
-								+ SHorizontalBox::Slot()
-								.HAlign(HAlign_Left)
-								.Padding(4.0, 2.0)
-								[
-									SNew(STextBlock)
-									.Text(TextureParam->ChannelNames.B)
-									.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-								]
-							];
-					}
-					if (!TextureParam->ChannelNames.A.IsEmpty())
-					{
-						NameVerticalBox->AddSlot()
-							[
-								SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.Padding(20.0, 2.0, 4.0, 2.0)
-								.AutoWidth()
-								[
-									SNew(STextBlock)
-									.Text(FText::FromName(Alpha))
-									.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")))
-								]
-								+ SHorizontalBox::Slot()
-								.HAlign(HAlign_Left)
-								.Padding(4.0, 2.0)
-								[
-									SNew(STextBlock)
-									.Text(TextureParam->ChannelNames.A)
-									.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-								]
-							];
-					}
-
-				}
-			}
-		}
-		else if (CompMaskParam)
-		{
-			TSharedPtr<IPropertyHandle> RMaskProperty = StackParameterData->ParameterNode->CreatePropertyHandle()->GetChildHandle("R");
-			TSharedPtr<IPropertyHandle> GMaskProperty = StackParameterData->ParameterNode->CreatePropertyHandle()->GetChildHandle("G");
-			TSharedPtr<IPropertyHandle> BMaskProperty = StackParameterData->ParameterNode->CreatePropertyHandle()->GetChildHandle("B");
-			TSharedPtr<IPropertyHandle> AMaskProperty = StackParameterData->ParameterNode->CreatePropertyHandle()->GetChildHandle("A");
-			FDetailWidgetRow& CustomWidget = Row.CustomWidget();
-			CustomWidget
-			.FilterString(NameOverride)
-			.NameContent()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(NameOverride)
-					.ToolTipText(FMaterialPropertyHelpers::GetParameterExpressionDescription(StackParameterData->Parameter, MaterialEditorInstance))
-					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				]
-			]
-			.ValueContent()
-			.MaxDesiredWidth(200.0f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.AutoWidth()
-					[
-						RMaskProperty->CreatePropertyNameWidget()
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.AutoWidth()
-					[
-						RMaskProperty->CreatePropertyValueWidget()
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.Padding(FMargin(10.0f, 0.0f, 0.0f, 0.0f))
-					.AutoWidth()
-					[
-						GMaskProperty->CreatePropertyNameWidget()
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.AutoWidth()
-					[
-						GMaskProperty->CreatePropertyValueWidget()
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.Padding(FMargin(10.0f, 0.0f, 0.0f, 0.0f))
-					.AutoWidth()
-					[
-						BMaskProperty->CreatePropertyNameWidget()
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.AutoWidth()
-					[
-						BMaskProperty->CreatePropertyValueWidget()
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.Padding(FMargin(10.0f, 0.0f, 0.0f, 0.0f))
-					.AutoWidth()
-					[
-						AMaskProperty->CreatePropertyNameWidget()
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.AutoWidth()
-					[
-						AMaskProperty->CreatePropertyValueWidget()
-					]
-				]	
-			];
-		}
-		else
-		{	
-			if (TSharedPtr<IPropertyHandle> PropertyHandle = StackParameterData->ParameterNode->CreatePropertyHandle())
-			{
-				PropertyHandle->MarkResetToDefaultCustomized(true);
-			}
-
-			FDetailWidgetDecl* CustomNameWidget = Row.CustomNameWidget();
-			if (CustomNameWidget)
-			{
-				(*CustomNameWidget)
-				[
-					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(NameOverride)
-						.ToolTipText(FMaterialPropertyHelpers::GetParameterExpressionDescription(StackParameterData->Parameter, MaterialEditorInstance))
-						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-					]
-				];
-			}
-			else
-			{
-				Row.ToolTip(FMaterialPropertyHelpers::GetParameterExpressionDescription(StackParameterData->Parameter, MaterialEditorInstance));
-			}
-
-			bisPaddedProperty = true;
-		}
+		FMaterialPropertyHelpers::SetPropertyRowParameterWidget(Row, StackParameterData->Parameter, PropertyHandle, MaterialEditorInstance);
 
 		FNodeWidgets NodeWidgets = Node.CreateNodeWidgets();
 		LeftSideWidget = NodeWidgets.NameWidget.ToSharedRef();
 		RightSideWidget = NodeWidgets.ValueWidget.ToSharedRef();
+
+		RightSidePadding = FMargin(12.0f, 0.0f, 2.0f, 0.0f);	// Match DetailWidgetConstants::RightRowPadding
 	}
 // END PROPERTY
 
@@ -465,6 +106,8 @@ void SMaterialParametersOverviewTreeItem::Construct(const FArguments& InArgs, co
 		FNodeWidgets NodeWidgets = StackParameterData->ParameterNode->CreateNodeWidgets();
 		LeftSideWidget = NodeWidgets.NameWidget.ToSharedRef();
 		RightSideWidget = NodeWidgets.ValueWidget.ToSharedRef();
+
+		RightSidePadding = FMargin(12.0f, 0.0f, 2.0f, 0.0f);	// Match DetailWidgetConstants::RightRowPadding
 	}
 // END PROPERTY CHILD
 
@@ -473,7 +116,6 @@ void SMaterialParametersOverviewTreeItem::Construct(const FArguments& InArgs, co
 	{
 		FDetailColumnSizeData& ColumnSizeData = InArgs._InTree->GetColumnSizeData();
 
-		float ValuePadding = bisPaddedProperty ? 20.0f : 0.0f;
 		WrapperWidget->AddSlot()
 			.AutoHeight()
 			[
@@ -482,45 +124,49 @@ void SMaterialParametersOverviewTreeItem::Construct(const FArguments& InArgs, co
 				.Padding(FMargin(0, 0, 0, 1))
 				[
 					SNew(SBorder)
-					.Padding(3.0f)
+					.Padding(0.0f)
 					.BorderImage(this, &SMaterialParametersOverviewTreeItem::GetBorderImage)
 					.BorderBackgroundColor(this, &SMaterialParametersOverviewTreeItem::GetOuterBackgroundColor, StackParameterData)
 					[
-						SNew(SSplitter)
-						.Style(FAppStyle::Get(), "DetailsView.Splitter")
-						.PhysicalSplitterHandleSize(1.0f)
-						.HitDetectionSplitterHandleSize(5.0f)
-						+ SSplitter::Slot()
-						.Value(ColumnSizeData.GetNameColumnWidth())
-						.OnSlotResized(ColumnSizeData.GetOnNameColumnResized())
-						.Value(0.25f)
+						SNew(SBox)
+						.MinDesiredHeight(26.0f)	// Match PropertyEditorConstants::PropertyRowHeight
 						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.VAlign(VAlign_Center)
-							.Padding(FMargin(3.0f))
+							SNew(SSplitter)
+							.Style(FAppStyle::Get(), "DetailsView.Splitter")
+							.PhysicalSplitterHandleSize(1.0f)
+							.HitDetectionSplitterHandleSize(5.0f)
+							+ SSplitter::Slot()
+							.Value(ColumnSizeData.GetNameColumnWidth())
+							.OnSlotResized(ColumnSizeData.GetOnNameColumnResized())
+							.Value(0.25f)
 							[
-								SNew(SExpanderArrow, SharedThis(this))
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								.Padding(FMargin(3.0f))
+								[
+									SNew(SExpanderArrow, SharedThis(this))
+								]
+								+ SHorizontalBox::Slot()
+								.Padding(FMargin(2.0f))
+								.VAlign(VAlign_Center)
+								[
+									LeftSideWidget
+								]
 							]
-							+ SHorizontalBox::Slot()
-							.Padding(FMargin(2.0f))
-							.VAlign(VAlign_Center)
+							+ SSplitter::Slot()
+							.Value(ColumnSizeData.GetValueColumnWidth())
+							.OnSlotResized(ColumnSizeData.GetOnValueColumnResized())
 							[
-								LeftSideWidget
-							]
-						]
-						+ SSplitter::Slot()
-						.Value(ColumnSizeData.GetValueColumnWidth())
-						.OnSlotResized(ColumnSizeData.GetOnValueColumnResized())
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.Padding(FMargin(5.0f, 2.0f, 5.0, 2.0f))
-							.HAlign(HAlign_Left)
-							.VAlign(VAlign_Center)
-							[
-								RightSideWidget
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot()
+								.HAlign(HAlign_Left)
+								.VAlign(VAlign_Center)
+								.Padding(RightSidePadding)
+								[
+									RightSideWidget
+								]
 							]
 						]
 					]
@@ -677,6 +323,12 @@ void SMaterialParametersOverviewTree::CreateGroupsWidget()
 				UDEditorParameterValue* Parameter = ParameterGroup.Parameters[ParamIdx];
 				if (Parameter->ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter)
 				{
+					// Skip parameters that shouldn't have widgets here
+					if (!FMaterialPropertyHelpers::ShouldCreatePropertyRowForParameter(Parameter))
+					{
+						continue;
+					}
+
 					bHasAnyParameters = true;
 					TSharedPtr<IPropertyHandle> ParametersArrayProperty = ChildHandle->GetChildHandle("Parameters");
 					TSharedPtr<IPropertyHandle> ParameterProperty = ParametersArrayProperty->GetChildHandle(ParamIdx);
@@ -684,39 +336,6 @@ void SMaterialParametersOverviewTree::CreateGroupsWidget()
 
 
 					FUnsortedParamData NonLayerProperty;
-					UDEditorScalarParameterValue* ScalarParam = Cast<UDEditorScalarParameterValue>(Parameter);
-					UDEditorVectorParameterValue* VectorParam = Cast<UDEditorVectorParameterValue>(Parameter);
-
-					if (ScalarParam && ScalarParam->SliderMax > ScalarParam->SliderMin)
-					{
-						ParameterValueProperty->SetInstanceMetaData("UIMin", FString::Printf(TEXT("%f"), ScalarParam->SliderMin));
-						ParameterValueProperty->SetInstanceMetaData("UIMax", FString::Printf(TEXT("%f"), ScalarParam->SliderMax));
-					}
-
-					if (VectorParam)
-					{
-						static const FName Red("R");
-						static const FName Green("G");
-						static const FName Blue("B");
-						static const FName Alpha("A");
-						if (!VectorParam->ChannelNames.R.IsEmpty())
-						{
-							ParameterProperty->GetChildHandle(Red)->SetPropertyDisplayName(VectorParam->ChannelNames.R);
-						}
-						if (!VectorParam->ChannelNames.G.IsEmpty())
-						{
-							ParameterProperty->GetChildHandle(Green)->SetPropertyDisplayName(VectorParam->ChannelNames.G);
-						}
-						if (!VectorParam->ChannelNames.B.IsEmpty())
-						{
-							ParameterProperty->GetChildHandle(Blue)->SetPropertyDisplayName(VectorParam->ChannelNames.B);
-						}
-						if (!VectorParam->ChannelNames.A.IsEmpty())
-						{
-							ParameterProperty->GetChildHandle(Alpha)->SetPropertyDisplayName(VectorParam->ChannelNames.A);
-						}
-					}
-
 					NonLayerProperty.Parameter = Parameter;
 					NonLayerProperty.ParameterGroup = ParameterGroup;
 					NonLayerProperty.UnsortedName = Parameter->ParameterInfo.Name;
@@ -769,23 +388,25 @@ void SMaterialParametersOverviewTree::ShowSubParameters()
 	{
 		UDEditorParameterValue* Parameter = Property.Parameter;
 		{
-			TSharedPtr<FSortedParamData> GroupProperty(new FSortedParamData());
-			GroupProperty->StackDataType = EStackDataType::Group;
-			GroupProperty->ParameterInfo.Index = Parameter->ParameterInfo.Index;
-			GroupProperty->ParameterInfo.Association = Parameter->ParameterInfo.Association;
-			GroupProperty->Group = Property.ParameterGroup;
-			GroupProperty->NodeKey = FString::FromInt(GroupProperty->ParameterInfo.Index) + FString::FromInt(GroupProperty->ParameterInfo.Association) + Property.ParameterGroup.GroupName.ToString();
+			FString GroupNodeKey = FString::FromInt(Parameter->ParameterInfo.Index) + FString::FromInt(Parameter->ParameterInfo.Association) + Property.ParameterGroup.GroupName.ToString();
 
 			bool bAddNewGroup = true;
 			for (TSharedPtr<struct FSortedParamData> GroupChild : SortedParameters)
 			{
-				if (GroupChild->NodeKey == GroupProperty->NodeKey)
+				if (GroupChild->NodeKey == GroupNodeKey)
 				{
 					bAddNewGroup = false;
 				}
 			}
 			if (bAddNewGroup)
 			{
+				TSharedPtr<FSortedParamData> GroupProperty(new FSortedParamData());
+				GroupProperty->StackDataType = EStackDataType::Group;
+				GroupProperty->ParameterInfo.Index = Parameter->ParameterInfo.Index;
+				GroupProperty->ParameterInfo.Association = Parameter->ParameterInfo.Association;
+				GroupProperty->Group = Property.ParameterGroup;
+				GroupProperty->NodeKey = GroupNodeKey;
+
 				SortedParameters.Add(GroupProperty);
 			}
 
@@ -799,9 +420,8 @@ void SMaterialParametersOverviewTree::ShowSubParameters()
 			ChildProperty->NodeKey = FString::FromInt(ChildProperty->ParameterInfo.Index) + FString::FromInt(ChildProperty->ParameterInfo.Association) +  Property.ParameterGroup.GroupName.ToString() + Property.UnsortedName.ToString();
 
 
-			UDEditorStaticComponentMaskParameterValue* CompMaskParam = Cast<UDEditorStaticComponentMaskParameterValue>(Parameter);
 			// No children for masks
-			if (!CompMaskParam)
+			if (FMaterialPropertyHelpers::ShouldCreateChildPropertiesForParameter(Parameter))
 			{
 				TArray<TSharedRef<IDetailTreeNode>> ParamChildren;
 				Property.ParameterNode->GetChildren(ParamChildren);

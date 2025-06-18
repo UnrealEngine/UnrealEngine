@@ -45,7 +45,6 @@ private:
 	bool bIsHoveredDragTarget;
 
 
-	FString GetCurvePath(class UDEditorScalarParameterValue* Parameter) const;
 	const FSlateBrush* GetBorderImage() const;
 
 	FSlateColor GetOuterBackgroundColor(TSharedPtr<FSortedParamData> InParamData) const;
@@ -252,7 +251,6 @@ public:
 
 private:
 	bool bIsHoveredDragTarget;
-	FString GetCurvePath(class UDEditorScalarParameterValue* Parameter) const;
 	const FSlateBrush* GetBorderImage() const;
 
 	FSlateColor GetOuterBackgroundColor(TSharedPtr<FSortedParamData> InParamData) const;

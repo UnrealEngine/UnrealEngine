@@ -6,6 +6,7 @@
 #include "Types/SlateEnums.h"
 #include "Layout/Visibility.h"
 #include "Materials/MaterialLayersFunctions.h"
+#include "IDetailPropertyRow.h"
 #include "Input/Reply.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
@@ -19,6 +20,7 @@
 struct FAssetData;
 class IDetailGroup;
 class IDetailLayoutBuilder;
+class IDetailPropertyRow;
 class IDetailTreeNode;
 class IPropertyHandle;
 class UDEditorParameterValue;
@@ -150,6 +152,38 @@ public:
 	TWeakPtr<class IDraggableItem> OwningStack;
 };
 
+/** Overridable properties on material parameter property rows. */
+struct FMaterialParameterPropertyRowOverrides
+{
+public:
+	/**
+	 * Override the default EditConditionValue attribute.
+	 * If not specified, FMaterialPropertyHelpers::IsOverriddenExpression will
+	 * be used.
+	 */
+	TAttribute<bool> EditConditionValue;
+
+	/**
+	 * Override the default OnEditConditionValueChanged delegate.
+	 * If not specified, FMaterialPropertyHelpers::OnOverrideParameter will be
+	 * used.
+	 */
+	TOptional<FOnBooleanValueChanged> OnEditConditionValueChanged;
+
+	/**
+	 * Override the default Visibility attribute.
+	 * If not specified, FMaterialPropertyHelpers::ShouldShowExpression will be
+	 * used.
+	 */
+	TAttribute<EVisibility> Visibility;
+
+	/**
+	 * If Visibility is not overridden, this delegate will be passed as the
+	 * last argument to FMaterialPropertyHelpers::ShouldShowExpression.
+	 */
+	FGetShowHiddenParameters ShowHiddenDelegate;
+};
+
 /*-----------------------------------------------------------------------------
    FMaterialInstanceBaseParameterDetails
 -----------------------------------------------------------------------------*/
@@ -157,6 +191,18 @@ public:
 class FMaterialPropertyHelpers
 {
 public:
+	static UE_API bool ShouldCreatePropertyRowForParameter(UDEditorParameterValue* Parameter);
+	static UE_API bool ShouldCreateChildPropertiesForParameter(UDEditorParameterValue* Parameter);
+	static UE_API void ConfigurePropertyRowForParameter(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorInstanceConstant* MaterialEditorInstance, const FMaterialParameterPropertyRowOverrides& RowOverrides = FMaterialParameterPropertyRowOverrides());
+
+	static UE_API void SetPropertyRowParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterProperty, UMaterialEditorParameters* MaterialEditorParameters);
+	static UE_API void SetPropertyRowMaskParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty);
+	static UE_API void SetPropertyRowVectorChannelMaskParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters);
+	static UE_API void SetPropertyRowScalarAtlasPositionParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters);
+	static UE_API void SetPropertyRowScalarEnumerationParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, const TSoftObjectPtr<UObject>& SoftEnumeration);
+	static UE_API void SetPropertyRowTextureParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters);
+	static UE_API void SetPropertyRowParameterCollectionParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, class UMaterialParameterCollection* BaseParameterCollection, TArray<TSharedRef<IPropertyHandle>>&& AllPropertyHandles);
+
 	/** Returns true if the parameter is being overridden */
 	static UE_API bool IsOverriddenExpression(UDEditorParameterValue* Parameter);
 	static bool IsOverriddenExpression(TObjectPtr<UDEditorParameterValue> Parameter) { return IsOverriddenExpression(Parameter.Get()); }
@@ -177,6 +223,7 @@ public:
 	static EVisibility ShouldShowExpression(TObjectPtr<UDEditorParameterValue> Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance, FGetShowHiddenParameters ShowHiddenDelegate) { return ShouldShowExpression(Parameter.Get(), MaterialEditorInstance, ShowHiddenDelegate); }
 
 	/** Generic material property reset to default implementation.  Resets Parameter to default */
+	static UE_API FResetToDefaultOverride CreateResetToDefaultOverride(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance);
 	static UE_API void ResetToDefault(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance);
 	static void ResetToDefault(TObjectPtr<UDEditorParameterValue> Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance) { ResetToDefault(Parameter.Get(), MaterialEditorInstance); }
 	static UE_API bool ShouldShowResetToDefault(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance);
