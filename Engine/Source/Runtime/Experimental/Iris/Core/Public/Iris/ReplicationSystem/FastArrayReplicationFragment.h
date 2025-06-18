@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
-#include "Iris/ReplicationSystem/Private/FastArrayReplicationFragmentInternal.h"
+#include "Iris/ReplicationSystem/Private/FastArrayReplicationFragmentInternal.h" // IWYU pragma: export
 #include "Iris/ReplicationState/IrisFastArraySerializer.h"
-#include "Iris/ReplicationState/Private/IrisFastArraySerializerInternal.h"
+#include "Iris/ReplicationState/Private/IrisFastArraySerializerInternal.h" // IWYU pragma: export
 #include "Iris/ReplicationState/PropertyReplicationState.h"
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"

@@ -4,4 +4,4 @@
 
 #include "HAL/PreprocessorHelpers.h"
 
-#include COMPILED_PLATFORM_HEADER(D3D12ThirdParty.h)
+#include COMPILED_PLATFORM_HEADER(D3D12ThirdParty.h) // IWYU pragma: export

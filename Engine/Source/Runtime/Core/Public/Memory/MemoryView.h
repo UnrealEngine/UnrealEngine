@@ -2,13 +2,11 @@
 
 #pragma once
 
-// IWYU pragma: export "Memory/MemoryFwd.h"
-
 #include "CoreTypes.h"
 #include "HAL/PlatformString.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
-#include "Memory/MemoryFwd.h"
+#include "Memory/MemoryFwd.h" // IWYU pragma: export
 #include "Templates/AndOrNot.h"
 #include "Templates/EnableIf.h"
 #include "Templates/Identity.h"
