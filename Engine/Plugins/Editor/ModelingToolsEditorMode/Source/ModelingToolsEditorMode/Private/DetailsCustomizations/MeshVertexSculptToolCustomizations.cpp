@@ -294,7 +294,10 @@ void FVertexBrushSculptPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder&
 		.OnSelectionChanged_Lambda([this](TSharedPtr<SComboPanel::FComboPanelItem> NewSelectedItem) {
 			if ( UMeshVertexSculptTool* Tool = TargetTool.Get() )
 			{
-				TargetTool.Get()->SetActiveBrushType(NewSelectedItem->Identifier);
+				if (Tool->CanUpdateBrushType())
+				{
+					Tool->SetActiveBrushType(NewSelectedItem->Identifier);
+				}
 			}
 		})
 		.FlyoutHeaderText(LOCTEXT("BrushesHeader", "Brush Types"))
