@@ -127,6 +127,8 @@ struct FAnimLayerItem
 
 	//find section that matches based upon incoming section (same type and property)
 	FAnimLayerSectionItem* FindMatchingSectionItem(UMovieSceneSection* InMovieSceneSection);
+
+	void SetSectionsActive(bool bIsActive);
 };
 
 UENUM()

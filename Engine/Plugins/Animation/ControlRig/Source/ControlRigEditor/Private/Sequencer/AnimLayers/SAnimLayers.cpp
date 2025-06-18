@@ -1460,15 +1460,15 @@ TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 					const FText ToolTipText = LOCTEXT("SetPassthroughKeytooltip", "Set zero key(Additive) or previous value(Override)");
 					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
 				}
-				/* adjustment blending not in yet
+				//adjustment blending 
 				if (Selected.Num() == 1 && Selected[0]->GetAnimLayerIndex(AnimLayers) != 0)
 				{
 					FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::AdjustmentBlend));
-					const FText Label = LOCTEXT("AdjustmentBlend", "Adjustment blend");
+					const FText Label = LOCTEXT("AdjustmentBlend", "Adjustment Blend");
 					const FText ToolTipText = LOCTEXT("AdjustmentBlendtooltip", "AdustmentBlend");
 					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
 				}
-				*/
+				
 				MenuBuilder.AddMenuSeparator();
 				if (Selected.Num() == 1)
 				{
