@@ -170,6 +170,20 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 	// Type
 	TypeProperty->MarkHiddenByCustomization();
+	{
+		// Restrict IsStateTypeAllowed
+		TSharedRef<FPropertyRestriction> SchemaSupported = MakeShared<FPropertyRestriction>(LOCTEXT("StateSelectionAllowedRestriction", "The schema restricts the state type."));
+		const UEnum* EnumPtr = StaticEnum<EStateTreeStateType>();
+		for (int32 Index = 0; Index < EnumPtr->NumEnums(); ++Index)
+		{
+			const EStateTreeStateType EnumValue = static_cast<EStateTreeStateType>(EnumPtr->GetValueByIndex(Index));
+			if (!Schema->IsStateTypeAllowed(EnumValue))
+			{
+				SchemaSupported->AddHiddenValue(EnumPtr->GetNameStringByIndex(Index));
+			}
+		}
+		TypeProperty->AddRestriction(SchemaSupported);
+	}
 	StateCategory.AddProperty(TypeProperty);
 
 	// Per state type properties

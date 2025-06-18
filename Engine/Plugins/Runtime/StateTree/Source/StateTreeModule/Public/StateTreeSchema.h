@@ -13,6 +13,7 @@ enum class EStateTreeDataSourceType : uint8;
 enum class EStateTreeParameterDataType : uint8;
 enum class EStateTreeStateSelectionBehavior : uint8;
 enum class EStateTreeStateSelectionRules : uint32;
+enum class EStateTreeStateType : uint8;
 
 
 /**
@@ -57,6 +58,12 @@ public:
 
 	/** @return True if the state selection behavior is supported. */
 	virtual bool IsStateSelectionAllowed(EStateTreeStateSelectionBehavior InBehavior) const
+	{
+		return true;
+	}
+
+	/** @return True if the state type is supported. */
+	virtual bool IsStateTypeAllowed(EStateTreeStateType InStateType) const
 	{
 		return true;
 	}

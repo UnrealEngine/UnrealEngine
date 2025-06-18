@@ -630,7 +630,20 @@ bool FStateTreeCompiler::CreateStateRecursive(UStateTreeState& State, const FSta
 	CompactState.Type = State.Type;
 	CompactState.SelectionBehavior = State.SelectionBehavior;
 
-	if (!Schema->IsStateSelectionAllowed(CompactState.SelectionBehavior))
+	if (!Schema->IsStateTypeAllowed(CompactState.Type))
+	{
+		Log.Reportf(EMessageSeverity::Warning,
+			TEXT("The State '%s' has a restricted type for the schema."),
+			*CompactState.Name.ToString());
+		return false;
+	}
+
+	const bool bHasPredefinedSelectionBehavior = (CompactState.Type == EStateTreeStateType::Group || CompactState.Type == EStateTreeStateType::Linked || CompactState.Type == EStateTreeStateType::LinkedAsset);
+	if (bHasPredefinedSelectionBehavior)
+	{
+		CompactState.SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+	}
+	else if (!Schema->IsStateSelectionAllowed(CompactState.SelectionBehavior))
 	{
 		Log.Reportf(EMessageSeverity::Warning,
 			TEXT("The State '%s' has a restricted selection behavior for the schema."),
