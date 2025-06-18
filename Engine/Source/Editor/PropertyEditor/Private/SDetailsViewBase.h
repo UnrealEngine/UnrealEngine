@@ -293,6 +293,7 @@ protected:
 	virtual void CustomUpdatePropertyMap(TSharedPtr<FDetailLayoutBuilderImpl>& InDetailLayout) {}
 
 	void GetExpansionState(UStruct* BaseStruct, FStringPrefixTree& OutPrefixTree) const;
+	UStruct* GetExpansionStruct(const TSharedRef<FPropertyNode>& StartNode);
 
 	/** Updates the property map while keeping the expansion state of all items */
 	void UpdatePropertyMapsWithItemExpansions();
