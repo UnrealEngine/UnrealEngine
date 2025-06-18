@@ -23,6 +23,7 @@ public class cares : ModuleRules
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, "lib", "Mac", "Release", "libcares.a"));
+			PublicSystemLibraries.Add("resolv");
 		}
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
