@@ -20,7 +20,7 @@ class FPrimitiveComponentHelper
 {
 public:
 	template<class T>
-	static FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(const T& Component, ERHIFeatureLevel::Type FeatureLevel);
+	static FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(const T& Component, EShaderPlatform InShaderPlatform);
 
 	template<class T>
 	static void GetNavigationData(const T& Component, FNavigationRelevantData& OutData);
@@ -30,7 +30,7 @@ public:
 };
 
 template<class T>
-FPrimitiveMaterialPropertyDescriptor FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(const T& Component, ERHIFeatureLevel::Type FeatureLevel)
+FPrimitiveMaterialPropertyDescriptor FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(const T& Component, EShaderPlatform InShaderPlatform)
 {
 	FPrimitiveMaterialPropertyDescriptor Result;
 	TArray<UMaterialInterface*> UsedMaterials;
@@ -42,7 +42,7 @@ FPrimitiveMaterialPropertyDescriptor FPrimitiveComponentHelper::GetUsedMaterialP
 	{
 		if (MaterialInterface)
 		{
-			FMaterialRelevance MaterialRelevance = MaterialInterface->GetRelevance_Concurrent(FeatureLevel);
+			FMaterialRelevance MaterialRelevance = MaterialInterface->GetRelevance_Concurrent(InShaderPlatform);
 
 			Result.bAnyMaterialHasWorldPositionOffset = Result.bAnyMaterialHasWorldPositionOffset || MaterialRelevance.bUsesWorldPositionOffset;
 

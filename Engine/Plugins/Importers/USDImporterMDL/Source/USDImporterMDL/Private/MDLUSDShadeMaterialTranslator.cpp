@@ -47,8 +47,8 @@ namespace UE::MDLShadeTranslator::Private
 		{
 			TArray<UTexture*> UsedTextures;
 			const bool bAllQualityLevels = true;
-			const bool bAllFeatureLevels = true;
-			Material->GetUsedTextures(UsedTextures, EMaterialQualityLevel::High, bAllQualityLevels, ERHIFeatureLevel::SM5, bAllFeatureLevels);
+			const bool bAllShaderPlatforms = true;
+			Material->GetUsedTextures(UsedTextures, EMaterialQualityLevel::High, bAllQualityLevels, EShaderPlatform::SP_NumPlatforms, bAllShaderPlatforms);
 
 			for (UTexture* UsedTexture : UsedTextures)
 			{

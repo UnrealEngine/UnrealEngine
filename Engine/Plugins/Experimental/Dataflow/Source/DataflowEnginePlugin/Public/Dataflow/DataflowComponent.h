@@ -38,7 +38,9 @@ public:
 	UE_API virtual UMaterialInterface* GetMaterial(int32 Index) const override;
 
 	/* Rendering Support*/
+	UE_DEPRECATED(5.7, "Please use GetMaterialRelevance with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	UE_API virtual FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
+	UE_API virtual FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;
 	UE_API UMaterialInterface* GetDefaultMaterial() const;
 
 	/** Render Targets*/

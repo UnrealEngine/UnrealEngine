@@ -331,7 +331,7 @@ public:
 
 		if (MaterialInstance)
 		{
-			MaterialRelevance = MaterialInstance->GetRelevance_Concurrent(GetScene().GetFeatureLevel());
+			MaterialRelevance = MaterialInstance->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
 		}
 	}
 

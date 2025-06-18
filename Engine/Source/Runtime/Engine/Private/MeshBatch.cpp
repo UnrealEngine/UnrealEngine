@@ -20,7 +20,7 @@ bool FMeshBatch::IsDecal(ERHIFeatureLevel::Type InFeatureLevel) const
 bool FMeshBatch::IsDualBlend(ERHIFeatureLevel::Type InFeatureLevel) const
 {
 	const FMaterial& Mat = MaterialRenderProxy->GetIncompleteMaterialWithFallback(InFeatureLevel);
-	return Mat.IsDualBlendingEnabled(GShaderPlatformForFeatureLevel[InFeatureLevel]);
+	return Mat.IsDualBlendingEnabled();
 }
 
 bool FMeshBatch::UseForHairStrands(ERHIFeatureLevel::Type InFeatureLevel) const

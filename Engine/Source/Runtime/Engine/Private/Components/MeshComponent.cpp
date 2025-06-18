@@ -144,9 +144,15 @@ void UMeshComponent::SetMaterialByName(FName MaterialSlotName, UMaterialInterfac
 	SetMaterial(MaterialIndex, Material);
 }
 
+// Deprecated in 5.7
 FMaterialRelevance UMeshComponent::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
 {
-	return FMeshComponentHelper::GetMaterialRelevance(*this, InFeatureLevel);
+	return GetMaterialRelevance(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance UMeshComponent::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
+{
+	return FMeshComponentHelper::GetMaterialRelevance(*this, InShaderPlatform);
 }
 
 int32 UMeshComponent::GetNumOverrideMaterials() const

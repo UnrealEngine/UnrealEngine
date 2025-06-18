@@ -52,7 +52,7 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 #endif
 	if (GetScene())
 	{
-		MaterialRelevance = InComponent->GetMaterialRelevance(GetScene()->GetFeatureLevel());
+		MaterialRelevance = InComponent->GetMaterialRelevance(GetScene()->GetShaderPlatform());
 	}
 	StreamingDistanceMultiplier = InComponent->StreamingDistanceMultiplier;
 	NanitePixelProgrammableDistance = InComponent->NanitePixelProgrammableDistance;
@@ -138,7 +138,13 @@ int32 FSkinnedMeshSceneProxyDesc::GetBoneIndex(FName BoneName) const
 	return (BoneName != NAME_None && GetSkinnedAsset()) ?  GetSkinnedAsset()->GetRefSkeleton().FindBoneIndex(BoneName) : INDEX_NONE;
 }
 
+// Deprecated in 5.7
 FMaterialRelevance FSkinnedMeshSceneProxyDesc::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return GetMaterialRelevance(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance FSkinnedMeshSceneProxyDesc::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
 {
 	return MaterialRelevance;
 }

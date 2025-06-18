@@ -350,7 +350,7 @@ void FNiagaraRenderer::Initialize(const UNiagaraRendererProperties* InProps, con
 		Index ++;
 		if (Mat)
 		{
-			BaseMaterialRelevance_GT |= Mat->GetRelevance_Concurrent(FeatureLevel);
+			BaseMaterialRelevance_GT |= Mat->GetRelevance_Concurrent(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 
 			// If partial depth was sampled, we need to make sure this emitter does not end up in it but only in this full depth texture.
 			// For exemple, this is to avoid self collision.

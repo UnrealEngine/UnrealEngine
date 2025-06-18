@@ -162,7 +162,9 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	}
 
 	void SetMaterialRelevance(const FMaterialRelevance& InRelevance) { MaterialRelevance = InRelevance; bUseProvidedMaterialRelevance = true; }
+	UE_DEPRECATED(5.7, "Please use GetMaterialRelevance with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	ENGINE_API FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
+	ENGINE_API FMaterialRelevance GetMaterialRelevance(EShaderPlatform ShaderPlatform) const;
 	int32 GetStaticLightMapResolution() const { return StaticLightMapResolution; }
 	
 	FTextureResource* GetMeshPaintTextureResource() const;

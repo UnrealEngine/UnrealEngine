@@ -209,7 +209,7 @@ public:
 
 		TreeBuffer = new FLidarPointCloudRenderBuffer();
 
-		MaterialRelevance = Component->GetMaterialRelevance(GetScene().GetFeatureLevel());
+		MaterialRelevance = Component->GetMaterialRelevance(GetScene().GetShaderPlatform());
 	}
 	virtual ~FLidarPointCloudSceneProxy()
 	{

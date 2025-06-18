@@ -194,7 +194,7 @@ public:
 		FPrimitiveViewRelevance Result;
 		if (Component.IsValid() && Component->GetMaterialInstance())
 		{
-			Component->GetMaterialInstance()->GetRelevance_Concurrent(GetScene().GetFeatureLevel()).SetPrimitiveViewRelevance(Result);
+			Component->GetMaterialInstance()->GetRelevance_Concurrent(GetScene().GetShaderPlatform()).SetPrimitiveViewRelevance(Result);
 		}
 		
 		Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.WidgetComponents;

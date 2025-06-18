@@ -739,12 +739,12 @@ bool AWaterZone::UpdateWaterInfoTexture()
 
 		// Loop through all used materials and ensure that compile jobs are submitted for all which do not have complete shader maps before early-ing out of the info update.
 		bool bHasIncompleteShaderMaps = false;
-		const ERHIFeatureLevel::Type FeatureLevel = World->Scene->GetFeatureLevel();
+		const EShaderPlatform ShaderPlatform = World->Scene->GetShaderPlatform();
 		for (UMaterialInterface* Material : UsedMaterials)
 		{
 			if (Material)
 			{
-				if (FMaterialResource* MaterialResource = Material->GetMaterialResource(FeatureLevel))
+				if (FMaterialResource* MaterialResource = Material->GetMaterialResource(ShaderPlatform))
 				{
 					if (!MaterialResource->IsGameThreadShaderMapComplete())
 					{

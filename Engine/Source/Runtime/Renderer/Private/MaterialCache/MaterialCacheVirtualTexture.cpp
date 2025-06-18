@@ -72,7 +72,7 @@ public: /** IVirtualTexture */
 		// If any material is being cached, handle the request later
 		// (Or if the proxy isn't ready, for any reason)
 		FPrimitiveSceneProxy* Proxy = Extension.GetSceneProxy(PrimitiveComponentId);
-		if (!Proxy || !IsMaterialCacheMaterialReady(Scene->GetFeatureLevel(), Proxy))
+		if (!Proxy || !IsMaterialCacheMaterialReady(Scene->GetShaderPlatform(), Proxy))
 		{
 			// Note: Used Saturated as Pending may still be processed the same update
 			return FVTRequestPageResult(EVTRequestPageStatus::Saturated, 0u);

@@ -27,7 +27,7 @@ public:
 	template <typename BasicLineSetComponent>
 	FBasicLineSetSceneProxy(BasicLineSetComponent* Component)
 		: FPrimitiveSceneProxy(Component),
-		MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel())),
+		MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetShaderPlatform())),
 		VertexFactory(GetScene().GetFeatureLevel(), "FLineSetSceneProxy")
 	{
 		const int32 NumLineVertices = Component->NumElements() * 4;

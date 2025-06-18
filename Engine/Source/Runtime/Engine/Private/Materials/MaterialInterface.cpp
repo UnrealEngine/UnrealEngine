@@ -380,9 +380,15 @@ void UMaterialInterface::GetReferencedTexturesAndOverrides(TSet<const UTexture*>
 }
 #endif // WITH_EDITOR
 
+// Deprecated in 5.7
 void UMaterialInterface::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel) const
 {
-	GetUsedTextures(OutTextures, QualityLevel, false, FeatureLevel, false);
+	GetUsedTexturesAndIndices(OutTextures, OutIndices, QualityLevel, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
+}
+
+void UMaterialInterface::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const
+{
+	GetUsedTextures(OutTextures, QualityLevel, false, InShaderPlatform, false);
 	OutIndices.AddDefaulted(OutTextures.Num());
 }
 
@@ -415,14 +421,20 @@ bool UMaterialInterface::GetStaticComponentMaskParameterValue(const FHashedMater
 }
 #endif // WITH_EDITORONLY_DATA
 
+// Deprecated in 5.7
 bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return IsUsingWorldPositionOffset_Concurrent(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(EShaderPlatform InShaderPlatform) const
 {
 	if (const UMaterial* Material = GetMaterial_Concurrent())
 	{
-		const FMaterialResource* MaterialResource = GetMaterialResource(InFeatureLevel);
+		const FMaterialResource* MaterialResource = GetMaterialResource(InShaderPlatform);
 		if (!MaterialResource || !MaterialResource->GetMaterial())
 		{
-			MaterialResource = Material->GetMaterialResource(InFeatureLevel);
+			MaterialResource = Material->GetMaterialResource(InShaderPlatform);
 		}
 		if (MaterialResource)
 		{
@@ -432,20 +444,26 @@ bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(ERHIFeatureLevel:
 	return false;
 }
 
+// Deprecated 5.7
 FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Material, ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return GetRelevance_Internal(Material, GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Material, EShaderPlatform InShaderPlatform) const
 {
 	if (!Material)
 	{
 		return FMaterialRelevance();
 	}
 
-	const FMaterialResource* MaterialResource = GetMaterialResource(InFeatureLevel);
+	const FMaterialResource* MaterialResource = GetMaterialResource(InShaderPlatform);
 
 	// If material is invalid e.g. unparented instance, fallback to the passed in material
 	bool bIsValidMaterialResource = (MaterialResource != nullptr) && (MaterialResource->GetMaterial() != nullptr);
 	if (!bIsValidMaterialResource && (Material != nullptr))
 	{
-		MaterialResource = Material->GetMaterialResource(InFeatureLevel);
+		MaterialResource = Material->GetMaterialResource(InShaderPlatform);
 	}
 
 	if (MaterialResource == nullptr)
@@ -453,7 +471,7 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 		return FMaterialRelevance();
 	}
 
-	const bool bIsMobile = InFeatureLevel <= ERHIFeatureLevel::ES3_1;
+	const bool bIsMobile = IsMobilePlatform(InShaderPlatform);
 	const bool bUsesSingleLayerWaterMaterial = MaterialResource->GetShadingModels().HasShadingModel(MSM_SingleLayerWater);
 	const bool bIsSinglePassWaterTranslucent = bIsMobile && bUsesSingleLayerWaterMaterial;
 
@@ -495,7 +513,7 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 
 	// If dual blending is supported, and we are rendering post-DOF translucency, then we also need to render a second pass to the modulation buffer.
 	// The modulation buffer can also be used for regular modulation shaders after DoF.
-	const bool bMaterialSeparateModulation = MaterialResource->IsDualBlendingEnabled(GShaderPlatformForFeatureLevel[InFeatureLevel]) || IsModulateBlendMode(BlendMode);
+	const bool bMaterialSeparateModulation = MaterialResource->IsDualBlendingEnabled() || IsModulateBlendMode(BlendMode);
 
 	// Encode Substrate BSDF into a mask where each bit correspond to a number of BSDF (1-8)
 	const uint8 SubstrateBSDFCount = FMath::Max(MaterialResource->MaterialGetSubstrateClosureCount_GameThread(), uint8(1u));
@@ -505,7 +523,7 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	MaterialRelevance.bOpaque = !bIsTranslucent;
 	MaterialRelevance.bMasked = IsMasked();
 	MaterialRelevance.bDistortion = MaterialResource->IsDistorted();
-	MaterialRelevance.bHairStrands = IsCompatibleWithHairStrands(MaterialResource, InFeatureLevel);
+	MaterialRelevance.bHairStrands = IsCompatibleWithHairStrands(MaterialResource, FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(InShaderPlatform));
 	MaterialRelevance.bTwoSided = MaterialResource->IsTwoSided();
 	MaterialRelevance.bSeparateTranslucency = bIsTranslucent && (TranslucencyPass == MTP_AfterDOF);
 	MaterialRelevance.bTranslucencyModulate = bMaterialSeparateModulation;
@@ -560,18 +578,30 @@ FMaterialParameterInfo UMaterialInterface::GetParameterInfo(EMaterialParameterAs
 	return FMaterialParameterInfo(ParameterName, Association, Index);
 }
 
+// Deprecated in 5.7
 FMaterialRelevance UMaterialInterface::GetRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return GetRelevance(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance UMaterialInterface::GetRelevance(EShaderPlatform InShaderPlatform) const
 {
 	// Find the interface's concrete material.
 	const UMaterial* Material = GetMaterial();
-	return GetRelevance_Internal(Material, InFeatureLevel);
+	return GetRelevance_Internal(Material, InShaderPlatform);
 }
 
+// Deprecated in 5.7
 FMaterialRelevance UMaterialInterface::GetRelevance_Concurrent(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return GetRelevance_Concurrent(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance UMaterialInterface::GetRelevance_Concurrent(EShaderPlatform InShaderPlatform) const
 {
 	// Find the interface's concrete material.
 	const UMaterial* Material = GetMaterial_Concurrent();
-	return GetRelevance_Internal(Material, InFeatureLevel);
+	return GetRelevance_Internal(Material, InShaderPlatform);
 }
 
 int32 UMaterialInterface::GetWidth() const
@@ -589,7 +619,7 @@ void UMaterialInterface::SetForceMipLevelsToBeResident( bool OverrideForceMiplev
 {
 	TArray<UTexture*> Textures;
 	
-	GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, ERHIFeatureLevel::Num, true);
+	GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, EShaderPlatform::SP_NumPlatforms, true);
 	
 #if WITH_EDITOR
 	FTextureCompilingManager::Get().FinishCompilation(Textures);
@@ -1372,7 +1402,7 @@ bool DoesMaterialUseTexture(const UMaterialInterface* Material,const UTexture* C
 	}
 
 	TArray<UTexture*> Textures;
-	Material->GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, GMaxRHIFeatureLevel, true);
+	Material->GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, GMaxRHIShaderPlatform, true);
 	for (int32 i = 0; i < Textures.Num(); i++)
 	{
 		if (Textures[i] == CheckTexture)
@@ -1957,7 +1987,7 @@ uint32 UMaterialInterface::GetFeatureLevelsToCompileForAllMaterials()
 bool UMaterialInterface::UseAnyStreamingTexture() const
 {
 	TArray<UTexture*> Textures;
-	GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, ERHIFeatureLevel::Num, true);
+	GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, EShaderPlatform::SP_NumPlatforms, true);
 
 	for (UTexture* Texture : Textures)
 	{
@@ -2054,7 +2084,7 @@ void UMaterialInterface::EnsureIsComplete()
 	while (FeatureLevelsToCompile != 0)
 	{
 		const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
-		FMaterialResource* MaterialResource = GetMaterialResource(FeatureLevel);
+		FMaterialResource* MaterialResource = GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 		if (MaterialResource && !MaterialResource->IsGameThreadShaderMapComplete())
 		{
 			MaterialResource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::ForceLocal);
@@ -2132,7 +2162,7 @@ void UMaterialInterface::CacheTexturesSamplingInfo()
 		TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInterface::CacheTexturesSamplingInfo);
 
 		TArray<UTexture*> Textures;
-		GetUsedTextures(Textures, GetCachedScalabilityCVars().MaterialQualityLevel, false, GMaxRHIFeatureLevel, false);
+		GetUsedTextures(Textures, GetCachedScalabilityCVars().MaterialQualityLevel, false, GMaxRHIShaderPlatform, false);
 
 		FMaterialCachedTexturesSamplingInfo Cache;
 		for (UTexture* Texture : Textures)
@@ -2213,7 +2243,7 @@ void UMaterialInterfaceEditorOnlyData::Serialize(FArchive& Ar)
 void UMaterialInterface::SetMarkTextureAsEditorStreamingPool(bool bInMarkAsEditorStreamingPool)
 {
 	TArray<UTexture*> Textures;
-	GetUsedTextures(Textures, EMaterialQualityLevel::High, true, ERHIFeatureLevel::SM5, true);
+	GetUsedTextures(Textures, EMaterialQualityLevel::High, true, GMaxRHIShaderPlatform, true);
 
 	for (UTexture* Texture : Textures)
 	{

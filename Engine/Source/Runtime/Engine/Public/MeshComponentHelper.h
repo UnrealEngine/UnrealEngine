@@ -13,14 +13,14 @@ class FMeshComponentHelper
 {
 public:
 	template<class T>
-	static FMaterialRelevance GetMaterialRelevance(const T& Component, ERHIFeatureLevel::Type InFeatureLevel);
+	static FMaterialRelevance GetMaterialRelevance(const T& Component, EShaderPlatform InShaderPlatform);
 
 	template<class T>
 	static void GetMaterialSlotsOverlayMaterial(const T& Component, TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials);
 };
 
 template<class T>
-FMaterialRelevance FMeshComponentHelper::GetMaterialRelevance(const T& Component, ERHIFeatureLevel::Type InFeatureLevel)
+FMaterialRelevance FMeshComponentHelper::GetMaterialRelevance(const T& Component, EShaderPlatform InShaderPlatform)
 {
 	// Combine the material relevance for all materials.
 	FMaterialRelevance Result;
@@ -31,7 +31,7 @@ FMaterialRelevance FMeshComponentHelper::GetMaterialRelevance(const T& Component
 		{
 			MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
 		}
-		Result |= MaterialInterface->GetRelevance_Concurrent(InFeatureLevel);
+		Result |= MaterialInterface->GetRelevance_Concurrent(InShaderPlatform);
 	}
 
 	TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotsOverlayMaterial;
@@ -41,7 +41,7 @@ FMaterialRelevance FMeshComponentHelper::GetMaterialRelevance(const T& Component
 	{
 		if (MaterialInterface)
 		{
-			Result |= MaterialInterface->GetRelevance_Concurrent(InFeatureLevel);
+			Result |= MaterialInterface->GetRelevance_Concurrent(InShaderPlatform);
 		}
 		else
 		{
@@ -55,7 +55,7 @@ FMaterialRelevance FMeshComponentHelper::GetMaterialRelevance(const T& Component
 		UMaterialInterface const* OverlayMaterialInterface = Component.GetOverlayMaterial();
 		if (OverlayMaterialInterface != nullptr)
 		{
-			Result |= OverlayMaterialInterface->GetRelevance_Concurrent(InFeatureLevel);
+			Result |= OverlayMaterialInterface->GetRelevance_Concurrent(InShaderPlatform);
 		}
 	}
 

@@ -164,7 +164,7 @@ public:
 
 FWaterMeshSceneProxy::FWaterMeshSceneProxy(UWaterMeshComponent* Component)
 	: FPrimitiveSceneProxy(Component)
-	, MaterialRelevance(Component->GetWaterMaterialRelevance(GetScene().GetFeatureLevel()))
+	, MaterialRelevance(Component->GetWaterMaterialRelevance(GetScene().GetShaderPlatform()))
 	, WaterQuadTreeBuilder(Component->GetWaterQuadTreeBuilder())
 	, bIsLocalOnlyTessellationEnabled(Component->IsLocalOnlyTessellationEnabled())
 {

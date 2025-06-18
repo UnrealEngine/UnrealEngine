@@ -57,7 +57,7 @@ public:
 
 #if WITH_EDITOR
 /** Check if all materials needed for caching are ready, only relevant for editor */
-extern bool IsMaterialCacheMaterialReady(ERHIFeatureLevel::Type FeatureLevel, const FPrimitiveSceneProxy* Proxy);
+extern bool IsMaterialCacheMaterialReady(EShaderPlatform InShaderPlatform, const FPrimitiveSceneProxy* Proxy);
 #endif // WITH_EDITOR
 
 /** Create a static mesh command with a layer material */

@@ -334,7 +334,7 @@ bool CompileDebugViewModeShaders(EDebugViewShaderMode ShaderMode, EMaterialQuali
 		UMaterialInterface* MaterialInterface = *It;
 		check(MaterialInterface); // checked for null in GetTextureStreamingBuildMaterials
 		
-		FMaterial* Material = MaterialInterface->GetMaterialResource(FeatureLevel, QualityLevel);
+		FMaterial* Material = MaterialInterface->GetMaterialResource(Platform, QualityLevel);
 		if (!Material)
 		{
 			continue;
@@ -349,10 +349,10 @@ bool CompileDebugViewModeShaders(EDebugViewShaderMode ShaderMode, EMaterialQuali
 		
 		// If material needs the shaders for this platform cached, begin the operation.
 		if (Material->GetGameThreadShaderMap()
-			&& Material->ShouldCacheShaders(Platform, ShaderTypes, LocalVertexFactory)
+			&& Material->ShouldCacheShaders(ShaderTypes, LocalVertexFactory)
 			&& !Material->HasShaders(ShaderTypes, LocalVertexFactory))
 		{
-			Material->CacheShaders(Platform, EMaterialShaderPrecompileMode::Default);
+			Material->CacheShaders(EMaterialShaderPrecompileMode::Default);
 			PendingMaterials.Push(Material);
 		}
 	}

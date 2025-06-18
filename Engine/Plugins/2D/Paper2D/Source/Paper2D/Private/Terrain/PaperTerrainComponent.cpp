@@ -91,7 +91,7 @@ FPaperTerrainSceneProxy::FPaperTerrainSceneProxy(const UPaperTerrainComponent* I
 	for (const FPaperTerrainSpriteGeometry& Batch : InDrawingData)
 	{
 		const UMaterialInterface* MaterialInterface = (Batch.Material != nullptr) ? Batch.Material : UMaterial::GetDefaultMaterial(MD_Surface);
-		MaterialRelevance |= MaterialInterface->GetRelevance_Concurrent(GetScene().GetFeatureLevel());
+		MaterialRelevance |= MaterialInterface->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
 	}
 }
 

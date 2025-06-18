@@ -50,7 +50,9 @@ public:
 	UE_API void Update();
 
 	/** Use this instead of GetMaterialRelevance, since this one will go over all materials from all tiles */
+	UE_DEPRECATED(5.7, "Please use GetWaterMaterialRelevance with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	UE_API FMaterialRelevance GetWaterMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
+	UE_API FMaterialRelevance GetWaterMaterialRelevance(EShaderPlatform InShaderPlatform) const;
 
 	const FWaterQuadTreeBuilder& GetWaterQuadTreeBuilder() const { return WaterQuadTreeBuilder; }
 

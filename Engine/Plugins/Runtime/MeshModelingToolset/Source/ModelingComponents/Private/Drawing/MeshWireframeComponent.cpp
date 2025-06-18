@@ -44,7 +44,7 @@ public:
 
 	FMeshWireframeSceneProxy(UMeshWireframeComponent* Component, const IMeshWireframeSource* WireSource)
 		: FPrimitiveSceneProxy(Component),
-		MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel())),
+		MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetShaderPlatform())),
 		VertexFactory(GetScene().GetFeatureLevel(), "FPointSetSceneProxy")
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FMeshWireframeSceneProxy);

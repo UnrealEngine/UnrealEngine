@@ -27,7 +27,7 @@ public:
 	template <typename BasicTriangleSetComponent>
 	FBasicTriangleSetSceneProxy(BasicTriangleSetComponent* Component)
 		: FPrimitiveSceneProxy(Component),
-		MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel())),
+		MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetShaderPlatform())),
 		VertexFactory(GetScene().GetFeatureLevel(), "FTriangleSetSceneProxy")
 	{
 		const int32 NumTriangleVertices = Component->NumElements() * 3;

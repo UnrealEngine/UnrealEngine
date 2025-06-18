@@ -690,7 +690,7 @@ void FCustomDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesC
 		if (bUseDefaultMaterial && ((!bSupportPositionOnlyStream && VertexFactoryData.CustomDefaultVertexDeclaration) || PreCacheParams.PrimitiveType != PT_TriangleList))
 		{
 			EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
-			EffectiveMaterial = UMaterial::GetDefaultMaterial(MD_Surface)->GetMaterialResource(FeatureLevel, ActiveQualityLevel);
+			EffectiveMaterial = UMaterial::GetDefaultMaterial(MD_Surface)->GetMaterialResource(SceneTexturesConfig.ShaderPlatform, ActiveQualityLevel);
 			bUseDefaultMaterial = false;
 		}		
 				

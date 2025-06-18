@@ -644,7 +644,7 @@ FPaperRenderSceneProxy_SpriteBase::FPaperRenderSceneProxy_SpriteBase(const UMesh
 		AlternateMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 	}
 
-	MaterialRelevance = InComponent->GetMaterialRelevance(GetScene().GetFeatureLevel());
+	MaterialRelevance = InComponent->GetMaterialRelevance(GetScene().GetShaderPlatform());
 }
 
 void FPaperRenderSceneProxy_SpriteBase::SetSprite_RenderThread(const FSpriteDrawCallRecord& NewDynamicData, int32 SplitIndex)

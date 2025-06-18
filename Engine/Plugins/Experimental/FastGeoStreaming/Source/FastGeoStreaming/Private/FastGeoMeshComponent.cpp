@@ -32,7 +32,7 @@ void FFastGeoMeshComponent::GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UM
 	FMeshComponentHelper::GetMaterialSlotsOverlayMaterial(*this, OutMaterialSlotOverlayMaterials);
 }
 
-FMaterialRelevance FFastGeoMeshComponent::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
+FMaterialRelevance FFastGeoMeshComponent::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
 {
-	return FMeshComponentHelper::GetMaterialRelevance(*this, InFeatureLevel);
+	return FMeshComponentHelper::GetMaterialRelevance(*this, InShaderPlatform);
 }

@@ -1011,7 +1011,7 @@ FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentD
 	FInstanceDataManagerSourceDataDesc ComponentDesc;
 
 
-	ComponentDesc.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(FeatureLevel);
+	ComponentDesc.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 
 	FInstanceDataFlags Flags;
 	Flags.bHasPerInstanceRandom = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom;

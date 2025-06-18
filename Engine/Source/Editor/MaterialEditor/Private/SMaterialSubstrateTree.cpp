@@ -1332,7 +1332,7 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 						TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions.RuntimeGraphCache;
 						if (LayerTreeCache)
 						{
-							if(FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(ERHIFeatureLevel::SM6))
+							if(FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(ERHIFeatureLevel::SM6)))
 							{
 								const FMaterialLayersFunctions* LayersFunctions_Original = MaterialResource->GetMaterialLayers();
 								TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> OriginalTreeCache = LayersFunctions_Original ? LayersFunctions_Original->RuntimeGraphCache : nullptr;

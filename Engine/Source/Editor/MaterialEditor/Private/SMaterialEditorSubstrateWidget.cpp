@@ -447,13 +447,13 @@ void SMaterialEditorSubstrateWidget::Tick(const FGeometry& AllottedGeometry, con
 	if (MaterialEditorPtr.IsValid())
 	{
 		TSharedPtr<IMaterialEditor> MaterialEditorPinned = MaterialEditorPtr.Pin();
-		FMaterialResource* MaterialResource = MaterialEditorPinned->GetMaterialInterface()->GetMaterialResource(GMaxRHIFeatureLevel);
+		FMaterialResource* MaterialResource = MaterialEditorPinned->GetMaterialInterface()->GetMaterialResource(GMaxRHIShaderPlatform);
 
 		if (Cast<UMaterial>(MaterialEditorPinned->GetMaterialInterface()))
 		{
 			TSharedPtr<FMaterialEditor> MaterialEditor = StaticCastSharedPtr<FMaterialEditor>(MaterialEditorPinned);
 			UMaterial* MaterialForStats = MaterialEditor->bStatsFromPreviewMaterial ? MaterialEditor->Material : MaterialEditor->OriginalMaterial;
-			MaterialResource = MaterialForStats->GetMaterialResource(GMaxRHIFeatureLevel);
+			MaterialResource = MaterialForStats->GetMaterialResource(GMaxRHIShaderPlatform);
 		}
 
 		SubstrateMaterialDescription = FText::FromString(FString(TEXT("SubstrateMaterialDescription")));

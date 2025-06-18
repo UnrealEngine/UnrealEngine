@@ -16490,7 +16490,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	bMaterialRequestsDualSourceBlending |= bMaterialIsSubstrate && Material->GetBlendMode() == EBlendMode::BLEND_TranslucentColoredTransmittance;
 
 	// if duals source blending (colored transmittance) is not supported on a platform, it will fall back to standard alpha blending (grey scale transmittance)
-	EnvironmentDefines->bDualSourceColorBlendingEnabled = Material->IsDualBlendingEnabled(Platform);
+	EnvironmentDefines->bDualSourceColorBlendingEnabled = Material->IsDualBlendingEnabled();
 	EnvironmentDefines->bSubstratePremultipliedAlphaOpacityOverridden = bMaterialIsSubstrate && bOpacityPropertyIsUsed;
 
 	if (bMaterialIsSubstrate)

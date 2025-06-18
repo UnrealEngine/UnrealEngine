@@ -367,7 +367,7 @@ enum class EHairMaterialCompatibility : uint8
 	Invalid_IsNull
 };
 
-static EHairMaterialCompatibility IsHairMaterialCompatible(UMaterialInterface* MaterialInterface, ERHIFeatureLevel::Type FeatureLevel, EHairGeometryType GeometryType)
+static EHairMaterialCompatibility IsHairMaterialCompatible(UMaterialInterface* MaterialInterface, EShaderPlatform InShaderPlatform, EHairGeometryType GeometryType)
 {
 	// Hair material and opaque material are enforced for strands material as the strands system is tailored for this type of shading
 	// (custom packing of material attributes). However this is not needed/required for cards/meshes, when the relaxation for these type
@@ -378,7 +378,7 @@ static EHairMaterialCompatibility IsHairMaterialCompatible(UMaterialInterface* M
 		{
 			return EHairMaterialCompatibility::Valid;
 		}
-		const FMaterialRelevance Relevance = MaterialInterface->GetRelevance_Concurrent(FeatureLevel);
+		const FMaterialRelevance Relevance = MaterialInterface->GetRelevance_Concurrent(InShaderPlatform);
 		const bool bIsRelevanceInitialized = Relevance.Raw != 0;
 		if (bIsRelevanceInitialized && !Relevance.bHairStrands)
 		{
@@ -449,7 +449,7 @@ public:
 
 	FHairStrandsSceneProxy(UGroomComponent* Component)
 		: FPrimitiveSceneProxy(Component)
-		, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel()))
+		, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetShaderPlatform()))
 	{
 		// Forcing primitive uniform as we don't support robustly GPU scene data
 		bVFRequiresPrimitiveUniformBuffer = true;
@@ -2240,8 +2240,8 @@ UMaterialInterface* UGroomComponent::GetMaterial(int32 ElementIndex, EHairGeomet
 
 	if (bUseDefaultIfIncompatible)
 	{
-		const ERHIFeatureLevel::Type FeatureLevel = GetScene() ? GetScene()->GetFeatureLevel() : ERHIFeatureLevel::Num;
-		if (FeatureLevel != ERHIFeatureLevel::Num && IsHairMaterialCompatible(OverrideMaterial, FeatureLevel, GeometryType) != EHairMaterialCompatibility::Valid)
+		const EShaderPlatform ShaderPlatform = GetScene() ? GetScene()->GetShaderPlatform() : EShaderPlatform::SP_NumPlatforms;
+		if (ShaderPlatform != EShaderPlatform::SP_NumPlatforms && IsHairMaterialCompatible(OverrideMaterial, ShaderPlatform, GeometryType) != EHairMaterialCompatibility::Valid)
 		{
 			bUseHairDefaultMaterial = true;
 		}
@@ -4170,14 +4170,14 @@ void UGroomComponent::ValidateMaterials(bool bMapCheck) const
 	}
 	Name += GetName() + "/" + GroomAsset->GetName();
 
-	const ERHIFeatureLevel::Type FeatureLevel = GetScene() ? GetScene()->GetFeatureLevel() : ERHIFeatureLevel::Num;
+	const EShaderPlatform ShaderPlatform = GetScene() ? GetScene()->GetShaderPlatform() : EShaderPlatform::SP_NumPlatforms;
 	for (uint32 MaterialIt = 0, MaterialCount = GetNumMaterials(); MaterialIt < MaterialCount; ++MaterialIt)
 	{
 		// Do not fallback on default material, so that we can detect that a material is not valid, and we can emit warning/validation error for this material
 		const EHairGeometryType GeometryType = GetMaterialGeometryType(MaterialIt);
 		UMaterialInterface* OverrideMaterial = GetMaterial(MaterialIt, GeometryType, false);
 
-		const EHairMaterialCompatibility Result = IsHairMaterialCompatible(OverrideMaterial, FeatureLevel, GeometryType);
+		const EHairMaterialCompatibility Result = IsHairMaterialCompatible(OverrideMaterial, ShaderPlatform, GeometryType);
 		switch (Result)
 		{
 			case EHairMaterialCompatibility::Invalid_UsedWithHairStrands:

@@ -189,7 +189,7 @@ public:
 
 	bool GetPendingShaderData(bool& bOutIsConnectedToODSCServer, bool& bOutHasPendingGlobalShaders, uint32& OutNumPendingMaterialsRecompile, uint32& OutNumPendingMaterialsShaders) const;
 
-	void ResetMaterialsODSCData(ERHIFeatureLevel::Type FeatureLevel);
+	void ResetMaterialsODSCData(EShaderPlatform InShaderPlatform);
 
 	bool CheckIfRequestAlreadySent(const TArray<FShaderId>& RequestShaderIds, const FMaterial* Material) const;
 	const FString& GetODSCHostIP() const { return ODSCHostIP; };

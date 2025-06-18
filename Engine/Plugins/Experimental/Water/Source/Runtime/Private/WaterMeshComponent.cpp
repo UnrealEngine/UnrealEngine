@@ -178,13 +178,19 @@ bool UWaterMeshComponent::ShouldRenderSelected() const
 
 #endif // WITH_EDITOR
 
+// Deprecated 5.7
 FMaterialRelevance UWaterMeshComponent::GetWaterMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return GetWaterMaterialRelevance(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance UWaterMeshComponent::GetWaterMaterialRelevance(EShaderPlatform InShaderPlatform) const
 {
 	// Combine the material relevance for all materials.
 	FMaterialRelevance Result;
 	for (UMaterialInterface* Mat : UsedMaterials)
 	{
-		Result |= Mat->GetRelevance_Concurrent(InFeatureLevel);
+		Result |= Mat->GetRelevance_Concurrent(InShaderPlatform);
 	}
 
 	return Result;

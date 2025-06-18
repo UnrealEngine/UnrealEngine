@@ -118,7 +118,7 @@ void FFastGeoSkinnedMeshComponentBase::InitializeSceneProxyDescDynamicProperties
 	FSkinnedMeshSceneProxyDesc& SceneProxyDesc = GetSkinnedMeshSceneProxyDesc();
 	SceneProxyDesc.OverrideMaterials = OverrideMaterials;
 	SceneProxyDesc.SkinCacheUsage = SkinCacheUsage;
-	SceneProxyDesc.MaterialRelevance = GetMaterialRelevance(GetScene()->GetFeatureLevel());
+	SceneProxyDesc.MaterialRelevance = GetMaterialRelevance(GetScene()->GetShaderPlatform());
 	SceneProxyDesc.MeshObject = MeshObject;
 }
 

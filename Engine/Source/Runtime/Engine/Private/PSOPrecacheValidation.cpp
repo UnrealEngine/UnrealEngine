@@ -787,7 +787,7 @@ static const FMaterial* GetEffectiveMaterial(
 		if (bUsingDefaultMaterial)
 		{
 			EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
-			EffectiveMaterial = UMaterial::GetDefaultMaterial(Material->GetMaterialDomain())->GetMaterialResource(Material->GetFeatureLevel(), ActiveQualityLevel);
+			EffectiveMaterial = UMaterial::GetDefaultMaterial(Material->GetMaterialDomain())->GetMaterialResource(Material->GetShaderPlatform(), ActiveQualityLevel);
 
 			StringBuilder.Appendf(TEXT("\n\tUsing Default Material"));
 		}

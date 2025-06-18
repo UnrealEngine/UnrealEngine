@@ -160,7 +160,7 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 	: bIsNanite(bInIsNanite)
 	, FeatureLevel(Component->GetScene()->GetFeatureLevel())
 	, MeshResource(Component->GetRestCollection()->RenderData->MeshResource)
-	, MaterialRelevance(Component->GetMaterialRelevance(FeatureLevel))
+	, MaterialRelevance(Component->GetMaterialRelevance(Component->GetScene()->GetShaderPlatform()))
 	, VertexFactory(FeatureLevel)
 	, bUseShaderBoneTransform(VertexFactory.UseShaderBoneTransform(Component->GetScene()->GetShaderPlatform()))
 	, bSupportsTripleBufferVertexUpload(GRHISupportsMapWriteNoOverwrite)

@@ -197,7 +197,9 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 	 * Copy all interpolatable (scalar/vector) parameters from *SourceMaterialToCopyFrom to *this, using the current QualityLevel and given FeatureLevel
 	 * For runtime use. More specialized and efficient than CopyMaterialInstanceParameters().
 	 */
-	ENGINE_API void CopyScalarAndVectorParameters(const UMaterialInterface& SourceMaterialToCopyFrom, ERHIFeatureLevel::Type FeatureLevel);
+	UE_DEPRECATED(5.7, "Please use CopyScalarAndVectorParameters with EShaderPlatform argument and not ERHIFeatureLevel::Type")
+	ENGINE_API void CopyScalarAndVectorParameters(const UMaterialInterface& SourceMaterialToCopyFrom, ERHIFeatureLevel::Type InFeatureLevel);
+	ENGINE_API void CopyScalarAndVectorParameters(const UMaterialInterface& SourceMaterialToCopyFrom, EShaderPlatform ShaderPlatform);
 
 	ENGINE_API void SetNaniteOverride(UMaterialInterface* InMaterial);
 

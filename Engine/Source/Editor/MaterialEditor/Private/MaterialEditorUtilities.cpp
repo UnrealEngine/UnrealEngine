@@ -807,6 +807,7 @@ void FMaterialEditorUtilities::BuildTextureStreamingData(UMaterialInterface* Upd
 {
 	const EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::High;
 	const ERHIFeatureLevel::Type FeatureLevel = GMaxRHIFeatureLevel;
+	const EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
 
 	if (UpdatedMaterial)
 	{
@@ -829,10 +830,10 @@ void FMaterialEditorUtilities::BuildTextureStreamingData(UMaterialInterface* Upd
 
 			if (CompileDebugViewModeShaders(DVSM_OutputMaterialTextureScales, QualityLevel, FeatureLevel, Materials, &SlowTask))
 			{
-				FMaterialUtilities::FExportErrorManager ExportErrors(FeatureLevel);
+				FMaterialUtilities::FExportErrorManager ExportErrors(ShaderPlatform);
 				for (UMaterialInterface* MaterialInterface : Materials)
 				{
-					FMaterialUtilities::ExportMaterialUVDensities(MaterialInterface, QualityLevel, FeatureLevel, ExportErrors);
+					FMaterialUtilities::ExportMaterialUVDensities(MaterialInterface, QualityLevel, ShaderPlatform, ExportErrors);
 				}
 				ExportErrors.OutputToLog();
 

@@ -2740,7 +2740,7 @@ void CollectRasterPSOInitializersForPermutation(
 	);
 	
 	// Retrieve shaders from default material for fixed function vertex or pixel shaders
-	const FMaterialResource* FixedMaterialResource = UMaterial::GetDefaultMaterial(MD_Surface)->GetMaterialResource(Material.GetFeatureLevel(), Material.GetQualityLevel());
+	const FMaterialResource* FixedMaterialResource = UMaterial::GetDefaultMaterial(MD_Surface)->GetMaterialResource(Material.GetShaderPlatform(), Material.GetQualityLevel());
 	check(FixedMaterialResource);
 	
 	FMaterialShaders ProgrammableShaders;

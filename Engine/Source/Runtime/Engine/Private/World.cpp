@@ -1414,7 +1414,7 @@ void UWorld::PostDuplicate(bool bDuplicateForPIE)
 									{
 										if (UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(Material))
 										{
-											MaterialInstance->ValidateTextureOverrides(FeatureLevel);
+											MaterialInstance->ValidateTextureOverrides(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 										}
 									}
 								}

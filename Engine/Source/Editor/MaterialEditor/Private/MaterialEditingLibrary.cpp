@@ -980,7 +980,7 @@ void UMaterialEditingLibrary::GetMaterialExpressionNodePosition(UMaterialExpress
 TArray<UTexture*> UMaterialEditingLibrary::GetUsedTextures(UMaterial* Material)
 {
 	TArray<UTexture*> OutTextures;
-	Material->GetUsedTextures(OutTextures, EMaterialQualityLevel::Num, false, GMaxRHIFeatureLevel, true);
+	Material->GetUsedTextures(OutTextures, EMaterialQualityLevel::Num, false, GMaxRHIShaderPlatform, true);
 	return OutTextures;
 }
 
@@ -1524,7 +1524,7 @@ FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterf
 {
 	FMaterialStatistics Result;
 
-	FMaterialResource* Resource = Material ? Material->GetMaterialResource(GMaxRHIFeatureLevel) : nullptr;
+	FMaterialResource* Resource = Material ? Material->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
 	if (Resource)
 	{
 		if (!Resource->IsGameThreadShaderMapComplete())

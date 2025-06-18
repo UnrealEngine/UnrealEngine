@@ -13,7 +13,7 @@ class FInstancedSkinnedMeshComponentHelper
 {
 public:
 	template <class T, bool bSupportHitProxies = true>
-	static FInstanceDataManagerSourceDataDesc GetComponentDesc(T& InComponent, ERHIFeatureLevel::Type FeatureLevel);
+	static FInstanceDataManagerSourceDataDesc GetComponentDesc(T& InComponent, EShaderPlatform ShaderPlatform);
 	
 	template <class T>
 	static FBoxSphereBounds CalcBounds(const T& InComponent, const FTransform& LocalToWorld);
@@ -29,12 +29,12 @@ public:
 };
 
 template <class T, bool bSupportHitProxies>
-FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComponentDesc(T& InComponent, ERHIFeatureLevel::Type FeatureLevel)
+FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComponentDesc(T& InComponent, EShaderPlatform ShaderPlatform)
 {
 	FInstanceDataManagerSourceDataDesc ComponentDesc;
 
 
-	ComponentDesc.PrimitiveMaterialDesc = FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(InComponent, FeatureLevel);
+	ComponentDesc.PrimitiveMaterialDesc = FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(InComponent, ShaderPlatform);
 
 	FInstanceDataFlags Flags;
 	Flags.bHasPerInstanceRandom = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom;

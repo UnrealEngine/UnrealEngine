@@ -233,7 +233,7 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	, ForcedLodModel(InProxyDesc.ForcedLodModel)
 	, bCastShadow(InProxyDesc.CastShadow)
 	, bReverseCulling(InProxyDesc.bReverseCulling)
-	, MaterialRelevance(InProxyDesc.GetMaterialRelevance(GetScene().GetFeatureLevel()))
+	, MaterialRelevance(InProxyDesc.GetMaterialRelevance(GetScene().GetShaderPlatform()))
 	, WPODisableDistance(InProxyDesc.WorldPositionOffsetDisableDistance)
 #if WITH_EDITORONLY_DATA
 	, StreamingDistanceMultiplier(FMath::Max(0.0f, InProxyDesc.StreamingDistanceMultiplier))
@@ -279,6 +279,7 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	bEvaluateWorldPositionOffset = InProxyDesc.bEvaluateWorldPositionOffset;
 
 	const auto FeatureLevel = GetScene().GetFeatureLevel();
+	const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
 
 	const int32 SMCurrentMinLOD = InProxyDesc.GetStaticMesh()->GetMinLODIdx();
 	int32 EffectiveMinLOD = InProxyDesc.bOverrideMinLOD ? InProxyDesc.MinLOD : SMCurrentMinLOD;
@@ -317,7 +318,7 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 
 	if (bForceDefaultMaterial || GForceDefaultMaterial)
 	{
-		MaterialRelevance |= UMaterial::GetDefaultMaterial(MD_Surface)->GetRelevance(FeatureLevel);
+		MaterialRelevance |= UMaterial::GetDefaultMaterial(MD_Surface)->GetRelevance(ShaderPlatform);
 	}
 
 	check(FirstAvailableLOD < RenderData->LODResources.Num())
@@ -353,7 +354,7 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 			bAnySectionCastsShadows |= RenderData->LODResources[LODIndex].Sections[SectionIndex].bCastShadow;
 			if (SectionInfo.Material == UMaterial::GetDefaultMaterial(MD_Surface))
 			{
-				MaterialRelevance |= UMaterial::GetDefaultMaterial(MD_Surface)->GetRelevance(FeatureLevel);
+				MaterialRelevance |= UMaterial::GetDefaultMaterial(MD_Surface)->GetRelevance(ShaderPlatform);
 			}
 
 			MaxWPOExtent = FMath::Max(MaxWPOExtent, SectionInfo.Material->GetMaxWorldPositionOffsetDisplacement());
@@ -2387,6 +2388,7 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 	, bUsesMeshModifyingMaterials(false)
 {
 	const auto FeatureLevel =  InProxyDesc.Scene->GetFeatureLevel();
+	const EShaderPlatform ShaderPlatform = InProxyDesc.Scene->GetShaderPlatform();
 
 	FStaticMeshRenderData* MeshRenderData = InProxyDesc.GetStaticMesh()->GetRenderData();
 	FStaticMeshLODResources& LODModel = MeshRenderData->LODResources[LODIndex];
@@ -2560,7 +2562,7 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 		Sections.Add(SectionInfo);
 
 		// Flag the entire LOD if any material modifies its mesh
-		FMaterialResource const* MaterialResource = const_cast<UMaterialInterface const*>(SectionInfo.Material)->GetMaterial_Concurrent()->GetMaterialResource(FeatureLevel);
+		FMaterialResource const* MaterialResource = const_cast<UMaterialInterface const*>(SectionInfo.Material)->GetMaterial_Concurrent()->GetMaterialResource(ShaderPlatform);
 		if(MaterialResource)
 		{
 			if (IsInAnyRenderingThread())
@@ -2848,7 +2850,7 @@ void FStaticMeshSceneProxyDesc::InitializeFromStaticMeshComponent(const UStaticM
 
 	if (GetScene())
 	{
-		SetMaterialRelevance(InComponent->GetMaterialRelevance(GetScene()->GetFeatureLevel()));
+		SetMaterialRelevance(InComponent->GetMaterialRelevance(GetScene()->GetShaderPlatform()));
 	}
 	SetCollisionResponseToChannels(InComponent->GetCollisionResponseToChannels());
 

@@ -249,7 +249,7 @@ FMatExpressionPreview::FMatExpressionPreview()
 {
 	// Register this FMaterial derivative with AddEditorLoadedMaterialResource since it does not have a corresponding UMaterialInterface
 	FMaterial::AddEditorLoadedMaterialResource(this);
-	SetQualityLevelProperties(GMaxRHIFeatureLevel);
+	SetQualityLevelProperties(GMaxRHIShaderPlatform);
 }
 
 FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression)
@@ -262,7 +262,7 @@ FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression)
 	FPlatformMisc::CreateGuid(Id);
 
 	check(InExpression->Material && InExpression->Material->GetExpressions().Contains(InExpression));
-	SetQualityLevelProperties(GMaxRHIFeatureLevel);
+	SetQualityLevelProperties(GMaxRHIShaderPlatform);
 
 	UMaterial* BaseMaterial = InExpression->Material;
 	ReferencedTextures = InExpression->Material->GetReferencedTextures();
@@ -2783,16 +2783,22 @@ bool FMaterialEditor::UpdateOriginalMaterial()
 	TArray<FText> Errors;
 	bool bBaseMaterialFailsToCompile = false;
 
+	EShaderPlatform EditorPreviewPlatform = GEditor->PreviewPlatform.GetShaderPlatform();
+	EditorPreviewPlatform = EditorPreviewPlatform == GMaxRHIShaderPlatform ? EShaderPlatform::SP_NumPlatforms : EditorPreviewPlatform;
+	EShaderPlatform ShaderPlatformsToTest[] = {GMaxRHIShaderPlatform, EditorPreviewPlatform};
 	// If the Material has compilation errors, warn the user
-	for (int32 i = ERHIFeatureLevel::Num - 1; i >= 0; --i)
+
+	for (EShaderPlatform ShaderPlatform : ShaderPlatformsToTest)
 	{
-		ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)i;
-		FMaterialResource* CurrentResource = Material->GetMaterialResource(FeatureLevel);
+		if (!FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform))
+		{
+			continue;
+		}
+
+		FMaterialResource* CurrentResource = Material->GetMaterialResource(ShaderPlatform);
 		if(CurrentResource && CurrentResource->GetCompileErrors().Num() > 0 )
 		{
-			FString FeatureLevelName;
-			GetFeatureLevelName(FeatureLevel, FeatureLevelName);
-			Errors.Push(FText::Format(NSLOCTEXT("UnrealEd", "Warning_CompileErrorsInMaterial_ListEntryFeatureLevel", "- At feature level {0}."), FText::FromString(*FeatureLevelName)));
+			Errors.Push(FText::Format(NSLOCTEXT("UnrealEd", "Warning_CompileErrorsInMaterial_ListEntryFeatureLevel", "- At Shader Platform {0}."), FText::FromString(*FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform).ToString())));
 			bBaseMaterialFailsToCompile = true;
 		}
 	}
@@ -3072,7 +3078,7 @@ void FMaterialEditor::UpdateMaterialinfoList_Old()
 		TArray<UMaterialExpression*> FailingExpression;
 
 		ERHIFeatureLevel::Type FeatureLevel = FeatureLevelsToDisplay[i];
-		const FMaterialResource* MaterialResource = MaterialForStats->GetMaterialResource(FeatureLevel);
+		const FMaterialResource* MaterialResource = MaterialForStats->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 
 		if (MaterialResource == nullptr)
 		{
@@ -3091,7 +3097,7 @@ void FMaterialEditor::UpdateMaterialinfoList_Old()
 
 			//Built in stats is no longer exposed to the UI but may still be useful so they're still in the code.
 			bool bBuiltinStats = false;
-			const FMaterialResource* EmptyMaterialResource = EmptyMaterial ? EmptyMaterial->GetMaterialResource(FeatureLevel) : nullptr;
+			const FMaterialResource* EmptyMaterialResource = EmptyMaterial ? EmptyMaterial->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(FeatureLevel)) : nullptr;
 			if (bShowBuiltinStats && bStatsFromPreviewMaterial && EmptyMaterialResource && Results.Num() > 0)
 			{
 				FMaterialStatsUtils::GetRepresentativeInstructionCounts(EmptyMaterialResults, EmptyMaterialResource);
@@ -3340,7 +3346,7 @@ void FMaterialEditor::UpdateMaterialInfoList()
 	if (MaterialFunction && ExpressionPreviewMaterial)
 	{
 		// Add a compile error message for functions missing an output
-		CompileErrors = ExpressionPreviewMaterial->GetMaterialResource(GMaxRHIFeatureLevel)->GetCompileErrors();
+		CompileErrors = ExpressionPreviewMaterial->GetMaterialResource(GMaxRHIShaderPlatform)->GetCompileErrors();
 
 		bool bFoundFunctionOutput = false;
 		for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
@@ -3421,7 +3427,7 @@ void FMaterialEditor::UpdateMaterialInfoList()
 
 void FMaterialEditor::UpdateGraphNodeStates()
 {
-	const FMaterialResource* ErrorMaterialResource = PreviewExpression ? ExpressionPreviewMaterial->GetMaterialResource(GMaxRHIFeatureLevel) : Material->GetMaterialResource(GMaxRHIFeatureLevel);
+	const FMaterialResource* ErrorMaterialResource = PreviewExpression ? ExpressionPreviewMaterial->GetMaterialResource(GMaxRHIShaderPlatform) : Material->GetMaterialResource(GMaxRHIShaderPlatform);
 
 	bool bUpdatedErrorState = false;
 	bool bToggledVisibleState = bPreviewFeaturesChanged;
@@ -5575,13 +5581,13 @@ void FMaterialEditor::SetNumericParameterDefaultOnDependentMaterials(EMaterialPa
 		MaterialsToOverride.Add(OriginalMaterial);
 	}
 
-	const ERHIFeatureLevel::Type FeatureLevel = GEditor->GetEditorWorldContext().World()->GetFeatureLevel();
+	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform_Checked(GEditor->GetEditorWorldContext().World()->GetFeatureLevel());
 
 	for (int32 MaterialIndex = 0; MaterialIndex < MaterialsToOverride.Num(); MaterialIndex++)
 	{
 		UMaterial* CurrentMaterial = MaterialsToOverride[MaterialIndex];
 
-		CurrentMaterial->OverrideNumericParameterDefault(Type, ParameterName, Value, bOverride, FeatureLevel);
+		CurrentMaterial->OverrideNumericParameterDefault(Type, ParameterName, Value, bOverride, ShaderPlatform);
 	}
 
 	// Update MI's that reference any of the materials affected
@@ -5597,7 +5603,7 @@ void FMaterialEditor::SetNumericParameterDefaultOnDependentMaterials(EMaterialPa
 
 			if (MaterialsToOverride.Contains(BaseMaterial))
 			{
-				CurrentMaterialInstance->OverrideNumericParameterDefault(Type, ParameterName, Value, bOverride, FeatureLevel);
+				CurrentMaterialInstance->OverrideNumericParameterDefault(Type, ParameterName, Value, bOverride, ShaderPlatform);
 			}
 		}
 	}
@@ -7568,7 +7574,7 @@ FMatExpressionPreview* FMaterialEditor::GetExpressionPreview(UMaterialExpression
 			bNewlyCreated = true;
 			Preview = new FMatExpressionPreview(MaterialExpression);
 			ExpressionPreviews.Add(Preview);
-			Preview->CacheShaders(GMaxRHIShaderPlatform, EMaterialShaderPrecompileMode::None);
+			Preview->CacheShaders(EMaterialShaderPrecompileMode::None);
 		}
 
 		return Preview;
@@ -7897,7 +7903,7 @@ FGraphAppearanceInfo FMaterialEditor::GetGraphAppearance() const
 	if (Substrate::IsSubstrateEnabled())
 	{
 		UMaterial* MaterialForStats = this->bStatsFromPreviewMaterial ? this->Material : this->OriginalMaterial;
-		const FMaterialResource* MaterialResource = MaterialForStats->GetMaterialResource(GMaxRHIFeatureLevel);
+		const FMaterialResource* MaterialResource = MaterialForStats->GetMaterialResource(GMaxRHIShaderPlatform);
 		if (MaterialResource)
 		{
 			FString MaterialDescription;

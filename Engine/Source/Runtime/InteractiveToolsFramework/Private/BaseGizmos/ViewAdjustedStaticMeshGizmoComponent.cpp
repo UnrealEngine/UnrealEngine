@@ -307,12 +307,18 @@ FPrimitiveSceneProxy* UViewAdjustedStaticMeshGizmoComponent::CreateStaticMeshSce
 	return ::new ViewAdjustedStaticMeshGizmoComponentLocals::FViewAdjustedStaticMeshGizmoComponentProxy(this);
 }
 
+// Deprecated in 5.7
 FMaterialRelevance UViewAdjustedStaticMeshGizmoComponent::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
 {
-	FMaterialRelevance Result = Super::GetMaterialRelevance(InFeatureLevel);
+	return GetMaterialRelevance(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance UViewAdjustedStaticMeshGizmoComponent::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
+{
+	FMaterialRelevance Result = Super::GetMaterialRelevance(InShaderPlatform);
 	if (HoverOverrideMaterial)
 	{
-		Result |= HoverOverrideMaterial->GetRelevance_Concurrent(InFeatureLevel);
+		Result |= HoverOverrideMaterial->GetRelevance_Concurrent(InShaderPlatform);
 	}
 	return Result;
 }

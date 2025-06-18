@@ -191,7 +191,7 @@ void FShaderPlatformSettings::AllocateMaterialResources()
 		auto& Data = PlatformData[QualityLevelIndex].Instances.AddDefaulted_GetRef();
 
 		Data.MaterialResourcesStats = new FMaterialResourceStats();
-		Data.MaterialResourcesStats->SetMaterial(Material, MaterialInstance, TargetFeatureLevel, (EMaterialQualityLevel::Type)QualityLevelIndex);
+		Data.MaterialResourcesStats->SetMaterial(Material, MaterialInstance, PlatformShaderID, (EMaterialQualityLevel::Type)QualityLevelIndex);
 
 		Data.ShaderStatsInfo.Reset();
 
@@ -202,7 +202,7 @@ void FShaderPlatformSettings::AllocateMaterialResources()
 			auto& Data2 = PlatformData[QualityLevelIndex].Instances.AddDefaulted_GetRef();
 
 			Data2.MaterialResourcesStats = new FMaterialResourceStats();
-			Data2.MaterialResourcesStats->SetMaterial(DerivedMaterialInstances[i]->GetBaseMaterial(), DerivedMaterialInstances[i], TargetFeatureLevel, (EMaterialQualityLevel::Type)QualityLevelIndex);
+			Data2.MaterialResourcesStats->SetMaterial(DerivedMaterialInstances[i]->GetBaseMaterial(), DerivedMaterialInstances[i], PlatformShaderID, (EMaterialQualityLevel::Type)QualityLevelIndex);
 
 			Data2.ShaderStatsInfo.Reset();
 
@@ -294,7 +294,7 @@ bool FShaderPlatformSettings::CheckShaders(bool bIgnoreCooldown)
 					}
 
 					// Prepare the resource for compilation, but don't compile the completed shader map.
-					Instance.MaterialResourcesStats->CacheShaders(PlatformShaderID);
+					Instance.MaterialResourcesStats->CacheShaders();
 					Instance.bCompilingShaders = true;
 					Instance.bUpdateShaderCode = true;
 					Instance.bNeedShaderRecompilation = false;
@@ -1553,7 +1553,7 @@ void FMaterialStats::ExtractHLSLCode()
 	}
 
 	FString FullSource;
-	if (MaterialInterface != nullptr && MaterialInterface->GetMaterialResource(GMaxRHIFeatureLevel)->GetMaterialExpressionSource(FullSource))
+	if (MaterialInterface != nullptr && MaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform)->GetMaterialExpressionSource(FullSource))
 	{
 		if (const FMaterialInsights* Insights = MaterialInterface->MaterialInsight.Get())
 		{

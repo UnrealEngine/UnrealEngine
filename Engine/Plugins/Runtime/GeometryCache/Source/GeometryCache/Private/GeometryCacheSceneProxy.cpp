@@ -92,7 +92,7 @@ FGeometryCacheSceneProxy::FGeometryCacheSceneProxy(UGeometryCacheComponent* Comp
 
 FGeometryCacheSceneProxy::FGeometryCacheSceneProxy(UGeometryCacheComponent* Component, TFunction<FGeomCacheTrackProxy*()> TrackProxyCreator)
 : FPrimitiveSceneProxy(Component)
-, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel()))
+, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetShaderPlatform()))
 , CreateTrackProxy(TrackProxyCreator)
 {
 	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();

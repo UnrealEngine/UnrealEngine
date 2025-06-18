@@ -44,7 +44,7 @@ public:
 
 	FPointSetSceneProxy(UPointSetComponent* Component)
 		: FPrimitiveSceneProxy(Component),
-		MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel())),
+		MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetShaderPlatform())),
 		VertexFactory(GetScene().GetFeatureLevel(), "FPointSetSceneProxy")
 	{
 		const int32 NumPointVertices = Component->Points.Num() * 4;

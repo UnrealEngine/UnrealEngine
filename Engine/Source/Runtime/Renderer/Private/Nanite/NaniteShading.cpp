@@ -2221,7 +2221,7 @@ static void ComputeMaterialRelevance_Thread(
 			const UMaterialInterface* MaterialInterface = MaterialProxy->GetMaterialInterface();
 			if (MaterialInterface)
 			{
-				OutMaterialRelevance |= MaterialInterface->GetRelevance_Concurrent(InFeatureLevel);
+				OutMaterialRelevance |= MaterialInterface->GetRelevance_Concurrent(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
 			}
 		}
 	}

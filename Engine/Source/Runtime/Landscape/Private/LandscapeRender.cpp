@@ -1686,7 +1686,9 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 		AvailableMaterials.Add(AvailableMaterialInterfaces.Last()->GetRenderProxy());
 	}
 
-	Algo::Transform(AvailableMaterialInterfaces, MaterialRelevances, [FeatureLevel](UMaterialInterface* InMaterialInterface) { check(InMaterialInterface != nullptr); return InMaterialInterface->GetRelevance_Concurrent(FeatureLevel); });
+	EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
+
+	Algo::Transform(AvailableMaterialInterfaces, MaterialRelevances, [ShaderPlatform](UMaterialInterface* InMaterialInterface) { check(InMaterialInterface != nullptr); return InMaterialInterface->GetRelevance_Concurrent(ShaderPlatform); });
 
 	const int8 SubsectionSizeLog2 = static_cast<int8>(FMath::CeilLogTwo(InComponent->SubsectionSizeQuads + 1));
 	SharedBuffersKey = (SubsectionSizeLog2 & 0xf) | ((NumSubsections & 0xf) << 4) | ((NumRayTracingSections & 0xf) << 8) | (XYOffsetmapTexture == nullptr ? 0 : 1 << 31);
@@ -2043,6 +2045,7 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 	Result.bTranslucentSelfShadow = bCastVolumetricTranslucentShadow;
 
 	auto FeatureLevel = View->GetFeatureLevel();
+	EShaderPlatform ShaderPlatform = View->GetShaderPlatform();
 
 #if WITH_EDITOR
 	if (!GLandscapeEditModeActive)
@@ -2067,13 +2070,13 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 			if (EditToolRenderData.ToolMaterial)
 			{
 				Result.bDynamicRelevance = true;
-				ToolRelevance |= EditToolRenderData.ToolMaterial->GetRelevance_Concurrent(FeatureLevel);
+				ToolRelevance |= EditToolRenderData.ToolMaterial->GetRelevance_Concurrent(ShaderPlatform);
 			}
 
 			if (EditToolRenderData.GizmoMaterial)
 			{
 				Result.bDynamicRelevance = true;
-				ToolRelevance |= EditToolRenderData.GizmoMaterial->GetRelevance_Concurrent(FeatureLevel);
+				ToolRelevance |= EditToolRenderData.GizmoMaterial->GetRelevance_Concurrent(ShaderPlatform);
 			}
 
 			// Region selection
@@ -2086,12 +2089,12 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 					&& !(GLandscapeEditRenderMode & ELandscapeEditRenderMode::Mask) && SelectionRegionMaterial)
 				{
 					Result.bDynamicRelevance = true;
-					ToolRelevance |= SelectionRegionMaterial->GetRelevance_Concurrent(FeatureLevel);
+					ToolRelevance |= SelectionRegionMaterial->GetRelevance_Concurrent(ShaderPlatform);
 				}
 				if ((GLandscapeEditRenderMode & ELandscapeEditRenderMode::SelectComponent) && (EditToolRenderData.SelectedType & FLandscapeEditToolRenderData::ST_COMPONENT) && SelectionColorMaterial)
 				{
 					Result.bDynamicRelevance = true;
-					ToolRelevance |= SelectionColorMaterial->GetRelevance_Concurrent(FeatureLevel);
+					ToolRelevance |= SelectionColorMaterial->GetRelevance_Concurrent(ShaderPlatform);
 				}
 			}
 
@@ -2104,19 +2107,19 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 				(((EditToolRenderData.SelectedType & FLandscapeEditToolRenderData::ST_REGION)) || (!(GLandscapeEditRenderMode & ELandscapeEditRenderMode::InvertedMask))))
 			{
 				Result.bDynamicRelevance = true;
-				ToolRelevance |= MaskRegionMaterial->GetRelevance_Concurrent(FeatureLevel);
+				ToolRelevance |= MaskRegionMaterial->GetRelevance_Concurrent(ShaderPlatform);
 			}
 
 			if (GLandscapeViewMode == ELandscapeViewMode::LayerContribution)
 			{
 				Result.bDynamicRelevance = true;
-				ToolRelevance |= ColorMaskRegionMaterial->GetRelevance_Concurrent(FeatureLevel);
+				ToolRelevance |= ColorMaskRegionMaterial->GetRelevance_Concurrent(ShaderPlatform);
 			}
 
 			if (CVarLandscapeShowDirty.GetValueOnRenderThread() && LandscapeDirtyMaterial)
 			{
 				Result.bDynamicRelevance = true;
-				ToolRelevance |= LandscapeDirtyMaterial->GetRelevance_Concurrent(FeatureLevel);
+				ToolRelevance |= LandscapeDirtyMaterial->GetRelevance_Concurrent(ShaderPlatform);
 			}
 
 			ToolRelevance.SetPrimitiveViewRelevance(Result);
@@ -4019,7 +4022,7 @@ public:
 			{
 				if (Algo::Find(GetAllowedShaderTypesInThumbnailRender(), ShaderType->GetFName()))
 				{
-					return FMaterialResource::ShouldCache(Platform, ShaderType, VertexFactoryType);
+					return FMaterialResource::ShouldCache(ShaderType, VertexFactoryType);
 				}
 				else
 				{
@@ -4034,12 +4037,12 @@ public:
 					else
 					{
 						UE_LOG(LogLandscape, Warning, TEXT("Shader %s unknown by landscape thumbnail material, please add to either AllowedShaderTypes or ExcludedShaderTypes"), ShaderType->GetName());
-						return FMaterialResource::ShouldCache(Platform, ShaderType, VertexFactoryType);
+						return FMaterialResource::ShouldCache(ShaderType, VertexFactoryType);
 					}
 				}
 			}
 		}
-		else if (FMaterialResource::ShouldCache(Platform, ShaderType, VertexFactoryType))
+		else if (FMaterialResource::ShouldCache(ShaderType, VertexFactoryType))
 		{
 			// Landscape MICs are only for use with the Landscape vertex factories
 			if (VertexFactoryType && VertexFactoryType->SupportsLandscape())
@@ -4362,7 +4365,7 @@ void ULandscapeComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCont
 		if (MaterialInterface)
 		{
 			TArray<UTexture*> Textures;
-			MaterialInterface->GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, FeatureLevel, false);
+			MaterialInterface->GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), false);
 
 			const ULandscapeMaterialInstanceConstant* LandscapeMaterial = Cast<ULandscapeMaterialInstanceConstant>(MaterialInterface);
 

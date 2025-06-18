@@ -3972,7 +3972,7 @@ void UParticleSystemComponent::CacheViewRelevanceFlags(UParticleSystem* Template
 				if (EmitterLODLevel->bEnabled == true)
 				{
 					auto World = GetWorld();
-					EmitterInst->GatherMaterialRelevance(&LODViewRel, EmitterLODLevel, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel);
+					EmitterInst->GatherMaterialRelevance(&LODViewRel, EmitterLODLevel, GetFeatureLevelShaderPlatform_Checked(World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel));
 				}
 			}
 		}

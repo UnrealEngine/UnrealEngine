@@ -59,7 +59,7 @@ FBaseDynamicMeshSceneProxy::FBaseDynamicMeshSceneProxy(UBaseDynamicMeshComponent
 	
 	SetCollisionData();
 
-	FMaterialRelevance MaterialRelevance = Component->GetMaterialRelevance(GetScene().GetFeatureLevel());
+	FMaterialRelevance MaterialRelevance = Component->GetMaterialRelevance(GetScene().GetShaderPlatform());
 	bOpaqueOrMasked = MaterialRelevance.bOpaque;
 
 	// set distance field flags to false

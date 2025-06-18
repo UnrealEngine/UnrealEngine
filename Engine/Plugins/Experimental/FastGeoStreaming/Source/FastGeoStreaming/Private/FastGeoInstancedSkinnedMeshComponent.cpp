@@ -72,7 +72,7 @@ void FFastGeoInstancedSkinnedMeshComponent::InitializeSceneProxyDescDynamicPrope
 
 	SceneProxyDesc.InstanceDataSceneProxy = InstanceDataManager->GetOrCreateProxy();
 
-	InstanceDataManager->FlushChanges(FInstancedSkinnedMeshComponentHelper::GetComponentDesc<FFastGeoInstancedSkinnedMeshComponent, /*bSupportHitProxies=*/false>(*this, GetScene()->GetFeatureLevel()));
+	InstanceDataManager->FlushChanges(FInstancedSkinnedMeshComponentHelper::GetComponentDesc<FFastGeoInstancedSkinnedMeshComponent, /*bSupportHitProxies=*/false>(*this, GetScene()->GetShaderPlatform()));
 }
 
 void FFastGeoInstancedSkinnedMeshComponent::ApplyWorldTransform(const FTransform& InTransform)

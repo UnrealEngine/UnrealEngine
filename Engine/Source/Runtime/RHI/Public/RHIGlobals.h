@@ -954,5 +954,11 @@ inline uint32 GetMaxWorkGroupInvocations()
 /** Get the shader platform associated with the supplied feature level on this machine */
 inline EShaderPlatform GetFeatureLevelShaderPlatform(const FStaticFeatureLevel InFeatureLevel)
 {
-	return GRHIGlobals.ShaderPlatformForFeatureLevel[InFeatureLevel];
+	return InFeatureLevel == ERHIFeatureLevel::Num ? EShaderPlatform::SP_NumPlatforms: GRHIGlobals.ShaderPlatformForFeatureLevel[InFeatureLevel];
+}
+
+inline EShaderPlatform GetFeatureLevelShaderPlatform_Checked(const FStaticFeatureLevel InFeatureLevel)
+{
+	checkf(!IsRunningCookCommandlet(), TEXT("Calling GetFeatureLevelShaderPlatform while inside a cook commandlet is not correct, as it will return the cookers ShaderPlatform and not the ShaderPlatform you are cooking for"));
+	return GetFeatureLevelShaderPlatform(InFeatureLevel);
 }

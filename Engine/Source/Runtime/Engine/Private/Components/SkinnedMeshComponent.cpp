@@ -1066,7 +1066,7 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 		if (GetSkinnedAsset() && FApp::CanEverRender() && ShouldComponentAddToScene())
 		{
 			FSkinnedMeshStaticState Ss;
-			Ss.SetMaterialRelevance(GetMaterialRelevance(ERHIFeatureLevel::SM6).Raw);
+			Ss.SetMaterialRelevance(GetMaterialRelevance(GetFeatureLevelShaderPlatform_Checked(ERHIFeatureLevel::SM6)).Raw);
 			FSkinnedMeshDynamicState Ds;
 			Ds.SetTransform(GetOrCreateTransformHandle());
 			Ds.SetSkinnedAsset(GetSkinnedAsset());

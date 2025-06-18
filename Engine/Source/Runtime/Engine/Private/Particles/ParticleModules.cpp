@@ -2065,7 +2065,7 @@ bool UParticleModuleSubUV::IsValidForLODLevel(UParticleLODLevel* LODLevel, FStri
 		if (LODLevel->RequiredModule->Material)
 		{
 			TArray<UTexture*> UsedTextures;
-			LODLevel->RequiredModule->Material->GetUsedTextures(UsedTextures, EMaterialQualityLevel::High, true, GMaxRHIFeatureLevel, false);
+			LODLevel->RequiredModule->Material->GetUsedTextures(UsedTextures, EMaterialQualityLevel::High, true, GMaxRHIShaderPlatform, false);
 
 			for (int32 TextureIndex = 0; TextureIndex < UsedTextures.Num(); TextureIndex++)
 			{

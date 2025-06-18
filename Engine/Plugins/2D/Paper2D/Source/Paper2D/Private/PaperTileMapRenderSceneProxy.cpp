@@ -35,7 +35,7 @@ FPaperTileMapRenderSceneProxy::FPaperTileMapRenderSceneProxy(const UPaperTileMap
 
 	SetWireframeColor(InComponent->GetWireframeColor());
 	TileMap = InComponent->TileMap;
-	MaterialRelevance = InComponent->GetMaterialRelevance(GetScene().GetFeatureLevel());
+	MaterialRelevance = InComponent->GetMaterialRelevance(GetScene().GetShaderPlatform());
 
 #if WITH_EDITORONLY_DATA
 	bShowPerTileGridWhenSelected = InComponent->bShowPerTileGridWhenSelected;

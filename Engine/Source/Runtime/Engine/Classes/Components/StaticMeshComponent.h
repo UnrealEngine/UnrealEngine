@@ -786,8 +786,11 @@ public:
 	/** Whether or not the component supports default collision from its static mesh asset */
 	ENGINE_API virtual bool SupportsDefaultCollision();
 
-	/** Whether we can support dithered LOD transitions (default behavior checks all materials). Used for HISMC LOD. */
+	UE_DEPRECATED(5.7, "Please use SupportsDitheredLODTransitions with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	ENGINE_API virtual bool SupportsDitheredLODTransitions(ERHIFeatureLevel::Type FeatureLevel);
+
+	/** Whether we can support dithered LOD transitions (default behavior checks all materials). Used for HISMC LOD. */
+	ENGINE_API virtual bool SupportsDitheredLODTransitions(EShaderPlatform ShaderPlatform);
 
 	ENGINE_API UMaterialInterface* GetNaniteAuditMaterial(int32 MaterialIndex) const;
 

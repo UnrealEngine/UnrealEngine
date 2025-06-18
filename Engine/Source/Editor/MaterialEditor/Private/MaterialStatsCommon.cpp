@@ -15,10 +15,16 @@
 /***********************************************************************************************************************/
 /*begin FMaterialResourceStats functions*/
 
+// Deprecated 5.7
 void FMaterialResourceStats::SetupExtraCompilationSettings(const EShaderPlatform Platform, FExtraShaderCompilerSettings& Settings) const
 {
+	SetupExtraCompilationSettings(Settings);
+}
+
+void FMaterialResourceStats::SetupExtraCompilationSettings(FExtraShaderCompilerSettings& Settings) const
+{
 	Settings.bExtractShaderSource = true;
-	FMaterialStatsUtils::GetPlatformOfflineCompilerSettings(Platform, Settings);
+	FMaterialStatsUtils::GetPlatformOfflineCompilerSettings(GetShaderPlatform(), Settings);
 }
 
 /*end FMaterialResourceStats functions*/
@@ -623,7 +629,7 @@ void FMaterialStatsUtils::ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatfo
 		LayoutParams.InitializeForPlatform(nullptr);
 
 		TArray<FDebugShaderTypeInfo> OutShaderInfo;
-		MaterialResource->GetShaderTypes(ShaderPlatform, LayoutParams, OutShaderInfo);
+		MaterialResource->GetShaderTypes(LayoutParams, OutShaderInfo);
 
 		int TotalShadersForMaterial = 0;
 		for (const FDebugShaderTypeInfo& ShaderInfo : OutShaderInfo)

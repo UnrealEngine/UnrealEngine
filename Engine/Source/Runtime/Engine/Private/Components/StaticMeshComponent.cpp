@@ -2055,9 +2055,15 @@ bool UStaticMeshComponent::SupportsDefaultCollision()
 	return GetStaticMesh() && GetBodySetup() == GetStaticMesh()->GetBodySetup();
 }
 
+// Deprecated in 5.7
 bool UStaticMeshComponent::SupportsDitheredLODTransitions(ERHIFeatureLevel::Type FeatureLevel)
 {
-	if (!AllowDitheredLODTransition(GShaderPlatformForFeatureLevel[FeatureLevel]))
+	return SupportsDitheredLODTransitions(GetFeatureLevelShaderPlatform(FeatureLevel));
+}
+
+bool UStaticMeshComponent::SupportsDitheredLODTransitions(EShaderPlatform ShaderPlatform)
+{
+	if (!AllowDitheredLODTransition(ShaderPlatform))
 	{
 		return false;
 	}
@@ -2842,14 +2848,20 @@ void FStaticMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& Ou
 	FStaticMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
 }
 
+// Deprecated in 5.7
 FMaterialRelevance FStaticMeshSceneProxyDesc::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return GetMaterialRelevance(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance FStaticMeshSceneProxyDesc::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
 {
 	if (bUseProvidedMaterialRelevance)
 	{
 		return MaterialRelevance;
 	}
 
-	return FMeshComponentHelper::GetMaterialRelevance(*this, InFeatureLevel);
+	return FMeshComponentHelper::GetMaterialRelevance(*this, InShaderPlatform);
 }
 
 #if WITH_EDITOR

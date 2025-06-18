@@ -578,7 +578,7 @@ void FSceneProxyBase::OnMaterialsUpdated(bool bOverrideMaterialRelevance)
 		// Update section relevance and combined material relevance
 		if (!bOverrideMaterialRelevance)
 		{
-			MaterialSection.MaterialRelevance = ShadingMaterial->GetRelevance_Concurrent(GetScene().GetFeatureLevel());
+			MaterialSection.MaterialRelevance = ShadingMaterial->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
 		}
 		CombinedMaterialRelevance |= MaterialSection.MaterialRelevance;
 

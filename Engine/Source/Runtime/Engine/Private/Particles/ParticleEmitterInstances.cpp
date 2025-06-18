@@ -2893,6 +2893,11 @@ bool FParticleEmitterInstance::FillReplayData( FDynamicEmitterReplayDataBase& Ou
 	return true;
 }
 
+// Deprecated 5.7
+void FParticleEmitterInstance::GatherMaterialRelevance(FMaterialRelevance* OutMaterialRelevance, const UParticleLODLevel* LODLevel, ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return GatherMaterialRelevance(OutMaterialRelevance, LODLevel, GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
 
 /**
  * Gathers material relevance flags for this emitter instance.
@@ -2900,21 +2905,21 @@ bool FParticleEmitterInstance::FillReplayData( FDynamicEmitterReplayDataBase& Ou
  * @param LODLevel - The LOD level for which to compute material relevance flags.
  * @param InFeatureLevel - The relevant shader feature level.
  */
-void FParticleEmitterInstance::GatherMaterialRelevance(FMaterialRelevance* OutMaterialRelevance, const UParticleLODLevel* LODLevel, ERHIFeatureLevel::Type InFeatureLevel) const
+void FParticleEmitterInstance::GatherMaterialRelevance(FMaterialRelevance* OutMaterialRelevance, const UParticleLODLevel* LODLevel, EShaderPlatform InShaderPlatform) const
 {
 	// These will catch the sprite cases...
 	if (CurrentMaterial)
 	{
-		(*OutMaterialRelevance) |= CurrentMaterial->GetRelevance_Concurrent(InFeatureLevel);
+		(*OutMaterialRelevance) |= CurrentMaterial->GetRelevance_Concurrent(InShaderPlatform);
 	}
 	else if (LODLevel->RequiredModule->Material)
 	{
-		(*OutMaterialRelevance) |= LODLevel->RequiredModule->Material->GetRelevance_Concurrent(InFeatureLevel);
+		(*OutMaterialRelevance) |= LODLevel->RequiredModule->Material->GetRelevance_Concurrent(InShaderPlatform);
 	}
 	else
 	{
 		check( UMaterial::GetDefaultMaterial(MD_Surface) );
-		(*OutMaterialRelevance) |= UMaterial::GetDefaultMaterial(MD_Surface)->GetRelevance_Concurrent(InFeatureLevel);
+		(*OutMaterialRelevance) |= UMaterial::GetDefaultMaterial(MD_Surface)->GetRelevance_Concurrent(InShaderPlatform);
 	}
 }
 
@@ -3781,26 +3786,42 @@ void FParticleMeshEmitterInstance::SetMeshMaterials( const TArray<UMaterialInter
 	CurrentMaterials = InMaterials;
 }
 
+// Deprecated 5.7
+void FParticleMeshEmitterInstance::GatherMaterialRelevance(FMaterialRelevance* OutMaterialRelevance, const UParticleLODLevel* LODLevel, ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return GatherMaterialRelevance(OutMaterialRelevance, LODLevel, GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
 /**
  * Gathers material relevance flags for this emitter instance.
  * @param OutMaterialRelevance - Pointer to where material relevance flags will be stored.
  * @param LODLevel - The LOD level for which to compute material relevance flags.
  * @param InFeatureLevel - The relevant shader feature level.
  */
-void FParticleMeshEmitterInstance::GatherMaterialRelevance( FMaterialRelevance* OutMaterialRelevance, const UParticleLODLevel* LODLevel, ERHIFeatureLevel::Type InFeatureLevel ) const
+void FParticleMeshEmitterInstance::GatherMaterialRelevance( FMaterialRelevance* OutMaterialRelevance, const UParticleLODLevel* LODLevel, EShaderPlatform InShaderPlatform ) const
 {
 	TArray<UMaterialInterface*,TInlineAllocator<2> > Materials;
-	GetMeshMaterials(Materials, LODLevel, InFeatureLevel, true); // Allow log issues since GatherMaterialRelevance is only called when the proxy is created.
+	GetMeshMaterials(Materials, LODLevel, true); // Allow log issues since GatherMaterialRelevance is only called when the proxy is created.
 	for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); ++MaterialIndex)
 	{
-		(*OutMaterialRelevance) |= Materials[MaterialIndex]->GetRelevance_Concurrent(InFeatureLevel);
+		(*OutMaterialRelevance) |= Materials[MaterialIndex]->GetRelevance_Concurrent(InShaderPlatform);
 	}
+}
+
+// Deprecated in 5.7
+void FParticleMeshEmitterInstance::GetMeshMaterials(
+	TArray<UMaterialInterface*, TInlineAllocator<2> >& OutMaterials,
+	const UParticleLODLevel* LODLevel,
+	ERHIFeatureLevel::Type InFeatureLevel,
+	bool bLogWarnings
+) const
+{
+	GetMeshMaterials(OutMaterials, LODLevel, bLogWarnings);
 }
 
 void FParticleMeshEmitterInstance::GetMeshMaterials(
 	TArray<UMaterialInterface*,TInlineAllocator<2> >& OutMaterials,
 	const UParticleLODLevel* LODLevel,
-	ERHIFeatureLevel::Type InFeatureLevel,
 	bool bLogWarnings
 	) const
 {

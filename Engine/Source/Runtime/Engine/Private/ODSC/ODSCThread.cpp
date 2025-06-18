@@ -219,7 +219,7 @@ void FODSCThread::Tick()
 	Process();
 }
 
-void FODSCThread::ResetMaterialsODSCData(ERHIFeatureLevel::Type FeatureLevel)
+void FODSCThread::ResetMaterialsODSCData(EShaderPlatform InShaderPlatform)
 {
 #if WITH_ODSC
 	FlushRenderingCommands();
@@ -236,7 +236,7 @@ void FODSCThread::ResetMaterialsODSCData(ERHIFeatureLevel::Type FeatureLevel)
 			UMaterialInterface* Material = *It;
 			if (Material)
 			{
-				const FMaterialResource* MaterialResource = Material->GetMaterialResource((ERHIFeatureLevel::Type)FeatureLevel);
+				const FMaterialResource* MaterialResource = Material->GetMaterialResource(InShaderPlatform);
 				if (MaterialResource && MaterialResource->GetGameThreadShaderMap())
 				{
 					MaterialResource->GetGameThreadShaderMap()->SetIsFromODSC(false);

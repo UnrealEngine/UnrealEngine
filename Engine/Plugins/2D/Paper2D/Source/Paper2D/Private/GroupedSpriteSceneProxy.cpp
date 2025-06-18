@@ -47,7 +47,7 @@ FGroupedSpriteSceneProxy::FGroupedSpriteSceneProxy(UPaperGroupedSpriteComponent*
 	: FPaperRenderSceneProxy(InComponent)
 	, MyComponent(InComponent)
 {
-	MaterialRelevance = InComponent->GetMaterialRelevance(GetScene().GetFeatureLevel());
+	MaterialRelevance = InComponent->GetMaterialRelevance(GetScene().GetShaderPlatform());
 
 	NumInstances = InComponent->PerInstanceSpriteData.Num();
 

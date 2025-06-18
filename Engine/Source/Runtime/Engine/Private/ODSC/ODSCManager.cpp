@@ -232,7 +232,7 @@ void FODSCManager::AddThreadedRequest(
 		if ((RecompileCommandType == ODSCRecompileCommand::Material || RecompileCommandType == ODSCRecompileCommand::Changed)
 			&& (CVarODSCRecompileMode.GetValueOnAnyThread() > 0))
 		{
-			Thread->ResetMaterialsODSCData(FeatureLevel);
+			Thread->ResetMaterialsODSCData(ShaderPlatform);
 
 			// Rendering commands got flushed by ResetMaterialsODSCData
 			MaterialNameToRecompile = FName(*RequestedMaterialName);	

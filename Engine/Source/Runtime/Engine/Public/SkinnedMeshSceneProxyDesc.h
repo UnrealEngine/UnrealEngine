@@ -32,8 +32,9 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	ENGINE_API void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const;
 	ENGINE_API UMaterialInterface* GetMaterial(int32 MaterialIndex) const;
 	ENGINE_API int32 GetBoneIndex( FName BoneName ) const;
-
+	UE_DEPRECATED(5.7, "Please use GetMaterialRelevance with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	ENGINE_API FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
+	ENGINE_API FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;
 	ENGINE_API float GetOverlayMaterialMaxDrawDistance() const;
 	ENGINE_API UMaterialInterface* GetOverlayMaterial() const;
 	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotsOverlayMaterial) const { OutMaterialSlotsOverlayMaterial = MaterialSlotsOverlayMaterial; }

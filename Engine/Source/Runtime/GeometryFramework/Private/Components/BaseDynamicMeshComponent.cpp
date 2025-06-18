@@ -250,16 +250,22 @@ UMaterialInterface* UBaseDynamicMeshComponent::GetMaterial(int32 ElementIndex) c
 	return (ElementIndex >= 0 && ElementIndex < BaseMaterials.Num()) ? BaseMaterials[ElementIndex] : nullptr;
 }
 
+// Deprecated in 5.7
 FMaterialRelevance UBaseDynamicMeshComponent::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
 {
-	FMaterialRelevance Result = UMeshComponent::GetMaterialRelevance(InFeatureLevel);
+	return GetMaterialRelevance(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance UBaseDynamicMeshComponent::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
+{
+	FMaterialRelevance Result = UMeshComponent::GetMaterialRelevance(InShaderPlatform);
 	if (OverrideRenderMaterial)
 	{
-		Result |= OverrideRenderMaterial->GetRelevance_Concurrent(InFeatureLevel);
+		Result |= OverrideRenderMaterial->GetRelevance_Concurrent(InShaderPlatform);
 	}
 	if (SecondaryRenderMaterial)
 	{
-		Result |= SecondaryRenderMaterial->GetRelevance_Concurrent(InFeatureLevel);
+		Result |= SecondaryRenderMaterial->GetRelevance_Concurrent(InShaderPlatform);
 	}
 	return Result;
 }

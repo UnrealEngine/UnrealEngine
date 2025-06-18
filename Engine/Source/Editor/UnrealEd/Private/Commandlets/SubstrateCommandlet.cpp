@@ -195,7 +195,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 				if (Material)
 				{
 					TArray<FMaterialResource*> ResourcesToCache;
-					FMaterialResource* CurrentResource = FindOrCreateMaterialResource(ResourcesToCache, Material, nullptr, ERHIFeatureLevel::SM6, EMaterialQualityLevel::High);
+					FMaterialResource* CurrentResource = FindOrCreateMaterialResource(ResourcesToCache, Material, nullptr, ShaderPlatform, EMaterialQualityLevel::High);
 					check(CurrentResource);
 
 					FMaterialRelevance MaterialRelevance = CurrentResource->GetMaterialInterface()->GetRelevance(ERHIFeatureLevel::SM6);

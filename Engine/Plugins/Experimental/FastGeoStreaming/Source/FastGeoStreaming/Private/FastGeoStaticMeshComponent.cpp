@@ -222,7 +222,7 @@ void FFastGeoStaticMeshComponentBase::InitializeSceneProxyDescDynamicProperties(
 	SceneProxyDesc.OverrideMaterials = OverrideMaterials;
 	SceneProxyDesc.NaniteResources = GetNaniteResources();
 	SceneProxyDesc.BodySetup = GetBodySetup();
-	SceneProxyDesc.SetMaterialRelevance(GetMaterialRelevance(GetScene()->GetFeatureLevel()));
+	SceneProxyDesc.SetMaterialRelevance(GetMaterialRelevance(GetScene()->GetShaderPlatform()));
 	SceneProxyDesc.SetCollisionResponseToChannels(GetCollisionResponseToChannels());
 
 	// Add LODData support

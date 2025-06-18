@@ -30,7 +30,7 @@ namespace
 	void WaitForTextures(const UMaterialInterface* Material)
 	{
 		TArray<UTexture*> MaterialTextures;
-		Material->GetUsedTextures(MaterialTextures, EMaterialQualityLevel::Num, true, GMaxRHIFeatureLevel, true);
+		Material->GetUsedTextures(MaterialTextures, EMaterialQualityLevel::Num, true, GMaxRHIShaderPlatform, true);
 
 		FTextureCompilingManager::Get().FinishCompilation(MaterialTextures);
 

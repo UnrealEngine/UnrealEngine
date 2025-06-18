@@ -522,7 +522,7 @@ void SGraphNodeMaterialBase::CreateBelowPinControls(TSharedPtr<SVerticalBox> Mai
 			{		
 				if (UMaterial* MaterialForStats = SubstrateExpression->Material)
 				{
-					if (const FMaterialResource* MaterialResource = MaterialForStats->GetMaterialResource(GMaxRHIFeatureLevel))
+					if (const FMaterialResource* MaterialResource = MaterialForStats->GetMaterialResource(GMaxRHIShaderPlatform))
 					{
 						if (FMaterialShaderMap* ShaderMap = MaterialResource->GetGameThreadShaderMap())
 						{

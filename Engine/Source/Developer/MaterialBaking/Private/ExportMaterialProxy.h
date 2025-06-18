@@ -223,21 +223,21 @@ public:
 		, bTangentSpaceNormal(bTangentSpaceNormal)
 		, ProxyBlendMode(ProxyBlendMode)
 	{
-		SetQualityLevelProperties(GMaxRHIFeatureLevel);
+		SetQualityLevelProperties(GMaxRHIShaderPlatform);
 		Material = InMaterialInterface->GetMaterial();
 		ReferencedTextures = InMaterialInterface->GetReferencedTextures();
 		ReferencedTextureCollections = InMaterialInterface->GetReferencedTextureCollections();
 
-		const FMaterialResource* Resource = InMaterialInterface->GetMaterialResource(GMaxRHIFeatureLevel);
+		const FMaterialResource* Resource = InMaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform);
 
 		FMaterialShaderMapId ResourceId;
-		Resource->BuildShaderMapId(ResourceId, GMaxRHIShaderPlatform, nullptr);
+		Resource->BuildShaderMapId(ResourceId, nullptr);
 
 		{
 			TArray<FShaderType*> ShaderTypes;
 			TArray<FVertexFactoryType*> VFTypes;
 			TArray<const FShaderPipelineType*> ShaderPipelineTypes;
-			GetDependentShaderAndVFTypes(GMaxRHIShaderPlatform, ResourceId.LayoutParams, ShaderTypes, ShaderPipelineTypes, VFTypes);
+			GetDependentShaderAndVFTypes(ResourceId.LayoutParams, ShaderTypes, ShaderPipelineTypes, VFTypes);
 
 			// Overwrite the shader map Id's dependencies with ones that came from the FMaterial actually being compiled (this)
 			// This is necessary as we change FMaterial attributes like GetShadingModels(), which factor into the ShouldCache functions that determine dependent shader types
@@ -277,7 +277,7 @@ public:
 
 		SetAllowPixelDepthOffset(bAllowPixelDepthOffset);
 		
-		CacheShaders(ResourceId, GMaxRHIShaderPlatform);
+		CacheShaders(ResourceId);
 	}
 
 	/** This override is required otherwise the shaders aren't ready for use when the surface is rendered resulting in a blank image */
@@ -313,9 +313,9 @@ public:
 
 	virtual void GetStaticParameterSet(EShaderPlatform Platform, FStaticParameterSet& OutSet) const override
 	{
-		if (const FMaterialResource* Resource = MaterialInterface->GetMaterialResource(GMaxRHIFeatureLevel))
+		if (const FMaterialResource* Resource = MaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform))
 		{
-			Resource->GetStaticParameterSet(Platform, OutSet);
+			Resource->GetStaticParameterSet(OutSet);
 		}
 	}
 
@@ -523,7 +523,7 @@ public:
 	}
 	virtual bool IsTangentSpaceNormal() const override
 	{
-		if (const FMaterialResource* Resource = MaterialInterface->GetMaterialResource(GMaxRHIFeatureLevel))
+		if (const FMaterialResource* Resource = MaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform))
 		{
 			return Resource->IsTangentSpaceNormal();
 		}

@@ -86,7 +86,7 @@ void FMeshMergeHelpers::ExtractSections(const UStaticMeshComponent* Component, i
 		UMaterialInterface* StoredMaterial = Component->GetMaterial(MeshSection.MaterialIndex);
 
 		// Make sure the resource actual exists, otherwise use default material
-		StoredMaterial = (StoredMaterial != nullptr) && StoredMaterial->GetMaterialResource(GMaxRHIFeatureLevel) ? StoredMaterial : DefaultMaterial;
+		StoredMaterial = (StoredMaterial != nullptr) && StoredMaterial->GetMaterialResource(GMaxRHIShaderPlatform) ? StoredMaterial : DefaultMaterial;
 
 		// Populate section data
 		FSectionInfo SectionInfo;
@@ -134,7 +134,7 @@ void FMeshMergeHelpers::ExtractSections(const USkeletalMeshComponent* Component,
 		
 		UMaterialInterface* StoredMaterial = Component->GetMaterial(MaterialIndex);
 		// Make sure the resource actual exists, otherwise use default material
-		StoredMaterial = (StoredMaterial != nullptr) && StoredMaterial->GetMaterialResource(GMaxRHIFeatureLevel) ? StoredMaterial : DefaultMaterial;
+		StoredMaterial = (StoredMaterial != nullptr) && StoredMaterial->GetMaterialResource(GMaxRHIShaderPlatform) ? StoredMaterial : DefaultMaterial;
 
 		FSectionInfo SectionInfo;
 		SectionInfo.Material = StoredMaterial;
@@ -169,7 +169,7 @@ void FMeshMergeHelpers::ExtractSections(const UStaticMesh* StaticMesh, int32 LOD
 		UMaterialInterface* StoredMaterial = StaticMesh->GetMaterial(MeshSection.MaterialIndex);
 
 		// Make sure the resource actual exists, otherwise use default material
-		StoredMaterial = (StoredMaterial != nullptr) && StoredMaterial->GetMaterialResource(GMaxRHIFeatureLevel) ? StoredMaterial : DefaultMaterial;
+		StoredMaterial = (StoredMaterial != nullptr) && StoredMaterial->GetMaterialResource(GMaxRHIShaderPlatform) ? StoredMaterial : DefaultMaterial;
 
 		// Populate section data
 		FSectionInfo SectionInfo;

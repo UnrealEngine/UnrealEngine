@@ -105,7 +105,7 @@ FHeterogeneousVolumeSceneProxy::FHeterogeneousVolumeSceneProxy(UHeterogeneousVol
 
 	if (MaterialInterface)
 	{
-		MaterialRelevance = MaterialInterface->GetRelevance_Concurrent(GetScene().GetFeatureLevel());
+		MaterialRelevance = MaterialInterface->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
 	}
 
 	HeterogeneousVolumeData.StepFactor = InComponent->StepFactor;

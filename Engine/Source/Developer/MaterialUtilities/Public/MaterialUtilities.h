@@ -450,7 +450,7 @@ public:
 	{
 	public:
 
-		FExportErrorManager(ERHIFeatureLevel::Type InFeatureLevel) : FeatureLevel(InFeatureLevel) {}
+		FExportErrorManager(EShaderPlatform InShaderPlatform) : ShaderPlatform(InShaderPlatform) {}
 
 		enum EErrorType
 		{
@@ -492,7 +492,7 @@ public:
 
 		friend uint32 GetTypeHash(const FError& Error);
 
-		ERHIFeatureLevel::Type FeatureLevel;
+		EShaderPlatform ShaderPlatform;
 		TMap<FError, TArray<FInstance> > ErrorInstances;
 	};
 
@@ -505,7 +505,9 @@ public:
 	* @param OutErrors			Manager to log errors (removes duplicates and similar errors)	
 	* @return					Whether operation was successful
 	*/
+	UE_DEPRECATED(5.7, "Please use ExportMaterialUVDensities with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	static UE_API bool ExportMaterialUVDensities(UMaterialInterface* InMaterial, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel, FExportErrorManager& OutErrors);
+	static UE_API bool ExportMaterialUVDensities(UMaterialInterface* InMaterial, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform, FExportErrorManager& OutErrors);
 
 	/** Calculates an importance value for the given set of materials according to the texture sampler usage */
 	static UE_API void DetermineMaterialImportance(const TArray<UMaterialInterface*>& InMaterials, TArray<float>& OutImportance);

@@ -24,7 +24,7 @@ public:
 #endif
 	//~ End FFastGeoComponent interface
 
-	FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
+	FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;
 
 	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;
 

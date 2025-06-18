@@ -113,7 +113,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		,	bAllowDynamicMeshBounds(FMath::IsNearlyEqual(InMeshDesc.BoundsScale, 1.0f))
 		,	FeatureLevel(GetScene().GetFeatureLevel())
 		,	bMaterialsNeedMorphUsage_GameThread(false)
-		,	MaterialRelevance(InMeshDesc.GetMaterialRelevance(GetScene().GetFeatureLevel()))
+		,	MaterialRelevance(InMeshDesc.GetMaterialRelevance(GetScene().GetShaderPlatform()))
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		,	DebugDrawColor(InMeshDesc.GetDebugDrawColor())
 #endif
@@ -197,7 +197,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 			if (bForceDefaultMaterial || (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material)))
 			{
 				Material = UMaterial::GetDefaultMaterial(MD_Surface);
-				MaterialRelevance |= Material->GetRelevance(FeatureLevel);
+				MaterialRelevance |= Material->GetRelevance(GetScene().GetShaderPlatform());
 			}
 
 			// if this is a clothing section, then enabled and will be drawn but the corresponding original section should be disabled
@@ -216,7 +216,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 					*InMeshDesc.GetSkinnedAsset()->GetPathName());
 
 				Material = UMaterial::GetDefaultMaterial(MD_Surface);
-				MaterialRelevance |= Material->GetRelevance(FeatureLevel);
+				MaterialRelevance |= Material->GetRelevance(GetScene().GetShaderPlatform());
 			}
 
 			const bool bSectionCastsShadow = !bSectionHidden && bCastShadow &&
@@ -1374,11 +1374,10 @@ void FSkeletalMeshSceneProxy::UpdateMorphMaterialUsage_GameThread(TArray<UMateri
 		{
 			TSet<UMaterialInterface*> InMaterialsToSwap = MaterialsToSwap;
 			UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-			ERHIFeatureLevel::Type InFeatureLevel = GetScene().GetFeatureLevel();
 			FSkeletalMeshSceneProxy* SkelMeshSceneProxy = this;
-			FMaterialRelevance DefaultRelevance = DefaultMaterial->GetRelevance(InFeatureLevel);
+			FMaterialRelevance DefaultRelevance = DefaultMaterial->GetRelevance(GetScene().GetShaderPlatform());
 			ENQUEUE_RENDER_COMMAND(UpdateSkelProxyLODSectionElementsCmd)(UE::RenderCommandPipe::SkeletalMesh,
-				[InMaterialsToSwap, DefaultMaterial, DefaultRelevance, InFeatureLevel, SkelMeshSceneProxy]
+				[InMaterialsToSwap, DefaultMaterial, DefaultRelevance, SkelMeshSceneProxy]
 				{
 					for( int32 LodIdx=0; LodIdx < SkelMeshSceneProxy->LODSections.Num(); LodIdx++ )
 					{

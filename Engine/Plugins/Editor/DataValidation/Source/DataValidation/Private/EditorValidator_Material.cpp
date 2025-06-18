@@ -137,7 +137,7 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 	{
 		const FShaderValidationPlatform& ValidationPlatform = ValidationPlatforms[ValidationPlatformIndex];
 
-		FMaterialResource* MaterialResource = FindOrCreateMaterialResource(TranslationResources, OriginalMaterial, OriginalMaterialInstance, ValidationPlatform.FeatureLevel, ValidationPlatform.MaterialQualityLevel);
+		FMaterialResource* MaterialResource = FindOrCreateMaterialResource(TranslationResources, OriginalMaterial, OriginalMaterialInstance, ValidationPlatform.ShaderPlatform, ValidationPlatform.MaterialQualityLevel);
 
 		FMaterialAnalysisResult Result;
 		OriginalMaterial->AnalyzeMaterialTranslationOutput(MaterialResource, ValidationPlatform.ShaderPlatform, Result);
@@ -219,11 +219,11 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 	for (const int32 ValidationPlatformIndex: RetryWithCompilation)
 	{
 		const FShaderValidationPlatform& ValidationPlatform = ValidationPlatforms[ValidationPlatformIndex];
-		FMaterialResource* CurrentResource = FindOrCreateMaterialResource(CompilationResources, Material, MaterialInstance, ValidationPlatform.FeatureLevel, ValidationPlatform.MaterialQualityLevel);
+		FMaterialResource* CurrentResource = FindOrCreateMaterialResource(CompilationResources, Material, MaterialInstance, ValidationPlatform.ShaderPlatform, ValidationPlatform.MaterialQualityLevel);
 
 		if (ensure(CurrentResource))
 		{
-			CurrentResource->CacheShaders(ValidationPlatform.ShaderPlatform);
+			CurrentResource->CacheShaders();
 			ResourceToShaderPlatformNames.FindOrAdd(CurrentResource).Add(ValidationPlatform.ShaderPlatformName);
 		}
 	}

@@ -554,8 +554,8 @@ TSet<UObject*> IUsdClassesModule::GetAssetDependencies(UObject* Asset)
 	{
 		TArray<UTexture*> UsedTextures;
 		const bool bAllQualityLevels = true;
-		const bool bAllFeatureLevels = true;
-		Material->GetUsedTextures(UsedTextures, EMaterialQualityLevel::High, bAllQualityLevels, ERHIFeatureLevel::SM5, bAllFeatureLevels);
+		const bool bAllShaderPlatforms = true;
+		Material->GetUsedTextures(UsedTextures, EMaterialQualityLevel::High, bAllQualityLevels, GMaxRHIShaderPlatform, bAllShaderPlatforms);
 
 		Result.Reserve(Result.Num() + UsedTextures.Num());
 		for (UTexture* UsedTexture : UsedTextures)

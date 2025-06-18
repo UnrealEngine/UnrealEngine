@@ -147,7 +147,7 @@ void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* P
 {
 	UMaterial* GridMaterial = GetActiveLevelGridMaterial();
 
-	if (GridMaterial->IsCompilingOrHadCompileError(View->GetFeatureLevel()))
+	if (GridMaterial->IsCompilingOrHadCompileError(View->GetShaderPlatform()))
 	{
 		// The material would appear to be black (because we don't use a MaterialDomain but a UsageFlag - we should change that).
 		// Here we rather want to hide it.

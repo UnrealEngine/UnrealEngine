@@ -36,7 +36,7 @@ public:
 
 	FLineSetSceneProxy(ULineSetComponent* Component)
 		: FPrimitiveSceneProxy(Component),
-		MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel())),
+		MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetShaderPlatform())),
 		VertexFactory(GetScene().GetFeatureLevel(), "FPointSetSceneProxy")
 	{
 		const int32 NumLineVertices = Component->Lines.Num() * 4;

@@ -379,9 +379,14 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 }
 
 #if WITH_EDITORONLY_DATA
+// Deprecated 5.7
 void FMaterialResource::GetStaticParameterSet(EShaderPlatform Platform, FStaticParameterSet& OutSet) const
 {
-	FMaterial::GetStaticParameterSet(Platform, OutSet);
+	GetStaticParameterSet(OutSet);
+}
+void FMaterialResource::GetStaticParameterSet(FStaticParameterSet& OutSet) const
+{
+	FMaterial::GetStaticParameterSet(OutSet);
 
 	// Get the set from instance
 	if (MaterialInstance)
@@ -431,7 +436,7 @@ public:
 	virtual const FMaterial* GetMaterialNoFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
 	{
 		checkSlow(IsInParallelRenderingThread());
-		const FMaterial* MaterialResource = Material->GetMaterialResource(InFeatureLevel);
+		const FMaterial* MaterialResource = Material->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
 		if (MaterialResource && MaterialResource->GetRenderingThreadShaderMap())
 		{
 			return MaterialResource;
@@ -446,7 +451,7 @@ public:
 
 	virtual bool GetParameterValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, FMaterialParameterValue& OutValue, const FMaterialRenderContext& Context) const override
 	{
-		const FMaterialResource* MaterialResource = Material->GetMaterialResource(Context.Material.GetFeatureLevel());
+		const FMaterialResource* MaterialResource = Material->GetMaterialResource(Context.Material.GetShaderPlatform());
 		if (MaterialResource && MaterialResource->GetRenderingThreadShaderMap())
 		{
 			if (Type == EMaterialParameterType::Scalar && ParameterInfo.Name == SubsurfaceProfile::GetSubsurfaceProfileParameterName())
@@ -921,25 +926,37 @@ void ProcessSerializedInlineShaderMaps(UMaterialInterface* Owner, TArray<FMateri
 				}
 #endif
 
-				FMaterialResource* CurrentResource = FindOrCreateMaterialResource(OutMaterialResourcesLoaded, OwnerMaterial, OwnerMaterialInstance, LoadedFeatureLevel, LoadedQualityLevel);
+				FMaterialResource* CurrentResource = FindOrCreateMaterialResource(OutMaterialResourcesLoaded, OwnerMaterial, OwnerMaterialInstance, LoadedShaderMap->GetShaderPlatform(), LoadedQualityLevel);
 				CurrentResource->SetInlineShaderMap(LoadedShaderMap);
 			}
 		}
 	}
 }
 
+// Deprecated in 5.7
 extern FMaterialResource* FindMaterialResource(const TArray<FMaterialResource*>& MaterialResources, ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel, bool bAllowDefaultQuality)
 {
-	return FindMaterialResource(const_cast<TArray<FMaterialResource*>&>(MaterialResources), InFeatureLevel, QualityLevel, bAllowDefaultQuality);
+	return FindMaterialResource(const_cast<TArray<FMaterialResource*>&>(MaterialResources), GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), QualityLevel, bAllowDefaultQuality);
 }
 
+// Deprecated in 5.7
 FMaterialResource* FindMaterialResource(TArray<FMaterialResource*>& MaterialResources, ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel, bool bAllowDefaultQuality)
+{
+	return FindMaterialResource(const_cast<TArray<FMaterialResource*>&>(MaterialResources), GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), QualityLevel, bAllowDefaultQuality);
+}
+
+FMaterialResource* FindMaterialResource(const TArray<FMaterialResource*>& MaterialResources, EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel, bool bAllowDefaultQuality)
+{
+	return FindMaterialResource(const_cast<TArray<FMaterialResource*>&>(MaterialResources), InShaderPlatform, QualityLevel, bAllowDefaultQuality);
+}
+
+FMaterialResource* FindMaterialResource(TArray<FMaterialResource*>& MaterialResources, EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel, bool bAllowDefaultQuality)
 {
 	FMaterialResource* DefaultResource = nullptr;
 	for (int32 ResourceIndex = 0, NumMaterialResources = MaterialResources.Num(); ResourceIndex < NumMaterialResources; ++ResourceIndex)
 	{
 		FMaterialResource* CurrentResource = MaterialResources[ResourceIndex];
-		if (CurrentResource->GetFeatureLevel() == InFeatureLevel)
+		if (CurrentResource->GetShaderPlatform() == InShaderPlatform)
 		{
 			const EMaterialQualityLevel::Type CurrentQualityLevel = CurrentResource->GetQualityLevel();
 			if (CurrentQualityLevel == QualityLevel)
@@ -957,14 +974,24 @@ FMaterialResource* FindMaterialResource(TArray<FMaterialResource*>& MaterialReso
 	return DefaultResource;
 }
 
+// Deprecated in 5.7
 FMaterialResource* FindOrCreateMaterialResource(TArray<FMaterialResource*>& MaterialResources,
 	UMaterial* OwnerMaterial,
 	UMaterialInstance* OwnerMaterialInstance,
 	ERHIFeatureLevel::Type InFeatureLevel,
 	EMaterialQualityLevel::Type InQualityLevel)
 {
+	return FindOrCreateMaterialResource(MaterialResources, OwnerMaterial, OwnerMaterialInstance, GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), InQualityLevel);
+}
+
+FMaterialResource* FindOrCreateMaterialResource(TArray<FMaterialResource*>& MaterialResources,
+	UMaterial* OwnerMaterial,
+	UMaterialInstance* OwnerMaterialInstance,
+	EShaderPlatform InShaderPlatform,
+	EMaterialQualityLevel::Type InQualityLevel)
+{
 	check(OwnerMaterial);
-	
+
 	EMaterialQualityLevel::Type QualityLevelForResource = InQualityLevel;
 	if (InQualityLevel != EMaterialQualityLevel::Num)
 	{
@@ -972,11 +999,11 @@ FMaterialResource* FindOrCreateMaterialResource(TArray<FMaterialResource*>& Mate
 		TArray<bool, TInlineAllocator<EMaterialQualityLevel::Num>> QualityLevelsUsed;
 		if (OwnerMaterialInstance)
 		{
-			OwnerMaterialInstance->GetQualityLevelUsage(QualityLevelsUsed, GShaderPlatformForFeatureLevel[InFeatureLevel]);
+			OwnerMaterialInstance->GetQualityLevelUsage(QualityLevelsUsed, InShaderPlatform);
 		}
 		else
 		{
-			OwnerMaterial->GetQualityLevelUsage(QualityLevelsUsed, GShaderPlatformForFeatureLevel[InFeatureLevel]);
+			OwnerMaterial->GetQualityLevelUsage(QualityLevelsUsed, InShaderPlatform);
 		}
 		if (!QualityLevelsUsed[InQualityLevel])
 		{
@@ -984,12 +1011,12 @@ FMaterialResource* FindOrCreateMaterialResource(TArray<FMaterialResource*>& Mate
 			QualityLevelForResource = EMaterialQualityLevel::Num;
 		}
 	}
-	
-	FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, InFeatureLevel, QualityLevelForResource, false);
+
+	FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, InShaderPlatform, QualityLevelForResource, false);
 	if (!CurrentResource)
 	{
 		CurrentResource = OwnerMaterialInstance ? OwnerMaterialInstance->AllocatePermutationResource() : OwnerMaterial->AllocateResource();
-		CurrentResource->SetMaterial(OwnerMaterial, OwnerMaterialInstance, InFeatureLevel, QualityLevelForResource);
+		CurrentResource->SetMaterial(OwnerMaterial, OwnerMaterialInstance, InShaderPlatform, QualityLevelForResource);
 		MaterialResources.Add(CurrentResource);
 	}
 	else
@@ -1188,7 +1215,13 @@ FMaterialResource* UMaterial::AllocateResource()
 	return new FMaterialResource();
 }
 
+// Deprecated in 5.7
 void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, ERHIFeatureLevel::Type FeatureLevel, bool bAllFeatureLevels) const
+{
+	GetUsedTextures(OutTextures, QualityLevel, bAllQualityLevels, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), bAllFeatureLevels);
+}
+
+void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, EShaderPlatform ShaderPlatform, bool bAllShaderPlatforms) const
 {
 	OutTextures.Empty();
 
@@ -1204,23 +1237,32 @@ void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQuality
 			QualityLevelRange = FInt32Range(QualityLevel, QualityLevel);
 		}
 
-		FInt32Range FeatureLevelRange(0, ERHIFeatureLevel::Num - 1);
-		if (!bAllFeatureLevels)
+#if WITH_EDITOR
+		FInt32Range ShaderPlatformRange(0, EShaderPlatform::SP_NumPlatforms - 1);
+		if (!bAllShaderPlatforms)
 		{
-			if (FeatureLevel == ERHIFeatureLevel::Num)
+			if (ShaderPlatform == EShaderPlatform::SP_NumPlatforms)
 			{
-				FeatureLevel = GMaxRHIFeatureLevel;
+				ShaderPlatform = GMaxRHIShaderPlatform;
 			}
-			FeatureLevelRange = FInt32Range(FeatureLevel, FeatureLevel);
+			ShaderPlatformRange = FInt32Range(ShaderPlatform, ShaderPlatform);
 		}
+#else
+		FInt32Range ShaderPlatformRange(GMaxRHIShaderPlatform, GMaxRHIShaderPlatform);
+#endif
 
 		TArray<const FMaterialResource*, TInlineAllocator<4>> MatchedResources;
 		// Parse all relevant quality and feature levels.
 		for (int32 QualityLevelIndex = QualityLevelRange.GetLowerBoundValue(); QualityLevelIndex <= QualityLevelRange.GetUpperBoundValue(); ++QualityLevelIndex)
 		{
-			for (int32 FeatureLevelIndex = FeatureLevelRange.GetLowerBoundValue(); FeatureLevelIndex <= FeatureLevelRange.GetUpperBoundValue(); ++FeatureLevelIndex)
+			for (int32 ShaderPlatformIndex = ShaderPlatformRange.GetLowerBoundValue(); ShaderPlatformIndex <= ShaderPlatformRange.GetUpperBoundValue(); ++ShaderPlatformIndex)
 			{
-				const FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, (ERHIFeatureLevel::Type)FeatureLevelIndex, (EMaterialQualityLevel::Type)QualityLevelIndex, true);
+				if (!FDataDrivenShaderPlatformInfo::IsValid((EShaderPlatform)ShaderPlatformIndex))
+				{
+					continue;
+				}
+
+				const FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, (EShaderPlatform)ShaderPlatformIndex, (EMaterialQualityLevel::Type)QualityLevelIndex, true);
 				if (CurrentResource)
 				{
 					MatchedResources.AddUnique(CurrentResource);
@@ -1292,16 +1334,22 @@ void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQuality
 	}
 }
 
+// Deprecated in 5.7
 void UMaterial::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel) const
+{
+	GetUsedTexturesAndIndices(OutTextures, OutIndices, QualityLevel, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
+}
+
+void UMaterial::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const
 {
 	OutTextures.Empty();
 	OutIndices.Empty();
 
-	check(QualityLevel != EMaterialQualityLevel::Num && FeatureLevel != ERHIFeatureLevel::Num);
+	check(QualityLevel != EMaterialQualityLevel::Num && InShaderPlatform != EShaderPlatform::SP_NumPlatforms);
 
 	if (!FPlatformProperties::IsServerOnly())
 	{
-		const FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, FeatureLevel, QualityLevel, true);
+		const FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, InShaderPlatform, QualityLevel, true);
 		if (CurrentResource)
 		{
 			TArrayView<const FMaterialTextureParameterInfo> ExpressionsByType[NumMaterialTextureParameterTypes];
@@ -1353,7 +1401,7 @@ void UMaterial::LogMaterialsAndTextures(FOutputDevice& Ar, int32 Indent) const
 	}
 	else
 	{
-		const FMaterialResource* MaterialResource = FindMaterialResource(MaterialResources, FeatureLevel, QualityLevel, false);
+		const FMaterialResource* MaterialResource = FindMaterialResource(MaterialResources, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), QualityLevel, false);
 		if (MaterialResource)
 		{
 			if (MaterialResource->HasValidGameThreadShaderMap())
@@ -1405,7 +1453,7 @@ void UMaterial::OverrideTexture(const UTexture* InTextureToOverride, UTexture* O
 	
 	for (int32 FeatureLevelIndex = 0; FeatureLevelIndex < NumFeatureLevelsToUpdate; ++FeatureLevelIndex)
 	{
-		FMaterialResource* Resource = GetMaterialResource(FeatureLevelsToUpdate[FeatureLevelIndex]);
+		FMaterialResource* Resource = GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(FeatureLevelsToUpdate[FeatureLevelIndex]));
 		if (Resource)
 		{
 			// Iterate over both the 2D textures and cube texture expressions.
@@ -1438,10 +1486,16 @@ void UMaterial::OverrideTexture(const UTexture* InTextureToOverride, UTexture* O
 #endif // WITH_EDITOR
 }
 
+// Deprecated in 5.7
 void UMaterial::OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, ERHIFeatureLevel::Type InFeatureLevel)
 {
+	return OverrideNumericParameterDefault(Type, ParameterInfo, Value, bOverride, GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+void UMaterial::OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, EShaderPlatform InShaderPlatform)
+{
 #if WITH_EDITOR
-	FMaterialResource* Resource = GetMaterialResource(InFeatureLevel);
+	FMaterialResource* Resource = GetMaterialResource(InShaderPlatform);
 	if (Resource)
 	{
 		Resource->TransientOverrides.SetNumericOverride(Type, ParameterInfo, Value, bOverride);
@@ -1529,9 +1583,15 @@ bool UMaterial::IsUsageFlagDirty(EMaterialUsage Usage)
 #endif
 }
 
+// Deprecated in 5.7
 bool UMaterial::IsCompilingOrHadCompileError(ERHIFeatureLevel::Type InFeatureLevel)
 {
-	const FMaterialResource* Res = GetMaterialResource(InFeatureLevel);
+	return IsCompilingOrHadCompileError(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+bool UMaterial::IsCompilingOrHadCompileError(EShaderPlatform InShaderPlatform)
+{
+	const FMaterialResource* Res = GetMaterialResource(InShaderPlatform);
 	return Res == nullptr || Res->GetGameThreadShaderMap() == nullptr;
 }
 
@@ -2079,7 +2139,7 @@ void UMaterialInterface::OverrideBlendableSettings(class FSceneView& View, float
 			// and then blend in the material instance (it it's the base there is no need for that)
 			const UMaterialInterface* SourceData = (Weight < 1.0f) ? Base : this;
 
-			InitialMID->CopyScalarAndVectorParameters(*SourceData, View.FeatureLevel);
+			InitialMID->CopyScalarAndVectorParameters(*SourceData, View.GetShaderPlatform());
 
 			FPostProcessMaterialNode InitialNode(InitialMID, GetBlendableLocation(Base), GetBlendablePriority(Base), bIsBlendable);
 
@@ -2598,7 +2658,7 @@ void UMaterial::CacheResourceShadersForRendering(bool bRegenerateId, EMaterialSh
 			// Only cache shaders for the quality level that will actually be used to render
 			// In cooked build, there is no shader compilation but this is still needed
 			// to register the loaded shadermap
-			FMaterialResource* CurrentResource = FindOrCreateMaterialResource(MaterialResources, this, nullptr, FeatureLevel, ActiveQualityLevel);
+			FMaterialResource* CurrentResource = FindOrCreateMaterialResource(MaterialResources, this, nullptr, ShaderPlatform, ActiveQualityLevel);
 			check(CurrentResource);
 
 			ResourcesToCache.Reset();
@@ -2673,7 +2733,7 @@ void UMaterial::GetNewResources(EShaderPlatform ShaderPlatform, TArray<FMaterial
 		if (QualityLevelsUsed[QualityLevelIndex])
 		{
 			FMaterialResource* NewResource = AllocateResource();
-			NewResource->SetMaterial(this, nullptr, (ERHIFeatureLevel::Type)TargetFeatureLevel, (EMaterialQualityLevel::Type)QualityLevelIndex);
+			NewResource->SetMaterial(this, nullptr, ShaderPlatform, (EMaterialQualityLevel::Type)QualityLevelIndex);
 			NewResourcesToCache.Add(NewResource);
 		}
 		else
@@ -2690,7 +2750,7 @@ void UMaterial::GetNewResources(EShaderPlatform ShaderPlatform, TArray<FMaterial
 	if (bNeedDefaultQuality)
 	{
 		FMaterialResource* NewResource = AllocateResource();
-		NewResource->SetMaterial(this, nullptr, (ERHIFeatureLevel::Type)TargetFeatureLevel);
+		NewResource->SetMaterial(this, nullptr, ShaderPlatform);
 		NewResourcesToCache.Add(NewResource);
 	}
 }
@@ -2753,7 +2813,7 @@ void UMaterial::CacheShadersForResources(EShaderPlatform ShaderPlatform, const T
 	for (int32 ResourceIndex = 0; ResourceIndex < ResourcesToCache.Num(); ResourceIndex++)
 	{
 		FMaterialResource* CurrentResource = ResourcesToCache[ResourceIndex];
-		const bool bSuccess = CurrentResource->CacheShaders(ShaderPlatform, PrecompileMode, TargetPlatform);
+		const bool bSuccess = CurrentResource->CacheShaders(PrecompileMode, TargetPlatform);
 
 		MaterialImpl::HandleCacheShadersForResourcesErrors(bSuccess, ShaderPlatform, this, CurrentResource);
 	}
@@ -2768,7 +2828,7 @@ void UMaterial::BeginCacheShadersForResources(EShaderPlatform ShaderPlatform, co
 	for (int32 ResourceIndex = 0; ResourceIndex < ResourcesToCache.Num(); ResourceIndex++)
 	{
 		FMaterialResource* CurrentResource = ResourcesToCache[ResourceIndex];
-		CurrentResource->BeginCacheShaders(ShaderPlatform, PrecompileMode, TargetPlatform,
+		CurrentResource->BeginCacheShaders(PrecompileMode, TargetPlatform,
 			[WeakThis = MakeWeakObjectPtr(this), CurrentResource, ShaderPlatform](bool bSuccess)
 			{
 				if (UMaterial* This = WeakThis.Get())
@@ -2797,14 +2857,14 @@ void UMaterial::CacheGivenTypesForCooking(EShaderPlatform ShaderPlatform, ERHIFe
 		QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
 	}
 
-	FMaterialResource* CurrentResource = FindOrCreateMaterialResource(MaterialResources, this, nullptr, FeatureLevel, QualityLevel);
+	FMaterialResource* CurrentResource = FindOrCreateMaterialResource(MaterialResources, this, nullptr, ShaderPlatform, QualityLevel);
 	check(CurrentResource);
 
 	// Prepare the resource for compilation, but don't compile the completed shader map.
-	const bool bSuccess = CurrentResource->CacheShaders(ShaderPlatform, EMaterialShaderPrecompileMode::None);
+	const bool bSuccess = CurrentResource->CacheShaders(EMaterialShaderPrecompileMode::None);
 	if (bSuccess)
 	{
-		CurrentResource->CacheGivenTypes(ShaderPlatform, VFTypes, PipelineTypes, ShaderTypes);
+		CurrentResource->CacheGivenTypes(VFTypes, PipelineTypes, ShaderTypes);
 	}
 }
 #endif
@@ -2822,7 +2882,7 @@ bool UMaterial::IsComplete() const
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
 			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
-			FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, FeatureLevel, ActiveQualityLevel, true);
+			FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, ShaderPlatform, ActiveQualityLevel, true);
 			if (CurrentResource && !CurrentResource->IsGameThreadShaderMapComplete())
 			{
 				bComplete = false;
@@ -2847,7 +2907,7 @@ bool UMaterial::IsCompiling() const
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
 			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
-			FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, FeatureLevel, ActiveQualityLevel, true);
+			FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, ShaderPlatform, ActiveQualityLevel, true);
 			if (CurrentResource && !CurrentResource->IsCompilationFinished())
 			{
 				bIsCompiling = true;
@@ -2869,10 +2929,10 @@ FGraphEventArray UMaterial::PrecachePSOs(const FPSOPrecacheVertexFactoryDataList
 		while (FeatureLevelsToCompile != 0)
 		{
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
-			FMaterialResource* MaterialResource = FindMaterialResource(MaterialResources, FeatureLevel, ActiveQualityLevel, true/*bAllowDefaultMaterial*/);
+			FMaterialResource* MaterialResource = FindMaterialResource(MaterialResources, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), ActiveQualityLevel, true/*bAllowDefaultMaterial*/);
 			if (MaterialResource)
 			{
-				GraphEvents.Append(MaterialResource->CollectPSOs(FeatureLevel, VertexFactoryDataList, InPreCacheParams, Priority, OutMaterialPSORequestIDs));
+				GraphEvents.Append(MaterialResource->CollectPSOs(VertexFactoryDataList, InPreCacheParams, Priority, OutMaterialPSORequestIDs));
 			}
 		}
 	}
@@ -2933,22 +2993,34 @@ bool UMaterial::AttemptInsertNewGroupName(const FString & InNewName)
 	return false;
 }
 
+// Deprecated in 5.7
 FMaterialResource* UMaterial::GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel)
 {
-	if (QualityLevel == EMaterialQualityLevel::Num)
-	{
-		QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
-	}
-	return FindMaterialResource(MaterialResources, InFeatureLevel, QualityLevel, true);
+	return GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), QualityLevel);
 }
 
-const FMaterialResource* UMaterial::GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel) const
+FMaterialResource* UMaterial::GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel)
 {
 	if (QualityLevel == EMaterialQualityLevel::Num)
 	{
 		QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
 	}
-	return FindMaterialResource(MaterialResources, InFeatureLevel, QualityLevel, true);
+	return FindMaterialResource(MaterialResources, InShaderPlatform, QualityLevel, true);
+}
+
+// Deprecated in 5.7
+const FMaterialResource* UMaterial::GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel) const
+{
+	return GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), QualityLevel);
+}
+
+const FMaterialResource* UMaterial::GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel) const
+{
+	if (QualityLevel == EMaterialQualityLevel::Num)
+	{
+		QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+	}
+	return FindMaterialResource(MaterialResources, InShaderPlatform, QualityLevel, true);
 }
 
 void UMaterial::Serialize(FArchive& Ar)
@@ -4745,7 +4817,7 @@ void UMaterial::PostLoad()
 		if (IsUIMaterial() || IsDeferredDecal() || (MaterialDomain == MD_LightFunction) || IsPostProcessMaterial())
 		{
 			FGraphEventArray Unused;
-			PreloadMaterialShaderMap(GetMaterialResource(GMaxRHIFeatureLevel), Unused);
+			PreloadMaterialShaderMap(GetMaterialResource(GMaxRHIShaderPlatform), Unused);
 		}
 	}
 	else if (IsDeferredDecal() || IsUIMaterial() || (MaterialDomain == MD_LightFunction) || IsPostProcessMaterial())
@@ -4809,7 +4881,7 @@ void UMaterial::SaveShaderStableKeysInner(const class ITargetPlatform* TP, const
 		{
 			if (Mat.Resource)
 			{
-				Mat.Resource->SaveShaderStableKeys(EShaderPlatform::SP_NumPlatforms, SaveKeyVal);
+				Mat.Resource->SaveShaderStableKeys(SaveKeyVal);
 			}
 		}
 	}
@@ -4827,7 +4899,7 @@ void UMaterial::GetShaderTypes(EShaderPlatform ShaderPlatform, const ITargetPlat
 
 	for (FMaterialResource* Resource : NewResourcesToCache)
 	{
-		Resource->GetShaderTypes(ShaderPlatform, LayoutParams, OutShaderInfo);
+		Resource->GetShaderTypes(LayoutParams, OutShaderInfo);
 		delete Resource;
 	}
 
@@ -6061,9 +6133,9 @@ void UMaterial::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #if WITH_EDITOR
 void UMaterial::CancelOutstandingCompilation()
 {
-	for (int32 FeatureLevel = 0; FeatureLevel < ERHIFeatureLevel::Num; ++FeatureLevel)
+	for (int32 ShaderPlatformIndex = 0; ShaderPlatformIndex < EShaderPlatform::SP_NumPlatforms; ++ShaderPlatformIndex)
 	{
-		if (FMaterialResource* Res = GetMaterialResource((ERHIFeatureLevel::Type)FeatureLevel))
+		if (FMaterialResource* Res = GetMaterialResource((EShaderPlatform)ShaderPlatformIndex))
 		{
 			Res->CancelCompilation();
 		}
@@ -6301,9 +6373,10 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 		const FShadersToCompile& Shaders = Entry.Value;
 
 		TArray<FMaterialResource*>& ResourceArray = CompilingResources.Add(Shaders.OriginalMaterialName, TArray<FMaterialResource*>());
-		FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(Shaders.FeatureLevel, Shaders.QualityLevel);
+		FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(Shaders.ShaderPlatform, Shaders.QualityLevel);
 		check(MaterialResource);
 		check(MaterialResource->GetFeatureLevel() == Shaders.FeatureLevel);
+		check(MaterialResource->GetShaderPlatform() == Shaders.ShaderPlatform);
 		ResourceArray.Add(MaterialResource);
 	}
 
@@ -6340,7 +6413,7 @@ bool UMaterial::UpdateLightmassTextureTracking()
 #if WITH_EDITORONLY_DATA
 	TArray<UTexture*> UsedTextures;
 	
-	GetUsedTextures(UsedTextures, EMaterialQualityLevel::Num, true, GMaxRHIFeatureLevel, true);
+	GetUsedTextures(UsedTextures, EMaterialQualityLevel::Num, true, GMaxRHIShaderPlatform, true);
 	if (UsedTextures.Num() != ReferencedTextureGuids.Num())
 	{
 		bTexturesHaveChanged = true;

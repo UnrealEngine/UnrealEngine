@@ -4244,7 +4244,7 @@ bool ALandscape::PrepareLayersTextureResources(const TArray<FLandscapeLayer>& In
 	return bIsReady;
 }
 
-bool ALandscape::PrepareLayersResources(ERHIFeatureLevel::Type InFeatureLevel, bool bInWaitForStreaming)
+bool ALandscape::PrepareLayersResources(EShaderPlatform InShaderPlatform, bool bInWaitForStreaming)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscape::PrepareLayersResources);
 	TSet<UObject*> Dependencies;
@@ -4284,7 +4284,7 @@ bool ALandscape::PrepareLayersResources(ERHIFeatureLevel::Type InFeatureLevel, b
 		// Material shaders need to be fully compiled : 
 		if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Dependency))
 		{
-			if (FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(InFeatureLevel))
+			if (FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(InShaderPlatform))
 			{
 				// Don't early-out because checking for the material resource actually requests the shaders to be loaded so we want to make sure to request them all at once instead of one by one :
 				bIsReady &= IsMaterialResourceCompiled(MaterialResource, bInWaitForStreaming);
@@ -11697,7 +11697,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 		WaitingForTexturesNotificationHelper.Reset();
 	}
 
-	bResourcesReady &= PrepareLayersResources(World->GetFeatureLevel(), bInWaitForStreaming);
+	bResourcesReady &= PrepareLayersResources(GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()), bInWaitForStreaming);
 	if (!bResourcesReady && LandscapeNotificationManager)
 	{
 		WaitingForEditLayerResourcesNotificationHelper.Notify(this, LandscapeNotificationManager, ELandscapeNotificationType::LandscapeEditLayerResourcesNotReady, LOCTEXT("WaitForLandscapeEditLayerResources", "Waiting for edit layer resources to be ready"));

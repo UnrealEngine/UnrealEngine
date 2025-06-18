@@ -114,7 +114,7 @@ bool PoolSpecialMaterialsCompileJobs();
 
 static inline bool ShouldCacheMaterialShader(const FMaterialShaderType* ShaderType, EShaderPlatform Platform, EShaderPermutationFlags PermutationFlags, const FMaterial* Material, int32 PermutationId)
 {
-	return ShaderType->ShouldCompilePermutation(Platform, Material, PermutationId, PermutationFlags) && Material->ShouldCache(Platform, ShaderType, nullptr);
+	return ShaderType->ShouldCompilePermutation(Platform, Material, PermutationId, PermutationFlags) && Material->ShouldCache(ShaderType, nullptr);
 }
 
 
@@ -558,7 +558,7 @@ void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext CookContext,
 		RecordedResource.ShaderParameters = FMaterialShaderParameters(&Resource);
 
 		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All & ~EMaterialKeyInclude::Globals;
-		Resource.BuildShaderMapId(RecordedResource.ShaderMapId, RecordedResource.ShaderPlatform, TargetPlatform,
+		Resource.BuildShaderMapId(RecordedResource.ShaderMapId, TargetPlatform,
 			IncludeFlags);
 
 		TSet<FString>& ExpressionIncludes = Resource.GetCachedExpressionData().EditorOnlyData->ExpressionIncludeFilePaths;
@@ -1776,7 +1776,7 @@ static void PrepareMaterialShaderCompileJob(EShaderPlatform Platform,
 	//update material shader stats
 	UpdateMaterialShaderCompilingStats(Material);
 
-	Material->SetupExtraCompilationSettings(Platform, NewJob->Input.ExtraSettings);
+	Material->SetupExtraCompilationSettings(NewJob->Input.ExtraSettings);
 
 	// Allow the shader type to modify the compile environment.
 	ShaderType->SetupCompileEnvironment(Platform, Material, Key.PermutationId, PermutationFlags, ShaderEnvironment);
@@ -2285,7 +2285,7 @@ void FMaterialShaderMap::LoadForRemoteRecompile(FArchive& Ar, EShaderPlatform Sh
 							// Second pass: assign shader maps with a specified quality level to only the appropriate material resource
 							|| (PassIndex == 1 && QualityLevelIndex == LoadedQualityLevel))
 						{
-							FMaterialResource* MaterialResource = MatchingMaterial->GetMaterialResource(GetMaxSupportedFeatureLevel(ShaderPlatform), (EMaterialQualityLevel::Type)QualityLevelIndex);
+							FMaterialResource* MaterialResource = MatchingMaterial->GetMaterialResource(ShaderPlatform, (EMaterialQualityLevel::Type)QualityLevelIndex);
 							MaterialResource->SetGameThreadShaderMap(LoadedShaderMap);
 						}
 					}
@@ -2443,7 +2443,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 		for (const FShaderLayoutEntry& Shader : MeshLayout.Shaders)
 		{
 			FMeshMaterialShaderType* ShaderType = static_cast<FMeshMaterialShaderType*>(Shader.ShaderType);
-			if (!Material->ShouldCache(ShaderPlatform, ShaderType, MeshLayout.VertexFactoryType))
+			if (!Material->ShouldCache(ShaderType, MeshLayout.VertexFactoryType))
 			{
 				continue;
 			}
@@ -2477,7 +2477,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 		// Now the pipeline jobs; if it's a shareable pipeline, do not add duplicate jobs
 		for (FShaderPipelineType* Pipeline : MeshLayout.ShaderPipelines)
 		{
-			if (!Material->ShouldCachePipeline(ShaderPlatform, Pipeline, MeshLayout.VertexFactoryType))
+			if (!Material->ShouldCachePipeline(Pipeline, MeshLayout.VertexFactoryType))
 			{
 				continue;
 			}
@@ -2547,7 +2547,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 	for (const FShaderLayoutEntry& Shader : Layout.Shaders)
 	{
 		FMaterialShaderType* ShaderType = static_cast<FMaterialShaderType*>(Shader.ShaderType);
-		if (!Material->ShouldCache(ShaderPlatform, ShaderType, nullptr))
+		if (!Material->ShouldCache(ShaderType, nullptr))
 		{
 			continue;
 		}
@@ -2582,7 +2582,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 	{
 		for (FShaderPipelineType* Pipeline : Layout.ShaderPipelines)
 		{
-			if (!Material->ShouldCachePipeline(ShaderPlatform, Pipeline, nullptr))
+			if (!Material->ShouldCachePipeline(Pipeline, nullptr))
 			{
 				continue;
 			}
@@ -3224,7 +3224,7 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 		{
 			if (!LocalContent->HasShader(Shader.ShaderType, Shader.PermutationId))
 			{
-				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && Material->ShouldCache(Platform, Shader.ShaderType, nullptr))
+				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && Material->ShouldCache(Shader.ShaderType, nullptr))
 				{
 					if (!bSilent)
 					{
@@ -3240,7 +3240,7 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 	{
 		if (!LocalContent->HasShaderPipeline(Pipeline))
 		{
-			if (Material->ShouldCachePipeline(Platform, Pipeline, nullptr))
+			if (Material->ShouldCachePipeline(Pipeline, nullptr))
 			{
 				if (!bSilent)
 				{
@@ -3258,7 +3258,7 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 
 		for (const FShaderLayoutEntry& Shader : MeshLayout.Shaders)
 		{
-			if (Material->ShouldCache(Platform, Shader.ShaderType, MeshLayout.VertexFactoryType))
+			if (Material->ShouldCache(Shader.ShaderType, MeshLayout.VertexFactoryType))
 			{
 				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && (!MeshShaderMap || !MeshShaderMap->HasShader(Shader.ShaderType, Shader.PermutationId)))
 				{
@@ -3282,7 +3282,7 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 		{
 			if (!MeshShaderMap || !MeshShaderMap->HasShaderPipeline(Pipeline))
 			{
-				if (Material->ShouldCachePipeline(Platform, Pipeline, MeshLayout.VertexFactoryType))
+				if (Material->ShouldCachePipeline(Pipeline, MeshLayout.VertexFactoryType))
 				{
 					if (!bSilent)
 					{

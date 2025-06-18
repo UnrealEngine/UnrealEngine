@@ -85,8 +85,13 @@ FManagedArrayCollection& UDataflowComponent::ModifyRenderingCollection()
 	return RenderCollection;
 }
 
-
+// Deprecated in 5.7
 FMaterialRelevance UDataflowComponent::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return GetMaterialRelevance(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance UDataflowComponent::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
 {
 	// Combine the material relevance for all materials.
 	FMaterialRelevance Result;
@@ -97,7 +102,7 @@ FMaterialRelevance UDataflowComponent::GetMaterialRelevance(ERHIFeatureLevel::Ty
 		{
 			MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
 		}
-		Result |= MaterialInterface->GetRelevance_Concurrent(InFeatureLevel);
+		Result |= MaterialInterface->GetRelevance_Concurrent(InShaderPlatform);
 	}
 
 	//if (OverlayMaterial != nullptr)

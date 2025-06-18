@@ -233,7 +233,7 @@ bool FMaterialCacheMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT Mes
 }
 
 #if WITH_EDITOR
-static bool QueryOrSignalMaterialCacheShaderMap(ERHIFeatureLevel::Type FeatureLevel, const FMaterialRenderProxy* Proxy)
+static bool QueryOrSignalMaterialCacheShaderMap(EShaderPlatform ShaderPlatform, const FMaterialRenderProxy* Proxy)
 {
 	UMaterialInterface* Interface = Proxy->GetMaterialInterface();
 	if (!Interface)
@@ -241,7 +241,7 @@ static bool QueryOrSignalMaterialCacheShaderMap(ERHIFeatureLevel::Type FeatureLe
 		return false;
 	}
 
-	FMaterialResource* Resource = Interface->GetMaterialResource(FeatureLevel);
+	FMaterialResource* Resource = Interface->GetMaterialResource(ShaderPlatform);
 	if (!Resource)
 	{
 		return false;
@@ -256,7 +256,7 @@ static bool QueryOrSignalMaterialCacheShaderMap(ERHIFeatureLevel::Type FeatureLe
 	return true;
 }
 
-bool IsMaterialCacheMaterialReady(ERHIFeatureLevel::Type FeatureLevel, const FPrimitiveSceneProxy* Proxy)
+bool IsMaterialCacheMaterialReady(EShaderPlatform InShaderPlatform, const FPrimitiveSceneProxy* Proxy)
 {
 	// Must have a valid material cache proxy
 	UMaterialCacheVirtualTextureRenderProxy* RenderProxy = static_cast<UMaterialCacheVirtualTextureRenderProxy*>(Proxy->GetMaterialCacheRenderProxy());
@@ -277,12 +277,12 @@ bool IsMaterialCacheMaterialReady(ERHIFeatureLevel::Type FeatureLevel, const FPr
 		
 		for (const Nanite::FSceneProxyBase::FMaterialSection& MaterialSection : NaniteProxy->GetMaterialSections())
 		{
-			if (!QueryOrSignalMaterialCacheShaderMap(FeatureLevel, MaterialSection.RasterMaterialProxy))
+			if (!QueryOrSignalMaterialCacheShaderMap(InShaderPlatform, MaterialSection.RasterMaterialProxy))
 			{
 				return false;
 			}
 
-			if (!QueryOrSignalMaterialCacheShaderMap(FeatureLevel, MaterialSection.ShadingMaterialProxy))
+			if (!QueryOrSignalMaterialCacheShaderMap(InShaderPlatform, MaterialSection.ShadingMaterialProxy))
 			{
 				return false;
 			}
@@ -298,7 +298,7 @@ bool IsMaterialCacheMaterialReady(ERHIFeatureLevel::Type FeatureLevel, const FPr
 
 		for (const FStaticMeshBatch& StaticMesh : PrimitiveSceneInfo->StaticMeshes)
 		{
-			if (!QueryOrSignalMaterialCacheShaderMap(FeatureLevel, StaticMesh.MaterialRenderProxy))
+			if (!QueryOrSignalMaterialCacheShaderMap(InShaderPlatform, StaticMesh.MaterialRenderProxy))
 			{
 				return false;
 			}

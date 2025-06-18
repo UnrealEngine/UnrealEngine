@@ -1005,7 +1005,9 @@ protected:
 	 * Examines the used materials (GetUsedMaterials) and returns a descriptor. This may be called when there is no proxy created
 	 * which can be useful. But will use the information in the proxy if it is present.
 	 */
+	UE_DEPRECATED(5.7, "Please use GetUsedMaterialPropertyDesc with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	ENGINE_API FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(ERHIFeatureLevel::Type FeatureLevel) const;
+	ENGINE_API FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(EShaderPlatform InShaderPlatform) const;
 
 	/**
 	 * Returns true if this component opts in to participate in the render proxy delay mechanism that kicks in

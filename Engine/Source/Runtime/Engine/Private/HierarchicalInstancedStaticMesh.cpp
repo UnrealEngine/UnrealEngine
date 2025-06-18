@@ -795,7 +795,7 @@ FHierarchicalStaticMeshSceneProxy::FHierarchicalStaticMeshSceneProxy(UHierarchic
 , FirstUnbuiltIndex(InComponent->NumBuiltInstances > 0 ? InComponent->NumBuiltInstances : InComponent->NumBuiltRenderInstances)
 , InstanceCountToRender(InComponent->InstanceCountToRender)
 , ViewRelevance(InComponent->GetViewRelevanceType())
-, bDitheredLODTransitions(InComponent->SupportsDitheredLODTransitions(InFeatureLevel))
+, bDitheredLODTransitions(InComponent->SupportsDitheredLODTransitions(GetScene().GetShaderPlatform()))
 , SceneProxyCreatedFrameNumberRenderThread(UINT32_MAX)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 , CaptureTag(0)
@@ -2612,13 +2612,19 @@ void UHierarchicalInstancedStaticMeshComponent::PostBuildStats()
 #endif
 }
 
+// Deprecated in 5.7
 void UHierarchicalInstancedStaticMeshComponent::BuildComponentInstanceData(ERHIFeatureLevel::Type FeatureLevel, FInstanceUpdateComponentDesc& OutData)
+{
+	return BuildComponentInstanceData(GetFeatureLevelShaderPlatform_Checked(FeatureLevel), OutData);
+}
+
+void UHierarchicalInstancedStaticMeshComponent::BuildComponentInstanceData(EShaderPlatform InShaderPlatform, FInstanceUpdateComponentDesc& OutData)
 {
 	LLM_SCOPE(ELLMTag::InstancedMesh);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UInstancedStaticMeshComponent_BuildRenderData);
 
 	OutData.PrimitiveLocalToWorld = GetRenderMatrix();
-	OutData.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(FeatureLevel);
+	OutData.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(InShaderPlatform);
 	OutData.Flags = MakeInstanceDataFlags(OutData.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom, OutData.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceCustomData);
 	OutData.Flags.bHasPerInstanceDynamicData = false;
 	OutData.StaticMeshBounds = GetStaticMesh()->GetBounds();
@@ -3038,7 +3044,7 @@ FPrimitiveSceneProxy* UHierarchicalInstancedStaticMeshComponent::CreateSceneProx
 	if (PrimitiveSceneProxy != nullptr)
 	{
 		FInstanceUpdateComponentDesc ComponentData;
-		BuildComponentInstanceData(PrimitiveSceneProxy->GetScene().GetFeatureLevel(), ComponentData);
+		BuildComponentInstanceData(PrimitiveSceneProxy->GetScene().GetShaderPlatform(), ComponentData);
 		PrimitiveInstanceDataManager.FlushChanges(MoveTemp(ComponentData), true);
 	}
 

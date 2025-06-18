@@ -94,7 +94,7 @@ void FParticleSystemObjectCascade::InitializeSystem(FParticleSystemSceneProxyDes
 
 					UParticleLODLevel* EmitterLODLevel = Emitter->LODLevels[0];//LODIndex];
 					//FMaterialRelevance& LODViewRel = CachedViewRelevanceFlags[LODIndex];
-					Instance->GatherMaterialRelevance(&OutDesc.MaterialRelevance, EmitterLODLevel, GMaxRHIFeatureLevel);
+					Instance->GatherMaterialRelevance(&OutDesc.MaterialRelevance, EmitterLODLevel, GMaxRHIShaderPlatform);
 
 					PreferredLODLevel = FMath::Min(PreferredLODLevel, Emitter->LODLevels.Num());
 					bSetLodLevels |= !bIsFirstCreate;//Only set lod levels if we init any instances and it's not the first creation time.

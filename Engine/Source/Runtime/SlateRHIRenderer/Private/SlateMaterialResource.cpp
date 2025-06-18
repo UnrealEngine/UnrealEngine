@@ -95,7 +95,7 @@ FSlateMaterialResource::FSlateMaterialResource(const UMaterialInterface& InMater
 	{
 		// Quality / Feature level irrelevant since flag to search all levels for both is true
 		TArray<UTexture*> OutUsedTextures;
-		MaterialObject->GetUsedTextures(OutUsedTextures, EMaterialQualityLevel::Num, true, ERHIFeatureLevel::Num, true);
+		MaterialObject->GetUsedTextures(OutUsedTextures, EMaterialQualityLevel::Num, true, EShaderPlatform::SP_NumPlatforms, true);
 
 		CachedSlatePostBuffers = ESlatePostRT::None;
 
@@ -172,7 +172,7 @@ void FSlateMaterialResource::UpdateMaterial(const UMaterialInterface& InMaterial
 	{
 		// Quality / Feature level irrelevant since flag to search all levels for both is true
 		TArray<UTexture*> OutUsedTextures;
-		MaterialObject->GetUsedTextures(OutUsedTextures, EMaterialQualityLevel::Num, true, ERHIFeatureLevel::Num, true);
+		MaterialObject->GetUsedTextures(OutUsedTextures, EMaterialQualityLevel::Num, true, EShaderPlatform::SP_NumPlatforms, true);
 
 		CachedSlatePostBuffers = ESlatePostRT::None;
 		if (const USlateRHIRendererSettings* RendererSettings = USlateRHIRendererSettings::Get())

@@ -12,6 +12,7 @@ public class Foliage: ModuleRules
 				"CoreUObject",
                 "Engine",
 				"RenderCore",
+				"RHI",
 			}
 		);
 	}

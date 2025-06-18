@@ -4,6 +4,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "Engine/StaticMesh.h"
 #include "InstancedStaticMesh/ISMInstanceUpdateChangeSet.h"
+#include "RHIGlobals.h"
 
 UGrassInstancedStaticMeshComponent::UGrassInstancedStaticMeshComponent(const FObjectInitializer& ObjectInitializer) :
 	Super(ObjectInitializer)
@@ -100,10 +101,16 @@ void UGrassInstancedStaticMeshComponent::BuildTreeAsync()
 	// Grass instances managed externally and handled in AcceptPrebuiltTree()
 }
 
+// Deprecated 5.7
 void UGrassInstancedStaticMeshComponent::BuildComponentInstanceData(ERHIFeatureLevel::Type FeatureLevel, FInstanceUpdateComponentDesc& OutData)
 {
+	return BuildComponentInstanceData(GetFeatureLevelShaderPlatform_Checked(FeatureLevel), OutData);
+}
+
+void UGrassInstancedStaticMeshComponent::BuildComponentInstanceData(EShaderPlatform InShaderPlatform, FInstanceUpdateComponentDesc& OutData)
+{
 	OutData.PrimitiveLocalToWorld = GetRenderMatrix();
-	OutData.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(FeatureLevel);
+	OutData.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(InShaderPlatform);
 	OutData.Flags = MakeInstanceDataFlags(OutData.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom, OutData.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceCustomData);
 	OutData.Flags.bHasPerInstanceDynamicData = false;
 	OutData.StaticMeshBounds = GetStaticMesh()->GetBounds();

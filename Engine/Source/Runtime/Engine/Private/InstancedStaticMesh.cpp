@@ -283,7 +283,7 @@ class FISMExecHelper : public FSelfRegisteringExec
 				}
 
 				UStaticMesh* Mesh = ISMComponent->GetStaticMesh();
-				FPrimitiveMaterialPropertyDescriptor MatDesc = ISMComponent->GetUsedMaterialPropertyDesc(FeatureLevel);
+				FPrimitiveMaterialPropertyDescriptor MatDesc = ISMComponent->GetUsedMaterialPropertyDesc(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 				FInstanceDataFlags Flags = ISMComponent->MakeInstanceDataFlags(MatDesc.bAnyMaterialHasPerInstanceRandom, MatDesc.bAnyMaterialHasPerInstanceCustomData);
 
 				Ar.Logf(TEXT("%s, %d, %d, %d, %d, %d, %d, %d, %d, %d"),
@@ -1454,7 +1454,7 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 			{
 				Section.Material = UMaterial::GetDefaultMaterial(MD_Surface);
 			}
-			bAnySegmentUsesWorldPositionOffset |= Section.Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIFeatureLevel);
+			bAnySegmentUsesWorldPositionOffset |= Section.Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIShaderPlatform);
 		}
 	}
 	
@@ -2341,7 +2341,7 @@ void UInstancedStaticMeshComponent::SendRenderInstanceData_Concurrent()
 		{
 			// Make sure the instance data proxy is up to date:
 			FInstanceUpdateComponentDesc ComponentData;
-			BuildComponentInstanceData(SceneProxy->GetScene().GetFeatureLevel(), ComponentData);
+			BuildComponentInstanceData(SceneProxy->GetScene().GetShaderPlatform(), ComponentData);
 			if (PrimitiveInstanceDataManager.FlushChanges(MoveTemp(ComponentData), false))
 			{
 				UpdateBounds();
@@ -2418,7 +2418,7 @@ FPrimitiveSceneProxy* UInstancedStaticMeshComponent::CreateSceneProxy()
 	if (PrimitiveSceneProxy != nullptr)
 	{
 		FInstanceUpdateComponentDesc ComponentData;
-		BuildComponentInstanceData(PrimitiveSceneProxy->GetScene().GetFeatureLevel(), ComponentData);
+		BuildComponentInstanceData(PrimitiveSceneProxy->GetScene().GetShaderPlatform(), ComponentData);
 		PrimitiveInstanceDataManager.FlushChanges(MoveTemp(ComponentData), true);
 	}
 	return PrimitiveSceneProxy;
@@ -2589,12 +2589,18 @@ void UInstancedStaticMeshComponent::BuildInstanceDataDeltaChangeSetCommon(FISMIn
 	ChangeSet.SetCustomData(MakeArrayView(PerInstanceSMCustomData), NumCustomDataFloats);
 }
 
+// Deprecated 5.7
 void UInstancedStaticMeshComponent::BuildComponentInstanceData(ERHIFeatureLevel::Type FeatureLevel, FInstanceUpdateComponentDesc& OutData)
+{
+	BuildComponentInstanceData(GetFeatureLevelShaderPlatform_Checked(FeatureLevel), OutData);
+}
+
+void UInstancedStaticMeshComponent::BuildComponentInstanceData(EShaderPlatform InShaderPlatform, FInstanceUpdateComponentDesc& OutData)
 {
 	LLM_SCOPE(ELLMTag::InstancedMesh);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UInstancedStaticMeshComponent_BuildRenderData);
 
-	OutData.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(FeatureLevel);
+	OutData.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(InShaderPlatform);
 	OutData.Flags = MakeInstanceDataFlags(OutData.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom, OutData.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceCustomData);
 	OutData.ComponentMobility = Mobility;
 	OutData.PrimitiveLocalToWorld = GetRenderMatrix();
@@ -3291,7 +3297,7 @@ void UInstancedStaticMeshComponent::SerializeRenderData(FArchive& Ar)
 		if (GetStaticMesh() != nullptr)
 		{
 			UpdateComponentToWorld();
-			BuildComponentInstanceData(GMaxRHIFeatureLevel, ComponentData);
+			BuildComponentInstanceData(GMaxRHIShaderPlatform, ComponentData);
 		}
 		PrimitiveInstanceDataManager.WriteCookedRenderData(Ar, MoveTemp(ComponentData), MakeStridedView(PerInstanceSMData, &FInstancedStaticMeshInstanceData::Transform));
 #endif
@@ -5597,7 +5603,7 @@ void UInstancedStaticMeshComponent::BeginCacheForCookedPlatformData( const ITarg
 			// in the static mesh have displacement.  This isn't completely trivial, as the static mesh currently protects access to the material
 			// references, also forcing completion of in-flight compilation when accessed.  You'd need some way to bypass that protection, perhaps
 			// caching the relevant information (whether displacement may be present) on load.
-			BuildComponentInstanceData(GMaxRHIFeatureLevel, ComponentData);
+			BuildComponentInstanceData(GMaxRHIShaderPlatform, ComponentData);
 		}
 	}
 

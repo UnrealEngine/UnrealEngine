@@ -2053,6 +2053,9 @@ public:
 		RenderingThreadShaderMap(NULL),
 		QualityLevel(EMaterialQualityLevel::Num),
 		FeatureLevel(ERHIFeatureLevel::Num),
+#if WITH_EDITOR
+		ShaderPlatform(EShaderPlatform::SP_NumPlatforms),
+#endif
 		bContainsInlineShaders(false),
 		bLoadedCookedShaderMapId(false),
 		bAllowPixelDepthOffset(true)
@@ -2089,13 +2092,17 @@ public:
 	 * Caches the material shaders for this material on the given platform.
 	 * This is used by material resources of UMaterials.
 	 */
+	UE_DEPRECATED(5.7, "Call CacheShaders without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API bool CacheShaders(EShaderPlatform Platform, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr);
+	ENGINE_API bool CacheShaders(EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr);
 
 	/**
 	 * Caches the material shaders for the given static parameter set and platform.
 	 * This is used by material resources of UMaterialInstances.
 	 */
+	UE_DEPRECATED(5.7, "Call CacheShaders without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API bool CacheShaders(const FMaterialShaderMapId& ShaderMapId, EShaderPlatform Platform, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr);
+	ENGINE_API bool CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr);
 
 #if WITH_EDITOR
 
@@ -2103,13 +2110,17 @@ public:
 	 * Begins caching the material shaders for the given static parameter set and platform.
 	 * This is used by material resources of UMaterials.
 	 */
+	UE_DEPRECATED(5.7, "Call BeginCacheShaders without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API void BeginCacheShaders(EShaderPlatform Platform, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr, TUniqueFunction<void(bool bSuccess)>&& CompletionCallback = nullptr);
+	ENGINE_API void BeginCacheShaders(EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr, TUniqueFunction<void(bool bSuccess)>&& CompletionCallback = nullptr);
 	
 	/**
 	 * Begins caching the material shaders for the given static parameter set and platform.
 	 * This is used by material resources of UMaterialInstances.
 	 */
+	UE_DEPRECATED(5.7, "Call BeginCacheShaders without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API void BeginCacheShaders(const FMaterialShaderMapId& ShaderMapId, EShaderPlatform Platform, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr, TUniqueFunction<void(bool bSuccess)>&& CompletionCallback = nullptr);
+	ENGINE_API void BeginCacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr, TUniqueFunction<void(bool bSuccess)>&& CompletionCallback = nullptr);
 
 	/**
 	 * Returns whether or not a material caching is still pending.
@@ -2128,7 +2139,9 @@ public:
 	 * @note Entries in the PipelineTypes and ShaderTypes arrays can contain null entries.
 	 * @note These compile jobs are submitted async and it is up to client code to block on results if needed.
 	 */
+	UE_DEPRECATED(5.7, "Call CacheShaders without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API void CacheGivenTypes(EShaderPlatform ShaderPlatform, const TArray<const FVertexFactoryType*>& VFTypes, const TArray<const FShaderPipelineType*>& PipelineTypes, const TArray<const FShaderType*>& ShaderTypes);
+	ENGINE_API void CacheGivenTypes(const TArray<const FVertexFactoryType*>& VFTypes, const TArray<const FShaderPipelineType*>& PipelineTypes, const TArray<const FShaderType*>& ShaderTypes);
 
 	void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const;
 #endif
@@ -2136,7 +2149,9 @@ public:
 	/**
 	 * Collect all possible PSO's  which can be used with this material for given parameters - PSOs will be async precached
 	 */
+	UE_DEPRECATED(5.7, "Call CollectPSOs without ERHIFeatureLevel::Type as its now cached inside the FMaterial")
 	ENGINE_API FGraphEventArray CollectPSOs(ERHIFeatureLevel::Type InFeatureLevel, const FPSOPrecacheVertexFactoryDataList& VertexFactoryDataList, const FPSOPrecacheParams& PreCacheParams, EPSOPrecachePriority Priority, TArray<FMaterialPSOPrecacheRequestID>& OutMaterialPSORequestIDs);
+	ENGINE_API FGraphEventArray CollectPSOs(const FPSOPrecacheVertexFactoryDataList& VertexFactoryDataList, const FPSOPrecacheParams& PreCacheParams, EPSOPrecachePriority Priority, TArray<FMaterialPSOPrecacheRequestID>& OutMaterialPSORequestIDs);
 
 	/**
 	 * Collect all PSO request information already done for this material
@@ -2152,15 +2167,18 @@ public:
 	 * Should the shader for this material with the given platform, shader type and vertex 
 	 * factory type combination be compiled
 	 *
-	 * @param Platform		The platform currently being compiled for
 	 * @param ShaderType	Which shader is being compiled
 	 * @param VertexFactory	Which vertex factory is being compiled (can be NULL)
 	 *
 	 * @return true if the shader should be compiled
 	 */
+	UE_DEPRECATED(5.7, "Call ShouldCachePipeline without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API virtual bool ShouldCache(EShaderPlatform Platform, const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const;
+	ENGINE_API virtual bool ShouldCache(const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const;
 
+	UE_DEPRECATED(5.7, "Call ShouldCachePipeline without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API bool ShouldCachePipeline(EShaderPlatform Platform, const FShaderPipelineType* PipelineType, const FVertexFactoryType* VertexFactoryType) const;
+	ENGINE_API bool ShouldCachePipeline(const FShaderPipelineType* PipelineType, const FVertexFactoryType* VertexFactoryType) const;
 
 	/** Serializes the material. */
 	ENGINE_API virtual void LegacySerialize(FArchive& Ar);
@@ -2192,15 +2210,22 @@ public:
 	virtual void GetShaderMapId(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform,
 		FMaterialShaderMapId& OutId) const
 	{
-		return BuildShaderMapId(OutId, Platform, TargetPlatform);
+		return BuildShaderMapId(OutId, TargetPlatform);
 	}
 
 	/** Returns the ShaderMapId used in DDC and IncrementalCook for the ShaderMap created for this FMaterial. */
+	UE_DEPRECATED(5.7, "Call BuildShaderMapId without EShaderPlatform as its now cached inside the FMaterial")
 	void BuildShaderMapId(FMaterialShaderMapId& OutId, EShaderPlatform Platform, const ITargetPlatform* TargetPlatform,
 		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All) const
 	{
+		BuildShaderMapId(OutId, TargetPlatform, IncludeFlags);
+	}
+	
+	void BuildShaderMapId(FMaterialShaderMapId& OutId, const ITargetPlatform* TargetPlatform,
+		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All) const
+	{
 		return BuildShaderMapIdOverride({
-			.OutId = &OutId, .Platform = Platform, .TargetPlatform = TargetPlatform, .IncludeFlags = IncludeFlags }
+			.OutId = &OutId, .Platform = GetShaderPlatform(), .TargetPlatform = TargetPlatform, .IncludeFlags = IncludeFlags }
 			);
 	}
 
@@ -2213,7 +2238,9 @@ protected:
 public:
 
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.7, "Call GetStaticParameterSet without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API virtual void GetStaticParameterSet(EShaderPlatform Platform, FStaticParameterSet& OutSet) const;
+	ENGINE_API virtual void GetStaticParameterSet(FStaticParameterSet& OutSet) const;
 #endif // WITH_EDITORONLY_DATA
 	virtual EMaterialDomain GetMaterialDomain() const = 0; // See EMaterialDomain.
 	virtual bool IsTwoSided() const = 0;
@@ -2302,7 +2329,9 @@ public:
 	virtual FDisplacementFadeRange GetDisplacementFadeRange() const { return FDisplacementFadeRange(); }
 	virtual bool IsTranslucencyAfterDOFEnabled() const { return false; }
 	virtual bool IsTranslucencyAfterMotionBlurEnabled() const { return false; }
+	UE_DEPRECATED(5.7, "Call IsDualBlendingEnabled without EShaderPlatform as its now cached inside the FMaterial")
 	virtual bool IsDualBlendingEnabled(EShaderPlatform Platform) const { return false; }
+	virtual bool IsDualBlendingEnabled() const { return false; }
 	virtual bool IsMobileSeparateTranslucencyEnabled() const { return false; }
 	virtual FLinearColor GetTranslucentMultipleScatteringExtinction() const { return FLinearColor::White; }
 	virtual float GetTranslucentShadowStartOffset() const { return 0.0f; }
@@ -2323,10 +2352,14 @@ public:
 #if WITH_EDITOR
 	/** Similar to GetFriendlyName, but appends a hash of shader map ID portion of the DDC key (excluding source file hashes) to differentiate materials/material 
 		instances that would collide when considering the base material name alone (this name is used when creating debug output paths for disambiguation). */
+	UE_DEPRECATED(5.7, "Call GetUniqueAssetName without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API FString GetUniqueAssetName(EShaderPlatform Platform, const FMaterialShaderMapId& ShaderMapId) const;
+	ENGINE_API FString GetUniqueAssetName(const FMaterialShaderMapId& ShaderMapId) const;
 #else
 	/** GetUniqueAssetName just returns GetAssetName in non-editor builds */
+	UE_DEPRECATED(5.7, "Call GetUniqueAssetName without EShaderPlatform as its now cached inside the FMaterial")
 	FString GetUniqueAssetName(EShaderPlatform Platform, const FMaterialShaderMapId& ShaderMapId) const { return GetAssetName(); }
+	FString GetUniqueAssetName(const FMaterialShaderMapId& ShaderMapId) const { return GetAssetName(); }
 #endif
 	virtual bool HasVertexPositionOffsetConnected() const { return false; }
 	virtual bool HasPixelDepthOffsetConnected() const { return false; }
@@ -2469,6 +2502,14 @@ public:
 #endif // WITH_EDITOR
 
 	inline const FStaticFeatureLevel GetFeatureLevel() const { checkSlow(FeatureLevel != ERHIFeatureLevel::Num); return FeatureLevel; }
+	inline const EShaderPlatform GetShaderPlatform() const 
+	{ 
+#if WITH_EDITOR
+		checkSlow(ShaderPlatform != EShaderPlatform::SP_NumPlatforms); return ShaderPlatform; 
+#else
+		return GMaxRHIShaderPlatform;
+#endif
+	}
 	bool GetUsesDynamicParameter() const 
 	{ 
 		//@todo - remove non-dynamic parameter particle VF and always support dynamic parameter
@@ -2590,7 +2631,9 @@ public:
 
 	ENGINE_API bool HasShaders(const FMaterialShaderTypes& InTypes, const FVertexFactoryType* InVertexFactoryType) const;
 
+	UE_DEPRECATED(5.7, "Call ShouldCacheShaders without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API bool ShouldCacheShaders(const EShaderPlatform ShaderPlatform, const FMaterialShaderTypes& InTypes, const FVertexFactoryType* InVertexFactoryType) const;
+	ENGINE_API bool ShouldCacheShaders(const FMaterialShaderTypes& InTypes, const FVertexFactoryType* InVertexFactoryType) const;
 
 #if WITH_EDITOR
 	ENGINE_API void SubmitCompileJobs_GameThread(EShaderCompileJobPriority Priority);
@@ -2622,11 +2665,14 @@ public:
 	ENGINE_API bool WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader) const;
 
 	/** call during shader compilation jobs setup to fill additional settings that may be required by classes who inherit from this */
-	virtual void SetupExtraCompilationSettings(const EShaderPlatform Platform, FExtraShaderCompilerSettings& Settings) const
-	{}
+	UE_DEPRECATED(5.7, "Call SetupExtraCompilationSettings without EShaderPlatform as its now cached inside the FMaterial")
+	virtual void SetupExtraCompilationSettings(const EShaderPlatform Platform, FExtraShaderCompilerSettings& Settings) const { SetupExtraCompilationSettings(Settings); }
+	virtual void SetupExtraCompilationSettings(FExtraShaderCompilerSettings& Settings) const {}
 
 	void DumpDebugInfo(FOutputDevice& OutputDevice);
+	UE_DEPRECATED(5.7, "Call SaveShaderStableKeys without EShaderPlatform as its now cached inside the FMaterial")
 	void SaveShaderStableKeys(EShaderPlatform TargetShaderPlatform, struct FStableShaderKeyAndValue& SaveKeyVal); // arg is non-const, we modify it as we go
+	void SaveShaderStableKeys(struct FStableShaderKeyAndValue& SaveKeyVal); // arg is non-const, we modify it as we go
 
 #if WITH_EDITOR
 	/**
@@ -2637,9 +2683,13 @@ public:
 	*	@param	OutShaderInfo	Array of results sorted by vertex factory type, and shader type.
 	*
 	*/
+	UE_DEPRECATED(5.7, "Call GetShaderTypes without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API void GetShaderTypes(EShaderPlatform Platform, const FPlatformTypeLayoutParameters& LayoutParams, TArray<FDebugShaderTypeInfo>& OutShaderInfo) const;
+	ENGINE_API void GetShaderTypes(const FPlatformTypeLayoutParameters& LayoutParams, TArray<FDebugShaderTypeInfo>& OutShaderInfo) const;
 
+	UE_DEPRECATED(5.7, "Call GetShaderTypesForLayout without EShaderPlatform as its now cached inside the FMaterial")
 	void GetShaderTypesForLayout(EShaderPlatform Platform, const FShaderMapLayout& Layout, FVertexFactoryType* VertexFactory, TArray<FDebugShaderTypeInfo>& OutShaderInfo) const;
+	void GetShaderTypesForLayout(const FShaderMapLayout& Layout, FVertexFactoryType* VertexFactory, TArray<FDebugShaderTypeInfo>& OutShaderInfo) const;
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
@@ -2725,10 +2775,22 @@ protected:
 	virtual FString GetBaseMaterialPathName() const { return TEXT(""); }
 	virtual FString GetDebugName() const { return GetBaseMaterialPathName(); }
 
+	UE_DEPRECATED(5.7, "Please use SetQualityLevelProperties with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	void SetQualityLevelProperties(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQualityLevel = EMaterialQualityLevel::Num)
 	{
+		SetQualityLevelProperties(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), InQualityLevel);
+	}
+	
+	void SetQualityLevelProperties(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type InQualityLevel = EMaterialQualityLevel::Num)
+	{
 		QualityLevel = InQualityLevel;
-		FeatureLevel = InFeatureLevel;
+		
+#if WITH_EDITOR
+		FeatureLevel = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(InShaderPlatform);
+		ShaderPlatform = InShaderPlatform;
+#else
+		FeatureLevel = GMaxRHIFeatureLevel;
+#endif
 	}
 
 	/** 
@@ -2742,7 +2804,9 @@ protected:
 	virtual FGuid GetMaterialId() const = 0;
 	
 	/** Produces arrays of any shader and vertex factory type that this material is dependent on. */
+	UE_DEPRECATED(5.7, "Call GetDependentShaderAndVFTypes without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API void GetDependentShaderAndVFTypes(EShaderPlatform Platform, const FPlatformTypeLayoutParameters& LayoutParams, TArray<FShaderType*>& OutShaderTypes, TArray<const FShaderPipelineType*>& OutShaderPipelineTypes, TArray<FVertexFactoryType*>& OutVFTypes) const;
+	ENGINE_API void GetDependentShaderAndVFTypes(const FPlatformTypeLayoutParameters& LayoutParams, TArray<FShaderType*>& OutShaderTypes, TArray<const FShaderPipelineType*>& OutShaderPipelineTypes, TArray<FVertexFactoryType*>& OutVFTypes) const;
 
 	bool GetLoadedCookedShaderMapId() const { return bLoadedCookedShaderMapId; }
 
@@ -2839,6 +2903,11 @@ private:
 	/** Feature level that this material is representing. */
 	ERHIFeatureLevel::Type FeatureLevel;
 
+#if WITH_EDITOR
+	/** Shader Platform that this material is representing. */
+	EShaderPlatform ShaderPlatform;
+#endif
+
 	/** Whether tthis project uses stencil dither lod. */
 	uint32 bStencilDitheredLOD : 1;
 
@@ -2873,34 +2942,29 @@ private:
 	bool BeginCompileShaderMap(
 		const FMaterialShaderMapId& ShaderMapId,
 		const FStaticParameterSet &StaticParameterSet,
-		EShaderPlatform Platform,
 		EMaterialShaderPrecompileMode PrecompileMode,
 		const ITargetPlatform* TargetPlatform = nullptr);
 
 	bool Translate_Legacy(const FMaterialShaderMapId& InShaderMapId,
 		const FStaticParameterSet& InStaticParameters,
-		EShaderPlatform InPlatform,
 		const ITargetPlatform* InTargetPlatform,
 		FMaterialCompilationOutput& OutCompilationOutput,
 		TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
 
 	bool Translate_New(const FMaterialShaderMapId& InShaderMapId,
 		const FStaticParameterSet& InStaticParameters,
-		EShaderPlatform InPlatform,
 		const ITargetPlatform* InTargetPlatform,
 		FMaterialCompilationOutput& OutCompilationOutput,
 		TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
 
 	bool Translate(const FMaterialShaderMapId& InShaderMapId,
 		const FStaticParameterSet& InStaticParameters,
-		EShaderPlatform InPlatform,
 		const ITargetPlatform* InTargetPlatform,
 		FMaterialCompilationOutput& OutCompilationOutput,
 		TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
 
 	/** Populates OutEnvironment with defines needed to compile shaders for this material. */
 	void SetupMaterialEnvironment(
-		EShaderPlatform Platform,
 		const FShaderParametersMetadata& InUniformBufferStruct,
 		const FUniformExpressionSet& InUniformExpressionSet,
 		FShaderCompilerEnvironment& OutEnvironment
@@ -2916,9 +2980,9 @@ private:
 	ENGINE_API TShaderRef<FShader> GetShader(class FMeshMaterialShaderType* ShaderType, FVertexFactoryType* VertexFactoryType, int32 PermutationId, bool bFatalIfMissing = true) const;
 
 #if WITH_EDITOR
-	void GetReferencedTexturesHash(EShaderPlatform Platform, FSHAHash& OutHash) const;
+	void GetReferencedTexturesHash(FSHAHash& OutHash) const;
 
-	void GetExpressionIncludesHash(EShaderPlatform Platform, FSHAHash& OutHash) const;
+	void GetExpressionIncludesHash(FSHAHash& OutHash) const;
 
 	void GetExternalCodeReferencesHash(FSHAHash& OutHash) const;
 #endif // WITH_EDITOR
@@ -2942,11 +3006,11 @@ public:
 	ENGINE_API FMaterialResource();
 	ENGINE_API virtual ~FMaterialResource();
 
-	void SetMaterial(UMaterial* InMaterial, UMaterialInstance* InInstance, ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQualityLevel = EMaterialQualityLevel::Num)
+	void SetMaterial(UMaterial* InMaterial, UMaterialInstance* InInstance, EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type InQualityLevel = EMaterialQualityLevel::Num)
 	{
 		Material = InMaterial;
 		MaterialInstance = InInstance;
-		SetQualityLevelProperties(InFeatureLevel, InQualityLevel);
+		SetQualityLevelProperties(InShaderPlatform, InQualityLevel);
 	}
 
 #if WITH_EDITOR
@@ -2970,7 +3034,9 @@ protected:
 	ENGINE_API virtual void BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) const override;
 public:
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.7, "Call GetStaticParameterSet without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API virtual void GetStaticParameterSet(EShaderPlatform Platform, FStaticParameterSet& OutSet) const override;
+	ENGINE_API virtual void GetStaticParameterSet(FStaticParameterSet& OutSet) const override;
 #endif
 #if WITH_EDITOR
 	ENGINE_API virtual void BeginAllowCachingStaticParameterValues() override;
@@ -3070,7 +3136,9 @@ public:
 	ENGINE_API virtual float GetTranslucentBackscatteringExponent() const override;
 	ENGINE_API virtual bool IsTranslucencyAfterDOFEnabled() const override;
 	ENGINE_API virtual bool IsTranslucencyAfterMotionBlurEnabled() const override;
+	UE_DEPRECATED(5.7, "Call IsDualBlendingEnabled without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API virtual bool IsDualBlendingEnabled(EShaderPlatform Platform) const override;
+	ENGINE_API virtual bool IsDualBlendingEnabled() const override;
 	ENGINE_API virtual bool IsMobileSeparateTranslucencyEnabled() const override;
 	ENGINE_API virtual FDisplacementScaling GetDisplacementScaling() const override;
 	ENGINE_API virtual bool IsDisplacementFadeEnabled() const override;

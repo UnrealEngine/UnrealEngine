@@ -6121,12 +6121,17 @@ void UGeometryCollectionComponent::GetUsedMaterials(TArray<UMaterialInterface*>&
 
 FMaterialRelevance UGeometryCollectionComponent::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
 {
-	FMaterialRelevance Result = Super::GetMaterialRelevance(InFeatureLevel);
+	return GetMaterialRelevance(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+FMaterialRelevance UGeometryCollectionComponent::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
+{
+	FMaterialRelevance Result = Super::GetMaterialRelevance(InShaderPlatform);
 	if (RestCollection)
 	{
 		if (UMaterialInterface* BoneSelectedMaterial = GetRestCollection()->GetBoneSelectedMaterial())
 		{
-			Result |= BoneSelectedMaterial->GetRelevance_Concurrent(InFeatureLevel);
+			Result |= BoneSelectedMaterial->GetRelevance_Concurrent(InShaderPlatform);
 		}
 	}
 	return Result;

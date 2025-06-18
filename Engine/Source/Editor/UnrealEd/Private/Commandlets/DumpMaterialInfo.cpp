@@ -723,7 +723,7 @@ static void DumpMaterials(
 		{
 			TArray<FMaterialResource*> ResourcesToCache;
 
-			FMaterialResource* CurrentResource = FindOrCreateMaterialResource(ResourcesToCache, Material, nullptr, FeatureLevel, MaterialQualityLevel);
+			FMaterialResource* CurrentResource = FindOrCreateMaterialResource(ResourcesToCache, Material, nullptr, ShaderPlatform, MaterialQualityLevel);
 			check(CurrentResource);
 
 			TMap<FName, TArray<FMaterialStatsUtils::FRepresentativeShaderInfo>> ShaderTypeNamesAndDescriptions;
@@ -749,17 +749,17 @@ static void DumpMaterials(
 			}
 
 			// Prepare the resource for compilation, but don't compile the completed shader map.
-			const bool bSuccess = CurrentResource->CacheShaders(ShaderPlatform, EMaterialShaderPrecompileMode::None);
+			const bool bSuccess = CurrentResource->CacheShaders(EMaterialShaderPrecompileMode::None);
 
 			if (bSuccess)
 			{
 				// Compile just the types we want.
-				CurrentResource->CacheGivenTypes(ShaderPlatform, VFTypes, PipelineTypes, ShaderTypes);
+				CurrentResource->CacheGivenTypes(VFTypes, PipelineTypes, ShaderTypes);
 			}
 
 			if (!CurrentResource->IsGameThreadShaderMapComplete()) { UE_LOG(LogDumpMaterialInfo, Warning, TEXT("Missing shader map data")); }
 
-			FMaterialRelevance MaterialRelevance = CurrentResource->GetMaterialInterface()->GetRelevance(FeatureLevel);
+			FMaterialRelevance MaterialRelevance = CurrentResource->GetMaterialInterface()->GetRelevance(ShaderPlatform);
 
 			// CSV line
 			{

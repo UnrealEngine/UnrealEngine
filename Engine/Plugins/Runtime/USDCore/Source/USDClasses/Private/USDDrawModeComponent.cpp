@@ -68,7 +68,7 @@ namespace UE::UsdDrawModeComponentImpl::Private
 			, BoundsToDraw(FBox{InComponent->BoundsMin, InComponent->BoundsMax})
 			, BoundsColor(InComponent->BoundsColor)
 			, HitProxyBuffer(GetScene().GetFeatureLevel())
-			, MaterialRelevance(UMaterial::GetDefaultMaterial(MD_Surface)->GetRelevance_Concurrent(GetScene().GetFeatureLevel()))
+			, MaterialRelevance(UMaterial::GetDefaultMaterial(MD_Surface)->GetRelevance_Concurrent(GetScene().GetShaderPlatform()))
 		{
 			bWillEverBeLit = false;
 			SetWireframeColor(FLinearColor(0.0f, 0.5f, 1.0f));
@@ -506,7 +506,7 @@ namespace UE::UsdDrawModeComponentImpl::Private
 					return;
 				}
 
-				MaterialRelevances.Emplace(Buffer.Material->GetRelevance_Concurrent(GetScene().GetFeatureLevel()));
+				MaterialRelevances.Emplace(Buffer.Material->GetRelevance_Concurrent(GetScene().GetShaderPlatform()));
 
 				ENQUEUE_RENDER_COMMAND(FUsdCardsSceneProxyUploadBuffer)
 				(

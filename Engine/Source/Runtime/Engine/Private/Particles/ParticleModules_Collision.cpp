@@ -681,7 +681,7 @@ bool UParticleModuleCollisionGPU::IsValidForLODLevel(UParticleLODLevel* LODLevel
 
 	bool bIsOpaqueOrMasked = true;
 	UWorld* World = GetWorld();
-	const FMaterialResource* MaterialResource = Material->GetMaterialResource(World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel);
+	const FMaterialResource* MaterialResource = Material->GetMaterialResource(World ? GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()) : GMaxRHIShaderPlatform);
 	if (MaterialResource)
 	{
 		bIsOpaqueOrMasked = IsOpaqueOrMaskedBlendMode(*MaterialResource);

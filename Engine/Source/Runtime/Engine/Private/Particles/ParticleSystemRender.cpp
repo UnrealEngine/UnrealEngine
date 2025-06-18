@@ -1179,8 +1179,7 @@ void FDynamicMeshEmitterData::Init( bool bInSelected,
 	TArray<UMaterialInterface*, TInlineAllocator<2> > MeshMaterialsGT;
 	InEmitterInstance->GetMeshMaterials(
 		MeshMaterialsGT,
-		InEmitterInstance->SpriteTemplate->LODLevels[InEmitterInstance->CurrentLODLevelIndex],
-		InFeatureLevel);	
+		InEmitterInstance->SpriteTemplate->LODLevels[InEmitterInstance->CurrentLODLevelIndex]);	
 
 	for (int32 i = 0; i < MeshMaterialsGT.Num(); ++i)
 	{

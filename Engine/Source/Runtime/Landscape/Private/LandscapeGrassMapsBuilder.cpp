@@ -188,7 +188,7 @@ namespace UE::Landscape
 		{
 			if (UMaterialInstance* MaterialInstance = Component->GetMaterialInstance(0))
 			{
-				if (FMaterialResource* MaterialResource = MaterialInstance->GetMaterialResource(Component->GetWorld()->GetFeatureLevel()))
+				if (FMaterialResource* MaterialResource = MaterialInstance->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(Component->GetWorld()->GetFeatureLevel())))
 				{
 					MaterialResource->FinishCompilation();
 				}
@@ -228,7 +228,7 @@ namespace UE::Landscape
 			return false;
 		}
 
-		const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(ComponentWorld->GetFeatureLevel());
+		const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(ComponentWorld->GetFeatureLevel()));
 		if (MaterialResource == nullptr)
 		{
 			GRASS_DEBUG_LOG(TEXT("GrassMap MaterialResource NULL for %s (%s feature level %d)"), *Component->GetName(), *MaterialInterface->GetName(), ComponentWorld->GetFeatureLevel());

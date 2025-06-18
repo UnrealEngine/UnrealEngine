@@ -390,7 +390,7 @@ struct FMenuDataPerTexture
 static void AppendMaterialInfoToMenu(const UMaterialInterface* MaterialInterface, ERHIFeatureLevel::Type FeatureLevel, const FString& MenuName, TMap<int32, TArray<FString> >& DataPerTextureIndex, TMap<FName, FMenuDataPerTexture>& DataPerTextureName)
 {
 	check(MaterialInterface);
-	const FMaterialResource* Material = MaterialInterface->GetMaterialResource(FeatureLevel);
+	const FMaterialResource* Material = MaterialInterface->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 	if (Material)
 	{
 		const FUniformExpressionSet& UniformExpressions = Material->GetUniformExpressions();

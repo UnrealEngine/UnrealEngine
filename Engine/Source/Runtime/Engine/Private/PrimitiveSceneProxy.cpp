@@ -683,13 +683,13 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 	bAnyMaterialHasPixelAnimation = false;
 	{
 		// Find if we have any WPO materials.
-		ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
+		EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
 
 		TArray<UMaterialInterface*> UsedMaterials;
 		InProxyDesc.GetUsedMaterials(UsedMaterials);
 		for (const UMaterialInterface* MaterialInterface : UsedMaterials)
 		{
-			if (MaterialInterface && MaterialInterface->IsUsingWorldPositionOffset_Concurrent(FeatureLevel))
+			if (MaterialInterface && MaterialInterface->IsUsingWorldPositionOffset_Concurrent(ShaderPlatform))
 			{
 				bAnyMaterialHasWorldPositionOffset = true;
 				break;

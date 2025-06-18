@@ -1346,9 +1346,9 @@ namespace UE::UsdShadeConversion::Private
 	)
 	{
 		const bool bAllQualityLevels = true;
-		const bool bAllFeatureLevels = true;
+		const bool bAllShaderPlatforms = true;
 		TArray<UTexture*> MaterialTextures;
-		Material.GetUsedTextures(MaterialTextures, EMaterialQualityLevel::Num, bAllQualityLevels, GMaxRHIFeatureLevel, bAllFeatureLevels);
+		Material.GetUsedTextures(MaterialTextures, EMaterialQualityLevel::Num, bAllQualityLevels, GMaxRHIShaderPlatform, bAllShaderPlatforms);
 
 		// Precache all used textures, otherwise could get everything rendered with low-res textures.
 		for (UTexture* Texture : MaterialTextures)

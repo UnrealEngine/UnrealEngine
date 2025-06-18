@@ -280,7 +280,7 @@ static EMaterialCacheRenderPath GetMaterialCacheRenderPath(FSceneRendererBase* R
 		bool bMaterialCacheHasNonPrimaryUVDerivedData = false;
 		for (const FMaterialRenderProxy* SectionMaterial : StackEntry.SectionMaterials)
 		{
-			if (FMaterialResource* Resource = SectionMaterial->GetMaterialInterface()->GetMaterialResource(Renderer->Scene->GetFeatureLevel()))
+			if (FMaterialResource* Resource = SectionMaterial->GetMaterialInterface()->GetMaterialResource(Renderer->Scene->GetShaderPlatform()))
 			{
 				const FMaterialCachedExpressionData& ExpressionData = Resource->GetCachedExpressionData();
 

@@ -279,8 +279,9 @@ bool ULensDistortionModelHandlerBase::DrawDistortionDisplacementMap(UTextureRend
 
 bool ULensDistortionModelHandlerBase::IsDisplacementMapMaterialReady(UMaterialInstanceDynamic* MID)
 {
-	ERHIFeatureLevel::Type FeatureLevel = GetWorld() ? (ERHIFeatureLevel::Type)GetWorld()->GetFeatureLevel() : GMaxRHIFeatureLevel;
-	if (FMaterialResource* MaterialResource = MID->GetMaterialResource(FeatureLevel))
+	EShaderPlatform ShaderPlatform = GetWorld() ? GetFeatureLevelShaderPlatform_Checked(GetWorld()->GetFeatureLevel()) : GMaxRHIShaderPlatform;
+
+	if (FMaterialResource* MaterialResource = MID->GetMaterialResource(ShaderPlatform))
 	{
 		if (MaterialResource->IsGameThreadShaderMapComplete())
 		{

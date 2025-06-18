@@ -5589,7 +5589,7 @@ namespace ThumbnailTools
 				SlowTask.MakeDialog();
 
 				// Block until the shader maps that we will save have finished being compiled
-				FMaterialResource* CurrentResource = InMaterial->GetMaterialResource(GMaxRHIFeatureLevel);
+				FMaterialResource* CurrentResource = InMaterial->GetMaterialResource(GMaxRHIShaderPlatform);
 				if (CurrentResource)
 				{
 					if (!CurrentResource->IsGameThreadShaderMapComplete())

@@ -195,7 +195,7 @@ const FMaterial& FMaterialInstanceResource::GetMaterialWithFallback(ERHIFeatureL
 		if (Owner->bHasStaticPermutationResource)
 		{
 			const EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
-			FMaterialResource* StaticPermutationResource = FindMaterialResource(Owner->StaticPermutationMaterialResources, InFeatureLevel, ActiveQualityLevel, true);
+			FMaterialResource* StaticPermutationResource = FindMaterialResource(Owner->StaticPermutationMaterialResources, GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), ActiveQualityLevel, true);
 			if (StaticPermutationResource)
 			{
 				if (StaticPermutationResource->IsRenderingThreadShaderMapComplete())
@@ -237,7 +237,7 @@ const FMaterialRenderProxy* FMaterialInstanceResource::GetFallback(ERHIFeatureLe
 		if (Owner->bHasStaticPermutationResource)
 		{
 			EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
-			FMaterialResource* StaticPermutationResource = FindMaterialResource(Owner->StaticPermutationMaterialResources, InFeatureLevel, ActiveQualityLevel, true);
+			FMaterialResource* StaticPermutationResource = FindMaterialResource(Owner->StaticPermutationMaterialResources, GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), ActiveQualityLevel, true);
 			if (StaticPermutationResource)
 			{
 				EMaterialDomain Domain = (EMaterialDomain)StaticPermutationResource->GetMaterialDomain();
@@ -267,7 +267,7 @@ const FMaterial* FMaterialInstanceResource::GetMaterialNoFallback(ERHIFeatureLev
 		if (Owner->bHasStaticPermutationResource)
 		{
 			EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
-			const FMaterialResource* StaticPermutationResource = FindMaterialResource(Owner->StaticPermutationMaterialResources, InFeatureLevel, ActiveQualityLevel, true);
+			const FMaterialResource* StaticPermutationResource = FindMaterialResource(Owner->StaticPermutationMaterialResources, GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), ActiveQualityLevel, true);
 			if (StaticPermutationResource && StaticPermutationResource->GetRenderingThreadShaderMap())
 			{
 				return StaticPermutationResource;
@@ -1403,7 +1403,13 @@ void UMaterialInstance::GetTextureCollectionExpressionValues(const FMaterialReso
 	}
 }
 
+// Deprecated in 5.7
 void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, ERHIFeatureLevel::Type FeatureLevel, bool bAllFeatureLevels) const
+{
+	GetUsedTextures(OutTextures, QualityLevel, bAllQualityLevels, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), bAllFeatureLevels);
+}
+
+void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, EShaderPlatform ShaderPlatform, bool bAllShaderPlatforms) const
 {
 	OutTextures.Empty();
 
@@ -1420,15 +1426,20 @@ void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, EMateria
 			QualityLevelRange = FInt32Range(QualityLevel, QualityLevel);
 		}
 
-		FInt32Range FeatureLevelRange(0, ERHIFeatureLevel::Num - 1);
-		if (!bAllFeatureLevels)
+
+#if WITH_EDITOR
+		FInt32Range ShaderPlatformRange(0, EShaderPlatform::SP_NumPlatforms - 1);
+		if (!bAllShaderPlatforms)
 		{
-			if (FeatureLevel == ERHIFeatureLevel::Num)
+			if (ShaderPlatform == EShaderPlatform::SP_NumPlatforms)
 			{
-				FeatureLevel = GMaxRHIFeatureLevel;
+				ShaderPlatform = GMaxRHIShaderPlatform;
 			}
-			FeatureLevelRange = FInt32Range(FeatureLevel, FeatureLevel);
+			ShaderPlatformRange = FInt32Range(ShaderPlatform, ShaderPlatform);
 		}
+#else
+		FInt32Range ShaderPlatformRange(GMaxRHIShaderPlatform, GMaxRHIShaderPlatform);
+#endif
 
 		const UMaterial* BaseMaterial = GetMaterial();
 		const UMaterialInstance* MaterialInstanceToUse = this;
@@ -1448,9 +1459,14 @@ void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, EMateria
 			// Parse all relevant quality and feature levels.
 			for (int32 QualityLevelIndex = QualityLevelRange.GetLowerBoundValue(); QualityLevelIndex <= QualityLevelRange.GetUpperBoundValue(); ++QualityLevelIndex)
 			{
-				for (int32 FeatureLevelIndex = FeatureLevelRange.GetLowerBoundValue(); FeatureLevelIndex <= FeatureLevelRange.GetUpperBoundValue(); ++FeatureLevelIndex)
+				for (int32 ShaderPlatformIndex = ShaderPlatformRange.GetLowerBoundValue(); ShaderPlatformIndex <= ShaderPlatformRange.GetUpperBoundValue(); ++ShaderPlatformIndex)
 				{
-					const FMaterialResource* MaterialResource = MaterialToUse->GetMaterialResource((ERHIFeatureLevel::Type)FeatureLevelIndex, (EMaterialQualityLevel::Type)QualityLevelIndex);
+					if (!FDataDrivenShaderPlatformInfo::IsValid((EShaderPlatform)ShaderPlatformIndex))
+					{
+						continue;
+					}
+
+					const FMaterialResource* MaterialResource = MaterialToUse->GetMaterialResource((EShaderPlatform)ShaderPlatformIndex, (EMaterialQualityLevel::Type)QualityLevelIndex);
 					if (MaterialResource)
 					{
 						MatchedResources.AddUnique(MaterialResource);
@@ -1466,7 +1482,7 @@ void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, EMateria
 		else
 		{
 			// If the material instance has no material, use the default material.
-			UMaterial::GetDefaultMaterial(MD_Surface)->GetUsedTextures(OutTextures, QualityLevel, bAllQualityLevels, FeatureLevel, bAllFeatureLevels);
+			UMaterial::GetDefaultMaterial(MD_Surface)->GetUsedTextures(OutTextures, QualityLevel, bAllQualityLevels, ShaderPlatform, bAllShaderPlatforms);
 		}
 	}
 }
@@ -1522,7 +1538,7 @@ void UMaterialInstance::LogMaterialsAndTextures(FOutputDevice& Ar, int32 Indent)
 		}
 		else if (MaterialInstanceToUse)
 		{
-			const FMaterialResource* MaterialResource = FindMaterialResource(MaterialInstanceToUse->StaticPermutationMaterialResources, FeatureLevel, QualityLevel, true);
+			const FMaterialResource* MaterialResource = FindMaterialResource(MaterialInstanceToUse->StaticPermutationMaterialResources, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), QualityLevel, true);
 			if (MaterialResource)
 			{
 				if (MaterialResource->HasValidGameThreadShaderMap())
@@ -1559,7 +1575,13 @@ void UMaterialInstance::LogMaterialsAndTextures(FOutputDevice& Ar, int32 Indent)
 }
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
+// Deprecated in 5.7
 void UMaterialInstance::ValidateTextureOverrides(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return ValidateTextureOverrides(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+}
+
+void UMaterialInstance::ValidateTextureOverrides(EShaderPlatform InShaderPlatform) const
 {
 	if (!(IsInGameThread() || IsAsyncLoading()))
 	{
@@ -1568,7 +1590,7 @@ void UMaterialInstance::ValidateTextureOverrides(ERHIFeatureLevel::Type InFeatur
 	}
 
 	const UMaterial* Material = GetMaterial();
-	const FMaterialResource* CurrentResource = Material->GetMaterialResource(InFeatureLevel);
+	const FMaterialResource* CurrentResource = Material->GetMaterialResource(InShaderPlatform);
 	const bool bShouldValidateVTUsage = UseVirtualTexturing(GMaxRHIShaderPlatform);
 
 	if (!CurrentResource)
@@ -1651,7 +1673,13 @@ void UMaterialInstance::ValidateTextureOverrides(ERHIFeatureLevel::Type InFeatur
 	}
 }
 
+// Deprecated in 5.7
 void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel) const
+{
+	GetUsedTexturesAndIndices(OutTextures, OutIndices, QualityLevel, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
+}
+
+void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const
 {
 	OutTextures.Empty();
 	OutIndices.Empty();
@@ -1667,7 +1695,7 @@ void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures
 
 		if (MaterialInstanceToUse && MaterialInstanceToUse->bHasStaticPermutationResource)
 		{
-			const FMaterialResource* CurrentResource = FindMaterialResource(MaterialInstanceToUse->StaticPermutationMaterialResources, FeatureLevel, QualityLevel, true);
+			const FMaterialResource* CurrentResource = FindMaterialResource(MaterialInstanceToUse->StaticPermutationMaterialResources, InShaderPlatform, QualityLevel, true);
 			if (CurrentResource)
 			{
 				GetTextureExpressionValues(CurrentResource, OutTextures, &OutIndices);
@@ -1678,7 +1706,7 @@ void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures
 			const UMaterial* Material = GetMaterial();
 			if (Material)
 			{
-				const FMaterialResource* MaterialResource = Material->GetMaterialResource(FeatureLevel, QualityLevel);
+				const FMaterialResource* MaterialResource = Material->GetMaterialResource(InShaderPlatform, QualityLevel);
 				if( MaterialResource )
 				{
 					GetTextureExpressionValues(MaterialResource, OutTextures, &OutIndices);
@@ -1686,7 +1714,7 @@ void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures
 			}
 			else // If the material instance has no material, use the default material.
 			{
-				UMaterial::GetDefaultMaterial(MD_Surface)->GetUsedTexturesAndIndices(OutTextures, OutIndices, QualityLevel, FeatureLevel);
+				UMaterial::GetDefaultMaterial(MD_Surface)->GetUsedTexturesAndIndices(OutTextures, OutIndices, QualityLevel, InShaderPlatform);
 			}
 		}
 	}
@@ -1698,13 +1726,13 @@ void UMaterialInstance::OverrideTexture(const UTexture* InTextureToOverride, UTe
 	FMaterialResource* SourceMaterialResource = nullptr;
 	if (bHasStaticPermutationResource)
 	{
-		SourceMaterialResource = GetMaterialResource(InFeatureLevel);
+		SourceMaterialResource = GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
 	}
 	else
 	{
 		//@todo - this isn't handling chained MIC's correctly, where a parent in the chain has static parameters
 		UMaterial* Material = GetMaterial();
-		SourceMaterialResource = Material->GetMaterialResource(InFeatureLevel);
+		SourceMaterialResource = Material->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
 	}
 
 	if (SourceMaterialResource)
@@ -1741,13 +1769,19 @@ void UMaterialInstance::OverrideTexture(const UTexture* InTextureToOverride, UTe
 #endif // #if WITH_EDITOR
 }
 
-void UMaterialInstance::OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, ERHIFeatureLevel::Type InFeatureLevel)
+//Deprecated in 5.7
+void UMaterialInstance::OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, ERHIFeatureLevel::Type FeatureLevel)
+{
+	return OverrideNumericParameterDefault(Type, ParameterInfo, Value, bOverride, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
+}
+
+void UMaterialInstance::OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, EShaderPlatform InShaderPlatform)
 {
 #if WITH_EDITOR
 	bool bShouldRecacheMaterialExpressions = false;
 	if (bHasStaticPermutationResource)
 	{
-		FMaterialResource* SourceMaterialResource = GetMaterialResource(InFeatureLevel);
+		FMaterialResource* SourceMaterialResource = GetMaterialResource(InShaderPlatform);
 		if (SourceMaterialResource)
 		{
 			SourceMaterialResource->TransientOverrides.SetNumericOverride(Type, ParameterInfo, Value, bOverride);
@@ -1905,13 +1939,19 @@ bool UMaterialInstance::IsDependent_Concurrent(UMaterialInterface* TestDependenc
 	}
 }
 
+// Deprecated in 5.7
 void UMaterialInstanceDynamic::CopyScalarAndVectorParameters(const UMaterialInterface& SourceMaterialToCopyFrom, ERHIFeatureLevel::Type FeatureLevel)
+{
+	return CopyScalarAndVectorParameters(SourceMaterialToCopyFrom, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
+}
+
+void UMaterialInstanceDynamic::CopyScalarAndVectorParameters(const UMaterialInterface& SourceMaterialToCopyFrom, EShaderPlatform ShaderPlatform)
 {
 	check(IsInGameThread());
 
 	// We get the parameter list form the input material, this might be different from the base material
 	// because static (bool) parameters can cause some parameters to be hidden
-	FMaterialResource* MaterialResource = GetMaterialResource(FeatureLevel);
+	FMaterialResource* MaterialResource = GetMaterialResource(ShaderPlatform);
 
 	if (MaterialResource)
 	{
@@ -2079,7 +2119,13 @@ void UMaterialInstance::CopyMaterialInstanceParameters(UMaterialInterface* Sourc
 	}
 }
 
+// Deprecated in 5.7
 FMaterialResource* UMaterialInstance::GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel)
+{
+	return GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), QualityLevel);
+}
+
+FMaterialResource* UMaterialInstance::GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel)
 {
 	if (bHasStaticPermutationResource)
 	{
@@ -2087,11 +2133,11 @@ FMaterialResource* UMaterialInstance::GetMaterialResource(ERHIFeatureLevel::Type
 		{
 			QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
 		}
-		return FindMaterialResource(StaticPermutationMaterialResources, InFeatureLevel, QualityLevel, true);
+		return FindMaterialResource(StaticPermutationMaterialResources, InShaderPlatform, QualityLevel, true);
 	}
 
 	//there was no static permutation resource
-	return Parent ? Parent->GetMaterialResource(InFeatureLevel, QualityLevel) : nullptr;
+	return Parent ? Parent->GetMaterialResource(InShaderPlatform, QualityLevel) : nullptr;
 }
 
 bool UMaterialInstance::HasVertexInterpolator() const
@@ -2119,9 +2165,15 @@ bool UMaterialInstance::HasCustomPrimitiveData() const
 	return Parent ? Parent->HasCustomPrimitiveData() : false;
 }
 
+// Deprecated in 5.7
 const FMaterialResource* UMaterialInstance::GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel) const
 {
-	return const_cast<UMaterialInstance*>(this)->GetMaterialResource(InFeatureLevel, QualityLevel);
+	return GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), QualityLevel);
+}
+
+const FMaterialResource* UMaterialInstance::GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel) const
+{
+	return const_cast<UMaterialInstance*>(this)->GetMaterialResource(InShaderPlatform, QualityLevel);
 }
 
 FMaterialRenderProxy* UMaterialInstance::GetRenderProxy() const
@@ -2649,7 +2701,7 @@ void UMaterialInstance::CacheResourceShadersForRendering(EMaterialShaderPrecompi
 			// Only cache shaders for the quality level that will actually be used to render
 			// In cooked build, there is no shader compilation but this is still needed to
 			// register the loaded shadermap
-			FMaterialResource* CurrentResource = FindOrCreateMaterialResource(StaticPermutationMaterialResources, BaseMaterial, this, FeatureLevel, ActiveQualityLevel);
+			FMaterialResource* CurrentResource = FindOrCreateMaterialResource(StaticPermutationMaterialResources, BaseMaterial, this, ShaderPlatform, ActiveQualityLevel);
 			check(CurrentResource);
 
 			if (IsUsingNewHLSLGenerator())
@@ -2722,7 +2774,7 @@ void UMaterialInstance::CacheResourceShadersForCooking(
 			if (QualityLevelsUsed[QualityLevelIndex])
 			{
 				FMaterialResource* NewResource = AllocatePermutationResource();
-				NewResource->SetMaterial(BaseMaterial, this, (ERHIFeatureLevel::Type)TargetFeatureLevel, (EMaterialQualityLevel::Type)QualityLevelIndex);
+				NewResource->SetMaterial(BaseMaterial, this, ShaderPlatform, (EMaterialQualityLevel::Type)QualityLevelIndex);
 				NewResourcesToCache.Add(NewResource);
 			}
 			else
@@ -2739,7 +2791,7 @@ void UMaterialInstance::CacheResourceShadersForCooking(
 		if (bNeedDefaultQuality)
 		{
 			FMaterialResource* NewResource = AllocatePermutationResource();
-			NewResource->SetMaterial(BaseMaterial, this, (ERHIFeatureLevel::Type)TargetFeatureLevel);
+			NewResource->SetMaterial(BaseMaterial, this, ShaderPlatform);
 			NewResourcesToCache.Add(NewResource);
 		}
 
@@ -2806,7 +2858,7 @@ void UMaterialInstance::CacheShadersForResources(EShaderPlatform ShaderPlatform,
 	{
 		FMaterialResource* CurrentResource = ResourcesToCache[ResourceIndex];
 
-		const bool bSuccess = CurrentResource->CacheShaders(ShaderPlatform, PrecompileMode, TargetPlatform);
+		const bool bSuccess = CurrentResource->CacheShaders(PrecompileMode, TargetPlatform);
 
 		MaterialInstanceImpl::HandleCacheShadersForResourcesErrors(bSuccess, ShaderPlatform, this, CurrentResource);
 	}
@@ -2826,7 +2878,7 @@ void UMaterialInstance::BeginCacheShadersForResources(EShaderPlatform ShaderPlat
 		FMaterialResource* CurrentResource = ResourcesToCache[ResourceIndex];
 
 		// Begin async cache shaders that will be polled and completed inside IsCompilationFinished as part of IsCachedCookedPlatformDataLoaded.
-		CurrentResource->BeginCacheShaders(ShaderPlatform, PrecompileMode, TargetPlatform,
+		CurrentResource->BeginCacheShaders(PrecompileMode, TargetPlatform,
 			[WeakThis = MakeWeakObjectPtr(this), CurrentResource, ShaderPlatform](bool bSuccess)
 			{
 				if (UMaterialInstance* This = WeakThis.Get())
@@ -2860,10 +2912,10 @@ FGraphEventArray UMaterialInstance::PrecachePSOs(const FPSOPrecacheVertexFactory
 			while (FeatureLevelsToCompile != 0)
 			{
 				const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
-				FMaterialResource* StaticPermutationResource = FindMaterialResource(StaticPermutationMaterialResources, FeatureLevel, ActiveQualityLevel, true/*bAllowDefaultMaterial*/);
+				FMaterialResource* StaticPermutationResource = FindMaterialResource(StaticPermutationMaterialResources, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), ActiveQualityLevel, true/*bAllowDefaultMaterial*/);
 				if (StaticPermutationResource)
 				{
-					GraphEvents.Append(StaticPermutationResource->CollectPSOs(FeatureLevel, VertexFactoryDataList, InPreCacheParams, Priority, OutMaterialPSORequestIDs));
+					GraphEvents.Append(StaticPermutationResource->CollectPSOs(VertexFactoryDataList, InPreCacheParams, Priority, OutMaterialPSORequestIDs));
 				}
 			}
 		}
@@ -2889,14 +2941,14 @@ void UMaterialInstance::CacheGivenTypesForCooking(EShaderPlatform ShaderPlatform
 			QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
 		}
 
-		FMaterialResource* CurrentResource = FindOrCreateMaterialResource(StaticPermutationMaterialResources, BaseMaterial, this, FeatureLevel, QualityLevel);
+		FMaterialResource* CurrentResource = FindOrCreateMaterialResource(StaticPermutationMaterialResources, BaseMaterial, this, ShaderPlatform, QualityLevel);
 		check(CurrentResource);
 
 		// Prepare the resource for compilation, but don't compile the completed shader map.
-		const bool bSuccess = CurrentResource->CacheShaders(ShaderPlatform, EMaterialShaderPrecompileMode::None);
+		const bool bSuccess = CurrentResource->CacheShaders(EMaterialShaderPrecompileMode::None);
 		if (bSuccess)
 		{
-			CurrentResource->CacheGivenTypes(ShaderPlatform, VFTypes, PipelineTypes, ShaderTypes);
+			CurrentResource->CacheGivenTypes(VFTypes, PipelineTypes, ShaderTypes);
 		}
 	}
 }
@@ -2957,7 +3009,7 @@ bool UMaterialInstance::IsComplete() const
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
 			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
-			FMaterialResource* CurrentResource = FindMaterialResource(StaticPermutationMaterialResources, FeatureLevel, ActiveQualityLevel, true);
+			FMaterialResource* CurrentResource = FindMaterialResource(StaticPermutationMaterialResources, ShaderPlatform, ActiveQualityLevel, true);
 			if (CurrentResource && !CurrentResource->IsGameThreadShaderMapComplete())
 			{
 				bComplete = false;
@@ -2982,7 +3034,7 @@ bool UMaterialInstance::IsCompiling() const
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
 			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
-			FMaterialResource* CurrentResource = FindMaterialResource(StaticPermutationMaterialResources, FeatureLevel, ActiveQualityLevel, true);
+			FMaterialResource* CurrentResource = FindMaterialResource(StaticPermutationMaterialResources, ShaderPlatform, ActiveQualityLevel, true);
 			if (CurrentResource && !CurrentResource->IsCompilationFinished())
 			{
 				bIsCompiling = true;
@@ -3397,7 +3449,7 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 
 	if (Ar.IsSaving() && Ar.IsCooking())
 	{
-		ValidateTextureOverrides(GMaxRHIFeatureLevel);
+		ValidateTextureOverrides(GMaxRHIShaderPlatform);
 	}
 }
 
@@ -3644,7 +3696,7 @@ void UMaterialInstance::PostLoad()
 		if (IsUIMaterial() || IsDeferredDecal() || IsPostProcessMaterial())
 		{
 			FGraphEventArray Unused;
-			PreloadMaterialShaderMap(GetMaterialResource(GMaxRHIFeatureLevel), Unused);
+			PreloadMaterialShaderMap(GetMaterialResource(GMaxRHIShaderPlatform), Unused);
 		}
 	}
 	else if (IsDeferredDecal() || IsUIMaterial() || IsPostProcessMaterial())
@@ -4738,7 +4790,7 @@ bool UMaterialInstance::UpdateLightmassTextureTracking()
 #if WITH_EDITOR
 	TArray<UTexture*> UsedTextures;
 	
-	GetUsedTextures(UsedTextures, EMaterialQualityLevel::Num, true, GMaxRHIFeatureLevel, true);
+	GetUsedTextures(UsedTextures, EMaterialQualityLevel::Num, true, GMaxRHIShaderPlatform, true);
 	if (UsedTextures.Num() != ReferencedTextureGuids.Num())
 	{
 		bTexturesHaveChanged = true;
@@ -5595,7 +5647,7 @@ void UMaterialInstance::SaveShaderStableKeysInner(const class ITargetPlatform* T
 			{
 				if (Mat.Resource)
 				{
-					Mat.Resource->SaveShaderStableKeys(EShaderPlatform::SP_NumPlatforms, SaveKeyVal);
+					Mat.Resource->SaveShaderStableKeys(SaveKeyVal);
 				}
 			}
 		}
@@ -5627,7 +5679,7 @@ void UMaterialInstance::GetShaderTypes(EShaderPlatform Platform, const ITargetPl
 			// Only cache shaders for the quality level that will actually be used to render
 			// In cooked build, there is no shader compilation but this is still needed to
 			// register the loaded shadermap
-			FMaterialResource* CurrentResource = FindOrCreateMaterialResource(StaticPermutationMaterialResources, BaseMaterial, this, FeatureLevel, ActiveQualityLevel);
+			FMaterialResource* CurrentResource = FindOrCreateMaterialResource(StaticPermutationMaterialResources, BaseMaterial, this, Platform, ActiveQualityLevel);
 			check(CurrentResource);
 		}
 
@@ -5636,7 +5688,7 @@ void UMaterialInstance::GetShaderTypes(EShaderPlatform Platform, const ITargetPl
 
 		for (FMaterialResource* CurrentResource : StaticPermutationMaterialResources)
 		{
-			CurrentResource->GetShaderTypes(Platform, LayoutParams, OutShaderInfo);
+			CurrentResource->GetShaderTypes(LayoutParams, OutShaderInfo);
 		}
 	}
 }
@@ -5746,12 +5798,12 @@ void UMaterialInstance::CopyMaterialUniformParametersInternal(UMaterialInterface
 				const FMaterialResource* MaterialResource = nullptr;
 				if (UWorld* World = AsMaterial->GetWorld())
 				{
-					MaterialResource = AsMaterial->GetMaterialResource(World->GetFeatureLevel());
+					MaterialResource = AsMaterial->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()));
 				}
 
 				if (!MaterialResource)
 				{
-					MaterialResource = AsMaterial->GetMaterialResource(GMaxRHIFeatureLevel);
+					MaterialResource = AsMaterial->GetMaterialResource(GMaxRHIShaderPlatform);
 				}
 
 				if (MaterialResource)

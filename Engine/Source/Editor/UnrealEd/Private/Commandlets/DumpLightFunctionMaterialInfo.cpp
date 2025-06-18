@@ -180,10 +180,10 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 			if (Material && Material->MaterialDomain == MD_LightFunction)
 			{
 				TArray<FMaterialResource*> ResourcesToCache;
-				FMaterialResource* CurrentResource = FindOrCreateMaterialResource(ResourcesToCache, Material, nullptr, ERHIFeatureLevel::SM6, EMaterialQualityLevel::High);
+				FMaterialResource* CurrentResource = FindOrCreateMaterialResource(ResourcesToCache, Material, nullptr, GetFeatureLevelShaderPlatform_Checked(ERHIFeatureLevel::SM6), EMaterialQualityLevel::High);
 				check(CurrentResource);
 
-				FMaterialRelevance MaterialRelevance = CurrentResource->GetMaterialInterface()->GetRelevance(ERHIFeatureLevel::SM6);
+				FMaterialRelevance MaterialRelevance = CurrentResource->GetMaterialInterface()->GetRelevance(GetFeatureLevelShaderPlatform_Checked(ERHIFeatureLevel::SM6));
 				bool bIsLightFunctionAtlasCompatible = MaterialRelevance.bIsLightFunctionAtlasCompatible;
 
 

@@ -650,12 +650,19 @@ public:
 	 */
 	ENGINE_API void InvalidateInstanceDataTracking();
 
+	// Deprecated in 5.7
+	inline FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(EShaderPlatform ShaderPlatform) const
+	{
+		return UPrimitiveComponent::GetUsedMaterialPropertyDesc(ShaderPlatform);
+	}
+
 	/** wrapper which is public so we can implement the LIST ISM command */
+	UE_DEPRECATED(5.7, "Please use GetUsedMaterialPropertyDesc with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	inline FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(ERHIFeatureLevel::Type FeatureLevel) const
 	{
-		return UPrimitiveComponent::GetUsedMaterialPropertyDesc(FeatureLevel);
+		return GetUsedMaterialPropertyDesc(GetFeatureLevelShaderPlatform(FeatureLevel));
 	}
-	
+
 private:
 	ENGINE_API void ApplyInheritedPerInstanceData(const UInstancedStaticMeshComponent* InArchetype);
 	ENGINE_API bool ShouldInheritPerInstanceData(const UInstancedStaticMeshComponent* InArchetype) const;
@@ -755,7 +762,10 @@ protected:
 
 	// Helper to collect the base delta data from the ISM *notably not transforms*
 	ENGINE_API void BuildInstanceDataDeltaChangeSetCommon(FISMInstanceUpdateChangeSet &ChangeSet);
+
+	UE_DEPRECATED(5.7, "Please use BuildComponentInstanceData with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	ENGINE_API virtual void BuildComponentInstanceData(ERHIFeatureLevel::Type FeatureLevel, FInstanceUpdateComponentDesc& OutData);
+	ENGINE_API virtual void BuildComponentInstanceData(EShaderPlatform InShaderPlatform, FInstanceUpdateComponentDesc& OutData);
 
 	//~ ISMInstanceManager interface
 	ENGINE_API virtual bool CanEditSMInstance(const FSMInstanceId& InstanceId) const override;

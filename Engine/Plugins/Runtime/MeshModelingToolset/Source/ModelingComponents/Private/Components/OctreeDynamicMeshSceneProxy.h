@@ -45,7 +45,7 @@ public:
 
 	FOctreeDynamicMeshSceneProxy(UOctreeDynamicMeshComponent* Component)
 		: FBaseDynamicMeshSceneProxy(Component)
-		, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel()))
+		, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetShaderPlatform()))
 	{
 		// This is an assumption we are currently making. We do not necessarily require this
 		// but if this check is hit then possibly an assumption is wrong
@@ -254,7 +254,7 @@ public:
 		FBaseDynamicMeshSceneProxy::UpdatedReferencedMaterials();
 
 		// The material relevance may need updating.
-		MaterialRelevance = ParentComponent->GetMaterialRelevance(GetScene().GetFeatureLevel());
+		MaterialRelevance = ParentComponent->GetMaterialRelevance(GetScene().GetShaderPlatform());
 	}
 
 	virtual void GetLightRelevance(const FLightSceneProxy* LightSceneProxy, bool& bDynamic, bool& bRelevant, bool& bLightMapped, bool& bShadowMapped) const override

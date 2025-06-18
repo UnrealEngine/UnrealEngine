@@ -31,7 +31,7 @@ FDataflowEngineSceneProxy::FDataflowEngineSceneProxy(UDataflowComponent* Compone
 	, DataflowComponent(Component)
 	, ConstantData(Component->GetRenderingCollection().NewCopy())
 	, RenderMaterial(UMaterial::GetDefaultMaterial(MD_Surface))
-	, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel()))
+	, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetShaderPlatform()))
 	, VertexFactory(GetScene().GetFeatureLevel(), "FDataflowEngineMeshVertexFactory")
 	, BoxVertexFactory(GetScene().GetFeatureLevel(), "FDataflowEngineBoxInstanceVertexFactory")
 {

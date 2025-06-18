@@ -476,7 +476,7 @@ void UDataprepDeleteUnusedAssetsOperation::OnExecution_Implementation(const FDat
 		}
 
 		TArray<UTexture*> Textures;
-		MaterialInterface->GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, ERHIFeatureLevel::Num, true);
+		MaterialInterface->GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, EShaderPlatform::SP_NumPlatforms, true);
 		for (UTexture* Texture : Textures)
 		{
 			UsedAssets.Add(Texture);

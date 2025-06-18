@@ -39,7 +39,7 @@ public:
 
 	FDynamicMeshSceneProxy(UDynamicMeshComponent* Component)
 		: FBaseDynamicMeshSceneProxy(Component)
-		, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel()))
+		, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetShaderPlatform()))
 	{
 		ParentComponent = Component;
 	}
@@ -683,7 +683,7 @@ public:
 		FBaseDynamicMeshSceneProxy::UpdatedReferencedMaterials();
 
 		// The material relevance may need updating.
-		MaterialRelevance = ParentComponent->GetMaterialRelevance(GetScene().GetFeatureLevel());
+		MaterialRelevance = ParentComponent->GetMaterialRelevance(GetScene().GetShaderPlatform());
 	}
 
 
