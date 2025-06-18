@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/CharType.h"
 #include "Traits/ElementType.h"
 #include "Traits/IsContiguousContainer.h"
 
@@ -34,9 +35,10 @@ template <int32 BufferSize> using TUtf8StringBuilder = TStringBuilderWithBuffer<
 
 // String View
 
-template <typename CharType> class TStringView;
+template <UE::CCharType T>
+class TStringView;
 
-template <typename CharType> struct TIsContiguousContainer<TStringView<CharType>> { static constexpr bool Value = true; };
+template <UE::CCharType CharType> struct TIsContiguousContainer<TStringView<CharType>> { static constexpr bool Value = true; };
 
 using FStringView = TStringView<TCHAR>;
 using FAnsiStringView = TStringView<ANSICHAR>;
