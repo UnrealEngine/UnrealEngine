@@ -686,13 +686,14 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetExperimental(const FArr
 		OnFindNextFocusableWidgetExecuted.Broadcast(this, Args);
 	}
 	
-	NavigationMethod.Reset();
-
 	if (GSlateNavigationDebugging && NavigationMethod.IsValid())
 	{
 		// Duplicate, as this pointer may outlive the navigation method associated with raw instanced struct pointer
 		LastNavigationMethod = NavigationMethod;
 	}
+
+	NavigationMethod.Reset();
+
 #endif
 
 	return NextFocusedWidget;
