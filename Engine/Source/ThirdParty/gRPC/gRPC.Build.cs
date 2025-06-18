@@ -70,14 +70,6 @@ public class gRPC : ModuleRules
 			"grpc++_error_details",
 			"grpc++_unsecure",
 			"grpc++",
-			"upb_base_lib",
-			"upb_json_lib",
-			"upb_mem_lib",
-			"upb_message_lib",
-			"upb_mini_descriptor_lib",
-			"upb_textformat_lib",
-			"upb_wire_lib",
-			"utf8_range_lib"
 		});
 
 		if (!Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
