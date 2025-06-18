@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PlainPropsTypes.h"
+#include "Concepts/ContiguousRange.h"
 #include "Containers/Array.h"
 #include "Templates/UniquePtr.h"
 #include <type_traits>
@@ -43,8 +44,8 @@ inline void WriteData(TArray64<uint8>& Out, const void* Data, int64 Size)
 	Out.Append(static_cast<const uint8*>(Data), Size);
 }
 
-template<typename ArrayType>
-void WriteArray(TArray64<uint8>& Out, const ArrayType& In) requires (!!TIsContiguousContainer<ArrayType>::Value)
+template<::UE::CContiguousRange ArrayType>
+void WriteArray(TArray64<uint8>& Out, const ArrayType& In)
 {
 	WriteData(Out, In.GetData(), sizeof(typename ArrayType::ElementType) * In.Num());
 }
