@@ -19,6 +19,7 @@
 #include "Misc/UObjectToken.h"
 #include "Logging/StructuredLog.h"
 #include "Logging/MessageLog.h"
+#include "Dialogs/Dialogs.h"
 
 #define LOCTEXT_NAMESPACE "AssetDefinition_MetaHumanCharacter"
 
@@ -261,7 +262,29 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAsset
 			constexpr uint64 GB = 1024 * 1024 * 1024;
 			if (MemoryStats.AvailableVirtual < (10 * GB))
 			{
-				UE_DEBUG_BREAK();
+				const FText NotEnoughMemoryTitle = LOCTEXT("NotEnoughMemoryDialogTitle", "Not enough memory to load MetaHuman Character");
+				const FText NotEnoughMemoryMessage = FText::Format(LOCTEXT("NotEnoughMemoryDialogMessage", "Loading a MetaHuman Character previously auto-rigged with blend shapes requires at least 10 GiB of free memory but only {0} is available.\n"
+																										   "If you proceed the editor might crash. Would you like to continue?"),
+																   FText::AsMemory(MemoryStats.AvailableVirtual));
+
+				FSuppressableWarningDialog::FSetupInfo SetupInfo(NotEnoughMemoryMessage, NotEnoughMemoryTitle, TEXT("MetaHumanCharacterSupressNotEnoughMemory"));
+				SetupInfo.ConfirmText = LOCTEXT("NotEnoughMemoryDialogConfirmText", "Yes");
+				SetupInfo.CancelText = LOCTEXT("NotEnoughMemoryDialogCancelText", "Cancel");
+
+				FSuppressableWarningDialog NotEnoughMemoryDialog{ SetupInfo };
+
+				const FSuppressableWarningDialog::EResult Result = NotEnoughMemoryDialog.ShowModal();
+				if (Result == FSuppressableWarningDialog::EResult::Cancel)
+				{
+					FMessageLog(UE::MetaHuman::MessageLogName)
+						.Error(FailedToOpenCharacterBaseMessage)
+						->AddToken(FUObjectToken::Create(MetaHumanCharacter))
+						->AddText(NotEnoughMemoryTitle);
+
+					bHasErrors = true;
+
+					continue;
+				}
 			}
 		}
 

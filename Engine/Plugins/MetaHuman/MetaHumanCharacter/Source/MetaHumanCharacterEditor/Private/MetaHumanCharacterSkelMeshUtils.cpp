@@ -915,6 +915,9 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(TSh
 		{
 			// This seems to clear any extra allocated data for blend shapes in the mesh description during the interchange calls
 			FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(SkelMeshAsset);
+
+			// This frees around 1.5GB of memory after importing the mesh from DNA
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		}
 
 		return SkelMeshAsset;

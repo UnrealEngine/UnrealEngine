@@ -20,6 +20,7 @@
 #include "ToolTargetManager.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/SoftObjectPtr.h"
+#include "Dialogs/Dialogs.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -264,6 +265,30 @@ void UMetaHumanCharacterEditorPipelineTool::Build() const
 		{
 			if (SelectedPipeline->GetEditorPipeline()->CanBuild())
 			{
+				FPlatformMemoryStats Stats;
+
+				FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+				constexpr uint64 GB = 1024 * 1024 * 1024;
+				if (MemoryStats.AvailableVirtual < (10 * GB))
+				{
+					const FText NotEnoughMemoryTitle = LOCTEXT("NotEnoughMemoryDialogTitle", "Not enough memory to assemble MetaHuman");
+					const FText NotEnoughMemoryMessage = FText::Format(LOCTEXT("PipelineNotEnoughMemoryDialogMessage", "Assembling a MetaHuman Character requires at least 10 GiB of free memory but only {0} is available.\n"
+																											   "If you proceed the editor might crash. Would you like to continue?"),
+																	   FText::AsMemory(MemoryStats.AvailableVirtual));
+
+					FSuppressableWarningDialog::FSetupInfo SetupInfo(NotEnoughMemoryMessage, NotEnoughMemoryTitle, TEXT("MetaHumanCharacterSupressNotEnoughMemory"));
+					SetupInfo.ConfirmText = LOCTEXT("PipelineNotEnoughMemoryDialogConfirmText", "Yes");
+					SetupInfo.CancelText = LOCTEXT("PipelineNotEnoughMemoryDialogCancelText", "Cancel");
+
+					const FSuppressableWarningDialog NotEnoughMemoryDialog{ SetupInfo };
+
+					const FSuppressableWarningDialog::EResult Result = NotEnoughMemoryDialog.ShowModal();
+					if (Result == FSuppressableWarningDialog::EResult::Cancel)
+					{
+						return;
+					}
+				}
+
 				FMetaHumanCharacterEditorBuildParameters BuildParams = PropertyObject->InitParametersForCollectionPipeline();
 				BuildParams.PipelineOverride = SelectedPipeline;
 

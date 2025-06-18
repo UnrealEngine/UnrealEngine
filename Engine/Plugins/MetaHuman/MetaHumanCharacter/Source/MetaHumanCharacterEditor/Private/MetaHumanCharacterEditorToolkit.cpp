@@ -66,6 +66,7 @@
 #include "ScopedTransaction.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "GroomComponent.h"
+#include "Dialogs/Dialogs.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -911,6 +912,31 @@ void FMetaHumanCharacterEditorToolkit::AutoRigFace(const UE::MetaHuman::ERigType
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter);
 	check(MetaHumanCharacter->IsCharacterValid());
+
+	if (InRigType == UE::MetaHuman::ERigType::JointsAndBlendshapes)
+	{
+		FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+		constexpr uint64 GB = 1024 * 1024 * 1024;
+		if (MemoryStats.AvailableVirtual < (10 * GB))
+		{
+			const FText NotEnoughMemoryTitle = LOCTEXT("ToolkitNotEnoughMemoryDialogTitle", "Not enough memory to auto-rig with blend shapes");
+			const FText NotEnoughMemoryMessage = FText::Format(LOCTEXT("ToolkitNotEnoughMemoryDialogMessage", "Auto-rigging with blend shapes requires at least 10 GiB of free memory but only {0} is available.\n"
+																									   "If you proceed the editor might crash. Would you like to continue?"),
+															   FText::AsMemory(MemoryStats.AvailableVirtual));
+
+			FSuppressableWarningDialog::FSetupInfo SetupInfo(NotEnoughMemoryMessage, NotEnoughMemoryTitle, TEXT("MetaHumanCharacterSupressNotEnoughMemory"));
+			SetupInfo.ConfirmText = LOCTEXT("ToolkitNotEnoughMemoryDialogConfirmText", "Yes");
+			SetupInfo.CancelText = LOCTEXT("ToolkitNotEnoughMemoryDialogCancelText", "Cancel");
+
+			const FSuppressableWarningDialog NotEnoughMemoryDialog{ SetupInfo };
+
+			const FSuppressableWarningDialog::EResult Result = NotEnoughMemoryDialog.ShowModal();
+			if (Result == FSuppressableWarningDialog::EResult::Cancel)
+			{
+				return;
+			}
+		}
+	}
 
 	UMetaHumanCharacterEditorSubsystem::Get()->AutoRigFace(MetaHumanCharacter, InRigType);
 }
