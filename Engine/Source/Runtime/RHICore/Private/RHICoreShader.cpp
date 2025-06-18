@@ -250,16 +250,17 @@ void UE::RHICore::SetupShaderDiagnosticData(FRHIShader* RHIShader, FShaderCodeRe
 	}
 }
 
+FCriticalSection GShaderDiagnosticDatasCS;
 TArray<FShaderDiagnosticData> GShaderDiagnosticDatas;
 void UE::RHICore::RegisterDiagnosticMessages(const TArray<FShaderDiagnosticData>& In)
 {
-	// Not thread safe
+	FScopeLock ScopeLock(&GShaderDiagnosticDatasCS);
 	GShaderDiagnosticDatas.Append(In);
 }
 
 const FString* UE::RHICore::GetDiagnosticMessage(uint32 MessageID)
 {
-	// Not thread safe
+	FScopeLock ScopeLock(&GShaderDiagnosticDatasCS);
 	if (const FShaderDiagnosticData* Found = GShaderDiagnosticDatas.FindByPredicate([MessageID](const FShaderDiagnosticData& In) { return In.Hash == MessageID; }))
 	{
 		return &Found->Message;
