@@ -264,8 +264,8 @@ void SetupMobileBasePassUniformParameters(
 	const FViewInfo& View, 
 	EMobileBasePass BasePass,
 	EMobileSceneTextureSetupMode SetupMode,
-	const FMobileBasePassTextures& MobileBasePassTextures,
 	FMobileBasePassUniformParameters& BasePassParameters,
+	const FMobileBasePassTextures& MobileBasePassTextures,
 	bool bForRealtimeSkyCapture)
 {
 	const FViewInfo* InstancedView = View.GetInstancedView();
@@ -375,6 +375,24 @@ void SetupMobileBasePassUniformParameters(
 	SetupReflectionUniformParameters(GraphBuilder, View, BasePassParameters.ReflectionsParameters);
 
 	SetupMobileSSRParameters(GraphBuilder, View, BasePassParameters.SSRParams);
+
+	BasePassParameters.SceneColorCopyTexture = SystemTextures.White;
+	BasePassParameters.SceneColorCopySampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();;
+
+#if WITH_DEBUG_VIEW_MODES
+	if (View.Family->UseDebugViewPS())
+	{
+		SetupDebugViewModePassUniformBufferConstants(View, BasePassParameters.DebugViewMode);
+	}
+#endif
+
+	// QuadOverdraw is a UAV so it needs to be initialized even if not used
+	FRDGTextureRef QuadOverdrawTexture = SceneTextures ? SceneTextures->QuadOverdraw : nullptr;
+	if (!QuadOverdrawTexture)
+	{
+		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
+	}
+	BasePassParameters.QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
 }
 
 TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUniformBuffer(
@@ -386,23 +404,8 @@ TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUnifo
 	bool bForRealtimeSkyCapture)
 {
 	FMobileBasePassUniformParameters* BasePassParameters = GraphBuilder.AllocParameters<FMobileBasePassUniformParameters>();
-	SetupMobileBasePassUniformParameters(GraphBuilder, View, BasePass, SetupMode, MobileBasePassTextures, *BasePassParameters, bForRealtimeSkyCapture);
-#if WITH_DEBUG_VIEW_MODES
-	if (View.Family->UseDebugViewPS())
-	{
-		SetupDebugViewModePassUniformBufferConstants(View, BasePassParameters->DebugViewMode);
-	}
-#endif
+	SetupMobileBasePassUniformParameters(GraphBuilder, View, BasePass, SetupMode, *BasePassParameters, MobileBasePassTextures, bForRealtimeSkyCapture);
 
-	// QuadOverdraw is a UAV so it needs to be initialized even if not used
-	const FSceneTextures* SceneTextures = View.GetSceneTexturesChecked();
-	FRDGTextureRef QuadOverdrawTexture = SceneTextures ? SceneTextures->QuadOverdraw : nullptr;
-	if (!QuadOverdrawTexture)
-	{
-		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
-	}
-	BasePassParameters->QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
-	
 	return GraphBuilder.CreateUniformBuffer(BasePassParameters);
 }
 

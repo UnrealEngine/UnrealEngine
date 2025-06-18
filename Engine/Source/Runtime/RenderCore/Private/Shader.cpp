@@ -2587,6 +2587,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 					break;
 			}
 		}
+
+		if (MobileSupportsSM5MaterialNodes(Platform))
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("MATMOBSM5"));
+		}
 	}
 
 	{

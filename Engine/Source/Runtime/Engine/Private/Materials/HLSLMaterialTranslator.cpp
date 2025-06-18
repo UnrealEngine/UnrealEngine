@@ -8537,9 +8537,9 @@ int32 FHLSLMaterialTranslator::SceneColor(int32 Offset, int32 ViewportUV, bool b
 		Errorf(TEXT("SceneColor lookups are only available when MaterialDomain = Surface."));
 	}
 
-	if (ErrorUnlessFeatureLevelSupported(ERHIFeatureLevel::SM5) == INDEX_NONE)
+	if (IsMobilePlatform(Platform) && !MobileSupportsSM5MaterialNodes(Platform))
 	{
-		return INDEX_NONE;
+		Errorf(TEXT("Cannot read SceneColor with mobile shading (platform id %d)."), Platform);
 	}
 
 	MaterialCompilationOutput.SetIsSceneTextureUsed(PPI_SceneColor);

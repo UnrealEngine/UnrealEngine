@@ -65,6 +65,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileBasePassUniformParameters, )
 	SHADER_PARAMETER_SAMPLER(SamplerState, HalfResLocalFogVolumeViewSampler)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDBufferParameters, DBuffer)
 	SHADER_PARAMETER_STRUCT(FMobileScreenSpaceReflectionParams, SSRParams)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorCopyTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorCopySampler)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 enum class EMobileBasePass
@@ -78,9 +80,10 @@ extern void SetupMobileBasePassUniformParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	EMobileBasePass BasePass,
-	const FMobileBasePassTextures& MobileBasePassTextures,
-	FMobileBasePassUniformParameters& BasePassParameters,
-	bool bForRealtimeSkyCapture);
+	EMobileSceneTextureSetupMode SetupMode,
+	FMobileBasePassUniformParameters& BasePassParameters, 
+	const FMobileBasePassTextures& MobileBasePassTextures = {},
+	bool bForRealtimeSkyCapture = false);
 
 extern TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUniformBuffer(
 	FRDGBuilder& GraphBuilder,

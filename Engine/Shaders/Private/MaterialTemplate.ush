@@ -3372,8 +3372,7 @@ float4 SceneTextureFetchFunc(FMaterialPixelParameters Parameters, int SceneTextu
 }
 #endif // NEEDS_SCENE_TEXTURES
 
-#if SHADING_PATH_DEFERRED
-
+#if SHADING_PATH_DEFERRED || MOBILE_DEFERRED_SHADING
 
 /** Applies an offset to the scene texture lookup and decodes the HDR linear space color and alpha. */
 float4 DecodeSceneColorAndAlpharForMaterialNode(float2 ScreenUV)
@@ -3399,7 +3398,7 @@ float3 DecodeSceneColorForMaterialNode(float2 ScreenUV)
 	return DecodeSceneColorAndAlpharForMaterialNode(ScreenUV).rgb;
 }
 
-#endif // SHADING_PATH_DEFERRED
+#endif // SHADING_PATH_DEFERRED || MOBILE_DEFERRED_SHADING
 
 float4 MaterialExpressionDBufferTextureLookup(FMaterialPixelParameters Parameters, float2 BufferUV, int DBufferTextureIndex)
 {

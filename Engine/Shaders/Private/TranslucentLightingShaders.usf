@@ -49,8 +49,6 @@ MaterialFloat3 EncodeSceneColorForMaterialNode(MaterialFloat3 LinearSceneColor)
 	return pow(LinearSceneColor * .1f, .25f);
 }
 
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
-
 Texture2D SceneColorTexture;
 
 void CopySceneColorMain(FScreenVertexOutput Input, out float4 OutColor : SV_Target0)
@@ -58,6 +56,8 @@ void CopySceneColorMain(FScreenVertexOutput Input, out float4 OutColor : SV_Targ
 	float4 LinearColor = Texture2DSample(SceneColorTexture, GlobalPointClampedSampler, Input.UV);
 	OutColor = float4(EncodeSceneColorForMaterialNode(LinearColor.rgb), LinearColor.a);
 }
+
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
 
 /** Geometry shader that writes to a range of slices of a volume texture. */
 [maxvertexcount(3)]
