@@ -507,7 +507,8 @@ FStateTreeBindableStructDesc UStateTreeEditorData::FindContextData(const UStruct
 	TArray<FStateTreeBindableStructDesc> Candidates;
 	for (const FStateTreeExternalDataDesc& Desc : Schema->GetContextDataDescs())
 	{
-		if (Desc.Struct->IsChildOf(ObjectType))
+		if (Desc.Struct != nullptr
+			&& Desc.Struct->IsChildOf(ObjectType))
 		{
 			Candidates.Emplace(UE::StateTree::Editor::GlobalStateName, Desc.Name, Desc.Struct, FStateTreeDataHandle(), EStateTreeBindableStructSource::Context, Desc.ID);
 		}
@@ -1531,17 +1532,20 @@ EStateTreeVisitor UStateTreeEditorData::VisitGlobalNodes(TFunctionRef<EStateTree
 	{
 		for (const FStateTreeExternalDataDesc& ContextDesc : Schema->GetContextDataDescs())
 		{
-			FStateTreeBindableStructDesc Desc;
-			Desc.StatePath = UE::StateTree::Editor::GlobalStateName;
-			Desc.Struct = ContextDesc.Struct;
-			Desc.Name = ContextDesc.Name;
-			Desc.ID = ContextDesc.ID;
-			Desc.DataSource = EStateTreeBindableStructSource::Context;
-
-			// We don't have value for the external objects, but return the type and null value so that users of GetAllStructValues() can use the type. 
-			if (InFunc(nullptr, Desc, FStateTreeDataView(Desc.Struct, nullptr)) == EStateTreeVisitor::Break)
+			if (ContextDesc.Struct)
 			{
-				return EStateTreeVisitor::Break;
+				FStateTreeBindableStructDesc Desc;
+				Desc.StatePath = UE::StateTree::Editor::GlobalStateName;
+				Desc.Struct = ContextDesc.Struct;
+				Desc.Name = ContextDesc.Name;
+				Desc.ID = ContextDesc.ID;
+				Desc.DataSource = EStateTreeBindableStructSource::Context;
+
+				// We don't have value for the external objects, but return the type and null value so that users of GetAllStructValues() can use the type.
+				if (InFunc(nullptr, Desc, FStateTreeDataView(Desc.Struct, nullptr)) == EStateTreeVisitor::Break)
+				{
+					return EStateTreeVisitor::Break;
+				}
 			}
 		}
 	}

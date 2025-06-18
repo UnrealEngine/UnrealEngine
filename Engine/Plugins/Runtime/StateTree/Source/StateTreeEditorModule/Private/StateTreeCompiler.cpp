@@ -365,7 +365,9 @@ bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 		StateTree->ContextDataDescs = StateTree->Schema->GetContextDataDescs();
 		for (FStateTreeExternalDataDesc& Desc : StateTree->ContextDataDescs)
 		{
-			const FStateTreeBindableStructDesc ExtDataDesc = {
+			if (Desc.Struct)
+			{
+				const FStateTreeBindableStructDesc ExtDataDesc = {
 					UE::StateTree::Editor::GlobalStateName,
 					Desc.Name,
 					Desc.Struct,
@@ -373,14 +375,15 @@ bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 					EStateTreeBindableStructSource::Context,
 					Desc.ID
 				};
-			BindingsCompiler.AddSourceStruct(ExtDataDesc);
-			if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(ContextDataIndex); Validation.DidFail())
-			{
-				Validation.Log(Log, TEXT("ExternalStructIndex"), ExtDataDesc);
-				return false;
+				BindingsCompiler.AddSourceStruct(ExtDataDesc);
+				if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(ContextDataIndex); Validation.DidFail())
+				{
+					Validation.Log(Log, TEXT("ExternalStructIndex"), ExtDataDesc);
+					return false;
+				}
+				Desc.Handle.DataHandle = ExtDataDesc.DataHandle;
 			}
-			Desc.Handle.DataHandle = ExtDataDesc.DataHandle;
-		} 
+		}
 	}
 
 	if (const UE::StateTree::Compiler::FValidationResult Validation = UE::StateTree::Compiler::IsValidIndex16(ContextDataIndex); Validation.DidFail())
