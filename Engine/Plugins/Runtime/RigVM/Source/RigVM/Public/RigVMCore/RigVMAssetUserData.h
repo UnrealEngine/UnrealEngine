@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RigVMTypeUtils.h"
 #include "Engine/AssetUserData.h"
 #include "Engine/DataAsset.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
@@ -75,10 +76,7 @@ public:
 		{
 			if(CPPType.IsNone() && Property != nullptr)
 			{
-				FString ExtendedCppType;
-  				FString CPPTypeString = Property->GetCPPType(&ExtendedCppType);
-  				CPPTypeString += ExtendedCppType;
-				CPPType = *CPPTypeString;
+				CPPType = *RigVMTypeUtils::GetCPPTypeFromProperty(Property);
 			}
 			return CPPType;
 		}

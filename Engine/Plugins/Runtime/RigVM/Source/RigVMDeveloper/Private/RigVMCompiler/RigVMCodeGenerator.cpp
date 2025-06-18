@@ -1751,9 +1751,7 @@ FString FRigVMCodeGenerator::GetOperandName(const FRigVMExtendedExecuteContext& 
 				Left = Left.TrimChar(TEXT('['));
 				Left = Left.TrimChar(TEXT(']'));
 
-				FString ExtendedType;
-				FString CPPType = CurrentProperty->GetCPPType(&ExtendedType);
-				CPPType += ExtendedType;
+				FString CPPType = RigVMTypeUtils::GetCPPTypeFromProperty(CurrentProperty);
 				if(CPPType == RigVMTypeUtils::UInt8Type && CastField<FBoolProperty>(CurrentProperty))
 				{
 					CPPType = RigVMTypeUtils::BoolType;
@@ -1791,9 +1789,7 @@ FString FRigVMCodeGenerator::GetOperandCPPType(const FRigVMExtendedExecuteContex
 		const FProperty* TailProperty = Path.GetTailProperty();
 		check(TailProperty);
 
-		FString ExtendedType;
-		const FString CPPType = TailProperty->GetCPPType(&ExtendedType);
-		return CPPType + ExtendedType;
+		return RigVMTypeUtils::GetCPPTypeFromProperty(TailProperty);
 	}
 	
 	if (Property.IsValid())

@@ -325,11 +325,10 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 
 							if(!NewProperty->SameType(OldProperty))
 							{
-								FString OldExtendedCPPType, NewExtendedCPPType;
-								const FString OldCPPType = OldProperty->GetCPPType(&OldExtendedCPPType);
-								const FString NewCPPType = NewProperty->GetCPPType(&NewExtendedCPPType);
+								const FString OldCPPType = RigVMTypeUtils::GetCPPTypeFromProperty(OldProperty);
+								const FString NewCPPType = RigVMTypeUtils::GetCPPTypeFromProperty(NewProperty);
 								static constexpr TCHAR Format[] = TEXT("Property / Variable '%s' has incorrect type (is '%s', expected '%s').");
-								return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *NewProperty->GetName(), *(NewCPPType + NewExtendedCPPType), *(OldCPPType + OldExtendedCPPType)));
+								return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *NewProperty->GetName(), *NewCPPType, *OldCPPType));
 							}
 						}
 						

@@ -126,10 +126,9 @@ void FRigDispatch_GetUserData::Execute(FRigVMExtendedExecuteContext& InContext, 
 			if(UserData->GetProperty())
 			{
 #if WITH_EDITOR
-				FString ExtendedCPPType;
-				const FString CPPType = PropertyResult->GetCPPType(&ExtendedCPPType);
+				const FString CPPType = RigVMTypeUtils::GetCPPTypeFromProperty(PropertyResult);
 				const FRigVMRegistry& Registry = FRigVMRegistry::Get();
-				const TRigVMTypeIndex ResultTypeIndex = Registry.GetTypeIndexFromCPPType(CPPType + ExtendedCPPType);
+				const TRigVMTypeIndex ResultTypeIndex = Registry.GetTypeIndexFromCPPType(CPPType);
 				const TRigVMTypeIndex UserDataTypeIndex = Registry.GetTypeIndexFromCPPType(UserData->GetCPPType().ToString());
 
 				if(Registry.CanMatchTypes(ResultTypeIndex, UserDataTypeIndex, true))
@@ -142,7 +141,7 @@ void FRigDispatch_GetUserData::Execute(FRigVMExtendedExecuteContext& InContext, 
 
 #if WITH_EDITOR
 				static constexpr TCHAR Format[] = TEXT("User data of type '%s' not compatible with pin of type '%s'.");
-				ControlRigContext.Logf(EMessageSeverity::Info, Format, *UserData->GetCPPType().ToString(), *(CPPType + ExtendedCPPType));
+				ControlRigContext.Logf(EMessageSeverity::Info, Format, *UserData->GetCPPType().ToString(), *CPPType);
 #endif
 			}
 		}

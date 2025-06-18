@@ -387,11 +387,8 @@ bool FRigVMMemoryStorageStruct::CopyProperty(
 			// Only log the issue once, rather than spam.
 			static TSet<FString> ReportedErrors;
 
-			FString TargetType, SourceType, TargetExtendedType, SourceExtendedType;
-			TargetType = InTargetProperty->GetCPPType(&TargetExtendedType);
-			SourceType = InSourceProperty->GetCPPType(&SourceExtendedType);
-			TargetType += TargetExtendedType;
-			SourceType += SourceExtendedType;
+			const FString TargetType = RigVMTypeUtils::GetCPPTypeFromProperty(InTargetProperty);
+			const FString SourceType = RigVMTypeUtils::GetCPPTypeFromProperty(InSourceProperty);
 
 			UPackage* Package = InTargetProperty->GetOutermost();
 

@@ -441,9 +441,34 @@ namespace RigVMTypeUtils
 		return CPPTypeObject;
 	}
 
+	static void CleanupCPPType(FString& CPPType)
+	{
+		// make sure to clean up spacing errors with templated types
+		if (CPPType.Contains(TEXT("<")) || CPPType.Contains(TEXT(">")))
+		{
+			CPPType.ReplaceInline(TEXT("< "), TEXT("<"));
+			CPPType.ReplaceInline(TEXT(" >"), TEXT(">"));
+			CPPType.ReplaceInline(TEXT(" <"), TEXT("<"));
+			CPPType.ReplaceInline(TEXT("> "), TEXT(">"));
+		}
+	}
+
+	static FString GetCPPTypeFromProperty(const FProperty* InProperty)
+	{
+		check(InProperty);
+		FString ExtendedType;
+		FString CPPType = InProperty->GetCPPType(&ExtendedType);
+		CPPType += ExtendedType;
+
+		CleanupCPPType(CPPType);
+		return CPPType;
+	}
+
 	static FString PostProcessCPPType(const FString& InCPPType, UObject* InCPPTypeObject = nullptr, const FRigVMUserDefinedTypeResolver* InResolvalInfo = nullptr)
 	{
 		FString CPPType = InCPPType;
+		CleanupCPPType(CPPType);
+		
 		if (InCPPTypeObject)
 		{
 			const bool bIsClass = CPPType.StartsWith(TSubclassOfPrefix);
@@ -462,15 +487,6 @@ namespace RigVMTypeUtils
 		{
 			// Uses redirectors and updates the CPPType if necessary
 			ObjectFromCPPType(CPPType, true, InResolvalInfo);
-		}
-
-		// make sure to clean up spacing errors with templated types
-		if (CPPType.Contains(TEXT("<")) || CPPType.Contains(TEXT(">")))
-		{
-			CPPType = CPPType.Replace(TEXT("< "), TEXT("<"));
-			CPPType = CPPType.Replace(TEXT(" >"), TEXT(">"));
-			CPPType = CPPType.Replace(TEXT(" <"), TEXT("<"));
-			CPPType = CPPType.Replace(TEXT("> "), TEXT(">"));
 		}
 	
 		return CPPType;

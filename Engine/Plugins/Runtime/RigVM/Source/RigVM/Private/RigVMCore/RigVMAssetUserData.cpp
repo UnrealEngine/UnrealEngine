@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMCore/RigVMAssetUserData.h"
+#include "RigVMTypeUtils.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Misc/PackageName.h"
 
@@ -360,10 +361,7 @@ bool UNameSpacedUserData::IsPropertySupported(const FProperty* InProperty, const
 	{
 		if(OutErrorMessage && OutErrorMessage->IsEmpty())
 		{
-			FString ExtendedCppType;
-			FString CPPTypeString = InProperty->GetCPPType(&ExtendedCppType);
-			CPPTypeString += ExtendedCppType;
-
+			const FString CPPTypeString = RigVMTypeUtils::GetCPPTypeFromProperty(InProperty);
 			static constexpr TCHAR UnsupportedCPPTypeFormat[] = TEXT("Unsupported user data type '%s' at path '%s'.");
 			(*OutErrorMessage) = FString::Printf(UnsupportedCPPTypeFormat, *CPPTypeString, *InPath);
 		}

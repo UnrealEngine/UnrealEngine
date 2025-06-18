@@ -154,9 +154,7 @@ FRigVMPropertyDescription::FRigVMPropertyDescription(const FProperty* InProperty
 
 	if(CPPType.IsEmpty() && Property != nullptr)
 	{
-		FString ExtendedType;
-		CPPType = Property->GetCPPType(&ExtendedType);
-		CPPType += ExtendedType;
+		CPPType = RigVMTypeUtils::GetCPPTypeFromProperty(Property);
 
 		if(CPPType == RigVMTypeUtils::UInt8Type)
 		{
@@ -1112,11 +1110,8 @@ bool URigVMMemoryStorage::CopyProperty(
 			// Only log the issue once, rather than spam.
 			static TSet<FString> ReportedErrors;
 			
-			FString TargetType, SourceType, TargetExtendedType, SourceExtendedType;
-			TargetType = InTargetProperty->GetCPPType(&TargetExtendedType);
-			SourceType = InSourceProperty->GetCPPType(&SourceExtendedType);
-			TargetType += TargetExtendedType;
-			SourceType += SourceExtendedType;
+			const FString TargetType = RigVMTypeUtils::GetCPPTypeFromProperty(InTargetProperty);
+			const FString SourceType = RigVMTypeUtils::GetCPPTypeFromProperty(InSourceProperty);
 			
 			UPackage* Package = InTargetProperty->GetOutermost();
 			

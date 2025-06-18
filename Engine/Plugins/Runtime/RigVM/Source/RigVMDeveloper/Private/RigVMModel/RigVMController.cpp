@@ -592,9 +592,7 @@ FRigVMPinInfo::FRigVMPinInfo(FProperty* InProperty, ERigVMPinDirection InDirecti
 		}
 	}
 
-	FString ExtendedCppType;
-	FString CPPType = InProperty->GetCPPType(&ExtendedCppType);
-	CPPType += ExtendedCppType;
+	FString CPPType = RigVMTypeUtils::GetCPPTypeFromProperty(InProperty);
 	CPPType = RigVMTypeUtils::PostProcessCPPType(CPPType, CPPTypeObject);
 	TypeIndex = FRigVMRegistry::Get().GetTypeIndexFromCPPType(CPPType);
 	CorrectExecuteTypeIndex();
@@ -17897,9 +17895,7 @@ void URigVMController::ConfigurePinFromProperty(FProperty* InProperty, URigVMPin
 
 #endif
 
-	FString ExtendedCppType;
-	InOutPin->CPPType = InProperty->GetCPPType(&ExtendedCppType);
-	InOutPin->CPPType += ExtendedCppType;
+	InOutPin->CPPType = RigVMTypeUtils::GetCPPTypeFromProperty(InProperty);
 
 	InOutPin->bIsDynamicArray = false;
 	FProperty* PropertyForType = InProperty;
