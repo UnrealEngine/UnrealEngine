@@ -2,6 +2,8 @@
 
 #pragma once
 
+// HEADER_UNIT_SKIP - unused warnings
+
 #include "AutoRTFMConstants.h"
 
 #include "AutoRTFMDefines.h"

@@ -2,6 +2,8 @@
 
 #pragma once
 
+// HEADER_UNIT_SKIP - unused warnings
+
 #include "BuildMacros.h"
 
 namespace AutoRTFM
