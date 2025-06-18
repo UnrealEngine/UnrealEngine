@@ -1887,38 +1887,10 @@ void SAssetViewItem::UpdateAssetAccessSpecifierIcon()
 	TSharedRef<SWidget> IconWidget = SNullWidget::NullWidget;
 
 	// If there's a valid, modifiable EAssetAccessSpecifier, render its state. If there isn't one, or it isn't modifiable, it's pointless to show it.
-	EAssetAccessSpecifier AssetAccessSpecifier;
-	if (AssetItem.IsValid() && AssetItem->CanModifyItemAssetAccessSpecifier() && AssetItem->GetItemAssetAccessSpecifier(AssetAccessSpecifier))
+	EAssetAccessSpecifier AssetAccessSpecifier = EAssetAccessSpecifier::Private;
+	if (AssetItem.IsValid())
 	{
-		FName IconName;
-		
-		switch (AssetAccessSpecifier)
-		{
-			case EAssetAccessSpecifier::Public:
-			{
-				IconName = TEXT("ContentBrowser.Shared");
-				break;
-			}
-
-			case EAssetAccessSpecifier::Private:
-			{
-				IconName = TEXT("ContentBrowser.Private");
-				break;
-			}
-
-			case EAssetAccessSpecifier::EpicInternal:
-			{
-				IconName = TEXT("ContentBrowser.Local");
-				break;
-			}
-
-			default:
-			{
-				ensureMsgf(0, TEXT("Unrecognized EAssetAccessSpecifier value '%d' found for asset: '%s'"), AssetAccessSpecifier , *AssetItem->GetItem().GetItemName().ToString());
-				break;
-			}
-		}
-
+		FName IconName = AssetItem->GetItemAssetAccessSpecifierIconStyleName();
 		if (IconName != NAME_None)
 		{
 			// Wrap the icon in an outer background layer to improve visibility on light thumbnails

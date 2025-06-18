@@ -241,6 +241,61 @@ FText FAssetViewItem::GetItemAssetAccessSpecifierText() const
 	return LOCTEXT("UnknownAssetState", "Unknown");
 }
 
+FName FAssetViewItem::GetItemAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix) const
+{
+	// Items that don't have a modifable access specifier shouldn't render anything.
+	FName IconName = NAME_None;
+
+	EAssetAccessSpecifier AssetAccessSpecifier = EAssetAccessSpecifier::Private;
+	if (CanModifyItemAssetAccessSpecifier() && GetItemAssetAccessSpecifier(AssetAccessSpecifier) )
+	{
+		switch (AssetAccessSpecifier)
+		{
+			case EAssetAccessSpecifier::Public:
+			{
+				IconName = GetPublicAssetAccessSpecifierIconStyleName(InSizeSuffix);
+				break;
+			}
+
+			case EAssetAccessSpecifier::Private:
+			{
+				IconName = GetPrivateAssetAccessSpecifierIconStyleName(InSizeSuffix);
+				break;
+			}
+
+			case EAssetAccessSpecifier::EpicInternal:
+			{
+				IconName = GetEpicInternalAssetAccessSpecifierIconStyleName(InSizeSuffix);
+				break;
+			}
+
+			default:
+			{
+				ensureMsgf(0, TEXT("Unrecognized EAssetAccessSpecifier value '%d' found for asset: '%s'"), AssetAccessSpecifier, *GetItem().GetItemName().ToString());
+				break;
+			}
+		}
+	}
+
+	return IconName;
+}
+
+FName FAssetViewItem::GetPublicAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix)
+{
+	return FName(*FString::Printf(TEXT("ContentBrowser.Shared%s"), InSizeSuffix));
+}
+
+FName FAssetViewItem::GetPrivateAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix)
+{
+	return FName(*FString::Printf(TEXT("ContentBrowser.Private%s"), InSizeSuffix));
+}
+
+FName FAssetViewItem::GetEpicInternalAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix)
+{
+	static const FName IconName("UnrealCircle.Thin");
+	return IconName;
+}
+
 bool FAssetViewItem::CanModifyItemAssetAccessSpecifier() const
 {
 	return Item.CanModifyItemAssetAccessSpecifier();

@@ -656,7 +656,7 @@ bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 					"PublicAsset",
 					LOCTEXT("PublicAssetToggle", "Public Asset"),
 					LOCTEXT("PublicAssetToggleTooltip", "Sets the asset to be referencable by other Plugins"),
-					FSlateIcon(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), FAssetViewItem::GetPublicAssetAccessSpecifierIconStyleName(TEXT(".Small"))),
 					FUIAction(
 						FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetAssetAccessSpecifier, EAssetAccessSpecifier::Public),
 						FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanSetAssetAccessSpecifier, EAssetAccessSpecifier::Public),
@@ -671,7 +671,7 @@ bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 						"EpicInternalAsset",
 						LOCTEXT("SetInternalAsset", "Epic Internal Asset"),
 						LOCTEXT("SetInternalAssetTooltip", "Sets the asset to be referencable by Epic internal plugins and mount points"),
-						FSlateIcon(),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), FAssetViewItem::GetEpicInternalAssetAccessSpecifierIconStyleName(TEXT(".Small"))),
 						FUIAction(
 							FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetAssetAccessSpecifier, EAssetAccessSpecifier::EpicInternal),
 							FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanSetAssetAccessSpecifier, EAssetAccessSpecifier::EpicInternal),
@@ -685,7 +685,7 @@ bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 					"PrivateAsset",
 					LOCTEXT("SetPrivateAsset", "Private Asset"),
 					LOCTEXT("SetAssetPrivateTooltip", "Sets the asset so it can't be referenced by other Plugins"),
-					FSlateIcon(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), FAssetViewItem::GetPrivateAssetAccessSpecifierIconStyleName(TEXT(".Small"))),
 					FUIAction(
 						FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetAssetAccessSpecifier, EAssetAccessSpecifier::Private),
 						FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanSetAssetAccessSpecifier, EAssetAccessSpecifier::Private),

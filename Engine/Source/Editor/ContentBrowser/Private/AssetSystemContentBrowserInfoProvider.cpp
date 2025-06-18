@@ -120,7 +120,7 @@ void FAssetSystemContentBrowserInfoProvider::PopulateAssetInfo(TArray<FAssetDisp
 			if (!PublicStateText.IsEmpty())
 			{
 				// An icon is required for the PublicStateText to display. So, set one if there's a value to show.
-				PublicStateIcon = FAppStyle::GetBrush("Icons.Info");
+				PublicStateIcon = FAppStyle::GetBrush(AssetItem->GetItemAssetAccessSpecifierIconStyleName(TEXT(".Small")));
 			}
 		}
 

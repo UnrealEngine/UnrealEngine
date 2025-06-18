@@ -90,11 +90,27 @@ public:
 	FText GetItemAssetAccessSpecifierText() const;
 
 	/**
+	 * Query the icon brush style name to use for the EAssetAccessSpecifier of the item.
+
+	 * @return If the item has a modifiable EAssetAccessSpecifier, then the style name of the brush to use. Otherwise NAME_None.
+	 */
+	FName GetItemAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix = TEXT("")) const;
+
+	/**
 	 * Query the item's ability to modify its EAssetAccessSpecifier.
 	 *
 	 * @return True if the item has an EAssetAccessSpecifier that can be modified.
 	 */
 	bool CanModifyItemAssetAccessSpecifier() const;
+
+	 /** Returns the brush style name to use for a public asset access specifier */
+	static FName GetPublicAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix = TEXT(""));
+
+	/** Returns the brush style name to use for a private asset access specifier */
+	static FName GetPrivateAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix = TEXT(""));
+
+	/** Returns the brush style name to use for an Epic Internal asset access specifier */
+	static FName GetEpicInternalAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix = TEXT(""));
 
 	/** Get the underlying Content Browser item */
 	CONTENTBROWSER_API const FContentBrowserItem& GetItem() const;
