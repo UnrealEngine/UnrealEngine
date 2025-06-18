@@ -2,12 +2,12 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Containers/AnsiString.h"
 #include "Containers/Utf8String.h"
 #include "Containers/StringView.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Logging/StructuredLogFormat.h"
 #include "Misc/TVariant.h"
 #include "Templates/RefCounting.h"
 
@@ -171,53 +171,8 @@ namespace UE::UnifiedError
 		inline constexpr int32 FIRST_CUSTOM_DETAILS_TYPE = 4;
 	}
 
-	/// <summary>
-	/// IErrorPropertyExtractor is an interface used to visit properties exposed by IErrorDetails implementations
-	/// See also IErrorDetails::GetErrorDetails
-	/// </summary>
-	class IErrorPropertyExtractor
-	{
-	public:
-		virtual void AddProperty(const FUtf8StringView& PropertyName, const FStringView& PropertyValue) = 0;
-		virtual void AddProperty(const FUtf8StringView& PropertyName, const FUtf8StringView& PropertyValue) = 0;
-		virtual void AddProperty(const FUtf8StringView& PropertyName, const FText& PropertyValue) = 0;
-		virtual void AddProperty(const FUtf8StringView& PropertyName, const int64 PropertyValue) = 0;
-		virtual void AddProperty(const FUtf8StringView& PropertyName, const int32 PropertyValue) = 0;
-		virtual void AddProperty(const FUtf8StringView& PropertyName, const float PropertyValue) = 0;
-		virtual void AddProperty(const FUtf8StringView& PropertyName, const double PropertyValue) = 0;
-	};
 
 	class FError;
-
-	// helper class to make pass by string view effiecent while also allowing pass by other strings
-	/*class FAnyString
-	{
-	private:
-		TVariant<FUtf8String, FUtf8StringView> VariantString;
-	public:
-		
-		void ReferenceString(FUtf8StringView InStringView)
-		{
-			VariantString.Set<FUtf8StringView>(InStringView);
-		}
-		void CopyString(FUtf8StringView InString)
-		{
-			VariantString.Set<FUtf8String>(FUtf8String(InString));
-		}
-
-		FUtf8StringView GetUtf8StringView() const
-		{
-			if (VariantString.IsType<FUtf8StringView>())
-			{
-				return VariantString.Get<FUtf8StringView>();
-			}
-			else if (VariantString.IsType<FUtf8String>())
-			{
-				return VariantString.Get<FUtf8String>();
-			}
-			return FUtf8StringView();
-		}
-	};*/
 
 	class IErrorDetails : public IRefCountedObject
 	{
@@ -233,13 +188,6 @@ namespace UE::UnifiedError
 		/// <returns></returns>
 		virtual const FText GetErrorFormatString(const FError& Error) const = 0;
 
-		/// <summary>
-		/// GetErrorProperties; used to expose error properties in name:value format, Error properties can be used for string formating functions, searching, exposing context to higher level stacks
-		///	 See also: FError::GetErrorMessage, IErrorDetails::GetErrorFormatString, FError::GetDetailByKey
-		/// </summary>
-		/// <param name="Error"></param>
-		/// <param name="OutProperties"></param>
-		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const = 0;
 
 		/// <summary>
 		/// GetInnerErrorDetails; Exposes inner error details to FError, if this ErrorDetails allows inner details
@@ -260,14 +208,8 @@ namespace UE::UnifiedError
 		/// <returns></returns>
 		virtual uint64 GetErrorDetailsTypeId() const = 0;
 
-		/*
-
-		virtual FAnyString GetErrorCodeString(const FError& Error) const = 0;
-		virtual FAnyString GetModuleIdString(const FError& Error) const = 0;
-*/
-
-		virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
-		virtual const FAnsiStringView GetErrorDetailsTypeNameForLog() const = 0;
+		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
+		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeNameForLog() const = 0;
 		virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const =0;
 
 
@@ -284,8 +226,8 @@ namespace UE::UnifiedError
 		DECLARE_FERROR_DETAILS_ABSTRACT(UnifiedError, FManditoryErrorDetails);
 	private:
 	public:
-		virtual FAnsiString GetErrorCodeString(const FError& Error) const = 0;
-		virtual FAnsiString GetModuleIdString(const FError& Error) const = 0;
+		CORE_API virtual FAnsiString GetErrorCodeString(const FError& Error) const = 0;
+		CORE_API virtual FAnsiString GetModuleIdString(const FError& Error) const = 0;
 	};
 
 	class FErrorDetailsRegistry
@@ -318,10 +260,6 @@ namespace UE::UnifiedError
 		virtual FReturnedRefCountValue AddRef() const final { return FRefCountBase::AddRef(); }
 		virtual uint32 Release() const final { return FRefCountBase::Release(); }
 		virtual uint32 GetRefCount() const final { return FRefCountBase::GetRefCount(); }
-
-		/*using FRefCountBase::AddRef;
-		using FRefCountBase::Release;
-		using FRefCountBase::GetRefCount;*/
 	};
 
 
@@ -342,12 +280,6 @@ namespace UE::UnifiedError
 		CORE_API virtual void SetInnerErrorDetails(TRefCountPtr<const IErrorDetails> InInnerErrorDetails);
 		virtual TRefCountPtr<const IErrorDetails> GetInnerErrorDetails() const { return InnerErrorDetails; }
 
-/*
-		virtual FAnyString GetErrorCodeString(const FError& Error) const override;
-		virtual FAnyString GetModuleIdString(const FError& Error) const override;
-*/
-
-
 		/// <summary>
 		/// GetErrorFormatString; Pass through to the InnerErrorDetails.
 		/// </summary>
@@ -355,30 +287,8 @@ namespace UE::UnifiedError
 		/// <returns></returns>
 		CORE_API virtual const FText GetErrorFormatString(const FError& Error) const override;
 
-		/// <summary>
-		/// GetErrorProperties; by default pass through to the InnerErrorDetails.
-		///  It's expected FDynamicErrorDetails will be derived from and implement GetErrorProperties.  Declared in header to avoid issues with dll exports
-		/// </summary>
-		/// <param name="Error"></param>
-		/// <param name="OutProperties"></param>
-		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const override
-	{
-			InnerErrorDetails->GetErrorProperties(Error, OutProperties);
-		}
 	};
 
-
-	class FError;
-} // UE::UnifiedError
-
-template <typename ValueType>
-inline void GatherPropertiesForError(const UE::UnifiedError::FError& Writer, const ValueType& Value, UE::UnifiedError::IErrorPropertyExtractor& Extractor)
-{
-	static_assert(deferred_false<ValueType>::value, "undefined function, define your own function pls");
-}
-
-namespace UE::UnifiedError
-{
 
 	template<typename T>
 	class TErrorDetails : public FDynamicErrorDetails
@@ -438,19 +348,13 @@ namespace UE::UnifiedError
 	private:
 		T ErrorDetail;
 		bool bAppendContextToMessage = false;
-
+		
 	public:
 		const T& GetErrorContext() const
 		{
 			return ErrorDetail;
 		}
 
-		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const override
-		{
-			GatherPropertiesForError(Error, ErrorDetail, OutProperties);
-			
-			FDynamicErrorDetails::GetErrorProperties(Error, OutProperties);
-		}
 		virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const override
 		{
 			SerializeForLog(Writer, ErrorDetail);
@@ -511,7 +415,6 @@ namespace UE::UnifiedError
 			Invalidate();
 		}
 
-		void GetErrorProperties(IErrorPropertyExtractor& Visitor) const;
 
 		CORE_API int32 GetErrorCode() const;
 		CORE_API int32 GetModuleId() const;
@@ -536,17 +439,6 @@ namespace UE::UnifiedError
 			}
 			return nullptr;
 
-			/*TRefCountPtr<const IErrorDetails> CurrentIt = ErrorDetails;
-			while (CurrentIt != nullptr)
-			{
-				if (CurrentIt->GetErrorDetailsTypeId() == GetErrorDetails<>)
-				{
-					const TErrorDetails<const T>* Details = (const TErrorDetails<const T>*)(CurrentIt.GetReference());
-					return &Details->GetErrorContext();
-				}
-				CurrentIt = CurrentIt->GetInnerErrorDetails();
-			}
-			return nullptr;*/
 		}
 
 		CORE_API FAnsiString GetErrorCodeString() const;
@@ -562,14 +454,6 @@ namespace UE::UnifiedError
 		CORE_API void AppendFormatString(FText&& InFormatString);
 
 		CORE_API void SerializeDetailsForLog(FCbWriter& Writer) const;
-
-		CORE_API bool GetDetailByKey(const FUtf8StringView& KeyName, FString& Result) const;
-		CORE_API bool GetDetailByKey(const FUtf8StringView& KeyName, FUtf8String& Result) const;
-		CORE_API bool GetDetailByKey(const FUtf8StringView& KeyName, FText& Result) const;
-		CORE_API bool GetDetailByKey(const FUtf8StringView& KeyName, int64& Result) const;
-		CORE_API bool GetDetailByKey(const FUtf8StringView& KeyName, int32& Result) const;
-		CORE_API bool GetDetailByKey(const FUtf8StringView& KeyName, double& Result) const;
-		CORE_API bool GetDetailByKey(const FUtf8StringView& KeyName, float& Result) const;
 
 		FORCEINLINE bool IsValid() const
 		{
@@ -680,10 +564,7 @@ namespace UE::UnifiedError
 		///  See also: FError::GetErrorDetails
 		/// </summary>
 		/// <returns></returns>
-		virtual FAnsiString GetErrorCodeString(const FError& Error) const override
-		{
-			return FAnsiString(ErrorName);
-		}
+		CORE_API virtual FAnsiString GetErrorCodeString(const FError& Error) const override;
 
 
 		/// <summary>
@@ -691,27 +572,9 @@ namespace UE::UnifiedError
 		///  Can be called directly on FStaticErrorDetails object
 		///  See also: FError::GetErrorDetails
 		/// </summary>
-		virtual FAnsiString GetModuleIdString(const FError& Error) const override
-		{
-			return FAnsiString(ModuleName);
-		}
+		CORE_API virtual FAnsiString GetModuleIdString(const FError& Error) const override;
 
 		// IErrorDetails implementation
-
-		/// <summary>
-		/// GetErrorProperties;  Adds error properties exposed by this error details object to the OutProperties value
-		///  FStaticErrorDetails includes error details all errors have ErrorCode, ModuleId, ErrorCodeString, ModuleIdString
-		///  These can be used in any error format string see also GetErrorFormatString
-		/// </summary>
-		/// <param name="Error"></param>
-		/// <param name="OutProperties"></param>
-		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const
-		{
-			OutProperties.AddProperty(UTF8TEXTVIEW("ErrorCodeString"), ErrorName);
-			OutProperties.AddProperty(UTF8TEXTVIEW("ModuleIdString"), ModuleName);
-			OutProperties.AddProperty(UTF8TEXTVIEW("ErrorCode"), Error.GetErrorCode());
-			OutProperties.AddProperty(UTF8TEXTVIEW("ModuleId"), Error.GetModuleId());
-		}
 
 		/// <summary>
 		/// GetErrorFormatString; return the localized format text generated in DECLARE_ERROR macro.
@@ -741,50 +604,6 @@ namespace UE::UnifiedError
 		virtual bool ShouldIncludeInContextMessage() const { return false; }
 	};
 
-	class FTextFormatArgsPropertyExtractor : public IErrorPropertyExtractor
-	{
-	private:
-		FFormatNamedArguments& Arguments;
-	public:
-		inline  FTextFormatArgsPropertyExtractor(FFormatNamedArguments& InArguments) : Arguments(InArguments)
-		{
-		}
-
-		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const FStringView& PropertyValue) override
-		{
-			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(FText::FromString(PropertyValue.GetData())));
-		}
-
-		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const FUtf8StringView& PropertyValue)  override
-		{
-			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(FText::FromStringView(UTF8_TO_TCHAR(PropertyValue.GetData()))));
-		}
-
-		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const int64 PropertyValue) override
-		{
-			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(PropertyValue));
-		}
-
-		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const int32 PropertyValue) override
-		{
-			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(PropertyValue));
-		}
-
-		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const float PropertyValue) override
-		{
-			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(PropertyValue));
-		}
-
-		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const double PropertyValue) override
-		{
-			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(PropertyValue));
-		}
-
-		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const FText& PropertyValue) override
-		{
-			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(PropertyValue));
-		}
-	};
 
 	inline void SerializeBasicToCb(FCbWriter& Writer, const FUtf8StringView& PropertyName, const FStringView& Value)
 	{
@@ -869,8 +688,6 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 	}}}
 
 
-	// TODO: Daniel, $format below should be $formatns and $format
-
 #define DECLARE_ERROR_ONEPARAM(ErrorName, ErrorCode, ModuleName, FormatString, ParamOneType, ParamOneName, ParamOneDefault) \
 	DECLARE_ERROR_INTERNAL(ErrorName, ErrorCode, ModuleName, FText::FromString(UTF8TEXT("{"#ModuleName"_F"#ErrorName"}")) ) \
 	namespace UE::UnifiedError { namespace ModuleName { \
@@ -884,15 +701,11 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 	{\
 		Writer.BeginObject();\
 		Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::ModuleName::F##ErrorName>::GetErrorContextTypeNameAsString());\
-		Writer.AddString(ANSITEXTVIEW("$format"), FormatString.ToString());\
+		UE::SerializeLogFormat(Writer, FormatString); \
 		UE::UnifiedError::SerializeBasicToCb(Writer, ANSITEXTVIEW(#ParamOneName), Context.ParamOneName);\
 		Writer.EndObject();\
 	}\
 	namespace UE::UnifiedError { namespace ModuleName { \
-	inline void GatherPropertiesForError(const UE::UnifiedError::FError& Error, const UE::UnifiedError::ModuleName::F##ErrorName& Context, UE::UnifiedError::IErrorPropertyExtractor& PropertyExtractor) \
-	{ \
-		PropertyExtractor.AddProperty(ANSITEXTVIEW(#ParamOneName), Context.ParamOneName);\
-	}\
 	namespace ErrorName { \
 			inline FError MakeError(ParamOneType ParamOneName = ParamOneDefault) \
 			{ \

@@ -65,19 +65,6 @@ const FManditoryErrorDetails* FError::GetManditoryErrorDetails() const
 	}
 	return (const FManditoryErrorDetails*)(CurrentIt.GetReference());
 
-
-	/*const TRefCountPtr<IErrorDetails> It = ErrorDetails;
-	while (const auto Next = It->GetInnerErrorDetails())
-	{
-		It = Next;
-	}
-
-	
-	if(!ensure(It.GetReference()))
-	{
-		return nullptr;
-	}
-	return (const FManditoryErrorDetails*)(It.GetReference());*/
 }
 
 FAnsiString FError::GetModuleIdAndErrorCodeString() const
@@ -102,7 +89,6 @@ FAnsiString FError::GetModuleIdString() const
 
 
 
-#define USE_STRUCTURED_LOG_FOR_FERRORMESSAGE 1
 #define USE_LOCALIZED_STRUCTURED_LOG_FOR_FERRORMESSAGE 1
 
 
@@ -110,7 +96,6 @@ FAnsiString FError::GetModuleIdString() const
 FText FError::GetErrorMessage(bool bIncludeContext) const
 {
 
-#if USE_STRUCTURED_LOG_FOR_FERRORMESSAGE
 
 	FText FormatText = FText::Join(FText::FromString(": "), NSLOCTEXT("UnifiedError", "DefaultLogPrepend", "{Root/ModuleIdString}.{Root/ErrorCodeString}"), GetFormatErrorText());
 
@@ -150,12 +135,6 @@ FText FError::GetErrorMessage(bool bIncludeContext) const
 	FUtf8StringBuilderBase OutputMessage;
 
 	return Template.FormatToText(Writer.Save());
-#else
-	FFormatNamedArguments Args;
-	FTextFormatArgsPropertyExtractor PropertyExtractor(Args);
-	ErrorDetails->GetErrorProperties(*this, PropertyExtractor);
-	return FText::Format(ErrorDetails->GetErrorFormatString(*this), Args);
-#endif
 }
 
 
@@ -187,99 +166,6 @@ int32 FError::GetModuleId() const
 {
 	return ModuleId;
 }
-
-class FNullErrorPropertyExtractor : public IErrorPropertyExtractor
-{
-public:
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const FStringView& PropertyValue) override { } 
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const FUtf8StringView& PropertyValue) override { }
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const FText& PropertyValue) override { }
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const int64 PropertyValue) override { }
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const int32 PropertyValue) override { }
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const float PropertyValue) override { }
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const double PropertyValue) override { }
-};
-
-template<typename SearchType, typename ResultType>
-class FPropertySearchVisitor : public FNullErrorPropertyExtractor
-{
-public:
-	FPropertySearchVisitor(const FUtf8StringView& InSearchName, ResultType* InResult) : SearchName(InSearchName), Result(InResult)
-	{
-	}
-
-	virtual void AddProperty(const FUtf8StringView& PropertyName, SearchType PropertyValue) override
-	{
-		if ((PropertyName == SearchName) && (Result != nullptr))
-		{
-			*Result = PropertyValue;
-			bFound = true;
-		}
-	}
-
-	bool WasFound() const { return bFound; }
-private:
-
-	const FUtf8StringView& SearchName;
-	ResultType* Result;
-	mutable bool bFound = false;
-};
-
-bool FError::GetDetailByKey(const FUtf8StringView& KeyName, FString& Result) const
-{
-	FPropertySearchVisitor<const FStringView&, FString> Visitor(KeyName, &Result);
-	ErrorDetails->GetErrorProperties(*this, Visitor);
-	return Visitor.WasFound();
-}
-
-bool FError::GetDetailByKey(const FUtf8StringView& KeyName, FUtf8String& Result) const
-{
-	FPropertySearchVisitor<const FUtf8StringView&, FUtf8String> Visitor(KeyName, &Result);
-	ErrorDetails->GetErrorProperties(*this, Visitor);
-	return Visitor.WasFound();
-}
-
-bool FError::GetDetailByKey(const FUtf8StringView& KeyName, FText& Result) const
-{
-	FPropertySearchVisitor<const FText&, FText> Visitor(KeyName, &Result);
-	ErrorDetails->GetErrorProperties(*this, Visitor);
-	return Visitor.WasFound();
-}
-
-bool FError::GetDetailByKey(const FUtf8StringView& KeyName, int64& Result) const
-{
-	FPropertySearchVisitor<const int64, int64> Visitor(KeyName, &Result);
-	ErrorDetails->GetErrorProperties(*this, Visitor);
-	return Visitor.WasFound();
-}
-
-bool FError::GetDetailByKey(const FUtf8StringView& KeyName, int32& Result) const
-{
-	FPropertySearchVisitor<const int32, int32> Visitor(KeyName, &Result);
-	ErrorDetails->GetErrorProperties(*this, Visitor);
-	return Visitor.WasFound();
-}
-
-bool FError::GetDetailByKey(const FUtf8StringView& KeyName, double& Result) const
-{
-	FPropertySearchVisitor<const double, double> Visitor(KeyName, &Result);
-	ErrorDetails->GetErrorProperties(*this, Visitor);
-	return Visitor.WasFound();
-}
-
-bool FError::GetDetailByKey(const FUtf8StringView& KeyName, float& Result) const
-{
-	FPropertySearchVisitor<const float, float> Visitor(KeyName, &Result);
-	ErrorDetails->GetErrorProperties(*this, Visitor);
-	return Visitor.WasFound();
-}
-
-void FError::GetErrorProperties(IErrorPropertyExtractor& Visitor) const
-{
-	ErrorDetails->GetErrorProperties(*this, Visitor);
-}
-
-
 
 class FAppendFormatStringDetails : public FDynamicErrorDetails
 {
@@ -322,54 +208,11 @@ void FError::AppendFormatString(FText&& InFormatString)
 }
 
 
-// Structured logging FError integration
-class FCbWriterErrorPropertyExtractor : public IErrorPropertyExtractor
-{
-private:
-	FCbWriter& Writer;
-public:
-	FCbWriterErrorPropertyExtractor(FCbWriter& InWriter) : Writer(InWriter) {}
-
-
-
-public:
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const FStringView& PropertyValue) override 
-	{ 
-		Writer.AddString(PropertyName, PropertyValue);
-	}
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const FUtf8StringView& PropertyValue) override
-	{
-		Writer.AddString(PropertyName, PropertyValue);
-	}
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const FText& PropertyValue) override
-	{
-		Writer.AddString(PropertyName, PropertyValue.ToString());
-	}
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const int64 PropertyValue) override
-	{
-		Writer.AddInteger(PropertyName, PropertyValue);
-	}
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const int32 PropertyValue) override 
-	{
-		Writer.AddInteger(PropertyName, PropertyValue);
-	}
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const float PropertyValue) override
-	{
-		Writer.AddFloat(PropertyName, PropertyValue);
-	}
-	virtual void AddProperty(const FUtf8StringView& PropertyName, const double PropertyValue) override 
-	{ 
-		Writer.AddFloat(PropertyName, PropertyValue);
-	}
-};
-
 void SerializeForLog(FCbWriter& Writer, const FError& Error)
 {
 	Writer.BeginObject();
 	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("FError"));
 
-#if USE_STRUCTURED_LOG_FOR_FERRORMESSAGE
-	
 	// what I have to do 
 	TCbWriter<1024> InnerWriter;
 
@@ -394,27 +237,10 @@ void SerializeForLog(FCbWriter& Writer, const FError& Error)
 
 	Writer.AddString(ANSITEXTVIEW("$text"), OutputMessage.ToString());
 
-#else
-
-	FCbWriterErrorPropertyExtractor ExtractToCbWriter(Writer);
-	Error.GetErrorProperties(ExtractToCbWriter);
-
-
-	// build a format string
-	const FText StructuredLogFormatString = NSLOCTEXT("UnifiedError", "StructuredLogErrorMessage", "{ModuleIdString}.{ErrorCodeString}({ModuleId}.{ErrorCode}): ");
-	FText ErrorFormatText = FText::Join(FText::FromString(TEXT("")), StructuredLogFormatString, Error.GetFormatErrorText());
-	Writer.AddString(ANSITEXTVIEW("ErrorFormatString"), ErrorFormatText.ToString());
-
-	// build up a formatted error string including some additional information about the error
-	FFormatNamedArguments ErrorMessageArgs;
-	FTextFormatArgsPropertyExtractor ExtractToFTextArgs(ErrorMessageArgs);
-	Error.GetErrorProperties(ExtractToFTextArgs);
-	Writer.AddString("$text", FText::Format(ErrorFormatText, MoveTemp(ErrorMessageArgs)).ToString());
-#endif
 	Writer.EndObject();
 }
 
-// FRefCountedErrorDetails fucntions
+// FRefCountedErrorDetails functions
 FRefCountedErrorDetails::~FRefCountedErrorDetails()
 {
 }
@@ -434,34 +260,6 @@ const FText FDynamicErrorDetails::GetErrorFormatString(const FError & Error) con
 	check(InnerErrorDetails);
 	return InnerErrorDetails->GetErrorFormatString(Error);
 }
-/*
-
-const FUtf8String& FDynamicErrorDetails::GetErrorName(const FError& Error) const
-{
-	check(InnerErrorDetails);
-	return InnerErrorDetails->GetErrorName(Error);
-}
-*/
-/*
-
-
-UE::UnifiedError::FAnyString FDynamicErrorDetails::GetErrorCodeString(const FError& Error) const
-{
-	if (InnerErrorDetails.IsValid())
-	{
-		return InnerErrorDetails->GetErrorCodeString(Error);
-	}
-	return UE::UnifiedError::FAnyString();
-}
-
-UE::UnifiedError::FAnyString FDynamicErrorDetails::GetModuleIdString(const FError& Error) const
-{
-	if (InnerErrorDetails.IsValid())
-	{
-		return InnerErrorDetails->GetModuleIdString(Error);
-	}
-	return UE::UnifiedError::FAnyString();
-}*/
 
 
 void FDynamicErrorDetails::SetInnerErrorDetails(TRefCountPtr<const IErrorDetails> InInnerErrorDetails)
@@ -475,26 +273,19 @@ FStaticErrorDetails::FStaticErrorDetails(const FAnsiStringView& InErrorName, con
 {
 }
 
-
-/*
-
-UE::UnifiedError::FAnyString FStaticErrorDetails::GetErrorCodeString(const FError& Error) const
-{
-	UE::UnifiedError::FAnyString ReturnValue;
-	ReturnValue.ReferenceString(ErrorName);
-	return ReturnValue;
-}
-
-UE::UnifiedError::FAnyString FStaticErrorDetails::GetModuleIdString(const FError& Error) const
-{
-	UE::UnifiedError::FAnyString ReturnValue;
-	ReturnValue.ReferenceString(ModuleName);
-	return ReturnValue;
-}*/
-
 const FText FStaticErrorDetails::GetErrorFormatString(const FError& Error) const
 {
 	return ErrorFormatString;
+}
+
+FAnsiString FStaticErrorDetails::GetErrorCodeString(const FError& Error) const
+{
+	return FAnsiString(ErrorName);
+}
+
+FAnsiString FStaticErrorDetails::GetModuleIdString(const FError& Error) const 
+{
+	return FAnsiString(ModuleName);
 }
 
 // FErrorDetailsRegistry
