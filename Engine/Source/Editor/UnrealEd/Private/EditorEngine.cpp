@@ -495,7 +495,7 @@ void FAssetReferenceFilterContext::AddReferencingAssets(const TArray<FAssetData>
 	}
 }
 
-void FAssetReferenceFilterContext::AddReferencingAssetsFromPropertyHandle(const TSharedPtr<IPropertyHandle>& PropertyHandle)
+void FAssetReferenceFilterContext::AddReferencingAssetsFromPropertyHandle(const TSharedPtr<IPropertyHandle>& PropertyHandle, FAssetData::ECreationFlags InCreationFlags)
 {
 	if (!PropertyHandle.IsValid())
 	{
@@ -527,7 +527,7 @@ void FAssetReferenceFilterContext::AddReferencingAssetsFromPropertyHandle(const 
 	{
 		if (ReferencingObject)
 		{
-			FAssetData ReferencingObjectData(ReferencingObject);
+			FAssetData ReferencingObjectData(ReferencingObject, InCreationFlags);
 			ReferencingAssetInfo.Emplace(ReferencingObjectData, ReferencerProperties);
 			
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
