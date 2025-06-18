@@ -5408,7 +5408,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
 			const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
 			const ETaskCompletionStatus FrameTasksStatus = CurrentFrame.ActiveTasksStatus.GetStatus(CurrentStateTree).GetCompletionStatus();
-			if (FrameTasksStatus != ETaskCompletionStatus::Running)
+			if (CurrentFrame.bIsGlobalFrame && FrameTasksStatus != ETaskCompletionStatus::Running)
 			{
 				if (FrameIndex == 0)
 				{

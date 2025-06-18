@@ -1065,9 +1065,8 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 			else
 			{
 				// Frame need an extra buffer for global tasks.
-				//Subtree do not contains global task.
-				const bool bFrameWithoutGlobalTasks = CompactState.Type == EStateTreeStateType::Subtree && StateIndex != 0;
-				StartBitIndex = bFrameWithoutGlobalTasks ? 0 : GlobalTaskEndBit;
+				//Linked sub-frames do not support global tasks but they can be use to replace root (old behavior).
+				StartBitIndex = GlobalTaskEndBit;
 			}
 
 			const UE::StateTree::Compiler::FCompletionTasksMaskResult MaskResult = UE::StateTree::Compiler::MakeCompletionTasksMask(StartBitIndex, Tasks, ValidTaskNodeIndex);
