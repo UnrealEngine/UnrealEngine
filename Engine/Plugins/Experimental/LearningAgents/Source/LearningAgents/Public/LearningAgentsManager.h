@@ -71,6 +71,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
 	UE_API void AddAgents(TArray<int32>& OutAgentIds, const TArray<UObject*>& InAgents);
 
+	/**
+	 * Schedules a task to add the given object as an agent to the manager, preventing synchronous mutations of agent arrays on the game thread.
+	 * @param Agent The object to be added.
+	 * @return The agent's newly assigned id.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
+	UE_API void RequestAddAgent(UObject* Agent);
+
 public:
 
 	/**
@@ -90,6 +98,13 @@ public:
 	/** Removes all agents from the manager. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
 	UE_API void RemoveAllAgents();
+
+	/**
+	 * Schedules a task to remove the agent with the given ID from the manager, preventing synchronous mutations of agent arrays on the game thread.
+	 * @param AgentId The id of the agent to remove.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AgentId = "-1"))
+	UE_API void RequestRemoveAgent(const int32 AgentId);
 
 public:
 
