@@ -484,7 +484,14 @@ public:
 	IOpenXRExtensionPluginDelegates& GetIOpenXRExtensionPluginDelegates() override { return *this; }
 	TArray<IOpenXRExtensionPlugin*>& GetExtensionPlugins() override { return ExtensionPlugins; }
 	
+
+	/* Note: this function will be added to IOpenXRHMD.h in 5.7*/
 	OPENXRHMD_API void SetEnvironmentBlendMode(XrEnvironmentBlendMode NewBlendMode);
+
+	/** Provides the full asymmetric FOV information for the view, which allows proper centering of screen-based techniques based on forward eye gaze 
+	* Note: this function will only be exposed here in 5.6.  In 5.7 it will be added to IOpenXRHMD.h.
+	*/
+	OPENXRHMD_API void GetFullFOVInformation(TArray<XrFovf>& FovInfos) const;
 
 	/** Returns shader platform the plugin is currently configured for, in the editor it can change due to preview platforms. */
 	EShaderPlatform GetConfiguredShaderPlatform() const { check(ConfiguredShaderPlatform != EShaderPlatform::SP_NumPlatforms); return ConfiguredShaderPlatform; }
