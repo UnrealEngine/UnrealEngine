@@ -285,7 +285,7 @@ namespace HordeServer.Configuration
 			try
 			{
 				GlobalConfig globalConfig = await ReadGlobalConfigAsync(context, cancellationToken);
-				await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider, cancellationToken);
+				globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider);
 
 				foreach (OverrideConfigFile file in overrideFiles.Values)
 				{
@@ -395,7 +395,7 @@ namespace HordeServer.Configuration
 					data = SerializeSnapshot(snapshot);
 				}
 
-				ConfigState state = new ConfigState(IoHash.Compute(data.Span), await CreateGlobalConfigAsync(data));
+				ConfigState state = new ConfigState(IoHash.Compute(data.Span), CreateGlobalConfig(data));
 				await _health.UpdateAsync(HealthStatus.Healthy);
 
 				return state;
@@ -611,7 +611,7 @@ namespace HordeServer.Configuration
 				}
 
 				// Execute a PostLoad before returning so we can validate that everything is valid
-				await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider, cancellationToken);
+				globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider);
 
 				return snapshot;
 			}
@@ -844,13 +844,13 @@ namespace HordeServer.Configuration
 			IoHash hash = IoHash.Compute(data.Span);
 			if (hash != state.Hash && state.Hash != IoHash.Zero) // Don't replace any explicit config override
 			{
-				GlobalConfig globalConfig = await CreateGlobalConfigAsync(data);
+				GlobalConfig globalConfig = CreateGlobalConfig(data);
 				_logger.LogInformation("Updating config state from Redis (hash: {OldHash} -> {NewHash}, new size: {Size})", state.Hash, hash, data.Length);
 				Set(hash, globalConfig);
 			}
 		}
 
-		async Task<GlobalConfig> CreateGlobalConfigAsync(ReadOnlyMemory<byte> data)
+		GlobalConfig CreateGlobalConfig(ReadOnlyMemory<byte> data)
 		{
 			// Decompress the snapshot object
 			ConfigSnapshot snapshot = DeserializeSnapshot(data);
@@ -860,7 +860,7 @@ namespace HordeServer.Configuration
 			globalConfig.Revision = IoHash.Compute(data.Span).ToString();
 
 			// Run the postload callbacks on all the config objects
-			await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider, CancellationToken.None);
+			globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider);
 			return globalConfig;
 		}
 	}

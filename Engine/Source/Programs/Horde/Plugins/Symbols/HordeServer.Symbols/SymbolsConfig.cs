@@ -22,7 +22,7 @@ namespace HordeServer.Symbols
 		readonly Dictionary<SymbolStoreId, SymbolStoreConfig> _storeLookup = new Dictionary<SymbolStoreId, SymbolStoreConfig>();
 
 		/// <inheritdoc/>
-		public Task PostLoadAsync(PluginConfigOptions configOptions, CancellationToken cancellationToken = default)
+		public void PostLoad(PluginConfigOptions configOptions)
 		{
 			foreach (SymbolStoreConfig store in Stores)
 			{
@@ -34,8 +34,6 @@ namespace HordeServer.Symbols
 			{
 				_storeLookup.Add(store.Id, store);
 			}
-
-			return Task.CompletedTask;
 		}
 
 		/// <summary>

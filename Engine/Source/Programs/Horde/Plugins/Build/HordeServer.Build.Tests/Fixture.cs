@@ -79,7 +79,7 @@ namespace HordeServer.Tests
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddBuildConfig(buildConfig);
-			await globalConfig.PostLoadAsync(serverSettings, pluginCollection.LoadedPlugins, Array.Empty<IDefaultAclModifier>());
+			globalConfig.PostLoad(serverSettings, pluginCollection.LoadedPlugins, Array.Empty<IDefaultAclModifier>());
 			configService.OverrideConfig(globalConfig);
 
 			StreamId = streamId;

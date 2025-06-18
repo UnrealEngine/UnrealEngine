@@ -45,7 +45,7 @@ namespace HordeServer.Tests.Secrets
 				return new HttpClient();
 			}
 		}
-		private static async Task<SecretCollection> CreateSecretCollectionAsync()
+		private static SecretCollection CreateSecretCollection()
 		{
 			SecretCollectionInternal secretCollectionInternal = new([
 				new InMemoryProvider(),
@@ -186,14 +186,14 @@ namespace HordeServer.Tests.Secrets
 			SecretCollection secretCollection = new(secretCollectionInternal, new OptionsSnapshotStub<SecretsConfig>(secretsConfig));
 			GlobalConfig config = new();
 			config.Plugins.AddSecretsConfig(secretsConfig);
-			await config.PostLoadAsync(new ServerSettings(), [], []);
+			config.PostLoad(new ServerSettings(), [], []);
 			return secretCollection;
 		}
 
 		[TestMethod]
 		public async Task GetSecretAsync()
 		{
-			SecretCollection secretCollection = await CreateSecretCollectionAsync(); 
+			SecretCollection secretCollection = CreateSecretCollection(); 
 			ISecret? secret = await secretCollection.GetAsync(new SecretId("Secret"), CancellationToken.None);
 			Assert.AreEqual(secret?.Data["username"], "j.doe");
 			Assert.AreEqual(secret?.Data["password"], "password123");
@@ -202,7 +202,7 @@ namespace HordeServer.Tests.Secrets
 		[TestMethod]
 		public async Task GetSecretFromProviderConfigAsync()
 		{
-			SecretCollection secretCollection = await CreateSecretCollectionAsync(); 
+			SecretCollection secretCollection = CreateSecretCollection(); 
 			ISecret? secret = await secretCollection.GetAsync(new SecretId("SecretUsingProviderConfig"), CancellationToken.None);
 			Assert.AreEqual(secret?.Data["username"], "user01");
 			Assert.AreEqual(secret?.Data["password"], "password01");
@@ -211,7 +211,7 @@ namespace HordeServer.Tests.Secrets
 		[TestMethod]
 		public async Task GetEmptySecretAsync()
 		{
-			SecretCollection secretCollection = await CreateSecretCollectionAsync();
+			SecretCollection secretCollection = CreateSecretCollection();
 			ISecret? secret = await secretCollection.GetAsync(new SecretId("EmptySecret"), CancellationToken.None);
 			Assert.AreEqual(secret?.Data.Count, 0);
 		}
@@ -220,7 +220,7 @@ namespace HordeServer.Tests.Secrets
 		[TestMethod]
 		public async Task GetSecretFromVaultAsync()
 		{
-			SecretCollection secretCollection = await CreateSecretCollectionAsync(); 
+			SecretCollection secretCollection = CreateSecretCollection(); 
 			ISecret? secret = await secretCollection.GetAsync(new SecretId("SecretUsingHcpVault"), CancellationToken.None);
 			Assert.AreEqual(secret?.Data["username"], "User01");
 			Assert.AreEqual(secret?.Data["password"], "Password123");
@@ -230,7 +230,7 @@ namespace HordeServer.Tests.Secrets
 		[TestMethod]
 		public async Task GetMultipleSecretFromVaultAsync()
 		{
-			SecretCollection secretCollection = await CreateSecretCollectionAsync(); 
+			SecretCollection secretCollection = CreateSecretCollection(); 
 			ISecret? secret = await secretCollection.GetAsync(new SecretId("MultipleSecretUsingHcpVault"), CancellationToken.None);
 			Assert.AreEqual(secret?.Data["one"], "1");
 			Assert.AreEqual(secret?.Data["two"], "2");
@@ -241,7 +241,7 @@ namespace HordeServer.Tests.Secrets
 		[TestMethod]
 		public async Task SecretNotFoundFromVaultAsync()
 		{
-			SecretCollection secretCollection = await CreateSecretCollectionAsync(); 
+			SecretCollection secretCollection = CreateSecretCollection(); 
 			InvalidOperationException ex = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
 				secretCollection.GetAsync(new SecretId("MissingSecretUsingHcpVault"), CancellationToken.None)
 			);
@@ -257,7 +257,7 @@ namespace HordeServer.Tests.Secrets
 			// 2. set the environment variable AWS_PROFILE to a profile that can call AssumeRole for the required ARN
 			// 3. restart IDE to pick up the environment change
 			// 4. update the SecretProviderConfig options for the SecretId used in this test 
-			SecretCollection secretCollection = await CreateSecretCollectionAsync(); 
+			SecretCollection secretCollection = CreateSecretCollection(); 
 			ISecret? secret = await secretCollection.GetAsync(new SecretId("SecretUsingHcpVaultAwsAuth"), CancellationToken.None);
 			Assert.AreEqual(secret?.Data["test"], "test");
 		}
@@ -283,7 +283,7 @@ namespace HordeServer.Tests.Secrets
 			SecretCollection secretCollection = new(secretCollectionInternal, new OptionsSnapshotStub<SecretsConfig>(secretsConfig));
 			GlobalConfig config = new();
 			config.Plugins.AddSecretsConfig(secretsConfig);
-			await config.PostLoadAsync(new ServerSettings(), [], []);
+			config.PostLoad(new ServerSettings(), [], []);
 			ISecret? secret = await secretCollection.GetAsync(new SecretId("basic-secret"), CancellationToken.None);
 			Assert.AreEqual(secret?.Data["username"], "j.doe");
 			Assert.AreEqual(secret?.Data["password"], "password123");

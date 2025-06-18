@@ -69,7 +69,7 @@ namespace HordeServer
 		private readonly Dictionary<PoolId, PoolConfig> _poolLookup = new Dictionary<PoolId, PoolConfig>();
 
 		/// <inheritdoc/>
-		public Task PostLoadAsync(PluginConfigOptions configOptions, CancellationToken cancellationToken = default)
+		public void PostLoad(PluginConfigOptions configOptions)
 		{
 			Acl = configOptions.ParentAcl;
 			VersionEnum = configOptions.Version;
@@ -87,8 +87,6 @@ namespace HordeServer
 				_poolLookup.Add(pool.Id, pool);
 			}
 			ConfigObject.MergeDefaults<string, PoolConfig>(Pools.Select(x => (x.Id.ToString(), x.Base?.ToString(), x)));
-
-			return Task.CompletedTask;
 		}
 
 		/// <summary>

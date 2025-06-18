@@ -15,12 +15,12 @@ namespace HordeServer.Tests.Server
 	[TestClass]
 	public class DowntimeServiceTest
 	{
-		private static async Task<ScheduledDowntime> GetDowntimeFromJsonAsync(string json)
+		private static ScheduledDowntime GetDowntimeFromJson(string json)
 		{
 			ScheduledDowntime scheduledDowntime = JsonSerializer.Deserialize<ScheduledDowntime>(json, JsonUtils.DefaultSerializerOptions)!;
 			GlobalConfig config = new();
 			config.Downtime.Add(scheduledDowntime);
-			await config.PostLoadAsync(new ServerSettings(), [], []);
+			config.PostLoad(new ServerSettings(), [], []);
 			return scheduledDowntime;
 		}
 
@@ -47,7 +47,7 @@ namespace HordeServer.Tests.Server
 				FinishTime = clock.UtcNow + TimeSpan.FromSeconds(90)
 			};
 			config.Downtime.Add(downtime);
-			await config.PostLoadAsync(new ServerSettings(), [], []);
+			config.PostLoad(new ServerSettings(), [], []);
 			TestOptionsMonitor<GlobalConfig> optionsMonitor = new(config);
 			await using DowntimeService downtimeService = new(clock, optionsMonitor, NullLogger<DowntimeService>.Instance);
 			Assert.IsFalse(downtimeService.IsDowntimeActive);
@@ -57,9 +57,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task IsNotActiveAsync()
+		public void IsNotActive()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "2020-09-06T03:00:00+00:00",
 					"finishTime": "2020-09-06T03:45:00+00:00"
@@ -69,9 +69,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task IsActiveAsync()
+		public void IsActive()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "2020-09-06T03:00:00+00:00",
 					"finishTime": "2020-09-06T03:45:00+00:00"
@@ -81,9 +81,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task IsNotActiveDailyAsync()
+		public void IsNotActiveDaily()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "2020-09-06T03:00:00+00:00",
 					"finishTime": "2020-09-06T03:45:00+00:00",
@@ -94,9 +94,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task IsActiveDailyAsync()
+		public void IsActiveDaily()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "2020-09-06T03:00:00+00:00",
 					"finishTime": "2020-09-06T03:45:00+00:00",
@@ -107,9 +107,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task IsNotActiveWeeklyAsync()
+		public void IsNotActiveWeekly()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "2020-09-06T03:00:00+00:00",
 					"finishTime": "2020-09-06T03:45:00+00:00",
@@ -120,9 +120,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task IsActiveWeeklyAsync()
+		public void IsActiveWeekly()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "2020-09-06T03:00:00+00:00",
 					"finishTime": "2020-09-06T03:45:00+00:00",
@@ -133,9 +133,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task FinishTimeFromDurationAsync()
+		public void FinishTimeFromDuration()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "2020-09-06T03:00:00+00:00",
 					"duration": "0:45"
@@ -145,9 +145,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task DurationFromFinishTimeAsync()
+		public void DurationFromFinishTime()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "2020-09-06T03:00:00+00:00",
 					"finishTime": "2020-09-06T03:30:00+00:00",
@@ -157,9 +157,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task DurationHigherPrecedenceAsync()
+		public void DurationHigherPrecedence()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "2020-09-06T03:00:00+00:00",
 					"finishTime": "2020-09-06T03:30:00+00:00",
@@ -170,9 +170,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task StartTimeAndDurationMinuteAbbreviationAsync()
+		public void StartTimeAndDurationMinuteAbbreviation()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "Sun Sep 6, 2020, 3AM",
 					"duration": "0:45"
@@ -183,23 +183,21 @@ namespace HordeServer.Tests.Server
 		}
 		
 		[TestMethod]
-		public async Task WrongDayOfWeekNameErrorAsync()
+		[ExpectedException(typeof(FormatException))]
+		public void WrongDayOfWeekNameError()
 		{
-			await Assert.ThrowsExceptionAsync<FormatException>(async () =>
-			{
-				await GetDowntimeFromJsonAsync("""
-					{
-						"startTime": "Mon Sep 6, 2020, 3AM",
-						"finishTime": "Sun Sep 6, 2020, 3:30AM",
-					}
-				""");
-			});
+			GetDowntimeFromJson("""
+				{
+					"startTime": "Mon Sep 6, 2020, 3AM",
+					"finishTime": "Sun Sep 6, 2020, 3:30AM",
+				}
+			""");
 		}
 
 		[TestMethod]
-		public async Task StartTimeAndDurationHourAbbreviationAsync()
+		public void StartTimeAndDurationHourAbbreviation()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "Sun Sep 6, 2020, 3AM",
 					"duration": "1:30"
@@ -210,9 +208,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task StartTimeAndFinishTimeAbbreviationAsync()
+		public void StartTimeAndFinishTimeAbbreviation()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "Dec 1, 2024, 3AM",
 					"finishTime": "Sunday December 1 2024, 3:15AM"
@@ -223,9 +221,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task WithTimeZoneAsync()
+		public void WithTimeZone()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "Jan 1, 2020, 3AM",
 					"duration": "1:30",
@@ -237,9 +235,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task WithTimeZoneAndDaylightSavingAsync()
+		public void WithTimeZoneAndDaylightSaving()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "Sun Sep 6, 2020, 3AM",
 					"duration": "1:30",
@@ -251,9 +249,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task WithTimeZoneIanaAsync()
+		public void WithTimeZoneIana()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "Jan 1, 2020, 3AM",
 					"duration": "1:30",
@@ -265,9 +263,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task WithTimeZoneIanaAndDaylightSavingAsync()
+		public void WithTimeZoneIanaAndDaylightSaving()
 		{
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync("""
+			ScheduledDowntime downtime = GetDowntimeFromJson("""
 				{
 					"startTime": "Sun Sep 6, 2020, 3AM",
 					"duration": "1:30",
@@ -279,31 +277,29 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task WrongTimeZoneNameAsync()
+		[ExpectedException(typeof(TimeZoneNotFoundException))]
+		public void WrongTimeZoneName()
 		{
-			await Assert.ThrowsExceptionAsync<TimeZoneNotFoundException>(async () =>
-			{
-				await GetDowntimeFromJsonAsync("""
-					{
-						"startTime": "Jan 1, 2020, 3AM",
-						"timezone": "ET"
-					}
-				""");
-			});
+			GetDowntimeFromJson("""
+				{
+					"startTime": "Jan 1, 2020, 3AM",
+					"timezone": "ET"
+				}
+			""");
 		}
 
 		[TestMethod]
-		public async Task DowntimeToJsonAsync()
+		public void DowntimeToJson()
 		{
 			// -4 hours is Eastern Daylight Time
-			string json = JsonSerializer.Serialize(await GetDowntimeFromJsonAsync("""
+			string json = JsonSerializer.Serialize(GetDowntimeFromJson("""
 					{
 						"startTime": "Sun Sep 6, 2020, 3AM -4",
 						"duration": "0:30"
 					}
 				"""),
 				JsonUtils.DefaultSerializerOptions);
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync(json);
+			ScheduledDowntime downtime = GetDowntimeFromJson(json);
 			Assert.AreEqual(DateTimeOffsetParse("2020-09-06T03:00:00-04:00"), downtime.StartTime);
 			Assert.AreEqual(DateTimeOffsetParse("2020-09-06T03:30:00-04:00"), downtime.FinishTime);
 			Assert.AreEqual(TimeSpan.FromMinutes(30), downtime.Duration);
@@ -312,9 +308,9 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		public async Task DowntimeWithTimeZoneToJsonAsync()
+		public void DowntimeWithTimeZoneToJson()
 		{
-			string json = JsonSerializer.Serialize(await GetDowntimeFromJsonAsync("""
+			string json = JsonSerializer.Serialize(GetDowntimeFromJson("""
 					{
 						"startTime": "Jan 1, 2025, 3AM",
 						"duration": "0:30",
@@ -322,7 +318,7 @@ namespace HordeServer.Tests.Server
 					}
 				"""),
 				JsonUtils.DefaultSerializerOptions);
-			ScheduledDowntime downtime = await GetDowntimeFromJsonAsync(json);
+			ScheduledDowntime downtime = GetDowntimeFromJson(json);
 			Assert.AreEqual(DateTimeOffsetParse("2025-01-01T03:00:00-05:00"), downtime.StartTime);
 			Assert.AreEqual(DateTimeOffsetParse("2025-01-01T03:30:00-05:00"), downtime.FinishTime);
 			Assert.AreEqual(TimeSpan.FromMinutes(30), downtime.Duration);

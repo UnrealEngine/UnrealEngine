@@ -32,7 +32,7 @@ namespace HordeServer.Tests.Ddc.FunctionalTests.CompressedBlobs
 		}
 
 		[TestInitialize]
-		public async Task AddConfigsAsync()
+		public void AddConfigs()
 		{
 			ServerSettings serverSettings = ServiceProvider.GetRequiredService<IOptions<ServerSettings>>().Value;
 
@@ -42,7 +42,7 @@ namespace HordeServer.Tests.Ddc.FunctionalTests.CompressedBlobs
 
 			GlobalConfig globalConfig = ServiceProvider.GetRequiredService<IOptions<GlobalConfig>>().Value;
 			globalConfig.Plugins.AddStorageConfig(storageConfig);
-			await globalConfig.PostLoadAsync(serverSettings, Array.Empty<ILoadedPlugin>(), Array.Empty<IDefaultAclModifier>());
+			globalConfig.PostLoad(serverSettings, Array.Empty<ILoadedPlugin>(), Array.Empty<IDefaultAclModifier>());
 
 			ConfigService configService = ServiceProvider.GetRequiredService<ConfigService>();
 			configService.OverrideConfig(globalConfig);

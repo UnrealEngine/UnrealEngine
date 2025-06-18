@@ -13,12 +13,11 @@ namespace HordeServer.Plugins
 		/// Called to fixup a plugin's configuration after deserialization
 		/// </summary>
 		/// <param name="configOptions">Options for configuring the plugin</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		Task PostLoadAsync(PluginConfigOptions configOptions, CancellationToken cancellationToken = default);
+		void PostLoad(PluginConfigOptions configOptions);
 	}
 
 	/// <summary>
-	/// Options passed to <see cref="IPluginConfig.PostLoadAsync(PluginConfigOptions,CancellationToken)"/>
+	/// Options passed to <see cref="IPluginConfig.PostLoad(PluginConfigOptions)"/>
 	/// </summary>
 	public record class PluginConfigOptions(ConfigVersion Version, IEnumerable<IPluginConfig> Plugins, AclConfig ParentAcl, IServiceProvider? ServiceProvider = null);
 
@@ -28,9 +27,7 @@ namespace HordeServer.Plugins
 	public sealed class EmptyPluginConfig : IPluginConfig
 	{
 		/// <inheritdoc/>
-		public Task PostLoadAsync(PluginConfigOptions configOptions, CancellationToken cancellationToken = default)
-		{
-			return Task.CompletedTask;
-		}
+		public void PostLoad(PluginConfigOptions configOptions)
+		{ }
 	}
 }

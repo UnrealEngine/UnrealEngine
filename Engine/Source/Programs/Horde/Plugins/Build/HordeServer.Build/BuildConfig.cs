@@ -99,12 +99,12 @@ namespace HordeServer
 		private readonly Dictionary<StreamId, StreamConfig> _streamLookup = new Dictionary<StreamId, StreamConfig>();
 
 		/// <inheritdoc/>
-		public async Task PostLoadAsync(PluginConfigOptions configOptions, CancellationToken cancellationToken = default)
+		public void PostLoad(PluginConfigOptions configOptions)
 		{
 			Acl = configOptions.ParentAcl;
 			Streams = Projects.SelectMany(x => x.Streams).ToList();
 
-			await UpdatePerforceCredentialsAsync(configOptions.Plugins, configOptions.ServiceProvider, cancellationToken);
+			UpdatePerforceCredentials(configOptions.Plugins, configOptions.ServiceProvider);
 
 			_projectLookup.Clear();
 			_streamLookup.Clear();
@@ -127,11 +127,11 @@ namespace HordeServer
 			UpdateWorkspacesForPools(configOptions.Plugins);
 		}
 
-		private static async Task<string?> ResolveSecretAsync(string? value, ISecretCollection secretCollection, SecretsConfig secretsConfig, CancellationToken cancellationToken)
+		private static string? ResolveSecret(string? value, ISecretCollection secretCollection, SecretsConfig secretsConfig)
 		{
 			if (!String.IsNullOrEmpty(value))
 			{
-				ISecretProperty? newValue = await secretCollection.ResolveAsync(value, secretsConfig, cancellationToken);
+				ISecretProperty? newValue = secretCollection.ResolveAsync(value, secretsConfig).Result;
 				if (newValue != null)
 				{
 					return newValue.Value;
@@ -140,7 +140,7 @@ namespace HordeServer
 			return value;
 		}
 
-		private async Task UpdatePerforceCredentialsAsync(IEnumerable<IPluginConfig> plugins, IServiceProvider? serviceProvider, CancellationToken cancellationToken)
+		private void UpdatePerforceCredentials(IEnumerable<IPluginConfig> plugins, IServiceProvider? serviceProvider)
 		{
 			if (!ResolvePerforceCredentialsWithSecrets)
 			{
@@ -164,8 +164,8 @@ namespace HordeServer
 			{
 				foreach (PerforceCredentials credentials in perforceCluster.Credentials)
 				{
-					credentials.Password = await ResolveSecretAsync(credentials.Password, secretCollection, secretsConfig, cancellationToken);
-					credentials.Ticket = await ResolveSecretAsync(credentials.Ticket, secretCollection, secretsConfig, cancellationToken);
+					credentials.Password = ResolveSecret(credentials.Password, secretCollection, secretsConfig);
+					credentials.Ticket = ResolveSecret(credentials.Ticket, secretCollection, secretsConfig);
 				}
 			}
 		}

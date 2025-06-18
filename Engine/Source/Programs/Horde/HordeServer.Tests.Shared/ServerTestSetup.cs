@@ -75,7 +75,7 @@ namespace HordeServer.Tests
 		protected async Task SetConfigAsync(GlobalConfig globalConfig)
 		{
 			await ConfigService.WaitForInitialConfigAsync();
-			await globalConfig.PostLoadAsync(ServerSettings, _pluginCollection.LoadedPlugins, DefaultAclModifiers, ServiceProvider);
+			globalConfig.PostLoad(ServerSettings, _pluginCollection.LoadedPlugins, DefaultAclModifiers, ServiceProvider);
 			ConfigService.OverrideConfig(globalConfig);
 		}
 
@@ -84,7 +84,7 @@ namespace HordeServer.Tests
 			await ConfigService.WaitForInitialConfigAsync();
 			GlobalConfig globalConfig = GlobalConfig.CurrentValue;
 			action(globalConfig);
-			await globalConfig.PostLoadAsync(ServerSettings, _pluginCollection.LoadedPlugins, DefaultAclModifiers, ServiceProvider);
+			globalConfig.PostLoad(ServerSettings, _pluginCollection.LoadedPlugins, DefaultAclModifiers, ServiceProvider);
 			ConfigService.OverrideConfig(globalConfig);
 		}
 

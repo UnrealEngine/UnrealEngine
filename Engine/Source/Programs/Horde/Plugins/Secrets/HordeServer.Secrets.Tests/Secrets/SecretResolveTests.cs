@@ -29,7 +29,7 @@ namespace HordeServer.Tests.Secrets
 		}
 
 		[ClassInitialize]
-		public static async Task CreateSecretCollectionAsync(TestContext _)
+		public static void CreateSecretCollection(TestContext _)
 		{
 			string json = """
 				{
@@ -43,7 +43,7 @@ namespace HordeServer.Tests.Secrets
 			SecretCollection secretCollection = new(new SecretCollectionInternal([], s_logger.Object), new OptionsSnapshotStub<SecretsConfig>(secretsConfig));
 			GlobalConfig config = new();
 			config.Plugins.AddSecretsConfig(secretsConfig);
-			await config.PostLoadAsync(new ServerSettings(), [], []);
+			config.PostLoad(new ServerSettings(), [], []);
 			s_globalConfig = config;
 			s_secretCollection = secretCollection;
 		}
