@@ -32,7 +32,9 @@ SESSIONS_TEST_CASE("If I call GetAllSessions with an invalid account id, I get a
 
 SESSIONS_TEST_CASE("If I call GetAllSessions before creating or joining any sessions, I get a successful result which is an empty array", EG_SESSIONS_GETSESSIONS_TAG)
 {
+#if ONLINETESTS_USEEXTERNAUTH
 	ReturnAccounts();
+#endif
 
 	FAccountId AccountId;
 	GetLoginPipeline({ AccountId })

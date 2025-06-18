@@ -135,7 +135,9 @@ SESSIONS_TEST_CASE("If I call FindSessions with an empty search filter key, I ge
 
 SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for that user, I get an error", EG_SESSIONS_FINDSESSIONS_TAG)
 {
+#if ONLINETESTS_USEEXTERNAUTH
 	ReturnAccounts();
+#endif
 
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
@@ -232,7 +234,9 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I can get an 
 
 SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will still not find sessions which JoinPolicy is not public", EG_SESSIONS_FINDSESSIONS_TAG)
 {
+#if ONLINETESTS_USEEXTERNAUTH
 	ReturnAccounts();
+#endif
 	
 	FAccountId FirstAccountId, SecondAccountId;
 	
