@@ -2192,6 +2192,9 @@ void UNetConnection::PostTickDispatch()
 
 		FlushPacketOrderCache(/*bFlushWholeCache=*/true);
 		PacketAnalytics.Tick();
+
+		// Make sure to clear the AckPacketId for the next frame
+		OutFirstAckPacketId = -1;
 	}
 
 	if (RPCDoS.IsValid() && bIsServer && !IsReplay())
@@ -2637,12 +2640,18 @@ void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannel
 	// Advance OutAckPacketId
 	OutAckPacketId = AckPacketId;
 
+	// Store the first Ack we received each frame
+	if (OutFirstAckPacketId == -1)
+	{
+		OutFirstAckPacketId = AckPacketId;
+	}
+
 	// Process the bunch.
 	LastRecvAckTimestamp = Driver->GetElapsedTime();
 
 	PacketAnalytics.TrackAck(AckPacketId);
 
-	if (PackageMap != NULL)
+	if (PackageMap)
 	{
 		PackageMap->ReceivedAck( AckPacketId );
 	}
@@ -2903,41 +2912,59 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 		return false;
 	}
 
-	// Update ping
-	// At this time we have updated OutAckPacketId to the latest received ack.
-	const int32 Index = OutAckPacketId & (UE_ARRAY_COUNT(OutLagPacketId)-1);
+	// Find the received time of the packet
+	double PacketReceiveTime = 0.0;
+	FTimespan& RecvTimespan = LastOSReceiveTime.Timestamp;
 
-	if ( OutLagPacketId[Index] == OutAckPacketId )
+	if (!RecvTimespan.IsZero() && Driver != nullptr && CVarPingUsePacketRecvTime.GetValueOnAnyThread())
 	{
-		OutLagPacketId[Index] = -1;		// Only use the ack once
-
-#if !UE_BUILD_SHIPPING
-		if ( CVarPingDisplayServerTime.GetValueOnAnyThread() > 0 )
+		if (bIsOSReceiveTimeLocal)
 		{
-			UE_LOG( LogNetTraffic, Warning, TEXT( "ServerFrameTime: %2.2f" ), ServerFrameTime * 1000.0f );
+			PacketReceiveTime = RecvTimespan.GetTotalSeconds();
 		}
-#endif
-
-		double PacketReceiveTime = 0.0;
-		FTimespan& RecvTimespan = LastOSReceiveTime.Timestamp;
-
-		if (!RecvTimespan.IsZero() && Driver != nullptr && CVarPingUsePacketRecvTime.GetValueOnAnyThread())
+		else if (ISocketSubsystem* SocketSubsystem = Driver->GetSocketSubsystem())
 		{
-			if (bIsOSReceiveTimeLocal)
+			PacketReceiveTime = SocketSubsystem->TranslatePacketTimestamp(LastOSReceiveTime);
+		}
+	}
+
+	// Use FApp's time because it is set closer to the beginning of the frame - we don't care about the time so far of the current frame to process the packet
+	const double CurrentTime = (PacketReceiveTime != 0.0 ? PacketReceiveTime : FApp::GetCurrentTime());
+
+	// Update ping
+
+	// Find the ping of the first packet we acked (highest ping)
+	if (OutFirstAckPacketId != -1)
+	{
+		const int32 FirstAckIndex = OutFirstAckPacketId & (UE_ARRAY_COUNT(OutLagPacketId) - 1);
+
+		if (OutLagPacketId[FirstAckIndex] == OutFirstAckPacketId)
+		{
+			if (OutFirstAckPacketId != OutAckPacketId)
 			{
-				PacketReceiveTime = RecvTimespan.GetTotalSeconds();
+				OutLagPacketId[FirstAckIndex] = -1;
 			}
-			else if (ISocketSubsystem* SocketSubsystem = Driver->GetSocketSubsystem())
-			{
-				PacketReceiveTime = SocketSubsystem->TranslatePacketTimestamp(LastOSReceiveTime);
-			}
+
+			const double PacketSendTime = OutLagTime[FirstAckIndex];
+			const double RTT = CurrentTime - PacketSendTime;
+			const double RTTExclFrame = FMath::Max(RTT - ServerFrameTime, 0.0);
+
+			RawPingInSeconds = RTTExclFrame;
 		}
 
+		OutFirstAckPacketId = -1;
+	}
 
-		// Use FApp's time because it is set closer to the beginning of the frame - we don't care about the time so far of the current frame to process the packet
+	// Find the ping of the last packet we acked (lowest ping)
+	const int32 LastAckIndex =  OutAckPacketId & (UE_ARRAY_COUNT(OutLagPacketId) - 1);
+
+	if (OutLagPacketId[LastAckIndex] == OutAckPacketId)
+	{
+		OutLagPacketId[LastAckIndex] = -1;		// Only use the ack once
+
 		const bool bExcludeFrameTime = !!CVarPingExcludeFrameTime.GetValueOnAnyThread();
-		const double CurrentTime	= (PacketReceiveTime != 0.0 ? PacketReceiveTime : FApp::GetCurrentTime());
-		const double RTT			= (CurrentTime - OutLagTime[Index]);
+		const double PacketSendTime = OutLagTime[LastAckIndex];
+		const double RTT			= (CurrentTime - PacketSendTime);
 		const double RTTExclFrame	= RTT - (bExcludeFrameTime ? ServerFrameTime : 0.0);
 		const double NewLag			= FMath::Max(RTTExclFrame, 0.0);
 
@@ -3261,11 +3288,6 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 				InPacketId = OldInPacketId + UpdatedPacketSequenceDelta;
 
 				return;
-			}
-
-			if (MissingPacketCount > 10)
-			{
-				UE_LOG(LogNetTraffic, Verbose, TEXT("High single frame packet loss. PacketsLost: %i %s" ), MissingPacketCount, *Describe());
 			}
 
 			InPacketsLost += MissingPacketCount;

@@ -541,6 +541,9 @@ public:
 	/** The average frame delta time over the last 1 second period.*/
 	double			AverageFrameTime;
 
+	/** The raw ping value of the last packet the connection processed */
+	double			RawPingInSeconds = 0.0;
+
 	/** Current jitter for this connection in milliseconds */
 	float			GetAverageJitterInMS() const { return AverageJitterInMS; }
 
@@ -626,6 +629,7 @@ public:
 	int32			InPacketId;						// Full incoming packet index.
 	int32			OutPacketId;					// Most recently sent packet.
 	int32 			OutAckPacketId;					// Most recently acked outgoing packet.
+	int32			OutFirstAckPacketId = -1;		// The id of the first ACK we processed each frame.
 
 	bool			bLastHasServerFrameTime;
 

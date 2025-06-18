@@ -528,8 +528,12 @@ namespace UE::Net
 			CleanUpRenamedDynamicActors,
 			TEXT("When enabled, dynamic actors that change outers via Rename() on the server will close their channel ")
 			TEXT("or send a destruction info to clients without the actor's new level loaded."));
+
+		static FName StatNameRawPing(TEXT("RawPing"));
 	}
-}
+
+} // end namespace UE::Net
+
 
 
 /*-----------------------------------------------------------------------------
@@ -8464,11 +8468,17 @@ void UNetDriver::UpdateNetworkStats()
 				ClientsOutPacketsThisFrameAvg /= NumClients;
 			}
 
+			if (ServerConnection)
+			{
+				const int32 RawPingValueInMS = (int32)(ServerConnection->RawPingInSeconds * 1000.f);
+				FCsvProfiler::RecordCustomStat(StatNameRawPing, CSV_CATEGORY_INDEX(Networking), RawPingValueInMS, ECsvCustomStatOp::Set);
+			}
+
 			GetMetrics()->SetInt(UE::Net::Metric::InPacketsClientAvg, ClientsInPacketsThisFrameAvg);
 			GetMetrics()->SetInt(UE::Net::Metric::InPacketsClientMax, ClientsInPacketsThisFrameMax);
 			GetMetrics()->SetInt(UE::Net::Metric::OutPacketsClientAvg, ClientsOutPacketsThisFrameAvg);
 			GetMetrics()->SetInt(UE::Net::Metric::OutPacketsClientMax, ClientsOutPacketsThisFrameMax);
-#else
+#else // #if CSV_PROFILER_STATS
 			// Reset the per-frame stats here
 			for (UNetConnection* Client : ClientConnections)
 			{
@@ -8478,7 +8488,7 @@ void UNetDriver::UpdateNetworkStats()
 					Client->OutPacketsThisFrame = 0;
 				}
 			}
-#endif
+#endif // #else CSV_PROFILER_STATS
 		}
 	} // bCollectNetStats ||(USE_SERVER_PERF_COUNTERS) || STATS
 	else
