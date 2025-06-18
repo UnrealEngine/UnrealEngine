@@ -2,7 +2,6 @@
 #include "Providers/SoundTraceProvider.h"
 
 #include "AudioInsightsModule.h"
-#include "Messages/MixerSourceTraceMessages.h"
 #include "Settings/SoundDashboardSettings.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -77,7 +76,7 @@ namespace UE::Audio::Insights
 			return DataPointsDisjointedArrayView.FirstBuffer.Last();
 		}
 
-		void UpdateParameterEntry(const FMixerSourceParameterMessage& Msg, const float DataPoint, ::Audio::TCircularAudioBuffer<FDataPoint>& OutDataPoints, TArray<int32, TInlineAllocator<64>>& OutEntriesWithPoppedDataPoints)
+		void UpdateParameterEntry(const FSoundParameterMessage& Msg, const float DataPoint, ::Audio::TCircularAudioBuffer<FDataPoint>& OutDataPoints, TArray<int32, TInlineAllocator<64>>& OutEntriesWithPoppedDataPoints)
 		{
 			if (!OutEntriesWithPoppedDataPoints.Contains(Msg.PlayOrder))
 			{
@@ -209,12 +208,12 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_Stop,				"Audio", "SoundStop");
 				Builder.RouteEvent(RouteId_Priority,			"Audio", "SoundPriority");
 				Builder.RouteEvent(RouteId_Distance,			"Audio", "SoundDistance");
-				Builder.RouteEvent(RouteId_DistanceAttenuation,	"Audio", "MixerSourceDistanceAttenuation");
-				Builder.RouteEvent(RouteId_Filters,				"Audio", "MixerSourceFilters");
-				Builder.RouteEvent(RouteId_Amplitude,			"Audio", "MixerSourceEnvelope");
-				Builder.RouteEvent(RouteId_Volume,				"Audio", "MixerSourceVolume");
-				Builder.RouteEvent(RouteId_Pitch,				"Audio", "MixerSourcePitch");
-				Builder.RouteEvent(RouteId_RelativeRenderCost,	"Audio", "MixerSourceRelativeRenderCost");
+				Builder.RouteEvent(RouteId_DistanceAttenuation,	"Audio", "SoundDistanceAttenuation");
+				Builder.RouteEvent(RouteId_Filters,				"Audio", "SoundSourceFilters");
+				Builder.RouteEvent(RouteId_Amplitude,			"Audio", "SoundSourceEnvelope");
+				Builder.RouteEvent(RouteId_Volume,				"Audio", "SoundVolume");
+				Builder.RouteEvent(RouteId_Pitch,				"Audio", "SoundPitch");
+				Builder.RouteEvent(RouteId_RelativeRenderCost,	"Audio", "SoundRelativeRenderCost");
 			}
 
 			virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
@@ -257,38 +256,38 @@ namespace UE::Audio::Insights
 
 					case RouteId_DistanceAttenuation:
 					{
-						Messages.DistanceAttenuationMessages.Enqueue(FMixerSourceDistanceAttenuationMessage{ Context });
+						Messages.DistanceAttenuationMessages.Enqueue(FSoundDistanceAttenuationMessage{ Context });
 						break;
 					}
 
 					case RouteId_Filters:
 					{
-						Messages.LPFFreqMessages.Enqueue(FMixerSourceLPFFreqMessage{ Context });
-						Messages.HPFFreqMessages.Enqueue(FMixerSourceHPFFreqMessage{ Context });
+						Messages.LPFFreqMessages.Enqueue(FSoundLPFFreqMessage{ Context });
+						Messages.HPFFreqMessages.Enqueue(FSoundHPFFreqMessage{ Context });
 						break;
 					}
 
 					case RouteId_Amplitude:
 					{
-						Messages.AmplitudeMessages.Enqueue(FMixerSourceEnvelopeMessage{ Context });
+						Messages.AmplitudeMessages.Enqueue(FSoundEnvelopeMessage{ Context });
 						break;
 					}
 
 					case RouteId_Volume:
 					{
-						Messages.VolumeMessages.Enqueue(FMixerSourceVolumeMessage{ Context });
+						Messages.VolumeMessages.Enqueue(FSoundVolumeMessage{ Context });
 						break;
 					}
 
 					case RouteId_Pitch:
 					{
-						Messages.PitchMessages.Enqueue(FMixerSourcePitchMessage{ Context });
+						Messages.PitchMessages.Enqueue(FSoundPitchMessage{ Context });
 						break;
 					}
 
 					case RouteId_RelativeRenderCost:
 					{
-						Messages.RelativeRenderCostMessages.Enqueue(FMixerSourceRelativeRenderCostMessage{ Context });
+						Messages.RelativeRenderCostMessages.Enqueue(FSoundRelativeRenderCostMessage{ Context });
 						break;
 					}
 
@@ -363,7 +362,7 @@ namespace UE::Audio::Insights
 		};
 
 		TSharedPtr<FSoundDashboardEntry> ParamReturn = nullptr;
-		auto GetActiveSoundEntryFromParameterMessage = [this, &ParamReturn](const FMixerSourceParameterMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
+		auto GetActiveSoundEntryFromParameterMessage = [this, &ParamReturn](const FSoundParameterMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
 		{
 			ParamReturn = nullptr;
 
@@ -484,8 +483,8 @@ namespace UE::Audio::Insights
 		});
 		EntriesWithPoppedDataPoints.Reset();
 
-		ProcessMessageQueue<FMixerSourceDistanceAttenuationMessage>(TraceMessages.DistanceAttenuationMessages, GetActiveSoundEntryFromParameterMessage,
-		[this, &EntriesWithPoppedDataPoints](const FMixerSourceDistanceAttenuationMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		ProcessMessageQueue<FSoundDistanceAttenuationMessage>(TraceMessages.DistanceAttenuationMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FSoundDistanceAttenuationMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
 			if (SoundEntry == nullptr)
@@ -504,8 +503,8 @@ namespace UE::Audio::Insights
 		});
 		EntriesWithPoppedDataPoints.Reset();
 
-		ProcessMessageQueue<FMixerSourceLPFFreqMessage>(TraceMessages.LPFFreqMessages, GetActiveSoundEntryFromParameterMessage,
-		[this, &EntriesWithPoppedDataPoints](const FMixerSourceLPFFreqMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		ProcessMessageQueue<FSoundLPFFreqMessage>(TraceMessages.LPFFreqMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FSoundLPFFreqMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
 			if (SoundEntry == nullptr)
@@ -524,8 +523,8 @@ namespace UE::Audio::Insights
 		});
 		EntriesWithPoppedDataPoints.Reset();
 
-		ProcessMessageQueue<FMixerSourceHPFFreqMessage>(TraceMessages.HPFFreqMessages, GetActiveSoundEntryFromParameterMessage,
-		[this, &EntriesWithPoppedDataPoints](const FMixerSourceHPFFreqMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		ProcessMessageQueue<FSoundHPFFreqMessage>(TraceMessages.HPFFreqMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FSoundHPFFreqMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
 			if (SoundEntry == nullptr)
@@ -544,8 +543,8 @@ namespace UE::Audio::Insights
 		});
 		EntriesWithPoppedDataPoints.Reset();
 
-		ProcessMessageQueue<FMixerSourceEnvelopeMessage>(TraceMessages.AmplitudeMessages, GetActiveSoundEntryFromParameterMessage,
-		[this, &EntriesWithPoppedDataPoints](const FMixerSourceEnvelopeMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		ProcessMessageQueue<FSoundEnvelopeMessage>(TraceMessages.AmplitudeMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FSoundEnvelopeMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
 			if (SoundEntry == nullptr)
@@ -564,8 +563,8 @@ namespace UE::Audio::Insights
 		});
 		EntriesWithPoppedDataPoints.Reset();
 
-		ProcessMessageQueue<FMixerSourceVolumeMessage>(TraceMessages.VolumeMessages, GetActiveSoundEntryFromParameterMessage,
-		[this, &EntriesWithPoppedDataPoints](const FMixerSourceVolumeMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		ProcessMessageQueue<FSoundVolumeMessage>(TraceMessages.VolumeMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FSoundVolumeMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
 			if (SoundEntry == nullptr)
@@ -584,8 +583,8 @@ namespace UE::Audio::Insights
 		});
 		EntriesWithPoppedDataPoints.Reset();
 
-		ProcessMessageQueue<FMixerSourcePitchMessage>(TraceMessages.PitchMessages, GetActiveSoundEntryFromParameterMessage,
-		[this, &EntriesWithPoppedDataPoints](const FMixerSourcePitchMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		ProcessMessageQueue<FSoundPitchMessage>(TraceMessages.PitchMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FSoundPitchMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
 			if (SoundEntry == nullptr)
@@ -604,8 +603,8 @@ namespace UE::Audio::Insights
 		});
 		EntriesWithPoppedDataPoints.Reset();
 
-		ProcessMessageQueue<FMixerSourceRelativeRenderCostMessage>(TraceMessages.RelativeRenderCostMessages, GetActiveSoundEntryFromParameterMessage,
-		[this, &EntriesWithPoppedDataPoints](const FMixerSourceRelativeRenderCostMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		ProcessMessageQueue<FSoundRelativeRenderCostMessage>(TraceMessages.RelativeRenderCostMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FSoundRelativeRenderCostMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
 			if (SoundEntry == nullptr)
@@ -994,7 +993,7 @@ namespace UE::Audio::Insights
 		};
 
 		TSharedPtr<FSoundDashboardEntry> ParamReturn = nullptr;
-		auto GetActiveSoundEntryFromParameterMessage = [this, &ParamReturn](const FMixerSourceParameterMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
+		auto GetActiveSoundEntryFromParameterMessage = [this, &ParamReturn](const FSoundParameterMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
 		{
 			ParamReturn = nullptr;
 
@@ -1093,13 +1092,13 @@ namespace UE::Audio::Insights
 			{
 				FSoundPriorityMessage PriorityMessage;
 				FSoundDistanceMessage DistanceMessage;
-				FMixerSourceDistanceAttenuationMessage DistanceAttenuationMessage;
-				FMixerSourceLPFFreqMessage LPFFreqMessage;
-				FMixerSourceHPFFreqMessage HPFFreqMessage;
-				FMixerSourceEnvelopeMessage AmplitudeMessage;
-				FMixerSourceVolumeMessage VolumeMessage;
-				FMixerSourcePitchMessage PitchMessage;
-				FMixerSourceRelativeRenderCostMessage RelativeRenderCostMessage;
+				FSoundDistanceAttenuationMessage DistanceAttenuationMessage;
+				FSoundLPFFreqMessage LPFFreqMessage;
+				FSoundHPFFreqMessage HPFFreqMessage;
+				FSoundEnvelopeMessage AmplitudeMessage;
+				FSoundVolumeMessage VolumeMessage;
+				FSoundPitchMessage PitchMessage;
+				FSoundRelativeRenderCostMessage RelativeRenderCostMessage;
 			};
 
 			TArray<uint32> PlayOrderArray;
@@ -1129,49 +1128,49 @@ namespace UE::Audio::Insights
 				}
 
 				// Distance Attenuation
-				const FMixerSourceDistanceAttenuationMessage* FoundDistanceAttenuationCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->DistanceAttenuationCachedMessages, TimeMarker, PlayOrder);
+				const FSoundDistanceAttenuationMessage* FoundDistanceAttenuationCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->DistanceAttenuationCachedMessages, TimeMarker, PlayOrder);
 				if (FoundDistanceAttenuationCachedMessage)
 				{
 					CachedEntryInfos[Index].DistanceAttenuationMessage = *FoundDistanceAttenuationCachedMessage;
 				}
 
 				// LPF Freq
-				const FMixerSourceLPFFreqMessage* FoundLPFFreqCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->LPFFreqCachedMessages, TimeMarker, PlayOrder);
+				const FSoundLPFFreqMessage* FoundLPFFreqCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->LPFFreqCachedMessages, TimeMarker, PlayOrder);
 				if (FoundLPFFreqCachedMessage)
 				{
 					CachedEntryInfos[Index].LPFFreqMessage = *FoundLPFFreqCachedMessage;
 				}
 
 				// HPF Freq
-				const FMixerSourceHPFFreqMessage* FoundHPFFreqCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->HPFFreqCachedMessages, TimeMarker, PlayOrder);
+				const FSoundHPFFreqMessage* FoundHPFFreqCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->HPFFreqCachedMessages, TimeMarker, PlayOrder);
 				if (FoundHPFFreqCachedMessage)
 				{
 					CachedEntryInfos[Index].HPFFreqMessage = *FoundHPFFreqCachedMessage;
 				}
 
 				// Amplitude
-				const FMixerSourceEnvelopeMessage* FoundAmplitudeCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->AmplitudeCachedMessages, TimeMarker, PlayOrder);
+				const FSoundEnvelopeMessage* FoundAmplitudeCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->AmplitudeCachedMessages, TimeMarker, PlayOrder);
 				if (FoundAmplitudeCachedMessage)
 				{
 					CachedEntryInfos[Index].AmplitudeMessage = *FoundAmplitudeCachedMessage;
 				}
 
 				// Volume
-				const FMixerSourceVolumeMessage* FoundVolumeCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->VolumeCachedMessages, TimeMarker, PlayOrder);
+				const FSoundVolumeMessage* FoundVolumeCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->VolumeCachedMessages, TimeMarker, PlayOrder);
 				if (FoundVolumeCachedMessage)
 				{
 					CachedEntryInfos[Index].VolumeMessage = *FoundVolumeCachedMessage;
 				}
 
 				// Pitch
-				const FMixerSourcePitchMessage* FoundPitchCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->PitchCachedMessages, TimeMarker, PlayOrder);
+				const FSoundPitchMessage* FoundPitchCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->PitchCachedMessages, TimeMarker, PlayOrder);
 				if (FoundPitchCachedMessage)
 				{
 					CachedEntryInfos[Index].PitchMessage = *FoundPitchCachedMessage;
 				}
 
 				// Relative Render Cost
-				const FMixerSourceRelativeRenderCostMessage* FoundRelativeRenderCostCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->RelativeRenderCostCachedMessages, TimeMarker, PlayOrder);
+				const FSoundRelativeRenderCostMessage* FoundRelativeRenderCostCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->RelativeRenderCostCachedMessages, TimeMarker, PlayOrder);
 				if (FoundRelativeRenderCostCachedMessage)
 				{
 					CachedEntryInfos[Index].RelativeRenderCostMessage = *FoundRelativeRenderCostCachedMessage;

@@ -24,22 +24,7 @@
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(AUDIOMIXERCORE_API, Audio);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-UE_TRACE_EVENT_BEGIN(Audio, MixerSourceStart)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-	UE_TRACE_EVENT_FIELD(int32, SourceId)
-	UE_TRACE_EVENT_FIELD(uint64, ComponentId)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Audio, MixerSourceStop)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Audio, MixerSourceRelativeRenderCost)
+UE_TRACE_EVENT_BEGIN(Audio, SoundRelativeRenderCost)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
@@ -201,10 +186,6 @@ namespace Audio
 
 	FMixerSource::~FMixerSource()
 	{
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
 		FreeResources();
 	}
 
@@ -601,10 +582,6 @@ namespace Audio
 				}
 			}
 #endif
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-			FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FMixerSource::OnTraceStarted);
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 			// Pass the decompression state off to the mixer source buffer if it hasn't already done so
 			ICompressedAudioInfo* Decoder = MixerBuffer->GetDecompressionState(true);
@@ -1047,29 +1024,6 @@ namespace Audio
 				WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(MixerSourceBuffer.IsValid())), TickCount, ToCStr(LexToString(InitializationState)));
 
 			MixerSourceVoice->Play();
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-			if (bChannelEnabled && WaveInstance)
-			{
-				if (const FActiveSound* ActiveSound = WaveInstance->ActiveSound)
-				{
-					int32 TraceSourceId = INDEX_NONE;
-					if (MixerSourceVoice)
-					{
-						TraceSourceId = MixerSourceVoice->GetSourceId();
-					}
-
-					UE_TRACE_LOG(Audio, MixerSourceStart, AudioMixerChannel)
-						<< MixerSourceStart.DeviceId(MixerDevice->DeviceID)
-						<< MixerSourceStart.Timestamp(FPlatformTime::Cycles64())
-						<< MixerSourceStart.PlayOrder(WaveInstance->GetPlayOrder())
-						<< MixerSourceStart.SourceId(TraceSourceId)
-						<< MixerSourceStart.ComponentId(ActiveSound->GetAudioComponentID())
-						<< MixerSourceStart.Name(*WaveInstance->WaveData->GetPathName());
-				}
-			}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
 
 		bIsStopping = false;
@@ -1152,23 +1106,6 @@ namespace Audio
 		{
 			if (MixerSourceVoice && Playing)
 			{
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-				if (bChannelEnabled)
-				{
-					int32 TraceSourceId = INDEX_NONE;
-					if (MixerSourceVoice)
-					{
-						TraceSourceId = MixerSourceVoice->GetSourceId();
-					}
-
-					UE_TRACE_LOG(Audio, MixerSourceStop, AudioMixerChannel)
-						<< MixerSourceStop.DeviceId(MixerDevice->DeviceID)
-						<< MixerSourceStop.Timestamp(FPlatformTime::Cycles64())
-						<< MixerSourceStop.PlayOrder(WaveInstance->GetPlayOrder());
-				}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
 				MixerSourceVoice->Stop();
 			}
 
@@ -1831,12 +1768,12 @@ namespace Audio
 			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
 			if (bChannelEnabled && WaveInstance->ActiveSound != nullptr)
 			{
-				UE_TRACE_LOG(Audio, MixerSourceRelativeRenderCost, AudioMixerChannel)
-					<< MixerSourceRelativeRenderCost.DeviceId(MixerDevice->DeviceID)
-					<< MixerSourceRelativeRenderCost.Timestamp(FPlatformTime::Cycles64())
-					<< MixerSourceRelativeRenderCost.PlayOrder(WaveInstance->GetPlayOrder())
-					<< MixerSourceRelativeRenderCost.ActiveSoundPlayOrder(WaveInstance->ActiveSound->GetPlayOrder())
-					<< MixerSourceRelativeRenderCost.RelativeRenderCost(RelativeRenderCost);
+				UE_TRACE_LOG(Audio, SoundRelativeRenderCost, AudioMixerChannel)
+					<< SoundRelativeRenderCost.DeviceId(MixerDevice->DeviceID)
+					<< SoundRelativeRenderCost.Timestamp(FPlatformTime::Cycles64())
+					<< SoundRelativeRenderCost.PlayOrder(WaveInstance->GetPlayOrder())
+					<< SoundRelativeRenderCost.ActiveSoundPlayOrder(WaveInstance->ActiveSound->GetPlayOrder())
+					<< SoundRelativeRenderCost.RelativeRenderCost(RelativeRenderCost);
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
@@ -1855,34 +1792,6 @@ namespace Audio
 		}
 	}
 #endif // if ENABLE_AUDIO_DEBUG
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-	void FMixerSource::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
-	{
-		// Make sure we send mixer source data to Audio Insights if it's opened in the middle of a PIE session
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-		if (bChannelEnabled && WaveInstance)
-		{
-			if (const FActiveSound* ActiveSound = WaveInstance->ActiveSound;
-				ActiveSound && ActiveSound->IsPlayingAudio())
-			{
-				int32 TraceSourceId = INDEX_NONE;
-				if (MixerSourceVoice)
-				{
-					TraceSourceId = MixerSourceVoice->GetSourceId();
-				}
-
-				UE_TRACE_LOG(Audio, MixerSourceStart, AudioMixerChannel)
-					<< MixerSourceStart.DeviceId(MixerDevice->DeviceID)
-					<< MixerSourceStart.Timestamp(FPlatformTime::Cycles64())
-					<< MixerSourceStart.PlayOrder(WaveInstance->GetPlayOrder())
-					<< MixerSourceStart.SourceId(TraceSourceId)
-					<< MixerSourceStart.ComponentId(ActiveSound->GetAudioComponentID())
-					<< MixerSourceStart.Name(*WaveInstance->WaveData->GetPathName());
-			}
-		}
-	}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	bool FMixerSource::ComputeMonoChannelMap(Audio::FAlignedFloatBuffer& OutChannelMap)
 	{

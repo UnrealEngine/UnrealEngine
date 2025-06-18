@@ -221,7 +221,7 @@ DEFINE_STAT(STAT_AudioMixerSourceOutputBuffers);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 // Mixer Source messages
-UE_TRACE_EVENT_BEGIN(Audio, MixerSourceVolume)
+UE_TRACE_EVENT_BEGIN(Audio, SoundVolume)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
@@ -229,7 +229,7 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourceVolume)
 	UE_TRACE_EVENT_FIELD(float, Volume)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Audio, MixerSourceDistanceAttenuation)
+UE_TRACE_EVENT_BEGIN(Audio, SoundDistanceAttenuation)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
@@ -237,7 +237,7 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourceDistanceAttenuation)
 	UE_TRACE_EVENT_FIELD(float, DistanceAttenuation)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Audio, MixerSourcePitch)
+UE_TRACE_EVENT_BEGIN(Audio, SoundPitch)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
@@ -245,7 +245,7 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourcePitch)
 	UE_TRACE_EVENT_FIELD(float, Pitch)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Audio, MixerSourceFilters)
+UE_TRACE_EVENT_BEGIN(Audio, SoundSourceFilters)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
@@ -254,7 +254,7 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourceFilters)
 	UE_TRACE_EVENT_FIELD(float, HPFFrequency)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Audio, MixerSourceEnvelope)
+UE_TRACE_EVENT_BEGIN(Audio, SoundSourceEnvelope)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
@@ -2316,12 +2316,12 @@ namespace Audio
 			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
 			if (bChannelEnabled)
 			{
-				UE_TRACE_LOG(Audio, MixerSourcePitch, AudioMixerChannel)
-					<< MixerSourcePitch.DeviceId(MixerDevice->DeviceID)
-					<< MixerSourcePitch.Timestamp(FPlatformTime::Cycles64())
-					<< MixerSourcePitch.PlayOrder(SourceInfo.PlayOrder)
-					<< MixerSourcePitch.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
-					<< MixerSourcePitch.Pitch(FinalPitch);
+				UE_TRACE_LOG(Audio, SoundPitch, AudioMixerChannel)
+					<< SoundPitch.DeviceId(MixerDevice->DeviceID)
+					<< SoundPitch.Timestamp(FPlatformTime::Cycles64())
+					<< SoundPitch.PlayOrder(SourceInfo.PlayOrder)
+					<< SoundPitch.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
+					<< SoundPitch.Pitch(FinalPitch);
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
@@ -2974,19 +2974,19 @@ namespace Audio
 			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
 			if (bChannelEnabled)
 			{
-				UE_TRACE_LOG(Audio, MixerSourceVolume, AudioMixerChannel)
-					<< MixerSourceVolume.DeviceId(MixerDevice->DeviceID)
-					<< MixerSourceVolume.Timestamp(FPlatformTime::Cycles64())
-					<< MixerSourceVolume.PlayOrder(SourceInfo.PlayOrder)
-					<< MixerSourceVolume.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
-					<< MixerSourceVolume.Volume(VolumeDestination);
+				UE_TRACE_LOG(Audio, SoundVolume, AudioMixerChannel)
+					<< SoundVolume.DeviceId(MixerDevice->DeviceID)
+					<< SoundVolume.Timestamp(FPlatformTime::Cycles64())
+					<< SoundVolume.PlayOrder(SourceInfo.PlayOrder)
+					<< SoundVolume.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
+					<< SoundVolume.Volume(VolumeDestination);
 
-				UE_TRACE_LOG(Audio, MixerSourceDistanceAttenuation, AudioMixerChannel)
-					<< MixerSourceDistanceAttenuation.DeviceId(MixerDevice->DeviceID)
-					<< MixerSourceDistanceAttenuation.Timestamp(FPlatformTime::Cycles64())
-					<< MixerSourceDistanceAttenuation.PlayOrder(SourceInfo.PlayOrder)
-					<< MixerSourceDistanceAttenuation.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
-					<< MixerSourceDistanceAttenuation.DistanceAttenuation(SourceInfo.DistanceAttenuationSourceDestination);
+				UE_TRACE_LOG(Audio, SoundDistanceAttenuation, AudioMixerChannel)
+					<< SoundDistanceAttenuation.DeviceId(MixerDevice->DeviceID)
+					<< SoundDistanceAttenuation.Timestamp(FPlatformTime::Cycles64())
+					<< SoundDistanceAttenuation.PlayOrder(SourceInfo.PlayOrder)
+					<< SoundDistanceAttenuation.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
+					<< SoundDistanceAttenuation.DistanceAttenuation(SourceInfo.DistanceAttenuationSourceDestination);
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
@@ -3121,19 +3121,19 @@ namespace Audio
 					HPFFrequency = SourceInfo.HighpassModulation.GetValue();
 				}
 
-				UE_TRACE_LOG(Audio, MixerSourceFilters, AudioMixerChannel)
-					<< MixerSourceFilters.DeviceId(MixerDevice->DeviceID)
-					<< MixerSourceFilters.Timestamp(FPlatformTime::Cycles64())
-					<< MixerSourceFilters.PlayOrder(SourceInfo.PlayOrder)
-					<< MixerSourceFilters.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
-					<< MixerSourceFilters.HPFFrequency(HPFFrequency)
-					<< MixerSourceFilters.LPFFrequency(LPFFrequency);
-				UE_TRACE_LOG(Audio, MixerSourceEnvelope, AudioMixerChannel)
-					<< MixerSourceEnvelope.DeviceId(MixerDevice->DeviceID)
-					<< MixerSourceEnvelope.Timestamp(FPlatformTime::Cycles64())
-					<< MixerSourceEnvelope.PlayOrder(SourceInfo.PlayOrder)
-					<< MixerSourceEnvelope.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
-					<< MixerSourceEnvelope.Envelope(SourceInfo.SourceEnvelopeValue);
+				UE_TRACE_LOG(Audio, SoundSourceFilters, AudioMixerChannel)
+					<< SoundSourceFilters.DeviceId(MixerDevice->DeviceID)
+					<< SoundSourceFilters.Timestamp(FPlatformTime::Cycles64())
+					<< SoundSourceFilters.PlayOrder(SourceInfo.PlayOrder)
+					<< SoundSourceFilters.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
+					<< SoundSourceFilters.HPFFrequency(HPFFrequency)
+					<< SoundSourceFilters.LPFFrequency(LPFFrequency);
+				UE_TRACE_LOG(Audio, SoundSourceEnvelope, AudioMixerChannel)
+					<< SoundSourceEnvelope.DeviceId(MixerDevice->DeviceID)
+					<< SoundSourceEnvelope.Timestamp(FPlatformTime::Cycles64())
+					<< SoundSourceEnvelope.PlayOrder(SourceInfo.PlayOrder)
+					<< SoundSourceEnvelope.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
+					<< SoundSourceEnvelope.Envelope(SourceInfo.SourceEnvelopeValue);
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 

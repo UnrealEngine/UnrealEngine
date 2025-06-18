@@ -6,7 +6,6 @@
 #include "Insights/IUnrealInsightsModule.h"
 #include "ISessionServicesModule.h"
 #include "Misc/App.h"
-#include "Providers/MixerSourceTraceProvider.h"
 #include "Providers/VirtualLoopTraceProvider.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/Trace.h"

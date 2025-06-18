@@ -6,6 +6,8 @@
 
 namespace UE::Audio::Insights
 {
+	using FDataPoint = TPair<double, float>; // (Timestamp, Value)
+
 	class IDashboardDataViewEntry : public TSharedFromThis<IDashboardDataViewEntry>
 	{
 	public:

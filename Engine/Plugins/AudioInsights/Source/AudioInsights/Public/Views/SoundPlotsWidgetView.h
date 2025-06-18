@@ -2,7 +2,7 @@
 #pragma once
 
 #include "AudioInsightsDataSource.h"
-#include "Messages/MixerSourceTraceMessages.h"
+#include "DSP/Dsp.h"
 #include "Templates/Function.h"
 #include "Views/SAudioCurveView.h"
 

@@ -4,7 +4,6 @@
 #include "AudioDefines.h"
 #include "DSP/Dsp.h"
 #include "Messages/AnalyzerMessageQueue.h"
-#include "Messages/MixerSourceTraceMessages.h"
 #include "Trace/Analyzer.h"
 #include "UObject/SoftObjectPath.h"
 #include "Views/TreeDashboardViewFactory.h"
@@ -40,6 +39,19 @@ namespace UE::Audio::Insights
 		double Timestamp = 0.0;
 	};
 
+	struct FSoundParameterMessage : public FSoundMessageBase
+	{
+		FSoundParameterMessage() = default;
+
+		FSoundParameterMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSoundMessageBase(InContext)
+		{
+			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
+		}
+
+		uint32 ActiveSoundPlayOrder = INDEX_NONE;
+	};
+
 	struct FSoundStartMessage : public FSoundMessageBase
 	{
 		FSoundStartMessage() = default;
@@ -68,31 +80,29 @@ namespace UE::Audio::Insights
 
 	using FSoundStopMessage = FSoundMessageBase;
 
-	struct FSoundPriorityMessage : public FMixerSourceParameterMessage
-	{
-		FSoundPriorityMessage() = default;
-		FSoundPriorityMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FMixerSourceParameterMessage(InContext)
-		{
-			Priority = InContext.EventData.GetValue<float>("Priority");
-		}
-
-		float Priority = 0.0f;
+#define DEFINE_SOUND_PARAM_MESSAGE(ClassName, SuperClassName, ParamName, Type, Default)	\
+	struct ClassName : public SuperClassName													\
+	{																							\
+		ClassName() = default;																	\
+		ClassName(const Trace::IAnalyzer::FOnEventContext& InContext)							\
+			: SuperClassName(InContext)															\
+		{																						\
+			const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;				\
+			ParamName = EventData.GetValue<Type>(#ParamName);									\
+		}																						\
+		Type ParamName = Default;																\
 	};
 
-	struct FSoundDistanceMessage : public FMixerSourceParameterMessage
-	{
-		FSoundDistanceMessage() = default;
-		FSoundDistanceMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FMixerSourceParameterMessage(InContext)
-		{
-			Distance = InContext.EventData.GetValue<float>("Distance");
-		}
-
-		float Distance = 0.0f;
-	};
-
-
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundPriorityMessage, FSoundParameterMessage, Priority, float, 0.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundDistanceMessage, FSoundParameterMessage, Distance, float, 0.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundDistanceAttenuationMessage, FSoundParameterMessage, DistanceAttenuation, float, 1.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundHPFFreqMessage, FSoundParameterMessage, HPFFrequency, float, MIN_FILTER_FREQUENCY)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundLPFFreqMessage, FSoundParameterMessage, LPFFrequency, float, MAX_FILTER_FREQUENCY)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundEnvelopeMessage, FSoundParameterMessage, Envelope, float, 0.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundPitchMessage, FSoundParameterMessage, Pitch, float, 1.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundVolumeMessage, FSoundParameterMessage, Volume, float, 1.0f)
+	DEFINE_SOUND_PARAM_MESSAGE(FSoundRelativeRenderCostMessage, FSoundParameterMessage, RelativeRenderCost, float, 0.0f)
+#undef DEFINE_SOUND_PARAM_MESSAGE
 
 	// Trace message queues
 	class FSoundMessages
@@ -102,13 +112,13 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<FSoundWaveStartMessage> SoundWaveStartMessages{ 0.1 };
 		TAnalyzerMessageQueue<FSoundPriorityMessage> PriorityMessages{ 0.1 };
 		TAnalyzerMessageQueue<FSoundDistanceMessage> DistanceMessages { 0.1 };
-		TAnalyzerMessageQueue<FMixerSourceDistanceAttenuationMessage> DistanceAttenuationMessages { 0.1 };
-		TAnalyzerMessageQueue<FMixerSourceHPFFreqMessage> HPFFreqMessages{ 0.1 };
-		TAnalyzerMessageQueue<FMixerSourceLPFFreqMessage> LPFFreqMessages{ 0.1 };
-		TAnalyzerMessageQueue<FMixerSourceEnvelopeMessage> AmplitudeMessages { 0.1 };
-		TAnalyzerMessageQueue<FMixerSourceVolumeMessage> VolumeMessages { 0.1 };
-		TAnalyzerMessageQueue<FMixerSourcePitchMessage> PitchMessages { 0.1 };
-		TAnalyzerMessageQueue<FMixerSourceRelativeRenderCostMessage> RelativeRenderCostMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSoundDistanceAttenuationMessage> DistanceAttenuationMessages { 0.1 };
+		TAnalyzerMessageQueue<FSoundHPFFreqMessage> HPFFreqMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSoundLPFFreqMessage> LPFFreqMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSoundEnvelopeMessage> AmplitudeMessages { 0.1 };
+		TAnalyzerMessageQueue<FSoundVolumeMessage> VolumeMessages { 0.1 };
+		TAnalyzerMessageQueue<FSoundPitchMessage> PitchMessages { 0.1 };
+		TAnalyzerMessageQueue<FSoundRelativeRenderCostMessage> RelativeRenderCostMessages{ 0.1 };
 		TAnalyzerMessageQueue<FSoundStopMessage> StopMessages { 0.1 };
 	};
 
@@ -136,13 +146,13 @@ namespace UE::Audio::Insights
 		TraceServices::TPagedArray<FSoundWaveStartMessage> SoundWaveStartCachedMessages;
 		TraceServices::TPagedArray<FSoundPriorityMessage> PriorityCachedMessages;
 		TraceServices::TPagedArray<FSoundDistanceMessage> DistanceCachedMessages;
-		TraceServices::TPagedArray<FMixerSourceDistanceAttenuationMessage> DistanceAttenuationCachedMessages;
-		TraceServices::TPagedArray<FMixerSourceHPFFreqMessage> HPFFreqCachedMessages;
-		TraceServices::TPagedArray<FMixerSourceLPFFreqMessage> LPFFreqCachedMessages;
-		TraceServices::TPagedArray<FMixerSourceEnvelopeMessage> AmplitudeCachedMessages;
-		TraceServices::TPagedArray<FMixerSourceVolumeMessage> VolumeCachedMessages;
-		TraceServices::TPagedArray<FMixerSourcePitchMessage> PitchCachedMessages;
-		TraceServices::TPagedArray<FMixerSourceRelativeRenderCostMessage> RelativeRenderCostCachedMessages;
+		TraceServices::TPagedArray<FSoundDistanceAttenuationMessage> DistanceAttenuationCachedMessages;
+		TraceServices::TPagedArray<FSoundHPFFreqMessage> HPFFreqCachedMessages;
+		TraceServices::TPagedArray<FSoundLPFFreqMessage> LPFFreqCachedMessages;
+		TraceServices::TPagedArray<FSoundEnvelopeMessage> AmplitudeCachedMessages;
+		TraceServices::TPagedArray<FSoundVolumeMessage> VolumeCachedMessages;
+		TraceServices::TPagedArray<FSoundPitchMessage> PitchCachedMessages;
+		TraceServices::TPagedArray<FSoundRelativeRenderCostMessage> RelativeRenderCostCachedMessages;
 		TraceServices::TPagedArray<FSoundStopMessage> StopCachedMessages;
 	};
 #endif // !WITH_EDITOR

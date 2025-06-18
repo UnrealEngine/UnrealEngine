@@ -7,7 +7,6 @@
 #include "IAudioInsightsEditorModule.h"
 #include "Templates/SharedPointer.h"
 #include "Views/DashboardViewFactory.h"
-#include "Views/MixerSourceMuteSoloFilter.h"
 #include "Views/VirtualLoopsDebugDraw.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -46,6 +45,5 @@ namespace UE::Audio::Insights
 		TSharedPtr<FEditorDashboardFactory> DashboardFactory;
 		
 		FVirtualLoopsDebugDraw VirtualLoopsDebugDraw;
-		FMuteSoloFilter MuteSoloFilter;
 	};
 } // namespace UE::Audio::Insights
