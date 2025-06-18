@@ -54,6 +54,7 @@ uint64 FMetalQueryBuffer::GetResult(uint32 Offset)
 {
 	uint64 Result = 0;
 	
+	check(Buffer.IsValid());
 	if(Buffer.IsValid())
 	{
 		MTL_SCOPED_AUTORELEASE_POOL;
@@ -92,7 +93,7 @@ FMetalQueryBufferPool::~FMetalQueryBufferPool()
 void FMetalQueryBufferPool::Allocate(FMetalQueryResult& NewQuery)
 {
 	check(IsValidRef(CurrentBuffer));
-	FMetalQueryBuffer* QB = CurrentBuffer.GetReference();
+	FMetalQueryBufferRef QB = CurrentBuffer;
 
 	uint32 Offset = Align(QB->WriteOffset, EQueryBufferAlignment);
 	uint32 End = Align(Offset + EQueryResultMaxSize, EQueryBufferAlignment);
@@ -105,7 +106,7 @@ void FMetalQueryBufferPool::Allocate(FMetalQueryResult& NewQuery)
 	}
 }
 
-FMetalQueryBuffer* FMetalQueryBufferPool::AcquireQueryBuffer(uint32_t NumOcclusionQueries)
+FMetalQueryBufferRef FMetalQueryBufferPool::AcquireQueryBuffer(uint32_t NumOcclusionQueries)
 {
 	uint32_t RequiredSize = NumOcclusionQueries * EQueryResultMaxSize;
 	
@@ -160,21 +161,22 @@ FMetalQueryBuffer* FMetalQueryBufferPool::AcquireQueryBuffer(uint32_t NumOcclusi
 	check(Buffer);
 	
 	CurrentBuffer = new FMetalQueryBuffer(this, MoveTemp(Buffer));
-	return CurrentBuffer.GetReference();
+	return CurrentBuffer;
 }
 
-FMetalQueryBuffer* FMetalQueryBufferPool::GetCurrentQueryBuffer()
+FMetalQueryBufferRef FMetalQueryBufferPool::GetCurrentQueryBuffer()
 {
-	return CurrentBuffer.GetReference();
+	return CurrentBuffer;
 }
 
 void FMetalQueryBufferPool::ReleaseCurrentQueryBuffer()
 {
 	if (IsValidRef(CurrentBuffer) && (CurrentBuffer->WriteOffset > 0))
 	{
+		// Keep a reference of this until we know the GPU is finished.
 		FMetalDynamicRHI::Get().DeferredDelete([InBuffer = MoveTemp(CurrentBuffer)]() mutable
 		{
-			InBuffer.SafeRelease();
+			InBuffer = nullptr;
 		});
 	}
 }
@@ -305,7 +307,6 @@ FMetalRHIRenderQuery::FMetalRHIRenderQuery(FMetalDevice& MetalDevice, ERenderQue
 
 FMetalRHIRenderQuery::~FMetalRHIRenderQuery()
 {
-	Buffer.SourceBuffer.SafeRelease();
 	Buffer.Offset = 0;
 }
 
@@ -326,7 +327,7 @@ void FMetalRHIRenderQuery::End_TopOfPipe()
 
 void FMetalRHIRenderQuery::Begin(FMetalRHICommandContext* Context)
 {
-	Buffer.SourceBuffer.SafeRelease();
+	Buffer.SourceBuffer = nullptr;
 	Buffer.Offset = 0;
 
 	Result = 0;
@@ -338,6 +339,10 @@ void FMetalRHIRenderQuery::Begin(FMetalRHICommandContext* Context)
 		{
 			// allocate our space in the current buffer
 			Context->GetQueryBufferPool()->Allocate(Buffer);
+
+			// AddRef to ensure that the object isn't freed until after the results are sampled
+			AddRef();
+
 			Buffer.bCompleted = false;
 
 			if ((GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5) && Device.SupportsFeature(EMetalFeaturesCountingQueries))
@@ -378,14 +383,13 @@ void FMetalRHIRenderQuery::End(FMetalRHICommandContext* Context)
 			AddRef();
 
 			// Reset the result availability state
-			Buffer.SourceBuffer.SafeRelease();
+			Buffer.SourceBuffer = nullptr;
 			Buffer.Offset = 0;
 			Buffer.bCompleted = false;
 			Result = 0;
 			bAvailable = false;
 			
 			CommandBuffer = Context->GetCurrentCommandBuffer();
-			
 			CommandBuffer->TimestampQueries.Add(this);
             
 			break;
@@ -396,6 +400,15 @@ void FMetalRHIRenderQuery::End(FMetalRHICommandContext* Context)
 			break;
 		}
 	}
+}
+
+void FMetalRHIRenderQuery::SampleOcclusionResult()
+{
+	checkSlow(Type == RQT_Occlusion);
+	Result = Buffer.GetResult();
+
+	// Now we have sampled the occlusion release the reference to this
+	Release();
 }
 
 bool FMetalRHIRenderQuery::GetResult(uint64& OutNumPixels, bool bWait, uint32 GPUIndex)

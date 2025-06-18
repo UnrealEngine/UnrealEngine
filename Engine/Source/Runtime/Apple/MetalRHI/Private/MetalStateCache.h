@@ -9,10 +9,10 @@
 #include "MetalState.h"
 #include "MetalUniformBuffer.h"
 #include "Shaders/MetalShaderParameterCache.h"
+#include "MetalRHIRenderQuery.h"
 
 class FMetalGraphicsPipelineState;
 class FMetalComputeShader;
-class FMetalQueryBuffer;
 class FMetalDevice;
 
 enum EMetalPipelineFlags
@@ -54,7 +54,7 @@ public:
 	void SetBlendFactor(FLinearColor const& InBlendFactor);
 	void SetStencilRef(uint32 const InStencilRef);
 	void SetComputeShader(FMetalComputeShader* InComputeShader);
-	bool SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTargets, FMetalQueryBuffer* QueryBuffer);
+	bool SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTargets, FMetalQueryBufferRef QueryBuffer);
 	void InvalidateRenderTargets(void);
 	void SetRenderTargetsActive(bool const bActive);
 	void SetViewport(const MTL::Viewport& InViewport);
@@ -158,7 +158,7 @@ public:
 	void CommitRenderResources(FMetalCommandEncoder* Raster);
 	void CommitComputeResources(FMetalCommandEncoder* Compute);
 	void CommitResourceTable(EMetalShaderStages const Frequency, MTL::FunctionType const Type, FMetalCommandEncoder& CommandEncoder);
-	void StartRenderPass(const FRHIRenderPassInfo& Info, FMetalQueryBuffer* QueryBuffer, MTL::RenderPassDescriptor* InDesc, bool bInIsParallelContext);
+	void StartRenderPass(const FRHIRenderPassInfo& Info, FMetalQueryBufferRef QueryBuffer, MTL::RenderPassDescriptor* InDesc, bool bInIsParallelContext);
 	void EndRenderPass();
 	
 	FMetalShaderParameterCache& GetShaderParameters(EMetalShaderStages const Stage) { return ShaderParameters[Stage]; }
@@ -176,7 +176,7 @@ public:
 	const MTL::Viewport& GetViewport(uint32 const Index) const { check(Index < ML_MaxViewports); return Viewport[Index]; }
 	uint32 GetVertexBufferSize(uint32 const Index);
 	uint32 GetRenderTargetArraySize() const { return RenderTargetArraySize; }
-	FMetalQueryBuffer* GetVisibilityResultsBuffer() const { return VisibilityResults; }
+	FMetalQueryBufferRef GetVisibilityResultsBuffer() const { return VisibilityResults; }
 	bool NeedsToSetRenderTarget(const FRHIRenderPassInfo& RenderPassInfo);
 	bool HasValidDepthStencilSurface() const { return IsValidRef(DepthStencilSurface); }
 
@@ -315,7 +315,7 @@ private:
 	TStaticArray<TSet<MTL::Resource*>, EMetalShaderStages::Num> ROResourcesByStage;
 #endif
 
-	FMetalQueryBuffer* VisibilityResults;
+	FMetalQueryBufferRef VisibilityResults;
     MTL::VisibilityResultMode VisibilityMode;
 	NS::UInteger VisibilityOffset;
 	NS::UInteger VisibilityWritten;

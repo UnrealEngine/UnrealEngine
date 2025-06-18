@@ -845,7 +845,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 			{
 				for (FMetalRHIRenderQuery* OcclusionQuery : Payload->BatchedObjects.OcclusionQueries)
 				{
-					OcclusionQuery->Result = OcclusionQuery->Buffer.GetResult();
+					OcclusionQuery->SampleOcclusionResult();
 				}
 				
 				for (FMetalRHIRenderQuery* TimestampQuery : Payload->BatchedObjects.TimestampQueries)

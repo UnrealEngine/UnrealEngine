@@ -259,7 +259,7 @@ void FMetalRHICommandContext::RHIBeginParallelRenderPass(TSharedPtr<FRHIParallel
 	StateCache.SetStateDirty();
 	StateCache.SetRenderTargetsActive(true);
 	
-	FMetalQueryBuffer* VisBuffer = nullptr;
+	FMetalQueryBufferRef VisBuffer = nullptr;
 	if(RenderPassInfo.NumOcclusionQueries > 0)
 	{
 		VisBuffer = QueryBuffer->AcquireQueryBuffer(RenderPassInfo.NumOcclusionQueries);
@@ -340,7 +340,7 @@ void FMetalRHICommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInf
 	StateCache.SetStateDirty();
 	StateCache.SetRenderTargetsActive(true);
 	
-	FMetalQueryBuffer* VisBuffer = nullptr;
+	FMetalQueryBufferRef VisBuffer = nullptr;
 	if(InInfo.NumOcclusionQueries > 0)
 	{
 		VisBuffer = QueryBuffer->AcquireQueryBuffer(InInfo.NumOcclusionQueries);

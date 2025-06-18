@@ -40,6 +40,7 @@ public:
 	uint32 WriteOffset;
 };
 
+typedef TRefCountPtr<FMetalQueryBuffer> FMetalQueryBufferRef;
 
 //------------------------------------------------------------------------------
 
@@ -63,14 +64,14 @@ public:
 
 	void Allocate(FMetalQueryResult& NewQuery);
 	
-	FMetalQueryBuffer* AcquireQueryBuffer(uint32_t NumOcclusionQueries);
-	FMetalQueryBuffer* GetCurrentQueryBuffer();
+	FMetalQueryBufferRef AcquireQueryBuffer(uint32_t NumOcclusionQueries);
+	FMetalQueryBufferRef GetCurrentQueryBuffer();
 	void ReleaseCurrentQueryBuffer();
 	void ReleaseQueryBuffer(FMetalBufferPtr Buffer);
 
 	uint32_t BufferSize = 0;
 	
-	TRefCountPtr<FMetalQueryBuffer> CurrentBuffer;
+	FMetalQueryBufferRef CurrentBuffer;
 	TArray<FMetalBufferPtr> Buffers;
 	FMetalDevice& Device;
 };
@@ -90,7 +91,7 @@ public:
 	void Reset();
 	uint64 GetResult();
 
-	TRefCountPtr<FMetalQueryBuffer> SourceBuffer = nullptr;
+	FMetalQueryBufferRef SourceBuffer = nullptr;
 	uint32 Offset = 0;
 	bool bCompleted = false;
 	bool bBatchFence = false;
@@ -100,7 +101,6 @@ public:
 //------------------------------------------------------------------------------
 
 #pragma mark - Metal RHI Render Query Class -
-
 
 class FMetalRHIRenderQuery : public FRHIRenderQuery
 {
@@ -122,6 +122,11 @@ public:
 	 */
 	void End(FMetalRHICommandContext* Context);
 
+	/**
+	 * Samples the occlusion result on the submission thread
+	 */
+	void SampleOcclusionResult();
+	
 	/**
 	 * Get the query result
 	 */
