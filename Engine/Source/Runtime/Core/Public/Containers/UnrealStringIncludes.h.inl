@@ -26,6 +26,7 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/UnrealTemplate.h"
 #include "Math/NumericLimits.h"
+#include "Concepts/Arithmetic.h"
 #include "Containers/Array.h"
 #include "Misc/CString.h"
 #include "Misc/Crc.h"

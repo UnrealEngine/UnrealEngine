@@ -213,54 +213,6 @@ struct TTypeToString
 	}
 };
 
-/** Parse a string into this type, returning whether it was successful */
-/** Specialization for arithmetic types */
-template <
-	typename T,
-	typename CharType
-	UE_REQUIRES(std::is_arithmetic_v<T>)
->
-bool LexTryParseString(T& OutValue, const CharType* Buffer)
-{
-	if (Buffer[0] == '\0')
-	{
-		OutValue = 0;
-		return false;
-	}
-
-	LexFromString(OutValue, Buffer);
-	if (OutValue == 0 && FMath::IsFinite((float)OutValue)) //@TODO:FLOATPRECISION: ? huh ?
-	{
-		bool bSawZero = false;
-		CharType C = *Buffer;
-		while (C != CHARTEXT(CharType, '\0') && (C == CHARTEXT(CharType, '+') || C == CHARTEXT(CharType, '-') || TChar<CharType>::IsWhitespace(C)))
-		{
-			C = *(++Buffer);
-		}
-
-		while (C != CHARTEXT(CharType, '\0') && !TChar<CharType>::IsWhitespace(C) && (std::is_floating_point_v<T> || C != CHARTEXT(CharType, '.')))
-		{
-			bSawZero = bSawZero || (C == CHARTEXT(CharType, '0'));
-			if (!bSawZero && C != CHARTEXT(CharType, '.'))
-			{
-				return false;
-			}
-
-			C = *(++Buffer);
-		}
-		return bSawZero;
-	}
-
-	return true;
-}
-
-/** Try and parse a bool - always returns true */
-template <typename CharType>
-inline bool LexTryParseString(bool& OutValue, const CharType* Buffer)
-{
-	LexFromString(OutValue, Buffer);
-	return true;
-}
 
 template<typename T>
 struct TTypeFromString

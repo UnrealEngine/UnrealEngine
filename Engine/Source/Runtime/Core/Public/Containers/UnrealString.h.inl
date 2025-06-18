@@ -2431,6 +2431,49 @@ inline void LexFromString(double& OutValue, 			const UE_STRING_CHARTYPE* Buffer)
 inline void LexFromString(bool& OutValue, 				const UE_STRING_CHARTYPE* Buffer)	{	OutValue = TCString<UE_STRING_CHARTYPE>::ToBool(Buffer);	}
 inline void LexFromString(UE_STRING_CLASS& OutValue,	const UE_STRING_CHARTYPE* Buffer)	{	OutValue = Buffer;						}
 
+/** Parse a string into this type, returning whether it was successful */
+/** Specialization for arithmetic types */
+template <UE::CArithmetic T>
+bool LexTryParseString(T& OutValue, const UE_STRING_CHARTYPE* Buffer)
+{
+	if (Buffer[0] == '\0')
+	{
+		OutValue = 0;
+		return false;
+	}
+
+	LexFromString(OutValue, Buffer);
+	if (OutValue == 0 && FMath::IsFinite((float)OutValue)) //@TODO:FLOATPRECISION: ? huh ?
+	{
+		bool bSawZero = false;
+		UE_STRING_CHARTYPE C = *Buffer;
+		while (C != CHARTEXT(UE_STRING_CHARTYPE, '\0') && (C == CHARTEXT(UE_STRING_CHARTYPE, '+') || C == CHARTEXT(UE_STRING_CHARTYPE, '-') || TChar<UE_STRING_CHARTYPE>::IsWhitespace(C)))
+		{
+			C = *(++Buffer);
+		}
+
+		while (C != CHARTEXT(UE_STRING_CHARTYPE, '\0') && !TChar<UE_STRING_CHARTYPE>::IsWhitespace(C) && (std::is_floating_point_v<T> || C != CHARTEXT(UE_STRING_CHARTYPE, '.')))
+		{
+			bSawZero = bSawZero || (C == CHARTEXT(UE_STRING_CHARTYPE, '0'));
+			if (!bSawZero && C != CHARTEXT(UE_STRING_CHARTYPE, '.'))
+			{
+				return false;
+			}
+
+			C = *(++Buffer);
+		}
+		return bSawZero;
+	}
+
+	return true;
+}
+
+/** Try and parse a bool - always returns true */
+inline bool LexTryParseString(bool& OutValue, const UE_STRING_CHARTYPE* Buffer)
+{
+	LexFromString(OutValue, Buffer);
+	return true;
+}
 template <typename StringType = FString>
 [[nodiscard]] FORCEINLINE StringType LexToString(UE_STRING_CLASS&& Str)
 {
