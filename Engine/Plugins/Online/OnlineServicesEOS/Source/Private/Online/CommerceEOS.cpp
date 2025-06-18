@@ -396,6 +396,8 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 			TArray<FEntitlement>& Entitlements = CachedEntitlements.FindOrAdd(Op.GetParams().LocalAccountId, TArray<FEntitlement>());
 			Entitlements.Reset(Count);
 
+			UE_LOG(LogOnlineServices, VeryVerbose, TEXT("Entitlements Count: %d"), Count);
+
 			EOS_Ecom_CopyEntitlementByIndexOptions CopyOptions = { };
 			CopyOptions.ApiVersion = 1;
 			UE_EOS_CHECK_API_MISMATCH(EOS_ECOM_COPYENTITLEMENTBYINDEX_API_LATEST, 1);
@@ -404,6 +406,8 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 			for (uint32 Index = 0; Index < Count; Index++)
 			{
 				CopyOptions.EntitlementIndex = Index;
+
+				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("	Entitlement %d:"), Index);
 
 				EOS_Ecom_Entitlement* EosEntitlement = nullptr;
 				EOS_EResult CopyResult = EOS_Ecom_CopyEntitlementByIndex(EcomHandle, &CopyOptions, &EosEntitlement);
@@ -417,7 +421,65 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 				FEntitlement& Entitlement = Entitlements.Emplace_GetRef();
 				EOSEntitlementToOssEntitlement(Entitlement, EosEntitlement);
 
+				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("		Entitlement Id: %s"), *Entitlement.EntitlementId);
+				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("		Product Id: %s"), *Entitlement.ProductId);
+
 				EOS_Ecom_Entitlement_Release(EosEntitlement);
+			}
+		})
+		.Then([this](TOnlineAsyncOp<FCommerceQueryEntitlements>& Op, TPromise<const EOS_Ecom_QueryOwnershipBySandboxIdsCallbackInfo*>&& Promise)
+		{
+			const FCommerceQueryEntitlements::Params& Params = Op.GetParams();
+
+			EOS_Ecom_QueryOwnershipBySandboxIdsOptions Options = {};
+			Options.ApiVersion = 1;
+			UE_EOS_CHECK_API_MISMATCH(EOS_ECOM_QUERYOWNERSHIPBYSANDBOXIDSOPTIONS_API_LATEST, 1);
+			Options.LocalUserId = GetEpicAccountIdChecked(Params.LocalAccountId);
+			Options.SandboxIdsCount = 1;
+
+			IEOSSDKManager* Manager = IEOSSDKManager::Get();
+			const FString& PlatformConfigName = StaticCast<FOnlineServicesEpicCommon*>(&Services)->GetEOSPlatformHandle()->GetConfigName();
+			const FEOSSDKPlatformConfig* Config = Manager ? Manager->GetPlatformConfig(PlatformConfigName) : nullptr;
+
+			const FTCHARToUTF8& Converter = FTCHARToUTF8(*Config->SandboxId);
+			const char* SandboxId = Converter.Get();
+			Options.SandboxIds = &SandboxId;
+			
+			EOS_Async(EOS_Ecom_QueryOwnershipBySandboxIds, EcomHandle, Options, MoveTemp(Promise));
+		})
+		.Then([this](TOnlineAsyncOp<FCommerceQueryEntitlements>& Op, const EOS_Ecom_QueryOwnershipBySandboxIdsCallbackInfo* Data)
+		{
+			const EOS_EResult Result = Data->ResultCode;
+			if (Result != EOS_EResult::EOS_Success)
+			{
+				UE_LOG(LogOnlineServices, Error, TEXT("EOS_Ecom_QueryOwnership: failed with error (%s)"), *LexToString(Data->ResultCode));
+				Op.SetError(Errors::FromEOSResult(Result));
+				return;
+			}
+
+			const FCommerceQueryEntitlements::Params& Params = Op.GetParams();
+			
+			TArray<FEntitlement>& Entitlements = CachedEntitlements.FindOrAdd(Params.LocalAccountId, TArray<FEntitlement>());
+			
+			UE_LOG(LogOnlineServices, VeryVerbose, TEXT("Sandbox Id Ownership Count: %d"), Data->SandboxIdItemOwnershipsCount);
+
+			for (const EOS_Ecom_SandboxIdItemOwnership& SandboxOwnershipEntry : TArrayView<const EOS_Ecom_SandboxIdItemOwnership>(Data->SandboxIdItemOwnerships, Data->SandboxIdItemOwnershipsCount))
+			{
+				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("	Sandbox Id: %hs"), SandboxOwnershipEntry.SandboxId);
+				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("	Ownership Count: %d"), SandboxOwnershipEntry.OwnedCatalogItemIdsCount);
+
+				for (uint32_t CatalogItemIndex = 0; CatalogItemIndex < SandboxOwnershipEntry.OwnedCatalogItemIdsCount; CatalogItemIndex++)
+				{
+					const EOS_Ecom_CatalogItemId& CatalogItemId = SandboxOwnershipEntry.OwnedCatalogItemIds[CatalogItemIndex];
+
+					FEntitlement& Entitlement = Entitlements.Emplace_GetRef();
+					Entitlement.bRedeemed = true;
+					Entitlement.ProductId = FString(CatalogItemId);
+					Entitlement.Quantity = 1;
+
+					UE_LOG(LogOnlineServices, VeryVerbose, TEXT("		Catalog Item %d"), CatalogItemIndex);
+					UE_LOG(LogOnlineServices, VeryVerbose, TEXT("			Catalog Item Id: %hs"), CatalogItemId);
+				}
 			}
 
 			Op.SetResult({});
