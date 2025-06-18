@@ -175,6 +175,7 @@ private:
 #if WITH_EDITOR
 	/** Callback for whenever any blueprint components are reinstanced */
 	void OnObjectsReplacedCallback(const TMap<UObject*, UObject*>& ReplacementsMap);
+	void OnObjectsReplacedInternal(const TMap<UObject*, UObject*>& ReplacementsMap);
 
 #endif
 
