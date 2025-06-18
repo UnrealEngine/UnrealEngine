@@ -408,6 +408,20 @@ private:
 -----------------------------------------------------------------------------*/
 enum class EStructStateFlags : uint16;
 
+/** Provides more explicit control over if a property is added to PostConstruct & Destructor collections */
+enum class EStructPropertyLinkFlags : uint8
+{
+	/** Property should not be added to any link lists */
+	None = 0,
+
+	/** If set, add the property to the post constructor link list */
+	LinkPostConstruct = 1 << 0,
+
+	/** If set, add the property to the destructor link list */
+	LinkDestructor = 1 << 1,
+};
+ENUM_CLASS_FLAGS(EStructPropertyLinkFlags)
+
 /**
  * Base class for all UObject types that contain fields.
  */
@@ -3380,6 +3394,7 @@ public:
 	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 	COREUOBJECT_API virtual void SetSuperStruct(UStruct* NewSuperStruct) override;
 	COREUOBJECT_API virtual bool IsStructTrashed() const override;
+	UE_INTERNAL COREUOBJECT_API virtual EStructPropertyLinkFlags GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const;
 	// End of UStruct interface.
 
 #if WITH_EDITORONLY_DATA
