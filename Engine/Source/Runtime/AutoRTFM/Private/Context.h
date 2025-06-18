@@ -89,12 +89,6 @@ public:
 	inline EContextStatus GetStatus() const { return CurrentThreadId == FThreadID::GetCurrent() ? Status : EContextStatus::Idle; }
 	[[noreturn]] void Throw();
 
-	// Returns the starting stack address of the innermost call to Closed(), or
-	// nullptr if there is no call to Closed. Used to assert that a stack memory
-	// write is safe to record.
-	// See FTransaction::ShouldRecordWrite()
-	inline const void* GetClosedStackAddress() const { return ClosedStackAddress; }
-
 	inline FOpenHashThrottler& GetOpenHashThrottler() { return OpenHashThrottler; }
 
 	void DumpState() const;
@@ -171,7 +165,6 @@ private:
 	FCallNest* CurrentNest{nullptr};
 
     FStackRange Stack;
-	void* ClosedStackAddress = nullptr;
     EContextStatus Status{EContextStatus::Idle};
 	FThreadID CurrentThreadId;
 	uint32_t StackLocalInitializerDepth = 0;

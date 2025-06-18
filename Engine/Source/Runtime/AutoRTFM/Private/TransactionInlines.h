@@ -53,49 +53,12 @@ UE_AUTORTFM_FORCEINLINE bool FTransaction::IsOnStack(const void* LogicalAddress)
 
 UE_AUTORTFM_FORCEINLINE bool FTransaction::ShouldRecordWrite(void* LogicalAddress) const
 {
-    // We cannot record writes to stack memory used within the transaction, as
-    // undoing the writes may corrupt stack memory that has been unwound or
-    // is now being used for a different variable from the one the write was
-    // made.
-    if (!IsOnStack(LogicalAddress))
-    {
-        return true;
-    }
-
-    // Writes to the stack under a scoped-transaction can be safely ignored,
-    // because the values on the stack are not visible outside of the scope of
-    // the transaction. In other words, if a scoped-transaction aborts that
-    // memory will cease to be meaningful anyway.
-
-    // Non-scoped transactions, as the name implies, do not impose a lexical
-    // scope that encompasses the transaction. Instead a non-scoped transaction
-    // is started with a call to StartTransaction() and ended with a call to
-    // either AbortTransaction() or CommitTransaction(). Unlike a
-    // scoped transaction, there's no precise stack range for a non-scoped
-    // transaction, as the scope can freely grow or shrink between the calls to
-    // [Start|Abort|Commit]Transaction() and any recorded writes. The only
-    // guarantee we have is that a non-scoped transaction cannot shrink past the
-    // outer scoped transaction. For this reason, non-scoped transactions
-    // adopt the stack range of the outer transaction, as this is guaranteed
-    // to encompass the non-scoped transaction's scope range.
-
-    // For non-scoped transactions, we assert that we're not writing to a
-    // memory address that's in the transaction's stack range as this cannot be
-    // safely undone, and stack variables may be visible once the transaction is
-    // aborted. We make an exception for stack variables declared within the
-    // scope of a Close(), as writing to these stack variables can be safely
-    // ignored (they have the same constrained visibility as stack variables in
-    // a scoped transaction).
-
-    // Hitting this assert?
-    // Consider moving the variable being written to an inner scoped
-    // transaction, or move the variable outside of the nearest parent
-    // scoped-transaction.
-    AUTORTFM_ASSERT(bIsStackScoped || LogicalAddress < FContext::Get()->GetClosedStackAddress());
-
-    return false;
+	// We cannot record writes to stack memory used within the transaction, as
+	// undoing the writes may corrupt stack memory that has been unwound or
+	// is now being used for a different variable from the one the write was
+	// made.
+	return !IsOnStack(LogicalAddress);
 }
-
 
 AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE
 void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemoryValidation /* = false */)

@@ -221,8 +221,6 @@ bool FContext::IsAborting() const
 
 EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg)
 {
-	TScopedGuard<void*> ClosedStackAddressGuard(ClosedStackAddress, &ClosedStackAddressGuard);
-
 	FTransaction* const Transaction = GetCurrentTransaction();
 	AUTORTFM_ASSERT(Transaction != nullptr);
 	AUTORTFM_ASSERT(FTransaction::EState::OpenActive == Transaction->State());
