@@ -437,13 +437,16 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 			Options.LocalUserId = GetEpicAccountIdChecked(Params.LocalAccountId);
 			Options.SandboxIdsCount = 1;
 
-			IEOSSDKManager* Manager = IEOSSDKManager::Get();
-			const FString& PlatformConfigName = StaticCast<FOnlineServicesEpicCommon*>(&Services)->GetEOSPlatformHandle()->GetConfigName();
-			const FEOSSDKPlatformConfig* Config = Manager ? Manager->GetPlatformConfig(PlatformConfigName) : nullptr;
-
-			const FTCHARToUTF8& Converter = FTCHARToUTF8(*Config->SandboxId);
-			const char* SandboxId = Converter.Get();
-			Options.SandboxIds = &SandboxId;
+			if (IEOSSDKManager* Manager = IEOSSDKManager::Get())
+			{
+				const FString& PlatformConfigName = StaticCast<FOnlineServicesEpicCommon*>(&Services)->GetEOSPlatformHandle()->GetConfigName();
+				if (const FEOSSDKPlatformConfig* Config = Manager->GetPlatformConfig(PlatformConfigName))
+				{
+					const FTCHARToUTF8& Converter = FTCHARToUTF8(*Config->SandboxId);
+					const char* SandboxId = Converter.Get();
+					Options.SandboxIds = &SandboxId;
+				}
+			}
 			
 			EOS_Async(EOS_Ecom_QueryOwnershipBySandboxIds, EcomHandle, Options, MoveTemp(Promise));
 		})

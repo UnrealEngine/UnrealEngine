@@ -379,13 +379,16 @@ void FOnlineStoreEOS::QueryReceipts(const FUniqueNetId& UserId, bool bRestoreRec
 		Options.LocalUserId = Data->LocalUserId;
 		Options.SandboxIdsCount = 1;
 
-		IEOSSDKManager* Manager = IEOSSDKManager::Get();
-		const FString& PlatformConfigName = EOSSubsystem->GetEOSPlatformHandle()->GetConfigName();
-		const FEOSSDKPlatformConfig* Config = Manager ? Manager->GetPlatformConfig(PlatformConfigName) : nullptr;
-
-		const FTCHARToUTF8& Converter = FTCHARToUTF8(*Config->SandboxId);
-		const char* SandboxId = Converter.Get();
-		Options.SandboxIds = &SandboxId;
+		if (IEOSSDKManager* Manager = IEOSSDKManager::Get())
+		{
+			const FString& PlatformConfigName = EOSSubsystem->GetEOSPlatformHandle()->GetConfigName();
+			if (const FEOSSDKPlatformConfig* Config = Manager->GetPlatformConfig(PlatformConfigName))
+			{
+				const FTCHARToUTF8& Converter = FTCHARToUTF8(*Config->SandboxId);
+				const char* SandboxId = Converter.Get();
+				Options.SandboxIds = &SandboxId;
+			}
+		}		
 
 		FQueryOwnershipBySandboxIdsCallback* CallbackObj = new FQueryOwnershipBySandboxIdsCallback(FOnlineStoreEOSWeakPtr(AsShared()));
 		CallbackObj->CallbackLambda = [this, OnComplete = FOnQueryReceiptsComplete(OnComplete)](const EOS_Ecom_QueryOwnershipBySandboxIdsCallbackInfo* Data)
