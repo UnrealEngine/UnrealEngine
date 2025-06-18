@@ -291,6 +291,11 @@ namespace GameFeatureVersePathMapper
 				}
 			}
 			AssetData.PackageName.ToString(PackagePathBuilder);
+			if (FStringView(PackagePathBuilder.GetData(), PackagePathBuilder.Len()).StartsWith(TEXT("/Game/Developers")))
+			{
+				// Ignore "Developers" data
+				return true;
+			}
 			FStringView PackageRoot = FPathViews::GetMountPointNameFromPath(PackagePathBuilder);
 			GFPChunks.Emplace(PackageRoot, ChunkId);
 
@@ -465,7 +470,7 @@ namespace GameFeatureVersePathMapper
 			if (!Plugin)
 			{
 				UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find uplugin {PluginName}", Pair.Key);
-				return {};
+				continue;
 			}
 
 			FStringView PluginNameView(Plugin->GetName());
