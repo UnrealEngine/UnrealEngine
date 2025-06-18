@@ -31,7 +31,7 @@ public:
 	virtual void LeaveRecord() override;
 	virtual void EnterField(FArchiveFieldName Name) override;
 	virtual void LeaveField() override;
-	CORE_API virtual bool TryEnterField(FArchiveFieldName Name, bool bEnterIfWriting);
+	CORE_API virtual bool TryEnterField(FArchiveFieldName Name, bool bEnterIfWriting) override;
 
 	virtual void EnterArray(int32& NumElements) override;
 	virtual void LeaveArray() override;

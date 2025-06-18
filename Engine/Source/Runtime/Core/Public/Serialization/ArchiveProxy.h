@@ -287,26 +287,26 @@ public:
 	}
 
 	/** Pushes editor-only marker to the stack of currently serialized properties */
-	virtual inline void PushSerializedProperty(class FProperty* InProperty, const bool bIsEditorOnlyProperty)
+	virtual inline void PushSerializedProperty(class FProperty* InProperty, const bool bIsEditorOnlyProperty) override
 	{
 		FArchive::PushSerializedProperty(InProperty, bIsEditorOnlyProperty);
 		InnerArchive.PushSerializedProperty(InProperty, bIsEditorOnlyProperty);
 	}
 	/** Pops editor-only marker from the stack of currently serialized properties */
-	virtual inline void PopSerializedProperty(class FProperty* InProperty, const bool bIsEditorOnlyProperty)
+	virtual inline void PopSerializedProperty(class FProperty* InProperty, const bool bIsEditorOnlyProperty) override
 	{
 		FArchive::PopSerializedProperty(InProperty, bIsEditorOnlyProperty);
 		InnerArchive.PopSerializedProperty(InProperty, bIsEditorOnlyProperty);
 	}
 #if WITH_EDITORONLY_DATA
 	/** Returns true if the stack of currently serialized properties contains an editor-only property */
-	virtual FORCEINLINE bool IsEditorOnlyPropertyOnTheStack() const
+	virtual FORCEINLINE bool IsEditorOnlyPropertyOnTheStack() const override
 	{
 		return InnerArchive.IsEditorOnlyPropertyOnTheStack();
 	}
 #endif
 
-	virtual FORCEINLINE bool IsProxyOf(FArchive* InOther) const
+	virtual FORCEINLINE bool IsProxyOf(FArchive* InOther) const override
 	{
 		return InOther == this || InOther == &InnerArchive || InnerArchive.IsProxyOf(InOther);
 	}

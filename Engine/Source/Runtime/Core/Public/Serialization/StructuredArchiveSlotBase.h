@@ -46,7 +46,7 @@ namespace UE::StructuredArchive::Private
 	// Represents a position of a slot within the hierarchy.
 	class FSlotPosition
 	{
-		friend class FStructuredArchive;
+		friend FStructuredArchive;
 
 	public:
 		int32 Depth;
@@ -65,7 +65,7 @@ namespace UE::StructuredArchive::Private
 		: protected FSlotPosition
 #endif
 	{
-		friend class FStructuredArchive;
+		friend FStructuredArchive;
 
 	protected:
 		// Token which needs to be passed to the constructor, so only friends are able to do so, but
