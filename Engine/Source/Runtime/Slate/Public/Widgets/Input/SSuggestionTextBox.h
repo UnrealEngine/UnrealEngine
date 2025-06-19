@@ -49,7 +49,6 @@ public:
 		: _BackgroundColor(FLinearColor::White)
 		, _BackgroundImage(FCoreStyle::Get().GetBrush("SuggestionTextBox.Background"))
 		, _ClearKeyboardFocusOnCommit(true)
-		, _CommitOnSuggestionSelected(false)
 		, _ErrorReporting()
 		, _Font( FCoreStyle::Get().GetFontStyle( TEXT( "NormalFont" ) ) )
 		, _ForegroundColor( FCoreStyle::Get().GetSlateColor( "InvertedForeground" ) )
@@ -73,9 +72,6 @@ public:
 
 		/** Whether to clear keyboard focus when pressing enter to commit changes. */
 		SLATE_ATTRIBUTE(bool, ClearKeyboardFocusOnCommit)
-
-		/** Whether to commit text that was selected from the suggestions list. */
-		SLATE_ATTRIBUTE(bool, CommitOnSuggestionSelected)
 
 		/** Provides an alternative mechanism for error reporting. */
 		SLATE_ARGUMENT(TSharedPtr<class IErrorReportingWidget>, ErrorReporting)
@@ -253,9 +249,6 @@ private:
 
 	// The VerticalBox containing the SuggestionList.
 	TSharedPtr<SVerticalBox> VerticalBox;
-
-	// Trigger commit text event as soon as suggestion was selected.
-	bool CommitsOnSuggestionSelected;
 
 private:
 

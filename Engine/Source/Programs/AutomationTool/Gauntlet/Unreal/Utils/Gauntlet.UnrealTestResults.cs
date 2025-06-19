@@ -280,8 +280,6 @@ namespace Gauntlet
 		public string TestDisplayName { get; set; }
 		[JsonPropertyName("fullTestPath")]
 		public string FullTestPath { get; set; }
-		[JsonPropertyName("tags")]
-		public List<string> Tags { get; set; }
 		[JsonPropertyName("artifactName")]
 		public string ArtifactName { get; set; }
 		[JsonPropertyName("state")]

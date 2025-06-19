@@ -48,12 +48,7 @@ FString FAutomationReport::GetTestParameter() const
 
 FString FAutomationReport::GetTags() const
 {
-	return FAutomationTestFramework::Get().GetTagsForAutomationTest(this->GetFullTestPath());
-}
-
-TArray<FString> FAutomationReport::GetTagsArray() const
-{
-	return FAutomationTestFramework::Get().GetTagsForAutomationTestAsArray(this->GetFullTestPath());
+	return TestInfo.GetTestTags();
 }
 
 FString FAutomationReport::GetAssetPath() const

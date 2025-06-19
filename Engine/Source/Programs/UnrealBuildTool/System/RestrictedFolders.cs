@@ -195,11 +195,6 @@ namespace UnrealBuildTool
 		public static RestrictedFolder LimitedAccess = FindOrAddByName("LimitedAccess");
 
 		/// <summary>
-		/// Base folder that is usually parent of many restricted folders 
-		/// </summary>
-		public static RestrictedFolder Restricted = FindOrAddByName("Restricted");
-
-		/// <summary>
 		/// Epic Employees and Contractors
 		/// </summary>
 		public static RestrictedFolder NotForLicensees = FindOrAddByName("NotForLicensees");

@@ -762,12 +762,6 @@ namespace Gauntlet
 		[AutoParam]
 		public string VerboseLogCategories { get; set; }
 
-		/// <summary>
-		/// Apply a tag filter, restricting tests to run
-		/// </summary>
-		[AutoParam]
-		public string TagFilter { get; set; }
-
 		// Member variables 
 
 		/// <summary>

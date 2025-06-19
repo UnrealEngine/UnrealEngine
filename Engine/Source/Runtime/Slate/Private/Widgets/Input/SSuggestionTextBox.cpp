@@ -29,8 +29,6 @@ void SSuggestionTextBox::Construct( const FArguments& InArgs )
 	OnTextChanged = InArgs._OnTextChanged;
 	OnTextCommitted = InArgs._OnTextCommitted;
 
-	CommitsOnSuggestionSelected = InArgs._CommitOnSuggestionSelected.Get();
-
 	FSlateApplication::Get().OnFocusChanging().AddSP(this, &SSuggestionTextBox::OnGlobalFocusChanging);
 
 	ChildSlot
@@ -234,10 +232,6 @@ FReply SSuggestionTextBox::OnKeyDown( const FGeometry& MyGeometry, const FKeyEve
 
 			return FReply::Handled();
 		}
-		else if (KeyEvent.GetKey() == EKeys::Enter && CommitsOnSuggestionSelected && SuggestionListView->GetNumItemsSelected() > 0)
-		{
-			HandleTextBoxTextCommitted(FText::FromString(*Suggestions[SelectedSuggestion]), ETextCommit::OnEnter);
-		}
 		else if (KeyEvent.GetKey() == EKeys::Tab)
 		{
 			// auto-complete the highlighted suggestion
@@ -341,12 +335,6 @@ void SSuggestionTextBox::HandleSuggestionListViewSelectionChanged( TSharedPtr<FS
 				SelectedSuggestion = i;
 
 				MarkActiveSuggestion();
-
-				if (CommitsOnSuggestionSelected)
-				{
-					HandleTextBoxTextCommitted(FText::FromString(*NewValue.Get()), ETextCommit::OnEnter);
-				}
-
 				FocusTextBox();
 
 				break;
@@ -354,6 +342,7 @@ void SSuggestionTextBox::HandleSuggestionListViewSelectionChanged( TSharedPtr<FS
 		}
 	}
 }
+
 
 FText SSuggestionTextBox::HandleSuggestionListWidgetHighlightText( ) const
 {

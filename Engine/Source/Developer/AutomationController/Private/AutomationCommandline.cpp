@@ -264,6 +264,7 @@ public:
 		}
 	}
 
+
 	void ApplyCVarTagFilter(TSharedPtr <AutomationFilterCollection> AutomationFilters)
 	{
 		if (IConsoleVariable* TagCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Automation.TestTagGlobalFilter")))
@@ -271,8 +272,6 @@ public:
 			FString TagFilterValue = TagCVar->GetString();
 			if (!TagFilterValue.IsEmpty())
 			{
-				FAutomationTestFramework::Get().LoadTestTagMappings();
-
 				UE_LOG(LogAutomationCommandLine, Display, TEXT("Applying Automation Test tag filter '%s'"), *TagFilterValue);
 				FAutomationGroupFilter* FilterTags = new FAutomationGroupFilter();
 				TArray<FAutomatedTestTagFilter> TagList;
@@ -734,8 +733,6 @@ protected:
 				{
 					if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Automation.TestTagGlobalFilter")))
 					{
-						FAutomationTestFramework::Get().LoadTestTagMappings();
-
 						FString FilterValue(TempCmd);
 						Ar.Logf(TEXT("Automation: Setting test tag global filter to: '%s'"), *FilterValue);
 						CVar->Set(*FilterValue);

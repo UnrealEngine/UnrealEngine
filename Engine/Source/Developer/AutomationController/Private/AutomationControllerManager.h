@@ -36,9 +36,6 @@ public:
 	FString FullTestPath;
 
 	UPROPERTY()
-	TArray<FString> Tags;
-
-	UPROPERTY()
 	EAutomationState State;
 
 	UPROPERTY()

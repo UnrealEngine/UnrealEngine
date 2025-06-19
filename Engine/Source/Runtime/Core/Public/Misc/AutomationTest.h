@@ -1020,11 +1020,11 @@ public:
 	 * 
 	 * @param	InTestNameToRegister	FullName of the test to associate with tags
 	 * @param	InTestTagsToRegister	Concatenated string of tags to register
-	 * @param   InImmutable				Whether tags are immutable. If false, merge with existing tags, keeping the immutable
 	 * 
-	 * @return	true if tags for the test successfully registered or overwritten; false if tags were already registered for the test
+	 * @return	true if tags for the test successfully registered; false if tags were already registered for the test
+	 * @see FAutomationTestBase::GetTestFullName
 	 */
-	CORE_API bool RegisterAutomationTestTags(const FString& InTestNameToRegister, const FString& InTestTagsToRegister, bool InImmutable = true);
+	CORE_API bool RegisterAutomationTestTags(const FString& InTestNameToRegister, const FString& InTestTagsToRegister);
 
 	/**
 	 * Unregister tags for a automation test from the framework.
@@ -1032,6 +1032,7 @@ public:
 	 * @param	InTestNameToUnregister	FullName of the test to remove tags from
 	 * 
 	 * @return true if test tags were successfully unregistered; false if tags for a test with that name was not found in the framework.
+	 * @see FAutomationTestBase::GetTestFullName
 	 */
 	CORE_API bool UnregisterAutomationTestTags(const FString& InTestNameToUnregister);
 
@@ -1046,10 +1047,6 @@ public:
 	 */
 	CORE_API bool RegisterComplexAutomationTestTags(const FAutomationTestBase* InTest, const FString& InBeautifiedTestName, const FString& InTestTagsToRegister);
 
-	CORE_API TSet<FString> GetAllExistingTags();
-
-	CORE_API bool IsTagImmutable(const FString& InTestName, const FString& InTag) const;
-
 	/**
 	 * Fetch the tags associated with a test
 	 * 
@@ -1058,15 +1055,6 @@ public:
 	 * @return	a string of all concatenated tags; empty string if test is not registered
 	 */
 	CORE_API FString GetTagsForAutomationTest(const FString& InTestName);
-
-	/**
-	 * Fetch the tags associated with a test as an array of strings
-	 *
-	 * @param	InTestName	Name of the test to find tags for
-	 *
-	 * @return	an array of tags; empty if test is not registered
-	 */
-	CORE_API TArray<FString> GetTagsForAutomationTestAsArray(const FString& InTestName);
 
 	/**
 	 * Enqueues a latent command for execution on a subsequent frame
@@ -1169,23 +1157,6 @@ public:
 	 * @see FAutomationTestBase::GetTestFullName
 	 */
 	CORE_API void GetTestFullNamesMatchingTagPattern(TArray<FString>& OutTestNames, const FString& TagPattern) const;
-
-	CORE_API void GetPossibleRestrictedPaths(const FString& BasePath, const TArray<FString>& RestrictedFolderNames, TArray<FString>& OutRestrictedFolders) const;
-
-	/**
-	 * Reads test tag mappings from all Tags.ini config files
-	 */
-	CORE_API void LoadTestTagMappings();
-
-	/**
-	 * Reads test tag mappings under a certain base path
-	 */
-	CORE_API void LoadTestTagMappings(const FString& BasePath);
-
-	/**
-	 * Saves runtime edited test tag mappings to Tags.ini
-	 */
-	CORE_API void SaveTestTagMappings(const TArray<FString>& TestFullNames, const TArray<FString>& TestFilePaths) const;
 
 	/**
 	 * Whether the testing framework should allow content to be tested or not.  Intended to block developer directories.
@@ -1470,18 +1441,8 @@ private:
 	/** Mapping of automation test names to their respective object instances */
 	TMap<FString, FAutomationTestBase*> AutomationTestClassNameToInstanceMap;
 
-	/* Set of all tags whether they are code declared or through config file */
-	TSet<FString> AllExistingTags;
-
-	/**
-	 * Mapping of full test names to their registered tags.
-	 */
+	/** Mapping of full test names to their registered tags */
 	TMap<FString, FString> TestFullNameToTagDataMap;
-
-	/**
-	 * Map of immutable tags for each test. Code defined tags are immutable.
-	 */
-	TMap<FString, TSet<FString>> ImmutableTags;
 
 	/** Queue of deferred commands */
 	TQueue< TSharedPtr<IAutomationLatentCommand> > LatentCommands;

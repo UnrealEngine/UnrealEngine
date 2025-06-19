@@ -57,7 +57,6 @@ void FAutomatedTestPassResults::AddTestResult(const IAutomationReportPtr& TestRe
 		TestResult.Test = TestReport;
 		TestResult.TestDisplayName = TestReport->GetDisplayName();
 		TestResult.FullTestPath = FullTestPath;
-		TestResult.Tags = TestReport->GetTagsArray();
 
 		TestsMapIndex.Add(FullTestPath, Tests.Num());
 		Tests.Add(TestResult);

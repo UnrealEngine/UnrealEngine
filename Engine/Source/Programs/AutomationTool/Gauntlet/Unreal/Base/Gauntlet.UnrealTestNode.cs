@@ -1647,13 +1647,6 @@ namespace Gauntlet
 			Report.SetMetadata("BuildTarget", string.Join("+", AllRoleTypes.Select(R => R.ToString()).Distinct().OrderBy(B => B)));
 			Report.SetMetadata("Configuration", string.Join("+", AllRoleContexts.Select(R => R.Configuration.ToString()).Distinct().OrderBy(C => C)));
 			Report.SetMetadata("Project", Context.BuildInfo.ProjectName);
-
-			var TagFilter = Globals.Params.ParseValue("TagFilter", string.Empty);
-			if (!string.IsNullOrEmpty(TagFilter))
-			{
-				Report.SetMetadata("TagFilter", TagFilter);
-			}
-
 			// Additional metadata passed through the command line arguments
 			foreach (var Meta in Globals.Params.ParseValues("Metadata"))
 			{

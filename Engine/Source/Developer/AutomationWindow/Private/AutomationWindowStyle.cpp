@@ -98,10 +98,6 @@ FAutomationWindowStyle::FAutomationWindowStyle()
 		Set("AutomationWindow.SmokeTestFilter", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Test", Icon16x16));
 		Set("AutomationWindow.DeveloperDirectoryContent", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Developer", Icon16x16));
 		Set("AutomationWindow.ExcludedTestsFilter", new CORE_IMAGE_BRUSH_SVG("Starship/Common/reject", Icon16x16));
-		Set("AutomationWindow.EditTags", new CORE_IMAGE_BRUSH_SVG("Starship/Common/TagSimple_16", Icon16x16));
-		Set("AutomationWindow.ApplyTagFilter", new CORE_IMAGE_BRUSH_SVG("Starship/Common/filter", Icon16x16));
-		Set("AutomationWindow.TagFilterIsActive", new CORE_IMAGE_BRUSH_SVG("Starship/Common/badge-modified", Icon16x16));
-		Set("AutomationWindow.RemoveTagFilter", new CORE_IMAGE_BRUSH_SVG("Starship/Common/close", Icon16x16));
 		Set("AutomationWindow.ErrorFilter.Small", new CORE_IMAGE_BRUSH_SVG("Starship/Common/x-circle", Icon16x16));
 		Set("AutomationWindow.WarningFilter.Small", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-triangle", Icon16x16));
 		Set("AutomationWindow.SmokeTestFilter.Small", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Test", Icon16x16));

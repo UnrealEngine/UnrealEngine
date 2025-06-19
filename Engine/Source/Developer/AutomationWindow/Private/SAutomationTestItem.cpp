@@ -11,8 +11,8 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SSpinningImage.h"
 #include "Widgets/Notifications/SProgressBar.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SSuggestionTextBox.h"
 #include "SSimpleComboButton.h"
 #include "AutomationWindowStyle.h"
 #include "AutomationTestExcludelist.h"
@@ -31,8 +31,6 @@
 
 #include "Widgets/Input/SHyperlink.h"
 #include "SSimpleButton.h"
-
-#include "SAutomationTestTagEditor.h"
 
 #define LOCTEXT_NAMESPACE "AutomationTestItem"
 
@@ -191,7 +189,7 @@ TSharedRef<SWidget> SAutomationTestItem::GenerateWidgetForColumn( const FName& C
 	else if (ColumnName == AutomationTestWindowConstants::SkippedOptions)
 	{
 		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
+			+SHorizontalBox::Slot()
 #if WITH_EDITOR
 			.HAlign(HAlign_Center)
 			.AutoWidth()
@@ -206,33 +204,7 @@ TSharedRef<SWidget> SAutomationTestItem::GenerateWidgetForColumn( const FName& C
 #endif
 			;
 	}
-	else if (ColumnName == AutomationTestWindowConstants::Tags)
-	{
-		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.AutoWidth()
-			[
-				SNew(SSimpleButton)
-					.Icon(FAutomationWindowStyle::Get().GetBrush("Icons.Edit"))
-					.Visibility(this, &SAutomationTestItem::CanEditTags_GetVisibility)
-					.ToolTipText(LOCTEXT("EditTestTags", "Edit Tags"))
-					.OnClicked(FOnClicked::CreateSP(this, &SAutomationTestItem::OnEditTestTagsClicked))
-			]
-			+ SHorizontalBox::Slot()
-			.Expose(TagsSlot)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-					.Margin(FMargin(2, 0, 0, 0))
-					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-					.Text(FText::FromString(TestStatus->GetTags()))
-					.ToolTipText(FText::FromString(TestStatus->GetTags()))
-			];
-	}
-	else if (ColumnName == AutomationTestWindowConstants::Title)
+	else if( ColumnName == AutomationTestWindowConstants::Title)
 	{
 		TSharedRef<SWidget> TestNameWidget = SNullWidget::NullWidget;
 
@@ -592,11 +564,6 @@ bool SAutomationTestItem::CanSkipFlagBeChanged() const
 	return WITH_EDITOR && IsLocalSession && !TestStatus->IsToBeSkippedByPropagation();
 }
 
-EVisibility SAutomationTestItem::CanEditTags_GetVisibility() const
-{
-	return (WITH_EDITOR && !TestStatus->IsParent()) ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
 #if WITH_EDITOR
 void PopulateMenuContent(FMenuBuilder* MenuBuilder, TSet<FName>* OptionsDestination, const TSet<FName>& ItemNames)
 {
@@ -894,26 +861,6 @@ FReply SAutomationTestItem::OnEditExcludeOptionsClicked()
 	SGenericDialogWidget::OpenDialog(LOCTEXT("ExcludeTestOptions", "Exclude Test Options"), Form, DialogArguments, true);
 #endif // WITH_EDITOR
 	
-	return FReply::Handled();
-}
-
-FReply SAutomationTestItem::OnEditTestTagsClicked()
-{
-#if WITH_EDITOR
-	TArray<IAutomationReportPtr> ReportList{ TestStatus };
-	SAutomationTestTagEditor::ShowInWindow(this->AsShared(), ReportList,
-		FOnTestTagsSavedEvent::CreateLambda([this]()
-		{
-			FChildren* ContainerWidgetChildren = TagsSlot->GetContainerWidget().GetChildren();
-			if (ContainerWidgetChildren && ContainerWidgetChildren->Num() > 1)
-			{
-				STextBlock& TagsText = static_cast<STextBlock&>(ContainerWidgetChildren->GetChildAt(1).Get());
-				FString UpdatedTags = TestStatus->GetTags();
-				TagsText.SetText(FText::FromString(UpdatedTags));
-				TagsText.SetToolTipText(FText::FromString(UpdatedTags));
-			}
-		}));
-#endif
 	return FReply::Handled();
 }
 

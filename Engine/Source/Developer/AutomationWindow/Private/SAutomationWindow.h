@@ -24,7 +24,6 @@
 class FAutomationFilter;
 class FAutomationGroupFilter;
 struct FAutomatedTestFilter;
-class SAutomationTestTagFilter;
 class FAutomationTestPresetManager;
 class FUICommandList;
 class SAutomationWindowCommandBar;
@@ -39,7 +38,6 @@ namespace AutomationTestWindowConstants
 	const FName Checked( TEXT("Checked") );
 	const FName Skipped( TEXT("Skipped") );
 	const FName SkippedOptions( TEXT("SkippedOptions") );
-	const FName Tags(TEXT("Tags"));
 	const FName Title( TEXT("Name") );
 	const FName SmokeTest( TEXT("SmokeTest") );
 	const FName RequiredDeviceCount( TEXT("RequiredDeviceCount") );
@@ -524,11 +522,6 @@ private:
 	/** Gets the combo box text to display for the selected group. */
 	FText GetGroupComboText() const;
 
-	/** Handle selected tests tag editing. */
-	void HandleEditTagsButtonClicked() const;
-	/** Whether the edit tags button is enabled. */
-	bool IsEditTagsButtonEnabled() const;
-
 	/**
 	 * Handle the copy button clicked in the command bar.
 	 *
@@ -688,7 +681,4 @@ private:
 
 	// Saves the last selected test so that it can be unbinded from refreshing the log
 	TWeakPtr<IAutomationReport> PreviousSelection;
-
-	/** Holds a pointer to the tag filter widget. */
-	TSharedPtr<SAutomationTestTagFilter> TagFilter;
 };
