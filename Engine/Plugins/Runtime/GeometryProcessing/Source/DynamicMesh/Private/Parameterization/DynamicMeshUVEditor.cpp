@@ -1436,7 +1436,7 @@ void FDynamicMeshUVEditor::SetTriangleUVsFromCylinderProjection(
 
 
 
-bool FDynamicMeshUVEditor::ScaleUVAreaTo3DArea(const TArray<int32>& Triangles, bool bRecenterAtOrigin)
+bool FDynamicMeshUVEditor::ScaleUVAreaTo3DArea(const TArray<int32>& Triangles, bool bRecenterAtOrigin, float ScaleFactor)
 {
 	double Area3D = TMeshQueries<FDynamicMesh3>::GetVolumeArea(*Mesh, Triangles).Y;
 	if (FMathd::Abs(Area3D) < FMathf::Epsilon || FMathd::IsFinite(Area3D) == false)
@@ -1462,7 +1462,7 @@ bool FDynamicMeshUVEditor::ScaleUVAreaTo3DArea(const TArray<int32>& Triangles, b
 		return false;
 	}
 
-	double UVScale = FMathd::Sqrt(Area3D) / FMathd::Sqrt(Area2D);
+	double UVScale = ScaleFactor * FMathd::Sqrt(Area3D) / FMathd::Sqrt(Area2D);
 	if (!FMathd::IsFinite(UVScale))
 	{
 		return false;

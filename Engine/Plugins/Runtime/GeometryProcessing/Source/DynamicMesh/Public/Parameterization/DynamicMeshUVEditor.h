@@ -294,8 +294,9 @@ public:
 	* Compute the UV-space and 3D area of the given Triangles, and then scale the UV area to be equvalent
 	* to the 3D area. Scaling is around the center of the UV bounding box.
 	* @param bRecenterAtOrigin if true, UVs are translated after scaling such that the UV bounding box center is at (0,0)
+	* @param ScaleFactor Additional scale factor to multiply into resulting UVs
 	*/
-	UE_API bool ScaleUVAreaTo3DArea(const TArray<int32>& Triangles, bool bRecenterAtOrigin);
+	UE_API bool ScaleUVAreaTo3DArea(const TArray<int32>& Triangles, bool bRecenterAtOrigin, float ScaleFactor = 1.0f);
 
 
 	/**
