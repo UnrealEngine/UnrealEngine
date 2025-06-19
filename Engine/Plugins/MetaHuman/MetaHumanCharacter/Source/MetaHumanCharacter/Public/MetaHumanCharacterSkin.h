@@ -1,0 +1,214 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MetaHumanTypes.h"
+
+#include "MetaHumanCharacterSkin.generated.h"
+
+USTRUCT()
+struct FMetaHumanCharacterSkinProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float U = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float V = 0.5f;
+
+	UPROPERTY(VisibleAnywhere, Category = "Skin")
+	FVector3f BodyBias = {74.f, 28.f, 15.f};
+
+	UPROPERTY(VisibleAnywhere, Category = "Skin")
+	FVector3f BodyGain= {30.f, 10.f, 5.f};
+
+	UPROPERTY(EditAnywhere, Category = "Skin")
+	bool bShowTopUnderwear = true;
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "8", ClampMin = "0", ClampMax = "8"))
+	int32 BodyTextureIndex = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	int32 FaceTextureIndex = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Skin")
+	float Roughness = 1.06f;
+
+	bool operator==(const FMetaHumanCharacterSkinProperties& InOther) const
+	{
+		return U == InOther.U &&
+			V == InOther.V &&
+			BodyTextureIndex == InOther.BodyTextureIndex &&
+			FaceTextureIndex == InOther.FaceTextureIndex &&
+			Roughness == InOther.Roughness;
+	}
+
+	bool operator!=(const FMetaHumanCharacterSkinProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
+};
+
+UENUM()
+enum class EMetaHumanCharacterFrecklesMask : uint8
+{
+	None,
+	Type1,
+	Type2,
+	Type3,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterFrecklesMask, EMetaHumanCharacterFrecklesMask::Count);
+
+USTRUCT()
+struct FMetaHumanCharacterFrecklesProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Density = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Strength = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Saturation = 0.6f;
+
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ToneShift = 0.65f;
+
+	UPROPERTY(EditAnywhere, Category = "Freckles")
+	EMetaHumanCharacterFrecklesMask Mask = EMetaHumanCharacterFrecklesMask::None;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterAccentRegionProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Redness = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Saturation = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Lightness = 0.5f;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterAccentRegions
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Scalp;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Forehead;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Nose;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties UnderEye;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Cheeks;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Lips;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Chin;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Ears;
+};
+
+UENUM()
+enum class EMetaHumanCharacterSkinPreviewMaterial : uint8
+{
+	Default		UMETA(DisplayName = "Topology"),
+	Editable	UMETA(DisplayName = "Skin"),
+	Clay		UMETA(DisplayName = "Clay"),
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterSkinPreviewMaterial, EMetaHumanCharacterSkinPreviewMaterial::Count);
+
+/**
+ * Struct that hard references to all possible textures used in the skin material.
+ * This is also used as a utility to pass around skin textures sets
+ */
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> Face;
+
+	UPROPERTY()
+	TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> Body;
+
+	/**
+	 * Appends another texture set to this one.
+	 * Replaces or adds any new textures from InOther
+	 */
+	void Append(const FMetaHumanCharacterSkinTextureSet& InOther);
+};
+
+/**
+ * Struct used to hold soft references to a skin texture set. This is
+ * used to store override textures in the MetaHuman Character object
+ * which are not loaded by default.
+ */
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSoftSet
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Face")
+	TMap<EFaceTextureType, TSoftObjectPtr<class UTexture2D>> Face;
+
+	UPROPERTY(EditAnywhere, Category = "Body")
+	TMap<EBodyTextureType, TSoftObjectPtr<class UTexture2D>> Body;
+
+	/**
+	 * Load the textures and returns a texture set
+	 */
+	FMetaHumanCharacterSkinTextureSet LoadTextureSet() const;
+};
+
+USTRUCT(BlueprintType)
+struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinSettings
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterSkinProperties Skin;
+
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterFrecklesProperties Freckles;
+
+	UPROPERTY(EditAnywhere, Category = "Accents", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterAccentRegions Accents;
+
+	// Enables the use texture overrides in the skin material
+	UPROPERTY(EditAnywhere, Category = "Texture Overrides")
+	bool bEnableTextureOverrides = false;
+
+	// If bEnableTextureOverrides is enabled, use textures in this texture set as textures of the skin material
+	UPROPERTY(EditAnywhere, Category = "Texture Overrides")
+	FMetaHumanCharacterSkinTextureSoftSet TextureOverrides;
+
+	/**
+	 * Returns a texture set considering the bEnableTextureOverrides flag. If the flag is enabled any texture
+	 * in TextureOverrides are going to be present in the returned texture set
+	 */
+	FMetaHumanCharacterSkinTextureSet GetFinalSkinTextureSet(const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet) const;
+};

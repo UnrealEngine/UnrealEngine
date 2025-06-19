@@ -349,7 +349,7 @@ struct FEditorDataForCharacterCreationParams
  * should be done as part of this class, as UFUNCTIONs declared here are automatically
  * exposed
  */
-UCLASS()
+UCLASS(BlueprintType)
 class METAHUMANCHARACTEREDITOR_API UMetaHumanCharacterEditorSubsystem
 	: public UEditorSubsystem
 	, public FTickableEditorObject

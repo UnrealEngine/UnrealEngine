@@ -3,7 +3,12 @@
 
 #include "Misc/EnumRange.h"
 #include "Misc/NotNull.h"
-#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterTeeth.h"
+#include "MetaHumanCharacterMakeup.h"
+#include "MetaHumanCharacterEyes.h"
+#include "MetaHumanCharacterSkin.h"
+#include "MetaHumanCharacterMaterialSet.h"
+#include "MetaHumanTypes.h"
 #include "Engine/DataTable.h"
 
 #include "MetaHumanCharacterSkinMaterials.generated.h"
@@ -96,17 +101,17 @@ struct FMetaHumanCharacterSkinMaterials
 	 */
 	METAHUMANCHARACTEREDITOR_API static FMetaHumanCharacterFaceMaterialSet GetHeadMaterialsFromMesh(TNotNull<class USkeletalMesh*> InFaceMesh);
 
-	static void ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings);
+	static void ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings);
 
 	/**
 	 * Apply skin material parameter overrides based on the face texture index for better visuals
 	 */
-	static void ApplySkinParametersToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMID, const FMetaHumanCharacterSkinSettings& InSkinSettings);
+	static void ApplySkinParametersToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<class UMaterialInstanceDynamic*> InBodyMID, const FMetaHumanCharacterSkinSettings& InSkinSettings);
 
 	/**
 	 * Apply the Roughness UI Multiply to the skin materials
 	 */
-	static void ApplyRoughnessMultiplyToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings);
+	static void ApplyRoughnessMultiplyToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings);
 
 	/**
 	 * Update the preview material parameter value of the given accent region.

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "AnimGraphNode_PoseDriver.h"
 #include "ControlRigBlueprint.h"
-#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterGeneratedAssets.h"
 
 /**
  * 

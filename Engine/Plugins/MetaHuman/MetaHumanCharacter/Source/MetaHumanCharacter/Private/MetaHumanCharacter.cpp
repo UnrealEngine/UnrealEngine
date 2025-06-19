@@ -19,6 +19,8 @@
 #include "Templates/SharedPointer.h"
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacter)
+
 namespace UE::MetaHuman
 {
 	static TAutoConsoleVariable<bool> CVarMHCUseTextureCompression
@@ -66,63 +68,6 @@ namespace UE::MetaHuman
 
 		return PayloadData;
 	}
-
-	template<typename TEnum>
-	static TMap<TEnum, TObjectPtr<UTexture2D>> LoadTextures(const TMap<TEnum, TSoftObjectPtr<UTexture2D>>& InSoftTextures)
-	{
-		TMap<TEnum, TObjectPtr<UTexture2D>> LoadedTextures;
-		for (const TPair<TEnum, TSoftObjectPtr<UTexture2D>>& SoftTexturePair : InSoftTextures)
-		{
-			const TEnum TextureType = SoftTexturePair.Key;
-			const TSoftObjectPtr<UTexture2D> Texture = SoftTexturePair.Value;
-
-			if (!Texture.IsNull())
-			{
-				LoadedTextures.Add(TextureType, Texture.LoadSynchronous());
-			}
-		}
-		return LoadedTextures;
-	}
-}
-
-bool FMetaHumanCharacterGeneratedAssets::RemoveAssetMetadata(TNotNull<const UObject*> InAsset)
-{
-	const int NumRemoved = Metadata.RemoveAll(
-		[InAsset](const FMetaHumanGeneratedAssetMetadata& Candidate)
-		{
-			return Candidate.Object == InAsset;
-		}
-	);
-	return NumRemoved > 0;
-}
-
-void FMetaHumanCharacterSkinTextureSet::Append(const FMetaHumanCharacterSkinTextureSet& InOther)
-{
-	Face.Append(InOther.Face);
-	Body.Append(InOther.Body);
-}
-
-FMetaHumanCharacterSkinTextureSet FMetaHumanCharacterSkinTextureSoftSet::LoadTextureSet() const
-{
-	return FMetaHumanCharacterSkinTextureSet
-	{
-		.Face = UE::MetaHuman::LoadTextures(Face),
-		.Body = UE::MetaHuman::LoadTextures(Body)
-	};
-}
-
-FMetaHumanCharacterSkinTextureSet FMetaHumanCharacterSkinSettings::GetFinalSkinTextureSet(const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet) const
-{
-	FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet = InSkinTextureSet;
-
-	if (bEnableTextureOverrides)
-	{
-		FMetaHumanCharacterSkinTextureSet LoadedOverrides = TextureOverrides.LoadTextureSet();
-
-		FinalSkinTextureSet.Append(LoadedOverrides);
-	}
-
-	return FinalSkinTextureSet;
 }
 
 UMetaHumanCharacter::UMetaHumanCharacter()

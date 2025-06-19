@@ -26,6 +26,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/Skeleton.h"
+#include "Animation/AnimSequence.h"
 #include "Engine/Texture2D.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialFunction.h"

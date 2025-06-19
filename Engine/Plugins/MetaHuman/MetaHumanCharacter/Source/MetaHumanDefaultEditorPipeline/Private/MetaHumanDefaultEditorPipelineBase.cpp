@@ -32,6 +32,7 @@
 #include "Algo/Find.h"
 #include "Algo/Contains.h"
 #include "Algo/AnyOf.h"
+#include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/TG_AsyncExportTask.h"

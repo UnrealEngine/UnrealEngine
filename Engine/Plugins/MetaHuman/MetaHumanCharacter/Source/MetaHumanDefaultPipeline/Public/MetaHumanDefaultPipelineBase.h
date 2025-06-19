@@ -5,7 +5,7 @@
 #include "Item/MetaHumanGroomPipeline.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
 #include "Item/MetaHumanOutfitPipeline.h"
-#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCollectionPipeline.h"
 
 #include "ChaosOutfitAsset/OutfitAsset.h"
