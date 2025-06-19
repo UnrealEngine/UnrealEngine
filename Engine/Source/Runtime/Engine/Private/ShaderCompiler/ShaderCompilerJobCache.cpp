@@ -1547,6 +1547,9 @@ void FShaderJobCache::SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJob
 					}
 					else // if preprocessing ran and failed, finish the job immediately
 					{
+						JobLock.WriteLock();
+						Unlink(*Job); // from PendingSubmitJobTaskJobs
+						JobLock.WriteUnlock();
 						ProcessFinishedJob(Job, EShaderCompileJobStatus::Skipped);
 					}
 
