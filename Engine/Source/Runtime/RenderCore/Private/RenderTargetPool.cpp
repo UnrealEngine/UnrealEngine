@@ -23,6 +23,12 @@ UE_TRACE_EVENT_BEGIN(Cpu, FRenderTargetPool_CreateTexture, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 UE_TRACE_EVENT_END()
 
+static int32 GRenderTargetPoolLogCreationSizes = 0;
+static FAutoConsoleVariableRef CVarRenderTargetPoolLogCreationSizes(
+	TEXT("r.RenderTargetPool.LogCreationSizes"),
+	GRenderTargetPoolLogCreationSizes,
+	TEXT("Enable/disable warning log for render target pool creation sizes."));
+
 TRefCountPtr<IPooledRenderTarget> CreateRenderTarget(FRHITexture* Texture, const TCHAR* Name)
 {
 	check(Texture);
@@ -71,6 +77,24 @@ FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& 
 	UE_TRACE_LOG_SCOPED_T(Cpu, FRenderTargetPool_CreateTexture, CpuChannel)
 		<< FRenderTargetPool_CreateTexture.Name(Name);
 #endif
+
+	if (GRenderTargetPoolLogCreationSizes > 0)
+	{
+#if CSV_PROFILER_STATS
+		int32 CurrentCaptureFrame = 0;
+		if (!FCsvProfiler::Get())
+		{
+			CurrentCaptureFrame = -1;
+		}
+		else if (FCsvProfiler::Get()->IsCapturing_Renderthread())
+		{
+			CurrentCaptureFrame = FCsvProfiler::Get()->GetCaptureFrameNumberRT();
+		}
+		UE_LOG(LogRenderTargetPool, Warning, TEXT("FRenderTargetPool::CreateRenderTarget{Frame %d}: %s create with expected size - %ld"), CurrentCaptureFrame, Name, RHICalcTexturePlatformSize(Desc).Size);
+#else
+		UE_LOG(LogRenderTargetPool, Warning, TEXT("FRenderTargetPool::CreateRenderTarget: %s create with expected size - %ld"), Name, RHICalcTexturePlatformSize(Desc).Size);
+#endif
+	}
 
 	const ERHIAccess AccessInitial = ERHIAccess::SRVMask;
 	FRHITextureCreateDesc CreateDesc(Desc, AccessInitial, Name);
