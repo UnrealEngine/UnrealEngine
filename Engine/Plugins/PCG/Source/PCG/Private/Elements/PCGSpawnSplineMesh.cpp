@@ -19,6 +19,17 @@
 
 #define LOCTEXT_NAMESPACE "PCGCreateSplineMeshElement"
 
+void UPCGSpawnSplineMeshSettings::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	// TODO: Remove if/when FBodyInstance is updated or replaced
+	// Necessary to update the collision Response Container from the Response Array
+	SplineMeshDescriptor.PostLoadFixup(this);
+#endif // WITH_EDITOR
+}
+
 #if WITH_EDITOR
 FText UPCGSpawnSplineMeshSettings::GetNodeTooltipText() const
 {
