@@ -7,6 +7,7 @@
 #include "UI/MetaHumanStyleSet.h"
 #include "UI/SAssetGroupItemView.h"
 #include "UI/SAssetGroupNavigation.h"
+#include "UI/SPackagingInstructions.h"
 #include "Verification/MetaHumanVerificationRuleCollection.h"
 #include "Verification/VerifyMetaHumanCharacter.h"
 #include "Verification/VerifyMetaHumanGroom.h"
@@ -17,14 +18,16 @@
 
 #include "DesktopPlatformModule.h"
 #include "EngineAnalytics.h"
-#include "MetaHumanSDKEditor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
+#include "Interfaces/IPluginManager.h"
+#include "MetaHumanSDKEditor.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
-#include "Interfaces/IPluginManager.h"
+#include "Algo/AllOf.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanManager"
 
@@ -54,52 +57,86 @@ public:
 			.MinWidth(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.WindowMinWidth"))
 			.MinHeight(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.WindowMinHeight"))
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.MinWidth(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.NavigationWidth"))
-				.MaxWidth(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.NavigationWidth"))
-				.FillContentWidth(0)
-				.VAlign(VAlign_Fill)
+				SNew(SWidgetSwitcher)
+				.WidgetIndex(this, &SMetaHumanManagerWindow::GetMainSwitcherIndex)
+				+ SWidgetSwitcher::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Top)
 				[
-					SNew(SAssetGroupNavigation)
-					.OnNavigate(FOnNavigate::CreateSP(this, &SMetaHumanManagerWindow::SelectItems))
+					SNew(SPackagingInstructions)
 				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.FillContentWidth(1)
-				.VAlign(VAlign_Fill)
-				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemViewPadding"))
+				+ SWidgetSwitcher::Slot()
 				[
-					SAssignNew(ItemView, SAssetGroupItemView)
-					.OnVerify(FOnVerify::CreateSP(this, &SMetaHumanManagerWindow::VerifyItems))
-					.OnPackage(FOnPackage::CreateSP(this, &SMetaHumanManagerWindow::PackageItems))
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.MinWidth(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.NavigationWidth"))
+					.MaxWidth(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.NavigationWidth"))
+					.FillContentWidth(0)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SAssetGroupNavigation)
+						.OnNavigate(FOnNavigate::CreateSP(this, &SMetaHumanManagerWindow::SelectItems))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.FillContentWidth(1)
+					.VAlign(VAlign_Fill)
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemViewPadding"))
+					[
+						SAssignNew(ItemView, SAssetGroupItemView)
+						.EnablePackageButton(this, &SMetaHumanManagerWindow::EnablePackageButton)
+						.OnVerify(FOnVerify::CreateSP(this, &SMetaHumanManagerWindow::VerifyItems))
+						.OnPackage(FOnPackage::CreateSP(this, &SMetaHumanManagerWindow::PackageItems))
+					]
 				]
-			]);
+			]
+		);
+
+		Refresh();
+	}
+
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
+	{
+		Refresh();
+		return FReply::Handled();
 	}
 
 private:
-	void SelectItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems) const
+	int GetMainSwitcherIndex() const
 	{
-		FScopedSlowTask LoadingTask(SelectedItems.Num() * 2, LOCTEXT("UpdatingAssetTask", "Updating asset details..."));
-		LoadingTask.MakeDialog();
-		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : SelectedItems)
-		{
-			LoadingTask.EnterProgressFrame();
-			// Ensure that all asset info is up to date
-			UMetaHumanAssetManager::UpdateAssetDependencies(SelectedItem.Get());
-			LoadingTask.EnterProgressFrame();
-			UMetaHumanAssetManager::UpdateAssetDetails(SelectedItem.Get());
-		}
-		ItemView->SetItems(SelectedItems);
+		return bHasItems ? 1 : 0;
 	}
 
-	void VerifyItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems)
+	bool EnablePackageButton() const
 	{
-		FScopedSlowTask VerifyingTask(SelectedItems.Num(), LOCTEXT("VerificationProgressMessage", "Verifying assets..."));
-		VerifyingTask.MakeDialog();
-		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : SelectedItems)
+		return !CurrentSelection.IsEmpty() && Algo::AllOf(CurrentSelection, [](const TSharedRef<FMetaHumanAssetDescription>& Item)
 		{
-			VerifyingTask.EnterProgressFrame();
+			return IsValid(Item->VerificationReport) && Item->VerificationReport->GetReportResult() == EMetaHumanOperationResult::Success;
+		});
+	}
+
+	void Refresh()
+	{
+		if (ItemView.IsValid() && !CurrentSelection.IsEmpty())
+		{
+			ItemView->SetItem(CurrentSelection[0]);
+		}
+	}
+
+	void SelectItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems)
+	{
+		CurrentSelection = SelectedItems;
+		bHasItems = true;
+		Refresh();
+	}
+
+	void VerifyItems()
+	{
+		FScopedSlowTask VerifyingTask((CurrentSelection.Num() * 2) + 1, LOCTEXT("VerificationProgressMessage", "Verifying assets..."));
+		VerifyingTask.MakeDialog();
+		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : CurrentSelection)
+		{
+			VerifyingTask.EnterProgressFrame(1, FText::Format(LOCTEXT("LoadingMessage", "Loading {0}."), FText::FromName(SelectedItem->Name)));
 
 			UMetaHumanVerificationRuleCollection* VerificationCollection = NewObject<UMetaHumanVerificationRuleCollection>();
 
@@ -133,20 +170,25 @@ private:
 
 			TStrongObjectPtr<UMetaHumanAssetReport> LifetimeManager;
 			LifetimeManager.Reset(NewObject<UMetaHumanAssetReport>());
-			VerificationCollection->ApplyAllRules(SelectedItem->AssetData.GetAsset(), LifetimeManager.Get(), VerificationOptions);
-			SelectedItem->VerificationReport =  LifetimeManager.Get();
+			TStrongObjectPtr<UObject> Asset(SelectedItem->AssetData.GetAsset());
+			VerifyingTask.EnterProgressFrame(1, FText::Format(LOCTEXT("VerifyingMessage", "Verifying {0}."), FText::FromName(SelectedItem->Name)));
+			VerificationCollection->ApplyAllRules(Asset.Get(), LifetimeManager.Get(), VerificationOptions);
+			SelectedItem->VerificationReport = LifetimeManager.Get();
 
 			// Keep hold of all reports until we close the window.
 			Reports.Add(LifetimeManager);
 		}
 
+		// This is just to stop it sitting at 100% completed when there is still work to do.
+		VerifyingTask.EnterProgressFrame();
+
 		// Refresh the UI
-		ItemView->SetItems(SelectedItems);
+		Refresh();
 	}
 
-	void PackageItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems)
+	void PackageItems()
 	{
-		if (SelectedItems.IsEmpty())
+		if (CurrentSelection.IsEmpty())
 		{
 			return;
 		}
@@ -156,7 +198,7 @@ private:
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
 			TEXT("Save as MetaHuman Package file..."),
 			TEXT(""),
-			SelectedItems[0]->Name.ToString(),
+			CurrentSelection[0]->Name.ToString(),
 			TEXT("MetaHuman Package file (*.mhpkg)|*.mhpkg"),
 			EFileDialogFlags::None,
 			SelectedFilenames))
@@ -176,7 +218,7 @@ private:
 
 		// Ensure that all asset info is up to date
 		TArray<FMetaHumanAssetDescription> ToPackage;
-		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : SelectedItems)
+		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : CurrentSelection)
 		{
 			FMetaHumanAssetDescription Item = SelectedItem.Get();
 			UMetaHumanAssetManager::UpdateAssetDependencies(Item);
@@ -191,6 +233,10 @@ private:
 
 	// Required to stop Reports being GC'd as lifetime management within Slate does not use UE GC-aware pointers
 	TArray<TStrongObjectPtr<UMetaHumanAssetReport>> Reports;
+
+	TArray<TSharedRef<FMetaHumanAssetDescription>> CurrentSelection;
+
+	bool bHasItems = false;
 };
 
 class FMetaHumanManagerImpl
@@ -246,7 +292,7 @@ class FMetaHumanManagerImpl
 public:
 	void Initialize()
 	{
-		if (FSlateApplicationBase::IsInitialized() && IPluginManager::Get().FindEnabledPlugin(TEXT("MetaHumanCharacter")) )
+		if (FSlateApplicationBase::IsInitialized() && IPluginManager::Get().FindEnabledPlugin(TEXT("MetaHumanCharacter")))
 		{
 			// Register UI entrypoints
 			InitializeStyle();

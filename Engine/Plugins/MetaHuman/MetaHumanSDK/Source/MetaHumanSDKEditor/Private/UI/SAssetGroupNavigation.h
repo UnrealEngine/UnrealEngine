@@ -56,6 +56,7 @@ public:
 		{
 		}
 		SLATE_ARGUMENT(TSharedPtr<FSectionItem>, SectionItem)
+		SLATE_ARGUMENT(bool, InitiallyCollapsed)
 		SLATE_EVENT(FOnNavigate, OnNavigate)
 		SLATE_EVENT(FOnExpansionChanged, OnExpand)
 	SLATE_END_ARGS()

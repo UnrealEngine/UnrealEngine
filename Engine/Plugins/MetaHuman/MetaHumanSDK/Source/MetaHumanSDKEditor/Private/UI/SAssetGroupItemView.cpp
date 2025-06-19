@@ -354,11 +354,22 @@ class SAssetGroupItemDetails : public SCompoundWidget
 
 	void SetItem(const TSharedPtr<FMetaHumanAssetDescription> AssetDescription)
 	{
+		if (CurrentAssetGroup == AssetDescription)
+		{
+			return;
+		}
+
 		CurrentAssetGroup = AssetDescription;
 		bIsPreviewMaximized = false;
 		AssetDetails.Reset();
 		if (CurrentAssetGroup.IsValid())
 		{
+			// Ensure that all asset info is up to date
+			FScopedSlowTask LoadingTask(1, LOCTEXT("UpdatingAssetTask", "Updating asset details..."));
+			LoadingTask.MakeDialog();
+			LoadingTask.EnterProgressFrame();
+			UMetaHumanAssetManager::UpdateAssetDependencies(*AssetDescription);
+
 			AssetThumbnail->SetAsset(CurrentAssetGroup->AssetData);
 			LargeAssetThumbnail->SetAsset(CurrentAssetGroup->AssetData);
 			ReportView->SetReport(CurrentAssetGroup->VerificationReport);
@@ -500,84 +511,55 @@ void SAssetGroupItemView::Construct(const FArguments& InArgs)
 		.BorderImage(FMetaHumanStyleSet::Get().GetBrush("MetaHumanManager.RoundedBorder"))
 		.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.Padding"))
 		[
-			SNew(SWidgetSwitcher)
-			.WidgetIndex(this, &SAssetGroupItemView::GetMainSwitcherIndex)
-			+ SWidgetSwitcher::Slot()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.FillContentHeight(1)
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("NoAssetSelected", "Please select an asset to package."))
+				SAssignNew(ItemDetails, SAssetGroupItemDetails)
 			]
-			+ SWidgetSwitcher::Slot()
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.FillContentHeight(1)
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1)
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.PackageButtonPadding"))
 				[
-					SAssignNew(ItemDetails, SAssetGroupItemDetails)
+					SNew(SButton)
+					.HAlign(HAlign_Center)
+					.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+					.Text(LOCTEXT("PackageButtonText", "Package..."))
+					.IsEnabled(InArgs._EnablePackageButton)
+					.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnPackage))
 				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
+				+ SHorizontalBox::Slot()
+				.FillWidth(1)
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.VerifyButtonPadding"))
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.FillWidth(1)
-					.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.PackageButtonPadding"))
-					[
-						SNew(SButton)
-						.HAlign(HAlign_Center)
-						.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
-						.Text(LOCTEXT("PackageButtonText", "Package..."))
-						.IsEnabled(this, &SAssetGroupItemView::IsPackageButtonEnabled)
-						.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnPackage))
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(1)
-					.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.VerifyButtonPadding"))
-					[
-						SNew(SButton)
-						.HAlign(HAlign_Center)
-						.Text(LOCTEXT("VerifyButtonText", "Verify"))
-						.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnVerify))
-					]
+					SNew(SButton)
+					.HAlign(HAlign_Center)
+					.Text(LOCTEXT("VerifyButtonText", "Verify"))
+					.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnVerify))
 				]
 			]
 		]
 	];
 }
 
-int32 SAssetGroupItemView::GetMainSwitcherIndex() const
+void SAssetGroupItemView::SetItem(TSharedRef<FMetaHumanAssetDescription> AssetDescription)
 {
-	return CurrentAssetGroups.Num() ? 1 : 0;
-}
-
-bool SAssetGroupItemView::IsPackageButtonEnabled() const
-{
-	bool bShouldBeEnabled = CurrentAssetGroups.Num() != 0;
-	for(const TSharedRef<FMetaHumanAssetDescription>& Item : CurrentAssetGroups)
-	{
-		bShouldBeEnabled = bShouldBeEnabled && IsValid(Item->VerificationReport) && Item->VerificationReport->GetReportResult() == EMetaHumanOperationResult::Success;
-	}
-
-	return bShouldBeEnabled;
-}
-
-void SAssetGroupItemView::SetItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& AssetDescriptions)
-{
-	CurrentAssetGroups = AssetDescriptions;
-	ItemDetails->SetItem(CurrentAssetGroups.Num() ? CurrentAssetGroups[0].ToSharedPtr() : nullptr);
+	ItemDetails->SetItem(AssetDescription.ToSharedPtr());
 }
 
 FReply SAssetGroupItemView::OnVerify() const
 {
-	OnVerifyCallback.ExecuteIfBound(CurrentAssetGroups);
+	OnVerifyCallback.ExecuteIfBound();
 	return FReply::Handled();
 }
 
 FReply SAssetGroupItemView::OnPackage() const
 {
-	OnPackageCallback.ExecuteIfBound(CurrentAssetGroups);
+	OnPackageCallback.ExecuteIfBound();
 	return FReply::Handled();
 }
 }

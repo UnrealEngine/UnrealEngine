@@ -256,7 +256,7 @@ public:
 		ChildSlot
 		[
 			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("ExpandableArea.Border"))
+			.BorderImage(FAppStyle::Get().GetBrush("ExpandableArea.Border"))
 			.BorderBackgroundColor(FLinearColor::White)
 			.Padding(FMetaHumanStyleSet::Get().GetFloat("ItemNavigation.BorderPadding"))
 			[

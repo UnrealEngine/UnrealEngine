@@ -119,7 +119,7 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 		.AreaTitleFont(FMetaHumanStyleSet::Get().GetFontStyle("ItemNavigation.HeaderFont"))
 		.HeaderPadding(FMetaHumanStyleSet::Get().GetFloat("ItemNavigation.HeaderPadding"))
 		.OnAreaExpansionChanged(FOnBooleanValueChanged::CreateSP(this, &SNavigationSection::OnExpansionChanged))
-		.InitiallyCollapsed(true)
+		.InitiallyCollapsed(InArgs._InitiallyCollapsed)
 		.Padding(0)
 		.BodyContent()
 		[
@@ -130,6 +130,11 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 			.OnSelectionChanged(SListView<TSharedRef<FMetaHumanAssetDescription>>::FOnSelectionChanged::CreateSP(this, &SNavigationSection::OnSelectionChanged))
 		]
 	];
+
+	if (!InArgs._InitiallyCollapsed)
+	{
+		ItemsList->SetSelection(SectionItem->GetItems()[0]);
+	}
 }
 
 void SNavigationSection::Collapse()
@@ -159,10 +164,6 @@ void SNavigationSection::OnExpansionChanged(bool bIsExpanded) const
 		{
 			ItemsList->SetSelection(SectionItem->GetItems()[0]);
 		}
-		else
-		{
-			NavigateCallback.Execute({});
-		}
 	}
 }
 
@@ -182,7 +183,7 @@ void SAssetGroupNavigation::Construct(const FArguments& InArgs)
 	ChildSlot
 	[
 		SNew(SBorder)
-		.BorderImage(FCoreStyle::Get().GetBrush("ExpandableArea.Border"))
+		.BorderImage(FAppStyle::Get().GetBrush("ExpandableArea.Border"))
 		.BorderBackgroundColor(FLinearColor::White)
 		.Padding(FMetaHumanStyleSet::Get().GetFloat("ItemNavigation.BorderPadding"))
 		[
@@ -203,16 +204,23 @@ void SAssetGroupNavigation::Construct(const FArguments& InArgs)
 
 void SAssetGroupNavigation::AddSection(const FText& Title, EMetaHumanAssetType Type)
 {
+	const TArray<FMetaHumanAssetDescription> Assets = UMetaHumanAssetManager::FindAssetsForPackaging(Type);
+	if (Assets.IsEmpty())
+	{
+		return;
+	}
+
 	Sections.Add(MakeShared<FSectionItem>(Title));
-	Sections.Last()->SetItems(UMetaHumanAssetManager::FindAssetsForPackaging(Type));
+	Sections.Last()->SetItems(Assets);
 	SectionsSplitter->AddSlot()
-					.SizeRule(SSplitter::SizeToContent)
+					.SizeRule(Sections.Num() > 1 ? SSplitter::SizeToContent : SSplitter::FractionOfParent)
 					.Resizable(false)
 	[
 		SNew(SNavigationSection)
 		.OnNavigate(NavigateCallback)
 		.OnExpand(FOnExpansionChanged::CreateSP(this, &SAssetGroupNavigation::OnExpansionChanged))
 		.SectionItem(Sections.Last())
+		.InitiallyCollapsed(Sections.Num() > 1)
 	];
 }
 
@@ -231,11 +239,6 @@ void SAssetGroupNavigation::OnExpansionChanged(TSharedPtr<FSectionItem> Expanded
 		{
 			SectionsSplitter->SlotAt(i).SetSizingRule(SSplitter::FractionOfParent);
 		}
-	}
-
-	if (!bIsExpanded)
-	{
-		NavigateCallback.ExecuteIfBound({});
 	}
 }
 }

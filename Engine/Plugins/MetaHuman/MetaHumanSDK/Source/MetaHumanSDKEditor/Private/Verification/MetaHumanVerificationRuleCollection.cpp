@@ -7,6 +7,7 @@
 #include "EngineAnalytics.h"
 #include "MetaHumanSDKEditor.h"
 #include "Misc/RuntimeErrors.h"
+#include "Misc/ScopedSlowTask.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanVerificationRuleCollection"
 
@@ -26,9 +27,12 @@ UMetaHumanAssetReport* UMetaHumanVerificationRuleCollection::ApplyAllRules(const
 		Report->SetWarningsAsErrors(Options.bTreatWarningsAsErrors);
 		if (Target)
 		{
+			FScopedSlowTask RulesTask(Rules.Num(), LOCTEXT("RulesProgressMessage", "Applying verification rules."));
+			RulesTask.MakeDialog();
 			Report->SetSubject(Target->GetName());
 			for (const TObjectPtr<UMetaHumanVerificationRuleBase>& Rule : Rules)
 			{
+				RulesTask.EnterProgressFrame(1, FText::Format(LOCTEXT("RuleMessage", "Applying verification rule \"{0}\"."), Rule.GetClass()->GetDisplayNameText()));
 				Rule->Verify(Target, Report, Options);
 			}
 		}

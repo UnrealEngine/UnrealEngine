@@ -186,7 +186,7 @@ TSharedPtr<SWidget> SMetaHumanAssetReportView::OnContextMenu() const
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("BrowseToAssets", "Browse To Asset(s)"),
 			LOCTEXT("BrowseToAssetsTooltip", "Browse to the selected assets in the Content Browser."),
-			FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "Icons.BrowseContent"),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.BrowseContent"),
 			FUIAction(
 				FExecuteAction::CreateSPLambda(this, [SelectedItems]()
 				{
@@ -206,7 +206,7 @@ TSharedPtr<SWidget> SMetaHumanAssetReportView::OnContextMenu() const
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("CopyItemText", "Copy Selected Message(s) Text"),
 		LOCTEXT("CopyItemTextTooltip", "Copy the selected message(s) text to the clipboard"),
-		FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
 		FUIAction(
 			FExecuteAction::CreateSPLambda(this, [SelectedItems]()
 			{
