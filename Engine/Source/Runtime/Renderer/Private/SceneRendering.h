@@ -229,10 +229,7 @@ public:
 	*/
 	bool ContainsOnlyVirtualShadowMaps() const;
 
-	/**
-	 * Returns true if there are any virtual shadow maps for any views for this light.
-	 */
-	bool HasVirtualShadowMap() const { return VirtualShadowMapId != INDEX_NONE; }
+	TSharedPtr<FVirtualShadowMapClipmap> FindVirtualShadowMapShadowClipmapForView(const FViewInfo* View) const;
 
 	/**
 	* Prefer this to direct access of the VirtualShadowMapId member when a view is known.
@@ -240,7 +237,6 @@ public:
 	* while the VirtualShadowMapId variable will simply be an arbitrary one of them if multiple exist.
 	*/
 	int32 GetVirtualShadowMapId( const FViewInfo* View ) const;
-	int32 VirtualShadowMapId = INDEX_NONE;	
 };
 
 // Stores the primitive count of each translucency pass (redundant, could be computed after sorting but this way we touch less memory)

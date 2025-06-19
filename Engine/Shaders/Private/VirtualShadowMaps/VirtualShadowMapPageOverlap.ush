@@ -63,13 +63,13 @@ FScreenRect VirtualShadowMapGetUncachedScreenRect(FScreenRect ScreenRect, FVirtu
 
 uint4 GatherPageFlags(uint2 TexelCoord, uint HMipLevel)
 {
-	return GatherPageTable(VirtualShadowMap.PageFlags, TexelCoord, HMipLevel, 1.0f);
+	return GatherPageTable(VirtualShadowMap.PageFlags, TexelCoord, HMipLevel, VirtualShadowMap.PageTableTextureSizeInvSize.zw);
 }
 
 uint4 GatherReceiverMask(uint2 TexelCoord, uint HMipLevel)
 {
 	// Note: UV scaled by extra 0.5f to account for 2x size of mask texture
-	return GatherPageTable(VirtualShadowMap.PageReceiverMasks, TexelCoord, HMipLevel, 0.5f);
+	return GatherPageTable(VirtualShadowMap.PageReceiverMasks, TexelCoord, HMipLevel, 0.5f * VirtualShadowMap.PageTableTextureSizeInvSize.zw);
 }
 
 // Returns true if ANY flags in FlagMask are set on at least one overlapped page (see GetPageFlagMaskForRendering below)

@@ -120,6 +120,9 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_TB_ENTRY_THROTTLE						2
 #define VSM_TB_SIZEOF_ENTRY							3
 
+// Next data
+#define VSM_NEXT_FLAG_VALID		1
+
 #ifdef __cplusplus
 #include "HLSLTypeAliases.h"
 #include "HLSLMathAliases.h"
@@ -143,9 +146,9 @@ struct FVSMCullingBatchInfo
 
 struct FNextVirtualShadowMapData
 {
+	uint Flags;
 	int NextVirtualShadowMapId;
 	int2 PageAddressOffset;
-	int _Padding;
 };
 
 //ExtraBias must >= 0

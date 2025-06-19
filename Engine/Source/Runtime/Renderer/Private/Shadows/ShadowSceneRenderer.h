@@ -216,6 +216,7 @@ private:
 		float ShadowsLODScaleFactor,
 		FNaniteVirtualShadowMapRenderPass& InOutRenderPass);
 
+	void AllocateVirtualShadowMapIds();
 
 	struct FLightCommonFrameSetup
 	{
@@ -230,7 +231,6 @@ private:
 
 	struct FLocalLightShadowFrameSetup
 	{
-		int32 VirtualShadowMapId = INDEX_NONE;
 		TSharedPtr<FVirtualShadowMapPerLightCacheEntry> PerLightCacheEntry;
 		// link to legacy system stuff, to be removed in due time
 		FProjectedShadowInfo* ProjectedShadowInfo = nullptr;

@@ -1674,7 +1674,6 @@ void FDeferredShadingSceneRenderer::RenderLights(
 						!(bDirectLighting && bDrawLightFunction) &&
 						!bDrawPreviewIndicator &&
 						SortedLightInfo.SortKey.Fields.LightType != LightType_Directional &&
-						VisibleLightInfo.VirtualShadowMapId != INDEX_NONE &&	// Not a directional light, so no per-view clipmaps
 						VisibleLightInfo.ContainsOnlyVirtualShadowMaps() &&
 						!bDrawFirstPersonSelfShadow;
 					bElideScreenShadowMaskSubPixel = bElideScreenShadowMask && CVarHairStrandsAllowOneTransmittancePass.GetValueOnRenderThread() > 0;

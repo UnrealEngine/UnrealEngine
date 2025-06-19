@@ -179,11 +179,11 @@ void UpdatePhysicalPageAddresses(uint3 Index : SV_DispatchThreadID)
 			PrevGlobalPageOffset = CalcPageOffset(PrevVirtualShadowMapHandle, PrevMetaData.MipLevel, PrevMetaData.PageAddress);
 
 			FNextVirtualShadowMapData NextData = NextVirtualShadowMapData[PrevVirtualShadowMapHandle.GetDataIndex()];
-			FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(NextData.NextVirtualShadowMapId);
-
+			
 			// Check if it maps to a valid virtual shadow map this frame
-			if (VirtualShadowMapHandle.IsValid())
+			if (NextData.Flags & VSM_NEXT_FLAG_VALID)
 			{
+				FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(NextData.NextVirtualShadowMapId);
 				// Clipmap panning; zeroed otherwise so safe
 				int2 TestPageAddress = int2(PrevMetaData.PageAddress) + NextData.PageAddressOffset;
 				if (IsVirtualShadowMapPageAddressValid(TestPageAddress, PrevMetaData.MipLevel))

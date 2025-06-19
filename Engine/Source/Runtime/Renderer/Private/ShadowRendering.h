@@ -438,8 +438,8 @@ public:
 
 	EShadowMeshSelection MeshSelectionMask = EShadowMeshSelection::All;
 
-	int32 VirtualShadowMapId = INDEX_NONE;
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> VirtualShadowMapPerLightCacheEntry;
+	TSharedPtr<FVirtualShadowMapClipmap> VirtualShadowMapClipmap;
 
 	/** View projection matrices for each cubemap face, used by one pass point light shadows. */
 	TArray<FMatrix> OnePassShadowViewProjectionMatrices;
@@ -470,7 +470,7 @@ public:
 	int32 SubjectPrimitiveComponentIndex = -1;
 
 	TArray<int32, TInlineAllocator<6> > ViewIds;
-	TSharedPtr<FVirtualShadowMapClipmap> VirtualShadowMapClipmap;
+	
 public:
 
 	// default constructor
@@ -806,7 +806,7 @@ public:
 		return ::GetShadowMeshPassType(GetShadowDepthType());
 	}
 
-	bool HasVirtualShadowMap() const { return VirtualShadowMapId != INDEX_NONE || VirtualShadowMapClipmap.IsValid(); }
+	bool HasVirtualShadowMap() const { return VirtualShadowMapPerLightCacheEntry.IsValid(); }
 
 	FParallelMeshDrawCommandPass& GetShadowDepthPass() { return ShadowDepthPass; }
 

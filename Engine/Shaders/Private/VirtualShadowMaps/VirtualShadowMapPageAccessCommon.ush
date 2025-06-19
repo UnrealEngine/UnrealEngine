@@ -369,13 +369,13 @@ uint GetVirtualShadowMapHZBArrayIndex(bool bUseStaticOcclusion)
 }
 
 // Gather a 2x2 footprint from a page table texture.
-uint4 GatherPageTable(Texture2D<uint> PageTableTexture, uint2 TexelCoord, uint HMipLevel, float UVScaleFactor)
+uint4 GatherPageTable(Texture2D<uint> PageTableTexture, uint2 TexelCoord, uint HMipLevel, float2 UVScaleFactor)
 {
 	uint2 TexelCoordMip = TexelCoord >> HMipLevel;
 #if COMPILER_SUPPORTS_GATHER_LOD_RED
 	// Offset to 2x2 footprint center and scale to UV space
 	float MipScale = float(1U << HMipLevel);
-	float2 UV = float2(TexelCoordMip + uint2(1U, 1U)) * VirtualShadowMap.PageTableTextureSizeInvSize.zw * MipScale * UVScaleFactor;
+	float2 UV = float2(TexelCoordMip + uint2(1U, 1U)) * MipScale * UVScaleFactor;
 	uint4 Result2x2 = PageTableTexture.GatherLODRed(VirtualShadowMap.PageTableSampler, UV, HMipLevel);
 #else
 	uint4 TexelRectMip = uint4(TexelCoordMip.xy, TexelCoordMip.xy + uint2(1U, 1U));

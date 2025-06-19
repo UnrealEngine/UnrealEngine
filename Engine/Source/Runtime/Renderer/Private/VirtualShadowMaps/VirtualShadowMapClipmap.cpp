@@ -309,8 +309,6 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 	LevelData.Empty();
 	LevelData.AddDefaulted(LevelCount);
 
-	VirtualShadowMapId = VirtualShadowMapArray.Allocate(false, LevelCount);
-
 	// Enable various fast paths if we are not storing cache data
 	bool bUncached = Config.bForceInvalidate || !VirtualShadowMapArrayCacheManager->IsCacheEnabled();
 
@@ -339,10 +337,10 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 	const double ViewRadiusZScale = CVarVirtualShadowMapClipmapZRangeScale.GetValueOnRenderThread();
 	const FVector ViewCenter = WorldToLightViewRotationMatrix.TransformPosition(WorldOrigin);
 
-	for (int32 Index = 0; Index < LevelCount; ++Index)
+	for (int32 ClipmapIndex = 0; ClipmapIndex < LevelCount; ++ClipmapIndex)
 	{
-		FLevelData& Level = LevelData[Index];
-		const int32 AbsoluteLevel = Index + FirstLevel;		// Absolute (virtual) level index
+		FLevelData& Level = LevelData[ClipmapIndex];
+		const int32 AbsoluteLevel = ClipmapIndex + FirstLevel;		// Absolute (virtual) level index
 
 		const double RawLevelRadius = GetLevelRadius(static_cast<float>(AbsoluteLevel));
 
@@ -378,7 +376,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 
 		// Check if we have a cache entry for this level
 		// If we do and it covers our required depth range, we can use cached pages. Otherwise we need to invalidate.
-		FVirtualShadowMapCacheEntry* ClipmapLevelEntry = &PerLightCacheEntry->ShadowMapEntries[Index];
+		FVirtualShadowMapCacheEntry* ClipmapLevelEntry = &PerLightCacheEntry->ShadowMapEntries[ClipmapIndex];
 
 		double ViewRadiusZ = RawLevelRadius * ViewRadiusZScale;
 		double ViewCenterDeltaZ = 0.0f;
@@ -411,9 +409,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		}
 
 		ClipmapLevelEntry->UpdateClipmapLevel(
-			VirtualShadowMapArray,
 			*PerLightCacheEntry,
-			GetVirtualShadowMapId(Index),
 			PageOffset,
 			RawLevelRadius,
 			ViewCenter.Z,
@@ -456,7 +452,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 			}
 		}
 		// Update the entry with the new projection data
-		ClipmapLevelEntry->ProjectionData = ComputeProjectionShaderData(Index);
+		ClipmapLevelEntry->ProjectionData = ComputeProjectionShaderData(ClipmapIndex);
 	}
 
 	ComputeBoundingVolumes(WorldOrigin);

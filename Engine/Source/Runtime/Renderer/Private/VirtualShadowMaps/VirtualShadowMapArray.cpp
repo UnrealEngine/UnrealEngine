@@ -621,23 +621,15 @@ FVirtualShadowMapArray::FVirtualShadowMapArray(FScene& InScene)
 {
 }
 
-void FVirtualShadowMapArray::UpdateNextData(int32 PrevVirtualShadowMapId, int32 NextVirtualShadowMapId, FInt32Point PageOffset)
+void FVirtualShadowMapArray::UpdateNextData(int32 PrevVirtualShadowMapId, const FNextVirtualShadowMapData& Data)
 {
-	// Fill in any slots with empty mappings
-	FNextVirtualShadowMapData EmptyData;
-	EmptyData.NextVirtualShadowMapId = INDEX_NONE;
-	EmptyData.PageAddressOffset = FIntVector2(0, 0);
-
-	// TODO: Some ways to optimize this
-	// Can't use SetNum because we need the empty item initializer which doesn't fit nicely with our shared HLSL definition right now
-	NextData.Reserve(PrevVirtualShadowMapId);
-	while (PrevVirtualShadowMapId >= NextData.Num())
+	if (PrevVirtualShadowMapId >= NextData.Num())
 	{
-		NextData.Add(EmptyData);
+		// Will set flags to 0 which means "invalid/no caching"
+		NextData.SetNumZeroed(PrevVirtualShadowMapId + 1);
 	}
 
-	NextData[PrevVirtualShadowMapId].NextVirtualShadowMapId = NextVirtualShadowMapId;
-	NextData[PrevVirtualShadowMapId].PageAddressOffset = FIntVector2(PageOffset.X, PageOffset.Y);
+	NextData[PrevVirtualShadowMapId] = Data;
 }
 
 static FVirtualShadowMapPerViewParameters MakeEmptyVirtualShadowMapPerViewParameters(FRDGBuilder& GraphBuilder)
@@ -1757,40 +1749,33 @@ void FVirtualShadowMapArray::UpdateVisualizeLight(
 	for (int32 LightId = 0; LightId < VisibleLightInfos.Num(); ++LightId)
 	{
 		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightId];
-		for (const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap : VisibleLightInfo.VirtualShadowMapClipmaps)
+
+		if (VisibleLightInfo.VirtualShadowMapClipmaps.Num() > 0)
 		{
+			// Directional light
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
-				if (Clipmap->GetDependentView() == Views[ViewIndex].GetPrimaryView())
+				TSharedPtr<FVirtualShadowMapClipmap> Clipmap = VisibleLightInfo.FindVirtualShadowMapShadowClipmapForView(&Views[ViewIndex]);
+				if (Clipmap.IsValid())
 				{
 					VisualizeLight[ViewIndex].CheckLight(Clipmap->GetLightSceneInfo().Proxy, Clipmap->GetVirtualShadowMapId());
 				}
 			}
 		}
-
-		for (FProjectedShadowInfo* ProjectedShadowInfo : VisibleLightInfo.AllProjectedShadows)
+		else
 		{
-			// NOTE: Specifically checking the VirtualShadowMapId vs HasVirtualShadowMap() here as clipmaps are handled above
-			if (ProjectedShadowInfo->VirtualShadowMapId != INDEX_NONE)
+			// Local light
+			int32 VirtualShadowMapId = VisibleLightInfo.GetVirtualShadowMapId(&Views[0]);
+			if (VirtualShadowMapId != INDEX_NONE)
 			{
-				check(ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex == INDEX_NONE);		// We use clipmaps for virtual shadow maps, not cascades
-
-				// NOTE: Virtual shadow maps are never atlased, but verify our assumptions
+				// NOTE: Assumes all the light scene infos for the different projections are the same!
+				if (VisibleLightInfo.AllProjectedShadows.Num() > 0)
 				{
-					const FVector4f ClipToShadowUV = ProjectedShadowInfo->GetClipToShadowBufferUvScaleBias();
-					check(ProjectedShadowInfo->BorderSize == 0);
-					check(ProjectedShadowInfo->X == 0);
-					check(ProjectedShadowInfo->Y == 0);
-					const FIntRect ShadowViewRect = ProjectedShadowInfo->GetInnerViewRect();
-					check(ShadowViewRect.Min.X == 0);
-					check(ShadowViewRect.Min.Y == 0);
-					check(ShadowViewRect.Max.X == FVirtualShadowMap::VirtualMaxResolutionXY);
-					check(ShadowViewRect.Max.Y == FVirtualShadowMap::VirtualMaxResolutionXY);
-				}
-
-				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-				{
-					VisualizeLight[ViewIndex].CheckLight(ProjectedShadowInfo->GetLightSceneInfo().Proxy, ProjectedShadowInfo->VirtualShadowMapId);
+					const FLightSceneProxy* Proxy = VisibleLightInfo.AllProjectedShadows[0]->GetLightSceneInfo().Proxy;
+					for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+					{
+						VisualizeLight[ViewIndex].CheckLight(Proxy, VirtualShadowMapId);
+					}
 				}
 			}
 		}
@@ -1839,11 +1824,6 @@ void FVirtualShadowMapArray::UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuild
 	{
 		return;
 	}
-
-	// First, let the cache manager update any that may not be referenced this frame but may still have cached pages.
-	// TODO: Store the number of active lights we have first this frame for GPU looping purposes.
-	// By construction unreferenced lights are at the end.
-	CacheManager->UpdateUnreferencedCacheEntries(*this);
 
 	// NOTE: This past MUST run on all GPUs, as we still need to propogate changes to the VSM IDs even if
 	// a given GPU may not do any rendering during this phase.
@@ -1975,10 +1955,14 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		for (auto It = CacheManager->CreateConstEntryIterator(); It; ++It)
 		{
 			const TSharedPtr<FVirtualShadowMapPerLightCacheEntry>& CacheEntry = It.Value();
-			for (const auto& Entry : CacheEntry->ShadowMapEntries)
+			const int32 VirtualShadowMapId = CacheEntry->GetVirtualShadowMapId();
+			check(VirtualShadowMapId >= 0);
+			for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
 			{
-				Uploader.Add(Entry.CurrentVirtualShadowMapId, &Entry.ProjectionData);
-				Builder.Add(Entry.CurrentVirtualShadowMapId, Entry.ProjectionData.MinMipLevel);
+				const auto& Entry = CacheEntry->ShadowMapEntries[Index];
+				int32 EntryVirtualShadowMapId = VirtualShadowMapId + Index;
+				Uploader.Add(EntryVirtualShadowMapId, &Entry.ProjectionData);
+				Builder.Add(EntryVirtualShadowMapId, Entry.ProjectionData.MinMipLevel);
 			}
 		}
 		Uploader.ResourceUploadTo(GraphBuilder, ProjectionDataRDG);
@@ -4193,12 +4177,11 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 
 	Nanite::SetCullingViewOverrides(CullingView, BaseParams);
 
+	const int32 VirtualShadowMapId = Clipmap->GetVirtualShadowMapId();
 	for (int32 ClipmapLevelIndex = 0; ClipmapLevelIndex < Clipmap->GetLevelCount(); ++ClipmapLevelIndex)
 	{
-		int32 VirtualShadowMapId = Clipmap->GetVirtualShadowMapId(ClipmapLevelIndex);
-
 		Nanite::FPackedViewParams Params = BaseParams;
-		Params.TargetLayerIndex = VirtualShadowMapId;
+		Params.TargetLayerIndex = VirtualShadowMapId + ClipmapLevelIndex;
 		Params.ViewMatrices = Clipmap->GetViewMatrices(ClipmapLevelIndex);
 		Params.PrevTargetLayerIndex = INDEX_NONE;
 		Params.PrevViewMatrices = Params.ViewMatrices;
@@ -4277,30 +4260,24 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 	BaseParams.Flags |= CacheEntry->ShouldUseReceiverMask() ? NANITE_VIEW_FLAG_USE_RECEIVER_MASK : 0U;
 
 	Nanite::SetCullingViewOverrides(&Views[ClosestCullingViewIndex], BaseParams);
-	int32 NumMaps = ProjectedShadowInfo->bOnePassPointLightShadow ? 6 : 1;
-	for (int32 Index = 0; Index < NumMaps; ++Index)
+	for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
 	{
-		int32 VirtualShadowMapId = ProjectedShadowInfo->VirtualShadowMapId + Index;
+		FVirtualShadowMapCacheEntry& LevelEntry = CacheEntry->ShadowMapEntries[Index];
 
 		Nanite::FPackedViewParams Params = BaseParams;
-		Params.TargetLayerIndex = VirtualShadowMapId;
+		Params.TargetLayerIndex = CacheEntry->GetVirtualShadowMapId() + Index;
 		Params.ViewMatrices = ProjectedShadowInfo->GetShadowDepthRenderingViewMatrices(Index, true);
 		Params.RangeBasedCullingDistance = ProjectedShadowInfo->GetLightSceneInfo().Proxy->GetRadius();
-
-		if (CacheEntry)
-		{
-			FVirtualShadowMapCacheEntry& LevelEntry = CacheEntry->ShadowMapEntries[Index];
 			
-			if (bSetHZBParams)
-			{
-				LevelEntry.SetHZBViewParams(Params);
-			}
+		if (bSetHZBParams)
+		{
+			LevelEntry.SetHZBViewParams(Params);
+		}
 
-			// If we're going to generate a new HZB this frame, save the associated metadata
-			if (bUpdateHZBMetaData)
-			{
-				LevelEntry.UpdateHZBMetadata(Params.ViewMatrices, Params.ViewRect, Params.TargetLayerIndex);
-			}
+		// If we're going to generate a new HZB this frame, save the associated metadata
+		if (bUpdateHZBMetaData)
+		{
+			LevelEntry.UpdateHZBMetadata(Params.ViewMatrices, Params.ViewRect, Params.TargetLayerIndex);
 		}
 
 		OutVirtualShadowViews.Add(CreateNanitePackedView(Params));

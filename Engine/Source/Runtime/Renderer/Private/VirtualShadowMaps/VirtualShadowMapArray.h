@@ -289,10 +289,9 @@ public:
 
 	// Returns the first in a continuously allocated range of new VirtualShadowMapIds
 	int32 Allocate(bool bSinglePageShadowMap, int32 Count);
-
-	// TODO: Can probably make this 1:1 with allocate directly
-	void UpdateNextData(int32 PrevVirtualShadowMapId, int32 CurrentVirtualShadowMapId, FInt32Point PageOffset = FInt32Point(0, 0));
-
+	
+	void UpdateNextData(int32 PrevVirtualShadowMapId, const FNextVirtualShadowMapData& Data);
+	
 	static bool IsSinglePage(int VirtualShadowMapId)
 	{
 		return (VirtualShadowMapId < VSM_MAX_SINGLE_PAGE_SHADOW_MAPS);

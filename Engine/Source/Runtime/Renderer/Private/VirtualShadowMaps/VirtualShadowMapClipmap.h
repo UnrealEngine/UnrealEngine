@@ -10,14 +10,13 @@ VirtualShadowMapClipmap.h
 #include "ConvexVolume.h"
 #include "Templates/RefCounting.h"
 #include "VirtualShadowMapProjection.h"
+#include "VirtualShadowMapCacheManager.h"
 
 struct FViewMatrices;
 struct FVirtualShadowMapProjectionShaderData;
 class FPrimitiveSceneInfo;
 class FVirtualShadowMap;
 class FVirtualShadowMapArray;
-class FVirtualShadowMapArrayCacheManager;
-class FVirtualShadowMapPerLightCacheEntry;
 
 bool IsVirtualShadowMapDirectionalReceiverMaskEnabled();
 
@@ -60,9 +59,9 @@ public:
 		return LevelData[ClipmapIndex].DynamicDepthCullRange;
 	}
 
-	int32 GetVirtualShadowMapId(int32 ClipmapIndex = 0) const
+	int32 GetVirtualShadowMapId() const
 	{
-		return VirtualShadowMapId + ClipmapIndex;
+		return PerLightCacheEntry->GetVirtualShadowMapId();
 	}
 
 	int32 GetLevelCount() const
@@ -175,7 +174,6 @@ private:
 	FSphere BoundingSphere;
 	FConvexVolume ViewFrustumBounds;
 
-	int32 VirtualShadowMapId = INDEX_NONE;		// Base ID; levels are contiguous
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> PerLightCacheEntry;
 
 	// Rendered primitives are marked during culling (through OnPrimitiveRendered being called).

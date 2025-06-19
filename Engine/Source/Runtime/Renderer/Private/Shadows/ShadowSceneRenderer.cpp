@@ -266,7 +266,7 @@ void FShadowSceneRenderer::PreInitViews(FRDGBuilder& GraphBuilder)
 		for (const FHeapPair &HeapPair : DistantLightUpdateQueue)
 		{
 			// Mark frame it was scheduled, this is picked up later in AddLocalLightShadow to trigger invalidation 
-			HeapPair.CacheEntry->Current.ScheduledFrameNumber = SceneFrameNumber;
+			HeapPair.CacheEntry->MarkScheduled(SceneFrameNumber);
 		}
 	});
 }
@@ -429,9 +429,9 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 
 		}
 	}
-
-
+	
 	const int32 NumMaps = ProjectedShadowInitializer.bOnePassPointLightShadow ? 6 : 1;
+
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> PerLightCacheEntry = CacheManager->FindCreateLightCacheEntry(LightId, 0, NumMaps);
 	LocalLightSetup.PerLightCacheEntry = PerLightCacheEntry;
 
@@ -444,15 +444,12 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 		!bShouldForceTimeSliceDistantUpdate,
 		IsVirtualShadowMapLocalReceiverMaskEnabled());
 
-	if (bIsDistantLight && PerLightCacheEntry->Prev.ScheduledFrameNumber == Scene.GetFrameNumber())
+	if (bIsDistantLight && PerLightCacheEntry->GetLastScheduledFrameNumber() == Scene.GetFrameNumber())
 	{
 		PerLightCacheEntry->Invalidate();
 	}
 
 	// Update info on the ProjectionShadowInfo; eventually this should all move into local data structures here
-	const int32 VirtualShadowMapId = VirtualShadowMapArray.Allocate(bIsDistantLight, NumMaps);
-	LocalLightSetup.VirtualShadowMapId = VirtualShadowMapId;
-	ProjectedShadowInfo->VirtualShadowMapId = VirtualShadowMapId;
 	ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry = PerLightCacheEntry;
 	ProjectedShadowInfo->bShouldRenderVSM = !PerLightCacheEntry->IsFullyCached();
 
@@ -468,9 +465,8 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 
 		for (int32 Index = 0; Index < NumMaps; ++Index)
 		{
-			const int32 FaceVirtualShadowMapId = VirtualShadowMapId + Index;
 			FVirtualShadowMapCacheEntry& VirtualSmCacheEntry = PerLightCacheEntry->ShadowMapEntries[Index];
-			VirtualSmCacheEntry.Update(VirtualShadowMapArray, *PerLightCacheEntry, FaceVirtualShadowMapId);
+			VirtualSmCacheEntry.Update(*PerLightCacheEntry);
 
 			FVirtualShadowMapProjectionShaderData& ProjectionData = VirtualSmCacheEntry.ProjectionData;
 
@@ -563,8 +559,6 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 
 		// NOTE: only contains "regular" clipmaps, the alternate types are internal to the system and needs to be queried for.
 		VisibleLightInfo.VirtualShadowMapClipmaps.Add(VirtualShadowMapClipmap);
-		// NOTE: If there are multiple camera views this will simply be associated with "one of them"
-		VisibleLightInfo.VirtualShadowMapId = VirtualShadowMapClipmap->GetVirtualShadowMapId();
 
 		RegularInfo.ProjectedShadowInfo = AddLegacySetup(VirtualShadowMapClipmap, true);
 		RegularInfo.Clipmap = VirtualShadowMapClipmap;
@@ -613,8 +607,42 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 	}
 }
 
+void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
+{
+	// TODO: Move the bReferencedThisRender setting stuff to here as well just for organization?
+
+	// Directional lights allocated first
+	for (const FDirectionalLightShadowFrameSetup& FrameSetup : DirectionalLights)
+	{
+		for (const auto& ClipmapInfo : FrameSetup.ClipmapInfos)
+		{
+			if (!ClipmapInfo.Clipmap.IsValid())
+			{
+				continue;
+			}
+
+			const TSharedPtr<FVirtualShadowMapPerLightCacheEntry>& CacheEntry = ClipmapInfo.Clipmap->GetCacheEntry();
+			const int32 NextVirtualShadowMapId = VirtualShadowMapArray.Allocate(false, CacheEntry->ShadowMapEntries.Num());
+			CacheEntry->UpdateVirtualShadowMapId(NextVirtualShadowMapId);
+		}
+	}
+
+	// Then local lights
+	for (const FLocalLightShadowFrameSetup& FrameSetup : LocalLights)
+	{
+		const TSharedPtr<FVirtualShadowMapPerLightCacheEntry>& CacheEntry = FrameSetup.PerLightCacheEntry;
+		const int32 NextVirtualShadowMapId = VirtualShadowMapArray.Allocate(CacheEntry->bIsDistantLight, CacheEntry->ShadowMapEntries.Num());
+		CacheEntry->UpdateVirtualShadowMapId(NextVirtualShadowMapId);
+	}
+
+	// Then add any unreferenced lights that we still may keep around their cached pages at the end, and allocate VSM IDs for everything
+	VirtualShadowMapArray.CacheManager->UpdateUnreferencedCacheEntries(VirtualShadowMapArray);
+}
+
 void FShadowSceneRenderer::PostInitDynamicShadowsSetup()
 {
+	AllocateVirtualShadowMapIds();
+
 	// Dispatch async Nanite culling job if appropriate
 	if (CVarVSMMaterialVisibility.GetValueOnRenderThread() != 0)
 	{
@@ -935,8 +963,13 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 		return;
 	}
 
-	FLightSceneInfo::FPersistentId LightId = LightSceneInfo->Id;
+	// Some lights can elide the screen shadow mask entirely, in which case they will be sampled directly in the lighting shader
+	if (!OutputScreenShadowMaskTexture)
+	{
+		return;
+	}
 
+	FLightSceneInfo::FPersistentId LightId = LightSceneInfo->Id;
 	const FLightCommonFrameSetup& CommonSetup = CommonSetups[LightId];
 
 	// No VSM set up this frame
@@ -944,19 +977,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 	{
 		return;
 	}
-	const FVisibleLightInfo& VisibleLightInfo = SceneRenderer.VisibleLightInfos[LightId];
-
-	if (!VisibleLightInfo.HasVirtualShadowMap())
-	{
-		return;
-	}
-
-	// Some lights can elide the screen shadow mask entirely, in which case they will be sampled directly in the lighting shader
-	if (!OutputScreenShadowMaskTexture)
-	{
-		return;
-	}
-
+	
 	for (int32 ViewIndex = 0; ViewIndex < SceneRenderer.Views.Num(); ++ViewIndex)
 	{
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, SceneRenderer.Views.Num() > 1, "View%d", ViewIndex);
@@ -1014,7 +1035,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 						ScissorRect,
 						VirtualShadowMapArray,
 						InputType,
-						LocalLightSetup.VirtualShadowMapId,
+						LocalLightSetup.PerLightCacheEntry->GetVirtualShadowMapId(),
 						InputType == EVirtualShadowMapProjectionInputType::HairStrands ? VirtualShadowMapMaskBitsHairStrands : VirtualShadowMapMaskBits,
 						OutputScreenShadowMaskTexture);
 				}
@@ -1031,7 +1052,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 						ScissorRect,
 						InputType,
 						*LightSceneInfo,
-						LocalLightSetup.VirtualShadowMapId,
+						LocalLightSetup.PerLightCacheEntry->GetVirtualShadowMapId(),
 						OutputScreenShadowMaskTexture);
 				}
 			}			

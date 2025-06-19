@@ -22,6 +22,7 @@
 #include "ScreenPass.h"
 #include "UnrealEngine.h"
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
+#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 
 
 //PRAGMA_DISABLE_OPTIMIZATION
@@ -344,13 +345,27 @@ bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const TArr
 		LightShadowData.ProjectedShadowInfo0 = GetFirstWholeSceneShadowMap(Light0);	
 		// NOTE: This will be an arbitrary clipmap if multiple exist, but this is similar to the CSM select above,
 		// which also does not take multiple views into account.
-		LightShadowData.VirtualShadowMapId0 = Light0.VirtualShadowMapId;
+		if (Light0.VirtualShadowMapClipmaps.Num() > 0)
+		{
+			LightShadowData.VirtualShadowMapId0 = Light0.VirtualShadowMapClipmaps[0]->GetVirtualShadowMapId();
+		}
+		else
+		{
+			LightShadowData.VirtualShadowMapId0 = INDEX_NONE;
+		}
 	}
 	if (LightShadowData.LightVolumetricShadowSceneinfo1 && LightShadowData.LightVolumetricShadowSceneinfo1->Proxy && LightShadowData.LightVolumetricShadowSceneinfo1->Proxy->GetCastShadowsOnAtmosphere())
 	{
 		const FVisibleLightInfo& Light1 = VisibleLightInfos[LightShadowData.LightVolumetricShadowSceneinfo1->Id];
 		LightShadowData.ProjectedShadowInfo1 = GetFirstWholeSceneShadowMap(Light1);
-		LightShadowData.VirtualShadowMapId1 = Light1.VirtualShadowMapId;
+		if (Light1.VirtualShadowMapClipmaps.Num() > 0)
+		{
+			LightShadowData.VirtualShadowMapId1 = Light1.VirtualShadowMapClipmaps[0]->GetVirtualShadowMapId();
+		}
+		else
+		{
+			LightShadowData.VirtualShadowMapId1 = INDEX_NONE;
+		}
 	}
 
 	return CVarSkyAtmosphereSampleLightShadowmap.GetValueOnRenderThread() > 0 &&

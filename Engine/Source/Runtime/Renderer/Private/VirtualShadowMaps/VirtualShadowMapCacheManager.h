@@ -43,17 +43,11 @@ class FVirtualShadowMapCacheEntry
 {
 public:
 	// Generic version used for local lights but also inactive lights
-	// Updates the VSM ID
-	void Update(
-		FVirtualShadowMapArray& VirtualShadowMapArray,
-		const FVirtualShadowMapPerLightCacheEntry &PerLightEntry,
-		int32 VirtualShadowMapId);
+	void Update(const FVirtualShadowMapPerLightCacheEntry &PerLightEntry);
 
 	// Specific version of the above for clipmap levels, which have additional constraints
 	void UpdateClipmapLevel(
-		FVirtualShadowMapArray& VirtualShadowMapArray,
 		const FVirtualShadowMapPerLightCacheEntry& PerLightEntry,
-		int32 VirtualShadowMapId,
 		FInt64Point PageSpaceLocation,
 		double LevelRadius,
 		double ViewCenterZ,
@@ -74,12 +68,11 @@ public:
 		}
 	}
 
-	// Previous frame data
-	FVirtualShadowMapHZBMetadata PrevHZBMetadata;
-
-	// Current frame data
-	int32 CurrentVirtualShadowMapId = INDEX_NONE;
+	FVirtualShadowMapHZBMetadata PrevHZBMetadata;	
 	FVirtualShadowMapHZBMetadata CurrentHZBMetadata;
+	
+	// Tracks mapping to any previously cached data
+	FNextVirtualShadowMapData NextData;
 
 	// Stores the projection shader data. This is needed for cached entries that may be inactive in the current frame/render
 	// and also avoids recomputing it every frame.
@@ -106,29 +99,34 @@ public:
 	}
 
 	void OnPrimitiveRendered(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bPrimitiveRevealed);
+	
 	/**
 	 * The (local) VSM is fully cached if it is distant and has been rendered to previously
 	 * "Fully" implies that we know all pages are mapped as well as rendered to (ignoring potential CPU-side object culling).
 	 */
-	inline bool IsFullyCached() const { return bIsDistantLight && Prev.RenderedFrameNumber >= 0; }
+	inline bool IsFullyCached() const { return bIsDistantLight && RenderedFrameNumber >= 0; }
 
-	/**
-	 */
 	inline bool IsUncached() const { return bIsUncached; }
 
 	inline bool ShouldUseReceiverMask() const { return bUseReceiverMask; }
 
-	void MarkRendered(int32 FrameIndex) { Current.RenderedFrameNumber = FrameIndex; }
-	int32 GetLastScheduledFrameNumber() const { return Prev.ScheduledFrameNumber; }
+	void MarkRendered(int32 FrameIndex) { RenderedFrameNumber = FrameIndex; }
+	void Invalidate() { RenderedFrameNumber = -1; }
+	bool IsInvalidated() const { return RenderedFrameNumber < 0; }
+
+	void MarkScheduled(int32 FrameIndex) { ScheduledFrameNumber = FrameIndex; }
+	int32 GetLastScheduledFrameNumber() const { return ScheduledFrameNumber; }
+	
+	void UpdateVirtualShadowMapId(int32 NextVirtualShadowMapId);
+	int32 GetVirtualShadowMapId() const { return VirtualShadowMapId; }
+	int32 GetPrevVirtualShadowMapId() const { return PrevVirtualShadowMapId; }
+
 	void UpdateClipmap(
 		const FVector& LightDirection,
 		int FirstLevel,
 		bool bForceInvalidate,
 		bool bInUseReceiverMask);
 
-	/**
-	 * Returns true if the cache entry is valid (has previous state).
-	 */
 	void UpdateLocal(
 		const FProjectedShadowInitializer &InCacheKey,
 		const FVector& NewLightOrigin,
@@ -138,24 +136,18 @@ public:
 		bool bAllowInvalidation,
 		bool bInUseReceiverMask);
 
-	void Invalidate() { Prev.RenderedFrameNumber = -1; }
-
-	bool IsInvalidated() const { return Prev.RenderedFrameNumber < 0; }
-
 	bool AffectsBounds(const FBoxSphereBounds& Bounds) const
 	{
 		return (LightRadius <= 0.0f) ||			// Infinite extent light (directional, etc)
 			((Bounds.Origin - LightOrigin).SizeSquared() <= FMath::Square(LightRadius + Bounds.SphereRadius));
 	}
 
-	// TODO: We probably don't need the prev/next thing anymore
-	struct FFrameState
-	{
-		int32 RenderedFrameNumber = -1;
-		int32 ScheduledFrameNumber = -1;
-	};
-	FFrameState Prev;
-	FFrameState Current;
+	// Last frame numbers that we rendered/scheduled this light
+	int32 RenderedFrameNumber = -1;
+	int32 ScheduledFrameNumber = -1;
+
+	int32 PrevVirtualShadowMapId = INDEX_NONE;
+	int32 VirtualShadowMapId = INDEX_NONE;
 
 	bool bIsUncached = false;
 	bool bIsDistantLight = false;
@@ -178,10 +170,6 @@ public:
 
 	TArray<FVirtualShadowMapInstanceRange> PrimitiveInstancesToInvalidate;
 
-	// Rough bounds for invalidation culling
-	FVector LightOrigin = FVector(0, 0, 0);
-	float LightRadius = -1.0f;		// Negative means infinite
-
 private:
 	struct FLocalLightCacheKey
 	{
@@ -197,6 +185,10 @@ private:
 		int LevelCount;
 	};
 	FClipmapCacheKey ClipmapCacheKey;
+
+	// Rough bounds for invalidation culling
+	FVector LightOrigin = FVector(0, 0, 0);
+	float LightRadius = -1.0f;		// Negative means infinite
 };
 
 class FVirtualShadowMapFeedback

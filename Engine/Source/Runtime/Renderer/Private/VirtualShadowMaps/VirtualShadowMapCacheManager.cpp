@@ -54,14 +54,6 @@ static TAutoConsoleVariable<int32> CVarCacheVsmUseHzb(
 	TEXT(" When enabled, instances invalidations are tested against the HZB. Instances that are fully occluded will not cause page invalidations."),
 	ECVF_RenderThreadSafe);
 
-int32 GClipmapPanning = 1;
-FAutoConsoleVariableRef CVarEnableClipmapPanning(
-	TEXT("r.Shadow.Virtual.Cache.ClipmapPanning"),
-	GClipmapPanning,
-	TEXT("Enable support for panning cached clipmap pages for directional lights, allowing re-use of cached data when the camera moves. Keep this enabled outside of debugging."),
-	ECVF_RenderThreadSafe
-);
-
 static int32 GVSMCacheDeformableMeshesInvalidate = 1;
 FAutoConsoleVariableRef CVarCacheDeformableMeshesInvalidate(
 	TEXT("r.Shadow.Virtual.Cache.DeformableMeshesInvalidate"),
@@ -203,31 +195,20 @@ namespace Nanite
 }
 
 void FVirtualShadowMapCacheEntry::UpdateClipmapLevel(
-	FVirtualShadowMapArray& VirtualShadowMapArray,
 	const FVirtualShadowMapPerLightCacheEntry& PerLightEntry,
-	int32 VirtualShadowMapId,
 	FInt64Point PageSpaceLocation,
 	double LevelRadius,
 	double ViewCenterZ,
 	double ViewRadiusZ,
 	double WPODistanceDisableThresholdSquared)
 {
-	int32 PrevVirtualShadowMapId = CurrentVirtualShadowMapId;
-	FInt64Point PrevPageSpaceLocation = Clipmap.PageSpaceLocation;
 	UpdatePrevHZBMetadata();
 
-	bool bCacheValid = (PrevVirtualShadowMapId != INDEX_NONE);
+	// Not valid if it was never rendered
+	bool bCacheValid = (PerLightEntry.RenderedFrameNumber >= 0);
 	
-	if (bCacheValid && GClipmapPanning == 0)
-	{
-		if (PageSpaceLocation.X != PrevPageSpaceLocation.X ||
-			PageSpaceLocation.Y != PrevPageSpaceLocation.Y)
-		{
-			bCacheValid = false;
-			//UE_LOG(LogRenderer, Display, TEXT("Invalidated clipmap level (VSM %d) with page space location %d,%d (Prev %d, %d)"),
-			//	VirtualShadowMapId, PageSpaceLocation.X, PageSpaceLocation.Y, PrevPageSpaceLocation.X, PrevPageSpaceLocation.Y);
-		}
-	}
+	// Not valid if radius has changed
+	bCacheValid = bCacheValid && (ViewRadiusZ == Clipmap.ViewRadiusZ);
 
 	// Invalidate if the new Z radius strayed too close/outside the guardband of the cached shadow map
 	if (bCacheValid)
@@ -240,72 +221,53 @@ void FVirtualShadowMapCacheEntry::UpdateClipmapLevel(
 		}
 	}
 
-	// Not valid if it was never rendered
-	bCacheValid = bCacheValid && (PerLightEntry.Prev.RenderedFrameNumber >= 0);
-
-	// Not valid if radius has changed
-	bCacheValid = bCacheValid && (ViewRadiusZ == Clipmap.ViewRadiusZ);
-
 	// Not valid if WPO threshold has changed
 	if (bCacheValid && CVarClipmapWPODisableDistanceInvalidate.GetValueOnRenderThread() != 0 && (WPODistanceDisableThresholdSquared != Clipmap.WPODistanceDisableThresholdSquared))
 	{
 		bCacheValid = false;
 		// Only warn once per change... when this changes it will hit all of them
-		if (PerLightEntry.ShadowMapEntries.Num() > 0 && PerLightEntry.ShadowMapEntries[0].CurrentVirtualShadowMapId == VirtualShadowMapId)
+		if (&PerLightEntry.ShadowMapEntries[0] == this)
 		{
-			UE_LOG(LogRenderer, Display, TEXT("Invalidated clipmap due to WPO threshold change. This can occur due to resolution or FOV changes."), VirtualShadowMapId);
+			UE_LOG(LogRenderer, Display, TEXT("Invalidated VSM clipmap due to WPO threshold change. This can occur due to resolution or FOV changes."));
 		}
 	}
 
-	if (!bCacheValid)
+	if (bCacheValid)
 	{
-		Clipmap.ViewCenterZ = ViewCenterZ;
-		Clipmap.ViewRadiusZ = ViewRadiusZ;
-		Clipmap.WPODistanceDisableThresholdSquared = WPODistanceDisableThresholdSquared;
+		// NOTE: Leave the view center and radius where they were previously for the cached page
+		FInt64Point CurrentToPreviousPageOffset(PageSpaceLocation - Clipmap.PageSpaceLocation);
+		NextData.Flags = VSM_NEXT_FLAG_VALID;
+		NextData.PageAddressOffset = FIntVector2(CurrentToPreviousPageOffset.X, CurrentToPreviousPageOffset.Y);
 	}
 	else
 	{
-		// NOTE: Leave the view center and radius where they were previously for the cached page
-		FInt64Point CurrentToPreviousPageOffset(PageSpaceLocation - PrevPageSpaceLocation);
-		VirtualShadowMapArray.UpdateNextData(PrevVirtualShadowMapId, VirtualShadowMapId, FInt32Point(CurrentToPreviousPageOffset));
+		NextData.Flags = 0;
+		Clipmap.ViewCenterZ = ViewCenterZ;
+		Clipmap.ViewRadiusZ = ViewRadiusZ;
+		Clipmap.WPODistanceDisableThresholdSquared = WPODistanceDisableThresholdSquared;		
 	}
 	
-	CurrentVirtualShadowMapId = VirtualShadowMapId;
 	Clipmap.PageSpaceLocation = PageSpaceLocation;
 }
 
 void FVirtualShadowMapCacheEntry::Update(
-	FVirtualShadowMapArray& VirtualShadowMapArray,
-	const FVirtualShadowMapPerLightCacheEntry& PerLightEntry,
-	int32 VirtualShadowMapId)
+	const FVirtualShadowMapPerLightCacheEntry& PerLightEntry)
 {
-	// Swap previous frame data over.
-	int32 PrevVirtualShadowMapId = CurrentVirtualShadowMapId;
 	UpdatePrevHZBMetadata();
 	
-	bool bCacheValid = (PrevVirtualShadowMapId != INDEX_NONE);
-
 	// Not valid if it was never rendered
-	bCacheValid = bCacheValid && (PerLightEntry.Prev.RenderedFrameNumber >= 0);
+	bool bCacheValid = (PerLightEntry.RenderedFrameNumber >= 0);
 
 	if (bCacheValid)
 	{
-		// Invalidate on transition between single page and full
-		bool bPrevSinglePage = FVirtualShadowMapArray::IsSinglePage(PrevVirtualShadowMapId);
-		bool bCurrentSinglePage = FVirtualShadowMapArray::IsSinglePage(VirtualShadowMapId);
-		if (bPrevSinglePage != bCurrentSinglePage)
-		{
-			bCacheValid = false;
-		}
+		NextData.Flags = VSM_NEXT_FLAG_VALID;
+		NextData.PageAddressOffset = FInt32Point(0, 0);
 	}
-
-	if (bCacheValid)
+	else
 	{
-		// Update previous/next frame mapping if we have a valid cached shadow map
-		VirtualShadowMapArray.UpdateNextData(PrevVirtualShadowMapId, VirtualShadowMapId);
+		NextData.Flags = 0;
 	}
 
-	CurrentVirtualShadowMapId = VirtualShadowMapId;
 	// Current HZB metadata gets updated during rendering
 }
 
@@ -340,22 +302,19 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(
 	bool bForceInvalidate,
 	bool bInUseReceiverMask)
 {
-	Prev.RenderedFrameNumber = FMath::Max(Prev.RenderedFrameNumber, Current.RenderedFrameNumber);
-	Current.RenderedFrameNumber = -1;
-
 	if (bForceInvalidate ||
 		LightDirection != ClipmapCacheKey.LightDirection ||
 		FirstLevel != ClipmapCacheKey.FirstLevel)
 	{
-		Prev.RenderedFrameNumber = -1;
+		RenderedFrameNumber = -1;
+		ClipmapCacheKey.LightDirection = LightDirection;
+		ClipmapCacheKey.FirstLevel = FirstLevel;
 	}
-	ClipmapCacheKey.LightDirection = LightDirection;
-	ClipmapCacheKey.FirstLevel = FirstLevel;
 
 	// If we swap receiver mask on/off we also may need to invalidate due to incomplete pages
 	if (bInUseReceiverMask != bUseReceiverMask)
 	{
-		Prev.RenderedFrameNumber = -1;
+		RenderedFrameNumber = -1;
 		bUseReceiverMask = bInUseReceiverMask;
 	}
 
@@ -365,17 +324,25 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(
 	// frame though we will swap back so that we can begin establishing static cache data. Thus it is still
 	// useful to explicitly set ForceInvalidateDirectional in cases where the light is invalidating frequently
 	// but not every single frame to keep the performance consistent.
-	bool bNewIsUncached = Prev.RenderedFrameNumber < 0;
+	bool bNewIsUncached = RenderedFrameNumber < 0;
 
 	// On transition between uncached <-> cached we must invalidate since the static pages may not be initialized
 	if (bNewIsUncached != bIsUncached)
 	{
-		Prev.RenderedFrameNumber = -1;
+		RenderedFrameNumber = -1;
 		bIsUncached = bNewIsUncached;
 	}
 
+	// Not used by clipmaps
 	LightOrigin = FVector(0, 0, 0);
 	LightRadius = -1.0f;
+
+	// On invalidate, wipe out any existing VSM IDs
+	if (RenderedFrameNumber < 0)
+	{
+		PrevVirtualShadowMapId = INDEX_NONE;
+		VirtualShadowMapId = INDEX_NONE;
+	}
 }
 
 void FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
@@ -388,10 +355,6 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
 	bool bInUseReceiverMask)
 {
 	// TODO: The logic in this function is needlessly convoluted... clean up
-
-	Prev.RenderedFrameNumber = FMath::Max(Prev.RenderedFrameNumber, Current.RenderedFrameNumber);
-	Prev.ScheduledFrameNumber = FMath::Max(Prev.ScheduledFrameNumber, Current.ScheduledFrameNumber);
-
 	const bool bLightMoved = 
 		LocalCacheKey.PreShadowTranslation != InCacheKey.PreShadowTranslation ||
 		LocalCacheKey.WorldToLight != InCacheKey.WorldToLight;
@@ -403,36 +366,46 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
 	// If it is a distant light, we want to let the time-share perform the invalidation.
 	if (bForceInvalidate || (bAllowInvalidation && bLightMoved))
 	{
-		Prev.RenderedFrameNumber = -1;
-		//UE_LOG(LogRenderer, Display, TEXT("Invalidated!"));
+		RenderedFrameNumber = -1;
 	}
 
 	// If we swap receiver mask on/off we also may need to invalidate due to incomplete pages
 	if (bInUseReceiverMask != bUseReceiverMask)
 	{
-		Prev.RenderedFrameNumber = -1;
+		RenderedFrameNumber = -1;
 		bUseReceiverMask = bInUseReceiverMask;
 	}
 
 	// On transition between uncached <-> cached we must invalidate since the static pages may not be initialized
-	bool bNewIsUncached = Prev.RenderedFrameNumber < 0;
+	bool bNewIsUncached = RenderedFrameNumber < 0;
 	if (bNewIsUncached != bIsUncached)
 	{
-		Prev.RenderedFrameNumber = -1;
+		RenderedFrameNumber = -1;
+		bIsUncached = bNewIsUncached;
 	}
 
 	// On transition between distant <-> regular we must invalidate
 	if (bNewIsDistantLight != bIsDistantLight)
 	{
-		Prev.RenderedFrameNumber = -1;
+		RenderedFrameNumber = -1;
+		bIsDistantLight = bNewIsDistantLight;
 	}
 
-	Current.RenderedFrameNumber = -1;
-	Current.ScheduledFrameNumber = -1;
-	bIsDistantLight = bNewIsDistantLight;
-	bIsUncached = bNewIsUncached;
 	LightOrigin = NewLightOrigin;
 	LightRadius = NewLightRadius;
+
+	// On invalidate, wipe out any existing VSM IDs
+	if (RenderedFrameNumber < 0)
+	{
+		PrevVirtualShadowMapId = INDEX_NONE;
+		VirtualShadowMapId = INDEX_NONE;
+	}
+}
+
+void FVirtualShadowMapPerLightCacheEntry::UpdateVirtualShadowMapId(int32 NextVirtualShadowMapId)
+{
+	PrevVirtualShadowMapId = VirtualShadowMapId;
+	VirtualShadowMapId = NextVirtualShadowMapId;
 }
 
 void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementation::AddPrimitive(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
@@ -593,6 +566,12 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 	bool bLightRadiusCulling,
 	const FBoxSphereBounds& PrimitiveBounds)
 {
+	int32 VirtualShadowMapId = CacheEntry.GetVirtualShadowMapId();
+	if (VirtualShadowMapId < 0)
+	{
+		return;
+	}
+
 	// We don't need explicit invalidations for force invalidated/uncached lights
 	if (CacheEntry.IsUncached())
 	{
@@ -609,10 +588,12 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 		return;
 	}
 	
-	// Add item for each shadow map explicitly, inflates host data but improves load balancing,
-	for (const auto& SmCacheEntry : CacheEntry.ShadowMapEntries)
+	// Add item for each shadow map explicitly, inflates host data but improves load balancing
+	const int32 NumEntries = CacheEntry.ShadowMapEntries.Num();
+	for (int32 Index = 0; Index < NumEntries; ++Index)
 	{
-		Instances.Add(InstanceSceneDataOffset, NumInstanceSceneDataEntries, EncodeInstanceInvalidationPayload(SmCacheEntry.CurrentVirtualShadowMapId));
+		Instances.Add(InstanceSceneDataOffset, NumInstanceSceneDataEntries,
+					EncodeInstanceInvalidationPayload(VirtualShadowMapId + Index));
 	}
 }
 
@@ -1208,29 +1189,48 @@ void FVirtualShadowMapArrayCacheManager::UpdateUnreferencedCacheEntries(
 
 	for (FEntryMap::TIterator It = CacheEntries.CreateIterator(); It; ++It)
 	{
+		bool bKeepEntry = true;
+
 		TSharedPtr<FVirtualShadowMapPerLightCacheEntry> CacheEntry = (*It).Value;
 		// For this test we care if it is active *this render*, not just this scene frame number (which can include multiple renders)
 		if (CacheEntry->bReferencedThisRender)
 		{
 			// Active this render, leave it alone
-			check(CacheEntry->ShadowMapEntries.Last().CurrentVirtualShadowMapId < VirtualShadowMapArray.GetNumShadowMapSlots());
+			check((CacheEntry->GetVirtualShadowMapId() + CacheEntry->ShadowMapEntries.Num()) <= VirtualShadowMapArray.GetNumShadowMapSlots());
 		}
 		else if (int32(SceneFrameNumber - CacheEntry->LastReferencedFrameNumber) <= MaxLightAge)
 		{
 			// Not active this render, but still recent enough to keep it and its pages alive
-			int PrevBaseVirtualShadowMapId = CacheEntry->ShadowMapEntries[0].CurrentVirtualShadowMapId;
-			bool bIsSinglePage = FVirtualShadowMapArray::IsSinglePage(PrevBaseVirtualShadowMapId);
-
-			// Keep the entry, reallocate new VSM IDs
+			// Reallocate new VSM ID for this frame
 			int32 NumMaps = CacheEntry->ShadowMapEntries.Num();
-			int32 VirtualShadowMapId = VirtualShadowMapArray.Allocate(bIsSinglePage, NumMaps);
+			const int32 NextVirtualShadowMapId = VirtualShadowMapArray.Allocate(CacheEntry->bIsDistantLight, NumMaps);
+			CacheEntry->UpdateVirtualShadowMapId(NextVirtualShadowMapId);
 			for (int32 Map = 0; Map < NumMaps; ++Map)
 			{
-				CacheEntry->ShadowMapEntries[Map].Update(VirtualShadowMapArray, *CacheEntry, VirtualShadowMapId + Map);
+				CacheEntry->ShadowMapEntries[Map].Update(*CacheEntry);
 				// Mark it as inactive for this frame/render
 				// NOTE: We currently recompute/overwrite the whole ProjectionData structure for referenced lights, but if that changes we
 				// will need to clear this flag again when they become referenced.
 				CacheEntry->ShadowMapEntries[Map].ProjectionData.Flags |= VSM_PROJ_FLAG_UNREFERENCED;
+			}
+		}
+		else
+		{
+			bKeepEntry = false;
+		}
+
+		if (bKeepEntry)
+		{
+			// Update next data (for each entry)
+			const int32 PrevVirtualShadowMapId = CacheEntry->GetPrevVirtualShadowMapId();
+			if (PrevVirtualShadowMapId >= 0)
+			{
+				for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
+				{
+					auto& NextData = CacheEntry->ShadowMapEntries[Index].NextData;
+					NextData.NextVirtualShadowMapId = CacheEntry->GetVirtualShadowMapId() + Index;
+					VirtualShadowMapArray.UpdateNextData(PrevVirtualShadowMapId + Index, NextData);
+				}
 			}
 		}
 		else
@@ -1663,9 +1663,12 @@ void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalida
 				// Add an invalidation for every light
 				for (auto& CacheEntry : CacheEntries)
 				{
-					for (const auto& SmCacheEntry : CacheEntry.Value->ShadowMapEntries)
+					const int32 VirtualShadowMapId = CacheEntry.Value->GetVirtualShadowMapId();
+					check(VirtualShadowMapId >= 0);
+					const int32 NumEntries = CacheEntry.Value->ShadowMapEntries.Num();
+					for (int32 Index = 0; Index < NumEntries; ++Index)
 					{
-						const uint32 PayloadForceStatic = EncodeInstanceInvalidationPayload(SmCacheEntry.CurrentVirtualShadowMapId, VSM_INVALIDATION_PAYLOAD_FLAG_FORCE_STATIC);
+						const uint32 PayloadForceStatic = EncodeInstanceInvalidationPayload(VirtualShadowMapId + Index, VSM_INVALIDATION_PAYLOAD_FLAG_FORCE_STATIC);
 						InvalidatingPrimitiveCollector.Instances.Add(
 							PrimitiveSceneInfo->GetInstanceSceneDataOffset(),
 							PrimitiveSceneInfo->GetNumInstanceSceneDataEntries(),
