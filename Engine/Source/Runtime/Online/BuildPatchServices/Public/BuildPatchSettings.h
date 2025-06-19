@@ -332,6 +332,9 @@ namespace BuildPatchServices
 		// As bConstructFilesInMemory, except the file is never written to disk and is instead made available after via 
 		// GetFilesInstalledToMemory 
 		bool bInstallToMemory = false;
+
+		// If set, no initial size check will be performed prior to starting the installation. Running out of disk space during installation is unchanged.
+		bool bSkipInitialDiskSizeCheck = false;
 	};
 
 	/**

@@ -83,6 +83,7 @@ namespace BuildPatchServices
 		// See comments in installer config
 		bool bInstallToMemory = false;
 		bool bConstructInMemory = false;
+		bool bSkipInitialDiskSizeCheck = false;
 
 		bool bDeleteChunkDBFilesAfterUse = false;
 

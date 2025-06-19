@@ -2761,7 +2761,7 @@ void FBuildPatchFileConstructor::InitFile(FFileConstructionState& CurrentFile, c
 
 bool FBuildPatchFileConstructor::HandleInitialDiskSizeCheck(const FFileManifest& FileManifest, int64 StartPosition)
 {
-	if (Configuration.bInstallToMemory)
+	if (Configuration.bInstallToMemory || Configuration.bSkipInitialDiskSizeCheck)
 	{
 		bInitialDiskSizeCheck = true;
 		return true;

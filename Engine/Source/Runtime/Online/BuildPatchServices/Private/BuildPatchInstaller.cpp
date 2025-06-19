@@ -1462,6 +1462,7 @@ namespace BuildPatchServices
 			FFileConstructorConfig FCC;
 			FCC.bInstallToMemory = Configuration.bInstallToMemory;
 			FCC.bConstructInMemory = Configuration.bConstructFilesInMemory;
+			FCC.bSkipInitialDiskSizeCheck = Configuration.bSkipInitialDiskSizeCheck;
 			FCC.ConstructList = FilesToConstruct.Array();
 			FCC.InstallDirectory = Configuration.InstallDirectory;
 			FPaths::NormalizeDirectoryName(FCC.InstallDirectory);
