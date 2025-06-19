@@ -37,12 +37,14 @@ TAutoConsoleVariable<bool> CVarTempRivermaxCropWorkaround(
 	ECVF_RenderThreadSafe
 );
 
-// Based on the discussion, it looks like the problem is the incoming 2110 textures
-// may have up to 3 ExtraPixelsThreshold extra pixels.
+// Due to various alignment requirements the texture coming from Rivermax may be padded.
+// This CVar controls the maximum number of pixels removed in case the received resolution
+// doesn't match expected. #500 roughly corresponds to max number of pixels that can fit into UDP packet.
 TAutoConsoleVariable<int32> CVarTempRivermaxExtraPixelsThreshold(
 	TEXT("nDisplay.Media.Rivermax.ExtraPixelsThreshold"),
-	3,
-	TEXT("nDisplay workaround for Rivermax input\n"),
+	500,
+	TEXT("This sets a threshold for how many pixels will be cropped from the right side of the Rivermax stream \
+		if the stream was padded. \n"),
 	ECVF_RenderThreadSafe
 );
 

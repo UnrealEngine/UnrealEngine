@@ -255,6 +255,8 @@ namespace UE::RivermaxCore::Private
 		{
 			Stop();
 			
+			CurrentFrame.Reset();
+
 			FrameAvailableSignal->Trigger();
 			FrameReadyToSendSignal->Trigger();
 			RivermaxThread->Kill(true);

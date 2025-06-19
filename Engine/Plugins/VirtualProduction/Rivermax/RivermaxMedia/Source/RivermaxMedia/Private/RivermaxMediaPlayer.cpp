@@ -655,7 +655,8 @@ namespace UE::RivermaxMedia
 			}
 
 			const FIntPoint ProcessedOutputDimension = { (int32)SourceBufferDesc.NumberOfElements, 1 };
-			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(SourceBufferDesc.NumberOfElements, 64);
+			const FIntVector GroupCountUnclamped = FComputeShaderUtils::GetGroupCount(SourceBufferDesc.NumberOfElements, 64);
+			const FIntVector GroupCount = GroupCountUnclamped.ComponentMin(GRHIGlobals.MaxDispatchThreadGroupsPerDimension);
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 
 			//Configure shader and add conversion pass based on desired pixel format

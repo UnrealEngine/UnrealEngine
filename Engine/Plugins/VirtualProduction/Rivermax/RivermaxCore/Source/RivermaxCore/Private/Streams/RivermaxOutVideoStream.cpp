@@ -20,7 +20,7 @@
 namespace UE::RivermaxCore::Private
 {
 	static TAutoConsoleVariable<int32> CVarRivermaxOutputEnableMultiSRD(
-		TEXT("Rivermax.Output.EnableMultiSRD"), 1,
+		TEXT("Rivermax.Output.EnableMultiSRD"), 0,
 		TEXT("When enabled and if the row cannot be split evenly, non-uniform payloads will be used. The last packet for the frame will not be fully filled with data.\n"
 			"If disabled, the payloads will be split evenly or the 2110 stream will be disabled."),
 		ECVF_Default);
@@ -52,9 +52,14 @@ namespace UE::RivermaxCore::Private
 		TEXT("Number of chunks between each memcopy to help with timing for different frame format."),
 		ECVF_Default);
 
+	// TODO: To be removed or improved in 5.7. In 5.6.1 Media Capture will be responsible for padding the resolution in case row cannot be split into equal sized packets due to issues with Multi-srd.
 	bool FindPayloadSize(uint32 InBytesPerLine, const uint32 PixelGroupSize, uint16& OutPayloadSize)
 	{
-		using namespace UE::RivermaxCore::Private::Utils;
+		/** Maximum payload size in bytes that the plugin can send based on UDP max size and RTP header.  */
+		static constexpr uint32 MaxPayloadSize = 1420;
+
+		/** Smallest payload size (bytes) to use as a lower bound in search for a payload that can be equal across a line */
+		static constexpr uint32 MinPayloadSize = 600;
 
 		// For now, we only find a payload size that can be equal across one line
 		// Support for last payload of a line being smaller is there but is causing issue
@@ -418,6 +423,11 @@ namespace UE::RivermaxCore::Private
 
 	bool FRivermaxOutVideoStream::PushFrame(TSharedPtr<IRivermaxOutputInfo> FrameInfo)
 	{
+		if (!bIsActive)
+		{
+			return false;
+		}
+
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxOutVideoStream::PushVideoFrame);
 		TSharedPtr<FRivermaxOutputVideoFrameInfo> NewFrameInfo = StaticCastSharedPtr<FRivermaxOutputVideoFrameInfo>(FrameInfo);
 		NewFrameInfo->Stride = GetRowSizeInBytes();
@@ -897,6 +907,11 @@ namespace UE::RivermaxCore::Private
 
 	bool FRivermaxOutVideoStream::ReserveFrame(uint64 FrameCounter) const
 	{
+		if (!bIsActive)
+		{
+			return false;
+		}
+
 		// There is only one reserved frame at the time per stream.
 		TSharedPtr<FRivermaxOutputFrame> ReservedFrame = FrameManager->GetFreeFrame();
 		if (!ReservedFrame.IsValid() && Options.FrameLockingMode == EFrameLockingMode::BlockOnReservation)
@@ -909,14 +924,10 @@ namespace UE::RivermaxCore::Private
 			}
 		}
 
-		if (ReservedFrame.IsValid())
+		if (ReservedFrame.IsValid() && bIsActive)
 		{
 			ReservedFrame->SetFrameCounter(FrameCounter);
 			ReservedFrames.Add(FrameCounter, ReservedFrame);
-		}
-		else
-		{
-			check(Options.FrameLockingMode != EFrameLockingMode::BlockOnReservation);
 		}
 
 		return ReservedFrame.IsValid();

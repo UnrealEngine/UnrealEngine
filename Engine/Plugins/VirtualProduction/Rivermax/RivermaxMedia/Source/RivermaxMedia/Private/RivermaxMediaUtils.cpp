@@ -161,7 +161,29 @@ namespace UE::RivermaxMediaUtils::Private
 		const uint32 PixelAlignment = InFormatInfo.PixelGroupCoverage;
 		uint32 PixelsToBeFitIntoGroup = ResolutionToAlign.X % PixelAlignment;
 		const uint32 AlignedHorizontalResolution = PixelsToBeFitIntoGroup > 0 ? ResolutionToAlign.X + (PixelAlignment - PixelsToBeFitIntoGroup) : ResolutionToAlign.X;
-		return FIntPoint(AlignedHorizontalResolution, ResolutionToAlign.Y);
+
+		// This is a workaround for an issue with Multi-SRD packets. We pad to the packet with the smallest requirement for padding 
+		// so that divides the pixel row into equal sizes. To be removed when Multi-SRD is fixed.
+		uint32 AlignedHorizontalResolutionPacketSRD = AlignedHorizontalResolution;
+
+		IConsoleVariable* CvarEnableMultiSrd = IConsoleManager::Get().FindConsoleVariable(TEXT("Rivermax.Output.EnableMultiSRD"));
+
+		if (CvarEnableMultiSrd && CvarEnableMultiSrd->GetInt() == 0)
+		{
+			const int32 BytesPerRow = (AlignedHorizontalResolution  * InFormatInfo.PixelGroupSize) / InFormatInfo.PixelGroupCoverage;
+
+			FPayloadSizeInformation PayloadSizeInfo;
+			FindPayloadSize(BytesPerRow, InFormatInfo.PixelGroupSize, PayloadSizeInfo);
+
+			// Pad if the appropriate payload size isn't found.
+			if (!PayloadSizeInfo.bIsExactFit)
+			{
+				const uint32 BytesPerRowAligned = ((BytesPerRow + PayloadSizeInfo.PayloadSize - 1) / PayloadSizeInfo.PayloadSize) * PayloadSizeInfo.PayloadSize;
+				AlignedHorizontalResolutionPacketSRD = (BytesPerRowAligned * InFormatInfo.PixelGroupCoverage)  / InFormatInfo.PixelGroupSize;
+			}
+		}
+
+		return FIntPoint(AlignedHorizontalResolutionPacketSRD, ResolutionToAlign.Y);
 	}
 
 	UE::RivermaxCore::ERivermaxAlignmentMode MediaOutputAlignmentToRivermaxAlignment(ERivermaxMediaAlignmentMode InAlignmentMode)
@@ -480,6 +502,71 @@ namespace UE::RivermaxMediaUtils::Private
 		memcpy(&OutSDPDescription[0], SDPDescriptionBuilder.GetData(), SDPDescriptionBuilder.Len());
 		OutSDPDescription.Add('\0');
 		return true;
+	}
+
+	void FindPayloadSize(uint32 InBytesPerLine, const uint32 PixelGroupSize, FPayloadSizeInformation& OutPayloadSizeInformation)
+	{
+		OutPayloadSizeInformation.bIsExactFit = false;
+
+		// For now, we only find a payload size that can be equal across one line
+		// Support for last payload of a line being smaller is there but is causing issue
+		// We fail to output if we receive a resolution for which we can't find an equal payload size
+		int32 NumberOfPacketsPerLine = InBytesPerLine / MaxPayloadSize;
+		if (NumberOfPacketsPerLine == 0)
+		{
+			if (InBytesPerLine > MinPayloadSize && InBytesPerLine % PixelGroupSize == 0)
+			{
+				OutPayloadSizeInformation.PayloadSize = InBytesPerLine;
+				OutPayloadSizeInformation.bIsExactFit = true;
+				return;
+			}
+
+			// Pad to the smallest packet size since the resolution is too small.
+			OutPayloadSizeInformation.PayloadSize = FMath::Max(MinPayloadSize, InBytesPerLine);
+			if (InBytesPerLine % OutPayloadSizeInformation.PayloadSize != 0)
+			{
+				OutPayloadSizeInformation.PayloadSize = OutPayloadSizeInformation.PayloadSize + PixelGroupSize - (OutPayloadSizeInformation.PayloadSize % PixelGroupSize);
+			}
+			OutPayloadSizeInformation.bIsExactFit = InBytesPerLine % OutPayloadSizeInformation.PayloadSize == 0;
+			return;
+		}
+
+		// By default the maximum udp size aligned to the nearest pixel group size is used. Then a more appropriate payload is attempted to be found.
+		uint32 ClosestPayloadSizeToPadTo = MaxPayloadSize - (MaxPayloadSize % PixelGroupSize);
+
+		while (true)
+		{
+			const int32 TestPacketSize = InBytesPerLine / NumberOfPacketsPerLine;
+			if (TestPacketSize < MinPayloadSize)
+			{
+				break;
+			}
+
+			if (TestPacketSize <= MaxPayloadSize)
+			{
+				if ((TestPacketSize % PixelGroupSize) == 0)
+				{
+					// This means we have found a packet size that requires a smaller number of pixels to pad to.
+					if (InBytesPerLine % TestPacketSize < (InBytesPerLine % ClosestPayloadSizeToPadTo))
+					{
+						ClosestPayloadSizeToPadTo = TestPacketSize;
+					}
+
+					if ((InBytesPerLine % NumberOfPacketsPerLine) == 0)
+					{
+						OutPayloadSizeInformation.PayloadSize = TestPacketSize;
+						OutPayloadSizeInformation.bIsExactFit = true;
+						return;
+					}
+				}
+			}
+
+			++NumberOfPacketsPerLine;
+		}
+
+		OutPayloadSizeInformation.PayloadSize = ClosestPayloadSizeToPadTo;
+		OutPayloadSizeInformation.bIsExactFit = false;
+		return;
 	}
 
 	UE::RivermaxCore::EFrameLockingMode MediaOutputFrameLockingToRivermax(ERivermaxFrameLockingMode InFrameLockingMode)
