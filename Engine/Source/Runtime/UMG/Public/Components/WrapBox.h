@@ -41,7 +41,7 @@ public:
 
 	UE_DEPRECATED(5.1, "Direct access to HorizontalAlignment is deprecated. Please use the getter or setter.")
 	/** The alignment of each line of wrapped content. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, BlueprintSetter = "SetHorizontalAlignment", Category = "Content Layout")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, BlueprintSetter = "SetHorizontalAlignment", Category = "Content Layout", meta = (EditCondition = "Orientation == EOrientation::Orient_Horizontal"))
 	TEnumAsByte<EHorizontalAlignment> HorizontalAlignment;
 
 	UE_DEPRECATED(5.1, "Direct access to Orientation is deprecated. Please use the getter or setter.")
