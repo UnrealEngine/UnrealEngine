@@ -1912,6 +1912,11 @@ FString UPathFollowingComponent::GetDebugString() const
 	return Desc;
 }
 
+bool UPathFollowingComponent::IsFollowingNavLink() const
+{
+	return IsCurrentSegmentNavigationLink();
+}
+
 bool UPathFollowingComponent::IsPathFollowingAllowed() const
 {
 	return NavMovementInterface.IsValid() && NavMovementInterface->CanStartPathFollowing();

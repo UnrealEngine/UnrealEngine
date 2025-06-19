@@ -5883,9 +5883,51 @@ void UCharacterMovementComponent::PhysNavWalking(float deltaTime, int32 Iteratio
 			SetGravitySpaceZ(AdjustedDest, GetGravitySpaceZ(CachedNavLocation.Location));
 		}
 
-		// Find the point on the NavMesh
-		const bool bHasNavigationData = FindNavFloor(AdjustedDest, DestNavLocation);
-		if (!bHasNavigationData)
+		bool bFoundPointOnNavMesh = false;
+		if (bSlideAlongNavMeshEdge)
+		{
+			if (const INavigationDataInterface* NavDataInterface = GetNavData())
+			{
+				const IPathFollowingAgentInterface* PathFollowingAgent = GetPathFollowingAgent();
+				const bool bIsOnNavLink = PathFollowingAgent && PathFollowingAgent->IsFollowingNavLink();
+
+				if (!bIsOnNavLink)
+				{
+					FNavLocation StartingNavFloorLocation;
+					bool bHasValidCachedNavLocation = NavDataInterface->IsNodeRefValid(CachedNavLocation.NodeRef);
+
+					// If we don't have a valid CachedNavLocation lets try finding the NavFloor where we're currently at and use that
+					if (!bHasValidCachedNavLocation)
+					{
+						bHasValidCachedNavLocation = FindNavFloor(OldLocation, OUT StartingNavFloorLocation);
+					}
+					else
+					{
+						StartingNavFloorLocation = CachedNavLocation;
+					}
+
+					if (bHasValidCachedNavLocation)
+					{
+						bFoundPointOnNavMesh = NavDataInterface->FindMoveAlongSurface(StartingNavFloorLocation, AdjustedDest, OUT DestNavLocation);
+
+						if (bFoundPointOnNavMesh)
+						{
+							AdjustedDest = ProjectToGravityFloor(DestNavLocation.Location) + GetGravitySpaceComponentZ(AdjustedDest);
+						}
+					}
+				}
+				else
+				{
+					bFoundPointOnNavMesh = FindNavFloor(AdjustedDest, DestNavLocation);
+				}
+			}
+		}
+		else
+		{
+			bFoundPointOnNavMesh = FindNavFloor(AdjustedDest, DestNavLocation);
+		}
+		
+		if (!bFoundPointOnNavMesh)
 		{
 			SetMovementMode(MOVE_Walking);
 			return;

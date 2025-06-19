@@ -32,4 +32,10 @@ class IPathFollowingAgentInterface
 
 	/** Called when movement is blocked by a collision with another actor.  */
 	virtual void OnMoveBlockedBy(const FHitResult& BlockingImpact) {}
+
+	/** Returns true if the agent is currently following a NavLink on their path */
+	virtual bool IsFollowingNavLink() const
+	{
+		return false;
+	} 
 };

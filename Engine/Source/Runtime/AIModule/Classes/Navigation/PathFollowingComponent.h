@@ -402,6 +402,7 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	AIMODULE_API virtual void OnUnableToMove(const UObject& Instigator) override;
 	AIMODULE_API virtual void OnStartedFalling() override;
 	virtual void OnLanded() override {}
+	AIMODULE_API virtual bool IsFollowingNavLink() const override;
 	//~ IPathFollowingAgentInterface end
 
 	/** Check if path following can be activated */
