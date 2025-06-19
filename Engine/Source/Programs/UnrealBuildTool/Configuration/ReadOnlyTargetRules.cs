@@ -265,6 +265,8 @@ namespace UnrealBuildTool
 
 		public OptimizationMode OptimizationLevel => Inner.OptimizationLevel;
 
+		public bool bDefineForceInlineHintToInline => Inner.bDefineForceInlineHintToInline;
+
 		public FPSemanticsMode FPSemantics => Inner.FPSemantics;
 
 		public bool bRetainFramePointers => Inner.bRetainFramePointers;

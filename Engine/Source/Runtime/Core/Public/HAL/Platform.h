@@ -703,6 +703,21 @@
 	#define RESTRICT __restrict						/* no alias hint */
 #endif
 
+#ifndef UE_DEFINE_FORCEINLINE_HINT_TO_INLINE
+	#define UE_DEFINE_FORCEINLINE_HINT_TO_INLINE 0
+#endif
+
+// A configurable alternative to FORCEINLINE than can be configured per target.
+// The main use of this is for core functionality that is performance sensitive but has a large code size cost.
+// This allows keeping code force inlined by default to improve performance in cases where it wouldn't normally be inlined,
+// but also allow disabling it for targets where the compiler can make more informed decisions such as when using PGO.
+// This ultimately should result in a better size/speed trade off in those cases.
+#if UE_DEFINE_FORCEINLINE_HINT_TO_INLINE
+	#define UE_FORCEINLINE_HINT inline
+#else
+	#define UE_FORCEINLINE_HINT FORCEINLINE
+#endif
+
 // UE_REWRITE should be placed on functions which rewrite a function call as another expression. Like a macro,
 // but without using the preprocessor.
 //

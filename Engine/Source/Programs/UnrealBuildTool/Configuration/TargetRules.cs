@@ -1495,6 +1495,19 @@ namespace UnrealBuildTool
 		public OptimizationMode OptimizationLevel { get; set; } = OptimizationMode.Speed;
 
 		/// <summary>
+		/// By default UE_FORCEINLINE_HINT is defined to FORCEINLINE. If this flag is true it will instead be defined to 'inline'.
+		/// This flag should only be true for targets where code size is a concern and/or is being compiled with PGO or LTO.
+		/// Note that if this flag is true when PGOOptimize is enabled, it should also be true when PGOProfile is enabled.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public bool bDefineForceInlineHintToInline
+		{
+			get => bDefineForceInlineHintToInlinePrivate ?? (bPGOOptimize || bPGOProfile || bAllowLTCG);
+			set => bDefineForceInlineHintToInlinePrivate = value;
+		}
+		private bool? bDefineForceInlineHintToInlinePrivate;
+
+		/// <summary>
 		/// Allows setting the FP semantics.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
