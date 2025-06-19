@@ -2284,7 +2284,7 @@ void SSourceControlChangelistsWidget::OnDeleteShelvedFiles()
 
 static bool GetChangelistValidationResult(FSourceControlChangelistPtr InChangelist, FString& OutValidationTitleText, FString& OutValidationWarningsText, FString& OutValidationErrorsText)
 {
-	FSourceControlPreSubmitDataValidationDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitDataValidation();
+	FSourceControlPreSubmitChangelistValidationDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidation();
 
 	EDataValidationResult ValidationResult = EDataValidationResult::NotValidated;
 	TArray<FText> ValidationErrors;
@@ -2312,35 +2312,41 @@ static bool GetChangelistValidationResult(FSourceControlChangelistPtr InChangeli
 			OutValidationTitleText = LOCTEXT("SourceControl.Submit.ChangelistValidationSuccess", "Changelist validation successful!").ToString();
 		}
 
-		auto AppendInfo = [](const TArray<FText>& Info, const FString& InfoType, FString& OutText)
-		{
-			const int32 MaxNumLinesDisplayed = 5;
-			int32 NumLinesDisplayed = 0;
-
-			if (Info.Num() > 0)
+		auto AppendInfo = [](const TArray<FText>& Info, const FText& HeaderFormat, const FText& OverflowFormat, FString& OutText)
 			{
-				OutText += LINE_TERMINATOR;
-				OutText += FString::Printf(TEXT("Encountered %d %s:"), Info.Num(), *InfoType);
+				const int32 MaxNumLinesDisplayed = 5;
+				int32 NumLinesDisplayed = 0;
 
-				for (const FText& Line : Info)
+				if (Info.Num() > 0)
 				{
-					if (NumLinesDisplayed >= MaxNumLinesDisplayed)
+					if (OutText.Len() > 0)
 					{
 						OutText += LINE_TERMINATOR;
-						OutText += FString::Printf(TEXT("See log for complete list of %s"), *InfoType);
-						break;
 					}
 
-					OutText += LINE_TERMINATOR;
-					OutText += Line.ToString();
+					FFormatNamedArguments Args;
+					Args.Add(TEXT("Count"), Info.Num());
+					OutText += FText::Format(HeaderFormat, Args).ToString();
 
-					++NumLinesDisplayed;
+					for (const FText& Line : Info)
+					{
+						if (NumLinesDisplayed >= MaxNumLinesDisplayed)
+						{
+							OutText += LINE_TERMINATOR;
+							OutText += OverflowFormat.ToString();
+							break;
+						}
+
+						OutText += LINE_TERMINATOR;
+						OutText += Line.ToString();
+
+						++NumLinesDisplayed;
+					}
 				}
-			}
-		};
+			};
 
-		AppendInfo(ValidationErrors, TEXT("errors"), OutValidationErrorsText);
-		AppendInfo(ValidationWarnings, TEXT("warnings"), OutValidationWarningsText);
+		AppendInfo(ValidationErrors, LOCTEXT("ValidationErrorsHeader", "Encountered {Count} {Count}|plural(one=error,other=errors):"), LOCTEXT("ValidationErrorsOverflow", "See log for complete list of errors"), OutValidationErrorsText);
+		AppendInfo(ValidationWarnings, LOCTEXT("ValidationWarningsHeader", "Encountered {Count} {Count}|plural(one=warning,other=warnings):"), LOCTEXT("ValidationWarningsOverflow", "See log for complete list of warnings"), OutValidationWarningsText);
 	}
 
 	return bValidationResult;
@@ -2453,7 +2459,7 @@ void SSourceControlChangelistsWidget::OnSubmitChangelist()
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm changelist submit"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(600, 400))
+		.ClientSize(FVector2D(800, 600))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);
 

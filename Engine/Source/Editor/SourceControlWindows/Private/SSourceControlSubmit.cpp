@@ -263,7 +263,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	];
 
 	Contents->AddSlot()
-	.FillHeight(.5f)
+	.FillHeight(1.f)
 	.Padding(FMargin(5, 0, 5, 5))
 	[
 		SNew(SBox)
@@ -298,14 +298,52 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 		.AutoHeight()
 		.Padding(FMargin(5, 5, 5, 0))
 		[
-			SNew( SBorder)
-			.Visibility(this, &SSourceControlSubmitWidget::IsWarningPanelVisible)
-			.Padding(5)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SNew( SErrorText )
-				.ErrorText(ChangeListDescriptionTextCtrl->GetText().IsEmpty() ? 
-					NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDescWarning", "Changelist description is required to submit") :
-					NSLOCTEXT("SourceControl.SubmitPanel", "Error", "Error!")) // Other errors exist and a better mechanism should be built in to display the right error. 
+				SNew(SBorder)
+				.Visibility_Lambda(
+					[this]()
+					{
+						if (IsWarningPanelVisible() == EVisibility::Visible)
+						{
+							return ChangeListDescriptionTextCtrl->GetText().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+						}
+						else
+						{
+							return EVisibility::Collapsed;
+						}
+					}
+				)
+				.Padding(5)
+				[
+					SNew(SErrorText)
+					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDescWarning", "Changelist description is required to submit"))
+				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBorder)
+				.Visibility_Lambda(
+					[this]()
+					{
+						if (IsWarningPanelVisible() == EVisibility::Visible)
+						{
+							return !ChangeListDescriptionTextCtrl->GetText().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+						}
+						else
+						{
+							return EVisibility::Collapsed;
+						}
+					}
+				)
+				.Padding(5)
+				[
+					SNew(SErrorText)
+					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListErrorWarning", "Changelist errors need to be fixed to submit")) // Other errors exist and a better mechanism should be built in to display the right error. 
+				]
 			]
 		];
 	}
@@ -335,6 +373,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 					.Image(FAppStyle::GetBrush(ChangelistSuccessIconName))
 				]
 				+SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
 				[
 					SNew(SMultiLineEditableTextBox)
 					.Text(FText::FromString(ChangelistResultText))

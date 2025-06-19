@@ -22,6 +22,7 @@ struct FARFilter;
 struct FAssetData;
 class ISourceControlChangelist;
 typedef TSharedPtr<class ISourceControlChangelist, ESPMode::ThreadSafe> FSourceControlChangelistPtr;
+typedef TSharedRef<class ISourceControlState, ESPMode::ThreadSafe> FSourceControlStateRef;
 
 enum class EModuleChangeReason;
 
@@ -437,6 +438,11 @@ protected:
 	 * Validates changelist before SCC submit operation
 	 */
 	UE_API void ValidateChangelistPreSubmit(FSourceControlChangelistPtr Changelist, EDataValidationResult& OutResult, TArray<FText>& ValidationErrors, TArray<FText>& ValidationWarnings) const;
+
+	/**
+	 * Validates files before SCC submit operation
+	 */
+	UE_API void ValidateFilesPreSubmit(TArray<FSourceControlStateRef>& States, EDataValidationResult& OutResult, TArray<FText>& ValidationErrors, TArray<FText>& ValidationWarnings) const;
 
 	/**
 	 * Handle native modules being loaded or unloaded (@see NativeModulesPendingLoad and NativeModulesPendingUnload)

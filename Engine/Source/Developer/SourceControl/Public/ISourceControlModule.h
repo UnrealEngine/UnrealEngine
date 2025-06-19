@@ -15,6 +15,7 @@ class FSourceControlAssetDataCache;
 class FSourceControlInitSettings;
 
 typedef TSharedPtr<class ISourceControlChangelist, ESPMode::ThreadSafe> FSourceControlChangelistPtr;
+typedef TSharedRef<class ISourceControlState, ESPMode::ThreadSafe> FSourceControlStateRef;
 
 /**
  * Describes a custom project that is under source control
@@ -59,6 +60,8 @@ DECLARE_MULTICAST_DELEGATE_TwoParams( FSourceControlProviderChanged, ISourceCont
 
 /** Delegate called on pre-submit for data validation */
 DECLARE_DELEGATE_FourParams(FSourceControlPreSubmitDataValidationDelegate, FSourceControlChangelistPtr /*Changelist*/, EDataValidationResult& /*Result*/, TArray<FText>& /*ValidationErrors*/, TArray<FText>& /*ValidationWarnings*/);
+DECLARE_DELEGATE_FourParams(FSourceControlPreSubmitChangelistValidationDelegate, FSourceControlChangelistPtr /*Changelist*/, EDataValidationResult& /*Result*/, TArray<FText>& /*ValidationErrors*/, TArray<FText>& /*ValidationWarnings*/);
+DECLARE_DELEGATE_FourParams(FSourceControlPreSubmitFilesValidationDelegate, TArray<FSourceControlStateRef>& /*States*/, EDataValidationResult& /*Result*/, TArray<FText>& /*ValidationErrors*/, TArray<FText>& /*ValidationWarnings*/);
 
 /** Delegate that returns directory information on custom projects under source control (first entry is the main project) */
 DECLARE_DELEGATE_RetVal(TArray<FSourceControlProjectInfo>, FSourceControlCustomProjectsDelegate);
@@ -248,17 +251,50 @@ public:
 	/**
 	 * Register a delegate to be called to validate asset changes before submitting changes
 	 */
-	virtual void RegisterPreSubmitDataValidation(const FSourceControlPreSubmitDataValidationDelegate& PreSubmitDataValidationDelegate) = 0;
+	UE_DEPRECATED(5.7, "Use RegisterPreSubmitChangelistValidation instead.")
+	virtual void RegisterPreSubmitDataValidation(const FSourceControlPreSubmitDataValidationDelegate& PreSubmitDataValidationDelegate) { RegisterPreSubmitChangelistValidation(PreSubmitDataValidationDelegate); };
+
+	/**
+	 * Register a delegate to be called to validate asset changes by changelist before submitting changes
+	 */
+	virtual void RegisterPreSubmitChangelistValidation(const FSourceControlPreSubmitChangelistValidationDelegate& PreSubmitChangelistValidationDelegate) = 0;
+
+	/**
+	 * Register a delegate to be called to validate asset changes by files before submitting changes
+	 */
+	virtual void RegisterPreSubmitFilesValidation(const FSourceControlPreSubmitFilesValidationDelegate& PreSubmitFilesValidationDelegate) = 0;
 
 	/**
 	 * Unregister a delegate called before submitting changes
 	 */
-	virtual void UnregisterPreSubmitDataValidation() = 0;
+	UE_DEPRECATED(5.7, "Use UnregisterPreSubmitChangelistValidation instead.")
+	virtual void UnregisterPreSubmitDataValidation() { UnregisterPreSubmitChangelistValidation(); };
+
+	/**
+	 * Unregister a delegate called before submitting changes
+	 */
+	virtual void UnregisterPreSubmitChangelistValidation() = 0;
+
+	/**
+	 * Unregister a delegate called before submitting changes
+	 */
+	virtual void UnregisterPreSubmitFilesValidation() = 0;
 
 	/**
 	 * Gets currently registered delegates for pre-submit data validation
 	 */
-	virtual FSourceControlPreSubmitDataValidationDelegate GetRegisteredPreSubmitDataValidation() = 0;
+	UE_DEPRECATED(5.7, "Use GetRegisteredPreSubmitChangelistValidation instead.")
+	virtual FSourceControlPreSubmitDataValidationDelegate GetRegisteredPreSubmitDataValidation() { return GetRegisteredPreSubmitChangelistValidation(); };
+
+	/**
+	 * Gets currently registered delegates for pre-submit changelist validation
+	 */
+	virtual FSourceControlPreSubmitChangelistValidationDelegate GetRegisteredPreSubmitChangelistValidation() = 0;
+
+	/**
+	 * Gets currently registered delegates for pre-submit files validation
+	 */
+	virtual FSourceControlPreSubmitFilesValidationDelegate GetRegisteredPreSubmitFilesValidation() = 0;
 
 	/** 
 	 * Register a delegate that is invokes right before files are submitted to source control. @see FSourceControlPreSubmitFinalizeDelegate

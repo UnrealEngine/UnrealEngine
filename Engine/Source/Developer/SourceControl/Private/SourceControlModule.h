@@ -46,9 +46,12 @@ public:
 	virtual FSourceControlProviderChanging& GetSourceControlProviderChanging() override;
 	virtual FDelegateHandle RegisterProviderChanged(const FSourceControlProviderChanged::FDelegate& SourceControlProviderChanged) override;
 	virtual void UnregisterProviderChanged(FDelegateHandle Handle) override;
-	virtual void RegisterPreSubmitDataValidation(const FSourceControlPreSubmitDataValidationDelegate& PreSubmitDataValidationDelegate) override;
-	virtual void UnregisterPreSubmitDataValidation() override;
-	virtual FSourceControlPreSubmitDataValidationDelegate GetRegisteredPreSubmitDataValidation() override;
+	virtual void RegisterPreSubmitChangelistValidation(const FSourceControlPreSubmitChangelistValidationDelegate& PreSubmitChangelistValidationDelegate) override;
+	virtual void UnregisterPreSubmitChangelistValidation() override;
+	virtual void RegisterPreSubmitFilesValidation(const FSourceControlPreSubmitFilesValidationDelegate& PreSubmitFilesValidationDelegate) override;
+	virtual void UnregisterPreSubmitFilesValidation() override;
+	virtual FSourceControlPreSubmitChangelistValidationDelegate GetRegisteredPreSubmitChangelistValidation() override;
+	virtual FSourceControlPreSubmitFilesValidationDelegate GetRegisteredPreSubmitFilesValidation() override;
 	
 	virtual FDelegateHandle RegisterPreSubmitFinalize(const FSourceControlPreSubmitFinalizeDelegate::FDelegate& Delegate) override;
 	virtual void UnregisterPreSubmitFinalize(FDelegateHandle Handle) override;
@@ -163,8 +166,11 @@ private:
 	/** For notifying when the source provider is changed */
 	FSourceControlProviderChanged OnSourceControlProviderChanged;
 
-	/** To call when doing pre-submit data validation */
-	FSourceControlPreSubmitDataValidationDelegate OnSourceControlPreSubmitDataValidation;
+	/** To call when doing pre-submit changelist validation */
+	FSourceControlPreSubmitChangelistValidationDelegate OnSourceControlPreSubmitChangelistValidation;
+
+	/** To call when doing pre-submit files validation */
+	FSourceControlPreSubmitFilesValidationDelegate OnSourceControlPreSubmitFilesValidation;
 	
 	/** To be called right before files are submitted, allowing for additional last minute validation. @see FSourceControlPreSubmitFinalizeDelegate */
 	FSourceControlPreSubmitFinalizeDelegate OnPresubmitFinalize;

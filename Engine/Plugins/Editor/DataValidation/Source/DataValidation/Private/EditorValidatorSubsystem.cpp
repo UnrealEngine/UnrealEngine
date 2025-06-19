@@ -115,7 +115,8 @@ void UEditorValidatorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 
 	// Register to SCC pre-submit callback
-	ISourceControlModule::Get().RegisterPreSubmitDataValidation(FSourceControlPreSubmitDataValidationDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateChangelistPreSubmit));
+	ISourceControlModule::Get().RegisterPreSubmitChangelistValidation(FSourceControlPreSubmitChangelistValidationDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateChangelistPreSubmit));
+	ISourceControlModule::Get().RegisterPreSubmitFilesValidation(FSourceControlPreSubmitFilesValidationDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateFilesPreSubmit));
 }
 
 bool UEditorValidatorSubsystem::ShouldValidateAsset(
@@ -218,7 +219,8 @@ void UEditorValidatorSubsystem::Deinitialize()
 	CleanupValidators();
 
 	// Unregister to SCC pre-submit callback
-	ISourceControlModule::Get().UnregisterPreSubmitDataValidation();
+	ISourceControlModule::Get().UnregisterPreSubmitFilesValidation();
+	ISourceControlModule::Get().UnregisterPreSubmitChangelistValidation();
 
 	Super::Deinitialize();
 }
@@ -920,14 +922,46 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	Settings.bLoadAssetsForValidation = GetDefault<UDataValidationSettings>()->bLoadAssetsWhenValidatingChangelists;
 	Settings.MessageLogPageTitle = FText::Format(LOCTEXT("MessageLogPageTitle.ValidateChangelist", "Changelist Validation: {0}"), FText::FromString(InChangelist->GetIdentifier()));
 	Settings.ShowMessageLogSeverity = { EMessageSeverity::Warning };
+	Settings.bCollectPerAssetDetails = true;
 
 	FValidateAssetsResults Results;
 	OutResult = ValidateChangelist(Changelist, Settings, Results);
 	
-	if (const FValidateAssetsDetails* Details = Results.AssetsDetails.Find(Changelist->GetPathName()))
+	for (const TPair<FString, FValidateAssetsDetails>& Pair : Results.AssetsDetails)
 	{
-		OutValidationWarnings = Details->ValidationWarnings;
-		OutValidationErrors = Details->ValidationErrors;
+		const FValidateAssetsDetails& Details = Pair.Value;
+
+		OutValidationWarnings.Append(Details.ValidationWarnings);
+		OutValidationErrors.Append(Details.ValidationErrors);
+	}
+}
+
+void UEditorValidatorSubsystem::ValidateFilesPreSubmit(
+	TArray<FSourceControlStateRef>& InStates,
+	EDataValidationResult& OutResult,
+	TArray<FText>& OutValidationErrors,
+	TArray<FText>& OutValidationWarnings) const
+{
+	// Create temporary changelist object to do most of the heavy lifting
+	UDataValidationChangelist* Changelist = NewObject<UDataValidationChangelist>();
+	Changelist->Initialize(InStates);
+
+	FValidateAssetsSettings Settings;
+	Settings.ValidationUsecase = EDataValidationUsecase::PreSubmit;
+	Settings.bLoadAssetsForValidation = GetDefault<UDataValidationSettings>()->bLoadAssetsWhenValidatingChangelists;
+	Settings.MessageLogPageTitle = LOCTEXT("MessageLogPageTitle.ValidateFiles", "Files Validation");
+	Settings.ShowMessageLogSeverity = { EMessageSeverity::Warning };
+	Settings.bCollectPerAssetDetails = true;
+
+	FValidateAssetsResults Results;
+	OutResult = ValidateChangelist(Changelist, Settings, Results);
+
+	for (const TPair<FString, FValidateAssetsDetails>& Pair : Results.AssetsDetails)
+	{
+		const FValidateAssetsDetails& Details = Pair.Value;
+
+		OutValidationWarnings.Append(Details.ValidationWarnings);
+		OutValidationErrors.Append(Details.ValidationErrors);
 	}
 }
 

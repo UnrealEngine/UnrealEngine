@@ -442,7 +442,7 @@ bool FSubmitToolEditorModule::GetChangelistValidationResult(ISourceControlProvid
 	}
 	if (ChangelistToProcess->IsValid())
 	{
-		FSourceControlPreSubmitDataValidationDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitDataValidation();
+		FSourceControlPreSubmitChangelistValidationDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidation();
 
 		EDataValidationResult ValidationResult = EDataValidationResult::NotValidated;
 		TArray<FText> ValidationErrors;

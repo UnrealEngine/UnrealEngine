@@ -569,19 +569,34 @@ void FSourceControlModule::UnregisterProviderChanged(FDelegateHandle Handle)
 	OnSourceControlProviderChanged.Remove(Handle);
 }
 
-void FSourceControlModule::RegisterPreSubmitDataValidation(const FSourceControlPreSubmitDataValidationDelegate& PreSubmitDataValidationDelegate)
+void FSourceControlModule::RegisterPreSubmitChangelistValidation(const FSourceControlPreSubmitChangelistValidationDelegate& PreSubmitChangelistValidationDelegate)
 {
-	OnSourceControlPreSubmitDataValidation = PreSubmitDataValidationDelegate;
+	OnSourceControlPreSubmitChangelistValidation = PreSubmitChangelistValidationDelegate;
 }
 
-void FSourceControlModule::UnregisterPreSubmitDataValidation()
+void FSourceControlModule::UnregisterPreSubmitChangelistValidation()
 {
-	OnSourceControlPreSubmitDataValidation = FSourceControlPreSubmitDataValidationDelegate();
+	OnSourceControlPreSubmitChangelistValidation = FSourceControlPreSubmitChangelistValidationDelegate();
 }
 
-FSourceControlPreSubmitDataValidationDelegate FSourceControlModule::GetRegisteredPreSubmitDataValidation()
+FSourceControlPreSubmitChangelistValidationDelegate FSourceControlModule::GetRegisteredPreSubmitChangelistValidation()
 {
-	return OnSourceControlPreSubmitDataValidation;
+	return OnSourceControlPreSubmitChangelistValidation;
+}
+
+void FSourceControlModule::RegisterPreSubmitFilesValidation(const FSourceControlPreSubmitFilesValidationDelegate& PreSubmitFilesValidationDelegate)
+{
+	OnSourceControlPreSubmitFilesValidation = PreSubmitFilesValidationDelegate;
+}
+
+void FSourceControlModule::UnregisterPreSubmitFilesValidation()
+{
+	OnSourceControlPreSubmitFilesValidation = FSourceControlPreSubmitFilesValidationDelegate();
+}
+
+FSourceControlPreSubmitFilesValidationDelegate FSourceControlModule::GetRegisteredPreSubmitFilesValidation()
+{
+	return OnSourceControlPreSubmitFilesValidation;
 }
 
 FDelegateHandle FSourceControlModule::RegisterPreSubmitFinalize(const FSourceControlPreSubmitFinalizeDelegate::FDelegate& Delegate)

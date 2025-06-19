@@ -23,6 +23,9 @@
 
 #define LOCTEXT_NAMESPACE "SourceControlWindows"
 
+namespace
+{
+
 static FAutoConsoleCommand CCmdRunChoosePackagesToCheckIn = FAutoConsoleCommand(
 	TEXT("RevisionControl.ChoosePackagesToCheckIn"),
 	TEXT("Display all content changes in the current project and allow the user to select which changes to submit to revision control"),
@@ -30,6 +33,20 @@ static FAutoConsoleCommand CCmdRunChoosePackagesToCheckIn = FAutoConsoleCommand(
 		{
 			FSourceControlWindows::ChoosePackagesToCheckIn();
 		}));
+
+static bool GEnableFilesValidation = true;
+static TAutoConsoleVariable<bool> CVarEnableFilesValidation(
+	TEXT("RevisionControl.FilesValidation.Enable"),
+	GEnableFilesValidation,
+	TEXT("Enables pre-submit validation of files."));
+
+static bool GRequireFilesValidation = true;
+static TAutoConsoleVariable<bool> CVarRequireFilesValidation(
+	TEXT("RevisionControl.FilesValidation.Require"),
+	GRequireFilesValidation,
+	TEXT("Requires pre-submit validation of files."));
+
+} // anonymous namespace
 
 //---------------------------------------------------------------------------------------
 // FCheckinResultInfo
@@ -66,6 +83,76 @@ static bool SaveDirtyPackages(bool bUseDialog)
 	}
 
 	return bSaved;
+}
+
+static bool GetFilesValidationResult(TArray<FSourceControlStateRef>& InStates, FString& OutValidationTitleText, FString& OutValidationWarningsText, FString& OutValidationErrorsText)
+{
+	FSourceControlPreSubmitFilesValidationDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitFilesValidation();
+
+	EDataValidationResult ValidationResult = EDataValidationResult::NotValidated;
+	TArray<FText> ValidationErrors;
+	TArray<FText> ValidationWarnings;
+
+	bool bValidationResult = true;
+
+	if (ValidationDelegate.ExecuteIfBound(InStates, ValidationResult, ValidationErrors, ValidationWarnings))
+	{
+		EMessageSeverity::Type MessageSeverity = EMessageSeverity::Info;
+
+		if (ValidationResult == EDataValidationResult::Invalid || ValidationErrors.Num() > 0)
+		{
+			OutValidationTitleText = LOCTEXT("SourceControl.Submit.FilesValidationError", "File(s) validation failed!").ToString();
+			bValidationResult = false;
+			MessageSeverity = EMessageSeverity::Error;
+		}
+		else if (ValidationResult == EDataValidationResult::NotValidated || ValidationWarnings.Num() > 0)
+		{
+			OutValidationTitleText = LOCTEXT("SourceControl.Submit.FilesValidationWarning", "File(s) validation has warnings!").ToString();
+			MessageSeverity = EMessageSeverity::Warning;
+		}
+		else
+		{
+			OutValidationTitleText = LOCTEXT("SourceControl.Submit.FilesValidationSuccess", "File(s) validation successful!").ToString();
+		}
+
+		auto AppendInfo = [](const TArray<FText>& Info, const FText& HeaderFormat, const FText& OverflowFormat, FString& OutText)
+			{
+				const int32 MaxNumLinesDisplayed = 5;
+				int32 NumLinesDisplayed = 0;
+
+				if (Info.Num() > 0)
+				{
+					if (OutText.Len() > 0)
+					{
+						OutText += LINE_TERMINATOR;
+					}
+
+					FFormatNamedArguments Args;
+					Args.Add(TEXT("Count"), Info.Num());
+					OutText += FText::Format(HeaderFormat, Args).ToString();
+
+					for (const FText& Line : Info)
+					{
+						if (NumLinesDisplayed >= MaxNumLinesDisplayed)
+						{
+							OutText += LINE_TERMINATOR;
+							OutText += OverflowFormat.ToString();
+							break;
+						}
+
+						OutText += LINE_TERMINATOR;
+						OutText += Line.ToString();
+
+						++NumLinesDisplayed;
+					}
+				}
+			};
+
+		AppendInfo(ValidationErrors, LOCTEXT("ValidationErrorsHeader", "Encountered {Count} {Count}|plural(one=error,other=errors):"), LOCTEXT("ValidationErrorsOverflow", "See log for complete list of errors"), OutValidationErrorsText);
+		AppendInfo(ValidationWarnings, LOCTEXT("ValidationWarningsHeader", "Encountered {Count} {Count}|plural(one=warning,other=warnings):"), LOCTEXT("ValidationWarningsOverflow", "See log for complete list of warnings"), OutValidationWarningsText);
+	}
+
+	return bValidationResult;
 }
 
 //---------------------------------------------------------------------------------------
@@ -230,6 +317,10 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 {
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
+	const bool bUsesSnapshots = SourceControlProvider.UsesSnapshots();
+	const bool bUsesChangelists = SourceControlProvider.UsesChangelists();
+	const bool bUsesCheckout = SourceControlProvider.UsesCheckout();
+
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Get filenames for packages and config to be checked in
 	TArray<FString> AllFiles = SourceControlHelpers::PackageFilenames(InPackageNames);
@@ -286,29 +377,42 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		return true;
 	}
 
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// Validate assets that need check in
+	const bool bValidationEnabled = CVarEnableFilesValidation.GetValueOnGameThread();
+	const bool bValidationRequired = CVarRequireFilesValidation.GetValueOnGameThread() && (bUsesSnapshots || bUsesChangelists);
+
+	FString ChangelistValidationTitle;
+	FString ChangelistValidationWarningsText;
+	FString ChangelistValidationErrorsText;
+	const bool bValidationResult = bValidationEnabled
+		? GetFilesValidationResult(States, ChangelistValidationTitle, ChangelistValidationWarningsText, ChangelistValidationErrorsText)
+		: true;
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Create a submit files window
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(NSLOCTEXT("SourceControl.SubmitWindow", "Title", "Submit Files"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(600, 400))
+		.ClientSize(FVector2D(800, 600))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);
+
+	const bool bAllowUncheckFiles = !bUsesSnapshots && !bUsesChangelists;
+	const bool bAllowDiffAgainstDepot = SourceControlProvider.AllowsDiffAgainstDepot();
+	const bool bAllowKeepCheckedOut = bUsesCheckout;
 
 	TSharedRef<SSourceControlSubmitWidget> SourceControlWidget =
 		SNew(SSourceControlSubmitWidget)
 		.ParentWindow(NewWindow)
 		.Items(States)
-		.AllowUncheckFiles_Lambda([&]() 
-			{ 
-				if (SourceControlProvider.IsAvailable())
-				{
-					return !SourceControlProvider.UsesSnapshots();
-				}
-				return true;
-			})
-		.AllowDiffAgainstDepot(SourceControlProvider.AllowsDiffAgainstDepot());
+		.AllowUncheckFiles(bAllowUncheckFiles)
+		.AllowDiffAgainstDepot(bAllowDiffAgainstDepot)
+		.AllowSubmit(bValidationRequired ? bValidationResult : true)
+		.AllowKeepCheckedOut(bAllowKeepCheckedOut)
+		.ChangeValidationResult(ChangelistValidationTitle)
+		.ChangeValidationWarnings(ChangelistValidationWarningsText)
+		.ChangeValidationErrors(ChangelistValidationErrorsText);
 
 	NewWindow->SetContent(
 		SourceControlWidget
