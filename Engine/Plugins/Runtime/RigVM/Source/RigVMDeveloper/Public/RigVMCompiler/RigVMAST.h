@@ -311,12 +311,14 @@ protected:
 	// replaces a parent of this expression with a new one
 	// @param InCurrentParent the current parent to replace
 	// @param InNewParent the new parent to replace it with
-	UE_API void ReplaceParent(FRigVMExprAST* InCurrentParent, FRigVMExprAST* InNewParent);
+	// @param OutParentIndices The list of parent indices affected
+	UE_API void ReplaceParent(FRigVMExprAST* InCurrentParent, FRigVMExprAST* InNewParent, TArray<int32>* OutParentIndices = nullptr);
 
 	// replaces a child of this expression with a new one
 	// @param InCurrentChild the current child to replace
 	// @param InNewChild the new child to replace it with
-	UE_API void ReplaceChild(FRigVMExprAST* InCurrentChild, FRigVMExprAST* InNewChild);
+	// @param OutChildIndices The list of child indices affected
+	UE_API void ReplaceChild(FRigVMExprAST* InCurrentChild, FRigVMExprAST* InNewChild, TArray<int32>* OutChildIndices = nullptr);
 
 	// replaces this expression with another one
 	// @param InReplacement the expression to replace this one
@@ -597,6 +599,10 @@ public:
 	UE_API virtual bool IsConstant() const override;
 	UE_API const FRigVMExprAST* FindExprWithPinName(const FName& InPinName) const;
 	UE_API const FRigVMVarExprAST* FindVarWithPinName(const FName& InPinName) const;
+	UE_API const FName& GetPinNameForChildIndex(int32 InChildIndex) const;
+
+	void SetSegmentPathForChild(int32 InChildIndex, const FString& InSegmentPath);
+	const FString& GetSegmentPathForChild(int32 InChildIndex) const;
 
 protected:
 
@@ -611,8 +617,11 @@ protected:
 
 private:
 
+	TMap<int32,FString> SegmentPathForChild;
+	
 	FRigVMASTProxy Proxy;
 	friend class FRigVMParserAST;
+	friend class URigVMCompiler;
 };
 
 /*
@@ -719,12 +728,6 @@ public:
 		return InType == EType::CallExtern;
 	};
 
-	void SetSegmentPathForChild(int32 InChildIndex, const FString& InSegmentPath);
-	void SetSegmentPathForChild(const FRigVMExprAST* InChildExpr, const FString& InSegmentPath);
-
-	const FString& GetSegmentPathForChild(int32 InChildIndex) const;
-	const FString& GetSegmentPathForChild(const FRigVMExprAST* InChildExpr) const;
-
 protected:
 
 	// default constructor (protected so that only parser can access it)
@@ -734,10 +737,7 @@ protected:
 
 private:
 
-	TMap<int32,FString> SegmentPathForChild;
-
 	friend class FRigVMParserAST;
-	friend class URigVMCompiler;
 };
 
 /*

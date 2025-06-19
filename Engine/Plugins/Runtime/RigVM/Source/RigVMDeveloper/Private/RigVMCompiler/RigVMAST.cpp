@@ -589,7 +589,7 @@ void FRigVMExprAST::RemoveChild(FRigVMExprAST* InChild)
 	InChild->RemoveParent(this);
 }
 
-void FRigVMExprAST::ReplaceParent(FRigVMExprAST* InCurrentParent, FRigVMExprAST* InNewParent)
+void FRigVMExprAST::ReplaceParent(FRigVMExprAST* InCurrentParent, FRigVMExprAST* InNewParent, TArray<int32>* OutParentIndices)
 {
 	ensure(IsValid());
 	ensure(InCurrentParent->IsValid());
@@ -603,11 +603,16 @@ void FRigVMExprAST::ReplaceParent(FRigVMExprAST* InCurrentParent, FRigVMExprAST*
 			InCurrentParent->Children.Remove(this);
 			InNewParent->Children.Add(this);
 			InvalidateCaches();
+
+			if (OutParentIndices)
+			{
+				OutParentIndices->Add(ParentIndex);
+			}
 		}
 	}
 }
 
-void FRigVMExprAST::ReplaceChild(FRigVMExprAST* InCurrentChild, FRigVMExprAST* InNewChild)
+void FRigVMExprAST::ReplaceChild(FRigVMExprAST* InCurrentChild, FRigVMExprAST* InNewChild, TArray<int32>* OutChildIndices)
 {
 	ensure(IsValid());
 	ensure(InCurrentChild->IsValid());
@@ -626,6 +631,11 @@ void FRigVMExprAST::ReplaceChild(FRigVMExprAST* InCurrentChild, FRigVMExprAST* I
 			InCurrentChild->InvalidateCachesImpl(InvalidateCachesProcessed);
 			InNewChild->InvalidateCachesImpl(InvalidateCachesProcessed);
 			InvalidateCachesImpl(InvalidateCachesProcessed);
+
+			if (OutChildIndices)
+			{
+				OutChildIndices->Add(ChildIndex);
+			}
 		}
 	}
 }
@@ -889,6 +899,33 @@ const FRigVMVarExprAST* FRigVMNodeExprAST::FindVarWithPinName(const FName& InPin
 	return nullptr;
 }
 
+const FName& FRigVMNodeExprAST::GetPinNameForChildIndex(int32 InChildIndex) const
+{
+	if (const FName* PinName = PinNameToChildIndex.FindKey(InChildIndex))
+	{
+		return *PinName;
+	}
+	static const FName EmptyString = NAME_None;
+	return EmptyString;
+}
+
+void FRigVMNodeExprAST::SetSegmentPathForChild(int32 InChildIndex, const FString& InSegmentPath)
+{
+	check(Children.IsValidIndex(InChildIndex));
+	SegmentPathForChild.FindOrAdd(InChildIndex) = InSegmentPath;
+}
+
+const FString& FRigVMNodeExprAST::GetSegmentPathForChild(int32 InChildIndex) const
+{
+	check(Children.IsValidIndex(InChildIndex));
+	if(const FString* ExistingSegmentPath = SegmentPathForChild.Find(InChildIndex))
+	{
+		return *ExistingSegmentPath;
+	}
+	static const FString EmptySegmentPath;
+	return EmptySegmentPath;
+}
+
 FRigVMNodeExprAST::FRigVMNodeExprAST(EType InType, const FRigVMASTProxy& InNodeProxy)
 	: FRigVMBlockExprAST(InType)
 	, Proxy(InNodeProxy)
@@ -902,35 +939,6 @@ FName FRigVMEntryExprAST::GetEventName() const
 		return EventNode->GetEventName();
 	}
 	return NAME_None;
-}
-
-void FRigVMCallExternExprAST::SetSegmentPathForChild(int32 InChildIndex, const FString& InSegmentPath)
-{
-	check(Children.IsValidIndex(InChildIndex));
-	SegmentPathForChild.FindOrAdd(InChildIndex) = InSegmentPath;
-}
-
-void FRigVMCallExternExprAST::SetSegmentPathForChild(const FRigVMExprAST* InChildExpr, const FString& InSegmentPath)
-{
-	const int32 ChildIndex = Children.Find(const_cast<FRigVMExprAST*>(InChildExpr));
-	SetSegmentPathForChild(ChildIndex, InSegmentPath);
-}
-
-const FString& FRigVMCallExternExprAST::GetSegmentPathForChild(int32 InChildIndex) const
-{
-	check(Children.IsValidIndex(InChildIndex));
-	if(const FString* ExistingSegmentPath = SegmentPathForChild.Find(InChildIndex))
-	{
-		return *ExistingSegmentPath;
-	}
-	static const FString EmptySegmentPath;
-	return EmptySegmentPath;
-}
-
-const FString& FRigVMCallExternExprAST::GetSegmentPathForChild(const FRigVMExprAST* InChildExpr) const
-{
-	const int32 ChildIndex = Children.Find(const_cast<FRigVMExprAST*>(InChildExpr));
-	return GetSegmentPathForChild(ChildIndex);
 }
 
 bool FRigVMVarExprAST::IsConstant() const
@@ -2234,7 +2242,9 @@ void FRigVMParserAST::FoldSubPinCopies()
 		}
 
 		FRigVMCopyExprAST* CopyExpr = Expression->To<FRigVMCopyExprAST>();
-		if (CopyExpr->Parents.Num() != 1 || CopyExpr->Children.Num() != 1)
+		if (CopyExpr->Parents.Num() != 1 ||
+			CopyExpr->Children.Num() != 1 ||
+			!CopyExpr->Link.SegmentPath.IsEmpty())
 		{
 			continue;
 		}
@@ -2268,13 +2278,16 @@ void FRigVMParserAST::FoldSubPinCopies()
 			}
 		}
 
-		// non-input pins on anything but a reroute (passthrough or literal) or array node should be skipped
+		// if the source is a sub-pin of a fixed size array, don't fold the copy
+		if (SourcePin->GetRootPin()->IsFixedSizeArray())
+		{
+			continue;
+		}
+
+		// non-input pins on anything but a reroute (passthrough or literal)
 		const bool bIsReroute = TargetPin->GetNode()->IsA<URigVMRerouteNode>();
 
-		// a copy / assign to a constant node root pin can be folded 
-		const bool bIsConstantValueTarget = IsConstantDispatchValuePin(TargetPin);
-		
-		if (TargetPin->GetDirection() != ERigVMPinDirection::Input && !bIsReroute && !bIsConstantValueTarget)
+		if (TargetPin->GetDirection() != ERigVMPinDirection::Input && !bIsReroute)
 		{
 			continue;
 		}
@@ -2288,13 +2301,16 @@ void FRigVMParserAST::FoldSubPinCopies()
 			}
 		}
 
-		// if this node is a variable node and the pin requires a watch... skip this
-		if (Cast<URigVMVariableNode>(SourcePin->GetNode()))
+		// if the source or target node is a variable node, don't fold this copy
+		if (Cast<URigVMVariableNode>(SourcePin->GetNode()) || Cast<URigVMVariableNode>(TargetPin->GetNode()))
 		{
-			if(SourcePin->RequiresWatch(true))
-			{
-				continue;
-			}
+			continue;
+		}
+
+		// if the source node is a reroute - skip this
+		if (Cast<URigVMRerouteNode>(SourcePin->GetNode()))
+		{
+			continue;
 		}
 
 		// Skip folding for programmatic pins as we expect them to always exist in work memory
@@ -2316,6 +2332,23 @@ void FRigVMParserAST::FoldSubPinCopies()
 			continue;
 		}
 
+		// avoid referencing elements of arrays - since the array may change in the interim.
+		const URigVMPin* SourceArrayPin = SourcePin;
+		bool bIsArrayPin = false;
+		while (SourceArrayPin && !SourceArrayPin->IsRootPin())
+		{
+			if (SourceArrayPin->IsArray() || SourceArrayPin->IsArrayElement())
+			{
+				bIsArrayPin = true;
+				break;
+			}
+			SourceArrayPin = SourceArrayPin->GetParentPin();
+		}
+		if (bIsArrayPin)
+		{
+			continue;
+		}
+
 		FRigVMExprAST* Child = CopyExpr->Children[0];
 		CopyExpr->RemoveParent(Parent);
 		Child->RemoveParent(CopyExpr);
@@ -2323,44 +2356,23 @@ void FRigVMParserAST::FoldSubPinCopies()
 		TArray<FRigVMExprAST*> GrandParents = Parent->Parents;
 		for (FRigVMExprAST* GrandParent : GrandParents)
 		{
-			GrandParent->ReplaceChild(Parent, Child);
+			TArray<int32> ChildIndices;
+			GrandParent->ReplaceChild(Parent, Child, &ChildIndices);
 
-			if (GrandParent->IsA(FRigVMExprAST::EType::CallExtern))
+			if (GrandParent->IsA(FRigVMExprAST::EType::CallExtern) ||
+				GrandParent->IsA(FRigVMExprAST::EType::InlineFunction))
 			{
 				const URigVMPin* CopySourcePin = CopyExpr->GetSourcePin();
-				if(!CopySourcePin->IsRootPin())
-				{
-					FRigVMCallExternExprAST* GrandParentCallExtern = GrandParent->To<FRigVMCallExternExprAST>();
-					GrandParentCallExtern->SetSegmentPathForChild(Child, CopySourcePin->GetSegmentPath());
-				}
-			}
-			else if (GrandParent->IsA(FRigVMExprAST::EType::Assign))
-			{
-				FRigVMAssignExprAST* GrandParentAssign = GrandParent->To<FRigVMAssignExprAST>();
+				check(!CopySourcePin->IsRootPin());
 
-				const URigVMPin* OldSourcePin = GrandParentAssign->GetSourcePin();
-				const FString SourceSegmentPath = OldSourcePin->GetSegmentPath();
-				URigVMPin* NewSourcePin = CopyExpr->GetSourcePin();
-
-				if(!SourceSegmentPath.IsEmpty())
+				FRigVMNodeExprAST* GrandParentNodeExpr = GrandParent->To<FRigVMNodeExprAST>();
+				if(ensure(GrandParentNodeExpr))
 				{
-					NewSourcePin = NewSourcePin->FindSubPin(SourceSegmentPath);
-					if(NewSourcePin == nullptr)
+					for (int32 ChildIndex : ChildIndices)
 					{
-						Settings.Reportf(
-							EMessageSeverity::Error,
-							CopyExpr->GetSourcePin()->GetNode(),
-							TEXT("Cannot resolve segment path '%s' on pin '%s'."),
-							*SourceSegmentPath,
-							*CopyExpr->GetSourcePin()->GetPinPath());
-						continue;
+						GrandParentNodeExpr->SetSegmentPathForChild(ChildIndex, CopySourcePin->GetSegmentPath());
 					}
 				}
-				
-				GrandParentAssign->Link = FRigVMASTLinkDescription(
-					GrandParentAssign->GetSourceProxy().GetSibling(NewSourcePin),
-					GrandParentAssign->GetTargetProxy(), FString());
-				GrandParentAssign->Name = *GetLinkAsString(GrandParentAssign->GetLink());
 			}
 		}
 

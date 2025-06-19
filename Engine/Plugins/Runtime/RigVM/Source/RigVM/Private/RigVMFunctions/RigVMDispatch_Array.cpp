@@ -286,7 +286,7 @@ void FRigVMDispatch_ArrayMake::Execute(FRigVMExtendedExecuteContext& InContext, 
 		{
 			const uint8* SourceMemory = Handles[Index].GetInputData();
 			uint8* TargetMemory = ArrayHelper.GetRawPtr(Index);
-			URigVMMemoryStorage::CopyProperty(ArrayProperty->Inner, TargetMemory, Handles[Index].GetProperty(), SourceMemory);
+			URigVMMemoryStorage::CopyProperty(ArrayProperty->Inner, TargetMemory, Handles[Index].GetResolvedProperty(), SourceMemory);
 		}
 	}
 	else
@@ -378,7 +378,7 @@ FRigVMTemplateTypeMap FRigVMDispatch_ArrayGetNum::OnNewArgumentType(const FName&
 
 void FRigVMDispatch_ArrayGetNum::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
 {
-	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetProperty());
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetResolvedProperty());
 	const FScriptArrayHelper ArrayHelper(ArrayProperty, Handles[0].GetInputData());
 	int32* Num = (int32*)Handles[1].GetOutputData();
 	*Num = ArrayHelper.Num();
@@ -509,7 +509,7 @@ void FRigVMDispatch_ArrayInit::Execute(FRigVMExtendedExecuteContext& InContext, 
 	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetProperty());
 	FScriptArrayHelper ArrayHelper(ArrayProperty, Handles[0].GetOutputData());
 	const int32* Num = (const int32*)Handles[1].GetInputData();
-	const FProperty* ValueProperty = Handles[2].GetProperty();
+	const FProperty* ValueProperty = Handles[2].GetResolvedProperty();
 	const uint8* ValueData = Handles[2].GetInputData();
 
 	if(InContext.IsValidArraySize(*Num))
@@ -594,7 +594,7 @@ FRigVMTemplateTypeMap FRigVMDispatch_ArrayGetAtIndex::OnNewArgumentType(const FN
 
 void FRigVMDispatch_ArrayGetAtIndex::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
 {
-	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetProperty());
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetResolvedProperty());
 	FScriptArrayHelper ArrayHelper(ArrayProperty, Handles[0].GetInputData());
 	const int32 Index = *(const int32*)Handles[1].GetInputData();
 	int32 OutIndex = Index;
@@ -688,7 +688,7 @@ void FRigVMDispatch_ArraySetAtIndex::Execute(FRigVMExtendedExecuteContext& InCon
 	if(InContext.IsValidArrayIndex(OutIndex, ArrayHelper))
 	{
 		uint8* TargetMemory = ArrayHelper.GetRawPtr(OutIndex);
-		URigVMMemoryStorage::CopyProperty(ArrayProperty->Inner, TargetMemory, Handles[2].GetProperty(), SourceMemory);
+		URigVMMemoryStorage::CopyProperty(ArrayProperty->Inner, TargetMemory, Handles[2].GetResolvedProperty(), SourceMemory);
 	}
 }
 
@@ -753,7 +753,7 @@ void FRigVMDispatch_ArrayAdd::Execute(FRigVMExtendedExecuteContext& InContext, F
 	{
 		Index = ArrayHelper.AddValue();
 		uint8* TargetMemory = ArrayHelper.GetRawPtr(Index);
-		URigVMMemoryStorage::CopyProperty(ArrayProperty->Inner, TargetMemory, Handles[1].GetProperty(), SourceMemory);
+		URigVMMemoryStorage::CopyProperty(ArrayProperty->Inner, TargetMemory, Handles[1].GetResolvedProperty(), SourceMemory);
 	}
 	else
 	{
@@ -808,7 +808,7 @@ void FRigVMDispatch_ArrayInsert::Execute(FRigVMExtendedExecuteContext& InContext
 		ArrayHelper.InsertValues(Index, 1);
 
 		uint8* TargetMemory = ArrayHelper.GetRawPtr(Index);
-		URigVMMemoryStorage::CopyProperty(ArrayProperty->Inner, TargetMemory, Handles[2].GetProperty(), SourceMemory);
+		URigVMMemoryStorage::CopyProperty(ArrayProperty->Inner, TargetMemory, Handles[2].GetResolvedProperty(), SourceMemory);
 	}
 }
 
@@ -985,7 +985,7 @@ FRigVMTemplateTypeMap FRigVMDispatch_ArrayFind::OnNewArgumentType(const FName& I
 
 void FRigVMDispatch_ArrayFind::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
 {
-	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetProperty());
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetResolvedProperty());
 	FScriptArrayHelper ArrayHelper(ArrayProperty, Handles[0].GetInputData());
 	int32& Index = *(int32*)Handles[2].GetOutputData();
 	bool& bSuccess = *(bool*)Handles[3].GetOutputData();
@@ -993,7 +993,7 @@ void FRigVMDispatch_ArrayFind::Execute(FRigVMExtendedExecuteContext& InContext, 
 	Index = INDEX_NONE;
 	bSuccess = false;
 
-	const FProperty* PropertyA = Handles[1].GetProperty();
+	const FProperty* PropertyA = Handles[1].GetResolvedProperty();
 	const FProperty* PropertyB = ArrayProperty->Inner;
 
 	if(PropertyA->SameType(PropertyB))
@@ -1083,7 +1083,7 @@ FRigVMTemplateTypeMap FRigVMDispatch_ArrayAppend::OnNewArgumentType(const FName&
 
 void FRigVMDispatch_ArrayAppend::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
 {
-	const FArrayProperty* SourceArrayProperty = CastFieldChecked<FArrayProperty>(Handles[1].GetProperty());
+	const FArrayProperty* SourceArrayProperty = CastFieldChecked<FArrayProperty>(Handles[1].GetResolvedProperty());
 	FScriptArrayHelper SourceArrayHelper(SourceArrayProperty, Handles[1].GetInputData());
 
 	if(SourceArrayHelper.Num() > 0)
@@ -1164,7 +1164,7 @@ FRigVMTemplateTypeMap FRigVMDispatch_ArrayClone::OnNewArgumentType(const FName& 
 
 void FRigVMDispatch_ArrayClone::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
 {
-	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetProperty());
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetResolvedProperty());
 	FScriptArrayHelper ArrayHelper(ArrayProperty, Handles[0].GetInputData());
 	const FArrayProperty* CloneProperty = CastFieldChecked<FArrayProperty>(Handles[1].GetProperty());
 	FScriptArrayHelper CloneHelper(CloneProperty, Handles[1].GetOutputData());
@@ -1209,7 +1209,7 @@ FText FRigVMDispatch_ArrayClone::GetArgumentTooltip(const FName& InArgumentName,
 
 void FRigVMDispatch_ArrayUnion::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
 {
-	const FArrayProperty* OtherProperty = CastFieldChecked<FArrayProperty>(Handles[1].GetProperty());
+	const FArrayProperty* OtherProperty = CastFieldChecked<FArrayProperty>(Handles[1].GetResolvedProperty());
 	FScriptArrayHelper OtherHelper(OtherProperty, Handles[1].GetInputData());
 
 	if(OtherHelper.Num() > 0)
@@ -1351,9 +1351,9 @@ FRigVMTemplateTypeMap FRigVMDispatch_ArrayDifference::OnNewArgumentType(const FN
 
 void FRigVMDispatch_ArrayDifference::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
 {
-	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetProperty());
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetResolvedProperty());
 	FScriptArrayHelper ArrayHelper(ArrayProperty, Handles[0].GetInputData());
-	const FArrayProperty* OtherProperty = CastFieldChecked<FArrayProperty>(Handles[1].GetProperty());
+	const FArrayProperty* OtherProperty = CastFieldChecked<FArrayProperty>(Handles[1].GetResolvedProperty());
 	FScriptArrayHelper OtherHelper(OtherProperty, Handles[1].GetInputData());
 	const FArrayProperty* ResultProperty = CastFieldChecked<FArrayProperty>(Handles[2].GetProperty());
 	FScriptArrayHelper ResultHelper(ResultProperty, Handles[2].GetOutputData());
@@ -1425,9 +1425,9 @@ FText FRigVMDispatch_ArrayDifference::GetArgumentTooltip(const FName& InArgument
 
 void FRigVMDispatch_ArrayIntersection::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
 {
-	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetProperty());
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetResolvedProperty());
 	FScriptArrayHelper ArrayHelper(ArrayProperty, Handles[0].GetInputData());
-	const FArrayProperty* OtherProperty = CastFieldChecked<FArrayProperty>(Handles[1].GetProperty());
+	const FArrayProperty* OtherProperty = CastFieldChecked<FArrayProperty>(Handles[1].GetResolvedProperty());
 	FScriptArrayHelper OtherHelper(OtherProperty, Handles[1].GetInputData());
 	const FArrayProperty* ResultProperty = CastFieldChecked<FArrayProperty>(Handles[2].GetProperty());
 	FScriptArrayHelper ResultHelper(ResultProperty, Handles[2].GetOutputData());
@@ -1563,7 +1563,7 @@ FRigVMTemplateTypeMap FRigVMDispatch_ArrayIterator::OnNewArgumentType(const FNam
 
 void FRigVMDispatch_ArrayIterator::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
 {
-	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetProperty());
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetResolvedProperty());
 	FScriptArrayHelper ArrayHelper(ArrayProperty, Handles[0].GetInputData());
 	int32& Index = *(int32*)Handles[2].GetOutputData();
 	int32& Count = *(int32*)Handles[3].GetOutputData();

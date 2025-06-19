@@ -88,6 +88,6 @@ void FRigVMDispatch_If::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMM
 
 	(void)CopyProperty(
 		Handles[3].GetProperty(), Result,
-		InputHandle.GetProperty(), Input);
+		InputHandle.GetResolvedProperty(), Input);
 }
 

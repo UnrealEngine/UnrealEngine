@@ -106,7 +106,7 @@ void FRigVMDispatch_CastObject::Execute(FRigVMExtendedExecuteContext& InContext,
 {
 	UObject** ValueObjectPtr = (UObject**)Handles[0].GetInputData();
 	UObject** ResultObjectPtr = (UObject**)Handles[1].GetOutputData();
-	const FObjectPropertyBase* ValueObjectProperty = CastFieldChecked<FObjectPropertyBase>(Handles[0].GetProperty());
+	const FObjectPropertyBase* ValueObjectProperty = CastFieldChecked<FObjectPropertyBase>(Handles[0].GetResolvedProperty());
 	const FObjectPropertyBase* ResultObjectProperty = CastFieldChecked<FObjectPropertyBase>(Handles[1].GetProperty());
 	if(ValueObjectPtr && ResultObjectPtr && ValueObjectProperty && ResultObjectProperty)
 	{

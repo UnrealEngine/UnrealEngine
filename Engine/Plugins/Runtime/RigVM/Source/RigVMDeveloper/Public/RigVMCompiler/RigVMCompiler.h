@@ -389,6 +389,8 @@ private:
 	static UE_API int32 GetOperandFunctionInterfaceParameterIndex(const TArray<FString>& OperandsPinNames, const FRigVMFunctionCompilationData* FunctionCompilationData, const FRigVMOperand& Operand);
 
 	UE_API bool ValidateNode(const FRigVMCompileSettings& InSettings, URigVMNode* InNode, bool bCheck = true);
+
+	void SetupPropertyPathsForFoldedCopies(const FRigVMNodeExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 	
 	UE_API void ReportInfo(const FRigVMCompileSettings& InSettings, const FString& InMessage);
 	UE_API void ReportWarning(const FRigVMCompileSettings& InSettings, const FString& InMessage);

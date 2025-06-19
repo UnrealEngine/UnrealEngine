@@ -143,6 +143,6 @@ void FRigVMDispatch_SelectInt32::Execute(FRigVMExtendedExecuteContext& InContext
 	// copy property performs compatibility check and will report accordingly
 	(void)CopyProperty(
 		Handles.Last().GetProperty(), Result,
-		InputHandle.GetProperty(), Input);
+		InputHandle.GetResolvedProperty(), Input);
 }
 

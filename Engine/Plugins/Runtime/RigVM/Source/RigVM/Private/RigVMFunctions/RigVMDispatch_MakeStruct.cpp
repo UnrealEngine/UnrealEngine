@@ -93,7 +93,7 @@ FString FRigVMDispatch_MakeStruct::GetKeywords() const
 
 void FRigVMDispatch_MakeStruct::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
 {
-	const FProperty* SourceProperty = Handles[0].GetProperty();
+	const FProperty* SourceProperty = Handles[0].GetResolvedProperty();
 	const FProperty* TargetProperty = Handles[1].GetProperty();
 	check(SourceProperty->SameType(TargetProperty));
 	const uint8* SourceMemory = Handles[0].GetInputData();

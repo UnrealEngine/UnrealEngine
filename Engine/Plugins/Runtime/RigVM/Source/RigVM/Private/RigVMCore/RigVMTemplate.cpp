@@ -61,9 +61,7 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(FProperty* InProperty, FRigVMRegi
 	Direction = FRigVMStruct::GetPinDirectionFromProperty(InProperty);
 #endif
 
-	FString ExtendedType;
-	const FString CPPType = InProperty->GetCPPType(&ExtendedType);
-	const FName CPPTypeName = *(CPPType + ExtendedType);
+	const FName CPPTypeName = *RigVMTypeUtils::GetCPPTypeFromProperty(InProperty);
 	UObject* CPPTypeObject = nullptr;
 
 	if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
@@ -1720,7 +1718,10 @@ const FRigVMFunction* FRigVMTemplate::GetPermutation_NoLock(int32 InIndex, const
 	if(InRegistry->GetFunctions_NoLock().IsValidIndex(FunctionIndex))
 	{
 		const FRigVMFunction* Function = &InRegistry->GetFunctions_NoLock()[Permutations[InIndex]];
-		check(Function->PermutationIndex == InIndex);
+		if (Function)
+		{
+			check(Function->PermutationIndex == InIndex);
+		}
 		return Function;
 	}
 	return nullptr;
