@@ -1880,21 +1880,11 @@ void FNewSpline::ResetScale()
 
 void FNewSpline::AddPoint(const FSplinePoint& Point)
 {
-	// todo: this is a hack to support appending points when the spline is closed. remove when appending to a closed spline is fixed.
-	bool bWasClosed = IsClosedLoop();
-	SetClosedLoop(false);
-	
 	ValidateRotScale();
 	ON_SCOPE_EXIT
 	{
 		SetAttributeChannelRange(ScaleAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
 		SetAttributeChannelRange(RotationAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
-
-		if (bWasClosed)
-		{
-			SetClosedLoop(true);
-		}
-		
 		ValidateRotScale();
 	};
 	
@@ -1955,21 +1945,11 @@ void FNewSpline::AddPoint(const FSplinePoint& Point)
 
 void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 {
-	// todo: this is a hack to support appending points when the spline is closed. remove when appending to a closed spline is fixed.
-	bool bWasClosed = IsClosedLoop();
-	SetClosedLoop(false);
-	
 	ValidateRotScale();
 	ON_SCOPE_EXIT
 	{
 		SetAttributeChannelRange(ScaleAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
 		SetAttributeChannelRange(RotationAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
-
-		if (bWasClosed)
-		{
-			SetClosedLoop(true);
-		}
-		
 		ValidateRotScale();
 	};
 	

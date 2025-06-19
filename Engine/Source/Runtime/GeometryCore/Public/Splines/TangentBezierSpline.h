@@ -842,6 +842,16 @@ public:
 	 */
 	void PrependPoint(const FTangentBezierControlPoint& ControlPoint)
 	{
+		bool bWasClosed = IsClosedLoop();
+		SetClosedLoop(false);
+		ON_SCOPE_EXIT
+		{
+			if (bWasClosed)
+			{
+				SetClosedLoop(true);
+			}
+		};
+		
     	int32 OutNewIndex;
 
     	// Special case: handle first two points
@@ -889,6 +899,16 @@ public:
      */
     void AppendPoint(const FTangentBezierControlPoint& ControlPoint)
     {
+		bool bWasClosed = IsClosedLoop();
+		SetClosedLoop(false);
+		ON_SCOPE_EXIT
+		{
+			if (bWasClosed)
+			{
+				SetClosedLoop(true);
+			}
+		};
+		
     	int32 NewIndex = GetNumPoints();
 
     	// Special case: handle first two points
@@ -896,7 +916,7 @@ public:
     	{
     		return;
     	}
-    	
+		
     	
 	    // Normal case - add segment to existing spline
         ValueType P0 = GetValue(NewIndex - 1);
