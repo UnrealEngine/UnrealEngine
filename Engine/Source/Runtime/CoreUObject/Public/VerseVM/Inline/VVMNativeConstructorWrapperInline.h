@@ -20,12 +20,13 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 			const VShape::VEntry* Field = Shape->GetField(FieldName);
 			if (Field->IsProperty())
 			{
-				if (IsFieldCreated(Field->UProperty->GetIndexInOwner()))
+				int32 FieldIndex = Shape->GetFieldIndex(Context, FieldName);
+				if (IsFieldCreated(FieldIndex))
 				{
 					return false;
 				}
 				Field->UProperty->InitializeValue_InContainer(NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo));
-				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, Field->UProperty->GetIndexInOwner()));
+				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex));
 				return true;
 			}
 		}
@@ -38,12 +39,13 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 			const VShape::VEntry* Field = Shape.GetField(FieldName);
 			if (Field->IsProperty())
 			{
-				if (IsFieldCreated(Field->UProperty->GetIndexInOwner()))
+				int32 FieldIndex = Shape.GetFieldIndex(Context, FieldName);
+				if (IsFieldCreated(FieldIndex))
 				{
 					return false;
 				}
 				Field->UProperty->InitializeValue_InContainer(UEObject);
-				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, Field->UProperty->GetIndexInOwner()));
+				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex));
 				return true;
 			}
 		}
@@ -62,7 +64,7 @@ inline int32 VNativeConstructorWrapper::GetFieldIndex(FAllocationContext Context
 			const VShape::VEntry* Field = Shape->GetField(FieldName);
 			if (Field->IsProperty())
 			{
-				return Field->UProperty->GetIndexInOwner();
+				return Shape->GetFieldIndex(Context, FieldName);
 			}
 		}
 	}
@@ -74,7 +76,7 @@ inline int32 VNativeConstructorWrapper::GetFieldIndex(FAllocationContext Context
 			const VShape::VEntry* Field = Shape.GetField(FieldName);
 			if (Field->IsProperty())
 			{
-				return Field->UProperty->GetIndexInOwner();
+				return Shape.GetFieldIndex(Context, FieldName);
 			}
 		}
 	}

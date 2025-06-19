@@ -43,21 +43,6 @@ VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Con
 	return *new (Context.AllocateFastCell(sizeof(VNativeConstructorWrapper))) VNativeConstructorWrapper(Context, ObjectToWrap);
 }
 
-uint32 VNativeConstructorWrapper::GetNumProperties(VShape& Shape)
-{
-	// This is assuming that the fields are already de-duplicated in the shape.
-	uint32 NumProperties = 0;
-	for (auto Iterator = Shape.CreateFieldsIterator(); Iterator; ++Iterator)
-	{
-		const VShape::VEntry& Entry = Iterator->Value;
-		if (Entry.IsProperty())
-		{
-			++NumProperties;
-		}
-	}
-	return NumProperties;
-}
-
 VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context, VNativeStruct& NativeStruct)
 	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	, SelfPlaceholder(0)
@@ -65,7 +50,7 @@ VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context,
 {
 	if (VShape* Shape = NativeStruct.GetEmergentType()->Shape.Get())
 	{
-		VBitMap BitMap(Context, GetNumProperties(*Shape));
+		VBitMap BitMap(Context, Shape->Fields.GetMaxIndex());
 		SetEmergentType(Context, VEmergentType::New(Context, GetEmergentType(), &BitMap));
 	}
 }
@@ -78,7 +63,7 @@ VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context,
 	if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject.GetClass()))
 	{
 		VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
-		VBitMap BitMap(Context, GetNumProperties(Shape));
+		VBitMap BitMap(Context, Shape.Fields.GetMaxIndex());
 		SetEmergentType(Context, VEmergentType::New(Context, GetEmergentType(), &BitMap));
 	}
 }

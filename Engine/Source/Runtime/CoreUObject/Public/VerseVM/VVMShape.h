@@ -101,6 +101,14 @@ struct VShape : VCell
 	COREUOBJECT_API static VShape* New(FAllocationContext Context, FieldsMap&& InFields);
 
 	const VEntry* GetField(const VUniqueString& Name) const;
+	const int32 GetFieldIndex(FAllocationContext Context, VUniqueString& Name)
+	{
+		return Fields.FindId({Context, Name}).AsInteger();
+	}
+	const int32 GetFieldIndex(TWriteBarrier<VUniqueString>& Name)
+	{
+		return Fields.FindId(Name).AsInteger();
+	}
 
 	uint64 GetNumFields() const;
 

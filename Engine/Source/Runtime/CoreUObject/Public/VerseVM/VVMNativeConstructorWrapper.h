@@ -86,8 +86,6 @@ struct VNativeConstructorWrapper : VCell
 	/// Placeholder for self that we pass to anything attempting to unwrap this before its fully created
 	VRestValue SelfPlaceholder;
 
-	static uint32 GetNumProperties(VShape& Shape);
-
 private:
 	// returns:
 	//  the index of the field if its created
