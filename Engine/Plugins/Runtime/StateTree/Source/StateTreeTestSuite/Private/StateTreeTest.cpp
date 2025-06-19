@@ -596,6 +596,8 @@ struct FStateTreeTest_SubTree_Condition : FStateTreeTestBase
 		const TCHAR* ExitStateStr(TEXT("ExitState"));
 		const TCHAR* StateCompletedStr(TEXT("StateCompleted"));
 
+		GetTestRunner().AddExpectedMessage(TEXT("Evaluation forced to false"), ELogVerbosity::Warning, EAutomationExpectedErrorFlags::Contains, 1);
+
 		// Start and enter state
 		Status = Exec.Start();
 
