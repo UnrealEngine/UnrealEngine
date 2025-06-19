@@ -733,7 +733,18 @@ void* FVulkanTexture::GetMappedPointer()
 	return Allocation.GetMappedPointer(Device);
 }
 
+#if RHI_ENABLE_RESOURCE_INFO
+bool FVulkanTexture::GetResourceInfo(FRHIResourceInfo& OutResourceInfo) const
+{
+	OutResourceInfo = FRHIResourceInfo{};
+	OutResourceInfo.Name = GetName();
+	OutResourceInfo.Type = GetType();
+	OutResourceInfo.VRamAllocation.AllocationSize = GetMemorySize();
+	OutResourceInfo.IsTransient = Allocation.bTransient;
 
+	return true;
+}
+#endif
 
 VkDeviceMemory FVulkanTexture::GetAllocationHandle() const
 {

@@ -490,8 +490,9 @@ namespace VulkanRHI
 		uint32 AllocationIndex = 0;
 		uint16 AllocatorIndex = 0;
 		EVulkanAllocationMetaType MetaType = EVulkanAllocationMetaUnknown;
-		uint8 Type : 7;
+		uint8 Type : 6;
 		uint8 bHasOwnership : 1;
+		uint8 bTransient : 1;
 
 		static_assert(EVulkanAllocationSize < 128, "Not enough bits to hold EVulkanAllocationType");
 		inline EVulkanAllocationType GetType() const

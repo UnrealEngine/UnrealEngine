@@ -671,6 +671,11 @@ public:
 	void DestroySurface();
 	void InvalidateMappedMemory();
 	void* GetMappedPointer();
+		
+	// FRHIResource overrides 
+#if RHI_ENABLE_RESOURCE_INFO
+	bool GetResourceInfo(FRHIResourceInfo& OutResourceInfo) const override;
+#endif
 
 	/**
 	 * Returns how much memory is used by the surface
@@ -887,6 +892,20 @@ public:
 	{
 		LockCounter++;
 	}
+
+	// FRHIResource overrides
+#if RHI_ENABLE_RESOURCE_INFO
+	bool GetResourceInfo(FRHIResourceInfo& OutResourceInfo) const override
+	{
+		OutResourceInfo = FRHIResourceInfo{};
+		OutResourceInfo.Name = GetName();
+		OutResourceInfo.Type = GetType();
+		OutResourceInfo.VRamAllocation.AllocationSize = GetCurrentSize();
+		OutResourceInfo.IsTransient = CurrentBufferAlloc.Alloc.bTransient;
+
+		return true;
+	}
+#endif
 
 protected:
 

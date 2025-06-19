@@ -60,6 +60,7 @@ VulkanRHI::FVulkanAllocation FVulkanTransientHeap::GetVulkanAllocation(const FRH
 	TransientAlloc.HandleId = Heap->HandleID;
 	TransientAlloc.Offset += HeapAllocation.Offset;
 	TransientAlloc.Size = HeapAllocation.Size;
+	TransientAlloc.bTransient = true;
 	check((TransientAlloc.Offset + TransientAlloc.Size) <= Heap->InternalAllocation.Size);
 	return TransientAlloc;
 }

@@ -3764,7 +3764,7 @@ namespace VulkanRHI
 	}
 
 	FVulkanAllocation::FVulkanAllocation()
-		: bHasOwnership(0)
+		: bHasOwnership(0), bTransient(false)
 	{
 		SetType(EVulkanAllocationEmpty);
 	}
