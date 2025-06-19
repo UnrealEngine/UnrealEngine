@@ -585,6 +585,8 @@ public:
 	float MinCurrentPitch;
 	float RequestedStartTime;
 
+	TSortedMap<UPTRINT, float> SeekRestartTimes;
+	
 	float VolumeMultiplier;
 	float PitchMultiplier;
 

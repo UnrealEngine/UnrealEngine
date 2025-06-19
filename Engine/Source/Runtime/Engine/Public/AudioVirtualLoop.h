@@ -24,6 +24,17 @@ private:
 	 */
 	TArray<Audio::FModulationDestination> VolumeConcurrencyDestinations;
 
+	struct FWaveInstanceData
+	{
+		float EffectivePitch;
+		Audio::FModulationDestination PitchModulationDestination;
+		USoundClass* SoundClass;
+		
+	};
+	
+	TSortedMap<UPTRINT, float> EffectivePlaybackTimes;
+	TSortedMap<UPTRINT, FWaveInstanceData> WaveInstanceData;
+
 	/**
 	  * Check if provided active sound is in audible range.
 	  */
@@ -59,6 +70,12 @@ public:
 	 */
 	ENGINE_API float GetTimeVirtualized() const;
 
+	/**
+	 * Returns the effective start time for each wave instance that was virtualized, factoring in pitch multipliers.
+	 * This map will be empty if the sound was not virtualized with Seek Restart.
+	 */
+	const TSortedMap<UPTRINT, float>& GetEffectivePlaybackTimes();
+	
 	/**
 	 * Returns the wait interval being observed before next update
 	 */

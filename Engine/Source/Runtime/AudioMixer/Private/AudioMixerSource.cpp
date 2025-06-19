@@ -1333,6 +1333,8 @@ namespace Audio
 		check(WaveData);
 		const float ModPitchBase = ModulationUtils::GetRoutedPitch(*WaveInstance, *WaveData, *ActiveSound);
 		MixerSourceVoice->SetModPitch(ModPitchBase);
+
+		WaveInstance->PlaybackPercent = GetPlaybackPercent();
 	}
 
 	float FMixerSource::GetInheritedSubmixVolumeModulation() const

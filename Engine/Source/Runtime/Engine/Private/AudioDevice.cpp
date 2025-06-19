@@ -5455,7 +5455,7 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 		// Attempt to seek the ActiveSound based on virtualization time
 		if (ActiveSound->GetVirtualizationMode() == EVirtualizationMode::SeekRestart)
 		{
-			ActiveSound->RequestedStartTime = ActiveSound->PlaybackTime;
+			ActiveSound->SeekRestartTimes = InVirtualLoopToRetrigger->GetEffectivePlaybackTimes();
 		}
 	}
 

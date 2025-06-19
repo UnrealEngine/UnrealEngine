@@ -406,6 +406,9 @@ public:
 	/** The playback time of the wave instance. Updated from active sound. */
 	float PlaybackTime;
 
+	/** The linear percentage of the Wave which has been played based on its duration. Updated from Mixer Source. */
+	float PlaybackPercent;
+	
 	/** The output reverb send level to use for tje wave instance. */
 	float ReverbSendLevel;
 

@@ -3601,14 +3601,22 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 	WaveInstance->AmbientZoneFilterFrequency = ParseParams.AmbientZoneFilterFrequency;
 	WaveInstance->bApplyRadioFilter = ActiveSound.bApplyRadioFilter;
 
-	// Procedural sounds do not have a duration that  makes sense to fmod with
-	if (!bProcedural && IsLooping())
+	WaveInstance->StartTime = ParseParams.StartTime;
+	// Override the start time for seek restart virtualization mode
+	if (ActiveSound.SeekRestartTimes.Contains(WaveInstance->WaveInstanceHash))
 	{
-		WaveInstance->StartTime = FMath::Fmod(ParseParams.StartTime, Duration);
-	}
-	else
-	{
-		WaveInstance->StartTime = ParseParams.StartTime;
+		float SeekRestartTime = ActiveSound.SeekRestartTimes[WaveInstance->WaveInstanceHash];
+		// For sounds with a defined duration, we wrap the seek time so that it sounds like it properly looped.
+		// Procedural sounds will get the unwrapped time, which they can use how they see fit.
+		const bool bWrapSeekTime = !bProcedural && (ParseParams.bLooping || IsLooping());
+		if (bWrapSeekTime)
+		{
+			WaveInstance->StartTime = FMath::Fmod(SeekRestartTime, Duration);
+		}
+		else
+		{
+			WaveInstance->StartTime = SeekRestartTime;
+		}
 	}
 
 	WaveInstance->UserIndex = ActiveSound.UserIndex;
