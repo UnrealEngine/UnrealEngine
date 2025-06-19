@@ -44,7 +44,7 @@ UWidgetLayoutLibrary::UWidgetLayoutLibrary(const FObjectInitializer& ObjectIniti
 {
 }
 
-bool UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(APlayerController* PlayerController, FVector WorldLocation, FVector2D& ViewportPosition, bool bPlayerViewportRelative)
+bool UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(const APlayerController* PlayerController, FVector WorldLocation, FVector2D& ViewportPosition, bool bPlayerViewportRelative)
 {
 	FVector ScreenPosition3D;
 	const bool bSuccess = ProjectWorldLocationToWidgetPositionWithDistance(PlayerController, WorldLocation, ScreenPosition3D, bPlayerViewportRelative);
@@ -52,7 +52,7 @@ bool UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(APlayerControlle
 	return bSuccess;
 }
 
-bool UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPositionWithDistance(APlayerController* PlayerController, FVector WorldLocation, FVector& ViewportPosition, bool bPlayerViewportRelative)
+bool UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPositionWithDistance(const APlayerController* PlayerController, FVector WorldLocation, FVector& ViewportPosition, bool bPlayerViewportRelative)
 {	
 	if ( PlayerController )
 	{
@@ -134,7 +134,7 @@ FVector2D UWidgetLayoutLibrary::GetMousePositionOnPlatform()
 	return FVector2D(0, 0);
 }
 
-FVector2D UWidgetLayoutLibrary::GetMousePositionOnViewport(UObject* WorldContextObject)
+FVector2D UWidgetLayoutLibrary::GetMousePositionOnViewport(const UObject* WorldContextObject)
 {
 	if ( FSlateApplication::IsInitialized() )
 	{
@@ -146,7 +146,7 @@ FVector2D UWidgetLayoutLibrary::GetMousePositionOnViewport(UObject* WorldContext
 	return FVector2D(0, 0);
 }
 
-bool UWidgetLayoutLibrary::GetMousePositionScaledByDPI(APlayerController* Player, float& LocationX, float& LocationY)
+bool UWidgetLayoutLibrary::GetMousePositionScaledByDPI(const APlayerController* Player, float& LocationX, float& LocationY)
 {
 	if ( Player && Player->GetMousePosition(LocationX, LocationY) )
 	{
@@ -159,7 +159,7 @@ bool UWidgetLayoutLibrary::GetMousePositionScaledByDPI(APlayerController* Player
 
 	return false;
 }
-bool UWidgetLayoutLibrary::GetMousePositionScaledByDPI(APlayerController* Player, double& LocationX, double& LocationY)
+bool UWidgetLayoutLibrary::GetMousePositionScaledByDPI(const APlayerController* Player, double& LocationX, double& LocationY)
 {
 	float X = (float)LocationX, Y = (float)LocationY;
 	if(GetMousePositionScaledByDPI(Player, X, Y))
@@ -170,7 +170,7 @@ bool UWidgetLayoutLibrary::GetMousePositionScaledByDPI(APlayerController* Player
 	return false;
 }
 
-FVector2D UWidgetLayoutLibrary::GetViewportSize(UObject* WorldContextObject)
+FVector2D UWidgetLayoutLibrary::GetViewportSize(const UObject* WorldContextObject)
 {
 	static TFrameValue<FVector2D> ViewportSizeCache;
 
@@ -193,7 +193,7 @@ FVector2D UWidgetLayoutLibrary::GetViewportSize(UObject* WorldContextObject)
 	return ViewportSizeCache.GetValue();
 }
 
-FGeometry UWidgetLayoutLibrary::GetViewportWidgetGeometry(UObject* WorldContextObject)
+FGeometry UWidgetLayoutLibrary::GetViewportWidgetGeometry(const UObject* WorldContextObject)
 {
 	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
 	if ( World && World->IsGameWorld() )
@@ -369,7 +369,7 @@ UWidgetSwitcherSlot* UWidgetLayoutLibrary::SlotAsWidgetSwitcherSlot(UWidget* Wid
 	return nullptr;
 }
 
-void UWidgetLayoutLibrary::RemoveAllWidgets(UObject* WorldContextObject)
+void UWidgetLayoutLibrary::RemoveAllWidgets(const UObject* WorldContextObject)
 {
 	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
 	if ( World && World->IsGameWorld() )

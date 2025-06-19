@@ -42,7 +42,7 @@ public:
 	 * @return true if the position projects onto the screen.
 	 */
 	UFUNCTION(BlueprintPure, BlueprintCosmetic, Category="Viewport")
-	static UMG_API bool ProjectWorldLocationToWidgetPosition(APlayerController* PlayerController, FVector WorldLocation, FVector2D& ScreenPosition, bool bPlayerViewportRelative);
+	static UMG_API bool ProjectWorldLocationToWidgetPosition(const APlayerController* PlayerController, FVector WorldLocation, FVector2D& ScreenPosition, bool bPlayerViewportRelative);
 
 	/**
 	 * Convert a World Space 3D position into a 2D Widget Screen Space position, with distance from the camera the Z component.  This
@@ -50,7 +50,7 @@ public:
 	 *
 	 * @return true if the world coordinate was successfully projected to the screen.
 	 */
-	static UMG_API bool ProjectWorldLocationToWidgetPositionWithDistance(APlayerController* PlayerController, FVector WorldLocation, FVector& ScreenPosition, bool bPlayerViewportRelative);
+	static UMG_API bool ProjectWorldLocationToWidgetPositionWithDistance(const APlayerController* PlayerController, FVector WorldLocation, FVector& ScreenPosition, bool bPlayerViewportRelative);
 
 	/**
 	 * Gets the current DPI Scale being applied to the viewport and all the Widgets.
@@ -67,7 +67,7 @@ public:
 	 * Gets the size of the game viewport.
 	 */
 	UFUNCTION(BlueprintPure, BlueprintCosmetic, Category="Viewport", meta=( WorldContext="WorldContextObject", Keywords = "screen size"))
-	static UMG_API FVector2D GetViewportSize(UObject* WorldContextObject);
+	static UMG_API FVector2D GetViewportSize(const UObject* WorldContextObject);
 
 	/**
 	 * Gets the geometry of the widget holding all widgets added to the "Viewport".  You
@@ -75,7 +75,7 @@ public:
 	 * widget.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Viewport", meta=( WorldContext="WorldContextObject" ))
-	static UMG_API FGeometry GetViewportWidgetGeometry(UObject* WorldContextObject);
+	static UMG_API FGeometry GetViewportWidgetGeometry(const UObject* WorldContextObject);
 
 	/**
 	 * Gets the geometry of the widget holding all widgets added to the "Player Screen". You
@@ -95,7 +95,7 @@ public:
 	 * Gets the platform's mouse cursor position in the local space of the viewport widget.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Viewport", meta=( WorldContext="WorldContextObject" ))
-	static UMG_API FVector2D GetMousePositionOnViewport(UObject* WorldContextObject);
+	static UMG_API FVector2D GetMousePositionOnViewport(const UObject* WorldContextObject);
 
 	/**
 	 * Gets the mouse position of the player controller, scaled by the DPI.  If you're trying to go from raw mouse screenspace coordinates
@@ -105,8 +105,8 @@ public:
 	 */
 	//UE_DEPRECATED(4.17, "Use GetMousePositionOnViewport() instead.  Optionally and for more options, you can use GetViewportWidgetGeometry and GetPlayerScreenWidgetGeometry are newly introduced to give you the geometry of the viewport and the player screen for widgets to help convert between spaces.")
 	UFUNCTION(BlueprintPure, BlueprintCosmetic, Category="Viewport")
-	static UMG_API bool GetMousePositionScaledByDPI(APlayerController* Player, float& LocationX, float& LocationY);
-	static UMG_API bool GetMousePositionScaledByDPI(APlayerController* Player, double& LocationX, double& LocationY);	// LWC_TODO: Temp stand in for native calls with FVector2D components.
+	static UMG_API bool GetMousePositionScaledByDPI(const APlayerController* Player, float& LocationX, float& LocationY);
+	static UMG_API bool GetMousePositionScaledByDPI(const APlayerController* Player, double& LocationX, double& LocationY);	// LWC_TODO: Temp stand in for native calls with FVector2D components.
 
 	/**
 	* Gets the slot object on the child widget as a Border Slot, allowing you to manipulate layout information.
@@ -211,5 +211,5 @@ public:
 	 * Removes all widgets from the viewport.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category="Viewport", meta=( WorldContext="WorldContextObject" ))
-	static UMG_API void RemoveAllWidgets(UObject* WorldContextObject);
+	static UMG_API void RemoveAllWidgets(const UObject* WorldContextObject);
 };
