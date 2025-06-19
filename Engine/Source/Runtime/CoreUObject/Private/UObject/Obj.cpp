@@ -5659,6 +5659,11 @@ UPackage* GetTransientPackage()
 	return GObjTransientPkg;
 }
 
+UObject* GetTransientPackageAsObject()
+{
+	return GObjTransientPkg;
+}
+
 UObject* GetTransientOuterForRename(UClass* ForClass)
 {
 	// if someone has tautologically placed themself within their own hierarchy then we'll

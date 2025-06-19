@@ -254,6 +254,7 @@ COREUOBJECT_API TArray<const TCHAR*> ParsePropertyFlags(EPropertyFlags Flags);
 
 /** Returns the transient top-level package, which is useful for temporarily storing objects that should never be saved */
 COREUOBJECT_API UPackage* GetTransientPackage();
+COREUOBJECT_API UObject* GetTransientPackageAsObject();
 
 /** Returns an object in the transient package which respects the rules of Within */
 COREUOBJECT_API UObject* GetTransientOuterForRename(UClass* ForClass);
@@ -1910,7 +1911,7 @@ FUNCTION_NON_NULL_RETURN_END
 
 template< class T >
 FUNCTION_NON_NULL_RETURN_START
-	T* NewObject(UObject* Outer = (UObject*)GetTransientPackage())
+	T* NewObject(UObject* Outer = GetTransientPackageAsObject())
 FUNCTION_NON_NULL_RETURN_END
 {
 	// Name is always None for this case
