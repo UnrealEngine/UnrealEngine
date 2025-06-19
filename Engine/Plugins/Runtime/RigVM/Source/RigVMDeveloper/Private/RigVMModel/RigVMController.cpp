@@ -12396,6 +12396,10 @@ bool URigVMController::AddLink(URigVMPin* OutputPin, URigVMPin* InputPin, bool b
 
 	if(!GetSchema()->CanAddLink(this, OutputPin, InputPin, nullptr, UserLinkDirection, true, true, OutFailureReason))
 	{
+		if(OutFailureReason)
+		{
+			ReportError(*OutFailureReason);
+		}
 		return false;
 	}
 	
