@@ -141,7 +141,7 @@ bool FSourceControlCommands::SubmitContent_IsVisible()
 		return false;
 	}
 
-	return true;
+	return ISourceControlModule::Get().IsEnabled();
 }
 
 bool FSourceControlCommands::ViewSnapshotHistory_CanExecute()

@@ -659,7 +659,8 @@ void FMainMenu::RegisterToolsMenu()
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
 		// Access to the legacy 'Submit Files' dialog. Git / Subversion require this.
-		if (!SourceControlModule.GetProvider().UsesChangelists() && SourceControlModule.GetProvider().GetName() != TEXT("Unreal Revision Control"))
+		if (SourceControlModule.IsEnabled() && !SourceControlModule.GetProvider().UsesChangelists() &&
+			SourceControlModule.GetProvider().GetName() != TEXT("Unreal Revision Control"))
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().SubmitContent,
