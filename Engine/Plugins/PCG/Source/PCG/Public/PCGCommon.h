@@ -231,6 +231,7 @@ namespace PCGObjectMetadata
 	const FName Overridable = TEXT("PCG_Overridable");
 	const FName OverridableGPU = TEXT("PCG_OverridableGPU");
 	const FName NotOverridable = TEXT("PCG_NotOverridable");
+	const FName OverridableChildProperties = TEXT("PCG_OverridableChildProperties");
 	const FName OverrideAliases = TEXT("PCG_OverrideAliases");
 	const FName DiscardPropertySelection = TEXT("PCG_DiscardPropertySelection");
 	const FName DiscardExtraSelection = TEXT("PCG_DiscardExtraSelection");
@@ -247,6 +248,16 @@ namespace PCGObjectMetadata
 
 		/// [PropertyMetadata] Indicates that the property is not-overridable by params. Used in structs to hide some parameters
 		PCG_NotOverridable,
+
+		/// [PropertyMetadata] When a struct property is overridable, by default it will expose all the child properties (except the one marked by PCG_NotOverridable)
+		/// but for structs that are not defined in a PCG context, we don't want to pollute the metadata of those with PCG.
+		/// This extra field can be used to select property paths that should be overridable. The property path should be relative to the struct that is marked
+		/// PCG_Overridable, as a comma separated string.
+		/// 
+		/// Example if we have a struct FBar, that has a field Foo that is a struct with Prop1, Prop2 and Prop3, to expose Prop1 and Prop2:
+		/// UPROPERTY(meta=(PCG_Overridable, PCG_OverridableChildProperties = "Foo/Prop1,Foo/Prop2"))
+		/// FBar Bar;
+		PCG_OverridableChildProperties,
 
 		/// [PropertyMetadata] Extra names to match for a given property.
 		PCG_OverrideAliases,

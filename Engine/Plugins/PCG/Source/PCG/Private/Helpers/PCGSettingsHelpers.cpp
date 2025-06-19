@@ -379,6 +379,14 @@ namespace PCGSettingsHelpers
 				RecurseConfig.bUseSeed = true;
 #if WITH_EDITOR
 				RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::Overridable);
+
+				// Also check if we have some filtering on the child properties
+				TArray<FString> ChildPropertiesFiltering;
+				if (Property->HasMetaData(PCGObjectMetadata::OverridableChildProperties))
+				{
+					const FString& ChildPropertiesMetadata = Property->GetMetaData(PCGObjectMetadata::OverridableChildProperties);
+					ChildPropertiesFiltering = PCGHelpers::GetStringArrayFromCommaSeparatedList(ChildPropertiesMetadata);
+				}
 #endif // WITH_EDITOR
 
 				if (RecurseConfig.MaxStructDepth > 0)
@@ -402,6 +410,12 @@ namespace PCGSettingsHelpers
 					}
 
 					LabelCache.AddUnique(Label);
+
+					// Also check if the current property path is filtered out
+					if (!ChildPropertiesFiltering.IsEmpty() && !ChildPropertiesFiltering.Contains(ChildParam.GetPropertyPath()))
+					{
+						continue;
+					}
 #endif // WITH_EDITOR
 
 					FPCGSettingsOverridableParam& Param = Res.Emplace_GetRef();
