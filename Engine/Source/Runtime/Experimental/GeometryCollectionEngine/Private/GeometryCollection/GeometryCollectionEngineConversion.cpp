@@ -15,6 +15,10 @@
 #include "GeometryCollection/Facades/CollectionInstancedMeshFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformSourceFacade.h"
+#include "GeometryCollection/Facades/CollectionMeshFacade.h"
+#include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
+#include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
+#include "GeometryCollection/Facades/CollectionBoundsFacade.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionActor.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
@@ -33,6 +37,7 @@
 #include "Physics/Experimental/ChaosInterfaceUtils.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMeshAttributes.h"
 #include "StaticMeshAttributes.h"
@@ -40,6 +45,10 @@
 #include "VertexConnectedComponents.h"
 #include "Util/ColorConstants.h"
 #include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
+
+#if WITH_EDITOR
+#include "StaticToSkeletalMeshConverter.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(UGeometryCollectionConversionLogging, Log, All);
 
@@ -1782,21 +1791,83 @@ void FGeometryCollectionEngineConversion::ConvertActorToGeometryCollection(const
 }
 
 
-void FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(const FManagedArrayCollection& InCollection, USkeleton* OutSkeleton, TArray<int32>& OutIndexRemap)
+void FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(const FManagedArrayCollection& InCollection, USkeleton* OutSkeleton, TArray<int32>& OutIndexRemap, bool bCenterBonesOnGeometry)
 {
-	FManagedArrayCollection LocalCollection = InCollection;
-	GeometryCollection::Facades::FCollectionTransformFacade Transforms(LocalCollection);
-	if (Transforms.IsValid() && Transforms.HasBoneNameAttribute() && OutSkeleton)
+	//clear the existing skeleton data 
+	const TArray<FMeshBoneInfo> BoneInfos = OutSkeleton->GetReferenceSkeleton().GetRefBoneInfo();
+	if (BoneInfos.Num())
 	{
-		Transforms.EnforceSingleRoot("root");
-
-		OutIndexRemap.Init(INDEX_NONE, Transforms.Num());
-		auto AddMapping = [&OutIndexRemap](int32 A, int32 B)
+		int32 RootIndex = 0;
+		while (BoneInfos[RootIndex].ParentIndex != INDEX_NONE)
 		{
-			OutIndexRemap[A] = B;
+			RootIndex = BoneInfos[RootIndex].ParentIndex;
+		}
+		if (RootIndex != INDEX_NONE)
+		{
+			FReferenceSkeletonModifier Edit(OutSkeleton);
+			Edit.Remove(BoneInfos[RootIndex].Name, /* bRemoveChildren */ true);
+		}
+	}
+
+	FManagedArrayCollection LocalCollection = InCollection;
+	GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(LocalCollection);
+	
+	const GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
+	if (!BoundsFacade.IsValid())
+	{
+		UE_LOG(UGeometryCollectionConversionLogging, Error, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton() - Bounds Facade not valid - check the schema of the collection"));
+		return;
+	}
+
+	const TManagedArrayAccessor<int32> SimulationTypeAttribute(InCollection, "SimulationType", FTransformCollection::TransformGroup);
+	const TManagedArray<int32>& TransformToGeometryIndexAttribute = BoundsFacade.GetTransformToGeometryIndex();
+
+	auto GetGeometryCenter = [&TransformToGeometryIndexAttribute, &SimulationTypeAttribute, &BoundsFacade, &bCenterBonesOnGeometry](int32 TransformIndex)
+		{
+			FVector3f GeometryCenter = FVector3f::ZeroVector;
+			if (bCenterBonesOnGeometry)
+			{
+				const bool bIsLeaf = (SimulationTypeAttribute.IsValid() && SimulationTypeAttribute.IsValidIndex(TransformIndex)) ? SimulationTypeAttribute[TransformIndex] == FGeometryCollection::ESimulationTypes::FST_Rigid : true;
+				if (bIsLeaf && TransformToGeometryIndexAttribute.IsValidIndex(TransformIndex))
+				{
+					const int32 GeometryIndex = TransformToGeometryIndexAttribute[TransformIndex];
+					if (GeometryIndex != INDEX_NONE)
+					{
+						GeometryCenter = FVector3f(BoundsFacade.GetBoundingBoxes()[GeometryIndex].GetCenter());
+					}
+				}
+			}
+			return GeometryCenter;
 		};
 
-		auto AddChildren = [&Transforms, &OutSkeleton, &AddMapping](const TArray<int32>& CollectionChildren)
+	if (TransformFacade.IsValid() && TransformFacade.HasBoneNameAttribute() && OutSkeleton)
+	{
+		TransformFacade.EnforceSingleRoot("root");
+
+		const TManagedArray<FTransform3f>* Transforms = TransformFacade.FindTransforms();
+		const TManagedArray<FString>* BoneNames = TransformFacade.FindBoneNames();
+		ensure(Transforms && BoneNames);
+
+		OutIndexRemap.Init(INDEX_NONE, TransformFacade.Num());
+		
+		auto AddBoneToSkeleton = [&BoneNames, &Transforms, &OutSkeleton, &OutIndexRemap, GetGeometryCenter](int32 TransformIndex, int32 ParentBoneIndex)
+			{
+				const FName BoneName((*BoneNames)[TransformIndex]);
+				const FTransform3f GeomtryCenterOffsetTransform(GetGeometryCenter(TransformIndex));
+				const FTransform Transform(GeomtryCenterOffsetTransform * (*Transforms)[TransformIndex]);
+				FMeshBoneInfo Info(BoneName, BoneName.ToString(), ParentBoneIndex);
+				{
+					FReferenceSkeletonModifier Edit(OutSkeleton);
+					if (Edit.FindBoneIndex(BoneName) == INDEX_NONE) //Bone does not exist
+					{
+						Edit.Add(Info, Transform, true /*bAllowMultipleRoots*/);
+					}
+				}
+				OutIndexRemap[TransformIndex] = OutSkeleton->GetReferenceSkeleton().GetNum();
+			};
+
+
+		auto AddChildren = [&TransformFacade, &OutSkeleton, &AddBoneToSkeleton](const TArray<int32>& CollectionChildren)
 		{
 			TQueue<int32> Children;
 			auto Enqueue = [&Children](const TArray<int32>& List)
@@ -1811,51 +1882,249 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(const FMan
 			{
 				Children.Dequeue(CurrentIndex);
 
-				int32 CollectionParentIndex = (*Transforms.GetParents())[CurrentIndex];
-				int32 SkeletionParentIndex = OutSkeleton->GetReferenceSkeleton().FindBoneIndex(FName((*Transforms.FindBoneNames())[CollectionParentIndex]));
+				int32 CollectionParentIndex = (*TransformFacade.GetParents())[CurrentIndex];
+				int32 SkeletionParentIndex = OutSkeleton->GetReferenceSkeleton().FindBoneIndex(FName((*TransformFacade.FindBoneNames())[CollectionParentIndex]));
 
-				FName BoneName = FName((*Transforms.FindBoneNames())[CurrentIndex]);
-				FTransform Transform = FTransform((*Transforms.FindTransforms())[CurrentIndex]);
-				FMeshBoneInfo Info(BoneName, BoneName.ToString(), SkeletionParentIndex);
-				{
-					FReferenceSkeletonModifier Edit(OutSkeleton);
-					if (Edit.FindBoneIndex(BoneName) == INDEX_NONE) //Bone does not exist
-					{
-						Edit.Add(Info, Transform, true /*bAllowMultipleRoots*/);
-					}
-				}
-				AddMapping(CurrentIndex, OutSkeleton->GetReferenceSkeleton().GetRawBoneNum());
+				AddBoneToSkeleton(CurrentIndex, SkeletionParentIndex);
 
-				Enqueue((*Transforms.FindChildren())[CurrentIndex].Array());
+				Enqueue((*TransformFacade.FindChildren())[CurrentIndex].Array());
 			}
 		};
 
 
 		// must insert in decending order from parent to child. 
-		TArray<FString> BoneNameStrings = Transforms.FindBoneNames()->GetConstArray();
-		for (int i = 0; i < Transforms.GetParents()->Num(); i++)
+		TArray<FString> BoneNameStrings = TransformFacade.FindBoneNames()->GetConstArray();
+		for (int i = 0; i < TransformFacade.GetParents()->Num(); i++)
 		{
-			if ((*Transforms.GetParents())[i] == INDEX_NONE) // No parent
+			if ((*TransformFacade.GetParents())[i] == INDEX_NONE) // No parent
 			{
-				FName BoneName = FName((*Transforms.FindBoneNames())[i]);
-				FTransform Transform = FTransform((*Transforms.FindTransforms())[i]);
-				FMeshBoneInfo Info(BoneName, BoneName.ToString(), INDEX_NONE);
-				{
-					FReferenceSkeletonModifier Edit(OutSkeleton);
-					Edit.Add(Info, Transform, true /*bAllowMultipleRoots*/);
-				}
-				AddMapping(i,OutSkeleton->GetReferenceSkeleton().GetNum());
+				AddBoneToSkeleton(i, INDEX_NONE);
 
-				if ((*Transforms.FindChildren())[i].Num())
+				if ((*TransformFacade.FindChildren())[i].Num())
 				{
-					AddChildren((*Transforms.FindChildren())[i].Array());
+					AddChildren((*TransformFacade.FindChildren())[i].Array());
 				}
 			}
 		}
 
-		Transforms.EnforceSingleRoot("root");
+		TransformFacade.EnforceSingleRoot("root");
 		UE_LOG(UGeometryCollectionConversionLogging, Log, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(NumTransforms:%d)"), OutSkeleton->GetReferenceSkeleton().GetRawBoneNum());
 	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+void FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh(const FManagedArrayCollection& InCollection, const TArray<TObjectPtr<UMaterialInterface>> InMaterials, USkeletalMesh& OutSkeletalMesh, USkeleton& OutSkeleton)
+{
+#if WITH_EDITOR
+	// make sure we have all the necessary facade supported 
+	const GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(InCollection);
+	if (!TransformFacade.IsValid())
+	{
+		UE_LOG(UGeometryCollectionConversionLogging, Error, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - Transform Facade not valid - check the schema of the collection"));
+		return;
+	}
+
+	const GeometryCollection::Facades::FCollectionMeshFacade MeshFacade(InCollection);
+	if (!MeshFacade.IsValid())
+	{
+		UE_LOG(UGeometryCollectionConversionLogging, Error, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - Mesh Facade not valid - check the schema of the collection"));
+		return;
+	}
+
+	const GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
+	if (!BoundsFacade.IsValid())
+	{
+		UE_LOG(UGeometryCollectionConversionLogging, Error, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - Bounds Facade not valid - check the schema of the collection"));
+		return;
+	}
+
+	const TManagedArrayAccessor<int32> SimulationTypeAttribute(InCollection, "SimulationType", FTransformCollection::TransformGroup);
+	const TManagedArray<FString>* Names = TransformFacade.FindBoneNames();
+	const TManagedArray<int32>* Parents = TransformFacade.GetParents();
+	const TManagedArray<FTransform3f>* Transforms = TransformFacade.FindTransforms();
+
+	// Reset the skeletal mesh
+	OutSkeletalMesh.ClearAllMeshDescriptions();
+	OutSkeletalMesh.GetImportedModel()->LODModels.Reset();
+	OutSkeletalMesh.ResetLODInfo();
+	OutSkeletalMesh.ReleaseResources();
+
+	// first extract the skeleton 
+	TArray<int32> TransformToBoneIndexMapping;
+	FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(InCollection, &OutSkeleton, TransformToBoneIndexMapping, /* bCenterBonesOnGeometry */true);
+
+	// convert the collection to a mesh description including skeletal mesh attributes
+	FMeshDescription MeshDescription;
+
+	FSkeletalMeshAttributes Attributes(MeshDescription);
+	Attributes.Register();
+
+	const int32 NumUVChannels = MeshFacade.GetNumUVLayers();
+
+	MeshDescription.SetNumUVChannels(MeshFacade.GetNumUVLayers());
+	MeshDescription.VertexInstanceAttributes().SetAttributeChannelCount(MeshAttribute::VertexInstance::TextureCoordinate, NumUVChannels);
+
+	TVertexAttributesRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
+	FSkinWeightsVertexAttributesRef VertexSkinWeights = Attributes.GetVertexSkinWeights();
+
+	TVertexInstanceAttributesRef<FVector3f> VertexInstanceNormals = Attributes.GetVertexInstanceNormals();
+	TVertexInstanceAttributesRef<FVector3f> VertexInstanceTangents = Attributes.GetVertexInstanceTangents();
+	TVertexInstanceAttributesRef<float> VertexInstanceBinormalSigns = Attributes.GetVertexInstanceBinormalSigns();
+	TVertexInstanceAttributesRef<FVector4f> VertexInstanceColors = Attributes.GetVertexInstanceColors();
+	TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = Attributes.GetVertexInstanceUVs();
+
+	FSkeletalMeshAttributes::FBoneNameAttributesRef BoneNames = Attributes.GetBoneNames();
+	FSkeletalMeshAttributes::FBoneParentIndexAttributesRef BoneParentIndices = Attributes.GetBoneParentIndices();
+	FSkeletalMeshAttributes::FBonePoseAttributesRef BonePoses = Attributes.GetBonePoses();
+
+	// make sure we create a polygroup per material and that they have properly defined slot names
+	int32 MaxMaterialID = 0;
+	for (int32 FaceIndex = 0; FaceIndex < MeshFacade.MaterialIDAttribute.Num(); ++FaceIndex)
+	{
+		MaxMaterialID = FMath::Max(MaxMaterialID, MeshFacade.MaterialIDAttribute[FaceIndex]);
+	}
+	const int32 MaterialCount = (MaxMaterialID + 1);
+
+	TPolygonGroupAttributesRef<FName> PolygonGroupMaterialSlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
+
+	TArray<FSkeletalMaterial> SkeletalMaterials;
+	TArray<FPolygonGroupID> MatIDToPolyGroupID;
+	MatIDToPolyGroupID.SetNum(MaterialCount);
+	for (int32 MatIndex = 0; MatIndex < MaterialCount; ++MatIndex)
+	{ 
+		const FPolygonGroupID PolygonGroupID = MeshDescription.CreatePolygonGroup();
+		MatIDToPolyGroupID[MatIndex] = PolygonGroupID;
+		const FName SlotName = FName("Material", MatIndex);
+		PolygonGroupMaterialSlotNames.Set(PolygonGroupID, SlotName);
+
+		FSkeletalMaterial NewMaterial;
+		NewMaterial.MaterialInterface = InMaterials.IsValidIndex(MatIndex) ? InMaterials[MatIndex] : nullptr;
+		NewMaterial.MaterialSlotName = SlotName;
+		NewMaterial.ImportedMaterialSlotName = SlotName;
+		SkeletalMaterials.Add(NewMaterial);
+	}
+
+	int32 NewVtxId = 0;
+
+	// convert collection geometry to mesh decsription
+	const int32 NumTransforms = InCollection.NumElements(FTransformCollection::TransformGroup);
+	for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+	{
+		const int32 GeometryIndex = MeshFacade.TransformToGeometryIndexAttribute[TransformIndex];
+		const bool bIsLeaf = (SimulationTypeAttribute.IsValid() && SimulationTypeAttribute.IsValidIndex(TransformIndex)) ? SimulationTypeAttribute[TransformIndex] == FGeometryCollection::ESimulationTypes::FST_Rigid : true;
+		if (bIsLeaf && GeometryIndex != INDEX_NONE)
+		{
+			// make sure we operate in the right space
+			const FTransform3f Transform = FTransform3f(TransformFacade.ComputeCollectionSpaceTransform(TransformIndex));
+
+			const int32 VertexStart = MeshFacade.VertexStartAttribute[GeometryIndex];
+			const int32 VertexCount = MeshFacade.VertexCountAttribute[GeometryIndex];
+
+			MeshDescription.ReserveNewVertices(VertexCount);
+			MeshDescription.ReserveNewVertexInstances(VertexCount);
+			for (int32 UVChannelIndex = 0; UVChannelIndex < NumUVChannels; ++UVChannelIndex)
+			{
+				MeshDescription.ReserveNewUVs(VertexCount, UVChannelIndex);
+			}
+
+			const int32 VtxIndexToVtxId = (NewVtxId - VertexStart);
+
+			for (int32 VtxIndex = VertexStart; VtxIndex < (VertexStart + VertexCount); ++VtxIndex)
+			{
+				const FVector3f VtxPos = Transform.TransformPosition(MeshFacade.VertexAttribute[VtxIndex]);
+				const FVector3f VtxNormal = Transform.TransformVector(MeshFacade.NormalAttribute[VtxIndex]);
+				const FVector3f VtxTangentU = Transform.TransformVector(MeshFacade.TangentUAttribute[VtxIndex]);
+				const FVector3f VtxTangentV = Transform.TransformVector(MeshFacade.TangentVAttribute[VtxIndex]);
+				const FLinearColor& VtxColor = MeshFacade.ColorAttribute[VtxIndex];
+
+				const FVertexID VertexID(NewVtxId);
+				const FVertexInstanceID VertexInstanceID(NewVtxId);
+
+				MeshDescription.CreateVertexWithID(VertexID);
+				MeshDescription.CreateVertexInstanceWithID(VertexInstanceID, VertexID);
+
+				VertexPositions.Set(VertexID, VtxPos);
+				VertexInstanceNormals.Set(VertexInstanceID, VtxNormal);
+				VertexInstanceTangents.Set(VertexInstanceID, VtxTangentU);
+				const float BinormalSign = GetBasisDeterminantSign(FVector(VtxTangentU), FVector(VtxTangentV), FVector(VtxNormal));
+				VertexInstanceBinormalSigns.Set(VertexInstanceID, BinormalSign);
+				VertexInstanceColors.Set(VertexInstanceID, FVector4f(VtxColor));
+				for (int32 UVChannelIndex = 0; UVChannelIndex < NumUVChannels; ++UVChannelIndex)
+				{
+					const FVector2f& UV = MeshFacade.GetUV(VtxIndex, UVChannelIndex);
+					VertexInstanceUVs.Set(VertexInstanceID, UVChannelIndex, UV);
+				}
+
+				// geometry collection are rigidly skinned to bones
+				FBoneIndexType InfluenceBones[MAX_TOTAL_INFLUENCES];
+				uint16 InfluenceWeights[MAX_TOTAL_INFLUENCES] = { 0 };
+
+				const int32 BoneIndex = (TransformToBoneIndexMapping.IsValidIndex(TransformIndex)) ? TransformToBoneIndexMapping[TransformIndex] - 1 : 0;
+				InfluenceBones[0] = BoneIndex;
+				InfluenceWeights[0] = std::numeric_limits<uint16>::max();
+
+				VertexSkinWeights.Set(VertexID, UE::AnimationCore::FBoneWeights::Create(InfluenceBones, InfluenceWeights));
+
+				++NewVtxId;
+			}
+
+			const int32 FaceStart = MeshFacade.FaceStartAttribute[GeometryIndex];
+			const int32 FaceCount = MeshFacade.FaceCountAttribute[GeometryIndex];
+
+			MeshDescription.ReserveNewTriangles(FaceCount);
+
+			for (int32 TriIndex = FaceStart; TriIndex < FaceStart + FaceCount; ++TriIndex)
+			{
+				const FIntVector& VtxIndices = MeshFacade.IndicesAttribute[TriIndex];
+				const int32 Vtx0 = VtxIndices.X + VtxIndexToVtxId;
+				const int32 Vtx1 = VtxIndices.Y + VtxIndexToVtxId;
+				const int32 Vtx2 = VtxIndices.Z + VtxIndexToVtxId;
+
+				const FVertexInstanceID TriVertInstanceIDs[] = { FVertexInstanceID(Vtx0), FVertexInstanceID(Vtx1), FVertexInstanceID(Vtx2) };
+				const int32 MaterialID = MeshFacade.MaterialIDAttribute[TriIndex];
+				MeshDescription.CreateTriangle(MatIDToPolyGroupID[MaterialID], MakeConstArrayView(TriVertInstanceIDs, 3));
+			}
+		}
+	
+		// find corresponding bone from skeleton 
+		const FName BoneName = FName((*Names)[TransformIndex]);
+		const int32 BoneIndex = OutSkeleton.GetReferenceSkeleton().FindBoneIndex(BoneName);
+		const int32 ParentBoneIndex = (BoneIndex != INDEX_NONE)? OutSkeleton.GetReferenceSkeleton().GetParentIndex(BoneIndex): INDEX_NONE;
+
+		const TArray<FTransform> BoneTransforms = OutSkeleton.GetReferenceSkeleton().GetRefBonePose();
+		const FTransform BoneTransform = (BoneTransforms.IsValidIndex(BoneIndex)) ? BoneTransforms[BoneIndex] : FTransform::Identity;
+
+		const FBoneID BoneID(BoneIndex);
+
+		Attributes.CreateBone(BoneIndex);
+		{
+			BoneNames.Set(BoneID, BoneName);
+			BoneParentIndices.Set(BoneID, ParentBoneIndex);
+			BonePoses.Set(BoneID, BoneTransform);
+		}
+	}
+
+	TArray<const FMeshDescription*> MeshDescriptions = { &MeshDescription };
+
+	// Update the skeletal mesh from the description 
+	constexpr bool bRecomputeNormals = false;
+	constexpr bool bRecomputeTangents = false;
+	FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
+		&OutSkeletalMesh,
+		MeshDescriptions,
+		SkeletalMaterials,
+		OutSkeleton.GetReferenceSkeleton(),
+		bRecomputeNormals,
+		bRecomputeTangents);
+
+	// finalize skeletal mesh binding to skeleton 
+	OutSkeletalMesh.SetSkeleton(&OutSkeleton);
+	OutSkeleton.SetPreviewMesh(&OutSkeletalMesh);
+	OutSkeleton.RecreateBoneTree(&OutSkeletalMesh);
+
+#else
+	UE_LOG(UGeometryCollectionConversionLogging, Error, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - conversion only supported in editor."));
+#endif // WITH_EDITOR
 }
 
 void FGeometryCollectionEngineConversion::GetMaterialsFromInstances(const TArray<TObjectPtr<UMaterialInterface>>& MaterialInstances, TArray<TObjectPtr<UMaterial>>& OutMaterials)

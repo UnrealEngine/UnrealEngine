@@ -221,10 +221,19 @@ public:
 	*  @param OutSkeleton : USkeleton to populate
 	*  @param OutIndexRemap : Remapping from Collection transforms to skeletal transforms.
 	*/
-	static GEOMETRYCOLLECTIONENGINE_API void ConvertCollectionToSkeleton(const FManagedArrayCollection& InCollection, USkeleton* OutSkeleton, TArray<int32>& OutIndexRemap);
+	static GEOMETRYCOLLECTIONENGINE_API void ConvertCollectionToSkeleton(const FManagedArrayCollection& InCollection, USkeleton* OutSkeleton, TArray<int32>& OutIndexRemap, bool bCenterBonesOnGeometry  = false);
+
+	/**
+	*  Converts a Geometry collection to a SkeletalMesh
+	*  @param InCollection: Geometry collection to convert to a skeletal mesh
+	*  @param OutSkeletalMesh : skeletal mesh asset to export to
+	*  @param OutSkeleton : Skeleton asset to export the bone hierarchy to
+	*/
+	static GEOMETRYCOLLECTIONENGINE_API void ConvertCollectionToSkeletalMesh(const FManagedArrayCollection& InCollection, const TArray<TObjectPtr<UMaterialInterface>> InMaterials, USkeletalMesh& OutSkeletalMesh, USkeleton& OutSkeleton);
 
 	/** utility function to convert an array of material instances to an array of material */
 	static GEOMETRYCOLLECTIONENGINE_API void GetMaterialsFromInstances(const TArray<TObjectPtr<UMaterialInterface>>& MaterialInstances, TArray<TObjectPtr<UMaterial>>& OutMaterials);
+
 private:
 	/**
 	*  Appends a GeometryCollectionSource to a GeometryCollection ignoring the materials

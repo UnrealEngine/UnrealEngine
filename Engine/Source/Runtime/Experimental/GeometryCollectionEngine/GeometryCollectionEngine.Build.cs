@@ -36,6 +36,7 @@ namespace UnrealBuildTool.Rules
 					"MeshConversion",
 					"GeometryCore",
 					"PhysicsCore",
+					"SkeletalMeshUtilitiesCommon",
 				}
 				);
 

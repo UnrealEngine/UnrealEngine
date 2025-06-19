@@ -38,6 +38,13 @@ namespace UnrealBuildTool.Rules
 					"DataflowEditor",
 				}
 			);
+			
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"ContentBrowser",
+					"EditorScriptingUtilities",
+				}
+			);
 
 			PrivateDefinitions.Add("CHAOS_INCLUDE_LEVEL_1=1");
 		}
