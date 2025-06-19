@@ -97,6 +97,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasKHRMaintenance4 : 1;
 			uint64 HasKHRMaintenance5 : 1;
 			uint64 HasKHRSynchronization2 : 1;
+			uint64 HasKHRDynamicRendering : 1;
 			uint64 HasEXTSubgroupSizeControl : 1;
 			uint64 HasEXTPipelineCreationCacheControl : 1;
 		};
