@@ -39,10 +39,11 @@
 #pragma warning(disable : 4005)	// Disable macro redefinition warning for compatibility with Windows SDK 8+
 
 #include "Windows/AllowWindowsPlatformTypes.h"
+#include <evntrace.h>
+#include <shellapi.h>
+#include <tlhelp32.h>
 #include <Windows.h>
 #include <WinUser.h>
-#include <shellapi.h>
-#include <evntrace.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 
 #include "ScopedNvApi.h"
@@ -1267,45 +1268,162 @@ bool FSwitchboardListener::Task_FixExeFlags(const FSwitchboardFixExeFlagsTask& T
 }
 
 
+#if PLATFORM_WINDOWS
+
+/**
+ * Recursively collects the PIDs of all child processes of a given root PID.
+ */
+static void WindowsGatherChildPIDs(uint32 RootPID, TArray<uint32>& OutPIDs)
+{
+	const HANDLE SnapshotHandle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+
+	if (SnapshotHandle == INVALID_HANDLE_VALUE)
+	{
+		return;
+	}
+
+	PROCESSENTRY32 ProcessEntry;
+	ProcessEntry.dwSize = sizeof(ProcessEntry);
+
+	if (Process32First(SnapshotHandle, &ProcessEntry))
+	{
+		do
+		{
+			if (ProcessEntry.th32ParentProcessID == RootPID)
+			{
+				OutPIDs.Add(ProcessEntry.th32ProcessID);
+				WindowsGatherChildPIDs(ProcessEntry.th32ProcessID, OutPIDs); // Recursion
+			}
+		} while (Process32Next(SnapshotHandle, &ProcessEntry));
+	}
+
+	CloseHandle(SnapshotHandle);
+}
+
+
+/** 
+ * Soft-terminates a process by PID, excluding its process tree. 
+ */
+static bool WindowsSoftTerminateByPID(uint32 PID)
+{
+	const FString Params = FString::Printf(TEXT("/PID %u"), PID);
+
+	FString StdOut;
+	int32 ReturnCode = 0;
+
+	FPlatformProcess::ExecProcess(TEXT("TASKKILL"), *Params, &ReturnCode, &StdOut, nullptr);
+
+	return (ReturnCode == 0);
+}
+
+
+/**
+ * Terminate a process tree by first sending individual soft sins to each PID,
+ * waiting for up to SoftKillTimeout seconds, then forcefully terminating survivors.
+ */
+bool WindowsKillProcessNow(FRunningProcess* InProcess, float SoftKillTimeout)
+{
+	check(InProcess && InProcess->Handle.IsValid()); // We expect this was checked before calling this platform specific function.
+
+	// Gather all PIDs to terminate, including the root.
+
+	TArray<uint32> AllPIDs;
+	AllPIDs.Add(InProcess->PID);
+
+	WindowsGatherChildPIDs(InProcess->PID, AllPIDs);
+
+	// Soft terminate each one
+
+	for (uint32 PID : AllPIDs)
+	{
+		WindowsSoftTerminateByPID(PID);
+	}
+
+	// Wait for them to terminate, up to the given timeout
+
+	const double DeadlineTime = FPlatformTime::Seconds() + SoftKillTimeout;
+
+	while (FPlatformTime::Seconds() < DeadlineTime)
+	{
+		bool bAnyStillRunning = false;
+
+		for (uint32 PID : AllPIDs)
+		{
+			const HANDLE ProcessHandle = ::OpenProcess(SYNCHRONIZE, false, PID);
+
+			if (ProcessHandle)
+			{
+				DWORD ExitCode = 0;
+
+				if (::GetExitCodeProcess(ProcessHandle, &ExitCode) && ExitCode == STILL_ACTIVE)
+				{
+					bAnyStillRunning = true;
+				}
+
+				::CloseHandle(ProcessHandle);
+			}
+
+			if (bAnyStillRunning)
+			{
+				break;
+			}
+		}
+
+		if (!bAnyStillRunning)
+		{
+			break;
+		}
+
+		FPlatformProcess::Sleep(0.05f);
+	}
+
+	// Hard‐terminate surviving PIDs
+
+	for (uint32 PID : AllPIDs)
+	{
+		FProcHandle TermHandle = FPlatformProcess::OpenProcess(PID);
+
+		if (TermHandle.IsValid())
+		{
+			if (FPlatformProcess::IsProcRunning(TermHandle))
+			{
+				FPlatformProcess::TerminateProc(TermHandle, false /* bKillTree */);
+			}
+			FPlatformProcess::CloseProc(TermHandle);
+		}
+	}
+
+	return true;
+}
+#endif // PLATFORM_WINDOWS
+
+
 bool FSwitchboardListener::KillProcessNow(FRunningProcess* InProcess, float SoftKillTimeout)
 {
 	SWITCHBOARD_TRACE_CPUPROFILER_EVENT_SCOPE(FSwitchboardListener::KillProcessNow);
 
-	if (InProcess && InProcess->Handle.IsValid() && FPlatformProcess::IsProcRunning(InProcess->Handle))
+	if (!InProcess || !InProcess->Handle.IsValid() || !FPlatformProcess::IsProcRunning(InProcess->Handle))
 	{
-		UE_LOG(LogSwitchboard, Display, TEXT("Killing app with PID %d"), InProcess->PID);
-
-#if PLATFORM_WINDOWS
-		// try a soft kill first
-		if(SoftKillTimeout > 0)
-		{
-			const FString Params = FString::Printf(TEXT("/T /F /PID %d"), InProcess->PID);
-
-			FString OutStdOut;
-
-			FPlatformProcess::ExecProcess(TEXT("TASKKILL"), *Params, nullptr, &OutStdOut, nullptr);
-
-			const double TimeoutTime = FPlatformTime::Seconds() + SoftKillTimeout;
-			const float SleepTime = 0.050f;
-
-			while(FPlatformTime::Seconds() < TimeoutTime && FPlatformProcess::IsProcRunning(InProcess->Handle))
-			{
-				FPlatformProcess::Sleep(SleepTime);
-			}
-		}
-#endif // PLATFORM_WINDOWS
-
-		if (FPlatformProcess::IsProcRunning(InProcess->Handle))
-		{
-			const bool bKillTree = true;
-			FPlatformProcess::TerminateProc(InProcess->Handle, bKillTree);
-		}
-
-		// Pipes will be closed in HandleRunningProcesses
-		return true;
+		return false;
 	}
 
-	return false;
+	UE_LOG(LogSwitchboard, Display, TEXT("Killing app with PID %d"), InProcess->PID);
+
+#if PLATFORM_WINDOWS
+
+	return WindowsKillProcessNow(InProcess, SoftKillTimeout);
+
+#else
+
+	if (FPlatformProcess::IsProcRunning(InProcess->Handle))
+	{
+		FPlatformProcess::TerminateProc(InProcess->Handle, true /* bKillTree */);
+	}
+
+	// Pipes will be closed in HandleRunningProcesses
+	return true;
+
+#endif // PLATFORM_WINDOWS
 }
 
 bool FSwitchboardListener::Task_ReceiveFileFromClient(const FSwitchboardReceiveFileFromClientTask& InReceiveFileFromClientTask)
